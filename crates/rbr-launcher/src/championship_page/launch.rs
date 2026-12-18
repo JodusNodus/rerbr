@@ -212,7 +212,7 @@ impl Form {
 }
 
 /// Why a championship stage does not start with a developer physics profile.
-pub const NO_CHAMPIONSHIP: &str = "Championship stages need NGP 7 or the physical car (Settings page): the \
+pub const NO_CHAMPIONSHIP: &str = "Championship stages need NGP 7 or ReRBR experimental physics (Settings page): the \
      developer physics saves no championship results.";
 
 /// Why a season of the physics line `season` is not continued on `drive`'s: a season is driven on the line it started

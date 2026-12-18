@@ -472,7 +472,7 @@ fn car_spec(car: &crate::catalog::Car) -> Result<Car, String> {
     match &car.physics {
         crate::catalog::Physics::Pack(pack) => crate::setup_page::pack_spec(pack),
         crate::catalog::Physics::Spec(spec) => rbr_ngp_car::read_car(spec),
-        crate::catalog::Physics::Archive => Err("the physical car drives pack cars and spec cars".into()),
+        crate::catalog::Physics::Archive => Err("ReRBR experimental physics drives pack cars and spec cars".into()),
     }
 }
 
@@ -590,9 +590,11 @@ impl SetupPage {
             ui.add_space(2.0);
             ui.label(RichText::new(subtitle).color(theme::TEXT_2));
             ui.label(
-                RichText::new("Physical car: the car's own values, saved as the car spec's setup (.json)")
-                    .color(theme::TEXT_2)
-                    .size(12.0),
+                RichText::new(
+                    "ReRBR experimental physics: the car's own values, saved as the car spec's setup (.json)",
+                )
+                .color(theme::TEXT_2)
+                .size(12.0),
             );
             ui.add_space(10.0);
             self.physical_header(ui);

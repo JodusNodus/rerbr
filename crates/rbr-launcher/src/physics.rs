@@ -1,6 +1,6 @@
-//! The physics the launcher drives with (Settings page, Experimental): NGP 7's, or ReRBR's own physical car in its
-//! place (`rbr-standalone --physics physical`), whose times, records, ghosts and replays are kept under its own
-//! version. `rerbr --physics NAME` drives one for a session, unsaved, and a settings file may name one too: the dev
+//! The physics the launcher drives with (Settings page, Experimental): NGP 7's, or ReRBR experimental physics, our
+//! own physical car in its place (`rbr-standalone --physics physical`), whose times, records, ghosts and replays are
+//! kept under its own version. `rerbr --physics NAME` drives one for a session, unsaved, and a settings file may name one too: the dev
 //! profiles (the old experimental physics' parts: engine, brush tyre and suspension force path, alone or together)
 //! stay reachable that way, not on the page. The name `experimental` (and the retired names that were it) is the
 //! physical car now.
@@ -12,7 +12,7 @@ use crate::kit;
 use crate::pages::Choice;
 use crate::theme::WARN;
 
-/// The physics every drive runs (`[launcher] physics`): the Settings page's physical car switch.
+/// The physics every drive runs (`[launcher] physics`): the Settings page's experimental physics switch.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum PhysicsProfile {
     /// NGP 7's, as the original drives.
@@ -29,7 +29,7 @@ pub enum PhysicsProfile {
     /// The old experimental physics and NGP 7's with the full path (the pack's springs act on the travel as they are): dev profiles.
     ExperimentalPathFull,
     NgpPathFull,
-    /// Our physical car (`rerbr-car-physics`) in place of NGP's (`notes/physical-car.md` "Live drive"): pack and spec
+    /// ReRBR experimental physics: our physical car (`rerbr-car-physics`) in place of NGP's (`notes/physical-car.md` "Live drive"): pack and spec
     /// cars only, the player's clutch help and automatic gears; times, records, ghosts and replays kept per version.
     Physical,
 }
@@ -40,9 +40,9 @@ const PHYSICAL_PAGE: &str = "docs/experimental-physics.md";
 const FFB_PAGE: &str = "docs/force-feedback.md";
 
 /// What a dev profile keeps apart or leaves unsaved, shown beside the choice while a session or a settings file names it.
-pub const NO_RECORDS: &str = "Developer physics: times, stage records, personal bests and ghosts are kept apart under its version; championships and the rally school are NGP's and the physical car's.";
-/// What the physical car drives and keeps, shown beside the choice while it is picked.
-pub const PHYSICAL_PREVIEW: &str = "Physical car: quick rallies, circuits, the rally school and championships in a pack or spec car, with the Car setup page's setup; times, stage records, personal bests, ghosts, replays and its own championships are kept apart under its version.";
+pub const NO_RECORDS: &str = "Developer physics: times, stage records, personal bests and ghosts are kept apart under its version; championships and the rally school are NGP's and ReRBR experimental physics'.";
+/// What the experimental physics (the physical car) drives and keeps, shown beside the choice while it is picked.
+pub const PHYSICAL_PREVIEW: &str = "ReRBR experimental physics: quick rallies, circuits, the rally school and championships in a pack or spec car, with the Car setup page's setup; times, stage records, personal bests, ghosts, replays and its own championships are kept apart under its version.";
 
 impl PhysicsProfile {
     /// `rbr-standalone`'s arguments for it on `car`: none for NGP 7's, so its command lines stay as they were; else
@@ -93,7 +93,7 @@ impl PhysicsProfile {
     /// mode: quick rally, circuit, school and championship); `None` for every other profile.
     pub fn refusal(self, car: &Car) -> Option<&'static str> {
         (self == PhysicsProfile::Physical && matches!(car.physics, crate::catalog::Physics::Archive))
-            .then_some("the physical car needs a pack car (RSF or added), not a retail slot car")
+            .then_some("ReRBR experimental physics needs a pack car (RSF or added), not a retail slot car")
     }
 
     /// `rerbr --physics NAME`'s profile.
@@ -141,13 +141,13 @@ impl Choice for PhysicsProfile {
             PhysicsProfile::NgpPath => "NGP 7 with hub force path",
             PhysicsProfile::ExperimentalPathFull => "experimental with full hub force path",
             PhysicsProfile::NgpPathFull => "NGP 7 with full hub force path",
-            PhysicsProfile::Physical => "Physical car",
+            PhysicsProfile::Physical => "ReRBR experimental",
         }
     }
 }
 
 /// The Settings page's Experimental group: a switch each for the force feedback from the tyres (`[ffb] tyres`), the
-/// road's texture added to it (`[ffb] surface`), and the physical car in place of NGP's physics, each with its help
+/// road's texture added to it (`[ffb] surface`), and ReRBR experimental physics (the physical car) in place of NGP's, each with its help
 /// and a link to its page; the session's `rerbr --physics` when it overrides the switch, and while a physics but
 /// NGP's drives what it keeps apart.
 pub fn experimental_section(
@@ -168,7 +168,7 @@ pub fn experimental_section(
             SURFACE_HELP,
             FFB_PAGE,
         );
-        experiment(rows, "Physics", "Physical car: ReRBR's own car", &mut physical, PHYSICAL_HELP, PHYSICAL_PAGE);
+        experiment(rows, "Physics", "ReRBR experimental physics", &mut physical, PHYSICAL_HELP, PHYSICAL_PAGE);
         // A dev profile a settings file named stays until the switch is touched: on picks the physical car, off NGP's.
         if physical != (*physics == PhysicsProfile::Physical) {
             *physics = if physical { PhysicsProfile::Physical } else { PhysicsProfile::Ngp };

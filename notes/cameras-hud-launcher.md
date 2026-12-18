@@ -149,7 +149,8 @@ Pages and policy in `crates/rbr-launcher/src/` (`main.rs` doc: command line, wea
 sources). Start runs the viewer with `rbr-standalone --live --boot` as child processes (`command.rs`).
 
 - Settings page, Experimental group (milestone step 7, `phys-switch`, 2026-12-18, waiting for the user's drive): the
-  two force feedback switches and one Physics switch, "Physical car: ReRBR's own car" (NGP 7 is the default, off), with
+  two force feedback switches and one Physics switch, "ReRBR experimental physics", which drives the physical car (user
+  decision 2026-12-18: the experimental switch is reused, so its players get the physical car; NGP 7 is the default, off), with
   a "What is this?" link to `docs/experimental-physics.md` on GitHub (`physics::PhysicsProfile`, `[launcher] physics =
   ngp | physical`). No environment variable gates it (`RBR_PHYSICAL` is gone). The experimental physics (engine, brush
   tyre and suspension force path over NGP) has no switch: its name `experimental`, and the retired `experimental-brush`
@@ -180,7 +181,8 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   and the ghost (`keeps_records`: no time is logged, no ghost or replay kept). `PhysicsProfile::refusal` disables
   Start with the reason (the footer, as the other blockers; also `start_args`' status for `--command`): a retail slot
   car, a snow stage (`Map::surface` 2; tarmac and gravel drive), a circuit, a lesson; its championships are its own line
-  (`keeps_championship`, `season_physics`). The sidebar dot reads "Physical car". Checked 2026-12-12: `rerbr
+  (`keeps_championship`, `season_physics`). The sidebar dot reads "ReRBR experimental physics"; the records line is labelled "ReRBR experimental x.y" and the old
+  experimental's "ReRBR on NGP x.y" (`PhysicsId::label`). Checked 2026-12-12: `rerbr
   --command` for RSF 504 in the Fiesta Rally2, its standalone part run as is boots and builds our car.
 - The launcher offers no tuning of the brush tyre (user decision 2026-11-13; its Experimental tuning section, the
   `[launcher] tyre_tuning` key and the Drive page's note are gone; an older file's key is not read). `rbr-standalone

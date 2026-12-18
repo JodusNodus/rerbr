@@ -1,20 +1,20 @@
 # ReRBR experimental physics
 
-ReRBR runs NGP 7's physics bit for bit by default. The launcher's Settings > Experimental group offers one physics
-switch, "Physical car: ReRBR's own car" (`rerbr --physics physical`, `physics = physical` in the settings file). It
-replaces NGP's physics with ours, built from the car's own data: its own tyres, suspension, engine and damage, your
+ReRBR runs NGP 7's physics bit for bit by default. The launcher's Settings > Experimental "Physics" switch, "ReRBR
+experimental physics" (`rerbr --physics experimental` or `physical`, `physics = physical` in the settings file), drives
+ReRBR's own physical car in its place: no NGP physics runs, the car is built from its own data: its own tyres, suspension, engine and damage, your
 clutch and gearbox aids and the force feedback from its tyres. It drives pack cars and spec cars (RallySimFans, added
 and converted cars), not the retail slot cars, on tarmac, gravel and snow stages in a quick rally, a circuit, the rally school
 and a championship (which has its own line of seasons). Its times, stage records, personal bests, ghosts and replays are
 kept on their own line, per version, apart from NGP's. The Car setup page edits its own setup values. The design, its
 validation and its limits are in [notes/physical-car.md](../notes/physical-car.md).
 
-The rest of this page is the earlier experimental physics: NGP 7 with some of its systems replaced by ours. It is a
-developer profile now, not on the page. A settings file or `--physics` naming `experimental` (or the retired
-`experimental-brush` and `experimental-path`) gives the physical car; the parts stay reachable by their names
+The rest of this page is the earlier experimental physics, which the same switch drove before: NGP 7 with some of its
+systems replaced by ours. It is a developer profile now, not on the page. A settings file or `--physics` naming
+`experimental` (or the retired `experimental-brush` and `experimental-path`) gives the physical car; the parts stay reachable by their names
 (`experimental-engine`, `ngp-brush`, `ngp-path`, `experimental-path-full`, `ngp-path-full`), and `rbr-standalone
 --physics experimental` still runs the whole. Its earlier times, records, ghosts and replays stay readable under their
-`experimental@version` lines. Today it replaces five systems. A mean-value
+`experimental@version` lines, shown as "ReRBR on NGP x.y" (the physical car's as "ReRBR experimental x.y"). Today it replaces five systems. A mean-value
 engine model takes the place of NGP's torque formula. The aero adds the drag of the wings that make a car's downforce
 and halves that downforce. A four-wheel-drive car loses 17 % of its drive torque in the drivetrain, where its file
 says 12 (see [Aero and drivetrain loss](#aero-and-drivetrain-loss)). A brush tyre model takes the place of NGP's

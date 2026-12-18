@@ -59,7 +59,7 @@ Order of work:
 6. Circuit, school and championship on the physical car (done 2026-12-18, "Circuit and school" and "Championship"
    below; the championship runs on the damage words phases 1-2 carry, and phases 3-4's parts ride the same words).
 7. The switch: NGP or physical in the launcher; experimental hidden. Built on branch `phys-switch` (2026-12-18),
-   waiting for the user's drive: no gate, one "Physical car: ReRBR's own car" switch; `experimental` parses as physical, the
+   waiting for the user's drive: no gate, one "ReRBR experimental physics" switch (the old experimental switch reused); `experimental` parses as physical, the
    old experimental physics' dev profiles stay for `rerbr --physics` ([cameras-hud-launcher.md](cameras-hud-launcher.md)).
 
 ### Circuit and school (milestone step 6, first part)
@@ -599,7 +599,7 @@ namespace fault. The filled Golf's per-surface files (tarmac/gravel front spring
 ## Live drive (`physics/car-live`, plan `notes/physical-live-plan.md`)
 
 `rbr-standalone --live ... --physics physical [--ffb-tyres MM]` drives our car in the game window on a tarmac,
-gravel or snow stage. The launcher starts it from Settings > Experimental's "Physical car: ReRBR's own car" switch (no gate since the `phys-switch` branch), then Rally >
+gravel or snow stage. The launcher starts it from Settings > Experimental's "ReRBR experimental physics" switch (no gate since the `phys-switch` branch), then Rally >
 Start on any stage in a pack car (`cameras-hud-launcher.md`: the command, what it leaves out, the
 refusals shown before Start; times, records, ghosts and replays kept per version, "Records"; `physical::drivable`; snow since `physics/snow`, "Snow" below). Build and placement are slice 4's (`physics/physical/`: `build`, `place`; shared with
 the autopilot). NGP's car is booted and never stepped. `Game` steps our car once per game step at the
