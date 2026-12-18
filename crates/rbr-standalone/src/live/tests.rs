@@ -2291,12 +2291,11 @@ fn the_physical_car_drives_live_in_place_of_ngp_s() {
         let rpm = hud.engine_speed * 30.0 / std::f32::consts::PI;
         eprintln!("braked: gear {} engine {rpm:.3} rpm, speed {:.4} km/h", hud.gear, hud.speed * 3.6);
         // The dead engine stands at the creep of its wheels times the ratio, far from the idle it would hold. The car
-        // stands: where the crash ended it leans on scenery, and the contact solver pushes a contact past its slop out
-        // at (depth - slop) / push time, its velocity along the normal (`rerbr_contacts::push_speed`), which the
-        // held car reads as its speed without moving (position still to the millimetre over the next second: the
-        // tyres hold it, 7.7 deg of slope). The speed is therefore bounded by the deepest contact's push (G: 1.25
-        // for the point's lever about the origin; measured 0.0395 km/h at 5.5 mm, 0.0545 at 5.8 mm); with none it is
-        // the creep of the wheels alone, under 0.05 km/h.
+        // stands: where the crash ended it may lean on scenery past the solver's slop, and the contact works that depth
+        // off in the pose (`rerbr_contacts::Push`), not in its velocity, so it reads the creep of the wheels alone,
+        // under 0.05 km/h, with the push active (it was up to 1.25 x `push_speed` when the bias was a velocity:
+        // 0.0545 km/h at 5.8 mm), and its position holds to the millimetre over the next second (the tyres hold it, 7.7
+        // deg of slope).
         let before = live.physical().unwrap().pose().position;
         let push = live.physical().unwrap().found().iter().map(|c| rerbr_contacts::push_speed(c.depth)).fold(0.0, f32::max);
         for _ in 0..720 {
@@ -2304,9 +2303,8 @@ fn the_physical_car_drives_live_in_place_of_ngp_s() {
         }
         let after = live.physical().unwrap().pose().position;
         let drift = (0..3).map(|i| (after[i] - before[i]).powi(2)).sum::<f32>().sqrt();
-        let allowed = if push > 0.0 { 1.25 * push * 3.6 } else { 0.05 };
         eprintln!("held: push {:.1} mm/s, drift {:.2} mm in 1 s", push * 1000.0, drift * 1000.0);
-        assert!(hud.gear >= 2 && rpm < 10.0 && hud.speed * 3.6 < allowed, "{hud:?}: allowed {allowed} km/h");
+        assert!(hud.gear >= 2 && rpm < 10.0 && hud.speed * 3.6 < 0.05, "{hud:?}");
         assert!(drift < 0.005, "the braked car drifts {drift} m in a second");
         // The dead engine restarts only on the ignition (the payload's aux bit), held as NGP's starter takes it: the
         // clutch pressed alone does nothing, the ignition held with it cranks the engine to idle, and the car drives

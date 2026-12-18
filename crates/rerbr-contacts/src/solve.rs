@@ -276,6 +276,55 @@ mod tests {
         assert!(total.x < 0.0 && (total.x / 1200.0 + 5.0 - body.v.x).abs() < 1e-3, "{total:?} {}", body.v.x);
     }
 
+    /// A hull dropped on the ground and stepped as the car is (gravity, find, solve, the pose moved by the velocity and
+    /// the push), at 1/720 s and 7 ms: it rests within the slop of the ground (never 5 mm and a bit under it), at
+    /// rest to a millimetre a second (no velocity left by the depth's correction), after a rebound that does not
+    /// climb above where it was dropped from. Started 3 cm under the road it is lifted out, never faster than the
+    /// push speed, without any velocity once out.
+    #[test]
+    fn a_hull_on_the_ground_rests_within_the_slop_without_velocity() {
+        let template = frustum();
+        let flat = [
+            [[-10.0, -10.0, 0.0], [10.0, 10.0, 0.0], [10.0, -10.0, 0.0]],
+            [[-10.0, -10.0, 0.0], [-10.0, 10.0, 0.0], [10.0, 10.0, 0.0]],
+        ];
+        for dt in [1.0 / 720.0, 0.007] {
+            for (start, from) in [(0.6, "dropped"), (0.47, "sunk")] {
+                let mut z = start;
+                let mut body = Body {
+                    v: Vec3::ZERO,
+                    w: Vec3::ZERO,
+                    inv_mass: 1.0 / 1200.0,
+                    inv_inertia: Mat3::from_diagonal(Vec3::new(1.0 / 2000.0, 1.0 / 600.0, 1.0 / 2200.0)),
+                    cg: Vec3::new(0.0, 0.0, z),
+                };
+                let mut prev = None;
+                let (mut peak, mut rest_speed, mut rest_spin) = (0.0f32, 0.0f32, 0.0f32);
+                let steps = (4.0 / dt) as usize;
+                for i in 0..steps {
+                    body.v.z -= 9.81 * dt;
+                    let now = hull_at(&template, Vec3::new(0.0, 0.0, z));
+                    let contacts = find(&now, prev.as_ref(), &flat, &Scenery::default(), &[]);
+                    let (_, push) = solve(&mut body, &contacts);
+                    assert!(push.v.z <= PUSH_SPEED + 1e-4 && push.v.x.abs().max(push.v.y.abs()) < 1e-3, "{push:?}");
+                    z += (body.v.z + push.v.z) * dt;
+                    body.cg.z = z;
+                    prev = Some(now);
+                    if i > steps * 3 / 4 {
+                        rest_speed = rest_speed.max(body.v.length());
+                        rest_spin = rest_spin.max(body.w.length());
+                    }
+                    peak = peak.max(z);
+                }
+                // The frustum's floor is at the origin less 0.5 m: standing on the road at z = 0.5.
+                let depth = 0.5 - z;
+                assert!(depth > -1e-3 && depth < SLOP + 1e-3, "{dt} {from}: rests {depth} m deep");
+                assert!(rest_speed < 1e-3 && rest_spin < 1e-3, "{dt} {from}: {rest_speed} m/s {rest_spin} rad/s");
+                assert!(peak <= start.max(0.5) + 1e-3, "{dt} {from}: climbed to {peak}");
+            }
+        }
+    }
+
     #[test]
     fn restitution_follows_the_bumper_fit_and_its_floor() {
         assert_eq!(restitution(0.3), 0.0);
