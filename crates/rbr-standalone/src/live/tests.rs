@@ -960,6 +960,8 @@ struct Fiesta {
     school: Option<u32>,
     /// A circuit session (`--laps N|open`) on a ring made of the tarmac pad (`circuit_stage`), `retail` ignored.
     laps: Option<&'static str>,
+    /// The damage the car starts with (`--damage-in`'s words).
+    carried: Option<rbr_gameplay::car_damage::CarriedDamage>,
 }
 
 /// [`with_physical_live`] with `fiesta`'s choices.
@@ -1024,6 +1026,9 @@ fn with_fiesta_lives(
         (race.options.aids.clutch_help, race.options.aids.auto_gears) = (false, fiesta.aids);
         if let Some(level) = fiesta.damage {
             race.options.damage = level;
+        }
+        if fiesta.carried.is_some() {
+            race.damage = fiesta.carried.clone();
         }
         let chosen = crate::physics::physical::race_car(&race, None).unwrap();
         let lives: Vec<Live> = (0..count)
@@ -2265,6 +2270,11 @@ fn physical_telemetry_packets_carry_the_cars_own_state() {
                 lateral.push(-pose.speed() * yaw_rate / 9.81);
             }
             if k == STEPS - 1 {
+                // The engine heat model's temperatures: the coolant in both coolant words, the oil in the engine's, at a
+                // warm start's temperatures after a few seconds' drive.
+                let heat = car.car.engine_heat();
+                assert_eq!([140, 144, 148].map(|at| f32_at(packet, at)), [heat.coolant(), heat.coolant(), heat.oil()]);
+                assert!((350.0..380.0).contains(&heat.coolant()) && (350.0..385.0).contains(&heat.oil()), "{heat:?}");
                 // Our wheel blocks: the strut's length, a load on every wheel, discs and tyres in K.
                 for (w, base) in [152, 280, 408, 536].into_iter().enumerate() {
                     assert!(f32_at(packet, base) > 0.1, "wheel {w}: the strut's length {}", f32_at(packet, base));
@@ -2732,6 +2742,44 @@ fn ngp_s_damage_at_each_level() {
                 "NGP {level:?}: first emit {first:?}, emits {emits}, zones raised {zones}, bytes changed {words}"
             );
             crash_table(&format!("NGP {level:?}"), &d);
+        });
+    }
+}
+
+/// NGP's car with the radiator's damage word at each of 0, 0.3 and 0.9 (`--damage-in`'s 0x3B00; the game's cap is 0.9),
+/// revving in neutral at 60 % throttle on the brakes (the drive `a_hit_radiator_overheats_the_engine_over_a_drive` runs on
+/// ours): the engine's, the engine coolant's and the radiator's temperatures (K) every 20 s, for the comparison of
+/// `notes/physical-damage.md`.
+#[test]
+#[ignore]
+fn ngp_s_radiator_overheat() {
+    for word in [0.0f32, 0.3, 0.9] {
+        let mut state = rerbr_car_damage::DamageState::new(rerbr_car_damage::Level::Realistic, 1);
+        state.set_f32(rerbr_car_damage::state::at::RADIATOR, word);
+        let fiesta = Fiesta {
+            ngp: true,
+            damage: Some(rbr_gameplay::race_options::DamageLevel::Realistic),
+            carried: Some(state.to_carried()),
+            ..Fiesta::default()
+        };
+        with_fiesta_live(fiesta, None, None, move |live| {
+            let rev = QuantizedControl { throttle: 153, brake: 255, clutch: 255, ..QuantizedControl::default() };
+            let mut line = format!("NGP radiator {word}:");
+            for n in 0..700 + 720 * 300 {
+                let q = if n < 700 { QuantizedControl::default() } else { rev };
+                live.answer(&payload(&q.car_control(), 0)).unwrap();
+                if n >= 700 && (n - 700) % (720 * 20) == 0 {
+                    let e = rbr_physics::step::read::telemetry_state(live.runner()).engine;
+                    line += &format!(
+                        " {}s: {:.0}/{:.0}/{:.0}",
+                        (n - 700) / 720,
+                        e.engine_temperature,
+                        e.engine_coolant,
+                        e.radiator_coolant
+                    );
+                }
+            }
+            eprintln!("{line}");
         });
     }
 }

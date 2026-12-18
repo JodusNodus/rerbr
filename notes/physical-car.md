@@ -84,7 +84,7 @@ end rule); the args and launcher refusal tests.
 `--physics physical --live` takes `--saves`/`--profile`, `--replay-out` and `--replay` (not the headless autopilot's
 saves, `--frames-out`, championships). The launcher's `keeps_records()` is gone: a physical
 drive writes `--save-replay`, `--saves`, `--best-ghost`/`--save-ghost` and logs its time as any physics, under
-`PhysicsId::current("physical")` (0.1.1 now; its line `physical@0.1.0` holds records, times and ghosts, a replay runs only on
+`PhysicsId::current("physical")` (0.1.2 since damage phases 2-3 and the prop manifold, 2026-12-18; its line `physical@0.1.0` holds records, times and ghosts, a replay runs only on
 its exact version). The frame digest of a physical drive is `Physical::digest` (NGP's parked car never changes). A replay
 rebuilds the car from the header's `--car-pack` or `--car-spec` and from its own `.rrp.setup` copy of the drive's setup file
 (any kind of file: `keep_setup` copies bytes; the loader `race::setup_root` reads it), runs the drive's frames and compares
@@ -564,10 +564,10 @@ Progress, timing and the race flow come from the 1.02 loop as for NGP (`CarState
   "UDP telemetry"), filled from our car (`live/physical_telemetry.rs`, one source per field in its header table): speed
   the driven wheels' rim speed, rpm, gear, pose, velocities and accelerations (the body's last step, `Car::body_acceleration`)
   in the car's axes, each strut's length, spring, damper, bar and whole force (`Car::struts`), disc and tyre temperatures
-  in K. Neutral (0), as our car has no such quantity: foot and handbrake pressure, engine temperature, damper fade, disc
+  in K. Neutral (0), as our car has no such quantity: foot and handbrake pressure, damper fade, disc
   wear, the tyre's sector in contact (the 8 sector words repeat our one tread's skin temperature and
   wear). The tyre pressure (Pa) is the running pressure each tyre was built at (`corners[w].tyre_pressure`, else the
-  catalogue type's reference, held to its range; `Tyre::pressure`, `Car::tyre_pressures`): cold, it does not rise with the heat; the coolant temperatures are the dash's water. Strut force signs (positive resisting compression) are not
+  catalogue type's reference, held to its range; `Tyre::pressure`, `Car::tyre_pressures`): cold, it does not rise with the heat; the engine's temperature is the oil's and both coolant fields the coolant's, from the engine heat model (`notes/physical-damage.md` phase 3; the dash's and the sound's water stay 90 °C). Strut force signs (positive resisting compression) are not
   checked against NGP's. Test: `live::tests::physical_telemetry_packets_carry_the_cars_own_state`.
 - Test: `live::tests::the_physical_car_drives_live_in_place_of_ngp_s` (RSF 504 Fiesta: placement,
   settle, idle → first → throttle → left turn, HUD, yaw and force signs, the 100 kg prop thrown, the restart back at
@@ -711,7 +711,7 @@ The clutch input is the game's action as for NGP: unbound it rests at 0 (up), an
     face per point, the side it was pushed out by at the last step first) and against the hulls (inside every
     plane, or having crossed one since the last step);
   - the faces' and hulls' vertices, and their edges clipped to the shape, inside the shape, pushed out through the
-    shape's nearest plane; the props by `pierce` with the shape as a hull.
+    shape's nearest plane; the props by `manifold` with the shape as a hull ("Props").
 - Solver: sequential impulses on a copy of the body's velocities, 10 iterations. The normal impulse is
   non-negative. Each contact's total goes to `apply_impulse`.
   - Restitution follows the closing speed: Antonetti's bumper fit (0.47 at 1 m/s, 0.24 at 5, 0.15 at 8), held
@@ -827,22 +827,40 @@ The clutch input is the game's action as for NGP: unbound it rests at 0 (up), an
   after the car's (`Props::step`, called by `physics/contacts.rs`):
   - the props the car's contacts touch wake; each awake prop takes gravity, its vertices against the ground faces
     (`world.ground_triangles` over its swept bounds; a vertex counts to its own size deep, so a sunk prop is pushed
-    out when woken), and the fixed hulls and other props by one separating normal per pair (`pierce`: the least
-    overlap over both hulls' face normals; the vertices inside either hull at their depth past the other's extent;
-    none inside: one contact between the deepest vertices);
+    out when woken), and the fixed hulls and other props by a hull manifold (`manifold.rs`, below);
   - a sleeping prop touched by an awake one wakes only if that one is faster than its sleep speeds, else it holds
     as fixed (a stack falls asleep together);
-  - the car's contacts (props by `pierce` against the box as a hull) and all the props' rows are solved together
+  - the car's contacts (props by `manifold` against the shape's hull) and all the props' rows are solved together
     (sequential impulses on relative velocity, the same restitution curve, friction 0.4 on hulls and props, the
     ground's by material per face); with no prop involved the car's solve is the stage-1 solve;
   - awake props move (semi-implicit Euler, quaternion step) and sleep after their delay while touching something
     under both sleep speeds; one 30 m under its boot height is frozen out of the world.
-- No edge-edge contacts beyond `pierce`'s fallback; prop-prop contact is in (it is the same `pierce`).
+- The hull manifold (`manifold.rs`, `phys-contact-edges`, 2026-12-18; Gregorius GDC 2013 "The Separating Axis Test
+  between convex polyhedra", GDC 2015 "Robust contact creation", Catto's Box2D, Bullet's box-box), in place of the
+  vertex-based `pierce` (the vertices inside the other hull, one separating normal) for props against props, props
+  against the fixed hulls and a prop against the car's hull:
+  - SAT over both hulls' face normals and the cross products of their support edges (a pair counts only when both edges
+    are the hulls' extremes along the axis); a face wins unless an edge axis is under 0.95 of its overlap less 0.1 mm
+    (the sources' relative rule, G; `b`'s face on a tie, so it does not flicker);
+  - a face contact: the incident face (most against the reference normal) clipped to the reference face's side planes,
+    the points under the reference plane kept at their depth, put half-way to it; that is the support polygon
+    (a yawed crate on a crate stands on the overlap polygon, which vertices alone leave one-sided or short);
+  - an edge contact: one point, the closest points of the two edges, along their cross product;
+  - at most 4 points of a polygon (the deepest, the farthest from it, the two spanning the largest triangles; Bullet's and
+    ODE's reduction, G): with the 8 points of a yawed face the sequential solver's order rocked the crate at the landing
+    (a bounce at about 1 m/s read 0.07 rad/s of spin and it tipped off at 0.4 rad at 1/720 s and 0.7 rad at 7 ms); with 4
+    the stack stays at every yaw.
+  Not applied to the car hull against the fixed scenery: that path is the sample points (held normals per point, the
+  crossing of a thin hull since the last step, the stage's vertices and edges inside the shape), which a one-axis
+  manifold would lose (a car in a thin wall would leave by its nearest side, not the one it came by); the vertex finder's
+  defect there (a car resting yawed on a scenery edge) was not seen in the runs and stays open.
 - Picture: `Physical::prop_poses` (the props moved since the boot or the last placement) replaces SCN1's list in
   `Picture::with_physical`; the viewer keeps a prop's last pose and redraws all at their placements on a restart.
   Nothing is written to the image.
 - Tests: `rerbr-contacts` (a post and a stack of two crates dropped at 1/720 s and 7 ms come to rest and sleep, under
-  5 cm transient and 1 cm at rest, no energy made; a 1200 kg box at 10 m/s into a 10 kg crate: momentum conserved
+  5 cm transient and 1 cm at rest, no energy made; the upper crate of a stack yawed 0, 0.05, 0.1, 0.2, 0.4, 0.7 rad stays
+  (slid under 1 cm, tilt under 0.5 deg, at both steps; before the manifold 8 of 12 tipped or slid off) and an overhanging
+  crate stays at 0.1 and 0.2 m of 0.6 m and falls off at 0.4 m; `manifold.rs`: overlap polygon, yawed support, crossed edges; a 1200 kg box at 10 m/s into a 10 kg crate: momentum conserved
   within 1 %, no energy made, the crate thrown ahead, the car keeps over 9.6 m/s; a swallowed crate leaves by one
   normal; 808 asleep 0.16 µs a step). `physics::contact_runs::the_physical_car_throws_props` (RSF 504 Fiesta coasting at
   15 m/s, traces `/tmp/rerbr-contacts/prop-*.txt`):
@@ -850,6 +868,31 @@ The clutch input is the game's action as for NGP: unbound it rests at 0 (up), an
     1300 kg), the stake thrown 8.7-11.8 m;
   - 2000 kg fence pole and log (a pile of 6-8 at -1160,3021): car 14.2 → 2.9-7.6 m/s in 0.1 s, the hit prop moves
     0.5-1.9 m, 6-8 props wake; never faster, no energy made.
+- Hull manifold against the vertex finder (`phys-contact-edges`, before = the split-impulse state `cbe4a07ac`, same
+  machine, both builds side by side):
+  - Yawed stack (upper crate dropped 4 cm on the lower, 1/720 s and 7 ms): before 8 of 12 runs tipped or slid off (yaw 0
+    included, 7 ms: spun to 90-180 deg at 0.05 and 0.1 rad), after 12 of 12 stand (slid under 6 mm, tilt under 0.5 deg).
+  - `contact_runs` (1/720 s | 7 ms, before → after): stake thrown 12.9 | 26.7 → 24.3 | 27.4 m (it varies run to run),
+    post: car 3.69 | 3.72 m/s 0.1 s after the hit → 3.61 | 3.72, post moved 3.50 | 2.84 → 3.08 | 3.11 m, 6-7 props awake;
+    log: car 7.11 | 6.12 → 7.28 | 7.21 m/s, log moved 0.55 | 0.51 → 0.55 | 0.55 m; no energy made in any. The car's total
+    impulse on the pile is higher after (post 34.9k | 38.2k → 54.4k | 52.5k N s: more support points, the pile is
+    pushed longer: car end speed 1.41 | 1.00 → 0.81 | 0.79 m/s). Tree and wall (no props): peak 26228 | 25926 → 26196 | 26382 N s,
+    rest -1.76 | -1.72 → -1.77 | -1.76 m, wall 19740 | 19582 equal, rebound maxima equal, roof 0.006-0.008 m deep, drop 0.24 m clear.
+  - Crash sweep (222 + 207 hits): broken 1 + 2 before, 1 + 1 after (504 heavy-prop-174 140 km/h -60°; 345 light-prop-1247
+    180 km/h): the same "not rescued, 3 wheels down" class as before, a different pick.
+  - Autopilot RSF 504 full stage, `--physics physical`: Fiesta Rally2 finishes both (37049 → 37059 steps), body touches
+    62 → 41 steps (deepest 0.112 → 0.029 m), prop touches 29 → 26. Golf (`--car-spec`, plan LAT,BRAKE): plan 5,4 finishes
+    both (38166 → 38191 steps), touches 1202 → 263 steps (props 1103 → 259: the nose no longer drags the start line's
+    prop for 100 m), 7,5 finishes both (1301 → 361 touches), 11,9 finishes both (1523 → 1105); 8,6 and 9,7 stick at
+    the 4 km hairpin in both; 10,8 finished before (33390 steps) and sticks there after (4006 m, 4 recoveries): chaotic
+    (the hairpin's hull contacts, which this change does not touch; props 1362 → 427 steps there), the same flip as
+    the split-impulse note's. Finishes over the six plans 4 → 3 of 6, over a run set small enough that one flip is that.
+  - Cost: contacts finder per car step on the 504 Fiesta run (release, three runs side by side on a loaded machine):
+    `find_held` 121.3 → 121.1 µs, `Props::step` 0.96 → 0.96 µs (Golf 149.4 → 149.0 and 2.12 → 1.18 µs): the samples against the
+    hulls dominate (307 points), the manifold runs only for a prop in the car's bounds. One manifold call
+    (`manifold`) costs 9-10 µs for two crates or the Fiesta-like hull against a crate (144 edge pairs x 4 spans of 8
+    vertices; the bounds test drops the rest at 0 µs). Against the 1/720 s step (1389 µs) a hit with 6-7 awake props reads
+    113-150 → 172-206 µs a step in `contact_runs`, only while props are touched.
 - Cost per car step (release, machine under load): 808 sleeping props add nothing measurable (the stage-1 test runs
   give the same µs with and without props); during a hit with 6-8 awake props, contacts 13-35 µs against 11-19 µs
   without.

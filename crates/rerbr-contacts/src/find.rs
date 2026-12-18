@@ -4,8 +4,9 @@
 use glam::Vec3;
 use rerbr_car_contract::WorldQuery;
 
+use crate::manifold::manifold;
 use crate::scenery::{Hull, Scenery};
-use crate::{props, BodyShape, SCENERY_FRICTION};
+use crate::{BodyShape, SCENERY_FRICTION};
 
 /// The body's sliding friction on the ground by NGP's material class (0 the fallback material, 1 gravel, 2 tarmac,
 /// 3 snow, 4 rock, 5 ice on a hard surface and grass on soil): a car on its roof or side slides at tarmac 0.4
@@ -155,13 +156,13 @@ pub fn find_held(
 ) -> Vec<Contact> {
     let (low, high) = query_bounds(now, prev);
     let hulls: Vec<(Source, &Hull)> = scenery.near(low, high).into_iter().map(|(k, h)| (Source::Hull(k), h)).collect();
-    // The props, which move, along one separating normal a prop (`props::pierce`): a prop the box swallowed in a
+    // The props, which move, along one manifold per prop (`manifold`): a prop the box swallowed in a
     // step still leaves by its shortest way out, not by whichever face each of its points is nearest.
     let mut out = Vec::new();
     if !props.is_empty() {
         let car = now.hull();
         for &(k, hull) in props {
-            out.extend(props::pierce(&car, hull, Source::Prop(k)));
+            out.extend(manifold(&car, hull, Source::Prop(k)));
         }
     }
     // The box's points against the ground faces: the nearest face each is behind.

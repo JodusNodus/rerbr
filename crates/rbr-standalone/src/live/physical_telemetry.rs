@@ -15,7 +15,7 @@
 //! | velocities | the pose's velocity and the body's angular velocity, in the car's axes |
 //! | accelerations | the body's last step ([`rerbr_car_physics::Car::body_acceleration`]; NGP's are `(v - v_prev) / dt` as well), g and degrees/s² |
 //! | rpm | the engine speed |
-//! | coolant temperatures | the dash's water ([`WATER`]); the engine's temperature has no model (0) |
+//! | engine and coolant temperatures | the engine heat model's ([`rerbr_car_physics::driveline::heat`]): the coolant's for both coolant fields (it is one lump: the radiator's own outlet is not kept), the oil's for the engine's (the temperature the engine model's friction reads). The dash's and the sound's water stay [`WATER`] |
 //! | strut | each strut's length, spring, damper, anti-roll bar and whole force, the helper spring's engagement and the piston's velocity ([`rerbr_car_physics::Car::struts`]; forces positive resisting compression, NGP's sign unproved) |
 //! | damper damage | none: our dampers do not fade (0) |
 //! | brake disc | the disc's temperature for both temperatures; no wear is modelled (0) |
@@ -30,7 +30,7 @@ use super::telemetry::{
     angles, control_word, degrees, motion, stage, to_car, Car, Control, Engine, Frame, Packet, Suspension, Tyre, G,
     KMH, RPM,
 };
-use crate::physics::physical::{Physical, WATER};
+use crate::physics::physical::Physical;
 
 const KELVIN: f32 = 273.15;
 
@@ -45,8 +45,7 @@ pub fn packet(car: &Physical, game: &Game, frame: &Frame, total_steps: u32) -> P
     let w = car.car.body().angular_velocity;
     let (a, b) = (to_car(q, acceleration), to_car(q, angular_acceleration));
     let drive = car.car.drive();
-    let kelvin = |celsius: f32| celsius + KELVIN;
-    let coolant = kelvin(WATER);
+    let heat = car.car.engine_heat();
     Packet {
         total_steps,
         stage: stage(car.parameter(), game, frame),
@@ -71,9 +70,9 @@ pub fn packet(car: &Physical, game: &Game, frame: &Frame, total_steps: u32) -> P
             accelerations: motion(a, b.map(degrees), G),
             engine: Engine {
                 rpm: drive.engine_speed * RPM,
-                radiator_coolant_temperature: coolant,
-                engine_coolant_temperature: coolant,
-                engine_temperature: 0.0,
+                radiator_coolant_temperature: heat.coolant(),
+                engine_coolant_temperature: heat.coolant(),
+                engine_temperature: heat.oil(),
             },
             suspension: wheels(car),
         },
