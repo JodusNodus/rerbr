@@ -1877,8 +1877,7 @@ mod tests {
     /// The physical car's preview builds a command `rbr-standalone --physics physical --live` takes: the profile, the
     /// player's aids, the Drive page's setup and the tyres' force (its trail when the switch is on, else the standalone's),
     /// with the saves, the profile, the replay, the ghosts and the UDP telemetry as every physics, without what it refuses (the
-    /// force trials); it refuses what the standalone would (a retail slot car, a circuit, a school lesson or a
-    /// championship) before starting.
+    /// force trials); it refuses what the standalone would (a retail slot car or a championship) before starting.
     #[test]
     fn the_physical_car_starts_with_a_command_the_standalone_takes() {
         use crate::pages::Page;
@@ -1890,9 +1889,15 @@ mod tests {
         let archive = Car { physics: catalog::Physics::Archive, ..Car::default() };
         assert_eq!(PhysicsProfile::Physical.refusal(&pack, Page::Drive), None);
         assert!(PhysicsProfile::Physical.refusal(&archive, Page::Drive).is_some_and(|r| r.contains("pack car")));
-        for page in [Page::Circuit, Page::School, Page::Championship] {
-            assert!(PhysicsProfile::Physical.refusal(&pack, page).is_some(), "{page:?}");
+        // A circuit session and a school lesson drive the pack car; the championship waits for the damage phases.
+        for page in [Page::Circuit, Page::School] {
+            assert_eq!(PhysicsProfile::Physical.refusal(&pack, page), None, "{page:?}");
+            assert!(
+                PhysicsProfile::Physical.refusal(&archive, page).is_some_and(|r| r.contains("pack car")),
+                "{page:?}"
+            );
         }
+        assert!(PhysicsProfile::Physical.refusal(&pack, Page::Championship).is_some());
         for profile in [PhysicsProfile::Ngp, PhysicsProfile::Experimental] {
             assert_eq!(profile.refusal(&archive, Page::Circuit), None);
         }
@@ -1952,6 +1957,18 @@ mod tests {
             // A snow stage starts too.
             form.map = form.catalog.maps.iter().position(|m| m.surface() == 2).unwrap();
             assert!(form.start_args(&mut CrtRand::srand(1234)).is_some(), "{}", form.status);
+            // A school lesson starts in the same pack car: its own `--school`, the physical profile, the pack's car, and
+            // none of the lesson's refused flags (the lesson's car-5 setup is NGP's, so the car keeps its own).
+            let lesson = rbr_school::Lesson::new(2).unwrap();
+            let draws = Draws { row: None, wear: 0 };
+            let (stage, weather) = form.catalog.stage_weather(&form.season, lesson.map(), Preset::Good, draws).unwrap();
+            let launch = LaunchCar { car: form.car().cloned().unwrap(), tyre: None, setup: None, school: Some(lesson) };
+            let args = form.launch_with(stage, launch, form.options, weather, Vec::new(), Vec::new()).unwrap();
+            let standalone = standalone_part(&args);
+            assert_eq!(value(standalone, "--school").as_deref(), Some("2"), "{args:?}");
+            assert_eq!(value(standalone, "--physics").as_deref(), Some("physical"), "{args:?}");
+            assert!(value(standalone, "--car-pack").is_some_and(|p| p.contains("Ford_Fiesta_Rally2_ngp7")), "{args:?}");
+            assert!(!standalone.contains(&"--setup".to_owned()), "{args:?}");
             std::fs::remove_dir_all(&here).unwrap();
         }
     }

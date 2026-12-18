@@ -722,8 +722,9 @@ pub(crate) fn parse(
     if args.physics.is_physical() {
         // Our physical car (slices 4 and 5): headless autopilot stage runs, and the live drive
         // (`notes/physical-live-plan.md`). Its times, records, ghosts and replays are kept under its own physics id
-        // (`physical@version`). What needs NGP's car or a part ours lacks is refused: harness recordings, school, laps
-        // and championships, the measurement modes (they drive NGP's car), tyre tuning and the trial force models (their inputs are NGP's).
+        // (`physical@version`). What needs NGP's car or a part ours lacks is refused: harness recordings, school and laps
+        // off the live drive, championships, the measurement modes (they drive NGP's car), tyre tuning and the trial
+        // force models (their inputs are NGP's).
         if args.autopilot.is_none() && !args.live {
             return Err("--physics physical needs --autopilot or --live".into());
         }
@@ -732,8 +733,9 @@ pub(crate) fn parse(
             ("--frames-out", args.frames_out.is_some()),
             // The headless drive writes no records; the live one does.
             ("--saves", args.saves.is_some() && !args.live),
-            ("--school", args.lesson.is_some()),
-            ("--laps", args.laps.is_some()),
+            // A lesson and a circuit session run on the live drive (the headless autopilot's trace has no rally flow).
+            ("--school", args.lesson.is_some() && !args.live),
+            ("--laps", args.laps.is_some() && !args.live),
             ("--championship", skill.is_some()),
             ("--circle", args.circle.is_some()),
             ("--brake-from", args.brake_from.is_some()),
@@ -1038,6 +1040,13 @@ mod tests {
             (format!("{BOOT} --physics physical --damage-out DMG"), |a| {
                 assert!(a.physics.is_physical() && a.damage_out.is_some())
             }),
+            // A circuit session and a school lesson run on the physical car's live drive.
+            (format!("{LIVE} --physics physical --rsf-car P --laps 3"), |a| {
+                assert!(a.physics.is_physical() && a.laps.is_some())
+            }),
+            ("--live --boot --school 2 --rsf-car P --physics physical --data D --ngp-physics N".into(), |a| {
+                assert!(a.physics.is_physical() && a.lesson.is_some())
+            }),
             (format!("{LIVE} --physics physical --replay F"), |a| {
                 assert!(a.physics.is_physical() && !a.keeps_records() && a.replay.is_some())
             }),
@@ -1299,6 +1308,19 @@ mod tests {
             (
                 format!("{BOOT} --physics physical --result-out RES"),
                 "--physics physical takes no --result-out (not for our physical car yet)",
+            ),
+            // The headless trace has no session or lesson; the championship waits for the damage phases.
+            (
+                format!("{BOOT} --physics physical --laps 2"),
+                "--physics physical takes no --laps (not for our physical car yet)",
+            ),
+            (
+                "--boot --autopilot OUT --school 2 --rsf-car P --physics physical --data D --ngp-physics N".into(),
+                "--physics physical takes no --school (not for our physical car yet)",
+            ),
+            (
+                format!("{LIVE} --physics physical --championship rookie"),
+                "--physics physical takes no --championship (not for our physical car yet)",
             ),
             (
                 format!("{BOOT} --physics physical --circle 0,0,40"),

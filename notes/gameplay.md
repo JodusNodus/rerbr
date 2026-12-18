@@ -277,5 +277,7 @@ The viewer compares against `misc/times.ini` without `--saves` (`rbr_render::hud
   this copy, not from the launcher's current setup). A replay runs the drive's frames on a fresh boot and compares each frame's
   digest (the physical car's own, `Physical::digest`: its car and wheel blocks, engine speed and gear), so a changed car, spec file,
   setup, build or install stops it at the first frame that differs. Not served: UDP telemetry (the packet is NGP's words),
-  championships, circuits and the school (milestone step 6).
+  championships. Circuit sessions and school lessons run on it (live, since 2026-12-18; `physical-car.md`, "Circuit and
+  school"): they read the physical car's sample, never NGP's parked car, and the lesson drives the player's pack car with
+  its own setup.
 - The submit rule is not checked against the original.
