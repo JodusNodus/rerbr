@@ -962,6 +962,19 @@ struct Fiesta {
     laps: Option<&'static str>,
     /// The damage the car starts with (`--damage-in`'s words).
     carried: Option<rbr_gameplay::car_damage::CarriedDamage>,
+    /// Our Golf II GTI Group A spec car (`golf_car`) in place of the Fiesta Rally2 pack.
+    golf: bool,
+}
+
+/// The installed Golf spec car folder (`scripts/build-golf-car.sh`'s output in the player's `vehicles/`, else
+/// `RBR_GOLF_CAR`): its `car.json` and model.
+fn golf_car() -> Option<(PathBuf, PathBuf)> {
+    let dir = std::env::var_os("RBR_GOLF_CAR").map(PathBuf::from).or_else(|| {
+        std::env::var_os("HOME")
+            .map(|home| PathBuf::from(home).join(".local/share/rerbr/vehicles/vw-golf-ii-gti-16v-gra-ours"))
+    })?;
+    let (spec, model) = (dir.join("car.json"), dir.join("Cars/vw_golf_86/vw_golf_86.sgc"));
+    (spec.is_file() && model.is_file()).then_some((spec, model))
 }
 
 /// [`with_physical_live`] with `fiesta`'s choices.
@@ -992,10 +1005,19 @@ fn with_fiesta_lives(
     };
     let car = "Ford_Fiesta_Rally2_ngp7";
     let cars = root.join("rsfdata/cars");
-    if !cars.join(car).is_dir() && !cars.join(format!("{car}.zip")).is_file() {
+    let golf = if fiesta.golf { golf_car() } else { None };
+    if fiesta.golf && golf.is_none() {
+        eprintln!("the Golf spec car is not installed; skipped");
+        return;
+    }
+    if golf.is_none() && !cars.join(car).is_dir() && !cars.join(format!("{car}.zip")).is_file() {
         eprintln!("{car} not installed; skipped");
         return;
     }
+    let car_args = match &golf {
+        Some((spec, model)) => format!("--car-spec {} --car-model {}", spec.display(), model.display()),
+        None => format!("--rsf-car {car}"),
+    };
     let ring = fiesta
         .laps
         .map(|laps| (laps, circuit_stage(&std::env::temp_dir().join(format!("phys-circuit-{}", std::process::id())))));
@@ -1006,7 +1028,7 @@ fn with_fiesta_lives(
         }
         (None, None, retail) => retail.map_or("--rsf-stage 504".to_owned(), |name| format!("--stage {name}")),
     };
-    let argv = format!("--live --boot {stage_args} --rsf-car {car} --physics physical --ngp-physics {}", ngp.display());
+    let argv = format!("--live --boot {stage_args} {car_args} --physics physical --ngp-physics {}", ngp.display());
     let env = |name| std::env::var_os(name).map(PathBuf::from);
     let mut args = crate::args::parse(argv.split(' ').map(str::to_owned), env("RBR_DATA"), Some(root)).unwrap();
     on_big_stack(move || {
@@ -2869,26 +2891,177 @@ fn a_school_lesson_runs_on_the_physical_car_to_its_verdict() {
     for lesson in [0, 1, 2] {
         let fiesta = Fiesta { school: Some(lesson), aids: true, ..Fiesta::default() };
         with_fiesta_live(fiesta, None, None, move |live| {
-            live.pace(f64::from(rbr_recording::STEP_SECONDS));
-            assert!(live.school().is_some_and(|s| s.lesson().index() == lesson), "lesson {lesson} boots");
-            let input = |flags| Input { flags, ..Input::default() }.to_bytes();
-            // The brief waits for the confirm; the pilot drives after it.
-            live.answer(&input(0)).unwrap();
-            let mut last = Some(live.answer(&input(ACCEPT_MESSAGE)).unwrap());
-            let mut pilot = crate::autopilot::Pilot::new("autopilot", live.stage, live).unwrap();
-            let start = live.next_step();
-            while live.game().stage().state() != State::Ended && live.next_step() - start < 60_000 {
-                let payload = pilot.payload(live, last.as_deref()).unwrap();
-                last = Some(live.answer(&payload).unwrap());
-                assert!(!live.stopped, "lesson {lesson}: the physical drive stopped");
-            }
-            let steps = live.next_step() - start;
-            assert_eq!(live.game().stage().state(), State::Ended, "lesson {lesson} ended in {steps} steps");
-            let verdict = live.school_verdict.expect("the lesson's verdict");
-            let at = live.physical().unwrap().pose().position;
-            eprintln!("lesson {lesson}: verdict {verdict} after {steps} steps, car at {at:?}");
-            assert!((1..=4).contains(&verdict), "lesson {lesson} passes: verdict {verdict} of 4");
+            let end = drive_lesson(live, lesson, 60_000);
+            eprintln!("lesson {lesson}: {}", end.line());
+            assert_eq!(end.state, State::Ended, "lesson {lesson} ended in {} steps", end.steps);
+            assert!(
+                (1..=4).contains(&end.verdict.expect("the lesson's verdict")),
+                "lesson {lesson} passes: {}",
+                end.line()
+            );
         });
+    }
+}
+
+/// How a lesson's drive ended: the stage's state, the school's verdict, the end's cause, the steps driven and the car's
+/// position.
+#[derive(Debug)]
+struct LessonEnd {
+    state: State,
+    verdict: Option<u32>,
+    cause: String,
+    steps: u32,
+    at: [f32; 3],
+    /// The bank's two latches: a trip (a no-go check) and a retire (the car's own retire, a wall or a character).
+    latches: (bool, bool),
+    stopped: bool,
+}
+
+impl LessonEnd {
+    /// One line: the state, the verdict, the end's cause, the steps and where the car stood.
+    fn line(&self) -> String {
+        let [x, y, z] = self.at;
+        format!(
+            "{:?}, verdict {:?}, ended by {}, {} steps, car at ({x:.1}, {y:.1}, {z:.1}), latches {:?}{}",
+            self.state,
+            self.verdict,
+            self.cause,
+            self.steps,
+            self.latches,
+            if self.stopped { ", THE DRIVE STOPPED" } else { "" }
+        )
+    }
+}
+
+/// Lesson `lesson` booted on `live`: the brief and its confirm, then the pilot (the autopilot, no lesson driver) drives
+/// up to `max_steps` steps or to the lesson's end.
+fn drive_lesson(live: &mut Live, lesson: u32, max_steps: u32) -> LessonEnd {
+    live.pace(f64::from(rbr_recording::STEP_SECONDS));
+    assert!(live.school().is_some_and(|s| s.lesson().index() == lesson), "lesson {lesson} boots");
+    let input = |flags| Input { flags, ..Input::default() }.to_bytes();
+    // The brief waits for the confirm; the pilot drives after it.
+    live.answer(&input(0)).unwrap();
+    let mut last = Some(live.answer(&input(ACCEPT_MESSAGE)).unwrap());
+    let mut pilot = crate::autopilot::Pilot::new("autopilot", live.stage, live).unwrap();
+    let start = live.next_step();
+    while live.game().stage().state() != State::Ended && live.next_step() - start < max_steps && !live.stopped {
+        let payload = pilot.payload(live, last.as_deref()).unwrap();
+        last = Some(live.answer(&payload).unwrap());
+    }
+    LessonEnd {
+        state: live.game().stage().state(),
+        verdict: live.school_verdict,
+        cause: live.game.flow().end().map_or("no end".to_owned(), |e| format!("{:?}", e.cause)),
+        steps: live.next_step() - start,
+        at: live
+            .physical()
+            .map_or_else(|| rbr_physics::step::read::car_pose(live.runner()).position, |p| p.pose().position),
+        latches: live.school().map_or((false, false), |s| (s.bank().latched_a, s.bank().latched_b)),
+        stopped: live.stopped,
+    }
+}
+
+/// A lesson's speed check fires on the physical car: lesson 3 judges the speed in bands (233.9 m to 234.9 m under
+/// 100 km/h and two more), the school reads the step's velocity and the drive-line distance (`SchoolIncident`), so a
+/// pilot that holds its speed through the first band trips the check (its state), which fails the verdict at the end.
+#[test]
+fn a_lesson_s_speed_band_trips_on_the_physical_car() {
+    let fiesta = Fiesta { school: Some(3), aids: true, ..Fiesta::default() };
+    with_fiesta_live(fiesta, None, None, |live| {
+        live.pace(f64::from(rbr_recording::STEP_SECONDS));
+        let input = |flags| Input { flags, ..Input::default() }.to_bytes();
+        live.answer(&input(0)).unwrap();
+        let mut last = Some(live.answer(&input(ACCEPT_MESSAGE)).unwrap());
+        let mut pilot = crate::autopilot::Pilot::new("autopilot", live.stage, live).unwrap();
+        if let crate::autopilot::Pilot::Autopilot { driver, .. } = &mut pilot {
+            driver.flat_through_the_bands();
+        }
+        let tripped = |live: &Live| {
+            live.school().unwrap().bank().checks.iter().any(|c| c.hi != 0.0 && c.lo != 0.0 && c.state != 0)
+        };
+        let start = live.next_step();
+        while !tripped(live) && live.next_step() - start < 20_000 {
+            let payload = pilot.payload(live, last.as_deref()).unwrap();
+            last = Some(live.answer(&payload).unwrap());
+            assert!(!live.stopped, "the physical drive stopped");
+        }
+        let car = live.physical().unwrap();
+        assert!(
+            tripped(live),
+            "no band tripped in {} steps; the car at {:?}",
+            live.next_step() - start,
+            car.pose().position
+        );
+        let speed = car.pose().speed();
+        assert!(speed > 100.0 / 3.6, "tripped at {speed} m/s");
+    });
+}
+
+/// Lessons the pilot does not pass end by the school's rules too, on the pack car and on the Golf spec car: lesson 3 at
+/// its finish (a failed verdict), 5 (the ride, at once), 6 at its finish, 11 in its box. The full sweep
+/// (`every_school_lesson_runs_on_the_physical_car`) runs all seventeen.
+#[test]
+fn lessons_the_pilot_cannot_pass_end_by_the_school_on_the_physical_car() {
+    for (golf, lesson, cause, passes) in [
+        (false, 3, "Marker", false),
+        (false, 5, "Format", true),
+        (false, 6, "Marker", false),
+        (false, 11, "Format", true),
+        (true, 3, "Marker", false),
+        (true, 11, "Format", true),
+    ] {
+        let fiesta = Fiesta { school: Some(lesson), aids: true, golf, ..Fiesta::default() };
+        with_fiesta_live(fiesta, None, None, move |live| {
+            let end = drive_lesson(live, lesson, 60_000);
+            let (car, line) = (if golf { "Golf" } else { "Fiesta" }, end.line());
+            assert!(!end.stopped && end.state == State::Ended, "lesson {lesson}, {car}: {line}");
+            assert_eq!(end.cause, cause, "lesson {lesson}, {car}: {line}");
+            assert_eq!(end.verdict.is_some_and(|v| v > 0), passes, "lesson {lesson}, {car}: {line}");
+        });
+    }
+}
+
+/// NGP's car drives through the water of lessons 4 and 16's long stage (a puddle at about 250 m, east 34, north 285): the
+/// ground probe's hit on a water mesh reads its tag words (+0xb0, the level words), which the held mesh keeps, where it
+/// read them from the retired image and stopped the step (`read of unmapped address` in `StepForward`).
+#[test]
+fn ngp_s_car_drives_through_the_water_of_the_long_school_stage() {
+    let fiesta = Fiesta { school: Some(4), aids: true, ngp: true, ..Fiesta::default() };
+    with_fiesta_live(fiesta, None, None, |live| {
+        let end = drive_lesson(live, 4, 22_000);
+        assert!(!end.stopped, "lesson 4 on NGP's car: {}", end.line());
+        let at = live.next_step();
+        assert!(at > 20_000, "drove {at} steps");
+    });
+}
+
+/// Every lesson (0-16) on the physical car, on the Fiesta Rally2 pack and on the Golf spec car: one line each of how
+/// the drive ended (`notes/physical-car.md` "School sweep"). The pilot is no lesson driver, so a lesson may fail on its
+/// time or line; what must hold is that it ends by the school's own rules, never by the physical drive stopping.
+/// `RBR_SWEEP_LESSONS` (comma-separated) narrows it, `RBR_SWEEP_NGP=1` runs the same pilot on NGP's car in the same
+/// harness (the Fiesta pack), `RBR_SWEEP_STEPS` sets the step cap (default 150 000, as `scripts/school-sweep.sh`).
+#[test]
+#[ignore]
+fn every_school_lesson_runs_on_the_physical_car() {
+    let lessons: Vec<u32> = std::env::var("RBR_SWEEP_LESSONS")
+        .map(|l| l.split(',').map(|n| n.trim().parse().unwrap()).collect())
+        .unwrap_or_else(|_| (0..=16).collect());
+    let ngp = std::env::var_os("RBR_SWEEP_NGP").is_some();
+    let steps: u32 = std::env::var("RBR_SWEEP_STEPS").map_or(150_000, |s| s.parse().unwrap());
+    for golf in [false, true] {
+        if ngp && golf {
+            continue;
+        }
+        let car = if golf { "golf" } else { "fiesta" };
+        for &lesson in &lessons {
+            let fiesta = Fiesta { school: Some(lesson), aids: true, golf, ngp, ..Fiesta::default() };
+            with_fiesta_live(fiesta, None, None, move |live| {
+                let end = drive_lesson(live, lesson, steps);
+                let physics = if ngp { "ngp" } else { "physical" };
+                eprintln!("SWEEP lesson {lesson:2} {car:6} {physics:8} {}", end.line());
+                assert!(!end.stopped, "lesson {lesson} on the {car}: the drive stopped");
+            });
+        }
     }
 }
 
