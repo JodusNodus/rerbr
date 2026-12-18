@@ -76,8 +76,45 @@ lap times are the profile's per physics line: a circuit's best lap is kept under
 is not written to the player's profile (as experimental's: `Saves::school` writes the game's profile file only).
 Tests (`live::tests`, with `RBR_DATA`, `RBR_PATCH`, `RBR_RSF`, `RBR_NGP_PHYSICS`; the Fiesta Rally2 pack):
 `a_school_lesson_runs_on_the_physical_car_to_its_verdict` (lessons 0, 1 and 2 on the live pilot to the lesson's end),
+`lessons_the_pilot_cannot_pass_end_by_the_school_on_the_physical_car` (lessons 3, 5, 6, 11 on the pack and the Golf), `a_lesson_s_speed_band_trips_on_the_physical_car`,
 `a_circuit_session_completes_laps_on_the_physical_car` (a 628 m ring built on the tarmac pad, two laps with times and the
 end rule); the args and launcher refusal tests.
+
+School sweep (2026-12-18, `every_school_lesson_runs_on_the_physical_car`, `#[ignore]`, one line a lesson and car; `RBR_SWEEP_LESSONS`,
+`RBR_SWEEP_NGP=1` and `RBR_SWEEP_STEPS` narrow it; the Golf is the installed `vw-golf-ii-gti-16v-gra-ours` folder, else
+`RBR_GOLF_CAR`): all 17 lessons on the Fiesta Rally2 pack and on the Golf spec car boot with the physical car, take the brief
+and its confirm, drive on the lesson's own stage and end by the school's rules (the box, the finish marker, a latch) with a
+verdict; none stopped the physical drive, panicked, stuck under the stage or ran on past the 150 000 steps (the longest, 4 and
+16 on 2.5 km, 98 000 to 105 000). The pilot is lesson-aware but no lesson driver, so most end in a failed verdict, as on NGP.
+Ends (Marker = the finish line, Format = the school's own end: the box, the stop box, a latch; verdict of 4):
+
+| Lesson | Fiesta (ours) | Golf (ours) | NGP, Fiesta, same pilot |
+| --- | --- | --- | --- |
+| 0, 10 | box, 4 | box, 4 | box, 4 |
+| 1 | finish, 4 | finish, 4 | latch at 51 s (201, 937), 0 |
+| 2 | stop box, 4 | stop box, 3 | stop box, 4 (3 in the test harness) |
+| 3 | finish, 0 | finish, 0 | latch at 14 s (415, 742), 0 |
+| 4, 16 | finish, 0 | finish, 0 | NGP's own port fails at step ~14 900 (`read of unmapped address 0x1026bdf0 in 0x5273a0`, also on the headless autopilot) |
+| 5 | the ride, 4 | the ride, 4 | the ride, 4 |
+| 6 | finish, 0 | finish, 0 | latch at 18.6 s (-249, 73), 0 |
+| 7, 8, 9, 12, 13, 14, 15 | finish, 0 | finish, 0 | finish, 0 |
+| 11 | box, 4 | box, 3 | box, 4 |
+
+What differs from NGP is the pilot's driving, except one gap. Lessons 1, 3 and 6 end on NGP by the bank's trip latch
+(`latched_a`, set by `Checkpoint` on a wall's crossed emit, flags 6), the pilot's NGP car leaving the lesson's lane; ours
+reaches the finish. Lesson 3's lane is two thin emitting brake walls (a corridor 5 m wide, east of the start by 290 m
+along); ours at full throttle (the pilot told to ignore the speed bands) overshoots the corner and drives on through the
+right wall 12 m, never latched (`a_lesson_s_speed_band_trips_on_the_physical_car`: the speed checks do fire, so the
+control, speed and drive-line wiring is sound). Cause: `WorldQuery::brake_wall` gives `crossed` from the wall's latch word
+(`wall_read`, read only), which NGP's own collision pass sets (`wall_crossing`, a swept contact between the car's grid and a
+wall edge, `step/collision/contacts.rs` `grid_hit`) and the physical car's body contacts never do, so `Walls::emitted`
+only ever says "inside" and the lesson's lane and stop-cone rule (a car crossing a lesson wall fails it) is dead on the
+physical car; the inside emits (the start's gates) work. Open, not fixed: taking the car's centre entering an emitting
+wall from outside as the crossing reproduces NGP's latches in lessons 1 and 6 to 0.2 m (the position and the lesson end),
+but latches the proper pilot at lesson 3's start gate (12 m/s, 14 m from the start, a transverse emitting wall NGP's car
+crosses without latching) and in lesson 13, so it was not kept. A faithful fix needs the contact finder's pairs
+(which grid points and edges `grid_hit` sweeps against `wall_crossing`, and the old placement's cadence; `SWEEP_MIN_SQ`
+0.1 gates a sweep) on our hull: the world's brake-wall query takes a swept hull edge, a world-contract item.
 
 ### Records (milestone step 3)
 

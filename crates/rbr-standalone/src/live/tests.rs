@@ -2891,7 +2891,11 @@ fn a_school_lesson_runs_on_the_physical_car_to_its_verdict() {
             let end = drive_lesson(live, lesson, 60_000);
             eprintln!("lesson {lesson}: {}", end.line());
             assert_eq!(end.state, State::Ended, "lesson {lesson} ended in {} steps", end.steps);
-            assert!((1..=4).contains(&end.verdict.expect("the lesson's verdict")), "lesson {lesson} passes: {}", end.line());
+            assert!(
+                (1..=4).contains(&end.verdict.expect("the lesson's verdict")),
+                "lesson {lesson} passes: {}",
+                end.line()
+            );
         });
     }
 }
@@ -2905,6 +2909,8 @@ struct LessonEnd {
     cause: String,
     steps: u32,
     at: [f32; 3],
+    /// The bank's two latches: a trip (a no-go check) and a retire (the car's own retire, a wall or a character).
+    latches: (bool, bool),
     stopped: bool,
 }
 
@@ -2913,11 +2919,12 @@ impl LessonEnd {
     fn line(&self) -> String {
         let [x, y, z] = self.at;
         format!(
-            "{:?}, verdict {:?}, ended by {}, {} steps, car at ({x:.1}, {y:.1}, {z:.1}){}",
+            "{:?}, verdict {:?}, ended by {}, {} steps, car at ({x:.1}, {y:.1}, {z:.1}), latches {:?}{}",
             self.state,
             self.verdict,
             self.cause,
             self.steps,
+            self.latches,
             if self.stopped { ", THE DRIVE STOPPED" } else { "" }
         )
     }
@@ -2943,7 +2950,10 @@ fn drive_lesson(live: &mut Live, lesson: u32, max_steps: u32) -> LessonEnd {
         verdict: live.school_verdict,
         cause: live.game.flow().end().map_or("no end".to_owned(), |e| format!("{:?}", e.cause)),
         steps: live.next_step() - start,
-        at: live.physical().map_or_else(|| rbr_physics::step::read::car_pose(live.runner()).position, |p| p.pose().position),
+        at: live
+            .physical()
+            .map_or_else(|| rbr_physics::step::read::car_pose(live.runner()).position, |p| p.pose().position),
+        latches: live.school().map_or((false, false), |s| (s.bank().latched_a, s.bank().latched_b)),
         stopped: live.stopped,
     }
 }
@@ -2973,7 +2983,12 @@ fn a_lesson_s_speed_band_trips_on_the_physical_car() {
             assert!(!live.stopped, "the physical drive stopped");
         }
         let car = live.physical().unwrap();
-        assert!(tripped(live), "no band tripped in {} steps; the car at {:?}", live.next_step() - start, car.pose().position);
+        assert!(
+            tripped(live),
+            "no band tripped in {} steps; the car at {:?}",
+            live.next_step() - start,
+            car.pose().position
+        );
         let speed = car.pose().speed();
         assert!(speed > 100.0 / 3.6, "tripped at {speed} m/s");
     });
