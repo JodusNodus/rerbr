@@ -86,6 +86,22 @@ impl WorldQuery for StageWorld<'_> {
         })
     }
 
+    fn brake_wall_crossed(&self, from: [f32; 3], ends: &[[f32; 3]]) -> bool {
+        let mut mem = self.image();
+        self.runner.with_held(|held| {
+            let view = match held {
+                Some(t) => t
+                    .car
+                    .collision
+                    .view(&mut mem)
+                    .with_entities(Some(&t.entities))
+                    .with_stage_blocks(Some(&t.stage_blocks)),
+                None => CollisionView::image(&mut mem),
+            };
+            view.brake_wall_crossed(from, ends)
+        })
+    }
+
     fn surface(&self, tag: u32) -> SurfaceRead {
         use crate::physics_core::layout::material;
         let mem = &*self.image();
