@@ -1917,14 +1917,7 @@ mod tests {
             // The road's texture reaches it as it does NGP's car (with the tyres' force, as the standalone asks).
             assert_eq!(value(standalone, "--ffb-surface"), tyres.then(|| SURFACE_WEIGHT.to_owned()), "{args:?}");
             assert!(value(standalone, "--car-pack").is_some_and(|p| p.contains("Ford_Fiesta_Rally2_ngp7")));
-            for refused in [
-                "--telemetry-udp",
-                "--tyre-tuning",
-                "--aero",
-                "--laps",
-                "--school",
-                "--championship",
-            ] {
+            for refused in ["--telemetry-udp", "--tyre-tuning", "--aero", "--laps", "--school", "--championship"] {
                 assert!(!standalone.contains(&refused.to_owned()), "{refused}: {args:?}");
             }
             // The saves, the replay and the ghosts are kept under the physical car's own physics id.

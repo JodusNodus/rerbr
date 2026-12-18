@@ -1,7 +1,7 @@
 //! The physics the launcher drives with (Settings page, Experimental): NGP 7's, or ReRBR's experimental physics over it
 //! (its engine, brush tyre and suspension force path together, one switch; `rbr-standalone --physics`);
 //! `rerbr --physics NAME` drives one for a session, unsaved, the dev profiles with a part alone among them. Its own
-//! switch picks the physical car's development preview (`rbr-standalone --physics physical`), which keeps nothing.
+//! switch picks the physical car's development preview (`rbr-standalone --physics physical`), whose times, records, ghosts and replays are kept under its own version.
 
 use egui::Ui;
 
@@ -30,7 +30,7 @@ pub enum PhysicsProfile {
     ExperimentalPathFull,
     NgpPathFull,
     /// Our physical car (`rerbr-car-physics`) in place of NGP's, a development preview (`notes/physical-car.md`
-    /// "Live drive"): pack cars only, the player's clutch help and automatic gears, nothing kept.
+    /// "Live drive"): pack cars only, the player's clutch help and automatic gears; times, records, ghosts and replays kept per version.
     Physical,
 }
 
@@ -244,8 +244,8 @@ const PHYSICS_HELP: &str = "ReRBR's engine model, aero, four-wheel-drive drivetr
                             and ghosts are kept apart under its version.";
 const PHYSICAL_HELP: &str = "A development preview of ReRBR's own car physics in place of NGP 7's, built from the \
                              pack car's data: a quick rally on any stage, manual gears (no automatic gearbox or \
-                             clutch help), the force feedback from its tyres, no contact with objects. Nothing is \
-                             kept: no times, records, ghosts or replays.";
+                             clutch help), the force feedback from its tyres, no contact with objects. Times, \
+                             stage records, personal bests, ghosts and replays are kept apart under its version.";
 const FFB_HELP: &str = "The wheel's force from the front tyres' grip, as Assetto Corsa EVO's, mapped straight: it \
                         goes light as the front lets go. Each front wheel's lever is the car's own from its steering \
                         geometry, moving with the suspension and the steering angle, so it goes lighter at big \

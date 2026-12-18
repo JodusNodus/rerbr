@@ -2404,7 +2404,7 @@ fn the_physical_car_drives_live_in_place_of_ngp_s() {
 }
 
 /// A physical car's drive replays bit for bit: the frames of a drive on the clock (the viewer's inputs, 5 or 6 steps a
-/// frame and a late frame of two periods now and then, the digest of the car and wheels after each), run again on a
+/// frame and a late frame of ten now and then, the digest of the car and wheels after each), run again on a
 /// fresh boot (`--replay`'s and `--frames`' [`serve_frames`]) or on the same one after a restart, give every frame's
 /// substeps and digest again; a changed input is caught. The digest is the physical car's own (`Physical::digest`).
 #[test]
@@ -2412,7 +2412,6 @@ fn a_physical_drive_replays_bit_for_bit_on_a_fresh_boot_and_after_a_restart() {
     use rbr_recording::realtime::{Logged, LOG_MAGIC};
     with_physical_lives(None, None, (3, true), |lives| {
         let [mut first, fresh, tampered]: [Live; 3] = lives.try_into().unwrap_or_else(|_| unreachable!("three lives"));
-        first.pace(f64::from(rbr_recording::STEP_SECONDS));
         let ahead = |throttle: f32, steering: f32, brake: f32| Input { throttle, steering, brake, ..Input::default() };
         let start = first.physical().unwrap().pose().position;
         // The start's frame (the first input), the countdown, then a launch, a swerve, a lift and the brakes.
@@ -2438,11 +2437,13 @@ fn a_physical_drive_replays_bit_for_bit_on_a_fresh_boot_and_after_a_restart() {
                 1000..1100 => ahead(0.0, 0.0, 0.0),
                 _ => ahead(0.0, 0.1, 0.7),
             };
-            // A late wake now and then: one frame of two periods.
-            log(&mut first, Input { frames: if n % 97 == 96 { 2 } else { 0 }, ..input }, false);
+            // A frame is 5 or 6 steps of the clock's 1/720 s (the viewer's 7 ms); a late wake now and then, ten.
+            let frames = if n % 97 == 96 { 10 } else { 5 + u8::from(n % 3 == 0) };
+            log(&mut first, Input { frames, ..input }, false);
         }
         assert!(!first.stopped, "the drive stopped");
-        let end = first.physical().unwrap().pose().position;
+        let ended = first.physical().unwrap().pose();
+        let end = ended.position;
         let moved = ((end[0] - start[0]).powi(2) + (end[1] - start[1]).powi(2)).sqrt();
         assert!(moved > 50.0, "the car drove {moved:.1} m");
         assert!(frames.iter().all(Logged::checked));
@@ -2452,10 +2453,13 @@ fn a_physical_drive_replays_bit_for_bit_on_a_fresh_boot_and_after_a_restart() {
             bytes
         };
         // A fresh boot runs the same frames and finds each frame's substep count and digest equal.
-        let (_, line) = serve_frames(fresh, &stream(&frames)[..], std::io::sink(), None).unwrap();
+        let (fresh, line) = serve_frames(fresh, &stream(&frames)[..], std::io::sink(), None).unwrap();
         assert_eq!(line, format!("{0} frames ({1} steps), {0} compared, all equal", frames.len(), steps(&frames)));
+        // ... and ends on the same pose, to the bit.
+        assert_eq!(format!("{:?}", fresh.physical().unwrap().pose()), format!("{ended:?}"));
         // The same boot, restarted as the viewer's restart does, runs them again equal.
-        let restarted = [LOG_MAGIC.to_vec(), Logged::RESTART.to_bytes().to_vec(), stream(&frames)[4..].to_vec()].concat();
+        let restarted =
+            [LOG_MAGIC.to_vec(), Logged::RESTART.to_bytes().to_vec(), stream(&frames)[4..].to_vec()].concat();
         let (_, line) = serve_frames(first, &restarted[..], std::io::sink(), None).unwrap();
         assert!(line.ends_with("all equal"), "{line}");
         // The digest sees the car: one input changed 1000 frames in is found at the first frame it moves the car.
@@ -2468,5 +2472,5 @@ fn a_physical_drive_replays_bit_for_bit_on_a_fresh_boot_and_after_a_restart() {
 
 /// The steps a drive's frames ran.
 fn steps(frames: &[rbr_recording::realtime::Logged]) -> u32 {
-    frames.iter().skip(1).map(|f| f.substeps).sum()
+    frames.iter().map(|f| f.substeps).sum()
 }

@@ -853,6 +853,7 @@ impl CarPhysics for Car {
         for i in 0..4 {
             self.wheels[i] = WheelState { travel: 0.0, loaded_radius: self.corners[i].radius, ..Default::default() };
             self.tyres[i].reset();
+            self.corners[i].disc.restart();
         }
         self.acc = Vec3::ZERO;
         self.alpha_world = Vec3::ZERO;

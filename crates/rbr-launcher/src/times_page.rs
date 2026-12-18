@@ -542,4 +542,25 @@ mod tests {
         assert_eq!(shown, other);
         assert_eq!(options.iter().map(|(_, l)| l.as_str()).collect::<Vec<_>>(), ["ReRBR engine 0.1", "NGP 7.4.778"]);
     }
+
+    /// The physical car's runs are their own line, `physical@0.1.0` for every 0.1 release, named "ReRBR physical car 0.1",
+    /// apart from NGP's and experimental's, as a drive logs them (`Physical.id()` is the current release).
+    #[test]
+    fn the_physical_car_s_runs_are_their_own_line_on_the_page() {
+        let physical = PhysicsId::current("physical").unwrap();
+        let patch = PhysicsId { version: "0.1.9".into(), ..physical.clone() };
+        let runs = vec![
+            Run { physics: patch, ..run(1, "Aalto", "Fiesta", "R5", Road::Dry, 240_000) },
+            run(2, "Aalto", "Evo", "Group A", Road::Dry, 200_000),
+        ];
+        let page = TimesPage { runs, ..Default::default() };
+        // Every patch of the line shows together; NGP's run does not.
+        assert_eq!(page.shown(&page.runs, &physical).len(), 1);
+        let (shown, options) = page.physics_options(&physical);
+        assert_eq!(shown, physical.line());
+        assert_eq!(
+            options.iter().map(|(_, l)| l.as_str()).collect::<Vec<_>>(),
+            ["NGP 7.4.778", "ReRBR physical car 0.1"]
+        );
+    }
 }

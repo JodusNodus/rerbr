@@ -377,7 +377,7 @@ pub fn serve_replay<'a>(
         }
         Err(format!(
             "the replay differs at frame {at}: {substeps} substeps, digest {digest:#018x}; the drive's {} substeps, \
-             {:#018x} (another build, install, setup or profile than the drive's)",
+             {:#018x} (another build, install, car, setup or profile than the drive's)",
             frame.substeps, frame.digest
         ))
     };
