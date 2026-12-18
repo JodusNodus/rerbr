@@ -109,6 +109,10 @@ pub struct Built {
     /// The running pressure the tyre was built at, kPa: the stated one held to the catalogue's range, else the type's
     /// reference ([`Factors::pressure_kpa`]).
     pub pressure_kpa: f64,
+    /// The type's reference pressure, kPa (where its data hold), and the tyre's rim radius, m: what a leak and the rim
+    /// need ([`crate::flat`]).
+    pub reference_kpa: f64,
+    pub rim_radius: f64,
 }
 
 fn volume(width: f64, radius: f64, rim: f64) -> f64 {
@@ -218,7 +222,14 @@ impl Type {
             }
         });
         let thermal = self.thermal.map(|d| tread::Params::new(d, size.radius, rim, tread));
-        Built { compound, loose, thermal, pressure_kpa: f.pressure_kpa }
+        Built {
+            compound,
+            loose,
+            thermal,
+            pressure_kpa: f.pressure_kpa,
+            reference_kpa: self.pressure_kpa,
+            rim_radius: rim,
+        }
     }
 }
 
