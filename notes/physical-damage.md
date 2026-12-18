@@ -239,13 +239,13 @@ ours `damage_runs::physical_s_radiator_overheat`, both `--ignored`); temperature
 | Word | NGP engine / coolant | Ours oil / coolant |
 | --- | --- | --- |
 | 0 | 380 / 353 held from 20 s | 363 -> 377 / 373 held from 40 s (the fan's band) |
-| 0.3 | 384 -> 401 / 358 -> 373 over 280 s, then flat: no failure | 371 / 394 at 80 s, dry at 80 s, 417 at 140 s, engine failed at 200 s |
-| 0.9 | 441 / 413 by 60-80 s; the engine's temperature runs away from 240 s (470, 543, 617) | 372 / 406 at 80 s, dry at 40 s, engine failed at 160 s |
+| 0.3 | 384 -> 401 / 358 -> 373 over 280 s, then flat: no failure | no leak, settles hot by construction (`RADIATOR_SPLIT`; the NTU loss only; unit test `a_bent_core_runs_hot_and_holds_without_leaking`) |
+| 0.9 | 441 / 413 by 60-80 s; the engine's temperature runs away from 240 s (470, 543, 617) | 372 / 406 at 80 s, dry at 40 s, engine failed at 160 s (measured with the hole at 1 x the word; now 6/7 of the full hole, so a little slower; not re-run) |
 
-Same order: at the top word both reach 130-140 °C coolant within a minute or two and the engine is lost in a few minutes.
-Different: NGP's damage word only costs rejection (a 0.3 word settles 20 K hotter and holds), ours also drains the
-coolant, so a radiator word that is a plateau in NGP is fatal in minutes under load in ours. The leak's hole (0.3 cm2 at
-word 1, G) is the one number to move if that is too harsh (open question). A whole radiator holds the warm start in both.
+Same order at the top word: both reach 130-140 °C coolant within a minute or two and the engine is lost in a few minutes.
+Below the split point (word 0.3) ours holds hot without leaking as NGP's does; above it ours also drains the coolant,
+which NGP's word never does, so a split core is fatal in minutes under load in ours. A whole radiator holds the warm
+start in both.
 
 ## Open
 
