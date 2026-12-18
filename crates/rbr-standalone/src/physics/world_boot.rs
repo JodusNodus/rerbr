@@ -8,11 +8,18 @@ use rerbr_car_contract::WorldQuery;
 use super::on_big_stack;
 use crate::stage::stage_data;
 
-/// RSF 504 booted both ways: the ground under a grid of rays (the points, normals, tags, blends, wetness and soil
-/// depth), the scenery's objects and the surfaces' values are equal, and the stage's start is the held car's boot
-/// position (before its settle).
+/// RSF 504, 345 and 615 booted both ways: the ground under a grid of rays round the start (the points, normals, tags,
+/// blends, wetness and soil depth), the scenery's objects and the surfaces' values are equal, the stage's start is the
+/// held car's boot position (before its settle), and along the whole drive line the line itself, the ground's rays,
+/// its triangles and the brake walls answer alike.
 #[test]
 fn a_stage_without_a_car_answers_as_the_boot_with_one() {
+    for stage in [504, 345, 615] {
+        stage_both_ways(stage);
+    }
+}
+
+fn stage_both_ways(rsf_stage: u32) {
     let (Some(_), Some(root), Some(ngp)) = (
         rbr_formats::data::Data::from_env().filter(|d| d.patch().is_some()),
         std::env::var_os("RBR_RSF").map(PathBuf::from),
@@ -22,7 +29,7 @@ fn a_stage_without_a_car_answers_as_the_boot_with_one() {
         return;
     };
     let argv = format!(
-        "--autopilot /tmp/x --boot --rsf-stage 504 --rsf-car Ford_Fiesta_Rally2_ngp7 --physics physical --ngp-physics {}",
+        "--autopilot /tmp/x --boot --rsf-stage {rsf_stage} --rsf-car Ford_Fiesta_Rally2_ngp7 --physics physical --ngp-physics {}",
         ngp.display()
     );
     let env = |name| std::env::var_os(name).map(PathBuf::from);
@@ -64,8 +71,38 @@ fn a_stage_without_a_car_answers_as_the_boot_with_one() {
         assert!(held_objects.len() > 1000, "{} objects", held_objects.len());
         assert_eq!(held_objects, objects);
         for tag in 0..=255u32 {
-            assert_eq!(a.surface(tag), b.surface(tag), "surface {tag}");
+            assert_eq!(a.surface(tag), b.surface(tag), "{rsf_stage}: surface {tag}");
         }
+        // Along the whole drive line, every 20 m to its end (where its point stops moving).
+        let (mut last, mut points, mut triangles) = (None, 0, (Vec::new(), Vec::new()));
+        for k in 0..2500 {
+            let at = k as f32 * 20.0;
+            let p = rbr_physics::step::read::drive_line_point(&held.runner, at);
+            assert_eq!(p, rbr_physics::step::read::drive_line_point(&unheld.runner, at), "{rsf_stage}: line at {at} m");
+            if last == Some(p) {
+                break;
+            }
+            last = Some(p);
+            points += 1;
+            for i in -1..=1 {
+                for j in -1..=1 {
+                    let (x, y) = (p[0] + i as f32 * 4.0, p[1] + j as f32 * 4.0);
+                    let from = [x, y, p[2] + 5.0];
+                    let down = [0.0, 0.0, -1.0];
+                    assert_eq!(
+                        a.ground(from, down, 20.0),
+                        b.ground(from, down, 20.0),
+                        "{rsf_stage}: ground at {from:?}"
+                    );
+                    assert_eq!(a.brake_wall([x, y]), b.brake_wall([x, y]), "{rsf_stage}: brake wall at {x}, {y}");
+                }
+            }
+            let (low, high) = ([p[0] - 3.0, p[1] - 3.0, p[2] - 3.0], [p[0] + 3.0, p[1] + 3.0, p[2] + 3.0]);
+            a.ground_triangles(low, high, &mut triangles.0);
+            b.ground_triangles(low, high, &mut triangles.1);
+            assert_eq!(triangles.0, triangles.1, "{rsf_stage}: ground triangles at {p:?}");
+        }
+        assert!(points > 100, "{rsf_stage}: {points} drive line points");
     })
     .unwrap();
 }
