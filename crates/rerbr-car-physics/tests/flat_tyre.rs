@@ -3,7 +3,7 @@
 
 use rbr_car_spec::car::Car as SpecCar;
 use rerbr_car_contract::{CarControl, CarPhysics};
-use rerbr_car_physics::support::{placed_pose, FlatPlane};
+use rerbr_car_physics::support::FlatPlane;
 use rerbr_car_physics::Car;
 
 mod common;
