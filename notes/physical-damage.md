@@ -322,7 +322,8 @@ tau 20 s), not at the cut; the loose tyre takes the flat factors (G); no random 
 evidence for a grip effect is a summer road tyre's rig table and two semi-slick or slick notes, none a rally tyre, none on loose ground, and
 the one effect with a direct physical basis (hydroplaning against tread depth) is nil at the wear a stage gives. `GRIP_FROM_WEAR` is removed
 (`wheel.rs` passes a new tread to the brush); to put the brush's wear terms back, feed `1 - worn_share` to `EvalInput::tread_remaining` there.
-Wear is not carried between stages (below): without a grip effect it would only change the HUD and the service's tyre row.
+**Decided for now (2026-12-18, the parent agent): wear is not carried between stages and the HUD shows none**, because a tyre's wear does nothing
+to grip today; the options for carrying it are kept in 4 below. (The code still fills TYR1's wear from our tyre, `payload.rs` `tyre_views`: not changed yet.)
 
 **1. What wears, and how fast** (`--physics physical --autopilot`, the 0.5 g plan unless noted, % of the tread's depth over the stage, per 20 km in
 brackets; front left / right, rear left / right; `rbr-standalone` gate build of main 4316f173a; NGP's: its own autopilot over the same stage, the
@@ -340,11 +341,26 @@ game's tyre wear words at its finish, `autopilot: NGP's ... tyre: ... worn`):
 
 (RSF 615 is a snow stage, tyre 6, not gravel.) Reading it: the abrasion coefficient is set to the one published figure (Fiesta, 345), so that row is by
 construction. NGP's wear is a cosmetic scale (1.8e-8 per unit of its work: a quarter of a percent over 345, 60 times smaller than ours, 2.6 to 6.5 times
-smaller on the shorter stages), so it is no cross-check of ours. The Golf's front tyres on gravel are the finding: the same coefficient on a front-drive car puts 3.4
-times the Fiesta's work through each front tyre (3009 W of longitudinal slip power per tyre on average against 1499) and wears them out in about one
-stage, about 6 times Hankook's rate (a four-wheel-drive Rally1 or Rally2 car's). Whether a front-drive car's fronts wear that much is not known (no
-published figure; the autopilot's throttle ignores wheelspin), so the coefficient's one-car set is the weakest link of this model. It does not matter
-today (the wear feeds nothing); it would the day wear carries or feeds grip.
+smaller on the shorter stages), so it is no cross-check of ours. The Golf's front tyres on gravel are the finding, and it is the autopilot's driving, not a fault in the car (diagnosed 2026-12-18 with a temporary
+per-step split of each tyre's slip work by pedal state, and the traces' wheel rim speeds against the car's speed; not committed):
+
+| RSF 345, work per tyre, MJ (long / lat) | Throttle | Braking | Total | Steps under throttle at slip ratio over 0.1 / 0.3 |
+|---|---|---|---|---|
+| Golf front left / right | 8.42 / 0.50, 8.54 / 0.50 | 1.38 / 0.28, 1.37 / 0.29 | 10.6, 10.7 | 121 000 / 61 000 of 185 000 (65 % / 33 % of the throttle time) |
+| Golf rear | 0.21 / 0.13, 0.22 / 0.13 | 0.40 / 0.04, 0.38 / 0.05 | 0.78, 0.79 | 600 / 4 |
+| Fiesta front | 1.51 / 0.34, 1.52 / 0.34 | 0.94 / 0.29, 0.94 / 0.29 | 3.1 | 28 700 / 3 000 of 155 000 (19 % / 2 %) |
+| Fiesta rear | 1.90 / 0.13, 1.91 / 0.13 | 0.61 / 0.06, 0.61 / 0.06 | 2.7 | 27 600 / 3 000 |
+
+The Golf's fronts do 80 % of their work in longitudinal slip under throttle, 5 % in side slip under throttle and 16 % braking (the Fiesta's four tyres
+59 / 8 / 33 %). Both fronts spin together (one wheel over 0.3 slip with the other 0.3 apart: 595 of 61 900 spinning steps, 1 %),
+so the torque-biasing front diff (bias 2.5:1 on power, `car.json`) does what it should and the unloaded inner wheel is not running away. The cause is the
+pilot: the Golf stays in first gear (`gear` column 2) for 98 % of RSF 345 at a mean 10.8 m/s with the throttle full whenever it is under the speed plan,
+and first gear at the gravel final drive (200 N m x 2.727 x 4.2 x 0.92 / 0.33 m) puts 6.4 kN at the patch against the 3.4 to 4 kN the front axle's 6.2 kN
+static load carries at a gravel μ of 0.55 to 0.65, so it spins whenever the plan lets it accelerate (it gains a mean 0.36 g while spinning, 4 kN on 1140 kg:
+the grip limit, not the engine's). The Fiesta's four-wheel drive shares the same torque and keeps the slip under 0.3 98 % of the
+throttle time. A driver would short-shift and feather the throttle; no autopilot here does. So the abrasion law gives what the work says, and the
+coefficient (set on the Fiesta, 3 % spin) is not shown wrong by it: front-drive wear under a person's throttle is not measured. It matters only if wear
+ever carries or feeds grip.
 
 **2. What grip depends on wear in our tyre today**: nothing (the brush gets `tread_remaining` 1.0). The brush's own terms, which the removed switch
 turned on, are three, all one table's fits (`brush.rs`): the slip stiffnesses × 2.6 / (d + 1.6), the dry peak and sliding friction × (1 + 0.167 (1 - d) (1 - W))
