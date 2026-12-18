@@ -286,3 +286,39 @@ fn held_defs(mem: &Mem, keeper: u32, solid: u32) -> Defs {
     let solids = vec![Held { at: solid, def: rbr_physics::rigid_body::layout::Def::lift(mem, solid) }];
     Defs { physics: Some(Held { at: keeper, def }), solids, ..Defs::default() }
 }
+
+/// A tree node at `at`: its box, the flag word (the face count) and the link.
+fn tree_node_at(mem: &mut Mem, at: u32, centre: [f32; 3], half: [f32; 3], faces: u32, link: u32) {
+    for (k, v) in centre.into_iter().chain(half).enumerate() {
+        mem.set_u32(at + 4 * k as u32, v.to_bits());
+    }
+    mem.set_u32(at + 0x18, faces);
+    mem.set_u32(at + 0x1c, link);
+}
+
+/// A stage tree's branch box need not hold its children (RSF 345's probe tree: 4.5 % of the links), so the plain walk
+/// loses a leaf under a branch that ends short of it; the bounded walk finds it, and leaves a query away from every
+/// leaf empty.
+#[test]
+fn the_bounded_walk_finds_a_leaf_a_short_branch_box_hides() {
+    use rbr_physics::collision::mesh::{node_walk, node_walk_bounded, TreeBounds};
+    use rbr_physics::math::vec::Vec3;
+    let _pc24 = Precision::Pc24.scope();
+    let mut mem = memory();
+    let (root, pair, inner) = (BASE + 0x100, BASE + 0x200, BASE + 0x300);
+    // root -> {leaf at x 10, branch whose box (x -1..1) does not hold its leaf at x 6}.
+    tree_node_at(&mut mem, root, [0.0; 3], [20.0; 3], 0, pair);
+    tree_node_at(&mut mem, pair, [10.0, 0.0, 0.0], [0.5; 3], 1, 0);
+    tree_node_at(&mut mem, pair + 0x20, [0.0; 3], [1.0; 3], 0, inner);
+    tree_node_at(&mut mem, inner, [6.0, 0.0, 0.0], [0.5; 3], 1, 0);
+    tree_node_at(&mut mem, inner + 0x20, [-30.0, 0.0, 0.0], [0.5; 3], 1, 0);
+    mem.set_u32(BASE + 8, root);
+    let at = |x: f32| Vec3 { x, y: 0.0, z: 0.0 };
+    let tiny = Vec3 { x: 0.01, y: 0.01, z: 0.01 };
+    let bounds = TreeBounds::of(&mem, root);
+    assert!(node_walk(&mem, at(6.0), tiny, root).is_empty(), "the plain walk is stopped by the short box");
+    assert_eq!(node_walk_bounded(&mem, &bounds, at(6.0), tiny, root), [inner]);
+    assert_eq!(node_walk_bounded(&mem, &bounds, at(10.0), tiny, root), [pair]);
+    assert!(node_walk_bounded(&mem, &bounds, at(3.0), tiny, root).is_empty());
+    assert_eq!(node_walk_bounded(&mem, &bounds, at(-30.0), tiny, root), [inner + 0x20]);
+}
