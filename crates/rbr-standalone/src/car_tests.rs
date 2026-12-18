@@ -72,6 +72,8 @@ const TURN_DB_FLOOR: f64 = 0.5;
 /// Threshold braking's slip target (`brake_test.py`'s runs hold K; 0.2 is its middle).
 const THRESHOLD_SLIP: f32 = 0.2;
 
+mod ffb;
+
 /// `--car-tests` entry: the guarded run, the report files under `--out`.
 pub fn run(args: &mut Args, data: &Data, stage: &StageData) -> ExitCode {
     let r = run_guarded("the car tests", || run_inner(args, data, stage));
@@ -879,6 +881,9 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
         }
     }
     eprintln!("car-tests: {} cars", entries.len());
+    if want.contains("ffb") {
+        return ffb::run(args, data, stage, &entries, tables, &out_dir);
+    }
 
     // Floor cars: the first of each layout (at most three; all of them when few are selected).
     let mut floor_idx: Vec<usize> = Vec::new();
