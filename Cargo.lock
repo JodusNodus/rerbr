@@ -2564,12 +2564,14 @@ dependencies = [
  "rbr-formats",
  "rbr-gameplay",
  "rbr-input",
+ "rbr-ngp-car",
  "rbr-recording",
  "rbr-render",
  "rbr-school",
  "rbr-season",
  "rbr-session",
  "rbr-sound",
+ "rerbr-tyre-model",
  "rustix 1.1.5",
  "serde_json",
  "sevenz-rust2",
@@ -2724,6 +2726,7 @@ dependencies = [
  "rerbr-car-tests",
  "rerbr-contacts",
  "rerbr-tyre-model",
+ "serde_json",
 ]
 
 [[package]]

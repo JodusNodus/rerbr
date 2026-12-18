@@ -161,6 +161,8 @@ impl Physical {
         if let Some(texture) = &self.texture {
             texture.reset();
         }
+        // The discs at the start's heat as the build made them, whatever the last drive heated.
+        self.car.restart_discs();
         self.place_at(self.start, self.start_hint, settle);
         // A start (the first or a restart) is on new tyres: the settle's scrub left no heat or wear on them.
         self.car.renew_tyres();

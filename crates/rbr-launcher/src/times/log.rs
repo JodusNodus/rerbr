@@ -358,6 +358,23 @@ mod tests {
         fs::remove_dir_all(home).unwrap();
     }
 
+    /// A physical car's drive is a run of its own physics: the version its replay kept (`physical@0.1.1`), or before they
+    /// were kept its command's `--physics` (`physical@unversioned`); it is in the log as the line `physical@0.1.0` ranks.
+    #[test]
+    fn a_physical_drive_is_logged_under_its_own_physics() {
+        let home = crate::test_dir("times-physical");
+        fs::create_dir_all(&home).unwrap();
+        let path = drive(&home, 1_700_000_001, &["--physics", "physical"], &finished());
+        assert_eq!(Run::from_replay(&path, &names(), None).unwrap().physics.text(), "physical@unversioned");
+        let now = PhysicsId::current("physical").unwrap();
+        replay::keep_physics(&path, &now).unwrap();
+        let run = Run::from_replay(&path, &names(), None).unwrap();
+        assert_eq!((run.physics.text(), run.physics.line().text()), (now.text(), "physical@0.1.0".to_owned()));
+        append(&home, &names(), &run).unwrap();
+        assert_eq!(read(&home).iter().map(|r| r.physics.clone()).collect::<Vec<_>>(), [now]);
+        fs::remove_dir_all(home).unwrap();
+    }
+
     #[test]
     fn the_log_is_built_once_from_the_replays_then_appended_to() {
         let home = crate::test_dir("times-backfill");

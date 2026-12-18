@@ -270,4 +270,12 @@ The viewer compares against `misc/times.ini` without `--saves` (`rbr_render::hud
   stage run (recorded, stage, stage name, car key, car name, class, road, physics id `profile@version`, time and penalties in s,
   splits, replay file); laps and school drives are left out. Appended when a live drive exits, under the physics it stepped; first
   built from `replays/` (physics `unversioned` for ReRBR profiles, `ngp@7.4.778` for NGP). The game's saves are untouched.
+- The physical car (`--physics physical`, `physical@<version>`) keeps what experimental keeps, under its own line (`physical@0.1.0` for
+  every 0.1 release): the stage record and personal best (`--saves`, `physics/physical@0.1.0/`), the times log, ghosts
+  (`ghosts/physical@0.1.0/`) and replays. A replay (`--replay-out`) keeps beside it `.rrp.physics` (the exact version, which the
+  replay requires) and `.rrp.setup` (a byte copy of the drive's `--setup` file, of whatever kind; the replay builds its car from
+  this copy, not from the launcher's current setup). A replay runs the drive's frames on a fresh boot and compares each frame's
+  digest (the physical car's own, `Physical::digest`: its car and wheel blocks, engine speed and gear), so a changed car, spec file,
+  setup, build or install stops it at the first frame that differs. Not served: UDP telemetry (the packet is NGP's words),
+  championships, circuits and the school (milestone step 6).
 - The submit rule is not checked against the original.

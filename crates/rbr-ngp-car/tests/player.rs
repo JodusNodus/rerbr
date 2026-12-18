@@ -140,3 +140,69 @@ fn a_key_the_default_lacks_and_a_car_without_files_are_refused() {
         with_player_setup(&plain, "tarmac", &root("((\"CarSetup\" Car (\":-D\" MaxSteeringLock 0.5)))")).unwrap_err();
     assert!(err.contains("no NGP files"), "{err}");
 }
+
+/// A car whose own value is not the import's (a filled spec: its core is its own, the pack an approximation of it) moves
+/// by the change the key made in the import, not to the import's value; what it did not change stays its own.
+#[test]
+fn a_key_moves_the_cars_own_value_by_the_change() {
+    let mut car = import("t", &pack("1.0", "0.12")).unwrap().car;
+    // The namespace as plain text (`ngp-car fill --keep-core`): the core can then differ from it.
+    car.namespaces.insert(rbr_ngp_car::NAMESPACE.to_owned(), rbr_ngp_car::frozen_namespace(&car).unwrap());
+    car.setups.get_mut("default-gravel").unwrap().patch.insert("corners.LF.spring_rate".into(), 70000.0.into());
+    let setup = root("((\"CarSetup\" SpringDamperLF (\":-D\" SpringStiffness 43000)))");
+    let with = with_player_setup(&car, "gravel", &setup).unwrap();
+    let (before, after) = (driven(&car, "gravel", "default-gravel"), driven(&with, "gravel", PLAYER));
+    assert_eq!(before.corners[0].spring_rate, Some(70000.0));
+    assert_eq!(after.corners[0].spring_rate, Some(71000.0));
+    let mut back = after.clone();
+    back.corners[0].spring_rate = before.corners[0].spring_rate;
+    assert_eq!(back, before);
+}
+
+/// A saved spec setup: the car's default setup for the surface with the given core paths on top.
+fn spec_setup(car: &Car, surface: &str, edits: &[(&str, f64)]) -> rbr_car_spec::car::Setup {
+    car.setup_over_default(surface, edits.iter().map(|(path, v)| ((*path).to_owned(), serde_json::json!(v))).collect())
+}
+
+#[test]
+fn a_spec_setup_is_the_same_car_as_the_lsp_setup_for_a_key_both_express() {
+    let car = import("t", &pack("1.0", "0.12")).unwrap().car;
+    let lsp = root("((\"CarSetup\" SpringDamperLF (\":-D\" SpringStiffness 61000)))");
+    let by_lsp = with_player_setup(&car, "tarmac", &lsp).unwrap();
+    let by_spec = rbr_ngp_car::player::with_spec_setup(
+        &car,
+        "tarmac",
+        &spec_setup(&car, "tarmac", &[("corners.LF.spring_rate", 61000.0)]),
+    )
+    .unwrap();
+    assert_eq!(driven(&by_spec, "tarmac", PLAYER), driven(&by_lsp, "tarmac", PLAYER));
+    assert_eq!(by_spec.setups[PLAYER].patch["corners.LF.spring_rate"], 61000.0);
+}
+
+#[test]
+fn a_spec_setup_reaches_the_ngp_setup_text_and_the_rest_stays_the_default() {
+    let car = import("t", &pack("1.0", "0.12")).unwrap().car;
+    let setup = spec_setup(&car, "tarmac", &[("corners.LF.spring_rate", 61000.0)]);
+    let text = rbr_ngp_car::player::ngp_setup_text(&car, "tarmac", &setup).unwrap();
+    let file = parse(&text).unwrap();
+    let value = |text: &str, key: &str| {
+        let lsp = rbr_ngp_car::lsp_patch::Lsp::new(text.to_owned());
+        lsp.get(&["SpringDamperLF"], key).unwrap()
+    };
+    assert_eq!(value(&text, "SpringStiffness"), "61000");
+    let default = rbr_ngp_car::player::ngp_setup_text(&car, "tarmac", &spec_setup(&car, "tarmac", &[])).unwrap();
+    assert_eq!(value(&default, "SpringStiffness"), "50000");
+    assert_eq!(value(&text, "DampingBump"), value(&default, "DampingBump"));
+    assert!(!file.is_empty());
+}
+
+#[test]
+fn a_spec_setup_with_an_unknown_path_is_an_error_not_a_panic() {
+    let car = import("t", &pack("1.0", "0.12")).unwrap().car;
+    let setup = spec_setup(&car, "tarmac", &[("corners.LF.no_such_field", 1.0)]);
+    let err = rbr_ngp_car::player::with_spec_setup(&car, "tarmac", &setup).unwrap_err();
+    assert!(err.contains("no_such_field"), "{err}");
+    assert!(rbr_ngp_car::player::ngp_setup_text(&car, "tarmac", &setup).is_err());
+    let other = rbr_car_spec::car::Setup { variant: Some("elsewhere".into()), patch: Default::default() };
+    assert!(rbr_ngp_car::player::with_spec_setup(&car, "tarmac", &other).is_err());
+}

@@ -441,7 +441,7 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   the stage surface's first, then the other surfaces' (labelled), then those of no known surface (user decision
   2026-11-04); the pick is kept per car and surface (`[setup]`, `<surface> <car> = <name>`, `<other surface>/<name>`
   for another surface's; `/` is not allowed in a name). Values load over the stage surface's defaults. The Car setup
-  tab is the manager (open, edit, save, delete; saving keeps it for the stage's surface and drives with it). Ours, every car: `<files>/setups/<car>/<surface>_<name>.lsp`
+  tab is the manager (open, edit, save, delete; saving keeps it for the stage's surface and drives with it). A spec car (`vehicles/<id>/car.json`) has the page too: its defaults and ranges are the files of its `ngp` namespace (`setup_page::spec_setup`, through `rbr_ngp_car::export`), its setups are `setups/<vehicles folder>/`, and `--setup` reaches the spec's core on the physical car (`rbr_ngp_car::player`) and NGP's boot as for a pack car; a spec car with no namespace shows the error and cannot start. Ours, every car: `<files>/setups/<car>/<surface>_<name>.lsp`
   (`<car>`: the pack's folder name, a retail car's physics folder such as `c_xsara`; user decision 2026-11-04), RSF's
   naming, so a file copies into the install's `SavedGames/<pack>/` as it is. Read only: a pack car's install `SavedGames/<pack>/`
   and `rsfdata/setups/<pack>/` (RSF's `<id>_d_<surface>.lsp` copies of the defaults skipped; RSF install 2026-11-04:
@@ -451,6 +451,23 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   2026-11-04). Earlier versions' files are listed read only: a pack car's `<files>/SavedGames/<pack>/`, the
   `Physics/<key>/Setups/` of `Car::setup_keys` (its key, an RSF car's `rsf-<id>`, then 5; a retail car its number's), and their slot files
   `SavedGames/<key>slot<n>_*.lsp`. The championship's setup row before a stage is default, current or a saved setup (`SeasonSetup::Saved`).
+- Car setup page on the Physical profile (`setup_page/physical.rs`, 2026-12-18, ours; the NGP and experimental profiles keep
+  the page below): the car's adjustable values by core path, in groups (Springs, Dampers, Anti-roll bars, Ride height,
+  Alignment, Tyres, Brakes, Differentials, Steering and gearing), a row each with −, the number, + and, where it differs, the
+  default and ↺; the header is the picker (the Drive page's), Save / Save as… / Revert / Default values / Delete…. The
+  values are the spec's own `setup` ranges, else its namespace's import's (`rbr_ngp_car::import` of `export`), the core paths
+  only (an `ngp:` key is not shown), the value shown the resolved car's (core, surface variant, default setup; an optional
+  `tyre_pressure` the car leaves out shows the catalogue type's reference and is saved when edited); a range widens to hold
+  the default, a default far outside (past half the range) has no row (the Golf's platform height 0 against 25 to 50 mm), a range
+  with no room for a step has none (a fixed steering lock). `meta` is the table that names a path (group, label, unit, scale):
+  springs and bars N/mm, dampers N s/mm, ride heights mm, camber and toe degrees, pressures kPa, brake pressure bar, a front
+  brake share %, diffs N m and %, steering wheel lock degrees; an unknown path shows raw in SI. Left and right are separate.
+  A core that states camber or toe as an axle's degrees (the Golf) lists those fields (camber ±half the garage's range, at
+  most 5°; toe ±1.5°, step 0.05° (G)), a core that states its brakes by total torque and front share lists the share (±10 points
+  (G)) in place of the line pressures. Saving writes `setups/<car>/<surface>_<name>.json` (`rbr_car_spec::car::Setup`); Start
+  writes the setup it drives with to `setup-current.json` and passes `--setup`. `.lsp` files stay listed (ours, RSF's, earlier)
+  and are read through `rbr_ngp_car::player::with_player_setup`; the NGP page lists no `.json`. `--screenshot` with
+  `RBR_PHYSICAL=1` writes `setup-physical.png` and `setup-physical-changed.png`.
 - Car setup page layout (`setup_page/`, redesign 2026-11-18, ours): three columns under the title (back link to the
   opener, car · stage) and the setup header (picker, compare-free buttons Save / Save as… / Revert / Default values /
   Delete…, prompts as before). Left (240): a small overview of the car from above (`board::overview`, parts pick the

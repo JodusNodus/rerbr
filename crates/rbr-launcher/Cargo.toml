@@ -17,6 +17,7 @@ rbr-btb-writer = { path = "../rbr-btb-writer" }
 rbr-car-spec = { path = "../rbr-car-spec" }
 rbr-dirt-rally = { path = "../rbr-dirt-rally" }
 rbr-formats = { path = "../rbr-formats" }
+rbr-ngp-car = { path = "../rbr-ngp-car" }
 rbr-season = { path = "../rbr-season" }
 rbr-gameplay = { path = "../rbr-gameplay" }
 rbr-input = { path = "../rbr-input" }
@@ -25,6 +26,7 @@ rbr-school = { path = "../rbr-school" }
 rbr-session = { path = "../rbr-session" }
 rbr-recording = { path = "../rbr-recording" }
 rbr-sound = { path = "../rbr-sound" }
+rerbr-tyre-model = { path = "../rerbr-tyre-model" }
 egui = { version = "0.37", features = ["monochrome_emoji_fonts"] }  # 0.33 had these fonts (text and symbols such as ⚠) by default
 egui-wgpu = { version = "0.37", default-features = false, features = ["winit"] }
 # The system clipboard (copy and paste with other programs); not its links, which open through `crash::open`.
