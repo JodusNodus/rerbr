@@ -998,6 +998,14 @@ impl<'a> CollisionView<'a> {
         }
     }
 
+    /// The bounds of the probe's collision tree's subtrees ([`crate::collision::mesh::TreeBounds`]), for the ground
+    /// queries below: build once per stage, the tree is static.
+    pub fn ground_bounds(&self) -> crate::collision::mesh::TreeBounds {
+        use crate::stage::layout::CollisionQuery;
+        let grid = CollisionQuery::WheelProbe.system(self.mem);
+        crate::collision::mesh::TreeBounds::of(self, self.tree_root(grid))
+    }
+
     /// The ground hit of the ray from `from` along the unit `dir` up to `len` m (the world–car contract,
     /// `rerbr_car_contract::GroundHit`): the wheel probe's own mesh query (`collision::mesh::mesh_ray_query` over
     /// the stage's meshes, the probe's collision system) plus the material lookup as the probe derives it (the
@@ -1006,12 +1014,13 @@ impl<'a> CollisionView<'a> {
     pub fn ground_hit(
         &mut self,
         typed: Option<&crate::store::typed::Typed>,
+        bounds: &crate::collision::mesh::TreeBounds,
         from: [f32; 3],
         dir: [f32; 3],
         len: f32,
     ) -> Option<rerbr_car_contract::GroundHit> {
         use super::solver_hosts::SampleHost;
-        use crate::collision::mesh::{mesh_ray_query, seg_test};
+        use crate::collision::mesh::{mesh_ray_query, node_walk_bounded};
         use crate::entities::layout::sample_indexed;
         use crate::entities::material_table::Indexed;
         use crate::physics_core::layout::material;
@@ -1052,7 +1061,7 @@ impl<'a> CollisionView<'a> {
             z: (dir[2] * len * 0.5).abs(),
         };
         let grid = CollisionQuery::WheelProbe.system(self.mem);
-        let leaves = seg_test(self, grid, centre, half);
+        let leaves = node_walk_bounded(self, bounds, centre, half, self.tree_root(grid));
         let mut samples = GroundSamples(self.mem.clone(), typed);
         let start = crate::math::vec::Vec3 { x: from[0], y: from[1], z: from[2] };
         let end = crate::math::vec::Vec3 { x: end[0], y: end[1], z: end[2] };
@@ -1118,8 +1127,14 @@ impl<'a> CollisionView<'a> {
     /// `seg_test` walks over the probe's collision system (the tree [`CollisionView::ground_hit`] walks), the
     /// faces whose own bounds meet the box, as `[v0, v1, v2]` wound so that `(v2 - v0) x (v1 - v0)` is the face's outward
     /// normal (the side `ray_triangle` hits from). Writes nothing; the probe's path untouched.
-    pub fn ground_triangles(&mut self, low: [f32; 3], high: [f32; 3], out: &mut Vec<[[f32; 3]; 3]>) {
-        use crate::collision::mesh::seg_test;
+    pub fn ground_triangles(
+        &mut self,
+        bounds: &crate::collision::mesh::TreeBounds,
+        low: [f32; 3],
+        high: [f32; 3],
+        out: &mut Vec<[[f32; 3]; 3]>,
+    ) {
+        use crate::collision::mesh::node_walk_bounded;
         use crate::collision::mesh_hit::face_vertex;
         use crate::stage::layout::CollisionQuery;
 
@@ -1135,7 +1150,7 @@ impl<'a> CollisionView<'a> {
             z: (high[2] - low[2]).abs() * 0.5,
         };
         let grid = CollisionQuery::WheelProbe.system(self.mem);
-        for record in seg_test(self, grid, centre, half) {
+        for record in node_walk_bounded(self, bounds, centre, half, self.tree_root(grid)) {
             let node = self.tree_node(record);
             let base = self.mesh_table(grid, node.table());
             if base == 0 {
