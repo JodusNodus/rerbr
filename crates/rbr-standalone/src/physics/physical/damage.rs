@@ -436,7 +436,7 @@ mod tests {
         // The level Off: no load reaches a limit.
         let mut none = car(0);
         assert!(!none.wheel_loads_acting(true, &loads, 0.007));
-        assert!(!WHEEL_LOAD_RULES, "the switch is documented as off in the notes");
+        const { assert!(!WHEEL_LOAD_RULES, "the switch is documented as off in the notes") };
     }
 
     #[test]
