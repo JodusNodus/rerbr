@@ -2709,20 +2709,20 @@ fn steps(frames: &[rbr_recording::realtime::Logged]) -> u32 {
 /// A rally school lesson on the physical car (`--school N --physics physical`, the player's pack car with its own
 /// setup: the lesson's car-5 setup is NGP's): the lesson's judging reads the physical car's velocity, position and wall
 /// emits (the step's sample) and the player's control, never NGP's parked car, so the pilot drives it to the lesson's
-/// end and the verdict is read from the physical car's damage. Lessons 0 (stand in the box), 1 and 2 (the stop box).
+/// end and the verdict is read from the physical car's damage (with the automatic gears and the clutch help, as the
+/// pilot has no restart for a stalled engine and a lesson has no countdown to rev in). Lessons 0 (stand in the box), 1 and 2 (the stop box).
 #[test]
 fn a_school_lesson_runs_on_the_physical_car_to_its_verdict() {
     for lesson in [0, 1, 2] {
-        let fiesta = Fiesta { school: Some(lesson), ..Fiesta::default() };
+        let fiesta = Fiesta { school: Some(lesson), aids: true, ..Fiesta::default() };
         with_fiesta_live(fiesta, None, None, move |live| {
             live.pace(f64::from(rbr_recording::STEP_SECONDS));
             assert!(live.school().is_some_and(|s| s.lesson().index() == lesson), "lesson {lesson} boots");
             let input = |flags| Input { flags, ..Input::default() }.to_bytes();
             // The brief waits for the confirm; the pilot drives after it.
             live.answer(&input(0)).unwrap();
-            live.answer(&input(ACCEPT_MESSAGE)).unwrap();
+            let mut last = Some(live.answer(&input(ACCEPT_MESSAGE)).unwrap());
             let mut pilot = crate::autopilot::Pilot::new("autopilot", live.stage, live).unwrap();
-            let mut last = None;
             let start = live.next_step();
             while live.game().stage().state() != State::Ended && live.next_step() - start < 60_000 {
                 let payload = pilot.payload(live, last.as_deref()).unwrap();
