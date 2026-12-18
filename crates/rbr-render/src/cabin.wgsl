@@ -404,13 +404,13 @@ fn cabin_window_under(seen: vec3<f32>, share: f32, tint: f32, range: vec2<f32>, 
 }
 
 // What lies outside the car along `dir`, blurred to the surroundings cube's `level` (the sky before the cube is drawn),
-// in linear light (the colours are display colours, `sky_display`).
+// in linear light.
 fn cabin_outside(dir: vec3<f32>, level: f32, cells: ProbeCells) -> vec3<f32> {
     // The cube holds linear light (`graded`).
     if (frame.reflection.x != 0.0) {
         return max(surrounding_in(dir, level, cells), vec3<f32>(0.0));
     }
-    return pow(max(sky_reflected(dir, level / 7.0), vec3<f32>(0.0)), vec3<f32>(2.2));
+    return max(sky_reflected(dir, level / 7.0), vec3<f32>(0.0));
 }
 
 // A mirror of the cabin (ours): the interior set's opaque faces of the glass class, which the game lights as glass, so

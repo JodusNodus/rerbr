@@ -250,7 +250,7 @@ fn moon_up() -> bool {
 fn night_sky_light(dir: vec3<f32>) -> vec3<f32> {
     let up = clamp(dir.y, 0.0, 1.0);
     if (frame.sun.w == 0.0) {
-        return frame.fog_color.rgb * (1.0 + 0.1 * sqrt(up));
+        return graded(frame.fog_color.rgb * (1.0 + 0.1 * sqrt(up)));
     }
     // With the day's light the tables' night sky (`moonlit` in `skylight.wgsl`).
     if (day_on()) {
@@ -258,7 +258,7 @@ fn night_sky_light(dir: vec3<f32>) -> vec3<f32> {
     }
     let toward = max(dot(dir, -frame.sun.xyz), 0.0);
     let halo = 0.05 * pow(toward, 8.0) + 0.02 * pow(toward, 2.0);
-    return (mix(NIGHT_HORIZON, NIGHT_ZENITH, pow(up, 0.5)) + halo * vec3<f32>(0.6, 0.7, 1.0)) * frame.moon.w;
+    return graded((mix(NIGHT_HORIZON, NIGHT_ZENITH, pow(up, 0.5)) + halo * vec3<f32>(0.6, 0.7, 1.0)) * frame.moon.w);
 }
 
 fn night_sky(dir: vec3<f32>) -> vec3<f32> {
@@ -292,9 +292,9 @@ fn starry(dir: vec3<f32>, colour: vec3<f32>) -> vec3<f32> {
     let tint = mix(vec3<f32>(1.0, 0.85, 0.7), vec3<f32>(0.75, 0.85, 1.0), hash(cell + 91.0));
     let star = tint * brightness * twinkle * exp(-0.5 * d * d / max(STAR_PIXELS * STAR_PIXELS * pixel * pixel, 1e-6)) * smoothstep(0.0, 0.15, dir.y);
     if (day_on()) {
-        return pow(pow(colour, vec3<f32>(2.2)) + star * STAR_LUMINANCE * frame.day_sun.w, vec3<f32>(1.0 / 2.2));
+        return colour + star * STAR_LUMINANCE * frame.day_sun.w;
     }
-    return colour + star;
+    return graded(ungraded(colour) + star);
 }
 
 // With the day's light, `colour` (the tables' night sky) brighter around the moon while it is up: its aureole, the
@@ -305,7 +305,7 @@ fn moon_aureole(dir: vec3<f32>, colour: vec3<f32>) -> vec3<f32> {
     }
     let toward = max(dot(dir, -frame.sun.xyz), 0.0);
     let aureole = 1.0 + (4.0 * pow(toward, 8.0) + 0.6 * pow(toward, 2.0)) * frame.moon_disc.w;
-    return pow(pow(colour, vec3<f32>(2.2)) * aureole, vec3<f32>(1.0 / 2.2));
+    return colour * aureole;
 }
 
 // The moon's disc's outer radius, radians (its edge in `moon_shown` fades in between cosines 0.99984 and 0.99988), so
@@ -326,9 +326,9 @@ fn moon_shown(dir: vec3<f32>, colour: vec3<f32>) -> vec3<f32> {
         return colour;
     }
     let seas = 0.8 + 0.2 * value_noise(dir * 3000.0);
-    var brightness = 0.9 * SUN_HDR;
+    var brightness = pow(0.9 * SUN_HDR, 2.2);
     if (day_on()) {
-        brightness = pow(MOON_LUMINANCE * frame.moon.w * frame.day_sun.w, 1.0 / 2.2);
+        brightness = MOON_LUMINANCE * frame.moon.w * frame.day_sun.w;
     }
     return mix(colour, vec3<f32>(0.92, 0.94, 1.0) * seas * brightness, disc);
 }

@@ -52,7 +52,7 @@ struct CloudParams {
 @group(2) @binding(7) var cloud_weather: texture_2d<f32>;
 @group(2) @binding(9) var<uniform> cloud_params: CloudParams;
 @group(2) @binding(10) var cloud_sampler: sampler;
-// The clouds over the sky (`fs_sky`): their light (display colour, times their cover) and how much of the sky shows,
+// The clouds over the sky (`fs_sky`): their light (linear light, times their cover) and how much of the sky shows,
 // over the upper hemisphere (`cloud_dome_uv`): the panorama for the main view, the dome for the other views; then the
 // ones the sky fades from (`frame.clouds.y` of them) after a march from another anchor.
 @group(1) @binding(7) var cloud_panorama: texture_2d<f32>;
@@ -169,7 +169,7 @@ fn volume_jitter(p: vec2<f32>) -> f32 {
     return fract(52.9829189 * fract(dot(p, vec2<f32>(0.06711056, 0.00583715))));
 }
 
-// The clouds along `dir`: their light (display colour, times their cover) and how much shows through. The march
+// The clouds along `dir`: their light (linear light, times their cover) and how much shows through. The march
 // starts `shift` of a step past the pixel's dither.
 fn volume_march(dir: vec3<f32>, pixel: vec2<f32>, shift: f32) -> vec4<f32> {
     if (dir.y < -0.02) {
@@ -243,7 +243,7 @@ fn volume_march(dir: vec3<f32>, pixel: vec2<f32>, shift: f32) -> vec4<f32> {
     let d = distance_sum / max(weight_sum, 1e-6);
     let haze = sky_aerial(dir, d);
     let shown = light / cover * select(volume_overcast_angle(dir), 1.0, sunlit);
-    let seen = sky_display(shown) * haze.a + haze.rgb;
+    let seen = shown * haze.a + haze.rgb;
     let faded = cover * (1.0 - smoothstep(VOLUME_FADE, VOLUME_REACH, d));
     return vec4<f32>(seen * faded, 1.0 - faded);
 }
@@ -257,7 +257,7 @@ fn volume_overcast_angle(dir: vec3<f32>) -> f32 {
 
 // Thin cirrus `CIRRUS_HEIGHT` above the eye, as much as `cloud_params.layer.z`: the cloud field's noise drawn out into
 // streaks along the wind (into the weather map's second channel), lit as a thin veil (the sun's light forward
-// scattered by the ice, and the sky's). Its light (display colour, times its cover) and how much shows through; it
+// scattered by the ice, and the sky's). Its light (linear light, times its cover) and how much shows through; it
 // fades out within the weather map's reach.
 const CIRRUS_HEIGHT: f32 = 8000.0;
 const CIRRUS_REACH: f32 = 58000.0;
@@ -289,7 +289,7 @@ fn cirrus(dir: vec3<f32>) -> vec4<f32> {
     let mu = dot(dir, -frame.sun.xyz);
     let light = SKY_PI * frame.day_sun.rgb * (volume_phase(mu, 0.6) + 0.05) + frame.day_sky.rgb * 1.2;
     let haze = sky_aerial(dir, t);
-    let seen = sky_display(light) * haze.a + haze.rgb;
+    let seen = light * haze.a + haze.rgb;
     return vec4<f32>(seen * cover, 1.0 - cover);
 }
 
@@ -299,7 +299,7 @@ fn cirrus(dir: vec3<f32>) -> vec4<f32> {
 // and break (undulatus: the rolls lie across the shear), more so in some places than others. Patches of the cloud field's
 // noise say where the layer is: toward a patch's edge the cloudlets shrink and part as the sheet thins. Lit as
 // a thin sheet: the sun forward scattered through it (thin rims glow, thick middles darken toward the sun), each
-// cloudlet's side toward a low sun lit and its far side shaded, and the sky's light. Its light (display colour, times
+// cloudlet's side toward a low sun lit and its far side shaded, and the sky's light. Its light (linear light, times
 // its cover) and how much shows through; the cloudlets blur into an even veil where a pixel (`pixel`, the angle between
 // neighbouring pixels of the drawn view or dome) spans one (toward the horizon), so they do not shimmer, and the layer
 // fades into the haze as far out as the march reaches: at 3.6 km a real altocumulus sheet shows down to a few degrees
@@ -387,13 +387,8 @@ fn dimpled(dir: vec3<f32>, pixel: f32) -> vec4<f32> {
     let spread = 0.3 * (1.0 + 0.8 * side) * mix(1.0, 0.75, thick);
     let light = SKY_PI * frame.day_sun.rgb * (forward + spread) + frame.day_sky.rgb * mix(0.9, 0.65, thick);
     let haze = sky_aerial(dir, t);
-    let seen = sky_display(light) * haze.a + haze.rgb;
+    let seen = light * haze.a + haze.rgb;
     return vec4<f32>(seen * cover, 1.0 - cover);
-}
-
-// Linear light to the display colours `sky_display` gives the sky's tables.
-fn sky_display(linear: vec3<f32>) -> vec3<f32> {
-    return pow(max(linear, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.2));
 }
 
 // The clouds along `dir` under the cirrus, averaged over `VOLUME_MARCHES`; `angle` is the angle to the neighbouring
@@ -462,13 +457,13 @@ fn fs_cloud_dome(v: SkyOut) -> @location(0) vec4<f32> {
     return volume_now(dir, v.clip.xy, angle);
 }
 
-// `colour` (display) under the clouds `now` and, faded from, `before` (`frame.clouds.y` of it).
+// `colour` (linear) under the clouds `now` and, faded from, `before` (`frame.clouds.y` of it).
 fn cloud_over(colour: vec3<f32>, now: vec4<f32>, before: vec4<f32>) -> vec3<f32> {
     let c = mix(now, before, frame.clouds.y);
     return colour * c.a + c.rgb;
 }
 
-// The sky `colour` (display) along `dir` with the dome's clouds over it (the reflections and mirrors).
+// The sky `colour` (linear) along `dir` with the dome's clouds over it (the reflections and mirrors).
 fn cloud_dome_over(colour: vec3<f32>, dir: vec3<f32>) -> vec3<f32> {
     if (dir.y <= 0.0) {
         return colour;
@@ -478,7 +473,7 @@ fn cloud_dome_over(colour: vec3<f32>, dir: vec3<f32>) -> vec3<f32> {
     return cloud_over(colour, now, textureSampleLevel(cloud_dome_before, reflection_sampler, uv, 0.0));
 }
 
-// The sky `colour` (display) along `dir` with the panorama's clouds over it (the main view); down to the march's
+// The sky `colour` (linear) along `dir` with the panorama's clouds over it (the main view); down to the march's
 // lowest direction, which takes the horizon's texel.
 fn cloud_volume_over(colour: vec3<f32>, dir: vec3<f32>) -> vec3<f32> {
     if (dir.y < -0.02) {
