@@ -163,9 +163,14 @@ fn a_bent_hub_makes_its_wheel_wobble_as_it_turns() {
 
 /// `spec`'s car rolling at 8 m/s in first with `fx` set, then full throttle for `seconds`.
 fn pulling(spec: &SpecCar, fx: Effects, seconds: f32) -> Car {
+    pulling_at(spec, fx, seconds, 1.0)
+}
+
+/// `pulling` at a throttle.
+fn pulling_at(spec: &SpecCar, fx: Effects, seconds: f32, throttle: f32) -> Car {
     let mut car = rolling(build(spec), 8.0, 1);
     car.set_damage_effects(fx).unwrap();
-    run(&mut car, seconds, CarControl { throttle: 1.0, ..FREE });
+    run(&mut car, seconds, CarControl { throttle, ..FREE });
     car
 }
 
@@ -194,10 +199,11 @@ fn a_wheel_with_its_driveshaft_gone_takes_no_drive_and_an_open_diffs_axle_carrie
 #[test]
 fn a_locked_diff_gives_a_lone_live_wheel_its_axles_drive() {
     let locked = |s: &mut SpecCar| s.driveline.diffs.front.kind = Some(DiffKind::Locked);
-    let whole = pulling(&spec_with(locked), Effects::NONE, 0.5);
+    // Part throttle: the live wheel's doubled drive stays inside its grip, which is lower sliding than gripping.
+    let whole = pulling_at(&spec_with(locked), Effects::NONE, 0.5, 0.4);
     let mut fx = Effects::NONE;
     fx.driveshaft_gone[0] = true;
-    let hurt = pulling(&spec_with(locked), fx, 0.5);
+    let hurt = pulling_at(&spec_with(locked), fx, 0.5, 0.4);
     let (f, g) = (forces(&whole), forces(&hurt));
     assert!(g[0] < 0.1 * f[0], "the gone shaft's wheel is driven: {g:?} against {f:?}");
     assert!(g[1] > 1.2 * f[1], "the live wheel takes no more than its own share: {g:?} against {f:?}");
