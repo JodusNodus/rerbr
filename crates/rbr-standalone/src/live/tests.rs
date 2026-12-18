@@ -2985,14 +2985,20 @@ fn a_lesson_s_speed_band_trips_on_the_physical_car() {
         live.answer(&input(0)).unwrap();
         let mut last = Some(live.answer(&input(ACCEPT_MESSAGE)).unwrap());
         let mut pilot = crate::autopilot::Pilot::new("autopilot", live.stage, live).unwrap();
-        if let crate::autopilot::Pilot::Autopilot { driver, .. } = &mut pilot {
-            driver.flat_through_the_bands();
-        }
+        let mut flat = false;
         let tripped = |live: &Live| {
             live.school().unwrap().bank().checks.iter().any(|c| c.hi != 0.0 && c.lo != 0.0 && c.state != 0)
         };
         let start = live.next_step();
         while !tripped(live) && live.next_step() - start < 20_000 {
+            // Flat out from past the start's gate (a quad 2.3 m wide along the road, x 214 to 221): a body straddling its
+            // long edge fails the lesson by the lane latch, as on NGP, before the first band.
+            if !flat && live.physical().is_some_and(|car| car.pose().position[0] > 225.0) {
+                if let crate::autopilot::Pilot::Autopilot { driver, .. } = &mut pilot {
+                    driver.flat_through_the_bands();
+                }
+                flat = true;
+            }
             let payload = pilot.payload(live, last.as_deref()).unwrap();
             last = Some(live.answer(&payload).unwrap());
             assert!(!live.stopped, "the physical drive stopped");
@@ -3000,9 +3006,11 @@ fn a_lesson_s_speed_band_trips_on_the_physical_car() {
         let car = live.physical().unwrap();
         assert!(
             tripped(live),
-            "no band tripped in {} steps; the car at {:?}",
+            "no band tripped in {} steps; the car at {:?}, {:?}, latches {:?}",
             live.next_step() - start,
-            car.pose().position
+            car.pose().position,
+            live.game().stage().state(),
+            live.school().map(|s| (s.bank().latched_a, s.bank().latched_b))
         );
         let speed = car.pose().speed();
         assert!(speed > 100.0 / 3.6, "tripped at {speed} m/s");
