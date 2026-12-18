@@ -903,6 +903,11 @@ impl CarPhysics for Car {
             // friction is already fitted to published locked-wheel data (locked over peak 0.65-0.8 on dry asphalt), so
             // the material's own kinetic over static (NGP's table 0.8) on top counts the slide's loss twice (locked
             // braking 25 % low, the brush's fall past the peak too deep). `notes/physical-car.md` "Braking decomposed".
+            // The kinetic level on a hard class is that grip in the tyre's own proportion of kinetic to static (its
+            // calibration surface's: 0.95 over 1.15 for a catalogue type, 1 for a pack's), as the brush scales the two by
+            // their calibration levels: both as the one grip would raise the sliding level 21 % over its fitted one on the
+            // catalogue (locked over peak 0.80-0.93 against the type's 0.64-0.78); on a loose class it stays the grip
+            // (`Tyre::kinetic_level`). `notes/physical-car-validation.md` "Braking and launch".
             let surf_static = s0.friction_static + (s1.friction_static - s0.friction_static) * b;
             let wetness = (s0.wetness + (s1.wetness - s0.wetness) * b).clamp(0.0, 1.0);
             // Contact-point velocity: body motion plus the wheel's own along its path.
@@ -929,7 +934,7 @@ impl CarPhysics for Car {
                     class: [s0.class, s1.class],
                     blend: b,
                     friction_static: surf_static,
-                    friction_kinetic: surf_static,
+                    friction_kinetic: self.tyres[i].kinetic_level([s0.class, s1.class], b, surf_static),
                     wetness,
                     soil_depth: hit.soil_depth,
                 },

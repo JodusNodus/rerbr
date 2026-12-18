@@ -31,6 +31,9 @@ impl Tyre for Spy {
     fn reset(&mut self) {
         self.inner.reset();
     }
+    fn kinetic_over_static(&self) -> f32 {
+        self.inner.kinetic_over_static()
+    }
     fn contact(&mut self, x: &Input) -> Force {
         self.log.borrow_mut().push(x.camber_sin);
         self.inner.contact(x)
@@ -82,7 +85,12 @@ impl WorldQuery for Plane {
         })
     }
     fn surface(&self, _tag: u32) -> SurfaceRead {
-        SurfaceRead { class: 37, friction_static: 1.3 * self.mu, friction_kinetic: 1.04 * self.mu, wetness: 0.0 }
+        SurfaceRead {
+            class: if surface() == "gravel" { 1 } else { 2 },
+            friction_static: 1.3 * self.mu,
+            friction_kinetic: 1.04 * self.mu,
+            wetness: 0.0,
+        }
     }
 }
 
