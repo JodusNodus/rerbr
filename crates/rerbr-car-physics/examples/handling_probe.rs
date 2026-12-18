@@ -31,6 +31,9 @@ impl Tyre for Spy {
     fn reset(&mut self) {
         self.inner.reset();
     }
+    fn kinetic_over_static(&self) -> f32 {
+        self.inner.kinetic_over_static()
+    }
     fn contact(&mut self, x: &Input) -> Force {
         self.log.borrow_mut().push(x.camber_sin);
         self.inner.contact(x)
