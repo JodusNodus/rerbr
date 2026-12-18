@@ -1193,7 +1193,7 @@ fn shade_stage(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
             colour = colour * display_gains(mix(vec3<f32>(1.0), sun_light(v, front, open_sky, first.rgb), near_sun * (1.0 - under_cloud)));
         }
     }
-    colour = backlit(colour, first.rgb, v.uv0, 1.0);
+    colour = backlit_linear(colour, first.rgb, v.uv0, 1.0);
     if (RELIEF_SHOW) {
         return vec4<f32>(mix(fogged(colour, v.world), raised.shown.rgb, raised.shown.a), alpha);
     }
@@ -1221,19 +1221,20 @@ fn backlit(colour: vec3<f32>, texel: vec3<f32>, uv: vec2<f32>, facing: f32) -> v
     let c = clamp(facing, 1e-3, 1.0);
     let shown = select(1.0, clamp(1.0 - DIAL_RECESS * sqrt(1.0 - c * c) / c, 0.0, 1.0), frame.night.z != 0.0);
     if (mode.glow.z == 1.0) {
-        return max(colour, shining(backlight, texel, SIGNAL_LUMINANCE) * shown);
+        return max(colour, ungraded(shining(backlight, texel, SIGNAL_LUMINANCE)) * shown);
     }
     let dusk = select(frame.dusk.w, 1.0, frame.night.x != 0.0);
     let l = select(DIAL_LUMINANCE, mix(DISPLAY_LUMINANCE, DIAL_LUMINANCE, dusk), mode.glow.z == 2.0);
     return colour + texel * backlight * l * pre_exposure() * shown;
 }
 
-// `backlit` over a display colour (the car's): the glow added in linear light.
-fn backlit_display(colour: vec3<f32>, texel: vec3<f32>, uv: vec2<f32>, facing: f32) -> vec3<f32> {
+// `backlit` over a linear colour (the stage's). The glow adds to the display colour, as it always did (the dials' and
+// the digits' look was set that way): only the draws with a glow go through it.
+fn backlit_linear(colour: vec3<f32>, texel: vec3<f32>, uv: vec2<f32>, facing: f32) -> vec3<f32> {
     if (mode.glow.x == 0.0) {
         return colour;
     }
-    return ungraded(backlit(graded(colour), texel, uv, facing));
+    return graded(backlit(ungraded(colour), texel, uv, facing));
 }
 
 // A display's luminance by day, cd/m2 (ours): a sunlight-readable dash's full brightness. At 300 (a dimmed screen) the
@@ -1585,7 +1586,7 @@ fn shade_car(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
         let emitted = textureSampleLevel(glow_texture, texture_sampler, v.uv0, 0.0).rgb;
         colour = max(colour, ungraded(lamp_shown(select(first.rgb, emitted, mode.glow.x != 0.0), v.world, view)));
     } else {
-        colour = backlit_display(colour, first.rgb, v.uv0, dot(n, view));
+        colour = backlit(colour, first.rgb, v.uv0, dot(n, view));
     }
     // The scrape (`CarPaint`, `CarPaintInt`): the scrape texel times the diffuse light (`t3 * v0`, no highlight or
     // reflection) replaces the paint by `sat(v0.w * t3.a)`, `v0.w` being the vertex's damage weight / 100.
