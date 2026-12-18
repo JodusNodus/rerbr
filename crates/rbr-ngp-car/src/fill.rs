@@ -384,12 +384,14 @@ fn write_shift_tables(e: &mut Edit, gears: usize, scale: f64) -> Result<(), Stri
 }
 
 /// `r_<surface>.lsp`: the gear rows (`ratios`: reverse, then the gears), the final drive and the drop gear in the slots of `layout`.
+/// Reverse is a negative row in NGP (the packs' `GearList01Gear -32`): the car drives backwards by it, so it is written
+/// negative whichever sign `ratios[0]` has (the core holds its magnitude).
 fn write_gear_rows(e: &mut Edit, ratios: &[f64], final_drive: f64, layout: &gears::Layout) -> Result<(), String> {
     e.num(&["DriveOptions"], "Gears", layout.rows as f64)?;
     for (i, ratio) in ratios.iter().copied().enumerate() {
         // Slot 1 reverse, slot 2 neutral, slots 3.. the gears.
         let slot = if i == 0 { 1 } else { i + 2 };
-        let (p, g) = teeth(ratio);
+        let (p, g) = teeth(if i == 0 { -ratio.abs() } else { ratio });
         e.set(&["DriveOptions"], &format!("GearList{slot:02}Pinion"), &p.to_string())?;
         e.set(&["DriveOptions"], &format!("GearList{slot:02}Gear"), &g.to_string())?;
     }
@@ -1892,6 +1894,18 @@ mod adapter_tests {
             assert_eq!(c.get_f64(&unit, &key(2, "Downshift")).unwrap_or(0.0), 0.0);
             assert_eq!(c.get_f64(&unit, &key(top + 1, "Downshift")).unwrap_or(0.0), 0.0);
         }
+    }
+
+    #[test]
+    fn reverse_is_a_negative_row_from_the_core_s_magnitude() {
+        let [mut r, ..] = synthetic(5, 11);
+        let layout = gears::layout(5, 9, 11).unwrap();
+        // The core holds reverse's magnitude (`driveline.reverse_ratio`): NGP's row must still drive backwards.
+        write_gear_rows(&mut r, &[3.3, 3.6, 2.5, 1.8, 1.3, 1.0], 4.1, &layout).unwrap();
+        let o = ["DriveOptions"];
+        let (pinion, gear) = (r.get_f64(&o, "GearList01Pinion").unwrap(), r.get_f64(&o, "GearList01Gear").unwrap());
+        assert!(gear < 0.0 && ((gear / pinion).abs() / 3.3 - 1.0).abs() < 0.02, "reverse row {gear} / {pinion}");
+        assert!(r.get_f64(&o, "GearList03Gear").unwrap() > 0.0, "first gear stays positive");
     }
 
     #[test]

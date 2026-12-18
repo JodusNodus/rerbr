@@ -17,6 +17,7 @@ use std::sync::Arc;
 use rbr_recording::particles::PAYLOAD_BYTES;
 
 mod launch;
+mod reverse;
 mod world_tables;
 
 /// One answer without its HUD and damage records: the header, the payload and the car and wheels.
@@ -977,8 +978,12 @@ fn golf_car() -> Option<(PathBuf, PathBuf)> {
         std::env::var_os("HOME")
             .map(|home| PathBuf::from(home).join(".local/share/rerbr/vehicles/vw-golf-ii-gti-16v-gra-ours"))
     })?;
-    let (spec, model) = (dir.join("car.json"), dir.join("Cars/vw_golf_86/vw_golf_86.sgc"));
-    (spec.is_file() && model.is_file()).then_some((spec, model))
+    let spec = dir.join("car.json");
+    let model = ["Cars/vw_golf_86/vw_golf_86.sgc", "Cars/vw-golf-ii-gti-16v-gra/vw-golf-ii-gti-16v-gra.sgc"]
+        .map(|m| dir.join(m))
+        .into_iter()
+        .find(|m| m.is_file())?;
+    spec.is_file().then_some((spec, model))
 }
 
 /// [`with_physical_live`] with `fiesta`'s choices.
