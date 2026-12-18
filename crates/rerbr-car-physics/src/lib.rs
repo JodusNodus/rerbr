@@ -13,6 +13,7 @@ pub mod aids;
 pub mod brakes;
 pub mod build;
 pub mod car;
+pub mod catalogue;
 pub mod defaults;
 pub mod driveline;
 pub mod figures;

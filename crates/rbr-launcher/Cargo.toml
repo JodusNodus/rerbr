@@ -18,6 +18,7 @@ rbr-car-spec = { path = "../rbr-car-spec" }
 rbr-dirt-rally = { path = "../rbr-dirt-rally" }
 rbr-formats = { path = "../rbr-formats" }
 rbr-ngp-car = { path = "../rbr-ngp-car" }
+rerbr-car-physics = { path = "../rerbr-car-physics" }
 rbr-season = { path = "../rbr-season" }
 rbr-gameplay = { path = "../rbr-gameplay" }
 rbr-input = { path = "../rbr-input" }
