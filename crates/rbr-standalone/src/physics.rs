@@ -234,3 +234,5 @@ pub fn run_guarded<T: Send>(what: &str, f: impl FnOnce() -> Result<T, String> + 
 mod contact_runs;
 #[cfg(test)]
 pub mod crash_runs;
+#[cfg(test)]
+mod damage_runs;

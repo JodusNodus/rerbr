@@ -1,0 +1,264 @@
+//! The physical car's damage, phase 1 (`notes/physical-damage.md`): the game's damage state on our car's contacts, with no
+//! effect on its physics. Each step's contact impulses on the body ([`crate::physics::contacts::Contacts::impulses`]) are
+//! the game's impacts: the contact's force ([`rerbr_car_damage::force`]), the zone and functor table of the body point it
+//! acts on ([`Zones`]) and the rules at the race's damage level ([`rerbr_car_damage::impact`]) on the state the HUD (CDM1),
+//! the dents (DMG1), the sounds, the end page, the service park and `--damage-out` read.
+
+use rbr_gameplay::car_damage::CarriedDamage;
+use rerbr_car_contract::CarPose;
+use rerbr_car_damage::{collision, force, DamageState, Hit, Level, Tuning, ZoneMap};
+
+/// How a body point finds its zone and functor table.
+#[derive(Debug, Clone)]
+pub enum Zones {
+    /// The car model's collision body and its two byte maps (`rerbr_car_damage::zones`); `offset` is where our body
+    /// frame stands from the model's (the hull's fit, [`super::build::HullFit::offset`]): a point in ours less it is in
+    /// the model's.
+    Model { map: ZoneMap, offset: [f32; 3] },
+    /// A car whose model gives no zones: the hull's octants about `centre` (our body frame), [`rerbr_car_damage::zones::octant`].
+    Octants { centre: [f32; 3] },
+}
+
+impl Zones {
+    /// (functor table, zone) of `point`, a position in our body frame.
+    pub fn probe(&self, point: [f32; 3]) -> (u8, u8) {
+        match self {
+            Zones::Model { map, offset } => map.probe(std::array::from_fn(|a| point[a] - offset[a])),
+            Zones::Octants { centre } => rerbr_car_damage::zones::octant(std::array::from_fn(|a| point[a] - centre[a])),
+        }
+    }
+
+    /// Whether the zones come from the car's model.
+    pub fn is_model(&self) -> bool {
+        matches!(self, Zones::Model { .. })
+    }
+}
+
+/// What a step's impacts did that something else reads: the sound's emits, and the strongest part hit for the particle
+/// emit.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Strike {
+    /// The best functor's result and tag (`CSigCarDamage`'s code and index): 3 cracks the windscreen, 4 chips it.
+    pub part: u32,
+    pub tag: u32,
+    /// The strongest impact's value (force x 0.08) and where it acted (world).
+    pub value: f32,
+    pub at: [f32; 3],
+    /// Some impact raised a zone or was above the emit threshold.
+    pub emit: bool,
+}
+
+/// The car's damage: the state, where it started (a restart), the zones, the car's factor and what the sound has to
+/// hear.
+#[derive(Debug, Clone)]
+pub struct Damage {
+    state: DamageState,
+    initial: DamageState,
+    tuning: Tuning,
+    zones: Zones,
+    /// The engine fires and the speech codes (a bit per code) since the last picture.
+    fires: u32,
+    speech: u32,
+    /// The strongest impact since the start (the handler's peak, +0x3e00: force x 0.08).
+    peak: f32,
+}
+
+/// The seed of the handler's draws: the game's reset leaves it 1 (`reset_damage` sets the flag words, the seed's among
+/// them), and the draws follow from it, so one drive's damage repeats.
+const SEED: u32 = 1;
+
+impl Damage {
+    /// A car of `mass` kg at the damage level word `level` (`Race::damage_level`), fresh or with the damage a
+    /// championship `carried` into the stage, whose zones are `zones`.
+    pub fn new(level: u32, carried: Option<CarriedDamage>, mass: f32, zones: Zones) -> Damage {
+        let level = Level::of_word(level);
+        let state = match carried {
+            None => DamageState::new(level, SEED),
+            Some(words) => {
+                // The stage's level over the damage the stage before left, as the boot sets it.
+                let mut state = DamageState::from_carried(words);
+                state.set_level(level);
+                state
+            }
+        };
+        Damage { initial: state.clone(), state, tuning: Tuning::for_mass(mass), zones, fires: 0, speech: 0, peak: 0.0 }
+    }
+
+    /// A fresh car with this one's zones and factor at the damage level word `level`, for the tests.
+    #[cfg(test)]
+    pub fn at_level(&self, level: u32) -> Damage {
+        let state = DamageState::new(Level::of_word(level), SEED);
+        Damage { initial: state.clone(), state, fires: 0, speech: 0, peak: 0.0, ..self.clone() }
+    }
+
+    /// Back to the stage's start (a restart).
+    pub fn restart(&mut self) {
+        self.state = self.initial.clone();
+        (self.fires, self.speech, self.peak) = (0, 0, 0.0);
+    }
+
+    #[cfg(test)]
+    pub fn state(&self) -> &DamageState {
+        &self.state
+    }
+
+    /// The strongest impact since the start.
+    #[cfg(test)]
+    pub fn peak(&self) -> f32 {
+        self.peak
+    }
+
+    #[cfg(test)]
+    pub fn zones(&self) -> &Zones {
+        &self.zones
+    }
+
+    /// The impulses the body took in a step of `dt`, as impacts: each (world point, impulse N s) is one, as the game
+    /// takes each contact point of each step. `pose` is the body's (its origin). At the level Off nothing
+    /// is applied.
+    pub fn step(&mut self, pose: &CarPose, impulses: &[([f32; 3], [f32; 3])], dt: f32) -> Option<Strike> {
+        if self.state.level() == Level::Off || impulses.is_empty() {
+            return None;
+        }
+        let [x, y, z, w] = pose.orientation;
+        let inverse = CarPose { position: [0.0; 3], orientation: [-x, -y, -z, w], velocity: [0.0; 3] };
+        let mut strike: Option<Strike> = None;
+        for &(at, j) in impulses {
+            let from = std::array::from_fn(|a| at[a] - pose.position[a]);
+            let (table, zone) = self.zones.probe(inverse.rotate(from));
+            let hit = Hit { table, zone, force: force::contact_impact(j), dt };
+            let out = collision(&mut self.state, self.tuning, hit);
+            self.peak = self.peak.max(out.damage);
+            self.fires += u32::from(out.engine_fire);
+            self.speech |= u32::from(out.speech) << 8;
+            let now = strike.get_or_insert(Strike { at, ..Strike::default() });
+            now.emit |= out.emit;
+            if out.damage > now.value {
+                (now.value, now.at) = (out.damage, at);
+            }
+            if out.part != 0 {
+                (now.part, now.tag) = (out.part, out.tag);
+            }
+        }
+        strike.filter(|s| s.emit)
+    }
+
+    /// The engine fires and the speech codes since the last call.
+    pub fn take_emits(&mut self) -> (u32, u32) {
+        (std::mem::take(&mut self.fires), std::mem::take(&mut self.speech))
+    }
+
+    /// The dents: the 64 zones' floats, as DMG1 carries them.
+    pub fn dents(&self) -> [f32; rbr_recording::damage::ZONES] {
+        std::array::from_fn(|z| self.state.dent(z))
+    }
+
+    /// The damage the car carries out of the stage.
+    pub fn carried(&self) -> CarriedDamage {
+        self.state.to_carried()
+    }
+
+    pub fn drivable(&self) -> bool {
+        self.state.drivable()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const DT: f32 = 1.0 / 720.0;
+    const MASS: f32 = 1200.0;
+    const LEVELS: [u32; 4] = [0, 1, 2, 3];
+
+    fn upright() -> CarPose {
+        CarPose { position: [10.0, 20.0, 1.0], orientation: [0.0, 0.0, 0.0, 1.0], velocity: [0.0; 3] }
+    }
+
+    fn car(level: u32) -> Damage {
+        Damage::new(level, None, MASS, Zones::Octants { centre: [0.0; 3] })
+    }
+
+    /// A hit on the nose's right, low (body -y ahead, x < 0, under the hull's centre), 2 m ahead of the body origin, as
+    /// world point and impulse.
+    fn nose_hit(j: f32) -> Vec<([f32; 3], [f32; 3])> {
+        vec![([10.0 - 0.5, 20.0 - 2.0, 0.7], [0.0, j, 0.0])]
+    }
+
+    #[test]
+    fn a_hit_raises_the_zone_it_acts_on_and_nothing_else_of_the_body() {
+        let mut d = car(3);
+        let strike = d.step(&upright(), &nose_hit(2000.0), DT).expect("the hit emits");
+        assert!(strike.emit && strike.value > 100.0, "{strike:?}");
+        let dents = d.dents();
+        assert!(dents[1] > 0.0, "the nose's right zone: {dents:?}");
+        assert!((0..64).filter(|&z| dents[z] > 0.0).all(|z| [1, 8, 10, 11, 13].contains(&z)), "{dents:?}");
+        assert!((0..64).filter(|&z| z != 1 && dents[z] > 0.0).all(|z| dents[z] <= dents[1]));
+    }
+
+    #[test]
+    fn the_level_off_applies_nothing_and_a_body_pose_rotates_the_point() {
+        let mut off = car(0);
+        assert!(off.step(&upright(), &nose_hit(2000.0), DT).is_none());
+        assert_eq!(off.carried(), car(0).carried());
+        // The same world hit with the car turned half a turn about z lands on the other end of the body: the tail's left.
+        let mut turned = car(3);
+        let half = CarPose { orientation: [0.0, 0.0, 1.0, 0.0], ..upright() };
+        turned.step(&half, &nose_hit(2000.0), DT);
+        let dents = turned.dents();
+        assert!(dents[1] == 0.0 && dents[30] > 0.0, "{dents:?}");
+    }
+
+    #[test]
+    fn the_same_hits_give_the_same_damage_and_each_level_scales_the_parts() {
+        let run = |level| {
+            let mut d = car(level);
+            for k in 0..20 {
+                d.step(&upright(), &nose_hit(300.0 + 100.0 * k as f32), DT);
+            }
+            d
+        };
+        for level in LEVELS {
+            assert_eq!(run(level).carried(), run(level).carried(), "level {level}");
+        }
+        // Hard hits change more than the zones at the top level, and nothing at all when off.
+        let hard = |level| {
+            let mut d = car(level);
+            for _ in 0..40 {
+                d.step(&upright(), &nose_hit(5000.0), DT);
+            }
+            d.carried()
+        };
+        let changed = |level| {
+            hard(level)
+                .words()
+                .zip(car(level).carried().words())
+                .filter(|((at, a), (_, b))| a != b && *at >= 0x3A00)
+                .count()
+        };
+        assert_eq!(changed(0), 0);
+        assert!(changed(3) > changed(0), "{} words", changed(3));
+    }
+
+    #[test]
+    fn the_carried_damage_is_the_state_the_stage_starts_with_at_the_stages_level() {
+        let mut first = car(3);
+        for _ in 0..10 {
+            first.step(&upright(), &nose_hit(4000.0), DT);
+        }
+        let carried = first.carried();
+        let next = Damage::new(3, Some(carried.clone()), MASS, Zones::Octants { centre: [0.0; 3] });
+        let differ: Vec<u32> = carried
+            .words()
+            .zip(next.carried().words())
+            .filter(|((_, a), (_, b))| a != b)
+            .map(|((at, _), _)| at)
+            .collect();
+        assert_eq!(differ, [0x3A14], "only the level-setting count differs");
+        // A restart gives the stage's start back, the carried damage included.
+        let mut next = next;
+        next.step(&upright(), &nose_hit(4000.0), DT);
+        next.restart();
+        assert_eq!(next.carried(), Damage::new(3, Some(carried), MASS, Zones::Octants { centre: [0.0; 3] }).carried());
+    }
+}

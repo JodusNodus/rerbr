@@ -8,6 +8,7 @@ use rbr_recording::particles::CarDamage;
 use rerbr_car_contract::{CarPhysics, CarPose, WheelRead, WorldQuery};
 use rerbr_car_physics::aids::{Aids, Settings};
 
+use super::damage::Damage;
 use super::ffb::Ffb;
 use super::payload::{car_damage, Gearing};
 use super::place::{at_cg, lane_test, on_ground};
@@ -51,6 +52,9 @@ pub struct Physical {
     contacts: Option<Contacts>,
     /// The `CSigCarDamage` emits of the steps since the last picture ([`Physical::take_impacts`]).
     impacts: Vec<CarDamage>,
+    /// The damage the body's impacts do ([`Damage`]), once [`Physical::with_damage`] gave the car its rules; no effect on
+    /// the car's physics.
+    damage: Option<Damage>,
     /// Seconds the starter's word stays up after the starter last turned the engine ([`STARTER_WORD_HOLD`]).
     pub(super) starter_word: f32,
     /// The outside assistance (the call for help, the fall rescue) the game's step runs ([`super::game::PhysicalStep`]).
@@ -88,6 +92,7 @@ impl Physical {
             control: CarControl::default(),
             contacts: None,
             impacts: Vec::new(),
+            damage: None,
             starter_word: 0.0,
             rescue: Rescue::default(),
             character_hit: false,
@@ -117,6 +122,22 @@ impl Physical {
             self.place(settle);
         }
         self
+    }
+
+    /// The body's impacts damage the car from here on ([`Damage`]).
+    pub fn with_damage(mut self, damage: Damage) -> Physical {
+        self.set_damage(damage);
+        self
+    }
+
+    /// [`Physical::with_damage`] on a car already made.
+    pub fn set_damage(&mut self, damage: Damage) {
+        self.damage = Some(damage);
+    }
+
+    /// The car's damage, once it has any rules.
+    pub fn damage(&self) -> Option<&Damage> {
+        self.damage.as_ref()
     }
 
     /// The drive line's point at the car's progress (the fall rescue's road), for the tests.
@@ -164,6 +185,9 @@ impl Physical {
         self.place_at(self.start, self.start_hint, settle);
         // A start (the first or a restart) is on new tyres: the settle's scrub left no heat or wear on them.
         self.car.renew_tyres();
+        if let Some(damage) = self.damage.as_mut() {
+            damage.restart();
+        }
     }
 
     /// Placed at `pose` (the contract's, at the body origin) near the drive-line parameter `hint`, settled with
@@ -203,9 +227,11 @@ impl Physical {
         if let Some(contacts) = self.contacts.as_mut() {
             let hit = contacts.step(dt, &mut self.car, world);
             self.character_hit |= hit.character_hit;
+            let (pose, mass) = (self.car.pose(), self.car.body().mass);
+            let strike = self.damage.as_mut().and_then(|d| d.step(&pose, &contacts.impulses, dt));
             // A picture takes them; a headless run never does, so the list stops at a record's worth.
             if self.impacts.len() < rbr_recording::particles::MAX_EVENTS {
-                self.impacts.extend(car_damage(&hit, self.car.body().mass));
+                self.impacts.extend(car_damage(&hit, mass, strike.as_ref()));
             }
         }
         // After the body's step, as NGP's `step_car` raycasts into the walls after the solid's: the wall's clamp acts
@@ -246,6 +272,11 @@ impl Physical {
         if self.rescue.after_step(dt, on_ground) {
             self.rescue(world, dt);
         }
+    }
+
+    /// The engine fires and damage speech codes the impacts raised since the last picture (SND1's words).
+    pub fn take_damage_emits(&mut self) -> (u32, u32) {
+        self.damage.as_mut().map_or((0, 0), Damage::take_emits)
     }
 
     /// The body's hits since the last picture, as the damage handler would have emitted them (PEV1's kind 1).

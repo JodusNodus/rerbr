@@ -12,6 +12,7 @@ use rbr_recording::{pose, WHEELS, WHEEL_BYTES};
 use rerbr_car_contract::{CarPhysics, WheelRead};
 
 use super::car::Physical;
+use super::damage::Strike;
 use crate::physics::contacts::StepContacts;
 
 /// The water temperature the dash and the sound read, °C. A placeholder: our car has no cooling model, so it shows a
@@ -275,10 +276,20 @@ const IMPACT_STATE: u32 = 2;
 
 /// The step's strongest body contact as the damage emit NGP's would make of it (ours, a conversion): the speed the
 /// contact's impulse takes off a car of `mass` kg, times [`EMIT_PER_SPEED_DROP`]. `None` below [`EMIT_IMPACT`]. The
-/// window code and index stay 0 (no zone is raised: the sound reads neither).
-pub(super) fn car_damage(hit: &StepContacts, mass: f32) -> Option<CarDamage> {
+/// window code and index are the damage rules' best part and its tag where `strike` (the step's impacts on the damage
+/// state) hit one, which the viewer's glass cracks read; a hit that cracked or chipped a window emits whatever its force,
+/// as NGP's emit follows the raised zone.
+pub(super) fn car_damage(hit: &StepContacts, mass: f32, strike: Option<&Strike>) -> Option<CarDamage> {
     let force = hit.strongest / mass.max(1.0) * EMIT_PER_SPEED_DROP;
-    (force > EMIT_IMPACT).then_some(CarDamage { code: 0, kind: IMPACT_STATE, index: 0, force, at: hit.strongest_at })
+    let (code, index) = strike.map_or((0, 0), |s| (s.part, s.tag));
+    match strike {
+        Some(s) if s.part != 0 && force <= EMIT_IMPACT => {
+            Some(CarDamage { code, kind: IMPACT_STATE, index, force: s.value, at: s.at })
+        }
+        _ => {
+            (force > EMIT_IMPACT).then_some(CarDamage { code, kind: IMPACT_STATE, index, force, at: hit.strongest_at })
+        }
+    }
 }
 
 /// Ours: NGP's soil flow sum times 1000 (m³/s x 1000, `tyre::noise_signal`) from our patch's drag speeds, m/s, which
@@ -435,14 +446,14 @@ mod tests {
         use rbr_sound::impact::Impacts;
         use rbr_sound::voice::{Command, Shot};
         // A 1200 kg body stopped at 3 m/s: 3600 N s, an emit of 4200; at 8 m/s 9600 N s, 11200 (a scream).
-        let soft = super::car_damage(&contacts(3600.0), 1200.0).unwrap();
-        let hard = super::car_damage(&contacts(9600.0), 1200.0).unwrap();
+        let soft = super::car_damage(&contacts(3600.0), 1200.0, None).unwrap();
+        let hard = super::car_damage(&contacts(9600.0), 1200.0, None).unwrap();
         assert!((soft.force - 4200.0).abs() < 1.0 && (hard.force - 11200.0).abs() < 1.0, "{soft:?} {hard:?}");
         assert_eq!((soft.kind, soft.at), (2, [1.0, 2.0, 3.0]));
         // A body resting on a face (the weight over one 1/720 s step, 16 N s) and a graze make none; no contact none.
-        assert!(super::car_damage(&contacts(16.0), 1200.0).is_none());
-        assert!(super::car_damage(&contacts(300.0), 1200.0).is_none());
-        assert!(super::car_damage(&Default::default(), 1200.0).is_none());
+        assert!(super::car_damage(&contacts(16.0), 1200.0, None).is_none());
+        assert!(super::car_damage(&contacts(300.0), 1200.0, None).is_none());
+        assert!(super::car_damage(&Default::default(), 1200.0, None).is_none());
         // The record round-trips through PEV1 into the impact model, which plays a ranged shot.
         let record = rbr_recording::particles::events_record(&[(rbr_recording::particles::CAR_DAMAGE, soft.payload())]);
         let [Event::CarDamage(read)] = read_events(&record[8..]).unwrap()[..] else { panic!() };

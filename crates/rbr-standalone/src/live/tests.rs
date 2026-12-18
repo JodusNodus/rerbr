@@ -934,6 +934,25 @@ type Boxes = fn(&Live) -> Vec<[f32; 3]>;
 /// `f` run on the booted live (the car placed and settled at the start, the player's aids off); skipped without the
 /// data.
 fn with_physical_live(retail: Option<&'static str>, boxes: Option<Boxes>, f: impl FnOnce(&mut Live) + Send + 'static) {
+    with_fiesta_live(Fiesta::default(), retail, boxes, f);
+}
+
+/// What [`with_fiesta_live`] sets up: our physical car (else NGP's, the booted one), the damage level it races at (with
+/// our car: its damage rules on the model's zones, the hull fitted), and the player's aids.
+#[derive(Default)]
+struct Fiesta {
+    ngp: bool,
+    damage: Option<rbr_gameplay::race_options::DamageLevel>,
+    aids: bool,
+}
+
+/// [`with_physical_live`] with `fiesta`'s choices.
+fn with_fiesta_live(
+    fiesta: Fiesta,
+    retail: Option<&'static str>,
+    boxes: Option<Boxes>,
+    f: impl FnOnce(&mut Live) + Send + 'static,
+) {
     let (Some(_), Some(root), Some(ngp)) = (
         Data::from_env().filter(|d| d.patch().is_some()),
         std::env::var_os("RBR_RSF").map(PathBuf::from),
@@ -966,14 +985,27 @@ fn with_physical_live(retail: Option<&'static str>, boxes: Option<Boxes>, f: imp
         }
         let stage = stage_data(&data, &args.stage, car_pack::SLOT).unwrap();
         let (data, mut race) = crate::race::race(&args, data, &stage, car_pack::SLOT).unwrap();
-        (race.options.aids.clutch_help, race.options.aids.auto_gears) = (false, false);
+        (race.options.aids.clutch_help, race.options.aids.auto_gears) = (fiesta.aids, fiesta.aids);
+        if let Some(level) = fiesta.damage {
+            race.options.damage = level;
+        }
         let mut live = Live::boot(&data, &args.stage, &race, &stage, MarkerSettings::default(), false).unwrap();
-        let chosen = crate::physics::physical::race_car(&race, None).unwrap();
-        let built = crate::physics::physical::build(&race, &chosen, crate::profile::Profile::PHYSICAL.engine).unwrap();
         if let Some(boxes) = boxes {
             live.characters = boxes(&live);
         }
-        live.set_physical_car(built, &chosen.spec, None, crate::physics::physical::aids(&race));
+        if !fiesta.ngp {
+            let chosen = crate::physics::physical::race_car(&race, None).unwrap();
+            let mut built =
+                crate::physics::physical::build(&race, &chosen, crate::profile::Profile::PHYSICAL.engine).unwrap();
+            let damage = fiesta.damage.map(|_| {
+                let fit = crate::physics::physical::use_body_hull(&mut built, &data, &race, live.runner());
+                crate::physics::physical::race_damage(&data, &race, &built, fit)
+            });
+            live.set_physical_car(built, &chosen.spec, None, crate::physics::physical::aids(&race));
+            if let Some(damage) = damage {
+                live.set_physical_damage(damage);
+            }
+        }
         f(&mut live);
     })
     .unwrap();
@@ -2384,4 +2416,123 @@ fn the_physical_car_drives_live_in_place_of_ngp_s() {
         assert_eq!((end.cause, end.finished()), (rbr_gameplay::flow::EndCause::Retired, false));
     })
     .unwrap();
+}
+
+/// The car straight on at full throttle (the aids shift its gears) for the answers `from..to` of a drive (700 answers
+/// of the countdown first), stopping at the first answer in which `done` is true; the answer it stopped at.
+fn drive_on(live: &mut Live, from: u32, to: u32, mut done: impl FnMut(&Live) -> bool) -> u32 {
+    let go = QuantizedControl { throttle: 255, ..QuantizedControl::default() };
+    for n in from..to {
+        let q = match n {
+            0..700 => QuantizedControl::default(),
+            700 => QuantizedControl { flags: 0x01, ..go },
+            _ => go,
+        };
+        live.answer(&payload(&q.car_control(), 0)).unwrap();
+        if n > 701 && done(live) {
+            return n;
+        }
+    }
+    to
+}
+
+/// The dents the answer's DMG1 record carries and the carried words of its CDM1 record.
+fn damage_records(live: &Live) -> ([f32; 64], rbr_gameplay::car_damage::CarriedDamage) {
+    let dents = rbr_recording::damage::Damage::read(&mut live.last.damage.as_slice()).unwrap().zones;
+    let body = &live.last.carried[8..];
+    (dents, rbr_gameplay::car_damage::CarriedDamage::from_bytes(body).expect("the CDM1 record's words"))
+}
+
+/// The physical car driven straight on from the start of RSF 504 leaves the road and hits the roadside: its damage state
+/// (not the parked NGP car's) is what the answer's DMG1 and CDM1 records carry, the HUD's repair parts and the stage's
+/// end read it, and a restart gives the car back whole.
+#[test]
+fn the_physical_car_s_crash_is_in_the_damage_records() {
+    let fiesta = Fiesta { damage: Some(rbr_gameplay::race_options::DamageLevel::Realistic), aids: true, ngp: false };
+    with_fiesta_live(fiesta, None, None, |live| {
+        let (dents, carried) = damage_records(live);
+        assert!(dents.iter().all(|&d| d == 0.0), "dented before anything drove");
+        assert!(live.drivable() && carried == live.carried_damage());
+        let stopped = drive_on(live, 0, 7000, |live| damage_records(live).0.iter().any(|&d| d > 0.0));
+        let (dents, carried) = damage_records(live);
+        eprintln!(
+            "first dent at step {stopped}: {:?}",
+            dents.iter().enumerate().filter(|(_, d)| **d > 0.0).collect::<Vec<_>>()
+        );
+        assert!(dents.iter().any(|&d| d > 0.0), "no damage after {stopped} steps straight on");
+        assert_eq!(carried, live.carried_damage(), "the CDM1 record is the car's carried damage");
+        let out = live.stage_out(live.game().end_now(), false);
+        assert_eq!(out.damage, carried);
+        live.restart();
+        let (dents, _) = damage_records(live);
+        assert!(dents.iter().all(|&d| d == 0.0), "a restart keeps the dents");
+        assert!(live.carried_damage().to_bytes() == live.physical().unwrap().damage().unwrap().carried().to_bytes());
+    });
+}
+
+/// The repair part ids the HUD's car status and the service park read (`rbr_gameplay::car_damage::severity`).
+const PART_IDS: [u32; 38] = [
+    10, 11, 12, 13, 21, 22, 23, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 40, 41, 42, 43, 44, 45, 46, 47, 50, 51, 52, 90,
+    91, 92, 101, 102, 103, 109, 110, 121, 122,
+];
+
+/// A crash's zone and part levels as a line each: the zones above 0 (the zone's level, its dent) and the parts' severities
+/// above 0 (NGP's rules for the wheels), for `notes/physical-damage.md`'s comparison.
+fn crash_table(label: &str, d: &rbr_gameplay::car_damage::CarriedDamage) {
+    use rbr_gameplay::car_damage::{level, Rules, ZONES};
+    let zones: Vec<String> = (0..ZONES)
+        .filter(|&z| d.zones[z] != 0 && f32::from_bits(d.zones[z]) > 0.0)
+        .map(|z| format!("{z}:{:.2}", f32::from_bits(d.zones[z])))
+        .collect();
+    let parts: Vec<String> = (10..=171u32)
+        .filter(|id| PART_IDS.contains(id) || (101..=171).contains(id) && (id - 101) % 20 <= 10)
+        .map(|id| (id, level(d, id, Rules::Ngp)))
+        .filter(|&(_, s)| s > 0)
+        .map(|(id, s)| format!("{id}:{s}"))
+        .collect();
+    eprintln!("{label}: zones [{}] parts [{}]", zones.join(" "), parts.join(" "));
+}
+
+/// `--ignored`: the Fiesta Rally2 driven straight on from the start of RSF 504 at full throttle, under NGP's car and under
+/// ours, to the first damage and 3 s on; the zone and part levels of each (the check of `notes/physical-damage.md` phase 1).
+#[test]
+#[ignore]
+fn the_crash_table_of_both_cars() {
+    for ngp in [true, false] {
+        {
+            let level = rbr_gameplay::race_options::DamageLevel::Realistic;
+            let fiesta = Fiesta { ngp, damage: Some(level), aids: true };
+            with_fiesta_live(fiesta, None, None, move |live| {
+                let dented = |live: &Live| live.carried_damage().floats.iter().any(|&f| f32::from_bits(f) > 0.0);
+                // NGP's strongest impact is its strongest `CSigCarDamage` emit's (+0x10); ours the rules' peak.
+                let mut peak = 0.0f32;
+                let mut watch = |live: &Live| {
+                    let events = rbr_recording::particles::read_events(&live.last.events[8..]).unwrap();
+                    for e in events {
+                        if let rbr_recording::particles::Event::CarDamage(d) = e {
+                            peak = peak.max(d.force);
+                        }
+                    }
+                    dented(live)
+                };
+                let first = drive_on(live, 0, 9000, &mut watch);
+                let speed = match live.physical() {
+                    Some(p) => p.pose().speed(),
+                    None => rbr_physics::step::read::car_pose(live.runner()).speed(),
+                };
+                let more = drive_on(live, first + 1, first + 401, |live| {
+                    watch(live);
+                    false
+                }) - first;
+                if let Some(d) = live.physical().and_then(|p| p.damage()) {
+                    peak = d.peak();
+                }
+                let label = format!(
+                    "{} {level:?} first damage at step {first} ({speed:.1} m/s), +{more} steps, strongest impact {peak:.0}",
+                    if ngp { "NGP" } else { "physical" }
+                );
+                crash_table(&label, &live.carried_damage());
+            });
+        }
+    }
 }
