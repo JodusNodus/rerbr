@@ -259,6 +259,52 @@ mod tests {
         follows_the_spring("golf", car);
     }
 
+    /// The ride height rows (the corners' spring free length: the core's platform height alone sinks the car): a +10 mm
+    /// step on every corner raises the built car's static ride by about the step times the strut's ratio, and the panel
+    /// shows the CG height moved.
+    fn ride_height_raises_the_car(name: &str, car: Car, range: (f64, f64)) {
+        let model = Physical::new(car, "tarmac").unwrap();
+        let mut setup = model.default.clone();
+        for w in rbr_car_spec::car::WHEELS {
+            assert!(model.row(&format!("suspension.{w}.platform_height")).is_none(), "{name} {w}");
+            let row = model.row(&format!("corners.{w}.spring_free_strut_length")).expect("a ride height row");
+            assert_eq!(row.meta.group, "Ride height");
+            let reach = |v: f64| ((v - row.default) * 1e6).round() / 1e6;
+            assert_eq!((reach(row.min), reach(row.max), row.step), (range.0, range.1, 1e-3), "{name} {w}");
+            let mut now = model.value(&setup, row);
+            for _ in 0..10 {
+                now = row.stepped(now, 1);
+            }
+            model.set(&mut setup, row, now);
+            assert!((model.value(&setup, row) - row.default - 0.010).abs() < 1e-9);
+        }
+        let mut panel = Panel::default();
+        settle(&mut panel, &model, &setup);
+        let (base, raised) = (panel.baseline().unwrap().clone().unwrap(), panel.edited().unwrap().clone().unwrap());
+        let rise = raised.cg_height - base.cg_height;
+        eprintln!("{name}: CG height {} -> {} (+{rise})", base.cg_height, raised.cg_height);
+        // The strut's travel by the wheel's rise per metre of strut (1.05 to 1.30 on the packs) with the tyre's give: 8-13 mm.
+        assert!(rise > 0.008 && rise < 0.013, "{name}: +10 mm of ride height moved the CG by {rise} m");
+        let table = rows(&base, &raised);
+        let cg = table.iter().find(|r| matches!(r, Row::Figure { name, .. } if name.starts_with("CG"))).unwrap();
+        let Row::Figure { default, edited, .. } = cg else { unreachable!() };
+        assert_ne!(default, edited);
+    }
+
+    #[test]
+    fn the_golf_s_ride_height_row_raises_the_car() {
+        let Some(car) = golf() else { return eprintln!("RBR_RSF has no the Golf pack; skipped") };
+        // Its platform datum (0) is outside the pack's range (25 to 50 mm): the guessed 25 mm either side.
+        ride_height_raises_the_car("golf", car, (-0.025, 0.025));
+    }
+
+    #[test]
+    fn the_fiesta_s_ride_height_row_raises_the_car() {
+        let Some(car) = fiesta() else { return eprintln!("RBR_RSF has no the Fiesta; skipped") };
+        // The pack's own platform range (15 to 50 mm, default 15) as the extent.
+        ride_height_raises_the_car("fiesta", car, (0.0, 0.035));
+    }
+
     /// The figures are the Physical page's alone: the NGP profile's page has no Physical state to compute them for.
     #[test]
     fn the_ngp_page_has_no_figures() {

@@ -67,7 +67,7 @@ pub fn meta(path: &str) -> Meta {
                 "fast_bump_damping" => ("Dampers", "Fast bump", "N s/mm", s, 2, 2),
                 "fast_rebound_damping" => ("Dampers", "Fast rebound", "N s/mm", s, 2, 3),
                 "fast_bump_threshold" => ("Dampers", "Fast bump from", "m/s", n, 2, 4),
-                "spring_free_strut_length" => ("Ride height", "Spring free length", "mm", mm, 1, 2),
+                "spring_free_strut_length" => ("Ride height", "Ride height (spring seat)", "mm", mm, 1, 0),
                 "tyre_pressure" => ("Tyres", "Pressure", "kPa", pa_to_kpa, 0, 0),
                 _ => return None,
             };
@@ -86,7 +86,6 @@ pub fn meta(path: &str) -> Meta {
         ["suspension", w, field] => wheel(w).and_then(|i| {
             let on = WHEEL_LABELS[i];
             let (group, name, unit, scale, decimals, rank) = match *field {
-                "platform_height" => ("Ride height", "Platform height", "mm", mm, 1, 0),
                 "axle_inclination" => ("Alignment", "Camber (axle tilt)", "°", deg, 2, 1),
                 "tie_rod_length" => ("Alignment", "Toe rod length", "mm", mm, 2, 3),
                 "top_mount_choice" => ("Alignment", "Top mount", "", n, 0, 4),
@@ -135,6 +134,10 @@ use rbr_car_spec::car::WHEELS;
 
 /// The widest camber either side of its default the page offers, degrees (G: a rally setting is within -5 to 0).
 const CAMBER_REACH: f64 = 5.0;
+
+/// How far either side of its default the page offers a ride height where the namespace's platform range does not
+/// bracket the core's value, m (G: a rally car's ride height is set within a few centimetres).
+const RIDE_HEIGHT_REACH: f64 = 0.025;
 
 /// A value the page lists.
 #[derive(Debug, Clone, PartialEq)]
@@ -228,6 +231,10 @@ impl Physical {
             if path.contains(':') {
                 continue;
             }
+            if path.ends_with(".platform_height") {
+                rows.extend(ride_height_row(path, param, &params, &value));
+                continue;
+            }
             let default = match value(path) {
                 Some(v) => v,
                 None if path.ends_with(".tyre_pressure") => reference,
@@ -315,6 +322,41 @@ impl Physical {
     pub fn is_default(&self, setup: &Setup) -> bool {
         *setup == self.default
     }
+}
+
+/// The ride height row of the wheel whose platform height range is `platform` (`suspension.<w>.platform_height`): the
+/// corner's spring free length, `corners.<w>.spring_free_strut_length`. The core's `platform_height` is not a ride
+/// height: the build takes it as part of the strut's rest length, so a higher platform alone sinks the car by about the
+/// step (the Golf's CG 532 -> 521 mm for +10 mm), as the free length alone raises it by about the step; NGP's own
+/// platform step also moves the free length and re-derives the init pose, which a core path edit does not. The free
+/// length is the spring seat's position along the strut (a longer free length is more preload, a higher car). Its range
+/// is the platform's extent about the platform's default where the imported range brackets it, else the default
+/// [`RIDE_HEIGHT_REACH`] either side (G, as camber and toe), in 1 mm steps unless the range states one. `None` where the
+/// car has the free length's own range, or no free length or platform value.
+fn ride_height_row(
+    platform: &str,
+    param: &rbr_car_spec::parts::SetupParam,
+    params: &rbr_car_spec::parts::SetupParams,
+    value: &dyn Fn(&str) -> Option<f64>,
+) -> Option<Row> {
+    let corner = platform.strip_prefix("suspension.")?.strip_suffix(".platform_height")?;
+    let path = format!("corners.{corner}.spring_free_strut_length");
+    if params.contains_key(&path) {
+        return None;
+    }
+    let (default, rest) = (value(&path)?, value(platform)?);
+    let (min, max) = (param.min?, param.max?);
+    let (below, above) =
+        if min <= rest && rest <= max { (rest - min, max - rest) } else { (RIDE_HEIGHT_REACH, RIDE_HEIGHT_REACH) };
+    let step = param.step.filter(|s| *s > 0.0).unwrap_or(1e-3);
+    (below + above >= step).then(|| Row {
+        meta: meta(&path),
+        path,
+        min: default - below,
+        max: default + above,
+        step,
+        default,
+    })
 }
 
 /// A core that states its brakes' most torque and front share (no pads, pistons or radii) does not read the line
