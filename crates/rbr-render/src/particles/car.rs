@@ -67,11 +67,13 @@ const STRIP_HALF: f32 = 0.3;
 /// Ours: sparks per debris-A particle, plus this many for any impact over the first key, their pool and launch speed.
 const SPARKS_PER_DEBRIS: f32 = 6.0;
 const SPARKS_BASE: f32 = 4.0;
-const SPARK_POOL: usize = 160;
 const SPARK_SPEED: f32 = 5.0;
-/// Ours: a rim on tarmac. Sparks a second at the full rate (the pool lives 0.35 s, so about 85 alive of the 160; the
-/// impacts' bursts share it): a steel or alloy rim on asphalt is a steady sheet of sparks, a few hundred a second.
-const RIM_SPARKS_PER_SECOND: f32 = 240.0;
+/// The sparks' pool (its slots are laid out where it is built, `builtin.rs`; 160 until the rim's sparks, 2026-12-18).
+pub(super) const SPARK_POOL: usize = 400;
+/// Ours: a rim on tarmac. Sparks a second at the full rate (the sparks live 0.35 s, so about 315 alive of the pool's 400;
+/// the impacts' bursts share it): a steel or alloy rim on asphalt is a dense sheet of sparks. A rate of 240 (the pool of
+/// 160 the impacts had) left about 30 small streaks alive at a mean grind, which a 720p chase view does not show.
+const RIM_SPARKS_PER_SECOND: f32 = 900.0;
 /// The rim's load, N, at which the rate is full (the rate rises linearly from 0): what the rim carries is only the part
 /// of the corner's load the flat tyre's sidewall does not (the crushed layer, `notes/physical-damage.md` Phase 4). A
 /// Fiesta Rally2 with a flat front on RSF 504, autopilot: 25 % of 10500 steps on the rim, 0.8 kN on average there, 3.6 kN
@@ -83,11 +85,11 @@ const RIM_SPEEDS: [f32; 2] = [1.0, 20.0];
 /// The spark's own speed over the ground, m/s (much less than an impact's: shavings, not a break), and the share of the
 /// contact's velocity it keeps: it leaves the rim at the ground's pace, so about the car's, and the air and the ground
 /// take it back within the 0.35 s, so the sparks trail the wheel; the backwards push along the ground, m/s.
-const RIM_SPARK_SPEED: f32 = 2.5;
+const RIM_SPARK_SPEED: f32 = 4.0;
 const RIM_KEPT_VELOCITY: f32 = 0.3;
 const RIM_BACK_SPEED: f32 = 3.0;
 /// Where above the contact the sparks start, m (the pool's floor is the ground there).
-const RIM_LIFT: f32 = 0.03;
+const RIM_LIFT: f32 = 0.1;
 
 /// `E83_TableLerp8` (0x5df570): the piecewise-linear value of `vals` at `x` over [`DAMAGE_KEYS`].
 pub fn table_lerp8(x: f32, vals: &[f32; 8]) -> f32 {
@@ -175,8 +177,7 @@ impl CarEffects {
         let sparks = sim.find("g_car_sparks_emitter");
         if let Some(pool) = sparks {
             let def = &mut sim.pools[pool].def;
-            def.look = spark_look(def.look.sprite);
-            def.max = SPARK_POOL;
+            def.look = spark_look();
             def.shape = super::sim::Shape::Point;
             def.acceleration = Vec3::new(0.0, 0.0, -9.81);
             def.lands = true;
@@ -246,14 +247,8 @@ impl CarEffects {
         let (Some(pool), true) = (self.sparks, n >= 1.0) else { return };
         let back = Vec3::new(velocity.x, velocity.y, 0.0).normalize_or_zero() * -RIM_BACK_SPEED;
         let at = Vec3::from(grind.at);
-        sim.emit_scattered(
-            pool,
-            at + Vec3::Z * RIM_LIFT,
-            velocity * RIM_KEPT_VELOCITY + back,
-            RIM_SPARK_SPEED,
-            n,
-            at.z,
-        );
+        let launch = velocity * RIM_KEPT_VELOCITY + back;
+        sim.emit_scattered(pool, at + Vec3::Z * RIM_LIFT, launch, RIM_SPARK_SPEED, n, at.z);
     }
 
     /// `CSigEngineFire`: the fire's level (`Set844`).
@@ -311,13 +306,15 @@ impl CarEffects {
     }
 }
 
-/// Ours: hot sparks, small additive streaks that fade from yellow to red in a third of a second.
-fn spark_look(sprite: u32) -> Look {
+/// Ours: hot sparks, small additive streaks that fade from yellow to red in a third of a second. On the droplet sprite:
+/// the files' stone sprite is capped on screen to 0.27 % of its distance by the stone rule (`STONE_SCREEN`), a sub-pixel
+/// streak beyond a few metres, so sparks on it (the impacts', first) were never seen.
+fn spark_look() -> Look {
     Look {
-        sprite,
+        sprite: super::wheel_spray::sprites::DROP,
         colors: [[1.0, 0.9, 0.55, 1.0], [1.0, 0.55, 0.15, 0.9], [0.8, 0.2, 0.05, 0.0]],
         color_at: 0.3,
-        sizes: [[0.025, 0.025], [0.02, 0.02], [0.01, 0.01]],
+        sizes: [[0.04, 0.04], [0.03, 0.03], [0.015, 0.015]],
         size_at: 0.5,
         size_variance: 0.5,
         life: 0.35,
@@ -371,8 +368,8 @@ mod tests {
         // The tarmac rows a drive on RSF 504 met under a flat front tyre.
         assert!([0x25, 0x2d, 0x41, 0x45].iter().all(|&id| ground::material(id).kind == ground::Kind::Tarmac));
         let full = rim_sparks(TARMAC, RIM_FULL_LOAD, 100);
-        // 240 a second for 0.7 s, less the pool's 160 slots; fractions carry between steps.
-        assert!((100..=168).contains(&full), "{full}");
+        // 900 a second for 0.7 s (the pool's slots cap what lives, not what is born); fractions carry between steps.
+        assert!((625..=631).contains(&full), "{full}");
         let half = rim_sparks(TARMAC, 0.5 * RIM_FULL_LOAD, 100);
         assert!(half > full / 3 && half < full * 2 / 3, "{half} of {full}: the load sets the rate");
         assert_eq!(rim_sparks(TARMAC, 0.0, 100), 0, "a whole tyre's rim carries nothing");

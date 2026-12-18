@@ -183,7 +183,11 @@ pub fn simulation() -> Simulation {
         sim.add_pool(pool);
     }
     // Impact sparks: the look is replaced by `car.rs`'s own (additive streaks); the sprite stays.
-    let spark = def("g_car_sparks_emitter", 160, smoke(sprites::STONE, [0.5, 0.45, 0.4], 1.0, 0.03, 0.02, 0.35));
+    let spark = def(
+        "g_car_sparks_emitter",
+        super::car::SPARK_POOL,
+        smoke(sprites::STONE, [0.5, 0.45, 0.4], 1.0, 0.03, 0.02, 0.35),
+    );
     sim.add_pool(spark);
     sim
 }
