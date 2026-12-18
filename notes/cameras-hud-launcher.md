@@ -36,6 +36,13 @@ Ours views, nudges and FOV rules in `rbr_render::views`; the chase's field of vi
 - Whether RSF itself applies `<car>_personal.ini` `[Cam_*]` overrides is not traced (the loader is
   `rbr_render::car::camera_sections`). One looking more than 30 degrees to the side is not taken (the Porsche 911 GT3
   RS (2010) RGT pack ships a `Cam_internal` 60 degrees left; the 43 installed others are within 5, 2026-11-01).
+- Cockpit eye lowered when the view's middle is blocked (ours, 2026-12-18): `views::cockpit_shift` also tries the eye
+  up to 0.1 m lower, in 1 cm steps, when no step back is clear along the middle lines (`COCKPIT_LOOK`); where only the
+  frame's edge is blocked (a roof near the top edge) the eye stays at `Pos`. The RSF Lotus Exige's `Cam_internal` lies
+  0.05 m under its roof, 0.2 m ahead of its seat back (the seat's top is level with it), in the plane of the header and
+  roof bars: no step back is clear; 0.08 m lower and 0.15 m back is. Of all RSF cars only it and the Alpine A110 moved
+  (the Alpine 0.02 m down, 0.25 m back: its nearest surface in the frame 0.26 m, now 0.41 m). `cockpit_survey` prints
+  the drop.
 - The X-key adjust mode is gone; an old `camera adjust` line is ignored (not in code).
 - Field of view on the pause menu's Camera page (ours, 2026-11-08): the shown view's, in 1-degree steps over 30 to 120;
   the cockpit, bonnet and bumper share one (`--fov`), the chase has its own (`--chase-fov`). Written at once to the

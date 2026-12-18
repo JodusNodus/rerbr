@@ -1,6 +1,6 @@
-//! The cockpit eye of each retail car and, with `RBR_RSF`, each RSF sample car: how far it sits behind `Cam_internal`'s
+//! The cockpit eye of each retail car and, with `RBR_RSF`, each RSF sample car: how far it sits behind and below `Cam_internal`'s
 //! `Pos`, its pitch, and the nearest interior surface the default frame shows from it and from it [`DIP`] lower (as
-//! `views::cockpit_back` checks it, on a finer grid), with what lies nearer than [`NEAR`]. Usage:
+//! `views::cockpit_shift` checks it, on a finer grid), with what lies nearer than [`NEAR`]. Usage:
 //! `cockpit_survey [CAR...]` (RSF cars by id or pack), or `cockpit_survey --shake DRIVE...` for the seat shake's
 //! extremes over recorded drives.
 
@@ -66,7 +66,11 @@ fn main() -> Result<(), Box<dyn Error>> {
         let hits = frame_hits(&interior.meshes, m);
         let nearest = hits.iter().min_by(|a, b| a.d.total_cmp(&b.d));
         let nearest = nearest.map_or("nothing".into(), |h| format!("{:.2} m at ({:+.0}, {:+.0})", h.d, h.across, h.up));
-        println!("{label} [{folder}]: back {:.2} m, pitch {pitch:.1} deg, nearest {nearest}", m.eye.z - internal.eye.z);
+        println!(
+            "{label} [{folder}]: back {:.2} m, down {:.2} m, pitch {pitch:.1} deg, nearest {nearest}",
+            m.eye.z - internal.eye.z,
+            internal.eye.y - m.eye.y
+        );
         let mut near: std::collections::BTreeMap<usize, Vec<&Hit>> = Default::default();
         for h in hits.iter().filter(|h| h.d < NEAR) {
             near.entry(h.mesh).or_default().push(h);
