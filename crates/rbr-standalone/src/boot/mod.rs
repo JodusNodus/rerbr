@@ -459,6 +459,8 @@ pub struct Image {
     pub built: Vec<(&'static str, u64)>,
     /// The handles of the detachable car parts (`rbr_recording::detach::PARTS`): each part's animation object, with its index.
     pub detach: Vec<(u32, u32)>,
+    /// The stage's start location as the car's pose (`start_pose`: x, z, y + 0.5, then the quaternion, z up).
+    pub start: ([f32; 3], [f32; 4]),
     /// The stage's typed tables (drive line and material table) built directly from the stage files.
     pub stage: std::sync::Arc<rbr_physics::stage::typed::Stage>,
     /// The physics core's typed state built directly at boot.
@@ -567,6 +569,11 @@ fn lsp_root(
     if let Some(rest) = name.strip_prefix(&files.dir) {
         return car(rest);
     }
+    archive_root(data, race, archive, name)
+}
+
+/// The root items of the world's physics file `name`: `prime.lsp` from its embedded table, the rest from `archive`.
+fn archive_root(data: &Data, race: &Race, archive: &str, name: &str) -> Result<Vec<Node>, String> {
     // `prime.lsp` is embedded-only (`rbr_formats::prime_lsp`): the built-in table, never the retail file.
     if name == "Misc/prime.lsp" {
         return Ok(load::root(&rbr_formats::prime_lsp::nodes()).ok_or(format!("{name}: no root group"))?.to_vec());
@@ -697,8 +704,34 @@ pub(crate) fn walk(
     Ok(Walked { records, registry, def, complete, options })
 }
 
+/// The world's physics files' walk alone (prime and `physics.lsp`: the physics definition and the registry's
+/// definitions), for a boot without a car: no setup, no options.
+fn walk_world(data: &Data, race: &Race, next: &Rc<Cell<u32>>) -> Result<Walked, String> {
+    let mut records = rbr_physics::store::records::Records::default();
+    let mut files = Files(next.clone());
+    let mut registry = Registry::default();
+    let def = load::new_physics_def(&mut records, &mut files);
+    for (archive, file) in [("Root/misc.rbz", "Misc/prime.lsp"), ("Root/physics.rbz", "Physics/physics.lsp")] {
+        let root = archive_root(data, race, archive, file)?;
+        load::physics_file(&mut records, &mut files, &mut registry, def, &root)
+            .map_err(|e| format!("{file}: {e:?}"))?;
+    }
+    Ok(Walked { records, registry, def, complete: 0, options: 0 })
+}
+
 /// The image for `race` on `stage_name`, the application in state `app_state`.
 pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Result<Image, String> {
+    build_with(data, stage_name, app_state, race, true)
+}
+
+/// The image of the stage alone, without a car (ours, `--physics physical`): the world's files and the stage's, none
+/// of the car's (its files, damage host, meshes, placements, NGP's runtime and car objects). The car fields of the
+/// [`Image`] are empty; [`Image::start`] is the stage's start location.
+pub fn build_world(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Result<Image, String> {
+    build_with(data, stage_name, app_state, race, false)
+}
+
+fn build_with(data: &Data, stage_name: &str, app_state: u32, race: &Race, with_car: bool) -> Result<Image, String> {
     if !stage_files::name(stage_name).eq_ignore_ascii_case(&race.weather.stage()) {
         return Err(format!("the race's weather loads {}, not {stage_name}", race.weather.stage()));
     }
@@ -772,14 +805,14 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
 
     // The physics definition and the registry's definitions, from the physics files, then the car's setups (the
     // owners, their files): the walk's records (`store::records`), taken into the boot store after it.
-    let car_files = car_files(data, race)?;
-    let items = car_items(data, race, &car_files)?;
-    let car_file = from_items(&items);
-    let Walked { records, registry, def, complete, options } = walk(data, race, &car_files, &car_file, &heap.next)?;
+    let files = if with_car { Some(car_files(data, race)?) } else { None };
+    let items = files.as_ref().map(|files| car_items(data, race, files)).transpose()?;
+    let Walked { records, registry, def, complete, options } = match (&files, &items) {
+        (Some(files), Some(items)) => walk(data, race, files, &from_items(items), &heap.next)?,
+        _ => walk_world(data, race, &heap.next)?,
+    };
     built.push(("registry entries", registry.entries().len() as u64));
     store.absorb(records);
-    mem.set_u32(COMPLETE_SETUP, complete);
-    mem.set_u32(SETUP_OPTIONS, options);
     // The records decoded: the bodies' solid definitions (the car's and the wheels' are captured whole after NGP's
     // init), the setup and the options.
     let records = store.view();
@@ -789,24 +822,31 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
             solid_defs.add_solid_def(&records, entry.def, store.len_at(entry.def));
         }
     }
-    let setups = load::setups(complete);
-    let mut complete_setup = load::CompleteSetup::lift(&records, complete);
-    let setup_options = load::SetupOptions::lift(&records, options);
-    let gear_selection = load::select_gear_rows(&complete_setup, &setup_options);
-    load::store_gear_selection(&mut mem, complete, options, &gear_selection);
-    complete_setup.drive.gear_rows = gear_selection.rows;
-    load::store_tyre_type(&mut mem, &setups, options, race.tyre);
-    for wheel in &mut complete_setup.wheels {
-        wheel.tyre_type = race.tyre;
-    }
-    load::store_top_mounts(&mut mem, &setups, options, &complete_setup);
-    for (wheel, wheel_options) in complete_setup.wheels.iter_mut().zip(&setup_options.wheels) {
-        wheel.top_mount_position = load::select_top_mount(wheel, wheel_options);
-    }
-    let [auto_gears, gear_guard, neutral_lock, clutch_help] = race.options.aids.words();
-    let aids = load::DriverAids { auto_gears, gear_guard, neutral_lock, clutch_help };
-    complete_setup.vcu.aids = [aids.auto_gears, aids.gear_guard, aids.neutral_lock, aids.clutch_help];
-    load::set_driver_aids(&mut mem, &setups, &aids);
+    let (complete_setup, setup_options) = if with_car {
+        mem.set_u32(COMPLETE_SETUP, complete);
+        mem.set_u32(SETUP_OPTIONS, options);
+        let setups = load::setups(complete);
+        let mut complete_setup = load::CompleteSetup::lift(&records, complete);
+        let setup_options = load::SetupOptions::lift(&records, options);
+        let gear_selection = load::select_gear_rows(&complete_setup, &setup_options);
+        load::store_gear_selection(&mut mem, complete, options, &gear_selection);
+        complete_setup.drive.gear_rows = gear_selection.rows;
+        load::store_tyre_type(&mut mem, &setups, options, race.tyre);
+        for wheel in &mut complete_setup.wheels {
+            wheel.tyre_type = race.tyre;
+        }
+        load::store_top_mounts(&mut mem, &setups, options, &complete_setup);
+        for (wheel, wheel_options) in complete_setup.wheels.iter_mut().zip(&setup_options.wheels) {
+            wheel.top_mount_position = load::select_top_mount(wheel, wheel_options);
+        }
+        let [auto_gears, gear_guard, neutral_lock, clutch_help] = race.options.aids.words();
+        let aids = load::DriverAids { auto_gears, gear_guard, neutral_lock, clutch_help };
+        complete_setup.vcu.aids = [aids.auto_gears, aids.gear_guard, aids.neutral_lock, aids.clutch_help];
+        load::set_driver_aids(&mut mem, &setups, &aids);
+        (complete_setup, setup_options)
+    } else {
+        Default::default()
+    };
 
     // The physics object (`E46_InitPhysics`'s `CDef::Vf4c`), its event pool, and the `.data` words the step reads.
     let dls =
@@ -902,83 +942,87 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
         col: Some((col_image, col.len() as u32)),
     });
 
-    // The damage host (`E60Flow::M569270`): its slots reset, then the car's handler (slot 0) as the car load leaves it
-    // before `UpdateA720` (whose `UpdateMrr` runs the handler's `Slot4`).
-    let damage_host = heap.take_built(car_body::layout::DAMAGE_HOST_SIZE);
-    car_body::layout::construct_damage_host(&mut mem, damage_host);
-    let slot = |k: u32| damage_host + DAMAGE_SLOTS + car_body::layout::DAMAGE_OPS_SIZE * k;
-    for k in 0..4 {
-        damage::reset_damage(&mut car_body::layout::ResetPorts, &mut mem, slot(k));
-    }
-    match &race.damage {
-        None => {
-            for _ in 0..2 {
-                damage::reset_damage(&mut car_body::layout::ResetPorts, &mut mem, slot(0));
+    let pose = start_pose(&start);
+    // The car: its damage host, collision meshes and placements (`E46_Notify67d0` on each `CSigStuff` the car loader
+    // emits), none without one.
+    let (mut car, mut detach, mut tyre_copies, mut damage_at) = (0, Vec::new(), car_init::TyreCopies::default(), 0);
+    if let Some(files) = &files {
+        // The damage host (`E60Flow::M569270`): its slots reset, then the car's handler (slot 0) as the car load leaves it
+        // before `UpdateA720` (whose `UpdateMrr` runs the handler's `Slot4`).
+        let damage_host = heap.take_built(car_body::layout::DAMAGE_HOST_SIZE);
+        car_body::layout::construct_damage_host(&mut mem, damage_host);
+        let slot = |k: u32| damage_host + DAMAGE_SLOTS + car_body::layout::DAMAGE_OPS_SIZE * k;
+        for k in 0..4 {
+            damage::reset_damage(&mut car_body::layout::ResetPorts, &mut mem, slot(k));
+        }
+        match &race.damage {
+            None => {
+                for _ in 0..2 {
+                    damage::reset_damage(&mut car_body::layout::ResetPorts, &mut mem, slot(0));
+                }
+            }
+            // A championship stage after the first: the slot keeps the damage of the stage before
+            // (`InitQuickRaceDamageHandler` 0x567640 does not reset it in mode 3), the words `CopyFrom` carries.
+            Some(carried) => {
+                for (at, word) in carried.words() {
+                    mem.set_u32(slot(0) + at, word);
+                }
             }
         }
-        // A championship stage after the first: the slot keeps the damage of the stage before
-        // (`InitQuickRaceDamageHandler` 0x567640 does not reset it in mode 3), the words `CopyFrom` carries.
-        Some(carried) => {
-            for (at, word) in carried.words() {
-                mem.set_u32(slot(0) + at, word);
-            }
-        }
-    }
-    // `InitQuickRaceDamageHandler` (0x567640): `Set3FB0` with the flow mode's damage level (`0x1660850` in a quick
-    // race, the championship's `0x1660c70` in mode 3).
-    damage::set_level(&mut mem, slot(0), race.damage_level());
+        // `InitQuickRaceDamageHandler` (0x567640): `Set3FB0` with the flow mode's damage level (`0x1660850` in a quick
+        // race, the championship's `0x1660c70` in mode 3).
+        damage::set_level(&mut mem, slot(0), race.damage_level());
 
-    // The car's collision grids: the car loader's meshes (grids 1-8, their names HedgeHog3D's, here a block at the
-    // same offsets from a base) and `E02FireCollisionMesh`'s (grid 9).
-    let model = &car_files.model;
-    let model_bytes = read(data, model)?;
-    let meshes = car_collision_meshes(model, &model_bytes)?;
-    let names = load_layout::CAR_MESH_NAMES;
-    let (low, high) = names.iter().fold((u32::MAX, 0), |(lo, hi), &(_, at)| (lo.min(at), hi.max(at)));
-    let hh_base = heap.take_built(high - low + 0x20) - low;
-    for (name, at) in names {
-        mem.map(hh_base + at, &[name.as_bytes(), &[0]].concat());
+        // The car's collision grids: the car loader's meshes (grids 1-8, their names HedgeHog3D's, here a block at the
+        // same offsets from a base) and `E02FireCollisionMesh`'s (grid 9).
+        let model = &files.model;
+        let model_bytes = read(data, model)?;
+        let meshes = car_collision_meshes(model, &model_bytes)?;
+        let names = load_layout::CAR_MESH_NAMES;
+        let (low, high) = names.iter().fold((u32::MAX, 0), |(lo, hi), &(_, at)| (lo.min(at), hi.max(at)));
+        let hh_base = heap.take_built(high - low + 0x20) - low;
+        for (name, at) in names {
+            mem.map(hh_base + at, &[name.as_bytes(), &[0]].concat());
+        }
+        load::emit_car_meshes(&mut mem, &mut CarMeshes { heap: heap.clone(), store: store.clone() }, hh_base, &meshes);
+        load::emit_animation_object_mesh(&mut mem, SCRATCH);
+        built.push(("car collision meshes", meshes.len() as u64 + 1));
+
+        // The car's placements (`E46_Notify67d0` on each `CSigStuff` the car loader emits).
+        // The cell grid's link blocks the car's filing makes are the grid's, in build blocks.
+        let (mut factory_heap, mut cell_heap) = (BuildHeap(heap.clone()), BuildHeap(heap.clone()));
+        let mut parts = load_layout::CarParts {
+            registry: &registry,
+            factory: load_layout::Factories(&mut factory_heap),
+            heap: &mut cell_heap,
+            sync_scratch: SCRATCH + 0x1000,
+        };
+        let nodes = handles::CarNodes::new(&model_bytes).map_err(|e| format!("{model}: {e}"))?;
+        let before = handles::objects_before_car(data, &mem, race.map)?;
+        for (k, part) in CAR_PARTS.iter().enumerate() {
+            let at = SCRATCH + 0x80 * k as u32;
+            let handle = match part.node {
+                Some(node) => nodes.handle(&mem, node, race.tyre, before).map_err(|e| format!("{model}: {e}"))?,
+                None => 0,
+            };
+            let index = registry.index(part.name).ok_or(format!("{}: not in the registry", part.name))?;
+            if let Some(part) = part.node.and_then(rbr_recording::detach::part_index) {
+                detach.push((handle, part));
+            }
+            store_car_placement(&mut mem, at, &pose, part, handle, index, slot(0));
+            physics::notify_placement(&mut mem, &mut parts, at)
+                .map_err(|_| format!("the car placement {} is not ported", part.name))?;
+            if k == 0 {
+                car = mem.u32(at + PLACEMENT_OBJECT);
+            }
+            entity_members.push((BootEntity::body(mem.u32(at + PLACEMENT_OBJECT), if k == 0 { 0 } else { car }), true));
+        }
+        built.push(("car placements", CAR_PARTS.len() as u64));
+        damage_at = slot(0);
+        tyre_copies = car_init::copy_tyre_defs(&mem, car);
     }
-    load::emit_car_meshes(&mut mem, &mut CarMeshes { heap: heap.clone(), store: store.clone() }, hh_base, &meshes);
-    load::emit_animation_object_mesh(&mut mem, SCRATCH);
     let (shape, shape_bytes) = load::mesh_params();
     store.hold_over(shape, &shape_bytes, "grid shape");
-    built.push(("car collision meshes", meshes.len() as u64 + 1));
-
-    // The car's placements (`E46_Notify67d0` on each `CSigStuff` the car loader emits).
-    // The cell grid's link blocks the car's filing makes are the grid's, in build blocks.
-    let (mut factory_heap, mut cell_heap) = (BuildHeap(heap.clone()), BuildHeap(heap.clone()));
-    let mut parts = load_layout::CarParts {
-        registry: &registry,
-        factory: load_layout::Factories(&mut factory_heap),
-        heap: &mut cell_heap,
-        sync_scratch: SCRATCH + 0x1000,
-    };
-    let pose = start_pose(&start);
-    let nodes = handles::CarNodes::new(&model_bytes).map_err(|e| format!("{model}: {e}"))?;
-    let before = handles::objects_before_car(data, &mem, race.map)?;
-    let mut car = 0;
-    let mut detach = Vec::new();
-    for (k, part) in CAR_PARTS.iter().enumerate() {
-        let at = SCRATCH + 0x80 * k as u32;
-        let handle = match part.node {
-            Some(node) => nodes.handle(&mem, node, race.tyre, before).map_err(|e| format!("{model}: {e}"))?,
-            None => 0,
-        };
-        let index = registry.index(part.name).ok_or(format!("{}: not in the registry", part.name))?;
-        if let Some(part) = part.node.and_then(rbr_recording::detach::part_index) {
-            detach.push((handle, part));
-        }
-        store_car_placement(&mut mem, at, &pose, part, handle, index, slot(0));
-        physics::notify_placement(&mut mem, &mut parts, at)
-            .map_err(|_| format!("the car placement {} is not ported", part.name))?;
-        if k == 0 {
-            car = mem.u32(at + PLACEMENT_OBJECT);
-        }
-        entity_members.push((BootEntity::body(mem.u32(at + PLACEMENT_OBJECT), if k == 0 { 0 } else { car }), true));
-    }
-    built.push(("car placements", CAR_PARTS.len() as u64));
-    let tyre_copies = car_init::copy_tyre_defs(&mem, car);
 
     // The fence (`CFenceHandler::Read` on the stage's `.fnc`): its groups and their dummy objects, filed in the cells.
     let fence =
@@ -987,21 +1031,30 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
     entity_members.extend(fence_members.into_iter().map(|e| (e, true)));
     built.push(("fence posts", fence.groups.iter().map(|g| g.posts.len() as u64).sum()));
     let seed = heap.take_built(load_layout::SEED_SIZE);
-    load_layout::store_seed(&mut mem, seed, complete);
+    if with_car {
+        load_layout::store_seed(&mut mem, seed, complete);
+    }
     if race.flow_mode == FlowMode::CHAMPIONSHIP.value() {
         // The season daemon's block (up to its skill word, +0x8e84), unbuilt and unread (the skill is
         // `Singletons::season_skill`): reserved so a championship's later boot addresses stay the original's.
         heap.reserve(0x8E84 + 4);
     }
 
-    let copies = [(); 3].map(|_| heap.reserve(stage::SYSTEM_SIZE));
-    for (at, bytes) in copies.into_iter().zip(collision_copies(&mem, copies)) {
-        store.hold(at, &bytes, "NGP collision system copy");
-    }
-    mem.set_ngp_runtime(runtime::Runtime::new(copies, race.head_gasket_durability));
-    // NGP's heap objects: the speed ring as the DLL's load makes it, and the idle table's block.
-    let ngp_engine = car_init::speed_ring(&mut mem, NGP, heap.take_built(car_init::SPEED_RING_SIZE));
-    let idle_table = heap.take_built(car_init::IDLE_TABLE_SIZE);
+    // NGP's runtime (its collision system copies), its heap objects (the speed ring as the DLL's load makes it, the
+    // idle table's block): with NGP's car alone.
+    let (ngp_engine, idle_table) = if with_car {
+        let copies = [(); 3].map(|_| heap.reserve(stage::SYSTEM_SIZE));
+        for (at, bytes) in copies.into_iter().zip(collision_copies(&mem, copies)) {
+            store.hold(at, &bytes, "NGP collision system copy");
+        }
+        mem.set_ngp_runtime(runtime::Runtime::new(copies, race.head_gasket_durability));
+        (
+            car_init::speed_ring(&mut mem, NGP, heap.take_built(car_init::SPEED_RING_SIZE)),
+            heap.take_built(car_init::IDLE_TABLE_SIZE),
+        )
+    } else {
+        Default::default()
+    };
     let stage_blocks = store.held();
     // The boot's end decodes the stage world from its build blocks alone (the store's view); the car from the image.
     let view = store.view();
@@ -1043,7 +1096,7 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
         replay_at: replay,
         replay_state: view.u32(replay + load_layout::REPLAY_STATE),
         handover,
-        damage_at: slot(0),
+        damage_at,
         damage_carried: race.damage.as_ref().map(|carried| carried.words().collect()),
         damage_level: race.damage_level(),
     };
@@ -1086,6 +1139,7 @@ pub fn build(data: &Data, stage_name: &str, app_state: u32, race: &Race) -> Resu
         ffb_sensitivity: race.ffb_sensitivity,
         built,
         detach,
+        start: pose,
         stage: typed_stage,
         core: typed_core,
         entities: typed_entities,
@@ -1188,6 +1242,28 @@ pub fn ngp_init(
         setup: image.complete_setup.clone(),
         setup_options: image.setup_options.clone(),
         store: image.store.clone(),
+    }
+}
+
+/// The stage init of a boot without a car: NGP's material table over the stage's (`stage_init`; the replay manager out
+/// of its way, as in [`ngp_init`]), left in the image where the world's queries read it.
+pub fn world_init(mem: &mut Mem, image: &Image) {
+    let tables = rbr_formats::ngp::current().expect("boot loaded NGP data");
+    let replay = mem.u32(physics::TELEMETRY_GLOBAL);
+    mem.set_u32(physics::TELEMETRY_GLOBAL, 0);
+    let (manager, entries) = stage_init(mem, physics::def_global(mem), tables);
+    mem.set_u32(physics::TELEMETRY_GLOBAL, replay);
+    image.store.cut(manager, entries.len() as u32);
+    image.store.hold(manager, &entries, "material manager");
+}
+
+/// The stage of a boot without a car as the runner holds it: the entities and the definitions the queries read.
+pub fn world_of(image: &Image, mem: &Mem) -> rbr_physics::step::runner::World {
+    rbr_physics::step::runner::World {
+        entities: image.entities.clone(),
+        defs: rbr_physics::store::defs::Defs::world(mem, &image.store.view(), image.solid_defs.clone()),
+        start: image.start,
+        drive_line: image.drive_line,
     }
 }
 

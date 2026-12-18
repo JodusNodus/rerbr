@@ -74,11 +74,25 @@ written over it, and DET1, DOR1, NSD1, the SND1 base, the dash's idle words and 
 car's; the world's definitions come from NGP's `physics.lsp` (Ground, material manager, solver, registry) and NGP.dll's
 stage table (materials, gravity, MaxTimeStep).
 
-1. The frame from our car alone: every record `Picture` and the payloads keep from the parked car comes from our car
-   or its pack/spec data, while NGP still boots (no physics change).
-2. Our car without NGP's car: for `--physics physical` the boot skips NGP's car parts and its settle; the start pose
-   is the stage's `.lbs` StartLocation with our car's own settle; the world is held apart from `CarTyped`; the step
-   numbering is ours. A physical version bump (the start pose moves).
+1. The frame from our car alone (done 2026-12-18): every record `Picture::physical` keeps comes from our car or its
+   pack/spec data (`rest.rs`: DET1, DOR1 at the renderer's rest angle, NSD1, the SND1 base, the dash's idle words, the
+   FFB surface index and sensitivity); NGP still booted. Autopilot traces byte-identical to main (Fiesta RSF 504, 345,
+   615, the Golf spec on 504); the only picture word that changed is SND1 word 15, the diff teeth (Fiesta 25 to 29, C2
+   62 to 25, Golf 21 to 12: the pinion's from the final drive).
+2. Our car without NGP's car (done 2026-12-18; the physical version bump is the merger's): `--physics physical` boots
+   the stage alone (`boot::build_world`, `physics::boot_world`, `Live::boot_physical`): no car files, damage host, car
+   meshes, placements, tyre copies, NGP runtime, `car_init`, UpdateA720, settle or first picture. The world is held
+   apart from `CarTyped` (`Runner::set_world`: the entities, the solid and physics definitions, the start, the drive
+   line; the stage's words stay in the boot's store, the runner is never stepped); `StageWorld`, `read::scenery`,
+   `max_time_step` and `drive_line_point` answer from it where no typed state is held. The load's settle is the game's
+   frames over a standing sample (`Standing`, the 1.02 count of 150 substeps, not NGP's 1500); restart restores only our
+   car. Start pose: the `.lbs` StartLocation, our car's own settle. Test
+   `a_stage_without_a_car_answers_as_the_boot_with_one`: 1599 of 1600 rays hit, equal in every field with the NGP boot's
+   world, the 6199 scenery objects and every surface tag's values equal. Still read from NGP's data: `physics.lsp`
+   and the stage table of NGP.dll (step 3's tables replace them). Start pose against the NGP boot's settled car (Fiesta,
+   trace step 0): 504 x -0.05 m, z -0.08 m, yaw +0.004 rad; 345 z -0.01 m; 615 z -0.01 m, yaw -0.0003 rad. The autopilot's
+   drives diverge from there (a drive is chaotic): finish at 37589 to 37255 steps (504), 238258 to 238262 (345); 615
+   (123704 steps before) rolled over at step 111866 and ended stuck at 112517.
 3. The world without NGP's or the retail disc's physics files at runtime (user, 2026-12-18: no dependence on 1.02
    retail either; the values copied into our code as generated tables, as `exe_data.rs` and `prime_lsp.rs`): the
    material table (per material id the stages' faces carry: the words NGP.dll's stage table writes over

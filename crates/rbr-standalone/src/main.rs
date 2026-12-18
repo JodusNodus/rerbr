@@ -260,9 +260,10 @@ fn boot_digest(args: &Args, out: &Path, data: &Data, race: &boot::Race, stage: &
 /// `--live`: serves the viewer's protocol from the boot (`live/`), then writes the rally's files.
 fn live(args: &Args, data: &Data, race: &boot::Race, stage: &StageData) -> ExitCode {
     let r = run_guarded("the live run", || {
-        let mut live = live::Live::boot(data, &args.stage, race, stage, args.marker_settings, true)?;
+        let boot = if args.physics.is_physical() { live::Live::boot_physical } else { live::Live::boot };
+        let mut live = boot(data, &args.stage, race, stage, args.marker_settings, true)?;
         if args.physics.is_physical() {
-            // Our physical car in place of NGP's; its force is its tyres' (decision 9).
+            // Our physical car on the stage alone, no NGP car; its force is its tyres' (decision 9).
             let chosen = physical::race_car(race, args.pack_car.spec.as_deref())?;
             physical::drivable(race, &chosen)
                 .map_err(|why| format!("--physics physical --live: {} ({why})", args.stage))?;
@@ -272,7 +273,7 @@ fn live(args: &Args, data: &Data, race: &boot::Race, stage: &StageData) -> ExitC
             let rest = physical::Rest::of(&chosen.spec, race.surface, race.ffb_sensitivity);
             live.set_physical_car(car, &chosen.spec, args.ffb_surface, physical::aids(race), rest);
             live.set_physical_damage(damage);
-            eprintln!("rbr-standalone: our physical car ({}) steps in place of NGP's", chosen.spec.name);
+            eprintln!("rbr-standalone: our physical car ({}) on the stage, no NGP car", chosen.spec.name);
         } else {
             live.set_physics(args.physics, race::engine_car(args, Some(race), stage.car))?;
             if args.ffb_tyres.is_some() {
@@ -397,7 +398,7 @@ fn events(args: &Args, out: &Path, data: &Data, race: &boot::Race, stage: &Stage
 /// trace, not a playback: no FRM1 frames exist for a car outside the image. NGP's car is never stepped.
 fn autopilot_physical(args: &Args, out: &Path, data: &Data, race: &boot::Race, stage: &StageData) -> ExitCode {
     let r = run_guarded("the physical autopilot", || {
-        let live = live::Live::boot(data, &args.stage, race, stage, args.marker_settings, false)?;
+        let live = live::Live::boot_physical(data, &args.stage, race, stage, args.marker_settings, false)?;
         let chosen = physical::race_car(race, args.pack_car.spec.as_deref())?;
         let mut car = physical::build(race, &chosen, args.physics.engine)?;
         let fit = physical::use_body_hull(&mut car, data, race, live.runner());

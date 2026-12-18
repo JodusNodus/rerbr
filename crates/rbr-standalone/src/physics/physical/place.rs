@@ -35,11 +35,15 @@ pub fn drive_line(runner: &rbr_physics::step::runner::Runner, track: &[DriveLine
     })
 }
 
-/// The start pose for `car`: NGP's car's at the boot (its orientation, its position x/y for our centre of gravity:
-/// NGP's car's position is its centre of gravity, ours is the spec's origin on the rear axle), at the car's own init
+/// The start pose for `car`: the stage's start location (a world boot's; NGP's car's at the boot otherwise), its
+/// orientation and its position x/y for our centre of gravity (the placement's position is the centre of gravity, ours is
+/// the spec's origin on the rear axle), at the car's own init
 /// height over the ground sampled under its origin (the pad tests' placement), at rest.
 pub fn start_pose(car: &rerbr_car_physics::Car, runner: &rbr_physics::step::runner::Runner) -> CarPose {
-    let boot = rbr_physics::step::read::car_pose(runner);
+    let boot = match runner.world() {
+        Some(world) => CarPose { position: world.start.0, orientation: world.start.1, velocity: [0.0; 3] },
+        None => rbr_physics::step::read::car_pose(runner),
+    };
     let cg = boot.rotate(car.body().cg);
     let at = [boot.position[0] - cg[0], boot.position[1] - cg[1], boot.position[2] - cg[2]];
     let world = StageWorld::new(runner);

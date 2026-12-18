@@ -70,6 +70,18 @@ pub struct RunSnapshot {
     app_state: Option<u32>,
 }
 
+/// The stage a car-less boot holds beside its image (ours, `Runner::set_world`): the entity table and the definitions
+/// the world's queries read, which the typed state holds for a boot with NGP's car. The stage's own words stay in the
+/// image.
+pub struct World {
+    pub entities: crate::entities::layout::Entities,
+    pub defs: crate::store::defs::Defs,
+    /// Where the stage puts the car: its start location as a position (x, z, y + 0.5; z up) and orientation (about z).
+    pub start: ([f32; 3], [f32; 4]),
+    /// The stage's drive line (`CDriveLine`'s address in the image).
+    pub drive_line: u32,
+}
+
 /// Runs bindings on `mem`, which must share its bytes with its clones (a backend's).
 pub struct Runner {
     /// The image the runs read and write (their clones share its bytes: [`Runner::lend`]). Between steps the code here
@@ -118,6 +130,8 @@ pub struct Runner {
     /// The typed state from boot on ([`Runner::hold_for_boot`], then [`Runner::set_typed`]), held across steps: a step
     /// runs on it, [`Runner::image_mut`] drops it.
     held: RefCell<Option<Typed>>,
+    /// The stage of a boot without a car, in the typed state's place for the world's queries ([`Runner::set_world`]).
+    world: Option<World>,
     /// The probe tree's subtree bounds (`TreeBounds`), built by the first ground query and kept for the stage: the tree
     /// is static, and the query contexts ([`crate::step::read::StageWorld`], one per frame in a live drive) share it.
     ground_bounds: RefCell<Option<Arc<crate::collision::mesh::TreeBounds>>>,
@@ -180,6 +194,7 @@ impl Runner {
             consts: None,
             app_state: Cell::new(None),
             held: RefCell::default(),
+            world: None,
             ground_bounds: RefCell::default(),
             stale: Cell::new(false),
             #[cfg(feature = "poison")]
@@ -463,6 +478,16 @@ impl Runner {
         let _exe = crate::exe_view::Scope::new(self.singletons.get());
         let _ngp = crate::ngp::layout::address::Scope::new(self.ngp_base);
         read(self.held.borrow().as_ref())
+    }
+
+    /// Holds `world` for the queries, in place of a typed state: the stage of a boot without a car.
+    pub fn set_world(&mut self, world: World) {
+        self.world = Some(world);
+    }
+
+    /// The stage held by [`Runner::set_world`].
+    pub fn world(&self) -> Option<&World> {
+        self.world.as_ref()
     }
 
     /// The image without lowering the held state, for a reader between steps of the words the typed state does not

@@ -31,7 +31,7 @@ use crate::stage::StageData;
 
 /// What the viewer draws from one step: the car and wheel bytes, the HUD record (HUD2, with the race clock), the
 /// damage record and the step's tyre-particle payloads (PTC1, `rbr_recording::particles`).
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct Picture {
     pub body: Vec<u8>,
     pub hud: Vec<u8>,

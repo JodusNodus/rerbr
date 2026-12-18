@@ -32,45 +32,57 @@ pub struct SceneryObject {
 /// posts) and the props, at their boot poses. Read once from the held typed state (the boot's, where the runner is
 /// never stepped) and its held stage blocks' grids; nothing is written.
 pub fn scenery(runner: &Runner) -> Vec<SceneryObject> {
-    runner.with_held(|held| {
-        let Some(t) = held else { return Vec::new() };
-        let e = &t.entities;
-        e.ids()
-            .filter(|&id| e.kind(id) == Kind::Body(Body::Solid))
-            .filter_map(|id| {
-                let solid = e.solid(id)?;
-                let grid = e.grid(id);
-                if grid == 0 {
-                    return None;
-                }
-                let mut bytes = Mem::new();
-                bytes.map(grid, t.stage_blocks.slice(grid, ColGrid::SIZE)?);
-                let data = load_col_grid(&bytes, grid);
-                let n = usize::from(data.vertex_count).min(data.vertices.len());
-                if n == 0 {
-                    return None;
-                }
-                let p = solid.get(Solid::position);
-                let def = t.defs.solid(e.definition(id)).expect("the solid's definition is held");
-                let i = def.local_inverse_inertia;
-                Some(SceneryObject {
-                    position: [p[0], p[1], p[2]],
-                    orientation: solid.get(Solid::orientation),
-                    inverse_mass: def.inverse_mass,
-                    inverse_inertia: [i.x, i.y, i.z],
-                    sleep: (def.sleepable != 0).then_some([
-                        def.sleep_delay,
-                        def.linear_sleep_velocity,
-                        def.angular_sleep_velocity,
-                    ]),
-                    // The key the entity table holds at `CSolid+0x30`.
-                    handle: e.key(id),
-                    grid,
-                    vertices: data.vertices[..n].iter().map(|v| [v.x, v.y, v.z]).collect(),
-                    flags: data.flags,
-                    material: data.material,
-                })
-            })
-            .collect()
+    runner.with_held(|held| match (held, runner.world()) {
+        (Some(t), _) => objects(&t.entities, &t.defs, |grid| t.stage_blocks.slice(grid, ColGrid::SIZE)),
+        (None, Some(w)) => {
+            let mem = runner.unheld_image();
+            objects(&w.entities, &w.defs, |grid| Some(mem.read(grid, ColGrid::SIZE)))
+        }
+        (None, None) => Vec::new(),
     })
+}
+
+/// The solids of `e` with a collision grid, their grids' bytes from `grid_bytes`.
+fn objects<B: AsRef<[u8]>>(
+    e: &crate::entities::layout::Entities,
+    defs: &crate::store::defs::Defs,
+    grid_bytes: impl Fn(u32) -> Option<B>,
+) -> Vec<SceneryObject> {
+    e.ids()
+        .filter(|&id| e.kind(id) == Kind::Body(Body::Solid))
+        .filter_map(|id| {
+            let solid = e.solid(id)?;
+            let grid = e.grid(id);
+            if grid == 0 {
+                return None;
+            }
+            let mut bytes = Mem::new();
+            bytes.map(grid, grid_bytes(grid)?.as_ref());
+            let data = load_col_grid(&bytes, grid);
+            let n = usize::from(data.vertex_count).min(data.vertices.len());
+            if n == 0 {
+                return None;
+            }
+            let p = solid.get(Solid::position);
+            let def = defs.solid(e.definition(id)).expect("the solid's definition is held");
+            let i = def.local_inverse_inertia;
+            Some(SceneryObject {
+                position: [p[0], p[1], p[2]],
+                orientation: solid.get(Solid::orientation),
+                inverse_mass: def.inverse_mass,
+                inverse_inertia: [i.x, i.y, i.z],
+                sleep: (def.sleepable != 0).then_some([
+                    def.sleep_delay,
+                    def.linear_sleep_velocity,
+                    def.angular_sleep_velocity,
+                ]),
+                // The key the entity table holds at `CSolid+0x30`.
+                handle: e.key(id),
+                grid,
+                vertices: data.vertices[..n].iter().map(|v| [v.x, v.y, v.z]).collect(),
+                flags: data.flags,
+                material: data.material,
+            })
+        })
+        .collect()
 }
