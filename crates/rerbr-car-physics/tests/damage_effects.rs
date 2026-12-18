@@ -1,0 +1,352 @@
+//! What damaged parts do to the physical car (`notes/physical-damage.md`, phase 2): each [`Effects`] field changes the car as
+//! the part's damage should, and no effects leave it as built, to the bit.
+
+use rbr_car_spec::car::Car as SpecCar;
+use rbr_car_spec::parts::DiffKind;
+use rerbr_car_contract::{CarControl, CarPhysics};
+use rerbr_car_physics::support::{placed_pose, FlatPlane};
+use rerbr_car_physics::{Car, Effects};
+
+mod common;
+mod validation_support;
+
+/// The live game's step.
+const DT: f32 = 1.0 / 720.0;
+const FREE: CarControl =
+    CarControl { throttle: 0.0, brake: 0.0, handbrake: 0.0, clutch: 0.0, steering: 0.0, flags: 0, gear: None, aux: 0 };
+/// The gear key's flags: up, down, select `gear`.
+const UP: u32 = 0x01;
+
+fn run(car: &mut Car, seconds: f32, control: CarControl) {
+    for _ in 0..(seconds / DT).round() as usize {
+        car.step(DT, &control, &mut FlatPlane);
+    }
+}
+
+/// A car settled on the plane and rolling at `ms` m/s in gear `gear` (0 neutral), its wheels up to speed.
+fn rolling(mut car: Car, ms: f32, gear: u32) -> Car {
+    car.settle(DT, &mut FlatPlane, 1.5);
+    let mut pose = placed_pose(&car);
+    pose.velocity = [0.0, -ms, 0.0];
+    car.place(pose);
+    run(&mut car, DT, CarControl { flags: 0x04, gear: Some(gear), ..FREE });
+    run(&mut car, 1.0, FREE);
+    car
+}
+
+fn settled(mut car: Car) -> Car {
+    car.settle(DT, &mut FlatPlane, 1.5);
+    car
+}
+
+fn spec_with(f: impl Fn(&mut SpecCar)) -> SpecCar {
+    let mut spec = common::synthetic();
+    f(&mut spec);
+    spec
+}
+
+fn build(spec: &SpecCar) -> Car {
+    rerbr_car_physics::build_with(
+        spec,
+        rerbr_car_physics::BuildOptions { engine: "curve".into(), ..Default::default() },
+    )
+    .expect("builds")
+}
+
+fn forces(car: &Car) -> [f32; 4] {
+    let w = car.wheels();
+    std::array::from_fn(|i| w[i].longitudinal_force)
+}
+
+fn spins(car: &Car) -> [f32; 4] {
+    let w = car.wheels();
+    std::array::from_fn(|i| w[i].spin)
+}
+
+// The strut parts: the Golf's front has the sourced points.
+
+fn golf() -> Car {
+    validation_support::golf()
+}
+
+fn camber_deg(car: &Car, w: usize) -> f64 {
+    -f64::from(car.kinematics(w).at(0.0, 0.0).spin_axis.z).asin().to_degrees()
+}
+
+fn toe_in_deg(car: &Car, w: usize) -> f64 {
+    let s = car.kinematics(w).at(0.0, 0.0).spin_axis;
+    f64::from(s.x).atan2(f64::from(s.y.abs())).to_degrees()
+}
+
+#[test]
+fn a_top_mount_hit_changes_the_camber_of_its_wheel_and_nothing_else_and_repairs() {
+    let mut car = golf();
+    let (c0, c1, toe0) = (camber_deg(&car, 0), camber_deg(&car, 1), toe_in_deg(&car, 0));
+    let mut fx = Effects::NONE;
+    fx.top_mount[0] = [0.0, 1.0];
+    car.set_damage_effects(fx).expect("the strut builds with its top mount moved");
+    // The left front's top moved 5 cm inboard: its top leans in by a good few degrees (more negative camber).
+    let d = camber_deg(&car, 0) - c0;
+    eprintln!("top mount side 1: camber {c0:.2} -> {:.2} deg", c0 + d);
+    assert!(d < -2.0 && d > -10.0, "camber moved {d} deg");
+    assert!((camber_deg(&car, 1) - c1).abs() < 1e-9, "the other front wheel's camber moved");
+    assert!((toe_in_deg(&car, 0) - toe0).abs() < 1.5, "the toe moved {} deg", toe_in_deg(&car, 0) - toe0);
+    // Half the damage, half the move, about (the linkage is smooth).
+    let mut half = Effects::NONE;
+    half.top_mount[0] = [0.0, 0.5];
+    car.set_damage_effects(half).unwrap();
+    let h = camber_deg(&car, 0) - c0;
+    assert!((h / d - 0.5).abs() < 0.1, "half the damage moved {h} of {d}");
+    // The up axis lifts the top mount: the wheel sits higher in the body at the same strut length.
+    let mut up = Effects::NONE;
+    up.top_mount[0] = [1.0, 0.0];
+    let z0 = golf().kinematics(0).at(0.0, 0.0).centre.z;
+    car.set_damage_effects(up).unwrap();
+    eprintln!("top mount up 1: the wheel centre {:.3} m higher", car.kinematics(0).at(0.0, 0.0).centre.z - z0);
+    assert!(car.kinematics(0).at(0.0, 0.0).centre.z > z0 + 0.02, "{}", car.kinematics(0).at(0.0, 0.0).centre.z - z0);
+    // Repaired: the table is as built.
+    car.set_damage_effects(Effects::NONE).unwrap();
+    assert_eq!(camber_deg(&car, 0), c0);
+    assert_eq!(car.kinematics(0).at(0.01, 0.002), golf().kinematics(0).at(0.01, 0.002));
+}
+
+#[test]
+fn a_steering_rod_hit_toes_its_wheel() {
+    let mut car = golf();
+    let (toe0, other) = (toe_in_deg(&car, 0), toe_in_deg(&car, 1));
+    let mut fx = Effects::NONE;
+    fx.steering_rod[0] = 1.0;
+    car.set_damage_effects(fx).expect("the strut builds with its rod shortened");
+    let d = toe_in_deg(&car, 0) - toe0;
+    eprintln!("steering rod 1: toe-in {toe0:.2} -> {:.2} deg", toe0 + d);
+    assert!(d.abs() > 1.0 && d.abs() < 15.0, "toe moved {d} deg");
+    assert!((toe_in_deg(&car, 1) - other).abs() < 1e-9);
+    // The sign of a rack steer follows the table's own sign: the wheel still steers the same way.
+    let steer = |car: &Car| car.kinematics(0).steer_angle(0.02) - car.kinematics(0).steer_angle(-0.02);
+    assert!(steer(&car) * steer(&golf()) > 0.0);
+    car.set_damage_effects(Effects::NONE).unwrap();
+    assert_eq!(toe_in_deg(&car, 0), toe0);
+}
+
+#[test]
+fn a_part_with_no_points_to_move_reports_it_and_the_rest_still_applies() {
+    // The synthetic car's corners are straight tables: no strut to rebuild.
+    let mut car = build(&common::synthetic());
+    let mut fx = Effects::NONE;
+    fx.top_mount[0] = [0.0, 1.0];
+    fx.front_brake_circuit_gone = true;
+    let err = car.set_damage_effects(fx).expect_err("a straight table has no top mount");
+    assert!(err.contains("corner 0"), "{err}");
+    assert!(car.damage_effects().front_brake_circuit_gone);
+}
+
+#[test]
+fn a_bent_hub_makes_its_wheel_wobble_as_it_turns() {
+    let swing = |hub: f32| {
+        let mut car = rolling(build(&common::synthetic()), 20.0, 0);
+        let mut fx = Effects::NONE;
+        fx.hub[0] = hub;
+        car.set_damage_effects(fx).unwrap();
+        let mut side = Vec::new();
+        for _ in 0..(1.0 / DT) as usize {
+            car.step(DT, &FREE, &mut FlatPlane);
+            side.push(car.wheels()[0].lateral_force);
+        }
+        let mean = side.iter().sum::<f32>() / side.len() as f32;
+        (side.iter().map(|f| (f - mean).powi(2)).sum::<f32>() / side.len() as f32).sqrt()
+    };
+    let (whole, bent) = (swing(0.0), swing(1.0));
+    assert!(bent > 20.0 * whole.max(1.0), "the lateral force varies {bent} N against {whole}");
+}
+
+// The drive.
+
+/// `spec`'s car rolling at 8 m/s in first with `fx` set, then full throttle for `seconds`.
+fn pulling(spec: &SpecCar, fx: Effects, seconds: f32) -> Car {
+    let mut car = rolling(build(spec), 8.0, 1);
+    car.set_damage_effects(fx).unwrap();
+    run(&mut car, seconds, CarControl { throttle: 1.0, ..FREE });
+    car
+}
+
+#[test]
+fn a_wheel_with_its_driveshaft_gone_takes_no_drive_and_an_open_diffs_axle_carries_none() {
+    let whole = pulling(&common::synthetic(), Effects::NONE, 0.5);
+    let f = forces(&whole);
+    assert!(f.iter().all(|&x| x > 100.0), "undamaged forces {f:?}");
+    let mut fx = Effects::NONE;
+    fx.driveshaft_gone[0] = true;
+    let hurt = pulling(&common::synthetic(), fx, 0.5);
+    let g = forces(&hurt);
+    // The gone shaft's wheel and, through the front's open diff, its axle's other wheel carry no drive (they roll); the
+    // rear takes the car.
+    assert!(g[0] < 0.1 * f[0] && g[1] < 0.1 * f[1], "front forces {g:?} against {f:?}");
+    assert!(g[2] > 0.5 * f[2] && g[3] > 0.5 * f[3], "rear forces {g:?} against {f:?}");
+    // The wheel rolls with the car, not spun up by the engine.
+    assert!(
+        spins(&hurt)[0] < 1.1 * hurt.pose().speed() / 0.31,
+        "spin {} at {} m/s",
+        spins(&hurt)[0],
+        hurt.pose().speed()
+    );
+}
+
+#[test]
+fn a_locked_diff_gives_a_lone_live_wheel_its_axles_drive() {
+    let locked = |s: &mut SpecCar| s.driveline.diffs.front.kind = Some(DiffKind::Locked);
+    let whole = pulling(&spec_with(locked), Effects::NONE, 0.5);
+    let mut fx = Effects::NONE;
+    fx.driveshaft_gone[0] = true;
+    let hurt = pulling(&spec_with(locked), fx, 0.5);
+    let (f, g) = (forces(&whole), forces(&hurt));
+    assert!(g[0] < 0.1 * f[0], "the gone shaft's wheel is driven: {g:?} against {f:?}");
+    assert!(g[1] > 1.2 * f[1], "the live wheel takes no more than its own share: {g:?} against {f:?}");
+}
+
+fn turning_spin_difference(car: Car) -> f32 {
+    let mut car = rolling(car, 12.0, 2);
+    run(&mut car, 3.0, CarControl { throttle: 0.35, steering: 0.25, ..FREE });
+    let s = spins(&car);
+    (s[2] - s[3]).abs()
+}
+
+#[test]
+fn an_open_differential_lets_its_wheels_differ_in_a_turn_where_a_biasing_one_held_them() {
+    let stiff = |s: &mut SpecCar| {
+        s.driveline.diffs.rear.kind = Some(DiffKind::TorqueBiasing);
+        s.driveline.diffs.rear.preload_torque = Some(5000.0);
+        s.driveline.diffs.rear.lock_power = Some(1.0);
+        s.driveline.diffs.rear.lock_coast = Some(1.0);
+    };
+    let held = turning_spin_difference(build(&spec_with(stiff)));
+    let mut car = build(&spec_with(stiff));
+    let mut fx = Effects::NONE;
+    fx.diff_open[2] = true;
+    car.set_damage_effects(fx).unwrap();
+    let open = turning_spin_difference(car);
+    assert!(held < 0.3 * open && open > 1.0, "rear wheel spins differ by {held} held, {open} open");
+}
+
+#[test]
+fn a_locked_diff_is_not_opened_by_damage() {
+    let locked = |s: &mut SpecCar| s.driveline.diffs.rear.kind = Some(DiffKind::Locked);
+    let plain = turning_spin_difference(build(&spec_with(locked)));
+    let mut car = build(&spec_with(locked));
+    let mut fx = Effects::NONE;
+    fx.diff_open[2] = true;
+    car.set_damage_effects(fx).unwrap();
+    assert_eq!(turning_spin_difference(car), plain);
+}
+
+#[test]
+fn a_worn_clutch_passes_its_fraction_of_the_torque() {
+    let peak = |fraction: f32| {
+        let mut car = rolling(build(&common::synthetic()), 9.0, 1);
+        car.set_damage_effects(Effects { clutch: fraction, ..Effects::NONE }).unwrap();
+        let mut peak = 0.0f32;
+        for _ in 0..(1.0 / DT) as usize {
+            car.step(DT, &CarControl { throttle: 1.0, ..FREE }, &mut FlatPlane);
+            peak = peak.max(car.clutch_torque().abs());
+        }
+        peak
+    };
+    let (whole, worn) = (peak(1.0), peak(0.3));
+    let capacity = rerbr_car_physics::defaults::CLUTCH_CAPACITY_FACTOR * 380.0;
+    assert!(worn <= 0.3 * capacity * 1.001, "the worn clutch passed {worn} N m, capacity {}", 0.3 * capacity);
+    assert!(whole > 1.5 * worn, "{whole} against {worn}");
+}
+
+#[test]
+fn a_worn_gearbox_lets_the_gear_drop_out_above_its_limit() {
+    let gear_after = |fx: Effects| pulling(&common::synthetic(), fx, 0.5).drive().gear;
+    assert_eq!(gear_after(Effects::NONE), 1);
+    // 5 % of the band: 500 N m; the launch's crank torque is the engine's 380 at most, so 0.02 (200 N m) drops it.
+    assert_eq!(gear_after(Effects { gearbox: 0.2, ..Effects::NONE }), 1);
+    assert_eq!(gear_after(Effects { gearbox: 0.02, ..Effects::NONE }), 0);
+    assert_eq!(gear_after(Effects { gearbox: 0.0, ..Effects::NONE }), 0);
+}
+
+#[test]
+fn a_gone_gear_actuator_selects_no_gear() {
+    let gear_after = |fx: Effects| {
+        let mut car = settled(build(&common::synthetic()));
+        car.set_damage_effects(fx).unwrap();
+        run(&mut car, DT, CarControl { flags: UP, ..FREE });
+        run(&mut car, 0.5, FREE);
+        car.drive().gear
+    };
+    assert_eq!(gear_after(Effects::NONE), 1);
+    assert_eq!(gear_after(Effects { gear_actuator_gone: true, ..Effects::NONE }), 0);
+}
+
+#[test]
+fn a_lost_front_brake_circuit_leaves_the_fronts_rolling_and_the_stop_longer() {
+    let stop = |fx: Effects| {
+        let mut car = rolling(build(&common::synthetic()), 20.0, 0);
+        car.set_damage_effects(fx).unwrap();
+        run(&mut car, 0.6, CarControl { brake: 1.0, clutch: 1.0, ..FREE });
+        (car.pose().speed(), spins(&car))
+    };
+    let ((v0, s0), (v1, s1)) = (stop(Effects::NONE), stop(Effects { front_brake_circuit_gone: true, ..Effects::NONE }));
+    // With the circuit the fronts brake (and lock or nearly); without it they roll with the car and the rears alone slow it.
+    assert!(v1 > v0 + 2.0, "{v1} m/s against {v0} after the same pedal");
+    assert!(s1[0] > 0.8 * v1 / 0.31 && s1[1] > 0.8 * v1 / 0.31, "front spins {s1:?} at {v1} m/s");
+    assert!(s0[0] < s1[0], "undamaged front spins {s0:?}, without the circuit {s1:?}");
+}
+
+#[test]
+fn a_gone_starter_does_not_restart_a_stalled_engine() {
+    let restarted = |fx: Effects| {
+        let mut car = settled(build(&common::synthetic()));
+        car.set_damage_effects(fx).unwrap();
+        // First in, the wheels held until the engine dies, then the clutch pressed with the brakes on.
+        run(&mut car, DT, CarControl { flags: 0x04, gear: Some(1), ..FREE });
+        run(&mut car, 0.5, FREE);
+        let hold = CarControl { brake: 1.0, handbrake: 1.0, ..FREE };
+        run(&mut car, 1.0, hold);
+        assert!(car.drive().engine_speed < 1.0, "the engine runs against held wheels");
+        run(&mut car, 3.0, CarControl { aux: 1, clutch: 1.0, brake: 1.0, handbrake: 1.0, ..FREE });
+        car.drive().engine_speed > 0.5 * car.idle_speed()
+    };
+    assert!(restarted(Effects::NONE));
+    assert!(!restarted(Effects { starter_gone: true, ..Effects::NONE }));
+}
+
+/// A drive with pulling, steering, shifting and braking in it.
+fn drive_script(car: &mut Car) {
+    run(car, DT, CarControl { flags: 0x04, gear: Some(1), ..FREE });
+    run(car, 0.3, CarControl { clutch: 0.7, throttle: 0.6, ..FREE });
+    run(car, 1.5, CarControl { throttle: 1.0, ..FREE });
+    run(car, DT, CarControl { flags: UP, throttle: 1.0, ..FREE });
+    run(car, 1.0, CarControl { throttle: 0.5, steering: 0.3, ..FREE });
+    run(car, 0.5, CarControl { brake: 0.7, ..FREE });
+}
+
+#[test]
+fn damage_that_is_none_leaves_the_car_as_built_to_the_bit() {
+    let drive = |set: Option<Effects>, strut: bool| {
+        let mut car = if strut { golf() } else { build(&common::synthetic()) };
+        if let Some(fx) = set {
+            car.set_damage_effects(fx).unwrap();
+        }
+        car.settle(DT, &mut FlatPlane, 1.0);
+        drive_script(&mut car);
+        (car.pose(), car.wheels().map(|w| (w.spin, w.load, w.lateral_force)), car.drive().engine_speed)
+    };
+    for strut in [false, true] {
+        let plain = drive(None, strut);
+        assert_eq!(plain, drive(Some(Effects::NONE), strut), "NONE set on a new car");
+    }
+    // A damage that was set and repaired before the first step gives the car back (the tables as built).
+    let mut fx = Effects::NONE;
+    fx.top_mount[0] = [0.4, 0.7];
+    fx.steering_rod[1] = 0.5;
+    fx.clutch = 0.5;
+    let mut car = golf();
+    car.set_damage_effects(fx).unwrap();
+    car.set_damage_effects(Effects::NONE).unwrap();
+    car.settle(DT, &mut FlatPlane, 1.0);
+    drive_script(&mut car);
+    let after = (car.pose(), car.wheels().map(|w| (w.spin, w.load, w.lateral_force)), car.drive().engine_speed);
+    assert_eq!(after, drive(None, true), "repaired before the first step");
+}

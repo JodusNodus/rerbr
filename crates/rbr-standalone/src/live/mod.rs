@@ -511,7 +511,14 @@ impl<'a> Live<'a> {
     /// `--physics physical`: the damage the body's impacts do to the physical car ([`physical::race_damage`]).
     pub fn set_physical_damage(&mut self, damage: physical::Damage) {
         if let Some(car) = self.physical.take() {
-            self.physical = Some(car.with_damage(damage));
+            let mut car = car.with_damage(damage);
+            // Parts damaged at the start (a championship's carried damage) change the car's linkage and drive: it
+            // stands on them, settled again as at the build.
+            if car.damaged_parts() {
+                let mut world = rbr_physics::step::read::StageWorld::new(&self.playback.runner);
+                car.place(Some((&mut world, self.clock.step)));
+            }
+            self.physical = Some(car);
             self.last = self.first_physical_picture();
         }
     }
