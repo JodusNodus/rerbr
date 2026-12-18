@@ -437,9 +437,7 @@ fn pack_wheels(
 /// reference size.
 pub(crate) fn catalogue_tyres(spec: &rbr_car_spec::car::Car, kind: u32, surface: &str) -> Result<Prepared, String> {
     let variant = spec.variant_for(surface).map(str::to_owned);
-    let setup =
-        variant.as_ref().filter(|v| spec.setups.contains_key(&format!("default-{v}"))).map(|v| format!("default-{v}"));
-    let spec = spec.resolve(variant.as_deref(), setup.as_deref())?;
+    let spec = spec.resolve(variant.as_deref(), spec.default_setup_for(surface))?;
     let ty = rerbr_tyre_model::catalogue::for_kind(kind);
     let reference = ty.reference_size();
     let built = std::array::from_fn(|i| {
