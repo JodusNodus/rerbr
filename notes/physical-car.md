@@ -281,6 +281,10 @@ Failing cars by cause:
    NGP spins as much but its spin dies when the autopilot lifts (engine 489 to 264 rad/s in 0.25 s; ours stays at 660 rad/s at 15 % pedal for 0.4 s).
    With `--ct-engine curve` or `--ct-tyre brush-ngp` it finishes (244.4 s, 264.5 s; NGP 244.2; run before the main merge): a launch on the edge, not a defect found.
    The autopilot never recovers from it: its stuck rule needs 5 m/s once (`MOVING`), and that is the autopilot's, shared with NGP's drive.
+   Re-run 2026-12-18 on main (`--ct-pairing plain --ct-tyre catalogue`, noise 0): it finishes, `realistic` 263.4 s, `curve` 260.8 s (NGP 244.2), after a stand-still of
+   15-23 s at the start with both engines (a launch that spins the front wheels at 17 m/s, full lock at 0.2 m/s, the car at rest 2.5 m off the line, throttle 1.0, wheels at 22-51 m/s). The engine's part-pedal torque is not
+   the cause: our turbos' net torque at 15 % pedal, 6000 rpm is +18 N·m (Fiat; BMEP 1.6 bar, 8 % of peak power), NGP's −29, the closed pedal −2.7 bar against EPA's road engines'
+   −2.5 at 5000 rpm (ours −2.4, NGP's −5.6), and the pedal map sits under the one measured WRC map; tables and decay in `notes/engine-model.md` "Part pedal at high rpm". Nothing changed in the car.
 5. **NGP's side**: Renault Clio III R3 on 504: fixed. A stage prop's hit (zone id 0xf4, step 110 719) made `Slot1` read the zone's words past
    the 64-zone table, in the damage host's next handler, which the held handler did not hold (`DamageHandlerOwn` now holds the host's handlers 1-3
    read only; NGP's run now ends at 5000 m, 264.7 s). Still open: Ford Escort Mk II RS (NGP 0-60 km/h 10.3 s against ours 2.5 s), Lada Kalina RC2 and

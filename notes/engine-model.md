@@ -471,6 +471,51 @@ the physics, not the calibration. "Was" is before this round (`a5ea4790`).
   (was 1035, 708, 727, 924); cable_turbo idle 598, rated 968.
 - Full-load λ: road turbos 0.91–1.01, NA 0.73–1.06 (ours 0.88).
 
+## Part pedal at high rpm (2026-12-18, `rerbr-car-physics` `examples/part_load.rs`, `spin_lift.rs`)
+
+Asked: does the physical car's `realistic` engine make too much torque at part pedal and high rpm (the Fiat 500 R3T's
+revs held through a lift on RSF 504)? No: nothing changed. Net crank torque, N·m (BMEP bar), steady at the speed and
+pedal, warm, reference air; ours / the `curve` engine / NGP's formula (reference only, over 1.05):
+
+| Car, rpm | pedal 0 | 0.15 | 0.3 | 0.5 | 1.0 |
+| --- | --- | --- | --- | --- | --- |
+| Fiat 500 R3T (1.37 L turbo, 146 kW), 4000 | −23 (−2.1) / −51 / −48 | 51 (4.7) / 4 / 4 | 240 (22) / 60 / 57 | 307 / 133 / 127 | 317 / 317 / 302 |
+| same, 6000 | −29 (−2.7) / −76 / −73 | 18 (1.6) / −30 / −29 | 128 (11.8) / 16 / 15 | 212 / 77 / 73 | 230 / 230 / 219 |
+| Fiesta Rally2 (1.6 L turbo, 214 kW), 4000 | −27 (−2.1) / −61 / | 41 (3.2) / 16 / | 286 (22) / 93 / | 431 / 196 / | 453 / 453 / |
+| same, 6000 | −34 (−2.7) / −92 / | 10 (0.75) / −27 / | 160 (12.6) / 38 / | 302 / 124 / | 341 / 341 / |
+| i20 N Rally2 (1.6 L turbo), 6000 | −34 (−2.7) / −86 / −82 | 9 (0.7) / −22 / −21 | 159 (12.5) / 42 / 40 | 301 / 127 / 121 | 340 / 340 / 324 |
+| Golf II GTI 16V (1.78 L NA, 143 kW), 4500 | −30 (−2.1) / −34 / −32 | 24 (1.7) / 1 / 1 | 118 (8.4) / 36 / 34 | 178 / 82 / 78 | 197 / 197 / 188 |
+| same, 6000 | −40 (−2.8) / −45 / −43 | 0.7 (0.05) / −9 / −8 | 77 (5.4) / 28 / 27 | 161 / 76 / 73 | 198 / 198 / 188 |
+
+Manifold at pedal 0.15 on the Fiat: 79.9 kPa at 2500 rpm, 56.6 at 4000, 41.1 at 6000 (the throttle is the bottleneck
+only once the flow is high); Golf 31.6 kPa at 6000. Free-rev decay from 0.99 × the limit, clutch open, pedal 0 (time to 90 %
+and 50 % of the limit, s) ours / curve / NGP: Fiat 0.29, 1.86 / 0.11, 0.79 / 0.12, 0.83; Fiesta Rally2 0.23, 1.53 / 0.08, 0.60
+/ 0.09, 0.63; Golf 0.21, 1.58 / 0.20, 1.41 / 0.21, 1.48. At pedal 0.15, from the limit to 90 % of it: the turbos on `realistic` never fall (net torque positive up to it),
+the curve and NGP engines take 0.18–0.28 s (Fiat 0.27 / 0.28); the Golf 0.53 s on all three.
+
+- Closed pedal against measured engines: the turbos' −2.1 bar at 4000 and −2.4 at 5000 rpm sit inside EPA's road engines'
+  −1.74..−2.00 and −2.16..−2.50 (above); NGP's −4.5 and −5.6 (Fiat, 1.37 L) are 2× any measured engine. The NA Golf is
+  within 10 % of NGP's braking (−30 against −32 at 4500 rpm, −40 against −43 at 6000; its coefficient is 0.30), so `realistic` equals the curve
+  engine where the coefficient is near the measured level; the difference at part pedal is the turbo cap s_f ≤ 1 above
+  (`BrakeCoefficient` as a share of peak torque overstates a turbo's braking, fits 2.07–4.39).
+- Part pedal against the WRC pedal map (above): the i20 WRC gives 0.40 of the range from closed to open at 15 % pedal,
+  6000 rpm; ours (Fiat) (18 + 29)/(230 + 29) = 0.18, the Fiesta Rally2 0.12, the Golf (0.7 + 40)/(198 + 40) = 0.17. In net
+  power over WOT's at 15 % pedal, 6000 rpm: Fiat 7.7 %, against BeamNG's turbo line 8/21 % at 10/20 % pedal (about 14 % at
+  15 %). Not too high; if anything under what the only measured pedal map shows (not tuned: no R3T/Rally2 map is public).
+- No source has a free-rev decay rate: modern ECUs hold the revs on purpose ("rev hang") and the run-down tests in the
+  library (Eaton's patents, [mrda-2018]) give no figure for these engines. Ours is the integral of the cited friction and
+  pumping over the inertia (Fiat −29 N·m at 6000 → 210 rad/s² at 0.14 kg·m²). Nothing to fit it to.
+- The Fiat's stage start (RSF 504, plain, `--ct-tyre catalogue`, noise 0), traced step by step: the launch dumps the clutch
+  at the limiter in first, the front wheels spin at 17 m/s against the car's 1–3 m/s for 1.1 s, the autopilot's steering goes
+  to full lock at 0.2 m/s (1 m off the line), and at 9.7 s the car is at rest 2.5 m off the line, throttle 1.0, wheels at
+  22–51 m/s, until it moves on at 26.9 s (`curve` engine) or 32.9 s (`realistic`); then it drives on and finishes (263.4 s `realistic`,
+  260.8 s `curve`, NGP 244.2). The stand-still is the same with both engines, so it is not the engine's torque. On the flat plane the
+  same engine in first at full throttle then a lift to 0.15: engine 658 → 338 rad/s in 0.3 s (`realistic`), 679 → 321 in
+  0.25 s (`curve`), the tyre's drive force 6600 N while spinning at 60 % slip (μ 1.1): the engine and the spinning tyre
+  behave. In the stage the lift (8.17 s) takes the engine 668 → 528 in 0.24 s (`realistic`), 559 → 427 in 0.19 s (`curve`):
+  both slower than NGP's 489 → 264 in 0.25 s, with the body at 0.27 g instead of the drive of 1.1 g: what differs is the
+  load the spinning wheel meets (a car at standstill against its wedge, full lock), not the pedal map.
+
 ## Scorecard
 
 `data/engine-targets.csv` holds the published targets (columns `id,system,metric,conditions,low,high,unit,source,
