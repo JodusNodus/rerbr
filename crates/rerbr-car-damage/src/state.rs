@@ -36,6 +36,9 @@ pub mod at {
         [(0x3B40, 0x3B28), (0x3B60, 0x3B2C), (0x3B80, 0x3B3C), (0x3BA0, 0x3B30), (0x3BC0, 0x3B34), (0x3BE0, 0x3B38)];
     /// The electrics' master word.
     pub const ELECTRICS: u32 = 0x3C00;
+    /// The tyres' part words (0x20 each, 8 floats; NGP's wear sectors), which the physical car's tyres write as the
+    /// share of their pressure lost (`notes/physical-damage.md` "Phase 4").
+    pub const TYRE: u32 = 0x3D04;
     /// The wheels' damage records (0x38 each): the top mount's side deflection is at +4.
     pub const WHEEL_RECORD: u32 = 0x3C04;
     pub const TOP_MOUNT_SIDE: u32 = 0x3C08;
@@ -208,6 +211,26 @@ impl DamageState {
             return false;
         }
         (0..4).filter(|k| self.u32(at::DRIVESHAFT + 0xC * k) == 0).count() < 3
+    }
+
+    /// Wheel `w`'s tyre as the share of its pressure lost, 0 whole to 1 flat: the mean of the part's eight floats, as the
+    /// game's part level reads them (`ngp_level`), held to 0..1.
+    pub fn tyre_deflation(&self, w: usize) -> f32 {
+        let sum: f32 = (0..8).map(|k| self.f32(at::TYRE + 0x20 * w as u32 + 4 * k)).sum();
+        let mean = sum / 8.0;
+        if mean > 0.0 {
+            mean.min(1.0)
+        } else {
+            0.0
+        }
+    }
+
+    /// Write wheel `w`'s tyre as lost `deflation` (0 to 1) of its pressure, in all eight floats (a repair zeroes them).
+    pub fn set_tyre_deflation(&mut self, w: usize, deflation: f32) {
+        let d = if deflation.is_finite() { deflation.clamp(0.0, 1.0) } else { 0.0 };
+        for k in 0..8 {
+            self.set_f32(at::TYRE + 0x20 * w as u32 + 4 * k, d);
+        }
     }
 
     /// The radiator's damage word, 0 whole to 0.9 (`CEngineRadiatorDamage` reads one minus it).

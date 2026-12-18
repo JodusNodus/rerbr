@@ -306,7 +306,7 @@ impl Form {
         if let Some(reason) = car.unavailable() {
             return Some(Issue { text: format!("{}: {reason}", car.name), fix: None });
         }
-        if let Some(text) = self.drive_physics().refusal(car, self.page) {
+        if let Some(text) = self.drive_physics().refusal(car) {
             return Some(Issue { text: text.into(), fix: None });
         }
         self.selection().err().map(|text| Issue { text, fix: None })

@@ -14,11 +14,14 @@
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::double_comparisons, clippy::manual_clamp)]
 
 pub mod force;
+pub mod puncture;
 pub mod rules;
 pub mod state;
 pub mod tables;
+pub mod wheel;
 pub mod zones;
 
 pub use rules::{collision, impact, Hit, Outcome, Tuning};
 pub use state::{DamageState, Level};
+pub use wheel::{Limits, WheelLoad};
 pub use zones::ZoneMap;

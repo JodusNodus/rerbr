@@ -7,7 +7,7 @@
 use rbr_gameplay::car_damage::CarriedDamage;
 use rerbr_car_contract::CarPose;
 use rerbr_car_damage::state::at;
-use rerbr_car_damage::{collision, force, DamageState, Hit, Level, Tuning, ZoneMap};
+use rerbr_car_damage::{collision, force, DamageState, Hit, Level, Limits, Tuning, WheelLoad, ZoneMap};
 use rerbr_car_physics::driveline::heat::Cooling;
 use rerbr_car_physics::Effects;
 
@@ -51,6 +51,20 @@ pub struct Strike {
     pub emit: bool,
 }
 
+/// The most the wheel-load rules and the rim's pinch saw since the start, each as a multiple of the limit where its rule
+/// starts (1 acts: the top mount's and hub's thresholds, the steering rod's low force, the pinch's energy), and the
+/// tyres cut (`--autopilot`'s summary).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Peaks {
+    pub top_mount: f32,
+    pub hub: f32,
+    pub rod: f32,
+    pub pinch: f32,
+    pub punctures: u32,
+    /// Wheel-steps over the top mount's, the hub's and the rod's thresholds.
+    pub over: [u32; 3],
+}
+
 /// The car's damage: the state, where it started (a restart), the zones, the car's factor and what the sound has to
 /// hear.
 #[derive(Debug, Clone)]
@@ -58,13 +72,22 @@ pub struct Damage {
     state: DamageState,
     initial: DamageState,
     tuning: Tuning,
+    /// The wheel-load rules' limits at the car's factor.
+    limits: Limits,
     zones: Zones,
     /// The engine fires and the speech codes (a bit per code) since the last picture.
     fires: u32,
     speech: u32,
     /// The strongest impact since the start (the handler's peak, +0x3e00: force x 0.08).
     peak: f32,
+    peaks: Peaks,
 }
+
+/// Whether the wheel-load rules (top mount up, steering rod, hub: [`rerbr_car_damage::wheel`]) act on the physical car's
+/// damage words. OFF, open (`notes/physical-damage.md` "Phase 4"): on rough gravel our contact gives force spikes at a few
+/// places (RSF 345 at 2477 m, at 7 ms and at 1/720 s alike) that NGP's own drive of the same stage does not reach, so a clean
+/// gravel drive would wear parts NGP's does not. The rules are built and tested; the loads and the peaks are still read.
+pub const WHEEL_LOAD_RULES: bool = false;
 
 /// The seed of the handler's draws: the game's reset leaves it 1 (`reset_damage` sets the flag words, the seed's among
 /// them), and the draws follow from it, so one drive's damage repeats.
@@ -84,20 +107,39 @@ impl Damage {
                 state
             }
         };
-        Damage { initial: state.clone(), state, tuning: Tuning::for_mass(mass), zones, fires: 0, speech: 0, peak: 0.0 }
+        let tuning = Tuning::for_mass(mass);
+        Damage {
+            initial: state.clone(),
+            state,
+            tuning,
+            limits: tuning.wheel_limits(),
+            zones,
+            fires: 0,
+            speech: 0,
+            peak: 0.0,
+            peaks: Peaks::default(),
+        }
     }
 
     /// A fresh car with this one's zones and factor at the damage level word `level`, for the tests.
     #[cfg(test)]
     pub fn at_level(&self, level: u32) -> Damage {
         let state = DamageState::new(Level::of_word(level), SEED);
-        Damage { initial: state.clone(), state, fires: 0, speech: 0, peak: 0.0, ..self.clone() }
+        Damage {
+            initial: state.clone(),
+            state,
+            fires: 0,
+            speech: 0,
+            peak: 0.0,
+            peaks: Peaks::default(),
+            ..self.clone()
+        }
     }
 
     /// Back to the stage's start (a restart).
     pub fn restart(&mut self) {
         self.state = self.initial.clone();
-        (self.fires, self.speech, self.peak) = (0, 0, 0.0);
+        (self.fires, self.speech, self.peak, self.peaks) = (0, 0, 0.0, Peaks::default());
     }
 
     #[cfg(test)]
@@ -149,6 +191,73 @@ impl Damage {
             }
         }
         strike.filter(|s| s.emit)
+    }
+
+    /// [`Damage::wheel_loads_acting`] with the switch [`WHEEL_LOAD_RULES`].
+    pub fn wheel_loads(&mut self, loads: &[rerbr_car_physics::WheelLoads; 4], dt: f32) -> bool {
+        self.wheel_loads_acting(WHEEL_LOAD_RULES, loads, dt)
+    }
+
+    /// The wheels' loads of a step (the strut's force, the hub's torque and the force along the axle,
+    /// [`rerbr_car_physics::WheelLoads`]) through the game's wheel-load rules ([`rerbr_car_damage::wheel`]): the top
+    /// mounts', steering rods' and hubs' words, for a step of `dt` (the rules are the game's per 1/720 s). True when a word
+    /// changed, and always false (the words untouched) when `acting` is off; the peaks are kept either way.
+    pub fn wheel_loads_acting(&mut self, acting: bool, loads: &[rerbr_car_physics::WheelLoads; 4], dt: f32) -> bool {
+        let share = self.state.f32(at::WHEEL_SHARES[0]);
+        for l in loads {
+            let p = &mut self.peaks;
+            p.top_mount = p.top_mount.max(share * l.strut / self.limits.top_mount.0);
+            p.hub = p.hub.max(share * l.hub_torque / self.limits.hub.0);
+            p.rod = p.rod.max(share * l.axle_pull / self.limits.steering.0);
+            p.over[0] += u32::from(share * l.strut > self.limits.top_mount.0);
+            p.over[1] += u32::from(share * l.hub_torque > self.limits.hub.0);
+            p.over[2] += u32::from(share * l.axle_pull > self.limits.steering.0);
+        }
+        if !acting {
+            return false;
+        }
+        let loads = loads.map(|l| WheelLoad { strut: l.strut, hub_torque: l.hub_torque, axle_pull: l.axle_pull });
+        rerbr_car_damage::wheel::wheel_loads(
+            &mut self.state,
+            &self.limits,
+            &loads,
+            dt / rerbr_car_damage::wheel::GAME_STEP,
+        )
+    }
+
+    /// The tyres' pinches of a step (each as a multiple of the energy that cuts it, [`rerbr_car_physics::Car::tyre_pinch`])
+    /// through the puncture rule ([`rerbr_car_damage::puncture`]): the wheels cut, with the pinch to leak by.
+    pub fn punctures(&mut self, pinch: [f32; 4], leaking: [bool; 4]) -> [Option<f32>; 4] {
+        let cut = std::array::from_fn(|w| rerbr_car_damage::puncture::pinch(&mut self.state, leaking[w], pinch[w]));
+        self.peaks.pinch = pinch.into_iter().fold(self.peaks.pinch, f32::max);
+        self.peaks.punctures += cut.iter().flatten().count() as u32;
+        cut
+    }
+
+    /// The tyres' deflation into the part words ([`DamageState::set_tyre_deflation`]); the level Off leaves them (a
+    /// carried puncture passes through it).
+    pub fn set_tyres(&mut self, deflation: [f32; 4]) {
+        if self.state.level() == Level::Off {
+            return;
+        }
+        for (w, d) in deflation.into_iter().enumerate() {
+            if d != self.state.tyre_deflation(w) {
+                self.state.set_tyre_deflation(w, d);
+            }
+        }
+    }
+
+    /// The tyres' deflation the stage starts with: the carried puncture's, none at the level Off.
+    pub fn tyres_at_start(&self) -> [f32; 4] {
+        if self.initial.level() == Level::Off {
+            return [0.0; 4];
+        }
+        std::array::from_fn(|w| self.initial.tyre_deflation(w))
+    }
+
+    /// The most the loads and the pinch were since the start.
+    pub fn peaks(&self) -> Peaks {
+        self.peaks
     }
 
     /// The engine fires and the speech codes since the last call.
@@ -306,6 +415,28 @@ mod tests {
         };
         assert_eq!(changed(0), 0);
         assert!(changed(3) > changed(0), "{} words", changed(3));
+    }
+
+    #[test]
+    fn the_wheel_load_rules_wear_the_words_when_they_act_and_not_when_switched_off() {
+        use rerbr_car_physics::WheelLoads;
+        let over = WheelLoads { strut: 60_000.0, hub_torque: 30_000.0, axle_pull: 50_000.0 };
+        let loads = [over, WheelLoads::default(), WheelLoads::default(), WheelLoads::default()];
+        let (mut on, mut off) = (car(3), car(3));
+        assert!(on.wheel_loads_acting(true, &loads, 0.007));
+        assert!(!off.wheel_loads_acting(false, &loads, 0.007));
+        assert_eq!(off.carried(), car(3).carried(), "a switched off rule touched the words");
+        assert_eq!(off.peaks(), on.peaks());
+        assert!(off.peaks().top_mount > 1.0 && off.peaks().over == [1, 1, 1]);
+        let s = on.state();
+        assert!(
+            s.f32(at::WHEEL_RECORD) > 0.0 && s.f32(at::WHEEL_RECORD + 8) > 0.0 && s.f32(at::WHEEL_RECORD + 0x10) < 0.0
+        );
+        assert!(!on.effects().is_none());
+        // The level Off: no load reaches a limit.
+        let mut none = car(0);
+        assert!(!none.wheel_loads_acting(true, &loads, 0.007));
+        assert!(!WHEEL_LOAD_RULES, "the switch is documented as off in the notes");
     }
 
     #[test]

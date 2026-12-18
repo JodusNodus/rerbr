@@ -327,3 +327,93 @@ mod zones {
         assert!(hits > 1000, "{hits} hits, {misses} misses");
     }
 }
+
+/// The wheel-load rules (`wheel`) against the port's step functions (`rbr_physics::wheel::axes`): the same words for the
+/// same loads, bit for bit, over many steps at every level's share and at two car factors.
+mod wheel_loads {
+    use super::*;
+    use rbr_physics::wheel::axes::{
+        apply_hub_torque, steering_damage, top_mount_up_damage, HubDamageIn, Inclination, Trig,
+    };
+    use rerbr_car_damage::state::at;
+    use rerbr_car_damage::wheel::WheelLoad;
+
+    /// The hub rule never reads the angles' sine or cosine for its damage word.
+    struct NoTrig;
+    impl Trig for NoTrig {
+        fn sin(&mut self, _: f32) -> f64 {
+            0.0
+        }
+        fn cos(&mut self, _: f32) -> f64 {
+            1.0
+        }
+    }
+
+    /// The port's three rules as the step runs them on one wheel's `(up, steering, hub)` words, with the share `factor`.
+    #[allow(clippy::too_many_arguments)]
+    fn port_step(
+        words: &mut (f32, f32, f32),
+        factor: f32,
+        limits: &rerbr_car_damage::wheel::Limits,
+        load: WheelLoad,
+    ) -> bool {
+        let mut changed = false;
+        if let Some(up) = top_mount_up_damage(factor * load.strut, limits.top_mount.0, limits.top_mount.1, words.0) {
+            words.0 = up;
+            changed = true;
+        }
+        let input = HubDamageIn {
+            torque: factor * load.hub_torque,
+            threshold: limits.hub.0,
+            max_torque: limits.hub.1,
+            hub_damage: words.2,
+            inclination: Inclination { hub_damage: words.2, damage_angle: 0.0, axis_inclination: 0.0 },
+        };
+        if let Some(update) = apply_hub_torque(&mut NoTrig, &input) {
+            words.2 = update.hub_damage;
+            changed = true;
+        }
+        let (low, high, slope) = limits.steering;
+        if let Some(rod) = steering_damage(factor * load.axle_pull, low, high, slope, words.1) {
+            words.1 = rod;
+            changed = true;
+        }
+        changed
+    }
+
+    #[test]
+    fn the_rules_are_the_steps_at_every_level_and_two_cars() {
+        for (k, level) in LEVELS.into_iter().enumerate() {
+            for inverse_mass in [0.000_699_f32, 0.001_1] {
+                let tuning = Tuning::from_inverse_mass(inverse_mass);
+                let limits = tuning.wheel_limits();
+                let mut state = DamageState::new(level, 1);
+                let factor = state.f32(at::WHEEL_SHARES[0]);
+                let mut port = [(0.0f32, 0.0f32, 0.0f32); 4];
+                let mut g = Lcg(11 + k as u64);
+                let mut worn = 0;
+                for _ in 0..4000 {
+                    let w = (g.next() * 4.0) as usize;
+                    let mut scale = |max: f32| (g.next() * 1.4 * max) * if g.next() < 0.1 { -1.0 } else { 1.0 };
+                    let load = WheelLoad {
+                        strut: scale(80_000.0 * tuning.factor),
+                        hub_torque: scale(70_000.0 * tuning.factor),
+                        axle_pull: scale(70_000.0 * tuning.factor),
+                    };
+                    let want = port_step(&mut port[w], factor, &limits, load);
+                    let got = rerbr_car_damage::wheel::wheel_load(&mut state, &limits, w, load, 1.0);
+                    let at_w = |k| state.f32(at::WHEEL_RECORD + 0x38 * w as u32 + k).to_bits();
+                    assert_eq!(
+                        (at_w(0), at_w(8), at_w(0x10)),
+                        (port[w].0.to_bits(), port[w].1.to_bits(), port[w].2.to_bits()),
+                        "level {k}, car {inverse_mass}, wheel {w}, {load:?}"
+                    );
+                    // The port marks a change on any rule above its threshold; ours counts a changed word.
+                    assert!(!got || want);
+                    worn += usize::from(got);
+                }
+                assert_eq!(worn > 5, level != Level::Off, "level {k}: {worn} steps wore a word");
+            }
+        }
+    }
+}

@@ -37,11 +37,37 @@ struct Plane {
 struct HubStep {
     tyre: f32,
     element: f32,
+    /// The element's force without the anti-roll bar's: the force the strut puts through its top mount.
+    strut: f32,
+    /// The most the tyre's wall was squeezed against its rim over the substeps ([`Tyre::pinch`]).
+    pinch: f32,
+}
+
+/// The loads a wheel carries that the game's damage rules read ([`Car::wheel_loads`]; all N or N m, the strut's alone for
+/// a wheel in the air).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct WheelLoads {
+    /// The strut's force through its top mount (spring, bump rubber, damper and droop strap; not the anti-roll bar's),
+    /// positive resisting compression, averaged over the step's substeps.
+    pub strut: f32,
+    /// The torque of the tyre's contact on the hub about the wheel's longitudinal axis: the contact's force (the tyre's
+    /// in-plane forces and its vertical force) about the hub centre, with the aligning moment, along the axis taken
+    /// to the car's left for a left wheel and to the right for a right one, so positive is the tyre pushing the wheel
+    /// in below its centre.
+    pub hub_torque: f32,
+    /// The tyre's force on the hub along the wheel's axle, positive pushing the hub in.
+    pub axle_pull: f32,
 }
 
 /// A wheel's per-step cached read.
 #[derive(Clone, Copy, Debug, Default)]
 struct WheelState {
+    /// The loads the damage rules read, from the last step.
+    loads: WheelLoads,
+    /// How far the tyre's wall was squeezed against its rim, as a share of the energy that cuts it (the last step's most).
+    pinch: f32,
+    /// The fastest the wheel closed on the ground since its tyre was last clear of the rim's crushed layer, m/s.
+    closing: f32,
     travel: f32,
     rate: f32,
     load: f32,
@@ -366,6 +392,46 @@ impl Car {
         })
     }
 
+    /// The loads each wheel carried in the last step that the game's damage rules read ([`WheelLoads`]).
+    pub fn wheel_loads(&self) -> [WheelLoads; 4] {
+        std::array::from_fn(|i| self.wheels[i].loads)
+    }
+
+    /// The radius wheel `i` rolls on, m: the corner's outer radius while its tyre is whole, the rim's with the crushed
+    /// layer under it as the air goes ([`Tyre::rolling_radius`]).
+    pub fn rolling_radius(&self, i: usize) -> f32 {
+        self.tyres[i].rolling_radius(self.corners[i].radius)
+    }
+
+    /// How far each tyre's wall was squeezed against its rim in the last step, as a share of the energy that cuts it
+    /// (the crushed layer's, [`rerbr_tyre_model::flat`]; the most of the step's substeps; 1 cuts).
+    pub fn tyre_pinch(&self) -> [f32; 4] {
+        std::array::from_fn(|i| self.wheels[i].pinch)
+    }
+
+    /// Cut tyre `wheel` by a pinch of `ratio` times the cutting limit: it leaks from here on ([`Tyre::puncture`]).
+    pub fn puncture_tyre(&mut self, wheel: usize, ratio: f32) {
+        self.tyres[wheel].puncture(ratio);
+    }
+
+    /// Whether each tyre is leaking ([`Tyre::leaking`]).
+    pub fn tyre_leaking(&self) -> [bool; 4] {
+        std::array::from_fn(|i| self.tyres[i].leaking())
+    }
+
+    /// The share of each tyre's pressure lost, 0 whole to 1 flat ([`Tyre::deflation`]).
+    pub fn tyre_deflation(&self) -> [f32; 4] {
+        std::array::from_fn(|i| self.tyres[i].deflation())
+    }
+
+    /// The tyres' deflation as a stage starts it (a carried puncture), each leaking on while above 0
+    /// ([`Tyre::set_deflation`]).
+    pub fn set_tyre_deflation(&mut self, deflation: [f32; 4]) {
+        for (tyre, d) in self.tyres.iter_mut().zip(deflation) {
+            tyre.set_deflation(d);
+        }
+    }
+
     /// The tyres' running pressures, Pa, `[left front, right front, left rear, right rear]` (telemetry; the pressure each
     /// was built at, cold: none rises with the heat; 0 for a tyre built without one).
     pub fn tyre_pressures(&self) -> [f32; 4] {
@@ -619,6 +685,7 @@ impl Car {
         let mut q: [f32; 4] = std::array::from_fn(|i| self.wheels[i].travel);
         let mut qd: [f32; 4] = std::array::from_fn(|i| self.wheels[i].rate);
         let mut sums = [HubStep::default(); 4];
+        let mut closing: [f32; 4] = std::array::from_fn(|i| self.wheels[i].closing);
         let omega = *r * self.ang_vel;
         for s in 0..HUB_SUBSTEPS {
             let origin = self.pos_cg + self.vel_cg * (s as f32 * h);
@@ -640,6 +707,7 @@ impl Car {
                 let element = c.element_force(q[i], qd[i]) + bars[i];
                 let mut tyre = 0.0;
                 let mut push = 0.0;
+                let mut crushed = false;
                 if let Some(plane) = &planes[i] {
                     let gap = plane.normal.dot(centre - plane.point);
                     let deflection = c.radius - gap;
@@ -648,6 +716,15 @@ impl Car {
                         let vertical = self.tyres[i].vertical_force(deflection, c.radius)
                             - self.tyre_damping[i] * plane.normal.dot(v);
                         tyre = vertical.max(0.0);
+                        // The energy the rim's layer can take is what the wheel brings: its mass at the speed it closed on
+                        // the ground, from the layer's first touch (a layer squeezed by a jump of the contact's plane, not by
+                        // the wheel's motion, takes none).
+                        if self.tyres[i].pinch(deflection, c.radius, f32::INFINITY) > 0.0 {
+                            crushed = true;
+                            closing[i] = closing[i].max(-plane.normal.dot(v));
+                            let brought = 0.5 * c.unsprung_mass * closing[i] * closing[i];
+                            sums[i].pinch = sums[i].pinch.max(self.tyres[i].pinch(deflection, c.radius, brought));
+                        }
                         // The tyre's force through the path: normal load times `(n + t) . J_c`.
                         let turn = (*r * pose.spin_axis).cross(*r * pose.spin_rate);
                         let j_contact = j + turn.cross(-plane.normal * gap.clamp(0.5 * c.radius, c.radius));
@@ -655,11 +732,15 @@ impl Car {
                         push = tyre * (nj + self.wheels[i].traction.dot(j_contact)).max(0.5 * nj);
                     }
                 }
+                if !crushed {
+                    closing[i] = 0.0;
+                }
                 let a_point = self.acc + self.alpha_world.cross(arm);
                 let inertial = -c.unsprung_mass * (Vec3::Z * defaults::GRAVITY + a_point).dot(j);
                 let accel = (push - element + inertial) / (c.unsprung_mass * j.length_squared().max(1e-3));
                 sums[i].tyre += tyre;
                 sums[i].element += element;
+                sums[i].strut += element - bars[i];
                 let rate = qd[i] + accel * h;
                 next[i] = (q[i] + rate * h, rate);
             }
@@ -680,8 +761,10 @@ impl Car {
         for i in 0..4 {
             self.wheels[i].travel = q[i];
             self.wheels[i].rate = qd[i];
+            self.wheels[i].closing = closing[i];
             sums[i].tyre /= HUB_SUBSTEPS as f32;
             sums[i].element /= HUB_SUBSTEPS as f32;
+            sums[i].strut /= HUB_SUBSTEPS as f32;
         }
         sums
     }
@@ -715,6 +798,10 @@ impl CarPhysics for Car {
     fn step(&mut self, dt: f32, control: &CarControl, world: &mut dyn WorldQuery) {
         if !dt.is_finite() || dt <= 0.0 {
             return;
+        }
+        // A cut tyre's air goes on leaking through the step.
+        for tyre in &mut self.tyres {
+            tyre.tick(dt);
         }
         let r = self.rotation();
         let fwd_world = r * Vec3::X;
@@ -791,6 +878,8 @@ impl CarPhysics for Car {
         for (i, probe) in probes.iter().enumerate() {
             let tyre_load = steps[i].tyre;
             self.wheels[i].load = if probe.on_ground { tyre_load } else { 0.0 };
+            self.wheels[i].loads = WheelLoads { strut: steps[i].strut, ..WheelLoads::default() };
+            self.wheels[i].pinch = steps[i].pinch;
             if !probe.on_ground {
                 self.tyres[i].reset();
                 self.wheels[i].surface = None;
@@ -869,13 +958,21 @@ impl CarPhysics for Car {
                 blend: b,
                 slide: contact_force.slide,
                 ground_speed: v_fwd.hypot(v_left),
-                spin_slip: (self.wheels[i].spin - v_fwd / self.corners[i].radius).abs(),
-                slip_speed: (self.wheels[i].spin * self.corners[i].radius - v_fwd).abs(),
+                spin_slip: (self.wheels[i].spin - v_fwd / self.rolling_radius(i)).abs(),
+                slip_speed: (self.wheels[i].spin * self.rolling_radius(i) - v_fwd).abs(),
                 lateral_speed: v_left.abs(),
                 ..self.wheels[i].sound
             };
             let tangential = fwd_w * contact_force.forward + left_w * contact_force.left;
             self.wheels[i].traction = if tyre_load > 1.0 { tangential / tyre_load } else { Vec3::ZERO };
+            // The loads the damage rules read: the contact's force on the wheel about the hub's centre (with the aligning
+            // moment), along the wheel's longitudinal axis (up crossed with the axle out of the car), and the force
+            // along the axle.
+            let on_wheel = tangential + n * tyre_load;
+            let moment = (contact - probe.centre_world).cross(on_wheel) + n * contact_force.moment_up;
+            let longitudinal = (r * Vec3::Z).cross(spin_world).normalize_or_zero();
+            self.wheels[i].loads.hub_torque = moment.dot(longitudinal);
+            self.wheels[i].loads.axle_pull = -spin_world.dot(on_wheel);
         }
 
         // Body forces and torques about the centre of gravity: each corner's force at its contact point (the linkage
@@ -947,7 +1044,7 @@ impl CarPhysics for Car {
         };
         for i in 0..4 {
             inertias[i] = self.corners[i].wheel_inertia;
-            radii[i] = self.corners[i].radius;
+            radii[i] = self.rolling_radius(i);
             brake_max[i] = self.corners[i].brake_max_torque * self.corners[i].disc.mu_scale();
             if i < 2 && self.effects.front_brake_circuit_gone {
                 brake_max[i] = 0.0;
@@ -1034,7 +1131,7 @@ impl CarPhysics for Car {
             WheelRead {
                 pose: self.wheel_pose(i),
                 spin: w.spin,
-                rim_speed: w.spin * self.corners[i].radius,
+                rim_speed: w.spin * self.rolling_radius(i),
                 load: w.load,
                 longitudinal_slip: w.long_slip,
                 lateral_slip: w.lat_slip,

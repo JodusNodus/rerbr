@@ -1,6 +1,6 @@
 # Physical car damage (ours, design)
 
-Design (2026-12-18); milestone step 4 of `physical-car.md`. Phases 1 and 2 are built (below); the rest is design. Value rule as elsewhere: D cited, G
+Design (2026-12-18); milestone step 4 of `physical-car.md`. Phases 1 to 4 are built (below); the rest is design. Value rule as elsewhere: D cited, G
 labelled guess, S setup; the game's damage rules are taken as data and rules (the convergence decision), not as
 physics to fit.
 
@@ -56,7 +56,7 @@ physics to fit.
    the same crash (same order of severity, not equal). **Done 2026-12-18**, below.
 2. Alignment, drive, brakes and starter effects. **Done 2026-12-18**, below.
 3. Engine heat and the cooling parts. **Built 2026-12-18**, below.
-4. Punctures and rim running.
+4. Punctures and rim running, and the wheel-load rules. **Done 2026-12-18**, below.
 5. Tyre wear on grip (`GRIP_FROM_WEAR`, now off) once it is validated.
 
 ## Decisions
@@ -94,12 +94,12 @@ at every level, 24000 impacts at two car factors with the unscaled hook too, `dr
   (`Physical`'s damage where it has one, else NGP's handler); `--damage-in` is `Race::damage` into `Damage::new`; a restart
   restores the stage's start (`Physical::place`). `--damage-out` and (live) `--result-out` are taken by `--physics physical`
   (`args.rs`), `--damage-in` was; the launcher passes `--damage` for a physical drive (`command.rs`), and the service park
-  and `--damage-in` are the championship's, which the physical car refuses. The engine fire and the damage speech (code 8, the co-driver's call) reach
+  and `--damage-in` are the championship's, which the physical car runs since 2026-12-18 (`physical-car.md`, "Championship"). The engine fire and the damage speech (code 8, the co-driver's call) reach
   SND1's `fires` and `speech` from the same outcome as NGP's; the PEV1 `CSigCarDamage` emit keeps its proxy force (the
   sound is tuned to it) and takes the best part's code and tag from the rules, so the glass cracks, and a hit that cracked
   or chipped a window emits below the sound's threshold too.
-- **Not carried**: the tyres' wear words (+0x3d04) and wheels' (+0x3c18) in `CarriedDamage` stay as they came in (the physical
-  car's wear is its tyre model's, not the handler's); NGP's over-rev health, head gasket, hub and top-mount loads and gear wear per
+- **Not carried**: the wheels' (+0x3c18) wear words in `CarriedDamage` stay as they came in, and (until phase 4) the tyres' (+0x3d04; they
+  are the puncture's now, phase 4); NGP's over-rev health, head gasket, hub and top-mount loads and gear wear per
   shift are NGP's engine and wheel code, not the impact rules.
 
 ### Where the zone tables live (answer)
@@ -155,7 +155,7 @@ physical autopilot trace on RSF 504, 2000 steps, is byte-identical before and af
 Left without effect (reported, not invented): control arm (wheel part 2, `+0xC`, no reader in the port), damper fade pair
 (part 0), brake caliper (wheel part 7, `0x3A34`, no functor writes it), engine gate and electrics (`0x3B20`, `0x3C00`; the gate stops the engine in phase 3), radiator,
 water pump, oil (phase 3, built below), head gasket, tyres (phase 4/5). Hub, steering rod and top-mount up words are raised in NGP by wheel loads, not by impact
-functors; phase 1 raises only the top mount's side word, so these act only from carried NGP damage until the load rules are built.
+functors; phase 1 raises only the top mount's side word, so these acted only from carried NGP damage until phase 4's load rules.
 A twist-beam or straight-table car has no strut recipe: top mount and rod effects are refused with a message, the rest applies.
 
 Checks: one unit test per effect in `rerbr-car-physics/tests/damage_effects.rs` and `damage.rs`; glue tests in `physical/damage.rs`
@@ -247,7 +247,76 @@ Below the split point (word 0.3) ours holds hot without leaking as NGP's does; a
 which NGP's word never does, so a split core is fatal in minutes under load in ours. A whole radiator holds the warm
 start in both.
 
+## Phase 4: built (wheel-load rules, punctures, rim running)
+
+**A. The wheel-load rules: built, tested, switched off** (`physical/damage.rs` `WHEEL_LOAD_RULES = false`; open). (`rerbr-car-damage/src/wheel.rs`; the pure functions are NGP's own, `rbr_physics::wheel::axes::{top_mount_up_damage, steering_damage}`
+and `apply_hub_torque`, which `wheel_step`'s tail now calls: same operations, test `tests/port.rs` `wheel_loads`: bit-equal over 4000 random loads,
+four levels, two car factors). Per wheel and step: top mount up `min(((v-t)/(m-t))^2 + up, 1)` for `v = share x strut` above `t`; hub `clamp(-(v-t)/(m-t) + hub)`
+for `v = share x torque`; steering rod `max(old, (x-low) slope)`, 1 above `high`, `x = share x axle pull`; share = the level's wheel share (0 / 0.5 / 0.8 / 1).
+Limits NGP's (`car_init`, `wheel_init`), times the car's factor `0.000714 / InverseMass`: top mount 32000 to 70000 N, hub 8000 to 60000 N m,
+rod 28000 to 60000 N (no installed pack of 102 sets a `TopMountDamage*` or `HubDamage*` key). Our car feeds the same physical quantities (`Car::wheel_loads`, from the step's own solve):
+
+| Rule | NGP's quantity | Ours, by definition |
+| --- | --- | --- |
+| top mount up | `damper_sum`: damper force + spring and stop force (+ breakpoint offset), no roll bar | the strut's element force without the anti-roll bar's, averaged over the hub substeps (`HubStep.strut`) |
+| hub | the tyre contact's torque in the car frame on the wheel matrix's second row (the longitudinal axis) | the contact's force (tangential + normal load) at its point about the wheel centre, plus the normal's aligning moment, on the wheel's longitudinal axis |
+| steering rod | `-(axle . hub force)` | `-(spin axis . the contact's force on the wheel)` |
+
+Our step is `STEP` 7 ms; NGP's is 1/720 s (`MaxTimeStep`). The rules are per game step, so a step of `dt` applies them `dt / GAME_STEP` times (a load held over the step grows the
+words as the game's ~5 steps would; unit test `a_step_of_many_game_steps_...`). Phase 1's note says our contact events are one per step "as NGP's": they are not at 7 ms (a hit
+weighs 5 times less in count than NGP's per second); unchanged here, a point for the next calibration of phase 1. The signs (inboard force on the outer wheel for hub and rod) follow the
+port's axle frame (right wheels' axle turned about z); not compared against an NGP drive.
+
+**B. Punctures and rim running** (`rerbr-tyre-model/src/flat.rs`, `pressure.rs` `Factors::flat`, `Brush`; the rule `rerbr-car-damage/src/puncture.rs`; glue `physical/damage.rs`). A tyre with a rim (the catalogue's: `Built.rim_radius`,
+spec rim size) runs as before (bit for bit) until it is cut:
+
+| Value | Number | Basis |
+| --- | --- | --- |
+| Section height `h` | `R - r_rim` | spec |
+| Crushed layer bottoms at | `(1 - 0.25) h` | G: DOT 139's plunger test stops when the plunger bottoms on the rim (`gent-walter-2006` ch. 17); a low profile tyre's tread, belts and plies under the flange are 20-25 mm |
+| Layer stiffness | 5 x the tyre's vertical stiffness (about 1.8 MN/m) | G: confined rubber 20-25 mm thick under a 0.1 x 0.02 m flange line at 20 MPa |
+| Cutting energy | 220 J (1950 in lb) in the layer, `E = K (d - d_b)^2 / 2` | D: DOT 139's least plunger energy (1950-5200 in lb, `gent-walter-2006`); taking the least is G (a rim edge cuts harder than a plunger) |
+| Energy the wheel brings | `m_unsprung x (fastest closing speed on the ground since the layer's first touch)^2 / 2`; the pinch is the less of it and `E` | G, from a drive: without this a plane that jumps (a ground ledge on 345, a bank on 615) puts the layer 100-180 mm deep in one step with no closing speed (v_n 1.4 m/s at 255 kN) and cut 2-4 tyres per gravel run; the cap makes a cut need a closing speed of 3.5 m/s (the unsprung 35 kg), as a drop of 0.6 m |
+| Rule | `a = (draw x 1e-5 x 0.2 + 0.9) x level threshold x pinch > 1` | the impact rules' own draw (seed, +-10 %); none at Off (threshold 0), pinch 5 times the limit at Safe, 1.3-1.6 at Reduced, 0.91-1.11 at Realistic; the seed steps only for a pinch that could cut |
+| Leak | gauge pressure `p = p0 exp(-t / tau)`, `tau = 20 s / (1 + 2 (pinch - 1))`, at least 4 s; a carried tyre 20 s | G: choked flow, mass flow proportional to pressure (isothermal, gauge pressure above 0.9 bar); a slit of millimetres loses a tyre in tens of seconds, of centimetres in a few |
+| Vertical stiffness, cornering and longitudinal slip stiffness, lateral carcass stiffness | MF 6.1's pressure factors in their range (`Factors::at`); below it: vertical and carcass-lateral on the MF linear form to 0 (`1 + PFZ1 dpi`: 12 % of the nominal vertical at zero), slip stiffnesses linearly from the range's edge to 30 % (`1 - PCFY3`) | D: the MF set's linear terms; zero-pressure carcass share bracketed by the 713.9 N/m/kPa + 60.9 kN/m regression of `lee-yoon-kim-2021-tire-stiffness-pressure` (26-28 %) and ETRTO's load formula's P0 term (`etrto-2015-malinverni-standardisation`, section 8); the 30 % and the loose tyre's use of them are G |
+| Contact patch half length | held at its value at the range's edge | G (`p0/p` would grow without bound) |
+| Rolling radius | the outer radius at the built pressure falling linearly with the loss to `r_rim + 0.25 h` | G, a flat tyre's loaded radius: the layer under the rim |
+| Rim friction | by NGP's material class: 0.5 fallback, 0.45 gravel, 0.55 tarmac, 0.25 snow, 0.5 rock, 0.08 ice, 0.4 grass, times (1 - 0.3 wet); Coulomb smoothed below 0.3 m/s | G: aluminium and steel on dry asphalt 0.4-0.6, loose gravel a little less, snow and ice little |
+
+State: the puncture is the tyre part's eight floats (`0x3D04 + 0x20 w`) as the share of the pressure lost (`DamageState::tyre_deflation`), so the HUD (the part's level counts thresholds
+0.2 to 1.0 of the mean, 4 = lost), the sound's burst (when the level reaches lost) and the rim sound on tarmac, `--damage-out` and the end page see it; a service repair zeroes
+them. `--damage-in`: a carried deflation starts that tyre low and leaking on at 20 s; a restart gives the stage's start state back (carried or whole); level Off leaves the words and
+the tyres whole. Sparks and the rim's sound beyond the burst cue are presentation: not built.
+
+Checks: `rerbr-tyre-model` flat tests (whole tyre bit-equal, soft, radius, rim force, pinch needs the layer, energy cap, carried); `rerbr-car-physics/tests/flat_tyre.rs` (a cut tyre leaks to 98 % in 70 s, its corner sits lower, the car stays);
+`puncture.rs` (Off never, the level scales, repeats, seed untouched by small pinches); `damage_runs::a_hard_landing_cuts_a_tyre_...` (a drop from 0.15 m cuts none, from 2.5 m one, repeats, Off none, the carried puncture starts the next stage low);
+the NGP gate `scripts/gate.sh --quick`. Undamaged drive, RSF 504 Fiesta Rally2, 2000 steps, `--trace-speed --trace-wheels`: byte-identical to main.
+Normal driving (autopilot, `--damage realistic`, `--steps 60000`; Fiesta Rally2 pack and the Golf spec car filled from the Golf pack, `ngp-car fill --keep-core`; tyres cut / the pinch's most as a share of the cutting energy; the load rules off):
+
+| Stage | Fiesta Rally2 | Golf |
+| --- | --- | --- |
+| 504 (tarmac) | 0 / 0.00, finished | 0 / 0.00, finished |
+| 345 (gravel) | 0 / 0.63 | 0 / 0.37 |
+| 615 (the autopilot leaves the road) | 1 / 3.59 (a hard compression at 21 m/s, step ~26000) | 0 / 0.00 (ends at step 27244, "fell through the ground") |
+
+Earlier runs (rules on, the drive differs): 615 Golf cut 3 tyres in one landing (4 m drop at 8-9 m/s down). Before the energy cap the same gravel runs cut 2 to 4 tyres each (pinch 46-138 of the limit) from jumps of the contact's plane (row 3 of the table).
+
+**Why the load rules are off.** NGP's own quantity on the same drive (`wheel_step`'s `damper_sum`, `torque_dot` and the axle force, peaks and steps over the thresholds, Fiesta Rally2, Realistic, NGP's autopilot; temporary instrument, not committed):
+
+| Stage | NGP: top mount, hub torque, rod (peak as a share of the threshold; steps over) | Ours at 7 ms (peak; wheel-steps over) | Ours at 1/720 s |
+| --- | --- | --- | --- |
+| 504, whole stage (NGP 6306 m, ours 5.4 km) | 24.6 kN = 0.75; 6.2 kN m = 0.76; 20.4 kN = 0.71; none over | 0.47, 0.35, 0.35; none over | not run |
+| 345, first 4.6 km (NGP) / ours 60000 steps | 10.0 kN = 0.30; 2.6 kN m = 0.32; 8.1 kN = 0.28; none over | 2.12, 0.64, 2.09; [8, 0, 2] over | 10.1, 0.70, 3.05; [34, 0, 11] over (5.3 km) |
+
+On tarmac ours is below NGP's (the quantities are the same, even smaller); on gravel ours has rare spikes (6 to 34 wheel-steps in a drive, the top mount's 10 times the threshold at 1/720 s) where NGP's peak is 0.3. They are at fixed places: RSF 345 at 2477 m (x -937, y -1393), the same at both step sizes, so not the step size: the ground under the wheel steps up by about 0.15 m in one step with the car at 7 m/s (deflection 0.02 to 0.17 m on a flat plane); the tyre force rises to 70-150 kN, the wheel is thrown up at 7-14 m/s relative to the body, and the damper makes the strut force
+(31-63 kN). NGP's drive of the same metres has no such step (its wheel contact does not see it, or rolls over it). A spike one game step long saturates a word (`w^2` times 5 at 7 ms). The cause is our contact's ground, not the quantity's definition (the strut force is the same physical quantity; NGP applies no filter: `MAX_STRUT_VEL` 100 m/s), and no definition by which the input
+becomes NGP's was found; so the rules stay off rather than scale their input. To turn them on: set `WHEEL_LOAD_RULES`, after the contact's step on gravel is explained (the ground's query under the wheel at those places; whether the mesh there has a ledge NGP's tyre rolls over).
+
+**Open (phase 4)**: the load rules are off (above): the ground step under the wheel at places on gravel (RSF 345 at 2477 m) is the physical car's contact, 100-250 kN where NGP's drive of the same metres reaches a third of the threshold; the load rules' signs against an NGP drive; the `dt / GAME_STEP` repeat is exact for a load held, not for a spike one step long; the sound's puncture burst plays when the part's level reaches lost (a few seconds after the cut at
+tau 20 s), not at the cut; the loose tyre takes the flat factors (G); no random cuts (decision).
+
 ## Open
 
-- Phase 4 onward unchanged; the hub's inclination angle, the load rules of the hub, rod and top-mount-up words, and the live-wheel torque rule after a lost shaft.
+- Phase 5 unchanged; the hub's inclination angle and the live-wheel torque rule after a lost shaft. Phase 4's open items are at the end of its section.
 - Backlog: a dead engine in neutral under the `curve` engine has no braking (the model's stalled torque is 0).

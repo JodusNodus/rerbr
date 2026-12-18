@@ -16,8 +16,8 @@ wheel's force from the front tyres instead of NGP's steering torque and changes 
 
 While it is experimental, a run on it keeps its times, stage records, personal bests, circuit laps and best ghosts
 apart from NGP's, per version (below); the game's own save files stay NGP's. Championships and the rally school are
-NGP's only: a championship stage does not start on it, and a lesson's verdict is not saved. Its replays carry the
-choice and play back with it.
+NGP's and the physical car's only: a championship stage does not start on it, and a lesson's verdict is not saved.
+Its replays carry the choice and play back with it.
 
 Each ReRBR profile has a version number, and times, records and ghosts are kept per major and minor: a run on
 `experimental@0.2.0` ranks with one on 0.2.1, never with one on 0.3.0. A patch raise keeps the players' records, a minor or

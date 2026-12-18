@@ -78,13 +78,13 @@ pub struct Outcome {
 }
 
 /// `E35_Rand`'s step: the seed's next value and its draw (the remainder by 100001).
-fn next_draw(seed: u32) -> (u32, u32) {
+pub(crate) fn next_draw(seed: u32) -> (u32, u32) {
     let next = seed.wrapping_mul(0x0200_0081).wrapping_add(0xE623_F41D);
     (next, next % 100_001)
 }
 
 /// An entry's value for a draw: `(draw x 1e-5 x 0.2 + 0.9) x scale` (the spread is 0.2 and three ulps).
-fn functor_value(draw: u32, scale: f32) -> f32 {
+pub(crate) fn functor_value(draw: u32, scale: f32) -> f32 {
     const SPREAD: f32 = f32::from_bits(0x3E4C_CCD0);
     (draw as f32 * 0.000_01 * SPREAD + 0.9) * scale
 }
