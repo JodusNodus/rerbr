@@ -460,6 +460,27 @@ pub fn run_straight(
     Trace::new(samples)
 }
 
+// Both traces append wheel forces (N), aligning moments (N m) and dissipated brake work (J/step).
+// The port does not expose these channels. Leave missing observations empty.
+const WHEEL_COLUMNS: &str = "fx0,fx1,fx2,fx3,mz0,mz1,mz2,mz3,brake_j0,brake_j1,brake_j2,brake_j3";
+
+fn wheel_columns(
+    w: &mut impl std::io::Write,
+    wh: &[rerbr_car_contract::WheelRead; 4],
+    work: Option<[f32; 4]>,
+) -> std::io::Result<()> {
+    if let Some(work) = work {
+        for values in [wh.map(|x| x.longitudinal_force), wh.map(|x| x.aligning_moment), work] {
+            for value in values {
+                write!(w, ",{value:.5}")?;
+            }
+        }
+        writeln!(w)
+    } else {
+        writeln!(w, ",,,,,,,,,,,,")
+    }
+}
+
 /// Diagnostics: with `RERBR_CT_TRACE_DIR` set, each straight run writes one CSV there
 /// (`<n>-straight-<mode>.csv`, `n` counting runs in this process): time, speed, gear, engine speed,
 /// clutch, the control's pedals and per wheel the rim speed, load and spin.
@@ -475,7 +496,7 @@ fn dump_file(mode: StraightMode) -> Option<std::io::BufWriter<std::fs::File>> {
     let mut w = trace_file(&format!("straight-{tag}"))?;
     writeln!(
         w,
-        "t,v,gear,engine,clutch,thr,brk,cl,rim0,rim1,rim2,rim3,load0,load1,load2,load3,spin0,spin1,spin2,spin3,pitch,roll,travel0,travel1,travel2,travel3"
+        "t,v,gear,engine,clutch,thr,brk,cl,rim0,rim1,rim2,rim3,load0,load1,load2,load3,spin0,spin1,spin2,spin3,pitch,roll,travel0,travel1,travel2,travel3,{WHEEL_COLUMNS}"
     )
     .ok()?;
     Some(w)
@@ -506,7 +527,7 @@ fn pad_dump_file(man: Manoeuvre) -> Option<std::io::BufWriter<std::fs::File>> {
             head.push_str(&format!(",{col}{k}"));
         }
     }
-    writeln!(w, "{head}").ok()?;
+    writeln!(w, "{head},{WHEEL_COLUMNS}").ok()?;
     Some(w)
 }
 
@@ -556,7 +577,8 @@ fn pad_dump_row(w: &mut impl std::io::Write, car: &dyn CarPhysics, t: f64, since
             row.push_str(&format!(",{:.5}", x.pose.centre()[axis]));
         }
     }
-    let _ = writeln!(w, "{row}");
+    let _ = write!(w, "{row}");
+    let _ = wheel_columns(w, &wh, car.brake_work());
 }
 
 fn dump_row(w: &mut impl std::io::Write, car: &dyn CarPhysics, t: f64, c: &CarControl) {
@@ -564,7 +586,7 @@ fn dump_row(w: &mut impl std::io::Write, car: &dyn CarPhysics, t: f64, c: &CarCo
     let wh = car.wheels();
     let p = car.pose();
     let (left, up, f) = (p.rotate([1.0, 0.0, 0.0]), p.rotate([0.0, 0.0, 1.0]), p.forward());
-    let _ = writeln!(
+    let _ = write!(
         w,
         "{t:.4},{:.4},{},{:.2},{:.3},{:.3},{:.3},{:.3},{:.4},{:.4},{:.4},{:.4},{:.1},{:.1},{:.1},{:.1},{:.4},{:.4},{:.4},{:.4},{:.6},{:.6},{:.5},{:.5},{:.5},{:.5}",
         car.pose().speed(),
@@ -593,6 +615,7 @@ fn dump_row(w: &mut impl std::io::Write, car: &dyn CarPhysics, t: f64, c: &CarCo
         wh[2].pose.strut_travel,
         wh[3].pose.strut_travel
     );
+    let _ = wheel_columns(w, &wh, car.brake_work());
 }
 
 /// Run the rest settle: neutral, no controls, for `seconds`.
@@ -764,6 +787,25 @@ mod tests {
         }
         fn surface(&self, tag: u32) -> SurfaceRead {
             SurfaceRead { class: tag, friction_static: 1.0, friction_kinetic: 1.0, wetness: 0.0 }
+        }
+    }
+
+    #[test]
+    fn trace_wheel_columns_preserve_missing_values_and_wheel_order() {
+        let mut wheels = Dummy::new().wheels();
+        wheels[1].longitudinal_force = -30.;
+        wheels[2].aligning_moment = 5.;
+        for work in [None, Some([1., 2., 3., 4.])] {
+            let mut row = vec![];
+            wheel_columns(&mut row, &wheels, work).unwrap();
+            let text = String::from_utf8(row).unwrap();
+            let values: Vec<_> = text.trim_end().split(',').skip(1).collect();
+            assert_eq!(values.len(), WHEEL_COLUMNS.split(',').count());
+            if work.is_some() {
+                assert_eq!((values[1], values[6], values[11]), ("-30.00000", "5.00000", "4.00000"));
+            } else {
+                assert!(values.iter().all(|v| v.is_empty()));
+            }
         }
     }
 

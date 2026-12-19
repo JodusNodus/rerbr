@@ -121,6 +121,7 @@ struct CarMetrics {
     step_high: Option<Step>,
     lift: Option<Circle>,
     brake_turn: Option<Circle>,
+    brake_trials: Vec<(f32, Circle)>,
     /// The steering the lift/brake circle was steered at (the accepted probe share's), and that share of the
     /// car's own peak g.
     lift_amp: Option<f64>,
@@ -528,8 +529,8 @@ fn boot_stage_world(
     Ok(crate::physics::boot_world(&data, stage, &args.stage, &race)?.0)
 }
 
-/// The stage test (`--ct-tests stage`): RSF 504 (tarmac) and 345 (gravel), the first 5 km from the start
-/// line (or the finish), closed loop under the autopilot — our car through `autopilot::physical`, NGP's
+/// The stage test (`--ct-tests stage`): RSF 504, 345 and 615, first 5 km, with any `--top-speed` applied to both drivers
+/// in closed loop under the autopilot — our car through `autopilot::physical`, NGP's
 /// car through the autopilot's own drive on the same boot (the physical run first: `live` is never stepped
 /// by it, so NGP's car still stands at the start for its drive). Cars: `--ct-cars`' selection, else
 /// [`STAGE_CARS`]. Rows join the pad report (pairing `plain`, floor 0).
@@ -599,7 +600,10 @@ fn run_stage_phase(
                 "car-tests: stage {id} {}: ours {} ({:.0} m, {:?} s), NGP {} ({:.0} m, {:?} s)",
                 entry.name, ours_end, ours.reached, ours.time_to, ngp_end, ngp.reached, ngp.time_to
             );
-            let test = format!("stage-{id}");
+            let test = match args.top_speed {
+                Some(top) => format!("stage-{id}-top-{top}"),
+                None => format!("stage-{id}"),
+            };
             let mut row = |metric: &str, unit: &str, band: Band, ours_v: Option<f64>, ngp_v: Option<f64>| {
                 rows.push(Row {
                     pairing: "plain".into(),
@@ -685,8 +689,16 @@ fn run_stage_one(
     let stop = (start_dist + target) as f32;
     let physical = crate::physics::physical::Physical::new(pcar, &entry.spec, line, start_pose, None)
         .with_contacts(crate::physics::physical::scenery(live.runner()), None);
-    let ours_out =
-        crate::autopilot::physical::drive_physical(&live, physical, stage_data, 400_000, None, false, None, Some(stop));
+    let ours_out = crate::autopilot::physical::drive_physical(
+        &live,
+        physical,
+        stage_data,
+        400_000,
+        args.top_speed,
+        false,
+        None,
+        Some(stop),
+    );
     // Diagnostics: with `RERBR_CT_TRACE_DIR` set, the drives' per-step traces (the `--trace-speed` columns).
     let trace_dir = std::env::var_os("RERBR_CT_TRACE_DIR").filter(|d| !d.is_empty()).map(PathBuf::from);
     let trace_of = |side: &str| {
@@ -721,7 +733,8 @@ fn run_stage_one(
     let neutral = crate::physics::payload(&rbr_gameplay::control::QuantizedControl::default().car_control(), 0);
     let measure =
         crate::autopilot::Measure { stop_distance: Some(stop), trace_speed: trace_of("ngp"), ..Default::default() };
-    let drove = crate::autopilot::drive(live, &[], neutral, stage_data, 800_000, None, None, &measure, &playback)?;
+    let drove =
+        crate::autopilot::drive(live, &[], neutral, stage_data, 800_000, args.top_speed, None, &measure, &playback)?;
     let go_t =
         drove.go_step.and_then(|g| drove.samples.iter().find(|s| s.step == g).map(|s| f64::from(s.t))).unwrap_or(0.0);
     let ngp_samples: Vec<MetricSample> = drove
@@ -791,6 +804,14 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
     let out_dir = args.car_tests_out.clone().unwrap_or_else(|| PathBuf::from("/tmp/rerbr-car-tests"));
     std::fs::create_dir_all(&out_dir).map_err(|e| format!("{}: {e}", out_dir.display()))?;
     let want = wanted(&args.ct_tests);
+    if want.contains("stage") {
+        if let Some(top) = args.top_speed {
+            if !top.is_finite() || top <= 0. {
+                return Err("--top-speed must be positive and finite".into());
+            }
+            eprintln!("car-tests: limiting both stage drivers to {top} m/s");
+        }
+    }
     let noise_runs = args.ct_noise.unwrap_or(8);
     let orig_clutch_help = args.aids.clutch_help;
     // The pad's surface and tyre as the race takes them (`--stage pad-gravel` sets the surface): our car's
@@ -1166,7 +1187,30 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
     };
 
     let mut rows: Vec<Row> = Vec::new();
+    // Keep the equal-pedal observation alongside the deceleration match without counting it twice.
+    let mut trials = String::new();
     for (idx, pi, ngp_m, our_m) in &results {
+        if let Some(reference) = ngp_m.brake_turn {
+            use std::fmt::Write;
+            let name = entries[*idx].name.replace('"', "\"\"");
+            let selected =
+                our_m.brake_turn.and_then(|best| our_m.brake_trials.iter().position(|(_, c)| c.decel1 == best.decel1));
+            for (i, (pedal, c)) in our_m.brake_trials.iter().enumerate() {
+                let _ = writeln!(
+                    trials,
+                    "{},\"{name}\",{pedal},{},{},{},{},{},{},{},{}",
+                    pairings[*pi].label,
+                    BRAKE_TURN_PEDAL,
+                    selected == Some(i),
+                    c.decel1,
+                    reference.decel1,
+                    c.dr1,
+                    reference.dr1,
+                    c.db1,
+                    reference.db1
+                );
+            }
+        }
         let (entry, pairing) = (&entries[*idx], &pairings[*pi]);
         for spec in &spec_list {
             if !test_enabled(&want, &spec.test) {
@@ -1231,6 +1275,12 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
         place: "NgpCar::place unimplemented (no placement path from Playback places the car at a pose; runs restart from the boot snapshot at the pad start, bit-exact). The noise floor's start-pose perturbation (+/-5 mm, +/-0.05 deg) is therefore omitted; steering only.".into(),
     };
     let _ = &mut report;
+    if !trials.is_empty() {
+        let path = out_dir.join("brake-turn.csv");
+        let header =
+            "pairing,car,pedal,ngp_pedal,selected,decel_m_s2,ngp_decel_m_s2,dr_deg_s,ngp_dr_deg_s,db_deg,ngp_db_deg\n";
+        std::fs::write(&path, format!("{header}{trials}")).map_err(|e| format!("{}: {e}", path.display()))?;
+    }
     let csv_path = out_dir.join("car-tests.csv");
     let md_path = out_dir.join("car-tests.md");
     std::fs::write(&csv_path, report.csv()).map_err(|e| format!("{}: {e}", csv_path.display()))?;
@@ -1614,7 +1664,11 @@ fn run_physical_set(
                         m.brake_turn = matched_brake_turn(&entry.name, target, &mut |pedal| {
                             let (mut car, mut world) = fresh("brake-turn")?;
                             let mut r = Runner2 { car: &mut car, world: &mut world, dt };
-                            analyse_circle(&r.pad(manoeuvre(Kind::BrakeInTurn, ENTRY_KMH, amp, pedal), 0.0)).ok()
+                            let result =
+                                analyse_circle(&r.pad(manoeuvre(Kind::BrakeInTurn, ENTRY_KMH, amp, pedal), 0.0))
+                                    .ok()?;
+                            m.brake_trials.push((pedal, result));
+                            Some(result)
                         });
                     }
                 }
