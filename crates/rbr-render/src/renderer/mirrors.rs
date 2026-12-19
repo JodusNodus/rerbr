@@ -205,7 +205,9 @@ impl Renderer {
             );
             let reflect = mirrors::reflection(placed.corners.iter().sum::<glam::Vec3>() / 4.0, placed.normal);
             if let Some((effects, group)) = rain {
-                effects.write_mirror(&self.queue, view.view_projection, reflect, view.size);
+                let eye = crate::camera::eye(view.view_projection);
+                let fog = crate::height_fog::uniform(&self.atmosphere, self.fog_ground.as_ref(), eye);
+                effects.write_mirror(&self.queue, view.view_projection, reflect, view.size, fog[0] * fog[3]);
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("mirror rain"),
                     color_attachments: &[Some(wgpu::RenderPassColorAttachment {

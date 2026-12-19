@@ -53,7 +53,8 @@ struct Uniform {
     cabin_box: [[f32; 4]; 4],
     street_light: [f32; 4],
     street: [[f32; 4]; 2 * MAX_STREET],
-    /// x the share of the billowing dust's alpha a mirror's pass keeps (1 in the main view).
+    /// x the share of the billowing dust's alpha a mirror's pass keeps (1 in the main view), y the fog density at the
+    /// mirror eye, z 1 in a mirror (no froxel march).
     mirror: [f32; 4],
 }
 
@@ -397,7 +398,14 @@ impl Effects {
 
     /// Writes the mirrors' uniform for a mirror's view `view_projection` of `size`, the frame's reflected by `reflect`
     /// (so that the rain streaks along the mirrored motion). Each mirror's pass is its own submission.
-    pub(crate) fn write_mirror(&self, queue: &wgpu::Queue, view_projection: Mat4, reflect: Mat4, size: (u32, u32)) {
+    pub(crate) fn write_mirror(
+        &self,
+        queue: &wgpu::Queue,
+        view_projection: Mat4,
+        reflect: Mat4,
+        size: (u32, u32),
+        density: f32,
+    ) {
         let (width, height) = (size.0.max(1) as f32, size.1.max(1) as f32);
         let mut uniform = self.written;
         uniform.view_projection = view_projection.to_cols_array_2d();
@@ -405,7 +413,7 @@ impl Effects {
         uniform.eye = crate::camera::eye(view_projection).extend(uniform.eye[3]).to_array();
         uniform.motion = reflect.transform_vector3(self.velocity).extend(uniform.motion[3]).to_array();
         uniform.screen = [width, height, 1.0 / width, 1.0 / height];
-        uniform.mirror[0] = MIRROR_DUST;
+        uniform.mirror = [MIRROR_DUST, density, 1.0, 0.0];
         queue.write_buffer(&self.mirror_uniform, 0, bytes_of(&uniform));
     }
 

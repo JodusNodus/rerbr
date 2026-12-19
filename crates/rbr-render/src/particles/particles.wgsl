@@ -259,8 +259,12 @@ fn fs_soft(in: Out) -> @location(0) vec4<f32> {
     let ball_back = max(in.radius * sqrt(max(1.0 - dot(across, across), 0.0)), depth);
     let back = max(ball_back, low * ground);
     let ball = smoothstep(0.0, 1.0, clamp(gap / back, 0.0, 1.0));
-    let alpha = visible * select(select(reach, reach * reach * (3.0 - 2.0 * reach), lifts), ball, dust)
+    var alpha = visible * select(select(reach, reach * reach * (3.0 - 2.0 * reach), lifts), ball, dust)
         * select(1.0, effects.mirror.x, dust);
+    // Mirrors have their own fogged background. Fade nearby sprites into it at the eye's density.
+    if (effects.mirror.z > 0.0) {
+        alpha *= exp(-effects.mirror.y * distance(in.world, effects.eye.xyz));
+    }
     if (alpha < NEGLIGIBLE) {
         discard;
     }
@@ -300,7 +304,9 @@ fn fs_soft(in: Out) -> @location(0) vec4<f32> {
     } else {
         rgb = graded(texel.rgb * in.color.rgb * (effects.ambient.rgb * sky + effects.sun_colour.rgb * sun + lamps));
     }
-    rgb = volume_lit_rgb(in.world, rgb);
+    if (effects.mirror.z == 0.0) {
+        rgb = volume_lit_rgb(in.world, rgb);
+    }
     let blended = blended_alpha(rgb, alpha);
     return vec4<f32>(linear(rgb) * blended, blended);
 }
