@@ -2495,8 +2495,9 @@ at that strength times `PhongScale`, `PhongColour`, the shadow and occlusion squ
 lerps the colour toward white by the fuzz times the sun's diffuse; `interior_carbon.fx` adds a Kajiya-Kay fibre highlight
 along `TCarbonVectorMap` (red, blue) and a lacquer at `FresnelMin`. All three read `TOcclusionMap` on the second UVs. Ours:
 the reflection is what the face sees of the outside through the windows (`cabin_open`) at the material's strength,
-blended over the lit texel in linear light, sharp `FINISH_BLUR.x` or soft `.y` cube levels, a soft one 70 % grey;
-the sun's Phong at `CABIN_PHONG` 2 (DiRT's diffuse sun is halved); the fuzz white at half the sun; the fibre direction from
+blended over the lit texel in linear light. Carbon keeps its authored blur. Plain and flock use the roughness and
+gloss below. A soft reflection is still 70 % grey. The sun's Phong stays at `CABIN_PHONG` 2 (DiRT's diffuse sun is
+halved). The fuzz is white at half the sun. The fibre direction comes from
 the bump slot in the uv's screen-space frame (`carbon_fibre`, never used as a normal). Converted faces with a normal map
 drop the game's -3 mip bias (`car::shading::draw_state`: 2048 to 4096 atlases and a weave repeated 300 to 500 times
 alias at it). Faces without a finish (every RSF car) are unchanged. Frames (Escort, Impreza, 306; day, golden, night),
@@ -2504,6 +2505,14 @@ with the converter's occlusion now on its own layout: the Impreza's dash top los
 plain grey with the sky's sheen (DiRT's `Matt`, Fresnel 0.2 to 1 at grazing); the Escort's Sparco spokes are satin (bare
 metal 0.2 to 0.3), its painted cage and the carbon mirror the sky; the 306's dash and wheel are clean of blotches; by
 night the 306's metal spoke mirrors the headlit fog (it was black).
+
+Cabin materials (2026-12-19, `cabin_day_lit` and `finish_mirror`): plain and flock infer roughness from the Phong
+exponent and vary the reflection mip with the gloss texel. The baked window direction and visible sky share shape
+a broad highlight on satin surfaces and grazing sheen on fibres, even without an environment map. Smooth lacquer
+gets a soft approximation of the binnacle reflected in the cover, in car space, attenuated over bright ink. The
+Golf carries the dial curvature in the face normals because its print atlas has no matching normal map. Luceram
+6308 at 08:30, 14:30 and 22:30, 65 degrees, checked against the previous built-in Golf. The heater scales now keep
+their dark backing under the green symbols. The Yaris cockpit also checked visually with the same replay inputs.
 
 Exposure in the cockpit (until 2026-11-25, now one exposure, above; user's call, 2026-10-31; was one exposure, the cabin metered at 1/2 of the outside, before that
 2/5): the outside and the cabin (nearer than `post::CABIN_REACH`) are metered apart (`cs_meter`, 128 bins each), as the

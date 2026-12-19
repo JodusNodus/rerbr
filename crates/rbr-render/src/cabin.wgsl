@@ -169,7 +169,39 @@ fn cabin_day_lit(colour: vec3<f32>, v: VertexOut, n: vec3<f32>, view: vec3<f32>,
         let kept = 1.0 - cabin_open(cabin_seen(v), 1.0 - v.specular.z, reflect(-view, n));
         inward = (sqrt(albedo * albedo + CABIN_INWARD * CABIN_INWARD) - albedo) * kept;
     }
-    return pow((albedo + inward) * around + (albedo * ndl + sheen) * sun, vec3<f32>(1.0 / 2.2));
+    // Directional window light scattered by the nap and satin finishes,
+    // including cloth which has no environment map of its own.
+    var cover = vec3<f32>(0.0);
+    if (cabin_surface()) {
+        let roughness = finish_roughness();
+        let sky = clamp(1.0 - v.specular.z, 0.0, 1.0);
+        let seen = cabin_seen(v);
+        let dir = seen / max(length(seen), 1e-4);
+        let r = reflect(-view, n);
+        let facing = clamp(dot(n, dir), 0.0, 1.0);
+        let grazing = 1.0 - clamp(dot(view, n), 0.0, 1.0);
+        let lobe = smoothstep(0.68 - roughness, 1.0, dot(r, dir));
+        let dark = 1.0 - smoothstep(0.10, 0.40, dot(albedo, vec3<f32>(0.2126, 0.7152, 0.0722)));
+        let soft = smoothstep(0.0, 0.18, sky) * dark;
+        let shade = 1.0 - clamp(v.bounce_sun.z, 0.0, 1.0);
+        if (finish_kind() == 2u) {
+            let fibre_edge = grazing * grazing * (0.25 + 0.75 * facing);
+            let sheen_term = (0.12 * lobe + fibre_edge) * mix(0.7, 1.25, gloss);
+            inward += vec3<f32>(soft * (0.022 + 0.095 * shade) * sheen_term);
+        } else {
+            let satin = 0.01 + 0.06 * gloss;
+            inward += vec3<f32>(soft * satin * (0.24 + 0.76 * shade) * (lobe + grazing * grazing));
+            // Approximate a broad, soft reflection of the surrounding binnacle
+            // on clear lacquer, keeping white printing legible.
+            let clear = (1.0 - smoothstep(0.3, 0.39, roughness)) * smoothstep(0.5, 0.65, mode.finish[0].z);
+            // The binnacle tilts with the car on a bank or a climb.
+            let height = dot(r, frame.car_body[1].xyz);
+            let upper = smoothstep(-0.33, -0.11, height) * (1.0 - smoothstep(-0.09, 0.08, height));
+            let sky_lit = min(frame.day_sky.rgb, 6.0 * around);
+            cover = sky_lit * dark * clear * upper * (0.007 + 0.014 * shade);
+        }
+    }
+    return pow((albedo + inward) * around + (albedo * ndl + sheen) * sun + cover, vec3<f32>(1.0 / 2.2));
 }
 
 // The window's and the bounce light's colour, `CABIN_NEUTRAL` of it taken out (ours, 2026-11-12): in shade the sky's
