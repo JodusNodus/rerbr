@@ -365,7 +365,7 @@ impl Renderer {
                 conditions.exposure *= crate::post::SNOW_EXPOSURE.powf(daylight);
             }
             sunlit = crate::post::Sunlit {
-                stops: self.atmosphere.sun_stops.unwrap_or(crate::post::SUN_EXPOSURE) * share,
+                stops: self.atmosphere.sun_stops.unwrap_or_else(|| std::env::var("RERBR_SUNEXP").ok().and_then(|v| v.parse().ok()).unwrap_or(crate::post::SUN_EXPOSURE)) * share,
                 inverse: view_projection.inverse(),
                 clouds: self.cloud_volume.shadow_params(),
                 to_sun: -self.atmosphere.sun_direction,

@@ -204,7 +204,7 @@ pub(crate) fn conditions(atmosphere: &crate::atmosphere::Atmosphere) -> Conditio
     Conditions {
         pre_exposure: if atmosphere.night { NIGHT_PRE_EXPOSURE } else { DAY_PRE_EXPOSURE },
         exposure: (1.0 - WET_EXPOSURE * atmosphere.precipitation()) * atmosphere.exposure.unwrap_or(1.0),
-        saturation: SATURATION * (1.0 + OVERCAST_SATURATION * overcast) * atmosphere.saturation.unwrap_or(1.0),
+        saturation: std::env::var("RERBR_TONE_FIT").ok().and_then(|s| s.split(',').find_map(|kv| kv.strip_prefix("SAT=").map(|v| v.parse::<f32>().unwrap()))).unwrap_or(SATURATION) * (1.0 + OVERCAST_SATURATION * overcast) * atmosphere.saturation.unwrap_or(1.0),
     }
 }
 
@@ -252,6 +252,7 @@ impl Post {
         volume: wgpu::TextureView,
         sharpen: bool,
         debug_view: u32,
+        channel_tone: bool,
         grade: Option<&[u8]>,
     ) -> Post {
         let source_layout = gpu_util::layout(device, "post source", &[TEXTURE, FILTERING]);
@@ -321,8 +322,17 @@ impl Post {
         );
         let nodes = grade.filter(|nodes| nodes.len() == GRADE_BYTES);
         let hdr = f64::from(u8::from(format == crate::present::HDR_FORMAT));
-        let constants =
-            [("DEBUG_VIEW", f64::from(debug_view)), ("HDR", hdr), ("GRADE", f64::from(u8::from(nodes.is_some())))];
+        let constants = [
+            ("DEBUG_VIEW", f64::from(debug_view)),
+            ("HDR", hdr),
+            ("GRADE", f64::from(u8::from(nodes.is_some()))),
+            ("TONE_HUE", f64::from(u8::from(!channel_tone))),
+        ];
+        // TEMPORARY fitting hook
+        let fit: Vec<(String, f64)> = std::env::var("RERBR_TONE_FIT").unwrap_or_default().split(',')
+            .filter_map(|kv| kv.split_once('=')).filter(|(k, _)| *k != "SAT").map(|(k, v)| (k.to_string(), v.parse().unwrap())).collect();
+        let mut constants: Vec<(&str, f64)> = constants.to_vec();
+        for (k, v) in &fit { constants.push((k.as_str(), *v)); }
         let composite = pipeline("fs_composite", &[&source_layout, &composite_layout], format.into(), &constants);
         // The volume's fog is marched into the scene first (`fs_pre_fog`), and the composite runs over the fogged scene.
         let pre_fog = pipeline("fs_pre_fog", &[&source_layout, &composite_layout], SCENE_FORMAT.into(), &[]);

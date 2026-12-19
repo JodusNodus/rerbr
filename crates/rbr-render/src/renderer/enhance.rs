@@ -42,6 +42,9 @@ pub struct Enhance {
     /// (`cabin.wgsl` `cabin_debug`): one term of the cabin's light instead of the shaded colour, passed through
     /// the post pass unexposed and untonemapped. Presentation only; off by default, not in [`Enhance::NAMES`].
     pub debug_view: DebugView,
+    /// The tone curve on each channel alone, the colours' hue skewed in the shoulder (`viewer --tone channel`; the
+    /// default holds the hue there, `TONE_HUE` in `post.wgsl`). A comparison, not in [`Enhance::NAMES`].
+    pub channel_tone: bool,
 }
 
 /// The cockpit interior's light: [`CockpitLighting::High`], the car's shadow on it soft, or [`CockpitLighting::Low`],
