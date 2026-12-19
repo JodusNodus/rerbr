@@ -15,7 +15,7 @@ pub const VERSIONS: [(&str, &str); 8] = [
     ("ngp-path", "0.2.0"),
     ("experimental-path-full", "0.1.2"),
     ("ngp-path-full", "0.1.0"),
-    ("physical", "0.1.6"),
+    ("physical", "0.1.5"),
 ];
 
 /// The profile `--physics` named before `experimental` took the tyre as well: the engine and the tyre (0.1.0 was its
