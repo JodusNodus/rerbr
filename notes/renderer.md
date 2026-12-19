@@ -554,8 +554,9 @@ Reach (2026-12-03, set through the display mix; the eye-set ones refitted 2026-1
   (the 64 log slices), the transmittance 0.03 to 0.1 % over. Reference shots (`render-shots.py`, RMSE against main): Pengonpohja 9555 to 3862 of 65535, Odry 4790 to 3819, 532 Fiesta 4854 to 3866,
   Sa Calobra 5489 to 5196, Sipirkakim 3687 to 4219 (a touch hazier far hills), fog rows unchanged (the fog is the air there). Lamps' beams: the clear table's extinction is 3 to 10 times under the old
   floor's, so the beams in clear night air show less than the floor gave (they were already too thin to show, above; the night shots differ 0.002 to 0.005, the snow row's beams the same by eye); no floor
-  reintroduced. Open: the fog's sun lobe (`haze_colour`, `height_fog_light`, the volume's `SUN_SHARE`) is still the display-fitted one; the normalised Henyey-Greenstein phase (g 0.7) times the sun's
-  irradiance gives 1.4 to 3.4 times the old source toward the sun at Luceram's fog (1.6 at 1 degree, 2.2 at 6, 3 at 11) and 1.1 times away: not applied, waiting for a decision.
+  reintroduced. Decided: the fog's sun lobe stays the display-fitted one (`haze_colour`, `height_fog_light`, the volume's `SUN_SHARE`). The physical one, the normalised Henyey-Greenstein phase (g 0.7) times the
+  sun's irradiance, is 1.6 to 3.4 times brighter toward the sun at Luceram's fog (1.6 at 1 degree, 2.2 at 6, 3 at 11; 1.1 times away, `fog_lobe_probe`, `lobe.txt`): to revisit with the shade's brightness
+  (fogged dark slopes read as a wall because the shade under them is darker than its sky would give). The air is the max of the fog's and the table's, not the sum (decided).
 Gap: the viewer's `relight::site` still misses an RSF stage's country in live runs (the launcher names the track file);
 the climate reads it from the folder.
 
