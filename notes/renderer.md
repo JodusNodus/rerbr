@@ -1182,7 +1182,14 @@ swaps the `Predicate = on/off` parts and restarts the flare fade.
   and trunks' mean (0.0060 to 0.0068). Seen: the trunks beside the beam and the verge take a little light, visible
   side by side only (trunk crop 0.033 to 0.040); the Fiesta's rear (plate, livery, lit neutral) is back at main's
   level (0.00103 main, 0.00124 before the footprint, 0.00107 now); the Escort's plate keeps a red glow (R 27 of 255
-  against main's 3) from the rear patch, the brake lamps' own spill; no red on the road behind (0.01-0.03 lux). The
+  against main's 3) from the rear patch, the brake lamps' own spill, brakes on in that shot: a red lamp's colour
+  carries its luminance in R alone (Y = 0.2126 R, so 70.6 units for 100 cd, 4.7 times the grey lamp's), so the
+  energy table's 0.004 lux is photometric and the red channel takes 0.019 lux of it. Checked (2026-12-19) by
+  replacing the plate's `lit()` output with known constants and reading the display against them: the plate's added
+  scene light is 1.5-1.9e-4 over an albedo of 0.63 and `day_sun.w / pi` 0.016, i.e. 0.015-0.019 lux in R, and the
+  Rust mirror gives 0.0188 lux in R at the plate with that frame's patch (rear patch 315 m2, 7.6 m behind, nothing
+  from the headlight patches): shader and model agree. The glow reads strong because the night exposure lifts
+  0.0002 to 25 of 255 (a 0.2 lux moonlit white face, 0.002, shows about 110); no red on the road behind (0.01-0.03 lux). The
   cabin without the old x40: RMSE 0.4-0.7 % against before, nothing visible (honest value invisible); with it the
   cage, pillars and dash forms show, lit through the roof (no shadowing). The cabin's `CABIN_LAMP_LIGHT` x40 is not
   energy-honest; it stays (decision).
