@@ -207,8 +207,8 @@ pub struct Sound {
 /// folder; NGP's file, `rbr_formats::fmod_ini`): its `[Car05]`, the slot every pack car races in, names a bank that
 /// plays in place of the car's own, found in `AudioFMOD/` of `cars`, else of the game folder `game`, and sets the
 /// volumes (none when it changes none). A built-in car without a bank plays its reference car's
-/// ([`crate::builtin_cars::reference_bank`]) when installed in the same folders. An archive car has no FMOD sound. The problem is a bank the file names that
-/// is in neither (the car's own plays), or the one its entry names that is not installed (the default bank plays).
+/// ([`crate::builtin_cars::reference_bank`]) when installed in the same folders. An archive car has no FMOD sound.
+/// The problem is a bank the file names that is in neither (the car's own plays), or the one its entry names that is not installed (the default bank plays).
 pub fn with_audio_ini(car: Car, cars: &Path, game: &Path) -> Sound {
     if matches!(car.physics, Physics::Archive) {
         return Sound { car, volumes: None, problem: None };
