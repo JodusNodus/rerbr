@@ -35,6 +35,7 @@ impl<'a> Pilot<'a> {
                 .with_limit(live.physical().map_or_else(|| rev_limit(live), |p| p.rev_limit_rpm()))
                 .with_obstacles(&stage.obstacles);
             let driver = if live.physical().is_some() { driver.with_physical_car() } else { driver };
+            let driver = driver.with_hairpins();
             let driver = match stage.period() {
                 Some(period) => driver.with_period(period),
                 None => driver,
@@ -259,6 +260,9 @@ pub fn drive(
         let line = race::Line::build(line, line_values, &r.ground, driver.props(), r.limits, top, &measure.zones);
         eprintln!("autopilot: {} (--race)", line.summary(r.limits));
         driver = driver.with_race(line);
+    }
+    if measure.plain() {
+        driver = driver.with_hairpins();
     }
     driver = driver.with_declutch(measure.brake_declutch).with_brake_throttle(measure.brake_throttle.unwrap_or(0.0));
     if let Some(k) = measure.brake_slip {

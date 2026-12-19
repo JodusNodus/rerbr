@@ -146,6 +146,8 @@ pub fn drive_physical(
         .with_obstacles(&stage.obstacles);
     if let Some(plan) = plan {
         driver = driver.with_plan(plan);
+    } else if !flat_out {
+        driver = driver.with_hairpins();
     }
     if let Some(period) = stage.period() {
         driver = driver.with_period(period);
