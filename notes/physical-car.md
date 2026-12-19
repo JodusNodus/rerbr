@@ -945,6 +945,116 @@ stage force over the reference on the Fiesta and Porsche tarmac (+30 to +35 % at
 gaps are per car (the Golf's tarmac 0.59x, the Fiesta's gravel 0.70x: the sensitivity percentage, or the tyre's
 gravel stiffness above).
 
+Golf clarity (`phys-golf-ffb`, 2026-12-19): the user finds our Golf "less clear in the tyres" than the reference (RSF Golf pack,
+experimental + `--ffb-tyres`). Measured, nothing changed. Method: `--ct-tests ffb --ct-spec` (pad ramp100, sine1, step15, tarmac and
+gravel; torque x `FFB_LEVEL` 1.15), the autopilot on RSF 504 and 345 at 720 Hz with `RERBR_TRACE_WHEELS=1` (physical, `--car-spec`
+`data/cars/vw-golf-ii-gti-16v-gra/car.json` with sensitivity 115 as the installed car has it) against the reference's `--steer-breakdown`
+`levers`, force at the user's percentages (ours 280 / 140, the pack 280 / 180), and the new `scripts/ffb-compare.py DIR --stage
+--clarity REF` (0.3-10 Hz above 8 m/s: R2 of the column torque on the front axle's lateral force Fy, on Fy / Fz, parts' shares of the
+torque's variance, longitudinal part by band). Variants are copies of the car file with `top_mounts[1]` x moved (tan caster x 0.5 m
+from the ball joint at 2.4777: caster 4.5 = 2.43835, 6.0 = 2.42515) and one temporary local edit, reverted: the steering moment's
+contact point moved from the sphere's (`centre - n R`) to the thin disc's lowest point (in the wheel plane), `RERBR_PATCH_SHIFT` 0
+(disc) or 0.3 of the sphere's offset. Handling set: `--car-tests --boot --stage pad-tarmac --ct-pairing plain|experimental --ct-world
+flat --ct-noise 0 --ct-cars Golf_II --ct-spec`, 64 metrics.
+
+| | reference | physical 4.0 | caster 4.5 | caster 6.0 (outside the rule) | contact patch as the disc (4.0) |
+| --- | --- | --- | --- | --- | --- |
+| tarmac pad ramp100 peak torque, N m | 101 | 69 | 72 | 83 | |
+| end / peak | 0.31 | 0.07 | 0.13 | 0.29 | |
+| torque at the front lateral peak / peak | 0.72 | 0.51 | 0.55 | 0.63 | |
+| front slip at the torque peak, deg | 4.19 | 3.80 | 3.86 | 4.02 | |
+| sine 1 Hz lag behind the steering, ms | 5.6 | 16.7 | 16.7 | 16.7 | |
+| RSF 504 force rms / corner force (line) | 0.217 / 0.379 | 0.234 / 0.402 | 0.243 / 0.419 | 0.273 / 0.471 | 0.237 / 0.407 |
+| 504 R2 on Fy / on Fy/Fz | 0.93 / 0.83 | 0.88 / 0.69 | 0.89 / 0.70 | 0.90 / 0.73 | 0.85 / 0.66 |
+| 504 longitudinal part's share, all / in corners on throttle | | 0.09 / 0.17 | 0.09 / 0.15 | 0.07 / 0.11 | 0.11 / 0.24 |
+| gravel pad peak torque, N m | 68 | 45 | 48 | 56 | |
+| end / peak, torque at the lateral peak / peak | 0.35, 0.53 | 0.57, 0.63 | 0.62, 0.65 | 0.75, 0.73 | |
+| sine 1 Hz lag, ms | 48.6 | 52.8 | 52.8 | 51.4 | |
+| RSF 345 force rms / corner force (line) | 0.087 / 0.197 | 0.100 / 0.194 | 0.104 / 0.203 | 0.111 / 0.227 | 0.072 / 0.168 |
+| 345 R2 on Fy / on Fy/Fz | 0.89 / 0.88 | 0.35 / 0.33 | 0.36 / 0.33 | 0.43 / 0.40 | 0.90 / 0.82 |
+| 345 longitudinal part's share, all / in corners on throttle | | 0.65 / 0.84 | 0.63 / 0.82 | 0.56 / 0.78 | 0.09 / 0.00 |
+| handling set, pass plain / experimental (of 64), metrics moved > 1 % | | 27 / 34 | 27 / 34, 2 / 1 (pitch roll, to 5e-6) | 27 / 33, 11 / 10 (1-3 %), one flips | no effect (moment only) |
+
+Findings:
+1. Level is not the gap on stage: at the user's 140 / 280 the Golf's line force is 0.234 / 0.100 rms against the reference's 0.217 /
+   0.087 (corner force 0.402 / 0.194 against 0.379 / 0.197). The pad peak (69 against 101) and the grip cue are: the torque at the
+   front lateral peak is 0.51 of its peak against 0.72, end / peak 0.07 against 0.31 (the inclined axis' trail loss above). The
+   torque peaks at 3.8 deg of front slip against 4.2: the same place.
+2. Gravel clarity (the gap that matters): only 0.35 of the Golf's 0.3-10 Hz column torque follows the front lateral force against
+   the reference's 0.89, 65 % of its variance (84 % in corners on the throttle) is the longitudinal part, 9 N m rms at 2-10 Hz, and
+   95 % of that is the driven wheels' drive / brake force times the patch's sideways shift when the ground's normal tilts (regression
+   of the part on Fx and Fx x tilt of the stage mesh's triangle normal across the car, R2 0.12 -> 0.95; the tilt's rms is 3.5 deg on the
+   left wheel at RSF 345 and 2.8 deg on 504). Cause: the steering moment takes the patch at `centre - n R`, a sphere, so every
+   triangle's tilt moves it R sin(tilt) (18 mm at 3.5 deg) against the +3 mm scrub; a real tyre's patch moves about its section's half
+   height (about 0.1 m, an estimate) times the tilt, a thin disc's none. Not the front drive: the Fiesta (4WD, same fronts driven)
+   shows it as much (R2 0.55 against 0.91, longitudinal 48 %). With the disc: Golf 0.35 -> 0.90 (reference 0.89), Fiesta 0.55 -> 0.89
+   (0.91), longitudinal 65 % -> 9 % and 48 % -> 13 %; with 0.3 of the sphere's offset Golf 0.76. The edit changes the steering moment only
+   (`steer_moment` feeds nothing but `Car::steering`): no handling effect, the line force on gravel falls to 0.072 (Golf; the
+   reference's 0.087) and 0.127 (Fiesta, 0.153 against 0.144 now). On tarmac it is no gain (R2 0.88 -> 0.85): the longitudinal part
+   there is a clean function of the driven wheels' Fx (R2 0.97 on their difference and sum with the disc).
+3. Front drive on tarmac: the longitudinal part is 9 % of the variance of the Golf's force (17 % in corners on the throttle, 14 %
+   in corners off it: it follows the driven wheels' Fx, not the pedal) against the Fiesta's 5 % (3 %); its rms is 3 N m of 9.8 in
+   corners on the throttle, about three quarters of its variance below 2 Hz. The model has the patch force about the true inclined steering line, the
+   brake reaction (the caliper is on the knuckle, free-body consistent) and the load's jacking lever; it has no drive shaft: the
+   driven wheel's shaft torque has a component about the steering axis, so the real lever of a drive force is scrub + R tan KPI (about
+   69 mm for the Golf) against our 3 mm, and the shaft joints' angles (torque steer) are absent. An estimate (column / knuckle moment
+   0.27, fitted from the lateral part, and the driven wheels' Fx difference 670 N rms 0.3-10 Hz in corners on the throttle against the
+   Fiesta's 235): the missing term is of the order of the whole force in corners (about 12 N m rms against 9.8), unverified. So the
+   real FWD car is muddier on the throttle than ours; our tarmac share is not the cause of the user's impression.
+4. Caster 4.5 (the rule's top): pad peak +5 % (69 -> 72), end / peak 0.07 -> 0.13, torque at the lateral peak 0.51 -> 0.55, stage
+   force +4 %, R2 0.88 -> 0.89, and no handling cost (no pass flips; pitch-roll noise only). 6.0 deg (VW Motorsport's Golf IV kit car,
+   weak; outside the rule) is what the reference's end / peak takes (0.29), peak 83: 10-11 handling metrics move 1-3 % and the
+   experimental pairing's understeer gradient leaves its tolerance (0.169 -> 0.167 against NGP 0.186, 0.0186).
+5. Lag: 16.7 against 5.6 ms on the tarmac sine, 53 against 49 ms on gravel: the tyre's relaxation (above, 4); no setup moves it.
+   Detail above 10 Hz: unchanged ("Force feedback detail").
+
+Proposals (not taken; the user decides): (1) the steering moment's contact point at the tyre's footprint, the disc as the start
+(no constant) or the section's half height times the tilt (G): the one change that makes the gravel force the tyres' (R2 0.35 ->
+0.90), with a lower gravel percentage (about 235 for the reference's level); (2) caster 4.5 (S, in the rule, free in handling) for a
+slightly clearer limit; (3) leave 6.0 and the lag. Unverified: the section half height; the shaft term's size; the reference's R2 is
+high by construction (its torque has only the lateral state's terms); one stage and 100000 steps per surface, one run each.
+
+Landed (`phys-golf-ffb`, 2026-12-19, the parent's decision): the steering moment's levers are taken at the thin disc's lowest point
+(`car::steer_patch`: the centre less the loaded radius along the ground normal projected into the wheel plane; the sphere's point
+where the projection degenerates), for `steer_moment` and `steer_parts` only. The body's contact (`contact`, `arm`, `v_contact`, the
+rim read, every force on the body) keeps the sphere's point: the car moves as before, no physical version bump. Proof: the 40
+non-torque columns of the autopilot trace (pose x y z, speeds, pedals, g, each front wheel's load, forces, slip, aligning moment,
+travel, ground height and normal; everything but `ffb align lateral longitudinal load`), 100000 steps at 720 Hz, hash-identical
+before and after on Golf RSF 504, 345 and 615 (72624 steps, stuck), Fiesta Rally2 and Porsche 911 SC RS on 504 and 345. Pinned by
+`car::tests::a_drive_force_has_the_scrub_lever_on_a_cross_slope` (a drive force on a straight wheel on a 2 / 5 / -5 deg cross
+slope has the flat ground's scrub lever; the sphere's differs). Rule: the moment's levers use where the tyre stands in its own
+plane, not where the ground's triangle puts a sphere. Open: the body's force application point still uses the sphere's (the
+patch moves R sin(tilt) sideways with the triangle, so a drive or brake force also yaws the body with the mesh's tilt; a handling
+change, not done).
+
+Measured after, user's percentages (Golf ours 280 / 140 / 280 on gravel RSF 345 / tarmac 504 / snow 615, the pack's 280 / 180 / 280;
+Fiesta 500, Porsche 280 gravel and 175 tarmac). R2 of the 0.3-10 Hz column torque on the front axle's Fy, before -> after
+(reference): Golf gravel 0.35 -> 0.90 (0.89), tarmac 0.88 -> 0.85 (0.93), snow 0.23 -> 0.50 (0.42); Fiesta gravel 0.55 -> 0.89 (0.91),
+tarmac 0.96 -> 0.95 (0.98); Porsche (rear drive) gravel 0.58 -> 0.92 (0.89), tarmac 0.97 -> 0.97 (0.97). Longitudinal part's share of the
+force's variance, gravel: Golf 0.65 -> 0.09, Fiesta 0.48 -> 0.13, Porsche 0.40 -> 0.02; snow Golf 0.62 -> 0.06. Column torque rms /
+mean |.| in corners / 99.9 % peak, N m, after (reference): Golf 504 24.3 / 41.8 / 81.8 (28.7 / 50.1 / 89.4), 345 14.7 / 34.4 / 60.3
+(17.9 / 40.5 / 73.3), 615 24.7 / 34.5 / 180.6 (24.8 / 37.1 / 186.3); Fiesta 504 90.0 / 150 / 283 (79.1 / 134 / 246), 345 46.7 / 96 / 193
+(56.0 / 110 / 212); Porsche 504 22.1 / 37.6 / 76.8 (20.4 / 34.0 / 63.9), 345 13.0 / 24.5 / 53.2 (13.8 / 23.4 / 52.2). Before: Golf 345
+21.7 / 40.5 / 208, 615 35.3 / 41.9 / 226; Fiesta 345 53.4 / 104.5 / 377; Porsche 345 16.5 / 26.2 / 123 (the mesh's steps were the peaks). The pad
+(flat ground, ramp100 at 1.15, before -> after, reference): Golf tarmac peak 69 -> 70 (101), end / peak +0.07 -> -0.03 (0.30), torque at
+the lateral peak 0.51 -> 0.52 (0.72), the torque goes negative (-3 N m, 32 % of the ramp's g > 0.3 samples) past 16 deg of front slip,
+which it did not; gravel 45 -> 48 (68), end / peak 0.57 -> 0.47 (0.35); Fiesta tarmac 257 -> 262 (279), end / peak 0.60 -> 0.55 (0.55), gravel
+149 -> 154 (224), 0.75 -> 0.68 (0.77); Porsche tarmac 66 -> 67 (69), 0.44 -> 0.42 (0.39), gravel 41 -> 42 (49), 0.77 -> 0.80 (0.87). Sine 1 Hz lag
+behind the steering, ms, after (reference): Golf 18.1 (5.6) tarmac, 56.9 (48.6) gravel; Fiesta 29.2 (9.7), 51.4 (45.8); Porsche 62.5 (50.0), 58.3 (70.8);
+the moment's composition changes by 1-4 ms, the tyre's relaxation is the lag. The disc costs the Golf the end / peak the caster had
+bought on the pad (presumably the patch point's part in the load's jacking lever and the drive force's lever with the camber of roll and steer; not isolated): with 0.3
+of the sphere's offset (a section half height of 0.1 m over R 0.3, an estimate, G; temporary env edit, reverted) the pad's end / peak is 0.00, the Golf's
+gravel R2 0.76 (share 0.23), Fiesta gravel 0.84, tarmac unchanged within 0.01. Caster 4.0 stays (the user picks; 4.5 and 6.0 above).
+
+FFB_LEVEL (1.15, `physical/ffb.rs`) against the reference after the fix, physical / reference torque at the same S (rms, corners, peak): Golf
+504 0.85 / 0.83 / 0.91, 345 0.82 / 0.85 / 0.82, snow 1.00 / 0.93 / 0.97; Fiesta 504 1.14 / 1.12 / 1.15, 345 0.83 / 0.87 / 0.91; Porsche 504 1.09 / 1.11 /
+1.20, 345 0.94 / 1.05 / 1.02. The level that matches (1.15 x reference / physical, rms): Golf 1.36 / 1.40 / 1.15, Fiesta 1.01 / 1.38, Porsche 1.06 / 1.22
+(tarmac / gravel; Golf tarmac / gravel / snow); before the fix gravel read 1.21 (Golf), 0.95 (Fiesta), 1.20 (Porsche) with the mesh's steps in it. The
+pad peaks want 1.2-1.7 (Golf 1.66 tarmac, 1.63 gravel; Fiesta 1.22, 1.67; Porsche 1.18, 1.34). Proposal: no change at 1.15: the spread between
+car and surface (0.82-1.14 of the reference at 1.15) is wider than the fix's shift, and any one number moves tarmac and gravel opposite ways
+(1.2 puts the Golf's gravel at 0.86 and the Fiesta's tarmac at 1.19); the gravel's 0.82-0.94 is the per-car percentage's (Golf 280 -> about 230).
+Unverified: the pad's drive-force and jacking terms against a real tyre's patch shift; one run per car and surface.
+
 ## Force feedback detail (`phys-ffb-detail`, 2026-12-19)
 
 User: the force is "a bit too uncommunicative"; the road's detail is what tells the grip. Method: stage drives at the live
