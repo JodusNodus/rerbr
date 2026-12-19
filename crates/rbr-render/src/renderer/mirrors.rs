@@ -42,14 +42,12 @@ struct Held {
     draws: u32,
 }
 
-/// A mirror's pass's targets at one size: the image it draws and its depth, the image copied into the mirror's layer,
-/// and the effects reading the depth.
+/// A mirror's pass's targets at one size: the image it draws and its depth, the image copied into the mirror's layer.
 struct Target {
     size: (u32, u32),
     depth: wgpu::TextureView,
     resolved: wgpu::Texture,
     resolved_view: wgpu::TextureView,
-    effects: wgpu::BindGroup,
 }
 
 /// The mirrors' images, their views for the glass, and what each pass needs.
@@ -131,14 +129,12 @@ impl Renderer {
 
     /// Draws the due mirrors' passes from the frame's `views` (each a view-projection and the sky's: the main view's,
     /// or a triple screen's three), each in its own submission (the frame uniforms are rewritten per pass), and writes
-    /// the views the views' glass samples them by. The particles' uniform is set back to the drawn view's
-    /// `view_projection` after. `before` gives the commands
+    /// the views the views' glass samples them by. `before` gives the commands
     /// that go before the first pass's (the sun's maps, which the passes read); it is taken only when a pass is drawn.
     pub(super) fn draw_mirrors(
         &self,
         profiler: &mut Option<Profiler>,
         views: &[(Mat4, Mat4)],
-        view_projection: Mat4,
         before: &mut Option<impl FnOnce() -> wgpu::CommandBuffer>,
     ) {
         let m = &self.mirrors;
@@ -149,7 +145,6 @@ impl Renderer {
         m.frame.set(frame + 1);
         let body = self.car_body.unwrap_or(Mat4::IDENTITY);
         let mut held = m.held.borrow_mut();
-        let mut drawn = false;
         // One span for the frame's passes, also when none is due (the rates' mean cost per frame).
         let mut encoder = self.device.create_command_encoder(&Default::default());
         let t = m.layers().next().is_some().then(|| mark(profiler, &mut encoder));
@@ -187,51 +182,10 @@ impl Renderer {
                 pass,
                 view.size.1,
             );
-            if let Some(particles) = &self.particles {
-                particles.prepare(&self.queue, view.view_projection, &self.game_light().0);
-            }
-            // The rain goes over the scene, reading its depth, and the particles, lit and soft, with it.
-            let soft = self.particles.as_ref().is_some_and(|p| p.soft_billboards());
-            let rain = (self.effects.precipitating() || soft).then_some((&self.effects, &target.effects));
+            // Mirrors finish with the scene. The analytic fog is already in it and no effects need the depth.
             let attachments = [&target.resolved_view, &target.depth];
-            self.draw_scene(
-                &mut encoder,
-                attachments,
-                view.view_projection,
-                pass,
-                rain.is_some(),
-                view.size.1,
-                &mut None,
-            );
+            self.draw_scene(&mut encoder, attachments, view.view_projection, pass, false, view.size.1, &mut None);
             let reflect = mirrors::reflection(placed.corners.iter().sum::<glam::Vec3>() / 4.0, placed.normal);
-            if let Some((effects, group)) = rain {
-                let eye = crate::camera::eye(view.view_projection);
-                let fog = crate::height_fog::uniform(&self.atmosphere, self.fog_ground.as_ref(), eye);
-                effects.write_mirror(&self.queue, view.view_projection, reflect, view.size, fog[0] * fog[3]);
-                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("mirror rain"),
-                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: &target.resolved_view,
-                        depth_slice: None,
-                        resolve_target: None,
-                        ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
-                    })],
-                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                        view: &target.depth,
-                        depth_ops: None,
-                        stencil_ops: None,
-                    }),
-                    timestamp_writes: None,
-                    occlusion_query_set: None,
-                    multiview_mask: None,
-                });
-                if effects.precipitating() {
-                    effects.draw_mirror_rain(&mut pass, group);
-                }
-                if let Some(particles) = &self.particles {
-                    particles.draw_soft(&mut pass, group, self.lamps_light());
-                }
-            }
             encoder.copy_texture_to_texture(
                 target.resolved.as_image_copy(),
                 wgpu::TexelCopyTextureInfo {
@@ -251,14 +205,10 @@ impl Renderer {
             });
             self.queue.submit(before.into_iter().chain([done]));
             held[k] = Some(Held { view_projection: view.view_projection * reflect, size: view.size, body, draws });
-            drawn = true;
         }
         if let Some(t) = t {
             span(profiler, &mut encoder, "mirrors", t);
             self.queue.submit([encoder.finish()]);
-        }
-        if let (true, Some(particles)) = (drawn, &self.particles) {
-            particles.prepare(&self.queue, view_projection, &self.game_light().0);
         }
         // Each image's view moved with the car since it was drawn, so that the glass holds it still.
         let mut views = [ViewUniform::default(); LAYERS];
@@ -285,13 +235,7 @@ impl Renderer {
             view_formats: &[],
         });
         let depth = depth_view(&self.device, size);
-        Target {
-            size,
-            effects: self.effects.mirror_group(&self.device, &depth),
-            depth,
-            resolved_view: resolved.create_view(&Default::default()),
-            resolved,
-        }
+        Target { size, depth, resolved_view: resolved.create_view(&Default::default()), resolved }
     }
 }
 

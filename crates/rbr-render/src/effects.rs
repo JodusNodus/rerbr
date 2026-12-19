@@ -53,23 +53,15 @@ struct Uniform {
     cabin_box: [[f32; 4]; 4],
     street_light: [f32; 4],
     street: [[f32; 4]; 2 * MAX_STREET],
-    /// x the share of the billowing dust's alpha a mirror's pass keeps (1 in the main view), y the fog density at the
-    /// mirror eye, z 1 in a mirror (no froxel march).
-    mirror: [f32; 4],
 }
-
-/// The share of the billowing dust's alpha a mirror's pass keeps: it looks lengthwise along the car's own wake, where
-/// the puffs stack to a veil over the road (DiRT's own mirrors show the road through its dust).
-const MIRROR_DUST: f32 = 0.3;
 
 pub(crate) struct Effects {
     /// The effects' bind group layout, group 1 of the passes that use them (with the volume's bindings, which only the
     /// soft particles read).
     pub(crate) layout: wgpu::BindGroupLayout,
     uniform: wgpu::Buffer,
-    /// The frame's uniform as last written, and the mirrors' passes' own (`Effects::write_mirror`).
+    /// The frame's uniform as last written, reused at reduced resolution.
     written: Uniform,
-    mirror_uniform: wgpu::Buffer,
     /// The particles' reduced target's uniform (`crate::particle_target`): the frame's at its size.
     reduced_uniform: wgpu::Buffer,
     sampler: wgpu::Sampler,
@@ -141,7 +133,7 @@ impl Effects {
             ],
         });
         let buffer = |label| gpu_util::uniform_buffer(device, label, size_of::<Uniform>());
-        let (uniform, mirror_uniform) = (buffer("effects"), buffer("mirror effects"));
+        let uniform = buffer("effects");
         let reduced_uniform = buffer("reduced effects");
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("effects sun"),
@@ -252,7 +244,6 @@ impl Effects {
             layout,
             uniform,
             written: Uniform::default(),
-            mirror_uniform,
             reduced_uniform,
             sampler,
             linear,
@@ -385,36 +376,9 @@ impl Effects {
             }),
             street_light: self.street.0,
             street: self.street.1,
-            mirror: [1.0, 0.0, 0.0, 0.0],
         };
         queue.write_buffer(&self.uniform, 0, bytes_of(&uniform));
         self.written = uniform;
-    }
-
-    /// The bind group of a mirror's pass ([`crate::mirrors`]) reading its `depth`.
-    pub(crate) fn mirror_group(&self, device: &wgpu::Device, depth: &wgpu::TextureView) -> wgpu::BindGroup {
-        self.bind(device, &self.mirror_uniform, depth, 0)
-    }
-
-    /// Writes the mirrors' uniform for a mirror's view `view_projection` of `size`, the frame's reflected by `reflect`
-    /// (so that the rain streaks along the mirrored motion). Each mirror's pass is its own submission.
-    pub(crate) fn write_mirror(
-        &self,
-        queue: &wgpu::Queue,
-        view_projection: Mat4,
-        reflect: Mat4,
-        size: (u32, u32),
-        density: f32,
-    ) {
-        let (width, height) = (size.0.max(1) as f32, size.1.max(1) as f32);
-        let mut uniform = self.written;
-        uniform.view_projection = view_projection.to_cols_array_2d();
-        uniform.inverse_view_projection = view_projection.inverse().to_cols_array_2d();
-        uniform.eye = crate::camera::eye(view_projection).extend(uniform.eye[3]).to_array();
-        uniform.motion = reflect.transform_vector3(self.velocity).extend(uniform.motion[3]).to_array();
-        uniform.screen = [width, height, 1.0 / width, 1.0 / height];
-        uniform.mirror = [MIRROR_DUST, density, 1.0, 0.0];
-        queue.write_buffer(&self.mirror_uniform, 0, bytes_of(&uniform));
     }
 
     /// The bind group of the particles' reduced target ([`crate::particle_target`]) reading its `depth`.
@@ -427,12 +391,6 @@ impl Effects {
         let (width, height) = (size.0.max(1) as f32, size.1.max(1) as f32);
         let uniform = Uniform { screen: [width, height, 1.0 / width, 1.0 / height], ..self.written };
         queue.write_buffer(&self.reduced_uniform, 0, bytes_of(&uniform));
-    }
-
-    /// Draws the rain or snow into a mirror's `pass` with its [`Effects::mirror_group`]: the near layer only, the far
-    /// one's drops under a pixel there (it took most of the mirrors' time in rain).
-    pub(crate) fn draw_mirror_rain(&self, pass: &mut wgpu::RenderPass<'_>, group: &wgpu::BindGroup) {
-        self.draw_with(pass, &self.rain, group, NEAR_COUNT);
     }
 
     /// The bind group the particles' soft pipeline takes at group 1.
@@ -459,26 +417,14 @@ impl Effects {
 
     /// Draws the drops or flakes into `pass` (the scene with the depth read only).
     pub(crate) fn draw_drops(&self, pass: &mut wgpu::RenderPass<'_>) {
-        self.draw_with(pass, &self.rain, &self.group[0], NEAR_COUNT + FAR_COUNT);
-    }
-
-    /// Draws the first `layers` drops at full rain or snow (the near layer's come first, `rain.wgsl`). Light rain
-    /// draws its shower's share, sparser than linear; heavy rain and snow draw it all.
-    fn draw_with(
-        &self,
-        pass: &mut wgpu::RenderPass<'_>,
-        pipeline: &wgpu::RenderPipeline,
-        group: &wgpu::BindGroup,
-        layers: u32,
-    ) {
         let Some(precipitation) = self.precipitation else { return };
-        let count = (layers as f32 * precipitation.shower().clamp(0.0, 1.0)) as u32;
+        let count = ((NEAR_COUNT + FAR_COUNT) as f32 * precipitation.shower().clamp(0.0, 1.0)) as u32;
         if count == 0 {
             return;
         }
-        pass.set_pipeline(pipeline);
+        pass.set_pipeline(&self.rain);
         pass.set_bind_group(0, &self.empty, &[]);
-        pass.set_bind_group(1, group, &[]);
+        pass.set_bind_group(1, &self.group[0], &[]);
         pass.draw(0..6, 0..count);
     }
 }
@@ -516,6 +462,6 @@ crate::shader_check::wgsl_layout!(
     Uniform {
         view_projection, inverse_view_projection, eye, motion, sun, sun_colour, ambient, sky, fog, screen,
         sun_matrices, sun_splits, lamps, lamp_matrix, day_sun, day_sky, cabin_from_stage, cabin_box,
-        street_light, street, mirror
+        street_light, street
     }
 );

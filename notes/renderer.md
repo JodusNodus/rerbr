@@ -558,7 +558,7 @@ Reach (2026-12-03, set through the display mix; the eye-set ones refitted 2026-1
   sun's irradiance, is 1.6 to 3.4 times brighter toward the sun at Luceram's fog (1.6 at 1 degree, 2.2 at 6, 3 at 11; 1.1 times away, `fog_lobe_probe`, `lobe.txt`). The air is the maximum of the fog and the table.
 - Clear air in shadow (2026-12-19, `cs_aerial`, `haze_aerial`): within 800 m the volume blends the full and diffuse aerial tables by each froxel's sun visibility through the stage and clouds. Both keep the same transmittance, multiple scattering and moonlight. Bois de Bie 519, golden 12.1° sun, cockpit GC8, 1280×720, no particles or upscaling, `--at-periods 5 --at 7700 --sequence 30`: mean luma in shaded trees (x422–610 y100–285) 177 to 98, sunlit opening (x10–250 y80–270) 216 to 214. Luceram fog and night reference frames identical.
 - Volumetric history (2026-12-19, `volumetrics::History`). The previous camera projects world points with its forward matrix. The post pass and full and reduced soft particles read the slot written by the current dispatch. The history test checks reprojection and alternating slots.
-- Reflected views take full analytic height fog even within 800 m. Mirror sprites fade at the eye's density. With fog off on a fog-authored section, daytime air uses the shadowed aerial tables while retaining the section override's 19.4 km visibility (`height_fog::fog_lighting`). Bois de Bie 519M lightfog, fog off, golden GC8 cockpit, 960×540, `--at-periods 5 --at 7700 --sequence 16 --sequence-step 12`, no texture upscaling. In the last frame the luma standard deviation in the trees beyond the fence (x10–151 y100–187) rose from 23.4 to 31.1 levels against 2e0c072ad.
+- Reflected views take full analytic height fog even within 800 m. With fog off on a fog-authored section, daytime air uses the shadowed aerial tables while retaining the section override's 19.4 km visibility (`height_fog::fog_lighting`). Bois de Bie 519M lightfog, fog off, golden GC8 cockpit, 960×540, `--at-periods 5 --at 7700 --sequence 16 --sequence-step 12`, no texture upscaling. In the last frame the luma standard deviation in the trees beyond the fence (x10–151 y100–187) rose from 23.4 to 31.1 levels against 2e0c072ad.
 - Daytime fog (2026-12-19, `fog_light.wgsl`): keep the directional sky and fitted lobe by the transmittance of the column toward the sun at the eye. The rest takes the mean sky and ground radiance from the constant harmonic (`cs_light`). This approximates diffuse scattering for the march, far land and sky. Same density, Luceram light fog right bank (1080p x1480–1810 y500–780) luma standard deviation 4.8 to 13.5 of 255, night Luceram unchanged.
 Gap: the viewer's `relight::site` still misses an RSF stage's country in live runs (the launcher names the track file);
 the climate reads it from the folder.
@@ -1473,8 +1473,7 @@ splash never shows on a wet stage.
   so the other pools stay byte-identical. Recorded drives seldom slide their fronts, so the side throws show mostly
   in live play. Additions off byte-identical; effects pass 1080p cockpit, wet and dusty, within noise (0.3-0.4 ms
   either way). Shots: snow Sturec 208 chase 0.027 and Peklo Yaris
-  chase 0.016 (braking powder), dusty chases and fly-bys 0.001-0.009; 13 byte-identical. Mirrors draw the spray in
-  the flat game pipeline (`particles.draw`), not the soft pass.
+  chase 0.016 (braking powder), dusty chases and fly-bys 0.001-0.009; 13 byte-identical.
 - Puddle plume and splats (2026-11-05; the first version's streaked `drop` sheet over the bonnet read as an old
   game's thin lines): a front tyre in standing water throws `Bow` clumps (`PUFF`, translucent muddy grey, 0.6 s,
   0.3 to 1.3 m) and `BowMist` (`WISP`, 0.9 s, 0.4 to 1.8 m), mostly out and up at the front corner, a quarter in
@@ -2295,7 +2294,7 @@ Lighting, in pieces (each measured on its own before the merge):
   texel's footprint, one level, not mip 0 (the upscaled foliage scattered over each texel). 1080p cockpit, all sun
   maps: DiRT Ouninpohja 3.84 to 1.64 ms (cascade 2 3.09 to 0.95), AC Nordschleife 1.35 to 0.95, RSF 450 and BTB same.
   At the footprint itself (1.19 ms) the crowns lost their sun-dapple; the implicit level's anisotropy cost more on RSF.
-  Shots: forest ones RMSE up to 0.012, the rest under 0.006. The mirrors draw only the rain's near layer (the far one's drops are under a
+  Shots: forest ones RMSE up to 0.012, the rest under 0.006. The mirrors then drew only the rain's near layer (the far one's drops are under a
   pixel there): 4K Luceram rain cockpit mirrors 0.91 to 0.72 ms, the mirror images unchanged to the eye (2026-10-30).
 - Third cascade coarse on Ultra (2026-11-18, `sun::COARSE`, `Quality::drawn`): drawn at 2048 into its own depth
   texture and copied up 2x2 into its 4096 layer (`fs_coarse`), its texel (and so the readers' normal offset) and
@@ -2781,15 +2780,10 @@ cap at `MOST` (`mirrors::view`; 100 % is the size before). Without them, `--deta
   by, so the main view's resolve gathers its edges (2026-10-31, no cost). The windscreen's curve shears its image low on
   the pane: an edge along a texel row showed as fins about 10 texels long, halved by a 2048 image (tried for Ultra,
   +1 ms) and only softened by a blur or FXAA; the jitter with TAA's glass-over-the-car rule removes them at 1024.
-- Particles in the passes (2026-11-24): with the effects on (`particles`) they go in the soft pass after the scene, as in
-  the main view (`Renderer::draw_mirrors`, with the near rain). The flat draw they had there laid the wheel spray's
-  wisps (made for the soft draw) over the glass as a white haze: the gvrc and DiRT Escort Mk II door and centre mirrors
-  at Gabiria 450 damp, `--at` 3000-5000, showed one flat white (the same shots with `particles` off, or soft, show the road).
-  Without the effects the flat draw stays. What is left at `--at 4021` is the spray thrown behind the car (`--look-back`).
-- Dust in the passes (2026-11-24, `MIRROR_DUST` 0.3, `Effects::write_mirror`): billowing dust keeps 0.3 of its alpha in a mirror's pass (the view runs lengthwise along the car's own wake and the puffs stacked to a veil; DiRT's mirrors show the road). The passes' oblique near plane already clips the particles (depth clip is on, same matrix). Main view unchanged (max diff 2 of 255 outside the glass); DiRT_cme Gabiria 450 `--at` 4021, 3000.
-- Passes draw the stage to 300 m, sky, fog, the car, ghosts, the game's particles, rain and lamps, with the frame's
-  sun cascades and exposure; no prepass, light shafts, cubes or bloom. Only the glass's pipelines have `MIRRORS`: on
-  in the shared shader it cost 1.1 ms a frame at 1440p (M-series).
+- Mirrors (2026-12-19, `Renderer::draw_mirrors`) draw the stage to 300 m, sky, analytic fog, car, ghosts and lamps
+  with the frame's sun cascades and exposure. They discard depth after the scene and skip precipitation, dust,
+  spray and other particles. Only the glass's pipelines have `MIRRORS`. Enabling it in the shared shader cost
+  1.1 ms a frame at 1440p (M-series).
 - Cost over Off, Evo X R4 cockpit, min of 5 (2026-10-19): every frame +0.66-0.82 ms at 1080p, +0.71-0.75 at 1440p,
   +0.71-1.13 at 4K; every 2nd +0.29-0.45; every 3rd +0.18-0.34.
 - `--profile` times each layer (`mirror 1` to `4`; `windscreen reflection` until 2026-12-03). RX 9060 XT, 1080p ultra cockpits

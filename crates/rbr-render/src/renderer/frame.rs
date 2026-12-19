@@ -246,7 +246,7 @@ impl Renderer {
             }
             // The large writes so far (the car's moving parts, the grass, the drops, the dials') in a submission of their
             // own: the sun's maps, the reflection cube and the mirrors read them before the scene. With them the
-            // particles' steps and the view's billboards, which the mirrors and the frame draw.
+            // particles' steps and the main view's billboards.
             let particles = self.particles.as_mut().map(|particles| {
                 let mut encoder = self.device.create_command_encoder(&Default::default());
                 let t = mark(&mut profiler, &mut encoder);
@@ -272,7 +272,7 @@ impl Renderer {
             let mut shadows = shadows.map(|thread| move || thread.join().expect("the shadow maps' thread"));
             if first {
                 self.update_reflection(&mut profiler);
-                self.draw_mirrors(&mut profiler, frame_view.views, view_projection, &mut shadows);
+                self.draw_mirrors(&mut profiler, frame_view.views, &mut shadows);
             }
             let stats = self.draw_frame(&mut scene_encoder, &mut profiler, drawn[0], drawn[1]);
             if self.motion.is_some() {
