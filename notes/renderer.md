@@ -3307,6 +3307,34 @@ charts. Outside views only (the in-car view lights lit draws with the cabin's li
   (the gap was the mid-tones' darkness), its 90th 28.4 / 24.0 / 29.1 / 29.6 / 31.0. Sipirkakim's sunny sky paler, its
   pixels with a channel at 250 or more 11 to 19% (clouds and far hills still read); snow 0%, Hafren 1.8 to 1.9%.
   Contrast alone (a 1.15) left the median where it was: it pivots at `TONE_M`, about the frames' median.
+- Hue held in the shoulder (2026-12-19, proposal, awaiting the user's pick; `viewer --tone hue|channel`, default `hue`,
+  `channel` is main's curve on each channel; `post.wgsl` `tone_curve`, `HUE_*`; offline `scripts/tone-sweep.py`,
+  `tone-stats.py`): per channel below the curve's knee, above it the colour keeps its input's ICtCp hue and chroma at
+  the curve's intensity, held in range by taking chroma off, its strongest channel held to the per-channel curve's.
+  - Hue through +3 stops within 1.8 degrees (main: red -20, cyan -25, orange +44 by +5); a red lamp stays red to 8 times
+    white and is white by 32 (main: orange by 4); two-channel clipped pixels 1.0-1.9 % to 0.0-0.07 %. HDR output (a
+    throwaway build forcing headroom 4, 3 shots): coded values under 0.5, the SDR knee, identical to SDR; the curve
+    peaks at the headroom (1.818-1.825 of srgb(4) 1.8247); the shoulder starts at 0.63 of white there, as on main.
+  - Cost: post composite 0.16 to 0.25 ms at 1080p, 0.57 to 0.91 ms at 4K (retail 41M start, 120 frames, RX 9060 XT);
+    `--tone channel` is main's time. 31 % of that frame's pixels differ by more than 1/255 from `channel`, so the path
+    cannot be skipped for the near-grey ones. Tried, no change in time: the grey's PQ on one lane, `exp2`/`log2` for
+    `pow`, a saturation gate (0.05); the branch on the strongest channel over the knee already skips the hue path
+    below it (the branch alone costs 0.02/0.07 ms, `hue_held` the rest, about 20 `pow`s).
+  - Chart (ColorChecker, 3 shots, grey 130-223, `RERBR_EXP`-scaled sweeps): chroma at the same grey over patches whose
+    reference is not clipped, main / hue: Sipirkakim x0.77-0.89 / x0.93-0.99, Gabiria x0.83-0.90 / x0.87-0.93, 580
+    golden x0.95-0.98 / x1.00-1.11. Lightness-matched dE00 over those patches, Sipirkakim 2.1-3.8 / 1.0-1.4, Gabiria
+    5.8-7.5 / 5.9-6.4, 580 golden 5.9-7.2 / 6.5-7.2. Per patch the target "no worse than main" is not met: 22 patch
+    readings (of 126 unclipped, 12 charts) are worse by more than 0.3 dE: cyan, magenta, blue flower, bluish green, yellow
+    green, purple, worst 580 golden cyan 4.6 to 8.6, Gabiria magenta 5.9 to 8.8. The stage's light is off the chart's
+    (blue shade over a warm sun), and main's per-channel rotation toward white happens to offset it; the tone curve
+    alone on a neutrally lit chart is worse than main on 10 of 162 patch readings, by at most 1.4 dE.
+  - Sky ambient share 1 against 0.5 (experiment, nothing committed; 9 outside views, lower-frame L* medians of
+    per-view differences against the hue build at 0.5): share 1 untouched +1.8 +3.1 +3.1 +1.4 -0.4 (5th to 95th);
+    `TONE_A` 1.25 +1.2 +2.1 +3.1 +3.3 +1.4; 1.4 +0.5 +2.1 +4.2 +5.1 +2.2; `SUN_EXPOSURE` 1.2 moves only Odry and 532.
+    Share 1 lifts shade 1.6-2x (linear p10 +4 to +30 %) and narrows the linear p90/p10 by 0 to 0.8 stops (Odry 4.64 to
+    4.08, 532 5.40 to 4.64); the tables' own horizontal sun-over-shade is 4.15 (Odry), 6.39 (532), 3.51 (Sipirkakim),
+    against 7.3, 11.8 and 6.0 at share 0.5. No setting holds all five percentiles within 1.5: the best on spread (A 1.25,
+    `SUN_EXPOSURE` 0.6) is +1.4 on the spread but +4.2 at the median.
 
 ## Open
 
