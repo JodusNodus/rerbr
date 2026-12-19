@@ -292,10 +292,10 @@ fn an_impulse_changes_momentum_and_energy_as_a_rigid_body() {
     let mut car = rerbr_car_physics::build(&spec).unwrap();
     let q = Quat::from_rotation_z(0.7) * Quat::from_rotation_x(0.2);
     car.place(rerbr_contract_pose(q));
-    let body = car.body();
+    let body = car.collision_body();
     let pose = car.pose();
     let r = Mat3::from_quat(Quat::from_array(pose.orientation));
-    let cg = Vec3::from_array(pose.to_world(car.sprung_cg()));
+    let cg = Vec3::from_array(pose.to_world(body.cg));
     // Body-frame inertia diagonal: [about body x (left: pitch), body y (back: roll), body z (yaw)].
     let [roll, pitch, yaw] = body.inertia;
     let inertia = r * Mat3::from_diagonal(Vec3::new(pitch, roll, yaw)) * r.transpose();
@@ -332,7 +332,7 @@ fn a_displacement_moves_the_pose_and_not_the_velocity() {
     let q = Quat::from_rotation_z(0.7) * Quat::from_rotation_x(0.2);
     car.place(rerbr_contract_pose(q));
     car.apply_impulse([0.5, 0.2, 10.4], [200.0, -900.0, 100.0]);
-    let cg = |car: &rerbr_car_physics::Car| Vec3::from_array(car.pose().to_world(car.sprung_cg()));
+    let cg = |car: &rerbr_car_physics::Car| Vec3::from_array(car.pose().to_world(car.collision_body().cg));
     // The centre of gravity's velocity: the pose's is the origin's.
     let velocity = |car: &rerbr_car_physics::Car| {
         let pose = car.pose();

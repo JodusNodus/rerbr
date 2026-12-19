@@ -607,13 +607,17 @@ impl Car {
         let moment: Vec3 = (0..4).map(|i| car.corners[i].unsprung_mass * (hubs[i] - cg_iso)).sum();
         car.cg_iso = cg_iso - moment / car.sprung_mass;
         let mut sprung_inertia = inertia;
-        #[allow(clippy::needless_range_loop)]
-        for i in 0..4 {
-            let (m, d) = (car.corners[i].unsprung_mass, hubs[i] - cg_iso);
+        // Removing the hubs leaves the sprung inertia about the whole car's CG. Translate
+        // it to the centre the sprung body actually turns about (parallel-axis theorem).
+        let mut subtract_offset = |m: f32, d: Vec3| {
             sprung_inertia[0] -= m * (d.y * d.y + d.z * d.z);
             sprung_inertia[1] -= m * (d.x * d.x + d.z * d.z);
             sprung_inertia[2] -= m * (d.x * d.x + d.y * d.y);
+        };
+        for (corner, hub) in car.corners.iter().zip(hubs) {
+            subtract_offset(corner.unsprung_mass, hub - cg_iso);
         }
+        subtract_offset(car.sprung_mass, car.cg_iso - cg_iso);
         car.inertia = std::array::from_fn(|k| sprung_inertia[k].max(0.3 * inertia[k]));
         for i in 0..4 {
             let r = car.corners[i].radius;
@@ -1237,6 +1241,10 @@ impl CarPhysics for Car {
                 |(_, shape)| *shape,
             ),
         }
+    }
+
+    fn collision_body(&self) -> BodyRead {
+        BodyRead { cg: self.sprung_cg(), ..self.body() }
     }
 
     fn body_hull(&self) -> Option<&[[f32; 3]]> {

@@ -167,6 +167,11 @@ pub trait CarPhysics {
     fn steering(&self) -> SteerRead;
     /// The rigid body (mass, inertia, centre of gravity, angular velocity, collision shape).
     fn body(&self) -> BodyRead;
+    /// The body receiving impulses and position corrections. Cars with separate wheel masses
+    /// turn about the sprung centre of gravity while `body` reports the whole car's centre.
+    fn collision_body(&self) -> BodyRead {
+        self.body()
+    }
     /// The vertices of the convex hull the body collides as, m, in the pose's body frame relative the body origin (as
     /// [`BodyRead::shape`]'s centre), where the car has its own shape: the world's contacts then use the hull in place
     /// of the box. None: the box.

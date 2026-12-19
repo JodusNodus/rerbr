@@ -135,7 +135,7 @@ impl Contacts {
     /// Finds `car`'s contacts with `world`'s ground, the scenery and the props after its step of `dt`, steps the
     /// props with them and applies the car's impulses.
     pub fn step(&mut self, dt: f32, car: &mut dyn CarPhysics, world: &dyn WorldQuery) -> StepContacts {
-        let (body, pose) = (car.body(), car.pose());
+        let (body, pose) = (car.collision_body(), car.pose());
         let Some(template) = self.template(car) else {
             self.last = StepContacts::default();
             self.impulses.clear();
