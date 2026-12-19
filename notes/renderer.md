@@ -1161,19 +1161,31 @@ swaps the `Predicate = on/off` parts and restarts the flare fade.
   flux times the ground albedo 0.15 (0.7 of it wet, `WET_DARKEN`), position, area (`Frame::bounce`). A face takes
   `flux G / (pi d2 + area)`, `G` the point form's two cosines far off and, by the patch's disc form factor, what a face
   takes from the lit ground about it (`(1 - n.up) / 2`) inside its reach (the point form alone gave 0.1-0.3 of the
-  ground summed cell by cell near the beam). Only faces above the ground take it; Lambert, unshadowed, no air, no
+  ground summed cell by cell near the beam). A face turned from a patch (a car's rear, a trunk's far side) cannot see
+  the ground that patch lights, so it takes the lit ground's light only where it stands inside the patch's footprint
+  (horizontal distance from its centre under the radius, a short soft edge), none outside (test: a rear face 1 m up
+  takes exactly 0 from the four headlight patches, dipped and main). Only faces above the ground take it; Lambert, unshadowed, no air, no
   specular. Receivers: the stage (`lamp_sum`), the cabin (`cabin_irradiance`, still times `CABIN_LAMP_LIGHT` 40 and
   the face's sky share), `lit()` (car, crowd, characters; no `LAMPS` variant there, so a uniform gate, `Frame::bounce[10].w`,
   not the override). Off: `RERBR_NO_LAMP_BOUNCE=1` (pipeline override `LAMP_BOUNCE` and the CPU patches). Energy
   (tests in `lamp_bounce.rs`): dipped road at the hot spot (35 m) 0.66 lux; a white vertical face 2 m beside it, 1 m up,
   turned to the car 0.044 lux (ground summed: 0.053), main beam 0.09 (0.13), against 0.1-0.3 lux of moon; car front
   0.04 (ground 0.15, the worst receiver); rear lamps' 100 cd on a rear bumper 0.004 lux of red (road behind: 0.009).
-  Shots (1080p, 7 shots): day Gabiria M3 and Luceram Fiesta RMSE 0, golden Gabiria Escort 3.1 %, night Gabiria Fiesta
-  chase 1.7 %, Luceram 131 cockpit 2.3 %, Sardian Clio cockpit 2.4 %, Sardian M3 chase 0.16 %; scene pass 2.92 to 2.89
-  (Gabiria chase) and 2.75 to 2.74 ms (Clio cockpit). Seen: the car's rear (plates, bumper, livery, the crew's helmets)
-  and the trunks beside the beam take light, the rear lamps' red stays on the plate and bumper only (no red on the road
-  behind: 0.01-0.03 lux). The cabin without the old x40: RMSE 0.4-0.7 % against before, nothing visible (honest value
-  invisible); with it the cage, pillars and dash forms show, lit through the roof (no shadowing).
+  Shots (1080p, 7 shots, RMSE against main): day Gabiria M3 and Luceram Fiesta 0, golden Gabiria Escort 3.2 %, night
+  Gabiria Fiesta chase 1.75 %, Luceram 131 cockpit 0.83 %, Sardian Clio cockpit 0.87 %, Sardian M3 chase 0.16 %; scene
+  pass 2.92 to 2.89 (Gabiria chase) and 2.75 to 2.74 ms (Clio cockpit). Mean luminance (linear Y) of the dark ground
+  and trunks about the beam (pixels under 0.02 with the bounce off, the car left out), main / off / the branch before
+  the footprint / now: Gabiria chase 0.0060 / 0.0048 / 0.0066 / 0.0068 (a ring within about 120 px of the beam; all
+  the dark pixels 0.0051 / 0.0028 / 0.0056 / 0.0057), golden Escort 0.0057 / 0.0051 / 0.0061 / 0.0063, Sardian M3
+  0.0097 / 0.0097 / 0.0098 / 0.0098 (moon-lit: no change): over the beam-less look the old two patches add 0.0012 (Gabiria chase ring), the
+  branch before the footprint 0.0018, now 0.0020: the new term is 1.6 times the old one, 13 % on the dark ground's
+  and trunks' mean (0.0060 to 0.0068), the lit road 0.1. Seen: the trunks beside the beam and the verge take a little light, visible
+  side by side only (trunk crop 0.033 to 0.040); the Fiesta's rear (plate, livery, lit neutral) is back at main's
+  level (0.00103 main, 0.00124 before the footprint, 0.00107 now); the Escort's plate keeps a red glow (R 27 of 255
+  against main's 3) from the rear patch, the brake lamps' own spill; no red on the road behind (0.01-0.03 lux). The
+  cabin without the old x40: RMSE 0.4-0.7 % against before, nothing visible (honest value invisible); with it the
+  cage, pillars and dash forms show, lit through the roof (no shadowing). The cabin's `CABIN_LAMP_LIGHT` x40 is not
+  energy-honest; it stays (decision).
 - Tried for the beam's white look (2026-10-25) and dropped: pulling the meter toward the 97th percentile, and local
   exposure from 1.5 stops (halos, day highlights down). The road under the beam at 1 to 5 lux against ~50x dimmer
   moonlight is physical.
