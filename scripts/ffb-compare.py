@@ -276,12 +276,21 @@ def clarity(d, lo=0.3, hi=10.0):
 
 def stage_force(r):
     """The line force's rms and its mean |force| in corners from the drive's torque column (`r[1]`, N m before the
-    curve) at the sensitivity percentage `r[3]` of S 115 (the Golf's `ForceFeedbackSensitivity_NGP`)."""
+    curve) at the sensitivity percentage `r[3]` of S `r[4]`."""
     d = r[2]
-    f = line(r[1], 115.0, r[3])
+    f = line(r[1], r[4], r[3])
     moving = d["speed"] > 8
     corner = moving & (np.abs(smooth(d["glat"], 0.25)) > 0.3)
     return float(np.sqrt((f[moving] ** 2).mean())), float(np.abs(f[corner]).mean())
+
+
+def stage_torque(r):
+    """The drive's column torque (`r[1]`, N m before the curve): rms above 8 m/s, mean |.| in corners (|g| > 0.3), peak."""
+    d = r[2]
+    moving = d["speed"] > 8
+    corner = moving & (np.abs(smooth(d["glat"], 0.25)) > 0.3)
+    t = np.abs(np.nan_to_num(r[1]))
+    return float(np.sqrt((t[moving] ** 2).mean())), float(t[corner].mean()), float(np.percentile(t[moving], 99.9))
 
 
 def clarity_report(directory, ref, percent):
@@ -296,8 +305,9 @@ def clarity_report(directory, ref, percent):
         return {h: raw[:, i] for i, h in enumerate(names) if i < raw.shape[1]}
 
     rows = {}
-    for stage in ("504", "345"):
-        idx = 1 if stage == "504" else 0
+    sens = 115.0  # the Golf's `ForceFeedbackSensitivity_NGP`; the reference's own (csv header) where there is one
+    for stage in ("504", "345", "615"):
+        idx = {"504": 1, "345": 0, "615": 2}[stage]  # the percentages' order: gravel, tarmac, snow
 
         def pc(car):
             return next(v[idx] for k, v in percent.items() if car.startswith(k))
@@ -305,21 +315,26 @@ def clarity_report(directory, ref, percent):
         c = os.path.join(directory, f"{ref}-{stage}-experimental.csv")
         if os.path.exists(c):
             t = read(os.path.join(directory, f"{ref}-{stage}-experimental.trace"))
+            with open(c) as f:
+                header = f.readline()
+            sens = float(re.search(r"sensitivity=([\d.]+)", header).group(1)) if "sensitivity=" in header else sens
             raw = np.genfromtxt(c, delimiter=",", names=True, skip_header=1)
             n = min(len(t["speed"]), len(raw["levers"]))
             d = {k: t[k][:n] for k in ("speed", "thr", "glat")}
             d.update(tau=raw["levers"][:n], fy=raw["t0_fy"][:n] - raw["t1_fy"][:n], fz=raw["t0_fz"][:n] + raw["t1_fz"][:n],
                      fxl=raw["t0_fx"][:n], fxr=-raw["t1_fx"][:n])  # NGP's right wheel is mirrored (fy and fx)
-            rows[(ref, stage)] = (clarity(d), d["tau"], d, pc(ref))
+            rows[(ref, stage)] = (clarity(d), d["tau"], d, pc(ref), sens)
         for f in sorted(glob.glob(os.path.join(directory, f"*-{stage}-physical.trace"))):
             car = os.path.basename(f)[: -len(f"-{stage}-physical.trace")]
             t = read(f)
             d = {k: t[k] for k in ("speed", "thr", "glat", "align", "lateral", "longitudinal", "load")}
             d.update(tau=t["align"] + t["lateral"] + t["longitudinal"] + t["load"], fy=t["fl_fy"] + t["fr_fy"],
                      fz=t["fl_fz"] + t["fr_fz"], fxl=t["fl_fx"], fxr=t["fr_fx"])
-            rows[(car, stage)] = (clarity(d), t["ffb"], d, pc(car))
-    for stage in ("504", "345"):
+            rows[(car, stage)] = (clarity(d), t["ffb"], d, pc(car), sens)
+    for stage in ("504", "345", "615"):
         cols = [k for k in rows if k[1] == stage]
+        if not cols:
+            continue
         print(f"\n### clarity, RSF {stage} (0.3-10 Hz, above 8 m/s)\n")
         print("| metric | " + " | ".join(c[0] for c in cols) + " |")
         print("|---|" + "---|" * len(cols))
@@ -329,6 +344,14 @@ def clarity_report(directory, ref, percent):
 
         line_("sensitivity % of the line force", lambda r: f"{r[3]}")
         line_("force rms / corner force (|g| > 0.3), line", lambda r: "{:.3f} / {:.3f}".format(*stage_force(r)))
+        line_("torque before the curve: rms / mean |.| in corners / peak (99.9 %), N m", lambda r: "{:.1f} / {:.1f} / {:.1f}".format(*stage_torque(r)))
+        ref_col = next((c for c in cols if c[0] == ref), None)
+        if ref_col:
+            # the FFB_LEVEL (physical/ffb.rs, 1.15, already in the trace's column) that would match the reference per figure
+            line_("physical / reference torque (rms, corners, peak); level that matches = 1.15 / that",
+                  lambda r: "" if r is rows[ref_col] else "{:.2f} / {:.2f} / {:.2f}; {:.2f} / {:.2f} / {:.2f}".format(
+                      *[a / b for a, b in zip(stage_torque(r), stage_torque(rows[ref_col]))],
+                      *[1.15 * b / a for a, b in zip(stage_torque(r), stage_torque(rows[ref_col]))]))
         line_("R2 torque on the front axle's Fy / Fy/Fz / Fy, Fz", lambda r: f"{r[0]['r2_fy']:.2f} / {r[0]['r2_util']:.2f} / {r[0]['r2_fy_fz']:.2f}")
         for k in ("all", "corner_on", "corner_off"):
             line_(f"parts' share of the variance, {k}: align / lateral / longitudinal / load",
@@ -411,7 +434,7 @@ def main():
     if a.stage and a.clarity:
         # the reference at the user's percentages for its car (the pack's), our Golf's own 280 / 140 / 280 (2026-12-19)
         ref = next(v for k, v in USER_PERCENT.items() if k.startswith(a.clarity))
-        return clarity_report(a.out, a.clarity, {a.clarity: ref, "Golf": (280, 140, 280), "Fiesta": USER_PERCENT["Ford_Fiesta"]})
+        return clarity_report(a.out, a.clarity, {a.clarity: ref, "Golf": (280, 140, 280), "Fiesta": USER_PERCENT["Ford_Fiesta"], "Porsche": USER_PERCENT["Porsche_911_SC_RS"]})
     if a.stage:
         return stage_report(a.out, {k: float(v) for k, v in (x.split("=") for x in a.sens.split(","))}, a.extra)
     files = glob.glob(os.path.join(a.out, "ffb", f"*-{a.surface}-*.csv"))
