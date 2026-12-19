@@ -30,6 +30,17 @@ fn finished() -> bool {
     return finish_kind() != 0u;
 }
 
+// Plain and flock cabin finishes can have a normal map with a gloss channel.
+// A carbon finish uses that slot for its weave and keeps its authored blur.
+fn cabin_surface() -> bool {
+    return finish_kind() == 1u || finish_kind() == 2u;
+}
+
+// Invert the converted material's Phong exponent (2 / roughness squared).
+fn finish_roughness() -> f32 {
+    return clamp(inverseSqrt(max(0.5 * mode.finish[2].x, 1.0)), 0.06, 1.0);
+}
+
 // An exterior finish, which takes the outside view's light; an interior one only the cabin's (`cabin_face`): its
 // outside copy (`e_internal`) has no cabin light, and the sky it mirrored there (a pillar's inside) was not seen.
 fn exterior_finish() -> bool {
@@ -70,7 +81,13 @@ fn finish_mirror(v: VertexOut, n: vec3<f32>, view: vec3<f32>, gloss: f32, open: 
         return vec4<f32>(0.0);
     }
     let r = reflect(-view, n);
-    let seen = paint_surroundings(r, mix(FINISH_BLUR.x, FINISH_BLUR.y, environment.w));
+    var level = mix(FINISH_BLUR.x, FINISH_BLUR.y, environment.w);
+    if (cabin_surface()) {
+        // Keep the material's characteristic blur and sharpen worn patches.
+        let rough = finish_roughness();
+        level = clamp(0.65 + 5.0 * rough - 1.15 * (gloss - (1.0 - rough)), 0.65, 5.5);
+    }
+    let seen = paint_surroundings(r, level);
     let grey = vec3<f32>(dot(seen, vec3<f32>(0.2126, 0.7152, 0.0722)));
     var mirror = mix(seen, grey, CABIN_NEUTRAL * environment.w) * environment.rgb;
     if (finish_kind() == 4u) {
