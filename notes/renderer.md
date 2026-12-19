@@ -2784,6 +2784,8 @@ cap at `MOST` (`mirrors::view`; 100 % is the size before). Without them, `--deta
   with the frame's sun cascades and exposure. They discard depth after the scene and skip precipitation, dust,
   spray and other particles. Only the glass's pipelines have `MIRRORS`. Enabling it in the shared shader cost
   1.1 ms a frame at 1440p (M-series).
+  Two 45-frame profiles per build at 1080p (45O Impreza 2000 cockpit, heavy rain, light fog, two mirrors every
+  frame, Cargo test profile) measured 0.47–0.48 ms for mirrors with particles and 0.38–0.41 ms without.
 - Cost over Off, Evo X R4 cockpit, min of 5 (2026-10-19): every frame +0.66-0.82 ms at 1080p, +0.71-0.75 at 1440p,
   +0.71-1.13 at 4K; every 2nd +0.29-0.45; every 3rd +0.18-0.34.
 - `--profile` times each layer (`mirror 1` to `4`; `windscreen reflection` until 2026-12-03). RX 9060 XT, 1080p ultra cockpits
