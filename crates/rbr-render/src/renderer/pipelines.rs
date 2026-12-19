@@ -391,7 +391,11 @@ impl Context {
             vertex: wgpu::VertexState {
                 module: &self.shader,
                 entry_point: Some(vertex),
-                compilation_options: Default::default(),
+                // The vertex stage unpacks the cabin's fitted bounce before interpolation.
+                compilation_options: wgpu::PipelineCompilationOptions {
+                    constants: &[("CABIN", f64::from(u8::from(key.lit != 0)))],
+                    ..Default::default()
+                },
                 buffers,
             },
             primitive: wgpu::PrimitiveState {
