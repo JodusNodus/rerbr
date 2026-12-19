@@ -598,6 +598,7 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
 - Install findings are dated data, not code: RSF install (2026-10-29, 525 stage folders) resolves LuppisV3 on 511
   stages (477 as the newest-file rule did, 33 where a newer `_default` won, 15 `_default`-only keeping their own
   notes, one stray file); the note-set rule itself is `codriver_packs::set_files`.
+- The launcher appends display options before the first `--live`. `rbr_recording::replay::DriveArgs` splits there for playback, the replay list and times, keeping the stepping process’s own `--live` in its command.
 - Replays (ours): every live start records one (`--save-replay <files>/replays/<nanoseconds>-<stage>.rrp`,
   full history kept; `viewer --replay FILE [ARGS...]` watches it again). The file holds the viewer arguments that
   drove and the stepping process's frame log (`rbr_recording::replay`); watching runs the drive's frames again

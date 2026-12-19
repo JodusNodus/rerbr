@@ -17,8 +17,12 @@ clone ([status.md](status.md), Decisions).
   crate `rbr-btb` so they can be dropped ([btb.md](btb.md)).
 - **Live play:** all of it together: pacing, HUD, sound, force feedback.
 
-No original code runs. It reads the game data and the retail exe's data sections at run time, never transcribed. It is
-not a port of the game: no 1.02 UI, menus or frontend, and a new renderer. NGP and force feedback are the user's code.
+No original code runs. The 1.02 data words are generated into `rbr_formats::exe_data`. The user interface,
+launcher and renderer are new. NGP and force feedback are the user's code.
+
+The goals below cover the NGP reference. The [physical car](physical-car.md) has its own validation and
+release milestones. It is available for preview through the experimental switch with `RBR_PHYSICAL=1`
+(`./dev run` sets that by default).
 
 ## Done means
 
@@ -34,7 +38,7 @@ timing). The only allowed differences are the documented classes, each with its 
 - heap addresses, compared as placement in an allocation log; the standalone's own allocator only counts them;
 - frame-loop words the game writes once per rendered frame outside the step (today car+0x670, `CCar::Vf28x`).
 
-The stale-stack words are one list, `crates/rbr-step/src/runner/compare.rs` (`STALE_CAR`/`STALE_WHEEL`). A word
+The stale-stack words are one list, `crates/rbr-physics/src/step/runner/compare.rs` (`STALE_CAR`/`STALE_WHEEL`). A word
 joins only with evidence that the original differs from its own recording, and
 differing ones are printed apart, never dropped. The gate matrix must cover every car and every surface class
 (gravel, tarmac, snow), plus damage and collisions, before the goal counts as reached.
@@ -45,7 +49,7 @@ differing ones are printed apart, never dropped. The gate matrix must cover ever
 | --- | --- | --- |
 | R | C++ reference exact on tanner-corolla, then frozen (2026-10-15) | rbr-recomp |
 | H | Hybrid step: every Rust port bound into the emulated step (retired 2026-11-16) | `rust_step.py` with all bindings |
-| B | Pure Rust step (`rbr-step/src/runner/`), no emulator | `rbr-standalone` against the recording each step |
+| B | Pure Rust step (`rbr-physics/src/step/runner/`), no emulator | `rbr-standalone` against the recording each step |
 | L | Load path: Rust builds the physics state from the retail files | `--boot` (byte-compared with the original's snap-0 while snapshots lasted) |
 | G | Gameplay loop in Rust (`crates/rbr-gameplay`) | control payload, stage and time card per step against recordings |
 | S | Standalone program, headless or live in the viewer | the gate matrix, in Rust only |
@@ -61,7 +65,7 @@ Current state: [status.md](status.md).
   7f changes nothing the original computes. The same holds for the car grids' face bytes 4-6.
 - The step's `operator new`/`delete` (0x70bec2, 0x70c260) are host stand-ins, not ports; the hybrid keeps the
   original allocator.
-- `rbr-step` may depend on `rbr-gameplay` (one time keeper: `rbr_gameplay::timing`).
+- `rbr_physics::step` uses the gameplay time keeper in `rbr_gameplay::timing`.
 - The game's app state (CApplication+0x728, the car's control gate) is driven by `Game` through
   `PhysicsStep::app_state`.
 - The C++ physics is frozen: no culprit fixes on new drives, no backports from Rust. Rust is checked against the
@@ -83,6 +87,8 @@ Current state: [status.md](status.md).
 | UI, menus, LocoMotion | Out of scope, except a new launcher (car, stage, weather, tyres, settings) that starts the Rust game. |
 
 ## Order
+
+Historical porting workflow, retained for context.
 
 The headline metric: how far `rbr-standalone` runs pure and equal to the recording on every drive, and its stop list
 (the first unbound or declining function per run). Empty everywhere, booted from the retail files, means done.
