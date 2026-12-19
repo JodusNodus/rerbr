@@ -246,7 +246,7 @@ impl Renderer {
             }
             // The large writes so far (the car's moving parts, the grass, the drops, the dials') in a submission of their
             // own: the sun's maps, the reflection cube and the mirrors read them before the scene. With them the
-            // particles' steps and the view's billboards, which the mirrors and the frame draw.
+            // particles' steps and the main view's billboards.
             let particles = self.particles.as_mut().map(|particles| {
                 let mut encoder = self.device.create_command_encoder(&Default::default());
                 let t = mark(&mut profiler, &mut encoder);
@@ -272,7 +272,7 @@ impl Renderer {
             let mut shadows = shadows.map(|thread| move || thread.join().expect("the shadow maps' thread"));
             if first {
                 self.update_reflection(&mut profiler);
-                self.draw_mirrors(&mut profiler, frame_view.views, view_projection, &mut shadows);
+                self.draw_mirrors(&mut profiler, frame_view.views, &mut shadows);
             }
             let stats = self.draw_frame(&mut scene_encoder, &mut profiler, drawn[0], drawn[1]);
             if self.motion.is_some() {
@@ -384,6 +384,7 @@ impl Renderer {
             cabin_depths,
             conditions,
             sunlit,
+            self.volumetrics.current(),
             |e, label, start| match start {
                 true => part = mark(&mut profiler, e),
                 false => span(&mut profiler, e, label, part),
@@ -565,7 +566,14 @@ impl Renderer {
         let (particles, lamps) = (self.particles.as_ref(), self.lamps_light());
         let reduced = self.particle_target.as_ref().is_some_and(|target| {
             let [scene, depth] = [scene, &self.depth_view];
-            target.draw((&self.queue, encoder), [scene, depth], &self.effects, particles, lamps, mist_laid)
+            target.draw(
+                (&self.queue, encoder),
+                [scene, depth],
+                (&self.effects, self.volumetrics.current()),
+                particles,
+                lamps,
+                mist_laid,
+            )
         });
         if !reduced {
             self.draw_effects(&mut crate::particle_target::effects_pass(encoder, scene, &self.depth_view));
@@ -576,7 +584,7 @@ impl Renderer {
     pub(super) fn draw_effects(&self, pass: &mut wgpu::RenderPass<'_>) {
         self.effects.draw_rain(pass);
         if let Some(particles) = &self.particles {
-            particles.draw_soft(pass, self.effects.group(), self.lamps_light());
+            particles.draw_soft(pass, self.effects.group(self.volumetrics.current()), self.lamps_light());
         }
     }
 
@@ -1008,14 +1016,14 @@ impl Renderer {
         // hold the up-irradiance; the haze scatters the horizon's light, so back to the horizon by `HORIZON`,
         // times the fog's `MIST_SKY` share, as the analytic fog's.
         let level = self.game_light().1;
-        let fog_volume = crate::height_fog::is_volume(&self.atmosphere);
-        let mist_sky = crate::air::MIST_SKY[usize::from(fog_volume)];
+        let fog_lighting = crate::height_fog::fog_lighting(&self.atmosphere);
+        let mist_sky = crate::air::MIST_SKY[usize::from(fog_lighting)];
         // Where the tables hold the day's sky the light pass samples the haze per froxel (`haze_table` in
         // `volume.wgsl`), with diffuse light from the whole sphere in fog. At night the
         // moonlit haze stays out (a night fog volume takes the clear branch's dim moonlit up-irradiance).
         let haze_table = f32::from(u8::from(!self.atmosphere.night && self.day_light().is_some()));
         let ambient = match self.day_light() {
-            Some(day) if fog_volume && !self.atmosphere.night => Vec3::from_slice(&day.mean_radiance[..3]),
+            Some(day) if fog_lighting && !self.atmosphere.night => Vec3::from_slice(&day.mean_radiance[..3]),
             Some(day) => Vec3::new(day.sky[0], day.sky[1], day.sky[2]) * level * crate::volumetrics::HORIZON * mist_sky,
             None if self.atmosphere.night => crate::atmosphere::NIGHT_ZENITH * self.atmosphere.night_level(),
             None => self.atmosphere.zenith() * self.game_light().1,

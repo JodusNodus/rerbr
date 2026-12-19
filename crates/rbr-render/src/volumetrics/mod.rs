@@ -53,8 +53,7 @@ pub(crate) struct Volume {
     grid: (u32, u32),
     low_detail: bool,
     lit: [wgpu::TextureView; 2],
-    /// The lit texture the last draw wrote (the soft particles sample it at their depth).
-    read: usize,
+    history: History,
     /// The sun's map and the clouds' shadow map the light pass reads (kept for the resize's rebind).
     sun_map: wgpu::TextureView,
     cloud_map: wgpu::TextureView,
@@ -71,9 +70,28 @@ pub(crate) struct Volume {
     sets: Option<[wgpu::BindGroup; 2]>,
     trail: DustTrail,
     dust_colour: [f32; 3],
-    frame: u32,
-    previous: Option<(Mat4, Vec3)>,
     last_update: Option<f32>,
+}
+
+type PreviousView = ([[f32; 4]; 4], Vec3);
+
+/// The dispatch and all its readers use the same slot, even after a cut or resize.
+#[derive(Default)]
+struct History {
+    frame: u32,
+    previous: Option<PreviousView>,
+}
+
+impl History {
+    fn current(&self) -> usize {
+        (self.frame.wrapping_sub(1) % 2) as usize
+    }
+
+    fn advance(&mut self, view_projection: Mat4, eye: Vec3) -> Option<PreviousView> {
+        self.frame = self.frame.wrapping_add(1);
+        // The shader projects world points into the previous view. Only the current view needs inversion.
+        self.previous.replace((view_projection.to_cols_array_2d(), eye))
+    }
 }
 
 impl Volume {
@@ -121,7 +139,7 @@ impl Volume {
             grid: grid::size(size, low_detail),
             low_detail,
             lit: [dummy_3d(device), dummy_3d(device)],
-            read: 0,
+            history: History::default(),
             sun_map: sun_map.clone(),
             cloud_map: cloud_map.clone(),
             sky: sky.sky_view.clone(),
@@ -135,17 +153,20 @@ impl Volume {
             sets: None,
             trail: DustTrail::new(),
             dust_colour: crate::particles::wheel_spray::NEUTRAL_DUST,
-            frame: 0,
-            previous: None,
             last_update: None,
         }
     }
 
-    /// The latest lit froxels for the composite's and the effects' bind groups: they march them front-to-back each
+    /// Both sets of lit froxels for the composite's and the effects' bind groups: they march them front-to-back each
     /// to its own pixel's depth. The first [`SLICES`] layers hold the air (rgb its in-scattering, linear, a the
     /// extinction), the next the dust's and the lamps' linear in-scattering (`volume_half` in `volume.wgsl`).
-    pub(crate) fn lit(&self) -> &wgpu::TextureView {
-        &self.lit[self.read]
+    pub(crate) fn lit(&self) -> &[wgpu::TextureView; 2] {
+        &self.lit
+    }
+
+    /// The slot written by the latest dispatch. All consumers select the matching prebuilt group.
+    pub(crate) fn current(&self) -> usize {
+        self.history.current()
     }
 
     /// The dust's colour (linear), from the stage's road ([`crate::particles::wheel_spray::dust::of_stage`]).
@@ -163,7 +184,7 @@ impl Volume {
 
     /// The history is stale (a cut, a teleport, a resize): the next frame takes no history.
     pub(crate) fn invalidate(&mut self) {
-        self.previous = None;
+        self.history.previous = None;
     }
 
     /// Remakes the grid for frames of `size` (the frame's render size). Called once the post pass exists (so the
@@ -187,7 +208,6 @@ impl Volume {
                 .create_view(&Default::default())
         };
         self.lit = [lit("volumetric fog"), lit("volumetric fog history")];
-        self.read = 0;
         // Set `k` writes `lit[k]` while reading `lit[1 - k]` as its history.
         let set = |k: usize| {
             bind_light(
@@ -208,7 +228,7 @@ impl Volume {
         };
         self.sets = Some([set(0), set(1)]);
         // The new textures hold no history yet.
-        self.previous = None;
+        self.history.previous = None;
     }
 
     /// Draws the volume for the main view's `view_projection` (unjittered) at `time` seconds: ages and bins the dust
@@ -229,12 +249,14 @@ impl Volume {
         let eye = crate::camera::eye(view_projection);
         queue.write_buffer(&self.tiles, 0, bytemuck::cast_slice(&self.trail.bin(eye, view_projection)));
         queue.write_buffer(&self.blobs, 0, bytemuck::cast_slice(&self.trail.attributes()));
-        let parity = (self.frame % 2) as usize;
-        let valid = self.previous.is_some();
-        let (previous, prev_eye) = self.previous.unwrap_or((view_projection, eye));
+        let frame = self.history.frame;
+        let previous = self.history.advance(view_projection, eye);
+        let parity = self.history.current();
+        let valid = previous.is_some();
+        let (previous_view_projection, prev_eye) = previous.unwrap_or((view_projection.to_cols_array_2d(), eye));
         let uniform = Uniform {
             inverse_view_projection: view_projection.inverse().to_cols_array_2d(),
-            previous_view_projection: previous.inverse().to_cols_array_2d(),
+            previous_view_projection,
             eye: eye.extend(0.0).to_array(),
             prev_eye: prev_eye.extend(0.0).to_array(),
             sun: params.sun_direction.extend(params.sun_strength).to_array(),
@@ -255,7 +277,7 @@ impl Volume {
             street_light: params.street_light,
             street: params.street,
             grid: [self.grid.0 as f32, self.grid.1 as f32, SLICES as f32, FAR],
-            slice: [grid::jitter(self.frame), f32::from(u8::from(valid)), self.frame as f32, 0.0],
+            slice: [grid::jitter(frame), f32::from(u8::from(valid)), frame as f32, 0.0],
         };
         queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform));
         {
@@ -266,9 +288,6 @@ impl Volume {
             let (x, y, z) = grid::dispatch(self.grid);
             pass.dispatch_workgroups(x, y, z);
         }
-        self.previous = Some((view_projection, eye));
-        self.read = parity;
-        self.frame = self.frame.wrapping_add(1);
     }
 }
 
@@ -400,4 +419,22 @@ struct Uniform {
     street: [[f32; 4]; 2 * crate::renderer::MAX_STREET],
     grid: [f32; 4],
     slice: [f32; 4],
+}
+
+#[test]
+fn history_projects_into_the_previous_view_and_alternates_slots() {
+    let eye = Vec3::new(10.0, 2.0, -3.0);
+    let view = crate::camera::FreeFly::looking_along(eye, Vec3::new(0.6, 0.2, 0.8)).view_projection(1.0, 16.0 / 9.0);
+    let ndc = Vec3::new(-0.2, 0.4, 0.01);
+    let world = view.inverse().project_point3(ndc);
+    let mut history = History::default();
+    assert!(history.advance(view, eye).is_none());
+    assert_eq!(history.current(), 0);
+    let (previous, previous_eye) = history.advance(Mat4::IDENTITY, Vec3::ZERO).unwrap();
+    assert_eq!(history.current(), 1);
+    assert_eq!(previous_eye, eye);
+    assert!((Mat4::from_cols_array_2d(&previous).project_point3(world) - ndc).length() < 1e-4);
+    history.previous = None;
+    assert!(history.advance(view, eye).is_none());
+    assert_eq!(history.current(), 0);
 }

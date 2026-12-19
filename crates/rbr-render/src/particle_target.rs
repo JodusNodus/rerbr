@@ -27,7 +27,7 @@ pub(crate) struct ParticleTarget {
     colour: wgpu::TextureView,
     depth: wgpu::TextureView,
     /// The effects' bind group over the reduced depth (`Effects::reduced_group`).
-    effects: wgpu::BindGroup,
+    effects: [wgpu::BindGroup; 2],
     group: wgpu::BindGroup,
     /// The full-size depth alone, for the pass that writes the reduced one.
     full: wgpu::BindGroup,
@@ -72,7 +72,7 @@ impl ParticleTarget {
         device: &wgpu::Device,
         size: (u32, u32),
         depth: &wgpu::TextureView,
-        effects: impl FnOnce(&wgpu::TextureView) -> wgpu::BindGroup,
+        effects: impl FnOnce(&wgpu::TextureView) -> [wgpu::BindGroup; 2],
     ) -> Option<ParticleTarget> {
         let half = reduced(size)?;
         let texture = |label, format, usage| {
@@ -176,7 +176,7 @@ impl ParticleTarget {
         &self,
         (queue, encoder): (&wgpu::Queue, &mut wgpu::CommandEncoder),
         [scene, depth]: [&wgpu::TextureView; 2],
-        effects: &Effects,
+        (effects, volume_slot): (&Effects, usize),
         particles: Option<&Pass>,
         lamps: bool,
         mist_laid: bool,
@@ -192,7 +192,7 @@ impl ParticleTarget {
             effects.write_reduced(queue, self.half());
             self.reduce_depth(encoder);
             if mist {
-                self.fill(encoder, |pass| effects.draw_mist(pass, true, &self.effects));
+                self.fill(encoder, |pass| effects.draw_mist(pass, true, &self.effects[0]));
                 self.lay(encoder, scene);
             }
         }
@@ -200,7 +200,7 @@ impl ParticleTarget {
         effects.draw_drops(&mut pass);
         drop(pass);
         if let Some(particles) = billboards {
-            self.fill(encoder, |pass| particles.draw_soft_reduced(pass, &self.effects, lamps));
+            self.fill(encoder, |pass| particles.draw_soft_reduced(pass, &self.effects[volume_slot], lamps));
             self.lay(encoder, scene);
         }
         true
@@ -211,7 +211,7 @@ impl ParticleTarget {
     pub(crate) fn draw_mist(&self, (queue, encoder): (&wgpu::Queue, &mut wgpu::CommandEncoder), effects: &Effects) {
         effects.write_reduced(queue, self.half());
         self.reduce_depth(encoder);
-        self.fill(encoder, |pass| effects.draw_mist(pass, true, &self.effects));
+        self.fill(encoder, |pass| effects.draw_mist(pass, true, &self.effects[0]));
     }
 
     /// The reduced depth and the layer's colour, for the resolve's bind group (`fs_taa_mist`).
