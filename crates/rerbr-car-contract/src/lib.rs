@@ -7,6 +7,7 @@
 
 pub mod control;
 pub mod pose;
+pub mod road;
 pub mod traits;
 
 pub use control::CarControl;
