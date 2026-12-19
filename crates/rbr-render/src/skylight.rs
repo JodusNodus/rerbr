@@ -142,7 +142,7 @@ const DAY_SIZE: u64 = 3 * 16;
 pub(crate) struct DayLight {
     pub sun: [f32; 4],
     pub sky: [f32; 4],
-    pub horizon: [f32; 4],
+    pub mean_radiance: [f32; 4],
 }
 
 impl DayLight {
@@ -555,7 +555,7 @@ impl SkyLight {
             self.day.set(Some(DayLight {
                 sun: v[..4].try_into().unwrap(),
                 sky: v[4..8].try_into().unwrap(),
-                horizon: v[8..].try_into().unwrap(),
+                mean_radiance: v[8..].try_into().unwrap(),
             }));
         }
         self.day.get()

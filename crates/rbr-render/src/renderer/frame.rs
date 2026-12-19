@@ -1011,13 +1011,11 @@ impl Renderer {
         let fog_volume = crate::height_fog::is_volume(&self.atmosphere);
         let mist_sky = crate::air::MIST_SKY[usize::from(fog_volume)];
         // Where the tables hold the day's sky the light pass samples the haze per froxel (`haze_table` in
-        // `volume.wgsl`), and the fitted ambient below is only the fallback for the first frames. At night the
+        // `volume.wgsl`), with diffuse light from the whole sphere in fog. At night the
         // moonlit haze stays out (a night fog volume takes the clear branch's dim moonlit up-irradiance).
         let haze_table = f32::from(u8::from(!self.atmosphere.night && self.day_light().is_some()));
         let ambient = match self.day_light() {
-            Some(day) if fog_volume && !self.atmosphere.night => {
-                Vec3::new(day.horizon[0], day.horizon[1], day.horizon[2]) * level * mist_sky
-            }
+            Some(day) if fog_volume && !self.atmosphere.night => Vec3::from_slice(&day.mean_radiance[..3]),
             Some(day) => Vec3::new(day.sky[0], day.sky[1], day.sky[2]) * level * crate::volumetrics::HORIZON * mist_sky,
             None if self.atmosphere.night => crate::atmosphere::NIGHT_ZENITH * self.atmosphere.night_level(),
             None => self.atmosphere.zenith() * self.game_light().1,

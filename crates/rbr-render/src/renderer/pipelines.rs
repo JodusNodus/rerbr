@@ -21,6 +21,7 @@ pub(crate) const SHADER: &str = concat!(
     include_str!("../cabin.wgsl"),
     include_str!("../finish.wgsl"),
     include_str!("../sky_lut.wgsl"),
+    include_str!("../fog_light.wgsl"),
     include_str!("../mirrors.wgsl"),
     include_str!("../sun_mask.wgsl"),
     include_str!("../gtao.wgsl"),

@@ -27,7 +27,8 @@ use glam::{Mat4, Vec3};
 use grid::{FAR, SLICES};
 
 /// The volume's shader: the light (`cs_light`) and the integration (`cs_integrate`) passes.
-pub(crate) const SHADER: &str = concat!(include_str!("volume.wgsl"), include_str!("../lamps.wgsl"));
+pub(crate) const SHADER: &str =
+    concat!(include_str!("volume.wgsl"), include_str!("../fog_light.wgsl"), include_str!("../lamps.wgsl"));
 /// How many dust blobs the trail holds at most ([`DustTrail`]): a few thousand, in one storage buffer.
 pub(crate) const MAX_BLOBS: usize = 2048;
 /// The screen tiles the light pass reads dust through: 16 by 9, each holding this many blob indices at most.
@@ -36,12 +37,7 @@ pub(crate) const TILE_BLOBS: usize = 8;
 /// The dust's peak extinction, per metre, at a fresh blob's centre (ours, by eye against the road's dust colour;
 /// not measured: no GPU capture exists yet).
 pub(crate) const DUST_EXTINCTION: f32 = 0.08;
-/// The horizon's share of the tables' up-irradiance: the tables hold the sky overhead, the haze scatters the
-/// horizon's light, dimmer once the sun is low. Fitted against the rendered fog (the LUT's horizon texel reads
-/// higher, but the ray's downward half sees darker ground); heavy snow fogs stay darker than they should until
-/// the LUT is sampled per froxel. Under a fog volume the veil takes the horizon's haze itself (read back from
-/// the sky's tables in `SkyLight::day`), not this step-down. Where the tables hold the day's sky the light pass
-/// samples the shown table along each froxel's ray instead (`haze_table` in `volume.wgsl`).
+/// Fitted share of up-irradiance for the fallback horizon at night.
 pub(crate) const HORIZON: f32 = 0.03;
 /// The trail's wind, metres a second, and its settling (ours: a simple constant wind plus a slight settling, as the
 /// brief asks; no terrain following yet, that is step 4).
@@ -335,14 +331,8 @@ fn bind_light(
 pub(crate) struct Params {
     pub sun_direction: Vec3,
     pub sun_strength: f32,
-    /// The haze's light (linear) which the air and the dust scatter: the horizon's, not the zenith's. The sky's
-    /// tables hold the up-irradiance ([`Renderer::day_light`](crate::renderer::Renderer::day_light)), which
-    /// overstates the horizon fourfold once the sun is low, so this scales them to the horizon by [`HORIZON`]
-    /// (fitted). Where the tables hold the day's sky the light pass samples them per froxel instead
-    /// (`haze_table` in `volume.wgsl`), and `haze_table` (below) carries whether it does. Times
-    /// the fog's [`MIST_SKY`](crate::air) share (1 under a fog volume, 0.55 under a clear sky), as the
-    /// analytic fog's (`height_fog_light`'s `sky`). The game's fog colour will not do: a stale daytime value
-    /// after dark, and twice the tables' by day. The night sky's own after dark.
+    /// Mean incident radiance in daytime fog, or the fallback horizon light times the mist's share
+    /// at night and before the tables are ready. Clear daytime air uses the aerial table.
     pub ambient: Vec3,
     /// Whether the light pass samples the sky's tables per froxel (1) or scatters the fitted [`Params::ambient`]
     /// (0: where the tables hold no day sky, the first frames and at night).
