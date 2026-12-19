@@ -43,7 +43,7 @@ fn lamp_sum(world: vec3<f32>, n: vec3<f32>, two_sided: bool) -> vec3<f32> {
     if (!near) {
         return vec3<f32>(0.0);
     }
-    var sum = lamp_ground(world, n, two_sided);
+    var sum = lamp_ground(world, n, two_sided, 1.0);
     var rear = vec3<f32>(0.0);
     var shadow = -1.0;
     for (var i = 0; i < 8; i++) {
@@ -82,7 +82,7 @@ fn lamp_sum(world: vec3<f32>, n: vec3<f32>, two_sided: bool) -> vec3<f32> {
 // units as `lamp_sum`'s. Against the ground summed cell by cell the patches give 0.3 to 1.3 of its light about the beam
 // (`the_patches_give_what_the_lit_ground_would`); a white vertical face 2 m beside the dipped beam's hot spot takes
 // 0.05 lux, 0.1 to 0.3 lux being the moon's (`a_white_face_beside_the_hot_spot_takes_what_the_model_says`).
-fn lamp_ground(world: vec3<f32>, n: vec3<f32>, two_sided: bool) -> vec3<f32> {
+fn lamp_ground(world: vec3<f32>, n: vec3<f32>, two_sided: bool, rear_scale: f32) -> vec3<f32> {
     if (!LAMP_BOUNCE || frame.bounce[10].w == 0.0) {
         return vec3<f32>(0.0);
     }
@@ -112,7 +112,9 @@ fn lamp_ground(world: vec3<f32>, n: vec3<f32>, two_sided: bool) -> vec3<f32> {
         let turned = 1.0 - smoothstep(0.0, 0.1, toward);
         let facing = mix(smoothstep(-0.3, 0.2, toward), 1.0, near);
         let ground = select(0.5 * (1.0 - dot(n, up)) * mix(facing, footprint, turned), 0.5, two_sided);
-        sum += frame.bounce[2 * k + 1].rgb * (mix(point, ground, near) / (SKY_PI * d2 + spot.w));
+        // Four headlight bands followed by the single rear patch (lamp_bounce.rs).
+        let gain = select(1.0, rear_scale, k == 4);
+        sum += frame.bounce[2 * k + 1].rgb * gain * (mix(point, ground, near) / (SKY_PI * d2 + spot.w));
     }
     return sum;
 }
