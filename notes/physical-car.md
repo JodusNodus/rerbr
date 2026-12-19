@@ -241,7 +241,7 @@ the same file (nothing is special-cased). The field's times are the pace model's
 `--physics physical --live` takes `--saves`/`--profile`, `--replay-out` and `--replay` (not the headless autopilot's
 saves, `--frames-out`, championships). The launcher's `keeps_records()` is gone: a physical
 drive writes `--save-replay`, `--saves`, `--best-ghost`/`--save-ghost` and logs its time as any physics, under
-`PhysicsId::current("physical")` (0.1.10 since the coupled driveline and chassis integration changes below, 0.1.9 the wheel, driveline and collision fixes; 0.1.8 the road roughness removed (the car moves as at 0.1.6), 2026-12-19; 0.1.7 the road's roughness under the stage mesh; 0.1.6 the Golf's rally top mount, 2026-12-18; 0.1.5 the boot without NGP, the start at the stage's StartLocation, 2026-12-18; 0.1.4 the kinetic grip on hard surfaces; 0.1.3 the ground query's true tree bounds and edge rays and the wheel-load damage rules, 2026-12-18; 0.1.2 damage phases 2-3 and the prop manifold; its line `physical@0.1.0` holds records, times and ghosts, a replay runs only on
+`PhysicsId::current("physical")` (0.1.11 since the wheel spin reaction and brake wall frame fixes, 0.1.10 the coupled driveline and chassis integration changes below, 0.1.9 the wheel, driveline and collision fixes; 0.1.8 the road roughness removed (the car moves as at 0.1.6), 2026-12-19; 0.1.7 the road's roughness under the stage mesh; 0.1.6 the Golf's rally top mount, 2026-12-18; 0.1.5 the boot without NGP, the start at the stage's StartLocation, 2026-12-18; 0.1.4 the kinetic grip on hard surfaces; 0.1.3 the ground query's true tree bounds and edge rays and the wheel-load damage rules, 2026-12-18; 0.1.2 damage phases 2-3 and the prop manifold; its line `physical@0.1.0` holds records, times and ghosts, a replay runs only on
 its exact version). The frame digest of a physical drive is `Physical::digest` (NGP's parked car never changes). A replay
 rebuilds the car from the header's `--car-pack` or `--car-spec` and from its own `.rrp.setup` copy of the drive's setup file
 (any kind of file: `keep_setup` copies bytes; the loader `race::setup_root` reads it), runs the drive's frames and compares
@@ -1424,7 +1424,8 @@ The clutch input is the game's action as for NGP: unbound it rests at 0 (up), an
   past the finish) act on our car as on NGP's, after the body's step, at the centre of gravity: NGP's `step_car`
   raycasts from the car's position (x, y) and clamps the velocity along the wall's normal (`clamp_velocity_along`,
   `rigid_body::impulse::contact_impulse`), which `physics/walls.rs` calls (no port of ours), applied as
-  `CarPhysics::apply_impulse` (mass times the velocity change, at the centre of gravity: no torque). The clamp is a
+  `CarPhysics::apply_impulse`. The query and velocity use the whole car’s centre. The sprung mass times the velocity
+  change acts through the sprung centre so the clamp adds no torque (`the_wall_impulse_clamps_the_whole_centre_without_torque`). The clamp is a
   distance-keyed brake: with `n` = the signed distance minus `BrakeWallBuffer` (2 m), a car going `d` m/s into the wall
   loses all of `d` within 0.01 m of the buffer, else `d²/(2n) · BrakeWallFactor (2) · dt` a step (a stop within `n / 2`).
   No value is ours: the segments, the buffer and the factor are the stage's and the physics definition's.
@@ -1433,7 +1434,8 @@ The clutch input is the game's action as for NGP: unbound it rests at 0 (up), an
   `CollisionView::brake_wall_hit` over `collision::wall::wall_read`, which `wall_raycast` shares: no write (NGP's raycast
   clears the latch; the query leaves it), NGP's own path unchanged (`gate.sh --quick`). A wall that only emits (index bit
   14) answers no hit in NGP: no impulse, no contact time, only the school's `wall_inside` / `wall_crossed` sample flags,
-  which `PhysicalStep` now fills. `crossed` is NGP's latch, set by NGP's car-edge crossing: ours never sets it.
+  which `PhysicalStep` now fills. `Walls::lane` tests spokes from the collision box centre to the hull vertices
+  (box corners without a hull), transforming both from the body origin. Its latch supplements NGP's `crossed`.
 - The wall contact time (`CCar` +0x9ec) is NGP's: steps a counting wall (index bit 15) holds the car deeper than half
   the strip, unchanged when no wall answers. Its stuck check (`CCar::Update9AF0`'s wall branch, `check_retire`) runs in
   `Game` for a physics whose sample carries `wall_contact` (`rbr_gameplay::stuck`, on the game's own `TimeKeeper`:
@@ -2291,6 +2293,11 @@ loaded), and the trace's CG is printed to 2 dp.
 
 ## Slice 2: diffs by kind (`physics/car-slice2-diffs`)
 
+- Physical 0.1.11 subtracts the change in each wheel’s spin angular momentum from the external angular impulse
+  on the car, on the ground and in flight. The wheel axes follow rack and suspension travel at both endpoints.
+  Body rotation transports their mean momentum at the opening angular velocity. Rolling resistance contributes
+  an external couple. Engine and gearbox rotation have no modelled axis. Golf tests in `wheel_momentum.rs`
+  compare braking, throttle and a steering step in flight against coasting.
 - Physical 0.1.10 uses the same normalised live shares for shaft speed and impulse in both directions. A lost
   axle reduces transferable crank torque capacity by its original share (model choice). A locked axle with
   one surviving shaft keeps its full share. The coupled tests in `driveline/state.rs` exercise brake reversal,
