@@ -1286,7 +1286,10 @@ fn test_enabled(want: &HashSet<String>, test: &str) -> bool {
 /// there (µs per call).
 fn bench_stage_world(runner: &Runner, start: [f32; 3]) -> (f64, Option<GroundHit>) {
     let world = StageWorld::new(runner);
-    let hit = world.ground([start[0], start[1], 5.0], [0.0, 0.0, -1.0], 10.0);
+    // The pad's mesh has an edge along x = 0, where a ray straight down can miss: the next one, 0.3 m over, finds the
+    // ground (and its soil depth, which a gravel pad's physical car needs to run the loose tyre).
+    let hit =
+        [0.0, 0.3].into_iter().find_map(|dx| world.ground([start[0] + dx, start[1], 5.0], [0.0, 0.0, -1.0], 10.0));
     let calls = 2000u32;
     let t0 = Instant::now();
     let mut acc = 0.0f32;
