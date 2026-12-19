@@ -195,3 +195,31 @@ fn step_cost() {
     }
     eprintln!("STEP COST {:.1} us", t.elapsed().as_secs_f64() * 1e6 / f64::from(n));
 }
+
+/// Average front load difference over the same 7 ms of roll, refining the outer step.
+#[test]
+fn wheel_loads_follow_body_roll_within_a_step() {
+    fn load_difference(parts: usize) -> f32 {
+        let mut car = golf();
+        rest(&mut car, 2.0);
+        let [x, y, z] = car.pose().to_world(car.sprung_cg());
+        for side in [-1.0, 1.0] {
+            car.apply_impulse([x + side, y, z], [0.0, 0.0, 150.0 * side]);
+        }
+        // Let the acceleration estimate absorb the impulse before comparing steps.
+        for _ in 0..16 {
+            car.step(DT / 8.0, &CarControl::default(), &mut FlatPlane);
+        }
+        let mut difference = 0.0;
+        for _ in 0..parts {
+            car.step(DT / parts as f32, &CarControl::default(), &mut FlatPlane);
+            let wheels = car.wheels();
+            difference += wheels[1].load - wheels[0].load;
+        }
+        difference / parts as f32
+    }
+    let coarse = load_difference(1);
+    let fine = load_difference(16);
+    assert!(fine > 1000.0, "roll excited only {fine} N");
+    assert!((coarse / fine - 1.0).abs() < 0.05, "front load difference {coarse} vs {fine} N");
+}

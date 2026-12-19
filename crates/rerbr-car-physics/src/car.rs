@@ -715,7 +715,7 @@ impl Car {
     }
 
     /// Steps the four hubs' travel over `dt` in [`HUB_SUBSTEPS`] substeps against the step's ground planes, the body
-    /// moving on its start velocity. A hub feels the element (spring, bump rubber, damper, droop strap and the bars),
+    /// moving on its start linear and angular velocities. A hub feels the element (spring, bump rubber, damper, droop strap and the bars),
     /// its weight and the body's acceleration at it (so a falling body leaves it weightless), and the tyre's vertical
     /// force on the deflection against the plane (a spring on the tyre's own curve and a damper, never pulling), each
     /// through the path's `J`, over the generalised mass `m_u |J|^2`. Returns the tyre's and the element's mean forces.
@@ -727,7 +727,10 @@ impl Car {
         let mut closing: [f32; 4] = std::array::from_fn(|i| self.wheels[i].closing);
         let omega = *r * self.ang_vel;
         for s in 0..HUB_SUBSTEPS {
-            let origin = self.pos_cg + self.vel_cg * (s as f32 * h);
+            let elapsed = s as f32 * h;
+            let origin = self.pos_cg + self.vel_cg * elapsed;
+            // Keep the plane gap and its rate on the same rigid motion through the substeps.
+            let rotation = if s == 0 { *r } else { Mat3::from_quat(Quat::from_scaled_axis(omega * elapsed)) * *r };
             let mut bars = [0.0f32; 4];
             for (axle, &rate) in self.anti_roll_bars.iter().enumerate() {
                 if rate > 0.0 {
@@ -740,8 +743,8 @@ impl Car {
                 let c = &self.corners[i];
                 let arg = self.kin_arg(i, rack, |j| q[j]);
                 let pose = c.kin.at(q[i], arg);
-                let centre = origin + *r * (pose.centre - self.cg_iso);
-                let j = *r * pose.j;
+                let centre = origin + rotation * (pose.centre - self.cg_iso);
+                let j = rotation * pose.j;
                 let arm = centre - origin;
                 let element = c.element_force(q[i], qd[i]) + bars[i];
                 let mut tyre = 0.0;
@@ -766,7 +769,7 @@ impl Car {
                             sums[i].pinch = sums[i].pinch.max(self.tyres[i].pinch(deflection, c.radius, brought));
                         }
                         // The tyre's force through the path: normal load times `(n + t) . J_c`.
-                        let turn = (*r * pose.spin_axis).cross(*r * pose.spin_rate);
+                        let turn = (rotation * pose.spin_axis).cross(rotation * pose.spin_rate);
                         let j_contact = j + turn.cross(-plane.normal * gap.clamp(0.5 * c.radius, c.radius));
                         let nj = plane.normal.dot(j);
                         push = tyre * (nj + self.wheels[i].traction.dot(j_contact)).max(0.5 * nj);

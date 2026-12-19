@@ -241,7 +241,7 @@ the same file (nothing is special-cased). The field's times are the pace model's
 `--physics physical --live` takes `--saves`/`--profile`, `--replay-out` and `--replay` (not the headless autopilot's
 saves, `--frames-out`, championships). The launcher's `keeps_records()` is gone: a physical
 drive writes `--save-replay`, `--saves`, `--best-ghost`/`--save-ghost` and logs its time as any physics, under
-`PhysicsId::current("physical")` (0.1.8 since the road roughness removed (the car moves as at 0.1.6), 2026-12-19; 0.1.7 the road's roughness under the stage mesh; 0.1.6 the Golf's rally top mount, 2026-12-18; 0.1.5 the boot without NGP, the start at the stage's StartLocation, 2026-12-18; 0.1.4 the kinetic grip on hard surfaces; 0.1.3 the ground query's true tree bounds and edge rays and the wheel-load damage rules, 2026-12-18; 0.1.2 damage phases 2-3 and the prop manifold; its line `physical@0.1.0` holds records, times and ghosts, a replay runs only on
+`PhysicsId::current("physical")` (0.1.9 since the wheel, driveline and collision fixes below; 0.1.8 the road roughness removed (the car moves as at 0.1.6), 2026-12-19; 0.1.7 the road's roughness under the stage mesh; 0.1.6 the Golf's rally top mount, 2026-12-18; 0.1.5 the boot without NGP, the start at the stage's StartLocation, 2026-12-18; 0.1.4 the kinetic grip on hard surfaces; 0.1.3 the ground query's true tree bounds and edge rays and the wheel-load damage rules, 2026-12-18; 0.1.2 damage phases 2-3 and the prop manifold; its line `physical@0.1.0` holds records, times and ghosts, a replay runs only on
 its exact version). The frame digest of a physical drive is `Physical::digest` (NGP's parked car never changes). A replay
 rebuilds the car from the header's `--car-pack` or `--car-spec` and from its own `.rrp.setup` copy of the drive's setup file
 (any kind of file: `keep_setup` copies bytes; the loader `race::setup_root` reads it), runs the drive's frames and compares
@@ -1691,7 +1691,7 @@ through the full travel (`notes/physical-car-validation.md`, R2).
   plane for the step) with the hub's velocity.
 - Integration: four substeps of semi-implicit Euler (`HUB_SUBSTEPS`, 1.75 ms at 7 ms; the Golf's hop is 19 Hz: 0.13 rad
   a substep, damper `c h / m_u` 0.2) on the four hubs together (the bars and the twist beam read the partner's `q`),
-  the body moving on its start velocity; the external step stays 7 ms. W1 at the game's 7 ms is 1.5 % off the 2 ms run in frequency. The step's numerical damping of the heave
+  the body moving on its start linear and angular velocities; the external step stays 7 ms. W1 at the game's 7 ms is 1.5 % off the 2 ms run in frequency. The step's numerical damping of the heave
   mode, ζ 0.02 at 7 ms (first order in the step, 0.006 at 1.75 ms), is the body-hub staggering, not the substeps
   (`notes/physical-car-validation.md` finding 1).
 - The body: the sprung mass (the spec's less the hubs) with its CG and inertia less the hubs' (hubs at the init wheel
@@ -1700,10 +1700,13 @@ through the full travel (`notes/physical-car-validation.md`, R2).
   a hub in the air passes its element force along the body's up) and the tyre's in-plane forces whole, less the hub's
   share of the horizontal acceleration (`-m_u a_h` at the hub, the last step's `a`: the hubs ride the body, so braking
   and coast-down see the whole car's mass; a one-step lag with gain `sum m_u / m_sprung` = 0.17, convergent).
-  `BodyRead.mass`, `inertia` and `apply_impulse` are the sprung body's (an impact's share for the hubs reaches them
-  through the carry term a step later); `body().cg` is the whole car's (the spec's; the closeness tests read the car's
-  CG), so the contacts' solver takes its levers about a point a few cm under the one the body turns about
-  (`Car::sprung_cg`): a small error in the impulse's split between spin and travel, not fixed.
+  `collision_body()` gives the solver the sprung mass, CG and inertia used by `apply_impulse` and `displace`.
+  The inertia subtracts the hubs and the sprung mass’s parallel-axis term. `body().cg` keeps the spec CG for timing
+  and comparisons (`tests/slice1.rs`, `validation_static.rs`).
+- Golf roll impulse, front load difference averaged over 7 ms against 16 finer steps, fixed vs moving orientation
+  in the hub substeps: 3045 vs 3756 N (19% low) and 3670 vs 3755 N (2.3% low, `tests/validation_wheel.rs`).
+- Airborne tyres release the patch and keep exchanging heat with air and rim. In `tests/airborne_thermal.rs` the
+  front skin cools 54.2 to 53.3 °C in 0.609 s with no road heat.
 - The tyre model gets `N_t` (the hub's tyre force, mean of the substeps); `WheelRead.load` is `N_t`, so the loads sum
   to the whole weight. A hub with no state (after `place`) is put at the geometric travel under the ground at its first
   step (the old solve, once, at the tyre's deflection under the corner's load plus the hub's weight) so a placement
@@ -2291,6 +2294,12 @@ waiting on its decision. The linearised ratio adds about +3 mm (the true ratio f
 loaded), and the trace's CG is printed to 2 dp.
 
 ## Slice 2: diffs by kind (`physics/car-slice2-diffs`)
+
+- Physical 0.1.9: clutch, shift blip and gearbox input use wheel speeds weighted by live torque shares. The clutch
+  response uses squared shares over free wheel inertias, divided by the live share total (`driveline/state.rs` tests).
+  An axle lost to damage still loses its torque share. The centre coupling, gearbox output inertia and diff speed
+  maps use connected wheels only (`tests/damage_effects.rs`, airborne locked centre and front).
+
 
 The driveline now honours each diff's kind from the core (`DiffKind`, with the mapped lock's throttle,
 brake and speed curves added to the core and claimed in `rbr-ngp-car` from the tarmac default setup's
