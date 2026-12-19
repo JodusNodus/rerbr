@@ -757,8 +757,8 @@ Progress, timing and the race flow come from the 1.02 loop as for NGP (`CarState
   (`rbr_gameplay::ffb::magnitude`), smoothing, the model's linearity (the tyres switch: 100 %), per-surface and
   per-car sensitivity (`rbr_input::ffb::reshape` from the sensitivity the boot started with, on the surface the
   parked NGP car reports, as for NGP), a change from the pause menu, the racing gate and the pause. The menu's FORCE
-  reaches `Live::set_ffb_model`: its surface bit turns the texture on and off, its tyres bit changes only the
-  linearity (our force is always the tyres'). Test: `live::tests::the_physical_car_s_force_takes_the_wheel_settings_and_the_road_texture`
+  reaches `Live::set_ffb_model`: its surface bit adds no synthetic texture for this car (the road's roughness is in the
+  tyres' force), its tyres bit changes only the linearity (our force is always the tyres'). Test: `live::tests::the_physical_car_s_force_takes_the_wheel_settings_and_has_the_road_in_the_tyres`
   (RSF 101); the sensitivity and linearity are `rbr_input::ffb`'s own tests (the curve is NGP's).
   Gaps left: the steering-load histogram (`[ffb_load]`, the controls page's "maxed out" help) is keyed by car, not
   by physics, so a car's physical drives add to its NGP ones; with the scale below they are alike, and the help
