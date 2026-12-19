@@ -10,7 +10,8 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
 - **Physics:** the default NGP 7.4.778 profile runs the [Rust step](../crates/rbr-physics/src/step) against recorded
   drives. `crates/rbr-physics/ports.csv` lists the ports. `scripts/physics-burndown.py` measures remaining memory access.
 - **Physical car:** `RBR_PHYSICAL=1` makes the launcher's experimental switch select [our car](physical-car.md)
-  for pack and spec cars. Otherwise it selects the NGP-based `experimental` profile.
+  for pack and spec cars. Otherwise it selects the NGP-based `experimental` profile. (`./dev run` defaults
+  `RBR_PHYSICAL=1`.)
 - **Load path:** 1.02 data words are built in (`rbr_formats::exe_data`). NGP reads `physics.rbz` and tables from the
   verified NGP 7.4.778 DLL. `rbr-standalone --boot` requires `--ngp-physics` except with `--physics physical`.
 - **Gameplay loop:** done on the recorded drives (control payload, stage states, timing, time card), plus the
@@ -118,14 +119,15 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
    every car and surface class, with damage and collisions.
 3. Community stages and cars: the FMOD leftovers, encrypted stages.
 4. Presentation leftovers: door detach, windscreen cracks, game captures to compare.
-5. Image retirement, then the simplification pass (decision 2026-12-15; it also takes the `Mem` type out of the
-   ports' signatures, the step's last view being the read-only `ConstBlocks`, and `Regs`, the frame placement and
-   the binding-run counting out of the runner).
+5. Image retirement, then the simplification pass (decision 2026-12-15; stopped after the runner's host-call
+   deletion, decision 2026-12-16 below). It was to take the `Mem` type out of the ports' signatures, the step's
+   last view being the read-only `ConstBlocks`; the bulk `Mem` signatures stay (2026-12-16 decision below).
    - The step: S7a, S7b-1 (state words), S7b-2 (boot-constant blocks), S7b-3 (scratch as values) and S7c (the step
      touches no mutable image: after the handover its image is the read-only `ConstBlocks`) done.
    - The boot (plan of 2026-12-16; each slice proven by `same-boot`, every `Typed` section over a boot matrix, and
      the gate): done (S1–S6, S5b, S8, C0–C8, T1, T2, R1, R2; batch 29 at 994e24e15: poison suite, full gate,
-     `rust-check --batch`, `same-build 99e5955e4` PASS). Image retirement is done; the simplification pass is next.
+     `rust-check --batch`, `same-build 99e5955e4` PASS). Image retirement is done; the simplification pass
+     stopped after the runner's host-call deletion (2026-12-16 decision below), so nothing here is next work.
      - C1: the step's definitions decoded. C2: NGP's `car_init` mutates a definitions-only image (`Defs::build_image`),
        takes the tyre copies as values and writes no `.data` word. C3: setups and options decoded. C4: the definition
        walk in its own records (no `Mem`). C5: the car spec is the walk's input for every car, retail slots imported

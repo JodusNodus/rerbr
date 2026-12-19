@@ -88,11 +88,14 @@ RallySimFans install (`RBR_RSF`), failing on a file whose hash differs (a car pa
 viewer, which starts the physics process. `cargo build --workspace` builds every tool as well. Each program has `--help`.
 
 Run `./dev` for the command list. Use `./dev test physics` for the physics crate, `./dev check` for the Rust
-checks and `./dev gate` for the recording comparisons.
+checks and `./dev gate --quick` for the recording comparisons while working on a branch (plain `./dev gate` is
+the full gate). On Windows `./dev` adds no `sdl-static` feature: build and test with cargo and
+`--features rbr-input/sdl-static`, as in Set up above.
 
 `./dev run` (`scripts/launcher.sh`) builds them and starts the launcher with the overrides below, taken from the main checkout's
-`original/` folder where it has them. Without overrides the launcher reads the sources chosen on its Settings
-page.
+`original/` folder where it has them. It also defaults `RBR_PHYSICAL=1` and `RERBR_OUR_SOUNDS=1`: the Experimental
+switch then drives the physical car (`RBR_PHYSICAL=0` for the experimental profile over NGP), and our sound set
+plays over the install's effects. Without overrides the launcher reads the sources chosen on its Settings page.
 
 | Override | Replaces |
 | --- | --- |
