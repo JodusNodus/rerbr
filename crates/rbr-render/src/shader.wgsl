@@ -337,7 +337,7 @@ struct Probes {
 // The car's shadow (x) and contact (y) on the ground about it (`renderer::car_ground`, `car_ground_at`).
 @group(0) @binding(24) var car_ground: texture_2d<f32>;
 // The cabin's window light that is the same for every face (`renderer::cabin_lights`, `fs_cabin_lights`): texel 0
-// the light overhead, texel 1 the shared window light, texel 2 the world-space gradient between windows.
+// the light overhead, texel 1 the window light the cabin sees out by.
 @group(0) @binding(25) var cabin_lights: texture_2d<f32>;
 @group(1) @binding(0) var texture0: texture_2d<f32>;
 @group(1) @binding(1) var texture1: texture_2d<f32>;

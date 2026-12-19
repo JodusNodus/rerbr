@@ -190,9 +190,7 @@ fn cabin_day_lit(colour: vec3<f32>, v: VertexOut, n: vec3<f32>, view: vec3<f32>,
         let grazing = 1.0 - clamp(dot(view, n), 0.0, 1.0);
         let lobe = smoothstep(0.68 - roughness, 1.0, dot(r, dir));
         let dark = 1.0 - smoothstep(0.10, 0.40, dot(albedo, vec3<f32>(0.2126, 0.7152, 0.0722)));
-        // Cloth picks up broad light from the lit side. Satin follows the reflected view more closely.
-        let response = mix(r, n, roughness * roughness);
-        let soft = smoothstep(0.0, 0.18, sky) * dark * (1.0 + dot(response, cabin_gradient()));
+        let soft = smoothstep(0.0, 0.18, sky) * dark;
         let shade = 1.0 - clamp(v.bounce_sun.z, 0.0, 1.0);
         if (finish_kind() == 2u) {
             let fibre_edge = grazing * grazing * (0.25 + 0.75 * facing);
@@ -300,10 +298,14 @@ fn cabin_irradiance(v: VertexOut, n: vec3<f32>, ndl: f32, shadowed: f32, under_c
     let hue = select(vec3<f32>(1.0), v.bounce_sky / max(luma, 1e-6), luma > 1e-6);
     let seen_out = textureLoad(cabin_lights, vec2<i32>(1, 0), 0).rgb;
     let sun = v.sky.x * frame.cabin.x * shade.z * cloud;
-    // Only diffuse sky bounce needs a direction here. Direct window light already samples the surroundings.
-    let fill = 1.0 + 0.65 * dot(n, cabin_gradient());
-    let baked = sky_through * seen_out * fill * shade.y * v.bounce_sky + sun_through * sun * hue;
-    var e = sky_through * window * contact + baked * mix(1.0, contact, CABIN_NEAR_BOUNCE) + sun_through * ndl;
+    let baked = sky_through * seen_out * shade.y * v.bounce_sky + sun_through * sun * hue;
+    // Compress the daylight range inside the car. Lift indirect light in deep shade, tapering
+    // towards open sky. Keep black at zero and the direct sun, headlights and dial emission separate.
+    let indirect = sky_through * window * contact + baked * mix(1.0, contact, CABIN_NEAR_BOUNCE);
+    let weights = vec3<f32>(0.2126, 0.7152, 0.0722);
+    let share = dot(indirect, weights) / max(dot(frame.day_sky.rgb, weights), 1e-5);
+    let gain = 1.0 + 2.6 / (1.0 + 6.0 * share);
+    var e = indirect * gain + sun_through * ndl;
     let level = select(frame.dusk.w, 1.0, frame.night.x != 0.0);
     if (level > 0.0) {
         // Only the road ahead gets the cabin's headlight boost. The small red
@@ -500,34 +502,11 @@ fn cabin_texel(texel: vec3<f32>) -> vec3<f32> {
     return mix(texel, vec3<f32>(dot(texel, vec3<f32>(0.299, 0.587, 0.114))), grey);
 }
 
-// A broad contrast signal for indirect light and sheen. Opposite windows cancel in even light.
-fn cabin_gradient() -> vec3<f32> {
-    if (CABIN_LOW) {
-        return vec3<f32>(0.0);
-    }
-    return textureLoad(cabin_lights, vec2<i32>(2, 0), 0).xyz;
-}
-
-fn window_luma(axis: vec3<f32>, cells: ProbeCells) -> f32 {
-    let dir = normalize(axis + 0.28 * frame.car_body[1].xyz);
-    return dot(cabin_outside(dir, 4.5, cells), vec3<f32>(0.2126, 0.7152, 0.0722));
-}
-
-// Overhead, shared window light and the contrast across the car, once per view.
+// `cabin_lights`' texels (`renderer::cabin_lights`), drawn once a view that draws the cabin: the light overhead and the
+// window light the cabin sees out by, the same for every face; each was taken per pixel, with 4 probes a lookup.
 @fragment
 fn fs_cabin_lights(v: CarGroundOut) -> @location(0) vec4<f32> {
     let cells = car_cells();
-    if (v.position.x >= 2.0) {
-        let x = frame.car_body[0].xyz;
-        let z = frame.car_body[2].xyz;
-        let a = window_luma(x, cells);
-        let b = window_luma(-x, cells);
-        let c = window_luma(z, cells);
-        let d = window_luma(-z, cells);
-        // Divide by total light so a single bright opening cannot more than double the sheen.
-        let gradient = ((a - b) * x + (c - d) * z) / max(a + b + c + d, 1e-4);
-        return vec4<f32>(gradient, 0.0);
-    }
     let overhead = cabin_outside(vec3<f32>(0.0, 1.0, 0.0), CABIN_LEVELS.x, cells);
     if (v.position.x < 1.0) {
         return vec4<f32>(overhead, 1.0);
