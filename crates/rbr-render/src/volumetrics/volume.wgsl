@@ -33,7 +33,7 @@ struct VolumeUniform {
     sun: vec4<f32>,
     // The sky's light, which the air and the dust scatter (`Params::ambient`).
     haze: vec4<f32>,
-    // The height fog (`height_fog::uniform`): base density per metre, scale height, base height, unused.
+    // The height fog (`height_fog::uniform`): base density per metre, scale height, base height, relative density at the eye.
     fog: vec4<f32>,
     dust_colour: vec4<f32>,
     // The aerial table's own air (`skylight::air_extinction`): the layers' extinctions per km and their scale heights, km.
@@ -358,7 +358,10 @@ fn cs_light(@builtin(global_invocation_id) id: vec3<u32>) {
     let base = select(haze_table(ray), haze_aerial(ray, max(depth, AERIAL_MIN)), v.mist_sky < 0.99);
     // The shares were set on the display colour (`display_gain` in `shader.wgsl`): the mist keeps the colour it showed.
     let share = mix(1.0, v.mist_sky, mist);
-    let table_sky = base * pow(share + lobe, 2.2);
+    var table_sky = base * pow(share + lobe, 2.2);
+    if (v.mist_sky == 1.0 && v.haze.w > 0.5) {
+        table_sky = fog_light(table_sky, v.haze.rgb, v.fog, -v.sun.y);
+    }
     let whole = v.haze.rgb / max(v.mist_sky, 1e-3);
     let air_sun = whole * lobe;
     let fitted_sky = air_sun + whole * share;

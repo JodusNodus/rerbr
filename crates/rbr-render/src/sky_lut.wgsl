@@ -11,6 +11,11 @@ struct SkyTables {
     sun: vec4<f32>,
     // `sh` of the sky above the horizon alone.
     sky_sh: array<vec4<f32>, 9>,
+    // Tail of SkyLight in skylight.wgsl.
+    balance: vec4<f32>,
+    day_sun: vec4<f32>,
+    day_sky: vec4<f32>,
+    day_mean: vec4<f32>,
 }
 
 @group(0) @binding(6) var sky_view_table: texture_2d<f32>;
@@ -173,7 +178,11 @@ fn height_fog_light(dir: vec3<f32>, sky: vec3<f32>) -> vec3<f32> {
         let up = select(smoothstep(-0.02, 0.03, frame.skylight.y), frame.moon_disc.w, moon_up());
         scatter = scatter + MIST_SUN * min(phase, 4.0) * up;
     }
-    return sky * display_gain(scatter);
+    let directional = sky * display_gain(scatter);
+    if (frame.skylight.w != 0.0 && frame.night.x == 0.0 && day_on()) {
+        return fog_light(directional, sky_tables.day_mean.rgb, frame.height_fog, -frame.sun.y);
+    }
+    return directional;
 }
 
 // The volume's range, metres: the post pass's apply holds the mist nearer than this, the shader past it

@@ -284,3 +284,26 @@ fn fog_lobe_probe() {
     }
     std::fs::write(path, out).unwrap();
 }
+
+/// Integrate the overcast sky independently of the shader's harmonic projection. Its radiance
+/// above the horizon is 3/7 (1 + 2 sin(elevation)) times the white ground's, below it the albedo
+/// times the same. The mean sine over the upper hemisphere is 1/2.
+#[test]
+#[ignore = "needs a GPU"]
+fn diffuse_fog_sees_the_overcast_sky_and_ground() {
+    let gpu = crate::renderer::request_gpu(&crate::renderer::instance(), None).expect("a GPU");
+    let sky = SkyLight::new(&gpu.device);
+    for share in [0.5, 1.0] {
+        let atmosphere =
+            Atmosphere { clouds: Some(Clouds::Heavy), ambient_share: Some(share), ..Atmosphere::default() };
+        let uniform = sky_uniform(&atmosphere).unwrap();
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        sky.update(&gpu.queue, &mut encoder, &uniform);
+        gpu.queue.submit([encoder.finish()]);
+        let day = sky.day(&gpu.device).unwrap();
+        let expected = 3.0 / 7.0 + uniform.ground[0] * 0.5;
+        let ratio = luma(day.mean_radiance) * share / luma(day.sky);
+        // Nine harmonics approximate the upward cosine integral at the horizon.
+        assert!((ratio - expected).abs() < 0.01, "{ratio} vs {expected}");
+    }
+}
