@@ -24,6 +24,15 @@ static VERSIONS: &str = include_str!(concat!(env!("OUT_DIR"), "/builtin-cars.txt
 /// the car's own physics was tuned on (`scripts/build-golf-car.sh` forces the same). Without it, the nearest pack.
 const REFERENCE_PACKS: &[(&str, &str)] = &[("vw-golf-ii-gti-16v-gra", "VW Golf II GTI 16V GrpA")];
 
+/// The FMOD bank a built-in car without a bank of its own plays when the player has it installed (RSF's audio for
+/// its reference car, in `AudioFMOD/`), by car id. Without it the default engine bank plays.
+const REFERENCE_BANKS: &[(&str, &str)] = &[("vw-golf-ii-gti-16v-gra", "Golf_mk2_GrpA")];
+
+/// The name of the reference bank of the built-in car `id` ([`REFERENCE_BANKS`]).
+pub fn reference_bank(id: &str) -> Option<&'static str> {
+    REFERENCE_BANKS.iter().find(|(car_id, _)| *car_id == id).map(|(_, bank)| *bank)
+}
+
 /// The built-in cars with their versions, as `(id, version)`.
 pub fn embedded() -> Vec<(String, String)> {
     versions(VERSIONS)
