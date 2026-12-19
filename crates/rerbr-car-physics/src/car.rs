@@ -548,7 +548,7 @@ impl Car {
         self.driveline.top_gear()
     }
 
-    /// Assemble from built parts (see `build`); the car starts at rest at the origin, in gear neutral.
+    /// Assemble from built parts (see `build`); the car starts at rest above the z=0 plane in neutral.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn from_parts(
         spec_name: String,
@@ -626,6 +626,9 @@ impl Car {
             car.tyre_damping[i] =
                 2.0 * defaults::TYRE_DAMPING_RATIO * (k.max(0.0) * car.corners[i].unsprung_mass).sqrt();
         }
+        // Some callers settle directly on a flat plane without explicit placement. Putting the sprung
+        // centre at ground level would preload all four tyres beyond their suspension stops.
+        car.pos_cg.z = car.cg_iso.z + car.origin_height_at_init();
         car.drive_state.place(car.driveline.idle_rad_s);
         car.shape_iso = collision_box(&car.corners);
         car.aero = car.aero.with_body(2.0 * car.shape_iso.1.x, defaults::BODY_HEIGHT);

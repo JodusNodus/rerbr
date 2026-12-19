@@ -217,3 +217,15 @@ fn rolling_braking_transfers_weight_to_the_front() {
         assert!(expected > 500. && (actual - expected).abs() < 0.06 * expected);
     }
 }
+
+#[test]
+fn settling_a_fresh_car_does_not_launch_it_from_below_the_road() {
+    for dt in [DT, 1. / 720.] {
+        let mut car = golf();
+        let height = car.origin_height_at_init();
+        assert!((car.pose().position[2] - height).abs() < 1e-5);
+        car.settle(dt, &mut FlatPlane, 2.);
+        assert!(car.pose().speed() < 0.05);
+        assert!(car.wheels().iter().all(|w| w.on_ground));
+    }
+}
