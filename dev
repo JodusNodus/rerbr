@@ -6,9 +6,11 @@ usage() {
 Usage: ./dev COMMAND [ARGS...]
 
   run                  Build and start the development launcher
-  check [--batch]      Check changed crates and their dependents
+  check [--batch|--direct]
+                       Check changed crates and their dependents
   test [CRATE]         Run tests, e.g. ./dev test physics -- wheel
-  gate [--quick]       Compare physics with recorded drives
+  gate [--quick] [--perf BASE_BIN]
+                       Compare physics with recorded drives
   bench                Benchmark frame rate
   shots                Render reference shots (--list lists them)
   package              Build the player download in dist/
