@@ -48,6 +48,7 @@ use rbr_recording::pose::CarPose;
 use rbr_recording::{CONTROL_BYTES, HEADER_BYTES, STEP_SECONDS, WHEELS, WHEEL_BYTES};
 
 mod drive;
+mod hairpin;
 mod limit;
 pub mod pad;
 pub mod physical;
@@ -163,6 +164,8 @@ const REVERSE_MIN: u32 = 300;
 const REVERSE_MAX: u32 = 700;
 const AIMED: f32 = 0.3;
 const REVERSE: u32 = 0;
+/// The speed (m/s) under which the recovery selects reverse: it brakes to it first.
+const REVERSE_SHIFT: f32 = 0.5;
 /// An outside assistance holds the car until its spectators are done (`race_clock`'s timer at 4.5 s, and a step or two:
 /// a pulse at 4.48 s did nothing, one at 4.6 s took): gear pulses in that time do nothing (RSF stages 122 and 302 sat
 /// in neutral after one, then backed up without reverse). The controller waits on the brake until then and starts
@@ -241,6 +244,28 @@ const STATIC_HEAVY: [u32; 2] = [0, 3];
 /// look-ahead point, and the speed is held at `DODGE_TOP` m/s for one on the line (m).
 const CLEAR: f32 = 1.6;
 const SWING: f32 = 3.0;
+/// A hairpin the car cannot make (ours): at full lock under `WIDE_SPEED` m/s and over `WIDE_OFF` m from its line, the
+/// car's turning circle is bigger than the turn (RSF 504 at 3992 m, 615 at 2926 m: the cars crawled round on full lock
+/// at 4 m/s, 5-14 m wide, into the stage's edge, where the recovery below could not get them out). A driver stops
+/// and reverses with the wheel the other way, then drives on from the better angle (a three-point turn), while there
+/// is still room: the stuck recovery starts at once, once the car has `WIDE_FOR` s of it.
+const WIDE_OFF: f32 = 1.5;
+const WIDE_SPEED: f32 = 6.0;
+const WIDE_FOR: f32 = 0.1;
+/// Wheelspin (ours, our physical car): the driven wheels' rim speed over the car's by more than `SPIN_MARGIN` m/s, below
+/// `SPIN_TOP` m/s of the car, is spin. The throttle comes off in proportion (to `SPIN_FLOOR` of it at twice the
+/// margin over), the steering is held under `SPIN_LOCK` and upshifts wait: the Fiat 500 R3T dumped the clutch at the limiter on RSF 504, spun the fronts at
+/// 17 m/s against 1-3 m/s of car speed, shifted to seventh at 3 m/s and sat there for 20 s.
+const SPIN_MARGIN: f32 = 3.0;
+const SPIN_TOP: f32 = 10.0;
+const SPIN_FLOOR: f32 = 0.0;
+/// The lock held while the wheels spin: spinning fronts have no grip to steer with, and the Fiat went to full lock at
+/// 0.2 m/s and ended 2.5 m off the line against a prop.
+const SPIN_LOCK: f32 = 0.4;
+/// No progress (ours): the car that has made less than `NO_PROGRESS` m along the line in `NO_PROGRESS_FOR` s is stuck,
+/// whatever speed it has had: the stuck rule above needs `MOVING` once, and a car that never left the start did not.
+const NO_PROGRESS: f32 = 1.5;
+const NO_PROGRESS_FOR: f32 = 6.0;
 /// The tracking guard (ours): while driving, the target speed is capped where the car is further from its steered
 /// line than this (m), proportionally down to `TRACK_MIN` m/s. The curve plan reads the driveline, but a sliding car
 /// leaves it: the wet track-22_O hairpin at 3796 m held 7.2 m/s dry and slid wide at 8.6 m/s wet, down the bank past
@@ -540,6 +565,12 @@ pub struct Driver<'a> {
     /// Recoveries since the car last made `PROGRESS` m, and the distance at the last one.
     attempts: u32,
     stuck_at: f32,
+    /// The driveline's hairpins, when the driver plans for them ([`Driver::with_hairpins`]).
+    hairpins: Vec<hairpin::Hairpin>,
+    /// Steps in a row at full lock and wide of the line (`WIDE_OFF`).
+    wide: u32,
+    /// The step and the distance along the line (m) of the last 1.5 m of progress (`NO_PROGRESS`).
+    progress: (u32, f32),
     /// The run is stuck for good: why.
     pub gave_up: Option<String>,
     /// Per gear: the lowest engine speed per m/s seen.
@@ -679,6 +710,21 @@ pub struct Measure {
     /// Stop the drive once the distance along the driveline reaches this (m), if any (the closeness tests'
     /// first-5-km stage runs); the NGP drive otherwise runs to the finish or the step limit.
     pub stop_distance: Option<f32>,
+}
+
+impl Measure {
+    /// The drive is a plain stage drive: none of the measurement modes, the plan or the race line.
+    pub fn plain(&self) -> bool {
+        !self.flat_out
+            && self.drive_slip.is_none()
+            && !self.clutch
+            && self.brake_from.is_none()
+            && self.circle.is_none()
+            && self.manoeuvre.is_none()
+            && self.plan.is_none()
+            && self.zones.is_empty()
+            && self.race.is_none()
+    }
 }
 
 /// `--circle X,Y,R` (pace measurement): a steady-state circle to drive, counter-clockwise, its centre (m) and
@@ -880,6 +926,9 @@ impl<'a> Driver<'a> {
             slow: 0,
             attempts: 0,
             stuck_at: 0.0,
+            hairpins: Vec::new(),
+            wide: 0,
+            progress: (0, f32::NEG_INFINITY),
             gave_up: None,
             ratio: [f32::INFINITY; TOP_GEAR as usize + 1],
             pulling: false,
@@ -921,6 +970,11 @@ impl<'a> Driver<'a> {
             guarded: [0; 2],
             pad: None,
         }
+    }
+
+    /// The plan takes the driveline's hairpins at `hairpin::SPEED`.
+    pub fn with_hairpins(self) -> Self {
+        Self { hairpins: hairpin::find(self.track, &self.values), ..self }
     }
 
     /// The driver racing on `line` (`--race`): its steering target and speed plan replace the driveline's, and the
@@ -965,7 +1019,7 @@ impl<'a> Driver<'a> {
 
     /// The driver in a rally school lesson.
     pub fn in_lesson(self) -> Self {
-        Self { lesson: true, ..self }
+        Self { lesson: true, hairpins: Vec::new(), ..self }
     }
 
     /// The driver keeping off the brakes before the driveline distance `brake_from`, then stopping at `at` and
@@ -1073,7 +1127,10 @@ impl<'a> Driver<'a> {
         let mut s = 0.0;
         while s < PLAN_AHEAD {
             let zone = self.zones.iter().find(|z| z.from <= at + s && at + s < z.to);
-            let limit = zone.map_or_else(|| self.curve_limit(at, s, lateral), |z| z.speed.min(self.top));
+            let mut limit = zone.map_or_else(|| self.curve_limit(at, s, lateral), |z| z.speed.min(self.top));
+            if hairpin::within(&self.hairpins, at + s) {
+                limit = limit.min(hairpin::SPEED);
+            }
             target = target.min((limit * limit + 2.0 * braking * s).sqrt());
             s += PLAN_STEP;
         }
@@ -1289,7 +1346,11 @@ impl<'a> Driver<'a> {
         let speed = sense.pose.speed();
         self.moved |= speed > MOVING;
         let stuck = speed < STUCK_SPEED || (speed < BACKWARDS_SPEED && error.abs() > BACKWARDS);
-        self.slow = if self.moved && stuck { self.slow + 1 } else { 0 };
+        if (at - self.progress.1).abs() >= NO_PROGRESS || self.progress.1 == f32::NEG_INFINITY {
+            self.progress = (step, at);
+        }
+        let stopped = step >= self.progress.0 + self.steps((NO_PROGRESS_FOR / STEP_SECONDS) as u32);
+        self.slow = if (self.moved && stuck) || stopped { self.slow + 1 } else { 0 };
         if at > self.stuck_at + PROGRESS {
             self.attempts = 0;
         }
@@ -1308,6 +1369,7 @@ impl<'a> Driver<'a> {
         }
         self.attempts += 1;
         self.stuck_at = at;
+        self.progress = (step, at);
         self.mode = Mode::Reverse(step);
         eprintln!(
             "autopilot: step {step}: stuck at {at:.1} m in gear {}, backing up (attempt {})",
@@ -1418,8 +1480,11 @@ impl<'a> Driver<'a> {
         }
         match self.mode {
             Mode::Reverse(_) if sense.gear > REVERSE => {
+                // Reverse is selected standing: at speed the engine would stop the car on the clutch.
                 steer = 0.0;
-                flags = self.shift(step, RECOVER_GAP, 0x02);
+                if speed < REVERSE_SHIFT {
+                    flags = self.shift(step, RECOVER_GAP, 0x02);
+                }
             }
             Mode::Reverse(since) => {
                 let fast = self.is_ngp() && speed > REVERSE_TOP;
@@ -1462,6 +1527,19 @@ impl<'a> Driver<'a> {
                 if let (Some(cap), None) = (cap, self.past) {
                     // `--circle`: steering no longer buys lateral acceleration (`limit`); the speed ramp runs wide.
                     steer = steer.max(-cap);
+                }
+                if self.aim.is_none() && self.stop.is_none() && self.race.is_none() && !self.lesson && !self.free() {
+                    let wide = self.moved && lock && err > WIDE_OFF && speed < WIDE_SPEED && !finished;
+                    self.wide = if wide { self.wide + 1 } else { 0 };
+                    if self.wide >= self.steps((WIDE_FOR / STEP_SECONDS) as u32) && self.attempts < ATTEMPTS {
+                        (self.wide, self.attempts, self.stuck_at, self.mode) =
+                            (0, self.attempts + 1, at, Mode::Reverse(step));
+                        self.progress = (step, at);
+                        eprintln!(
+                            "autopilot: step {step}: wide at {at:.1} m ({err:.1} m off the line at {speed:.1} m/s), backing up (attempt {})",
+                            self.attempts
+                        );
+                    }
                 }
                 let lean = lean(&sense.pose);
                 if lean.abs() > TIP {
@@ -1520,7 +1598,15 @@ impl<'a> Driver<'a> {
                 {
                     self.ratio[g] = self.ratio[g].min(sense.engine / speed);
                 }
-                let spinning = sense.engine > SLIP * self.ratio[g] * speed;
+                let wheelspin = !self.is_ngp()
+                    && speed < SPIN_TOP
+                    && sense.wheels.iter().fold(0.0f32, |a, &w| a.max(w)) - speed > SPIN_MARGIN;
+                if wheelspin && !finished {
+                    let over = sense.wheels.iter().fold(0.0f32, |a, &w| a.max(w)) - speed - SPIN_MARGIN;
+                    throttle = throttle.min((1.0 - over / SPIN_MARGIN).clamp(SPIN_FLOOR, 1.0));
+                    steer = steer.clamp(-SPIN_LOCK, SPIN_LOCK);
+                }
+                let spinning = wheelspin || sense.engine > SLIP * self.ratio[g] * speed;
                 // NGP's steps (the clutch help above).
                 let ngp = self.is_ngp();
                 let bogged = ngp && sense.gear == FIRST && speed < BOG_SPEED && sense.engine < BOG * self.limit;
