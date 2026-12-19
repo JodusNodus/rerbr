@@ -241,7 +241,7 @@ the same file (nothing is special-cased). The field's times are the pace model's
 `--physics physical --live` takes `--saves`/`--profile`, `--replay-out` and `--replay` (not the headless autopilot's
 saves, `--frames-out`, championships). The launcher's `keeps_records()` is gone: a physical
 drive writes `--save-replay`, `--saves`, `--best-ghost`/`--save-ghost` and logs its time as any physics, under
-`PhysicsId::current("physical")` (0.1.5 since the boot without NGP, the start at the stage's StartLocation, 2026-12-18; 0.1.4 the kinetic grip on hard surfaces; 0.1.3 the ground query's true tree bounds and edge rays and the wheel-load damage rules, 2026-12-18; 0.1.2 damage phases 2-3 and the prop manifold; its line `physical@0.1.0` holds records, times and ghosts, a replay runs only on
+`PhysicsId::current("physical")` (0.1.6 the carcass lag by the force characteristic's tangent, 2026-12-19; 0.1.5 since the boot without NGP, the start at the stage's StartLocation, 2026-12-18; 0.1.4 the kinetic grip on hard surfaces; 0.1.3 the ground query's true tree bounds and edge rays and the wheel-load damage rules, 2026-12-18; 0.1.2 damage phases 2-3 and the prop manifold; its line `physical@0.1.0` holds records, times and ghosts, a replay runs only on
 its exact version). The frame digest of a physical drive is `Physical::digest` (NGP's parked car never changes). A replay
 rebuilds the car from the header's `--car-pack` or `--car-spec` and from its own `.rrp.setup` copy of the drive's setup file
 (any kind of file: `keep_setup` copies bytes; the loader `race::setup_root` reads it), runs the drive's frames and compares
@@ -882,8 +882,12 @@ Ways the physical force is worse than the reference, cause, proposal (proposals 
 4. Force lags the steering 15-20 ms more on the catalogue tyre (sine 1 Hz: 28 ms against the benchmark's 10; `brush-ngp`
    7; NGP's own filtered torque 26; gravel 49 against 46 after the pad fix). Checked against published relaxation
    lengths (`notes/tyre-catalogue.md` "Slip stiffness and relaxation"): the catalogue's sigma 1.5 R (0.5 m at 4 kN) is
-   inside Higuchi's 0.62 m at 4 kN and small slip (Pacejka Fig 7.8), and 0.5 m / 22 m/s is the 23 ms seen. No change; the
-   benchmark's short lag is the short end of the evidence.
+   inside Higuchi's 0.62 m at 4 kN and small slip (Pacejka Fig 7.8), and 0.5 m / 22 m/s is the 23 ms seen. The length's
+   slip dependence was the secant's (Pacejka 7.30); the measured small-increment length follows the tangent (7.36, Higuchi
+   Fig 7.7), now used (`brush::step_dynamic_lag`, `LAG_RATIO_MIN` 0.05 G, faded to the secant under 2 m/s G): 0.5 deg
+   increments at 4 kN, 22 m/s, tarmac 0.46 / 0.40 / 0.29 / 0.13 / 0.07 m at 0.5 / 1 / 2 / 4 / 5 deg (before 0.46 / 0.44 /
+   0.40 / 0.31 / 0.26). Lag at 1 Hz: tarmac 28 -> 25 ms, gravel 49 -> 46; closeness tests (pad-tarmac 36/64, pad-gravel
+   25/64 pass) unchanged, metrics within 1-3 %. Small effect: the benchmark's 10 ms is a shorter sigma, not evidence.
 5. Above 10 Hz: about 0.7x the reference on stage, 0.03-0.1x in pad sines. Cause: road detail reaches the force only
    through the loads; the sub-mesh texture is the `--ffb-surface` bit, off at the user's settings. Proposal: leave it.
 6. Big steps and circles on Golf ours (step40 rms 0.02-0.11 against 0.41; circle 0.12 against 0.52): the cause of 1.
