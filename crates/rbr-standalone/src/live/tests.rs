@@ -3317,7 +3317,7 @@ fn a_championship_stage_on_the_physical_car_carries_its_damage_through_a_service
         rbr_season::service::ServiceKind::Long,
         &parts,
         Default::default(),
-        Rules::Ngp,
+        Rules::Physical,
         &mut rand,
         carried.clone(),
     );
@@ -3337,13 +3337,12 @@ fn a_championship_stage_on_the_physical_car_carries_its_damage_through_a_service
     }
     assert!(matches!(park.state, rbr_season::service::ParkState::Closed { .. }), "the park closes");
     let repaired = park.damage.clone();
-    let left: Vec<u32> = worn.iter().copied().filter(|&id| car_damage::level(&repaired, id, Rules::Ngp) > 0).collect();
+    let left: Vec<u32> =
+        worn.iter().copied().filter(|&id| car_damage::level(&repaired, id, Rules::Physical) > 0).collect();
     eprintln!("the service left {left:?} of {worn:?}");
-    assert!(left.len() < worn.len(), "the repairs mended nothing");
-    // The gearbox's repair (`ResetDamage(30)`, `CGearboxDamage::Vf04` 0x5005f0) sets the gears' words and the flag back,
-    // not the gearbox factor (+0x3aa0) the crash wore down: that wear outlives the service, the one part left.
-    assert!(left.iter().all(|&id| id == 30), "the service left a part but the gearbox's factor: {left:?}");
-    assert_eq!(repaired.get(0x3AA0), carried.get(0x3AA0), "the service touched the gearbox's factor");
+    assert!(left.is_empty(), "the service left worn parts: {left:?}");
+    // The exe's gearbox repair (`CGearboxDamage::Vf04`, 0x5005f0) leaves the factor (+0x3aa0): ours mends it whole.
+    assert_eq!(repaired.get(0x3AA0), Some(1.0f32.to_bits()), "the gearbox's factor is whole again");
     let repaired_file = dir.join("repaired.dmg");
     std::fs::write(&repaired_file, repaired.to_bytes()).unwrap();
 
@@ -3357,8 +3356,7 @@ fn a_championship_stage_on_the_physical_car_carries_its_damage_through_a_service
     let after = seen.lock().unwrap().take().expect("SS3 booted");
     eprintln!("SS3 starts with effects {:?}", after.1);
     assert!(effects.0 && effects.1.starter_gone, "the crash's starter acts at SS2: {:?}", effects.1);
-    // Every mended part acts no more: what is left of SS3's effects is the gearbox's factor, whole or not.
-    let rest = rerbr_car_physics::damage::Effects { gearbox: 1.0, ..after.1 };
-    assert!(rest.is_none(), "the mended parts still act: {:?}", after.1);
+    // Every part mended, the gearbox's factor too: no effect acts.
+    assert_eq!(after.1, rerbr_car_physics::damage::Effects::NONE, "the mended parts still act");
     let _ = std::fs::remove_dir_all(&dir);
 }
