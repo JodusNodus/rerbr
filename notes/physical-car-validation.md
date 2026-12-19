@@ -304,6 +304,66 @@ No published 100-0 km/h or launch figure was found for a Group A or Rally4 car o
 
 **Unverified.** The launch evidence rests on three manufacturer claims (surface and tyre unstated) and one secondary read; no published Group A, Rally4 or Rally2 braking or launch figure was found. The kinetic-ratio branch was measured on six cars (full set) and twelve (brake only), noise 0, flat pad; the stage runs of 504 and 345 are one run each, 615 was not run with the hard-class rule. NGP's gearbox takes 3.5 s from neutral to first for a reason not read in the port (the same on every car). The 8-11 car medians include the Escort Mk II only where noted.
 
+## Physical 0.1.11 against NGP (a4427ab83)
+
+Flat pads, `--car-tests --ct-world flat --ct-noise 0 --ct-engine realistic`, default 7 ms, 64 metrics each
+on Alpine A110 Rally RGT, Audi quattro A2, Citroën C2 GT, Escort RS Cosworth, Fiesta Rally2, Lancer Evo II,
+208 Rally4 and Porsche 911 SC RS. The seven LSP files per car match the RSF archives. The counts measure
+agreement within the bands in `car_tests.rs::specs`. Several metrics describe the same manoeuvre.
+
+| Surface | Reference | Physical tyre | Within band / 512 | Whole car × test failures |
+| --- | --- | --- | ---: | ---: |
+| Tarmac | NGP | Catalogue | 297 | 9 |
+| Gravel | NGP | Catalogue | 238 | 21 |
+| Tarmac | NGP brush | Pack brush | 340 | 5 |
+| Tarmac | Experimental | Catalogue | 335 | 8 |
+| Tarmac | Experimental | Pack brush | 375 | 2 |
+
+- The last row is the project's matched comparison (target 90% and no whole-test failures). The Alpine misses
+  all acceleration bands, the Porsche both lift bands. On catalogue tarmac against NGP, 0.1.8 (4c117598b)
+  passed 299. All 512 NGP values stayed identical, 11 rows entered tolerance and 13 left.
+- Tarmac against NGP, catalogue, medians of paired differences. All top speeds and 7/8 peak lateral g pass.
+  Time to 100 km/h is 0.32 s shorter. From 100 and 150 km/h full-pedal stops are 2.66 and 11.71 m longer.
+  Threshold stopping distance from 100 km/h passes on all eight. Every car's CG rides 6.5–10.6 mm higher.
+- Porsche full pedal from 150 km/h, NGP 79.76 m, 0.1.8 84.93 m, 0.1.11 92.81 m. Removing just the wheel spin
+  reaction in a diagnostic build gives 84.99 m. With it the left rear minimum load above 1 m/s falls from
+  1699 to 1357 N and lock starts at 0.69 s instead of 2.32 s (NGP 1.30 s). At 1/720 s ours gives 93.00 m
+  and 0.68 s. Check pitch load transfer, bias and post-peak friction together before tuning.
+- Tarmac braking in a turn, the median absolute error in yaw-rate change at 1 s against NGP is 5.24°/s at
+  the same 40% pedal and 9.53°/s after matching deceleration. With the matched experimental pairing it is
+  20.71 and 24.94°/s. All eight decelerations pass but zero of 16 yaw and sideslip changes pass in that pairing.
+  The test uses each model's steering at a common fraction of its own peak g. Report both pedal and deceleration
+  comparisons. The Fiesta's yaw-rate change even reverses sign between 40% and 48.1% pedal on catalogue tyres.
+- Gravel against NGP, catalogue, 7/8 peak lateral g pass but only 1/8 steering inputs for 0.4 g. Median paired
+  steering is 18% lower, low-step yaw gain 27% higher and roll at 0.4 g 32% lower. Threshold braking from
+  100 km/h is 6.25 m shorter. Check the steering ratio and lateral force at small slip before changing peak grip.
+- First 5 km under the autopilot (A110, C2, Fiesta). All six paired times are within 1.6% on RSF 504 tarmac
+  and 345 gravel, with 60/66 corner minimum speeds within 5%. RSF 615 snow has no paired finish. The physical
+  Alpine and Fiesta rolled and stopped at 1076 and 4028 m. NGP's C2 stopped at 3941 m after four recoveries.
+  A separate physical Fiesta autopilot run with safe damage rolled near the same bend (178° maximum tilt).
+  Reducing the speed cap from 30 to 24 m/s got it past 5 km with maximum tilt 16.4° over 42000 steps.
+
+### Golf mechanics and the bicycle model
+
+- **Hub inertia depends on body roll.** A paired free-flight test on the Golf (default tyres) measures the change
+  in velocity of the mass-weighted sprung centre and four hubs. After 0.30 s apply 1140.5 N·s at the sprung centre
+  in one run, then difference the mean velocities 0.30–0.60 s later. With a world vertical impulse the expected
+  1 m/s becomes 1.000 upright, 1.044 with −0.058 sideways at 0.6 rad roll and 1.137 at 90°. At 90° a world
+  lateral impulse gives 0.885. Quartering the 7 ms step leaves both errors. In `Car::advance_hubs` the suspension
+  follows the rotated travel path, while `Car::step` subtracts hub inertia along world X and Y. At 90° one
+  direction counts twice and one is missing. In a diagnostic build, projecting acceleration less gravity onto
+  the plane perpendicular to body up gave 0.990 and 1.000 at 90°. A general solution needs the actual paths
+  and reactions, including on banked ground.
+- **Brake heat at lock.** The rear wheel of a neutral Golf after 100 × 7 ms coasting from 0.5 m/s spins at
+  1.464 rad/s (1.05 J). In the first airborne step, half and full pedal both stop it. `Car::step` charges the
+  disc 1.37 and 2.74 J from requested torque times mean speed. `driveline/state/solve.rs::braked` limits the
+  impulse but does not return it for heating. The excess at full pedal is below 0.002 °C here.
+- **H3 is partly a reference mismatch.** The ignored Golf test gives 0.04509 rad/s after 3 s against 0.05812
+  (−22.4%). Evaluating its bicycle at the measured 22.76 m/s gives 0.05455. Using the mean front minus rear
+  heading projected on the road (0.369° versus 0.399° at init) gives 0.05037. Allowing for the measured 25 N·m
+  restoring moment via an equivalent steer reduction of 0.009° gives 0.04915 (−8.3%). These are diagnostic
+  substitutions using the car's outputs. H3 remains an independent failing comparison with the original inputs.
+
 ## Method notes
 
 - Steady loads: a force at the CG held for 4-5 s (d'Alembert stand-in for the acceleration), the tyres holding it
