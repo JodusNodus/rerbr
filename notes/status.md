@@ -5,14 +5,14 @@ the car's motion). States: done, partial, out (the user's decision), user (the u
 of the original game is still wanted to compare. Checks: [verification.md](verification.md). Detail per row:
 rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG.md`, `notes/archive/`.
 
-## Current state (2026-10-19)
+## Current state
 
-- **Physics:** about 790 ported functions (`crates/rbr-physics/ports.csv`), about 235 bindings
-  (`rbr-step`'s `BINDINGS` tables, 2026-12-09; `scripts/physics-burndown.py` counts what is left of the image model). The per-call hybrid check and the vectors are retired (2026-11-16), and the bindings no run reaches are removed: the recorded
-  drives are the oracle, and the plan is plain Rust calls on typed state with the image only at the edges. The step runs NGP only (`rbr-standalone --boot` needs `--ngp-physics`).
-- **Load path:** `rbr-standalone --boot` builds the physics state from the game files, NGP's `physics.rbz` and
-  immutable tables read from the player's verified NGP 7.4.778 DLL; no executable code section or patch array is
-  mapped.
+- **Physics:** the default NGP 7.4.778 profile runs the [Rust step](../crates/rbr-physics/src/step) against recorded
+  drives. `crates/rbr-physics/ports.csv` lists the ports. `scripts/physics-burndown.py` measures remaining memory access.
+- **Physical car:** `RBR_PHYSICAL=1` makes the launcher's experimental switch select [our car](physical-car.md)
+  for pack and spec cars. Otherwise it selects the NGP-based `experimental` profile.
+- **Load path:** 1.02 data words are built in (`rbr_formats::exe_data`). NGP reads `physics.rbz` and tables from the
+  verified NGP 7.4.778 DLL. `rbr-standalone --boot` requires `--ngp-physics` except with `--physics physical`.
 - **Gameplay loop:** done on the recorded drives (control payload, stage states, timing, time card), plus the
   championship, service park and saves.
 - **Championship (ours):** `crates/rbr-season` builds rallies and seasons from presets on any installed stage, with a
@@ -29,7 +29,7 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
 
 | System | State | Open items |
 | --- | --- | --- |
-| G Physics step (all subsystems) | done: `rbr-physics`, `rbr-step` step (NGP only) | NGP gate matrix to every car and surface |
+| G Physics step (all subsystems) | done for NGP in `rbr_physics::step` | NGP gate matrix to every car and surface |
 | G Surfaces, grip, weather tables, tyres | done | - |
 | G Damage model, physical detach | done | - |
 | G Damage level option | done | original runs for levels 0 and 2 |
