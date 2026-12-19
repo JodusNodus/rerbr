@@ -2568,6 +2568,12 @@ plain grey with the sky's sheen (DiRT's `Matt`, Fresnel 0.2 to 1 at grazing); th
 metal 0.2 to 0.3), its painted cage and the carbon mirror the sky; the 306's dash and wheel are clean of blotches; by
 night the 306's metal spoke mirrors the headlit fog (it was black).
 
+Cockpit rear lamp spill (2026-12-19, `lamp_ground`): keep the rear patch at its physical value in the
+cabin. Only the four road patches ahead need the 40× boost for indirect headlight visibility. Stage and body
+lighting still take all five patches at their original weights. In the Golf on Luceram at 22:30, frame 6308,
+the white left cage tube changed from RGB 51/26/37 to 2/1/5 in shadow (mean over x 375–417 and y 90–379
+at 1600 × 900, 65°). Green instrument illumination remains visible.
+
 Cockpit window light (2026-12-19, `cabin.wgsl`): the normal map now changes diffuse window light by the
 difference between the mapped and mesh normals' cosines to the mean window direction. The bake supplies the
 mesh cosine already. The stronger of screen contact and 52 % of the 30 cm near occlusion shades window light,

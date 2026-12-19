@@ -2207,7 +2207,7 @@ fn lit(colour: vec3<f32>, n: vec3<f32>, view: vec3<f32>, sunlit: f32, ambient: v
             linear += albedo * lamp_lux(street_sum(world, n, false)) * frame.day_sun.w / SKY_PI;
         }
         // The car's lamps' bounce off the ground (`lamp_ground`), as much of it as the body lets reach the face.
-        linear += albedo * lamp_lux(lamp_ground(world, n, false)) * body_visible * frame.day_sun.w / SKY_PI;
+        linear += albedo * lamp_lux(lamp_ground(world, n, false, 1.0)) * body_visible * frame.day_sun.w / SKY_PI;
         return pow(linear, vec3<f32>(1.0 / 2.2));
     }
     let h = normalize(to_sun + view);

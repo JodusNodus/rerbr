@@ -302,7 +302,10 @@ fn cabin_irradiance(v: VertexOut, n: vec3<f32>, ndl: f32, shadowed: f32, under_c
     var e = sky_through * window * contact + baked * mix(1.0, contact, CABIN_NEAR_BOUNCE) + sun_through * ndl;
     let level = select(frame.dusk.w, 1.0, frame.night.x != 0.0);
     if (level > 0.0) {
-        e += CABIN_LAMP_LIGHT * level * sky * lamp_lux(lamp_ground(v.world, n, false)) * frame.day_sun.w / SKY_PI;
+        // Only the road ahead gets the cabin's headlight boost. The small red
+        // patch behind the car would otherwise flood the cage through the roof.
+        let road = lamp_ground(v.world, n, false, 1.0 / CABIN_LAMP_LIGHT);
+        e += CABIN_LAMP_LIGHT * level * sky * lamp_lux(road) * frame.day_sun.w / SKY_PI;
     }
     if (mode.fresnel.z != 0.0) {
         let open = frame.day_sky.rgb * open_sky_light(n, n) * outside.rgb + frame.day_sun.rgb * max(dot(n, to_sun), 0.0) * (1.0 - shadowed) * outside.a * cloud;
