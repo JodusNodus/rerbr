@@ -46,8 +46,18 @@ fn stand_steered(car: &mut Car, rack: f32) -> f32 {
     control
 }
 
-/// The torque the virtual work of the front loads asks: `per_turn * sum(N_i * d z_i / d rack)`, the wheel centre's rise
-/// over the rack at its travel (the patch is a loaded radius under it, so the patch rises as the centre does).
+/// The steering moment's patch (`car::steer_patch`): the thin disc's lowest point, the centre less the radius along the
+/// ground's vertical projected into the wheel plane (a cambered wheel's is a few millimetres off the point under the
+/// centre; the body's sphere contact is not what the steering moment uses).
+fn disc_patch(pose: &rerbr_car_physics::kinematics::Pose, radius: f32) -> glam::Vec3 {
+    let s = pose.spin_axis;
+    let down = (glam::Vec3::Z - s * s.z).normalize();
+    pose.centre - down * radius
+}
+
+/// The torque the virtual work of the front loads asks: `per_turn * sum(N_i * d z_i / d rack)`, the disc's lowest
+/// point's rise over the rack at the wheel's travel (the lowest point is the envelope of the rim's points, so its
+/// height's derivative is the work of the load on the material point at the patch).
 fn weight_centring(car: &Car, per_turn: f32, rack: f32) -> f32 {
     let wheels = car.wheels();
     let h = 1e-4;
@@ -56,7 +66,9 @@ fn weight_centring(car: &Car, per_turn: f32, rack: f32) -> f32 {
             .map(|i| {
                 let k = car.kinematics(i);
                 let q = wheels[i].pose.strut_travel;
-                let dz = (k.at(q, rack + h).centre.z - k.at(q, rack - h).centre.z) / (2.0 * h);
+                let radius = car.corner(i).radius;
+                let dz =
+                    (disc_patch(&k.at(q, rack + h), radius).z - disc_patch(&k.at(q, rack - h), radius).z) / (2.0 * h);
                 wheels[i].load * dz
             })
             .sum::<f32>()
@@ -153,12 +165,13 @@ fn k2b_braking_pulls_by_the_longitudinal_force_times_the_scrub_radius() {
         }
         let gain = kin_gain(&car) * per_turn(&spec);
         // The vertical axis: a force at the patch's offset `(x, y)` from it has the moment `x Fy - y Fx` (left wheel
-        // counter-clockwise positive), plus the tyre's aligning moment. The offset is the table's (the patch is under
-        // the centre; the Golf's static camber shifts it a few millimetres inboard of the stated scrub radius).
+        // counter-clockwise positive), plus the tyre's aligning moment. The offset is the table's, the patch the disc's
+        // lowest point (the Golf's static camber shifts it a few millimetres inboard of the stated scrub radius).
         let moment: f32 = (0..2)
             .map(|i| {
                 let pose = car.kinematics(i).at(w[i].pose.strut_travel, 0.0);
-                let (x, y) = (pose.centre.x - pose.steer_point.x, pose.centre.y - pose.steer_point.y);
+                let patch = disc_patch(&pose, car.corner(i).radius);
+                let (x, y) = (patch.x - pose.steer_point.x, patch.y - pose.steer_point.y);
                 x * w[i].lateral_force - y * w[i].longitudinal_force + w[i].aligning_moment
             })
             .sum();
