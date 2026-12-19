@@ -194,8 +194,10 @@ pub fn build(grid: &mut MeshGrid, desc: &MeshDesc, vertices: &[Vec4], faces: &[[
             }
         }
     }
+    // The original runs the tree test on a mesh without faces too, on the bytes where its face array would be (a
+    // zero-length allocation: a plane of NaN, the back child, 0). The test has no tree to walk, so it fails nothing.
     let probe = Vec4 { x: max_x * 2.0, ..Vec4::default() };
-    if tree_test(grid, faces, probe, 0) {
+    if !faces.is_empty() && tree_test(grid, faces, probe, 0) {
         grid.status |= 1;
     }
 
@@ -417,6 +419,31 @@ mod tests {
         assert_eq!(grid.edges[0], [1, 2, 0, 1, 7, 8]);
         assert_eq!(add_edge(&mut grid, 2, 1, 2, 0, 0), 0);
         assert_eq!(grid.edge_count, 1);
+    }
+
+    #[test]
+    fn mesh_without_faces_builds_without_a_tree() {
+        let v = |x, y, z| Vec4 { x, y, z, w: 0.0 };
+        let vertices = [v(-1.0, 0.0, 2.0), v(3.0, 1.0, 0.0), v(0.0, -4.0, 1.0)];
+        let desc = MeshDesc {
+            flags: 0,
+            name: 0,
+            vertex_count: 3,
+            face_count: 0,
+            faces: 0x1000,
+            sampled: 0,
+            sample_data: 0,
+            sample_width: 0,
+            sample_height: 0,
+            sample_a: 0,
+            sample_b: 0,
+            shape: 0,
+            material: 0,
+        };
+        let mut grid = empty();
+        build(&mut grid, &desc, &vertices, &[]);
+        assert_eq!((grid.status, grid.node_count, grid.edge_count, grid.vertex_count), (0, 0, 0, 3));
+        assert_eq!((grid.low, grid.high), (v(-1.0, -4.0, 0.0), v(3.0, 1.0, 2.0)));
     }
 
     #[test]
