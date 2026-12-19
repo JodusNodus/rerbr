@@ -300,7 +300,7 @@ impl Default for ViewerLaunch {
 
 impl ViewerLaunch {
     /// The argument vector: the viewer's flags, then `rbr-standalone`'s after the second `--live`.
-    pub fn args(&self) -> Vec<String> {
+    fn args(&self, viewer_extra: impl IntoIterator<Item = String>) -> Vec<String> {
         let ViewerLaunch {
             stage,
             car,
@@ -394,6 +394,7 @@ impl ViewerLaunch {
         if !enhance.is_empty() {
             args.extend(["--enhance".into(), enhance]);
         }
+        args.extend(viewer_extra);
         args.extend([
             "--live".into(),
             standalone.display().to_string(),
@@ -761,7 +762,7 @@ impl Form {
         // Read-only, the file already holds the selection and the bindings, when there is one.
         let saved = self.save() || self.read_only && self.paths.settings.is_file();
         let bindings = saved.then_some(self.paths.settings.as_path());
-        let mut args = ViewerLaunch {
+        let launch = ViewerLaunch {
             stage: stage.clone(),
             car: car.clone(),
             options,
@@ -789,84 +790,19 @@ impl Form {
             skin: self.skins.choice(car),
             school,
             sound,
-        }
-        .args();
-        // The viewer's `--live` command is the rest of the line.
-        let live = args.iter().position(|a| a == "--live").unwrap_or(args.len());
-        let scale = render_scale_args(self.render_scale);
-        let anti_aliasing = anti_aliasing_args(self.render_scale, self.anti_aliasing);
-        let reflections = self.graphics.wet_roads.reflections();
-        let reflections = (reflections != Reflections::default())
-            .then(|| ["--reflections".to_owned(), reflections.name().to_owned()])
-            .into_iter()
-            .flatten();
-        let detail = (self.graphics.detail != Detail::default())
-            .then(|| ["--detail".to_owned(), self.graphics.detail.name().to_owned()])
-            .into_iter()
-            .flatten();
-        let cockpit = self.graphics.cockpit_lighting;
-        let cockpit = (cockpit != CockpitLighting::default())
-            .then(|| ["--cockpit-lighting".to_owned(), cockpit.name().to_owned()])
-            .into_iter()
-            .flatten();
-        let present = ["--present".to_owned(), self.present.name().to_owned()];
-        let max_fps = (self.max_fps > 0).then(|| ["--max-fps".to_owned(), self.max_fps.to_string()]);
-        let mirrors = [
-            "--mirrors".to_owned(),
-            if self.graphics.mirrors { "on" } else { "off" }.to_owned(),
-            "--reflection-rate".to_owned(),
-            self.graphics.reflection_rate.name(),
-            "--reflection-res".to_owned(),
-            self.graphics.reflection_scale.name().to_owned(),
-        ];
-        let fullscreen = self.fullscreen.then(|| "--fullscreen".to_owned());
-        // A single screen's fullscreen frame at the chosen resolution, stretched over the monitor.
-        let resolution = self
-            .fullscreen_size
-            .filter(|_| self.fullscreen && self.screens() == Screens::Single)
-            .map(|(w, h)| ["--resolution".to_owned(), format!("{w}x{h}")]);
-        let triple = triple_args(self.triple_rig(), self.triple_monitors(), self.fullscreen);
-        let curved = curved_args(self.curved_panel());
-        let aspect = screen_aspect_args(self.screen_aspect, self.screens() != Screens::Single);
-        let hdr = hdr_args(self.hdr, self.hdr_paper_white, self.hdr_peak);
-        let perf_log = perf_log_args(self.perf_log, &self.logs_dir());
-        let upscale = (self.upscale_textures && self.upscaler)
-            .then(|| ["--upscale-textures".to_owned(), self.upscaler_dir().display().to_string()]);
-        let cache = ["--cache".to_owned(), self.here().join(crate::home::CACHE).display().to_string()];
+        };
+        viewer_extra.extend(replay_args(&self.here(), &stage.name));
+        self.append_display_args(&mut viewer_extra);
         // The loading screen names the stage and the car (a school lesson: the lesson and the car).
         let map = match school {
             Some(lesson) => format!("Rally school lesson {}", lesson.index() + 1),
             None => self.catalog.map(stage.map).map_or(stage.name.clone(), catalog::Map::name),
         };
-        let title = ["--title".to_owned(), format!("{map} · {}", car.name)];
-        // The car's lock, the wheel's rotation when it is per car.
-        let lock = self.setup.steering_lock().map(rbr_input::wheel_rotation::car_degrees);
-        let car_lock = lock.into_iter().flat_map(|d| ["--car-lock".to_owned(), d.to_string()]);
-        // Every live start records a replay next to the player's files (watched again with `viewer --replay`).
-        let replay = replay_args(&self.here(), &stage.name);
-        let viewer_extra = viewer_extra
-            .into_iter()
-            .chain(replay)
-            .chain(scale)
-            .chain(anti_aliasing)
-            .chain(reflections)
-            .chain(detail)
-            .chain(cockpit)
-            .chain(present)
-            .chain(max_fps.into_iter().flatten())
-            .chain(mirrors)
-            .chain(fullscreen)
-            .chain(resolution.into_iter().flatten())
-            .chain(triple)
-            .chain(curved)
-            .chain(aspect)
-            .chain(hdr)
-            .chain(perf_log)
-            .chain(upscale.into_iter().flatten())
-            .chain(cache)
-            .chain(title)
-            .chain(car_lock);
-        args.splice(live..live, viewer_extra);
+        viewer_extra.extend(["--title".into(), format!("{map} · {}", car.name)]);
+        if let Some(lock) = self.setup.steering_lock() {
+            viewer_extra.extend(["--car-lock".into(), rbr_input::wheel_rotation::car_degrees(lock).to_string()]);
+        }
+        let mut args = launch.args(viewer_extra);
         args.extend(extra);
         if physics != crate::physics::PhysicsProfile::Physical {
             args.extend(["--ngp-physics".to_owned(), self.ngp_archive()]);
@@ -901,6 +837,50 @@ impl Form {
         }
         self.sound_problem = problem;
         Some(args)
+    }
+
+    /// Display settings belong to the viewer, before the live command.
+    fn append_display_args(&self, args: &mut Vec<String>) {
+        args.extend(render_scale_args(self.render_scale));
+        args.extend(anti_aliasing_args(self.render_scale, self.anti_aliasing));
+        let reflections = self.graphics.wet_roads.reflections();
+        if reflections != Reflections::default() {
+            args.extend(["--reflections".into(), reflections.name().to_owned()]);
+        }
+        if self.graphics.detail != Detail::default() {
+            args.extend(["--detail".into(), self.graphics.detail.name().to_owned()]);
+        }
+        let cockpit = self.graphics.cockpit_lighting;
+        if cockpit != CockpitLighting::default() {
+            args.extend(["--cockpit-lighting".into(), cockpit.name().to_owned()]);
+        }
+        args.extend(["--present".into(), self.present.name().to_owned()]);
+        if self.max_fps > 0 {
+            args.extend(["--max-fps".into(), self.max_fps.to_string()]);
+        }
+        args.extend([
+            "--mirrors".into(),
+            if self.graphics.mirrors { "on" } else { "off" }.into(),
+            "--reflection-rate".into(),
+            self.graphics.reflection_rate.name(),
+            "--reflection-res".into(),
+            self.graphics.reflection_scale.name().to_owned(),
+        ]);
+        if self.fullscreen {
+            args.push("--fullscreen".into());
+            if let Some((w, h)) = self.fullscreen_size.filter(|_| self.screens() == Screens::Single) {
+                args.extend(["--resolution".into(), format!("{w}x{h}")]);
+            }
+        }
+        args.extend(triple_args(self.triple_rig(), self.triple_monitors(), self.fullscreen));
+        args.extend(curved_args(self.curved_panel()));
+        args.extend(screen_aspect_args(self.screen_aspect, self.screens() != Screens::Single));
+        args.extend(hdr_args(self.hdr, self.hdr_paper_white, self.hdr_peak));
+        args.extend(perf_log_args(self.perf_log, &self.logs_dir()));
+        if self.upscale_textures && self.upscaler {
+            args.extend(["--upscale-textures".into(), self.upscaler_dir().display().to_string()]);
+        }
+        args.extend(["--cache".into(), self.here().join(crate::home::CACHE).display().to_string()]);
     }
 
     /// The stage's names for the stage-note lookup: RSF's aliases where there are any (its stage list's name and
@@ -944,9 +924,9 @@ impl Form {
         // The sound the start could not give the car (`catalog::with_audio_ini`), said beside the run's status, which
         // the viewer's exit keeps ([`Form::poll`]): the player sees it when the game window closes.
         let problem = self.sound_problem.clone().inspect(|p| eprintln!("launcher: sound: {p}"));
-        let title = args.iter().position(|a| a == "--title").and_then(|n| args.get(n + 1)).cloned().unwrap_or_default();
+        let title = rbr_recording::replay::DriveArgs::split(&args).title().unwrap_or_default();
         let mut command = self.viewer_command(&args);
-        match self.crash.start(&self.logs_dir(), &title) {
+        match self.crash.start(&self.logs_dir(), title) {
             Ok(log) => _ = command.stderr(log),
             Err(e) => eprintln!("launcher: no drive log: {e}"),
         }
@@ -1203,7 +1183,7 @@ mod tests {
             school: Some(lesson),
             ..base()
         }
-        .args();
+        .args([]);
         let standalone = standalone_part(&args);
         let viewer = &args[..args.len() - standalone.len()];
         assert_eq!(viewer[1..3], ["--car", "IMPREZA03"]);
@@ -1238,7 +1218,7 @@ mod tests {
             school: Some(lesson),
             ..Default::default()
         }
-        .args();
+        .args([]);
         let standalone = standalone_part(&args);
         assert_eq!(value(standalone, "--car-pack"), Some("/rsf/rsfdata/cars/evo".into()));
         assert_eq!(value(standalone, "--school"), Some("2".into()));
@@ -1275,7 +1255,7 @@ mod tests {
             setup: Some(PathBuf::from("/l/setup-current.lsp")),
             ..base()
         }
-        .args();
+        .args([]);
         assert_eq!(
             args[1..9],
             [
@@ -1305,10 +1285,10 @@ mod tests {
             ..Car::default()
         };
         let sound = fmod_ini::Volumes { master: 0.5, ..Default::default() };
-        let args = ViewerLaunch { car, sound: Some(sound), ..base() }.args();
+        let args = ViewerLaunch { car, sound: Some(sound), ..base() }.args([]);
         assert_eq!(value(&args, "--car-volumes"), Some(sound.to_arg()));
         assert!(!standalone_part(&args).contains(&"--car-volumes".to_owned()));
-        assert!(!base().args().contains(&"--car-volumes".to_owned()));
+        assert!(!base().args([]).contains(&"--car-volumes".to_owned()));
     }
 
     /// A spec car starts with `--car-spec` in place of `--car-pack`, in the viewer's flags and in
@@ -1329,7 +1309,7 @@ mod tests {
             ..Car::default()
         };
         let stage = Stage { name: "track-54_E".into(), map: 54, letter: 'E' };
-        let args = ViewerLaunch { stage, car: car.clone(), ..base() }.args();
+        let args = ViewerLaunch { stage, car: car.clone(), ..base() }.args([]);
         assert_eq!(value(&args, "--car").as_deref(), Some("evo"));
         assert_eq!(value(&args, "--car-spec").as_deref(), Some("/h/vehicles/evo/car.json"));
         assert_eq!(value(&args, "--car-model").as_deref(), Some("/h/vehicles/evo/Cars/evo/evo.sgc"));
@@ -1346,7 +1326,7 @@ mod tests {
         let setup = Some(PathBuf::from("/h/setup-current.lsp"));
         let args =
             ViewerLaunch { stage: Stage { name: "track-54_E".into(), map: 54, letter: 'E' }, car, setup, ..base() }
-                .args();
+                .args([]);
         assert_eq!(value(standalone_part(&args), "--setup").as_deref(), Some("/h/setup-current.lsp"));
         assert_eq!(value(standalone_part(&args), "--car-spec").as_deref(), Some("/h/vehicles/evo/car.json"));
     }
@@ -1355,7 +1335,7 @@ mod tests {
     #[test]
     fn the_chosen_skin_goes_to_the_viewer() {
         let car = Car { slot: 6, name: "COROLLA".into(), key: "COROLLA".into(), ..Car::default() };
-        let launch = |skin| ViewerLaunch { car: car.clone(), skin, ..Default::default() }.args();
+        let launch = |skin| ViewerLaunch { car: car.clone(), skin, ..Default::default() }.args([]);
         let (none, dir) = (launch(None), launch(Some(car_pack::Skin::Dir(PathBuf::from("/h/skins/COROLLA/Red")))));
         assert_eq!(value(&none, "--car-skin"), None);
         assert_eq!(value(&dir, "--car-skin").as_deref(), Some("/h/skins/COROLLA/Red"));
@@ -1400,7 +1380,7 @@ mod tests {
             setup: Some(PathBuf::from("/l/setup-current.lsp")),
             ..Default::default()
         }
-        .args();
+        .args([]);
         assert_eq!(
             args.join(" "),
             "track-54_O --car COROLLA --weather wet --size 1280x720 --fov 65 --chase-fov 65 --volume 0.5 --volumes 0.5,1,1.5,2 --no-codriver \
@@ -1425,7 +1405,7 @@ mod tests {
             wipers: Switch::Auto,
             ..base()
         }
-        .args()
+        .args([])
         .join(" ");
         assert!(args.contains("--boot --weather 1 --wear worn"), "{args}");
         assert!(args.contains("--enhance blur --live "), "{args}");
@@ -1490,7 +1470,7 @@ mod tests {
         let word = |wetness| {
             let args =
                 ViewerLaunch { stage: stage.clone(), car: car.clone(), weather: weather(wetness), tyre: 3, ..base() }
-                    .args();
+                    .args([]);
             let at = args.iter().position(|a| a == "--weather").unwrap();
             args[at + 1].clone()
         };
