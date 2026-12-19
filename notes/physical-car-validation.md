@@ -364,6 +364,49 @@ agreement within the bands in `car_tests.rs::specs`. Several metrics describe th
   restoring moment via an equivalent steer reduction of 0.009° gives 0.04915 (−8.3%). These are diagnostic
   substitutions using the car's outputs. H3 remains an independent failing comparison with the original inputs.
 
+## Physical 0.1.12
+
+Same eight cars, pads and pairings as 0.1.11. All 2,560 reference values unchanged. Results within band
+out of 512, with whole-test misses in parentheses. A miss means no passing metric for one car and manoeuvre.
+
+| Test | 0.1.11 | 0.1.12 |
+| --- | ---: | ---: |
+| Tarmac catalogue against NGP | 297 (9) | 293 (9) |
+| Gravel catalogue against NGP | 238 (21) | 239 (24) |
+| Tarmac pack brush against NGP brush | 340 (5) | 335 (5) |
+| Tarmac catalogue against experimental | 335 (8) | 336 (6) |
+| Tarmac pack brush against experimental | 375 (2) | 376 (2) |
+
+- Golf `wheel_momentum.rs` checks the combined mass’s impulse response up to 90° roll. After 0.7 s at 40%
+  brake, the mean front load over the next 0.5 s rises 1,422 N over coasting at both 7 ms and 720 Hz.
+  Whole mass × deceleration × CG height plus lost spin momentum per second, divided by wheelbase, gives
+  1,382 N. The difference includes drag, pitch motion and suspension geometry. An isolated rear wheel now
+  dissipates its opening energy at either pedal and zero on the next held step.
+- Golf `validation_handling.rs` H3 at 3 s gives 0.04536 rad/s against 0.05812 nominal, 0.05459 with a separate
+  straight coast, 0.04935 adding predicted roll steer and 0.04804 including aligning moments from the steady
+  tyre curves (−5.6%). The corrected comparison runs at 10% tolerance. The nominal one remains ignored.
+- Gravel median steering at 0.4 g moves from −18% to −15%, small-step yaw gain +27% to +20%, roll −32% to
+  −34%. Peak lateral g passes 6/8, down one. Threshold stops from 100 km/h are still 6.11 m shorter.
+- `brake-turn.csv` records each pedal trial and marks the scored one. Median absolute yaw-rate change error
+  at equal pedal and matched deceleration is 2.76 and 6.48°/s on tarmac catalogue against NGP, 17.60 and
+  24.69°/s on the matched experimental pairing. The latter passes 1/16 yaw and sideslip changes. Steering inputs
+  can still differ. The Alpine’s acceleration and Porsche’s lift remain the two matched whole-test misses.
+- `RERBR_CT_TRACE_DIR` pad and straight traces append longitudinal force (N), aligning moment (N·m) and
+  applied brake work (J/step) for each wheel. Unavailable NGP channels are empty in these columns.
+- Porsche full brake from 150 km/h, 92.80 m against NGP 79.76 m. Front and rear lock at 0.378 and 0.686 s
+  against 0.760 and 1.297 s (absolute left rim speed below 0.1 m/s). At 1 s the physical car still travels
+  at 32.26 m/s. All wheels are locked, the discs receive zero work and the left tyres brake at 2,843 and
+  1,973 N. No bias or sliding-friction retune.
+- First 5 km, same three cars. Five of six tarmac and gravel time pairs agree within 2%. The C2 took 260.2 s
+  against 244.2 s on tarmac after two recoveries within 10 m of the start. In snow the physical Fiesta finished
+  (268.0 vs 240.4 s), the Alpine and C2 rolled at 1,095 and 1,501 m. The fall detector now counts only
+  uninterrupted loss of wheel and body contact over 2.1 s. The Alpine previously tripped it during the roll.
+  With `RBR_CT_STAGES=615` and `--ct-tests stage --top-speed 24` on both drivers, the physical Alpine and C2
+  finished and the Fiesta rolled near 1,090 m. NGP’s C2 stopped at both speeds. The default stays 30 m/s.
+- A newly built car’s unplaced sprung centre was at z=0. With hard-stop reactions this gave a synthetic
+  car about 200 kN per tyre on its first step. Construction now starts the tyres at the plane before a
+  direct settle. Explicit placement is unchanged (`wheel_momentum.rs`, `aids.rs`, `stall.rs`, `flat_tyre.rs`).
+
 ## Method notes
 
 - Steady loads: a force at the CG held for 4-5 s (d'Alembert stand-in for the acceleration), the tyres holding it
