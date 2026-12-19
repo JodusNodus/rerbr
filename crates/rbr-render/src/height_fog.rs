@@ -62,6 +62,12 @@ pub(crate) fn is_volume(a: &Atmosphere) -> bool {
     }
 }
 
+/// With fog disabled, keep the section's far visibility but light the near air with the clear
+/// aerial tables (including their shadows), as in `skylight`. Night uses the moonlit fallback.
+pub(crate) fn fog_lighting(a: &Atmosphere) -> bool {
+    is_volume(a) && (a.night || a.fog != Some(Fog::Off))
+}
+
 /// The share of a linear `FogEnd` the mist sees at its base and the mist's scale height, by the section's weather word.
 fn kind(section: &str) -> (f32, f32) {
     if section.contains("heavyfog") {
@@ -210,13 +216,16 @@ mod tests {
             let with = |fog| Atmosphere { fog: Some(fog), ..base.clone() };
             let (light, heavy) = (with(Fog::Light), with(Fog::Heavy));
             assert!(is_volume(&light) && is_volume(&heavy));
+            assert!(fog_lighting(&light) && fog_lighting(&heavy));
             assert!((at(&light)[0] - 3.0 / OUR_LIGHT_FOG.0).abs() < 1e-6);
             assert!((at(&heavy)[0] - 3.0 / OUR_HEAVY_FOG.0).abs() < 1e-6);
             // Ours fogs the night too.
             assert!(at(&Atmosphere { night: true, ..heavy })[0] > 0.0);
         }
         // Off: a fogged section keeps only a far haze over everything; a clear one its day's haze without the mist.
+        assert!(fog_lighting(&fogged));
         let off = Atmosphere { fog: Some(Fog::Off), ..fogged };
+        assert!(!fog_lighting(&off));
         assert!(is_volume(&off) && (at(&off)[0] - 3.0 / OUR_NO_FOG.0).abs() < 1e-6);
         let dawn = Atmosphere { fog: Some(Fog::Off), ..clear(1.0) };
         assert!(!is_volume(&dawn) && (at(&dawn)[0] - 3.0 / DAY_HAZE.0).abs() < 1e-6);
