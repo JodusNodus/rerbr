@@ -262,6 +262,8 @@ const SPIN_FLOOR: f32 = 0.0;
 /// The lock held while the wheels spin: spinning fronts have no grip to steer with, and the Fiat went to full lock at
 /// 0.2 m/s and ended 2.5 m off the line against a prop.
 const SPIN_LOCK: f32 = 0.4;
+/// The steering is held only while the car is this slow (m/s): a launch, not a corner.
+const SPIN_LOCK_SPEED: f32 = 1.5;
 /// No progress (ours): the car that has made less than `NO_PROGRESS` m along the line in `NO_PROGRESS_FOR` s is stuck,
 /// whatever speed it has had: the stuck rule above needs `MOVING` once, and a car that never left the start did not.
 const NO_PROGRESS: f32 = 1.5;
@@ -648,6 +650,8 @@ pub struct Driver<'a> {
     neutral: bool,
     /// Steps in a row the wheels have dragged the engine under braking (`DECLUTCH`).
     dragging: u32,
+    /// A restart begun on a dead engine (idle under full throttle, standing): it runs a whole cycle.
+    revive: bool,
     /// Steps since the restart of a stalled engine began (`STALLED`), while it lasts.
     crank: Option<u32>,
     /// `--race`: the line and its plan, and the steps each guard held the speed under the plan (full lock, tracking).
@@ -965,6 +969,7 @@ impl<'a> Driver<'a> {
             lesson: false,
             neutral: false,
             dragging: 0,
+            revive: false,
             crank: None,
             race: None,
             guarded: [0; 2],
@@ -1485,10 +1490,15 @@ impl<'a> Driver<'a> {
                 if speed < REVERSE_SHIFT {
                     flags = self.shift(step, RECOVER_GAP, 0x02);
                 }
+                if self.is_ngp() && speed < REVERSE_SHIFT {
+                    // Revs up before reverse engages: from an engine dragged to idle the clutch help leaves it dead.
+                    (throttle, brake) = (1.0, 0.0);
+                }
             }
             Mode::Reverse(since) => {
                 let fast = self.is_ngp() && speed > REVERSE_TOP;
-                (steer, throttle, brake) = (-steer, if fast { 0.0 } else { REVERSE_THROTTLE }, 0.0);
+                let throttle_on = if sense.engine < DECLUTCH * 2.0 { 1.0 } else { REVERSE_THROTTLE };
+                (steer, throttle, brake) = (-steer, if fast { 0.0 } else { throttle_on }, 0.0);
                 if step >= since + self.steps(REVERSE_MAX)
                     || (step >= since + self.steps(REVERSE_MIN) && error.abs() < AIMED)
                 {
@@ -1604,7 +1614,9 @@ impl<'a> Driver<'a> {
                 if wheelspin && !finished {
                     let over = sense.wheels.iter().fold(0.0f32, |a, &w| a.max(w)) - speed - SPIN_MARGIN;
                     throttle = throttle.min((1.0 - over / SPIN_MARGIN).clamp(SPIN_FLOOR, 1.0));
-                    steer = steer.clamp(-SPIN_LOCK, SPIN_LOCK);
+                    if speed < SPIN_LOCK_SPEED {
+                        steer = steer.clamp(-SPIN_LOCK, SPIN_LOCK);
+                    }
                 }
                 let spinning = wheelspin || sense.engine > SLIP * self.ratio[g] * speed;
                 // NGP's steps (the clutch help above).
@@ -1731,9 +1743,17 @@ impl<'a> Driver<'a> {
         if self.is_ngp() && !self.lesson && !self.free() && self.brake_at.is_none() {
             // Race driving under NGP: restart a stalled engine, and hold neutral while locked wheels drag the engine
             // under braking (`DECLUTCH`, `STALLED`).
+            let dead = matches!(self.mode, Mode::Reverse(_))
+                && sense.gear == REVERSE
+                && speed < 0.05
+                && sense.engine <= DECLUTCH + 1.0
+                && throttle > 0.9;
             self.crank = match self.crank {
-                None if sense.engine.abs() < STALLED && !finished => Some(0),
-                Some(n) if sense.engine < STARTED => Some(n + 1),
+                None if (sense.engine.abs() < STALLED || dead) && !finished => {
+                    self.revive = dead;
+                    Some(0)
+                }
+                Some(n) if sense.engine < STARTED || (self.revive && n < self.steps(CRANK_CYCLE)) => Some(n + 1),
                 _ => None,
             };
             let braking = self.mode == Mode::Drive && brake > 0.0;
