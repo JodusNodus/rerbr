@@ -109,6 +109,11 @@ impl Physical {
     pub(super) fn fold_texture(&self, dt: f32, world: &dyn WorldQuery) {
         use rbr_ffb::surface_ffb::{self, CarInputs, Step};
         let (Some(texture), Some(ffb)) = (&self.texture, self.ffb) else { return };
+        // The car's ground already carries the road's roughness (`Car::set_road_roughness`): its loads and forces reach
+        // the steering through the car, so the synthetic profile would count it twice.
+        if self.car.road_roughness() > 0.0 {
+            return;
+        }
         let pose = self.car.pose();
         let wheels = self.car.wheels();
         // Each grounded front wheel with its side (+1 left): the moment about body up of a unit force along its

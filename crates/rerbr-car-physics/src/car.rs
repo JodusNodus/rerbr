@@ -87,6 +87,11 @@ struct WheelState {
     /// counter-clockwise from above: front wheels, the steering read's source (the tyre's parts faded below walking
     /// pace, the weight's lever whole).
     steer_moment: f32,
+    /// [`steer_moment`](Self::steer_moment)'s parts, N m: the tyre's aligning moment, its lateral force's lever, its
+    /// longitudinal force's lever and the load's lever (research read, [`Car::steer_parts`]).
+    steer_parts: [f32; 4],
+    /// The ground ray's hit this step, world (research read, [`Car::ground_reads`]): the point and the normal.
+    ground: [f32; 6],
     /// The tyre's lateral force (positive leftward) and the contact's forward speed, for the reads.
     left: f32,
     /// The tyre's longitudinal force (positive forward, driving) on the car.
@@ -203,6 +208,9 @@ pub struct Car {
     ang_last: Vec3,
     /// A hub with no state yet (after a placement) takes the geometric travel under the ground at its first step.
     hub_fresh: bool,
+    /// The road's roughness the ground carries under the stage mesh's resolution, as a multiple of its ISO 8608 class's
+    /// amplitude (0 none: the pads and the tests' worlds, 1 the class's; `rerbr_car_contract::road`).
+    road_roughness: f32,
     /// What damaged parts do to the car now ([`Car::set_damage_effects`]).
     effects: Effects,
     /// Each strut's damage as its table has it, and the table as built where damage has changed it.
@@ -214,6 +222,52 @@ impl Car {
     /// What the sound hears of each wheel after the last step ([`WheelSound`]).
     pub fn wheel_sounds(&self) -> [WheelSound; 4] {
         std::array::from_fn(|i| self.wheels[i].sound)
+    }
+
+    /// The column torque's parts per front wheel (research tooling), in [`CarPhysics::steering`]'s units: the tyre's
+    /// aligning moment, its lateral force's lever, its longitudinal force's lever and the load's lever. They add up
+    /// to the steering torque.
+    pub fn steer_parts(&self) -> [[f32; 4]; 2] {
+        let per_turn = if self.rack_full > 0.0 && self.rack_per_turn > 0.0 { self.rack_per_turn } else { 0.0 };
+        std::array::from_fn(|i| {
+            let k = -self.corners[i].kin.steer_gain_at(self.rack) * per_turn;
+            self.wheels[i].steer_parts.map(|m| m * k)
+        })
+    }
+
+    /// Each wheel's ground ray hit of the last step, world: point and normal (research tooling), 0 with no hit.
+    pub fn ground_reads(&self) -> [[f32; 6]; 4] {
+        std::array::from_fn(|i| self.wheels[i].ground)
+    }
+
+    /// The ground's roughness under the stage mesh (`rerbr_car_contract::road`) as a multiple of its surface class's
+    /// ISO 8608 amplitude, from here on: 0 leaves the world's ground as it is (the default), 1 is the class's.
+    pub fn set_road_roughness(&mut self, scale: f32) {
+        self.road_roughness = if scale.is_finite() { scale.max(0.0) } else { 0.0 };
+    }
+
+    /// The road's roughness the ground carries ([`Car::set_road_roughness`]).
+    pub fn road_roughness(&self) -> f32 {
+        self.road_roughness
+    }
+
+    /// Wheel `i`'s ground hit with the road's roughness at its place: the point moved up by the height and the normal
+    /// tilted by the slope, over the surface classes the hit's two tags name (and its soil), the tyre's patch (the
+    /// chord its last loaded radius cuts) averaging the waves shorter than itself.
+    fn roughen(&self, i: usize, mut hit: GroundHit, heading: [f64; 2], world: &dyn WorldQuery) -> GroundHit {
+        let classes = hit.surface_tags.map(|tag| world.surface(tag).class);
+        let g0 = rerbr_car_contract::road::roughness(classes, hit.surface_blend, hit.soil_depth);
+        let radius = f64::from(self.corners[i].radius);
+        let squeeze = (radius - f64::from(self.wheels[i].loaded_radius)).clamp(0.0, 0.5 * radius);
+        let patch = 2.0 * (2.0 * radius * squeeze - squeeze * squeeze).sqrt();
+        let rough =
+            rerbr_car_contract::road::field(g0, f64::from(hit.point[0]), f64::from(hit.point[1]), heading, patch);
+        let k = self.road_roughness;
+        hit.point[2] += k * rough.z;
+        let n = Vec3::from_array(hit.normal);
+        let tilted = Vec3::new(n.x - n.z * k * rough.slope[0], n.y - n.z * k * rough.slope[1], n.z);
+        hit.normal = tilted.normalize_or(n).to_array();
+        hit
     }
 
     /// The car's whole mass, kg (the weight's): the body's own, `body().mass`, is the sprung part.
@@ -581,6 +635,7 @@ impl Car {
             vel_last: Vec3::ZERO,
             ang_last: Vec3::ZERO,
             hub_fresh: true,
+            road_roughness: 0.0,
             effects: Effects::NONE,
             strut_fx: [StrutDamage::default(); 4],
             kin_clean: [None, None, None, None],
@@ -839,10 +894,16 @@ impl CarPhysics for Car {
         let mut contacts = [TyreForce::default(); 4];
         let omega_world = r * self.ang_vel;
         let kin_travels: [f32; 4] = std::array::from_fn(|i| self.wheels[i].travel);
-        let hits: [Option<GroundHit>; 4] = std::array::from_fn(|i| {
+        let mut hits: [Option<GroundHit>; 4] = std::array::from_fn(|i| {
             let arg = self.kin_arg(i, rack, |j| kin_travels[j]);
             suspension::cast(&self.corners[i], &r, self.pos_cg, self.cg_iso, arg, world, self.corners[i].radius)
         });
+        if self.road_roughness > 0.0 {
+            let heading = fwd_world.truncate().normalize_or_zero();
+            for (i, hit) in hits.iter_mut().enumerate() {
+                *hit = hit.map(|h| self.roughen(i, h, [f64::from(heading.x), f64::from(heading.y)], world));
+            }
+        }
         if self.hub_fresh {
             self.hub_fresh = false;
             self.place_hubs(&r, rack, &hits);
@@ -850,6 +911,10 @@ impl CarPhysics for Car {
         let planes: [Option<Plane>; 4] = std::array::from_fn(|i| {
             hits[i].map(|h| Plane { point: Vec3::from_array(h.point), normal: Vec3::from_array(h.normal).normalize() })
         });
+        for (w, plane) in self.wheels.iter_mut().zip(&planes) {
+            w.ground =
+                plane.map_or([0.0; 6], |p| [p.point.x, p.point.y, p.point.z, p.normal.x, p.normal.y, p.normal.z]);
+        }
         let steps = self.advance_hubs(dt, &r, rack, &planes);
         let probes: [Probe; 4] = std::array::from_fn(|i| {
             let on_ground = planes[i].is_some() && steps[i].tyre > 0.0;
@@ -911,6 +976,7 @@ impl CarPhysics for Car {
                 self.wheels[i].lat_slip = 0.0;
                 self.wheels[i].moment_up = 0.0;
                 self.wheels[i].steer_moment = 0.0;
+                self.wheels[i].steer_parts = [0.0; 4];
                 self.wheels[i].left = 0.0;
                 self.wheels[i].forward = 0.0;
                 self.wheels[i].v_forward = 0.0;
@@ -985,6 +1051,12 @@ impl CarPhysics for Car {
                     + line.dot(n) * contact_force.moment_up;
                 let fade = (v_fwd / ROLLING_SPEED).abs().min(1.0);
                 self.wheels[i].steer_moment = fade * tyre + lever(n * tyre_load);
+                self.wheels[i].steer_parts = [
+                    fade * line.dot(n) * contact_force.moment_up,
+                    fade * lever(left_w * contact_force.left),
+                    fade * lever(fwd_w * contact_force.forward),
+                    lever(n * tyre_load),
+                ];
             }
             self.wheels[i].left = contact_force.left;
             self.wheels[i].forward = contact_force.forward;

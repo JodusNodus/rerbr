@@ -751,7 +751,7 @@ Progress, timing and the race flow come from the 1.02 loop as for NGP (`CarState
   table's offset (scrub 100 mm variant, 0.3-5 %), the torque 16 against 50 N m at 2.5 times the peak slip. Level on
   the Golf (18 m/s ramp): 0.37 of the old fixed 25 mm trail at the peak (the Golf's caster 1.5 deg is a trail of 7 mm),
   0.12 at 10 deg of slip: cars with little caster are lighter by their own geometry (`FFB_SCALE` below).
-  plus the road's texture, through NGP's `ffb_curve` with the boot's `max_torque` (`--ffb-sensitivity` after the
+  (the road's roughness now carries the road's detail through the car's own loads, "Force feedback detail"; the `--ffb-surface` synthetic is skipped for it) plus the road's texture, through NGP's `ffb_curve` with the boot's `max_torque` (`--ffb-sensitivity` after the
   launcher's per-car value). The wheel-side settings act on
   the force the step record carries, whichever car made it, so they work unchanged: strength, inverse and off
   (`rbr_gameplay::ffb::magnitude`), smoothing, the model's linearity (the tyres switch: 100 %), per-surface and
@@ -900,8 +900,8 @@ Ways the physical force is worse than the reference, cause, proposal (proposals 
 4. Force lags the steering 15-20 ms more on the catalogue tyre (sine 1 Hz: 28-43 ms against 10-21). Cause: the catalogue
    tyre's relaxation; with `--ct-tyre brush-ngp` it is 7 ms against the reference's 10 (tarmac), 46 against 46 (gravel).
    Proposal: check the catalogue's relaxation length against a published one (D) before touching the FFB.
-5. Above 10 Hz: about 0.7x the reference on stage, 0.03-0.1x in pad sines. Cause: road detail reaches the force only
-   through the loads; the sub-mesh texture is the `--ffb-surface` bit, off at the user's settings. Proposal: leave it.
+5. Above 10 Hz: about 0.7x the reference on stage, 0.03-0.1x in pad sines. Cause and fix: "Force feedback detail" below
+   (physical 0.1.7); the pads are flat and stay so.
 6. Big steps and circles on Golf ours (step40 rms 0.02-0.11 against 0.41; circle 0.12 against 0.52): the cause of 1.
 
 Richer than the reference: weight centring at standstill (0.11-0.23 of the force at full lock; the reference has none,
@@ -909,6 +909,68 @@ and NGP's own torque latches and creeps there), the torque about each wheel's ow
 braking, jacking), unfiltered torque. Unverified: no wheel hardware; the physical stage traces are at 7 ms (to 71 Hz);
 the physical Golf ours 10 km/h `slow05` never ran; "Golf ours" is our spec with a guessed caster; the reference's
 stage force uses the `--steer-breakdown` levers column.
+
+## Force feedback detail (`phys-ffb-detail`, 2026-12-19)
+
+User: the force is "a bit too uncommunicative"; the road's detail is what tells the grip. Method: stage drives at the live
+step (`RERBR_DRIVE_HZ=720`, `RERBR_TRACE_WHEELS=1` add the front wheels' load, forces, slip, aligning moment, ground
+height and normal, and the column torque's parts `align lateral longitudinal load` to the physical autopilot trace;
+`--steer-breakdown` and `--trace-wheels` on the experimental run), RSF 504 and 345, Fiesta Rally2, Porsche 911 SC RS GrpB,
+Golf II, 100000 steps (139 s); Welch bands at 720 Hz above 8 m/s. The reference is `levers` (pneumatic part plus lateral
+force times the caster lever); ours `align + lateral`, and the whole column torque `ffb`.
+
+Where the reference's detail comes from (Fiesta, RSF 504, torque N m rms 0.3-2 / 2-10 / 10-30 / 30-70 Hz): `levers`
+22.3 / 12.2 / 4.5 / 2.0, of which the pneumatic part 8.7 / 5.6 / 2.8 / 1.4. Its parts follow the **wheel load**: the two
+fronts' fz 395 / 351 / 278 / 209 N each, the pneumatic trail 2 mm of 21 at 10-70 Hz (trail x the big mean lateral force
+gives the torque), slip angle 0.05 deg. At 10-70 Hz a regression of the torque on fz, Fy and slip explains 2-12 % of it
+in the reference (its aligning and trail respond to the load's fluctuation through the tyre's own state) and 41-98 % in
+ours (all through Fy). Ours had fz 130 / 25 N each at 10-30 / 30-70 Hz, 0.13-0.6x of the reference's, and the torque
+followed (a+l 0.2-0.5x): our ground under the wheel is the stage mesh's triangle plane, whose height holds 0.33 mm rms at
+10-30 Hz and 0.06 mm at 30-70 Hz on RSF 504 (tyre vertical stiffness times that is the load, 80 and 15 N); the mesh's
+median edge is 2.5 m, and NGP's 30-150 Hz is its contact buzz (`ngp.md`), the load noise we do not have. Not the cause:
+the hubs' vertical dynamics (ours carry what the ground has), the tyre's vertical damping, the relaxation (force follows
+fz, R2 0.98 at 2-10 Hz), the step (720 Hz in both).
+
+The grip cue is already there and equal: on the pad ramp (100 km/h, catalogue tyre) the torque peaks at 4.4 deg of front
+slip in both (Fiesta, Golf; Porsche 4.4 against 4.1), the lateral force at 7-8 deg, and the torque at the lateral peak is
+0.78 / 0.66 / 0.68 of its peak (Fiesta / Golf / Porsche) against the reference's 0.81 / 0.71 / 0.81. No change.
+
+Change (physical 0.1.7): the road's roughness under the mesh. `rerbr_car_contract::road` (moved from `rbr_ffb::surface_ffb`,
+which keeps its names): an ISO 8608 profile `G_d(n) = G_d(n0) (n/n0)^-2` over 0.5-10 cycles/m (32 sines, deterministic),
+`G_d(n0)` by surface class and the soil's depth (tarmac 32, snow 64, gravel 512, grass 1024 x10^-6 m^3; the classes
+are fact, which class a rally surface is inferred or guessed, as it was). `field` makes it a plane-wave field over the
+ground, so any transect has the spectrum, the two wheels see the same road at two places (alike in the long waves, apart
+in the short), a tyre's patch (the chord its loaded radius cuts) averages the shorter waves (box average, D: geometry) and
+the slope tilts the normal. `Car::set_road_roughness(k)` (default 0, so the pads, the closeness tests and every flat world are
+bit-identical: the Fiesta 504 trace at 720 Hz, 20000 steps, `cmp` equal) adds it to each wheel's ground hit in `Car::step`;
+`physical::build` sets 1.0 (`ROAD_ROUGHNESS`, G: the class's own amplitude), so stages and live drives carry it. The road's
+loads and forces then reach the steering through the car's own levers (aligning moment, lateral force at the trail, the
+load's lever through caster and kingpin, the scrub). The `--ffb-surface` synthetic profile is skipped for this car (it
+would count the road twice); the mesh part was never added. Cost: nothing measurable (a drive 20.1 s against 20.3 s).
+Unit tests: the profile's slope and level (moved), the field's level along three headings, its slope, the patch's
+averaging, the loads' standard deviation scaling with k (`tests/road_roughness.rs`).
+
+Before / after, physical against the reference (`levers`; the user's line force at 10-71 Hz on a 7 ms grid, as
+`ffb-compare --stage`; torque ratios `a+l` / `reference` at 10-30 and 30-70 Hz; fz ratios of the two fronts' sum):
+
+| drive | line 10-71 Hz ref | physical before | after | a+l / ref 10-30, 30-70 before | after | whole torque / ref 10-30, 30-70 after | fz / ref 10-30, 30-70 before | after |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Fiesta 504 | 0.014 | 0.007 | 0.012 | 0.44, 0.32 | 0.56, 0.53 | 0.83, 0.91 | 0.49, 0.13 | 0.82, 0.49 |
+| Fiesta 345 | 0.041 | 0.022 | 0.043 | 0.20, 0.21 | 0.41, 0.62 | 0.98, 2.1 | 0.22, 0.63 | 0.71, 1.85 |
+| Porsche 504 | 0.031 | 0.017 | 0.027 | 0.50, 0.35 | 0.64, 0.62 | 0.84, 0.90 | 0.55, 0.13 | 0.95, 0.51 |
+| Porsche 345 | 0.065 | 0.034 | 0.077 | 0.35, 0.43 | 0.72, 1.53 | 1.09, 3.4 | 0.18, 0.43 | 0.90, 2.75 |
+| Golf 504 | 0.014 | 0.009 | 0.017 | 0.48, 0.38 | 0.53, 0.64 | 1.11, 1.6 | 0.61, 0.16 | 1.03, 0.58 |
+| Golf 345 | 0.017 | 0.012 | 0.043 | 0.26, 0.33 | 0.59, 1.41 | 2.4, 6.9 | 0.13, 0.36 | 0.84, 3.28 |
+
+The 2-10 Hz line force was 0.5-0.9x and is 0.8-1.4x; the force's rms, the corner torque and the lag are as before (Fiesta
+504 rms 0.229 against the reference's 0.236; no pace change: mean speeds equal to 0.1 m/s). Open: on gravel at 30-70 Hz
+the loads run 2-3x the reference's (NGP's gravel falls off steeply above 30 Hz; ours is the class's n^-2 through a
+point-sized patch), and the whole column torque above 10 Hz is 1-2.4x (Golf 7x at 30-70 Hz) there, mostly the
+scrub (`longitudinal`, 6-12 N m at 10-30 Hz on gravel before the change as well, from the tyre's fx noise) and the
+load's lever; options: a gravel class below 512 (HDM4's typical unsealed IRI 6 would be ISO class C, 256: -29 % in
+amplitude; inferred), a stronger patch average on loose soil, or the scale `ROAD_ROUGHNESS` below 1 (G). Not checked
+on a wheel. Tools: `RERBR_DRIVE_HZ`, `RERBR_TRACE_WHEELS` (research env of `drive_physical`), `Car::steer_parts`,
+`Car::ground_reads`.
 
 ## Step and frame cost (`phys-step-cost`, 2026-12-18)
 
