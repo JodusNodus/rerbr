@@ -852,6 +852,7 @@ impl CarPhysics for Car {
 
         // Steering: the rack follows the control directly (no slew); the corners' kinematics turn the wheels by it.
         // Positive control steers right.
+        let rack_prev = self.rack;
         self.rack = control.steering.clamp(-1.0, 1.0) * self.rack_full;
         let rack = self.rack;
 
@@ -1043,70 +1044,10 @@ impl CarPhysics for Car {
             self.wheels[i].loads.axle_pull = -spin_world.dot(on_wheel);
         }
 
-        // Body forces and torques about the centre of gravity: each corner's force at its contact point (the linkage
-        // passes the hub's through to the body: the element's, with the tyre's in-plane forces whole; a hub in the air
-        // passes its element force alone, along the body's up).
-        let mut force = -Vec3::Z * (self.sprung_mass * defaults::GRAVITY);
-        let mut torque = Vec3::ZERO;
-        for i in 0..4 {
-            let n = probes[i].normal;
-            let (fwd_w, left_w) = frames[i];
-            let f = fwd_w * contacts[i].forward + left_w * contacts[i].left + n * loads[i];
-            let contact = probes[i].centre_world - n * self.wheels[i].loaded_radius;
-            force += f;
-            torque += (contact - self.pos_cg).cross(f);
-            // The hub rides the body's horizontal acceleration: the tyre's in-plane force moves it as well as the body
-            // (vertically the linkage's virtual work above carries it).
-            let a_point = self.acc + self.alpha_world.cross(probes[i].centre_world - self.pos_cg);
-            let carry = -self.corners[i].unsprung_mass * Vec3::new(a_point.x, a_point.y, 0.0);
-            force += carry;
-            torque += (probes[i].centre_world - self.pos_cg).cross(carry);
-            // The aligning moment about the ground normal (through the contact).
-            torque += n * contacts[i].moment_up;
-        }
-        // Aero.
+        // Driveline and wheel spins, solved here on this step's tyre forces (read above at the contacts' state), so
+        // the wheels' angular-momentum reaction below enters this step's body torque and takes the same semi-implicit
+        // drift (the lagged mean-velocity position update) as every other torque, instead of landing a step late.
         let v_forward = self.vel_cg.dot(fwd_world);
-        let init = |i: usize| self.corners[i].kin.at(0.0, 0.0).centre;
-        let axle_points = [(init(0) + init(1)) * 0.5 - self.cg_iso, (init(2) + init(3)) * 0.5 - self.cg_iso];
-        let (aero_force, aero_torque) =
-            crate::aero::forces(&self.aero, v_forward, self.vel_cg.dot(r * Vec3::Y), &r, self.pos_cg, axle_points);
-        force += aero_force;
-        torque += aero_torque;
-
-        // Semi-implicit Euler: velocities, then positions and orientation.
-        let dv = force * (dt / self.sprung_mass);
-        self.vel_cg += dv;
-        self.acc = (self.vel_cg - self.vel_last) / dt;
-        let torque_body = r.transpose() * torque;
-        let inertia_omega = Vec3::new(
-            self.inertia[0] * self.ang_vel.x,
-            self.inertia[1] * self.ang_vel.y,
-            self.inertia[2] * self.ang_vel.z,
-        );
-        let gyro = self.ang_vel.cross(inertia_omega);
-        let alpha = Vec3::new(
-            (torque_body.x - gyro.x) / self.inertia[0],
-            (torque_body.y - gyro.y) / self.inertia[1],
-            (torque_body.z - gyro.z) / self.inertia[2],
-        );
-        self.ang_vel += alpha * dt;
-        self.alpha_world = r * (self.ang_vel - self.ang_last) / dt;
-        // The hub loads are means over N substeps. Integrate their mean acceleration
-        // over the same N semi-implicit drifts: the mean velocity is the end
-        // velocity less (N-1)/(2N) of this step's kick. External impulses are
-        // already in the opening velocities and take the full drift.
-        let lag = 0.5 * (1.0 - 1.0 / HUB_SUBSTEPS as f32);
-        self.pos_cg += (self.vel_cg - dv * lag) * dt;
-        let omega_world_new = r * (self.ang_vel - alpha * (dt * lag));
-        let angle = omega_world_new.length() * dt;
-        if angle > 1e-12 {
-            let dq = Quat::from_axis_angle(omega_world_new / omega_world_new.length(), angle);
-            self.quat = (dq * self.quat).normalize();
-        }
-        self.vel_last = self.vel_cg;
-        self.ang_last = self.ang_vel;
-
-        // Driveline and wheel spins (the tyres' forward forces above are this step's).
         let mut inertias = [0.0f32; 4];
         let mut radii = [0.0f32; 4];
         let mut brake_max = [0.0f32; 4];
@@ -1141,6 +1082,25 @@ impl CarPhysics for Car {
             self.handbrake_rear * rear_mu,
             v_forward,
         );
+        // A wheel carries H = I spin axis. Subtract its change from the external torque about
+        // the sprung centre. Patch forces already act at the contact point below. Rolling
+        // resistance is an additional external couple, so its share of spin loss cancels.
+        // Only the wheel has a known physical spin axis. Reflected gearbox inertia stays
+        // in the shaft solve. Hub damage wobble affects the tyre contact alone.
+        let mut wheel_torque = Vec3::ZERO;
+        for i in 0..4 {
+            let c = &self.corners[i];
+            let old_arg = self.kin_arg(i, rack_prev, |j| kin_travels[j]);
+            let new_arg = self.kin_arg(i, rack, |j| self.wheels[j].travel);
+            let old_axis = c.kin.at(kin_travels[i], old_arg).spin_axis * c.side;
+            let new_axis = c.kin.at(self.wheels[i].travel, new_arg).spin_axis * c.side;
+            let h0 = old_axis * spins[i] * c.wheel_inertia;
+            let h1 = new_axis * next_spins[i] * c.wheel_inertia;
+            // Exact rack and travel endpoints in the body frame, plus the gyroscopic
+            // transport of the mean momentum at the body's opening angular velocity.
+            let dh = (h1 - h0) / dt + self.ang_vel.cross((h0 + h1) * 0.5);
+            wheel_torque += new_axis * contacts[i].rolling_moment - dh;
+        }
         // The discs take the work of the torque each wheel's brake made over the step.
         let (pedal, hand) = (control.brake.clamp(0.0, 1.0), control.handbrake.clamp(0.0, 1.0));
         for i in 0..4 {
@@ -1153,6 +1113,68 @@ impl CarPhysics for Car {
             wheel.spin = spin;
             wheel.roll = (wheel.roll + spin * dt).rem_euclid(20.0 * std::f32::consts::PI);
         }
+
+        // Body forces and torques about the centre of gravity: each corner's force at its contact point (the linkage
+        // passes the hub's through to the body: the element's, with the tyre's in-plane forces whole; a hub in the air
+        // passes its element force alone, along the body's up).
+        let mut force = -Vec3::Z * (self.sprung_mass * defaults::GRAVITY);
+        let mut torque = Vec3::ZERO;
+        for i in 0..4 {
+            let n = probes[i].normal;
+            let (fwd_w, left_w) = frames[i];
+            let f = fwd_w * contacts[i].forward + left_w * contacts[i].left + n * loads[i];
+            let contact = probes[i].centre_world - n * self.wheels[i].loaded_radius;
+            force += f;
+            torque += (contact - self.pos_cg).cross(f);
+            // The hub rides the body's horizontal acceleration: the tyre's in-plane force moves it as well as the body
+            // (vertically the linkage's virtual work above carries it).
+            let a_point = self.acc + self.alpha_world.cross(probes[i].centre_world - self.pos_cg);
+            let carry = -self.corners[i].unsprung_mass * Vec3::new(a_point.x, a_point.y, 0.0);
+            force += carry;
+            torque += (probes[i].centre_world - self.pos_cg).cross(carry);
+            // The aligning moment about the ground normal (through the contact).
+            torque += n * contacts[i].moment_up;
+        }
+        // Aero.
+        let init = |i: usize| self.corners[i].kin.at(0.0, 0.0).centre;
+        let axle_points = [(init(0) + init(1)) * 0.5 - self.cg_iso, (init(2) + init(3)) * 0.5 - self.cg_iso];
+        let (aero_force, aero_torque) =
+            crate::aero::forces(&self.aero, v_forward, self.vel_cg.dot(r * Vec3::Y), &r, self.pos_cg, axle_points);
+        force += aero_force;
+        torque += aero_torque;
+
+        // Semi-implicit Euler: velocities, then positions and orientation.
+        let dv = force * (dt / self.sprung_mass);
+        self.vel_cg += dv;
+        self.acc = (self.vel_cg - self.vel_last) / dt;
+        let torque_body = r.transpose() * torque + wheel_torque;
+        let inertia_omega = Vec3::new(
+            self.inertia[0] * self.ang_vel.x,
+            self.inertia[1] * self.ang_vel.y,
+            self.inertia[2] * self.ang_vel.z,
+        );
+        let gyro = self.ang_vel.cross(inertia_omega);
+        let alpha = Vec3::new(
+            (torque_body.x - gyro.x) / self.inertia[0],
+            (torque_body.y - gyro.y) / self.inertia[1],
+            (torque_body.z - gyro.z) / self.inertia[2],
+        );
+        self.ang_vel += alpha * dt;
+        self.alpha_world = r * (self.ang_vel - self.ang_last) / dt;
+        // The hub loads are means over N substeps. Integrate their mean acceleration
+        // over the same N semi-implicit drifts: the mean velocity is the end
+        // velocity less (N-1)/(2N) of this step's kick. External impulses are
+        // already in the opening velocities and take the full drift.
+        let lag = 0.5 * (1.0 - 1.0 / HUB_SUBSTEPS as f32);
+        self.pos_cg += (self.vel_cg - dv * lag) * dt;
+        let omega_world_new = r * (self.ang_vel - alpha * (dt * lag));
+        let angle = omega_world_new.length() * dt;
+        if angle > 1e-12 {
+            let dq = Quat::from_axis_angle(omega_world_new / omega_world_new.length(), angle);
+            self.quat = (dq * self.quat).normalize();
+        }
+        self.vel_last = self.vel_cg;
+        self.ang_last = self.ang_vel;
     }
 
     fn place(&mut self, pose: CarPose) {
