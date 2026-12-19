@@ -39,7 +39,8 @@ vw-golf-ii-gti-16v-gra/
   `skins/<livery>/textures/` with only the textures that differ, each replacing one of the model's by name. The
   launcher offers them by folder name beside "Original". The Golf's own paint is plain red; `heritage` is its livery.
 - **Sound.** One bank with its strings bank. Without one the car plays ReRBR's default engine bank, built from
-  `car.json`'s engine (idle, rev limit, turbo).
+  `car.json`'s engine (idle, rev limit, turbo). A built-in car without a bank plays its
+  reference car's bank when the player has it installed (the Golf: RSF's `Golf_mk2_GrpA`), else the default bank.
 
 ## car.json
 
