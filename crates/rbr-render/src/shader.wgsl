@@ -154,7 +154,8 @@ struct Mode {
     // The near ground's detail window in texture 0's uv (low u and v, width and height; z 0 for none;
     // `terrain_detail`).
     detail: vec4<f32>,
-    // A lit lamp's part's glow colour and, in w, its luminance (`stage::Shade::glow`, `lamp_shown`).
+    // A lit lamp's part's glow colour and, in w, its luminance (`stage::Shade::glow`, `lamp_shown`). On any other
+    // face, w 0: the colour its emissive mask shines in where its car states one (`backlit`), zero for the mask's own.
     lamp: vec4<f32>,
     // x and y texture 0's and texture 1's bank shares (`terrain_detail::bank_shares`; `terrain_bank`); z 1 for the near
     // ground (`stage::DrawState::ground`, `detail_draw`) plus texture 0's deep loose layer's share; w its relief strength
@@ -1225,7 +1226,16 @@ fn backlit(colour: vec3<f32>, texel: vec3<f32>, uv: vec2<f32>, facing: f32) -> v
     }
     let dusk = select(frame.dusk.w, 1.0, frame.night.x != 0.0);
     let l = select(DIAL_LUMINANCE, mix(DISPLAY_LUMINANCE, DIAL_LUMINANCE, dusk), mode.glow.z == 2.0);
-    return colour + texel * backlight * l * pre_exposure() * shown;
+    // The car's own instrument light (`mode.lamp`; the car description's `lights.dash`): the light behind what is
+    // printed white. A coloured needle or mark is its own filter and keeps its hue, by the texel's saturation (as a
+    // plain product the Golf's orange needles and red line went yellow-green under its green, 2026-12-18).
+    var tint = vec3<f32>(1.0);
+    if (any(mode.lamp.rgb != vec3<f32>(0.0))) {
+        let top = max(texel.r, max(texel.g, texel.b));
+        let own = (top - min(texel.r, min(texel.g, texel.b))) / max(top, 1e-4);
+        tint = mix(mode.lamp.rgb, tint, own);
+    }
+    return colour + texel * backlight * tint * l * pre_exposure() * shown;
 }
 
 // `backlit` over a linear colour (the stage's). The glow adds to the display colour, as it always did (the dials' and

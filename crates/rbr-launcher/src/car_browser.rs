@@ -58,17 +58,20 @@ const OTHER: &str = "Other";
 /// words cannot drift. The inspector adds the detail (the slot, the RSF number) after it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {
+    /// A car the game carries itself (`builtin_cars`): its folder in `vehicles/` follows the game's version.
+    BuiltIn,
     Retail,
     RallySimFans,
     Added,
 }
 
 impl Source {
-    const ALL: [Source; 3] = [Source::Retail, Source::RallySimFans, Source::Added];
+    const ALL: [Source; 4] = [Source::BuiltIn, Source::Retail, Source::RallySimFans, Source::Added];
 
     /// The word for the filter bar's dropdown and the inspector's Source.
     pub fn label(self) -> &'static str {
         match self {
+            Source::BuiltIn => "Built in",
             Source::Retail => "RBR 1.02",
             Source::RallySimFans => "RallySimFans",
             Source::Added => "Added by you",
@@ -83,23 +86,26 @@ impl Source {
     pub fn of(car: &Car) -> Source {
         match (&car.physics, car.rsf_id) {
             (catalog::Physics::Archive, _) => Source::Retail,
+            (catalog::Physics::Spec(_), _) if crate::builtin_cars::is_builtin(&vehicle_name(car)) => Source::BuiltIn,
             (_, _) if car.added => Source::Added,
             _ => Source::RallySimFans,
         }
     }
 }
 
+/// The name of a spec car's folder in `vehicles/` (empty for any other car).
+fn vehicle_name(car: &Car) -> String {
+    car.vehicle_folder().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
 /// Where the car comes from, as the detail panel says it: the same car can be both RSF's and added (one key,
 /// [`catalog::pack_key`]), listed twice.
 pub fn source(car: &Car) -> String {
     match Source::of(car) {
+        Source::BuiltIn => format!("{}, updated with the game", Source::BuiltIn.label()),
         Source::Retail => format!("{}, slot {}", Source::Retail.label(), car.slot),
         Source::Added if matches!(car.physics, catalog::Physics::Spec(_)) => {
-            let folder = car
-                .vehicle_folder()
-                .and_then(|p| p.file_name())
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default();
+            let folder = vehicle_name(car);
             if is_ac_import(car) {
                 format!("{} · Assetto Corsa import, car spec in vehicles/{folder}", Source::Added.label())
             } else {
@@ -846,9 +852,10 @@ fn files_folder(car: &Car, root: &str) -> Option<PathBuf> {
 }
 
 /// What removing `car` from the player's files takes, when it is a car of the player's own (an added pack car
-/// or a spec car): the Cars page only.
+/// or a spec car; not a built-in car, which the next start would install again): the Cars page only.
 fn removable(car: &Car) -> Option<RemovedCar> {
     match &car.physics {
+        _ if Source::of(car) == Source::BuiltIn => None,
         catalog::Physics::Pack(path) if car.added => {
             path.file_name().map(|n| RemovedCar::Pack(n.to_string_lossy().into_owned()))
         }
@@ -1072,6 +1079,12 @@ mod tests {
             "Added by you · Assetto Corsa import, car spec in vehicles/ac-r2_ford_fiesta_2020"
         );
         assert_eq!(CarRow::new(0, &ac_spec).source, "Added assetto corsa ac import");
+        // A built-in car (its folder's name) is its own source, and not the player's to remove.
+        let own = car(catalog::Physics::Spec("/h/vehicles/vw-golf-ii-gti-16v-gra/car.json".into()), None, true);
+        assert_eq!(Source::of(&own), Source::BuiltIn);
+        assert_eq!(source(&own), "Built in, updated with the game");
+        assert_eq!(removable(&own), None);
+        assert_eq!(removable(&spec), Some(RemovedCar::Spec("/h/vehicles/delta".into())));
     }
 
     #[test]

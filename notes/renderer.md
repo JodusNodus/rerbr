@@ -1014,10 +1014,13 @@ probably fit the wrong hour.
   - Open: the tyre's size is the model's, not the physics' (`notes/tyre-catalogue.md`); tyres welded to a dark rim
     keep the model's; a recording carries no tyre (`--drive` takes `--tyre`); the launcher's preview shows the
     model's tarmac wheels (at its size the tyres do not show).
-- Tyre place (2026-10-28, `rbr_recording::hub`, `WheelPose::centre`): a tyre goes at `anchor + HubOffset * axle`,
-  the live process sending the offsets (HUB1; recordings carry none and keep the anchor). The 208 Rally4's and Clio
-  Rally3's (-0.045 tarmac, -0.04 loose) sit 4.5 cm further in: centre 0.750 m against the model's 0.744 m, no longer
-  10 cm outboard. Particles still take the anchor.
+- Tyre place (2026-12-18, issue #26, `playback/mod.rs` `wheel_shift`): a wheel sits at its model node at rest and
+  moves by its physics anchor's motion from the drive's mean (travel, camber); the body keeps the mean offset of the
+  tyre centres (`anchor + HubOffset * axle`, HUB1). NGP's rest centres against the models' tarmac nodes (RSF packs,
+  half-track, front/rear): 208 Rally4 +39/+53 mm, Clio Rally3 +51/+49, 306 Maxi +47/+38 (out of the arches), Escort
+  Mk II -143/-110, Golf II -83/-70, 911 SC Grp4 -84/-60 (under the body); wheelbase up to 11 cm apart (Impreza N14).
+  Captures: 208 Rally4 and MG ZR in their arches, Escort Mk II out to its flares. How the original places the wheel
+  (what the exe hands LocoMotion's wheel `+0x20`) is not traced. Particles and tyre marks still take the physics.
 - Wheel rest places (2026-11-11, `car/wheels.rs`, `tests/wheel_data.rs`): 10 of 108 installed models stack their
   tarmac wheels at one node (RSF's Fiesta Rally2 and WRC 2019, DS3 WRC, i20 R5, Rally2, WRC 2017/2020/2021, Polo WRC
   2016, Lada VFTS), turned for one side (i20s right, the others left); the Porsche 911 GT3 RS swaps its front and
@@ -1137,6 +1140,18 @@ swaps the `Predicate = on/off` parts and restarts the flare fade.
   and backfilled from it when the list loads; old files read as no year). Night Gabiria fly-by: Focus 2006 7.7 % RMSE,
   Fabia RS Rally2 12.9, GR Yaris Rally2 17.6, Escort Mk II (1978) 0.00; the 36 reference shots (no year passed) 34
   byte-identical, M3 E30 fly-by 0.10, GC8 chase 0.001 (brake discs below).
+- Ours: a spec car's stated lamps (`lights::CarLights`, 2026-12-18, user's decision; the car description's optional
+  `lights`, `notes/car-model.md`). The viewer reads them from the `--car-spec` file itself (`rbr-render` links
+  `rbr-car-spec`; the launcher passes nothing). `headlamp`, `tail`, `brake`, `reverse`: a `colour` (0-255, as a lamp
+  record's) or else a `kelvin` (the headlamp formula above, so 3200 K is the retail colour), and a `candela`; each
+  replaces every record of its kind, its own colour or not, and the kind's intensity, and the lit parts' and lenses'
+  glow follows (`Car::set_lights`, `lights::stated_glow`: a headlight's and a reversing lamp's colour against the
+  retail one, so a filament lamp keeps its texture's hue). A stated headlamp turns the year's guess off; nothing stated is the year's as before.
+  `dash.colour`: the colour the car textures' own `_glow` masks shine in, brightest channel 1 (`Stage::backlight` to
+  the mask's `Glow::tint`, sent in `mode.lamp` on faces that are no lit lamp's, `backlit`), less by the texel's
+  saturation: it is the light behind the white printing, and a coloured needle or mark keeps its hue (as a plain
+  product the Golf's orange needles and red line went yellow-green). RBRHUD gauge faces, the start board and DiRT
+  cars' lamp masks keep their own.
 - Ours: a `brakedisc` part's lit state (`e_brakedisc_*_lit`, on the `brake_lb` box) is the hot disc, not a lamp: it
   keeps its texture and gets no lamp glow (2026-11-15). It had glowed white at 5000-27000 cd/m2 on all four wheels
   of the Celica TA64, Fabia RS Rally2, i20 WRC, GR Yaris Rally2, Porsche 911 SC RS, Delta HF 4WD, Focus 2006 and

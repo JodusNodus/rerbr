@@ -314,3 +314,11 @@ No published 100-0 km/h or launch figure was found for a Group A or Rally4 car o
 - The plane's kinetic friction is not used: `car.rs step` passes the static level as both, so the tyre helper does too.
 - Damped modes of R1/R2 use `tests/validation_ride.rs`'s complex-root solve of the 2-DOF model (hubs as masses) with the
   dampers at a tenth of the spec's (the stock ones, zeta about 0.8, do not oscillate).
+
+## Golf rally top mount (`phys-ffb-centring`, 2026-12-18)
+
+Choice 1 of `suspension.{LF,RF}.top_mounts` moves the strut top 21.9 mm back: caster 1.5 -> 4.0 deg (tarmac; 3.98 on the
+gravel variant), the hub and spin axis unchanged to 0.003 mm, KPI unchanged; the default of every setup. Force feedback,
+pad-tarmac ramp 100 km/h, physical torque before the curve, road / rally mount: peak 44.8 / 59.6, per g 62 / 78, end/peak
+-0.33 / +0.07, negative share (g > 0.3) 72.5 / 0 %. Other caster values (same pad): 3.0 deg 54, -0.06, 54 %; 5.0 deg 66,
++0.20, 0 %. Handling set: see `notes/physical-car.md` "Force feedback against the reference".

@@ -36,6 +36,8 @@ pub struct Args {
     pub rsf_car: Option<String>,
     /// `--car-year`, or the `--rsf-car`'s year from RSF's car data: headlamp type, `Car::set_headlamp_year`).
     pub car_year: Option<u32>,
+    /// The `--car-spec`'s lamps, where it states them (`Car::set_lights`, `Stage::backlight`).
+    pub car_lights: rbr_render::lights::CarLights,
     /// `--tyre N`: the fitted tyre (the game's 0 to 6), which picks the car's wheel set and its tyres' tread
     /// (`scene::fitted`); without it the `--live` command's `--tyre`.
     pub tyre: Option<u32>,
@@ -278,6 +280,7 @@ impl Default for Args {
             car: None,
             rsf_car: None,
             car_year: None,
+            car_lights: Default::default(),
             tyre: None,
             tyres_ours: true,
             pack_car: car_pack::Flags::default(),

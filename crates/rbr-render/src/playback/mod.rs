@@ -9,9 +9,12 @@
 //! turned the car inside out: back-face culling dropped the outside and showed the black interior (render-m10).
 //! So the model's `+X`, its left (the `l` tyres), is body `+X`, where wheels 0 and 2 are mounted.
 //!
-//! Each wheel is placed by its tyre centre (`WheelPose::centre`, the car-frame hub moved by the tyre's `HubOffset`). The car's rigid offset to the
-//! model is the mean over the four wheels of `anchor - model_to_body(centre)`, so the body meshes sit where the
-//! wheels are. The roll turns each wheel about the model's lateral axis, so that a positive roll rolls the top of the
+//! The car's rigid offset to the model is the mean over the four wheels of their tyre centre (`WheelPose::centre`, the
+//! car-frame hub moved by the tyre's `HubOffset`) less `model_to_body(node)`, so the body meshes sit where the wheels
+//! are. Each wheel sits at its model node at rest and moves from there as its physics anchor moves (travel, camber):
+//! NGP's track and wheelbase differ from the models' by up to 14 cm (issue #26: the 208 Rally4's tyres 4-5 cm out of
+//! their arches, the Escort Mk II's 11-14 cm in), so the model's arches, not the physics, set where a wheel is drawn.
+//! The roll turns each wheel about the model's lateral axis, so that a positive roll rolls the top of the
 //! tyre forward: the recorded roll grows at about 2.2 rad per metre of forward travel (`rbr-recording` notes).
 
 use crate::camera::{FreeFly, Lens};
@@ -220,6 +223,8 @@ pub struct Playback {
     parts: Vec<Part>,
     /// Model-to-body offset of the body meshes (see the module docs).
     offset: Vec3,
+    /// Per wheel, what moves its physics anchor to its model node at rest (body frame; see the module docs).
+    wheel_shift: [Vec3; WHEELS],
     /// Drive time at the viewer's start, seconds from the first frame.
     clock: f64,
     /// Whether the clock stands still.
@@ -296,10 +301,13 @@ impl Playback {
         let offset: Vec3 =
             (0..WHEELS).map(|k| drive.mean_centre(k) - model_to_body().transform_point3(rest[k])).sum::<Vec3>()
                 / WHEELS as f32;
+        let wheel_shift =
+            std::array::from_fn(|k| offset + model_to_body().transform_point3(rest[k]) - drive.mean_anchor(k));
         let mut playback = Playback {
             drive,
             parts,
             offset,
+            wheel_shift,
             clock: 0.0,
             paused: false,
             rate: 1.0,
@@ -826,10 +834,9 @@ impl Playback {
                 || part.motion != Mat4::IDENTITY;
             // A wheel's hub: its place before its roll.
             let hub = part.wheel.map(|(k, _)| {
-                let wheel = sample.wheels[k];
                 physics_to_stage()
                     * physics_pose(&car)
-                    * Mat4::from_translation(Vec3::from(wheel.centre()))
+                    * Mat4::from_translation(Vec3::from(sample.wheels[k].anchor) + self.wheel_shift[k])
                     * model_to_body()
             });
             let matrix = own.then(|| match (part.wheel, hub) {

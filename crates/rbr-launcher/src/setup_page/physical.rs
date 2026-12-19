@@ -1012,7 +1012,10 @@ pub mod tests {
             let n = paths.len();
             paths.dedup();
             assert_eq!(paths.len(), n, "{surface}: a path twice");
-            assert!(page.rows.iter().all(|r| !r.path.starts_with("suspension.")), "{surface}");
+            assert!(
+                page.rows.iter().all(|r| !r.path.starts_with("suspension.") || r.path.ends_with(".top_mount_choice")),
+                "{surface}"
+            );
             assert!(page.steering_lock(&page.default).is_some_and(|l| l > 10.0));
         }
         // Gravel's and snow's ride heights differ from tarmac's by the variant's own range.

@@ -143,6 +143,9 @@ captions above credit the car models and the community stages shown.
 - [openRBRVR](https://github.com/Detegr/openRBRVR) by Detegr.
 
 **Sounds, voice and models we ship.** Each keeps its own licence. The full credits are in the files linked here.
+- Built-in car (VW Golf II GTI 16V Group A): our own model, under this program's licence
+  ([`data/cars/vw-golf-ii-gti-16v-gra/MODEL.md`](data/cars/vw-golf-ii-gti-16v-gra/MODEL.md); what a ReRBR car is on
+  disc: [docs/cars.md](docs/cars.md)).
 - Sounds: recordings by Freesound contributors, CC0 and one CC BY 4.0
   ([`crates/rbr-sound/sounds/CREDITS.md`](crates/rbr-sound/sounds/CREDITS.md)).
 - Built-in co-driver: the voice bm_daniel of [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) by hexgrad,

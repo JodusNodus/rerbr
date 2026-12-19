@@ -1,8 +1,37 @@
 {
  "version": 5,
- "name": "VW Golf II GTI 16V Group A (public sources)",
+ "name": "VW Golf II GTI 16V Group A (rerbr)",
  "group": "Group A",
  "year": 1987,
+ "lights": {
+  "headlamp": {
+   "kelvin": 3200.0
+  },
+  "tail": {
+   "colour": [
+    255,
+    0,
+    0
+   ]
+  },
+  "brake": {
+   "colour": [
+    255,
+    0,
+    0
+   ]
+  },
+  "reverse": {
+   "kelvin": 3200.0
+  },
+  "dash": {
+   "colour": [
+    80,
+    255,
+    130
+   ]
+  }
+ },
  "source": "guess",
  "mass": 1140.5,
  "inertia": [
@@ -232,6 +261,11 @@
      2.46456,
      0.56581,
      0.66
+    ],
+    [
+     2.44269,
+     0.56581,
+     0.66
     ]
    ],
    "top_mount_choice": 0,
@@ -304,6 +338,11 @@
    "top_mounts": [
     [
      2.46456,
+     -0.56581,
+     0.66
+    ],
+    [
+     2.44269,
      -0.56581,
      0.66
     ]
@@ -590,6 +629,16 @@
    "max": 50000.0,
    "step": 1000.0
   },
+  "suspension.LF.top_mount_choice": {
+   "min": 0.0,
+   "max": 1.0,
+   "step": 1.0
+  },
+  "suspension.RF.top_mount_choice": {
+   "min": 0.0,
+   "max": 1.0,
+   "step": 1.0
+  },
   "axles.front.static_camber_deg": {
    "min": -4.0,
    "max": 0.0,
@@ -829,6 +878,8 @@
   "default-tarmac": {
    "variant": "tarmac",
    "patch": {
+    "suspension.LF.top_mount_choice": 1.0,
+    "suspension.RF.top_mount_choice": 1.0,
     "corners.LF.tyre_pressure": 220000.0,
     "corners.RF.tyre_pressure": 220000.0,
     "corners.LR.tyre_pressure": 200000.0,
@@ -838,6 +889,8 @@
   "default-gravel": {
    "variant": "gravel",
    "patch": {
+    "suspension.LF.top_mount_choice": 1.0,
+    "suspension.RF.top_mount_choice": 1.0,
     "corners.LF.spring_rate": 60000.0,
     "corners.LF.bump_damping": 7519.7,
     "corners.LF.rebound_damping": 10339.5,
@@ -868,6 +921,8 @@
   "default-snow": {
    "variant": "gravel",
    "patch": {
+    "suspension.LF.top_mount_choice": 1.0,
+    "suspension.RF.top_mount_choice": 1.0,
     "corners.LF.spring_rate": 60000.0,
     "corners.LF.bump_damping": 7519.7,
     "corners.LF.rebound_damping": 10339.5,

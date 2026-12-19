@@ -156,7 +156,7 @@ Tests (`live::tests`, with `RBR_DATA`, `RBR_PATCH`, `RBR_RSF`, `RBR_NGP_PHYSICS`
 end rule); the args and launcher refusal tests.
 
 School sweep (2026-12-18, `every_school_lesson_runs_on_the_physical_car`, `#[ignore]`, one line a lesson and car; `RBR_SWEEP_LESSONS`,
-`RBR_SWEEP_NGP=1` and `RBR_SWEEP_STEPS` narrow it; the Golf is the installed `vw-golf-ii-gti-16v-gra-ours` folder, else
+`RBR_SWEEP_NGP=1` and `RBR_SWEEP_STEPS` narrow it; the Golf is the installed built-in `vw-golf-ii-gti-16v-gra` folder, else
 `RBR_GOLF_CAR`): all 17 lessons on the Fiesta Rally2 pack and on the Golf spec car boot with the physical car, take the brief
 and its confirm, drive on the lesson's own stage and end by the school's rules (the box, the finish marker, a latch) with a
 verdict; none stopped the physical drive, panicked, stuck under the stage or ran on past the 150 000 steps (the longest, 4 and
@@ -241,7 +241,7 @@ the same file (nothing is special-cased). The field's times are the pace model's
 `--physics physical --live` takes `--saves`/`--profile`, `--replay-out` and `--replay` (not the headless autopilot's
 saves, `--frames-out`, championships). The launcher's `keeps_records()` is gone: a physical
 drive writes `--save-replay`, `--saves`, `--best-ghost`/`--save-ghost` and logs its time as any physics, under
-`PhysicsId::current("physical")` (0.1.5 since the boot without NGP, the start at the stage's StartLocation, 2026-12-18; 0.1.4 the kinetic grip on hard surfaces; 0.1.3 the ground query's true tree bounds and edge rays and the wheel-load damage rules, 2026-12-18; 0.1.2 damage phases 2-3 and the prop manifold; its line `physical@0.1.0` holds records, times and ghosts, a replay runs only on
+`PhysicsId::current("physical")` (0.1.6 since the Golf's rally top mount, 2026-12-18; 0.1.5 the boot without NGP, the start at the stage's StartLocation, 2026-12-18; 0.1.4 the kinetic grip on hard surfaces; 0.1.3 the ground query's true tree bounds and edge rays and the wheel-load damage rules, 2026-12-18; 0.1.2 damage phases 2-3 and the prop manifold; its line `physical@0.1.0` holds records, times and ghosts, a replay runs only on
 its exact version). The frame digest of a physical drive is `Physical::digest` (NGP's parked car never changes). A replay
 rebuilds the car from the header's `--car-pack` or `--car-spec` and from its own `.rrp.setup` copy of the drive's setup file
 (any kind of file: `keep_setup` copies bytes; the loader `race::setup_root` reads it), runs the drive's frames and compares
@@ -848,8 +848,8 @@ Measured (pad, 100 km/h ramp; torque before the curve, reference / physical):
 
 | | Fiesta tarmac | Fiesta gravel | Golf (pack geometry) tarmac | Golf ours tarmac |
 | --- | --- | --- | --- | --- |
-| peak torque | 279 / 224 (0.80) | 223 / 156 (0.70) | 101 / 73 (0.72) | 101 / 45 (0.45) |
-| end / peak | 0.55 / 0.60 | 0.77 / 0.67 | 0.31 / 0.31 | 0.31 / -0.33 |
+| peak torque | 279 / 224 (0.80) | 223 / 130 (0.58; 156 before the pad fix) | 101 / 73 (0.72) | 101 / 45 (0.45) |
+| end / peak | 0.55 / 0.60 | 0.77 / 0.75 | 0.31 / 0.31 | 0.31 / -0.33 |
 
 Stage drives (RSF 504 and 345, autopilot, line force at the user's settings, physical / reference): force rms 0.223 /
 0.227 (Fiesta 504), 0.145 / 0.171 (345); corner torque 126 / 132; 10-71 Hz rms 0.009 / 0.014 (504), 0.030 / 0.041 (345).
@@ -859,20 +859,64 @@ line usable, so the percentages are per car, not per physics.
 Ways the physical force is worse than the reference, cause, proposal (proposals only; nothing is fitted to NGP):
 
 1. Sign reversal and no force at the limit and at lock on Golf ours (torque -15 past 8.9 deg front slip; negative 72 %
-   of the time above 0.3 g). Cause: the spec's caster 1.5 deg (G, about 8 mm mechanical trail; the pack's 3.4 deg gives
-   19 mm), the brush's Mz going to 0 past about 8 deg, and the scrub x sin(steer) term netting negative at lock.
-   Caster experiment: 1.5 deg peak 45 / end -15; 3.4 deg 56 / -0.5; 5.0 deg 66 / +12. Proposal: (D) the Golf II's
-   hardpoints or published caster instead of the guess; the pack's 3.4 deg is the nearest number we have. (G) Keep a
-   small pneumatic trail past the sliding point in `rerbr-tyre-model` brush `aligning` (real tyres' trail falls to a
-   small positive; Hsu 2009, Figs 2.12-2.14: 0.023 m at the peak on a road tyre), or it needs a cited source first.
+   of the time above 0.3 g). Cause (`phys-ffb-centring`, checked term by term; no sign or size error in
+   `Car::step`'s moment): the geometry of an inclined axis. A wheel turned by theta about a line with caster e and
+   kingpin inclination s has its patch on a circle of radius `scrub + R tan s` about it, so the lateral force's lever is
+   `R (tan e cos(theta) +- tan s sin(theta))`: the inclination turns into caster as the wheel steers, the outside wheel
+   losing trail (zero at `atan(tan e / tan s)`: 6.9 deg of wheel angle for the Golf's 1.5 / 12.4 deg, 15.2 deg for the pack's
+   3.4 deg with the same inclination), the inside one gaining it. The outside wheel carries 80 % of the front's lateral force (7.5 against 1.5
+   kN at 1 g), the brush's Mz is nil past 8.6 deg of slip, the jacking is only 57 N m of moment at lock against -86 of the
+   lateral force, so the sum reverses at 9-12 deg. The earlier "scrub x sin(steer)" was wrong: the longitudinal force's
+   moment is about 1 N m (the lever `scrub + R tan s (1 - cos theta)`); the 65 mm lever is `R tan s`. The pack Golf
+   (caster 3.4 deg) centres for the same reason (end/peak +0.31). Pinned by `car::tests::the_moments_about_the_inclined_axis_follow_the_steered_patch`
+   (lateral, longitudinal and load levers against the closed forms, both wheels, both ways, caster 6 / kingpin 12 deg
+   on the plain table). Scrub: the Golf's front is built from its hardpoints (ball joint 38 mm inboard of the hub), which give
+   about +3 mm at the patch (`sources.md`'s +5 mm G); `axle_geometry[0].scrub_radius` 0.0145 is read only by the
+   no-hardpoint fallback (the straight table). Scrub does not enter the lateral force's lever. Options (none taken:
+   caster 1.5 deg is D, kingpin 12.4 deg G; ramp100 on the tarmac pad, physical torque, benchmark 101 peak,
+   end/peak +0.31, never negative):
+
+   | | peak | end / peak | share negative | first negative at |
+   | --- | --- | --- | --- | --- |
+   | caster 1.5 (the spec, D) | 45 | -0.33 | 72 % | 8.9 deg |
+   | caster 3.0 (S: Group A cars' adjustable top mounts; strut slide axis and top mount moved together) | 54 | -0.06 | 54 % | 12.7 deg |
+   | caster 5.0 (S) | 66 | +0.20 | 0 | |
+   | kingpin 9 deg (the low end of G 9-15) | 46 | -0.27 | 72 % | 9.1 deg |
+
+   Taken (2026-12-18, user's decision): the second front top mount, 4.0 deg (S, rule and evidence in the Golf's
+   `sources.md` "Setup choices"), the default of all three setups, 1.5 deg road position as choice 0. ramp100 tarmac pad,
+   physical torque: peak 45 -> 60 (benchmark 101), end/peak -0.33 -> +0.07 (benchmark +0.31), negative share 72 % -> 0;
+   handling set (`--car-tests`, Golf, 64 metrics): every metric within 1.5 % except yaw gain +1.3 %; one metric
+   (`circle dgdt` 0.101 -> 0.103, NGP 0.092) crosses its tolerance. Physical 0.1.6.
+   (G) A small positive pneumatic trail kept past the brush's sliding point in `rerbr-tyre-model` brush `aligning`
+   (the outside wheel needs about 25 mm at lock to hold its sum; Hsu 2009's road tyre has 23 mm at the peak; a cited
+   figure for its value past the peak is still needed): a tyre-side change, not made here. The kingpin inclination
+   alone does not fix it (9 deg: the same reversal 0.2 deg later).
 2. 0.7-0.8x the reference's level with matched geometry. Not the tyre model: brush-ngp gives the same peak (Fiesta 229
    against 224) at 1.05 g against 1.125 g, 3.8 against 4.7 deg of front slip. Proposal: none in the FFB code
    (`FFB_SCALE` stays 1.0, matched per g on RSF 107); the per-car sensitivity (S) absorbs it.
-3. Gravel: the peak at 3.1 deg of front slip against 7.1, 0.70x the torque. Cause: loose-v1's cornering stiffness and
-   trail (open in `notes/tyre-model.md`). Proposal: a tyre-model fix, not an FFB one.
-4. Force lags the steering 15-20 ms more on the catalogue tyre (sine 1 Hz: 28-43 ms against 10-21). Cause: the catalogue
-   tyre's relaxation; with `--ct-tyre brush-ngp` it is 7 ms against the reference's 10 (tarmac), 46 against 46 (gravel).
-   Proposal: check the catalogue's relaxation length against a published one (D) before touching the FFB.
+3. Gravel: the peak at 3.1 deg of front slip against 7.1, 0.70x the torque. Cause: a harness bug, not the tyre. The pad's
+   ground ray in `bench_stage_world` ran along the mesh edge at x = 0 and missed, so `PadPlane.soil` was 0 and the
+   physical car ran the hard-ground brush (22.9 /rad) on gravel-class friction, never loose-v1. Fixed (the ray 0.3 m over
+   when the first misses). Only the ffb test's start (0, -500) was on the edge: the closeness tests' own pad probe starts
+   elsewhere and found the soil (`--ct-tests rest,accel,top,brake,coast,circle,roll,step,lift,brake-turn`, pad-gravel,
+   catalogue tyre: every metric equal before and after, 25/64 pass both). With loose-v1 on 9 mm gravel (ramp100,
+   tyre mu_y at 1.5 / 2.5 / 3.5 / 4.5 / 5.5 / 8.5 deg): 0.36 / 0.52 / 0.65 / 0.73 / 0.80 / 0.89 (before 0.55 / 0.78 / 0.90
+   / 0.94 / 0.95 at 1-5 deg, flat after 4 deg); the torque peaks at 5.2 deg (the experimental brush 4.9, the reference's
+   line 7.1 with its caster lever on top), 130 N m against 223 (0.58x; the tyre's Mz is 0.75-0.8x the brush's at the same
+   slip, the rest is the steering geometry). The curve is inside the published gravel data (`notes/tyre-model.md` "Gravel
+   on the pad against measurements"): no tyre change.
+4. Force lags the steering 15-20 ms more on the catalogue tyre (sine 1 Hz: 28 ms against the benchmark's 10; `brush-ngp`
+   7; NGP's own filtered torque 26; gravel 49 against 46 after the pad fix). Checked against published relaxation
+   lengths (`notes/tyre-catalogue.md` "Slip stiffness and relaxation"): the catalogue's sigma 1.5 R (0.5 m at 4 kN) is
+   inside Higuchi's 0.62 m at 4 kN and small slip (Pacejka Fig 7.8), and 0.5 m / 22 m/s is the 23 ms seen. The length's
+   slip dependence is the secant's (Pacejka 7.30); the measured small-increment length follows the tangent (7.36, Higuchi
+   Fig 7.7). Lab (`slip_stiffness.rs` `increment_relaxation`, 0.5 deg increments, 4 kN, 22 m/s, tarmac): ours 0.46 / 0.44
+   / 0.40 / 0.31 / 0.26 m at 0.5 / 1 / 2 / 4 / 5 deg against Higuchi's 0.62 / 0.55 / 0.20 / 0.07 / 0.02 (his tyre
+   saturates near 4-5 deg, ours near 8). Tried and not kept: the lag from each axis' tangent (floor 0.05, faded to the
+   secant under 2 m/s): tarmac lag 28 -> 25 ms, gravel 49 -> 46, closeness tests (pad-tarmac 36/64, pad-gravel 25/64)
+   unchanged, but the Golf's steady-circle test (`h1_steady_state_circle_and_understeer_gradient`) fell from a_y 0.26 g to
+   0.21 g at the same steering, with the same steady tyre force (Cα identical): not explained, so not adopted.
 5. Above 10 Hz: about 0.7x the reference on stage, 0.03-0.1x in pad sines. Cause: road detail reaches the force only
    through the loads; the sub-mesh texture is the `--ffb-surface` bit, off at the user's settings. Proposal: leave it.
 6. Big steps and circles on Golf ours (step40 rms 0.02-0.11 against 0.41; circle 0.12 against 0.52): the cause of 1.

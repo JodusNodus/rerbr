@@ -173,7 +173,7 @@ fn id_in(starts: &[u32], at: u32) -> Option<EntityId> {
 /// A collision mesh's (`CCollisionMeshOpen` / `CCollisionMeshWater`) held typed fields:
 /// - `bounds`: lower (+0x70..+0x80) and upper (+0x80..+0x90) AABB bounds
 /// - `vertices`: vertex base (+0xa0)
-/// - `tags`: the four words at +0xb0 (a hit's tags `mesh_tag` reads: the water mesh's level words)
+/// - `tags`: the four words the ray test answers a hit with (+0xb0..+0xc0; a water mesh's 0, 0, 1.0 and its level)
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HeldMesh {
     pub lower: [u32; 4],

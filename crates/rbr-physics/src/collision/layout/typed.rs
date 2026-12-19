@@ -1614,6 +1614,33 @@ mod tests {
         assert_eq!(ContactCountObj::contact_count.at, SOLVER_CONTACT_COUNT);
     }
 
+    /// A water mesh's tags, which the ray test answers a hit with, are read from the held entity: its block
+    /// is retired from the image at the boot's end (issue 25, the step failed where a wheel crossed a stream).
+    #[test]
+    fn mesh_tags_read_the_held_mesh() {
+        use crate::collision::store::CollisionStore as _;
+        use crate::physics_core::layout::push_item;
+        use crate::physics_core::layout::PHYSICS_GLOBAL;
+        let (physics_at, state, water) = (0x30000, 0x31000, 0x20000);
+        let mut mem = Mem::new();
+        mem.map(PHYSICS_GLOBAL, &[0; 4]);
+        mem.set_u32(PHYSICS_GLOBAL, physics_at);
+        mem.map(physics_at, &[0; 0x24]);
+        mem.set_u32(physics_at + 0x20, state);
+        mem.map(state, &[0; 0x490]);
+        mem.map(water, &[0; 0xc0]);
+        mem.set_u32(water, 0x0073_974C);
+        let tags = [0, 0, 1.0f32.to_bits(), 2.5f32.to_bits()];
+        for (k, tag) in tags.into_iter().enumerate() {
+            mem.set_u32(water + 0xb0 + 4 * k as u32, tag);
+        }
+        push_item(&mut mem, state + 0x470, water);
+        let entities = crate::entities::layout::Entities::lift(&mem, 0, &[]);
+        let mut retired = Mem::new();
+        let view = CollisionView::image(&mut retired).with_entities(Some(&entities));
+        assert_eq!(std::array::from_fn(|k| view.mesh_tag(water, k as u32)), tags);
+    }
+
     /// A snapshot's clone of the typed collision state carries the bank grids' hit bytes by value: hits
     /// taken on the clone (a restore's live run, say) leave the snapshot's copy unchanged.
     #[test]

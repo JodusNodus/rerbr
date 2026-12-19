@@ -240,6 +240,24 @@ impl Car {
             }
         }
     }
+
+    /// Gives the car the lamps its description states (ours, [`lights::Stated`]): each kind's records and its lit
+    /// parts' glow. A headlamp it does not state is its `year`'s ([`Car::set_headlamp_year`]).
+    pub fn set_lights(&mut self, stated: &[lights::Stated; 4], year: Option<u32>) {
+        if stated[lights::Kind::Front as usize] == lights::Stated::default() {
+            self.set_headlamp_year(year);
+        }
+        lights::apply_stated(&mut self.lamp_points, stated);
+        for (mesh, damage) in self.meshes.iter_mut().zip(&self.damage) {
+            for shade in mesh.draws.iter_mut().filter_map(|draw| draw.state.shade.as_mut()) {
+                // A lens glows as the lamp it is the lens of (`light_lenses`), any other part as its own lamp.
+                let lens = lights::Kind::from_number(u32::from(shade.glow_kind & !lights::LENS));
+                if let (Some(glow), Some(kind)) = (shade.glow, lens.or(damage.lamp.map(|s| s.kind))) {
+                    shade.glow = Some(lights::stated_glow(glow, kind, stated[kind as usize]));
+                }
+            }
+        }
+    }
 }
 
 /// The placement of a car at a stage pose (see [`coords::car_to_stage`]). `None` puts the car at the
@@ -844,6 +862,7 @@ impl Car {
             interactive: Vec::new(),
             texture_names: BTreeMap::new(),
             textures: self.textures,
+            backlight: None,
             start_digits: None,
             snow_ground: false,
             relief_grains: Default::default(),
