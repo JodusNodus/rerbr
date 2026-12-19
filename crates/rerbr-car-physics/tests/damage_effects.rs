@@ -211,6 +211,42 @@ fn a_locked_diff_gives_a_lone_live_wheel_its_axles_drive() {
     assert!(g[1] > 1.2 * f[1], "the live wheel takes no more than its own share: {g:?} against {f:?}");
 }
 
+#[test]
+fn an_airborne_locked_centre_diff_leaves_a_shaftless_wheel_alone_under_throttle() {
+    // Locked centre and front: with the left front's shaft gone the right front stays live (a locking diff
+    // gives a lone live wheel its axle's drive), so the live mask is wheels 1, 2, 3 and the centre diff joins
+    // the right front to the rear axle. Airborne there is no tyre force to confuse the spins: the shaftless
+    // wheel has no torque on it at all, and the locked centre must not drag it through its axle's node.
+    let locked = |s: &mut SpecCar| {
+        s.driveline.diffs.centre.kind = Some(DiffKind::Locked);
+        s.driveline.diffs.front.kind = Some(DiffKind::Locked);
+    };
+    let mut car = build(&spec_with(locked));
+    let mut fx = Effects::NONE;
+    fx.driveshaft_gone[0] = true;
+    car.set_damage_effects(fx).unwrap();
+    let mut pose = placed_pose(&car);
+    pose.position[2] += 2.0;
+    pose.velocity = [0.0, -8.0, 0.0];
+    car.place(pose);
+    run(&mut car, DT, CarControl { flags: 0x04, gear: Some(1), ..FREE });
+    let (before, engine_before) = (spins(&car), car.drive().engine_speed);
+    for _ in 0..(0.4 / DT).round() as usize {
+        car.step(DT, &CarControl { throttle: 1.0, ..FREE }, &mut FlatPlane);
+        assert!(car.wheels().iter().all(|w| !w.on_ground), "a wheel touched down: {:?}", spins(&car));
+    }
+    let after = spins(&car);
+    eprintln!("airborne spins {before:?} -> {after:?}, engine {} -> {}", engine_before, car.drive().engine_speed);
+    // The drive really flowed: the engine revved past where the clutch hands it to the wheels, and the three
+    // live wheels spun up. The shaftless wheel kept the spin it had when the throttle opened.
+    assert!(car.drive().engine_speed > engine_before + 10.0, "the engine did not rev");
+    assert!(
+        after[1] > before[1] + 5.0 && after[2] > before[2] + 5.0 && after[3] > before[3] + 5.0,
+        "live spins {after:?} against {before:?}"
+    );
+    assert!((after[0] - before[0]).abs() < 1e-3, "the shaftless wheel was dragged: {} -> {}", before[0], after[0]);
+}
+
 fn turning_spin_difference(car: Car) -> f32 {
     let mut car = rolling(car, 12.0, 2);
     run(&mut car, 3.0, CarControl { throttle: 0.35, steering: 0.25, ..FREE });

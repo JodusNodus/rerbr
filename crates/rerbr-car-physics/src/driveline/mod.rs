@@ -352,6 +352,61 @@ impl Driveline {
         SUBSETS[self.live_mask()]
     }
 
+    /// Each driven wheel's share of the shaft torque by layout (open diffs split an axle's evenly). A wheel a gone
+    /// driveshaft cut off takes none, and its share stays with its axle only where the other wheel still takes drive
+    /// ([`Driveline::live_mask`]: a locked diff carries an axle on one wheel; an open one gives the axle's torque to
+    /// the side that resists least, the side with no shaft, so the axle carries none).
+    pub(crate) fn drive_shares(&self) -> [f32; 4] {
+        let mut shares = [0.0f32; 4];
+        match self.layout {
+            Layout::Fwd => {
+                shares[0] = 0.5;
+                shares[1] = 0.5;
+            }
+            Layout::Rwd => {
+                shares[2] = 0.5;
+                shares[3] = 0.5;
+            }
+            Layout::Awd => {
+                let rear = self.rear_split * 0.5;
+                let front = (1.0 - self.rear_split) * 0.5;
+                shares = [front, front, rear, rear];
+            }
+        }
+        if self.fx.shaft_gone.iter().any(|&gone| gone) {
+            let live = self.live_mask();
+            for pair in [[0usize, 1], [2, 3]] {
+                let (axle, alive) = (shares[pair[0]] + shares[pair[1]], pair.map(|w| live >> w & 1 == 1));
+                for (w, on) in pair.into_iter().zip(alive) {
+                    shares[w] = if !on {
+                        0.0
+                    } else if alive[0] && alive[1] {
+                        shares[w]
+                    } else {
+                        axle
+                    };
+                }
+            }
+        }
+        shares
+    }
+
+    /// The gearbox-output shaft's speed, rad/s, wheel side (before the gear ratio): the torque-share weighted mean
+    /// of the wheels' spins ([`Driveline::drive_shares`]), renormalized by the live shares' total. This is the one
+    /// shaft coordinate the clutch's slip, the shift's blip target and the car's gearbox-input speed share, so power
+    /// agrees everywhere: a shaft torque `S` delivers `share_i S` to wheel `i`, and the power it delivers to the live
+    /// wheels is `(sum of live shares) S shaft_speed` -- at a uniform wheel speed the shaft speed is that speed, even
+    /// where a disconnected axle's share goes nowhere. A disconnected wheel carries no weight; where a locked diff
+    /// keeps an axle on one wheel, that wheel carries the axle's share. Zero where no wheel takes drive.
+    pub(crate) fn shaft_speed(&self, spins: &[f32; 4]) -> f32 {
+        let shares = self.drive_shares();
+        let total: f32 = shares.iter().sum();
+        if total <= 0.0 {
+            return 0.0;
+        }
+        shares.iter().zip(spins.iter()).map(|(&w, &s)| w * s).sum::<f32>() / total
+    }
+
     /// The signed total ratio (gear × final drive) of `gear` (negative reverse).
     pub fn ratio(&self, gear: i32) -> f32 {
         if gear > 0 {
@@ -395,5 +450,47 @@ mod tests {
         assert!((eff(Layout::Awd, 0.80, Ngp) - 0.80).abs() < 1e-6, "a larger file loss stays");
         assert!((eff(Layout::Fwd, 0.90, Ngp) - 0.90).abs() < 1e-6, "two-wheel drive keeps the file's");
         assert!((eff(Layout::Awd, 0.88, Ac) - 0.88).abs() < 1e-6, "another source's stays");
+    }
+
+    fn awd(rear_split: f32) -> Driveline {
+        let mut d = Driveline::build(&spec_with(Layout::Awd, 0.9, rbr_car_spec::car::Source::Ac)).unwrap();
+        d.rear_split = rear_split;
+        d
+    }
+
+    #[test]
+    fn shaft_speed_is_the_torque_share_weighted_wheel_speed() {
+        // Rear split 0.7: the front wheels carry 0.15 of the torque each, the rear 0.35 each, so
+        // the shaft speed follows the rear wheels more than the plain mean (25) does.
+        let d = awd(0.7);
+        let near = |got: f32, want: f32| assert!((got - want).abs() < 1e-4, "{got} vs {want}");
+        near(d.shaft_speed(&[10.0, 20.0, 30.0, 40.0]), 29.0);
+        near(d.shaft_speed(&[40.0, 40.0, 0.0, 0.0]), 12.0);
+        // A uniform spin is the shaft speed whatever the split.
+        near(awd(0.7).shaft_speed(&[12.0; 4]), 12.0);
+        near(awd(0.2).shaft_speed(&[12.0; 4]), 12.0);
+        // Two-wheel drive: the undriven wheels carry no weight.
+        let fwd = Driveline::build(&spec_with(Layout::Fwd, 0.9, rbr_car_spec::car::Source::Ac)).unwrap();
+        near(fwd.shaft_speed(&[10.0, 20.0, 99.0, 99.0]), 15.0);
+    }
+
+    #[test]
+    fn shaft_speed_ignores_a_disconnected_axle() {
+        // Front-left driveshaft gone, front diff open: the whole front axle carries no drive, so
+        // the shaft speed is the rear wheels' mean, renormalized over their shares alone.
+        let mut d = awd(0.7);
+        d.fx.shaft_gone[0] = true;
+        let near = |got: f32, want: f32| assert!((got - want).abs() < 1e-4, "{got} vs {want}");
+        near(d.shaft_speed(&[100.0, 100.0, 10.0, 20.0]), 15.0);
+        // The same axle on a locked diff: the live front wheel carries the axle's 0.3 share.
+        d.diffs[1].kind = DiffKind::Locked;
+        near(d.shaft_speed(&[100.0, 20.0, 10.0, 30.0]), 20.0);
+    }
+
+    #[test]
+    fn shaft_speed_is_zero_when_no_wheel_takes_drive() {
+        let mut d = awd(0.7);
+        d.fx.shaft_gone = [true; 4];
+        assert_eq!(d.shaft_speed(&[10.0, 20.0, 30.0, 40.0]), 0.0);
     }
 }

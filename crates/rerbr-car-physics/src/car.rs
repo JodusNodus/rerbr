@@ -273,17 +273,10 @@ impl Car {
         self.driveline.ratio(gear)
     }
 
-    /// The speed the driven wheels turn the gearbox input at in the gear now, rad/s: the wheels' mean spin times the
-    /// gear's ratio, positive in either direction of travel the gear drives (0 in neutral). The crank's speed when
-    /// the clutch is locked.
+    /// Gearbox input speed, rad/s, from the connected wheels and the differential split.
     pub fn gearbox_input_speed(&self) -> f32 {
-        let spins = |range: std::ops::Range<usize>| range.map(|i| self.wheels[i].spin).sum::<f32>();
-        let mean = match self.driveline.layout {
-            Layout::Fwd => 0.5 * spins(0..2),
-            Layout::Rwd => 0.5 * spins(2..4),
-            Layout::Awd => 0.25 * spins(0..4),
-        };
-        mean * self.driveline.ratio(self.drive_state.gear)
+        let spins = std::array::from_fn(|i| self.wheels[i].spin);
+        self.driveline.shaft_speed(&spins) * self.driveline.ratio(self.drive_state.gear)
     }
 
     /// Lets the tyres' contact patches go (their states as at placement), as rolling the car a little would: a
@@ -1106,10 +1099,7 @@ impl CarPhysics for Car {
         let mut brake_max = [0.0f32; 4];
         let mut forward_forces = [0.0f32; 4];
         let mut rolling_moments = [0.0f32; 4];
-        let driven_count = match self.driveline.layout {
-            Layout::Fwd | Layout::Rwd => 2.0,
-            Layout::Awd => 4.0,
-        };
+        let driven = self.driveline.live();
         for i in 0..4 {
             inertias[i] = self.corners[i].wheel_inertia;
             radii[i] = self.rolling_radius(i);
@@ -1119,14 +1109,9 @@ impl CarPhysics for Car {
             }
             forward_forces[i] = contacts[i].forward;
             rolling_moments[i] = contacts[i].rolling_moment;
-            let driven = match self.driveline.layout {
-                Layout::Fwd => i < 2,
-                Layout::Rwd => i >= 2,
-                Layout::Awd => true,
-            };
-            if driven {
-                inertias[i] += self.driveline.gearbox_out_inertia / driven_count;
-            }
+        }
+        for &i in driven {
+            inertias[i] += self.driveline.gearbox_out_inertia / driven.len() as f32;
         }
         let spins: [f32; 4] = std::array::from_fn(|i| self.wheels[i].spin);
         let rear_mu = 0.5 * (self.corners[2].disc.mu_scale() + self.corners[3].disc.mu_scale());

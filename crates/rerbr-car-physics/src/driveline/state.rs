@@ -185,7 +185,7 @@ impl DriveState {
                 brake: control.brake.clamp(0.0, 1.0),
                 hand: control.handbrake.clamp(0.0, 1.0),
             },
-            shares: drive_shares(d),
+            shares: d.drive_shares(),
             spins,
             wheel_inertias,
             forward_forces,
@@ -233,7 +233,7 @@ impl DriveState {
     fn run_shift(&mut self, cx: &Step) -> ShiftInputs {
         let pedal_throttle = cx.pedals.throttle;
         let Some(shift) = self.shift.take() else { return ShiftInputs::none(pedal_throttle) };
-        let blip = shift.blip(cx.d, cx.driven_mean(), self.engine_speed);
+        let blip = shift.blip(cx.d, cx.d.shaft_speed(cx.spins), self.engine_speed);
         let step = shift.advance(cx.dt, pedal_throttle, blip);
         self.shift = step.next;
         if let Some(gear) = step.gear {
@@ -342,74 +342,16 @@ impl DriveState {
     }
 }
 
-/// Each driven wheel's share of the shaft torque by layout (open diffs split an axle's evenly).
-fn drive_shares(d: &Driveline) -> [f32; 4] {
-    let mut shares = base_shares(d);
-    // An axle with a driveshaft gone gives its drive to the wheels that still take it ([`Driveline::live_mask`]).
-    if d.fx.shaft_gone.iter().any(|&gone| gone) {
-        let live = d.live_mask();
-        for pair in [[0usize, 1], [2, 3]] {
-            let (axle, alive) = (shares[pair[0]] + shares[pair[1]], pair.map(|w| live >> w & 1 == 1));
-            for (w, on) in pair.into_iter().zip(alive) {
-                shares[w] = if !on {
-                    0.0
-                } else if alive[0] && alive[1] {
-                    shares[w]
-                } else {
-                    axle
-                };
-            }
-        }
-    }
-    shares
-}
-
-/// Each driven wheel's share of the shaft torque by layout, shafts whole.
-fn base_shares(d: &Driveline) -> [f32; 4] {
-    let mut shares = [0.0f32; 4];
-    match d.layout {
-        Layout::Fwd => {
-            shares[0] = 0.5;
-            shares[1] = 0.5;
-        }
-        Layout::Rwd => {
-            shares[2] = 0.5;
-            shares[3] = 0.5;
-        }
-        Layout::Awd => {
-            let rear = d.rear_split * 0.5;
-            let front = (1.0 - d.rear_split) * 0.5;
-            shares = [front, front, rear, rear];
-        }
-    }
-    shares
-}
-
 impl Step<'_> {
-    /// The driven wheels' indices.
     /// The driven wheels that still take drive (the layout's, less those a gone driveshaft cut off).
     fn driven_indices(&self) -> &'static [usize] {
         self.d.live()
     }
 
-    /// The driven wheels' mean spin now (open diffs: each axle takes its wheels' mean), for the shift phases'
-    /// target speeds.
-    fn driven_mean(&self) -> f32 {
-        let spins = self.spins;
-        match self.d.layout {
-            Layout::Fwd => 0.5 * (spins[0] + spins[1]),
-            Layout::Rwd => 0.5 * (spins[2] + spins[3]),
-            Layout::Awd => 0.25 * (spins[0] + spins[1] + spins[2] + spins[3]),
-        }
-    }
-
     /// The driven wheels' mean rim speed now, m/s, for the diffs' speed maps.
     fn driven_speed(&self) -> f32 {
-        self.driven_indices().iter().map(|&i| (self.spins[i] * self.radii[i]).abs()).sum::<f32>()
-            / match self.d.layout {
-                Layout::Fwd | Layout::Rwd => 2.0,
-                Layout::Awd => 4.0,
-            }
+        let live = self.driven_indices();
+        live.iter().map(|&i| (self.spins[i] * self.radii[i]).abs()).sum::<f32>() / live.len().max(1) as f32
     }
 
     /// The wheels' predicted spins without drive: the tyres' reaction, rolling moments and brakes.
@@ -441,11 +383,13 @@ impl Step<'_> {
     }
 
     /// The clutch against the predicted slip (engine predicted less the gearbox input the
-    /// predicted driven spins imply), as the pure `clutch` function of slip, pedal, capacity and
-    /// inertias; with the efficiency the shaft's torque takes. The output side's coefficient: the driven mean's
-    /// reflected change per unit
-    /// impulse, ratio^2 x efficiency x the mean of share/inertia over the driven wheels (each
-    /// wheel takes its share of the shaft); the shift's ramp scales the capacity given. The losses
+    /// predicted driven spins imply: [`Driveline::shaft_speed`] times the ratio), as the pure
+    /// `clutch` function of slip, pedal, capacity and inertias; with the efficiency the shaft's
+    /// torque takes. The output side's coefficient derives from that same shaft speed: a crank
+    /// impulse puts `share_i x ratio x efficiency x impulse` on wheel `i`, and the shaft speed's
+    /// weights are the shares over their live total, so the slip's change per unit impulse is
+    /// ratio^2 x efficiency x sum(share_i^2 / inertia_i) / total_share; the shift's ramp scales
+    /// the capacity given. The losses
     /// oppose the power's flow: driving, the wheels get the crank's torque times the efficiency; on
     /// the overrun (the wheels driving the engine) they must give the crank's torque over it, so the
     /// gears never pass the engine more power than the wheels gave (times it, the overrun made power).
@@ -460,25 +404,26 @@ impl Step<'_> {
         let total_ratio = gearing.ratio;
         let mut efficiency = d.efficiency;
         let driven_indices = self.driven_indices();
-        // With no wheel on the drive the engine is free of them.
-        let clutch_out = if !gearing.in_gear || driven_indices.is_empty() {
+        let total_share: f32 = self.shares.iter().sum();
+        // With no wheel on the drive (none live, or none carrying a share: an extreme split whose
+        // torqued axle is disconnected) the engine is free of them.
+        let clutch_out = if !gearing.in_gear || driven_indices.is_empty() || total_share <= 0.0 {
             ClutchOut { torque: 0.0, locked: false }
         } else {
-            let mean_pred = driven_indices.iter().map(|&i| wheels.spins[i]).sum::<f32>() / driven_indices.len() as f32;
-            let slip = engine_pred - mean_pred * total_ratio;
+            let slip = engine_pred - d.shaft_speed(&wheels.spins) * total_ratio;
             // The engine faster than the gearbox input (positive slip, in any gear) drives the wheels.
             if slip < 0.0 && d.efficiency > 0.0 {
                 efficiency = 1.0 / d.efficiency;
             }
             // A wheel the brake holds does not turn under the clutch's impulse (static friction at the disc: an
-            // infinite inertia), so it adds nothing; with every driven wheel held the clutch stops the engine.
-            let share_mean = driven_indices
+            // infinite inertia), so it adds nothing to the squared sum; its share stays in the total and in the
+            // shaft speed. With every driven wheel held the clutch stops the engine.
+            let squared = driven_indices
                 .iter()
                 .filter(|&&i| !wheels.held[i])
-                .map(|&i| self.shares[i] / self.wheel_inertias[i])
-                .sum::<f32>()
-                / driven_indices.len() as f32;
-            let output_coeff = total_ratio * total_ratio * efficiency * share_mean;
+                .map(|&i| self.shares[i] * self.shares[i] / self.wheel_inertias[i])
+                .sum::<f32>();
+            let output_coeff = total_ratio * total_ratio * efficiency * squared / total_share;
             clutch(
                 slip,
                 self.control.clutch,
@@ -564,6 +509,7 @@ impl Step<'_> {
                 pedals.brake,
                 driven_speed,
                 dt,
+                d.live_mask(),
             );
         }
     }
@@ -824,5 +770,134 @@ mod tests {
         assert!(hi <= sync_next + 80.0, "blip overshoot: {hi:.0} over sync {sync_next:.0}");
         let input = spins.iter().sum::<f32>() / 4.0 * d.ratio(1);
         assert!((s.engine_speed - input).abs() <= 80.0, "end {} vs input {}", s.engine_speed, input);
+    }
+
+    // The torque-weighted shaft speed of the asymmetric AWD car below (rear split 0.7: shares
+    // 0.15/0.15 front, 0.35/0.35 rear, summing to one).
+    fn weighted_shaft(spins: &[f32; 4]) -> f32 {
+        0.15 * spins[0] + 0.15 * spins[1] + 0.35 * spins[2] + 0.35 * spins[3]
+    }
+
+    #[test]
+    fn an_asymmetric_awd_clutch_locks_to_the_torque_weighted_shaft() {
+        // AWD power consistency: the clutch must lock to the torque-share weighted shaft speed
+        // (16 rad/s here, not the plain mean 20), and the impulse that equalises the slip must use
+        // the squared shares over the (unequal) wheel inertias, or the post-step slip is left
+        // standing. Both were wrong with the plain mean and the linear share mean: the engine was
+        // dragged toward the mean's speed at full capacity.
+        let mut d = test_driveline();
+        d.rear_split = 0.7;
+        let dt = 1.0 / 720.0;
+        let inertias = [0.7, 1.3, 0.9, 1.1];
+        let mut spins = [30.0, 30.0, 10.0, 10.0];
+        let ratio = d.ratio(1);
+        let mut s = test_state(&d, 1, weighted_shaft(&spins) * ratio + 30.0);
+        for step in 0..20 {
+            let body = weighted_shaft(&spins) * 0.31;
+            spins = s.step(
+                &d,
+                dt,
+                &CarControl::default(),
+                &spins,
+                &inertias,
+                &[0.0; 4],
+                &[0.0; 4],
+                &[0.31; 4],
+                &[0.0; 4],
+                0.0,
+                body,
+            );
+            let slip = s.engine_speed - weighted_shaft(&spins) * ratio;
+            assert!(slip.abs() < 1.0, "step {step}: weighted slip {slip} rad/s, spins {spins:?}");
+        }
+    }
+
+    #[test]
+    fn a_held_wheel_takes_no_clutch_impulse_but_stays_in_the_shaft_speed() {
+        // One driven wheel held at rest by its brake: it stays in the weighted shaft speed (its
+        // zero counts), but takes none of the clutch impulse, so the effective inverse inertia is
+        // the squared shares of the wheels that do move. Counting it there (or dropping it from
+        // the shaft speed) leaves a standing slip after one step.
+        let mut d = test_driveline();
+        d.rear_split = 0.7;
+        let dt = 1.0 / 720.0;
+        let inertias = [0.7, 1.3, 0.9, 1.1];
+        let spins = [0.0, 30.0, 10.0, 10.0];
+        let ratio = d.ratio(1);
+        let mut s = test_state(&d, 1, weighted_shaft(&spins) * ratio + 30.0);
+        let c = CarControl { brake: 1.0, ..CarControl::default() };
+        let out = s.step(
+            &d,
+            dt,
+            &c,
+            &spins,
+            &inertias,
+            &[0.0; 4],
+            &[0.0; 4],
+            &[0.31; 4],
+            &[10_000.0, 0.0, 0.0, 0.0],
+            0.0,
+            weighted_shaft(&spins) * 0.31,
+        );
+        assert_eq!(out[0], 0.0, "the held wheel turned: {out:?}");
+        let slip = s.engine_speed - weighted_shaft(&out) * ratio;
+        assert!(slip.abs() < 1.0, "weighted slip {slip} rad/s, spins {out:?}");
+    }
+
+    #[test]
+    fn a_downshift_blips_toward_the_torque_weighted_shaft_speed() {
+        // The shift's blip target is the same weighted shaft speed as the clutch's: with the front
+        // wheels faster than the (more heavily torqued) rear, the plain mean overstates the target
+        // gear's speed and the blip by a wide margin. The first gear-out step's throttle is the
+        // blip itself (pedal shut), computed from that step's opening speeds.
+        let mut d = test_driveline();
+        d.rear_split = 0.7;
+        let dt = 1.0 / 720.0;
+        let mut spins = [50.0, 50.0, 20.0, 20.0];
+        let mut s = test_state(&d, 3, weighted_shaft(&spins) * d.ratio(3));
+        let mut blip_seen = None;
+        for step in 0..200 {
+            let (pre_spins, pre_engine) = (spins, s.engine_speed);
+            let c = CarControl { flags: if step == 0 { 0x02 } else { 0 }, ..Default::default() };
+            let body = weighted_shaft(&spins) * 0.31;
+            spins = s.step(&d, dt, &c, &spins, &[1.0; 4], &[0.0; 4], &[0.0; 4], &[0.31; 4], &[0.0; 4], 0.0, body);
+            if s.shift.is_some() && s.throttle > 0.05 {
+                let want = ((weighted_shaft(&pre_spins) * d.ratio(2) - pre_engine) * defaults::SHIFT_BLIP_GAIN)
+                    .clamp(0.0, 1.0);
+                blip_seen = Some((s.throttle, want));
+                break;
+            }
+        }
+        let (throttle, want) = blip_seen.expect("no blip throttle during the gear-out phase");
+        assert!((0.40..0.52).contains(&want), "the weighted blip itself: {want}");
+        assert!((throttle - want).abs() < 0.02, "blip throttle {throttle}, weighted target {want}");
+    }
+
+    #[test]
+    fn a_car_with_no_torque_path_leaves_the_engine_free() {
+        // All the torque split to the rear axle and both rear shafts gone: the live front wheels
+        // carry no share, so no wheel takes drive and the clutch passes nothing (the engine loses
+        // only its own braking this step, a fraction of a rad/s, not a capacity's worth).
+        let mut d = test_driveline();
+        d.rear_split = 1.0;
+        d.fx.shaft_gone = [false, false, true, true];
+        let mut s = test_state(&d, 1, 300.0);
+        let spins = [20.0, 20.0, 99.0, 99.0];
+        let out = s.step(
+            &d,
+            1.0 / 720.0,
+            &CarControl::default(),
+            &spins,
+            &[1.0; 4],
+            &[0.0; 4],
+            &[0.0; 4],
+            &[0.31; 4],
+            &[0.0; 4],
+            0.0,
+            6.2,
+        );
+        assert_eq!(s.clutch_torque, 0.0);
+        assert_eq!(out, spins);
+        assert!(s.engine_speed > 299.0, "engine {} dragged by a drive that reaches no wheel", s.engine_speed);
     }
 }

@@ -154,6 +154,10 @@ pub(super) fn couple_pair(
 
 /// The centre diff's coupling between the front and rear axles as nodes: the impulse is shared over each
 /// axle's wheels in proportion to their inertias, so each wheel's speed moves by `j / axle inertia`.
+/// `live_mask` (bit `i` for wheel `i`, see `Driveline::live_mask`) names the wheels that still take drive:
+/// a wheel a gone driveshaft cut off is no part of its axle's node — it adds no inertia, its spin does not
+/// weight the node's speed, and the impulse is not applied to it. An axle with no live wheel (or no inertia)
+/// has no node to couple.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn couple_centre(
     spins: &mut [f32; 4],
@@ -165,22 +169,27 @@ pub(super) fn couple_centre(
     brake: f32,
     speed_ms: f32,
     dt: f32,
+    live_mask: usize,
 ) {
-    let (inf, inr) = (inertias[0] + inertias[1], inertias[2] + inertias[3]);
+    let live = |i: usize| live_mask >> i & 1 == 1;
+    let inf: f32 = (0..2).filter(|&i| live(i)).map(|i| inertias[i]).sum();
+    let inr: f32 = (2..4).filter(|&i| live(i)).map(|i| inertias[i]).sum();
     if inf <= 0.0 || inr <= 0.0 {
         return;
     }
-    let wf = (inertias[0] * spins[0] + inertias[1] * spins[1]) / inf;
-    let wr = (inertias[2] * spins[2] + inertias[3] * spins[3]) / inr;
+    let node = |speeds: &[f32; 4], wheels: std::ops::Range<usize>, inertia: f32| {
+        wheels.filter(|&i| live(i)).map(|i| inertias[i] * speeds[i]).sum::<f32>() / inertia
+    };
+    let (wf, wr) = (node(spins, 0..2, inf), node(spins, 2..4, inr));
     let delta = wf - wr;
     let equalise = delta * inf * inr / (inf + inr);
-    let wf_now = (inertias[0] * now[0] + inertias[1] * now[1]) / inf;
-    let wr_now = (inertias[2] * now[2] + inertias[3] * now[3]) / inr;
+    let (wf_now, wr_now) = (node(now, 0..2, inf), node(now, 2..4, inr));
     let j = diff.impulse(wf_now - wr_now, equalise, input_torque, throttle, brake, speed_ms, dt);
-    spins[0] -= j / inf;
-    spins[1] -= j / inf;
-    spins[2] += j / inr;
-    spins[3] += j / inr;
+    for (i, spin) in spins.iter_mut().enumerate() {
+        if live(i) {
+            *spin += if i < 2 { -j / inf } else { j / inr };
+        }
+    }
 }
 
 #[cfg(test)]
@@ -226,5 +235,30 @@ mod tests {
         // Mapped: scale torque 500 x the throttle map's lock (1 at full, 0 lifted).
         assert!(near(coupled(&diff(DiffKind::Mapped, 500.0, 0.5), 1.0), [6.5, 3.5]));
         assert_eq!(coupled(&diff(DiffKind::Mapped, 500.0, 0.5), 0.0), [10.0, 0.0]);
+    }
+
+    /// A locked centre diff over unit inertias, all wheels live: the front node's mean (5) against the
+    /// rear's (0) equalises in one step.
+    fn centred(mut spins: [f32; 4], live_mask: usize) -> [f32; 4] {
+        let locked = diff(DiffKind::Locked, 0.0, 0.0);
+        let now = spins;
+        couple_centre(&mut spins, &now, &[1.0; 4], &locked, 1000.0, 1.0, 0.0, 0.0, 0.007, live_mask);
+        spins
+    }
+
+    #[test]
+    fn a_centre_diff_couples_only_the_live_wheels_of_each_axle() {
+        let near = |a: [f32; 4], b: [f32; 4]| a.iter().zip(&b).all(|(&x, &y)| (x - y).abs() < 1e-4);
+        // All live: front mean 5 against rear 0, the impulse 5 shared over both axles' inertias (2 each).
+        assert!(near(centred([0.0, 10.0, 0.0, 0.0], 0b1111), [-2.5, 7.5, 2.5, 2.5]));
+        // Wheel 0 cut off: the front node is wheel 1 alone (its 10 against the rear's 0, equalising impulse
+        // 10 x 1 x 2 / 3); wheel 0's spin and inertia take no part and it is not dragged.
+        assert!(near(centred([0.0, 10.0, 0.0, 0.0], 0b1110), [0.0, 10.0 / 3.0, 10.0 / 3.0, 10.0 / 3.0]));
+        // Wheel 3 cut off, carrying a spin of its own: the rear node is wheel 2 alone, and wheel 3 is untouched.
+        assert!(near(centred([10.0, 10.0, 0.0, 99.0], 0b0111), [20.0 / 3.0, 20.0 / 3.0, 20.0 / 3.0, 99.0]));
+        // An axle with no live wheel has no node: nothing is coupled, on either side.
+        assert_eq!(centred([10.0, 0.0, 5.0, 0.0], 0b1100), [10.0, 0.0, 5.0, 0.0]);
+        assert_eq!(centred([10.0, 0.0, 5.0, 0.0], 0b0011), [10.0, 0.0, 5.0, 0.0]);
+        assert_eq!(centred([10.0, 0.0, 5.0, 0.0], 0), [10.0, 0.0, 5.0, 0.0]);
     }
 }
