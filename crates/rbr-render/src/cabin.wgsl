@@ -299,7 +299,13 @@ fn cabin_irradiance(v: VertexOut, n: vec3<f32>, ndl: f32, shadowed: f32, under_c
     let seen_out = textureLoad(cabin_lights, vec2<i32>(1, 0), 0).rgb;
     let sun = v.sky.x * frame.cabin.x * shade.z * cloud;
     let baked = sky_through * seen_out * shade.y * v.bounce_sky + sun_through * sun * hue;
-    var e = sky_through * window * contact + baked * mix(1.0, contact, CABIN_NEAR_BOUNCE) + sun_through * ndl;
+    // Compress the daylight range inside the car. Lift indirect light in deep shade, tapering
+    // towards open sky. Keep black at zero and the direct sun, headlights and dial emission separate.
+    let indirect = sky_through * window * contact + baked * mix(1.0, contact, CABIN_NEAR_BOUNCE);
+    let weights = vec3<f32>(0.2126, 0.7152, 0.0722);
+    let share = dot(indirect, weights) / max(dot(frame.day_sky.rgb, weights), 1e-5);
+    let gain = 1.0 + 2.6 / (1.0 + 6.0 * share);
+    var e = indirect * gain + sun_through * ndl;
     let level = select(frame.dusk.w, 1.0, frame.night.x != 0.0);
     if (level > 0.0) {
         // Only the road ahead gets the cabin's headlight boost. The small red

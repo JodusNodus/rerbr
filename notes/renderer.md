@@ -556,6 +556,7 @@ Reach (2026-12-03, set through the display mix; the eye-set ones refitted 2026-1
   floor's, so the beams in clear night air show less than the floor gave (they were already too thin to show, above; the night shots differ 0.002 to 0.005, the snow row's beams the same by eye); no floor
   reintroduced. Decided: the fog's sun lobe stays the display-fitted one (`haze_colour`, `height_fog_light`, the volume's `SUN_SHARE`). The physical one, the normalised Henyey-Greenstein phase (g 0.7) times the
   sun's irradiance, is 1.6 to 3.4 times brighter toward the sun at Luceram's fog (1.6 at 1 degree, 2.2 at 6, 3 at 11; 1.1 times away, `fog_lobe_probe`, `lobe.txt`). The air is the maximum of the fog and the table.
+- Clear air in shadow (2026-12-19, `cs_aerial`, `haze_aerial`): within 800 m the volume blends the full and diffuse aerial tables by each froxel's sun visibility through the stage and clouds. Both keep the same transmittance, multiple scattering and moonlight. Bois de Bie 519, golden 12.1° sun, cockpit GC8, 1280×720, no particles or upscaling, `--at-periods 5 --at 7700 --sequence 30`: mean luma in shaded trees (x422–610 y100–285) 177 to 98, sunlit opening (x10–250 y80–270) 216 to 214. Luceram fog and night reference frames identical.
 - Daytime fog (2026-12-19, `fog_light.wgsl`): keep the directional sky and fitted lobe by the transmittance of the column toward the sun at the eye. The rest takes the mean sky and ground radiance from the constant harmonic (`cs_light`). This approximates diffuse scattering for the march, far land and sky. Same density, Luceram light fog right bank (1080p x1480–1810 y500–780) luma standard deviation 4.8 to 13.5 of 255, night Luceram unchanged.
 Gap: the viewer's `relight::site` still misses an RSF stage's country in live runs (the launcher names the track file);
 the climate reads it from the folder.
@@ -2481,6 +2482,13 @@ own). 580 cockpit replay, frames byte-identical at 2, 8, 14 s: `scene: lit` Low 
 to 1.80 (GPU median 11.84 to 11.34); GPU at its lowest sclk with mclk 456 MHz (low-end proxy) Low 3.66 to 2.90 (median
 14.70 to 14.08), Medium 3.89 to 3.14 (median 18.26 to 17.48). Taking these apart on that proxy (lit 4.13): the outside
 lookups inside 1.3 ms, the window light 1.3, stage light, contact light and car shadow 0.1 to 0.3 each.
+Cabin bounce (2026-12-19, `Context::create_pipeline`): set `CABIN` on both stages of lit draws. With only the
+fragment override, `vertex` decoded cabin bounce as stage light and the fitted sun mean as a signed sky direction.
+Lucéram 417M Golf at 6308, 14:30, 1600x900 against 863c8df90, a 12-tap local sun gather inside the vertex branch
+was byte-identical with the override missing. Once enabled the gather changed the bottom 350 rows by 1.09/255
+mean absolute channel value against the corrected bake alone, so leave it out. `cabin_irradiance` compresses the
+indirect daylight range on both qualities to preserve shaded detail under the shared exposure.
+
 Glare chain's first level (2026-12-17, user decision, `fs_glare_first`): a 4 x 4 box in 4 bilinear taps in place of the
 13-tap filter, which the next levels keep. `post: bloom` 0.27 to 0.17 ms at 1080p, 0.44 to 0.26 at 1440p Ultra, 0.88 to
 0.53 on the low-end proxy. A small bright light's glow at night is a little tighter (tail lights); day, golden, wet,
