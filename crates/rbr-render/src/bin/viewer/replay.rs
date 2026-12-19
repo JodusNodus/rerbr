@@ -3,6 +3,20 @@
 
 use std::path::Path;
 
+/// Remove output or automation options together with their values.
+fn without(args: &[String], flags: &[&str]) -> Vec<String> {
+    let mut out = Vec::with_capacity(args.len());
+    let mut words = args.iter();
+    while let Some(arg) = words.next() {
+        if flags.contains(&arg.as_str()) {
+            words.next();
+        } else {
+            out.push(arg.clone());
+        }
+    }
+    out
+}
+
 /// The viewer arguments that watch the replay read from `path` (its header's arguments, `header`): the header's
 /// viewer arguments, the current command line's extra arguments over them (so they override, for example `--view`),
 /// then `--live` with the header's stepping command serving `path`. The header's viewer arguments lose
@@ -10,27 +24,12 @@ use std::path::Path;
 /// `--frames-out`, `--replay-out` and `--pilot` (each with its value). The current command line keeps its own
 /// `--replay FILE`: the viewer's marker that it watches.
 pub fn expand(header: &[String], current: &[String], path: &str) -> Vec<String> {
-    let live = header.iter().position(|a| a == "--live").unwrap_or(header.len());
-    let (viewer, command) = (header[..live].to_vec(), header.get(live + 1..).unwrap_or(&[]).to_vec());
-    let drop = |args: Vec<String>, flags: &[&str]| {
-        let mut out = Vec::with_capacity(args.len());
-        let mut skip = false;
-        for arg in args {
-            if skip {
-                skip = false;
-            } else if flags.contains(&arg.as_str()) {
-                skip = true;
-            } else {
-                out.push(arg);
-            }
-        }
-        out
-    };
-    let viewer = drop(viewer, &["--save-replay", "--save-ghost", "--best-ghost"]);
-    let command = drop(command, &["--frames-out", "--replay-out", "--pilot"]);
+    let drive = rbr_recording::replay::DriveArgs::split(header);
+    let viewer = without(drive.viewer, &["--save-replay", "--save-ghost", "--best-ghost"]);
+    let command = without(drive.command.unwrap_or_default(), &["--frames-out", "--replay-out", "--pilot"]);
     viewer
         .into_iter()
-        .chain(current.to_vec())
+        .chain(current.iter().cloned())
         .chain(["--live".to_owned()])
         .chain(command)
         .chain(["--replay".to_owned(), path.to_owned()])
@@ -40,17 +39,7 @@ pub fn expand(header: &[String], current: &[String], path: &str) -> Vec<String> 
 /// Writes the replay `path`'s header for a drive with `argv` (the viewer's arguments as given, without
 /// `--save-replay FILE`): its parent folder made first.
 pub fn record(path: &Path, argv: &[String]) -> std::io::Result<()> {
-    let mut args = Vec::with_capacity(argv.len());
-    let mut skip = false;
-    for arg in argv {
-        if skip {
-            skip = false;
-        } else if arg == "--save-replay" {
-            skip = true;
-        } else {
-            args.push(arg.clone());
-        }
-    }
+    let args = without(argv, &["--save-replay"]);
     if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
         std::fs::create_dir_all(dir)?;
     }

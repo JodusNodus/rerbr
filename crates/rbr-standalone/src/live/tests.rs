@@ -2150,10 +2150,11 @@ fn the_ngp_car_wrapper_steps_identically_to_the_direct_path() {
 
 /// The wheel settings reach the physical car's force as NGP's: the player's strength, inverse and off scale the force
 /// the step record carries (`rbr_gameplay::ffb::magnitude`; the sensitivity and linearity reshape it in
-/// `rbr_input::ffb`), and the pause menu's FORCE turns the road's texture on and off (`--ffb-surface`), on gravel
-/// (RSF 101).
+/// `rbr_input::ffb`), and the road's detail is in the tyres' force itself: the physical car's ground carries the
+/// road's roughness, so the pause menu's FORCE surface bit (`--ffb-surface`) adds no synthetic texture on top (it
+/// would count the road twice), on gravel (RSF 101).
 #[test]
-fn the_physical_car_s_force_takes_the_wheel_settings_and_the_road_texture() {
+fn the_physical_car_s_force_takes_the_wheel_settings_and_has_the_road_in_the_tyres() {
     let (Some(_), Some(root), Some(ngp)) = (
         Data::from_env().filter(|d| d.patch().is_some()),
         std::env::var_os("RBR_RSF").map(PathBuf::from),
@@ -2214,14 +2215,26 @@ fn the_physical_car_s_force_takes_the_wheel_settings_and_the_road_texture() {
         assert!(rbr_recording::ffb::Steering::from_payload(force).unwrap().surface.is_some());
         live.answer(&payload(&first_gear.car_control(), 0)).unwrap();
         drive(&mut live, &go, 2200);
-        // The menu's FORCE: the texture follows its surface bit, the tyres' force stays either way.
+        // The road's detail is in the tyres' force: straight on, over the stage's gravel, it varies by itself. The
+        // menu's FORCE surface bit adds no synthetic texture (the roughness replaces it), the tyres' force stays.
+        let straight = |live: &mut Live, steps: usize| {
+            let (mut texture, mut low, mut high) = (0.0f32, f32::MAX, f32::MIN);
+            for _ in 0..steps {
+                live.answer(&payload(&go.car_control(), 0)).unwrap();
+                texture = texture.max(live.physical().unwrap().texture_torque().abs());
+                (low, high) = (low.min(live.wheel_force()), high.max(live.wheel_force()));
+            }
+            (texture, high - low)
+        };
         live.set_ffb_model(rbr_recording::realtime::FORCE_TYRES);
-        let (_, none) = drive(&mut live, &go, 720);
+        let (none, spread) = straight(&mut live, 720);
         assert_eq!(none, 0.0, "no texture without the surface bit");
+        eprintln!("straight drive: force spread {spread:.4}");
+        assert!(spread > 0.05, "the road gave the tyres' force no detail: {spread}");
         live.set_ffb_model(rbr_recording::realtime::FORCE_TYRES | rbr_recording::realtime::FORCE_SURFACE);
-        let (_, textured) = drive(&mut live, &go, 720);
-        eprintln!("texture: peak torque {textured:.2}");
-        assert!(textured > 0.1, "the road's texture gave no force: {textured}");
+        let (synthetic, spread) = straight(&mut live, 720);
+        assert_eq!(synthetic, 0.0, "the road's roughness replaces the synthetic texture");
+        assert!(spread > 0.05, "the road's detail stays with the surface bit: {spread}");
         live.set_ffb_model(0);
         assert_eq!(drive(&mut live, &go, 10).1, 0.0, "the surface bit off drops it");
         // A turn's force, then the player's settings on it.
@@ -3308,8 +3321,12 @@ fn a_championship_stage_on_the_physical_car_carries_its_damage_through_a_service
         &mut rand,
         carried.clone(),
     );
+    // Selecting a row toggles it: a part under an ordered one is covered already, and selecting it would take the
+    // order off its ancestor.
     for row in park.rows() {
-        park.toggle(row);
+        if park.covering(row).is_none() {
+            park.toggle(row);
+        }
     }
     assert!(park.start(), "the park has orders");
     for _ in 0..200_000 {
@@ -3323,6 +3340,10 @@ fn a_championship_stage_on_the_physical_car_carries_its_damage_through_a_service
     let left: Vec<u32> = worn.iter().copied().filter(|&id| car_damage::level(&repaired, id, Rules::Ngp) > 0).collect();
     eprintln!("the service left {left:?} of {worn:?}");
     assert!(left.len() < worn.len(), "the repairs mended nothing");
+    // The gearbox's repair (`ResetDamage(30)`, `CGearboxDamage::Vf04` 0x5005f0) sets the gears' words and the flag back,
+    // not the gearbox factor (+0x3aa0) the crash wore down: that wear outlives the service, the one part left.
+    assert!(left.iter().all(|&id| id == 30), "the service left a part but the gearbox's factor: {left:?}");
+    assert_eq!(repaired.get(0x3AA0), carried.get(0x3AA0), "the service touched the gearbox's factor");
     let repaired_file = dir.join("repaired.dmg");
     std::fs::write(&repaired_file, repaired.to_bytes()).unwrap();
 
@@ -3336,6 +3357,8 @@ fn a_championship_stage_on_the_physical_car_carries_its_damage_through_a_service
     let after = seen.lock().unwrap().take().expect("SS3 booted");
     eprintln!("SS3 starts with effects {:?}", after.1);
     assert!(effects.0 && effects.1.starter_gone, "the crash's starter acts at SS2: {:?}", effects.1);
-    assert!(left.is_empty() && !after.0, "the mended parts still act: {:?}", after.1);
+    // Every mended part acts no more: what is left of SS3's effects is the gearbox's factor, whole or not.
+    let rest = rerbr_car_physics::damage::Effects { gearbox: 1.0, ..after.1 };
+    assert!(rest.is_none(), "the mended parts still act: {:?}", after.1);
     let _ = std::fs::remove_dir_all(&dir);
 }

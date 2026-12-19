@@ -64,6 +64,29 @@ pub fn keep_setup(replay: &Path, setup: Option<&Path>) -> std::io::Result<()> {
     }
 }
 
+/// The two argument lists stored in an RRP1 header. The first `--live` introduces
+/// the stepping command, which includes the executable and its own `--live`.
+#[derive(Clone, Copy, Debug)]
+pub struct DriveArgs<'a> {
+    pub viewer: &'a [String],
+    /// Absent in viewer-only headers. An empty command still has a separator.
+    pub command: Option<&'a [String]>,
+}
+
+impl<'a> DriveArgs<'a> {
+    pub fn split(args: &'a [String]) -> Self {
+        match args.iter().position(|arg| arg == "--live") {
+            Some(i) => Self { viewer: &args[..i], command: Some(&args[i + 1..]) },
+            None => Self { viewer: args, command: None },
+        }
+    }
+
+    /// The original title, even when the frame log was never completed.
+    pub fn title(self) -> Option<&'a str> {
+        self.viewer.windows(2).find(|w| w[0] == "--title").map(|w| w[1].as_str())
+    }
+}
+
 /// The physics the drive stepped (`PhysicsId::text`), kept beside the replay: a replay is stepped again, so it plays
 /// only on that exact version ([`PhysicsId::is_current`]).
 pub fn physics_path(replay: &Path) -> PathBuf {
@@ -85,7 +108,7 @@ pub fn kept_physics(replay: &Path) -> Option<PhysicsId> {
 /// (after `--live`; NGP's without one) from before versioning. `None` for a profile no build has.
 pub fn drove(replay: &Path, args: &[String]) -> Option<PhysicsId> {
     kept_physics(replay).or_else(|| {
-        let command = &args[args.iter().position(|a| a == "--live").unwrap_or(args.len())..];
+        let command = DriveArgs::split(args).command.unwrap_or_default();
         let profile = command.windows(2).rev().find(|w| w[0] == "--physics").map_or("ngp", |w| w[1].as_str());
         PhysicsId::unversioned(profile)
     })
@@ -165,6 +188,18 @@ impl Replay {
 mod tests {
     use super::*;
     use crate::CONTROL_BYTES;
+
+    #[test]
+    fn only_the_first_live_separates_viewer_and_command() {
+        let args = ["--title", "Stage", "--live", "runner", "--live", "--title", "other"].map(String::from);
+        let drive = DriveArgs::split(&args);
+        assert_eq!(drive.viewer, &args[..2]);
+        assert_eq!(drive.title(), Some("Stage"));
+        assert_eq!(drive.command, Some(&args[3..]));
+        assert_eq!(DriveArgs::split(&args[..2]).command, None);
+        assert_eq!(DriveArgs::split(&args[..3]).command, Some(&args[3..3]));
+        assert_eq!(DriveArgs::split(&args[2..]).title(), None);
+    }
 
     #[test]
     fn a_replay_keeps_the_last_start() {

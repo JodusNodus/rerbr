@@ -687,6 +687,14 @@ fn run_stage_one(
         .with_contacts(crate::physics::physical::scenery(live.runner()), None);
     let ours_out =
         crate::autopilot::physical::drive_physical(&live, physical, stage_data, 400_000, None, false, None, Some(stop));
+    // Diagnostics: with `RERBR_CT_TRACE_DIR` set, the drives' per-step traces (the `--trace-speed` columns).
+    let trace_dir = std::env::var_os("RERBR_CT_TRACE_DIR").filter(|d| !d.is_empty()).map(PathBuf::from);
+    let trace_of = |side: &str| {
+        trace_dir.as_ref().map(|d| d.join(format!("stage-{}-{}-{side}.trace", stage_data.number, entry.name)))
+    };
+    if let Some(path) = trace_of("ours") {
+        let _ = std::fs::write(path, &ours_out.trace);
+    }
     let ours_samples: Vec<MetricSample> = ours_out
         .samples
         .iter()
@@ -711,7 +719,8 @@ fn run_stage_one(
         PathBuf::from(if cfg!(windows) { "NUL" } else { "/dev/null" })
     };
     let neutral = crate::physics::payload(&rbr_gameplay::control::QuantizedControl::default().car_control(), 0);
-    let measure = crate::autopilot::Measure { stop_distance: Some(stop), ..Default::default() };
+    let measure =
+        crate::autopilot::Measure { stop_distance: Some(stop), trace_speed: trace_of("ngp"), ..Default::default() };
     let drove = crate::autopilot::drive(live, &[], neutral, stage_data, 800_000, None, None, &measure, &playback)?;
     let go_t =
         drove.go_step.and_then(|g| drove.samples.iter().find(|s| s.step == g).map(|s| f64::from(s.t))).unwrap_or(0.0);

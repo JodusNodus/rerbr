@@ -583,8 +583,8 @@ fn replay_drive(
 ) -> Result<Drive, String> {
     let file = std::fs::File::open(replay).map_err(|e| format!("{}: {e}", replay.display()))?;
     let viewer = rbr_recording::replay::read_args(BufReader::new(file))?;
-    let at = viewer.iter().position(|a| a == "--live").ok_or("the replay has no --live command")?;
-    let [program, live @ ..] = &viewer[at + 1..] else { return Err("the replay's --live command is empty".into()) };
+    let drive = rbr_recording::replay::DriveArgs::split(&viewer).command.ok_or("the replay has no --live command")?;
+    let [program, live @ ..] = drive else { return Err("the replay's --live command is empty".into()) };
     let mut car_index = rbr_formats::car_pack::SLOT;
     for pair in live.windows(2) {
         if pair[0] == "--car" {
