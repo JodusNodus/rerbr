@@ -2481,6 +2481,11 @@ own). 580 cockpit replay, frames byte-identical at 2, 8, 14 s: `scene: lit` Low 
 to 1.80 (GPU median 11.84 to 11.34); GPU at its lowest sclk with mclk 456 MHz (low-end proxy) Low 3.66 to 2.90 (median
 14.70 to 14.08), Medium 3.89 to 3.14 (median 18.26 to 17.48). Taking these apart on that proxy (lit 4.13): the outside
 lookups inside 1.3 ms, the window light 1.3, stage light, contact light and car shadow 0.1 to 0.3 each.
+Directional cabin fill trial (2026-12-19, `cabin_gradient`): a third texel packs the contrast of four broad exterior
+samples along the car axes. High applies it to sky bounce and sheen. Low ignores it. Lucéram 417M, 08:30, Golf cockpit
+at 6308, 1600x900 against 863c8df90, mean absolute channel change over the bottom 350 rows 1.33/255, strongest at
+the left pillar and door. This approximates the openings from the car centre. It does not trace individual windows.
+
 Glare chain's first level (2026-12-17, user decision, `fs_glare_first`): a 4 x 4 box in 4 bilinear taps in place of the
 13-tap filter, which the next levels keep. `post: bloom` 0.27 to 0.17 ms at 1080p, 0.44 to 0.26 at 1440p Ultra, 0.88 to
 0.53 on the low-end proxy. A small bright light's glow at night is a little tighter (tail lights); day, golden, wet,

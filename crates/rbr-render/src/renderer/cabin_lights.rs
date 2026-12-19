@@ -1,7 +1,7 @@
 //! The cabin's window light that is the same for every face (ours): the light overhead and the window light the cabin
 //! sees out by (`cabin_window`), each a lookup of four probes or the sky, drawn once a view that draws the cabin
-//! (`fs_cabin_lights` in `cabin.wgsl`) into two texels the cabin's faces read. Taken per pixel they were three of the
-//! cabin light's four lookups: 0.95 of the cabin's 4.1 ms at Low in the cockpit on a low-end GPU (`notes/renderer.md`).
+//! (`fs_cabin_lights` in `cabin.wgsl`) alongside the directional contrast between opposite windows.
+//! The first two texels once cost 0.95 of the cabin light’s 4.1 ms when sampled per pixel on a low-end GPU.
 
 use crate::gpu_util;
 
@@ -24,7 +24,7 @@ pub(super) struct CabinLights {
 /// The texels' view, for the frame's bind groups (made before the stage's shader, [`CabinLights::new`]).
 pub(super) fn target(device: &wgpu::Device) -> wgpu::TextureView {
     let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
-    gpu_util::target(device, "cabin lights", (2, 1), FORMAT, usage)
+    gpu_util::target(device, "cabin lights", (3, 1), FORMAT, usage)
 }
 
 /// What the pass reads, at the frame group's bindings: the `frame` uniform, the reflection sampler, the sky's cube,
