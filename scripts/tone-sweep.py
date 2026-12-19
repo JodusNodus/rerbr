@@ -88,14 +88,8 @@ def hue_held(x, mapped, peak):
     return c * np.minimum(1.0, limit / np.maximum(c.max(-1, keepdims=True), 1e-9))
 
 
-def operator(lin, hue, peak=1.0, saturation=SATURATION):
-    """Display-coded sRGB of the exposed linear Rec.709 light `lin` (post.wgsl `tone_curve`, then `fs_composite`'s saturation)."""
-    x = np.maximum(lin * TONE_SCALE, 0)
-    rgb = uchimura(x, peak)
-    if hue:
-        knee = TONE_M + (peak - TONE_M) * TONE_L / TONE_A
-        w = smoothstep(HUE_BLEND[0], HUE_BLEND[1], x.max(-1, keepdims=True) / knee)
-        rgb = rgb * (1 - w) + hue_held(x, rgb, peak) * w
+def finish(rgb, peak, saturation):
+    """post.wgsl `finish`: the vibrance, the sRGB coding, the saturation about the luma, within the display."""
     grey = rgb.mean(-1, keepdims=True)
     s = (rgb.max(-1, keepdims=True) - rgb.min(-1, keepdims=True)) / np.maximum(rgb.max(-1, keepdims=True), 1e-4)
     k = smoothstep(-0.1, 0.1, s - VIBRANCE_MAX)
@@ -103,6 +97,23 @@ def operator(lin, hue, peak=1.0, saturation=SATURATION):
     c = srgb(np.clip(grey + (rgb - grey) * (1 + gain), 0, peak))
     luma = c @ np.array([0.299, 0.587, 0.114])
     return np.clip(luma[..., None] + (c - luma[..., None]) * saturation, 0, srgb(np.array(peak)))
+
+
+def operator(lin, hue, peak=1.0, saturation=SATURATION):
+    """Display-coded sRGB of the exposed linear Rec.709 light `lin` (post.wgsl `tone_curve`)."""
+    x = np.maximum(lin * TONE_SCALE, 0)
+    rgb = uchimura(x, peak)
+    shown = finish(rgb, peak, saturation)
+    if hue:
+        knee = TONE_M + (peak - TONE_M) * TONE_L / TONE_A
+        w = smoothstep(HUE_BLEND[0], HUE_BLEND[1], x.max(-1, keepdims=True) / knee)
+        kept = finish(rgb * (1 - w) + hue_held(x, rgb, peak) * w, peak, saturation)
+        luma = (kept @ np.array([0.299, 0.587, 0.114]))[..., None]
+        over = kept.max(-1, keepdims=True) - luma
+        room = shown.max(-1, keepdims=True) - luma
+        scale = np.where(over > room, np.clip(room / np.maximum(over, 1e-9), 0, 1), 1.0)
+        shown = np.where(w > 0, luma + (kept - luma) * scale, shown)
+    return shown
 
 
 def oklab_hue(srgb_coded):

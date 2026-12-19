@@ -352,23 +352,36 @@ fn hue_held(x: vec3<f32>, mapped: vec3<f32>, d: Display) -> vec3<f32> {
     return in_gamut(from_ictcp(vec3<f32>(intensity, wanted.yz * chroma)), max(mapped.r, max(mapped.g, mapped.b)));
 }
 
-// Display values for the exposed linear Rec.709 light: the mapped light over the paper white, sRGB-coded.
-fn tone_curve(linear: vec3<f32>, d: Display) -> vec3<f32> {
+// The mapped light `rgb` as shown: the vibrance, the sRGB coding, the saturation about the luma, within the display.
+fn finish(rgb: vec3<f32>, saturation: f32, d: Display) -> vec3<f32> {
+    let grey = (rgb.r + rgb.g + rgb.b) / 3.0;
+    let high = max(rgb.r, max(rgb.g, rgb.b));
+    let own = (high - min(rgb.r, min(rgb.g, rgb.b))) / max(high, 1e-4);
+    let gain = mix(VIBRANCE * (1.0 - own), DESATURATE * (VIBRANCE_MAX - own), smoothstep(-0.1, 0.1, own - VIBRANCE_MAX));
+    let c = srgb(clamp(mix(vec3<f32>(grey), rgb, 1.0 + gain), vec3<f32>(0.0), vec3<f32>(d.headroom)));
+    let luma = dot(c, vec3<f32>(0.299, 0.587, 0.114));
+    return clamp(mix(vec3<f32>(luma), c, saturation), vec3<f32>(0.0), vec3<f32>(d.top));
+}
+
+// Display values for the exposed linear Rec.709 light: the mapped light over the paper white, sRGB-coded, and the
+// saturation about its luma (`finish`). The hue-held colour's strongest channel is held to the per-channel curve's as
+// shown (the saturation lifts it past it, and a pale sky's blue clipped sooner), by taking its chroma off.
+fn tone_curve(linear: vec3<f32>, saturation: f32, d: Display) -> vec3<f32> {
     let x = max(linear * TONE_SCALE, vec3<f32>(0.0));
-    var rgb = uchimura(x, d.headroom);
+    let rgb = uchimura(x, d.headroom);
+    var shown = finish(rgb, saturation, d);
     if (TONE_HUE) {
         let knee = TONE_M + (d.headroom - TONE_M) * TONE_L / TONE_A;
         let held = smoothstep(HUE_BLEND_X, HUE_BLEND_Y, max(x.r, max(x.g, x.b)) / knee);
         if (held > 0.0) {
-            rgb = mix(rgb, hue_held(x, rgb, d), held);
+            let kept = finish(mix(rgb, hue_held(x, rgb, d), held), saturation, d);
+            let luma = dot(kept, vec3<f32>(0.299, 0.587, 0.114));
+            let over = max(kept.r, max(kept.g, kept.b)) - luma;
+            let room = max(shown.r, max(shown.g, shown.b)) - luma;
+            shown = luma + (kept - luma) * select(1.0, clamp(room / over, 0.0, 1.0), over > room);
         }
     }
-    let grey = (rgb.r + rgb.g + rgb.b) / 3.0;
-    let high = max(rgb.r, max(rgb.g, rgb.b));
-    let saturation = (high - min(rgb.r, min(rgb.g, rgb.b))) / max(high, 1e-4);
-    let gain = mix(VIBRANCE * (1.0 - saturation), DESATURATE * (VIBRANCE_MAX - saturation),
-        smoothstep(-0.1, 0.1, saturation - VIBRANCE_MAX));
-    return srgb(clamp(mix(vec3<f32>(grey), rgb, 1.0 + gain), vec3<f32>(0.0), vec3<f32>(d.headroom)));
+    return shown;
 }
 
 struct Out {
@@ -809,9 +822,7 @@ fn fs_composite(v: Out) -> @location(0) vec4<f32> {
         return vec4<f32>(vec3<f32>(code), 1.0);
     }
     let d = display();
-    let c = tone_curve(linear, d);
-    let grey = dot(c, vec3<f32>(0.299, 0.587, 0.114));
-    let shown = clamp(mix(vec3<f32>(grey), c, meter.grade.y), vec3<f32>(0.0), vec3<f32>(d.top));
+    let shown = tone_curve(linear, meter.grade.y, d);
     if (GRADE) {
         return vec4<f32>(quantised(graded(shown), v.clip.xy), 1.0);
     }
