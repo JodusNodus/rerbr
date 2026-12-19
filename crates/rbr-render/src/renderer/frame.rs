@@ -384,6 +384,7 @@ impl Renderer {
             cabin_depths,
             conditions,
             sunlit,
+            self.volumetrics.current(),
             |e, label, start| match start {
                 true => part = mark(&mut profiler, e),
                 false => span(&mut profiler, e, label, part),
@@ -565,7 +566,14 @@ impl Renderer {
         let (particles, lamps) = (self.particles.as_ref(), self.lamps_light());
         let reduced = self.particle_target.as_ref().is_some_and(|target| {
             let [scene, depth] = [scene, &self.depth_view];
-            target.draw((&self.queue, encoder), [scene, depth], &self.effects, particles, lamps, mist_laid)
+            target.draw(
+                (&self.queue, encoder),
+                [scene, depth],
+                (&self.effects, self.volumetrics.current()),
+                particles,
+                lamps,
+                mist_laid,
+            )
         });
         if !reduced {
             self.draw_effects(&mut crate::particle_target::effects_pass(encoder, scene, &self.depth_view));
@@ -576,7 +584,7 @@ impl Renderer {
     pub(super) fn draw_effects(&self, pass: &mut wgpu::RenderPass<'_>) {
         self.effects.draw_rain(pass);
         if let Some(particles) = &self.particles {
-            particles.draw_soft(pass, self.effects.group(), self.lamps_light());
+            particles.draw_soft(pass, self.effects.group(self.volumetrics.current()), self.lamps_light());
         }
     }
 

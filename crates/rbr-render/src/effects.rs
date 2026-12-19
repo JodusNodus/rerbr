@@ -73,7 +73,7 @@ pub(crate) struct Effects {
     reduced_uniform: wgpu::Buffer,
     sampler: wgpu::Sampler,
     sun_map: wgpu::TextureView,
-    group: wgpu::BindGroup,
+    group: [wgpu::BindGroup; 2],
     /// Group 0 of the rain pipeline, which binds nothing there.
     empty: wgpu::BindGroup,
     rain: wgpu::RenderPipeline,
@@ -94,7 +94,7 @@ pub(crate) struct Effects {
     /// The car's shape the in-car view draws no particles in, and the car body's model space to stage space.
     cabin_mask: Option<(CabinMask, Mat4)>,
     /// The froxel volume's lit froxels the soft particles march ([`crate::volumetrics`]).
-    volume: wgpu::TextureView,
+    volume: [wgpu::TextureView; 2],
     /// The volume's sampler.
     linear: wgpu::Sampler,
 }
@@ -107,7 +107,7 @@ impl Effects {
         format: wgpu::TextureFormat,
         depth: &wgpu::TextureView,
         sun_map: &wgpu::TextureView,
-        volume: wgpu::TextureView,
+        volume: [wgpu::TextureView; 2],
     ) -> Effects {
         let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
             binding,
@@ -155,7 +155,8 @@ impl Effects {
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
-        let group = bind_group(device, &layout, &uniform, &sampler, &linear, depth, sun_map, &volume);
+        let group =
+            volume.each_ref().map(|v| bind_group(device, &layout, &uniform, &sampler, &linear, depth, sun_map, v));
         let empty_layout = gpu_util::layout(device, "empty", &[]);
         let empty = gpu_util::bind_group(device, "empty", &empty_layout, &[]);
         let shader = gpu_util::shader(device, "rain", &rain_source());
@@ -272,14 +273,20 @@ impl Effects {
     }
 
     /// Rebinds the frame's depth after a resize, and the froxel volume's lit froxels the soft particles march.
-    pub(crate) fn resize(&mut self, device: &wgpu::Device, depth: &wgpu::TextureView, volume: wgpu::TextureView) {
+    pub(crate) fn resize(&mut self, device: &wgpu::Device, depth: &wgpu::TextureView, volume: [wgpu::TextureView; 2]) {
         self.volume = volume;
-        self.group = self.bind(device, &self.uniform, depth);
+        self.group = std::array::from_fn(|i| self.bind(device, &self.uniform, depth, i));
     }
 
     /// The bind group of the main uniform `uniform` reading `depth`, for the passes that share the layout.
-    fn bind(&self, device: &wgpu::Device, uniform: &wgpu::Buffer, depth: &wgpu::TextureView) -> wgpu::BindGroup {
-        bind_group(device, &self.layout, uniform, &self.sampler, &self.linear, depth, &self.sun_map, &self.volume)
+    fn bind(
+        &self,
+        device: &wgpu::Device,
+        uniform: &wgpu::Buffer,
+        depth: &wgpu::TextureView,
+        slot: usize,
+    ) -> wgpu::BindGroup {
+        bind_group(device, &self.layout, uniform, &self.sampler, &self.linear, depth, &self.sun_map, &self.volume[slot])
     }
 
     pub(crate) fn set_precipitation(&mut self, precipitation: Option<Precipitation>) {
@@ -385,7 +392,7 @@ impl Effects {
 
     /// The bind group of a mirror's pass ([`crate::mirrors`]) reading its `depth`.
     pub(crate) fn mirror_group(&self, device: &wgpu::Device, depth: &wgpu::TextureView) -> wgpu::BindGroup {
-        self.bind(device, &self.mirror_uniform, depth)
+        self.bind(device, &self.mirror_uniform, depth, 0)
     }
 
     /// Writes the mirrors' uniform for a mirror's view `view_projection` of `size`, the frame's reflected by `reflect`
@@ -403,8 +410,8 @@ impl Effects {
     }
 
     /// The bind group of the particles' reduced target ([`crate::particle_target`]) reading its `depth`.
-    pub(crate) fn reduced_group(&self, device: &wgpu::Device, depth: &wgpu::TextureView) -> wgpu::BindGroup {
-        self.bind(device, &self.reduced_uniform, depth)
+    pub(crate) fn reduced_group(&self, device: &wgpu::Device, depth: &wgpu::TextureView) -> [wgpu::BindGroup; 2] {
+        std::array::from_fn(|i| self.bind(device, &self.reduced_uniform, depth, i))
     }
 
     /// Writes the reduced target's uniform: the frame's, for a target of `size`.
@@ -421,13 +428,13 @@ impl Effects {
     }
 
     /// The bind group the particles' soft pipeline takes at group 1.
-    pub(crate) fn group(&self) -> &wgpu::BindGroup {
-        &self.group
+    pub(crate) fn group(&self, slot: usize) -> &wgpu::BindGroup {
+        &self.group[slot]
     }
 
     /// Draws the rain or snow into `pass` (the scene with the depth read only).
     pub(crate) fn draw_rain(&self, pass: &mut wgpu::RenderPass<'_>) {
-        self.draw_mist(pass, false, &self.group);
+        self.draw_mist(pass, false, &self.group[0]);
         self.draw_drops(pass);
     }
 
@@ -444,7 +451,7 @@ impl Effects {
 
     /// Draws the drops or flakes into `pass` (the scene with the depth read only).
     pub(crate) fn draw_drops(&self, pass: &mut wgpu::RenderPass<'_>) {
-        self.draw_with(pass, &self.rain, &self.group, NEAR_COUNT + FAR_COUNT);
+        self.draw_with(pass, &self.rain, &self.group[0], NEAR_COUNT + FAR_COUNT);
     }
 
     /// Draws the first `layers` drops at full rain or snow (the near layer's come first, `rain.wgsl`). Light rain
