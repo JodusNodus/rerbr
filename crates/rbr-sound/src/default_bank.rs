@@ -526,9 +526,10 @@ mod tests {
         // The Fiesta R2: Group R2, NGP's turbo flag set, no FMOD bank, not a boxer.
         let params = EngineParams::for_rsf(root, "Ford_Fiesta_R2_ngp6").unwrap();
         assert_eq!(params, EngineParams { cylinders: 4, boxer: false, idle_rpm: 1000.0, max_rpm: 7000.0, turbo: true });
-        let dir = root.join("rsfdata/cars/Ford_Fiesta_R2_ngp6");
-        let model = dir.join("Cars/x/x.sgc");
-        let via_model = EngineParams::for_pack_model(&dir, &model).unwrap();
+        let install = rsf::Install::open(root).unwrap();
+        let pack = install.pack(install.find("Ford_Fiesta_R2_ngp6").unwrap()).unwrap();
+        let model = root.join("Cars/x/x.sgc");
+        let via_model = EngineParams::for_pack_model(pack.path(), &model).unwrap();
         assert_eq!(via_model, params, "an RSF pack's own name classifies");
         // A Subaru is a boxer (the default bank for it is the boxer4).
         let subaru = EngineParams::for_rsf(root, "Subaru_Impreza_N14_N4_ngp6").unwrap();
