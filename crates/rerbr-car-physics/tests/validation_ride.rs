@@ -112,7 +112,7 @@ fn free_vibration(mut car: rerbr_car_physics::Car, seconds: f32, dt: f32) -> Vec
     car.place(pose);
     settle_steps(&mut car, dt, 1.0, &mut FlatPlane);
     let m = car.body().mass;
-    let at = car.pose().to_world(car.body().cg);
+    let at = car.pose().to_world(car.collision_body().cg);
     car.apply_impulse(at, [0.0, 0.0, m * 0.05]);
     // A vertical impulse a metre ahead of the CG pitches the nose up.
     let ahead = [at[0], at[1] - 1.0, at[2]];
@@ -120,16 +120,16 @@ fn free_vibration(mut car: rerbr_car_physics::Car, seconds: f32, dt: f32) -> Vec
     let mut out = Vec::new();
     for _ in 0..(seconds / dt) as usize {
         car.step(dt, &CarControl::default(), &mut FlatPlane);
-        out.push((f64::from(cg_world(&car).z), -attitude(&car).0));
+        out.push((f64::from(car.pose().to_world(car.collision_body().cg)[2]), -attitude(&car).0));
     }
     out
 }
 
-/// The positive peaks of `x(t)` with their times (parabolic refinement of the height).
+/// The local maxima of `x(t)` with their times (parabolic refinement of the height).
 fn peaks(x: &[f64], dt: f32) -> Vec<(f64, f64)> {
     let mut out = Vec::new();
     for i in 1..x.len() - 1 {
-        if x[i] > x[i - 1] && x[i] >= x[i + 1] && x[i] > 0.0 {
+        if x[i] > x[i - 1] && x[i] >= x[i + 1] {
             let (a, b, c) = (x[i - 1], x[i], x[i + 1]);
             let d = 0.5 * (a - c) / (a - 2.0 * b + c);
             out.push(((i as f64 + d) * f64::from(dt), b - 0.25 * (a - c) * d));
@@ -153,8 +153,22 @@ fn measure(scale: f64, dt: f32) -> Modes {
         .map(|(_, _, shape)| {
             let q: Vec<f64> =
                 trace.iter().map(|(z, t)| p.sprung_mass * (z - zr) + p.sprung_iy * shape * (t - tr)).collect();
-            // Only the swings well above the rest's drift and the step's noise (a twentieth of the first).
-            let mut pk = peaks(&q, dt);
+            // The final sample can still be oscillating. Measure each swing
+            // peak to following trough so a constant offset cancels in the
+            // logarithmic decrement, even at very low damping.
+            let inverted: Vec<_> = q.iter().map(|v| -v).collect();
+            let lows = peaks(&inverted, dt);
+            let mut lows = lows.into_iter().peekable();
+            let mut pk: Vec<_> = peaks(&q, dt)
+                .into_iter()
+                .filter_map(|(t, y)| {
+                    while lows.peek().is_some_and(|p| p.0 < t) {
+                        lows.next();
+                    }
+                    lows.next().map(|(_, depth)| (t, y + depth))
+                })
+                .collect();
+            // Only the swings well above the step's noise (a twentieth of the first).
             let first = pk.iter().map(|p| p.1).fold(0.0, f64::max);
             pk.retain(|p| p.1 > 0.05 * first);
             assert!(pk.len() >= 4, "only {} peaks", pk.len());
@@ -182,12 +196,8 @@ fn r1_heave_and_pitch_frequencies() {
     }
 }
 
-/// R2: the damping ratio of the same free vibration against the theory with the hub (the damper at the wheel in
-/// parallel with the spring, the tyre and the hub's mass in series with both), within 15 % (the pitch mode 20 %) at a 1.75 ms step. The
-/// 7 ms step adds numerical damping that grows with the step (ζ about 0.02 in heave on a thousandth of the damping,
-/// 0.010 at 3.5 ms, 0.006 at 1.75 ms): the body's restoring force is the spring force of a hub that follows the
-/// body by a step's staggering. At the game's step it is a quarter of the theory's ζ 0.08 on a tenth of the
-/// dampers and 2.5 % of the stock dampers' 0.8; asserted bounded below.
+/// R2: heave and pitch damping at 1.75 ms against theory. With the dampers
+/// nearly off, bound numerical damping in both modes at the 7 ms step.
 #[test]
 fn r2_heave_and_pitch_damping_ratios() {
     let (got, theory) = measure(0.1, 0.00175);

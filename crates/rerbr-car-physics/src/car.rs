@@ -1074,7 +1074,8 @@ impl CarPhysics for Car {
         torque += aero_torque;
 
         // Semi-implicit Euler: velocities, then positions and orientation.
-        self.vel_cg += force * (dt / self.sprung_mass);
+        let dv = force * (dt / self.sprung_mass);
+        self.vel_cg += dv;
         self.acc = (self.vel_cg - self.vel_last) / dt;
         let torque_body = r.transpose() * torque;
         let inertia_omega = Vec3::new(
@@ -1090,8 +1091,13 @@ impl CarPhysics for Car {
         );
         self.ang_vel += alpha * dt;
         self.alpha_world = r * (self.ang_vel - self.ang_last) / dt;
-        self.pos_cg += self.vel_cg * dt;
-        let omega_world_new = r * self.ang_vel;
+        // The hub loads are means over N substeps. Integrate their mean acceleration
+        // over the same N semi-implicit drifts: the mean velocity is the end
+        // velocity less (N-1)/(2N) of this step's kick. External impulses are
+        // already in the opening velocities and take the full drift.
+        let lag = 0.5 * (1.0 - 1.0 / HUB_SUBSTEPS as f32);
+        self.pos_cg += (self.vel_cg - dv * lag) * dt;
+        let omega_world_new = r * (self.ang_vel - alpha * (dt * lag));
         let angle = omega_world_new.length() * dt;
         if angle > 1e-12 {
             let dq = Quat::from_axis_angle(omega_world_new / omega_world_new.length(), angle);

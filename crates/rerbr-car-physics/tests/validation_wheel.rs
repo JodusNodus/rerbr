@@ -56,7 +56,7 @@ fn hop_theory(ms: f64, mu: f64, kw: f64, c: f64, kt: f64, ct: f64) -> (f64, f64)
     best
 }
 
-/// W1: lift the plane 6 mm (less than the 14 mm the tyre stands deflected, so it stays on the ground) under the resting car and read the front wheel's load ringing: its frequency and its
+/// W1: lift the plane 3 mm (less than the 14 mm the tyre stands deflected, so it stays on the ground) under the resting car and read the front wheel's load ringing: its frequency and its
 /// decay against the quarter car's, at the game's step and at 2 ms.
 #[test]
 fn w1_wheel_hop_frequency_and_damping() {
@@ -76,7 +76,13 @@ fn w1_wheel_hop_frequency_and_damping() {
     for dt in [0.002f32, DT] {
         let mut car = golf_damped(0.05).1;
         let mut plane = Plane { h: 0.0 };
-        car.place(placed_pose(&car));
+        // The soft dampers still ring after a drop from the design height.
+        // Start at the stock car's equilibrium before applying the 3 mm step.
+        let mut stock = golf();
+        rest(&mut stock, 3.0);
+        let mut pose = stock.pose();
+        pose.velocity = [0.0; 3];
+        car.place(pose);
         settle_steps(&mut car, dt, 3.0, &mut plane);
         plane.h = 0.003;
         let mut load = Vec::new();
