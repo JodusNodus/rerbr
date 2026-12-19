@@ -221,6 +221,8 @@ pub struct Renderer {
     time: f32,
     /// The car's lit lamps at night ([`Renderer::set_lamps`]).
     lamps: [LampUniform; MAX_LAMPS],
+    /// The lamps' bounce patches' working (`lamp_bounce.rs`).
+    lamp_patches: crate::lamp_bounce::Patches,
     /// The headlights' shadow map's clip matrix for the frame being drawn, `None` without one.
     lamp_matrix: Option<Mat4>,
     /// `None` unless [`Renderer::enable_profiling`].

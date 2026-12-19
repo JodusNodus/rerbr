@@ -26,7 +26,7 @@ TARGET = 0.65  # `rbr_input::ffb::load::TARGET`: the force the player's sensitiv
 LN_BASE = np.log(0.975)
 # The user's per-car sensitivity percentages, gravel / tarmac / snow (launcher-settings.ini `[ffb_cars]`, 2026-12-18),
 # by car name prefix; used for the line force.
-USER_PERCENT = {"Ford_Fiesta": (500, 500, 280), "VW_Golf": (280, 180, 280)}
+USER_PERCENT = {"Ford_Fiesta": (500, 500, 280), "VW_Golf": (280, 180, 280), "Porsche_911_SC_RS": (280, 175, 280)}
 
 
 def line(torque, sensitivity, percent):

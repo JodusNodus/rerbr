@@ -505,20 +505,21 @@ fn wet_plus(colour: vec3<f32>, v: VertexOut, stones: vec4<f32>, light: f32, foot
     }
     let film = puddled(v, stones);
     let tarmac = smoothstep(TARMAC_SHARE.x, TARMAC_SHARE.y, v.wet.x);
-    var soaked = soak(colour, film.soaked) * mix(1.0, mix(PUDDLE_DARK, TARMAC_POOL, tarmac), film.puddle) * mix(1.0, PUDDLE_MARGIN, film.margin * (1.0 - film.puddle));
+    // The darkening factors were fitted on display colours (`display_gain`).
+    var soaked = soak(colour, film.soaked) * display_gain(mix(1.0, mix(PUDDLE_DARK, TARMAC_POOL, tarmac), film.puddle) * mix(1.0, PUDDLE_MARGIN, film.margin * (1.0 - film.puddle)));
     if (frame.wetness.x < 1.0) {
-        soaked *= mix(1.0, TARMAC_DAMP_DARK, tarmac);
+        soaked *= display_gain(mix(1.0, TARMAC_DAMP_DARK, tarmac));
     } else {
-        soaked *= mix(1.0, FILM_DARK, clamp(film.wet * 2.0, 0.0, 1.0) * (1.0 - film.puddle) * (1.0 - tarmac));
+        soaked *= display_gain(mix(1.0, FILM_DARK, clamp(film.wet * 2.0, 0.0, 1.0) * (1.0 - film.puddle) * (1.0 - tarmac)));
     }
     let view = normalize(frame.eye.xyz - v.world);
     let mirrored = reflect(-view, film.normal);
     let daylight = frame.ambient.rgb + frame.diffuse.rgb * max(-frame.sun.y, 0.0);
-    var around = mirrored_light(mirrored, daylight);
+    var around = graded(mirrored_light(mirrored, daylight));
     // The surroundings as blurred as the surface is rough: the film's and a puddle's levels, tarmac's by its water.
     let level = mix(mix(2.0, 0.5, film.puddle), 7.0 * film.rough, tarmac);
     if (frame.reflection.x != 0.0) {
-        around = ungraded(surrounding(mirrored, level, v.world));
+        around = surrounding(mirrored, level, v.world);
         // The probes hold the stage (its trees and banks already) but no car: the share of the sky the car over the
         // point hides (Lagarde's specular occlusion) takes the reflection of the open sky off under the car.
         var seen = 1.0 - frame.ground.x * car_contact(v.world);
@@ -530,23 +531,26 @@ fn wet_plus(colour: vec3<f32>, v: VertexOut, stones: vec4<f32>, light: f32, foot
     var shine = glint(mirrored);
     var mirror = mix(soaked, around, film.reflectance);
     if (tarmac > 0.0) {
-        // Tarmac reflects in linear light, with the sun's lobe at its roughness in place of the mirror's glint.
-        var lit = mix(graded(soaked), graded(around), film.reflectance);
+        // Tarmac has the sun's lobe at its roughness in place of the mirror's glint.
         if (sun_seen >= 0.0) {
-            lit += ggx_sun(film.normal, view, film.rough, sun_seen) * max(film.edge, film.puddle);
+            mirror += ggx_sun(film.normal, view, film.rough, sun_seen) * max(film.edge, film.puddle) * tarmac;
             shine *= 1.0 - tarmac;
         }
-        mirror = mix(mirror, ungraded(lit), tarmac);
     }
     // The lamps' streaks (`lamp_glint`) whenever they light the stage (at night, and at dusk as `shade_stage` lights it
-    // with them, `frame.dusk.w`), added in linear light; at night in place of the sun's glint.
+    // with them, `frame.dusk.w`); at night in place of the sun's glint.
     if (frame.night.x != 0.0 || frame.dusk.w > 0.01) {
-        mirror = ungraded(graded(mirror) + lamp_glint(v.world, mirrored, film.reflectance, film.normal.y));
+        mirror = mirror + lamp_glint(v.world, mirrored, film.reflectance, film.normal.y);
     }
     if (frame.night.x != 0.0) {
         shine = vec3<f32>(0.0);
     }
-    let wetted = mirror + shine * film.wet * max(film.edge, film.puddle);
+    // The sun's glint is the game's, calibrated on the display colour it adds to.
+    var wetted = mirror;
+    let glinted = shine * film.wet * max(film.edge, film.puddle);
+    if (any(glinted > vec3<f32>(0.0))) {
+        wetted = graded(ungraded(mirror) + glinted);
+    }
     // Splashes only where water lies (the full film and puddles), not on a drying road.
     if (frame.wetness.x < 1.0) {
         return wetted;
@@ -555,5 +559,5 @@ fn wet_plus(colour: vec3<f32>, v: VertexOut, stones: vec4<f32>, light: f32, foot
     if (splashed <= 0.0) {
         return wetted;
     }
-    return ungraded(mix(graded(wetted), vec3<f32>(light * SPLASH_ALBEDO), splashed));
+    return mix(wetted, vec3<f32>(light * SPLASH_ALBEDO), splashed);
 }

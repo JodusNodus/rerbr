@@ -25,14 +25,16 @@ const BELOW: f32 = 15.0;
 const HEAVY_FOG: (f32, f32) = (0.5, 150.0);
 const LIGHT_FOG: (f32, f32) = (0.75, 250.0);
 const PRECIPITATION: (f32, f32) = (1.0, 600.0);
-/// Clear sections: dawn and dusk mist hugging the valleys, and a faint ground haze by day.
-const MIST: (f32, f32) = (900.0, 22.0);
-const DAY_HAZE: (f32, f32) = (33000.0, 60.0);
+/// Clear sections: dawn and dusk mist hugging the valleys, and a faint ground haze by day. The visibilities are the
+/// eye-set ones over the display mix divided by the scale that brings the linear mix to it (0.53, 0.54 and 0.62 for
+/// `MIST`, `DAY_HAZE` and `OUR_NO_FOG`: 900 m, 33 km, 12 km before; `scripts/air-fit.py`, `skylight::Air`).
+const MIST: (f32, f32) = (1700.0, 22.0);
+const DAY_HAZE: (f32, f32) = (61000.0, 60.0);
 /// Our fog over any section (`Atmosphere::fog`): the light and heavy fogs at the weather words' visibilities, and with
 /// none a far haze that the far land and the sky still fade into alike.
 const OUR_LIGHT_FOG: (f32, f32) = (crate::atmosphere::LIGHT_FOG, 250.0);
 const OUR_HEAVY_FOG: (f32, f32) = (crate::atmosphere::HEAVY_FOG, 150.0);
-const OUR_NO_FOG: (f32, f32) = (12000.0, 1000.0);
+const OUR_NO_FOG: (f32, f32) = (19400.0, 1000.0);
 /// `hazy` sections see the day's haze this much nearer.
 const HAZY: f32 = 0.5;
 /// The sun's true elevation, degrees, at which the mist is thickest (from `MIST_LOW` up), and between which it burns

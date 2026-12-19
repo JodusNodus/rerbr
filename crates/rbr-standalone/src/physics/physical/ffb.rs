@@ -14,6 +14,17 @@ use super::car::Physical;
 /// our loose tyre's own physics, left as it is; the per-surface sensitivity is the knob for a heavier gravel wheel.
 const FFB_SCALE: f32 = 1.0;
 
+/// The force feedback's level (S), a presentation scale on the tyres' column torque, the same for every car and
+/// surface, on top of [`FFB_SCALE`] and the car's own sensitivity: the wheel a driver feels is `S` times the car's own
+/// torque before NGP's curve. Chosen to match the strength of the reference (NGP and the experimental physics with
+/// `--ffb-tyres`, wheel linearity 100, the user's strength 1), over the Golf, the Fiesta Rally2 and the Porsche 911 SC RS
+/// on the pads' ramps and the autopilot's stage drives (2026-12-19): the stage drives want 1.08 (force rms and corner
+/// force), the pads' peaks 1.25, so 1.15 sits between them with no more saturation than the reference.
+/// `notes/physical-car.md` "Force feedback against the reference" has the candidates and the table. Not physics: it
+/// moves no motion and does not touch NGP's or the experimental force, and the road's texture (already in NGP's
+/// units) is not scaled by it.
+const FFB_LEVEL: f32 = 1.15;
+
 /// The force feedback from our car's tyres (decision 9: the only one it has): the texture's gain on the column
 /// torque (the steering factor) and NGP's curve's sensitivity for the car (the boot's
 /// setup word after `--ffb-sensitivity`, read once).
@@ -153,8 +164,25 @@ impl Physical {
     /// [`Physical::set_ffb`]).
     pub fn wheel_torque(&self) -> f32 {
         let texture = self.texture_torque();
-        self.ffb.map_or(0.0, |_| {
-            rbr_ffb::tyre_ffb::physical_torque(self.car.steering().steering_torque, FFB_SCALE) + texture
-        })
+        self.ffb.map_or(0.0, |_| column_torque(self.car.steering().steering_torque, texture))
+    }
+}
+
+/// The wheel's torque before NGP's curve: the car's column torque in NGP's units at the force feedback's level
+/// ([`FFB_LEVEL`]), plus the road's texture as it is.
+fn column_torque(steering_torque: f32, texture: f32) -> f32 {
+    rbr_ffb::tyre_ffb::physical_torque(steering_torque, FFB_SCALE * FFB_LEVEL) + texture
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_level_scales_the_tyres_torque_and_not_the_texture() {
+        for t in [-80.0_f32, -3.0, 0.0, 12.5, 250.0] {
+            assert_eq!(column_torque(t, 0.0), t * FFB_SCALE * FFB_LEVEL);
+            assert_eq!(column_torque(t, 7.0), t * FFB_SCALE * FFB_LEVEL + 7.0);
+        }
     }
 }
