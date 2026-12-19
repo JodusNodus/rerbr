@@ -10,7 +10,7 @@
 use crate::aero::Aero;
 use crate::damage::Effects;
 use crate::defaults;
-use crate::driveline::{wheel_brake_torque, DriveState, Driveline};
+use crate::driveline::{DriveState, Driveline};
 use crate::kinematics::{Kinematics, StrutDamage};
 use crate::suspension::{self, Corner, Probe};
 use glam::{Mat3, Quat, Vec3};
@@ -1103,12 +1103,9 @@ impl CarPhysics for Car {
             let dh = (h1 - h0) / dt + self.ang_vel.cross((h0 + h1) * 0.5);
             wheel_torque += new_axis * contacts[i].rolling_moment - dh;
         }
-        // The discs take the work of the torque each wheel's brake made over the step.
-        let (pedal, hand) = (control.brake.clamp(0.0, 1.0), control.handbrake.clamp(0.0, 1.0));
-        for i in 0..4 {
-            let torque = wheel_brake_torque(i, pedal, hand, brake_max[i], self.handbrake_rear * rear_mu);
-            let omega = 0.5 * (spins[i].abs() + next_spins[i].abs());
-            self.corners[i].disc.step(dt, torque, omega, v_forward, crate::brakes::AMBIENT_C);
+        // A held brake may use only part of its available torque.
+        for (i, work) in self.drive_state.brake_work().into_iter().enumerate() {
+            self.corners[i].disc.step_work(dt, work, v_forward, crate::brakes::AMBIENT_C);
             self.tyres[i].rim_heat(f64::from(self.corners[i].disc.radiated));
         }
         for (wheel, &spin) in self.wheels.iter_mut().zip(&next_spins) {
