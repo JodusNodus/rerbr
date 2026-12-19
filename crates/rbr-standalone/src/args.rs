@@ -769,7 +769,8 @@ pub(crate) fn parse(
     if args.ffb_tyres.is_some() && !args.live {
         return Err("--ffb-tyres needs --live".into());
     }
-    if args.ffb_surface.is_some() && args.ffb_tyres.is_none() {
+    // The physical car's force is always its tyres': its texture stands alone.
+    if args.ffb_surface.is_some() && args.ffb_tyres.is_none() && !args.physics.is_physical() {
         return Err("--ffb-surface needs --ffb-tyres".into());
     }
     if args.steering != Steering::default() && !args.live {
@@ -1014,6 +1015,10 @@ mod tests {
             (format!("{BOOT} --physics ngp"), |a| assert_eq!(a.physics, Profile::NGP)),
             (format!("{LIVE} --physics physical --ffb-tyres 30 --pilot autopilot"), |a| {
                 assert!(a.physics.is_physical() && a.ffb_tyres == Some(0.03))
+            }),
+            // The physical car's texture stands alone; NGP's needs the tyres' force (the error below).
+            (format!("{LIVE} --physics physical --ffb-surface 1"), |a| {
+                assert!(a.physics.is_physical() && a.ffb_tyres.is_none() && a.ffb_surface == Some(1.0))
             }),
             (format!("{REC} --physics experimental"), |a| assert_eq!(a.physics, Profile::EXPERIMENTAL)),
             (format!("{LIVE} --tyre-tuning slide-grip=0.8,ice=1.2 --physics experimental"), |a| {
