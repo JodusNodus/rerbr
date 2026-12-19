@@ -60,8 +60,8 @@ pub(crate) struct Volume {
     cloud_map: wgpu::TextureView,
     /// The sky's shown table the light pass samples per froxel (`haze_table` in `volume.wgsl`).
     sky: wgpu::TextureView,
-    /// The sky's aerial table: the clear air's haze colour by distance (`haze_aerial` in `volume.wgsl`).
-    aerial: wgpu::TextureView,
+    /// The sky's aerial tables in sunlight and shade (`haze_aerial` in `volume.wgsl`).
+    aerial: [wgpu::TextureView; 2],
     tiles: wgpu::Buffer,
     blobs: wgpu::Buffer,
     uniform: wgpu::Buffer,
@@ -87,8 +87,7 @@ impl Volume {
         low_detail: bool,
         sun_map: &wgpu::TextureView,
         cloud_map: &wgpu::TextureView,
-        sky: &wgpu::TextureView,
-        aerial: &wgpu::TextureView,
+        sky: &crate::skylight::SkyLight,
     ) -> Volume {
         let uniform = crate::gpu_util::uniform_buffer(device, "volumetrics", size_of::<Uniform>());
         let tiles = device.create_buffer(&wgpu::BufferDescriptor {
@@ -125,8 +124,8 @@ impl Volume {
             read: 0,
             sun_map: sun_map.clone(),
             cloud_map: cloud_map.clone(),
-            sky: sky.clone(),
-            aerial: aerial.clone(),
+            sky: sky.sky_view.clone(),
+            aerial: [sky.aerial.clone(), sky.aerial_shade.clone()],
             tiles,
             blobs,
             uniform,
@@ -305,7 +304,7 @@ fn bind_light(
     sun: &wgpu::TextureView,
     sun_sampler: &wgpu::Sampler,
     sky: &wgpu::TextureView,
-    aerial: &wgpu::TextureView,
+    aerial: &[wgpu::TextureView; 2],
 ) -> wgpu::BindGroup {
     use wgpu::BindingResource::{Sampler, TextureView};
     device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -322,7 +321,8 @@ fn bind_light(
             wgpu::BindGroupEntry { binding: 7, resource: TextureView(sun) },
             wgpu::BindGroupEntry { binding: 8, resource: Sampler(sun_sampler) },
             wgpu::BindGroupEntry { binding: 9, resource: TextureView(sky) },
-            wgpu::BindGroupEntry { binding: 10, resource: TextureView(aerial) },
+            wgpu::BindGroupEntry { binding: 10, resource: TextureView(&aerial[0]) },
+            wgpu::BindGroupEntry { binding: 11, resource: TextureView(&aerial[1]) },
         ],
     })
 }

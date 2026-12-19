@@ -66,6 +66,7 @@ struct SkyLight {
 @group(0) @binding(8) var aerial_out: texture_storage_3d<rgba16float, write>;
 @group(0) @binding(9) var<storage, read_write> light_out: SkyLight;
 @group(0) @binding(10) var shown_out: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(11) var aerial_shade_out: texture_storage_3d<rgba16float, write>;
 @group(1) @binding(0) var cube_out: texture_storage_2d_array<rgba16float, write>;
 // x the level's blur (0 sharp, 1 the roughest), y its size in texels.
 @group(1) @binding(1) var<uniform> cube_level: vec4<f32>;
@@ -377,6 +378,9 @@ fn cs_aerial(@builtin(global_invocation_id) id: vec3<u32>) {
     let twilight = light_out.scale.y * smoothstep(-0.122, 0.0, sky.to_sun.y);
     let day = select(light_out.scale.w, twilight, sky.to_sun.y < 0.0);
     let around = 0.5 * (6.0 / 7.0 + sky.ground.rgb) * OVERCAST_SHARE * day / PI;
+    // Integrate the same path without direct sun for the shadowed parts of the froxel march.
+    // The full path remains the stage shader's aerial table beyond the volume.
+    var shade = vec3<f32>(0.0);
     var light = vec3<f32>(0.0);
     var transmittance = vec3<f32>(1.0);
     var t = 0.0;
@@ -390,18 +394,19 @@ fn cs_aerial(@builtin(global_invocation_id) id: vec3<u32>) {
             let rr = sqrt(r * r + tm * tm + 2.0 * r * dir.y * tm);
             let mu_sun_here = clamp((r * sun.y + tm * nu) / rr, -1.0, 1.0);
             let m = medium(rr);
-            var s = sunlight_at(rr, mu_sun_here) * (m.rayleigh * phase_r + m.mie * phase_m)
-                + multiscatter(rr, mu_sun_here) * (m.rayleigh + m.mie);
-            if (overcast) {
-                s = around * (m.rayleigh + m.mie);
-            }
+            let indirect = select(multiscatter(rr, mu_sun_here), around, overcast) * (m.rayleigh + m.mie);
+            let direct = sunlight_at(rr, mu_sun_here) * (m.rayleigh * phase_r + m.mie * phase_m);
+            let s = select(direct + indirect, indirect, overcast);
             let step_t = exp(-m.extinction * span);
             light += transmittance * (s - s * step_t) / max(m.extinction, vec3<f32>(1e-6));
+            shade += transmittance * (indirect - indirect * step_t) / max(m.extinction, vec3<f32>(1e-6));
             transmittance *= step_t;
         }
         t = end;
         let mean = dot(transmittance, vec3<f32>(1.0 / 3.0));
-        let lit = light + moonlit(dir) * max(1.0 - mean, 1e-3);
+        let moon = moonlit(dir) * max(1.0 - mean, 1e-3);
+        let lit = light + moon;
+        textureStore(aerial_shade_out, vec3<u32>(id.xy, k), vec4<f32>((shade + moon) * sky.shape.z * shown_scale(), mean));
         textureStore(aerial_out, vec3<u32>(id.xy, k), vec4<f32>(lit * sky.shape.z * shown_scale(), mean));
     }
 }

@@ -381,6 +381,8 @@ pub(crate) struct SkyLight {
     /// What the stage shader binds (`sky_lut.wgsl`).
     pub(crate) sky_view: wgpu::TextureView,
     pub(crate) aerial: wgpu::TextureView,
+    /// The volume reads this alongside `aerial` where trees, terrain or clouds block the sun.
+    pub(crate) aerial_shade: wgpu::TextureView,
     pub(crate) cube_view: wgpu::TextureView,
     pub(crate) light: wgpu::Buffer,
 }
@@ -414,7 +416,7 @@ impl SkyLight {
         let multiscatter = texture("sky multiple scattering", (MULTISCATTER_SIZE, MULTISCATTER_SIZE), 1, d2, 1);
         let sky_view = texture("sky view", SKY_VIEW_SIZE, 1, d2, 1);
         let shown = texture("sky view shown", SKY_VIEW_SIZE, 1, d2, 1);
-        let aerial = texture("sky aerial", (AERIAL_SIZE, AERIAL_SIZE), AERIAL_SIZE, wgpu::TextureDimension::D3, 1);
+        let aerial = |label| texture(label, (AERIAL_SIZE, AERIAL_SIZE), AERIAL_SIZE, wgpu::TextureDimension::D3, 1);
         let cube = texture("sky cube", (CUBE_SIZE, CUBE_SIZE), 6, d2, CUBE_LEVELS);
         let view = |t: &wgpu::Texture| t.create_view(&Default::default());
         let uniform = gpu_util::uniform_buffer(device, "sky", size_of::<SkyUniform>());
@@ -435,7 +437,8 @@ impl SkyLight {
         let sampler = gpu_util::linear_clamp(device, "sky tables");
         let shader = gpu_util::shader(device, "sky tables", SHADER);
         let views = [&transmittance, &multiscatter, &sky_view].map(view);
-        let aerial_view = view(&aerial);
+        let aerial_view = view(&aerial("sky aerial"));
+        let aerial_shade = view(&aerial("sky aerial shade"));
         let shown_view = view(&shown);
         // Each pass's bindings in group 0 (`skylight.wgsl`), as its entry point uses them.
         let resource = |binding: u32| match binding {
@@ -445,7 +448,9 @@ impl SkyLight {
             5..=7 => wgpu::BindingResource::TextureView(&views[binding as usize - 5]),
             8 => wgpu::BindingResource::TextureView(&aerial_view),
             9 => light.as_entire_binding(),
-            _ => wgpu::BindingResource::TextureView(&shown_view),
+            10 => wgpu::BindingResource::TextureView(&shown_view),
+            11 => wgpu::BindingResource::TextureView(&aerial_shade),
+            _ => unreachable!(),
         };
         let pass = |entry: &str,
                     bindings: &[u32],
@@ -476,7 +481,7 @@ impl SkyLight {
             // The light before the aerial table, which holds the haze's colour at its scale.
             pass("cs_light", &[0, 1, 2, 4, 9], (1, 1, 1), None),
             pass("cs_shown", &[0, 4, 9, 10], groups(SKY_VIEW_SIZE), None),
-            pass("cs_aerial", &[0, 1, 2, 3, 8, 9], groups((AERIAL_SIZE, AERIAL_SIZE)), None),
+            pass("cs_aerial", &[0, 1, 2, 3, 8, 9, 11], groups((AERIAL_SIZE, AERIAL_SIZE)), None),
         ];
         let cube_passes = std::array::from_fn(|level| {
             let level = level as u32;
@@ -517,6 +522,7 @@ impl SkyLight {
             readback,
             sky_view: shown_view,
             aerial: aerial_view,
+            aerial_shade,
             cube_view: cube.create_view(&wgpu::TextureViewDescriptor {
                 dimension: Some(wgpu::TextureViewDimension::Cube),
                 ..Default::default()
