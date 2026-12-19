@@ -250,14 +250,14 @@ const SWING: f32 = 3.0;
 /// and reverses with the wheel the other way, then drives on from the better angle (a three-point turn), while there
 /// is still room: the stuck recovery starts at once, once the car has `WIDE_FOR` s of it.
 const WIDE_OFF: f32 = 1.5;
-const WIDE_SPEED: f32 = 6.0;
-const WIDE_FOR: f32 = 0.1;
+const WIDE_SPEED: f32 = 1.5;
+const WIDE_FOR: f32 = 0.3;
 /// Wheelspin (ours, our physical car): the driven wheels' rim speed over the car's by more than `SPIN_MARGIN` m/s, below
 /// `SPIN_TOP` m/s of the car, is spin. The throttle comes off in proportion (to `SPIN_FLOOR` of it at twice the
 /// margin over), the steering is held under `SPIN_LOCK` and upshifts wait: the Fiat 500 R3T dumped the clutch at the limiter on RSF 504, spun the fronts at
 /// 17 m/s against 1-3 m/s of car speed, shifted to seventh at 3 m/s and sat there for 20 s.
 const SPIN_MARGIN: f32 = 3.0;
-const SPIN_TOP: f32 = 10.0;
+const SPIN_TOP: f32 = 2.0;
 const SPIN_FLOOR: f32 = 0.0;
 /// The lock held while the wheels spin: spinning fronts have no grip to steer with, and the Fiat went to full lock at
 /// 0.2 m/s and ended 2.5 m off the line against a prop.
@@ -1539,7 +1539,12 @@ impl<'a> Driver<'a> {
                     steer = steer.max(-cap);
                 }
                 if self.aim.is_none() && self.stop.is_none() && self.race.is_none() && !self.lesson && !self.free() {
-                    let wide = self.moved && lock && err > WIDE_OFF && speed < WIDE_SPEED && !finished;
+                    let wide = self.moved
+                        && hairpin::within(&self.hairpins, at)
+                        && lock
+                        && err > WIDE_OFF
+                        && speed < WIDE_SPEED
+                        && !finished;
                     self.wide = if wide { self.wide + 1 } else { 0 };
                     if self.wide >= self.steps((WIDE_FOR / STEP_SECONDS) as u32) && self.attempts < ATTEMPTS {
                         (self.wide, self.attempts, self.stuck_at, self.mode) =
@@ -1609,6 +1614,7 @@ impl<'a> Driver<'a> {
                     self.ratio[g] = self.ratio[g].min(sense.engine / speed);
                 }
                 let wheelspin = !self.is_ngp()
+                    && !self.moved
                     && speed < SPIN_TOP
                     && sense.wheels.iter().fold(0.0f32, |a, &w| a.max(w)) - speed > SPIN_MARGIN;
                 if wheelspin && !finished {
