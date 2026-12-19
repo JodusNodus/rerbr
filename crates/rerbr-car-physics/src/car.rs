@@ -1006,7 +1006,9 @@ impl CarPhysics for Car {
                 const ROLLING_SPEED: f32 = 1.0;
                 let line = r * probe.pose.steer_axis;
                 let point = self.pos_cg + r * (probe.pose.steer_point - self.cg_iso);
-                let lever = |force: Vec3| moment_about_line(line, point, contact, force);
+                // The levers are taken at the footprint's own point, not the sphere's `contact` (see `steer_patch`).
+                let patch = steer_patch(probe.centre_world, spin_world, n, self.wheels[i].loaded_radius, contact);
+                let lever = |force: Vec3| moment_about_line(line, point, patch, force);
                 let tyre = lever(fwd_w * contact_force.forward + left_w * contact_force.left)
                     + line.dot(n) * contact_force.moment_up;
                 let fade = (v_fwd / ROLLING_SPEED).abs().min(1.0);
@@ -1302,6 +1304,21 @@ fn moment_about_line(line: Vec3, point: Vec3, at: Vec3, force: Vec3) -> f32 {
     line.dot((at - point).cross(force))
 }
 
+/// Where the patch's forces act for the steering moment: the thin disc's lowest point, the wheel's centre less its loaded
+/// radius along the ground normal projected into the wheel plane (spin axis `spin`, a unit vector), so the patch stays in
+/// the wheel's plane whatever the ground's cross slope. The body's own application point (`contact`, the centre less the
+/// radius along `n`: a sphere's) moves sideways by `R sin(tilt)` with the triangle the wheel is on, 18 mm at 3.5 deg,
+/// against a scrub of 3 mm, and a drive force at that lever steered the wheel with the mesh (`notes/physical-car.md`
+/// "Golf clarity"). A real tyre's patch moves about its section's half height times the tilt, the disc's none. The body's
+/// forces keep `contact`; `fallback` is used where the projection degenerates (the ground parallel to the spin axis).
+fn steer_patch(centre: Vec3, spin: Vec3, n: Vec3, radius: f32, fallback: Vec3) -> Vec3 {
+    let down = n - spin * n.dot(spin);
+    if down.length_squared() < 1e-6 {
+        return fallback;
+    }
+    centre - down.normalize() * radius
+}
+
 /// The tyre's rolling and left directions on the ground plane `n` for a wheel whose spin axis (out of the car) is
 /// `spin` on side `side` (+1 left, -1 right), any frame: the left is the axle pointing left, the rolling direction
 /// `left x n`, both in the plane.
@@ -1320,7 +1337,7 @@ fn tyre_camber_sin(spin: Vec3, n: Vec3, side: f32) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{ground_frame, moment_about_line, tyre_camber_sin};
+    use super::{ground_frame, moment_about_line, steer_patch, tyre_camber_sin};
     use crate::kinematics::{Kinematics, SteerAxis};
     use glam::Vec3;
     use rerbr_tyre_model::wheel::{default_compound, Brush, Input, Surface, Tyre};
@@ -1366,6 +1383,53 @@ mod tests {
         assert!((l.y + r.y).abs() < 1e-3 * l.y.abs(), "net {} of {l} {r}", l.y + r.y);
         // No camber, no thrust.
         assert!(rolling_force(1.0, 0.0).y.abs() < 1.0);
+    }
+
+    /// A drive force on a straight-ahead wheel steers it by the geometric scrub lever whatever the ground's cross slope:
+    /// the steering moment's patch is the disc's lowest point, in the wheel plane, not the sphere's (which moves
+    /// `R sin(tilt)` sideways with the tilt and gave the force a lever several times the scrub's at 5 deg).
+    #[test]
+    fn a_drive_force_has_the_scrub_lever_on_a_cross_slope() {
+        let (e, s, scrub, r) = (4f64.to_radians(), 12f64.to_radians(), 0.003, 0.3);
+        let axis = SteerAxis { caster: e, kingpin: s, scrub };
+        let fx = 2000.0f32;
+        let side = 1.0f32;
+        let spin = Vec3::new(0.0, side, 0.0);
+        let k = Kinematics::straight(
+            Vec3::new(2.5, 0.75 * side, r as f32),
+            spin,
+            1.1,
+            (-0.1, 0.1),
+            0.07,
+            0.08,
+            true,
+            Some(axis),
+        );
+        let pose = k.at(0.0, 0.0);
+        let at = |tilt: f32| {
+            // The ground tilted about the car's x axis by `tilt`, the wheel straight ahead.
+            let n = Vec3::new(0.0, -tilt.sin(), tilt.cos());
+            let (fwd, _) = ground_frame(pose.spin_axis, n, side);
+            let sphere = pose.centre - n * r as f32;
+            let disc = steer_patch(pose.centre, pose.spin_axis, n, r as f32, sphere);
+            let m = |patch| moment_about_line(pose.steer_axis, pose.steer_point, patch, fwd * fx);
+            (m(disc), m(sphere))
+        };
+        let (flat, _) = at(0.0);
+        // The scrub lever: the force times the scrub radius, within the axis' tilt and a percent.
+        assert!((flat.abs() - fx * scrub as f32).abs() < 0.1 * fx * scrub as f32 + 0.5, "flat {flat}");
+        for deg in [2.0f32, 5.0, -5.0] {
+            let (disc, sphere) = at(deg.to_radians());
+            assert!((disc - flat).abs() < 0.5, "{deg} deg: disc {disc} flat {flat}");
+            // The sphere's patch would put the lever at the cross slope's shift: several times the scrub's.
+            assert!(
+                (sphere - flat).abs() > 0.5 * fx * 0.3 * deg.to_radians().sin().abs() * 0.5,
+                "{deg} deg: sphere {sphere}"
+            );
+        }
+        // The projection degenerates with the ground parallel to the spin axis: the sphere's point.
+        let on_side = steer_patch(pose.centre, pose.spin_axis, spin, 0.3, Vec3::X);
+        assert_eq!(on_side, Vec3::X);
     }
 
     /// The moments about a steered strut's inclined axis (a plain table on the stated caster `e`, kingpin inclination
