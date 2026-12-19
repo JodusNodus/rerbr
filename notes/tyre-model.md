@@ -1532,6 +1532,9 @@ loose layer (labels as above):
   coarser loose chips on a sealed road give a lower locked μ, level only). Macnabb (ESV 98, ABS on a recently graded
   loose gravel road, silty sand with gravel): braking only, no lateral curve and no layer depth (its depth column is the
   tread's).
+- Physical 0.1.12 uses the depth law at calibration load. Away from it, small-slip stiffness follows the
+  brush exponents (lateral 0.6, longitudinal 1.2) with the same force limits. Krueger’s ATV endpoints imply
+  about 0.65 laterally. The longitudinal exponent is an assumption on gravel. The NGP hook keeps fixed scales.
 - Model: dry α0 3.4° at 9 mm, 4.8° at 17.5 mm, 6.3° from 25 mm, linear between, the ends held, on NGP's blended
   `SoilThickness` (`ForceInput::soil_thickness`, scratch `+0x258`, already in the model's input: no new layout), times
   the wet ratio 9.7/6.3 by the WaterFactor. Anchors (ours, the direction from the evidence above): 9 mm α90 8° between

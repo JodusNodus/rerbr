@@ -447,7 +447,7 @@ pub fn default_compound() -> BrushCompound {
 /// coasted with no rolling resistance at all.
 ///
 /// On soil (`surface.soil_depth > 0`) a tyre with a loose calibration ([`Brush::with_loose`]) runs loose-v1
-/// ([`loose::eval`]) in place of the brush, as `rbr-tyre`'s hook chooses: gravel's shear law and berm by the
+/// (`loose::physical`) in place of the brush, as `rbr-tyre`'s hook chooses: gravel's shear law and berm by the
 /// gravel class's share of the blend at the soil's depth, snow's levels by the snow class's share, the flat
 /// brush on the other soils, at every speed down to standstill (the berm fades there by itself). The carcass
 /// deflections are one state across the change between soil and hard ground. Without a loose calibration the
@@ -740,7 +740,7 @@ impl Tyre for Brush {
                 let snow = loose::class_share(s.class, s.blend, loose::SNOW_CLASS);
                 // The loose tyre's own calibration point (NGP's levels on a unit surface at its temperature).
                 let e = EvalInput { bulk_temp: l.cal.t_cal, ..e };
-                loose::eval(&e, l, gravel, snow, f64::from(s.soil_depth))
+                loose::physical(&e, l, gravel, snow, f64::from(s.soil_depth))
             }
             _ => brush::eval(&e, &cal.with_camber(f64::from(x.camber_sin), self.compound.camber_mu)),
         };
@@ -1129,7 +1129,7 @@ mod tests {
             surf_static: 0.9,
             surf_kinetic: 0.9,
         };
-        let want = loose::eval(&e, &loose, 1.0, 0.0, 0.015);
+        let want = loose::physical(&e, &loose, 1.0, 0.0, 0.015);
         assert!((f64::from(got.left) / want.fy - 1.0).abs() < 1e-3, "{got:?} {want:?}");
         // Without a loose calibration the brush runs on soil, at another force.
         assert!((f64::from(got.left) / f64::from(settle(&mut brush, &x, 600).left) - 1.0).abs() > 0.02);
