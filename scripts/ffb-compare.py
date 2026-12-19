@@ -222,6 +222,126 @@ def stage_metrics(path, sens, torque=None, percent=None):
     return out
 
 
+def bandpass(x, lo, hi, rate=RATE):
+    """x with only its lo-hi Hz content (zero phase, an FFT mask over the whole series)."""
+    spectrum = np.fft.rfft(x - np.nanmean(x))
+    f = np.fft.rfftfreq(len(x), 1 / rate)
+    spectrum[(f < lo) | (f >= hi)] = 0
+    return np.fft.irfft(spectrum, len(x))
+
+
+def r2(y, regressors):
+    """The share of y's variance a least-squares fit on the regressors (columns, no intercept) explains."""
+    if y.var() == 0:
+        return float("nan")
+    x = np.column_stack(regressors)
+    coef = np.linalg.lstsq(x, y, rcond=None)[0]
+    return float(1 - (y - x @ coef).var() / y.var())
+
+
+def clarity(d, lo=0.3, hi=10.0):
+    """How clear the force is on a stage drive (720 Hz columns in `d`: speed thr glat, the column torque `tau`, the
+    front axle's lateral force `fy` and load `fz`, the driven wheels' longitudinal forces `fxl` `fxr`, and for the
+    physical car the torque's parts `align lateral longitudinal load`), over lo-hi Hz above 8 m/s:
+    R2 of the torque on the axle's lateral force, on its utilisation (Fy / Fz), on both with the load; the parts'
+    shares of the torque's variance (cov(part, total) / var(total), they add up to 1) in all driving and in corners
+    (|g| > 0.3) on the throttle (> 0.3) and off it (< 0.05); the part's rms by band."""
+    d = {k: np.nan_to_num(v) for k, v in d.items()}  # the reference's csv has NaN rows where a wheel is off the ground
+    n = len(d["speed"])
+    moving = (d["speed"] > 8) & (np.arange(n) > 2000)
+    tq = bandpass(d["tau"], lo, hi)[moving]
+    fy = bandpass(d["fy"], lo, hi)[moving]
+    fz = bandpass(d["fz"], lo, hi)[moving]
+    util = bandpass(d["fy"] / np.maximum(d["fz"], 100.0), lo, hi)[moving]
+    out = {"rms": float(tq.std()), "r2_fy": r2(tq, [fy]), "r2_util": r2(tq, [util]), "r2_fy_fz": r2(tq, [fy, fz])}
+    if "align" in d:
+        parts = {k: bandpass(d[k], lo, hi)[moving] for k in ("align", "lateral", "longitudinal", "load")}
+        total = sum(parts.values())
+        glat, thr = np.abs(d["glat"][moving]), d["thr"][moving]
+        for name, m in (("all", glat >= 0), ("corner_on", (glat > 0.3) & (thr > 0.3)), ("corner_off", (glat > 0.3) & (thr < 0.05))):
+            v = total[m].var()
+            out[name] = {k: float(np.cov(p[m], total[m])[0, 1] / v) if v else float("nan") for k, p in parts.items()}
+            out[name]["rms"] = float(total[m].std())
+            out[name]["rms_long"] = float(parts["longitudinal"][m].std())
+            out[name]["n"] = int(m.sum())
+        out["bands"] = {
+            k: [float(np.sqrt(np.mean(bandpass(d[k], a, b)[moving] ** 2))) for a, b in ((0.3, 2), (2, 10), (10, 30), (30, 71))]
+            for k in parts
+        }
+        out["r2_long_dfx"] = r2(
+            parts["longitudinal"], [bandpass(d["fxl"] - d["fxr"], lo, hi)[moving], bandpass(d["fxl"] + d["fxr"], lo, hi)[moving]]
+        )
+    return out
+
+
+def stage_force(r):
+    """The line force's rms and its mean |force| in corners from the drive's torque column (`r[1]`, N m before the
+    curve) at the sensitivity percentage `r[3]` of S 115 (the Golf's `ForceFeedbackSensitivity_NGP`)."""
+    d = r[2]
+    f = line(r[1], 115.0, r[3])
+    moving = d["speed"] > 8
+    corner = moving & (np.abs(smooth(d["glat"], 0.25)) > 0.3)
+    return float(np.sqrt((f[moving] ** 2).mean())), float(np.abs(f[corner]).mean())
+
+
+def clarity_report(directory, ref, percent):
+    """`directory`: <car>-<stage>-physical.trace (autopilot with --trace-wheels at RERBR_DRIVE_HZ=720), and the reference
+    <ref>-<stage>-experimental.trace/.csv (--steer-breakdown) there too; `percent`: {car prefix: (gravel, tarmac)}
+    the line force's sensitivity percentages (the reference's: key `ref`)."""
+
+    def read(path):
+        with open(path) as f:
+            names = f.readline().lstrip("# ").split()
+        raw = np.genfromtxt(path, skip_header=1, comments=None)
+        return {h: raw[:, i] for i, h in enumerate(names) if i < raw.shape[1]}
+
+    rows = {}
+    for stage in ("504", "345"):
+        idx = 1 if stage == "504" else 0
+
+        def pc(car):
+            return next(v[idx] for k, v in percent.items() if car.startswith(k))
+
+        c = os.path.join(directory, f"{ref}-{stage}-experimental.csv")
+        if os.path.exists(c):
+            t = read(os.path.join(directory, f"{ref}-{stage}-experimental.trace"))
+            raw = np.genfromtxt(c, delimiter=",", names=True, skip_header=1)
+            n = min(len(t["speed"]), len(raw["levers"]))
+            d = {k: t[k][:n] for k in ("speed", "thr", "glat")}
+            d.update(tau=raw["levers"][:n], fy=raw["t0_fy"][:n] - raw["t1_fy"][:n], fz=raw["t0_fz"][:n] + raw["t1_fz"][:n],
+                     fxl=raw["t0_fx"][:n], fxr=-raw["t1_fx"][:n])  # NGP's right wheel is mirrored (fy and fx)
+            rows[(ref, stage)] = (clarity(d), d["tau"], d, pc(ref))
+        for f in sorted(glob.glob(os.path.join(directory, f"*-{stage}-physical.trace"))):
+            car = os.path.basename(f)[: -len(f"-{stage}-physical.trace")]
+            t = read(f)
+            d = {k: t[k] for k in ("speed", "thr", "glat", "align", "lateral", "longitudinal", "load")}
+            d.update(tau=t["align"] + t["lateral"] + t["longitudinal"] + t["load"], fy=t["fl_fy"] + t["fr_fy"],
+                     fz=t["fl_fz"] + t["fr_fz"], fxl=t["fl_fx"], fxr=t["fr_fx"])
+            rows[(car, stage)] = (clarity(d), t["ffb"], d, pc(car))
+    for stage in ("504", "345"):
+        cols = [k for k in rows if k[1] == stage]
+        print(f"\n### clarity, RSF {stage} (0.3-10 Hz, above 8 m/s)\n")
+        print("| metric | " + " | ".join(c[0] for c in cols) + " |")
+        print("|---|" + "---|" * len(cols))
+
+        def line_(name, fn):
+            print(f"| {name} | " + " | ".join(fn(rows[c]) for c in cols) + " |")
+
+        line_("sensitivity % of the line force", lambda r: f"{r[3]}")
+        line_("force rms / corner force (|g| > 0.3), line", lambda r: "{:.3f} / {:.3f}".format(*stage_force(r)))
+        line_("R2 torque on the front axle's Fy / Fy/Fz / Fy, Fz", lambda r: f"{r[0]['r2_fy']:.2f} / {r[0]['r2_util']:.2f} / {r[0]['r2_fy_fz']:.2f}")
+        for k in ("all", "corner_on", "corner_off"):
+            line_(f"parts' share of the variance, {k}: align / lateral / longitudinal / load",
+                  lambda r, k=k: "" if k not in r[0] else "{align:.2f} / {lateral:.2f} / {longitudinal:.2f} / {load:.2f}".format(**r[0][k]))
+            line_(f"torque rms, longitudinal part rms, {k} (N m)",
+                  lambda r, k=k: "" if k not in r[0] else "{rms:.2f}, {rms_long:.2f} (n {n})".format(**r[0][k]))
+        for part in ("longitudinal", "load"):
+            line_(f"{part} part rms in 0.3-2 / 2-10 / 10-30 / 30-71 Hz",
+                  lambda r, part=part: "" if "bands" not in r[0] else " / ".join(f"{b:.2f}" for b in r[0]["bands"][part]))
+        line_("R2 longitudinal part on the driven wheels' Fx (difference, sum)",
+              lambda r: "" if "r2_long_dfx" not in r[0] else f"{r[0]['r2_long_dfx']:.2f}")
+
+
 def lag_gen(x, ref, rate, max_ms=300):
     """The lag (ms, positive: x behind ref) and signed correlation at the largest-size correlation within ±max_ms."""
     reach = int(max_ms / 1000 * rate)
@@ -285,8 +405,13 @@ def main():
     p.add_argument("--surface", default="tarmac")
     p.add_argument("--plots")
     p.add_argument("--extra", help="with --stage: the folder of `--steer-breakdown` CSVs for the reference")
+    p.add_argument("--clarity", metavar="REF", help="with --stage: the clarity report (the reference's car name in OUT, e.g. VW_Gol)")
     p.add_argument("--percent", type=float, help="the sensitivity percentage of the line force (default: the user's per car)")
     a = p.parse_args()
+    if a.stage and a.clarity:
+        # the reference at the user's percentages for its car (the pack's), our Golf's own 280 / 140 / 280 (2026-12-19)
+        ref = next(v for k, v in USER_PERCENT.items() if k.startswith(a.clarity))
+        return clarity_report(a.out, a.clarity, {a.clarity: ref, "Golf": (280, 140, 280), "Fiesta": USER_PERCENT["Ford_Fiesta"]})
     if a.stage:
         return stage_report(a.out, {k: float(v) for k, v in (x.split("=") for x in a.sens.split(","))}, a.extra)
     files = glob.glob(os.path.join(a.out, "ffb", f"*-{a.surface}-*.csv"))
