@@ -30,7 +30,7 @@ fn half(bits: u16) -> f32 {
 }
 
 /// The aerial table (`AERIAL_SIZE` cubed, Rgba16Float) read back.
-fn read_aerial(gpu: &crate::renderer::Gpu, sky: &SkyLight) -> Vec<[f32; 4]> {
+fn read_aerial(gpu: &crate::renderer::Gpu, table: &wgpu::TextureView) -> Vec<[f32; 4]> {
     let n = AERIAL_SIZE;
     let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("aerial readback"),
@@ -40,7 +40,7 @@ fn read_aerial(gpu: &crate::renderer::Gpu, sky: &SkyLight) -> Vec<[f32; 4]> {
     });
     let mut encoder = gpu.device.create_command_encoder(&Default::default());
     encoder.copy_texture_to_buffer(
-        sky.aerial.texture().as_image_copy(),
+        table.texture().as_image_copy(),
         wgpu::TexelCopyBufferInfo {
             buffer: &buffer,
             layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(256), rows_per_image: Some(n) },
@@ -106,7 +106,7 @@ fn air_fit_probe() {
                 let mut encoder = gpu.device.create_command_encoder(&Default::default());
                 sky.update(&gpu.queue, &mut encoder, &uniform);
                 gpu.queue.submit([encoder.finish()]);
-                let table = read_aerial(&gpu, &sky);
+                let table = read_aerial(&gpu, &sky.aerial);
                 for (side, u) in [("sun", 0.0), ("anti", 1.0)] {
                     for d in DISTANCES {
                         let w = (d * 0.001 / AERIAL_REACH).clamp(0.0, 1.0).sqrt();
@@ -159,7 +159,7 @@ fn volume_seam_probe() {
             let mut encoder = gpu.device.create_command_encoder(&Default::default());
             sky.update(&gpu.queue, &mut encoder, &uniform);
             gpu.queue.submit([encoder.finish()]);
-            let table = read_aerial(&gpu, &sky);
+            let table = read_aerial(&gpu, &sky.aerial);
             let [e, h] = air_extinction(&atmosphere);
             let altitude = e[3];
             let sigma = (0..3).map(|k| e[k] * (-altitude / h[k]).exp()).sum::<f32>() * 1e-3;
@@ -305,5 +305,39 @@ fn diffuse_fog_sees_the_overcast_sky_and_ground() {
         let ratio = luma(day.mean_radiance) * share / luma(day.sky);
         // Nine harmonics approximate the upward cosine integral at the horizon.
         assert!((ratio - expected).abs() < 0.01, "{ratio} vs {expected}");
+    }
+}
+
+/// A low sun ahead of the car on Bois de Bie. The two tables partition the light only.
+/// In overcast weather the entire path is diffuse, even in the open.
+#[test]
+#[ignore = "needs a GPU"]
+fn aerial_shade_keeps_indirect_light_and_extinction() {
+    let gpu = crate::renderer::request_gpu(&crate::renderer::instance(), None).expect("a GPU");
+    let sky = SkyLight::new(&gpu.device);
+    let angle = 12.1f32.to_radians();
+    for clouds in [Clouds::Clear, Clouds::Heavy] {
+        let atmosphere = Atmosphere {
+            sun_direction: -Vec3::new(angle.cos(), angle.sin(), 0.0),
+            clouds: Some(clouds),
+            ..Atmosphere::of_words("519M_crisp_clear")
+        };
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        sky.update(&gpu.queue, &mut encoder, &sky_uniform(&atmosphere).unwrap());
+        gpu.queue.submit([encoder.finish()]);
+        let full = read_aerial(&gpu, &sky.aerial);
+        let shade = read_aerial(&gpu, &sky.aerial_shade);
+        for (lit, dark) in full.iter().zip(&shade) {
+            assert_eq!(lit[3], dark[3]);
+            assert!((0..3).all(|c| dark[c] >= 0.0 && dark[c] <= lit[c] + 1e-5), "{lit:?} {dark:?}");
+        }
+        if clouds == Clouds::Heavy {
+            assert_eq!(full, shade);
+        } else {
+            let at = [0.0, 0.5, (0.05 / AERIAL_REACH).sqrt()];
+            let indirect = luma(sample(&shade, at));
+            let total = luma(sample(&full, at));
+            assert!(indirect > 0.0 && indirect < total, "{indirect} of {total}");
+        }
     }
 }

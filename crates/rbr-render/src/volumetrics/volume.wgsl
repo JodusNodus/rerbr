@@ -174,10 +174,18 @@ const AERIAL_MIN: f32 = 50.0;
 // The clear air's haze colour (linear) along `dir` at `distance` metres (`sky_aerial` in `sky_lut.wgsl`): the light
 // the analytic height fog mixes under a clear sky (`fogged` lights the mist with the aerial haze's colour there, the
 // sky's table only under a fog volume).
-fn haze_aerial(dir: vec3<f32>, distance: f32) -> vec3<f32> {
+fn haze_aerial(dir: vec3<f32>, distance: f32, shadow: f32) -> vec3<f32> {
     let w = sqrt(clamp(distance * 0.001 / AERIAL_REACH, 0.0, 1.0));
-    let a = textureSampleLevel(sky_aerial_table, linear_sampler, vec3<f32>(table_uv(dir), w), 0.0);
-    return a.rgb / max(1.0 - a.a, 1e-3);
+    let uvw = vec3<f32>(table_uv(dir), w);
+    let a = textureSampleLevel(sky_aerial_table, linear_sampler, uvw, 0.0);
+    // Both paths have the same extinction. Only the single scattering of direct sunlight
+    // disappears behind an occluder. Multiple scattering and moonlight still light the air.
+    var light = a.rgb;
+    if (shadow > 0.0) {
+        let shade = textureSampleLevel(sky_aerial_shade, linear_sampler, uvw, 0.0);
+        light = mix(light, shade.rgb, shadow);
+    }
+    return light / max(1.0 - a.a, 1e-3);
 }
 
 // Henyey-Greenstein's phase at `mu` (the cosine of the scattering angle) with asymmetry `g`.
@@ -318,6 +326,7 @@ fn lamp_light(world: vec3<f32>, ray: vec3<f32>, air: f32, extinction: f32) -> ve
 // of the fitted uniform (`v.haze`, kept where the tables hold no day sky).
 @group(0) @binding(9) var sky_shown_table: texture_2d<f32>;
 @group(0) @binding(10) var sky_aerial_table: texture_3d<f32>;
+@group(0) @binding(11) var sky_aerial_shade: texture_3d<f32>;
 
 // Lights one froxel: the height fog's medium and the dust in it, by the sun through its shadows, the sky's ambient
 // and the lamps, blended with the reprojected history against the jittered slices' banding.
@@ -355,7 +364,12 @@ fn cs_light(@builtin(global_invocation_id) id: vec3<u32>) {
     // mist's share while the lobe scatters the whole horizon's light. The dust's scatter rides its extinction, as its transmittance does: raw
     // density is not per metre.
     let lobe = v.sun.w * seen * SUN_SHARE * sun_phase;
-    let base = select(haze_table(ray), haze_aerial(ray, max(depth, AERIAL_MIN)), v.mist_sky < 0.99);
+    var base: vec3<f32>;
+    if (v.mist_sky < 0.99) {
+        base = haze_aerial(ray, max(depth, AERIAL_MIN), v.sun.w * (1.0 - seen));
+    } else {
+        base = haze_table(ray);
+    }
     // The shares were set on the display colour (`display_gain` in `shader.wgsl`): the mist keeps the colour it showed.
     let share = mix(1.0, v.mist_sky, mist);
     var table_sky = base * pow(share + lobe, 2.2);

@@ -626,8 +626,7 @@ impl Renderer {
             enhance.detail == Detail::Low,
             &sun_view,
             cloud_volume.shadow_map(),
-            &skylight.sky_view,
-            &skylight.aerial,
+            &skylight,
         );
         volumetrics.bind(&device, depth_size);
         let post = Post::new(
