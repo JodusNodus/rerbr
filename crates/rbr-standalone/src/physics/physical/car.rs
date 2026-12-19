@@ -318,12 +318,15 @@ impl Physical {
                 self.apply_damage_effects();
             }
         }
-        // After the body's step, as NGP's `step_car` raycasts into the walls after the solid's: the wall's clamp acts
-        // on the centre of gravity.
-        let (pose, body) = (self.pose(), self.car.body());
-        self.walls.lane(&pose, &body.shape, self.car.body_hull(), world);
+        // After the body's step, as NGP's `step_car` raycasts into the walls after the solid's. The shape and hull
+        // are local to the body origin, so the latch's spokes take the car at its origin (`car.pose()`); the wall is
+        // queried and clamped at the whole car's centre of gravity (`pose`, as the game reads the car); and the
+        // impulse is applied at the sprung centre of gravity (`collision_body().cg`, the point our body turns
+        // about), so the clamp adds no torque.
+        let (origin, pose, body) = (self.car.pose(), self.pose(), self.car.collision_body());
+        self.walls.lane(&origin, &body.shape, self.car.body_hull(), world);
         if let Some(impulse) = self.walls.step(dt, &pose, body.mass, world) {
-            self.car.apply_impulse(pose.position, impulse);
+            self.car.apply_impulse(origin.to_world(body.cg), impulse);
         }
         self.hint = self.line.progress(self.pose().position, self.hint);
     }
@@ -443,3 +446,133 @@ impl Physical {
 /// starter spins the dead engine to cranking speed in about 25 ms, shorter than a live frame can be (a picture reads
 /// the word once), so the word would be missed.
 const STARTER_WORD_HOLD: f32 = 0.1;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rbr_car_spec::car::Car as SpecCar;
+    use rbr_physics::engine_driveline::drive_line::DriveLinePoint;
+    use rbr_physics::stage::typed::LineEntry;
+    use rerbr_car_contract::{BrakeWallHit, CarPhysics, GroundHit, SurfaceRead, WorldQuery};
+    use std::cell::Cell;
+
+    /// The committed Golf spec (`data/cars/vw-golf-ii-gti-16v-gra`): built on our car, its unsprung hubs stand
+    /// off its centre of gravity, so its sprung and whole centres differ.
+    fn golf() -> SpecCar {
+        let path =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/cars/vw-golf-ii-gti-16v-gra/car.json");
+        SpecCar::read(&path).expect("the Golf spec reads")
+    }
+
+    /// The flat plane with (or without) a brake wall, recording the wall query and the spokes' centre.
+    struct WallPlane {
+        wall: Option<BrakeWallHit>,
+        queried: Cell<Option<[f32; 2]>>,
+        spokes_from: Cell<Option<[f32; 3]>>,
+    }
+
+    impl WallPlane {
+        fn new(wall: Option<BrakeWallHit>) -> WallPlane {
+            WallPlane { wall, queried: Cell::new(None), spokes_from: Cell::new(None) }
+        }
+    }
+
+    impl WorldQuery for WallPlane {
+        fn ground(&self, from: [f32; 3], dir: [f32; 3], len: f32) -> Option<GroundHit> {
+            rerbr_car_physics::support::FlatPlane.ground(from, dir, len)
+        }
+        fn surface(&self, tag: u32) -> SurfaceRead {
+            rerbr_car_physics::support::FlatPlane.surface(tag)
+        }
+        fn brake_wall(&self, at: [f32; 2]) -> Option<BrakeWallHit> {
+            self.queried.set(Some(at));
+            self.wall
+        }
+        fn brake_wall_crossed(&self, from: [f32; 3], _ends: &[[f32; 3]]) -> bool {
+            self.spokes_from.set(Some(from));
+            false
+        }
+    }
+
+    /// A straight three-point drive line along world x, enough for the progress search.
+    fn drive_line() -> DriveLine {
+        let point = |x: f32| DriveLinePoint {
+            position: rbr_physics::math::vec::Vec4 { x, y: 0.0, z: 0.0, w: 0.0 },
+            tangent: rbr_physics::math::vec::Vec4 { x: 1.0, y: 0.0, z: 0.0, w: 0.0 },
+            distance: x,
+            tag: 0,
+        };
+        DriveLine {
+            entries: [0.0, 10.0, 20.0].into_iter().map(|x| LineEntry { point: point(x), spare: [0; 2] }).collect(),
+            count: 3,
+        }
+    }
+
+    fn physical(spec: &SpecCar, start: CarPose) -> Physical {
+        let car = rerbr_car_physics::build(spec).expect("the Golf builds");
+        Physical::new(car, spec, drive_line(), start, None)
+    }
+
+    /// The wall's clamp on the physical car: queried at the whole car's centre of gravity, its spokes from the
+    /// body origin, and its impulse applied at the sprung centre, so the whole centre's velocity into the wall
+    /// is taken out and no torque is added (the twin without the wall steps identically otherwise).
+    #[test]
+    fn the_wall_impulse_clamps_the_whole_centre_without_torque() {
+        let spec = golf();
+        let probe = rerbr_car_physics::build(&spec).expect("the Golf builds");
+        let (whole, sprung) = (probe.body().cg, probe.collision_body().cg);
+        assert!(
+            whole.iter().zip(sprung).any(|(w, s)| (w - s).abs() > 0.01),
+            "precondition: sprung {sprung:?} must differ from whole {whole:?}"
+        );
+        let start = CarPose {
+            position: [10.0, 0.0, probe.origin_height_at_init()],
+            orientation: [0.0, 0.0, 0.0, 1.0],
+            velocity: [-10.0, 0.0, 0.0],
+        };
+        drop(probe);
+        let mut walled = physical(&spec, start);
+        let mut plain = physical(&spec, start);
+        let hit = BrakeWallHit {
+            normal: [1.0, 0.0],
+            perpendicular: 0.05,
+            penetration: 0.8,
+            counts: true,
+            emits: false,
+            crossed: false,
+            clamp_limit: 0.05,
+            clamp_scale: 0.5,
+        };
+        let mut wall_world = WallPlane::new(Some(hit));
+        let mut flat_world = WallPlane::new(None);
+        walled.step(STEP, CarControl::default(), &mut wall_world);
+        plain.step(STEP, CarControl::default(), &mut flat_world);
+
+        // The wall query uses the whole car's centre of gravity. The spokes start at the box centre
+        // transformed from the body origin, which is 1.54 m from the whole centre along y.
+        let (cg, origin) = (walled.pose(), walled.car.pose());
+        assert!((cg.position[1] - origin.position[1]).abs() > 0.5, "precondition: the centres differ");
+        let queried = wall_world.queried.get().expect("the wall was queried");
+        assert!(
+            (queried[0] - cg.position[0]).abs() < 1e-4 && (queried[1] - cg.position[1]).abs() < 1e-4,
+            "{queried:?} against the whole centre {:?}",
+            cg.position
+        );
+        let from = wall_world.spokes_from.get().expect("the spokes were cast");
+        let spokes_at = origin.to_world(walled.car.collision_body().shape.centre);
+        assert!(
+            from.iter().zip(spokes_at).all(|(a, b)| (a - b).abs() < 1e-4),
+            "{from:?} against the origin pose's shape centre {spokes_at:?}"
+        );
+
+        // The clamp took the whole centre's velocity into the wall out; the twin without the wall kept it.
+        assert!(walled.walls().last.acted, "the wall acted");
+        assert!(plain.pose().velocity[0] < -5.0, "plain vx {}", plain.pose().velocity[0]);
+        assert!(walled.pose().velocity[0].abs() < 0.05, "walled vx {}", walled.pose().velocity[0]);
+
+        // And it added no torque: the angular velocities match the twin's, where applying at the whole centre
+        // (standing off the sprung one by a few centimetres) would also rotate the car.
+        let (aw, ap) = (walled.car.body().angular_velocity, plain.car.body().angular_velocity);
+        assert!(aw.iter().zip(ap).all(|(a, b)| (a - b).abs() < 5e-3), "{aw:?} against {ap:?}");
+    }
+}
