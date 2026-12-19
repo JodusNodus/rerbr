@@ -48,13 +48,24 @@ pub fn build(race: &crate::boot::Race, chosen: &RaceCar, engine: &str) -> Result
         (None, Some(root)) => rbr_ngp_car::player::with_player_setup(&chosen.spec, race.surface, root),
         (None, None) => {
             let prepared = crate::car_tests::catalogue_tyres(&chosen.spec, race.tyre, race.surface, None)?;
-            return build_physical_car(&chosen.spec, &prepared, engine, race.surface, None);
+            return build_physical_car(&chosen.spec, &prepared, engine, race.surface, None).map(on_the_road);
         }
     }
     .map_err(|e| format!("--setup: {e}"))?;
     let prepared =
         crate::car_tests::catalogue_tyres(&spec, race.tyre, race.surface, Some(rbr_ngp_car::player::PLAYER))?;
-    build_physical_car(&spec, &prepared, engine, race.surface, Some(rbr_ngp_car::player::PLAYER))
+    build_physical_car(&spec, &prepared, engine, race.surface, Some(rbr_ngp_car::player::PLAYER)).map(on_the_road)
+}
+
+/// The road's roughness as a multiple of its surface class's ISO 8608 amplitude: the class's own (G: the class table's
+/// values are inferred, `rerbr_car_contract::road`).
+const ROAD_ROUGHNESS: f32 = 1.0;
+
+/// The road's roughness the stage's ground carries for a car that drives it: its ISO 8608 class's, whole
+/// (`rerbr_car_contract::road`). The pads and the closeness tests build without (a flat ground).
+fn on_the_road(mut car: rerbr_car_physics::Car) -> rerbr_car_physics::Car {
+    car.set_road_roughness(ROAD_ROUGHNESS);
+    car
 }
 
 /// What [`fit_body_hull`] set: the hull's vertex count, the offset from the model's body frame to ours, and the hull's

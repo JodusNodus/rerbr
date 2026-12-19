@@ -42,6 +42,32 @@ const FALL_STEPS: u32 = 300;
 const TRACE_HEADER: &str =
     "# step time speed thr brk gear engine x y z off str locked wfl wfr wrl wrr ffb glong glat since yaw beta\n";
 
+/// The research trace's front wheel columns (`RERBR_TRACE_WHEELS`).
+const WHEEL_HEADER: &str = " fl_fz fl_fy fl_fx fl_sy fl_mz fl_travel fr_fz fr_fy fr_fx fr_sy fr_mz fr_travel \
+     align lateral longitudinal load fl_gz fl_nx fl_ny fr_gz fr_nx fr_ny\n";
+
+/// The front wheels' columns after the step: load, lateral and longitudinal force, lateral slip, aligning moment,
+/// strut travel; then the column torque's parts summed over the two wheels.
+fn front_wheels(car: &Physical) -> String {
+    let wheels = car.car.wheels();
+    let mut line = String::new();
+    for w in &wheels[..2] {
+        let _ = write!(
+            line,
+            " {:.1} {:.1} {:.1} {:.5} {:.3} {:.5}",
+            w.load, w.lateral_force, w.longitudinal_force, w.lateral_slip, w.aligning_moment, w.pose.strut_travel
+        );
+    }
+    let parts = car.car.steer_parts();
+    for (left, right) in parts[0].iter().zip(&parts[1]) {
+        let _ = write!(line, " {:.3}", left + right);
+    }
+    for g in &car.car.ground_reads()[..2] {
+        let _ = write!(line, " {:.5} {:.5} {:.5}", g[2], g[3], g[4]);
+    }
+    line
+}
+
 /// Our physical car behind [`SenseCar`]: the shared adapter ([`Physical`]), stepped by the loop between senses.
 pub type PhysicalCar = Physical;
 
@@ -105,13 +131,17 @@ pub fn drive_physical(
     stop_distance: Option<f32>,
 ) -> PhysicalDrove {
     let top = top.unwrap_or(TOP_SPEED);
+    // Research (force feedback detail): `RERBR_DRIVE_HZ` steps the car at that rate (the live clock's 720), and
+    // `RERBR_TRACE_WHEELS` adds the front wheels' columns to the trace.
+    let step_s = std::env::var("RERBR_DRIVE_HZ").ok().and_then(|v| v.parse::<f32>().ok()).map_or(STEP, |hz| 1.0 / hz);
+    let trace_wheels = std::env::var_os("RERBR_TRACE_WHEELS").is_some();
     // The autopilot drives with the clutch help, the game's default (`DriverAids::default`) and what it drives NGP's
     // car with: it works the clutch only in its launch law and has no restart for a stalled engine (its NGP stall
     // logic is off for this car), which a car with a stall rule needs once the engine dies in gear.
     car.set_aids(aids::Settings { clutch_help: true, auto_gears: false });
     let (line, line_values) = stage.line();
     let mut driver = Driver::new(line, line_values.to_vec(), top, None)
-        .with_step(STEP)
+        .with_step(step_s)
         .with_flat_out(flat_out)
         .with_obstacles(&stage.obstacles);
     if let Some(plan) = plan {
@@ -135,6 +165,10 @@ pub fn drive_physical(
     let mut world = StageWorld::new(live.runner());
     let mut samples: Vec<StageSample> = Vec::new();
     let mut trace = String::from(TRACE_HEADER);
+    if trace_wheels {
+        trace.pop();
+        trace.push_str(WHEEL_HEADER);
+    }
     let mut before: Option<[f32; 3]> = None;
     let mut prev_q = QuantizedControl::default();
     let mut end = format!("the step limit ({steps})");
@@ -161,7 +195,7 @@ pub fn drive_physical(
     for k in 0..steps {
         done = k + 1;
         let sense = car.sense();
-        let elapsed = k as f32 * STEP;
+        let elapsed = k as f32 * step_s;
         let pose = sense.pose;
         if !pose.position.iter().chain(pose.velocity.iter()).chain(pose.orientation.iter()).all(|v| v.is_finite()) {
             end = format!("a non-finite pose at step {k}");
@@ -171,7 +205,7 @@ pub fn drive_physical(
         let off_pt = sub(pose.position, point(driver.track, sense.parameter));
         let off = off_pt[0].hypot(off_pt[1]);
         samples.push(StageSample { step: k, t: elapsed - COUNTDOWN, dist: at_dist, speed: pose.speed(), off });
-        let (glong, glat) = before.map_or((0.0, 0.0), |v| specific_force(&pose, v, STEP));
+        let (glong, glat) = before.map_or((0.0, 0.0), |v| specific_force(&pose, v, step_s));
         before = Some(pose.velocity);
         let (yaw, beta) = yaw_and_sideslip(&pose);
         let _ = writeln!(
@@ -194,6 +228,11 @@ pub fn drive_physical(
             car.wheel_torque(),
             yaw,
         );
+        if trace_wheels {
+            trace.pop();
+            trace.push_str(&front_wheels(&car));
+            trace.push('\n');
+        }
         if let Some(limit) = stop_distance {
             if at_dist >= limit {
                 end = format!("the stop distance ({limit} m)");
@@ -277,7 +316,7 @@ pub fn drive_physical(
             driver.control(k + 1, &sense, finished)
         };
         prev_q = q;
-        car.step(STEP, control_of(&q), &mut world);
+        car.step(step_s, control_of(&q), &mut world);
         let touch = car.contacts();
         if touch.count > 0 {
             contact_steps += 1;
