@@ -153,6 +153,14 @@ fn cabin_day_lit(colour: vec3<f32>, v: VertexOut, n: vec3<f32>, view: vec3<f32>,
     let ndl = cabin_sun(v, n, shadowed, under_cloud, outside);
     let sun = frame.day_sun.rgb * frame.cabin_seen.w;
     var around = cabin_irradiance(v, n, ndl, shadowed, under_cloud, outside) - sun * ndl;
+    // Analogue instruments without RBRHUD face circles share an atlas
+    // with unlit parts. Use the same mask as backlit() to return some
+    // diffuse skylight from the printing alone, before the glass reflection.
+    if (mode.glow.x != 0.0 && mode.glow.z == 0.0 && v.specular.y < CABIN_GAUGE) {
+        let mask = textureSampleLevel(glow_texture, texture_sampler, v.uv0, 0.0);
+        let ink = clamp(max(mask.r, max(mask.g, mask.b)), 0.0, 1.0);
+        around += frame.day_sky.rgb * (0.10 * ink);
+    }
     around = mix(around, vec3<f32>(dot(around, vec3<f32>(0.2126, 0.7152, 0.0722))), CABIN_NEUTRAL);
     let gamma = select(CABIN_GAMMA, 2.2, v.specular.y >= CABIN_GAUGE);
     var albedo = min(pow(colour * CAR_ALBEDO, vec3<f32>(gamma)), vec3<f32>(ALBEDO_MOST));
@@ -253,6 +261,22 @@ fn cabin_sun(v: VertexOut, n: vec3<f32>, shadowed: f32, under_cloud: f32, outsid
     return max(dot(n, to_sun), 0.0) * (1.0 - shadowed) * stage * (1.0 - CLOUD_CAR_SHADE * under_cloud);
 }
 
+// The bake already counts the cosine of the mesh normal. Only add the change
+// in that cosine from the normal map, about the mean direction out through the
+// glass. The sky wraps around the face, so keep half a hemisphere of fill at
+// grazing angles. A zero direction or an unperturbed normal leaves the bake alone.
+fn cabin_relief(v: VertexOut, n: vec3<f32>, seen: vec3<f32>) -> f32 {
+    if (!bump_draw() || finish_carbon()) {
+        return 1.0;
+    }
+    let dir = seen / max(length(seen), 1e-4);
+    let face = v.normal / max(length(v.normal), 1e-4);
+    let oriented = select(-face, face, dot(face, n) >= 0.0);
+    let cosine = dot(oriented, dir);
+    let change = dot(n, dir) - cosine;
+    return clamp(1.0 + change / (0.5 + max(cosine, 0.0)), 0.5, 1.5);
+}
+
 // The cabin's irradiance (pre-albedo light) `cabin_day_lit` shades with: the window light, the bounce baked per vertex
 // (`cabin_bounce`: what this vertex's rays meet gives it back, the near faces' shade in it), the contact shading per
 // pixel on the window light and half on the bounce, plus the sun past the glass, the headlights' bounce and the paint's
@@ -263,10 +287,13 @@ fn cabin_irradiance(v: VertexOut, n: vec3<f32>, ndl: f32, shadowed: f32, under_c
     let cloud = 1.0 - CLOUD_CAR_SHADE * under_cloud;
     let shade = v.bounce_sun;
     let cells = car_cells();
-    let window = sky * cabin_window(cabin_seen(v), sky, IBL_TINT, CABIN_DAY_RANGE, cells) * shade.x;
+    let seen = cabin_seen(v);
+    let window = sky * cabin_window(seen, sky, IBL_TINT, CABIN_DAY_RANGE, cells) * shade.x * cabin_relief(v, n, seen);
     let sky_through = frame.day_sky.rgb * CABIN_SKY_THROUGH;
     let sun_through = frame.day_sun.rgb * frame.cabin_seen.w;
-    let contact = cabin_contact();
+    // Near occluders behind the visible surface are missing from the depth
+    // buffer. Use the stronger occlusion so visible edges do not get two shadows.
+    let contact = min(cabin_contact(), 1.0 - 0.52 * clamp(v.sky.z, 0.0, 1.0));
     let luma = dot(v.bounce_sky, vec3<f32>(0.2126, 0.7152, 0.0722));
     let hue = select(vec3<f32>(1.0), v.bounce_sky / max(luma, 1e-6), luma > 1e-6);
     let seen_out = textureLoad(cabin_lights, vec2<i32>(1, 0), 0).rgb;

@@ -2506,6 +2506,14 @@ plain grey with the sky's sheen (DiRT's `Matt`, Fresnel 0.2 to 1 at grazing); th
 metal 0.2 to 0.3), its painted cage and the carbon mirror the sky; the 306's dash and wheel are clean of blotches; by
 night the 306's metal spoke mirrors the headlit fog (it was black).
 
+Cockpit window light (2026-12-19, `cabin.wgsl`): the normal map now changes diffuse window light by the
+difference between the mapped and mesh normals' cosines to the mean window direction. The bake supplies the
+mesh cosine already. The stronger of screen contact and 52 % of the 30 cm near occlusion shades window light,
+half as much on the bounce. This keeps shade under lips when the occluder is off screen. The contact and near
+debug views still show each input separately. Analogue printing without a marked HUD circle picks up 10 % of
+the skylight through its backlight mask. Using the brightest texels of the whole atlas instead flattened the
+wheel stripe, horn and switch caps on the Golf. Night emission is unchanged.
+
 Cabin materials (2026-12-19, `cabin_day_lit` and `finish_mirror`): plain and flock infer roughness from the Phong
 exponent and vary the reflection mip with the gloss texel. The baked window direction and visible sky share shape
 a broad highlight on satin surfaces and grazing sheen on fibres, even without an environment map. Smooth lacquer
