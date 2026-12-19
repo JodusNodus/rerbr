@@ -162,7 +162,7 @@ pub struct Live {
     /// What a step of the frames' counters is (CLK1; 1.02's from a process that sends none). Parse the frames with it
     /// (`Drive::parse_with`).
     pub clock: StepClock,
-    /// Each tyre's `HubOffset` (HUB1; 0 from a process that sends none), which places the wheels (`Live::parse`).
+    /// Each tyre's `HubOffset` (HUB1; 0 from a process that sends none), for the tyre centres that place the body.
     hub_offsets: [f32; WHEELS],
     /// The car's lamps of the last frame that came back (PEV1's lights event), if the process sends them.
     pub lamps: Option<crate::lights::Lamps>,
