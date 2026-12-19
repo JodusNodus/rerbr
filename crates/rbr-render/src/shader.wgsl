@@ -3337,12 +3337,7 @@ fn fogged(colour: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
     if (volume) {
         let d = max(distance(world, frame.eye.xyz), 1e-3);
         let dir = (world - frame.eye.xyz) / d;
-        // The volume holds the near part: the whole-fog case keeps only the far part, the cover past the range over
-        // the transmittance to it, as `height_fog_cover_beyond`.
-        let cover = clamp(height_fog_cover_at(world.y, d), 0.0, 1.0 - 1e-4);
-        let near = clamp(height_fog_cover_at(frame.eye.y + dir.y * VOLUME_FAR, VOLUME_FAR), 0.0, 1.0 - 1e-4);
-        let beyond = select(1.0 - (1.0 - cover) / (1.0 - near), 0.0, d <= VOLUME_FAR);
-        return mix(colour, height_fog_light(dir, haze_colour(dir)), beyond);
+        return height_mist(colour, dir, d, haze_colour(dir));
     }
     // The physically based sky's haze is the section's own (`skylight::FOG_COVER`), so it replaces the linear fog. A
     // clear sky's haze takes the backdrop nearer than it lies (`sky_share`); fog takes it where it lies, so that it

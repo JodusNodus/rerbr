@@ -1,16 +1,16 @@
 //! Engine, clutch, gearbox and wheel spins: the engine through `rbr-engine`'s `Model` (the car's data - curve,
 //! inertia, idle, limit, braking, inlet and shift cut - built into [`rbr_engine::Params`] from the core in
 //! [`Driveline::build`]; the model itself is the library's, `curve` by default), a stick-slip friction
-//! clutch (Karnopp band, capacity from the pedal through a bite-point curve; see `clutch`), the
+//! clutch (capacity from the pedal through the bite curve), the
 //! gear ratios and final drive, the differentials by kind (the
 //! core's `DiffKind`: open locks nothing; locked is rigid; a torque-biasing diff is a slipping clutch of
 //! its power or coast share of half the carrier torque, at least its preload; viscous locks in proportion
 //! to its speed difference; a mapped diff locks up to its scale torque times the largest of its
 //! throttle, brake and speed map values at the current pedals and speed), and brakes from the core's
-//! per-wheel maximum torque. The locking kinds couple their outputs: after the step's drive, tyre and
-//! brake torques give each wheel a predicted spin, the coupling moves
-//! torque from the faster output to the slower, limited to the impulse that would equalise the two speeds
-//! that step (so a lock is rigid that step, never a stiff spring worn at 7 ms). Gear shifts are the
+//! per-wheel maximum torque. The clutch, differentials and brakes are solved
+//! together in angular impulses (`state/solve.rs`). A lock brings its two outputs to the same speed
+//! within its torque limit, with both brakes available to hold a locked axle.
+//! Gear shifts are the
 //! control's flags, timed by the core's shift times with the documented defaults where the core lacks them,
 //! and phased: through the latency (the request not yet at the actuator) the old gear drives on; the
 //! torque cut (zero throttle and `shift_cut` to the engine model) runs only while the gear is out
@@ -135,6 +135,34 @@ const SUBSETS: [&[usize]; 16] = [
     &[1, 2, 3],
     &[0, 1, 2, 3],
 ];
+
+#[derive(Clone, Copy)]
+struct DrivePath {
+    mask: usize,
+    capacity: f64,
+    rear: f64,
+}
+
+/// Carrier speed and drive impulse use the same weights (virtual work).
+fn axle_weights(mask: usize) -> [f64; 2] {
+    match mask & 3 {
+        1 => [1.0, 0.0],
+        2 => [0.0, 1.0],
+        3 => [0.5; 2],
+        _ => [0.0; 2],
+    }
+}
+
+impl DrivePath {
+    fn speed(self, w: [f64; 4]) -> f64 {
+        if self.capacity == 0.0 {
+            return 0.0;
+        }
+        let [a, b] = axle_weights(self.mask);
+        let [c, d] = axle_weights(self.mask >> 2);
+        (1.0 - self.rear) * (a * w[0] + b * w[1]) + self.rear * (c * w[2] + d * w[3])
+    }
+}
 
 impl Driveline {
     pub fn build(spec: &SpecCar) -> Result<Driveline, String> {
@@ -352,6 +380,27 @@ impl Driveline {
         SUBSETS[self.live_mask()]
     }
 
+    /// The available fraction of drive and its distribution among connected wheels.
+    /// A broken shaft on a locked axle leaves its partner the axle's whole share.
+    /// Losing an axle reduces capacity without changing the speed ratio of the survivor.
+    fn path(&self) -> DrivePath {
+        let mask = self.live_mask();
+        let split = match self.layout {
+            Layout::Fwd => 0.0,
+            Layout::Rwd => 1.0,
+            Layout::Awd => f64::from(self.rear_split),
+        };
+        let front = if mask & 3 != 0 { 1.0 - split } else { 0.0 };
+        let rear = if mask & 12 != 0 { split } else { 0.0 };
+        let capacity = front + rear;
+        DrivePath { mask, capacity, rear: if capacity > 0.0 { rear / capacity } else { 0.0 } }
+    }
+
+    /// The gearbox output speed the clutch, shift blip and driver aids share, rad/s.
+    pub(crate) fn shaft_speed(&self, spins: &[f32; 4]) -> f32 {
+        self.path().speed(spins.map(f64::from)) as f32
+    }
+
     /// The signed total ratio (gear × final drive) of `gear` (negative reverse).
     pub fn ratio(&self, gear: i32) -> f32 {
         if gear > 0 {
@@ -395,5 +444,47 @@ mod tests {
         assert!((eff(Layout::Awd, 0.80, Ngp) - 0.80).abs() < 1e-6, "a larger file loss stays");
         assert!((eff(Layout::Fwd, 0.90, Ngp) - 0.90).abs() < 1e-6, "two-wheel drive keeps the file's");
         assert!((eff(Layout::Awd, 0.88, Ac) - 0.88).abs() < 1e-6, "another source's stays");
+    }
+
+    fn awd(rear_split: f32) -> Driveline {
+        let mut d = Driveline::build(&spec_with(Layout::Awd, 0.9, rbr_car_spec::car::Source::Ac)).unwrap();
+        d.rear_split = rear_split;
+        d
+    }
+
+    #[test]
+    fn shaft_speed_is_the_torque_share_weighted_wheel_speed() {
+        // Rear split 0.7: the front wheels carry 0.15 of the torque each, the rear 0.35 each, so
+        // the shaft speed follows the rear wheels more than the plain mean (25) does.
+        let d = awd(0.7);
+        let near = |got: f32, want: f32| assert!((got - want).abs() < 1e-4, "{got} vs {want}");
+        near(d.shaft_speed(&[10.0, 20.0, 30.0, 40.0]), 29.0);
+        near(d.shaft_speed(&[40.0, 40.0, 0.0, 0.0]), 12.0);
+        // A uniform spin is the shaft speed whatever the split.
+        near(awd(0.7).shaft_speed(&[12.0; 4]), 12.0);
+        near(awd(0.2).shaft_speed(&[12.0; 4]), 12.0);
+        // Two-wheel drive: the undriven wheels carry no weight.
+        let fwd = Driveline::build(&spec_with(Layout::Fwd, 0.9, rbr_car_spec::car::Source::Ac)).unwrap();
+        near(fwd.shaft_speed(&[10.0, 20.0, 99.0, 99.0]), 15.0);
+    }
+
+    #[test]
+    fn shaft_speed_ignores_a_disconnected_axle() {
+        // Front-left driveshaft gone, front diff open: the whole front axle carries no drive, so
+        // the shaft speed is the rear wheels' mean, renormalized over their shares alone.
+        let mut d = awd(0.7);
+        d.fx.shaft_gone[0] = true;
+        let near = |got: f32, want: f32| assert!((got - want).abs() < 1e-4, "{got} vs {want}");
+        near(d.shaft_speed(&[100.0, 100.0, 10.0, 20.0]), 15.0);
+        // The same axle on a locked diff: the live front wheel carries the axle's 0.3 share.
+        d.diffs[1].kind = DiffKind::Locked;
+        near(d.shaft_speed(&[100.0, 20.0, 10.0, 30.0]), 20.0);
+    }
+
+    #[test]
+    fn shaft_speed_is_zero_when_no_wheel_takes_drive() {
+        let mut d = awd(0.7);
+        d.fx.shaft_gone = [true; 4];
+        assert_eq!(d.shaft_speed(&[10.0, 20.0, 30.0, 40.0]), 0.0);
     }
 }

@@ -194,6 +194,10 @@ const VOLUME_FAR: f32 = 800.0;
 // and the shader's far part multiply to the whole with no seam. Within the range the shader keeps nothing (the post
 // pass holds it). The clamp keeps opaque mist finite (`grid::cover_beyond` is the CPU twin, tested there).
 fn height_fog_cover_beyond(dir: vec3<f32>, distance: f32) -> f32 {
+    // Mirrors and reflection probes have no later fog march. They need the entire path here.
+    if (frame.skylight.x == 0.0) {
+        return height_fog_cover(dir, distance);
+    }
     if (distance <= VOLUME_FAR) {
         return 0.0;
     }

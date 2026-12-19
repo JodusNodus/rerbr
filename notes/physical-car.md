@@ -193,9 +193,10 @@ centre (the collision box's) to each vertex of our hull (the box's corners witho
 NGP's `sweep` and `edge_cross` over the leaves under their box, ORed into `crossed` at the centre's read of the same step
 (NGP's reads one step later). Not carried: the small boxes' rays (0.3 to 0.4 m, near the 0.32 m floor; the wheels', taken so
 from their size and place) and the latch word itself. The car's motion is untouched. Test
-`a_lesson_s_lane_walls_latch_on_the_physical_car`. Latches, ours against NGP's with the same pilot: lesson 1 (201.3, 936.9)
-against (201.2, 936.8); 6 (-248.9, 72.8) against (-248.9, 72.6); 3 (416.2, 746.6) against (414.9, 742.0), the paths differing
-before the corner. Every other lesson ends as in the table's earlier run (0, 2, 4 to 5, 7 to 16: same ends and verdicts). The gate is not
+`a_lesson_s_lane_walls_latch_on_the_physical_car`. Physical 0.1.11 with the Fiesta box and the same pilot as NGP crosses at
+(201.1, 936.7) in lesson 1 and (-248.9, 72.8) in lesson 6, within 0.21 m of NGP. Lesson 3 trips an earlier edge
+at (337.6, 646.8), 122.6 m from NGP's (414.9, 742.0). One of eight box rays crosses there while the centre is
+inside an emitting wall. The former offset also crosses at this pose. The gate is not
 immune: a pilot flat out from the standstill (`a_lesson_s_speed_band_trips_on_the_physical_car`, now flat only past x 225) drives the
 physical car 1 m toward the gate's tested long edge and latches at (220, 912) by the same rule, where NGP's flat pilot hugs the other
 side and reaches the lane; a line difference of the cars, not of the rule.
@@ -241,7 +242,7 @@ the same file (nothing is special-cased). The field's times are the pace model's
 `--physics physical --live` takes `--saves`/`--profile`, `--replay-out` and `--replay` (not the headless autopilot's
 saves, `--frames-out`, championships). The launcher's `keeps_records()` is gone: a physical
 drive writes `--save-replay`, `--saves`, `--best-ghost`/`--save-ghost` and logs its time as any physics, under
-`PhysicsId::current("physical")` (0.1.8 since the road roughness removed (the car moves as at 0.1.6), 2026-12-19; 0.1.7 the road's roughness under the stage mesh; 0.1.6 the Golf's rally top mount, 2026-12-18; 0.1.5 the boot without NGP, the start at the stage's StartLocation, 2026-12-18; 0.1.4 the kinetic grip on hard surfaces; 0.1.3 the ground query's true tree bounds and edge rays and the wheel-load damage rules, 2026-12-18; 0.1.2 damage phases 2-3 and the prop manifold; its line `physical@0.1.0` holds records, times and ghosts, a replay runs only on
+`PhysicsId::current("physical")` (0.1.11 since the wheel spin reaction and brake wall frame fixes, 0.1.10 the coupled driveline and chassis integration changes below, 0.1.9 the wheel, driveline and collision fixes; 0.1.8 the road roughness removed (the car moves as at 0.1.6), 2026-12-19; 0.1.7 the road's roughness under the stage mesh; 0.1.6 the Golf's rally top mount, 2026-12-18; 0.1.5 the boot without NGP, the start at the stage's StartLocation, 2026-12-18; 0.1.4 the kinetic grip on hard surfaces; 0.1.3 the ground query's true tree bounds and edge rays and the wheel-load damage rules, 2026-12-18; 0.1.2 damage phases 2-3 and the prop manifold; its line `physical@0.1.0` holds records, times and ghosts, a replay runs only on
 its exact version). The frame digest of a physical drive is `Physical::digest` (NGP's parked car never changes). A replay
 rebuilds the car from the header's `--car-pack` or `--car-spec` and from its own `.rrp.setup` copy of the drive's setup file
 (any kind of file: `keep_setup` copies bytes; the loader `race::setup_root` reads it), runs the drive's frames and compares
@@ -1537,7 +1538,8 @@ The clutch input is the game's action as for NGP: unbound it rests at 0 (up), an
   past the finish) act on our car as on NGP's, after the body's step, at the centre of gravity: NGP's `step_car`
   raycasts from the car's position (x, y) and clamps the velocity along the wall's normal (`clamp_velocity_along`,
   `rigid_body::impulse::contact_impulse`), which `physics/walls.rs` calls (no port of ours), applied as
-  `CarPhysics::apply_impulse` (mass times the velocity change, at the centre of gravity: no torque). The clamp is a
+  `CarPhysics::apply_impulse`. The query and velocity use the whole car’s centre. The sprung mass times the velocity
+  change acts through the sprung centre so the clamp adds no torque (`the_wall_impulse_clamps_the_whole_centre_without_torque`). The clamp is a
   distance-keyed brake: with `n` = the signed distance minus `BrakeWallBuffer` (2 m), a car going `d` m/s into the wall
   loses all of `d` within 0.01 m of the buffer, else `d²/(2n) · BrakeWallFactor (2) · dt` a step (a stop within `n / 2`).
   No value is ours: the segments, the buffer and the factor are the stage's and the physics definition's.
@@ -1546,7 +1548,8 @@ The clutch input is the game's action as for NGP: unbound it rests at 0 (up), an
   `CollisionView::brake_wall_hit` over `collision::wall::wall_read`, which `wall_raycast` shares: no write (NGP's raycast
   clears the latch; the query leaves it), NGP's own path unchanged (`gate.sh --quick`). A wall that only emits (index bit
   14) answers no hit in NGP: no impulse, no contact time, only the school's `wall_inside` / `wall_crossed` sample flags,
-  which `PhysicalStep` now fills. `crossed` is NGP's latch, set by NGP's car-edge crossing: ours never sets it.
+  which `PhysicalStep` now fills. `Walls::lane` tests spokes from the collision box centre to the hull vertices
+  (box corners without a hull), transforming both from the body origin. Its latch supplements NGP's `crossed`.
 - The wall contact time (`CCar` +0x9ec) is NGP's: steps a counting wall (index bit 15) holds the car deeper than half
   the strip, unchanged when no wall answers. Its stuck check (`CCar::Update9AF0`'s wall branch, `check_retire`) runs in
   `Game` for a physics whose sample carries `wall_contact` (`rbr_gameplay::stuck`, on the game's own `TimeKeeper`:
@@ -1652,15 +1655,13 @@ median |delta| 12.2 mm); after the body values 51/156 (rest 49/60, the Audi's lo
 
 ## Fidelity round: clutch and shifts (`physics/car-clutch-shift`)
 
-The driveline is a directory module (`crates/rerbr-car-physics/src/driveline/`): `mod.rs` the built `Driveline` and its build, `clutch.rs` the bite curve and
-`clutch`, `diff.rs` `BuiltDiff` and the couplings, `shift.rs` `ShiftPhases`, the request and the phases, `state.rs` `DriveState` and `step`'s stages (shift,
-read inputs, starter, engine, predicted wheels, clutch, drive, diff couplings); `wheel_brake_torque` is in `brakes.rs`, re-exported at `driveline`.
+The physical car solves the clutch, brakes and differential locks in angular impulses (`driveline/state/solve.rs`).
+For each trial crank impulse the centre lock balances the two axle carrier speeds up to its limit. Each axle
+shares both brakes when locked, otherwise each brake opposes its wheel's motion after the trial transfer.
+Interpolation with a bisection fallback finds zero slip or the friction limit. A gearbox dropout solves again
+in neutral from the same free motion. The engine and tyre models run once per step.
 
-The driveline's clutch is a Karnopp stick-slip friction clutch (`driveline::clutch`): against the
-step's predicted slip (engine and wheel torques of the step already folded in) it passes the impulse
-that would zero the slip, clamped to capacity x dt - sticking inside a 3 rad/s band under capacity,
-sliding at capacity outside it, never reversing the slip in a step, so it is stable at 1/720 s and at
-the 7 ms test step alike (unit-tested at both). Capacity is the documented 1.6 x peak torque (the core
+Capacity is the documented 1.6 x peak torque (the core
 has no clutch figure - still the gap below) shaped by the pedal through a bite-point curve (dead travel
 to 55% released, full by 85%, smoothstep between; `defaults.rs`). Shifts are phased: the torque cut
 (zero throttle and `shift_cut` to the engine model) runs only while the gear is out (the core's latency
@@ -1802,21 +1803,22 @@ through the full travel (`notes/physical-car-validation.md`, R2).
   `2 zeta sqrt(k_t m_u)` with `zeta` 0.05 at the secant stiffness at 10 mm (`defaults::TYRE_DAMPING_RATIO`, a guess:
   literature range low hundredths, a textbook example 0.35) against the step's ground plane (the ray's hit, a flat
   plane for the step) with the hub's velocity.
-- Integration: four substeps of semi-implicit Euler (`HUB_SUBSTEPS`, 1.75 ms at 7 ms; the Golf's hop is 19 Hz: 0.13 rad
-  a substep, damper `c h / m_u` 0.2) on the four hubs together (the bars and the twist beam read the partner's `q`),
-  the body moving on its start velocity; the external step stays 7 ms. W1 at the game's 7 ms is 1.5 % off the 2 ms run in frequency. The step's numerical damping of the heave
-  mode, ζ 0.02 at 7 ms (first order in the step, 0.006 at 1.75 ms), is the body-hub staggering, not the substeps
-  (`notes/physical-car-validation.md` finding 1).
+- Four semi-implicit hub substeps use the body's opening linear and angular velocities. For mean acceleration
+  over N substeps the body advances at the mean of their end velocities, `v_end − Δv (N−1)/(2N)`, likewise for
+  rotation. At 7 ms the damping floor is ζ 0.0065 heave, 0.0063 pitch (`notes/physical-car-validation.md` R2).
 - The body: the sprung mass (the spec's less the hubs) with its CG and inertia less the hubs' (hubs at the init wheel
   centres; the spec's are the whole car's), gravity on it alone. The body gets the element force through the
   contact path as before (`N_s = F_el / (n + t) . J_c`, at the contact point `loaded_radius` under the centre;
   a hub in the air passes its element force along the body's up) and the tyre's in-plane forces whole, less the hub's
   share of the horizontal acceleration (`-m_u a_h` at the hub, the last step's `a`: the hubs ride the body, so braking
   and coast-down see the whole car's mass; a one-step lag with gain `sum m_u / m_sprung` = 0.17, convergent).
-  `BodyRead.mass`, `inertia` and `apply_impulse` are the sprung body's (an impact's share for the hubs reaches them
-  through the carry term a step later); `body().cg` is the whole car's (the spec's; the closeness tests read the car's
-  CG), so the contacts' solver takes its levers about a point a few cm under the one the body turns about
-  (`Car::sprung_cg`): a small error in the impulse's split between spin and travel, not fixed.
+  `collision_body()` gives the solver the sprung mass, CG and inertia used by `apply_impulse` and `displace`.
+  The inertia subtracts the hubs and the sprung mass’s parallel-axis term. `body().cg` keeps the spec CG for timing
+  and comparisons (`tests/slice1.rs`, `validation_static.rs`).
+- Golf roll impulse, front load difference averaged over 7 ms against 16 finer steps, fixed vs moving orientation
+  in the hub substeps: 3045 vs 3756 N (19% low) and 3670 vs 3755 N (2.3% low, `tests/validation_wheel.rs`).
+- Airborne tyres release the patch and keep exchanging heat with air and rim. In `tests/airborne_thermal.rs` the
+  front skin cools 54.2 to 53.3 °C in 0.609 s with no road heat.
 - The tyre model gets `N_t` (the hub's tyre force, mean of the substeps); `WheelRead.load` is `N_t`, so the loads sum
   to the whole weight. A hub with no state (after `place`) is put at the geometric travel under the ground at its first
   step (the old solve, once, at the tyre's deflection under the corner's load plus the hub's weight) so a placement
@@ -2404,6 +2406,17 @@ waiting on its decision. The linearised ratio adds about +3 mm (the true ratio f
 loaded), and the trace's CG is printed to 2 dp.
 
 ## Slice 2: diffs by kind (`physics/car-slice2-diffs`)
+
+- Physical 0.1.11 subtracts the change in each wheel’s spin angular momentum from the external angular impulse
+  on the car, on the ground and in flight. The wheel axes follow rack and suspension travel at both endpoints.
+  Body rotation transports their mean momentum at the opening angular velocity. Rolling resistance contributes
+  an external couple. Engine and gearbox rotation have no modelled axis. Golf tests in `wheel_momentum.rs`
+  compare braking, throttle and a steering step in flight against coasting.
+- Physical 0.1.10 uses the same normalised live shares for shaft speed and impulse in both directions. A lost
+  axle reduces transferable crank torque capacity by its original share (model choice). A locked axle with
+  one surviving shaft keeps its full share. The coupled tests in `driveline/state.rs` exercise brake reversal,
+  shared static braking, lock and clutch synchronisation, gear dropout, handbrake release and overrun energy
+  across all shaft masks at 1/720 s and 7 ms.
 
 The driveline now honours each diff's kind from the core (`DiffKind`, with the mapped lock's throttle,
 brake and speed curves added to the core and claimed in `rbr-ngp-car` from the tarmac default setup's

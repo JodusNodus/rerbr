@@ -172,3 +172,15 @@ fn s3_lateral_load_transfer_roll_gradient_and_split() {
     let want_m = p.sprung_mass * accel * p.sprung_h + w_s * arm * phi;
     assert!(rel(moment, want_m).abs() < 0.03, "total roll moment {moment} against {want_m}");
 }
+
+/// Reassemble the spec's pitch inertia at the init pose from the hubs and the collision body.
+#[test]
+fn sprung_pitch_inertia_is_about_the_sprung_centre() {
+    let mut car = golf();
+    let expected = params_of(&mut car, golf_resolved()).sprung_iy;
+    car.place(placed_pose(&car));
+    let body = car.collision_body();
+    assert!((f64::from(body.inertia[1]) - expected).abs() < 0.001);
+    car.apply_impulse(car.pose().to_world(body.cg), [0.0, -1000.0, 0.0]);
+    assert!(car.body().angular_velocity.iter().all(|w| w.abs() < 1e-5));
+}

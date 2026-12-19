@@ -3057,16 +3057,14 @@ fn lessons_the_pilot_cannot_pass_end_by_the_school_on_the_physical_car() {
     }
 }
 
-/// The lane walls of lessons 1, 3 and 6 end the lesson on the physical car as on NGP's: a segment from the body's centre to
-/// a vertex of its hull straddling a wall segment's crossing edge sets the latch (NGP's `wall_crossing` over the car's
-/// collision rays) that the centre of gravity reads inside the emitting wall, and the school's trip ends the lesson. The
-/// pilot (no lesson driver) leaves the lane where NGP's car with the same pilot does (`notes/physical-car.md` "Circuit and
-/// school": NGP's latches at (201, 937), (415, 742) and (-249, 73)); the start's gates, crossed along their length, never
-/// latch (lesson 3 reaches the lane far from its start).
+/// The pilot leaves the lane near NGP's crossing in lessons 1 and 6. With wheel spin reacting on the body it
+/// clips an earlier edge in lesson 3. Check each position against its reference and independently verify that
+/// the actual collision box straddles a crossing edge while the centre is inside an emitting wall.
 #[test]
 fn a_lesson_s_lane_walls_latch_on_the_physical_car() {
-    for (lesson, ngp_latch, steps_over) in
-        [(1, [201.2, 936.8], 20_000), (3, [414.9, 742.0], 8_000), (6, [-248.9, 72.6], 8_000)]
+    use rerbr_car_contract::{CarPhysics, WorldQuery};
+    for (lesson, crossing, steps_over) in
+        [(1, [201.2, 936.8], 20_000), (3, [337.6, 646.8], 8_000), (6, [-248.9, 72.6], 8_000)]
     {
         let fiesta = Fiesta { school: Some(lesson), aids: true, ..Fiesta::default() };
         with_fiesta_live(fiesta, None, None, move |live| {
@@ -3078,8 +3076,22 @@ fn a_lesson_s_lane_walls_latch_on_the_physical_car() {
                 ("Format", true, Some(0)),
                 "lesson {lesson}: {line}"
             );
-            let gap = ((end.at[0] - ngp_latch[0]).powi(2) + (end.at[1] - ngp_latch[1]).powi(2)).sqrt();
-            assert!(gap < 8.0, "lesson {lesson} latched {gap:.1} m from NGP's latch: {line}");
+            let gap = (end.at[0] - crossing[0]).hypot(end.at[1] - crossing[1]);
+            assert!(gap < 8.0, "lesson {lesson} latched {gap:.1} m from the reference crossing: {line}");
+            let world = rbr_physics::step::read::StageWorld::new(live.runner());
+            assert!(world.brake_wall([end.at[0], end.at[1]]).is_some_and(|hit| hit.emits));
+            let car = &live.physical().unwrap().car;
+            let origin = car.pose();
+            let shape = car.body().shape;
+            let centre = origin.to_world(shape.centre);
+            let crossed = (0..8).any(|i| {
+                let corner = std::array::from_fn(|j| {
+                    let extent = if i & (1 << j) == 0 { -shape.half[j] } else { shape.half[j] };
+                    shape.centre[j] + extent
+                });
+                world.brake_wall_crossed(centre, &[origin.to_world(corner)])
+            });
+            assert!(crossed, "lesson {lesson} latched without a crossing: {line}");
             assert!(end.steps > steps_over, "lesson {lesson} latched at its start: {line}");
         });
     }

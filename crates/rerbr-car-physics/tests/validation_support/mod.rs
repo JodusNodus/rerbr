@@ -164,7 +164,9 @@ pub fn params_of(car: &mut Car, spec: SpecCar) -> Params {
     // The spec's centre of gravity is the whole car's at the init pose; the body's is that less the hubs there.
     let dx = -(0..4).map(|i| unsprung[i] * (hub_x[i] - cg[0])).sum::<f64>() / sprung_mass;
     let hub_z: [f64; 4] = std::array::from_fn(|i| f64::from(at_init(i).z));
+    let dz = -(0..4).map(|i| unsprung[i] * (hub_z[i] - cg[2])).sum::<f64>() / sprung_mass;
     let sprung_iy = spec.inertia.unwrap()[1]
+        - sprung_mass * (dx * dx + dz * dz)
         - (0..4).map(|i| unsprung[i] * ((hub_x[i] - cg[0]).powi(2) + (hub_z[i] - cg[2]).powi(2))).sum::<f64>();
     // At rest the hubs sit where the springs put them (the struts and arms carry the wheel fore and aft and up as it
     // compresses), so the whole car's centre of gravity, the axles and the wheelbase are the body's with the hubs
@@ -172,7 +174,7 @@ pub fn params_of(car: &mut Car, spec: SpecCar) -> Params {
     let rest_x: [f64; 4] = std::array::from_fn(|i| f64::from(at_rest(i).x));
     let rest_z: [f64; 4] = std::array::from_fn(|i| f64::from(at_rest(i).z));
     let x_body = cg[0] + dx;
-    let z_body = cg[2] - (0..4).map(|i| unsprung[i] * (hub_z[i] - cg[2])).sum::<f64>() / sprung_mass;
+    let z_body = cg[2] + dz;
     let x_cg = (sprung_mass * x_body + (0..4).map(|i| unsprung[i] * rest_x[i]).sum::<f64>()) / total;
     let z_cg = (sprung_mass * z_body + (0..4).map(|i| unsprung[i] * rest_z[i]).sum::<f64>()) / total;
     let (x_front, x_rear) = (0.5 * (rest_x[0] + rest_x[1]), 0.5 * (rest_x[2] + rest_x[3]));

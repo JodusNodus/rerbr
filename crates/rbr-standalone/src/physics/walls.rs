@@ -1,5 +1,5 @@
 //! The stage's brake walls on our physical car, as they act on NGP's (`rbr_physics::car_body::step_car`, after the
-//! solid's step): the wall under the car's position (the centre of gravity, [`WorldQuery::brake_wall`]) clamps the
+//! solid's step): the wall under the car's position (the whole car's centre of gravity, [`WorldQuery::brake_wall`]) clamps the
 //! car's velocity along the wall's normal, and a wall that counts adds to the wall contact time the race flow's
 //! stuck check reads ([`super::rescue`]). A wall that only emits the penetration signal acts on nothing: NGP's raycast
 //! answers no hit for it, and the signal feeds the rally school ([`Walls::emitted`]). All of it is NGP's rule on the
@@ -53,7 +53,7 @@ pub struct Walls {
 
 /// The body's collision segments in world at `pose`: its centre and the ends, the hull's vertices (the box's corners
 /// without a hull). NGP's collision rays of the car, from the centre of its collision box to each vertex of the model's
-/// collision body.
+/// collision body. `pose` is the body origin's pose, the frame the box and hull are local to.
 fn spokes(pose: &CarPose, shape: &CollisionBox, hull: Option<&[[f32; 3]]>) -> ([f32; 3], Vec<[f32; 3]>) {
     let centre = pose.to_world(shape.centre);
     let local: Vec<[f32; 3]> = match hull {
@@ -71,30 +71,33 @@ fn spokes(pose: &CarPose, shape: &CollisionBox, hull: Option<&[[f32; 3]]>) -> ([
 }
 
 impl Walls {
-    /// Before [`Walls::step`], with the body at `pose`: the latch the body's centre-to-hull segments set when one
-    /// straddles a wall segment's crossing edge ([`WorldQuery::brake_wall_crossed`]); the step reads it at the centre of
-    /// gravity inside an emitting wall.
-    pub fn lane(&mut self, pose: &CarPose, shape: &CollisionBox, hull: Option<&[[f32; 3]]>, world: &dyn WorldQuery) {
-        let (centre, ends) = spokes(pose, shape, hull);
+    /// Before [`Walls::step`], with the body origin at `origin`: the latch the body's centre-to-hull segments set
+    /// when one straddles a wall segment's crossing edge ([`WorldQuery::brake_wall_crossed`]); the step reads it at
+    /// the centre of gravity inside an emitting wall. The shape and hull are local to the body origin, so `origin`
+    /// is that pose (`CarPhysics::pose`), not the pose at the centre of gravity.
+    pub fn lane(&mut self, origin: &CarPose, shape: &CollisionBox, hull: Option<&[[f32; 3]]>, world: &dyn WorldQuery) {
+        let (centre, ends) = spokes(origin, shape, hull);
         self.latch = world.brake_wall_crossed(centre, &ends);
     }
 
-    /// After the car's step of `dt` to `pose` (at its centre of gravity, `mass` kg): the wall's impulse at the centre
-    /// of gravity, if one acted.
-    pub fn step(&mut self, dt: f32, pose: &CarPose, mass: f32, world: &dyn WorldQuery) -> Option<[f32; 3]> {
+    /// After the car's step of `dt` to `cg` (the pose at the whole car's centre of gravity, `mass` kg): the wall is
+    /// queried at that position and its clamp is on that velocity, as on NGP's car, and the impulse returned is
+    /// `mass` times the velocity change there. Where the caller applies it is its body's business: the physical car
+    /// applies it at its sprung centre of gravity, the point it turns about, so the clamp adds no torque.
+    pub fn step(&mut self, dt: f32, cg: &CarPose, mass: f32, world: &dyn WorldQuery) -> Option<[f32; 3]> {
         self.last = WallStep::default();
-        let hit = world.brake_wall([pose.position[0], pose.position[1]]);
+        let hit = world.brake_wall([cg.position[0], cg.position[1]]);
         self.last.zone = hit.is_some();
         self.emitted = hit.filter(|h| h.emits).map(|h| h.crossed || self.latch);
         // An emitting wall answers no hit (the raycast returns 0): no impulse, no contact time.
         let hit = hit.filter(|h| !h.emits)?;
-        let after = clamped(pose.velocity, &hit, dt);
+        let after = clamped(cg.velocity, &hit, dt);
         self.contact = match hit.counts && hit.penetration > CONTACT_PENETRATION {
             true => self.contact + dt,
             false => 0.0,
         };
         let after = after?;
-        let dv: [f32; 3] = std::array::from_fn(|i| after[i] - pose.velocity[i]);
+        let dv: [f32; 3] = std::array::from_fn(|i| after[i] - cg.velocity[i]);
         self.last = WallStep { zone: true, acted: true, dv: (dv[0] * hit.normal[0] + dv[1] * hit.normal[1]).abs() };
         Some(dv.map(|d| d * mass))
     }
@@ -225,5 +228,79 @@ mod tests {
         walls.lane(&moving(0.0), &wide, None, &emitting);
         walls.step(DT, &moving(0.0), 1000.0, &emitting);
         assert_eq!(walls.emitted(), Some(true), "the box's corners at x = 1.5");
+    }
+
+    /// A pose at `position` a quarter turn about z (`sign` +1: body x to world y; -1: body x to world -y).
+    fn yawed(position: [f32; 3], sign: f32) -> CarPose {
+        let s = std::f32::consts::FRAC_1_SQRT_2;
+        CarPose { position, orientation: [0.0, 0.0, sign * s, s], velocity: [0.0; 3] }
+    }
+
+    #[test]
+    fn the_box_spokes_follow_a_translated_rotated_origin_pose_with_a_nonzero_centre() {
+        // The box's centre a metre along body y, half extents [0.75, 0.5, 0.5]: local to the body origin.
+        let shape = CollisionBox { centre: [0.0, 1.0, 0.0], half: [0.75, 0.5, 0.5] };
+        let emitting = Walled(Some(BrakeWallHit { emits: true, ..wall([1.0, 0.0], 0.05) }));
+        let mut walls = Walls::default();
+        // Turned a quarter turn at [0.5, 0, 0]: the centre is at world [-0.5, 0, 0] and every corner at
+        // x = 0.5 - (0.5 or 1.5) <= 0, all before the crossing edge at x = 1: not crossed.
+        let turned = yawed([0.5, 0.0, 0.0], 1.0);
+        walls.lane(&turned, &shape, None, &emitting);
+        walls.step(DT, &turned, 1000.0, &emitting);
+        assert_eq!(walls.emitted(), Some(false));
+        // Unturned at the same origin, the corners reach x = 1.25: crossed.
+        let straight = CarPose { position: [0.5, 0.0, 0.0], orientation: [0.0, 0.0, 0.0, 1.0], velocity: [0.0; 3] };
+        walls.lane(&straight, &shape, None, &emitting);
+        walls.step(DT, &straight, 1000.0, &emitting);
+        assert_eq!(walls.emitted(), Some(true));
+    }
+
+    #[test]
+    fn the_hull_spokes_follow_a_translated_rotated_origin_pose_with_a_nonzero_centre() {
+        let hull = [[0.0, -2.0, 0.0], [0.0, 1.0, 0.0]];
+        let shape = CollisionBox { centre: [0.0, 0.5, 0.0], half: [1.0; 3] };
+        let emitting = Walled(Some(BrakeWallHit { emits: true, ..wall([1.0, 0.0], 0.05) }));
+        let mut walls = Walls::default();
+        // A quarter turn at [-0.5, 0, 0]: centre [-1, 0, 0], the [0, -2, 0] vertex at [1.5, 0, 0]: crossed.
+        let ahead = yawed([-0.5, 0.0, 0.0], 1.0);
+        walls.lane(&ahead, &shape, Some(&hull), &emitting);
+        walls.step(DT, &ahead, 1000.0, &emitting);
+        assert_eq!(walls.emitted(), Some(true));
+        // The other quarter turn at [-1, 0, 0]: centre [-0.5, 0, 0], vertices at x = -3 and 0: not crossed.
+        let behind = yawed([-1.0, 0.0, 0.0], -1.0);
+        walls.lane(&behind, &shape, Some(&hull), &emitting);
+        walls.step(DT, &behind, 1000.0, &emitting);
+        assert_eq!(walls.emitted(), Some(false));
+        // Translated 1.5 m back from `ahead`: centre [-2.5, 0, 0], the farthest vertex at x = 0: not crossed.
+        let back = yawed([-2.0, 0.0, 0.0], 1.0);
+        walls.lane(&back, &shape, Some(&hull), &emitting);
+        walls.step(DT, &back, 1000.0, &emitting);
+        assert_eq!(walls.emitted(), Some(false));
+    }
+
+    #[test]
+    fn the_step_queries_the_wall_at_the_given_pose() {
+        use std::cell::Cell;
+
+        #[derive(Default)]
+        struct Recording(Cell<Option<[f32; 2]>>);
+        impl WorldQuery for Recording {
+            fn ground(&self, _: [f32; 3], _: [f32; 3], _: f32) -> Option<rerbr_car_contract::GroundHit> {
+                None
+            }
+            fn surface(&self, _: u32) -> rerbr_car_contract::SurfaceRead {
+                rerbr_car_contract::SurfaceRead { class: 0, friction_static: 0.0, friction_kinetic: 0.0, wetness: 0.0 }
+            }
+            fn brake_wall(&self, at: [f32; 2]) -> Option<BrakeWallHit> {
+                self.0.set(Some(at));
+                None
+            }
+        }
+
+        let mut walls = Walls::default();
+        let world = Recording::default();
+        let pose = CarPose { position: [3.25, -2.5, 9.0], orientation: [0.0, 0.0, 0.0, 1.0], velocity: [0.0; 3] };
+        walls.step(DT, &pose, 1000.0, &world);
+        assert_eq!(world.0.get(), Some([3.25, -2.5]), "the query stays at the given (centre of gravity) pose");
     }
 }
