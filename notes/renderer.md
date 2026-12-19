@@ -1116,6 +1116,18 @@ swaps the `Predicate = on/off` parts and restarts the flare fade.
   and backfilled from it when the list loads; old files read as no year). Night Gabiria fly-by: Focus 2006 7.7 % RMSE,
   Fabia RS Rally2 12.9, GR Yaris Rally2 17.6, Escort Mk II (1978) 0.00; the 36 reference shots (no year passed) 34
   byte-identical, M3 E30 fly-by 0.10, GC8 chase 0.001 (brake discs below).
+- Ours: a spec car's stated lamps (`lights::CarLights`, 2026-12-18, user's decision; the car description's optional
+  `lights`, `notes/car-model.md`). The viewer reads them from the `--car-spec` file itself (`rbr-render` links
+  `rbr-car-spec`; the launcher passes nothing). `headlamp`, `tail`, `brake`, `reverse`: a `colour` (0-255, as a lamp
+  record's) or else a `kelvin` (the headlamp formula above, so 3200 K is the retail colour), and a `candela`; each
+  replaces every record of its kind, its own colour or not, and the kind's intensity, and the lit parts' and lenses'
+  glow follows (`Car::set_lights`, `lights::stated_glow`: a headlight's and a reversing lamp's colour against the
+  retail one, so a filament lamp keeps its texture's hue). A stated headlamp turns the year's guess off; nothing stated is the year's as before.
+  `dash.colour`: the colour the car textures' own `_glow` masks shine in, brightest channel 1 (`Stage::backlight` to
+  the mask's `Glow::tint`, sent in `mode.lamp` on faces that are no lit lamp's, `backlit`), less by the texel's
+  saturation: it is the light behind the white printing, and a coloured needle or mark keeps its hue (as a plain
+  product the Golf's orange needles and red line went yellow-green). RBRHUD gauge faces, the start board and DiRT
+  cars' lamp masks keep their own.
 - Ours: a `brakedisc` part's lit state (`e_brakedisc_*_lit`, on the `brake_lb` box) is the hot disc, not a lamp: it
   keeps its texture and gets no lamp glow (2026-11-15). It had glowed white at 5000-27000 cd/m2 on all four wheels
   of the Celica TA64, Fabia RS Rally2, i20 WRC, GR Yaris Rally2, Porsche 911 SC RS, Delta HF 4WD, Focus 2006 and

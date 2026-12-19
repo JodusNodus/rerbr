@@ -140,7 +140,7 @@ physics lives: [physics-map.md](physics-map.md).
 | `scripts/` | `rust-check.sh`, `gate.sh`, `test.sh`, `heavy.sh`, `same-build.sh`, `fetch-test-data.sh`, `launcher.sh`, `render-shots.py`, `weather-sheet.py`, `grade-chart.py`, `bench.py`, `school-sweep.sh`, `stage-sweep.sh`, `package.sh`, generators of Rust tables (`gen-*.py`), NGP tools |
 | `harness/` | records and replays the original game for the physics checks ([README](../harness/README.md)) |
 | `data/` | test data hashes and file lists, the reference shot list, generator inputs |
-| `docs/` | this guide, the install guide, the reference shots and clips |
+| `docs/` | this guide, the install guide, the car folder's definition (`cars.md`), the reference shots and clips |
 | `original/` | original binaries and game data, gitignored apart from their hashes |
 | `build/`, `target/`, `dist/` | local caches, the build, the packages; gitignored |
 

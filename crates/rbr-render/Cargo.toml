@@ -24,6 +24,7 @@ rbr-math = { path = "../rbr-math" }
 rbr-recording = { path = "../rbr-recording" }
 rbr-school = { path = "../rbr-school" }
 rbr-formats = { path = "../rbr-formats" }
+rbr-car-spec = { path = "../rbr-car-spec" }
 rbr-btb = { path = "../rbr-btb" }
 rbr-image = { path = "../rbr-image" }
 rbr-input = { path = "../rbr-input" }
