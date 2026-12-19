@@ -252,6 +252,7 @@ impl Post {
         volume: wgpu::TextureView,
         sharpen: bool,
         debug_view: u32,
+        channel_tone: bool,
         grade: Option<&[u8]>,
     ) -> Post {
         let source_layout = gpu_util::layout(device, "post source", &[TEXTURE, FILTERING]);
@@ -321,8 +322,12 @@ impl Post {
         );
         let nodes = grade.filter(|nodes| nodes.len() == GRADE_BYTES);
         let hdr = f64::from(u8::from(format == crate::present::HDR_FORMAT));
-        let constants =
-            [("DEBUG_VIEW", f64::from(debug_view)), ("HDR", hdr), ("GRADE", f64::from(u8::from(nodes.is_some())))];
+        let constants = [
+            ("DEBUG_VIEW", f64::from(debug_view)),
+            ("HDR", hdr),
+            ("GRADE", f64::from(u8::from(nodes.is_some()))),
+            ("TONE_HUE", f64::from(u8::from(!channel_tone))),
+        ];
         let composite = pipeline("fs_composite", &[&source_layout, &composite_layout], format.into(), &constants);
         // The volume's fog is marched into the scene first (`fs_pre_fog`), and the composite runs over the fogged scene.
         let pre_fog = pipeline("fs_pre_fog", &[&source_layout, &composite_layout], SCENE_FORMAT.into(), &[]);

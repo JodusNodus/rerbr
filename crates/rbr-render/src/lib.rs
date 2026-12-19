@@ -37,6 +37,7 @@ pub mod head;
 mod height_fog;
 pub mod hud;
 pub mod icon;
+mod lamp_bounce;
 pub mod lights;
 pub mod live;
 pub mod mirrors;

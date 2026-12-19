@@ -158,7 +158,8 @@ pub(super) struct FrameUniform {
     /// `x` the clouds' cover ([`Atmosphere::cloud_layer`](crate::atmosphere::Atmosphere::cloud_layer)), `y` unused, `z`
     /// and `w` the wind's direction ([`cloud_volume::field`](super::cloud_volume::field)).
     clouds: [f32; 4],
-    /// The physically based sky (`sky_lut.wgsl`, [`crate::skylight`]): `x` unused, `y` the sine of the sun's true
+    /// The physically based sky (`sky_lut.wgsl`, [`crate::skylight`]): `x` 1 where the froxel volume holds the
+    /// near air (the main view's stage and backdrop, not the sky view), `y` the sine of the sun's true
     /// elevation, `z` 1 in the stage's frame, `w` 1 when the height fog is the whole fog
     /// ([`crate::height_fog::is_volume`]).
     skylight: [f32; 4],
@@ -207,6 +208,9 @@ pub(super) struct FrameUniform {
     street: [[f32; 4]; 2 * MAX_STREET],
     /// The grass's profile ([`Level::uniform`](crate::grass::Level::uniform), `grass_density` in `shader.wgsl`).
     grass: [f32; 4],
+    /// The lamps' bounce off the ground ([`lamp_bounce`](crate::lamp_bounce), `lamp_ground` in `night.wgsl`): five
+    /// patches' position and area, then flux colour; last the ground's normal and in `w` 1 when a patch is lit.
+    bounce: crate::lamp_bounce::Uniform,
     /// The car's parts that move on their own, model space to stage space by slot ([`Renderer::set_part_matrix`]).
     parts: [[[f32; 4]; 4]; super::parts::PARTS],
 }
@@ -240,10 +244,10 @@ impl FrameUniform {
 #[derive(Debug, Clone, Copy, Default, Pod, Zeroable)]
 #[repr(C)]
 pub(crate) struct LampUniform {
-    pub(super) position: [f32; 4],
-    pub(super) forward: [f32; 4],
-    pub(super) up: [f32; 4],
-    pub(super) colour: [f32; 4],
+    pub(crate) position: [f32; 4],
+    pub(crate) forward: [f32; 4],
+    pub(crate) up: [f32; 4],
+    pub(crate) colour: [f32; 4],
 }
 
 impl LampUniform {
@@ -305,6 +309,19 @@ impl Renderer {
         match (view, &self.taa) {
             (View::Main, Some(taa)) => (taa.frame() % 16 + 1) as f32,
             _ => 0.0,
+        }
+    }
+
+    /// The lamps' bounce patches (`Frame::bounce`) for the car's lit lamps over the ground under the car (a plane
+    /// through its lowest point, along its up): none where the lamps light no draw (the probes' faces, by day) or without a car.
+    fn lamp_bounce(&self, view: View, car_bounds: Option<(glam::Vec3, glam::Vec3)>) -> crate::lamp_bounce::Uniform {
+        let up = self.lamps.iter().find(|l| l.position[3] != 0.0).map(|l| glam::Vec3::from_slice(&l.up[..3]));
+        match (car_bounds, up) {
+            (Some((low, high)), Some(up)) if self.lamps_light() && view != View::Probe => {
+                let under = glam::Vec3::new(0.5 * (low.x + high.x), low.y, 0.5 * (low.z + high.z));
+                self.lamp_patches.uniform(&self.lamps, up, under, self.wetness)
+            }
+            _ => [[0.0; 4]; 2 * crate::lamp_bounce::PATCHES + 1],
         }
     }
 
@@ -399,6 +416,7 @@ impl Renderer {
         let car_bounds = self.car_bounds();
         let (street_light, street) = self.street_lamps(eye, MAX_STREET);
         let parts = self.parts.matrices();
+        let bounce = self.lamp_bounce(view, car_bounds);
         let mut uniforms = [FrameUniform::zeroed(); 3];
         for (index, (slot, (matrix, haze, (shadow, ground), depth))) in uniforms
             .iter_mut()
@@ -454,7 +472,12 @@ impl Renderer {
                 relight_light: a.relight.map_or([1.0; 4], |r| r.sun.extend(r.ambient).to_array()),
                 dusk: a.relight.map_or([1.0, 1.0, 1.0, 0.0], |r| r.tint.extend(r.lamps).to_array()),
                 clouds: [a.cloud_layer(), self.cloud_volume.fade(), wind[0], wind[1]],
-                skylight: [0.0, true_sun, f32::from(u8::from(index == 0)), volume],
+                skylight: [
+                    f32::from(u8::from(view == View::Main && index != 1)),
+                    true_sun,
+                    f32::from(u8::from(index == 0)),
+                    volume,
+                ],
                 height_fog,
                 car_body: self.car_body.unwrap_or_default().to_cols_array_2d(),
                 car_probes,
@@ -484,6 +507,7 @@ impl Renderer {
                 grass: self.grass_made.as_ref().map_or(crate::grass::Level::uniform(self.enhance.grass), |made| {
                     made.profile(view_projection, height)
                 }),
+                bounce,
                 parts,
             };
             *slot = uniform;
@@ -513,7 +537,7 @@ crate::shader_check::wgsl_layout!(
         lamp_matrix, lamps, relight, relight_light, dusk, clouds, skylight, height_fog, car_body, car_probes,
         car_blend, moon,
         occlusion, ground_grid, day_sun, day_sky, moon_disc, cloud_shadow, car_dirt, cabin, cabin_seen,
-        street_light, street, grass, parts
+        street_light, street, grass, bounce, parts
     }
 );
 

@@ -383,7 +383,7 @@ pub const USAGE: &str = "usage: RBR_DATA=<install> [RBR_PATCH=<patch>] viewer [S
   view:       --view NAME  --cameras INI  --fov DEG  --chase-fov DEG  --camera EX,EY,EZ,FX,FY,FZ  --flyby AHEAD,SIDE,HEIGHT  --size WxH  --fullscreen  --resolution WxH  --look-back
               --triple DIAGONAL,BEZEL,DISTANCE[,ANGLE|auto] (inches, mm, cm, degrees)  --triple-monitors LEFT,CENTRE,RIGHT
               --curved DIAGONAL,RADIUS,DISTANCE (inches, mm, cm)  --screen-aspect W:H|DECIMAL
-              --title TEXT  --pause-menu MOVES  --debug-view MODE  --chart camera|up
+              --title TEXT  --pause-menu MOVES  --debug-view MODE  --chart camera|up  --tone hue|channel
   look:       --weather dry|damp|wet  --wear new|normal|worn  --sky ROW  --fog off|light|heavy  --wipers off|intermittent|continuous|auto
               --clouds clear|partly|light|heavy  --ambient SHARE  --precipitation none|light|moderate|heavy
               --present mailbox|fifo|immediate  --max-fps N  --pacing on|off  --hdr  --hdr-paper-white NITS  --hdr-peak NITS
@@ -432,6 +432,7 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
     let mut detail = Detail::default();
     let mut cockpit_lighting = CockpitLighting::default();
     let mut debug_view = DebugView::default();
+    let mut channel_tone = false;
     let mut choice = rbr_sound::custom_codriver::Choice::default();
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -645,6 +646,14 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
                 let value = args.next().ok_or("--debug-view needs a mode")?;
                 debug_view = DebugView::parse(&value)
                     .ok_or(format!("--debug-view {value}: use {}", DebugView::MODES.join(", ")))?;
+            }
+            "--tone" => {
+                let value = args.next().ok_or("--tone needs hue or channel")?;
+                channel_tone = match value.as_str() {
+                    "hue" => false,
+                    "channel" => true,
+                    _ => return Err(format!("--tone {value}: hue or channel")),
+                };
             }
             "--damage" => {
                 let value = args.next().ok_or("--damage needs zone:value pairs")?;
@@ -963,6 +972,7 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
         detail,
         cockpit_lighting,
         debug_view,
+        channel_tone,
         ..enhance
     };
     a.codriver_mod = choice.resolve();

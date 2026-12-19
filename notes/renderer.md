@@ -525,7 +525,7 @@ Who decides the air (2026-12-03, branch `render/air-model`; supersedes the autho
 | Input | Source | Sets |
 | --- | --- | --- |
 | Weather row | launcher, championship, `viewer --sky`, else the season row | visibility (`atmosphere::Look`), cloud cover and face, the air under hazy, overcast, rain and snow rows (`skylight::{HAZY,GREY,WET}_AIR`), the fog's hue (`FOG_HUE`) |
-| Place's climate | `relight::climate`: retail map number, else the stage's country (RSF folder, BTB `countrycode`); snow and unknown are clean | the clear day's air: `skylight::Climate` clean 0.05/7.7 km (Joux Verte photo), maritime 0.06/6 km, continental 0.06/6.5 km, arid 0.1/5.5 km (aerosol/reach; not photo-calibrated yet) |
+| Place's climate | `relight::climate`: retail map number, else the stage's country (RSF folder, BTB `countrycode`); snow and unknown are clean | the clear day's air: `skylight::Climate` clean 0.05/18.8 km, maritime 0.06/13 km, continental 0.06/14.8 km, arid 0.1/12.2 km (aerosol/reach, the reaches fitted to the linear mix 2026-12-19, below; the aerosol of clean from Joux Verte's photo, the rest not photo-calibrated) |
 | Author (RSF section, BTB scene) | `with_author`, `with_retail_sun`, `[ReRbrAir]` | sun (`SunDir`, scene sun), time (`Comment`, folder name), north, dawn/dusk `mist` share; grade keys (`sky_tint`, `saturation`, `exposure`, `sun_tint`, `sun_stops`, `grade`) |
 | Not read | | `UseFog`, `FogEnd`, `Fog*` colour, backdrop range, light, cloud face; `[ReRbrAir]` `fog_color`, `aerosol`, `reach` (DiRT and AC imports no longer write them) |
 
@@ -533,7 +533,30 @@ The lighting-off linear fog follows the row alone (retail medians under fog rows
 Captures (`/tmp/air-shots`): Hafren (DiRT's own haze to maritime) RMSE 460 of 65535; Odry on `crisp_clear` (CZ,
 continental) 345 (at 0.12 aerosol 1655: the low sun's patches flat, at 0.08 871); Sipirkakim 52 (maritime) 310, far
 hills a touch hazier; Ghymno (GR, arid) 205; hazy rows (most retail and DiRT good rows) unchanged by the climate.
-Reach (2026-12-03): overcast 15 to 8 km (visibility 37 to 20 km, the top of the ordinary clear band), rain/snow air 4.6 to 2.8 km (light rain's 7 km). Visibility is 2.5 times the reach; clear climates sit at 14-19 km.
+Reach (2026-12-03, set through the display mix; the eye-set ones refitted 2026-12-19, below): overcast 15 to 8 to 17.4 km, rain/snow air 4.6 to 2.8 km (light rain's 7 km, stated: not refitted). Visibility is 2.5 times the reach; the clear climates sit at 30-47 km, hazy at 10 km, overcast 43 km.
+- Reaches refitted to the linear mix (2026-12-19, `render/linear-stage`, `scripts/air-fit.py`, probe `skylight/fit.rs`): the linear mix `ground * transmittance + in-scatter`
+  veils dark ground far more than the display mix the eye-set reaches were set through (grey ground 0.08, sun side, 35 degrees: 300 m +22, 1 km +39 /255 at the same
+  density), the frame washed blue (Joux Verte chase, Odry: shaded foliage a blue wall). The scale on the haze's extinction that brings the linear mix nearest the
+  display mix at the old reach (grey ground 0.08, a horizontal ray toward and away from the sun, 100 m to 3 km, the tables' own in-scatter; suns of 60 and 35 degrees
+  together) divides the old reach: clean 0.41 (7.7 to 18.8 km), maritime 0.46 (6.0 to 13.0), continental 0.44 (6.5 to 14.8), arid 0.45 (5.5 to 12.2), hazy 0.58
+  (2.3 to 4.0), overcast 0.46 (8 to 17.4); the mist 0.53 (900 m to 1.7 km), `DAY_HAZE` 0.54 (33 to 61 km), `OUR_NO_FOG` 0.62 (12 to 19.4 km). Not refitted: rows with a stated
+  visibility (fogs, rain, snow: `atmosphere::Look`, `WET_AIR`), the aerosol, the hues. The best scale falls with the sun (clean 0.50 at 60 degrees, 0.38 at 35, 0.28 at 20,
+  0.22 at 10, 0.20 at 5: the in-scatter toward a low sun is forward Mie scattering, brighter against the ground), so a golden hour keeps more veil than before (decided
+  to stay: no sun-dependent veil). Residual rms of the fit at 35 degrees 5/255 (22 unfitted), at 10 degrees 27 (74); dark ground (0.03) still veils more than before at 300 m
+  to 1 km (about +12 to +19 /255 at 35 degrees). The photograph of Joux Verte is not on disk and the old numbers are stale (tone and exposure moved).
+- One medium for the clear air (2026-12-19, `render/linear-stage`): the froxel volume's air is the aerial table's own (`skylight::air_extinction`: Rayleigh, aerosol with its absorption and
+  haze per km with scale heights, at the eye's altitude; `table_air` in `volume.wgsl`), or the height fog's where that is thicker (a fog row's table haze is its own reach: the max, not a sum,
+  keeps one medium), lit with the table's in-scatter along the froxel's ray (the mist's share only where the fog is the air). `air::air` (`CLEAR_AIR` 0.2 and `RAIN_AIR` 0.1 times 1/range,
+  eye-set, never fitted) is gone: it had given Pengonpohja's `607O_M_heavyfog_heavycloud` row, fog off, 2.0e-3 /m (1.5 km) on top of the table's haze, and inside 800 m the table's haze
+  and that floor both scattered. Where the volume runs (`frame.skylight.x`: the main view's stage and backdrop) `fogged` applies the table's haze only beyond `VOLUME_FAR`
+  (the whole path's transmittance over the path to the range, the in-scatter difference over that transmittance, as `height_fog_cover_beyond`). Seam at 800 m (CPU twin of the volume and `fogged`,
+  `volume_seam_probe` in `skylight/fit.rs`, clean and hazy air, suns of 60 and 20 degrees, toward and away): 790 to 810 m steps smoothly, the in-scatter 0.2 to 1.8 % under the table's whole path
+  (the 64 log slices), the transmittance 0.03 to 0.1 % over. Reference shots (`render-shots.py`, RMSE against main): Pengonpohja 9555 to 3862 of 65535, Odry 4790 to 3819, 532 Fiesta 4854 to 3866,
+  Sa Calobra 5489 to 5196, Sipirkakim 3687 to 4219 (a touch hazier far hills), fog rows unchanged (the fog is the air there). Lamps' beams: the clear table's extinction is 3 to 10 times under the old
+  floor's, so the beams in clear night air show less than the floor gave (they were already too thin to show, above; the night shots differ 0.002 to 0.005, the snow row's beams the same by eye); no floor
+  reintroduced. Decided: the fog's sun lobe stays the display-fitted one (`haze_colour`, `height_fog_light`, the volume's `SUN_SHARE`). The physical one, the normalised Henyey-Greenstein phase (g 0.7) times the
+  sun's irradiance, is 1.6 to 3.4 times brighter toward the sun at Luceram's fog (1.6 at 1 degree, 2.2 at 6, 3 at 11; 1.1 times away, `fog_lobe_probe`, `lobe.txt`): to revisit with the shade's brightness
+  (fogged dark slopes read as a wall because the shade under them is darker than its sky would give). The air is the max of the fog's and the table's, not the sum (decided).
 Gap: the viewer's `relight::site` still misses an RSF stage's country in live runs (the launcher names the track file);
 the climate reads it from the folder.
 
@@ -563,8 +586,8 @@ white wall; other frames byte-identical, 2026-10-27). The sky gradient, doubled 
 - One air for every stage (ours, 2026-11-21, `skylight::Air`): under the physically based sky the haze no longer
   takes the section's fog colour, its `FogEnd` on a clear day or the plain word's thicker aerosol. Clear days (any
   section not `hazy`, overcast or raining) take the crisp blue air calibrated on Joux Verte against a photograph
-  (aerosol 0.05, hue (0.55, 0.64, 0.80), 7.7 km; `notes/assetto.md`), overcast or rain a grey one (0.1, 4.6 km),
-  `hazy` sections a hazy one (0.2, 2.3 km); a fogged section keeps its `FogEnd` as the reach, in a grey hue. A
+  (aerosol 0.05, hue (0.55, 0.64, 0.80), 18.8 km since 2026-12-19, 7.7 before; `notes/assetto.md`), overcast or rain a grey one (0.1, 4.6 km),
+  `hazy` sections a hazy one (0.2, 4.0 km since 2026-12-19, 2.3 before); a fogged section keeps its `FogEnd` as the reach, in a grey hue. A
   converted stage's `[ReRbrAir]` `fog_color` and `aerosol` replace the clear day's only (they overrode every weather);
   the converter no longer writes them. The linear fog and our dawn and dusk mist are unchanged.
 - Overcast haze on the stage (ours, 2026-11-27): `fogged` (`shader.wgsl`) took the aerial table only with the sun out
@@ -644,11 +667,12 @@ white wall; other frames byte-identical, 2026-10-27). The sky gradient, doubled 
   no air (even a 12 m halo bloomed red over the night sky). Nothing nearer than 3 m marches (the cabin, with a
   margin past the windscreen: a depth threshold flip-flopped on the pillars and dash). Measured at merge
   (`21b322bb`) the cockpit liner lifted +11 and heavy snow read dark; fixed since (below).
-  Fog-open-items (branch `render/fog-open-items`): (1) The analytic fog mixes in display units (`graded(mix(c_disp,
-  haze_disp, cover))`); the march added linear scatter over the linear scene, which over dark ground (far forest) is
-  about 2x the fog (pow 2.2 is convex). Now the air's froxels hold display-unit scatter and `fs_pre_fog` computes
-  `pow(pow(scene,1/2.2)*T + air, 2.2) + own`; dust and lamps stay linear in a second half of the lit map (128
-  layers, `volume_half`). With it the slice read is the correct one (`volume_slice` no longer divides by
+  Fog-open-items (branch `render/fog-open-items`): (1) The analytic fog mixed in display units (`graded(mix(c_disp,
+  haze_disp, cover))`); the march added linear scatter over the linear scene, which over dark ground (far forest) was
+  about 2x the fog (pow 2.2 is convex). Then the air's froxels held display-unit scatter and `fs_pre_fog` computed
+  `pow(pow(scene,1/2.2)*T + air, 2.2) + own`; since 2026-12-18 both are linear (`render/linear-stage`, below): the
+  froxels hold linear scatter, `fs_pre_fog` is `scene*T + air + own`; dust and lamps stay a second half of the lit map
+  (128 layers, `volume_half`: sky pixels take only that half). With it the slice read is the correct one (`volume_slice` no longer divides by
   `VOLUME_SLICES`, as `particles.wgsl`). Evidence: pian road -9.3 -> +1.3, komarov mid/near +4.4/-5.0 -> -0.5/-0.1
   vs off, with the beams out of the off frame. (2) The marched frame is fogged before metering (`fs_pre_fog`), so
   exposure sees it; the glass alpha (TAA mask) dims the added fog, so the liner stays within 2 of off. (3) Clear air
@@ -799,7 +823,7 @@ probably fit the wrong hour.
 - The lamps' light in the air (history, `fs_beams` of the deleted `light_shafts.wgsl`; the volume's lamps do it now): quarter-size ray march at night and dusk (Kulla and
   Fajardo 2012): 1.36 ms at 1080p. The main pass keeps its depth whenever the post pass runs (else the beams marched
   120 m of fog over the cabin).
-- The beams' air follows our fog choice (`air::air`, now the volume's density floor; 2026-11-16): fog off clears the section's light fog
+- The beams' air followed our fog choice (history, `air::air`, the volume's density floor, deleted 2026-12-19; 2026-11-16): fog off clears the section's light fog
   as it clears the mist, never above the section's own air. It had ignored the choice, a white veil over the road
   ahead (Sardian 3300, Custom weather: 8.8 to 2.2 % of the road area clipped; the damp and wet roads, darker, had
   raised the exposure further). Tried and dropped: a meter that holds the exposure down by the 95th percentile at
@@ -1168,8 +1192,46 @@ swaps the `Predicate = on/off` parts and restarts the flare fade.
   body classes (ADAM R2's pods, 208 R2's and Rally4's bumper lamps: `CarPaint` bulbs, not told from a housing),
   points off their mesh (Clio Rally3's pods), the Fiesta WRC 2014's tails (no lamp faces at them), no brake part on
   the Evo II (the 306 Maxi's brake glows through its unlit tail faces, so by day only). The Delta's four centre pods have no lamp record (dark in the game too).
-- Ours: the headlights' light back off the road (`lamp_bounce` in `lamps.wgsl`): two Lambertian patches facing up, 15
-  and 55 m ahead; scene +0.15 ms at night (45O chase and cockpit).
+- Ours: the lamps' first bounce off the ground (2026-12-18, `lamp_bounce.rs`, `lamp_ground` in `night.wgsl`; replaces
+  `lamp_bounce`, two soft road patches per lamp, which only the stage and the cabin took): once a frame the CPU
+  integrates the lamps' pattern (`beam`, `signal`, copies of `lamps.wgsl`'s, a test holds the constants) over the rays
+  that meet the ground (a plane through the car's lowest point along its up; cached per lamp kind, tilt, height) into
+  four headlight patches (bands 0-10, 10-22, 22-45, 45+ m ahead of the lamp) and one for the rear lamps (reach 25 m):
+  flux times the ground albedo 0.15 (0.7 of it wet, `WET_DARKEN`), position, area (`Frame::bounce`). A face takes
+  `flux G / (pi d2 + area)`, `G` the point form's two cosines far off and, by the patch's disc form factor, what a face
+  takes from the lit ground about it (`(1 - n.up) / 2`) inside its reach (the point form alone gave 0.1-0.3 of the
+  ground summed cell by cell near the beam). A face turned from a patch (a car's rear, a trunk's far side) cannot see
+  the ground that patch lights, so it takes the lit ground's light only where it stands inside the patch's footprint
+  (horizontal distance from its centre under the radius, a short soft edge), none outside (test: a rear face 1 m up
+  takes exactly 0 from the four headlight patches, dipped and main). Only faces above the ground take it; Lambert, unshadowed, no air, no
+  specular. Receivers: the stage (`lamp_sum`), the cabin (`cabin_irradiance`, still times `CABIN_LAMP_LIGHT` 40 and
+  the face's sky share), `lit()` (car, crowd, characters; no `LAMPS` variant there, so a uniform gate, `Frame::bounce[10].w`,
+  not the override). Off: `RERBR_NO_LAMP_BOUNCE=1` (pipeline override `LAMP_BOUNCE` and the CPU patches). Energy
+  (tests in `lamp_bounce.rs`): dipped road at the hot spot (35 m) 0.66 lux; a white vertical face 2 m beside it, 1 m up,
+  turned to the car 0.044 lux (ground summed: 0.053), main beam 0.09 (0.13), against 0.1-0.3 lux of moon; car front
+  0.04 (ground 0.15, the worst receiver); rear lamps' 100 cd on a rear bumper 0.004 lux of red (road behind: 0.009).
+  Shots (1080p, 7 shots, RMSE against main): day Gabiria M3 and Luceram Fiesta 0, golden Gabiria Escort 3.2 %, night
+  Gabiria Fiesta chase 1.75 %, Luceram 131 cockpit 0.83 %, Sardian Clio cockpit 0.87 %, Sardian M3 chase 0.16 %; scene
+  pass 2.92 to 2.89 (Gabiria chase) and 2.75 to 2.74 ms (Clio cockpit). Mean luminance (linear Y) of the dark ground
+  and trunks about the beam (pixels under 0.02 with the bounce off, the car left out), main / off / the branch before
+  the footprint / now: Gabiria chase 0.0060 / 0.0048 / 0.0066 / 0.0068 (a ring within about 120 px of the beam; all
+  the dark pixels 0.0051 / 0.0028 / 0.0056 / 0.0057), golden Escort 0.0057 / 0.0051 / 0.0061 / 0.0063, Sardian M3
+  0.0097 / 0.0097 / 0.0098 / 0.0098 (moon-lit: no change): over the beam-less look the old two patches add 0.0012 (Gabiria chase ring), the
+  branch before the footprint 0.0018, now 0.0020: the new term is 1.6 times the old one, 13 % on the dark ground's
+  and trunks' mean (0.0060 to 0.0068). Seen: the trunks beside the beam and the verge take a little light, visible
+  side by side only (trunk crop 0.033 to 0.040); the Fiesta's rear (plate, livery, lit neutral) is back at main's
+  level (0.00103 main, 0.00124 before the footprint, 0.00107 now); the Escort's plate keeps a red glow (R 27 of 255
+  against main's 3) from the rear patch, the brake lamps' own spill, brakes on in that shot: a red lamp's colour
+  carries its luminance in R alone (Y = 0.2126 R, so 70.6 units for 100 cd, 4.7 times the grey lamp's), so the
+  energy table's 0.004 lux is photometric and the red channel takes 0.019 lux of it. Checked (2026-12-19) by
+  replacing the plate's `lit()` output with known constants and reading the display against them: the plate's added
+  scene light is 1.5-1.9e-4 over an albedo of 0.63 and `day_sun.w / pi` 0.016, i.e. 0.015-0.019 lux in R, and the
+  Rust mirror gives 0.0188 lux in R at the plate with that frame's patch (rear patch 315 m2, 7.6 m behind, nothing
+  from the headlight patches): shader and model agree. The glow reads strong because the night exposure lifts
+  0.0002 to 25 of 255 (a 0.2 lux moonlit white face, 0.002, shows about 110); no red on the road behind (0.01-0.03 lux). The
+  cabin without the old x40: RMSE 0.4-0.7 % against before, nothing visible (honest value invisible); with it the
+  cage, pillars and dash forms show, lit through the roof (no shadowing). The cabin's `CABIN_LAMP_LIGHT` x40 is not
+  energy-honest; it stays (decision).
 - Tried for the beam's white look (2026-10-25) and dropped: pulling the meter toward the 97th percentile, and local
   exposure from 1.5 stops (halos, day highlights down). The road under the beam at 1 to 5 lux against ~50x dimmer
   moonlight is physical.
@@ -2114,9 +2176,9 @@ stay for the grass field (`Stage::mark_surfaces`).
 
 Lighting, in pieces (each measured on its own before the merge):
 
-- Sky: Hillaire sky, aerial perspective, height fog, light shafts; the tables are stored in display colours once per sky
-  change (same frame within 1/255, 2026-10-20); under a clear sky the ground haze hides 70% no nearer than 7.7, 4.6 or
-  2.3 km (Koschmieder visibility 25, 15, 7.5 km; 2026-10-27), the day's mist 95% at 33 km.
+- Sky: Hillaire sky, aerial perspective, height fog, light shafts; the tables are stored once per sky
+  change, in linear light since 2026-12-18 (before in display colours: same frame within 1/255, 2026-10-20); under a clear sky the ground haze hides 70% no nearer than 18.8, 17.4 (overcast) or
+  4.0 km (visibility 47, 43, 10 km; 7.7, 4.6, 2.3 km before 2026-12-19, 2026-10-27), the day's mist 95% at 61 km.
 - Probes, occlusion, bounce, contact: reflection probes (`renderer/probes.rs`) along the driveline replace both
   per-frame cubes (headless 117 to 256 probes in 0.44 to 1.43 s, up to 67 MB). 41M 1080p drawn only 21.4 to 20.3 ms
   wet, 10.3 to 8.2 ms dry; additions off unchanged byte for byte (2026-10-25). Ambient occlusion from the stage's
@@ -2362,7 +2424,7 @@ Lighting, in pieces (each measured on its own before the merge):
 - Cloud bases unlit by the ground (2026-11-20, `cloud_volume.wgsl` `volume_march`): a sunlit cloud's ambient is the
   sky's light from above only, diffused down by `1 / (1 + VOLUME_DIFFUSION depth to_sun.y)` (the light march's depth,
   `to_sun.y` at least 0.2). The former bounce (albedo 0.15 times the sun's and sky's light) lit a broken deck's bases
-  nearly as bright as the sky between them: the clouds' light goes to display values before the haze is added, so even a
+  nearly as bright as the sky between them: the clouds' light went to display values before the haze was added (linear now, 2026-12-18; the deck below measured then), so even a
   few percent of the sky's light lifts a dark base far (sky_above times 0 to 0.1 to 1: deck luma 108 to 191 to 214).
   Joux Verte, broken, 13:00, the deck 6 to 25 degrees up (luma p10/p50/p90): 199/204/213 to 161/188/210, the CSP shot
   149/177/197; partly's cumulus bases 156/178/209 to 92/167/209. Retail 13:00 start views show little sky: unchanged
@@ -3245,6 +3307,34 @@ charts. Outside views only (the in-car view lights lit draws with the cabin's li
   (the gap was the mid-tones' darkness), its 90th 28.4 / 24.0 / 29.1 / 29.6 / 31.0. Sipirkakim's sunny sky paler, its
   pixels with a channel at 250 or more 11 to 19% (clouds and far hills still read); snow 0%, Hafren 1.8 to 1.9%.
   Contrast alone (a 1.15) left the median where it was: it pivots at `TONE_M`, about the frames' median.
+- Hue held in the shoulder (2026-12-19, the user's pick 2026-12-19 on the lighting sheet; `viewer --tone hue|channel`, default `hue`,
+  `channel` is main's curve on each channel; `post.wgsl` `tone_curve`, `HUE_*`; offline `scripts/tone-sweep.py`,
+  `tone-stats.py`): per channel below the curve's knee, above it the colour keeps its input's ICtCp hue and chroma at
+  the curve's intensity, held in range by taking chroma off, its strongest channel held to the per-channel curve's.
+  - Hue through +3 stops within 1.8 degrees (main: red -20, cyan -25, orange +44 by +5); a red lamp stays red to 8 times
+    white and is white by 32 (main: orange by 4); two-channel clipped pixels 1.0-1.9 % to 0.0-0.07 %. HDR output (a
+    throwaway build forcing headroom 4, 3 shots): coded values under 0.5, the SDR knee, identical to SDR; the curve
+    peaks at the headroom (1.818-1.825 of srgb(4) 1.8247); the shoulder starts at 0.63 of white there, as on main.
+  - Cost: post composite 0.16 to 0.25 ms at 1080p, 0.57 to 0.91 ms at 4K (retail 41M start, 120 frames, RX 9060 XT);
+    `--tone channel` is main's time. 31 % of that frame's pixels differ by more than 1/255 from `channel`, so the path
+    cannot be skipped for the near-grey ones. Tried, no change in time: the grey's PQ on one lane, `exp2`/`log2` for
+    `pow`, a saturation gate (0.05); the branch on the strongest channel over the knee already skips the hue path
+    below it (the branch alone costs 0.02/0.07 ms, `hue_held` the rest, about 20 `pow`s).
+  - Chart (ColorChecker, 3 shots, grey 130-223, `RERBR_EXP`-scaled sweeps): chroma at the same grey over patches whose
+    reference is not clipped, main / hue: Sipirkakim x0.77-0.89 / x0.93-0.99, Gabiria x0.83-0.90 / x0.87-0.93, 580
+    golden x0.95-0.98 / x1.00-1.11. Lightness-matched dE00 over those patches, Sipirkakim 2.1-3.8 / 1.0-1.4, Gabiria
+    5.8-7.5 / 5.9-6.4, 580 golden 5.9-7.2 / 6.5-7.2. Per patch the target "no worse than main" is not met: 22 patch
+    readings (of 126 unclipped, 12 charts) are worse by more than 0.3 dE: cyan, magenta, blue flower, bluish green, yellow
+    green, purple, worst 580 golden cyan 4.6 to 8.6, Gabiria magenta 5.9 to 8.8. The stage's light is off the chart's
+    (blue shade over a warm sun), and main's per-channel rotation toward white happens to offset it; the tone curve
+    alone on a neutrally lit chart is worse than main on 10 of 162 patch readings, by at most 1.4 dE.
+  - Sky ambient share 1 against 0.5 (experiment, nothing committed; 9 outside views, lower-frame L* medians of
+    per-view differences against the hue build at 0.5): share 1 untouched +1.8 +3.1 +3.1 +1.4 -0.4 (5th to 95th);
+    `TONE_A` 1.25 +1.2 +2.1 +3.1 +3.3 +1.4; 1.4 +0.5 +2.1 +4.2 +5.1 +2.2; `SUN_EXPOSURE` 1.2 moves only Odry and 532.
+    Share 1 lifts shade 1.6-2x (linear p10 +4 to +30 %) and narrows the linear p90/p10 by 0 to 0.8 stops (Odry 4.64 to
+    4.08, 532 5.40 to 4.64); the tables' own horizontal sun-over-shade is 4.15 (Odry), 6.39 (532), 3.51 (Sipirkakim),
+    against 7.3, 11.8 and 6.0 at share 0.5. No setting holds all five percentiles within 1.5: the best on spread (A 1.25,
+    `SUN_EXPOSURE` 0.6) is +1.4 on the spread but +4.2 at the median.
 
 ## Open
 
