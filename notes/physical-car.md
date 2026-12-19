@@ -984,7 +984,7 @@ The 2-10 Hz line force was 0.5-0.9x and is 0.8-1.4x; the force's rms, the corner
 the loads run 2-3x the reference's (NGP's gravel falls off steeply above 30 Hz; ours is the class's n^-2 through a
 point-sized patch), and the whole column torque above 10 Hz is 1-2.4x (Golf 7x at 30-70 Hz) there, mostly the
 scrub (`longitudinal`, 6-12 N m at 10-30 Hz on gravel before the change as well, from the tyre's fx noise) and the
-load's lever; options: a gravel class below 512 (HDM4's typical unsealed IRI 6 would be ISO class C, 256: -29 % in
+load's lever; Golf RSF 345 (line 0.043 against 0.017): not the class. Its column torque at 10-30 / 30-70 Hz is scrub 7.6 / 4.4, load lever 2.3 / 1.5, lateral 1.6 / 0.9, aligning 0.7 / 0.2 N m, while the reference holds only the last two kinds (3.4 / 0.7): the driven front wheel's fx follows its load (fx 576 N against fz 910 N at 10-30 Hz) through the scrub radius, a real term the reference leaves out; the road enlarges it (scrub 2.5 / 1.0 before). Gravel class: 512 stays (G; HDM4's typical unsealed IRI 6, `burger-vanzyl-2001`, would be class C, 256, by the usual IRI-to-class bands, which the library does not hold, so not taken); options: a gravel class below 512 (HDM4's typical unsealed IRI 6 would be ISO class C, 256: -29 % in
 amplitude; inferred), a stronger patch average on loose soil, or the scale `ROAD_ROUGHNESS` below 1 (G). Not checked
 on a wheel. Tools: `RERBR_DRIVE_HZ`, `RERBR_TRACE_WHEELS` (research env of `drive_physical`), `Car::steer_parts`,
 `Car::ground_reads`.
