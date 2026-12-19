@@ -368,7 +368,10 @@ impl SkyLight {
                 sample_count: 1,
                 dimension,
                 format: FORMAT,
-                usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING,
+                // The air fit's probe reads the tables back (`fit`).
+                usage: wgpu::TextureUsages::STORAGE_BINDING
+                    | wgpu::TextureUsages::TEXTURE_BINDING
+                    | if cfg!(test) { wgpu::TextureUsages::COPY_SRC } else { wgpu::TextureUsages::empty() },
                 view_formats: &[],
             })
         };
@@ -533,6 +536,9 @@ impl SkyLight {
         self.day.get()
     }
 }
+
+#[cfg(test)]
+mod fit;
 
 #[cfg(test)]
 mod tests {
