@@ -69,7 +69,7 @@ const CABIN_SUN: f32 = 2.0;
 // of it: about their albedo times `CABIN_SUN`.
 const CABIN_SUN_BOUNCE: f32 = 0.6;
 // The headlights' light back off the lit road, per unit of their colour times intensity (`lights::CANDELA`); with the
-// day's light (`cabin_day_lit`) the lamps' bounce (`lamp_bounce`).
+// day's light (`cabin_day_lit`) the lamps' bounce (`lamp_ground`).
 const CABIN_BOUNCE: f32 = 0.00004;
 
 // The headlights' bounce in the lit cabin (`cabin_irradiance`) over the physical value (ours, 2026-11-19): the road's
@@ -133,7 +133,7 @@ fn cabin_headlights(n: vec3<f32>) -> vec3<f32> {
 // sky reaches a face as much as the face sees of it (`specular.z`), coloured and weighed by what lies outside that way
 // (`cabin_window`, in full), dimmed in the stage's shade about the car (`cabin_shade`); the sun past the car's, the
 // stage's and the clouds' shadows. What its rays meet of the cabin gives it back (`cabin_bounce`). By night the
-// headlights off the road (`lamp_bounce`). Paint open to the sky (the bonnet seen from inside) takes the outside view's light. The sun's
+// headlights off the road (`lamp_ground`). Paint open to the sky (the bonnet seen from inside) takes the outside view's light. The sun's
 // highlight is capped (`CABIN_HIGHLIGHT`): in full, on the dash seen at a grazing angle, it lit the plastic white. A dial
 // face takes at least `CABIN_GAUGE_LEAST` of the open sky's light, so that it reads in the binnacle's shade.
 const CABIN_GAUGE_LEAST: f32 = 0.5;
@@ -243,11 +243,7 @@ fn cabin_irradiance(v: VertexOut, n: vec3<f32>, ndl: f32, shadowed: f32, under_c
     var e = sky_through * window * contact + baked * mix(1.0, contact, CABIN_NEAR_BOUNCE) + sun_through * ndl;
     let level = select(frame.dusk.w, 1.0, frame.night.x != 0.0);
     if (level > 0.0) {
-        var bounce = vec3<f32>(0.0);
-        for (var i = 0; i < 8; i++) {
-            bounce += lamp_bounce(frame.lamps[i], v.world, n, false);
-        }
-        e += CABIN_LAMP_LIGHT * level * sky * lamp_lux(bounce) * frame.day_sun.w / SKY_PI;
+        e += CABIN_LAMP_LIGHT * level * sky * lamp_lux(lamp_ground(v.world, n, false)) * frame.day_sun.w / SKY_PI;
     }
     if (mode.fresnel.z != 0.0) {
         let open = frame.day_sky.rgb * open_sky_light(n, n) * outside.rgb + frame.day_sun.rgb * max(dot(n, to_sun), 0.0) * (1.0 - shadowed) * outside.a * cloud;

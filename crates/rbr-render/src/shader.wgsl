@@ -125,6 +125,10 @@ struct Frame {
     // Our grass's profile in this view (`grass::Level::in_view`, `grass_density`): its share near the eye, the metres it
     // stays full within, the metres from which it fades out and by which it has faded to none.
     grass: vec4<f32>,
+    // The lamps' bounce off the ground (`lamp_bounce.rs`, `lamp_ground` in `night.wgsl`, ours): five patches, each a
+    // position and its area (w 0: none) then its flux colour (lamp units times m2); last the ground's normal and w 1
+    // when any patch is lit. The headlights' four first, then the rear lamps'.
+    bounce: array<vec4<f32>, 11>,
     // The car's parts that move on their own, model space to stage space by slot (`renderer::parts`, `placement`).
     parts: array<mat4x4<f32>, 32>,
 }
@@ -283,6 +287,8 @@ fn in_car() -> bool {
 }
 // The car's lamps light the stage's draws (`renderer::PipelineKey::lamps`).
 override LAMPS: bool = false;
+// The lamps' bounce off the ground (`lamp_ground` in `night.wgsl`): off with `RERBR_NO_LAMP_BOUNCE`, for before and after captures.
+override LAMP_BOUNCE: bool = true;
 // The stage has our grass field (`renderer::Enhance::grass`, `grass.rs`): the ground under it is thatched (`thatch`).
 override GRASS: bool = false;
 // The main view's draws after the depth prepass read the sun's shadow from its mask (`sun_mask.wgsl`), at the pixel
@@ -2200,6 +2206,8 @@ fn lit(colour: vec3<f32>, n: vec3<f32>, view: vec3<f32>, sunlit: f32, ambient: v
         if (street_on()) {
             linear += albedo * lamp_lux(street_sum(world, n, false)) * frame.day_sun.w / SKY_PI;
         }
+        // The car's lamps' bounce off the ground (`lamp_ground`), as much of it as the body lets reach the face.
+        linear += albedo * lamp_lux(lamp_ground(world, n, false)) * body_visible * frame.day_sun.w / SKY_PI;
         return pow(linear, vec3<f32>(1.0 / 2.2));
     }
     let h = normalize(to_sun + view);

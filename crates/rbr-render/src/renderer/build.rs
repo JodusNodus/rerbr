@@ -682,6 +682,7 @@ impl Renderer {
             movers: Default::default(),
             time: 0.0,
             lamps: [LampUniform::default(); MAX_LAMPS],
+            lamp_patches: Default::default(),
             lamp_matrix: None,
             profiler: None,
             start_board,

@@ -444,6 +444,7 @@ impl Context {
                         // The near roads' relief (`Enhance::relief`); `RERBR_RELIEF=show` paints its materials.
                         ("RELIEF", f64::from(u8::from(self.relief))),
                         ("CABIN_LOW", f64::from(u8::from(self.cabin_low))),
+                        ("LAMP_BOUNCE", f64::from(u8::from(crate::lamp_bounce::enabled()))),
                         (
                             "RELIEF_SHOW",
                             f64::from(u8::from(

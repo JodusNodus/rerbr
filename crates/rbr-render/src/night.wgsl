@@ -20,7 +20,7 @@ fn lamp_reach(world: vec3<f32>, n: vec3<f32>, toward: vec3<f32>) -> f32 {
 // ten-thousandth of what it is at 1.5 m) and `lamp_sum` returns at once (ours, for speed).
 const LAMP_REACH: f32 = 150.0;
 
-// The light the lit lamps and their bounce off the road (`lamp_bounce`) give a surface at `world` with normal `n`
+// The light the lit lamps and their bounce off the road (`lamp_ground`) give a surface at `world` with normal `n`
 // (`two_sided` for foliage cards), in the lamps' units (`lights::CANDELA`), before the knee (`lamp_knee`). `fs_main`
 // works it out once for all its paths. A foliage card in the headlights' shadow keeps `LAMP_THROUGH` of their light, as
 // the sun's shadow takes half off one (`sun_light`): the light comes through the leaves in front, and the tufts' opaque
@@ -43,12 +43,11 @@ fn lamp_sum(world: vec3<f32>, n: vec3<f32>, two_sided: bool) -> vec3<f32> {
     if (!near) {
         return vec3<f32>(0.0);
     }
-    var sum = vec3<f32>(0.0);
+    var sum = lamp_ground(world, n, two_sided);
     var rear = vec3<f32>(0.0);
     var shadow = -1.0;
     for (var i = 0; i < 8; i++) {
         let lamp = frame.lamps[i];
-        sum += lamp_bounce(lamp, world, n, two_sided);
         var light = lamp_toward(lamp, world);
         if (all(light == vec3<f32>(0.0))) {
             continue;
@@ -70,6 +69,52 @@ fn lamp_sum(world: vec3<f32>, n: vec3<f32>, two_sided: bool) -> vec3<f32> {
         }
     }
     return sum + REAR_KNEE * rear / (REAR_KNEE + rear);
+}
+
+// The lamps' first bounce off the ground (ours; `lamp_bounce.rs` works the patches out once a frame): the lit road as
+// five Lambertian patches on the ground (`frame.bounce`: four for the headlights, one for the rear lamps), each with the
+// light its part of the ground takes from the lamps times the ground's albedo 0.15 (0.7 of that wet) as its flux. A face
+// at `world` with normal `n` takes `flux G / (pi d2 + area)`: far from the patch `G` is the point form's two cosines,
+// and `area / (area + pi d2)` of the way to the patch (a disc's form factor) it turns to what a face takes from the lit
+// ground about it, `(1 - n.up) / 2` (a vertical face half of the ground's exitance, one facing down all of it), so that
+// near the patch the light is its exitance at most. Only the faces above the ground take it (the car's floor and
+// whatever is under it get none; its underside from the road below it does), unshadowed, Lambert alone, in the lamps'
+// units as `lamp_sum`'s. Against the ground summed cell by cell the patches give 0.3 to 1.3 of its light about the beam
+// (`the_patches_give_what_the_lit_ground_would`); a white vertical face 2 m beside the dipped beam's hot spot takes
+// 0.05 lux, 0.1 to 0.3 lux being the moon's (`a_white_face_beside_the_hot_spot_takes_what_the_model_says`).
+fn lamp_ground(world: vec3<f32>, n: vec3<f32>, two_sided: bool) -> vec3<f32> {
+    if (!LAMP_BOUNCE || frame.bounce[10].w == 0.0) {
+        return vec3<f32>(0.0);
+    }
+    let up = frame.bounce[10].xyz;
+    var sum = vec3<f32>(0.0);
+    for (var k = 0; k < 5; k++) {
+        let spot = frame.bounce[2 * k];
+        if (spot.w == 0.0) {
+            continue;
+        }
+        let to = world - spot.xyz;
+        let d2 = dot(to, to);
+        let away = to * inverseSqrt(max(d2, 1e-6));
+        let above = dot(away, up);
+        if (above <= 0.0) {
+            continue;
+        }
+        let near = spot.w / (spot.w + SKY_PI * d2);
+        let toward = dot(n, -away);
+        let point = above * select(max(toward, 0.0), mix(abs(toward), 1.0, 0.5), two_sided);
+        // A face turned from the patch (a car's rear, the far side of a trunk) cannot see the ground it lights, the body or
+        // the trunk is in the way: it takes the lit ground's light only where it stands within the patch's own footprint
+        // (its radius from the area, a short soft edge), none outside it.
+        let radius = sqrt(spot.w / SKY_PI);
+        let across = length(to - up * dot(to, up));
+        let footprint = 1.0 - smoothstep(radius, 1.2 * radius + 0.5, across);
+        let turned = 1.0 - smoothstep(0.0, 0.1, toward);
+        let facing = mix(smoothstep(-0.3, 0.2, toward), 1.0, near);
+        let ground = select(0.5 * (1.0 - dot(n, up)) * mix(facing, footprint, turned), 0.5, two_sided);
+        sum += frame.bounce[2 * k + 1].rgb * (mix(point, ground, near) / (SKY_PI * d2 + spot.w));
+    }
+    return sum;
 }
 
 // Whether the stage's lamps are lit (none by day, or on a stage without them).
