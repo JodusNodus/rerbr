@@ -51,20 +51,28 @@ struct Air {
 /// The aerosol depths sit in the measured ranges at 550 nm (Hess, Koepke and Schult 1998, OPAC: clean continental 0.064,
 /// average continental 0.151, polluted 0.327), the humid weathers' grown by the aerosol's swelling with humidity
 /// (Hänel 1976, `(1 - RH)^-0.3`: 1.6 times at 80 %, 2 at 90 %). The reaches put the visibility (95 % hidden, 2.5 times
-/// the reach) in the International Visibility Code's bands: clear 19 km (clear, 10 to 20), hazy 5.7 km (light haze, 4
-/// to 10), rain 11.5 km.
+/// the reach) in the International Visibility Code's bands: clear 47 km (very clear, over 20), hazy 10 km (light haze,
+/// 4 to 10).
 ///
 /// Ours on every stage, in place of the sections' fog colours, `FogEnd` and weather words (2026-11-21). The clear day's
 /// by [`Climate`] (2026-12-03): the clean air as Joux Verte's mountain against a photograph (`notes/assetto.md`: a
 /// warm grey at aerosol 0.2 drew it near white, this blue-grey within 15 levels of the photograph); the others ordered
 /// as OPAC's clean maritime, average continental and desert depths but held near the clean air's (0.12 continental
 /// flattened Odry's low sun in its forest, 0.08 still dimmed it), the desert's under the `hazy` row's; their
-/// visibilities (2.5 times the reach) 15, 16 and 14 km; humid air greyer, dusty air warmer and deeper. Not yet set
+/// visibilities (2.5 times the reach) 33, 37 and 30 km; humid air greyer, dusty air warmer and deeper. Not yet set
 /// against photographs as the clean air was.
-const CLEAR_AIR: Air = Air { aerosol: 0.05, hue: Vec3::new(0.55, 0.64, 0.80), reach: 7.7, height: 0.15 };
-const MARITIME_AIR: Air = Air { aerosol: 0.06, hue: Vec3::new(0.60, 0.67, 0.79), reach: 6.0, height: 0.2 };
-const CONTINENTAL_AIR: Air = Air { aerosol: 0.06, hue: Vec3::new(0.58, 0.65, 0.78), reach: 6.5, height: 0.2 };
-const ARID_AIR: Air = Air { aerosol: 0.1, hue: Vec3::new(0.68, 0.67, 0.64), reach: 5.5, height: 0.4 };
+///
+/// The reaches of the clear climates, [`GREY_AIR`] and [`HAZY_AIR`] are the eye-set ones (2026-11 to 12) over the
+/// linear mix (2026-12-19, `render/linear-stage`): they were set through a mix on display colours, which veils dark
+/// ground much less than `ground * transmittance + in-scatter` does, so at the same density the linear stage drew
+/// shaded foliage a blue wall. Each is its old reach over the scale `scripts/air-fit.py` finds (clean 0.41, maritime
+/// 0.46, continental 0.44, arid 0.45, grey 0.46, hazy 0.58: the linear mix over grey ground of 0.08 nearest the display
+/// mix at the old reach, along a horizontal ray toward and away from the sun, 100 m to 3 km, suns of 60 and 35
+/// degrees; the fit's best scale falls toward a low sun, which is the forward scattering). The aerosol is unchanged.
+const CLEAR_AIR: Air = Air { aerosol: 0.05, hue: Vec3::new(0.55, 0.64, 0.80), reach: 18.8, height: 0.15 };
+const MARITIME_AIR: Air = Air { aerosol: 0.06, hue: Vec3::new(0.60, 0.67, 0.79), reach: 13.0, height: 0.2 };
+const CONTINENTAL_AIR: Air = Air { aerosol: 0.06, hue: Vec3::new(0.58, 0.65, 0.78), reach: 14.8, height: 0.2 };
+const ARID_AIR: Air = Air { aerosol: 0.1, hue: Vec3::new(0.68, 0.67, 0.64), reach: 12.2, height: 0.4 };
 
 /// The climate a stage's place has (`relight::climate`), which picks its clear day's air; any other weather's air is
 /// the row's alone.
@@ -91,15 +99,15 @@ impl Climate {
         }
     }
 }
-/// Under an overcast sky: a cloud deck does not thicken the air under it (8 km reach, 20 km visibility, 2026-12-03; 15 km
-/// reach, 37 km, was above the measured range), so the
+/// Under an overcast sky: a cloud deck does not thicken the air under it (17.4 km reach, 43 km visibility: 8 km, 20 km, 2026-12-03 through the display mix; 15 km
+/// reach, 37 km, was above the measured range then), so the
 /// far land keeps its shape and darkness, blue-grey (Chevron's video, 2026-11-27: at 4.6 km the ridges 3 km off read
 /// near white once the haze reached the stage).
-const GREY_AIR: Air = Air { aerosol: 0.08, hue: Vec3::new(0.64, 0.69, 0.78), reach: 8.0, height: 0.2 };
+const GREY_AIR: Air = Air { aerosol: 0.08, hue: Vec3::new(0.64, 0.69, 0.78), reach: 17.4, height: 0.2 };
 /// Under rain or snow (2.8 km reach: light rain's 7 km visibility over 2.5; the row's own fog replaces it under a fog row).
 const WET_AIR: Air = Air { aerosol: 0.1, hue: Vec3::new(0.68, 0.71, 0.76), reach: 2.8, height: 0.2 };
 /// Under the `hazy` sections.
-const HAZY_AIR: Air = Air { aerosol: 0.2, hue: Vec3::new(0.74, 0.74, 0.74), reach: 2.3, height: 0.3 };
+const HAZY_AIR: Air = Air { aerosol: 0.2, hue: Vec3::new(0.74, 0.74, 0.74), reach: 4.0, height: 0.3 };
 /// The hue of the weather's fog (its visibility its reach).
 const FOG_HUE: Vec3 = Vec3::new(0.72, 0.74, 0.77);
 /// The land's albedo under the sky (its light from below the horizon, the multiple scattering's ground): forest,
