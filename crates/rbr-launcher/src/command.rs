@@ -823,12 +823,14 @@ impl Form {
                 self.here().join(crate::home::CACHE).join("engine").display().to_string(),
             ]);
         }
-        // The physical car's force is always its tyres' (without the flag at the standalone's suggested trail).
+        // The physical car's force is always its tyres', a straight line at the wheel, with or without the switch (the
+        // viewer reads `--physics physical`; the standalone takes the trail it suggests without `--ffb-tyres`); its road
+        // texture follows its own switch alone. NGP's and the experimental physics' need the tyres' switch for both.
         if self.ffb.tyres {
             args.extend(["--ffb-tyres".to_owned(), TYRES_TRAIL_MM.to_owned()]);
-            if self.ffb.surface {
-                args.extend(["--ffb-surface".to_owned(), SURFACE_WEIGHT.to_owned()]);
-            }
+        }
+        if self.ffb.surface && (self.ffb.tyres || physics == crate::physics::PhysicsProfile::Physical) {
+            args.extend(["--ffb-surface".to_owned(), SURFACE_WEIGHT.to_owned()]);
         }
         // The stick's and the keys' steering (ours, `rbr_gameplay::steering`): flags, so a replay steps with them.
         args.extend(self.bindings.steering.stepping_args());
@@ -1878,7 +1880,8 @@ mod tests {
     }
 
     /// The physical car's preview builds a command `rbr-standalone --physics physical --live` takes: the profile, the
-    /// player's aids, the Drive page's setup and the tyres' force (its trail when the switch is on, else the standalone's),
+    /// player's aids, the Drive page's setup and the tyres' force (its trail when the switch is on, else the standalone's; a
+    /// line at the wheel either way) and the road's texture on its own switch,
     /// with the saves, the profile, the replay, the ghosts and the UDP telemetry as every physics, without what it refuses (the
     /// force trials); it refuses what the standalone would (a retail slot car) before starting.
     #[test]
@@ -1930,8 +1933,12 @@ mod tests {
             // The player's automatic gears reach the physical car, whose aids act in front of it.
             assert_eq!(value(standalone, "--auto-gears").as_deref(), Some("on"), "{args:?}");
             assert_eq!(value(standalone, "--ffb-tyres"), tyres.then(|| TYRES_TRAIL_MM.to_owned()), "{args:?}");
-            // The road's texture reaches it as it does NGP's car (with the tyres' force, as the standalone asks).
-            assert_eq!(value(standalone, "--ffb-surface"), tyres.then(|| SURFACE_WEIGHT.to_owned()), "{args:?}");
+            // The road's texture follows its own switch, not the tyres' (the force is a line at the wheel either way).
+            assert_eq!(value(standalone, "--ffb-surface").as_deref(), Some(SURFACE_WEIGHT), "{args:?}");
+            form.ffb.surface = false;
+            let args = launch(&mut form);
+            assert_eq!(value(standalone_part(&args), "--ffb-surface"), None, "{args:?}");
+            form.ffb.surface = true;
             assert!(value(standalone, "--car-pack").is_some_and(|p| p.contains("Ford_Fiesta_Rally2_ngp7")));
             // The UDP telemetry reaches it (the packet is filled from its own state).
             assert_eq!(value(standalone, "--telemetry-udp").as_deref(), Some("127.0.0.1:6776"), "{args:?}");

@@ -17,7 +17,8 @@ const FFB_SCALE: f32 = 1.0;
 /// The force feedback's level (S), a presentation scale on the tyres' column torque, the same for every car and
 /// surface, on top of [`FFB_SCALE`] and the car's own sensitivity: the wheel a driver feels is `S` times the car's own
 /// torque before NGP's curve. Chosen to match the strength of the reference (NGP and the experimental physics with
-/// `--ffb-tyres`, wheel linearity 100, the user's strength 1), over the Golf, the Fiesta Rally2 and the Porsche 911 SC RS
+/// `--ffb-tyres`, wheel linearity 100, the user's strength 1; the physical car's wheel is always linearity 100), over
+/// the Golf, the Fiesta Rally2 and the Porsche 911 SC RS
 /// on the pads' ramps and the autopilot's stage drives (2026-12-19): the stage drives want 1.08 (force rms and corner
 /// force), the pads' peaks 1.25, so 1.15 sits between them with no more saturation than the reference.
 /// `notes/physical-car.md` "Force feedback against the reference" has the candidates and the table. Not physics: it
@@ -149,7 +150,8 @@ impl Physical {
 
     /// The force the wheel gets, in [-1, 1] before the player's settings: the front tyres' torque
     /// ([`rbr_ffb::tyre_ffb::physical_torque`]) and the road's texture through NGP's curve at the car's sensitivity; 0 without
-    /// [`Physical::set_ffb`].
+    /// [`Physical::set_ffb`]. NGP's curve is only the encoding to the wheel thread: `rbr_input::ffb::shape` inverts it
+    /// to the line the driver feels, always on this car (the viewer reads `--physics physical`).
     pub fn wheel_force(&self) -> f32 {
         let Some(ffb) = self.ffb else { return 0.0 };
         rbr_physics::car_body::ffb_curve::curve(self.wheel_torque(), false, ffb.sensitivity)
