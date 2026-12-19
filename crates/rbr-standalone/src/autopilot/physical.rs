@@ -36,8 +36,15 @@ use crate::live::Live;
 use crate::physics::physical::{self, Physical, STEP};
 use crate::stage::StageData;
 
-/// Steps airborne and sinking before the drive ends as fallen through the ground (about 2 s).
-const FALL_STEPS: u32 = 300;
+/// Preserve the original 300-step window at 7 ms, including when tracing at a different rate.
+const FALL_TIME: f32 = 300.0 * STEP;
+
+/// A rolling car can have all wheels clear while the body is still hitting the road.
+fn falling(unsupported: &mut u32, dt: f32, supported: bool, vz: f32) -> bool {
+    *unsupported = if supported { 0 } else { *unsupported + 1 };
+    *unsupported as f32 * dt >= FALL_TIME && vz < -3.0
+}
+
 /// The trace header, the NGP trace's columns (`drive.rs`'s `TRACE_HEADER` plus the past/yaw/beta columns).
 const TRACE_HEADER: &str =
     "# step time speed thr brk gear engine x y z off str locked wfl wfr wrl wrr ffb glong glat since yaw beta\n";
@@ -274,8 +281,9 @@ pub fn drive_physical(
                 up_by[w][band] += u32::from(!read.on_ground);
             }
         }
-        airborne = if wheels.iter().all(|w| !w.on_ground) { airborne + 1 } else { 0 };
-        if airborne >= FALL_STEPS && pose.velocity[2] < -3.0 {
+        let touch = car.contacts();
+        let supported = wheels.iter().any(|w| w.on_ground) || touch.count > 0 || touch.prop_impulse > 0.;
+        if falling(&mut airborne, step_s, supported, pose.velocity[2]) {
             end = format!("fell through the ground at step {k} (airborne, sinking at {:.1} m/s)", pose.velocity[2]);
             break;
         }
@@ -429,4 +437,26 @@ pub fn drive_physical(
         );
     }
     PhysicalDrove { steps: done, end, reached, samples, trace, damage: car.damage().map(|d| d.carried()) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn falling_requires_continuous_loss_of_support_at_either_step_rate() {
+        for dt in [STEP, 1. / 720.] {
+            let mut steps = 0;
+            let n = (FALL_TIME / dt).round() as u32;
+            for _ in 1..n {
+                assert!(!falling(&mut steps, dt, false, -4.));
+            }
+            assert!(!falling(&mut steps, dt, true, -4.));
+            assert!(!falling(&mut steps, dt, false, -4.));
+            for _ in 0..n {
+                assert!(!falling(&mut steps, dt, false, 1.));
+            }
+            assert!(falling(&mut steps, dt, false, -4.));
+        }
+    }
 }
