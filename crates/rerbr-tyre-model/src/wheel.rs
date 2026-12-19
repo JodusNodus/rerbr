@@ -716,21 +716,35 @@ impl Tyre for Brush {
             surf_static,
             surf_kinetic,
         };
-        let steady = match &self.loose {
+        let evaluate = |e: &EvalInput| match &self.loose {
             Some(l) if soil => {
                 let s = &x.surface;
                 let gravel = loose::class_share(s.class, s.blend, loose::GRAVEL_CLASS);
                 let snow = loose::class_share(s.class, s.blend, loose::SNOW_CLASS);
                 // The loose tyre's own calibration point (NGP's levels on a unit surface at its temperature).
-                let e = EvalInput { bulk_temp: l.cal.t_cal, ..e };
+                let e = EvalInput { bulk_temp: l.cal.t_cal, ..*e };
                 loose::eval(&e, l, gravel, snow, f64::from(s.soil_depth))
             }
-            _ => brush::eval(&e, &cal.with_camber(f64::from(x.camber_sin), self.compound.camber_mu)),
+            _ => brush::eval(e, &cal.with_camber(f64::from(x.camber_sin), self.compound.camber_mu)),
         };
+        let steady = evaluate(&e);
         let limit = steady.mu * fz;
-        let (fx, fy) = brush::step_dynamic(
+        // The relaxation length follows the force characteristic's local slope (Pacejka eq. 7.36): the steady force a
+        // little either side of the slip, along its direction.
+        let lag = if vr.abs() > 0.2 && steady.sx.hypot(steady.sy) > 1e-4 {
+            let (vsx, vsy, _) = brush::slip_velocities(&e);
+            brush::lag_ratio(|k| {
+                let scaled = EvalInput { vy: vsy * k, spin: (vsx * k - e.vx) / e.radius, ..e };
+                let o = evaluate(&scaled);
+                o.fx.hypot(o.fy)
+            })
+        } else {
+            1.0
+        };
+        let (fx, fy) = brush::step_dynamic_lag(
             &mut self.trans,
             &steady,
+            lag,
             vr,
             brush::carcass_x(cal, 1.0),
             self.compound.carcass_y,

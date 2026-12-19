@@ -818,11 +818,52 @@ pub fn step_dynamic(
     limit: f64,
     dt: f64,
 ) -> (f64, f64) {
+    step_dynamic_lag(st, steady, 1.0, vr, k_x, k_y, limit, dt)
+}
+
+/// The tangent-to-secant ratio's floor, so a saturated patch keeps a short but finite lag (Pacejka's sigma_min, ch. 7,
+/// below eq. 7.37: the length is limited downwards to avoid instability; Higuchi's 0.02 m against 0.62 m at 5 degrees
+/// and 4 kN, Fig. 7.8, is 0.03, this the guess above it; G).
+pub const LAG_RATIO_MIN: f64 = 0.05;
+/// The rolling speed over which the tangent length fades in from the secant's, m/s: the deflection's kinematics at
+/// standstill keep the secant form (Pacejka's eq. 7.26 treats the low-speed end by damping; G).
+pub const LAG_FADE_SPEED: f64 = 2.0;
+
+/// The tangent over the secant of the steady force against its slip, `d ln F / d ln s` along the slip's direction,
+/// from the steady force at 1 - eps and 1 + eps times the slip (`at` gives it), held to [`LAG_RATIO_MIN`]..1.
+pub fn lag_ratio(at: impl Fn(f64) -> f64) -> f64 {
+    const EPS: f64 = 0.05;
+    let f = at(1.0);
+    if f.is_nan() || f <= 1e-9 {
+        return 1.0;
+    }
+    ((at(1.0 + EPS) - at(1.0 - EPS)) / (2.0 * EPS * f)).clamp(LAG_RATIO_MIN, 1.0)
+}
+
+/// [`step_dynamic`] with the relaxation length's slip dependence: `lag` is the tangent over the secant of the steady
+/// force ([`lag_ratio`]; 1 is the secant's length, as [`step_dynamic`]). Pacejka's restricted fully non-linear model
+/// (Tyre and Vehicle Dynamics, eqs. 7.35-7.36) relaxes small changes of slip over the length C_Fy^-1 dFy/dtan(alpha),
+/// the force characteristic's local slope over the carcass's stiffness, which Higuchi measured on a 205/60R15 flat
+/// plank (Fig. 7.7-7.8: 0.62 m at 0.5 degrees falling to 0.07 m at 4 and 0.02 m at 5, the slope's own fall); the
+/// secant's (7.30, the length of a step from zero) falls more slowly. Only the lag changes: the steady deflection
+/// f s / c is the same, the lag's `f` is `f lag` (faded to the secant under [`LAG_FADE_SPEED`] of rolling speed).
+#[allow(clippy::too_many_arguments)]
+pub fn step_dynamic_lag(
+    st: &mut TransState,
+    steady: &EvalOutput,
+    lag: f64,
+    vr: f64,
+    k_x: f64,
+    k_y: f64,
+    limit: f64,
+    dt: f64,
+) -> (f64, f64) {
     let vr = vr.abs();
     let vn = vr.max(V_MIN);
+    let lag = 1.0 - (1.0 - lag) * (vr / LAG_FADE_SPEED).min(1.0);
     let axis = |u: &mut f64, f: f64, s: f64, c: f64, d: f64| {
-        // u' = drive - rate u, with drive = f v_N s / (v d + f).
-        let den = vr * d + f;
+        // u' = drive - rate u, with drive = f v_N s / (v d + f lag).
+        let den = vr * d + f * lag;
         let (rate, drive) = if den > 0.0 { (vr * c / den, f * vn * s / den) } else { (0.0, 0.0) };
         let x = rate * dt;
         // The exact solution over dt: u e^-x + drive (1 - e^-x)/rate, the last term tending to drive dt as rate -> 0.
@@ -1313,6 +1354,65 @@ mod tests {
         let (d_spin, f) = rise(&spin, k, false, 7200);
         assert!(d_spin < 0.3 * d_small, "spin {d_spin} small {d_small}");
         assert!((f.0 / spin.fx - 1.0).abs() < 1e-9, "{f:?} {spin:?}");
+    }
+
+    #[test]
+    fn the_lag_ratio_is_the_forces_tangent_over_its_secant() {
+        // A linear force: the tangent is the secant. The brush's lateral force at half its full-slide slip: the
+        // tangent (1 - theta)^2 over the secant 1 - theta + theta^2/3 of the cubic, 0.25 / 0.583 = 0.43 at theta 0.5.
+        assert!((lag_ratio(|k| 3.0 * k) - 1.0).abs() < 1e-12);
+        let cal = synth_cal();
+        let full = 3.0 * cal.mu_ys * 4000.0 / cal.cy0;
+        let force = |scale: f64| {
+            let o = eval(&at_slips(0.0, 0.5 * full * scale), &cal);
+            o.fy.abs()
+        };
+        let g = lag_ratio(force);
+        // (the friction's fall with the sliding speed takes it a little below the theory's 0.43)
+        assert!(g > 0.3 && g < 0.45, "{g}");
+        // A saturated force keeps the floor, a falling one too.
+        assert_eq!(lag_ratio(|_| 5.0), LAG_RATIO_MIN);
+        assert_eq!(lag_ratio(|k| 5.0 - k), LAG_RATIO_MIN);
+    }
+
+    #[test]
+    fn a_shorter_lag_reaches_the_same_steady_force_sooner() {
+        let cal = synth_cal();
+        let steady = eval(&at_slips(0.0, 3.0f64.to_radians().tan()), &cal);
+        let (k, dt) = (400000.0, 1.0 / 720.0);
+        let rise_with = |lag: f64| {
+            let mut st = TransState::default();
+            let mut dist = 0.0;
+            for _ in 0..72000 {
+                let last = step_dynamic_lag(&mut st, &steady, lag, 15.0, k, k, 1e9, dt);
+                dist += 15.0 * dt;
+                if last.1 / steady.fy >= 0.63 {
+                    return (dist, last);
+                }
+            }
+            panic!("never reached 63%");
+        };
+        let (secant, _) = rise_with(1.0);
+        let (tangent, _) = rise_with(0.3);
+        assert!(tangent < 0.5 * secant, "{tangent} {secant}");
+        // The same as step_dynamic at lag 1, and the same settled force at any lag.
+        let (mut a, mut b) = (TransState::default(), TransState::default());
+        for _ in 0..50 {
+            assert_eq!(
+                step_dynamic(&mut a, &steady, 15.0, k, k, 1e9, dt),
+                step_dynamic_lag(&mut b, &steady, 1.0, 15.0, k, k, 1e9, dt)
+            );
+        }
+        let mut st = TransState::default();
+        let mut f = (0.0, 0.0);
+        for _ in 0..7200 {
+            f = step_dynamic_lag(&mut st, &steady, 0.1, 15.0, k, k, 1e9, dt);
+        }
+        assert!((f.1 / steady.fy - 1.0).abs() < 1e-9, "{f:?} {steady:?}");
+        // At standstill the lag is the secant's whatever the ratio: the deflection holds.
+        let mut held = TransState { ux: 0.0, uy: 0.001 };
+        step_dynamic_lag(&mut held, &steady, 0.1, 0.0, k, k, 1e9, dt);
+        assert_eq!(held.uy, 0.001 + steady.sy * V_MIN * dt);
     }
 
     #[test]
