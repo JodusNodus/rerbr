@@ -89,3 +89,55 @@ fn slip_stiffness() {
         }
     }
 }
+
+/// The relaxation length of a 0.5 degree increment on top of a settled slip angle (the way Higuchi's flat-plank
+/// tests measured it, Pacejka Fig 7.6-7.8): time for the lateral force's increment to reach 63.2 % of its settled
+/// value, times the speed. `soil`: the gravel type on 9 mm gravel (loose-v1), else dry tarmac.
+fn increment_length(type_name: &str, soil: bool, load: f32, speed: f32, from_deg: f32) -> f32 {
+    let ty = catalogue::by_name(type_name).unwrap();
+    let size = ty.reference_size();
+    let built = ty.build(&size);
+    let radius = size.radius as f32;
+    let make = || match (&built.loose, soil) {
+        (Some(l), true) => Brush::with_loose(built.compound, l.clone()),
+        _ => Brush::new(built.compound),
+    };
+    let surface = |i: Input| Input {
+        surface: if soil {
+            Surface { class: [1, 1], friction_static: 0.9, friction_kinetic: 0.756, soil_depth: 0.009, ..i.surface }
+        } else {
+            i.surface
+        },
+        ..i
+    };
+    let (a0, a1) = (from_deg, from_deg + 0.5);
+    let (before, after) = (surface(input(load, radius, speed, a0, 0.0)), surface(input(load, radius, speed, a1, 0.0)));
+    let mut t = make();
+    let start = (0..3000).map(|_| t.contact(&before)).last().unwrap().left;
+    let end = (0..3000).map(|_| t.contact(&after)).last().unwrap().left;
+    let mut t = make();
+    for _ in 0..3000 {
+        t.contact(&before);
+    }
+    for i in 1..4000 {
+        let f = t.contact(&after).left;
+        if (f - start).abs() >= 0.632 * (end - start).abs() {
+            return i as f32 * DT * speed;
+        }
+    }
+    f32::NAN
+}
+
+#[test]
+#[ignore = "prints the relaxation length of small slip increments against the slip level"]
+fn increment_relaxation() {
+    // Higuchi's 205/60R15 at 4 kN (Pacejka Fig 7.8, read off the figure): 0.62 / 0.55 / 0.34 / 0.20 / 0.12 / 0.07 /
+    // 0.02 m at a final slip of 0.5 / 1 / 1.5 / 2 / 3 / 4 / 5 degrees.
+    println!("type  final_deg  sigma_m@22 (4 kN, 0.5 deg increment)");
+    for (name, soil) in [("rally-tarmac-dry", false), ("rally-gravel-hard", true)] {
+        for final_deg in [0.5f32, 1.0, 1.5, 2.0, 3.0, 4.0, 5.0, 7.0, 10.0] {
+            let l = increment_length(name, soil, 4000.0, 22.0, final_deg - 0.5);
+            println!("{name:18} {final_deg:5.1}  {l:7.3}");
+        }
+    }
+}

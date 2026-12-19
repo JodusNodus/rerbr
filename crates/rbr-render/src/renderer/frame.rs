@@ -1042,7 +1042,7 @@ impl Renderer {
             sun_strength: strength,
             ambient,
             height_fog: crate::height_fog::uniform(&self.atmosphere, self.fog_ground.as_ref(), eye),
-            base_air: crate::air::air(&self.atmosphere),
+            air: crate::skylight::air_extinction(&self.atmosphere),
             splits: [splits[0], splits[1], splits[2]],
             far_reach: splits[3],
             matrices,

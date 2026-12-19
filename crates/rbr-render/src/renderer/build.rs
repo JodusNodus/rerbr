@@ -638,6 +638,7 @@ impl Renderer {
             volumetrics.lit().clone(),
             taa,
             enhance.debug_view.code(),
+            enhance.channel_tone,
             stage.atmosphere.grade.as_deref(),
         );
         let effects = Effects::new(&device, format, &depth_view, &sun_view, volumetrics.lit().clone());
@@ -682,6 +683,7 @@ impl Renderer {
             movers: Default::default(),
             time: 0.0,
             lamps: [LampUniform::default(); MAX_LAMPS],
+            lamp_patches: Default::default(),
             lamp_matrix: None,
             profiler: None,
             start_board,

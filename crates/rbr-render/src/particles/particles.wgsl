@@ -319,11 +319,9 @@ fn volume_half(s: f32, own: bool) -> f32 {
     return 0.5 * (c + select(0.0, 1.0, own));
 }
 
-// A march's result (`Fog` in `post.wgsl`): the air's in-scattering in display units, the dust's and the lamps'
-// linear in-scattering, and the transmittance.
+// A march's result (`Fog` in `post.wgsl`): the in-scattered light (linear) and the transmittance.
 struct VolumeFog {
-    air: vec3<f32>,
-    own: vec3<f32>,
+    light: vec3<f32>,
     transmittance: f32,
 }
 
@@ -333,9 +331,7 @@ fn volume_step(fog: VolumeFog, uv: vec2<f32>, s: f32, ds: f32) -> VolumeFog {
     let own = textureSampleLevel(volume_lit, volume_sampler, vec3<f32>(uv, volume_half(s, true)), 0.0).rgb;
     let segment = exp(-tap.a * ds);
     let gain = select((1.0 - segment) / max(tap.a, 1e-4), ds, tap.a < 1e-4);
-    return VolumeFog(
-        fog.air + fog.transmittance * tap.rgb * gain, fog.own + fog.transmittance * own * gain,
-        fog.transmittance * segment);
+    return VolumeFog(fog.light + fog.transmittance * (tap.rgb + own) * gain, fog.transmittance * segment);
 }
 
 // The volume's in-scattering and transmittance to `world`: the light pass's lit froxels marched from the eye in 8
@@ -344,7 +340,7 @@ fn volume_march(world: vec3<f32>) -> VolumeFog {
     let to = world - effects.eye.xyz;
     let dist = length(to);
     let dir = to / max(dist, 1e-3);
-    var fog = VolumeFog(vec3<f32>(0.0), vec3<f32>(0.0), 1.0);
+    var fog = VolumeFog(vec3<f32>(0.0), 1.0);
     for (var k = 0; k < 8; k++) {
         let at = effects.eye.xyz + dir * (dist * (f32(k) + 0.5) / 8.0);
         let clip = effects.view_projection * vec4<f32>(at, 1.0);
@@ -360,5 +356,5 @@ fn volume_march(world: vec3<f32>) -> VolumeFog {
 // `post.wgsl`), over the frame, at half size laid over it, or in the upscaling's frame alike.
 fn volume_lit_rgb(world: vec3<f32>, rgb: vec3<f32>) -> vec3<f32> {
     let marched = volume_march(world);
-    return pow(linear(rgb * marched.transmittance + marched.air) + marched.own, vec3<f32>(1.0 / 2.2));
+    return pow(linear(rgb) * marched.transmittance + marched.light, vec3<f32>(1.0 / 2.2));
 }

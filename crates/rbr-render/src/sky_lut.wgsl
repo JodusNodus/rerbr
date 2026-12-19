@@ -63,19 +63,11 @@ fn sky_table_sunlight() -> vec3<f32> {
     return sky_tables.sun.rgb;
 }
 
-// The haze between the eye and a point `distance` metres along `dir`: its colour (display) times its cover, and how
-// much of the point shows through.
+// The haze between the eye and a point `distance` metres along `dir`, linear: the light it scatters toward the eye
+// (`rgb`) and how much of the point shows through (`a`, the transmittance): what is seen is `light * a + rgb`.
 fn sky_aerial(dir: vec3<f32>, distance: f32) -> vec4<f32> {
     let w = sqrt(clamp(distance * 0.001 / SKY_AERIAL_REACH, 0.0, 1.0));
     return textureSampleLevel(sky_aerial_table, reflection_sampler, vec3<f32>(sky_table_uv(dir), w), 0.0);
-}
-
-// `fogged`'s haze under `sky_on`: the cover and the haze's colour (display) for the point at `world`, by its distance,
-// the stage's and the backdrop's alike.
-fn sky_haze(world: vec3<f32>) -> array<vec3<f32>, 2> {
-    let a = sky_aerial(normalize(world - frame.eye.xyz), distance(world, frame.eye.xyz));
-    let cover = 1.0 - a.a;
-    return array<vec3<f32>, 2>(vec3<f32>(cover), a.rgb / max(cover, 1e-3));
 }
 
 // Where the haze takes a point at `world` to be. The backdrop lies farther and lower than the land it stands for (next
@@ -134,7 +126,7 @@ fn sky_ambient(n: vec3<f32>) -> vec3<f32> {
     return tinted * clamp(grey, IBL_RANGE.x, IBL_RANGE.y) / max(grey, 1e-4);
 }
 
-// The sky reflected along `dir`, blurred by `roughness` (0 sharp to 1), from the sky cube (display colour).
+// The sky reflected along `dir`, blurred by `roughness` (0 sharp to 1), from the sky cube (linear).
 fn sky_reflected(dir: vec3<f32>, roughness: f32) -> vec3<f32> {
     return textureSampleLevel(sky_cube, reflection_sampler, dir, roughness * SKY_CUBE_TOP).rgb;
 }
@@ -168,9 +160,10 @@ fn height_fog_cover_at(height: f32, distance: f32) -> f32 {
     return 1.0 - exp(-f.x * distance * mean);
 }
 
-// The mist's light along `dir` (display colour), from the haze's light `sky` there: the mist scatters the sun forward
+// The mist's light along `dir` (linear), from the haze's light `sky` there: the mist scatters the sun forward
 // in the haze's colour (warm toward a low sun), so the lobe needs no lookup of its own. Once the sun has set (its true
-// elevation) the moon's lobe while it is up (`frame.sun` is then toward it, and the sky its moonlit sky).
+// elevation) the moon's lobe while it is up (`frame.sun` is then toward it, and the sky its moonlit sky). The shares
+// were set on the display colour, so they take the linear gain that gives the colour the display showed (`display_gain`).
 fn height_fog_light(dir: vec3<f32>, sky: vec3<f32>) -> vec3<f32> {
     var scatter = select(MIST_SKY.x, MIST_SKY.y, frame.skylight.w != 0.0);
     if (frame.sun.w != 0.0) {
@@ -180,7 +173,7 @@ fn height_fog_light(dir: vec3<f32>, sky: vec3<f32>) -> vec3<f32> {
         let up = select(smoothstep(-0.02, 0.03, frame.skylight.y), frame.moon_disc.w, moon_up());
         scatter = scatter + MIST_SUN * min(phase, 4.0) * up;
     }
-    return sky * scatter;
+    return sky * display_gain(scatter);
 }
 
 // The volume's range, metres: the post pass's apply holds the mist nearer than this, the shader past it

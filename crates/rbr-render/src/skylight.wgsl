@@ -339,7 +339,7 @@ fn moonlit(dir: vec3<f32>) -> vec3<f32> {
     return sky.night_sky.rgb / (SUN_LUX * PI) * mix(NIGHT_SKY_HORIZON, NIGHT_SKY_ZENITH, sqrt(up));
 }
 
-// The sky view as the stage shader shows it (`sky_table_light`): at the renderer's scale, in its display colour.
+// The sky view as the stage shader shows it (`sky_table_light`): at the renderer's scale, linear light.
 @compute @workgroup_size(8, 8)
 fn cs_shown(@builtin(global_invocation_id) id: vec3<u32>) {
     if (any(id.xy >= textureDimensions(shown_out))) {
@@ -351,12 +351,12 @@ fn cs_shown(@builtin(global_invocation_id) id: vec3<u32>) {
         let size = vec2<f32>(textureDimensions(shown_out));
         l = overcast_light(view_dir(view_params((vec2<f32>(id.xy) + 0.5) / size)));
     }
-    textureStore(shown_out, id.xy, vec4<f32>(sky_display(l * shown_scale()), 1.0));
+    textureStore(shown_out, id.xy, vec4<f32>(l * shown_scale(), 1.0));
 }
 
-// The aerial table: for each direction, the haze's colour (the light added over the cover, at the renderer's scale, as
-// `sky_display` shows it) and the mean transmittance at each distance slice (`(k + 0.5) / N` squared of the reach).
-// The colour is the table's, not each pixel's: per pixel its powers were most of the haze's cost (`sky_haze`).
+// The aerial table: for each direction, the haze's in-scattered light (linear, at the renderer's scale) and the mean
+// transmittance at each distance slice (`(k + 0.5) / N` squared of the reach): a scene's light `L` seen through the
+// slice is `L * transmittance + in-scatter` (`sky_aerial`).
 @compute @workgroup_size(8, 8)
 fn cs_aerial(@builtin(global_invocation_id) id: vec3<u32>) {
     let size = textureDimensions(aerial_out);
@@ -401,20 +401,10 @@ fn cs_aerial(@builtin(global_invocation_id) id: vec3<u32>) {
             transmittance *= step_t;
         }
         t = end;
-        // The colour times the cover, which `sky_haze` divides by the cover again: so the slices blend as the light
-        // did.
-        let shown = dot(transmittance, vec3<f32>(1.0 / 3.0));
-        let cover = max(1.0 - shown, 1e-3);
-        let lit = light + moonlit(dir) * cover;
-        textureStore(aerial_out, vec3<u32>(id.xy, k), vec4<f32>(sky_display(lit * sky.shape.z * shown_scale() / cover) * cover, shown));
+        let mean = dot(transmittance, vec3<f32>(1.0 / 3.0));
+        let lit = light + moonlit(dir) * max(1.0 - mean, 1e-3);
+        textureStore(aerial_out, vec3<u32>(id.xy, k), vec4<f32>(lit * sky.shape.z * shown_scale(), mean));
     }
-}
-
-// The renderer's colours before `graded` are display colours; the tables hold linear light, and the ones the stage
-// shader reads (the sky view shown, the aerial table, the sky cube) are brought to display colours here, once, rather
-// than per pixel. (The twilight's colours fade by the rods' vision, `post.wgsl`.)
-fn sky_display(linear: vec3<f32>) -> vec3<f32> {
-    return pow(max(linear, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.2));
 }
 
 // The sky view's light along a stage-space direction (no disc), in table units, or the overcast sky's.
@@ -701,13 +691,13 @@ fn day_light(e_sky: vec3<f32>, e_horizon: vec3<f32>, sun: vec3<f32>) -> array<ve
     return array<vec4<f32>, 3>(vec4<f32>(sun_out, pre), vec4<f32>(shade, gain), vec4<f32>(horizon_out, gain));
 }
 
-// The tables' light to the renderer's (before `sky_display`): the gain and the white balance.
+// The tables' light to the renderer's: the gain and the white balance.
 fn shown_scale() -> vec3<f32> {
     return light_out.scale.x * light_out.balance.rgb;
 }
 
 // The sky cube's level `cube_level`: each texel's direction (the cube's faces as the GPU samples them) and the sky
-// around it, blurred more on rougher levels (cosine-weighted samples in a cone), in the renderer's display colour as
+// around it, blurred more on rougher levels (cosine-weighted samples in a cone), in linear light as
 // `sky_reflected` reads it.
 fn cube_dir(face: u32, uv: vec2<f32>) -> vec3<f32> {
     let u = uv.x * 2.0 - 1.0;
@@ -731,7 +721,7 @@ fn cs_cube(@builtin(global_invocation_id) id: vec3<u32>) {
     let dir = cube_dir(id.z, (vec2<f32>(id.xy) + 0.5) / f32(size));
     let blur = cube_level.x;
     if (blur <= 0.0) {
-        textureStore(cube_out, id.xy, id.z, vec4<f32>(sky_display(sky_light_table(dir) * shown_scale()), 1.0));
+        textureStore(cube_out, id.xy, id.z, vec4<f32>(sky_light_table(dir) * shown_scale(), 1.0));
         return;
     }
     let side = normalize(cross(dir, select(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(1.0, 0.0, 0.0), abs(dir.y) > 0.9)));
@@ -750,5 +740,5 @@ fn cs_cube(@builtin(global_invocation_id) id: vec3<u32>) {
         sum += sky_light_table(d) * w;
         weight += w;
     }
-    textureStore(cube_out, id.xy, id.z, vec4<f32>(sky_display(sum / weight * shown_scale()), 1.0));
+    textureStore(cube_out, id.xy, id.z, vec4<f32>(sum / weight * shown_scale(), 1.0));
 }
