@@ -2,7 +2,7 @@
 
 Built only from public sources held in the reference library (`~/rerbr-dev/references/sources/`, not in git); source folders are named by slug. No other game's, NGP's or simulator's values were used. Grades: **M** official document or measurement; **D** derived by a stated rule or taken from a secondary digest of official data (evidence column says which); **G** guess with the reasoning. Evidence class: official (homologation form, FIA regulation), secondary (a digest or data site of a road car), weak (a forum post, a dealer page, another car's measurement), none.
 
-Counts of table rows (a row can cover several values): M 11, D 27, G 38 (the suspension geometry section below adds its own rows, all G or D).
+Counts of table rows (a row can cover several values): M 11, D 29, G 40 (the suspension geometry section below adds its own rows, all G or D).
 
 The car is in a ground-origin frame (x forward from the rear axle, y left, z up, z = 0 the ground with the car at static ride); `cg` and the hubs are at the static ride, the init pose hangs lower by the stop-gap rule below. The spec's `provenance` map holds the same grades coarsely (`published`, `derived`, `guess`).
 
@@ -75,6 +75,10 @@ The car is in a ground-origin frame (x forward from the rear axle, y left, z up,
 | axle_geometry.front.kingpin_inclination | 12.4 | deg (0.2164 rad) | the mean of 13 deg 15' and 11 deg 37' measured on a Golf I's MacPherson front (vw-golf-ii-geometry-forum-digest, golf1.info workshop thread; same strut family, no Mk2 figure found), inside the 9-15 deg range of road and rally strut fronts (notes/vehicle-dynamics-evidence.md); it is the angle the sourced strut points make with the caster below | G | weak | a Golf I, not a Golf II |
 | axle_geometry.front.scrub_radius | 0.0145 | m | road 0.005: standard suspension 3.2 to 10.2 mm for wheel offsets ET 38 to 45 (vw-golf-ii-geometry-forum-digest, vagboard thread), also 0 for ET 35 from a drawing (vwvortex poster); the middle of the first range, plus 0.0095 m for the wheel moved out by half the front track widening (1.446 - 1.427) with the knuckle unchanged | G | weak | 0 to 10 mm for a road wheel; the lower wheel offset adds to it |
 | tyre pressures, ride height | setups: front 220 / rear 200 kPa on tarmac and gravel, 230 / 210 on snow (running) | Pa | no manufacturer figure found for a Group A Golf or a comparable car (the Rally4 user guide gives ride-height adjustment steps only; the Clio Rally4 article 115/220 mm without a measuring point); pressures (S, 2026-12-18): the front at the catalogue type's reference (tarmac 220, gravel 220, snow 230 kPa: `data/tyres/SOURCES.md`, inside the rally makers' 2.0-2.4 bar hot range), the rear 20 kPa under it as the RSF Golf pack sets on every surface (its 240/220 gravel and 280/260 snow are above the real range); tyre `vertical_stiffness` is at the working pressure, ride height is the stop gaps above and, for gravel, the knuckle points' 20 mm (S, row above) (Escort manual: forest ride 6 1/4 in against tarmac 5 1/4 in, 25 mm lower on tarmac, supports the 30 mm tarmac/gravel difference of the gaps) | G | weak | |
+| lights.headlamp.kelvin | 3200 | K | H4 60/55 W halogen, VW N 017 763 2 (vw-golf-ii-lamps-digest); a halogen filament's colour temperature is general lamp data | D | weak | the view's halogen, so the lamp looks as before; no beam intensity found, `candela` left to the view's 20000 cd |
+| lights.tail.colour, lights.brake.colour | [255, 0, 0] | 0-255 | red rear position and stop lamps (ECE R48, any road car) | D | none | as the model's lamp records; intensities left to the view's (R7 mid-range) |
+| lights.reverse.kelvin | 3200 | K | a filament bulb behind a clear lens; guess | G | none | the view's white |
+| lights.dash.colour | [80, 255, 130] | 0-255 | the cluster's light is green, from a filter in the cluster (vw-golf-ii-lamps-digest, forum); the exact hue is a guess | G | weak | hue only, the view keeps the backlight's brightness |
 
 ## Setup choices (S: tuned for drivability, `--car-tests` pad-tarmac, flat world, step steer, lift and brake in a turn)
 
@@ -186,6 +190,7 @@ Not offered (the page lists no row today): the rear roll stiffness (the beam), h
 - `autodata-vw-golf-ii-gti-16v-139hp` (secondary, road car): Cd 0.34, dimensions, turning circle, road power and torque.
 - `ihle-motorsport-vw-golf-gti-16v-group-a`, `rallye-magazin-forum-golf-2-gti-16v-technik` (weak): a dealer's Group A car, a forum post quoting a maker's spring guideline.
 - `fia-1987-homologation-a5327-bmw-m3-e30` (stored for later, scan without text layer), `commonroad-vehicle-models-3-0-2-parameters` (BSD; Ford Escort, BMW 320i, VW Vanagon DOT-based sets; the BMW 320i's generation is not stated, its 4.508 m length is not an E30's; not used for any Golf value).
+- `vw-golf-ii-lamps-digest` (weak; parts listings and forum posts): the H4 headlamp bulb, the cluster's green light.
 - Rules for guessed numbers come from `notes/vehicle-dynamics-evidence.md` and the sources it lists.
 
 ## What the physical car makes of this spec

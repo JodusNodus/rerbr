@@ -386,7 +386,7 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
 - Added cars (gvrc.de packs in the player's `cars/`, listed in `cars/cars.ini`) keep their group and drive
   train from the list's `cat`/`trans` (`RallyN` as `Rally N`, bare `A5`..`A8` as `Group A5`..;
   `car_packs::backfill`), so the browser classes and drive-filters them like the other pack cars.
-- Spec cars (ours, `<player>/vehicles/<id>/`, `catalog::add_vehicles`): one folder per car, scanned like the
+- Spec cars (ours, `<player>/vehicles/<id>/`, `catalog::add_vehicles`; the folder is defined in `docs/cars.md`): one folder per car, scanned like the
   player's `tracks/` (no index file): `car.json` (the v2 spec: name, optional group/year, drive from
   `driveline.layout`, an `ngp` namespace required to start), exactly one model `Cars/<model>/<file>.sgc` (none:
   the retail stand-in; more: unavailable with the reason), at most one `AudioFMOD/<bank>.bank`, skins in the
@@ -395,9 +395,25 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   physics, as pack cars; best ghosts and the slot-5 saves are shared per class as pack cars' are. Removal
   deletes the folder, and only a folder directly in `vehicles/`. Not yet: the setup editor (defaults and
   ranges; a car's saved setups in `setups/<id>/` still drive with it), championship pools (pace and repair
-  read a pack's files), a generated default sound bank for a spec car without `--car-bank` (its bank plays;
-  the viewer and `rbr-sound` log the lack), Add/Import of a lone `.json`. Favourites, recent picks and
+  read a pack's files), Add/Import of a lone `.json`. A spec car without a bank plays the default engine bank
+  from its core (`EngineParams::for_spec`: `engine.idle_rpm`, `rev_limit_rpm`, `turbo`, the name, group and year for
+  the cylinders, `notes/sound.md`). Favourites, recent picks and
   `[launcher] car=` are by name, so two library cars of one name (a pack car and its spec) are ambiguous there.
+- Built-in cars (ours, `builtin_cars.rs`, `build.rs`): each `data/cars/<id>/` with a `Cars/` folder in the repository
+  (its `car.json` and everything under `Cars/`, nothing else; the Golf) is deflated into `builtin-cars.zip` in
+  `OUT_DIR` under `<id>/` and embedded in `rerbr` alone, with a version per car (a hash of its embedded file names and
+  bytes; `builtin-cars.txt`). The folder `vehicles/<id>/` is the game's copy of it and follows the binary: at the
+  form's load, before `add_vehicles` lists `vehicles/`, `builtin_cars::update` installs a car (staged in `.<id>.new`,
+  renamed in, the folder replaced whole) whenever the folder's `builtin-version` file is not this binary's version,
+  so a new build of the game brings its model and core, and a removed folder comes back. No settings key.
+  `--list`, `--command` and `--screenshot` (`Start::read_only`) install nothing. The embedded `car.json` is
+  our core alone, so on every load a built-in car whose installed file has no `ngp` namespace is filled
+  (`fill_missing`, peers loaded only then) from the NGP packs the catalog lists plus `<player>/cars/rsfdata/cars`
+  (the AC and DiRT Rally imports dropped), keeping the core as `ngp-car fill --keep-core` does
+  (`rbr_ngp_car::fill_keeping_core`), from the car's reference pack when installed (`REFERENCE_PACKS`: the Golf's
+  `VW Golf II GTI 16V GrpA`) else the nearest; with no packs the file stays and the car lists with the missing
+  namespace's reason. In the car browser it is its own source, "Built in" (`Source::BuiltIn`, by the folder's name),
+  and has no Remove.
 - gvrc.de's list (6.175) gives 102 NGP cars, all 22 classes, ~1.5 GiB; all 102 add with their own model and drive
   headless (20000 steps on track-10_O) from retail data and gvrc's NGP alone, no RSF (2026-11-07). A physics zip's
   pack is the folder holding `common.lsp`; folders beside it are dropped (the Fiesta Rally2 and i20 N Rally2 zips

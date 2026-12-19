@@ -411,6 +411,8 @@ the patched car still carries it (an unknown key is refused as before).
 | `tyres[a].vertical_stiffness` | N/m | AC tyres.ini `RATE`; NGP `CarcassStiffnessVertical_NGP` (slot, per axle like the carcass keys; no RSF pack states it) | no use yet |
 | `axle_geometry[0].caster`, `kingpin_inclination` | rad | AC: `derive::steering_axis` over the front hardpoints (strut top or upper joint to lower joint) | - |
 | `axle_geometry[0].scrub_radius` | m, + axis inboard of the patch | as above | - |
+| `lights.headlamp`, `.tail`, `.brake`, `.reverse`: `kelvin`, `colour` (before `kelvin`), `candela` (2026-12-18) | K, 0-255 rgb, cd on the axis | by hand from sources (the Golf's); no importer | the model's lamp records, the view's intensity per kind, a headlamp type by `year` |
+| `lights.dash.colour` (2026-12-18) | 0-255 rgb, hue only | as above | the model's backlight masks' own colour |
 
 - Shift phases (`rerbr-car-physics` `driveline::ShiftPhases::from_core`): each stated phase time (`shift_latency`,
   `gear_disengage_time`, `gear_engage_time`; every NGP pack states all three) both ways, else the kind's fallback
@@ -418,6 +420,7 @@ the patched car still carries it (an unknown key is refused as before).
   0.05/0.08/0.12); a stated whole-shift time then scales gear out and engage to its length.
 - Fill: the source's kind, shift times, clutch and lock carry over (no pack key); a vertical stiffness is written to
   the pack only where the reference states the key, else NGP keeps its preset's.
+- Lights are identity like `year`: no physics reads them; the viewer does, from the spec file (`notes/renderer.md` "Lights").
 - Not added: the clutch bite window (nothing fills it; the bite shape stays `defaults`), dog/synchro (no evidence
   splits by it), an NGP road-wheel lock (the pack's linkage gives it: inner 0.394-0.593 rad over the 42 packs, the
   check `every_pack_runs_its_strut_linkage_with_ngp_s_rate_at_init` prints), NGP's `UpShiftDelay_NGP`/
@@ -437,9 +440,26 @@ strut, cg height) holds NGP's own figures, which a filled core would put in plac
   shift times, brake pads, tyre grip, lights.
 `frozen_namespace` renders the namespace once and the folder's `car.json` keeps it as plain text.
 
+The folder is the game's built-in car (2026-12-18): `data/cars/vw-golf-ii-gti-16v-gra/` holds the core `car.json` and our own
+model (`Cars/vw-golf-ii-gti-16v-gra/`, named as the car: `docs/cars.md` defines the folder); the launcher embeds both and installs them as `vehicles/vw-golf-ii-gti-16v-gra`, filling the
+`ngp` namespace from the player's packs (`notes/cameras-hud-launcher.md`, the built-in cars). `scripts/build-golf-car.sh [--no-ngp] OUT_DIR
+[LIBRARY]` builds the same folder without the launcher. No sound bank: a spec car without one plays the default bank of its
+core's engine.
+- The model is built outside the repository (a Blender car as a GLB and a manifest, converted through `rbr-car-model`); the
+  repository holds its output alone. Nothing of another car's model is in it: the collision bodies (a convex hull of 30 corners
+  and 56 faces around the pressed panels, 1.67 x 3.99 x 1.17 m, its zone map a square per face holding
+  `rerbr_car_damage::zones::octant`'s zone; boxes for the tear-off parts), the crew's and hands' nodes, the node table, the
+  cameras and points and the shader classes' lighting are made from the car's own measurements. Wheels at rest stand the spec's
+  wheelbase and tracks apart (2.475, 1.427/1.422). Others' marks it shows are listed in its `MODEL.md`. Textures: the cabin's,
+  the instruments', the paint's, the trim's and the tarmac wheels' 4096 (the modeller's size), the others 2048 (277 MB,
+  2026-12-18; the shell's open panels two-sided, the centre mirror's glass found by its material).
+- Not in it: meshes of the parts that come off (`e_door_l/r`, `e_bonnet`, `e_bumper_f/b`, `e_exhaust`: their bodies are there,
+  nothing is drawn coming off).
+- `live::tests::golf_car` takes the folder's one model by its folder's name.
+
 Shipping on the physical car alone (2026-12-18, `golf-ship-physical`): the folder needs no namespace. `scripts/build-golf-car.sh --no-ngp OUT` copies the
 spec as it is; the Physical setup page's ranges are the spec's own (`sources.md` "Setup ranges", grade S); the physical car reads the namespace for
 two frame words only (the force feedback's sensitivity, NSD1's torque caps; `notes/physical-car.md` "Setup ranges of a car with no NGP data"). The
-catalogue lists the car, and NGP and the old experimental profile refuse it with a plain reason. Open: its sound bank (the RSF Golf's), its 3D model
-(another branch), how a player gets the folder.
+catalogue lists the car, and NGP and the old experimental profile refuse it with a plain reason. The built-in car is this folder with our model
+(above); a player with no NGP packs gets it with no namespace.
 
