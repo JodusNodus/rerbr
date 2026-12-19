@@ -980,7 +980,7 @@ impl CarPhysics for Car {
                 const ROLLING_SPEED: f32 = 1.0;
                 let line = r * probe.pose.steer_axis;
                 let point = self.pos_cg + r * (probe.pose.steer_point - self.cg_iso);
-                let lever = |force: Vec3| line.dot((contact - point).cross(force));
+                let lever = |force: Vec3| moment_about_line(line, point, contact, force);
                 let tyre = lever(fwd_w * contact_force.forward + left_w * contact_force.left)
                     + line.dot(n) * contact_force.moment_up;
                 let fade = (v_fwd / ROLLING_SPEED).abs().min(1.0);
@@ -1265,6 +1265,11 @@ fn collision_box(corners: &[Corner; 4]) -> (Vec3, Vec3) {
     )
 }
 
+/// The moment of `force` applied at `at` about the line through `point` along the unit vector `line`.
+fn moment_about_line(line: Vec3, point: Vec3, at: Vec3, force: Vec3) -> f32 {
+    line.dot((at - point).cross(force))
+}
+
 /// The tyre's rolling and left directions on the ground plane `n` for a wheel whose spin axis (out of the car) is
 /// `spin` on side `side` (+1 left, -1 right), any frame: the left is the axle pointing left, the rolling direction
 /// `left x n`, both in the plane.
@@ -1283,7 +1288,8 @@ fn tyre_camber_sin(spin: Vec3, n: Vec3, side: f32) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{ground_frame, tyre_camber_sin};
+    use super::{ground_frame, moment_about_line, tyre_camber_sin};
+    use crate::kinematics::{Kinematics, SteerAxis};
     use glam::Vec3;
     use rerbr_tyre_model::wheel::{default_compound, Brush, Input, Surface, Tyre};
 
@@ -1328,5 +1334,53 @@ mod tests {
         assert!((l.y + r.y).abs() < 1e-3 * l.y.abs(), "net {} of {l} {r}", l.y + r.y);
         // No camber, no thrust.
         assert!(rolling_force(1.0, 0.0).y.abs() < 1.0);
+    }
+
+    /// The moments about a steered strut's inclined axis (a plain table on the stated caster `e`, kingpin inclination
+    /// `s` and scrub radius `scrub`, hub height `r`), for a wheel on side `side` turned `theta` (counter-clockwise
+    /// positive): the lateral force's lever is the caster trail `r tan e cos(theta)` plus, for the inclination,
+    /// `r tan s sin(theta)` with the sign of the wheel's side (the inclination turns into caster as the wheel steers:
+    /// the outside wheel loses trail, the inside one gains it), the longitudinal force's the scrub radius plus
+    /// `r tan s (1 - cos theta)`, and the load's lifts the car on both wheels against the turn. Derived from the patch
+    /// being the hub's foot, which turns on the circle of radius `scrub + r tan s` about the axis; each is the
+    /// cross product of the patch's position about the axis' foot with the force, times the axis' vertical part.
+    #[test]
+    fn the_moments_about_the_inclined_axis_follow_the_steered_patch() {
+        let (e, s, scrub, r) = (6f64.to_radians(), 12f64.to_radians(), 0.010, 0.3);
+        let axis = SteerAxis { caster: e, kingpin: s, scrub };
+        let (e, s, scrub, r) = (e as f32, s as f32, scrub as f32, r as f32);
+        let az = 1.0 / (1.0 + e.tan().powi(2) + s.tan().powi(2)).sqrt();
+        let rho = scrub + r * s.tan();
+        let (fy, fx, load) = (3000.0f32, 400.0f32, 4000.0f32);
+        for side in [1.0f32, -1.0] {
+            let spin0 = Vec3::new(0.0, side, 0.0);
+            let k = Kinematics::straight(
+                Vec3::new(2.5, 0.75 * side, r),
+                spin0,
+                1.1,
+                (-0.1, 0.1),
+                0.07,
+                0.08,
+                true,
+                Some(axis),
+            );
+            for rack in [-0.05f32, -0.02, 0.0, 0.03, 0.05] {
+                let pose = k.at(0.0, rack);
+                let patch = Vec3::new(pose.centre.x, pose.centre.y, 0.0);
+                let n = Vec3::Z;
+                let (fwd, left) = ground_frame(pose.spin_axis, n, side);
+                let m = |force: Vec3| moment_about_line(pose.steer_axis, pose.steer_point, patch, force);
+                // (The wheel's heading is not exactly the turn about an inclined line: a percent.)
+                let tol = |x: f32| 0.02 * x.abs() + 0.05;
+                // The wheel's heading is the turn.
+                let (st, ct) = fwd.y.atan2(fwd.x).sin_cos();
+                let want_y = -fy * az * r * (e.tan() * ct + side * s.tan() * st);
+                assert!((m(left * fy) - want_y).abs() < tol(want_y), "Fy {side} {rack}: {} {want_y}", m(left * fy));
+                let want_x = -fx * side * az * (scrub + r * s.tan() * (1.0 - ct) + side * r * e.tan() * st);
+                assert!((m(fwd * fx) - want_x).abs() < tol(want_x), "Fx {side} {rack}: {} {want_x}", m(fwd * fx));
+                let want_w = -load * az * (side * rho * e.tan() * ct + rho * s.tan() * st);
+                assert!((m(n * load) - want_w).abs() < tol(want_w), "load {side} {rack}: {} {want_w}", m(n * load));
+            }
+        }
     }
 }

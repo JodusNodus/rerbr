@@ -93,7 +93,15 @@ fn toe_in_deg(car: &rerbr_car_physics::car::Car, w: usize) -> f64 {
 #[test]
 fn the_front_steering_axis_follows_the_published_figures() {
     let spec = spec();
-    let car = rerbr_car_physics::build(&spec).expect("builds");
+    // The road top mount (choice 0), whose axis is the published caster; the default setups run the rally one (choice 1).
+    let mut road = spec.resolve(spec.variant_for("tarmac"), None).expect("resolves");
+    road.suspension[0].top_mount_choice = Some(0.0);
+    road.suspension[1].top_mount_choice = Some(0.0);
+    let car = rerbr_car_physics::build_with(
+        &road,
+        rerbr_car_physics::BuildOptions { variant: None, setup: None, ..Default::default() },
+    )
+    .expect("builds");
     let g = &spec.axle_geometry[0];
     for w in [0, 1] {
         let k = car.kinematics(w);

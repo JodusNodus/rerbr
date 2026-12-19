@@ -1143,7 +1143,7 @@ mod tests {
             assert!(page.car.is_err());
             let phys = page.phys.as_ref().unwrap();
             let model = phys.model.as_ref().unwrap_or_else(|e| panic!("{surface}: {e}"));
-            assert_eq!(model.rows.len(), 29, "{surface}: {}", model.rows.len());
+            assert_eq!(model.rows.len(), 31, "{surface}: {}", model.rows.len());
             assert!(page.steering_lock().is_some_and(|turns| turns > 1.5), "{surface}");
             assert_eq!(page.current_file(&here), Ok(None), "{surface}");
             // A step on a spring is a setup file with that path.

@@ -61,7 +61,8 @@ fn the_front_strut_points_give_the_published_axis_and_a_road_cars_kinematics() {
     let caster = f64::from(-n.x / n.z).atan().to_degrees();
     let kpi = f64::from(-n.y / n.z).atan().to_degrees();
     eprintln!("front steering axis: caster {caster:.2} deg, kingpin {kpi:.2} deg");
-    assert!((caster - 1.5).abs() < 0.1, "caster {caster}");
+    // The default setups run the rally top mount (4.0 deg); the road one (1.5 deg, D) is choice 0.
+    assert!((caster - 4.0).abs() < 0.1, "caster {caster}");
     assert!((kpi - 12.4).abs() < 0.2, "kingpin {kpi}");
     let (rc, camber, toe) = report("front", k, 0.0, roll_centre(&car, 0, R as f32));
     // Road MacPherson fronts: roll centre 0-120 mm (Wu et al. 2019), camber gain negative, bump steer small.
