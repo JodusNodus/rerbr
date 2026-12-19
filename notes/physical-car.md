@@ -883,6 +883,11 @@ Ways the physical force is worse than the reference, cause, proposal (proposals 
    | caster 5.0 (S) | 66 | +0.20 | 0 | |
    | kingpin 9 deg (the low end of G 9-15) | 46 | -0.27 | 72 % | 9.1 deg |
 
+   Taken (2026-12-18, user's decision): the second front top mount, 4.0 deg (S, rule and evidence in the Golf's
+   `sources.md` "Setup choices"), the default of all three setups, 1.5 deg road position as choice 0. ramp100 tarmac pad,
+   physical torque: peak 45 -> 60 (benchmark 101), end/peak -0.33 -> +0.07 (benchmark +0.31), negative share 72 % -> 0;
+   handling set (`--car-tests`, Golf, 64 metrics): every metric within 1.5 % except yaw gain +1.3 %; one metric
+   (`circle dgdt` 0.101 -> 0.103, NGP 0.092) crosses its tolerance. Physical 0.1.6.
    (G) A small positive pneumatic trail kept past the brush's sliding point in `rerbr-tyre-model` brush `aligning`
    (the outside wheel needs about 25 mm at lock to hold its sum; Hsu 2009's road tyre has 23 mm at the peak; a cited
    figure for its value past the peak is still needed): a tyre-side change, not made here. The kingpin inclination
