@@ -120,11 +120,24 @@ const SNOW_ALBEDO: f32 = 0.6;
 /// A snow stage's land against the others', which the exposure draws it brighter by (`post::SNOW_EXPOSURE`).
 pub(crate) const SNOW_KEY: f32 = SNOW_ALBEDO / GROUND_ALBEDO;
 const WET_DARKENING: f32 = 0.65;
-/// The sky's ambient light on the scene as a share of the tables' (`viewer --ambient` over it): at the tables' full
-/// light shade read too close to sunlit ground (flat stages, DiRT Rally 2.0 and RallySimFans alike); at half, forest
-/// and dappled shade deepen while the meter keeps the frame's middle (Odry chase 25/66/160 -> 22/60/166 at the 5th,
-/// 50th, 95th luma percentile), below it shaded foliage goes murky.
-const AMBIENT_SHARE: f32 = 0.5;
+/// Keep half a stop of the photo fit's one-stop reduction when the sun is up. Under a closed deck
+/// and at night there is no direct sunlight to balance against, so retain the fitted level.
+const AMBIENT_SHARE: f32 = std::f32::consts::FRAC_1_SQRT_2;
+
+fn shade_settings(a: &Atmosphere, elevation: f32) -> [f32; 2] {
+    let smooth = |t: f32| {
+        let x = t.clamp(0.0, 1.0);
+        x * x * (3.0 - 2.0 * x)
+    };
+    let daylight = if a.night || a.overcast() { 0.0 } else { smooth(elevation / 8.0) };
+    // Partial adaptation to blue shade under a low sun. Ease out by 30 degrees. This only changes
+    // chroma (the shader mixes toward equal-luminance grey), and authored tints take precedence.
+    let low = daylight * (1.0 - smooth((elevation - 10.0) / 20.0));
+    let tint = a.sky_tint.unwrap_or(1.0 - 0.3 * low);
+    let share = a.ambient_share.unwrap_or(0.5 + daylight * (AMBIENT_SHARE - 0.5));
+    [1.0 - tint.clamp(0.0, 1.0), share.clamp(0.0, 2.0)]
+}
+
 /// Air (Rayleigh) scattering at sea level per km, and its scale height (Hillaire 2020).
 const RAYLEIGH: [f32; 4] = [5.802e-3, 13.558e-3, 33.1e-3, 8.0];
 /// The aerosol's (Mie) scale height, km, and its anisotropy.
@@ -314,6 +327,7 @@ pub(crate) fn sky_uniform(atmosphere: &Atmosphere) -> Option<SkyUniform> {
         GROUND_ALBEDO
     };
     let (moon, night_sky) = moon_light(atmosphere);
+    let [grey, share] = shade_settings(atmosphere, elevation);
     Some(SkyUniform {
         to_sun: to_sun.extend(0.0).to_array(),
         rayleigh: RAYLEIGH,
@@ -327,12 +341,7 @@ pub(crate) fn sky_uniform(atmosphere: &Atmosphere) -> Option<SkyUniform> {
             10f32.powf((-elevation).clamp(0.0, -crate::relight::PHYSICAL_NIGHT) / 2.5),
             f32::from(u8::from(atmosphere.overcast())),
         ],
-        level: [
-            0.0,
-            atmosphere.cloud_cover(),
-            1.0 - atmosphere.sky_tint.unwrap_or(1.0).clamp(0.0, 1.0),
-            atmosphere.ambient_share.unwrap_or(AMBIENT_SHARE).clamp(0.0, 2.0),
-        ],
+        level: [0.0, atmosphere.cloud_cover(), grey, share],
         moon: moon
             .extend(if moon.max_element() > 0.0 { (-atmosphere.sun_direction.y).max(0.0) } else { 0.0 })
             .to_array(),
@@ -568,6 +577,21 @@ mod fit;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shade_follows_the_sun_unless_the_stage_sets_it() {
+        let mut a = Atmosphere::default();
+        assert_eq!(shade_settings(&a, -2.0), [0.0, 0.5]);
+        assert_eq!(shade_settings(&a, 45.0), [0.0, AMBIENT_SHARE]);
+        let [grey, share] = shade_settings(&a, 10.0);
+        assert!((grey - 0.3).abs() < 1e-6);
+        assert_eq!(share, AMBIENT_SHARE);
+        a.section = Some("41M_heavyrain_heavycloud".into());
+        assert_eq!(shade_settings(&a, 10.0), [0.0, 0.5]);
+        a.sky_tint = Some(0.75);
+        a.ambient_share = Some(1.0);
+        assert_eq!(shade_settings(&a, 10.0), [0.25, 1.0]);
+    }
 
     #[test]
     fn the_volume_reads_the_tables_air() {
