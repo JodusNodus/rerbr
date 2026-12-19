@@ -17,7 +17,8 @@ const FFB_SCALE: f32 = 1.0;
 /// The force feedback's level (S), a presentation scale on the tyres' column torque, the same for every car and
 /// surface, on top of [`FFB_SCALE`] and the car's own sensitivity: the wheel a driver feels is `S` times the car's own
 /// torque before NGP's curve. Chosen to match the strength of the reference (NGP and the experimental physics with
-/// `--ffb-tyres`, wheel linearity 100, the user's strength 1; the physical car's wheel is always linearity 100), over the Golf, the Fiesta Rally2 and the Porsche 911 SC RS
+/// `--ffb-tyres`, wheel linearity 100, the user's strength 1; the physical car's wheel is always linearity 100), over
+/// the Golf, the Fiesta Rally2 and the Porsche 911 SC RS
 /// on the pads' ramps and the autopilot's stage drives (2026-12-19): the stage drives want 1.08 (force rms and corner
 /// force), the pads' peaks 1.25, so 1.15 sits between them with no more saturation than the reference.
 /// `notes/physical-car.md` "Force feedback against the reference" has the candidates and the table. Not physics: it

@@ -245,8 +245,8 @@ const FFB_HELP: &str = "The wheel's force from the front tyres' grip, as Assetto
                         geometry, moving with the suspension and the steering angle, so it goes lighter at big \
                         steering angles. Off: NGP's force and curve. The physical car's force is always this, switch \
                         on or off. Records are kept either way; the sensitivity may want a new value.";
-const SURFACE_HELP: &str = "A trial, with From the tyres (the physical car's own, without it): adds the road's texture from the physics, the bumps the \
-                            front wheels ride over: rough on gravel and grass, smooth on tarmac and snow, so it also \
+const SURFACE_HELP: &str = "A trial, with From the tyres (the physical car's own, without it): adds the road's \
+                            texture from the physics, the bumps the front wheels ride over: rough on gravel and grass, smooth on tarmac and snow, so it also \
                             tells when a wheel leaves the road. Capped so a rock kicks without slamming the wheel.";
 
 #[cfg(test)]
