@@ -107,3 +107,113 @@ fn steering_in_flight_transfers_the_change_in_spin_direction() {
     assert!(lost.length() > 10.);
     assert!((lost - gained).length() < 0.01 * lost.length(), "lost {lost:?}, gained {gained:?}");
 }
+
+/// Mass-weighted centre using actual hub positions, including suspension travel.
+fn centre(car: &Car) -> Vec3 {
+    let pose = car.pose();
+    let mut mass = car.body().mass;
+    let mut sum = mass * Vec3::from_array(pose.to_world(car.sprung_cg()));
+    for (i, wheel) in car.wheels().iter().enumerate() {
+        let hub = car.corner(i).unsprung_mass;
+        mass += hub;
+        sum += hub * Vec3::from_array(pose.to_world(wheel.pose.anchor));
+    }
+    sum / mass
+}
+
+fn flight_velocity(roll: f32, delta: Vec3, dt: f32) -> Vec3 {
+    let mut car = golf();
+    let mut pose = placed_pose(&car);
+    pose.orientation = glam::Quat::from_rotation_y(roll).to_array();
+    car.place(pose);
+    let steps = (0.25 / dt).round() as usize;
+    let fly = |car: &mut Car| {
+        for _ in 0..steps {
+            car.step(dt, &CarControl::default(), &mut Air);
+        }
+    };
+    fly(&mut car);
+    let mass = car.total_mass();
+    car.apply_impulse(car.pose().to_world(car.sprung_cg()), (mass * delta).to_array());
+    fly(&mut car);
+    let start = centre(&car);
+    fly(&mut car);
+    (centre(&car) - start) / (steps as f32 * dt)
+}
+
+#[test]
+fn the_hubs_share_an_impulse_at_any_roll_angle() {
+    // Subtract a coasting twin so gravity cancels. Allow for drag on the falling
+    // car's side and the one-step lag in the carrier acceleration.
+    for dt in [DT, DT * 0.5] {
+        for roll in [0., 0.6, std::f32::consts::FRAC_PI_2] {
+            let base = flight_velocity(roll, Vec3::ZERO, dt);
+            for delta in [Vec3::X, Vec3::Z, -Vec3::Z] {
+                let actual = flight_velocity(roll, delta, dt) - base;
+                assert!((actual - delta).length() < 0.02, "roll {roll}, dt {dt}, wanted {delta:?}, got {actual:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn stopping_a_free_rear_wheel_heats_the_disc_by_its_kinetic_energy() {
+    for brake in [0.5, 1.0] {
+        let mut car = golf();
+        let mut start = placed_pose(&car);
+        start.velocity = [0., -0.5, 0.];
+        car.place(start);
+        for _ in 0..100 {
+            car.step(DT, &CarControl::default(), &mut FlatPlane);
+        }
+        let spin = car.wheels()[2].spin;
+        let energy = 0.5 * car.corner(2).wheel_inertia * spin * spin;
+        assert!(energy > 0.5);
+        let mut expected = car.corner(2).disc;
+        expected.step(DT, energy / DT, 1., car.pose().speed(), 20.);
+        let pedal = CarControl { brake, ..Default::default() };
+        car.step(DT, &pedal, &mut Air);
+        assert_eq!(car.wheels()[2].spin, 0.);
+        let work = car.brake_work().unwrap()[2];
+        assert!((work - energy).abs() < 1e-4, "{brake}: {work} J vs {energy} J");
+        assert!((car.corner(2).disc.temp - expected.temp).abs() < 1e-5);
+        car.step(DT, &pedal, &mut Air);
+        assert_eq!(car.brake_work().unwrap()[2], 0.);
+    }
+}
+
+#[test]
+fn rolling_braking_transfers_weight_to_the_front() {
+    // Compare steady braking with coasting. Differencing removes the static
+    // load split and most of the aero. Losing wheel spin also pitches the nose down.
+    for dt in [DT, 1. / 720.] {
+        let run = |brake| {
+            let mut car = rolling(dt);
+            let c = CarControl { brake, ..Default::default() };
+            for _ in 0..(0.7 / dt) as usize {
+                car.step(dt, &c, &mut FlatPlane);
+            }
+            let speed = car.pose().speed();
+            let spin = momenta(&car).1.x;
+            let height = car.pose().to_world(car.body().cg)[2];
+            let mut load = 0.;
+            let n = (0.5 / dt) as usize;
+            for _ in 0..n {
+                car.step(dt, &c, &mut FlatPlane);
+                let wheels = car.wheels();
+                load += wheels[0].load + wheels[1].load;
+            }
+            let time = n as f32 * dt;
+            let decel = (speed - car.pose().speed()) / time;
+            let spin_loss = (spin - momenta(&car).1.x) / time;
+            let base = (car.wheels()[0].pose.centre()[1] - car.wheels()[2].pose.centre()[1]).abs();
+            let transfer = (car.total_mass() * decel * height + spin_loss) / base;
+            (load / n as f32, transfer)
+        };
+        let (f0, t0) = run(0.);
+        let (f1, t1) = run(0.4);
+        let (actual, expected) = (f1 - f0, t1 - t0);
+        eprintln!("{dt} observed {actual}, predicted {expected}");
+        assert!(expected > 500. && (actual - expected).abs() < 0.06 * expected);
+    }
+}
