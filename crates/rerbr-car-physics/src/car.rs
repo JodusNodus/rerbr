@@ -923,7 +923,7 @@ impl CarPhysics for Car {
             self.wheels[i].pinch = steps[i].pinch;
             self.wheels[i].rim = RimRead::default();
             if !probe.on_ground {
-                self.tyres[i].reset();
+                self.tyres[i].airborne(dt, self.wheels[i].spin, self.corners[i].radius);
                 self.wheels[i].surface = None;
                 self.wheels[i].long_slip = 0.0;
                 self.wheels[i].lat_slip = 0.0;

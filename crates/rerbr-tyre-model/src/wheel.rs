@@ -119,11 +119,18 @@ pub struct Force {
 }
 
 /// One wheel's tyre model: stepped with the car's inputs, answering with the contact forces. A wheel off
-/// the ground is stepped with load 0 (or simply not stepped); [`Tyre::reset`] clears any deflection the
-/// model holds (a placement, or a wheel that left the ground).
+/// the ground is stepped through [`Tyre::airborne`]; [`Tyre::reset`] clears any deflection the model holds
+/// (a placement, or a wheel that left the ground).
 pub trait Tyre {
     fn reset(&mut self);
     fn contact(&mut self, x: &Input) -> Force;
+    /// One step of `dt` s with the wheel off the ground at `spin` (rad/s, positive rolling forward) on a
+    /// wheel of unloaded outer `radius` (m): no contact force, and whatever the model holds off the ground
+    /// (a thermal state cools in the air at the wheel's own speed) goes on stepping rather than freezing
+    /// until touchdown. The default lets the held deflection go, as [`Tyre::reset`] does.
+    fn airborne(&mut self, _dt: f32, _spin: f32, _radius: f32) {
+        self.reset();
+    }
     /// The kinetic over the static friction of the surface this tyre was calibrated on: the car scales a surface's one
     /// grip by it into the kinetic level, so the tyre's own sliding proportion (fitted to published locked-wheel
     /// data) holds on any surface. 1 for a tyre calibrated on a unit surface, which takes one grip as both.
@@ -536,11 +543,39 @@ impl Brush {
     pub fn compound(&self) -> BrushCompound {
         self.compound
     }
+
+    /// One step off the ground, shared by [`Tyre::airborne`] and `contact` at no load: the tread cools in
+    /// the air at the wheel's own speed (no slip, rolling or road heat; the brake rim heat still reaches
+    /// the carcass), and the held patch deflection lets go.
+    fn step_unloaded(&mut self, dt: f32, spin: f32, radius: f32) {
+        if let Some((p, t)) = &mut self.thermal {
+            let speed = f64::from((spin * radius).abs());
+            *t = t.step(
+                p,
+                &tread::Input {
+                    dt: f64::from(dt.max(0.0)),
+                    slip_long: 0.0,
+                    slip_lat: 0.0,
+                    deformation: 0.0,
+                    rolling_power: 0.0,
+                    rim_power: self.rim_heat,
+                    contact_area: 0.0,
+                    wetness: 0.0,
+                    speed,
+                },
+            );
+        }
+        self.reset();
+    }
 }
 
 impl Tyre for Brush {
     fn reset(&mut self) {
         self.trans = TransState::default();
+    }
+
+    fn airborne(&mut self, dt: f32, spin: f32, radius: f32) {
+        self.step_unloaded(dt, spin, radius);
     }
 
     fn kinetic_over_static(&self) -> f32 {
@@ -639,25 +674,7 @@ impl Tyre for Brush {
             loaded_radius(f64::from(x.radius), f64::from(x.load), &self.compound.vertical) as f32
         };
         if x.load <= 1.0 || x.radius <= 0.0 || x.dt <= 0.0 {
-            if let Some((p, t)) = &mut self.thermal {
-                // Off the ground it cools in the air at the wheel's own speed.
-                let speed = f64::from((x.spin * x.radius).abs());
-                *t = t.step(
-                    p,
-                    &tread::Input {
-                        dt: f64::from(x.dt.max(0.0)),
-                        slip_long: 0.0,
-                        slip_lat: 0.0,
-                        deformation: 0.0,
-                        rolling_power: 0.0,
-                        rim_power: self.rim_heat,
-                        contact_area: 0.0,
-                        wetness: 0.0,
-                        speed,
-                    },
-                );
-            }
-            self.reset();
+            self.step_unloaded(x.dt, x.spin, x.radius);
             return Force { loaded_radius: x.radius.max(loaded), ..Force::default() };
         }
         // A tyre squeezed to its rim shares the load with the rim's edge: the tread carries what the crushed layer does
@@ -1006,6 +1023,36 @@ mod tests {
         // Airborne: no deflection, no force, and the held deflection is cleared.
         let off = t.contact(&Input { load: 0.0, ..rolling(0.0, 0.0) });
         assert_eq!((off.forward, off.left, off.loaded_radius), (0.0, 0.0, 0.315));
+    }
+
+    #[test]
+    fn airborne_steps_the_thermal_state_just_as_an_unloaded_contact_does() {
+        let ty = crate::catalogue::for_kind(0);
+        let built = ty.build(&ty.reference_size());
+        let spun = |tyre: &mut Brush| {
+            // A slide first, so the skin and the tread sit apart (75/75 would only cool together).
+            let x = rolling(15.0, 0.14);
+            for _ in 0..70 {
+                tyre.contact(&x);
+            }
+        };
+        let mut airborne = Brush::new(built.compound).with_thermal(built.thermal.unwrap());
+        let mut unloaded = airborne.clone();
+        spun(&mut airborne);
+        spun(&mut unloaded);
+        let before = airborne.tread_report().unwrap();
+        // Half a second off the ground at the slide's rim speed: the thermal time runs and the tread cools in
+        // the air, identically by `airborne` and by an unloaded `contact` (the one shared path).
+        let spin = 15.0 / 0.315;
+        for _ in 0..71 {
+            airborne.airborne(0.007, spin, 0.315);
+            unloaded.contact(&Input { load: 0.0, spin, ..rolling(15.0, 0.0) });
+        }
+        let (a, b) = (airborne.tread_report().unwrap(), unloaded.tread_report().unwrap());
+        assert_eq!(a, b, "before {before:?}");
+        assert!((a.budget.seconds - before.budget.seconds - 71.0 * 0.007).abs() < 1e-6, "{before:?} -> {a:?}");
+        assert!(a.surface < before.surface && a.tread < before.tread, "{before:?} -> {a:?}");
+        assert!(a.budget.air > before.budget.air && a.budget.road == before.budget.road, "{before:?} -> {a:?}");
     }
 
     #[test]
