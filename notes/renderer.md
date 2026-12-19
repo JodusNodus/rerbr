@@ -1179,7 +1179,7 @@ swaps the `Predicate = on/off` parts and restarts the flare fade.
   the dark pixels 0.0051 / 0.0028 / 0.0056 / 0.0057), golden Escort 0.0057 / 0.0051 / 0.0061 / 0.0063, Sardian M3
   0.0097 / 0.0097 / 0.0098 / 0.0098 (moon-lit: no change): over the beam-less look the old two patches add 0.0012 (Gabiria chase ring), the
   branch before the footprint 0.0018, now 0.0020: the new term is 1.6 times the old one, 13 % on the dark ground's
-  and trunks' mean (0.0060 to 0.0068), the lit road 0.1. Seen: the trunks beside the beam and the verge take a little light, visible
+  and trunks' mean (0.0060 to 0.0068). Seen: the trunks beside the beam and the verge take a little light, visible
   side by side only (trunk crop 0.033 to 0.040); the Fiesta's rear (plate, livery, lit neutral) is back at main's
   level (0.00103 main, 0.00124 before the footprint, 0.00107 now); the Escort's plate keeps a red glow (R 27 of 255
   against main's 3) from the rear patch, the brake lamps' own spill; no red on the road behind (0.01-0.03 lux). The
