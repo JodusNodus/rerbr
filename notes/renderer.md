@@ -525,7 +525,7 @@ Who decides the air (2026-12-03, branch `render/air-model`; supersedes the autho
 | Input | Source | Sets |
 | --- | --- | --- |
 | Weather row | launcher, championship, `viewer --sky`, else the season row | visibility (`atmosphere::Look`), cloud cover and face, the air under hazy, overcast, rain and snow rows (`skylight::{HAZY,GREY,WET}_AIR`), the fog's hue (`FOG_HUE`) |
-| Place's climate | `relight::climate`: retail map number, else the stage's country (RSF folder, BTB `countrycode`); snow and unknown are clean | the clear day's air: `skylight::Climate` clean 0.05/7.7 km (Joux Verte photo), maritime 0.06/6 km, continental 0.06/6.5 km, arid 0.1/5.5 km (aerosol/reach; not photo-calibrated yet) |
+| Place's climate | `relight::climate`: retail map number, else the stage's country (RSF folder, BTB `countrycode`); snow and unknown are clean | the clear day's air: `skylight::Climate` clean 0.05/18.8 km, maritime 0.06/13 km, continental 0.06/14.8 km, arid 0.1/12.2 km (aerosol/reach, the reaches fitted to the linear mix 2026-12-19, below; the aerosol of clean from Joux Verte's photo, the rest not photo-calibrated) |
 | Author (RSF section, BTB scene) | `with_author`, `with_retail_sun`, `[ReRbrAir]` | sun (`SunDir`, scene sun), time (`Comment`, folder name), north, dawn/dusk `mist` share; grade keys (`sky_tint`, `saturation`, `exposure`, `sun_tint`, `sun_stops`, `grade`) |
 | Not read | | `UseFog`, `FogEnd`, `Fog*` colour, backdrop range, light, cloud face; `[ReRbrAir]` `fog_color`, `aerosol`, `reach` (DiRT and AC imports no longer write them) |
 
@@ -533,7 +533,17 @@ The lighting-off linear fog follows the row alone (retail medians under fog rows
 Captures (`/tmp/air-shots`): Hafren (DiRT's own haze to maritime) RMSE 460 of 65535; Odry on `crisp_clear` (CZ,
 continental) 345 (at 0.12 aerosol 1655: the low sun's patches flat, at 0.08 871); Sipirkakim 52 (maritime) 310, far
 hills a touch hazier; Ghymno (GR, arid) 205; hazy rows (most retail and DiRT good rows) unchanged by the climate.
-Reach (2026-12-03): overcast 15 to 8 km (visibility 37 to 20 km, the top of the ordinary clear band), rain/snow air 4.6 to 2.8 km (light rain's 7 km). Visibility is 2.5 times the reach; clear climates sit at 14-19 km.
+Reach (2026-12-03, set through the display mix; the eye-set ones refitted 2026-12-19, below): overcast 15 to 8 to 17.4 km, rain/snow air 4.6 to 2.8 km (light rain's 7 km, stated: not refitted). Visibility is 2.5 times the reach; the clear climates sit at 30-47 km, hazy at 10 km, overcast 43 km.
+- Reaches refitted to the linear mix (2026-12-19, `render/linear-stage`, `scripts/air-fit.py`, probe `skylight/fit.rs`): the linear mix `ground * transmittance + in-scatter`
+  veils dark ground far more than the display mix the eye-set reaches were set through (grey ground 0.08, sun side, 35 degrees: 300 m +22, 1 km +39 /255 at the same
+  density), the frame washed blue (Joux Verte chase, Odry: shaded foliage a blue wall). The scale on the haze's extinction that brings the linear mix nearest the
+  display mix at the old reach (grey ground 0.08, a horizontal ray toward and away from the sun, 100 m to 3 km, the tables' own in-scatter; suns of 60 and 35 degrees
+  together) divides the old reach: clean 0.41 (7.7 to 18.8 km), maritime 0.46 (6.0 to 13.0), continental 0.44 (6.5 to 14.8), arid 0.45 (5.5 to 12.2), hazy 0.58
+  (2.3 to 4.0), overcast 0.46 (8 to 17.4); the mist 0.53 (900 m to 1.7 km), `DAY_HAZE` 0.54 (33 to 61 km), `OUR_NO_FOG` 0.62 (12 to 19.4 km). Not refitted: rows with a stated
+  visibility (fogs, rain, snow: `atmosphere::Look`, `WET_AIR`), the aerosol, the hues. The best scale falls with the sun (clean 0.50 at 60 degrees, 0.38 at 35, 0.28 at 20,
+  0.22 at 10, 0.20 at 5: the in-scatter toward a low sun is forward Mie scattering, brighter against the ground), so a golden hour keeps more veil than before (decided
+  to stay: no sun-dependent veil). Residual rms of the fit at 35 degrees 5/255 (22 unfitted), at 10 degrees 27 (74); dark ground (0.03) still veils more than before at 300 m
+  to 1 km (about +12 to +19 /255 at 35 degrees). The photograph of Joux Verte is not on disk and the old numbers are stale (tone and exposure moved).
 Gap: the viewer's `relight::site` still misses an RSF stage's country in live runs (the launcher names the track file);
 the climate reads it from the folder.
 
@@ -563,8 +573,8 @@ white wall; other frames byte-identical, 2026-10-27). The sky gradient, doubled 
 - One air for every stage (ours, 2026-11-21, `skylight::Air`): under the physically based sky the haze no longer
   takes the section's fog colour, its `FogEnd` on a clear day or the plain word's thicker aerosol. Clear days (any
   section not `hazy`, overcast or raining) take the crisp blue air calibrated on Joux Verte against a photograph
-  (aerosol 0.05, hue (0.55, 0.64, 0.80), 7.7 km; `notes/assetto.md`), overcast or rain a grey one (0.1, 4.6 km),
-  `hazy` sections a hazy one (0.2, 2.3 km); a fogged section keeps its `FogEnd` as the reach, in a grey hue. A
+  (aerosol 0.05, hue (0.55, 0.64, 0.80), 18.8 km since 2026-12-19, 7.7 before; `notes/assetto.md`), overcast or rain a grey one (0.1, 4.6 km),
+  `hazy` sections a hazy one (0.2, 4.0 km since 2026-12-19, 2.3 before); a fogged section keeps its `FogEnd` as the reach, in a grey hue. A
   converted stage's `[ReRbrAir]` `fog_color` and `aerosol` replace the clear day's only (they overrode every weather);
   the converter no longer writes them. The linear fog and our dawn and dusk mist are unchanged.
 - Overcast haze on the stage (ours, 2026-11-27): `fogged` (`shader.wgsl`) took the aerial table only with the sun out
@@ -2101,8 +2111,8 @@ stay for the grass field (`Stage::mark_surfaces`).
 Lighting, in pieces (each measured on its own before the merge):
 
 - Sky: Hillaire sky, aerial perspective, height fog, light shafts; the tables are stored once per sky
-  change, in linear light since 2026-12-18 (before in display colours: same frame within 1/255, 2026-10-20); under a clear sky the ground haze hides 70% no nearer than 7.7, 4.6 or
-  2.3 km (Koschmieder visibility 25, 15, 7.5 km; 2026-10-27), the day's mist 95% at 33 km.
+  change, in linear light since 2026-12-18 (before in display colours: same frame within 1/255, 2026-10-20); under a clear sky the ground haze hides 70% no nearer than 18.8, 17.4 (overcast) or
+  4.0 km (visibility 47, 43, 10 km; 7.7, 4.6, 2.3 km before 2026-12-19, 2026-10-27), the day's mist 95% at 61 km.
 - Probes, occlusion, bounce, contact: reflection probes (`renderer/probes.rs`) along the driveline replace both
   per-frame cubes (headless 117 to 256 probes in 0.44 to 1.43 s, up to 67 MB). 41M 1080p drawn only 21.4 to 20.3 ms
   wet, 10.3 to 8.2 ms dry; additions off unchanged byte for byte (2026-10-25). Ambient occlusion from the stage's

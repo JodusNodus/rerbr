@@ -160,7 +160,7 @@ fn haze_table(dir: vec3<f32>) -> vec3<f32> {
 const AERIAL_REACH: f32 = 12.0;
 const AERIAL_MIN: f32 = 50.0;
 
-// The clear air's haze colour (linear) along `dir` at `distance` metres (`sky_haze` in `sky_lut.wgsl`): the light
+// The clear air's haze colour (linear) along `dir` at `distance` metres (`sky_aerial` in `sky_lut.wgsl`): the light
 // the analytic height fog mixes under a clear sky (`fogged` lights the mist with the aerial haze's colour there, the
 // sky's table only under a fog volume).
 fn haze_aerial(dir: vec3<f32>, distance: f32) -> vec3<f32> {
