@@ -2,7 +2,7 @@
 
 Built only from public sources held in the reference library (`~/rerbr-dev/references/sources/`, not in git); source folders are named by slug. No other game's, NGP's or simulator's values were used. Grades: **M** official document or measurement; **D** derived by a stated rule or taken from a secondary digest of official data (evidence column says which); **G** guess with the reasoning. Evidence class: official (homologation form, FIA regulation), secondary (a digest or data site of a road car), weak (a forum post, a dealer page, another car's measurement), none.
 
-Counts of table rows (a row can cover several values): M 11, D 27, G 38 (the suspension geometry section below adds its own rows, all G or D).
+Counts of table rows (a row can cover several values): M 11, D 29, G 40 (the suspension geometry section below adds its own rows, all G or D).
 
 The car is in a ground-origin frame (x forward from the rear axle, y left, z up, z = 0 the ground with the car at static ride); `cg` and the hubs are at the static ride, the init pose hangs lower by the stop-gap rule below. The spec's `provenance` map holds the same grades coarsely (`published`, `derived`, `guess`).
 
@@ -75,6 +75,10 @@ The car is in a ground-origin frame (x forward from the rear axle, y left, z up,
 | axle_geometry.front.kingpin_inclination | 12.4 | deg (0.2164 rad) | the mean of 13 deg 15' and 11 deg 37' measured on a Golf I's MacPherson front (vw-golf-ii-geometry-forum-digest, golf1.info workshop thread; same strut family, no Mk2 figure found), inside the 9-15 deg range of road and rally strut fronts (notes/vehicle-dynamics-evidence.md); it is the angle the sourced strut points make with the caster below | G | weak | a Golf I, not a Golf II |
 | axle_geometry.front.scrub_radius | 0.0145 | m | road 0.005: standard suspension 3.2 to 10.2 mm for wheel offsets ET 38 to 45 (vw-golf-ii-geometry-forum-digest, vagboard thread), also 0 for ET 35 from a drawing (vwvortex poster); the middle of the first range, plus 0.0095 m for the wheel moved out by half the front track widening (1.446 - 1.427) with the knuckle unchanged | G | weak | 0 to 10 mm for a road wheel; the lower wheel offset adds to it |
 | tyre pressures, ride height | setups: front 220 / rear 200 kPa on tarmac and gravel, 230 / 210 on snow (running) | Pa | no manufacturer figure found for a Group A Golf or a comparable car (the Rally4 user guide gives ride-height adjustment steps only; the Clio Rally4 article 115/220 mm without a measuring point); pressures (S, 2026-12-18): the front at the catalogue type's reference (tarmac 220, gravel 220, snow 230 kPa: `data/tyres/SOURCES.md`, inside the rally makers' 2.0-2.4 bar hot range), the rear 20 kPa under it as the RSF Golf pack sets on every surface (its 240/220 gravel and 280/260 snow are above the real range); tyre `vertical_stiffness` is at the working pressure, ride height is the stop gaps above and, for gravel, the knuckle points' 20 mm (S, row above) (Escort manual: forest ride 6 1/4 in against tarmac 5 1/4 in, 25 mm lower on tarmac, supports the 30 mm tarmac/gravel difference of the gaps) | G | weak | |
+| lights.headlamp.kelvin | 3200 | K | H4 60/55 W halogen, VW N 017 763 2 (vw-golf-ii-lamps-digest); a halogen filament's colour temperature is general lamp data | D | weak | the view's halogen, so the lamp looks as before; no beam intensity found, `candela` left to the view's 20000 cd |
+| lights.tail.colour, lights.brake.colour | [255, 0, 0] | 0-255 | red rear position and stop lamps (ECE R48, any road car) | D | none | as the model's lamp records; intensities left to the view's (R7 mid-range) |
+| lights.reverse.kelvin | 3200 | K | a filament bulb behind a clear lens; guess | G | none | the view's white |
+| lights.dash.colour | [80, 255, 130] | 0-255 | the cluster's light is green, from a filter in the cluster (vw-golf-ii-lamps-digest, forum); the exact hue is a guess | G | weak | hue only, the view keeps the backlight's brightness |
 
 ## Setup choices (S: tuned for drivability, `--car-tests` pad-tarmac, flat world, step steer, lift and brake in a turn)
 
@@ -143,6 +147,33 @@ Question: the Golf tips at 1.26-1.27 g on a tilt table against a tyre peak of 1.
 - Not found: Group A Golf II front/rear track, rim offsets, ride height, a measured CG height of the road or rally car.
 - Sensitivity (tilt table, tarmac, this spec): CG +0.03 m would bring the tip to about 1.2 g, under the tyre peak; none of the evidence above supports raising it.
 
+## Setup ranges (S: what the Physical setup page offers, `setup` in `car.json`, 2026-12-18)
+
+The page's rows take their range, step and set from the spec's own `setup` table; the car has no `ngp` namespace, so none comes from NGP's pack or the garage of another car. Every range is **S** (a setup choice, nothing of it is measured on this car): chosen from the hardware's mechanics and the library's parts catalogues, not copied from a pack and not fitted to NGP. Each holds the default of every surface (`default-tarmac`, `default-gravel`, `default-snow`; snow runs the gravel variant), which a test pins (`setup_page::physical::tests::the_golf_without_ngp_data_lists_its_own_ranges_on_every_surface`). A row's units are the field's (SI in the file); the table shows the page's. Left and right of an axle carry the same range.
+
+| Path | Range, step | Grade | Reasoning |
+|---|---|---|---|
+| `corners.{LF,RF}.spring_rate` | 40 to 110 N/mm, 5 | S | rally spring catalogues are sold in 2.5 to 5 N/mm rates, 31 to 56.5 N/mm front on a Rally4 and 45 to 85 front on a Group N Evo (`globalmotorsport-peugeot-citroen-rally-springs`, `ralliart-italy-2006-group-n-arb-spring-settings`, `spareracingparts-clio-rally4-rally5-springs`); the Golf is a heavier tarmac car on a stiffer coilover, so the span runs from a soft gravel spring (40) to a hard tarmac one (110) around the defaults 90 and 60 |
+| `corners.{LR,RR}.spring_rate` | 25 to 90 N/mm, 5 | S | rear springs of the same catalogues are 20 to 52 N/mm; the Golf's rear sits 70 / 40 on its defaults, the beam's lighter corner load takes the lower end |
+| `corners.{LF,RF}.bump_damping` | 4.0 to 14.0 N s/mm, 0.25 | S | a rally damper's low-speed adjuster spans about 40 clicks (`ohlins-2005-ttx40-owners-manual`, section 7: "approximately 40 clicks"); the span is a 3.5:1 force ratio (G: the manual gives the clicks, not the ratio) that holds the tarmac and gravel defaults (9.2, 7.5) with room both ways; 40 steps of 0.25 |
+| `corners.{LF,RF}.rebound_damping` | 6.0 to 18.0 N s/mm, 0.3 | S | same 40 clicks, 3:1; defaults 12.7 and 10.3 |
+| `corners.{LR,RR}.bump_damping` | 3.0 to 11.0 N s/mm, 0.2 | S | same 40 clicks, 3.7:1; defaults 6.7 and 5.1 |
+| `corners.{LR,RR}.rebound_damping` | 4.0 to 14.0 N s/mm, 0.25 | S | same 40 clicks, 3.5:1; defaults 9.2 and 7.0 |
+| `axles.front.anti_roll_bar` | 3.0 to 50.0 N/mm, 1 | S | the front bar is sold from 15 to 30 mm (`techracingcars-vw-golf-mk2-gti-16v-group-a`) and a bar's stiffness goes with the fourth power of its diameter; with the tarmac default read as a 25 mm bar (G), 15 mm gives 3.1 and 30 mm 49.8 N/mm; defaults 24.0 and 9.6. The rear has no bar row: the twist beam is the rear's roll element and is not adjustable (no rear bar in the spec) |
+| `corners.{LF,RF}.spring_free_strut_length` (the page's ride height) | tarmac 351 to 455 mm, gravel 379 to 483 mm, 1 mm | S | the strut's spring seat: the free length that gives the stop gaps at spring rate k is the static length (0.30 m datum + gap / motion ratio) + sprung corner load x motion ratio / k (the derivation of the row above), so the range is that length for the stiffest (110) to the softest (40 N/mm) spring, 25 mm either way (G: the travel of a coilover's thread collar, about 50 mm); the gravel variant's gaps (80 mm against 50) put its range 28 mm higher; defaults 383.4 / 430.0 mm |
+| `corners.{LR,RR}.spring_free_strut_length` | tarmac 344 to 455 mm, gravel 370 to 481 mm, 1 mm | S | the same rule on the rear's motion ratio (1.18), load (1762 N), gaps (55 / 85 mm) and springs (25 to 90 N/mm); defaults 376.3 / 424.0 mm |
+| `axles.front.static_camber_deg` | -4.0 to 0.0 deg, 0.05 | S | front top mounts take camber plates; Rally4 tarmac runs -2.0 deg and the road Golf -0.67 deg (rows above); a plate's scale reads 0.05 deg; defaults -1.75 and -1.25 |
+| `axles.rear.static_camber_deg` | -3.0 to 0.0 deg, 0.1 | S | the beam axle has no camber adjuster (alignment digest), so the range is a stub-axle shim set (G) between the road car's -1.67 and none; defaults -1.5 and -0.8 |
+| `axles.front.static_toe_deg` | -1.0 to 1.0 deg per wheel, 0.05 | S | the tie rods are threaded; the rally manual's toe settings (rows above) sit within +-0.2 deg; 0.05 deg is a 0.3 mm rod change; defaults 0.0 and 0.07 |
+| `axles.rear.static_toe_deg` | -0.5 to 1.0 deg per wheel, 0.05 | S | the beam's stub axles are shimmed; the factory is +0.21 deg, the default 0.30 |
+| `corners.*.tyre_pressure` | 160 to 300 kPa, 5 | S | the rally tyre maker's guide asks 1.6 bar at the least cold and 2.0 to 2.3 bar hot (`michelin-pressure-2024`); the catalogue types run at 220 (tarmac, gravel) and 230 kPa (snow) and hold the model to 50 % of that (`rerbr-tyre-model` catalogue), so 160 to 300 is inside; 5 kPa is a gauge's 0.05 bar; defaults 220 / 200 and 230 / 210 |
+| `brakes.front_share` | 60 to 90 %, 0.5 | S | a balance bar moves the pedal's push between the two master cylinders (`obp-2024-pedal-box-guide`); a front-drive rally car runs 65 to 80 % (rows above, 2026-12-15 to 2026-12-17), the range goes 5 to 10 points outside it either way; default 78 % |
+| `driveline.diffs.front.preload_torque` | 0 to 100 N m, 5 | S | a helical front diff carries a small thrust-washer preload (the default 10, G); a stiffer plate pack is the range's end |
+| `driveline.diffs.front.lock_power` | 0 to 60 %, 1 | S | lock = (bias ratio - 1) / (bias ratio + 1): 0 is open, 60 % a 4:1 helical or plate diff; the default 43 % is the 2.5:1 of the row above |
+| `driveline.final_drive` | 3.272, 3.389, 3.667, 3.938, 4.2, 4.643, 5.077 | M (secondary) | the homologated crown-wheel-and-pinion sets (row above); the only range the file had before |
+
+Not offered (the page lists no row today): the rear roll stiffness (the beam), helper springs, the damper's fast stages (the dampers are single-stage in the core), the coast lock, the steering wheel's lock (a quicker rack of the form's 16.8:1 or 15:1 needs the ratio and the rack travel per turn changed together; the lock alone would shorten the road wheels' lock).
+
 ## Sources used (library folders under `~/rerbr-dev/references/sources/`)
 
 - `heydinger-1999-nhtsa-inertial-parameters`, `allen-2003-passenger-vehicle-inertia-estimation` (measured NHTSA cars and the regression fitted on them): the inertia and CG-height rows; no Golf is among the measured cars.
@@ -156,6 +187,7 @@ Question: the Golf tips at 1.26-1.27 g on a tilt table against a tyre peak of 1.
 - `autodata-vw-golf-ii-gti-16v-139hp` (secondary, road car): Cd 0.34, dimensions, turning circle, road power and torque.
 - `ihle-motorsport-vw-golf-gti-16v-group-a`, `rallye-magazin-forum-golf-2-gti-16v-technik` (weak): a dealer's Group A car, a forum post quoting a maker's spring guideline.
 - `fia-1987-homologation-a5327-bmw-m3-e30` (stored for later, scan without text layer), `commonroad-vehicle-models-3-0-2-parameters` (BSD; Ford Escort, BMW 320i, VW Vanagon DOT-based sets; the BMW 320i's generation is not stated, its 4.508 m length is not an E30's; not used for any Golf value).
+- `vw-golf-ii-lamps-digest` (weak; parts listings and forum posts): the H4 headlamp bulb, the cluster's green light.
 - Rules for guessed numbers come from `notes/vehicle-dynamics-evidence.md` and the sources it lists.
 
 ## What the physical car makes of this spec

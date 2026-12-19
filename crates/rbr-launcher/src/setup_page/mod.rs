@@ -57,13 +57,14 @@ fn pack_setup(path: &Path, surface: &str) -> Result<CarSetup, String> {
     CarSetup::parse(&text(format!("setups/d_{surface}.lsp"))?, &text(format!("r_{surface}.lsp"))?)
 }
 
-/// The defaults and ranges of the spec car at `path` on `surface`: the files of its `ngp` namespace, filled from the
+/// The defaults and ranges of the NGP setup of the spec car at `path` on `surface` (a car with no `ngp` namespace has
+/// none, and only the Physical page, which needs none, lists it): the files of its `ngp` namespace, filled from the
 /// core and read as a pack's are (`setups/d_<surface>.lsp`, `r_<surface>.lsp`); `--setup` reaches the car's core
 /// through the same namespace (`rbr_ngp_car::player`).
 fn spec_setup(path: &Path, surface: &str) -> Result<CarSetup, String> {
     let car = rbr_ngp_car::read_car(path)?;
     if !car.namespaces.contains_key(rbr_ngp_car::NAMESPACE) {
-        return Err("the car has no ngp namespace to take its setup's defaults and ranges from".into());
+        return Err("the car has no NGP data (no ngp namespace): only ReRBR experimental physics drives it".into());
     }
     let files = rbr_ngp_car::export(&car)?;
     let text = |name: String| {
@@ -517,8 +518,12 @@ impl SetupPage {
         Ok(Some(path))
     }
 
-    /// The current setup's `MaxSteeringLock`, when the car's setups loaded.
+    /// The current setup's `MaxSteeringLock`, when the car's setups loaded; on the Physical page the lock of the spec
+    /// setup Start drives with (the NGP setup is not loaded there).
     pub fn steering_lock(&self) -> Option<f32> {
+        if self.phys.is_some() {
+            return self.physical_steering_lock();
+        }
         self.car.as_ref().ok().map(|_| self.setup.steering_lock)
     }
 
@@ -1116,6 +1121,36 @@ mod tests {
         page.select(&here, &root.join("rsf"), &car, &root.join("archive.rbz"), "gravel", false);
         assert!(page.car.as_ref().unwrap_err().contains("no ngp namespace"), "{:?}", page.car.as_ref().err());
         assert!(page.current_file(&here).is_err());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// The same Golf on the Physical page needs no NGP data: its values are the spec's own, its defaults and ranges load
+    /// on every surface, the setup Start drives with is the default (no file) and an edit goes to `--setup` as JSON.
+    #[test]
+    fn a_spec_car_without_the_namespace_has_a_physical_page() {
+        let root = crate::test_dir("setup-spec-physical");
+        let here = root.join("here");
+        let at = root.join("vehicles/golf/car.json");
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(&here).unwrap();
+        golf().write(&at).unwrap();
+        let car = Car { no_ngp: true, ..spec_car(&at) };
+        let mut page = SetupPage::new(SetupChoices::default());
+        for surface in SURFACES {
+            page.key = None;
+            page.select(&here, &root.join("rsf"), &car, &root.join("archive.rbz"), surface, true);
+            // NGP's setup is not there, the Physical page is.
+            assert!(page.car.is_err());
+            let phys = page.phys.as_ref().unwrap();
+            let model = phys.model.as_ref().unwrap_or_else(|e| panic!("{surface}: {e}"));
+            assert_eq!(model.rows.len(), 29, "{surface}: {}", model.rows.len());
+            assert!(page.steering_lock().is_some_and(|turns| turns > 1.5), "{surface}");
+            assert_eq!(page.current_file(&here), Ok(None), "{surface}");
+            // A step on a spring is a setup file with that path.
+            page.physical_step("corners.LF.spring_rate", 1).unwrap();
+            let file = page.current_file(&here).unwrap().expect("an edited setup is a file");
+            assert!(std::fs::read_to_string(file).unwrap().contains("corners.LF.spring_rate"), "{surface}");
+        }
         std::fs::remove_dir_all(&root).unwrap();
     }
 

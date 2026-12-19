@@ -262,7 +262,7 @@ mod tests {
     /// The ride height rows (the corners' spring free length: the core's platform height alone sinks the car): a +10 mm
     /// step on every corner raises the built car's static ride by about the step times the strut's ratio, and the panel
     /// shows the CG height moved.
-    fn ride_height_raises_the_car(name: &str, car: Car, range: (f64, f64)) {
+    fn ride_height_raises_the_car(name: &str, car: Car, range: Option<(f64, f64)>) {
         let model = Physical::new(car, "tarmac").unwrap();
         let mut setup = model.default.clone();
         for w in rbr_car_spec::car::WHEELS {
@@ -270,7 +270,20 @@ mod tests {
             let row = model.row(&format!("corners.{w}.spring_free_strut_length")).expect("a ride height row");
             assert_eq!(row.meta.group, "Ride height");
             let reach = |v: f64| ((v - row.default) * 1e6).round() / 1e6;
-            assert_eq!((reach(row.min), reach(row.max), row.step), (range.0, range.1, 1e-3), "{name} {w}");
+            match range {
+                Some(range) => {
+                    assert_eq!((reach(row.min), reach(row.max), row.step), (range.0, range.1, 1e-3), "{name} {w}")
+                }
+                // The spec's own range for the free length is the row's.
+                None => {
+                    let stated = &model.car.setup[&row.path];
+                    assert_eq!(
+                        (Some(row.min), Some(row.max), Some(row.step)),
+                        (stated.min, stated.max, stated.step),
+                        "{name} {w}"
+                    );
+                }
+            }
             let mut now = model.value(&setup, row);
             for _ in 0..10 {
                 now = row.stepped(now, 1);
@@ -345,15 +358,14 @@ mod tests {
     #[test]
     fn the_golf_s_ride_height_row_raises_the_car() {
         let Some(car) = golf() else { return eprintln!("RBR_RSF has no the Golf pack; skipped") };
-        // Its platform datum (0) is outside the pack's range (25 to 50 mm): the guessed 25 mm either side.
-        ride_height_raises_the_car("golf", car, (-0.025, 0.025));
+        ride_height_raises_the_car("golf", car, None);
     }
 
     #[test]
     fn the_fiesta_s_ride_height_row_raises_the_car() {
         let Some(car) = fiesta() else { return eprintln!("RBR_RSF has no the Fiesta; skipped") };
         // The pack's own platform range (15 to 50 mm, default 15) as the extent.
-        ride_height_raises_the_car("fiesta", car, (0.0, 0.035));
+        ride_height_raises_the_car("fiesta", car, Some((0.0, 0.035)));
     }
 
     /// An NGP setup file's `StrutPlatformHeight` step (the legacy route, through the pack import: the platform and the

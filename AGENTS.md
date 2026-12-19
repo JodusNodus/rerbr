@@ -42,6 +42,7 @@ same paths.
 | Tyre model (brush-v1, in `--physics experimental`); NGP's tyre as it runs, published targets | `notes/tyre-model.md` |
 | Tyre catalogue (ours, design): shared tyre types sized by the car's tyre; the brush's response to size, the size law, the kind mapping | `notes/tyre-catalogue.md` |
 | Car model (ours, design): one car description for NGP, our models, AC-style and future physics | `notes/car-model.md` |
+| A car's folder (ours, the definition): layout, naming, the model's contents, budgets, licence; the built-in cars | `docs/cars.md` |
 | Physical car (ours, design): our car physics from the spec's core, the world–car contract, closeness tests against NGP | `notes/physical-car.md` |
 | Physical car damage (ours, design): the game's damage rules on our car, effects as physical parts, punctures, phases | `notes/physical-damage.md` |
 | Physical car setups (ours, design): what each setup key does in a real car and in ours, the gaps ranked | `notes/physical-setup.md` |
@@ -112,7 +113,8 @@ Treat `original/`, `build/` and the recordings as local data. Do not commit thei
 - Never commit game files: no binaries, data, community content or anything extracted from them. The exceptions are
   generated tables of small functional game data (`exe_data.rs`, `lsp_tables.rs`, `prime_lsp.rs`), which let the game
   run on the retail disc's files alone; assets (textures, models, animations, sounds, speech, binaries) are never
-  committed.
+  committed, except our own: built-in cars' models live under `data/cars/<id>/Cars` (`docs/cars.md`; our other own
+  assets under `crates/*/assets`).
 
 ## Git hygiene
 

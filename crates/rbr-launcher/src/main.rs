@@ -134,6 +134,7 @@ mod archive;
 mod browser;
 mod browser_state;
 mod btb;
+mod builtin_cars;
 mod capture;
 mod car_browser;
 mod car_packs;
@@ -223,7 +224,7 @@ pub(crate) fn test_dir(name: &str) -> PathBuf {
 #[cfg(test)]
 pub(crate) fn test_start(settings: PathBuf, data: Option<PathBuf>, patch: Option<PathBuf>) -> Start {
     let (viewer, standalone) = (PathBuf::from("/bin/viewer"), PathBuf::from("/bin/rbr-standalone"));
-    Start { viewer, standalone, settings, data, patch, physics: None }
+    Start { viewer, standalone, settings, data, patch, physics: None, read_only: false }
 }
 
 const SETTINGS_FILE: &str = "launcher-settings.ini";
@@ -444,6 +445,8 @@ struct Start {
     patch: Option<PathBuf>,
     /// `--physics NAME`: the session's physics over the saved choice (unsaved).
     physics: Option<physics::PhysicsProfile>,
+    /// `--list`, `--command` and `--screenshot`: nothing is installed for the form (the built-in cars).
+    read_only: bool,
 }
 
 /// The start, `--list`, `--command`, `--screenshot` and `--screenshot-damage`.
@@ -494,7 +497,15 @@ fn parse_args(mut args: impl Iterator<Item = String>, here: &Path, home: &Path) 
         }
     }
     let settings = home.join(SETTINGS_FILE);
-    let start = Start { viewer, standalone, settings, data, patch: env("RBR_PATCH"), physics };
+    let start = Start {
+        viewer,
+        standalone,
+        settings,
+        data,
+        patch: env("RBR_PATCH"),
+        physics,
+        read_only: list || command || screenshot.is_some(),
+    };
     Ok((start, list, command, screenshot, rally_damage))
 }
 
@@ -653,6 +664,8 @@ struct Form {
     max_fps: u32,
     /// The driving window fills the monitor (`viewer --fullscreen`); `size` applies when off.
     fullscreen: bool,
+    /// Fullscreen's resolution (`viewer --resolution`), one of [`graphics_page::fullscreen_sizes`]; none: native.
+    fullscreen_size: Option<(u32, u32)>,
     /// Triple screens (`viewer --triple`); the field of view is the centre screen's.
     triple: bool,
     /// Each screen's diagonal (inches), frame (millimetres) and eye distance (centimetres).

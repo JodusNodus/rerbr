@@ -1,7 +1,7 @@
 //! The race `--boot` starts (`boot::Race`) from the command line: the weather, the car (a community car under NGP), the
 //! tyre, the setup, the race options and a championship's, with the recording's `.auto` words as the defaults.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use rbr_formats::data::Data;
 use rbr_formats::lsp::{self, Node};
@@ -108,6 +108,7 @@ fn read_setup(
     path: &Path,
     car: Option<&rbr_car_spec::car::Car>,
     surface: &str,
+    physical: bool,
 ) -> Result<(Option<Vec<Node>>, Option<rbr_car_spec::car::Setup>), String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
     if !text.trim_start().starts_with('{') {
@@ -120,6 +121,10 @@ fn read_setup(
         )
     })?;
     let spec = rbr_car_spec::car::Setup::from_json(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+    // Our physical car builds from the spec's setup; NGP's text is for NGP's boot.
+    if physical {
+        return Ok((None, Some(spec)));
+    }
     let ngp =
         rbr_ngp_car::player::ngp_setup_text(car, surface, &spec).map_err(|e| format!("{}: {e}", path.display()))?;
     Ok((Some(setup_root_of(path, &ngp)?), Some(spec)))
@@ -148,7 +153,7 @@ pub fn race(args: &Args, data: Data, stage: &StageData, car: u32) -> Result<(Dat
         (None, Some(spec)) => {
             let (data, model) = args.pack_car.spec_model(data)?;
             eprintln!("spec car {} (model {})", spec.display(), model.entry.file_name);
-            let car = crate::car_spec::from_spec(spec)?;
+            let car = crate::car_spec::from_spec(spec, !args.physics.is_physical())?;
             (data, Some(boot::CarSource { pack: None, name: car.name.clone(), tyre_brand: "pirelli", car }))
         }
         (None, None) if args.pack_car.pack.is_some() => {
@@ -171,7 +176,9 @@ pub fn race(args: &Args, data: Data, stage: &StageData, car: u32) -> Result<(Dat
     // current setup, which a later drive overwrote. Replays from before the drives kept theirs have `--setup`'s only.
     let kept = args.replay.as_deref().map(rbr_recording::replay::setup_path).filter(|kept| kept.exists());
     let (setup, spec_setup) = match kept.as_deref().or(args.setup.as_deref()) {
-        Some(path) => read_setup(path, car_source.as_ref().map(|source| &source.car), surface)?,
+        Some(path) => {
+            read_setup(path, car_source.as_ref().map(|source| &source.car), surface, args.physics.is_physical())?
+        }
         None => (None, None),
     };
     // A replay plays only on the physics' version that drove it (`replay::physics_path`); one from before they were kept
@@ -202,7 +209,12 @@ pub fn race(args: &Args, data: Data, stage: &StageData, car: u32) -> Result<(Dat
     let auto_gears = args.auto_gears.or_else(|| recording.and_then(|r| recorded_word(r, 5)).map(|w| w != 0));
     let aids = DriverAids { auto_gears: auto_gears.unwrap_or(args.aids.auto_gears), ..args.aids };
     let options = RaceOptions { damage: damage.unwrap_or_default(), aids, weather: preset };
-    let ngp_physics = args.ngp_physics.clone().ok_or("--boot needs --ngp-physics (ReRBR steps NGP physics only)")?;
+    // Our physical car boots the stage alone: no NGP archive (the world's tables are built in).
+    let ngp_physics = match &args.ngp_physics {
+        Some(path) => path.clone(),
+        None if args.physics.is_physical() => PathBuf::new(),
+        None => return Err("--boot needs --ngp-physics (unless --physics physical)".into()),
+    };
     let race = boot::Race {
         setup,
         spec_setup,
@@ -334,11 +346,11 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let json = dir.join("tarmac_x.json");
         std::fs::write(&json, "{\"variant\": null, \"patch\": {}}").unwrap();
-        let err = read_setup(&json, None, "tarmac").unwrap_err();
+        let err = read_setup(&json, None, "tarmac", false).unwrap_err();
         assert!(err.contains("spec setup"), "{err}");
         let lsp = dir.join("tarmac_x.lsp");
         std::fs::write(&lsp, "((\"CarSetup\"))").unwrap();
-        assert!(read_setup(&lsp, None, "tarmac").is_ok());
+        assert!(read_setup(&lsp, None, "tarmac", false).is_ok());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

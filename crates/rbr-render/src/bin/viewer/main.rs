@@ -272,6 +272,9 @@ fn run() -> Result<(), String> {
         args.car.get_or_insert_with(|| model.folder().to_owned());
         fmod_bank = args.pack_car.bank.clone();
         data = with;
+        // Its lamps, where the description states them; the stepping process reports a spec it cannot read.
+        let lights = args.pack_car.spec.as_deref().and_then(|p| rbr_car_spec::car::Car::read(p).ok()?.lights);
+        args.car_lights = lights.as_ref().map(rbr_render::lights::CarLights::of).unwrap_or_default();
     } else if let (Some(rbr_formats::car_pack::Skin::Dir(dir)), Some(car)) = (&args.pack_car.skin, &args.car) {
         // A retail car's skin (a pack car's went in with `resolve`).
         data = data.with_skin(car, dir.clone());
@@ -280,12 +283,18 @@ fn run() -> Result<(), String> {
     // (`--default-bank` forces it on a bank car too, for A/B renders).
     let mut default_fmod = None;
     if fmod_bank.is_none() || args.default_bank {
-        if args.pack_car.spec.is_some() && fmod_bank.is_none() && !args.default_bank {
-            // A spec car has no pack for the default bank's engine params yet (its `--car-bank`, given, plays above).
-            eprintln!("viewer: sound: no default engine bank for a spec car yet");
-        }
-        if let (Some(pack), Some(model)) = (&args.pack_car.pack, &args.pack_car.model) {
-            match rbr_sound::default_bank::EngineParams::for_pack_model(pack, model) {
+        // A pack car's params come from its pack, a spec car's from its core.
+        let params = match (&args.pack_car.pack, &args.pack_car.model, &args.pack_car.spec) {
+            (Some(pack), Some(model), _) => {
+                Some((model, rbr_sound::default_bank::EngineParams::for_pack_model(pack, model)))
+            }
+            (None, Some(model), Some(spec)) => {
+                Some((model, rbr_sound::default_bank::EngineParams::for_spec_file(spec)))
+            }
+            _ => None,
+        };
+        if let Some((model, params)) = params {
+            match params {
                 Ok(params) => match rbr_sound::fmod::FmodCar::new(&rbr_sound::default_bank::bank(&params)) {
                     Ok(car) => {
                         eprintln!("viewer: sound: default engine bank ({} {params:?})", model.display());

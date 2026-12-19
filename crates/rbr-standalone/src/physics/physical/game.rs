@@ -24,6 +24,23 @@ pub struct PhysicalStep<'a, 'w> {
     pub start_pending: bool,
 }
 
+/// The load's settle in a world without a car: each substep reports the car standing at the stage's start, at the
+/// drive line's first point. Our car comes after the settle ([`crate::live::Live::set_physical_car`]).
+pub struct Standing(StepSample);
+
+impl Standing {
+    pub fn at(position: [f32; 3], track: &[DriveLineRecord]) -> Self {
+        let sample = CarState { driveline_parameter: 0.0, velocity: [0.0; 3], position, notify_a_speed: 0.0 };
+        Standing(sample.sample(track))
+    }
+}
+
+impl PhysicsStep for Standing {
+    fn step(&mut self, _control: Option<CarControl>, _index: u32, inside_step: &mut dyn FnMut(StepSample)) {
+        inside_step(self.0);
+    }
+}
+
 /// The control in the countdown: with no throttle, foot brake and handbrake on, so the car stays where it was placed
 /// (NGP's parked car holds on the start's slope; ours rolled off a 3 % slope on RSF 504 into the jump start in about
 /// 5 s). With throttle the player's control as it is: a launch before the go still jumps the start.

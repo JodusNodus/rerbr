@@ -99,6 +99,11 @@ fn each_surface_is_filled_with_its_own_car_and_its_ranges_hold_the_defaults() {
         assert!(range_end(s) >= rebound(s), "{s}: range end {} under the default {}", range_end(s), rebound(s));
     }
     assert!(range_end("tarmac") < 15000.0, "a range is widened only for its own surface's default");
+    // Reverse is a negative row: NGP drives backwards by it.
+    for s in ["tarmac", "gravel", "snow"] {
+        let reverse = get(&format!("r_{s}.lsp"), "DriveOptions", "GearList01Gear");
+        assert!(reverse < 0.0, "{s}: reverse row {reverse}");
+    }
     // Each surface's running pressures are the spec's own (its default setups state them), so the page shows what the
     // car runs.
     let pressure = |s: &str, tyre: &str| get(&format!("setups/d_{s}.lsp"), tyre, "Pressure");

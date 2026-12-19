@@ -316,6 +316,23 @@ impl Defs {
         defs
     }
 
+    /// The definitions of a world without a car: the bodies' solid definitions the boot captured (`blocks`, decoded
+    /// from `records`) and the physics definition's tail, which the stage's queries and scenery read.
+    pub fn world(mem: &Mem, records: &Mem, blocks: DefBlocks) -> Self {
+        let mut defs = Defs::default();
+        for (at, name, _) in blocks.chunks() {
+            if name == "solid def" {
+                defs.solids.push(Held { at, def: crate::rigid_body::layout::Def::lift(records, at) });
+            }
+        }
+        let image_word = |at: u32| mem.try_read(at, 4).map(|w| u32::from_le_bytes(w.try_into().expect("a word")));
+        let world = image_word(crate::physics_core::layout::PHYSICS_GLOBAL).unwrap_or(0);
+        let keeper = image_word(world + 0x24).unwrap_or(0);
+        defs.physics =
+            crate::physics_core::layout::PhysicsDef::lift(records, keeper).map(|def| Held { at: keeper, def });
+        defs
+    }
+
     /// The memory holding only the car's definitions (its car definition, each wheel's, and the engine's blend tables)
     /// as the boot's store has them: what setup adoption's last writer and NGP's init mutate, and the capture lifts
     /// from; nothing else of the image is in it.

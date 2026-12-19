@@ -214,6 +214,25 @@ pub fn boot_playback(
     Ok((playback, image))
 }
 
+/// The stage of `race` without a car (ours, `--physics physical`): the world's boot ([`boot::build_world`]) on an unheld
+/// runner, the stage's entities and definitions held beside it ([`rbr_physics::step::runner::Runner::set_world`]), for
+/// the world queries and the scenery. No NGP car, runtime or init, and no physics archive: the world's definitions
+/// are the generated tables'. The runner is never stepped.
+pub fn boot_world(
+    data: &Data,
+    stage: &StageData,
+    name: &str,
+    race: &boot::Race,
+) -> Result<(Playback, boot::Image), String> {
+    let state = Stage::quick_race(stage.number, stage.car).load_ready().state();
+    let image = boot::build_world(data, name, state.value(), race)?;
+    let mut playback = Playback::from_image(image.mem.clone(), image.physics, image.slot);
+    // The boot's route stays as the image's memory: the stage's words live in the store, which nothing freezes.
+    let world = boot::world_of(&image, playback.runner.unheld_image());
+    playback.runner.set_world(world);
+    Ok((playback, image))
+}
+
 /// The running frames at a panic (`runner::Runner::take_chain`, outermost first) as it prints them:
 /// `0x4ea720 > 0x4e9800`.
 pub fn chain(runner: &runner::Runner) -> String {
@@ -236,3 +255,5 @@ mod contact_runs;
 pub mod crash_runs;
 #[cfg(test)]
 mod damage_runs;
+#[cfg(test)]
+mod world_boot;

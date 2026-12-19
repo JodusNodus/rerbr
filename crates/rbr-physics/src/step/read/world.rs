@@ -26,6 +26,36 @@ impl<'a> StageWorld<'a> {
         StageWorld { runner, mem: RefCell::new(None) }
     }
 
+    /// Runs `read` on the collision view of the held typed state, else of the stage a car-less boot holds
+    /// ([`Runner::set_world`]), else of the image alone: the view, the typed stage (none where the image holds it)
+    /// and the physics definition.
+    fn query<R>(
+        &self,
+        read: impl FnOnce(
+            &mut CollisionView,
+            Option<&crate::stage::typed::Stage>,
+            Option<crate::physics_core::layout::PhysicsDef>,
+        ) -> R,
+    ) -> R {
+        let mut mem = self.image();
+        self.runner.with_held(|held| match (held, self.runner.world()) {
+            (Some(t), _) => {
+                let mut view = t
+                    .car
+                    .collision
+                    .view(&mut mem)
+                    .with_entities(Some(&t.entities))
+                    .with_stage_blocks(Some(&t.stage_blocks));
+                read(&mut view, Some(&t.stage), t.defs.physics_def())
+            }
+            (None, Some(w)) => {
+                let mut view = CollisionView::image(&mut mem).with_entities(Some(&w.entities));
+                read(&mut view, None, w.defs.physics_def())
+            }
+            (None, None) => read(&mut CollisionView::image(&mut mem), None, None),
+        })
+    }
+
     /// The held image clone, refreshed when it no longer shares its bytes with the runner's image.
     fn image(&self) -> std::cell::RefMut<'_, Mem> {
         let mut slot = self.mem.borrow_mut();
@@ -38,69 +68,25 @@ impl<'a> StageWorld<'a> {
 
 impl WorldQuery for StageWorld<'_> {
     fn ground(&self, from: [f32; 3], dir: [f32; 3], len: f32) -> Option<GroundHit> {
-        let mut mem = self.image();
-        self.runner.with_held(|held| {
-            let mut view = match held {
-                Some(t) => t
-                    .car
-                    .collision
-                    .view(&mut mem)
-                    .with_entities(Some(&t.entities))
-                    .with_stage_blocks(Some(&t.stage_blocks)),
-                None => CollisionView::image(&mut mem),
-            };
+        self.query(|view, stage, _| {
             let bounds = self.runner.ground_bounds(|| view.ground_bounds());
-            view.ground_hit(held, &bounds, from, dir, len).map(with_table_surface)
+            view.ground_hit(stage, &bounds, from, dir, len).map(with_table_surface)
         })
     }
 
     fn ground_triangles(&self, low: [f32; 3], high: [f32; 3], out: &mut Vec<[[f32; 3]; 3]>) {
-        let mut mem = self.image();
-        self.runner.with_held(|held| {
-            let mut view = match held {
-                Some(t) => t
-                    .car
-                    .collision
-                    .view(&mut mem)
-                    .with_entities(Some(&t.entities))
-                    .with_stage_blocks(Some(&t.stage_blocks)),
-                None => CollisionView::image(&mut mem),
-            };
+        self.query(|view, _, _| {
             let bounds = self.runner.ground_bounds(|| view.ground_bounds());
             view.ground_triangles(&bounds, low, high, out)
         })
     }
 
     fn brake_wall(&self, at: [f32; 2]) -> Option<BrakeWallHit> {
-        let mut mem = self.image();
-        self.runner.with_held(|held| {
-            let view = match held {
-                Some(t) => t
-                    .car
-                    .collision
-                    .view(&mut mem)
-                    .with_entities(Some(&t.entities))
-                    .with_stage_blocks(Some(&t.stage_blocks)),
-                None => CollisionView::image(&mut mem),
-            };
-            view.brake_wall_hit(held, at)
-        })
+        self.query(|view, _, def| view.brake_wall_hit(def, at))
     }
 
     fn brake_wall_crossed(&self, from: [f32; 3], ends: &[[f32; 3]]) -> bool {
-        let mut mem = self.image();
-        self.runner.with_held(|held| {
-            let view = match held {
-                Some(t) => t
-                    .car
-                    .collision
-                    .view(&mut mem)
-                    .with_entities(Some(&t.entities))
-                    .with_stage_blocks(Some(&t.stage_blocks)),
-                None => CollisionView::image(&mut mem),
-            };
-            view.brake_wall_crossed(from, ends)
-        })
+        self.query(|view, _, _| view.brake_wall_crossed(from, ends))
     }
 
     fn surface(&self, tag: u32) -> SurfaceRead {
@@ -160,7 +146,11 @@ pub fn load_substeps(runner: &Runner) -> u32 {
 
 /// The physics step's maximum time step, for the new game's clock.
 pub fn max_time_step(runner: &Runner) -> f32 {
-    runner.with_held(|held| held.expect("the physics definition is held").defs.max_time_step())
+    runner.with_held(|held| match (held, runner.world()) {
+        (Some(t), _) => t.defs.max_time_step(),
+        (None, Some(w)) => w.defs.max_time_step(),
+        (None, None) => panic!("the physics definition is held"),
+    })
 }
 
 /// FNV-1a 64-bit hash of the held typed state's named words (`solids` and `lists` hashed directly over their word

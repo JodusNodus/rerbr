@@ -74,11 +74,25 @@ written over it, and DET1, DOR1, NSD1, the SND1 base, the dash's idle words and 
 car's; the world's definitions come from NGP's `physics.lsp` (Ground, material manager, solver, registry) and NGP.dll's
 stage table (materials, gravity, MaxTimeStep).
 
-1. The frame from our car alone: every record `Picture` and the payloads keep from the parked car comes from our car
-   or its pack/spec data, while NGP still boots (no physics change).
-2. Our car without NGP's car: for `--physics physical` the boot skips NGP's car parts and its settle; the start pose
-   is the stage's `.lbs` StartLocation with our car's own settle; the world is held apart from `CarTyped`; the step
-   numbering is ours. A physical version bump (the start pose moves).
+1. The frame from our car alone (done 2026-12-18): every record `Picture::physical` keeps comes from our car or its
+   pack/spec data (`rest.rs`: DET1, DOR1 at the renderer's rest angle, NSD1, the SND1 base, the dash's idle words, the
+   FFB surface index and sensitivity); NGP still booted. Autopilot traces byte-identical to main (Fiesta RSF 504, 345,
+   615, the Golf spec on 504); the only picture word that changed is SND1 word 15, the diff teeth (Fiesta 25 to 29, C2
+   62 to 25, Golf 21 to 12: the pinion's from the final drive).
+2. Our car without NGP's car (done 2026-12-18; the physical version bump is the merger's): `--physics physical` boots
+   the stage alone (`boot::build_world`, `physics::boot_world`, `Live::boot_physical`): no car files, damage host, car
+   meshes, placements, tyre copies, NGP runtime, `car_init`, UpdateA720, settle or first picture. The world is held
+   apart from `CarTyped` (`Runner::set_world`: the entities, the solid and physics definitions, the start, the drive
+   line; the stage's words stay in the boot's store, the runner is never stepped); `StageWorld`, `read::scenery`,
+   `max_time_step` and `drive_line_point` answer from it where no typed state is held. The load's settle is the game's
+   frames over a standing sample (`Standing`, the 1.02 count of 150 substeps, not NGP's 1500); restart restores only our
+   car. Start pose: the `.lbs` StartLocation, our car's own settle. Test
+   `a_stage_without_a_car_answers_as_the_boot_with_one`: 1599 of 1600 rays hit, equal in every field with the NGP boot's
+   world, the 6199 scenery objects and every surface tag's values equal. The car-less boot walks the embedded world
+   trees (`prime_lsp::nodes`, `world::nodes`) and loads no NGP data: nothing of NGP's archive or DLL. Start pose against the NGP boot's settled car (Fiesta,
+   trace step 0): 504 x -0.05 m, z -0.08 m, yaw +0.004 rad; 345 z -0.01 m; 615 z -0.01 m, yaw -0.0003 rad. The autopilot's
+   drives diverge from there (a drive is chaotic): finish at 37589 to 37255 steps (504), 238258 to 238262 (345); 615
+   (123704 steps before) rolled over at step 111866 and ended stuck at 112517.
 3. The world without NGP's or the retail disc's physics files at runtime (user, 2026-12-18: no dependence on 1.02
    retail either; the values copied into our code as generated tables, as `exe_data.rs` and `prime_lsp.rs`): the
    material table (per material id the stages' faces carry: the words NGP.dll's stage table writes over
@@ -86,8 +100,12 @@ stage table (materials, gravity, MaxTimeStep).
    as generated Rust tables with their generator in `scripts/`; gravity and the step as constants. Same values, so no
    physics change: the physical traces stay byte-identical. What stays from an install is content: the stage
    (geometry, the faces' material ids, the placements) and the car (pack or spec).
-4. The launcher and arguments: physical boots without `--ngp-physics`; a spec car without an `ngp` namespace drives
-   (`car_spec.rs`); a retail slot car is refused before the boot.
+4. The launcher and arguments (done 2026-12-18): `--physics physical` boots without `--ngp-physics` (NGP's path still
+   requires it; `Race::ngp_physics` is empty and never read); a spec car without an `ngp` namespace drives
+   (`car_spec::from_spec` asks for it on NGP's boot only; a spec setup is not turned into NGP text); a retail slot car is
+   refused before the boot (`main.rs`); the launcher passes no `--ngp-physics` and asks for no NGP.dll for the physical
+   profile. RSF 504, Fiesta Rally2, no `--ngp-physics`, `RBR_NGP_PHYSICS` unset: the 6000-frame live capture (4114
+   pictures) is byte-identical to the same drive with it set, and the 20000-step autopilot trace is too.
 
 Step 3 state (2026-12-18, branch `phys-world-tables`): generated, none of it read at runtime from a game file.
 `rbr_formats::world_tables` (`scripts/gen-world-tables.py [--write]`, which runs the example
@@ -138,7 +156,7 @@ Tests (`live::tests`, with `RBR_DATA`, `RBR_PATCH`, `RBR_RSF`, `RBR_NGP_PHYSICS`
 end rule); the args and launcher refusal tests.
 
 School sweep (2026-12-18, `every_school_lesson_runs_on_the_physical_car`, `#[ignore]`, one line a lesson and car; `RBR_SWEEP_LESSONS`,
-`RBR_SWEEP_NGP=1` and `RBR_SWEEP_STEPS` narrow it; the Golf is the installed `vw-golf-ii-gti-16v-gra-ours` folder, else
+`RBR_SWEEP_NGP=1` and `RBR_SWEEP_STEPS` narrow it; the Golf is the installed built-in `vw-golf-ii-gti-16v-gra` folder, else
 `RBR_GOLF_CAR`): all 17 lessons on the Fiesta Rally2 pack and on the Golf spec car boot with the physical car, take the brief
 and its confirm, drive on the lesson's own stage and end by the school's rules (the box, the finish marker, a latch) with a
 verdict; none stopped the physical drive, panicked, stuck under the stage or ran on past the 150 000 steps (the longest, 4 and
@@ -223,7 +241,7 @@ the same file (nothing is special-cased). The field's times are the pace model's
 `--physics physical --live` takes `--saves`/`--profile`, `--replay-out` and `--replay` (not the headless autopilot's
 saves, `--frames-out`, championships). The launcher's `keeps_records()` is gone: a physical
 drive writes `--save-replay`, `--saves`, `--best-ghost`/`--save-ghost` and logs its time as any physics, under
-`PhysicsId::current("physical")` (0.1.4 since the kinetic grip on hard surfaces, 2026-12-18; 0.1.3 the ground query's true tree bounds and edge rays and the wheel-load damage rules, 2026-12-18; 0.1.2 damage phases 2-3 and the prop manifold; its line `physical@0.1.0` holds records, times and ghosts, a replay runs only on
+`PhysicsId::current("physical")` (0.1.5 since the boot without NGP, the start at the stage's StartLocation, 2026-12-18; 0.1.4 the kinetic grip on hard surfaces; 0.1.3 the ground query's true tree bounds and edge rays and the wheel-load damage rules, 2026-12-18; 0.1.2 damage phases 2-3 and the prop manifold; its line `physical@0.1.0` holds records, times and ghosts, a replay runs only on
 its exact version). The frame digest of a physical drive is `Physical::digest` (NGP's parked car never changes). A replay
 rebuilds the car from the header's `--car-pack` or `--car-spec` and from its own `.rrp.setup` copy of the drive's setup file
 (any kind of file: `keep_setup` copies bytes; the loader `race::setup_root` reads it), runs the drive's frames and compares
@@ -281,6 +299,10 @@ Failing cars by cause:
    NGP spins as much but its spin dies when the autopilot lifts (engine 489 to 264 rad/s in 0.25 s; ours stays at 660 rad/s at 15 % pedal for 0.4 s).
    With `--ct-engine curve` or `--ct-tyre brush-ngp` it finishes (244.4 s, 264.5 s; NGP 244.2; run before the main merge): a launch on the edge, not a defect found.
    The autopilot never recovers from it: its stuck rule needs 5 m/s once (`MOVING`), and that is the autopilot's, shared with NGP's drive.
+   Re-run 2026-12-18 on main (`--ct-pairing plain --ct-tyre catalogue`, noise 0): it finishes, `realistic` 263.4 s, `curve` 260.8 s (NGP 244.2), after a stand-still of
+   15-23 s at the start with both engines (a launch that spins the front wheels at 17 m/s, full lock at 0.2 m/s, the car at rest 2.5 m off the line, throttle 1.0, wheels at 22-51 m/s). The engine's part-pedal torque is not
+   the cause: our turbos' net torque at 15 % pedal, 6000 rpm is +18 N·m (Fiat; BMEP 1.6 bar, 8 % of peak power), NGP's −29, the closed pedal −2.7 bar against EPA's road engines'
+   −2.5 at 5000 rpm (ours −2.4, NGP's −5.6), and the pedal map sits under the one measured WRC map; tables and decay in `notes/engine-model.md` "Part pedal at high rpm". Nothing changed in the car.
 5. **NGP's side**: Renault Clio III R3 on 504: fixed. A stage prop's hit (zone id 0xf4, step 110 719) made `Slot1` read the zone's words past
    the 64-zone table, in the damage host's next handler, which the held handler did not hold (`DamageHandlerOwn` now holds the host's handlers 1-3
    read only; NGP's run now ends at 5000 m, 264.7 s). Still open: Ford Escort Mk II RS (NGP 0-60 km/h 10.3 s against ours 2.5 s), Lada Kalina RC2 and
@@ -586,7 +608,7 @@ and mapping as pack cars (`phys-spec-setups`): their installed copies carry a fi
 for the Golf), the page reads its defaults and ranges from the namespace's `setups/d_<surface>.lsp` and `r_<surface>.lsp`
 (`rbr_ngp_car::export`, `setup_page::spec_setup`), saves under `setups/<vehicles folder>/`, and `--setup` goes to both physics
 (`--physics physical` through `with_player_setup`; NGP's boot layers it over the namespace's `d_<surface>.lsp` as for a pack
-car; a spec car with no namespace shows an error on the page and does not start). Tests: the launcher's `setup_page` and `command`
+car; a spec car with no namespace has no NGP page, see "Setup ranges of a car with no NGP data" below). Tests: the launcher's `setup_page` and `command`
 tests, the Golf's `physical::build::tests` (default text = default car, spring and brake steps, the key table), `rbr-ngp-car`'s
 `tests/player.rs`. Tests (pack cars): `rbr-ngp-car`
 `tests/player.rs` (synthetic), `physical::build::tests` (Fiesta from RSF: a spring rate and a drop gear read from the built
@@ -595,6 +617,26 @@ physical command test. Headless (`--physics physical --autopilot`, RSF 504, 9000
 in place of 11 (final drive x 37/8 over 37/9) upshifts 3 to 4 at 83.6 km/h in place of 92.8 (x0.90, the ratio is 0.89);
 Fiesta with the front brake pressure 3.0 MPa (6.84) and the front left spring 70 kN/m (54.4) diverges from the default at step
 1112 (the first braking zone), the autopilot's peak pedal 0.39 -> 0.49.
+
+### Setup ranges of a car with no NGP data (`golf-ship-physical`, 2026-12-18)
+
+A spec car with no `ngp` namespace (our Golf as `data/cars/vw-golf-ii-gti-16v-gra/car.json` has it; `scripts/build-golf-car.sh --no-ngp OUT` builds
+its folder) gets its Physical page from the spec's own `setup` table: `Physical::new` takes the import of a namespace only where there is one, and
+the spec's ranges win path by path. The Golf states all 29 rows (springs, the four dampers' bump and rebound, the front bar, the spring free length
+(ride height) per variant, camber, toe, pressures, the front share, the front diff's preload and power lock, the final drives), every range **S**, from
+the hardware and the library's parts catalogues, none from a pack (`sources.md` "Setup ranges", the table with the reasoning; test
+`the_golf_without_ngp_data_lists_its_own_ranges_on_every_surface`: each range holds the default of tarmac, gravel and snow, nothing widened). The
+spec's own range for an axle's camber or toe or the front share is the row (before, a camber came from a namespace's axle inclination range and a toe
+and the share were ±1.5° and ±10 points guesses). The catalogue lists such a car (`Car::no_ngp`); NGP and the older experimental profile refuse it
+before the start with "This car has no NGP data: it drives on ReRBR experimental physics only" (`PhysicsProfile::refusal`).
+
+What the physical car reads of the namespace: nothing of the core (`rerbr_car_physics::build_with` drops it before the build); the frame's two words
+`Rest::of` (`rbr-standalone` `physics/physical/rest.rs`): `ForceFeedbackSensitivity_NGP` (the wheel force curve's sensitivity; 100 without) and
+`MaxTorque_NGP` (NSD1's gear and diff load caps, 1.3 and 13 times it; the core's peak torque without: 217 against 200 on the RSF-filled Golf). Nothing
+else on the physical path reads it (`rbr_ngp_car::key_value` has the one caller; `player::with_player_setup`, the NGP `.lsp` setup mapping, needs a
+namespace and is refused without; a spec `--setup` JSON goes through `with_spec_setup`, which does not read one). Headless (`--physics physical
+--autopilot`, the Golf, the installed model): RSF 504 38102 steps (266.7 s) and retail 54_E 41985 steps (293.9 s), the trace text byte-identical for
+the filled folder, the same folder with its namespace removed and the spec as the repository has it. Test `golf_spec::a_namespace_changes_nothing_of_the_built_car`.
 
 What a setup key does on the physical car (Fiesta Rally2, `every_setup_key_against_the_core`; the page's values, by their
 file keys, the core field the setup patch reaches; all those fields are read by `rerbr-car-physics`):
@@ -647,7 +689,7 @@ brake knots 00 -> `lock_power`/`lock_coast` (the other knots and the speed map: 
 `final_drive` x1.20 (a ratio, 3.667 -> 4.400); `StrutPlatformHeight` step 1 mm -> `platform_height`, the free length +1 mm, the
 pose and the static camber by a sub-degree; `SteeringRodLength` step 10 um -> a pose change of 0.003 degrees (the strut's own
 motion), the rear's static toe by 0.01 degrees; `WheelAxisInclination` step 0.01 degrees -> `static_camber_deg` -0.005; tyre
-`Pressure`: no effect (gap 2 of `notes/physical-setup.md`). Not mapped: the pages' ranges are the reference pack's (widened by the fill since 2026-12-18 where the car's own default is outside: the Golf's front rebound 11933 now has the range's end), a per-wheel camber or toe difference is lost (the axle has one figure), the diff curves.
+`Pressure`: no effect (gap 2 of `notes/physical-setup.md`). Not mapped: the pages' ranges were the reference pack's (widened by the fill since 2026-12-18 where the car's own default is outside: the Golf's front rebound 11933 now has the range's end); the Golf states its own now (below, "Setup ranges of a car with no NGP data"), the fill keeps them and writes them into the namespace's range files, a per-wheel camber or toe difference is lost (the axle has one figure), the diff curves.
 Headless (`--physics physical --autopilot`, RSF 504, 9000 steps, our Golf): front springs 84.8 -> 70 kN/m and the rear brake pressure
 4.30 -> 5.50 MPa against the default: the speeds part at step 1156 (0.2 m/s; the soft car 4.8 m/s against 8.0 at step 1500), the
 positions by 0.5 m at step 1367, the brake pedal at step 2790 (the first braking zone); 1118 m against 1063 m in the 9000 steps. NGP's
@@ -782,6 +824,64 @@ Progress, timing and the race flow come from the 1.02 loop as for NGP (`CarState
   engine stops (0 rpm, 0.005 km/h; `braked_wheels_at_rest_stall_an_engaged_engine_and_stay_at_rest`). Boost on the
   dash and in SND1 under `realistic` ("Live engine round"). Cost per step and frame: "Step and frame cost" below
   (this round's 153-170 µs against NGP's 420-617 are superseded).
+
+## Force feedback against the reference (`ffb-compare`, 2026-12-18)
+
+Reference (user, 2026-12-18): NGP + experimental physics with the tyre FFB (`--ffb-tyres 25`, `rbr_ffb::tyre_ffb`, each
+car's own levers, wheel linearity 100 = a line, surface texture off), the user's felt-great setting (strength 1,
+smoothing 0, rate 1000, per-car sensitivity: Fiesta 500 %, Golf 180/280 % tarmac/gravel). The physical car must not be
+worse. Tool: `rbr-standalone --car-tests --boot --stage pad-tarmac|pad-gravel --ct-tests ffb` (`car_tests/ffb.rs`; ramp,
+step, `sine-steer`, circle, brake and a standstill run per physics; `RERBR_FFB_ONLY=a,b` picks schedules), read by
+`scripts/ffb-compare.py` (tables, plots, the stage-trace report). Cars: Fiesta Rally2 (pack, spec from `ngp-car`), Golf
+(pack geometry, and "Golf ours" = `scripts/build-golf-car.sh` spec).
+
+| stage | NGP | experimental | reference (exp + tyre FFB) | physical |
+| --- | --- | --- | --- | --- |
+| torque | sum of the steered wheels' torques, `filtered_torque` (rack ratio, 0.5-0.7 blend per step, about 1-2 ms) | same, brush tyre's force and Mz | `Levers`: pneumatic part + lateral force x the car's own caster lever, tyre part faded under 1 m/s | `Car::steering`: per wheel `steer_moment` x `steer_gain_at(rack)` x rack per turn, unfiltered; weight lever not faded |
+| curve | `ffb_curve::curve(T, S)`, S = `ForceFeedbackSensitivity_NGP` x per-surface % | same | `rbr_input::ffb::shape` linearity 100: a line, `T x 156.7 / (S x %)`, capped at 1 | `curve(T, S)` in `Physical::wheel_force`; the wheel's linearity 100 (tyres bit) then makes the line |
+| record | FFB1 force | same | FFB1 from `Live::wheel_force` | `Live::wheel_force` returns the car's; `--ffb-tyres` only switches (texture bit, linearity), the force is always the car's tyres' |
+| wheel side | strength, dead zone, smoothing, per-surface % | same | same | same |
+
+Same units (2 pi x N m at the rim, with the car's own lock): no scale mismatch; `FFB_SCALE` 1.0 stays.
+
+Measured (pad, 100 km/h ramp; torque before the curve, reference / physical):
+
+| | Fiesta tarmac | Fiesta gravel | Golf (pack geometry) tarmac | Golf ours tarmac |
+| --- | --- | --- | --- | --- |
+| peak torque | 279 / 224 (0.80) | 223 / 156 (0.70) | 101 / 73 (0.72) | 101 / 45 (0.45) |
+| end / peak | 0.55 / 0.60 | 0.77 / 0.67 | 0.31 / 0.31 | 0.31 / -0.33 |
+
+Stage drives (RSF 504 and 345, autopilot, line force at the user's settings, physical / reference): force rms 0.223 /
+0.227 (Fiesta 504), 0.145 / 0.171 (345); corner torque 126 / 132; 10-71 Hz rms 0.009 / 0.014 (504), 0.030 / 0.041 (345).
+NGP's own curve at the Fiesta's S is saturated 90-95 % of a ramp (rms 0.70 on 504): the user's 500 % is what makes the
+line usable, so the percentages are per car, not per physics.
+
+Ways the physical force is worse than the reference, cause, proposal (proposals only; nothing is fitted to NGP):
+
+1. Sign reversal and no force at the limit and at lock on Golf ours (torque -15 past 8.9 deg front slip; negative 72 %
+   of the time above 0.3 g). Cause: the spec's caster 1.5 deg (G, about 8 mm mechanical trail; the pack's 3.4 deg gives
+   19 mm), the brush's Mz going to 0 past about 8 deg, and the scrub x sin(steer) term netting negative at lock.
+   Caster experiment: 1.5 deg peak 45 / end -15; 3.4 deg 56 / -0.5; 5.0 deg 66 / +12. Proposal: (D) the Golf II's
+   hardpoints or published caster instead of the guess; the pack's 3.4 deg is the nearest number we have. (G) Keep a
+   small pneumatic trail past the sliding point in `rerbr-tyre-model` brush `aligning` (real tyres' trail falls to a
+   small positive; Hsu 2009, Figs 2.12-2.14: 0.023 m at the peak on a road tyre), or it needs a cited source first.
+2. 0.7-0.8x the reference's level with matched geometry. Not the tyre model: brush-ngp gives the same peak (Fiesta 229
+   against 224) at 1.05 g against 1.125 g, 3.8 against 4.7 deg of front slip. Proposal: none in the FFB code
+   (`FFB_SCALE` stays 1.0, matched per g on RSF 107); the per-car sensitivity (S) absorbs it.
+3. Gravel: the peak at 3.1 deg of front slip against 7.1, 0.70x the torque. Cause: loose-v1's cornering stiffness and
+   trail (open in `notes/tyre-model.md`). Proposal: a tyre-model fix, not an FFB one.
+4. Force lags the steering 15-20 ms more on the catalogue tyre (sine 1 Hz: 28-43 ms against 10-21). Cause: the catalogue
+   tyre's relaxation; with `--ct-tyre brush-ngp` it is 7 ms against the reference's 10 (tarmac), 46 against 46 (gravel).
+   Proposal: check the catalogue's relaxation length against a published one (D) before touching the FFB.
+5. Above 10 Hz: about 0.7x the reference on stage, 0.03-0.1x in pad sines. Cause: road detail reaches the force only
+   through the loads; the sub-mesh texture is the `--ffb-surface` bit, off at the user's settings. Proposal: leave it.
+6. Big steps and circles on Golf ours (step40 rms 0.02-0.11 against 0.41; circle 0.12 against 0.52): the cause of 1.
+
+Richer than the reference: weight centring at standstill (0.11-0.23 of the force at full lock; the reference has none,
+and NGP's own torque latches and creeps there), the torque about each wheel's own steering line (scrub pulls under
+braking, jacking), unfiltered torque. Unverified: no wheel hardware; the physical stage traces are at 7 ms (to 71 Hz);
+the physical Golf ours 10 km/h `slow05` never ran; "Golf ours" is our spec with a guessed caster; the reference's
+stage force uses the `--steer-breakdown` levers column.
 
 ## Step and frame cost (`phys-step-cost`, 2026-12-18)
 

@@ -36,6 +36,8 @@ pub struct Args {
     pub rsf_car: Option<String>,
     /// `--car-year`, or the `--rsf-car`'s year from RSF's car data: headlamp type, `Car::set_headlamp_year`).
     pub car_year: Option<u32>,
+    /// The `--car-spec`'s lamps, where it states them (`Car::set_lights`, `Stage::backlight`).
+    pub car_lights: rbr_render::lights::CarLights,
     /// `--tyre N`: the fitted tyre (the game's 0 to 6), which picks the car's wheel set and its tyres' tread
     /// (`scene::fitted`); without it the `--live` command's `--tyre`.
     pub tyre: Option<u32>,
@@ -72,6 +74,9 @@ pub struct Args {
     pub flyby: Option<[f32; 3]>,
     /// `--size`: the screenshot size, and the window's in pixels.
     pub size: Option<(u32, u32)>,
+    /// `--resolution WxH`: the window's frame drawn at most this size, in the window's shape, and stretched over it
+    /// (`rbr_render::stretch`); a single screen's only, none: the window's size.
+    pub resolution: Option<(u32, u32)>,
     /// `--fov`: the horizontal field of view of the cameras but the chase (`--chase-fov`), radians.
     pub fov: f32,
     /// `--chase-fov`: the chase's horizontal field of view, radians (default [`CHASE_FOV_DEGREES`]).
@@ -275,6 +280,7 @@ impl Default for Args {
             car: None,
             rsf_car: None,
             car_year: None,
+            car_lights: Default::default(),
             tyre: None,
             tyres_ours: true,
             pack_car: car_pack::Flags::default(),
@@ -322,6 +328,7 @@ impl Default for Args {
             max_fps: None,
             pacing: true,
             fullscreen: false,
+            resolution: None,
             screens: None,
             screen_aspect: None,
             triple_monitors: None,
@@ -373,7 +380,7 @@ pub const USAGE: &str = "usage: RBR_DATA=<install> [RBR_PATCH=<patch>] viewer [S
               --bindings INI  --ghost FILE  --save-ghost FILE  --best-ghost FILE  --ghost-weather WORDS
               --car-gearbox synchro|dog|sequential  --grind-sound WAV  --car-lock DEG
               --save-replay FILE (with --live)  --replay FILE [ARGS...] (watches a replay, extras override)
-  view:       --view NAME  --cameras INI  --fov DEG  --chase-fov DEG  --camera EX,EY,EZ,FX,FY,FZ  --flyby AHEAD,SIDE,HEIGHT  --size WxH  --fullscreen  --look-back
+  view:       --view NAME  --cameras INI  --fov DEG  --chase-fov DEG  --camera EX,EY,EZ,FX,FY,FZ  --flyby AHEAD,SIDE,HEIGHT  --size WxH  --fullscreen  --resolution WxH  --look-back
               --triple DIAGONAL,BEZEL,DISTANCE[,ANGLE|auto] (inches, mm, cm, degrees)  --triple-monitors LEFT,CENTRE,RIGHT
               --curved DIAGONAL,RADIUS,DISTANCE (inches, mm, cm)  --screen-aspect W:H|DECIMAL
               --title TEXT  --pause-menu MOVES  --debug-view MODE  --chart camera|up
@@ -547,10 +554,18 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
                 a.flyby =
                     Some(<[f32; 3]>::try_from(numbers).map_err(|_| format!("--flyby {value}: needs three numbers"))?);
             }
-            "--size" => {
-                let value = args.next().ok_or("--size needs WxH")?;
-                let parsed = value.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)));
-                a.size = Some(parsed.ok_or_else(|| format!("--size {value}: needs WxH"))?);
+            "--size" | "--resolution" => {
+                let value = args.next().ok_or_else(|| format!("{arg} needs WxH"))?;
+                let parsed = value
+                    .split_once('x')
+                    .and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))
+                    .filter(|&(w, h): &(u32, u32)| w > 0 && h > 0);
+                let size = Some(parsed.ok_or_else(|| format!("{arg} {value}: needs WxH"))?);
+                if arg == "--size" {
+                    a.size = size;
+                } else {
+                    a.resolution = size;
+                }
             }
             "--fov" => {
                 let value = args.next().ok_or("--fov needs degrees")?;

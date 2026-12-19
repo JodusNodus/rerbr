@@ -77,15 +77,15 @@ impl Axis {
 }
 
 impl Ffb {
-    /// The force feedback for the car built from `spec` on the booted `runner`'s car: the texture's steering factor (`rack_travel_per_turn` over the steering arm), and the parked NGP car's sensitivity (its setup word, the curve's `S`).
-    pub fn of(spec: &rbr_car_spec::car::Car, runner: &rbr_physics::step::runner::Runner) -> Ffb {
+    /// The force feedback for the car built from `spec`: the texture's steering factor (`rack_travel_per_turn` over the steering arm), and the car's sensitivity (the curve's `S` after the player's percentage for the surface, [`Rest`]).
+    pub fn of(spec: &rbr_car_spec::car::Car, rest: &super::Rest) -> Ffb {
         let per_turn = spec.steering.rack_travel_per_turn.unwrap_or(0.0).abs() as f32;
         if per_turn == 0.0 {
             eprintln!("rbr-standalone: {}: no rack travel per turn in the spec, so no wheel force", spec.name);
         }
         Ffb {
             gain: per_turn / rerbr_car_physics::defaults::STEERING_ARM,
-            sensitivity: rbr_physics::step::read::ffb_inputs(runner).max_torque,
+            sensitivity: rest.sensitivity,
             axis: Axis::of(spec),
         }
     }

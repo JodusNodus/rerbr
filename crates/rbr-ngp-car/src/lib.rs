@@ -1462,6 +1462,15 @@ pub fn init_nodes(car: &Car, surface: &str) -> Result<BTreeMap<String, Vec<rbr_f
     Ok(out)
 }
 
+/// The number the car's `ngp` namespace holds for `key` (a key kept verbatim: `ForceFeedbackSensitivity_NGP`), if any.
+pub fn key_value(car: &Car, key: &str) -> Option<f64> {
+    let files = &car.namespaces.get(NAMESPACE)?.files;
+    files.iter().flat_map(|f| &f.lines).find_map(|line| {
+        let mut words = line.split_whitespace();
+        (words.next() == Some(key)).then(|| words.next()?.parse().ok()).flatten()
+    })
+}
+
 /// A car from its JSON, any version. A version 4 or older car with an `ngp` namespace holds its strut rates in the
 /// old meaning (`rbr_car_spec::car::VERSION_5`); its pack (the namespace's text with the core's values, written as
 /// it stands) gives the exact factors, so it is converted in place: a rate from AC (provenance `ac`, the wheel's rate
@@ -1558,6 +1567,18 @@ pub fn frozen_namespace(car: &Car) -> Result<rbr_car_spec::car::Namespace, Strin
         file.lines = text.split('\n').map(str::to_owned).collect();
     }
     Ok(out)
+}
+
+/// `source` filled from the installed packs `peers` and kept exactly as it is: its own core with the `ngp` namespace
+/// the fill made, every hole filled from the core and left as plain text ([`frozen_namespace`]). What `ngp-car fill
+/// --keep-core` does, for a core the pack's holes cannot read. The fill's report goes with it.
+pub fn fill_keeping_core(source: &Car, peers: &[fill::Peer]) -> Result<(Car, fill::FillReport), String> {
+    let mut filled = source.clone();
+    let report = fill::fill_ngp(&mut filled, peers)?;
+    let frozen = frozen_namespace(&filled)?;
+    let mut kept = source.clone();
+    kept.namespaces.insert(NAMESPACE.to_owned(), frozen);
+    Ok((kept, report))
 }
 
 /// The pack's files from a car: the `ngp` namespace's text with each hole filled from the core.

@@ -647,7 +647,9 @@ impl Form {
         viewer_extra: Vec<String>,
     ) -> Option<Vec<String>> {
         let (stage, extra) = self.btb_launch(stage, extra)?;
-        if let Some(problem) = self.ngp_dll.problem(&self.data, &self.game_root()) {
+        // Our physical car boots the stage alone: it needs neither NGP's DLL nor its archive.
+        let physical = self.drive_physics() == crate::physics::PhysicsProfile::Physical;
+        if let Some(problem) = self.ngp_dll.problem(&self.data, &self.game_root()).filter(|_| !physical) {
             self.status = problem;
             return None;
         }
@@ -818,6 +820,11 @@ impl Form {
             self.graphics.reflection_scale.name().to_owned(),
         ];
         let fullscreen = self.fullscreen.then(|| "--fullscreen".to_owned());
+        // A single screen's fullscreen frame at the chosen resolution, stretched over the monitor.
+        let resolution = self
+            .fullscreen_size
+            .filter(|_| self.fullscreen && self.screens() == Screens::Single)
+            .map(|(w, h)| ["--resolution".to_owned(), format!("{w}x{h}")]);
         let triple = triple_args(self.triple_rig(), self.triple_monitors(), self.fullscreen);
         let curved = curved_args(self.curved_panel());
         let aspect = screen_aspect_args(self.screen_aspect, self.screens() != Screens::Single);
@@ -849,6 +856,7 @@ impl Form {
             .chain(max_fps.into_iter().flatten())
             .chain(mirrors)
             .chain(fullscreen)
+            .chain(resolution.into_iter().flatten())
             .chain(triple)
             .chain(curved)
             .chain(aspect)
@@ -860,7 +868,9 @@ impl Form {
             .chain(car_lock);
         args.splice(live..live, viewer_extra);
         args.extend(extra);
-        args.extend(["--ngp-physics".to_owned(), self.ngp_archive()]);
+        if physics != crate::physics::PhysicsProfile::Physical {
+            args.extend(["--ngp-physics".to_owned(), self.ngp_archive()]);
+        }
         let sensitivity = self.ffb_cars.of(Some(&car.key), self.ffb.sensitivity);
         if sensitivity != [100; 3] {
             let [gravel, tarmac, snow] = sensitivity;
@@ -1079,8 +1089,9 @@ mod tests {
     /// Saved settings and the viewer command Start runs for them (`testdata/commands.txt`): the pages may move,
     /// the command stays. Needs `RBR_DATA`, `RBR_PATCH`, `RBR_NGP_PHYSICS` and `RBR_RSF` (unsaved, the last two are
     /// the defaults); `{ngp}` and `{rsf}` are theirs. `RBR_LAUNCHER_BLESS=1` writes the file.
-    const COMMAND_CASES: [(&str, &str); 18] = [
+    const COMMAND_CASES: [(&str, &str); 19] = [
         ("defaults", ""),
+        ("fullscreen at a resolution", "[launcher]\nfullscreen = on\nfullscreen_size = 1920x1080\n"),
         (
             "everything changed",
             "[launcher]\ncar = Mitsubishi Lancer Evo IX N4\nmap = 54\nweather = bad\nroad_wear = worn\ntyre = 5\n\
@@ -1909,6 +1920,13 @@ mod tests {
         for profile in [PhysicsProfile::Ngp, PhysicsProfile::Experimental] {
             assert_eq!(profile.refusal(&archive), None);
         }
+        // A spec car with no NGP data drives on the physical car only: every other profile says so before the start.
+        let bare = Car { physics: catalog::Physics::Spec("/v/car.json".into()), no_ngp: true, ..Car::default() };
+        assert_eq!(PhysicsProfile::Physical.refusal(&bare), None);
+        for profile in PhysicsProfile::ALL.iter().filter(|p| **p != PhysicsProfile::Physical) {
+            assert!(profile.refusal(&bare).is_some_and(|r| r.contains("no NGP data")), "{profile:?}");
+            assert_eq!(profile.refusal(&Car { no_ngp: false, ..bare.clone() }), None);
+        }
 
         // Retail stage 54 in the Fiesta Rally2 pack, every refused option asked for in the settings.
         let text =
@@ -1923,6 +1941,8 @@ mod tests {
             let standalone = standalone_part(&args);
             let viewer = &args[..args.len() - standalone.len()];
             assert_eq!(value(standalone, "--physics").as_deref(), Some("physical"), "{args:?}");
+            // It boots the stage alone: no NGP archive (and no NGP.dll, which the form here has none of).
+            assert!(!standalone.contains(&"--ngp-physics".to_owned()), "{args:?}");
             // The damage level the player chose reaches the physical car, whose damage rules run at it (the end page and
             // the HUD follow; the service park and `--damage-in` are the championship's, which it refuses).
             let level = if tyres { "safe" } else { "off" };

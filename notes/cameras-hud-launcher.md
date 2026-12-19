@@ -184,7 +184,11 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   setup page's `--setup`; times, records, ghosts and replays are kept on its own line, labelled "ReRBR experimental
   x.y" (the old experimental's "ReRBR on NGP x.y", `PhysicsId::label`), and its championships on their own season line
   (`keeps_championship`, `season_physics`). `PhysicsProfile::refusal` disables Start for a retail slot car (the footer,
-  as the other blockers). The sidebar dot reads "ReRBR experimental physics".
+  as the other blockers). The sidebar dot reads "ReRBR experimental physics". The physical car boots the stage alone: the
+  command has no `--ngp-physics` and the NGP.dll check does not block its Start (`command.rs` `launch_args`); the readiness
+  (`Form::readiness`) asks for NGP's archive and DLL only for a physics but the physical car's, and the car list offers
+  every pack and spec car without NGP (`ngp_offered`; the archive's slots only where NGP's archive has them, which the
+  physical car refuses anyway).
 - The launcher offers no tuning of the brush tyre (user decision 2026-11-13; its Experimental tuning section, the
   `[launcher] tyre_tuning` key and the Drive page's note are gone; an older file's key is not read). `rbr-standalone
   --tyre-tuning` stays for the tyre research ([tyre-model.md](tyre-model.md#experimental-tuning)).
@@ -382,7 +386,7 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
 - Added cars (gvrc.de packs in the player's `cars/`, listed in `cars/cars.ini`) keep their group and drive
   train from the list's `cat`/`trans` (`RallyN` as `Rally N`, bare `A5`..`A8` as `Group A5`..;
   `car_packs::backfill`), so the browser classes and drive-filters them like the other pack cars.
-- Spec cars (ours, `<player>/vehicles/<id>/`, `catalog::add_vehicles`): one folder per car, scanned like the
+- Spec cars (ours, `<player>/vehicles/<id>/`, `catalog::add_vehicles`; the folder is defined in `docs/cars.md`): one folder per car, scanned like the
   player's `tracks/` (no index file): `car.json` (the v2 spec: name, optional group/year, drive from
   `driveline.layout`, an `ngp` namespace required to start), exactly one model `Cars/<model>/<file>.sgc` (none:
   the retail stand-in; more: unavailable with the reason), at most one `AudioFMOD/<bank>.bank`, skins in the
@@ -391,9 +395,25 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   physics, as pack cars; best ghosts and the slot-5 saves are shared per class as pack cars' are. Removal
   deletes the folder, and only a folder directly in `vehicles/`. Not yet: the setup editor (defaults and
   ranges; a car's saved setups in `setups/<id>/` still drive with it), championship pools (pace and repair
-  read a pack's files), a generated default sound bank for a spec car without `--car-bank` (its bank plays;
-  the viewer and `rbr-sound` log the lack), Add/Import of a lone `.json`. Favourites, recent picks and
+  read a pack's files), Add/Import of a lone `.json`. A spec car without a bank plays the default engine bank
+  from its core (`EngineParams::for_spec`: `engine.idle_rpm`, `rev_limit_rpm`, `turbo`, the name, group and year for
+  the cylinders, `notes/sound.md`). Favourites, recent picks and
   `[launcher] car=` are by name, so two library cars of one name (a pack car and its spec) are ambiguous there.
+- Built-in cars (ours, `builtin_cars.rs`, `build.rs`): each `data/cars/<id>/` with a `Cars/` folder in the repository
+  (its `car.json` and everything under `Cars/`, nothing else; the Golf) is deflated into `builtin-cars.zip` in
+  `OUT_DIR` under `<id>/` and embedded in `rerbr` alone, with a version per car (a hash of its embedded file names and
+  bytes; `builtin-cars.txt`). The folder `vehicles/<id>/` is the game's copy of it and follows the binary: at the
+  form's load, before `add_vehicles` lists `vehicles/`, `builtin_cars::update` installs a car (staged in `.<id>.new`,
+  renamed in, the folder replaced whole) whenever the folder's `builtin-version` file is not this binary's version,
+  so a new build of the game brings its model and core, and a removed folder comes back. No settings key.
+  `--list`, `--command` and `--screenshot` (`Start::read_only`) install nothing. The embedded `car.json` is
+  our core alone, so on every load a built-in car whose installed file has no `ngp` namespace is filled
+  (`fill_missing`, peers loaded only then) from the NGP packs the catalog lists plus `<player>/cars/rsfdata/cars`
+  (the AC and DiRT Rally imports dropped), keeping the core as `ngp-car fill --keep-core` does
+  (`rbr_ngp_car::fill_keeping_core`), from the car's reference pack when installed (`REFERENCE_PACKS`: the Golf's
+  `VW Golf II GTI 16V GrpA`) else the nearest; with no packs the file stays and the car lists with the missing
+  namespace's reason. In the car browser it is its own source, "Built in" (`Source::BuiltIn`, by the folder's name),
+  and has no Remove.
 - gvrc.de's list (6.175) gives 102 NGP cars, all 22 classes, ~1.5 GiB; all 102 add with their own model and drive
   headless (20000 steps on track-10_O) from retail data and gvrc's NGP alone, no RSF (2026-11-07). A physics zip's
   pack is the folder holding `common.lsp`; folders beside it are dropped (the Fiesta Rally2 and i20 N Rally2 zips
@@ -446,7 +466,7 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   the stage surface's first, then the other surfaces' (labelled), then those of no known surface (user decision
   2026-11-04); the pick is kept per car and surface (`[setup]`, `<surface> <car> = <name>`, `<other surface>/<name>`
   for another surface's; `/` is not allowed in a name). Values load over the stage surface's defaults. The Car setup
-  tab is the manager (open, edit, save, delete; saving keeps it for the stage's surface and drives with it). A spec car (`vehicles/<id>/car.json`) has the page too: its defaults and ranges are the files of its `ngp` namespace (`setup_page::spec_setup`, through `rbr_ngp_car::export`), its setups are `setups/<vehicles folder>/`, and `--setup` reaches the spec's core on the physical car (`rbr_ngp_car::player`) and NGP's boot as for a pack car; a spec car with no namespace shows the error and cannot start. Ours, every car: `<files>/setups/<car>/<surface>_<name>.lsp`
+  tab is the manager (open, edit, save, delete; saving keeps it for the stage's surface and drives with it). A spec car (`vehicles/<id>/car.json`) has the page too: its defaults and ranges are the files of its `ngp` namespace (`setup_page::spec_setup`, through `rbr_ngp_car::export`), its setups are `setups/<vehicles folder>/`, and `--setup` reaches the spec's core on the physical car (`rbr_ngp_car::player`) and NGP's boot as for a pack car; a spec car with no namespace (our Golf as the repository has it) has no NGP setup page: its Physical page lists the spec's own `setup` ranges (`setup_page::physical`), and the catalogue lists it with `Car::no_ngp` (offered, in every car list, browser and saved choice, only where the physical car is on: `catalog::ngp_offered`, `RBR_PHYSICAL=1`; hidden it is a missing car), which every profile but the physical car refuses before the start (`PhysicsProfile::refusal`: "This car has no NGP data: it drives on ReRBR experimental physics only"; on the Drive page's blocker, the circuit, school and championship starts alike). Ours, every car: `<files>/setups/<car>/<surface>_<name>.lsp`
   (`<car>`: the pack's folder name, a retail car's physics folder such as `c_xsara`; user decision 2026-11-04), RSF's
   naming, so a file copies into the install's `SavedGames/<pack>/` as it is. Read only: a pack car's install `SavedGames/<pack>/`
   and `rsfdata/setups/<pack>/` (RSF's `<id>_d_<surface>.lsp` copies of the defaults skipped; RSF install 2026-11-04:
@@ -707,6 +727,15 @@ Form in `rbr-launcher/src/settings.rs`, folder in `rbr-launcher/src/home.rs`.
   content brightness and reported peak, else HDR10's 203 and 1000) pass `--hdr-paper-white`, `--hdr-peak`; macOS's EDR
   follows the display's brightness and shows neither. Asked for and unavailable, the viewer draws SDR and its loading
   screen says why (`hdr_output::choose`).
+- Fullscreen resolution (2026-12-17, issue #20): `fullscreen_size` (`native`, the default, or `WxH`) passes
+  `viewer --resolution WxH` on a single screen. Offered: Native, then 2160, 1440, 1080, 900 and 720 lines below the
+  monitor's height at its aspect (`graphics_page::fullscreen_sizes`, labelled "1080p (1663 x 1080)"). The viewer
+  fits it to the window's shape, at most the window (`rbr_render::stretch::fit`), draws the frame offscreen at that
+  size (render scale a share of it), stretches it bilinear over the window and draws the HUD after at the window's
+  size; triple and curved ignore it. Why: TAA and the post pass run at the frame's size, so render scale alone left
+  5K at 28.5 ms against 1080p's 14.5 (scene 1920x1080 both, offscreen, M3 Pro); in the window, 3024x1890 TAA Low
+  20.9 ms native, 8.2 ms at 1080p (1728x1080), about 5 ms at 720p. Unreal's secondary screen percentage is the same
+  design. The stretched image's look is not yet checked by eye.
 - Triple screens (`viewer --triple`, Graphics > Triple screens): `triple` (off), `triple_diagonal` (27 in, 10-65),
   `triple_bezel` (10 mm, 0-60), `triple_distance` (70 cm, 30-200), `triple_angle` (`auto` or 0-90, the side screens'
   turn), `triple_monitors` (left,centre,right names: with fullscreen, `--triple-monitors`, a window a monitor;

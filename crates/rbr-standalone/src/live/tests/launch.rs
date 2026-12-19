@@ -92,7 +92,13 @@ pub(super) fn drive(
             let chosen = crate::physics::physical::race_car(&race, None).unwrap();
             let built =
                 crate::physics::physical::build(&race, &chosen, crate::profile::Profile::PHYSICAL.engine).unwrap();
-            live.set_physical_car(built, &chosen.spec, None, crate::physics::physical::aids(&race));
+            live.set_physical_car(
+                built,
+                &chosen.spec,
+                None,
+                crate::physics::physical::aids(&race),
+                crate::physics::physical::Rest::of(&chosen.spec, race.surface, race.ffb_sensitivity),
+            );
         }
         let points = match live.physical() {
             Some(car) => car.shift_points(),

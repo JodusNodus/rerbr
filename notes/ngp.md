@@ -27,6 +27,9 @@ $RBR_RECORDINGS/rsf/drive2 --attempt 5 --sections physics` (84084/84084). The 1.
 - `original/ngp/7.4.778/`: the package (`NGP.dll` sha256 `95b6dbf5...edaaa4`, `physics.rbz` `831cf121...0c4b27`).
   Its `physics.rbz` differs from retail only in `physics.lsp` (stock cars); NGP's own cars are in
   `ngp-data/physics.rbz`. NGP refuses non-NGP cars (reverse and first gear only).
+- Reverse is a negative gear row (`GearList01Gear -32`, GBX1 ratio -3.2): the NGP fill writes it negative from the core's
+  magnitude (`fill::write_gear_rows`). Spec cars filled before that (installed `car.json` namespaces: the Golf, AC cars)
+  hold a positive row and drive forward in reverse under NGP until filled again (`live::tests::reverse`).
 - `original/ngp/cars-rsf/`: the 42 community NGP cars, one slot folder each (`common.lsp`, surface and `r_*` files,
   `setups/`); RSF installs one into a slot of `physics.rbz`, the model stays the slot's.
 - `original/ngp/analysis/patches-runtime.tsv`: NGP's edits, diffed from a running game (`scripts/ngp-dump.py`,

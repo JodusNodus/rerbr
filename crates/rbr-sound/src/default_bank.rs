@@ -15,9 +15,9 @@
 //! | --- | --- | --- |
 //! | `cylinders` | `rbr_engine::class::classify` (RSF group/year rules + folder facts; default 4) | 4 |
 //! | `boxer` | `rbr_engine::class::classify` (a Subaru folder) | false |
-//! | `idle_rpm` | `IdleRPM_NGP` in the car's `r_<surface>.lsp` | 1000 |
-//! | `max_rpm` | `RPMLimit` in the car's `common.lsp` (rpm) | 7500 |
-//! | `turbo` | `EngineType_NGP` bit 0 in `common.lsp` (odd = turbo) | false |
+//! | `idle_rpm` | `IdleRPM_NGP` in the car's `r_<surface>.lsp` (a spec car: `engine.idle_rpm`) | 1000 |
+//! | `max_rpm` | `RPMLimit` in the car's `common.lsp` (rpm) (a spec car: `engine.rev_limit_rpm`) | 7500 |
+//! | `turbo` | `EngineType_NGP` bit 0 in `common.lsp` (odd = turbo) (a spec car: `engine.turbo`) | false |
 //!
 //! Nothing is read from FMOD banks or `audio.dat`.
 
@@ -76,6 +76,28 @@ impl EngineParams {
             max_rpm: deep_value(&common, "RPMLimit").unwrap_or(7500.0),
             turbo,
         })
+    }
+
+    /// A spec car's params from its core ([`rbr_car_spec::car::Car`]): `engine.idle_rpm`, `engine.rev_limit_rpm`
+    /// and `engine.turbo`, and cylinders and the boxer flag from `rbr_engine::class::classify` (the spec's name as
+    /// the folder, its `group` and `year`), as [`EngineParams::for_pack`] does; whatever the spec lacks takes the
+    /// same fallback.
+    pub fn for_spec(spec: &rbr_car_spec::car::Car) -> EngineParams {
+        let turbo = spec.engine.turbo.unwrap_or(false);
+        let car = Car { folder: spec.name.clone(), group: spec.group.clone(), year: spec.year };
+        let class = class::classify(&car, turbo);
+        EngineParams {
+            cylinders: class.cylinders,
+            boxer: class.boxer,
+            idle_rpm: spec.engine.idle_rpm.filter(|rpm| *rpm > 0.0).map_or(1000.0, |rpm| rpm as f32),
+            max_rpm: spec.engine.rev_limit_rpm.filter(|rpm| *rpm > 0.0).map_or(7500.0, |rpm| rpm as f32),
+            turbo,
+        }
+    }
+
+    /// A `--car-spec` car's params: [`EngineParams::for_spec`] of the file at `spec_path`.
+    pub fn for_spec_file(spec_path: &std::path::Path) -> Result<EngineParams, String> {
+        rbr_car_spec::car::Car::read(spec_path).map(|spec| EngineParams::for_spec(&spec))
     }
 
     /// An RSF car's params: the install at `root`'s pack, folder, group and year for `key` (an id or pack name).
@@ -352,6 +374,23 @@ fn rsf_root(path: &std::path::Path) -> Option<&std::path::Path> {
 mod tests {
     use super::*;
     use crate::fmod::{self, FmodCar};
+
+    #[test]
+    fn a_spec_car_takes_its_engine_from_the_core() {
+        let path =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/cars/vw-golf-ii-gti-16v-gra/car.json");
+        let params = EngineParams::for_spec_file(&path).unwrap();
+        assert_eq!(
+            params,
+            EngineParams { cylinders: 4, boxer: false, idle_rpm: 1100.0, max_rpm: 8000.0, turbo: false }
+        );
+        assert_eq!(params.bank(), EngineType::I4);
+        // A spec without an engine takes the fallbacks.
+        let mut spec = rbr_car_spec::car::Car::read(&path).unwrap();
+        spec.engine = Default::default();
+        let bare = EngineParams::for_spec(&spec);
+        assert_eq!((bare.idle_rpm, bare.max_rpm, bare.turbo), (1000.0, 7500.0, false));
+    }
 
     fn params() -> EngineParams {
         EngineParams { cylinders: 4, boxer: false, idle_rpm: 1000.0, max_rpm: 7500.0, turbo: true }

@@ -91,11 +91,15 @@ impl PhysicsProfile {
         }
     }
 
-    /// Why the physical car cannot drive `car`, as `rbr-standalone --physics physical --live` would refuse it (in every
-    /// mode: quick rally, circuit, school and championship); `None` for every other profile.
+    /// Why this profile cannot drive `car`, as `rbr-standalone --live` would refuse it (in every mode: quick rally,
+    /// circuit, school and championship): the physical car does not drive a retail slot car, and every other profile
+    /// needs the car's NGP data, which a spec car with no `ngp` namespace has none of.
     pub fn refusal(self, car: &Car) -> Option<&'static str> {
-        (self == PhysicsProfile::Physical && matches!(car.physics, crate::catalog::Physics::Archive))
-            .then_some("ReRBR experimental physics needs a pack car (RSF or added), not a retail slot car")
+        match self {
+            PhysicsProfile::Physical => matches!(car.physics, crate::catalog::Physics::Archive)
+                .then_some("ReRBR experimental physics needs a pack car (RSF or added), not a retail slot car"),
+            _ => car.no_ngp.then_some("This car has no NGP data: it drives on ReRBR experimental physics only"),
+        }
     }
 
     /// `rerbr --physics NAME`'s profile.

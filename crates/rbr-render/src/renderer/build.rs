@@ -199,12 +199,12 @@ impl Renderer {
                         let mask = dds::parse(bytes).ok()?;
                         // DXT1 has no alpha to read (its texels are opaque).
                         let view = dds_texture(&device, &queue, &mask).create_view(&Default::default());
-                        Some(Glow { view, alpha: mask.format != dds::Format::Dxt1, kind })
+                        Some(Glow { view, alpha: mask.format != dds::Format::Dxt1, kind, tint: None })
                     };
                     let texture = match texture.image.as_ref()? {
                         Image::Dds(bytes) => {
                             if let Some(glow) = texture.glow.as_deref().and_then(|b| lit(b, GlowKind::Dial)) {
-                                glows.insert(key, glow);
+                                glows.insert(key, Glow { tint: stage.backlight, ..glow });
                             }
                             dds_texture(&device, &queue, &dds::parse(bytes).ok()?)
                         }
@@ -250,7 +250,9 @@ impl Renderer {
                 stage.start_digits.as_deref().and_then(|b| dds::parse(b).ok()).map(|d| start_board::Rgba::decode(&d));
             let board = StartBoard::new(&device, &queue, placeholder, digits);
             views.loaded.insert(texture, board.face.view());
-            views.glows.insert(texture, Glow { view: board.face.glow_view(), alpha: false, kind: GlowKind::Dial });
+            views
+                .glows
+                .insert(texture, Glow { view: board.face.glow_view(), alpha: false, kind: GlowKind::Dial, tint: None });
             Some(board)
         });
         let start_lamps = start_board::LAMPS.map(|(name, signal)| {
@@ -261,9 +263,10 @@ impl Renderer {
                     let image = start_board::Rgba::decode(&dds::parse(bytes).ok()?);
                     let lamp = StartLamp::new(&device, &queue, image, signal);
                     views.loaded.insert(texture, lamp.face.view());
-                    views
-                        .glows
-                        .insert(texture, Glow { view: lamp.face.glow_view(), alpha: false, kind: GlowKind::Signal });
+                    views.glows.insert(
+                        texture,
+                        Glow { view: lamp.face.glow_view(), alpha: false, kind: GlowKind::Signal, tint: None },
+                    );
                     Some(lamp)
                 })
                 .collect::<Vec<_>>()

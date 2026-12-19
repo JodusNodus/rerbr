@@ -44,6 +44,34 @@ fn accelerates_on_tarmac() {
     assert!(report.finite && report.t100.is_some());
 }
 
+/// The physical car sees the core only: the same Golf carrying an `ngp` namespace (its text meant for NGP's files, with
+/// values nothing here reads) builds a car that rests and accelerates to the same bits.
+#[test]
+fn a_namespace_changes_nothing_of_the_built_car() {
+    let plain = spec();
+    let mut with = spec();
+    with.namespaces.insert(
+        "ngp".into(),
+        rbr_car_spec::car::Namespace {
+            files: vec![rbr_car_spec::car::NsFile {
+                name: "common.lsp".into(),
+                encoding: None,
+                lines: vec!["MaxTorque_NGP 999".into(), "ForceFeedbackSensitivity_NGP 150.0".into()],
+            }],
+        },
+    );
+    for surface in ["tarmac", "gravel"] {
+        let drive = |spec: &SpecCar| {
+            let variant = spec.variant_for(surface).map(str::to_owned);
+            let mut car =
+                rerbr_car_physics::build_with(spec, BuildOptions { variant, ..BuildOptions::default() }).unwrap();
+            let report = accelerate(&mut car, &mut FlatPlane, 12.0);
+            (format!("{:?}", car.pose()), format!("{:?}", car.drive()), report.t60, report.t100, report.top_speed_kmh)
+        };
+        assert_eq!(drive(&plain), drive(&with), "{surface}");
+    }
+}
+
 #[test]
 fn the_rear_is_a_twist_beam_with_the_beam_as_its_roll_bar() {
     let car = rerbr_car_physics::build(&spec()).expect("builds");

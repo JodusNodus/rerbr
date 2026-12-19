@@ -1013,7 +1013,7 @@ impl<'a> CollisionView<'a> {
     /// outside a step: it writes nothing. The probe's path is untouched.
     pub fn ground_hit(
         &mut self,
-        typed: Option<&crate::store::typed::Typed>,
+        stage: Option<&crate::stage::typed::Stage>,
         bounds: &crate::collision::mesh::TreeBounds,
         from: [f32; 3],
         dir: [f32; 3],
@@ -1028,12 +1028,12 @@ impl<'a> CollisionView<'a> {
 
         /// The material samples, as the step's direct samples take them: the stage table's texel, else 0. The table is
         /// the held stage's where one is held (retired from the image).
-        struct GroundSamples<'a>(Mem, Option<&'a crate::store::typed::Typed>);
+        struct GroundSamples<'a>(Mem, Option<&'a crate::stage::typed::Stage>);
         impl SampleHost for GroundSamples<'_> {
             fn sample(&mut self, byte: u32, low: f32, high: f32) -> u32 {
                 let found = match self.1 {
-                    Some(t) => {
-                        let view = crate::stage::layout::StageView::new(Some(&t.stage), &self.0).typed_only();
+                    Some(stage) => {
+                        let view = crate::stage::layout::StageView::new(Some(stage), &self.0).typed_only();
                         sample_indexed(&view, MATERIAL_TABLE, byte as u8, low, high)
                     }
                     None => sample_indexed(&self.0, MATERIAL_TABLE, byte as u8, low, high),
@@ -1062,7 +1062,7 @@ impl<'a> CollisionView<'a> {
         };
         let grid = CollisionQuery::WheelProbe.system(self.mem);
         let leaves = node_walk_bounded(self, bounds, centre, half, self.tree_root(grid));
-        let mut samples = GroundSamples(self.mem.clone(), typed);
+        let mut samples = GroundSamples(self.mem.clone(), stage);
         let start = crate::math::vec::Vec3 { x: from[0], y: from[1], z: from[2] };
         let end = crate::math::vec::Vec3 { x: end[0], y: end[1], z: end[2] };
         let record = mesh_ray_query(&mut samples, self, grid, start, end, &leaves)?;
@@ -1102,10 +1102,10 @@ impl<'a> CollisionView<'a> {
     /// segments, without a wall, or where no definition is held.
     pub fn brake_wall_hit(
         &self,
-        typed: Option<&crate::store::typed::Typed>,
+        def: Option<crate::physics_core::layout::PhysicsDef>,
         at: [f32; 2],
     ) -> Option<rerbr_car_contract::BrakeWallHit> {
-        let def = typed?.defs.physics_def()?;
+        let def = def?;
         let wall = self.manager_wall(crate::physics_core::layout::wall_manager());
         if wall == 0 {
             return None;
@@ -1612,6 +1612,33 @@ mod tests {
         assert_eq!(OffsetRowObj::SIZE, SOLVER_OFFSET_ROW);
         assert_eq!(SOLVER_CONTACT_ROWS + SOLVER_CONTACT_ROW * ROWS as u32, SOLVER_OFFSET_COUNT);
         assert_eq!(ContactCountObj::contact_count.at, SOLVER_CONTACT_COUNT);
+    }
+
+    /// A water mesh's tags, which the ray test answers a hit with, are read from the held entity: its block
+    /// is retired from the image at the boot's end (issue 25, the step failed where a wheel crossed a stream).
+    #[test]
+    fn mesh_tags_read_the_held_mesh() {
+        use crate::collision::store::CollisionStore as _;
+        use crate::physics_core::layout::push_item;
+        use crate::physics_core::layout::PHYSICS_GLOBAL;
+        let (physics_at, state, water) = (0x30000, 0x31000, 0x20000);
+        let mut mem = Mem::new();
+        mem.map(PHYSICS_GLOBAL, &[0; 4]);
+        mem.set_u32(PHYSICS_GLOBAL, physics_at);
+        mem.map(physics_at, &[0; 0x24]);
+        mem.set_u32(physics_at + 0x20, state);
+        mem.map(state, &[0; 0x490]);
+        mem.map(water, &[0; 0xc0]);
+        mem.set_u32(water, 0x0073_974C);
+        let tags = [0, 0, 1.0f32.to_bits(), 2.5f32.to_bits()];
+        for (k, tag) in tags.into_iter().enumerate() {
+            mem.set_u32(water + 0xb0 + 4 * k as u32, tag);
+        }
+        push_item(&mut mem, state + 0x470, water);
+        let entities = crate::entities::layout::Entities::lift(&mem, 0, &[]);
+        let mut retired = Mem::new();
+        let view = CollisionView::image(&mut retired).with_entities(Some(&entities));
+        assert_eq!(std::array::from_fn(|k| view.mesh_tag(water, k as u32)), tags);
     }
 
     /// A snapshot's clone of the typed collision state carries the bank grids' hit bytes by value: hits
