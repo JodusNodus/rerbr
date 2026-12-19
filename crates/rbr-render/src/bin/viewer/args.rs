@@ -952,10 +952,12 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
         let country = country.map(|c| c.trim().to_uppercase()).filter(|c| !c.is_empty());
         a.stage_place = (track.info.place.map(|[lat, lon]| (lat as f32, lon as f32)), country, name, snow);
     }
-    // The force model is the stepping process's (`rbr-standalone --ffb-tyres`, `--ffb-surface`): with
-    // the tyres' the wheel maps it as a line.
-    let given = |flag: &str| a.live.as_ref().is_some_and(|c: &Vec<String>| c.iter().any(|a| a == flag));
+    // The force model is the stepping process's (`rbr-standalone --ffb-tyres`, `--ffb-surface`, `--physics`): with
+    // the tyres' the wheel maps it as a line, and on the physical car always.
+    let live = a.live.as_deref().unwrap_or_default();
+    let given = |flag: &str| live.iter().any(|a| a == flag);
     (a.ffb.tyres, a.ffb.surface) = (given("--ffb-tyres"), given("--ffb-surface"));
+    a.ffb.physical = live.windows(2).any(|w| w[0] == "--physics" && w[1] == "physical");
     // Without the flags the reflections update and draw as the detail does.
     let (rate, scale) = match detail {
         Detail::Low | Detail::High => (Rate::default(), ReflectionScale::default()),
@@ -985,6 +987,22 @@ mod tests {
 
     fn parse(line: &str) -> Result<Args, String> {
         parse_args(line.split_whitespace().map(str::to_owned))
+    }
+
+    /// The wheel's force is a line on the physical car's drive with or without `--ffb-tyres`, NGP's curve else.
+    #[test]
+    fn the_physical_cars_live_command_makes_the_wheels_force_a_line() {
+        let ffb = |live: &str| parse(&format!("--live {live}")).unwrap().ffb;
+        for (live, linearity, physical) in [
+            ("--physics physical --ffb-surface 1", 100, true),
+            ("--physics physical", 100, true),
+            ("--physics experimental --ffb-surface 1", 0, false),
+            ("--physics experimental --ffb-tyres 25", 100, false),
+            ("--ffb-surface 1", 0, false),
+        ] {
+            let o = ffb(live);
+            assert_eq!((o.linearity(), o.physical), (linearity, physical), "{live}");
+        }
     }
 
     /// Every viewer command in the launcher's golden (`rbr-launcher/src/testdata/commands.txt`, what `rerbr

@@ -68,11 +68,17 @@ pub struct Options {
     /// The smoothing's time constant, ms ([`smooth`]); 0 sends NGP's force as it is.
     pub smoothing: i32,
     /// The force from the tyres (the launcher's Settings > Experimental; `rbr-standalone --ffb-tyres`): a straight
-    /// line in the steering torque ([`Options::linearity`]); without it NGP's force as it is.
+    /// line in the steering torque ([`Options::linearity`]); without it NGP's force as it is. The physical car's
+    /// force is always the line, whatever this says ([`Options::physical`]).
     pub tyres: bool,
     /// The ground's texture under the front tyres added to the force from the tyres (the launcher's Settings >
-    /// Experimental; `rbr-standalone --ffb-surface`, a trial); nothing without [`Options::tyres`].
+    /// Experimental; `rbr-standalone --ffb-surface`, a trial); nothing without [`Options::tyres`] on NGP's drives,
+    /// on the physical car's alone.
     pub surface: bool,
+    /// This drive is the physical car's (`--physics physical`; the viewer reads it from the live command, never the
+    /// settings file): its force is always the tyres', a straight line ([`Model::linearity`]), and
+    /// [`Options::tyres`] makes no difference.
+    pub physical: bool,
     /// The wheel's rev lights follow the car's shift points (`crate::wheel_lights`).
     pub rev_lights: bool,
 }
@@ -90,6 +96,7 @@ impl Default for Options {
             smoothing: 0,
             tyres: false,
             surface: false,
+            physical: false,
             rev_lights: true,
         }
     }
@@ -133,9 +140,9 @@ impl Options {
         out
     }
 
-    /// The force model the two switches choose.
+    /// The force model the switches choose, and the drive's physics.
     pub fn model(&self) -> Model {
-        Model { tyres: self.tyres, surface: self.surface }
+        Model { tyres: self.tyres, surface: self.surface, physical: self.physical }
     }
 
     /// How linear the force is in the steering torque, percent ([`shape`]): [`Model::linearity`].
@@ -180,11 +187,14 @@ impl Options {
 
 /// The wheel's force model (the launcher's Settings > Experimental, the pause menu's Force feedback page): NGP's
 /// force, or the front tyres' (`rbr-standalone --ffb-tyres`, each car's own levers) and the road's texture
-/// (`--ffb-surface`), that only with the tyres'.
+/// (`--ffb-surface`), that only with the tyres' (on the physical car, which has no other force, alone).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Model {
     pub tyres: bool,
     pub surface: bool,
+    /// The drive is the physical car's: its force is the tyres' whatever [`Model::tyres`] says. Not a choice (the
+    /// pause menu's page cannot change it) and not stored in the settings file.
+    pub physical: bool,
 }
 
 impl Model {
@@ -198,9 +208,10 @@ impl Model {
     }
 
     /// How linear the force is in the steering torque, percent ([`shape`]): 100 with the force from the tyres, as AC
-    /// EVO maps its own (`notes/ngp.md` "Force feedback"), else 0, NGP's curve.
+    /// EVO maps its own (`notes/ngp.md` "Force feedback"), and always on the physical car (NGP's curve is only the
+    /// encoding of its torque between the step and the wheel); else 0, NGP's curve.
     pub fn linearity(self) -> i32 {
-        if self.tyres {
+        if self.tyres || self.physical {
             100
         } else {
             0
@@ -679,11 +690,13 @@ impl Session {
         self.write(|file| rbr_formats::ini::set_value(file, "ffb", "smoothing", &value));
     }
 
-    /// Sets the force model and writes its switches to the file's `[ffb]`.
+    /// Sets the force model and writes its switches to the file's `[ffb]`; a physical drive's page changes the
+    /// texture alone, so `tyres` (NGP's setting) is left as it is.
     pub fn set_model(&mut self, model: Model) {
         (self.model, self.linearity) = (model, model.linearity());
+        let switches = [("tyres", model.tyres, !model.physical), ("surface", model.surface, true)];
         self.write(|file| {
-            [("tyres", model.tyres), ("surface", model.surface)].into_iter().fold(file.to_owned(), |file, (key, on)| {
+            switches.into_iter().filter(|(_, _, store)| *store).fold(file.to_owned(), |file, (key, on, _)| {
                 rbr_formats::ini::set_value(&file, "ffb", key, &u8::from(on).to_string())
             })
         });
@@ -1695,10 +1708,17 @@ mod tests {
         let options = Options::parse(&std::fs::read_to_string(&path).unwrap());
         assert_eq!((options.smoothing, options.settings.strength), (8, 0.35));
         // And the force model, with the tyres' a straight line.
-        let model = super::Model { tyres: true, surface: true };
+        let model = super::Model { tyres: true, surface: true, physical: false };
         session.set_model(model);
         let options = Options::parse(&std::fs::read_to_string(&path).unwrap());
         assert_eq!((options.model(), options.smoothing, session.linearity), (model, 8, 100));
+        // A physical drive's force is the line with the switch off too, and its page leaves `tyres` as it was.
+        let physical = super::Model { tyres: false, surface: true, physical: true };
+        assert_eq!((super::Model { physical: true, ..Default::default() }).linearity(), 100);
+        assert_eq!(super::Model::default().linearity(), 0);
+        session.set_model(physical);
+        let options = Options::parse(&std::fs::read_to_string(&path).unwrap());
+        assert_eq!((session.linearity, options.tyres, options.surface), (100, true, true));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
