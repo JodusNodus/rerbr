@@ -211,7 +211,7 @@ const VIBRANCE: f32 = 0.25;
 const VIBRANCE_MAX: f32 = 0.35;
 const DESATURATE: f32 = 0.2;
 
-// Hue held in the shoulder (ours, 2026-12-18, a proposal; after Gran Turismo 7's operator, SIGGRAPH 2025, which the
+// Hue held in the shoulder (ours, 2026-12-18, the user's pick 2026-12-19; after Gran Turismo 7's operator, SIGGRAPH 2025, which the
 // renderer drew from 2026-11-05 to 2026-11-21, MIT, `notes/references/gt7-tone-mapping`). The curve maps each channel,
 // so a colour whose strongest channel is in the shoulder loses that channel's share against the others: red turns
 // orange, cyan blue, the pale sky's blue clips. From `HUE_BLEND.x` to `.y` knees of the curve (its shoulder's start) in

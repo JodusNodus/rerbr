@@ -3307,7 +3307,7 @@ charts. Outside views only (the in-car view lights lit draws with the cabin's li
   (the gap was the mid-tones' darkness), its 90th 28.4 / 24.0 / 29.1 / 29.6 / 31.0. Sipirkakim's sunny sky paler, its
   pixels with a channel at 250 or more 11 to 19% (clouds and far hills still read); snow 0%, Hafren 1.8 to 1.9%.
   Contrast alone (a 1.15) left the median where it was: it pivots at `TONE_M`, about the frames' median.
-- Hue held in the shoulder (2026-12-19, proposal, awaiting the user's pick; `viewer --tone hue|channel`, default `hue`,
+- Hue held in the shoulder (2026-12-19, the user's pick 2026-12-19 on the lighting sheet; `viewer --tone hue|channel`, default `hue`,
   `channel` is main's curve on each channel; `post.wgsl` `tone_curve`, `HUE_*`; offline `scripts/tone-sweep.py`,
   `tone-stats.py`): per channel below the curve's knee, above it the colour keeps its input's ICtCp hue and chroma at
   the curve's intensity, held in range by taking chroma off, its strongest channel held to the per-channel curve's.
