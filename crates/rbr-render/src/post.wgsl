@@ -207,9 +207,9 @@ const ADAPT_SPEED: vec2<f32> = vec2<f32>(3.0, 1.2);
 const TONE_M: f32 = 0.1;
 const TONE_L: f32 = 0.15;
 const TONE_SCALE: f32 = 0.552218;
-override VIBRANCE: f32 = 0.25;
+const VIBRANCE: f32 = 0.25;
 const VIBRANCE_MAX: f32 = 0.35;
-override DESATURATE: f32 = 0.2;
+const DESATURATE: f32 = 0.2;
 
 // Hue held in the shoulder (ours, 2026-12-18, a proposal; after Gran Turismo 7's operator, SIGGRAPH 2025, which the
 // renderer drew from 2026-11-05 to 2026-11-21, MIT, `notes/references/gt7-tone-mapping`). The curve maps each channel,
@@ -221,12 +221,8 @@ override DESATURATE: f32 = 0.2;
 // chroma off, not a channel. Below the shoulder it is the per-channel curve as before. `TONE_HUE` off draws it that way
 // everywhere (`viewer --tone channel`).
 override TONE_HUE: bool = true;
-override PROBE: u32 = 0u;
-override HUE_BLEND_X: f32 = 1.0;
-override HUE_BLEND_Y: f32 = 2.0;
-override HUE_FADE_X: f32 = 4.0;
-override HUE_FADE_Y: f32 = 32.0;
-override HUE_ANCHOR: f32 = 0.0;
+const HUE_BLEND: vec2<f32> = vec2<f32>(1.0, 2.0);
+const HUE_FADE: vec2<f32> = vec2<f32>(4.0, 32.0);
 // An SDR display's white is GT7's 250 cd/m2 paper white, `GT7_PEAK` of its frame buffer units (1 for `GT7_UNIT`
 // cd/m2): the intensities below are in those units.
 const GT7_PEAK: f32 = 2.5;
@@ -271,7 +267,7 @@ const FROM_LMS: mat3x3<f32> = mat3x3<f32>(
 // below it. At 1 and 1 (the filter's) the toe and the linear part are both `x`. Against the filter's (2026-12-15:
 // 0.3904755, 1, 1 and `TONE_L` 0.3), the light half a stop up, the toe holding the blacks and the shoulder from 0.22
 // of white (was 0.37): fitted to the photographs' lower-frame L* quartiles (`notes/renderer.md` "Colour chart").
-override TONE_A: f32 = 1.1;
+const TONE_A: f32 = 1.1;
 const TONE_C: f32 = 1.2;
 
 // Uchimura's curve peaking at `peak`, without a pedestal (`b`): the toe blended into the linear part below `TONE_M`,
@@ -331,20 +327,16 @@ fn from_ictcp(i: vec3<f32>) -> vec3<f32> {
     return max(pq_light(i * FROM_ICTCP) * FROM_LMS * REC2020_TO_709 / GT7_PEAK, vec3<f32>(0.0));
 }
 
-// `c` brought within 0 to `peak` by taking chroma off, not a channel: its distance from an anchor grey, `HUE_ANCHOR`
-// of its luminance, cut by the most that fits (0: toward black, the hue and chromaticity held and the light given;
-// 1: toward its own luminance's grey).
+// `c` brought within 0 to `peak` by taking chroma off, not a channel: its distance from black cut by the most that fits,
+// so its hue and chromaticity hold and the light is what gives.
 fn in_gamut(c: vec3<f32>, peak: f32) -> vec3<f32> {
-    let anchor = min(luminance(c), peak) * HUE_ANCHOR;
-    let away = c - anchor;
-    let up = select(vec3<f32>(1.0e9), (peak - anchor) / max(away, vec3<f32>(1.0e-9)), away > vec3<f32>(1.0e-9));
-    return anchor + away * min(1.0, min(up.x, min(up.y, up.z)));
+    return c * min(1.0, peak / max(c.r, max(c.g, c.b)));
 }
 
 // The colour of light `x` that keeps its hue, `mapped` the curve's per-channel colour for it.
 fn hue_held(x: vec3<f32>, mapped: vec3<f32>, d: Display) -> vec3<f32> {
     let wanted = ictcp(x);
-    let chroma = 1.0 - smoothstep(HUE_FADE_X, HUE_FADE_Y, max(x.r, max(x.g, x.b)) / d.headroom);
+    let chroma = 1.0 - smoothstep(HUE_FADE.x, HUE_FADE.y, max(x.r, max(x.g, x.b)) / d.headroom);
     // As the chroma fades the colour goes to the grey the curve gives its luminance: a lamp's red to white.
     let grey = ictcp(uchimura(vec3<f32>(luminance(x)), d.headroom)).x;
     let own = ictcp(mapped).x;
@@ -372,7 +364,7 @@ fn tone_curve(linear: vec3<f32>, saturation: f32, d: Display) -> vec3<f32> {
     var shown = finish(rgb, saturation, d);
     if (TONE_HUE) {
         let knee = TONE_M + (d.headroom - TONE_M) * TONE_L / TONE_A;
-        let held = smoothstep(HUE_BLEND_X, HUE_BLEND_Y, max(x.r, max(x.g, x.b)) / knee);
+        let held = smoothstep(HUE_BLEND.x, HUE_BLEND.y, max(x.r, max(x.g, x.b)) / knee);
         if (held > 0.0) {
             let kept = finish(mix(rgb, hue_held(x, rgb, d), held), saturation, d);
             let luma = dot(kept, vec3<f32>(0.299, 0.587, 0.114));
@@ -817,10 +809,6 @@ fn fs_composite(v: Out) -> @location(0) vec4<f32> {
     let begin = mix(LOCAL_FROM, LOCAL_NIGHT_FROM, night);
     let give = mix(LOCAL_GIVE, LOCAL_NIGHT_GIVE, night);
     let linear = max(lit * exposure.value * exp2(-give * max(broad - begin, 0.0)), vec3<f32>(0.0));
-    if (PROBE != 0u) {
-        let code = (log2(max(luminance(linear), 1e-5)) + 12.0) / 16.0;
-        return vec4<f32>(vec3<f32>(code), 1.0);
-    }
     let d = display();
     let shown = tone_curve(linear, meter.grade.y, d);
     if (GRADE) {

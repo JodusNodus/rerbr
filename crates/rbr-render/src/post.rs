@@ -204,7 +204,7 @@ pub(crate) fn conditions(atmosphere: &crate::atmosphere::Atmosphere) -> Conditio
     Conditions {
         pre_exposure: if atmosphere.night { NIGHT_PRE_EXPOSURE } else { DAY_PRE_EXPOSURE },
         exposure: (1.0 - WET_EXPOSURE * atmosphere.precipitation()) * atmosphere.exposure.unwrap_or(1.0),
-        saturation: std::env::var("RERBR_TONE_FIT").ok().and_then(|s| s.split(',').find_map(|kv| kv.strip_prefix("SAT=").map(|v| v.parse::<f32>().unwrap()))).unwrap_or(SATURATION) * (1.0 + OVERCAST_SATURATION * overcast) * atmosphere.saturation.unwrap_or(1.0),
+        saturation: SATURATION * (1.0 + OVERCAST_SATURATION * overcast) * atmosphere.saturation.unwrap_or(1.0),
     }
 }
 
@@ -328,11 +328,6 @@ impl Post {
             ("GRADE", f64::from(u8::from(nodes.is_some()))),
             ("TONE_HUE", f64::from(u8::from(!channel_tone))),
         ];
-        // TEMPORARY fitting hook
-        let fit: Vec<(String, f64)> = std::env::var("RERBR_TONE_FIT").unwrap_or_default().split(',')
-            .filter_map(|kv| kv.split_once('=')).filter(|(k, _)| *k != "SAT").map(|(k, v)| (k.to_string(), v.parse().unwrap())).collect();
-        let mut constants: Vec<(&str, f64)> = constants.to_vec();
-        for (k, v) in &fit { constants.push((k.as_str(), *v)); }
         let composite = pipeline("fs_composite", &[&source_layout, &composite_layout], format.into(), &constants);
         // The volume's fog is marched into the scene first (`fs_pre_fog`), and the composite runs over the fogged scene.
         let pre_fog = pipeline("fs_pre_fog", &[&source_layout, &composite_layout], SCENE_FORMAT.into(), &[]);

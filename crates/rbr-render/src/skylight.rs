@@ -256,7 +256,6 @@ const LUMA: Vec3 = Vec3::new(0.2126, 0.7152, 0.0722);
 pub(crate) fn sky_uniform(atmosphere: &Atmosphere) -> Option<SkyUniform> {
     let to_sun = -atmosphere.sun_direction;
     let elevation = atmosphere.sun_elevation.unwrap_or_else(|| to_sun.y.clamp(-1.0, 1.0).asin().to_degrees());
-    eprintln!("SKYUNIFORM elevation={elevation} share={:?}", atmosphere.ambient_share);
     // From `MOON_FROM` the clock's light is the moon's: the sun is where the clock puts it, else opposite the moon.
     let moon = elevation < crate::relight::MOON_FROM && atmosphere.sun_elevation.is_some();
     let flat = Vec3::new(to_sun.x, 0.0, to_sun.z).normalize_or(Vec3::X) * if moon { -1.0 } else { 1.0 };
@@ -531,7 +530,6 @@ impl SkyLight {
                 horizon: v[8..].try_into().unwrap(),
             }));
         }
-        if let Some(d) = self.day.get() { eprintln!("DAYLIGHT sun={:?} sky={:?}", d.sun, d.sky); }
         self.day.get()
     }
 }
