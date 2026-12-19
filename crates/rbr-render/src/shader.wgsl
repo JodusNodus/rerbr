@@ -3334,9 +3334,21 @@ fn fogged(colour: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
     // `colour` is linear light: seen through the haze it is `colour * transmittance + in-scatter` (the aerial table's
     // two, `sky_aerial`), by `frame.fog_color.w` of the whole.
     let seen = sky_seen(world);
-    let a = sky_aerial(normalize(seen - frame.eye.xyz), distance(seen, frame.eye.xyz));
+    let seen_dir = normalize(seen - frame.eye.xyz);
+    let seen_distance = distance(seen, frame.eye.xyz);
+    let a = sky_aerial(seen_dir, seen_distance);
     let share = frame.fog_color.w;
-    let hazed = colour * (1.0 - share * (1.0 - a.a)) + share * a.rgb;
+    var haze_in = a.rgb;
+    var haze_through = a.a;
+    if (frame.skylight.x != 0.0) {
+        // Where the froxel volume runs it holds the table's air to `VOLUME_FAR` (its medium is the table's own,
+        // `table_air` in `volume.wgsl`): here the part past it, the table's whole path over the path to the range
+        // (`height_fog_cover_beyond`'s Beer's law), so that the two multiply to the whole with no seam.
+        let near = sky_aerial(seen_dir, min(seen_distance, VOLUME_FAR));
+        haze_through = a.a / max(near.a, 1e-3);
+        haze_in = (a.rgb - near.rgb) / max(near.a, 1e-3);
+    }
+    let hazed = colour * (1.0 - share * (1.0 - haze_through)) + share * haze_in;
     if (frame.height_fog.x > 0.0) {
         return height_fogged(hazed, seen, a.rgb / max(1.0 - a.a, 1e-3));
     }

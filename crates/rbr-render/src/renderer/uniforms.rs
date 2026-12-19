@@ -158,7 +158,8 @@ pub(super) struct FrameUniform {
     /// `x` the clouds' cover ([`Atmosphere::cloud_layer`](crate::atmosphere::Atmosphere::cloud_layer)), `y` unused, `z`
     /// and `w` the wind's direction ([`cloud_volume::field`](super::cloud_volume::field)).
     clouds: [f32; 4],
-    /// The physically based sky (`sky_lut.wgsl`, [`crate::skylight`]): `x` unused, `y` the sine of the sun's true
+    /// The physically based sky (`sky_lut.wgsl`, [`crate::skylight`]): `x` 1 where the froxel volume holds the
+    /// near air (the main view's stage and backdrop, not the sky view), `y` the sine of the sun's true
     /// elevation, `z` 1 in the stage's frame, `w` 1 when the height fog is the whole fog
     /// ([`crate::height_fog::is_volume`]).
     skylight: [f32; 4],
@@ -454,7 +455,12 @@ impl Renderer {
                 relight_light: a.relight.map_or([1.0; 4], |r| r.sun.extend(r.ambient).to_array()),
                 dusk: a.relight.map_or([1.0, 1.0, 1.0, 0.0], |r| r.tint.extend(r.lamps).to_array()),
                 clouds: [a.cloud_layer(), self.cloud_volume.fade(), wind[0], wind[1]],
-                skylight: [0.0, true_sun, f32::from(u8::from(index == 0)), volume],
+                skylight: [
+                    f32::from(u8::from(view == View::Main && index != 1)),
+                    true_sun,
+                    f32::from(u8::from(index == 0)),
+                    volume,
+                ],
                 height_fog,
                 car_body: self.car_body.unwrap_or_default().to_cols_array_2d(),
                 car_probes,

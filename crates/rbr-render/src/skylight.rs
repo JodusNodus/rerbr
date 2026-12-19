@@ -259,6 +259,23 @@ pub(crate) const NIGHT_PRE_EXPOSURE: f32 = 0.004 * std::f32::consts::PI / 0.25;
 
 const LUMA: Vec3 = Vec3::new(0.2126, 0.7152, 0.0722);
 
+/// Mie absorption over scattering (`MIE_ABSORPTION` in `skylight.wgsl`).
+const MIE_ABSORPTION: f32 = 0.1;
+
+/// The aerial table's own air as the froxel volume reads it (ours): `[rayleigh, aerosol with its absorption, haze]`
+/// channel-mean extinctions per km and the eye's altitude in `w`, then each layer's scale height, km. The same medium
+/// `medium` in `skylight.wgsl` integrates (the ozone aside, which lies 25 km up), so the volume's clear air is the
+/// table's, not a floor of its own.
+pub(crate) fn air_extinction(atmosphere: &Atmosphere) -> [[f32; 4]; 2] {
+    sky_uniform(atmosphere).map_or([[0.0; 4]; 2], |s| {
+        let mean = |c: [f32; 4]| (c[0] + c[1] + c[2]) / 3.0;
+        [
+            [mean(s.rayleigh), s.mie[0] * (1.0 + MIE_ABSORPTION), mean(s.haze), s.ground[3]],
+            [s.rayleigh[3], s.mie[3], s.haze[3], 0.0],
+        ]
+    })
+}
+
 /// The sky for `atmosphere`, by day and by night (the tables then hold what is left of the twilight, and the moon's
 /// light, [`moon_light`]).
 pub(crate) fn sky_uniform(atmosphere: &Atmosphere) -> Option<SkyUniform> {
@@ -551,6 +568,20 @@ mod fit;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_volume_reads_the_tables_air() {
+        // At the eye's altitude the clear air's extinction is Rayleigh's mean plus the aerosol's and the haze's, per km.
+        let sum = |a: &Atmosphere| {
+            let [e, h] = air_extinction(a);
+            assert!(h[0] == 8.0 && e[3] == EYE_HEIGHT);
+            (e[0] * (-e[3] / h[0]).exp() + e[1] * (-e[3] / h[1]).exp() + e[2] * (-e[3] / h[2]).exp()) * 1e-3
+        };
+        let clear = sum(&Atmosphere::default());
+        let hazy = sum(&Atmosphere { section: Some("10O_E_hazy_clear".into()), ..Atmosphere::default() });
+        assert!((5e-5..3e-4).contains(&clear), "{clear}");
+        assert!(hazy > clear);
+    }
 
     #[test]
     fn a_snow_row_an_arctic_map_or_a_snow_stage_is_snow() {

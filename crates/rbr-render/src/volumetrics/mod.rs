@@ -246,7 +246,9 @@ impl Volume {
             haze: params.ambient.extend(params.haze_table).to_array(),
             fog: params.height_fog,
             dust_colour: [self.dust_colour[0], self.dust_colour[1], self.dust_colour[2], 0.0],
-            base_air: params.base_air,
+            air_extinction: params.air[0],
+            air_height: params.air[1],
+            eye_km: params.air[0][3],
             dust_extinction: DUST_EXTINCTION,
             shade: params.shade,
             mist_sky: params.mist_sky,
@@ -347,8 +349,8 @@ pub(crate) struct Params {
     pub haze_table: f32,
     /// The height fog's uniform ([`crate::height_fog::uniform`]).
     pub height_fog: [f32; 4],
-    /// The air's base density per metre ([`crate::air::air`]).
-    pub base_air: f32,
+    /// The aerial table's own air ([`crate::skylight::air_extinction`]).
+    pub air: [[f32; 4]; 2],
     /// Each sun cascade's far distance, and the far layer's reach.
     pub splits: [f32; 3],
     pub far_reach: f32,
@@ -376,7 +378,7 @@ crate::shader_check::wgsl_layout!(
     the_volume_keeps_the_shaders_layout, SHADER, "VolumeUniform",
     Uniform {
         inverse_view_projection, previous_view_projection, eye, prev_eye, sun, haze, fog,
-        dust_colour, base_air, dust_extinction, shade, mist_sky, splits, matrices, clouds, lamps, lamp_matrix,
+        dust_colour, air_extinction, air_height, eye_km, dust_extinction, shade, mist_sky, splits, matrices, clouds, lamps, lamp_matrix,
         street_light, street, grid, slice
     }
 );
@@ -393,7 +395,9 @@ struct Uniform {
     haze: [f32; 4],
     fog: [f32; 4],
     dust_colour: [f32; 4],
-    base_air: f32,
+    air_extinction: [f32; 4],
+    air_height: [f32; 4],
+    eye_km: f32,
     dust_extinction: f32,
     shade: f32,
     mist_sky: f32,

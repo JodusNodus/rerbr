@@ -544,6 +544,18 @@ Reach (2026-12-03, set through the display mix; the eye-set ones refitted 2026-1
   0.22 at 10, 0.20 at 5: the in-scatter toward a low sun is forward Mie scattering, brighter against the ground), so a golden hour keeps more veil than before (decided
   to stay: no sun-dependent veil). Residual rms of the fit at 35 degrees 5/255 (22 unfitted), at 10 degrees 27 (74); dark ground (0.03) still veils more than before at 300 m
   to 1 km (about +12 to +19 /255 at 35 degrees). The photograph of Joux Verte is not on disk and the old numbers are stale (tone and exposure moved).
+- One medium for the clear air (2026-12-19, `render/linear-stage`): the froxel volume's air is the aerial table's own (`skylight::air_extinction`: Rayleigh, aerosol with its absorption and
+  haze per km with scale heights, at the eye's altitude; `table_air` in `volume.wgsl`), or the height fog's where that is thicker (a fog row's table haze is its own reach: the max, not a sum,
+  keeps one medium), lit with the table's in-scatter along the froxel's ray (the mist's share only where the fog is the air). `air::air` (`CLEAR_AIR` 0.2 and `RAIN_AIR` 0.1 times 1/range,
+  eye-set, never fitted) is gone: it had given Pengonpohja's `607O_M_heavyfog_heavycloud` row, fog off, 2.0e-3 /m (1.5 km) on top of the table's haze, and inside 800 m the table's haze
+  and that floor both scattered. Where the volume runs (`frame.skylight.x`: the main view's stage and backdrop) `fogged` applies the table's haze only beyond `VOLUME_FAR`
+  (the whole path's transmittance over the path to the range, the in-scatter difference over that transmittance, as `height_fog_cover_beyond`). Seam at 800 m (CPU twin of the volume and `fogged`,
+  `volume_seam_probe` in `skylight/fit.rs`, clean and hazy air, suns of 60 and 20 degrees, toward and away): 790 to 810 m steps smoothly, the in-scatter 0.2 to 1.8 % under the table's whole path
+  (the 64 log slices), the transmittance 0.03 to 0.1 % over. Reference shots (`render-shots.py`, RMSE against main): Pengonpohja 9555 to 3862 of 65535, Odry 4790 to 3819, 532 Fiesta 4854 to 3866,
+  Sa Calobra 5489 to 5196, Sipirkakim 3687 to 4219 (a touch hazier far hills), fog rows unchanged (the fog is the air there). Lamps' beams: the clear table's extinction is 3 to 10 times under the old
+  floor's, so the beams in clear night air show less than the floor gave (they were already too thin to show, above; the night shots differ 0.002 to 0.005, the snow row's beams the same by eye); no floor
+  reintroduced. Open: the fog's sun lobe (`haze_colour`, `height_fog_light`, the volume's `SUN_SHARE`) is still the display-fitted one; the normalised Henyey-Greenstein phase (g 0.7) times the sun's
+  irradiance gives 1.4 to 3.4 times the old source toward the sun at Luceram's fog (1.6 at 1 degree, 2.2 at 6, 3 at 11) and 1.1 times away: not applied, waiting for a decision.
 Gap: the viewer's `relight::site` still misses an RSF stage's country in live runs (the launcher names the track file);
 the climate reads it from the folder.
 
@@ -810,7 +822,7 @@ probably fit the wrong hour.
 - The lamps' light in the air (history, `fs_beams` of the deleted `light_shafts.wgsl`; the volume's lamps do it now): quarter-size ray march at night and dusk (Kulla and
   Fajardo 2012): 1.36 ms at 1080p. The main pass keeps its depth whenever the post pass runs (else the beams marched
   120 m of fog over the cabin).
-- The beams' air follows our fog choice (`air::air`, now the volume's density floor; 2026-11-16): fog off clears the section's light fog
+- The beams' air followed our fog choice (history, `air::air`, the volume's density floor, deleted 2026-12-19; 2026-11-16): fog off clears the section's light fog
   as it clears the mist, never above the section's own air. It had ignored the choice, a white veil over the road
   ahead (Sardian 3300, Custom weather: 8.8 to 2.2 % of the road area clipped; the damp and wet roads, darker, had
   raised the exposure further). Tried and dropped: a meter that holds the exposure down by the 95th percentile at
