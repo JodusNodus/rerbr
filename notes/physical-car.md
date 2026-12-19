@@ -842,7 +842,7 @@ step, `sine-steer`, circle, brake and a standstill run per physics; `RERBR_FFB_O
 | record | FFB1 force | same | FFB1 from `Live::wheel_force` | `Live::wheel_force` returns the car's; `--ffb-tyres` only switches (texture bit, linearity), the force is always the car's tyres' |
 | wheel side | strength, dead zone, smoothing, per-surface % | same | same | same |
 
-Same units (2 pi x N m at the rim, with the car's own lock): no scale mismatch; `FFB_SCALE` 1.0 stays.
+Same units (2 pi x N m at the rim, with the car's own lock): no scale mismatch; `FFB_SCALE` 1.0 stays (the level below is a separate presentation scale).
 
 Measured (pad, 100 km/h ramp; torque before the curve, reference / physical):
 
@@ -909,6 +909,27 @@ and NGP's own torque latches and creeps there), the torque about each wheel's ow
 braking, jacking), unfiltered torque. Unverified: no wheel hardware; the physical stage traces are at 7 ms (to 71 Hz);
 the physical Golf ours 10 km/h `slow05` never ran; "Golf ours" is our spec with a guessed caster; the reference's
 stage force uses the `--steer-breakdown` levers column.
+
+Level (`phys-ffb-level`, 2026-12-19, the user's decision: a presentation scale, one for every car, not physics):
+`FFB_LEVEL` 1.15 (S) on the tyres' column torque in `Physical::wheel_torque`, on top of `FFB_SCALE` 1.0 and the car's
+sensitivity; NGP, experimental and the texture untouched; no motion changes. Measured at the user's settings (line force
+at each car's percentage, Fiesta 500 / 500, Porsche SC RS GrpB 280 / 175, Golf 280 / 180 gravel / tarmac; physical at
+S 1.0 / 1.15 / 1.25 / 1.4 against the reference, the same drives; the torque is linear to the line, so one run gives
+every S). RSF 504 (tarmac) force rms, Fiesta 0.221 / 0.254 / 0.276 / 0.309 against 0.229, Porsche 0.228 / 0.262 / 0.284 /
+0.317 against 0.243, Golf 0.154 / 0.177 / 0.192 / 0.215 against 0.206; corner force Fiesta 0.381 / 0.438 / 0.476 / 0.533
+against 0.401, Porsche 0.391 / 0.449 / 0.488 / 0.546 against 0.403, Golf 0.268 / 0.308 / 0.335 / 0.375 against 0.375.
+RSF 345 (gravel) rms Fiesta 0.144 / 0.164 / 0.177 / 0.197 against 0.173, Porsche 0.103 / 0.117 / 0.127 / 0.141 against
+0.105, Golf 0.087 / 0.099 / 0.107 / 0.118 against 0.090. Pad ramp100 peak torque (N m), Fiesta tarmac 224 / 257 / 280 /
+313 against 279, Porsche 58 / 66 / 72 / 81 against 69, Golf 60 / 69 / 74 / 83 against 101; gravel Fiesta 156 / 180 / 195 /
+219 against 223, Porsche 42 / 49 / 53 / 59 against 50, Golf 49 / 56 / 61 / 69 against 68. The stage drives alone want
+about 1.08 (force 0.93x at S 1), the pad peaks about 1.25 (0.80x), the Golf's tarmac pad 1.7 (its own geometry,
+0.59x, left to its sensitivity); 1.15 splits the first two (stage +8 to +11 % on the Fiesta and Porsche tarmac, 5 %
+under to 11 % over on gravel; pad peak 0.92x of the reference on tarmac, 0.81x on the Fiesta's gravel). Saturation:
+the share of |force| above 0.95 is 0.000-0.002 on every stage (the reference 0.000-0.001) and 0.00 on every ramp at
+1.15 (0.02 at 1.4 on the Porsche's tarmac pad), so the saturation is not what limits S. A bigger S would move the
+stage force over the reference on the Fiesta and Porsche tarmac (+30 to +35 % at 1.4) for the pad's peaks. The residual
+gaps are per car (the Golf's tarmac 0.59x, the Fiesta's gravel 0.70x: the sensitivity percentage, or the tyre's
+gravel stiffness above).
 
 ## Step and frame cost (`phys-step-cost`, 2026-12-18)
 
