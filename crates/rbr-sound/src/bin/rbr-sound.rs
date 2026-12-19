@@ -31,8 +31,8 @@
 //! `AudioFMOD/`), or without one the generated default bank (`rbr_sound::default_bank`), as the viewer plays it;
 //! `--no-fmod` plays slot 5's retail sound instead, the 1.02 reference for A/B renders; `--car-pack`
 //! with `--car-model`, `--car-bank` and `--car-key` drives a pack car the launcher resolved; `--car-spec`
-//! with `--car-model` (and its bank/key) drives a spec car the same way, in slot 5: without a bank it has no
-//! generated default bank yet (logged), as its pack file gave.
+//! with `--car-model` (and its bank/key) drives a spec car the same way, in slot 5: without a bank it plays the
+//! generated default bank from the spec's core (`EngineParams::for_spec`).
 //! `--codriver-mod`
 //! calls the notes with a co-driver pack (`rbr_sound::custom_codriver`; without it the built-in pack), its Pacenote
 //! plugin folder: the voice (default `PaceNote.ini`'s), the style and range set when the notes name none (default `Rbr.ini`), and the stage's note file
@@ -198,16 +198,16 @@ fn parse(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
     Ok(args)
 }
 
-/// A pack car's default-bank params: an RSF car's from its install, else the `--car-pack` pack and model.
-/// A spec car has no pack file for them yet: its params would come from the spec's core.
+/// A pack car's default-bank params: an RSF car's from its install, a spec car's from its core, else the
+/// `--car-pack` pack and model.
 fn default_params(args: &Args) -> Result<rbr_sound::default_bank::EngineParams, String> {
     use rbr_sound::default_bank::EngineParams;
     if let Some(key) = &args.rsf_car {
         let root = std::env::var_os("RBR_RSF").map(PathBuf::from).ok_or("RBR_RSF is not set")?;
         return EngineParams::for_rsf(&root, key);
     }
-    if args.pack_car.spec.is_some() {
-        return Err("a spec car has no default bank yet (give --car-bank)".into());
+    if let Some(spec) = &args.pack_car.spec {
+        return EngineParams::for_spec_file(spec);
     }
     let pack = args.pack_car.pack.as_deref().ok_or("no pack car")?;
     let model = args.pack_car.model.as_deref().ok_or("--car-pack needs --car-model")?;

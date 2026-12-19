@@ -1,8 +1,37 @@
 {
  "version": 5,
- "name": "VW Golf II GTI 16V Group A (public sources)",
+ "name": "VW Golf II GTI 16V Group A (rerbr)",
  "group": "Group A",
  "year": 1987,
+ "lights": {
+  "headlamp": {
+   "kelvin": 3200.0
+  },
+  "tail": {
+   "colour": [
+    255,
+    0,
+    0
+   ]
+  },
+  "brake": {
+   "colour": [
+    255,
+    0,
+    0
+   ]
+  },
+  "reverse": {
+   "kelvin": 3200.0
+  },
+  "dash": {
+   "colour": [
+    80,
+    255,
+    130
+   ]
+  }
+ },
  "source": "guess",
  "mass": 1140.5,
  "inertia": [

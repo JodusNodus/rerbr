@@ -495,6 +495,43 @@ pub struct AxleSetup {
     pub static_toe_deg: Option<f64>,
 }
 
+/// One kind of lamp, as far as a source states it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Lamp {
+    /// A white lamp's colour temperature, K (halogen about 3200, xenon 4300, LED 5700).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kelvin: Option<f64>,
+    /// A coloured lamp's red, green and blue, 0 to 255, as a model's lamp record states them; it goes before `kelvin`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colour: Option<[u8; 3]>,
+    /// Its luminous intensity on its axis, cd (a headlamp's: the dipped beam's hot spot).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub candela: Option<f64>,
+}
+
+/// The instruments' backlight.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Backlight {
+    /// Red, green and blue of the light behind the faces, 0 to 255: its hue, not its brightness.
+    pub colour: [u8; 3],
+}
+
+/// The car's lamps as the view shows them: identity, not physics. What is absent stays the view's own (the model's
+/// lamp records, each kind's usual intensity, a headlamp type by [`Car::year`], the backlight masks' own colour).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Lights {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub headlamp: Option<Lamp>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tail: Option<Lamp>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub brake: Option<Lamp>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reverse: Option<Lamp>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dash: Option<Backlight>,
+}
+
 /// A car, version 3.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Car {
@@ -506,6 +543,9 @@ pub struct Car {
     /// Its model year, when listed: identity (it picks a headlamp type in the view), not physics.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub year: Option<u32>,
+    /// Its lamps, where a source states them: identity (the view's lamp colours and intensities), not physics.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lights: Option<Lights>,
     /// The source of the file as a whole (what a field without an entry in `provenance` has).
     pub source: Option<Source>,
     /// By field name (`mass`, `engine.torque`, `corner.LF.spring_rate`).
@@ -1791,6 +1831,20 @@ mod tests {
         // A file without them (every spec written before) still reads.
         let bare = Car::from_json(&Car::new("t").to_json()).unwrap();
         assert_eq!((bare.group, bare.year), (None, None));
+    }
+
+    #[test]
+    fn lights_are_optional_identity() {
+        let mut car = Car::new("t");
+        assert!(!car.to_json().contains("\"lights\""), "unlisted lights are not written");
+        let headlamp = Lamp { kelvin: Some(3200.0), ..Lamp::default() };
+        let lights =
+            Lights { headlamp: Some(headlamp), dash: Some(Backlight { colour: [0, 255, 0] }), ..Lights::default() };
+        car.lights = Some(lights);
+        let text = car.to_json();
+        assert!(!text.contains("\"tail\"") && !text.contains("\"candela\""), "only what is stated is written");
+        assert_eq!(Car::from_json(&text).unwrap().lights, Some(lights));
+        assert_eq!(Car::from_json(&Car::new("t").to_json()).unwrap().lights, None);
     }
 
     #[test]

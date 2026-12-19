@@ -29,6 +29,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         interactive: Vec::new(),
         texture_names: Default::default(),
         textures: Default::default(),
+        backlight: None,
         start_digits: None,
         snow_ground: false,
         relief_grains: Default::default(),

@@ -55,8 +55,10 @@ sevenz-rust2 = { version = "0.24", default-features = false, features = ["compre
 lzma-rust2 = { version = "0.23", default-features = false, features = ["std", "encoder"] }
 
 [build-dependencies]
-# The built-in co-driver pack, zipped from rbr-sound's sources (stored, the OGGs are already compressed).
-zip = { version = "9.0.1", default-features = false }
+# The built-in co-driver pack, zipped from rbr-sound's sources (stored, the OGGs are already compressed), and the
+# built-in cars (deflated, with their versions hashed).
+zip = { version = "9.0.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+sha2 = "0.10"
 
 [target.'cfg(windows)'.build-dependencies]
 winresource = { version = "0.1", default-features = false }

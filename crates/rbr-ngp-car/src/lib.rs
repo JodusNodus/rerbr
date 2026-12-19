@@ -1569,6 +1569,18 @@ pub fn frozen_namespace(car: &Car) -> Result<rbr_car_spec::car::Namespace, Strin
     Ok(out)
 }
 
+/// `source` filled from the installed packs `peers` and kept exactly as it is: its own core with the `ngp` namespace
+/// the fill made, every hole filled from the core and left as plain text ([`frozen_namespace`]). What `ngp-car fill
+/// --keep-core` does, for a core the pack's holes cannot read. The fill's report goes with it.
+pub fn fill_keeping_core(source: &Car, peers: &[fill::Peer]) -> Result<(Car, fill::FillReport), String> {
+    let mut filled = source.clone();
+    let report = fill::fill_ngp(&mut filled, peers)?;
+    let frozen = frozen_namespace(&filled)?;
+    let mut kept = source.clone();
+    kept.namespaces.insert(NAMESPACE.to_owned(), frozen);
+    Ok((kept, report))
+}
+
 /// The pack's files from a car: the `ngp` namespace's text with each hole filled from the core.
 pub fn export(car: &Car) -> Result<Vec<PackFile>, String> {
     export_as_is(&ngp_meaning(car)?)

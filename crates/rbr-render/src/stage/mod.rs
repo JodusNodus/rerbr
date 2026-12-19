@@ -221,6 +221,9 @@ pub struct Stage {
     pub texture_names: BTreeMap<TextureRef, TextureName>,
     /// Texture files for `selection`, from [`Stage::load_textures`].
     pub textures: BTreeMap<TextureRef, StageTexture>,
+    /// The colour the car textures' own emissive masks ([`StageTexture::glow`]) shine in, brightest channel 1: its
+    /// instruments' backlight as the car's description states it (`lights::CarLights::dash`). `None`: the masks' own.
+    pub backlight: Option<[f32; 3]>,
     /// `Textures\start_clock_digits.dds` when a draw shows the start board's clock face ([`crate::start_board`]),
     /// from [`Stage::load_textures`].
     pub start_digits: Option<Vec<u8>>,
@@ -651,6 +654,7 @@ pub fn load(maps: &Path, name: &str, selection: Selection) -> Result<Stage, Erro
         interactive: interactive_instances,
         texture_names,
         textures: BTreeMap::new(),
+        backlight: None,
         start_digits: None,
         snow_ground: false,
         relief_grains: Default::default(),

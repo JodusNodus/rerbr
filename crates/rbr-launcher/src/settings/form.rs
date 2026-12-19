@@ -90,6 +90,12 @@ pub fn load(start: &Start, mut settings: Settings) -> Result<Form, String> {
     catalog.add_tracks_folder(&here.join(rbr_btb::player::TRACKS));
     catalog.add_classic_stages(&here.join(rbr_btb::player::TRACKS));
     catalog.set_community_cars(&paths.data, &root, &here.join(crate::car_packs::DIR));
+    // The built-in cars are brought to this binary's versions (and their NGP physics filled) before the scan of
+    // `vehicles/` lists them; the read-only starts (`--list`, `--command`, `--screenshot`) write nothing.
+    if !start.read_only {
+        let errors = crate::builtin_cars::update(here, &pack_corpus(&catalog, here));
+        errors.iter().for_each(|e| eprintln!("launcher: built-in cars: {e}"));
+    }
     catalog.add_vehicles(&here.join(crate::catalog::VEHICLES), &paths.data);
     move_renamed_keys(&mut settings, &catalog.renamed);
     catalog.offer(&catalog::ngp_cars(Path::new(&or_folder(settings.ngp_physics.as_deref(), &folder.ngp_physics))));
@@ -120,6 +126,22 @@ fn labelled_roots(labelled: &[(String, PathBuf)], root: &str) -> Vec<(String, Pa
         }
     }
     roots
+}
+
+/// The folders of the NGP physics packs a car's physics is learnt from (as the content import's `Known::packs`):
+/// the ones holding the catalog's pack cars, and the added cars' own `rsfdata/cars`.
+fn pack_corpus(catalog: &Catalog, here: &Path) -> Vec<PathBuf> {
+    let mut folders: Vec<PathBuf> = Vec::new();
+    let packs = catalog.all_cars.iter().filter_map(|car| match &car.physics {
+        catalog::Physics::Pack(path) => path.parent().map(Path::to_path_buf),
+        _ => None,
+    });
+    for folder in packs.chain([here.join(crate::car_packs::DIR).join("rsfdata").join("cars")]) {
+        if !folders.contains(&folder) {
+            folders.push(folder);
+        }
+    }
+    folders
 }
 
 /// The FFB sensitivities and camera nudges saved under a pack car's earlier key (`Catalog::renamed`) go to its key
@@ -697,8 +719,11 @@ mod tests {
         assert!(form.paths.data.is_dir(), "the dedicated game folder is created");
         assert_eq!(form.paths.patch, None);
         assert!(form.catalog.map(777).is_some());
-        // No retail slots disc-less (only pack cars, if `RBR_RSF` lends any).
-        assert!(form.catalog.all_cars.iter().all(|c| matches!(c.physics, catalog::Physics::Pack(_))));
+        // No retail slots disc-less: the built-in cars this load installed (and pack cars, if `RBR_RSF` lends any).
+        let built_in = crate::builtin_cars::embedded();
+        let cars = &form.catalog.all_cars;
+        assert!(cars.iter().all(|c| !matches!(c.physics, catalog::Physics::Archive)));
+        assert_eq!(cars.iter().filter(|c| matches!(c.physics, catalog::Physics::Spec(_))).count(), built_in.len());
         // Without the flag the same folder is no game.
         let plain = Settings::default();
         std::fs::write(&settings_file, plain.to_text()).unwrap();

@@ -188,6 +188,8 @@ pub(super) struct Glow {
     /// Its alpha counts (not DXT1).
     pub(super) alpha: bool,
     pub(super) kind: GlowKind,
+    /// The colour it shines in, where its car states one (`stage::Stage::backlight`); `None`: its own.
+    pub(super) tint: Option<[f32; 3]>,
 }
 
 /// What lights an emissive mask (`backlit` in `shader.wgsl`, `mode.glow.z`): always on, at its own luminance.
@@ -271,7 +273,10 @@ pub(super) fn bind_group(
             glow.map_or(0.0, |g| f32::from(g.kind as u8)),
             key.shade.map_or(0.0, |s| f32::from(s.glow_kind)),
         ],
-        lamp: key.shade.and_then(|s| s.glow).unwrap_or_default(),
+        // A face that is no lit lamp's has its mask's colour there, `w` 0 (`backlit`).
+        lamp: (key.shade.and_then(|s| s.glow))
+            .or(glow.and_then(|g| g.tint).map(|[r, g, b]| [r, g, b, 0.0]))
+            .unwrap_or_default(),
         car: key.shade.map_or([0.0; 4], |s| [f32::from(s.grime) / 10.0, f32::from(s.role as u8), 0.0, 0.0]),
         detail: match key.textures[0] {
             Source::Texture(texture) if key.ground => views.detail.get(&texture).copied().unwrap_or_default(),

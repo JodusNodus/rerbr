@@ -1,0 +1,114 @@
+# ReRBR cars
+
+A car in ReRBR is one folder: a description of the car (`car.json`), one 3D model, and optionally an engine sound
+and liveries. This page defines that folder. It holds for the cars ReRBR ships (the built-in cars) and for cars a
+player adds. `rbr-launcher`'s test `the_built_in_cars_follow_the_car_definition` checks every built-in car against
+the rules marked **checked**.
+
+## The folder
+
+```
+vw-golf-ii-gti-16v-gra/
+├── car.json                              the car: name, class, physics, lamps
+├── sources.md                            where car.json's numbers come from
+├── MODEL.md                              where the model comes from, and its licence
+├── Cars/
+│   └── vw-golf-ii-gti-16v-gra/           the model, named as the car
+│       ├── vw-golf-ii-gti-16v-gra.sgc                         meshes, nodes, collision bodies
+│       ├── vw-golf-ii-gti-16v-gra.ini                         cameras, exhaust and engine points, materials per mesh
+│       ├── vw-golf-ii-gti-16v-gra_shaders.ini                 materials and their textures
+│       ├── vw-golf-ii-gti-16v-gra_settings.ini                the lamps' light points
+│       ├── vw-golf-ii-gti-16v-gra_shader_settings_clear.ini   lighting values per material class
+│       ├── vw-golf-ii-gti-16v-gra_gauges.ini                  dial needles (optional)
+│       ├── textures/                                          DDS files
+│       └── skins/<livery>/                                    liveries (optional)
+└── AudioFMOD/                            engine sound bank (optional)
+    ├── <name>.bank
+    └── <name>.strings.bank
+```
+
+- **One name (checked).** The car's id names the folder, the model's folder and the model's files. An id is lowercase
+  letters, digits and hyphens: make, model, variant, class (`vw-golf-ii-gti-16v-gra`). The name shown to the player is
+  `car.json`'s `name`.
+- **Why `Cars/<id>/`.** The folder is laid out as a Richard Burns Rally install is, so one loader reads the original
+  cars, RallySimFans' cars, imported cars and ours. The loader looks in the game install's `Cars/` before the car's
+  own folder, so a model's name must not be one an install can hold. The id as the model's name rules that out.
+- **One model (checked).** `Cars/` holds exactly one model folder. Texture paths in `_shaders.ini` are
+  `cars\<id>\textures\<file>` and each file is there.
+- **Paint and liveries (checked).** The model's own textures are its first paint. Each further livery is
+  `skins/<livery>/textures/` with only the textures that differ, each replacing one of the model's by name. The
+  launcher offers them by folder name beside "Original". The Golf's own paint is plain red; `heritage` is its livery.
+- **Sound.** One bank with its strings bank. Without one the car plays ReRBR's default engine bank, built from
+  `car.json`'s engine (idle, rev limit, turbo).
+
+## car.json
+
+The car description of `rbr-car-spec` (`notes/car-model.md`): `name`, `group`, `year`, the physics core (mass,
+inertia, engine, driveline, suspension, tyres, brakes, aero, setups) and `lights`. **Checked:** it reads, and `name`,
+`group`, `year` and the drive layout are set.
+
+A car we ship holds the core alone, no simulator namespace (**checked**). NGP's physics needs an `ngp` namespace;
+the launcher fills it on the player's machine from the NGP packs the player has, keeping the core.
+
+## The model
+
+Metres. x to the car's left, y up, z to the back. The rear axle is at z 0, the front axle at minus the wheelbase;
+a wheel's node stands at its hub. Front faces are counter-clockwise about their normals.
+
+| What | Names | Needed for |
+| --- | --- | --- |
+| Root node | `parent` | everything hangs from it |
+| Wheels (**checked**) | `e_wheel_tarmac_lf`, `_rf`, `_lb`, `_rb`; `e_wheel_gravel_*` and `e_wheel_snow_*` for their own sets | drawn wheels and the wheels' places; without gravel or snow sets the tarmac set stands in |
+| Outside | `e_body…`, `e_window_*`, `e_mirrorglass_*`, `e_wiper_*`, `e_light_*_lit` | chase and outside cameras |
+| Cabin | the same pieces as `i_…`, with `i_steeringwheel`, `i_needle_kmh`, `i_needle_rpm`, `i_window_f` | in-car cameras, the dials, the wipers' sweep |
+| Crew | nodes `D_driver_use`, `D_codriver_use`; `D_hand R_gear`, `D_hand R_handbrake` (each with a ` p` node for the moved pose) | the seated crew and the driver's hands |
+| Cameras (**checked**) | `[Cam_internal]` (`Pos`, `Target`, `Near`, `FOV`), `[Cam_bonnet]` in the model's `.ini` | the cockpit and bonnet views |
+| Points | `[Point_exhaust1]`, `[Point_engine]` in the model's `.ini` | exhaust smoke and flames, engine damage smoke |
+| Collision body (**checked**) | `c_e_body` | the car's contact with the world and its damage zones |
+| Parts that come off (**checked**) | nodes `e_door_l`, `e_door_r`, `e_bonnet`, `e_exhaust`, `e_bumper_f`, `e_bumper_b`, `e_wing` and their bodies `c_e_…` | damage |
+
+Collision bodies are convex and closed, with at most 30 vertices and 56 faces each (**checked**; the physics' grid
+holds no more), faces wound inwards. `c_e_body` carries the damage zone map. A part's body is centred on its own
+node.
+
+Materials are named in `_shaders.ini`; each mesh's face blocks in the `.ini` name a material and one of the
+renderer's classes (`CarPaint`, `CarTextureNoDirt`, `CarTire`, `CarRim`, `CarLight`, `CarGlass`, `CarIntGlass`),
+whose lighting values are in `_shader_settings_clear.ini`.
+
+## Budgets
+
+- **Textures (checked):** DDS with mips, sides a power of two, at most 4096. 2048 is the norm; 4096 is for a sheet
+  the driver sits next to (the cabin, the instruments), for the paint, which carries a livery's lettering, and for
+  the trim and the tarmac wheels, which the chase and fly-by views show close.
+- **Folder size (checked):** at most 300 MB for a built-in car, liveries included (a livery of the paint and trim
+  sheets is about 45 MB). Every built-in car is embedded in the launcher (about a third of its folder's size).
+- **Triangles:** no limit set. The Golf's frame rate has not been measured.
+
+## Licence and provenance
+
+A built-in car's model is our own work under the program's licence, GPL-3.0-or-later. Nothing in it comes from another
+game's or a community car's model. Marks and names of others that a car shows (the maker's badge, the sponsors and
+crew of a livery that reproduces a period one) are drawn by us, stay their owners', and are listed in `MODEL.md`.
+`MODEL.md` says how the model
+was made and states the licence (**checked**: the file has a `Licence:` line). `sources.md` gives the source of every
+number in `car.json`.
+
+## Where cars live
+
+| | Folder | Who writes it |
+| --- | --- | --- |
+| Built-in car, source | `data/cars/<id>/` in the repository | us: `car.json` by hand, `Cars/` as a whole from the model's build |
+| Built-in car, installed | `<player>/vehicles/<id>/` | the launcher, from the copy embedded in it; replaced whenever the game's version of the car changes, so nothing there is the player's to edit |
+| A player's car | `<player>/vehicles/<id>/` | an import (Assetto Corsa: `ac-…`) or the player |
+
+The Blender files, source textures and converter of a built-in car's model are not in the repository. A new build of
+the model replaces `Cars/<id>/` as a whole. Models are large (the Golf's adds about 45 MB to the repository's
+history each time it changes), so commit one at a milestone, not at every iteration.
+
+## Adding a built-in car
+
+1. `data/cars/<id>/car.json` and `sources.md`.
+2. `data/cars/<id>/Cars/<id>/` from the model's build, and `MODEL.md`.
+3. `scripts/test.sh -p rbr-launcher -- builtin_cars`.
+
+No code changes: the launcher's build embeds every `data/cars/<id>/` that has a `Cars/` folder.

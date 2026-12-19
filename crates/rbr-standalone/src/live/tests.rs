@@ -971,19 +971,17 @@ struct Fiesta {
     golf: bool,
 }
 
-/// The installed Golf spec car folder (`scripts/build-golf-car.sh`'s output in the player's `vehicles/`, else
+/// The installed Golf spec car folder (the built-in car as the launcher installs it in the player's `vehicles/`, else
 /// `RBR_GOLF_CAR`): its `car.json` and model.
 fn golf_car() -> Option<(PathBuf, PathBuf)> {
     let dir = std::env::var_os("RBR_GOLF_CAR").map(PathBuf::from).or_else(|| {
         std::env::var_os("HOME")
-            .map(|home| PathBuf::from(home).join(".local/share/rerbr/vehicles/vw-golf-ii-gti-16v-gra-ours"))
+            .map(|home| PathBuf::from(home).join(".local/share/rerbr/vehicles/vw-golf-ii-gti-16v-gra"))
     })?;
-    let spec = dir.join("car.json");
-    let model = ["Cars/vw_golf_86/vw_golf_86.sgc", "Cars/vw-golf-ii-gti-16v-gra/vw-golf-ii-gti-16v-gra.sgc"]
-        .map(|m| dir.join(m))
-        .into_iter()
-        .find(|m| m.is_file())?;
-    spec.is_file().then_some((spec, model))
+    // The folder's one model, `Cars/<name>/<name>.sgc`.
+    let name = std::fs::read_dir(dir.join("Cars")).ok()?.next()?.ok()?.file_name().into_string().ok()?;
+    let (spec, model) = (dir.join("car.json"), dir.join(format!("Cars/{name}/{name}.sgc")));
+    (spec.is_file() && model.is_file()).then_some((spec, model))
 }
 
 /// [`with_physical_live`] with `fiesta`'s choices.

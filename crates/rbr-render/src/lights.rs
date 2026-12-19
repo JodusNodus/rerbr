@@ -40,7 +40,7 @@ impl Kind {
         }
     }
 
-    fn from_number(number: u32) -> Option<Kind> {
+    pub(crate) fn from_number(number: u32) -> Option<Kind> {
         match number {
             1 => Some(Kind::Front),
             3 => Some(Kind::Tail),
@@ -631,8 +631,71 @@ impl Headlamp {
     }
 }
 
+/// One kind of lamp as a car's description states it (ours; `rbr_car_spec::car::Lights`, `notes/renderer.md`
+/// "Lights"): a colour, 0 to 1, in place of the model's records', and an intensity on its axis, cd, in place of the
+/// kind's ([`CANDELA`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Stated {
+    pub colour: Option<[f32; 3]>,
+    pub candela: Option<f32>,
+}
+
+/// A car's stated lamps by kind ([`Kind`] as the index), and the colour of its instruments' backlight (the brightest
+/// channel 1; `stage::Stage::backlight`).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct CarLights {
+    pub lamps: [Stated; 4],
+    pub dash: Option<[f32; 3]>,
+}
+
+impl CarLights {
+    /// A car description's lamps. A colour goes before a temperature; a black colour and an intensity of nothing
+    /// state nothing.
+    pub fn of(lights: &rbr_car_spec::car::Lights) -> CarLights {
+        let colour = |c: [u8; 3]| (c != [0; 3]).then(|| c.map(|v| f32::from(v) / 255.0));
+        let lamp = |lamp: Option<rbr_car_spec::car::Lamp>| {
+            lamp.map_or(Stated::default(), |l| Stated {
+                colour: l.colour.and_then(colour).or(l.kelvin.map(|k| headlight_of_kelvin(k as f32))),
+                candela: l.candela.map(|cd| cd as f32).filter(|cd| *cd > 0.0),
+            })
+        };
+        CarLights {
+            lamps: [lights.headlamp, lights.tail, lights.brake, lights.reverse].map(lamp),
+            dash: lights.dash.and_then(|dash| colour(dash.colour)).map(normalised),
+        }
+    }
+}
+
+/// The colour a headlight record has for a lamp of `kelvin` ([`Headlamp`]: [`RETAIL_HEADLIGHT`] at halogen's 3200 K).
+pub fn headlight_of_kelvin(kelvin: f32) -> [f32; 3] {
+    Headlamp::of_kelvin(kelvin.clamp(1667.0, 25000.0)).colour()
+}
+
+/// Gives each lamp of `points` what `stated` states of its kind: every record of the kind, its own colour or not.
+pub fn apply_stated(points: &mut [LampPoint], stated: &[Stated; 4]) {
+    for light in points.iter_mut().map(|p| &mut p.light) {
+        let lamp = stated[light.kind as usize];
+        (light.colour, light.candela) = (lamp.colour.unwrap_or(light.colour), lamp.candela.unwrap_or(light.candela));
+    }
+}
+
+/// A lit part's `glow` ([`Switch::glow`]) for a lamp of `kind` as `stated`, so that the lens and its cast light agree:
+/// the stated colour, a headlight's and a reversing lamp's against the filament lamp their textures show
+/// ([`RETAIL_HEADLIGHT`], so such a lamp's stays the texture's hue), and the luminance by the stated intensity over
+/// the kind's.
+pub fn stated_glow([r, g, b, luminance]: [f32; 4], kind: Kind, stated: Stated) -> [f32; 4] {
+    let [r, g, b] = match stated.colour {
+        Some(colour) if matches!(kind, Kind::Front | Kind::Reverse) => {
+            normalised([0, 1, 2].map(|i| colour[i] / RETAIL_HEADLIGHT[i]))
+        }
+        Some(colour) => normalised(colour),
+        None => [r, g, b],
+    };
+    [r, g, b, luminance * stated.candela.map_or(1.0, |candela| candela / CANDELA[kind as usize])]
+}
+
 /// `colour` with its brightest channel 1.
-fn normalised(colour: [f32; 3]) -> [f32; 3] {
+pub fn normalised(colour: [f32; 3]) -> [f32; 3] {
     let top = colour[0].max(colour[1]).max(colour[2]);
     colour.map(|c| c / top)
 }
@@ -856,6 +919,60 @@ mod tests {
         assert_eq!(Switch { kind: Kind::Front, ..brake }.glow(0.02)[3], -1_000_000.0);
         // A sliver or a whole panel is held to a lens's size.
         assert_eq!(brake.glow(0.0)[3], 100.0 / LIT_AREA[0]);
+    }
+
+    #[test]
+    fn stated_lamps_replace_the_records_and_the_glow() {
+        let point = |kind, colour| LampPoint {
+            light: Light {
+                kind,
+                lamp: 0,
+                part: String::new(),
+                fade_in: 0.0,
+                fade_out: 0.0,
+                colour,
+                candela: CANDELA[kind as usize],
+                fixed: None,
+            },
+            position: Vec3::ZERO,
+            normal: Vec3::Z,
+        };
+        let amber = [1.0, 0.5, 0.0];
+        let mut stated = [Stated::default(); 4];
+        stated[Kind::Front as usize] = Stated { colour: Some(headlight_of_kelvin(3200.0)), candela: Some(15000.0) };
+        stated[Kind::Tail as usize] = Stated { colour: Some(amber), candela: None };
+        let mut points =
+            vec![point(Kind::Front, [0.2, 0.4, 1.0]), point(Kind::Tail, LAMP_RED), point(Kind::Brake, LAMP_RED)];
+        apply_stated(&mut points, &stated);
+        // A halogen is the retail record's colour; a record with its own colour takes the stated one too.
+        assert_eq!((points[0].light.colour, points[0].light.candela), (RETAIL_HEADLIGHT, 15000.0));
+        assert_eq!((points[1].light.colour, points[1].light.candela), (amber, CANDELA[1]));
+        assert_eq!((points[2].light.colour, points[2].light.candela), (LAMP_RED, CANDELA[2]));
+        // The halogen's lens keeps its texture's hue (white), dimmer by the intensity; the tail's turns amber.
+        let front = Switch { kind: Kind::Front, lamp: 0, lit: true, glass: false, steady: false }.glow(0.01);
+        assert_eq!(stated_glow(front, Kind::Front, stated[0]), [1.0, 1.0, 1.0, front[3] * 0.75]);
+        assert_eq!(stated_glow([1.0, 0.0, 0.0, 800.0], Kind::Tail, stated[1]), [1.0, 0.5, 0.0, 800.0]);
+        assert_eq!(stated_glow([1.0, 0.0, 0.0, 800.0], Kind::Brake, stated[2]), [1.0, 0.0, 0.0, 800.0]);
+        let reverse = Stated { colour: Some(RETAIL_HEADLIGHT), candela: Some(75.0) };
+        assert_eq!(stated_glow([1.0, 1.0, 1.0, 900.0], Kind::Reverse, reverse), [1.0, 1.0, 1.0, 450.0]);
+    }
+
+    #[test]
+    fn a_description_s_lamps_become_colours_and_intensities() {
+        use rbr_car_spec::car::{Backlight, Lamp, Lights};
+        let lights = Lights {
+            headlamp: Some(Lamp { kelvin: Some(3200.0), colour: None, candela: Some(15000.0) }),
+            tail: Some(Lamp { kelvin: Some(3200.0), colour: Some([255, 0, 0]), candela: Some(0.0) }),
+            brake: Some(Lamp { kelvin: None, colour: Some([0, 0, 0]), candela: None }),
+            reverse: None,
+            dash: Some(Backlight { colour: [51, 204, 102] }),
+        };
+        let stated = CarLights::of(&lights);
+        assert_eq!(stated.lamps[0], Stated { colour: Some(RETAIL_HEADLIGHT), candela: Some(15000.0) });
+        assert_eq!(stated.lamps[1], Stated { colour: Some([1.0, 0.0, 0.0]), candela: None });
+        assert_eq!(stated.lamps[2..], [Stated::default(); 2]);
+        assert_eq!(stated.dash, Some([0.25, 1.0, 0.5]));
+        assert_eq!(CarLights::of(&Lights::default()), CarLights::default());
     }
 
     #[test]
