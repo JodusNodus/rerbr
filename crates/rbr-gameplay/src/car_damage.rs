@@ -16,12 +16,23 @@
 //! (0.09) and the intercooler and hosing both reading +0x3b10 are the exe's. Under NGP the wheels and tyres are NGP's
 //! own objects ([`level`], [`reset_damage`]).
 
-/// The damage and repair rules: 1.02's, or 1.02's as NGP patches them (its wheels and tyres, and the service park's).
+/// The damage and repair rules: 1.02's, 1.02's as NGP patches them (its wheels and tyres, and the service park's), or
+/// those with our physical car's one deviation (a gearbox repair that also mends the factor).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Rules {
     #[default]
     V102,
     Ngp,
+    /// NGP's rules, but `ResetDamage(30)` also restores the gearbox factor +0x3aa0 (ours, `--physics physical`: the
+    /// exe leaves a worn-out gearbox dead through the service, [`repair`]).
+    Physical,
+}
+
+impl Rules {
+    /// NGP's patches apply (NGP's own rules, and ours on them).
+    pub fn is_ngp(self) -> bool {
+        self != Rules::V102
+    }
 }
 
 /// The zones (`ZONES` first words, `ZONE_STRIDE` apart from `ZONES_AT`), the zone floats and the tail, as `CopyFrom`
@@ -321,7 +332,7 @@ pub fn severity(d: &CarriedDamage, id: u32) -> u8 {
             pick(1.0 - total * 0.015625, &[0.6, 0.85, 0.99], &STEPS3, 0)
         }
         30 => {
-            let level = d.f32(0x3AA0);
+            let level = d.f32(GEARBOX_FACTOR_AT);
             let wear = (0..10).fold(0.0f32, |w, k| w.max(1.0 - d.f32(0x3A60 + 4 * k) * level));
             pick(1.0 - wear, &[0.2, 0.5, 0.8, 0.9], &STEPS4, 0)
         }
@@ -384,14 +395,16 @@ fn ngp_level(d: &CarriedDamage, at: u32) -> u8 {
     [0.2f32, 0.4, 0.6, 0.8, 1.0].iter().filter(|&&b| b < mean).count().min(4) as u8
 }
 
+/// The gearbox factor (`DmgD020`): 1.0 whole, scaling the clutch torque band the gear holds in.
+const GEARBOX_FACTOR_AT: u32 = 0x3AA0;
 const NGP_TYRE_AT: u32 = 0x3D04;
 const NGP_WHEEL_AT: u32 = 0x3C18;
 
 /// `GetDamage(id)` under `rules`, without its side effect: [`severity`], or NGP's own wheels and tyres.
 pub fn level(d: &CarriedDamage, id: u32, rules: Rules) -> u8 {
-    match (rules, wheel_part(id)) {
-        (Rules::Ngp, Some((w, 4))) => ngp_level(d, NGP_WHEEL_AT + 0x38 * w),
-        (Rules::Ngp, Some((w, 5))) => ngp_level(d, NGP_TYRE_AT + 0x20 * w),
+    match (rules.is_ngp(), wheel_part(id)) {
+        (true, Some((w, 4))) => ngp_level(d, NGP_WHEEL_AT + 0x38 * w),
+        (true, Some((w, 5))) => ngp_level(d, NGP_TYRE_AT + 0x20 * w),
         _ => severity(d, id),
     }
 }
@@ -400,15 +413,19 @@ pub fn level(d: &CarriedDamage, id: u32, rules: Rules) -> u8 {
 pub fn get_damage_in(d: &mut CarriedDamage, id: u32, rules: Rules) -> u8 {
     match rules {
         Rules::V102 => get_damage(d, id),
-        Rules::Ngp => level(d, id, rules),
+        Rules::Ngp | Rules::Physical => level(d, id, rules),
     }
 }
 
-/// `ResetDamage(id)` under `rules`: [`repair`], or NGP's tyre repair.
+/// `ResetDamage(id)` under `rules`: [`repair`], NGP's tyre repair, and under [`Rules::Physical`] the gearbox's factor
+/// whole again.
 pub fn reset_damage(d: &mut CarriedDamage, id: u32, rules: Rules) {
     match (rules, wheel_part(id)) {
-        (Rules::Ngp, Some((w, 5))) => (0..8).for_each(|k| d.set(NGP_TYRE_AT + 0x20 * w + 4 * k, 0)),
+        (Rules::Ngp | Rules::Physical, Some((w, 5))) => (0..8).for_each(|k| d.set(NGP_TYRE_AT + 0x20 * w + 4 * k, 0)),
         _ => repair(d, id),
+    }
+    if rules == Rules::Physical && id == 30 {
+        d.set_f32(GEARBOX_FACTOR_AT, 1.0);
     }
 }
 
@@ -490,6 +507,29 @@ pub fn repair(d: &mut CarriedDamage, id: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_physical_rules_mend_the_gearbox_factor_the_exe_leaves_worn() {
+        let mut worn = CarriedDamage::default();
+        repair(&mut worn, 30);
+        worn.set_f32(GEARBOX_FACTOR_AT, 0.0);
+        worn.set(0x3A90, 0);
+        assert_eq!(level(&worn, 30, Rules::Physical), 4, "a dead gearbox");
+        for rules in [Rules::V102, Rules::Ngp] {
+            let mut d = worn.clone();
+            reset_damage(&mut d, 30, rules);
+            assert_eq!(d.f32(GEARBOX_FACTOR_AT), 0.0, "{rules:?} keeps the exe's repair");
+            assert!(level(&d, 30, rules) > 0, "{rules:?}");
+        }
+        let mut d = worn.clone();
+        reset_damage(&mut d, 30, Rules::Physical);
+        assert_eq!(d.f32(GEARBOX_FACTOR_AT), 1.0);
+        assert_eq!(level(&d, 30, Rules::Physical), 0);
+        // Only the gearbox: another part's repair leaves the factor.
+        let mut d = worn;
+        reset_damage(&mut d, 31, Rules::Physical);
+        assert_eq!(d.f32(GEARBOX_FACTOR_AT), 0.0);
+    }
 
     #[test]
     fn words_round_trip_in_copy_from_order() {
