@@ -1,16 +1,16 @@
 //! Engine, clutch, gearbox and wheel spins: the engine through `rbr-engine`'s `Model` (the car's data - curve,
 //! inertia, idle, limit, braking, inlet and shift cut - built into [`rbr_engine::Params`] from the core in
 //! [`Driveline::build`]; the model itself is the library's, `curve` by default), a stick-slip friction
-//! clutch (Karnopp band, capacity from the pedal through a bite-point curve; see `clutch`), the
+//! clutch (capacity from the pedal through the bite curve), the
 //! gear ratios and final drive, the differentials by kind (the
 //! core's `DiffKind`: open locks nothing; locked is rigid; a torque-biasing diff is a slipping clutch of
 //! its power or coast share of half the carrier torque, at least its preload; viscous locks in proportion
 //! to its speed difference; a mapped diff locks up to its scale torque times the largest of its
 //! throttle, brake and speed map values at the current pedals and speed), and brakes from the core's
-//! per-wheel maximum torque. The locking kinds couple their outputs: after the step's drive, tyre and
-//! brake torques give each wheel a predicted spin, the coupling moves
-//! torque from the faster output to the slower, limited to the impulse that would equalise the two speeds
-//! that step (so a lock is rigid that step, never a stiff spring worn at 7 ms). Gear shifts are the
+//! per-wheel maximum torque. The clutch, differentials and brakes are solved
+//! together in angular impulses (`state/solve.rs`). A lock brings its two outputs to the same speed
+//! within its torque limit, with both brakes available to hold a locked axle.
+//! Gear shifts are the
 //! control's flags, timed by the core's shift times with the documented defaults where the core lacks them,
 //! and phased: through the latency (the request not yet at the actuator) the old gear drives on; the
 //! torque cut (zero throttle and `shift_cut` to the engine model) runs only while the gear is out
@@ -135,6 +135,34 @@ const SUBSETS: [&[usize]; 16] = [
     &[1, 2, 3],
     &[0, 1, 2, 3],
 ];
+
+#[derive(Clone, Copy)]
+struct DrivePath {
+    mask: usize,
+    capacity: f64,
+    rear: f64,
+}
+
+/// Carrier speed and drive impulse use the same weights (virtual work).
+fn axle_weights(mask: usize) -> [f64; 2] {
+    match mask & 3 {
+        1 => [1.0, 0.0],
+        2 => [0.0, 1.0],
+        3 => [0.5; 2],
+        _ => [0.0; 2],
+    }
+}
+
+impl DrivePath {
+    fn speed(self, w: [f64; 4]) -> f64 {
+        if self.capacity == 0.0 {
+            return 0.0;
+        }
+        let [a, b] = axle_weights(self.mask);
+        let [c, d] = axle_weights(self.mask >> 2);
+        (1.0 - self.rear) * (a * w[0] + b * w[1]) + self.rear * (c * w[2] + d * w[3])
+    }
+}
 
 impl Driveline {
     pub fn build(spec: &SpecCar) -> Result<Driveline, String> {
@@ -352,59 +380,25 @@ impl Driveline {
         SUBSETS[self.live_mask()]
     }
 
-    /// Each driven wheel's share of the shaft torque by layout (open diffs split an axle's evenly). A wheel a gone
-    /// driveshaft cut off takes none, and its share stays with its axle only where the other wheel still takes drive
-    /// ([`Driveline::live_mask`]: a locked diff carries an axle on one wheel; an open one gives the axle's torque to
-    /// the side that resists least, the side with no shaft, so the axle carries none).
-    pub(crate) fn drive_shares(&self) -> [f32; 4] {
-        let mut shares = [0.0f32; 4];
-        match self.layout {
-            Layout::Fwd => {
-                shares[0] = 0.5;
-                shares[1] = 0.5;
-            }
-            Layout::Rwd => {
-                shares[2] = 0.5;
-                shares[3] = 0.5;
-            }
-            Layout::Awd => {
-                let rear = self.rear_split * 0.5;
-                let front = (1.0 - self.rear_split) * 0.5;
-                shares = [front, front, rear, rear];
-            }
-        }
-        if self.fx.shaft_gone.iter().any(|&gone| gone) {
-            let live = self.live_mask();
-            for pair in [[0usize, 1], [2, 3]] {
-                let (axle, alive) = (shares[pair[0]] + shares[pair[1]], pair.map(|w| live >> w & 1 == 1));
-                for (w, on) in pair.into_iter().zip(alive) {
-                    shares[w] = if !on {
-                        0.0
-                    } else if alive[0] && alive[1] {
-                        shares[w]
-                    } else {
-                        axle
-                    };
-                }
-            }
-        }
-        shares
+    /// The available fraction of drive and its distribution among connected wheels.
+    /// A broken shaft on a locked axle leaves its partner the axle's whole share.
+    /// Losing an axle reduces capacity without changing the speed ratio of the survivor.
+    fn path(&self) -> DrivePath {
+        let mask = self.live_mask();
+        let split = match self.layout {
+            Layout::Fwd => 0.0,
+            Layout::Rwd => 1.0,
+            Layout::Awd => f64::from(self.rear_split),
+        };
+        let front = if mask & 3 != 0 { 1.0 - split } else { 0.0 };
+        let rear = if mask & 12 != 0 { split } else { 0.0 };
+        let capacity = front + rear;
+        DrivePath { mask, capacity, rear: if capacity > 0.0 { rear / capacity } else { 0.0 } }
     }
 
-    /// The gearbox-output shaft's speed, rad/s, wheel side (before the gear ratio): the torque-share weighted mean
-    /// of the wheels' spins ([`Driveline::drive_shares`]), renormalized by the live shares' total. This is the one
-    /// shaft coordinate the clutch's slip, the shift's blip target and the car's gearbox-input speed share, so power
-    /// agrees everywhere: a shaft torque `S` delivers `share_i S` to wheel `i`, and the power it delivers to the live
-    /// wheels is `(sum of live shares) S shaft_speed` -- at a uniform wheel speed the shaft speed is that speed, even
-    /// where a disconnected axle's share goes nowhere. A disconnected wheel carries no weight; where a locked diff
-    /// keeps an axle on one wheel, that wheel carries the axle's share. Zero where no wheel takes drive.
+    /// The gearbox output speed the clutch, shift blip and driver aids share, rad/s.
     pub(crate) fn shaft_speed(&self, spins: &[f32; 4]) -> f32 {
-        let shares = self.drive_shares();
-        let total: f32 = shares.iter().sum();
-        if total <= 0.0 {
-            return 0.0;
-        }
-        shares.iter().zip(spins.iter()).map(|(&w, &s)| w * s).sum::<f32>() / total
+        self.path().speed(spins.map(f64::from)) as f32
     }
 
     /// The signed total ratio (gear × final drive) of `gear` (negative reverse).

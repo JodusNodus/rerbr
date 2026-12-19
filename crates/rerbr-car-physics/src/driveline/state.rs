@@ -1,14 +1,12 @@
-//! The driveline's dynamic state and its step: the shift, the engine, the clutch against the wheels' predicted
-//! spins, the drive at the wheels and the diffs' couplings (see the module doc of [`super`]).
+//! Shift and engine state, followed by the coupled clutch, differential and brake solve.
 
-use super::clutch::{bite_fraction, clutch, ClutchOut};
-use super::diff::{couple_centre, couple_pair};
+mod solve;
+
+use super::clutch::bite_fraction;
 use super::heat::{self, Cooling, EngineHeat};
 use super::shift::{Shift, ShiftInputs};
-use super::Driveline;
-use crate::brakes::wheel_brake_torque;
+use super::{DrivePath, Driveline};
 use crate::defaults;
-use rbr_car_spec::Layout;
 use rerbr_car_contract::CarControl;
 
 /// The driveline's dynamic state.
@@ -63,9 +61,7 @@ struct Step<'a> {
     dt: f32,
     control: &'a CarControl,
     pedals: Pedals,
-    /// Each driven wheel's share of the shaft torque (open diffs split an axle's evenly), as the distribution
-    /// applies it; the clutch's equalisation coefficient derives from them.
-    shares: [f32; 4],
+    path: DrivePath,
     spins: &'a [f32; 4],
     wheel_inertias: &'a [f32; 4],
     forward_forces: &'a [f32; 4],
@@ -84,18 +80,6 @@ struct Gearing {
     in_gear: bool,
     /// Free in neutral and with no clutch capacity (the pedal in the dead travel).
     free: bool,
-}
-
-/// The wheels without drive: their predicted spins under the tyres' reaction, rolling moments and brakes, and
-/// what the drive stage needs of them.
-struct Predicted {
-    spins: [f32; 4],
-    /// Each wheel's brake torque available.
-    brakes: [f32; 4],
-    /// The other torques on each wheel (tyre reaction and rolling moment).
-    others: [f32; 4],
-    /// A wheel the brake holds at rest: it stays held while the brake can also take the drive's torque.
-    held: [bool; 4],
 }
 
 impl DriveState {
@@ -185,7 +169,7 @@ impl DriveState {
                 brake: control.brake.clamp(0.0, 1.0),
                 hand: control.handbrake.clamp(0.0, 1.0),
             },
-            shares: d.drive_shares(),
+            path: d.path(),
             spins,
             wheel_inertias,
             forward_forces,
@@ -206,19 +190,19 @@ impl DriveState {
         }
         let cranking = cranking && !dead;
         let engine_pred = self.step_engine(&cx, &shift, cranking);
-        let mut wheels = cx.predict_wheels();
-        let (mut clutch_out, efficiency) = cx.run_clutch(gearing, engine_pred, shift.factor, &wheels);
-        // A worn gearbox holds a gear against no more than its limit: above it the gear drops out (neutral until the
-        // next one is selected) and the drive's torque is gone with it.
-        if gearing.in_gear && clutch_out.torque.abs() > d.fx.gearbox_limit {
+        let mut result = cx.solve(gearing.ratio, engine_pred, shift.factor);
+        // A dropped gear removes the clutch impulse and any lock it induced.
+        // Re-solve from the same free motion without advancing the engine twice.
+        if gearing.in_gear && result.torque.abs() > d.fx.gearbox_limit {
             (self.gear, self.shift) = (0, None);
-            clutch_out = ClutchOut { torque: 0.0, locked: false };
+            result = cx.solve(0.0, engine_pred, 0.0);
         }
-        self.settle_engine(&cx, gearing, engine_pred, clutch_out);
-        let shaft = clutch_out.torque * gearing.ratio * efficiency;
-        let drive = cx.add_drive(shaft, &mut wheels);
-        cx.couple_diffs(&mut wheels.spins, &drive, shaft);
-        wheels.spins
+        self.engine_speed = result.engine;
+        self.clutch_torque = result.torque;
+        if !gearing.free && self.gear != 0 && self.engine_speed < d.idle_rad_s * defaults::STALL_SPEED_FRACTION {
+            self.running = false;
+        }
+        result.spins
     }
 
     /// Takes a gear request from the payload flags, when no shift is under way.
@@ -329,190 +313,6 @@ impl DriveState {
             speed_ratio: self.engine_speed / cx.d.rev_limit_rad_s,
         });
     }
-
-    /// The engine's speed after the clutch's reaction, the engine stalling when an engaged clutch drags it under
-    /// [`defaults::STALL_SPEED_FRACTION`] of idle, and the clutch's torque for the read.
-    fn settle_engine(&mut self, cx: &Step, gearing: Gearing, engine_pred: f32, clutch_out: ClutchOut) {
-        let d = cx.d;
-        self.engine_speed = (engine_pred - clutch_out.torque * cx.dt / d.engine_inertia).max(0.0);
-        if !gearing.free && self.engine_speed < d.idle_rad_s * defaults::STALL_SPEED_FRACTION {
-            self.running = false;
-        }
-        self.clutch_torque = clutch_out.torque;
-    }
-}
-
-impl Step<'_> {
-    /// The driven wheels that still take drive (the layout's, less those a gone driveshaft cut off).
-    fn driven_indices(&self) -> &'static [usize] {
-        self.d.live()
-    }
-
-    /// The driven wheels' mean rim speed now, m/s, for the diffs' speed maps.
-    fn driven_speed(&self) -> f32 {
-        let live = self.driven_indices();
-        live.iter().map(|&i| (self.spins[i] * self.radii[i]).abs()).sum::<f32>() / live.len().max(1) as f32
-    }
-
-    /// The wheels' predicted spins without drive: the tyres' reaction, rolling moments and brakes.
-    /// A brake that alone would reverse a wheel holds it at rest instead, and a wheel at rest stays
-    /// there while the brake can hold the other torques (static friction at the disc).
-    fn predict_wheels(&self) -> Predicted {
-        let mut wheels = Predicted { spins: [0.0; 4], brakes: [0.0; 4], others: [0.0; 4], held: [false; 4] };
-        for i in 0..4 {
-            let brake =
-                wheel_brake_torque(i, self.pedals.brake, self.pedals.hand, self.brake_max[i], self.handbrake_rear);
-            let other = -self.radii[i] * self.forward_forces[i] + self.rolling_moments[i];
-            (wheels.brakes[i], wheels.others[i]) = (brake, other);
-            let spin = self.spins[i];
-            let brake_torque = if spin > 0.0 {
-                -brake
-            } else if spin < 0.0 {
-                brake
-            } else {
-                -other.clamp(-brake, brake)
-            };
-            let mut next = spin + (other + brake_torque) / self.wheel_inertias[i] * self.dt;
-            if spin != 0.0 && next * spin < 0.0 && other.abs() <= brake {
-                next = 0.0;
-            }
-            wheels.held[i] = next == 0.0 && brake > 0.0 && other.abs() <= brake;
-            wheels.spins[i] = next;
-        }
-        wheels
-    }
-
-    /// The clutch against the predicted slip (engine predicted less the gearbox input the
-    /// predicted driven spins imply: [`Driveline::shaft_speed`] times the ratio), as the pure
-    /// `clutch` function of slip, pedal, capacity and inertias; with the efficiency the shaft's
-    /// torque takes. The output side's coefficient derives from that same shaft speed: a crank
-    /// impulse puts `share_i x ratio x efficiency x impulse` on wheel `i`, and the shaft speed's
-    /// weights are the shares over their live total, so the slip's change per unit impulse is
-    /// ratio^2 x efficiency x sum(share_i^2 / inertia_i) / total_share; the shift's ramp scales
-    /// the capacity given. The losses
-    /// oppose the power's flow: driving, the wheels get the crank's torque times the efficiency; on
-    /// the overrun (the wheels driving the engine) they must give the crank's torque over it, so the
-    /// gears never pass the engine more power than the wheels gave (times it, the overrun made power).
-    fn run_clutch(
-        &self,
-        gearing: Gearing,
-        engine_pred: f32,
-        shift_factor: f32,
-        wheels: &Predicted,
-    ) -> (ClutchOut, f32) {
-        let d = self.d;
-        let total_ratio = gearing.ratio;
-        let mut efficiency = d.efficiency;
-        let driven_indices = self.driven_indices();
-        let total_share: f32 = self.shares.iter().sum();
-        // With no wheel on the drive (none live, or none carrying a share: an extreme split whose
-        // torqued axle is disconnected) the engine is free of them.
-        let clutch_out = if !gearing.in_gear || driven_indices.is_empty() || total_share <= 0.0 {
-            ClutchOut { torque: 0.0, locked: false }
-        } else {
-            let slip = engine_pred - d.shaft_speed(&wheels.spins) * total_ratio;
-            // The engine faster than the gearbox input (positive slip, in any gear) drives the wheels.
-            if slip < 0.0 && d.efficiency > 0.0 {
-                efficiency = 1.0 / d.efficiency;
-            }
-            // A wheel the brake holds does not turn under the clutch's impulse (static friction at the disc: an
-            // infinite inertia), so it adds nothing to the squared sum; its share stays in the total and in the
-            // shaft speed. With every driven wheel held the clutch stops the engine.
-            let squared = driven_indices
-                .iter()
-                .filter(|&&i| !wheels.held[i])
-                .map(|&i| self.shares[i] * self.shares[i] / self.wheel_inertias[i])
-                .sum::<f32>();
-            let output_coeff = total_ratio * total_ratio * efficiency * squared / total_share;
-            clutch(
-                slip,
-                self.control.clutch,
-                d.clutch_capacity * d.fx.clutch * shift_factor,
-                d.engine_inertia,
-                output_coeff,
-                self.dt,
-            )
-        };
-        (clutch_out, efficiency)
-    }
-
-    /// The transmitted torque at the wheels (`shaft`), split by layout through the shares (open diffs
-    /// split an axle's evenly), added to the predicted spins; returns each wheel's drive torque.
-    fn add_drive(&self, shaft: f32, wheels: &mut Predicted) -> [f32; 4] {
-        let drive = self.shares.map(|share| shaft * share);
-        for (i, &wheel_drive) in drive.iter().enumerate() {
-            if wheels.held[i] {
-                // The brake holds the wheel at rest while it can take the drive with the other torques; past that it
-                // slides, opposing the net torque with all it has.
-                let net = wheels.others[i] + wheel_drive;
-                let slide = (net.abs() - wheels.brakes[i]).max(0.0);
-                wheels.spins[i] = net.signum() * slide / self.wheel_inertias[i] * self.dt;
-            } else {
-                wheels.spins[i] += wheel_drive / self.wheel_inertias[i] * self.dt;
-            }
-        }
-        drive
-    }
-
-    /// The diffs' couplings, on the predicted spins: each passes torque from its faster output to its
-    /// slower, never more than would equalise them this step (see the module doc). The centre diff
-    /// couples the axles as nodes (their inertia-weighted mean speeds), after the axle diffs, so it
-    /// shifts both wheels of an axle by the same speed and cannot reopen the axle's difference.
-    fn couple_diffs(&self, spins_out: &mut [f32; 4], drive: &[f32; 4], shaft: f32) {
-        let (d, dt, pedals) = (self.d, self.dt, self.pedals);
-        let driven_speed = self.driven_speed();
-        let front_driven = matches!(d.layout, Layout::Fwd | Layout::Awd);
-        let rear_driven = matches!(d.layout, Layout::Rwd | Layout::Awd);
-        // A side whose driveshaft is gone is not joined to the other through the differential.
-        let shaft_gone = d.fx.shaft_gone;
-        if front_driven && !(shaft_gone[0] || shaft_gone[1]) {
-            couple_pair(
-                spins_out,
-                self.spins,
-                self.wheel_inertias,
-                0,
-                1,
-                d.diff(1),
-                drive[0] + drive[1],
-                pedals.throttle,
-                pedals.brake,
-                driven_speed,
-                dt,
-            );
-        }
-        if rear_driven && !(shaft_gone[2] || shaft_gone[3]) {
-            couple_pair(
-                spins_out,
-                self.spins,
-                self.wheel_inertias,
-                2,
-                3,
-                d.diff(2),
-                drive[2] + drive[3],
-                pedals.throttle,
-                pedals.brake,
-                driven_speed,
-                dt,
-            );
-        }
-        // The centre diff, but while the handbrake is pulled to its release (NGP's test).
-        let released = d.centre_release.is_some_and(|release| pedals.hand >= release);
-        let axles_live = d.live().iter().any(|&w| w < 2) && d.live().iter().any(|&w| w >= 2);
-        if matches!(d.layout, Layout::Awd) && !released && axles_live {
-            couple_centre(
-                spins_out,
-                self.spins,
-                self.wheel_inertias,
-                d.diff(0),
-                shaft,
-                pedals.throttle,
-                pedals.brake,
-                driven_speed,
-                dt,
-                d.live_mask(),
-            );
-        }
-    }
 }
 
 #[cfg(test)]
@@ -520,7 +320,7 @@ mod tests {
     use super::super::diff::fixture as diff;
     use super::super::ShiftPhases;
     use super::*;
-    use rbr_car_spec::parts::DiffKind;
+    use rbr_car_spec::{parts::DiffKind, Layout};
 
     // The clutch and shift round's tests. The driveline under test is a synthetic AWD car: engine
     // inertia 0.16 kg m2, peak torque 400 N m (capacity 640), ratios 3.2/2.1/... by a 4.0 final drive.
@@ -899,5 +699,159 @@ mod tests {
         assert_eq!(s.clutch_torque, 0.0);
         assert_eq!(out, spins);
         assert!(s.engine_speed > 299.0, "engine {} dragged by a drive that reaches no wheel", s.engine_speed);
+    }
+
+    // No tyre slip model in these experiments. Each wheel has unit inertia and
+    // we supply external torques directly, in the rolling-moment slot.
+    fn trial(
+        d: &Driveline,
+        dt: f32,
+        gear: i32,
+        engine: f32,
+        spins: [f32; 4],
+        torque: [f32; 4],
+        brakes: [f32; 4],
+    ) -> (DriveState, [f32; 4]) {
+        let mut s = test_state(d, gear, engine);
+        let c = CarControl { brake: 1.0, ..Default::default() };
+        let out = s.step(d, dt, &c, &spins, &[1.0; 4], &[0.0; 4], &torque, &[0.3; 4], &brakes, 0.0, 18.0);
+        (s, out)
+    }
+
+    #[test]
+    fn coupled_brakes_oppose_the_exit_direction_across_zero() {
+        let d = test_driveline();
+        for dt in [1.0 / 720.0, 0.007] {
+            for sign in [-1.0, 1.0] {
+                let (_, w) = trial(&d, dt, 0, 310.0, [sign * 0.1; 4], [-sign * 300.0; 4], [100.0; 4]);
+                let expected = sign * (0.1 - 200.0 * dt);
+                assert!(w.iter().all(|v| (*v - expected).abs() < 1e-5), "{w:?} vs {expected}");
+            }
+        }
+    }
+
+    #[test]
+    fn coupled_axle_can_use_both_brakes_up_to_the_lock_limit() {
+        let mut d = test_driveline();
+        for dt in [1.0 / 720.0, 0.007] {
+            for (kind, preload, excess) in [
+                (DiffKind::Locked, 0.0, 0.0),
+                (DiffKind::TorqueBiasing, 100.0, 0.0),
+                (DiffKind::TorqueBiasing, 60.0, 40.0),
+            ] {
+                d.diffs[1] = diff(kind, preload, 0.0);
+                let (_, w) = trial(&d, dt, 0, 310.0, [0.0; 4], [300.0, 0.0, 0.0, 0.0], [200.0; 4]);
+                assert!((w[0] - excess * dt).abs() < 1e-6 && w[1] == 0.0, "{kind:?}: {w:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn coupled_centre_and_clutch_hold_together_under_front_braking() {
+        let mut d = test_driveline();
+        d.rear_split = 0.7;
+        d.diffs[0] = diff(DiffKind::Locked, 0.0, 0.0);
+        for dt in [1.0 / 720.0, 0.007] {
+            for gear in [3, -1] {
+                let ratio = d.ratio(gear);
+                let (s, w) = trial(&d, dt, gear, 384.0, [384.0 / ratio; 4], [0.0; 4], [1500.0, 1500.0, 0.0, 0.0]);
+                assert!(s.clutch_torque.abs() < d.clutch_capacity);
+                assert!(
+                    w.iter().all(|v| (*v * ratio - s.engine_speed).abs() < 1e-3),
+                    "gear {gear}: {w:?} at {}",
+                    s.engine_speed
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn coupled_overrun_cannot_create_energy_after_shaft_damage() {
+        let mut d = test_driveline();
+        for dt in [1.0 / 720.0, 0.007] {
+            for split in [0.2, 0.5, 0.8] {
+                d.rear_split = split;
+                for cut in 0..4 {
+                    d.fx.shaft_gone = std::array::from_fn(|i| i == cut);
+                    let (s, w) = trial(&d, dt, 3, 310.0, [60.0; 4], [0.0; 4], [0.0; 4]);
+                    let gain = 0.5
+                        * (d.engine_inertia * (s.engine_speed.powi(2) - 310.0_f32.powi(2))
+                            + w.iter().map(|v| v * v - 3600.0).sum::<f32>());
+                    assert_eq!(w[cut], 60.0);
+                    assert!(s.clutch_torque < 0.0 && gain < 0.0, "dt {dt} split {split} cut {cut}: {gain} J");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn coupled_gear_dropout_matches_neutral_in_the_same_step() {
+        let mut d = test_driveline();
+        d.fx.gearbox_limit = 0.0;
+        d.diffs[0] = diff(DiffKind::TorqueBiasing, 0.0, 0.7);
+        let run = |gear| trial(&d, 0.007, gear, 400.0, [10.0, 10.0, 20.0, 20.0], [0.0; 4], [200.0; 4]);
+        let (s, w) = run(2);
+        let (free, expected) = run(0);
+        assert_eq!((s.gear, s.clutch_torque), (0, 0.0));
+        assert_eq!((s.engine_speed, w), (free.engine_speed, expected));
+    }
+
+    #[test]
+    fn coupled_handbrake_releases_only_the_centre_lock() {
+        let mut d = test_driveline();
+        d.diffs[0] = diff(DiffKind::Locked, 0.0, 0.0);
+        d.centre_release = Some(0.5);
+        let run = |handbrake| {
+            let mut s = test_state(&d, 0, 300.0);
+            let c = CarControl { handbrake, ..Default::default() };
+            s.step(&d, 0.007, &c, &[5.0; 4], &[1.0; 4], &[0.0; 4], &[0.0; 4], &[0.3; 4], &[0.0; 4], 4000.0, 1.5)
+        };
+        let held = run(0.4);
+        assert!(held.iter().all(|w| (*w - 2.2).abs() < 1e-5), "{held:?}");
+        assert_eq!(run(0.5), [5.0, 5.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn coupled_passive_transmission_dissipates_across_layouts_and_lock_types() {
+        let mut d = test_driveline();
+        let inertia = [0.7, 1.4, 1.1, 0.8];
+        let energy = |w: [f32; 4], engine: f32| {
+            0.5 * (0.16 * engine * engine + w.iter().zip(inertia).map(|(v, i)| v * v * i).sum::<f32>())
+        };
+        for kind in [DiffKind::Open, DiffKind::Locked, DiffKind::TorqueBiasing, DiffKind::Mapped, DiffKind::Viscous] {
+            d.diffs = std::array::from_fn(|_| diff(kind, 100.0, 0.6));
+            d.rear_split = 0.73;
+            for layout in [Layout::Fwd, Layout::Rwd, Layout::Awd] {
+                d.layout = layout;
+                for cut in 0..16 {
+                    d.fx.shaft_gone = std::array::from_fn(|i| cut & (1 << i) != 0);
+                    for dt in [1.0 / 720.0, 0.007] {
+                        for gear in [3, -1] {
+                            let mut s = test_state(&d, gear, 310.0);
+                            let w = [-10.0, 70.0, 0.0, 90.0];
+                            let c = CarControl { brake: 1.0, ..Default::default() };
+                            let out = s.step(
+                                &d,
+                                dt,
+                                &c,
+                                &w,
+                                &inertia,
+                                &[0.0; 4],
+                                &[0.0; 4],
+                                &[0.3; 4],
+                                &[0.0, 500.0, 800.0, 0.0],
+                                0.0,
+                                18.0,
+                            );
+                            assert!(
+                                energy(out, s.engine_speed) < energy(w, 310.0),
+                                "{kind:?} {layout:?} cut {cut} gear {gear} dt {dt}"
+                            );
+                            assert!(s.clutch_torque.abs() <= d.clutch_capacity + 1e-3);
+                        }
+                    }
+                }
+            }
+        }
     }
 }

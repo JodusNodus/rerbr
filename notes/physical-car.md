@@ -241,7 +241,7 @@ the same file (nothing is special-cased). The field's times are the pace model's
 `--physics physical --live` takes `--saves`/`--profile`, `--replay-out` and `--replay` (not the headless autopilot's
 saves, `--frames-out`, championships). The launcher's `keeps_records()` is gone: a physical
 drive writes `--save-replay`, `--saves`, `--best-ghost`/`--save-ghost` and logs its time as any physics, under
-`PhysicsId::current("physical")` (0.1.9 since the wheel, driveline and collision fixes below; 0.1.8 the road roughness removed (the car moves as at 0.1.6), 2026-12-19; 0.1.7 the road's roughness under the stage mesh; 0.1.6 the Golf's rally top mount, 2026-12-18; 0.1.5 the boot without NGP, the start at the stage's StartLocation, 2026-12-18; 0.1.4 the kinetic grip on hard surfaces; 0.1.3 the ground query's true tree bounds and edge rays and the wheel-load damage rules, 2026-12-18; 0.1.2 damage phases 2-3 and the prop manifold; its line `physical@0.1.0` holds records, times and ghosts, a replay runs only on
+`PhysicsId::current("physical")` (0.1.10 since the coupled driveline and chassis integration changes below, 0.1.9 the wheel, driveline and collision fixes; 0.1.8 the road roughness removed (the car moves as at 0.1.6), 2026-12-19; 0.1.7 the road's roughness under the stage mesh; 0.1.6 the Golf's rally top mount, 2026-12-18; 0.1.5 the boot without NGP, the start at the stage's StartLocation, 2026-12-18; 0.1.4 the kinetic grip on hard surfaces; 0.1.3 the ground query's true tree bounds and edge rays and the wheel-load damage rules, 2026-12-18; 0.1.2 damage phases 2-3 and the prop manifold; its line `physical@0.1.0` holds records, times and ghosts, a replay runs only on
 its exact version). The frame digest of a physical drive is `Physical::digest` (NGP's parked car never changes). A replay
 rebuilds the car from the header's `--car-pack` or `--car-spec` and from its own `.rrp.setup` copy of the drive's setup file
 (any kind of file: `keep_setup` copies bytes; the loader `race::setup_root` reads it), runs the drive's frames and compares
@@ -1539,15 +1539,13 @@ median |delta| 12.2 mm); after the body values 51/156 (rest 49/60, the Audi's lo
 
 ## Fidelity round: clutch and shifts (`physics/car-clutch-shift`)
 
-The driveline is a directory module (`crates/rerbr-car-physics/src/driveline/`): `mod.rs` the built `Driveline` and its build, `clutch.rs` the bite curve and
-`clutch`, `diff.rs` `BuiltDiff` and the couplings, `shift.rs` `ShiftPhases`, the request and the phases, `state.rs` `DriveState` and `step`'s stages (shift,
-read inputs, starter, engine, predicted wheels, clutch, drive, diff couplings); `wheel_brake_torque` is in `brakes.rs`, re-exported at `driveline`.
+The physical car solves the clutch, brakes and differential locks in angular impulses (`driveline/state/solve.rs`).
+For each trial crank impulse the centre lock balances the two axle carrier speeds up to its limit. Each axle
+shares both brakes when locked, otherwise each brake opposes its wheel's motion after the trial transfer.
+Interpolation with a bisection fallback finds zero slip or the friction limit. A gearbox dropout solves again
+in neutral from the same free motion. The engine and tyre models run once per step.
 
-The driveline's clutch is a Karnopp stick-slip friction clutch (`driveline::clutch`): against the
-step's predicted slip (engine and wheel torques of the step already folded in) it passes the impulse
-that would zero the slip, clamped to capacity x dt - sticking inside a 3 rad/s band under capacity,
-sliding at capacity outside it, never reversing the slip in a step, so it is stable at 1/720 s and at
-the 7 ms test step alike (unit-tested at both). Capacity is the documented 1.6 x peak torque (the core
+Capacity is the documented 1.6 x peak torque (the core
 has no clutch figure - still the gap below) shaped by the pedal through a bite-point curve (dead travel
 to 55% released, full by 85%, smoothstep between; `defaults.rs`). Shifts are phased: the torque cut
 (zero throttle and `shift_cut` to the engine model) runs only while the gear is out (the core's latency
@@ -2293,11 +2291,11 @@ loaded), and the trace's CG is printed to 2 dp.
 
 ## Slice 2: diffs by kind (`physics/car-slice2-diffs`)
 
-- Physical 0.1.9: clutch, shift blip and gearbox input use wheel speeds weighted by live torque shares. The clutch
-  response uses squared shares over free wheel inertias, divided by the live share total (`driveline/state.rs` tests).
-  An axle lost to damage still loses its torque share. The centre coupling, gearbox output inertia and diff speed
-  maps use connected wheels only (`tests/damage_effects.rs`, airborne locked centre and front).
-
+- Physical 0.1.10 uses the same normalised live shares for shaft speed and impulse in both directions. A lost
+  axle reduces transferable crank torque capacity by its original share (model choice). A locked axle with
+  one surviving shaft keeps its full share. The coupled tests in `driveline/state.rs` exercise brake reversal,
+  shared static braking, lock and clutch synchronisation, gear dropout, handbrake release and overrun energy
+  across all shaft masks at 1/720 s and 7 ms.
 
 The driveline now honours each diff's kind from the core (`DiffKind`, with the mapped lock's throttle,
 brake and speed curves added to the core and claimed in `rbr-ngp-car` from the tarmac default setup's
