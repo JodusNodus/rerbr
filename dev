@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+set -eu
+
+usage() {
+    cat <<'HELP'
+Usage: ./dev COMMAND [ARGS...]
+
+  run                  Build and start the development launcher
+  check [--batch]      Check changed crates and their dependents
+  test [CRATE]         Run tests, e.g. ./dev test physics -- wheel
+  gate [--quick]       Compare physics with recorded drives
+  bench                Benchmark frame rate
+  shots                Render reference shots (--list lists them)
+  package              Build the player download in dist/
+
+Arguments go to the corresponding script. For multiple crates use
+./dev test -p rbr-physics -p rbr-standalone
+HELP
+}
+
+scripts="$(dirname "$0")/scripts"
+command=${1:-help}
+if [ "$#" -gt 0 ]; then shift; fi
+case "$command" in
+    help|-h|--help) usage ;;
+    run) exec "$scripts/launcher.sh" "$@" ;;
+    check) exec "$scripts/rust-check.sh" "$@" ;;
+    test)
+        # Accept a full package name or an unprefixed crate directory suffix.
+        if [[ $# -gt 0 && $1 != -* ]]; then
+            crate=$1
+            shift
+            if [[ -f "$scripts/../crates/rbr-$crate/Cargo.toml" ]]; then
+                crate=rbr-$crate
+            elif [[ -f "$scripts/../crates/rerbr-$crate/Cargo.toml" ]]; then
+                crate=rerbr-$crate
+            fi
+            set -- -p "$crate" "$@"
+        fi
+        exec "$scripts/test.sh" "$@"
+        ;;
+    gate) exec "$scripts/gate.sh" "$@" ;;
+    bench) exec "$scripts/bench.py" "$@" ;;
+    shots) exec "$scripts/render-shots.py" "$@" ;;
+    package) exec "$scripts/heavy.sh" "$scripts/package.sh" "$@" ;;
+    *) echo "Unknown command '$command'. Try ./dev help." >&2; exit 2 ;;
+esac
