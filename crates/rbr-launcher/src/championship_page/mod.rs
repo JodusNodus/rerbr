@@ -25,7 +25,7 @@ use rbr_formats::ai_ini::{Master, Roster};
 use rbr_formats::data::Data;
 use rbr_formats::saves::{is_file_name_part, SaveDir};
 use rbr_formats::strings::Strings;
-use rbr_gameplay::car_damage::CarriedDamage;
+use rbr_gameplay::car_damage::{CarriedDamage, Rules};
 use rbr_gameplay::crt::CrtRand;
 use rbr_gameplay::flow::{EndCause, EndRace, StageEnd};
 use rbr_gameplay::setup::SeasonSetup;
@@ -540,7 +540,11 @@ impl ChampionshipPage {
 
     /// Opens the park for the service up next, `minutes` long, on the car's repair tree.
     pub fn open_park(&mut self, data: &Data, car: &Car, ngp: Option<&Path>, minutes: u32) {
-        let (parts, rules) = common::repair_tree(data, car, ngp);
+        let (parts, mut rules) = common::repair_tree(data, car, ngp);
+        // Our physical car's service also mends a worn-out gearbox's factor ([`Rules::Physical`]).
+        if rules == Rules::Ngp && self.run.as_ref().is_some_and(|r| r.event.physics.profile == "physical") {
+            rules = Rules::Physical;
+        }
         match parts {
             Ok(parts) => {
                 let damage = self.run.as_ref().and_then(|r| r.damage.clone()).unwrap_or_default();
