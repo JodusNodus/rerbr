@@ -687,6 +687,17 @@ fn run_stage_phase(
     rows
 }
 
+/// The drivers compare f32 distances. Keep the sample at or beyond the f64 finish
+/// so analyse_stage can interpolate the crossing even when the start is off zero.
+fn stage_stop(distance: f64) -> f32 {
+    let rounded = distance as f32;
+    if f64::from(rounded) < distance {
+        rounded.next_up()
+    } else {
+        rounded
+    }
+}
+
 /// One stage run for one car (see [`run_stage_phase`]): the measured runs and how each ended, the start
 /// line's driveline distance and the target (m from the start).
 #[allow(clippy::too_many_arguments)]
@@ -726,7 +737,7 @@ fn run_stage_one(
     let start_dist = f64::from(crate::autopilot::distance(&stage_data.track_values, hint));
     let total = f64::from(*stage_data.track_values.last().unwrap_or(&0.0));
     let target = STAGE_TARGET_M.min((total - 1.0 - start_dist).max(0.0));
-    let stop = (start_dist + target) as f32;
+    let stop = stage_stop(start_dist + target);
     let physical = crate::physics::physical::Physical::new(pcar, &entry.spec, line, start_pose, None)
         .with_contacts(crate::physics::physical::scenery(live.runner()), None);
     let ours_out = crate::autopilot::physical::drive_physical(
@@ -1754,6 +1765,20 @@ fn run_physical_set(
 mod pairing_tests {
     use super::*;
     use crate::profile::Profile;
+
+    #[test]
+    fn stage_stop_preserves_the_finish_sample_for_interpolation() {
+        let start = 0.0001;
+        let target = 5000.0;
+        let stop = stage_stop(start + target);
+        assert_eq!(stage_stop(target), 5000.0);
+        assert_eq!(stop, 5000.0_f32.next_up());
+        assert_eq!(stage_stop(target + 0.0004), stop);
+        let sample = |t, dist| MetricSample { t, dist, speed: 20.0, off: 0.0 };
+        let samples = [sample(0.0, target), sample(1.0, f64::from(stop))];
+        let time = analyse_stage(&samples, start, target, &[]).time_to.unwrap();
+        assert!(time > 0.0 && time < 1.0);
+    }
 
     #[test]
     fn both_references_use_the_same_physical_build_by_default() {
