@@ -2,13 +2,13 @@
 //! car (the RSF packs: `RBR_CAR_PACKS`, else `RBR_RSF/rsfdata/cars`) runs the pad manoeuvres twice —
 //! NGP through [`NgpCar`](crate::physics::ngp_car::NgpCar) on the booted pad, and our physical car
 //! built from the same pack's spec core — our car runs only our own engine and tyre models.
-//! Usage: `--ct-pairing experimental|all|both|plain|brush` (default `experimental`, the bar): `experimental`,
+//! Usage: `--ct-pairing paired|experimental|all|both|plain|brush` (default `paired`, experimental and bare NGP against the same physical build): `experimental`,
 //! NGP on `Profile::EXPERIMENTAL` (the `realistic` engine, the brush tyre at the model's tuning, its aero, 17 %
 //! four-wheel-drive loss, rate-preserving path) against our car on the `realistic` engine and the calibrated
 //! brush (`brush-ngp`); `plain`, our car on our brush (`--ct-tyre catalogue|brush-default|brush-ngp`, default `brush-ngp`; the catalogue's type sized by the spec)
 //! against bare NGP; `brush`, the attribution pairing, our car on the calibrated brush against NGP on the same
 //! brush through `ngp-brush` (`both` is plain+brush, `all` all three). `--ct-engine curve|realistic` overrides our
-//! engine in every pairing (otherwise `realistic` in `experimental`, `curve` in the others). The report's headline
+//! engine in every pairing (otherwise `realistic` in `paired` and `experimental`, `curve` in the others). The report's headline
 //! bar is the first pairing run's.
 //! (`rerbr-car-tests`) compares them metric by metric against the noise floor and the note's bands.
 //!
@@ -533,13 +533,13 @@ fn boot_stage_world(
 /// in closed loop under the autopilot — our car through `autopilot::physical`, NGP's
 /// car through the autopilot's own drive on the same boot (the physical run first: `live` is never stepped
 /// by it, so NGP's car still stands at the start for its drive). Cars: `--ct-cars`' selection, else
-/// [`STAGE_CARS`]. Rows join the pad report (pairing `plain`, floor 0).
+/// [`STAGE_CARS`]. Rows join the pad report (selected pairings, floor 0).
 fn run_stage_phase(
     args: &mut Args,
     data: &Data,
     entries: &[Entry],
     tables: Option<&'static rbr_formats::ngp::Tables>,
-    engine: &str,
+    pairing: &Pairing,
     out_dir: &Path,
 ) -> Vec<Row> {
     let Some(rsf_root) = std::env::var_os("RBR_RSF").map(PathBuf::from) else {
@@ -593,12 +593,19 @@ fn run_stage_phase(
         let corners = crate::autopilot::corner_ranges(&stage_data.track, &stage_data.track_values, 25.0, 15.0);
         for entry in &chosen {
             let ran = attempt(&format!("stage {id}"), &entry.name, || {
-                run_stage_one(args, data, &stage_name, &stage_data, entry, tables, engine, surface, &corners, out_dir)
+                run_stage_one(args, data, &stage_name, &stage_data, entry, tables, pairing, surface, &corners, out_dir)
             });
             let Some((ours, ngp, ours_end, ngp_end, start_dist, target)) = ran else { continue };
             eprintln!(
-                "car-tests: stage {id} {}: ours {} ({:.0} m, {:?} s), NGP {} ({:.0} m, {:?} s)",
-                entry.name, ours_end, ours.reached, ours.time_to, ngp_end, ngp.reached, ngp.time_to
+                "car-tests: stage {id} {}: ours {} ({:.0} m, {:?} s), {} {} ({:.0} m, {:?} s)",
+                entry.name,
+                ours_end,
+                ours.reached,
+                ours.time_to,
+                pairing.profile.name,
+                ngp_end,
+                ngp.reached,
+                ngp.time_to
             );
             let test = match args.top_speed {
                 Some(top) => format!("stage-{id}-top-{top}"),
@@ -606,7 +613,7 @@ fn run_stage_phase(
             };
             let mut row = |metric: &str, unit: &str, band: Band, ours_v: Option<f64>, ngp_v: Option<f64>| {
                 rows.push(Row {
-                    pairing: "plain".into(),
+                    pairing: pairing.label.into(),
                     car: entry.name.clone(),
                     test: test.clone(),
                     metric: metric.into(),
@@ -657,7 +664,7 @@ fn run_stage_one(
     stage_data: &crate::stage::StageData,
     entry: &Entry,
     tables: Option<&'static rbr_formats::ngp::Tables>,
-    engine: &str,
+    pairing: &Pairing,
     surface: &str,
     corners: &[(f32, f32)],
     out_dir: &Path,
@@ -667,18 +674,18 @@ fn run_stage_one(
     args.pack_car.spec = None;
     let (data2, race) = crate::race::race(args, data.clone(), stage_data, car_pack::SLOT)?;
     let mut live = crate::live::Live::boot(&data2, stage_name, &race, stage_data, args.marker_settings, false)?;
-    live.set_physics(crate::profile::Profile::NGP, crate::race::engine_car(args, Some(&race), race.car))?;
+    live.set_physics(pairing.profile, crate::race::engine_car(args, Some(&race), race.car))?;
     // Ours first, on the unstepped boot's world.
     let prepared = prepare_tyres(
         &entry.spec,
         tables,
         &entry.files,
         &entry.name,
-        args.ct_tyre.as_deref().unwrap_or("brush-ngp"),
+        &pairing.tyre,
         &format!("{surface}.lsp"),
         race.tyre,
     )?;
-    let mut pcar = build_physical_car(&entry.spec, &prepared, engine, surface, None)?;
+    let mut pcar = build_physical_car(&entry.spec, &prepared, &pairing.engine, surface, None)?;
     crate::physics::physical::use_body_hull(&mut pcar, &data2, &race, live.runner());
     let start_pose = crate::physics::physical::start_pose(&pcar, live.runner());
     let line = crate::physics::physical::drive_line(live.runner(), &stage_data.track);
@@ -702,7 +709,9 @@ fn run_stage_one(
     // Diagnostics: with `RERBR_CT_TRACE_DIR` set, the drives' per-step traces (the `--trace-speed` columns).
     let trace_dir = std::env::var_os("RERBR_CT_TRACE_DIR").filter(|d| !d.is_empty()).map(PathBuf::from);
     let trace_of = |side: &str| {
-        trace_dir.as_ref().map(|d| d.join(format!("stage-{}-{}-{side}.trace", stage_data.number, entry.name)))
+        trace_dir
+            .as_ref()
+            .map(|d| d.join(format!("stage-{}-{}-{}-{side}.trace", stage_data.number, entry.name, pairing.label)))
     };
     if let Some(path) = trace_of("ours") {
         let _ = std::fs::write(path, &ours_out.trace);
@@ -726,7 +735,7 @@ fn run_stage_one(
     // NGP's car on the same boot, through the autopilot's drive. Its playback (about 3 GB a car and stage)
     // goes nowhere unless `RBR_CT_KEEP_PLAYBACK` is set, then to the out dir.
     let playback = if std::env::var_os("RBR_CT_KEEP_PLAYBACK").is_some() {
-        out_dir.join(format!("stage-{}-{}.bin", entry.name, stage_data.number))
+        out_dir.join(format!("stage-{}-{}-{}.bin", entry.name, stage_data.number, pairing.label))
     } else {
         PathBuf::from(if cfg!(windows) { "NUL" } else { "/dev/null" })
     };
@@ -818,12 +827,14 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
     // variant, its pack wheels' surface file and the tyre kind its compound is calibrated on.
     let pad_surface = args.surface.unwrap_or("tarmac");
     let pad_tyre = args.tyre.unwrap_or_else(|| crate::boot::default_tyre(pad_surface));
-    let engine: String = args.ct_engine.clone().unwrap_or_else(|| "curve".to_string());
-    let selected = args.ct_pairing.as_deref().unwrap_or("experimental");
+    let selected = args.ct_pairing.as_deref().unwrap_or("paired");
+    let engine = args.ct_engine.clone().unwrap_or_else(|| {
+        if selected == "paired" { crate::profile::Profile::EXPERIMENTAL.engine } else { "curve" }.to_owned()
+    });
     let mut pairings: Vec<Pairing> = Vec::new();
     // `experimental`: NGP on `Profile::EXPERIMENTAL` (the `realistic` engine, the brush tyre at the model's tuning,
     // its aero, drive loss and force path) against our car on the same engine and the same calibrated brush.
-    if selected == "experimental" || selected == "all" {
+    if matches!(selected, "paired" | "experimental" | "all") {
         pairings.push(Pairing {
             label: "experimental",
             profile: crate::profile::Profile::EXPERIMENTAL,
@@ -831,7 +842,7 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
             engine: args.ct_engine.clone().unwrap_or_else(|| crate::profile::Profile::EXPERIMENTAL.engine.to_string()),
         });
     }
-    if selected == "both" || selected == "all" || selected == "plain" {
+    if matches!(selected, "paired" | "both" | "all" | "plain") {
         pairings.push(Pairing {
             label: "plain",
             profile: crate::profile::Profile::NGP,
@@ -1145,11 +1156,13 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
     }
 
     // The stage test (`--ct-tests stage`): closed-loop autopilot runs on RSF 504 and 345, appended to the
-    // same report (pairing `plain`: our car on the calibrated brush against bare NGP; no noise-floor runs
+    // same report using the pad pairings (no noise-floor runs
     // yet for stages, floor 0).
     let mut stage_rows: Vec<Row> = Vec::new();
     if stage_wanted {
-        stage_rows = run_stage_phase(args, data, &entries, tables, &engine, &out_dir);
+        for pairing in &pairings {
+            stage_rows.extend(run_stage_phase(args, data, &entries, tables, pairing, &out_dir));
+        }
         if world_note.is_empty() {
             world_note = format!(
                 "stages RSF {} ({} m from the start line): the physical car through StageWorld, NGP's car on the booted stage",
@@ -1252,19 +1265,11 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
     if stage_wanted {
         noise_note.push_str("; stage test: no perturbed runs yet, floor 0 (tolerance = band)");
     }
-    let pairings_note = format!(
-        "{} [stage: plain pairing, our tyre {}, our engine {}]",
-        pairings
-            .iter()
-            .map(|p| format!(
-                "{}: NGP profile {}, our tyre {}, our engine {}",
-                p.label, p.profile.name, p.tyre, p.engine
-            ))
-            .collect::<Vec<_>>()
-            .join("; "),
-        args.ct_tyre.as_deref().unwrap_or("brush-ngp"),
-        engine
-    );
+    let pairings_note = pairings
+        .iter()
+        .map(|p| format!("{}: NGP profile {}, our tyre {}, our engine {}", p.label, p.profile.name, p.tyre, p.engine))
+        .collect::<Vec<_>>()
+        .join("; ");
     let mut report = Report {
         rows,
         pairings_note,
