@@ -558,9 +558,27 @@ Peak absolute sideslip fell from 3.54/9.89/3.11° to 3.05/9.80/3.01°. Mean abso
 - Replaying each Lancer physical sample through the steady brush gives 640 N. Adding 450 N load gives
   779 N, setting slip to 15% gives 1713 N, both give 2071 N. These isolate immediate sensitivities.
   In the coupled car, raising pedal from 20 to 50% raises load 1457 → 2167 N but drops lateral force
-  1737 → 383 N as slip rises 6.6 → 77.6%. The cause of the excess wheel slowdown remains open.
+  1737 → 383 N as slip rises 6.6 → 77.6%. The torque replay below separates load from brake demand.
 - Zeroing hub offsets widens the Lancer and raises lateral force to 1113 N but changes yaw response
   from +6 to +15 deg/s at 1 s. The straight physical front track (~1469 mm) is closer than NGP's
   anchor spacing (1571 mm) to the [Group A listing](https://tech-racingcars.wikidot.com/mitsubishi-lancer-evo-ii)
   (1468 mm) and [JUWRA](https://www.juwra.com/mitsubishi_lancer_evo2.html) (1450 mm).
   Local plots and 49 trials at `~/rerbr-dev/corner-load-0.1.16/`.
+
+## Inside-front torque and load replay (0.1.16)
+
+- Same adjusted asphalt turns and 0.65–0.95 s window. Lancer physical / NGP / experimental in N·m per
+  inside front. Brake 991 / 792 / 867, drive before differential transfer +91 / −33 / +45, centre
+  +99 / −34 / +18, front +90 / +90 / +90. This leaves 711 / 769 / 714 braking against 625 / 748 / 687
+  road reaction. Net wheel torque −86 / −21 / −28. Moving 10% of front brake torque rearward on
+  physical cuts the brake by 100 N·m and centre assistance by 99 N·m, slip 45.6 → 45.9%.
+- Replay from brake onset with a copy of the physical tyre, integrating spin against the recorded brake
+  and driveline torques at physical contact velocities. Physical inputs recover spin within 0.00001 rad/s
+  through 1 s. Replacing only the load history with NGP / experimental gives Lancer slip 12.7 / 16.0%,
+  lateral force 2409 / 1939 N. Replacing only the torque history gives 62.5 / 40.0%, 478 / 742 N.
+  Fiesta slip 11.4% becomes 7.9 / 9.4% with those loads, 11.7 / 10.2% with those torques.
+- The load gap can explain the slowdown at the wheel. The chassis and driveline react in a full turn.
+  Shifting 450 N from outer to inner front in the Lancer tyre inputs alone from brake onset gives
+  30.4% slip, 1357 N lateral, +17.6 deg/s yaw change and 18.6° peak sideslip vs +6.0 deg/s and 6.0°.
+  Deceleration rises to 0.58 g. This artificial split tests sensitivity only. The actual load distribution
+  remains unverified. Local 25 car trials and 24 wheel replays at `~/rerbr-dev/corner-torque-0.1.16/`.
