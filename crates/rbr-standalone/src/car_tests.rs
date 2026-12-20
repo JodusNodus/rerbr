@@ -106,6 +106,31 @@ struct Pairing {
     engine: String,
 }
 
+/// Paired comparisons keep the physical build fixed and vary only the reference.
+/// Explicit single-profile and attribution runs retain their existing defaults.
+fn comparisons(args: &Args) -> Vec<Pairing> {
+    use crate::profile::Profile;
+    let selected = args.ct_pairing.as_deref().unwrap_or("paired");
+    let profiles: &[(&str, Profile)] = match selected {
+        "paired" => &[("experimental", Profile::EXPERIMENTAL), ("plain", Profile::NGP)],
+        "both" => &[("plain", Profile::NGP), ("brush", Profile::NGP_BRUSH)],
+        "all" => &[("experimental", Profile::EXPERIMENTAL), ("plain", Profile::NGP), ("brush", Profile::NGP_BRUSH)],
+        "plain" => &[("plain", Profile::NGP)],
+        "brush" => &[("brush", Profile::NGP_BRUSH)],
+        "experimental" => &[("experimental", Profile::EXPERIMENTAL)],
+        _ => unreachable!("validated --ct-pairing"),
+    };
+    profiles
+        .iter()
+        .map(|&(label, profile)| {
+            let engine =
+                if selected == "paired" || label == "experimental" { Profile::EXPERIMENTAL.engine } else { "curve" };
+            let tyre = if label == "brush" { "brush-ngp" } else { args.ct_tyre.as_deref().unwrap_or("brush-ngp") };
+            Pairing { label, profile, tyre: tyre.into(), engine: args.ct_engine.as_deref().unwrap_or(engine).into() }
+        })
+        .collect()
+}
+
 /// Every metric one car measured with one car physics (NGP's, ours, or a perturbed NGP run).
 #[derive(Clone, Default)]
 struct CarMetrics {
@@ -827,37 +852,7 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
     // variant, its pack wheels' surface file and the tyre kind its compound is calibrated on.
     let pad_surface = args.surface.unwrap_or("tarmac");
     let pad_tyre = args.tyre.unwrap_or_else(|| crate::boot::default_tyre(pad_surface));
-    let selected = args.ct_pairing.as_deref().unwrap_or("paired");
-    let engine = args.ct_engine.clone().unwrap_or_else(|| {
-        if selected == "paired" { crate::profile::Profile::EXPERIMENTAL.engine } else { "curve" }.to_owned()
-    });
-    let mut pairings: Vec<Pairing> = Vec::new();
-    // `experimental`: NGP on `Profile::EXPERIMENTAL` (the `realistic` engine, the brush tyre at the model's tuning,
-    // its aero, drive loss and force path) against our car on the same engine and the same calibrated brush.
-    if matches!(selected, "paired" | "experimental" | "all") {
-        pairings.push(Pairing {
-            label: "experimental",
-            profile: crate::profile::Profile::EXPERIMENTAL,
-            tyre: args.ct_tyre.clone().unwrap_or_else(|| "brush-ngp".to_string()),
-            engine: args.ct_engine.clone().unwrap_or_else(|| crate::profile::Profile::EXPERIMENTAL.engine.to_string()),
-        });
-    }
-    if matches!(selected, "paired" | "both" | "all" | "plain") {
-        pairings.push(Pairing {
-            label: "plain",
-            profile: crate::profile::Profile::NGP,
-            tyre: args.ct_tyre.clone().unwrap_or_else(|| "brush-ngp".to_string()),
-            engine: engine.clone(),
-        });
-    }
-    if selected == "both" || selected == "all" || selected == "brush" {
-        pairings.push(Pairing {
-            label: "brush",
-            profile: crate::profile::Profile::NGP_BRUSH,
-            tyre: "brush-ngp".to_string(),
-            engine: engine.clone(),
-        });
-    }
+    let pairings = comparisons(args);
     // The stage test (named in `--ct-tests`) only: the default all-tests run stays the pads (a stage run
     // is minutes per car); `--ct-tests stage` alone skips the pad loop below.
     let stage_wanted = want.contains("stage");
@@ -1709,6 +1704,26 @@ fn run_physical_set(
                     }
                 }
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod pairing_tests {
+    use super::*;
+    use crate::profile::Profile;
+
+    #[test]
+    fn both_references_use_the_same_physical_build_by_default() {
+        let mut args = Args::default();
+        for (engine, tyre) in [("realistic", "brush-ngp"), ("curve", "catalogue")] {
+            let pair = comparisons(&args);
+            assert_eq!(pair.len(), 2);
+            assert_eq!(pair[0].profile, Profile::EXPERIMENTAL);
+            assert_eq!(pair[1].profile, Profile::NGP);
+            assert!(pair.iter().all(|p| p.engine == engine && p.tyre == tyre));
+            args.ct_engine = Some("curve".into());
+            args.ct_tyre = Some("catalogue".into());
         }
     }
 }
