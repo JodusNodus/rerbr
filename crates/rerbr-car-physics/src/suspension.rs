@@ -10,7 +10,7 @@
 //! behind a stiff strap from the stop's length.
 
 use crate::kinematics::{Kinematics, Pose};
-use glam::{Mat3, Vec3};
+use glam::{DVec3, Mat3, Vec3};
 use rerbr_car_contract::{GroundHit, WorldQuery};
 
 /// The travel clamp margins beyond the stops, m of strut length.
@@ -264,22 +264,23 @@ pub(crate) fn path_ratio(normal: Vec3, j: Vec3, j_contact: Vec3, traction: Vec3)
 pub fn cast(
     corner: &Corner,
     r: &Mat3,
-    pos_cg: Vec3,
+    pos_cg: impl Into<DVec3>,
     cg_iso: Vec3,
     rack: f32,
     world: &dyn WorldQuery,
     loaded_radius: f32,
 ) -> Option<GroundHit> {
-    let world_of = |p: Vec3| pos_cg + *r * (p - cg_iso);
+    let pos_cg = pos_cg.into();
+    let arm = |p: Vec3| *r * (p - cg_iso);
     let up_world = *r * Vec3::Z;
     let (q_min, q_max) = (corner.travel_min(), corner.travel_max());
-    let (high, low) = (world_of(corner.kin.at(q_max, rack).centre), world_of(corner.kin.at(q_min, rack).centre));
+    let (high, low) = (arm(corner.kin.at(q_max, rack).centre), arm(corner.kin.at(q_min, rack).centre));
     let origin = high + up_world * 0.10;
     let len = 0.10 + (high - low).dot(up_world).max(0.0) + loaded_radius + 0.05;
     let down = (-up_world).to_array();
     let ray = |from: Vec3| {
         world
-            .ground(from.to_array(), down, len)
+            .ground((pos_cg + from.as_dvec3()).as_vec3().to_array(), down, len)
             .filter(|h| Vec3::from_array(h.normal).normalize().dot(up_world) >= MIN_GROUND_COS)
     };
     ray(origin).or_else(|| {
