@@ -4,7 +4,7 @@
 use egui::{Align, Color32, Frame, Id, Layout, Margin, RichText, Sense, Stroke, Ui, Vec2};
 
 use crate::kit;
-use crate::pages::{Page, Section};
+use crate::pages::{Choice, Page, Section};
 use crate::physics::PhysicsProfile;
 use crate::theme::*;
 use crate::Form;
@@ -146,10 +146,9 @@ impl Form {
             } else {
                 kit::status_dot(ui, ERROR, "First source not found");
             }
-            match self.drive_physics() {
-                PhysicsProfile::Ngp => {}
-                PhysicsProfile::Physical => kit::status_dot(ui, WARN, "ReRBR experimental physics"),
-                _ => kit::status_dot(ui, WARN, "Experimental physics"),
+            let physics = self.drive_physics();
+            if physics != PhysicsProfile::Ngp {
+                kit::status_dot(ui, WARN, physics.label());
             }
             match &readiness {
                 Some(issue) => {

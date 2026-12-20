@@ -66,9 +66,8 @@
 //! weather and the mud on the glass); the wiper key (I by default, in the Controls section) steps it while driving.
 //! The headlight key (L by default) switches the headlights and tail lights off and on: on from the start in the
 //! dark, off by day.
-//! The physics is NGP's (`rbr-standalone --ngp-physics`, from the install's `physics.rbz`; user decision: the game
-//! steps NGP physics only). The cars are
-//! those NGP drives (`catalog::ngp_offered`): the retail slots its archive has NGP cars in (`catalog::ngp_cars`), and
+//! NGP uses the install's `physics.rbz`. Physical drives pack and spec cars without the archive.
+//! The catalog includes spec cars, retail slots with NGP data (`catalog::ngp_cars`) and
 //! every pack car, raced from its pack in slot 5 as RSF installs it; the
 //! retail slot 5 is then left out (it is the RSF car last picked). The pack cars are the game folder's RSF cache
 //! (`rsfdata/cache/cars.json`, with their group) and the cars downloaded from gvrc.de's NGP car packs
@@ -242,8 +241,9 @@ physics.rbz, and their plugins and community content (rsfdata/, Maps/<id>-<name>
                             patch files)
   --viewer PATH             the viewer (default: next to the launcher)
   --standalone PATH         rbr-standalone (default: next to the launcher)
-  --physics NAME            drive ngp, experimental, experimental-engine, ngp-brush, ngp-path, experimental-path-full or ngp-path-full for this session, over the
-                            Settings page's experimental switch; never saved
+  --physics NAME            override the saved choice for this session with ngp or physical
+                            comparison profiles include experimental, experimental-engine, ngp-brush, ngp-path,
+                            experimental-path-full and ngp-path-full
   --list                    print the startable maps and cars, the unavailable maps and cars, and what the install lacks, and exit
   --command                 print the viewer command Start runs with the saved selection (RBR_DATA= and RBR_PATCH=,
                             the program, one argument a line), and exit
@@ -489,7 +489,7 @@ fn parse_args(mut args: impl Iterator<Item = String>, here: &Path, home: &Path) 
             "--physics" => {
                 let name = value.to_string_lossy();
                 let wrong = || {
-                    format!("--physics {name}: ngp, experimental, experimental-engine, ngp-brush, ngp-path, experimental-path-full or ngp-path-full")
+                    format!("--physics {name}: ngp, physical, experimental, experimental-engine, ngp-brush, ngp-path, experimental-path-full or ngp-path-full")
                 };
                 physics = Some(physics::PhysicsProfile::from_flag(&name).ok_or_else(wrong)?);
             }
@@ -791,10 +791,9 @@ impl Form {
         self.catalog.cars.get(self.car)
     }
 
-    /// The physics the drives run: the session's `--physics`, else the saved choice (the physical car's only
-    /// behind `RBR_PHYSICAL`).
+    /// The physics the drives run: the session's `--physics`, else the saved choice.
     fn drive_physics(&self) -> physics::PhysicsProfile {
-        self.session_physics.unwrap_or(self.physics).offered(physics::physical_enabled())
+        self.session_physics.unwrap_or(self.physics)
     }
 
     /// NGP's `physics.rbz`: the field's, else the first source's with NGP.

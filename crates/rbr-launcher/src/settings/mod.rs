@@ -601,7 +601,12 @@ impl Settings {
             ngp_physics: launcher.word("ngp_physics"),
             ngp_dll: launcher.get("ngp_dll"),
             head_gasket: launcher.number("head_gasket").filter(|v| *v >= 1),
-            physics: launcher.choice("physics"),
+            // The old panel wrote "experimental" even when it launched Physical. Migrate
+            // only the saved choice, never explicit session flags or recording identifiers.
+            physics: launcher.choice("physics").map(|profile| match profile {
+                PhysicsProfile::Experimental => PhysicsProfile::Physical,
+                other => other,
+            }),
             bindings: Bindings::parse(text),
             ffb: ffb::Options::parse(text),
             ffb_cars: ffb::CarSensitivity::parse(text),
@@ -864,7 +869,7 @@ mod tests {
             ngp_physics: Some("/games/rbr-ngp/physics.rbz".into()),
             ngp_dll: Some("/games/ngp/Plugins/NGP.dll".into()),
             head_gasket: Some(10),
-            physics: Some(PhysicsProfile::Experimental),
+            physics: Some(PhysicsProfile::Physical),
             bindings: Bindings { input_rate: 500, ..Default::default() },
             ffb: ffb::Options { rate: 500, ..Default::default() },
             ffb_cars: ffb::CarSensitivity {
@@ -910,6 +915,18 @@ mod tests {
         let restored = Settings::parse(&settings.to_text());
         assert_eq!(restored.stage_browser, settings.stage_browser);
         assert_eq!(restored.car_browser, settings.car_browser);
+    }
+
+    #[test]
+    fn old_experimental_choices_save_as_physical_and_leave_session_profiles_distinct() {
+        assert_eq!(Settings::default().physics.unwrap_or_default(), PhysicsProfile::Ngp);
+        for name in ["experimental", "experimental-brush", "experimental-path", "physical"] {
+            let settings = Settings::parse(&format!("[launcher]\nphysics = {name}\n"));
+            assert_eq!(settings.physics, Some(PhysicsProfile::Physical));
+            assert!(settings.to_text().lines().any(|line| line == "physics = physical"));
+        }
+        assert_eq!(PhysicsProfile::from_flag("experimental"), Some(PhysicsProfile::Experimental));
+        assert_ne!(PhysicsProfile::Physical.id().line(), PhysicsProfile::Experimental.id().line());
     }
 
     #[test]
@@ -1158,7 +1175,7 @@ mod tests {
                 "ngp_physics = /games/rbr-ngp/physics.rbz\n",
                 "ngp_dll = /games/ngp/Plugins/NGP.dll\n",
                 "head_gasket = 10\n",
-                "physics = experimental\n",
+                "physics = physical\n",
                 "render_scale = 75\n",
                 "anti_aliasing = off\n",
                 "wet_roads = low\n",
