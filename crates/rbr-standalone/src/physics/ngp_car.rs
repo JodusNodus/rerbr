@@ -219,9 +219,7 @@ impl CarPhysics for NgpCar {
         NgpRef::new(self.runner()).pose()
     }
 
-    /// The wheels: pose, spin and rim speed, normal load, first surface tag from the tyre scratch and its reads;
-    /// on the ground while it carries load. The slips stay 0: NGP's scratch holds slip velocities and phases, not the dimensionless
-    /// longitudinal/lateral slips the contract names, and no read gives those plainly.
+    /// Use the same wheel-frame forces and kinematic slips as the read-only adapter.
     fn wheels(&self) -> [WheelRead; 4] {
         NgpRef::new(self.runner()).wheels()
     }

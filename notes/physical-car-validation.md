@@ -582,3 +582,26 @@ Peak absolute sideslip fell from 3.54/9.89/3.11° to 3.05/9.80/3.01°. Mean abso
   30.4% slip, 1357 N lateral, +17.6 deg/s yaw change and 18.6° peak sideslip vs +6.0 deg/s and 6.0°.
   Deceleration rises to 0.58 g. This artificial split tests sensitivity only. The actual load distribution
   remains unverified. Local 25 car trials and 24 wheel replays at `~/rerbr-dev/corner-torque-0.1.16/`.
+
+## Roll and inside wheel load (0.1.16)
+
+- Same asphalt inputs, physical / NGP / experimental. Transfer D is half the outer minus inner normal
+  load per axle. Inside front = half the total normal load − D_front − D_rear − inside rear.
+  Lancer at 0.65–0.95 s, total transfer 4892 / 4251 / 4475 N, inside rear 0 / 62 / 0 N. The front
+  takes all further transfer once the inside rear lifts at fixed total load. Reversing the turn
+  changes inside-front load by <18 N across the Lancer and Fiesta. At 55% of each steering setting
+  the Lancer keeps all wheels loaded and front inside slip is 4.2 / 4.1 / 2.3% at differing lateral g.
+- Lancer front transfer 2911 / 2249 / 2443 N includes bar 465 / 586 / 529 N and in-plane force
+  projected through suspension travel +818 / −367 / +135 N. Physical front / rear roll centres from
+  intersecting the projected contact paths' normals on entry are 196 / 199 mm (hub paths 108 / 130).
+  Fiesta 226 / 154 mm (126 / 85). Removing the front bar changes late inside-front load by −110 N
+  on the Lancer and +322 N on the Fiesta. The controls change the motion too.
+- Lancer inside-front gap to experimental 442 N. Splitting the observed normal moment by transfer-weighted
+  track and reported CG height gives +344 N from track, +245 N from height and −126 N from lateral force,
+  −22 N other terms (rounded). The track comparison uses physical wheel centres and reference anchors.
+  These are accounting terms. Zero hub offsets and reduced spring support by projected static hub weight
+  together give 2279 N vs 1918 N stock but raise yaw change from 6 to 14 deg/s. Keep the pack geometry.
+- The [FIA N-5469 erratum](https://historicdb.fia.com/sites/default/files/car_attachment/1601050201/homologation_form_number_5469_group_n.pdf#page=17)
+  corrects maximum track 1450 / 1460 → 1468 / 1475 mm. This supports the physical dimensions above
+  as a plausibility check only, since the pack is Group A. Local plots, 48 runs including six repeats
+  and calculation details at `~/rerbr-dev/corner-roll-0.1.16/`.
