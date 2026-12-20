@@ -470,25 +470,30 @@ pub fn run_straight(
     Trace::new(samples)
 }
 
-// Both traces append wheel forces (N), aligning moments (N m) and dissipated brake work (J/step).
-// The port does not expose these channels. Leave missing observations empty.
-const WHEEL_COLUMNS: &str = "fx0,fx1,fx2,fx3,mz0,mz1,mz2,mz3,brake_j0,brake_j1,brake_j2,brake_j3";
+// Wheel forces (N), aligning moments (N m), dissipated brake work (J/step) and forward contact
+// speeds (m/s). Both cars expose forces and speeds. Only physical supplies moments and work.
+const WHEEL_COLUMNS: &str = "fx0,fx1,fx2,fx3,mz0,mz1,mz2,mz3,brake_j0,brake_j1,brake_j2,brake_j3,vx0,vx1,vx2,vx3";
 
 fn wheel_columns(
     w: &mut impl std::io::Write,
     wh: &[rerbr_car_contract::WheelRead; 4],
     work: Option<[f32; 4]>,
 ) -> std::io::Result<()> {
-    if let Some(work) = work {
-        for values in [wh.map(|x| x.longitudinal_force), wh.map(|x| x.aligning_moment), work] {
+    for values in [
+        Some(wh.map(|x| x.longitudinal_force)),
+        work.map(|_| wh.map(|x| x.aligning_moment)),
+        work,
+        Some(wh.map(|x| x.contact_forward_speed)),
+    ] {
+        if let Some(values) = values {
             for value in values {
                 write!(w, ",{value:.5}")?;
             }
+        } else {
+            write!(w, ",,,,")?;
         }
-        writeln!(w)
-    } else {
-        writeln!(w, ",,,,,,,,,,,,")
     }
+    writeln!(w)
 }
 
 /// Diagnostics: with `RERBR_CT_TRACE_DIR` set, each straight run writes one CSV there
@@ -819,16 +824,18 @@ mod tests {
         let mut wheels = Dummy::new().wheels();
         wheels[1].longitudinal_force = -30.;
         wheels[2].aligning_moment = 5.;
+        wheels[3].contact_forward_speed = 17.;
         for work in [None, Some([1., 2., 3., 4.])] {
             let mut row = vec![];
             wheel_columns(&mut row, &wheels, work).unwrap();
             let text = String::from_utf8(row).unwrap();
             let values: Vec<_> = text.trim_end().split(',').skip(1).collect();
             assert_eq!(values.len(), WHEEL_COLUMNS.split(',').count());
+            assert_eq!((values[1], values[15]), ("-30.00000", "17.00000"));
             if work.is_some() {
-                assert_eq!((values[1], values[6], values[11]), ("-30.00000", "5.00000", "4.00000"));
+                assert_eq!((values[6], values[11]), ("5.00000", "4.00000"));
             } else {
-                assert!(values.iter().all(|v| v.is_empty()));
+                assert!(values[4..12].iter().all(|v| v.is_empty()));
             }
         }
     }
