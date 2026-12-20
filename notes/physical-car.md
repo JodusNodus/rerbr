@@ -242,7 +242,7 @@ the same file (nothing is special-cased). The field's times are the pace model's
 `--physics physical --live` takes `--saves`/`--profile`, `--replay-out` and `--replay` (not the headless autopilot's
 saves, `--frames-out`, championships). The launcher's `keeps_records()` is gone: a physical
 drive writes `--save-replay`, `--saves`, `--best-ghost`/`--save-ghost` and logs its time as any physics, under
-`PhysicsId::current("physical")` (0.1.15 since the Golf gravel and tarmac setups, 0.1.14 since the ground seam correction, 0.1.13 since low-speed rolling heat follows the applied torque, 0.1.12 the hub, brake work and gravel changes, 0.1.11 the wheel spin reaction and brake wall frame fixes, 0.1.10 the coupled driveline and chassis integration changes below, 0.1.9 the wheel, driveline and collision fixes; 0.1.8 the road roughness removed (the car moves as at 0.1.6), 2026-12-19; 0.1.7 the road's roughness under the stage mesh; 0.1.6 the Golf's rally top mount, 2026-12-18; 0.1.5 the boot without NGP, the start at the stage's StartLocation, 2026-12-18; 0.1.4 the kinetic grip on hard surfaces; 0.1.3 the ground query's true tree bounds and edge rays and the wheel-load damage rules, 2026-12-18; 0.1.2 damage phases 2-3 and the prop manifold; its line `physical@0.1.0` holds records, times and ghosts, a replay runs only on
+`PhysicsId::current("physical")` (0.1.16 since gravel displacement and the implicit viscous differential, 0.1.15 since the Golf gravel and tarmac setups, 0.1.14 since the ground seam correction, 0.1.13 since low-speed rolling heat follows the applied torque, 0.1.12 the hub, brake work and gravel changes, 0.1.11 the wheel spin reaction and brake wall frame fixes, 0.1.10 the coupled driveline and chassis integration changes below, 0.1.9 the wheel, driveline and collision fixes; 0.1.8 the road roughness removed (the car moves as at 0.1.6), 2026-12-19; 0.1.7 the road's roughness under the stage mesh; 0.1.6 the Golf's rally top mount, 2026-12-18; 0.1.5 the boot without NGP, the start at the stage's StartLocation, 2026-12-18; 0.1.4 the kinetic grip on hard surfaces; 0.1.3 the ground query's true tree bounds and edge rays and the wheel-load damage rules, 2026-12-18; 0.1.2 damage phases 2-3 and the prop manifold; its line `physical@0.1.0` holds records, times and ghosts, a replay runs only on
 its exact version). The frame digest of a physical drive is `Physical::digest` (NGP's parked car never changes). A replay
 rebuilds the car from the header's `--car-pack` or `--car-spec` and from its own `.rrp.setup` copy of the drive's setup file
 (any kind of file: `keep_setup` copies bytes; the loader `race::setup_root` reads it), runs the drive's frames and compares
@@ -1578,7 +1578,8 @@ The clutch input is the game's action as for NGP: unbound it rests at 0 (up), an
   (`loose::eval`: gravel's shear law and berm by the gravel class's share at the soil depth, snow's levels by the snow
   share, the flat brush on other soils), on hard ground the brush; one carcass state across the change, weight 1 to
   standstill, as `rbr-tyre`'s hook. The contract already carried class, blend, wetness and soil depth (`GroundHit`,
-  `StageWorld`): no contract change. Not carried over from the hook: NGP's soil lateral force on top, the soil/hard
+  `StageWorld`): no contract change. Physical 0.1.15 adds lateral gravel displacement at the patch centre
+  (`wheel::gravel_drag`, 8 m/s cap, `notes/physical-car-validation.md`). Still omitted are snow displacement, the soil/hard
   friction blend by sink depth (the world gives the hard material's levels), temperatures.
 - Compound: the race's tyre kind (`boot::Race::tyre`, NGP's default for the surface: tarmac 0, gravel 4, snow 6), the
   brush compound and the loose tyre (`rbr_tyre::fit::loose`, `Tuning::MODEL`) from the same pack wheel
@@ -1978,7 +1979,10 @@ driveline term on either): Fiesta Rally2 (AWD) rolling 0.093 / 0.087, aero 0.413
 ## Fidelity round: transient handling (`physics/car-handling`)
 
 Traces: `RERBR_CT_TRACE_DIR` now also writes each pad run (`<n>-pad-<kind>.csv`: pose, sideslip, drive, controls, body
-yaw rate, per wheel load, rim speed, slips, lateral force, travel; NGP's slips and lateral force read 0).
+yaw rate, per wheel load, rim speed, kinematic slips, forces, travel and contact forward speed). NGP and experimental
+use the tyre's active flag to reject stale airborne samples. Spin, rim speed and longitudinal force are forward
+positive on both sides. Slips use contact velocity and rolling speed at tyre evaluation, before brush camber
+correction. Total aligning moment and disc work are unavailable on those two profiles (empty CSV fields).
 - Test error (fixed): each car's lift probe picked its own share of peak g, so the two cars ran different circles (Escort
   Mk II: NGP steady only at 0.6, ours at 0.9; the "snap" rows, dr1 18.7 vs 0.07, were 0.9 against 0.6 of the limit).
   Ours now probes from NGP's accepted share down, and NGP re-runs at ours where ours is lower (`probe_lift`).
@@ -2434,7 +2438,7 @@ control-unit maps; round trip and init trees bit-equal). Physical model, semi-im
 locks nothing; locked is rigid (the impulse that equalises its outputs' speeds that step); torque-biasing
 is a slipping clutch between its outputs of `max(preload, x/2 x |carrier torque|)` (a bias ratio
 `(1+x)/(1-x)`, x its power or coast share; NGP floors the transfer at the preload); viscous couples in
-proportion to its speed difference (coefficient `lock_power x peak torque x` a documented default in
+proportion to its end-of-step speed difference above the preload, solved with the brakes and clutch (coefficient `lock_power x peak torque x` a documented default in
 `defaults.rs`, the core has no viscous key); mapped locks up to its preload torque (`*DiffMaxTorque`) times
 the largest of its throttle, brake and speed map values. Every coupling passes torque from the faster
 output to the slower, never past equal that step (`driveline`'s unit test). Left-foot centre maps stay in

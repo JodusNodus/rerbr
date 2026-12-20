@@ -70,6 +70,14 @@ impl<'a> NgpRef<'a> {
     }
 }
 
+/// Kinematic slips in the contract's wheel frame. NGP's tyre::slip uses Vs = Rω + Vrolling.
+/// Recover the rolling speed at that same instant. The post-step rim read uses the hub height
+/// and a later spin, which gives a spurious slip even on a freely rolling wheel.
+fn contact_slips(side: f32, velocity: [f32; 3], slip: f32) -> (f32, f32) {
+    let speed = (slip - velocity[1]).abs().max(rerbr_tyre_model::brush::V_MIN as f32);
+    (side * slip / speed, side * velocity[0] / speed)
+}
+
 impl CarPhysics for NgpRef<'_> {
     fn step(&mut self, _dt: f32, _control: &CarControl, _world: &mut dyn WorldQuery) {
         panic!("NgpRef::step: read-only (the owner steps NGP's car)")
@@ -83,12 +91,9 @@ impl CarPhysics for NgpRef<'_> {
         rbr_physics::step::read::car_pose(self.runner)
     }
 
-    /// The wheels: pose, spin and rim speed, normal load, first surface tag from the tyre scratch and its reads;
-    /// on the ground while it carries load. The slips stay 0: NGP's scratch holds slip velocities and phases, not the dimensionless
-    /// longitudinal/lateral slips the contract names, and no read gives those plainly. The lateral force, aligning
-    /// moment and contact forward speed stay 0 too: the scratch's `lateral_force`, `pneumatic_trail` and
-    /// `contact_velocity` are NGP's, in signs the contract's are not proved against (the force feedback from them is
-    /// `rbr_ffb::tyre_ffb::torque`'s, over the image).
+    /// The tyre scratch gives wheel-frame forces and contact velocity. Slips here are kinematic,
+    /// before the brush's camber correction. The total aligning moment stays unavailable because
+    /// pneumatic trail alone omits the offset and hold torques.
     fn wheels(&self) -> [WheelRead; 4] {
         let runner = self.runner;
         let poses = rbr_physics::step::read::wheel_poses(runner);
@@ -97,20 +102,35 @@ impl CarPhysics for NgpRef<'_> {
         let spins = rbr_physics::step::read::wheel_spins(runner);
         let tags = rbr_physics::step::read::wheel_surface_tags(runner);
         std::array::from_fn(|k| {
-            let load = if tags[k].is_some() { scratches[k].normal_force } else { 0.0 };
+            // The missed ground probe calls tyre::state::set_active(0), leaving the old force,
+            // material tag and even scratch.in_contact intact. sig::FLAG mirrors the active
+            // state on that path as well as both exits of tyre::step.
+            let scratch = &scratches[k];
+            let surface = tags[k].filter(|_| scratch.signal[rbr_physics::tyre::layout::sig::FLAG] != 0);
+            let load = if surface.is_some() { scratch.normal_force } else { 0.0 };
+            // The spin axis points outboard. tyre::contact_frame builds lateral along its
+            // projection and rolling as normal × axle, backwards at a left wheel. solve_forces
+            // stores components on those same axes. A lost contact can leave stale scratch values.
+            let side = if k % 2 == 0 { 1.0 } else { -1.0 };
+            let contact = |value: f32| if load > 0.0 { side * value } else { 0.0 };
+            let (sx, sy) = if load > 0.0 {
+                contact_slips(side, scratch.contact_velocity, scratch.long_slip_velocity)
+            } else {
+                (0.0, 0.0)
+            };
             WheelRead {
                 pose: poses[k],
-                spin: spins[k],
-                rim_speed: rim_speeds[k],
+                spin: side * spins[k],
+                rim_speed: side * rim_speeds[k],
                 load,
-                longitudinal_slip: 0.0,
-                lateral_slip: 0.0,
-                surface: tags[k],
+                longitudinal_slip: sx,
+                lateral_slip: sy,
+                surface,
                 on_ground: load > 0.0,
-                lateral_force: 0.0,
-                longitudinal_force: 0.0,
+                lateral_force: contact(scratch.lateral_force),
+                longitudinal_force: contact(-scratch.longitudinal_force),
                 aligning_moment: 0.0,
-                contact_forward_speed: 0.0,
+                contact_forward_speed: contact(-scratch.contact_velocity[1]),
             }
         })
     }
@@ -199,9 +219,7 @@ impl CarPhysics for NgpCar {
         NgpRef::new(self.runner()).pose()
     }
 
-    /// The wheels: pose, spin and rim speed, normal load, first surface tag from the tyre scratch and its reads;
-    /// on the ground while it carries load. The slips stay 0: NGP's scratch holds slip velocities and phases, not the dimensionless
-    /// longitudinal/lateral slips the contract names, and no read gives those plainly.
+    /// Use the same wheel-frame forces and kinematic slips as the read-only adapter.
     fn wheels(&self) -> [WheelRead; 4] {
         NgpRef::new(self.runner()).wheels()
     }
@@ -236,5 +254,22 @@ impl CarPhysics for NgpCar {
 
     fn displace(&mut self, shift: [f32; 3], turn: [f32; 3]) {
         panic!("NgpCar::displace: NGP's car takes its contacts from the world's own solver ({shift:?} {turn:?})")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::contact_slips;
+
+    #[test]
+    fn both_sides_report_the_same_braking_and_cornering_slips() {
+        for side in [1.0, -1.0] {
+            // Moving forward at 20 m/s and sliding right at 2 m/s.
+            let v = [-2.0 * side, -20.0 * side, 0.0];
+            assert_eq!(contact_slips(side, v, -4.0 * side), (-0.25, -0.125));
+            assert_eq!(contact_slips(side, v, 0.0), (0.0, -0.1));
+            assert_eq!(contact_slips(side, v, -20.0 * side), (-40.0, -4.0));
+            assert_eq!(contact_slips(side, v, 5.0 * side), (0.2, -0.08));
+        }
     }
 }

@@ -451,8 +451,8 @@ pub fn default_compound() -> BrushCompound {
 /// gravel class's share of the blend at the soil's depth, snow's levels by the snow class's share, the flat
 /// brush on the other soils, at every speed down to standstill (the berm fades there by itself). The carcass
 /// deflections are one state across the change between soil and hard ground. Without a loose calibration the
-/// hard-surface brush runs on soil too, at the world's friction there. Left out against the hook: NGP's soil
-/// lateral force on top (NGP's soil model, not the tyre's), the soil/hard friction blend by sink depth (the
+/// hard-surface brush runs on soil too, at the world's friction there. Gravel also displaces soil sideways
+/// (see [`gravel_drag`]). Left out against the hook: snow displacement, the soil/hard friction blend by sink depth (the
 /// world gives the hard material's levels), and temperatures (the calibration point's, factor 1).
 #[derive(Clone, Debug)]
 pub struct Brush {
@@ -567,6 +567,27 @@ impl Brush {
         }
         self.reset();
     }
+}
+
+/// Side force from sweeping gravel out of the rut. Mass flow is density times submerged side area times
+/// transverse speed. Hold the force above 8 m/s to avoid ever-increasing grip in a slide. This is a
+/// calibration from the ramp and slide comparison in notes/physical-car-validation.md. Use actual motion,
+/// excluding camber thrust. This force acts at the patch centre, outside the rubber shear budget,
+/// with neither pneumatic trail nor tread friction heat.
+///
+/// Material 17 density and the firm end of the gravel compliance range (notes/tyre-model.md, Loose surfaces).
+/// Approximate sink as compliance times mean patch pressure up to the layer depth. Multiplying by length
+/// first keeps the area bounded by load even as the tyre lifts. The world supplies depth, not compaction.
+fn gravel_drag(load: f64, length: f64, width: f64, depth: f64, lateral: f64) -> f64 {
+    const DENSITY: f64 = 1300.0; // kg/m³
+    const COMPLIANCE: f64 = 1.5e-7; // m/Pa
+    if width <= 0.0 {
+        return 0.0;
+    }
+    let area = (length * depth).min(COMPLIANCE * load / width);
+    const MAX_SPEED: f64 = 8.0; // m/s
+    let speed = lateral.clamp(-MAX_SPEED, MAX_SPEED);
+    -DENSITY * area * speed.abs() * speed
 }
 
 impl Tyre for Brush {
@@ -733,10 +754,21 @@ impl Tyre for Brush {
             surf_static,
             surf_kinetic,
         };
+        let mut soil_left = 0.0;
         let steady = match &self.loose {
             Some(l) if soil => {
                 let s = &x.surface;
                 let gravel = loose::class_share(s.class, s.blend, loose::GRAVEL_CLASS);
+                if gravel > 0.0 {
+                    soil_left = gravel
+                        * gravel_drag(
+                            fz,
+                            2.0 * e.half_length,
+                            f64::from(x.width),
+                            f64::from(s.soil_depth),
+                            f64::from(x.v_left),
+                        );
+                }
                 let snow = loose::class_share(s.class, s.blend, loose::SNOW_CLASS);
                 // The loose tyre's own calibration point (NGP's levels on a unit surface at its temperature).
                 let e = EvalInput { bulk_temp: l.cal.t_cal, ..e };
@@ -810,7 +842,7 @@ impl Tyre for Brush {
         }
         Force {
             forward,
-            left,
+            left: left + soil_left as f32,
             rolling_moment,
             moment_up: (-steady.trail * f64::from(left)) as f32,
             long_slip: steady.sx as f32,
@@ -1118,6 +1150,19 @@ mod tests {
     }
 
     #[test]
+    fn displaced_gravel_opposes_motion_and_is_limited_by_depth_load_and_speed() {
+        let drag = |load, depth, speed| gravel_drag(load, 0.14, 0.20, depth, speed);
+        // 9 mm layer, 14 cm patch, 5 m/s sideways, 1300 kg/m³.
+        assert!((drag(4000.0, 0.009, 5.0) + 40.95).abs() < 1e-9);
+        assert_eq!(drag(4000.0, 0.009, -5.0), -drag(4000.0, 0.009, 5.0));
+        assert_eq!(drag(4000.0, 0.009, 0.0), 0.0);
+        assert_eq!(drag(4000.0, 0.0, 5.0), 0.0);
+        assert_eq!(drag(0.0, 0.009, 5.0), 0.0);
+        assert_eq!(drag(4000.0, 0.009, 20.0), drag(4000.0, 0.009, 8.0));
+        assert_eq!(drag(400.0, 0.009, 5.0), drag(400.0, 0.03, 5.0));
+    }
+
+    #[test]
     fn a_tyre_with_a_loose_calibration_runs_loose_v1_on_soil_and_the_brush_on_hard_ground() {
         let loose = crate::loose::tests::loose();
         let mut both = Brush::with_loose(default_compound(), loose.clone());
@@ -1146,7 +1191,8 @@ mod tests {
             surf_kinetic: 0.9,
         };
         let want = loose::physical(&e, &loose, 1.0, 0.0, 0.015);
-        assert!((f64::from(got.left) / want.fy - 1.0).abs() < 1e-3, "{got:?} {want:?}");
+        let drag = gravel_drag(4000.0, 0.14, f64::from(x.width), 0.015, f64::from(x.v_left));
+        assert!(((f64::from(got.left) - drag) / want.fy - 1.0).abs() < 1e-3, "{got:?} {want:?}");
         // Without a loose calibration the brush runs on soil, at another force.
         assert!((f64::from(got.left) / f64::from(settle(&mut brush, &x, 600).left) - 1.0).abs() > 0.02);
         // Locked on gravel the berm brakes harder than the free rolling peak (its level times the load).

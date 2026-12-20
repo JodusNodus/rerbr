@@ -469,6 +469,50 @@ pad-tarmac ramp 100 km/h, physical torque before the curve, road / rally mount: 
 -0.33 / +0.07, negative share (g > 0.3) 72.5 / 0 %. Other caster values (same pad): 3.0 deg 54, -0.06, 54 %; 5.0 deg 66,
 +0.20, 0 %. Handling set: see `notes/physical-car.md` "Force feedback against the reference".
 
+## Corner braking and gravel grip (0.1.14, 2026-12-20)
+
+Flat pad, 720 Hz, 80 km/h, medians in **physical / NGP / experimental** order. Physical uses catalogue tyres.
+Local measurements and probe at `~/rerbr-dev/corner-grip-0.1.14/` (base `dc505f7b0`).
+
+- Asphalt, C2 S1600, Fiesta Rally2 and Lancer Evo II, fixed steering per car at experimental's accepted brake-turn setting,
+  40% pedal. At 1 s yaw rate rises 8 / 2 / 24 deg/s but velocity heading rate rises 4 / 6 / 1 deg/s. Peak sideslip
+  through 2.4 s is 8 / 5 / 63 deg, or 8 / 5 / 15 deg with the pedal tapered to zero from 0.2 to 1 s.
+- Adjusting steering and pedal per model gives 0.96 / 0.96 / 0.98 g entry and 0.55 / 0.55 / 0.54 g mean deceleration
+  over 1 s. Yaw rate rises 17 / 5 / 25 deg/s, path heading rate 7 / 7 / 6 deg/s. Exclude the 911 SC RS from both
+  comparisons (NGP spun before the common cue and the adjusted entries still differ by 0.13 g).
+- Adjusted runs, NGP with brush alone gives +24 deg/s yaw, experimental with stock tyres +7, physical with pack
+  brush +20. No loaded wheel locked in the first second in the three main profiles (load >50 N, rim speed <0.1 m/s).
+  Lancer inside front at 0.65–0.95 s carries 1.92 / 2.60 / 2.36 kN with 0.64 / 2.47 / 2.10 kN lateral force.
+- España 2019 SS7–17, 136 overlapping 2 s windows at 50–95 km/h, 0.6–1.1 g path lateral and 0.4–0.75 g deceleration.
+  GPS/accelerometer sideslip estimate p10/50/90 is −13/2/15 deg. Same estimator on adjusted runs gives medians
+  10 / 5 / 14 deg. Driver corrections and estimator scatter preclude a fixed-steering target.
+- Gravel ramp, all four cars, peak 250 ms path-normal g at 21.5–23 m/s and |sideslip| <20 deg. Material 17 (9 mm)
+  0.842 / 0.837 / 0.863, 9 (17.5 mm) 0.820 / 0.863 / 0.862, 33 (30 mm) 0.779 / 0.844 / 0.823.
+  Removing just experimental's lateral soil term gives 0.831, 0.810 and 0.759 g respectively.
+- Handbrake for 0.44 s then straighten with clutch down, C2 and Fiesta from 80 and 100 km/h. At 30–45 deg sideslip
+  after release, horizontal acceleration across the body is 0.943 / 0.849 / 0.952 g on 17 and 0.884 / 0.867 / 0.926 g
+  on 33. Speed in the band differs. The ramp deficit does not extend uniformly to sideways slides.
+
+## Corner braking controls and gravel displacement (0.1.16, 2026-12-20)
+
+Same pad, inputs and cars as above. Local controls, traces and report at `~/rerbr-dev/corner-grip-followup/`.
+
+- `brake-turn.csv` now appends `dpath_deg_s` and `ref_dpath_deg_s`, the change in velocity heading rate from the
+  last 0.5 s of entry to 0.95–1.05 s. Subtract from yaw rate change for sideslip rate change. Blank near rest.
+- Fiesta, adjusted asphalt input, locked centre. Shifting brake bias ±3 percentage points at fixed total changes
+  peak sideslip by ≤0.12 deg. Opening the centre separates mean axle rim speeds by 0.88 m/s at 0.65–0.95 s
+  and cuts peak sideslip from 28.7 to 2.7 deg. Opening the front instead raises it to 80.9 deg (entry +0.045 g).
+- Lancer, same window, inside rear unloaded. Opening the viscous centre drops inside front rim speed from
+  9.48 to 5.49 m/s and lateral force from 640 to 409 N. Moving half the front bar rate rearward gives 551 N.
+  These controls also change the entry state. Keep the pack settings.
+- Physical gravel side force opposes true lateral motion, magnitude ρ min(length × depth, compliance × load / width)
+  × min(|v|, 8 m/s)² times gravel share. Assume material 17 density 1300 kg/m³ and firm compliance 1.5e−7 m/Pa.
+  The patch supplies length at load. No extra trail, spin torque or tread heat.
+- Four-car ramp medians on materials 17 / 9 / 33 are now 0.855 / 0.856 / 0.832 g. On 33, caps of 6 / 8 / 10 m/s
+  give peaks 0.807 / 0.832 / 0.848 g and C2/Fiesta 30–45 deg slide levels 0.918 / 0.944 / 0.976 g. Choose 8
+  to recover peak grip while limiting slide resistance. The C2 still peaks low on 33 (0.785 vs 0.848 NGP,
+  0.839 experimental). The cap is a calibration, with no measured stage-specific sink or compaction.
+
 ## Physical 0.1.15 Golf setups
 
 Built-in Golf, 720 Hz, catalogue tyres, realistic engine, dry pads (`--ct-spec`, `--ct-world flat`, `--ct-tests
@@ -490,3 +534,74 @@ Autopilot at `--plan 6,5`, first 72000 steps per stage, one pass each. On gravel
 Peak absolute sideslip fell from 3.54/9.89/3.11° to 3.05/9.80/3.01°. Mean absolute steering torque at
 0.3–0.6 lateral g rose 6/7/5% (100-sample moving averages of g and torque). On tarmac 179/504 it rose
 5/4%, peak sideslip 4.43/2.93° to 4.09/2.94°. These are short sections, with no established stage time gain.
+
+## Viscous differential under braking (0.1.16)
+
+- A sliding viscous differential transfers the preload impulse plus C Δt times the final speed difference.
+  Using the opening difference let a stiff coupling lock, lose all shear the next step and repeat.
+  `driveline/state/solve.rs` tests the implicit solution at 7 ms and 360/720/1440 Hz, including a held axle brake.
+- Adjusted asphalt inputs above, 0.65–0.95 s after brake onset. Lancer Evo II (estimated C 337.5 N·m·s/rad),
+  7 ms, mean absolute step change in centre torque 381 → 0.74 N·m. Transfer to the front averages 197.0 N·m
+  vs 197.9 at 720 Hz. Fiesta Rally2 (locked) traces identical before and after at all four steps.
+- Yaw rate change at 1 s, 720 Hz, physical / NGP / experimental in deg/s. Lancer 6.0 / 5.2 / 24.5,
+  Fiesta 21.1 / 14.5 / 25.1. The coarse-step oscillation does not explain the high-rate yaw gap.
+  Local traces and plots at `~/rerbr-dev/centre-diff-0.1.16/`.
+
+## Inside-front force under braking (0.1.16)
+
+- Dry asphalt, 720 Hz, left turn at 80 km/h, fixed steering after entry at 0.96–0.98 g, pedal adjusted
+  for 0.54–0.56 g mean deceleration over the first second. Means 0.65–0.95 s after brake onset below,
+  physical / NGP / experimental. Braking slip is 1 − rolling speed / contact forward speed.
+- Lancer Evo II front axle load 9.66 / 9.69 / 9.61 kN, inside front 1.92 / 2.60 / 2.36 kN
+  (already 1.50 / 2.02 / 1.88 before braking). Inside-front slip 45.6 / 13.7 / 16.8%, lateral force
+  640 / 2466 / 2101 N. Fiesta Rally2 slip 11.4 / 7.2 / 7.2%, lateral force 2233 / 3455 / 2909 N.
+- Replaying each Lancer physical sample through the steady brush gives 640 N. Adding 450 N load gives
+  779 N, setting slip to 15% gives 1713 N, both give 2071 N. These isolate immediate sensitivities.
+  In the coupled car, raising pedal from 20 to 50% raises load 1457 → 2167 N but drops lateral force
+  1737 → 383 N as slip rises 6.6 → 77.6%. The torque replay below separates load from brake demand.
+- Zeroing hub offsets widens the Lancer and raises lateral force to 1113 N but changes yaw response
+  from +6 to +15 deg/s at 1 s. The straight physical front track (~1469 mm) is closer than NGP's
+  anchor spacing (1571 mm) to the [Group A listing](https://tech-racingcars.wikidot.com/mitsubishi-lancer-evo-ii)
+  (1468 mm) and [JUWRA](https://www.juwra.com/mitsubishi_lancer_evo2.html) (1450 mm).
+  Local plots and 49 trials at `~/rerbr-dev/corner-load-0.1.16/`.
+
+## Inside-front torque and load replay (0.1.16)
+
+- Same adjusted asphalt turns and 0.65–0.95 s window. Lancer physical / NGP / experimental in N·m per
+  inside front. Brake 991 / 792 / 867, drive before differential transfer +91 / −33 / +45, centre
+  +99 / −34 / +18, front +90 / +90 / +90. This leaves 711 / 769 / 714 braking against 625 / 748 / 687
+  road reaction. Net wheel torque −86 / −21 / −28. Moving 10% of front brake torque rearward on
+  physical cuts the brake by 100 N·m and centre assistance by 99 N·m, slip 45.6 → 45.9%.
+- Replay from brake onset with a copy of the physical tyre, integrating spin against the recorded brake
+  and driveline torques at physical contact velocities. Physical inputs recover spin within 0.00001 rad/s
+  through 1 s. Replacing only the load history with NGP / experimental gives Lancer slip 12.7 / 16.0%,
+  lateral force 2409 / 1939 N. Replacing only the torque history gives 62.5 / 40.0%, 478 / 742 N.
+  Fiesta slip 11.4% becomes 7.9 / 9.4% with those loads, 11.7 / 10.2% with those torques.
+- The load gap can explain the slowdown at the wheel. The chassis and driveline react in a full turn.
+  Shifting 450 N from outer to inner front in the Lancer tyre inputs alone from brake onset gives
+  30.4% slip, 1357 N lateral, +17.6 deg/s yaw change and 18.6° peak sideslip vs +6.0 deg/s and 6.0°.
+  Deceleration rises to 0.58 g. This artificial split tests sensitivity only. The actual load distribution
+  remains unverified. Local 25 car trials and 24 wheel replays at `~/rerbr-dev/corner-torque-0.1.16/`.
+
+## Roll and inside wheel load (0.1.16)
+
+- Same asphalt inputs, physical / NGP / experimental. Transfer D is half the outer minus inner normal
+  load per axle. Inside front = half the total normal load − D_front − D_rear − inside rear.
+  Lancer at 0.65–0.95 s, total transfer 4892 / 4251 / 4475 N, inside rear 0 / 62 / 0 N. The front
+  takes all further transfer once the inside rear lifts at fixed total load. Reversing the turn
+  changes inside-front load by <18 N across the Lancer and Fiesta. At 55% of each steering setting
+  the Lancer keeps all wheels loaded and front inside slip is 4.2 / 4.1 / 2.3% at differing lateral g.
+- Lancer front transfer 2911 / 2249 / 2443 N includes bar 465 / 586 / 529 N and in-plane force
+  projected through suspension travel +818 / −367 / +135 N. Physical front / rear roll centres from
+  intersecting the projected contact paths' normals on entry are 196 / 199 mm (hub paths 108 / 130).
+  Fiesta 226 / 154 mm (126 / 85). Removing the front bar changes late inside-front load by −110 N
+  on the Lancer and +322 N on the Fiesta. The controls change the motion too.
+- Lancer inside-front gap to experimental 442 N. Splitting the observed normal moment by transfer-weighted
+  track and reported CG height gives +344 N from track, +245 N from height and −126 N from lateral force,
+  −22 N other terms (rounded). The track comparison uses physical wheel centres and reference anchors.
+  These are accounting terms. Zero hub offsets and reduced spring support by projected static hub weight
+  together give 2279 N vs 1918 N stock but raise yaw change from 6 to 14 deg/s. Keep the pack geometry.
+- The [FIA N-5469 erratum](https://historicdb.fia.com/sites/default/files/car_attachment/1601050201/homologation_form_number_5469_group_n.pdf#page=17)
+  corrects maximum track 1450 / 1460 → 1468 / 1475 mm. This supports the physical dimensions above
+  as a plausibility check only, since the pack is Group A. Local plots, 48 runs including six repeats
+  and calculation details at `~/rerbr-dev/corner-roll-0.1.16/`.

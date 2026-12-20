@@ -82,14 +82,14 @@ impl BuiltDiff {
     }
 
     /// The part of the torque limit independent of the trial shaft impulse, and
-    /// the factors multiplying that impulse on power and coast. Only the viscous
-    /// rate uses the opening speed difference. Locking uses the solved speeds.
-    pub(super) fn coupling(&self, delta: f32, throttle: f32, brake: f32, speed: f32, dt: f32) -> Coupling {
+    /// the factors multiplying that impulse on power and coast. Viscous shear
+    /// uses the speed difference at the end of the same solve as the brakes.
+    pub(super) fn coupling(&self, throttle: f32, brake: f32, speed: f32, dt: f32) -> Coupling {
         let (floor, power, coast) = match self.kind {
             DiffKind::Open => return Coupling::default(),
             DiffKind::Locked => (f32::INFINITY, 0.0, 0.0),
             DiffKind::TorqueBiasing => (self.preload, self.lock_power * 0.5, self.lock_coast * 0.5),
-            DiffKind::Viscous => (self.viscous_coeff * delta.abs() + self.preload, 0.0, 0.0),
+            DiffKind::Viscous => (self.preload, 0.0, 0.0),
             DiffKind::Mapped => {
                 let fraction = self.mapped_fraction(throttle, brake, speed);
                 if self.scale_torque > 0.0 {
@@ -99,7 +99,8 @@ impl BuiltDiff {
                 }
             }
         };
-        Coupling { floor: f64::from(floor) * f64::from(dt), power: power.into(), coast: coast.into() }
+        let viscous = if self.kind == DiffKind::Viscous { f64::from(self.viscous_coeff) * f64::from(dt) } else { 0.0 };
+        Coupling { floor: f64::from(floor) * f64::from(dt), power: power.into(), coast: coast.into(), viscous }
     }
 }
 
@@ -108,10 +109,28 @@ pub(super) struct Coupling {
     floor: f64,
     power: f64,
     coast: f64,
+    viscous: f64,
 }
 
 impl Coupling {
+    /// Required slip for an impulse j. A friction lock sticks up to its limit.
+    /// A viscous coupling can also carry j beyond preload at Δω = (j − preload) / (C dt).
+    pub(super) fn slip(self, j: f64) -> f64 {
+        if self.viscous > 0.0 {
+            (j - j.clamp(-self.floor, self.floor)) / self.viscous
+        } else {
+            0.0
+        }
+    }
+
+    pub(super) fn is_viscous(self) -> bool {
+        self.viscous > 0.0
+    }
+
     pub(super) fn limit(self, input: f64) -> f64 {
+        if self.is_viscous() {
+            return f64::INFINITY;
+        }
         let fraction = if input >= 0.0 { self.power } else { self.coast };
         self.floor.max(fraction * input.abs())
     }
