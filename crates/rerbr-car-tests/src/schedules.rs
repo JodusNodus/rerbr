@@ -26,10 +26,23 @@ pub fn pedal(x: f32) -> f32 {
     (x.clamp(0.0, 1.0) * 255.0).round() / 255.0
 }
 
-fn sample(car: &dyn CarPhysics, world_t: f64, since: Option<f64>, control: CarControl) -> RawSample {
+// NGP already reports the CG. A spec car may put its origin at the rear axle, where yaw
+// alone produces lateral velocity. Use the same point for the driver, trace and distance.
+fn cg_pose(car: &dyn CarPhysics) -> rerbr_car_contract::CarPose {
     let pose = car.pose();
+    let body = car.body();
+    if body.cg == [0.; 3] {
+        pose
+    } else {
+        pose.at_point(body.cg, body.angular_velocity)
+    }
+}
+
+fn sample(car: &dyn CarPhysics, world_t: f64, since: Option<f64>, control: CarControl) -> RawSample {
+    let pose = cg_pose(car);
     let drive = car.drive();
     let wheels = car.wheels();
+    let cg = car.body().cg;
     RawSample {
         t: world_t,
         since,
@@ -40,8 +53,11 @@ fn sample(car: &dyn CarPhysics, world_t: f64, since: Option<f64>, control: CarCo
         rim: wheels.map(|w| w.rim_speed.abs()),
         load: wheels.map(|w| w.load),
         travel: wheels.map(|w| w.pose.strut_travel),
-        wheel_centre: wheels.map(|w| w.pose.centre()),
-        cg: car.body().cg,
+        wheel_centre: wheels.map(|w| {
+            let centre = w.pose.centre();
+            std::array::from_fn(|i| centre[i] - cg[i])
+        }),
+        cg: [0.; 3],
     }
     // `gear`/`engine` above are read after the step; the controller read them before it.
 }
@@ -62,14 +78,14 @@ pub fn run_pad(car: &mut dyn CarPhysics, world: &mut dyn WorldQuery, dt: f32, ma
     let per = per_of(dt);
     let mut pad = Pad::new(man);
     let mut dump = pad_dump_file(man);
-    let start_pos = car.pose().position;
+    let start_pos = cg_pose(car).position;
     let mut samples = Vec::new();
     let mut t = 0.0f64;
     let mut spun_for = 0.0f64;
     let max_steps = (600.0 / f64::from(dt)) as usize;
     for step in (100_000u32..).take(max_steps) {
         let drive = car.drive();
-        let sense = PadSense { pose: car.pose(), gear: drive.gear, engine: drive.engine_speed };
+        let sense = PadSense { pose: cg_pose(car), gear: drive.gear, engine: drive.engine_speed };
         let limit = if drive.rev_limit > 0.0 { drive.rev_limit } else { f32::INFINITY };
         let mut c: PadControl = pad.control(step, per, limit, &sense);
         if perturb != 0.0 && pad.since().is_some_and(|s| s < 0.1) {
@@ -208,7 +224,7 @@ const EDGE: f32 = 1400.0;
 /// The driven wheels' worst drive slip for the launch guard, over the contract: the most-slipping
 /// wheel's `(rim - v) / max(rim, 2 m/s)`. (All wheels: an un-driven wheel free-turns near v.)
 fn drive_slip(car: &dyn CarPhysics) -> f32 {
-    let v = car.pose().speed();
+    let v = cg_pose(car).speed();
     car.wheels().iter().map(|w| (w.rim_speed.abs() - v).max(0.0) / w.rim_speed.abs().max(2.0)).fold(0.0f32, f32::max)
 }
 
@@ -236,7 +252,7 @@ impl Straight {
     /// The heading hold's payload steering (positive right): the start heading against the nose's
     /// drift and the yaw rate, as `support::hold_straight` (slice 2) does for the physical car.
     fn hold_steer(&mut self, car: &dyn CarPhysics) -> f32 {
-        let pose = car.pose();
+        let pose = cg_pose(car);
         let f = pose.forward();
         let yaw = f[1].atan2(f[0]);
         let start = *self.start_yaw.get_or_insert(yaw);
@@ -246,7 +262,7 @@ impl Straight {
 
     /// Whether the run is done (checked before the step, from the current reads).
     fn done(&mut self, car: &dyn CarPhysics, t: f64) -> bool {
-        let pose = car.pose();
+        let pose = cg_pose(car);
         let speed = f64::from(pose.speed());
         if speed > 0.5 && self.motion_at.is_none() {
             self.motion_at = Some(t);
@@ -306,10 +322,10 @@ impl Straight {
             self.launch_elapsed += f64::from(dt);
         }
         if self.start_yaw.is_none() {
-            self.start_pos = car.pose().position;
+            self.start_pos = cg_pose(car).position;
         }
         let drive = car.drive();
-        let speed = car.pose().speed();
+        let speed = cg_pose(car).speed();
         let mut steering = self.hold_steer(car);
         if self.perturb != 0.0 {
             if let Some(m) = self.motion_at {
@@ -514,7 +530,7 @@ fn trace_file(name: &str) -> Option<std::io::BufWriter<std::fs::File>> {
 }
 
 /// Diagnostics: with `RERBR_CT_TRACE_DIR` set, each pad run writes one CSV there (`<n>-pad-<kind>.csv`): time, the
-/// run's seconds, position (the pose's origin), heading (rad), speed, sideslip (deg, counter-clockwise from the nose to the velocity),
+/// run's seconds, position (the centre of gravity), heading (rad), speed, sideslip (deg, counter-clockwise from the nose to the velocity),
 /// gear, engine speed, clutch, the control (steering positive right), the body's angular velocity (yaw, rad/s, the
 /// contract body's z), roll (rad, positive with the left side up) and pitch (rad, nose up) and per wheel the load, rim
 /// speed, slips, lateral force, strut travel and the wheel centre's world height.
@@ -532,7 +548,7 @@ fn pad_dump_file(man: Manoeuvre) -> Option<std::io::BufWriter<std::fs::File>> {
 }
 
 fn pad_dump_row(w: &mut impl std::io::Write, car: &dyn CarPhysics, t: f64, since: Option<f64>, c: &CarControl) {
-    let (p, d, wh) = (car.pose(), car.drive(), car.wheels());
+    let (p, d, wh) = (cg_pose(car), car.drive(), car.wheels());
     let f = p.forward();
     let [vx, vy, _] = p.velocity;
     let beta = (f[0] * vy - f[1] * vx).atan2(f[0] * vx + f[1] * vy).to_degrees();
@@ -567,9 +583,10 @@ fn pad_dump_row(w: &mut impl std::io::Write, car: &dyn CarPhysics, t: f64, since
             row.push_str(&format!(",{:.4}", col(x)));
         }
     }
+    let origin = car.pose();
     // The wheel centres' heights in the world (m): over a flat pad at z 0, the loaded radius.
     for x in &wh {
-        row.push_str(&format!(",{:.5}", p.to_world(x.pose.centre())[2]));
+        row.push_str(&format!(",{:.5}", origin.to_world(x.pose.centre())[2]));
     }
     // And their positions in the car frame (m): left and up.
     for axis in [0, 2] {
@@ -584,12 +601,12 @@ fn pad_dump_row(w: &mut impl std::io::Write, car: &dyn CarPhysics, t: f64, since
 fn dump_row(w: &mut impl std::io::Write, car: &dyn CarPhysics, t: f64, c: &CarControl) {
     let d = car.drive();
     let wh = car.wheels();
-    let p = car.pose();
+    let p = cg_pose(car);
     let (left, up, f) = (p.rotate([1.0, 0.0, 0.0]), p.rotate([0.0, 0.0, 1.0]), p.forward());
     let _ = write!(
         w,
         "{t:.4},{:.4},{},{:.2},{:.3},{:.3},{:.3},{:.3},{:.4},{:.4},{:.4},{:.4},{:.1},{:.1},{:.1},{:.1},{:.4},{:.4},{:.4},{:.4},{:.6},{:.6},{:.5},{:.5},{:.5},{:.5}",
-        car.pose().speed(),
+        p.speed(),
         d.gear,
         d.engine_speed,
         d.clutch,
@@ -788,6 +805,19 @@ mod tests {
         fn surface(&self, tag: u32) -> SurfaceRead {
             SurfaceRead { class: tag, friction_static: 1.0, friction_kinetic: 1.0, wetness: 0.0 }
         }
+    }
+
+    #[test]
+    fn yaw_about_the_cg_does_not_add_sideslip_at_the_rear_axle_origin() {
+        let origin = rerbr_car_contract::CarPose {
+            position: [1., 2., 0.],
+            orientation: [0., 0., 0., 1.],
+            velocity: [-1., -20., 0.],
+        };
+        let cg = origin.at_point([0., -2., 0.5], [0., 0., 0.5]);
+        assert_eq!(cg.position, [1., 0., 0.5]);
+        assert_eq!(cg.velocity, [0., -20., 0.]);
+        assert_eq!(cg.at_point([0., 2., -0.5], [0., 0., 0.5]), origin);
     }
 
     #[test]

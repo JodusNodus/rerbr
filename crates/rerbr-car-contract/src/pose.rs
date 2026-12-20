@@ -19,6 +19,22 @@ pub struct CarPose {
 }
 
 impl CarPose {
+    /// Position and velocity at a body-fixed point. Both the offset and angular velocity are in body axes.
+    pub fn at_point(&self, point: [f32; 3], angular_velocity: [f32; 3]) -> Self {
+        let arm = self.rotate(point);
+        let omega = self.rotate(angular_velocity);
+        let cross = [
+            omega[1] * arm[2] - omega[2] * arm[1],
+            omega[2] * arm[0] - omega[0] * arm[2],
+            omega[0] * arm[1] - omega[1] * arm[0],
+        ];
+        CarPose {
+            position: std::array::from_fn(|i| self.position[i] + arm[i]),
+            velocity: std::array::from_fn(|i| self.velocity[i] + cross[i]),
+            orientation: self.orientation,
+        }
+    }
+
     /// Speed, m/s: the length of the velocity.
     pub fn speed(&self) -> f32 {
         let [x, y, z] = self.velocity;
