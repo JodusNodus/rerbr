@@ -1683,6 +1683,9 @@ The test drivers (`support::Launch`, `rerbr-car-tests`' straight launches) now l
 revs held by part throttle at 72% of the limit, the clutch pedal worked to hold them under load with a
 wheel-slip guard, no upshift until the launch is done (the revved engine over the fixed shift point at
 a standstill otherwise climbs gears - found by the C2's trace).
+The `support` acceleration and braking driver caps the upshift at 97% of the limit like the live launch
+test. Waiting to exceed 9000 rpm left the C2 in second at 90 km/h. At 7 ms it now reaches 100 in 5.21 s
+and stops in 39.95 m (`slice1::every_pack_accelerates_and_brakes`).
 
 Eight cars spanning the layouts (Escort Cosworth, Evo II, quattro A2, Alpine A110 RGT, C2, Fiesta
 Rally2, 911 SC RS, 208 Rally4; plain pairing, flat world, noise 0, accel+top+coast+brake), before ->

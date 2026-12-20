@@ -50,7 +50,8 @@ pub fn iso_to_body(v: Vec3) -> Vec3 {
 pub const STEP: f32 = 0.007;
 
 /// A minimal automatic shift for the tests: full throttle, up at the car's race shift point for the gear
-/// (flags bit 0), down below 45% of the rev limit with the throttle on. Returns the control for this step,
+/// capped at 97% of the limit (flags bit 0), down below 45%. Like the live launch test, leave room for
+/// a limiter that holds the engine below a pack's full-limit shift point. Returns the control for this step,
 /// given the car's reads and its shift point out of the current gear.
 #[allow(clippy::too_many_arguments)]
 pub fn autoshift_control(
@@ -65,7 +66,7 @@ pub fn autoshift_control(
     let mut flags = 0u32;
     if !first_selected {
         flags |= 0x01; // gear up out of neutral into first
-    } else if gear >= 1 && gear < top_gear && engine_speed > shift_rpm {
+    } else if gear >= 1 && gear < top_gear && engine_speed > shift_rpm.min(0.97 * rev_limit) {
         flags |= 0x01;
     } else if gear > 1 && engine_speed < 0.45 * rev_limit {
         flags |= 0x02;
@@ -137,9 +138,7 @@ impl Launch {
     }
 }
 
-/// The launch run's shift flags: into first until it is selected, then (once the launch is done) up
-/// at the car's race point for the gear and down under 45% of the limit. No shift during the launch
-/// itself: the revved engine over the shift point at a standstill would climb gears before moving.
+/// Keep first through the launch. The revved engine would otherwise climb gears before moving.
 fn launch_shift_flags(
     car: &Car,
     drive: &rerbr_car_contract::DriveRead,
@@ -147,15 +146,11 @@ fn launch_shift_flags(
     launch_done: bool,
     top_gear: i32,
 ) -> u32 {
-    if !first
-        || (launch_done && drive.gear >= 1 && drive.gear < top_gear && drive.engine_speed > car.shift_rpm(drive.gear))
-    {
-        0x01
-    } else if drive.gear > 1 && drive.engine_speed < 0.45 * drive.rev_limit {
-        0x02
-    } else {
-        0
+    if first && !launch_done {
+        return 0;
     }
+    autoshift_control(1.0, drive.gear, drive.engine_speed, drive.rev_limit, car.shift_rpm(drive.gear), top_gear, first)
+        .flags
 }
 
 /// The driven wheels' worst drive slip for the launch guard, from the car's reads: the most-slipping

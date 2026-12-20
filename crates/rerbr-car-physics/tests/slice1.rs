@@ -59,6 +59,15 @@ fn a_wheel_over_a_vertical_face_hangs_instead_of_taking_a_huge_load() {
 }
 
 #[test]
+fn test_driver_shifts_before_the_limiter_and_respects_earlier_race_points() {
+    let flags = |gear, speed, point| autoshift_control(1.0, gear, speed, 900.0, point, 6, true).flags;
+    assert_eq!(flags(2, 870.0, 900.0), 0);
+    assert_eq!(flags(2, 880.0, 900.0), 0x01);
+    assert_eq!(flags(2, 820.0, 810.0), 0x01);
+    assert_eq!(flags(6, 880.0, 900.0), 0);
+}
+
+#[test]
 fn synthetic_accelerates_and_brakes() {
     let spec = synthetic();
     let mut car = rerbr_car_physics::build(&spec).unwrap();
