@@ -1233,7 +1233,7 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
                 let BrakeTrial { pedal, steer, circle: c, reference_inputs } = trial;
                 let _ = writeln!(
                     trials,
-                    "{},\"{name}\",{pedal},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{reference_inputs}",
+                    "{},\"{name}\",{pedal},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{reference_inputs},{},{}",
                     pairings[*pi].label,
                     BRAKE_TURN_PEDAL,
                     selected == Some(i),
@@ -1254,7 +1254,9 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
                     c.g0,
                     reference.g0,
                     c.steady,
-                    reference.steady
+                    reference.steady,
+                    optional(c.dpath1),
+                    optional(reference.dpath1)
                 );
             }
         }
@@ -1322,7 +1324,7 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
     if !trials.is_empty() {
         let path = out_dir.join("brake-turn.csv");
         let header =
-            "pairing,car,pedal,ngp_pedal,selected,decel_m_s2,ngp_decel_m_s2,dr_deg_s,ngp_dr_deg_s,db_deg,ngp_db_deg,steer,ref_steer,v0,ref_v0,r0,ref_r0,beta0,ref_beta0,g0,ref_g0,steady,ref_steady,reference_inputs\n";
+            "pairing,car,pedal,ngp_pedal,selected,decel_m_s2,ngp_decel_m_s2,dr_deg_s,ngp_dr_deg_s,db_deg,ngp_db_deg,steer,ref_steer,v0,ref_v0,r0,ref_r0,beta0,ref_beta0,g0,ref_g0,steady,ref_steady,reference_inputs,dpath_deg_s,ref_dpath_deg_s\n";
         std::fs::write(&path, format!("{header}{trials}")).map_err(|e| format!("{}: {e}", path.display()))?;
     }
     let csv_path = out_dir.join("car-tests.csv");
