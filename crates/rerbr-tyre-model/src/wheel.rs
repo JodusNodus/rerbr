@@ -447,7 +447,7 @@ pub fn default_compound() -> BrushCompound {
 /// coasted with no rolling resistance at all.
 ///
 /// On soil (`surface.soil_depth > 0`) a tyre with a loose calibration ([`Brush::with_loose`]) runs loose-v1
-/// ([`loose::eval`]) in place of the brush, as `rbr-tyre`'s hook chooses: gravel's shear law and berm by the
+/// (`loose::physical`) in place of the brush, as `rbr-tyre`'s hook chooses: gravel's shear law and berm by the
 /// gravel class's share of the blend at the soil's depth, snow's levels by the snow class's share, the flat
 /// brush on the other soils, at every speed down to standstill (the berm fades there by itself). The carcass
 /// deflections are one state across the change between soil and hard ground. Without a loose calibration the
@@ -740,7 +740,7 @@ impl Tyre for Brush {
                 let snow = loose::class_share(s.class, s.blend, loose::SNOW_CLASS);
                 // The loose tyre's own calibration point (NGP's levels on a unit surface at its temperature).
                 let e = EvalInput { bulk_temp: l.cal.t_cal, ..e };
-                loose::eval(&e, l, gravel, snow, f64::from(s.soil_depth))
+                loose::physical(&e, l, gravel, snow, f64::from(s.soil_depth))
             }
             _ => brush::eval(&e, &cal.with_camber(f64::from(x.camber_sin), self.compound.camber_mu)),
         };
@@ -796,7 +796,8 @@ impl Tyre for Brush {
                     stiffness(used.cy0, brush::M_CY),
                     vr,
                 ),
-                rolling_power: f64::from(rolling * x.load * spin_speed.abs()),
+                // Use the same smoothed torque as the spin solve, including the approach to lock.
+                rolling_power: -f64::from(rolling_moment) * f64::from(x.spin),
                 rim_power: self.rim_heat,
                 contact_area: p.patch_area(e.half_length),
                 wetness: e.wetness,
@@ -1026,6 +1027,21 @@ mod tests {
     }
 
     #[test]
+    fn rolling_heat_matches_the_resisting_moment_through_lock_and_reverse() {
+        let kind = crate::catalogue::for_kind(0);
+        let built = kind.build(&kind.reference_size());
+        let mut tyre = Brush::new(built.compound).with_thermal(built.thermal.unwrap());
+        for v in [25., 0.5, 0.02, 0., -0.02, -0.5, -25.] {
+            let input = Input { spin: v / 0.315, ..rolling(25., 0.) };
+            let before = tyre.tread_report().unwrap().budget.rolling;
+            let force = tyre.contact(&input);
+            let heat = tyre.tread_report().unwrap().budget.rolling - before;
+            let work = -f64::from(force.rolling_moment) * f64::from(input.spin) * f64::from(input.dt);
+            assert!(work >= 0. && (work - heat).abs() < 1e-9, "speed {v}, heat {heat} J, work {work} J");
+        }
+    }
+
+    #[test]
     fn airborne_steps_the_thermal_state_just_as_an_unloaded_contact_does() {
         let ty = crate::catalogue::for_kind(0);
         let built = ty.build(&ty.reference_size());
@@ -1129,7 +1145,7 @@ mod tests {
             surf_static: 0.9,
             surf_kinetic: 0.9,
         };
-        let want = loose::eval(&e, &loose, 1.0, 0.0, 0.015);
+        let want = loose::physical(&e, &loose, 1.0, 0.0, 0.015);
         assert!((f64::from(got.left) / want.fy - 1.0).abs() < 1e-3, "{got:?} {want:?}");
         // Without a loose calibration the brush runs on soil, at another force.
         assert!((f64::from(got.left) / f64::from(settle(&mut brush, &x, 600).left) - 1.0).abs() > 0.02);

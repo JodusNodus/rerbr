@@ -27,6 +27,8 @@ pub struct DriveState {
     pub cranking: bool,
     /// How long the ignition has been held without a break, s: 0 while it is clear. NGP's starter times the same hold.
     ignition_held: f32,
+    /// The work the brakes dissipated in the last step, J per wheel.
+    brake_work: [f32; 4],
     /// A shift in progress.
     shift: Option<Shift>,
     /// The engine model the run chose, stepped once per step with this step's inputs.
@@ -94,6 +96,7 @@ impl DriveState {
             running: true,
             cranking: false,
             ignition_held: 0.0,
+            brake_work: [0.0; 4],
             shift: None,
             engine,
             heat: EngineHeat::new(heat::Params::for_power(peak_power)),
@@ -125,12 +128,22 @@ impl DriveState {
         self.engine.telemetry()
     }
 
+    /// The work the brakes dissipated in the last step, J per wheel
+    /// (`[left front, right front, left rear, right rear]`). The brake
+    /// impulse the coupled solve actually applied, times the integrated
+    /// speed from the wheel's opening spin to its final spin: a wheel held
+    /// at rest turns through no angle and dissipates nothing.
+    pub(crate) fn brake_work(&self) -> [f32; 4] {
+        self.brake_work
+    }
+
     pub fn place(&mut self, idle_rad_s: f32) {
         self.gear = 0;
         self.engine_speed = idle_rad_s;
         self.clutch_engagement = 0.0;
         self.throttle = 0.0;
         self.clutch_torque = 0.0;
+        self.brake_work = [0.0; 4];
         self.running = true;
         self.cranking = false;
         self.ignition_held = 0.0;
@@ -199,6 +212,7 @@ impl DriveState {
         }
         self.engine_speed = result.engine;
         self.clutch_torque = result.torque;
+        self.brake_work = result.brake_work;
         if !gearing.free && self.gear != 0 && self.engine_speed < d.idle_rad_s * defaults::STALL_SPEED_FRACTION {
             self.running = false;
         }
@@ -853,5 +867,114 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn brake_work_is_capped_at_the_energy_an_isolated_wheel_has() {
+        // A lone wheel at 2 rad/s on unit inertia holds 2 J. Any brake that stops it in the step
+        // dissipates exactly that, however much capacity is left over (the requested torque times
+        // the mean speed over the whole step would charge the stronger brake twice the work).
+        let d = test_driveline();
+        for brake_max in [300.0, 3000.0] {
+            let (s, w) = trial(&d, 0.007, 0, 310.0, [2.0, 0.0, 0.0, 0.0], [0.0; 4], [brake_max, 0.0, 0.0, 0.0]);
+            assert_eq!(w[0], 0.0, "brake {brake_max}: {w:?}");
+            assert!((s.brake_work()[0] - 2.0).abs() < 1e-5, "brake {brake_max}: {:?}", s.brake_work());
+            assert_eq!(s.brake_work()[1..], [0.0; 3]);
+        }
+        // The same wheel with its shaft gone: still isolated, still its own brake only.
+        let mut cut = test_driveline();
+        cut.fx.shaft_gone = [true, false, false, false];
+        let (s, w) = trial(&cut, 0.007, 0, 310.0, [2.0, 0.0, 0.0, 0.0], [0.0; 4], [3000.0, 0.0, 0.0, 0.0]);
+        assert_eq!(w[0], 0.0);
+        assert!((s.brake_work()[0] - 2.0).abs() < 1e-5, "{:?}", s.brake_work());
+        // Holding a wheel at rest dissipates nothing.
+        let (s, w) = trial(&d, 0.007, 0, 310.0, [0.0; 4], [0.0; 4], [3000.0; 4]);
+        assert_eq!(w, [0.0; 4]);
+        assert_eq!(s.brake_work(), [0.0; 4]);
+        // Nor does holding it at rest against a steady torque: the solved impulse balances the
+        // torque (momentum 6.3 against a capacity of 10.5), but the wheel turns through no angle.
+        let (s, w) = trial(&d, 0.007, 0, 310.0, [0.0; 4], [900.0; 4], [1500.0; 4]);
+        assert_eq!(w, [0.0; 4]);
+        assert_eq!(s.brake_work(), [0.0; 4]);
+    }
+
+    #[test]
+    fn brake_work_at_a_steady_spin_is_torque_times_speed_times_dt() {
+        // Rolling at a steady 10 rad/s: a forward patch moment of 100 N m balances the 100 N m
+        // brake, so the spin does not change and the brake dissipates 100 x 10 x dt a wheel.
+        let d = test_driveline();
+        let (s, w) = trial(&d, 0.007, 0, 310.0, [10.0; 4], [100.0; 4], [100.0; 4]);
+        assert!(w.iter().all(|v| (*v - 10.0).abs() < 1e-5), "{w:?}");
+        assert!(s.brake_work().iter().all(|v| (*v - 7.0).abs() < 1e-5), "{:?}", s.brake_work());
+    }
+
+    #[test]
+    fn brake_work_is_the_kinetic_energy_a_partial_brake_removes() {
+        // 10 rad/s, unit inertia, 100 N m for 7 ms: the speed falls to 9.3 and the brake removes
+        // 0.5 x (10^2 - 9.3^2) = 6.755 J.
+        let d = test_driveline();
+        let (s, w) = trial(&d, 0.007, 0, 310.0, [10.0, 0.0, 0.0, 0.0], [0.0; 4], [100.0, 0.0, 0.0, 0.0]);
+        assert!(w.iter().zip([9.3, 0.0, 0.0, 0.0]).all(|(v, e)| (v - e).abs() < 1e-5), "{w:?}");
+        assert!((s.brake_work()[0] - 6.755).abs() < 1e-4, "{:?}", s.brake_work());
+    }
+
+    #[test]
+    fn brake_work_opposes_the_exit_direction_across_zero() {
+        // The wheel crosses zero under the external torque (300 N m against it, as in
+        // `coupled_brakes_oppose_the_exit_direction_across_zero`). The brake's solved impulse is
+        // 100 dt (it never stops the wheel at the braking stage); times the integrated speed from
+        // the opening 0.1 to the final speed, the two triangles' areas across the crossing.
+        let d = test_driveline();
+        for dt in [1.0 / 720.0, 0.007] {
+            for sign in [-1.0, 1.0] {
+                let (s, _) = trial(&d, dt, 0, 310.0, [sign * 0.1; 4], [-sign * 300.0; 4], [100.0; 4]);
+                let f = (0.1 - 200.0 * dt).abs();
+                let want = 100.0 * dt * (0.01 + f * f) / (2.0 * (0.1 + f));
+                assert!(
+                    s.brake_work().iter().all(|v| (*v - want).abs() < 1e-5),
+                    "dt {dt} sign {sign}: {:?} vs {want}",
+                    s.brake_work()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn brake_work_on_a_locked_axle_is_shared_with_the_wheel_it_drags() {
+        // A locked front axle, torque on the left wheel only (as in
+        // `coupled_axle_can_use_both_brakes_up_to_the_lock_limit`), brakes of 10 and 30 N m: the
+        // lock's common momentum 2.1 leaves both wheels at 0.91 rad/s after the brakes' solved
+        // common impulse 0.28, shared 1:3 between them (0.07 and 0.21). Each wheel's integrated
+        // speed, 0 to 0.91, is 0.455, so the wheel dragged from rest dissipates through its brake too.
+        let mut d = test_driveline();
+        d.diffs[1] = diff(DiffKind::Locked, 0.0, 0.0);
+        let (s, w) = trial(&d, 0.007, 0, 310.0, [0.0; 4], [300.0, 0.0, 0.0, 0.0], [10.0, 30.0, 0.0, 0.0]);
+        assert!(w.iter().zip([0.91, 0.91, 0.0, 0.0]).all(|(v, e)| (v - e).abs() < 1e-5), "{w:?}");
+        assert!(
+            s.brake_work()[..2].iter().zip([0.07 * 0.455, 0.21 * 0.455]).all(|(v, e)| (v - e).abs() < 1e-6),
+            "{:?}",
+            s.brake_work()
+        );
+        assert_eq!(s.brake_work()[2..], [0.0; 2]);
+    }
+
+    #[test]
+    fn brake_work_after_a_gear_dropout_is_the_resolved_steps() {
+        // The dropped-gear re-solve replaces the first solve, brakes included: the recorded work
+        // is the neutral re-solve's, matching a neutral step on the same inputs.
+        let mut d = test_driveline();
+        d.fx.gearbox_limit = 0.0;
+        d.diffs[0] = diff(DiffKind::TorqueBiasing, 0.0, 0.7);
+        let run = |gear| trial(&d, 0.007, gear, 400.0, [10.0, 10.0, 20.0, 20.0], [0.0; 4], [200.0; 4]);
+        let (s, _) = run(2);
+        let (free, _) = run(0);
+        assert_eq!(s.gear, 0);
+        assert!(
+            s.brake_work().iter().zip(free.brake_work()).all(|(v, e)| (v - e).abs() < 1e-5),
+            "{:?} vs {:?}",
+            s.brake_work(),
+            free.brake_work()
+        );
+        assert!(s.brake_work().iter().all(|v| *v >= 0.0 && v.is_finite()), "{:?}", s.brake_work());
     }
 }

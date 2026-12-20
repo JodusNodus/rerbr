@@ -10,7 +10,7 @@ use rerbr_car_physics::aids::{Aids, Settings};
 
 use super::damage::Damage;
 use super::payload::{car_damage, Gearing};
-use super::place::{at_cg, lane_test, on_ground};
+use super::place::{lane_test, on_ground};
 use super::rest::Rest;
 use crate::physics::contacts::{Contacts, StageObjects, StepContacts};
 use crate::physics::rescue::Rescue;
@@ -81,7 +81,7 @@ impl Physical {
         settle: Option<(&mut dyn WorldQuery, f32)>,
     ) -> Physical {
         let body = car.body();
-        let start_hint = line.progress(at_cg(start, body.cg, [0.0; 3]).position, 0.0);
+        let start_hint = line.progress(start.at_point(body.cg, [0.0; 3]).position, 0.0);
         let mut physical = Physical {
             car,
             line,
@@ -418,7 +418,7 @@ impl Physical {
     /// HUD, the timing and the progress read it, and the autopilot drives by it).
     pub fn pose(&self) -> CarPose {
         let body = self.car.body();
-        at_cg(self.car.pose(), body.cg, body.angular_velocity)
+        self.car.pose().at_point(body.cg, body.angular_velocity)
     }
 
     /// The wheels' reads with their anchors from the centre of gravity (the frame's car frame, [`Physical::pose`]).

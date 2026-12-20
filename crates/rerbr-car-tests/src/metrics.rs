@@ -101,6 +101,10 @@ pub fn analyse_pace(trace: &Trace) -> Result<Pace, String> {
 /// One braking run's metrics.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Brake {
+    /// Time after pedal onset when each loaded wheel first locks above 5 m/s, seconds.
+    pub lock: [Option<f64>; 4],
+    /// Minimum rear axle load in the first half second of the stop, N.
+    pub rear_min: f64,
     pub dist: f64,
     pub time: f64,
     /// Mean deceleration, m/s² (energy over the stop).
@@ -172,7 +176,18 @@ pub fn analyse_brake(trace: &Trace, from_kmh: f64) -> Result<Brake, String> {
     let v0 = all[onset].v;
     let rise = f64::from(all[stop].pose.position[2]) - f64::from(all[onset].pose.position[2]);
     let decel = if dist > 0.0 { v0 * v0 / (2.0 * dist) } else { 0.0 };
+    let braking = &all[onset..stop];
+    let lock = std::array::from_fn(|i| {
+        braking.iter().find(|s| s.v > 5. && s.load[i] > 1. && s.rim[i].abs() < 0.1).map(|s| s.t - all[onset].t)
+    });
+    let rear_min = braking
+        .iter()
+        .take_while(|s| s.t - all[onset].t <= 0.5)
+        .map(|s| s.load[2] + s.load[3])
+        .fold(f64::INFINITY, f64::min);
     Ok(Brake {
+        lock,
+        rear_min,
         dist,
         time: all[stop].t - all[onset].t,
         decel,
@@ -700,8 +715,8 @@ mod tests {
                     control: CarControl { brake, throttle: if t < 5.0 { 1.0 } else { 0.0 }, ..Default::default() },
                     gear: 2,
                     engine: 400.0,
-                    rim: [0.0; 4],
-                    load: [3000.0; 4],
+                    rim: [0., v, if i >= 525 { 0. } else { v }, 0.],
+                    load: [3000., 3000., if i == 540 { 2000. } else { 3000. }, 0.],
                     travel: [0.0; 4],
                     wheel_centre: [[0.0; 3]; 4],
                     cg: [0.0; 3],
@@ -709,6 +724,8 @@ mod tests {
             })
             .collect();
         let brake = analyse_brake(&trace_of(samples), 100.0).unwrap();
+        assert_eq!(brake.lock, [Some(0.), None, Some(0.25), None]);
+        assert_eq!(brake.rear_min, 2000.);
         assert!((brake.dist - 48.2).abs() < 2.0, "dist {}", brake.dist);
         // The 100 km/h band starts inside the braking (onset at 100 km/h), so the script's band is
         // empty there; the 64 km/h band crosses at the stop's 8 m/s².

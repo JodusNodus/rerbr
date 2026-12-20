@@ -82,7 +82,7 @@ pub struct CollisionBox {
 /// The rigid body as the world reads it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BodyRead {
-    /// Total mass, kg.
+    /// Rigid body mass, kg. Excludes separately simulated hubs.
     pub mass: f32,
     /// Moments of inertia about the centre of gravity, kg m²: `[roll (about the forward axis), pitch (about
     /// the left axis), yaw (about the up axis)]`, the diagonal in those physical axes.
@@ -161,6 +161,10 @@ pub trait CarPhysics {
     fn pose(&self) -> CarPose;
     /// The four wheels, `[left front, right front, left rear, right rear]`.
     fn wheels(&self) -> [WheelRead; 4];
+    /// Mechanical work dissipated at each brake in the last step (J), when measured.
+    fn brake_work(&self) -> Option<[f32; 4]> {
+        None
+    }
     /// The driveline's state.
     fn drive(&self) -> DriveRead;
     /// The steering's state.

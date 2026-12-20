@@ -112,13 +112,17 @@ impl Disc {
     /// One step of `dt`: the disc takes the brake's work `torque · |omega|` and gives its heat to the air at
     /// `ambient` by convection at `speed` and by radiation.
     pub fn step(&mut self, dt: f32, torque: f32, omega: f32, speed: f32, ambient: f32) {
-        let heat = torque.abs() * omega.abs();
+        self.step_work(dt, torque.abs() * omega.abs() * dt, speed, ambient);
+    }
+
+    /// The rotational solver supplies the dissipated energy in joules, including partial steps to lock.
+    pub(crate) fn step_work(&mut self, dt: f32, work: f32, speed: f32, ambient: f32) {
         let kelvin = |c: f32| c + 273.15;
         let radiation = EMISSIVITY * STEFAN_BOLTZMANN * (kelvin(self.temp).powi(4) - kelvin(ambient).powi(4));
         let convection = VENT_FACTOR * self.convection(speed) * (self.temp - ambient);
         self.radiated = self.area * radiation;
         let cooling = self.area * (convection + radiation);
-        self.temp += (heat - cooling) * dt / (self.mass * iron_specific_heat(self.temp));
+        self.temp += (work - cooling * dt) / (self.mass * iron_specific_heat(self.temp));
     }
 
     /// Mass, kg.

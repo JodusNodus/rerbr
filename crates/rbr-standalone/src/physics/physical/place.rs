@@ -121,23 +121,6 @@ fn plane(points: &[glam::Vec3]) -> Option<(glam::Vec3, glam::Vec3)> {
     Some((m, glam::Vec3::new(-a, -b, 1.0).normalize()))
 }
 
-/// `pose` (the contract's, at the body origin) moved to the point `cg` (the body frame): the pose of the car the
-/// game reads, whose position is its centre of gravity as NGP's car's is (the frame, the timing, the progress).
-pub(super) fn at_cg(pose: CarPose, cg: [f32; 3], angular_velocity: [f32; 3]) -> CarPose {
-    let arm = pose.rotate(cg);
-    let omega = pose.rotate(angular_velocity);
-    let cross = [
-        omega[1] * arm[2] - omega[2] * arm[1],
-        omega[2] * arm[0] - omega[0] * arm[2],
-        omega[0] * arm[1] - omega[1] * arm[0],
-    ];
-    CarPose {
-        position: std::array::from_fn(|i| pose.position[i] + arm[i]),
-        velocity: std::array::from_fn(|i| pose.velocity[i] + cross[i]),
-        orientation: pose.orientation,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use glam::Vec3;

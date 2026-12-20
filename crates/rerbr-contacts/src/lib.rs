@@ -9,7 +9,8 @@
 //!   its edges and faces) against the ground triangles (behind a face, inside its prism, either shallow or having
 //!   crossed it since the last step; the nearest face per point) and against the hulls (inside every plane, or having
 //!   crossed one since the last step); the triangles' and hulls' vertices, and their edges clipped to the shape,
-//!   inside the shape, pushed out through its nearest plane; the props by one separating normal.
+//!   inside the shape, pushed out through its nearest plane subject to the ground's supporting normals.
+//!   Props use one separating normal.
 //! - [`solve`](fn@solve): sequential impulses on a copy of the body's velocities: a non-negative normal impulse, restitution by
 //!   closing speed ([`restitution`]), Coulomb friction per contact ([`ground_friction`], [`SCENERY_FRICTION`]), and
 //!   the penetration worked off in time, not in steps, by a [`Push`] on the pose alone (split impulse), not by

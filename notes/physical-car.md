@@ -242,7 +242,7 @@ the same file (nothing is special-cased). The field's times are the pace model's
 `--physics physical --live` takes `--saves`/`--profile`, `--replay-out` and `--replay` (not the headless autopilot's
 saves, `--frames-out`, championships). The launcher's `keeps_records()` is gone: a physical
 drive writes `--save-replay`, `--saves`, `--best-ghost`/`--save-ghost` and logs its time as any physics, under
-`PhysicsId::current("physical")` (0.1.11 since the wheel spin reaction and brake wall frame fixes, 0.1.10 the coupled driveline and chassis integration changes below, 0.1.9 the wheel, driveline and collision fixes; 0.1.8 the road roughness removed (the car moves as at 0.1.6), 2026-12-19; 0.1.7 the road's roughness under the stage mesh; 0.1.6 the Golf's rally top mount, 2026-12-18; 0.1.5 the boot without NGP, the start at the stage's StartLocation, 2026-12-18; 0.1.4 the kinetic grip on hard surfaces; 0.1.3 the ground query's true tree bounds and edge rays and the wheel-load damage rules, 2026-12-18; 0.1.2 damage phases 2-3 and the prop manifold; its line `physical@0.1.0` holds records, times and ghosts, a replay runs only on
+`PhysicsId::current("physical")` (0.1.14 since the ground seam correction, 0.1.13 since low-speed rolling heat follows the applied torque, 0.1.12 the hub, brake work and gravel changes, 0.1.11 the wheel spin reaction and brake wall frame fixes, 0.1.10 the coupled driveline and chassis integration changes below, 0.1.9 the wheel, driveline and collision fixes; 0.1.8 the road roughness removed (the car moves as at 0.1.6), 2026-12-19; 0.1.7 the road's roughness under the stage mesh; 0.1.6 the Golf's rally top mount, 2026-12-18; 0.1.5 the boot without NGP, the start at the stage's StartLocation, 2026-12-18; 0.1.4 the kinetic grip on hard surfaces; 0.1.3 the ground query's true tree bounds and edge rays and the wheel-load damage rules, 2026-12-18; 0.1.2 damage phases 2-3 and the prop manifold; its line `physical@0.1.0` holds records, times and ghosts, a replay runs only on
 its exact version). The frame digest of a physical drive is `Physical::digest` (NGP's parked car never changes). A replay
 rebuilds the car from the header's `--car-pack` or `--car-spec` and from its own `.rrp.setup` copy of the drive's setup file
 (any kind of file: `keep_setup` copies bytes; the loader `race::setup_root` reads it), runs the drive's frames and compares
@@ -463,7 +463,7 @@ time -0.01 %, `notes/physics.md` "Force path").
 
 ### The bar: closeness to NGP on the experimental physics (user, 2026-12-13)
 
-The bar is `experimental`, the default `--ct-pairing`: NGP through `NgpCar` on `Profile::EXPERIMENTAL` (the `realistic`
+The first comparison in the default `--ct-pairing paired` uses `experimental`, NGP through `NgpCar` on `Profile::EXPERIMENTAL` (the `realistic`
 engine, the brush tyre at `Tuning::MODEL`, `wings+downforce` aero, 17 % four-wheel-drive loss, rate-preserving path)
 against our car on the `realistic` engine and the calibrated brush (`brush-ngp`: the same `rbr_tyre::pack` wheel and
 `Tuning::MODEL`, the pad's tyre kind, brush plus loose-v1). `--ct-engine` overrides our engine; `plain`, `brush`,
@@ -486,12 +486,15 @@ same-build unchanged), the straight-line schedules (launch, locked and threshold
 ported metrics and the report, all over `&mut dyn CarPhysics`/`&mut dyn WorldQuery` only (no `rbr-physics`,
 `rbr-tyre`, `rbr-ngp-car` or `rerbr-car-physics` dependency; in `rust-check.sh`'s no-`rbr-physics` list).
 `rbr-standalone --car-tests --boot --stage pad-tarmac --ngp-physics "$RBR_NGP_PHYSICS"` (the stage defaults to the pad) runs every pack in
-`RBR_CAR_PACKS`, else `RBR_RSF/rsfdata/cars`, in two comparisons (`--ct-pairing both|plain|brush`, default both;
-our car runs only our own engine and tyre models): `plain`, our car on our brush (`--ct-tyre
-brush-default|brush-ngp`, default `brush-ngp` as `pace.rs` chooses) against bare NGP; and `brush`, the
-attribution pairing, our car on the calibrated brush (`brush-ngp`) against NGP on the same brush through the
-`ngp-brush` profile — where the two agree, the car's error is not the tyre's. Our engine is
-`--ct-engine curve|realistic` (default `curve`).
+`RBR_CAR_PACKS`, else `RBR_RSF/rsfdata/cars`, against both full experimental and bare NGP by default
+(`--ct-pairing paired`). Both pad and stage runs take the same physical build (`--ct-engine realistic`,
+`--ct-tyre brush-ngp` unless overridden). Use `--ct-tyre catalogue` to test the physical game's catalogue.
+Explicit `plain` and `brush` still default to `curve`. The latter isolates NGP's tyre swap with the calibrated
+brush on both cars. `both` means plain and brush, `all` adds experimental.
+`brake-lock.csv` records each wheel's first loaded lock above 5 m/s and minimum rear load over the first
+0.5 s. In `brake-turn.csv`, `selected` marks the closest deceleration trial. The separate `reference_inputs`
+trial copies the reference's steering amplitude and brake pedal, with independent speed control on entry.
+Check both steady flags. The `ngp` columns always refer to the profile named by `pairing`.
 NGP runs through `NgpCar` (restarted from the boot snapshot per run, the pairing's profile fitted at boot);
 the physical car is built from the same pack's spec core by one `build_physical_car` function in
 `physics/physical/build.rs` (`build_with` with the pairing's tyres and engine). `--out DIR` (default
@@ -1269,7 +1272,9 @@ The clutch input is the game's action as for NGP: unbound it rests at 0 (up), an
     face per point, the side it was pushed out by at the last step first) and against the hulls (inside every
     plane, or having crossed one since the last step);
   - the faces' and hulls' vertices, and their edges clipped to the shape, inside the shape, pushed out through the
-    shape's nearest plane; the props by `manifold` with the shape as a hull ("Props").
+    shape's nearest plane. Ground edges project this direction perpendicular to the edge. For ground edges and
+    vertices every incident triangle must lie behind the contact plane, so interior seams cannot catch the nose
+    (`rerbr-contacts/src/find.rs`, `internal_road_edges_and_vertices_cannot_catch_the_nose`). The props use `manifold` with the shape as a hull ("Props").
 - Solver: sequential impulses on a copy of the body's velocities, 10 iterations. The normal impulse is
   non-negative. Each contact's total goes to `apply_impulse`.
   - Restitution follows the closing speed: Antonetti's bumper fit (0.47 at 1 m/s, 0.24 at 5, 0.15 at 8), held
@@ -1810,11 +1815,10 @@ through the full travel (`notes/physical-car-validation.md`, R2).
   over N substeps the body advances at the mean of their end velocities, `v_end − Δv (N−1)/(2N)`, likewise for
   rotation. At 7 ms the damping floor is ζ 0.0065 heave, 0.0063 pitch (`notes/physical-car-validation.md` R2).
 - The body: the sprung mass (the spec's less the hubs) with its CG and inertia less the hubs' (hubs at the init wheel
-  centres; the spec's are the whole car's), gravity on it alone. The body gets the element force through the
-  contact path as before (`N_s = F_el / (n + t) . J_c`, at the contact point `loaded_radius` under the centre;
-  a hub in the air passes its element force along the body's up) and the tyre's in-plane forces whole, less the hub's
-  share of the horizontal acceleration (`-m_u a_h` at the hub, the last step's `a`: the hubs ride the body, so braking
-  and coast-down see the whole car's mass; a one-step lag with gain `sum m_u / m_sprung` = 0.17, convergent).
+  centres; the spec's are the whole car's), gravity at its CG. Physical 0.1.12 applies the road force at the patch
+  and `m_u (g − a_hub)` at each hub. Hub acceleration uses the previous body acceleration and angular acceleration,
+  centripetal and Coriolis terms and the change in linkage velocity including travel stops. The free-flight impulse
+  test in `wheel_momentum.rs` checks both transverse axes up to 90° roll. Rack motion within a step is omitted.
   `collision_body()` gives the solver the sprung mass, CG and inertia used by `apply_impulse` and `displace`.
   The inertia subtracts the hubs and the sprung mass’s parallel-axis term. `body().cg` keeps the spec CG for timing
   and comparisons (`tests/slice1.rs`, `validation_static.rs`).
@@ -2410,6 +2414,9 @@ loaded), and the trace's CG is printed to 2 dp.
 
 ## Slice 2: diffs by kind (`physics/car-slice2-diffs`)
 
+- Physical 0.1.12 heats each brake from the applied impulse and the mean absolute spin over a linear
+  opening-to-final speed path. A locked axle shares the impulse in proportion to brake capacity. A wheel
+  held stationary dissipates zero. `wheel_momentum.rs` checks the same isolated stop at half and full pedal.
 - Physical 0.1.11 subtracts the change in each wheel’s spin angular momentum from the external angular impulse
   on the car, on the ground and in flight. The wheel axes follow rack and suspension travel at both endpoints.
   Body rotation transports their mean momentum at the opening angular velocity. Rolling resistance contributes

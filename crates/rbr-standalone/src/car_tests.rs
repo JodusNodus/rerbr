@@ -2,13 +2,13 @@
 //! car (the RSF packs: `RBR_CAR_PACKS`, else `RBR_RSF/rsfdata/cars`) runs the pad manoeuvres twice —
 //! NGP through [`NgpCar`](crate::physics::ngp_car::NgpCar) on the booted pad, and our physical car
 //! built from the same pack's spec core — our car runs only our own engine and tyre models.
-//! Usage: `--ct-pairing experimental|all|both|plain|brush` (default `experimental`, the bar): `experimental`,
+//! Usage: `--ct-pairing paired|experimental|all|both|plain|brush` (default `paired`, experimental and bare NGP against the same physical build): `experimental`,
 //! NGP on `Profile::EXPERIMENTAL` (the `realistic` engine, the brush tyre at the model's tuning, its aero, 17 %
 //! four-wheel-drive loss, rate-preserving path) against our car on the `realistic` engine and the calibrated
 //! brush (`brush-ngp`); `plain`, our car on our brush (`--ct-tyre catalogue|brush-default|brush-ngp`, default `brush-ngp`; the catalogue's type sized by the spec)
 //! against bare NGP; `brush`, the attribution pairing, our car on the calibrated brush against NGP on the same
 //! brush through `ngp-brush` (`both` is plain+brush, `all` all three). `--ct-engine curve|realistic` overrides our
-//! engine in every pairing (otherwise `realistic` in `experimental`, `curve` in the others). The report's headline
+//! engine in every pairing (otherwise `realistic` in `paired` and `experimental`, `curve` in the others). The report's headline
 //! bar is the first pairing run's.
 //! (`rerbr-car-tests`) compares them metric by metric against the noise floor and the note's bands.
 //!
@@ -106,6 +106,39 @@ struct Pairing {
     engine: String,
 }
 
+/// Paired comparisons keep the physical build fixed and vary only the reference.
+/// Explicit single-profile and attribution runs retain their existing defaults.
+fn comparisons(args: &Args) -> Vec<Pairing> {
+    use crate::profile::Profile;
+    let selected = args.ct_pairing.as_deref().unwrap_or("paired");
+    let profiles: &[(&str, Profile)] = match selected {
+        "paired" => &[("experimental", Profile::EXPERIMENTAL), ("plain", Profile::NGP)],
+        "both" => &[("plain", Profile::NGP), ("brush", Profile::NGP_BRUSH)],
+        "all" => &[("experimental", Profile::EXPERIMENTAL), ("plain", Profile::NGP), ("brush", Profile::NGP_BRUSH)],
+        "plain" => &[("plain", Profile::NGP)],
+        "brush" => &[("brush", Profile::NGP_BRUSH)],
+        "experimental" => &[("experimental", Profile::EXPERIMENTAL)],
+        _ => unreachable!("validated --ct-pairing"),
+    };
+    profiles
+        .iter()
+        .map(|&(label, profile)| {
+            let engine =
+                if selected == "paired" || label == "experimental" { Profile::EXPERIMENTAL.engine } else { "curve" };
+            let tyre = if label == "brush" { "brush-ngp" } else { args.ct_tyre.as_deref().unwrap_or("brush-ngp") };
+            Pairing { label, profile, tyre: tyre.into(), engine: args.ct_engine.as_deref().unwrap_or(engine).into() }
+        })
+        .collect()
+}
+
+#[derive(Clone)]
+struct BrakeTrial {
+    pedal: f32,
+    steer: f64,
+    reference_inputs: bool,
+    circle: Circle,
+}
+
 /// Every metric one car measured with one car physics (NGP's, ours, or a perturbed NGP run).
 #[derive(Clone, Default)]
 struct CarMetrics {
@@ -121,6 +154,7 @@ struct CarMetrics {
     step_high: Option<Step>,
     lift: Option<Circle>,
     brake_turn: Option<Circle>,
+    brake_trials: Vec<BrakeTrial>,
     /// The steering the lift/brake circle was steered at (the accepted probe share's), and that share of the
     /// car's own peak g.
     lift_amp: Option<f64>,
@@ -528,17 +562,17 @@ fn boot_stage_world(
     Ok(crate::physics::boot_world(&data, stage, &args.stage, &race)?.0)
 }
 
-/// The stage test (`--ct-tests stage`): RSF 504 (tarmac) and 345 (gravel), the first 5 km from the start
-/// line (or the finish), closed loop under the autopilot — our car through `autopilot::physical`, NGP's
+/// The stage test (`--ct-tests stage`): RSF 504, 345 and 615, first 5 km, with any `--top-speed` applied to both drivers
+/// in closed loop under the autopilot — our car through `autopilot::physical`, NGP's
 /// car through the autopilot's own drive on the same boot (the physical run first: `live` is never stepped
 /// by it, so NGP's car still stands at the start for its drive). Cars: `--ct-cars`' selection, else
-/// [`STAGE_CARS`]. Rows join the pad report (pairing `plain`, floor 0).
+/// [`STAGE_CARS`]. Rows join the pad report (selected pairings, floor 0).
 fn run_stage_phase(
     args: &mut Args,
     data: &Data,
     entries: &[Entry],
     tables: Option<&'static rbr_formats::ngp::Tables>,
-    engine: &str,
+    pairing: &Pairing,
     out_dir: &Path,
 ) -> Vec<Row> {
     let Some(rsf_root) = std::env::var_os("RBR_RSF").map(PathBuf::from) else {
@@ -592,17 +626,27 @@ fn run_stage_phase(
         let corners = crate::autopilot::corner_ranges(&stage_data.track, &stage_data.track_values, 25.0, 15.0);
         for entry in &chosen {
             let ran = attempt(&format!("stage {id}"), &entry.name, || {
-                run_stage_one(args, data, &stage_name, &stage_data, entry, tables, engine, surface, &corners, out_dir)
+                run_stage_one(args, data, &stage_name, &stage_data, entry, tables, pairing, surface, &corners, out_dir)
             });
             let Some((ours, ngp, ours_end, ngp_end, start_dist, target)) = ran else { continue };
             eprintln!(
-                "car-tests: stage {id} {}: ours {} ({:.0} m, {:?} s), NGP {} ({:.0} m, {:?} s)",
-                entry.name, ours_end, ours.reached, ours.time_to, ngp_end, ngp.reached, ngp.time_to
+                "car-tests: stage {id} {}: ours {} ({:.0} m, {:?} s), {} {} ({:.0} m, {:?} s)",
+                entry.name,
+                ours_end,
+                ours.reached,
+                ours.time_to,
+                pairing.profile.name,
+                ngp_end,
+                ngp.reached,
+                ngp.time_to
             );
-            let test = format!("stage-{id}");
+            let test = match args.top_speed {
+                Some(top) => format!("stage-{id}-top-{top}"),
+                None => format!("stage-{id}"),
+            };
             let mut row = |metric: &str, unit: &str, band: Band, ours_v: Option<f64>, ngp_v: Option<f64>| {
                 rows.push(Row {
-                    pairing: "plain".into(),
+                    pairing: pairing.label.into(),
                     car: entry.name.clone(),
                     test: test.clone(),
                     metric: metric.into(),
@@ -653,7 +697,7 @@ fn run_stage_one(
     stage_data: &crate::stage::StageData,
     entry: &Entry,
     tables: Option<&'static rbr_formats::ngp::Tables>,
-    engine: &str,
+    pairing: &Pairing,
     surface: &str,
     corners: &[(f32, f32)],
     out_dir: &Path,
@@ -663,18 +707,18 @@ fn run_stage_one(
     args.pack_car.spec = None;
     let (data2, race) = crate::race::race(args, data.clone(), stage_data, car_pack::SLOT)?;
     let mut live = crate::live::Live::boot(&data2, stage_name, &race, stage_data, args.marker_settings, false)?;
-    live.set_physics(crate::profile::Profile::NGP, crate::race::engine_car(args, Some(&race), race.car))?;
+    live.set_physics(pairing.profile, crate::race::engine_car(args, Some(&race), race.car))?;
     // Ours first, on the unstepped boot's world.
     let prepared = prepare_tyres(
         &entry.spec,
         tables,
         &entry.files,
         &entry.name,
-        args.ct_tyre.as_deref().unwrap_or("brush-ngp"),
+        &pairing.tyre,
         &format!("{surface}.lsp"),
         race.tyre,
     )?;
-    let mut pcar = build_physical_car(&entry.spec, &prepared, engine, surface, None)?;
+    let mut pcar = build_physical_car(&entry.spec, &prepared, &pairing.engine, surface, None)?;
     crate::physics::physical::use_body_hull(&mut pcar, &data2, &race, live.runner());
     let start_pose = crate::physics::physical::start_pose(&pcar, live.runner());
     let line = crate::physics::physical::drive_line(live.runner(), &stage_data.track);
@@ -685,12 +729,22 @@ fn run_stage_one(
     let stop = (start_dist + target) as f32;
     let physical = crate::physics::physical::Physical::new(pcar, &entry.spec, line, start_pose, None)
         .with_contacts(crate::physics::physical::scenery(live.runner()), None);
-    let ours_out =
-        crate::autopilot::physical::drive_physical(&live, physical, stage_data, 400_000, None, false, None, Some(stop));
+    let ours_out = crate::autopilot::physical::drive_physical(
+        &live,
+        physical,
+        stage_data,
+        400_000,
+        args.top_speed,
+        false,
+        None,
+        Some(stop),
+    );
     // Diagnostics: with `RERBR_CT_TRACE_DIR` set, the drives' per-step traces (the `--trace-speed` columns).
     let trace_dir = std::env::var_os("RERBR_CT_TRACE_DIR").filter(|d| !d.is_empty()).map(PathBuf::from);
     let trace_of = |side: &str| {
-        trace_dir.as_ref().map(|d| d.join(format!("stage-{}-{}-{side}.trace", stage_data.number, entry.name)))
+        trace_dir
+            .as_ref()
+            .map(|d| d.join(format!("stage-{}-{}-{}-{side}.trace", stage_data.number, entry.name, pairing.label)))
     };
     if let Some(path) = trace_of("ours") {
         let _ = std::fs::write(path, &ours_out.trace);
@@ -714,14 +768,15 @@ fn run_stage_one(
     // NGP's car on the same boot, through the autopilot's drive. Its playback (about 3 GB a car and stage)
     // goes nowhere unless `RBR_CT_KEEP_PLAYBACK` is set, then to the out dir.
     let playback = if std::env::var_os("RBR_CT_KEEP_PLAYBACK").is_some() {
-        out_dir.join(format!("stage-{}-{}.bin", entry.name, stage_data.number))
+        out_dir.join(format!("stage-{}-{}-{}.bin", entry.name, stage_data.number, pairing.label))
     } else {
         PathBuf::from(if cfg!(windows) { "NUL" } else { "/dev/null" })
     };
     let neutral = crate::physics::payload(&rbr_gameplay::control::QuantizedControl::default().car_control(), 0);
     let measure =
         crate::autopilot::Measure { stop_distance: Some(stop), trace_speed: trace_of("ngp"), ..Default::default() };
-    let drove = crate::autopilot::drive(live, &[], neutral, stage_data, 800_000, None, None, &measure, &playback)?;
+    let drove =
+        crate::autopilot::drive(live, &[], neutral, stage_data, 800_000, args.top_speed, None, &measure, &playback)?;
     let go_t =
         drove.go_step.and_then(|g| drove.samples.iter().find(|s| s.step == g).map(|s| f64::from(s.t))).unwrap_or(0.0);
     let ngp_samples: Vec<MetricSample> = drove
@@ -791,41 +846,21 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
     let out_dir = args.car_tests_out.clone().unwrap_or_else(|| PathBuf::from("/tmp/rerbr-car-tests"));
     std::fs::create_dir_all(&out_dir).map_err(|e| format!("{}: {e}", out_dir.display()))?;
     let want = wanted(&args.ct_tests);
+    if want.contains("stage") {
+        if let Some(top) = args.top_speed {
+            if !top.is_finite() || top <= 0. {
+                return Err("--top-speed must be positive and finite".into());
+            }
+            eprintln!("car-tests: limiting both stage drivers to {top} m/s");
+        }
+    }
     let noise_runs = args.ct_noise.unwrap_or(8);
     let orig_clutch_help = args.aids.clutch_help;
     // The pad's surface and tyre as the race takes them (`--stage pad-gravel` sets the surface): our car's
     // variant, its pack wheels' surface file and the tyre kind its compound is calibrated on.
     let pad_surface = args.surface.unwrap_or("tarmac");
     let pad_tyre = args.tyre.unwrap_or_else(|| crate::boot::default_tyre(pad_surface));
-    let engine: String = args.ct_engine.clone().unwrap_or_else(|| "curve".to_string());
-    let selected = args.ct_pairing.as_deref().unwrap_or("experimental");
-    let mut pairings: Vec<Pairing> = Vec::new();
-    // `experimental`: NGP on `Profile::EXPERIMENTAL` (the `realistic` engine, the brush tyre at the model's tuning,
-    // its aero, drive loss and force path) against our car on the same engine and the same calibrated brush.
-    if selected == "experimental" || selected == "all" {
-        pairings.push(Pairing {
-            label: "experimental",
-            profile: crate::profile::Profile::EXPERIMENTAL,
-            tyre: args.ct_tyre.clone().unwrap_or_else(|| "brush-ngp".to_string()),
-            engine: args.ct_engine.clone().unwrap_or_else(|| crate::profile::Profile::EXPERIMENTAL.engine.to_string()),
-        });
-    }
-    if selected == "both" || selected == "all" || selected == "plain" {
-        pairings.push(Pairing {
-            label: "plain",
-            profile: crate::profile::Profile::NGP,
-            tyre: args.ct_tyre.clone().unwrap_or_else(|| "brush-ngp".to_string()),
-            engine: engine.clone(),
-        });
-    }
-    if selected == "both" || selected == "all" || selected == "brush" {
-        pairings.push(Pairing {
-            label: "brush",
-            profile: crate::profile::Profile::NGP_BRUSH,
-            tyre: "brush-ngp".to_string(),
-            engine: engine.clone(),
-        });
-    }
+    let pairings = comparisons(args);
     // The stage test (named in `--ct-tests`) only: the default all-tests run stays the pads (a stage run
     // is minutes per car); `--ct-tests stage` alone skips the pad loop below.
     let stage_wanted = want.contains("stage");
@@ -1081,7 +1116,7 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
                         // The circle manoeuvres compare the two cars at one share of their peak g: where ours held its
                         // circle only at a lower share than NGP's, NGP's lift and brake-in-turn run again at that
                         // share. NGP's brake-in-turn deceleration there is the one ours brakes to.
-                        let mut ngp_at = |ours: f64| -> Option<f64> {
+                        let mut ngp_at = |ours: f64| {
                             if let (Some(theirs), Some((ngp, snapshot)), Some(ramp)) =
                                 (ngp_m.lift_share, boot1.as_mut(), ngp_m.ramp.clone())
                             {
@@ -1097,7 +1132,7 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
                                     }
                                 }
                             }
-                            ngp_m.brake_turn.map(|c| c.decel1)
+                            ngp_m.brake_turn.zip(ngp_m.lift_amp).map(|(c, amp)| (c.decel1, amp))
                         };
                         run_physical_set(
                             args,
@@ -1124,11 +1159,13 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
     }
 
     // The stage test (`--ct-tests stage`): closed-loop autopilot runs on RSF 504 and 345, appended to the
-    // same report (pairing `plain`: our car on the calibrated brush against bare NGP; no noise-floor runs
+    // same report using the pad pairings (no noise-floor runs
     // yet for stages, floor 0).
     let mut stage_rows: Vec<Row> = Vec::new();
     if stage_wanted {
-        stage_rows = run_stage_phase(args, data, &entries, tables, &engine, &out_dir);
+        for pairing in &pairings {
+            stage_rows.extend(run_stage_phase(args, data, &entries, tables, pairing, &out_dir));
+        }
         if world_note.is_empty() {
             world_note = format!(
                 "stages RSF {} ({} m from the start line): the physical car through StageWorld, NGP's car on the booted stage",
@@ -1166,7 +1203,61 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
     };
 
     let mut rows: Vec<Row> = Vec::new();
+    // Keep the equal-pedal observation alongside the deceleration match without counting it twice.
+    use std::fmt::Write;
+    let mut trials = String::new();
+    let mut stops = String::new();
+    let optional = |x: Option<f64>| x.map(|v| format!("{v:.6}")).unwrap_or_default();
     for (idx, pi, ngp_m, our_m) in &results {
+        let name = entries[*idx].name.replace('"', "\"\"");
+        for (model, m) in [("physical", our_m), (pairings[*pi].profile.name, ngp_m)] {
+            for (test, run) in [("brake100", m.brake100), ("brake150", m.brake150), ("brake-threshold", m.brake100t)] {
+                if let Some(run) = run {
+                    let [fl, fr, rl, rr] = run.lock.map(optional);
+                    let _ = writeln!(
+                        stops,
+                        "{},\"{name}\",{model},{test},{:.5},{:.3},{fl},{fr},{rl},{rr}",
+                        pairings[*pi].label, run.dist, run.rear_min
+                    );
+                }
+            }
+        }
+        if let Some(reference) = ngp_m.brake_turn {
+            let selected = our_m.brake_turn.and_then(|best| {
+                our_m
+                    .brake_trials
+                    .iter()
+                    .position(|trial| !trial.reference_inputs && trial.circle.decel1 == best.decel1)
+            });
+            for (i, trial) in our_m.brake_trials.iter().enumerate() {
+                let BrakeTrial { pedal, steer, circle: c, reference_inputs } = trial;
+                let _ = writeln!(
+                    trials,
+                    "{},\"{name}\",{pedal},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{reference_inputs}",
+                    pairings[*pi].label,
+                    BRAKE_TURN_PEDAL,
+                    selected == Some(i),
+                    c.decel1,
+                    reference.decel1,
+                    c.dr1,
+                    reference.dr1,
+                    c.db1,
+                    reference.db1,
+                    optional(Some(*steer)),
+                    optional(ngp_m.lift_amp),
+                    c.v0,
+                    reference.v0,
+                    c.r0,
+                    reference.r0,
+                    c.beta0,
+                    reference.beta0,
+                    c.g0,
+                    reference.g0,
+                    c.steady,
+                    reference.steady
+                );
+            }
+        }
         let (entry, pairing) = (&entries[*idx], &pairings[*pi]);
         for spec in &spec_list {
             if !test_enabled(&want, &spec.test) {
@@ -1208,19 +1299,11 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
     if stage_wanted {
         noise_note.push_str("; stage test: no perturbed runs yet, floor 0 (tolerance = band)");
     }
-    let pairings_note = format!(
-        "{} [stage: plain pairing, our tyre {}, our engine {}]",
-        pairings
-            .iter()
-            .map(|p| format!(
-                "{}: NGP profile {}, our tyre {}, our engine {}",
-                p.label, p.profile.name, p.tyre, p.engine
-            ))
-            .collect::<Vec<_>>()
-            .join("; "),
-        args.ct_tyre.as_deref().unwrap_or("brush-ngp"),
-        engine
-    );
+    let pairings_note = pairings
+        .iter()
+        .map(|p| format!("{}: NGP profile {}, our tyre {}, our engine {}", p.label, p.profile.name, p.tyre, p.engine))
+        .collect::<Vec<_>>()
+        .join("; ");
     let mut report = Report {
         rows,
         pairings_note,
@@ -1231,6 +1314,17 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
         place: "NgpCar::place unimplemented (no placement path from Playback places the car at a pose; runs restart from the boot snapshot at the pad start, bit-exact). The noise floor's start-pose perturbation (+/-5 mm, +/-0.05 deg) is therefore omitted; steering only.".into(),
     };
     let _ = &mut report;
+    if !stops.is_empty() {
+        let path = out_dir.join("brake-lock.csv");
+        let header = "pairing,car,model,test,dist_m,rear_min_n,fl_s,fr_s,rl_s,rr_s\n";
+        std::fs::write(&path, format!("{header}{stops}")).map_err(|e| format!("{}: {e}", path.display()))?;
+    }
+    if !trials.is_empty() {
+        let path = out_dir.join("brake-turn.csv");
+        let header =
+            "pairing,car,pedal,ngp_pedal,selected,decel_m_s2,ngp_decel_m_s2,dr_deg_s,ngp_dr_deg_s,db_deg,ngp_db_deg,steer,ref_steer,v0,ref_v0,r0,ref_r0,beta0,ref_beta0,g0,ref_g0,steady,ref_steady,reference_inputs\n";
+        std::fs::write(&path, format!("{header}{trials}")).map_err(|e| format!("{}: {e}", path.display()))?;
+    }
     let csv_path = out_dir.join("car-tests.csv");
     let md_path = out_dir.join("car-tests.md");
     std::fs::write(&csv_path, report.csv()).map_err(|e| format!("{}: {e}", csv_path.display()))?;
@@ -1506,7 +1600,7 @@ fn run_physical_set(
     m: &mut CarMetrics,
     want: &HashSet<String>,
     ngp_share: Option<f64>,
-    ngp_at: &mut dyn FnMut(f64) -> Option<f64>,
+    ngp_at: &mut dyn FnMut(f64) -> Option<(f64, f64)>,
 ) {
     // `--ct-step`: the physical car's step (its own 7 ms unless given; the live game steps it at 1/720 s).
     let dt = args.ct_step.unwrap_or(PHYS_STEP);
@@ -1611,14 +1705,45 @@ fn run_physical_set(
                         }
                     }
                     if has(want, &["brake-turn"]) {
-                        m.brake_turn = matched_brake_turn(&entry.name, target, &mut |pedal| {
+                        let mut trial = |steer, pedal, reference_inputs| {
                             let (mut car, mut world) = fresh("brake-turn")?;
                             let mut r = Runner2 { car: &mut car, world: &mut world, dt };
-                            analyse_circle(&r.pad(manoeuvre(Kind::BrakeInTurn, ENTRY_KMH, amp, pedal), 0.0)).ok()
+                            let circle =
+                                analyse_circle(&r.pad(manoeuvre(Kind::BrakeInTurn, ENTRY_KMH, steer, pedal), 0.0))
+                                    .ok()?;
+                            m.brake_trials.push(BrakeTrial { pedal, steer, reference_inputs, circle });
+                            Some(circle)
+                        };
+                        m.brake_turn = matched_brake_turn(&entry.name, target.map(|(decel, _)| decel), &mut |pedal| {
+                            trial(amp, pedal, false)
                         });
+                        // Hold both commands equal as a separate observation. The entry may no longer be steady.
+                        if let Some((_, steer)) = target {
+                            trial(steer, BRAKE_TURN_PEDAL, true);
+                        }
                     }
                 }
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod pairing_tests {
+    use super::*;
+    use crate::profile::Profile;
+
+    #[test]
+    fn both_references_use_the_same_physical_build_by_default() {
+        let mut args = Args::default();
+        for (engine, tyre) in [("realistic", "brush-ngp"), ("curve", "catalogue")] {
+            let pair = comparisons(&args);
+            assert_eq!(pair.len(), 2);
+            assert_eq!(pair[0].profile, Profile::EXPERIMENTAL);
+            assert_eq!(pair[1].profile, Profile::NGP);
+            assert!(pair.iter().all(|p| p.engine == engine && p.tyre == tyre));
+            args.ct_engine = Some("curve".into());
+            args.ct_tyre = Some("catalogue".into());
         }
     }
 }
