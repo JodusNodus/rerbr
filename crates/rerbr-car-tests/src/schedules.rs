@@ -16,11 +16,6 @@ use crate::trace::{RawSample, Trace};
 
 /// One payload step of steering (2/255), the noise floor's perturbation.
 pub const STEER_STEP: f32 = 2.0 / 255.0;
-/// Steps per 1.02 step for a car's `dt` (the pad's `per`: the step counts scale to 1.02's 7 ms).
-fn per_of(dt: f32) -> u32 {
-    (0.007 / dt).round().max(1.0) as u32
-}
-
 /// A pedal as the payload carries it: rounded to 1/255.
 pub fn pedal(x: f32) -> f32 {
     (x.clamp(0.0, 1.0) * 255.0).round() / 255.0
@@ -75,7 +70,6 @@ fn wrap(angle: f32) -> f32 {
 /// `handling.py` voids a run past 950 m from the pad start; the metrics are computed over what
 /// was driven either way (the pad is 2 km square about its start).
 pub fn run_pad(car: &mut dyn CarPhysics, world: &mut dyn WorldQuery, dt: f32, man: Manoeuvre, perturb: f32) -> Trace {
-    let per = per_of(dt);
     let mut pad = Pad::new(man);
     let mut dump = pad_dump_file(man);
     let start_pos = cg_pose(car).position;
@@ -87,7 +81,7 @@ pub fn run_pad(car: &mut dyn CarPhysics, world: &mut dyn WorldQuery, dt: f32, ma
         let drive = car.drive();
         let sense = PadSense { pose: cg_pose(car), gear: drive.gear, engine: drive.engine_speed };
         let limit = if drive.rev_limit > 0.0 { drive.rev_limit } else { f32::INFINITY };
-        let mut c: PadControl = pad.control(step, per, limit, &sense);
+        let mut c: PadControl = pad.control_dt(step, dt, limit, &sense);
         if perturb != 0.0 && pad.since().is_some_and(|s| s < 0.1) {
             c.steering = (c.steering + perturb).clamp(-1.0, 1.0);
         }
