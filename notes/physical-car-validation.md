@@ -468,3 +468,27 @@ gravel variant), the hub and spin axis unchanged to 0.003 mm, KPI unchanged; the
 pad-tarmac ramp 100 km/h, physical torque before the curve, road / rally mount: peak 44.8 / 59.6, per g 62 / 78, end/peak
 -0.33 / +0.07, negative share (g > 0.3) 72.5 / 0 %. Other caster values (same pad): 3.0 deg 54, -0.06, 54 %; 5.0 deg 66,
 +0.20, 0 %. Handling set: see `notes/physical-car.md` "Force feedback against the reference".
+
+## Corner braking and gravel grip (0.1.14, 2026-12-20)
+
+Flat pad, 720 Hz, 80 km/h, medians in **physical / NGP / experimental** order. Physical uses catalogue tyres.
+Local measurements and probe at `~/rerbr-dev/corner-grip-0.1.14/` (base `dc505f7b0`).
+
+- Asphalt, C2 S1600, Fiesta Rally2 and Lancer Evo II, fixed steering per car at experimental's accepted brake-turn setting,
+  40% pedal. At 1 s yaw rate rises 8 / 2 / 24 deg/s but velocity heading rate rises 4 / 6 / 1 deg/s. Peak sideslip
+  through 2.4 s is 8 / 5 / 63 deg, or 8 / 5 / 15 deg with the pedal tapered to zero from 0.2 to 1 s.
+- Adjusting steering and pedal per model gives 0.96 / 0.96 / 0.98 g entry and 0.55 / 0.55 / 0.54 g mean deceleration
+  over 1 s. Yaw rate rises 17 / 5 / 25 deg/s, path heading rate 7 / 7 / 6 deg/s. Exclude the 911 SC RS from both
+  comparisons (NGP spun before the common cue and the adjusted entries still differ by 0.13 g).
+- Adjusted runs, NGP with brush alone gives +24 deg/s yaw, experimental with stock tyres +7, physical with pack
+  brush +20. No loaded wheel locked in the first second in the three main profiles (load >50 N, rim speed <0.1 m/s).
+  Lancer inside front at 0.65–0.95 s carries 1.92 / 2.60 / 2.36 kN with 0.64 / 2.47 / 2.10 kN lateral force.
+- España 2019 SS7–17, 136 overlapping 2 s windows at 50–95 km/h, 0.6–1.1 g path lateral and 0.4–0.75 g deceleration.
+  GPS/accelerometer sideslip estimate p10/50/90 is −13/2/15 deg. Same estimator on adjusted runs gives medians
+  10 / 5 / 14 deg. Driver corrections and estimator scatter preclude a fixed-steering target.
+- Gravel ramp, all four cars, peak 250 ms path-normal g at 21.5–23 m/s and |sideslip| <20 deg. Material 17 (9 mm)
+  0.842 / 0.837 / 0.863, 9 (17.5 mm) 0.820 / 0.863 / 0.862, 33 (30 mm) 0.779 / 0.844 / 0.823.
+  Removing just experimental's lateral soil term gives 0.831, 0.810 and 0.759 g respectively.
+- Handbrake for 0.44 s then straighten with clutch down, C2 and Fiesta from 80 and 100 km/h. At 30–45 deg sideslip
+  after release, horizontal acceleration across the body is 0.943 / 0.849 / 0.952 g on 17 and 0.884 / 0.867 / 0.926 g
+  on 33. Speed in the band differs. The ramp deficit does not extend uniformly to sideways slides.
