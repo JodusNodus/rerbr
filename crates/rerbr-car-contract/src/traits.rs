@@ -65,8 +65,8 @@ pub struct DriveRead {
 pub struct SteerRead {
     /// Rack displacement from centre, m: positive steers right (the control's positive steering).
     pub rack: f32,
-    /// Steering torque about the column, N·m: positive acts to steer right (the aligning moments at the
-    /// wheels, referred through the steering ratio).
+    /// Steering torque in FFB units, positive to the right. The physical car uses rack travel
+    /// per steering-wheel turn, so divide by 2π for torque at the rim in N·m.
     pub steering_torque: f32,
 }
 

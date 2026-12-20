@@ -238,3 +238,52 @@ fn k2c_the_torque_falls_past_the_peak_slip() {
     }
     panic!("the ramp did not carry the slip past two and a half times the peak's ({peak_slip})");
 }
+
+/// Only the last step moves on the map. A translated corner must keep the millimetre-scale
+/// steering levers even where the body's world positions round to a millimetre.
+#[test]
+fn steering_keeps_its_levers_far_from_the_origin() {
+    let corner = |distance| {
+        let mut car = golf();
+        let mut pose = placed_pose(&car);
+        pose.velocity = pose.forward().map(|v| 18.0 * v);
+        car.place(pose);
+        for i in 0..300 {
+            let steering = (i as f32 - 150.0).max(0.0) * 0.0012;
+            car.step(DT, &CarControl { steering, ..Default::default() }, &mut FlatPlane);
+        }
+        car.displace([distance, distance, 0.0], [0.0; 3]);
+        car.step(DT, &CarControl { steering: 0.18, ..Default::default() }, &mut FlatPlane);
+        let wheels = car.wheels();
+        for (i, gain) in car.steer_load_gains().into_iter().enumerate() {
+            assert_ne!(gain, 0.0);
+            assert_eq!(gain * wheels[i].load, car.steer_parts()[i][3]);
+        }
+        car.steering().steering_torque
+    };
+    let near = corner(0.0);
+    let far = corner(10_000.0);
+    assert!(near < -10.0 && (near - far).abs() < 0.02, "{near} vs {far}");
+}
+
+/// Compare the linkage against the change in spindle azimuth in a plane normal
+/// to the steering line. The strut's ratio changes as the suspension compresses.
+#[test]
+fn the_strut_ratio_follows_suspension_travel() {
+    let car = golf();
+    let kin = car.kinematics(1);
+    let rack = 0.055;
+    for q in [-0.04, 0.08] {
+        let axis = kin.at(q, rack).steer_axis;
+        let x = axis.cross(glam::Vec3::X).normalize();
+        let y = axis.cross(x);
+        let angle = |s| {
+            let spindle = kin.at(q, s).spin_axis;
+            spindle.dot(y).atan2(spindle.dot(x))
+        };
+        let h = 0.0001;
+        let expected = (angle(rack - h) - angle(rack + h)) / (2.0 * h);
+        let got = kin.steer_gain_at_travel(q, rack);
+        assert!((got - expected).abs() < 0.01, "{q}: {got} vs {expected}");
+    }
+}

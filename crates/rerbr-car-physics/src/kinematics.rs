@@ -697,19 +697,27 @@ impl Kinematics {
         self.steer_gain_at(0.0)
     }
 
-    /// The road wheel's turn per metre of rightward rack at rack travel `rack` (element travel 0), rad/m (positive): the
-    /// linkage's ratio, by which a moment about the steering line becomes a rack force.
+    /// Steering ratio at the reference travel, rad/m.
     pub fn steer_gain_at(&self, rack: f32) -> f32 {
+        self.steer_gain_at_travel(0.0, rack)
+    }
+
+    /// Rightward knuckle rotation per metre of rack at the current suspension compression.
+    /// For unit steering axis k and spindle s, ds/d(angle) = k × s. Project onto that
+    /// tangent to measure the rotation about the inclined line that carries the moment.
+    pub fn steer_gain_at_travel(&self, q: f32, rack: f32) -> f32 {
         if self.ns < 2 {
             return 0.0;
         }
-        let yaw = |rack: f32| {
-            let s = self.at(0.0, rack).spin_axis;
-            s.y.atan2(s.x)
-        };
+        let pose = self.at(q, rack);
+        let tangent = pose.steer_axis.cross(pose.spin_axis);
+        let norm = tangent.length_squared();
+        if norm < 1e-6 {
+            return 0.0;
+        }
         let h = (self.ds as f32).min(1e-3);
-        // A rightward turn takes the spin axis clockwise: its heading falls.
-        ((yaw(rack - h) - yaw(rack + h)) / (2.0 * h)).abs()
+        let delta = self.at(q, rack - h).spin_axis - self.at(q, rack + h).spin_axis;
+        delta.dot(tangent) / (2.0 * h * norm)
     }
 }
 
@@ -845,6 +853,17 @@ mod tests {
         let k =
             Kinematics::straight(Vec3::new(2.5, 0.75, 0.3), Vec3::Y, 1.1, (-0.1, 0.1), 0.07, 0.08, true, Some(axis));
         (k, axis)
+    }
+
+    #[test]
+    fn inclined_axis_gain_is_the_inverse_arm_through_travel_and_lock() {
+        let (k, _) = published_axis();
+        for q in [-0.04, 0.0, 0.08] {
+            for rack in [-0.065, 0.0, 0.035] {
+                let gain = k.steer_gain_at_travel(q, rack);
+                assert!((gain - 1.0 / 0.08).abs() < 0.04, "{q} {rack}: {gain}");
+            }
+        }
     }
 
     #[test]
