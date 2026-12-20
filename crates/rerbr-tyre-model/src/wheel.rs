@@ -796,7 +796,8 @@ impl Tyre for Brush {
                     stiffness(used.cy0, brush::M_CY),
                     vr,
                 ),
-                rolling_power: f64::from(rolling * x.load * spin_speed.abs()),
+                // Use the same smoothed torque as the spin solve, including the approach to lock.
+                rolling_power: -f64::from(rolling_moment) * f64::from(x.spin),
                 rim_power: self.rim_heat,
                 contact_area: p.patch_area(e.half_length),
                 wetness: e.wetness,
@@ -1023,6 +1024,21 @@ mod tests {
         // Airborne: no deflection, no force, and the held deflection is cleared.
         let off = t.contact(&Input { load: 0.0, ..rolling(0.0, 0.0) });
         assert_eq!((off.forward, off.left, off.loaded_radius), (0.0, 0.0, 0.315));
+    }
+
+    #[test]
+    fn rolling_heat_matches_the_resisting_moment_through_lock_and_reverse() {
+        let kind = crate::catalogue::for_kind(0);
+        let built = kind.build(&kind.reference_size());
+        let mut tyre = Brush::new(built.compound).with_thermal(built.thermal.unwrap());
+        for v in [25., 0.5, 0.02, 0., -0.02, -0.5, -25.] {
+            let input = Input { spin: v / 0.315, ..rolling(25., 0.) };
+            let before = tyre.tread_report().unwrap().budget.rolling;
+            let force = tyre.contact(&input);
+            let heat = tyre.tread_report().unwrap().budget.rolling - before;
+            let work = -f64::from(force.rolling_moment) * f64::from(input.spin) * f64::from(input.dt);
+            assert!(work >= 0. && (work - heat).abs() < 1e-9, "speed {v}, heat {heat} J, work {work} J");
+        }
     }
 
     #[test]
