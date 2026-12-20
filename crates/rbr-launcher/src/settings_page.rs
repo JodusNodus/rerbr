@@ -7,7 +7,7 @@ use egui::{Align, Layout, RichText};
 
 use crate::get_page::GetMore;
 use crate::kit::{self, Rows};
-use crate::pages::{Page, NGP_WHY, NO_NGP};
+use crate::pages::{Page, NGP_WHY};
 use crate::theme::{GOOD, TEXT_2, TEXT_3, WARN};
 use crate::{catalog, controls_page, settings, Form};
 
@@ -82,7 +82,7 @@ impl Form {
             kit::body(ui, |ui| {
                 ui.columns(2, |columns| {
                     self.game_column(&mut columns[0]);
-                    crate::physics::experimental_section(
+                    crate::physics::settings_section(
                         &mut columns[1],
                         &mut self.physics,
                         self.session_physics,
@@ -100,6 +100,7 @@ impl Form {
         let has_ngp = self.ngp_revision.is_some();
         let root = self.game_root();
         let dll_problem = self.ngp_dll.problem(&self.data, &root);
+        let physical = self.drive_physics() == crate::physics::PhysicsProfile::Physical;
         let ngp_ok = has_ngp && dll_problem.is_none();
         let can_download = self.can_download_ngp();
         let cars = self.catalog.cars.iter().filter(|c| c.unavailable().is_none());
@@ -126,20 +127,21 @@ impl Form {
             status_row(
                 rows,
                 "NGP",
-                ngp_ok,
+                physical || ngp_ok,
                 |ui| {
                     ui.add(
                         egui::Label::new(match (has_ngp, &dll_problem) {
+                            _ if physical && !ngp_ok => "Optional",
                             (true, None) => self.ngp_label.as_str(),
                             (true, Some(problem)) => problem.as_str(),
-                            (false, _) => NO_NGP,
+                            (false, _) => "Missing",
                         })
                         .wrap(),
                     );
                 },
                 |ui| download = can_download && ui.button("Download NGP 7.4.778…").clicked(),
             );
-            if !ngp_ok {
+            if !physical && !ngp_ok {
                 rows.hint(NGP_WHY);
             }
             status_row(

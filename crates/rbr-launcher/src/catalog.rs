@@ -38,19 +38,13 @@ fn is_ngp_car(common: &str) -> bool {
 
 /// The cars the launcher offers, of `cars` (the archive ones, the RSF ones and the added ones): the archive slots
 /// `ngp_cars` has NGP data for, and every pack car. With RSF's cars, the archive slot 5 is left out: in RallySimFans' archive it
-/// is the RSF car last picked, which the list already has. A spec car with no NGP data ([`Car::no_ngp`]) is offered only
-/// where the physical car is ([`crate::physics::physical_enabled`]); hidden, it is a missing car to every list, browser
-/// and saved choice.
+/// is the RSF car last picked, which the list already has. Spec cars without NGP data are listed for Physical.
+/// The selected profile checks compatibility before starting (`PhysicsProfile::refusal`).
 pub fn ngp_offered(cars: &[Car], ngp_cars: &[u32]) -> Vec<Car> {
-    offered(cars, ngp_cars, crate::physics::physical_enabled())
-}
-
-fn offered(cars: &[Car], ngp_cars: &[u32], physical: bool) -> Vec<Car> {
     let rsf = cars.iter().any(|c| matches!(c.physics, Physics::Pack(_)) && !c.added);
     let offered = |c: &&Car| {
-        (!c.no_ngp || physical)
-            && (matches!(c.physics, Physics::Pack(_) | Physics::Spec(_))
-                || ngp_cars.contains(&c.slot) && !(rsf && c.slot == car_pack::SLOT))
+        matches!(c.physics, Physics::Pack(_) | Physics::Spec(_))
+            || ngp_cars.contains(&c.slot) && !(rsf && c.slot == car_pack::SLOT)
     };
     cars.iter().filter(offered).cloned().collect()
 }
@@ -932,7 +926,7 @@ impl Catalog {
         }
     }
 
-    /// Offers the cars NGP drives, with the archive's NGP slots `ngp_cars` ([`ngp_offered`]).
+    /// Offers pack and spec cars, with the archive's NGP slots `ngp_cars` ([`ngp_offered`]).
     pub fn offer(&mut self, ngp_cars: &[u32]) {
         self.cars = ngp_offered(&self.all_cars, ngp_cars);
     }
@@ -1542,9 +1536,8 @@ mod tests {
         assert_eq!(names(ngp_offered(&with_rsf, &[2, 4, 5, 6])), ["RETAIL2", "RETAIL4", "RETAIL6", "RSF"]);
     }
 
-    /// A spec car with no NGP data is offered with the physical car on and hidden with it off, whatever else the list has.
     #[test]
-    fn a_car_with_no_ngp_data_is_offered_only_with_the_physical_car() {
+    fn a_spec_car_without_ngp_data_is_listed_for_physical() {
         let spec = |name: &str, no_ngp| Car {
             name: name.into(),
             slot: car_pack::SLOT,
@@ -1555,9 +1548,6 @@ mod tests {
         };
         let cars = [spec("Bare", true), spec("Filled", false)];
         let names = |cars: Vec<Car>| cars.into_iter().map(|c| c.name).collect::<Vec<_>>();
-        assert_eq!(names(offered(&cars, &[], true)), ["Bare", "Filled"]);
-        assert_eq!(names(offered(&cars, &[], false)), ["Filled"]);
-        // The public entry follows the switch (on under test), and `Catalog::offer` fills the list from it.
         let mut catalog = Catalog { all_cars: cars.to_vec(), ..Catalog::default() };
         catalog.offer(&[]);
         assert_eq!(names(catalog.cars.clone()), ["Bare", "Filled"]);

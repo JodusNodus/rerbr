@@ -219,10 +219,10 @@ impl Fix {
 }
 
 /// What the launcher says without NGP's archive.
-pub const NO_NGP: &str = "No NGP in your sources; ReRBR needs NGP 7.4.778.";
-/// Why ReRBR needs NGP 7.4.778 and what its download changes, under the Settings page's NGP row.
-pub const NGP_WHY: &str = "ReRBR's physics is verified against NGP 7.4.778 only. Its download keeps NGP.dll and \
-                           physics.rbz in ReRBR's folder; nothing installed changes.";
+pub const NO_NGP: &str = "NGP 7.4.778 is missing. Download it or select Experimental (Physical) in Settings.";
+/// Which NGP version to use and where it goes, under the Settings page's NGP row.
+pub const NGP_WHY: &str = "The NGP 7 model requires version 7.4.778. The download stays in ReRBR’s folder. \
+                           Experimental (Physical) runs without NGP.";
 /// What the launcher says without a car NGP drives.
 pub const NO_CARS: &str = "No cars yet. Download cars from gvrc.de's NGP car packs on Library > Cars, or \
                           add a source with community cars (Sources in Settings > General).";
@@ -233,7 +233,7 @@ const INCOMPLETE: &str = "ReRBR is incomplete: its driving window or physics pro
 impl Form {
     /// What the game lacks to drive: NGP's archive ([`NO_NGP`]), or a car NGP drives ([`NO_CARS`]).
     pub fn no_ngp(&self) -> Option<String> {
-        if self.ngp_revision.is_none() {
+        if self.drive_physics() != crate::physics::PhysicsProfile::Physical && self.ngp_revision.is_none() {
             return Some(NO_NGP.to_owned());
         }
         self.catalog.cars.is_empty().then(|| NO_CARS.to_owned())
@@ -717,6 +717,7 @@ mod tests {
         // The physical car drives without NGP: no NGP issue (its cars are the pack and spec cars).
         let mut physical = form(&retail, true);
         physical.physics = crate::physics::PhysicsProfile::Physical;
+        assert_ne!(physical.no_ngp().as_deref(), Some(NO_NGP));
         assert!(physical.readiness().is_none_or(|i| i.text != NO_NGP), "{:?}", physical.readiness().map(|i| i.text));
         assert_eq!(page(&form(&ngp, false)), (Page::Settings, Some((INCOMPLETE.to_owned(), None))));
         let mut no_cars = form(&ngp, true);
