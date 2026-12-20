@@ -407,6 +407,49 @@ out of 512, with whole-test misses in parentheses. A miss means no passing metri
   car about 200 kN per tyre on its first step. Construction now starts the tyres at the plane before a
   direct settle. Explicit placement is unchanged (`wheel_momentum.rs`, `aids.rs`, `stall.rs`, `flat_tyre.rs`).
 
+## Physical 0.1.13 and 0.1.14
+
+`--ct-pairing paired --ct-world flat --ct-noise 0 --ct-tyre catalogue`, the same eight packs as 0.1.12.
+The pad controller, distance and sideslip now use the whole-car CG, including angular velocity at the offset.
+At 720 Hz the pad controller previously counted 1.008 s per second. It now takes the actual step. Both
+corrections affect comparisons across versions. Physical 0.1.13 heats a rolling tyre by the resisting
+torque actually applied times spin, including the low-speed fade. 0.1.14 changes only stage contacts.
+
+Median physical minus reference, 7 ms. Steer at 0.4 g, low-step yaw gain and roll at 0.4 g are relative.
+Each row requests 512 metrics. Passes below are over available pairs. Missing snow metrics include 48
+physical roll measurements and additional experimental Alpine results.
+
+| Pad | Reference | Pass / pairs | 150 km/h stop | Steer | Yaw gain | Roll |
+| --- | --- | --- | --- | --- | --- | --- |
+| Tarmac | NGP | 292/512 | +11.77 m | −3.8% | +6.1% | −26.4% |
+| Tarmac | Experimental | 344/512 | −1.20 m | +4.0% | −3.8% | −5.5% |
+| Gravel | NGP | 222/512 | −5.09 m | −15.9% | +20.2% | −35.2% |
+| Gravel | Experimental | 379/512 | −3.93 m | −2.4% | +0.8% | −3.0% |
+| Snow | NGP | 158/464 | +11.27 m | −3.9% | +4.9% | −37.0% |
+| Snow | Experimental | 288/449 | −1.61 m | −8.1% | +9.2% | −7.4% |
+| Tarmac pack brush | NGP | 270/512 | +11.90 m | −11.2% | +14.4% | −27.8% |
+| Tarmac pack brush | Experimental | 389/512 | −2.50 m | −2.7% | +2.8% | −8.0% |
+
+- Porsche tarmac 150 km/h stops, distance and first front/rear lock in seconds. Physical 92.85 m (0.378/0.686),
+  NGP 79.76 m (0.760/1.297), experimental 89.81 m (0.242/2.432). At 720 Hz physical gives 93.04 m
+  (0.383/0.681). Minimum rear load over 0.5 s at the standard steps is 2707, 2298 and 2572 N respectively.
+- Median absolute error in yaw-rate change after 1 s of tarmac corner braking against NGP and experimental
+  is 3.29 and 18.44°/s at matched deceleration, 3.19 and 15.77°/s with equal steering amplitude and pedal.
+  All eight pairs entered steadily. On the pack brush the latter errors are 4.40 and 15.30°/s. With the
+  experimental steering and pedal the physical Porsche locks its inside front at 0.581 s (pack brush 0.917 s),
+  experimental keeps rolling through 1 s. The runs still have independent entry speed control.
+- Stage 615 with the same physical build as the catalogue pads. The initial Alpine and C2 impacts were
+  ground features inside the nose, with backward impulses of 5.65 and 8.43 kN·s along world y at 0.50
+  and 0.20 m off line. Instrumented traces matched the original physical runs byte for byte. Neither car
+  touched props or brake walls. 0.1.14 restricts edge and vertex normals to directions the mesh supports.
+- First 5 km of 615, default 30 m/s cap. Physical 0.1.13 → 0.1.14, then bare NGP and experimental
+  (same reference drives for both physical versions). Alpine rolled at 1,095 m → 259.9 s, 246.8 and
+  425.4 s. C2 rolled at 1,501 m → 239.5 s, stuck at 3,941 m after four recoveries and 436.0 s.
+  Fiesta 268.0 s → rolled at 4,110 m, 240.4 and 334.0 s. The Fiesta reaches world y = −70 m
+  3.53 m off line at 24.8 m/s with repeated full-lock corrections (previously 0.75 m at 29.8 m/s,
+  NGP 1.31 m at 3.0 m/s, experimental 2.49 m at 2.9 m/s). Closed-loop runs do not isolate steering
+  from the contact response. Snow stability remains open.
+
 ## Method notes
 
 - Steady loads: a force at the CG held for 4-5 s (d'Alembert stand-in for the acceleration), the tyres holding it
