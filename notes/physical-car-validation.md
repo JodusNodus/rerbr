@@ -492,3 +492,23 @@ Local measurements and probe at `~/rerbr-dev/corner-grip-0.1.14/` (base `dc505f7
 - Handbrake for 0.44 s then straighten with clutch down, C2 and Fiesta from 80 and 100 km/h. At 30–45 deg sideslip
   after release, horizontal acceleration across the body is 0.943 / 0.849 / 0.952 g on 17 and 0.884 / 0.867 / 0.926 g
   on 33. Speed in the band differs. The ramp deficit does not extend uniformly to sideways slides.
+
+## Corner braking controls and gravel displacement (0.1.15, 2026-12-20)
+
+Same pad, inputs and cars as above. Local controls, traces and report at `~/rerbr-dev/corner-grip-followup/`.
+
+- `brake-turn.csv` now appends `dpath_deg_s` and `ref_dpath_deg_s`, the change in velocity heading rate from the
+  last 0.5 s of entry to 0.95–1.05 s. Subtract from yaw rate change for sideslip rate change. Blank near rest.
+- Fiesta, adjusted asphalt input, locked centre. Shifting brake bias ±3 percentage points at fixed total changes
+  peak sideslip by ≤0.12 deg. Opening the centre separates mean axle rim speeds by 0.88 m/s at 0.65–0.95 s
+  and cuts peak sideslip from 28.7 to 2.7 deg. Opening the front instead raises it to 80.9 deg (entry +0.045 g).
+- Lancer, same window, inside rear unloaded. Opening the viscous centre drops inside front rim speed from
+  9.48 to 5.49 m/s and lateral force from 640 to 409 N. Moving half the front bar rate rearward gives 551 N.
+  These controls also change the entry state. Keep the pack settings.
+- Physical gravel side force opposes true lateral motion, magnitude ρ min(length × depth, compliance × load / width)
+  × min(|v|, 8 m/s)² times gravel share. Assume material 17 density 1300 kg/m³ and firm compliance 1.5e−7 m/Pa.
+  The patch supplies length at load. No extra trail, spin torque or tread heat.
+- Four-car ramp medians on materials 17 / 9 / 33 are now 0.855 / 0.856 / 0.832 g. On 33, caps of 6 / 8 / 10 m/s
+  give peaks 0.807 / 0.832 / 0.848 g and C2/Fiesta 30–45 deg slide levels 0.918 / 0.944 / 0.976 g. Choose 8
+  to recover peak grip while limiting slide resistance. The C2 still peaks low on 33 (0.785 vs 0.848 NGP,
+  0.839 experimental). The cap is a calibration, with no measured stage-specific sink or compaction.
