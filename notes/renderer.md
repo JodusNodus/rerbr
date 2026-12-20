@@ -2409,7 +2409,7 @@ Lighting, in pieces (each measured on its own before the merge):
   and 10_O unchanged (no open sky).
   Once the sun is down the haze takes the clear sky's twilight (`scale.y`, not `scale.w`, which then holds the moon's
   direct light) fading out by `relight::NIGHT`: held, it lit an overcast night's haze to sky luma 140 over a black
-  stage (the weather reference's night row, `docs/weather/`); now 5 (before the change 15, the clear sky's twilight
+  stage (the night row of `scripts/weather-sheet.py`); now 5 (before the change 15, the clear sky's twilight
   in-scatter); dusk unchanged (147 to 144).
 - Crowns against CSP (2026-11-20, `shader.wgsl` `own_light`): a crown's sun through its leaves is `CROWN_TRANSMIT`
   (0.1, the leaf's neutral tint; was the tufts' 0.35, straw-tinted) and it keeps the sky's colour (was 0.4 of it).

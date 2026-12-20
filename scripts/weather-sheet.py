@@ -10,7 +10,7 @@ from 6 m higher, pitched 6 degrees up at 70 degrees of field of view, so that th
 picture is a `render-shots.py` shot (the launcher's command, every enhancement on, the autopilot driving; the car still
 at the start, out of the view), with the launcher's clouds, precipitation and start time set and the road dry. Writes
 DIR/<moment>-<clouds>-<rain>.png and .log; `--doc DIR` also writes DIR/<moment>.jpg (each picture 480x270, labelled)
-and DIR/README.md (docs/weather/ holds the committed ones). `--missing` renders only what --out lacks, `--no-render`
+and DIR/README.md for local review. `--missing` renders only what --out lacks, `--no-render`
 only makes the sheets from what it has. Needs what render-shots.py needs for that shot: the release `rerbr`, `viewer`
 and `rbr-standalone`, NGP, the car, and Joux Verte's SS7 imported reversed (`AC_Joux_Verte_SS7_2020_reverse`,
 notes/assetto.md).
@@ -82,7 +82,7 @@ def page(suns, dest):
              'One view with the sky well in frame (the Joux Verte reference shot\'s stage, from 6 m higher and pitched',
              '6 degrees up, 70 degrees of field of view) under every cloud cover, moment of the day and rain the launcher',
              'offers: per moment, rows are the clouds and columns the rain, the road dry, every enhancement on. Made by',
-             '`scripts/weather-sheet.py`; regenerate with `scripts/weather-sheet.py --doc docs/weather` and compare before',
+             '`scripts/weather-sheet.py`; regenerate with `scripts/weather-sheet.py --doc target/weather/sheets` and compare before',
              'and after a change to the sky, clouds, haze, rain or the exposure.\n']
     for sun, label in suns:
         lines.append(f'## {label}\n\n![{label}]({sun}.jpg)\n')
