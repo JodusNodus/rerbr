@@ -2128,11 +2128,12 @@ yaw balance). Units are 0.8 g, front / rear.
   gradient; the cornering change is +0.0008..0.0012 ours against ≈0 NGP, ours' front axle rising 1.4 times as far as
   NGP's under jacking, the same larger-RC cause. Not changed; the metric as change from the straight datum would
   separate the two (as `travel` does).
-- Unresolved, for the user: NGP's wheel solid sits at the spec's `hub` (the anchor after `place_hub`), 38-51 mm
-  outboard of our centre `hub + hub_offset · spin`. NGP's loads close the roll moment (Σ ΔN t / m a) to the spec's CG
-  height only with that wider track (Alpine 0.444 against 0.447 m; the narrow track gives 0.417). An experiment with
-  `hub_offset` ignored in the build made roll worse (51/96 against 60/96 on the 8 cars, rest 72 against 75/80), so it
-  is not applied. NGP's contract `WheelPose.hub_offset` is 0 (`rbr-recording`), so car-tests' NGP centres are anchors.
+- NGP's wheel solid sits at the spec's `hub` (the anchor after `place_hub`), 38–51 mm outboard of the
+  centre `hub + hub_offset · spin`. The recording lacks that offset. `NgpRef::wheels` restores it from the
+  live tyre definition for the contract's centre reads, including the rest metric and pad traces. The port
+  still adds `hub_pos × hub_force` at the anchor plus the tyre's own torque. Ignoring the offset in the
+  physical build worsened roll (51/96 against 60/96 on eight cars). See
+  [the load-transfer comparison](physical-car-validation.md#tyre-centres-and-roll-moments-0116).
 - CG and RC hand check, Fiesta Rally2: front RC at q = 0 from the hardpoints (arm pivot line ∩ perpendicular to the
   strut at the top mount, line from the patch to the centre line) 0.3757 m at our contact (0.3887 at the anchor's);
   the table's 0.3711 m. CG height at rest 0.4530 m; front hubs 0.1232 + 1.1329 · 0.0466 − 0.3094 + 0.32 = 0.4534 m.

@@ -96,7 +96,12 @@ impl CarPhysics for NgpRef<'_> {
     /// pneumatic trail alone omits the offset and hold torques.
     fn wheels(&self) -> [WheelRead; 4] {
         let runner = self.runner;
-        let poses = rbr_physics::step::read::wheel_poses(runner);
+        // The recording-compatible poses have anchors but no offsets. Restore the fitted offsets
+        // here so WheelPose::centre measures the tyre centre on both sides of the comparison.
+        let mut poses = rbr_physics::step::read::wheel_poses(runner);
+        for (pose, offset) in poses.iter_mut().zip(rbr_physics::step::read::hub_offsets(runner)) {
+            pose.hub_offset = offset;
+        }
         let scratches = rbr_physics::step::read::replay_scratches(runner);
         let rim_speeds = rbr_physics::step::read::wheel_speeds(runner);
         let spins = rbr_physics::step::read::wheel_spins(runner);

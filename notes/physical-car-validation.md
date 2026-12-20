@@ -598,7 +598,8 @@ Peak absolute sideslip fell from 3.54/9.89/3.11° to 3.05/9.80/3.01°. Mean abso
   on the Lancer and +322 N on the Fiesta. The controls change the motion too.
 - Lancer inside-front gap to experimental 442 N. Splitting the observed normal moment by transfer-weighted
   track and reported CG height gives +344 N from track, +245 N from height and −126 N from lateral force,
-  −22 N other terms (rounded). The track comparison uses physical wheel centres and reference anchors.
+  −22 N other terms (rounded). The original calculation used physical wheel centres and reference anchors.
+  See [the corrected comparison](#tyre-centres-and-roll-moments-0116) for the actual spans.
   These are accounting terms. Zero hub offsets and reduced spring support by projected static hub weight
   together give 2279 N vs 1918 N stock but raise yaw change from 6 to 14 deg/s. Keep the pack geometry.
 - The [FIA N-5469 erratum](https://historicdb.fia.com/sites/default/files/car_attachment/1601050201/homologation_form_number_5469_group_n.pdf#page=17)
@@ -624,3 +625,27 @@ Peak absolute sideslip fell from 3.54/9.89/3.11° to 3.05/9.80/3.01°. Mean abso
   Lancer yaw gain 6.0 → 7.6, path 5.6 → 4.4 deg/s. Entry lateral acceleration changes by <0.01 g.
   Keep the calibration pending better evidence on dry rally tyres. Local curves and 14 trials at
   `~/rerbr-dev/tyre-postpeak-0.1.16/`.
+
+## Tyre centres and roll moments (0.1.16)
+
+- `NgpRef::wheels` now reads the fitted hub offsets alongside the recording-compatible poses. The live
+  Fiesta test caught 0 instead of −51 mm. Dry 80 km/h brake-turn as above, means over 0.65–0.95 s,
+  physical / NGP / experimental. Front tyre-centre spans are 1467 / 1471 / 1471 mm on the Lancer
+  and 1606 / 1612 / 1611 mm on the Fiesta. The reference anchors sit 50 / 51 mm outboard per wheel.
+- Of the Lancer's 442 N inside-front deficit to experimental, the two axles' centre spans account for
+  36 N. The anchor arm adds 306 N and the tyre's roll torque beyond the force at ground under the anchor
+  offsets 222 N. Reported CG height adds 253 N, lateral force offsets 130 N, midpoint and total load
+  give −10 and +25 N, other moments +184 N. These terms split the measured balance. They interact.
+- Lancer reported CG heights on the straight 475 / 462 / 463 mm, late 504 / 466 / 477 mm.
+  Late physical minus experimental at the front gives −3.3 mm from tyre-centre height, +26.7 mm from
+  vertical separation in the car frame and +3.8 mm from body attitude. The physical moving centroid
+  stands a further 8 mm above its fixed datum.
+- Physical late roll moment beyond lateral force × reported height, Lancer / Fiesta 299 / 317 N·m.
+  Moving centroid accounts for 126 / 115 N·m and wheel angular momentum including rolling resistance
+  124 / 205 N·m. Using 0.14 in just the roll part of wheel precession (the coefficient in NGP's
+  `wheel::walk::spin_cross`) adds 92 / 46 N inside front. Lancer yaw change 6.0 → 9.3 deg/s while
+  path rate change stays 5.6 → 5.5 deg/s. Keep the physical wheel inertias.
+- Lancer outside rear hits the 0.5 minimum suspension force projection throughout the late window
+  (raw mean 0.427). Removing that minimum changes inside-front load 1918 → 1910 N and slip 45.6 → 45.3%.
+  The Fiesta stays above the limit. No handling change. Local force balances, traces and controls
+  for 18 paired runs, 12 moment trials and 16 limit trials at `~/rerbr-dev/transfer-0.1.16/`.

@@ -2393,6 +2393,13 @@ fn the_physical_car_drives_live_in_place_of_ngp_s() {
         let mut live = Live::boot(&data, &args.stage, &race, &stage, MarkerSettings::default(), false).unwrap();
         let ngp_wheels = rbr_physics::step::read::wheel_poses(live.runner());
         let hubs = rbr_physics::step::read::hub_offsets(live.runner());
+        // The adapter can read the fitted offsets even though the recorded wheel poses omit them.
+        let reference = crate::physics::ngp_car::NgpRef::new(live.runner()).wheels();
+        assert!(hubs.iter().any(|offset| offset.abs() > 0.01));
+        for k in 0..4 {
+            assert_eq!(reference[k].pose.anchor, ngp_wheels[k].anchor);
+            assert_eq!(reference[k].pose.hub_offset, hubs[k]);
+        }
         let ngp_pose = rbr_physics::step::read::car_pose(live.runner());
         let chosen = crate::physics::physical::race_car(&race, None).unwrap();
         let built =
