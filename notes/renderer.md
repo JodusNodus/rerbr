@@ -1922,6 +1922,13 @@ needles and displays from RBRHUD's gauges, drawn into the dial textures from the
 `needles.rs` (ours): a model's needle meshes turned about their pivots by its gauges file
 (`notes/cameras-hud-launcher.md`).
 
+## Static wet roads (2026-12-20)
+
+Local slopes (user's pick). Wet gravel has longer, rain-sensitive wheel tracks that break on grades. Wet asphalt
+keeps a thicker film near the edges and in local hollows, a thinner film on slopes. No accumulation or drainage
+pass. Spray keeps its own coverage estimate. Sipirkakim bonnet shows separate tracks, Bois de Bie retains verge
+reflections, Lucéram changes little. Dry Odry and damp Sipirkakim captures were byte-identical to baseline.
+
 ## Enhancements
 
 `renderer::Enhance`, `--enhance a,b` or `all`. Our lighting is the only look (user decision 2026-12-03: the retail
