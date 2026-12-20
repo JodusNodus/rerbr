@@ -9,7 +9,7 @@ JPEGs of the 49 shots of [`data/shots.json`](../../data/shots.json), made by
 
 ### day-gabiria-m3-flyby
 
-BMW M3 E30 GrpA, Gabiria Legazpi (RSF 450), flyby view, 11:00
+BMW M3 E30 GrpA, Gabiria–Legazpi 2004 by SuperStage (AC import 1162913), flyby view, 11:00
 
 ![day-gabiria-m3-flyby](day-gabiria-m3-flyby.jpg)
 
@@ -95,7 +95,7 @@ Toyota GR Yaris Rally2, Comb I (RSF 621), flyby view, 05:45
 
 ### golden-gabiria-escort-chase
 
-Ford Escort Mk II RS Grp4, Gabiria Legazpi (RSF 450), chase view, 19:00
+Ford Escort Mk II RS Grp4, Gabiria–Legazpi 2004 by SuperStage (AC import 1162913), chase view, 19:00
 
 ![golden-gabiria-escort-chase](golden-gabiria-escort-chase.jpg)
 
@@ -289,7 +289,7 @@ Subaru Impreza GC8 555 GrpA, Vargasen 2 (DiRT Rally import 1091719), cockpit vie
 
 ### night-gabiria-fiesta-chase
 
-Ford Fiesta Rally2, Gabiria Legazpi (RSF 450), chase view, 22:15
+Ford Fiesta Rally2, Gabiria–Legazpi 2004 by SuperStage (AC import 1162913), chase view, 22:15
 
 ![night-gabiria-fiesta-chase](night-gabiria-fiesta-chase.jpg)
 
