@@ -675,8 +675,30 @@ Peak absolute sideslip fell from 3.54/9.89/3.11° to 3.05/9.80/3.01°. Mean abso
 - Flat 9 mm gravel, 80 km/h steering ramp, 720 Hz. Physical / NGP / experimental peak 250 ms path-normal g
   on the Lancer 0.854 / 0.822 / 0.869, Fiesta 0.856 / 0.857 / 0.847. At 70–75% lock the physical Lancer still
   averages 0.822 g at 79.9 km/h. Only the physical Lancer spins as the controller adds throttle near full lock.
-- Lancer at 59–59.9 s. With speed control and rising steer, sideslip 92 / 10 / 11° at 48 / 80 / 80 km/h.
+- Lancer from 59 s through 59.9 s or 0.1 s before trace end if earlier. With speed control and rising steer,
+  sideslip 92 / 10 / 11° at 48 / 80 / 80 km/h.
   Freeze each model's throttle at 75% lock and continue steering, 10 / 9 / 10° at 76 / 77 / 78 km/h.
   Hold steering at 75% with speed control, 9 / 9 / 9° at 80 km/h. Same inputs up to that point within each
   model. Speed, load and slip evolve together after it. These runs do not establish a lower gravel friction
   coefficient. Local comparisons, controls and calculations for both surfaces at `~/rerbr-dev/ride-0.1.16/`.
+
+## Rear differential under power on gravel (0.1.16)
+
+- Same ramp, `--ct-pairing paired --ct-tyre catalogue --ct-step 0.0013888889 --ct-world flat --ct-noise 0`.
+  Lancer physical / NGP / experimental max absolute sideslip in the three seconds from peak body g
+  6.7 / 9.1 / 9.9°, full run 113.3 / 9.8 / 11.1°. Only physical crosses 60° at 58.50 s, 88% lock, full throttle.
+  C2 and Fiesta stay below 10° throughout in all three. The 911 SC RS spins in all three.
+- From 75% lock (50 s), replay the Lancer physical throttle in each model. Max sideslip 113 / 13 / 15°.
+  Opening just the physical rear or centre gives 9 / 10°, opening the front 98°. Each model enters on
+  its own speed controller. The same pedal does not guarantee equal wheel torque.
+- Physical only, replay the same gearbox output impulses, no braking. First 150 ms, stock vs rear preload
+  alone at 79.8 km/h. Rear transfer 192 vs 130 N·m, outside rear forward force 1766 vs 1552 N and lateral
+  3718 vs 3840 N in the horizontal car axes. Rear drive yaw moment about the sprung centre +835 vs +638 N·m,
+  rear lateral −6825 vs −6901 N·m. Net contact yaw moment including aligning moments +1 vs −256 N·m.
+- Same torque replay, rear power lock 0 / 35 / 40 / 45 / 50%, preload 130 N·m. Max sideslip through 59.38 s
+  17 / 42 / 58 / 79 / 105°. Speeds diverge (101 vs 43 km/h at the extremes). Moving half either bar's rate
+  to the other axle still spins the car. With speed control instead, 45% rear power lock gives 12°.
+- At 55–55.25 s with speed control, physical transfers 240 N·m to the outside rear (50% × 960 N·m / 2).
+  NGP and experimental calculate their limits from wheel reactions, close to the 130 N·m floor. Limits
+  need not be transmitted torques. Keep the pack settings pending actual diff and wheel torque measurements.
+  Local controls, wheel forces and plots at `~/rerbr-dev/power-0.1.16/`.

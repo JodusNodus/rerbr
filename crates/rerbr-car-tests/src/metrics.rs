@@ -336,6 +336,18 @@ pub fn analyse_coast(trace: &Trace, from_kmh: f64, drag: f64) -> Result<Coast, S
 
 // ---------- handling (handling.py) ----------
 
+/// The first spin during a steering ramp. Time is relative to the start of the ramp.
+#[derive(Clone, Copy, Debug)]
+pub struct RampSpin {
+    /// Seconds.
+    pub t: f64,
+    /// Speed in m/s.
+    pub v: f64,
+    /// Fraction of lock, positive left.
+    pub steer: f64,
+    pub throttle: f64,
+}
+
 /// The ramp steer's metrics (`analyse_ramp`).
 #[derive(Clone, Debug)]
 pub struct Ramp {
@@ -357,6 +369,9 @@ pub struct Ramp {
     /// true = oversteer (OS), false = understeer (US).
     pub os: bool,
     pub spun: bool,
+    /// Largest absolute sideslip in degrees over the whole run, including late slides.
+    pub max_abs_beta: f64,
+    pub spin: Option<RampSpin>,
     pub v: f64,
     pub gear: i32,
 }
@@ -395,6 +410,14 @@ pub fn analyse_ramp(trace: &Trace) -> Result<Ramp, String> {
     };
     let peak_t = trace.t_run(ip);
     let beta_after = trace.peak_abs("beta", peak_t, peak_t + 3.0);
+    // The handling verdict looks only three seconds past peak g. The speed controller
+    // can still add enough power to spin the car much later in the ramp.
+    let spin = run.iter().find(|s| s.spinning()).map(|s| RampSpin {
+        t: s.t - run[0].t,
+        v: s.v,
+        steer: s.steer,
+        throttle: s.thr,
+    });
     Ok(Ramp {
         peak: pk,
         peak_t,
@@ -408,7 +431,9 @@ pub fn analyse_ramp(trace: &Trace) -> Result<Ramp, String> {
         beta_after,
         dgdt,
         os: beta_after > OVERSTEER_DEG,
-        spun: trace.spun(0.0, None),
+        spun: spin.is_some(),
+        max_abs_beta: trace.peak_abs("beta", 0.0, f64::INFINITY).abs(),
+        spin,
         v: trace.mean("v", 0.0, peak_t),
         gear: run[0].gear,
     })

@@ -495,6 +495,11 @@ brush on both cars. `both` means plain and brush, `all` adds experimental.
 0.5 s. In `brake-turn.csv`, `selected` marks the closest deceleration trial. The separate `reference_inputs`
 trial copies the reference's steering amplitude and brake pedal, with independent speed control on entry.
 Check both steady flags. The `ngp` columns always refer to the profile named by `pairing`.
+When the pad tests run a steering ramp, `ramp.csv` gives each pairing and model's peak lateral specific
+force and time, maximum absolute sideslip in the three seconds from that peak and over the full run, and the
+first spin (over 60° absolute sideslip above 3 m/s). Spin time is relative to ramp start, steering is a
+fraction of lock positive left, throttle a fraction of full pedal. No spin leaves the four event fields
+empty. This diagnostic adds no scored rows.
 NGP runs through `NgpCar` (restarted from the boot snapshot per run, the pairing's profile fitted at boot);
 the physical car is built from the same pack's spec core by one `build_physical_car` function in
 `physics/physical/build.rs` (`build_with` with the pairing's tyres and engine). `--out DIR` (default

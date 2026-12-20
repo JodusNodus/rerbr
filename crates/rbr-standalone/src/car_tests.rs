@@ -1207,10 +1207,25 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
     use std::fmt::Write;
     let mut trials = String::new();
     let mut stops = String::new();
+    let mut ramps = String::new();
     let optional = |x: Option<f64>| x.map(|v| format!("{v:.6}")).unwrap_or_default();
     for (idx, pi, ngp_m, our_m) in &results {
         let name = entries[*idx].name.replace('"', "\"\"");
         for (model, m) in [("physical", our_m), (pairings[*pi].profile.name, ngp_m)] {
+            if let Some(r) = &m.ramp {
+                let [time, speed, steer, throttle] =
+                    r.spin.map(|s| [s.t, s.v, s.steer, s.throttle].map(|v| format!("{v:.6}"))).unwrap_or_default();
+                let _ = writeln!(
+                    ramps,
+                    "{},\"{name}\",{model},{:.6},{:.6},{:.6},{:.6},{},{time},{speed},{steer},{throttle}",
+                    pairings[*pi].label,
+                    r.peak,
+                    r.peak_t,
+                    r.beta_after.abs(),
+                    r.max_abs_beta,
+                    r.spun
+                );
+            }
             for (test, run) in [("brake100", m.brake100), ("brake150", m.brake150), ("brake-threshold", m.brake100t)] {
                 if let Some(run) = run {
                     let [fl, fr, rl, rr] = run.lock.map(optional);
@@ -1316,6 +1331,11 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
         place: "NgpCar::place unimplemented (no placement path from Playback places the car at a pose; runs restart from the boot snapshot at the pad start, bit-exact). The noise floor's start-pose perturbation (+/-5 mm, +/-0.05 deg) is therefore omitted; steering only.".into(),
     };
     let _ = &mut report;
+    if !ramps.is_empty() {
+        let path = out_dir.join("ramp.csv");
+        let header = "pairing,car,model,peak_g,peak_s,abs_beta_3s_deg,max_abs_beta_deg,spun,spin_s,spin_m_s,spin_steer,spin_throttle\n";
+        std::fs::write(&path, format!("{header}{ramps}")).map_err(|e| format!("{}: {e}", path.display()))?;
+    }
     if !stops.is_empty() {
         let path = out_dir.join("brake-lock.csv");
         let header = "pairing,car,model,test,dist_m,rear_min_n,fl_s,fr_s,rl_s,rr_s\n";
