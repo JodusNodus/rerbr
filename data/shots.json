@@ -398,9 +398,9 @@
   "stage": 1996319,
   "car": "Toyota Celica 2000GT-FOUR RC (ST185) Group A",
   "view": "chase",
-  "sun": "best",
+  "clock": "07:30",
   "settings": {
-   "clouds": "partly"
+   "clouds": "clear"
   },
   "args": [
    "--camera",
