@@ -238,6 +238,11 @@ README pictures and the reference for graphics changes. The script needs release
 `rbr-standalone`, an install with NGP and the community stages and cars the shots name, and the upscaler for the
 same textures. Its docstring lists the options.
 
+For the blue Yaris in `fog-621-yaris-chase`, put the `textures/` folder from Zenor Designs’
+[Lõuna-Eesti Ralli 2026 livery](http://rbrskinscenter.free.fr/shared_link.php?ID=1563) under
+`skins/pack-toyotagryarisrally2/Zenor-Louna-Eesti-2026/` in the player folder. Without it the launcher uses
+the default paint.
+
 For a graphics change:
 
 1. Build from main and render a baseline: `scripts/render-shots.py --out BASE`.

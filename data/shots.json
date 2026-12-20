@@ -52,9 +52,12 @@
   "car": "Toyota GR Yaris Rally2",
   "view": "chase",
   "clock": "07:00",
+  "settings": {
+   "car_skins": "pack-toyotagryarisrally2:Zenor-Louna-Eesti-2026"
+  },
   "args": [
    "--fog",
-   "heavy"
+   "light"
   ],
   "at": 4915
  },
@@ -95,7 +98,7 @@
   "clock": "07:00",
   "args": [
    "--fog",
-   "heavy"
+   "light"
   ],
   "at": 5387
  },
