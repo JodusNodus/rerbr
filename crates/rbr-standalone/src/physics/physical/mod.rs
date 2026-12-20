@@ -35,7 +35,6 @@ pub use car::{car_control, Physical, STEP};
 pub use damage::Damage;
 #[cfg(test)]
 pub use damage::Zones;
-pub use ffb::Ffb;
 pub use game::{PhysicalStep, Standing};
 pub use place::{drive_line, start_pose};
 pub use rest::Rest;

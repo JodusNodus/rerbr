@@ -416,10 +416,7 @@ fn autopilot_physical(args: &Args, out: &Path, data: &Data, race: &boot::Race, s
             .with_damage(damage)
             .with_contacts(physical::scenery(live.runner()), None);
         // The trace's ffb column: the force feedback's torque from the tyres before the curve.
-        physical.set_ffb(physical::Ffb::of(
-            &chosen.spec,
-            &physical::Rest::of(&chosen.spec, race.surface, race.ffb_sensitivity),
-        ));
+        physical.set_ffb(physical::Rest::of(&chosen.spec, race.surface, race.ffb_sensitivity).sensitivity);
         let drove = autopilot::physical::drive_physical(
             &live,
             physical,

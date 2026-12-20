@@ -503,7 +503,7 @@ impl<'a> Live<'a> {
             StageObjects { characters: self.characters.clone(), ..physical::scenery(runner) },
             Some((&mut world, self.clock.step)),
         );
-        car.set_ffb(physical::Ffb::of(spec, &rest));
+        car.set_ffb(rest.sensitivity);
         car.set_rest(rest);
         car.set_texture(surface);
         self.physical = Some(car);

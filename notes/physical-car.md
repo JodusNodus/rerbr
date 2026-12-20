@@ -740,13 +740,12 @@ Progress, timing and the race flow come from the 1.02 loop as for NGP (`CarState
   `steer_axis` and `steer_point`, strut: ball joint, plain table: the stated line's foot): the ground's force at the
   patch (lateral at the trail, longitudinal at the scrub radius, load at the caster/KPI lever) plus the tyre's
   aligning moment, the tyre's parts faded under 1 m/s of `contact_forward_speed`, the load's whole (weight centres
-  at a standstill), times the table's d(steer angle)/d(rack) at the current rack and rack travel per turn; no fixed
-  trail (`--ffb-tyres` is only the switch). Tests `validation_steer_torque.rs` (K2): weight centring against the
-  virtual work `N dz/drack` at table nodes (Golf 77 deg of wheel: -2.52 against -2.62 N m, 4 %; the table's rack is
-  linear between nodes, so the few-mm lever is 10-20 % off between them), split-grip braking pull = Fx times the
-  table's offset (scrub 100 mm variant, 0.3-5 %), the torque 16 against 50 N m at 2.5 times the peak slip. Level on
-  the Golf (18 m/s ramp): 0.37 of the old fixed 25 mm trail at the peak (the Golf's caster 1.5 deg is a trail of 7 mm),
-  0.12 at 10 deg of slip: cars with little caster are lighter by their own geometry (`FFB_SCALE` below).
+  at a standstill). Each front wheel uses the spindle derivative projected onto the tangent about its steering
+  line at the current travel and rack (`steer_gain_at_travel`). The moment arm is relative to that line before
+  world translation. `SteerRead` uses rack travel per turn, so its physical torque is 2π times rim N·m.
+  Tests in `validation_steer_torque.rs` cover weight centring by virtual work, split-grip braking pull, the loss
+  of trail, the strut ratio through travel and the same turn translated 10 km on both axes.
+  The wheel takes this torque
   plus the road's texture, through NGP's `ffb_curve` with the boot's `max_torque` (`--ffb-sensitivity` after the
   launcher's per-car value). The wheel-side settings act on
   the force the step record carries, whichever car made it, so they work unchanged: strength, inverse and off
@@ -765,12 +764,11 @@ Progress, timing and the race flow come from the 1.02 loop as for NGP (`CarState
 - Road texture (`--ffb-surface`, the pause menu's FORCE surface bit): `rbr_ffb::surface_ffb::Texture::step` takes a
   `Step` (the front wheels' longitudinal and vertical forces about their steering axes, the synthetic profile's
   vertical force change at a distance) and a `CarInputs`; NGP's `fold` and our `Physical::fold_texture` fill them.
-  Ours: `WheelRead::longitudinal_force` (new) and `load` through the levers of `Axis::of(spec)` (the strut's lower
-  ball joint to its top mount against the patch under the hub, else the stated caster, kingpin, scrub), the
-  synthetic grain at the world's surface class of the wheel's tag (`WorldQuery::surface(tag).class`) through the
-  spec's tyre vertical stiffness (200 kN/m if absent), forward speed from the pose. The mesh's roughness reaches it
-  through the load (no separate ground query). Gravel RSF 101 at weight 1, over 10 m/s: mean |texture| 4.3, p90 9.3,
-  max 31.5 (the soft limit) against NGP's 4.7, 10.1, 31.2.
+  `Physical::fold_texture` takes each grounded front tyre's vertical stiffness at its current load and the
+  profile for its surface class. The load increment uses the same disc patch, steering line and linkage ratio
+  as that wheel's load contribution (`Car::steer_load_gains`), including setup and suspension travel. Mesh
+  roughness already reaches the steering through the tyre loads. Only the synthetic profile goes through
+  the texture filter and soft limit.
 - `FFB_SCALE` 1.0, re-checked 2026-12-16 with the steering-line torque (headless autopilot, Fiesta Rally2 S 105, `--trace-speed`
   ffb column against NGP's `--steer-breakdown` `levers`, speed over 10 m/s, torque per g of lateral acceleration):
   at 0.2-0.5 g RSF 107 322 ours against 324 NGP's (0.99; all over 0.05 g 321 against 314), RSF 117 299 against 354

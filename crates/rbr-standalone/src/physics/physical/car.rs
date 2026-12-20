@@ -9,7 +9,6 @@ use rerbr_car_contract::{CarPhysics, CarPose, WheelRead, WorldQuery};
 use rerbr_car_physics::aids::{Aids, Settings};
 
 use super::damage::Damage;
-use super::ffb::Ffb;
 use super::payload::{car_damage, Gearing};
 use super::place::{at_cg, lane_test, on_ground};
 use super::rest::Rest;
@@ -44,7 +43,7 @@ pub struct Physical {
     start: CarPose,
     start_hint: f32,
     pub gearing: Gearing,
-    pub(super) ffb: Option<Ffb>,
+    pub(super) ffb_sensitivity: Option<f32>,
     /// The frame words the race and the car fix ([`Rest`]).
     pub(super) rest: Rest,
     /// The road's texture (`--ffb-surface`), folded a step at a time ([`Physical::set_texture`]).
@@ -90,7 +89,7 @@ impl Physical {
             start,
             start_hint,
             gearing: Gearing::of(spec),
-            ffb: None,
+            ffb_sensitivity: None,
             rest: Rest::default(),
             texture: None,
             control: CarControl::default(),
