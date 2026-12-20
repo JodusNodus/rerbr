@@ -39,7 +39,7 @@ Audi quattro A2 GrpB, Pirttikulma (RSF 590), cockpit view, 17:30
 
 ### day-joux-verte-celica-chase
 
-Toyota Celica 2000GT-FOUR RC (ST185) Group A, Joux Verte SS7 reversed (AC import 1996319), chase view, best
+Toyota Celica 2000GT-FOUR RC (ST185) Group A, Joux Verte SS7 reversed (AC import 1996319), chase view, 07:30
 
 ![day-joux-verte-celica-chase](day-joux-verte-celica-chase.jpg)
 
