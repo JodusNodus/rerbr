@@ -248,7 +248,7 @@ For a graphics change:
 
 For a change to the sky, clouds, haze, rain or exposure, `scripts/weather-sheet.py` renders one view with the sky in
 frame under every cloud cover, moment of the day and rain the launcher offers (100 pictures, one sheet per moment);
-`--doc docs/weather` updates the committed [weather reference](weather/README.md).
+`--doc target/weather/sheets` writes the sheets and a local Markdown gallery.
 
 For a change to the exposure, tone curve or grade, `viewer --chart camera|up` puts a ColorChecker in the view, lit as
 the scene (a screenshot writes where its patches landed); `scripts/grade-chart.py SHOTS_DIR` reads it against the
