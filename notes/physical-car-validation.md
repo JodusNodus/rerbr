@@ -722,3 +722,30 @@ Peak absolute sideslip fell from 3.54/9.89/3.11° to 3.05/9.80/3.01°. Mean abso
 - Audi quattro A2 also spins only in physical. Its rear outputs are still locked at 40–40.25 s, below
   the 60% limit. Fiesta stable in all three, Escort spins in all three. Local measurements and method
   at `~/rerbr-dev/diff-verdict-0.1.16/`.
+
+## Stage coordinates (0.1.17)
+
+- `tests/translation.rs` drives the same Golf on two level planes 5000, −6000, 500 m apart at 720 Hz.
+  In a three-second braking turn, peak wheel-load and yaw-rate differences fall from 99.2 N and 0.230°/s
+  to zero. The largest position difference falls from 33.1 to 0.244 mm. A 0.15 m/s airborne coast over
+  half a second travels 74.7 mm relative to a stationary drop, previously 0 mm (expected 75 mm).
+- `Car` accumulates the sprung centre in f64. The tyres, hubs and moment arms use world axes relative to
+  the opening centre. The contract still reports f32 positions and hit points, so sloping or irregular
+  surfaces can retain rounding error in the ground query.
+- Tarmac and gravel, 80 km/h at 720 Hz, Lancer Evo II, Fiesta Rally2, C2 S1600 and 911 SC RS, catalogue
+  tyres. All 160 circle and brake-turn comparisons against NGP and experimental retain their pass or fail
+  result. Peak lateral acceleration in body axes changes by at most 0.000005 g. The largest scored yaw
+  change difference (1.05°/s) is the C2 on tarmac against experimental. The deceleration controller adds
+  a trial at 36.0% pedal. At the previous 36.9% trial yaw changes by less than 0.001°/s.
+- Median gravel peak across the four is 0.889 g on Physical, 0.894 on NGP and 0.898 on experimental.
+  Only Physical spins the Lancer late in the ramp, at full throttle and 88% steering. The C2 peaks lower
+  on Physical (0.862 g against 0.904 and 0.923). A uniform grip change would also move the Porsche,
+  already higher on Physical (0.910 g against 0.877 and 0.879).
+- Fiesta and Lancer, first 5 km, standard stage comparison (Physical at 7 ms), times within 0.90 s of
+  both references on RSF 504 tarmac and 3.09 s on 345 gravel. The f32 driver stop rounds up to cover
+  the f64 target. Previously 345 NGP Lancer stopped one sample short of its 380.107 s crossing.
+- On 615 snow, both cars clear 5 km at 720 Hz before and after the change. The Lancer reaches 69.1°
+  tilt near driveline distance 4190 m and cuts a tyre in the new run (62.5° and no cut before). The
+  Fiesta stays under 17° on both runs. At 7 ms both rolled before and both clear 5 km now. These are
+  separate autopilot runs with different paths. They cannot establish rollover risk. Tables, 720 Hz
+  traces summarised at 500-step intervals and comparison CSVs in `~/rerbr-dev/precision-0.1.17/`.
