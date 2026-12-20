@@ -1979,7 +1979,10 @@ driveline term on either): Fiesta Rally2 (AWD) rolling 0.093 / 0.087, aero 0.413
 ## Fidelity round: transient handling (`physics/car-handling`)
 
 Traces: `RERBR_CT_TRACE_DIR` now also writes each pad run (`<n>-pad-<kind>.csv`: pose, sideslip, drive, controls, body
-yaw rate, per wheel load, rim speed, slips, lateral force, travel; NGP's slips and lateral force read 0).
+yaw rate, per wheel load, rim speed, kinematic slips, forces, travel and contact forward speed). NGP and experimental
+use the tyre's active flag to reject stale airborne samples. Spin, rim speed and longitudinal force are forward
+positive on both sides. Slips use contact velocity and rolling speed at tyre evaluation, before brush camber
+correction. Total aligning moment and disc work are unavailable on those two profiles (empty CSV fields).
 - Test error (fixed): each car's lift probe picked its own share of peak g, so the two cars ran different circles (Escort
   Mk II: NGP steady only at 0.6, ours at 0.9; the "snap" rows, dr1 18.7 vs 0.07, were 0.9 against 0.6 of the limit).
   Ours now probes from NGP's accepted share down, and NGP re-runs at ours where ours is lower (`probe_lift`).

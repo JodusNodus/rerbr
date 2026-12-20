@@ -546,3 +546,21 @@ Peak absolute sideslip fell from 3.54/9.89/3.11° to 3.05/9.80/3.01°. Mean abso
 - Yaw rate change at 1 s, 720 Hz, physical / NGP / experimental in deg/s. Lancer 6.0 / 5.2 / 24.5,
   Fiesta 21.1 / 14.5 / 25.1. The coarse-step oscillation does not explain the high-rate yaw gap.
   Local traces and plots at `~/rerbr-dev/centre-diff-0.1.16/`.
+
+## Inside-front force under braking (0.1.16)
+
+- Dry asphalt, 720 Hz, left turn at 80 km/h, fixed steering after entry at 0.96–0.98 g, pedal adjusted
+  for 0.54–0.56 g mean deceleration over the first second. Means 0.65–0.95 s after brake onset below,
+  physical / NGP / experimental. Braking slip is 1 − rolling speed / contact forward speed.
+- Lancer Evo II front axle load 9.66 / 9.69 / 9.61 kN, inside front 1.92 / 2.60 / 2.36 kN
+  (already 1.50 / 2.02 / 1.88 before braking). Inside-front slip 45.6 / 13.7 / 16.8%, lateral force
+  640 / 2466 / 2101 N. Fiesta Rally2 slip 11.4 / 7.2 / 7.2%, lateral force 2233 / 3455 / 2909 N.
+- Replaying each Lancer physical sample through the steady brush gives 640 N. Adding 450 N load gives
+  779 N, setting slip to 15% gives 1713 N, both give 2071 N. These isolate immediate sensitivities.
+  In the coupled car, raising pedal from 20 to 50% raises load 1457 → 2167 N but drops lateral force
+  1737 → 383 N as slip rises 6.6 → 77.6%. The cause of the excess wheel slowdown remains open.
+- Zeroing hub offsets widens the Lancer and raises lateral force to 1113 N but changes yaw response
+  from +6 to +15 deg/s at 1 s. The straight physical front track (~1469 mm) is closer than NGP's
+  anchor spacing (1571 mm) to the [Group A listing](https://tech-racingcars.wikidot.com/mitsubishi-lancer-evo-ii)
+  (1468 mm) and [JUWRA](https://www.juwra.com/mitsubishi_lancer_evo2.html) (1450 mm).
+  Local plots and 49 trials at `~/rerbr-dev/corner-load-0.1.16/`.
