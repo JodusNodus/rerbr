@@ -76,11 +76,11 @@ fn water_flowing(v: VertexOut) -> vec4<f32> {
 // by `puddle_shape` on ground no steeper than `PUDDLE_GRADE`. A puddle follows the road (tilting it level
 // swept the reflections along its rim), rippled by the rain's rings, is darker (`PUDDLE_DARK`: the road under it barely
 // shows), and reflects sharply, from `PUDDLE_REFLECT` head on to `PUDDLE_MOST` at a grazing view. A road that takes
-// half the film (gravel) still takes whole puddles (`PUDDLE_ROAD`); hollows hold water without a shape (`PUDDLE_LOW`).
+// half the film (gravel) still takes whole puddles (`PUDDLE_ROAD`); hollows hold water without a shape.
 const PUDDLE_CELL: f32 = 4.0;
 // The squares with a puddle: `PUDDLE_SHARE` on a loose road (its water lies in its tracks, `rut_shape`), the old
 // `PUDDLE_SHARE_ALL` where the film's share is not a loose road's (the tarmac's borders, where the share falls to the verge's).
-const PUDDLE_SHARE: f32 = 0.12;
+const PUDDLE_SHARE: f32 = 0.035;
 const PUDDLE_SHARE_ALL: f32 = 0.7;
 const PUDDLE_SIZE: vec2<f32> = vec2<f32>(0.18, 0.3);
 const PUDDLE_GRADE: vec2<f32> = vec2<f32>(0.08, 0.15);
@@ -95,9 +95,7 @@ const PUDDLE_CONE: vec3<f32> = vec3<f32>(0.012, 0.006, 2.0);
 const PUDDLE_MOST: f32 = 0.9;
 const PUDDLE_ROAD: f32 = 2.0;
 const PUDDLE_RIM: f32 = 0.7;
-const PUDDLE_LOW: vec2<f32> = vec2<f32>(0.45, 0.8);
-// A loose road holds water in its hollows only where they are deeper by `LOOSE_LOW` (its edges are low, not ponds).
-const LOOSE_LOW: f32 = 0.35;
+
 // Tarmac (the road's film share 1, `TARMAC_SHARE`) by the water it holds (`Puddled::wet`, 0 dry to 1 standing), damp
 // and wet alike. Its pores fill first and darken it (`soak`, all of it): wet asphalt measures about half its dry albedo
 // (Lekner and Dorf 1988). Then the water rises between
@@ -105,7 +103,7 @@ const LOOSE_LOW: f32 = 0.35;
 // reflects as a dielectric that rough does, in linear light (`environment_reflectance`, the sun's lobe `ggx_sun`):
 // little looked down on, the sky toward the horizon, a streak under a low sun, and no mirror but where water stands.
 // A wet road's film lies between `TARMAC_WET` x and y by the film's patches, `TARMAC_RAIN` more while it rains; no
-// random puddles, only its hollows hold water (`PUDDLE_LOW`), clear and shallow (`TARMAC_POOL` its darkness).
+// random puddles, only its hollows hold water, clear and shallow (`TARMAC_POOL` its darkness).
 const TARMAC_SHARE: vec2<f32> = vec2<f32>(0.6, 0.9);
 const TARMAC_ROUGH: vec2<f32> = vec2<f32>(0.72, 0.1);
 const TARMAC_WET: vec2<f32> = vec2<f32>(0.6, 0.8);
@@ -163,18 +161,18 @@ const EDGE_FRAY: f32 = 0.6;
 // mesh's border cut showed as a straight pale line along the verge.
 const PUDDLE_EDGE: vec2<f32> = vec2<f32>(0.05, 0.15);
 // A loose road's water lies in its two wheel tracks (`rut_shape`), each `RUT_AT` metres from the road's edge (`Vertex::edge`;
-// a road 4 to 5 m wide, its wheels 1.5 m apart), the centre wandering by `RUT_WANDER` over 3 m and the half-width
+// a road 4 to 5 m wide, its wheels 1.5 m apart), the centre wandering by `RUT_WANDER` over 9 m and the half-width
 // `RUT_WIDTH` x to y growing with the water, broken into stretches by two scales of noise (`RUT_LENGTH` metres, and 1.3 m),
 // which a gap in `RUT_GAP` closes. Between them the road keeps the film, and only a few stray puddles (`PUDDLE_SHARE`)
 // lie elsewhere. A wet margin `RUT_MARGIN` times wider darkens the road about each puddle (`PUDDLE_MARGIN`), and the water
 // reflects `PUDDLE_LOOSE` of a puddle's reflectance: grey, as the fog's pale sky at a grazing view whitened it.
 const RUT_AT: f32 = 1.5;
-const RUT_WANDER: f32 = 1.0;
+const RUT_WANDER: f32 = 0.65;
 const RUT_WIDTH: vec2<f32> = vec2<f32>(0.18, 0.5);
 const RUT_STONES: f32 = 0.07;
 const RUT_FRAY: f32 = 0.9;
-const RUT_LENGTH: f32 = 4.0;
-const RUT_GAP: vec2<f32> = vec2<f32>(0.42, 0.5);
+const RUT_LENGTH: f32 = 6.0;
+const RUT_GAP: vec2<f32> = vec2<f32>(0.43, 0.56);
 const RUT_MARGIN: f32 = 1.6;
 const PUDDLE_MARGIN: f32 = 0.7;
 const PUDDLE_LOOSE: f32 = 0.65;
@@ -295,9 +293,13 @@ fn puddle_shape(p: vec2<f32>, low: f32, patches: f32, rim: f32, grow: f32, share
 // How much of a wheel track's water covers `v`: a stretch of a puddle along each of the loose road's two tracks, `grow`
 // times as wide (`RUT_MARGIN` for the wet margin), its edge broken by `patches` and `rim`.
 fn rut_shape(v: VertexOut, patches: f32, rim: f32, low: f32, grow: f32) -> f32 {
-    let at = RUT_AT + RUT_WANDER * (value_noise(v.world / 3.0 + vec3<f32>(31.0)) - 0.5);
-    let length_gate = 0.45 * value_noise(v.world / RUT_LENGTH + vec3<f32>(53.0)) + 0.55 * value_noise(v.world / 1.1 + vec3<f32>(7.0));
-    let gate = length_gate + 0.3 * low + 0.1 * (grow - 1.0);
+    // The path wanders slowly along the road. Shorter changes break the rim, not the path.
+    let at = RUT_AT + RUT_WANDER * (value_noise(v.world / 9.0 + vec3<f32>(31.0)) - 0.5);
+    let bed = 0.75 * value_noise(v.world / RUT_LENGTH + vec3<f32>(53.0)) + 0.25 * value_noise(v.world / 1.1 + vec3<f32>(7.0));
+    // A rut can keep a thin broken sheet of water on the level. It drains on grades.
+    let grade = length(normalize(v.normal).xz);
+    let drain = smoothstep(0.015, 0.095, grade);
+    let gate = bed + 0.28 * low + 0.1 * (grow - 1.0) + 0.065 * frame.wind.z - 0.16 * drain;
     let water = smoothstep(RUT_GAP.x, RUT_GAP.y, gate);
     let width = mix(RUT_WIDTH.x, RUT_WIDTH.y, smoothstep(RUT_GAP.x, RUT_GAP.y + 0.2, gate)) * grow;
     let across = abs(v.wet.y - at) / width;
@@ -363,7 +365,10 @@ fn puddled(v: VertexOut, stones: vec4<f32>) -> Puddled {
         if (loose > 0.0) {
             shape = max(stray, rut_shape(v, patches, rim, low, 1.0) * loose);
         }
-        puddle *= max(shape, smoothstep(PUDDLE_LOW.x, PUDDLE_LOW.y, low - LOOSE_LOW * loose + 0.3 * (patches - 0.5) + 2.0 * PUDDLE_RIM * (rim - 0.5)));
+        // A hollow sets the extent of standing water. Grain and rim noise roughen the
+        // shore but cannot create pools on a flat stretch of asphalt.
+        let depth = low - 0.15 * loose + 0.17 * (patches - 0.5) + 0.19 * (rim - 0.5);
+        puddle *= max(shape, smoothstep(0.16, 0.48, depth));
         puddle *= edge_keep(v, PUDDLE_EDGE.x, PUDDLE_EDGE.y, fray);
         if (stones.w > 0.0) {
             puddle = clamp(puddle + STONES_RIM * stones.w * (1.0 - 2.0 * stones.z) * puddle * (1.0 - puddle), 0.0, 1.0);
@@ -377,7 +382,13 @@ fn puddled(v: VertexOut, stones: vec4<f32>) -> Puddled {
     var wet = mix(film, 1.0, puddle);
     if (tarmac > 0.0) {
         let level = mix(TARMAC_WET.x, TARMAC_WET.y, smoothstep(0.35, 0.65, patches)) + TARMAC_RAIN * frame.wind.z;
-        var water = mix(level, 1.0, puddle);
+        // The crown sheds water first. A shallower, rougher film on sloping asphalt
+        // leaves the reflections strongest along low edges and in shallow depressions.
+        let slope = smoothstep(0.015, 0.10, length(road.xz));
+        let shoulder = 1.0 - smoothstep(0.12, 0.95, v.wet.y);
+        let retained = clamp(2.0 * low + 0.38 * shoulder, 0.0, 1.0);
+        let thickness = clamp(level + 0.18 * retained - 0.22 * slope * (1.0 - retained), 0.40, 0.95);
+        var water = mix(thickness, 1.0, puddle);
         if (drying) {
             water = TARMAC_DAMP;
         }
