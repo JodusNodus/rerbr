@@ -81,11 +81,12 @@ pub fn smoothstep([from, to]: [f32; 2], x: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// `water.wgsl`'s stray puddles: one in `PUDDLE_SHARE` of the `PUDDLE_CELL` squares, an ellipse of `PUDDLE_SIZE` of the
+/// Spray estimates stray puddles in a share `PUDDLE_SHARE` of the `PUDDLE_CELL` squares, an ellipse of `PUDDLE_SIZE` of the
 /// square, on ground no steeper than `PUDDLE_GRADE`. The wheel tracks' water (`rut_shape`) follows the road's edge,
 /// which the wheels do not see, and its stretches come from the shader's noise: the wheels, which run in the tracks,
 /// take `RUT_COVER`, about the share of a track the water covers, of a puddle's splash on loose ground.
 const PUDDLE_CELL: f32 = 4.0;
+/// Spray keeps its original frequency even where the shader draws fewer isolated puddles.
 pub const PUDDLE_SHARE: f32 = 0.12;
 /// The share before the tracks (a damp road, which the shader draws no puddles on, keeps its old spray).
 pub const PUDDLE_SHARE_DAMP: f32 = 0.7;
