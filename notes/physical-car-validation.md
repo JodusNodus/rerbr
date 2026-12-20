@@ -534,3 +534,15 @@ Autopilot at `--plan 6,5`, first 72000 steps per stage, one pass each. On gravel
 Peak absolute sideslip fell from 3.54/9.89/3.11° to 3.05/9.80/3.01°. Mean absolute steering torque at
 0.3–0.6 lateral g rose 6/7/5% (100-sample moving averages of g and torque). On tarmac 179/504 it rose
 5/4%, peak sideslip 4.43/2.93° to 4.09/2.94°. These are short sections, with no established stage time gain.
+
+## Viscous differential under braking (0.1.16)
+
+- A sliding viscous differential transfers the preload impulse plus C Δt times the final speed difference.
+  Using the opening difference let a stiff coupling lock, lose all shear the next step and repeat.
+  `driveline/state/solve.rs` tests the implicit solution at 7 ms and 360/720/1440 Hz, including a held axle brake.
+- Adjusted asphalt inputs above, 0.65–0.95 s after brake onset. Lancer Evo II (estimated C 337.5 N·m·s/rad),
+  7 ms, mean absolute step change in centre torque 381 → 0.74 N·m. Transfer to the front averages 197.0 N·m
+  vs 197.9 at 720 Hz. Fiesta Rally2 (locked) traces identical before and after at all four steps.
+- Yaw rate change at 1 s, 720 Hz, physical / NGP / experimental in deg/s. Lancer 6.0 / 5.2 / 24.5,
+  Fiesta 21.1 / 14.5 / 25.1. The coarse-step oscillation does not explain the high-rate yaw gap.
+  Local traces and plots at `~/rerbr-dev/centre-diff-0.1.16/`.

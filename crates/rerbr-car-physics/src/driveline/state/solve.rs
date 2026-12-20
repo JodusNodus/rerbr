@@ -97,7 +97,7 @@ impl Axle {
         self.weights[0] * w[0] + self.weights[1] * w[1]
     }
 
-    fn solve(&self, drive: f64, limit: f64) -> ([f64; 2], [f64; 2]) {
+    fn solve(&self, drive: f64) -> ([f64; 2], [f64; 2]) {
         let left = self.momentum[0] + self.weights[0] * drive;
         let right = self.momentum[1] + self.weights[1] * drive;
         let at = |j| {
@@ -109,6 +109,16 @@ impl Axle {
             ];
             (w, work)
         };
+        if self.diff.is_viscous() {
+            // At this impulse both momenta have opposite signs or a brake holds them.
+            let bound = left.abs().max(right.abs());
+            return constrain(bound, |j| {
+                let (w, work) = at(j);
+                (w[0] - w[1] - self.diff.slip(j), (w, work))
+            })
+            .1;
+        }
+        let limit = self.diff.limit(drive);
         if limit.is_finite() {
             let (free, free_work) = at(0.0);
             let delta = free[0] - free[1];
@@ -175,9 +185,12 @@ impl Wheels {
         let (_, out) = constrain(limit, |transfer| {
             let f = front - transfer;
             let r = rear + transfer;
-            let (a, wa) = self.front.solve(f, self.front.diff.limit(f));
-            let (b, wb) = self.rear.solve(r, self.rear.diff.limit(r));
-            (self.front.speed(a) - self.rear.speed(b), ([a[0], a[1], b[0], b[1]], [wa[0], wa[1], wb[0], wb[1]]))
+            let (a, wa) = self.front.solve(f);
+            let (b, wb) = self.rear.solve(r);
+            (
+                self.front.speed(a) - self.rear.speed(b) - self.centre.slip(transfer),
+                ([a[0], a[1], b[0], b[1]], [wa[0], wa[1], wb[0], wb[1]]),
+            )
         });
         out
     }
@@ -201,18 +214,16 @@ impl Step<'_> {
         let mut wheels = Wheels::new(momentum, self.spins.map(f64::from), inertia, brake, mask);
         let live = self.d.live();
         let speed = live.iter().map(|&i| (self.spins[i] * self.radii[i]).abs()).sum::<f32>() / live.len().max(1) as f32;
-        let lock = |i, delta| self.d.diff(i).coupling(delta, self.pedals.throttle, self.pedals.brake, speed, self.dt);
-        let [a, b, c, d] = *self.spins;
+        let lock = |i| self.d.diff(i).coupling(self.pedals.throttle, self.pedals.brake, speed, self.dt);
         if mask & 3 == 3 {
-            wheels.front.diff = lock(1, a - b);
+            wheels.front.diff = lock(1);
         }
         if mask & 12 == 12 {
-            wheels.rear.diff = lock(2, c - d);
+            wheels.rear.diff = lock(2);
         }
         let released = self.d.centre_release.is_some_and(|level| self.pedals.hand >= level);
         if !released {
-            let delta = wheels.front.speed([a.into(), b.into()]) - wheels.rear.speed([c.into(), d.into()]);
-            wheels.centre = lock(0, delta as f32);
+            wheels.centre = lock(0);
         }
         wheels
     }
@@ -256,8 +267,10 @@ mod tests {
     /// Left wheel at 10 rad/s, right at rest, unit inertias, 1000 N·m into the axle: what each kind passes
     /// in one step (the equalising impulse is 5, the speeds' mean).
     fn coupled(d: &BuiltDiff, throttle: f32) -> [f32; 2] {
-        let axle = Axle::new([10.0, 0.0], [10.0, 0.0], [1.0; 2], [0.0; 2], 3);
-        let (spins, _) = axle.solve(0.0, d.coupling(10.0, throttle, 0.0, 0.0, 0.007).limit(7.0));
+        // Offset the 7 N m s input in the opening momenta to isolate the coupling.
+        let mut axle = Axle::new([6.5, -3.5], [6.5, -3.5], [1.0; 2], [0.0; 2], 3);
+        axle.diff = d.coupling(throttle, 0.0, 0.0, 0.007);
+        let (spins, _) = axle.solve(7.0);
         spins.map(|x| x as f32)
     }
 
@@ -270,18 +283,62 @@ mod tests {
         assert!(near(coupled(&diff(DiffKind::TorqueBiasing, 100.0, 0.5), 1.0), [8.25, 1.75]));
         // A preload above the bias share holds: 1000 N·m for 7 ms is past equal, so it stops at equal.
         assert!(near(coupled(&diff(DiffKind::TorqueBiasing, 1000.0, 0.5), 1.0), [5.0, 5.0]));
-        // Viscous: 10 N·m·s/rad x 10 rad/s for 7 ms.
-        assert!(near(coupled(&diff(DiffKind::Viscous, 0.0, 0.5), 1.0), [9.3, 0.7]));
+        // Viscous with unit inertias: j = 10 × 0.007 × (10 − 2j).
+        let j = 0.7 / 1.14;
+        assert!(near(coupled(&diff(DiffKind::Viscous, 0.0, 0.5), 1.0), [10.0 - j, j]));
         // Mapped: scale torque 500 x the throttle map's lock (1 at full, 0 lifted).
         assert!(near(coupled(&diff(DiffKind::Mapped, 500.0, 0.5), 1.0), [6.5, 3.5]));
         assert_eq!(coupled(&diff(DiffKind::Mapped, 500.0, 0.5), 0.0), [10.0, 0.0]);
+    }
+
+    #[test]
+    fn viscous_centre_responds_to_braking_from_equal_speeds_without_alternating_lock() {
+        let mut centre = diff(DiffKind::Viscous, 0.0, 0.0);
+        centre.viscous_coeff = 337.5;
+        for dt in [1.0_f32 / 1440.0, 1.0 / 720.0, 1.0 / 360.0, 0.007] {
+            let dt64 = f64::from(dt);
+            let mut w = [100.0; 4];
+            for _ in 0..20 {
+                // Both fronts brake at 400 N m. Each axle has inertia 2. A transfer j
+                // closes the rear-to-front speed gap by j, hence the implicit solution.
+                let brake = 400.0 * dt64;
+                let gap = (w[2] - w[0] + brake) / (1.0 + 337.5 * dt64);
+                let mut wheels = Wheels::new(w, w, [1.0; 4], [brake, brake, 0.0, 0.0], 15);
+                wheels.centre = centre.coupling(0.0, 1.0, 0.0, dt);
+                let (next, work) = wheels.solve(0.0, 0.5);
+                let transfer = 2.0 * (w[2] - next[2]);
+                assert!((next[2] - next[0] - gap).abs() < 1e-8);
+                assert!((transfer - 337.5 * dt64 * gap).abs() < 1e-8);
+                assert!((next.iter().sum::<f64>() + 2.0 * brake - w.iter().sum::<f64>()).abs() < 1e-8);
+                assert!((work[0] - brake * (w[0] + next[0]) * 0.5).abs() < 1e-8);
+                w = next;
+            }
+        }
+    }
+
+    #[test]
+    fn viscous_axle_can_stick_on_preload_or_slide_against_a_held_brake() {
+        for sign in [-1.0, 1.0] {
+            let run = |speed: f64| {
+                let w = [speed * sign, 0.0];
+                let mut axle = Axle::new(w, w, [1.0; 2], [0.0, 20.0], 3);
+                axle.diff = diff(DiffKind::Viscous, 8.0, 0.0).coupling(0.0, 1.0, 0.0, 0.125);
+                axle.solve(0.0)
+            };
+            let (w, _) = run(0.5);
+            assert!(w[0].abs() < 1e-8 && w[1] == 0.0);
+            // 1 N m s preload plus 1.25 times the remaining slip.
+            let (w, work) = run(10.0);
+            assert!((w[0] - sign * 4.0).abs() < 1e-8 && w[1] == 0.0);
+            assert_eq!(work, [0.0; 2]);
+        }
     }
 
     /// A locked centre diff over unit inertias, all wheels live: the front node's mean (5) against the
     /// rear's (0) equalises in one step.
     fn centred(spins: [f32; 4], live_mask: usize) -> [f32; 4] {
         let mut wheels = Wheels::new(spins.map(f64::from), spins.map(f64::from), [1.0; 4], [0.0; 4], live_mask);
-        wheels.centre = diff(DiffKind::Locked, 0.0, 0.0).coupling(0.0, 0.0, 0.0, 0.0, 0.007);
+        wheels.centre = diff(DiffKind::Locked, 0.0, 0.0).coupling(0.0, 0.0, 0.0, 0.007);
         wheels.solve(0.0, 0.5).0.map(|v| v as f32)
     }
 
@@ -306,18 +363,22 @@ mod tests {
         // Unit inertias, opening (and momentum) 10 and 0: the lock's common speed is 5. The brakes'
         // impulses are the array values themselves; the solved common impulse is shared between them
         // in proportion to their torques, each times its wheel's integrated speed, opening to final.
-        let axle = |brake: [f64; 2]| Axle::new([10.0, 0.0], [10.0, 0.0], [1.0; 2], brake, 3);
+        let axle = |brake: [f64; 2]| {
+            let mut a = Axle::new([10.0, 0.0], [10.0, 0.0], [1.0; 2], brake, 3);
+            a.diff = diff(DiffKind::Locked, 0.0, 0.0).coupling(0.0, 0.0, 0.0, 0.007);
+            a
+        };
         // Unequal brakes stopping the lock: impulses 2.5 and 7.5 (the common momentum 10, split 1:3);
         // the left wheel travels 10 to 0 (mean 5), the right wheel 0 to 0, so 12.5 J and none.
-        let (w, work) = axle([1000.0, 3000.0]).solve(0.0, f64::INFINITY);
+        let (w, work) = axle([1000.0, 3000.0]).solve(0.0);
         assert_eq!(w, [0.0; 2]);
         assert!((work[0] - 12.5).abs() < 1e-9 && work[1] == 0.0, "{work:?}");
         // One unit each: the common speed falls 5 to 4; impulses 1 each, integrated speeds 7 and 2.
-        let (w, work) = axle([1.0; 2]).solve(0.0, f64::INFINITY);
+        let (w, work) = axle([1.0; 2]).solve(0.0);
         assert_eq!(w, [4.0; 2]);
         assert!(work.iter().zip([7.0, 2.0]).all(|(v, e)| (v - e).abs() < 1e-9), "{work:?}");
         // No brakes, no work.
-        let (_, work) = axle([0.0; 2]).solve(0.0, f64::INFINITY);
+        let (_, work) = axle([0.0; 2]).solve(0.0);
         assert_eq!(work, [0.0; 2]);
     }
 
@@ -327,9 +388,10 @@ mod tests {
         // 1.75, and a unit brake on each removes 1 of impulse. The work is that impulse times the
         // integrated speed from opening to final: mean speeds 8.625 and 0.375, not the speeds after
         // the diff impulse.
-        let axle = Axle::new([10.0, 0.0], [10.0, 0.0], [1.0; 2], [1.0; 2], 3);
+        let mut axle = Axle::new([6.5, -3.5], [10.0, 0.0], [1.0; 2], [1.0; 2], 3);
         let d = diff(DiffKind::TorqueBiasing, 100.0, 0.5);
-        let (w, work) = axle.solve(0.0, d.coupling(10.0, 1.0, 0.0, 0.0, 0.007).limit(7.0));
+        axle.diff = d.coupling(1.0, 0.0, 0.0, 0.007);
+        let (w, work) = axle.solve(7.0);
         assert!(w.iter().zip([7.25, 0.75]).all(|(v, e)| (v - e).abs() < 1e-9), "{w:?}");
         assert!(work.iter().zip([8.625, 0.375]).all(|(v, e)| (v - e).abs() < 1e-9), "{work:?}");
     }
