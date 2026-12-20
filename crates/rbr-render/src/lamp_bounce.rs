@@ -54,6 +54,8 @@ const BEAM_SPILL: f32 = 1.0;
 const BEAM_SPILL_SHARE: f32 = 0.015;
 const BEAM_MAIN: [f32; 2] = [0.07, 0.035];
 const BEAM_MAIN_PEAK: f32 = 5.0;
+const BEAM_LOWER_AIM: f32 = 0.018;
+const BEAM_LOWER_SHARE: f32 = 0.15;
 const SIGNAL_SPREAD: [f32; 2] = [1.0, 0.21];
 
 fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
@@ -93,7 +95,13 @@ fn beam(lamp: &LampUniform, from_lamp: Vec3) -> f32 {
         below * below
     };
     let lobe = side * side / (BEAM_MAIN[0] * BEAM_MAIN[0]) + u * u / (BEAM_MAIN[1] * BEAM_MAIN[1]);
-    let main = if lamp.forward[3] > 1.5 { BEAM_MAIN_PEAK * (-lobe).exp() } else { 0.0 };
+    let main = if lamp.forward[3] > 1.5 {
+        let lower =
+            (side / (BEAM_MAIN[0] * 3.0)).powi(2) + ((u + BEAM_LOWER_AIM) / (BEAM_MAIN[1] * (2.0 / 3.0))).powi(2);
+        BEAM_MAIN_PEAK * ((1.0 - BEAM_LOWER_SHARE) * (-lobe).exp() + 0.5 * BEAM_LOWER_SHARE * (-lower).exp())
+    } else {
+        0.0
+    };
     vertical * (across + BEAM_SPILL_SHARE * spill) + main
 }
 
@@ -305,6 +313,17 @@ mod tests {
     }
 
     #[test]
+    fn main_beam_keeps_its_centre_and_spreads_more_below_the_axis() {
+        let extra = |side: f32, up: f32| {
+            let ray = Vec3::new(1.0, up, side).normalize();
+            (beam(&lamp(0, true, 0.0), ray) - beam(&lamp(0, false, 0.0), ray)) / BEAM_MAIN_PEAK
+        };
+        assert!((0.89..0.90).contains(&extra(0.0, 0.0)));
+        assert!(extra(0.2, -0.018) > 0.025);
+        assert!(extra(0.2, 0.018) < 0.005);
+    }
+
+    #[test]
     fn the_beam_constants_are_the_shaders() {
         let source = lamps_wgsl();
         let module = naga::front::wgsl::parse_str(&source).expect("parse");
@@ -328,6 +347,8 @@ mod tests {
             ("BEAM_SPILL", BEAM_SPILL),
             ("BEAM_SPILL_SHARE", BEAM_SPILL_SHARE),
             ("BEAM_MAIN_PEAK", BEAM_MAIN_PEAK),
+            ("BEAM_LOWER_AIM", BEAM_LOWER_AIM),
+            ("BEAM_LOWER_SHARE", BEAM_LOWER_SHARE),
         ] {
             assert_eq!(wgsl_const(&source, name) as f32, copy, "{name}");
         }

@@ -3249,6 +3249,11 @@ view's 0.9 ms, and the shadow thread 1.2 ms (replay of the same drive, `--perf-l
 
 ## Lighting sheet
 
+2026-12-20, selected lighting trials. Within 0.2 stops of target the meter eases small changes (12–58% less
+exposure travel beyond the net change on four drives, peak gap 0.035 stops). Gravel pockets darken with wetness
+using filtered relief. The main beam puts 15% into a wider lobe aimed 0.018 radians lower, keeping 89% on axis.
+Scene pass 2.33 to 2.34 ms in Lucéram rain at 1080p, meter unchanged at 0.03 ms on Bois de Bie.
+
 `scripts/light-sheet.py --a VIEWER [--b VIEWER] --out DIR [--quick]` (documents its views, hours, weathers and
 summary) renders seven fixed views at 1920x1080 with `--enhance all` and writes one sheet per view and `summary.txt`
 (mean, maximum and share over 8 and 32 of 255 of the a/b difference). The same binary as a and b differs on under

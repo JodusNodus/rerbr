@@ -366,6 +366,11 @@ fn relief(v: VertexOut, surface: vec3<f32>) -> Relief {
         out.normal = normalize(n - share * vec3<f32>(tile.x, 0.0, tile.y));
         out.sunward = normalize(n - share * high * vec3<f32>(tile.x, 0.0, tile.y));
         out.colour = 1.0 + share * (RELIEF_CAVITY + RELIEF_DEEP.w * deep) * (tile.z - 0.5);
+        // Gravel holds more moisture between stones. Reuse the filtered relief height.
+        if (layer == RELIEF_GRAVEL) {
+            let pocket = 1.0 - smoothstep(0.18, 0.58, tile.z);
+            out.colour *= 1.0 - min(share, 1.0) * 0.27 * (0.5 + 0.5 * frame.wetness.x) * pocket;
+        }
         out.water = vec4<f32>(share * tile.xy, tile.z, min(share, 1.0));
         out.shown = vec4<f32>(select(select(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 0.0, 1.0), layer == RELIEF_TARMAC), vec3<f32>(1.0, 0.0, 1.0), layer == RELIEF_SNOW), share);
     }
