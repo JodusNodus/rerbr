@@ -2546,7 +2546,7 @@ dependencies = [
 
 [[package]]
 name = "rbr-launcher"
-version = "0.1.0-alpha.10"
+version = "0.1.0-alpha.11"
 dependencies = [
  "egui",
  "egui-wgpu",
