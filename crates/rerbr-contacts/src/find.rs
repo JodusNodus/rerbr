@@ -192,22 +192,33 @@ pub fn find_held(
         }
         out.extend(best.map(|c| Contact { lattice: Some(k as u32), ..c }));
     }
-    // The stage's corners and edges inside the box, out through the box's nearest face.
+    // A ground feature inside the body can only push along a supporting normal of the terrain.
+    // In particular a road seam under the nose cannot push backwards along the bumper normal.
+    for &(a, b, c, _, source) in &tris {
+        for (p, q) in [(a, b), (b, c), (c, a)] {
+            if let Some((face, depth)) = now.inside(p) {
+                if supports(&tris, p, p, -face) {
+                    out.push(Contact::new(p, -face, depth, source));
+                }
+            }
+            if let Some(m) = now.clip(p, q) {
+                if let Some((face, depth)) = now.inside(m) {
+                    // An edge can only push perpendicular to its tangent. Project the body's
+                    // response into that plane before testing the adjoining faces.
+                    let edge = q - p;
+                    let n = edge.cross(edge.cross(face)).normalize_or_zero();
+                    if n != Vec3::ZERO && supports(&tris, p, q, n) {
+                        out.push(Contact::new(m, n, depth, source));
+                    }
+                }
+            }
+        }
+    }
     let mut inside = |p: Vec3, source: Source| {
         if let Some((face, depth)) = now.inside(p) {
             out.push(Contact::new(p, -face, depth, source));
         }
     };
-    for &(a, b, c, _, source) in &tris {
-        for p in [a, b, c] {
-            inside(p, source);
-        }
-        for (p, q) in [(a, b), (b, c), (c, a)] {
-            if let Some(m) = now.clip(p, q) {
-                inside(m, source);
-            }
-        }
-    }
     for &(source, hull) in &hulls {
         for &p in &hull.vertices {
             inside(p, source);
@@ -219,6 +230,18 @@ pub fn find_held(
         }
     }
     dedup(out)
+}
+
+/// Every triangle incident to the vertex (a == b) or edge must lie behind its contact plane.
+/// Check only features that actually penetrated. The mesh query returns shared vertices in world
+/// coordinates, so exact endpoint matches preserve narrow gaps between distinct surfaces.
+fn supports(tris: &[Face], a: Vec3, b: Vec3, normal: Vec3) -> bool {
+    tris.iter().all(|&(p, q, r, _, _)| {
+        let corners = [p, q, r];
+        !corners.contains(&a)
+            || !corners.contains(&b)
+            || corners.iter().all(|&v| normal.dot(v - a) <= 1e-5 * (v - a).length())
+    })
 }
 
 /// A ground face: its corners, its outward normal and its source.
@@ -420,6 +443,25 @@ mod tests {
             }
         }
         assert!(found > 100, "only {found} points met a face: the test says little");
+    }
+
+    #[test]
+    fn internal_road_edges_and_vertices_cannot_catch_the_nose() {
+        let now = boxed(Vec3::new(0., 0., 0.45), Vec3::new(2., 1., 0.5));
+        // A seam 1 cm inside the nose, closer to the front face than the floor.
+        for split in [false, true] {
+            let mut road = Vec::new();
+            let ys: &[f32] = if split { &[-4., 0., 4.] } else { &[-4., 4.] };
+            for y in ys.windows(2) {
+                for (a, b) in [(-5., 1.99), (1.99, 5.)] {
+                    let [p, q, r, s] = [[a, y[0], 0.], [a, y[1], 0.], [b, y[1], 0.], [b, y[0], 0.]];
+                    road.extend([[p, q, r], [p, r, s]]);
+                }
+            }
+            let contacts = find(&now, None, &road, &Scenery::default(), &[]);
+            assert!(!contacts.is_empty());
+            assert!(contacts.iter().all(|c| c.normal.z > 0.999), "{contacts:?}");
+        }
     }
 
     #[test]
