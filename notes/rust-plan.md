@@ -21,8 +21,7 @@ No original code runs. The 1.02 data words are generated into `rbr_formats::exe_
 launcher and renderer are new. NGP and force feedback are the user's code.
 
 The goals below cover the NGP reference. The [physical car](physical-car.md) has its own validation and
-release milestones. It is available for preview through the experimental switch with `RBR_PHYSICAL=1`
-(`./dev run` sets that by default).
+release milestones. Choose Settings > General > Physics > Experimental (Physical) to drive it.
 
 ## Done means
 

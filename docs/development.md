@@ -93,8 +93,9 @@ the full gate). On Windows `./dev` adds no `sdl-static` feature: build and test 
 `--features rbr-input/sdl-static`, as in Set up above.
 
 `./dev run` (`scripts/launcher.sh`) builds them and starts the launcher with the overrides below, taken from the main checkout's
-`original/` folder where it has them. It also defaults `RBR_PHYSICAL=1` and `RERBR_OUR_SOUNDS=1`: the Experimental
-switch then drives the physical car (`RBR_PHYSICAL=0` for the experimental profile over NGP), and our sound set
+`original/` folder where it has them. Settings > General > Physics offers NGP 7 and Experimental (Physical).
+Use `./dev run --physics experimental` for a session on the older NGP-based profile.
+The script defaults `RERBR_OUR_SOUNDS=1` so our sound set
 plays over the install's effects. Without overrides the launcher reads the sources chosen on its Settings page.
 
 | Override | Replaces |
@@ -104,7 +105,6 @@ plays over the install's effects. Without overrides the launcher reads the sourc
 | Settings field `ngp_dll` (unsaved: `RBR_NGP_DLL`) | NGP's DLL. Empty, it follows the game folder's `Plugins/NGP.dll`; a missing or unsupported DLL blocks NGP starts. With this and `ngp_physics` empty, a downloaded copy in the player's folder (`NGP 7.4.778/`) is used |
 | Settings field `ngp_physics` (unsaved: `RBR_NGP_PHYSICS`) | NGP's archive |
 | `RBR_RSF` (unsaved, never saved) | the game folder (the first source) in use when set, for pairing the game data with sample community packs |
-| `RBR_PHYSICAL=1` | the experimental physics switch selects `physical` for pack and spec cars. Without it the switch selects the NGP-based `experimental` profile. NGP remains the default |
 | `RBR_CIRCUIT=1` | shows the Circuit page (laps on a circuit), not released yet |
 | `RBR_AC_CARS=1` | offers the Assetto Corsa car import in the launcher's Add, not released yet |
 | `RERBR_OUR_SOUNDS=1` | plays our embedded sound set over every one of the install's `audio.dat` effects (without it, the voices the user labelled perfect play ours already, `notes/sound.md` "Ours for everyone"; the viewer, `rbr-sound` and the launcher's children, which inherit it); the engine, the school's voice and the service park still come from `audio.dat` (`notes/sound.md` "Disc-less ElevenLabs set"). Our set also plays the extras, the sounds 1.02 has no voice for (`notes/sound.md` "Extras, cues and the frame context") |
