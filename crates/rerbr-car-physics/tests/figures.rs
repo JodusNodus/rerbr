@@ -108,7 +108,7 @@ fn the_golf_tarmac_figures_are_the_validated_ones() {
     close(f.front_weight_share, 0.62, 0.02, "front weight share (notes/physical-car-validation.md)");
     close(f.cg_height, 0.531, 0.02, "CG height");
     close(f.static_stability_factor, 1.36, 0.03, "static stability factor");
-    close(f.brake_front_share, 0.78, 0.01, "set brake share");
+    close(f.brake_front_share, 0.81, 0.01, "set brake share");
     // `0.624 + 0.2145 a` (notes/physical-car-validation.md): 0.80 at 0.8 g.
     close(f.ideal_brake_front_share[1], 0.624 + 0.2145 * 0.8, 0.02, "ideal share at 0.8 g");
     // The rear is a twist beam, the front a strut.

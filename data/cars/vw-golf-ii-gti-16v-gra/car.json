@@ -266,6 +266,11 @@
      2.44269,
      0.56581,
      0.66
+    ],
+    [
+     2.43830,
+     0.56581,
+     0.66
     ]
    ],
    "top_mount_choice": 0,
@@ -343,6 +348,11 @@
     ],
     [
      2.44269,
+     -0.56581,
+     0.66
+    ],
+    [
+     2.43830,
      -0.56581,
      0.66
     ]
@@ -631,12 +641,12 @@
   },
   "suspension.LF.top_mount_choice": {
    "min": 0.0,
-   "max": 1.0,
+   "max": 2.0,
    "step": 1.0
   },
   "suspension.RF.top_mount_choice": {
    "min": 0.0,
-   "max": 1.0,
+   "max": 2.0,
    "step": 1.0
   },
   "axles.front.static_camber_deg": {
@@ -878,44 +888,46 @@
   "default-tarmac": {
    "variant": "tarmac",
    "patch": {
-    "suspension.LF.top_mount_choice": 1.0,
-    "suspension.RF.top_mount_choice": 1.0,
+    "suspension.LF.top_mount_choice": 2.0,
+    "suspension.RF.top_mount_choice": 2.0,
     "corners.LF.tyre_pressure": 220000.0,
     "corners.RF.tyre_pressure": 220000.0,
     "corners.LR.tyre_pressure": 200000.0,
-    "corners.RR.tyre_pressure": 200000.0
+    "corners.RR.tyre_pressure": 200000.0,
+    "brakes.front_share": 0.81
    }
   },
   "default-gravel": {
    "variant": "gravel",
    "patch": {
-    "suspension.LF.top_mount_choice": 1.0,
-    "suspension.RF.top_mount_choice": 1.0,
+    "suspension.LF.top_mount_choice": 2.0,
+    "suspension.RF.top_mount_choice": 2.0,
     "corners.LF.spring_rate": 60000.0,
-    "corners.LF.bump_damping": 7519.7,
-    "corners.LF.rebound_damping": 10339.5,
+    "corners.LF.bump_damping": 6500.0,
+    "corners.LF.rebound_damping": 9000.0,
     "corners.LF.spring_free_strut_length": 0.42979,
     "corners.RF.spring_rate": 60000.0,
-    "corners.RF.bump_damping": 7519.7,
-    "corners.RF.rebound_damping": 10339.5,
+    "corners.RF.bump_damping": 6500.0,
+    "corners.RF.rebound_damping": 9000.0,
     "corners.RF.spring_free_strut_length": 0.42979,
     "corners.LR.spring_rate": 40000.0,
     "corners.LR.bump_damping": 5060.8,
-    "corners.LR.rebound_damping": 6958.6,
+    "corners.LR.rebound_damping": 6250.0,
     "corners.LR.spring_free_strut_length": 0.424,
     "corners.RR.spring_rate": 40000.0,
     "corners.RR.bump_damping": 5060.8,
-    "corners.RR.rebound_damping": 6958.6,
+    "corners.RR.rebound_damping": 6250.0,
     "corners.RR.spring_free_strut_length": 0.424,
-    "axles.front.anti_roll_bar": 9600.0,
+    "axles.front.anti_roll_bar": 7000.0,
     "axles.front.static_camber_deg": -1.25,
     "axles.rear.static_camber_deg": -0.8,
     "axles.front.static_toe_deg": 0.07,
-    "axles.rear.static_toe_deg": 0.30,
+    "axles.rear.static_toe_deg": 0.45,
     "corners.LF.tyre_pressure": 220000.0,
     "corners.RF.tyre_pressure": 220000.0,
     "corners.LR.tyre_pressure": 200000.0,
-    "corners.RR.tyre_pressure": 200000.0
+    "corners.RR.tyre_pressure": 200000.0,
+    "brakes.front_share": 0.79
    }
   },
   "default-snow": {

@@ -493,7 +493,7 @@ Local measurements and probe at `~/rerbr-dev/corner-grip-0.1.14/` (base `dc505f7
   after release, horizontal acceleration across the body is 0.943 / 0.849 / 0.952 g on 17 and 0.884 / 0.867 / 0.926 g
   on 33. Speed in the band differs. The ramp deficit does not extend uniformly to sideways slides.
 
-## Corner braking controls and gravel displacement (0.1.15, 2026-12-20)
+## Corner braking controls and gravel displacement (0.1.16, 2026-12-20)
 
 Same pad, inputs and cars as above. Local controls, traces and report at `~/rerbr-dev/corner-grip-followup/`.
 
@@ -512,3 +512,25 @@ Same pad, inputs and cars as above. Local controls, traces and report at `~/rerb
   give peaks 0.807 / 0.832 / 0.848 g and C2/Fiesta 30–45 deg slide levels 0.918 / 0.944 / 0.976 g. Choose 8
   to recover peak grip while limiting slide resistance. The C2 still peaks low on 33 (0.785 vs 0.848 NGP,
   0.839 experimental). The cap is a calibration, with no measured stage-specific sink or compaction.
+
+## Physical 0.1.15 Golf setups
+
+Built-in Golf, 720 Hz, catalogue tyres, realistic engine, dry pads (`--ct-spec`, `--ct-world flat`, `--ct-tests
+brake,circle,step,lift,brake-turn,roll` and `ffb`). The [setup choices](../data/cars/vw-golf-ii-gti-16v-gra/sources.md)
+change the defaults from 0.1.14. Snow is unchanged.
+
+| Metric | Gravel before | Gravel after | Tarmac before | Tarmac after |
+|---|---:|---:|---:|---:|
+| Peak lateral g | 0.830 | 0.834 | 1.167 | 1.167 |
+| Threshold stop from 100 km/h, m | 53.06 | 51.91 | 44.24 | 39.62 |
+| Full pedal from 100 km/h, m | 46.91 | 46.92 | 41.34 | 41.39 |
+| First front lock at full pedal, s | 0.119 | 0.113 | 0.140 | 0.115 |
+| Lift yaw rate change after 1 s, °/s | 2.52 | 2.60 | 3.43 | 3.47 |
+| Ramp100 peak steering torque, FFB units at 1.15 | 48.4 | 51.5 | 70.9 | 74.3 |
+| Ramp100 negative torque above 0.3 g, % | 0 | 0 | 27.8 | 1.1 |
+
+Autopilot at `--plan 6,5`, first 72000 steps per stage, one pass each. On gravel RSF 158/180/345 above
+10 m/s the share of front wheel samples below 100 N fell from 0.187/0.145/0.218% to 0.137/0.091/0.177%.
+Peak absolute sideslip fell from 3.54/9.89/3.11° to 3.05/9.80/3.01°. Mean absolute steering torque at
+0.3–0.6 lateral g rose 6/7/5% (100-sample moving averages of g and torque). On tarmac 179/504 it rose
+5/4%, peak sideslip 4.43/2.93° to 4.09/2.94°. These are short sections, with no established stage time gain.

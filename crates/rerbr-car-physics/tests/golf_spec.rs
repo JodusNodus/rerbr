@@ -13,14 +13,20 @@ fn spec() -> SpecCar {
 }
 
 #[test]
-fn both_variants_resolve_and_build() {
+fn all_surface_defaults_resolve_and_build() {
     let spec = spec();
-    for surface in ["tarmac", "gravel"] {
+    for (surface, caster) in [("tarmac", 4.5), ("gravel", 4.5), ("snow", 4.0)] {
         let variant = spec.variant_for(surface).expect("a variant per surface").to_owned();
-        let resolved = spec.resolve(Some(&variant), Some(&format!("default-{variant}"))).expect("resolves");
+        let setup = spec.default_setup_for(surface).expect("a setup per surface");
+        let resolved = spec.resolve(Some(&variant), Some(setup)).expect("resolves");
         assert_eq!(resolved.driveline.layout, Some(rbr_car_spec::Layout::Fwd));
-        let options = BuildOptions { variant: Some(variant), ..BuildOptions::default() };
+        let options = BuildOptions { variant: Some(variant), setup: Some(setup.to_owned()), ..BuildOptions::default() };
         let mut car = rerbr_car_physics::build_with(&spec, options).unwrap_or_else(|e| panic!("{surface}: {e}"));
+        for front in 0..2 {
+            let axis = car.kinematics(front).at(0.0, 0.0).steer_axis;
+            let angle = (-axis.x).atan2(axis.z).to_degrees();
+            assert!((angle - caster).abs() < 0.1, "{surface} wheel {front}: {angle}");
+        }
         let rest = settle(&mut car, &mut FlatPlane, 3.0);
         eprintln!("{surface}: cg height {:.3} m, loads {:.0} N", rest.cg_height, rest.load_sum);
         assert!(rest.finite);
@@ -93,7 +99,7 @@ fn toe_in_deg(car: &rerbr_car_physics::car::Car, w: usize) -> f64 {
 #[test]
 fn the_front_steering_axis_follows_the_published_figures() {
     let spec = spec();
-    // The road top mount (choice 0), whose axis is the published caster; the default setups run the rally one (choice 1).
+    // The road top mount (choice 0), whose axis is the published caster; the two rally positions are choices 1 and 2.
     let mut road = spec.resolve(spec.variant_for("tarmac"), None).expect("resolves");
     road.suspension[0].top_mount_choice = Some(0.0);
     road.suspension[1].top_mount_choice = Some(0.0);
