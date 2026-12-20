@@ -605,3 +605,22 @@ Peak absolute sideslip fell from 3.54/9.89/3.11° to 3.05/9.80/3.01°. Mean abso
   corrects maximum track 1450 / 1460 → 1468 / 1475 mm. This supports the physical dimensions above
   as a plausibility check only, since the pack is Group A. Local plots, 48 runs including six repeats
   and calculation details at `~/rerbr-dev/corner-roll-0.1.16/`.
+
+## Dry tyre force direction under braking (0.1.16)
+
+- Inside front at 0.65–0.95 s, 217 samples per car. Replay physical load, effective velocities
+  and rim speed through each steady tyre upright. Physical reference size / NGP / experimental,
+  with the latter two from each car's dry track 85 probe, fixed temperatures. Mean lateral force
+  on the Fiesta 2227 / 2211 / 2215 N, Lancer 639 / 1375 / 627 N. The earlier full-car figures
+  include different slips and loads. Matching them removes most of the gap to experimental.
+- Lancer braking slip 31–61%. Mean force angle from the braking axis 17.4 / 34.0 / 17.4°.
+  Of NGP's extra 737 N, 598 N comes from direction and 139 N from magnitude (per sample,
+  ΔFy = mean force magnitude × Δsin θ + mean sin θ × Δmagnitude). At the measured limit of
+  30% slip and 8° on the Lancer probe, |Fy/Fx| = 0.468 / 0.648 / 0.468 vs 0.42–0.48 on the
+  [test tyre](tyre-catalogue.md#sliding-level-2026-12-20). The Lancer window is beyond that evidence.
+- At unchanged pedal and steering, reducing dry catalogue μ_yk from 0.95 to 0.75 lowers 30° rolling
+  force over peak from 0.924 to 0.870. At 1 s the Fiesta's yaw rate gain rises 21.1 → 21.9 deg/s
+  while path rate gain falls 9.8 → 8.6 deg/s. Peak sideslip through 2.4 s rises 28.7 → 41.1°.
+  Lancer yaw gain 6.0 → 7.6, path 5.6 → 4.4 deg/s. Entry lateral acceleration changes by <0.01 g.
+  Keep the calibration pending better evidence on dry rally tyres. Local curves and 14 trials at
+  `~/rerbr-dev/tyre-postpeak-0.1.16/`.
