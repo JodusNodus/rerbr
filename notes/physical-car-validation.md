@@ -702,3 +702,23 @@ Peak absolute sideslip fell from 3.54/9.89/3.11° to 3.05/9.80/3.01°. Mean abso
   NGP and experimental calculate their limits from wheel reactions, close to the 130 N·m floor. Limits
   need not be transmitted torques. Keep the pack settings pending actual diff and wheel torque measurements.
   Local controls, wheel forces and plots at `~/rerbr-dev/power-0.1.16/`.
+
+## Mechanical differential verdict (0.1.16)
+
+- **Keep the physical plate locking law.** For a slipping 50% lock above preload, the slow wheel gets
+  three times the torque of the fast wheel ([Gadola et al. 2021, eq. 36, Fig. 14](https://shura.shu.ac.uk/30090/1/Lenzo-RevisitingMechanicalLimited-slip%28VoR%29.pdf#page=12)).
+  The pack supplies a single power percentage and a preload. The idealisation uses the same friction
+  when sticking and sliding. No measured CE9A clutch torque curve or matching vehicle trajectory was found.
+- Lancer 55–55.25 s as above, rear outputs slipping throughout. Physical / NGP / experimental rear input
+  960 / 609 / 794 N·m, actual transfer to the slower outside wheel 240 / 130 / 130 N·m. Output differences
+  are 50.0 / 42.7 / 32.8% of input. Physical outputs 240 and 720 N·m, dissipating 644 W at the plates.
+  NGP's two profiles compute a correction from the existing wheel torque imbalance (`engine_driveline::diff::biasing`).
+  They impose different effective locking fractions despite the same setup. Each driver regulates speed independently.
+- Physical torque reconstructed per wheel from spin acceleration, road force and rolling moment. At 720 Hz
+  from 8.1 s to the spin (36,285 unbraked steps), sum vs gearbox output within 0.015 N·m, rear transfer
+  within 0.004 N·m of its sliding target or inside the sticking limit, no energy gain. The four-roller
+  test in `driveline/state/solve.rs` checks torque and power balance for both turn directions on both
+  sides of the preload transition. Spin onset at 360 / 720 / 1440 / 2880 Hz spans 58.43–58.54 s.
+- Audi quattro A2 also spins only in physical. Its rear outputs are still locked at 40–40.25 s, below
+  the 60% limit. Fiesta stable in all three, Escort spins in all three. Local measurements and method
+  at `~/rerbr-dev/diff-verdict-0.1.16/`.
