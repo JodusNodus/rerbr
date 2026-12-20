@@ -131,6 +131,14 @@ fn comparisons(args: &Args) -> Vec<Pairing> {
         .collect()
 }
 
+#[derive(Clone)]
+struct BrakeTrial {
+    pedal: f32,
+    steer: f64,
+    reference_inputs: bool,
+    circle: Circle,
+}
+
 /// Every metric one car measured with one car physics (NGP's, ours, or a perturbed NGP run).
 #[derive(Clone, Default)]
 struct CarMetrics {
@@ -146,7 +154,7 @@ struct CarMetrics {
     step_high: Option<Step>,
     lift: Option<Circle>,
     brake_turn: Option<Circle>,
-    brake_trials: Vec<(f32, Circle)>,
+    brake_trials: Vec<BrakeTrial>,
     /// The steering the lift/brake circle was steered at (the accepted probe share's), and that share of the
     /// car's own peak g.
     lift_amp: Option<f64>,
@@ -1108,7 +1116,7 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
                         // The circle manoeuvres compare the two cars at one share of their peak g: where ours held its
                         // circle only at a lower share than NGP's, NGP's lift and brake-in-turn run again at that
                         // share. NGP's brake-in-turn deceleration there is the one ours brakes to.
-                        let mut ngp_at = |ours: f64| -> Option<f64> {
+                        let mut ngp_at = |ours: f64| {
                             if let (Some(theirs), Some((ngp, snapshot)), Some(ramp)) =
                                 (ngp_m.lift_share, boot1.as_mut(), ngp_m.ramp.clone())
                             {
@@ -1124,7 +1132,7 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
                                     }
                                 }
                             }
-                            ngp_m.brake_turn.map(|c| c.decel1)
+                            ngp_m.brake_turn.zip(ngp_m.lift_amp).map(|(c, amp)| (c.decel1, amp))
                         };
                         run_physical_set(
                             args,
@@ -1215,12 +1223,17 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
             }
         }
         if let Some(reference) = ngp_m.brake_turn {
-            let selected =
-                our_m.brake_turn.and_then(|best| our_m.brake_trials.iter().position(|(_, c)| c.decel1 == best.decel1));
-            for (i, (pedal, c)) in our_m.brake_trials.iter().enumerate() {
+            let selected = our_m.brake_turn.and_then(|best| {
+                our_m
+                    .brake_trials
+                    .iter()
+                    .position(|trial| !trial.reference_inputs && trial.circle.decel1 == best.decel1)
+            });
+            for (i, trial) in our_m.brake_trials.iter().enumerate() {
+                let BrakeTrial { pedal, steer, circle: c, reference_inputs } = trial;
                 let _ = writeln!(
                     trials,
-                    "{},\"{name}\",{pedal},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
+                    "{},\"{name}\",{pedal},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{reference_inputs}",
                     pairings[*pi].label,
                     BRAKE_TURN_PEDAL,
                     selected == Some(i),
@@ -1230,7 +1243,7 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
                     reference.dr1,
                     c.db1,
                     reference.db1,
-                    optional(our_m.lift_amp),
+                    optional(Some(*steer)),
                     optional(ngp_m.lift_amp),
                     c.v0,
                     reference.v0,
@@ -1309,7 +1322,7 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
     if !trials.is_empty() {
         let path = out_dir.join("brake-turn.csv");
         let header =
-            "pairing,car,pedal,ngp_pedal,selected,decel_m_s2,ngp_decel_m_s2,dr_deg_s,ngp_dr_deg_s,db_deg,ngp_db_deg,steer,ref_steer,v0,ref_v0,r0,ref_r0,beta0,ref_beta0,g0,ref_g0,steady,ref_steady\n";
+            "pairing,car,pedal,ngp_pedal,selected,decel_m_s2,ngp_decel_m_s2,dr_deg_s,ngp_dr_deg_s,db_deg,ngp_db_deg,steer,ref_steer,v0,ref_v0,r0,ref_r0,beta0,ref_beta0,g0,ref_g0,steady,ref_steady,reference_inputs\n";
         std::fs::write(&path, format!("{header}{trials}")).map_err(|e| format!("{}: {e}", path.display()))?;
     }
     let csv_path = out_dir.join("car-tests.csv");
@@ -1587,7 +1600,7 @@ fn run_physical_set(
     m: &mut CarMetrics,
     want: &HashSet<String>,
     ngp_share: Option<f64>,
-    ngp_at: &mut dyn FnMut(f64) -> Option<f64>,
+    ngp_at: &mut dyn FnMut(f64) -> Option<(f64, f64)>,
 ) {
     // `--ct-step`: the physical car's step (its own 7 ms unless given; the live game steps it at 1/720 s).
     let dt = args.ct_step.unwrap_or(PHYS_STEP);
@@ -1692,15 +1705,22 @@ fn run_physical_set(
                         }
                     }
                     if has(want, &["brake-turn"]) {
-                        m.brake_turn = matched_brake_turn(&entry.name, target, &mut |pedal| {
+                        let mut trial = |steer, pedal, reference_inputs| {
                             let (mut car, mut world) = fresh("brake-turn")?;
                             let mut r = Runner2 { car: &mut car, world: &mut world, dt };
-                            let result =
-                                analyse_circle(&r.pad(manoeuvre(Kind::BrakeInTurn, ENTRY_KMH, amp, pedal), 0.0))
+                            let circle =
+                                analyse_circle(&r.pad(manoeuvre(Kind::BrakeInTurn, ENTRY_KMH, steer, pedal), 0.0))
                                     .ok()?;
-                            m.brake_trials.push((pedal, result));
-                            Some(result)
+                            m.brake_trials.push(BrakeTrial { pedal, steer, reference_inputs, circle });
+                            Some(circle)
+                        };
+                        m.brake_turn = matched_brake_turn(&entry.name, target.map(|(decel, _)| decel), &mut |pedal| {
+                            trial(amp, pedal, false)
                         });
+                        // Hold both commands equal as a separate observation. The entry may no longer be steady.
+                        if let Some((_, steer)) = target {
+                            trial(steer, BRAKE_TURN_PEDAL, true);
+                        }
                     }
                 }
             }
