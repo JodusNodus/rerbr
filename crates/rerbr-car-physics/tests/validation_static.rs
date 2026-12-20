@@ -8,6 +8,7 @@
 //! equilibrium by the tyres: for the longitudinal case the wheels are locked by the brake (a static force on the
 //! tyre), for the lateral case the tyres' own lateral force.
 
+mod common;
 mod validation_support;
 use validation_support::*;
 
@@ -44,6 +45,42 @@ fn loads(car: &Car) -> [f64; 4] {
 
 fn rel(got: f64, want: f64) -> f64 {
     (got - want) / want
+}
+
+/// A symmetric car puts 300 kg on each tyre. Moving mass from body to hubs leaves that load
+/// unchanged. Only the sprung part compresses the struts. Choose the helper's closing force
+/// between the two equilibrium forces so the heavier hubs bring the helpers back into play.
+#[test]
+fn hub_weight_bypasses_the_spring_even_across_helper_engagement() {
+    const J: f64 = 1.2; // vertical wheel rise per metre of strut compression
+    const MAIN: f64 = 40_000.0;
+    const HELPER: f64 = 61_000.0;
+    const SPAN: f64 = 0.05;
+    let mut spec = common::synthetic();
+    spec.cg = Some([1.3, 0.0, 0.35]);
+    for suspension in &mut spec.suspension {
+        suspension.motion_ratio_at_init = Some(J);
+    }
+    for hub in [35.0, 45.0] {
+        for corner in &mut spec.corners {
+            corner.unsprung_mass = Some(hub);
+            corner.spring_rate = Some(MAIN);
+            corner.helper_spring_rate = Some(HELPER);
+            corner.helper_spring_span = Some(SPAN);
+        }
+        let mut car = rerbr_car_physics::build(&spec).unwrap();
+        car.place(placed_pose(&car));
+        car.settle(DT, &mut FlatPlane, 4.0);
+        // The build's default main spring is just free at q = 0 with the helper closed.
+        // An open helper lengthens the stack by the part of its span still available.
+        let force = (300.0 - hub) * G * J;
+        let q = force / MAIN - (SPAN - force / HELPER).max(0.0);
+        for (i, load) in loads(&car).into_iter().enumerate() {
+            let actual = f64::from(car.corner_travel(i));
+            assert!((load - 300.0 * G).abs() < 2.0, "hub {hub}, wheel {i}, load {load}");
+            assert!((actual - q).abs() < 0.0001, "hub {hub}, wheel {i}, travel {actual}, expected {q}");
+        }
+    }
 }
 
 /// S1: at rest the axle loads are `W b / L` and `W a / L` (Gillespie 3.1), left and right equal for a car
@@ -183,4 +220,48 @@ fn sprung_pitch_inertia_is_about_the_sprung_centre() {
     assert!((f64::from(body.inertia[1]) - expected).abs() < 0.001);
     car.apply_impulse(car.pose().to_world(body.cg), [0.0, -1000.0, 0.0]);
     assert!(car.body().angular_velocity.iter().all(|w| w.abs() < 1e-5));
+}
+
+/// Carry the same point on the tyre through a small bump with the wheel held against
+/// spinning. The work of the force there must equal the work projected onto the strut.
+#[test]
+fn lateral_force_does_work_through_both_hub_motion_and_knuckle_turn() {
+    use glam::{DQuat, Mat3, Vec3};
+    use rerbr_car_contract::GroundHit;
+    use rerbr_car_physics::suspension::assemble;
+
+    let car = golf();
+    let rotation = Mat3::from_rotation_x(0.05);
+    let ground = GroundHit {
+        normal: Vec3::Z.to_array(),
+        point: [0.0; 3],
+        surface_tags: [0; 2],
+        surface_blend: 0.0,
+        wetness: 0.0,
+        soil_depth: 0.0,
+    };
+    let radius = 0.285;
+    let rack = 0.01;
+    let q = 0.061;
+    for i in 0..2 {
+        let probe =
+            assemble(car.corner(i), &rotation, Vec3::ZERO, Vec3::ZERO, rack, q, 0.0, Some(ground), true, radius);
+        // Use the shortest rotation between the two wheel axes, independently of the
+        // table's derivatives. The patch starts one loaded radius below the hub.
+        let axis = car.kinematics(i).at(q, rack).spin_axis.as_dvec3().normalize();
+        let point = |travel| {
+            let pose = car.kinematics(i).at(travel, rack);
+            let turn = DQuat::from_rotation_arc(axis, pose.spin_axis.as_dvec3().normalize()).as_quat();
+            rotation * pose.centre + rotation * (turn * (rotation.transpose() * (-radius * Vec3::Z)))
+        };
+        let h = 0.0005;
+        let path = (point(q + h) - point(q - h)) / (2.0 * h);
+        assert!((path.y - probe.j_world.y).abs() > 0.02, "turn must move the patch on wheel {i}");
+        for side in [-0.8, 0.8] {
+            let traction = side * Vec3::Y;
+            let work = (Vec3::Z + traction).dot(path);
+            let projected = probe.path_ratio(traction);
+            assert!((work - projected).abs() < 0.002, "wheel {i}, side {side}, work {work}, projected {projected}");
+        }
+    }
 }

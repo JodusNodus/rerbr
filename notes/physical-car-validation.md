@@ -649,3 +649,34 @@ Peak absolute sideslip fell from 3.54/9.89/3.11° to 3.05/9.80/3.01°. Mean abso
   (raw mean 0.427). Removing that minimum changes inside-front load 1918 → 1910 N and slip 45.6 → 45.3%.
   The Fiesta stays above the limit. No handling change. Local force balances, traces and controls
   for 18 paired runs, 12 moment trials and 16 limit trials at `~/rerbr-dev/transfer-0.1.16/`.
+
+## Strut travel in the brake turn (0.1.16)
+
+- Same dry runs and windows as above. Axle means per wheel in mm of strut compression. Physical spring forces
+  divided by the import rate factor, experimental path forces by its path scale. The sum of projected tyre force,
+  hub weight, body and hub inertia, bar and damping agrees with spring force to 0.03 N. Convert each term by the
+  pack's main rate and account separately for the helper's extra length. No bump or droop stop contribution.
+- Lancer front / rear, experimental minus physical. Straight at speed +13.4 / +12.3 mm, of which hub weight
+  +8.7 / +8.7 and the normal force projection +4.2 / +3.9. Late +25.1 / +34.0 mm, of which tangential force
+  +10.8 / +11.9, helper +0.7 / +12.3. Straight braking at the same pedals gives only +13.4 / +12.6 mm.
+  NGP minus physical late +28.4 / +50.0 mm. Fiesta late +19.4 / +12.1 vs experimental, +27.6 / +18.9 vs NGP.
+- Shortening the physical free lengths by the straight compression gaps brings rolling height within 1 mm of
+  either reference. Lancer inside-front slip 45.6 → 36.7 / 37.1% against NGP / experimental 13.7 / 16.8%.
+  Fiesta 11.4 → 10.3 / 10.5% against 7.2 / 7.2%. Same pedal and steering per physical car, entry and deceleration
+  change slightly. Keep the free lengths.
+- Lancer physical front, lateral force reduces mean compression through hub motion by 5.6 mm and knuckle turn
+  by 4.8 mm. Omitting just the latter from the hub force gives 43.9% slip. Omitting all lateral force from that
+  projection gives 39.7%, omitting the longitudinal part gives 45.2%. These controls break virtual work.
+  The hub and tyre now share the contact path. `validation_static` checks the work against a displaced Golf
+  patch and hub weight against a symmetric 1.2 motion ratio car across helper engagement.
+
+## Power and gravel sideslip (0.1.16)
+
+- Flat 9 mm gravel, 80 km/h steering ramp, 720 Hz. Physical / NGP / experimental peak 250 ms path-normal g
+  on the Lancer 0.854 / 0.822 / 0.869, Fiesta 0.856 / 0.857 / 0.847. At 70–75% lock the physical Lancer still
+  averages 0.822 g at 79.9 km/h. Only the physical Lancer spins as the controller adds throttle near full lock.
+- Lancer at 59–59.9 s. With speed control and rising steer, sideslip 92 / 10 / 11° at 48 / 80 / 80 km/h.
+  Freeze each model's throttle at 75% lock and continue steering, 10 / 9 / 10° at 76 / 77 / 78 km/h.
+  Hold steering at 75% with speed control, 9 / 9 / 9° at 80 km/h. Same inputs up to that point within each
+  model. Speed, load and slip evolve together after it. These runs do not establish a lower gravel friction
+  coefficient. Local comparisons, controls and calculations for both surfaces at `~/rerbr-dev/ride-0.1.16/`.

@@ -773,10 +773,9 @@ impl Car {
                             sums[i].pinch = sums[i].pinch.max(self.tyres[i].pinch(deflection, c.radius, brought));
                         }
                         // The tyre's force through the path: normal load times `(n + t) . J_c`.
-                        let turn = (rotation * pose.spin_axis).cross(rotation * pose.spin_rate);
-                        let j_contact = j + turn.cross(-plane.normal * gap.clamp(0.5 * c.radius, c.radius));
-                        let nj = plane.normal.dot(j);
-                        push = tyre * (nj + self.wheels[i].traction.dot(j_contact)).max(0.5 * nj);
+                        let radius = gap.clamp(0.5 * c.radius, c.radius);
+                        let path = suspension::contact_path(&pose, rotation, j, plane.normal, radius);
+                        push = tyre * suspension::path_ratio(plane.normal, j, path, self.wheels[i].traction);
                     }
                 }
                 if !crushed {

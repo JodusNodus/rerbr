@@ -241,9 +241,21 @@ impl Probe {
     /// `n . J`): the element force over it is the normal load of the linkage, and the load times it the element force
     /// the hub's tyre force asks of the travel.
     pub fn path_ratio(&self, traction: Vec3) -> f32 {
-        let nj = self.normal.dot(self.j_world);
-        (nj + traction.dot(self.j_contact)).max(0.5 * nj)
+        path_ratio(self.normal, self.j_world, self.j_contact, traction)
     }
+}
+
+/// The knuckle turns the patch about the hub as the suspension moves. The hub substeps
+/// project tyre force through the same path that the tyre uses for contact velocity.
+pub(crate) fn contact_path(pose: &Pose, rotation: Mat3, j: Vec3, normal: Vec3, loaded_radius: f32) -> Vec3 {
+    let turn = (rotation * pose.spin_axis).cross(rotation * pose.spin_rate);
+    j + turn.cross(-normal * loaded_radius)
+}
+
+/// See [`Probe::path_ratio`]. The projection limit applies to both directions of the load calculation.
+pub(crate) fn path_ratio(normal: Vec3, j: Vec3, j_contact: Vec3, traction: Vec3) -> f32 {
+    let nj = normal.dot(j);
+    (nj + traction.dot(j_contact)).max(0.5 * nj)
 }
 
 /// Cast corner's ray for the ground under it, from a little above the most compressed centre down the body's vertical,
@@ -314,8 +326,7 @@ pub fn assemble(
     let pose = corner.kin.at(travel, rack);
     let centre_world = pos_cg + *r * (pose.centre - cg_iso);
     let j_world = *r * pose.j;
-    let turn = (*r * pose.spin_axis).cross(*r * pose.spin_rate);
-    let j_contact = j_world + turn.cross(-normal * loaded_radius);
+    let j_contact = contact_path(&pose, *r, j_world, normal, loaded_radius);
     let element_spring = corner.static_force(travel);
     Probe {
         travel,
