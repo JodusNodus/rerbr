@@ -1201,17 +1201,31 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
 
     let mut rows: Vec<Row> = Vec::new();
     // Keep the equal-pedal observation alongside the deceleration match without counting it twice.
+    use std::fmt::Write;
     let mut trials = String::new();
+    let mut stops = String::new();
+    let optional = |x: Option<f64>| x.map(|v| format!("{v:.6}")).unwrap_or_default();
     for (idx, pi, ngp_m, our_m) in &results {
+        let name = entries[*idx].name.replace('"', "\"\"");
+        for (model, m) in [("physical", our_m), (pairings[*pi].profile.name, ngp_m)] {
+            for (test, run) in [("brake100", m.brake100), ("brake150", m.brake150), ("brake-threshold", m.brake100t)] {
+                if let Some(run) = run {
+                    let [fl, fr, rl, rr] = run.lock.map(optional);
+                    let _ = writeln!(
+                        stops,
+                        "{},\"{name}\",{model},{test},{:.5},{:.3},{fl},{fr},{rl},{rr}",
+                        pairings[*pi].label, run.dist, run.rear_min
+                    );
+                }
+            }
+        }
         if let Some(reference) = ngp_m.brake_turn {
-            use std::fmt::Write;
-            let name = entries[*idx].name.replace('"', "\"\"");
             let selected =
                 our_m.brake_turn.and_then(|best| our_m.brake_trials.iter().position(|(_, c)| c.decel1 == best.decel1));
             for (i, (pedal, c)) in our_m.brake_trials.iter().enumerate() {
                 let _ = writeln!(
                     trials,
-                    "{},\"{name}\",{pedal},{},{},{},{},{},{},{},{}",
+                    "{},\"{name}\",{pedal},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
                     pairings[*pi].label,
                     BRAKE_TURN_PEDAL,
                     selected == Some(i),
@@ -1220,7 +1234,19 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
                     c.dr1,
                     reference.dr1,
                     c.db1,
-                    reference.db1
+                    reference.db1,
+                    optional(our_m.lift_amp),
+                    optional(ngp_m.lift_amp),
+                    c.v0,
+                    reference.v0,
+                    c.r0,
+                    reference.r0,
+                    c.beta0,
+                    reference.beta0,
+                    c.g0,
+                    reference.g0,
+                    c.steady,
+                    reference.steady
                 );
             }
         }
@@ -1280,10 +1306,15 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
         place: "NgpCar::place unimplemented (no placement path from Playback places the car at a pose; runs restart from the boot snapshot at the pad start, bit-exact). The noise floor's start-pose perturbation (+/-5 mm, +/-0.05 deg) is therefore omitted; steering only.".into(),
     };
     let _ = &mut report;
+    if !stops.is_empty() {
+        let path = out_dir.join("brake-lock.csv");
+        let header = "pairing,car,model,test,dist_m,rear_min_n,fl_s,fr_s,rl_s,rr_s\n";
+        std::fs::write(&path, format!("{header}{stops}")).map_err(|e| format!("{}: {e}", path.display()))?;
+    }
     if !trials.is_empty() {
         let path = out_dir.join("brake-turn.csv");
         let header =
-            "pairing,car,pedal,ngp_pedal,selected,decel_m_s2,ngp_decel_m_s2,dr_deg_s,ngp_dr_deg_s,db_deg,ngp_db_deg\n";
+            "pairing,car,pedal,ngp_pedal,selected,decel_m_s2,ngp_decel_m_s2,dr_deg_s,ngp_dr_deg_s,db_deg,ngp_db_deg,steer,ref_steer,v0,ref_v0,r0,ref_r0,beta0,ref_beta0,g0,ref_g0,steady,ref_steady\n";
         std::fs::write(&path, format!("{header}{trials}")).map_err(|e| format!("{}: {e}", path.display()))?;
     }
     let csv_path = out_dir.join("car-tests.csv");
