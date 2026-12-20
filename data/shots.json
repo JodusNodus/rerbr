@@ -1,7 +1,7 @@
 [
  {
   "name": "day-gabiria-m3-flyby",
-  "stage": 450,
+  "stage": 1162913,
   "car": "BMW M3 E30 GrpA",
   "view": "flyby",
   "clock": "11:00",
@@ -136,7 +136,7 @@
  },
  {
   "name": "golden-gabiria-escort-chase",
-  "stage": 450,
+  "stage": 1162913,
   "car": "Ford Escort Mk II RS Grp4",
   "view": "chase",
   "clock": "19:00",
@@ -160,7 +160,7 @@
  },
  {
   "name": "night-gabiria-fiesta-chase",
-  "stage": 450,
+  "stage": 1162913,
   "car": "Ford Fiesta Rally2",
   "view": "chase",
   "clock": "22:15",
@@ -409,7 +409,7 @@
    "--precipitation",
    "none"
   ],
-  "at": 105700
+  "at": 107420
  },
  {
   "name": "golden-dr-ouninpohja-quattro-flyby",
