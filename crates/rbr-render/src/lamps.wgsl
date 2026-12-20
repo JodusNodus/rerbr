@@ -17,9 +17,9 @@ struct Lamp {
 // above it; under it the hot spot, `BEAM_SPOT` high, then weakening with the square of the angle, so that the road it
 // meets at a grazing angle is lit about evenly from the bumper to the cut-off's reach (about 60 m from lamps 0.7 m up).
 // Across, the hot spot's half width and the spill's, a faint fringe (near the car, at the lamps' height, it lights a
-// bank as brightly as the hot spot lights the road far ahead). The main beam: a lobe on the axis, `BEAM_MAIN_PEAK`
-// times the hot spot, falling to 1/e at `BEAM_MAIN` across and up (4 and 2 degrees, half its peak at 3 and 1.5), which
-// lights the road to about 130 m and the trees in front of the car to their crowns.
+// bank as brightly as the hot spot lights the road far ahead). The main beam falls to 1/e at BEAM_MAIN across and up.
+// Move 15% into a lobe aimed a degree lower. At three times the width and two thirds the height, it takes half
+// the peak for the same integral in slope space. Keep the CPU copy in lamp_bounce.rs in step.
 const BEAM_AIM: f32 = 0.012;
 const BEAM_CUT_SOFT: f32 = 0.008;
 const BEAM_GLARE: f32 = 0.01;
@@ -28,6 +28,8 @@ const BEAM_SPILL: f32 = 1.0;
 const BEAM_SPILL_SHARE: f32 = 0.015;
 const BEAM_MAIN: vec2<f32> = vec2<f32>(0.07, 0.035);
 const BEAM_MAIN_PEAK: f32 = 5.0;
+const BEAM_LOWER_AIM: f32 = 0.018;
+const BEAM_LOWER_SHARE: f32 = 0.15;
 // The share of a headlight's axis intensity along `from_lamp` (unit, from the lamp).
 fn beam(lamp: Lamp, from_lamp: vec3<f32>) -> f32 {
     let f = dot(from_lamp, lamp.forward.xyz);
@@ -49,7 +51,11 @@ fn beam(lamp: Lamp, from_lamp: vec3<f32>) -> f32 {
         vertical = below * below;
     }
     let lobe = side * side / (BEAM_MAIN.x * BEAM_MAIN.x) + u * u / (BEAM_MAIN.y * BEAM_MAIN.y);
-    let main = select(0.0, BEAM_MAIN_PEAK * exp(-lobe), lamp.forward.w > 1.5);
+    var main = 0.0;
+    if (lamp.forward.w > 1.5) {
+        let slope = vec2<f32>(side, u + BEAM_LOWER_AIM) / (BEAM_MAIN * vec2<f32>(3.0, 2.0 / 3.0));
+        main = BEAM_MAIN_PEAK * mix(exp(-lobe), 0.5 * exp(-dot(slope, slope)), BEAM_LOWER_SHARE);
+    }
     return vertical * (across + BEAM_SPILL_SHARE * spill) + main;
 }
 

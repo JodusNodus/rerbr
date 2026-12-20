@@ -604,7 +604,10 @@ fn cs_meter(@builtin(local_invocation_index) index: u32) {
         meter_exposure.adapting = held;
     } else {
         let speed = select(ADAPT_SPEED.y, ADAPT_SPEED.x, aim < last);
-        let eased = 1.0 - exp(-meter.step * speed);
+        // Filter small changes from passing branches. Keep the full rate beyond a fifth of a stop.
+        let gap = abs(log2(aim / last));
+        let rate = speed * mix(0.30, 1.0, smoothstep(0.025, 0.20, gap));
+        let eased = 1.0 - exp(-meter.step * rate);
         meter_exposure.value = exp2(mix(log2(last), log2(aim), eased));
         meter_exposure.adapting = exp2(mix(log2(meter_exposure.adapting), log2(held), eased));
     }
