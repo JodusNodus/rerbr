@@ -13,7 +13,7 @@ use crate::defaults;
 use crate::driveline::{DriveState, Driveline};
 use crate::kinematics::{Kinematics, StrutDamage};
 use crate::suspension::{self, Corner, Probe};
-use glam::{Mat3, Quat, Vec3};
+use glam::{DVec3, Mat3, Quat, Vec3};
 use rbr_car_spec::Layout;
 use rerbr_car_contract::{
     BodyRead, CarControl, CarPhysics, CarPose, CollisionBox, DriveRead, GroundHit, SteerRead, WheelPose, WheelRead,
@@ -179,7 +179,9 @@ pub struct Car {
     handbrake_rear: f32,
 
     // Dynamic state.
-    pos_cg: Vec3,
+    /// Accumulate the sprung centre in double precision. At 720 Hz a stage coordinate
+    /// of 5 km would swallow an entire f32 step below 0.176 m/s along that axis.
+    pos_cg: DVec3,
     vel_cg: Vec3,
     /// Orientation quaternion, ISO car frame to world.
     quat: Quat,
@@ -580,7 +582,7 @@ impl Car {
             rack_full,
             rack_per_turn,
             handbrake_rear,
-            pos_cg: Vec3::ZERO,
+            pos_cg: DVec3::ZERO,
             vel_cg: Vec3::ZERO,
             quat: Quat::IDENTITY,
             ang_vel: Vec3::ZERO,
@@ -628,7 +630,7 @@ impl Car {
         }
         // Some callers settle directly on a flat plane without explicit placement. Putting the sprung
         // centre at ground level would preload all four tyres beyond their suspension stops.
-        car.pos_cg.z = car.cg_iso.z + car.origin_height_at_init();
+        car.pos_cg.z = f64::from(car.cg_iso.z) + f64::from(car.origin_height_at_init());
         car.drive_state.place(car.driveline.idle_rad_s);
         car.shape_iso = collision_box(&car.corners);
         car.aero = car.aero.with_body(2.0 * car.shape_iso.1.x, defaults::BODY_HEIGHT);
@@ -699,13 +701,12 @@ impl Car {
             let mut loaded = c.radius;
             let mut travel = c.travel_min();
             for _ in 0..3 {
-                let Some(q) = suspension::solve_travel(c, r, self.pos_cg, self.cg_iso, 0.0, arg, hits[i], loaded)
-                else {
+                let Some(q) = suspension::solve_travel(c, r, Vec3::ZERO, self.cg_iso, 0.0, arg, hits[i], loaded) else {
                     travel = c.travel_min();
                     break;
                 };
                 travel = q;
-                let p = suspension::assemble(c, r, self.pos_cg, self.cg_iso, arg, q, 0.0, hits[i], true, loaded);
+                let p = suspension::assemble(c, r, Vec3::ZERO, self.cg_iso, arg, q, 0.0, hits[i], true, loaded);
                 let load = p.normal_load(p.element_spring, Vec3::ZERO) + c.unsprung_mass * defaults::GRAVITY;
                 let next = self.tyres[i].loaded_radius(load, c.radius).clamp(c.radius * 0.5, c.radius);
                 if (next - loaded).abs() < 1e-4 {
@@ -732,7 +733,7 @@ impl Car {
         let omega = *r * self.ang_vel;
         for s in 0..HUB_SUBSTEPS {
             let elapsed = s as f32 * h;
-            let origin = self.pos_cg + self.vel_cg * elapsed;
+            let drift = self.vel_cg * elapsed;
             // Keep the plane gap and its rate on the same rigid motion through the substeps.
             let rotation = if s == 0 { *r } else { Mat3::from_quat(Quat::from_scaled_axis(omega * elapsed)) * *r };
             let mut bars = [0.0f32; 4];
@@ -747,15 +748,14 @@ impl Car {
                 let c = &self.corners[i];
                 let arg = self.kin_arg(i, rack, |j| q[j]);
                 let pose = c.kin.at(q[i], arg);
-                let centre = origin + rotation * (pose.centre - self.cg_iso);
+                let arm = rotation * (pose.centre - self.cg_iso);
                 let j = rotation * pose.j;
-                let arm = centre - origin;
                 let element = c.element_force(q[i], qd[i]) + bars[i];
                 let mut tyre = 0.0;
                 let mut push = 0.0;
                 let mut crushed = false;
                 if let Some(plane) = &planes[i] {
-                    let gap = plane.normal.dot(centre - plane.point);
+                    let gap = plane.normal.dot(arm + drift - plane.point);
                     let deflection = c.radius - gap;
                     if deflection > 0.0 {
                         let v = self.vel_cg + omega.cross(arm) + j * qd[i];
@@ -773,10 +773,9 @@ impl Car {
                             sums[i].pinch = sums[i].pinch.max(self.tyres[i].pinch(deflection, c.radius, brought));
                         }
                         // The tyre's force through the path: normal load times `(n + t) . J_c`.
-                        let turn = (rotation * pose.spin_axis).cross(rotation * pose.spin_rate);
-                        let j_contact = j + turn.cross(-plane.normal * gap.clamp(0.5 * c.radius, c.radius));
-                        let nj = plane.normal.dot(j);
-                        push = tyre * (nj + self.wheels[i].traction.dot(j_contact)).max(0.5 * nj);
+                        let radius = gap.clamp(0.5 * c.radius, c.radius);
+                        let path = suspension::contact_path(&pose, rotation, j, plane.normal, radius);
+                        push = tyre * suspension::path_ratio(plane.normal, j, path, self.wheels[i].traction);
                     }
                 }
                 if !crushed {
@@ -866,20 +865,28 @@ impl CarPhysics for Car {
         let mut contacts = [TyreForce::default(); 4];
         let omega_world = r * self.ang_vel;
         let kin_travels: [f32; 4] = std::array::from_fn(|i| self.wheels[i].travel);
-        let hits: [Option<GroundHit>; 4] = std::array::from_fn(|i| {
+        let mut hits: [Option<GroundHit>; 4] = std::array::from_fn(|i| {
             let arg = self.kin_arg(i, rack, |j| kin_travels[j]);
             suspension::cast(&self.corners[i], &r, self.pos_cg, self.cg_iso, arg, world, self.corners[i].radius)
+        });
+        // Keep the ground report in stage coordinates. For the entire suspension solve
+        // use world axes with the opening sprung centre as origin. This keeps small
+        // changes of penetration and moment arms independent of distance down the stage.
+        let planes = std::array::from_fn(|i| {
+            let Some(hit) = &mut hits[i] else {
+                self.wheels[i].ground = [0.0; 6];
+                return None;
+            };
+            let [x, y, z] = hit.point;
+            let normal = Vec3::from_array(hit.normal).normalize();
+            self.wheels[i].ground = [x, y, z, normal.x, normal.y, normal.z];
+            let point = (Vec3::from_array(hit.point).as_dvec3() - self.pos_cg).as_vec3();
+            hit.point = point.to_array();
+            Some(Plane { point, normal })
         });
         if self.hub_fresh {
             self.hub_fresh = false;
             self.place_hubs(&r, rack, &hits);
-        }
-        let planes: [Option<Plane>; 4] = std::array::from_fn(|i| {
-            hits[i].map(|h| Plane { point: Vec3::from_array(h.point), normal: Vec3::from_array(h.normal).normalize() })
-        });
-        for (w, plane) in self.wheels.iter_mut().zip(&planes) {
-            w.ground =
-                plane.map_or([0.0; 6], |p| [p.point.x, p.point.y, p.point.z, p.normal.x, p.normal.y, p.normal.z]);
         }
         let steps = self.advance_hubs(dt, &r, rack, &planes);
         let probes: [Probe; 4] = std::array::from_fn(|i| {
@@ -894,7 +901,7 @@ impl CarPhysics for Car {
             let mut p = suspension::assemble(
                 c,
                 &r,
-                self.pos_cg,
+                Vec3::ZERO,
                 self.cg_iso,
                 arg,
                 self.wheels[i].travel,
@@ -961,13 +968,13 @@ impl CarPhysics for Car {
             let wetness = (s0.wetness + (s1.wetness - s0.wetness) * b).clamp(0.0, 1.0);
             // Contact-point velocity: body motion plus the wheel's own along its path.
             let n = probe.normal;
-            let contact = probe.centre_world - n * self.wheels[i].loaded_radius;
-            let arm = contact - self.pos_cg;
+            let patch_offset = -n * self.wheels[i].loaded_radius;
+            let arm = probe.centre_world + patch_offset;
             let v_contact = self.vel_cg + omega_world.cross(arm) + probe.j_contact * probe.rate;
             if steps[i].rim > 0.0 {
                 self.wheels[i].rim = RimRead {
                     load: steps[i].rim.min(tyre_load),
-                    point: contact.to_array(),
+                    point: (self.pos_cg + arm.as_dvec3()).as_vec3().to_array(),
                     velocity: v_contact.to_array(),
                 };
             }
@@ -1042,7 +1049,7 @@ impl CarPhysics for Car {
             // moment), along the wheel's longitudinal axis (up crossed with the axle out of the car), and the force
             // along the axle.
             let on_wheel = tangential + n * tyre_load;
-            let moment = (contact - probe.centre_world).cross(on_wheel) + n * contact_force.moment_up;
+            let moment = patch_offset.cross(on_wheel) + n * contact_force.moment_up;
             let longitudinal = (r * Vec3::Z).cross(spin_world).normalize_or_zero();
             self.wheels[i].loads.hub_torque = moment.dot(longitudinal);
             self.wheels[i].loads.axle_pull = -spin_world.dot(on_wheel);
@@ -1126,8 +1133,8 @@ impl CarPhysics for Car {
             let f = fwd_w * contacts[i].forward + left_w * contacts[i].left + n * steps[i].tyre;
             let contact = probes[i].centre_world - n * self.wheels[i].loaded_radius;
             force += f;
-            torque += (contact - self.pos_cg).cross(f);
-            let arm = probes[i].centre_world - self.pos_cg;
+            torque += contact.cross(f);
+            let arm = probes[i].centre_world;
             // Relative velocity endpoints include the hard travel stops. Transport
             // the mean velocity with the carrier, using the same rigid acceleration
             // as advance_hubs. No axis is assumed to be world vertical.
@@ -1146,8 +1153,14 @@ impl CarPhysics for Car {
         // Aero.
         let init = |i: usize| self.corners[i].kin.at(0.0, 0.0).centre;
         let axle_points = [(init(0) + init(1)) * 0.5 - self.cg_iso, (init(2) + init(3)) * 0.5 - self.cg_iso];
-        let (aero_force, aero_torque) =
-            crate::aero::forces(&self.aero, v_forward, self.vel_cg.dot(r * Vec3::Y), &r, self.pos_cg, axle_points);
+        let (aero_force, aero_torque) = crate::aero::forces(
+            &self.aero,
+            v_forward,
+            self.vel_cg.dot(r * Vec3::Y),
+            &r,
+            self.pos_cg.as_vec3(),
+            axle_points,
+        );
         force += aero_force;
         torque += aero_torque;
 
@@ -1174,7 +1187,7 @@ impl CarPhysics for Car {
         // velocity less (N-1)/(2N) of this step's kick. External impulses are
         // already in the opening velocities and take the full drift.
         let lag = 0.5 * (1.0 - 1.0 / HUB_SUBSTEPS as f32);
-        self.pos_cg += (self.vel_cg - dv * lag) * dt;
+        self.pos_cg += ((self.vel_cg - dv * lag) * dt).as_dvec3();
         let omega_world_new = r * (self.ang_vel - alpha * (dt * lag));
         let angle = omega_world_new.length() * dt;
         if angle > 1e-12 {
@@ -1191,7 +1204,7 @@ impl CarPhysics for Car {
         let r_sim = r_pose * Self::iso_matrix();
         self.quat = Quat::from_mat3(&r_sim);
         let r = self.rotation();
-        self.pos_cg = Vec3::from_array(pose.position) + r * self.cg_iso;
+        self.pos_cg = Vec3::from_array(pose.position).as_dvec3() + (r * self.cg_iso).as_dvec3();
         self.vel_cg = Vec3::from_array(pose.velocity);
         self.ang_vel = Vec3::ZERO;
         self.rack = 0.0;
@@ -1209,7 +1222,7 @@ impl CarPhysics for Car {
 
     fn pose(&self) -> CarPose {
         let r = self.rotation();
-        let origin = self.pos_cg - r * self.cg_iso;
+        let origin = (self.pos_cg - (r * self.cg_iso).as_dvec3()).as_vec3();
         let omega_world = r * self.ang_vel;
         // Velocity of the body origin: the centre-of-gravity velocity less the rotation's share.
         let velocity = self.vel_cg + omega_world.cross(-(r * self.cg_iso));
@@ -1290,7 +1303,8 @@ impl CarPhysics for Car {
             return;
         }
         self.vel_cg += j / self.sprung_mass;
-        let moment_body = self.rotation().transpose() * (Vec3::from_array(at) - self.pos_cg).cross(j);
+        let moment_body =
+            self.rotation().transpose() * (Vec3::from_array(at).as_dvec3() - self.pos_cg).as_vec3().cross(j);
         self.ang_vel += moment_body / Vec3::from_array(self.inertia);
     }
 
@@ -1299,7 +1313,7 @@ impl CarPhysics for Car {
         if !shift.is_finite() || !turn.is_finite() {
             return;
         }
-        self.pos_cg += shift;
+        self.pos_cg += shift.as_dvec3();
         self.quat = (Quat::from_scaled_axis(turn) * self.quat).normalize();
     }
 }

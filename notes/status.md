@@ -9,9 +9,8 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
 
 - **Physics:** the default NGP 7.4.778 profile runs the [Rust step](../crates/rbr-physics/src/step) against recorded
   drives. `crates/rbr-physics/ports.csv` lists the ports. `scripts/physics-burndown.py` measures remaining memory access.
-- **Physical car:** `RBR_PHYSICAL=1` makes the launcher's experimental switch select [our car](physical-car.md)
-  for pack and spec cars. Otherwise it selects the NGP-based `experimental` profile. (`./dev run` defaults
-  `RBR_PHYSICAL=1`.)
+- **Physical car:** Settings > General > Physics offers NGP 7 by default and [Experimental (Physical)](physical-car.md)
+  for pack and spec cars. `rerbr --physics experimental` runs the NGP-based comparison profile for one session.
 - **Load path:** 1.02 data words are built in (`rbr_formats::exe_data`). NGP reads `physics.rbz` and tables from the
   verified NGP 7.4.778 DLL. `rbr-standalone --boot` requires `--ngp-physics` except with `--physics physical`.
 - **Gameplay loop:** done on the recorded drives (control payload, stage states, timing, time card), plus the
@@ -149,9 +148,8 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
   physical, experimental retires (its records stay under their versions). The milestone and its order of work are in
   [physical-car.md](physical-car.md) "Milestone: physical replaces experimental".
   Step 5, the all-car sweep, is done (2026-12-18): [physical-car.md](physical-car.md) "All-car sweep".
-  Step 7, the switch (user, 2026-12-18): the experimental physics switch is reused for the physical car, named "ReRBR
-  experimental physics", behind `RBR_PHYSICAL=1` on main until the user lifts the gate; without it the switch drives
-  the experimental physics as before.
+  Step 7 (2026-12-20) replaces the gated launcher switch with a choice of NGP 7 or Experimental (Physical).
+  Old experimental settings select Physical. Existing records and replays keep their own profiles.
 - 2026-12-16 (user): the simplification pass stops after the runner's host-call deletion (`simplify/runner`). The
   first slices showed little to delete (solids +138/-133: the original's frame addresses and the stack-keyed caches
   hold the address views in place), and the NGP port freezes as a reference at the physical car's milestone. The

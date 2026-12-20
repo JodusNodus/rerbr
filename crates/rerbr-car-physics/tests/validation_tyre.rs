@@ -103,6 +103,7 @@ fn t4_longitudinal_curve_and_combined_slip() {
             force_dir.to_degrees(),
             slip_dir.to_degrees()
         );
+        assert!((force_dir - slip_dir).abs().to_degrees() < 5.0, "kappa {kappa}, alpha {alpha}");
         assert!((0.85..=1.10).contains(&ellipse), "ellipse {ellipse}");
     }
 }

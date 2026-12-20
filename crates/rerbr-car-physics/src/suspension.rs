@@ -10,7 +10,7 @@
 //! behind a stiff strap from the stop's length.
 
 use crate::kinematics::{Kinematics, Pose};
-use glam::{Mat3, Vec3};
+use glam::{DVec3, Mat3, Vec3};
 use rerbr_car_contract::{GroundHit, WorldQuery};
 
 /// The travel clamp margins beyond the stops, m of strut length.
@@ -241,9 +241,21 @@ impl Probe {
     /// `n . J`): the element force over it is the normal load of the linkage, and the load times it the element force
     /// the hub's tyre force asks of the travel.
     pub fn path_ratio(&self, traction: Vec3) -> f32 {
-        let nj = self.normal.dot(self.j_world);
-        (nj + traction.dot(self.j_contact)).max(0.5 * nj)
+        path_ratio(self.normal, self.j_world, self.j_contact, traction)
     }
+}
+
+/// The knuckle turns the patch about the hub as the suspension moves. The hub substeps
+/// project tyre force through the same path that the tyre uses for contact velocity.
+pub(crate) fn contact_path(pose: &Pose, rotation: Mat3, j: Vec3, normal: Vec3, loaded_radius: f32) -> Vec3 {
+    let turn = (rotation * pose.spin_axis).cross(rotation * pose.spin_rate);
+    j + turn.cross(-normal * loaded_radius)
+}
+
+/// See [`Probe::path_ratio`]. The projection limit applies to both directions of the load calculation.
+pub(crate) fn path_ratio(normal: Vec3, j: Vec3, j_contact: Vec3, traction: Vec3) -> f32 {
+    let nj = normal.dot(j);
+    (nj + traction.dot(j_contact)).max(0.5 * nj)
 }
 
 /// Cast corner's ray for the ground under it, from a little above the most compressed centre down the body's vertical,
@@ -252,22 +264,23 @@ impl Probe {
 pub fn cast(
     corner: &Corner,
     r: &Mat3,
-    pos_cg: Vec3,
+    pos_cg: impl Into<DVec3>,
     cg_iso: Vec3,
     rack: f32,
     world: &dyn WorldQuery,
     loaded_radius: f32,
 ) -> Option<GroundHit> {
-    let world_of = |p: Vec3| pos_cg + *r * (p - cg_iso);
+    let pos_cg = pos_cg.into();
+    let arm = |p: Vec3| *r * (p - cg_iso);
     let up_world = *r * Vec3::Z;
     let (q_min, q_max) = (corner.travel_min(), corner.travel_max());
-    let (high, low) = (world_of(corner.kin.at(q_max, rack).centre), world_of(corner.kin.at(q_min, rack).centre));
+    let (high, low) = (arm(corner.kin.at(q_max, rack).centre), arm(corner.kin.at(q_min, rack).centre));
     let origin = high + up_world * 0.10;
     let len = 0.10 + (high - low).dot(up_world).max(0.0) + loaded_radius + 0.05;
     let down = (-up_world).to_array();
     let ray = |from: Vec3| {
         world
-            .ground(from.to_array(), down, len)
+            .ground((pos_cg + from.as_dvec3()).as_vec3().to_array(), down, len)
             .filter(|h| Vec3::from_array(h.normal).normalize().dot(up_world) >= MIN_GROUND_COS)
     };
     ray(origin).or_else(|| {
@@ -314,8 +327,7 @@ pub fn assemble(
     let pose = corner.kin.at(travel, rack);
     let centre_world = pos_cg + *r * (pose.centre - cg_iso);
     let j_world = *r * pose.j;
-    let turn = (*r * pose.spin_axis).cross(*r * pose.spin_rate);
-    let j_contact = j_world + turn.cross(-normal * loaded_radius);
+    let j_contact = contact_path(&pose, *r, j_world, normal, loaded_radius);
     let element_spring = corner.static_force(travel);
     Probe {
         travel,

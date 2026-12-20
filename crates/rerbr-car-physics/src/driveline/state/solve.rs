@@ -291,6 +291,51 @@ mod tests {
         assert_eq!(coupled(&diff(DiffKind::Mapped, 500.0, 0.5), 0.0), [10.0, 0.0]);
     }
 
+    /// A steady four-roller test with the Lancer's gravel differential settings. Lock percentage
+    /// is the *difference* of the two output torques divided by carrier torque (Gadola et al.
+    /// 2021, eq. 36). The road torques below balance each shaft independently, with both axles
+    /// slipping. Changing the faster side must reverse the transfer and still dissipate power.
+    #[test]
+    fn plate_locks_split_the_axle_torque_after_the_centre_transfer() {
+        let mut centre = diff(DiffKind::Viscous, 0.0, 0.0);
+        centre.viscous_coeff = 675.0;
+        let mut front = diff(DiffKind::TorqueBiasing, 90.0, 0.25);
+        front.lock_coast = 0.0;
+        let mut rear = diff(DiffKind::TorqueBiasing, 130.0, 0.50);
+        rear.lock_coast = 0.45;
+
+        // A 70 N·m transfer makes the axle inputs 820 and 960 N·m at high power.
+        // 25% front and 50% rear give 5:3 and 3:1. At low power the preload alone
+        // sets both torque differences (180 and 260 N·m on inputs of 330 and 470).
+        let f = 84.0 + 70.0 / 675.0;
+        let inertia = [1.1, 1.3, 1.4, 1.2];
+        for (shaft, road) in [(1780.0, [307.5, 512.5, 240.0, 720.0]), (800.0, [75.0, 255.0, 105.0, 365.0])] {
+            for side in [0, 1] {
+                let w = [f + 6.0, f - 6.0, 85.5, 82.5];
+                let load: [f64; 4] = std::array::from_fn(|i| road[i ^ side]);
+                let opening = std::array::from_fn(|i| w[i ^ side]);
+                for dt in [1.0_f32 / 720.0, 0.007] {
+                    let h = f64::from(dt);
+                    let p = std::array::from_fn(|i| inertia[i] * opening[i] - h * load[i]);
+                    let mut wheels = Wheels::new(p, opening, inertia, [0.0; 4], 0b1111);
+                    wheels.centre = centre.coupling(0.5, 0.0, 22.0, dt);
+                    wheels.front.diff = front.coupling(0.5, 0.0, 22.0, dt);
+                    wheels.rear.diff = rear.coupling(0.5, 0.0, 22.0, dt);
+                    let (post, _) = wheels.solve(shaft * h, 0.5);
+                    let mut output = 0.0;
+                    for i in 0..4 {
+                        let delivered = (post[i] * inertia[i] - p[i]) / h;
+                        assert!((delivered - load[i]).abs() < 1e-4, "wheel {i} got {delivered} vs {}", load[i]);
+                        output += delivered * post[i];
+                    }
+                    // Power lost at each diff is the transferred torque times its relative speed.
+                    let loss = 70.0 * (f - 84.0) + (road[1] - road[0]) * 6.0 + (road[3] - road[2]) * 1.5;
+                    assert!((shaft * (f + 84.0) * 0.5 - output - loss).abs() < 1e-3);
+                }
+            }
+        }
+    }
+
     #[test]
     fn viscous_centre_responds_to_braking_from_equal_speeds_without_alternating_lock() {
         let mut centre = diff(DiffKind::Viscous, 0.0, 0.0);

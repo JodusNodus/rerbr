@@ -53,7 +53,7 @@ The whole set of 49: [docs/shots](docs/shots/README.md).
 
 ## Goals
 
-Physics beyond NGP: Experimental physics already improve by redesigning the tyre and engine model based on real world WRC data and academic sources. But the eventual goal is a complete rebuild of every piece towards a model that more closely matches reality. This also brings possibilities like bringing over AC car mods etc.
+**Physics beyond NGP.** Choose [Experimental (Physical)](docs/experimental-physics.md) in Settings > General > Physics to drive pack and spec cars with ReRBR's own suspension, drivetrain, tyres and damage model. NGP 7 remains the default.
 
 Fully open source gameplay: Removing any need of a original RBR disc/install for base gameplay, only using it as a source of stages/cars. This means building models such as the helicopter, the bystanders, marshals, birds etc from scratch. Replacing sound effects, codrivers etc with our own. Getting at least small set of packaged cars with higher fidelity models and good physics. If any of you are good at modelling and want to help, please reach out to me!
 

@@ -1807,7 +1807,10 @@ mod tests {
         for (line, session, wanted) in [
             ("", None, None),
             ("physics = ngp\n", None, None),
-            // The experimental switch drives the physical car behind `RBR_PHYSICAL` (on in the tests).
+            ("physics = physical\n", None, Some("physical")),
+            ("physics = physical\n", Some(PhysicsProfile::Experimental), Some("experimental")),
+            ("physics = experimental\n", Some(PhysicsProfile::Ngp), None),
+            // Legacy panel settings select the physical car.
             ("physics = experimental\n", None, Some("physical")),
             ("physics = experimental\ntyre_tuning = gravel=0.9\n", None, Some("physical")),
             ("physics = experimental-brush\n", None, Some("physical")),
@@ -1825,7 +1828,11 @@ mod tests {
             };
             let mut form = load(&start, Settings::parse(&text)).unwrap();
             form.read_only = true;
-            assert_eq!(form.physics == PhysicsProfile::Ngp, !line.starts_with("physics = experimental"), "{text}");
+            assert_eq!(
+                form.physics == PhysicsProfile::Ngp,
+                line.is_empty() || line.starts_with("physics = ngp"),
+                "{text}"
+            );
             assert_eq!(form.drive_physics() == PhysicsProfile::Ngp, wanted.is_none(), "{text}");
             let quick = form.start_args(&mut CrtRand::srand(1234)).unwrap();
             // Every physics races and keeps its own best ghost (`--best-ghost`), under its line (a patch keeps it).

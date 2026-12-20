@@ -337,7 +337,7 @@ stays at its depth for the heat capacities (no feedback) and, by default, for th
   dry grip and 6 % of stiffness at most, and the wet term is nil under half worn. To put them back: `EvalInput::tread_remaining` takes `1 - worn_share`
   in `wheel.rs`. Evidence needed first: a measured rally or race tyre's friction or stage time against tread depth or distance, per surface.
 
-## Sliding level (2026-12-16)
+## Sliding level (2026-12-20)
 
 - Formula (`brush.rs` `mu_axis`, `friction_at`): μ(v_s) = [μ_k·kr + (μ_s·sr − μ_k·kr)·exp(−(v_s/7)^e)]·exp(−0.008 v_s)
   · (Fz/Fz0)^(n−1), with sr = surface static / `surface_static`, kr = surface kinetic / `surface_kinetic` (times the
@@ -345,14 +345,22 @@ stays at its depth for the heat capacities (no feedback) and, by default, for th
   (longitudinal e 3). The lateral full slide is μ_y(0) − 0.65 (μ_y(0) − μ_y(v_s)). A rolling tyre above 16.7 m/s takes
   v_s scaled by 16.7 / v_r. The constants 7 m/s, 3, 0.8 (μ_C/μ_S) and 0.008 are fitted to TRL PPR496 in the brush, not
   to the catalogue.
-- Measured, tyre alone (`tests/sliding_level.rs`, 4 kN, reference size, dry tarmac), locked μ_x over peak at
-  10/20/30 m/s (36/72/108 km/h): 0.78/0.72/0.66 on the type's own surface (1.15/0.95), 0.76/0.69/0.64 on the pad's
-  (1.30/1.04). TRL PPR496 dry, 32/64/100 km/h: 0.73-0.82 / 0.66-0.76 / 0.59-0.67. Lateral at 30° over peak 0.94/0.91/0.91
-  (TRR 621 dry 1.0 at 30°, SLIDE_GRIP_MODEL 0.83, MF sets 0.73-0.88); sideways locked (90°) 0.89/0.84/0.80 (TRR 621 0.94).
-- So the sliding level over the peak is already on the published targets: nothing changed. The locked μ of 1.04 on the
-  pad is the world's, not the type's: the pad's tag 37 (1.30/1.04) scales the type's levels by 1.13 (static) and 1.095
-  (kinetic), so the peak is 1.29 and the locked μ 0.97 at 10 m/s, 0.89 at 20, 0.82 at 30. The absolute level is the
-  surface's (open decision: a surface level, not a type's).
+- Physical 0.1.16 uses `Tyre::kinetic_level` on hard ground. On pad tag 37 the tyre gets
+  1.30 × 0.95 / 1.15 = 1.074 kinetic. The old diagnostic fed it the material's raw 1.04.
+  `cargo test -p rerbr-tyre-model --test sliding_level -- --ignored --nocapture` measures the reference
+  size at 4 kN and fixed reference temperature, with the same mapping as the car.
+- At 32 / 64 / 100 km/h the pad's locked μ_x is 1.027 / 0.932 / 0.860. Locked over peak is
+  0.797 / 0.729 / 0.674 vs [TRL PPR496](https://www.trl.co.uk/publications/ppr496) dry road-tyre
+  bands 0.73–0.82 / 0.66–0.76 / 0.59–0.67. The last is just above the band. At 15 m/s, lateral
+  force over peak at 10.5° and 30° rolling is 0.992 and 0.924, sideways locked 0.864.
+- Dry Fiesta probe (track 85, wheel 1, step 8000, static 1.290), physical reference size / NGP /
+  experimental. At 30° rolling and 15 m/s the ratios are 0.924 / 0.865 / 0.843. At 60 km/h
+  and 4.8 kN, 6 / 1 / 9 of the ten `tarmac-brake-in-turn-*` and `tarmac-slide-direction-*` bands
+  in `data/tyre-targets.csv` hold (5 / 1 / 9 at the scorecard's 15 m/s). At 5° and half peak
+  straight braking the tyres retain 94 / 83 / 91% of their lateral force vs 89 ± 3% measured.
+  [Xia, Lu & Tong](https://doi.org/10.4271/2020-01-0896) tested a road tyre on a belt.
+  The ratios constrain the shape, with no direct rally calibration. See
+  [the car comparison](physical-car-validation.md#dry-tyre-force-direction-under-braking-0116).
 
 ## Slip stiffness and relaxation (2026-12-16)
 

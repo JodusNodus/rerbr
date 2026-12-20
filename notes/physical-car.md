@@ -58,9 +58,8 @@ Order of work:
    the failing cars are listed by cause.
 6. Circuit, school and championship on the physical car (done 2026-12-18, "Circuit and school" and "Championship"
    below; the championship runs on the damage words phases 1-2 carry, and phases 3-4's parts ride the same words).
-7. The switch: NGP or physical in the launcher; experimental hidden. On main behind `RBR_PHYSICAL=1` (2026-12-18): the
-   experimental switch, "ReRBR experimental physics", drives the physical car with the gate and the experimental
-   physics without ([cameras-hud-launcher.md](cameras-hud-launcher.md)); the release step left is removing the gate.
+7. The launcher offers NGP 7 and Experimental (Physical) in Settings > General > Physics (2026-12-20).
+   The older NGP-based experimental profile remains available via `rerbr --physics experimental` for comparisons.
 
 ### Milestone: no NGP at runtime (planned 2026-12-18)
 
@@ -242,7 +241,7 @@ the same file (nothing is special-cased). The field's times are the pace model's
 `--physics physical --live` takes `--saves`/`--profile`, `--replay-out` and `--replay` (not the headless autopilot's
 saves, `--frames-out`, championships). The launcher's `keeps_records()` is gone: a physical
 drive writes `--save-replay`, `--saves`, `--best-ghost`/`--save-ghost` and logs its time as any physics, under
-`PhysicsId::current("physical")` (0.1.16 since gravel displacement and the implicit viscous differential, 0.1.15 since the Golf gravel and tarmac setups, 0.1.14 since the ground seam correction, 0.1.13 since low-speed rolling heat follows the applied torque, 0.1.12 the hub, brake work and gravel changes, 0.1.11 the wheel spin reaction and brake wall frame fixes, 0.1.10 the coupled driveline and chassis integration changes below, 0.1.9 the wheel, driveline and collision fixes; 0.1.8 the road roughness removed (the car moves as at 0.1.6), 2026-12-19; 0.1.7 the road's roughness under the stage mesh; 0.1.6 the Golf's rally top mount, 2026-12-18; 0.1.5 the boot without NGP, the start at the stage's StartLocation, 2026-12-18; 0.1.4 the kinetic grip on hard surfaces; 0.1.3 the ground query's true tree bounds and edge rays and the wheel-load damage rules, 2026-12-18; 0.1.2 damage phases 2-3 and the prop manifold; its line `physical@0.1.0` holds records, times and ghosts, a replay runs only on
+`PhysicsId::current("physical")` (0.1.17 since the stage-coordinate precision fix, 0.1.16 since gravel displacement and the implicit viscous differential, 0.1.15 since the Golf gravel and tarmac setups, 0.1.14 since the ground seam correction, 0.1.13 since low-speed rolling heat follows the applied torque, 0.1.12 the hub, brake work and gravel changes, 0.1.11 the wheel spin reaction and brake wall frame fixes, 0.1.10 the coupled driveline and chassis integration changes below, 0.1.9 the wheel, driveline and collision fixes; 0.1.8 the road roughness removed (the car moves as at 0.1.6), 2026-12-19; 0.1.7 the road's roughness under the stage mesh; 0.1.6 the Golf's rally top mount, 2026-12-18; 0.1.5 the boot without NGP, the start at the stage's StartLocation, 2026-12-18; 0.1.4 the kinetic grip on hard surfaces; 0.1.3 the ground query's true tree bounds and edge rays and the wheel-load damage rules, 2026-12-18; 0.1.2 damage phases 2-3 and the prop manifold; its line `physical@0.1.0` holds records, times and ghosts, a replay runs only on
 its exact version). The frame digest of a physical drive is `Physical::digest` (NGP's parked car never changes). A replay
 rebuilds the car from the header's `--car-pack` or `--car-spec` and from its own `.rrp.setup` copy of the drive's setup file
 (any kind of file: `keep_setup` copies bytes; the loader `race::setup_root` reads it), runs the drive's frames and compares
@@ -495,6 +494,11 @@ brush on both cars. `both` means plain and brush, `all` adds experimental.
 0.5 s. In `brake-turn.csv`, `selected` marks the closest deceleration trial. The separate `reference_inputs`
 trial copies the reference's steering amplitude and brake pedal, with independent speed control on entry.
 Check both steady flags. The `ngp` columns always refer to the profile named by `pairing`.
+When the pad tests run a steering ramp, `ramp.csv` gives each pairing and model's peak lateral specific
+force and time, maximum absolute sideslip in the three seconds from that peak and over the full run, and the
+first spin (over 60° absolute sideslip above 3 m/s). Spin time is relative to ramp start, steering is a
+fraction of lock positive left, throttle a fraction of full pedal. No spin leaves the four event fields
+empty. This diagnostic adds no scored rows.
 NGP runs through `NgpCar` (restarted from the boot snapshot per run, the pairing's profile fitted at boot);
 the physical car is built from the same pack's spec core by one `build_physical_car` function in
 `physics/physical/build.rs` (`build_with` with the pairing's tyres and engine). `--out DIR` (default
@@ -701,7 +705,7 @@ namespace fault. The filled Golf's per-surface files (tarmac/gravel front spring
 ## Live drive (`physics/car-live`, plan `notes/physical-live-plan.md`)
 
 `rbr-standalone --live ... --physics physical [--ffb-tyres MM]` drives our car in the game window on a tarmac,
-gravel or snow stage. The launcher starts it from Settings > Experimental's "ReRBR experimental physics" switch (behind `RBR_PHYSICAL=1`), then Rally >
+gravel or snow stage. Select Settings > General > Physics > Experimental (Physical), then Rally >
 Start on any stage in a pack car (`cameras-hud-launcher.md`: the command, what it leaves out, the
 refusals shown before Start; times, records, ghosts and replays kept per version, "Records"; `physical::drivable`; snow since `physics/snow`, "Snow" below). Build and placement are slice 4's (`physics/physical/`: `build`, `place`; shared with
 the autopilot). NGP's car is booted and never stepped. `Game` steps our car once per game step at the
@@ -1683,6 +1687,9 @@ The test drivers (`support::Launch`, `rerbr-car-tests`' straight launches) now l
 revs held by part throttle at 72% of the limit, the clutch pedal worked to hold them under load with a
 wheel-slip guard, no upshift until the launch is done (the revved engine over the fixed shift point at
 a standstill otherwise climbs gears - found by the C2's trace).
+The `support` acceleration and braking driver caps the upshift at 97% of the limit like the live launch
+test. Waiting to exceed 9000 rpm left the C2 in second at 90 km/h. At 7 ms it now reaches 100 in 5.21 s
+and stops in 39.95 m (`slice1::every_pack_accelerates_and_brakes`).
 
 Eight cars spanning the layouts (Escort Cosworth, Evo II, quattro A2, Alpine A110 RGT, C2, Fiesta
 Rally2, 911 SC RS, 208 Rally4; plain pairing, flat world, noise 0, accel+top+coast+brake), before ->
@@ -1882,8 +1889,8 @@ vs NGP): coast crr -20.8 % -> +11.4 % (0.0063 -> 0.0089 vs 0.0082), threshold di
 `pad-gravel` (`--ct-world stage`): 78 -> 71/189 (rest 21 -> 18, circle 12 -> 10, lift 1 -> 0, step-low 8 -> 7).
 - Rest cg rose 10-28 mm on 6 of 8 (bisected: the wheel inertia alone). The drop-settle leaves the tyres holding
   1.3-2.8 kN of lateral scrub a side at standstill, and the heavier wheels hold more; NGP's settles to its springs.
-  The live start already lets the tyres go (`relax_tyres`); the car-tests rest settle does not (a test-side change in
-  `rbr-standalone`, not made). Some packs creep back at 3 cm/s on the held scrub (Impreza 555, 911 SC 3.0).
+  That comparison predates the car-tests pad's two-second `Car::settle`, which now releases scrub twice as at
+  the live start (`car_tests::run_physical_set`). For rolling height see `physical-car-validation.md` “Strut travel”.
 - The live test's braked "creep" (0.0395 -> 0.0545 km/h, over its 0.05 limit, after dca37bf02's camber on the peak
   friction moved the crash 2 m on, tilt 6.5 -> 7.7 deg) is the contact solver's depth bias, not the tyre: the car
   leans on a hull 5.5-5.8 mm deep and reads `(depth - 5 mm) / 50 ms` along the normal (`rerbr_contacts::push_speed`,
@@ -2128,11 +2135,12 @@ yaw balance). Units are 0.8 g, front / rear.
   gradient; the cornering change is +0.0008..0.0012 ours against ≈0 NGP, ours' front axle rising 1.4 times as far as
   NGP's under jacking, the same larger-RC cause. Not changed; the metric as change from the straight datum would
   separate the two (as `travel` does).
-- Unresolved, for the user: NGP's wheel solid sits at the spec's `hub` (the anchor after `place_hub`), 38-51 mm
-  outboard of our centre `hub + hub_offset · spin`. NGP's loads close the roll moment (Σ ΔN t / m a) to the spec's CG
-  height only with that wider track (Alpine 0.444 against 0.447 m; the narrow track gives 0.417). An experiment with
-  `hub_offset` ignored in the build made roll worse (51/96 against 60/96 on the 8 cars, rest 72 against 75/80), so it
-  is not applied. NGP's contract `WheelPose.hub_offset` is 0 (`rbr-recording`), so car-tests' NGP centres are anchors.
+- NGP's wheel solid sits at the spec's `hub` (the anchor after `place_hub`), 38–51 mm outboard of the
+  centre `hub + hub_offset · spin`. The recording lacks that offset. `NgpRef::wheels` restores it from the
+  live tyre definition for the contract's centre reads, including the rest metric and pad traces. The port
+  still adds `hub_pos × hub_force` at the anchor plus the tyre's own torque. Ignoring the offset in the
+  physical build worsened roll (51/96 against 60/96 on eight cars). See
+  [the load-transfer comparison](physical-car-validation.md#tyre-centres-and-roll-moments-0116).
 - CG and RC hand check, Fiesta Rally2: front RC at q = 0 from the hardpoints (arm pivot line ∩ perpendicular to the
   strut at the top mount, line from the patch to the centre line) 0.3757 m at our contact (0.3887 at the anchor's);
   the table's 0.3711 m. CG height at rest 0.4530 m; front hubs 0.1232 + 1.1329 · 0.0466 − 0.3094 + 0.32 = 0.4534 m.

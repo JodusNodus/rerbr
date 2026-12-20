@@ -1,13 +1,26 @@
-# ReRBR experimental physics
+# Choosing a physics model
 
-For developers, behind `RBR_PHYSICAL=1`: the same Settings > Experimental "Physics" switch drives ReRBR's own
-physical car in NGP's place instead of what this page describes (its design, validation and limits:
-[notes/physical-car.md](../notes/physical-car.md)). It drives pack and spec cars, not the retail slot cars, on tarmac,
-gravel and snow, and keeps its times, records, ghosts and replays on their own line ("ReRBR experimental x.y"; the
-physics below shows as "ReRBR on NGP x.y").
+Open **Settings > General > Physics** and choose a car model.
 
-ReRBR runs NGP 7's physics bit for bit by default. The launcher's Settings > Experimental "Physics" switch (or
-`--physics experimental`) is NGP 7 with some of its systems replaced by ours. Today it replaces five. A mean-value
+| Model | Cars | How it drives |
+| --- | --- | --- |
+| **NGP 7** (default) | Retail slots with NGP data, pack cars and spec cars with NGP data | ReRBR reproduces NGP 7.4.778. This requires the NGP archive and DLL. |
+| **Experimental (Physical)** | Pack cars and spec cars, including cars without NGP data | ReRBR uses its own suspension, drivetrain, [tyres](tyre-model.md) and damage simulation. It runs without the NGP archive or DLL. |
+
+Both choices support rallies, circuits, school and championships. Each keeps separate times, records, ghosts
+and championships. Replays use the physics version they were recorded with. See the [physical car design](../notes/physical-car.md)
+and [validation results](../notes/physical-car-validation.md) for what we've tested.
+
+If you had the experimental switch on, the launcher now selects **Experimental (Physical)**. Your previous
+results remain under **ReRBR on NGP**. New Physical results appear under **ReRBR experimental**.
+
+## Developer comparison profile
+
+The rest of this page describes the older NGP-based model. Run `rerbr --physics experimental` to compare it
+for one session while keeping your saved selection. Use `--physics physical` for the independent car or
+`--physics ngp` for the reference.
+
+The comparison profile replaces five systems in NGP 7. A mean-value
 engine model takes the place of NGP's torque formula. The aero adds the drag of the wings that make a car's downforce
 and halves that downforce. A four-wheel-drive car loses 17 % of its drive torque in the drivetrain, where its file
 says 12 (see [Aero and drivetrain loss](#aero-and-drivetrain-loss)). A brush tyre model takes the place of NGP's
