@@ -1056,6 +1056,11 @@ car and surface (0.82-1.14 of the reference at 1.15) is wider than the fix's shi
 (1.2 puts the Golf's gravel at 0.86 and the Fiesta's tarmac at 1.19); the gravel's 0.82-0.94 is the per-car percentage's (Golf 280 -> about 230).
 Unverified: the pad's drive-force and jacking terms against a real tyre's patch shift; one run per car and surface.
 
+Loaded linkage (2026-12-20, `validation_steer_torque.rs` and `--ct-tests ffb`). The Golf, Fiesta Rally2 and
+911 SC RS on both pads (ramp100, step15, sine1) kept identical motion and tyre columns over 276541 samples.
+The Golf tarmac ramp still reverses at 15.5° of front slip (previously 15.3°), end/peak −0.045 (previously −0.059).
+The other five ramps held their sign. The force level stays at 1.15.
+
 ## Force feedback detail (`phys-ffb-detail`, 2026-12-19)
 
 User: the force is "a bit too uncommunicative"; the road's detail is what tells the grip. Method: stage drives at the live
