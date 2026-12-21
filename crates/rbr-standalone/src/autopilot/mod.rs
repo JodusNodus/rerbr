@@ -30,7 +30,7 @@
 //! default's, byte for byte.
 //!
 //! On RSF stages (ours): the target swings around heavy props near the driveline (`HEAVY`),
-//! a driveline segment that loops is flattened (`LOOP`, `BACK`), and a car leaning over steers towards its low side
+//! a driveline segment that loops is flattened (`LOOP`, `BACK`), and a slow car leaning over steers towards its low side
 //! (`TIP`).
 //!
 //! Under NGP (ours): upshifts come before the car's rev limit, a standing start revs in
@@ -177,6 +177,9 @@ const ROLLED: f32 = 0.5;
 /// degrees), it steers towards the low side: on RSF 396's 90-degree left at 636 m the driveline runs along the foot
 /// of a steep bank, and at full lock the left wheels climbed it until the car fell on its side at 6 m/s.
 const TIP: f32 = 0.26;
+/// Keep the full-lock recovery for slow bank climbs (m/s). Lean is measured against gravity, so a
+/// banked road alone can trigger it. On RSF 615 this sent a car tracking the line at 30 m/s off it.
+const TIP_MAX_SPEED: f32 = 10.0;
 /// An upshift waits while the engine speed is over `SLIP` times the gear's lowest engine speed per m/s (learnt above
 /// `RATIO_SPEED` m/s under throttle without brake, `RATIO_SETTLE` steps after a shift, with every wheel's rim speed
 /// within `ROLLING` of the car's: the clutch is in and the wheels roll with the road). Without the rim test a slide
@@ -1557,7 +1560,7 @@ impl<'a> Driver<'a> {
                     }
                 }
                 let lean = lean(&sense.pose);
-                if lean.abs() > TIP {
+                if speed <= TIP_MAX_SPEED && lean.abs() > TIP {
                     steer = lean.signum();
                 }
                 let gap = want - speed;
