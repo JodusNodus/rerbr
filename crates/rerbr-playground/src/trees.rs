@@ -30,10 +30,45 @@ const SHRUBS: [&str; 4] =
 
 const THICK: [&str; 2] = ["shrub_02__shrub_02_a#bush", "shrub_02__shrub_02_d#bush"];
 
-pub struct Forest(Vec<Model>);
+pub struct Forest {
+    spa: Vec<Model>,
+    spruce: Vec<Model>,
+}
+
+const SPRUCE: [&str; 4] = ["spruce_young", "spruce_edge", "spruce_stand", "spruce_old"];
+
+// Group trees by age as well as species. A few outliers break up the skyline.
+fn spruce_shape(height: f32, stand: f64) -> usize {
+    if height < 10. {
+        0
+    } else if height > 18. {
+        3
+    } else if stand > 0.15 {
+        2
+    } else {
+        1
+    }
+}
 
 impl Forest {
-    pub fn load(dir: &Path) -> Result<Self, String> {
+    pub fn load(cache: Option<&Path>) -> Result<Option<Self>, String> {
+        let spa = cache.map(Self::load_spa).transpose()?.unwrap_or_default();
+        let spruce: Vec<_> = super::props::cards(&SPRUCE, 1024, 704)?
+            .unwrap_or_default()
+            .into_iter()
+            .zip([3.9 / 7.5, 6.4 / 15., 5.2 / 19., 7. / 23.])
+            .map(|((width, height, pixels), ratio)| Model {
+                half_width: ratio * 0.5,
+                width,
+                height,
+                pixels,
+                mesh: Mesh::default(),
+            })
+            .collect();
+        Ok((!spa.is_empty() || !spruce.is_empty()).then_some(Self { spa, spruce }))
+    }
+
+    fn load_spa(dir: &Path) -> Result<Vec<Model>, String> {
         let mut models = Vec::new();
         let saplings =
             SAPLINGS.iter().all(|key| ["json", "png"].iter().all(|ext| dir.join(format!("{key}.{ext}")).is_file()));
@@ -72,38 +107,47 @@ impl Forest {
             }
             models.push(Model { half_width, width: w, height: h, pixels: rgba, mesh: Mesh::default() });
         }
-        Ok(Self(models))
+        Ok(models)
     }
 
-    pub fn place(&mut self, pos: [f32; 3], height: f32, broadleaf: bool) {
+    pub fn place(&mut self, pos: [f32; 3], height: f32, broadleaf: bool) -> bool {
         let [x, _, z] = pos;
         let seed = x.to_bits().wrapping_mul(0x9e3779b9) ^ z.to_bits().wrapping_mul(0x85ebca6b);
-        let index = if broadleaf { 6 + seed as usize % 2 } else { seed as usize % 6 };
-        let model = &mut self.0[index];
+        let stand = super::terrain::field(x as f64, -z as f64, 56., 410);
+        let specimen = super::banks::hash((x * 100.) as i64, (z * 100.) as i64, 411);
+        let model = if !broadleaf && !self.spruce.is_empty() && (self.spa.is_empty() || specimen < 0.55 + 0.65 * stand)
+        {
+            &mut self.spruce[spruce_shape(height, stand)]
+        } else if self.spa.is_empty() {
+            return false;
+        } else {
+            &mut self.spa[if broadleaf { 6 + seed as usize % 2 } else { seed as usize % 6 }]
+        };
         let angle = (seed >> 8) as f32 * (std::f32::consts::PI / 16777216.);
         cards(&mut model.mesh, pos, height * super::M, model.half_width * height * super::M, angle);
+        true
     }
 
     pub fn sapling(&mut self, pos: [f32; 3], height: f32, seed: u64) -> bool {
-        if self.0.len() == MODELS.len() {
+        if self.spa.len() <= MODELS.len() {
             return false;
         }
-        let model = &mut self.0[MODELS.len() + seed as usize % SAPLINGS.len()];
+        let model = &mut self.spa[MODELS.len() + seed as usize % SAPLINGS.len()];
         cards(&mut model.mesh, pos, height * super::M, model.half_width * height * super::M, seed as f32 * 0.001);
         true
     }
 
     pub fn shrub(&mut self, pos: [f32; 3], height: f32, seed: u64) -> bool {
         let start = MODELS.len() + SAPLINGS.len();
-        if self.0.len() <= start {
+        if self.spa.len() <= start {
             return false;
         }
-        let index = if self.0.len() > start + SHRUBS.len() && !seed.is_multiple_of(3) {
+        let index = if self.spa.len() > start + SHRUBS.len() && !seed.is_multiple_of(3) {
             SHRUBS.len() + seed as usize % THICK.len()
         } else {
             seed as usize % SHRUBS.len()
         };
-        let model = &mut self.0[start + index];
+        let model = &mut self.spa[start + index];
         cards(&mut model.mesh, pos, height * super::M, model.half_width * height * super::M, seed as f32 * 0.001);
         true
     }
@@ -116,8 +160,11 @@ impl Forest {
         names: &mut Vec<String>,
     ) -> Result<(), String> {
         // Keep tall trees and undergrowth in separate distance bands.
-        let (trees, low) = self.0.split_at_mut(MODELS.len());
-        for (models, kind) in [(trees, Kind::Canopy), (low, Kind::Shrub)] {
+        let mut low = self.spa.split_off(self.spa.len().min(MODELS.len()));
+        self.spa.extend(self.spruce);
+        // Drop unused broadleaf bakes so the new conifers fit in the two canopy atlases.
+        self.spa.retain(|m| !m.mesh.positions.is_empty());
+        for (models, kind) in [(&mut self.spa, Kind::Canopy), (&mut low, Kind::Shrub)] {
             scenery::write_cards(models, kind, bank, objects, sections, names)?;
         }
         Ok(())
@@ -172,4 +219,22 @@ fn packed_tree_strips_keep_their_pixels_and_uvs() {
     }
     assert_eq!(mesh.positions.len(), 48);
     assert_eq!(pixels[128 * 128 * 4], 0);
+}
+
+#[test]
+fn spruce_pack_alone_handles_conifers_and_leaves_other_plants_to_fallback() {
+    let mut forest = Forest {
+        spa: vec![],
+        spruce: (0..4)
+            .map(|_| Model { half_width: 0.2, width: 4, height: 1, pixels: vec![0; 16], mesh: Mesh::default() })
+            .collect(),
+    };
+    let p = [100., 0., -50.];
+    assert!(forest.place(p, 8., false));
+    assert!(forest.place(p, 21., false));
+    assert_eq!(forest.spruce[0].mesh.positions.len(), 24);
+    assert_eq!(forest.spruce[3].mesh.positions.len(), 24);
+    assert!(!forest.place(p, 9., true));
+    assert!(!forest.sapling(p, 1., 2));
+    assert!(!forest.shrub(p, 1., 2));
 }

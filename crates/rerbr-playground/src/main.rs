@@ -128,7 +128,7 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
     let plan = plan::build();
     let mut objects = Objects::new(&folder.join("Objects.zip"), "yard")?;
     let mut bank = TextureZip::new(&folder.join("Textures.zip"))?;
-    let mut forest = cache.map(trees::Forest::load).transpose()?;
+    let mut forest = trees::Forest::load(cache)?;
     let mut woodland = woodland::Woodland::load()?;
     let mut sections = String::new();
     let mut names = vec![];
@@ -148,8 +148,9 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
     verges::write(&ground, &plan.grass, &mut bank, &mut objects, &mut sections, &mut names)?;
     strips::write(&ground, &plan.grass, &mut bank, &mut objects, &mut sections, &mut names)?;
     banks::smooth(&mut grass);
+    let mut floor = surface::Floor::default();
     let [stone, scrub, leaf, bark, pine] =
-        banks::plant(&plan, &grass, forest.as_mut(), woodland.as_mut(), library.is_some());
+        banks::plant(&plan, &grass, forest.as_mut(), woodland.as_mut(), library.is_some(), &mut floor);
     let [flint, shale] = wear::stones(&gravel);
     let [concrete, rubber, chalk, iron, yellow] = quarry::draw(&grass);
     let layers = [
@@ -194,7 +195,7 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
             let pixels = surface::scan(dir, "Rock022", rgb)?;
             (bank.put(rbr_image::encode(false, 1024, 1024, pixels), "dds")?, materials::Extras::default())
         } else {
-            surface::material(&mut bank, ground.as_deref(), &grit, id, rgb, &mut geometry)?
+            surface::material(&mut bank, ground.as_deref(), &grit, id, rgb, &mut geometry, &floor)?
         };
         let name = format!("yard\\{name}");
         materials::section_with(&mut sections, &name, &texture, false, &extras);
@@ -239,7 +240,7 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
         name: "Playground (rerbr)",
         physics: "gravel",
         author: "ReRBR",
-        version: "0.29",
+        version: "0.30",
         length_km: finish / 1000.,
         comment: if circuit { "Free roam on gravel and tarmac" } else { "Suspension test lane" },
         splashscreen: None,
@@ -296,7 +297,7 @@ fn main() -> Result<(), String> {
     }
     match &cache {
         Some(dir) => println!("Using Spa tree bakes from {}", dir.display()),
-        None => println!("Using procedural trees (no Spa tree cache found)"),
+        None => println!("No Spa cache, using local tree models where available and procedural fallback"),
     }
     let to = stage::Destination {
         out: Path::new(&out),

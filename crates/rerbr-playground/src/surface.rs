@@ -82,6 +82,48 @@ pub fn dryness(x: f64, y: f64) -> f64 {
     ease(0.42 + 0.53 * field(x, y, 34., 90) + 0.35 * field(x, y, 11., 91) + 0.2 * field(x, y, 3., 92))
 }
 
+// Bucket the actual trees over their root zones. Near a mixed stand the
+// nearest crowns blend smoothly, independent of which order we planted them.
+#[derive(Default)]
+pub struct Floor {
+    cells: std::collections::HashMap<(i32, i32), Vec<Root>>,
+}
+
+struct Root {
+    x: f32,
+    z: f32,
+    radius: f32,
+    broad: bool,
+}
+
+impl Floor {
+    fn cell(x: f32) -> i32 {
+        (x / 12.).floor() as i32
+    }
+
+    pub fn tree(&mut self, x: f32, z: f32, height: f32, broad: bool) {
+        let radius = height * super::M * if broad { 0.58 } else { 0.39 };
+        for i in Self::cell(x - radius)..=Self::cell(x + radius) {
+            for j in Self::cell(z - radius)..=Self::cell(z + radius) {
+                self.cells.entry((i, j)).or_default().push(Root { x, z, radius, broad });
+            }
+        }
+    }
+
+    fn cover(&self, [x, _, z]: [f32; 3]) -> [f32; 2] {
+        let mut cover = [0_f32; 2];
+        if let Some(roots) = self.cells.get(&(Self::cell(x), Self::cell(z))) {
+            for root in roots {
+                let r2 = ((x - root.x).powi(2) + (z - root.z).powi(2)) / root.radius.powi(2);
+                let shade = super::terrain::ease((1. - r2) as f64) as f32;
+                let weight = &mut cover[root.broad as usize];
+                *weight = weight.max(shade);
+            }
+        }
+        cover
+    }
+}
+
 fn soil([x, _, z]: [f32; 3], up: f32) -> f32 {
     let patches = (super::terrain::field(x as f64, -z as f64, 24., 16)
         + super::terrain::field(x as f64, -z as f64, 6., 17)) as f32;
@@ -148,6 +190,7 @@ pub fn material(
     id: i32,
     rgb: [i32; 3],
     mesh: &mut Mesh,
+    floor: &Floor,
 ) -> Result<(String, materials::Extras), String> {
     let scan_dir = dir.filter(|_| id != 0);
     let (size, mut pixels) = if let Some(dir) = scan_dir {
@@ -180,7 +223,20 @@ pub fn material(
             texture.clone()
         }
         97 => {
-            mesh.wear = mesh.positions.iter().zip(&mesh.normals).map(|(&p, n)| soil(p, n[1])).collect();
+            // Ground023 already has scattered leaves. Expose that layer under
+            // broadleaf crowns and keep the greener ground under conifers.
+            mesh.wear.clear();
+            mesh.dry.clear();
+            for (i, (&p, n)) in mesh.positions.iter().zip(&mesh.normals).enumerate() {
+                let [needles, leaves] = floor.cover(p);
+                let grit = mesh.edge.get(i).copied().unwrap_or_default();
+                let bare = soil(p, n[1]);
+                let under = 0.36 * needles + 0.79 * leaves;
+                let wear = bare + (1. - bare) * under.min(1.) * (1. - grit);
+                let meadow = 0.78 * dryness(p[0] as f64, -p[2] as f64) as f32 * (1. - grit) * (1. - wear);
+                mesh.wear.push(wear);
+                mesh.dry.push(meadow * (1. - needles.max(leaves)));
+            }
             scale[0] = [5.; 2];
             scale[1] = [3.5; 2];
             let dirt = scan(scan_dir.ok_or("soil layer requires a terrain catalogue")?, MAPS[1], [111, 93, 65])?;
@@ -227,15 +283,8 @@ pub fn material(
         scale[3] = [2.8; 2];
         let meadow = scan(dir, "Grass004", [153, 143, 83])?;
         fourth = bank.put(rbr_image::encode(false, size, size, meadow), "dds")?;
-        mesh.dry = mesh
-            .positions
-            .iter()
-            .enumerate()
-            .map(|(i, &[x, _, z])| {
-                let grit = mesh.edge.get(i).copied().unwrap_or_default();
-                0.78 * dryness(x as f64, -z as f64) as f32 * (1. - grit) * (1. - mesh.wear[i])
-            })
-            .collect();
+    } else if id == 97 {
+        mesh.dry.clear();
     }
     extras.layers = Some(materials::Layers {
         diffuse: bank.put(rbr_btb_writer::textures::flat([1.; 4]), "dds")?,
@@ -296,4 +345,16 @@ fn gravel_spills_onto_paving_only_near_the_exits() {
     for p in [[460., 0., -240.], [140., 0., -340.], [600., 0., -603.]] {
         assert_eq!(tracked_grit(p), 0.);
     }
+}
+
+#[test]
+fn canopy_fades_across_cell_boundaries_and_leaves_clearings_alone() {
+    let mut floor = Floor::default();
+    floor.tree(-0.2, 12., 10., true);
+    floor.tree(3., 12., 10., false);
+    assert_eq!(floor.cover([-0.2, 0., 12.])[1], 1.);
+    assert_eq!(floor.cover([3., 0., 12.])[0], 1.);
+    assert_eq!(floor.cover([14., 0., 12.]), [0., 0.]);
+    let [pine, leaf] = floor.cover([0.1, 0., 11.9]);
+    assert!(pine > 0. && leaf > pine);
 }

@@ -199,6 +199,7 @@ pub fn plant(
     mut forest: Option<&mut super::trees::Forest>,
     mut deciduous: Option<&mut super::woodland::Woodland>,
     props: bool,
+    floor: &mut super::surface::Floor,
 ) -> [Mesh; 5] {
     let [mut stone, mut scrub, mut leaf, mut bark, mut pine] = std::array::from_fn(|_| Mesh::default());
     // The grass polygon stops at the plan boundary, but the terrain
@@ -237,16 +238,18 @@ pub fn plant(
             && occupied.insert(((x / 4.).floor() as i32, (-z / 4.).floor() as i32))
         {
             let broad = rand(5) < 0.46 + 0.37 * field(36., 150) - 0.26 * hills;
+            let height = (if broad { 6. + size * 8. } else { 8. + size * 10. }) * (1. + 0.32 * hills);
+            floor.tree(x, z, height, broad);
             if broad {
                 if let (Some(trees), Some(band)) = (&mut deciduous, &roadside) {
-                    trees.place([x, h, z], (6. + size * 8.) * (1. + 0.32 * hills), band.contains(&p));
+                    trees.place([x, h, z], height, band.contains(&p));
                     continue;
                 }
             }
-            if let Some(forest) = &mut forest {
-                let height = if broad { 6. + size * 8. } else { 8. + size * 10. };
-                forest.place([x, h, z], height * (1. + 0.32 * hills), broad);
-            } else if !broad {
+            if forest.as_mut().is_some_and(|trees| trees.place([x, h, z], height, broad)) {
+                continue;
+            }
+            if !broad {
                 let height = 6. + size * 9.;
                 trunk(&mut bark, [x, h, z], height);
                 conifer(&mut pine, [x, h, z], height, seed);
@@ -334,7 +337,8 @@ fn dressing_stays_on_grass_clear_of_roads() {
             ground.face([[x, 0., z], [x + 2., 0., z], [x, 0., z - 2.]]);
         }
     }
-    let [stone, scrub, leaf, bark, pine] = plant(&plan, &ground, None, None, false);
+    let [stone, scrub, leaf, bark, pine] =
+        plant(&plan, &ground, None, None, false, &mut super::surface::Floor::default());
     for (west, south) in [(true, false), (false, false), (true, true), (false, true)] {
         assert!(bark.positions.iter().any(|&[x, _, z]| (x < 610.) == west && (z < -450.) == south));
     }

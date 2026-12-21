@@ -85,6 +85,23 @@ share a distance band to keep them visible together. The test in `props/power.rs
 pack checks the cable ends and over 6.8 m of clearance along the span crossing the straight.
 The mixed course collision file matches 0.24 byte for byte.
 
+## Woodland and field edges
+
+In 0.30 the [four spruces and four hedges](stage-props.md#spruce-and-field-boundaries)
+load independently from the local props library. A 56-unit field groups spruce among the
+Spa firs and pines. Four views drop to two in the distance. The hedge ribbons follow field
+lines in `strips.rs` with gaps for access and a three-unit road setback. Each side samples
+five grass heights. Both sets share the existing scenery batches.
+
+`surface::Floor` records root zones during planting. The scanned terrain exposes more of
+the Ground023 litter layer beneath broadleaf trees, keeps more green beneath conifers
+and fades the dry meadow mix under both. The GPU grass and mixed stage collision file
+are unchanged from 0.29.
+
+In the 90-frame test the pasture gate went from 3.70 to 3.72 ms, start from 3.92 to
+3.89 ms and Hook from 4.01 to 4.00 ms. Draw calls rose from 123 to 134, 189 to 212
+and 145 to 159 respectively.
+
 ## Gravel colour
 
 Version 0.29 uses pale limestone dust, darker soil in the wheel paths and cooler grey chips.

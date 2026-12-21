@@ -105,6 +105,64 @@ fn roadsides(ground: &Ground, grass: &MultiPolygon) -> [Mesh; 8] {
     rows
 }
 
+const HEDGES: [&str; 4] = ["hedge_hawthorn", "hedge_hazel", "hedge_beech", "hedge_blackthorn"];
+
+fn hedges(ground: &Ground, grass: &MultiPolygon) -> [Mesh; 4] {
+    use geo::{Contains, Point};
+    let mut rows = std::array::from_fn(|_| Mesh::default());
+    let verge = grass.buffer(-3.);
+    // Property lines, not parallel offsets of every road. Keep the pasture
+    // opening, access to the timber stacks and the jump sight lines open.
+    for (row, (x, y, ex, ey, kind)) in [
+        (171., 142., 209., 145., 0),
+        (239., 144., 271., 146., 1),
+        (186., 117., 247., 115., 3),
+        (262., 115., 296., 110., 0),
+        (158., 179., 158., 237., 1),
+        (117., 196., 116., 246., 3),
+        (487., 92., 556., 97., 2),
+        (563., 97., 631., 98., 0),
+        (656., 125., 697., 127., 1),
+        (470., 319., 512., 321., 3),
+        (492., 376., 566., 377., 0),
+        (530., 407., 580., 408., 1),
+        (742., 376., 805., 418., 3),
+        (918., 495., 938., 524., 2),
+        (91., 453., 132., 453., 1),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let length = f64::hypot(ex - x, ey - y);
+        let (dx, dy) = ((ex - x) / length, (ey - y) / length);
+        let count = (length / 7.6).round() as i64;
+        for i in 0..count {
+            let r = |salt| hash(row as i64, i, salt);
+            if i > 0 && i < count - 1 && r(430) < 0.12 {
+                continue;
+            }
+            let k = if kind != 2 && r(431) < 0.23 { (kind + 1) % 4 } else { kind };
+            let height = [1.68, 2.14, 1.34, 1.87][k] * (0.85 + 0.29 * r(432));
+            let centre = (i as f64 + 0.5) * length / count as f64;
+            for side in [-1., 1.] {
+                let roots = std::array::from_fn(|j| {
+                    let along = centre + (j as f64 - 2.) * length / count as f64 * 0.273;
+                    let shift = side * 0.46 + 0.52 * (along * 0.21).sin() + 0.38 * (r(433 + j as u64) - 0.5);
+                    [x + dx * along - dy * shift, y + dy * along + dx * shift]
+                });
+                if roots.iter().all(|&[u, v]| {
+                    verge.contains(&Point::new(u, v))
+                        && !props::clearing(u as f32, v as f32)
+                        && !service::clearing(u as f32, v as f32)
+                }) {
+                    ribbon(&mut rows[k], ground, roots, height, (side > 0.) != (r(440) > 0.5));
+                }
+            }
+        }
+    }
+    rows
+}
+
 fn ridges(ground: &Ground) -> [Mesh; 4] {
     let mut rows = std::array::from_fn(|_| Mesh::default());
     // Broken groups on the outer slopes, roughly across the line of sight.
@@ -137,11 +195,14 @@ pub fn write(
     sections: &mut String,
     names: &mut Vec<String>,
 ) -> Result<(), String> {
-    let Some(low) = props::cards(&LOW, 1024, 256)? else { return Ok(()) };
-    let Some(far) = props::cards(&FAR, 2048, 512)? else { return Ok(()) };
-    for (images, meshes, kind) in
-        [(low, Vec::from(roadsides(ground, grass)), Kind::Shrub), (far, Vec::from(ridges(ground)), Kind::Ridge)]
-    {
+    let mut low = props::cards(&LOW, 1024, 256)?.unwrap_or_default();
+    let mut near = if low.is_empty() { vec![] } else { Vec::from(roadsides(ground, grass)) };
+    if let Some(images) = props::cards(&HEDGES, 1024, 256)? {
+        low.extend(images);
+        near.extend(hedges(ground, grass));
+    }
+    let far = props::cards(&FAR, 2048, 512)?.unwrap_or_default();
+    for (images, meshes, kind) in [(low, near, Kind::Shrub), (far, Vec::from(ridges(ground)), Kind::Ridge)] {
         let mut rows: Vec<_> = images
             .into_iter()
             .zip(meshes)
@@ -185,6 +246,13 @@ fn strips_leave_lanes_and_sight_lines_clear() {
             if -z > 454. && x > 176. {
                 assert!(i < 4 && quad[5][1] - quad[0][1] < 0.4 * super::M);
             }
+        }
+    }
+    for row in hedges(&ground, &plan.grass) {
+        assert!(!row.positions.is_empty());
+        for [x, _, z] in row.positions {
+            assert!(ground.at(x, z).is_some());
+            assert!(!props::clearing(x, -z) && !service::clearing(x, -z));
         }
     }
     for row in ridges(&ground) {
