@@ -37,7 +37,16 @@ fn every_retail_stage_builds_a_map_in_range_and_the_same_twice() {
     let col = col::parse(&std::fs::read(path).unwrap()).unwrap();
     let mat = mat::parse(&std::fs::read(path.with_extension("mat")).unwrap()).unwrap();
     let setting = Setting::of_mat_words("worn", "wet").unwrap();
-    assert_eq!(rerbr_water::build(&col, &mat, setting), rerbr_water::build(&col, &mat, setting));
+    let line = driveline(path);
+    assert_eq!(rerbr_water::build(&col, &mat, &line, setting), rerbr_water::build(&col, &mat, &line, setting));
+}
+
+/// The drive line of the stage whose `.col` is at `path`.
+fn driveline(path: &std::path::Path) -> Vec<[f32; 3]> {
+    let trk = rbr_formats::trk::parse(&std::fs::read(path.with_extension("trk")).unwrap()).unwrap();
+    let line = rerbr_water::driveline(&trk);
+    assert!(line.len() > 1, "{}: a drive line", path.display());
+    line
 }
 
 /// Builds the stage at `path` damp and wet and checks the maps; the number of maps with road.
@@ -46,7 +55,7 @@ fn check(path: &std::path::Path) -> usize {
     let mat = mat::parse(&std::fs::read(path.with_extension("mat")).unwrap()).unwrap();
     let mut with_road = 0;
     for wetness in ["damp", "wet"] {
-        let field = rerbr_water::build(&col, &mat, Setting::of_mat_words("normal", wetness).unwrap());
+        let field = rerbr_water::build(&col, &mat, &driveline(path), Setting::of_mat_words("normal", wetness).unwrap());
         let road: Vec<Cell> =
             field.tiles().iter().flat_map(|t| t.cells.iter().copied()).filter(|c| c.flags & Cell::ROAD != 0).collect();
         if road.is_empty() {

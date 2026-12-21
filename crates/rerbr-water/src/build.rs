@@ -8,6 +8,7 @@ use std::hash::{BuildHasherDefault, Hasher};
 
 use rbr_formats::col::{ColFile, Triangle};
 use rbr_formats::mat::{self, MatFile, MatRun};
+use rbr_formats::trk::{ChunkPayload, TrkFile};
 use rbr_formats::world::material;
 
 use crate::family::{family, Kind};
@@ -118,9 +119,29 @@ const DAMP_POND_MIN: f32 = 0.001;
 /// Damp: how far from a puddle the road is still soaked, m.
 const DAMP_HALO: f32 = 1.5;
 
+/// How far from the stage's drive line the map reaches, m: across (a road 10 m wide whose line runs by one edge, its
+/// verges' berms) and up or down (a road crossing under or over another). A converted stage's terrain is often road to
+/// the collision (Cauterets' 5.8 km² of `Tarmac`): the map stays on the road the stage runs.
+const CORRIDOR: [f32; 2] = [15.0, 8.0];
+/// The corridor's grid cell, m.
+const CORRIDOR_CELL: f32 = 16.0;
+/// The most cells a map holds (1 km² of road; retail's largest 0.24): past it the stage gets no map.
+const MOST_CELLS: usize = 16 << 20;
+
+/// The stage's drive line (`.trk` kind `0x14`, the records' positions), physics frame: where [`build`]'s map reaches.
+/// Empty without one.
+pub fn driveline(trk: &TrkFile) -> Vec<[f32; 3]> {
+    let records = trk.chunks.iter().find_map(|c| match &c.payload {
+        ChunkPayload::DriveLine(d) => Some(&d.records),
+        _ => None,
+    });
+    records.map_or(Vec::new(), |r| r.iter().map(|r| [r.vectors[0].x, r.vectors[0].y, r.vectors[0].z]).collect())
+}
+
 /// The map of the stage with collision mesh `col` and surfaces `mat` (the entry `setting`'s wear and wetness select)
-/// under `setting`. A stage whose `.mat` has no such entry, or no road, gives an empty map.
-pub fn build(col: &ColFile, mat: &MatFile, setting: Setting) -> Field {
+/// under `setting`, within [`CORRIDOR`] of its `driveline` ([`driveline`]; all of the road without one). A stage whose
+/// `.mat` has no such entry, or no road, or more than [`MOST_CELLS`] of it, gives an empty map.
+pub fn build(col: &ColFile, mat: &MatFile, driveline: &[[f32; 3]], setting: Setting) -> Field {
     let wetness = match setting.level {
         Level::Damp => "damp",
         Level::Wet => "wet",
@@ -131,7 +152,10 @@ pub fn build(col: &ColFile, mat: &MatFile, setting: Setting) -> Field {
         Wear::Worn => "worn",
     };
     let runs = mat::select(&mat.entries, wear, wetness).map_or(&[][..], |i| &mat.entries[i].runs[..]);
-    let raster = Raster::of(col, runs);
+    let raster = Raster::of(col, runs, &Corridor::of(driveline));
+    if raster.origins.len() * TILE_CELLS > MOST_CELLS {
+        return Field::new(setting, Vec::new());
+    }
     // Seeded by where the road lies: the same stage files give the same map, whatever the stage is called.
     let seed = raster.origins.iter().fold(0x5741_5445, |h, &[x, y]| hash(h, x as u32, y as u32));
     let noise = Noise { seed };
@@ -178,8 +202,59 @@ fn barycentric(c: [[f32; 3]; 3], x: f32, y: f32) -> Option<[f32; 3]> {
     (a >= SLACK && b >= SLACK && e >= SLACK).then_some([a, b, e])
 }
 
+/// The drive line's segments by [`CORRIDOR_CELL`] squares, each in the squares within [`CORRIDOR`] of it; none: no
+/// drive line, everywhere is near.
+struct Corridor {
+    points: Vec<[f32; 3]>,
+    cells: HashMap<[i32; 2], Vec<u32>, BuildHasherDefault<TileHasher>>,
+}
+
+impl Corridor {
+    fn of(points: &[[f32; 3]]) -> Corridor {
+        let mut cells: HashMap<[i32; 2], Vec<u32>, BuildHasherDefault<TileHasher>> = HashMap::default();
+        let square = |v: f32| (v / CORRIDOR_CELL).floor() as i32;
+        for (i, pair) in points.windows(2).enumerate() {
+            let lo = [0, 1].map(|k| square(pair[0][k].min(pair[1][k]) - CORRIDOR[0]));
+            let hi = [0, 1].map(|k| square(pair[0][k].max(pair[1][k]) + CORRIDOR[0]));
+            for y in lo[1]..=hi[1] {
+                for x in lo[0]..=hi[0] {
+                    cells.entry([x, y]).or_default().push(i as u32);
+                }
+            }
+        }
+        Corridor { points: points.to_vec(), cells }
+    }
+
+    /// Whether `p` lies within [`CORRIDOR`] of the drive line (always without one).
+    fn near(&self, p: [f32; 3]) -> bool {
+        if self.points.len() < 2 {
+            return true;
+        }
+        let square = [p[0], p[1]].map(|v| (v / CORRIDOR_CELL).floor() as i32);
+        let Some(segments) = self.cells.get(&square) else { return false };
+        segments.iter().any(|&i| {
+            let (a, b) = (self.points[i as usize], self.points[i as usize + 1]);
+            let d = [b[0] - a[0], b[1] - a[1]];
+            let t = ((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / (d[0] * d[0] + d[1] * d[1]).max(1e-6);
+            let t = t.clamp(0.0, 1.0);
+            let at = [a[0] + t * d[0], a[1] + t * d[1], a[2] + t * (b[2] - a[2])];
+            (p[0] - at[0]).hypot(p[1] - at[1]) < CORRIDOR[0] && (p[2] - at[2]).abs() < CORRIDOR[1]
+        })
+    }
+
+    /// Whether the box `lo..hi` (x, y) meets a square of the corridor (always without a drive line).
+    fn meets(&self, lo: [f32; 2], hi: [f32; 2]) -> bool {
+        if self.points.len() < 2 {
+            return true;
+        }
+        let [x0, y0] = lo.map(|v| (v / CORRIDOR_CELL).floor() as i32);
+        let [x1, y1] = hi.map(|v| (v / CORRIDOR_CELL).floor() as i32);
+        (y0..=y1).any(|y| (x0..=x1).any(|x| self.cells.contains_key(&[x, y])))
+    }
+}
+
 impl Raster {
-    fn of(col: &ColFile, runs: &[MatRun]) -> Raster {
+    fn of(col: &ColFile, runs: &[MatRun], corridor: &Corridor) -> Raster {
         let mut r = Raster { origins: Vec::new(), index: TileMap::default(), height: Vec::new(), surface: Vec::new() };
         if runs.is_empty() {
             return r;
@@ -189,16 +264,17 @@ impl Raster {
                 let [Some(a), Some(b), Some(c)] = t.vertices.map(|v| cell.vertices.get(v as usize).copied()) else {
                     continue;
                 };
-                r.draw(t, [a, b, c], runs);
+                r.draw(t, [a, b, c], runs, corridor);
             }
         }
         r
     }
 
-    fn draw(&mut self, t: &Triangle, c: [[f32; 3]; 3], runs: &[MatRun]) {
+    fn draw(&mut self, t: &Triangle, c: [[f32; 3]; 3], runs: &[MatRun], corridor: &Corridor) {
         let lo = |k: usize| c[0][k].min(c[1][k]).min(c[2][k]);
         let hi = |k: usize| c[0][k].max(c[1][k]).max(c[2][k]);
-        if !(hi(0) - lo(0) <= MAX_SPAN && hi(1) - lo(1) <= MAX_SPAN) {
+        if !(hi(0) - lo(0) <= MAX_SPAN && hi(1) - lo(1) <= MAX_SPAN) || !corridor.meets([lo(0), lo(1)], [hi(0), hi(1)])
+        {
             return;
         }
         let (u, v) = ([0, 1, 2].map(|k| c[1][k] - c[0][k]), [0, 1, 2].map(|k| c[2][k] - c[0][k]));
@@ -220,6 +296,9 @@ impl Raster {
                 let (x, y) = ((cx as f32 + 0.5) * CELL, (cy as f32 + 0.5) * CELL);
                 let Some(w) = barycentric(c, x, y) else { continue };
                 let z = w[0] * c[0][2] + w[1] * c[1][2] + w[2] * c[2][2];
+                if !corridor.near([x, y, z]) {
+                    continue;
+                }
                 let i = self.slot(cx, cy);
                 if self.height[i].is_nan() || z > self.height[i] {
                     self.height[i] = z;

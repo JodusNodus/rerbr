@@ -948,7 +948,7 @@ fn build_with(data: &Data, stage_name: &str, app_state: u32, race: &Race, with_c
     let typed_materials =
         stage::load_materials(&mut mem, track_state, mat_image, &mat, wear.as_bytes(), wetness.as_bytes());
     let water = match rerbr_water::Setting::of_mat_words(wear, wetness) {
-        Some(setting) if race.water_map => Some(water_map(stage_name, &col, &mat, setting)?),
+        Some(setting) if race.water_map => Some(water_map(stage_name, &col, &mat, &track, setting)?),
         _ => None,
     };
     let drive_line = mem.u32(car_body::layout::DRIVE_LINE);
@@ -1165,18 +1165,20 @@ fn build_with(data: &Data, stage_name: &str, app_state: u32, race: &Race, with_c
     })
 }
 
-/// The stage's water map in `setting` from its `.col` and `.mat` (`rerbr_water::build`).
+/// The stage's water map in `setting` from its `.col` and `.mat`, along the drive line of `track`
+/// (`rerbr_water::build`).
 fn water_map(
     stage_name: &str,
     col: &[u8],
     mat: &[u8],
+    track: &trk::TrkFile,
     setting: rerbr_water::Setting,
 ) -> Result<std::sync::Arc<rerbr_water::Field>, String> {
     use rbr_formats::{col, mat};
     let started = std::time::Instant::now();
     let col = col::parse(col).map_err(|e| format!("{stage_name}.col: {e:?}"))?;
     let mat = mat::parse(mat).map_err(|e| format!("{stage_name}.mat: {e:?}"))?;
-    let field = rerbr_water::build(&col, &mat, setting);
+    let field = rerbr_water::build(&col, &mat, &rerbr_water::driveline(track), setting);
     eprintln!(
         "water map: {stage_name} {:?} {:?}, {} tiles in {:.2?}",
         setting.level,

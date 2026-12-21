@@ -533,7 +533,8 @@ fn water_map(maps: &Path, name: &str, selection: Selection) -> Option<Arc<rerbr_
     let setting = rerbr_water::Setting::of_mat_words(selection.wear.as_str(), selection.weather.as_str())?;
     let col = rbr_formats::col::parse(&std::fs::read(stage_files::file_in(maps, name, "col")).ok()?).ok()?;
     let mat = rbr_formats::mat::parse(&std::fs::read(stage_files::file_in(maps, name, "mat")).ok()?).ok()?;
-    let field = rerbr_water::build(&col, &mat, setting);
+    let trk = rbr_formats::trk::parse(&std::fs::read(stage_files::file_in(maps, name, "trk")).ok()?).ok()?;
+    let field = rerbr_water::build(&col, &mat, &rerbr_water::driveline(&trk), setting);
     (!field.tiles().is_empty()).then(|| Arc::new(field))
 }
 
