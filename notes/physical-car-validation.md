@@ -953,3 +953,42 @@ Peak absolute sideslip fell from 3.54/9.89/3.11° to 3.05/9.80/3.01°. Mean abso
 - Velenis et al. MED 2007 Fig. 3, 77 km/h approach. Across nine common control scales the GC8 reaches at most
   10.8° rear slip Physical, 11.0° NGP and 14.8° Experimental by 4.05 s vs about 42° measured. Minimum speeds
   at 4.05 s are 27.2, 24.8 and 28.2 vs 23 km/h. The car, gravel and normalized controls make this a proxy.
+
+## Gravel lateral grip and turn-in (0.1.21)
+
+Flat pads, 720 Hz, 80 km/h steering ramp, catalogue tyres unless stated; local data and probe patches in
+`~/rerbr-dev/gravel-grip-0.1.21/` (base `11519ee55`). One-factor swaps on the same chassis keep everything else.
+
+- Tyre shape at the pea-stone point (25 mm, 6.7 kN, 1.5 m/s): Physical's ratios 0.298/0.508/0.760/0.886 at
+  2.5/5/10/15° are the shear law at its load-scaled displacement, scale 1.115 over Experimental's fixed scale
+  (analytic to 0.001), not a level, pressure, size or relaxation effect (each swapped alone: nil). The scale
+  puts the small-slip slope on Fz^0.6; measured on loose limestone it is about 0.65 (Krueger 2007 Fig 3.32,
+  fig ±0.5, derived band 0.47-0.81: scorecard `gravel-calpha-load-exponent`, Physical 0.659, Experimental
+  0.878). Coutermarsh & Shoop's curve is an AT road tyre at 1-1.5 m/s and is Experimental's fit point; no
+  rally-tyre gravel lateral curve at stage speed is open (Croft-White's WRC saturation 9-22° is the only
+  stage-speed bound, both models inside). Keep the scaling; the regression test in `loose.rs` pins both paths.
+- The deep-gravel `alpha90` at 4 kN (Physical 17.75° against Experimental 14.25° at 25 mm) is the wheel rig's
+  peak, inflated by gravel displacement at 40° (+6% of level at 15 m/s, 25 mm); the shear shape itself is at
+  the anchors (scale 1.0 at fz0 = 4 kN).
+- Whole car, Lancer Evo II on 9 mm: peak 0.854 Physical / 0.884 NGP / 0.916 Experimental. On the Physical
+  chassis: thermal grip off 0.890, hard gravel type 0.906, pack-calibrated tyres 0.891, Experimental's fixed
+  shear scaling 0.855, no gravel displacement 0.841. The sustained ramp's tread heating past the soft type's
+  60 °C window (about 74 °C implied at the peak, -4% grip) and the soft-on-dry design-wetness factor are the
+  deficit; levels, shear scaling and load sensitivity are not (at the peak the front is at 14-15° slip, the
+  rear at 7°, outer-front mu 0.78 against a thermal-reduced level of about 0.82). Fiesta Rally2: 0.864
+  baseline, thermal off 0.908, hard 0.920, no displacement 0.852.
+- Across cars the 9 mm gap to NGP is -0.006 (i20 WRC) to -0.056 (C2), the 911 above NGP by 0.020; at 30 mm it
+  is -0.053 to -0.121 on every car, wet 9 mm -0.012 to -0.065. NGP's peak rises with depth (its soil force),
+  Experimental's falls (Lancer 0.916 at 9 mm, 0.853 at 30 mm); on the Physical chassis at 30 mm legacy shear
+  adds 0.0005 g and thermal-off 0.016 g, so the depth fall is the level/shape depth laws, as designed.
+- Fresh against sustained: the scorecard bench (fresh tyre, 2 s a point) gives Physical the highest gravel
+  peak mu_y (0.964 at 4 kN, displacement included); the ramp's minutes of slip heat the tread and fade it, as
+  above. Wear carries no grip term (existing decision); no wear measurement on gravel supports adding one.
+- Combined slip, soft tyre at 6°, 4 kN, 20 m/s, 9 mm dry: path-normal turning retained 70/39/24/11% at
+  10/20/30/50% brake slip and about 0 at lock, Experimental within 0.02 at every point, NGP 85/63/44/28%.
+  At Janosi's point (braking force 57% of the free-rolling side force, El-Razaz Fig 6.40, fig ±0.07) retention
+  is 0.85 Physical / 0.84 Experimental against about 0.86 measured on soft soil: moderate-slip shape agrees.
+  At lock the force lies along the sliding velocity, so the path-normal part is near zero in every model and
+  in Coutermarsh & Shoop's locked curves (wheel-frame locked/free 0.43 Physical inside their 0.42-0.70): a
+  locked gravel wheel ploughing straight is realistic, and the soft type's lower longitudinal level (plateau
+  0.79 of load before its berm) is what forces it there sooner than the hard type's.
