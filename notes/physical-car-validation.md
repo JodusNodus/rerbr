@@ -935,3 +935,21 @@ Peak absolute sideslip fell from 3.54/9.89/3.11° to 3.05/9.80/3.01°. Mean abso
   on [Janosi's soft soil test](https://etheses.whiterose.ac.uk/id/eprint/227/1/uk_bl_ethos_383927.pdf#page=191)
   (El-Razaz Fig. 6.40). Different soil and tyre, no high-slip gravel calibration from this.
   Keep current levels. Data and method in `~/rerbr-dev/lancer-combined-slip-0.1.20/`.
+
+## Three-model scorecard (0.1.20)
+
+- [Rebuild the report](../harness/README.md#physical-realism-report) with `harness/realism_scorecard.py`.
+  Published rigs, proxies, paired pad tests and shared engine benches stay separate. Input revisions, conditions,
+  all bands and the control grid are in the local `~/rerbr-dev/realism-0.1.20/report.json`.
+- Of 19 selected two-sided tyre measurements, 18 are tarmac and one low-speed gravel. Physical is inside
+  13, NGP 2 and Experimental 16. The same rigs provide multiple points and informed calibration.
+  At 5° and half peak braking force Physical retains 94% of side force, NGP 83% and Experimental 91%
+  against 86–92% on a road tyre (Xia, Lu & Tong, SAE 2020-01-0896).
+- Fiesta dry tarmac coast from 100 km/h gives Crr 0.0172 Physical, 0.00955 NGP and 0.0167 Experimental.
+  The road-car estimate 0.007–0.0135 includes different tyres and roads. Check the drag assumption before tuning.
+- Evo II gravel ramp peaks at 0.854 g Physical, 0.884 NGP and 0.916 Experimental. Under braking in a
+  steady turn, yaw-rate gain after 1 s is 9.31 vs 4.87°/s at 3.90 vs 3.95 m/s² for Physical vs NGP
+  and 8.77 vs 12.55°/s at 3.65 vs 3.66 m/s² for Physical vs Experimental. Each pair matches deceleration separately.
+- Velenis et al. MED 2007 Fig. 3, 77 km/h approach. Across nine common control scales the GC8 reaches at most
+  10.8° rear slip Physical, 11.0° NGP and 14.8° Experimental by 4.05 s vs about 42° measured. Minimum speeds
+  at 4.05 s are 27.2, 24.8 and 28.2 vs 23 km/h. The car, gravel and normalized controls make this a proxy.
