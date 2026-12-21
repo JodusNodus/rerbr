@@ -241,7 +241,7 @@ the same file (nothing is special-cased). The field's times are the pace model's
 `--physics physical --live` takes `--saves`/`--profile`, `--replay-out` and `--replay` (not the headless autopilot's
 saves, `--frames-out`, championships). The launcher's `keeps_records()` is gone: a physical
 drive writes `--save-replay`, `--saves`, `--best-ghost`/`--save-ghost` and logs its time as any physics, under
-`PhysicsId::current("physical")` (0.1.19 since the [Physical gravel defaults](physical-car-validation.md#physical-gravel-defaults-0119), 0.1.18 since the [pack wheel and engine input changes](physical-car-validation.md#ngp-pack-defaults-0118), 0.1.17 since the stage-coordinate precision fix, 0.1.16 since gravel displacement and the implicit viscous differential, 0.1.15 since the Golf gravel and tarmac setups, 0.1.14 since the ground seam correction, 0.1.13 since low-speed rolling heat follows the applied torque, 0.1.12 the hub, brake work and gravel changes, 0.1.11 the wheel spin reaction and brake wall frame fixes, 0.1.10 the coupled driveline and chassis integration changes below, 0.1.9 the wheel, driveline and collision fixes; 0.1.8 the road roughness removed (the car moves as at 0.1.6), 2026-12-19; 0.1.7 the road's roughness under the stage mesh; 0.1.6 the Golf's rally top mount, 2026-12-18; 0.1.5 the boot without NGP, the start at the stage's StartLocation, 2026-12-18; 0.1.4 the kinetic grip on hard surfaces; 0.1.3 the ground query's true tree bounds and edge rays and the wheel-load damage rules, 2026-12-18; 0.1.2 damage phases 2-3 and the prop manifold; its line `physical@0.1.0` holds records, times and ghosts, a replay runs only on
+`PhysicsId::current("physical")` (0.1.20 since [matching imported packs by physics](physical-car-validation.md#gvrc-gravel-comparison-0120), 0.1.19 since the [Physical gravel defaults](physical-car-validation.md#physical-gravel-defaults-0119), 0.1.18 since the [pack wheel and engine input changes](physical-car-validation.md#ngp-pack-defaults-0118), 0.1.17 since the stage-coordinate precision fix, 0.1.16 since gravel displacement and the implicit viscous differential, 0.1.15 since the Golf gravel and tarmac setups, 0.1.14 since the ground seam correction, 0.1.13 since low-speed rolling heat follows the applied torque, 0.1.12 the hub, brake work and gravel changes, 0.1.11 the wheel spin reaction and brake wall frame fixes, 0.1.10 the coupled driveline and chassis integration changes below, 0.1.9 the wheel, driveline and collision fixes; 0.1.8 the road roughness removed (the car moves as at 0.1.6), 2026-12-19; 0.1.7 the road's roughness under the stage mesh; 0.1.6 the Golf's rally top mount, 2026-12-18; 0.1.5 the boot without NGP, the start at the stage's StartLocation, 2026-12-18; 0.1.4 the kinetic grip on hard surfaces; 0.1.3 the ground query's true tree bounds and edge rays and the wheel-load damage rules, 2026-12-18; 0.1.2 damage phases 2-3 and the prop manifold; its line `physical@0.1.0` holds records, times and ghosts, a replay runs only on
 its exact version). The frame digest of a physical drive is `Physical::digest` (NGP's parked car never changes). A replay
 rebuilds the car from the header's `--car-pack` or `--car-spec` and from its own `.rrp.setup` copy of the drive's setup file
 (any kind of file: `keep_setup` copies bytes; the loader `race::setup_root` reads it), runs the drive's frames and compares
@@ -486,7 +486,9 @@ ported metrics and the report, all over `&mut dyn CarPhysics`/`&mut dyn WorldQue
 `rbr-tyre`, `rbr-ngp-car` or `rerbr-car-physics` dependency; in `rust-check.sh`'s no-`rbr-physics` list).
 `rbr-standalone --car-tests --boot --stage pad-tarmac --ngp-physics "$RBR_NGP_PHYSICS"` (the stage defaults to the pad) runs every pack in
 `RBR_CAR_PACKS`, else `RBR_RSF/rsfdata/cars`, against both full experimental and bare NGP by default
-(`--ct-pairing paired`). Both pad and stage runs take the same physical build (`--ct-engine realistic`,
+(`--ct-pairing paired`). For a single car, `--car-pack DIR_OR_ZIP --car-model FILE.sgc` keeps that
+pack and model on all three builds, including GVRC cars outside the RSF catalog. Pass the launcher's
+`--car-group` and `--car-year` where present. Both pad and stage runs take the same physical build (`--ct-engine realistic`,
 `--ct-tyre brush-ngp` unless overridden). Use `--ct-tyre catalogue` to test the physical game's catalogue.
 Explicit `plain` and `brush` still default to `curve`. The latter isolates NGP's tyre swap with the calibrated
 brush on both cars. `both` means plain and brush, `all` adds experimental.
@@ -582,7 +584,9 @@ make the relative band dominate the worst list; an absolute floor for that metri
 
 For imported packs the Physical page, drive and comparison rig use `rbr_ngp_car::physical_setup::pack_default`
 where calibrated, currently [rear power lock on nine gravel setups](physical-car-validation.md#physical-gravel-defaults-0119).
-Only the Physical copy changes. Existing JSON and LSP setups keep their values, including fields inherited from the
+The lookup uses the sorted LSP paths, lengths and contents from the importer's export (mapped numbers
+normalized). A renamed pack or a replacement model with the same scripts gets the same default. Recheck
+the fingerprints against the calibrated packs when changing the exporter. Only the Physical copy changes. Existing JSON and LSP setups keep their values, including fields inherited from the
 original car. An explicit setup or a spec car bypasses the substitution. The LSP setup reader replaces
 individual numeric tokens (`scan::entries`) so both keys on a centre speed map line survive an edit.
 

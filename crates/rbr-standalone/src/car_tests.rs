@@ -1,5 +1,5 @@
-//! `--car-tests`: the closeness tests (`notes/physical-car.md`, decision 7): every installed NGP
-//! car (the RSF packs: `RBR_CAR_PACKS`, else `RBR_RSF/rsfdata/cars`) runs the pad manoeuvres twice —
+//! `--car-tests`: the closeness tests (`notes/physical-car.md`, decision 7). The selected `--car-pack`
+//! and model, or each pack directory in the RSF survey, runs the pad manoeuvres twice —
 //! NGP through [`NgpCar`](crate::physics::ngp_car::NgpCar) on the booted pad, and our physical car
 //! built from the same pack's spec core — our car runs only our own engine and tyre models.
 //! Usage: `--ct-pairing paired|experimental|all|both|plain|brush` (default `paired`, experimental and bare NGP against the same physical build): `experimental`,
@@ -527,7 +527,39 @@ fn attempt<T>(what: &str, car: &str, f: impl FnOnce() -> Result<T, String>) -> O
     }
 }
 
-/// Boots NGP for one pack car with the given clutch help (the pack through `--rsf-car`).
+fn pack_paths(args: &Args) -> Result<Vec<PathBuf>, String> {
+    if let Some(pack) = &args.pack_car.pack {
+        return Ok(vec![pack.clone()]);
+    }
+    let mut roots: Vec<PathBuf> = Vec::new();
+    if let Some(v) = std::env::var_os("RBR_CAR_PACKS") {
+        roots.extend(std::env::split_paths(&v));
+    }
+    if roots.is_empty() {
+        match std::env::var_os("RBR_RSF") {
+            Some(rsf) => roots.push(PathBuf::from(rsf).join("rsfdata/cars")),
+            None => return Err("RBR_CAR_PACKS/RBR_RSF unset".into()),
+        }
+    }
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    for root in &roots {
+        if let Ok(entries) = std::fs::read_dir(root) {
+            dirs.extend(entries.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.is_dir()));
+        }
+    }
+    dirs.sort();
+    Ok(dirs)
+}
+
+/// A standalone pack has its own model. Only directory surveys use the RSF catalog to boot a car.
+fn select_car(args: &mut Args, name: &str) {
+    if args.pack_car.pack.is_none() {
+        args.rsf_car = Some(name.to_owned());
+        args.pack_car.spec = None;
+    }
+}
+
+/// Boots NGP for one pack car with the given clutch help.
 fn boot_ngp(
     args: &mut Args,
     data: &Data,
@@ -536,9 +568,7 @@ fn boot_ngp(
     clutch_help: bool,
     profile: crate::profile::Profile,
 ) -> Result<(NgpCar, RunSnapshot), String> {
-    args.rsf_car = Some(entry.name.clone());
-    args.pack_car.pack = None;
-    args.pack_car.spec = None;
+    select_car(args, &entry.name);
     args.aids.clutch_help = clutch_help;
     let (data, race) = crate::race::race(args, data.clone(), stage, car_pack::SLOT)?;
     let (playback, _image) = boot_playback(&data, stage, &args.stage, &race, false)?;
@@ -555,9 +585,7 @@ fn boot_stage_world(
     stage: &StageData,
     entry: &Entry,
 ) -> Result<rbr_physics::step::runner::Playback, String> {
-    args.rsf_car = Some(entry.name.clone());
-    args.pack_car.pack = None;
-    args.pack_car.spec = None;
+    select_car(args, &entry.name);
     let (data, race) = crate::race::race(args, data.clone(), stage, car_pack::SLOT)?;
     Ok(crate::physics::boot_world(&data, stage, &args.stage, &race)?.0)
 }
@@ -579,7 +607,7 @@ fn run_stage_phase(
         eprintln!("car-tests: stage test skipped (RBR_RSF unset)");
         return Vec::new();
     };
-    let chosen: Vec<&Entry> = if args.ct_cars.is_some() {
+    let chosen: Vec<&Entry> = if args.ct_cars.is_some() || args.pack_car.pack.is_some() {
         entries.iter().collect()
     } else {
         entries.iter().filter(|e| STAGE_CARS.contains(&e.name.as_str())).collect()
@@ -713,9 +741,7 @@ fn run_stage_one(
     corners: &[(f32, f32)],
     out_dir: &Path,
 ) -> Result<(StageRun, StageRun, String, String, f64, f64), String> {
-    args.rsf_car = Some(entry.name.clone());
-    args.pack_car.pack = None;
-    args.pack_car.spec = None;
+    select_car(args, &entry.name);
     let (data2, race) = crate::race::race(args, data.clone(), stage_data, car_pack::SLOT)?;
     let mut live = crate::live::Live::boot(&data2, stage_name, &race, stage_data, args.marker_settings, false)?;
     live.set_physics(pairing.profile, crate::race::engine_car(args, Some(&race), race.car))?;
@@ -883,34 +909,19 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
             None
         };
 
-    // The packs.
-    let mut roots: Vec<PathBuf> = Vec::new();
-    if let Some(v) = std::env::var_os("RBR_CAR_PACKS") {
-        roots.extend(std::env::split_paths(&v));
-    }
-    if roots.is_empty() {
-        match std::env::var_os("RBR_RSF") {
-            Some(rsf) => roots.push(PathBuf::from(rsf).join("rsfdata/cars")),
-            None => return Err("RBR_CAR_PACKS/RBR_RSF unset".into()),
-        }
-    }
-    let mut dirs: Vec<PathBuf> = Vec::new();
-    for root in &roots {
-        if let Ok(entries) = std::fs::read_dir(root) {
-            dirs.extend(entries.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.is_dir()));
-        }
-    }
-    dirs.sort();
+    let dirs = pack_paths(args)?;
     let tokens: Vec<String> =
         args.ct_cars.as_ref().map(|s| s.split(',').map(|x| x.trim().to_lowercase()).collect()).unwrap_or_default();
     let mut entries: Vec<Entry> = Vec::new();
     for dir in dirs {
-        let name = dir.file_name().unwrap().to_string_lossy().into_owned();
+        let pack = car_pack::Pack::open(&dir)?;
+        let name = crate::race::pack_name(&pack);
         if !tokens.is_empty() && !tokens.iter().any(|t| name.to_lowercase().contains(t)) {
             continue;
         }
         let imported = attempt("import", &name, || {
-            let files = rbr_ngp_car::read_dir(&dir)?;
+            let files: Vec<_> =
+                pack.files()?.into_iter().map(|(name, bytes)| rbr_ngp_car::PackFile { name, bytes }).collect();
             let mut car = rbr_ngp_car::import(&name, &files)?.car;
             crate::race::identify_pack(args, &dir, &name, &mut car);
             // Only Physical builds from this spec. Both references read the original pack files.
@@ -1770,6 +1781,25 @@ fn run_physical_set(
 mod pairing_tests {
     use super::*;
     use crate::profile::Profile;
+
+    #[test]
+    fn an_explicit_pack_keeps_its_model_for_both_reference_boots() {
+        let mut args = Args::default();
+        let path = PathBuf::from("installed/Audi quattro A1 GrpB");
+        args.pack_car.pack = Some(path.clone());
+        args.pack_car.model = Some("Cars/quattro/a1.sgc".into());
+        let original = args.pack_car.clone();
+        assert_eq!(pack_paths(&args).unwrap(), [path]);
+        for _ in 0..2 {
+            select_car(&mut args, "Audi quattro A1 GrpB");
+            assert_eq!(args.pack_car, original);
+            assert!(args.rsf_car.is_none());
+        }
+        let mut survey = Args::default();
+        select_car(&mut survey, "one");
+        select_car(&mut survey, "two");
+        assert_eq!(survey.rsf_car.as_deref(), Some("two"));
+    }
 
     #[test]
     fn stage_stop_preserves_the_finish_sample_for_interpolation() {
