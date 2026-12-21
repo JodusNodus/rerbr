@@ -820,3 +820,20 @@ Peak absolute sideslip fell from 3.54/9.89/3.11° to 3.05/9.80/3.01°. Mean abso
   Evo II's maximum sideslip falls from 113° to 48° against 10° / 11° in the references.
   Source inputs are verified. Section widths, rim sizes and snow grip still need independent evidence.
   Local results and scripts in `~/rerbr-dev/pack-inputs-0.1.18/`.
+
+### AWD gravel steering ramp (0.1.18)
+
+- Nine of the 51 AWD cars spin only in Physical. Replaying its late steering and throttle gives
+  9 / 0 / 0 spins in Physical / NGP / Experimental. In the 250 ms before Physical reaches 20° sideslip,
+  median rear axle torque is 1,081 / 831 / 1,052 N·m and rear differential transfer to the outside
+  wheel is 241 / 128 / 139 N·m. The models reach the replay independently and can differ in speed.
+- Halving rear power lock mid-ramp with the same commands reduces the yaw moment into the bend from
+  rear longitudinal forces by a paired median 217 N·m over the next 250 ms. Replaying shaft torque
+  instead leaves one spin (Xsara on the last 720 Hz step). Removing rear preload, opening the front
+  or moving nominal rear share from 50% to 40% each leaves nine. Holding throttle steady leaves none.
+- Reducing only `RearDiffThrottle_00` from launch by 5 / 10 / 15 / 20 percentage points leaves
+  6 / 6 / 3 / 0 spins. At −20, median maximum sideslip falls from 95.5° to 10.2° (references 9.5° /
+  11.4°) with all nine peak g values unchanged. The C4 control still spins at −20. Keep pack defaults
+  pending car-specific evidence. [Gadola et al., Fig. 4](https://www.research.unipd.it/retrieve/e14fb26e-e971-3de1-e053-1705fe0ac030/Gadola2021revisiting.pdf)
+  explain how load transfer can reverse the yaw moment under power. Local results and probes in
+  `~/rerbr-dev/lock-review-0.1.18/`.
