@@ -1,0 +1,223 @@
+//! Hand-drawn swathes in the plan's east/south metres. Keep low growth
+//! on the open straights and let nettles run up the shaded banks.
+use super::{banks::hash, plan, terrain::field, Mesh};
+use geo::{Buffer, Contains, MultiPolygon, Point};
+use rbr_btb_writer::{bank::TextureZip, materials, objects::Objects, road::Line};
+use std::collections::HashMap;
+use std::path::PathBuf;
+
+// Centre of the stand, spread to either side and mature height in metres.
+const STANDS: &[(&str, f64, f64)] = &[
+    // North gate and the drainage cut below the climb.
+    ("M612 102.5H643 Q681 104 696 85", 1.15, 0.53),
+    ("M625 118 Q670 121 687 111 C708 99 716 77 738 67", 1.65, 0.69),
+    ("M699 83 Q725 52 748 42", 1.35, 0.42),
+    ("M760 54 Q800 40 847 53", 1.9, 0.62),
+    ("M631 100 Q642 98 652 102 M672 100 Q680 98 689 92", 2.45, 0.7),
+    ("M637 121 Q649 125 659 121 M684 117 L702 102", 2.25, 0.55),
+    // Outside the Hook, a break at the apex, then the damp inside bank.
+    ("M785 380 L745 358 Q715 340 719 317", 1.5, 0.62),
+    ("M774 356 L746 340 Q727 327 740 315", 1.35, 0.5),
+    ("M737 297 Q753 289 774 300 L828 329", 1.85, 0.7),
+    ("M792 328 L841 355 Q879 372 901 347", 1.3, 0.48),
+    ("M718 219 C644 179 644 229 675 275", 1.8, 0.65),
+    ("M639 237 C645 265 693 319 673 357", 1.4, 0.47),
+    ("M756 368 Q726 355 719 334 M738 327 Q742 335 759 342", 2.6, 0.64),
+    // West Bend and the entrance to the skidpads.
+    ("M310 101 C309 36 356 3 423 45", 1.45, 0.53),
+    ("M326 93 Q332 42 367 43 Q393 42 412 58", 1.15, 0.4),
+    ("M259 230 V208 Q259 187 276 166", 1.25, 0.49),
+    ("M233 349 Q228 406 175 426", 1.7, 0.46),
+    // Break the long straight edges into separate low sweeps.
+    ("M300 462 Q384 458 451 462 M475 461 H550 M568 462 H703", 1.4, 0.38),
+    ("M366 479 H448 M520 478 Q593 482 633 478 M646 479 H705", 1.3, 0.43),
+    ("M604 483 Q621 480 627 486 M631 482 Q650 489 661 482", 2.5, 0.67),
+    ("M622 486 L636 488 M649 481 L677 484", 1.65, 0.51),
+    ("M403 504 Q421 501 439 505 M454 524 Q469 528 491 524", 2.2, 0.67),
+    ("M372 506 Q447 508 516 505 M550 507 H647", 1.6, 0.58),
+    ("M397 523 H480 M491 524 Q578 521 657 525", 1.45, 0.57),
+    ("M527 548 H615 M652 547 H779 M800 548 H864", 1.1, 0.39),
+    ("M558 571 Q686 574 823 571 M571 590 H782", 1.55, 0.42),
+    ("M562 616 H640 M698 616 H840", 1.6, 0.44),
+];
+
+// Sample the actual exported triangles, including the shaped jump shoulders.
+struct Ground<'a>(HashMap<(i32, i32), Vec<&'a [[f32; 3]]>>);
+
+impl<'a> Ground<'a> {
+    fn new(mesh: &'a Mesh) -> Self {
+        let mut cells = HashMap::<_, Vec<_>>::new();
+        for tri in mesh.positions.chunks_exact(3) {
+            let span = |i: usize| {
+                let v = [0, 1, 2].map(|j| (tri[j][i] / 8.).floor() as i32);
+                *v.iter().min().unwrap()..=*v.iter().max().unwrap()
+            };
+            for x in span(0) {
+                for z in span(2) {
+                    cells.entry((x, z)).or_default().push(tri);
+                }
+            }
+        }
+        Self(cells)
+    }
+
+    fn at(&self, x: f32, z: f32) -> Option<f32> {
+        let key = ((x / 8.).floor() as i32, (z / 8.).floor() as i32);
+        for tri in self.0.get(&key)? {
+            let (a, b, c) = (tri[0], tri[1], tri[2]);
+            let cross = |p: [f32; 3], q: [f32; 3]| (p[0] - a[0]) * (q[2] - a[2]) - (p[2] - a[2]) * (q[0] - a[0]);
+            let det = cross(b, c);
+            if det.abs() < 1e-7 {
+                continue;
+            }
+            let u = cross([x, 0., z], c) / det;
+            let v = cross(b, [x, 0., z]) / det;
+            if u >= 0. && v >= 0. && u + v <= 1. {
+                return Some(a[1] + u * (b[1] - a[1]) + v * (c[1] - a[1]));
+            }
+        }
+        None
+    }
+}
+
+fn tuft(mesh: &mut Mesh, [x, h, z]: [f32; 3], height: f32, angle: f32) {
+    for a in [angle, angle + std::f32::consts::FRAC_PI_2] {
+        let (s, c) = a.sin_cos();
+        let point = |u: f32, v: f32| [x + (u - 0.5) * height * c, h + (0.93 - v) * height, z + (u - 0.5) * height * s];
+        for uv in [[0., 1.], [1., 1.], [1., 0.], [0., 1.], [1., 0.], [0., 0.]] {
+            mesh.positions.push(point(uv[0], uv[1]));
+            mesh.normals.push([0., 1., 0.]);
+            mesh.uvs.push(uv);
+        }
+    }
+}
+
+const CARDS: [&str; 6] = ["g2_b", "g2_c", "g2_d", "g2_e", "n_tall_a", "n_tall_b"];
+
+fn plant(ground: &Mesh, grass: &MultiPolygon) -> [Mesh; 6] {
+    let terrain = Ground::new(ground);
+    let clear = grass.buffer(-0.49);
+    let mut meshes = std::array::from_fn(|_| Mesh::default());
+    for &(path, width, height) in STANDS {
+        for stroke in plan::paths(path) {
+            let line = Line::new(stroke.0.iter().map(|p| [p.x, p.y, 0.]).collect(), vec![]);
+            for i in 0..(line.length() * 2.) as i64 {
+                let ([x, y, _], [dx, dy, _]) = line.sample(i as f64 * 0.5);
+                let random = |k| hash((x * 100.) as i64, (y * 100.) as i64, k);
+                let growth = (0.56 + 0.82 * field(x, y, 5., 51) + 0.54 * field(x, y, 1.4, 52)).clamp(0., 1.);
+                if random(53) > growth {
+                    continue;
+                }
+                let shift = width * (0.68 * field(x, y, 3., 54) + random(55) - 0.5);
+                let nettles = height >= 0.48 && field(x, y, 4., 56) > 0.21;
+                for j in 0..(4. + growth * 8.) as u64 {
+                    let r = |k| random(60 + j * 8 + k);
+                    let along = (r(0) - 0.5) * 1.25;
+                    let across = shift + (r(1) - 0.5) * width * (0.6 + 1.2 * growth);
+                    let (u, v) = (x + dx * along - dy * across, y + dy * along + dx * across);
+                    let Some(h) = terrain.at(u as f32, -(v as f32)) else { continue };
+                    if !clear.contains(&Point::new(u, v)) {
+                        continue;
+                    }
+                    let kind = if nettles && r(2) < 0.6 { 4 + (r(3) * 2.) as usize } else { (r(3) * 4.) as usize };
+                    let size = height * (0.46 + 0.37 * growth + 0.48 * r(4));
+                    tuft(
+                        &mut meshes[kind],
+                        [u as f32, h, -(v as f32)],
+                        size as f32,
+                        (r(5) * std::f64::consts::PI) as f32,
+                    );
+                }
+            }
+        }
+    }
+    meshes
+}
+
+// Fine blades disappear in alpha-tested mips. Keep the strongest sample in
+// each 2x2 block, including its colour, before generating the mip chain.
+fn blade_tile(w: u32, h: u32, rgba: &[u8]) -> Vec<u8> {
+    let mut tile = Vec::with_capacity(rgba.len() / 4);
+    for y in 0..h / 2 {
+        for x in 0..w / 2 {
+            let at = ((2 * y * w + 2 * x) * 4) as usize;
+            let row = w as usize * 4;
+            let p = [at, at + 4, at + row, at + row + 4].into_iter().max_by_key(|i| rgba[i + 3]).unwrap();
+            tile.extend_from_slice(&rgba[p..p + 4]);
+        }
+    }
+    tile
+}
+
+pub fn write(
+    ground: &Mesh,
+    grass: &MultiPolygon,
+    bank: &mut TextureZip,
+    objects: &mut Objects,
+    sections: &mut String,
+    names: &mut Vec<String>,
+) -> Result<(), String> {
+    let Some(home) = std::env::var_os("HOME") else { return Ok(()) };
+    let dir = PathBuf::from(home).join("rerbr-tracks/assets/catalogue/tufts/cards-v1");
+    let paths = CARDS.map(|key| dir.join(format!("{key}.png")));
+    if !paths.iter().all(|p| p.is_file()) {
+        return Ok(());
+    }
+    for ((key, path), mesh) in CARDS.into_iter().zip(paths).zip(plant(ground, grass)) {
+        let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let (w, h, rgba) = rbr_image::decode_png(&bytes).map_err(|e| format!("{key}: {e}"))?;
+        let texture = if key.starts_with("g2_") {
+            if w < 2 || h < 2 {
+                return Err(format!("{key}: invalid grass card dimensions"));
+            }
+            rbr_image::encode(true, w / 2, h / 2, blade_tile(w, h, &rgba))
+        } else {
+            rbr_image::encode(true, w, h, rgba)
+        };
+        let texture = bank.put(texture, "dds")?;
+        let name = format!("yard\\verge_{key}");
+        materials::section(sections, &name, &texture, true);
+        mesh.write(objects, &name, false)?;
+        names.push(name);
+    }
+    Ok(())
+}
+
+#[test]
+fn roots_follow_the_slope_across_cell_boundaries() {
+    let mut mesh = Mesh::default();
+    mesh.face([[6., 1., -6.], [18., 7., -6.], [6., 4., -18.]]);
+    let ground = Ground::new(&mesh);
+    assert_eq!(ground.at(8., -10.), Some(3.));
+    assert_eq!(ground.at(16., -15.), None);
+    assert_eq!(ground.at(0., 0.), None);
+}
+
+#[test]
+fn stands_leave_roads_clear_and_grow_on_both_sides_of_the_site() {
+    let plan = plan::build();
+    let ground = Mesh::flat(&plan.grass);
+    let mut counts = [0; 4];
+    for mesh in plant(&ground, &plan.grass) {
+        assert!(!mesh.positions.is_empty());
+        assert_eq!(mesh.positions.len(), mesh.uvs.len());
+        assert_eq!(mesh.positions.len(), mesh.normals.len());
+        for clump in mesh.positions.chunks_exact(12) {
+            let [x, _, z] = clump[0];
+            counts[usize::from(x > 610.) + 2 * usize::from(z < -450.)] += 1;
+            for i in [0, 1, 6, 7] {
+                let [x, _, z] = clump[i];
+                assert!(plan.grass.contains(&Point::new(x as f64, -z as f64)), "blade at {x},{z}");
+            }
+        }
+    }
+    assert!(counts.iter().all(|n| *n > 100), "{counts:?}");
+}
+
+#[test]
+fn fine_stems_keep_their_own_colour_in_the_smaller_tile() {
+    let mut tile = [0; 32];
+    tile[16..20].copy_from_slice(&[80, 95, 56, 255]);
+    tile[12..16].copy_from_slice(&[134, 108, 62, 165]);
+    assert_eq!(blade_tile(4, 2, &tile), [80, 95, 56, 255, 134, 108, 62, 165]);
+}

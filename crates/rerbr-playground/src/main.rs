@@ -8,6 +8,7 @@ mod signs;
 mod surface;
 mod terrain;
 mod trees;
+mod verges;
 
 use geo::{Area, MultiPolygon, TriangulateEarcut};
 use rbr_btb_writer::{bank::TextureZip, ini, materials, mesh, objects::Objects, stage};
@@ -113,6 +114,7 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
     let mut names = vec![];
     let mut maps = String::new();
     let (mut grass, gravel) = plan.quarry.meshes(&plan.grass, &plan.gravel)?;
+    verges::write(&grass, &plan.grass, &mut bank, &mut objects, &mut sections, &mut names)?;
     let [mut pine, fir, spruce] = landscape::basin(&mut grass, forest.as_mut());
     banks::smooth(&mut grass);
     let [stone, scrub, leaf, bark] = banks::plant(&plan.grass, &grass, &mut pine, forest.as_mut());
@@ -182,7 +184,7 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
         name: "Playground (rerbr)",
         physics: "tarmac",
         author: "ReRBR",
-        version: "0.7",
+        version: "0.8",
         length_km: finish / 1000.,
         comment: "Wooded practice circuit",
         splashscreen: None,

@@ -14,7 +14,7 @@ pub struct Plan {
     pub quarry: super::terrain::Quarry,
 }
 
-fn paths(d: &str) -> Vec<LineString> {
+pub(super) fn paths(d: &str) -> Vec<LineString> {
     let mut lines = Vec::new();
     let mut line = Vec::new();
     for segment in SimplifyingPathParser::from(d) {

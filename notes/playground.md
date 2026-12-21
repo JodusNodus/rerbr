@@ -51,7 +51,7 @@ The review folder is `~/rerbr-tracks/playground-progress`. Serve that folder ove
 as `progress/` under the LAN gallery root. Bookmark `progress/` for the page or `progress/latest.jpg`
 for the single image. The visible page checks for updates once a minute. Keep the generated files local.
 
-## Generate and drive the greybox
+## Generate and drive the Playground
 
 The road curves come from the named paths in the SVG. Keep them in metres without transforms.
 The generator adds the pads, apron, markings, elevation profiles and an extra 300 m of terrain
@@ -88,6 +88,16 @@ grass triangle across the compound, at one candidate per 5 m² on average. Each 
 the slope. Low shrubs start 2 m back, stones, tall shrubs and saplings 5 m, and trees 12 m.
 The braking boards and the sight line across the big landing stay clear of trees. These props
 are visual only.
+
+In 0.8 the hand-drawn paths in `verges::STANDS` place taller grass and nettles in patches.
+They use the plan’s metre coordinates and interpolate the grass triangles for height, including
+the jump banks. The cutouts are visual only and stay visible with GPU grass off. The generator
+uses the four `g2_*` and two `n_tall_*` PNGs in `~/rerbr-tracks/assets/catalogue/tufts/cards-v1`
+(Poly Haven CC0 `grass_medium_02` and `nettle_plant`, per `SOURCES.md`). Without the full set
+it skips this layer. [DirtFish’s gravel shoulder](https://drive.dirtfish.com/wp-content/uploads/2026/01/Home1.jpg)
+and [wooded bend](https://drive.dirtfish.com/wp-content/uploads/2022/09/07-22-15-feature.jpg)
+are visual references only.
+
 On the gravel loop the green layer weight blends the same grit tile across both sides of the
 grass seam. The grass material splits after smoothing so `--enhance grass` (on for the progress
 sheet) leaves exposed ground around loose stones and on steeper slopes. All three courses set
