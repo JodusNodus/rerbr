@@ -953,3 +953,203 @@ Peak absolute sideslip fell from 3.54/9.89/3.11° to 3.05/9.80/3.01°. Mean abso
 - Velenis et al. MED 2007 Fig. 3, 77 km/h approach. Across nine common control scales the GC8 reaches at most
   10.8° rear slip Physical, 11.0° NGP and 14.8° Experimental by 4.05 s vs about 42° measured. Minimum speeds
   at 4.05 s are 27.2, 24.8 and 28.2 vs 23 km/h. The car, gravel and normalized controls make this a proxy.
+
+## Tyre thermal behaviour and coast-down (0.1.21)
+
+Local evidence: `~/rerbr-dev/tyre-energy-0.1.21/` (base `11519ee55`). No physics constant changed; the wet-cooling
+lab protocol and the vehicle coast rows' fit changed (below).
+
+- Energy audit at the scorecard limit point (7°, 21.7 m/s, 4 kN, Physical catalogue front tyre): slip power
+  12.9 kW (Fy 4.97 kN × 2.64 m/s, matches the budget's slip_long+lat rate), kept deformation 3.0 kW (0.544 × the
+  5.4 kW elastic cycle, capped by the slip power), surface friction to the tyre 5.0 kW, to the road 4.9 kW, rolling
+  0.8 kW. Total to the tyre 61 % of slip power, inside West & Limebeer's fitted tread share 0.49-0.68; nothing is
+  applied twice (deformation heat is capped at the slip power and the surface path takes the remainder's half;
+  rolling resistance enters once, as the moment's power). Bulk 112 °C after 600 s (skin 56 °C, carcass 95 °C, grip
+  0.934, still rising ~0.7 K/min): past RA7's 50-90 °C window, at RA5's 70-110 °C top. That duty (1.2 g continuous
+  for 10 min) is not stage duty and has no measured rally equilibrium; kept.
+- Stage duty (Physical autopilot): RSF 504 tarmac tread 62-75 °C, grip 1.000; wet 53-75 °C, grip 1.000 (RA7
+  50-90 °C). RSF 345 gravel soft: Fiesta tread 60-82 °C (fronts above the 20-60 °C soft window late in the stage,
+  grip mean 0.977), Lancer Evo II 58-89 °C (mean 0.974). The grip curve's slopes (−0.5 %/K cold, −0.3 %/K hot, floor
+  0.6) stay: cold from Sensors 2022's passenger tyre, hot from West & Limebeer's F1 fit, both inside the makers'
+  window evidence. Unverified: the road conduction on soil (the asphalt 12 kW/m²K; skin pinned ~37 °C on gravel),
+  the rolling power's tread/carcass split by capacity, and the preheated start through liaisons.
+- Wet cooling at 80 km/h: at equilibrium (1800 s) Physical reads 6.0 K dry-over-wet (band 5-8 K, Ejsmont's
+  measured 6-7 K on passenger tyres); at the old 600 s protocol it read 8.3 K because the wet tyre was still
+  cooling faster from the preheated start. Both lab rigs now run 1800 s; the row's conditions updated. NGP and
+  Experimental read low at both durations (their wet term is road conduction only, no wet convection): left for
+  the lead, as `thermal.rs` is Experimental's path.
+- Coast-down decomposition (Fiesta Rally2, pad, declutched from 100 km/h; free fit a + b v²):
+
+  | Surface | | NGP | Experimental | Physical |
+  |---|---|---|---|---|
+  | Tarmac a/g (crr_free) | | 0.00885 | 0.00889 | 0.00944 |
+  | Tarmac b (1/m) | | 0.289e-3 | 0.539e-3 | 0.540e-3 |
+  | Gravel a/g | | 0.0197 | 0.0198 | 0.0176 |
+  | Gravel b (1/m) | | 0.302e-3 | 0.545e-3 | 0.540e-3 |
+
+  Physical's a is its tyre coefficient (0.0095 tarmac with the speed term in b, 0.018 gravel); its b is the wings
+  CdA the telemetry fit gave Experimental and Physical (pack drag 0.29-0.30e-3). Holding pack drag charged that
+  aero to the tyre (tarmac 0.0172, gravel 0.0249): the vehicle coast rows now score the free fit against the same
+  bands (tarmac 0.007-0.0135, gravel 0.015-0.025; both in band for all three profiles). Per-speed bins (30-100 km/h)
+  leave at most 0.0002 g unexplained on Physical; declutched there is no driveline term (capacity 0), no brake
+  drag (impulse 0) and no bearing term exists. Real declutched bearing/gearbox residual (road-car coast minus
+  tyre, ~0.001-0.003 Crr) is not modelled and not added without rally-car evidence. In-gear WRC lifts read
+  0.06-0.12 g at 60-100 km/h with engine braking; our declutched total is 0.047 g at 94 km/h on tarmac.
+
+## Gravel heating and temperature grip (0.1.21 follow-up)
+
+Local evidence: `~/rerbr-dev/tyre-energy-0.1.21/gravel-heat/`. The loose force laws in `loose.rs` are untouched;
+the temperature factor and the heat inputs are applied in `wheel.rs`/`tread.rs` (Physical only — Experimental's
+hook already freezes its thermal model on soil, "much of the power goes into the soil").
+
+- Before: RSF 345 soft fronts ended at grip factor 0.937 (Fiesta, tread 81 °C) and 0.913 (Lancer, 89 °C), the
+  factor scaling the whole loose force including soil shear and berm, although the shear plane on a full gravel
+  share is in the soil (Janosi τmax = c+σtanφ, Wong ch. 2: no rubber-temperature dependence) and `gravel_drag`
+  already applied unscaled. Pad ramp (pad-gravel, plain pairing) fresh against 300 s dutied (tread 93-97 °C):
+  Fiesta peak g 0.864 → 0.820, Lancer 0.854 → 0.800.
+- Heat before: of ~1.8 kW slip power per tyre on RSF 345, 61 % reached the tyre (kept deformation ~450 W, surface
+  friction ~660 W, rolling ~750 W at the gravel coefficient, whose soil-compaction share is soil work:
+  the hard coefficient 0.0095 over the gravel 0.018 leaves ~53 % hysteresis, Wong's compaction resistance).
+- After: surface friction return and rolling power scale by the rubber/hysteresis shares in `wheel.rs`
+  (`tread::Input::surface_share`); budgets on RSF 345: surface friction 662→3 W, rolling 757→397 W (Fiesta),
+  fronts end 71 °C (Lancer 78 °C), reported grip factor 0.968/0.947 but force temperature-independent at full
+  share. Ramp fresh = dutied = deep-dutied (30 mm): Fiesta 0.908 g, Lancer 0.890 g (NGP 0.914/0.884), both pass
+  their closeness tolerance; fresh also rose because the ramp itself heated the soft tread past its 60 °C window
+  top in-ramp before. Regression tests: `wheel::tests::on_soil_the_surface_and_soil_rolling_heat_stay_in_the_soil`,
+  `a_hot_tyre_keeps_its_gravel_force_and_loses_tarmac_force`, `tread::tests::the_soil_takes_the_surface_friction_...`.
+- Unverified: the kept deformation share on soil (blocks still flex under the transmitted force; no measured
+  partition), the road conduction on soil (kept at the asphalt value), and the rubber share at partial class
+  blends (taken as 1−gravel−snow shares, the force law's own blend).
+- Windows and reference (checked against the makers' sheets): Pirelli's Scorpion K table is under its "Tread
+  temperatures" heading — "temperatures measured on the tread", average of inner/centre/outer probe points — so
+  K6 20-60 °C and K4 50-100 °C are tread-probe windows, not ambient guidance, and the catalogue's soft/hard windows
+  stand. Michelin's gravel guidance (LTX Force / Latitude Cross, `michelin-pressure-2024`) publishes pressures and
+  a shoulder-spread limit (<20 °C after a run), no tread window; compound codes are hardness grades. The types'
+  references (soft 60, hard 75 °C, grip factor 1 there) and slopes (−0.5 %/K cold, −0.3 %/K hot) are unchanged:
+  with the factor confined to the rubber share they now move only the rubber-limited part, and the hot slope's
+  remaining role on gravel is at partial shares and on hard-packed sections.
+- The soft type's dry design-wetness factor (−2.4 % at wetness 0: design 0.6, slope −0.04/unit, user decision
+  2026-12-16) is grade G in magnitude — direction sourced (Toyota Mexico 2017: soft chosen for forecast rain,
+  "too soft" dry; general guidance soft for cold/wet/loamy, hard for hot/dry/abrasive), no source gives a
+  magnitude (`data/tyres/SOURCES.md`). It does not contradict the window evidence: it is a wetness-centred
+  compound offset, separate from temperature. Kept as decided; it is part of why the hard type reads higher on
+  the dry pad ramp (0.906/0.920 in the gravel-grip study) even with temperature out of it.
+## Trail braking on gravel, chassis side (0.1.21)
+
+Enriched `trail.csv` (per-wheel load/slip/forces, steer angles, yaw-moment split) and variant
+schedules in `rerbr-car-tests` (`trail-hb/-cl/-ds/-st/-bt/-btst/-x`, `pedal-sweep`); GC8 proxy and
+Lancer, pad-gravel material 17 unless stated, 720 Hz, catalogue tyres, realistic engine. Local
+traces, probe patch and summaries at `~/rerbr-dev/trail-braking-0.1.21/` (base `11519ee55`).
+
+- Paper facts (direct measurement, text and Fig. 3): Group A 2004 Impreza WRX STI (ProDrive) on track
+  gravel stated µ 0.5-0.6, 80-90 deg cone corner; brake pressure peaks ~0.95 at 1.9 s, steer peaks
+  0.82 at 3.4 s, throttle only from ~3.6 s, no handbrake channel and no throttle/brake overlap.
+  Both normalized scales (pressure full scale, steering-wheel ratio) are unstated (unverified).
+- Baseline confirms 0.1.20: centre trial (0.75/0.75) peak rear slip Physical/NGP/Experimental
+  8.0/8.7/9.8 deg (GC8), 7.2/7.7/9.0 (Evo II); grid maxima 10.8/11.0/14.8 (GC8). Approach gear 3.
+- Yaw budget at 3.5 s, GC8 centre, Physical (N·m about the CG, means/instant): front lateral +7592,
+  front longitudinal -908, rear lateral -5416, rear longitudinal -551, aligning -20, net +697.
+  Rear load 5.1 kN of 14.0 (inside rear 718 N); outside rear Fy/load 0.77 at slip -0.13 rad, fronts
+  saturated (0.81 outside, 0.97 inside). Net is small against the ±6-8 kNm terms: rotation is
+  quasi-steady, so sideslip stops growing where the rear restoring moment catches the front's.
+- A steering loop tracking the paper's sideslip saturates at full lock (28.6 deg road) and still
+  peaks at 9.9 deg Physical (11.6 with speed tracking), 12.1 Experimental: steering authority is
+  not the binding constraint; the saturated fronts and the rear force still rising with slip
+  angle on loose gravel are (diagnostic comparison). Speed tracking alone peaks at 9.8 with apex
+  33.5 km/h against the paper's 23: the open-loop path/scrub deficit is not recovered by braking.
+- The car can rotate to the paper's slip with a rear lock: handbrake pulse 3.2-4.0 s gives peak
+  44.2 deg Physical, 33.4 Experimental, 24.5 NGP (centre). Extended scales (brake x1.5-2, steer
+  x1.25-1.5) give Physical 20-32 deg with locks and apex speeds of 4-18 km/h; NGP caps at 7.7 deg.
+- Engine braking mildly stabilizes: clutch down through the brake phase raises Physical centre
+  peak 8.0 -> 10.3 deg; one downshift to gear 2 lowers it to 7.2 (speed falls). NGP and
+  Experimental ignore the clutch input on this path (identical traces).
+- One-factor spec probes (Physical, GC8 centre peak, base 8.0 deg; probe patch in the local
+  folder): centre diff open 4.6 (the viscous centre under braking is worth +3.4 deg; locked 8.4,
+  double coefficient 8.2, so stock is near saturation), brake bias rear/front 8.8/7.1, CG height
+  +50/-50 mm 8.2/7.5, yaw inertia x0.7/x1.3 9.4/6.9, front bar halved and rear bar doubled no
+  change, rear coast lock 0/1 no change. Evo II centre open 4.7 against 7.2 stock. No probe
+  reaches half the paper's slip; the largest chassis lever is the centre coupling the packs
+  already specify.
+- Tyre/depth sensitivities (diagnostic; the laws are the gravel worker's): pack-calibrated brush
+  in Physical gives 8.2 against catalogue 8.0; depth 9/17.5/30 mm gives 8.0/9.8/11.3 deg. NGP's
+  chassis on the same brush (the `brush` pairing) reaches the Experimental grid maximum 14.8 deg
+  (8.8 at centre), so Experimental's edge over Physical is the NGP chassis on the brush at the
+  low-brake/high-steer corner, not the engine model. The
+  pad's saturated lateral level at 3.5 s is Fy/N 0.82 overall against the paper's stated
+  µ 0.5-0.6: the replay surface is not the paper's track gravel (derived measurement).
+- Group A brakes (homologation/manufacturer): GC8 VO calipers 38.1/41.3 mm front, 31.8/31.8 rear
+  (FIA A-5480 extensions), gravel discs 304/304 mm (555 spec compilation); Alcon's WRC gravel
+  pair has the same piston-area ratio 1.56 as both packs. Pack gravel setups give front torque
+  share 68.6% (GC8, 49.5/35.3 bar) and 73.8% (Evo II, 56.1/20.7 bar) against ~61% at equal
+  pressures: the rear pressure cut is the bias practice, inside the adjustable-bias range.
+  Keep the pack values (bias probe effect is under a degree).
+- WRC Finland 2021 gravel telemetry (derived measurement, GPS/accelerometer estimator): in
+  2 s windows braking at 0.3-0.5 g path deceleration, sideslip p50 is 12 deg and p90 33 deg
+  (0.5-0.7 g bands similar). Real cars' median braking sideslip exceeds every model's peak
+  here; the paper's 42 deg is the tail of a real distribution, not an outlier artefact.
+- Evo II pedal sweep on gravel (90 km/h, held 22% left steer, gravel variant): course change
+  1.1-1.9 s falls gently to 0.6 pedal (Physical 12.0 deg) then collapses (7.9 at 0.8, 1.5 at
+  1.0) as the inside wheels lock from ~0.75 pedal; NGP still makes 8.8 deg at full pedal (its
+  outside front never locks). With the tarmac variant's torques (2581/549 against gravel's
+  1438/510 N·m) the same pedal locks far earlier: the owner's hard turn-in is the 84% mean
+  pedal plus the tarmac-variant torques on gravel, with Physical's cliff steepest (its locked
+  front keeps ~no side force; that law is the gravel worker's). At matched ~0.4 g deceleration
+  (pedal ~0.2-0.35 here) all three turn alike, which reconciles the pad brake-turn rows.
+- Verdict: keep the chassis and driveline as they are. No probed chassis factor is wrong by
+  enough to matter (centre coupling is worth most and already applies); the paper gap sits in
+  the surface/tyre equilibrium and the unknown normalized input scales. Bump/roll steer was
+  not probed (geometry-derived, no setup field moves it alone); relaxation shows no lag in
+  the traces (front slip tracks steer minus sideslip within ~0.1 s).
+
+## Gravel lateral grip and turn-in (0.1.21)
+
+Flat pads, 720 Hz, 80 km/h steering ramp, catalogue tyres unless stated; local data and probe patches in
+`~/rerbr-dev/gravel-grip-0.1.21/` (base `11519ee55`). One-factor swaps on the same chassis keep everything else.
+
+- Tyre shape at the pea-stone point (25 mm, 6.7 kN, 1.5 m/s): Physical's ratios 0.298/0.508/0.760/0.886 at
+  2.5/5/10/15° are the shear law at its load-scaled displacement, scale 1.115 over Experimental's fixed scale
+  (analytic to 0.001), not a level, pressure, size or relaxation effect (each swapped alone: nil). The scale
+  puts the small-slip slope on Fz^0.6; measured on loose limestone it is about 0.65 (Krueger 2007 Fig 3.32,
+  fig ±0.5, derived band 0.47-0.81: scorecard `gravel-calpha-load-exponent`, Physical 0.659, Experimental
+  0.878). Coutermarsh & Shoop's curve is an AT road tyre at 1-1.5 m/s and is Experimental's fit point; no
+  rally-tyre gravel lateral curve at stage speed is open (Croft-White's WRC saturation 9-22° is the only
+  stage-speed bound, both models inside). Keep the scaling; the regression test in `loose.rs` pins both paths.
+- The deep-gravel `alpha90` at 4 kN (Physical 17.75° against Experimental 14.25° at 25 mm) is the wheel rig's
+  peak, inflated by gravel displacement at 40° (+6% of level at 15 m/s, 25 mm); the shear shape itself is at
+  the anchors (scale 1.0 at fz0 = 4 kN).
+- Whole car, Lancer Evo II on 9 mm: peak 0.854 Physical / 0.884 NGP / 0.916 Experimental. On the Physical
+  chassis: thermal grip off 0.890, hard gravel type 0.906, pack-calibrated tyres 0.891, Experimental's fixed
+  shear scaling 0.855, no gravel displacement 0.841. The sustained ramp's tread heating past the soft type's
+  60 °C window (about 74 °C implied at the peak, -4% grip) and the soft-on-dry design-wetness factor are the
+  deficit; levels, shear scaling and load sensitivity are not (at the peak the front is at 14-15° slip, the
+  rear at 7°, outer-front mu 0.78 against a thermal-reduced level of about 0.82). Fiesta Rally2: 0.864
+  baseline, thermal off 0.908, hard 0.920, no displacement 0.852.
+- Across cars the 9 mm gap to NGP is -0.006 (i20 WRC) to -0.056 (C2), the 911 above NGP by 0.020; at 30 mm it
+  is -0.053 to -0.121 on every car, wet 9 mm -0.012 to -0.065. NGP's peak rises with depth (its soil force),
+  Experimental's falls (Lancer 0.916 at 9 mm, 0.853 at 30 mm); on the Physical chassis at 30 mm legacy shear
+  adds 0.0005 g and thermal-off 0.016 g, so the depth fall is the level/shape depth laws, as designed.
+- Fresh against sustained: the scorecard bench (fresh tyre, 2 s a point) gives Physical the highest gravel
+  peak mu_y (0.964 at 4 kN, displacement included); the ramp's minutes of slip heat the tread and fade it, as
+  above. Wear carries no grip term (existing decision); no wear measurement on gravel supports adding one.
+- Combined slip, soft tyre at 6°, 4 kN, 20 m/s, 9 mm dry: path-normal turning retained 70/39/24/11% at
+  10/20/30/50% brake slip and about 0 at lock, Experimental within 0.02 at every point, NGP 85/63/44/28%.
+  At Janosi's point (braking force 57% of the free-rolling side force, El-Razaz Fig 6.40, fig ±0.07) retention
+  is 0.85 Physical / 0.84 Experimental against about 0.86 measured on soft soil: moderate-slip shape agrees.
+  At lock the force lies along the sliding velocity, so the path-normal part is near zero in every model and
+  in Coutermarsh & Shoop's locked curves (wheel-frame locked/free 0.43 Physical inside their 0.42-0.70): a
+  locked gravel wheel ploughing straight is realistic, and the soft type's lower longitudinal level (plateau
+  0.79 of load before its berm) is what forces it there sooner than the hard type's.
+
+## Three-model scorecard (0.1.21)
+
+- Physical 0.1.21 keeps soil-sheared power and soil strength out of the tread's heat and temperature grip
+  ([thermal audit](tyre-catalogue.md)); no other physics change. Report at `~/rerbr-dev/realism-0.1.21/`
+  (revision `eb23292c1`), with the before/after ramps in `ramps/` (before `b8977c7bc`).
+- 720 Hz pad ramp and stops, before → after. Gravel peak g Lancer Evo II 0.854 → 0.890 (NGP 0.884, Experimental
+  0.916), Fiesta Rally2 0.864 → 0.908 (0.914 / 0.878). Gravel full-pedal stop from 100 km/h 48.03 → 47.93 m and
+  45.61 → 45.54 m. Snow and tarmac peak g and stopping distances identical to the last printed digit on both cars.
+- Selected tyre measurements stay at 13/19 for Physical (NGP 2, Experimental 16). Coast rows on the free fit:
+  tarmac 0.0094 / 0.0088 / 0.0089 and gravel 0.0176 / 0.0197 / 0.0198 for Physical / NGP / Experimental, all in band.
+- Trail replay unchanged (GC8 centre 7.98° against 7.99°). Open: the heat split between rubber and gravel has no
+  direct measurement, the rubber share follows the surface class and not the layer's depth, and the paper's
+  control scales stay unknown.

@@ -1247,9 +1247,13 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
             for s in &m.trail {
                 let c = s.control;
                 let beta = s.rear_deg.map(|v| v.to_string()).unwrap_or_default();
+                let cg = s.cg_deg.map(|v| v.to_string()).unwrap_or_default();
+                let arr = |v: &[f32; 4]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(",");
+                let mom = s.yaw_mom.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(",");
+                let lw = s.locked_wheel.iter().map(|x| u8::from(*x).to_string()).collect::<Vec<_>>().join(",");
                 let _ = writeln!(
                     trails,
-                    "{},\"{name}\",{model},{},{},{},{},{},{},{},{beta},{},{}",
+                    "{},\"{name}\",{model},{},{},{},{},{},{},{},{beta},{},{},{cg},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{mom},{lw}",
                     pairings[*pi].label,
                     s.brake_scale,
                     s.steer_scale,
@@ -1259,7 +1263,22 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
                     c.throttle,
                     s.speed_kmh,
                     s.yaw_deg_s,
-                    s.locked
+                    s.locked,
+                    s.gear,
+                    s.engine,
+                    s.pos[0],
+                    s.pos[1],
+                    c.handbrake,
+                    c.clutch,
+                    arr(&s.load),
+                    arr(&s.fx),
+                    arr(&s.fy),
+                    arr(&s.align),
+                    arr(&s.rim),
+                    arr(&s.vfwd),
+                    arr(&s.sx),
+                    arr(&s.sy),
+                    arr(&s.steer_deg),
                 );
             }
             if let Some(r) = &m.ramp {
@@ -1381,10 +1400,9 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
         place: "NgpCar::place unimplemented (no placement path from Playback places the car at a pose; runs restart from the boot snapshot at the pad start, bit-exact). The noise floor's start-pose perturbation (+/-5 mm, +/-0.05 deg) is therefore omitted; steering only.".into(),
     };
     let _ = &mut report;
-    if want.contains("trail") {
+    if want.contains("trail") || !trails.is_empty() {
         let path = out_dir.join("trail.csv");
-        let header =
-            "pairing,car,model,brake_scale,steer_scale,t,steer_right,brake,throttle,kmh,rear_deg,yaw_deg_s,locked\n";
+        let header = "pairing,car,model,brake_scale,steer_scale,t,steer_right,brake,throttle,kmh,rear_deg,yaw_deg_s,locked,cg_deg,gear,engine,x,y,handbrake,clutch,load0,load1,load2,load3,fx0,fx1,fx2,fx3,fy0,fy1,fy2,fy3,align0,align1,align2,align3,rim0,rim1,rim2,rim3,vfwd0,vfwd1,vfwd2,vfwd3,sx0,sx1,sx2,sx3,sy0,sy1,sy2,sy3,steerdeg0,steerdeg1,steerdeg2,steerdeg3,yawmom_f_lat,yawmom_f_lon,yawmom_r_lat,yawmom_r_lon,yawmom_align,lock0,lock1,lock2,lock3\n";
         std::fs::write(&path, format!("{header}{trails}")).map_err(|e| format!("{}: {e}", path.display()))?;
     }
     if !ramps.is_empty() {
@@ -1485,6 +1503,49 @@ fn bench_stage_world(runner: &Runner, start: [f32; 3]) -> (f64, Option<GroundHit
     (us, hit)
 }
 
+/// The trail replay's one-factor variants (`trail-hb` handbrake apex pulse, `trail-cl` clutch down,
+/// `trail-ds` downshift for engine braking, `trail-st` speed tracking, `trail-x` extended scales),
+/// each at the paper scales 0.75/0.75 and 1/1 unless the token carries its own grid.
+fn trail_variants(want: &HashSet<String>) -> Vec<trail::Variant> {
+    let mut out = Vec::new();
+    let pair = |out: &mut Vec<trail::Variant>, v: trail::Variant| {
+        for (b, s) in [(0.75, 0.75), (1., 1.)] {
+            out.push(trail::Variant { brake_scale: b, steer_scale: s, ..v });
+        }
+    };
+    if want.contains("trail-hb") {
+        pair(&mut out, trail::Variant { handbrake: Some((3.2, 4.0, 1.)), ..Default::default() });
+    }
+    if want.contains("trail-cl") {
+        pair(&mut out, trail::Variant { clutch_down: true, ..Default::default() });
+    }
+    if want.contains("trail-ds") {
+        pair(&mut out, trail::Variant { downshift: true, ..Default::default() });
+    }
+    if want.contains("trail-st") {
+        pair(&mut out, trail::Variant { speed_track: true, ..Default::default() });
+    }
+    if want.contains("trail-bt") {
+        pair(&mut out, trail::Variant { beta_track: true, ..Default::default() });
+    }
+    if want.contains("trail-btst") {
+        pair(&mut out, trail::Variant { beta_track: true, speed_track: true, ..Default::default() });
+    }
+    if want.contains("trail-x") {
+        for b in [1.25, 1.5, 2.] {
+            for s in [1., 1.25, 1.5] {
+                out.push(trail::Variant { brake_scale: b, steer_scale: s, ..Default::default() });
+            }
+        }
+    }
+    out
+}
+
+/// The held-pedal sweep's pedals (`pedal-sweep`): 0 to full in tenths at a fixed left steer.
+fn pedal_sweep() -> Vec<f32> {
+    (0..=10).map(|i| i as f32 * 0.1).collect()
+}
+
 /// NGP's runs with the runner's aids (rest, pace, the handling set); braking/coast belong to the
 /// clutch-off boot (or here when the runner's aids already have clutch help off and `with_brakes`).
 #[allow(clippy::too_many_arguments)]
@@ -1504,6 +1565,18 @@ fn run_ngp_set(
         for (b, s) in trail::scales() {
             ngp.reset(snapshot);
             m.trail.extend(trail::run(ngp, world, dt, b, s));
+        }
+    }
+    if nominal {
+        for v in trail_variants(want) {
+            ngp.reset(snapshot);
+            m.trail.extend(trail::run_variant(ngp, world, dt, v));
+        }
+        if want.contains("pedal-sweep") {
+            for p in pedal_sweep() {
+                ngp.reset(snapshot);
+                m.trail.extend(trail::run_fixed(ngp, world, dt, 90., p, 0.22));
+            }
         }
     }
     // Rest.
@@ -1714,6 +1787,18 @@ fn run_physical_set(
         for (b, s) in trail::scales() {
             if let Some((mut car, mut world)) = fresh("trail") {
                 m.trail.extend(trail::run(&mut car, &mut world, dt, b, s));
+            }
+        }
+    }
+    for v in trail_variants(want) {
+        if let Some((mut car, mut world)) = fresh("trail-variant") {
+            m.trail.extend(trail::run_variant(&mut car, &mut world, dt, v));
+        }
+    }
+    if want.contains("pedal-sweep") {
+        for p in pedal_sweep() {
+            if let Some((mut car, mut world)) = fresh("pedal-sweep") {
+                m.trail.extend(trail::run_fixed(&mut car, &mut world, dt, 90., p, 0.22));
             }
         }
     }
