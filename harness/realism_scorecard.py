@@ -44,8 +44,9 @@ def launch(work, jobs):
 def tyre_evidence(row):
     # Opt in by protocol. "fig" alone also occurs on simulated curves and inferred bands.
     key = row["id"]
-    if key.startswith(("tarmac-brake-in-turn-", "tarmac-slide-direction-", "tarmac-trl-locked-over-peak-")) or key in {
-        "tarmac-relaxation-length", "gravel-lat-end-over-max",
+    if key.startswith(("tarmac-brake-in-turn-", "tarmac-slide-direction-", "tarmac-trl-locked-over-peak-",
+                       "tarmac-trl-wet-locked-over-peak-")) or key in {
+        "tarmac-relaxation-length", "gravel-lat-end-over-max", "tarmac-mu-y10.5-over-peak",
     }:
         return "measurement"
     if key.startswith("tarmac-mz-"):
@@ -97,13 +98,15 @@ def collect(work):
     pending = []
     for r in tyre.load_targets():
         if r["how"].startswith(BENCH):
-            values = checked_values(t, r)
-            rows.append(dict(r, area="tyre", evidence=tyre_evidence(r), values=values))
+            rows.append(dict(r, area="tyre", evidence=tyre_evidence(r), values=checked_values(t, r)))
         elif r["low"] or r["high"]:
             pending.append(dict(r, reason="stage protocol" if r["how"] != "none" else "no matching bench"))
     for r in engine.load_targets():
         values = {p: checked_values(snapshot, r) for p, snapshot in e.items()}
         if r["how"].split(":")[0] in engine.SAMPLES:
+            present = any(math.isfinite(x) for x in values.values() if x is not None)
+            if present and values["experimental"] != values["physical"]:
+                raise ValueError(f"{r['id']}: shared bench disagrees across runs")
             rows.append(dict(r, area="shared", evidence="bench", values={"shared": values["physical"]}))
         else:
             rows.append(dict(r, area="engine", evidence="model" if "simulation" in r["precision"] else "proxy",
@@ -112,8 +115,8 @@ def collect(work):
         raw = t["raw"][profile]
         errors = {name: sample["error"] for name, sample in raw["tyre"].items()
                   if "error" in sample and not (profile == "physical" and "--tread" in tyre.TYRE_SURFACES[name][1])}
-        if raw["thermal"] and "error" in raw["thermal"]:
-            errors["thermal"] = raw["thermal"]["error"]
+        if not raw["thermal"] or "error" in raw["thermal"]:
+            errors["thermal"] = (raw["thermal"] or {}).get("error", "no thermal readings")
         if errors:
             raise ValueError(f"{profile} probe failure: {errors}")
     return {"commits": {"tyre": t["commit"], "vehicle": v["commit"],
@@ -143,7 +146,7 @@ def table(rows, shared=False):
         band = engine.band_text(r["low"], r["high"])
         label = r["evidence"]
         if (r["low"] is None) != (r["high"] is None):
-            label += " bound"
+            label = "bound" if label == "bound" else label + " bound"
         reference = (band + " " if band != ".." else "") + r["unit"]
         if r["area"] == "vehicle":
             reference += " · " + r["conditions"]
@@ -155,7 +158,12 @@ def table(rows, shared=False):
 def markdown(data):
     rows = data["rows"]
     matched = [r for r in rows if r["comparable"]]
+    surfaces = sorted({r["surface"] for r in matched})
+    coverage = ", ".join(f"{sum(r['surface'] == s for r in matched)} {s}" for s in surfaces)
+    hits = ", ".join(f"{p} {sum(r['status'][p] == 'inside' for r in matched)}/{len(matched)}" for p in PROFILES)
     lines = ["# Physical realism review", "",
+             f"The selected tyre measurements cover {coverage}. In range by profile — {hits}." if matched
+             else "No complete three-way tyre measurements.", "",
              "The comparisons use published ranges. A ↓ or ↑ marks a value below or above the range. "
              "A dash means unavailable. The JSON includes sources, precision, conditions and every control trial.",
              "", "## Where the tyre measurements separate the models", "",
@@ -168,6 +176,12 @@ def markdown(data):
         subset = [r for r in matched if (r["status"]["ngp"] == "inside") == a and
                   (r["status"]["physical"] == "inside") == b]
         lines.extend(["### " + title, "", table(subset) if subset else "No qualifying rows.", ""])
+    leads = [r for r in rows if r["area"] == "tyre" and not r["comparable"]
+             and r["status"].get("ngp") == "inside" and r["status"].get("physical") in ("low", "high")]
+    if leads:
+        lines += ["### Other leads where NGP falls inside the reference and Physical falls outside", "",
+                  "These comparisons have weaker evidence or different protocols. Use them to choose follow-up tests.",
+                  "", table(leads), ""]
     lines += ["## Whole cars", "",
               "Each paired cell shows Physical against NGP first and against Experimental second. "
               "The rig matches turn braking separately for each pair. The steering ramp and the stage estimate "
