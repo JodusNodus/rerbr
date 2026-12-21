@@ -435,13 +435,16 @@ def commit():
 
 
 def score(args):
-    if "physical" in args.physics.split(",") and not os.path.exists(PHYSICAL):
-        sys.exit("build with cargo build --release -p rbr-standalone --example physical_scorecard")
-    for path, build in (() if args.physics == "physical" else ((BIN, "cargo build --release -p rbr-standalone"),
-                        (LAB, "cargo build --release -p rbr-tyre-lab --example scorecard"),
-                        (TRANSIENT, "cargo build --release -p rbr-tyre-lab --example ngp_transient"))):
+    physics = args.physics.split(",")
+    builds = {}
+    if "physical" in physics:
+        builds[PHYSICAL] = "rbr-standalone --example physical_scorecard"
+    if any(p != "physical" for p in physics):
+        builds.update({BIN: "rbr-standalone", LAB: "rbr-tyre-lab --example scorecard",
+                       TRANSIENT: "rbr-tyre-lab --example ngp_transient"})
+    for path, build in builds.items():
         if not os.path.exists(path):
-            sys.exit(f"{path}: build it first ({build})")
+            sys.exit(f"{path}: build it first (cargo build --release -p {build})")
     rows = [r for r in load_targets() if r["how"] != "none"]
     if args.only:
         rows = [r for r in rows if re.search(args.only, r["id"]) or re.search(args.only, r["how"])]
@@ -449,7 +452,6 @@ def score(args):
         rows = [r for r in rows if quick_row(r)]
     if not rows:
         sys.exit("no rows selected")
-    physics = args.physics.split(",")
     for p in physics:
         if p not in TYRE_MODEL:
             sys.exit(f"--physics {p}: one of {', '.join(TYRE_MODEL)}")

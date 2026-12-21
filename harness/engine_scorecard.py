@@ -1,10 +1,12 @@
 """engine_scorecard.py: score the realistic engine model (rbr-engine) against the published targets in
 data/engine-targets.csv.
 
-  python3 -I -B harness/engine_scorecard.py [--only REGEX] [--json OUT]
+  python3 -I -B harness/engine_scorecard.py [--physics experimental|physical] [--only REGEX] [--json OUT]
   python3 -I -B harness/engine_scorecard.py --compare A.json B.json
 
-Every row is measured by the rbr-engine `engine_scorecard` example (built and run here) and printed with its band,
+The installed car uses the pack in Experimental and the resolved driveline in Physical (build the
+`physical_scorecard` release example first). Shared samples use the `engine_scorecard` example.
+Each row is printed with its band,
 PASS or MISS and how far outside the band it lies (bands are inclusive; an empty bound is open). A row with both
 bounds empty is context: measured and printed (CTX), not scored. The `how` keys:
 

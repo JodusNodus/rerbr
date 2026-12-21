@@ -1,0 +1,26 @@
+id,run,metric,conditions,low,high,unit,source,evidence,how
+impreza-decel,impreza-gravel,Mean deceleration,77 to 23 km/h between 1.05 and 4.05 s on the paper clock,0.48,0.54,g,Velenis et al. MED 2007 Fig 3c (gravel-trail-brake ±0.03 g),proxy,trail:decel
+impreza-entry,impreza-gravel,Speed during turn-in,At 3 s. Approximate reading 43 km/h,,,km/h,Velenis et al. MED 2007 Fig 3c,proxy,trail:entry
+impreza-apex,impreza-gravel,Speed at apex,At 4.05 s. Approximate reading 23 km/h,,,km/h,Velenis et al. MED 2007 Fig 3c,proxy,trail:apex
+impreza-slip,impreza-gravel,Peak rear slip,Positive into left bend through 4.05 s. Approximate reading 42 degrees,,,deg,Velenis et al. MED 2007 Fig 3d,proxy,trail:peak
+impreza-recovery,impreza-gravel,Absolute rear slip at exit,At 5 s. Approximately zero in the experiment,,,deg,Velenis et al. MED 2007 Fig 3d,proxy,trail:exit
+impreza-lock,impreza-gravel,Time with a locked wheel,Any grounded wheel below 10% rolling speed above 3 m/s until 4.05 s,,,s,Contact velocities,diagnostic,trail:lock
+lancer-decel,lancer-gravel,Mean deceleration,Same normalized inputs as Impreza,,,g,Control sensitivity,diagnostic,trail:decel
+lancer-slip,lancer-gravel,Peak rear slip,Same normalized inputs as Impreza through 4.05 s,,,deg,Control sensitivity,diagnostic,trail:peak
+lancer-lock,lancer-gravel,Time with a locked wheel,Same schedule and lock definition as Impreza,,,s,Contact velocities,diagnostic,trail:lock
+lancer-g,lancer-gravel,Peak lateral acceleration,80 km/h steering ramp,,,g,Pad,diagnostic,circle:peak_g
+lancer-step,lancer-gravel,Yaw response time,Time to 90% on the step at each car's 0.4 g steer,,,s,Pad,diagnostic,step-low:t90_yaw
+lancer-braking-yaw,lancer-gravel,Change of yaw rate,After 1 s braking in a turn with deceleration matched per pair,,,deg/s,Pad,paired,brake-turn:dr1
+lancer-braking-g,lancer-gravel,Deceleration,First second of the same turn,,,m/s²,Pad,paired,brake-turn:decel1
+fiesta-gravel-g,fiesta-gravel,Peak lateral acceleration,80 km/h steering ramp beside the Finnish Rally2 stage estimate,0.93,1.15,g,tyre-targets gravel-car-lateral-rally2,inference,circle:peak_g
+fiesta-gravel-steer,fiesta-gravel,Steering at 0.4 g,80 km/h steering ramp,,,lock,Pad,diagnostic,circle:steer04
+fiesta-gravel-step,fiesta-gravel,Yaw response time,Time to 90% on the step at each car's 0.4 g steer,,,s,Pad,diagnostic,step-low:t90_yaw
+fiesta-gravel-lift,fiesta-gravel,Change of yaw rate,After 1 s of lift at a common share of peak lateral acceleration,,,deg/s,Pad,paired,lift:dr1
+fiesta-gravel-braking-yaw,fiesta-gravel,Change of yaw rate,After 1 s braking in a turn with deceleration matched per pair,,,deg/s,Pad,paired,brake-turn:dr1
+fiesta-gravel-braking-g,fiesta-gravel,Deceleration,First second of the same turn,,,m/s²,Pad,paired,brake-turn:decel1
+fiesta-gravel-stop,fiesta-gravel,Full pedal deceleration,100 km/h flat pad beside road car stops at 40 to 80 km/h,0.47,,g,tyre-targets gravel-car-locked-decel-80,bound,derived:brake_g
+fiesta-gravel-coast,fiesta-gravel,Rolling resistance,Coast from 100 km/h holding pack drag beside instrumented gravel roads,0.015,0.025,Crr,CRREL TR-10-11 p. 6 and Bosch Automotive Handbook via tyre-targets gravel-car-coast-crr,proxy,coast:crr
+fiesta-tarmac-coast,fiesta-tarmac,Rolling resistance,Coast from 100 km/h holding pack drag beside Swedish road car estimates,0.007,0.0135,Crr,VTI 748A via tyre-targets tarmac-car-coast-crr,inference,coast:crr
+fiesta-tarmac-stop,fiesta-tarmac,Threshold stopping distance,100 km/h flat pad at target slip 0.2 beside road tyre ABS stops,36.3,41.7,m,Ten road tyres in notes/physical-car-validation.md,proxy,brake-threshold:dist
+fiesta-tarmac-brake-ratio,fiesta-tarmac,Full pedal over threshold deceleration,100 km/h flat pad at fixed threshold slip 0.2 beside locked over best,0.58,0.885,ratio,TRL PPR496 and Burckhardt via tyre-targets tarmac-car-locked-over-threshold-100,inference,derived:ratio
+polo-launch,polo-tarmac,Time to 100 km/h,From moving start threshold on pad beside VW claim of about 3.9 s at 1200 kg,,,s,VW 2015 media guide via notes/physical-car-validation.md,claim,accel:t100
