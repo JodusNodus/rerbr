@@ -2240,9 +2240,9 @@ fn the_physical_car_s_force_takes_the_wheel_settings_and_the_road_texture() {
 }
 
 /// `--telemetry-udp` with `--physics physical`: the packets carry our car's own state in NGP's units. A drive off the
-/// start on RSF 504 (the Fiesta Rally2) and a steady left turn, one packet per frame: the speed (km/h) is the driven
+/// start on RSF 504 (the Fiesta Rally2) and a left turn, one packet per frame: the speed (km/h) is the driven
 /// wheels' rim speed, the rpm and the gear the HUD's, the yaw rate the body's in degrees a second, and in the turn the
-/// sway is leftward (negative: NGP's sway is to the right) at the car's own lateral acceleration (speed times yaw rate)
+/// sway is leftward (negative: NGP's sway is to the right) at the car's own lateral acceleration
 /// in g. The wheel blocks are ours: struts with lengths and loads, discs and tyres above freezing in K.
 #[test]
 fn physical_telemetry_packets_carry_the_cars_own_state() {
@@ -2292,7 +2292,7 @@ fn physical_telemetry_packets_carry_the_cars_own_state() {
         let first_gear = QuantizedControl { flags: 0x01, ..go };
         let left = QuantizedControl { throttle: 140, steering: -40, ..QuantizedControl::default() };
         let mut bytes = [0; 1024];
-        let (mut sway, mut lateral, mut peak_speed) = (Vec::new(), Vec::new(), 0.0f32);
+        let (mut sway, mut peak_speed) = (Vec::new(), 0.0f32);
         const STEPS: usize = 4900;
         for k in 0..STEPS {
             let q = match k {
@@ -2321,9 +2321,25 @@ fn physical_telemetry_packets_carry_the_cars_own_state() {
             for at in (60..664).step_by(4).filter(|at| ![44, 56].contains(at)) {
                 assert!(f32::from_bits(u32_at(packet, at)).is_finite(), "step {k}: word at {at}");
             }
+            // Project the world acceleration onto the car's right axis. Speed times
+            // yaw rate alone misses changes in sideslip and impulses on the stage.
+            let right = pose.rotate([-1.0, 0.0, 0.0]);
+            let (acceleration, _) = car.car.body_acceleration();
+            let lateral = right.into_iter().zip(acceleration).map(|(r, a)| r * a).sum::<f32>() / 9.81;
+            assert_eq!(f32_at(packet, 116), lateral, "step {k}: sway in g");
             if k >= STEPS - 720 {
-                sway.push(f32_at(packet, 116));
-                lateral.push(-pose.speed() * yaw_rate / 9.81);
+                sway.push(lateral);
+            }
+            // The strut transmits a signed force. Rebound damping or the bar can pull
+            // an inside wheel up in the turn. Check the actual force on every frame
+            // and require all four struts to support the car before the launch.
+            let struts = car.car.struts();
+            for (w, base) in [152, 280, 408, 536].into_iter().enumerate() {
+                let force = f32_at(packet, base + 16);
+                assert_eq!(force, struts[w].total, "step {k}, wheel {w}: the strut's force");
+                if k == 699 {
+                    assert!(force > 0.0, "wheel {w}: strut force at rest {force}");
+                }
             }
             if k == STEPS - 1 {
                 // The engine heat model's temperatures: the coolant in both coolant words, the oil in the engine's, at a
@@ -2331,10 +2347,9 @@ fn physical_telemetry_packets_carry_the_cars_own_state() {
                 let heat = car.car.engine_heat();
                 assert_eq!([140, 144, 148].map(|at| f32_at(packet, at)), [heat.coolant(), heat.coolant(), heat.oil()]);
                 assert!((350.0..380.0).contains(&heat.coolant()) && (350.0..385.0).contains(&heat.oil()), "{heat:?}");
-                // Our wheel blocks: the strut's length, a load on every wheel, discs and tyres in K.
+                // Our wheel blocks: the strut's length, discs and tyres in K.
                 for (w, base) in [152, 280, 408, 536].into_iter().enumerate() {
                     assert!(f32_at(packet, base) > 0.1, "wheel {w}: the strut's length {}", f32_at(packet, base));
-                    assert!(f32_at(packet, base + 16) > 0.0, "wheel {w}: the strut's force");
                     assert!(f32_at(packet, base + 36) > 250.0, "wheel {w}: the disc's temperature");
                     let built = car.car.tyre_pressures()[w];
                     assert!(built > 100_000.0 && built < 400_000.0, "wheel {w}: the built pressure {built} Pa");
@@ -2344,11 +2359,10 @@ fn physical_telemetry_packets_carry_the_cars_own_state() {
                 }
             }
         }
-        let mean = |v: &[f32]| v.iter().sum::<f32>() / v.len() as f32;
-        let (sway, lateral) = (mean(&sway), mean(&lateral));
-        eprintln!("peak {peak_speed:.0} km/h; in the left turn the sway {sway:.3} g against the car's {lateral:.3} g");
+        let sway = sway.iter().sum::<f32>() / sway.len() as f32;
+        eprintln!("peak {peak_speed:.0} km/h; in the left turn the sway {sway:.3} g");
         assert!(peak_speed > 30.0, "the car did not drive off: {peak_speed} km/h");
-        assert!(lateral < -0.1 && (sway / lateral - 1.0).abs() < 0.3, "sway {sway} g, the car's {lateral} g");
+        assert!(sway < -0.1, "the left turn should give negative sway, got {sway} g");
     })
     .unwrap();
 }
