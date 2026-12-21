@@ -192,7 +192,7 @@ if [[ $course != jumps ]]; then speed=20; fi
 ```
 
 The washboard and smooth gravel runs use identical start and end x coordinates at y=515 and 559.
-At 20 m/s on both runs, NGP car 2 over world x=300–365 m showed 36.2 versus 1.7 mm peak-to-peak
+At 20 m/s on both runs, NGP car 2 over world x=300–365 m showed 36.3 versus 1.7 mm peak-to-peak
 front-left strut travel (`tfl`) and 3.71 versus 0.59 kN standard deviation in wheel load (`fl_fz`).
 The 2 m ribs excite the suspension at about 10 Hz.
 
@@ -207,7 +207,7 @@ The trace can retain the last tyre load in flight, so a positive value alone doe
 Level ground uses 13.33 m tiles to avoid sparse BTB collision regions. `--prepare` checks the exported
 face count against the mesh. The 0.19 mixed course exports 302,763 collision faces. The fullest
 cell uses 62,016 of 65,536 corners. Probes at ±0.75 m found no missing or stacked ground on the
-mixed route. The SVG route buttons remain planning overlays.
+mixed, washboard and smooth routes. The SVG route buttons remain planning overlays.
 Dedicated drill resets are pending.
 
 ## Alternative 05 · [Twin Arc](twin-arc.svg)
