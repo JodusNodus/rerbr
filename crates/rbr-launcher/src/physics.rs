@@ -28,7 +28,7 @@ pub enum PhysicsProfile {
     ExperimentalPathFull,
     NgpPathFull,
     /// ReRBR experimental physics: our physical car (`rerbr-car-physics`) in place of NGP's
-    /// (`notes/physical-car.md` "Live drive"): pack and spec cars only, the player's clutch help and automatic gears;
+    /// (`notes/physical-car.md` "Live drive"): every car (a retail slot car's spec from NGP's archive), the player's clutch help and automatic gears;
     /// times, records, ghosts and replays kept per version.
     Physical,
 }
@@ -38,7 +38,7 @@ const DOCS: &str = "https://github.com/JodusNodus/rerbr/blob/main/";
 const PHYSICS_PAGE: &str = "docs/experimental-physics.md";
 const FFB_PAGE: &str = "docs/force-feedback.md";
 
-const PHYSICAL_HELP: &str = "ReRBR simulates the tyres, suspension, drivetrain and damage of pack and spec cars. \
+const PHYSICAL_HELP: &str = "ReRBR simulates the tyres, suspension, drivetrain and damage of every car. \
                              Times, ghosts, replays and championships are kept separately from NGP.";
 const NGP_HELP: &str = "Original NGP 7.4.778 physics. Requires NGP data for the car.";
 
@@ -88,14 +88,18 @@ impl PhysicsProfile {
     }
 
     /// Why this profile cannot drive `car`, as `rbr-standalone --live` would refuse it (in every mode: quick rally,
-    /// circuit, school and championship): the physical car does not drive a retail slot car, and every other profile
-    /// needs the car's NGP data, which a spec car with no `ngp` namespace has none of.
+    /// circuit, school and championship): every profile but the physical car needs the car's NGP data, which a spec
+    /// car with no `ngp` namespace has none of.
     pub fn refusal(self, car: &Car) -> Option<&'static str> {
-        match self {
-            PhysicsProfile::Physical => matches!(car.physics, crate::catalog::Physics::Archive)
-                .then_some("Experimental (Physical) needs a pack car or spec car. Choose NGP 7 for retail slots."),
-            _ => car.no_ngp.then_some("This car has no NGP data. Choose Experimental (Physical) in Settings."),
-        }
+        (self != PhysicsProfile::Physical && car.no_ngp)
+            .then_some("This car has no NGP data. Choose Experimental (Physical) in Settings.")
+    }
+
+    /// Whether a drive of `car` on it reads NGP's `physics.rbz` (`--ngp-physics`): every profile but the physical car,
+    /// and the physical car on a retail slot car, whose physics folder is in the archive (the catalog offers a slot
+    /// only where the archive has it).
+    pub fn reads_ngp_archive(self, car: &Car) -> bool {
+        self != PhysicsProfile::Physical || matches!(car.physics, crate::catalog::Physics::Archive)
     }
 
     /// `rerbr --physics NAME`'s profile.

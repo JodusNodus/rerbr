@@ -425,7 +425,7 @@ impl SetupPage {
         self.fields = values::fields(self.car.as_ref().map_or(&[][..], |c| &c.ranges));
         self.folders = Folders::of(here, rsf, car);
         self.folders.json = physical;
-        self.phys = physical.then(|| physical::Page::new(car, surface));
+        self.phys = physical.then(|| physical::Page::new(car, archive, surface));
         if matches!(self.compare, Compare::Saved(_)) {
             self.compare = Compare::Default;
         }

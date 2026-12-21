@@ -10,7 +10,7 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
 - **Physics:** the default NGP 7.4.778 profile runs the [Rust step](../crates/rbr-physics/src/step) against recorded
   drives. `crates/rbr-physics/ports.csv` lists the ports. `scripts/physics-burndown.py` measures remaining memory access.
 - **Physical car:** Settings > General > Physics offers NGP 7 by default and [Experimental (Physical)](physical-car.md)
-  for pack and spec cars. `rerbr --physics experimental` runs the NGP-based comparison profile for one session.
+  for every car (retail slots from NGP's archive). `rerbr --physics experimental` runs the NGP-based comparison profile for one session.
 - **Load path:** 1.02 data words are built in (`rbr_formats::exe_data`). NGP reads `physics.rbz` and tables from the
   verified NGP 7.4.778 DLL. `rbr-standalone --boot` requires `--ngp-physics` except with `--physics physical`.
 - **Gameplay loop:** done on the recorded drives (control payload, stage states, timing, time card), plus the

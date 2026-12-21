@@ -260,7 +260,7 @@ fn boot_digest(args: &Args, out: &Path, data: &Data, race: &boot::Race, stage: &
 /// `--live`: serves the viewer's protocol from the boot (`live/`), then writes the rally's files.
 fn live(args: &Args, data: &Data, race: &boot::Race, stage: &StageData) -> ExitCode {
     let r = run_guarded("the live run", || {
-        // Our physical car builds from a spec: a retail slot car is refused before the boot.
+        // Our physical car builds from a spec: a retail slot car's is its physics folder's in NGP's archive.
         let chosen = match args.physics.is_physical() {
             true => {
                 let chosen = physical::race_car(race, args.pack_car.spec.as_deref())?;
