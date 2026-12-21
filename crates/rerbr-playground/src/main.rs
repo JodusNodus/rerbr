@@ -1,4 +1,5 @@
 //! Build the Playground (rerbr) greybox as a self-contained BTB circuit.
+mod banks;
 mod gravel;
 mod landscape;
 mod lanes;
@@ -97,7 +98,9 @@ fn build(folder: &Path, course: lanes::Course) -> Result<(stage::CellStats, usiz
     let mut names = vec![];
     let mut maps = String::new();
     let (mut grass, gravel) = plan.quarry.meshes(&plan.grass, &plan.gravel)?;
-    let [pine, fir, spruce] = landscape::basin(&mut grass);
+    let [mut pine, fir, spruce] = landscape::basin(&mut grass);
+    banks::smooth(&mut grass);
+    let [stone, scrub, leaf, bark, tufts] = banks::plant(&plan.grass, &grass, &mut pine);
     let mut white = lanes::paint();
     let mut posts = lanes::posts(&mut white);
     let [steel, red, ink] = signs::draw(&plan, &mut white, &mut posts);
@@ -110,6 +113,11 @@ fn build(folder: &Path, course: lanes::Course) -> Result<(stage::CellStats, usiz
         ("steel", 0, [139, 145, 147], steel),
         ("red", 0, [215, 37, 29], red),
         ("ink", 0, [24, 24, 21], ink),
+        ("stone", 0, [126, 118, 101], stone),
+        ("scrub", 0, [73, 91, 44], scrub),
+        ("leaf", 0, [110, 125, 53], leaf),
+        ("bark", 0, [90, 71, 54], bark),
+        ("tufts", 0, [150, 152, 74], tufts),
         ("pine", 0, [40, 75, 47], pine),
         ("fir", 0, [54, 87, 56], fir),
         ("spruce", 0, [43, 74, 63], spruce),

@@ -51,6 +51,11 @@ roughly 1–4 cm deep and uneven patches. The mesh samples the wheel paths at 1 
 about 40 cm spacing across them. The same rut profile darkens the packed gravel. The apron,
 skidpads and braking strips stay level.
 
+Grass shading averages the normals of faces sharing a vertex. The quarry uses the Spa track maker’s
+position hash and irregular stones (`bankprops`, `a8e4a2972`). Grass tufts, stones and scrub, and trees
+start at least 1.6, 3 and 13 m respectively from the edge of the road, measured at their centres.
+All are visual only and sit on the generated grass triangles.
+
 The forward lap uses three red chevrons at each of six bends. Paired orange caution boards mark
 the approaches to the suspension obstacles. Both are visual only, generated from the Spa track
 maker’s board designs (`a8e4a2972`, `props::chevron` and `rally::arrow_board`) with no external assets.
