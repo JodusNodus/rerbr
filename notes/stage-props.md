@@ -66,3 +66,29 @@ Space rail and concrete spans at 4 m. The concrete pole is a standalone sign sup
 no wires. The rail, blocks, pole and timber piles have box collision. Tape, temporary
 closures, free-standing signs, pasture wire and stiles are decorative. Keep their footprints
 outside the driving line. Alternate the loose piles with the strapped stack along logging tracks.
+
+## Local mesh reductions
+
+The separate Blender tool uses locally installed third-party models, including full Poly Haven
+scans alongside the indexed `lo` files. Keep the output outside the original ReRBR pack.
+The ten replacements total 6,436 triangles against 52,760 in the old index. The track-maker
+loader measured matching material part counts and bounds within 0.1 mm on each axis.
+The boulder uses the intact scan because the indexed proxy has holes.
+
+Generate in a fresh directory, inspect the previews and copy its `simplified` directory into
+the library once. Run the last two commands again after a rescan. Add `--original` to
+`select_meshes.py` to restore the previous entries, then regenerate the regional selection.
+
+```sh
+library=~/rerbr-tracks/assets
+out=target/local-reductions
+blender -b --factory-startup --python-exit-code 1 -P scripts/stage-props/simplify.py -- "$library" "$out"
+blender -b --factory-startup --python-exit-code 1 -P scripts/stage-props/render.py -- "$out"
+test ! -e "$library/simplified" && cp -R "$out/simplified" "$library/"
+python3 -B scripts/stage-props/select_meshes.py "$library"
+python3 -B scripts/stage-props/curate.py "$library"
+```
+
+The stable model IDs resolve to the selected geometry on the next bake. Existing baked stages
+keep their geometry. Each replacement retains source attribution and licence in `SOURCE.json`
+and a copy of the old entry in `original.json`.

@@ -40,6 +40,10 @@ def install(pack, library):
         dest.parent.mkdir(parents=True, exist_ok=True)
         with dest.open("xb") as f:
             f.write(data)
+    replace_index(index, before, target)
+
+
+def replace_index(index, before, target):
     if target == json.loads(before):
         return
     with tempfile.NamedTemporaryFile(dir=index.parent, delete=False) as f:

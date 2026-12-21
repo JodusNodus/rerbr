@@ -27,7 +27,7 @@ for item in json.loads((root / "props-index.json").read_text())["models"]:
     lo, hi = [Vector([op(c[k] for c in coords) for k in range(3)]) for op in (min, max)]
     cam.location = rot @ ((lo + hi) * 0.5 + Vector((0, 0, 20)))
     cam.data.ortho_scale = max((hi - lo).x, (hi - lo).y * 1.4) * 1.21
-    bpy.ops.mesh.primitive_plane_add(size=200, location=(0, 0, -0.002))
+    bpy.ops.mesh.primitive_plane_add(size=200, location=(0, 0, min(p.z for p in points) - 0.002))
     mat = bpy.data.materials.new("Floor")
     mat.diffuse_color = (0.63, 0.644, 0.62, 1)
     bpy.context.object.data.materials.append(mat)
