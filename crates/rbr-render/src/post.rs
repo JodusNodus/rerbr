@@ -41,6 +41,7 @@ pub(crate) struct Post {
     histogram: wgpu::Buffer,
     /// [`Meter`] for `cs_meter`.
     meter_settings: wgpu::Buffer,
+    pub(crate) road: RoadMeter,
     /// The time of the last frame metered ([`Post::draw`]).
     metered: Option<f32>,
     /// The composite's sharpening strength (0: none).
@@ -60,6 +61,18 @@ pub(crate) struct Post {
     /// The froxel volume's lit froxels the fogged scene's pass marches ([`crate::volumetrics`]).
     volume: [wgpu::TextureView; 2],
 }
+
+/// A small, car-free view shared by the driving cameras. Only the histogram
+/// reads these targets. Fog marching, glare and compositing keep the player's view.
+pub(crate) struct RoadMeter {
+    pub colour: wgpu::TextureView,
+    pub depth: wgpu::TextureView,
+    pub inverse: Option<glam::Mat4>,
+    settings: wgpu::Buffer,
+    groups: [wgpu::BindGroup; 2],
+}
+
+pub(crate) const ROAD_SIZE: (u32, u32) = (METER_GROUPS.0 * 16, METER_GROUPS.1 * 16);
 
 /// What depends on the frame's size: the glare levels and the bind groups that read them.
 struct Targets {
@@ -130,8 +143,8 @@ pub(crate) struct Sunlit {
     pub eye: glam::Vec3,
     /// Stops down under an overcast sky by day ([`cloud_stops`]); it holds where the sunny offset is less.
     pub cloud: f32,
-    /// Share of daylight used to weight exterior samples in the cockpit.
-    pub daylight: f32,
+    /// Sine of the solar elevation for cockpit metering, -1 at night.
+    pub sun_height: f32,
 }
 
 /// What the frame's conditions do to the post pass ([`conditions`]).
@@ -217,7 +230,7 @@ pub(crate) const DAY_PRE_EXPOSURE: f32 = 1.93 * std::f32::consts::PI / 100_000.0
 
 /// The time between frames past which the exposure is set outright rather than eased, seconds.
 const JUMP: f32 = 1.0;
-/// How far from the eye the in-car view's cabin reaches, metres (`cs_meter` meters it apart).
+/// How far from the eye the in-car view's cabin reaches, metres.
 pub(crate) const CABIN_REACH: f32 = 2.0;
 
 /// How far from the eye the in-car view's bonnet and wings end, metres: what lies nearer is the car's own paint, which
@@ -370,7 +383,13 @@ impl Post {
             size,
             &volume,
         );
+        let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
+        let colour = gpu_util::target(device, "road meter", ROAD_SIZE, SCENE_FORMAT, usage);
+        let depth = gpu_util::target(device, "road depth", ROAD_SIZE, crate::renderer::DEPTH_FORMAT, usage);
+        let settings = gpu_util::uniform_buffer(device, "road meter", size_of::<Meter>());
+        let groups = histogram_groups(device, &meter[0], &sampler, [&colour, &depth, clouds], &settings, &histogram);
         Post {
+            road: RoadMeter { colour, depth, inverse: None, settings, groups },
             source_layout,
             composite_layout,
             glare_layout,
@@ -450,7 +469,7 @@ impl Post {
             saturation: conditions.saturation,
             sharpen: self.sharpen,
             headroom: self.headroom,
-            fixed: [self.fixed_ev, car_depth, sunlit.cloud, sunlit.daylight],
+            fixed: [self.fixed_ev, car_depth, sunlit.cloud, sunlit.sun_height],
             inverse: sunlit.inverse.to_cols_array_2d(),
             clouds: sunlit.clouds,
             to_sun: sunlit.to_sun.extend(sunlit.stops).to_array(),
@@ -458,8 +477,15 @@ impl Post {
         };
         queue.write_buffer(&self.meter_settings, 0, bytemuck::bytes_of(&settings));
         let t = &self.targets;
-        // The volume's fog is marched into the scene before anything reads it: the metering, the glare chain and the
-        // composite all see the fogged frame.
+        let histogram = if let Some(inverse) = self.road.inverse {
+            let road = Meter { inverse: inverse.to_cols_array_2d(), cabin_depth: 0.0, ..settings };
+            queue.write_buffer(&self.road.settings, 0, bytemuck::bytes_of(&road));
+            &self.road.groups
+        } else {
+            &t.meter[0]
+        };
+        // Glare, compositing and the screen meter use the fogged frame. The driving
+        // meter samples the stage's own haze in the separate surroundings pass.
         around(encoder, "post: fog march", true);
         gpu_util::full_screen_pass(
             encoder,
@@ -475,7 +501,9 @@ impl Post {
         {
             let mut pass =
                 encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("meter"), ..Default::default() });
-            for ((pipeline, groups), size) in self.meter.iter().zip(&t.meter).zip([METER_GROUPS, (1, 1)]) {
+            for ((pipeline, groups), size) in
+                self.meter.iter().zip([histogram, &t.meter[1]]).zip([METER_GROUPS, (1, 1)])
+            {
                 pass.set_pipeline(pipeline);
                 for (index, group) in groups.iter().enumerate() {
                     pass.set_bind_group(index as u32, group, &[]);
@@ -518,6 +546,45 @@ impl Post {
     }
 }
 
+fn histogram_groups(
+    device: &wgpu::Device,
+    binning: &wgpu::ComputePipeline,
+    sampler: &wgpu::Sampler,
+    [prefog, depth, clouds]: [&wgpu::TextureView; 3],
+    meter_settings: &wgpu::Buffer,
+    histogram: &wgpu::Buffer,
+) -> [wgpu::BindGroup; 2] {
+    let group = |pipeline: &wgpu::ComputePipeline, index, entries: &[wgpu::BindGroupEntry]| {
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("meter"),
+            layout: &pipeline.get_bind_group_layout(index),
+            entries,
+        })
+    };
+    let settings = wgpu::BindGroupEntry { binding: 4, resource: meter_settings.as_entire_binding() };
+    let bins = wgpu::BindGroupEntry { binding: 5, resource: histogram.as_entire_binding() };
+    [
+        group(
+            binning,
+            0,
+            &[
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(prefog) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(sampler) },
+            ],
+        ),
+        group(
+            binning,
+            1,
+            &[
+                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(depth) },
+                settings,
+                bins,
+                wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(clouds) },
+            ],
+        ),
+    ]
+}
+
 /// The frame and the bloom levels for `size`, and their bind groups.
 #[allow(clippy::too_many_arguments)]
 fn targets(
@@ -557,26 +624,7 @@ fn targets(
     let settings = wgpu::BindGroupEntry { binding: 4, resource: meter_settings.as_entire_binding() };
     let bins = wgpu::BindGroupEntry { binding: 5, resource: histogram.as_entire_binding() };
     let meter = [
-        [
-            group(
-                binning,
-                0,
-                &[
-                    wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&prefog) },
-                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(sampler) },
-                ],
-            ),
-            group(
-                binning,
-                1,
-                &[
-                    wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(depth) },
-                    settings.clone(),
-                    bins.clone(),
-                    wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(clouds) },
-                ],
-            ),
-        ],
+        histogram_groups(device, binning, sampler, [&prefog, depth, clouds], meter_settings, histogram),
         [
             group(
                 metering,

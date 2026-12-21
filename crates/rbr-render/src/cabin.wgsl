@@ -301,13 +301,14 @@ fn cabin_irradiance(v: VertexOut, n: vec3<f32>, ndl: f32, shadowed: f32, under_c
     let baked = sky_through * seen_out.rgb * shade.y * v.bounce_sky + sun_through * sun * hue;
     // Compress the daylight range inside the car. Lift indirect light in deep shade, tapering
     // towards open sky. Keep black at zero and the direct sun, headlights and dial emission separate.
-    let indirect = sky_through * window * contact + baked * mix(1.0, contact, CABIN_NEAR_BOUNCE);
+    // Include the loss of window light before the cabin adapts to shade.
+    let indirect = (sky_through * window * contact + baked * mix(1.0, contact, CABIN_NEAR_BOUNCE)) * seen_out.a;
     let weights = vec3<f32>(0.2126, 0.7152, 0.0722);
     let share = dot(indirect, weights) / max(dot(frame.day_sky.rgb, weights), 1e-5);
     let gain = 1.0 + 2.6 / (1.0 + 6.0 * share);
     // Retain a little fill in the footwells, taper it off at the windows.
     let fill = 0.58 + 3.02 / (1.0 + 26.0 * share);
-    var e = indirect * mix(gain, fill, indirect_daylight()) * seen_out.a + sun_through * ndl;
+    var e = indirect * mix(gain, fill, indirect_daylight()) + sun_through * ndl;
     let level = select(frame.dusk.w, 1.0, frame.night.x != 0.0);
     if (level > 0.0) {
         // Only the road ahead gets the cabin's headlight boost. The small red
@@ -521,7 +522,7 @@ fn window_sky(cells: ProbeCells) -> f32 {
         let sky = sky_reflected(dir, 4.5 / 7.0);
         visible += clamp(dot(outside, luma) / max(dot(sky, luma), 1e-4), 0.0, 1.0);
     }
-    return mix(1.0, 0.20 + 0.80 * visible / 8.0, daylight);
+    return mix(1.0, 0.45 + 0.55 * visible / 8.0, daylight);
 }
 
 // `cabin_lights`' texels (`renderer::cabin_lights`), drawn once a view that draws the cabin: the light overhead and the
@@ -529,14 +530,7 @@ fn window_sky(cells: ProbeCells) -> f32 {
 @fragment
 fn fs_cabin_lights(v: CarGroundOut) -> @location(0) vec4<f32> {
     let cells = car_cells();
-    let up = vec3<f32>(0.0, 1.0, 0.0);
-    var overhead = cabin_outside(up, CABIN_LEVELS.x, cells);
-    if (frame.sun_shadow.z != 0.0 && frame.reflection.x != 0.0) {
-        // Normalising by the shaded overhead probe cancels much of the loss of
-        // diffuse light under trees. Keep an open-sky reference in overcast daylight.
-        let open = sky_reflected(up, CABIN_LEVELS.x / 7.0);
-        overhead = mix(overhead, max(overhead, open), 0.85 * indirect_daylight());
-    }
+    let overhead = cabin_outside(vec3<f32>(0.0, 1.0, 0.0), CABIN_LEVELS.x, cells);
     if (v.position.x < 1.0) {
         return vec4<f32>(overhead, 1.0);
     }

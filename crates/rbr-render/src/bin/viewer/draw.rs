@@ -90,6 +90,8 @@ pub fn draw_world(
         Some((car, ride)) => draw_demo(scene, renderer, ride, car),
         None => draw_car(scene, renderer, shown, lead),
     }
+    let driving = scene.orbit.is_none() && demo.map_or(shown.car_view() != CarView::Chase, |(_, ride)| ride);
+    renderer.set_meter_mount(scene.mounts.as_ref().filter(|_| driving).map(|m| m.cockpit.eye));
     span.next("world: ghost and fences");
     if let (Some(ghost), Some(playback)) = (&mut scene.ghost, &scene.playback) {
         ghost.apply(renderer, playback, ghost::hud_time(scene.live.as_ref()), views[centre]);
