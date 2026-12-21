@@ -14,6 +14,8 @@ import belgium
 COLOURS = {
     "cab": (56, 83, 94),
     "straw": (186, 151, 78),
+    "pied_calf": (232, 224, 202),
+    "pied_grazer": (222, 220, 203),
     "pied": (226, 222, 204),
     "pied_red": (224, 218, 191),
     "hide": (39, 35, 32),
@@ -84,12 +86,18 @@ def tile(key):
     if key.startswith("be_"):
         base = "blue" if key == "be_distance" else "ivory"
     rgb = np.broadcast_to(np.array(COLOURS[base], float), (TILE, TILE, 3)).copy()
-    if key in ("pied", "pied_red"):
+    if key.startswith("pied"):
+        # The two horizontal edges meet under the belly. Keep the throat dark.
         patches = (
-            field(6, 7) + 0.33 * field(14, 12) + 0.12 * field(27, 39) + 0.06 * fine
+            field(7, 7) + 0.36 * field(15, 14) + 0.13 * field(36, 38) + 0.055 * fine
         )
-        rgb[patches > -0.22] = COLOURS["hide" if key == "pied" else "chestnut"]
-        n += 0.052 * field(44, 110)
+        patches += (
+            0.38 - 1.65 * (np.abs(y - 128) / 128) ** 5 + np.maximum(x - 178, 0) / 20
+        )
+        rgb[patches > 0] = COLOURS[
+            "chestnut" if key in ("pied_red", "pied_calf") else "hide"
+        ]
+        n += 0.05 * field(44, 110) - 0.22 * (np.abs(y - 128) / 128) ** 3
     if key == "cab":
         n = (
             0.24 * (x / 256 - 0.5)
@@ -216,7 +224,7 @@ class Model:
             key,
         )
 
-    def save(self, path, cutout=None):
+    def save(self, path, cutout=None, *, smooth=False):
         atlas = cutout
         if cutout is None:
             keys = sorted(set(k for _, k, _ in self.faces))
@@ -251,6 +259,16 @@ class Model:
                     / size
                 )
         pos = np.array(pos)
+        if smooth:
+            # Merge the shading normals across UV seams without welding texture coordinates.
+            _, shared = np.unique(pos, axis=0, return_inverse=True)
+            shared = shared.reshape(-1)
+            sums = np.zeros((shared.max() + 1, 3))
+            np.add.at(sums, shared, norm)
+            length = np.linalg.norm(sums, axis=1, keepdims=True)
+            norm = np.where(
+                length[shared] > 1e-8, (sums / np.maximum(length, 1e-8))[shared], norm
+            )
         dims = np.ptp(pos, axis=0)
         pos -= pos.min(axis=0) + dims * [0.5, 0.5, 0]
 

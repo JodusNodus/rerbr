@@ -163,122 +163,155 @@ MODELS = [
 
 
 def cattle(m, grazing=False, brown=False, calf=False):
-    """Body and head profiles run from rump to muzzle. Feet rest on z=0."""
+    """Continuous rump-to-neck loft and a turned, independently pitched head."""
     coat = "pied_red" if brown else "pied"
+    if calf:
+        coat = "pied_calf"
+    elif grazing and not brown:
+        coat = "pied_grazer"
     dark = "chestnut" if brown else "hide"
 
-    def profile(rows, key, n=10):
-        rings = []
-        for x, z, w, h in rows:
-            rings.append(
-                [
-                    (x, w * math.cos(t), z + h * math.sin(t))
-                    for t in np.arange(n) * math.tau / n
-                ]
-            )
+    def profile(rows, key, n, blaze=False):
+        # Clockwise from the belly as seen from the tail. The back is halfway around.
+        angles = np.arange(n) * math.tau / n
+        rings = [
+            [(x, w * math.sin(t), z - h * math.cos(t)) for t in angles]
+            for x, z, w, h in rows
+        ]
         for i in range(len(rings) - 1):
             a, b = rings[i : i + 2]
-            u = i / (len(rings) - 1)
-            v = (i + 1) / (len(rings) - 1)
+            u, v = [(r[0][0] - rows[0][0]) / (rows[-1][0] - rows[0][0]) for r in (a, b)]
             for j in range(n):
                 k = (j + 1) % n
-                m.face(
-                    [a[j], a[k], b[k], b[j]],
-                    key,
-                    [(u, j / n), (u, (j + 1) / n), (v, (j + 1) / n), (v, j / n)],
-                )
-        uv = [
-            (0.5 + 0.45 * math.cos(t), 0.5 + 0.45 * math.sin(t))
-            for t in np.arange(n) * math.tau / n
-        ]
-        m.face(rings[0][::-1], dark, uv[::-1])
-        m.face(rings[-1], dark, uv)
+                pts = [a[j], a[k], b[k], b[j]]
+                if blaze and j in (n // 2 - 1, n // 2) and i > 0:
+                    # Inset a tapered forehead marking flush with the face.
+                    edge, mid = (j, k) if k == n // 2 else (k, j)
+                    widths = [0, 0.24, 0.68, 0.39, 0.27, 0.15]
 
-    profile(
-        [
-            (-1.07, 1.116, 0.176, 0.242),
-            (-0.926, 1.073, 0.316, 0.399),
-            (-0.679, 1.024, 0.355, 0.458),
-            (-0.329, 0.992, 0.363, 0.469),
-            (0.064, 1.013, 0.405, 0.441),
-            (0.395, 1.047, 0.36, 0.435),
-            (0.588, 1.077, 0.283, 0.384),
-            (0.733, 1.15, 0.202, 0.24),
-        ],
-        coat,
-        12,
-    )
+                    def stripe(ring, width, edge=edge, mid=mid):
+                        return (
+                            np.array(ring[mid]) * (1 - width)
+                            + np.array(ring[edge]) * width
+                        )
+
+                    left, right = stripe(a, widths[i]), stripe(b, widths[i + 1])
+                    order = 1 if mid == k else -1
+                    m.face([a[edge], left, right, b[edge]][::order], key)
+                    m.face([left, a[mid], b[mid], right][::order], "ivory")
+                else:
+                    m.face(
+                        pts,
+                        key,
+                        [(u, j / n), (u, (j + 1) / n), (v, (j + 1) / n), (v, j / n)],
+                    )
+        uv = [(0.5 + 0.45 * math.sin(t), 0.5 + 0.45 * math.cos(t)) for t in angles]
+        m.face(rings[0][::-1], key, uv[::-1])
+        m.face(rings[-1], key, uv)
+
+    trunk = [
+        (-1.105, 1.135, 0.098, 0.14),
+        (-1.029, 1.079, 0.268, 0.335),
+        (-0.83, 1.045, 0.361, 0.442),
+        (-0.565, 1.037, 0.349, 0.415),
+        (-0.262, 0.977, 0.376, 0.459),
+        (0.082, 0.974, 0.401, 0.469),
+        (0.355, 1.04, 0.351, 0.444),
+        (0.518, 1.07, 0.31, 0.392),
+    ]
     if grazing:
-        profile(
-            [
-                (0.416, 1.091, 0.262, 0.312),
-                (0.677, 0.948, 0.218, 0.348),
-                (0.884, 0.701, 0.183, 0.327),
-                (1.091, 0.521, 0.152, 0.213),
-            ],
-            dark,
-        )
-        x, z = 1.109, 0.448
+        neck = [
+            (0.673, 0.976, 0.24, 0.34),
+            (0.836, 0.777, 0.197, 0.297),
+            (0.958, 0.612, 0.165, 0.247),
+            (1.074, 0.527, 0.127, 0.158),
+        ]
     else:
-        profile(
-            [
-                (0.483, 1.164, 0.267, 0.265),
-                (0.724, 1.244, 0.202, 0.233),
-                (0.935, 1.313, 0.156, 0.208),
-                (1.104, 1.376, 0.132, 0.173),
-            ],
-            dark,
-        )
-        x, z = 1.063, 1.395
-    # Tapered forehead, jaw, soft nose, white blaze and ear tags.
+        neck = [
+            (0.672, 1.124, 0.225, 0.309),
+            (0.837, 1.236, 0.176, 0.24),
+            (0.985, 1.347, 0.151, 0.193),
+            (1.059, 1.407, 0.121, 0.137),
+        ]
+    profile(trunk + neck, coat, 12)
+    start = len(m.faces)
     profile(
         [
-            (x - 0.125, z, 0.123, 0.155),
-            (x + 0.025, z, 0.18, 0.219),
-            (x + 0.139, z - 0.1, 0.149, 0.202),
-            (x + 0.244, z - 0.238, 0.115, 0.138),
-            (x + 0.274, z - 0.284, 0.081, 0.061),
+            (-0.146, 0.017, 0.101, 0.121),
+            (-0.061, 0.012, 0.159, 0.178),
+            (0.059, 0.004, 0.177, 0.176),
+            (0.182, -0.014, 0.143, 0.133),
+            (0.302, -0.019, 0.103, 0.096),
+            (0.379, -0.015, 0.096, 0.082),
         ],
         dark,
+        12,
+        True,
     )
-    m.tube(
-        (x + 0.225, 0, z - 0.235),
-        (x + 0.342, 0, z - 0.345),
-        0.128,
+    profile(
+        [
+            (0.319, -0.022, 0.092, 0.078),
+            (0.382, -0.018, 0.126, 0.097),
+            (0.448, -0.007, 0.115, 0.076),
+            (0.468, -0.003, 0.082, 0.046),
+        ],
         "muzzle",
         10,
-        r2=0.093,
     )
-    m.beam((x + 0.068, 0, z + 0.184), (x + 0.311, 0, z - 0.206), 0.058, 0.026, "ivory")
     for s in (-1, 1):
         m.tube(
-            (x + 0.102, s * 0.147, z + 0.006),
-            (x + 0.126, s * 0.169, z + 0.008),
-            0.027,
+            (0.084, s * 0.152, 0.043),
+            (0.092, s * 0.179, 0.047),
+            0.03,
             "black",
-            7,
+            8,
+            r2=0.021,
         )
+        m.tube((0.098, s * 0.179, 0.052), (0.099, s * 0.182, 0.052), 0.005, "ivory", 5)
         m.tube(
-            (x - 0.037, s * 0.13, z + 0.096),
-            (x - 0.109, s * 0.323, z + 0.145),
-            0.068,
-            dark,
-            6,
-            r2=0.026,
-        )
-        m.box((x - 0.033, s * 0.267, z + 0.086), (0.016, 0.052, 0.079), "gold")
-        m.tube(
-            (x + 0.359, s * 0.052, z - 0.286),
-            (x + 0.37, s * 0.052, z - 0.291),
-            0.018,
+            (0.439, s * 0.066, 0.019),
+            (0.463, s * 0.069, 0.028),
+            0.023,
             "hide",
-            6,
+            7,
+            r2=0.016,
         )
+        # Ears splay out from the poll with a recessed inner fold and yellow tag.
+        rim = [
+            (-0.044, 0.111, 0.072),
+            (-0.111, 0.222, 0.153),
+            (-0.052, 0.373, 0.096),
+            (-0.034, 0.313, 0.035),
+            (-0.046, 0.208, 0.034),
+        ]
+        rim = [(x, s * y, z + s * 0.025 * (y - 0.12) / 0.25) for x, y, z in rim]
+        for j in range(len(rim)):
+            a, b = rim[j - 1], rim[j]
+            m.face([a, b, (-0.052, s * 0.241, 0.103)][::-s], "muzzle")
+            m.face([a, b, (-0.144, s * 0.241, 0.101)][::s], dark)
+        m.box((-0.033, s * 0.273, 0.021), (0.016, 0.052, 0.082), "gold")
+    pitch = math.radians(69 if grazing else 38 if calf else 43)
+    yaw = math.radians(
+        13 if grazing and brown else -8 if grazing else -32 if calf else -19
+    )
+    c, d = math.cos(pitch), math.sin(pitch)
+    f, g = math.cos(yaw), math.sin(yaw)
+    rotation = np.array([[f * c, -g, f * d], [g * c, f, g * d], [-d, 0, c]])
+    origin = (neck[-1][0], 0, neck[-1][1] - 0.035)
+    for points, _, _ in m.faces[start:]:
+        points[:] = points @ rotation.T * (1.12 if calf else 1) + origin
+    for s in (-1, 1):
         for rear in (False, True):
             # Hock angles back on the rear legs. Stagger the near and far feet.
             a = -0.783 if rear else 0.431
-            foot = a + s * (0.094 if rear else 0.117) + (-0.051 if rear else 0)
-            knee = a + (-0.078 if rear else 0.024) + s * 0.039
+            foot = (
+                a
+                + s
+                * (0.076 if rear else 0.121 if grazing else 0.084)
+                * (-1 if brown else 1)
+                + (-0.051 if rear else 0)
+            )
+            knee = a + (-0.078 if rear else 0.024) + s * 0.039 * (-1 if brown else 1)
             y = s * (0.216 if rear else 0.201)
 
             def section(cx, height, rx, ry, y=y):
@@ -288,8 +321,11 @@ def cattle(m, grazing=False, brown=False, calf=False):
                 ]
 
             limb = [
-                section(foot, 0.069, 0.069, 0.053),
+                section(foot + 0.023, 0, 0.083, 0.056),
+                section(foot + 0.021, 0.042, 0.08, 0.056),
+                section(foot, 0.086, 0.061, 0.051),
                 section(foot - 0.027, 0.142, 0.046, 0.039),
+                section(0.32 * foot + 0.68 * knee, 0.321, 0.047, 0.044),
                 section(knee, 0.411, 0.069, 0.061),
                 section(
                     a + (0.045 if rear else -0.04),
@@ -301,12 +337,38 @@ def cattle(m, grazing=False, brown=False, calf=False):
                 section(a, 1.22, 0.131, 0.086),
             ]
             for j in range(len(limb) - 1):
-                m.sides(limb[j], limb[j + 1], "ivory" if j < 2 else dark)
-            m.box((foot + 0.022, y, 0.047), (0.154, 0.104, 0.094), "rubber", 0.023)
+                material = "rubber" if j < 2 else "ivory" if j < 5 else dark
+                m.sides(limb[j], limb[j + 1], material)
+            m.face(limb[0][::-1], "rubber", [(0.5, 0.5)] * 7)
     if not calf:
-        m.tube((-0.767, 0, 0.648), (-0.478, 0, 0.618), 0.172, "muzzle", 9, r2=0.098)
-    m.tube((-1.026, 0, 1.311), (-1.146, 0.029, 0.663), 0.036, dark, 6, r2=0.017)
-    m.tube((-1.146, 0.029, 0.684), (-1.157, 0.068, 0.407), 0.021, dark, 7, r2=0.049)
+        profile(
+            [
+                (-0.816, 0.61, 0.09, 0.089),
+                (-0.686, 0.593, 0.18, 0.146),
+                (-0.556, 0.582, 0.165, 0.129),
+                (-0.404, 0.597, 0.068, 0.071),
+            ],
+            "muzzle",
+            8,
+        )
+    # A bent tail ending in a tapered brush.
+    sweep = -0.185 if brown else 0.11 if grazing else -0.046
+    last = None
+    for x, z, w, swing in [
+        (-1.18, 0.346, 0.006, 1.12),
+        (-1.164, 0.454, 0.047, 1),
+        (-1.148, 0.624, 0.021, 0.78),
+        (-1.137, 0.881, 0.024, 0.34),
+        (-1.11, 1.243, 0.032, 0.08),
+        (-0.988, 1.389, 0.044, 0),
+    ]:
+        ring = [
+            (x + w * math.cos(t), swing * sweep + w * math.sin(t), z)
+            for t in np.arange(6) * math.tau / 6
+        ]
+        if last is not None:
+            m.sides(last, ring, dark)
+        last = ring
     if calf:
         for points, _, _ in m.faces:
             points[:, 2] = 0.57 * points[:, 2] + 0.135 * np.minimum(

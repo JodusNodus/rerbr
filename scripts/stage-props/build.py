@@ -313,7 +313,7 @@ def build(root):
         else:
             m = Model()
             make(m)
-            size, n = m.save(path)
+            size, n = m.save(path, smooth=category == "livestock")
         key = "rerbr/" + slug
         counts[key] = n
         record = dict(

@@ -99,9 +99,14 @@ and a copy of the old entry in `original.json`.
 The twelve models in `farm.jpg` include a parked tractor, tipper, water bowser and ring feeder.
 Each uses one material and box collision. Leave space around the trailer drawbars. The cattle
 and people are static scenery without collision. Place them behind the fence. The adult
-grazers use 1,028 triangles each and face local +X. The tractor faces +Z.
+grazers use 1,284 triangles each and face local +X. The tractor faces +Z.
 
 `people.py` poses the far meshes of four [crowd figures](../crates/rbr-render/assets/crowd/CREDITS.md)
 using the shipped clips and inverse bind matrices. The resulting GLBs have no rig or crowd logic.
 Each contains the Microsoft Rocketbox MIT notice. The source zip includes the contributing
 avatars, clips, licence and crowd packer. Use the existing crowd system for animated spectators.
+
+Each cow has an individual coat, continuous neck profile and smoothed normals across the
+texture seams. The calf uses 1,224 triangles. All four use one material each. Run
+`blender -b --factory-startup --python-exit-code 1 -P scripts/stage-props/pasture.py -- "$out"`
+between rendering and catalogue generation to include the pasture scale preview.
