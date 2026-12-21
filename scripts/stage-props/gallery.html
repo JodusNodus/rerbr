@@ -17,8 +17,9 @@ footer{justify-content:space-between;border-top:1px solid #e6e9e4;padding-top:14
 button{color:#20493c;background:#e8f1eb;border:none;cursor:pointer;padding:9px;border-radius:4px}
 button:hover{background:#ffcf94}
 </style>
-<header><small>ReRBR &nbsp; / &nbsp; Stage props &nbsp; 01</small><h1>Ardennes roadsides</h1>
+<header><small>ReRBR &nbsp; / &nbsp; Stage props &nbsp; 02</small><h1>Ardennes roadsides</h1>
 <nav><a download href="stage-props.zip">Download pack ↓</a><a href="sheet.jpg">Contact sheet ↗</a>
+<a href="vegetation.jpg">Vegetation sheet ↗</a>
 <a href="props-index.json">Model index</a><!-- example --></nav></header>
 <main><aside><input type="search" aria-label="Search models" placeholder="Search by name or ID">
 <select aria-label="Category"><option value="">All categories</option></select><output></output></aside>
@@ -33,6 +34,8 @@ function filter() {
     || !el.textContent.toLowerCase().includes(search.value.trim().toLowerCase());
   document.querySelector('output').value = cards.filter(el => !el.hidden).length + ' models';
 }
+const category = new URLSearchParams(location.search).get('category');
+if ([...group.options].some(o => o.value === category)) group.value = category;
 search.oninput = group.onchange = filter;
 filter();
 for (const button of document.querySelectorAll('button')) {

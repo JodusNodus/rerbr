@@ -34,3 +34,15 @@ Keep the shelter, closed gate and table outside driveable space. The spectator r
 and temporary barricade are decorative. A power pole's box includes its crossarm.
 The editor preview in the local track-maker build showed a rotated shelter. Its preview applies
 the glTF frame conversion both on vertex upload and in the model matrix. Check placement in a bake.
+
+## Grasses and wild plants
+
+The twelve original plant models use two slightly tilted planes with four triangles in total.
+Each GLB embeds one 512 × 256 PNG containing two different silhouettes. Keep the masked,
+double-sided material, turn collision off and sink the roots slightly into the verge.
+Vary heading and size within a patch. In a dense stand, batch the plants by cell and texture.
+Overlapping transparent areas still cost fill rate.
+
+Open `vegetation.jpg` for the plant sheet or `index.html?category=vegetation` for the
+individual GLBs. The generator in `scripts/stage-props/plants.py` draws stems, tapered
+leaves and seed heads from the plant ID and view number. The same inputs reproduce both views.

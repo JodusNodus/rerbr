@@ -188,19 +188,20 @@ class Model:
             key,
         )
 
-    def save(self, path):
-        keys = sorted(set(k for _, k, _ in self.faces))
-        cols = math.ceil(math.sqrt(len(keys)))
-        assert cols <= 4
-        size = cols * TILE
-        atlas = Image.new("RGB", (size, size))
-        for i, k in enumerate(keys):
-            atlas.paste(tile(k), ((i % cols) * TILE, (i // cols) * TILE))
+    def save(self, path, cutout=None):
+        atlas = cutout
+        if cutout is None:
+            keys = sorted(set(k for _, k, _ in self.faces))
+            cols = math.ceil(math.sqrt(len(keys)))
+            assert cols <= 4
+            size = cols * TILE
+            atlas = Image.new("RGB", (size, size))
+            for i, k in enumerate(keys):
+                atlas.paste(tile(k), ((i % cols) * TILE, (i // cols) * TILE))
         png = io.BytesIO()
         atlas.save(png, format="PNG")
         pos, norm, uv, indices = [], [], [], []
         for pts, k, coords in self.faces:
-            i = keys.index(k)
             normal = np.cross(pts[1] - pts[0], pts[2] - pts[0])
             assert np.linalg.norm(normal) > 1e-10
             normal /= np.linalg.norm(normal)
@@ -209,14 +210,18 @@ class Model:
                 indices.extend([start, start + t - 1, start + t])
             pos.extend(pts)
             norm.extend([normal] * len(pts))
-            uv.extend(
-                (
-                    np.array(coords) * (TILE - 10)
-                    + 5
-                    + np.array([i % cols, i // cols]) * TILE
+            if cutout is not None:
+                uv.extend(coords)
+            else:
+                i = keys.index(k)
+                uv.extend(
+                    (
+                        np.array(coords) * (TILE - 10)
+                        + 5
+                        + np.array([i % cols, i // cols]) * TILE
+                    )
+                    / size
                 )
-                / size
-            )
         pos = np.array(pos)
         dims = np.ptp(pos, axis=0)
         pos -= pos.min(axis=0) + dims * [0.5, 0.5, 0]
@@ -285,6 +290,10 @@ class Model:
                 )
             ],
         )
+        if cutout is not None:
+            doc["materials"][0].update(
+                alphaMode="MASK", alphaCutoff=0.5, doubleSided=True
+            )
         meta = json.dumps(doc, separators=(",", ":")).encode()
         meta += b" " * (-len(meta) % 4)
         path.write_bytes(

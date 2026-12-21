@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 import numpy as np
 from mesh import Model
+import plants
 
 
 def pole(m, transformer=False):
@@ -292,12 +293,18 @@ def write(path, data):
 def build(root):
     models = []
     counts = {}
-    for slug, name, category, make in MODELS:
-        m = Model()
-        make(m)
+    vegetation = [
+        (slug, name, "vegetation", (w, h)) for slug, name, w, h in plants.PLANTS
+    ]
+    for slug, name, category, make in MODELS + vegetation:
         path = root / "rerbr" / slug / (slug + ".glb")
         path.parent.mkdir(parents=True, exist_ok=True)
-        size, n = m.save(path)
+        if category == "vegetation":
+            size, n = plants.export(path, slug, *make)
+        else:
+            m = Model()
+            make(m)
+            size, n = m.save(path)
         key = "rerbr/" + slug
         counts[key] = n
         record = dict(
@@ -307,7 +314,8 @@ def build(root):
             path=path.relative_to(root).as_posix(),
             unit=1.0,
             size=size,
-            collides=slug not in ("crowd_rail", "works_barrier", "verge_post"),
+            collides=category != "vegetation"
+            and slug not in ("crowd_rail", "works_barrier", "verge_post"),
             licence="GPL-3.0-or-later",
             credit="ReRBR stage props",
         )
