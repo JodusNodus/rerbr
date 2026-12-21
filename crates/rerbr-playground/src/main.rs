@@ -1,7 +1,8 @@
-//! Build the Kiln Yard greybox as a self-contained BTB circuit.
+//! Build the Playground (rerbr) greybox as a self-contained BTB circuit.
 mod landscape;
 mod lanes;
 mod plan;
+mod terrain;
 
 use geo::{Area, MultiPolygon, TriangulateEarcut};
 use rbr_btb_writer::{bank::TextureZip, ini, materials, mesh, objects::Objects, stage};
@@ -72,11 +73,11 @@ fn build(folder: &Path) -> Result<stage::CellStats, String> {
     let mut sections = String::new();
     let mut names = vec![];
     let mut maps = String::new();
-    let mut grass = Mesh::flat(&plan.grass);
+    let (mut grass, gravel) = plan.quarry.meshes(&plan.grass, &plan.gravel)?;
     let [pine, fir, spruce] = landscape::basin(&mut grass);
     let layers = [
         ("tarmac", 37, [84, 86, 88], Mesh::flat(&plan.tarmac)),
-        ("gravel", 17, [176, 139, 95], lanes::gravel(&plan.gravel)),
+        ("gravel", 17, [176, 139, 95], gravel),
         ("grass", 97, [102, 124, 70], grass),
         ("paint", 0, [228, 219, 182], lanes::paint()),
         ("pine", 0, [40, 75, 47], pine),
@@ -111,10 +112,10 @@ fn build(folder: &Path) -> Result<stage::CellStats, String> {
     ini::write(folder, "mat.ini", ini::mat_ini(3, &maps))?;
     let lap = plan.lap;
     let info = ini::TrackInfo {
-        name: "Kiln Yard",
+        name: "Playground (rerbr)",
         physics: "tarmac",
         author: "ReRBR",
-        version: "0.1",
+        version: "0.2",
         length_km: lap.length() / 1000.,
         comment: "Wooded practice circuit",
         splashscreen: None,

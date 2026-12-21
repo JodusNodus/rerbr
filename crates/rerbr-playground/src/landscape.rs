@@ -1,5 +1,5 @@
-//! Low-detail woodland for checking scale and sight lines. The flat floor
-//! meets the first row of the surrounding mesh at exactly zero height.
+//! Low-detail woodland for checking scale and sight lines. The quarry
+//! landform continues under the forest beyond the edge of the site.
 use super::Mesh;
 
 fn margin(x: f32, y: f32) -> f32 {
@@ -11,7 +11,7 @@ fn height(x: f32, y: f32) -> f32 {
     let wave = |x_scale: f32, y_scale: f32| (x / x_scale + y / y_scale).sin();
     let ridge = 85. + 32. * wave(123., -142.) + 18. * wave(64., 83.) + 6. * wave(28., -37.);
     let t = (d / (235. + 45. * wave(107., 70.))).min(1.);
-    ridge * t * t * (3. - 2. * t)
+    ridge * t * t * (3. - 2. * t) + super::terrain::land(x as f64, y as f64) as f32
 }
 
 fn random(seed: &mut u32) -> f32 {
@@ -89,7 +89,9 @@ pub fn basin(ground: &mut Mesh) -> [Mesh; 3] {
 #[test]
 fn flat_floor_and_uneven_skyline() {
     for x in 0..=1000 {
-        assert_eq!(height(x as f32, 0.), 0.);
+        if x <= 610 {
+            assert_eq!(height(x as f32, 0.), 0.);
+        }
         assert_eq!(height(x as f32, 650.), 0.);
     }
     assert!(height(-250., 200.) > 20.);

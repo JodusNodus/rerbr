@@ -3,7 +3,7 @@ name = "rerbr-playground"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
-description = "Generate Kiln Yard, ReRBR's mixed-surface practice circuit"
+description = "Generate Playground (rerbr), ReRBR's mixed-surface practice circuit"
 
 [dependencies]
 rbr-btb-writer = { path = "../rbr-btb-writer" }
@@ -11,3 +11,4 @@ rbr-formats = { path = "../rbr-formats" }
 geo = { version = "0.32", default-features = false, features = ["earcutr"] }
 svgtypes = "0.15"
 roxmltree = "0.21"
+spade = "2.15"

@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="-55 0 1190 1010" width="100%" height="100%">
-<title>ReRBR • Kiln Yard / concept 04B</title>
+<title>ReRBR • Playground (rerbr) / concept 04B</title>
 <desc>Grid spacing 50 metres. The tarmac drift loop links the sealed pad, West Bend and the open apron. A roller, tabletop and big jump plus a parallel washboard lane connect the pads to the quarry alongside the braking strips. Open directly in a browser to select a route.</desc>
 <defs>
   <pattern id="grid" width="50" height="50" patternUnits="userSpaceOnUse">
@@ -64,7 +64,7 @@
 </defs>
 <rect width="100%" height="100%" fill="#faf8ef"/>
 <text x="40" y="34" class="tag">ReRBR   /   PROVING GROUND     +     04B</text>
-<text x="38" y="82" font-size="44" font-weight="bold">Kiln Yard</text>
+<text x="38" y="82" font-size="36" font-weight="bold">Playground (rerbr)</text>
 <g class="tag">
   <path d="M475 68h34" class="paved" stroke-width="10"/><text x="520" y="73">TARMAC</text>
   <path d="M622 68h34" class="dirt" stroke-width="10"/><text x="667" y="73">GRAVEL</text>

@@ -1,4 +1,4 @@
-//! Kiln Yard uses metres east and south. Read the centre lines from the same
+//! Playground (rerbr) uses metres east and south. Read the centre lines from the same
 //! SVG we review, before the presentation group's page translation.
 use geo::{BooleanOps, Buffer, Coord, LineString, MultiPolygon, Point, Rect};
 use rbr_btb_writer::road::Line;
@@ -10,6 +10,7 @@ pub struct Plan {
     pub gravel: Area,
     pub grass: Area,
     pub lap: Line,
+    pub quarry: super::terrain::Quarry,
 }
 
 fn paths(d: &str) -> Vec<LineString> {
@@ -89,6 +90,7 @@ pub fn build() -> Plan {
     // the north gate. Return through the first bend of the drift line.
     let mut route = paths("M460 240C550 240 531 196 573 150L591.9 122Q600 110 614 110");
     let mut east = read("east");
+    let quarry = super::terrain::Quarry::new(&east[0]);
     east[0].0[0] = Coord { x: 614., y: 110. };
     route.extend(east);
     route.extend(west.into_iter().take(2));
@@ -97,8 +99,13 @@ pub fn build() -> Plan {
     points.dedup();
     let raw = Line::new(points, vec![]);
     let count = (raw.length() / 2.5).round() as usize;
-    let points = (0..=count).map(|i| raw.sample(raw.length() * i as f64 / count as f64).0).collect();
-    Plan { tarmac, gravel, grass, lap: Line::new(points, vec![12.; count + 1]) }
+    let points = (0..=count)
+        .map(|i| {
+            let [x, y, _] = raw.sample(raw.length() * i as f64 / count as f64).0;
+            [x, y, quarry.height(x, -y)]
+        })
+        .collect();
+    Plan { tarmac, gravel, grass, quarry, lap: Line::new(points, vec![12.; count + 1]) }
 }
 
 #[test]

@@ -1,11 +1,11 @@
-# Kiln Yard
+# Playground (rerbr)
 
 [Open the plan](playground.svg) directly in a browser to highlight a route. Concept 04B places an open
 215 × 215 m tarmac apron beside a former clay pit. Start in the middle facing east.
 Leave either end of the apron to join the lap, or turn
 west for the pads. Free driving needs no finish trigger.
 
-![Kiln Yard plan](playground.svg)
+![Playground (rerbr) plan](playground.svg)
 
 Inside the translated map group, one SVG unit is one metre east or south of the northwest corner.
 The 1,000 × 650 m layout shares pavement between routes. Use one drill at a time.
@@ -42,12 +42,17 @@ pad tests as controls. The new comparison is how the car settles after each surf
 The road curves come from the named paths in the SVG. Keep them in metres without transforms.
 The generator adds the pads, apron, markings, elevation profiles and an extra 300 m of terrain
 on each side. The outer slopes carry seeded groups of conifers and broadleaf trees, visual only.
-Inside the grid the ground is flat except for the suspension lanes. The jump heights are 0.6,
-1.5 and 3 m. The washboard has a 2 m wavelength and 25 mm amplitude. These are starting values.
+The east loop rises 18 m above the apron on the north ridge and dips 2 m below it at the
+Hook. Its steepest grade is about 10.4%. Inward camber varies with the turn, capped at 5.5%.
+The road, shallow drains and grass banks share a constrained triangulation. The banks taper
+away at the access roads. The apron, skidpads and braking strips stay level.
+
+The provisional jumps rise 0.6, 1.5 and 3 m. The washboard has a 2 m wavelength and 25 mm amplitude.
 
 From the repo with the [development data](../docs/development.md) and release binaries available,
 run the following in Bash. The generator alone needs no install when run without `--prepare`.
-The raw BTB folder is `target/playground/Kiln_Yard`. Use a separate output root for each variant.
+The raw BTB folder keeps its original path, `target/playground/Kiln_Yard`. Use a separate output root
+for each variant.
 
 ```bash
 source scripts/dev-env.sh
@@ -57,10 +62,10 @@ bin="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")/targe
 "$bin/viewer" "$stage" --car ZR --live "$bin/rbr-standalone" --live --boot     --stage "$stage" --btb 41 --surface tarmac --laps open --car 2     --ngp-physics "$RBR_NGP_PHYSICS" --data "$RBR_DATA"
 ```
 
-Circuit practice uses a 3.118 km lap through the apron, north gate, pit, Hook and West Bend.
+Circuit practice uses a 3.120 km lap through the apron, north gate, pit, Hook and West Bend.
 The route buttons are planning overlays only. Dedicated free drive, drill resets and launcher
-integration are pending. With the 04B geometry the collision probe found no gaps or stacked
-faces along either wheel track. NGP car 2 finished one autopilot lap at a 50 m/s cap.
+integration are pending. The 0.2 collision probe reported no missing or stacked surfaces along either wheel
+track and no steps over 2 mm. NGP car 2 completed an autopilot lap at a 50 m/s cap.
 The lap bypasses the suspension lanes.
 
 ## Alternative 05 · [Twin Arc](twin-arc.svg)
