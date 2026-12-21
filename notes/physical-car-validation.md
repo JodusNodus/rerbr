@@ -954,6 +954,86 @@ Peak absolute sideslip fell from 3.54/9.89/3.11° to 3.05/9.80/3.01°. Mean abso
   10.8° rear slip Physical, 11.0° NGP and 14.8° Experimental by 4.05 s vs about 42° measured. Minimum speeds
   at 4.05 s are 27.2, 24.8 and 28.2 vs 23 km/h. The car, gravel and normalized controls make this a proxy.
 
+## Tyre thermal behaviour and coast-down (0.1.21)
+
+Local evidence: `~/rerbr-dev/tyre-energy-0.1.21/` (base `11519ee55`). No physics constant changed; the wet-cooling
+lab protocol and the vehicle coast rows' fit changed (below).
+
+- Energy audit at the scorecard limit point (7°, 21.7 m/s, 4 kN, Physical catalogue front tyre): slip power
+  12.9 kW (Fy 4.97 kN × 2.64 m/s, matches the budget's slip_long+lat rate), kept deformation 3.0 kW (0.544 × the
+  5.4 kW elastic cycle, capped by the slip power), surface friction to the tyre 5.0 kW, to the road 4.9 kW, rolling
+  0.8 kW. Total to the tyre 61 % of slip power, inside West & Limebeer's fitted tread share 0.49-0.68; nothing is
+  applied twice (deformation heat is capped at the slip power and the surface path takes the remainder's half;
+  rolling resistance enters once, as the moment's power). Bulk 112 °C after 600 s (skin 56 °C, carcass 95 °C, grip
+  0.934, still rising ~0.7 K/min): past RA7's 50-90 °C window, at RA5's 70-110 °C top. That duty (1.2 g continuous
+  for 10 min) is not stage duty and has no measured rally equilibrium; kept.
+- Stage duty (Physical autopilot): RSF 504 tarmac tread 62-75 °C, grip 1.000; wet 53-75 °C, grip 1.000 (RA7
+  50-90 °C). RSF 345 gravel soft: Fiesta tread 60-82 °C (fronts above the 20-60 °C soft window late in the stage,
+  grip mean 0.977), Lancer Evo II 58-89 °C (mean 0.974). The grip curve's slopes (−0.5 %/K cold, −0.3 %/K hot, floor
+  0.6) stay: cold from Sensors 2022's passenger tyre, hot from West & Limebeer's F1 fit, both inside the makers'
+  window evidence. Unverified: the road conduction on soil (the asphalt 12 kW/m²K; skin pinned ~37 °C on gravel),
+  the rolling power's tread/carcass split by capacity, and the preheated start through liaisons.
+- Wet cooling at 80 km/h: at equilibrium (1800 s) Physical reads 6.0 K dry-over-wet (band 5-8 K, Ejsmont's
+  measured 6-7 K on passenger tyres); at the old 600 s protocol it read 8.3 K because the wet tyre was still
+  cooling faster from the preheated start. Both lab rigs now run 1800 s; the row's conditions updated. NGP and
+  Experimental read low at both durations (their wet term is road conduction only, no wet convection): left for
+  the lead, as `thermal.rs` is Experimental's path.
+- Coast-down decomposition (Fiesta Rally2, pad, declutched from 100 km/h; free fit a + b v²):
+
+  | Surface | | NGP | Experimental | Physical |
+  |---|---|---|---|---|
+  | Tarmac a/g (crr_free) | | 0.00885 | 0.00889 | 0.00944 |
+  | Tarmac b (1/m) | | 0.289e-3 | 0.539e-3 | 0.540e-3 |
+  | Gravel a/g | | 0.0197 | 0.0198 | 0.0176 |
+  | Gravel b (1/m) | | 0.302e-3 | 0.545e-3 | 0.540e-3 |
+
+  Physical's a is its tyre coefficient (0.0095 tarmac with the speed term in b, 0.018 gravel); its b is the wings
+  CdA the telemetry fit gave Experimental and Physical (pack drag 0.29-0.30e-3). Holding pack drag charged that
+  aero to the tyre (tarmac 0.0172, gravel 0.0249): the vehicle coast rows now score the free fit against the same
+  bands (tarmac 0.007-0.0135, gravel 0.015-0.025; both in band for all three profiles). Per-speed bins (30-100 km/h)
+  leave at most 0.0002 g unexplained on Physical; declutched there is no driveline term (capacity 0), no brake
+  drag (impulse 0) and no bearing term exists. Real declutched bearing/gearbox residual (road-car coast minus
+  tyre, ~0.001-0.003 Crr) is not modelled and not added without rally-car evidence. In-gear WRC lifts read
+  0.06-0.12 g at 60-100 km/h with engine braking; our declutched total is 0.047 g at 94 km/h on tarmac.
+
+## Gravel heating and temperature grip (0.1.21 follow-up)
+
+Local evidence: `~/rerbr-dev/tyre-energy-0.1.21/gravel-heat/`. The loose force laws in `loose.rs` are untouched;
+the temperature factor and the heat inputs are applied in `wheel.rs`/`tread.rs` (Physical only — Experimental's
+hook already freezes its thermal model on soil, "much of the power goes into the soil").
+
+- Before: RSF 345 soft fronts ended at grip factor 0.937 (Fiesta, tread 81 °C) and 0.913 (Lancer, 89 °C), the
+  factor scaling the whole loose force including soil shear and berm, although the shear plane on a full gravel
+  share is in the soil (Janosi τmax = c+σtanφ, Wong ch. 2: no rubber-temperature dependence) and `gravel_drag`
+  already applied unscaled. Pad ramp (pad-gravel, plain pairing) fresh against 300 s dutied (tread 93-97 °C):
+  Fiesta peak g 0.864 → 0.820, Lancer 0.854 → 0.800.
+- Heat before: of ~1.8 kW slip power per tyre on RSF 345, 61 % reached the tyre (kept deformation ~450 W, surface
+  friction ~660 W, rolling ~750 W at the gravel coefficient, whose soil-compaction share is soil work:
+  the hard coefficient 0.0095 over the gravel 0.018 leaves ~53 % hysteresis, Wong's compaction resistance).
+- After: surface friction return and rolling power scale by the rubber/hysteresis shares in `wheel.rs`
+  (`tread::Input::surface_share`); budgets on RSF 345: surface friction 662→3 W, rolling 757→397 W (Fiesta),
+  fronts end 71 °C (Lancer 78 °C), reported grip factor 0.968/0.947 but force temperature-independent at full
+  share. Ramp fresh = dutied = deep-dutied (30 mm): Fiesta 0.908 g, Lancer 0.890 g (NGP 0.914/0.884), both pass
+  their closeness tolerance; fresh also rose because the ramp itself heated the soft tread past its 60 °C window
+  top in-ramp before. Regression tests: `wheel::tests::on_soil_the_surface_and_soil_rolling_heat_stay_in_the_soil`,
+  `a_hot_tyre_keeps_its_gravel_force_and_loses_tarmac_force`, `tread::tests::the_soil_takes_the_surface_friction_...`.
+- Unverified: the kept deformation share on soil (blocks still flex under the transmitted force; no measured
+  partition), the road conduction on soil (kept at the asphalt value), and the rubber share at partial class
+  blends (taken as 1−gravel−snow shares, the force law's own blend).
+- Windows and reference (checked against the makers' sheets): Pirelli's Scorpion K table is under its "Tread
+  temperatures" heading — "temperatures measured on the tread", average of inner/centre/outer probe points — so
+  K6 20-60 °C and K4 50-100 °C are tread-probe windows, not ambient guidance, and the catalogue's soft/hard windows
+  stand. Michelin's gravel guidance (LTX Force / Latitude Cross, `michelin-pressure-2024`) publishes pressures and
+  a shoulder-spread limit (<20 °C after a run), no tread window; compound codes are hardness grades. The types'
+  references (soft 60, hard 75 °C, grip factor 1 there) and slopes (−0.5 %/K cold, −0.3 %/K hot) are unchanged:
+  with the factor confined to the rubber share they now move only the rubber-limited part, and the hot slope's
+  remaining role on gravel is at partial shares and on hard-packed sections.
+- The soft type's dry design-wetness factor (−2.4 % at wetness 0: design 0.6, slope −0.04/unit, user decision
+  2026-12-16) is grade G in magnitude — direction sourced (Toyota Mexico 2017: soft chosen for forecast rain,
+  "too soft" dry; general guidance soft for cold/wet/loamy, hard for hot/dry/abrasive), no source gives a
+  magnitude (`data/tyres/SOURCES.md`). It does not contradict the window evidence: it is a wetness-centred
+  compound offset, separate from temperature. Kept as decided; it is part of why the hard type reads higher on
+  the dry pad ramp (0.906/0.920 in the gravel-grip study) even with temperature out of it.
 ## Trail braking on gravel, chassis side (0.1.21)
 
 Enriched `trail.csv` (per-wheel load/slip/forces, steer angles, yaw-moment split) and variant

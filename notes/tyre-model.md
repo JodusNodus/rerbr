@@ -3457,6 +3457,19 @@ saved rank pages are read below.
   experimental profiles are unchanged (the gate). The scorecard rows `tarmac-car-coast-crr` / `ice-car-coast-crr` are NGP's and the
   hook's (`coast_test.py` through `rbr-physics`), so this does not move them; the physical car's closeness coast crr median
   (8 cars, plain, catalogue) 0.00910 -> 0.00929 against NGP's 0.00818, inside the published band 0.007-0.0135.
+- Physical coast decomposed (0.1.21, Fiesta Rally2 pad, declutched; traces in `~/rerbr-dev/tyre-energy-0.1.21/`):
+  the free fit reads the tyre and leaves the aero free: tarmac crr_free 0.00944 (the 0.0095 coefficient, speed term
+  in b_free), b_free 0.540e-3; gravel 0.01758 (the 0.018 coefficient), b_free 0.540e-3. NGP reads 0.00885/0.0197 at
+  b 0.289/0.302e-3 (its pack drag, no speed term); Experimental 0.00889/0.0198 at the same 0.54e-3 as Physical (the
+  wings CdA, fitted to WRC telemetry). Per-speed bins: Physical's implied aero term is flat (0.52-0.54e-3 from 30 to
+  100 km/h on both surfaces), residual after tyre plus aero at most 0.0002 g: no bearing, brake or driveline term is
+  applied while declutched (clutch capacity 0, brake impulse 0 in the traces; toe scrub inside the residual bound).
+  The held-pack-drag crr (tarmac 0.0172, gravel 0.0249) is therefore an artefact: it charges the wings aero
+  (0.54 against the pack's 0.29e-3) to the tyre at the pieces' median speed. The vehicle scorecard's coast rows now
+  score crr_free. Not modelled: wheel-bearing, residual-brake and gearbox-churning drag in a declutched coast
+  (estimated 0.001-0.003 of Crr from road-car coast minus tyre, unverified for a rally car; not added). Real
+  in-gear lifts (WRC telemetry, engine braking included) read 0.06-0.12 g at 60-100 km/h against our declutched
+  0.047 g at 94 km/h on tarmac: consistent once engine braking is added back.
 
 ## Scorecard
 

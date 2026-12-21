@@ -559,6 +559,7 @@ impl Brush {
                     deformation: 0.0,
                     rolling_power: 0.0,
                     rim_power: self.rim_heat,
+                    surface_share: 1.0,
                     contact_area: 0.0,
                     wetness: 0.0,
                     speed,
@@ -755,6 +756,11 @@ impl Tyre for Brush {
             surf_kinetic,
         };
         let mut soil_left = 0.0;
+        // The rubber-contact share of the patch: on a loose layer the shear plane is in the soil (Janosi's law in
+        // `loose::evaluate`), so the tread's temperature and its surface-friction heat act only on this share
+        // (0.1.21 gravel-heat review; the soil's shear strength and the berm do not read the rubber's temperature,
+        // as `gravel_drag` below already does not). 1 on a hard surface.
+        let mut rubber_share = 1.0f64;
         let steady = match &self.loose {
             Some(l) if soil => {
                 let s = &x.surface;
@@ -770,8 +776,10 @@ impl Tyre for Brush {
                         );
                 }
                 let snow = loose::class_share(s.class, s.blend, loose::SNOW_CLASS);
-                // The loose tyre's own calibration point (NGP's levels on a unit surface at its temperature).
-                let e = EvalInput { bulk_temp: l.cal.t_cal, ..e };
+                rubber_share = (1.0 - gravel - snow).clamp(0.0, 1.0);
+                // The loose tyre's own calibration point (NGP's levels on a unit surface at its temperature); its
+                // temperature grip reads only the rubber share.
+                let e = EvalInput { bulk_temp: l.cal.t_cal, temp_grip: 1.0 + (e.temp_grip - 1.0) * rubber_share, ..e };
                 loose::physical(&e, l, gravel, snow, f64::from(s.soil_depth))
             }
             _ => brush::eval(&e, &cal.with_camber(f64::from(x.camber_sin), self.compound.camber_mu)),
@@ -814,6 +822,16 @@ impl Tyre for Brush {
                 Some(l) if soil => &l.cal,
                 _ => cal,
             };
+            let rolling_heat_share = if soil {
+                let coeff = f64::from(self.compound.rolling_coefficient(&x.surface, 0.0));
+                if coeff > 0.0 {
+                    (f64::from(self.compound.rolling_resistance[brush::TARMAC_CLASS as usize]) / coeff).clamp(0.0, 1.0)
+                } else {
+                    1.0
+                }
+            } else {
+                1.0
+            };
             let stiffness = |c0: f64, m: f64| {
                 brush::stiffness_at(fz, used.t_cal, e.tread_remaining, e.pressure_factor, c0, m, used)
             };
@@ -828,8 +846,12 @@ impl Tyre for Brush {
                     stiffness(used.cy0, brush::M_CY),
                     vr,
                 ),
-                // Use the same smoothed torque as the spin solve, including the approach to lock.
-                rolling_power: -f64::from(rolling_moment) * f64::from(x.spin),
+                // Use the same smoothed torque as the spin solve, including the approach to lock. On soil only
+                // the hysteresis share heats the tyre: the coefficient over a loose layer carries the soil's
+                // compaction work (the hard surface's coefficient is the tyre's own), so the rolling power enters
+                // scaled by their ratio (0.1.21 gravel-heat review).
+                rolling_power: -f64::from(rolling_moment) * f64::from(x.spin) * rolling_heat_share,
+                surface_share: rubber_share,
                 rim_power: self.rim_heat,
                 contact_area: p.patch_area(e.half_length),
                 wetness: e.wetness,
@@ -916,6 +938,111 @@ mod tests {
         // Measured on ice 4-5° (TR0713; SAE 2010-01-0374 Fig. 8); at the tarmac stiffness the brush slid whole by 1°.
         let (mu, deg) = ice_sweep(0);
         assert!((3.0..=6.0).contains(&deg), "{mu} at {deg}°");
+    }
+
+    /// Gravel duty at 20 m/s and 0.1 rad slip (alternating sign done by the caller links), 1/144 s steps.
+    fn gravel_duty(tyre: &mut Brush, surface: Surface, secs: f64) -> (f64, f64) {
+        // (rolling power the wheel saw, J; the budget's rolling entry is its hysteresis share of it on soil)
+        let dt = 1.0f32 / 144.0;
+        let steps = (secs / f64::from(dt)) as usize;
+        let mut rolling_j = 0.0f64;
+        for i in 0..steps {
+            let a = ((i / (5 * 144)) % 2) as f32 * 0.2 - 0.1;
+            let (sn, cs) = a.sin_cos();
+            let x = Input {
+                dt,
+                load: 4000.0,
+                v_forward: 20.0 * cs,
+                v_left: 20.0 * sn,
+                spin: 20.0 * cs / 0.32,
+                radius: 0.32,
+                width: 0.2,
+                camber_sin: 0.0,
+                surface,
+            };
+            let f = tyre.contact(&x);
+            rolling_j += f64::from(-f.rolling_moment * x.spin * dt);
+        }
+        (rolling_j, secs)
+    }
+
+    fn gravel_surface() -> Surface {
+        Surface {
+            class: [loose::GRAVEL_CLASS, loose::GRAVEL_CLASS],
+            blend: 0.0,
+            friction_static: 0.9,
+            friction_kinetic: 0.9,
+            wetness: 0.0,
+            soil_depth: 0.009,
+        }
+    }
+
+    #[test]
+    fn on_soil_the_surface_and_soil_rolling_heat_stay_in_the_soil() {
+        // The loose layer takes the surface friction's return and the compaction share of the rolling power; the
+        // blocks' kept deformation heat (the force still passes through the blocks) stays in the tyre (0.1.21).
+        let ty = crate::catalogue::for_kind(4);
+        let built = ty.build(&ty.reference_size());
+        let mut tyre =
+            Brush::with_loose(built.compound, built.loose.clone().unwrap()).with_thermal(built.thermal.unwrap());
+        let (rolling_j, _) = gravel_duty(&mut tyre, gravel_surface(), 60.0);
+        let r = tyre.tread_report().unwrap();
+        assert_eq!(r.budget.friction, 0.0, "{r:?}");
+        assert!(r.budget.deformation > 0.0, "{r:?}");
+        let share = f64::from(ROLLING_RESISTANCE[brush::TARMAC_CLASS as usize])
+            / f64::from(built.compound.rolling_resistance[loose::GRAVEL_CLASS as usize]);
+        assert!(
+            (r.budget.rolling / rolling_j - share).abs() < 0.01,
+            "{} vs share {share}",
+            r.budget.rolling / rolling_j
+        );
+    }
+
+    #[test]
+    fn a_hot_tyre_keeps_its_gravel_force_and_loses_tarmac_force() {
+        // A tread at 110 C (past both windows; the grip factor it reports is < 1): the gravel force is the soil's
+        // shear strength and does not read the rubber's temperature, the tarmac force (rubber on stone) falls by
+        // the grip factor.
+        let measure = |kind: u32, surface: Surface| -> (f32, tread::Report) {
+            let ty = crate::catalogue::for_kind(kind);
+            let built = ty.build(&ty.reference_size());
+            let params = built.thermal.unwrap();
+            let make = |thermal: tread::Tread| match &built.loose {
+                Some(l) => Brush { thermal: Some((params, thermal)), ..Brush::with_loose(built.compound, l.clone()) },
+                None => Brush { thermal: Some((params, thermal)), ..Brush::new(built.compound) },
+            };
+            let mut fresh = make(tread::Tread::start(&params.data));
+            let hot = tread::Tread {
+                temps: crate::thermal::Temperatures { surface: 383.15, bulk: 383.15 },
+                carcass: 353.15,
+                budget: tread::Budget::default(),
+                worn: 0.0,
+            };
+            let mut dutied = make(hot);
+            // 0.1 rad slip angle at 20 m/s.
+            let x = Input {
+                dt: 1.0 / 144.0,
+                load: 4000.0,
+                v_forward: 20.0 * 0.1f32.cos(),
+                v_left: 20.0 * 0.1f32.sin(),
+                spin: 20.0 * 0.1f32.cos() / 0.32,
+                radius: 0.32,
+                width: 0.2,
+                camber_sin: 0.0,
+                surface,
+            };
+            let f_fresh = settle(&mut fresh, &x, 432);
+            let f_dutied = settle(&mut dutied, &x, 432);
+            (f_dutied.left.abs() / f_fresh.left.abs(), dutied.tread_report().unwrap())
+        };
+        let (ratio_gravel, hot_gravel) = measure(4, gravel_surface());
+        assert!(hot_gravel.grip < 0.97, "{hot_gravel:?}");
+        assert!(ratio_gravel > 0.99, "{ratio_gravel} {hot_gravel:?}");
+        let tarmac = Surface { class: [2, 2], soil_depth: 0.0, ..gravel_surface() };
+        let (ratio_tarmac, hot_tarmac) = measure(0, tarmac);
+        assert!(hot_tarmac.grip < 0.99, "{hot_tarmac:?}");
+        assert!((0.85..0.99).contains(&ratio_tarmac), "{ratio_tarmac} {hot_tarmac:?}");
+        assert!((f64::from(ratio_tarmac) - hot_tarmac.grip).abs() < 0.03, "{ratio_tarmac} vs grip {}", hot_tarmac.grip);
     }
 
     #[test]
