@@ -31,7 +31,7 @@
 //!
 //! On RSF stages (ours): the target swings around heavy props near the driveline (`HEAVY`),
 //! a driveline segment that loops is flattened (`LOOP`, `BACK`), and a slow car leaning over steers towards its low side
-//! (`TIP`).
+//! (`TIP`). At speed it keeps tracking the line and eases off the throttle.
 //!
 //! Under NGP (ours): upshifts come before the car's rev limit, a standing start revs in
 //! neutral before it selects first, a car bogged in first goes back to neutral and starts again, the throttle
@@ -1560,8 +1560,13 @@ impl<'a> Driver<'a> {
                     }
                 }
                 let lean = lean(&sense.pose);
-                if speed <= TIP_MAX_SPEED && lean.abs() > TIP {
-                    steer = lean.signum();
+                if lean.abs() > TIP {
+                    if speed <= TIP_MAX_SPEED {
+                        steer = lean.signum();
+                    } else if !self.free() {
+                        // Leave grip for tracking the bank. Keep any slower target the plan already set.
+                        want = want.min(speed);
+                    }
                 }
                 let gap = want - speed;
                 // A very slow corner looms within `KINK_AHEAD` m: brake hard now, while straight, to arrive on

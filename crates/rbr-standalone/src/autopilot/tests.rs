@@ -88,9 +88,12 @@ fn a_slow_car_leaning_to_its_right_steers_right_but_a_fast_one_tracks_the_line()
     // overrode a straight steering command with full lock on either bank.
     for sign in [-1.0, 1.0] {
         let mut fast = sense.clone();
-        fast.pose.velocity = [30.0, 0.0, 0.0];
+        fast.pose.velocity = [20.0, 0.0, 0.0];
         fast.pose.orientation = [sign * half * s, -sign * half * s, half * c, half * c];
-        assert_eq!(driver.control(1001, &fast, false).steering, 0);
+        let q = driver.control(1001, &fast, false);
+        assert_eq!(q.steering, 0);
+        // Below the straight's 30 m/s target, ease off without braking.
+        assert_eq!((q.throttle, q.brake), (38, 0));
     }
 }
 
