@@ -74,7 +74,7 @@ impl Quarry {
         // Take the higher profile where two crowns meet. Fade the
         // connectors before the pads and suspension test corridor.
         let pad = (x - 140.).hypot(y - 130.);
-        let mask = ease((pad - 86.) / 10.) * ease((450. - y) / 18.);
+        let mask = ease((pad - super::plan::PAD - 1.) / 10.) * ease((450. - y) / 18.);
         let mut result = main;
         for link in &self.links {
             let other = gravel::sample(link, x, y).fade(mask);
@@ -231,7 +231,7 @@ mod tests {
         for (x, y) in [(640., 110.), (600., 280.), (250., 130.)] {
             assert!(q.height(x, y) > q.grade(x, y) + 0.01);
         }
-        for x in 55..=225 {
+        for x in 84..=196 {
             assert_eq!(q.height(x as f64, 130.), 0.);
         }
     }
@@ -250,7 +250,7 @@ mod tests {
             let y = y as f64;
             assert_eq!(q.height(1000., y), land(1000., y));
             assert_eq!(q.grade(610., y), 0.);
-            if (45. ..=215.).contains(&y) {
+            if (74. ..=186.).contains(&y) {
                 assert_eq!(q.height(140., y), 0.);
             }
         }

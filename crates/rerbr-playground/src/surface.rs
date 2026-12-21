@@ -124,11 +124,11 @@ pub fn grit(bank: &mut TextureZip, dir: Option<&Path>) -> Result<String, String>
     bank.put(rbr_image::encode(false, size, size, pixels), "dds")
 }
 
-// Loose material dragged off the quarry and pad exits. These are the four
-// junctions on the plan, in metres east and south. Leave the brake tests clear.
+// Loose material dragged off the quarry and pad exits. These are the
+// junctions on the plan, in SVG units east and south. Leave the brake tests clear.
 fn tracked_grit([x, _, z]: [f32; 3]) -> f32 {
     let (x, y) = (x as f64, -z as f64);
-    let distance = [(600., 110.), (600., 390.), (318., 103.), (140., 255.)]
+    let distance = [(600., 110.), (600., 390.), (318., 103.), (140., 261.), (140., 425.), (28., 530.), (962., 561.)]
         .into_iter()
         .map(|(a, b)| (x - a).hypot(y - b))
         .fold(f64::INFINITY, f64::min);

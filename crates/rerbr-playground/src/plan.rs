@@ -4,6 +4,8 @@ use geo::{BooleanOps, Buffer, Coord, Densify, Euclidean, LineString, MapCoords, 
 use rbr_btb_writer::road::Line;
 use svgtypes::{SimplePathSegment as Segment, SimplifyingPathParser};
 
+pub const PAD: f64 = 56.;
+
 type Area = MultiPolygon<f64>;
 pub struct Plan {
     pub tarmac: Area,
@@ -59,27 +61,26 @@ pub fn build() -> Plan {
         let node = doc.descendants().find(|n| n.attribute("id") == Some(id)).unwrap();
         paths(node.attribute("d").unwrap())
     };
-    let mut west = doc
+    // Follow the same ordered references as the Mixed Lap overlay.
+    let route = doc
         .descendants()
-        .find(|n| n.attribute("id") == Some("west"))
+        .find(|n| n.attribute("id") == Some("lap"))
         .unwrap()
         .children()
-        .filter_map(|n| n.attribute("d"))
-        .flat_map(paths)
-        .collect::<Vec<_>>();
-    west.insert(1, read("bend").remove(0));
+        .filter(|n| n.is_element())
+        .flat_map(|node| {
+            let href = node.attribute(("http://www.w3.org/1999/xlink", "href")).unwrap();
+            read(href.strip_prefix('#').unwrap())
+        });
     let roads = |names: &[&str], radius: f64| {
         names.iter().flat_map(|id| read(id)).fold(MultiPolygon::empty(), |area, l| area.union(&l.buffer(radius)))
     };
-    let apron = Rect::new((378., 158.), (541., 321.)).to_polygon().buffer(26.);
-    let mut paved = apron
-        .union(&Point::new(140., 340.).buffer(85.))
+    let apron = geo::Polygon::new(read("apron").remove(0), vec![]);
+    let paved = apron
+        .union(&Point::new(140., 340.).buffer(PAD))
         .union(&roads(&["slide"], 8.))
-        .union(&roads(&["links"], 5.25))
+        .union(&roads(&["links", "cross", "start", "home", "bend", "west-bend", "north", "return"], 5.25))
         .union(&roads(&["turns"], 9.));
-    for part in &west {
-        paved = paved.union(&part.buffer(5.25));
-    }
     // A single owner per patch of ground, including all junctions.
     // Disturb the quarry boundary before cutting out the turf. Both materials
     // share one outline, leaving the measured lanes and forks untouched.
@@ -89,31 +90,31 @@ pub fn build() -> Plan {
         let shift = |salt| gain * (0.95 * field(p.x, p.y, 8., salt) + 0.31 * field(p.x, p.y, 2.3, salt + 1));
         Coord { x: p.x + shift(51), y: p.y + shift(53) }
     });
-    let gravel = roads(&["access", "rough", "jump", "feed"], 6.)
-        .union(&roads(&["loose"], 5.25))
+    let gravel = roads(&["access", "rough", "jump", "feed", "drop", "exit"], 6.)
+        .union(&roads(&["loose", "wood"], 5.25))
         .union(&east)
         .union(&roads(&["gravel-strip"], 9.))
-        .union(&Point::new(140., 130.).buffer(85.));
+        .union(&Point::new(140., 130.).buffer(PAD));
     let tarmac = paved.difference(&gravel);
     let grass = Rect::new((0., 0.), (1000., 650.)).to_polygon().difference(&paved.union(&gravel));
 
-    // Circuit practice starts in the apron and rejoins the mixed lap at
-    // the north gate. Return through the first bend of the drift line.
-    let mut route = paths("M460 240C550 240 531 196 573 150L591.9 122Q600 110 614 110");
-    let mut east = read("east");
-    let quarry = super::terrain::Quarry::new(&east[0], read("loose").into_iter().chain(read("feed")));
-    east[0].0[0] = Coord { x: 614., y: 110. };
-    route.extend(east);
-    route.extend(west.into_iter().take(2));
-    route.extend(paths("M433 63C480 106 464 152 404 169C354 183 378 240 460 240"));
-    let mut points: Vec<_> = route.into_iter().flat_map(|l| l.0).map(|p| [p.x, -p.y, 0.]).collect();
+    let quarry = super::terrain::Quarry::new(&read("east")[0], ["loose", "feed", "wood"].into_iter().flat_map(read));
+    let mut points = Vec::new();
+    for line in route {
+        if let Some(last) = points.last() {
+            assert_eq!(last, &line.0[0], "disconnected mixed loop");
+        }
+        points.extend(line.0);
+    }
+    let mut points: Vec<_> = points.into_iter().map(|p| [p.x, -p.y, 0.]).collect();
     points.dedup();
     let raw = Line::new(points, vec![]);
     let count = (raw.length() / 2.5).round() as usize;
     let points = (0..=count)
         .map(|i| {
             let [x, y, _] = raw.sample(raw.length() * i as f64 / count as f64).0;
-            [x, y, quarry.height(x, -y)]
+            let h = if (y + 470.).abs() < 0.01 { super::lanes::jumps(x as f32) as f64 } else { quarry.height(x, -y) };
+            [x, y, h]
         })
         .collect();
     let clipping = read("clipping")
@@ -148,5 +149,49 @@ fn mixed_lap_and_test_areas() {
     assert_eq!(p.lap.points.first(), p.lap.points.last());
     for &[x, y, _] in &p.lap.points {
         assert!(!p.grass.contains(&Point::new(x, -y)), "lap leaves road at {x}, {}", -y);
+    }
+}
+
+#[test]
+fn mixed_route_closes_westbound_and_follows_the_jump_heights() {
+    let p = build();
+    let line = &p.lap;
+    assert_eq!(line.points[0], [875., -603., 0.]);
+    for pair in [line.points.first_chunk::<2>().unwrap(), line.points.last_chunk::<2>().unwrap()] {
+        assert!(pair[0][0] > pair[1][0]);
+        assert_eq!(pair[0][1], pair[1][1]);
+    }
+    let mut previous = 0.;
+    for (x, y, h) in [
+        (140., 130., 0.),
+        (600., 110., 0.),
+        (600., 390., 0.),
+        (140., 378., 0.),
+        (330., 470., 0.6),
+        (465., 470., 1.5),
+        (635., 470., 3.),
+    ] {
+        let (s, d) = rbr_btb_writer::road::project(line, [x, -y, 0.]);
+        assert!(s > previous && d < 0.25, "missed {x},{y}");
+        assert!((line.sample(s).0[2] / super::UNITS_PER_METRE - h).abs() < 0.03);
+        previous = s;
+    }
+}
+
+#[test]
+fn smaller_pads_keep_both_measuring_rings_on_their_own_surface() {
+    use geo::Contains;
+    let p = build();
+    // Keep the entire sealed drift line paved at both gravel connectors.
+    for y in [276., 409.] {
+        assert!(p.tarmac.contains(&Point::new(140., y)));
+    }
+    for (y, area) in [(130., &p.gravel), (340., &p.tarmac)] {
+        for r in [22.5, 45.] {
+            for i in 0..360 {
+                let t = (i as f64).to_radians();
+                assert!(area.contains(&Point::new(140. + r * t.cos(), y + r * t.sin())));
+            }
+        }
     }
 }

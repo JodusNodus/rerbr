@@ -38,7 +38,7 @@ fn smooth(t: f32) -> f32 {
     t * t * (3. - 2. * t)
 }
 
-fn jumps(x: f32) -> f32 {
+pub(super) fn jumps(x: f32) -> f32 {
     let ramp =
         |start, crest, end, foot| smooth((x - start) / (crest - start)) * (1. - smooth((x - end) / (foot - end)));
     M * (0.6 * ramp(310., 330., 330., 350.) + 1.5 * ramp(426., 465., 475., 514.) + big_jump(x))
@@ -165,9 +165,9 @@ pub fn paint() -> Mesh {
         }
     };
     for centre in [130., 340.] {
-        for r in [30., 60.] {
+        for r in [22.5, 45.] {
             for i in 0..240 {
-                if r == 60. && i % 8 >= 5 {
+                if r == 45. && i % 8 >= 5 {
                     continue;
                 }
                 let p = |i: i32, r: f32| {
@@ -289,7 +289,7 @@ pub fn clipping(plan: &super::plan::Plan) -> Mesh {
             let quad = [point(t, -0.36), point(t + 1., -0.36), point(t + 1., 0.36), point(t, 0.36)];
             if quad.iter().all(|&[x, _, z]| {
                 let r = (x - 140.).hypot(z + 340.);
-                (r - 60.).abs() > 1. && (r - 30.).abs() > 1. && plan.tarmac.contains(&Point::new(x as f64, -z as f64))
+                (r - 45.).abs() > 1. && (r - 22.5).abs() > 1. && plan.tarmac.contains(&Point::new(x as f64, -z as f64))
             }) {
                 let [a, b, c, d] = quad;
                 paint.face([a, b, c]);

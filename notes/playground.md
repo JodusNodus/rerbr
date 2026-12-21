@@ -1,9 +1,8 @@
 # Playground (rerbr)
 
-[Open the plan](playground.svg) directly in a browser to highlight a route. Concept 04C places an open
-143 × 143 m tarmac apron beside a former clay pit. Start in the middle facing east.
-Leave either end of the apron to join the lap, or turn
-west for the pads. Free driving needs no finish trigger.
+[Open the plan](playground.svg) directly in a browser to highlight a route. Concept 04D starts
+on the southern tarmac straight facing west. Free roam has no compulsory route or finish trigger.
+The Mixed Lap overlay shows the optional circuit and its direction.
 
 ![Playground (rerbr) plan](playground.svg)
 
@@ -12,16 +11,19 @@ The 667 × 433 m layout shares pavement between routes. Use one drill at a time.
 Coordinates below refer to SVG units. The labelled axes and 50 m grid show real distances.
 Main roads are nominally 7 m wide, suspension lanes 8 m and braking strips 12 m. Keep the braking strips and skidpads level.
 
-- **Mixed lap.** Take West Bend northbound. Cross onto gravel at (600, 110) with the car straight,
-  sweep around the pit, then slow for the two hairpins at the Hook. Take the long way around the
-  gravel fork. Regain tarmac at (600, 390). Reverse the lap to try the same transitions under different loads.
+- **Mixed lap.** Start at (875, 603). Turn right at the end of the straight, follow the western
+  woodland road through the loose pad and turn north into West Bend. Cross onto gravel at
+  (600, 110), sweep around the pit and take both hairpins at the Hook. At (600, 390) return to
+  tarmac and turn right into the apron. Follow the tyre marks west through the sealed pad.
+  Head south across the drift line, take the three jumps eastbound and turn right twice
+  to rejoin the starting straight. The washboard stays on its own branch.
 - **Figure eight.** The apron stays clear in free drive. Select the drill to show two cones
   64 m apart for alternating left and right turns.
 - **Repeatable runs.** Launch east at x=75 on y=603 (tarmac) or 559 (gravel). After 300 m brake at x=525,
   log entry speed, stopping distance and heading change. Reject runs outside the chosen entry speed
   tolerance. Paired boards count from red 0 to red 200 in 50 m steps from the brake line.
   Allow 200 m to stop and another 77 m before the turnaround. Reset to compare surfaces.
-- **Steady turns.** Drive both directions at 20 and 40 m radius about (140, 130) on gravel and
+- **Steady turns.** Drive both directions at 15 and 30 m radius about (140, 130) on gravel and
   (140, 340) on tarmac. Compare steering angle and lateral acceleration at matched speed.
 - **Drift Bowl.** Follow the dashed line across the apron, sweep around the sealed pad and
   climb through West Bend. Take the right fork back onto the apron. Four amber dashed arcs follow the SVG’s
@@ -53,6 +55,10 @@ as `progress/` under the LAN gallery root. Bookmark `progress/` for the page or 
 for the single image. The visible page checks for updates once a minute. Keep the generated files local.
 
 ## Generate and drive the Playground
+
+In 0.17 the generator reads the ordered paths of the SVG's `lap` group and the apron outline
+directly. The loop follows the jump lane's height profile. Tests check the start and return
+directions, pad surfaces, drift crossings and all three crests. Each pad is about 75 m across.
 
 Version 0.14 converts mesh vertices, spawn and driveline from plan units to metres at export.
 The whole compound occupies 44% of the 0.13 area. Wheel spacing, sign dimensions, the big
@@ -91,7 +97,7 @@ smooth noise shape the banks, folds in the hills and breaks in the tree line. In
 The two wheel ruts change width and depth independently. Local washouts cut up to 42 mm into
 the profile with a raised lip up to 9 mm. The mesh samples the wheel paths every 0.67 m,
 halving the interval around washouts. The same depressions expose darker soil in the surface blend.
-The test lanes get visual wear only. Loose material extends onto the paving at four exits. The apron,
+The test lanes get visual wear only. Loose material extends onto the paving at the mixed-surface junctions. The apron,
 skidpads and braking strips stay level.
 
 Grass shading averages the normals of faces sharing a vertex. The quarry uses the Spa track maker’s
@@ -139,7 +145,7 @@ sheet) leaves exposed ground around loose stones and on steeper slopes. All thre
 `yard\grass_short` bare, independent of which route is active. Use a viewer with this setting
 (`scripts/playground-sheet.py --viewer target/debug/viewer` for a local test build).
 
-The forward lap uses three red chevrons at each of six bends. Paired orange caution boards mark
+The forward lap uses three red chevrons at each of eight bends. Paired orange caution boards mark
 the approaches to the suspension obstacles. Both are visual only, generated from the Spa track
 maker’s board designs (`a8e4a2972`, `props::chevron` and `rally::arrow_board`) with no external assets.
 
@@ -164,8 +170,8 @@ The mixed course defaults to free roam. Put the generated `Kiln_Yard` folder und
 The three distant BTB timing markers stay in the file for compatibility. Free roam ignores them,
 the finish zone and pace calls. Elapsed time still runs internally for recovery.
 
-For verification, add `--laps 1` or `--laps open` after the second `--live` to time the 2.080 km
-loop through the apron, north gate, pit, Hook and West Bend. Generate either suspension run
+For verification, add `--laps 1` or `--laps open` after the second `--live` to time the 3.587 km
+mixed loop. Generate either suspension run
 separately to start straight down its lane, or run a fixed speed cap with the autopilot.
 
 ```bash

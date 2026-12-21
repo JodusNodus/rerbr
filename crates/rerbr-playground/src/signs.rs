@@ -106,13 +106,22 @@ impl Board {
 
 pub fn draw(plan: &Plan, white: &mut Mesh, orange: &mut Mesh) -> [Mesh; 3] {
     let [mut steel, mut red, mut ink] = [Mesh::default(), Mesh::default(), Mesh::default()];
-    // Stations on the mixed lap. Follow the outside verge and aim each
-    // board back along the approach, including the two tight reversals.
-    for (station, right) in [(650., true), (780., false), (1280., true), (1460., false), (1750., false), (2740., true)]
-    {
+    // Anchor boards by bend so moving the start does not move the signs.
+    for (x, y, right) in [
+        (34., 597., true),
+        (956., 597., true),
+        (938., 157., true),
+        (832., 208., false),
+        (727., 321., true),
+        (884., 347., false),
+        (662., 202., false),
+        (347., 41., true),
+    ] {
+        let (station, _) = rbr_btb_writer::road::project(&plan.lap, [x, -y, 0.]);
         for s in [station - 10., station, station + 10.] {
             let ([x, z, _], [u, v, _]) = plan.lap.sample(s);
-            let side = if right { 8. } else { -8. };
+            let offset = if y > 550. { 13. } else { 8. };
+            let side = if right { offset } else { -offset };
             let (x, z) = (x - v * side, z + u * side);
             if plan.grass.contains(&Point::new(x, -z)) {
                 let ([a, b, _], _) = plan.lap.sample(s - 28.);
@@ -147,8 +156,8 @@ pub fn draw(plan: &Plan, white: &mut Mesh, orange: &mut Mesh) -> [Mesh; 3] {
 fn signs_clear_the_driving_surface() {
     let plan = super::plan::build();
     let [steel, red, ink] = draw(&plan, &mut Mesh::default(), &mut Mesh::default());
-    // Six triples of chevrons plus four copies of the red 0 and 200 boards.
-    assert_eq!(red.positions.len(), 6 * 3 * 6 + 4 * (6 + 17) * 6);
+    // Eight triples of chevrons plus four copies of the red 0 and 200 boards.
+    assert_eq!(red.positions.len(), 8 * 3 * 6 + 4 * (6 + 17) * 6);
     // Caution marks and the 50, 100 and 150 boards.
     assert_eq!(ink.positions.len(), 4 * 2 * 12 + 4 * (11 + 14 + 13) * 6);
     for &[x, _, z] in &steel.positions {
