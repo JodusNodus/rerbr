@@ -75,6 +75,11 @@ chips draw to 150 m, shrubs and saplings to 250 m. Tall trees keep their full re
 local tree bakes the generator stacks strips into shared textures and indexes each card with
 four vertices. The prepared mixed course’s collision file matches 0.22 byte for byte.
 
+Release viewer on the prepared mixed stage at 1920×1080 with `--clouds clear --enhance grass
+--frames 90 --profile --screenshot`, using the sheet cameras. Mean draw-only time from 0.22 to
+0.23 fell from 6.77 to 4.20 ms at the start, 7.00 to 4.41 ms at the washboard and 5.98 to
+4.24 ms at the Hook. These are fixed offscreen views without the live car or mirrors.
+
 ## Generate and drive the Playground
 
 The generator reads the ordered paths of the SVG's `lap` group and drift paths
