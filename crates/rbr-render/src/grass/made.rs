@@ -834,10 +834,21 @@ mod tests {
     use crate::stage::Cover;
 
     #[test]
+    fn whole_track_keeps_grass_tiles_beyond_the_driveline_band() {
+        use super::super::Line;
+        let mut field = super::super::tests::field(|_, _| [60, 140, 40]);
+        field.line = Line::new(&[Vec3::new(100., 0., 0.), Vec3::new(100., 0., 4.)]);
+        assert!(field.bake((0, 0), &[]).is_none());
+        field.line = Line::WholeTrack;
+        assert!(field.bake((0, 0), &[]).is_some());
+    }
+
+    #[test]
     fn a_cover_maps_class_goes_to_the_cells_and_its_lower_rows_are_fine() {
         use rbr_btb::track::{GrassFx, GrassGroup, GrassPiece};
         let piece = |row| GrassPiece { cell: [1, row], size: [1, 1], chance: 1.0, mult: [1.0; 2] };
         let settings = GrassFx {
+            whole_track: false,
             texture: None,
             grid: [8, 2],
             base: 0.0,

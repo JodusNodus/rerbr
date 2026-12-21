@@ -439,6 +439,9 @@ Evidence: the reverse-engineering report of `rbr_rx.dll` (Q2). Code: `rbr_btb::s
   `track::GrassFx`): a converted stage's Assetto Corsa `[GRASS_FX]`: Dense grass grows on the marked materials by the
   ground texel's luminance (`luminance=min,max`) from the atlas `texture` (its `grid`, `base` and `group<n>_piece<m>`
   pieces), in place of its choice by colour; keys in `notes/assetto.md`.
+- In `settings.ini`, `whole_track=1` under `[ReRbrGrass]` lets grass grow on marked materials beyond the
+  40 m driveline band. A track with this option and no marked materials grows no grass. Existing luminance,
+  cover and occlusion masks still apply (`track::GrassFx`, `grass::add`).
 - `[ReRbrGrass] cover=<file>` and `cover_rect=xmin,ymin,xmax,ymax` (ReRBR's own, 2026-11-24; `track::GrassFx::cover`,
   `stage::Cover`, `Field::grassy`): a cover map, an 8-bit greyscale PNG in `Textures.zip`, a byte a texel over the
   rectangle (the stage's x and y as the `.trk` has them, row 0 at `ymin`): 0 no grass, any other value grows grass as

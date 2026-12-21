@@ -2047,6 +2047,10 @@ until 158 m off, and the one worker built every bare tile again at each share st
   card instead of stretching it (the filtering cost); some of Joux Verte's full tiles reach `CAPACITY` (6400 cards,
   ground laid over ground) and are cut short.
 
+For BTB tracks with `[ReRbrGrass]` and `whole_track=1`, `grass::Line::WholeTrack` gives zero distance
+for the ground, occluders and tile density. The camera still sets the draw distance. The default stays
+a 40 m corridor (`whole_track_keeps_grass_tiles_beyond_the_driveline_band`).
+
 Grass made on the GPU (2026-11-22, `grass/made.rs`, `grass_made.wgsl`, `grass_cards.wgsl`; user goal "lots of grass,
 even in the distance" without the cost): replaced the CPU's tile meshes (`Ring`, `SLOTS`, ranks and shares, 765 MB).
 - Bake (CPU, once a tile, `Field::bake`): an 8 m tile in 64x64 cells of 12.5 cm (5 more past each side for the
