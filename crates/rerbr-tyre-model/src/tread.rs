@@ -222,6 +222,10 @@ pub struct Input {
     pub rolling_power: f64,
     /// The brake disc's radiation onto the rim, W.
     pub rim_power: f64,
+    /// The share of the surface friction's return to the tyre (the rest is dissipated in or on the ground: the
+    /// shear plane in a loose layer is in the soil, not at the rubber, 0.1.21 gravel-heat review); 1 on a hard
+    /// surface.
+    pub surface_share: f64,
     /// The patch (m², 0 off the ground) and the road's wetness (0-1).
     pub contact_area: f64,
     pub wetness: f64,
@@ -292,7 +296,7 @@ impl Tread {
         let rim = RIM_SHARE * x.rim_power;
         let slip = x.slip_long + x.slip_lat;
         let kept = deformation_heat(x.deformation, slip);
-        let friction = TYRE_SHARE * (slip - kept);
+        let friction = TYRE_SHARE * x.surface_share * (slip - kept);
         let surface = s + (friction - into_tread - to_air - to_road) * x.dt / p.skin_capacity;
         let bulk = b + (kept + x.rolling_power * tread_share + into_tread - to_carcass) * x.dt / p.tread_capacity;
         let carcass =
@@ -341,6 +345,7 @@ mod tests {
             deformation: 0.0,
             rolling_power: 0.0,
             rim_power: 0.0,
+            surface_share: 1.0,
             contact_area: 0.028,
             wetness: 0.0,
             speed,
@@ -410,7 +415,9 @@ mod tests {
             + h * p.sidewall_area * (t.carcass - AMBIENT);
         let slip = x.slip_long + x.slip_lat;
         let kept = deformation_heat(x.deformation, slip);
-        let net = (kept + TYRE_SHARE * (slip - kept) + x.rolling_power + RIM_SHARE * x.rim_power - out) * x.dt;
+        let net = (kept + TYRE_SHARE * x.surface_share * (slip - kept) + x.rolling_power + RIM_SHARE * x.rim_power
+            - out)
+            * x.dt;
         assert!((stored - net).abs() < 1e-9 * net.abs().max(1.0), "{stored} {net}");
     }
 
@@ -475,6 +482,32 @@ mod tests {
         let (d, w) = (run(start, &p, &dry, 1800.0), run(start, &p, &wet, 1800.0));
         let cooler = d.temps.bulk - w.temps.bulk;
         assert!((5.0..8.0).contains(&cooler), "{cooler} {d:?} {w:?}");
+    }
+
+    #[test]
+    fn the_soil_takes_the_surface_friction_where_the_patch_slides_in_it() {
+        // On a loose surface the failure plane is in the soil: the surface friction's return to the tyre falls to
+        // the rubber share (0 on a full loose layer), while the blocks' kept deformation heat stays (the force
+        // still passes through the blocks). Energy still balances, with the soil's share simply not entering.
+        let p = params();
+        let base = Input { deformation: 4000.0, ..input(9000.0, 20.0) };
+        let soil = Input { surface_share: 0.0, ..base };
+        let t = Tread {
+            temps: Temperatures { surface: 340.0, bulk: 330.0 },
+            carcass: 320.0,
+            budget: Budget::default(),
+            worn: 0.0,
+        };
+        let n = t.step(&p, &soil);
+        assert_eq!(n.budget.friction, 0.0);
+        assert!(n.budget.deformation > 0.0);
+        let kept = deformation_heat(base.deformation, 9000.0);
+        assert!((n.budget.deformation - kept * base.dt).abs() < 1e-9);
+        // Half the return: half the surface heat of the whole-return step, the bulk's kept heat unchanged.
+        let half = t.step(&p, &Input { surface_share: 0.5, ..base });
+        let whole = t.step(&p, &base);
+        assert!((half.budget.friction * 2.0 - whole.budget.friction).abs() < 1e-9);
+        assert_eq!(half.budget.deformation, whole.budget.deformation);
     }
 
     #[test]
