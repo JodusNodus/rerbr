@@ -1,0 +1,755 @@
+//! The map's build (`notes/water.md` "The map"): the road's cells from the collision mesh, the relief the mesh lacks,
+//! the hollows filled, the rain routed, the film, the wetness. Single-threaded and in a fixed order: the same files
+//! and setting give the same cells, bit for bit.
+
+use std::cmp::Reverse;
+use std::collections::{BinaryHeap, HashMap};
+use std::hash::{BuildHasherDefault, Hasher};
+
+use rbr_formats::col::{ColFile, Triangle};
+use rbr_formats::mat::{self, MatFile, MatRun};
+use rbr_formats::world::material;
+
+use crate::family::{family, Kind};
+use crate::field::{Cell, Field, Level, Setting, Tile, Wear, CELL, TILE};
+use crate::noise::{hash, smoothstep, unit, Noise};
+
+const NONE: u32 = u32::MAX;
+
+/// A tile index's hasher: the two words mixed by a multiply (the default SipHash cost a third of the build).
+#[derive(Default)]
+struct TileHasher(u64);
+
+impl Hasher for TileHasher {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+    fn write(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.0 = (self.0 ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
+        }
+    }
+    fn write_i32(&mut self, i: i32) {
+        self.0 = (self.0.rotate_left(29) ^ u64::from(i as u32)).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    }
+    fn write_usize(&mut self, _: usize) {}
+}
+
+type TileMap = HashMap<[i32; 2], u32, BuildHasherDefault<TileHasher>>;
+const TILE_CELLS: usize = TILE * TILE;
+
+/// A collision triangle spanning more than this, metres, is a wall or a sliver, not road.
+const MAX_SPAN: f32 = 64.0;
+/// A triangle steeper than this (its normal's z below it) is not road.
+const MIN_NORMAL_Z: f32 = 0.6;
+
+/// The neighbours' offsets, the four sides first, and their distances in cells.
+const DIRS: [(i64, i64); 8] = [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)];
+const DIST: [f32; 8] = [1.0, 1.0, 1.0, 1.0, SQRT2, SQRT2, SQRT2, SQRT2];
+const SQRT2: f32 = std::f32::consts::SQRT_2;
+
+/// Noise salts, one field each.
+const SALT_RUT: u32 = 1;
+const SALT_POTHOLE: u32 = 2;
+const SALT_RAGGED: u32 = 3;
+const SALT_UNEVEN: u32 = 4;
+const SALT_BERM: u32 = 8;
+const SALT_DAMP: u32 = 9;
+
+/// The wear's factor on ruts, potholes and unevenness (ours).
+fn wear_factor(wear: Wear) -> f32 {
+    match wear {
+        Wear::New => 0.5,
+        Wear::Normal => 1.0,
+        Wear::Worn => 1.6,
+    }
+}
+
+/// Wheel tracks' distances from the road's edge, m: a lane's outer and inner track (lane wheel paths about 0.7-0.9 m
+/// in from its edge and 1.5-1.8 m apart, AASHTO lane and vehicle widths).
+const TRACKS: [f32; 2] = [0.8, 2.3];
+/// A track's half width, m (the Gaussian's): a rut about 0.5 m across.
+const TRACK_WIDTH: f32 = 0.22;
+/// How far a track wanders across the road, m, over this length along it, m (ours: ruts follow the traffic's line).
+const TRACK_WANDER: f32 = 0.25;
+const TRACK_WANDER_SCALE: f32 = 15.0;
+/// Rut depths at wear factor 1, m: gravel 30 mm (unsealed roads' ruts 20-50 mm, ARRB unsealed roads manual); tarmac
+/// 4 mm (asphalt rutting under 5 mm on a road in good repair, FHWA LTPP distress manual's low severity under 6 mm).
+const RUT: [f32; 2] = [0.004, 0.030];
+/// How far in from the road's edge the distance is measured, m: the relief's terms reach no further in (beyond, the
+/// middle of a wide area).
+const EDGE_REACH: f32 = 4.0;
+/// Potholes: one candidate per square of this side, m.
+const POTHOLE_GRID: f32 = 4.0;
+/// Candidates kept, tarmac by wear (new, normal, worn) and gravel per unit wear factor.
+const POTHOLE_TARMAC: [f32; 3] = [0.0, 0.015, 0.05];
+const POTHOLE_GRAVEL: f32 = 0.10;
+/// Radius ranges, m, and depth ranges, m (tarmac, gravel): FHWA LTPP's potholes 25-50 mm deep and more; gravel's
+/// deeper and wider.
+const POTHOLE_RADIUS: [[f32; 2]; 2] = [[0.2, 0.6], [0.25, 0.9]];
+const POTHOLE_DEPTH: [[f32; 2]; 2] = [[0.015, 0.040], [0.030, 0.090]];
+/// Unevenness at wear factor 1, m (tarmac, gravel): its octaves, m, and their weights.
+const UNEVEN: [f32; 2] = [0.004, 0.008];
+const UNEVEN_SCALES: [f32; 3] = [6.0, 2.5, 1.0];
+const UNEVEN_WEIGHTS: [f32; 3] = [0.5, 0.3, 0.2];
+/// Tarmac's edge sag at wear factor 1, m, over this distance from the edge, m: worn edges settle below the crown's line.
+const EDGE_SAG: f32 = 0.006;
+const EDGE_SAG_WIDTH: f32 = 0.6;
+/// What holds the water at the road's edge, at most, m (tarmac, gravel): the verge's lip over tarmac, a gravel road's
+/// berm of graded-off stones; broken in places, where the water runs off.
+const BERM: [f32; 2] = [0.010, 0.025];
+/// The deepest a puddle stands, m (tarmac, gravel), and the least depth kept.
+const POND_MAX: [f32; 2] = [0.06, 0.10];
+const POND_MIN: f32 = 0.0005;
+/// Freeman's (1991) multiple-flow exponent.
+const FLOW_EXP: f32 = 1.1;
+/// The least slope the film takes (a flat road still drains).
+const MIN_SLOPE: f32 = 0.005;
+/// The film's cap, m.
+const FILM_MAX: f32 = 0.006;
+/// Texture depths, m: tarmac by grade (fine, medium, coarse; rally tarmac's mean texture depth 0.4-1.2 mm), a loose
+/// road's surface stones.
+const TEXTURE_TARMAC: [f32; 3] = [0.0004, 0.0007, 0.0010];
+const TEXTURE_LOOSE: f32 = 0.003;
+/// Damp: puddles lose this depth and keep this share of the rest, kept from this depth, m.
+const DAMP_POND_LOSS: f32 = 0.004;
+const DAMP_POND_SHARE: f32 = 0.6;
+const DAMP_POND_MIN: f32 = 0.001;
+/// Damp: how far from a puddle the road is still soaked, m.
+const DAMP_HALO: f32 = 1.5;
+
+/// The map of the stage with collision mesh `col` and surfaces `mat` (the entry `setting`'s wear and wetness select)
+/// under `setting`. A stage whose `.mat` has no such entry, or no road, gives an empty map.
+pub fn build(col: &ColFile, mat: &MatFile, setting: Setting) -> Field {
+    let wetness = match setting.level {
+        Level::Damp => "damp",
+        Level::Wet => "wet",
+    };
+    let wear = match setting.wear {
+        Wear::New => "new",
+        Wear::Normal => "normal",
+        Wear::Worn => "worn",
+    };
+    let runs = mat::select(&mat.entries, wear, wetness).map_or(&[][..], |i| &mat.entries[i].runs[..]);
+    let raster = Raster::of(col, runs);
+    let noise = Noise { seed: hash(setting.map, 0x5741_5445, 0) };
+    let road = Road::of(&raster, noise, setting.wear);
+    let water = Water::of(&road, setting, noise);
+    Field::new(setting, raster.tiles(&road, &water))
+}
+
+/// The collision mesh's road triangles drawn into cells: the topmost under each cell's centre.
+struct Raster {
+    origins: Vec<[i32; 2]>,
+    index: TileMap,
+    /// Per tile cell: height (NaN where nothing is drawn) and surface id.
+    height: Vec<f32>,
+    surface: Vec<u8>,
+}
+
+/// The surface id at the barycentric weights `w` of triangle `t` (`particles::ground::Ground::below`'s pick in the
+/// renderer: the blend attribute picks the material, its grid nibbles the run's cell).
+fn surface_at(t: &Triangle, runs: &[MatRun], w: [f32; 3]) -> Option<u8> {
+    let dot = |v: [f32; 3]| w[0] * v[0] + w[1] * v[1] + w[2] * v[2];
+    let (blend, _) = t.attr_a();
+    let k = usize::from(dot(blend.map(|b| f32::from(b) / 31.0)) >= 0.5);
+    let grid = std::array::from_fn(|i| f32::from(t.grid[3 * k + i] & 0xf) / 15.0);
+    let run = runs.get(t.materials[k] as usize)?;
+    let width = run.width.clamp(1, 256) as usize;
+    let cell = ((width as f32 * dot(grid)).floor() as usize).min(width - 1);
+    run.cells.get(cell).copied()
+}
+
+fn is_road(surface: u8) -> bool {
+    surface != 0 && family(u32::from(surface)).is_some()
+}
+
+fn barycentric(c: [[f32; 3]; 3], x: f32, y: f32) -> Option<[f32; 3]> {
+    let d = (c[1][1] - c[2][1]) * (c[0][0] - c[2][0]) + (c[2][0] - c[1][0]) * (c[0][1] - c[2][1]);
+    if d.abs() < 1e-9 {
+        return None;
+    }
+    let a = ((c[1][1] - c[2][1]) * (x - c[2][0]) + (c[2][0] - c[1][0]) * (y - c[2][1])) / d;
+    let b = ((c[2][1] - c[0][1]) * (x - c[2][0]) + (c[0][0] - c[2][0]) * (y - c[2][1])) / d;
+    let e = 1.0 - a - b;
+    const SLACK: f32 = -1e-4;
+    (a >= SLACK && b >= SLACK && e >= SLACK).then_some([a, b, e])
+}
+
+impl Raster {
+    fn of(col: &ColFile, runs: &[MatRun]) -> Raster {
+        let mut r = Raster { origins: Vec::new(), index: TileMap::default(), height: Vec::new(), surface: Vec::new() };
+        if runs.is_empty() {
+            return r;
+        }
+        for cell in &col.cells {
+            for t in &cell.tree.triangles {
+                let [Some(a), Some(b), Some(c)] = t.vertices.map(|v| cell.vertices.get(v as usize).copied()) else {
+                    continue;
+                };
+                r.draw(t, [a, b, c], runs);
+            }
+        }
+        r
+    }
+
+    fn draw(&mut self, t: &Triangle, c: [[f32; 3]; 3], runs: &[MatRun]) {
+        let lo = |k: usize| c[0][k].min(c[1][k]).min(c[2][k]);
+        let hi = |k: usize| c[0][k].max(c[1][k]).max(c[2][k]);
+        if !(hi(0) - lo(0) <= MAX_SPAN && hi(1) - lo(1) <= MAX_SPAN) {
+            return;
+        }
+        let (u, v) = ([0, 1, 2].map(|k| c[1][k] - c[0][k]), [0, 1, 2].map(|k| c[2][k] - c[0][k]));
+        let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+        let len = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+        if !(len > 0.0 && n[2].abs() / len >= MIN_NORMAL_Z) {
+            return;
+        }
+        // Only triangles with road at a corner or the middle: the terrain around the stage is never drawn.
+        let third = 1.0 / 3.0;
+        let probes = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [third, third, third]];
+        if !probes.iter().any(|&w| surface_at(t, runs, w).is_some_and(is_road)) {
+            return;
+        }
+        let (x0, x1) = ((lo(0) / CELL).floor() as i64, (hi(0) / CELL).floor() as i64);
+        let (y0, y1) = ((lo(1) / CELL).floor() as i64, (hi(1) / CELL).floor() as i64);
+        for cy in y0..=y1 {
+            for cx in x0..=x1 {
+                let (x, y) = ((cx as f32 + 0.5) * CELL, (cy as f32 + 0.5) * CELL);
+                let Some(w) = barycentric(c, x, y) else { continue };
+                let z = w[0] * c[0][2] + w[1] * c[1][2] + w[2] * c[2][2];
+                let i = self.slot(cx, cy);
+                if self.height[i].is_nan() || z > self.height[i] {
+                    self.height[i] = z;
+                    self.surface[i] = surface_at(t, runs, w).unwrap_or(0);
+                }
+            }
+        }
+    }
+
+    /// The slot of cell `(cx, cy)`, its tile made on first use.
+    fn slot(&mut self, cx: i64, cy: i64) -> usize {
+        let t = TILE as i64;
+        let origin = [cx.div_euclid(t) as i32, cy.div_euclid(t) as i32];
+        let tile = *self.index.entry(origin).or_insert_with(|| {
+            self.origins.push(origin);
+            self.height.resize(self.height.len() + TILE_CELLS, f32::NAN);
+            self.surface.resize(self.surface.len() + TILE_CELLS, 0);
+            (self.origins.len() - 1) as u32
+        });
+        tile as usize * TILE_CELLS + (cy.rem_euclid(t) * t + cx.rem_euclid(t)) as usize
+    }
+
+    /// The slot of cell `(cx, cy)` if its tile exists.
+    fn find(&self, cx: i64, cy: i64) -> Option<usize> {
+        let t = TILE as i64;
+        let tile = *self.index.get(&[cx.div_euclid(t) as i32, cy.div_euclid(t) as i32])?;
+        Some(tile as usize * TILE_CELLS + (cy.rem_euclid(t) * t + cx.rem_euclid(t)) as usize)
+    }
+
+    /// The global cell of slot `i`.
+    fn cell_of(&self, i: usize) -> (i64, i64) {
+        let o = self.origins[i / TILE_CELLS];
+        let local = i % TILE_CELLS;
+        (i64::from(o[0]) * TILE as i64 + (local % TILE) as i64, i64::from(o[1]) * TILE as i64 + (local / TILE) as i64)
+    }
+
+    /// The map's tiles from the road's cells and their water.
+    fn tiles(&self, road: &Road, water: &Water) -> Vec<Tile> {
+        let mut tiles: Vec<Tile> = self
+            .origins
+            .iter()
+            .enumerate()
+            .map(|(t, &origin)| Tile {
+                origin,
+                cells: vec![Cell::default(); TILE_CELLS],
+                heights: self.height[t * TILE_CELLS..(t + 1) * TILE_CELLS]
+                    .iter()
+                    .map(|h| if h.is_nan() { 0.0 } else { *h })
+                    .collect(),
+            })
+            .collect();
+        for (r, &slot) in road.slot.iter().enumerate() {
+            let loose = road.kind[r] == Kind::Loose;
+            let um = |m: f32| (m * 1e6).round().clamp(0.0, 65535.0) as u16;
+            tiles[slot as usize / TILE_CELLS].cells[slot as usize % TILE_CELLS] = Cell {
+                depth_um: um(water.depth[r]),
+                wetness: (water.wetness[r].clamp(0.0, 1.0) * 65535.0).round() as u16,
+                relief_um: um(road.relief[r]),
+                flags: Cell::ROAD | if loose { Cell::LOOSE } else { 0 },
+            };
+        }
+        tiles
+    }
+}
+
+/// The road's cells, compact: their place, neighbours, kind and relief.
+struct Road {
+    /// Each raster slot's road cell, `NONE` off the road.
+    id: Vec<u32>,
+    /// Each road cell's raster slot and its ground-plane centre, m.
+    slot: Vec<u32>,
+    at: Vec<[f32; 2]>,
+    /// The road cells about each (`DIRS`' order), `NONE` off the road.
+    near: Vec<[u32; 8]>,
+    kind: Vec<Kind>,
+    /// The tarmac's texture depth, m (a loose road's stones).
+    texture: Vec<f32>,
+    /// The damp record's water factor of the cell's family.
+    damp: Vec<f32>,
+    /// The distance to the road's edge, m.
+    edge: Vec<f32>,
+    /// The surface's own hollows below the collision mesh, m (signed: unevenness rises too), and the wheel tracks'
+    /// share, 0 to 1.
+    relief: Vec<f32>,
+    track: Vec<f32>,
+    /// The collision surface's height, m.
+    height: Vec<f32>,
+}
+
+impl Road {
+    fn of(raster: &Raster, noise: Noise, wear: Wear) -> Road {
+        let mut id = vec![NONE; raster.surface.len()];
+        let mut slot = Vec::new();
+        for (i, (&s, h)) in raster.surface.iter().zip(&raster.height).enumerate() {
+            if !h.is_nan() && is_road(s) {
+                id[i] = slot.len() as u32;
+                slot.push(i as u32);
+            }
+        }
+        let cells: Vec<(i64, i64)> = slot.iter().map(|&i| raster.cell_of(i as usize)).collect();
+        let near = cells
+            .iter()
+            .map(|&(cx, cy)| DIRS.map(|(dx, dy)| raster.find(cx + dx, cy + dy).map_or(NONE, |i| id[i])))
+            .collect();
+        let at = cells.iter().map(|&(cx, cy)| [(cx as f32 + 0.5) * CELL, (cy as f32 + 0.5) * CELL]).collect();
+        let surfaces: Vec<u32> = slot.iter().map(|&i| u32::from(raster.surface[i as usize])).collect();
+        let kind = surfaces.iter().map(|&s| family(s).map_or(Kind::Hard, |f| f.kind)).collect::<Vec<_>>();
+        let texture = surfaces
+            .iter()
+            .zip(&kind)
+            .map(|(&s, k)| match k {
+                Kind::Loose => TEXTURE_LOOSE,
+                Kind::Hard => {
+                    let name = material(s).name;
+                    let grade = ["_Fine_", "_Medium_", "_Coarse_"].iter().position(|g| name.contains(g));
+                    TEXTURE_TARMAC[grade.unwrap_or(1)]
+                }
+            })
+            .collect();
+        let damp = surfaces.iter().map(|&s| family(s).map_or(0.25, |f| f.water[1])).collect();
+        let height = slot.iter().map(|&i| raster.height[i as usize]).collect();
+        let n = slot.len();
+        let mut road = Road {
+            id,
+            slot,
+            at,
+            near,
+            kind,
+            texture,
+            damp,
+            edge: vec![0.0; n],
+            relief: vec![0.0; n],
+            track: vec![0.0; n],
+            height,
+        };
+        road.edge = road.distance(|r| road.is_edge(r).then_some(0.5 * CELL), EDGE_REACH);
+        (road.relief, road.track) = relief(&road, raster, noise, wear);
+        road
+    }
+
+    fn len(&self) -> usize {
+        self.slot.len()
+    }
+
+    fn is_edge(&self, r: usize) -> bool {
+        self.near[r].contains(&NONE)
+    }
+
+    /// The distance over the road from the cells `seed` starts (at its distance), m, to `limit` (beyond: infinite):
+    /// Dijkstra over the eight neighbours.
+    fn distance(&self, seed: impl Fn(usize) -> Option<f32>, limit: f32) -> Vec<f32> {
+        let mut d: Vec<f32> = (0..self.len()).map(|r| seed(r).unwrap_or(f32::INFINITY)).collect();
+        let mut heap: BinaryHeap<_> =
+            d.iter().enumerate().filter(|(_, s)| s.is_finite()).map(|(r, &s)| Reverse((key(s), r as u32))).collect();
+        while let Some(Reverse((k, r))) = heap.pop() {
+            let r = r as usize;
+            if k != key(d[r]) {
+                continue;
+            }
+            for (j, &n) in self.near[r].iter().enumerate() {
+                let next = d[r] + DIST[j] * CELL;
+                if n != NONE && next < d[n as usize] && next <= limit {
+                    d[n as usize] = next;
+                    heap.push(Reverse((key(next), n)));
+                }
+            }
+        }
+        d
+    }
+}
+
+/// A total order on floats as an integer key (no NaN reaches it).
+fn key(x: f32) -> u32 {
+    let b = x.to_bits();
+    if b & 0x8000_0000 != 0 {
+        !b
+    } else {
+        b | 0x8000_0000
+    }
+}
+
+/// The water on the road's cells.
+struct Water {
+    depth: Vec<f32>,
+    wetness: Vec<f32>,
+}
+
+impl Water {
+    fn of(road: &Road, setting: Setting, noise: Noise) -> Water {
+        let surface: Vec<f32> = road.height.iter().zip(&road.relief).map(|(h, d)| h - d).collect();
+        let flood = Flood::of(road, &surface, noise);
+        let pond: Vec<f32> = (0..road.len())
+            .map(|r| {
+                let max = POND_MAX[usize::from(road.kind[r] == Kind::Loose)];
+                let p = (flood.level[r] - surface[r]).min(max);
+                if p < POND_MIN {
+                    0.0
+                } else {
+                    p
+                }
+            })
+            .collect();
+        let length = flood.drainage(road);
+        match setting.level {
+            Level::Wet => {
+                let film: Vec<f32> = (0..road.len())
+                    .map(|r| gallaway(road.texture[r], length[r], setting.rain_mm_h, flood.slope(road, r)))
+                    .collect();
+                let film = smooth(road, &film);
+                Water { depth: (0..road.len()).map(|r| pond[r] + film[r]).collect(), wetness: vec![1.0; road.len()] }
+            }
+            Level::Damp => {
+                let depth: Vec<f32> = pond
+                    .iter()
+                    .map(|&p| {
+                        let d = (p - DAMP_POND_LOSS).max(0.0) * DAMP_POND_SHARE;
+                        if d > DAMP_POND_MIN {
+                            d
+                        } else {
+                            0.0
+                        }
+                    })
+                    .collect();
+                let near_water = road.distance(|r| (depth[r] > 0.0).then_some(0.0), DAMP_HALO);
+                let wetness: Vec<f32> = (0..road.len())
+                    .map(|r| {
+                        let [x, y] = road.at[r];
+                        let n = 0.45 + 1.1 * (0.5 + 0.5 * noise.fbm(x, y, &[25.0, 9.0], &[0.65, 0.35], SALT_DAMP));
+                        let tracks = if road.kind[r] == Kind::Hard { 1.0 - 0.35 * road.track[r] } else { 1.0 };
+                        let edges = 1.0 + 0.6 * (1.0 - smoothstep(0.0, 0.8, road.edge[r]));
+                        let w = road.damp[r] * n * tracks * edges + 0.3 * smoothstep(10.0, 40.0, length[r]);
+                        w.max(1.0 - near_water[r] / DAMP_HALO).clamp(0.02, 1.0)
+                    })
+                    .collect();
+                let mut wetness = smooth(road, &wetness);
+                for (w, d) in wetness.iter_mut().zip(&depth) {
+                    if *d > 0.0 {
+                        *w = 1.0;
+                    }
+                }
+                Water { depth, wetness }
+            }
+        }
+    }
+}
+
+/// The 3x3 mean of `values` over each cell's road neighbours and itself.
+fn smooth(road: &Road, values: &[f32]) -> Vec<f32> {
+    (0..road.len())
+        .map(|r| {
+            let (mut sum, mut n) = (values[r], 1.0);
+            for &j in &road.near[r] {
+                if j != NONE {
+                    sum += values[j as usize];
+                    n += 1.0;
+                }
+            }
+            sum / n
+        })
+        .collect()
+}
+
+/// The film above the texture's tops, m, by Gallaway et al.'s water film depth (TTI research report 138-5, 1979):
+/// WFD = 3.38e-3 T^0.11 L^0.43 I^0.59 S^-0.42 - T in inches, feet and in/h (texture depth `texture`, drainage length
+/// `length`, rain `rain_mm_h`, slope `slope`), from 0 to [`FILM_MAX`].
+fn gallaway(texture: f32, length: f32, rain_mm_h: f32, slope: f32) -> f32 {
+    if rain_mm_h <= 0.0 || length <= 0.0 {
+        return 0.0;
+    }
+    let t = texture / 0.0254;
+    let l = length * 3.2808;
+    let i = rain_mm_h / 25.4;
+    let s = slope.max(MIN_SLOPE);
+    let wfd = 3.38e-3 * t.powf(0.11) * l.powf(0.43) * i.powf(0.59) * s.powf(-0.42) - t;
+    (wfd * 0.0254).clamp(0.0, FILM_MAX)
+}
+
+/// The relief below the collision surface, m, and the wheel tracks' share, 0 to 1, of each road cell.
+fn relief(road: &Road, raster: &Raster, noise: Noise, wear: Wear) -> (Vec<f32>, Vec<f32>) {
+    let fw = wear_factor(wear);
+    let mut relief = Vec::with_capacity(road.len());
+    let mut track = Vec::with_capacity(road.len());
+    for r in 0..road.len() {
+        let [x, y] = road.at[r];
+        let loose = road.kind[r] == Kind::Loose;
+        let k = usize::from(loose);
+        let e = road.edge[r];
+        let along = 0.35 + 0.65 * smoothstep(0.3, 0.7, noise.value(x, y, 20.0, SALT_RUT));
+        let wander = TRACK_WANDER * (2.0 * noise.value(x, y, TRACK_WANDER_SCALE, SALT_RUT + 16) - 1.0);
+        let profile = TRACKS.iter().map(|c| (-((e - c - wander) / TRACK_WIDTH).powi(2)).exp()).fold(0.0, f32::max);
+        let tracks = profile * along;
+        let rut = RUT[k] * fw * tracks;
+        let pothole = pothole(road, raster, noise, wear, loose, x, y);
+        let uneven = UNEVEN[k] * fw * noise.fbm(x, y, &UNEVEN_SCALES, &UNEVEN_WEIGHTS, SALT_UNEVEN);
+        let sag = if loose { 0.0 } else { EDGE_SAG * fw * (1.0 - smoothstep(0.0, EDGE_SAG_WIDTH, e)) };
+        relief.push(rut + pothole + uneven + sag);
+        track.push(tracks);
+    }
+    (relief, track)
+}
+
+/// The deepest pothole at `(x, y)`, m: the candidates of the 3x3 squares about it.
+fn pothole(road: &Road, raster: &Raster, noise: Noise, wear: Wear, loose: bool, x: f32, y: f32) -> f32 {
+    let fw = wear_factor(wear);
+    let k = usize::from(loose);
+    let chance = if loose {
+        POTHOLE_GRAVEL * fw
+    } else {
+        POTHOLE_TARMAC[match wear {
+            Wear::New => 0,
+            Wear::Normal => 1,
+            Wear::Worn => 2,
+        }]
+    };
+    if chance <= 0.0 {
+        return 0.0;
+    }
+    let (gx, gy) = ((x / POTHOLE_GRID).floor() as i32, (y / POTHOLE_GRID).floor() as i32);
+    let mut deepest: f32 = 0.0;
+    for dy in -1..=1 {
+        for dx in -1..=1 {
+            let (cx, cy) = ((gx + dx) as u32, (gy + dy) as u32);
+            let h = |i: u32| unit(hash(cx, cy, noise.seed ^ SALT_POTHOLE.wrapping_mul(0x9e37_79b9) ^ i));
+            if h(0) >= chance {
+                continue;
+            }
+            let centre = [((gx + dx) as f32 + h(1)) * POTHOLE_GRID, ((gy + dy) as f32 + h(2)) * POTHOLE_GRID];
+            let radius = POTHOLE_RADIUS[k][0] + (POTHOLE_RADIUS[k][1] - POTHOLE_RADIUS[k][0]) * h(3);
+            let stretch = 1.0 + 0.6 * h(4);
+            let (sin, cos) = (std::f32::consts::PI * h(5)).sin_cos();
+            let depth = POTHOLE_DEPTH[k][0] + (POTHOLE_DEPTH[k][1] - POTHOLE_DEPTH[k][0]) * h(6);
+            let (px, py) = (x - centre[0], y - centre[1]);
+            let (u, v) = (px * cos + py * sin, -px * sin + py * cos);
+            let rho = ((u / (radius * stretch)).powi(2) + (v / radius).powi(2)).sqrt();
+            if rho >= 1.3 {
+                continue;
+            }
+            let ragged = rho * (1.0 + 0.2 * (2.0 * noise.value(x, y, 0.35, SALT_RAGGED) - 1.0));
+            if ragged < 1.0 && road_at(road, raster, centre) {
+                deepest = deepest.max(depth * (1.0 - ragged * ragged).powf(1.5));
+            }
+        }
+    }
+    deepest
+}
+
+/// Whether the point lies on a road cell (a pothole's centre must).
+fn road_at(road: &Road, raster: &Raster, p: [f32; 2]) -> bool {
+    let cell = |v: f32| (v / CELL).floor() as i64;
+    raster.find(cell(p[0]), cell(p[1])).is_some_and(|i| road.id[i] != NONE)
+}
+
+/// The priority flood (Barnes, Lehman & Mulla, Computers & Geosciences 62, 2014) over the road's surface: the level
+/// each cell's water stands to, the order the cells were reached and each cell's parent (the cell it was reached
+/// from). The edges are outlets, a loose road's at its berm.
+struct Flood {
+    level: Vec<f32>,
+    order: Vec<u32>,
+    rank: Vec<u32>,
+    parent: Vec<u32>,
+}
+
+impl Flood {
+    fn of(road: &Road, surface: &[f32], noise: Noise) -> Flood {
+        let n = road.len();
+        let mut level = vec![f32::INFINITY; n];
+        let mut parent = vec![NONE; n];
+        let mut done = vec![false; n];
+        let mut heap = BinaryHeap::new();
+        let mut counter = 0u32;
+        for r in 0..n {
+            if road.is_edge(r) {
+                let [x, y] = road.at[r];
+                let berm = BERM[usize::from(road.kind[r] == Kind::Loose)]
+                    * smoothstep(0.35, 0.65, noise.value(x, y, 6.0, SALT_BERM));
+                level[r] = surface[r] + berm;
+                heap.push(Reverse((key(level[r]), counter, r as u32)));
+                counter += 1;
+            }
+        }
+        let mut order = Vec::with_capacity(n);
+        while let Some(Reverse((_, _, r))) = heap.pop() {
+            let r = r as usize;
+            if done[r] {
+                continue;
+            }
+            done[r] = true;
+            order.push(r as u32);
+            for &j in &road.near[r] {
+                if j == NONE || done[j as usize] {
+                    continue;
+                }
+                let j = j as usize;
+                let l = surface[j].max(level[r]);
+                if l < level[j] {
+                    level[j] = l;
+                    parent[j] = r as u32;
+                    heap.push(Reverse((key(l), counter, j as u32)));
+                    counter += 1;
+                }
+            }
+        }
+        let mut rank = vec![NONE; n];
+        for (i, &r) in order.iter().enumerate() {
+            rank[r as usize] = i as u32;
+        }
+        Flood { level, order, rank, parent }
+    }
+
+    /// The water level's slope at road cell `r`: central differences over the four sides, one-sided at an edge.
+    fn slope(&self, road: &Road, r: usize) -> f32 {
+        let at = |k: usize| road.near[r][k];
+        let grad = |plus: u32, minus: u32| match (plus != NONE, minus != NONE) {
+            (true, true) => (self.level[plus as usize] - self.level[minus as usize]) / (2.0 * CELL),
+            (true, false) => (self.level[plus as usize] - self.level[r]) / CELL,
+            (false, true) => (self.level[r] - self.level[minus as usize]) / CELL,
+            (false, false) => 0.0,
+        };
+        grad(at(0), at(1)).hypot(grad(at(2), at(3)))
+    }
+
+    /// Each cell's drainage length, m: the area draining through it over a cell's width, the rain routed over the
+    /// water's level from the last cells reached to the first, to the lower neighbours reached before it by Freeman's
+    /// multiple flow directions, on a flat to its parent; the edges let it off the road.
+    fn drainage(&self, road: &Road) -> Vec<f32> {
+        let mut area = vec![CELL * CELL; road.len()];
+        for &r in self.order.iter().rev() {
+            let r = r as usize;
+            if road.is_edge(r) {
+                continue;
+            }
+            let mut weights = [0.0f32; 8];
+            let mut sum = 0.0;
+            for (k, &j) in road.near[r].iter().enumerate() {
+                if j == NONE || self.rank[j as usize] >= self.rank[r] {
+                    continue;
+                }
+                let drop = self.level[r] - self.level[j as usize];
+                if drop > 0.0 {
+                    weights[k] = (drop / (DIST[k] * CELL)).powf(FLOW_EXP);
+                    sum += weights[k];
+                }
+            }
+            let a = area[r];
+            if sum > 0.0 {
+                for (k, &j) in road.near[r].iter().enumerate() {
+                    if weights[k] > 0.0 {
+                        area[j as usize] += a * weights[k] / sum;
+                    }
+                }
+            } else if self.parent[r] != NONE {
+                area[self.parent[r] as usize] += a;
+            }
+        }
+        area.iter().map(|a| a / CELL).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A raster of `w` x `h` cells of tarmac from the origin, heights by `height`.
+    fn raster(w: i64, h: i64, height: impl Fn(i64, i64) -> f32) -> Raster {
+        let tarmac = (0..256).find(|&t| family(t).is_some_and(|f| f.kind == Kind::Hard)).unwrap() as u8;
+        let mut r = Raster { origins: Vec::new(), index: TileMap::default(), height: Vec::new(), surface: Vec::new() };
+        for cy in 0..h {
+            for cx in 0..w {
+                let i = r.slot(cx, cy);
+                r.height[i] = height(cx, cy);
+                r.surface[i] = tarmac;
+            }
+        }
+        r
+    }
+
+    fn flood(raster: &Raster) -> (Road, Vec<f32>, Flood) {
+        let noise = Noise { seed: 1 };
+        let road = Road::of(raster, noise, Wear::Normal);
+        let surface = road.height.clone();
+        let flood = Flood::of(&road, &surface, noise);
+        (road, surface, flood)
+    }
+
+    #[test]
+    fn a_bowl_fills_to_its_lowest_outlet() {
+        let r = raster(21, 21, |x, y| ((x - 10).pow(2) + (y - 10).pow(2)) as f32 * 0.001);
+        let (road, surface, flood) = flood(&r);
+        let rim = (0..road.len()).filter(|&i| road.is_edge(i)).map(|i| flood.level[i]).fold(f32::MAX, f32::min);
+        for i in (0..road.len()).filter(|&i| !road.is_edge(i)) {
+            assert_eq!(flood.level[i], rim.max(surface[i]));
+        }
+        assert!(rim >= 0.1, "an outlet holds at least its own height");
+    }
+
+    #[test]
+    fn a_tilted_plane_holds_no_water_and_its_rain_all_leaves_at_the_edges() {
+        let r = raster(30, 12, |x, y| x as f32 * 0.02 + y as f32 * 0.005);
+        let (road, surface, flood) = flood(&r);
+        assert!((0..road.len()).filter(|&i| !road.is_edge(i)).all(|i| flood.level[i] == surface[i]));
+        let length = flood.drainage(&road);
+        let out: f32 = (0..road.len()).filter(|&i| road.is_edge(i)).map(|i| length[i] * CELL).sum();
+        let total = road.len() as f32 * CELL * CELL;
+        assert!((out - total).abs() < 1e-3 * total, "{out} of {total} m2 left the road");
+        // The rain gathers toward the low side: the low edge's cells drain more than the high edge's.
+        let edge_mean = |x: f32| {
+            let cells: Vec<_> = (0..road.len()).filter(|&i| road.is_edge(i) && road.at[i][0] == x).collect();
+            cells.iter().map(|&i| length[i]).sum::<f32>() / cells.len() as f32
+        };
+        assert!(edge_mean(0.5 * CELL) > 5.0 * edge_mean(29.5 * CELL));
+    }
+
+    #[test]
+    fn gallaway_matches_a_hand_value() {
+        // T 0.7 mm = 0.02756 in, L 50 m = 164.04 ft, I 6 mm/h = 0.23622 in/h, S 0.01:
+        // 3.38e-3 * 0.67364 * 8.9625 * 0.42683 * 6.9187 = 0.060264 in, less T: 0.032704 in = 0.8307 mm.
+        let film = gallaway(0.0007, 50.0, 6.0, 0.01);
+        assert!((film - 0.8307e-3).abs() < 0.005e-3, "{film}");
+        // A short crowned path drains within the texture: no film above it.
+        assert_eq!(gallaway(0.0007, 3.0, 6.0, 0.025), 0.0);
+        assert_eq!(gallaway(0.0007, 50.0, 0.0, 0.01), 0.0);
+    }
+
+    #[test]
+    fn the_relief_has_ruts_in_the_wheel_tracks() {
+        let r = raster(200, 24, |_, _| 0.0);
+        let road = Road::of(&r, Noise { seed: 3 }, Wear::Worn);
+        // Across the road (6 m), the mean relief peaks near the tracks 0.8 m in from each edge.
+        let across = |e: f32| {
+            let cells: Vec<_> = (0..road.len()).filter(|&i| (road.edge[i] - e).abs() < 0.13).collect();
+            cells.iter().map(|&i| road.relief[i]).sum::<f32>() / cells.len() as f32
+        };
+        assert!(across(0.875) > across(1.625) + 0.001, "{} {}", across(0.875), across(1.625));
+    }
+}

@@ -11,8 +11,11 @@
 //! Only roads take the map (tarmac, gravel, dirt: [`Kind`]); every other surface keeps its `.mat` entry's record, as
 //! before. The 1.02 and NGP physics never read it: a run sets it only for our tyre models.
 
+mod build;
 mod family;
 mod field;
+mod noise;
 
+pub use build::build;
 pub use family::{family, Family, Kind};
-pub use field::{build, Cell, Field, Level, Setting, Tile, Water, Wear, CELL, TILE, WET_RAIN_MM_H};
+pub use field::{Cell, Field, Level, Setting, Tile, Water, Wear, CELL, TILE, WET_RAIN_MM_H};

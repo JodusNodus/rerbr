@@ -3,8 +3,6 @@
 
 use std::collections::HashMap;
 
-use rbr_formats::{col::ColFile, mat::MatFile};
-
 /// A cell's side, metres.
 pub const CELL: f32 = 0.25;
 /// A tile's side, cells.
@@ -113,8 +111,6 @@ pub struct Field {
     pub setting: Setting,
     tiles: Vec<Tile>,
     index: HashMap<[i32; 2], u32>,
-    /// A map with the same water everywhere (the placeholder until the build lands).
-    uniform: Option<Water>,
 }
 
 /// How far a cell's road may lie from the asked point's height and still be its ground, metres (a bridge over the
@@ -125,7 +121,7 @@ impl Field {
     /// A map of `tiles`.
     pub fn new(setting: Setting, tiles: Vec<Tile>) -> Field {
         let index = tiles.iter().enumerate().map(|(i, t)| (t.origin, i as u32)).collect();
-        Field { setting, tiles, index, uniform: None }
+        Field { setting, tiles, index }
     }
 
     /// The tiles, for the renderer's upload.
@@ -137,9 +133,6 @@ impl Field {
     /// point, of the road cells within [`REACH`] of `z` (their weights renormalised); `None` off every road (the
     /// surface keeps its record).
     pub fn sample(&self, x: f32, y: f32, z: f32) -> Option<Water> {
-        if let Some(water) = self.uniform {
-            return Some(water);
-        }
         let (gx, gy) = (x / CELL - 0.5, y / CELL - 0.5);
         let (x0, y0) = (gx.floor(), gy.floor());
         let (fx, fy) = (gx - x0, gy - y0);
@@ -159,28 +152,14 @@ impl Field {
         (sum > 0.0).then(|| Water { wetness: wetness / sum, depth: depth / sum })
     }
 
-    /// The cell at the global cell index `(cx, cy)` and its height.
-    fn cell(&self, cx: i64, cy: i64) -> Option<(Cell, f32)> {
+    /// The cell at the global cell index `(cx, cy)` (the cell covering x from `cx * CELL`) and its height.
+    pub fn cell(&self, cx: i64, cy: i64) -> Option<(Cell, f32)> {
         let t = TILE as i64;
         let origin = [cx.div_euclid(t) as i32, cy.div_euclid(t) as i32];
         let tile = &self.tiles[*self.index.get(&origin)? as usize];
         let i = (cy.rem_euclid(t) * t + cx.rem_euclid(t)) as usize;
         Some((tile.cells[i], tile.heights[i]))
     }
-}
-
-/// The map of the stage with collision mesh `col` and surfaces `mat` (the weather's entry: `mat::select`'s) under
-/// `setting`.
-///
-/// Placeholder: the same water on every point (wet 1 and 0.7 mm, damp 0.25 and none), the stage's old uniform
-/// wetness, until the build from the collision mesh lands (`notes/water.md`).
-pub fn build(col: &ColFile, mat: &MatFile, setting: Setting) -> Field {
-    let _ = (col, mat);
-    let water = match setting.level {
-        Level::Wet => Water { wetness: 1.0, depth: 0.7e-3 },
-        Level::Damp => Water { wetness: 0.25, depth: 0.0 },
-    };
-    Field { uniform: Some(water), ..Field::new(setting, Vec::new()) }
 }
 
 #[cfg(test)]

@@ -7,3 +7,6 @@ license = "GPL-3.0-or-later"
 
 [dependencies]
 rbr-formats = { path = "../rbr-formats" }
+
+[dev-dependencies]
+png = "0.18"
