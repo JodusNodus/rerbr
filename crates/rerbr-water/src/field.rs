@@ -38,6 +38,31 @@ pub struct Setting {
     pub rain_mm_h: f32,
 }
 
+/// The rain under [`Level::Wet`], mm/h: moderate to heavy rain (heavy from 7.6, AMS glossary). One value for every wet
+/// stage, so the physics and the viewer agree without the sky's preset (the viewer may draw more or less rain).
+pub const WET_RAIN_MM_H: f32 = 6.0;
+
+impl Setting {
+    /// The setting of stage `map` under the weather's `.mat` words (`rbr_gameplay::weather::Weather::mat_words`, the
+    /// `.mat` entry's): `wear` `new`, `normal` or `worn`, `wetness` `dry`, `damp` or `wet`. `None` when dry (no map) or
+    /// for a word it does not know.
+    pub fn of_mat_words(map: u32, wear: &str, wetness: &str) -> Option<Setting> {
+        let level = match wetness {
+            "damp" => Level::Damp,
+            "wet" => Level::Wet,
+            _ => return None,
+        };
+        let wear = match wear {
+            "new" => Wear::New,
+            "normal" => Wear::Normal,
+            "worn" => Wear::Worn,
+            _ => return None,
+        };
+        let rain_mm_h = if level == Level::Wet { WET_RAIN_MM_H } else { 0.0 };
+        Some(Setting { map, level, wear, rain_mm_h })
+    }
+}
+
 /// The water at a spot.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Water {

@@ -15,4 +15,4 @@ mod family;
 mod field;
 
 pub use family::{family, Family, Kind};
-pub use field::{build, Cell, Field, Level, Setting, Water, Wear, CELL, TILE};
+pub use field::{build, Cell, Field, Level, Setting, Tile, Water, Wear, CELL, TILE, WET_RAIN_MM_H};
