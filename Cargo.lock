@@ -3062,7 +3062,9 @@ dependencies = [
  "geo",
  "rbr-btb-writer",
  "rbr-formats",
+ "rbr-image",
  "roxmltree",
+ "serde_json",
  "spade",
  "svgtypes",
 ]

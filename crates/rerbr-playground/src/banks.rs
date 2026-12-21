@@ -124,7 +124,12 @@ fn tuft(grass: &mut Mesh, [x, h, z]: [f32; 3], seed: u64) {
 
 // Use the actual face centre for height, including where two slopes join.
 // Index by position so a change elsewhere cannot reshuffle a stand.
-pub fn plant(grass: &MultiPolygon, ground: &Mesh, pine: &mut Mesh) -> [Mesh; 5] {
+pub fn plant(
+    grass: &MultiPolygon,
+    ground: &Mesh,
+    pine: &mut Mesh,
+    mut forest: Option<&mut super::trees::Forest>,
+) -> [Mesh; 5] {
     let [mut stone, mut scrub, mut leaf, mut bark, mut grass_tufts] = std::array::from_fn(|_| Mesh::default());
     let edge = grass.buffer(-1.6);
     let verge = grass.buffer(-3.);
@@ -149,7 +154,10 @@ pub fn plant(grass: &MultiPolygon, ground: &Mesh, pine: &mut Mesh) -> [Mesh; 5] 
         }
         let size = rand(3);
         if patch > 0.85 && rand(4) < 0.34 && woodland.contains(&p) {
-            if rand(5) < 0.55 {
+            let broad = rand(5) >= 0.55;
+            if let Some(forest) = &mut forest {
+                forest.place([x, h, z], if broad { 4. + size * 6. } else { 6. + size * 9. }, broad);
+            } else if !broad {
                 let height = 6. + size * 9.;
                 trunk(&mut bark, [x, h, z], height);
                 conifer(pine, [x, h, z], height, seed);
@@ -202,7 +210,7 @@ fn dressing_stays_on_grass_clear_of_roads() {
         }
     }
     let mut pine = Mesh::default();
-    let [stone, scrub, leaf, bark, tufts] = plant(&plan.grass, &ground, &mut pine);
+    let [stone, scrub, leaf, bark, tufts] = plant(&plan.grass, &ground, &mut pine, None);
     let clear = plan.grass.buffer(-1.);
     for mesh in [pine, stone, scrub, leaf, bark, tufts] {
         assert!(!mesh.positions.is_empty());

@@ -55,7 +55,7 @@ fn broadleaf(mesh: &mut Mesh, x: f32, y: f32, h: f32) {
     }
 }
 
-pub fn basin(ground: &mut Mesh) -> [Mesh; 3] {
+pub fn basin(ground: &mut Mesh, mut forest: Option<&mut super::trees::Forest>) -> [Mesh; 3] {
     let mut trees = [Mesh::default(), Mesh::default(), Mesh::default()];
     let mut seed = 451;
     for i in -30..130 {
@@ -75,7 +75,14 @@ pub fn basin(ground: &mut Mesh) -> [Mesh; 3] {
             if margin(tx, ty) > 35. - 12. * stand && random(&mut seed) < 0.39 + 0.29 * stand {
                 let colour = (random(&mut seed) * 3.) as usize;
                 let h = 10. + 14. * random(&mut seed);
-                if colour == 1 || (margin(tx, ty) < 90. && stand > 1.) {
+                let broad = colour == 1 || (margin(tx, ty) < 90. && stand > 1.);
+                if let Some(forest) = &mut forest {
+                    // Anchor to the actual triangle of the 10 m terrain grid.
+                    let (u, v) = ((tx - x) / 10., (ty - y) / 10.);
+                    let base =
+                        a[1] * (1. - u.max(v)) + c[1] * u.min(v) + b[1] * (u - v).max(0.) + d[1] * (v - u).max(0.);
+                    forest.place([tx, base, -ty], if broad { h * 0.83 } else { h }, broad);
+                } else if broad {
                     broadleaf(&mut trees[colour], tx, ty, h * 0.83);
                 } else {
                     pine(&mut trees[colour], tx, ty, h);

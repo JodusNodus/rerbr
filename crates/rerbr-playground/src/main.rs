@@ -7,6 +7,7 @@ mod plan;
 mod signs;
 mod surface;
 mod terrain;
+mod trees;
 
 use geo::{Area, MultiPolygon, TriangulateEarcut};
 use rbr_btb_writer::{bank::TextureZip, ini, materials, mesh, objects::Objects, stage};
@@ -18,6 +19,7 @@ struct Mesh {
     positions: Vec<[f32; 3]>,
     normals: Vec<[f32; 3]>,
     wear: Vec<f32>,
+    uvs: Vec<[f32; 2]>,
 }
 
 impl Mesh {
@@ -61,7 +63,13 @@ impl Mesh {
         // Keep individual objects inside the 16-bit vertex range.
         const CHUNK: usize = 60_000;
         for (i, (positions, normals)) in self.positions.chunks(CHUNK).zip(self.normals.chunks(CHUNK)).enumerate() {
-            let uvs = positions.iter().map(|p| [p[0] / 10., p[2] / 10.]).collect::<Vec<_>>();
+            let planar;
+            let uvs = if self.uvs.is_empty() {
+                planar = positions.iter().map(|p| [p[0] / 10., p[2] / 10.]).collect::<Vec<_>>();
+                &planar[..]
+            } else {
+                &self.uvs[i * CHUNK..i * CHUNK + positions.len()]
+            };
             let triangles = (0..positions.len() as u32).step_by(3).map(|i| [i, i + 1, i + 2]).collect::<Vec<_>>();
             // BTB layer weights use UV sets 2 and 3. UV0 stays unchanged for collision.
             let (mut weights, mut unused, mut extra) = (Vec::new(), Vec::new(), Vec::new());
@@ -73,8 +81,8 @@ impl Mesh {
             let bytes = mesh::write(&mesh::XMesh {
                 positions,
                 normals,
-                uvs: &uvs,
-                uvs2: (!extra.is_empty()).then_some(&uvs),
+                uvs,
+                uvs2: (!extra.is_empty()).then_some(uvs),
                 more: &extra,
                 triangles: &triangles,
                 material,
@@ -90,17 +98,18 @@ impl Mesh {
     }
 }
 
-fn build(folder: &Path, course: lanes::Course) -> Result<(stage::CellStats, usize), String> {
+fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(stage::CellStats, usize), String> {
     let plan = plan::build();
     let mut objects = Objects::new(&folder.join("Objects.zip"), "yard")?;
     let mut bank = TextureZip::new(&folder.join("Textures.zip"))?;
+    let mut forest = cache.map(|dir| trees::Forest::load(dir, &mut bank)).transpose()?;
     let mut sections = String::new();
     let mut names = vec![];
     let mut maps = String::new();
     let (mut grass, gravel) = plan.quarry.meshes(&plan.grass, &plan.gravel)?;
-    let [mut pine, fir, spruce] = landscape::basin(&mut grass);
+    let [mut pine, fir, spruce] = landscape::basin(&mut grass, forest.as_mut());
     banks::smooth(&mut grass);
-    let [stone, scrub, leaf, bark, tufts] = banks::plant(&plan.grass, &grass, &mut pine);
+    let [stone, scrub, leaf, bark, tufts] = banks::plant(&plan.grass, &grass, &mut pine, forest.as_mut());
     let mut white = lanes::paint();
     let mut posts = lanes::posts(&mut white);
     let [steel, red, ink] = signs::draw(&plan, &mut white, &mut posts);
@@ -124,6 +133,9 @@ fn build(folder: &Path, course: lanes::Course) -> Result<(stage::CellStats, usiz
     ];
     let expected = layers.iter().filter(|l| l.1 != 0).map(|l| l.3.positions.len() / 3).sum::<usize>();
     for (index, (name, id, rgb, geometry)) in layers.into_iter().enumerate() {
+        if geometry.positions.is_empty() && id == 0 {
+            continue;
+        }
         let name = format!("yard\\{name}");
         let (size, mut pixels) = surface::tile(id, rgb);
         let texture = bank.put(rbr_formats::dds::rgba8_file(size, size, &pixels), "dds")?;
@@ -161,6 +173,9 @@ fn build(folder: &Path, course: lanes::Course) -> Result<(stage::CellStats, usiz
             }
         }
     }
+    if let Some(forest) = forest {
+        forest.write(&mut objects, &mut sections, &mut names)?;
+    }
     bank.finish()?;
     ini::write(folder, "objectlist.ini", objects.finish()?)?;
     ini::write(folder, "materials.ini", ini::materials_ini(&names, &sections))?;
@@ -195,9 +210,11 @@ fn build(folder: &Path, course: lanes::Course) -> Result<(stage::CellStats, usiz
 
 fn main() -> Result<(), String> {
     let mut args = std::env::args_os().skip(1);
-    let out =
-        args.next().ok_or("usage: rerbr-playground OUT [--course mixed|jumps|washboard] [--replace] [--prepare]")?;
+    let out = args.next().ok_or(
+        "usage: rerbr-playground OUT [--course mixed|jumps|washboard] [--tree-cache DIR] [--replace] [--prepare]",
+    )?;
     let (mut replace, mut prepare) = (false, false);
+    let mut cache = trees::local_cache();
     let mut course = lanes::Course::Mixed;
     while let Some(arg) = args.next() {
         match arg.to_str() {
@@ -209,10 +226,15 @@ fn main() -> Result<(), String> {
                     _ => return Err("expected mixed, jumps or washboard".into()),
                 }
             }
+            Some("--tree-cache") => cache = Some(args.next().ok_or("missing tree cache directory")?.into()),
             Some("--replace") => replace = true,
             Some("--prepare") => prepare = true,
             _ => return Err(format!("unknown option {arg:?}")),
         }
+    }
+    match &cache {
+        Some(dir) => println!("Using Spa tree bakes from {}", dir.display()),
+        None => println!("Using procedural trees (no Spa tree cache found)"),
     }
     let to = stage::Destination {
         out: Path::new(&out),
@@ -222,7 +244,7 @@ fn main() -> Result<(), String> {
         prefix: "yard",
         replaces: "generated by rerbr-playground",
     };
-    let ((stats, expected), path) = stage::publish(&to, |folder| build(folder, course))?;
+    let ((stats, expected), path) = stage::publish(&to, |folder| build(folder, course, cache.as_deref()))?;
     if prepare {
         let stage = stage::prepare(&path, &to.out.join("Kiln_Yard-stage"), None)?;
         let bytes = std::fs::read(format!("{stage}.col")).map_err(|e| e.to_string())?;

@@ -1,0 +1,108 @@
+//! Spa Chevron's Poly Haven tree bakes. Each atlas holds four views
+//! side by side (track maker a8e4a2972, trees::card_triangles).
+use super::Mesh;
+use rbr_btb_writer::{bank::TextureZip, materials, objects::Objects};
+use std::path::Path;
+
+const MODELS: [&str; 8] = [
+    "fir_tree_01__fir_tree_01_a_LOD0",
+    "fir_tree_01__fir_tree_01_b_LOD0",
+    "fir_tree_01__fir_tree_01_c_LOD0",
+    "pine_tree_01__pine_tree_01_a_LOD0",
+    "pine_tree_01__pine_tree_01_b_LOD0",
+    "pine_tree_01__pine_tree_01_c_LOD0",
+    "tree_small_02__tree_small_02_LOD0",
+    "jacaranda_tree__jacaranda_tree_LOD0",
+];
+
+pub fn local_cache() -> Option<std::path::PathBuf> {
+    let dir = Path::new(&std::env::var_os("HOME")?).join("rerbr-tracks/spa-chevron/cache/trees");
+    MODELS.iter().all(|key| ["json", "png"].iter().all(|ext| dir.join(format!("{key}.{ext}")).is_file())).then_some(dir)
+}
+
+struct Model {
+    half_width: f32,
+    texture: String,
+    mesh: Mesh,
+}
+
+pub struct Forest(Vec<Model>);
+
+impl Forest {
+    pub fn load(dir: &Path, bank: &mut TextureZip) -> Result<Self, String> {
+        let mut models = Vec::new();
+        for key in MODELS {
+            let read = |ext| {
+                let path = dir.join(format!("{key}.{ext}"));
+                std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))
+            };
+            let meta: serde_json::Value = serde_json::from_slice(&read("json")?).map_err(|e| format!("{key}: {e}"))?;
+            let dim = |k: &str| meta[k].as_f64().filter(|v| *v > 0.).ok_or_else(|| format!("{key}: invalid {k}"));
+            let half_width = (dim("radius")? * dim("width")? / dim("height")?) as f32;
+            let (w, h, rgba) = rbr_image::decode_png(&read("png")?).map_err(|e| format!("{key}: {e}"))?;
+            if !w.is_multiple_of(4)
+                || !meta["stamp"].as_str().is_some_and(|s| s.contains(" cards4 "))
+                || !(0.1..0.9).contains(&half_width)
+            {
+                return Err(format!("{key}: expected a four-view tree bake"));
+            }
+            let texture = bank.put(rbr_image::encode(true, w, h, rgba), "dds")?;
+            models.push(Model { half_width, texture, mesh: Mesh::default() });
+        }
+        Ok(Self(models))
+    }
+
+    pub fn place(&mut self, pos: [f32; 3], height: f32, broadleaf: bool) {
+        let [x, _, z] = pos;
+        let seed = x.to_bits().wrapping_mul(0x9e3779b9) ^ z.to_bits().wrapping_mul(0x85ebca6b);
+        let index = if broadleaf { 6 + seed as usize % 2 } else { seed as usize % 6 };
+        let model = &mut self.0[index];
+        let angle = (seed >> 8) as f32 * (std::f32::consts::PI / 16777216.);
+        cards(&mut model.mesh, pos, height, model.half_width * height, angle);
+    }
+
+    pub fn write(self, objects: &mut Objects, sections: &mut String, names: &mut Vec<String>) -> Result<(), String> {
+        for (i, model) in self.0.into_iter().enumerate() {
+            if model.mesh.positions.is_empty() {
+                continue;
+            }
+            let name = format!("yard\\tree_{i}");
+            materials::section(sections, &name, &model.texture, true);
+            model.mesh.write(objects, &name, false)?;
+            names.push(name);
+        }
+        Ok(())
+    }
+}
+
+fn cards(mesh: &mut Mesh, [x, base, z]: [f32; 3], height: f32, half: f32, angle: f32) {
+    for i in 0..4 {
+        let (sin, cos) = (angle + i as f32 * std::f32::consts::FRAC_PI_4).sin_cos();
+        // Bury the base slightly so the trunk meets the bank on slopes.
+        let point = |side: f32, v: f32| [x + side * half * cos, base + (0.97 - v) * height, z - side * half * sin];
+        let [a, b, c, d] = [point(-1., 1.), point(1., 1.), point(1., 0.), point(-1., 0.)];
+        mesh.positions.extend([a, b, c, a, c, d]);
+        mesh.normals.extend([[0., 1., 0.]; 6]);
+        let u = i as f32 * 0.25;
+        mesh.uvs.extend([[u, 1.], [u + 0.25, 1.], [u + 0.25, 0.], [u, 1.], [u + 0.25, 0.], [u, 0.]]);
+    }
+}
+
+#[test]
+fn atlas_views_share_a_trunk_and_stay_inside_their_quarter() {
+    let mut mesh = Mesh::default();
+    cards(&mut mesh, [10., 3., -20.], 10., 2., 0.38);
+    assert_eq!(mesh.positions.len(), 24);
+    assert_eq!(mesh.normals.len(), 24);
+    assert_eq!(mesh.uvs.len(), 24);
+    for i in 0..4 {
+        let start = 6 * i;
+        let [a, b, c] = [mesh.positions[start], mesh.positions[start + 1], mesh.positions[start + 2]];
+        assert!(((a[0] + b[0]) / 2. - 10.).abs() < 1e-5);
+        assert!(((a[2] + b[2]) / 2. + 20.).abs() < 1e-5);
+        assert!(a[1] < 3. && (c[1] - a[1] - 10.).abs() < 1e-5);
+        let u = i as f32 * 0.25;
+        assert_eq!(mesh.uvs[start], [u, 1.]);
+        assert_eq!(mesh.uvs[start + 2], [u + 0.25, 0.]);
+    }
+}

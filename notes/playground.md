@@ -43,6 +43,14 @@ pad tests as controls. The new comparison is how the car settles after each surf
 The road curves come from the named paths in the SVG. Keep them in metres without transforms.
 The generator adds the pads, apron, markings, elevation profiles and an extra 300 m of terrain
 on each side. The outer slopes carry seeded groups of conifers and broadleaf trees, visual only.
+
+The generator uses Spa Chevron’s eight four-view tree bakes when all the PNG and JSON pairs listed in
+`trees.rs` are present in `~/rerbr-tracks/spa-chevron/cache/trees`. Pass `--tree-cache DIR` to require
+a specific cache. Without a local set or an explicit path the generator uses procedural trees.
+The bakes come from Poly Haven’s CC0 `fir_tree_01`, `pine_tree_01`, `tree_small_02` and
+`jacaranda_tree` (Rico Cilliers and Rob Tuytel, per the asset folders’ `SOURCE.json`). The stage
+contains the crossed tree cards and their textures. The cache stays local.
+
 The east loop rises 18 m above the apron on the north ridge and dips 2 m below it at the
 Hook. Its steepest underlying grade is about 10.4%. Inward camber varies with the turn, capped at 5.5%.
 The road, shallow drains and grass banks share a constrained triangulation. The banks taper
