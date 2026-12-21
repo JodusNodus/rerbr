@@ -70,6 +70,24 @@ pub fn sample(line: &Line, x: f64, y: f64) -> Surface {
     let (p, v) = line.sample(s);
     let side = (y - p[1]) * v[0] - (x - p[0]) * v[1];
     let mut surface = relief(s, d.copysign(side));
+    // Estimate the turn over a car's approach, smoothing the polyline
+    // corners. A second wheel pair cuts inside and fades on the exits.
+    if d < 5. {
+        let (a, _) = line.sample(s - 14.);
+        let (b, _) = line.sample(s + 14.);
+        let bend = ((p[0] - a[0]) * (b[1] - p[1]) - (p[1] - a[1]) * (b[0] - p[0])) / 196.;
+        let strength = ease((bend.abs() - 0.09) / 0.37);
+        if strength > 0. {
+            let offset = 1.65 + 0.85 * strength + 0.28 * field(s, 0., 11., 87);
+            let wheel = (side - offset.copysign(bend)).abs() - 0.82;
+            let polish = strength
+                * ease((5. - d) / 1.2)
+                * (0.79 + 0.21 * field(s, side, 4., 88))
+                * (-(wheel / 0.57).powi(2)).exp();
+            surface.rise -= 0.018 * polish;
+            surface.wear = surface.wear.max(polish as f32);
+        }
+    }
     if d > 3. {
         let width = 2.55 + 1.26 * field(x, y, 7., 8) + 0.82 * field(x, y, 1.8, 9);
         surface.edge = ease(1. - ((d - 6.).abs() - 0.15).max(0.) / width) as f32;
@@ -172,6 +190,23 @@ mod tests {
         }
         assert!((50..900).contains(&deep));
         assert!(rim > deep);
+    }
+
+    #[test]
+    fn cut_follows_the_inside_of_each_turn() {
+        for sign in [-1., 1.] {
+            let line = Line::new(vec![[-30., 0., 0.], [3., 0., 0.], [21., sign * 24., 0.]], vec![]);
+            for d in [3.3, -3.3] {
+                let base = relief(30., sign * d);
+                let cut = sample(&line, 0., sign * d);
+                if d > 0. {
+                    assert!(cut.rise < base.rise - 0.006);
+                    assert!(cut.wear >= base.wear);
+                } else {
+                    assert_eq!(cut.rise, base.rise);
+                }
+            }
+        }
     }
 
     #[test]

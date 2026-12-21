@@ -96,6 +96,11 @@ the slope. Low shrubs start 2 m back, stones, tall shrubs and saplings 5 m, and 
 The braking boards and the sight line across the big landing stay clear of trees. These props
 are visual only.
 
+In 0.13, a second pair of wheel grooves follows the inside of gravel bends. Local curvature
+controls the visible wear and up to 18 mm of extra depth in the shared collision mesh.
+The meadow includes small patches of wildflowers. The open gate, concrete blocks and tyre
+stacks are visual only. A test checks their vertices against a 0.75 m verge setback.
+
 In 0.12, exposed rock shelves follow the contours of the steep quarry banks, with smaller
 fragments on gentler slopes. The optional ambientCG CC0 `Rock022` scan supplies the strata.
 The outcrop test checks the actual mesh against a two-metre road clearance. The woodland

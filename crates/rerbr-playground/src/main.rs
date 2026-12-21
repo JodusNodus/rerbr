@@ -4,6 +4,7 @@ mod gravel;
 mod landscape;
 mod lanes;
 mod plan;
+mod quarry;
 mod signs;
 mod surface;
 mod terrain;
@@ -128,6 +129,7 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
     let mut posts = lanes::posts(&mut white);
     let [steel, red, ink] = signs::draw(&plan, &mut white, &mut posts);
     let [flint, shale] = wear::stones(&gravel);
+    let [concrete, rubber, chalk, iron, yellow] = quarry::draw(&grass);
     let layers = [
         ("tarmac", 37, [84, 86, 88], Mesh::flat(&plan.tarmac)),
         ("gravel", 17, [176, 139, 95], gravel),
@@ -147,6 +149,11 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
         ("pine", 0, [40, 75, 47], pine),
         ("fir", 0, [54, 87, 56], fir),
         ("spruce", 0, [43, 74, 63], spruce),
+        ("concrete", 0, [156, 151, 136], concrete),
+        ("tyres", 0, [39, 37, 35], rubber),
+        ("chalk", 0, [159, 151, 128], chalk),
+        ("iron", 0, [107, 62, 38], iron),
+        ("ochre", 0, [207, 145, 42], yellow),
     ];
     let expected = layers.iter().filter(|l| l.1 != 0).map(|l| l.3.positions.len() / 3).sum::<usize>();
     let ground = surface::catalogue();
@@ -156,7 +163,9 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
             continue;
         }
         let rock = ground.as_deref().filter(|dir| name == "stone" && dir.join("Rock022/diff.jpg").is_file());
-        let (texture, mut extras) = if let Some(dir) = rock {
+        let (texture, mut extras) = if name == "concrete" {
+            (bank.put(rbr_image::encode(false, 512, 128, quarry::concrete()), "dds")?, materials::Extras::default())
+        } else if let Some(dir) = rock {
             let pixels = surface::scan(dir, "Rock022", rgb)?;
             (bank.put(rbr_image::encode(false, 1024, 1024, pixels), "dds")?, materials::Extras::default())
         } else {
@@ -200,7 +209,7 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
         name: "Playground (rerbr)",
         physics: "tarmac",
         author: "ReRBR",
-        version: "0.12",
+        version: "0.13",
         length_km: finish / 1000.,
         comment: if circuit { "Free roam on gravel and tarmac" } else { "Suspension test lane" },
         splashscreen: None,

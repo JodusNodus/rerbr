@@ -21,6 +21,7 @@ const STANDS: &[(&str, f64, f64)] = &[
     ("M944 318 Q949 368 897 397 M887 413 Q923 411 946 383", 1.6, 0.61),
     // Outside the Hook, a break at the apex, then the damp inside bank.
     ("M785 380 L745 358 Q715 340 719 317", 1.5, 0.62),
+    ("M736 352 Q713 333 720 313", 2.4, 0.41),
     ("M774 356 L746 340 Q727 327 740 315", 1.35, 0.5),
     ("M737 297 Q753 289 774 300 L828 329", 1.85, 0.7),
     ("M792 328 L841 355 Q879 372 901 347", 1.3, 0.48),
@@ -29,6 +30,7 @@ const STANDS: &[(&str, f64, f64)] = &[
     ("M756 368 Q726 355 719 334 M738 327 Q742 335 759 342", 2.6, 0.64),
     // West Bend and the entrance to the skidpads.
     ("M310 101 C309 36 356 3 423 45", 1.45, 0.53),
+    ("M315 66 Q323 45 339 34", 2.05, 0.38),
     ("M326 93 Q332 42 367 43 Q393 42 412 58", 1.15, 0.4),
     ("M259 230 V208 Q259 187 276 166", 1.25, 0.49),
     ("M233 349 Q228 406 175 426", 1.7, 0.46),
@@ -46,10 +48,10 @@ const STANDS: &[(&str, f64, f64)] = &[
 ];
 
 // Sample the actual exported triangles, including the shaped jump shoulders.
-struct Ground<'a>(HashMap<(i32, i32), Vec<&'a [[f32; 3]]>>);
+pub(super) struct Ground<'a>(HashMap<(i32, i32), Vec<&'a [[f32; 3]]>>);
 
 impl<'a> Ground<'a> {
-    fn new(mesh: &'a Mesh) -> Self {
+    pub(super) fn new(mesh: &'a Mesh) -> Self {
         let mut cells = HashMap::<_, Vec<_>>::new();
         for tri in mesh.positions.chunks_exact(3) {
             let span = |i: usize| {
@@ -65,7 +67,7 @@ impl<'a> Ground<'a> {
         Self(cells)
     }
 
-    fn at(&self, x: f32, z: f32) -> Option<f32> {
+    pub(super) fn at(&self, x: f32, z: f32) -> Option<f32> {
         let key = ((x / 8.).floor() as i32, (z / 8.).floor() as i32);
         for tri in self.0.get(&key)? {
             let (a, b, c) = (tri[0], tri[1], tri[2]);
@@ -153,7 +155,8 @@ fn blade_tile(w: u32, h: u32, rgba: &[u8]) -> Vec<u8> {
 
 // A dense base keeps the clump visible when distant blades share a mip texel.
 // The taller stems break up the silhouette without a solid top edge.
-fn meadow_tile(dry: bool) -> Vec<u8> {
+fn meadow_tile(kind: usize) -> Vec<u8> {
+    let dry = kind == 1;
     let mut pixels = vec![0; 256 * 256 * 4];
     for i in 0..340 {
         let r = |salt| hash(i, dry as i64, salt);
@@ -186,20 +189,45 @@ fn meadow_tile(dry: bool) -> Vec<u8> {
             }
         }
     }
+    // Low clusters of cream and golden flowers above the leaves.
+    if kind == 2 {
+        for i in 0..15 {
+            let r = |salt| hash(i, 0, salt);
+            let x = 25. + 206. * r(200);
+            let top = 14 + (85. * r(201)) as usize;
+            for y in top..225 {
+                let stem = (x + (128. - x) * ((y - top) as f64 / 256.).powi(2)) as usize;
+                let at = (256 * y + stem) * 4;
+                pixels[at..at + 4].copy_from_slice(&[109, 132, 51, 255]);
+            }
+            for dy in -6i32..=6 {
+                for dx in -9i32..=9 {
+                    let radius = dx * dx + 2 * dy * dy;
+                    if radius <= 40 + (17. * r(202)) as i32 {
+                        let at = ((top as i32 + dy) * 256 + x as i32 + dx) as usize * 4;
+                        let colour = if radius < 9 || i % 3 == 0 { [236, 171, 37, 255] } else { [239, 230, 184, 255] };
+                        pixels[at..at + 4].copy_from_slice(&colour);
+                    }
+                }
+            }
+        }
+    }
     pixels
 }
 
 // Broad meadow sweeps follow the shoulders, with gaps where the grass is
 // cut short. Heights stay below the brake boards (bottom edge 0.67 m).
-fn meadow(terrain: &Ground, clear: &MultiPolygon) -> [Mesh; 2] {
-    let mut meshes = [Mesh::default(), Mesh::default()];
+fn meadow(terrain: &Ground, clear: &MultiPolygon) -> [Mesh; 3] {
+    let mut meshes = std::array::from_fn(|_| Mesh::default());
     let mut grow = |x: f64, y: f64, size: f64, angle: f64| {
         let Some(h) = terrain.at(x as f32, -y as f32) else { return };
         if !clear.contains(&Point::new(x, y)) {
             return;
         }
         let dry = dryness(x, y) + 0.22 * field(x, y, 2., 105) > 0.58;
-        tuft(&mut meshes[dry as usize], [x as f32, h, -y as f32], size as f32, (angle * std::f64::consts::PI) as f32);
+        let flowering = field(x, y, 4.5, 151) + 0.45 * field(x, y, 1.1, 152) > 0.51 && angle < 0.58;
+        let kind = if flowering { 2 } else { dry as usize };
+        tuft(&mut meshes[kind], [x as f32, h, -y as f32], size as f32, (angle * std::f64::consts::PI) as f32);
     };
     // Put low, spreading grasses under the taller hand-placed nettles.
     for &(path, width, height) in STANDS {
@@ -262,7 +290,7 @@ pub fn write(
     let terrain = Ground::new(ground);
     let clear = grass.buffer(-0.49);
     for (i, mesh) in meadow(&terrain, &clear).into_iter().enumerate() {
-        let texture = bank.put(rbr_image::encode(true, 256, 256, meadow_tile(i == 1)), "dds")?;
+        let texture = bank.put(rbr_image::encode(true, 256, 256, meadow_tile(i)), "dds")?;
         let name = format!("yard\\meadow_{i}");
         materials::section(sections, &name, &texture, true);
         mesh.write(objects, &name, false)?;
@@ -337,11 +365,12 @@ fn fine_stems_keep_their_own_colour_in_the_smaller_tile() {
 
 #[test]
 fn meadow_grass_has_a_dense_base_and_sparse_seed_heads() {
-    for dry in [false, true] {
-        let pixels = meadow_tile(dry);
+    for kind in 0..3 {
+        let pixels = meadow_tile(kind);
         let coverage = |y: usize| pixels[y * 1024..(y + 1) * 1024].chunks_exact(4).filter(|p| p[3] > 0).count();
         assert!(coverage(236) > 160);
-        assert!((1..50).contains(&coverage(49)));
+        let limit = if kind == 2 { 90 } else { 50 };
+        assert!((1..limit).contains(&coverage(49)));
         let bytes = rbr_image::encode(true, 256, 256, pixels);
         assert_eq!(rbr_btb::scene::alpha(&bytes), rbr_btb::scene::Alpha::Cutout);
     }
