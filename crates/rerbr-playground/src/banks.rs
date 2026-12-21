@@ -217,9 +217,9 @@ pub fn plant(
         let grove = field(42., 14) + 0.48 * patch;
         let size = rand(3);
         // Keep the distance boards visible even looking down the strips.
-        let braking = (570. ..815.).contains(&x) && (-618. ..-544.).contains(&z);
+        let braking = (480. ..850.).contains(&x) && (-618. ..-544.).contains(&z);
         // Leave a clear side view across the big jump and landing.
-        let landing = (590. ..720.).contains(&x) && (-510. ..-475.).contains(&z);
+        let landing = (560. ..720.).contains(&x) && (-510. ..-475.).contains(&z);
         if !braking
             && !landing
             && rand(4) < 0.14 + 0.29 * grove

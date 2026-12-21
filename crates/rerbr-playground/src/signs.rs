@@ -1,5 +1,5 @@
 //! Adapted from rbr-track-maker's props::chevron and rally::arrow_board
-//! (staging/track-maker a8e4a2972). All distances are metres. The boards
+//! (staging/track-maker a8e4a2972). Board sizes are in metres. The boards
 //! are visual only and face the approaching driver on the forward route.
 use super::{plan::Plan, Mesh};
 use geo::{Contains, Point};
@@ -18,7 +18,7 @@ impl Board {
     fn point(&self, x: f32, y: f32, depth: f32) -> [f32; 3] {
         let [a, b, c] = self.foot;
         let [u, v] = self.front;
-        [a - v * x + u * depth, b + y, c + u * x + v * depth]
+        [a + super::M * (-v * x + u * depth), b + super::M * y, c + super::M * (u * x + v * depth)]
     }
 
     fn panel(&self, mesh: &mut Mesh, half: f32, lo: f32, hi: f32, depth: f32) {
@@ -134,9 +134,9 @@ pub fn draw(plan: &Plan, white: &mut Mesh, orange: &mut Mesh) -> [Mesh; 3] {
     for y in [559., 603.] {
         for metres in (0..=200).step_by(50) {
             for side in [-11., 11.] {
-                let board = Board::new(plan, 600. + metres as f64, -y + side, -1., 0.);
+                let board = Board::new(plan, super::lanes::brake_station(metres), -y + side, -1., 0.);
                 let colour = if metres == 0 || metres == 200 { &mut red } else { &mut ink };
-                board.distance(metres, &mut steel, white, colour);
+                board.distance(metres as u32, &mut steel, white, colour);
             }
         }
     }

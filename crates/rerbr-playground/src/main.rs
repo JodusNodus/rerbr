@@ -17,6 +17,11 @@ use rbr_btb_writer::{bank::TextureZip, ini, materials, mesh, objects::Objects, s
 use std::fmt::Write;
 use std::path::Path;
 
+// Keep the authored SVG, terrain and all object anchors in one coordinate
+// system. Convert uniformly at export so slopes and normals are unchanged.
+const UNITS_PER_METRE: f64 = 1.5;
+const M: f32 = UNITS_PER_METRE as f32;
+
 #[derive(Default)]
 struct Mesh {
     positions: Vec<[f32; 3]>,
@@ -68,6 +73,7 @@ impl Mesh {
         // Keep individual objects inside the 16-bit vertex range.
         const CHUNK: usize = 60_000;
         for (i, (positions, normals)) in self.positions.chunks(CHUNK).zip(self.normals.chunks(CHUNK)).enumerate() {
+            let positions = positions.iter().map(|p| p.map(|x| x / M)).collect::<Vec<_>>();
             let planar;
             let uvs = if self.uvs.is_empty() {
                 planar = positions.iter().map(|p| [p[0] / 10., p[2] / 10.]).collect::<Vec<_>>();
@@ -93,7 +99,7 @@ impl Mesh {
                 extra.extend([weights.as_slice(), dry.as_slice()]);
             }
             let bytes = mesh::write(&mesh::XMesh {
-                positions,
+                positions: &positions,
                 normals,
                 uvs,
                 uvs2: (!extra.is_empty()).then_some(uvs),
@@ -209,7 +215,7 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
         name: "Playground (rerbr)",
         physics: "tarmac",
         author: "ReRBR",
-        version: "0.13",
+        version: "0.14",
         length_km: finish / 1000.,
         comment: if circuit { "Free roam on gravel and tarmac" } else { "Suspension test lane" },
         splashscreen: None,

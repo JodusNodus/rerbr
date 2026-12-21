@@ -60,7 +60,7 @@ const SWEEPS: &[(&str, usize)] = &[
     ("M322 309 Q288 349 259 372", 3),
     ("M182 406 C79 428 54 305 114 282", 4),
     ("M82 337 C78 284 121 263 190 278", 3),
-    ("M581 603 Q618 603 637 602 M609 605 L665 605", 1),
+    ("M506 603 Q543 603 562 602 M534 605 L590 605", 1),
 ];
 
 fn marks(tarmac: &MultiPolygon) -> Mesh {
@@ -79,9 +79,11 @@ fn marks(tarmac: &MultiPolygon) -> Mesh {
                         let (a, _) = line.sample(s - 2.);
                         let (b, _) = line.sample(s + 2.);
                         let angle = (b[1] - a[1]).atan2(b[0] - a[0]);
-                        let across = side * 0.76 + 1.15 * phase.sin() + 0.75 * (phase + 4.8 * t).cos();
+                        let across =
+                            side * 0.76 * super::UNITS_PER_METRE + 1.15 * phase.sin() + 0.75 * (phase + 4.8 * t).cos();
                         [-1., 1.].map(|sign| {
-                            let d = across + sign * (0.15 + 0.08 * (t * std::f64::consts::PI).sin());
+                            let d = across
+                                + sign * super::UNITS_PER_METRE * (0.15 + 0.08 * (t * std::f64::consts::PI).sin());
                             [(x - d * angle.sin()) as f32, 0.008, -(y + d * angle.cos()) as f32]
                         })
                     };

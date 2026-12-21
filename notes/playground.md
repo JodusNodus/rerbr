@@ -1,33 +1,34 @@
 # Playground (rerbr)
 
-[Open the plan](playground.svg) directly in a browser to highlight a route. Concept 04B places an open
-215 × 215 m tarmac apron beside a former clay pit. Start in the middle facing east.
+[Open the plan](playground.svg) directly in a browser to highlight a route. Concept 04C places an open
+143 × 143 m tarmac apron beside a former clay pit. Start in the middle facing east.
 Leave either end of the apron to join the lap, or turn
 west for the pads. Free driving needs no finish trigger.
 
 ![Playground (rerbr) plan](playground.svg)
 
-Inside the translated map group, one SVG unit is one metre east or south of the northwest corner.
-The 1,000 × 650 m layout shares pavement between routes. Use one drill at a time.
-The grid is 50 m. The 12 m access roads are centreline sketches. Keep the braking strips and skidpads level.
+Inside the translated map group, 1.5 SVG units equal one metre east or south of the northwest corner.
+The 667 × 433 m layout shares pavement between routes. Use one drill at a time.
+Coordinates below refer to SVG units. The labelled axes and 50 m grid show real distances.
+Main roads are nominally 7 m wide, suspension lanes 8 m and braking strips 12 m. Keep the braking strips and skidpads level.
 
 - **Mixed lap.** Take West Bend northbound. Cross onto gravel at (600, 110) with the car straight,
   sweep around the pit, then slow for the two hairpins at the Hook. Take the long way around the
   gravel fork. Regain tarmac at (600, 390). Reverse the lap to try the same transitions under different loads.
 - **Figure eight.** The apron stays clear in free drive. Select the drill to show two cones
-  96 m apart for alternating left and right turns.
-- **Repeatable runs.** Launch east at x=100 on y=603 (tarmac) or 559 (gravel). Brake at x=600,
+  64 m apart for alternating left and right turns.
+- **Repeatable runs.** Launch east at x=75 on y=603 (tarmac) or 559 (gravel). After 300 m brake at x=525,
   log entry speed, stopping distance and heading change. Reject runs outside the chosen entry speed
   tolerance. Paired boards count from red 0 to red 200 in 50 m steps from the brake line.
-  Allow 200 m to stop and another 140 m before the turnaround. Reset to compare surfaces.
-- **Steady turns.** Drive both directions at 30 and 60 m radius about (140, 130) on gravel and
+  Allow 200 m to stop and another 77 m before the turnaround. Reset to compare surfaces.
+- **Steady turns.** Drive both directions at 20 and 40 m radius about (140, 130) on gravel and
   (140, 340) on tarmac. Compare steering angle and lateral acceleration at matched speed.
 - **Drift Bowl.** Follow the dashed line across the apron, sweep around the sealed pad and
   climb through West Bend. Take the right fork back onto the apron. Four amber dashed arcs follow the SVG’s
   clipping zones on the tarmac. The paint leaves the skidpad rings clear and has no collision.
 - **Suspension.** Leave the sealed pad to the south. Head east on gravel over the roller (x=330),
-  tabletop (465) and big jump (635), or bear right for 160 m of washboard. The big jump has
-  a rounded crest and a landing slope to x=679. That leaves 126 m
+  tabletop (465) and big jump (635), or bear right for 107 m of washboard. The big jump has
+  a rounded crest and a landing slope to x=701. That leaves 69 m
   of straight before the turn towards the Hook.
   The gravel braking strip provides a smooth bypass via the turnarounds.
   For a shared measurement window use x=300 to 645 at y=470, 515 or 559 with the same entry speed. Compare
@@ -53,8 +54,12 @@ for the single image. The visible page checks for updates once a minute. Keep th
 
 ## Generate and drive the Playground
 
-The road curves come from the named paths in the SVG. Keep them in metres without transforms.
-The generator adds the pads, apron, markings, elevation profiles and an extra 300 m of terrain
+Version 0.14 converts mesh vertices, spawn and driveline from plan units to metres at export.
+The whole compound occupies 44% of the 0.13 area. Wheel spacing, sign dimensions, the big
+jump profile and washboard wavelength use real metres. Update the sheet cameras in world metres.
+
+The road curves come from the named paths in the SVG. Keep them in SVG units without transforms.
+The generator adds the pads, apron, markings, elevation profiles and an extra 200 m of terrain
 on each side. The outer slopes carry seeded groups of conifers and broadleaf trees, visual only.
 
 The generator uses Spa Chevron’s eight four-view tree bakes when the eight model PNG and JSON pairs in
@@ -78,13 +83,13 @@ The rubber arcs in `wear::SWEEPS` follow hand-drawn lines through the drift turn
 area. They blend into the flat pavement below the lane paint. Small stones follow the gravel
 triangles where their verge weight is high. Both are visual only and use no collision model.
 
-The east loop rises 18 m above the apron on the north ridge and dips 2 m below it at the
+The east loop rises 12 m above the apron on the north ridge and dips 1.33 m below it at the
 Hook. Its steepest underlying grade is about 10.4%. Inward camber varies with the turn, capped at 5.5%.
 The road, shallow drains and grass banks share a constrained triangulation. The banks taper
 away at the access roads. In 0.6 the drain varies along each side, and overlapping fields of
-smooth noise shape the banks, folds in the hills and breaks in the tree line. In 0.10 the quarry edges wander independently and the gravel crown varies from 50 to 86 mm.
-The two wheel ruts change width and depth independently. Local washouts cut up to 63 mm into
-the profile with a raised lip up to 13 mm. The mesh samples the wheel paths every metre,
+smooth noise shape the banks, folds in the hills and breaks in the tree line. In 0.10 the quarry edges wander independently and the gravel crown varies from 33 to 57 mm.
+The two wheel ruts change width and depth independently. Local washouts cut up to 42 mm into
+the profile with a raised lip up to 9 mm. The mesh samples the wheel paths every 0.67 m,
 halving the interval around washouts. The same depressions expose darker soil in the surface blend.
 The test lanes get visual wear only. Loose material extends onto the paving at four exits. The apron,
 skidpads and braking strips stay level.
@@ -92,7 +97,7 @@ skidpads and braking strips stay level.
 Grass shading averages the normals of faces sharing a vertex. The quarry uses the Spa track maker’s
 position hash and irregular stones (`bankprops`, `a8e4a2972`). From 0.7 planting samples the projected area of each
 grass triangle across the compound, at one candidate per 5 m² on average. Each root follows
-the slope. Low shrubs start 2 m back, stones, tall shrubs and saplings 5 m, and trees 12 m.
+the slope. Low shrubs start 1.33 m back, stones, tall shrubs and saplings 3.33 m, and trees 8 m.
 The braking boards and the sight line across the big landing stay clear of trees. These props
 are visual only.
 
@@ -103,12 +108,12 @@ stacks are visual only. A test checks their vertices against a 0.75 m verge setb
 
 In 0.12, exposed rock shelves follow the contours of the steep quarry banks, with smaller
 fragments on gentler slopes. The optional ambientCG CC0 `Rock022` scan supplies the strata.
-The outcrop test checks the actual mesh against a two-metre road clearance. The woodland
+The outcrop test checks the actual mesh against a two-unit road clearance. The woodland
 edge has shorter trees and saplings, with larger stands of conifers higher on the hills.
 None of these props has collision.
 
 In 0.8 the hand-drawn paths in `verges::STANDS` place taller grass and nettles in patches.
-They use the plan’s metre coordinates and interpolate the grass triangles for height, including
+They use the plan’s SVG coordinates and interpolate the grass triangles for height, including
 the jump banks. The cutouts are visual only and stay visible with GPU grass off. The generator
 uses the four `g2_*` and two `n_tall_*` PNGs in `~/rerbr-tracks/assets/catalogue/tufts/cards-v1`
 (Poly Haven CC0 `grass_medium_02` and `nettle_plant`, per `SOURCES.md`). Without the full set
@@ -154,7 +159,7 @@ The mixed course defaults to free roam. Put the generated `Kiln_Yard` folder und
 The three distant BTB timing markers stay in the file for compatibility. Free roam ignores them,
 the finish zone and pace calls. Elapsed time still runs internally for recovery.
 
-For verification, add `--laps 1` or `--laps open` after the second `--live` to time the 3.120 km
+For verification, add `--laps 1` or `--laps open` after the second `--live` to time the 2.080 km
 loop through the apron, north gate, pit, Hook and West Bend. Generate either suspension run
 separately to start straight down its lane, or run a fixed speed cap with the autopilot.
 
@@ -170,19 +175,19 @@ if [[ $course == washboard ]]; then speed=20; fi
     --top-speed "$speed" --steps 50000 --trace-wheels --trace-speed "$out/wheels.txt"
 ```
 
-The jumps run from x=175 to 745 and the washboard run from x=293 to 650, each with another 55 m
+The jumps run from x=175 to 717.5 and the washboard run from x=293 to 622.5, each with another 55 m
 of driveline. NGP car 2 finished both at the caps above. On the 0.4 jump run the peak front-left load
 from x=625 to 690 was 15.3 kN. The trace can retain the last tyre load in flight, so a positive value
 alone does not establish contact.
 
-Level ground uses 20 m tiles to avoid sparse BTB collision regions. `--prepare` checks the exported
+Level ground uses 13.33 m tiles to avoid sparse BTB collision regions. `--prepare` checks the exported
 face count against the mesh (249,407 faces in 0.4). The probe found no missing or stacked ground
 on either wheel path on all three courses. The 0.10 mixed course exports 275,703 collision faces, with no gaps or overlaps on the two sampled wheel paths. The SVG route buttons remain planning overlays.
 Dedicated drill resets are pending.
 
 ## Alternative 05 · [Twin Arc](twin-arc.svg)
 
-Same 1,000 × 650 m site. Start at (500, 340) facing northwest. The tarmac figure eight
+Original 1,000 × 650 m site. Start at (500, 340) facing northwest. The tarmac figure eight
 crosses on the open apron and wraps around the sealed and loose pads at (260, 340) and
 (740, 340). Keep the access crossings paved. The outer gravel lap takes the jumps at
 x=420 and 580. The mixed lap cuts back through the apron and takes the washboard fork

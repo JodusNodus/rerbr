@@ -85,7 +85,7 @@ impl Forest {
         let index = if broadleaf { 6 + seed as usize % 2 } else { seed as usize % 6 };
         let model = &mut self.0[index];
         let angle = (seed >> 8) as f32 * (std::f32::consts::PI / 16777216.);
-        cards(&mut model.mesh, pos, height, model.half_width * height, angle);
+        cards(&mut model.mesh, pos, height * super::M, model.half_width * height * super::M, angle);
     }
 
     pub fn sapling(&mut self, pos: [f32; 3], height: f32, seed: u64) -> bool {
@@ -93,7 +93,7 @@ impl Forest {
             return false;
         }
         let model = &mut self.0[MODELS.len() + seed as usize % SAPLINGS.len()];
-        cards(&mut model.mesh, pos, height, model.half_width * height, seed as f32 * 0.001);
+        cards(&mut model.mesh, pos, height * super::M, model.half_width * height * super::M, seed as f32 * 0.001);
         true
     }
 
@@ -108,7 +108,7 @@ impl Forest {
             seed as usize % SHRUBS.len()
         };
         let model = &mut self.0[start + index];
-        cards(&mut model.mesh, pos, height, model.half_width * height, seed as f32 * 0.001);
+        cards(&mut model.mesh, pos, height * super::M, model.half_width * height * super::M, seed as f32 * 0.001);
         true
     }
 

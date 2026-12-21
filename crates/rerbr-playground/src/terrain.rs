@@ -1,5 +1,5 @@
 //! A single triangulation across the gravel/grass seams of the east quarry.
-//! Coordinates in this module are metres east and south, then height.
+//! Coordinates in this module are SVG units east and south, then height.
 use super::{gravel, Mesh};
 use geo::{BooleanOps, Contains, MultiPolygon, Point, Rect};
 use rbr_btb_writer::road::{self, Line};
@@ -116,7 +116,7 @@ impl Quarry {
             * (1. - ease((s - 750.) / 55.) + ease((s - 940.) / 60.))
             * (1. - ease((s - 1460.) / 60.));
         // A wandering shallow drain, with broken banks behind it. The
-        // changes start outside the full twelve-metre running surface.
+        // changes start outside the seven-metre road.
         let width = field(x, y, 16., 4);
         let rough = field(x, y, 5., 5);
         let t = d + verge * (width + 0.38 * rough) * ease((d - 6.) / 3.) * ease((20. - d) / 4.);
@@ -148,7 +148,7 @@ impl Quarry {
             }
             cdt.add_constraint_edges(edge, true).map_err(|e| e.to_string())?;
         }
-        // Match the 10 m woodland grid on the outside boundary.
+        // Match the 10-unit woodland grid on the outside boundary.
         for x in (610..=1000).step_by(2) {
             for y in (0..=450).step_by(2) {
                 if (y == 0 && x % 10 != 0) || (x == 1000 && y % 10 != 0) {

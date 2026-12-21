@@ -1,11 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="-55 0 1190 1010" width="100%" height="100%">
-<title>ReRBR • Playground (rerbr) / concept 04B</title>
+<title>ReRBR • Playground (rerbr) / concept 04C</title>
 <desc>Grid spacing 50 metres. The tarmac drift loop links the sealed pad, West Bend and the open apron. A roller, tabletop and big jump plus a parallel washboard lane connect the pads to the quarry alongside the braking strips. Open directly in a browser to select a route.</desc>
 <defs>
-  <pattern id="grid" width="50" height="50" patternUnits="userSpaceOnUse">
-    <path d="M50 0H0V50" stroke="#698076" stroke-width="1" opacity=".45" fill="none"/>
+  <pattern id="grid" width="75" height="75" patternUnits="userSpaceOnUse">
+    <path d="M75 0H0V75" stroke="#698076" stroke-width="1" opacity=".45" fill="none"/>
   </pattern>
-  <pattern id="ticks" width="50" height="10" patternUnits="userSpaceOnUse">
+  <pattern id="ticks" width="75" height="10" patternUnits="userSpaceOnUse">
     <path d="M0 0V10" stroke="white" stroke-width="3"/>
   </pattern>
   <pattern id="trees" width="26" height="23" patternUnits="userSpaceOnUse">
@@ -44,10 +44,10 @@
     <circle r="60" stroke-width="1.5" stroke-dasharray="7 4"/><circle r="30" stroke-width="1.5"/>
     <path d="M-5 0H5M0 -5V5"/>
   </g>
-  <g id="strip"><path d="M100 -5H900V5H100Z" fill="url(#ticks)"/>
-    <path d="M100 -9V9M600 -9V9M800 -9V9" stroke="#fff" stroke-width="3"/>
-    <path d="M610 0H790" stroke="white" stroke-dasharray="3 7"/>
-    <path d="M810 5l8 -10m8 10l8 -10m8 10l8 -10m8 10l8 -10m8 10l8 -10" stroke="#fff" opacity=".65"/>
+  <g id="strip"><path d="M75 -5H900V5H75Z" fill="url(#ticks)"/>
+    <path d="M75 -9V9M525 -9V9M825 -9V9" stroke="#fff" stroke-width="3"/>
+    <path d="M535 0H815" stroke="white" stroke-dasharray="3 7"/>
+    <path d="M835 5l8 -10m8 10l8 -10m8 10l8 -10m8 10l8 -10m8 10l8 -10" stroke="#fff" opacity=".65"/>
   </g>
   <style>
     text{font-family:DejaVu Sans,sans-serif;fill:#203b3a}
@@ -63,14 +63,14 @@
   </style>
 </defs>
 <rect width="100%" height="100%" fill="#faf8ef"/>
-<text x="40" y="34" class="tag">ReRBR   /   PROVING GROUND     +     04B</text>
+<text x="40" y="34" class="tag">ReRBR   /   PROVING GROUND     +     04C</text>
 <text x="38" y="82" font-size="36" font-weight="bold">Playground (rerbr)</text>
 <g class="tag">
   <path d="M475 68h34" class="paved" stroke-width="10"/><text x="520" y="73">TARMAC</text>
   <path d="M622 68h34" class="dirt" stroke-width="10"/><text x="667" y="73">GRAVEL</text>
   <path d="M777 68h34" stroke="#ffba38" stroke-width="10"/><text x="822" y="73">START</text>
-  <path d="M940 66h100" stroke="#203b3a" stroke-width="6"/><path d="M990 66h48" stroke="#ccd6cc" stroke-width="4"/>
-  <text x="940" y="54">100 m</text>
+  <path d="M940 66h75" stroke="#203b3a" stroke-width="6"/><path d="M978 66h35" stroke="#ccd6cc" stroke-width="4"/>
+  <text x="940" y="54">50 m</text>
 </g>
 <g transform="translate(40 176)">
   <!-- The grid measures the flat floor. Woods and ridges extend beyond it. -->
@@ -95,8 +95,8 @@
   </g>
   <rect width="1000" height="650" fill="url(#grid)" stroke="#93a697"/>
   <g class="axis" text-anchor="middle">
-    <text y="-9" x="0">0</text><text y="-9" x="200">200</text><text y="-9" x="400">400</text><text y="-9" x="600">600</text><text y="-9" x="800">800</text><text y="-9" x="1000">1000 m</text>
-    <text x="-19" y="4">0</text><text x="-19" y="204">200</text><text x="-19" y="404">400</text><text x="-19" y="604">600</text>
+    <text y="-9" x="0">0</text><text y="-9" x="150">100</text><text y="-9" x="300">200</text><text y="-9" x="450">300</text><text y="-9" x="600">400</text><text y="-9" x="750">500</text><text y="-9" x="900">600</text>
+    <text x="-19" y="4">0</text><text x="-19" y="154">100</text><text x="-19" y="304">200</text><text x="-19" y="454">300</text><text x="-19" y="604">400</text>
   </g>
   <g fill="none" stroke-linejoin="round" stroke-linecap="round">
     <use xlink:href="#slide" stroke="#c1d0bb" stroke-width="38"/>
@@ -105,19 +105,19 @@
       <use xlink:href="#lanes"/>
       <use xlink:href="#west"/><use xlink:href="#east"/><use xlink:href="#links"/><use xlink:href="#loose"/>
     </g>
-    <g class="paved" stroke-width="12">
+    <g class="paved" stroke-width="10.5">
       <use xlink:href="#slide" stroke-width="16"/>
       <use xlink:href="#west"/><use xlink:href="#links"/>
       <path id="turns" d="M50 559H940A22 22 0 0 1 940 603H50A22 22 0 0 1 50 559" stroke-width="18"/>
     </g>
-    <g class="dirt" stroke-width="12">
-      <use xlink:href="#lanes"/>
+    <g class="dirt" stroke-width="10.5">
+      <use xlink:href="#lanes" stroke-width="12"/>
       <use xlink:href="#east"/><use xlink:href="#loose"/>
       <path id="gravel-strip" d="M50 559H940" stroke-width="18"/>
     </g>
   </g>
   <rect x="420" y="509" width="160" height="12" fill="url(#ribs)"/>
-  <!-- Eastbound takeoff at 635 m and a broad downslope from 665 to 700 m. -->
+  <!-- Eastbound takeoff at x=635 and a broad downslope to x=701 in plan units. -->
   <path d="M608 464L630 460H700L715 464V476L700 480H630L608 476Z" fill="#a45831"/>
   <path d="M619 464l6 6 -6 6M627 464l6 6 -6 6M635 461v18" fill="none" stroke="#fff4cc" stroke-width="2"/>
   <path d="M665 461H700V479H665Z" fill="#db975a"/>
@@ -126,7 +126,7 @@
   <g class="tag" text-anchor="middle">
     <text x="330" y="455">ROLLER</text><text x="465" y="455">TABLETOP</text>
     <text x="635" y="455">BIG JUMP</text>
-    <text x="500" y="498">160 m   /   WASHBOARD</text>
+    <text x="500" y="498">107 m   /   WASHBOARD</text>
     <text x="500" y="543">SMOOTH BYPASS</text>
   </g>
   <circle cx="140" cy="130" r="85" fill="#bf7544"/>
@@ -145,11 +145,11 @@
     <text x="393" y="371">OPEN APRON</text><text x="796" y="142">THE PIT</text>
     <text x="763" y="398" transform="rotate(29 763 398)">HOOK</text>
     <text x="367" y="87">WEST</text><text x="367" y="102">BEND</text>
-    <text x="351" y="636">500 m   /   BUILD SPEED</text><text x="700" y="636">200 m   /   STOP</text><text x="865" y="636">RUNOFF</text>
+    <text x="315" y="636">300 m   /   BUILD SPEED</text><text x="675" y="636">200 m   /   STOP</text><text x="884" y="636">RUNOFF</text>
   </g>
   <g class="small" text-anchor="middle">
-    <text x="140" y="177" class="light">30 / 60 m</text><text x="140" y="387" class="light">30 / 60 m</text>
-    <text x="100" y="586">Launch</text><text x="600" y="586">Brake</text><text x="800" y="586">Limit</text>
+    <text x="140" y="177" class="light">20 / 40 m</text><text x="140" y="387" class="light">20 / 40 m</text>
+    <text x="75" y="586">Launch</text><text x="525" y="586">Brake</text><text x="825" y="586">Limit</text>
     <text x="340" y="586">50 m intervals</text>
   </g>
   <g id="drift" class="route"><use xlink:href="#slide"/><use xlink:href="#bend"/></g>
@@ -161,8 +161,8 @@
       <circle cx="412" cy="240" r="4"/><circle cx="508" cy="240" r="4"/>
     </g>
   </g>
-  <g id="brake" class="route"><path d="M100 559H800M100 603H800"/></g>
-  <text x="32" y="636" class="axis">50 m GRID   /   1,000 × 650 m</text>
+  <g id="brake" class="route"><path d="M75 559H825M75 603H825"/></g>
+  <text x="32" y="636" class="axis">50 m GRID   /   667 × 433 m</text>
 </g>
 <g transform="translate(40 962)" class="tag" text-anchor="middle">
   <a xlink:href="#lap"><rect x="0" y="-24" width="160" height="40" rx="5" fill="#eee2c9"/><text x="80">MIXED LAP</text></a>

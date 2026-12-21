@@ -1,4 +1,4 @@
-//! Road-scale relief in metres. Both the tyre contacts and the visible
+//! Road-scale relief in SVG units. Both the tyre contacts and the visible
 //! surface use these vertices. The measured strips have their own profiles.
 use super::{
     banks::hash,
@@ -49,7 +49,7 @@ fn relief(s: f64, across: f64) -> Surface {
     let groove = |side: f64| {
         let local = field(s, side * 12., 6., 41);
         let width = 0.47 + 0.12 * local + 0.13 * worn;
-        let offset = centre + side * (0.82 + 0.08 * local);
+        let offset = centre + side * (0.79 + 0.06 * local) * super::UNITS_PER_METRE;
         (0.015 + 0.027 * worn + 0.009 * local) * (-((across - offset) / width).powi(2)).exp()
     };
     let ruts = groove(-1.) + groove(1.);
@@ -79,18 +79,18 @@ pub fn sample(line: &Line, x: f64, y: f64) -> Surface {
         let strength = ease((bend.abs() - 0.09) / 0.37);
         if strength > 0. {
             let offset = 1.65 + 0.85 * strength + 0.28 * field(s, 0., 11., 87);
-            let wheel = (side - offset.copysign(bend)).abs() - 0.82;
+            let wheel = (side - offset.copysign(bend)).abs() - 0.79 * super::UNITS_PER_METRE;
             let polish = strength
                 * ease((5. - d) / 1.2)
                 * (0.79 + 0.21 * field(s, side, 4., 88))
                 * (-(wheel / 0.57).powi(2)).exp();
-            surface.rise -= 0.018 * polish;
+            surface.rise -= 0.018 * super::UNITS_PER_METRE * polish;
             surface.wear = surface.wear.max(polish as f32);
         }
     }
     if d > 3. {
         let width = 2.55 + 1.26 * field(x, y, 7., 8) + 0.82 * field(x, y, 1.8, 9);
-        surface.edge = ease(1. - ((d - 6.).abs() - 0.15).max(0.) / width) as f32;
+        surface.edge = ease(1. - ((d - 5.25).abs() - 0.15).max(0.) / width) as f32;
     }
     surface.fade(ease(s / 12.) * ease((line.length() - s) / 12.))
 }
@@ -100,7 +100,7 @@ pub fn sample(line: &Line, x: f64, y: f64) -> Surface {
 pub fn refine(tin: &mut Tin, line: &Line) -> Result<(), String> {
     for i in 1..(line.length() * 2.) as usize {
         let s = i as f64 * 0.5;
-        // Only add half-metre rows at washouts.
+        // Double the sampling density at washouts.
         let broken = (-8..=8).any(|j| washout(s, j as f64 * 0.5).1 >= 0.05);
         if i % 2 != 0 && !broken {
             continue;
@@ -134,7 +134,7 @@ mod tests {
         for i in 0..1800 {
             let at = |y| relief(i as f64, y);
             let centre = at(0.);
-            let wheels = [at(-0.8), at(0.8)];
+            let wheels = [at(-1.2), at(1.2)];
             for (j, wheel) in wheels.iter().enumerate() {
                 depth[j] += centre.rise - wheel.rise;
                 wear[j] += wheel.wear - centre.wear;
@@ -158,9 +158,9 @@ mod tests {
             for sign in [-1., 1.] {
                 let at = |d| sample(&road, x as f64, sign * d).edge;
                 assert_eq!(at(2.), 0.);
-                assert_eq!(at(6.), 1.);
+                assert_eq!(at(5.25), 1.);
                 assert_eq!(at(10.), 0.);
-                range = (range.0.min(at(7.)), range.1.max(at(7.)));
+                range = (range.0.min(at(6.25)), range.1.max(at(6.25)));
             }
         }
         assert!(range.1 - range.0 > 0.45);
@@ -196,7 +196,7 @@ mod tests {
     fn cut_follows_the_inside_of_each_turn() {
         for sign in [-1., 1.] {
             let line = Line::new(vec![[-30., 0., 0.], [3., 0., 0.], [21., sign * 24., 0.]], vec![]);
-            for d in [3.3, -3.3] {
+            for d in [3.65, -3.65] {
                 let base = relief(30., sign * d);
                 let cut = sample(&line, 0., sign * d);
                 if d > 0. {

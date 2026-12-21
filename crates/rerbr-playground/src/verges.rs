@@ -1,4 +1,4 @@
-//! Hand-drawn swathes in the plan's east/south metres. Keep low growth
+//! Hand-drawn swathes in the plan's east/south units. Keep low growth
 //! on the open straights and let nettles run up the shaded banks.
 use super::{banks::hash, plan, surface::dryness, terrain::field, Mesh};
 use geo::{Buffer, Contains, MultiPolygon, Point};
@@ -87,6 +87,7 @@ impl<'a> Ground<'a> {
 }
 
 fn tuft(mesh: &mut Mesh, [x, h, z]: [f32; 3], height: f32, angle: f32) {
+    let height = height * super::M;
     for a in [angle, angle + std::f32::consts::FRAC_PI_2] {
         let (s, c) = a.sin_cos();
         let point = |u: f32, v: f32| [x + (u - 0.5) * height * c, h + (0.93 - v) * height, z + (u - 0.5) * height * s];
@@ -288,7 +289,7 @@ pub fn write(
     names: &mut Vec<String>,
 ) -> Result<(), String> {
     let terrain = Ground::new(ground);
-    let clear = grass.buffer(-0.49);
+    let clear = grass.buffer(-0.49 * super::UNITS_PER_METRE);
     for (i, mesh) in meadow(&terrain, &clear).into_iter().enumerate() {
         let texture = bank.put(rbr_image::encode(true, 256, 256, meadow_tile(i)), "dds")?;
         let name = format!("yard\\meadow_{i}");
@@ -338,7 +339,7 @@ fn stands_leave_roads_clear_and_grow_on_both_sides_of_the_site() {
     let ground = Mesh::flat(&plan.grass);
     let mut counts = [0; 4];
     let terrain = Ground::new(&ground);
-    let clear = plan.grass.buffer(-0.49);
+    let clear = plan.grass.buffer(-0.49 * super::UNITS_PER_METRE);
     for mesh in plant(&terrain, &clear).into_iter().chain(meadow(&terrain, &clear)) {
         assert!(!mesh.positions.is_empty());
         assert_eq!(mesh.positions.len(), mesh.uvs.len());

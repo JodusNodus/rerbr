@@ -1,6 +1,6 @@
 //! Remains of the pit along the outside of selected bends. Like the
 //! chevrons these are visual scenery, rooted on the triangulated verge.
-use super::{banks::hash, terrain::field, verges::Ground, Mesh};
+use super::{banks::hash, terrain::field, verges::Ground, Mesh, M};
 
 type Vertex = [f32; 3];
 
@@ -34,8 +34,9 @@ pub fn concrete() -> Vec<u8> {
 fn block(mesh: &mut Mesh, terrain: &Ground, x: f32, y: f32, dx: f32, dy: f32) {
     let at = |s: f32| terrain.at(x + s * dx, -y - s * dy).expect("block on verge");
     let (a, b) = (at(-1.6), at(1.6));
-    let point =
-        |s: f32, [d, h]: [f32; 2]| [x + s * dx + d * dy, (a + b) * 0.5 + s * (b - a) / 3.2 + h, -y - s * dy + d * dx];
+    let point = |s: f32, [d, h]: [f32; 2]| {
+        [x + s * dx + d * dy, (a + b) * 0.5 + s * (b - a) / 3.2 + h * M, -y - s * dy + d * dx]
+    };
     let section = [
         [-0.37, -0.24],
         [-0.37, 0.17],
@@ -69,7 +70,7 @@ fn tyre(mesh: &mut Mesh, [x, h, z]: Vertex) {
     let profile = [[0.19, 0.], [0.32, 0.], [0.36, 0.04], [0.36, 0.18], [0.32, 0.22], [0.19, 0.22], [0.19, 0.]];
     let at = |i: usize, [r, t]: [f32; 2]| {
         let theta = i as f32 * std::f32::consts::TAU / 20.;
-        [x + r * theta.cos(), h + t, z + r * theta.sin()]
+        [x + r * M * theta.cos(), h + t * M, z + r * M * theta.sin()]
     };
     for i in 0..20 {
         for pair in profile.windows(2) {
@@ -81,6 +82,7 @@ fn tyre(mesh: &mut Mesh, [x, h, z]: Vertex) {
 
 // Square steel tube in the vertical plane of the open gate.
 fn rail(mesh: &mut Mesh, z: f32, [x, h]: [f32; 2], [u, v]: [f32; 2], r: f32) {
+    let r = r * M;
     let angle = (v - h).atan2(u - x);
     let loop_at =
         |x, h| [[-r, -r], [r, -r], [r, r], [-r, r]].map(|[a, b]| [x - a * angle.sin(), h + a * angle.cos(), z + b]);
@@ -107,27 +109,27 @@ pub fn draw(grass: &Mesh) -> [Mesh; 5] {
         block(&mut cement, &terrain, x, y, dx, dy);
     }
     for (x, y, count) in
-        [(316.8, 61.5, 4), (316.6, 62.3, 3), (321., 54., 3), (724.9, 341.8, 4), (725.5, 342.5, 2), (719., 315.3, 3)]
+        [(316.8, 61.5, 4), (316.35, 62.7, 3), (321., 54., 3), (724.9, 341.8, 4), (725.7, 342.7, 2), (719., 315.3, 3)]
     {
         let h = terrain.at(x, -y).expect("tyres on verge");
         for i in 0..count {
             let mesh = if i == 2 && count == 4 { &mut chalk } else { &mut rubber };
-            tyre(mesh, [x + 0.05 * (i as f32).sin(), h - 0.055 + 0.22 * i as f32, -y]);
+            tyre(mesh, [x + 0.05 * (i as f32).sin(), h + M * (-0.055 + 0.22 * i as f32), -y]);
         }
     }
     let z = -118.;
     let h = terrain.at(650., z).expect("gate on verge").max(terrain.at(656., z).unwrap());
     for x in [650., 656.] {
-        rail(&mut iron, z, [x, terrain.at(x, z).unwrap() - 0.15], [x, h + 1.48], 0.095);
-        rail(&mut yellow, z, [x, h + 1.31], [x, h + 1.5], 0.1);
+        rail(&mut iron, z, [x, terrain.at(x, z).unwrap() - 0.15], [x, h + M * 1.48], 0.095);
+        rail(&mut yellow, z, [x, h + M * 1.31], [x, h + M * 1.5], 0.1);
     }
     for t in [0.46, 1.29] {
-        rail(&mut yellow, z, [650.08, h + t], [655.92, h + t], 0.049);
+        rail(&mut yellow, z, [650.08, h + t * M], [655.92, h + t * M], 0.049);
     }
     for x in [650.25, 653., 655.75] {
-        rail(&mut iron, z, [x, h + 0.49], [x, h + 1.26], 0.038);
+        rail(&mut iron, z, [x, h + M * 0.49], [x, h + M * 1.26], 0.038);
     }
-    rail(&mut yellow, z, [650.25, h + 0.5], [655.75, h + 1.25], 0.034);
+    rail(&mut yellow, z, [650.25, h + M * 0.5], [655.75, h + M * 1.25], 0.034);
     [cement, rubber, chalk, iron, yellow]
 }
 
@@ -135,7 +137,7 @@ pub fn draw(grass: &Mesh) -> [Mesh; 5] {
 fn landmarks_are_set_back_from_the_road() {
     use geo::{Buffer, Contains, Point};
     let plan = super::plan::build();
-    let safe = plan.grass.buffer(-0.75);
+    let safe = plan.grass.buffer(-0.75 * super::UNITS_PER_METRE);
     for mesh in draw(&Mesh::flat(&plan.grass)) {
         assert!(mesh.uvs.is_empty() || mesh.uvs.len() == mesh.positions.len());
         for [x, _, z] in mesh.positions {

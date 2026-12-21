@@ -1,4 +1,4 @@
-//! Playground (rerbr) uses metres east and south. Read the centre lines from the same
+//! Playground (rerbr) uses SVG units east and south. Read the centre lines from the same
 //! SVG we review, before the presentation group's page translation.
 use geo::{BooleanOps, Buffer, Coord, Densify, Euclidean, LineString, MapCoords, MultiPolygon, Point, Rect};
 use rbr_btb_writer::road::Line;
@@ -75,21 +75,22 @@ pub fn build() -> Plan {
     let mut paved = apron
         .union(&Point::new(140., 340.).buffer(85.))
         .union(&roads(&["slide"], 8.))
-        .union(&roads(&["links"], 6.))
+        .union(&roads(&["links"], 5.25))
         .union(&roads(&["turns"], 9.));
     for part in &west {
-        paved = paved.union(&part.buffer(6.));
+        paved = paved.union(&part.buffer(5.25));
     }
     // A single owner per patch of ground, including all junctions.
     // Disturb the quarry boundary before cutting out the turf. Both materials
     // share one outline, leaving the measured lanes and forks untouched.
-    let east = Euclidean.densify(&roads(&["east"], 6.), 1.4).map_coords(|p| {
+    let east = Euclidean.densify(&roads(&["east"], 5.25), 1.4).map_coords(|p| {
         use super::terrain::{ease, field};
         let gain = ease((p.x - 620.) / 30.) * ease((445. - p.y) / 20.);
         let shift = |salt| gain * (0.95 * field(p.x, p.y, 8., salt) + 0.31 * field(p.x, p.y, 2.3, salt + 1));
         Coord { x: p.x + shift(51), y: p.y + shift(53) }
     });
-    let gravel = roads(&["access", "rough", "jump", "feed", "loose"], 6.)
+    let gravel = roads(&["access", "rough", "jump", "feed"], 6.)
+        .union(&roads(&["loose"], 5.25))
         .union(&east)
         .union(&roads(&["gravel-strip"], 9.))
         .union(&Point::new(140., 130.).buffer(85.));
@@ -122,7 +123,7 @@ pub fn build() -> Plan {
             Line::new(points, vec![])
         })
         .collect();
-    Plan { clipping, tarmac, gravel, grass, quarry, lap: Line::new(points, vec![12.; count + 1]) }
+    Plan { clipping, tarmac, gravel, grass, quarry, lap: Line::new(points, vec![10.5; count + 1]) }
 }
 
 #[test]
@@ -139,6 +140,11 @@ fn mixed_lap_and_test_areas() {
         assert!(p.tarmac.contains(&Point::new(x, y)));
     }
     assert!(p.gravel.contains(&Point::new(140., 130.)));
+    // Clear of junctions, the tarmac return is seven metres across.
+    for side in [-1., 1.] {
+        let at = |d| p.tarmac.contains(&Point::new(550., 390. + side * d * super::UNITS_PER_METRE));
+        assert!(at(3.49) && !at(3.51));
+    }
     assert_eq!(p.lap.points.first(), p.lap.points.last());
     for &[x, y, _] in &p.lap.points {
         assert!(!p.grass.contains(&Point::new(x, -y)), "lap leaves road at {x}, {}", -y);
