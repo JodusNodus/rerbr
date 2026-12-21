@@ -1560,6 +1560,28 @@ loose layer (labels as above):
   locked 0.944 (was 0.957), locked over ABS 1.394 (was 1.361; its K 0.3 run 0.64 g, was 0.80, ends on grass 97:
   the approach, not the law, which is at its level by κ 0.3).
 
+Physical path's load scaling, decomposed (0.1.21, `~/rerbr-dev/gravel-grip-0.1.21/`): on the physical car
+(`loose::physical`) gravel's shear displacement scales with load (lateral exponent 0.6, longitudinal 1.2, by the
+brush laws), anchoring the depth law at the tyre's fz0; Experimental keeps the displacement fixed at every load.
+At the pea-stone point (25 mm, 6.7 kN, 1.5 m/s) the scale is 1.115 (fy ratios 0.508/0.760/0.886 at 5/10/15°
+against the fixed scale's 0.548/0.798/0.912, analytic to 0.001; levels, pressure, carcass and relaxation swapped
+alone give nil), which is the whole of Physical's scorecard miss there. Which the evidence supports splits by
+question: the shape at 6.7 kN is Coutermarsh & Shoop's AT road tyre at 1-1.5 m/s, Experimental's fit point; the
+small-slip slope's load exponent is measured at about 0.65 on loose limestone (Krueger 2007 Fig 3.32, fig ±0.5,
+derived band 0.47-0.81; Metz's fit 0.68), where the fixed scale gives the level's exponent (Physical 0.659,
+Experimental 0.878 on the 2-6 kN grid). No rally-tyre gravel lateral curve with a load series or at stage speed
+is open; Croft-White's WRC saturation (9-22°) bounds both. Kept: the scaling is the 0.1.12 design, pinned by a
+regression test in `loose.rs`; the pea rows keep their bands and Physical's miss on them. The 4 kN deep-gravel
+alpha90 gap (17.75° against 14.25°) is the wheel rig's peak inflated by the displacement force at 40°, not the
+shear shape (scale 1.0 at fz0 = 4 kN).
+- Combined slip on gravel (0.1.21): at 6° and 4 kN the soft catalogue tyre retains 70/39/24/11% of its free
+  path-normal turning force at 10/20/30/50% brake slip, about 0 at lock; Experimental within 0.02, NGP
+  85/63/44/28%. At a braking force of 57% of the free side force the retention is 0.85 (Physical) and 0.84
+  (Experimental) against about 0.86 on Janosi's soft-soil curves (El-Razaz Fig 6.40, fig ±0.07; scorecard row
+  `gravel-combined-turn-fx57`): the moderate-slip ellipse shape is the soil shear law's and agrees there.
+  Locked, the force lies along the sliding velocity, so the path-normal part vanishes while the wheel-frame
+  locked/free ratio stays in Coutermarsh & Shoop's band (0.43 against 0.42-0.70).
+
 ## Car-level targets on loose surfaces
 
 Measured whole-car behaviour (and per-tyre forces where open) on gravel, snow and ice, to judge a loose-surface tyre
