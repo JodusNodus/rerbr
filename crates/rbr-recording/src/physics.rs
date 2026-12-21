@@ -174,7 +174,7 @@ mod tests {
         assert_eq!(PhysicsId::parse("experimental-brush@0.1.0").unwrap().label(), "ReRBR engine and tyre 0.1.0");
         assert_eq!(PhysicsId::current("experimental-path"), PhysicsId::current("experimental"));
         assert_eq!(PhysicsId::parse("experimental-path@0.2.0").unwrap().label(), "ReRBR with hub force path 0.2.0");
-        assert_eq!(PhysicsId::current("experimental").unwrap().label(), "ReRBR on NGP 0.3.2");
+        assert_eq!(PhysicsId::current("experimental").unwrap().label(), "ReRBR on NGP 0.3.3");
         assert_eq!(PhysicsId::current("experimental-engine").unwrap().label(), "ReRBR engine 0.2.1");
         assert!(PhysicsId::current("ngp").unwrap().is_ngp() && !PhysicsId::current("ngp-brush").unwrap().is_ngp());
     }
