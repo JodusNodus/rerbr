@@ -995,3 +995,28 @@ lab protocol and the vehicle coast rows' fit changed (below).
   drag (impulse 0) and no bearing term exists. Real declutched bearing/gearbox residual (road-car coast minus
   tyre, ~0.001-0.003 Crr) is not modelled and not added without rally-car evidence. In-gear WRC lifts read
   0.06-0.12 g at 60-100 km/h with engine braking; our declutched total is 0.047 g at 94 km/h on tarmac.
+
+## Gravel heating and temperature grip (0.1.21 follow-up)
+
+Local evidence: `~/rerbr-dev/tyre-energy-0.1.21/gravel-heat/`. The loose force laws in `loose.rs` are untouched;
+the temperature factor and the heat inputs are applied in `wheel.rs`/`tread.rs` (Physical only — Experimental's
+hook already freezes its thermal model on soil, "much of the power goes into the soil").
+
+- Before: RSF 345 soft fronts ended at grip factor 0.937 (Fiesta, tread 81 °C) and 0.913 (Lancer, 89 °C), the
+  factor scaling the whole loose force including soil shear and berm, although the shear plane on a full gravel
+  share is in the soil (Janosi τmax = c+σtanφ, Wong ch. 2: no rubber-temperature dependence) and `gravel_drag`
+  already applied unscaled. Pad ramp (pad-gravel, plain pairing) fresh against 300 s dutied (tread 93-97 °C):
+  Fiesta peak g 0.864 → 0.820, Lancer 0.854 → 0.800.
+- Heat before: of ~1.8 kW slip power per tyre on RSF 345, 61 % reached the tyre (kept deformation ~450 W, surface
+  friction ~660 W, rolling ~750 W at the gravel coefficient, whose soil-compaction share is soil work:
+  the hard coefficient 0.0095 over the gravel 0.018 leaves ~53 % hysteresis, Wong's compaction resistance).
+- After: surface friction return and rolling power scale by the rubber/hysteresis shares in `wheel.rs`
+  (`tread::Input::surface_share`); budgets on RSF 345: surface friction 662→3 W, rolling 757→397 W (Fiesta),
+  fronts end 71 °C (Lancer 78 °C), reported grip factor 0.968/0.947 but force temperature-independent at full
+  share. Ramp fresh = dutied = deep-dutied (30 mm): Fiesta 0.908 g, Lancer 0.890 g (NGP 0.914/0.884), both pass
+  their closeness tolerance; fresh also rose because the ramp itself heated the soft tread past its 60 °C window
+  top in-ramp before. Regression tests: `wheel::tests::on_soil_the_surface_and_soil_rolling_heat_stay_in_the_soil`,
+  `a_hot_tyre_keeps_its_gravel_force_and_loses_tarmac_force`, `tread::tests::the_soil_takes_the_surface_friction_...`.
+- Unverified: the kept deformation share on soil (blocks still flex under the transmitted force; no measured
+  partition), the road conduction on soil (kept at the asphalt value), and the rubber share at partial class
+  blends (taken as 1−gravel−snow shares, the force law's own blend).

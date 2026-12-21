@@ -312,6 +312,20 @@ Cross-check: NGP's tyre on the same stage, tread 46-61 °C, surface mean 48 °C 
   preheated start, still cooling faster wet than dry); Ejsmont's 6-7 K is the equilibrium difference. The road
   conduction on soil keeps the asphalt value (12 kW/m²K): unverified, no published gravel contact conductance found;
   on RSF 345 it holds the skin near 37 °C while the bulk reaches 82 °C.
+- Loose-surface heat partition (0.1.21 gravel-heat follow-up): on soil the shear plane is in the soil (Janosi's law
+  is the force law's own), so the surface friction's return to the tyre scales with the rubber-contact share
+  (`tread::Input::surface_share`, 0 at full gravel/snow share; the blocks' kept deformation heat stays, the force
+  still passes through the blocks) and the rolling power enters at its hysteresis share (the hard coefficient over
+  the loose surface's own: gravel 0.0095/0.018, the rest is soil compaction work, Wong). RSF 345 budgets: surface
+  friction to the tyre 662→3 W and rolling 757→397 W on the Fiesta; front tread ends 81→71 °C (Lancer 89→78 °C).
+- Loose-surface temperature grip: `grip_factor` now applies only to the rubber share (`wheel.rs`: the loose call's
+  `temp_grip` blended by 1−gravel−snow shares), not to the soil shear strength or the berm, which do not read the
+  rubber's temperature (Janosi τmax = c+σtanφ; `gravel_drag` already unscaled). On a full gravel share the force is
+  temperature-independent (test: a 110 °C tread keeps its gravel force, loses tarmac force by the grip factor);
+  pad ramp peak g fresh against dutied (300 s, 93 °C) converges: Fiesta 0.864/0.820 → 0.908/0.908, Lancer
+  0.854/0.800 → 0.890/0.890. Compound choice on gravel is durability- and cold-grip-led where the rubber share is
+  real (Pirelli: hard = durability, soft = grip in cool/damp; Hankook via DirtFish: windows overlap widely,
+  compounds diverge at temperature extremes), which the share blend keeps.
 
 ## Tyre wear (2026-12-17, `physics/tyre-wear`)
 
