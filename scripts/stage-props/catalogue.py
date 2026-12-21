@@ -1,0 +1,83 @@
+"""Publish the rendered library, a contact sheet and a portable source bundle."""
+
+import json
+from pathlib import Path
+import sys
+import zipfile
+from PIL import Image, ImageDraw, ImageFont
+
+
+def catalogue(root):
+    records = json.loads((root / "props-index.json").read_text())["models"]
+    counts = json.loads((root / "triangles.json").read_text())
+    sheet = Image.new("RGB", (1840, 172 + 412 * ((len(records) + 3) // 4)), "#122923")
+    draw = ImageDraw.Draw(sheet)
+
+    def label(x, y, s, size, col="white"):
+        draw.text(
+            (x, y),
+            s,
+            font=ImageFont.truetype("DejaVuSans-Bold.ttf", size),
+            fill=col,
+            anchor="lt",
+        )
+
+    label(32, 32, "ReRBR   /   Ardennes roadsides", 52)
+    label(
+        35,
+        106,
+        f"STAGE PROPS     /     {len(records)} MODELS     /     WIDTH × DEPTH × HEIGHT IN METRES",
+        19,
+        "#ffb96a",
+    )
+    cards = []
+    for i, r in enumerate(records):
+        x, y = 30 + 446 * (i % 4), 156 + 412 * (i // 4)
+        src = Path(r["path"]).with_suffix(".png")
+        pic = Image.open(root / src).convert("RGB")
+        pic.save(root / src.with_suffix(".jpg"), quality=92)
+        sheet.paste(pic.resize((430, 307), Image.Resampling.LANCZOS), (x, y))
+        draw.rectangle((x, y + 307, x + 429, y + 395), fill="#f8f6ef")
+        label(x + 15, y + 323, r["name"], 23, "#152e26")
+        dims = " × ".join(f"{v:.2f}" for v in r["size"])
+        detail = f"{dims} m   ·   {counts[r['id']]} tris"
+        label(x + 15, y + 360, detail, 17, "#485a50")
+        cards.append(f"""<article data-group="{r['category']}">
+        <a href="{src}"><img width="700" height="500" src="{src.with_suffix('.jpg')}" alt="{r['name']}"></a>
+        <section><small>{r['category']}  /  {'solid' if r['collides'] else 'scenery'}</small>
+        <h2>{r['name']}</h2><p>{detail}</p>
+        <footer><button title="Copy model ID">{r['id']}</button><a download href="{r['path']}">GLB ↓</a></footer>
+        </section></article>""")
+    sheet.save(root / "sheet.jpg", quality=94)
+    script = Path(__file__).resolve().parent
+    example = (
+        '<a href="example.jpg">Playground preview ↗</a>'
+        if (root / "example.jpg").exists()
+        else ""
+    )
+    html = (
+        (script / "gallery.html")
+        .read_text()
+        .replace("<!-- cards -->", "\n".join(cards))
+        .replace("<!-- example -->", example)
+    )
+    (root / "index.html").write_text(html)
+    with zipfile.ZipFile(root / "stage-props.zip", "w", zipfile.ZIP_DEFLATED) as z:
+        for path in [*script.glob("*.py"), script / "gallery.html"]:
+            z.write(path, "scripts/stage-props/" + path.name)
+        repo = script.parents[1]
+        z.write(repo / "LICENSE", "LICENSE")
+        z.write(repo / "notes/stage-props.md", "notes/stage-props.md")
+        for path in sorted(root.rglob("*")):
+            if path.is_file() and path.suffix in (
+                ".glb",
+                ".json",
+                ".html",
+                ".jpg",
+                ".png",
+            ):
+                z.write(path, path.relative_to(root))
+
+
+if __name__ == "__main__":
+    catalogue(Path(sys.argv[1]))

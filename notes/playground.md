@@ -1,5 +1,7 @@
 # Playground (rerbr)
 
+[Shared roadside props](stage-props.md) covers the GLB catalogue and track-maker placement.
+
 [Open the plan](playground.svg) directly in a browser to highlight a route. Concept 04E starts
 on the southern tarmac straight facing west. Free roam has no compulsory route or finish trigger.
 The Mixed Lap overlay shows the optional circuit and its direction.
