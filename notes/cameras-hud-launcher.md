@@ -451,11 +451,15 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   `Zasada_Rally3`; no real Skins Center archive yet (links are Mega/Drive, not fetchable here).
   The cars added from gvrc.de keep their model in the files folder's `Cars/<model>/`; of 99 only one has a `skins/`
   folder (a stray `.rar`, no skin folder), so they offer imported skins only.
-- Setups (`setup_page.rs`, 2026-11-04): the Drive page's Setup field picks the default or any saved setup of the car,
-  the stage surface's first, then the other surfaces' (labelled), then those of no known surface (user decision
-  2026-11-04); the pick is kept per car and surface (`[setup]`, `<surface> <car> = <name>`, `<other surface>/<name>`
-  for another surface's; `/` is not allowed in a name). Values load over the stage surface's defaults. The Car setup
-  tab is the manager (open, edit, save, delete; saving keeps it for the stage's surface and drives with it). A spec car (`vehicles/<id>/car.json`) has the page too: its defaults and ranges are the files of its `ngp` namespace (`setup_page::spec_setup`, through `rbr_ngp_car::export`), its setups are `setups/<vehicles folder>/`, and `--setup` reaches the spec's core on the physical car (`rbr_ngp_car::player`) and NGP's boot as for a pack car; a spec car with no namespace (our Golf as the repository has it) has no NGP setup page: its Physical page lists the spec's own `setup` ranges (`setup_page::physical`), and the catalogue lists it with `Car::no_ngp` (listed by `catalog::ngp_offered`), which every profile but the physical car refuses before the start (`PhysicsProfile::refusal`; on the Drive page's blocker, the circuit, school and championship starts alike). Ours, every car: `<files>/setups/<car>/<surface>_<name>.lsp`
+- Setups (`setup_page`, 2026-12-21). Rally, Circuit and Cars → Manage use the selected car spec. The stage's
+  spec choice is shared between physics models. The named setup is remembered per car, spec and model
+  (`[setup]` for NGP, `[setup_physical]` for Physical, `<surface> <car> = <name>`). Old shared picks seed both
+  until the first save of settings. Physical resolves old names to JSON first, then LSP. An empty Physical
+  section keeps its defaults independent. Picks from other specs use `<surface>/<name>` and apply their values
+  over the selected spec. Physical marks imported LSP picks with `ngp/`, so both formats can share a name.
+  Only the editor's own files on this spec allow overwrite and deletion. Save as… creates and selects a copy.
+  Drafts stay in memory across switches for the session. Start uses the saved values. A failed read shows
+  the default with a warning (`setup_page::tests`, `settings::tests`). A spec car (`vehicles/<id>/car.json`) has the page too: its defaults and ranges are the files of its `ngp` namespace (`setup_page::spec_setup`, through `rbr_ngp_car::export`), its setups are `setups/<vehicles folder>/`, and `--setup` reaches the spec's core on the physical car (`rbr_ngp_car::player`) and NGP's boot as for a pack car; a spec car with no namespace (our Golf as the repository has it) has no NGP setup page: its Physical page lists the spec's own `setup` ranges (`setup_page::physical`), and the catalogue lists it with `Car::no_ngp` (listed by `catalog::ngp_offered`), which every profile but the physical car refuses before the start (`PhysicsProfile::refusal`; on the Drive page's blocker, the circuit, school and championship starts alike). Ours, every car: `<files>/setups/<car>/<surface>_<name>.lsp`
   (`<car>`: the pack's folder name, a retail car's physics folder such as `c_xsara`; user decision 2026-11-04), RSF's
   naming, so a file copies into the install's `SavedGames/<pack>/` as it is. Read only: a pack car's install `SavedGames/<pack>/`
   and `rsfdata/setups/<pack>/` (RSF's `<id>_d_<surface>.lsp` copies of the defaults skipped; RSF install 2026-11-04:
@@ -468,8 +472,9 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
 - Car setup page on the Physical profile (`setup_page/physical.rs`, 2026-12-18, ours; the NGP and experimental profiles keep
   the page below): the car's adjustable values by core path, in groups (Springs, Dampers, Anti-roll bars, Ride height,
   Alignment, Tyres, Brakes, Differentials, Steering and gearing), a row each with −, the number, + and, where it differs, the
-  default and ↺; the header is the picker (the Drive page's), Save / Save as… / Revert / Default values / Delete…. The
-  values are the spec's own `setup` ranges, else its namespace's import's (`rbr_ngp_car::import` of `export`), the core paths
+  default and ↺. The section list counts differences from the default, with Changes showing just those rows.
+  Narrow windows use a section menu and collapsible figures. Both editors use `setup_page/header.rs` for the
+  picker, Save, Save as…, Revert, Reset to default and Delete. The values are the spec's own `setup` ranges, else its namespace's import's (`rbr_ngp_car::import` of `export`), the core paths
   only (an `ngp:` key is not shown), the value shown the resolved car's (core, surface variant, default setup; an optional
   `tyre_pressure` the car leaves out shows the catalogue type's reference and is saved when edited); a range widens to hold
   the default, a default far outside (past half the range) has no row, a range
@@ -506,9 +511,7 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   settle ~10 ms). The calibration is a pure function of the engine's params, so it is kept per process
   (`realistic::calibrated`) and later builds of the car (the edited setup's, the closeness tests' scenarios) take it
   (6 ms); `notes/engine-model.md`.
-- Car setup page layout (`setup_page/`, redesign 2026-11-18, ours): three columns under the title (back link to the
-  opener, car · stage) and the setup header (picker, compare-free buttons Save / Save as… / Revert / Default values /
-  Delete…, prompts as before). Left (240): a small overview of the car from above (`board::overview`, parts pick the
+- The NGP editor (`setup_page/`) has three columns below the shared header. Left (240): a small overview of the car from above (`board::overview`, parts pick the
   area; bar weight = anti-roll stiffness, diff fill = locking torque, disc glow = brake share, outlined orange where
   their own values differ) over the category list (`board::list`: name, leading values, count badge, tooltip on what
   the values mean). Centre: the selected area's editor, scrolling. Right (260): "Compared with" (default, as opened or

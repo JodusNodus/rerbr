@@ -313,30 +313,53 @@ impl Gearboxes {
     }
 }
 
-/// The saved setup each car drives with on each surface, the Drive page's choice by car name (`<surface> <car> =
-/// <setup>`, ours; `setup_page`). A car without one on a surface drives the default setup.
+/// The two editors use different formats. Until both sections existed the name in [setup] was shared.
 #[derive(Debug, Clone, Default, PartialEq)]
-pub struct SetupChoices(pub Vec<(String, String, String)>);
-
-const SETUP: &str = "setup";
+pub struct SetupChoices {
+    pub ngp: Picks,
+    pub physical: Picks,
+}
 
 impl SetupChoices {
-    fn parse(sections: &[ini::Section]) -> SetupChoices {
-        let Some(section) = sections.iter().find(|s| s.name == SETUP) else { return SetupChoices::default() };
+    fn parse(sections: &[ini::Section]) -> Self {
+        let find = |name| sections.iter().find(|s| s.name == name);
+        let ngp = find("setup").map(Picks::parse).unwrap_or_default();
+        let physical = find("setup_physical").map(Picks::parse).unwrap_or_else(|| {
+            // Resolve the old name against the car's files when they become available. An empty
+            // [setup_physical] is an explicit reset and must never inherit the NGP choice again.
+            let mut shared = ngp.clone();
+            for (_, _, name) in &mut shared.0 {
+                *name = format!("legacy/{name}");
+            }
+            shared
+        });
+        Self { ngp, physical }
+    }
+
+    fn to_text(&self) -> String {
+        if self.ngp.0.is_empty() && self.physical.0.is_empty() {
+            return String::new();
+        }
+        format!("\n[setup]\n{}\n[setup_physical]\n{}", self.ngp.lines(), self.physical.lines())
+    }
+}
+
+/// A saved setup per car and surface. Absence means the surface default.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Picks(Vec<(String, String, String)>);
+
+impl Picks {
+    fn parse(section: &ini::Section) -> Self {
         let choices = section.entries.iter().filter_map(|(key, name)| {
             let (surface, car) = key.split_once(' ')?;
             let car = car.trim();
             (!car.is_empty() && !name.is_empty()).then(|| (car.to_owned(), surface.to_owned(), name.clone()))
         });
-        SetupChoices(choices.collect())
+        Self(choices.collect())
     }
 
-    fn to_text(&self) -> String {
-        if self.0.is_empty() {
-            return String::new();
-        }
-        let lines = self.0.iter().map(|(car, surface, name)| format!("{surface} {car} = {name}\n"));
-        format!("\n[{SETUP}]\n{}", lines.collect::<String>())
+    fn lines(&self) -> String {
+        self.0.iter().map(|(car, surface, name)| format!("{surface} {car} = {name}\n")).collect()
     }
 
     /// The setup `car` drives with on `surface`; `None` for the default.
@@ -886,10 +909,13 @@ mod tests {
                 "Ford Escort Mk II".into(),
                 CarBox { engagement: Engagement::Dog, sequential: false },
             )]),
-            setups: SetupChoices(vec![
-                ("Skoda Fabia R5".into(), "gravel".into(), "fast".into()),
-                ("XSARA".into(), "tarmac".into(), "dry grip".into()),
-            ]),
+            setups: SetupChoices {
+                ngp: Picks(vec![
+                    ("Skoda Fabia R5".into(), "gravel".into(), "fast".into()),
+                    ("XSARA".into(), "tarmac".into(), "dry grip".into()),
+                ]),
+                physical: Picks::default(),
+            },
             telemetry_udp: Some("192.168.1.20:6776".into()),
         }
     }
@@ -935,6 +961,19 @@ mod tests {
     }
 
     #[test]
+    fn legacy_setups_seed_both_editors_once_and_default_stays_independent() {
+        let mut settings = Settings::parse("[setup]\ngravel Evo II = tarmac/Fast\n");
+        assert_eq!(settings.setups.ngp.of("Evo II", "gravel"), Some("tarmac/Fast"));
+        assert_eq!(settings.setups.physical.of("Evo II", "gravel"), Some("legacy/tarmac/Fast"));
+        settings.setups.physical.set("Evo II", "gravel", None);
+        let mut loaded = Settings::parse(&settings.to_text());
+        assert_eq!(loaded.setups, settings.setups);
+        loaded.setups.physical.set("Evo II", "gravel", Some("Loose"));
+        loaded.setups.ngp.set("Evo II", "gravel", None);
+        assert_eq!(Settings::parse(&loaded.to_text()).setups, loaded.setups);
+    }
+
+    #[test]
     fn settings_round_trip() {
         let settings = full_settings();
         let text = settings.to_text();
@@ -943,7 +982,7 @@ mod tests {
                 "\n[ffb_cars]\nCOROLLA = 120,120,130\nrsf-24 = 90,100,110\n\n[ffb_load]\nrsf-24 tarmac = 0,12,340\n\n\
                  [camera]\nview = bonnet\n\
                  rsf-24 chase = 0 0.5 -1\n\n[gearbox]\nFord Escort Mk II = dog\n\n\
-                 [setup]\ngravel Skoda Fabia R5 = fast\ntarmac XSARA = dry grip\n\n[telemetry]\nudp = 192.168.1.20:6776\n"
+                 [setup]\ngravel Skoda Fabia R5 = fast\ntarmac XSARA = dry grip\n\n[setup_physical]\n\n[telemetry]\nudp = 192.168.1.20:6776\n"
             ),
             "{text}"
         );
@@ -966,12 +1005,12 @@ mod tests {
         gearboxes.set("Ford Escort Mk II", SEQUENTIAL);
         assert_eq!(gearboxes, Gearboxes::default());
         // A setup is kept per car and surface; the default forgets it.
-        let mut setups = settings.setups.clone();
+        let mut setups = settings.setups.ngp.clone();
         assert_eq!(setups.of("Skoda Fabia R5", "gravel"), Some("fast"));
         assert_eq!(setups.of("Skoda Fabia R5", "tarmac"), None);
         setups.set("Skoda Fabia R5", "gravel", None);
         setups.set("XSARA", "tarmac", None);
-        assert_eq!(setups, SetupChoices::default());
+        assert_eq!(setups, Picks::default());
         assert_eq!(Settings::parse(&text), settings);
         assert!(text.contains("map = 54\ncircuit = 1654149\ncircuit_laps = 3\ncircuit_notes = on\nrecent_cars = COROLLA|Mitsubishi Lancer Evo IX N4\nrecent_maps = 54,129\nfavourite_cars = XSARA|Mitsubishi Lancer Evo IX N4\nfavourite_maps = 129,54,300\ncar_skins = IMPREZA03:none|pack-evo:Red\n"));
         assert!(text.contains("fov = 72.5\nchase_fov = 80\nvolume = 0.75\n"), "the game chase's camera page is gone");
@@ -1319,6 +1358,8 @@ mod tests {
                 "[setup]\n",
                 "gravel Skoda Fabia R5 = fast\n",
                 "tarmac XSARA = dry grip\n",
+                "\n",
+                "[setup_physical]\n",
                 "\n",
                 "[telemetry]\n",
                 "udp = 192.168.1.20:6776\n",
