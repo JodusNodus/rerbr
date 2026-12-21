@@ -4,6 +4,11 @@
 on the southern tarmac straight facing west. Free roam has no compulsory route or finish trigger.
 The Mixed Lap overlay shows the optional circuit and its direction.
 
+From 0.22, `track.ini` sets `physics=gravel` for free roam and the test lanes. The launcher
+uses the gravel car setup and matches Auto tyres to the weather. In good weather, `rerbr --command`
+selects `--surface gravel --tyre 3` on both Physical and NGP. A fixed tyre still overrides Auto.
+Each road retains its own contact material, including the tarmac starting straight.
+
 In 0.21 the start faces west with two service canopies and a windsock to the right.
 A single canopy overlooks the jumps. Banners mark the north gate and the loose pad exit.
 These are static landmarks without collision or session triggers. The equipment stays at
@@ -176,7 +181,7 @@ source scripts/dev-env.sh
 cargo run -p rerbr-playground -- "$PWD/target/playground" --replace --prepare
 stage="$PWD/target/playground/Kiln_Yard-stage/track-1999999_M"
 bin="$PWD/target/release"
-"$bin/viewer" "$stage" --car ZR --live "$bin/rbr-standalone" --live --boot     --stage "$stage" --btb 41 --surface tarmac --car 2     --ngp-physics "$RBR_NGP_PHYSICS" --data "$RBR_DATA"
+"$bin/viewer" "$stage" --car ZR --live "$bin/rbr-standalone" --live --boot     --stage "$stage" --btb 41 --surface gravel --car 2     --ngp-physics "$RBR_NGP_PHYSICS" --data "$RBR_DATA"
 ```
 
 The mixed course defaults to free roam. Put the generated `Kiln_Yard` folder under the player's
@@ -196,13 +201,13 @@ cargo run -p rerbr-playground -- "$out" --course "$course" --replace --prepare
 stage="$out/Kiln_Yard-stage/track-1999999_M"
 speed=30
 if [[ $course != jumps ]]; then speed=20; fi
-"$bin/rbr-standalone" --boot --btb 41 --surface tarmac --stage "$stage" --car 2 \
+"$bin/rbr-standalone" --boot --btb 41 --surface gravel --stage "$stage" --car 2 \
     --ngp-physics "$RBR_NGP_PHYSICS" --data "$RBR_DATA" --autopilot "$out/run.bin" \
     --top-speed "$speed" --steps 50000 --trace-body --trace-wheels --trace-speed "$out/wheels.txt"
 ```
 
 The washboard and smooth gravel runs use identical start and end x coordinates at y=515 and 559.
-At 20 m/s on both runs, NGP car 2 over world x=300–365 m showed 36.3 versus 1.7 mm peak-to-peak
+With the earlier tarmac setup at 20 m/s on both runs, NGP car 2 over world x=300–365 m showed 36.3 versus 1.7 mm peak-to-peak
 front-left strut travel (`tfl`) and 3.71 versus 0.59 kN standard deviation in wheel load (`fl_fz`).
 The 2 m ribs excite the suspension at about 10 Hz.
 

@@ -220,9 +220,9 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
     let (lap, finish) = course.route(plan.lap);
     let info = ini::TrackInfo {
         name: "Playground (rerbr)",
-        physics: "tarmac",
+        physics: "gravel",
         author: "ReRBR",
-        version: "0.21",
+        version: "0.22",
         length_km: finish / 1000.,
         comment: if circuit { "Free roam on gravel and tarmac" } else { "Suspension test lane" },
         splashscreen: None,
