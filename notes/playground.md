@@ -60,12 +60,13 @@ on each side. The outer slopes carry seeded groups of conifers and broadleaf tre
 The generator uses Spa Chevron’s eight four-view tree bakes when the eight model PNG and JSON pairs in
 `trees.rs` are present in `~/rerbr-tracks/spa-chevron/cache/trees`. Pass `--tree-cache DIR` to require
 a specific cache. Without a local set or an explicit path the generator uses procedural trees.
-When the three `fir_sapling` pairs are also available they replace the low scrub.
-The bakes come from Poly Haven’s CC0 `fir_sapling`, `fir_tree_01`, `pine_tree_01`, `tree_small_02` and
+The three `fir_sapling` pairs replace procedural scrub when present. With those and the four
+`shrub_02` bakes, the banks also carry patches of low shrubs.
+The bakes come from Poly Haven’s CC0 `shrub_02`, `fir_sapling`, `fir_tree_01`, `pine_tree_01`, `tree_small_02` and
 `jacaranda_tree` (Rico Cilliers and Rob Tuytel, per the asset folders’ `SOURCE.json`). The stage
 contains the crossed tree cards and their textures. The cache stays local.
 
-The 0.5 ground textures use the Spa catalogue under `~/rerbr-tracks/assets/catalogue/terrain`
+The ground textures use the Spa catalogue under `~/rerbr-tracks/assets/catalogue/terrain`
 when all four ambientCG CC0 scans are present (`material.json` in each folder). `Grass006` blends
 into `Ground023` on slopes. `Gravel032` darkens in the ruts and `Asphalt012` supplies the pavement.
 The generator falls back to procedural tiles if the set is absent. Texture scale and colour are
@@ -74,15 +75,18 @@ visual only. The original collision UVs and material IDs stay fixed.
 The east loop rises 18 m above the apron on the north ridge and dips 2 m below it at the
 Hook. Its steepest underlying grade is about 10.4%. Inward camber varies with the turn, capped at 5.5%.
 The road, shallow drains and grass banks share a constrained triangulation. The banks taper
-away at the access roads. The gravel loop and its links add a 68 mm crown, wandering wheel ruts
+away at the access roads. In 0.6 the drain varies along each side, and overlapping fields of
+smooth noise shape the banks, folds in the hills and breaks in the tree line. The gravel loop and its links add a 68 mm crown, wandering wheel ruts
 roughly 1–4 cm deep and uneven patches. The mesh samples the wheel paths at 1 m intervals with
 about 40 cm spacing across them. The same rut profile darkens the packed gravel. The apron,
 skidpads and braking strips stay level.
 
 Grass shading averages the normals of faces sharing a vertex. The quarry uses the Spa track maker’s
-position hash and irregular stones (`bankprops`, `a8e4a2972`). Grass tufts, stones and scrub, and trees
-start at least 1.6, 3 and 13 m respectively from the edge of the road, measured at their centres.
-All are visual only and sit on the generated grass triangles.
+position hash and irregular stones (`bankprops`, `a8e4a2972`). Shrub, stone and sapling, and tree centres
+start at least 1.9, 3 and 13 m respectively from the road edge. These props are visual only.
+On the gravel loop the green layer weight blends the same grit tile across both sides of the
+grass seam. The grass material splits after smoothing so `--enhance grass` (on for the progress
+sheet) leaves exposed ground around loose stones and on steeper slopes.
 
 The forward lap uses three red chevrons at each of six bends. Paired orange caution boards mark
 the approaches to the suspension obstacles. Both are visual only, generated from the Spa track

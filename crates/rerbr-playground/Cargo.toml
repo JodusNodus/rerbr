@@ -6,6 +6,7 @@ license = "GPL-3.0-or-later"
 description = "Generate Playground (rerbr), ReRBR's mixed-surface practice circuit"
 
 [dependencies]
+rbr-btb = { path = "../rbr-btb" }
 rbr-btb-writer = { path = "../rbr-btb-writer" }
 rbr-formats = { path = "../rbr-formats" }
 geo = { version = "0.32", default-features = false, features = ["earcutr"] }

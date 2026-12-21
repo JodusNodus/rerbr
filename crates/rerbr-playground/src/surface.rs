@@ -77,8 +77,37 @@ fn scan(dir: &Path, id: &str, target: [i32; 3]) -> Result<Vec<u8>, String> {
 }
 
 fn soil([x, _, z]: [f32; 3], up: f32) -> f32 {
-    let patches = (x / 29. + z / 16.).sin() + (z / 31. - x / 11.).sin();
+    let patches = (super::terrain::field(x as f64, -z as f64, 24., 16)
+        + super::terrain::field(x as f64, -z as f64, 6., 17)) as f32;
     (0.24 + 0.085 * patches + 2.45 * (1. - up)).clamp(0., 1.)
+}
+
+// Only part of the turf carries long grass. Split after smoothing so the
+// exposed patches keep the exact same normals, weights and collision.
+pub fn cover(mut turf: Mesh) -> [Mesh; 2] {
+    turf.edge.resize(turf.positions.len(), 0.);
+    let mut parts: [Mesh; 2] = std::array::from_fn(|_| Mesh::default());
+    for i in (0..turf.positions.len()).step_by(3) {
+        let range = i..i + 3;
+        let mean = |axis: usize| turf.positions[range.clone()].iter().map(|p| p[axis] as f64).sum::<f64>() / 3.;
+        let (x, y) = (mean(0), -mean(2));
+        let patch = super::terrain::field(x, y, 7., 30) + 0.58 * super::terrain::field(x, y, 2., 31);
+        let grit = turf.edge[range.clone()].iter().sum::<f32>() / 3.;
+        let bare = patch + 0.28 < 1.65 * grit as f64 || turf.normals[i][1] < 0.82;
+        let part = &mut parts[bare as usize];
+        part.positions.extend_from_slice(&turf.positions[range.clone()]);
+        part.normals.extend_from_slice(&turf.normals[range.clone()]);
+        part.wear.extend_from_slice(&turf.wear[range.clone()]);
+        part.edge.extend_from_slice(&turf.edge[range]);
+    }
+    parts
+}
+
+// Both sides of the physical seam use the same loose, soil-stained stones.
+pub fn grit(bank: &mut TextureZip, dir: Option<&Path>) -> Result<String, String> {
+    let colour = [135, 110, 75];
+    let (size, pixels) = if let Some(dir) = dir { (1024, scan(dir, MAPS[2], colour)?) } else { tile(17, colour) };
+    bank.put(rbr_image::encode(false, size, size, pixels), "dds")
 }
 
 // Use the renderer's wide second sample and hue variation. Only the
@@ -86,6 +115,7 @@ fn soil([x, _, z]: [f32; 3], up: f32) -> f32 {
 pub fn material(
     bank: &mut TextureZip,
     dir: Option<&Path>,
+    grit: &str,
     id: i32,
     rgb: [i32; 3],
     mesh: &mut Mesh,
@@ -108,11 +138,18 @@ pub fn material(
     } else {
         bank.put(rbr_image::encode(false, size, size, pixels.clone()), "dds")?
     };
-    if mesh.wear.is_empty() && scan_dir.is_none() {
+    if id == 97 {
+        extras.grass = rbr_btb::scene::Grass::Grows(0);
+    }
+    if id == 0 || (id == 37 && scan_dir.is_none()) {
         return Ok((texture, extras));
     }
     let mut scale = [[1.; 2]; 4];
     let second = match id {
+        97 if scan_dir.is_none() => {
+            mesh.wear.resize(mesh.positions.len(), 0.);
+            texture.clone()
+        }
         97 => {
             mesh.wear = mesh.positions.iter().zip(&mesh.normals).map(|(&p, n)| soil(p, n[1])).collect();
             scale[0] = [5.; 2];
@@ -137,10 +174,11 @@ pub fn material(
             bank.put(rbr_image::encode(false, size, size, pixels), "dds")?
         }
     };
+    scale[2] = [3.; 2];
     extras.layers = Some(materials::Layers {
         diffuse: bank.put(rbr_btb_writer::textures::flat([1.; 4]), "dds")?,
         mask: String::new(),
-        details: [texture.clone(), second, texture.clone(), texture.clone()],
+        details: [texture.clone(), second, grit.to_owned(), texture.clone()],
         scale,
         magic: 1.,
         world: None,
@@ -159,4 +197,31 @@ fn banks_expose_more_soil_than_level_grass() {
         assert!(soil(p, 0.8) > soil(p, 1.));
         assert_eq!(soil(p, 0.), 1.);
     }
+}
+
+#[test]
+fn grass_cover_keeps_every_face_and_its_material_weights() {
+    let mut turf = Mesh::default();
+    for x in 0..100 {
+        let x = x as f32;
+        turf.face([[x, 0., 0.], [x + 1., 0., 0.], [x, 0., -1.]]);
+        turf.wear.extend([x / 100.; 3]);
+        if x < 50. {
+            turf.edge.extend([1.; 3]);
+        }
+    }
+    let parts = cover(turf);
+    let mut found = [false; 100];
+    for part in parts {
+        assert!(!part.positions.is_empty());
+        for i in (0..part.positions.len()).step_by(3) {
+            let x = part.positions[i][0] as usize;
+            assert!(!found[x]);
+            found[x] = true;
+            assert_eq!(part.normals[i], [0., 1., 0.]);
+            assert_eq!(part.wear[i], x as f32 / 100.);
+            assert_eq!(part.edge[i], if x < 50 { 1. } else { 0. });
+        }
+    }
+    assert!(found.into_iter().all(|v| v));
 }

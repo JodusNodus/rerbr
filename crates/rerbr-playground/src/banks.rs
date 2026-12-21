@@ -23,7 +23,7 @@ pub fn smooth(grass: &mut Mesh) {
     }
 }
 
-fn hash(i: i64, j: i64, salt: u64) -> f64 {
+pub(super) fn hash(i: i64, j: i64, salt: u64) -> f64 {
     let mut z = (i as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
         ^ (j as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F)
         ^ salt.wrapping_mul(0x1656_67B1_9E37_79F9);
@@ -110,18 +110,6 @@ fn conifer(pine: &mut Mesh, [x, h, z]: [f32; 3], height: f32, seed: u64) {
     }
 }
 
-fn tuft(grass: &mut Mesh, [x, h, z]: [f32; 3], seed: u64) {
-    for i in 0..7 {
-        let a = i as f32 * 2.4 + x;
-        let (u, v) = a.sin_cos();
-        let r = hash(i, 1, seed) as f32;
-        let base = |d| [x + 0.12 * u + d * v, h - 0.07, z + 0.12 * v - d * u];
-        let tip = [x + (0.17 + 0.2 * r) * u, h + 0.12 + 0.26 * r, z + (0.17 + 0.2 * r) * v];
-        grass.face([base(-0.055), tip, base(0.055)]);
-        grass.face([base(0.055), tip, base(-0.055)]);
-    }
-}
-
 // Use the actual face centre for height, including where two slopes join.
 // Index by position so a change elsewhere cannot reshuffle a stand.
 pub fn plant(
@@ -129,9 +117,9 @@ pub fn plant(
     ground: &Mesh,
     pine: &mut Mesh,
     mut forest: Option<&mut super::trees::Forest>,
-) -> [Mesh; 5] {
-    let [mut stone, mut scrub, mut leaf, mut bark, mut grass_tufts] = std::array::from_fn(|_| Mesh::default());
-    let edge = grass.buffer(-1.6);
+) -> [Mesh; 4] {
+    let [mut stone, mut scrub, mut leaf, mut bark] = std::array::from_fn(|_| Mesh::default());
+    let edge = grass.buffer(-1.9);
     let verge = grass.buffer(-3.);
     let woodland = grass.buffer(-13.);
     for tri in ground.positions.chunks_exact(3) {
@@ -140,13 +128,18 @@ pub fn plant(
             continue;
         }
         let rand = |salt| hash((x * 10.) as i64, (z * 10.) as i64, salt) as f32;
-        let patch = (x / 12. + z / 17.).sin() + (z / 9. - x / 19.).cos() + 0.55 * (x / 4. + z / 7.).sin();
         let p = Point::new(x as f64, -z as f64);
         let seed = (rand(2) * 1e7) as u64;
-        if rand(7) < 0.12 + patch * 0.09 && edge.contains(&p) && !woodland.contains(&p) {
-            tuft(&mut grass_tufts, [x, h, z], seed);
+        let field = |scale, salt| super::terrain::field(x as f64, -z as f64, scale, salt) as f32;
+        let patch = 1.65 * field(26., 11) + field(8., 12) + 0.45 * field(3., 13);
+        // Low scrub in colonies, with taller plants in the sheltered centres.
+        if rand(7) < 0.025 + 0.32 * patch && edge.contains(&p) {
+            let height = 0.35 + (0.45 + patch.clamp(0., 1.)) * rand(8);
+            if forest.as_mut().is_some_and(|trees| trees.shrub([x, h, z], height, seed)) {
+                continue;
+            }
         }
-        if rand(1) > 0.028 + 0.059 * patch {
+        if rand(1) > 0.036 + 0.084 * patch {
             continue;
         }
         if !verge.contains(&p) {
@@ -185,7 +178,7 @@ pub fn plant(
             clump(&mut leaf, [x + r * 0.37, h + r * 0.56, z - r * 0.23], r * 0.72, 0.83, seed + 1);
         }
     }
-    [stone, scrub, leaf, bark, grass_tufts]
+    [stone, scrub, leaf, bark]
 }
 
 #[test]
@@ -213,9 +206,9 @@ fn dressing_stays_on_grass_clear_of_roads() {
         }
     }
     let mut pine = Mesh::default();
-    let [stone, scrub, leaf, bark, tufts] = plant(&plan.grass, &ground, &mut pine, None);
+    let [stone, scrub, leaf, bark] = plant(&plan.grass, &ground, &mut pine, None);
     let clear = plan.grass.buffer(-1.);
-    for mesh in [pine, stone, scrub, leaf, bark, tufts] {
+    for mesh in [pine, stone, scrub, leaf, bark] {
         assert!(!mesh.positions.is_empty());
         for [x, _, z] in mesh.positions {
             assert!(clear.contains(&Point::new(x as f64, -z as f64)), "prop at {x}, {z}");

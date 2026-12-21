@@ -30,7 +30,7 @@ def git(*args):
 def capture(folder, viewer):
     stage = ROOT / 'target/playground/Kiln_Yard-stage/track-1999999_M'
     for name, _, camera in SHOTS:
-        subprocess.run([viewer, stage, '--clouds', 'clear', '--camera', camera,
+        subprocess.run([viewer, stage, '--enhance', 'grass', '--clouds', 'clear', '--camera', camera,
                         '--size', '1600x1000', '--screenshot', folder / (name + '.png')], check=True)
 
 

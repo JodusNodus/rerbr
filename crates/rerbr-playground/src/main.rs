@@ -19,6 +19,7 @@ struct Mesh {
     positions: Vec<[f32; 3]>,
     normals: Vec<[f32; 3]>,
     wear: Vec<f32>,
+    edge: Vec<f32>,
     uvs: Vec<[f32; 2]>,
 }
 
@@ -74,7 +75,12 @@ impl Mesh {
             // BTB layer weights use UV sets 2 and 3. UV0 stays unchanged for collision.
             let (mut weights, mut unused, mut extra) = (Vec::new(), Vec::new(), Vec::new());
             if !self.wear.is_empty() {
-                weights.extend(self.wear[i * CHUNK..i * CHUNK + positions.len()].iter().map(|&w| [w, 0.]));
+                weights.extend(
+                    self.wear[i * CHUNK..i * CHUNK + positions.len()]
+                        .iter()
+                        .enumerate()
+                        .map(|(j, &w)| [w, self.edge.get(i * CHUNK + j).copied().unwrap_or_default()]),
+                );
                 unused.resize(positions.len(), [0.; 2]);
                 extra.extend([weights.as_slice(), unused.as_slice()]);
             }
@@ -109,7 +115,7 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
     let (mut grass, gravel) = plan.quarry.meshes(&plan.grass, &plan.gravel)?;
     let [mut pine, fir, spruce] = landscape::basin(&mut grass, forest.as_mut());
     banks::smooth(&mut grass);
-    let [stone, scrub, leaf, bark, tufts] = banks::plant(&plan.grass, &grass, &mut pine, forest.as_mut());
+    let [stone, scrub, leaf, bark] = banks::plant(&plan.grass, &grass, &mut pine, forest.as_mut());
     let mut white = lanes::paint();
     let mut posts = lanes::posts(&mut white);
     let [steel, red, ink] = signs::draw(&plan, &mut white, &mut posts);
@@ -127,21 +133,31 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
         ("scrub", 0, [73, 91, 44], scrub),
         ("leaf", 0, [110, 125, 53], leaf),
         ("bark", 0, [90, 71, 54], bark),
-        ("tufts", 0, [150, 152, 74], tufts),
         ("pine", 0, [40, 75, 47], pine),
         ("fir", 0, [54, 87, 56], fir),
         ("spruce", 0, [43, 74, 63], spruce),
     ];
     let expected = layers.iter().filter(|l| l.1 != 0).map(|l| l.3.positions.len() / 3).sum::<usize>();
     let ground = surface::catalogue();
+    let grit = surface::grit(&mut bank, ground.as_deref())?;
     for (index, (name, id, rgb, mut geometry)) in layers.into_iter().enumerate() {
         if geometry.positions.is_empty() && id == 0 {
             continue;
         }
         let name = format!("yard\\{name}");
-        let (texture, extras) = surface::material(&mut bank, ground.as_deref(), id, rgb, &mut geometry)?;
+        let (texture, mut extras) = surface::material(&mut bank, ground.as_deref(), &grit, id, rgb, &mut geometry)?;
         materials::section_with(&mut sections, &name, &texture, false, &extras);
-        geometry.write(&mut objects, &name, id != 0)?;
+        if id == 97 {
+            let [long, bare] = surface::cover(geometry);
+            long.write(&mut objects, &name, true)?;
+            let short = format!("{name}_short");
+            extras.grass = rbr_btb::scene::Grass::None;
+            materials::section_with(&mut sections, &short, &texture, false, &extras);
+            bare.write(&mut objects, &short, true)?;
+            names.push(short);
+        } else {
+            geometry.write(&mut objects, &name, id != 0)?;
+        }
         names.push(name);
         if id != 0 {
             writeln!(maps, "[MAP{index}]\ntexture={texture}").unwrap();
@@ -166,7 +182,7 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
         name: "Playground (rerbr)",
         physics: "tarmac",
         author: "ReRBR",
-        version: "0.5",
+        version: "0.6",
         length_km: finish / 1000.,
         comment: "Wooded practice circuit",
         splashscreen: None,
@@ -175,7 +191,11 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
         circuit,
     };
     ini::write(folder, "track.ini", info.ini())?;
-    ini::write(folder, "settings.ini", "[SETTINGS]\nsunDirection=-0.843359,-0.503774,0.186968\n")?;
+    ini::write(
+        folder,
+        "settings.ini",
+        "[SETTINGS]\nsunDirection=-0.843359,-0.503774,0.186968\n\n[ReRbrGrass]\nluminance=0.12,0.32\n",
+    )?;
     ini::write(folder, "driveline.ini", ini::driveline_ini(&lap.points, &lap.at, [0.; 2], circuit))?;
     ini::write(
         folder,

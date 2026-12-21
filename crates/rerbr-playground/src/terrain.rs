@@ -10,13 +10,25 @@ pub(super) fn ease(x: f64) -> f64 {
     t * t * (3. - 2. * t)
 }
 
+// Smooth, reproducible variation in world space, including across tile edges.
+pub(super) fn field(x: f64, y: f64, scale: f64, salt: u64) -> f64 {
+    let (u, v) = (x / scale, y / scale);
+    let (i, j) = (u.floor() as i64, v.floor() as i64);
+    let row = |k| {
+        let at = |n| super::banks::hash(n, k, salt);
+        at(i) + (at(i + 1) - at(i)) * ease(u - u.floor())
+    };
+    2. * (row(j) + (row(j + 1) - row(j)) * ease(v - v.floor())) - 1.
+}
+
 // Keep the base landform continuous into the surrounding woodland.
 pub fn land(x: f64, y: f64) -> f64 {
     let mound = |cx: f64, cy: f64, w: f64, h: f64| (-((x - cx) / w).powi(2) - ((y - cy) / h).powi(2)).exp();
     let ridge = 21. * mound(843., 34., 145., 138.) + 7. * mound(980., 100., 90., 130.);
     let pit = 8. * mound(758., 193., 69., 54.) - 5. * mound(873., 193., 68., 46.);
     let hook = 6. * mound(803., 271., 102., 68.) - 3. * mound(855., 390., 125., 48.);
-    (ridge + pit + hook) * ease((x - 610.) / 95.) * ease((450. - y) / 52.)
+    let folds = 2.4 * field(x, y, 38., 1) + 0.78 * field(x, y, 14., 2) + 0.23 * field(x, y, 5., 3);
+    (ridge + pit + hook + folds) * ease((x - 610.) / 95.) * ease((450. - y) / 52.)
 }
 
 // Longitudinal high and low points, measured from the north gate along
@@ -66,8 +78,10 @@ impl Quarry {
         let mut result = main;
         for link in &self.links {
             let other = gravel::sample(link, x, y).fade(mask);
+            result.edge = result.edge.max(other.edge);
             if other.rise > result.rise {
-                result = other;
+                result.rise = other.rise;
+                result.wear = other.wear;
             }
         }
         result
@@ -101,11 +115,15 @@ impl Quarry {
         let verge = ease((s - 50.) / 65.)
             * (1. - ease((s - 750.) / 55.) + ease((s - 940.) / 60.))
             * (1. - ease((s - 1460.) / 60.));
-        let drain = 0.42 * ease((d - 7.) / 3.) * (1. - ease((d - 10.) / 3.));
-        // Vary the cut along each side. Leave openings to see across the pit.
-        let bank_height = 0.85 + 0.58 * (x / 38. + y / 49.).sin() + 0.22 * (x / 17. - y / 21.).cos();
-        let shoulder = bank_height * ease((d - 10.) / 5.) * (1. - ease((d - 15.) / 5.));
-        base + (road - base) * (1. - ease((d - 7.) / 13.)) + verge * (shoulder - drain)
+        // A wandering shallow drain, with broken banks behind it. The
+        // changes start outside the full twelve-metre running surface.
+        let width = field(x, y, 16., 4);
+        let rough = field(x, y, 5., 5);
+        let t = d + verge * (width + 0.38 * rough) * ease((d - 6.) / 3.) * ease((20. - d) / 4.);
+        let drain = (0.34 + 0.22 * field(x, y, 23., 6)) * ease((t - 6.5) / 3.) * ease((13. - t) / 3.5);
+        let bank_height = 0.88 + 1.04 * field(x, y, 32., 7) + 0.45 * rough;
+        let shoulder = bank_height * ease((t - 9.) / 5.) * ease((20. - t) / 6.);
+        road + (base - road) * ease((t - 7.) / 13.) + verge * (shoulder - drain)
     }
 
     pub fn meshes(&self, grass: &MultiPolygon, gravel: &MultiPolygon) -> Result<(Mesh, Mesh), String> {
@@ -115,6 +133,8 @@ impl Quarry {
         let mut turf = Mesh::flat(&grass.difference(&patch).difference(&super::lanes::shoulders()));
         let mut dirt = super::lanes::gravel(&gravel.difference(&north), &mut turf);
         dirt.wear.resize(dirt.positions.len(), 0.);
+        dirt.edge.resize(dirt.positions.len(), 0.);
+        turf.edge.resize(turf.positions.len(), 0.);
         let mut cdt = gravel::Tin::new();
         // Pin both sides of each material boundary to the same vertices.
         for ring in road.iter().flat_map(|p| p.rings()) {
@@ -150,20 +170,24 @@ impl Quarry {
             .map(|v| {
                 let Point2 { x, y } = v.position();
                 let surface = self.surface(x, y);
-                ([x as f32, (self.grade(x, y) + surface.rise) as f32, -(y as f32)], surface.wear)
+                ([x as f32, (self.grade(x, y) + surface.rise) as f32, -(y as f32)], surface.wear, surface.edge)
             })
             .collect();
         for face in cdt.inner_faces() {
             let c = face.center();
             let triangle = face.vertices().map(|v| vertices[v.index()]);
-            let points = triangle.map(|(p, _)| p);
+            let points = triangle.map(|v| v.0);
             if road.contains(&Point::new(c.x, c.y)) {
                 dirt.face(points);
                 if dirt.positions.len() > dirt.wear.len() {
-                    dirt.wear.extend(triangle.map(|(_, wear)| wear));
+                    dirt.wear.extend(triangle.map(|v| v.1));
+                    dirt.edge.extend(triangle.map(|v| v.2));
                 }
             } else if c.x >= 610. {
                 turf.face(points);
+                if turf.positions.len() > turf.edge.len() {
+                    turf.edge.extend(triangle.map(|v| v.2));
+                }
             }
         }
         Ok((turf, dirt))

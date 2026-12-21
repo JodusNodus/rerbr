@@ -12,11 +12,12 @@ pub type Tin = ConstrainedDelaunayTriangulation<Point2<f64>>;
 pub struct Surface {
     pub rise: f64,
     pub wear: f32,
+    pub edge: f32,
 }
 
 impl Surface {
     pub fn fade(self, gain: f64) -> Self {
-        Self { rise: self.rise * gain, wear: self.wear * gain as f32 }
+        Self { rise: self.rise * gain, wear: self.wear * gain as f32, edge: self.edge * gain as f32 }
     }
 }
 
@@ -30,17 +31,22 @@ fn relief(s: f64, across: f64) -> Surface {
     let crown = 0.068 * (1. - (across / 5.5).powi(2));
     let roll = 0.016 * (s * 0.34).sin() + 0.011 * (s * 0.61 + across * 0.64).sin();
     let patch = wear * (0.009 * (s * 1.35 + across * 1.17).cos() + 0.006 * (s * 1.9 - across * 1.5).sin());
-    Surface { rise: edge * (crown - ruts + roll + patch), wear: (ruts / 0.04).min(1.) as f32 }
+    Surface { edge: 0., rise: edge * (crown - ruts + roll + patch), wear: (ruts / 0.04).min(1.) as f32 }
 }
 
 pub fn sample(line: &Line, x: f64, y: f64) -> Surface {
     let (s, d) = road::project(line, [x, y, 0.]);
-    if d >= 5.5 {
+    if d >= 10. {
         return Surface::default();
     }
     let (p, v) = line.sample(s);
     let side = (y - p[1]) * v[0] - (x - p[0]) * v[1];
-    relief(s, d.copysign(side)).fade(ease(s / 12.) * ease((line.length() - s) / 12.))
+    let mut surface = relief(s, d.copysign(side));
+    if d > 3. {
+        let width = 2.15 + 0.93 * super::terrain::field(x, y, 7., 8) + 0.67 * super::terrain::field(x, y, 1.8, 9);
+        surface.edge = ease(1. - ((d - 6.).abs() - 0.15).max(0.) / width) as f32;
+    }
+    surface.fade(ease(s / 12.) * ease((line.length() - s) / 12.))
 }
 
 // Keep the fine spacing local to the worn part of the road. Chord normals
@@ -89,6 +95,22 @@ mod tests {
             assert!(wear[j] / 1800. > 0.25);
         }
         assert!(split / 1800. > 0.004);
+    }
+
+    #[test]
+    fn loose_stones_span_the_seam_and_leave_the_wheel_paths_clear() {
+        let road = Line::new(vec![[0., 0., 0.], [200., 0., 0.]], vec![]);
+        let mut range = (1_f32, 0_f32);
+        for x in 15..185 {
+            for sign in [-1., 1.] {
+                let at = |d| sample(&road, x as f64, sign * d).edge;
+                assert_eq!(at(2.), 0.);
+                assert_eq!(at(6.), 1.);
+                assert_eq!(at(10.), 0.);
+                range = (range.0.min(at(7.)), range.1.max(at(7.)));
+            }
+        }
+        assert!(range.1 - range.0 > 0.45);
     }
 
     #[test]

@@ -9,7 +9,13 @@ fn margin(x: f32, y: f32) -> f32 {
 fn height(x: f32, y: f32) -> f32 {
     let d = margin(x, y);
     let wave = |x_scale: f32, y_scale: f32| (x / x_scale + y / y_scale).sin();
-    let ridge = 85. + 32. * wave(123., -142.) + 18. * wave(64., 83.) + 6. * wave(28., -37.);
+    let folds = |scale, salt| super::terrain::field(x as f64, y as f64, scale, salt) as f32;
+    let ridge = 13. * folds(77., 21)
+        + 5. * folds(32., 22)
+        + 85.
+        + 32. * wave(123., -142.)
+        + 18. * wave(64., 83.)
+        + 6. * wave(28., -37.);
     let t = (d / (235. + 45. * wave(107., 70.))).min(1.);
     ridge * t * t * (3. - 2. * t) + super::terrain::land(x as f64, y as f64) as f32
 }
@@ -71,8 +77,9 @@ pub fn basin(ground: &mut Mesh, mut forest: Option<&mut super::trees::Forest>) -
             ground.face([a, c, d]);
             let tx = x + 10. * random(&mut seed);
             let ty = y + 10. * random(&mut seed);
-            let stand = (tx / 58. + ty / 47.).sin() + (tx / 29. - ty / 32.).cos();
-            if margin(tx, ty) > 35. - 12. * stand && random(&mut seed) < 0.39 + 0.29 * stand {
+            let folds = |scale, salt| super::terrain::field(tx as f64, ty as f64, scale, salt) as f32;
+            let stand = 1.7 * folds(64., 23) + folds(25., 24);
+            if margin(tx, ty) > 35. - 12. * stand && random(&mut seed) < 0.56 + 0.42 * stand {
                 let colour = (random(&mut seed) * 3.) as usize;
                 let h = 10. + 14. * random(&mut seed);
                 let broad = colour == 1 || (margin(tx, ty) < 90. && stand > 1.);
