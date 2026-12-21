@@ -3065,6 +3065,7 @@ dependencies = [
  "rbr-formats",
  "rbr-image",
  "roxmltree",
+ "rstar",
  "serde_json",
  "spade",
  "svgtypes",

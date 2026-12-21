@@ -298,16 +298,15 @@ fn meadow(terrain: &Ground, clear: &MultiPolygon) -> [Mesh; 3] {
 }
 
 pub fn write(
-    ground: &Mesh,
+    terrain: &Ground,
     grass: &MultiPolygon,
     bank: &mut TextureZip,
     objects: &mut Objects,
     sections: &mut String,
     names: &mut Vec<String>,
 ) -> Result<(), String> {
-    let terrain = Ground::new(ground);
     let clear = grass.buffer(-0.49 * super::UNITS_PER_METRE);
-    for (i, mesh) in meadow(&terrain, &clear).into_iter().enumerate() {
+    for (i, mesh) in meadow(terrain, &clear).into_iter().enumerate() {
         let texture = bank.put(rbr_image::encode(true, 256, 256, meadow_tile(i)), "dds")?;
         let name = format!("yard\\meadow_{i}");
         materials::section(sections, &name, &texture, true);
@@ -320,7 +319,7 @@ pub fn write(
     if !paths.iter().all(|p| p.is_file()) {
         return Ok(());
     }
-    for ((key, path), mesh) in CARDS.into_iter().zip(paths).zip(plant(&terrain, &clear)) {
+    for ((key, path), mesh) in CARDS.into_iter().zip(paths).zip(plant(terrain, &clear)) {
         let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         let (w, h, rgba) = rbr_image::decode_png(&bytes).map_err(|e| format!("{key}: {e}"))?;
         let texture = if key.starts_with("g2_") {

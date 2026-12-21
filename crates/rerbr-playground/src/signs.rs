@@ -10,9 +10,12 @@ struct Board {
 }
 
 impl Board {
-    fn new(plan: &Plan, x: f64, z: f64, dx: f64, dz: f64) -> Self {
+    fn new(ground: &super::verges::Ground, x: f64, z: f64, dx: f64, dz: f64) -> Self {
         let d = dx.hypot(dz);
-        Self { foot: [x as f32, plan.quarry.height(x, -z) as f32, z as f32], front: [(dx / d) as f32, (dz / d) as f32] }
+        Self {
+            foot: [x as f32, ground.at(x as f32, z as f32).expect("board on turf"), z as f32],
+            front: [(dx / d) as f32, (dz / d) as f32],
+        }
     }
 
     fn point(&self, x: f32, y: f32, depth: f32) -> [f32; 3] {
@@ -104,7 +107,7 @@ impl Board {
     }
 }
 
-pub fn draw(plan: &Plan, white: &mut Mesh, orange: &mut Mesh) -> [Mesh; 3] {
+pub fn draw(plan: &Plan, ground: &super::verges::Ground, white: &mut Mesh, orange: &mut Mesh) -> [Mesh; 3] {
     let [mut steel, mut red, mut ink] = [Mesh::default(), Mesh::default(), Mesh::default()];
     // Anchor boards by bend so moving the start does not move the signs.
     for (x, y, right) in [
@@ -125,13 +128,13 @@ pub fn draw(plan: &Plan, white: &mut Mesh, orange: &mut Mesh) -> [Mesh; 3] {
             let (x, z) = (x - v * side, z + u * side);
             if plan.grass.contains(&Point::new(x, -z)) {
                 let ([a, b, _], _) = plan.lap.sample(s - 28.);
-                Board::new(plan, x, z, a - x, b - z).chevron(right, &mut steel, white, &mut red);
+                Board::new(ground, x, z, a - x, b - z).chevron(right, &mut steel, white, &mut red);
             }
         }
     }
     for (x, y) in [(285., 470.), (410., 470.), (570., 470.), (395., 515.)] {
         for side in [-7., 7.] {
-            let sign = Board::new(plan, x, -y + side, -1., 0.);
+            let sign = Board::new(ground, x, -y + side, -1., 0.);
             sign.post(&mut steel, 0., 1.24);
             sign.panel(&mut steel, 0.3, 0.85, 1.25, -0.04);
             sign.panel(orange, 0.3, 0.85, 1.25, 0.04);
@@ -143,7 +146,7 @@ pub fn draw(plan: &Plan, white: &mut Mesh, orange: &mut Mesh) -> [Mesh; 3] {
     for y in [559., 603.] {
         for metres in (0..=200).step_by(50) {
             for side in [-11., 11.] {
-                let board = Board::new(plan, super::lanes::brake_station(metres), -y + side, -1., 0.);
+                let board = Board::new(ground, super::lanes::brake_station(metres), -y + side, -1., 0.);
                 let colour = if metres == 0 || metres == 200 { &mut red } else { &mut ink };
                 board.distance(metres as u32, &mut steel, white, colour);
             }
@@ -155,7 +158,9 @@ pub fn draw(plan: &Plan, white: &mut Mesh, orange: &mut Mesh) -> [Mesh; 3] {
 #[test]
 fn signs_clear_the_driving_surface() {
     let plan = super::plan::build();
-    let [steel, red, ink] = draw(&plan, &mut Mesh::default(), &mut Mesh::default());
+    let grass = Mesh::flat(&plan.grass);
+    let [steel, red, ink] =
+        draw(&plan, &super::verges::Ground::new(&grass), &mut Mesh::default(), &mut Mesh::default());
     // Eight triples of chevrons plus four copies of the red 0 and 200 boards.
     assert_eq!(red.positions.len(), 8 * 3 * 6 + 4 * (6 + 17) * 6);
     // Caution marks and the 50, 100 and 150 boards.

@@ -218,11 +218,12 @@ pub fn paint() -> Mesh {
 
 // Flexible sight posts outside the driving surface. Double bands mark
 // the crests and washboard limits. Single bands measure the landing.
-pub fn posts(white: &mut Mesh) -> Mesh {
+pub fn posts(ground: &super::verges::Ground, white: &mut Mesh) -> Mesh {
     let mut orange = Mesh::default();
-    let mut pair = |x: f32, y: f32, base: f32, double: bool| {
+    let mut pair = |x: f32, y: f32, double: bool| {
         for side in [-1., 1.] {
             let z = -y + side * 7.;
+            let base = ground.at(x, z).expect("post on turf");
             let point = |i: i32, h| {
                 let a = std::f32::consts::FRAC_PI_3 * i as f32;
                 [x + M * 0.095 * a.cos(), base + M * h, z + M * 0.095 * a.sin()]
@@ -243,10 +244,10 @@ pub fn posts(white: &mut Mesh) -> Mesh {
         }
     };
     for x in [330., 465., 635., 650., 665., 680., 695., 710.] {
-        pair(x, 470., jumps(x) * smooth(8. / 11.), x <= 635.);
+        pair(x, 470., x <= 635.);
     }
     for x in [420., 580.] {
-        pair(x, 515., 0., true);
+        pair(x, 515., true);
     }
     orange
 }

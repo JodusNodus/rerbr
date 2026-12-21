@@ -347,7 +347,7 @@ fn dressing_stays_on_grass_clear_of_roads() {
 #[test]
 fn outcrops_follow_the_cut_and_leave_the_road_and_lane_corridor_clear() {
     let plan = super::plan::build();
-    let (mut grass, _) = plan.quarry.meshes(&plan.grass, &plan.gravel).unwrap();
+    let (mut grass, _) = plan.quarry.meshes(&plan.grass, &plan.gravel, &plan.tarmac).unwrap();
     smooth(&mut grass);
     let mut stone = Mesh::default();
     outcrops(&mut stone, &grass, &plan.grass.buffer(-5.));

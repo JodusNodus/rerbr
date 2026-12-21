@@ -5,6 +5,7 @@ mod landscape;
 mod lanes;
 mod plan;
 mod quarry;
+mod shoulders;
 mod signs;
 mod surface;
 mod terrain;
@@ -126,14 +127,15 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
     let mut sections = String::new();
     let mut names = vec![];
     let mut maps = String::new();
-    let (mut grass, gravel) = plan.quarry.meshes(&plan.grass, &plan.gravel)?;
-    verges::write(&grass, &plan.grass, &mut bank, &mut objects, &mut sections, &mut names)?;
+    let (mut grass, gravel) = plan.quarry.meshes(&plan.grass, &plan.gravel, &plan.tarmac)?;
+    let ground = verges::Ground::new(&grass);
+    let mut white = lanes::paint();
+    let mut posts = lanes::posts(&ground, &mut white);
+    let [steel, red, ink] = signs::draw(&plan, &ground, &mut white, &mut posts);
+    verges::write(&ground, &plan.grass, &mut bank, &mut objects, &mut sections, &mut names)?;
     landscape::basin(&mut grass);
     banks::smooth(&mut grass);
     let [stone, scrub, leaf, bark, pine] = banks::plant(&plan, &grass, forest.as_mut());
-    let mut white = lanes::paint();
-    let mut posts = lanes::posts(&mut white);
-    let [steel, red, ink] = signs::draw(&plan, &mut white, &mut posts);
     let [flint, shale] = wear::stones(&gravel);
     let [concrete, rubber, chalk, iron, yellow] = quarry::draw(&grass);
     let layers = [
@@ -213,7 +215,7 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
         name: "Playground (rerbr)",
         physics: "tarmac",
         author: "ReRBR",
-        version: "0.19",
+        version: "0.20",
         length_km: finish / 1000.,
         comment: if circuit { "Free roam on gravel and tarmac" } else { "Suspension test lane" },
         splashscreen: None,

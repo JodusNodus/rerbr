@@ -142,11 +142,16 @@ impl Quarry {
         road + (base - road) * ease((t - 7.) / 13.) + verge * (shoulder - drain)
     }
 
-    pub fn meshes(&self, grass: &MultiPolygon, gravel: &MultiPolygon) -> Result<(Mesh, Mesh), String> {
+    pub fn meshes(
+        &self,
+        grass: &MultiPolygon,
+        gravel: &MultiPolygon,
+        tarmac: &MultiPolygon,
+    ) -> Result<(Mesh, Mesh), String> {
         let patch = Rect::new((610., 0.), (1000., 450.)).to_polygon();
         let north = Rect::new((0., 0.), (1000., 450.)).to_polygon();
         let road = gravel.intersection(&north);
-        let mut turf = Mesh::flat(&grass.difference(&patch).difference(&super::lanes::shoulders()));
+        let mut turf = super::shoulders::infield(&grass.difference(&patch).difference(&super::lanes::shoulders()))?;
         let mut dirt = super::lanes::gravel(&gravel.difference(&north), &mut turf);
         dirt.wear.resize(dirt.positions.len(), 0.);
         dirt.edge.resize(dirt.positions.len(), 0.);
@@ -213,6 +218,7 @@ impl Quarry {
                 }
             }
         }
+        super::shoulders::shape(&mut turf, tarmac, gravel);
         Ok((turf, dirt))
     }
 }
