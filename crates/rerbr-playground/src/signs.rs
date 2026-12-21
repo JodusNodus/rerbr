@@ -1,0 +1,107 @@
+//! Adapted from rbr-track-maker's props::chevron and rally::arrow_board
+//! (staging/track-maker a8e4a2972). All distances are metres. The boards
+//! are visual only and face the approaching driver on the forward route.
+use super::{plan::Plan, Mesh};
+use geo::{Contains, Point};
+
+struct Board {
+    foot: [f32; 3],
+    front: [f32; 2],
+}
+
+impl Board {
+    fn new(plan: &Plan, x: f64, z: f64, dx: f64, dz: f64) -> Self {
+        let d = dx.hypot(dz);
+        Self { foot: [x as f32, plan.quarry.height(x, -z) as f32, z as f32], front: [(dx / d) as f32, (dz / d) as f32] }
+    }
+
+    fn point(&self, x: f32, y: f32, depth: f32) -> [f32; 3] {
+        let [a, b, c] = self.foot;
+        let [u, v] = self.front;
+        [a - v * x + u * depth, b + y, c + u * x + v * depth]
+    }
+
+    fn panel(&self, mesh: &mut Mesh, half: f32, lo: f32, hi: f32, depth: f32) {
+        let p = |x, y| self.point(x, y, depth);
+        let [a, b, c, d] = [p(-half, lo), p(-half, hi), p(half, hi), p(half, lo)];
+        if depth < 0. {
+            mesh.face([a, c, b]);
+            mesh.face([a, d, c]);
+        } else {
+            mesh.face([a, b, c]);
+            mesh.face([a, c, d]);
+        }
+    }
+
+    fn post(&self, steel: &mut Mesh, offset: f32, top: f32) {
+        let ring = |i: i32, h| {
+            let a = i as f32 * std::f32::consts::FRAC_PI_3;
+            self.point(offset + 0.035 * a.cos(), h, 0.035 * a.sin())
+        };
+        for i in 0..6 {
+            let [a, b, c, d] = [ring(i, -0.4), ring(i + 1, -0.4), ring(i + 1, top), ring(i, top)];
+            steel.face([a, b, c]);
+            steel.face([a, c, d]);
+        }
+    }
+
+    fn chevron(&self, right: bool, steel: &mut Mesh, white: &mut Mesh, red: &mut Mesh) {
+        for x in [-0.28, 0.28] {
+            self.post(steel, x, 1.5);
+        }
+        self.panel(steel, 0.43, 0.87, 1.43, -0.04);
+        self.panel(white, 0.43, 0.87, 1.43, 0.04);
+        self.panel(red, 0.4, 0.9, 1.4, 0.045);
+        let s = if right { 1. } else { -1. };
+        for dy in [-0.2, 0.2] {
+            let p = |x: f32, y| self.point(s * x, y, 0.05);
+            let mut arm = [p(-0.2, 1.15 + dy), p(0.2, 1.15), p(0.11, 1.15), p(-0.29, 1.15 + dy)];
+            if dy * s < 0. {
+                arm.reverse();
+            }
+            let [a, b, c, d] = arm;
+            white.face([a, b, c]);
+            white.face([a, c, d]);
+        }
+    }
+}
+
+pub fn draw(plan: &Plan, white: &mut Mesh, orange: &mut Mesh) -> [Mesh; 3] {
+    let [mut steel, mut red, mut ink] = [Mesh::default(), Mesh::default(), Mesh::default()];
+    // Stations on the mixed lap. Follow the outside verge and aim each
+    // board back along the approach, including the two tight reversals.
+    for (station, right) in [(650., true), (780., false), (1280., true), (1460., false), (1750., false), (2740., true)]
+    {
+        for s in [station - 10., station, station + 10.] {
+            let ([x, z, _], [u, v, _]) = plan.lap.sample(s);
+            let side = if right { 8. } else { -8. };
+            let (x, z) = (x - v * side, z + u * side);
+            if plan.grass.contains(&Point::new(x, -z)) {
+                let ([a, b, _], _) = plan.lap.sample(s - 28.);
+                Board::new(plan, x, z, a - x, b - z).chevron(right, &mut steel, white, &mut red);
+            }
+        }
+    }
+    for (x, y) in [(285., 470.), (410., 470.), (570., 470.), (395., 515.)] {
+        for side in [-7., 7.] {
+            let sign = Board::new(plan, x, -y + side, -1., 0.);
+            sign.post(&mut steel, 0., 1.24);
+            sign.panel(&mut steel, 0.3, 0.85, 1.25, -0.04);
+            sign.panel(orange, 0.3, 0.85, 1.25, 0.04);
+            sign.panel(&mut ink, 0.035, 1., 1.21, 0.045);
+            sign.panel(&mut ink, 0.03, 0.9, 0.96, 0.045);
+        }
+    }
+    [steel, red, ink]
+}
+
+#[test]
+fn signs_clear_the_driving_surface() {
+    let plan = super::plan::build();
+    let [steel, red, ink] = draw(&plan, &mut Mesh::default(), &mut Mesh::default());
+    assert_eq!(red.positions.len(), 6 * 3 * 6);
+    assert_eq!(ink.positions.len(), 4 * 2 * 12);
+    for &[x, _, z] in &steel.positions {
+        assert!(plan.grass.contains(&Point::new(x as f64, -z as f64)), "sign at {x}, {z}");
+    }
+}

@@ -51,6 +51,10 @@ roughly 1–4 cm deep and uneven patches. The mesh samples the wheel paths at 1 
 about 40 cm spacing across them. The same rut profile darkens the packed gravel. The apron,
 skidpads and braking strips stay level.
 
+The forward lap uses three red chevrons at each of six bends. Paired orange caution boards mark
+the approaches to the suspension obstacles. Both are visual only, generated from the Spa track
+maker’s board designs (`a8e4a2972`, `props::chevron` and `rally::arrow_board`) with no external assets.
+
 The provisional jumps rise 0.6, 1.5 and 3 m. The washboard has a 2 m wavelength and 25 mm amplitude.
 
 From the repo with the [development data](../docs/development.md) and release binaries available,

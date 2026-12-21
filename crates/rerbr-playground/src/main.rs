@@ -3,6 +3,7 @@ mod gravel;
 mod landscape;
 mod lanes;
 mod plan;
+mod signs;
 mod surface;
 mod terrain;
 
@@ -98,13 +99,17 @@ fn build(folder: &Path, course: lanes::Course) -> Result<(stage::CellStats, usiz
     let (mut grass, gravel) = plan.quarry.meshes(&plan.grass, &plan.gravel)?;
     let [pine, fir, spruce] = landscape::basin(&mut grass);
     let mut white = lanes::paint();
-    let posts = lanes::posts(&mut white);
+    let mut posts = lanes::posts(&mut white);
+    let [steel, red, ink] = signs::draw(&plan, &mut white, &mut posts);
     let layers = [
         ("tarmac", 37, [84, 86, 88], Mesh::flat(&plan.tarmac)),
         ("gravel", 17, [176, 139, 95], gravel),
         ("grass", 97, [102, 124, 70], grass),
         ("paint", 0, [228, 219, 182], white),
         ("marker", 0, [247, 83, 18], posts),
+        ("steel", 0, [139, 145, 147], steel),
+        ("red", 0, [215, 37, 29], red),
+        ("ink", 0, [24, 24, 21], ink),
         ("pine", 0, [40, 75, 47], pine),
         ("fir", 0, [54, 87, 56], fir),
         ("spruce", 0, [43, 74, 63], spruce),
