@@ -947,7 +947,7 @@ fn build_with(data: &Data, stage_name: &str, app_state: u32, race: &Race, with_c
     let (wear, wetness) = race.weather.mat_words();
     let typed_materials =
         stage::load_materials(&mut mem, track_state, mat_image, &mat, wear.as_bytes(), wetness.as_bytes());
-    let water = match rerbr_water::Setting::of_mat_words(race.map, wear, wetness) {
+    let water = match rerbr_water::Setting::of_mat_words(wear, wetness) {
         Some(setting) if race.water_map => Some(water_map(stage_name, &col, &mat, setting)?),
         _ => None,
     };

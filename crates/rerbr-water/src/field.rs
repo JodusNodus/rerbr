@@ -25,11 +25,11 @@ pub enum Wear {
     Worn,
 }
 
-/// What a map is built for. The same setting on the same stage files gives the same map, bit for bit.
+/// What a map is built for. The same setting on the same stage files gives the same map, bit for bit: the noise is
+/// seeded by the stage's road itself, so the physics and the viewer, which name a stage differently (a BTB stage's
+/// map number is its sky's), build one map.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Setting {
-    /// The stage's number: seeds the map's noise, so a stage keeps its puddles from run to run.
-    pub map: u32,
     pub level: Level,
     pub wear: Wear,
     /// The rain's intensity, mm/h (0 under [`Level::Damp`]).
@@ -41,10 +41,10 @@ pub struct Setting {
 pub const WET_RAIN_MM_H: f32 = 6.0;
 
 impl Setting {
-    /// The setting of stage `map` under the weather's `.mat` words (`rbr_gameplay::weather::Weather::mat_words`, the
+    /// The setting under the weather's `.mat` words (`rbr_gameplay::weather::Weather::mat_words`, the
     /// `.mat` entry's): `wear` `new`, `normal` or `worn`, `wetness` `dry`, `damp` or `wet`. `None` when dry (no map) or
     /// for a word it does not know.
-    pub fn of_mat_words(map: u32, wear: &str, wetness: &str) -> Option<Setting> {
+    pub fn of_mat_words(wear: &str, wetness: &str) -> Option<Setting> {
         let level = match wetness {
             "damp" => Level::Damp,
             "wet" => Level::Wet,
@@ -57,7 +57,7 @@ impl Setting {
             _ => return None,
         };
         let rain_mm_h = if level == Level::Wet { WET_RAIN_MM_H } else { 0.0 };
-        Some(Setting { map, level, wear, rain_mm_h })
+        Some(Setting { level, wear, rain_mm_h })
     }
 }
 
@@ -167,7 +167,7 @@ mod tests {
     use super::*;
 
     fn setting() -> Setting {
-        Setting { map: 1, level: Level::Wet, wear: Wear::Normal, rain_mm_h: 8.0 }
+        Setting { level: Level::Wet, wear: Wear::Normal, rain_mm_h: 8.0 }
     }
 
     #[test]

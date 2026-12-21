@@ -22,10 +22,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let out = PathBuf::from(args.get(3).map_or("/tmp/water-map", String::as_str));
     std::fs::create_dir_all(&out)?;
     let stem = col_path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
-    let number = stem.trim_start_matches("track-").split('_').next().and_then(|n| n.parse().ok()).unwrap_or(0);
     let col = col::parse(&std::fs::read(&col_path)?).map_err(|e| format!("{e:?}"))?;
     let mat = mat::parse(&std::fs::read(col_path.with_extension("mat"))?).map_err(|e| format!("{e:?}"))?;
-    let setting = Setting::of_mat_words(number, wear, wetness).ok_or("dry or unknown words: no map")?;
+    let setting = Setting::of_mat_words(wear, wetness).ok_or("dry or unknown words: no map")?;
     let start = Instant::now();
     let field = rerbr_water::build(&col, &mat, setting);
     let took = start.elapsed();

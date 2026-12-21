@@ -132,7 +132,9 @@ pub fn build(col: &ColFile, mat: &MatFile, setting: Setting) -> Field {
     };
     let runs = mat::select(&mat.entries, wear, wetness).map_or(&[][..], |i| &mat.entries[i].runs[..]);
     let raster = Raster::of(col, runs);
-    let noise = Noise { seed: hash(setting.map, 0x5741_5445, 0) };
+    // Seeded by where the road lies: the same stage files give the same map, whatever the stage is called.
+    let seed = raster.origins.iter().fold(0x5741_5445, |h, &[x, y]| hash(h, x as u32, y as u32));
+    let noise = Noise { seed };
     let road = Road::of(&raster, noise, setting.wear);
     let water = Water::of(&road, setting, noise);
     Field::new(setting, raster.tiles(&road, &water))

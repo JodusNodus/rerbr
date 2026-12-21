@@ -9,8 +9,8 @@ yet. NGP's own physics (the default profile, the gate) never reads it.
 ## The map
 
 - Built from the stage's `.col` triangles and the weather's `.mat` entry alone (`rerbr_water::build`), deterministic: the
-  physics process and the viewer each build it and get the same cells. Seeded by the stage number, so a stage keeps
-  its puddles from run to run.
+  physics process and the viewer each build it and get the same cells. Seeded by where the road's tiles lie, not by
+  the stage's number (a BTB stage's number is its sky's map), so a stage keeps its puddles from run to run.
 - Cells of 0.25 m in 64 x 64 tiles over the physics frame's ground plane (x, y; z up), only where a road lies (the
   road families' surfaces, `rerbr_water::family`: tarmac hard, gravel and dirt loose). Each cell: wetness 0..1, water
   depth above the texture's tops (m), the road's own relief (ruts, potholes), road and loose flags, its height.
