@@ -1,5 +1,7 @@
 //! Original roadside props from scripts/stage-props. Use its single-primitive,
 //! embedded GLBs directly. One shared texture and one object per small site.
+mod power;
+
 use super::{verges::Ground, M};
 use rbr_btb_writer::{bank::TextureZip, materials, mesh, objects::Objects};
 use std::path::{Path, PathBuf};
@@ -27,8 +29,6 @@ const SITES: &[&[Placement]] = &[
         ("spring_trough", 239., 145.8, 177.),
     ],
     &[
-        ("line_transformer", 824., 580., 0.),
-        ("power_cabinet", 826., 581., 0.),
         ("crowd_rail", 830., 586., 1.),
         ("crowd_rail", 833.6, 586., -1.),
         ("tyre_bundle", 858., 585., -22.),
@@ -41,6 +41,7 @@ const SITES: &[&[Placement]] = &[
         ("crowd_rail", 582., 489., 178.),
         ("crowd_rail", 585.5, 489., 182.),
     ],
+    power::SUPPLY,
 ];
 
 pub fn library() -> Option<PathBuf> {
@@ -57,9 +58,10 @@ fn path(dir: &Path, key: &str) -> PathBuf {
 
 // Leave the small verge plants around the feet of the equipment.
 pub fn clearing(x: f32, y: f32) -> bool {
-    [(632., 96., 14., 5.), (234., 145., 25., 6.), (825., 581., 6., 4.), (571., 493., 8., 5.)]
-        .iter()
-        .any(|&(a, b, w, d)| ((x - a) / w).powi(2) + ((y - b) / d).powi(2) < 1.)
+    power::corridor(x, y)
+        || [(632., 96., 14., 5.), (234., 145., 25., 6.), (825., 581., 6., 4.), (571., 493., 8., 5.)]
+            .iter()
+            .any(|&(a, b, w, d)| ((x - a) / w).powi(2) + ((y - b) / d).powi(2) < 1.)
 }
 
 const SLOT: usize = 768;
@@ -73,10 +75,17 @@ struct Batch {
     triangles: Vec<[u32; 3]>,
 }
 
-fn read(file: &Path, slot: usize, atlas: &mut [u8]) -> Result<Batch, String> {
-    if slot >= 9 {
-        return Err("Playground prop atlas full".into());
+// Share the last square between two smaller maps and the cable colour.
+fn tile(slot: usize) -> Result<(usize, usize, usize), String> {
+    match slot {
+        0..=7 => Ok((slot % 3 * SLOT, slot / 3 * SLOT, SLOT)),
+        8..=9 => Ok((2 * SLOT + (slot - 8) * SLOT / 2, 2 * SLOT, SLOT / 2)),
+        _ => Err("Playground prop atlas full".into()),
     }
+}
+
+fn read(file: &Path, slot: usize, atlas: &mut [u8]) -> Result<Batch, String> {
+    let (x, y, limit) = tile(slot)?;
     let glb = gltf::Gltf::open(file).map_err(|e| e.to_string())?;
     let blob = glb.blob.as_deref().ok_or("missing GLB buffer")?;
     let primitive = glb.meshes().next().and_then(|m| m.primitives().next()).ok_or("missing mesh")?;
@@ -86,10 +95,9 @@ fn read(file: &Path, slot: usize, atlas: &mut [u8]) -> Result<Batch, String> {
     let gltf::image::Source::View { view, .. } = image.source() else { return Err("expected embedded PNG".into()) };
     let png = blob.get(view.offset()..view.offset() + view.length()).ok_or("invalid image range")?;
     let (mut w, mut h, mut pixels) = rbr_image::decode_png(png).map_err(|e| e.to_string())?;
-    while w > SLOT as u32 || h > SLOT as u32 {
+    while w > limit as u32 || h > limit as u32 {
         (w, h, pixels) = rbr_image::half(w, h, &pixels);
     }
-    let (x, y) = (slot % 3 * SLOT, slot / 3 * SLOT);
     for (row, line) in pixels.chunks_exact(w as usize * 4).enumerate() {
         let start = 4 * ((row + y) * SIDE + x);
         atlas[start..start + line.len()].copy_from_slice(line);
@@ -109,18 +117,36 @@ fn read(file: &Path, slot: usize, atlas: &mut [u8]) -> Result<Batch, String> {
     })
 }
 
-impl Batch {
-    fn place(&mut self, model: &Self, ground: &Ground, (key, x, y, angle): Placement) -> Result<(), String> {
-        let (s, c) = angle.to_radians().sin_cos();
-        let base = self.positions.len() as u32;
+struct Frame {
+    origin: [f32; 3],
+    sin: f32,
+    cos: f32,
+}
+
+impl Frame {
+    fn new(ground: &Ground, (key, x, y, angle): Placement) -> Result<Self, String> {
+        let (sin, cos) = angle.to_radians().sin_cos();
         let h = ground.at(x, -y).ok_or_else(|| format!("{key} off turf at {x},{y}"))? / M - 0.045;
-        let rotate = |[a, b, d]: [f32; 3]| [a * c + d * s, b, a * s - d * c];
-        self.positions
-            .extend(model.positions.iter().copied().map(rotate).map(|[a, b, d]| [x / M + a, h + b, -y / M + d]));
-        self.normals.extend(model.normals.iter().copied().map(rotate));
+        Ok(Self { origin: [x / M, h, -y / M], sin, cos })
+    }
+
+    fn rotate(&self, [x, y, z]: [f32; 3]) -> [f32; 3] {
+        [x * self.cos + z * self.sin, y, x * self.sin - z * self.cos]
+    }
+
+    fn point(&self, p: [f32; 3]) -> [f32; 3] {
+        let d = self.rotate(p);
+        std::array::from_fn(|i| self.origin[i] + d[i])
+    }
+}
+
+impl Batch {
+    fn place(&mut self, model: &Self, frame: &Frame) {
+        let base = self.positions.len() as u32;
+        self.positions.extend(model.positions.iter().map(|&p| frame.point(p)));
+        self.normals.extend(model.normals.iter().map(|&p| frame.rotate(p)));
         self.uvs.extend_from_slice(&model.uvs);
         self.triangles.extend(model.triangles.iter().map(|t| t.map(|i| i + base)));
-        Ok(())
     }
 }
 
@@ -133,17 +159,21 @@ pub fn write(
     names: &mut Vec<String>,
 ) -> Result<(), String> {
     let mut atlas = vec![0; SIDE * SIDE * 4];
+    power::swatch(&mut atlas);
     let mut models = std::collections::BTreeMap::new();
     let material = r"yard\roadside";
     for site in SITES {
         let mut batch = Batch::default();
+        let mut line = power::Line::default();
         for &placement in *site {
             let key = placement.0;
             let slot = models.len();
             if let std::collections::btree_map::Entry::Vacant(entry) = models.entry(key) {
                 entry.insert(read(&path(dir, key), slot, &mut atlas).map_err(|e| format!("{key}: {e}"))?);
             }
-            batch.place(&models[key], ground, placement)?;
+            let frame = Frame::new(ground, placement)?;
+            batch.place(&models[key], &frame);
+            line.attach(key, &models[key], &frame, &mut batch)?;
         }
         let bytes = mesh::write(&mesh::XMesh {
             positions: &batch.positions,
@@ -154,7 +184,14 @@ pub fn write(
             triangles: &batch.triangles,
             material,
         });
-        objects.add(&bytes, "identity", "LODIn=0\nLODOut=165\nVisible=1\nShadowCaster=1\nCollisionModel=-1\n")?;
+        // LOD distance is measured from the group centre. Allow for the
+        // supply line's longer footprint, including the woodland approach.
+        let reach = if site[0].0 == "line_transformer" { 230 } else { 165 };
+        objects.add(
+            &bytes,
+            "identity",
+            &format!("LODIn=0\nLODOut={reach}\nVisible=1\nShadowCaster=1\nCollisionModel=-1\n"),
+        )?;
     }
     let texture = bank.put(rbr_image::encode(false, SIDE as u32, SIDE as u32, atlas), "dds")?;
     materials::section(sections, material, &texture, false);
@@ -167,9 +204,10 @@ fn sites_leave_room_beside_the_road() {
     use geo::{Buffer, Contains, Point};
     let plan = super::plan::build();
     // Reserve 2.2 m for the model radius and 2.5 m for the road setback.
-    let safe = plan.grass.buffer(-4.7 * super::UNITS_PER_METRE);
+    let margin = 4.7 * super::UNITS_PER_METRE;
+    let roads = [plan.gravel.buffer(margin), plan.tarmac.buffer(margin)];
     for &(key, x, y, _) in SITES.iter().flat_map(|site| site.iter()) {
-        assert!(safe.contains(&Point::new(x as f64, y as f64)), "{key} at {x},{y}");
+        assert!(!roads.iter().any(|road| road.contains(&Point::new(x as f64, y as f64))), "{key} at {x},{y}");
     }
 }
 
@@ -188,7 +226,9 @@ fn catalogue_models_fit_the_atlas_and_stay_inside_the_setback() {
             assert!(x.hypot(z) < 2.2, "{key} extends into the road setback");
         }
         for [u, v] in m.uvs {
-            assert_eq!(((u * 3.) as usize, (v * 3.) as usize), (slot % 3, slot / 3));
+            let (x, y, size) = tile(slot).unwrap();
+            assert!((x..x + size).contains(&((u * SIDE as f32) as usize)));
+            assert!((y..y + size).contains(&((v * SIDE as f32) as usize)));
         }
     }
 }

@@ -25,6 +25,9 @@ SHOTS = [
     ('timber', 'North timber stacks', '412,1.8,-73,0.73,-0.13,1'),
     ('pasture', 'Pasture gate', '159,1.65,-86.5,-0.58,-0.1,-1'),
     ('power', 'Service entrance', '561,1.75,-403,-0.65,0.093,1'),
+    ('pins', 'Transformer connections', '543,6.6,-392,1,0.12,0.96'),
+    ('run', 'Median power line', '551,3.8,-398,-1,0.11,0.43'),
+    ('woods', 'Woodland approach', '350,5,-405,-0.79,0.14,-1'),
     ('start', 'Starting straight', '583.33,1.35,-402,-1,0.02,0.23'),
 ]
 

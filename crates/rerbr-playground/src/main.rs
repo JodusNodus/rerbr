@@ -131,6 +131,7 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
     let mut names = vec![];
     let mut maps = String::new();
     let (mut grass, gravel) = plan.quarry.meshes(&plan.grass, &plan.gravel, &plan.tarmac)?;
+    landscape::basin(&mut grass);
     let ground = verges::Ground::new(&grass);
     let kit = service::draw(&ground);
     let library = props::library();
@@ -142,7 +143,6 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
     let mut posts = lanes::posts(&ground, &mut white);
     let [steel, red, ink] = signs::draw(&plan, &ground, &mut white, &mut posts);
     verges::write(&ground, &plan.grass, &mut bank, &mut objects, &mut sections, &mut names)?;
-    landscape::basin(&mut grass);
     banks::smooth(&mut grass);
     let [stone, scrub, leaf, bark, pine] = banks::plant(&plan, &grass, forest.as_mut(), library.is_some());
     let [flint, shale] = wear::stones(&gravel);
@@ -231,7 +231,7 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
         name: "Playground (rerbr)",
         physics: "gravel",
         author: "ReRBR",
-        version: "0.24",
+        version: "0.25",
         length_km: finish / 1000.,
         comment: if circuit { "Free roam on gravel and tarmac" } else { "Suspension test lane" },
         splashscreen: None,
