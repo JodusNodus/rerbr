@@ -3,6 +3,7 @@ mod banks;
 mod gravel;
 mod landscape;
 mod lanes;
+mod november;
 mod plan;
 mod props;
 mod quarry;
@@ -158,7 +159,7 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
     let layers = [
         ("tarmac", 37, [84, 86, 88], Mesh::flat(&plan.tarmac)),
         ("gravel", 17, [174, 170, 160], gravel),
-        ("grass", 97, [102, 124, 70], grass),
+        ("grass", 97, [104, 107, 73], grass),
         ("paint", 0, [228, 219, 182], white),
         ("amber", 0, [247, 183, 45], lanes::clipping(&plan)),
         ("marker", 0, [247, 83, 18], posts),
@@ -168,10 +169,10 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
         ("flint", 0, [188, 186, 178], flint),
         ("shale", 0, [105, 109, 112], shale),
         ("stone", 0, [126, 118, 101], stone),
-        ("scrub", 0, [73, 91, 44], scrub),
-        ("leaf", 0, [110, 125, 53], leaf),
+        ("scrub", 0, [91, 76, 48], scrub),
+        ("leaf", 0, [114, 84, 55], leaf),
         ("bark", 0, [90, 71, 54], bark),
-        ("pine", 0, [40, 75, 47], pine),
+        ("pine", 0, [41, 63, 49], pine),
         ("concrete", 0, [156, 151, 136], concrete),
         ("tyres", 0, [39, 37, 35], rubber),
         ("chalk", 0, [159, 151, 128], chalk),
@@ -232,6 +233,11 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
         forest.write(&mut bank, &mut objects, &mut sections, &mut names)?;
     }
     wear::rubber(&plan.tarmac, &mut bank, &mut objects, &mut sections, &mut names)?;
+    let vista = String::from(r"yard\vista");
+    let map = bank.put(rbr_image::encode(false, 1024, 1024, landscape::vista_map()), "dds")?;
+    materials::section(&mut sections, &vista, &map, false);
+    landscape::vista().write(&mut objects, &vista, false)?;
+    names.push(vista);
     bank.finish()?;
     ini::write(folder, "objectlist.ini", objects.finish()?)?;
     ini::write(folder, "materials.ini", ini::materials_ini(&names, &sections))?;
@@ -242,7 +248,7 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
         name: "Playground (rerbr)",
         physics: "gravel",
         author: "ReRBR",
-        version: "0.31",
+        version: "0.32",
         length_km: finish / 1000.,
         comment: if circuit { "Free roam on gravel and tarmac" } else { "Suspension test lane" },
         splashscreen: None,

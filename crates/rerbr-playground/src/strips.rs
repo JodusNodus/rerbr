@@ -24,12 +24,16 @@ fn ribbon(mesh: &mut Mesh, ground: &Ground, roots: [[f64; 2]; 5], height: f64, f
     let mut bottom = [[0.; 3]; 5];
     for (p, [x, y]) in bottom.iter_mut().zip(roots) {
         let Some(h) = ground.at(x as f32, -(y as f32)) else { return };
-        *p = [x as f32, h - (height * M * 0.1) as f32, -(y as f32)];
+        *p = [x as f32, h, -(y as f32)];
     }
+    panel(mesh, bottom, height, flip);
+}
+
+fn panel(mesh: &mut Mesh, bottom: [[f32; 3]; 5], height: f64, flip: bool) {
     for i in 0..4 {
         for (j, v) in [(i, 1.), (i + 1, 1.), (i + 1, 0.), (i, 1.), (i + 1, 0.), (i, 0.)] {
             let [x, h, z] = bottom[j];
-            mesh.positions.push([x, h + (height * M) as f32 * (1. - v), z]);
+            mesh.positions.push([x, h + (height * M) as f32 * (0.9 - v), z]);
             mesh.normals.push([0., 1., 0.]);
             mesh.uvs.push([if flip { 4 - j } else { j } as f32 / 4., v]);
         }
@@ -184,6 +188,7 @@ fn ridges(ground: &Ground) -> [Mesh; 4] {
             ribbon(&mut rows[kind], ground, roots, 10. + 6. * r(353), r(354) < 0.5);
         }
     }
+    super::landscape::stands(|roots, kind, height, flip| panel(&mut rows[kind], roots, height, flip));
     rows
 }
 
@@ -196,12 +201,22 @@ pub fn write(
     names: &mut Vec<String>,
 ) -> Result<(), String> {
     let mut low = props::cards(&LOW, 1024, 256)?.unwrap_or_default();
+    use super::november::{foliage, GRASS, HEDGE, NEEDLES};
+    for ((_, _, pixels), key) in low.iter_mut().zip(LOW) {
+        foliage(pixels, if key == "scrub_fir" { NEEDLES } else { GRASS });
+    }
     let mut near = if low.is_empty() { vec![] } else { Vec::from(roadsides(ground, grass)) };
-    if let Some(images) = props::cards(&HEDGES, 1024, 256)? {
+    if let Some(mut images) = props::cards(&HEDGES, 1024, 256)? {
+        for (_, _, pixels) in &mut images {
+            foliage(pixels, HEDGE);
+        }
         low.extend(images);
         near.extend(hedges(ground, grass));
     }
-    let far = props::cards(&FAR, 2048, 512)?.unwrap_or_default();
+    let mut far = props::cards(&FAR, 2048, 512)?.unwrap_or_default();
+    for ((_, _, pixels), tone) in far.iter_mut().zip([NEEDLES, [0.88, 0.82, 0.62], HEDGE, NEEDLES]) {
+        foliage(pixels, tone);
+    }
     for (images, meshes, kind) in [(low, near, Kind::Shrub), (far, Vec::from(ridges(ground)), Kind::Ridge)] {
         let mut rows: Vec<_> = images
             .into_iter()

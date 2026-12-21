@@ -350,7 +350,10 @@ pub fn write(
     let clear = grass.buffer(-0.49 * super::UNITS_PER_METRE);
     use super::scenery::{self, Kind, Model};
     let mut rows = Vec::new();
-    let mut add = |width, height, pixels, mesh| rows.push(Model { half_width: 0.5, width, height, pixels, mesh });
+    let mut add = |width, height, mut pixels: Vec<u8>, mesh| {
+        super::november::foliage(&mut pixels, super::november::GRASS);
+        rows.push(Model { half_width: 0.5, width, height, pixels, mesh });
+    };
     if let Some(images) = super::props::plants(&PLANTS)? {
         let clumps = meadow(terrain, &clear, true).into_iter().chain(plant(terrain, &clear, true));
         for ((w, h, pixels), mut mesh) in images.into_iter().zip(clumps) {

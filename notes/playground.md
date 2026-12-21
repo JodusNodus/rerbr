@@ -6,6 +6,16 @@
 on the southern tarmac straight facing west. Free roam has no compulsory route or finish trigger.
 The Mixed Lap overlay shows the optional circuit and its direction.
 
+Version 0.32 uses late November, the season of Spa’s `ortho::november` and `november_far`
+in the track maker. Playground bakes its own colours into the stage. Oak, beech, birch,
+alder and hornbeam lose groups of leaves at different rates. Conifers stay green and more
+leaf litter shows under deciduous trees. The shared GLBs, weather and tyre selection stay unchanged.
+
+The visual landscape extends another 1.6 km beyond the basin. One 15,960-triangle mesh
+meets all 570 boundary vertices and uses a single 1024² map. Distant tree strips follow
+the mesh edges and share the existing stand atlas. The backdrop has no collision or
+shadow casting. The prepared mixed course collision file matches 0.31 byte for byte.
+
 From 0.22, `track.ini` sets `physics=gravel` for free roam and the test lanes. The launcher
 uses the gravel car setup and matches Auto tyres to the weather. In good weather, `rerbr --command`
 selects `--surface gravel` and `--tyre 3` on both Physical and NGP. Bad weather selects wet gravel
@@ -61,7 +71,7 @@ pad tests as controls. The new comparison is how the car settles after each surf
 After each Playground change, commit the track changes, prepare the mixed course below, then run
 `scripts/playground-sheet.py "Short description of what changed"` with the development environment
 loaded. Use the same output directory each time. The script uses the release viewer and ImageMagick
-to capture twenty-one fixed views, saves the full screenshots and a dated sheet, and updates the history.
+to capture twenty-four fixed views, saves the full screenshots and a dated sheet, and updates the history.
 The revision identifies the last commit touching the generator or the SVG.
 
 The review folder is `~/rerbr-tracks/playground-progress`. Serve that folder over HTTP or link it

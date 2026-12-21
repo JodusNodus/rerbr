@@ -53,7 +53,7 @@ fn spruce_shape(height: f32, stand: f64) -> usize {
 impl Forest {
     pub fn load(cache: Option<&Path>) -> Result<Option<Self>, String> {
         let spa = cache.map(Self::load_spa).transpose()?.unwrap_or_default();
-        let spruce: Vec<_> = super::props::cards(&SPRUCE, 1024, 704)?
+        let mut spruce: Vec<_> = super::props::cards(&SPRUCE, 1024, 704)?
             .unwrap_or_default()
             .into_iter()
             .zip([3.9 / 7.5, 6.4 / 15., 5.2 / 19., 7. / 23.])
@@ -65,6 +65,9 @@ impl Forest {
                 mesh: Mesh::default(),
             })
             .collect();
+        for model in &mut spruce {
+            super::november::foliage(&mut model.pixels, super::november::NEEDLES);
+        }
         Ok((!spa.is_empty() || !spruce.is_empty()).then_some(Self { spa, spruce }))
     }
 
@@ -105,6 +108,11 @@ impl Forest {
                     }
                 }
             }
+            let conifer = key.starts_with("fir_") || key.starts_with("pine_");
+            super::november::foliage(
+                &mut rgba,
+                if conifer { super::november::NEEDLES } else { super::november::HEDGE },
+            );
             models.push(Model { half_width, width: w, height: h, pixels: rgba, mesh: Mesh::default() });
         }
         Ok(models)

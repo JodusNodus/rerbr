@@ -115,6 +115,13 @@ fn cells(mesh: &Mesh, kind: Kind) -> BTreeMap<(i32, i32), Vec<usize>> {
     assert_eq!(mesh.positions.len() % n, 0);
     let mut groups = BTreeMap::<_, Vec<_>>::new();
     for (i, p) in mesh.positions.chunks_exact(n).enumerate() {
+        // Ridge strips stay at all distances. Group the distant ones by
+        // quadrant to avoid hundreds of almost empty cells on the horizon.
+        if matches!(kind, Kind::Ridge) && super::landscape::margin(p[0][0], -p[0][2]) >= 300. {
+            let quadrant = (100 + i32::from(p[0][0] > 500.), 100 + i32::from(-p[0][2] > 325.));
+            groups.entry(quadrant).or_default().push(i * n);
+            continue;
+        }
         let cell = |axis: usize| (p.iter().map(|v| v[axis]).sum::<f32>() / (n as f32 * 128. * M)).floor() as i32;
         groups.entry((cell(0), cell(2))).or_default().push(i * n);
     }

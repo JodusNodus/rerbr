@@ -31,6 +31,9 @@ SHOTS = [
     ('meadow', 'Meadow and oxeye daisies', '423,0.64,-400,0.45,-0.13,1'),
     ('verge', 'Timber verge', '411,0.67,-73,0.81,-0.09,1'),
     ('bend', 'Quarry grass', '487,1.52,-228,-0.9,-0.11,0.39'),
+    ('ridge', 'Across the valley', '490,86,-288,-0.79,-0.07,0.64'),
+    ('hill', 'North ridge', '336,38,-190,0.35,0.01,1'),
+    ('skyline', 'Distant woods', '239,12,-382,0.83,0.07,0.55'),
     ('start', 'Starting straight', '583.33,1.35,-402,-1,0.02,0.23'),
 ]
 

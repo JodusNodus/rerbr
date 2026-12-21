@@ -30,10 +30,13 @@ fn model(file: &Path, slot: usize, atlas: &mut [u8]) -> Result<Mesh, String> {
     let glb = gltf::Gltf::open(file).map_err(|e| e.to_string())?;
     let blob = glb.blob.as_deref().ok_or("missing GLB buffer")?;
     let primitive = glb.meshes().next().and_then(|m| m.primitives().next()).ok_or("missing tree geometry")?;
-    let (w, h, pixels) = props::texture(&glb)?;
+    let (w, h, mut pixels) = props::texture(&glb)?;
     let living = slot < LIVING;
     if w != 1280 || h != if living { 800 } else { 64 } {
         return Err("unexpected tree texture dimensions".into());
+    }
+    if living {
+        super::november::deciduous(&mut pixels, w, slot);
     }
     let (x, y) = (slot % 3 * 1280, slot / 3 * 800);
     for (j, row) in pixels.chunks_exact(4 * w as usize).enumerate() {

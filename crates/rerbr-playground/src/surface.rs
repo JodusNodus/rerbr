@@ -231,7 +231,7 @@ pub fn material(
                 let [needles, leaves] = floor.cover(p);
                 let grit = mesh.edge.get(i).copied().unwrap_or_default();
                 let bare = soil(p, n[1]);
-                let under = 0.36 * needles + 0.79 * leaves;
+                let under = 0.41 * needles + 0.98 * leaves;
                 let wear = bare + (1. - bare) * under.min(1.) * (1. - grit);
                 let meadow = 0.78 * dryness(p[0] as f64, -p[2] as f64) as f32 * (1. - grit) * (1. - wear);
                 mesh.wear.push(wear);
@@ -281,7 +281,7 @@ pub fn material(
     let mut fourth = texture.clone();
     if let Some(dir) = scan_dir.filter(|p| id == 97 && p.join("Grass004/diff.jpg").is_file()) {
         scale[3] = [2.8; 2];
-        let meadow = scan(dir, "Grass004", [153, 143, 83])?;
+        let meadow = scan(dir, "Grass004", [129, 116, 79])?;
         fourth = bank.put(rbr_image::encode(false, size, size, meadow), "dds")?;
     } else if id == 97 {
         mesh.dry.clear();
