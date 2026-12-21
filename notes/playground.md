@@ -61,7 +61,7 @@ pad tests as controls. The new comparison is how the car settles after each surf
 After each Playground change, commit the track changes, prepare the mixed course below, then run
 `scripts/playground-sheet.py "Short description of what changed"` with the development environment
 loaded. Use the same output directory each time. The script uses the release viewer and ImageMagick
-to capture fifteen fixed views, saves the full screenshots and a dated sheet, and updates the history.
+to capture eighteen fixed views, saves the full screenshots and a dated sheet, and updates the history.
 The revision identifies the last commit touching the generator or the SVG.
 
 The review folder is `~/rerbr-tracks/playground-progress`. Serve that folder over HTTP or link it
@@ -70,13 +70,20 @@ for the single image. The visible page checks for updates once a minute. Keep th
 
 ## Roadside props
 
-From 0.24 the [Ardennes pack](stage-props.md) supplies 26 placements at the north timber stacks,
-the pasture beside the loose pad, the service entrance and the jump lookout. The generator reads
-the nine original models from `~/rerbr-tracks/assets/rerbr` when all are installed. Set
-`RERBR_PLAYGROUND_PROPS` to the generated pack's `rerbr` directory to require that set instead.
-Without it the stage keeps its original vegetation at those sites. Once built, the BTB folder
-contains the scenery and needs no model library. The props are visual only and sit at least
-2.5 m from the road edges. Each site is one mesh and all four share a texture.
+In 0.25 the [Ardennes pack](stage-props.md) supplies 34 placements at the north timber stacks,
+the pasture beside the loose pad, the service entrance, the jump lookout and along the power line.
+The generator reads ten models, including `line_pole`, from `~/rerbr-tracks/assets/rerbr` when all
+are installed. Set `RERBR_PLAYGROUND_PROPS` to the generated pack's `rerbr` directory to require
+that set instead. Without the pack the original vegetation stays in place. Once built, the BTB
+folder contains the scenery and needs no model library. The props are visual only and sit at least
+2.5 m from the road edges. All five groups share one texture.
+
+The transformer beside service connects to eight poles along the median and into the southern
+woods. Three cables follow parabolic spans between the GLB pin centres. The static geometry
+includes the transformer leads and a conduit into the cabinet. All supports and wires
+share a distance band to keep them visible together. The test in `props/power.rs` with the local
+pack checks the cable ends and over 6.8 m of clearance along the span crossing the straight.
+The mixed course collision file matches 0.24 byte for byte.
 
 ## Scenery performance
 
