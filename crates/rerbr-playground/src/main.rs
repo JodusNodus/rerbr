@@ -22,6 +22,7 @@ struct Mesh {
     normals: Vec<[f32; 3]>,
     wear: Vec<f32>,
     edge: Vec<f32>,
+    dry: Vec<f32>,
     uvs: Vec<[f32; 2]>,
 }
 
@@ -75,7 +76,7 @@ impl Mesh {
             };
             let triangles = (0..positions.len() as u32).step_by(3).map(|i| [i, i + 1, i + 2]).collect::<Vec<_>>();
             // BTB layer weights use UV sets 2 and 3. UV0 stays unchanged for collision.
-            let (mut weights, mut unused, mut extra) = (Vec::new(), Vec::new(), Vec::new());
+            let (mut weights, mut dry, mut extra) = (Vec::new(), Vec::new(), Vec::new());
             if !self.wear.is_empty() {
                 weights.extend(
                     self.wear[i * CHUNK..i * CHUNK + positions.len()]
@@ -83,8 +84,12 @@ impl Mesh {
                         .enumerate()
                         .map(|(j, &w)| [w, self.edge.get(i * CHUNK + j).copied().unwrap_or_default()]),
                 );
-                unused.resize(positions.len(), [0.; 2]);
-                extra.extend([weights.as_slice(), unused.as_slice()]);
+                if self.dry.is_empty() {
+                    dry.resize(positions.len(), [0.; 2]);
+                } else {
+                    dry.extend(self.dry[i * CHUNK..i * CHUNK + positions.len()].iter().map(|&w| [w, 0.]));
+                }
+                extra.extend([weights.as_slice(), dry.as_slice()]);
             }
             let bytes = mesh::write(&mesh::XMesh {
                 positions,
@@ -189,7 +194,7 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
         name: "Playground (rerbr)",
         physics: "tarmac",
         author: "ReRBR",
-        version: "0.10",
+        version: "0.11",
         length_km: finish / 1000.,
         comment: if circuit { "Free roam on gravel and tarmac" } else { "Suspension test lane" },
         splashscreen: None,

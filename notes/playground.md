@@ -105,6 +105,12 @@ it skips this layer. [DirtFish’s gravel shoulder](https://drive.dirtfish.com/w
 and [wooded bend](https://drive.dirtfish.com/wp-content/uploads/2022/09/07-22-15-feature.jpg)
 are visual references only.
 
+In 0.11 the jump shoulders, braking medians and quarry bends carry procedural clumps of low
+grass with seed heads, independent of GPU grass and the local tuft cache. The same field selects
+greener or drier stems and blends a fourth turf layer when the optional ambientCG CC0
+`Grass004` scan is installed. The jump banks share the road’s loose gravel weight at the seam.
+The vegetation and texture weights leave the measured lane profiles unchanged.
+
 On the gravel loop the green layer weight blends the same grit tile across both sides of the
 grass seam. The grass material splits after smoothing so `--enhance grass` (on for the progress
 sheet) leaves exposed ground around loose stones and on steeper slopes. All three courses set

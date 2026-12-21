@@ -75,6 +75,7 @@ pub fn shoulders() -> MultiPolygon {
 }
 
 pub fn gravel(area: &MultiPolygon, turf: &mut Mesh) -> Mesh {
+    let first_bank = turf.positions.len();
     let mut flat = area.clone();
     let mut mesh = Mesh::default();
     for (start, end, y, samples, profile) in [(310, 710, 470, 1, jumps as fn(f32) -> f32), (420, 580, 515, 8, ribs)] {
@@ -101,6 +102,16 @@ pub fn gravel(area: &MultiPolygon, turf: &mut Mesh) -> Mesh {
             }
         }
     }
+    // Feather loose gravel into the jump banks. The road and the bank share
+    // the same weight at six metres, while the spill width varies outside.
+    let shoulder = |x: f32, z: f32| {
+        let d = (z + 470.).abs();
+        let noise = |scale, salt| super::terrain::field(x as f64, -z as f64, scale, salt) as f32;
+        let width = 2.1 + 0.9 * noise(6., 71) + 0.74 * noise(1.7, 72);
+        smooth((x - 310.) / 12.) * smooth((710. - x) / 12.) * smooth(1. - (d - 6.).abs() / width)
+    };
+    turf.edge.resize(first_bank, 0.);
+    turf.edge.extend(turf.positions[first_bank..].iter().map(|&[x, _, z]| shoulder(x, z)));
     // Packed lines stay visible over the crest without changing the measured profile.
     for &[x, _, z] in &mesh.positions {
         let (centre, start, end) = if z > -490. { (470., 310., 710.) } else { (515., 420., 580.) };
@@ -110,7 +121,7 @@ pub fn gravel(area: &MultiPolygon, turf: &mut Mesh) -> Mesh {
         let rut = smooth(1. - (d - 1.).abs()) * (0.50 + 0.32 * noise(9., 67));
         let stain = smooth(0.27 + 0.72 * noise(4., 68));
         mesh.wear.push(fade * (rut + 0.44 * stain).min(1.));
-        mesh.edge.push(fade * smooth((d - 3.9 + noise(4., 69)) / 1.94));
+        mesh.edge.push(if centre == 470. { shoulder(x, z) } else { fade * smooth((d - 3.9 + noise(4., 69)) / 1.94) });
     }
     let rest = Mesh::flat(&flat);
     mesh.positions.extend(rest.positions);
@@ -268,5 +279,22 @@ fn drift_targets_follow_the_four_planned_arcs() {
             [x as f64, -z as f64, 0.]
         )
         .1 < 0.5));
+    }
+}
+
+#[test]
+fn loose_gravel_matches_across_the_jump_banks() {
+    let mut turf = Mesh::default();
+    let road = gravel(&MultiPolygon::empty(), &mut turf);
+    for mesh in [&road, &turf] {
+        assert_eq!(mesh.edge.len(), mesh.positions.len());
+        let mut seam = 0;
+        for (&[x, _, z], &weight) in mesh.positions.iter().zip(&mesh.edge) {
+            if (322.0..=698.0).contains(&x) && (z + 470.).abs() == 6. {
+                assert_eq!(weight, 1.);
+                seam += 1;
+            }
+        }
+        assert!(seam > 700);
     }
 }

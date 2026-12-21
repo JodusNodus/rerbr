@@ -1,6 +1,6 @@
 //! Hand-drawn swathes in the plan's east/south metres. Keep low growth
 //! on the open straights and let nettles run up the shaded banks.
-use super::{banks::hash, plan, terrain::field, Mesh};
+use super::{banks::hash, plan, surface::dryness, terrain::field, Mesh};
 use geo::{Buffer, Contains, MultiPolygon, Point};
 use rbr_btb_writer::{bank::TextureZip, materials, objects::Objects, road::Line};
 use std::collections::HashMap;
@@ -15,6 +15,10 @@ const STANDS: &[(&str, f64, f64)] = &[
     ("M760 54 Q800 40 847 53", 1.9, 0.62),
     ("M631 100 Q642 98 652 102 M672 100 Q680 98 689 92", 2.45, 0.7),
     ("M637 121 Q649 125 659 121 M684 117 L702 102", 2.25, 0.55),
+    // Ridge gaps and the little island at the far end of the quarry.
+    ("M790 30 Q872 31 916 67 M928 78 Q957 110 952 136", 1.7, 0.59),
+    ("M932 134 Q929 159 893 159 M854 168 Q821 178 825 208", 1.65, 0.57),
+    ("M944 318 Q949 368 897 397 M887 413 Q923 411 946 383", 1.6, 0.61),
     // Outside the Hook, a break at the apex, then the damp inside bank.
     ("M785 380 L745 358 Q715 340 719 317", 1.5, 0.62),
     ("M774 356 L746 340 Q727 327 740 315", 1.35, 0.5),
@@ -94,9 +98,7 @@ fn tuft(mesh: &mut Mesh, [x, h, z]: [f32; 3], height: f32, angle: f32) {
 
 const CARDS: [&str; 6] = ["g2_b", "g2_c", "g2_d", "g2_e", "n_tall_a", "n_tall_b"];
 
-fn plant(ground: &Mesh, grass: &MultiPolygon) -> [Mesh; 6] {
-    let terrain = Ground::new(ground);
-    let clear = grass.buffer(-0.49);
+fn plant(terrain: &Ground, clear: &MultiPolygon) -> [Mesh; 6] {
     let mut meshes = std::array::from_fn(|_| Mesh::default());
     for &(path, width, height) in STANDS {
         for stroke in plan::paths(path) {
@@ -149,6 +151,106 @@ fn blade_tile(w: u32, h: u32, rgba: &[u8]) -> Vec<u8> {
     tile
 }
 
+// A dense base keeps the clump visible when distant blades share a mip texel.
+// The taller stems break up the silhouette without a solid top edge.
+fn meadow_tile(dry: bool) -> Vec<u8> {
+    let mut pixels = vec![0; 256 * 256 * 4];
+    for i in 0..340 {
+        let r = |salt| hash(i, dry as i64, salt);
+        let stalk = i % 19 == 0;
+        let root = 30. + r(1) * 196.;
+        let height = if stalk { 172. + 78. * r(2) } else { 46. + 151. * r(2) };
+        let lean = (r(3) - 0.5) * if stalk { 64. } else { 132. };
+        let base = if dry { [148., 143., 83.] } else { [112., 137., 68.] };
+        let tone = 0.68 + 0.54 * r(4);
+        for y in 0..height as usize {
+            let t = y as f64 / height;
+            let head = stalk && t > 0.88;
+            let mid = root + lean * t * (0.32 + t * 0.68) + (root - 128.) * t * 0.16;
+            let half = if head {
+                1.6
+            } else if stalk {
+                0.65
+            } else {
+                2.8 * (1. - t) + 0.35
+            };
+            let rgb = if head { [208., 183., 115.] } else { base };
+            for x in (mid - half).ceil() as i32..=(mid + half).floor() as i32 {
+                if !(0..256).contains(&x) {
+                    continue;
+                }
+                let at = ((255 - y) * 256 + x as usize) * 4;
+                let gain = tone * (0.36 + 0.71 * t.sqrt());
+                pixels[at..at + 3].copy_from_slice(&rgb.map(|c| (c * gain) as u8));
+                pixels[at + 3] = 255;
+            }
+        }
+    }
+    pixels
+}
+
+// Broad meadow sweeps follow the shoulders, with gaps where the grass is
+// cut short. Heights stay below the brake boards (bottom edge 0.67 m).
+fn meadow(terrain: &Ground, clear: &MultiPolygon) -> [Mesh; 2] {
+    let mut meshes = [Mesh::default(), Mesh::default()];
+    let mut grow = |x: f64, y: f64, size: f64, angle: f64| {
+        let Some(h) = terrain.at(x as f32, -y as f32) else { return };
+        if !clear.contains(&Point::new(x, y)) {
+            return;
+        }
+        let dry = dryness(x, y) + 0.22 * field(x, y, 2., 105) > 0.58;
+        tuft(&mut meshes[dry as usize], [x as f32, h, -y as f32], size as f32, (angle * std::f64::consts::PI) as f32);
+    };
+    // Put low, spreading grasses under the taller hand-placed nettles.
+    for &(path, width, height) in STANDS {
+        for stroke in plan::paths(path) {
+            let line = Line::new(stroke.0.iter().map(|p| [p.x, p.y, 0.]).collect(), vec![]);
+            for i in 0..(line.length() * 5.) as i64 {
+                let ([x, y, _], [dx, dy, _]) = line.sample(i as f64 / 5.);
+                if y >= 450. {
+                    continue;
+                }
+                let r = |k| hash((x * 100.) as i64, (y * 100.) as i64, k);
+                let growth = (0.66 + 0.7 * field(x, y, 5., 51) + 0.5 * field(x, y, 1.4, 52)).clamp(0., 1.);
+                if growth < r(120) {
+                    continue;
+                }
+                let across = (r(121) - 0.5) * width * 2.2;
+                grow(x - dy * across, y + dx * across, height * (0.35 + growth * 0.52 + r(122) * 0.24), r(123));
+            }
+        }
+    }
+    for (x0, x1, y0, y1) in [
+        (270, 750, 455, 464),
+        (280, 750, 476, 491),
+        (340, 670, 501, 509),
+        (340, 680, 521, 534),
+        (455, 865, 539, 550),
+        (400, 865, 568, 594),
+        (490, 870, 612, 625),
+    ] {
+        for i in x0 * 2..x1 * 2 {
+            for j in y0 * 2..y1 * 2 {
+                let r = |salt| hash(i, j, salt);
+                let x = (i as f64 + r(100)) * 0.5;
+                let y = (j as f64 + r(101)) * 0.5;
+                let margin = (y - y0 as f64).min(y1 as f64 - y);
+                let growth = super::terrain::ease(0.47 + 0.73 * field(x, y, 6., 102) + 0.51 * field(x, y, 1.6, 103))
+                    * super::terrain::ease(margin / 1.8);
+                if growth < r(104) {
+                    continue;
+                }
+                let size = 0.22 + growth * (0.19 + 0.26 * r(107));
+                grow(x, y, size, r(108));
+                if growth > 0.72 {
+                    grow(x + 0.23, y + 0.19, size * 0.79, r(109));
+                }
+            }
+        }
+    }
+    meshes
+}
+
 pub fn write(
     ground: &Mesh,
     grass: &MultiPolygon,
@@ -157,13 +259,22 @@ pub fn write(
     sections: &mut String,
     names: &mut Vec<String>,
 ) -> Result<(), String> {
+    let terrain = Ground::new(ground);
+    let clear = grass.buffer(-0.49);
+    for (i, mesh) in meadow(&terrain, &clear).into_iter().enumerate() {
+        let texture = bank.put(rbr_image::encode(true, 256, 256, meadow_tile(i == 1)), "dds")?;
+        let name = format!("yard\\meadow_{i}");
+        materials::section(sections, &name, &texture, true);
+        mesh.write(objects, &name, false)?;
+        names.push(name);
+    }
     let Some(home) = std::env::var_os("HOME") else { return Ok(()) };
     let dir = PathBuf::from(home).join("rerbr-tracks/assets/catalogue/tufts/cards-v1");
     let paths = CARDS.map(|key| dir.join(format!("{key}.png")));
     if !paths.iter().all(|p| p.is_file()) {
         return Ok(());
     }
-    for ((key, path), mesh) in CARDS.into_iter().zip(paths).zip(plant(ground, grass)) {
+    for ((key, path), mesh) in CARDS.into_iter().zip(paths).zip(plant(&terrain, &clear)) {
         let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         let (w, h, rgba) = rbr_image::decode_png(&bytes).map_err(|e| format!("{key}: {e}"))?;
         let texture = if key.starts_with("g2_") {
@@ -198,7 +309,9 @@ fn stands_leave_roads_clear_and_grow_on_both_sides_of_the_site() {
     let plan = plan::build();
     let ground = Mesh::flat(&plan.grass);
     let mut counts = [0; 4];
-    for mesh in plant(&ground, &plan.grass) {
+    let terrain = Ground::new(&ground);
+    let clear = plan.grass.buffer(-0.49);
+    for mesh in plant(&terrain, &clear).into_iter().chain(meadow(&terrain, &clear)) {
         assert!(!mesh.positions.is_empty());
         assert_eq!(mesh.positions.len(), mesh.uvs.len());
         assert_eq!(mesh.positions.len(), mesh.normals.len());
@@ -220,4 +333,16 @@ fn fine_stems_keep_their_own_colour_in_the_smaller_tile() {
     tile[16..20].copy_from_slice(&[80, 95, 56, 255]);
     tile[12..16].copy_from_slice(&[134, 108, 62, 165]);
     assert_eq!(blade_tile(4, 2, &tile), [80, 95, 56, 255, 134, 108, 62, 165]);
+}
+
+#[test]
+fn meadow_grass_has_a_dense_base_and_sparse_seed_heads() {
+    for dry in [false, true] {
+        let pixels = meadow_tile(dry);
+        let coverage = |y: usize| pixels[y * 1024..(y + 1) * 1024].chunks_exact(4).filter(|p| p[3] > 0).count();
+        assert!(coverage(236) > 160);
+        assert!((1..50).contains(&coverage(49)));
+        let bytes = rbr_image::encode(true, 256, 256, pixels);
+        assert_eq!(rbr_btb::scene::alpha(&bytes), rbr_btb::scene::Alpha::Cutout);
+    }
 }

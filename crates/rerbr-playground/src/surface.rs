@@ -76,6 +76,12 @@ fn scan(dir: &Path, id: &str, target: [i32; 3]) -> Result<Vec<u8>, String> {
     Ok(pixels)
 }
 
+// Exposed grass dries in patches. Use the same field for standing stems.
+pub fn dryness(x: f64, y: f64) -> f64 {
+    use super::terrain::{ease, field};
+    ease(0.42 + 0.53 * field(x, y, 34., 90) + 0.35 * field(x, y, 11., 91) + 0.2 * field(x, y, 3., 92))
+}
+
 fn soil([x, _, z]: [f32; 3], up: f32) -> f32 {
     let patches = (super::terrain::field(x as f64, -z as f64, 24., 16)
         + super::terrain::field(x as f64, -z as f64, 6., 17)) as f32;
@@ -98,6 +104,9 @@ pub fn cover(mut turf: Mesh) -> [Mesh; 2] {
         part.positions.extend_from_slice(&turf.positions[range.clone()]);
         part.normals.extend_from_slice(&turf.normals[range.clone()]);
         part.wear.extend_from_slice(&turf.wear[range.clone()]);
+        if !turf.dry.is_empty() {
+            part.dry.extend_from_slice(&turf.dry[range.clone()]);
+        }
         part.edge.extend_from_slice(&turf.edge[range]);
     }
     parts
@@ -210,10 +219,25 @@ pub fn material(
         }
     };
     scale[2] = [2.2; 2];
+    let mut fourth = texture.clone();
+    if let Some(dir) = scan_dir.filter(|p| id == 97 && p.join("Grass004/diff.jpg").is_file()) {
+        scale[3] = [2.8; 2];
+        let meadow = scan(dir, "Grass004", [153, 143, 83])?;
+        fourth = bank.put(rbr_image::encode(false, size, size, meadow), "dds")?;
+        mesh.dry = mesh
+            .positions
+            .iter()
+            .enumerate()
+            .map(|(i, &[x, _, z])| {
+                let grit = mesh.edge.get(i).copied().unwrap_or_default();
+                0.78 * dryness(x as f64, -z as f64) as f32 * (1. - grit) * (1. - mesh.wear[i])
+            })
+            .collect();
+    }
     extras.layers = Some(materials::Layers {
         diffuse: bank.put(rbr_btb_writer::textures::flat([1.; 4]), "dds")?,
         mask: String::new(),
-        details: [texture.clone(), second, grit.to_owned(), texture.clone()],
+        details: [texture.clone(), second, grit.to_owned(), fourth],
         scale,
         magic: 1.,
         world: None,
@@ -241,6 +265,7 @@ fn grass_cover_keeps_every_face_and_its_material_weights() {
         let x = x as f32;
         turf.face([[x, 0., 0.], [x + 1., 0., 0.], [x, 0., -1.]]);
         turf.wear.extend([x / 100.; 3]);
+        turf.dry.extend([1. - x / 100.; 3]);
         if x < 50. {
             turf.edge.extend([1.; 3]);
         }
@@ -254,6 +279,7 @@ fn grass_cover_keeps_every_face_and_its_material_weights() {
             assert!(!found[x]);
             found[x] = true;
             assert_eq!(part.normals[i], [0., 1., 0.]);
+            assert_eq!(part.dry[i], 1. - x as f32 / 100.);
             assert_eq!(part.wear[i], x as f32 / 100.);
             assert_eq!(part.edge[i], if x < 50 { 1. } else { 0. });
         }
