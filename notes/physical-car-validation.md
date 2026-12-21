@@ -859,10 +859,13 @@ Peak absolute sideslip fell from 3.54/9.89/3.11° to 3.05/9.80/3.01°. Mean abso
   for byte. The Lada Kalina RC2 adds bump stop settings. Matching the importer's exported physics
   selects nine RSF and twelve GVRC entries, including DiRT Rally models of the GC8, Evo X R4 and N15.
   All 225 installations keep their selection under renaming. Tarmac and snow get no override.
+- Rerunning all 123 after the comparison reset fix changes some Experimental angles but no spin
+  classifications. The corrected Experimental numbers below supersede the original GVRC run. All
+  Physical scores match the earlier run. Corrected pairs in `~/rerbr-dev/fwd-gravel-0.1.20/`.
 - All entries on the 720 Hz gravel ramp, spins in GVRC stock Physical / new Physical / NGP / Experimental
   order. AWD 36 / 24 / 6 / 24 of 66, FWD zero of 30 and RWD 27 of 27 in all four. New Physical and
   Experimental agree on which cars spin. AWD median maximum sideslip remains higher at 21.5° vs 9.3°
-  in NGP and 12.4° in Experimental.
+  in NGP and 12.3° in Experimental.
 - The twelve tuned entries account for all spins unique to stock Physical. Median maximum sideslip
   falls from 93.6° to 10.9° (references 9.3° / 11.4°). Peak g and 0–100 km/h time stay unchanged on each.
   On RSF 345 the three alternate models complete the first 100 s at 720 Hz under the 24 m/s pilot
@@ -870,6 +873,29 @@ Peak absolute sideslip fell from 3.54/9.89/3.11° to 3.05/9.80/3.01°. Mean abso
   and scripts in `~/rerbr-dev/gvrc-gravel-0.1.20/`.
 - Eight other AWD entries stay below the spin threshold but exceed twice both reference sideslip angles.
   Reducing rear power lock from 50% to 45% takes both early Lancer models from 48.3° to 11.2°
-  (NGP 9.8°, Experimental 11.2%). At 40% the Fiesta Rally3 falls from 41.6° to 18.1° (8.4° / 9.2°).
+  (NGP 9.8°, Experimental 11.1%). At 40% the Fiesta Rally3 falls from 41.6° to 18.1° (8.4° / 9.2°).
   Reductions of 5 and 10 points leave the other five unchanged. All eight keep their pack defaults
   pending corner-exit and stage checks.
+
+### FWD gravel setup tests (0.1.20)
+
+- 30 GVRC entries, 29 sets of scripts. At 720 Hz on the flat gravel pad, 80 km/h target,
+  Physical / NGP / Experimental median ramp peak 0.848 / 0.867 / 0.905 g and maximum sideslip
+  4.16° / 7.39° / 7.76°. The same order applies below. No spins.
+- Steering chosen for a steady 0.60 g circle in each model, within 0.008 g. Every Physical entry
+  has less sideslip (median 1.32° / 2.23° / 1.81°) and reaches 90% of settled yaw rate sooner on a
+  steering step (168 / 185 / 209 ms). Yaw rate change 1 s after lift +0.18 / +0.13 / +0.21°/s.
+  Lateral g after 1 s at full throttle 0.491 / 0.443 / 0.407, Physical above both on 21 entries.
+- Within-car median effects on the 25 adjustable torque-biasing diffs. Reducing power lock 20 points
+  costs 0.026 g under power with no median change in steady sideslip. Reducing preload 30 or 80 N·m
+  puts lift-off yaw response above both references on 20 or 25 entries respectively.
+- With setup and chassis fixed, using Experimental's gravel shear scaling in Physical adds 0.26°
+  steady sideslip at 0.60 g. Using pack-calibrated tyres as well adds 0.34° over stock and 31 ms
+  to yaw response time but reverses median lift-off yaw change to −0.21°/s. The runs show sensitivity to
+  tyre calibration. Real-car measurements would be needed to choose between the models.
+- At 0.75 g all 30 entries start within 0.012 g of target. Median steady sideslip 2.33° / 4.05° /
+  3.11°. Yaw rate change 1 s after lift +0.03 / +1.57 / +0.50°/s, Physical below both on 28 entries.
+  A 20 kN/m stiffer rear bar brings this change closer to the range between references on 24 of 26
+  adjustable entries. At 0.60 g it improves four and worsens eleven. Only the Twingo R2 Evo, Golf II
+  GTI 16V GrpA and both Fiesta R2 entries improve at both loads. Keep pack defaults pending stage
+  validation. Per-car data and probes in `~/rerbr-dev/fwd-gravel-0.1.20/`.
