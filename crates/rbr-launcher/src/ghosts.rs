@@ -111,8 +111,8 @@ impl Form {
         let GhostChoice::File(file) = &self.ghost else {
             return None;
         };
+        let number = self.catalog.maps.get(self.map).filter(|map| !map.free_roam())?.number;
         let words = ghost_words(&self.records(), file)?;
-        let number = self.catalog.maps.get(self.map)?.number;
         self.catalog.ghost_stage_weather(&self.season, number, &words)
     }
 }

@@ -150,8 +150,11 @@ impl StageRow {
             Origin::Retail => "retail 1.02",
         };
         let place = country.as_deref().map(|c| format!("{c} {}", country_name(c))).unwrap_or_default();
-        let haystack =
+        let mut haystack =
             format!("{name} {} {place} {} {origin}", map.number, author.as_deref().unwrap_or("")).to_lowercase();
+        if map.free_roam() {
+            haystack.push_str(" free roam freeroam");
+        }
         StageRow {
             index,
             number: map.number,
@@ -990,7 +993,12 @@ fn inspect(
 ) {
     previews.stage_ui(ui, map);
     let length = row.km.map_or("unknown length".to_owned(), |km| format!("{km:.1} km"));
-    browser::title(ui, &row.name, &format!("{length} · {}", SURFACES[row.surface as usize]));
+    let detail = if map.free_roam() {
+        "Free roam".to_owned()
+    } else {
+        format!("{length} · {}", SURFACES[row.surface as usize])
+    };
+    browser::title(ui, &row.name, &detail);
     kit::panel(ui, |rows| {
         // A BTB stage's number is ours, made up from its folder: not shown.
         if !row.btb {
@@ -1282,6 +1290,20 @@ mod tests {
         // Sorting by recently driven puts the others after them.
         let all = lines(&rows, &Collection::All, &Filter::default(), Sort::Recent, &[], &recent);
         assert_eq!(names(&rows, &all), ["Synthetic 8 Forest", "Tanner", "Synthetic 5 Hills", "Synthetic 10 Pass"]);
+    }
+
+    #[test]
+    fn rally_finds_free_roam_by_session_type() {
+        let mut map = btb_map(1040, "Playground", None);
+        let Origin::Btb(track) = &mut map.origin else { unreachable!() };
+        track.circuit = true;
+        track.free_roam = true;
+        let rows = rows_of(&[map, btb_map(1041, "Other", None)]);
+        for query in ["free roam", "freeroam", "playground"] {
+            let filter = Filter { query: query.into(), ..Filter::default() };
+            let found = lines(&rows, &Collection::All, &filter, Sort::Name, &[], &[]);
+            assert_eq!(names(&rows, &found), ["[Finland]", "Playground"]);
+        }
     }
 
     #[test]

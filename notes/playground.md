@@ -130,7 +130,7 @@ bin="$PWD/target/release"
 ```
 
 The mixed course defaults to free roam. Put the generated `Kiln_Yard` folder under the player's
-`tracks/` and select **Circuit → Playground (rerbr) → Start**. The `free_roam=1` key in
+`tracks/` and select **Rally → Stage → Playground (rerbr) → Start**. Search for `free roam` in the picker. The `free_roam=1` key in
 `track.ini` applies only to closed circuits. The car starts ready to drive in either direction.
 The three distant BTB timing markers stay in the file for compatibility. Free roam ignores them,
 the finish zone and pace calls. Elapsed time still runs internally for recovery.

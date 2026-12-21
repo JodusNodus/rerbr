@@ -593,8 +593,9 @@ impl Form {
         let (stage, weather, preset) = self.selection_from(rand).ok()?;
         // Only the quick race races and keeps a ghost (`rbr_gameplay::ghost::clears`: the championship clears it).
         let words = weather.ghost_words(&self.season);
-        // A circuit keeps no ghost yet: the ghost is one whole drive against one result (`notes/session.md`).
-        let ghost = if self.page == crate::pages::Page::Circuit {
+        // A ghost needs one timed stage result.
+        let free_roam = self.catalog.maps[self.map].free_roam();
+        let ghost = if free_roam || self.page == crate::pages::Page::Circuit {
             Vec::new()
         } else {
             // The best ghost is one per physics line (a patch keeps it), car class and road.
@@ -627,7 +628,7 @@ impl Form {
         extra.extend(wetness_args);
         let options = RaceOptions { weather: preset, ..self.options };
         // A circuit is a session of laps (or free practice).
-        if self.page == crate::pages::Page::Circuit && !self.catalog.maps[self.map].free_roam() {
+        if self.page == crate::pages::Page::Circuit && !free_roam {
             let laps = if self.circuit.laps == 0 { "open".to_owned() } else { self.circuit.laps.to_string() };
             extra.extend(["--laps".to_owned(), laps]);
         }
@@ -740,8 +741,8 @@ impl Form {
             viewer_extra.extend(shifter_args(gearbox, Path::new(&self.game_root())));
         }
         // A circuit session has no pace notes unless the Circuit page asks for them: no voice, no symbols, no stack.
-        let notes = self.page != crate::pages::Page::Circuit
-            || (self.circuit.pace_notes && !self.catalog.maps[self.map].free_roam());
+        let notes = !self.catalog.map(stage.map).is_some_and(catalog::Map::free_roam)
+            && (self.page != crate::pages::Page::Circuit || self.circuit.pace_notes);
         let codriver = self.codriver && notes;
         let mut hud = self.hud;
         if !notes {

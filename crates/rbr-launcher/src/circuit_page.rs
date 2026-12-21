@@ -94,9 +94,9 @@ impl Form {
         })
     }
 
-    /// Whether map `index` is a circuit by its files: it plays only on the Circuit page.
-    pub fn is_circuit(&self, index: usize) -> bool {
-        self.catalog.maps.get(index).and_then(Map::btb).is_some_and(|btb| btb.circuit)
+    /// Timed circuits open on the Circuit page. Free roam always opens on Rally from the library.
+    pub fn is_timed_circuit(&self, index: usize) -> bool {
+        self.catalog.maps.get(index).and_then(Map::btb).is_some_and(|btb| btb.circuit && !btb.free_roam)
     }
 
     pub fn circuits(&self) -> Vec<usize> {
@@ -110,7 +110,7 @@ impl Form {
             .map(|i| {
                 let map = &self.catalog.maps[i];
                 let mut row = StageRow::new(i, map, self.catalog.availability(&self.season, map).err());
-                row.candidate = !self.is_circuit(i);
+                row.candidate = !map.btb().is_some_and(|btb| btb.circuit);
                 row
             })
             .collect();
