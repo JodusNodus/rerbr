@@ -9,6 +9,7 @@ mod surface;
 mod terrain;
 mod trees;
 mod verges;
+mod wear;
 
 use geo::{Area, MultiPolygon, TriangulateEarcut};
 use rbr_btb_writer::{bank::TextureZip, ini, materials, mesh, objects::Objects, stage};
@@ -121,6 +122,7 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
     let mut white = lanes::paint();
     let mut posts = lanes::posts(&mut white);
     let [steel, red, ink] = signs::draw(&plan, &mut white, &mut posts);
+    let [flint, shale] = wear::stones(&gravel);
     let layers = [
         ("tarmac", 37, [84, 86, 88], Mesh::flat(&plan.tarmac)),
         ("gravel", 17, [176, 139, 95], gravel),
@@ -131,6 +133,8 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
         ("steel", 0, [139, 145, 147], steel),
         ("red", 0, [215, 37, 29], red),
         ("ink", 0, [24, 24, 21], ink),
+        ("flint", 0, [161, 137, 108], flint),
+        ("shale", 0, [108, 88, 68], shale),
         ("stone", 0, [126, 118, 101], stone),
         ("scrub", 0, [73, 91, 44], scrub),
         ("leaf", 0, [110, 125, 53], leaf),
@@ -174,6 +178,7 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
     if let Some(forest) = forest {
         forest.write(&mut objects, &mut sections, &mut names)?;
     }
+    wear::rubber(&plan.tarmac, &mut bank, &mut objects, &mut sections, &mut names)?;
     bank.finish()?;
     ini::write(folder, "objectlist.ini", objects.finish()?)?;
     ini::write(folder, "materials.ini", ini::materials_ini(&names, &sections))?;
@@ -184,7 +189,7 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
         name: "Playground (rerbr)",
         physics: "tarmac",
         author: "ReRBR",
-        version: "0.8",
+        version: "0.9",
         length_km: finish / 1000.,
         comment: "Wooded practice circuit",
         splashscreen: None,

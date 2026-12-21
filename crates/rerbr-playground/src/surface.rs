@@ -43,7 +43,7 @@ pub fn catalogue() -> Option<PathBuf> {
     MAPS.iter().all(|id| dir.join(id).join("diff.jpg").is_file()).then_some(dir)
 }
 
-// Read only the four ambientCG maps used here. Centre each scan on the
+// Centre each ambientCG scan on the
 // track palette, keeping variations between the stones and grass blades.
 fn scan(dir: &Path, id: &str, target: [i32; 3]) -> Result<Vec<u8>, String> {
     let path = dir.join(id).join("diff.jpg");
@@ -61,7 +61,7 @@ fn scan(dir: &Path, id: &str, target: [i32; 3]) -> Result<Vec<u8>, String> {
     }
     let mean = mean.map(|sum| (sum / (1024 * 1024)) as i32);
     let chroma = match id {
-        "Asphalt012" => 0,
+        "Asphalt012" | "Asphalt021" => 0,
         "Grass006" => 1,
         _ => 3,
     };
@@ -105,8 +105,13 @@ pub fn cover(mut turf: Mesh) -> [Mesh; 2] {
 
 // Both sides of the physical seam use the same loose, soil-stained stones.
 pub fn grit(bank: &mut TextureZip, dir: Option<&Path>) -> Result<String, String> {
-    let colour = [135, 110, 75];
-    let (size, pixels) = if let Some(dir) = dir { (1024, scan(dir, MAPS[2], colour)?) } else { tile(17, colour) };
+    let colour = [141, 118, 84];
+    let (size, pixels) = if let Some(dir) = dir {
+        let map = if dir.join("Gravel015/diff.jpg").is_file() { "Gravel015" } else { MAPS[2] };
+        (1024, scan(dir, map, colour)?)
+    } else {
+        tile(17, colour)
+    };
     bank.put(rbr_image::encode(false, size, size, pixels), "dds")
 }
 
@@ -158,9 +163,23 @@ pub fn material(
             bank.put(rbr_image::encode(false, size, size, dirt), "dds")?
         }
         37 => {
-            mesh.wear.resize(mesh.positions.len(), 0.);
             scale[0] = [2.5; 2];
-            texture.clone()
+            if let Some(dir) = scan_dir.filter(|p| p.join("Asphalt021/diff.jpg").is_file()) {
+                scale[1] = [0.87; 2];
+                mesh.wear = mesh
+                    .positions
+                    .iter()
+                    .map(|&[x, _, z]| {
+                        let noise = |size, salt| super::terrain::field(x as f64, -z as f64, size, salt);
+                        (0.25 + 0.52 * noise(36., 21) + 0.29 * noise(13., 22)).clamp(0., 0.92) as f32
+                    })
+                    .collect();
+                let worn = scan(dir, "Asphalt021", [103, 102, 98])?;
+                bank.put(rbr_image::encode(false, size, size, worn), "dds")?
+            } else {
+                mesh.wear.resize(mesh.positions.len(), 0.);
+                texture.clone()
+            }
         }
         _ => {
             if scan_dir.is_some() {
@@ -174,7 +193,7 @@ pub fn material(
             bank.put(rbr_image::encode(false, size, size, pixels), "dds")?
         }
     };
-    scale[2] = [3.; 2];
+    scale[2] = [2.2; 2];
     extras.layers = Some(materials::Layers {
         diffuse: bank.put(rbr_btb_writer::textures::flat([1.; 4]), "dds")?,
         mask: String::new(),

@@ -70,8 +70,13 @@ contains the crossed tree cards and their textures. The cache stays local.
 The ground textures use the Spa catalogue under `~/rerbr-tracks/assets/catalogue/terrain`
 when all four ambientCG CC0 scans are present (`material.json` in each folder). `Grass006` blends
 into `Ground023` on slopes. `Gravel032` darkens in the ruts and `Asphalt012` supplies the pavement.
-The generator falls back to procedural tiles if the set is absent. Texture scale and colour are
+In 0.9 the optional CC0 scans `Asphalt021` and `Gravel015` add cracked patches and coarser
+stones along the loose shoulders. The generator falls back to procedural tiles if the base set is absent. Texture scale and colour are
 visual only. The original collision UVs and material IDs stay fixed.
+
+The rubber arcs in `wear::SWEEPS` follow hand-drawn lines through the drift turns and braking
+area. They blend into the flat pavement below the lane paint. Small stones follow the gravel
+triangles where their verge weight is high. Both are visual only and use no collision model.
 
 The east loop rises 18 m above the apron on the north ridge and dips 2 m below it at the
 Hook. Its steepest underlying grade is about 10.4%. Inward camber varies with the turn, capped at 5.5%.
