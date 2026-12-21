@@ -273,6 +273,7 @@ impl Renderer {
             if first {
                 self.update_reflection(&mut profiler);
                 self.draw_mirrors(&mut profiler, frame_view.views, &mut shadows);
+                self.post.road.inverse = self.draw_road_meter(&mut profiler, &mut shadows);
             }
             let stats = self.draw_frame(&mut scene_encoder, &mut profiler, drawn[0], drawn[1]);
             if self.motion.is_some() {

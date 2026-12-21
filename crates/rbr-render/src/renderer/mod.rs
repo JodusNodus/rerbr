@@ -42,6 +42,7 @@ mod pipelines;
 mod placed;
 mod probes;
 mod reflection;
+mod road_meter;
 mod shadows;
 mod skinning;
 mod sun_mask;
@@ -131,6 +132,7 @@ pub struct Renderer {
     cabin_mask: Option<crate::particles::cabin::CabinMask>,
     /// The camera is outside the car ([`Renderer::set_outside_view`]).
     outside_view: bool,
+    meter_mount: Option<Vec3>,
     /// The sky gradient, drawn first ([`Atmosphere::zenith`] overhead, the fog colour at the horizon).
     sky: wgpu::RenderPipeline,
     /// The size the frame is drawn at, and the size of the target the post pass writes
