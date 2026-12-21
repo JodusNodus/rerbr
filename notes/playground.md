@@ -85,6 +85,13 @@ share a distance band to keep them visible together. The test in `props/power.rs
 pack checks the cable ends and over 6.8 m of clearance along the span crossing the straight.
 The mixed course collision file matches 0.24 byte for byte.
 
+## Gravel colour
+
+Version 0.29 uses pale limestone dust, darker soil in the wheel paths and cooler grey chips.
+The gravel scans keep their luminance detail with reduced colour variation. Both sides of the
+road edge and the gravel dragged onto tarmac share the same grit. The mixed stage collision
+file matches 0.28 byte for byte.
+
 ## Ardennes trees
 
 Version 0.28 uses the eighteen [woodland models](stage-props.md#ardennes-trees) when the

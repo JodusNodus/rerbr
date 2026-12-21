@@ -154,7 +154,7 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
     let [concrete, rubber, chalk, iron, yellow] = quarry::draw(&grass);
     let layers = [
         ("tarmac", 37, [84, 86, 88], Mesh::flat(&plan.tarmac)),
-        ("gravel", 17, [176, 139, 95], gravel),
+        ("gravel", 17, [174, 170, 160], gravel),
         ("grass", 97, [102, 124, 70], grass),
         ("paint", 0, [228, 219, 182], white),
         ("amber", 0, [247, 183, 45], lanes::clipping(&plan)),
@@ -162,8 +162,8 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
         ("steel", 0, [139, 145, 147], steel),
         ("red", 0, [215, 37, 29], red),
         ("ink", 0, [24, 24, 21], ink),
-        ("flint", 0, [161, 137, 108], flint),
-        ("shale", 0, [108, 88, 68], shale),
+        ("flint", 0, [188, 186, 178], flint),
+        ("shale", 0, [105, 109, 112], shale),
         ("stone", 0, [126, 118, 101], stone),
         ("scrub", 0, [73, 91, 44], scrub),
         ("leaf", 0, [110, 125, 53], leaf),
@@ -239,7 +239,7 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
         name: "Playground (rerbr)",
         physics: "gravel",
         author: "ReRBR",
-        version: "0.28",
+        version: "0.29",
         length_km: finish / 1000.,
         comment: if circuit { "Free roam on gravel and tarmac" } else { "Suspension test lane" },
         splashscreen: None,

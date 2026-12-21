@@ -62,7 +62,7 @@ pub(super) fn scan(dir: &Path, id: &str, target: [i32; 3]) -> Result<Vec<u8>, St
     let mean = mean.map(|sum| (sum / (1024 * 1024)) as i32);
     let chroma = match id {
         "Asphalt012" | "Asphalt021" => 0,
-        "Grass006" => 1,
+        "Grass006" | "Gravel015" | "Gravel032" => 1,
         _ => 3,
     };
     for texel in pixels.chunks_exact_mut(4) {
@@ -117,7 +117,7 @@ pub fn cover(mut turf: Mesh) -> [Mesh; 2] {
 
 // Both sides of the physical seam use the same loose, soil-stained stones.
 pub fn grit(bank: &mut TextureZip, dir: Option<&Path>) -> Result<String, String> {
-    let colour = [141, 118, 84];
+    let colour = [145, 142, 135];
     let (size, pixels) = if let Some(dir) = dir {
         let map = if dir.join("Gravel015/diff.jpg").is_file() { "Gravel015" } else { MAPS[2] };
         (1024, scan(dir, map, colour)?)
@@ -209,7 +209,7 @@ pub fn material(
         17 if scan_dir.is_some() => {
             scale[0] = [4.; 2];
             scale[1] = [3.2; 2];
-            let packed = scan(scan_dir.ok_or("packed soil requires a terrain catalogue")?, MAPS[1], [108, 83, 61])?;
+            let packed = scan(scan_dir.ok_or("packed soil requires a terrain catalogue")?, MAPS[1], [111, 104, 93])?;
             bank.put(rbr_image::encode(false, size, size, packed), "dds")?
         }
         _ => {
