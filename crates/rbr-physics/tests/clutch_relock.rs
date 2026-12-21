@@ -67,7 +67,10 @@ fn call(model: bool, engine: f32, locked: f32, a: f32, b: f32) -> After {
     mem.set_f32(DEF + 0x664, SLIP_GAIN_A);
     mem.set_f32(DEF + 0x674, 0.017);
     // The damage block at OBJ, held as a step holds it.
-    let damage = std::cell::RefCell::new(DamageOptions::lift(&mem, 0, OBJ));
+    let mut held = DamageOptions::default();
+    let words: Vec<u32> = (OBJ..OBJ + DamageOptions::DRIVE_SIZE).step_by(4).map(|at| mem.u32(at)).collect();
+    held.attach_drive(OBJ, &words);
+    let damage = std::cell::RefCell::new(held);
     let out = with_drive(&mut mem, THIS, &damage, |d| {
         with_gear(d, |w, g| clutch_torque(w, g, &mut Host(model), a, [b, C, D]))
     });

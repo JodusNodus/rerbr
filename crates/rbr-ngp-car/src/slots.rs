@@ -162,6 +162,7 @@ pub enum Bind {
     FastBump(usize),
     FastBumpThreshold(usize),
     HelperRate(usize),
+    TyrePressure(usize),
     RollBar(usize),
     LowerPivot(usize),
     LowerAxis(usize),
@@ -175,6 +176,7 @@ pub enum Bind {
     Inclination(usize),
     LockPower(usize),
     LockCoast(usize),
+    CentreHandbrakeRelease,
     EngageTime,
     DisengageTime,
     ShiftLatency,
@@ -197,7 +199,7 @@ fn force(car: &mut Car) -> &mut Downforce {
 impl Bind {
     /// Whether a differing hit patches (a variant's or a setup's) rather than staying verbatim in the
     /// namespace: the binds that always carried per-surface values (springs, dampers, brakes, bars, the
-    /// setup's geometry choices, the diffs' locks), and the body values a surface file restates (mass,
+    /// setup's geometry choices, the diffs' locks, the fitted tyres), and the body values a surface file restates (mass,
     /// centre of gravity, inertia, each corner's unsprung mass): the boot loads the surface file after
     /// the common file, so what runs on a surface is the surface file's value where it states one
     /// (`notes/car-model.md`). Every other bind claims only the base value's hits, as the format did
@@ -209,6 +211,11 @@ impl Bind {
             Mass | Inertia
                 | Cg
                 | CornerMass(_)
+                | TyreCarcass(_)
+                | TreadDepth(_)
+                | TreadWidth(_)
+                | HubOffset(_)
+                | TyreVertical(_)
                 | BrakeRadius(_)
                 | BrakePiston(_)
                 | BrakePressure(_)
@@ -218,6 +225,7 @@ impl Bind {
                 | FastBump(_)
                 | FastBumpThreshold(_)
                 | HelperRate(_)
+                | TyrePressure(_)
                 | RollBar(_)
                 | TieRod(_)
                 | TopChoice(_)
@@ -225,6 +233,8 @@ impl Bind {
                 | Inclination(_)
                 | LockPower(_)
                 | LockCoast(_)
+                | CentreHandbrakeRelease
+                | SteerLock
         )
     }
 
@@ -271,6 +281,7 @@ impl Bind {
             FastBump(w) => format!("corners.{}.fast_bump_damping", wheel(w)),
             FastBumpThreshold(w) => format!("corners.{}.fast_bump_threshold", wheel(w)),
             HelperRate(w) => format!("corners.{}.helper_spring_rate", wheel(w)),
+            TyrePressure(w) => format!("corners.{}.tyre_pressure", wheel(w)),
             RollBar(a) => format!("axles.{}.anti_roll_bar", axle(a)),
             LowerPivot(w) => format!("suspension.{}.lower_arm_pivot", wheel(w)),
             LowerAxis(w) => format!("suspension.{}.lower_arm_axis", wheel(w)),
@@ -284,6 +295,7 @@ impl Bind {
             Inclination(w) => format!("suspension.{}.axle_inclination", wheel(w)),
             LockPower(g) => format!("driveline.diffs.{}.lock_power", diff(g)),
             LockCoast(g) => format!("driveline.diffs.{}.lock_coast", diff(g)),
+            CentreHandbrakeRelease => "driveline.diffs.centre.handbrake_release".into(),
             EngageTime => "driveline.gear_engage_time".into(),
             DisengageTime => "driveline.gear_disengage_time".into(),
             ShiftLatency => "driveline.shift_latency".into(),
@@ -329,6 +341,7 @@ impl Bind {
             FastBump(w) => car.corners[w].fast_bump_damping.map(Val::N),
             FastBumpThreshold(w) => car.corners[w].fast_bump_threshold.map(Val::N),
             HelperRate(w) => car.corners[w].helper_spring_rate.map(Val::N),
+            TyrePressure(w) => car.corners[w].tyre_pressure.map(Val::N),
             RollBar(a) => car.axles[a].anti_roll_bar.map(Val::N),
             LowerPivot(w) => car.suspension[w].lower_arm_pivot.map(|v| Val::V(v.to_vec())),
             LowerAxis(w) => car.suspension[w].lower_arm_axis.map(|v| Val::V(v.to_vec())),
@@ -342,6 +355,7 @@ impl Bind {
             Inclination(w) => car.suspension[w].axle_inclination.map(Val::N),
             LockPower(g) => car.driveline.diffs.get(g).lock_power.map(Val::N),
             LockCoast(g) => car.driveline.diffs.get(g).lock_coast.map(Val::N),
+            CentreHandbrakeRelease => car.driveline.diffs.centre.handbrake_release.map(Val::N),
             EngageTime => car.driveline.gear_engage_time.map(Val::N),
             DisengageTime => car.driveline.gear_disengage_time.map(Val::N),
             ShiftLatency => car.driveline.shift_latency.map(Val::N),
@@ -399,6 +413,7 @@ impl Bind {
             FastBump(w) => car.corners[w].fast_bump_damping = Some(n(&v)),
             FastBumpThreshold(w) => car.corners[w].fast_bump_threshold = Some(n(&v)),
             HelperRate(w) => car.corners[w].helper_spring_rate = Some(n(&v)),
+            TyrePressure(w) => car.corners[w].tyre_pressure = Some(n(&v)),
             RollBar(a) => car.axles[a].anti_roll_bar = Some(n(&v)),
             LowerPivot(w) => {
                 car.suspension[w].kind = Some(SuspensionKind::Strut);
@@ -428,6 +443,7 @@ impl Bind {
                 d.lock_coast = Some(n(&v));
                 lock_knot(&mut d.lock_brake, LockMap::Brake, 0)[1] = n(&v);
             }
+            CentreHandbrakeRelease => car.driveline.diffs.centre.handbrake_release = Some(n(&v)),
             EngageTime => car.driveline.gear_engage_time = Some(n(&v)),
             DisengageTime => car.driveline.gear_disengage_time = Some(n(&v)),
             ShiftLatency => car.driveline.shift_latency = Some(n(&v)),
@@ -545,8 +561,7 @@ pub fn slots() -> Vec<Slot> {
     }
     // The fitted wheel's size, per axle: the carcass radius and tread depth whose sum is the tyre's outer
     // radius (derived at import, `derive::fill_parts`), and the tread width, from each wheel's Tyre block
-    // in the surface files. Claimed at the tarmac values (these binds are not layered): a surface whose
-    // wheel block differs keeps its text in the namespace, so the round trip stays lossless.
+    // in the surface files. The base is tarmac. Each other fit belongs to its surface variant.
     for a in 0..2 {
         let lower = ["front", "rear"][a];
         let sites = |key: &str| -> Vec<Site> {
@@ -633,6 +648,13 @@ pub fn slots() -> Vec<Slot> {
         ] {
             add(format!("corner.{what}.{b}"), bind, Conv::Id, vec![site(Setup, &damper, key)]);
         }
+        // The tyre's running pressure, Pa (the setup's own value, as NGP reads it: no gas law).
+        add(
+            format!("corner.pressure.{b}"),
+            TyrePressure(w),
+            Conv::Id,
+            vec![site(Setup, &["CarSetup", &format!("Tyre{k}")], "Pressure")],
+        );
         // The spring's free length, the helper spring's lengths and the bump rubber's terms are claimed in
         // `crate` (their conversion needs the wheel's strut geometry and the setup's own values beside each key).
     }
@@ -707,6 +729,13 @@ pub fn slots() -> Vec<Slot> {
             vec![site(Setup, &vcu, &format!("{name}DiffBrake_00"))],
         );
     }
+    // The centre diff opens from this handbrake pull (a setup value, 1 or 0.5 in the installed packs).
+    add(
+        "diff.handbrake_release".into(),
+        CentreHandbrakeRelease,
+        Conv::Id,
+        vec![site(Setup, &["CarSetup", "VehicleControlUnit"], "CenterDiffHandbrakeRelease")],
+    );
     for (id, bind, key) in [
         ("gear.engage", EngageTime, "GearActuatorEngageTime_NGP"),
         ("gear.disengage", DisengageTime, "GearActuatorDisengageTime_NGP"),
@@ -743,6 +772,8 @@ pub fn param_field(group: &str, stem: &str, kinds: &[Option<DiffKind>; 3]) -> (S
             "DampSpeedBrake" => Some(format!("corners.{}.fast_bump_threshold", corner(w))),
             _ => None,
         }
+    } else if let Some(w) = wheel("TyreOptions") {
+        (stem == "Pressure").then(|| format!("corners.{}.tyre_pressure", corner(w)))
     } else if let Some(w) = wheel("WheelOptions") {
         match stem {
             "WheelAxisIncl" => Some(format!("suspension.{}.axle_inclination", corner(w))),

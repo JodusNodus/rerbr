@@ -54,17 +54,14 @@ impl Entry {
             }
             let mut first = [0; realtime::LOGGED_BYTES];
             input.read_exact(&mut first).map_err(|_| "No complete drive frames saved yet")?;
-            if !args.iter().any(|arg| arg == "--live") {
+            if replay::DriveArgs::split(args).command.is_none() {
                 return Err("Missing the saved drive command".into());
             }
             Ok::<_, String>(())
         })()
         .err();
         let fallback = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
-        let title = args.as_ref().and_then(|args| {
-            let viewer = &args[..args.iter().position(|a| a == "--live").unwrap_or(args.len())];
-            viewer.windows(2).find(|w| w[0] == "--title").map(|w| w[1].clone())
-        });
+        let title = args.as_deref().and_then(|args| replay::DriveArgs::split(args).title()).map(str::to_owned);
         let (conditions, start_time) = args.as_deref().map(conditions).unwrap_or_default();
         let result = problem
             .is_none()
@@ -264,9 +261,8 @@ fn result_text(result: Option<&Splits>) -> String {
 
 /// Conditions come from the saved command, with the viewer's overrides kept apart from the physics options.
 fn conditions(args: &[String]) -> (String, Option<String>) {
-    let at = args.iter().position(|a| a == "--live").unwrap_or(args.len());
-    let viewer = &args[..at];
-    let command = args.get(at + 1..).unwrap_or_default();
+    let replay::DriveArgs { viewer, command } = replay::DriveArgs::split(args);
+    let command = command.unwrap_or_default();
     let value =
         |args: &[String], flag: &str| args.windows(2).rev().find(|pair| pair[0] == flag).map(|pair| pair[1].clone());
     let mut parts = Vec::new();

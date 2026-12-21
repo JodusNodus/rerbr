@@ -6,7 +6,6 @@ use crate::entities::layout;
 use crate::entities::layout::CollideHost;
 use crate::math::vec::{Vec3, Vec4};
 use crate::mem::Mem;
-use crate::physics_core::layout::ZERO_VEC4;
 
 use crate::step::Host;
 
@@ -16,6 +15,8 @@ struct CollideCalls<'a> {
     host: &'a dyn Host,
     mem: Mem,
     s: u32,
+    /// The leaves the segment gate's walk found (the original's collider list), which the queries after it read.
+    leaves: Vec<u32>,
 }
 
 impl CollideHost for CollideCalls<'_> {
@@ -33,7 +34,8 @@ impl CollideHost for CollideCalls<'_> {
     fn segment_gate(&mut self, host: u32, a: Vec4, b: Vec4) -> u32 {
         // `E39_SegTest70`'s port, counted as its run.
         self.host.ran_direct();
-        crate::step::collision::segment_test_at(self.host, &mut self.mem, host, a.xyz(), b.xyz(), 0)
+        self.leaves = crate::step::collision::segment_test_at(self.host, &mut self.mem, host, a.xyz(), b.xyz());
+        u32::from(!self.leaves.is_empty())
     }
 
     fn transform(&mut self, body: u32) -> u32 {
@@ -58,13 +60,13 @@ impl CollideHost for CollideCalls<'_> {
 
     fn ray_query(&mut self, host: u32, a: Vec3, b: Vec3) -> Option<SurfaceRecord> {
         // `M_D760X` on the held grid, counted as its run (it writes no call words).
-        crate::step::collision::mesh_ray_hit_in(self.host, &mut self.mem, host, a, b, 0)
+        crate::step::collision::mesh_ray_hit_in(self.host, &mut self.mem, host, a, b, &self.leaves)
     }
 
     fn fallback_query(&mut self, host: u32, a: Vec3) -> Option<SurfaceRecord> {
         // `E38Ops::M_EBC0`'s port, counted as its run.
         self.host.ran_direct();
-        crate::step::collision::face_hit_at(self.host, &mut self.mem, host, a)
+        crate::step::collision::face_hit_at(self.host, &mut self.mem, host, a, &self.leaves)
     }
 
     fn ray_clear(&mut self) {
@@ -85,7 +87,7 @@ impl CollideHost for CollideCalls<'_> {
         // `CCollisionEvent::InitFull`'s port, counted as its run.
         self.host.ran_direct();
         let esp = self.host.call_esp(sp);
-        let zero = Vec4::load(&self.mem, ZERO_VEC4);
+        let zero = Vec4::default();
         crate::step::collision::init_full_values(
             self.host,
             &mut self.mem,
@@ -98,26 +100,26 @@ impl CollideHost for CollideCalls<'_> {
     }
 
     fn vertex_sample(&mut self, grid: &GridCopy, index: u32, event: u32) {
-        // `CColGrid::SampleB`'s port, counted as its run.
+        // `CColGrid::SampleB`'s port, counted as its run. The sample bytes through the collision view (a car
+        // grid's sample data is a held stage block).
         self.host.ran_direct();
-        let (first, second) = grid.vertex_sample(&self.mem, index);
         crate::step::collision::on_collision(self.host, &mut self.mem, |s| {
+            let (first, second) = grid.vertex_sample(s, index);
             crate::collision::store::CollisionStore::store_event_samples(s, event, first, second)
         });
     }
 
     fn edge_sample(&mut self, grid: &GridCopy, index: u32, t: f32, event: u32) {
-        // `CColGrid::SampleA`'s port, counted as its run.
+        // `CColGrid::SampleA`'s port, counted as its run (the sample bytes through the collision view).
         self.host.ran_direct();
-        let (first, second) = grid.edge_sample(&self.mem, index, t);
         crate::step::collision::on_collision(self.host, &mut self.mem, |s| {
+            let (first, second) = grid.edge_sample(s, index, t);
             crate::collision::store::CollisionStore::store_event_samples(s, event, first, second)
         });
     }
 
     fn report(&mut self, sink: u32, event: u32) {
-        // Slot 0x4 only the solver ever receives: a direct call with a vtable check, not a kind match.
-        crate::collision::layout::expect_solver(&self.mem, sink);
+        // Slot 0x4 only the solver (`CCollisionSolver`) ever receives: a direct call.
         self.host.ran_direct();
         crate::step::collision::on_collision(self.host, &mut self.mem, |s| {
             crate::collision::layout::list::insert(s, sink + 4, event)
@@ -152,7 +154,7 @@ pub(crate) fn collide_init(host: &dyn Host, sp: u32, this: u32, body: u32, sink:
     let esp = host.call_esp(sp);
     let s = ((esp - 4) & !0xF) - 0x860;
     host.with_image(&mut |mem| {
-        let mut calls = CollideCalls { host, mem: mem.clone(), s };
+        let mut calls = CollideCalls { host, mem: mem.clone(), s, leaves: Vec::new() };
         Some(layout::collide_init(&mut calls, mem, this, body, sink, esp))
     })
     .expect("the port runs")

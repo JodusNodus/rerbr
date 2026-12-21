@@ -22,6 +22,8 @@ use std::collections::{BTreeMap, HashMap};
 
 mod bounce;
 mod build;
+mod cabin_lights;
+mod car_ground;
 mod cloud_volume;
 mod depth_pyramid;
 mod enhance;
@@ -35,11 +37,13 @@ mod motion;
 mod occlusion;
 mod occlusion_cull;
 mod offscreen;
+mod parts;
 mod pipelines;
 mod placed;
 mod probes;
 mod reflection;
 mod shadows;
+mod skinning;
 mod sun_mask;
 mod textures;
 mod uniforms;
@@ -48,21 +52,25 @@ mod views;
 pub use cloud_volume::survey::CloudSurvey;
 #[cfg(test)]
 pub(crate) use depth_pyramid::SHADER as PYRAMID_SHADER;
-pub use enhance::{AntiAliasing, DebugView, Detail, Enhance, ReflectionScale, Reflections};
+pub use enhance::{AntiAliasing, CockpitLighting, DebugView, Detail, Enhance, ReflectionScale, Reflections};
 pub use frame::FrameStats;
 pub use gpu::{instance, request_gpu, Gpu, GpuError};
-pub(crate) use meshes::mesh_bounds;
+pub(crate) use meshes::{mesh_bounds, placed_box};
 use meshes::{GpuMesh, MeshBuffers};
 #[cfg(test)]
 pub(crate) use occlusion_cull::SHADER as OCCLUSION_SHADER;
 pub use offscreen::ReadbackError;
 use pipelines::Context;
 pub(crate) use pipelines::{cutout, placed_layout, texture_entry, vertex_layout, SHADER, TEXTURE};
+pub(crate) use reflection::BLIT as BLIT_SHADER;
 #[cfg(test)]
 pub(crate) use reflection::BLIT;
 use reflection::{Reflection, ScreenReflection};
 #[cfg(test)]
 pub(crate) use shadows::RANGE_SHADER;
+#[cfg(test)]
+pub(crate) use skinning::SHADER as SKINNING_SHADER;
+pub use skinning::{SkinVertex, NO_BONE};
 use sun_mask::SunMask;
 use uniforms::FrameBinding;
 pub(crate) use uniforms::{LampUniform, MAX_LAMPS, MAX_STREET};
@@ -117,6 +125,8 @@ pub struct Renderer {
     /// ([`Renderer::set_car_body`]).
     cabin_sun: Option<crate::car::cabin::SunIn>,
     car_body: Option<Mat4>,
+    /// The matrices of the car's parts that move on their own ([`Renderer::set_part_matrix`]).
+    parts: parts::Parts,
     /// The car's shape the in-car view draws no particles in ([`Renderer::set_cabin_mask`]).
     cabin_mask: Option<crate::particles::cabin::CabinMask>,
     /// The camera is outside the car ([`Renderer::set_outside_view`]).
@@ -162,6 +172,10 @@ pub struct Renderer {
     occlusion: Option<occlusion_cull::OcclusionCull>,
     /// The car's shadow map's depth range per block, redrawn with it.
     shadow_range: shadows::ShadowRange,
+    /// The car's shadow and contact on the ground about it, for the bounce ([`car_ground`]).
+    car_ground: car_ground::CarGround,
+    /// The cabin's window light that is the same for every face, once a view that draws the cabin ([`cabin_lights`]).
+    cabin_lights: cabin_lights::CabinLights,
     /// The sun's first cascade's depth range per block, redrawn with it.
     sun_range: shadows::ShadowRange,
     /// `None` when no draw reflects ([`reflects`]) and the car has no paint that does (`reflection::paint_reflects`).
@@ -171,6 +185,8 @@ pub struct Renderer {
     taa: Option<crate::taa::Taa>,
     /// The motion of what moves of itself, for the temporal anti-aliasing (`None` without it).
     motion: Option<motion::Motion>,
+    /// The meshes skinned on the GPU ([`Renderer::set_skin`]).
+    skinning: skinning::Skinning,
     /// The motion blur over the temporal anti-aliasing's resolve (`None` unless [`Enhance::motion_blur`]).
     motion_blur: Option<crate::motion_blur::MotionBlur>,
     /// The volumetric fog, the only fog of our lighting ([`crate::volumetrics`]); it takes the height fog's near part
@@ -193,6 +209,8 @@ pub struct Renderer {
     far_drawn: Option<sun::FarDrawn>,
     /// What the second and third cascades hold ([`sun::CascadesDrawn`]).
     cascades_drawn: sun::CascadesDrawn,
+    /// The casters that moved, for the held cascades.
+    movers: shadows::Movers,
     /// Our tyre marks ([`crate::skidmarks_pass`]), made by the first [`Renderer::set_tyre_marks`].
     skid_marks: Option<crate::skidmarks_pass::SkidPass>,
     /// The stage's lamps ([`Renderer::set_stage_lamps`]): they light the stage at night and at dusk, and their bulbs
@@ -207,6 +225,8 @@ pub struct Renderer {
     time: f32,
     /// The car's lit lamps at night ([`Renderer::set_lamps`]).
     lamps: [LampUniform; MAX_LAMPS],
+    /// The lamps' bounce patches' working (`lamp_bounce.rs`).
+    lamp_patches: crate::lamp_bounce::Patches,
     /// The headlights' shadow map's clip matrix for the frame being drawn, `None` without one.
     lamp_matrix: Option<Mat4>,
     /// `None` unless [`Renderer::enable_profiling`].
@@ -527,7 +547,7 @@ impl Renderer {
     pub fn set_car_body(&mut self, model_to_stage: Mat4) {
         self.car_body = Some(model_to_stage);
         for (index, mesh) in self.meshes.iter_mut().enumerate() {
-            if let Some(model) = mesh.in_car {
+            if let Some(model) = mesh.in_car.filter(|_| mesh.part == 0) {
                 mesh.bounds = Some(meshes::placed_box(model_to_stage, model));
                 self.mesh_grid.moved(index);
             }

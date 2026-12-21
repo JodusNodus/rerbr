@@ -69,9 +69,14 @@ fn write(out: &mut dyn Write, bytes: &[u8]) -> std::io::Result<()> {
     out.write_all(bytes).and_then(|()| out.flush())
 }
 
-/// The frame's digest after it ran: the log and the `--frames` and `--replay` comparisons check it.
-fn digest(live: &Live) -> u64 {
-    rbr_physics::step::read::frame_bytes_digest(&live.playback.runner)
+/// The frame's digest after it ran: the log and the `--frames` and `--replay` comparisons check it. NGP's car's are
+/// the frame's car and wheel blocks; our physical car's the same blocks from its own pose, with its engine speed and
+/// gear (NGP's car sits parked then, whose blocks never change).
+pub(super) fn digest(live: &Live) -> u64 {
+    match live.physical() {
+        Some(car) => car.digest(),
+        None => rbr_physics::step::read::frame_bytes_digest(&live.playback.runner),
+    }
 }
 
 /// Reads the viewer's messages into `shared` until the input ends.
@@ -372,7 +377,7 @@ pub fn serve_replay<'a>(
         }
         Err(format!(
             "the replay differs at frame {at}: {substeps} substeps, digest {digest:#018x}; the drive's {} substeps, \
-             {:#018x} (another build, install, setup or profile than the drive's)",
+             {:#018x} (another build, install, car, setup or profile than the drive's)",
             frame.substeps, frame.digest
         ))
     };

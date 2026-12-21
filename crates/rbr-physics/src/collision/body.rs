@@ -1,7 +1,7 @@
 //! The collision body's grid calls and the grid bounds sync, generic over the store.
 
 use super::grid_copy::ContactEnd;
-use super::layout::body_hosts::{self as body_host, ClearGridHost, CornerHost};
+use super::layout::body_hosts::{self as body_host, CornerHost};
 use super::overlap;
 use super::store::CollisionStore;
 use crate::math::vec::Vec4;
@@ -14,9 +14,8 @@ pub trait GridSyncHost<S = crate::mem::Mem> {
     fn copy_vec4(&mut self, mem: &mut S, dst: u32, value: Vec4);
 }
 
-/// When the grid has edge vectors, `b` and `c` take the lanewise min and max of the host-transformed vectors.
-/// `scratch` is where the original stages the copied vectors; the min and max seed from the first. Returns 1 when the grid has edges, else
-/// 0.
+/// When the grid has edge vectors, `b` and `c` take the lanewise min and max of the host-transformed vectors
+/// ([`grid_edge_bounds`]). Returns 1 when the grid has edges, else 0.
 pub fn sync_grid<S: CollisionStore>(
     host: &mut impl GridSyncHost<S>,
     store: &mut S,
@@ -26,21 +25,49 @@ pub fn sync_grid<S: CollisionStore>(
     c: u32,
     scratch: u32,
 ) -> u32 {
+    match grid_edge_bounds(host, store, grid, a, scratch) {
+        None => 0,
+        Some([lower, upper]) => {
+            host.copy_vec4(store, b, lower);
+            host.copy_vec4(store, c, upper);
+            1
+        }
+    }
+}
+
+/// The lanewise min and max of the grid's edge vectors carried by `a` (seeded from the first), `None` for a grid
+/// without edges. `scratch` is where the original stages the carried vectors.
+pub fn grid_edge_bounds<S: CollisionStore>(
+    host: &mut impl GridSyncHost<S>,
+    store: &mut S,
+    grid: u32,
+    a: u32,
+    scratch: u32,
+) -> Option<[Vec4; 2]> {
     let count = u32::from(store.grid_edge_count(grid));
     if count == 0 {
-        return 0;
+        return None;
     }
     let worker = store.frame_root();
     let vectors = host.copy_transform(store, a, store.grid_edge(grid, 0), worker, scratch, count);
-    host.copy_vec4(store, b, vectors[0]);
-    host.copy_vec4(store, c, vectors[0]);
-    for &vector in &vectors[1..] {
-        let lower = store.vec4(b).min_lanes(vector);
-        store.store_vec4(b, lower);
-        let upper = store.vec4(c).max_lanes(vector);
-        store.store_vec4(c, upper);
+    Some(vectors[1..].iter().fold([vectors[0]; 2], |[lower, upper], &v| [lower.min_lanes(v), upper.max_lanes(v)]))
+}
+
+/// `CBody::ClearGrid` (0x4e11a0) on values: the body's grid's edge bounds carried by `source` (`SyncGrid`'s, staged at
+/// the scratch `scratch` gives for the grid's edge count), `None` without a grid or edges.
+pub fn clear_grid<S: CollisionStore>(
+    host: &mut impl GridSyncHost<S>,
+    store: &mut S,
+    body: u32,
+    source: u32,
+    scratch: impl FnOnce(u32) -> u32,
+) -> Option<[Vec4; 2]> {
+    let grid = store.body_grid(body);
+    if grid == 0 {
+        return None;
     }
-    1
+    let scratch = scratch(u32::from(store.grid_edge_count(grid)));
+    grid_edge_bounds(host, store, grid, source, scratch)
 }
 
 /// Whether the body has a grid.
@@ -52,23 +79,6 @@ pub fn body_has_grid<S: CollisionStore>(store: &S, body: u32) -> bool {
 pub fn body_grid_active<S: CollisionStore>(store: &S, body: u32) -> bool {
     let grid = store.body_grid(body);
     body_host::grid_active((grid != 0).then(|| store.grid_active(grid)))
-}
-
-/// Synchronizes the bounds only when a grid is attached (`u32::MAX` otherwise).
-pub fn clear_grid<S: CollisionStore>(
-    host: &mut impl ClearGridHost,
-    store: &S,
-    body: u32,
-    source: u32,
-    lower: u32,
-    upper: u32,
-) -> u32 {
-    let grid = store.body_grid(body);
-    if grid == 0 {
-        u32::MAX
-    } else {
-        host.sync_grid(grid, source, lower, upper)
-    }
 }
 
 /// Fetches both corners (host, placed in the scratch at `scratch`), then tests them against the body's bounds. Returns

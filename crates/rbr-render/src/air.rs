@@ -1,5 +1,6 @@
-//! The air's constants for our lighting ([`air`], [`sun_strength`], [`MIST_SKY`]): the base scattering the froxel
-//! volume ([`crate::volumetrics`]) floors its density at and how strongly the sun lights it.
+//! The air's constants for our lighting ([`sun_strength`], [`MIST_SKY`]): how strongly the sun lights the froxel
+//! volume ([`crate::volumetrics`]) and the mist's share of the sky's light. The volume's clear air is the aerial
+//! table's own ([`crate::skylight::air_extinction`]); there is no floor of ours.
 
 use crate::atmosphere::Atmosphere;
 
@@ -8,31 +9,6 @@ use crate::atmosphere::Atmosphere;
 pub(crate) const MIST_SKY: [f32; 2] = [0.55, 1.0];
 /// The sun's true elevation, degrees, over which the march fades in after sunrise.
 const RISEN: [f32; 2] = [0.0, 4.0];
-
-/// The air's scattering outside `UseFog`, as a share of the fog's for the section's range (ours: a
-/// faint haze).
-const CLEAR_AIR: f32 = 0.2;
-/// The same under `UseFog` in a rain section, whose fog stands for the rain's spray and mist (ours: drops are
-/// millimetres and scatter far less than fog's, heavy rain still seeing about 2 km).
-const RAIN_AIR: f32 = 0.1;
-
-/// The air's scattering per metre (ours): under `UseFog` one over the fog's range, [`RAIN_AIR`] of that in a rain
-/// section, else [`CLEAR_AIR`] of it. Our fog off clears the section's fog here too, never above the section's own
-/// air, as it does the mist (`height_fog::mist`). The volume's density floor.
-pub(crate) fn air(atmosphere: &Atmosphere) -> f32 {
-    let fog = 1.0 / (atmosphere.fog_end - atmosphere.fog_start).max(10.0);
-    let rain = atmosphere.section.as_deref().is_some_and(|s| s.contains("rain") && !s.contains("norain"));
-    let section = match (atmosphere.use_fog, rain) {
-        (false, _) => CLEAR_AIR * fog,
-        (true, true) => RAIN_AIR * fog,
-        (true, false) => fog,
-    };
-    if atmosphere.fog == Some(crate::atmosphere::Fog::Off) {
-        section.min(CLEAR_AIR * fog)
-    } else {
-        section
-    }
-}
 
 /// How strongly the sun marches (0 to 1): by day under a sky that is not overcast ([`Atmosphere::overcast`]), fading in
 /// over [`RISEN`] past sunrise. `None` at night, under an overcast sky, or with the sun still down: the lamps' beams
@@ -60,33 +36,5 @@ mod tests {
         assert!(sun_strength(&Atmosphere { night: true, ..day.clone() }).is_none());
         let overcast = Atmosphere { section: Some("45O_N_lightrain_heavycloud".into()), ..day };
         assert!(sun_strength(&overcast).is_none());
-    }
-
-    #[test]
-    fn rain_scatters_the_lamps_less_than_fog_of_its_range() {
-        let section = |name: &str| Atmosphere {
-            section: Some(name.into()),
-            use_fog: true,
-            fog_start: -100.0,
-            fog_end: 300.0,
-            ..Default::default()
-        };
-        assert_eq!(air(&section("45O_N_lightfog_heavycloud")), 1.0 / 400.0);
-        assert_eq!(air(&section("45O_N_heavyrain_heavycloud")), RAIN_AIR / 400.0);
-        assert_eq!(air(&section("45O_N_norain_lightcloud")), 1.0 / 400.0);
-        assert_eq!(air(&Atmosphere { use_fog: false, ..section("45O_N_heavyrain_heavycloud") }), CLEAR_AIR / 400.0);
-    }
-
-    #[test]
-    fn our_fog_off_clears_the_section_s_fog() {
-        let fogged = Atmosphere {
-            section: Some("126O_E_lightfog_heavycloud".into()),
-            use_fog: true,
-            fog_start: -100.0,
-            fog_end: 300.0,
-            ..Default::default()
-        };
-        assert_eq!(air(&Atmosphere { fog: Some(crate::atmosphere::Fog::Off), ..fogged.clone() }), CLEAR_AIR / 400.0);
-        assert_eq!(air(&fogged), 1.0 / 400.0);
     }
 }

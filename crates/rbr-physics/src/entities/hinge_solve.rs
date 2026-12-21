@@ -59,13 +59,6 @@ pub struct SolveTerms {
     pub frame_angular_acceleration: f32,
 }
 
-/// The scratch the contact load writes: its force and torque vectors (16 bytes each), as handles.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ContactHandles {
-    pub force: u32,
-    pub torque: u32,
-}
-
 /// The calls and reads of the solve: the link flag, the owner, the reads before and after the pivot update, and the
 /// sub-calls.
 pub trait SolveCalls {
@@ -85,11 +78,11 @@ pub trait SolveCalls {
     fn limit_torque_sum(&mut self, body: u32) -> f32;
     /// The contact load on the body (the solid body's contact query, with the constant 3.0): `Some((force, torque))` when
     /// it reports a hit.
-    fn contact_load(&mut self, body: u32, handles: &ContactHandles) -> Option<([f32; 3], [f32; 3])>;
+    fn contact_load(&mut self, body: u32) -> Option<([f32; 3], [f32; 3])>;
 }
 
 /// Solves the hinge: the outcome; the solved value is the angular acceleration the caller stores.
-pub fn hinge_solve<C: SolveCalls>(calls: &mut C, body: u32, handles: &ContactHandles) -> Outcome {
+pub fn hinge_solve<C: SolveCalls>(calls: &mut C, body: u32) -> Outcome {
     if calls.linked(body) {
         return Outcome::Linked;
     }
@@ -155,7 +148,7 @@ pub fn hinge_solve<C: SolveCalls>(calls: &mut C, body: u32, handles: &ContactHan
         net += torque;
     }
 
-    if let Some((force, contact_torque)) = calls.contact_load(body, handles) {
+    if let Some((force, contact_torque)) = calls.contact_load(body) {
         let lever = t.hinge_point_bf.map(|v| -v);
         let moment = cross(lever, force);
         let w = t.hinge_axis_bf;

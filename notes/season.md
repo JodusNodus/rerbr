@@ -100,6 +100,11 @@ the layer only reads drivelines and hands the launcher times, standings and save
   off: config with the team and the two rules,
   pace, itinerary with each stage's family and track, the roster's teams and costs, each entrant's driver/car state and false
   starts, results, AI penalties, bulletins), backslash-escaped, no serde.
+  Physics line: `Event::physics` (`PhysicsId::line`) is the line the season's stages are driven on, saved as an `L|physical@0.1.0`
+  line before the turn; NGP's writes none and a save without one reads as NGP's, so the older saves and NGP's stay as they
+  were. The launcher stamps a new season with `PhysicsProfile::season_physics` and continues or drives it on that line only
+  (the physical car's seasons run live on the physical car, `physical-car.md` "Championship"; the pace model is
+  physics-independent).
 
 ## Calibration
 

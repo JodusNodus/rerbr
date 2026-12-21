@@ -246,15 +246,16 @@ impl std::hash::Hash for Layers {
     }
 }
 
-/// A BTB road's dry sheen.
+/// A BTB road's dry sheen: its roughness and the share of the way from the diffuse to it.
 #[derive(Debug, Clone, Copy)]
 pub struct Sheen {
     pub roughness: f32,
+    pub strength: f32,
 }
 
 impl PartialEq for Sheen {
     fn eq(&self, other: &Sheen) -> bool {
-        self.roughness.to_bits() == other.roughness.to_bits()
+        [self.roughness, self.strength].map(f32::to_bits) == [other.roughness, other.strength].map(f32::to_bits)
     }
 }
 
@@ -262,7 +263,7 @@ impl Eq for Sheen {}
 
 impl std::hash::Hash for Sheen {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        self.roughness.to_bits().hash(state);
+        [self.roughness, self.strength].map(f32::to_bits).hash(state);
     }
 }
 

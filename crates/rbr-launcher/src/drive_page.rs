@@ -61,16 +61,19 @@ impl Look {
 }
 
 /// The Custom weather's looks, the third (Fair, [`Form::apply_look`]) the one Custom starts on.
-const LOOKS: [Look; 8] = [
-    look(["Sunny"; 2], Clouds::Clear, Rain::None, Fog::Off, 0),
-    look(["Mackerel sky"; 2], Clouds::Dimpled, Rain::None, Fog::Off, 0),
-    look(["Fair"; 2], Clouds::Partly, Rain::None, Fog::Off, 0),
-    look(["Cloudy"; 2], Clouds::Broken, Rain::None, Fog::Off, 0),
-    look(["Overcast"; 2], Clouds::Heavy, Rain::None, Fog::Off, 0),
-    look(["Drizzle", "Flurries"], Clouds::Heavy, Rain::Light, Fog::Light, 1),
-    look(["Rain", "Snow"], Clouds::Heavy, Rain::Heavy, Fog::Off, 2),
-    look(["Foggy"; 2], Clouds::Broken, Rain::None, Fog::Heavy, 1),
-];
+fn looks(snowy: bool) -> [Look; 8] {
+    let light_fog = if snowy { Fog::Light } else { Fog::Off };
+    [
+        look(["Sunny"; 2], Clouds::Clear, Rain::None, Fog::Off, 0),
+        look(["Mackerel sky"; 2], Clouds::Dimpled, Rain::None, Fog::Off, 0),
+        look(["Fair"; 2], Clouds::Partly, Rain::None, Fog::Off, 0),
+        look(["Cloudy"; 2], Clouds::Broken, Rain::None, Fog::Off, 0),
+        look(["Overcast"; 2], Clouds::Heavy, Rain::None, Fog::Off, 0),
+        look(["Drizzle", "Flurries"], Clouds::Heavy, Rain::Light, light_fog, 1),
+        look(["Rain", "Snow"], Clouds::Heavy, Rain::Heavy, Fog::Off, 2),
+        look(["Foggy"; 2], Clouds::Broken, Rain::None, Fog::Heavy, 1),
+    ]
+}
 
 impl Form {
     /// Sets the Custom weather to `look` (the Stage weather's choice is kept for going back to it).
@@ -84,8 +87,10 @@ impl Form {
     /// The Custom look the clouds, rain, fog and wetness make, `None` for an own mix.
     fn look(&self) -> Option<&'static str> {
         let now = (self.clouds, self.precipitation, self.fog, self.wetness);
-        let look = LOOKS.iter().find(|l| now == (Some(l.clouds), Some(l.rain), Some(l.fog), Some(l.wetness)));
-        look.map(|l| l.name(self.snowy()))
+        let snowy = self.snowy();
+        let look =
+            looks(snowy).into_iter().find(|l| now == (Some(l.clouds), Some(l.rain), Some(l.fog), Some(l.wetness)));
+        look.map(|l| l.name(snowy))
     }
 
     /// Whether what falls is snow: a snow stage's (the viewer's emitter, `Rain::chosen`).
@@ -95,7 +100,7 @@ impl Form {
 
     /// For the screenshots: the Custom weather on the Rain look at the default time of day, and with `adjust` its controls open on an own mix.
     pub(crate) fn screenshot_custom_weather(&mut self, adjust: bool) {
-        self.apply_look(LOOKS[6]);
+        self.apply_look(looks(self.snowy())[6]);
         self.start_time = StartTime::default();
         self.weather_adjust = adjust;
         if adjust {
@@ -278,7 +283,9 @@ impl Form {
         match self.selection() {
             Ok((stage, weather)) => {
                 let mut parts = Vec::new();
-                if let Some(row) = self.stage_browser.row(self.map) {
+                if map.free_roam() {
+                    parts.push("Free roam".to_owned());
+                } else if let Some(row) = self.stage_browser.row(self.map) {
                     parts.extend(row.km.map(|km| format!("{km:.1} km")));
                     parts.push(stage_browser::SURFACES[row.surface as usize].to_owned());
                 }
@@ -327,19 +334,65 @@ impl Form {
         }
     }
 
+    /// The Circuit page restores the Rally map between frames, including while editing a setup.
+    pub(crate) fn setup_map(&self) -> Option<&catalog::Map> {
+        use crate::pages::Page;
+        if self.page == Page::Setup && self.setup_from == Page::Circuit {
+            self.circuit.map.and_then(|number| self.catalog.map(number))
+        } else {
+            self.catalog.maps.get(self.map)
+        }
+    }
+
+    /// Mixed stages have one declared surface. The player can take the gravel car onto a
+    /// tarmac stage without changing the map's materials, weather or championship setup.
+    pub(crate) fn car_surface(&self) -> u32 {
+        self.setup_map().map_or(0, |map| self.car_surface_for(map))
+    }
+
+    pub(crate) fn car_surface_for(&self, map: &catalog::Map) -> u32 {
+        use crate::pages::Page;
+        let page = if self.page == Page::Setup { self.setup_from } else { self.page };
+        if matches!(page, Page::Drive | Page::Circuit | Page::Cars)
+            && map.surface() == 1
+            && self.gravel_setup_maps.contains(&map.number)
+        {
+            0
+        } else {
+            map.surface()
+        }
+    }
+
+    fn car_surface_row(&mut self, rows: &mut Rows) {
+        let Some(map) = self.catalog.maps.get(self.map).filter(|m| m.surface() == 1) else { return };
+        let mut gravel = self.gravel_setup_maps.contains(&map.number);
+        let tip = "Shared by NGP and Physical on this stage. Changes the car’s brakes, suspension and Auto tyres. \
+                   Gravel is useful on mixed roads. A tyre picked by hand stays selected.";
+        let changed = labelled(rows, "Car spec", tip, |ui| {
+            kit::segmented(ui, "car surface", &mut gravel, &[(false, "Tarmac"), (true, "Gravel")]).changed()
+        });
+        if changed {
+            self.gravel_setup_maps.retain(|&id| id != map.number);
+            if gravel {
+                self.gravel_setup_maps.push(map.number);
+            }
+        }
+    }
+
     /// The gearbox and setup rows of the car.
     pub(crate) fn car_rows(&mut self, ui: &mut Ui) {
         if self.car().is_none() {
             return;
         }
-        self.select_setup();
         let mut edit = false;
         kit::panel(ui, |rows| {
             if self.bindings.shifter.advanced {
                 self.gearbox_row(rows);
             }
-            let tip = "Any saved setup of the car, the stage surface's first; the pick is kept for the car and the \
-                       surface. Edit… makes and changes them";
+            self.car_surface_row(rows);
+            self.select_setup();
+            let tip = "Remembered separately for each car, spec and physics model. Physical can import NGP setups. \
+                       Save a copy to keep your changes.";
             labelled(rows, "Setup", tip, |ui| {
                 let width = (ui.available_width() - 60.0).clamp(120.0, 230.0);
                 ui.allocate_ui_with_layout(egui::vec2(width, 26.0), Layout::left_to_right(Align::Center), |ui| {
@@ -377,7 +430,7 @@ impl Form {
             let map = &self.catalog.maps[self.map];
             match self.previews.stage_picture(ui, map, width, radius) {
                 Some((meta, problem)) => CardText {
-                    meta,
+                    meta: if map.free_roam() { "No timer or pace notes. Drive anywhere.".into() } else { meta },
                     notes: problem.map(|p| (format!("Cannot load: {p}"), ERROR)).into_iter().collect(),
                 },
                 None => CardText::default(),
@@ -386,12 +439,17 @@ impl Form {
         if open {
             self.stage_browser.open_on(self.map, &self.favourite_maps, None);
         }
-        if let Some(best) = self.best_line(ui.ctx()) {
-            kit::hint(ui, &best);
+        let free_roam = self.catalog.maps[self.map].free_roam();
+        if !free_roam {
+            if let Some(best) = self.best_line(ui.ctx()) {
+                kit::hint(ui, &best);
+            }
         }
-        kit::group_label(ui, "Race", None);
+        kit::group_label(ui, if free_roam { "Free roam" } else { "Race" }, None);
         kit::panel(ui, |rows| {
-            self.ghost_row(rows);
+            if !free_roam {
+                self.ghost_row(rows);
+            }
             self.damage_rows(rows);
         });
     }
@@ -465,7 +523,7 @@ impl Form {
         if custom != self.clouds.is_some() {
             // Custom's other choices stay for going back to it (the Stage weather does not read them).
             if custom {
-                self.apply_look(LOOKS[2]);
+                self.apply_look(looks(self.snowy())[2]);
             } else {
                 self.clouds = None;
             }
@@ -478,16 +536,16 @@ impl Form {
                  its baked light and road; the bad weather's on a damp or wet road"
             );
             let snowy = self.snowy();
-            let looks = self.look();
+            let selected = self.look();
             labelled(rows, "Sky", &tip, |ui| {
                 let mut picked = None;
                 ComboBox::from_id_salt("sky look")
                     .width(SKY_DROPDOWN)
-                    .selected_text(looks.unwrap_or("Own mix"))
+                    .selected_text(selected.unwrap_or("Own mix"))
                     .show_ui(ui, |ui| {
-                        for look in LOOKS {
+                        for look in looks(snowy) {
                             let name = look.name(snowy);
-                            if ui.selectable_label(looks == Some(name), name).clicked() {
+                            if ui.selectable_label(selected == Some(name), name).clicked() {
                                 picked = Some(look);
                             }
                         }
@@ -626,7 +684,7 @@ impl Form {
         let physics = self.drive_physics();
         let offered = |tyre: &TyreChoice| !matches!(tyre, TyreChoice::Fixed(kind) if physics.tyre_kind(*kind) != *kind);
         let tyres: Vec<TyreChoice> = TYRES.into_iter().filter(offered).collect();
-        labelled(rows, "Tyres", "Auto takes the game's tyre for the surface and the road's wetness", |ui| {
+        labelled(rows, "Tyres", "Auto follows the car spec and road wetness", |ui| {
             combo(ui, "tyre", DROPDOWN, &mut self.tyre, &tyres, |tyre| match tyre {
                 TyreChoice::Auto => default_tyre
                     .map_or_else(|| "Auto".to_owned(), |tyre| format!("Auto — {}", catalog::tyre_label(tyre))),
@@ -644,12 +702,19 @@ impl Form {
     /// The Car damage row, with what calling for help costs.
     pub(crate) fn damage_rows(&mut self, rows: &mut Rows) {
         let penalty = self.options.assist_settings().penalty();
-        let tip = format!("Off, Safe, Reduced or Realistic. Calling for help costs {penalty} s at this level");
+        let timed = !self.catalog.maps.get(self.map).is_some_and(catalog::Map::free_roam);
+        let tip = if timed {
+            format!("Off, Safe, Reduced or Realistic. Calling for help costs {penalty} s at this level")
+        } else {
+            "Off, Safe, Reduced or Realistic".to_owned()
+        };
         labelled(rows, "Car damage", &tip, |ui| {
             combo(ui, "damage", DROPDOWN, &mut self.options.damage, &DamageLevel::ALL, DamageLevel::label)
                 .on_hover_text(&tip);
         });
-        rows.hint(&format!("Calling for help costs {penalty} s at this level"));
+        if timed {
+            rows.hint(&format!("Calling for help costs {penalty} s at this level"));
+        }
     }
 
     /// Makes car `index` of the catalog the car, and the most recent pick.
@@ -750,9 +815,15 @@ impl Form {
             };
             let (good, bad) = (weather(Preset::Good), weather(Preset::Bad));
             let weathers = if good == bad { good } else { format!("good {good} · bad {bad}") };
-            let ghost =
-                if ghosts::ghost_files(&records, row.number).is_empty() { "none yet" } else { "kept from your drives" };
-            let mut facts = vec![("Weather", weathers), ("Ghost", ghost.to_owned())];
+            let mut facts = vec![("Weather", weathers)];
+            if !catalog.maps[row.index].free_roam() {
+                let ghost = if ghosts::ghost_files(&records, row.number).is_empty() {
+                    "none yet"
+                } else {
+                    "kept from your drives"
+                };
+                facts.push(("Ghost", ghost.to_owned()));
+            }
             facts.extend(catalog.also_in_fact(row.number));
             facts
         };
@@ -886,4 +957,16 @@ impl Form {
 fn sentence(word: &str) -> String {
     let mut chars = word.chars();
     chars.next().map_or_else(String::new, |first| first.to_uppercase().chain(chars).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn drizzle_has_clear_air_and_damp_grip() {
+        let drizzle = looks(false)[5];
+        assert_eq!((drizzle.rain, drizzle.fog, drizzle.wetness), (Rain::Light, Fog::Off, 1));
+        assert_eq!(looks(true)[5].fog, Fog::Light);
+    }
 }

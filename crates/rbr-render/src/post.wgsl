@@ -35,6 +35,7 @@ struct Meter {
     // `x`: the EV100 the scene is taken as metered at (`post::Post::fixed_ev`, for comparisons); 0 metered; `y` in the
     // in-car view the depth (reversed) nearer than which a pixel is the car's (`post::CAR_REACH`); `z` the overcast
     // day's exposure offset, stops (`post::cloud_stops`), which holds where the sunny one (`to_sun.w`) is less.
+    // `w` is the daylight share.
     fixed: vec4<f32>,
     // What tells the share of the view the sun lights (`post::Sunlit`): the view's inverse, the clouds' shadow map's
     // parameters (`volume_shadow`; zero without the map), the way to the sun and, in `w`, the sunny day's exposure
@@ -84,8 +85,7 @@ const LEVELS: f32 = 6.0;
 // 2026-11-20: as a camera's matrix metering, the ground is exposed, not the sky; counted in full, a third of the frame
 // in broken cloud put Joux Verte's ground at 17 of 255 against the CSP shot's 68, and the exposure swung with the view's
 // pitch). The ground's points also count how much of them the clouds leave sunlit (`SUNLIT`, `cs_meter`).
-// In the in-car view the outside's points (beyond `Meter::cabin_depth`) count `IN_CAR_WEIGHT.x` and the cabin's `.y`
-// (a fifth: the outside exposed nearly as seen from outside the car, the cabin's dark still holding it back a little),
+// In the in-car view an outside point (beyond `Meter::cabin_depth`) weighs 5 cabin points at night and 11 by day,
 // and the frame takes the one exposure (user's call, 2026-11-25: with the cabin's bounce baked per vertex,
 // `car::cabin_bounce`, the cabin reads at the outside's exposure; from 2026-10-31 the cabin was metered apart and lifted
 // up to 2.5 stops over the outside's, which flattened its contrast with the outside).
@@ -100,6 +100,7 @@ const PERCENTILES: vec2<f32> = vec2<f32>(0.1, 0.9);
 const WEIGHT: u32 = 2u;
 // The sky's points' weight against the ground's, in quarters.
 const SKY_WEIGHT: u32 = 1u;
+// Exterior samples count more by day so the dashboard has less influence on the road.
 const IN_CAR_WEIGHT: vec2<u32> = vec2<u32>(5u, 1u);
 // The exposure, as Unreal's and BeamNG's auto exposure: the metered light, back in luminance (over the pre-exposure),
 // as EV100 (ISO 100, the calibration constant `CALIBRATION`), held within `EV100_RANGE`, is exposed to `KEY`, middle
@@ -211,6 +212,58 @@ const VIBRANCE: f32 = 0.25;
 const VIBRANCE_MAX: f32 = 0.35;
 const DESATURATE: f32 = 0.2;
 
+// Hue held in the shoulder (ours, 2026-12-18, the user's pick 2026-12-19; after Gran Turismo 7's operator, SIGGRAPH 2025, which the
+// renderer drew from 2026-11-05 to 2026-11-21, MIT, `notes/references/gt7-tone-mapping`). The curve maps each channel,
+// so a colour whose strongest channel is in the shoulder loses that channel's share against the others: red turns
+// orange, cyan blue, the pale sky's blue clips. From `HUE_BLEND.x` to `.y` knees of the curve (its shoulder's start) in
+// the strongest input channel, the colour moves to the one with the curve's intensity (the mapped colour's ICtCp I,
+// raised to the peak's as the chroma fades) and the input's own hue and chroma (ICtCp Ct and Cp, faded out as the
+// input's intensity goes from `HUE_FADE.x` to `.y` of the peak's), held within the display's range by taking the
+// chroma off, not a channel. Below the shoulder it is the per-channel curve as before. `TONE_HUE` off draws it that way
+// everywhere (`viewer --tone channel`).
+override TONE_HUE: bool = true;
+const HUE_BLEND: vec2<f32> = vec2<f32>(1.0, 2.0);
+const HUE_FADE: vec2<f32> = vec2<f32>(4.0, 32.0);
+// An SDR display's white is GT7's 250 cd/m2 paper white, `GT7_PEAK` of its frame buffer units (1 for `GT7_UNIT`
+// cd/m2): the intensities below are in those units.
+const GT7_PEAK: f32 = 2.5;
+const GT7_UNIT: f32 = 100.0;
+// SMPTE ST 2084 (PQ): m1, m2; c1, c2, c3.
+const PQ_M: vec2<f32> = vec2<f32>(0.1593017578125, 78.84375);
+const PQ_C: vec3<f32> = vec3<f32>(0.8359375, 18.8515625, 18.6875);
+// The matrices below are written by rows, as published, and applied as `v * m`. Rec.709 to Rec.2020 and back
+// (ITU-R BT.2087, from the primaries); Rec.2020 to LMS, PQ-coded LMS to ICtCp, and back (ITU-T T.302; the sample's).
+const REC709_TO_2020: mat3x3<f32> = mat3x3<f32>(
+    vec3<f32>(0.6274039, 0.3292830, 0.0433131),
+    vec3<f32>(0.0690973, 0.9195404, 0.0113623),
+    vec3<f32>(0.0163914, 0.0880133, 0.8955953),
+);
+const REC2020_TO_709: mat3x3<f32> = mat3x3<f32>(
+    vec3<f32>(1.6604910, -0.5876411, -0.0728499),
+    vec3<f32>(-0.1245505, 1.1328999, -0.0083494),
+    vec3<f32>(-0.0181508, -0.1005789, 1.1187297),
+);
+const TO_LMS: mat3x3<f32> = mat3x3<f32>(
+    vec3<f32>(0.412109375, 0.52392578125, 0.06396484375),
+    vec3<f32>(0.166748046875, 0.720458984375, 0.11279296875),
+    vec3<f32>(0.024169921875, 0.075439453125, 0.900390625),
+);
+const TO_ICTCP: mat3x3<f32> = mat3x3<f32>(
+    vec3<f32>(0.5, 0.5, 0.0),
+    vec3<f32>(1.61376953125, -3.323486328125, 1.709716796875),
+    vec3<f32>(4.378173828125, -4.24560546875, -0.132568359375),
+);
+const FROM_ICTCP: mat3x3<f32> = mat3x3<f32>(
+    vec3<f32>(1.0, 0.00860904, 0.11103),
+    vec3<f32>(1.0, -0.00860904, -0.11103),
+    vec3<f32>(1.0, 0.560031, -0.320627),
+);
+const FROM_LMS: mat3x3<f32> = mat3x3<f32>(
+    vec3<f32>(3.43661, -2.50645, 0.0698454),
+    vec3<f32>(-0.79133, 1.9836, -0.192271),
+    vec3<f32>(-0.0259499, -0.0989137, 1.12486),
+);
+
 // The curve's contrast and black (Uchimura's `a` and `c`): the linear part's slope about `TONE_M`, and the toe's power
 // below it. At 1 and 1 (the filter's) the toe and the linear part are both `x`. Against the filter's (2026-12-15:
 // 0.3904755, 1, 1 and `TONE_L` 0.3), the light half a stop up, the toe holding the blacks and the shoulder from 0.22
@@ -253,15 +306,75 @@ fn srgb(shown: vec3<f32>) -> vec3<f32> {
     return select(1.055 * pow(shown, vec3<f32>(1.0 / 2.4)) - 0.055, 12.92 * shown, shown <= vec3<f32>(0.0031308));
 }
 
-// Display values for the exposed linear Rec.709 light: the mapped light over the paper white, sRGB-coded.
-fn tone_curve(linear: vec3<f32>, d: Display) -> vec3<f32> {
-    let rgb = uchimura(max(linear * TONE_SCALE, vec3<f32>(0.0)), d.headroom);
+// Light in the exposure's units (1 the SDR white) to PQ code values.
+fn pq(v: vec3<f32>) -> vec3<f32> {
+    let y = pow(max(v, vec3<f32>(0.0)) * (GT7_UNIT / 10000.0), vec3<f32>(PQ_M.x));
+    return pow((PQ_C.x + PQ_C.y * y) / (1.0 + PQ_C.z * y), vec3<f32>(PQ_M.y));
+}
+
+// PQ code values to light.
+fn pq_light(n: vec3<f32>) -> vec3<f32> {
+    let p = pow(clamp(n, vec3<f32>(0.0), vec3<f32>(1.0)), vec3<f32>(1.0 / PQ_M.y));
+    let l = pow(max(p - PQ_C.x, vec3<f32>(0.0)) / (PQ_C.y - PQ_C.z * p), vec3<f32>(1.0 / PQ_M.x));
+    return l * (10000.0 / GT7_UNIT);
+}
+
+// ICtCp of linear Rec.709 light in the exposure's units, and back.
+fn ictcp(rgb: vec3<f32>) -> vec3<f32> {
+    return pq(rgb * REC709_TO_2020 * TO_LMS * GT7_PEAK) * TO_ICTCP;
+}
+
+fn from_ictcp(i: vec3<f32>) -> vec3<f32> {
+    return max(pq_light(i * FROM_ICTCP) * FROM_LMS * REC2020_TO_709 / GT7_PEAK, vec3<f32>(0.0));
+}
+
+// `c` brought within 0 to `peak` by taking chroma off, not a channel: its distance from black cut by the most that fits,
+// so its hue and chromaticity hold and the light is what gives.
+fn in_gamut(c: vec3<f32>, peak: f32) -> vec3<f32> {
+    return c * min(1.0, peak / max(c.r, max(c.g, c.b)));
+}
+
+// The colour of light `x` that keeps its hue, `mapped` the curve's per-channel colour for it.
+fn hue_held(x: vec3<f32>, mapped: vec3<f32>, d: Display) -> vec3<f32> {
+    let wanted = ictcp(x);
+    let chroma = 1.0 - smoothstep(HUE_FADE.x, HUE_FADE.y, max(x.r, max(x.g, x.b)) / d.headroom);
+    // As the chroma fades the colour goes to the grey the curve gives its luminance: a lamp's red to white.
+    let grey = ictcp(uchimura(vec3<f32>(luminance(x)), d.headroom)).x;
+    let own = ictcp(mapped).x;
+    let intensity = grey + (own - grey) * chroma;
+    return in_gamut(from_ictcp(vec3<f32>(intensity, wanted.yz * chroma)), max(mapped.r, max(mapped.g, mapped.b)));
+}
+
+// The mapped light `rgb` as shown: the vibrance, the sRGB coding, the saturation about the luma, within the display.
+fn finish(rgb: vec3<f32>, saturation: f32, d: Display) -> vec3<f32> {
     let grey = (rgb.r + rgb.g + rgb.b) / 3.0;
     let high = max(rgb.r, max(rgb.g, rgb.b));
-    let saturation = (high - min(rgb.r, min(rgb.g, rgb.b))) / max(high, 1e-4);
-    let gain = mix(VIBRANCE * (1.0 - saturation), DESATURATE * (VIBRANCE_MAX - saturation),
-        smoothstep(-0.1, 0.1, saturation - VIBRANCE_MAX));
-    return srgb(clamp(mix(vec3<f32>(grey), rgb, 1.0 + gain), vec3<f32>(0.0), vec3<f32>(d.headroom)));
+    let own = (high - min(rgb.r, min(rgb.g, rgb.b))) / max(high, 1e-4);
+    let gain = mix(VIBRANCE * (1.0 - own), DESATURATE * (VIBRANCE_MAX - own), smoothstep(-0.1, 0.1, own - VIBRANCE_MAX));
+    let c = srgb(clamp(mix(vec3<f32>(grey), rgb, 1.0 + gain), vec3<f32>(0.0), vec3<f32>(d.headroom)));
+    let luma = dot(c, vec3<f32>(0.299, 0.587, 0.114));
+    return clamp(mix(vec3<f32>(luma), c, saturation), vec3<f32>(0.0), vec3<f32>(d.top));
+}
+
+// Display values for the exposed linear Rec.709 light: the mapped light over the paper white, sRGB-coded, and the
+// saturation about its luma (`finish`). The hue-held colour's strongest channel is held to the per-channel curve's as
+// shown (the saturation lifts it past it, and a pale sky's blue clipped sooner), by taking its chroma off.
+fn tone_curve(linear: vec3<f32>, saturation: f32, d: Display) -> vec3<f32> {
+    let x = max(linear * TONE_SCALE, vec3<f32>(0.0));
+    let rgb = uchimura(x, d.headroom);
+    var shown = finish(rgb, saturation, d);
+    if (TONE_HUE) {
+        let knee = TONE_M + (d.headroom - TONE_M) * TONE_L / TONE_A;
+        let held = smoothstep(HUE_BLEND.x, HUE_BLEND.y, max(x.r, max(x.g, x.b)) / knee);
+        if (held > 0.0) {
+            let kept = finish(mix(rgb, hue_held(x, rgb, d), held), saturation, d);
+            let luma = dot(kept, vec3<f32>(0.299, 0.587, 0.114));
+            let over = max(kept.r, max(kept.g, kept.b)) - luma;
+            let room = max(shown.r, max(shown.g, shown.b)) - luma;
+            shown = luma + (kept - luma) * select(1.0, clamp(room / over, 0.0, 1.0), over > room);
+        }
+    }
+    return shown;
 }
 
 struct Out {
@@ -344,10 +457,13 @@ fn glare_tap(uv: vec2<f32>, offset: vec2<f32>, first: bool) -> vec4<f32> {
 
 // The glare chain's first level: in `rgb` the exposed light weighted by the level's glare (`glare_weight`; exposed, so
 // the dim nights' weighted light stays in the half floats' range), in `a` the frame's luminance, which the local
-// exposure reads.
+// exposure reads. A 4 x 4 box of the frame's texels in 4 bilinear taps, not `glare_filter`'s 13 (2026-12-17: the
+// chain 0.27 to 0.17 ms at 1080p, 0.88 to 0.53 on a slow GPU; only a small bright light's glow at night is a little
+// tighter, 580 night frames 0.01% of pixels over 5% apart).
 @fragment
 fn fs_glare_first(v: Out) -> @location(0) vec4<f32> {
-    let sum = glare_filter(v.uv, true);
+    let sum = (glare_tap(v.uv, vec2<f32>(-1.0, -1.0), true) + glare_tap(v.uv, vec2<f32>(1.0, -1.0), true)
+        + glare_tap(v.uv, vec2<f32>(-1.0, 1.0), true) + glare_tap(v.uv, vec2<f32>(1.0, 1.0), true)) * 0.25;
     let height = f32(textureDimensions(source).y / 2u);
     return vec4<f32>(sum.rgb * glare_weight(height, aperture()), sum.a);
 }
@@ -399,7 +515,8 @@ fn cs_histogram(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_inv
         let in_car = meter.cabin_depth > 0.0;
         let cabin = in_car && depth > meter.cabin_depth;
         let sky = depth <= 0.0;
-        let weight = select(WEIGHT, select(IN_CAR_WEIGHT.x, IN_CAR_WEIGHT.y, cabin), in_car) * select(4u, SKY_WEIGHT, sky);
+        let exterior = IN_CAR_WEIGHT.x + u32(round(6.0 * meter.fixed.w));
+        let weight = select(WEIGHT, select(exterior, IN_CAR_WEIGHT.y, cabin), in_car) * select(4u, SKY_WEIGHT, sky);
         atomicAdd(&histogram[bin], weight);
         if (!sky && !cabin && meter.to_sun.y > 0.05) {
             let clip = meter.inverse * vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, depth, 1.0);
@@ -489,7 +606,10 @@ fn cs_meter(@builtin(local_invocation_index) index: u32) {
         meter_exposure.adapting = held;
     } else {
         let speed = select(ADAPT_SPEED.y, ADAPT_SPEED.x, aim < last);
-        let eased = 1.0 - exp(-meter.step * speed);
+        // Filter small changes from passing branches. Keep the full rate beyond a fifth of a stop.
+        let gap = abs(log2(aim / last));
+        let rate = speed * mix(0.30, 1.0, smoothstep(0.025, 0.20, gap));
+        let eased = 1.0 - exp(-meter.step * rate);
         meter_exposure.value = exp2(mix(log2(last), log2(aim), eased));
         meter_exposure.adapting = exp2(mix(log2(meter_exposure.adapting), log2(held), eased));
     }
@@ -550,11 +670,9 @@ fn volume_half(s: f32, own: bool) -> f32 {
     return 0.5 * (c + select(0.0, 1.0, own));
 }
 
-// The march's result: the air's in-scattering in the analytic fog's display units, the dust's and the lamps'
-// linear in-scattering, and the transmittance.
+// The march's result: the in-scattered light (linear: the air's, the dust's and the lamps') and the transmittance.
 struct Fog {
-    air: vec3<f32>,
-    own: vec3<f32>,
+    light: vec3<f32>,
     transmittance: f32,
 }
 
@@ -583,7 +701,7 @@ fn volume_march(uv: vec2<f32>) -> Fog {
     // ramps in world distance, so the march skips the near metres outright, where its haze is invisible anyway.
     let dist = select(min(volume_depth(uv, depth), VOLUME_FAR), VOLUME_FAR, sky);
     if (dist < CABIN_MARGIN) {
-        return Fog(vec3<f32>(0.0), vec3<f32>(0.0), 1.0);
+        return Fog(vec3<f32>(0.0), 1.0);
     }
     var air = vec3<f32>(0.0);
     var own = vec3<f32>(0.0);
@@ -609,23 +727,20 @@ fn volume_march(uv: vec2<f32>) -> Fog {
     // behind it, so the march neither fogs it nor dims it by the air beyond.
     let glass = clamp(textureSampleLevel(source, linear_sampler, uv, 0.0).a, 0.0, 1.0);
     if (sky) {
-        return Fog(vec3<f32>(0.0), own * (1.0 - glass), 1.0);
+        return Fog(own * (1.0 - glass), 1.0);
     }
-    return Fog(air * (1.0 - glass), own * (1.0 - glass), mix(transmittance, 1.0, glass));
+    return Fog((air + own) * (1.0 - glass), mix(transmittance, 1.0, glass));
 }
 
 // The fogged scene (`volumetrics`, ours): the volume marched into the frame before the metering, the glare and the
-// composite read it, exactly as the analytic fog's frame without it. The air mixes over the scene's display colour
-// (the stage's colours are display colours graded to linear, `graded` in `shader.wgsl`), as `fogged` mixes the
-// height fog there: adding it to the linear scene instead fogged dark ground about twice as much (the tone curve is
-// convex). The dust and the lamps add their linear light over it, as the beams' pass adds its. Cabin and sky pixels
-// march to no fog, as there.
+// composite read it, exactly as the analytic fog's frame without it: the scene's linear light times the volume's
+// transmittance, plus its in-scatter (the air's, the dust's and the lamps'), as `fogged` takes the haze and the mist.
+// Cabin and sky pixels march to no fog, as there.
 @fragment
 fn fs_pre_fog(v: Out) -> @location(0) vec4<f32> {
     let scene = max(textureSampleLevel(source, linear_sampler, v.uv, 0.0).rgb, vec3<f32>(0.0));
     let fog = volume_march(v.uv);
-    let shown = pow(scene, vec3<f32>(1.0 / 2.2)) * fog.transmittance + fog.air;
-    return vec4<f32>(pow(shown, vec3<f32>(2.2)) + fog.own, 1.0);
+    return vec4<f32>(scene * fog.transmittance + fog.light, 1.0);
 }
 
 fn tone_map(c: vec3<f32>) -> vec3<f32> {
@@ -695,9 +810,7 @@ fn fs_composite(v: Out) -> @location(0) vec4<f32> {
     let give = mix(LOCAL_GIVE, LOCAL_NIGHT_GIVE, night);
     let linear = max(lit * exposure.value * exp2(-give * max(broad - begin, 0.0)), vec3<f32>(0.0));
     let d = display();
-    let c = tone_curve(linear, d);
-    let grey = dot(c, vec3<f32>(0.299, 0.587, 0.114));
-    let shown = clamp(mix(vec3<f32>(grey), c, meter.grade.y), vec3<f32>(0.0), vec3<f32>(d.top));
+    let shown = tone_curve(linear, meter.grade.y, d);
     if (GRADE) {
         return vec4<f32>(quantised(graded(shown), v.clip.xy), 1.0);
     }

@@ -8,6 +8,7 @@ use crate::physics_core::layout::construct::{
 };
 use crate::physics_core::layout::material::MaterialImage;
 pub(super) use crate::physics_core::layout::PHYSICS_GLOBAL as PHYSICS_GLOBAL_AT;
+use crate::store::records::Words;
 
 /// Writes the words of a state image at `at` (the `StateImage` object). Only the fields the constructor sets are written.
 pub fn store_state(mem: &mut Mem, at: u32, s: &StateImage) {
@@ -32,13 +33,13 @@ pub fn store_state(mem: &mut Mem, at: u32, s: &StateImage) {
     mem.set_u32(at + 0x4b0, s.extra);
 }
 
-fn store_header(mem: &mut Mem, at: u32, h: &TweakHeader) {
+fn store_header<W: Words + ?Sized>(mem: &mut W, at: u32, h: &TweakHeader) {
     mem.set_u32(at, h.vtable);
     mem.set_u32(at + 4, h.name);
     mem.set_u32(at + 8, h.dirty);
 }
 
-fn store_unsigned(mem: &mut Mem, at: u32, u: &TweakUnsigned) {
+fn store_unsigned<W: Words + ?Sized>(mem: &mut W, at: u32, u: &TweakUnsigned) {
     store_header(mem, at, &u.header);
     mem.set_u32(at + 0x0c, u.value);
 }
@@ -106,7 +107,7 @@ pub fn set_physics_hook(mem: &mut Mem, at: u32, hooked: u32) {
 }
 
 /// Writes the words `CPhysics::CDef` gets from its own constructor (see `PhysicsDefImage`).
-pub fn store_physics_def(mem: &mut Mem, at: u32, c: &PhysicsDefImage) {
+pub fn store_physics_def<W: Words + ?Sized>(mem: &mut W, at: u32, c: &PhysicsDefImage) {
     store_header(mem, at, &c.base);
     store_unsigned(mem, at + 0x16070, &c.max_expirable_count);
     store_real(mem, at + 0x16080, &c.max_time_step);
@@ -126,12 +127,12 @@ pub fn store_physics_def(mem: &mut Mem, at: u32, c: &PhysicsDefImage) {
     store_unsigned(mem, at + 0x16150, &c.single_stepper_delay);
 }
 
-fn store_real(mem: &mut Mem, at: u32, r: &TweakReal) {
+fn store_real<W: Words + ?Sized>(mem: &mut W, at: u32, r: &TweakReal) {
     store_header(mem, at, &r.header);
     mem.set_f32(at + 0x0c, r.value);
 }
 
-fn store_storage(mem: &mut Mem, at: u32, s: &Storage) {
+fn store_storage<W: Words + ?Sized>(mem: &mut W, at: u32, s: &Storage) {
     mem.set_u32(at, s.vtable);
     mem.set_u32(at + 4, s.name);
     mem.set_u32(at + 8, 0);
@@ -155,7 +156,7 @@ pub fn set_physics_global(mem: &mut Mem, object: u32) {
 }
 
 /// Stores a `CMaterial` image (0x160 bytes at `at`): the base, the 19 reals, the unsigned and the flags.
-pub fn store_material(mem: &mut Mem, at: u32, m: &MaterialImage) {
+pub fn store_material<W: Words + ?Sized>(mem: &mut W, at: u32, m: &MaterialImage) {
     store_header(mem, at, &m.base);
     for (i, r) in m.reals.iter().enumerate() {
         store_real(mem, at + 0x0c + 0x10 * i as u32, r);
@@ -165,7 +166,7 @@ pub fn store_material(mem: &mut Mem, at: u32, m: &MaterialImage) {
 }
 
 /// `CMaterialManager::CMaterialManager` (0x520b30) on the manager at `at`: its header, then its 256 materials in order.
-pub fn construct_material_manager(mem: &mut Mem, at: u32) {
+pub fn construct_material_manager<W: Words + ?Sized>(mem: &mut W, at: u32) {
     use crate::physics_core::layout::material;
     store_header(mem, at, &material::manager_image());
     for tag in 0..material::TAGS {
@@ -176,22 +177,22 @@ pub fn construct_material_manager(mem: &mut Mem, at: u32) {
 /// `CPhysics::CDef`'s members built by their ports.
 pub struct Ported;
 
-impl PhysicsDefHost for Ported {
-    fn def_manager(&mut self, mem: &mut Mem, at: u32) {
+impl<W: Words + ?Sized> PhysicsDefHost<W> for Ported {
+    fn def_manager(&mut self, mem: &mut W, at: u32) {
         store_header(mem, at, &construct::def_manager_image());
     }
 
-    fn materials(&mut self, mem: &mut Mem, at: u32) {
+    fn materials(&mut self, mem: &mut W, at: u32) {
         construct_material_manager(mem, at);
     }
 
-    fn solver_def(&mut self, mem: &mut Mem, at: u32) {
+    fn solver_def(&mut self, mem: &mut W, at: u32) {
         store_solver_def(mem, at, &construct::solver_def_image());
     }
 }
 
 /// Writes `CCollisionSolver::CDef` (0x4c bytes): its header, the three reals from +0x0c and the unsigned at +0x3c.
-pub fn store_solver_def(mem: &mut Mem, at: u32, s: &SolverDefImage) {
+pub fn store_solver_def<W: Words + ?Sized>(mem: &mut W, at: u32, s: &SolverDefImage) {
     store_header(mem, at, &s.base);
     for (i, r) in s.reals.iter().enumerate() {
         store_real(mem, at + 0x0c + 0x10 * i as u32, r);

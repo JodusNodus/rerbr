@@ -1115,7 +1115,8 @@ fn slides(rig: &mut Rig, r0: f32, target_fz: f32, out: &Path) -> String {
 /// `surface_rise_30_1s` (K, 1 s at 30 deg and 20 m/s), `surface_tau_after_slide` (s, the surface's excess over the
 /// tread falling to 1/e rolling free after 2 s of it), `tread_rise_6deg_20s` (K), `tread_limit_600s` (K, 10 min at
 /// 7 deg and 21.7 m/s, map 85's circle at the limit) and `wet_cooling_80` (K, the tread dry over wet, WaterFactor 1,
-/// after 10 min rolling free at 80 km/h).
+/// after 30 min rolling free at 80 km/h: Ejsmont's 6-7 K is an equilibrium difference; at 10 min from the skidpad's
+/// temperatures the wet tyre still cools faster and reads high, 0.1.21 review).
 fn thermal_keys(rig: &mut Rig, fz: f32) {
     let r0 = rig.radius0;
     let mean = |f: &Frame| f.state.surface_temperature.iter().sum::<f32>() / f.state.surface_temperature.len() as f32;
@@ -1151,8 +1152,8 @@ fn thermal_keys(rig: &mut Rig, fz: f32) {
     let (_, end, _) = run(rig, lateral_kin(21.7, 7.0, r0), 600.0, water);
     println!("tread_limit_600s {:.3}", end.state.tread_temperature);
     println!("# tread_limit_600s surface {:.1} K", mean(&end));
-    let (_, dry, _) = run(rig, lateral_kin(80.0 / 3.6, 0.0, r0), 600.0, 0.0);
-    let (_, wet, _) = run(rig, lateral_kin(80.0 / 3.6, 0.0, r0), 600.0, 1.0);
+    let (_, dry, _) = run(rig, lateral_kin(80.0 / 3.6, 0.0, r0), 1800.0, 0.0);
+    let (_, wet, _) = run(rig, lateral_kin(80.0 / 3.6, 0.0, r0), 1800.0, 1.0);
     println!("wet_cooling_80 {:.3}", dry.state.tread_temperature - wet.state.tread_temperature);
     println!("# wet_cooling_80 dry {:.1} K wet {:.1} K", dry.state.tread_temperature, wet.state.tread_temperature);
     rig.water = water;

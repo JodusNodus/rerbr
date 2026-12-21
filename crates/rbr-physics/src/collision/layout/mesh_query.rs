@@ -12,36 +12,9 @@ use crate::collision::store::CollisionStore;
 use crate::collision::triangle::{PointTriangle, RayTriangleResult};
 
 pub use crate::collision::mesh::{
-    box_sat_overlap, face_hit, mesh_ray_hit, mesh_ray_query, mesh_ray_worklist, mesh_test, node_walk, point_triangle,
-    query_box_faces, ray_clear, ray_seeds, ray_triangle, seg_test, segment_query, segment_sweep, segment_test,
-    world_axes_overlap,
+    box_sat_overlap, face_hit, mesh_ray_query, mesh_ray_worklist, mesh_test, node_walk, point_triangle, ray_clear,
+    ray_seeds, ray_triangle, seg_test, segment_hit, segment_query, segment_sweep, segment_test, world_axes_overlap,
 };
-
-/// The scratch frame the segment query (`CCollisionSystem::Vf00`) threads through its calls: the origin and direction
-/// it casts, the hit record, and the stack pointer the lookups are entered at.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SystemFrame {
-    pub origin: u32,
-    pub direction: u32,
-    pub hit: u32,
-    pub sample_sp: u32,
-}
-
-/// The segment query's frame below its entry stack pointer `sp`.
-pub fn system_frame(sp: u32) -> SystemFrame {
-    let base = sp - 0x4c;
-    SystemFrame { origin: base + 0x14, direction: base + 0x8, hit: base + 0x20, sample_sp: base - 0x18 }
-}
-
-/// The collision system's vtable, at +0.
-const COLLISION_SYSTEM_VTABLE: u32 = 0x0073_99f8;
-
-/// Panics unless `system` is the collision system: a slot that only it ever receives becomes a direct call with
-/// this check, not a kind match.
-pub fn expect_collision_system(mem: &Mem, system: u32) {
-    let vtable = mem.u32(system);
-    assert!(vtable == COLLISION_SYSTEM_VTABLE, "collision system slot on vtable {vtable:#x} at {system:#x}");
-}
 
 /// Stores the ray/triangle result's fields: the normal (+12), `distance` (+32), `u` (+36) and `v` (+40). A miss
 /// leaves the fields it never reached untouched.
@@ -95,8 +68,7 @@ pub fn load_material_pair<R: Raw + ?Sized>(mem: &R, object: u32) -> MaterialPair
 
 /// The material manager that `Tag520940` is called on: the application's +0x24 pointer, plus 0x18.
 pub fn material_manager<R: Raw + ?Sized>(mem: &R) -> u32 {
-    let application = mem.u32(0x0165_9b70);
-    mem.u32(application + 0x24) + 0x18
+    crate::exe_view::keeper(mem) + 0x18
 }
 
 /// The vertex base of a collision mesh (+0xa0). Vertex `i` is four floats at `base + 16 * i`.

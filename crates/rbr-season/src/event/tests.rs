@@ -286,6 +286,30 @@ fn the_save_round_trips() {
     assert!(Event::load("rbr-season 4\nbogus|line").is_err());
 }
 
+/// A season's save keeps the physics line it was started on: NGP's writes no line (the save is what it was before the
+/// stamp, and a save without one reads as NGP's), the physical car's is stamped and read back, a bad line is refused.
+#[test]
+fn the_save_keeps_the_physics_line_the_season_started_on() {
+    let pool = gravel_pool();
+    let cars = vec!["car".to_owned()];
+    let mut config = Preset::Season.config("Rally2", "car", 5);
+    config.length = Length { rallies: 1, legs: 1, stages: 2 };
+    let mut event = build(config, &pool, &cars);
+    assert_eq!(event.physics, ngp_physics(), "a built season runs on NGP's physics");
+    let ngp_text = event.save();
+    assert!(!ngp_text.lines().any(|l| l.starts_with("L|")), "NGP's season writes no line");
+    assert_eq!(Event::load(&ngp_text).unwrap().physics, ngp_physics());
+    event.physics = PhysicsId::current("physical").unwrap().line();
+    let text = event.save();
+    assert!(text.lines().any(|l| l == "L|physical@0.1.0"), "{text}");
+    let back = Event::load(&text).unwrap();
+    assert_eq!(back, event);
+    assert_eq!(back.physics.text(), "physical@0.1.0");
+    // The stamp is the only difference.
+    assert_eq!(text.replace("L|physical@0.1.0\n", ""), ngp_text);
+    assert!(Event::load(&text.replace("L|physical@0.1.0", "L|physical")).is_err());
+}
+
 /// Drives the whole event with a fixed player time, returning the stages driven.
 fn run(event: &mut Event, time: f32) -> usize {
     let m = master();

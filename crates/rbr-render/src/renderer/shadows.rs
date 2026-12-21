@@ -18,6 +18,25 @@ use glam::{Mat4, Vec2, Vec3, Vec4};
 /// The shader fades it where the baked vertex light is already dark.
 /// The car's own faces in it lose their sun term.
 pub(super) const SHADOW_SIZE: u32 = 2048;
+
+/// Texels a side of the car's shadow map for `detail`: half on [`Detail::Low`] (a 6 m box holds 6 mm texels, still
+/// finer than the 4 cm penumbra and 8 cm contact blur; four times fewer texels for both depth passes and
+/// [`ShadowRange`]).
+pub(super) fn shadow_size(detail: super::Detail) -> u32 {
+    match detail {
+        super::Detail::Low => SHADOW_SIZE / 2,
+        super::Detail::High | super::Detail::Ultra => SHADOW_SIZE,
+    }
+}
+/// The share of the car's map's side each layer, the sun's and the contact shadow's, is drawn into (its top-left
+/// corner, the rest left clear), so that the views seen from outside draw a quarter of the texels: there the sun's
+/// layer shows only in the shadow on the ground, and the contact layer, blurred over 8 cm steps, in none. The in-car
+/// view keeps the sun's layer whole: the sun through the windows on the pillars and the dash shows its texels (at half
+/// a pillar's foot and the dash's corner lit where the whole map shades them; 580 chase frames, 0.01% of pixels apart).
+pub(super) fn drawn_share(outside_view: bool) -> [f32; 2] {
+    [if outside_view { 0.5 } else { 1.0 }, 0.5]
+}
+
 const SHADOW_MARGIN: f32 = 0.5;
 pub(super) const SHADOW_SCALE: f32 = 1.75;
 pub(super) const SHADOW_MOST: f32 = 0.45;
@@ -50,7 +69,8 @@ const LAMP_SHADOW_RANGE: [f32; 2] = [0.3, 160.0];
 
 impl Renderer {
     /// The clip matrices of the car shadow map's layers: orthographic views along the sun and straight down over the
-    /// bounds of the meshes with a casting draw, or `None` when nothing casts (a stage without a car).
+    /// bounds of the meshes with a casting draw, each into its [`drawn_share`] of the map, or `None` when nothing
+    /// casts (a stage without a car).
     pub(super) fn shadow_matrices(&self) -> Option<[Mat4; 2]> {
         let (low, high) = self.car_bounds()?;
         let center = (low + high) * 0.5;
@@ -61,7 +81,16 @@ impl Renderer {
             directx::orthographic(-radius, radius, -radius, radius, 0.0, depth)
                 * view::look_to_mat4(center - direction * radius, direction, up)
         };
-        Some([along(sun, up, 2.0 * radius), along(Vec3::NEG_Y, Vec3::Z, 2.0 * radius + GROUND_REACH[1])])
+        // Clip x and y into the corner of the map's uv from 0 to `share`.
+        let corner = |share: f32| {
+            Mat4::from_translation(Vec3::new(share - 1.0, 1.0 - share, 0.0))
+                * Mat4::from_scale(Vec3::new(share, share, 1.0))
+        };
+        let [sun_share, ground_share] = drawn_share(self.outside_view);
+        Some([
+            corner(sun_share) * along(sun, up, 2.0 * radius),
+            corner(ground_share) * along(Vec3::NEG_Y, Vec3::Z, 2.0 * radius + GROUND_REACH[1]),
+        ])
     }
 
     /// [`Renderer::car_bounds`] when they hold everything the car's shadow maps draw (every casting mesh has bounds),
@@ -209,7 +238,7 @@ impl Casting<'_> {
             Some(near) => Box::new(near.iter().map(|&i| &self.meshes[i as usize])),
             None => Box::new(self.meshes.iter()),
         };
-        for mesh in meshes.filter(|mesh| mesh.visible && mesh.in_car.is_none() && !mesh.sky_dome && keep(mesh)) {
+        for mesh in meshes.filter(|mesh| casts(mesh) && keep(mesh)) {
             if mesh.bounds.is_some_and(|(centre, half)| !frustum.intersects_box(centre, half)) {
                 continue;
             }
@@ -226,15 +255,7 @@ impl Casting<'_> {
             casters.extend(
                 mesh.draws
                     .iter()
-                    .filter(|draw| {
-                        // The grass (`Lod::Close`) casts nothing: left out.
-                        draw.lod.shows(distance)
-                            && draw.lod != Lod::Close
-                            && (draw.pipeline.depth_write || mesh.layer == Layer::Sky)
-                            && !draw.pipeline.blend
-                            && (draw.bind.shade.is_none() || !mesh.car)
-                            && !draw.bind.water
-                    })
+                    .filter(|draw| draw.lod.shows(distance) && casting(mesh, draw))
                     .map(|draw| (mesh, draw)),
             );
         }
@@ -271,6 +292,50 @@ impl Casting<'_> {
     }
 }
 
+/// Whether `mesh` is one the sun's maps may draw.
+fn casts(mesh: &GpuMesh) -> bool {
+    mesh.visible && mesh.in_car.is_none() && !mesh.sky_dome
+}
+
+/// Whether `draw` of `mesh` casts into the sun's maps where its level of detail shows: those that write depth (or, the
+/// backdrop's, are opaque) and do not blend, not the car's lit ones, the water or the grass (`Lod::Close`).
+fn casting(mesh: &GpuMesh, draw: &GpuDraw) -> bool {
+    draw.lod != Lod::Close
+        && (draw.pipeline.depth_write || mesh.layer == Layer::Sky)
+        && !draw.pipeline.blend
+        && (draw.bind.shade.is_none() || !mesh.car)
+        && !draw.bind.water
+}
+
+/// The casters that moved, for the sun's held cascades ([`sun::CascadesDrawn`]): each one's box as last seen.
+#[derive(Debug, Default)]
+pub(super) struct Movers {
+    boxes: std::collections::HashMap<u32, (Vec3, Vec3)>,
+}
+
+impl Movers {
+    /// The boxes, where they were and where they are, of the meshes in `touched` (shown, hidden or given anew since
+    /// the last frame) that cast into the near cascades, shown or not.
+    pub(super) fn moved(&mut self, meshes: &[GpuMesh], mut touched: Vec<u32>) -> Vec<(Vec3, Vec3)> {
+        touched.sort_unstable();
+        touched.dedup();
+        let mut boxes = Vec::new();
+        for index in touched {
+            let Some(mesh) = meshes.get(index as usize) else {
+                continue;
+            };
+            let could = mesh.in_car.is_none() && !mesh.sky_dome && mesh.sun_cascades;
+            let now = mesh.bounds.filter(|_| could && mesh.draws.iter().any(|draw| casting(mesh, draw)));
+            let was = match now {
+                Some(now) => self.boxes.insert(index, now),
+                None => self.boxes.remove(&index),
+            };
+            boxes.extend(was.into_iter().chain(now));
+        }
+        boxes
+    }
+}
+
 /// The ground rectangle (x, z) under the box the map `matrix` covers (clip x and y -1 to 1, depth 0 to 1).
 fn ground_box(matrix: Mat4) -> (Vec2, Vec2) {
     let inverse = matrix.inverse();
@@ -304,12 +369,15 @@ fn beside(matrix: Mat4, centre: Vec3, half: Vec3) -> bool {
     high.x < -1.0 || low.x > 1.0 || high.y < -1.0 || low.y > 1.0
 }
 
-/// The car's shadow map ([`SHADOW_SIZE`]): its view, a view of each of its two layers (the sun's and the contact
-/// shadow's), and the comparison sampler that reads it.
-pub(super) fn shadow_map(device: &wgpu::Device) -> (wgpu::TextureView, [wgpu::TextureView; 2], wgpu::Sampler) {
+/// The car's shadow map (`size` texels a side, [`shadow_size`]): its view, a view of each of its two layers (the sun's
+/// and the contact shadow's), and the comparison sampler that reads it.
+pub(super) fn shadow_map(
+    device: &wgpu::Device,
+    size: u32,
+) -> (wgpu::TextureView, [wgpu::TextureView; 2], wgpu::Sampler) {
     let shadow_texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("car shadow"),
-        size: wgpu::Extent3d { width: SHADOW_SIZE, height: SHADOW_SIZE, depth_or_array_layers: 2 },
+        size: wgpu::Extent3d { width: size, height: size, depth_or_array_layers: 2 },
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
@@ -355,10 +423,10 @@ pub(super) fn map_box(matrix: Mat4, (low, high): (Vec3, Vec3), reach: f32) -> [f
 }
 
 /// The steps of the car shadow's filter and of the contact shadow's (`frame.shadow.z`, `frame.ground.y`), in the map's
-/// uv, for its view `shadow_matrix` (both layers' views are as wide).
-pub(super) fn filter_steps(shadow_matrix: Mat4) -> [f32; 2] {
-    let width = 2.0 / shadow_matrix.x_axis.truncate().length();
-    [SHADOW_PENUMBRA / width, GROUND_BLUR / width]
+/// uv, for its layers' views `matrices`.
+pub(super) fn filter_steps(matrices: [Mat4; 2]) -> [f32; 2] {
+    let width = |matrix: Mat4| 2.0 / matrix.x_axis.truncate().length();
+    [SHADOW_PENUMBRA / width(matrices[0]), GROUND_BLUR / width(matrices[1])]
 }
 
 /// The depth range pass's shader (`shadow_range.wgsl`).
@@ -379,13 +447,14 @@ pub(super) struct ShadowRange {
     groups: [wgpu::BindGroup; 3],
     reach: wgpu::Buffer,
     layers: u32,
+    size: u32,
     cells: u32,
     pub(super) view: wgpu::TextureView,
 }
 
 impl ShadowRange {
-    pub(super) fn new(device: &wgpu::Device, shadow_view: &wgpu::TextureView) -> ShadowRange {
-        ShadowRange::with_layers(device, shadow_view, "car shadow range", (SHADOW_SIZE, 2))
+    pub(super) fn new(device: &wgpu::Device, shadow_view: &wgpu::TextureView, size: u32) -> ShadowRange {
+        ShadowRange::with_layers(device, shadow_view, "car shadow range", (size, 2))
     }
 
     /// The ranges of the sun's first cascade, whose soft filter reads at most `quality.soft_texels` from a pixel's
@@ -447,16 +516,23 @@ impl ShadowRange {
             group(&pipelines[1], &[texture(2, &view), texture(3, &spread), reach_entry.clone()]),
             group(&pipelines[2], &[texture(2, &spread), texture(3, &view), reach_entry]),
         ];
-        ShadowRange { pipelines, groups, reach, layers, cells, view }
+        ShadowRange { pipelines, groups, reach, layers, size, cells, view }
     }
 
-    /// Redraws the car's ranges from the map as it now is, drawn with view `shadow_matrix`.
-    pub(super) fn update(&self, queue: &wgpu::Queue, encoder: &mut wgpu::CommandEncoder, shadow_matrix: Mat4) {
+    /// Redraws the car's ranges from the map as it now is, its layers drawn with views `matrices` into the
+    /// [`drawn_share`]s `share` of it: the cells there and those a reach past them.
+    pub(super) fn update(
+        &self,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        matrices: [Mat4; 2],
+        share: [f32; 2],
+    ) {
         // The cells a reach spans each side: a cell's centre filter reads its taps' texels and the next (bilinear) and
         // one more each side for the rounding, from anywhere in the cell.
-        let [shadow, ground] = filter_steps(shadow_matrix);
+        let [shadow, ground] = filter_steps(matrices);
         let span = |reach: f32| {
-            let texels = reach * SHADOW_SIZE as f32 + 2.0;
+            let texels = reach * self.size as f32 + 2.0;
             if texels.is_finite() {
                 (texels / RANGE_CELL as f32).ceil() as u32 + 1
             } else {
@@ -465,14 +541,20 @@ impl ShadowRange {
         };
         let reach = [span(1.5 * shadow), span(2.5 * ground), 0, 0].map(|cells| cells.min(self.cells));
         queue.write_buffer(&self.reach, 0, bytemuck::cast_slice(&reach));
-        self.draw(encoder);
+        let drawn = (share[0].max(share[1]) * self.cells as f32).ceil() as u32 + reach[0].max(reach[1]);
+        self.draw_cells(encoder, drawn.min(self.cells));
     }
 
     /// Redraws the ranges from the map as it now is.
     pub(super) fn draw(&self, encoder: &mut wgpu::CommandEncoder) {
+        self.draw_cells(encoder, self.cells);
+    }
+
+    /// Redraws the ranges of the first `cells` cells a side.
+    fn draw_cells(&self, encoder: &mut wgpu::CommandEncoder, cells: u32) {
         let mut pass = encoder
             .begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("shadow range"), timestamp_writes: None });
-        let groups = self.cells.div_ceil(8);
+        let groups = cells.div_ceil(8);
         for (pipeline, group) in self.pipelines.iter().zip(&self.groups) {
             pass.set_pipeline(pipeline);
             pass.set_bind_group(0, group, &[]);

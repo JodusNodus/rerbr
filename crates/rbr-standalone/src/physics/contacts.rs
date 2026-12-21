@@ -3,12 +3,13 @@
 //! ([`WorldQuery::ground_triangles`]), the fixed scenery's hulls and the props near it go to [`rerbr_contacts::find`],
 //! each ground contact takes the friction of the material under it ([`rerbr_contacts::ground_frictions`]), the props
 //! step with the car's contacts in one solve ([`Props::step`]) and the car takes its impulses through
-//! [`CarPhysics::apply_impulse`].
+//! [`CarPhysics::apply_impulse`]. The body is the convex hull of the car's own shape ([`CarPhysics::body_hull`]), else
+//! its box.
 
 use std::sync::Arc;
 
 use rerbr_car_contract::{CarPhysics, WorldQuery};
-use rerbr_contacts::{BoxShape, Placement, PropObject, PropPose, Props, Scenery};
+use rerbr_contacts::{BodyShape, BodyTemplate, Placement, PropObject, PropPose, Props, Scenery};
 
 /// The booted stage's solids as our contacts take them: the fixed scenery (inverse mass 0) as hulls, the props
 /// (inverse mass above 0) as bodies asleep at their boot poses.
@@ -16,6 +17,8 @@ use rerbr_contacts::{BoxShape, Placement, PropObject, PropPose, Props, Scenery};
 pub struct StageObjects {
     pub fixed: Arc<Scenery>,
     pub props: Props,
+    /// The points of the script characters' collision boxes ([`crate::colliders`]).
+    pub characters: Vec<[f32; 3]>,
 }
 
 /// The booted stage's solids ([`StageObjects`]), read once.
@@ -26,6 +29,7 @@ pub fn scenery(runner: &rbr_physics::step::runner::Runner) -> StageObjects {
     let objects = rbr_physics::step::read::scenery(runner);
     StageObjects {
         fixed: Arc::new(Scenery::of(objects.iter().filter(|o| o.inverse_mass == 0.0).map(placement))),
+        characters: Vec::new(),
         props: Props::of(objects.iter().filter(|o| o.inverse_mass > 0.0).map(|o| PropObject {
             placement: placement(o),
             inverse_mass: o.inverse_mass,
@@ -41,6 +45,10 @@ pub fn scenery(runner: &rbr_physics::step::runner::Runner) -> StageObjects {
 /// placement held the rescued car). A guess, not NGP's (NGP's props are its own).
 pub const CLEAR_REACH: f32 = 5.0;
 
+/// A script character's box: the "animationobject" mesh's sphere (`E02FireCollisionMesh`, 0x440980), its radius the
+/// shape record's first half length, the `.rdata` float 0.3 at `0x72afcc` (`rbr_physics::load::mesh_params`), m.
+pub const CHARACTER_RADIUS: f32 = 0.3;
+
 /// What a step's contacts did, for traces and tests.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct StepContacts {
@@ -54,18 +62,28 @@ pub struct StepContacts {
     /// The props awake after the step and the impulse between the car and them (N s).
     pub props_awake: usize,
     pub prop_impulse: f32,
+    /// The body reached a script character's box in this step and not in the one before.
+    pub character_hit: bool,
 }
 
-/// The contact step for one car: the stage's solids, the box at the last step, and scratch.
+/// The contact step for one car: the stage's solids, the body's shape and its place at the last step, and scratch.
 #[derive(Clone, Debug, Default)]
 pub struct Contacts {
     scenery: Arc<Scenery>,
     props: Props,
-    prev: Option<BoxShape>,
-    /// The normals the box's points were pushed along at the last step: each keeps its side.
+    characters: Vec<glam::Vec3>,
+    /// The body was within a character's box at the last step.
+    touching: bool,
+    /// The car's shape (its hull, else its box), built at the first step.
+    template: Option<Arc<BodyTemplate>>,
+    prev: Option<BodyShape>,
+    /// The normals the body's sample points were pushed along at the last step: each keeps its side.
     held: rerbr_contacts::Held,
     ground: Vec<[[f32; 3]; 3]>,
     pub last: StepContacts,
+    /// The impulses the car took in the last step: the world point and the impulse (N s) of each contact, the damage's
+    /// inputs ([`rerbr_car_damage::force`]).
+    pub impulses: Vec<([f32; 3], [f32; 3])>,
     /// The last step's contacts, for the tests' traces.
     #[cfg(test)]
     pub found: Vec<rerbr_contacts::Contact>,
@@ -73,7 +91,8 @@ pub struct Contacts {
 
 impl Contacts {
     pub fn new(objects: StageObjects) -> Contacts {
-        Contacts { scenery: objects.fixed, props: objects.props, ..Contacts::default() }
+        let characters = objects.characters.iter().map(|&c| glam::Vec3::from(c)).collect();
+        Contacts { scenery: objects.fixed, props: objects.props, characters, ..Contacts::default() }
     }
 
     /// Forget the last step's box (after a placement: the car did not travel there); the props back to their boot
@@ -86,15 +105,25 @@ impl Contacts {
     /// Forget the last step's box (the car was placed, it did not travel there); the props stay where they are.
     pub fn car_placed(&mut self) {
         self.prev = None;
-        self.held = [None; 26];
+        self.held = Vec::new();
+        self.touching = false;
         self.last = StepContacts::default();
+        self.impulses.clear();
     }
 
-    /// The moved props within [`CLEAR_REACH`] of `body`'s box at `pose` back to their boot poses (the road cleared
+    /// `car`'s shape (built once).
+    fn template(&mut self, car: &dyn CarPhysics) -> Option<Arc<BodyTemplate>> {
+        if self.template.is_none() {
+            self.template = BodyTemplate::of_body(&car.body(), car.body_hull()).map(Arc::new);
+        }
+        self.template.clone()
+    }
+
+    /// The moved props within [`CLEAR_REACH`] of `car`'s shape at `pose` back to their boot poses (the road cleared
     /// where an outside assistance places the car, [`rerbr_contacts::Props::clear`]); how many.
-    pub fn clear_props(&mut self, body: &rerbr_car_contract::BodyRead, pose: &rerbr_car_contract::CarPose) -> usize {
-        let Some(shape) = BoxShape::of(body, pose) else { return 0 };
-        let (low, high) = shape.bounds();
+    pub fn clear_props(&mut self, car: &dyn CarPhysics, pose: &rerbr_car_contract::CarPose) -> usize {
+        let Some(template) = self.template(car) else { return 0 };
+        let (low, high) = BodyShape::of(&template, pose).bounds();
         self.props.clear(low - glam::Vec3::splat(CLEAR_REACH), high + glam::Vec3::splat(CLEAR_REACH))
     }
 
@@ -106,12 +135,14 @@ impl Contacts {
     /// Finds `car`'s contacts with `world`'s ground, the scenery and the props after its step of `dt`, steps the
     /// props with them and applies the car's impulses.
     pub fn step(&mut self, dt: f32, car: &mut dyn CarPhysics, world: &dyn WorldQuery) -> StepContacts {
-        let (body, pose) = (car.body(), car.pose());
-        let Some(now) = BoxShape::of(&body, &pose) else {
+        let (body, pose) = (car.collision_body(), car.pose());
+        let Some(template) = self.template(car) else {
             self.last = StepContacts::default();
+            self.impulses.clear();
             return self.last;
         };
-        // The query box covers the swept box: a crossing since the last step is found too.
+        let now = BodyShape::of(&template, &pose);
+        // The query box covers the swept shape: a crossing since the last step is found too.
         let (low, high) = rerbr_contacts::query_bounds(&now, self.prev.as_ref());
         world.ground_triangles(low.to_array(), high.to_array(), &mut self.ground);
         let mut contacts = {
@@ -125,17 +156,25 @@ impl Contacts {
             self.found = contacts.clone();
         }
         let mut solver = rerbr_contacts::Body::of(&body, &pose);
-        let impulses = self.props.step(dt, Some((&mut solver, &contacts)), world, &self.scenery);
+        let (impulses, push) = self.props.step(dt, Some((&mut solver, &contacts)), world, &self.scenery);
         let mut total = glam::Vec3::ZERO;
         let (mut strongest, mut strongest_at) = (0.0f32, glam::Vec3::ZERO);
+        self.impulses.clear();
         for (at, j) in impulses {
+            self.impulses.push((at.to_array(), j.to_array()));
             if j.length() > strongest {
                 (strongest, strongest_at) = (j.length(), at);
             }
             car.apply_impulse(at.to_array(), j.to_array());
             total += j;
         }
-        // The box after the impulses is where it is now: the next step's crossings start here.
+        // The depth is worked off in the pose for this step, not in the velocity.
+        car.displace((push.v * dt).to_array(), (push.w * dt).to_array());
+        // The original's box retires the car in every step of the contact; ours, once for each time it is reached.
+        let touching = self.characters.iter().any(|&c| now.reaches(c, CHARACTER_RADIUS));
+        let character_hit = touching && !self.touching;
+        self.touching = touching;
+        // The shape after the impulses is where it is now: the next step's crossings start here.
         self.prev = Some(now);
         self.last = StepContacts {
             count: contacts.len(),
@@ -145,6 +184,7 @@ impl Contacts {
             strongest_at: strongest_at.to_array(),
             props_awake: self.props.last.awake,
             prop_impulse: self.props.last.car_impulse,
+            character_hit,
         };
         self.last
     }

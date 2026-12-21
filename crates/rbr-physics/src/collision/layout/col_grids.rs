@@ -10,7 +10,7 @@ use crate::collision::mesh_grid::{self as col_grid, MeshDesc, MeshGrid as ColGri
 use crate::math::vec::Vec4;
 pub(super) use crate::physics_core::layout::PHYSICS_GLOBAL;
 
-pub use crate::collision::body::{sync_grid, GridSyncHost};
+pub use crate::collision::body::{grid_edge_bounds, sync_grid, GridSyncHost};
 
 /// E36SelectTable (0x4f5ca0): select a grid using the object's type bits and table index.
 pub fn select_table(mem: &Mem, object: u32) -> u32 {
@@ -32,7 +32,7 @@ pub fn select_table(mem: &Mem, object: u32) -> u32 {
 
 /// CColGrid::SampleA (0x4e0840) (name ours): the surface sample along an edge. Inputs are the edge-pair index and the
 /// interpolation parameter; the output tuple is `(o1, o2)`, matching the original pointer write order.
-pub fn edge_sample(mem: &Mem, grid: u32, index: usize, t: f32) -> (u32, u32) {
+pub fn edge_sample<R: Raw + ?Sized>(mem: &R, grid: u32, index: usize, t: f32) -> (u32, u32) {
     let grid = ColGrid::new(grid);
     let data = grid.data(mem);
     if data == 0 {
@@ -67,7 +67,7 @@ pub fn store_samples(mem: &mut Mem, out_1: u32, out_2: u32, (o1, o2): (u32, u32)
 
 /// CColGrid::SampleB (0x4e0950) (name ours): the surface sample at a vertex; as `edge_sample`, but at the point the
 /// grid's byte `+0x690 + index` names, unblended (`(x, y) / 256`). `(o1, o2)` as SampleA.
-pub fn vertex_sample(mem: &Mem, grid: u32, index: usize) -> (u32, u32) {
+pub fn vertex_sample<R: Raw + ?Sized>(mem: &R, grid: u32, index: usize) -> (u32, u32) {
     let grid = ColGrid::new(grid);
     let data = grid.data(mem);
     if data == 0 {
@@ -210,25 +210,31 @@ pub fn load_col_grid(mem: &Mem, at: u32) -> ColGridData {
 
 /// Stores a collision grid's fields at `at`.
 pub fn store_col_grid(mem: &mut Mem, at: u32, grid: &ColGridData) {
-    for (base, v) in [(0, grid.low), (0x10, grid.high), (0x20, grid.centre), (0x30, grid.half)] {
-        v.store(mem, at + base);
+    mem.map(at, &col_grid_bytes(grid));
+}
+
+/// A collision grid's bytes ([`ColGrid::SIZE`]).
+pub fn col_grid_bytes(grid: &ColGridData) -> Vec<u8> {
+    let mut out = Vec::with_capacity(ColGrid::SIZE);
+    let vec = |out: &mut Vec<u8>, v: Vec4| out.extend([v.x, v.y, v.z, v.w].map(f32::to_le_bytes).as_flattened());
+    for v in [grid.low, grid.high, grid.centre, grid.half] {
+        vec(&mut out, v);
     }
-    for (i, (v, n)) in grid.vertices.iter().zip(&grid.normals).enumerate() {
-        v.store(mem, at + 0x40 + 0x10 * i as u32);
-        n.store(mem, at + 0x220 + 0x10 * i as u32);
+    for &v in grid.vertices.iter().chain(&grid.normals) {
+        vec(&mut out, v);
     }
-    mem.set_u32(at + 0x400, grid.sample_data);
-    mem.map(at + 0x404, &grid.sample_width.to_le_bytes());
-    mem.map(at + 0x406, &grid.sample_height.to_le_bytes());
-    mem.set_u32(at + 0x408, grid.sample_a);
-    mem.set_u32(at + 0x40c, grid.sample_b);
-    mem.set_u32(at + 0x410, grid.faces);
-    mem.map(at + 0x414, grid.nodes.as_flattened());
-    mem.map(at + 0x484, grid.edges.as_flattened());
-    mem.set_u32(at + 0x67c, grid.status);
-    mem.set_u32(at + 0x680, grid.shape);
-    mem.set_u32(at + 0x684, grid.name);
-    let tail = [
+    out.extend(grid.sample_data.to_le_bytes());
+    out.extend(grid.sample_width.to_le_bytes());
+    out.extend(grid.sample_height.to_le_bytes());
+    for word in [grid.sample_a, grid.sample_b, grid.faces] {
+        out.extend(word.to_le_bytes());
+    }
+    out.extend(grid.nodes.as_flattened());
+    out.extend(grid.edges.as_flattened());
+    for word in [grid.status, grid.shape, grid.name] {
+        out.extend(word.to_le_bytes());
+    }
+    out.extend([
         grid.events[0],
         grid.events[1],
         grid.flags,
@@ -237,9 +243,10 @@ pub fn store_col_grid(mem: &mut Mem, at: u32, grid: &ColGridData) {
         grid.vertex_count,
         grid.sampled,
         grid.material,
-    ];
-    mem.map(at + 0x688, &tail);
-    mem.map(at + 0x690, &grid.sample_index);
+    ]);
+    out.extend(grid.sample_index);
+    assert_eq!(out.len(), ColGrid::SIZE, "a collision grid's size");
+    out
 }
 
 /// The collision grid of id `id` in the bank.
@@ -285,14 +292,18 @@ pub fn load_mesh_desc(mem: &Mem, at: u32) -> MeshDesc {
 /// `E37GridOps::Build9CD0` (0x4f9cd0) on the grid at `grid` from the descriptor at `desc`: its vertices (16 bytes
 /// apart, as many as the grid's byte count) and its 7-byte faces.
 pub fn build_col_grid(mem: &mut Mem, grid: u32, desc: u32) {
-    let d = load_mesh_desc(mem, desc);
-    let vertices: Vec<_> =
-        (0..u32::from(d.vertex_count as u8)).map(|i| Vec4::load(mem, mem.u32(desc + 0x10) + 0x10 * i)).collect();
-    let faces: Vec<[u8; 7]> =
-        (0..u32::from(d.face_count)).map(|i| mem.read(d.faces + 7 * i, 7).try_into().unwrap()).collect();
     let mut data = load_col_grid(mem, grid);
+    let d = load_mesh_desc(mem, desc);
+    let (vertices, faces) = desc_arrays(mem, desc, &d);
     col_grid::build(&mut data, &d, &vertices, &faces);
     store_col_grid(mem, grid, &data);
+}
+
+/// The descriptor's vertices (as many as its count's low byte) and faces, read from their arrays.
+fn desc_arrays(mem: &Mem, desc: u32, d: &MeshDesc) -> (Vec<Vec4>, Vec<[u8; 7]>) {
+    let vertices = (0..u32::from(d.vertex_count as u8)).map(|i| Vec4::load(mem, mem.u32(desc + 0x10) + 0x10 * i));
+    let faces = (0..u32::from(d.face_count)).map(|i| mem.read(d.faces + 7 * i, 7).try_into().unwrap());
+    (vertices.collect(), faces.collect())
 }
 
 /// The name a nameless id-1 mesh takes (0x7395b8), and the name part that skips a mesh (0x7395ac).
@@ -303,8 +314,25 @@ const WATER_SOFT: &[u8] = b"WATER_SOFT";
 /// descriptor's flag 2 is set, the grid of its id is cleared if used and built if the mesh has vertices or a shape.
 /// A nameless id 1 is named `"Looks like a car"`; a `WATER_SOFT` mesh and id 0 are skipped.
 pub fn collision_mesh_factory(mem: &mut Mem, desc: u32) {
+    if let Some((at, grid)) = desc_grid(mem, desc) {
+        store_col_grid(mem, at, &grid);
+    }
+}
+
+/// [`mesh_grid`] on the arrays the descriptor points at.
+pub fn desc_grid(mem: &mut Mem, desc: u32) -> Option<(u32, ColGridData)> {
+    mesh_grid(mem, desc, |mem, d| desc_arrays(mem, desc, d))
+}
+
+/// [`collision_mesh_factory`]'s grid, built as a value for the caller to store: its address and fields, `None` when
+/// the factory leaves the bank as it is. `arrays` gives the descriptor's vertices and faces when the grid is built.
+pub fn mesh_grid(
+    mem: &mut Mem,
+    desc: u32,
+    arrays: impl FnOnce(&Mem, &MeshDesc) -> (Vec<Vec4>, Vec<[u8; 7]>),
+) -> Option<(u32, ColGridData)> {
     if mem.u32(PHYSICS_GLOBAL) == 0 || mem.u8(desc + 4) & 2 != 0 {
-        return;
+        return None;
     }
     let id = mem.u32(desc);
     if id == 1 && mem.u32(desc + 8) == 0 {
@@ -312,20 +340,23 @@ pub fn collision_mesh_factory(mem: &mut Mem, desc: u32) {
     } else {
         let name = c_string(mem, mem.u32(desc + 8));
         if name.windows(WATER_SOFT.len()).any(|w| w == WATER_SOFT) || id == 0 {
-            return;
+            return None;
         }
     }
-    let grid = col_grid_at(id);
-    if mem.u8(grid + 0x68d) != 0 || mem.u32(grid + 0x680) != 0 {
-        for field in [0x400, 0x408, 0x40c, 0x680] {
-            mem.set_u32(grid + field, 0);
-        }
-        mem.set_u8(grid + 0x68b, 0);
-        mem.set_u8(grid + 0x68d, 0);
+    let at = col_grid_at(id);
+    let mut grid = load_col_grid(mem, at);
+    let used = grid.vertex_count != 0 || grid.shape != 0;
+    if used {
+        (grid.sample_data, grid.sample_a, grid.sample_b, grid.shape) = (0, 0, 0, 0);
+        (grid.node_count, grid.vertex_count) = (0, 0);
     }
-    if mem.u16(desc + 0xc) != 0 || mem.u32(desc + 0x2c) != 0 {
-        build_col_grid(mem, grid, desc);
+    let builds = mem.u16(desc + 0xc) != 0 || mem.u32(desc + 0x2c) != 0;
+    if builds {
+        let d = load_mesh_desc(mem, desc);
+        let (vertices, faces) = arrays(mem, &d);
+        col_grid::build(&mut grid, &d, &vertices, &faces);
     }
+    (used || builds).then_some((at, grid))
 }
 
 fn c_string(mem: &Mem, at: u32) -> Vec<u8> {

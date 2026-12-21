@@ -22,7 +22,6 @@ use rbr_gameplay::result::StageResult;
 use rbr_gameplay::stage::{Stage, State};
 use rbr_gameplay::tick;
 use rbr_physics::step::runner::{self, Compare, Playback};
-use rbr_physics::step::timekeeper::layout as keeper_layout;
 use rbr_recording::sound::TyreMax;
 use rbr_recording::{Frame, CONTROL_BYTES};
 
@@ -31,10 +30,11 @@ use crate::boot;
 use crate::physics::{boot_playback, chain, fit_physics, load_substeps, run_guarded, sample, why, Runner, DT};
 use crate::stage::StageData;
 
-mod image_hash;
+pub(crate) mod boot_digest;
 mod report;
 pub(crate) mod steer;
 mod trace;
+mod typed_hash;
 
 use report::report;
 pub use trace::Hooks;
@@ -202,14 +202,13 @@ fn boot_start(
     mask: &[bool],
 ) -> Result<Start, String> {
     let (playback, image) = boot_playback(data, stage, name, race, true)?;
-    let mem = playback.runner.image();
     let compare = Compare::at_start_of(
         &rbr_physics::step::read::frame_words(&playback.runner),
         image.regions.clone(),
         mask.to_vec(),
         frames,
     );
-    let dt = keeper_layout::max_time_step(mem);
+    let dt = rbr_physics::step::read::max_time_step(&playback.runner);
     Ok(Start {
         playback,
         step: 0,
@@ -245,8 +244,7 @@ pub fn run(
         (None, None) => None,
     };
     let mut telemetry_out = hooks.telemetry_out.map(crate::live::telemetry::Capture::create).transpose()?;
-    let mut image_hash = image_hash::ImageHash::from_env(crate::boot::STACK)?;
-    let mut typed_hash = image_hash::TypedHash::from_env()?;
+    let mut typed_hash = typed_hash::TypedHash::from_env()?;
     let mut steer_log =
         hooks.steer_breakdown.map(|p| steer::SteerLog::create(p, image_dt.unwrap_or(DT))).transpose()?;
     playback.runner.keep_steer_torques = steer_log.is_some();
@@ -302,6 +300,7 @@ pub fn run(
     let mut noise_kept_through_driving: Option<BTreeSet<usize>> = None;
     let mut boot_pointers_kept_through_driving: Option<BTreeSet<usize>> = None;
     out.stop = Some("the recording ends".into());
+    let mut panicked = false;
     let looping = Instant::now();
     for (i, frame) in frames.iter().enumerate() {
         if i >= controls_end.max(go_frame) && i > first {
@@ -370,7 +369,7 @@ pub fn run(
         }
         if i == first {
             out.keeper_diff = keeper_difference(&game, &playback.runner).map(|d| (None, d));
-            let states = (game.stage().state().value(), runner::app_state(playback.runner.image()));
+            let states = (game.stage().state().value(), playback.runner.app_state());
             out.state_diff = (states.0 != states.1).then_some(states);
         }
         if out.steps == steps {
@@ -391,6 +390,7 @@ pub fn run(
             match panic::catch_unwind(AssertUnwindSafe(|| game.frame_with(now, input, &mut exact, &mut school))) {
                 Ok(events) => events,
                 Err(e) => {
+                    panicked = true;
                     out.stop = Some(format!(
                         "step {} (frame {i}, {} substeps): {} in {}, after {} binding runs of the step",
                         frame.pre,
@@ -433,10 +433,6 @@ pub fn run(
         }
         if let Some(hash) = &mut typed_hash {
             hash.step(&playback.runner)?;
-        }
-        let mem = playback.runner.image();
-        if let Some(hash) = &mut image_hash {
-            hash.step(mem)?;
         }
         if out.keeper_diff.is_none() {
             out.keeper_diff = keeper_difference(&game, &playback.runner).map(|d| (Some(frame.pre), d));
@@ -518,9 +514,6 @@ pub fn run(
     if let Some(trace) = trace_out {
         trace.finish()?;
     }
-    if let Some(hash) = image_hash {
-        hash.finish()?;
-    }
     if let Some(hash) = typed_hash {
         hash.finish()?;
     }
@@ -529,6 +522,10 @@ pub fn run(
     }
     if let Some(log) = steer_log {
         log.finish()?;
+    }
+    // A step that panicked left no typed state to read (its guard dropped it): the stop is the report.
+    if panicked {
+        return Ok(out);
     }
     let words = rbr_physics::step::read::frame_words(&playback.runner);
     out.noise_kept_at_stop = compare.kept_words(&words);

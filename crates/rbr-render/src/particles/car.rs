@@ -1,11 +1,11 @@
-//! The car's own particles: debris and dust from impacts (`E83System::EmitDebris` 0x5df5f0), the engine fire and its
+//! The car's own particles: debris from impacts (`E83System::EmitDebris` 0x5df5f0), the engine fire and its
 //! smoke (`CSigEngineFire`, `E82E_Sys::Set844` 0x5dd4c0), the engine steam (`E83System::Update`'s level at +0x838,
 //! fed by `EmitTire` and `E82E_Sys::Scale838` 0x5dd400), the exhaust and its pops (`CSigExhaust`, `EmitExhaust`
 //! 0x5dea10), and sparks (ours). Physics frame, z up.
 //!
-//! Faithful: the debris counts per emitter from the impact force (`g_e83DamageKeys` and the four count tables, with the
-//! tilt rule), the debris origin (the record's +0x20), the launch plus 0.025 of the car's velocity (none for the
-//! smoke), debris resting where it lands (`Update`'s ground test for emitters 14 to 17); the fire and fire-smoke rates
+//! Faithful: the debris counts per emitter from the impact force (`g_e83DamageKeys` and the count tables, with the
+//! tilt rule; the dust puffs' table and emitter, `g_e83DebrisSmoke`, are left out, `builtin.rs`), the debris origin
+//! (the record's +0x20), the launch plus 0.025 of the car's velocity, debris resting where it lands (`Update`'s ground test for emitters 14 to 17); the fire and fire-smoke rates
 //! (the file's rate times the fire level, which stays once set); the steam level (+0.1 of each tyre payload's water,
 //! `EngineNoise` word 5 times 20 when positive, falling by 2.5 a second, at most one particle a step, launched with half
 //! the car's velocity); the exhaust (`CSigExhaust`, which the car's frame update `CCar::Vf28x` sends once a rendered
@@ -21,26 +21,28 @@
 //! `EngineNoise` misfire word (the standalone has no frame update to send `CSigExhaust`, whose pop word is the engine's
 //! +0x194, the misfire level, cleared after each send); sparks
 //! (1.02 looks up `g_spark_emitter`, which no file defines, and the files' `g_car_sparks` class is empty, so the game
-//! throws none): a look of our own on the files' `g_car_sparks_emitter`; and, in playback, impacts guessed from the
-//! recorded speed ([`impact_from_speeds`]).
+//! throws none): a look of our own on the files' `g_car_sparks_emitter`, thrown by impacts and, continuously, by a flat
+//! tyre's rim carrying load on tarmac ([`CarEffects::rim`], the physical car's `RimGrind` events); and, in playback,
+//! impacts guessed from the recorded speed ([`impact_from_speeds`]).
 
 use glam::Vec3;
 
+use rbr_recording::particles::RimGrind;
+
 use super::sim::{Look, Simulation};
+use super::wheel_spray::ground;
 
 /// `g_e83DamageKeys` (0x74d814): the impact forces the count tables are keyed by.
 pub const DAMAGE_KEYS: [f32; 8] = [0.0, 7430.0, 11487.0, 19688.0, 25636.0, 33162.0, 37781.0, 46000.0];
-/// `g_e83DebrisA/B/C/Smoke` (0x74d834 to 0x74d894): particles per emitter by force.
-pub const DEBRIS_COUNTS: [[f32; 8]; 4] = [
+/// `g_e83DebrisA/B/C` (0x74d834 to 0x74d874): particles per emitter by force.
+pub const DEBRIS_COUNTS: [[f32; 8]; 3] = [
     [0.0, 0.0, 1.0, 2.0, 3.0, 3.0, 4.0, 4.0],
     [0.0, 0.0, 1.0, 3.0, 4.0, 5.0, 5.0, 6.0],
     [0.0, 0.0, 1.0, 2.0, 3.0, 3.0, 4.0, 4.0],
-    [0.0, 7.0, 12.0, 18.0, 30.0, 30.0, 30.0, 30.0],
 ];
-const DEBRIS_EMITTERS: [&str; 4] =
-    ["g_debris_a_emitter", "g_debris_b_emitter", "g_debris_c_emitter", "g_debris_smoke_emitter"];
-/// The car's velocity each debris emitter's particles take.
-const DEBRIS_CAR_VELOCITY: [f32; 4] = [0.025, 0.025, 0.025, 0.0];
+const DEBRIS_EMITTERS: [&str; 3] = ["g_debris_a_emitter", "g_debris_b_emitter", "g_debris_c_emitter"];
+/// The share of the car's velocity the debris takes.
+const DEBRIS_CAR_VELOCITY: f32 = 0.025;
 /// `E82E_Sys::Scale838`'s factor and `Update`'s steam rules: particles per level, the fall per second, the car
 /// velocity taken.
 const STEAM_PER_NOISE: f32 = 20.0;
@@ -65,8 +67,29 @@ const STRIP_HALF: f32 = 0.3;
 /// Ours: sparks per debris-A particle, plus this many for any impact over the first key, their pool and launch speed.
 const SPARKS_PER_DEBRIS: f32 = 6.0;
 const SPARKS_BASE: f32 = 4.0;
-const SPARK_POOL: usize = 160;
 const SPARK_SPEED: f32 = 5.0;
+/// The sparks' pool (its slots are laid out where it is built, `builtin.rs`; 160 until the rim's sparks, 2026-12-18).
+pub(super) const SPARK_POOL: usize = 400;
+/// Ours: a rim on tarmac. Sparks a second at the full rate (the sparks live 0.35 s, so about 315 alive of the pool's 400;
+/// the impacts' bursts share it): a steel or alloy rim on asphalt is a dense sheet of sparks. A rate of 240 (the pool of
+/// 160 the impacts had) left about 30 small streaks alive at a mean grind, which a 720p chase view does not show.
+const RIM_SPARKS_PER_SECOND: f32 = 900.0;
+/// The rim's load, N, at which the rate is full (the rate rises linearly from 0): what the rim carries is only the part
+/// of the corner's load the flat tyre's sidewall does not (the crushed layer, `notes/physical-damage.md` Phase 4). A
+/// Fiesta Rally2 with a flat front on RSF 504, autopilot: 25 % of 10500 steps on the rim, 0.8 kN on average there, 3.6 kN
+/// at most (hard corners and braking); so half the peak (G) is full, a mean grind gives 40 % of the rate.
+const RIM_FULL_LOAD: f32 = 2000.0;
+/// The wheel's speed over the ground, m/s, below which a rim throws nothing and above which the rate is full (a walking
+/// pace drags; the sound's rim grind has the same range, `rbr_sound::cues::damage`).
+const RIM_SPEEDS: [f32; 2] = [1.0, 20.0];
+/// The spark's own speed over the ground, m/s (much less than an impact's: shavings, not a break), and the share of the
+/// contact's velocity it keeps: it leaves the rim at the ground's pace, so about the car's, and the air and the ground
+/// take it back within the 0.35 s, so the sparks trail the wheel; the backwards push along the ground, m/s.
+const RIM_SPARK_SPEED: f32 = 4.0;
+const RIM_KEPT_VELOCITY: f32 = 0.3;
+const RIM_BACK_SPEED: f32 = 3.0;
+/// Where above the contact the sparks start, m (the pool's floor is the ground there).
+const RIM_LIFT: f32 = 0.1;
 
 /// `E83_TableLerp8` (0x5df570): the piecewise-linear value of `vals` at `x` over [`DAMAGE_KEYS`].
 pub fn table_lerp8(x: f32, vals: &[f32; 8]) -> f32 {
@@ -79,9 +102,9 @@ pub fn table_lerp8(x: f32, vals: &[f32; 8]) -> f32 {
     vals[7]
 }
 
-/// `EmitDebris`' particles per debris emitter (a, b, c, smoke) for an impact of `force` with the car's up axis `up`:
+/// `EmitDebris`' particles per debris emitter (a, b, c) for an impact of `force` with the car's up axis `up`:
 /// past 45 degrees of tilt the force grows, up to 5 times at 90 degrees.
-pub fn debris_counts(force: f32, up: Vec3) -> [u32; 4] {
+pub fn debris_counts(force: f32, up: Vec3) -> [u32; 3] {
     let c = if (-1.0..=1.0).contains(&up.z) { up.z } else { 1.0 };
     let tilt = c.acos();
     let quarter = std::f32::consts::FRAC_PI_4;
@@ -123,12 +146,14 @@ pub struct Pose {
 /// The car effects' pools and levels.
 #[derive(Debug, Clone)]
 pub struct CarEffects {
-    debris: [Option<usize>; 4],
+    debris: [Option<usize>; 3],
     sparks: Option<usize>,
     /// The fire and fire-smoke pools with the file's rates (`LoadFile` keeps them at +0x83c/+0x840).
     fire: [Option<(usize, f32)>; 2],
     steam: Option<usize>,
     pop: Option<usize>,
+    /// The sparks each wheel's rim owes, a fraction carried between steps.
+    rim_sum: [f32; 4],
     /// `g_exhaust_emitter` (or `g_exhaust_arctic_emitter`) and `g_exhaust_broken_emitter`, and their sums (+0x6d4,
     /// +0x6d8).
     exhaust: [Option<usize>; 2],
@@ -152,8 +177,7 @@ impl CarEffects {
         let sparks = sim.find("g_car_sparks_emitter");
         if let Some(pool) = sparks {
             let def = &mut sim.pools[pool].def;
-            def.look = spark_look(def.look.sprite);
-            def.max = SPARK_POOL;
+            def.look = spark_look();
             def.shape = super::sim::Shape::Point;
             def.acceleration = Vec3::new(0.0, 0.0, -9.81);
             def.lands = true;
@@ -165,6 +189,7 @@ impl CarEffects {
             fire: [rated("g_fire_emitter"), rated("g_firesmoke_emitter")],
             steam: sim.find("g_engine_steam_emitter"),
             pop: sim.find("g_pop_emitter"),
+            rim_sum: [0.0; 4],
             exhaust: [
                 sim.find("g_exhaust_emitter").or_else(|| sim.find("g_exhaust_arctic_emitter")),
                 sim.find("g_exhaust_broken_emitter"),
@@ -181,6 +206,7 @@ impl CarEffects {
         self.fire_level = 0.0;
         self.steam_level = 0.0;
         self.exhaust_sum = [0.0; 2];
+        self.rim_sum = [0.0; 4];
         self.flow = 0.0;
     }
 
@@ -190,15 +216,39 @@ impl CarEffects {
             return;
         }
         let counts = debris_counts(force, pose.up);
-        for ((pool, n), scale) in self.debris.iter().zip(counts).zip(DEBRIS_CAR_VELOCITY) {
+        for (pool, n) in self.debris.iter().zip(counts) {
             if let Some(pool) = *pool {
-                sim.emit(pool, at, at, pose.velocity * scale, n as f32, floor);
+                sim.emit(pool, at, at, pose.velocity * DEBRIS_CAR_VELOCITY, n as f32, floor);
             }
         }
         if let (Some(pool), true) = (self.sparks, force > DAMAGE_KEYS[1]) {
             let n = SPARKS_BASE + SPARKS_PER_DEBRIS * counts[0] as f32;
             sim.emit_scattered(pool, at, pose.velocity * 0.3, SPARK_SPEED, n, floor);
         }
+    }
+
+    /// A flat tyre's rim on the ground for `dt` s (ours): sparks at the contact while it carries load on tarmac, none on
+    /// loose ground, snow, grass or water. The rate rises with the rim's load and the wheel's speed over the ground to
+    /// [`RIM_SPARKS_PER_SECOND`]; they leave along the ground away from the way the wheel goes.
+    pub fn rim(&mut self, sim: &mut Simulation, grind: &RimGrind, dt: f32) {
+        let hard = ground::material(grind.surface).kind == ground::Kind::Tarmac;
+        let velocity = Vec3::from(grind.velocity);
+        let speed = velocity.length();
+        let rate = if hard {
+            let load = (grind.load / RIM_FULL_LOAD).clamp(0.0, 1.0);
+            RIM_SPARKS_PER_SECOND * load * ground::smoothstep(RIM_SPEEDS, speed)
+        } else {
+            0.0
+        };
+        let Some(sum) = self.rim_sum.get_mut(grind.wheel as usize) else { return };
+        *sum += rate * dt;
+        let n = sum.floor();
+        *sum -= n;
+        let (Some(pool), true) = (self.sparks, n >= 1.0) else { return };
+        let back = Vec3::new(velocity.x, velocity.y, 0.0).normalize_or_zero() * -RIM_BACK_SPEED;
+        let at = Vec3::from(grind.at);
+        let launch = velocity * RIM_KEPT_VELOCITY + back;
+        sim.emit_scattered(pool, at + Vec3::Z * RIM_LIFT, launch, RIM_SPARK_SPEED, n, at.z);
     }
 
     /// `CSigEngineFire`: the fire's level (`Set844`).
@@ -256,13 +306,15 @@ impl CarEffects {
     }
 }
 
-/// Ours: hot sparks, small additive streaks that fade from yellow to red in a third of a second.
-fn spark_look(sprite: u32) -> Look {
+/// Ours: hot sparks, small additive streaks that fade from yellow to red in a third of a second. On the droplet sprite:
+/// the files' stone sprite is capped on screen to 0.27 % of its distance by the stone rule (`STONE_SCREEN`), a sub-pixel
+/// streak beyond a few metres, so sparks on it (the impacts', first) were never seen.
+fn spark_look() -> Look {
     Look {
-        sprite,
+        sprite: super::wheel_spray::sprites::DROP,
         colors: [[1.0, 0.9, 0.55, 1.0], [1.0, 0.55, 0.15, 0.9], [0.8, 0.2, 0.05, 0.0]],
         color_at: 0.3,
-        sizes: [[0.025, 0.025], [0.02, 0.02], [0.01, 0.01]],
+        sizes: [[0.04, 0.04], [0.03, 0.03], [0.015, 0.015]],
         size_at: 0.5,
         size_variance: 0.5,
         life: 0.35,
@@ -283,18 +335,69 @@ mod tests {
 
     #[test]
     fn the_tables_lerp_between_keys() {
-        assert_eq!(table_lerp8(0.0, &DEBRIS_COUNTS[3]), 0.0);
-        assert_eq!(table_lerp8(7430.0, &DEBRIS_COUNTS[3]), 7.0);
-        assert!((table_lerp8(9458.5, &DEBRIS_COUNTS[3]) - 9.5).abs() < 1e-3);
+        assert_eq!(table_lerp8(0.0, &DEBRIS_COUNTS[1]), 0.0);
+        assert_eq!(table_lerp8(11487.0, &DEBRIS_COUNTS[1]), 1.0);
+        assert!((table_lerp8(15587.5, &DEBRIS_COUNTS[1]) - 2.0).abs() < 1e-3);
         assert_eq!(table_lerp8(1e6, &DEBRIS_COUNTS[1]), 6.0);
     }
 
     #[test]
     fn debris_counts_grow_with_force_and_tilt() {
-        assert_eq!(debris_counts(1000.0, Vec3::Z), [0, 0, 0, 1]);
-        assert_eq!(debris_counts(19688.0, Vec3::Z), [2, 3, 2, 18]);
+        assert_eq!(debris_counts(1000.0, Vec3::Z), [0, 0, 0]);
+        assert_eq!(debris_counts(19688.0, Vec3::Z), [2, 3, 2]);
         // On its side the force is 5 times: past the last key.
-        assert_eq!(debris_counts(19688.0, Vec3::X), [4, 6, 4, 30]);
+        assert_eq!(debris_counts(19688.0, Vec3::X), [4, 6, 4]);
+    }
+
+    /// Sparks thrown by a rim of `load` N at 20 m/s on surface `surface` over `steps` frames of 7 ms.
+    fn rim_sparks(surface: u32, load: f32, steps: usize) -> usize {
+        let mut sim = super::super::sim::tests::sim(5);
+        sim.pools[0].def.name = "g_car_sparks_emitter".to_owned();
+        let mut effects = CarEffects::new(&mut sim);
+        let grind = RimGrind { wheel: 1, surface, load, at: [0.0, 0.0, 1.0], velocity: [0.0, -20.0, 0.0] };
+        for _ in 0..steps {
+            effects.rim(&mut sim, &grind, 0.007);
+        }
+        sim.spawned().len()
+    }
+
+    #[test]
+    fn a_loaded_rim_on_tarmac_throws_sparks_by_its_load_and_speed() {
+        const GRAVEL: u32 = 0x11;
+        const TARMAC: u32 = 0x25;
+        // The tarmac rows a drive on RSF 504 met under a flat front tyre.
+        assert!([0x25, 0x2d, 0x41, 0x45].iter().all(|&id| ground::material(id).kind == ground::Kind::Tarmac));
+        let full = rim_sparks(TARMAC, RIM_FULL_LOAD, 100);
+        // 900 a second for 0.7 s (the pool's slots cap what lives, not what is born); fractions carry between steps.
+        assert!((625..=631).contains(&full), "{full}");
+        let half = rim_sparks(TARMAC, 0.5 * RIM_FULL_LOAD, 100);
+        assert!(half > full / 3 && half < full * 2 / 3, "{half} of {full}: the load sets the rate");
+        assert_eq!(rim_sparks(TARMAC, 0.0, 100), 0, "a whole tyre's rim carries nothing");
+        assert_eq!(rim_sparks(GRAVEL, RIM_FULL_LOAD, 100), 0, "no sparks on gravel");
+        assert_eq!(rim_sparks(0x6b, RIM_FULL_LOAD, 100), 0, "none on grass");
+        assert_eq!(rim_sparks(0x75, RIM_FULL_LOAD, 100), 0, "none on snow");
+        assert_eq!(rim_sparks(0x9d, RIM_FULL_LOAD, 100), 0, "none on water");
+    }
+
+    #[test]
+    fn a_slow_rim_throws_none_and_the_sparks_trail_the_wheel() {
+        let mut sim = super::super::sim::tests::sim(5);
+        sim.pools[0].def.name = "g_car_sparks_emitter".to_owned();
+        let mut effects = CarEffects::new(&mut sim);
+        let slow = RimGrind { wheel: 0, surface: 0x25, load: RIM_FULL_LOAD, at: [0.0; 3], velocity: [0.0, -0.5, 0.0] };
+        for _ in 0..200 {
+            effects.rim(&mut sim, &slow, 0.007);
+        }
+        assert!(sim.spawned().is_empty());
+        let fast = RimGrind { velocity: [0.0, -20.0, 0.0], ..slow };
+        for _ in 0..50 {
+            effects.rim(&mut sim, &fast, 0.007);
+        }
+        let births = sim.spawned();
+        assert!(!births.is_empty());
+        // Driving along -y: the mean launch is the kept share of the car's pace, pushed back (+y) along the ground.
+        let mean_y = births.iter().map(|b| b.velocity[1]).sum::<f32>() / births.len() as f32;
+        assert!((mean_y - (-20.0 * RIM_KEPT_VELOCITY + RIM_BACK_SPEED)).abs() < 1.0, "{mean_y}");
     }
 
     #[test]

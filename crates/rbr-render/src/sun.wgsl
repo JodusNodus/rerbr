@@ -20,6 +20,8 @@ struct Mode {
 @group(1) @binding(0) var texture0: texture_2d<f32>;
 @group(1) @binding(2) var texture_sampler: sampler;
 @group(1) @binding(3) var<uniform> mode: Mode;
+// `texture0`'s alpha for `fs_sun` (`sun_cut.rs`), or `texture0` itself where it has none.
+@group(1) @binding(13) var cut_texture: texture_2d<f32>;
 
 struct VertexIn {
     @location(0) position: vec3<f32>,
@@ -83,10 +85,24 @@ fn fs_sun(v: Out) {
     // cascade 3.1 ms, 0.95 so (2026-11-26). At the footprint (0.7 ms) the coarser alpha filled the crowns' gaps,
     // flattening their sun-dapple; the implicit level's anisotropic filtering cost more on RSF and BTB.
     if (mode.alpha_test != 0u || mode.cutout != 0u) {
-        let texels = v.uv0 * vec2<f32>(textureDimensions(texture0));
+        let size = textureDimensions(texture0);
+        let texels = v.uv0 * vec2<f32>(size);
         let across = max(length(dpdx(texels)), length(dpdy(texels)));
-        let level = max(log2(max(across, 1e-6)) + mode.mip_bias - SUN_ALPHA_FINER, 0.0);
-        if (textureSampleLevel(texture0, texture_sampler, v.uv0, level).a <= mode.alpha_ref) {
+        let footprint = log2(max(across, 1e-6)) + mode.mip_bias;
+        // The mask (`sun_cut.rs`) holds those texels side by side, from the texture's level `first`: the finer texel
+        // read from the texture is 8 texels from its neighbour's, a cache miss a fragment (Ouninpohja's cascades 8.35
+        // ms at 4096, 2026-12-16).
+        let mask = textureDimensions(cut_texture);
+        let level = footprint - log2(f32(size.x) / f32(mask.x));
+        var alpha: f32;
+        if (mask.x != size.x && level >= 0.0) {
+            let at = min(u32(level + 0.5), textureNumLevels(cut_texture) - 1u);
+            let within = vec2<f32>(textureDimensions(cut_texture, at));
+            alpha = textureLoad(cut_texture, vec2<i32>(min(fract(v.uv0) * within, within - 1.0)), at).r;
+        } else {
+            alpha = textureSampleLevel(texture0, texture_sampler, v.uv0, max(footprint - SUN_ALPHA_FINER, 0.0)).a;
+        }
+        if (alpha <= mode.alpha_ref) {
             discard;
         }
     }

@@ -24,6 +24,10 @@ const SCREAM_POWER: f32 = 8000.0;
 /// step, and 1.02 plays each, up to 140 impacts a second (the Lancer drive), a rattle the mixer's cap
 /// of 3 ranged impacts only thins.
 const GAP_STEPS: u32 = 21;
+/// Ours: after a scream the next plays only after this many steps (1 s: a grunt is 0.36 s, and 1.02's hits above
+/// [`SCREAM_POWER`] are far apart) and, like the ranged impact, for a new contact or one [`HARDER`] than the last.
+/// A hard hit that bounces or rolls gives one grunt, not one for every step of it stacked on each other.
+const SCREAM_GAP_STEPS: u32 = 143;
 pub(crate) const HARDER: f32 = 1.5;
 /// Ours: a ranged impact's level is its power's share of this (amplitude by the hit's strength); 1.02 plays a
 /// touch of 100 as loud as a crash. The sample still follows the power.
@@ -56,6 +60,8 @@ pub struct Impacts {
     /// Steps until the next ranged impact may play, and the last one's power ([`GAP_STEPS`]).
     wait: u32,
     last_power: f32,
+    /// Steps until the next scream may play ([`SCREAM_GAP_STEPS`]).
+    scream_wait: u32,
     /// Steps left of the contact and its emitting steps so far ([`HOLD_STEPS`]).
     hold: u32,
     run: u32,
@@ -80,13 +86,16 @@ impl Impacts {
         mut rand: impl FnMut() -> u32,
     ) -> Vec<Command> {
         self.wait = self.wait.saturating_sub(1);
+        self.scream_wait = self.scream_wait.saturating_sub(1);
         let hit = hits.iter().max_by(|a, b| a.force.total_cmp(&b.force)).filter(|h| h.force >= MIN_POWER);
         let new = hit.is_some();
         let power = hit.map_or(0.0, |h| h.force);
         let ranged = hit.is_some_and(|h| (1..4).contains(&(h.kind as i32)));
         let touching = self.hold > 0;
         let mut out = Vec::new();
-        if new && power > SCREAM_POWER && inside && self.scream_count > 0 {
+        let fresh = !touching || power > self.last_power * HARDER;
+        if new && power > SCREAM_POWER && inside && self.scream_count > 0 && self.scream_wait == 0 && fresh {
+            self.scream_wait = SCREAM_GAP_STEPS;
             out.push(Command::StopSpeech);
             out.push(Command::Shot { shot: Shot::Scream(rand() as usize % self.scream_count), gain: self.scream_gain });
         }
@@ -164,6 +173,25 @@ mod tests {
         (0..GAP_STEPS).for_each(|_| _ = impacts.step(&[], 0.0, false, None, || 0));
         let both = [hit(300.0)[0], hit(1000.0)[0]];
         assert_eq!(impacts.step(&both, 0.0, false, None, || 0), [Command::Shot { shot: Shot::Ranged(6), gain: 1.0 }]);
+    }
+
+    #[test]
+    fn a_hard_hit_that_goes_on_gives_one_grunt() {
+        let screams =
+            |out: &[Command]| out.iter().filter(|c| matches!(c, Command::Shot { shot: Shot::Scream(_), .. })).count();
+        let mut impacts = Impacts::new(1.0, 0.5, 20, 2);
+        // An emit over the scream's power at every step for 0.7 s (a car pressed against a tree): one grunt.
+        let heard: usize = (0..100).map(|_| screams(&impacts.step(&hit(20000.0), 5.0, true, None, || 0))).sum();
+        assert_eq!(heard, 1);
+        // The contact over and a second on, a new hit grunts again; one 0.2 s after the last does not.
+        for _ in 0..SCREAM_GAP_STEPS + HOLD_STEPS {
+            impacts.step(&[], 5.0, true, None, || 0);
+        }
+        assert_eq!(screams(&impacts.step(&hit(20000.0), 5.0, true, None, || 0)), 1);
+        for _ in 0..30 {
+            impacts.step(&[], 5.0, true, None, || 0);
+        }
+        assert_eq!(screams(&impacts.step(&hit(20000.0), 5.0, true, None, || 0)), 0);
     }
 
     #[test]

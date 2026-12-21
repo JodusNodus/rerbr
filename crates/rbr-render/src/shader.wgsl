@@ -44,8 +44,8 @@ struct Frame {
     // reflected; y 1 in the in-car view (`renderer::Renderer::set_outside_view`); z 1 when the reflection probes are
     // baked (`surrounding`); w 1 when the surroundings cube holds the stage around the car (`paint_mirrored`).
     reflection: vec4<f32>,
-    // x how wet the stage is: 0 dry, 0.5 damp, 1 wet (`road_shine`); y the car's dirt level (`dirt.rs`); w 1 when the
-    // dirt maps' alpha is raised to its square root (ours, with the surfaces' dirt: weak maps show).
+    // x wetness (0 dry, 0.5 damp, 1 wet), y dirt level, z sun through the cabin windows,
+    // w 1 for drizzle on damp ground (`puddled`).
     wetness: vec4<f32>,
     // Renderer additions (`renderer::Enhance`): x 1 for the aerial perspective (`fogged`), y 1 for the flowing water
     // (`water_flowing`), z 1 for the puddles (`wet_plus`); w the screen dither's phase (`dither`: 0 still, else 1 to 16
@@ -87,6 +87,10 @@ struct Frame {
     height_fog: vec4<f32>,
     // The car body's model space to stage space, for its parts kept in model space (`placed`).
     car_body: mat4x4<f32>,
+    // The car's four reflection probes and in xy their blend, `probe_cells` at the body's origin once a frame
+    // (`Probes::cells`): `car_cells`.
+    car_probes: vec4<i32>,
+    car_blend: vec4<f32>,
     // The moon's light on the stage at night (`Atmosphere::moonlight`), and w the night's level (1 under a clear sky,
     // less under cloud; `Atmosphere::night_level`), which the night sky takes.
     moon: vec4<f32>,
@@ -121,6 +125,12 @@ struct Frame {
     // Our grass's profile in this view (`grass::Level::in_view`, `grass_density`): its share near the eye, the metres it
     // stays full within, the metres from which it fades out and by which it has faded to none.
     grass: vec4<f32>,
+    // The lamps' bounce off the ground (`lamp_bounce.rs`, `lamp_ground` in `night.wgsl`, ours): five patches, each a
+    // position and its area (w 0: none) then its flux colour (lamp units times m2); last the ground's normal and w 1
+    // when any patch is lit. The headlights' four first, then the rear lamps'.
+    bounce: array<vec4<f32>, 11>,
+    // The car's parts that move on their own, model space to stage space by slot (`renderer::parts`, `placement`).
+    parts: array<mat4x4<f32>, 32>,
 }
 
 struct Mode {
@@ -148,7 +158,8 @@ struct Mode {
     // The near ground's detail window in texture 0's uv (low u and v, width and height; z 0 for none;
     // `terrain_detail`).
     detail: vec4<f32>,
-    // A lit lamp's part's glow colour and, in w, its luminance (`stage::Shade::glow`, `lamp_shown`).
+    // A lit lamp's part's glow colour and, in w, its luminance (`stage::Shade::glow`, `lamp_shown`). On any other
+    // face, w 0: the colour its emissive mask shines in where its car states one (`backlit`), zero for the mask's own.
     lamp: vec4<f32>,
     // x and y texture 0's and texture 1's bank shares (`terrain_detail::bank_shares`; `terrain_bank`); z 1 for the near
     // ground (`stage::DrawState::ground`, `detail_draw`) plus texture 0's deep loose layer's share; w its relief strength
@@ -163,7 +174,7 @@ struct Mode {
     // xy a BTB material's factors on the sky and bounce light and on the sun's (`stage::Light`, `own_light`); 1 for none.
     // z 1 for a converted stage's grass ground (`stage::DrawState::grass`, `grass_warmed`).
     tint: vec4<f32>,
-    // A BTB road's dry sheen: x its roughness, zero for none (`stage::Sheen`, `with_sheen`).
+    // A BTB road's dry sheen: x its roughness, zero for none, y its strength (`stage::Sheen`, `with_sheen`).
     sheen: vec4<f32>,
     // A multilayer material (`stage::Layers`, `layered`): x 0 none, 1 details at the world position, 2 at the uv; y magicMult.
     layer: vec4<f32>,
@@ -276,6 +287,8 @@ fn in_car() -> bool {
 }
 // The car's lamps light the stage's draws (`renderer::PipelineKey::lamps`).
 override LAMPS: bool = false;
+// The lamps' bounce off the ground (`lamp_ground` in `night.wgsl`): off with `RERBR_NO_LAMP_BOUNCE`, for before and after captures.
+override LAMP_BOUNCE: bool = true;
 // The stage has our grass field (`renderer::Enhance::grass`, `grass.rs`): the ground under it is thatched (`thatch`).
 override GRASS: bool = false;
 // The main view's draws after the depth prepass read the sun's shadow from its mask (`sun_mask.wgsl`), at the pixel
@@ -321,6 +334,11 @@ struct Probes {
 @group(0) @binding(20) var cloud_shadow_sampler: sampler;
 // The road surfaces' relief tiles (`crate::relief`, `relief_tile` in `terrain_detail.wgsl`).
 @group(0) @binding(23) var relief_tiles: texture_2d_array<f32>;
+// The car's shadow (x) and contact (y) on the ground about it (`renderer::car_ground`, `car_ground_at`).
+@group(0) @binding(24) var car_ground: texture_2d<f32>;
+// The cabin's window light that is the same for every face (`renderer::cabin_lights`, `fs_cabin_lights`): texel 0
+// the light overhead, texel 1 the window light the cabin sees out by.
+@group(0) @binding(25) var cabin_lights: texture_2d<f32>;
 @group(1) @binding(0) var texture0: texture_2d<f32>;
 @group(1) @binding(1) var texture1: texture_2d<f32>;
 @group(1) @binding(2) var texture_sampler: sampler;
@@ -550,15 +568,27 @@ fn vs_clouded_placed(v: VertexIn, i: InstanceIn, @builtin(vertex_index) index: u
     );
 }
 
-// `v` in stage space. The car's parts that move only with its body are kept in its model space and drawn as instance
-// 1 (`Renderer::set_car_vertices`): `frame.car_body` places them as `Playback::apply` places the others.
+// What places a vertex kept in the car's model space drawn as `instance` (`GpuMesh::instance`): above bit 1 the slot
+// plus 1 of a part that moves on its own (`renderer::parts`), else the body.
+fn placement(instance: u32) -> mat4x4<f32> {
+    let part = instance >> 2u;
+    if (part != 0u) {
+        return frame.parts[part - 1u];
+    }
+    return frame.car_body;
+}
+
+// `v` in stage space. The car's parts are kept in its model space and drawn with instance bit 0 set
+// (`Renderer::set_car_vertices`): the body places those that move only with it, as `Playback::apply` places the
+// others, and its own matrix each of those that move on their own (`placement`).
 fn placed(v: VertexIn) -> VertexIn {
-    if (v.instance == 0u) {
+    if ((v.instance & 1u) == 0u) {
         return v;
     }
     var out = v;
-    let turn = mat3x3<f32>(frame.car_body[0].xyz, frame.car_body[1].xyz, frame.car_body[2].xyz);
-    out.position = (frame.car_body * vec4<f32>(v.position, 1.0)).xyz;
+    let m = placement(v.instance);
+    let turn = mat3x3<f32>(m[0].xyz, m[1].xyz, m[2].xyz);
+    out.position = (m * vec4<f32>(v.position, 1.0)).xyz;
     out.normal = turn * v.normal;
     // Where a cabin vertex sees the sky turns with it (`car::cabin::turned`).
     if (v.specular.y >= CABIN_INTERIOR) {
@@ -905,7 +935,7 @@ fn shade_stage(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
     }
     if (water_draw()) {
         let surface = water_flowing(v);
-        return vec4<f32>(graded(fogged(surface.rgb, v.world)), surface.a);
+        return vec4<f32>(fogged(graded(surface.rgb), v.world), surface.a);
     }
     // The textures' colour, then lit by the vertex light.
     var surface = first.rgb;
@@ -1030,6 +1060,13 @@ fn shade_stage(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
         let half = crown_radii(v).y;
         if (is_crown(v)) {
             albedo = albedo * mix(CROWN_LIFT, 1.0, smoothstep(CROWN_SHRUB.x, CROWN_SHRUB.y, half));
+            // Roll bright green crown texels towards the upper leaf reflectance.
+            // Neutral snow, bark and autumn colours keep their own albedo.
+            let y = dot(albedo, vec3<f32>(0.2126, 0.7152, 0.0722));
+            let excess = max(y - 0.09, 0.0);
+            let green = smoothstep(0.005, 0.04, albedo.g - max(albedo.r, albedo.b));
+            let leaf = min(y, 0.09) + excess / (1.0 + excess / 0.06);
+            albedo *= mix(1.0, leaf / max(y, 1e-5), green * indirect_daylight());
         }
     }
     var sun_seen = 1.0;
@@ -1051,8 +1088,8 @@ fn shade_stage(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
         } else {
             sun_seen = own_sun_seen(v, under_cloud);
         }
-        // Lit in linear light (`own_light`), then back to the display colour the rest of the frame works in. A BTB
-        // normal map's normal takes the light; the shadows keep the face's.
+        // Lit in linear light (`own_light`), which the rest of the stage's shading keeps. A BTB normal map's normal
+        // takes the light; the shadows keep the face's.
         sun_normal = raised.sunward;
         sun_seen *= raised.sun;
         if (bump_draw()) {
@@ -1062,26 +1099,28 @@ fn shade_stage(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
                 sun_normal = normalize(lit.normal + raised.sunward - normalize(v.normal));
             }
         }
-        colour = pow(own_light(lit, sun_seen, under_cloud) * albedo, vec3<f32>(1.0 / 2.2));
+        colour = own_light(lit, sun_seen, under_cloud) * albedo;
         base = colour;
         if (highlight_draw()) {
             colour = with_highlight(colour, lit, front, sun_seen);
         }
     } else {
+        // The game's look (`--no-relight`, or before the day's light is read back): a display colour, brought to linear
+        // light once after the lamps.
         colour = relit(v) * surface * (0.5 * (mode.tint.x + mode.tint.y));
     }
     // Our wet road (`wet_plus`), with the puddles' addition in wet and damp weather where the surface takes it.
     let wet = frame.enhance.z != 0.0 && frame.wetness.x > 0.0;
     let wet_road = wet && detail_draw() && v.wet.x > 0.0;
     if (own && specular_draw() && !wet_road) {
-        colour = with_specular(colour, v, front, sun_seen);
+        colour = with_specular(colour, v, front, sun_seen, raised.water);
     }
     // The sheen of a BTB road, where the collision surface under the vertex is tarmac (`v.wet`, `puddles::mark_roads`:
     // tarmac 1, gravel 0.5, snow -1), fading out at the road's edge; it replaces the highlight there.
     if (own && sheen_draw() && !wet_road) {
         let road = smoothstep(0.6, 0.9, v.wet.x);
         if (road > 0.0) {
-            colour = mix(colour, mix(base, with_sheen(base, lit, front, sun_seen), SHEEN_STRENGTH), road);
+            colour = mix(colour, mix(base, with_sheen(base, lit, front, sun_seen, raised.water), mode.sheen.y), road);
         }
     }
     // The game's highlight off the road's specular map: the stones' detail on gravel, so kept beside our reflection.
@@ -1091,7 +1130,13 @@ fn shade_stage(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
         if (own) {
             shine *= sun_seen * min(dot(frame.day_sun.rgb, vec3<f32>(0.2126, 0.7152, 0.0722)) / NOON_DIRECT, 1.0);
         }
-        colour = colour + shine;
+        // The game's highlight adds to the display colour (its values are calibrated on it): the one place the lit
+        // stage goes through display colours (`own` only; a game look's colour is display already).
+        if (own) {
+            colour = graded(ungraded(colour) + shine);
+        } else {
+            colour = colour + shine;
+        }
     }
     // The game's shadow light maps are not used: the sun's cascades and far layer cast for any sun, and the moon.
     // How much the sun's shadows reach here (`sun_light` below fades out with it).
@@ -1109,11 +1154,11 @@ fn shade_stage(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
     }
     if (own) {
         let lux = lamp_lux(lamps) * frame.day_sun.w / SKY_PI;
-        colour = pow(pow(colour, vec3<f32>(2.2)) + albedo * lux, vec3<f32>(1.0 / 2.2));
+        colour = colour + albedo * lux;
     } else if (night) {
-        colour = night_lit(surface, v, front, lamps);
+        colour = graded(night_lit(surface, v, front, lamps));
     } else {
-        colour = colour + lamp_albedo(surface, v) * lamp_knee(lamps) * frame.dusk.w;
+        colour = graded(colour + lamp_albedo(surface, v) * lamp_knee(lamps) * frame.dusk.w);
     }
     // A pixel's size across the view at the point, metres (the rain's splashes, `splashes`; in uniform control flow).
     var pixel = 0.0;
@@ -1123,12 +1168,12 @@ fn shade_stage(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
     if (wet_road) {
         // The light on the road: its lit colour's luminance over its albedo's (a white face's, as the splashes take it).
         let luma = vec3<f32>(0.2126, 0.7152, 0.0722);
-        let light = dot(graded(colour), luma) / max(dot(albedo, luma), 0.01);
+        let light = dot(colour, luma) / max(dot(albedo, luma), 0.01);
         colour = wet_plus(colour, v, raised.water, light, pixel, select(-1.0, sun_seen, own));
     }
     // The near ground (`stage::DrawState::ground`) gets fine detail where its textures are blurred.
     if (detail_draw()) {
-        colour = colour * ground_detail(v.world);
+        colour = colour * display_gain(ground_detail(v.world));
         if (GRASS && mode.cutout == 0u) {
             colour = thatch(colour, v, cross(dpdx(v.world), dpdy(v.world)));
         }
@@ -1141,32 +1186,32 @@ fn shade_stage(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
         // Our light holds the sun's, the car's and the clouds' shadows (`own_sun_seen`); the contact shadow and the
         // leaves' glow stay.
         if (frame.ground.x != 0.0) {
-            colour = colour * (1.0 - frame.ground.x * car_contact(v.world));
+            colour = colour * display_gain(1.0 - frame.ground.x * car_contact(v.world));
         }
         if (near_sun > 0.0 && frame.skylight.y > 0.0) {
-            colour = colour * (1.0 + leaf_glow(v, sun_seen, first.rgb) * near_sun);
+            colour = colour * display_gains(1.0 + leaf_glow(v, sun_seen, first.rgb) * near_sun);
         }
     } else {
         // The sun shadow fades where the point sees little sky (in the shade of trees or banks).
         let open_sky = smoothstep(0.3, 0.8, sky_share(v));
         if (frame.shadow.x * open_sky != 0.0) {
-            colour = colour * (1.0 - frame.shadow.x * car_shadow(v.world) * open_sky);
+            colour = colour * display_gain(1.0 - frame.shadow.x * car_shadow(v.world) * open_sky);
         }
         if (frame.ground.x != 0.0) {
-            colour = colour * (1.0 - frame.ground.x * car_contact(v.world));
+            colour = colour * display_gain(1.0 - frame.ground.x * car_contact(v.world));
         }
         // Under a cloud's shadow (`cloud_shadow`) the sun's own shadows fade with the sunlight they take away.
-        colour = colour * (1.0 - CLOUD_SHADE * under_cloud * mix(0.4, 1.0, open_sky));
+        colour = colour * display_gain(1.0 - CLOUD_SHADE * under_cloud * mix(0.4, 1.0, open_sky));
         // At night the moon's shadows are in `night_lit`, off the lamps' light.
         if (near_sun > 0.0 && !night) {
-            colour = colour * mix(vec3<f32>(1.0), sun_light(v, front, open_sky, first.rgb), near_sun * (1.0 - under_cloud));
+            colour = colour * display_gains(mix(vec3<f32>(1.0), sun_light(v, front, open_sky, first.rgb), near_sun * (1.0 - under_cloud)));
         }
     }
-    colour = backlit(colour, first.rgb, v.uv0, 1.0);
+    colour = backlit_linear(colour, first.rgb, v.uv0, 1.0);
     if (RELIEF_SHOW) {
-        return vec4<f32>(mix(graded(fogged(colour, v.world)), raised.shown.rgb, raised.shown.a), alpha);
+        return vec4<f32>(mix(fogged(colour, v.world), raised.shown.rgb, raised.shown.a), alpha);
     }
-    return vec4<f32>(graded(fogged(colour, v.world)), alpha);
+    return vec4<f32>(fogged(colour, v.world), alpha);
 }
 
 // A texel's backlight (ours): the texel glows in the light of its emissive mask (the RBRHUD gauges' `emissive_mask`,
@@ -1190,11 +1235,29 @@ fn backlit(colour: vec3<f32>, texel: vec3<f32>, uv: vec2<f32>, facing: f32) -> v
     let c = clamp(facing, 1e-3, 1.0);
     let shown = select(1.0, clamp(1.0 - DIAL_RECESS * sqrt(1.0 - c * c) / c, 0.0, 1.0), frame.night.z != 0.0);
     if (mode.glow.z == 1.0) {
-        return max(colour, shining(backlight, texel, SIGNAL_LUMINANCE) * shown);
+        return max(colour, ungraded(shining(backlight, texel, SIGNAL_LUMINANCE)) * shown);
     }
     let dusk = select(frame.dusk.w, 1.0, frame.night.x != 0.0);
     let l = select(DIAL_LUMINANCE, mix(DISPLAY_LUMINANCE, DIAL_LUMINANCE, dusk), mode.glow.z == 2.0);
-    return colour + texel * backlight * l * pre_exposure() * shown;
+    // The car's own instrument light (`mode.lamp`; the car description's `lights.dash`): the light behind what is
+    // printed white. A coloured needle or mark is its own filter and keeps its hue, by the texel's saturation (as a
+    // plain product the Golf's orange needles and red line went yellow-green under its green, 2026-12-18).
+    var tint = vec3<f32>(1.0);
+    if (any(mode.lamp.rgb != vec3<f32>(0.0))) {
+        let top = max(texel.r, max(texel.g, texel.b));
+        let own = (top - min(texel.r, min(texel.g, texel.b))) / max(top, 1e-4);
+        tint = mix(mode.lamp.rgb, tint, own);
+    }
+    return colour + texel * backlight * tint * l * pre_exposure() * shown;
+}
+
+// `backlit` over a linear colour (the stage's). The glow adds to the display colour, as it always did (the dials' and
+// the digits' look was set that way): only the draws with a glow go through it.
+fn backlit_linear(colour: vec3<f32>, texel: vec3<f32>, uv: vec2<f32>, facing: f32) -> vec3<f32> {
+    if (mode.glow.x == 0.0) {
+        return colour;
+    }
+    return graded(backlit(ungraded(colour), texel, uv, facing));
 }
 
 // A display's luminance by day, cd/m2 (ours): a sunlight-readable dash's full brightness. At 300 (a dimmed screen) the
@@ -1291,7 +1354,7 @@ fn shade_car(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
     // The car's shadow takes only the sun's term (and a crack's glint): faces turned from the sun skip it.
     var shadowed = 0.0;
     if (lit_class() == 4u || dot(n, -frame.sun.xyz) > 0.0) {
-        shadowed = car_shadow(v.world);
+        shadowed = car_shadow_of(v.world, !(CABIN_LOW && in_car() && cabin_set(v)));
     }
     let view = normalize(frame.eye.xyz - v.world);
     // A window's crack (ours): its normal from the crack texture's alpha, and the facets' glint in the sun.
@@ -1307,7 +1370,21 @@ fn shade_car(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
     // In the in-car view the interior has no shadow of the car's own body and no light from the surroundings, as
     // in the game (`notes/formats.md` "Shaders and vertex layouts", car constants), and [`INTERIOR_AMBIENT`] times the ambient.
     let inside = in_car();
-    let outside = surroundings(n, v.world);
+    // The surroundings' light (two lookups of four probes and two of the sky a pixel), only where the face takes it.
+    // Inside the car: the paint outside the interior set (the bonnet through the glass), and the interior set but by
+    // the day's light with the sun's cascades, where `cabin_day_lit`'s sun takes the cascades (where it would take
+    // `outside.a` instead, its term is 0) and only paint open to the sky (`CABIN_OUT`) mixes in the outside's light.
+    // The rest takes the interior ambient. The same frame; at Low in the cockpit on a low-end GPU the cabin's faces
+    // were 3.7 of 15 ms, the most of it this lookup and `cabin_lights`'.
+    var outside = vec4<f32>(1.0);
+    let cascades = frame.sun_shadow.x != 0.0 && frame.sun_shadow.z == 0.0;
+    let paint = mode.fresnel.z != 0.0;
+    let day_cabin = day_on() && !second_draw() && DEBUG_VIEW == 0u && cascades;
+    let open_paint = paint && 1.0 - v.specular.z > CABIN_OUT.x;
+    let interior = cabin_set(v);
+    if (!inside || (lit_class() == 1u && select(paint, !day_cabin || open_paint, interior))) {
+        outside = surroundings(n, v.world);
+    }
     var around = select(outside, vec4<f32>(vec3<f32>(INTERIOR_AMBIENT), 1.0), inside);
     var sunlit = 1.0;
     if (!inside) {
@@ -1339,6 +1416,10 @@ fn shade_car(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
     if (car_role() == ROLE_WHEEL && day_lit() && car_look()) {
         metal = smoothstep(WHEEL_LUMA.x, WHEEL_LUMA.y, dot(surface, vec3<f32>(0.2126, 0.7152, 0.0722)));
         colour = colour * mix(RUBBER_ALBEDO, 1.0, metal);
+        // On a damp or wet stage the rubber is wet (ours, `WET_RUBBER`): darker, with more of the sun's highlight.
+        let wet = min(frame.wetness.x, 1.0) * (1.0 - metal);
+        colour = colour * mix(1.0, WET_RUBBER.x, wet);
+        gloss = mix(gloss, max(gloss, WET_RUBBER.y), wet);
         // The dust sits low on the tyre: the rubber higher up keeps `RUBBER_DIRT_HIGH` of its dirt.
         let low = 1.0 - smoothstep(TYRE_BAND.x, TYRE_BAND.y, world_height(v.world));
         dirt_share = mix(mix(RUBBER_DIRT_HIGH, 1.0, low), 1.0, metal);
@@ -1455,8 +1536,9 @@ fn shade_car(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
         // Paint reflects less and a little blurred (`PAINT_GLOSS`).
         var shine = reflected(reflect(-view, n), PAINT_GLOSS.y) * f * PAINT_GLOSS.x * alpha * clean;
         // In the cabin only paint open to the sky (the bonnet seen through the glass, as `cabin_light` takes it) keeps
-        // its reflection, of what it sees out of the windows (`cabin_open`); the rest reflects as the cabin's plastics
-        // (`cabin_sheen`), whatever its class's Fresnel (the Clio Rally3's dash, `Kf` 1 from 0, read as glass).
+        // its reflection, of what it sees out of the windows (`cabin_open`); the rest none, whatever its class's Fresnel
+        // (the Clio Rally3's dash, `Kf` 1 from 0, read as glass). The plastics' faint sheen of the sky (2 to 3 %) went
+        // 2026-12-17 (user decision): 0.18 ms on a slow GPU.
         if (cabin_face) {
             let paint = select(0.0, smoothstep(CABIN_OUT.x, CABIN_OUT.y, 1.0 - v.specular.z), mode.fresnel.z != 0.0);
             // With the day's light the coat takes the open paint's reflection.
@@ -1464,10 +1546,8 @@ fn shade_car(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
             if (finished()) {
                 let seen = cabin_open(cabin_seen(v), 1.0 - v.specular.z, reflect(-view, n));
                 shaded = finish_over(shaded, finish_mirror(v, n, view, gloss, seen, shaded));
-                shine = open * paint;
-            } else {
-                shine = mix(cabin_sheen(v, n, view) * gloss, open, paint);
             }
+            shine = open * paint;
         } else if (finish_owns) {
             // A finish's reflection in place of the class's and of the clear coat (`finish.wgsl`).
             let open = specular_occlusion(visible, nv, mix(FINISH_BLUR.x, FINISH_BLUR.y, mode.finish[1].w) / 7.0);
@@ -1527,7 +1607,7 @@ fn shade_car(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
     // which takes the place of the backlight.
     if (lit_class() == 3u) {
         let emitted = textureSampleLevel(glow_texture, texture_sampler, v.uv0, 0.0).rgb;
-        colour = max(colour, lamp_shown(select(first.rgb, emitted, mode.glow.x != 0.0), v.world, view));
+        colour = max(colour, ungraded(lamp_shown(select(first.rgb, emitted, mode.glow.x != 0.0), v.world, view)));
     } else {
         colour = backlit(colour, first.rgb, v.uv0, dot(n, view));
     }
@@ -1545,7 +1625,7 @@ fn shade_car(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
     if (CABIN && in_car() && lit_class() != 0u && cabin_set(v)) {
         return vec4<f32>(graded(colour), alpha);
     }
-    return vec4<f32>(graded(fogged(colour, v.world)), alpha);
+    return vec4<f32>(fogged(graded(colour), v.world), alpha);
 }
 
 // The baked vertex light of an unlit world draw moved from the bake's sun to the drawn one (`relight.rs`, ours): the
@@ -1613,6 +1693,11 @@ const BOUNCE: f32 = 1.0;
 fn baked_hue(c: vec3<f32>) -> vec3<f32> {
     let most = max(c.r, max(c.g, c.b));
     return mix(vec3<f32>(1.0), c / max(most, 1e-3), smoothstep(0.02, 0.08, most));
+}
+
+// Fade the daylight treatment with the true sun elevation, including at moonrise.
+fn indirect_daylight() -> f32 {
+    return smoothstep(0.0, 0.18, frame.skylight.y) * (1.0 - frame.night.x);
 }
 
 fn own_light(v: VertexOut, sun_seen: f32, under_cloud: f32) -> vec3<f32> {
@@ -1703,6 +1788,14 @@ fn own_light(v: VertexOut, sun_seen: f32, under_cloud: f32) -> vec3<f32> {
     }
     let sky_seen = combine_ao(min(ambient_occlusion, 1.0 - v.sky.z), contact);
     let ambient_seen = combine_ao(ambient_occlusion, contact);
+    // Foliage cards see the sky through gaps in their own canopy. Keep direct
+    // sun and transmission, attenuate diffuse light most in closed crowns.
+    if (tuft || crown) {
+        let open = smoothstep(0.08, 0.95, min(ambient_occlusion, 1.0 - v.sky.z));
+        let diffuse = mix(1.0, mix(0.36, 0.88, open), indirect_daylight());
+        sky *= diffuse;
+        bounce *= diffuse;
+    }
     return pow(hue, vec3<f32>(2.2)) * (((sky * sky_seen + bounce * ambient_seen) * ((1.0 + through) * mode.tint.x) + sun * mode.tint.y) * occlusion);
 }
 
@@ -1916,6 +2009,8 @@ const SPATTER_SPOTS: f32 = 0.35;
 const WHEEL_LUMA: vec2<f32> = vec2<f32>(0.3, 0.55);
 const RUBBER_ALBEDO: f32 = 0.6;
 const RUBBER_SPATTER: f32 = 0.5;
+// Wet rubber (ours, by the stage's wetness): its albedo of the dry rubber's, and the least of its specular strength.
+const WET_RUBBER: vec2<f32> = vec2<f32>(0.72, 0.7);
 const RIM_METAL: f32 = 0.55;
 // The specular of a wheel's rubber and of its metal as DiRT Rally's wheel maps hold it (the texture's alpha over its
 // brightness: the Impreza's, Escort's and 306's, 0.0 to 0.25 on the dark texels, 0.5 to 0.6 on the bright), for a
@@ -2131,6 +2226,8 @@ fn lit(colour: vec3<f32>, n: vec3<f32>, view: vec3<f32>, sunlit: f32, ambient: v
         if (street_on()) {
             linear += albedo * lamp_lux(street_sum(world, n, false)) * frame.day_sun.w / SKY_PI;
         }
+        // The car's lamps' bounce off the ground (`lamp_ground`), as much of it as the body lets reach the face.
+        linear += albedo * lamp_lux(lamp_ground(world, n, false, 1.0)) * body_visible * frame.day_sun.w / SKY_PI;
         return pow(linear, vec3<f32>(1.0 / 2.2));
     }
     let h = normalize(to_sun + view);
@@ -2255,14 +2352,49 @@ fn ground_bounce(world: vec3<f32>, n: vec3<f32>) -> GroundLight {
         let xz = world.xz + n.xz * select(1.5, 4.0, k == 1u);
         var g = ground_at(xz);
         if (frame.occlusion.w != 0.0) {
-            let q = vec3<f32>(xz.x, frame.occlusion.z, xz.y);
-            g.sun *= 1.0 - car_shadow(q);
-            g.sky *= 1.0 - car_contact(q);
+            let under = car_ground_at(xz);
+            g.sun *= 1.0 - under.x;
+            g.sky *= 1.0 - under.y;
         }
         light.sun += g.sun * seen;
         light.sky += g.sky * seen;
     }
     return light;
+}
+
+// The side of the square about the car that `car_ground` holds, metres (`renderer::car_ground::SPAN`).
+const CAR_GROUND_SPAN: f32 = 16.0;
+
+// The car's shadow and contact at `xz` on the ground under it: `car_shadow` and `car_contact` there, from the map
+// drawn once a frame (`fs_car_ground`) within its square, worked out past it (where both mostly leave at once). The
+// bounce takes them twice a pixel of the car, and both filters ran there in full: the ground beside the car is
+// their penumbra.
+fn car_ground_at(xz: vec2<f32>) -> vec2<f32> {
+    let uv = (xz - frame.car_body[3].xz) / CAR_GROUND_SPAN + 0.5;
+    if (any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0))) {
+        let q = vec3<f32>(xz.x, frame.occlusion.z, xz.y);
+        return vec2<f32>(car_shadow(q), car_contact(q));
+    }
+    return textureSampleLevel(car_ground, reflection_sampler, uv, 0.0).xy;
+}
+
+struct CarGroundOut {
+    @builtin(position) position: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+}
+
+@vertex
+fn vs_car_ground(@builtin(vertex_index) i: u32) -> CarGroundOut {
+    let uv = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
+    return CarGroundOut(vec4<f32>(uv * 2.0 - 1.0, 0.0, 1.0), uv);
+}
+
+// `car_ground`'s texels (`renderer::car_ground`).
+@fragment
+fn fs_car_ground(v: CarGroundOut) -> @location(0) vec4<f32> {
+    let xz = frame.car_body[3].xz + (v.uv - 0.5) * CAR_GROUND_SPAN;
+    let q = vec3<f32>(xz.x, frame.occlusion.z, xz.y);
+    return vec4<f32>(car_shadow(q), car_contact(q), 0.0, 1.0);
 }
 
 // The tiles' side, metres (`sky_occlusion::TILE`), and the range of the ground maps' shares (`RANGE` in `bounce.wgsl`).
@@ -2315,12 +2447,14 @@ fn surroundings(n: vec3<f32>, at: vec3<f32>) -> vec4<f32> {
     }
     let cells = probe_cells(at);
     let around = ungraded(surrounding_in(look, 5.0, cells));
-    // With the physically based sky, the open sky as blurred as the cube's level (`sky_reflected`).
-    let open = sky_reflected(look, 1.0);
+    // With the physically based sky, the open sky as blurred as the cube's level (`sky_reflected`). The measure is a
+    // ratio of display colours (its tint share and its clamp were fitted on them), so the cube's linear light goes
+    // through `ungraded`.
+    let open = ungraded(sky_reflected(look, 1.0));
     let ambient = mix(vec3<f32>(dot(around, luma) / max(dot(open, luma), 1e-3)), around / max(open, vec3<f32>(1e-3)), AMBIENT_TINT);
     let to_sun = -frame.sun.xyz;
     let toward = ungraded(surrounding_in(to_sun, 3.0, cells));
-    let seen = dot(toward, luma) / max(dot(sky_reflected(to_sun, 0.6), luma), 1e-3);
+    let seen = dot(toward, luma) / max(dot(ungraded(sky_reflected(to_sun, 0.6)), luma), 1e-3);
     return vec4<f32>(clamp(ambient, vec3<f32>(0.3), vec3<f32>(1.2)), mix(SUN_LEAST, 1.0, smoothstep(SUN_SEEN.x, SUN_SEEN.y, seen)));
 }
 
@@ -2374,17 +2508,13 @@ fn probe_cells(at: vec3<f32>) -> ProbeCells {
     return ProbeCells(found, blend);
 }
 
-// `probe_cells` at the car (`frame.car_body`'s origin), looked up once per invocation for the reflections and the
-// cabin's light, which take it several times a pixel.
-var<private> car_probes: ProbeCells;
-var<private> car_probes_found: bool = false;
-
+// `probe_cells` at the car (`frame.car_body`'s origin), for the reflections and the cabin's light: taken once a frame
+// (`frame.car_probes`), not per pixel.
 fn car_cells() -> ProbeCells {
-    if (!car_probes_found) {
-        car_probes = probe_cells(frame.car_body[3].xyz);
-        car_probes_found = true;
+    if (frame.reflection.z == 0.0) {
+        return ProbeCells(vec4<i32>(0), vec2<f32>(0.0));
     }
-    return car_probes;
+    return ProbeCells(frame.car_probes, frame.car_blend.xy);
 }
 
 // `surrounding` with the probes `cells` of its point (`probe_cells`).
@@ -2463,10 +2593,10 @@ fn with_highlight(colour: vec3<f32>, v: VertexOut, front: bool, sun_seen: f32) -
     let nl = dot(n, to_sun);
     let h = normalize(to_sun + normalize(frame.eye.xyz - v.world));
     let shine = map * mode.highlight.rgb * pow(max(dot(n, h), 0.0), mode.highlight.w) * smoothstep(0.0, 0.1, nl);
-    return pow(pow(colour, vec3<f32>(2.2)) + frame.day_sun.rgb * shine * sun_seen, vec3<f32>(1.0 / 2.2));
+    return colour + frame.day_sun.rgb * shine * sun_seen;
 }
 
-fn with_specular(colour: vec3<f32>, v: VertexOut, front: bool, sun_seen: f32) -> vec3<f32> {
+fn with_specular(colour: vec3<f32>, v: VertexOut, front: bool, sun_seen: f32, grain: vec4<f32>) -> vec3<f32> {
     // The maps' texels run about 0 to 0.25.
     let map = dot(textureSample(specular_texture, texture_sampler, v.specular.xy).rgb, vec3<f32>(0.333));
     if (dot(v.normal, v.normal) < 1e-8) {
@@ -2474,19 +2604,34 @@ fn with_specular(colour: vec3<f32>, v: VertexOut, front: bool, sun_seen: f32) ->
     }
     let polish = clamp(map * 4.0 * v.specular.z, 0.0, 1.0);
     let roughness = ROAD_ROUGHNESS - ROAD_POLISH * polish - DAMP_ROUGHNESS * min(frame.wetness.x * 2.0, 1.0);
-    return rough_dielectric(colour, v, normalize(v.normal) * select(-1.0, 1.0, front), roughness, sun_seen);
+    return road_reflection(colour, v, normalize(v.normal) * select(-1.0, 1.0, front), roughness, sun_seen, grain);
 }
 
-const SHEEN_STRENGTH: f32 = 0.1;
-
-// A BTB road's dry sheen (`stage::Sheen`, `ReRbrSheen`): the same rough dielectric at the material's roughness, on the
-// bumped normal `v.normal` (`bumped`), damp as the retail roads are.
-fn with_sheen(colour: vec3<f32>, v: VertexOut, front: bool, sun_seen: f32) -> vec3<f32> {
+// A BTB road's dry sheen (`stage::Sheen`, `ReRbrSheen`): the same road reflection at the material's roughness, on the
+// bumped normal `v.normal` (`bumped`), damp as the retail roads are; the caller takes its strength of it.
+fn with_sheen(colour: vec3<f32>, v: VertexOut, front: bool, sun_seen: f32, grain: vec4<f32>) -> vec3<f32> {
     if (dot(v.normal, v.normal) < 1e-8) {
         return colour;
     }
     let roughness = mode.sheen.x - DAMP_ROUGHNESS * min(frame.wetness.x * 2.0, 1.0);
-    return rough_dielectric(colour, v, normalize(v.normal) * select(-1.0, 1.0, front), roughness, sun_seen);
+    return road_reflection(colour, v, normalize(v.normal) * select(-1.0, 1.0, front), roughness, sun_seen, grain);
+}
+
+// How much smoother a stone's top is than the road's mean, and its gap rougher, per unit of height from the middle
+// (`road_reflection`).
+const ROAD_GRAIN: f32 = 0.5;
+// The roughness a road's grain reaches at most and at least.
+const ROAD_GRAIN_RANGE: vec2<f32> = vec2<f32>(0.2, 1.0);
+
+// A road's reflection (retail `with_specular` and BTB `with_sheen` alike): a rough dielectric at `roughness`, facing `n`,
+// over the near road's relief (`grain`, `Relief::water`: xy its slope by its share, z its height, w its share): the
+// stones' slopes tilt the reflection and their tops, polished by the tyres, are smoother than the binder in the gaps,
+// so the glare toward a low sun breaks up into the aggregate instead of an even sheet. Without the relief (past it, or
+// switched off) `grain` is `RELIEF_DRY` and the road reflects at its mean.
+fn road_reflection(colour: vec3<f32>, v: VertexOut, n: vec3<f32>, roughness: f32, sun_seen: f32, grain: vec4<f32>) -> vec3<f32> {
+    let bent = normalize(n - vec3<f32>(grain.x, 0.0, grain.y));
+    let rough = clamp(roughness - ROAD_GRAIN * grain.w * (grain.z - 0.5), ROAD_GRAIN_RANGE.x, ROAD_GRAIN_RANGE.y);
+    return rough_dielectric(colour, v, bent, select(roughness, rough, grain.w > 0.0), sun_seen);
 }
 
 // The body of both: the sky's reflection and the sun's GGX highlight of a dielectric of `roughness`, facing `n`.
@@ -2499,9 +2644,8 @@ fn rough_dielectric(colour: vec3<f32>, v: VertexOut, n: vec3<f32>, roughness: f3
         seen = combine_ao(seen, contact_at(pixel, v.world));
     }
     let occlusion = specular_occlusion(seen, nv, roughness);
-    let sky = pow(sky_reflected(reflect(-view, n), roughness), vec3<f32>(2.2)) * occlusion;
-    let linear = pow(colour, vec3<f32>(2.2)) * (1.0 - reflectance) + sky * reflectance + ggx_sun(n, view, roughness, sun_seen);
-    return pow(linear, vec3<f32>(1.0 / 2.2));
+    let sky = sky_reflected(reflect(-view, n), roughness) * occlusion;
+    return colour * (1.0 - reflectance) + sky * reflectance + ggx_sun(n, view, roughness, sun_seen);
 }
 
 // The sun's highlight (linear light) on a dielectric (F0 0.04) of `roughness` facing `n`, seen along `view` (toward
@@ -2554,9 +2698,10 @@ const WATER_BODY: vec3<f32> = vec3<f32>(0.08, 0.10, 0.09);
 const BANKS: f32 = 0.7;
 const BANK: vec3<f32> = vec3<f32>(0.22, 0.22, 0.17);
 
-// What water reflects along `mirrored` (`BANKS`, `BANK`), lit by `daylight`.
+// What water reflects along `mirrored` (`BANKS`, `BANK`), lit by `daylight`, as a display colour (the game's water and
+// the wet road before the probes are drawn).
 fn mirrored_light(mirrored: vec3<f32>, daylight: vec3<f32>) -> vec3<f32> {
-    return mix(BANK * daylight, sky(mirrored, 1.0), smoothstep(0.0, BANKS, mirrored.y));
+    return mix(BANK * daylight, ungraded(sky(mirrored, 1.0)), smoothstep(0.0, BANKS, mirrored.y));
 }
 
 // The sun's glint on water along `mirrored`, in clear weather: a small bright core (a calm surface mirrors the disc)
@@ -2604,7 +2749,7 @@ const GROUND_SOAK: f32 = 0.6;
 fn soak(colour: vec3<f32>, amount: f32) -> vec3<f32> {
     let grey = dot(colour, vec3<f32>(0.299, 0.587, 0.114));
     let saturated = max(mix(vec3<f32>(grey), colour, mix(1.0, WET_SATURATION, amount)), vec3<f32>(0.0));
-    return saturated * mix(1.0, WET_DARKEN, amount);
+    return saturated * display_gain(mix(1.0, WET_DARKEN, amount));
 }
 
 // Rain landing on standing water (renderer addition; not the game's look): rings spreading from
@@ -2798,8 +2943,8 @@ fn thatch(colour: vec3<f32>, v: VertexOut, face: vec3<f32>) -> vec3<f32> {
     let green = max(strict, prior * vegetation(ground));
     let up = smoothstep(THATCH_UP.x, THATCH_UP.y, abs(face.y) * inverseSqrt(max(dot(face, face), 1e-12)));
     let grey = dot(colour, vec3<f32>(0.2126, 0.7152, 0.0722));
-    let thatched = max(mix(vec3<f32>(grey), colour, THATCH.y), vec3<f32>(0.0)) * THATCH.x;
-    let field = max(mix(vec3<f32>(grey), colour, FIELD.y), vec3<f32>(0.0)) * FIELD.x;
+    let thatched = max(mix(vec3<f32>(grey), colour, THATCH.y), vec3<f32>(0.0)) * display_gain(THATCH.x);
+    let field = max(mix(vec3<f32>(grey), colour, FIELD.y), vec3<f32>(0.0)) * display_gain(FIELD.x);
     let cover = grass_cover(distance(v.world, frame.eye.xyz));
     return mix(colour, mix(field, thatched, cover), candidate * green * up * frame.grass.x);
 }
@@ -3067,6 +3212,11 @@ fn vs_shadow(v: VertexIn) -> @builtin(position) vec4<f32> {
 // map's far side (the ground beyond the car) compare at its far plane, so they are shadowed wherever the car is in the
 // map.
 fn car_shadow(world: vec3<f32>) -> f32 {
+    return car_shadow_of(world, true);
+}
+
+// `car_shadow`, or past the range's answer one filtered compare (not `soft`; `CABIN_LOW`'s interior set).
+fn car_shadow_of(world: vec3<f32>, soft: bool) -> f32 {
     if (frame.shadow.y == 0.0) {
         return 0.0;
     }
@@ -3087,6 +3237,9 @@ fn car_shadow(world: vec3<f32>) -> f32 {
     }
     if (reference > range.y) {
         return 1.0;
+    }
+    if (!soft) {
+        return 1.0 - textureSampleCompareLevel(shadow_map, shadow_sampler, uv, 0, reference);
     }
     // The sun's disc blurs the shadow by its casters' distance (PCSS as `soft_filter`): their mean depth from a 3x3
     // search over the filter's reach. The map's depth and uv both span its width, so the penumbra's radius in uv is
@@ -3181,11 +3334,11 @@ fn car_contact(world: vec3<f32>) -> f32 {
     return covered / 36.0;
 }
 
-// What the car reflects along `dir`: the stage around it from the reflection cube, whose texels are already through
-// the tone curve (so they are taken back through its inverse), or the sky before the cube is drawn.
+// What the car reflects along `dir`, in display colours (the car's own light is display-space, `shade_car`): the stage
+// around it from the reflection cube, or the sky before the cube is drawn, both linear and taken through `ungraded`.
 fn reflected(dir: vec3<f32>, level: f32) -> vec3<f32> {
     if (frame.reflection.x == 0.0) {
-        return sky_reflected(dir, level / 7.0);
+        return ungraded(sky_reflected(dir, level / 7.0));
     }
     if (frame.reflection.z != 0.0) {
         return ungraded(surrounding_in(dir, level, car_cells()));
@@ -3193,33 +3346,44 @@ fn reflected(dir: vec3<f32>, level: f32) -> vec3<f32> {
     return ungraded(textureSampleLevel(reflection_cube, reflection_sampler, dir, level).rgb);
 }
 
-// Linear fog by the distance to the eye, covering at most `frame.fog_color.w`. Under fog (the section's or ours)
-// the height fog alone (`height_fog.rs`), the same over the stage, the backdrop and the sky, so the
-// land fades into the sky as into a volume of fog, thinning with the height, rather than to an edge. The backdrop takes
-// it at its own distance, as the stage does: some of its tree lines stand 50 to 100 m from the road (122 Bruchsal).
+// Fog by the distance to the eye over the linear colour of a draw (every caller converts to linear light before it:
+// the haze and the mist are `colour * transmittance + in-scatter`), covering at most `frame.fog_color.w`. Under fog
+// (the section's or ours) the height fog alone (`height_fog.rs`), the same over the stage, the backdrop and the sky,
+// so the land fades into the sky as into a volume of fog, thinning with the height, rather than to an edge. The
+// backdrop takes it at its own distance, as the stage does: some of its tree lines stand 50 to 100 m from the road
+// (122 Bruchsal).
 fn fogged(colour: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
     let volume = frame.skylight.w != 0.0 && frame.height_fog.x > 0.0;
     if (volume) {
         let d = max(distance(world, frame.eye.xyz), 1e-3);
         let dir = (world - frame.eye.xyz) / d;
-        // The volume holds the near part: the whole-fog case keeps only the far part, the cover past the range over
-        // the transmittance to it, as `height_fog_cover_beyond`.
-        let cover = clamp(height_fog_cover_at(world.y, d), 0.0, 1.0 - 1e-4);
-        let near = clamp(height_fog_cover_at(frame.eye.y + dir.y * VOLUME_FAR, VOLUME_FAR), 0.0, 1.0 - 1e-4);
-        let beyond = select(1.0 - (1.0 - cover) / (1.0 - near), 0.0, d <= VOLUME_FAR);
-        return mix(colour, height_fog_light(dir, haze_colour(dir)), beyond);
+        return height_mist(colour, dir, d, haze_colour(dir));
     }
     // The physically based sky's haze is the section's own (`skylight::FOG_COVER`), so it replaces the linear fog. A
     // clear sky's haze takes the backdrop nearer than it lies (`sky_share`); fog takes it where it lies, so that it
     // fades out behind the stage. The aerial table holds the overcast sky's haze too (lit by the deck, `cs_aerial`):
     // without the sun the section's linear fog (its `FogEnd`, often under 1 km) veiled the far land in the horizon's
     // white.
+    // `colour` is linear light: seen through the haze it is `colour * transmittance + in-scatter` (the aerial table's
+    // two, `sky_aerial`), by `frame.fog_color.w` of the whole.
     let seen = sky_seen(world);
-    let h = sky_haze(seen);
-    let haze = h[1];
-    let hazed = mix(colour, haze, frame.fog_color.w * h[0]);
+    let seen_dir = normalize(seen - frame.eye.xyz);
+    let seen_distance = distance(seen, frame.eye.xyz);
+    let a = sky_aerial(seen_dir, seen_distance);
+    let share = frame.fog_color.w;
+    var haze_in = a.rgb;
+    var haze_through = a.a;
+    if (frame.skylight.x != 0.0) {
+        // Where the froxel volume runs it holds the table's air to `VOLUME_FAR` (its medium is the table's own,
+        // `table_air` in `volume.wgsl`): here the part past it, the table's whole path over the path to the range
+        // (`height_fog_cover_beyond`'s Beer's law), so that the two multiply to the whole with no seam.
+        let near = sky_aerial(seen_dir, min(seen_distance, VOLUME_FAR));
+        haze_through = a.a / max(near.a, 1e-3);
+        haze_in = (a.rgb - near.rgb) / max(near.a, 1e-3);
+    }
+    let hazed = colour * (1.0 - share * (1.0 - haze_through)) + share * haze_in;
     if (frame.height_fog.x > 0.0) {
-        return height_fogged(hazed, seen, haze);
+        return height_fogged(hazed, seen, a.rgb / max(1.0 - a.a, 1e-3));
     }
     return hazed;
 }
@@ -3236,15 +3400,27 @@ fn haze_colour(dir: vec3<f32>) -> vec3<f32> {
         let light = sunlight();
         // With the physically based sky, none once the sun has set: `frame.sun` is then toward the moon.
         let up = smoothstep(-0.02, 0.03, frame.skylight.y);
-        colour = colour + 0.25 * min(phase, 2.0) * up * light / max(max(light.r, light.g), light.b);
+        // The lobe's share was set on the display colour: the same colour, so added there.
+        colour = graded(ungraded(colour) + 0.25 * min(phase, 2.0) * up * light / max(max(light.r, light.g), light.b));
     }
     return colour;
 }
 
-// The scene is linear colour for the post pass (`post.wgsl`), which applies the tone curve: `graded` takes the display
-// colours the stage works in there, unclipped, and `ungraded` back.
+// The scene is linear colour for the post pass (`post.wgsl`), which applies the tone curve, and so is the stage's
+// shading, its haze and the sky's. `graded` takes the display colours that are display by nature (the game's look,
+// texture and vertex colours, the car's shading) to linear, unclipped, and `ungraded` back.
 fn graded(colour: vec3<f32>) -> vec3<f32> {
     return pow(max(colour, vec3<f32>(0.0)), vec3<f32>(2.2));
+}
+
+// A gain calibrated on display colours as the linear gain that does the same: `colour * gain` on a display colour is
+// `graded(colour) * display_gain(gain)` after it. The shadows' and the ground's factors were measured on the picture.
+fn display_gain(gain: f32) -> f32 {
+    return pow(max(gain, 0.0), 2.2);
+}
+
+fn display_gains(gain: vec3<f32>) -> vec3<f32> {
+    return pow(max(gain, vec3<f32>(0.0)), vec3<f32>(2.2));
 }
 
 fn ungraded(colour: vec3<f32>) -> vec3<f32> {
@@ -3294,7 +3470,7 @@ fn fs_sky(v: SkyOut) -> @location(0) vec4<f32> {
     if (frame.height_fog.x > 0.0) {
         colour = sky_misted(colour, dir);
     }
-    return vec4<f32>(graded(colour), 1.0);
+    return vec4<f32>(colour, 1.0);
 }
 
 // The sky colour along `dir` (renderer choice; the game's `SkyDome` scattering has unproven inputs). Clear sections
@@ -3319,7 +3495,7 @@ fn sky(dir: vec3<f32>, ground: f32) -> vec3<f32> {
         let toward = max(mu, 0.0);
         var glow = 0.9 * pow(toward, 3000.0) + 0.3 * pow(toward, 200.0);
         var disc = sun_disc(mu);
-        let shown = ungraded(capped(PI * frame.day_sun.rgb / SUN_SOLID_ANGLE));
+        let shown = capped(PI * frame.day_sun.rgb / SUN_SOLID_ANGLE);
         // The sun's true elevation: no disc once it has set, and the light is the moon's.
         if (frame.skylight.y < -0.005) {
             glow = 0.0;
@@ -3332,7 +3508,7 @@ fn sky(dir: vec3<f32>, ground: f32) -> vec3<f32> {
         colour = mix(colour + glow * sun_colour, shown, disc);
     }
     let below = clamp(-dir.y * 4.0, 0.0, 1.0) * ground;
-    return mix(colour, frame.fog_color.rgb * 0.25, below);
+    return mix(colour, graded(frame.fog_color.rgb * 0.25), below);
 }
 
 // How much brighter the sun's disc is than white without the physically based sky.
@@ -3408,13 +3584,11 @@ fn lamp_shown(texel: vec3<f32>, world: vec3<f32>, to_eye: vec3<f32>) -> vec3<f32
 }
 
 // A light source's texel: luminance `l` (cd/m2) in the colour `hue` at the texel's brightness (its strongest channel),
-// held under `LIGHT_CAP` renderer units, in the draws' graded colour (`ungraded`, as the sun's disc): until 2026-11-05
-// it went in linear, so the frame took it to the power 2.2 (a tail lamp's 40 units at night drawn at 3300, a capped
-// headlight's past the half floats; by day the lamps' glow under their texture).
+// held under `LIGHT_CAP` renderer units, in linear light (as the sun's disc).
 fn shining(hue: vec3<f32>, texel: vec3<f32>, l: f32) -> vec3<f32> {
     let luma = vec3<f32>(0.2126, 0.7152, 0.0722);
     let bright = max(texel.r, max(texel.g, texel.b));
-    return ungraded(capped(hue / max(dot(hue, luma), 1e-4) * bright * l * pre_exposure()));
+    return capped(hue / max(dot(hue, luma), 1e-4) * bright * l * pre_exposure());
 }
 
 // `sky` without the sun's disc and glow (also the light the haze takes on, `haze_colour`).

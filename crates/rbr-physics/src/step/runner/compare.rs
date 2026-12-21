@@ -109,7 +109,12 @@ pub fn to_words(bytes: &[u8]) -> Vec<u32> {
 
 /// The car and wheel bytes in `mem`, as a recording frame holds them (a null wheel pointer is zeros).
 pub fn frame_bytes(mem: &Mem) -> Vec<u8> {
-    let car = mem.u32(CAR_PTR);
+    frame_bytes_of(mem, mem.u32(CAR_PTR))
+}
+
+/// The car at `car`'s and its wheels' bytes in `mem` (the boot store's view at the boot), as a recording frame holds
+/// them.
+pub fn frame_bytes_of(mem: &Mem, car: u32) -> Vec<u8> {
     let mut bytes = mem.read(car, CAR_BYTES);
     for k in 0..WHEELS as u32 {
         let w = mem.u32(wheel_list_at(car, k));

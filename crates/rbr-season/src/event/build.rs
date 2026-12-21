@@ -150,6 +150,7 @@ impl Event {
             penalties,
             news,
             turn: Turn::Welcome { rally: 0 },
+            physics: ngp_physics(),
         })
     }
 }

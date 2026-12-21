@@ -63,7 +63,7 @@ pub fn check_retire<S: CarStore>(calls: &mut impl RetireCheckCalls, mem: &mut S,
         return calls.emit_retire(retire, 1);
     }
     if mem.wall_contact(car) >= WALL_CONTACT_LIMIT {
-        if calls.flow_holds(mem.u32(layout::FLOW_OBJECT)) == 0 {
+        if calls.flow_holds(crate::exe_view::flow(mem)) == 0 {
             return calls.emit_retire(retire, 4);
         }
         if calls.blocked(car) == 0 {

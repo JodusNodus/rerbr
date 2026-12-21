@@ -101,6 +101,10 @@ pub fn analyse_pace(trace: &Trace) -> Result<Pace, String> {
 /// One braking run's metrics.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Brake {
+    /// Time after pedal onset when each loaded wheel first locks above 5 m/s, seconds.
+    pub lock: [Option<f64>; 4],
+    /// Minimum rear axle load in the first half second of the stop, N.
+    pub rear_min: f64,
     pub dist: f64,
     pub time: f64,
     /// Mean deceleration, m/s² (energy over the stop).
@@ -172,7 +176,18 @@ pub fn analyse_brake(trace: &Trace, from_kmh: f64) -> Result<Brake, String> {
     let v0 = all[onset].v;
     let rise = f64::from(all[stop].pose.position[2]) - f64::from(all[onset].pose.position[2]);
     let decel = if dist > 0.0 { v0 * v0 / (2.0 * dist) } else { 0.0 };
+    let braking = &all[onset..stop];
+    let lock = std::array::from_fn(|i| {
+        braking.iter().find(|s| s.v > 5. && s.load[i] > 1. && s.rim[i].abs() < 0.1).map(|s| s.t - all[onset].t)
+    });
+    let rear_min = braking
+        .iter()
+        .take_while(|s| s.t - all[onset].t <= 0.5)
+        .map(|s| s.load[2] + s.load[3])
+        .fold(f64::INFINITY, f64::min);
     Ok(Brake {
+        lock,
+        rear_min,
         dist,
         time: all[stop].t - all[onset].t,
         decel,
@@ -321,6 +336,18 @@ pub fn analyse_coast(trace: &Trace, from_kmh: f64, drag: f64) -> Result<Coast, S
 
 // ---------- handling (handling.py) ----------
 
+/// The first spin during a steering ramp. Time is relative to the start of the ramp.
+#[derive(Clone, Copy, Debug)]
+pub struct RampSpin {
+    /// Seconds.
+    pub t: f64,
+    /// Speed in m/s.
+    pub v: f64,
+    /// Fraction of lock, positive left.
+    pub steer: f64,
+    pub throttle: f64,
+}
+
 /// The ramp steer's metrics (`analyse_ramp`).
 #[derive(Clone, Debug)]
 pub struct Ramp {
@@ -342,6 +369,9 @@ pub struct Ramp {
     /// true = oversteer (OS), false = understeer (US).
     pub os: bool,
     pub spun: bool,
+    /// Largest absolute sideslip in degrees over the whole run, including late slides.
+    pub max_abs_beta: f64,
+    pub spin: Option<RampSpin>,
     pub v: f64,
     pub gear: i32,
 }
@@ -380,6 +410,14 @@ pub fn analyse_ramp(trace: &Trace) -> Result<Ramp, String> {
     };
     let peak_t = trace.t_run(ip);
     let beta_after = trace.peak_abs("beta", peak_t, peak_t + 3.0);
+    // The handling verdict looks only three seconds past peak g. The speed controller
+    // can still add enough power to spin the car much later in the ramp.
+    let spin = run.iter().find(|s| s.spinning()).map(|s| RampSpin {
+        t: s.t - run[0].t,
+        v: s.v,
+        steer: s.steer,
+        throttle: s.thr,
+    });
     Ok(Ramp {
         peak: pk,
         peak_t,
@@ -393,7 +431,9 @@ pub fn analyse_ramp(trace: &Trace) -> Result<Ramp, String> {
         beta_after,
         dgdt,
         os: beta_after > OVERSTEER_DEG,
-        spun: trace.spun(0.0, None),
+        spun: spin.is_some(),
+        max_abs_beta: trace.peak_abs("beta", 0.0, f64::INFINITY).abs(),
+        spin,
         v: trace.mean("v", 0.0, peak_t),
         gear: run[0].gear,
     })
@@ -509,6 +549,9 @@ pub struct Circle {
     /// Yaw rate and turn sideslip change at 1 s (0.1 s mean) from the 0.5 s before the run.
     pub dr1: f64,
     pub db1: f64,
+    /// Change in ground velocity heading rate, deg/s, over the same windows as dr1. The difference
+    /// dr1 − dpath1 measures the change in sideslip rate. Absent for a short run or near standstill.
+    pub dpath1: Option<f64>,
     pub dr_peak: f64,
     pub db_peak: f64,
     pub d_r1: Option<f64>,
@@ -519,6 +562,28 @@ pub struct Circle {
     /// The mean longitudinal deceleration over the run's first second, m/s² (positive slowing): what brake-in-turn
     /// matches between the cars (ISO 7975 compares at one deceleration, [`brake_pedal_toward`]).
     pub decel1: f64,
+}
+
+/// Mean turn rate from successive horizontal velocities. Cross and dot give the signed angle
+/// even across the ±180° wrap. Heading is undefined at rest (same cutoff as trace sideslip).
+fn path_rate(samples: &[crate::trace::Sample]) -> Option<f64> {
+    let dt = samples.last()?.t - samples.first()?.t;
+    if dt <= 0.0 {
+        return None;
+    }
+    let mut angle = 0.0;
+    let mut previous: Option<(f64, f64)> = None;
+    for sample in samples {
+        let [x, y, _] = sample.pose.velocity.map(f64::from);
+        if x * x + y * y < 0.25 {
+            return None;
+        }
+        if let Some((u, v)) = previous {
+            angle += (u * y - v * x).atan2(u * x + v * y);
+        }
+        previous = Some((x, y));
+    }
+    Some(angle.to_degrees() / dt)
 }
 
 /// `handling.analyse_circle`: `before` is the 2.5 s before the run; the baseline is its last 0.5 s.
@@ -556,7 +621,13 @@ pub fn analyse_circle(trace: &Trace) -> Result<Circle, String> {
     } else {
         (None, None)
     };
+    let dpath1 = (|| {
+        let lo = (0.95 / dt).round() as usize;
+        let hi = (1.05 / dt).round() as usize;
+        Some(path_rate(run.get(lo..=hi)?)? - path_rate(&before[before.len() - n..])?)
+    })();
     Ok(Circle {
+        dpath1,
         r0,
         beta0: b0,
         g0,
@@ -632,6 +703,41 @@ mod tests {
     }
 
     #[test]
+    fn corner_braking_separates_rotation_from_turning_the_velocity_vector() {
+        // A 10 deg/s circle, then the path tightens by 5 deg/s and the nose rotates 20 deg/s faster
+        // than the path. The velocity crosses the heading wrap during the measurement.
+        let make = |i: i32| {
+            let t = f64::from(i) * 0.01;
+            let path = (165.0 + 10.0 * t + 5.0 * t.max(0.0)).to_radians();
+            let yaw = path + (20.0 * t.max(0.0)).to_radians();
+            let (s, c) = ((yaw - std::f64::consts::FRAC_PI_2) * 0.5).sin_cos();
+            RawSample {
+                t: t + 3.0,
+                since: Some(t),
+                pose: CarPose {
+                    position: [0.0; 3],
+                    orientation: [0.0, 0.0, s as f32, c as f32],
+                    velocity: [(20.0 * path.cos()) as f32, (20.0 * path.sin()) as f32, 0.0],
+                },
+                control: CarControl::default(),
+                gear: 2,
+                engine: 400.0,
+                rim: [20.0; 4],
+                load: [3000.0; 4],
+                travel: [0.0; 4],
+                wheel_centre: [[0.0; 3]; 4],
+                cg: [0.0; 3],
+            }
+        };
+        let mut samples: Vec<_> = (-300..=400).map(make).collect();
+        let circle = analyse_circle(&trace_of(samples.clone())).unwrap();
+        assert!((circle.dr1 - 25.0).abs() < 0.2, "{circle:?}");
+        assert!((circle.dpath1.unwrap() - 5.0).abs() < 0.001);
+        samples[400].pose.velocity = [0.0; 3];
+        assert!(analyse_circle(&trace_of(samples)).unwrap().dpath1.is_none());
+    }
+
+    #[test]
     fn the_brake_pedal_moves_toward_the_target_deceleration() {
         // Proportional from one run, secant through two, clamped to the pedal's range.
         assert!((brake_pedal_toward(&[(0.4, 4.0)], 5.0) - 0.5).abs() < 1e-12);
@@ -700,8 +806,8 @@ mod tests {
                     control: CarControl { brake, throttle: if t < 5.0 { 1.0 } else { 0.0 }, ..Default::default() },
                     gear: 2,
                     engine: 400.0,
-                    rim: [0.0; 4],
-                    load: [3000.0; 4],
+                    rim: [0., v, if i >= 525 { 0. } else { v }, 0.],
+                    load: [3000., 3000., if i == 540 { 2000. } else { 3000. }, 0.],
                     travel: [0.0; 4],
                     wheel_centre: [[0.0; 3]; 4],
                     cg: [0.0; 3],
@@ -709,6 +815,8 @@ mod tests {
             })
             .collect();
         let brake = analyse_brake(&trace_of(samples), 100.0).unwrap();
+        assert_eq!(brake.lock, [Some(0.), None, Some(0.25), None]);
+        assert_eq!(brake.rear_min, 2000.);
         assert!((brake.dist - 48.2).abs() < 2.0, "dist {}", brake.dist);
         // The 100 km/h band starts inside the braking (onset at 100 km/h), so the script's band is
         // empty there; the 64 km/h band crosses at the stop's 8 m/s².

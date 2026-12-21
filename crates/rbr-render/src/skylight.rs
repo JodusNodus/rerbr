@@ -51,20 +51,28 @@ struct Air {
 /// The aerosol depths sit in the measured ranges at 550 nm (Hess, Koepke and Schult 1998, OPAC: clean continental 0.064,
 /// average continental 0.151, polluted 0.327), the humid weathers' grown by the aerosol's swelling with humidity
 /// (Hänel 1976, `(1 - RH)^-0.3`: 1.6 times at 80 %, 2 at 90 %). The reaches put the visibility (95 % hidden, 2.5 times
-/// the reach) in the International Visibility Code's bands: clear 19 km (clear, 10 to 20), hazy 5.7 km (light haze, 4
-/// to 10), rain 11.5 km.
+/// the reach) in the International Visibility Code's bands: clear 47 km (very clear, over 20), hazy 10 km (light haze,
+/// 4 to 10).
 ///
 /// Ours on every stage, in place of the sections' fog colours, `FogEnd` and weather words (2026-11-21). The clear day's
 /// by [`Climate`] (2026-12-03): the clean air as Joux Verte's mountain against a photograph (`notes/assetto.md`: a
 /// warm grey at aerosol 0.2 drew it near white, this blue-grey within 15 levels of the photograph); the others ordered
 /// as OPAC's clean maritime, average continental and desert depths but held near the clean air's (0.12 continental
 /// flattened Odry's low sun in its forest, 0.08 still dimmed it), the desert's under the `hazy` row's; their
-/// visibilities (2.5 times the reach) 15, 16 and 14 km; humid air greyer, dusty air warmer and deeper. Not yet set
+/// visibilities (2.5 times the reach) 33, 37 and 30 km; humid air greyer, dusty air warmer and deeper. Not yet set
 /// against photographs as the clean air was.
-const CLEAR_AIR: Air = Air { aerosol: 0.05, hue: Vec3::new(0.55, 0.64, 0.80), reach: 7.7, height: 0.15 };
-const MARITIME_AIR: Air = Air { aerosol: 0.06, hue: Vec3::new(0.60, 0.67, 0.79), reach: 6.0, height: 0.2 };
-const CONTINENTAL_AIR: Air = Air { aerosol: 0.06, hue: Vec3::new(0.58, 0.65, 0.78), reach: 6.5, height: 0.2 };
-const ARID_AIR: Air = Air { aerosol: 0.1, hue: Vec3::new(0.68, 0.67, 0.64), reach: 5.5, height: 0.4 };
+///
+/// The reaches of the clear climates, [`GREY_AIR`] and [`HAZY_AIR`] are the eye-set ones (2026-11 to 12) over the
+/// linear mix (2026-12-19, `render/linear-stage`): they were set through a mix on display colours, which veils dark
+/// ground much less than `ground * transmittance + in-scatter` does, so at the same density the linear stage drew
+/// shaded foliage a blue wall. Each is its old reach over the scale `scripts/air-fit.py` finds (clean 0.41, maritime
+/// 0.46, continental 0.44, arid 0.45, grey 0.46, hazy 0.58: the linear mix over grey ground of 0.08 nearest the display
+/// mix at the old reach, along a horizontal ray toward and away from the sun, 100 m to 3 km, suns of 60 and 35
+/// degrees; the fit's best scale falls toward a low sun, which is the forward scattering). The aerosol is unchanged.
+const CLEAR_AIR: Air = Air { aerosol: 0.05, hue: Vec3::new(0.55, 0.64, 0.80), reach: 18.8, height: 0.15 };
+const MARITIME_AIR: Air = Air { aerosol: 0.06, hue: Vec3::new(0.60, 0.67, 0.79), reach: 13.0, height: 0.2 };
+const CONTINENTAL_AIR: Air = Air { aerosol: 0.06, hue: Vec3::new(0.58, 0.65, 0.78), reach: 14.8, height: 0.2 };
+const ARID_AIR: Air = Air { aerosol: 0.1, hue: Vec3::new(0.68, 0.67, 0.64), reach: 12.2, height: 0.4 };
 
 /// The climate a stage's place has (`relight::climate`), which picks its clear day's air; any other weather's air is
 /// the row's alone.
@@ -91,15 +99,15 @@ impl Climate {
         }
     }
 }
-/// Under an overcast sky: a cloud deck does not thicken the air under it (8 km reach, 20 km visibility, 2026-12-03; 15 km
-/// reach, 37 km, was above the measured range), so the
+/// Under an overcast sky: a cloud deck does not thicken the air under it (17.4 km reach, 43 km visibility: 8 km, 20 km, 2026-12-03 through the display mix; 15 km
+/// reach, 37 km, was above the measured range then), so the
 /// far land keeps its shape and darkness, blue-grey (Chevron's video, 2026-11-27: at 4.6 km the ridges 3 km off read
 /// near white once the haze reached the stage).
-const GREY_AIR: Air = Air { aerosol: 0.08, hue: Vec3::new(0.64, 0.69, 0.78), reach: 8.0, height: 0.2 };
+const GREY_AIR: Air = Air { aerosol: 0.08, hue: Vec3::new(0.64, 0.69, 0.78), reach: 17.4, height: 0.2 };
 /// Under rain or snow (2.8 km reach: light rain's 7 km visibility over 2.5; the row's own fog replaces it under a fog row).
 const WET_AIR: Air = Air { aerosol: 0.1, hue: Vec3::new(0.68, 0.71, 0.76), reach: 2.8, height: 0.2 };
 /// Under the `hazy` sections.
-const HAZY_AIR: Air = Air { aerosol: 0.2, hue: Vec3::new(0.74, 0.74, 0.74), reach: 2.3, height: 0.3 };
+const HAZY_AIR: Air = Air { aerosol: 0.2, hue: Vec3::new(0.74, 0.74, 0.74), reach: 4.0, height: 0.3 };
 /// The hue of the weather's fog (its visibility its reach).
 const FOG_HUE: Vec3 = Vec3::new(0.72, 0.74, 0.77);
 /// The land's albedo under the sky (its light from below the horizon, the multiple scattering's ground): forest,
@@ -112,11 +120,24 @@ const SNOW_ALBEDO: f32 = 0.6;
 /// A snow stage's land against the others', which the exposure draws it brighter by (`post::SNOW_EXPOSURE`).
 pub(crate) const SNOW_KEY: f32 = SNOW_ALBEDO / GROUND_ALBEDO;
 const WET_DARKENING: f32 = 0.65;
-/// The sky's ambient light on the scene as a share of the tables' (`viewer --ambient` over it): at the tables' full
-/// light shade read too close to sunlit ground (flat stages, DiRT Rally 2.0 and RallySimFans alike); at half, forest
-/// and dappled shade deepen while the meter keeps the frame's middle (Odry chase 25/66/160 -> 22/60/166 at the 5th,
-/// 50th, 95th luma percentile), below it shaded foliage goes murky.
-const AMBIENT_SHARE: f32 = 0.5;
+/// Keep half a stop of the photo fit's one-stop reduction when the sun is up. Under a closed deck
+/// and at night there is no direct sunlight to balance against, so retain the fitted level.
+const AMBIENT_SHARE: f32 = std::f32::consts::FRAC_1_SQRT_2;
+
+fn shade_settings(a: &Atmosphere, elevation: f32) -> [f32; 2] {
+    let smooth = |t: f32| {
+        let x = t.clamp(0.0, 1.0);
+        x * x * (3.0 - 2.0 * x)
+    };
+    let daylight = if a.night || a.overcast() { 0.0 } else { smooth(elevation / 8.0) };
+    // Partial adaptation to blue shade under a low sun. Ease out by 30 degrees. This only changes
+    // chroma (the shader mixes toward equal-luminance grey), and authored tints take precedence.
+    let low = daylight * (1.0 - smooth((elevation - 10.0) / 20.0));
+    let tint = a.sky_tint.unwrap_or(1.0 - 0.3 * low);
+    let share = a.ambient_share.unwrap_or(0.5 + daylight * (AMBIENT_SHARE - 0.5));
+    [1.0 - tint.clamp(0.0, 1.0), share.clamp(0.0, 2.0)]
+}
+
 /// Air (Rayleigh) scattering at sea level per km, and its scale height (Hillaire 2020).
 const RAYLEIGH: [f32; 4] = [5.802e-3, 13.558e-3, 33.1e-3, 8.0];
 /// The aerosol's (Mie) scale height, km, and its anisotropy.
@@ -134,7 +155,7 @@ const DAY_SIZE: u64 = 3 * 16;
 pub(crate) struct DayLight {
     pub sun: [f32; 4],
     pub sky: [f32; 4],
-    pub horizon: [f32; 4],
+    pub mean_radiance: [f32; 4],
 }
 
 impl DayLight {
@@ -251,6 +272,23 @@ pub(crate) const NIGHT_PRE_EXPOSURE: f32 = 0.004 * std::f32::consts::PI / 0.25;
 
 const LUMA: Vec3 = Vec3::new(0.2126, 0.7152, 0.0722);
 
+/// Mie absorption over scattering (`MIE_ABSORPTION` in `skylight.wgsl`).
+const MIE_ABSORPTION: f32 = 0.1;
+
+/// The aerial table's own air as the froxel volume reads it (ours): `[rayleigh, aerosol with its absorption, haze]`
+/// channel-mean extinctions per km and the eye's altitude in `w`, then each layer's scale height, km. The same medium
+/// `medium` in `skylight.wgsl` integrates (the ozone aside, which lies 25 km up), so the volume's clear air is the
+/// table's, not a floor of its own.
+pub(crate) fn air_extinction(atmosphere: &Atmosphere) -> [[f32; 4]; 2] {
+    sky_uniform(atmosphere).map_or([[0.0; 4]; 2], |s| {
+        let mean = |c: [f32; 4]| (c[0] + c[1] + c[2]) / 3.0;
+        [
+            [mean(s.rayleigh), s.mie[0] * (1.0 + MIE_ABSORPTION), mean(s.haze), s.ground[3]],
+            [s.rayleigh[3], s.mie[3], s.haze[3], 0.0],
+        ]
+    })
+}
+
 /// The sky for `atmosphere`, by day and by night (the tables then hold what is left of the twilight, and the moon's
 /// light, [`moon_light`]).
 pub(crate) fn sky_uniform(atmosphere: &Atmosphere) -> Option<SkyUniform> {
@@ -289,6 +327,7 @@ pub(crate) fn sky_uniform(atmosphere: &Atmosphere) -> Option<SkyUniform> {
         GROUND_ALBEDO
     };
     let (moon, night_sky) = moon_light(atmosphere);
+    let [grey, share] = shade_settings(atmosphere, elevation);
     Some(SkyUniform {
         to_sun: to_sun.extend(0.0).to_array(),
         rayleigh: RAYLEIGH,
@@ -302,12 +341,7 @@ pub(crate) fn sky_uniform(atmosphere: &Atmosphere) -> Option<SkyUniform> {
             10f32.powf((-elevation).clamp(0.0, -crate::relight::PHYSICAL_NIGHT) / 2.5),
             f32::from(u8::from(atmosphere.overcast())),
         ],
-        level: [
-            0.0,
-            atmosphere.cloud_cover(),
-            1.0 - atmosphere.sky_tint.unwrap_or(1.0).clamp(0.0, 1.0),
-            atmosphere.ambient_share.unwrap_or(AMBIENT_SHARE).clamp(0.0, 2.0),
-        ],
+        level: [0.0, atmosphere.cloud_cover(), grey, share],
         moon: moon
             .extend(if moon.max_element() > 0.0 { (-atmosphere.sun_direction.y).max(0.0) } else { 0.0 })
             .to_array(),
@@ -347,6 +381,8 @@ pub(crate) struct SkyLight {
     /// What the stage shader binds (`sky_lut.wgsl`).
     pub(crate) sky_view: wgpu::TextureView,
     pub(crate) aerial: wgpu::TextureView,
+    /// The volume reads this alongside `aerial` where trees, terrain or clouds block the sun.
+    pub(crate) aerial_shade: wgpu::TextureView,
     pub(crate) cube_view: wgpu::TextureView,
     pub(crate) light: wgpu::Buffer,
 }
@@ -368,7 +404,10 @@ impl SkyLight {
                 sample_count: 1,
                 dimension,
                 format: FORMAT,
-                usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING,
+                // The air fit's probe reads the tables back (`fit`).
+                usage: wgpu::TextureUsages::STORAGE_BINDING
+                    | wgpu::TextureUsages::TEXTURE_BINDING
+                    | if cfg!(test) { wgpu::TextureUsages::COPY_SRC } else { wgpu::TextureUsages::empty() },
                 view_formats: &[],
             })
         };
@@ -377,7 +416,7 @@ impl SkyLight {
         let multiscatter = texture("sky multiple scattering", (MULTISCATTER_SIZE, MULTISCATTER_SIZE), 1, d2, 1);
         let sky_view = texture("sky view", SKY_VIEW_SIZE, 1, d2, 1);
         let shown = texture("sky view shown", SKY_VIEW_SIZE, 1, d2, 1);
-        let aerial = texture("sky aerial", (AERIAL_SIZE, AERIAL_SIZE), AERIAL_SIZE, wgpu::TextureDimension::D3, 1);
+        let aerial = |label| texture(label, (AERIAL_SIZE, AERIAL_SIZE), AERIAL_SIZE, wgpu::TextureDimension::D3, 1);
         let cube = texture("sky cube", (CUBE_SIZE, CUBE_SIZE), 6, d2, CUBE_LEVELS);
         let view = |t: &wgpu::Texture| t.create_view(&Default::default());
         let uniform = gpu_util::uniform_buffer(device, "sky", size_of::<SkyUniform>());
@@ -398,7 +437,8 @@ impl SkyLight {
         let sampler = gpu_util::linear_clamp(device, "sky tables");
         let shader = gpu_util::shader(device, "sky tables", SHADER);
         let views = [&transmittance, &multiscatter, &sky_view].map(view);
-        let aerial_view = view(&aerial);
+        let aerial_view = view(&aerial("sky aerial"));
+        let aerial_shade = view(&aerial("sky aerial shade"));
         let shown_view = view(&shown);
         // Each pass's bindings in group 0 (`skylight.wgsl`), as its entry point uses them.
         let resource = |binding: u32| match binding {
@@ -408,7 +448,9 @@ impl SkyLight {
             5..=7 => wgpu::BindingResource::TextureView(&views[binding as usize - 5]),
             8 => wgpu::BindingResource::TextureView(&aerial_view),
             9 => light.as_entire_binding(),
-            _ => wgpu::BindingResource::TextureView(&shown_view),
+            10 => wgpu::BindingResource::TextureView(&shown_view),
+            11 => wgpu::BindingResource::TextureView(&aerial_shade),
+            _ => unreachable!(),
         };
         let pass = |entry: &str,
                     bindings: &[u32],
@@ -439,7 +481,7 @@ impl SkyLight {
             // The light before the aerial table, which holds the haze's colour at its scale.
             pass("cs_light", &[0, 1, 2, 4, 9], (1, 1, 1), None),
             pass("cs_shown", &[0, 4, 9, 10], groups(SKY_VIEW_SIZE), None),
-            pass("cs_aerial", &[0, 1, 2, 3, 8, 9], groups((AERIAL_SIZE, AERIAL_SIZE)), None),
+            pass("cs_aerial", &[0, 1, 2, 3, 8, 9, 11], groups((AERIAL_SIZE, AERIAL_SIZE)), None),
         ];
         let cube_passes = std::array::from_fn(|level| {
             let level = level as u32;
@@ -480,6 +522,7 @@ impl SkyLight {
             readback,
             sky_view: shown_view,
             aerial: aerial_view,
+            aerial_shade,
             cube_view: cube.create_view(&wgpu::TextureViewDescriptor {
                 dimension: Some(wgpu::TextureViewDimension::Cube),
                 ..Default::default()
@@ -527,7 +570,7 @@ impl SkyLight {
             self.day.set(Some(DayLight {
                 sun: v[..4].try_into().unwrap(),
                 sky: v[4..8].try_into().unwrap(),
-                horizon: v[8..].try_into().unwrap(),
+                mean_radiance: v[8..].try_into().unwrap(),
             }));
         }
         self.day.get()
@@ -535,8 +578,40 @@ impl SkyLight {
 }
 
 #[cfg(test)]
+mod fit;
+
+#[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shade_follows_the_sun_unless_the_stage_sets_it() {
+        let mut a = Atmosphere::default();
+        assert_eq!(shade_settings(&a, -2.0), [0.0, 0.5]);
+        assert_eq!(shade_settings(&a, 45.0), [0.0, AMBIENT_SHARE]);
+        let [grey, share] = shade_settings(&a, 10.0);
+        assert!((grey - 0.3).abs() < 1e-6);
+        assert_eq!(share, AMBIENT_SHARE);
+        a.section = Some("41M_heavyrain_heavycloud".into());
+        assert_eq!(shade_settings(&a, 10.0), [0.0, 0.5]);
+        a.sky_tint = Some(0.75);
+        a.ambient_share = Some(1.0);
+        assert_eq!(shade_settings(&a, 10.0), [0.25, 1.0]);
+    }
+
+    #[test]
+    fn the_volume_reads_the_tables_air() {
+        // At the eye's altitude the clear air's extinction is Rayleigh's mean plus the aerosol's and the haze's, per km.
+        let sum = |a: &Atmosphere| {
+            let [e, h] = air_extinction(a);
+            assert!(h[0] == 8.0 && e[3] == EYE_HEIGHT);
+            (e[0] * (-e[3] / h[0]).exp() + e[1] * (-e[3] / h[1]).exp() + e[2] * (-e[3] / h[2]).exp()) * 1e-3
+        };
+        let clear = sum(&Atmosphere::default());
+        let hazy = sum(&Atmosphere { section: Some("10O_E_hazy_clear".into()), ..Atmosphere::default() });
+        assert!((5e-5..3e-4).contains(&clear), "{clear}");
+        assert!(hazy > clear);
+    }
 
     #[test]
     fn a_snow_row_an_arctic_map_or_a_snow_stage_is_snow() {

@@ -59,8 +59,10 @@
 
 #[cfg(test)]
 use crate::boot;
+use crate::physics::contacts::StageObjects;
 use crate::physics::physical::{self, Physical, PhysicalStep};
 use crate::physics::Runner;
+use crate::rally;
 use crate::saves::Saves;
 use crate::stage::StageData;
 #[cfg(test)]
@@ -105,6 +107,7 @@ use std::panic::{self, AssertUnwindSafe};
 mod picture;
 mod picture_hash;
 pub(crate) use picture::hud_gear;
+mod physical_telemetry;
 mod realtime;
 mod record;
 mod start;
@@ -151,6 +154,8 @@ pub struct Live<'a> {
     detach: Vec<(u32, u32)>,
     /// The `.trk` driveline values (the car's distance in the dash record).
     track: Vec<f32>,
+    /// The points of the stage's script characters' collision boxes ([`crate::colliders`]), for the physical car.
+    characters: Vec<[f32; 3]>,
     /// The rally school's lesson (`--school`), the mode's rules the game runs with, and as it was at the start
     /// ([`Live::restart`]).
     school: Option<SchoolRun>,
@@ -407,13 +412,15 @@ impl<'a> Live<'a> {
     /// or the front tyres' with the command's texture weight ([`Live::set_ffb_tyres`]).
     pub fn set_ffb_model(&mut self, bits: u32) {
         use rbr_recording::realtime::{FORCE_SURFACE, FORCE_TYRES};
-        if self.physical.is_some() {
-            eprintln!(
-                "rbr-standalone: the physical car's wheel force is its tyres' (fixed trail), whatever the menu's model"
-            );
+        let on = |bit: u32| bits & bit != 0;
+        if let Some(car) = self.physical.as_mut() {
+            // Its force is always its tyres' (about their steering lines), whatever the menu's model; the texture follows the menu.
+            let texture = on(FORCE_SURFACE).then_some(self.ffb_weight);
+            car.set_texture(texture);
+            let state = if texture.is_some() { "with" } else { "without" };
+            eprintln!("rbr-standalone: the physical car's wheel force from the next frame: its tyres', {state} the road's texture");
             return;
         }
-        let on = |bit: u32| bits & bit != 0;
         let tyres = on(FORCE_TYRES);
         let surface = (tyres && on(FORCE_SURFACE)).then_some(self.ffb_weight);
         self.set_ffb(tyres, surface);
@@ -475,26 +482,68 @@ impl<'a> Live<'a> {
     }
 
     /// `--physics physical`: `car` (built from `spec`) steps in place of NGP's car from here on, placed at the boot's
-    /// start and settled there at the game's step; its wheel force is its front tyres' with the mechanical `trail`
-    /// (m, `--ffb-tyres`), through NGP's curve at the car's sensitivity (the boot's setup word, read once). The player's
+    /// start and settled there at the game's step; its wheel force is its front tyres' about their steering lines
+    /// ([`rerbr_car_contract::SteerRead`]), through NGP's curve at the car's sensitivity (the boot's setup word, read once), with `surface`
+    /// the road's texture at that weight added (`--ffb-surface`). The player's
     /// `aids` (the race's clutch help and automatic gears) work in front of the car.
     pub fn set_physical_car(
         &mut self,
         car: rerbr_car_physics::Car,
         spec: &rbr_car_spec::car::Car,
-        trail: f32,
+        surface: Option<f32>,
         aids: rerbr_car_physics::aids::Settings,
+        rest: physical::Rest,
     ) {
+        self.ffb_weight = surface.unwrap_or(self.ffb_weight);
         let runner = &self.playback.runner;
         let start = physical::start_pose(&car, runner);
         let line = physical::drive_line(runner, &self.stage.track);
         let mut world = rbr_physics::step::read::StageWorld::new(runner);
-        let mut car = Physical::new(car, spec, line, start, None)
-            .with_aids(aids)
-            .with_contacts(physical::scenery(runner), Some((&mut world, self.clock.step)));
-        car.set_ffb(physical::Ffb::of(spec, runner, trail));
+        let mut car = Physical::new(car, spec, line, start, None).with_aids(aids).with_contacts(
+            StageObjects { characters: self.characters.clone(), ..physical::scenery(runner) },
+            Some((&mut world, self.clock.step)),
+        );
+        car.set_ffb(rest.sensitivity);
+        car.set_rest(rest);
+        car.set_texture(surface);
         self.physical = Some(car);
         self.last = self.first_physical_picture();
+    }
+
+    /// `--physics physical`: the damage the body's impacts do to the physical car ([`physical::race_damage`]).
+    pub fn set_physical_damage(&mut self, damage: physical::Damage) {
+        if let Some(car) = self.physical.take() {
+            let mut car = car.with_damage(damage);
+            // Parts damaged at the start (a championship's carried damage) change the car's linkage and drive: it
+            // stands on them, settled again as at the build.
+            if car.damaged_parts() {
+                let mut world = rbr_physics::step::read::StageWorld::new(&self.playback.runner);
+                car.place(Some((&mut world, self.clock.step)));
+            }
+            self.physical = Some(car);
+            self.last = self.first_physical_picture();
+        }
+    }
+
+    /// The damage the car carries out of the stage ([`rally::stage_out`]): the physical car's, else NGP's handler's.
+    pub fn carried_damage(&self) -> rbr_gameplay::car_damage::CarriedDamage {
+        match self.physical.as_ref().and_then(Physical::damage) {
+            Some(damage) => damage.carried(),
+            None => rbr_physics::step::read::carried_damage(&self.playback.runner),
+        }
+    }
+
+    /// Whether the car can still drive (`CCarDamageHandler::Test3B20`), by the physical car's damage where it has any.
+    pub fn drivable(&self) -> bool {
+        match self.physical.as_ref().and_then(Physical::damage) {
+            Some(damage) => damage.drivable(),
+            None => rally::drivable(&self.playback.runner),
+        }
+    }
+
+    /// The stage's end as the rally takes it ([`rally::stage_out`] on this car).
+    pub fn stage_out(&self, end: rbr_gameplay::flow::StageEnd, false_start: bool) -> rally::StageOut {
+        rally::stage_out(self.carried_damage(), self.drivable(), end, false_start)
     }
 
     /// The physical car's picture before anything drove (the countdown repeats it), as [`Live::first_picture`] is
@@ -506,15 +555,9 @@ impl<'a> Live<'a> {
         last
     }
 
-    /// The answer's records for the physical car: the parked NGP car's static records (scenery, damage, sensors,
-    /// NGP's sound words, tyre temperatures) with the car's own in place of its frame, HUD, force, sound, gearbox and
-    /// FMOD block.
+    /// The answer's records for the physical car, all from the car ([`Picture::physical`]).
     fn physical_picture(&self, race: rbr_recording::hud::RaceHud, splits: &rbr_recording::splits::Splits) -> Picture {
-        let runner = &self.playback.runner;
-        let car = self.physical.as_ref().expect("the physical car");
-        let dampers = picture::damper_frame(runner, &[]);
-        let handles = self.stage.interactive_handle_end;
-        Picture::of(runner, race, splits, handles, &[], &self.detach, dampers, None).with_physical(car, race)
+        Picture::physical(self.physical.as_ref().expect("the physical car"), race, splits)
     }
 
     /// `--replay-tyre`: the tyre model `name` on the loaded car from this step on ([`crate::physics::switch_tyre_model`]).
@@ -696,7 +739,11 @@ impl<'a> Live<'a> {
                 track: &self.track,
                 control: &self.control,
             };
-            telemetry.send(&self.playback.runner, &self.game, driving, &frame);
+            let (runner, game, physical) = (&self.playback.runner, &self.game, self.physical.as_ref());
+            telemetry.send(driving, |steps| match physical {
+                Some(car) => physical_telemetry::packet(car, game, &frame, steps),
+                None => telemetry::packet(&rbr_physics::step::read::telemetry_state(runner), game, &frame, steps),
+            });
         }
         Ok(substeps)
     }
@@ -713,7 +760,7 @@ impl<'a> Live<'a> {
             self.last = self.physical_picture(race_hud(race_clock, self.penalties), &splits);
             // The body's hits since the last picture, as PEV1's `CSigCarDamage` events (the NGP car's come from the
             // runner's particle state).
-            let hits: Vec<_> = self
+            let mut hits: Vec<_> = self
                 .physical
                 .as_mut()
                 .map(Physical::take_impacts)
@@ -721,7 +768,13 @@ impl<'a> Live<'a> {
                 .iter()
                 .map(|hit| (particles::CAR_DAMAGE, hit.payload()))
                 .collect();
+            // The rims on the ground now (a flat tyre's), which throw sparks.
+            hits.extend(self.physical.iter().flat_map(Physical::rim_grinds).map(|r| (particles::RIM, r.payload())));
             self.last.events = particles::events_record(&hits);
+            // The damage rules' engine fires and speech codes (the co-driver's damage calls), as NGP's emits are.
+            if let Some((fires, speech)) = self.physical.as_mut().map(Physical::take_damage_emits) {
+                self.last.sound = picture::with_damage_emits(&self.last.sound, fires, speech);
+            }
         } else {
             let mut tyres = self.playback.runner.take_tyre_particles();
             if pending.substeps > 1 {
@@ -757,7 +810,7 @@ impl<'a> Live<'a> {
         self.last.flow = self.flow_record(&pending.flow);
         self.last.dash = self.dash(signals, &pace);
         if self.ffb_tyres.is_some() {
-            if let Ok(steering) = rbr_recording::ffb::Steering::from_payload(&self.last.steering) {
+            if let Ok(steering) = rbr_recording::ffb::Steering::from_record(&self.last.steering) {
                 self.last.steering = rbr_recording::ffb::Steering { force: self.wheel_force(), ..steering }.to_bytes();
             }
         }

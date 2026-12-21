@@ -54,14 +54,15 @@ pub trait GatedCalls {
     fn call(&mut self, child: u32, call: ChildCall);
 }
 
-/// The pre-order walk: on each gated child, the functor (a game object) and then the walk on the child's own list.
-pub trait PreOrder: Children {
-    fn apply_functor(&mut self, functor: u32, child: u32);
-    fn descend(&mut self, child: u32, functor: u32);
+/// The pre-order walk: on each gated child, the functor (a game object, `F` its value) and then the walk on the
+/// child's own list.
+pub trait PreOrder<F: Copy>: Children {
+    fn apply_functor(&mut self, functor: F, child: u32);
+    fn descend(&mut self, child: u32, functor: F);
 }
 
 /// The pre-order walk of `node` with `functor`.
-pub fn walk_pre_order<T: PreOrder>(t: &mut T, node: u32, functor: u32) {
+pub fn walk_pre_order<F: Copy, T: PreOrder<F>>(t: &mut T, node: u32, functor: F) {
     let mut child = t.first_child(node);
     while child != 0 {
         if t.gated(child) {
@@ -73,16 +74,16 @@ pub fn walk_pre_order<T: PreOrder>(t: &mut T, node: u32, functor: u32) {
 }
 
 /// The name walk: the state's pass on the state object, then the pre-order walk of `node` with the name functor (a stack
-/// object: its address is the caller's).
+/// object in the original, the implementation's).
 pub trait NameWalk {
     fn state_pass(&mut self, node: u32);
-    fn walk_children_pre(&mut self, node: u32, functor: u32);
+    fn walk_children_pre(&mut self, node: u32);
 }
 
-/// The name walk of `node`, with the functor object at `functor`.
-pub fn name_walk<T: NameWalk>(t: &mut T, node: u32, functor: u32) {
+/// The name walk of `node`.
+pub fn name_walk<T: NameWalk>(t: &mut T, node: u32) {
     t.state_pass(node);
-    t.walk_children_pre(node, functor);
+    t.walk_children_pre(node);
 }
 
 /// The integrate pass: the object's own name walk (a virtual call on `node`) comes first.

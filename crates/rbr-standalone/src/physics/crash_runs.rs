@@ -45,7 +45,7 @@ pub fn on_stage(
         eprintln!("RBR_DATA, RBR_PATCH, RBR_RSF or RBR_NGP_PHYSICS unset; skipped");
         return false;
     };
-    if !root.join("rsfdata/cars").join(car).is_dir() {
+    if !root.join("rsfdata/cars").join(format!("{car}.zip")).is_file() {
         eprintln!("{car} not installed; skipped");
         return false;
     }
@@ -65,11 +65,14 @@ pub fn on_stage(
         let live = crate::live::Live::boot(&data, &args.stage, &race, &stage, Default::default(), false).unwrap();
         let runner = live.runner();
         let chosen = super::physical::race_car(&race, None).unwrap();
-        let car = super::physical::build(&data, &race, &chosen, "curve").unwrap();
+        let mut car = super::physical::build(&race, &chosen, "curve").unwrap();
+        let fit = super::physical::use_body_hull(&mut car, &data, &race, runner);
+        let damage = super::physical::race_damage(&data, &race, &car, fit);
         let start = super::physical::start_pose(&car, runner);
         let line = super::physical::drive_line(runner, &stage.track);
         let mut world = StageWorld::new(runner);
         let mut physical = Physical::new(car, &chosen.spec, line.clone(), start, None)
+            .with_damage(damage)
             .with_contacts(super::physical::scenery(runner), Some((&mut world, DT)));
         let objects = rbr_physics::step::read::scenery(runner);
         f(&mut physical, &mut world, &objects, &line);
@@ -96,59 +99,49 @@ fn standing(p: &Physical, world: &dyn WorldQuery, centre: Vec3, forward: Vec3, s
     Some(CarPose { position: origin.to_array(), orientation: q.to_array(), velocity: (forward * speed).to_array() })
 }
 
-/// The deepest of the box's 27 lattice points under the ground, m (`f32::MIN`: none): a point is under it when the
+/// The deepest of the body's points (the hull's vertices, else the box's 27 lattice points) under the ground, m (`f32::MIN`: none): a point is under it when the
 /// nearest ground face straight over it (within 3 m) shows it its back (the face's outward normal points up, away from
 /// the point); under an overhang or a bridge the face over it faces down to it. Faces covering the point by less than
 /// 5 cm do not count.
 fn below_ground(car: &dyn CarPhysics, world: &dyn WorldQuery, mut log: Option<&mut String>) -> f32 {
-    let (body, pose) = (car.body(), car.pose());
+    let pose = car.pose();
     const MARGIN: f32 = 0.05;
     let mut deepest = f32::MIN;
     let mut tris = Vec::new();
-    for i in -1..=1 {
-        for j in -1..=1 {
-            for k in -1..=1 {
-                let l = [i as f32, j as f32, k as f32];
-                let local: [f32; 3] = std::array::from_fn(|a| body.shape.centre[a] + l[a] * body.shape.half[a]);
-                let p = Vec3::from_array(pose.to_world(local));
-                world.ground_triangles(
-                    (p - Vec3::new(0.01, 0.01, 0.0)).to_array(),
-                    (p + Vec3::new(0.01, 0.01, 3.0)).to_array(),
-                    &mut tris,
-                );
-                let mut over: Option<(f32, f32, [Vec3; 3])> = None;
-                for t in &tris {
-                    let [a, b, c] = t.map(Vec3::from_array);
-                    let n = (c - a).cross(b - a);
-                    if n.z.abs() < 1e-9 {
-                        continue;
-                    }
-                    let up = n.dot(a - p) / n.z;
-                    // Inside its outline by 5 cm: the top of a thin wall the box touches (a sliver a few cm wide) is
-                    // over a point in the wall's contact depth, not over one under the ground.
-                    let q = Vec2::new(p.x, p.y);
-                    let side = |u: Vec3, v: Vec3| {
-                        let e = v.truncate() - u.truncate();
-                        e.perp_dot(q - u.truncate()) / e.length().max(1e-6)
-                    };
-                    let sides = [side(a, b), side(b, c), side(c, a)];
-                    let inside = sides.iter().all(|s| *s <= -MARGIN) || sides.iter().all(|s| *s >= MARGIN);
-                    if inside && up > 0.0 && up < 3.0 && over.is_none_or(|(d, _, _)| up < d) {
-                        over = Some((up, n.z, [a, b, c]));
-                    }
-                }
-                if let Some((d, _, t)) = over.filter(|(_, nz, _)| *nz > 0.0) {
-                    if let Some(log) = log.as_deref_mut() {
-                        let _ = writeln!(
-                            log,
-                            "## under {l:?} at {:.2?} by {d:.3}: {:.2?}",
-                            p.to_array(),
-                            t.map(|v| v.to_array())
-                        );
-                    }
-                    deepest = deepest.max(d);
-                }
+    for l in super::contact_runs::body_points(car) {
+        let p = Vec3::from_array(pose.to_world(l));
+        world.ground_triangles(
+            (p - Vec3::new(0.01, 0.01, 0.0)).to_array(),
+            (p + Vec3::new(0.01, 0.01, 3.0)).to_array(),
+            &mut tris,
+        );
+        let mut over: Option<(f32, f32, [Vec3; 3])> = None;
+        for t in &tris {
+            let [a, b, c] = t.map(Vec3::from_array);
+            let n = (c - a).cross(b - a);
+            if n.z.abs() < 1e-9 {
+                continue;
             }
+            let up = n.dot(a - p) / n.z;
+            // Inside its outline by 5 cm: the top of a thin wall the box touches (a sliver a few cm wide) is
+            // over a point in the wall's contact depth, not over one under the ground.
+            let q = Vec2::new(p.x, p.y);
+            let side = |u: Vec3, v: Vec3| {
+                let e = v.truncate() - u.truncate();
+                e.perp_dot(q - u.truncate()) / e.length().max(1e-6)
+            };
+            let sides = [side(a, b), side(b, c), side(c, a)];
+            let inside = sides.iter().all(|s| *s <= -MARGIN) || sides.iter().all(|s| *s >= MARGIN);
+            if inside && up > 0.0 && up < 3.0 && over.is_none_or(|(d, _, _)| up < d) {
+                over = Some((up, n.z, [a, b, c]));
+            }
+        }
+        if let Some((d, _, t)) = over.filter(|(_, nz, _)| *nz > 0.0) {
+            if let Some(log) = log.as_deref_mut() {
+                let _ =
+                    writeln!(log, "## under {l:?} at {:.2?} by {d:.3}: {:.2?}", p.to_array(), t.map(|v| v.to_array()));
+            }
+            deepest = deepest.max(d);
         }
     }
     deepest
@@ -183,6 +176,10 @@ pub struct Outcome {
     pub moved: [f32; 2],
     /// The body's up axis' z after the rest (1 upright, -1 on the roof).
     pub up: f32,
+    /// The damage emits the sound hears, with the time of the step that made them (s) and their force.
+    pub emits: Vec<(f32, f32)>,
+    /// The damage after the hit and the rest (before the drive away), where the car has the rules.
+    pub damage: Option<rerbr_car_damage::DamageState>,
 }
 
 impl Outcome {
@@ -272,6 +269,7 @@ pub fn crash(
         Some((a.parse().ok()?, b.parse().ok()?))
     });
     let mut k = 0u32;
+    let mut peak_seen = 0.0f32;
     loop {
         let t = k as f32 * DT;
         let control = match phase {
@@ -312,6 +310,7 @@ pub fn crash(
             _ => drive_away(phase_t, REVERSE),
         };
         p.step(DT, control, world);
+        out.emits.extend(p.take_impacts().iter().map(|e| (t, e.force)));
         if phase == 4 {
             p.after_assisted_step(DT, world);
             if let Some(code) = p.take_outside_assistance() {
@@ -358,6 +357,17 @@ pub fn crash(
             out.hit_speed = Some(pose.speed());
         }
         // The hit and the rest (the drive away adds the engine's work).
+        if let (Some(d), true) = (p.damage(), std::env::var_os("CRASH_DAMAGE").is_some()) {
+            if d.peak() > peak_seen * 1.5 && d.peak() > 500.0 {
+                peak_seen = d.peak();
+                eprintln!(
+                    "  t {t:.3} phase {phase}: speed {:.2} m/s, contacts {}, strongest impact {:.0}",
+                    pose.speed(),
+                    c.count,
+                    d.peak()
+                );
+            }
+        }
         if contact_at.is_some() && phase <= 1 {
             out.max_spin = out.max_spin.max(spin);
             out.energy_rise = out.energy_rise.max(energy(&p.car) - e0);
@@ -420,6 +430,9 @@ pub fn crash(
             4 => called_at.map_or(phase_t >= 6.0, |c| phase_t >= c + HOLD_SECONDS + 0.5),
             _ => phase_t >= 3.0,
         };
+        if next && phase == 1 {
+            out.damage = p.damage().map(|d| d.state().clone());
+        }
         if next {
             match phase {
                 1 => {
@@ -786,4 +799,129 @@ fn one_crash() {
             eprintln!("{name}: {o:?}");
         }
     });
+}
+
+/// What the sound makes of a run's emits as the live loop feeds it: the emits of each 7 ms period (the live step's
+/// 1/720 s, five to a period) to [`rbr_sound::impact::Impacts`]; the times of the ranged impacts and of the screams.
+pub fn heard(emits: &[(f32, f32)]) -> (Vec<f32>, Vec<f32>) {
+    use rbr_recording::particles::CarDamage;
+    use rbr_sound::voice::{Command, Shot};
+    let period = rbr_recording::STEP_SECONDS;
+    let mut impacts = rbr_sound::impact::Impacts::new(1.0, 1.0, 20, 2);
+    let (mut ranged, mut screams) = (Vec::new(), Vec::new());
+    let last = emits.last().map_or(0, |e| (e.0 / period) as usize + 1);
+    let mut next = 0;
+    for n in 0..last {
+        let from = next;
+        while next < emits.len() && (emits[next].0 / period) as usize <= n {
+            next += 1;
+        }
+        let hits: Vec<CarDamage> = emits[from..next]
+            .iter()
+            .map(|&(_, force)| CarDamage { code: 0, kind: 2, index: 0, force, at: [0.0; 3] })
+            .collect();
+        for c in impacts.step(&hits, 10.0, true, None, || 0) {
+            match c {
+                Command::Shot { shot: Shot::Ranged(_), .. } => ranged.push(n as f32 * period),
+                Command::Shot { shot: Shot::Scream(_), .. } => screams.push(n as f32 * period),
+                _ => {}
+            }
+        }
+    }
+    (ranged, screams)
+}
+
+/// The emits and what the sound makes of them for the hits of `CRASH_STAGE` named in `CRASH_HIT` (a comma list), a
+/// report on stderr: the emits' count and forces, then the ranged impacts' and screams' times.
+#[test]
+#[ignore]
+fn crash_sound() {
+    let (Ok(stage), Ok(name)) = (std::env::var("CRASH_STAGE"), std::env::var("CRASH_HIT")) else { return };
+    let speeds = [30.0, 60.0, 100.0, 140.0, 180.0].map(|k: f32| k / 3.6);
+    let (rsf, car) = if stage == "345" { (345, "Citroen_C2_GT_S1600_ngp6") } else { (504, "Ford_Fiesta_Rally2_ngp7") };
+    on_stage(rsf, car, |p, world, objects, line| {
+        let hits = hits(world, objects, line, &speeds, &[0.0, 30.0, -60.0], 3);
+        if name == "list" {
+            hits.iter().for_each(|h| eprintln!("{} from {:.1?} forward {:.2?}", h.name, h.from, h.forward));
+        }
+        for name in name.split(',') {
+            let Some(hit) = hits.iter().find(|h| h.name == name) else { continue };
+            let Some(o) = run_hit(p, world, hit, &format!("sound-{stage}-{name}"), false) else { continue };
+            let forces: Vec<f32> = o.emits.iter().map(|e| e.1).collect();
+            let top = forces.iter().copied().fold(0.0, f32::max);
+            let (ranged, screams) = heard(&o.emits);
+            // The emits in runs (a gap of 50 ms ends one): where it starts, its length in s, its count and strongest.
+            let mut runs: Vec<(f32, f32, usize, f32)> = Vec::new();
+            for &(t, f) in &o.emits {
+                match runs.last_mut() {
+                    Some(r) if t - (r.0 + r.1) < 0.05 => (r.1, r.2, r.3) = (t - r.0, r.2 + 1, r.3.max(f)),
+                    _ => runs.push((t, 0.0, 1, f)),
+                }
+            }
+            if let Some(dir) = std::env::var_os("CRASH_CSV") {
+                let rows: String = o.emits.iter().map(|(t, f)| format!("{t:.5},{f:.1}\n")).collect();
+                std::fs::write(PathBuf::from(dir).join(format!("{name}.csv")), rows).unwrap();
+            }
+            for (t, len, n, f) in &runs {
+                eprintln!("    run at {t:.2} s for {len:.2} s: {n} emits, strongest {f:.0}");
+            }
+            let at = |v: &[f32]| v.iter().map(|t| format!("{t:.2}")).collect::<Vec<_>>().join(" ");
+            eprintln!(
+                "{name}: hit {:.1} m/s, {} emits over {:.0}..{top:.0}, {} ranged [{}], {} screams [{}]",
+                o.hit_speed.unwrap_or(0.0),
+                forces.len(),
+                forces.iter().copied().fold(f32::MAX, f32::min),
+                ranged.len(),
+                at(&ranged),
+                screams.len(),
+                at(&screams),
+            );
+        }
+    });
+}
+
+/// Per octant (signs of x, y, z), the area of each (functor table, zone).
+type Histogram = std::collections::BTreeMap<(i8, i8, i8), std::collections::BTreeMap<(u8, u8), u32>>;
+
+/// The zone and functor table the car model's maps give by octant of the surface points (the collision body's faces,
+/// area-weighted) from the hull's centre (x left, y back, z up): the histogram per octant, for the octant fallback's table
+/// (`rerbr_car_damage::zones::octant`).
+#[test]
+#[ignore]
+fn zone_scan() {
+    for (rsf, car) in [(504, "Ford_Fiesta_Rally2_ngp7"), (345, "Citroen_C2_GT_S1600_ngp6")] {
+        on_stage(rsf, car, |p, _, _, _| {
+            let zones = p.damage().unwrap().zones();
+            let super::physical::Zones::Model { map, .. } = zones else { return eprintln!("{car}: octants") };
+            let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
+            for v in &map.vertices {
+                for a in 0..3 {
+                    lo[a] = lo[a].min(v[a]);
+                    hi[a] = hi[a].max(v[a]);
+                }
+            }
+            let c: [f32; 3] = std::array::from_fn(|a| 0.5 * (lo[a] + hi[a]));
+            eprintln!("{car}: bounds {lo:.2?} {hi:.2?}");
+            let mut hist: Histogram = Default::default();
+            for f in &map.faces {
+                if f[3] == 0xFF {
+                    continue;
+                }
+                let v: Vec<Vec3> = (0..3).map(|k| Vec3::from_array(map.vertices[f[k] as usize])).collect();
+                let area = (v[1] - v[0]).cross(v[2] - v[0]).length() * 0.5;
+                let m = (v[0] + v[1] + v[2]) / 3.0;
+                let q = [m.x - c[0], m.y - c[1], m.z - c[2]];
+                let key = (q[0].signum() as i8, q[1].signum() as i8, q[2].signum() as i8);
+                *hist.entry(key).or_default().entry(map.probe(m.to_array())).or_default() += (area * 1e4) as u32;
+            }
+            for (k, h) in hist {
+                let mut v: Vec<_> = h.into_iter().collect();
+                v.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
+                let total: u32 = v.iter().map(|(_, n)| n).sum();
+                let top: Vec<String> =
+                    v.iter().take(6).map(|((t, z), n)| format!("t{t}/z{z}:{}%", n * 100 / total.max(1))).collect();
+                eprintln!("{car} x{:+} y{:+} z{:+}: {}", k.0, k.1, k.2, top.join(" "));
+            }
+        });
+    }
 }

@@ -1,28 +1,19 @@
-//! The [`Host`]: a host call runs the binding at its
-//! address on the same [`Mem`], so the bound functions call each other directly. A call to an address with no binding,
-//! or a binding that declines, has no original to fall back to: it stops the run ([`Stop`]), or with `keep_going` is
-//! logged and answers zero, so one run lists every address the step still lacks (after the first stop the
-//! zeros change its path: rbr-recomp's `rerbr/harness/pure_check.py` lists them exactly, from the hybrid).
+//! The [`Host`]: what the ports ask of the game outside their own values, held by the [`Runner`]: the typed state across
+//! steps, the runner-only allocator, the events a step emits (typed, [`crate::step::events`]: no signal's connection list
+//! is walked and no listener entered), the runs' count and `QueryPerformanceCounter`.
 //!
-//! Code outside the bindings whose effect is known runs as a stand-in ([`StandIn`]): functions that only return,
-//! the runner-only CRT allocator, the CRT sine and cosine and vector iterators and `QueryPerformanceCounter`. No
-//! signal's connection list is walked: the emits are typed events ([`crate::step::events`]), so no connection's `Invoke`
-//! and no listener is ever entered.
-//!
-//! The stack is the image's, in `Mem`: a call with `sp == 0` runs its callee from `(esp - 0x1000) & !0xf` below the
-//! running binding's entry, as the bridge does, with the return address `CALL_RET` and the arguments written there.
+//! No function runs by its original address: a port's callees are Rust calls. The runner keeps the frames of the
+//! driver's entries (`StepForward`, `Emit`, `UpdateA720`) so that a call placed by the host (`sp == 0`) is below the
+//! running frame as the original's was ([`Host::call_esp`]).
 
 use std::cell::{Cell, Ref, RefCell};
-use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use crate::math::trig;
 use crate::mem::{Backend, Mem, PagesSnapshot};
-use crate::stage::typed::Stage;
 use crate::store::typed::Typed;
 
-use crate::step::{Called, Host, Regs, Return, STACK_ARGS};
+use crate::step::Host;
 
 mod compare;
 #[cfg(feature = "poison")]
@@ -30,72 +21,45 @@ mod gate;
 mod heap;
 mod image;
 mod playback;
-mod stand_in;
+mod ret_stand_ins;
 mod watch;
 
-use crate::step::rigid_body::OPERATOR_NEW as CRT_NEW;
-/// The signal manager (`[0x893600]`).
-pub const SIGNALS: u32 = 0x893600;
 pub use compare::{
-    frame_bytes, frame_words, is_ngp_padding, recorded_words, stale_mask, static_mask, to_words, word_name, Compare,
-    Diff, FRAME_WORDS, NGP_PADDING_WHEEL,
+    frame_bytes, frame_bytes_of, frame_words, is_ngp_padding, recorded_words, stale_mask, static_mask, to_words,
+    word_name, Compare, Diff, FRAME_WORDS, NGP_PADDING_WHEEL,
 };
-use heap::{Base, RunGuard, RunHeap, RunMemory};
+use heap::{Base, RunHeap, RunMemory};
 pub use heap::{ALLOCATOR_HEAP_BASE, ALLOCATOR_HEAP_END};
-pub use image::{app_state, set_app_state, CAR_BYTES, CAR_PTR};
-pub use playback::{step, Playback, SENTINEL};
-pub(crate) use stand_in::is_ret;
-pub use stand_in::{stand_in, StandIn};
+pub use image::{CAR_BYTES, CAR_PTR};
+pub use playback::{step, Playback};
+pub(crate) use ret_stand_ins::is_ret;
 pub(crate) use watch::Watch;
 pub use watch::{PARTICLE_EVENT_BYTES, TYRE_PARTICLES_BYTES};
 
-/// The return address a host call leaves in its callee's slot; never mapped (`CALL_RET` in the retired `rust_step.py`).
-pub const CALL_RET: u32 = 0xfeed_2000;
-
 /// `CPhysics::StepForward`.
 pub const STEP_FORWARD: u32 = 0x5273a0;
-/// `CSignalManager::CMultiSignal1<const CSigCarControl&>::Emit`, on the signal at `[SIGNALS] + EMIT_OFFSET`: the
+/// `CSignalManager::CMultiSignal1<const CSigCarControl&>::Emit`, on the signal at `[0x893600] + EMIT_OFFSET`: the
 /// plugin's playback emits each step's recorded control with it before `StepForward(1)` (the retired `rust_step.py`'s `advance`).
 pub const EMIT: u32 = 0x48cd90;
-const EMIT_OFFSET: u32 = 0xc90;
-
-const CRT_COS: u32 = 0x53f3a0;
-const CRT_SIN: u32 = 0x53f3b0;
-/// The executable's static `operator new` (`msvcprt:newop_s`); `operator new[]` tail-jumps here.
-const CRT_NEW_ARRAY: u32 = 0x70bf84;
-/// The matching scalar and array delete entries in the executable's CRT block.
-pub(crate) const CRT_DELETE: u32 = 0x70c260;
-const CRT_DELETE_ARRAY: u32 = 0x70c27e;
-/// The import table slot of `QueryPerformanceCounter`.
-pub(crate) const QUERY_PERFORMANCE_COUNTER: u32 = 0x729190;
-
 /// The term `CScratch::FillOutputs` (0x532f10, `crate::tyre::noise_signal`) folds into word 1 of the tyre-noise block
 /// of `scratch`, from the step it ended (`dt` its divisor, `Step`'s second word): `(tread depth + carcass radius - c -
 /// state +0x48) / dt`, which nothing in `Step` changes after it. `None` when the step took the no-contact path, which
 /// clears the block's flag (`+0x47c`).
-fn tyre_term(host: &dyn Host, mem: &Mem, scratch: u32, dt: f32) -> Option<f32> {
-    use crate::tyre::layout::{sig, DEF, DEF_CARCASS_RADIUS, DEF_TREAD_DEPTH};
-    // The tyre's words as the step left them (the held tyre's while the step holds it); the def's are the image's.
-    let (flag, hub, depth) = crate::tyre::layout::car::read(&host.typed(), scratch, |t| {
+fn tyre_term(host: &dyn Host, scratch: u32, dt: f32) -> Option<f32> {
+    use crate::tyre::layout::sig;
+    // The tyre's words as the step left them (the held tyre's while the step holds it), and its definition's
+    // tread depth and carcass radius from the held definition.
+    let typed = host.typed();
+    let (flag, hub, depth) = crate::tyre::layout::car::read(&typed, scratch, |t| {
         (t.scratch.signal[sig::FLAG], t.scratch.hub_height, t.state.penetration_depth)
     });
     if flag == 0 {
         return None;
     }
-    let def = mem.u32(scratch + DEF);
-    Some((mem.f32(def + DEF_TREAD_DEPTH) + mem.f32(def + DEF_CARCASS_RADIUS) - hub - depth) / dt)
+    let def = crate::tyre::layout::car::def_pointer(&typed, scratch);
+    let setup = typed.defs.tyre(def).expect("the stepped tyre's definition is held").setup();
+    Some((setup.tread_depth + setup.carcass_radius - hub - depth) / dt)
 }
-
-/// Why the pure run could not go on: the callee at `addr`, called from the binding at `caller` (0: the driver).
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Stop {
-    Unbound { addr: u32, caller: u32 },
-    Declined { addr: u32, caller: u32, why: &'static str },
-}
-
-/// The panic payload of a strict stop, so the driver tells it from a port's own failure.
-#[derive(Debug)]
-pub struct Stopped(pub Stop);
 
 /// The memory of a run at the stage start, for an in-process restart ([`Runner::snapshot`]).
 #[derive(Clone)]
@@ -103,6 +67,19 @@ pub struct RunSnapshot {
     pages: Option<PagesSnapshot>,
     heap: RunHeap,
     typed: Option<Typed>,
+    app_state: Option<u32>,
+}
+
+/// The stage a car-less boot holds beside its image (ours, `Runner::set_world`): the entity table and the definitions
+/// the world's queries read, which the typed state holds for a boot with NGP's car. The stage's own words stay in the
+/// image.
+pub struct World {
+    pub entities: crate::entities::layout::Entities,
+    pub defs: crate::store::defs::Defs,
+    /// Where the stage puts the car: its start location as a position (x, z, y + 0.5; z up) and orientation (about z).
+    pub start: ([f32; 3], [f32; 4]),
+    /// The stage's drive line (`CDriveLine`'s address in the image).
+    pub drive_line: u32,
 }
 
 /// Runs bindings on `mem`, which must share its bytes with its clones (a backend's).
@@ -110,31 +87,28 @@ pub struct Runner {
     /// The image the runs read and write (their clones share its bytes: [`Runner::lend`]). Between steps the code here
     /// reaches it through [`Runner::image`] and [`Runner::image_mut`] only.
     raw: Mem,
+    /// The boot's route (`store::boot_store`), until [`Runner::end_boot`].
+    boot_route: Option<(std::ops::Range<u32>, Arc<dyn crate::mem::Backend>)>,
     /// The image [`Runner::image`] and [`Runner::image_mut`] hand out: the same bytes, and with the `poison` feature the
     /// gate's checks ([`gate`]).
     mem: Mem,
     heap: Arc<Mutex<RunHeap>>,
     /// The bindings running, which the allocator's unwritten-read log watches.
     run_depth: Arc<AtomicUsize>,
-    /// Clones of `mem` for the runs' contexts and the host calls' argument writes, so a run takes one instead of
-    /// cloning `mem` (and dropping the clone) each time ([`Runner::lend`]).
+    /// Clones of `mem` for the runs' contexts, so a run takes one instead of cloning `mem` (and dropping the clone)
+    /// each time ([`Runner::lend`]).
     spare: RefCell<Vec<Mem>>,
-    /// Log a stop and answer zero instead of stopping.
-    pub keep_going: bool,
-    /// [`stand_in`] of the addresses entered with no binding.
-    stand_ins: RefCell<HashMap<u32, Option<StandIn>>>,
     /// The runs entered ([`Host::entered`]).
     entered: Cell<u64>,
-    /// The running frames (address and entry registers but the stack's), innermost last.
-    frames: RefCell<Vec<(u32, Registers)>>,
-    /// Every stop met (with `keep_going`), with its count.
-    pub stops: RefCell<BTreeMap<Stop, u64>>,
-    /// When each stop was first met: the stops met before it, and the runs by then.
-    pub first_met: RefCell<BTreeMap<Stop, (usize, u64)>>,
+    /// The running frames (address and entry esp), innermost last.
+    frames: RefCell<Vec<(u32, u32)>>,
     /// `QueryPerformanceCounter`'s count.
     ticks: Cell<u64>,
     /// Whether the tyre-particle payloads are kept (the live viewer's particles; off in every check).
     pub keep_tyre_particles: bool,
+    /// The tyre lab's footprint spans the boot kept ([`Runner::keep_tyre_image`]; `rbr-standalone --tyre-image`,
+    /// `step::read::tyre_probe_image`; none in every check).
+    tyre_image: Option<Vec<(u32, Vec<u8>)>>,
     /// Whether the steered wheels' adds to the steering torque sum are kept (`rbr-standalone --steer-breakdown`; off
     /// in every check), and those kept since the last [`Runner::take_steer_torques`].
     pub keep_steer_torques: bool,
@@ -143,24 +117,29 @@ pub struct Runner {
     captures: Watch,
     /// NGP.dll's base in this image, 0 without NGP: the runs see it through [`crate::ngp::layout::address::Scope`].
     pub ngp_base: u32,
+    /// The application's state word (`[APPLICATION] + APP_STATE`), taken from the image where the boot hands over
+    /// ([`Runner::set_typed`]) and set by [`Runner::set_app_state`] after: its image word is retired.
+    app_state: Cell<Option<u32>>,
+    /// The singleton pointers captured at the end of boot ([`Runner::set_typed`] outside construction): the runs read
+    /// them through [`crate::exe_view::Scope`], and their image words are retired.
+    pub singletons: Cell<Option<crate::exe_view::Singletons>>,
+    /// The constant blocks the handover captured ([`Runner::set_typed`]): the image after it is these alone.
+    consts: Option<Arc<crate::store::const_blocks::ConstBlocks>>,
     /// The experimental physics models (ours) the runs step: one value, no hidden per-thread state.
     pub models: crate::step::models::Models,
-    /// The typed state from the first step on, held across steps: a step runs on it without a lift, [`Runner::image`]
-    /// lowers it when it changed, [`Runner::image_mut`] lowers and drops it.
+    /// The typed state from boot on ([`Runner::hold_for_boot`], then [`Runner::set_typed`]), held across steps: a step
+    /// runs on it, [`Runner::image_mut`] drops it.
     held: RefCell<Option<Typed>>,
+    /// The stage of a boot without a car, in the typed state's place for the world's queries ([`Runner::set_world`]).
+    world: Option<World>,
+    /// The probe tree's subtree bounds (`TreeBounds`), built by the first ground query and kept for the stage: the tree
+    /// is static, and the query contexts ([`crate::step::read::StageWorld`], one per frame in a live drive) share it.
+    ground_bounds: RefCell<Option<Arc<crate::collision::mesh::TreeBounds>>>,
     /// Whether the held state changed since it was last lowered (a step or a run between steps on it).
     stale: Cell<bool>,
-    /// Whether the run builds the car ([`Runner::construct`]): a binding that asks for the typed state lifts it for its
-    /// own frame only ([`Runner::scoped`]), so the construction's writes between such bindings land in the image.
-    constructing: Cell<bool>,
-    /// The frame depth whose run lifted the typed state on demand while constructing: its exit lowers and drops it.
-    scoped: Cell<Option<usize>>,
     /// The gate's checks behind `mem` (the `poison` feature).
     #[cfg(feature = "poison")]
     gate: Arc<gate::Gate>,
-    /// The stage's typed state, lifted at the first step that holds it: the image holds one stage for the playback's
-    /// life, and a step does not write it.
-    stage: std::sync::OnceLock<Arc<Stage>>,
     /// `mem` with the typed state's words poisoned while a step holds them (the `poison` feature): the clones the runs
     /// get ([`Runner::lend`]).
     #[cfg(feature = "poison")]
@@ -168,15 +147,20 @@ pub struct Runner {
 }
 
 impl Runner {
-    pub fn new(mem: Mem, keep_going: bool) -> Self {
+    pub fn new(mem: Mem) -> Self {
         let runtime = mem.ngp_runtime().cloned();
         let run_depth = Arc::new(AtomicUsize::new(0));
         let heap = Arc::new(Mutex::new(RunHeap::new(run_depth.clone())));
         let pages = mem.pages().cloned();
+        // A boot's route (its definition store over the boot heap, `store::boot_store`) widens the region the
+        // backend holds down to the route's start until the boot ends ([`Runner::end_boot`]). A route over the
+        // allocator's region is another runner's image (a clone of [`Runner::image`]), which the backend wraps whole.
+        let boot_route = mem.route().filter(|(range, _)| range.end <= ALLOCATOR_HEAP_BASE);
+        let low = boot_route.as_ref().map_or(ALLOCATOR_HEAP_BASE, |(range, _)| range.start);
         let backend = Arc::new(RunMemory { base: Base::new(mem), heap: heap.clone() });
-        // Paged memory outside the allocator's region is read and written directly.
+        // Paged memory outside the allocator's region (and the boot route) is read and written directly.
         let mut mem = match pages {
-            Some(pages) => Mem::with_pages_around(pages, ALLOCATOR_HEAP_BASE..ALLOCATOR_HEAP_END, backend),
+            Some(pages) => Mem::with_pages_around(pages, low..ALLOCATOR_HEAP_END, backend),
             None => Mem::with_backend(backend),
         };
         if let Some(runtime) = runtime {
@@ -192,35 +176,52 @@ impl Runner {
             #[cfg(feature = "poison")]
             gate,
             raw: mem,
+            boot_route,
             heap,
             run_depth,
             spare: RefCell::default(),
-            keep_going,
-            stand_ins: RefCell::default(),
             entered: Cell::new(0),
             frames: RefCell::default(),
-            stops: RefCell::default(),
-            first_met: RefCell::default(),
             ticks: Cell::new(1 << 40),
             keep_tyre_particles: false,
+            tyre_image: None,
             keep_steer_torques: false,
             steer_torques: RefCell::default(),
             models: crate::step::models::Models::default(),
             captures: Watch::default(),
             ngp_base: 0,
+            singletons: Cell::new(None),
+            consts: None,
+            app_state: Cell::new(None),
             held: RefCell::default(),
+            world: None,
+            ground_bounds: RefCell::default(),
             stale: Cell::new(false),
-            constructing: Cell::new(false),
-            scoped: Cell::new(None),
-            stage: Default::default(),
             #[cfg(feature = "poison")]
             poisoned: RefCell::default(),
         }
     }
 
-    /// Sets the application's state word (`[APPLICATION] + APP_STATE`) without dropping the held typed state.
+    /// Sets the application's state (`SetAppState`'s store; its `CSigAppState` emit reaches only the car sound, which
+    /// is not run).
     pub fn set_app_state(&self, state: u32) {
-        set_app_state(&mut self.raw.clone(), state);
+        self.app_state.set(Some(state));
+    }
+
+    /// The application's state: the boot's until [`Runner::set_app_state`].
+    pub fn app_state(&self) -> u32 {
+        self.app_state.get().expect("the application state is taken when the boot hands over")
+    }
+
+    /// The player's car (`g_8ef660`), as the boot hands it over; a runner the boot never handed over (a raw image's,
+    /// for the tools that dump one) reads its image's word.
+    pub fn car(&self) -> u32 {
+        self.singletons.get().map_or_else(|| self.raw.u32(CAR_PTR), |globals| globals.car())
+    }
+
+    /// The pointer globals the boot hands over.
+    pub fn globals(&self) -> crate::exe_view::Singletons {
+        self.singletons.get().expect("the globals are taken when the boot hands over")
     }
 
     /// Whether the runner currently holds typed state.
@@ -228,107 +229,101 @@ impl Runner {
         self.held.borrow().is_some()
     }
 
-    /// Sets the stage's typed tables built directly at boot so [`Runner::lift_typed`] uses them instead of lifting
-    /// from the image.
-    pub fn set_stage(&self, stage: Arc<Stage>) {
-        let _ = self.stage.set(stage);
+    /// Installs the typed state the boot built into the runner: stepping and restarts run on it and never lift from
+    /// the image. The first install is the boot's handover ([`Runner::hand_over`]); a restart's reinstalls.
+    pub fn set_typed(&mut self, typed: Typed) {
+        if self.singletons.get().is_none() {
+            self.hand_over(&typed);
+            self.ground_bounds.take();
+        }
+        self.hold(typed, true);
     }
 
-    /// Installs pre-built typed state into the runner (poisoning its owned ranges under the `poison` feature) so
-    /// stepping and restarts never lift from the image.
-    pub fn set_typed(&self, typed: Typed) {
+    /// The stage's probe tree bounds, `build`t on the first call (a restart keeps them: the stage's tree is the same).
+    pub fn ground_bounds(
+        &self,
+        build: impl FnOnce() -> crate::collision::mesh::TreeBounds,
+    ) -> Arc<crate::collision::mesh::TreeBounds> {
+        self.ground_bounds.borrow_mut().get_or_insert_with(|| Arc::new(build())).clone()
+    }
+
+    /// The boot's handover: the pointer globals ([`crate::exe_view::Singletons`]) and the application state as the
+    /// boot built them (`Typed::handover`), the exe's static data checked, and the image becomes the constant blocks
+    /// alone
+    /// ([`crate::store::const_blocks`]): from here a read outside them, and any write, panics in every build.
+    fn hand_over(&mut self, typed: &Typed) {
+        let singletons = typed.handover.singletons;
+        if self.app_state.get().is_none() {
+            self.app_state.set(Some(typed.handover.app_state));
+        }
+        let runtime = self.raw.ngp_runtime().cloned();
+        let mut consts = crate::store::const_blocks::ConstBlocks::default();
+        consts.insert_words(typed.entities.const_words());
+        consts.insert_words(&typed.handover.const_words);
+        consts.insert_words(&crate::collision::layout::const_words());
+        let consts = Arc::new(consts);
+        let image = consts.clone().into_mem(runtime);
+        self.consts = Some(consts);
+        self.singletons.set(Some(singletons));
+        self.spare.borrow_mut().clear();
         #[cfg(feature = "poison")]
-        {
-            // The retired ranges are a subset of the owned ones (a retired subsystem's `retired()` returns
-            // its owned ranges): poison the owned ranges as always, and retire the retired ones permanently
-            // from the end of boot — while constructing, the image is still being built and may be written.
+        self.poisoned.borrow_mut().take();
+        self.mem = image.clone();
+        self.raw = image;
+    }
+
+    /// Holds the typed state the boot is building, for `UpdateMrr` ([`Runner::update_mrr`]) to run on: its owned
+    /// ranges poisoned under the `poison` feature, nothing retired yet. [`Runner::take_boot_typed`] takes it back.
+    pub fn hold_for_boot(&self, typed: Typed) {
+        self.hold(typed, false);
+    }
+
+    /// Holds `typed`. Before the handover (`handed_over` false: the boot's `UpdateMrr`) its owned ranges are poisoned
+    /// under the `poison` feature; after it the image is the constant blocks alone, with nothing to poison.
+    fn hold(&self, typed: Typed, #[cfg_attr(not(feature = "poison"), allow(unused_variables))] handed_over: bool) {
+        #[cfg(feature = "poison")]
+        if !handed_over {
             let owned = typed.owned();
             self.gate.hold(&owned);
-            if !self.constructing.get() {
-                self.gate.retire(&typed.retired());
-            }
             let mut poisoned = self.raw.clone();
             poisoned.poison(owned);
             poisoned.watch_writes(typed.watched());
             *self.poisoned.borrow_mut() = Some(poisoned);
         }
-        #[cfg(feature = "image-survey")]
-        if !self.constructing.get() {
-            self.raw.survey_begin();
-            self.raw.survey_ranges(typed.owned());
-        }
         *self.held.borrow_mut() = Some(typed);
         self.set_stale(false);
     }
 
-    /// Lifts the car's and the physics core's typed state into typed storage for a boot-time construction frame
-    /// (`UpdateA720`). Stepping and restarts never call this — they use [`Runner::set_typed`] installed at boot.
-    fn lift_for_construct(&self) {
-        if self.held.borrow().is_some() {
-            return;
-        }
-        let car = self.raw.u32(CAR_PTR);
-        if car == 0 {
-            return;
-        }
-        let stage = self.stage.get_or_init(|| Arc::new(Stage::lift(&self.raw))).clone();
-        self.set_typed(Typed::lift(&self.raw, car, stage));
+    /// The typed state [`Runner::hold_for_boot`] held, back for the rest of the boot (NGP's init).
+    pub fn take_boot_typed(&self) -> Typed {
+        #[cfg(feature = "poison")]
+        self.poisoned.borrow_mut().take();
+        self.set_stale(false);
+        self.held.borrow_mut().take().expect("the boot holds its typed state")
     }
 
-    /// The typed state for a binding that asks for it during [`Runner::construct`] (`UpdateA720`): lifted for the
-    /// asking binding's frame only and lowered on exit. Outside `construct`, stepping must have installed `Typed` at
-    /// boot via [`Runner::set_typed`].
-    #[cold]
-    #[inline(never)]
-    fn lift_on_demand(&self) {
-        assert!(self.constructing.get(), "Typed must be installed at boot via Runner::set_typed before stepping");
-        if self.run_depth.load(Ordering::Relaxed) == 0 {
-            return;
-        }
-        self.lift_for_construct();
-        if self.held.borrow().is_some() {
-            self.set_stale(true);
-            self.scoped.set(Some(self.frames.borrow().len()));
-        }
+    /// `CCar::UpdateA720(seed)` on `car` at `sp` up to its last call: the setups into the definitions, on the image,
+    /// with nothing held.
+    pub fn adopt_setups(&self, sp: u32, car: u32, seed: u32) {
+        assert!(!self.has_typed(), "setup adoption runs before the boot holds its typed state");
+        self.update_a720_frame(sp, |host, mem| crate::step::car_body::adopt_setups_at(host, mem, car, seed));
     }
 
-    #[cold]
-    #[inline(never)]
-    fn release_scoped(&self) {
-        self.scoped.set(None);
-        // At boot construction the image is still being built: the unlowered subsystems' words boot needs
-        // (the struts', the drive's, the engine's) go there too.
-        self.lower_typed(true);
+    /// `UpdateA720`'s last call, `CCar::UpdateMrr`, in its frame at `sp`, on the typed state the boot holds
+    /// ([`Runner::hold_for_boot`]).
+    pub fn update_mrr(&self, sp: u32, car: u32) {
+        assert!(self.has_typed(), "UpdateMrr runs on the typed state the boot holds");
+        self.update_a720_frame(sp, |host, mem| crate::step::car_body::update_mrr_at(host, mem, car));
     }
 
-    /// Runs `CCar::UpdateA720(seed)` on `car` at `sp`, constructing the car's setup and initial frames on the image.
-    pub fn update_a720(&self, sp: u32, car: u32, seed: u32) {
-        self.construct(|| {
-            let _ngp = (self.ngp_base != 0 && self.frames.borrow().is_empty())
-                .then(|| crate::ngp::layout::address::Scope::new(self.ngp_base));
-            self.run_depth.fetch_add(1, Ordering::Relaxed);
-            let mut mem = self.lend();
-            let regs = Regs { ecx: car, esp: sp, ..Default::default() };
-            self.with_frame(0x4ea720, &regs, || {
-                crate::step::car_body::update_a720_at(self.host(), &mut mem, car, seed);
-            });
-            self.give_back(mem);
-            self.run_depth.fetch_sub(1, Ordering::Relaxed);
-        });
-    }
-
-    /// Runs `build`, a run that constructs the car (the boot's `CCar::UpdateA720`, which writes the pointers and
-    /// definitions the lift reads), with each binding that asks for the typed state on a lift of its own, lowered and
-    /// dropped when its frame exits; nothing is held after it.
-    pub fn construct<R>(&self, build: impl FnOnce() -> R) -> R {
-        self.lower_typed(false);
-        self.constructing.set(true);
-        #[cfg(feature = "image-survey")]
-        self.raw.survey_end();
-        let out = build();
-        self.constructing.set(false);
-        self.release_scoped();
-        out
+    fn update_a720_frame(&self, sp: u32, run: impl FnOnce(&dyn Host, &mut Mem)) {
+        let _ngp = (self.ngp_base != 0 && self.frames.borrow().is_empty())
+            .then(|| crate::ngp::layout::address::Scope::new(self.ngp_base));
+        self.run_depth.fetch_add(1, Ordering::Relaxed);
+        let mut mem = self.lend();
+        self.with_frame(0x4ea720, sp, || run(self.host(), &mut mem));
+        self.give_back(mem);
+        self.run_depth.fetch_sub(1, Ordering::Relaxed);
     }
 
     /// Marks the held state changed (after a step, or a run between steps on it), so [`Runner::image`] lowers it.
@@ -344,17 +339,11 @@ impl Runner {
         self.gate.set_stale(stale);
     }
 
-    /// Lowers the held typed state into the image where it changed since the last lower, and drops it (the stage's
-    /// stays as it is): the next step lifts again. At boot (`boot`) the retired words are written back for the
-    /// construction frames; after it nothing is lowered (every held word is retired, its typed copy the only one).
-    pub(crate) fn lower_typed(&self, boot: bool) {
+    /// Drops the held typed state (nothing is lowered: every held word is retired, its typed copy the only one).
+    pub(crate) fn release_held(&self) {
         #[cfg(feature = "poison")]
         self.poisoned.borrow_mut().take();
-        if let Some(typed) = self.held.borrow_mut().take() {
-            if boot && self.stale.get() {
-                typed.lower_boot(&mut self.raw.clone());
-            }
-        }
+        self.held.borrow_mut().take();
         self.set_stale(false);
     }
 
@@ -400,10 +389,35 @@ impl Runner {
         heap.pages = Some(pages.clone());
         drop(heap);
         let runtime = self.raw.ngp_runtime().cloned();
-        let mut raw = Mem::with_pages(pages);
+        let mut raw = match &self.boot_route {
+            Some((range, backend)) => Mem::with_pages_around(pages, range.clone(), backend.clone()),
+            None => Mem::with_pages(pages),
+        };
         if let Some(runtime) = runtime {
             raw.set_ngp_runtime(runtime);
         }
+        self.set_image(raw);
+    }
+
+    /// Ends the boot's route (its definition store, frozen by now): the image is the pages again, with the
+    /// allocator's region alone held by the backend, so a step's accesses take today's one region check.
+    pub fn end_boot(&mut self) {
+        if self.boot_route.take().is_none() {
+            return;
+        }
+        let pages = self.raw.pages().cloned().expect("a boot route is over pages");
+        let tracked = self.heap.lock().unwrap_or_else(|p| p.into_inner()).pages.is_none();
+        let mut raw = if tracked {
+            let base = Base::Backend(Arc::new(pages.clone()));
+            let backend = Arc::new(RunMemory { base, heap: self.heap.clone() });
+            Mem::with_pages_around(pages, ALLOCATOR_HEAP_BASE..ALLOCATOR_HEAP_END, backend)
+        } else {
+            Mem::with_pages(pages)
+        };
+        if let Some(runtime) = self.raw.ngp_runtime().cloned() {
+            raw.set_ngp_runtime(runtime);
+        }
+        self.spare.borrow_mut().clear();
         self.set_image(raw);
     }
 
@@ -458,9 +472,22 @@ impl Runner {
     }
 
     /// Runs `read` on the typed state held across steps, without lowering it; `None` when nothing is held (the image
-    /// holds every word then: [`Runner::unheld_image`]). For readers between steps that run every step.
+    /// holds every word then: [`Runner::unheld_image`]). For readers between steps that run every step, in the handover's
+    /// scopes (the pointer globals, NGP's base) as a step is: the image holds no global.
     pub fn with_held<R>(&self, read: impl FnOnce(Option<&Typed>) -> R) -> R {
+        let _exe = crate::exe_view::Scope::new(self.singletons.get());
+        let _ngp = crate::ngp::layout::address::Scope::new(self.ngp_base);
         read(self.held.borrow().as_ref())
+    }
+
+    /// Holds `world` for the queries, in place of a typed state: the stage of a boot without a car.
+    pub fn set_world(&mut self, world: World) {
+        self.world = Some(world);
+    }
+
+    /// The stage held by [`Runner::set_world`].
+    pub fn world(&self) -> Option<&World> {
+        self.world.as_ref()
     }
 
     /// The image without lowering the held state, for a reader between steps of the words the typed state does not
@@ -470,19 +497,26 @@ impl Runner {
         &self.mem
     }
 
-    /// The image behind the gate, for two whole-span reads only: the frame record (`step::read::frame_bytes`)
-    /// and the tyre lab's footprint capture (`step::read::tyre_probe_image`, which lowers the tyres explicitly
-    /// for complete bytes). Their spans cross the retired words — laid over from the typed state right after,
-    /// or recorded whole by the capture — so reading them through the gate would panic at words no word reader
-    /// uses. Lower first ([`Runner::image`]); never for word readers — those go through the typed state.
-    pub(crate) fn frame_record_image(&self) -> &Mem {
-        &self.raw
+    /// The constant blocks the handover captured, none before it.
+    pub fn const_blocks(&self) -> Option<&crate::store::const_blocks::ConstBlocks> {
+        self.consts.as_deref()
     }
 
-    /// The image for a writer between steps (a clone sharing its bytes: writes land in the image). With the typed
-    /// state held across steps, it is lowered and dropped first, so the next step lifts what the writer left.
+    /// Keeps the tyre lab's footprint spans as the boot's image holds them after NGP's init, `typed` the boot's
+    /// state and `defs` the definitions the init left, before [`Typed::finish_boot`] freezes the boot's store.
+    pub fn keep_tyre_image(&mut self, typed: &Typed, defs: &crate::store::defs::Defs) {
+        self.tyre_image = Some(crate::step::read::tyre_image_spans(&self.raw, typed, defs));
+    }
+
+    /// The tyre lab's footprint spans the boot kept ([`Runner::keep_tyre_image`]).
+    pub(crate) fn tyre_image_spans(&self) -> Option<&[(u32, Vec<u8>)]> {
+        self.tyre_image.as_deref()
+    }
+
+    /// The image for a writer between steps (a clone sharing its bytes: writes land in the image). The typed state held
+    /// across steps is dropped first: a step after it needs one installed again ([`Runner::set_typed`]).
     pub fn image_mut(&self) -> Mem {
-        self.lower_typed(false);
+        self.release_held();
         self.mem.clone()
     }
 
@@ -500,6 +534,7 @@ impl Runner {
             pages: self.raw.pages().map(|pages| pages.snapshot()),
             heap: self.heap.lock().unwrap_or_else(|p| p.into_inner()).clone(),
             typed: self.held.borrow().clone(),
+            app_state: self.app_state.get(),
         }
     }
 
@@ -515,6 +550,7 @@ impl Runner {
         *heap = snapshot.heap.clone();
         heap.pages = current;
         drop(heap);
+        self.app_state.set(snapshot.app_state);
         if let Some(typed) = snapshot.typed.as_ref() {
             self.set_typed(typed.clone());
         }
@@ -560,59 +596,20 @@ impl Runner {
         self.captures.take_wall_emits()
     }
 
-    /// Runs the binding at `addr` from the entry registers `regs` (`regs.esp` its return address slot; `regs.stack`
-    /// is read from there). A stop panics with [`Stopped`] unless `keep_going`.
-    /// Enters the stand-in at `addr` with `regs` (stack words read from `regs.esp + 4`). Stops if `addr` is unbound.
-    pub fn enter(&self, addr: u32, mut regs: Regs) -> Return {
-        let _ngp = (self.run_depth.load(Ordering::Relaxed) == 0)
-            .then(|| crate::ngp::layout::address::Scope::new(self.ngp_base));
-        let _run = RunGuard::new(&self.run_depth);
-        self.entered.set(self.entered.get() + 1);
-        self.raw.u32s_into(regs.esp + 4, &mut regs.stack);
-        self.enter_unbound(addr, regs)
-    }
-
-    /// The running frame's address (0: the driver), the caller a stop names.
-    fn caller(&self) -> u32 {
-        self.frames.borrow().last().map_or(0, |f| f.0)
-    }
-
-    /// The registers of a call at `sp` (0: below the running frame) on `ecx`: the other registers are the
-    /// caller's entry values.
-    #[inline(always)]
-    fn call_regs(&self, sp: u32, ecx: u32) -> Regs {
-        let outer = self.frames.borrow().last().map(|f| f.1).unwrap_or_default().regs();
-        let esp = if sp == 0 { (outer.esp - 0x1000) & !0xf } else { sp };
-        Regs { ecx, esp, ..outer }
-    }
-
     /// The host the ports get.
     #[inline(always)]
     fn host(&self) -> &dyn Host {
         self
     }
 
-    /// [`Host::call_at`] through the host, out of line: the call's words written, and its callee entered as [`Runner::enter`] does.
-    #[inline(never)]
-    fn call_host(&self, sp: u32, addr: u32, ecx: u32, args: &[u32]) -> Called {
-        let regs = self.call_regs(sp, ecx);
-        let mut mem = self.lend();
-        write_call(&mut mem, regs.esp, args);
-        self.give_back(mem);
-        let r = self.enter(addr, regs);
-        Called { eax: r.eax, st0: r.st0.unwrap_or(f64::NAN) }
-    }
-
-    /// [`Runner::enter`] of an address: its original's stand-in, or a stop.
-    #[inline(never)]
-    fn enter_unbound(&self, addr: u32, regs: Regs) -> Return {
-        if let Some(exe) = crate::ngp::layout::address::original_for(addr) {
-            return self.enter(exe, regs);
+    /// The memory a step, an emit or a call between steps runs on: the image, and under the `poison` feature the image
+    /// with the typed state's words poisoned, so a read or write of a held word anywhere in the run panics.
+    pub(super) fn step_mem(&self) -> Mem {
+        #[cfg(feature = "poison")]
+        if let Some(poisoned) = self.poisoned.borrow().as_ref() {
+            return poisoned.clone();
         }
-        match self.stand_in(addr, &regs) {
-            Some(r) => r,
-            None => self.stop(Stop::Unbound { addr, caller: self.caller() }),
-        }
+        self.raw.clone()
     }
 
     /// A clone of `mem`, from the spare ones when one still shares its bytes.
@@ -646,36 +643,14 @@ impl Runner {
         self.spare.borrow_mut().push(mem);
     }
 
-    /// Runs the stand-in at `addr` (see [`stand_in`]), or `None` without one.
-    fn stand_in(&self, addr: u32, regs: &Regs) -> Option<Return> {
-        let angle = f32::from_bits(regs.stack[0]);
-        // The code and the import slot a stand-in is known by do not change while the image runs.
-        let known = *self.stand_ins.borrow_mut().entry(addr).or_insert_with(|| stand_in(&self.raw, addr));
-        let r = match known? {
-            StandIn::Ret(pop) => Return::void(regs.eax, pop),
-            StandIn::Sin => Return::float_with_eax(regs.eax, trig::x87_sin(angle), 0),
-            StandIn::Cos => Return::float_with_eax(regs.eax, trig::x87_cos(angle), 0),
-            StandIn::Counter => self.counter(regs.stack[0]),
-            StandIn::Allocate => {
-                let ptr = self.heap.lock().unwrap_or_else(|p| p.into_inner()).allocate(regs.stack[0]);
-                Return::void(ptr, 0)
-            }
-            StandIn::Free => {
-                self.heap.lock().unwrap_or_else(|p| p.into_inner()).free(regs.stack[0]);
-                Return::void(regs.eax, 0)
-            }
-        };
-        Some(r)
-    }
-
     /// `QueryPerformanceCounter(out)`, stdcall: a counter that starts at 2^40 and goes up by
-    /// 1000 a call (only the profiler reads it).
-    fn counter(&self, out: u32) -> Return {
+    /// 1000 a call (only the profiler reads it). Its eax.
+    fn counter(&self, out: u32) -> u32 {
         let ticks = self.ticks.get() + 1000;
         self.ticks.set(ticks);
         let mut mem = self.raw.clone();
         mem.map(out, &ticks.to_le_bytes());
-        Return::void(1, 4)
+        1
     }
 
     /// The runs entered so far.
@@ -688,41 +663,24 @@ impl Runner {
         self.heap.lock().unwrap_or_else(|p| p.into_inner()).unwritten_reads.iter().copied().collect()
     }
 
-    fn stop(&self, stop: Stop) -> Return {
-        let runs = self.runs();
-        let mut first_met = self.first_met.borrow_mut();
-        let order = first_met.len();
-        first_met.entry(stop.clone()).or_insert((order, runs));
-        drop(first_met);
-        if !self.keep_going {
-            std::panic::panic_any(Stopped(stop));
-        }
-        *self.stops.borrow_mut().entry(stop).or_default() += 1;
-        Return::void(0, 0)
-    }
-
-    /// The running bindings and stand-ins, outermost first (after a port's panic, where it failed).
+    /// The running frames, outermost first (after a port's panic, where it failed).
     pub fn chain(&self) -> Vec<u32> {
         self.frames.borrow().iter().map(|f| f.0).collect()
     }
 
-    /// [`Runner::chain`] after a stop, its frames cleared: the stop's unwind skipped their pops, and a run after it
+    /// [`Runner::chain`] after a panic, its frames cleared: the unwind skipped their pops, and a run after it
     /// (the live drive's restart) would report them again under its own.
     pub fn take_chain(&self) -> Vec<u32> {
         self.frames.take().into_iter().map(|f| f.0).collect()
     }
 
-    /// Runs `f` as the code at `addr` entered with `regs` would: host calls in it are placed below `regs.esp` and
-    /// name `addr` as their caller (the driver's own emits).
+    /// Runs `f` as the code at `addr` entered with `esp` (its return address's slot) would: calls in it that the host
+    /// places are below `esp`, and the frame is named in [`Runner::chain`] (the driver's own emits).
     #[inline(always)]
-    pub fn with_frame<T>(&self, addr: u32, regs: &Regs, f: impl FnOnce() -> T) -> T {
-        let _tracked = crate::mem::frame_reads::enter(addr, regs.esp);
-        self.frames.borrow_mut().push((addr, Registers::of(regs)));
+    pub fn with_frame<T>(&self, addr: u32, esp: u32, f: impl FnOnce() -> T) -> T {
+        let _tracked = crate::mem::frame_reads::enter(addr, esp);
+        self.frames.borrow_mut().push((addr, esp));
         let out = f();
-        let depth = self.frames.borrow().len();
-        if self.scoped.get() == Some(depth) {
-            self.release_scoped();
-        }
         self.frames.borrow_mut().pop();
         out
     }
@@ -738,54 +696,7 @@ fn gated(gate: &Arc<gate::Gate>, mem: &Mem) -> Mem {
     gated
 }
 
-/// A frame's entry registers but the stack's: what a call from it keeps ([`Host::call_at`]).
-#[derive(Clone, Copy, Default)]
-struct Registers {
-    ecx: u32,
-    edx: u32,
-    esp: u32,
-    eax: u32,
-    ebx: u32,
-    esi: u32,
-    edi: u32,
-    ebp: u32,
-}
-
-impl Registers {
-    fn of(r: &Regs) -> Self {
-        let Regs { ecx, edx, esp, eax, ebx, esi, edi, ebp, .. } = *r;
-        Registers { ecx, edx, esp, eax, ebx, esi, edi, ebp }
-    }
-
-    fn regs(self) -> Regs {
-        let Registers { ecx, edx, esp, eax, ebx, esi, edi, ebp } = self;
-        Regs { ecx, edx, esp, eax, ebx, esi, edi, ebp, stack: [0; STACK_ARGS] }
-    }
-}
-
-/// The words a call at `esp` writes before its callee runs: the return address and `args`.
-#[inline(always)]
-fn write_call(mem: &mut Mem, esp: u32, args: &[u32]) {
-    for (k, w) in std::iter::once(CALL_RET).chain(args.iter().copied()).enumerate() {
-        mem.set_u32(esp + 4 * k as u32, w);
-    }
-}
-
-impl std::fmt::Display for Stop {
-    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        match self {
-            Stop::Unbound { addr, caller } => {
-                write!(f, "unbound {addr:#x} (called from {caller:#x})")
-            }
-            Stop::Declined { addr, caller, why } => {
-                write!(f, "{addr:#x} declined (called from {caller:#x}): {why}")
-            }
-        }
-    }
-}
-
-/// [`Runner`] as its bindings' host: a call runs as a plain call when it can ([`Runner::call_plain`]), and a skipped call
-/// writes nothing.
+/// [`Runner`] as its bindings' host.
 impl Host for Runner {
     fn entered(&self) -> u64 {
         self.entered.get()
@@ -829,17 +740,11 @@ impl Host for Runner {
     }
 
     fn typed(&self) -> Ref<'_, Typed> {
-        if let Ok(typed) = Ref::filter_map(self.held.borrow(), Option::as_ref) {
-            return typed;
-        }
-        self.lift_on_demand();
-        Ref::map(self.held.borrow(), |held| held.as_ref().expect("a run on a car holds its typed state"))
+        Ref::map(self.held.borrow(), |held| held.as_ref().expect("Typed is installed at boot (Runner::set_typed)"))
     }
 
-    fn flush_constructed(&self) {
-        if self.constructing.get() {
-            self.release_scoped();
-        }
+    fn boot_typed_mut(&self) -> std::cell::RefMut<'_, Typed> {
+        std::cell::RefMut::map(self.held.borrow_mut(), |held| held.as_mut().expect("the boot holds its typed state"))
     }
 
     fn ran_direct(&self) {
@@ -854,13 +759,13 @@ impl Host for Runner {
 
     fn tyre_stepped(&self, scratch: u32, dt: f32) {
         if self.keep_tyre_particles {
-            self.captures.push_tyre_term(scratch, tyre_term(self, &self.raw, scratch, dt));
+            self.captures.push_tyre_term(scratch, tyre_term(self, scratch, dt));
         }
     }
 
     fn query_counter(&self, out: u32) -> u32 {
         self.ran_direct();
-        self.counter(out).eax
+        self.counter(out)
     }
 
     fn alloc(&self, size: u32) -> u32 {
@@ -873,17 +778,16 @@ impl Host for Runner {
         self.heap.lock().unwrap_or_else(|p| p.into_inner()).free(block);
     }
 
-    fn call_at(&self, sp: u32, addr: u32, ecx: u32, args: &[u32]) -> Called {
-        assert!(args.len() <= STACK_ARGS, "host call {addr:#x}: too many arguments");
-        self.call_host(sp, addr, ecx, args)
-    }
-
     fn with_image(&self, run: &mut dyn FnMut(&mut Mem) -> Option<u32>) -> Option<u32> {
         self.on_image(run)
     }
 
     fn call_esp(&self, sp: u32) -> u32 {
-        self.call_regs(sp, 0).esp
+        if sp != 0 {
+            return sp;
+        }
+        let outer = self.frames.borrow().last().map_or(0, |f| f.1);
+        (outer - 0x1000) & !0xf
     }
 }
 

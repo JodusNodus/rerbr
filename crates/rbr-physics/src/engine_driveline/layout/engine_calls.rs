@@ -2,17 +2,16 @@
 //! abs-rpm and compliance terms.
 
 use super::drive_objects::Lane;
-use super::engine_definition::{idle_speed_throttle, turbo};
-use super::engine_objects::{EngineDef, EngineObjects, EngineOptions, EngineOwn, EngineState, EngineTuning};
+use super::engine_definition::{turbo, EngineDefinition};
+use super::engine_objects::{EngineObjects, EngineOptions, EngineOwn, EngineState, EngineTuning};
 use crate::engine_driveline::store::EngineTables;
 use crate::engine_driveline::{engine, sim};
 use crate::math::trig::one_minus_x87_cos;
 use crate::spring_damper::{self, WeightedValue};
 
 /// `CEngine::SimEC40` (0x50ec40) at the exhaust row `i`, with the twelve words at `q` as its inputs.
-pub fn exhaust_blend_at<S: EngineTables>(mem: &S, this: u32, i: u32, q: u32) -> f64 {
-    let def = EngineObjects::at(mem, this).def;
-    let row = mem.exhaust_row(def, i);
+pub fn exhaust_blend_at<S: EngineTables>(mem: &S, def: &EngineDefinition, _this: u32, i: u32, q: u32) -> f64 {
+    let row = def.exhaust_row(i);
     let s: [f32; 12] = mem.f32s(q);
     engine::exhaust_blend(&row, &s)
 }
@@ -20,18 +19,10 @@ pub fn exhaust_blend_at<S: EngineTables>(mem: &S, this: u32, i: u32, q: u32) -> 
 /// `CEngine::SimEBB0` (0x50ebb0, thiscall): the pedal's cosine response. The lane at `this+0x24` takes
 /// `1 - cos(angle)` and is set dirty (the angle is `engine::clamped_angle` of the pedal's value, `+0x20`, and the
 /// definition's floor).
-pub fn pedal_cosine<S: EngineTables>(mem: &mut S, this: u32) {
-    let objects = EngineObjects::at(mem, this);
-    let angle = engine::clamped_angle(mem.f32(this + 0x20), idle_speed_throttle(mem, objects.def));
+pub fn pedal_cosine<S: EngineTables>(mem: &mut S, def: &EngineDefinition, this: u32) {
+    let angle = engine::clamped_angle(mem.f32(this + 0x20), def.idle_speed_throttle());
     let value = one_minus_x87_cos(angle);
     Lane { dirty: 1, value }.store(mem, this + 0x24);
-}
-
-/// `CEngine::Set48` (0x50d310, thiscall `(v)`): the options pointer at `+0x48` takes `v` (name ours). Returns eax, which the asm
-/// leaves as `v`.
-pub fn set_options<S: EngineTables>(mem: &mut S, this: u32, v: u32) -> u32 {
-    mem.set_u32(this + 0x48, v);
-    v
 }
 
 /// `CEngine::SetState4` (0x50d340, thiscall `(a, b, c, d)`): the four words at the state's `+0x168`..`+0x174`. Returns
@@ -96,8 +87,8 @@ pub fn rev_gate<S: EngineTables>(mem: &S, this: u32, tuning: &EngineTuning) -> f
 }
 
 /// `CEngine::SimED70` (0x50ed70, thiscall `(x, q)`): the torque curve at `x`, written to the eight words at `q` (name ours).
-pub fn torque_curve<S: EngineTables>(mem: &mut S, this: u32, x: f32, q_at: u32) {
-    let def = EngineDef::load(mem, EngineObjects::at(mem, this).def);
+pub fn torque_curve<S: EngineTables>(mem: &mut S, defs: &EngineDefinition, x: f32, q_at: u32) {
+    let def = defs.engine_def();
     let mut q: [f32; 8] = mem.f32s(q_at);
     engine::torque_curve(&def, x, &mut q);
     for (k, v) in q.iter().enumerate() {
@@ -146,9 +137,9 @@ pub fn slot_roll<S: EngineTables>(mem: &mut S, this: u32, i: u32) -> u32 {
 }
 
 /// `CEngine::Sim410` (0x50d410, thiscall, st0): the abs-rpm term, stored back into the state.
-pub fn abs_rpm_term<S: EngineTables>(mem: &mut S, this: u32) -> f32 {
+pub fn abs_rpm_term<S: EngineTables>(mem: &mut S, defs: &EngineDefinition, this: u32) -> f32 {
     let objects = EngineObjects::at(mem, this);
-    let def = EngineDef::load(mem, objects.def);
+    let def = defs.engine_def();
     let mut state = EngineState::load(mem, objects.state);
     let options = EngineOptions::load(mem, objects.options);
     let st0 = sim::abs_rpm_term(&def, &mut state, &options);
@@ -157,9 +148,9 @@ pub fn abs_rpm_term<S: EngineTables>(mem: &mut S, this: u32) -> f32 {
 }
 
 /// `CEngine::SimE9F0` (0x50e9f0, thiscall): the compliance terms, stored back into the state (name ours).
-pub fn compliance<S: EngineTables>(mem: &mut S, this: u32) {
+pub fn compliance<S: EngineTables>(mem: &mut S, defs: &EngineDefinition, this: u32) {
     let objects = EngineObjects::at(mem, this);
-    let def = EngineDef::load(mem, objects.def);
+    let def = defs.engine_def();
     let options = EngineOptions::load(mem, objects.options);
     let mut state = EngineState::load(mem, objects.state);
     engine::compliance(&def, &options, &mut state);

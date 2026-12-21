@@ -154,3 +154,30 @@ pub fn apply_hub_torque(trig: &mut impl Trig, input: &HubDamageIn) -> Option<Hub
     let axle = inclined_axle(trig, &Inclination { hub_damage, ..input.inclination });
     Some(HubDamageUpdate { hub_damage, axle })
 }
+
+/// The step's top mount rule (`wheel_step`, with the damage on): `v` is the strut's force (its spring and stop force
+/// and its damper) times the damage factor (the level's wheel share); above the setup's threshold the up damage grows by
+/// `((v - threshold) / (max_force - threshold))^2` and is held to 1. `Some(new damage)` when the force is above the
+/// threshold (the step then deforms the top mount), `None` below it.
+pub fn top_mount_up_damage(v: f32, threshold: f32, max_force: f32, damage: f32) -> Option<f32> {
+    if !(v > threshold) {
+        return None;
+    }
+    let w = (v - threshold) / (max_force - threshold);
+    let grown = w * w + damage;
+    Some(if grown > 1.0 { 1.0 } else { grown })
+}
+
+/// The step's steering rule: `pull` is the hub force along the axle, negated, times the damage factor; above `low` the
+/// steering damage is 1 above `high` and else `(pull - low) * slope` where that is more than it was. `Some(new damage)`
+/// when `pull` is above `low` (the step then marks the record changed), `None` below it.
+pub fn steering_damage(pull: f32, low: f32, high: f32, slope: f32, damage: f32) -> Option<f32> {
+    if !(pull > low) {
+        return None;
+    }
+    if pull > high {
+        return Some(1.0);
+    }
+    let v = (pull - low) * slope;
+    Some(if v > damage { v } else { damage })
+}

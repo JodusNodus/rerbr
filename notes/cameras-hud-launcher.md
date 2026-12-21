@@ -36,6 +36,13 @@ Ours views, nudges and FOV rules in `rbr_render::views`; the chase's field of vi
 - Whether RSF itself applies `<car>_personal.ini` `[Cam_*]` overrides is not traced (the loader is
   `rbr_render::car::camera_sections`). One looking more than 30 degrees to the side is not taken (the Porsche 911 GT3
   RS (2010) RGT pack ships a `Cam_internal` 60 degrees left; the 43 installed others are within 5, 2026-11-01).
+- Cockpit eye lowered when the view's middle is blocked (ours, 2026-12-18): `views::cockpit_shift` also tries the eye
+  up to 0.1 m lower, in 1 cm steps, when no step back is clear along the middle lines (`COCKPIT_LOOK`); where only the
+  frame's edge is blocked (a roof near the top edge) the eye stays at `Pos`. The RSF Lotus Exige's `Cam_internal` lies
+  0.05 m under its roof, 0.2 m ahead of its seat back (the seat's top is level with it), in the plane of the header and
+  roof bars: no step back is clear; 0.08 m lower and 0.15 m back is. Of all RSF cars only it and the Alpine A110 moved
+  (the Alpine 0.02 m down, 0.25 m back: its nearest surface in the frame 0.26 m, now 0.41 m). `cockpit_survey` prints
+  the drop.
 - The X-key adjust mode is gone; an old `camera adjust` line is ignored (not in code).
 - Field of view on the pause menu's Camera page (ours, 2026-11-08): the shown view's, in 1-degree steps over 30 to 120;
   the cockpit, bonnet and bumper share one (`--fov`), the chase has its own (`--chase-fov`). Written at once to the
@@ -106,7 +113,7 @@ Model and rules in `rbr_render::hud::model`, sprites in `hud::pace`, layout in `
   - `tyres` (live drives): each tyre's 0.6 surface + 0.4 tread temperature, the tyre step's weights, green at full
     grip, towards blue below and red above the tyre's best `RubMyFct` temperature as its temperature grip falls to
     0.85, with the tread worn under it (the mean of its eight sectors' wear, percent). From TYR1
-    (`rbr_recording::tyre`), which `rbr-standalone` reads from the tyre frames after the step. Corolla, gravel,
+    (`rbr_recording::tyre`), which `rbr-standalone` reads from the tyre frames after the step; under `--physics physical` from our tyre (`Physical::tyres`: the tread's temperature in both fields, the grip factor, the middle of the compound's window, the share of the tread worn; `notes/tyre-catalogue.md` "Tyre wear"). Corolla, gravel,
     track-54_E: 56 °C at the start line, 0.3 % worn by the launch and still 24 s in. Not tried under
     `experimental`.
   - `trace`: the pedals and the steering over the last 10 s, at the bottom left (the car's status moves over it), from
@@ -156,40 +163,35 @@ the same `dials` toggle. A recording without a live process has no rpm: its tach
 
 ## Launcher
 
+Drizzle selects heavy cloud, light rain, damp ground and no fog. Flurries keeps light fog. A saved mix with
+explicit fog keeps it (`drive_page::looks`, 2026-12-21).
+
 Pages and policy in `crates/rbr-launcher/src/` (`main.rs` doc: command line, weather rules, volumes, co-driver
 sources). Start runs the viewer with `rbr-standalone --live --boot` as child processes (`command.rs`).
 
-- Settings page, Physics (after the co-driver): NGP 7 (original) or ReRBR experimental (built on NGP 7), with a "What
-  is this?" link to `docs/experimental-physics.md` on GitHub (`physics::PhysicsProfile`, `[launcher] physics = ngp |
-  experimental`), passed after `--live` as `--physics experimental` to quick races, championship stages and lessons,
-  with the car's `--car-group` and `--car-year` where the catalog has them (an RSF car both, an added
-  car its group); NGP's adds nothing. A replay's header keeps it (the stepping command). `rerbr --physics NAME`
-  (`scripts/launcher.sh` passes it) drives `ngp`, `experimental`, `experimental-engine`, `ngp-brush`, `ngp-path`, `experimental-path-full` or `ngp-path-full` (all but the first two not offered
-  on the page; `[launcher] physics = NAME` in `launcher-settings.ini` takes them too) for the session over the saved choice, never saved; the Settings page says so under the choice. The page
-  has one Physics switch for ReRBR experimental physics, the engine, the brush tyre and the suspension force path
-  together (users 2026-12-09, 2026-12-10; `experimental-brush` and `experimental-path` in a settings file or `--physics`
-  read as `experimental`; the former `[launcher] force_path` switch is no longer read). It keeps no championship results
-  (championship stages refuse to start, trials still run) and no school verdicts (`PhysicsProfile::keeps_championship`);
-  `.rrp` replays work. Its stage records, personal bests and circuit laps are kept per line (major.minor, a patch keeps
+- Settings > General > Physics offers NGP 7 (default) and Experimental (Physical). The launcher saves
+  `[launcher] physics = ngp` or `physical`. `Settings::parse` migrates the former switch's `experimental`,
+  `experimental-brush` and `experimental-path` to `physical`. Existing recordings retain their original profiles.
+  The panel links to `docs/experimental-physics.md`. A session override (`rerbr --physics NAME`) leaves settings
+  unchanged and runs the named profile, including `experimental` for the older model on NGP.
+  Developer profiles keep no championship results or school verdicts (`PhysicsProfile::keeps_championship`).
+  Stage records, personal bests and circuit laps are kept per line (major.minor, a patch keeps
   them; `PhysicsId::line`) in their own folder of `SavedGames` (`SavedGames/physics/<profile>@<major.minor.0>/`, `rbr_standalone::saves`; the player's input filter is still
   read from the profile file in `SavedGames`; the Circuit and Stages pages read the folder of the physics a drive
   steps, `Form::physics_saves`), a replay's finish only compares. Its times and best ghost are kept apart under its version: the quick race's Best ghost is
   one file per physics id, car class and road, `<player folder>/ghosts/<physics id>/<class>/<road>/Best_<map>.ghc`
   (`ghosts::best_ghost`), passed as `--best-ghost` for every physics. The old `GhostCars/Best_<map>.ghc` is no longer
   written; it lists as "Best (before classes)".
-- Behind `RBR_PHYSICAL=1` (`physics::physical_enabled`; without it the switch is hidden and a saved choice or
-  `rerbr --physics physical` drives NGP: not for the public yet):
-  Settings > Experimental's second Physics switch, "Physical car (dev preview)" (`PhysicsProfile::Physical`,
-  `physics = physical`, `rerbr --physics physical`; one of the two Physics switches at a time), drives our physical
-  car ([physical-car.md](physical-car.md) "Live drive"). The command is
-  the quick race's with `--physics physical` (and the car's group/year), the player's `--auto-gears` and `--clutch-help` (the car's aids, [physical-car.md](physical-car.md) "Live engine round"), `--ffb-tyres 25` only
-  with From the tyres on (else the standalone's suggested trail), and without what it refuses: `--saves`/`--profile`,
-  `--setup`, `--ffb-surface`, `--telemetry-udp`, the viewer's `--save-replay` (so no `--replay-out`)
-  and the ghost (`keeps_records`: no time is logged, no ghost or replay kept). `PhysicsProfile::refusal` disables
-  Start with the reason (the footer, as the other blockers; also `start_args`' status for `--command`): a retail slot
-  car, a snow stage (`Map::surface` 2; tarmac and gravel drive), a circuit, a lesson; championships refuse it as the experimental
-  physics (`keeps_championship`). The sidebar dot reads "Physical car (dev preview)". Checked 2026-12-12: `rerbr
-  --command` for RSF 504 in the Fiesta Rally2, its standalone part run as is boots and builds our car.
+- Experimental (Physical) drives [our physical car](physical-car.md). The command is the quick race's with `--physics physical` (and the car's
+  group/year), the player's `--auto-gears` and `--clutch-help`, `--ffb-tyres 25` only with From the tyres on, the Car
+  setup page's `--setup`; times, records, ghosts and replays are kept on its own line, labelled "ReRBR experimental
+  x.y" (the old experimental's "ReRBR on NGP x.y", `PhysicsId::label`), and its championships on their own season line
+  (`keeps_championship`, `season_physics`). `PhysicsProfile::refusal` disables Start for a retail slot car (the footer,
+  as the other blockers). The sidebar shows the selected profile. The physical car boots the stage alone: the
+  command has no `--ngp-physics` and the NGP.dll check does not block its Start (`command.rs` `launch_args`); the readiness
+  (`Form::readiness`) asks for NGP's archive and DLL only for a physics but the physical car's, and the car list offers
+  every pack and spec car without NGP (`ngp_offered`; the archive's slots only where NGP's archive has them, which the
+  physical car refuses anyway).
 - The launcher offers no tuning of the brush tyre (user decision 2026-11-13; its Experimental tuning section, the
   `[launcher] tyre_tuning` key and the Drive page's note are gone; an older file's key is not read). `rbr-standalone
   --tyre-tuning` stays for the tyre research ([tyre-model.md](tyre-model.md#experimental-tuning)).
@@ -387,7 +389,7 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
 - Added cars (gvrc.de packs in the player's `cars/`, listed in `cars/cars.ini`) keep their group and drive
   train from the list's `cat`/`trans` (`RallyN` as `Rally N`, bare `A5`..`A8` as `Group A5`..;
   `car_packs::backfill`), so the browser classes and drive-filters them like the other pack cars.
-- Spec cars (ours, `<player>/vehicles/<id>/`, `catalog::add_vehicles`): one folder per car, scanned like the
+- Spec cars (ours, `<player>/vehicles/<id>/`, `catalog::add_vehicles`; the folder is defined in `docs/cars.md`): one folder per car, scanned like the
   player's `tracks/` (no index file): `car.json` (the v2 spec: name, optional group/year, drive from
   `driveline.layout`, an `ngp` namespace required to start), exactly one model `Cars/<model>/<file>.sgc` (none:
   the retail stand-in; more: unavailable with the reason), at most one `AudioFMOD/<bank>.bank`, skins in the
@@ -396,9 +398,25 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   physics, as pack cars; best ghosts and the slot-5 saves are shared per class as pack cars' are. Removal
   deletes the folder, and only a folder directly in `vehicles/`. Not yet: the setup editor (defaults and
   ranges; a car's saved setups in `setups/<id>/` still drive with it), championship pools (pace and repair
-  read a pack's files), a generated default sound bank for a spec car without `--car-bank` (its bank plays;
-  the viewer and `rbr-sound` log the lack), Add/Import of a lone `.json`. Favourites, recent picks and
+  read a pack's files), Add/Import of a lone `.json`. A spec car without a bank plays the default engine bank
+  from its core (`EngineParams::for_spec`: `engine.idle_rpm`, `rev_limit_rpm`, `turbo`, the name, group and year for
+  the cylinders, `notes/sound.md`). Favourites, recent picks and
   `[launcher] car=` are by name, so two library cars of one name (a pack car and its spec) are ambiguous there.
+- Built-in cars (ours, `builtin_cars.rs`, `build.rs`): each `data/cars/<id>/` with a `Cars/` folder in the repository
+  (its `car.json` and everything under `Cars/`, nothing else; the Golf) is deflated into `builtin-cars.zip` in
+  `OUT_DIR` under `<id>/` and embedded in `rerbr` alone, with a version per car (a hash of its embedded file names and
+  bytes; `builtin-cars.txt`). The folder `vehicles/<id>/` is the game's copy of it and follows the binary: at the
+  form's load, before `add_vehicles` lists `vehicles/`, `builtin_cars::update` installs a car (staged in `.<id>.new`,
+  renamed in, the folder replaced whole) whenever the folder's `builtin-version` file is not this binary's version,
+  so a new build of the game brings its model and core, and a removed folder comes back. No settings key.
+  `--list`, `--command` and `--screenshot` (`Start::read_only`) install nothing. The embedded `car.json` is
+  our core alone, so on every load a built-in car whose installed file has no `ngp` namespace is filled
+  (`fill_missing`, peers loaded only then) from the NGP packs the catalog lists plus `<player>/cars/rsfdata/cars`
+  (the AC and DiRT Rally imports dropped), keeping the core as `ngp-car fill --keep-core` does
+  (`rbr_ngp_car::fill_keeping_core`), from the car's reference pack when installed (`REFERENCE_PACKS`: the Golf's
+  `VW Golf II GTI 16V GrpA`) else the nearest; with no packs the file stays and the car lists with the missing
+  namespace's reason. In the car browser it is its own source, "Built in" (`Source::BuiltIn`, by the folder's name),
+  and has no Remove.
 - gvrc.de's list (6.175) gives 102 NGP cars, all 22 classes, ~1.5 GiB; all 102 add with their own model and drive
   headless (20000 steps on track-10_O) from retail data and gvrc's NGP alone, no RSF (2026-11-07). A physics zip's
   pack is the folder holding `common.lsp`; folders beside it are dropped (the Fiesta Rally2 and i20 N Rally2 zips
@@ -447,11 +465,15 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   `Zasada_Rally3`; no real Skins Center archive yet (links are Mega/Drive, not fetchable here).
   The cars added from gvrc.de keep their model in the files folder's `Cars/<model>/`; of 99 only one has a `skins/`
   folder (a stray `.rar`, no skin folder), so they offer imported skins only.
-- Setups (`setup_page.rs`, 2026-11-04): the Drive page's Setup field picks the default or any saved setup of the car,
-  the stage surface's first, then the other surfaces' (labelled), then those of no known surface (user decision
-  2026-11-04); the pick is kept per car and surface (`[setup]`, `<surface> <car> = <name>`, `<other surface>/<name>`
-  for another surface's; `/` is not allowed in a name). Values load over the stage surface's defaults. The Car setup
-  tab is the manager (open, edit, save, delete; saving keeps it for the stage's surface and drives with it). Ours, every car: `<files>/setups/<car>/<surface>_<name>.lsp`
+- Setups (`setup_page`, 2026-12-21). Rally, Circuit and Cars → Manage use the selected car spec. The stage's
+  spec choice is shared between physics models. The named setup is remembered per car, spec and model
+  (`[setup]` for NGP, `[setup_physical]` for Physical, `<surface> <car> = <name>`). Old shared picks seed both
+  until the first save of settings. Physical resolves old names to JSON first, then LSP. An empty Physical
+  section keeps its defaults independent. Picks from other specs use `<surface>/<name>` and apply their values
+  over the selected spec. Physical marks imported LSP picks with `ngp/`, so both formats can share a name.
+  Only the editor's own files on this spec allow overwrite and deletion. Save as… creates and selects a copy.
+  Drafts stay in memory across switches for the session. Start uses the saved values. A failed read shows
+  the default with a warning (`setup_page::tests`, `settings::tests`). A spec car (`vehicles/<id>/car.json`) has the page too: its defaults and ranges are the files of its `ngp` namespace (`setup_page::spec_setup`, through `rbr_ngp_car::export`), its setups are `setups/<vehicles folder>/`, and `--setup` reaches the spec's core on the physical car (`rbr_ngp_car::player`) and NGP's boot as for a pack car; a spec car with no namespace (our Golf as the repository has it) has no NGP setup page: its Physical page lists the spec's own `setup` ranges (`setup_page::physical`), and the catalogue lists it with `Car::no_ngp` (listed by `catalog::ngp_offered`), which every profile but the physical car refuses before the start (`PhysicsProfile::refusal`; on the Drive page's blocker, the circuit, school and championship starts alike). Ours, every car: `<files>/setups/<car>/<surface>_<name>.lsp`
   (`<car>`: the pack's folder name, a retail car's physics folder such as `c_xsara`; user decision 2026-11-04), RSF's
   naming, so a file copies into the install's `SavedGames/<pack>/` as it is. Read only: a pack car's install `SavedGames/<pack>/`
   and `rsfdata/setups/<pack>/` (RSF's `<id>_d_<surface>.lsp` copies of the defaults skipped; RSF install 2026-11-04:
@@ -461,9 +483,49 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   2026-11-04). Earlier versions' files are listed read only: a pack car's `<files>/SavedGames/<pack>/`, the
   `Physics/<key>/Setups/` of `Car::setup_keys` (its key, an RSF car's `rsf-<id>`, then 5; a retail car its number's), and their slot files
   `SavedGames/<key>slot<n>_*.lsp`. The championship's setup row before a stage is default, current or a saved setup (`SeasonSetup::Saved`).
-- Car setup page layout (`setup_page/`, redesign 2026-11-18, ours): three columns under the title (back link to the
-  opener, car · stage) and the setup header (picker, compare-free buttons Save / Save as… / Revert / Default values /
-  Delete…, prompts as before). Left (240): a small overview of the car from above (`board::overview`, parts pick the
+- Car setup page on the Physical profile (`setup_page/physical.rs`, 2026-12-18, ours; the NGP and experimental profiles keep
+  the page below): the car's adjustable values by core path, in groups (Springs, Dampers, Anti-roll bars, Ride height,
+  Alignment, Tyres, Brakes, Differentials, Steering and gearing), a row each with −, the number, + and, where it differs, the
+  default and ↺. The section list counts differences from the default, with Changes showing just those rows.
+  Narrow windows use a section menu and collapsible figures. Both editors use `setup_page/header.rs` for the
+  picker, Save, Save as…, Revert, Reset to default and Delete. The values are the spec's own `setup` ranges, else its namespace's import's (`rbr_ngp_car::import` of `export`), the core paths
+  only (an `ngp:` key is not shown), the value shown the resolved car's (core, surface variant, default setup; an optional
+  `tyre_pressure` the car leaves out shows the catalogue type's reference and is saved when edited); a range widens to hold
+  the default, a default far outside (past half the range) has no row, a range
+  with no room for a step has none (a fixed steering lock). The Ride height group's rows are the corners' spring free length
+  (`corners.<w>.spring_free_strut_length`, labelled so), not the core's `platform_height`: the build takes the platform as part
+  of the strut's rest length, so +10 mm of it alone sinks the car (Golf CG 532 -> 521 mm; the Fiesta's old platform row was
+  backwards too), while +10 mm of free length raises it (Golf +10.7 mm, Fiesta +10.2 mm, the strut's ratio and the tyre's
+  give; a test); NGP's own platform step also moves the free length and re-derives the init pose, which a core path edit
+  can't. Its range is the namespace's platform range's extent about the platform's default (the Fiesta 0 to +35 mm), else the
+  default ±25 mm in 1 mm steps (G, as camber and toe; the Golf, whose platform datum 0 is outside the pack's 25 to 50 mm). A
+  spec's setup param may list discrete `values` (`SetupParam.values`, filled by `rbr-ngp-car` from the rows
+  `FinalDriveOptionsMin..Max` x `DropGearOptionsMin..Max` select, per surface where the options file differs): the page shows
+  it as a choice (−/+ step through the list, the car's own value among them, a set within 0.5 % of it standing for it (G); one
+  set is no row): the final drive (90 of the 102 RSF packs offer 2 to 3 sets; the Fiesta Rally2 one, so no row; the Golf's
+  are its own 3.667, 4.410 and 5.331, the reference pack's drop rows, so shorter sets than its own). A spec with no list has
+  no final drive row. `meta` is the table that names a path (group, label, unit, scale):
+  springs and bars N/mm, dampers N s/mm, ride heights mm, camber and toe degrees, pressures kPa, brake pressure bar, a front
+  brake share %, diffs N m and %, steering wheel lock degrees; an unknown path shows raw in SI. Left and right are separate.
+  A core that states camber or toe as an axle's degrees (the Golf) lists those fields (camber ±half the garage's range, at
+  most 5°; toe ±1.5°, step 0.05° (G)), a core that states its brakes by total torque and front share lists the share (±10 points
+  (G)) in place of the line pressures. Saving writes `setups/<car>/<surface>_<name>.json` (`rbr_car_spec::car::Setup`); Start
+  writes the setup it drives with to `setup-current.json` and passes `--setup`. `.lsp` files stay listed (ours, RSF's, earlier)
+  and are read through `rbr_ngp_car::player::with_player_setup`; the NGP page lists no `.json`. `--screenshot` writes `setup-physical.png` and `setup-physical-changed.png`.
+  A right column, "Car figures" (`setup_page/figures.rs`, Physical page only), shows the default setup's figures beside
+  the edited one's, differences orange: front and rear ride frequency, front roll stiffness share, CG height, static
+  stability factor; the set brake front share against the ideal at 0.6, 0.8 and 1.0 g and "rear locks first above X g"
+  (`Figures::rear_locks_first_above_g`, "any braking" where the set share is under the static weight share); the speed at
+  the limiter per gear, km/h. They are `rerbr_car_physics::figures::of_spec` of the spec with the edited setup laid over it
+  (`with_spec_setup`), built as the drive builds it (catalogue tyres by `catalogue::sized`, shared with `rbr-standalone`'s
+  `catalogue_tyres`, the surface's default tyre kind, the realistic engine), on a thread, only when the edited setup
+  changes (the newest after the one running); a failure shows "No figures: <reason>", a panic is caught. A compute takes
+  0.05 s on the Golf spec and 2.2 s on the Fiesta pack the first time: the cost is the `realistic` engine's calibration
+  (`rbr_engine::calibrate`, 3.8 million engine steps on a turbo, 0.2 million on the Golf; the car's own build is 3 ms and the
+  settle ~10 ms). The calibration is a pure function of the engine's params, so it is kept per process
+  (`realistic::calibrated`) and later builds of the car (the edited setup's, the closeness tests' scenarios) take it
+  (6 ms); `notes/engine-model.md`.
+- The NGP editor (`setup_page/`) has three columns below the shared header. Left (240): a small overview of the car from above (`board::overview`, parts pick the
   area; bar weight = anti-roll stiffness, diff fill = locking torque, disc glow = brake share, outlined orange where
   their own values differ) over the category list (`board::list`: name, leading values, count badge, tooltip on what
   the values mean). Centre: the selected area's editor, scrolling. Right (260): "Compared with" (default, as opened or
@@ -541,6 +603,7 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
 - Install findings are dated data, not code: RSF install (2026-10-29, 525 stage folders) resolves LuppisV3 on 511
   stages (477 as the newest-file rule did, 33 where a newer `_default` won, 15 `_default`-only keeping their own
   notes, one stray file); the note-set rule itself is `codriver_packs::set_files`.
+- The launcher appends display options before the first `--live`. `rbr_recording::replay::DriveArgs` splits there for playback, the replay list and times, keeping the stepping process’s own `--live` in its command.
 - Replays (ours): every live start records one (`--save-replay <files>/replays/<nanoseconds>-<stage>.rrp`,
   full history kept; `viewer --replay FILE [ARGS...]` watches it again). The file holds the viewer arguments that
   drove and the stepping process's frame log (`rbr_recording::replay`); watching runs the drive's frames again
@@ -652,8 +715,12 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
 
 Form in `rbr-launcher/src/settings.rs`, folder in `rbr-launcher/src/home.rs`.
 
+- Rally and Circuit offer **Car spec** on tarmac maps, including mixed BTB stages. Selecting Gravel saves the
+  map number in `gravel_setup_maps`. The setup editor, automatic tyre choice and `--surface` follow the car spec.
+  Manual tyres, road materials, weather, school and championship keep their own choices. The circuit editor
+  follows the circuit even after the launcher restores the Rally map.
 - Quality keys (`graphics_page::Graphics`): `grass`, `windscreen`, `road_relief` (`--enhance relief`, on but in Low),
-  `motion_blur` (`--enhance blur`, user decision 2026-11-11: an option, off by default), `wet_roads`, `detail` (`low`, `high` or `ultra`: "Lighting detail", Low, Normal or Sharper shadows; 2026-12-03), `mirrors` (`on`/`off`), `reflection_updates` (`1`, `2`, `3`, `off`: "Reflection updates", every frame, 2nd, 3rd, or no live reflections: the car reflects the probes baked at load and the mirrors are off; `viewer --reflection-rate`) and `reflection_resolution` (`50`, `75`, `100`: "Reflection resolution"; `--reflection-res`); unset takes the Ultra preset. Presets: Low our lighting at detail low (user decision 2026-12-03: was the game's look), no grass, wet roads, windscreen or mirrors, reflection updates off, 50 %; Medium every 3rd, 50 %; High every 2nd, 75 %; Ultra every frame, 100 % (user decision 2026-11-25; `Quality::graphics`). A file from before: `mirrors = 1|2|3` reads as on at that rate when there is no `reflection_updates`, `off` as off (`settings` tests). The preset box is not stored: it shows the preset the
+  `motion_blur` (`--enhance blur`, user decision 2026-11-11: an option, off by default), `wet_roads`, `detail` (`low`, `high` or `ultra`: "Lighting detail", Low, Normal or Sharper shadows; 2026-12-03), `cockpit_lighting` (`low` or `high`: "Cockpit lighting", `viewer --cockpit-lighting`; 2026-12-17), `mirrors` (`on`/`off`), `reflection_updates` (`1`, `2`, `3`, `off`: "Reflection updates", every frame, 2nd, 3rd, or no live reflections: the car reflects the probes baked at load and the mirrors are off; `viewer --reflection-rate`) and `reflection_resolution` (`50`, `75`, `100`: "Reflection resolution"; `--reflection-res`); with none of them set, the preset is the graphics adapter's (`Quality::for_device`, 2026-12-16: discrete High, integrated Medium, else Low), applied once the window has its adapter. Presets: Low our lighting at detail low (user decision 2026-12-03: was the game's look), no grass, wet roads, windscreen or mirrors, reflection updates off, 50 %; Medium every 3rd, 50 %; cockpit lighting low on both (user decision 2026-12-17); High every 2nd, 75 %; Ultra every frame, 100 % (user decision 2026-11-25; `Quality::graphics`). A file from before: `mirrors = 1|2|3` reads as on at that rate when there is no `reflection_updates`, `off` as off (`settings` tests). The preset box is not stored: it shows the preset the
   keys match, else Custom; presets leave `motion_blur` and the render scale alone (`Quality::over`). The soft car shadow and our tyre marks are always drawn (user decision 2026-11-19; the `contact` and `marks` names left `ALWAYS_ON` and the viewer 2026-12-03, `--enhance` still accepting and ignoring them); their saved keys are not read. Our lighting is the only look (user decision 2026-12-03: the retail look removed); the saved `lighting` and `cabin` keys are not read, and `--enhance` accepts and ignores `lighting`, `cabin`, `anisotropy`, `decals` and `water` (always on). A Low preset with nothing to add passes no `--enhance`. A saved `surfaces` (the removed scanned surfaces) is not read. `grass` is `off`, `light`
   or `dense` (`graphics_page::Grass`; the earlier `on`/`off` switch's `on` is not read, so it takes the default).
 - `perf_log` defaults off; on, the viewer logs with `viewer --perf-log <files folder>/logs` (`home::LOGS`, shown on the Graphics page).
@@ -670,6 +737,15 @@ Form in `rbr-launcher/src/settings.rs`, folder in `rbr-launcher/src/home.rs`.
   content brightness and reported peak, else HDR10's 203 and 1000) pass `--hdr-paper-white`, `--hdr-peak`; macOS's EDR
   follows the display's brightness and shows neither. Asked for and unavailable, the viewer draws SDR and its loading
   screen says why (`hdr_output::choose`).
+- Fullscreen resolution (2026-12-17, issue #20): `fullscreen_size` (`native`, the default, or `WxH`) passes
+  `viewer --resolution WxH` on a single screen. Offered: Native, then 2160, 1440, 1080, 900 and 720 lines below the
+  monitor's height at its aspect (`graphics_page::fullscreen_sizes`, labelled "1080p (1663 x 1080)"). The viewer
+  fits it to the window's shape, at most the window (`rbr_render::stretch::fit`), draws the frame offscreen at that
+  size (render scale a share of it), stretches it bilinear over the window and draws the HUD after at the window's
+  size; triple and curved ignore it. Why: TAA and the post pass run at the frame's size, so render scale alone left
+  5K at 28.5 ms against 1080p's 14.5 (scene 1920x1080 both, offscreen, M3 Pro); in the window, 3024x1890 TAA Low
+  20.9 ms native, 8.2 ms at 1080p (1728x1080), about 5 ms at 720p. Unreal's secondary screen percentage is the same
+  design. The stretched image's look is not yet checked by eye.
 - Triple screens (`viewer --triple`, Graphics > Triple screens): `triple` (off), `triple_diagonal` (27 in, 10-65),
   `triple_bezel` (10 mm, 0-60), `triple_distance` (70 cm, 30-200), `triple_angle` (`auto` or 0-90, the side screens'
   turn), `triple_monitors` (left,centre,right names: with fullscreen, `--triple-monitors`, a window a monitor;

@@ -8,6 +8,7 @@ use crate::mem::Mem;
 pub use crate::ntweak::layout::{REAL_NAME, REAL_VTABLE, UNSIGNED_NAME, UNSIGNED_VTABLE};
 use crate::ntweak::layout::{VECTOR_NAME, VECTOR_VTABLE};
 use crate::physics_core::layout;
+use crate::store::records::Words;
 
 /// `NTweak::CBase` header, the first 0x0c bytes of a tweak object: vtable, name pointer, dirty flag.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -127,8 +128,10 @@ const SOLVER_DEF_AT: u32 = 0x0001_6024;
 
 /// The allocation `CPhysics::CDef::Vf54` makes (the CRT's `operator new`): the caller returns the block, or 0 when
 /// there is none.
-pub trait Heap {
-    fn alloc(&mut self, mem: &mut Mem, size: u32) -> u32;
+/// Generic over the store the block is made in: the definitions' constructors make theirs in the walk's records
+/// (`store::records`).
+pub trait Heap<W: ?Sized = Mem> {
+    fn alloc(&mut self, mem: &mut W, size: u32) -> u32;
 }
 
 /// `CPhysics::CDef::Vf54(owner)` (0x526760): a scratch of `SCRATCH_SIZE` bytes, built on the solver definition at
@@ -235,18 +238,18 @@ pub fn physics_def_image() -> PhysicsDefImage {
 
 /// The calls `CPhysics::CDef::CDef` makes into code outside this port (its members' constructors in the body). Each
 /// gets the address of the object it builds.
-pub trait PhysicsDefHost {
+pub trait PhysicsDefHost<W: ?Sized = Mem> {
     /// `E39_DefMgrCtor` (0x501d90) on the def manager at `at` (+0x0c).
-    fn def_manager(&mut self, mem: &mut Mem, at: u32);
+    fn def_manager(&mut self, mem: &mut W, at: u32);
     /// `CMaterialManager::CMaterialManager` (0x520b30) on the material manager at `at` (+0x18).
-    fn materials(&mut self, mem: &mut Mem, at: u32);
+    fn materials(&mut self, mem: &mut W, at: u32);
     /// `CCollisionSolver::CDef::CDef` (0x4fb350) on the solver's def at `at` (+0x16024).
-    fn solver_def(&mut self, mem: &mut Mem, at: u32);
+    fn solver_def(&mut self, mem: &mut W, at: u32);
 }
 
 /// `CPhysics::CDef::CDef` (0x524c70) on the object at `this`: its own words first, then the three built objects, in
 /// the original's order.
-pub fn construct_physics_def(mem: &mut Mem, host: &mut impl PhysicsDefHost, this: u32) {
+pub fn construct_physics_def<W: Words + ?Sized>(mem: &mut W, host: &mut impl PhysicsDefHost<W>, this: u32) {
     layout::store_physics_def(mem, this, &physics_def_image());
     host.def_manager(mem, this + 0xc);
     host.materials(mem, this + 0x18);

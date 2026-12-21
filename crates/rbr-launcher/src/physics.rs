@@ -1,7 +1,5 @@
-//! The physics the launcher drives with (Settings page, Experimental): NGP 7's, or ReRBR's experimental physics over it
-//! (its engine, brush tyre and suspension force path together, one switch; `rbr-standalone --physics`);
-//! `rerbr --physics NAME` drives one for a session, unsaved, the dev profiles with a part alone among them. Its own
-//! switch picks the physical car's development preview (`rbr-standalone --physics physical`), which keeps nothing.
+//! Settings offers NGP 7 and ReRBR's physical car. The NGP-based experimental profiles remain available
+//! for comparisons via an unsaved `rerbr --physics NAME` override. Recordings keep their original profile.
 
 use egui::Ui;
 
@@ -10,7 +8,7 @@ use crate::kit;
 use crate::pages::Choice;
 use crate::theme::WARN;
 
-/// The physics every drive runs (`[launcher] physics`): the Settings page's experimental physics switch.
+/// The physics every drive runs (`[launcher] physics`): the Settings page's car model.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum PhysicsProfile {
     /// NGP 7's, as the original drives.
@@ -29,21 +27,20 @@ pub enum PhysicsProfile {
     /// The experimental and NGP 7's with the full path (the pack's springs act on the travel as they are): dev profiles.
     ExperimentalPathFull,
     NgpPathFull,
-    /// Our physical car (`rerbr-car-physics`) in place of NGP's, a development preview (`notes/physical-car.md`
-    /// "Live drive"): tarmac and gravel stages and pack cars only, the player's clutch help and automatic gears, nothing kept.
+    /// ReRBR experimental physics: our physical car (`rerbr-car-physics`) in place of NGP's
+    /// (`notes/physical-car.md` "Live drive"): pack and spec cars only, the player's clutch help and automatic gears;
+    /// times, records, ghosts and replays kept per version.
     Physical,
 }
 
-/// Where each experimental switch is explained (the physical car only in the developers' note).
+/// Where each experimental switch is explained.
 const DOCS: &str = "https://github.com/JodusNodus/rerbr/blob/main/";
 const PHYSICS_PAGE: &str = "docs/experimental-physics.md";
 const FFB_PAGE: &str = "docs/force-feedback.md";
-const PHYSICAL_PAGE: &str = "notes/physical-car.md";
 
-/// What the experimental physics keeps apart or leaves unsaved, shown beside the choice while it is picked.
-pub const NO_RECORDS: &str = "Experimental: times, stage records, personal bests and ghosts are kept apart under its version; championships and the rally school are NGP's only.";
-/// What the physical car drives and keeps, shown beside the choice while it is picked.
-pub const PHYSICAL_PREVIEW: &str = "Physical car (dev preview): a quick rally on a tarmac or gravel stage in a pack car, manual gears; no times, records, ghosts, replays or setups; championships, circuits and the rally school are NGP's only.";
+const PHYSICAL_HELP: &str = "ReRBR simulates the tyres, suspension, drivetrain and damage of pack and spec cars. \
+                             Times, ghosts, replays and championships are kept separately from NGP.";
+const NGP_HELP: &str = "Original NGP 7.4.778 physics. Requires NGP data for the car.";
 
 impl PhysicsProfile {
     /// `rbr-standalone`'s arguments for it on `car`: none for NGP 7's, so its command lines stay as they were; else
@@ -57,10 +54,21 @@ impl PhysicsProfile {
         ["--physics".to_owned(), self.name().to_owned()].into_iter().chain(group).chain(year).collect()
     }
 
-    /// Whether a run on it keeps championship results: NGP 7's only, while ReRBR's is experimental (a user decision).
-    /// Its times, stage records, personal bests and ghosts are kept per version (`rbr_recording::physics`).
+    /// Whether a run on it keeps championship results: NGP 7's and the physical car's, which keeps its seasons under its
+    /// own line ([`PhysicsProfile::season_physics`]); the experimental physics' stays NGP-only (a user decision). Its
+    /// times, stage records, personal bests and ghosts are kept per version (`rbr_recording::physics`).
     pub fn keeps_championship(self) -> bool {
-        self == PhysicsProfile::Ngp
+        matches!(self, PhysicsProfile::Ngp | PhysicsProfile::Physical)
+    }
+
+    /// The physics line a season started on this profile runs on (`rbr_season::event::Event::physics`): the physical
+    /// car's line for it, NGP's for every other profile (the others keep no season of their own, so a season built on
+    /// them is NGP's).
+    pub fn season_physics(self) -> rbr_recording::physics::PhysicsId {
+        match self {
+            PhysicsProfile::Physical => self.id().line(),
+            _ => rbr_season::event::ngp_physics(),
+        }
     }
 
     /// The physics a run on it steps now, with its version (`rbr_recording::physics`): what times and ghosts are kept
@@ -79,51 +87,20 @@ impl PhysicsProfile {
         }
     }
 
-    /// Whether a drive on it logs its time and records a replay and a ghost: all but the physical car's preview.
-    pub fn keeps_records(self) -> bool {
-        self != PhysicsProfile::Physical
-    }
-
-    /// Why the physical car's preview cannot drive `car` on a stage of `surface` (`catalog::Map::surface`) in
-    /// `page`'s mode, as `rbr-standalone --physics physical --live` would refuse it; `None` for every other profile.
-    pub fn refusal(self, car: &Car, surface: u32, page: crate::pages::Page) -> Option<&'static str> {
-        use crate::pages::Page;
-        if self != PhysicsProfile::Physical {
-            return None;
-        }
-        if matches!(car.physics, crate::catalog::Physics::Archive) {
-            Some("the physical car needs a pack car (RSF or added), not a retail slot car")
-        } else if surface == 2 {
-            Some("the physical car drives tarmac and gravel stages only, not snow")
-        } else if matches!(page, Page::Circuit | Page::School | Page::Championship) {
-            Some("the physical car drives quick rallies only (Rally page)")
-        } else {
-            None
+    /// Why this profile cannot drive `car`, as `rbr-standalone --live` would refuse it (in every mode: quick rally,
+    /// circuit, school and championship): the physical car does not drive a retail slot car, and every other profile
+    /// needs the car's NGP data, which a spec car with no `ngp` namespace has none of.
+    pub fn refusal(self, car: &Car) -> Option<&'static str> {
+        match self {
+            PhysicsProfile::Physical => matches!(car.physics, crate::catalog::Physics::Archive)
+                .then_some("Experimental (Physical) needs a pack car or spec car. Choose NGP 7 for retail slots."),
+            _ => car.no_ngp.then_some("This car has no NGP data. Choose Experimental (Physical) in Settings."),
         }
     }
 
     /// `rerbr --physics NAME`'s profile.
     pub fn from_flag(name: &str) -> Option<Self> {
         Self::parse(name)
-    }
-}
-
-/// Whether the physical car's preview is offered: not for the public yet, so it stays behind `RBR_PHYSICAL=1`
-/// (the tests drive it without).
-pub fn physical_enabled() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    cfg!(test) || *ON.get_or_init(|| std::env::var("RBR_PHYSICAL").is_ok_and(|v| !matches!(v.as_str(), "" | "0")))
-}
-
-impl PhysicsProfile {
-    /// The profile a drive runs for this choice: the physical car's only where `physical` offers it (its switch is
-    /// hidden without, so a saved choice or `rerbr --physics physical` is NGP's then).
-    pub fn offered(self, physical: bool) -> Self {
-        if self == PhysicsProfile::Physical && !physical {
-            PhysicsProfile::Ngp
-        } else {
-            self
-        }
     }
 }
 
@@ -158,75 +135,62 @@ impl Choice for PhysicsProfile {
     fn label(self) -> &'static str {
         match self {
             PhysicsProfile::Ngp => "NGP 7 (original)",
-            PhysicsProfile::Experimental => "ReRBR experimental",
+            PhysicsProfile::Experimental => "ReRBR on NGP",
             PhysicsProfile::ExperimentalEngine => "experimental engine only",
             PhysicsProfile::NgpBrush => "experimental tyre only",
             PhysicsProfile::NgpPath => "NGP 7 with hub force path",
             PhysicsProfile::ExperimentalPathFull => "experimental with full hub force path",
             PhysicsProfile::NgpPathFull => "NGP 7 with full hub force path",
-            PhysicsProfile::Physical => "Physical car (dev preview)",
+            PhysicsProfile::Physical => "Experimental (Physical)",
         }
     }
 }
 
-/// The Settings page's Experimental group: a switch each for the force feedback from the tyres (`[ffb] tyres`), the
-/// road's texture added to it (`[ffb] surface`), and the experimental
-/// physics (engine, aero, drivetrain, brush tyre and force path in one) and the physical car's preview (one of the
-/// two at a time), each with its help and a link to its page; the session's
-/// `rerbr --physics` when it overrides the switch, and while the experimental physics drives what it keeps apart.
-pub fn experimental_section(
+/// Keep the saved choice separate from an explicit session override.
+pub fn settings_section(
     ui: &mut Ui,
     physics: &mut PhysicsProfile,
     session: Option<PhysicsProfile>,
     ffb: &mut rbr_input::ffb::Options,
 ) {
-    kit::group_label(ui, "Experimental", None);
+    if kit::group_label(ui, "Physics", Some("Compare models")) {
+        crate::crash::open(format!("{DOCS}{PHYSICS_PAGE}").as_ref());
+    }
     kit::panel(ui, |rows| {
-        let mut experimental = !matches!(*physics, PhysicsProfile::Ngp | PhysicsProfile::Physical);
-        let mut physical = *physics == PhysicsProfile::Physical;
+        rows.row("Car model", |ui| {
+            kit::segmented(
+                ui,
+                "physics",
+                physics,
+                &[(PhysicsProfile::Ngp, "NGP 7"), (PhysicsProfile::Physical, PhysicsProfile::Physical.label())],
+            );
+        });
+        // A hand-edited file can also name a developer profile.
+        match *physics {
+            PhysicsProfile::Ngp => rows.hint(NGP_HELP),
+            PhysicsProfile::Physical => rows.hint(PHYSICAL_HELP),
+            other => rows.hint(&format!("Developer profile selected in settings — {}", other.label())),
+        }
+    });
+    if let Some(session) = session {
+        kit::status_dot(ui, WARN, &format!("Session override — {} (--physics {})", session.label(), session.name()));
+    }
+    if !session.unwrap_or(*physics).keeps_championship() {
+        kit::hint(ui, "This profile keeps separate records. Championships and saved school results are unavailable.");
+    }
+    ui.add_space(12.0);
+    kit::group_label(ui, "Experimental force feedback", None);
+    kit::panel(ui, |rows| {
         experiment(rows, "Force feedback", "From the tyres", &mut ffb.tyres, FFB_HELP, FFB_PAGE);
         experiment(
             rows,
             "Force feedback",
-            "Road texture (with From the tyres)",
+            "Road texture (with From the tyres, or on the physical car)",
             &mut ffb.surface,
             SURFACE_HELP,
             FFB_PAGE,
         );
-        experiment(
-            rows,
-            "Physics",
-            "ReRBR's engine, aero, drivetrain, brush tyre and suspension",
-            &mut experimental,
-            PHYSICS_HELP,
-            PHYSICS_PAGE,
-        );
-        if physical_enabled() {
-            experiment(
-                rows,
-                "Physics",
-                "Physical car (dev preview): ReRBR's own car, tarmac and gravel stages, pack cars only",
-                &mut physical,
-                PHYSICAL_HELP,
-                PHYSICAL_PAGE,
-            );
-        }
-        // Switching one on or off sets the profile; a dev profile a settings file named stays while its switch is on.
-        if physical != (*physics == PhysicsProfile::Physical) {
-            *physics = if physical { PhysicsProfile::Physical } else { PhysicsProfile::Ngp };
-        } else if experimental != !matches!(*physics, PhysicsProfile::Ngp | PhysicsProfile::Physical) {
-            *physics = if experimental { PhysicsProfile::Experimental } else { PhysicsProfile::Ngp };
-        }
     });
-    ui.add_space(6.0);
-    if let Some(session) = session {
-        kit::hint(ui, &format!("This session: {} (rerbr --physics {})", session.label(), session.name()));
-    }
-    match session.unwrap_or(*physics).offered(physical_enabled()) {
-        PhysicsProfile::Ngp => {}
-        PhysicsProfile::Physical => kit::status_dot(ui, WARN, PHYSICAL_PREVIEW),
-        _ => kit::status_dot(ui, WARN, NO_RECORDS),
-    }
 }
 
 /// A switch row of the group: `label` over its `hint`, the switch `on` (with `help` on hover) and, left of it,
@@ -245,21 +209,13 @@ fn experiment(rows: &mut kit::Rows, label: &str, hint: &str, on: &mut bool, help
     });
 }
 
-const PHYSICS_HELP: &str = "ReRBR's engine model, aero, four-wheel-drive drivetrain loss and brush tyre, in place of \
-                            NGP 7's, and the tyre force loading the springs along the wheel's real path through the \
-                            suspension, not along the strut (cars roll about a fifth less). Its times, stage records \
-                            and ghosts are kept apart under its version.";
-const PHYSICAL_HELP: &str = "A development preview of ReRBR's own car physics in place of NGP 7's, built from the \
-                             pack car's data: a quick rally on a tarmac or gravel stage, manual gears (no automatic gearbox or \
-                             clutch help), the force feedback from its tyres, no contact with objects. Nothing is \
-                             kept: no times, records, ghosts or replays.";
 const FFB_HELP: &str = "The wheel's force from the front tyres' grip, as Assetto Corsa EVO's, mapped straight: it \
                         goes light as the front lets go. Each front wheel's lever is the car's own from its steering \
                         geometry, moving with the suspension and the steering angle, so it goes lighter at big \
-                        steering angles. Off: NGP's force and curve. Records are kept either way; the sensitivity may \
-                        want a new value.";
-const SURFACE_HELP: &str = "A trial, with From the tyres: adds the road's texture from the physics, the bumps the \
-                            front wheels ride over: rough on gravel and grass, smooth on tarmac and snow, so it also \
+                        steering angles. Off: NGP's force and curve. The physical car's force is always this, switch \
+                        on or off. Records are kept either way; the sensitivity may want a new value.";
+const SURFACE_HELP: &str = "A trial, with From the tyres (the physical car's own, without it): adds the road's \
+                            texture from the physics, the bumps the front wheels ride over: rough on gravel and grass, smooth on tarmac and snow, so it also \
                             tells when a wheel leaves the road. Capped so a rock kicks without slamming the wheel.";
 
 #[cfg(test)]
@@ -268,14 +224,13 @@ mod tests {
     use crate::catalog::Car;
     use crate::pages::Choice;
 
-    /// Each switch pair is one profile, saved and passed by its name.
+    /// Session overrides keep the profile names used by the standalone.
     #[test]
-    fn the_switches_name_a_profile() {
+    fn session_flags_identify_the_exact_profile() {
         for profile in PhysicsProfile::ALL.iter().copied() {
             assert_eq!(PhysicsProfile::from_flag(profile.name()), Some(profile));
             assert_eq!(PhysicsProfile::parse(profile.name()), Some(profile));
-            assert_eq!(profile.offered(true), profile);
-            assert_eq!(profile.keeps_championship(), profile == PhysicsProfile::Ngp);
+            assert_eq!(profile.keeps_championship(), matches!(profile, PhysicsProfile::Ngp | PhysicsProfile::Physical));
             assert_eq!(profile.id().profile, profile.name());
             assert_eq!([0, 2, 3, 4, 5, 6].map(|kind| profile.tyre_kind(kind)), [0, 2, 3, 4, 5, 6]);
         }
@@ -283,9 +238,6 @@ mod tests {
         assert_eq!(PhysicsProfile::Experimental.tyre_kind(1), 0);
         assert_eq!(PhysicsProfile::Ngp.tyre_kind(1), 1);
         assert_eq!(PhysicsProfile::ExperimentalEngine.tyre_kind(1), 1);
-        // The physical car's preview is not offered without `RBR_PHYSICAL`.
-        assert_eq!(PhysicsProfile::Physical.offered(false), PhysicsProfile::Ngp);
-        assert_eq!(PhysicsProfile::Experimental.offered(false), PhysicsProfile::Experimental);
         assert_eq!(PhysicsProfile::from_flag("brush"), None);
         assert_eq!(PhysicsProfile::parse("experimental-brush"), Some(PhysicsProfile::Experimental));
         assert_eq!(PhysicsProfile::parse("experimental-path"), Some(PhysicsProfile::Experimental));

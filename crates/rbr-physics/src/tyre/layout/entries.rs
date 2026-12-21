@@ -18,7 +18,7 @@ use crate::tyre::{relax, state, step, surface};
 
 /// Runs a frame model on the tyre: the frame is loaded once, `run` edits it, and it is stored once when `run`
 /// succeeds.
-pub fn with_frame<T>(
+fn with_frame<T>(
     view: &mut TyreView<'_>,
     tyre: TyreId,
     run: impl FnOnce(&mut Frame) -> Result<T, Outside>,

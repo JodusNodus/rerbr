@@ -2,7 +2,6 @@
 //! Payloads are values (numbers, small structs, or the byte record a presentation consumer already takes),
 //! never addresses into the image.
 
-use crate::mem::Mem;
 use crate::spring_damper::DamperSignal;
 use crate::step::runner::{PARTICLE_EVENT_BYTES, TYRE_PARTICLES_BYTES};
 
@@ -40,9 +39,4 @@ impl Event {
     pub(crate) fn brake_wall(flags: u32) -> Option<Event> {
         (flags & 4 != 0).then_some(Event::BrakeWall { crossed: flags & 2 != 0 })
     }
-}
-
-/// The `N` bytes at `at`: an event's byte record, copied out of the frame that built it.
-pub(crate) fn payload<const N: usize>(mem: &Mem, at: u32) -> [u8; N] {
-    std::array::from_fn(|k| mem.u8(at + k as u32))
 }

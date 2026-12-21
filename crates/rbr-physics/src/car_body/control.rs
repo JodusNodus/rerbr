@@ -11,7 +11,6 @@
 use super::layout::{self, control as word};
 use crate::car_body::store::CarStore;
 use crate::mem::Mem;
-use crate::physics_core::layout::TELEMETRY_GLOBAL;
 
 /// The calls the control update makes out of its own body. The test answers them from the original's records.
 pub trait ControlCalls<S = Mem> {
@@ -58,7 +57,7 @@ pub fn apply_control<S: CarStore>(calls: &mut impl ControlCalls<S>, mem: &mut S,
     let words = [at(word::STEERING), at(word::THROTTLE), at(word::BRAKE)];
     mem.keep_controls(car, words[0], words[1], words[2]);
 
-    if calls.replay_is_state2(mem.u32(TELEMETRY_GLOBAL)) == 0 {
+    if calls.replay_is_state2(crate::exe_view::telemetry(mem)) == 0 {
         let flags = payload[(word::FLAGS / 4) as usize];
         if flags & word::FLAG_RESET != 0 {
             if calls.blocked(car) == 0 {

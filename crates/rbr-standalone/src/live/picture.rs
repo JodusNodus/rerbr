@@ -31,7 +31,7 @@ use crate::stage::StageData;
 
 /// What the viewer draws from one step: the car and wheel bytes, the HUD record (HUD2, with the race clock), the
 /// damage record and the step's tyre-particle payloads (PTC1, `rbr_recording::particles`).
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct Picture {
     pub body: Vec<u8>,
     pub hud: Vec<u8>,
@@ -112,6 +112,26 @@ impl Picture {
         dampers: ([[u32; DAMPER_WORDS]; 4], [f32; 4]),
         engine: Option<rbr_engine::Telemetry>,
     ) -> Self {
+        Self {
+            body: rbr_physics::step::read::frame_bytes(runner),
+            ..Self::parked(runner, race, splits, interactive_handle_end, tyres, detach, dampers, engine)
+        }
+    }
+
+    /// [`Picture::of`] without the body record (empty): the picture [`Picture::with_physical`] takes, which lays its
+    /// car's own body over the parked NGP car's, so reading the NGP car's body words (the largest part of a picture)
+    /// would be thrown away.
+    #[allow(clippy::too_many_arguments)]
+    pub fn parked(
+        runner: &rbr_physics::step::runner::Runner,
+        race: RaceHud,
+        splits: &Splits,
+        interactive_handle_end: u32,
+        tyres: &[[u8; PAYLOAD_BYTES]],
+        detach: &[(u32, u32)],
+        dampers: ([[u32; DAMPER_WORDS]; 4], [f32; 4]),
+        engine: Option<rbr_engine::Telemetry>,
+    ) -> Self {
         let hud = Hud {
             gear: hud_gear(runner),
             engine_speed: rbr_physics::step::read::hud_engine_speed(runner),
@@ -120,7 +140,7 @@ impl Picture {
         };
         let damage = Damage { zones: rbr_physics::step::read::damage_zones(runner) };
         Self {
-            body: rbr_physics::step::read::frame_bytes(runner),
+            body: Vec::new(),
             hud: hud.to_bytes(),
             damage: damage.to_bytes(),
             tyres: particles::record(tyres),
@@ -167,39 +187,50 @@ impl Picture {
 }
 
 impl Picture {
-    /// This picture (the parked NGP car's, for its static records) with our physical car's own records in place:
-    /// the frame's car and wheel blocks, the moved props' poses (SCN1), the HUD, the wheel force (the surface index kept), the sound's engine,
-    /// whine, water and speed words, the gearbox and shift points, the FMOD block, and no hub offsets (our wheel anchors are the
-    /// tyres' centres; the parked car's tyre temperatures stay).
-    pub fn with_physical(self, car: &crate::physics::physical::Physical, race: RaceHud) -> Self {
+    /// The picture of our physical car: every record from the car, the race's clock and the splits, none from NGP's car.
+    /// The frame's car and wheel blocks, the moved props' poses (SCN1), the HUD, the wheel force and the race's surface
+    /// index, the sound (the engine's turbo words from the model), the gearbox and shift points, the FMOD block, the
+    /// healthy sensors, no hub offsets (our wheel anchors are the tyres' centres), the tyres' temperatures and wear (TYR1,
+    /// [`crate::physics::physical::Physical::tyres`]), the dents and carried words of the car's own damage (a healthy car's
+    /// without any), no detached part (none detaches) and both doors attached at their rest angle.
+    pub fn physical(car: &crate::physics::physical::Physical, race: RaceHud, splits: &Splits) -> Self {
         let no_offsets = hub::record([0.0; 4]);
-        let hub = [no_offsets.as_slice(), self.hub.get(no_offsets.len()..).unwrap_or_default()].concat();
-        let surface = Steering::from_payload(&self.steering).ok().and_then(|s| s.surface);
-        // The turbo words (shaft, boost, blow-off, anti-lag) are the engine model's telemetry: the parked NGP car's
-        // would hold the whistle still.
-        let sound = Sound::from_bytes(&self.sound).map_or_else(
-            || self.sound.clone(),
-            |idle| {
-                let mut sound = car.sound(idle);
-                let (telemetry, turbo) = car.car.engine_telemetry();
-                if turbo {
-                    model_turbo(&mut sound, &telemetry);
-                }
-                sound.to_bytes()
-            },
-        );
+        let hub = [no_offsets, tyre::record(car.tyres())].concat();
+        // The turbo words (shaft, boost, blow-off, anti-lag) are the engine model's telemetry.
+        let mut sound = car.sound();
+        let (telemetry, turbo) = car.car.engine_telemetry();
+        if turbo {
+            model_turbo(&mut sound, &telemetry);
+        }
         let mut fmod_block = Vec::new();
         records::write_record(&mut fmod_block, sound::FMB1, &car.fmod_block().to_bytes());
+        let (zones, carried) = match car.damage() {
+            Some(d) => (d.dents(), d.carried()),
+            None => ([0.0; rbr_recording::damage::ZONES], Default::default()),
+        };
+        let mut carried_record = Vec::new();
+        records::write_record(&mut carried_record, damage::CDM1, &carried.to_bytes());
+        let doors: Vec<_> = (0..2).map(|part| detach::DoorAngle { part, angle: detach::DOOR_REST_ANGLE }).collect();
         Self {
             body: car.frame_bytes(),
-            scenery: car.prop_poses(),
             hud: car.hud(race).to_bytes(),
-            steering: Steering { force: car.wheel_force(), surface }.to_bytes(),
-            sound,
+            damage: Damage { zones }.to_bytes(),
+            tyres: particles::record(&[]),
+            events: particles::events_record(&[]),
+            detached: detach::to_bytes(&[]),
+            doors: detach::door_angles_to_bytes(&doors),
+            splits: splits.to_bytes(),
+            steering: car.steering(),
+            scenery: car.prop_poses(),
+            sound: sound.to_bytes(),
+            pace: pacenote::to_bytes(&[]),
+            dash: Dash::default().to_bytes(),
+            flow: Flow::default().to_bytes(),
+            ngp_sound: car.ngp_sound(),
             gearbox: [car.gearbox().to_bytes(), car.shift_points().to_bytes()].concat(),
-            fmod_block,
             hub,
-            ..self
+            fmod_block,
+            carried: carried_record,
         }
     }
 }
@@ -266,6 +297,15 @@ pub fn with_emits(sound: &[u8], fires: u32, speech: u32, tyre_max: TyreMax) -> V
             tyre_max.apply(&mut sound);
             sound.to_bytes()
         }
+        None => sound.to_vec(),
+    }
+}
+
+/// The SND1 payload `sound` with the physical car's damage emits: its engine fires and speech codes added to the
+/// record's (the tyre block's word 1 stays as the physical car's sound made it).
+pub fn with_damage_emits(sound: &[u8], fires: u32, speech: u32) -> Vec<u8> {
+    match Sound::from_bytes(sound) {
+        Some(sound) => Sound { fires: sound.fires + fires, speech: sound.speech | speech, ..sound }.to_bytes(),
         None => sound.to_vec(),
     }
 }

@@ -1,8 +1,8 @@
-# Vehicle dynamics references: driveline, brakes, aero (research; sources in `~/rerbr-dev/references/vehicle/sources`)
+# Vehicle dynamics references: driveline, brakes, aero (research; sources in `~/rerbr-dev/references/sources`)
 
 Reference library for `rerbr-car-physics`'s driveline, brakes and aero. Each line cites its source by
-library slug. New sources are in `vehicle/sources/` (this topic's worker); `tyre-night/sources/` slugs are
-the earlier tyre/engine library, cited where it already covers a topic. Nothing from either library is in git.
+library slug in `~/rerbr-dev/references/sources/`, the one library (the vehicle and tyre/engine libraries merged
+2026-12-16; the old `vehicle/sources` and `tyre-night/sources` paths link to it). Nothing from it is in git.
 Spec state is the core-fields table in [physical-car.md](physical-car.md) "Spec fields per subsystem":
 Driveline core has layout, ratios, final drive, efficiency, gearbox inertia, rear split, diffs by kind
 (preload, scale torque, lock power/coast, throttle/brake/speed maps), shift times; missing clutch capacity
@@ -68,7 +68,7 @@ mu(s) the friction coefficient, r_i, r_o the lining radii, z the number of frict
   constant of nature. Clutch/disc inertia: a road disc plus cover is of order 0.05-0.15 kg m2 at the
   crank (part of the core's engine inertia today); rally multi-plate units are lighter.
 
-Our car today (`crates/rerbr-car-physics/src/driveline.rs`): clutch torque =
+Our car today (`crates/rerbr-car-physics/src/driveline/`): clutch torque =
 clamp(s * capacity / 25 rad/s, +-capacity), capacity = 1.6 * peak torque * engagement, engagement =
 (1 - pedal) * shift factor, applied instantly. Two faults follow. At launch the slope saturates the
 capacity at about 240 rpm of slip, so with the pedal up the clutch demands up to 1.6x peak torque
@@ -135,19 +135,18 @@ T2 = T_in/2 + Delta/2. Torque bias ratio (TBR) = T_slow/T_fast at the limit.
 
 - Open: Delta = 0. Torque splits 50:50, speeds free. Core: kind open. No parameters.
 - Locked/spool: speeds equal; Delta is whatever traction demands. Core: kind locked (rigid impulse).
-- Salisbury clutch-pack LSD (the rally default): Delta = preload + k * |T_in_diff|, where k comes from
-  the ramp angle sigma: the wedging thrust on the clutch packs is proportional to T_in * cot(sigma), and
-  Delta = (8 * mu * n_pairs * (R^3 - r^3)/(R^2 - r^2) / (3 * r_ramp)) * T_in * cot(sigma) + preload in
-  `gadola-2018-passive-lsd` eqs. 20-21 (mu_S about 0.12, mu_D about 0.08 for wet packs). Power and coast
-  ramps differ (their Fig. 3b example: 60 deg power, 30 deg coast, i.e. freer on coast); TBR on power
-  then (1+k)/(1-k). k is ramp/lock fraction: ramp angles 30-60 deg give cot 0.58-1.73, and with typical
-  plate geometry k lands at 0.3-0.7 power (TBR about 1.9-5.7) with preloads of order 20-150 Nm at the
-  diff for rally axle units (the AC survey in `ac-physics-driveline.md` section 2 gives front/rear
-  preloads 8-150 Nm, power 0.15-0.95 on rally mods; NGP floors in the same range). Core has exactly
-  preload_torque + lock_power/lock_coast: our "torque-biasing" kind is this rule with the input torque
-  replaced by half the carrier torque; making it a true clutch-pack rule needs only that the input
-  torque be the diff's own input (centre: full shaft torque; axle: its share), which the current
-  coupling already passes. Parameters: preload, power/coast fractions. Core: yes.
+- Salisbury clutch-pack LSD. Use [Gadola, Chindamo & Lenzo 2021](https://shura.shu.ac.uk/30090/1/Lenzo-RevisitingMechanicalLimited-slip%28VoR%29.pdf#page=12)
+  eqs. 36–38 and Figs. 14–15 for the idealised preload and ramp envelope. Power and coast have separate
+  locking fractions k. Above the preload region the limiting output torque difference is k × |T_in|,
+  giving a power bias ratio (1+k)/(1−k) while sliding. A shallower ramp increases the wedging force
+  (proportional to cotangent of its angle). The core's preload P is the transferable torque between
+  outputs in N·m. The paper's preload on the difference axis is therefore 2P. The physical solver uses
+  Delta_max = max(2P, k × |T_in|). Transferring Delta/2 removes that much from the faster side and adds it to
+  the slower. At equal speed the actual transfer can be smaller. The input is the axle's own torque after
+  the centre transfer. See `physical-car-validation.md` “Mechanical differential verdict”.
+  The additive approximation in `gadola-2018-passive-lsd` is a different preload model. The setup gives
+  no separate static and sliding coefficients, so our single fraction applies to both. The AC survey in
+  `ac-physics-driveline.md` section 2 gives rally mod preloads 8–150 N·m and power fractions 0.15–0.95.
 - Torsen/helical: gear friction makes Delta proportional to T_in with a fixed ratio TDR = T_slow/T_fast
   while slipping, and zero bias at zero input torque (no preload possible)
   (`liege-2011-differentials-4wd`: constant torque ratio, unlocks beyond it; `mit-2006-torsen-fsae`:

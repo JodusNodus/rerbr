@@ -53,6 +53,16 @@ impl Steering {
             }
         }
     }
+
+    /// Reads a whole record as [`Steering::to_bytes`] writes it (tag and length first).
+    pub fn from_record(record: &[u8]) -> io::Result<Steering> {
+        match record.split_at_checked(8) {
+            Some((head, payload)) if head[..4] == FFB1 && head[4..] == (payload.len() as u32).to_le_bytes() => {
+                Steering::from_payload(payload)
+            }
+            _ => Err(io::Error::new(io::ErrorKind::InvalidData, "not an FFB1 record")),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -73,5 +83,7 @@ mod tests {
         assert_eq!(Steering::from_payload(&records[0].1).unwrap(), record);
         assert_eq!(Steering::from_payload(&0.5f32.to_le_bytes()).unwrap(), Steering { force: 0.5, surface: None });
         assert!(Steering::from_payload(&[0; 6]).is_err());
+        assert_eq!(Steering::from_record(&record.to_bytes()).unwrap(), record);
+        assert!(Steering::from_record(&record.to_bytes()[8..]).is_err());
     }
 }

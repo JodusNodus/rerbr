@@ -5,14 +5,14 @@ the car's motion). States: done, partial, out (the user's decision), user (the u
 of the original game is still wanted to compare. Checks: [verification.md](verification.md). Detail per row:
 rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG.md`, `notes/archive/`.
 
-## Current state (2026-10-19)
+## Current state
 
-- **Physics:** about 790 ported functions (`crates/rbr-physics/ports.csv`), about 235 bindings
-  (`rbr-step`'s `BINDINGS` tables, 2026-12-09; `scripts/physics-burndown.py` counts what is left of the image model). The per-call hybrid check and the vectors are retired (2026-11-16), and the bindings no run reaches are removed: the recorded
-  drives are the oracle, and the plan is plain Rust calls on typed state with the image only at the edges. The step runs NGP only (`rbr-standalone --boot` needs `--ngp-physics`).
-- **Load path:** `rbr-standalone --boot` builds the physics state from the game files, NGP's `physics.rbz` and
-  immutable tables read from the player's verified NGP 7.4.778 DLL; no executable code section or patch array is
-  mapped.
+- **Physics:** the default NGP 7.4.778 profile runs the [Rust step](../crates/rbr-physics/src/step) against recorded
+  drives. `crates/rbr-physics/ports.csv` lists the ports. `scripts/physics-burndown.py` measures remaining memory access.
+- **Physical car:** Settings > General > Physics offers NGP 7 by default and [Experimental (Physical)](physical-car.md)
+  for pack and spec cars. `rerbr --physics experimental` runs the NGP-based comparison profile for one session.
+- **Load path:** 1.02 data words are built in (`rbr_formats::exe_data`). NGP reads `physics.rbz` and tables from the
+  verified NGP 7.4.778 DLL. `rbr-standalone --boot` requires `--ngp-physics` except with `--physics physical`.
 - **Gameplay loop:** done on the recorded drives (control payload, stage states, timing, time card), plus the
   championship, service park and saves.
 - **Championship (ours):** `crates/rbr-season` builds rallies and seasons from presets on any installed stage, with a
@@ -29,7 +29,7 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
 
 | System | State | Open items |
 | --- | --- | --- |
-| G Physics step (all subsystems) | done: `rbr-physics`, `rbr-step` step (NGP only) | NGP gate matrix to every car and surface |
+| G Physics step (all subsystems) | done for NGP in `rbr_physics::step` | NGP gate matrix to every car and surface |
 | G Surfaces, grip, weather tables, tyres | done | - |
 | G Damage model, physical detach | done | - |
 | G Damage level option | done | original runs for levels 0 and 2 |
@@ -118,8 +118,44 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
    every car and surface class, with damage and collisions.
 3. Community stages and cars: the FMOD leftovers, encrypted stages.
 4. Presentation leftovers: door detach, windscreen cracks, game captures to compare.
+5. Image retirement, then the simplification pass (decision 2026-12-15; stopped after the runner's host-call
+   deletion, decision 2026-12-16 below). It was to take the `Mem` type out of the ports' signatures, the step's
+   last view being the read-only `ConstBlocks`; the bulk `Mem` signatures stay (2026-12-16 decision below).
+   - The step: S7a, S7b-1 (state words), S7b-2 (boot-constant blocks), S7b-3 (scratch as values) and S7c (the step
+     touches no mutable image: after the handover its image is the read-only `ConstBlocks`) done.
+   - The boot (plan of 2026-12-16; each slice proven by `same-boot`, every `Typed` section over a boot matrix, and
+     the gate): done (S1–S6, S5b, S8, C0–C8, T1, T2, R1, R2; batch 29 at 994e24e15: poison suite, full gate,
+     `rust-check --batch`, `same-build 99e5955e4` PASS). Image retirement is done; the simplification pass
+     stopped after the runner's host-call deletion (2026-12-16 decision below), so nothing here is next work.
+     - C1: the step's definitions decoded. C2: NGP's `car_init` mutates a definitions-only image (`Defs::build_image`),
+       takes the tyre copies as values and writes no `.data` word. C3: setups and options decoded. C4: the definition
+       walk in its own records (no `Mem`). C5: the car spec is the walk's input for every car, retail slots imported
+       from `physics.rbz` (`car_spec::retail`; proven byte-equal on 8 slots and 102 RSF packs × 3 surfaces).
+     - C6: the car's placements, damage host, grids, mesh names and seed in build blocks, decoded from the store's
+       view; `frame_boot` from that view. C8: the damage handler built from its constructor, resets or carried words
+       and level. T1/T2/R1: the stage, its objects and the physics object, keeper and app objects as build blocks.
+     - R2: no pages behind the boot. The boot store is its route's only memory (the stack, scratch, the exe's
+       `.data`, NGP's image as fixed-address blocks; `.rdata` from `exe_view`; NGP's ring and idle table build
+       blocks; `Defs::capture`/`lift_mounted` over the store's view). Adoption stays on the store-backed `Mem`;
+       `DamageHandlerOwn::built`'s scratch `Mem` stays. Left for the simplification pass: the port and host
+       traits' `Mem`. Boot addresses stay identical as ids (the boot heap is a 16-byte bump
+     allocator, so the same allocations in the same order give the same addresses) until the simplification pass;
+     raw stage and grid blocks keep the original's layout until then.
 
 ## Decisions
+
+- 2026-12-17 (user): the physical car is to replace the experimental profile for players: the choice becomes NGP or
+  physical, experimental retires (its records stay under their versions). The milestone and its order of work are in
+  [physical-car.md](physical-car.md) "Milestone: physical replaces experimental".
+  Step 5, the all-car sweep, is done (2026-12-18): [physical-car.md](physical-car.md) "All-car sweep".
+  Step 7 (2026-12-20) replaces the gated launcher switch with a choice of NGP 7 or Experimental (Physical).
+  Old experimental settings select Physical. Existing records and replays keep their own profiles.
+- 2026-12-16 (user): the simplification pass stops after the runner's host-call deletion (`simplify/runner`). The
+  first slices showed little to delete (solids +138/-133: the original's frame addresses and the stack-keyed caches
+  hold the address views in place), and the NGP port freezes as a reference at the physical car's milestone. The
+  effort goes to the physical car's bar and a clean world interface (the stage, ground and objects behind
+  `WorldQuery`, the part of `rbr-physics` that outlives the freeze). Not done: the car and core views, `SolidView`,
+  the bulk `Mem` signatures, the poison deletion (it goes with the freeze). Revises the 2026-12-15 entry below.
 
 - 2026-12-11 (user): a ReRBR physics version's major and minor decide what the player keeps: records, personal bests,
   circuit laps, times and best ghosts are kept per line (`PhysicsId::line`, `experimental@0.3.0` for every 0.3
@@ -155,6 +191,15 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
   reads the spec directly (no temporary pack) and normal pack loading goes pack -> spec -> init files, proven
   bit-equal on all 42 RSF packs × 3 surfaces with the gate passing on the spec path ([car-model.md](car-model.md),
   step 3). The spec -> pack writer stays for the launcher and other tools.
+
+- 2026-12-15 (user): after the imageless boot (slices S1–S8: car inputs, globals, definitions captured at their
+  writers, stage blocks, the construct pass on typed state, setups and registry as parsed values, exe and NGP data as
+  a read-only view, the frame record from typed homes), a simplification pass: the typed state stops being keyed by
+  address. The routing views (`CarView`, `SolidView`, `DriveView` and the `Raw` word interface) go where nothing
+  needs an address; address-keyed homes (`word(at)` with exclusion lists, such as the damage handler's) become named
+  fields per subsystem, and the ports take those structs. Addresses stay only as ids where the original compares
+  them (entities, cells, events). Not started mid-migration: the image and the poison gate are the safety net until
+  then. The gate proves each step bit-exact; the diff should be mostly deletions.
 
 - 2026-12-10 (user): when the car's startup is built without the memory image (the image-retirement order, car
   first), it takes the car spec as its input, replacing step 3's loader-tree seam (`rbr_ngp_car::init_nodes`)

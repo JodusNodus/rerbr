@@ -5,7 +5,7 @@ use crate::store::Raw;
 
 /// The virtual target of `obj`'s `slot`: the vtable's word at `4 * slot`.
 pub fn virtual_target<R: Raw + ?Sized>(mem: &R, obj: u32, slot: u32) -> u32 {
-    mem.u32(mem.u32(obj) + 4 * slot)
+    crate::exe_view::slot(mem.u32(obj), 4 * slot)
 }
 
 /// The vtable slot of an entity's identity getter (it returns `this`).

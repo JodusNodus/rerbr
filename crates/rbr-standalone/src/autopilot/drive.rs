@@ -35,6 +35,7 @@ impl<'a> Pilot<'a> {
                 .with_limit(live.physical().map_or_else(|| rev_limit(live), |p| p.rev_limit_rpm()))
                 .with_obstacles(&stage.obstacles);
             let driver = if live.physical().is_some() { driver.with_physical_car() } else { driver };
+            let driver = driver.with_hairpins();
             let driver = match stage.period() {
                 Some(period) => driver.with_period(period),
                 None => driver,
@@ -259,6 +260,9 @@ pub fn drive(
         let line = race::Line::build(line, line_values, &r.ground, driver.props(), r.limits, top, &measure.zones);
         eprintln!("autopilot: {} (--race)", line.summary(r.limits));
         driver = driver.with_race(line);
+    }
+    if measure.plain() {
+        driver = driver.with_hairpins();
     }
     driver = driver.with_declutch(measure.brake_declutch).with_brake_throttle(measure.brake_throttle.unwrap_or(0.0));
     if let Some(k) = measure.brake_slip {
@@ -511,6 +515,22 @@ pub fn drive(
             eprintln!("autopilot: step {step}: tyre image written to {}", path.display());
         }
     }
+    // NGP's tyres at the end of the run (the HUD's record: the skin's mean and the tread's temperature, the mean wear):
+    // a cross-check for the physical car's, never a source.
+    for (name, t) in ["front left", "front right", "rear left", "rear right"]
+        .iter()
+        .zip(rbr_physics::step::read::tyre_temperatures(live.runner()))
+    {
+        if t.tread > 0.0 {
+            eprintln!(
+                "autopilot: NGP's {name} tyre: tread {:.1} C, skin {:.1} C, grip {:.3}, worn {:.2} % of the tread",
+                t.tread - 273.15,
+                t.surface - 273.15,
+                t.grip,
+                100.0 * t.wear
+            );
+        }
+    }
     if measure.race.is_some() {
         let [lock, track] = driver.guarded;
         eprintln!(
@@ -521,7 +541,7 @@ pub fn drive(
     if let Some(log) = steer_log {
         log.finish()?;
     }
-    drove.out = Some(crate::rally::stage_out(live.runner(), live.game().end_now(), live.game().race_clock().jumped));
+    drove.out = Some(live.stage_out(live.game().end_now(), live.game().race_clock().jumped));
     Ok(drove)
 }
 

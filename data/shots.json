@@ -1,7 +1,7 @@
 [
  {
   "name": "day-gabiria-m3-flyby",
-  "stage": 450,
+  "stage": 1162913,
   "car": "BMW M3 E30 GrpA",
   "view": "flyby",
   "clock": "11:00",
@@ -52,9 +52,12 @@
   "car": "Toyota GR Yaris Rally2",
   "view": "chase",
   "clock": "07:00",
+  "settings": {
+   "car_skins": "pack-toyotagryarisrally2:Zenor-Louna-Eesti-2026"
+  },
   "args": [
    "--fog",
-   "heavy"
+   "light"
   ],
   "at": 4915
  },
@@ -95,7 +98,7 @@
   "clock": "07:00",
   "args": [
    "--fog",
-   "heavy"
+   "light"
   ],
   "at": 5387
  },
@@ -136,7 +139,7 @@
  },
  {
   "name": "golden-gabiria-escort-chase",
-  "stage": 450,
+  "stage": 1162913,
   "car": "Ford Escort Mk II RS Grp4",
   "view": "chase",
   "clock": "19:00",
@@ -160,7 +163,7 @@
  },
  {
   "name": "night-gabiria-fiesta-chase",
-  "stage": 450,
+  "stage": 1162913,
   "car": "Ford Fiesta Rally2",
   "view": "chase",
   "clock": "22:15",
@@ -395,9 +398,9 @@
   "stage": 1996319,
   "car": "Toyota Celica 2000GT-FOUR RC (ST185) Group A",
   "view": "chase",
-  "sun": "best",
+  "clock": "07:30",
   "settings": {
-   "clouds": "partly"
+   "clouds": "clear"
   },
   "args": [
    "--camera",
@@ -409,7 +412,7 @@
    "--precipitation",
    "none"
   ],
-  "at": 105700
+  "at": 107420
  },
  {
   "name": "golden-dr-ouninpohja-quattro-flyby",

@@ -313,6 +313,14 @@ Mechanics in `impact.rs` (the step's strongest emit, ranged set, scream).
   replay's contacts are a low front corner for 50 ms at 30 m/s (the nose on a compression) and two longer ones;
   ranged impacts made 261 to 23 (not in code). A loop of metal dragged over concrete (embedded, CC BY) carried the
   contact in between; removed 2026-12-13 (labelled bad, 1.02 has none), so a scrape is silent between its impacts.
+- Scream (ours, 2026-12-17): one grunt per hit, as the ranged impact is one per contact: it plays on a new contact or
+  an emit 1.5 times harder than the last ranged one, and not within 1 s of the last (`SCREAM_GAP_STEPS`; a grunt is
+  0.36 s). 1.02 plays one for each emit over 8000, which in retail are rare; ours is the same unless two come inside a
+  contact or a second. The physical car's emits were 100-1000x NGP's scale (`notes/physical-car.md`, sound words), so
+  every step of a crash screamed, up to 15 grunts stacked in one crash (crash sweep, RSF 504, Fiesta Rally2).
+  The sound's steps are 7 ms periods in the live loop whatever the physics step (`GAP_STEPS`, `HOLD_STEPS` count
+  those, not 1/720 s ones). Evidence: `crash_sound` in `crash_runs.rs` (ignored; `CRASH_STAGE`, `CRASH_HIT`,
+  `CRASH_CSV`) and `examples/crash.rs` (the emits through `Impacts` and the mixer to a WAV).
 - Body slide (ours, 2026-11-12, on trial; user: a flipped car scraping along is not believable): with no wheel on
   the ground (`Tyres::slide`) the contact holds 30 steps, and on loose ground (the wheels' last surface not
   tarmac-first) the gravel skid loop plays under it (`Loop::Slide`, level 2 by the speed, pitch 0.7-1.0; `impact.rs`
@@ -744,8 +752,8 @@ headers, i6/v8 even-fire derivations) replace the rejected synthesis, laid out a
 bus adds the 1 kHz cabin low-pass. Five banks (i4, boxer4, i5, i6, v8; 1000-9000 rpm every 500, 2.0 s seamless,
 44.1 kHz mono, each loop -16 dBFS RMS, OGG q4, 1.82 MB), picked by cylinders plus a Subaru boxer flag from
 `rbr_engine::class` (3-cyl to the i4, 10/12 to the v8). The level comes from `fmod`'s trims like any bank. The bank
-has no turbo event, so the retail turbo loop and blow-off valve keep playing: the one turbo source. Every pack or
-RSF car without a bank plays it, install or not: approved by ear (user, 2026-12-02), it replaced slot 5's retail
+has no turbo event, so the retail turbo loop and blow-off valve keep playing: the one turbo source. Every pack, spec or
+RSF car without a bank plays it, install or not (a spec car's params come from its core: `EngineParams::for_spec`, `engine.idle_rpm`, `rev_limit_rpm`, `turbo`, and the name, group and year for `classify`): approved by ear (user, 2026-12-02), it replaced slot 5's retail
 sound for them, and the launcher switch went. `--default-bank` forces it on a bank car and `rbr-sound --no-fmod` plays
 slot 5's retail sound, both for A/B renders; bank cars render byte-identical. Retail cars keep their own sounds
 (content of the install).

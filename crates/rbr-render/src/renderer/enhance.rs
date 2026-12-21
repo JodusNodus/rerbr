@@ -36,10 +36,42 @@ pub struct Enhance {
     pub reflections: Reflections,
     /// How much detail the additions draw at (`viewer --detail`, not in [`Enhance::NAMES`]).
     pub detail: Detail,
+    /// The cockpit interior's light (`viewer --cockpit-lighting`, not in [`Enhance::NAMES`]).
+    pub cockpit_lighting: CockpitLighting,
     /// What `viewer --debug-view` draws on the cabin's interior-set faces in the in-car view
     /// (`cabin.wgsl` `cabin_debug`): one term of the cabin's light instead of the shaded colour, passed through
     /// the post pass unexposed and untonemapped. Presentation only; off by default, not in [`Enhance::NAMES`].
     pub debug_view: DebugView,
+    /// The tone curve on each channel alone, the colours' hue skewed in the shoulder (`viewer --tone channel`; the
+    /// default holds the hue there, `TONE_HUE` in `post.wgsl`). A comparison, not in [`Enhance::NAMES`].
+    pub channel_tone: bool,
+}
+
+/// The cockpit interior's light: [`CockpitLighting::High`], the car's shadow on it soft, or [`CockpitLighting::Low`],
+/// that shadow in one tap (`CABIN_LOW` in `cabin.wgsl`): its sun patches' edges harder, for weak GPUs.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum CockpitLighting {
+    Low,
+    #[default]
+    High,
+}
+
+impl CockpitLighting {
+    /// The choices offered, in the launcher's order.
+    pub const ALL: [CockpitLighting; 2] = [CockpitLighting::Low, CockpitLighting::High];
+
+    /// `low` or `high`.
+    pub fn parse(text: &str) -> Option<CockpitLighting> {
+        CockpitLighting::ALL.into_iter().find(|c| c.name() == text)
+    }
+
+    /// Its [`CockpitLighting::parse`] name.
+    pub fn name(self) -> &'static str {
+        match self {
+            CockpitLighting::Low => "low",
+            CockpitLighting::High => "high",
+        }
+    }
 }
 
 /// How much detail the additions draw at: [`Detail::High`], the frame as tuned, [`Detail::Ultra`], finer and

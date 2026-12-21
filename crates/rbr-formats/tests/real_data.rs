@@ -1954,6 +1954,12 @@ fn all_retail_scripts_parse() {
             let chunk = parsed.unwrap_or_else(|e| panic!("{name}: {e}"));
             if file.starts_with("load_") {
                 assert!(defines(&chunk, "Load"), "{name}: no Load");
+                // The physics host reads the collision box flag statically (`Chunk::returns`): no retail script
+                // computes it.
+                assert!(
+                    !defines(&chunk, "CreateCollisionMesh") || chunk.returns("CreateCollisionMesh").is_some(),
+                    "{name}: CreateCollisionMesh is not a literal"
+                );
             }
             if file.starts_with("run_") {
                 assert!(defines(&chunk, "Update") && defines(&chunk, "Trigger"), "{name}: no Update/Trigger");

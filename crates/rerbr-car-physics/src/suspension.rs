@@ -1,15 +1,16 @@
 //! Corners: one spring-damper element per wheel on the corner's kinematics ([`crate::kinematics`]). The element's
 //! compression `q` (m, from the init pose) is the corner's coordinate: the wheel centre, its spin axis and
-//! `J = d(centre)/dq` are the table's at `q` and the rack. The wheel is massless: `q` is where the ground holds the
-//! tyre at its loaded radius, and the element's force reaches the ground by virtual work through the wheel's path,
-//! `F . J = F_element` for the contact force `F` (so the normal load is what is left of the element force after the
-//! tyre's in-plane forces' share, over `n . J`). The force elements are the core's strut terms: lengths along the strut
-//! from its foot (the spring's free length, the helper spring's span, the stops' lengths), rates and damping per metre
-//! of element travel. The travel limits are the clamp on the strut length (0.05 m past the bump stop's length, 0.02 m
-//! past full extension).
+//! `J = d(centre)/dq` are the table's at `q` and the rack. `q` is the state of a hub of the corner's unsprung mass
+//! (`car.rs` steps it against the tyre's vertical force on the ground's plane); the element's force reaches the
+//! body by virtual work through the wheel's path, `F . J = F_element` for the contact force `F` (so the body's
+//! normal load is what is left of the element force after the tyre's in-plane forces' share, over `n . J`). The
+//! force elements are the core's strut terms: lengths along the strut from its foot (the spring's free length, the
+//! helper spring's span, the stops' lengths), rates and damping per metre of element travel. The travel limits are
+//! the clamp on the strut length (0.05 m past the bump stop's length, 0.02 m past full extension), the droop end
+//! behind a stiff strap from the stop's length.
 
 use crate::kinematics::{Kinematics, Pose};
-use glam::{Mat3, Vec3};
+use glam::{DVec3, Mat3, Vec3};
 use rerbr_car_contract::{GroundHit, WorldQuery};
 
 /// The travel clamp margins beyond the stops, m of strut length.
@@ -21,6 +22,20 @@ const TRAVEL_HIGH_MARGIN: f32 = 0.02;
 /// wheel's ray met a vertical face, n . J 0.021, a 6.2 MN load and a 26 m/s kick in one 7 ms step). The wheel hangs
 /// instead; the body's contacts meet the face.
 const MIN_GROUND_COS: f32 = 0.5;
+/// The droop strap's rate along the element, N/m: stiff against the hub's mass (about 24 Hz on 45 kg, resolved by the
+/// hub's substeps) and soft against a body's shocks (20 kN at the 20 mm margin). Guess.
+const STRAP_RATE: f32 = 1.0e6;
+
+/// A damper's force magnitude at speed `v` >= 0, N: the `slow` rate (N s/m) up to the `knee` speed, then the `fast`
+/// rate as the slope past it, continuing from the knee's force `slow * knee` (continuous and monotone). The curve
+/// NGP's `spring_damper::step` (`breakpoint + damping * v`) and AC's `Damper::getForce` both state, per direction.
+fn two_slope(slow: f32, fast: f32, knee: f32, v: f32) -> f32 {
+    if v > knee {
+        slow * knee + fast * (v - knee)
+    } else {
+        slow * v
+    }
+}
 
 /// One corner's built parameters (from the core, tarmac layered values; everything along the strut
 /// unless said).
@@ -34,8 +49,14 @@ pub struct Corner {
     pub spring_rate: f32,
     pub bump_damping: f32,
     pub rebound_damping: f32,
+    /// The slope of the bump force over the speed past the knee, N s/m (the slow rate where the core states none).
     pub fast_bump_damping: f32,
+    /// The bump knee speed, m/s; infinite for no knee.
     pub fast_bump_threshold: f32,
+    /// The rebound's slope past its knee, N s/m (the slow rate where the core states none: the fallback).
+    pub fast_rebound_damping: f32,
+    /// The rebound knee speed, m/s; infinite for no knee.
+    pub fast_rebound_threshold: f32,
     /// The main spring's free strut length relative to the rest length (where its force is zero), m: the
     /// core's length less the rest length below, computed at build so the corner works in the small
     /// difference, not in two long lengths.
@@ -65,6 +86,8 @@ pub struct Corner {
     pub radius: f32,
     /// The brake's most torque at this wheel, N·m.
     pub brake_max_torque: f32,
+    /// The brake disc's heat (`crate::brakes`).
+    pub disc: crate::brakes::Disc,
     /// Wheel spin inertia (tyre, rim, disc), kg m².
     pub wheel_inertia: f32,
 }
@@ -98,6 +121,13 @@ impl Corner {
         }
     }
 
+    /// Whether the helper spring is in series with the main spring at element travel `q` (positive compression): the
+    /// main spring's force is still under the helper's span force, as [`Corner::static_force`] reads it.
+    pub fn helper_engaged(&self, q: f32) -> bool {
+        let main = self.spring_rate * (self.spring_zero_rel_rest + q);
+        self.helper_span * self.helper_rate > main && self.spring_rate + self.helper_rate > 0.0
+    }
+
     /// Whether the bump rubber is engaged at element travel `q` (positive compression).
     pub fn on_bump_stop(&self, q: f32) -> bool {
         -q < self.bump_stop_rel_rest
@@ -115,16 +145,12 @@ impl Corner {
     }
 
     /// The damping force along the element at compression `q` and its rate `rate` (m/s, positive compressing), N:
-    /// by direction (the fast bump stage above its threshold), plus the bump rubber's while it is engaged.
+    /// each direction's two-slope curve ([`two_slope`]), plus the bump rubber's while it is engaged.
     pub fn damping_force(&self, q: f32, rate: f32) -> f32 {
-        let damping = if rate > 0.0 {
-            if rate > self.fast_bump_threshold && self.fast_bump_damping > 0.0 {
-                self.fast_bump_damping
-            } else {
-                self.bump_damping
-            }
+        let damper = if rate > 0.0 {
+            two_slope(self.bump_damping, self.fast_bump_damping, self.fast_bump_threshold, rate)
         } else {
-            self.rebound_damping
+            -two_slope(self.rebound_damping, self.fast_rebound_damping, self.fast_rebound_threshold, -rate)
         };
         let stop_damping = if self.on_bump_stop(q) {
             if rate >= 0.0 {
@@ -135,7 +161,25 @@ impl Corner {
         } else {
             0.0
         };
-        (damping + stop_damping) * rate
+        damper + stop_damping * rate
+    }
+
+    /// The droop stop's strap along the element at compression `q` and rate `rate`, N (zero or negative: it resists
+    /// extension past the stop's length): a stiff spring-damper ([`STRAP_RATE`], half critical against the hub's
+    /// mass), where the hub would otherwise reach the end of its travel with no force.
+    pub fn strap_force(&self, q: f32, rate: f32) -> f32 {
+        let past = -self.droop_stop_rel_rest - q;
+        if past <= 0.0 {
+            return 0.0;
+        }
+        let damping = (STRAP_RATE * self.unsprung_mass).sqrt();
+        -(STRAP_RATE * past + if rate < 0.0 { -damping * rate } else { 0.0 })
+    }
+
+    /// The element's whole force (spring, bump rubber, damping, droop strap) at `q` and `rate`, N, positive resisting
+    /// compression: what the hub feels from the body along its travel, and the body from the hub.
+    pub fn element_force(&self, q: f32, rate: f32) -> f32 {
+        self.static_force(q) + self.damping_force(q, rate) + self.strap_force(q, rate)
     }
 }
 
@@ -186,104 +230,181 @@ impl Probe {
     /// in the step (a lagged force turns a step-to-step load wobble into a growing one). The denominator is kept
     /// to at least half of `n . J`, where the in-plane force would carry most of the element's.
     pub fn normal_load(&self, element: f32, traction: Vec3) -> f32 {
-        if !self.on_ground {
-            return 0.0;
-        }
         let nj = self.normal.dot(self.j_world);
         if nj <= 1e-3 {
             return 0.0;
         }
-        let den = (nj + traction.dot(self.j_contact)).max(0.5 * nj);
-        (element / den).max(0.0)
+        element / self.path_ratio(traction)
+    }
+
+    /// The contact force's work per metre of travel per newton of normal load, `(n + t) . J_c` (kept to at least half of
+    /// `n . J`): the element force over it is the normal load of the linkage, and the load times it the element force
+    /// the hub's tyre force asks of the travel.
+    pub fn path_ratio(&self, traction: Vec3) -> f32 {
+        path_ratio(self.normal, self.j_world, self.j_contact, traction)
     }
 }
 
-/// Probe one corner against the world. `r` is the body's rotation (ISO car frame to world), `pos_cg` the centre of
-/// gravity in world, `cg_iso` the centre of gravity in the ISO car frame, `rack` the rightward rack travel and
-/// `loaded_radius` the tyre's loaded radius from its last step (the unloaded radius at placement).
+/// The knuckle turns the patch about the hub as the suspension moves. The hub substeps
+/// project tyre force through the same path that the tyre uses for contact velocity.
+pub(crate) fn contact_path(pose: &Pose, rotation: Mat3, j: Vec3, normal: Vec3, loaded_radius: f32) -> Vec3 {
+    let turn = (rotation * pose.spin_axis).cross(rotation * pose.spin_rate);
+    j + turn.cross(-normal * loaded_radius)
+}
+
+/// See [`Probe::path_ratio`]. The projection limit applies to both directions of the load calculation.
+pub(crate) fn path_ratio(normal: Vec3, j: Vec3, j_contact: Vec3, traction: Vec3) -> f32 {
+    let nj = normal.dot(j);
+    (nj + traction.dot(j_contact)).max(0.5 * nj)
+}
+
+/// Cast corner's ray for the ground under it, from a little above the most compressed centre down the body's vertical,
+/// past the droop centre plus one loaded radius. A face steeper than [`MIN_GROUND_COS`] is no ground.
 #[allow(clippy::too_many_arguments)]
-pub fn probe(
+pub fn cast(
+    corner: &Corner,
+    r: &Mat3,
+    pos_cg: impl Into<DVec3>,
+    cg_iso: Vec3,
+    rack: f32,
+    world: &dyn WorldQuery,
+    loaded_radius: f32,
+) -> Option<GroundHit> {
+    let pos_cg = pos_cg.into();
+    let arm = |p: Vec3| *r * (p - cg_iso);
+    let up_world = *r * Vec3::Z;
+    let (q_min, q_max) = (corner.travel_min(), corner.travel_max());
+    let (high, low) = (arm(corner.kin.at(q_max, rack).centre), arm(corner.kin.at(q_min, rack).centre));
+    let origin = high + up_world * 0.10;
+    let len = 0.10 + (high - low).dot(up_world).max(0.0) + loaded_radius + 0.05;
+    let down = (-up_world).to_array();
+    let ray = |from: Vec3| {
+        world
+            .ground((pos_cg + from.as_dvec3()).as_vec3().to_array(), down, len)
+            .filter(|h| Vec3::from_array(h.normal).normalize().dot(up_world) >= MIN_GROUND_COS)
+    };
+    ray(origin).or_else(|| {
+        // The centre ray found no face: a crack between two faces or two meshes, narrower than the tyre, is not a gap
+        // under it. NGP's probe casts three rays, the hub's and the carcass's two edges
+        // (the hub moved along the axle by half the carcass width), and with no centre hit takes the edges' contact:
+        // the mean of the two where both hit, the one where one does (`wheel::layout::probe::ground_probe`).
+        let axle = *r * corner.kin.at(q_max, rack).spin_axis;
+        let reach = axle * (0.5 * corner.width);
+        let (minus, plus) = (ray(origin - reach), ray(origin + reach));
+        let mean = |a: GroundHit, b: GroundHit| {
+            let mid = |k: usize| 0.5 * (a.point[k] + b.point[k]);
+            let n = Vec3::from_array(a.normal) + Vec3::from_array(b.normal);
+            let n = if n.length() > 1e-3 { n.normalize() } else { Vec3::from_array(a.normal) };
+            GroundHit { point: [mid(0), mid(1), mid(2)], normal: n.to_array(), ..a }
+        };
+        match (minus, plus) {
+            (Some(a), Some(b)) => Some(mean(a, b)),
+            (a, b) => a.or(b),
+        }
+    })
+}
+
+/// The corner at element travel `travel` (rate `rate`) against `ground`: the table's read, the paths and the element's
+/// force. `on_ground` says the tyre touches; the contact point is `loaded_radius` under the centre along the ground's
+/// normal (the body's up where there is no ground).
+#[allow(clippy::too_many_arguments)]
+pub fn assemble(
     corner: &Corner,
     r: &Mat3,
     pos_cg: Vec3,
     cg_iso: Vec3,
-    prev_travel: f32,
     rack: f32,
-    dt: f32,
-    world: &dyn WorldQuery,
+    travel: f32,
+    rate: f32,
+    ground: Option<GroundHit>,
+    on_ground: bool,
     loaded_radius: f32,
 ) -> Probe {
-    let world_of = |p: Vec3| pos_cg + *r * (p - cg_iso);
-    let up_world = *r * Vec3::Z;
-    let (q_min, q_max) = (corner.travel_min(), corner.travel_max());
-    let (high, low) = (world_of(corner.kin.at(q_max, rack).centre), world_of(corner.kin.at(q_min, rack).centre));
-    // Cast from a little above the most compressed centre, down the body's vertical, past the droop centre plus one
-    // loaded radius.
-    let origin = high + up_world * 0.10;
-    let len = 0.10 + (high - low).dot(up_world).max(0.0) + loaded_radius + 0.05;
-    let hit = world.ground(origin.to_array(), (-up_world).to_array(), len);
-    let at = |q: f32| {
-        let pose = corner.kin.at(q, rack);
-        (pose, world_of(pose.centre), *r * pose.j)
+    let normal = match &ground {
+        Some(h) if on_ground => Vec3::from_array(h.normal).normalize(),
+        _ => *r * Vec3::Z,
     };
-    let ground = hit.filter(|h| Vec3::from_array(h.normal).normalize().dot(up_world) >= MIN_GROUND_COS);
-    let (travel, on_ground, normal) = match &ground {
-        Some(h) => {
-            let n = Vec3::from_array(h.normal).normalize();
-            let point = Vec3::from_array(h.point);
-            // The centre stands one loaded radius out of the ground plane along its normal: g(q) = 0, rising with q.
-            let g = |q: f32| {
-                let (_, c, j) = at(q);
-                (n.dot(c - point) - loaded_radius, n.dot(j))
-            };
-            if g(q_min).0 > 0.0 {
-                // The ground is beyond droop: the wheel hangs at the droop limit, carrying nothing.
-                (q_min, false, n)
-            } else if g(q_max).0 < 0.0 {
-                (q_max, true, n)
-            } else {
-                let mut q = prev_travel.clamp(q_min, q_max);
-                for _ in 0..6 {
-                    let (v, d) = g(q);
-                    if d <= 1e-3 {
-                        break;
-                    }
-                    let next = (q - v / d).clamp(q_min, q_max);
-                    let done = (next - q).abs() < 1e-7;
-                    q = next;
-                    if done {
-                        break;
-                    }
-                }
-                (q, true, n)
-            }
-        }
-        None => (q_min, false, up_world),
-    };
-    let (pose, centre_world, j_world) = at(travel);
-    let turn = (*r * pose.spin_axis).cross(*r * pose.spin_rate);
-    let j_contact = j_world + turn.cross(-normal * loaded_radius);
-    let rate = if dt > 0.0 { ((travel - prev_travel) / dt).clamp(-8.0, 8.0) } else { 0.0 };
+    let pose = corner.kin.at(travel, rack);
+    let centre_world = pos_cg + *r * (pose.centre - cg_iso);
+    let j_world = *r * pose.j;
+    let j_contact = contact_path(&pose, *r, j_world, normal, loaded_radius);
     let element_spring = corner.static_force(travel);
-    let element_force = element_spring + corner.damping_force(travel, rate);
     Probe {
         travel,
         rate,
-        element_force: if on_ground { element_force } else { 0.0 },
-        element_spring: if on_ground { element_spring } else { 0.0 },
+        element_force: element_spring + corner.damping_force(travel, rate) + corner.strap_force(travel, rate),
+        element_spring,
         on_ground,
         pose,
         centre_world,
         j_world,
         j_contact,
         normal,
-        hit: ground,
+        hit: if on_ground { ground } else { None },
     }
+}
+
+/// The travel where the ground holds the centre one `loaded_radius` out of its plane, geometrically (no dynamics):
+/// the placement of a hub that has no state yet. `prev_travel` starts the search.
+#[allow(clippy::too_many_arguments)]
+pub fn solve_travel(
+    corner: &Corner,
+    r: &Mat3,
+    pos_cg: Vec3,
+    cg_iso: Vec3,
+    prev_travel: f32,
+    rack: f32,
+    ground: Option<GroundHit>,
+    loaded_radius: f32,
+) -> Option<f32> {
+    let h = ground?;
+    let (q_min, q_max) = (corner.travel_min(), corner.travel_max());
+    let n = Vec3::from_array(h.normal).normalize();
+    let point = Vec3::from_array(h.point);
+    let g = |q: f32| {
+        let pose = corner.kin.at(q, rack);
+        let c = pos_cg + *r * (pose.centre - cg_iso);
+        (n.dot(c - point) - loaded_radius, n.dot(*r * pose.j))
+    };
+    if g(q_min).0 > 0.0 {
+        return None;
+    }
+    if g(q_max).0 < 0.0 {
+        return Some(q_max);
+    }
+    let mut q = prev_travel.clamp(q_min, q_max);
+    for _ in 0..6 {
+        let (v, d) = g(q);
+        if d <= 1e-3 {
+            break;
+        }
+        let next = (q - v / d).clamp(q_min, q_max);
+        let done = (next - q).abs() < 1e-7;
+        q = next;
+        if done {
+            break;
+        }
+    }
+    Some(q)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::anti_roll_bar_forces;
+    use super::{anti_roll_bar_forces, two_slope};
+
+    #[test]
+    fn the_damper_curve_is_continuous_at_the_knee_and_monotone() {
+        let (slow, fast, knee) = (3000.0, 1200.0, 0.1);
+        assert_eq!(two_slope(slow, fast, knee, 0.05), 150.0);
+        let below = two_slope(slow, fast, knee, knee);
+        let above = two_slope(slow, fast, knee, knee + 1e-6);
+        assert!((above - below).abs() < 1e-2, "{below} {above}");
+        assert!((two_slope(slow, fast, knee, 0.3) - (300.0 + 240.0)).abs() < 1e-3);
+        let samples: Vec<f32> = (0..400).map(|i| two_slope(slow, fast, knee, i as f32 * 0.005)).collect();
+        assert!(samples.windows(2).all(|w| w[1] >= w[0]));
+        // No knee: the slow rate throughout.
+        assert_eq!(two_slope(slow, fast, f32::INFINITY, 5.0), 15000.0);
+    }
 
     #[test]
     fn the_anti_roll_bar_is_silent_at_equal_travel() {

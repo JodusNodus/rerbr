@@ -188,6 +188,8 @@ pub(super) struct Glow {
     /// Its alpha counts (not DXT1).
     pub(super) alpha: bool,
     pub(super) kind: GlowKind,
+    /// The colour it shines in, where its car states one (`stage::Stage::backlight`); `None`: its own.
+    pub(super) tint: Option<[f32; 3]>,
 }
 
 /// What lights an emissive mask (`backlit` in `shader.wgsl`, `mode.glow.z`): always on, at its own luminance.
@@ -214,6 +216,8 @@ pub(super) struct Views {
     pub(super) banks: BTreeMap<TextureRef, f32>,
     /// The road textures' relief strengths and deep loose layers' shares ([`crate::puddles::relief_grains`]).
     pub(super) grains: BTreeMap<TextureRef, [f32; 2]>,
+    /// The cut-out textures' alpha for the sun's cascades ([`crate::sun_cut`]).
+    pub(super) cuts: BTreeMap<TextureRef, wgpu::TextureView>,
 }
 
 impl Views {
@@ -269,7 +273,10 @@ pub(super) fn bind_group(
             glow.map_or(0.0, |g| f32::from(g.kind as u8)),
             key.shade.map_or(0.0, |s| f32::from(s.glow_kind)),
         ],
-        lamp: key.shade.and_then(|s| s.glow).unwrap_or_default(),
+        // A face that is no lit lamp's has its mask's colour there, `w` 0 (`backlit`).
+        lamp: (key.shade.and_then(|s| s.glow))
+            .or(glow.and_then(|g| g.tint).map(|[r, g, b]| [r, g, b, 0.0]))
+            .unwrap_or_default(),
         car: key.shade.map_or([0.0; 4], |s| [f32::from(s.grime) / 10.0, f32::from(s.role as u8), 0.0, 0.0]),
         detail: match key.textures[0] {
             Source::Texture(texture) if key.ground => views.detail.get(&texture).copied().unwrap_or_default(),
@@ -296,7 +303,7 @@ pub(super) fn bind_group(
         ],
         highlight: key.highlight.map_or([0.0; 4], |h| [h.colour[0], h.colour[1], h.colour[2], h.power]),
         tint: [f32::from_bits(key.light[0]), f32::from_bits(key.light[1]), f32::from(u8::from(key.grass)), 0.0],
-        sheen: [key.sheen.map_or(0.0, |s| s.roughness), 0.0, 0.0, 0.0],
+        sheen: key.sheen.map_or([0.0; 4], |s| [s.roughness, s.strength, 0.0, 0.0]),
         finish: crate::car::finish::finish_uniform(key.shade.as_ref().and_then(|s| s.finish.as_ref())),
         layer: key.layers.map_or([0.0; 4], |(l, _)| {
             [
@@ -344,6 +351,11 @@ pub(super) fn bind_group(
             view(layer_views[4]),
             view(layer_views[5]),
             view(layer_views[0]),
+            // Its own texture where it has no mask (`fs_sun` tells by the size).
+            view(match key.textures[0] {
+                Source::Texture(texture) => views.cuts.get(&texture).unwrap_or(views.get(key.textures[0])),
+                source => views.get(source),
+            }),
         ],
     )
 }

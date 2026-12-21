@@ -19,6 +19,18 @@ pub(super) fn model_to_body() -> Mat4 {
     Mat4::from_cols(Vec4::X, Vec4::new(0.0, 0.0, 1.0, 0.0), Vec4::new(0.0, 1.0, 0.0, 0.0), Vec4::W)
 }
 
+/// Like `model_to_body`, with the hub's steering and camber. The axle points out on each side,
+/// while model +X always points left. Keep the rolling direction horizontal in the body frame.
+pub(super) fn wheel_to_body(k: usize, axle: Vec3) -> Mat4 {
+    let left = if k.is_multiple_of(2) { axle } else { -axle };
+    let Some(back) = Vec3::Z.cross(left).try_normalize() else {
+        return model_to_body();
+    };
+    let left = left.normalize();
+    let up = left.cross(back);
+    Mat4::from_cols(left.extend(0.0), up.extend(0.0), back.extend(0.0), Vec4::W)
+}
+
 /// The physics body's frame to stage space at `car`'s pose.
 pub fn car_to_stage(car: &CarPose) -> Mat4 {
     physics_to_stage() * physics_pose(car)
@@ -43,7 +55,7 @@ pub(super) fn tyre_nodes(data: &Data, car: &str) -> Result<[Vec3; WHEELS], Strin
     let path = model_path(data, car)?;
     let model = sgc::parse(&fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?)
         .map_err(|e| format!("{}: {e:?}", path.display()))?;
-    crate::car::wheel_places(&model, &sgc::chained_worlds(&model))
+    crate::car::wheel_places(&model, &sgc::chained_worlds(&model), sgc::DRAWN_TYRE_CLASS)
         .map(|places| places.rest)
         .ok_or_else(|| format!("{}: not four tarmac tyre nodes", path.display()))
 }

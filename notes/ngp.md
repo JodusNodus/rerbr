@@ -27,6 +27,9 @@ $RBR_RECORDINGS/rsf/drive2 --attempt 5 --sections physics` (84084/84084). The 1.
 - `original/ngp/7.4.778/`: the package (`NGP.dll` sha256 `95b6dbf5...edaaa4`, `physics.rbz` `831cf121...0c4b27`).
   Its `physics.rbz` differs from retail only in `physics.lsp` (stock cars); NGP's own cars are in
   `ngp-data/physics.rbz`. NGP refuses non-NGP cars (reverse and first gear only).
+- Reverse is a negative gear row (`GearList01Gear -32`, GBX1 ratio -3.2): the NGP fill writes it negative from the core's
+  magnitude (`fill::write_gear_rows`). Spec cars filled before that (installed `car.json` namespaces: the Golf, AC cars)
+  hold a positive row and drive forward in reverse under NGP until filled again (`live::tests::reverse`).
 - `original/ngp/cars-rsf/`: the 42 community NGP cars, one slot folder each (`common.lsp`, surface and `r_*` files,
   `setups/`); RSF installs one into a slot of `physics.rbz`, the model stays the slot's.
 - `original/ngp/analysis/patches-runtime.tsv`: NGP's edits, diffed from a running game (`scripts/ngp-dump.py`,
@@ -136,7 +139,7 @@ at PC=24). At 53 bits an x87 chain rounds once at its store and st0 returns stay
 `0x1004b5a0` (`car_body::atmosphere`), every engine step, from h = car z (`+0x148`), f32 with `pow` in double: T =
 293.15 - 0.0065 h (`10171adc`), p = 101300 (1 - 0.0065 h / 288.15)^5.255 (`10171ad8`), rho = p / (287 T)
 (`10171ae0`), `101767c8..d0` = 1/p, 1.15 p, 0.9871668 p. Weather does not enter. Read by the engine and heat
-models. Drag factor `1017147c` = 0.5 rho / 1.20407. Checked on Tanner (z 684.1458: p 93349.91, T 288.7030). The six words and the drag factor live in `NgpAir` on `Typed`, lifted once after `ngp_init` and retired from the image; `apply_atmosphere` and the downforce update write them there.
+models. Drag factor `1017147c` = 0.5 rho / 1.20407. Checked on Tanner (z 684.1458: p 93349.91, T 288.7030). The six words and the drag factor live in `NgpAir` on `Typed`, built from the values `ngp_init` computes and retired from the image; `apply_atmosphere` and the downforce update write them there.
 The coefficients (standard atmosphere, ideal gas; `.rdata` `0x10148a48..0x10148ad4`) are built in with 778's bits,
 not read from the DLL (2026-12-09); the temperature lapse is one f32 step below 0.0065 (`0x3bd4fdf3`).
 
@@ -634,6 +637,9 @@ from NGP.dll 7.4.778 in Ghidra (fill `FUN_100cce60`); every field is exe memory,
   7). Motion in car axes: surge `-y`, sway `-x`, heave `z`; angular in degrees (x 57.29577791868205), linear
   accelerations (`+0x230`) in g (/ 9.81). Roll and pitch: the signed angle of the world's down (up) in car axes from
   car `x` (`y`) minus pi/2; yaw: car `+y` in the world from world `x` (`FUN_100b6b30`, `FUN_1002e4e0`).
+- Our physical car (`--physics physical`, 2026-12-18) sends the same packet from its own state, not NGP's memory (the
+  parked NGP car): `live/physical_telemetry.rs`, sources per field in its header, neutral fields listed in
+  `notes/physical-car.md` "Live drive". Same units, axes, cadence and rules.
 - Checked: `live::tests::telemetry_packets_follow_the_frames_they_are_sent_after` (12,000 autopilot frames on
   track-11_O: position, gear, rpm and race time equal to the frame's records; wheel over car speed 0.995 at the median).
 - Checked against NGP 7.5.779's own packets (2026-12-08; `harness/telemetry_udp.py exact`, the sessions'

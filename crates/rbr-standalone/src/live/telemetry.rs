@@ -24,9 +24,9 @@ const DEGREES: f64 = 57.29577791868205;
 /// The HUD's engine speed to rpm (`0x573ced`).
 pub(super) const RPM: f32 = 9.549_296;
 /// The HUD's m/s to km/h (`0x573cc0`; the game's unit option gives mph, 2.2369363, which ReRBR does not have).
-const KMH: f32 = 3.6;
+pub(super) const KMH: f32 = 3.6;
 /// The g NGP divides the linear accelerations by.
-const G: f32 = 9.81;
+pub(super) const G: f32 = 9.81;
 /// NGP scales the pad's wear counter by `0x338f2a63`.
 const BRAKE_WEAR_SCALE: f32 = 6.666_666_5e-8;
 /// The drive state's gear in use is -1 for a word NGP's HUD copy shows as 7 (`0x573cfd`).
@@ -195,11 +195,7 @@ pub struct Frame<'a> {
 /// The packet after a frame's step, the `total_steps`th driving step: `state` is
 /// [`rbr_physics::step::read::telemetry_state`] for the frame, filled in one call.
 pub fn packet(state: &TelemetryState, game: &Game, frame: &Frame, total_steps: u32) -> Packet {
-    let word = |k: usize| f32::from_le_bytes(frame.control[4 * k..4 * k + 4].try_into().unwrap());
-    let distance = driveline::sample_x(frame.track, state.parameter);
-    let keys = game.markers().keys();
-    let key = |tag| keys.iter().find(|k| k.tag == tag).map(|k| k.distance);
-    let to_end = distance.zip(key(rbr_formats::markers::TAG_FINISH)).map(|(x, finish)| finish - x);
+    let word = |k| control_word(frame, k);
     let gear = match state.gear {
         GEAR_UNSET => GEAR_UNSET_SHOWN,
         gear => gear as i32,
@@ -211,13 +207,7 @@ pub fn packet(state: &TelemetryState, game: &Game, frame: &Frame, total_steps: u
     let (a, b) = (to_car(state.motion.linear_acceleration), to_car(state.motion.angular_acceleration));
     Packet {
         total_steps,
-        stage: Stage {
-            index: frame.map as i32,
-            progress: state.parameter,
-            race_time: game.race_clock().time,
-            drive_line_location: distance.unwrap_or(0.0),
-            distance_to_end: to_end.unwrap_or(0.0),
-        },
+        stage: stage(state.parameter, game, frame),
         control: Control {
             throttle: word(0),
             brake: word(1),
@@ -245,6 +235,26 @@ pub fn packet(state: &TelemetryState, game: &Game, frame: &Frame, total_steps: u
             },
             suspension: std::array::from_fn(|i| suspension(&state.wheels[i])),
         },
+    }
+}
+
+/// Word `k` of the frame's CTL1 car control: throttle, brake, handbrake, clutch, steering.
+pub(super) fn control_word(frame: &Frame, k: usize) -> f32 {
+    f32::from_le_bytes(frame.control[4 * k..4 * k + 4].try_into().unwrap())
+}
+
+/// The stage block at the car's driveline parameter `parameter`.
+pub(super) fn stage(parameter: f32, game: &Game, frame: &Frame) -> Stage {
+    let distance = driveline::sample_x(frame.track, parameter);
+    let keys = game.markers().keys();
+    let key = |tag| keys.iter().find(|k| k.tag == tag).map(|k| k.distance);
+    let to_end = distance.zip(key(rbr_formats::markers::TAG_FINISH)).map(|(x, finish)| finish - x);
+    Stage {
+        index: frame.map as i32,
+        progress: parameter,
+        race_time: game.race_clock().time,
+        drive_line_location: distance.unwrap_or(0.0),
+        distance_to_end: to_end.unwrap_or(0.0),
     }
 }
 
@@ -287,7 +297,7 @@ fn suspension(wheel: &rbr_physics::step::read::TelemetryWheel) -> Suspension {
 
 /// NGP's motion block from car-axis vectors (`x` left, `y` back, `z` up): forward, right and up, the linear ones
 /// over `scale`.
-fn motion(linear: [f32; 3], angular: [f32; 3], scale: f32) -> Motion {
+pub(super) fn motion(linear: [f32; 3], angular: [f32; 3], scale: f32) -> Motion {
     Motion {
         surge: -linear[1] / scale,
         sway: -linear[0] / scale,
@@ -298,7 +308,7 @@ fn motion(linear: [f32; 3], angular: [f32; 3], scale: f32) -> Motion {
     }
 }
 
-fn degrees(radians: f32) -> f32 {
+pub(super) fn degrees(radians: f32) -> f32 {
     (f64::from(radians) * DEGREES) as f32
 }
 
@@ -312,7 +322,7 @@ fn matrix([x, y, z, w]: [f32; 4]) -> [[f32; 3]; 3] {
 }
 
 /// A world vector in the car's axes.
-fn to_car(q: [f32; 4], v: [f32; 3]) -> [f32; 3] {
+pub(super) fn to_car(q: [f32; 4], v: [f32; 3]) -> [f32; 3] {
     let m = matrix(q);
     std::array::from_fn(|j| m[0][j] * v[0] + m[1][j] * v[1] + m[2][j] * v[2])
 }
@@ -333,7 +343,7 @@ fn signed_angle(u: [f32; 3], a: [f32; 3], n: [f32; 3]) -> f32 {
 
 /// Roll, pitch and yaw, rad (NGP's `FUN_100b6b30`): roll and pitch from the world's down and up in the car's axes,
 /// yaw from the car's `+y` (its back) in the world's.
-fn angles(q: [f32; 4]) -> (f32, f32, f32) {
+pub(super) fn angles(q: [f32; 4]) -> (f32, f32, f32) {
     const QUARTER: f32 = std::f32::consts::FRAC_PI_2;
     let roll = signed_angle([1.0, 0.0, 0.0], to_car(q, [0.0, 0.0, -1.0]), [0.0, 1.0, 0.0]) - QUARTER;
     let pitch = signed_angle([0.0, 1.0, 0.0], to_car(q, [0.0, 0.0, 1.0]), [1.0, 0.0, 0.0]) - QUARTER;
@@ -363,11 +373,11 @@ impl Telemetry {
         self.steps = 0;
     }
 
-    /// After a frame of `driving` driving steps: its packet.
-    pub fn send(&mut self, runner: &rbr_physics::step::runner::Runner, game: &Game, driving: u32, frame: &Frame) {
+    /// After a frame of `driving` driving steps: its packet, which `packet` makes of the driving steps since the
+    /// stage's start (NGP's: [`packet`] on [`rbr_physics::step::read::telemetry_state`]; ours: `physical_packet`).
+    pub fn send(&mut self, driving: u32, packet: impl FnOnce(u32) -> Packet) {
         self.steps += driving;
-        let state = rbr_physics::step::read::telemetry_state(runner);
-        let bytes = packet(&state, game, frame, self.steps).to_bytes();
+        let bytes = packet(self.steps).to_bytes();
         match self.socket.send_to(&bytes, self.to) {
             Ok(_) => self.failing = false,
             Err(e) if !self.failing => {

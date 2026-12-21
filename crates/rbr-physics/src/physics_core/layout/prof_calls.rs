@@ -32,8 +32,6 @@ pub(super) fn set_word64(mem: &mut Mem, at: u32, v: u64) {
 }
 
 /// The physics object's flag word (`+0x38`) and the CDef's (`+0x160f4`, the log flags), and the log hook's bit.
-pub(super) const PHYSICS_FLAGS_AT: u32 = 0x38;
-pub(super) const LOG_FLAGS_AT: u32 = 0x160f4;
 pub(super) const LOG_HOOK_FLAG: u32 = 0x4000;
 
 /// The profiler's queue: the head and the tail of the sample list, and its count.

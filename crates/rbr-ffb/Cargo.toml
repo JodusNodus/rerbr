@@ -7,4 +7,3 @@ license = "GPL-3.0-or-later"
 
 [dependencies]
 rbr-physics = { path = "../rbr-physics" }
-rerbr-car-contract = { path = "../rerbr-car-contract" }

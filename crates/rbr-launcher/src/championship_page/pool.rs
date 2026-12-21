@@ -46,7 +46,7 @@ pub fn items(catalog: &Catalog, season: &Season) -> Vec<Item> {
     catalog
         .maps
         .iter()
-        .filter(|m| catalog::is_listed(m) && m.problem().is_none())
+        .filter(|m| catalog::is_listed(m) && !m.free_roam() && m.problem().is_none())
         .filter(|m| catalog.availability(season, m).is_ok())
         .filter_map(|map| {
             let source = match &map.origin {
@@ -304,6 +304,7 @@ mod tests {
                 km: None,
                 surface: "gravel",
                 circuit: false,
+                free_roam: false,
                 problem: None,
                 import: None,
                 weather: Default::default(),

@@ -219,10 +219,10 @@ impl Fix {
 }
 
 /// What the launcher says without NGP's archive.
-pub const NO_NGP: &str = "No NGP in your sources; ReRBR needs NGP 7.4.778.";
-/// Why ReRBR needs NGP 7.4.778 and what its download changes, under the Settings page's NGP row.
-pub const NGP_WHY: &str = "ReRBR's physics is verified against NGP 7.4.778 only. Its download keeps NGP.dll and \
-                           physics.rbz in ReRBR's folder; nothing installed changes.";
+pub const NO_NGP: &str = "NGP 7.4.778 is missing. Download it or select Experimental (Physical) in Settings.";
+/// Which NGP version to use and where it goes, under the Settings page's NGP row.
+pub const NGP_WHY: &str = "The NGP 7 model requires version 7.4.778. The download stays in ReRBR’s folder. \
+                           Experimental (Physical) runs without NGP.";
 /// What the launcher says without a car NGP drives.
 pub const NO_CARS: &str = "No cars yet. Download cars from gvrc.de's NGP car packs on Library > Cars, or \
                           add a source with community cars (Sources in Settings > General).";
@@ -233,7 +233,7 @@ const INCOMPLETE: &str = "ReRBR is incomplete: its driving window or physics pro
 impl Form {
     /// What the game lacks to drive: NGP's archive ([`NO_NGP`]), or a car NGP drives ([`NO_CARS`]).
     pub fn no_ngp(&self) -> Option<String> {
-        if self.ngp_revision.is_none() {
+        if self.drive_physics() != crate::physics::PhysicsProfile::Physical && self.ngp_revision.is_none() {
             return Some(NO_NGP.to_owned());
         }
         self.catalog.cars.is_empty().then(|| NO_CARS.to_owned())
@@ -268,18 +268,19 @@ impl Form {
             })
     }
 
-    /// What the install lacks, on every page's status line: a missing program, NGP's archive or DLL, or a car NGP
-    /// drives; with the fix when there is one.
+    /// What the install lacks, on every page's status line: a missing program, NGP's archive or DLL (not for the
+    /// physical car, which drives without NGP), or a car to drive; with the fix when there is one.
     pub fn readiness(&self) -> Option<Issue> {
         if self.missing_programs().next().is_some() {
             return Some(Issue { text: INCOMPLETE.into(), fix: None });
         }
         // NGP's archive or DLL missing: its download when the game folder takes one.
         let fix = Some(if self.can_download_ngp() { Fix::DownloadNgp } else { Fix::Settings });
-        if self.ngp_revision.is_none() {
+        let ngp = self.drive_physics() != crate::physics::PhysicsProfile::Physical;
+        if ngp && self.ngp_revision.is_none() {
             return Some(Issue { text: NO_NGP.into(), fix });
         }
-        if let Some(text) = self.ngp_dll.problem(&self.data, &self.game_root()) {
+        if let Some(text) = self.ngp_dll.problem(&self.data, &self.game_root()).filter(|_| ngp) {
             return Some(Issue { text, fix });
         }
         self.catalog.cars.is_empty().then(|| Issue { text: NO_CARS.into(), fix: Some(Fix::DownloadCars) })
@@ -306,8 +307,7 @@ impl Form {
         if let Some(reason) = car.unavailable() {
             return Some(Issue { text: format!("{}: {reason}", car.name), fix: None });
         }
-        let surface = self.catalog.maps.get(self.map).map_or(0, crate::catalog::Map::surface);
-        if let Some(text) = self.drive_physics().refusal(car, surface, self.page) {
+        if let Some(text) = self.drive_physics().refusal(car) {
             return Some(Issue { text: text.into(), fix: None });
         }
         self.selection().err().map(|text| Issue { text, fix: None })
@@ -492,6 +492,7 @@ impl Form {
             self.precipitation,
             self.wear,
             self.tyre,
+            self.gravel_setup_maps.clone(),
         )
     }
 
@@ -591,7 +592,7 @@ impl Form {
         let index = self.setup_car.unwrap_or(self.car);
         self.select_setup_of(index);
         let car = self.catalog.cars.get(index).map_or_else(|| "no car".to_owned(), car_label);
-        let map = self.catalog.maps.get(self.map).map_or_else(|| "no stage".to_owned(), catalog::map_label);
+        let map = self.setup_map().map_or_else(|| "no stage".to_owned(), catalog::map_label);
         let subtitle = format!("{car} · {map}");
         if self.setup.ui(ui, self.setup_from.name(), &subtitle) {
             self.page = self.setup_from;
@@ -608,7 +609,7 @@ mod tests {
     use crate::settings::{load, Clouds, Fog, Rain, Settings};
     use crate::{Start, SETTINGS_FILE};
     use rbr_gameplay::race_options::{DamageLevel, Skill};
-    use rbr_render::renderer::Detail;
+    use rbr_render::renderer::{CockpitLighting, Detail};
 
     #[test]
     fn shortcuts_open_the_pages() {
@@ -679,6 +680,7 @@ mod tests {
         round_trips(DamageLevel::Safe);
         round_trips(Skill::Rookie);
         round_trips(Detail::High);
+        round_trips(CockpitLighting::High);
         round_trips(crate::physics::PhysicsProfile::Ngp);
     }
 
@@ -702,6 +704,7 @@ mod tests {
                 data: Some(PathBuf::from(&data)),
                 patch: Some(PathBuf::from(&patch)),
                 physics: None,
+                read_only: false,
             };
             // The community content comes from the game folder in use.
             let text = format!("[launcher]\nngp_physics = {archive}\n");
@@ -712,6 +715,11 @@ mod tests {
         assert_eq!(page(&form(&ngp, true)), (Page::Drive, None));
         let no_ngp = (Page::Settings, Some((NO_NGP.to_owned(), Some(Fix::Settings))));
         assert_eq!(page(&form(&retail, true)), no_ngp);
+        // The physical car drives without NGP: no NGP issue (its cars are the pack and spec cars).
+        let mut physical = form(&retail, true);
+        physical.physics = crate::physics::PhysicsProfile::Physical;
+        assert_ne!(physical.no_ngp().as_deref(), Some(NO_NGP));
+        assert!(physical.readiness().is_none_or(|i| i.text != NO_NGP), "{:?}", physical.readiness().map(|i| i.text));
         assert_eq!(page(&form(&ngp, false)), (Page::Settings, Some((INCOMPLETE.to_owned(), None))));
         let mut no_cars = form(&ngp, true);
         no_cars.catalog.cars.clear();

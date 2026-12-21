@@ -28,21 +28,21 @@ Reimplementation of Richard Burns Rally 1.02 with NGP 7 physics. Not a mod, not 
 |---|---|
 | ![An Audi quattro A2 Group B on a wet Pengonpohja in the low evening sun, light through the pines and a puddle by the road, seen from a wide fly-by camera](docs/shots/golden-pengonpohja-quattro-flyby.jpg) | ![The cockpit of an Audi quattro A2 Group B passing a sunlit red barn on Pirttikulma in the afternoon, the road ahead through the windscreen](docs/shots/day-pirttikulma-quattro-cockpit.jpg) |
 | Audi quattro A2 Group B (model by Shenshee), Pengonpohja (stage by Justup & BTBfin) | Audi quattro A2 Group B (model by Shenshee), Pirttikulma (stage by Justup & BTBfin) |
-| ![A Toyota Celica ST185 Group A climbing the hairpins below the chalet on Joux Verte, spruces, spectators and the mountains behind](docs/shots/day-joux-verte-celica-chase.jpg) | ![A Toyota GR Yaris Rally2 in fog on Comb I](docs/shots/fog-621-yaris-chase.jpg) |
-| Toyota Celica 2000GT-FOUR RC (ST185) Group A (model by gonzo_kool & kazuma_NARU), Joux Verte SS7 reversed (Assetto Corsa track by JCRR) | Toyota GR Yaris Rally2 (model by Ha3aP), Comb I (stage by Edd Hartley) |
-| ![A Ford Escort Mk II RS Group 4 on a snowy Peklo Snow](docs/shots/snow-peklo-escort-flyby.jpg) | ![A Ford Fiesta Rally2 at night on Gabiria Legazpi, the headlights lighting the road and the spectators](docs/shots/night-gabiria-fiesta-chase.jpg) |
-| Ford Escort Mk II RS Group 4 (model by Ha3aP, fixed by WorkerBee), Peklo Snow (stage by Miro Kurek) | Ford Fiesta Rally2 (model by G. Rodriguez & D. Antonelli), Gabiria Legazpi (stage by Jan Kaderabek & Lorenzo Clerici) |
-| ![A Toyota GR Yaris Rally2 throwing up golden backlit dust in the morning sun on Comb I](docs/shots/golden-621-yaris-flyby.jpg) | ![A Toyota GR Yaris Rally2 splashing through the puddles of a Falstone II road in heavy rain under an overcast dawn sky, seen from a wide fly-by camera](docs/shots/rain-falstone-yaris-flyby.jpg) |
+| ![A Toyota Celica ST185 Group A climbing the hairpins below the chalet on Joux Verte, spruces, spectators and the mountains behind](docs/shots/day-joux-verte-celica-chase.jpg) | ![A blue Toyota GR Yaris Rally2 in light fog on Comb I](docs/shots/fog-621-yaris-chase.jpg) |
+| Toyota Celica 2000GT-FOUR RC (ST185) Group A (model by gonzo_kool & kazuma_NARU), Joux Verte SS7 reversed (Assetto Corsa track by JCRR) | Toyota GR Yaris Rally2 (model by Ha3aP, [livery by Zenor Designs](http://rbrskinscenter.free.fr/shared_link.php?ID=1563)), Comb I (stage by Edd Hartley) |
+| ![A Ford Escort Mk II RS Group 4 on a snowy Peklo Snow](docs/shots/snow-peklo-escort-flyby.jpg) | ![A Ford Fiesta Rally2 lighting up a wooded bend on Gabiria–Legazpi 2004 at night](docs/shots/night-gabiria-fiesta-chase.jpg) |
+| Ford Escort Mk II RS Group 4 (model by Ha3aP, fixed by WorkerBee), Peklo Snow (stage by Miro Kurek) | Ford Fiesta Rally2 (model by G. Rodriguez & D. Antonelli), Gabiria–Legazpi 2004 (Assetto Corsa track by SuperStage) |
+| ![A Toyota GR Yaris Rally2 kicking up dust on a gravel bend between the trees on Comb I](docs/shots/golden-621-yaris-flyby.jpg) | ![A Toyota GR Yaris Rally2 on a wet stretch of Falstone II, with green and white course tape in the foreground](docs/shots/rain-falstone-yaris-flyby.jpg) |
 | Toyota GR Yaris Rally2 (model by Ha3aP), Comb I (stage by Edd Hartley) | Toyota GR Yaris Rally2 (model by Ha3aP), Falstone II, Great Britain |
 | ![The cockpit of a Fiat 131 Abarth Group 4 at night in the rain on Luceram Col Saint Roch, its dials lit red](docs/shots/night-luceram-131-cockpit.jpg) | ![A Renault Clio Rally3 in the low evening sun on Komarov Snow](docs/shots/golden-komarov-clio-chase.jpg) |
 | Fiat 131 Abarth Group 4 (model by DMRally74), Luceram Col Saint Roch (stage by Casgra11) | Renault Clio Rally3 (model by DMRally74), Komarov Snow (stage by Miro Kurek, Myra43 & Napa RBR Cup) |
 | ![The cockpit of a Ford Fiesta Rally2 on Luceram Col Saint Roch in the morning sun, the road ahead seen through the windscreen](docs/shots/day-luceram-fiesta-cockpit.jpg) | ![A Ford Escort Mk II RS Group 4 on a village lane in the morning mist on Semetin 2009](docs/shots/fog-semetin-escort-chase.jpg) |
 | Ford Fiesta Rally2 (model by G. Rodriguez & D. Antonelli), Luceram Col Saint Roch (stage by Casgra11) | Ford Escort Mk II RS Group 4 (model by Ha3aP, fixed by WorkerBee), Semetin 2009 (stage by Vasek Sourek) |
-| ![An Alpine A110 Rally RGT on Akina Uphill at dusk, guardrails, road signs and the forest behind](docs/shots/golden-akina-alpine-chase.jpg) | ![A BMW M3 E30 Group A in the evening sun on the Nordschleife, pines and grandstands behind](docs/shots/golden-nordschleife-m3-flyby.jpg) |
+| ![An Alpine A110 Rally RGT on Akina Uphill at dusk, guardrails, road signs and the forest behind](docs/shots/golden-akina-alpine-chase.jpg) | ![A BMW M3 E30 Group A rounding a sunlit bend on the Nordschleife, with painted asphalt and trees behind](docs/shots/golden-nordschleife-m3-flyby.jpg) |
 | Alpine A110 Rally RGT (model by DMRally74), Akina Uphill (Assetto Corsa track by Project Kaido) | BMW M3 E30 Group A (model by Atiwrc), Nordschleife (Assetto Corsa track) |
 | ![An Alpine A110 Rally RGT on a Sa Calobra hairpin in the low evening sun, long shadows over the rocks and the mountains hazy behind](docs/shots/golden-sa-calobra-alpine-flyby.jpg) | ![A Toyota GR Yaris Rally2 on Crequy in the morning fog, low sun through the trees](docs/shots/fog-crequy-yaris-chase.jpg) |
 | Alpine A110 Rally RGT (model by DMRally74), Sa Calobra (Assetto Corsa track by SuperStage) | Toyota GR Yaris Rally2 (model by Ha3aP), Crequy (Assetto Corsa track by JCRR) |
-| ![A Lancia Delta HF 4WD Group A in the golden evening light on Col de Turini 2, seen from a fly-by camera](docs/shots/golden-dr-turini2-delta-flyby.jpg) | ![A Ford Escort Mk II RS Group 4 on Hafren 2 in the golden light, seen from a fly-by camera](docs/shots/golden-dr-hafren2-escort-flyby.jpg) |
+| ![A Lancia Delta HF 4WD Group A throwing up snow between the pines on Col de Turini 2](docs/shots/golden-dr-turini2-delta-flyby.jpg) | ![A Ford Escort Mk II RS Group 4 on a gravel road through green hills on Hafren 2](docs/shots/golden-dr-hafren2-escort-flyby.jpg) |
 | Lancia Delta HF 4WD Group A, Col de Turini 2 (DiRT Rally stage) | Ford Escort Mk II RS Group 4, Hafren 2 (DiRT Rally stage) |
 | ![A Toyota GR Yaris Rally2 on a ledge of Ghymno 2 in the golden light](docs/shots/golden-dr-ghymno2-epic-ledge.jpg) | ![A Hyundai i20 Coupe WRC 2020 at a hairpin on Col de Turini 1 in the golden light](docs/shots/golden-dr-turini-epic-hairpin.jpg) |
 | Toyota GR Yaris Rally2, Ghymno 2 (DiRT Rally stage) | Hyundai i20 Coupe WRC 2020, Col de Turini 1 (DiRT Rally stage) |
@@ -51,22 +51,13 @@ Reimplementation of Richard Burns Rally 1.02 with NGP 7 physics. Not a mod, not 
 
 The whole set of 49: [docs/shots](docs/shots/README.md).
 
-## Status
+## Goals
 
-Works today:
+**Physics beyond NGP.** Choose [Experimental (Physical)](docs/experimental-physics.md) in Settings > General > Physics to drive pack and spec cars with ReRBR's own suspension, drivetrain, tyres and damage model. NGP 7 remains the default.
 
-- Every retail stage, and the community's stages. BTB stages are experimental, as are the Assetto Corsa tracks and
-  DiRT Rally stages that ReRBR imports ([docs/assetto-tracks.md](docs/assetto-tracks.md)).
-- The quick race, the championship and the rally school.
-- NGP physics with the community cars.
-- The HUD and pace notes, a built-in co-driver and the community's co-driver packs, and sound.
-- Wheels with force feedback, gamepads and the keyboard.
-- Replays (`.rrp`) of every drive, with playback and video export from the Replays tab.
+Fully open source gameplay: Removing any need of a original RBR disc/install for base gameplay, only using it as a source of stages/cars. This means building models such as the helicopter, the bystanders, marshals, birds etc from scratch. Replacing sound effects, codrivers etc with our own. Getting at least small set of packaged cars with higher fidelity models and good physics. If any of you are good at modelling and want to help, please reach out to me!
 
-The physics is NGP 7.4.778's. The gameplay (weather draws, race flow, damage, service, season, records) is the
-game's. Settings > Physics also offers ReRBR experimental physics, opt-in and built on NGP 7: a realistic engine
-model in place of NGP's torque formula, with aero drag, downforce and four-wheel-drive drivetrain loss fitted to
-World Rally Car telemetry, and a brush tyre model; its times and records are kept apart from NGP's ([docs/experimental-physics.md](docs/experimental-physics.md)).
+Graphical fidelity: The goal isn't to make everything look the best it can, but to make a realistic environment for any kind of driving, be that a foggy mountain road in the dusk or a windy thunderstorm on a gravel road.
 
 ### Known limitations
 
@@ -123,11 +114,6 @@ stops with an error, the launcher offers to open one filled in with the end of i
 Start with [docs/development.md](docs/development.md): set up, running it, the code map, the rules and the checks.
 The open work is in [notes/status.md](notes/status.md).
 
-The physics and the gameplay must match the original game bit for bit. We record drives in the original running NGP,
-and the tests replay them against the Rust code. The recordings are published (`scripts/fetch-test-data.sh`), and CI
-runs every pull request against them. The renderer, sound, HUD and launcher are new; they read the physics and never
-change it.
-
 ## Credits
 
 ReRBR stands on the work of many people. Thank you.
@@ -157,6 +143,9 @@ captions above credit the car models and the community stages shown.
 - [openRBRVR](https://github.com/Detegr/openRBRVR) by Detegr.
 
 **Sounds, voice and models we ship.** Each keeps its own licence. The full credits are in the files linked here.
+- Built-in car (VW Golf II GTI 16V Group A): our own model, under this program's licence
+  ([`data/cars/vw-golf-ii-gti-16v-gra/MODEL.md`](data/cars/vw-golf-ii-gti-16v-gra/MODEL.md); what a ReRBR car is on
+  disc: [docs/cars.md](docs/cars.md)).
 - Sounds: recordings by Freesound contributors, CC0 and one CC BY 4.0
   ([`crates/rbr-sound/sounds/CREDITS.md`](crates/rbr-sound/sounds/CREDITS.md)).
 - Built-in co-driver: the voice bm_daniel of [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) by hexgrad,

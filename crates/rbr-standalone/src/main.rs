@@ -22,8 +22,8 @@
 //! `--championship rookie|professional|champion [--championship-damage off|safe|reduced|realistic]` (with `--boot`)
 //! runs the stage as a championship's (flow mode 3, `rbr_gameplay::race_options::ChampionshipOptions`): the season's
 //! skill sets the outside-assistance penalty (10, 20, 35 s) and shuts the assistance gate at champion, and the
-//! championship's damage level (default realistic, the game's) goes to the car instead of `--damage`'s. The season
-//! daemon the gate reads is a stand-in holding the skill only (`boot::season_stand_in`, ours).
+//! championship's damage level (default realistic, the game's) goes to the car instead of `--damage`'s. The boot
+//! builds no season daemon: the gate reads the skill from the race (`exe_view::season_skill`, ours).
 //! `--championship-false-starts N` gives the player's false starts so far in the rally: a jump start costs 10, 15, 30
 //! or 600 s by it (`E80Daemon::IdxFloat`), and the result says whether the stage had one (`false_start`).
 //! `--start-time H:MM` gives the start board's clock: a championship stage's is the season queue's head (the launcher's
@@ -128,6 +128,7 @@ mod autopilot;
 mod boot;
 mod car_spec;
 mod car_tests;
+mod colliders;
 mod events_out;
 mod handles;
 mod headless;
@@ -163,6 +164,9 @@ fn run() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    if let Some(dir) = &args.engine_cache {
+        rbr_engine::set_calibration_cache(dir);
+    }
     let patch = std::env::var_os("RBR_PATCH").map(PathBuf::from);
     let data = Data::new(args.data.clone(), patch);
     if let (Some(rsf), true) = (&args.rsf, args.stage.is_empty()) {
@@ -219,6 +223,9 @@ fn run() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    if let Some(out) = &args.boot_digest {
+        return boot_digest(&args, out, &data, &race, &stage);
+    }
     if args.live {
         return live(&args, &data, &race, &stage);
     }
@@ -237,19 +244,43 @@ fn run() -> ExitCode {
     headless::run_all(&args, &data, &stage, &race, recording)
 }
 
+/// `--boot-digest OUT`: boots and writes the finished boot's typed sections and its first steps' typed
+/// hashes (`headless/boot_digest.rs`, for `scripts/same-boot.sh`), then stops.
+fn boot_digest(args: &Args, out: &Path, data: &Data, race: &boot::Race, stage: &StageData) -> ExitCode {
+    let r = run_guarded("the boot digest", || headless::boot_digest::run(args, out, data, stage, race));
+    match r {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("rbr-standalone: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 /// `--live`: serves the viewer's protocol from the boot (`live/`), then writes the rally's files.
 fn live(args: &Args, data: &Data, race: &boot::Race, stage: &StageData) -> ExitCode {
     let r = run_guarded("the live run", || {
-        let mut live = live::Live::boot(data, &args.stage, race, stage, args.marker_settings, true)?;
-        if args.physics.is_physical() {
-            // Our physical car in place of NGP's; its force is its tyres' (decision 9).
-            let chosen = physical::race_car(race, args.pack_car.spec.as_deref())?;
-            physical::drivable(race, &chosen)
-                .map_err(|why| format!("--physics physical --live: {} ({why})", args.stage))?;
-            let car = physical::build(data, race, &chosen, args.physics.engine)?;
-            let trail = args.ffb_tyres.unwrap_or(rbr_ffb::tyre_ffb::SUGGESTED_TRAIL);
-            live.set_physical_car(car, &chosen.spec, trail, physical::aids(race));
-            eprintln!("rbr-standalone: our physical car ({}) steps in place of NGP's", chosen.spec.name);
+        // Our physical car builds from a spec: a retail slot car is refused before the boot.
+        let chosen = match args.physics.is_physical() {
+            true => {
+                let chosen = physical::race_car(race, args.pack_car.spec.as_deref())?;
+                physical::drivable(race, &chosen)
+                    .map_err(|why| format!("--physics physical --live: {} ({why})", args.stage))?;
+                Some(chosen)
+            }
+            false => None,
+        };
+        let boot = if chosen.is_some() { live::Live::boot_physical } else { live::Live::boot };
+        let mut live = boot(data, &args.stage, race, stage, args.marker_settings, true)?;
+        if let Some(chosen) = chosen {
+            // Our physical car on the stage alone, no NGP car; its force is its tyres' (decision 9).
+            let mut car = physical::build(race, &chosen, args.physics.engine)?;
+            let fit = physical::use_body_hull(&mut car, data, race, live.runner());
+            let damage = physical::race_damage(data, race, &car, fit);
+            let rest = physical::Rest::of(&chosen.spec, race.surface, race.ffb_sensitivity);
+            live.set_physical_car(car, &chosen.spec, args.ffb_surface, physical::aids(race), rest);
+            live.set_physical_damage(damage);
+            eprintln!("rbr-standalone: our physical car ({}) on the stage, no NGP car", chosen.spec.name);
         } else {
             live.set_physics(args.physics, race::engine_car(args, Some(race), stage.car))?;
             if args.ffb_tyres.is_some() {
@@ -330,7 +361,7 @@ fn live(args: &Args, data: &Data, race: &boot::Race, stage: &StageData) -> ExitC
         };
         // The stage's end when the viewer closes: the rally's files (ours).
         rally::write(
-            &rally::stage_out(live.runner(), live.game().end_now(), live.game().race_clock().jumped),
+            &live.stage_out(live.game().end_now(), live.game().race_clock().jumped),
             args.damage_out.as_deref(),
             args.result_out.as_deref(),
         )
@@ -374,15 +405,18 @@ fn events(args: &Args, out: &Path, data: &Data, race: &boot::Race, stage: &Stage
 /// trace, not a playback: no FRM1 frames exist for a car outside the image. NGP's car is never stepped.
 fn autopilot_physical(args: &Args, out: &Path, data: &Data, race: &boot::Race, stage: &StageData) -> ExitCode {
     let r = run_guarded("the physical autopilot", || {
-        let live = live::Live::boot(data, &args.stage, race, stage, args.marker_settings, false)?;
         let chosen = physical::race_car(race, args.pack_car.spec.as_deref())?;
-        let car = physical::build(data, race, &chosen, args.physics.engine)?;
+        let live = live::Live::boot_physical(data, &args.stage, race, stage, args.marker_settings, false)?;
+        let mut car = physical::build(race, &chosen, args.physics.engine)?;
+        let fit = physical::use_body_hull(&mut car, data, race, live.runner());
+        let damage = physical::race_damage(data, race, &car, fit);
         let start = physical::start_pose(&car, live.runner());
         let line = physical::drive_line(live.runner(), &stage.track);
         let mut physical = physical::Physical::new(car, &chosen.spec, line, start, None)
+            .with_damage(damage)
             .with_contacts(physical::scenery(live.runner()), None);
         // The trace's ffb column: the force feedback's torque from the tyres before the curve.
-        physical.set_ffb(physical::Ffb::of(&chosen.spec, live.runner(), rbr_ffb::tyre_ffb::SUGGESTED_TRAIL));
+        physical.set_ffb(physical::Rest::of(&chosen.spec, race.surface, race.ffb_sensitivity).sensitivity);
         let drove = autopilot::physical::drive_physical(
             &live,
             physical,
@@ -390,11 +424,15 @@ fn autopilot_physical(args: &Args, out: &Path, data: &Data, race: &boot::Race, s
             args.steps as u32,
             args.top_speed,
             args.flat_out,
+            args.plan,
             None,
         );
         std::fs::write(out, &drove.trace).map_err(|e| format!("{}: {e}", out.display()))?;
         if let Some(path) = &args.trace_speed {
             std::fs::write(path, &drove.trace).map_err(|e| format!("{}: {e}", path.display()))?;
+        }
+        if let (Some(path), Some(damage)) = (&args.damage_out, &drove.damage) {
+            rally::write_damage(damage, path)?;
         }
         Ok(drove)
     });

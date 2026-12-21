@@ -11,7 +11,7 @@
 //!
 //! - In-car: `Cam_internal` (the game's mode 5, `M5c50` 0x485c50), moved back by [`COCKPIT_BACK`] (ours), so the
 //!   dash and the steering wheel are in frame, or less where the seat or the cage would then block or enter the view
-//!   ([`cockpit_back`], ours), and at least [`WHEEL_BEHIND`] the steering wheel, looking at least [`COCKPIT_PITCH`]
+//!   ([`cockpit_shift`], ours), and at least [`WHEEL_BEHIND`] the steering wheel, looking at least [`COCKPIT_PITCH`]
 //!   down (ours), and for the RSF models' narrow `FOV` down to the wheel's hub ([`hub_in_view`], ours). It draws the interior set (`i_*`), as
 //!   `CHH_Car::Render` does in the in-car views (rbr-recomp `notes/formats/sgc.md`, section 9), and takes the game's seat shake
 //!   ([`Mount::shaken`]).
@@ -94,8 +94,12 @@ pub const COCKPIT_BACK: f32 = 0.5;
 /// degrees down, and some RSF models' level or up (the Alpine A110's 0.2 degrees up, the Fiesta Rally3 Evo's 2.4),
 /// which at 50 degrees across shows the dash top and the roof only.
 pub const COCKPIT_PITCH: f32 = 2.8;
-/// [`cockpit_back`] tries the eye back in these steps from [`COCKPIT_BACK`], m. Ours.
+/// [`cockpit_shift`] tries the eye back in these steps from [`COCKPIT_BACK`], m. Ours.
 const COCKPIT_STEP: f32 = 0.05;
+/// Where no step back is clear in the view's middle, [`cockpit_shift`] also lowers the eye, in these steps, m, at most
+/// [`LOWER_MAX`]. Ours.
+const LOWER_STEP: f32 = 0.01;
+const LOWER_MAX: f32 = 0.1;
 /// The cockpit eye starts at least this far behind the steering wheel (the `i_steeringwheel` node), m, along `+z`.
 /// Ours: the retail cars' eyes, [`COCKPIT_BACK`] behind `Pos`, are 0.66 (PEUGEOT_206) to 0.85 m behind it. Some RSF
 /// models' `Pos` lies over the dash, at or in front of the wheel (the Fiesta Rally3's 0.17 m, the Fiesta Rally2's
@@ -119,11 +123,11 @@ const HUB_TILT_STEP: f32 = 0.5;
 const HUB_CLEAR: f32 = 0.3;
 /// The view is blocked when a surface it shows is nearer than this along one of the lines [`COCKPIT_LOOK`], m. Ours.
 pub const COCKPIT_CLEAR: f32 = 0.6;
-/// The lines [`cockpit_back`] looks along: about 27 by 14 degrees around the view's middle, as (right, up) offsets
+/// The lines [`cockpit_shift`] looks along: about 27 by 14 degrees around the view's middle, as (right, up) offsets
 /// per metre ahead.
 const COCKPIT_LOOK: [f32; 5] = [-0.24, -0.12, 0.0, 0.12, 0.24];
 const COCKPIT_LOOK_UP: [f32; 3] = [-0.12, 0.0, 0.12];
-/// [`cockpit_back`] also keeps every interior surface the view shows at least this far from the eye across the
+/// [`cockpit_shift`] also keeps every interior surface the view shows at least this far from the eye across the
 /// default frame, m. Ours: where they enter it, the RSF models' seat cushions and shells and the cage tubes and visors
 /// beside the eye lie 0.11 to 0.32 m from it (the Audi quattro A2's red bolsters 0.26 to 0.3 m), and the dashes,
 /// wheels, doors and roofs that show 0.39 m (the Alpine A110's roof) or more, the retail cars' 0.42 m or more
@@ -418,7 +422,7 @@ impl Mounts {
         let fov = car_parts::section(sections, "Cam_internal").and_then(|s| s.get("FOV")?.trim().parse::<f32>().ok());
         let narrow = fov.is_some_and(|fov| fov < NARROW_FOV);
         let cockpit = internal.looking_down(COCKPIT_PITCH);
-        let cockpit = cockpit.moved_back(cockpit_back(cockpit, interior, wheel, narrow));
+        let cockpit = cockpit.moved(cockpit_shift(cockpit, interior, wheel, narrow));
         Ok(Mounts {
             bonnet: bonnet_mount(bonnet, exterior),
             bumper: Mount { eye, target: eye + Vec3::NEG_Z, up: Vec3::Y, near: coords::NEAR.min(BUMPER_AHEAD) },
@@ -513,28 +517,49 @@ pub fn bonnet_mount(place: Mount, exterior: &[Mesh]) -> Mount {
     Mount { eye, target, ..place }
 }
 
-/// How far the cockpit eye moves back from `Cam_internal`'s eye: [`COCKPIT_BACK`], or further to [`WHEEL_BEHIND`] the
-/// steering `wheel` (at most [`COCKPIT_BACK_MAX`], on whole [`COCKPIT_STEP`]s), or the most less by [`COCKPIT_STEP`]s
-/// from which no `interior` surface the view shows lies nearer than [`COCKPIT_CLEAR`] along [`COCKPIT_LOOK`], nor
-/// nearer than [`FRAME_CLEAR`] across the default frame with the view tilted to the hub when `narrow` ([`frame_clear`],
-/// [`hub_in_view`]) (0 when every step is blocked). Ours: the game uses `Pos` as is. A surface counts as shown unless
-/// it is alpha blended or a culled back face, so the eye may pass a headrest edge or a cage tube that it then sees from
-/// behind. The retail cars move the whole 0.5 m; the RSF GR Yaris's eye is 0.07 m in front of its headrest's top and
-/// 0.2 m in front of its seat shell, and moves 0.1 m; the RSF Audi quattro A2's moves 0.35 m, where its seat's bolsters
-/// stay under the frame's bottom edge; the RSF Fiesta Rally3's moves 0.85 m, from over its dash to behind its wheel.
-pub fn cockpit_back(internal: Mount, interior: &[Mesh], wheel: Option<Vec3>, narrow: bool) -> f32 {
+/// How far the cockpit eye moves from `Cam_internal`'s eye, as a shift in the model frame (`z` back, `y` down):
+/// back by [`COCKPIT_BACK`], or further to [`WHEEL_BEHIND`] the steering `wheel` (at most [`COCKPIT_BACK_MAX`], on whole
+/// [`COCKPIT_STEP`]s), or the most less by [`COCKPIT_STEP`]s from which no `interior` surface the view shows lies
+/// nearer than [`COCKPIT_CLEAR`] along [`COCKPIT_LOOK`], nor nearer than [`FRAME_CLEAR`] across the default frame with
+/// the view tilted to the hub when `narrow` ([`frame_clear`], [`hub_in_view`]). Ours: the game uses `Pos` as is. A
+/// surface counts as shown unless it is alpha blended or a culled back face, so the eye may pass a headrest edge or a
+/// cage tube that it then sees from behind. The retail cars move the whole 0.5 m; the RSF GR Yaris's eye is 0.07 m in
+/// front of its headrest's top and 0.2 m in front of its seat shell, and moves 0.1 m; the RSF Audi quattro A2's moves
+/// 0.35 m, where its seat's bolsters stay under the frame's bottom edge; the RSF Fiesta Rally3's moves 0.85 m, from
+/// over its dash to behind its wheel.
+///
+/// Where every step is blocked the eye stays at `Pos` (the RSF Alpine A110's roof, 0.26 m from the frame's top edge),
+/// unless the view's middle ([`COCKPIT_LOOK`]) is blocked at every step: then the eye is lowered by [`LOWER_STEP`]s
+/// (at most [`LOWER_MAX`]) until a step is clear. The RSF Lotus Exige's `Pos` lies 0.05 m under its roof and level with
+/// the seat's top, in the windscreen header's and the roof bars' plane: no step back is clear, 0.08 m lower 0.15 m back
+/// is.
+pub fn cockpit_shift(internal: Mount, interior: &[Mesh], wheel: Option<Vec3>, narrow: bool) -> Vec3 {
     let shown = shown(interior);
     let behind = wheel.map_or(0.0, |w| w.z + WHEEL_BEHIND - internal.eye.z).min(COCKPIT_BACK_MAX);
     let start = if behind > COCKPIT_BACK { (behind / COCKPIT_STEP).ceil() * COCKPIT_STEP } else { COCKPIT_BACK };
     let steps = (start / COCKPIT_STEP).round() as usize;
     let aimed = |m: Mount| wheel.filter(|_| narrow).map_or(m, |wheel| hub_in_view(m, wheel, &shown));
-    (0..=steps)
-        .map(|k| if k == steps { 0.0 } else { start - k as f32 * COCKPIT_STEP })
-        .find(|&back| {
-            let m = internal.moved_back(back);
+    let backs = || (0..=steps).map(|k| if k == steps { 0.0 } else { start - k as f32 * COCKPIT_STEP });
+    let at = |back: f32, down: f32| internal.moved(Vec3::new(0.0, -down, back));
+    let found = |down: f32| {
+        backs().find(|&back| {
+            let m = at(back, down);
             clear(&shown, m, COCKPIT_CLEAR) && frame_clear(&shown, aimed(m), FRAME_CLEAR)
         })
-        .unwrap_or(0.0)
+    };
+    let shift = |back: f32, down: f32| Vec3::new(0.0, -down, back);
+    if let Some(back) = found(0.0) {
+        return shift(back, 0.0);
+    }
+    if backs().any(|back| clear(&shown, at(back, 0.0), COCKPIT_CLEAR)) {
+        return Vec3::ZERO;
+    }
+    (1..=(LOWER_MAX / LOWER_STEP).round() as usize)
+        .find_map(|i| {
+            let down = i as f32 * LOWER_STEP;
+            found(down).map(|back| shift(back, down))
+        })
+        .unwrap_or(Vec3::ZERO)
 }
 
 /// The cockpit `mount` looking down far enough that the steering `wheel`'s hub lies at most [`HUB_BELOW`] under the
@@ -654,6 +679,11 @@ pub fn ray_hit(from: Vec3, dir: Vec3, t: [Vec3; 3]) -> Option<f32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// How far back the cockpit eye moves.
+    fn cockpit_back(internal: Mount, interior: &[Mesh], wheel: Option<Vec3>, narrow: bool) -> f32 {
+        cockpit_shift(internal, interior, wheel, narrow).z
+    }
 
     #[test]
     fn the_cockpit_draws_the_driver_s_arms_and_the_co_driver_when_chosen() {
@@ -885,6 +915,23 @@ mod tests {
         // A dash 0.7 m ahead fills the bottom of the frame and changes nothing.
         let dash = quad([(-0.5, 0.5), (0.5, 0.5), (0.5, 1.0), (-0.5, 1.0)].map(|(x, y)| Vec3::new(x, y, -1.2)));
         assert_eq!(cockpit_back(internal, &[dash], None, false), COCKPIT_BACK);
+    }
+
+    #[test]
+    fn the_cockpit_eye_goes_lower_when_a_roof_blocks_the_middle_at_every_step() {
+        let internal =
+            Mount { eye: Vec3::new(0.0, 1.0, -1.0), target: Vec3::new(0.0, 1.0, -3.0), up: Vec3::Y, near: 0.1 };
+        // A roof `height` over the eye, from 2 m behind it to 3 m ahead.
+        let roof = |height: f32| {
+            quad([(-1.0, 2.0), (1.0, 2.0), (1.0, -3.0), (-1.0, -3.0)].map(|(x, z)| Vec3::new(x, 1.0 + height, z)))
+        };
+        // 0.03 m over the eye the middle lines (0.12 up per metre ahead) meet it within 0.25 m at every step back:
+        // the eye goes lower until the middle is clear and the frame's top edge is 0.35 m away.
+        let shift = cockpit_shift(internal, &[roof(0.03)], None, false);
+        assert_eq!(shift.z, COCKPIT_BACK);
+        assert!(shift.y < -0.05 && shift.y >= -LOWER_MAX, "{shift}");
+        // 0.08 m over it the middle is clear (0.67 m) and only the frame's top edge is blocked (0.31 m): it stays.
+        assert_eq!(cockpit_shift(internal, &[roof(0.08)], None, false), Vec3::ZERO);
     }
 
     #[test]

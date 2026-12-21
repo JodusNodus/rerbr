@@ -5,8 +5,8 @@
 use super::construct::{
     Storage, TweakHeader, TweakReal, TweakUnsigned, FLAGS_NAME, REAL_NAME, REAL_VTABLE, UNSIGNED_NAME, UNSIGNED_VTABLE,
 };
-use crate::mem::Mem;
 use crate::physics_core::layout;
+use crate::store::records::Words;
 
 /// `CMaterial`'s size (0x160).
 pub const SIZE: u32 = 0x160;
@@ -61,7 +61,7 @@ pub const DEF_MATERIALS_AT: u32 = 0x18;
 
 /// The material manager of the physics definition in `mem` (0 without one).
 pub fn manager(mem: &impl crate::store::Raw) -> u32 {
-    mem.u32(PHYSICS_DEF) + DEF_MATERIALS_AT
+    crate::exe_view::physics_def(mem) + DEF_MATERIALS_AT
 }
 
 /// `CMaterialManager::Tag520940` (0x520940): the entry of material `tag`, which is the first entry for tag 0, for a tag
@@ -95,13 +95,14 @@ pub fn manager_image() -> TweakHeader {
 }
 
 /// `CMaterial::CMaterial` (0x520980) on the object at `at`.
-pub fn construct(mem: &mut Mem, at: u32) {
+pub fn construct<W: Words + ?Sized>(mem: &mut W, at: u32) {
     layout::store_material(mem, at, &image());
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::mem::Mem;
 
     const MANAGER: u32 = 0x2000;
 

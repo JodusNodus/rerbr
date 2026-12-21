@@ -89,6 +89,7 @@ fn world(events: u32) -> Mem {
     // Each slot's target is its own address in the table.
     for slot in [0x80, 0x8c, 0x90, 0x13c] {
         mem.set_u32(VTABLE + slot, VTABLE + slot);
+        rbr_physics::exe_view::synthetic(VTABLE + slot, VTABLE + slot);
     }
     for body in [BODY, PARTNER] {
         mem.set_u32(body, VTABLE);
@@ -276,6 +277,7 @@ fn drain_events_declines_another_release() {
     let mut mem = world(1);
     mem.set_u32(EVENT, VTABLE);
     mem.set_u32(VTABLE + 0x1c, 0x401000);
+    rbr_physics::exe_view::synthetic(VTABLE + 0x1c, 0x401000);
     assert_eq!(layout::drain_events(&mut mem, SOLVER), None);
     assert_eq!(mem.u32(SOLVER + 0xc), 1, "nothing changed");
 }

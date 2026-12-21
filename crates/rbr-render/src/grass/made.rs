@@ -1,7 +1,7 @@
 //! The grass made on the GPU every frame (ours): the CPU bakes each tile's ground once into a field of cells, the same
-//! for any distance ([`Field::bake`]), and a compute pass per view walks each tile's candidate clumps, takes those the
-//! density grows at their distance and the field holds, and writes their cards (`grass_made.wgsl`), which one
-//! indirect draw per view expands into the stage shader's grass cards (`vs_grass` in `grass_cards.wgsl`). The tests
+//! for any distance ([`Field::bake`]), and a compute pass for the main view walks each tile's candidate clumps, takes
+//! those the density grows at their distance and the field holds, and writes their cards (`grass_made.wgsl`), which
+//! one indirect draw expands into the stage shader's grass cards (`vs_grass` in `grass_cards.wgsl`). The tests
 //! (the ground's grassiness and support, [`Field::grassy`]), hues and light are the CPU's, baked into the cells; the
 //! sizes, pictures and kinds are the shader's.
 
@@ -34,16 +34,17 @@ const MOST_SUPPORT: f32 = (BORDER as f32 + 0.5) * CELL;
 /// and the most cards a view draws. Joux Verte's grass everywhere fills the Dense pool on its replay, 760 thousand cards
 /// in its chase view: the farthest tiles in reach, thin and fading, go without.
 const POOL: [usize; 2] = [768, 1536];
-const MAIN_CARDS: u32 = 1 << 20;
-const MIRROR_CARDS: u32 = 1 << 18;
-/// The views that draw the grass: the main one, the centre mirror and the door mirrors (`View::Mirror`).
-pub(crate) const VIEWS: usize = 3;
+/// The most cards the main view draws. The mirrors draw none (2026-12-17: 0.15-0.2 ms of their passes' GPU time in
+/// the cockpit for under 0.03% of the frame's pixels).
+const CARDS: u32 = 1 << 20;
 /// The tiles within this of the eye are baked on the frame itself, so the near field is there on the first frame.
 const SYNC_DISTANCE: f32 = 24.0;
 /// How many finished tiles a frame uploads.
 const UPLOAD_TILES: usize = 64;
 /// A tile farther than a waiting one by this gives up its place in the pool.
 const LEAD: f32 = 16.0;
+/// How far the eye goes, metres, before the field's tiles that may be in reach are listed again ([`Made::update`]).
+const LISTED_MOVE: f32 = 16.0;
 /// The most worker threads baking tiles: a quarter of the machine's threads up to this.
 const WORKERS: usize = 4;
 /// The compute pass's workgroup size (`grass_made.wgsl`).
@@ -331,12 +332,11 @@ struct Walk {
     count: u32,
 }
 
-/// A view's buffers: its culling, its tiles, its cards, and its count with the draw's arguments after it.
+/// The view's buffers: its culling, its tiles, its cards, and its count with the draw's arguments after it.
 struct ViewBuffers {
     cull: wgpu::Buffer,
     tiles: wgpu::Buffer,
     counter: wgpu::Buffer,
-    capacity: u32,
     make: wgpu::BindGroup,
     draw: wgpu::BindGroup,
 }
@@ -360,6 +360,9 @@ pub(crate) struct Made {
     slots: Vec<Option<(i32, i32)>>,
     /// The tiles baked with no grass.
     bare: HashSet<(i32, i32)>,
+    /// The field's tiles within reach and [`LISTED_MOVE`] of the eye where they were listed, by column then row: a
+    /// frame looks at these alone (scanning the square of a dense field's reach took 0.6 ms of the frame).
+    listed: Option<(Vec2, Vec<(i32, i32)>)>,
     /// The tiles in reach this frame, resident.
     drawn: Vec<(i32, i32)>,
     /// The tiles in reach not yet resident.
@@ -370,7 +373,7 @@ pub(crate) struct Made {
     pub(crate) waits: bool,
     pool: wgpu::Buffer,
     index: wgpu::Buffer,
-    views: Vec<ViewBuffers>,
+    view: ViewBuffers,
     generate: wgpu::ComputePipeline,
     finish: wgpu::ComputePipeline,
     /// `RERBR_GRASS_STATS`: the main view's cards read back every [`STATS_EVERY`] frames and printed, with the frames
@@ -484,7 +487,7 @@ fn spawn_workers(field: &Arc<Field>, light: &Arc<Vec<[Light; 3]>>) -> Workers {
 }
 
 impl Made {
-    /// The grass of `field`, lit by `light` (each ground triangle's corners'), drawn with mesh `mesh`'s draw, its views'
+    /// The grass of `field`, lit by `light` (each ground triangle's corners'), drawn with mesh `mesh`'s draw, its
     /// cards bound by `drawn` ([`cards_layout`]).
     pub(crate) fn new(
         device: &wgpu::Device,
@@ -511,8 +514,7 @@ impl Made {
         };
         let profiles = init("grass profiles", bytemuck::cast_slice(&profiles));
         let pieces = init("grass pieces", bytemuck::cast_slice(&pieces));
-        let most = MAIN_CARDS;
-        let indices: Vec<u32> = (0..most).flat_map(|c| [0, 1, 2, 0, 2, 3].map(|k| c * 4 + k)).collect();
+        let indices: Vec<u32> = (0..CARDS).flat_map(|c| [0, 1, 2, 0, 2, 3].map(|k| c * 4 + k)).collect();
         let index = wgpu::util::DeviceExt::create_buffer_init(
             device,
             &wgpu::util::BufferInitDescriptor {
@@ -560,33 +562,29 @@ impl Made {
             })
         };
         let (generate, finish) = (pipeline("cs_generate"), pipeline("cs_finish"));
-        let views = (0..VIEWS)
-            .map(|view| {
-                let capacity = if view == 0 { MAIN_CARDS } else { MIRROR_CARDS };
-                let buffer = |label, size: u64, usage| {
-                    device.create_buffer(&wgpu::BufferDescriptor {
-                        label: Some(label),
-                        size,
-                        usage,
-                        mapped_at_creation: false,
-                    })
-                };
-                let copy = wgpu::BufferUsages::COPY_DST;
-                let cull = buffer("grass cull", size_of::<Cull>() as u64, wgpu::BufferUsages::UNIFORM | copy);
-                let tiles =
-                    buffer("grass tiles", (tiles * size_of::<Walk>()) as u64, wgpu::BufferUsages::STORAGE | copy);
-                let cards = buffer("grass cards", u64::from(capacity) * 64, wgpu::BufferUsages::STORAGE);
-                let counter = buffer(
-                    "grass counter",
-                    64,
-                    wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::INDIRECT | copy | wgpu::BufferUsages::COPY_SRC,
-                );
-                let make = [&cull, &tiles, &pool, &profiles, &pieces, &cards, &counter].map(|b| b.as_entire_binding());
-                let make = gpu_util::bind_group(device, "grass made", &layout, &make);
-                let draw = gpu_util::bind_group(device, "grass cards", drawn, &[cards.as_entire_binding()]);
-                ViewBuffers { cull, tiles, counter, capacity, make, draw }
-            })
-            .collect();
+        let view = {
+            let buffer = |label, size: u64, usage| {
+                device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some(label),
+                    size,
+                    usage,
+                    mapped_at_creation: false,
+                })
+            };
+            let copy = wgpu::BufferUsages::COPY_DST;
+            let cull = buffer("grass cull", size_of::<Cull>() as u64, wgpu::BufferUsages::UNIFORM | copy);
+            let tiles = buffer("grass tiles", (tiles * size_of::<Walk>()) as u64, wgpu::BufferUsages::STORAGE | copy);
+            let cards = buffer("grass cards", u64::from(CARDS) * 64, wgpu::BufferUsages::STORAGE);
+            let counter = buffer(
+                "grass counter",
+                64,
+                wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::INDIRECT | copy | wgpu::BufferUsages::COPY_SRC,
+            );
+            let make = [&cull, &tiles, &pool, &profiles, &pieces, &cards, &counter].map(|b| b.as_entire_binding());
+            let make = gpu_util::bind_group(device, "grass made", &layout, &make);
+            let draw = gpu_util::bind_group(device, "grass cards", drawn, &[cards.as_entire_binding()]);
+            ViewBuffers { cull, tiles, counter, make, draw }
+        };
         Made {
             field,
             light,
@@ -599,13 +597,14 @@ impl Made {
             resident: HashMap::new(),
             slots: vec![None; tiles],
             bare: HashSet::new(),
+            listed: None,
             drawn: Vec::new(),
             missing: 0,
             baked: (0, 0.0),
             waits: false,
             pool,
             index,
-            views,
+            view,
             generate,
             finish,
             stats: std::env::var_os("RERBR_GRASS_STATS").map(|_| {
@@ -623,8 +622,8 @@ impl Made {
 
     /// With [`Made::stats`], reads the main view's cards back a frame after copying them, and prints them with its
     /// tiles and candidates walked.
-    fn stats(&self, encoder: &mut wgpu::CommandEncoder, view: usize, walks: &[Walk]) {
-        let Some((device, read, frame)) = self.stats.as_ref().filter(|_| view == 0) else { return };
+    fn stats(&self, encoder: &mut wgpu::CommandEncoder, walks: &[Walk]) {
+        let Some((device, read, frame)) = &self.stats else { return };
         let n = frame.get();
         frame.set(n + 1);
         if n % STATS_EVERY == 1 {
@@ -638,14 +637,14 @@ impl Made {
                 "grass made: {} cards of {}, {} tiles walked, {candidates} candidates, {resident} tiles resident, {} missing, \
                  {} baked at {:.2} ms",
                 cards.unwrap_or(0),
-                self.views[0].capacity,
+                CARDS,
                 walks.len(),
                 self.missing,
                 self.baked.0,
                 self.baked.1 / self.baked.0.max(1) as f32,
             );
         } else if n % STATS_EVERY == 0 {
-            encoder.copy_buffer_to_buffer(&self.views[0].counter, 0, read, 0, 4);
+            encoder.copy_buffer_to_buffer(&self.view.counter, 0, read, 0, 4);
         }
     }
 
@@ -673,13 +672,17 @@ impl Made {
         let centre = |(x, z): (i32, i32)| Vec2::new((x as f32 + 0.5) * TILE, (z as f32 + 0.5) * TILE);
         let away = |tile: (i32, i32)| seen(centre(tile) - eye.xz(), forward);
         let reach = self.field.level.reach() + TILE;
-        let (cx, cz) = tile_of(eye);
-        let r = (reach / TILE).ceil() as i32;
-        let mut wanted: Vec<((i32, i32), f32)> = (cx - r..=cx + r)
-            .flat_map(|x| (cz - r..=cz + r).map(move |z| (x, z)))
-            .filter(|tile| self.field.tiles.contains_key(tile) && !self.bare.contains(tile))
-            .map(|tile| (tile, away(tile)))
-            .filter(|&(_, d)| d < reach)
+        // A tile seen within reach (`seen`, no nearer than its distance) is within reach of the eye, so within reach
+        // and the move of where the list was made.
+        if self.listed.as_ref().is_none_or(|(at, _)| at.distance(eye.xz()) > LISTED_MOVE) {
+            let tiles = tiles_near(|tile| self.field.tiles.contains_key(tile), eye, reach + LISTED_MOVE);
+            self.listed = Some((eye.xz(), tiles));
+        }
+        let listed = self.listed.as_ref().map_or(&[][..], |(_, tiles)| &tiles[..]);
+        let mut wanted: Vec<((i32, i32), f32)> = listed
+            .iter()
+            .map(|&tile| (tile, away(tile)))
+            .filter(|&(tile, d)| d < reach && !self.bare.contains(&tile))
             .collect();
         wanted.sort_by(|a, b| a.1.total_cmp(&b.1));
         wanted.truncate(self.slots.len());
@@ -741,18 +744,16 @@ impl Made {
         }
     }
 
-    /// Records the compute pass making view `view`'s cards (0 the main view, 1 and 2 the mirrors, [`VIEWS`]) for
-    /// `view_projection` into `encoder`: each resident tile in reach and in view, with as many of its candidates as the
+    /// Records the compute pass making the main view's cards for `view_projection` (drawn `height` pixels high) into `encoder`: each resident tile in reach and in view, with as many of its candidates as the
     /// density grows at its nearest point ([`density`]).
     pub(crate) fn make(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         queue: &wgpu::Queue,
-        view: usize,
         view_projection: Mat4,
         height: u32,
     ) {
-        let Some(buffers) = self.views.get(view) else { return };
+        let buffers = &self.view;
         let eye = crate::camera::eye(view_projection);
         let profile = self.profile(view_projection, height);
         let frustum = crate::camera::Frustum::from_view_projection(view_projection);
@@ -787,13 +788,13 @@ impl Made {
             planes,
             eye: eye.extend(0.0).to_array(),
             profile,
-            info: [walks.len() as u32, buffers.capacity, u32::from(!self.field.fx.is_empty()), CANDIDATES],
+            info: [walks.len() as u32, CARDS, u32::from(!self.field.fx.is_empty()), CANDIDATES],
         };
         queue.write_buffer(&buffers.cull, 0, bytemuck::bytes_of(&cull));
         if !walks.is_empty() {
             queue.write_buffer(&buffers.tiles, 0, bytemuck::cast_slice(&walks));
         }
-        self.stats(encoder, view, &walks);
+        self.stats(encoder, &walks);
         encoder.clear_buffer(&buffers.counter, 0, Some(ARGS_OFFSET));
         let mut pass = encoder
             .begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("grass made"), timestamp_writes: None });
@@ -806,14 +807,25 @@ impl Made {
         pass.dispatch_workgroups(1, 1, 1);
     }
 
-    /// Draws view `view`'s cards ([`Made::make`]) with the pipeline and groups 0 to 2 set: binds its cards (group 3)
+    /// Draws the main view's cards ([`Made::make`]) with the pipeline and groups 0 to 2 set: binds its cards (group 3)
     /// and the grass's index buffer, which the caller's mesh draws bind again ([`crate::renderer`]'s `Bound`).
-    pub(crate) fn draw(&self, pass: &mut wgpu::RenderPass<'_>, view: usize) {
-        let Some(buffers) = self.views.get(view) else { return };
+    pub(crate) fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
+        let buffers = &self.view;
         pass.set_bind_group(3, &buffers.draw, &[]);
         pass.set_index_buffer(self.index.slice(..), wgpu::IndexFormat::Uint32);
         pass.draw_indexed_indirect(&buffers.counter, ARGS_OFFSET);
     }
+}
+
+/// The tiles (those `has` holds) whose middle lies within `near` metres of `eye` on the ground, by column then row.
+fn tiles_near(has: impl Fn(&(i32, i32)) -> bool, eye: Vec3, near: f32) -> Vec<(i32, i32)> {
+    let (cx, cz) = tile_of(eye);
+    let r = (near / TILE).ceil() as i32 + 1;
+    let centre = |(x, z): (i32, i32)| Vec2::new((x as f32 + 0.5) * TILE, (z as f32 + 0.5) * TILE);
+    (cx - r..=cx + r)
+        .flat_map(|x| (cz - r..=cz + r).map(move |z| (x, z)))
+        .filter(|&tile| centre(tile).distance(eye.xz()) < near && has(&tile))
+        .collect()
 }
 
 #[cfg(test)]
@@ -925,6 +937,31 @@ mod tests {
         }
         field.triangles[1].first = 1;
         assert!(at(&field) < 0.2, "{}", at(&field));
+    }
+
+    #[test]
+    fn the_listed_tiles_give_what_a_scan_of_the_reach_gives_within_their_move() {
+        // A patchy field: every third tile or so.
+        let has = |&(x, z): &(i32, i32)| (x * 7 + z * 13).rem_euclid(3) != 0;
+        let reach = 300.0 + TILE;
+        let centre = |(x, z): (i32, i32)| Vec2::new((x as f32 + 0.5) * TILE, (z as f32 + 0.5) * TILE);
+        let at = Vec3::new(1234.5, 0.0, -987.25);
+        let listed = tiles_near(has, at, reach + LISTED_MOVE);
+        for k in 0..64 {
+            let angle = k as f32 * 0.7;
+            let step = LISTED_MOVE * (k as f32 / 64.0);
+            let eye = at + Vec3::new(angle.cos() * step, 0.0, angle.sin() * step);
+            let forward = Vec2::new((angle * 1.9).cos(), (angle * 1.9).sin());
+            let away = |tile: (i32, i32)| seen(centre(tile) - eye.xz(), forward);
+            let (cx, cz) = tile_of(eye);
+            let r = (reach / TILE).ceil() as i32;
+            let scanned: Vec<_> = (cx - r..=cx + r)
+                .flat_map(|x| (cz - r..=cz + r).map(move |z| (x, z)))
+                .filter(|tile| has(tile) && away(*tile) < reach)
+                .collect();
+            let from_list: Vec<_> = listed.iter().copied().filter(|&tile| away(tile) < reach).collect();
+            assert_eq!(from_list, scanned, "eye {eye}");
+        }
     }
 }
 

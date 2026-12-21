@@ -191,7 +191,7 @@ pub fn ground_probe<S: WheelStore>(
     let object = tuning.collision;
 
     let radius = calls.effective_radius(o + TYRE_SCRATCH);
-    blk_set(mem, o, minus, RAY_OFFSET, mem.u32(MINUS_EDGE_OFFSET));
+    blk_set(mem, o, minus, RAY_OFFSET, crate::exe_view::u32(MINUS_EDGE_OFFSET));
     blk_set(mem, o, centre, RAY_OFFSET, 0.0f32.to_bits());
     blk_set(mem, o, plus, RAY_OFFSET, PLUS_EDGE_OFFSET.to_bits());
     mem.set(o, slot::ground_body, 0);

@@ -28,6 +28,8 @@ pub struct Pose {
     pub j: Vec3,
     /// The steering (kingpin) axis, unit, upward: the line the knuckle turns about as the rack moves.
     pub steer_axis: Vec3,
+    /// A point on the steering line (ISO car frame, with the wheel's travel and steer).
+    pub steer_point: Vec3,
     /// `d(spin_axis)/dq`, per m: the knuckle's turn with travel (camber and bump steer), `spin_axis x spin_rate`
     /// being its rotation per metre about any axis but the spin axis.
     pub spin_rate: Vec3,
@@ -39,6 +41,8 @@ struct Node {
     j: DVec3,
     spin: DVec3,
     steer: DVec3,
+    /// A point on the steering line.
+    steer_point: DVec3,
 }
 
 /// Where a table came from.
@@ -69,6 +73,27 @@ pub struct Kinematics {
     /// A twist-beam corner's roll steer: the axle's yaw (rad) per metre its own element travel exceeds the other
     /// wheel's. Its table's second argument is then the other wheel's travel, not a rack.
     roll_steer: Option<f64>,
+    /// What a strut table was built from, to build it again with a part moved ([`Kinematics::damaged`]).
+    recipe: Option<Recipe>,
+}
+
+/// The arguments a strut table was built with: its points as given, the travel range and rack it was tabulated over,
+/// and the travel scale applied after ([`Kinematics::with_travel_scale`]).
+#[derive(Clone, Copy, Debug)]
+struct Recipe {
+    points: StrutPoints,
+    q_range: (f32, f32),
+    rack_full: f32,
+    steered: bool,
+    scale: Option<f64>,
+}
+
+/// What damage did to a strut's parts, in metres: the top mount's move on the body (ISO frame) and the tie rod's
+/// shortening ([`Kinematics::damaged`]).
+#[derive(Clone, Copy, Debug, PartialEq, Default)]
+pub struct StrutDamage {
+    pub top_mount_move: [f64; 3],
+    pub rod_shorter: f64,
 }
 
 /// The table's step in element travel, m.
@@ -96,6 +121,8 @@ pub struct StrutPoints {
     pub rod_outer: DVec3,
     pub centre: DVec3,
     pub spin_axis: DVec3,
+    /// The tie rod's length change from the one the points make, m (the static toe's adjustment).
+    pub rod_trim: f64,
 }
 
 /// A front strut's steering axis as published figures (no hardpoints): caster, kingpin inclination and scrub radius at
@@ -161,6 +188,7 @@ struct Solved {
     centre: DVec3,
     spin: DVec3,
     steer: DVec3,
+    joint: DVec3,
     arm: f64,
     turn: f64,
 }
@@ -195,7 +223,7 @@ impl Strut {
         let d = p.top_mount - p.ball_joint;
         let length0 = d.dot(z);
         let offset = d - z * length0;
-        let rod_length = (p.rod_outer - p.rack_end).length();
+        let rod_length = (p.rod_outer - p.rack_end).length() + p.rod_trim;
         if length0 < 0.1 || rod_length < 0.05 {
             return Err(format!("strut length {length0:.3} m, tie rod {rod_length:.3} m"));
         }
@@ -230,6 +258,7 @@ impl Strut {
             centre: joint + knuckle(p.centre - p.ball_joint),
             spin: knuckle(p.spin_axis).normalize(),
             steer: line,
+            joint,
             arm,
             turn,
         })
@@ -283,15 +312,33 @@ impl Kinematics {
                 } else {
                     (centre + rise, up * f64::from(motion_ratio))
                 };
-                nodes.push(Node { centre, j, spin: rotate(spin0, dir, yaw), steer: dir });
+                // The stated line is fixed in the car (the wheel turns about it whatever its travel); the plain one is the
+                // vertical through the wheel centre.
+                let steer_point = if axis.is_some() && steered { foot } else { centre };
+                nodes.push(Node { centre, j, spin: rotate(spin0, dir, yaw), steer: dir, steer_point });
             }
         }
-        Kinematics { source: Source::Straight, q0, dq, nq, s0, ds, ns, nodes, extrapolated: 0, roll_steer: None }
+        Kinematics {
+            source: Source::Straight,
+            q0,
+            dq,
+            nq,
+            s0,
+            ds,
+            ns,
+            nodes,
+            extrapolated: 0,
+            roll_steer: None,
+            recipe: None,
+        }
     }
 
     /// The same linkage with its travel counted in another element's metres: `scale` of them per metre of this
     /// table's travel (`J` divided by it). For a source whose rates are along an element the linkage is not.
     pub fn with_travel_scale(mut self, scale: f64) -> Kinematics {
+        if let Some(recipe) = self.recipe.as_mut() {
+            recipe.scale = Some(scale);
+        }
         self.q0 *= scale;
         self.dq *= scale;
         // The yaw per metre of travel difference: a metre of the new travel is `1 / scale` of the old.
@@ -344,6 +391,7 @@ impl Kinematics {
                         j: (up - down) / (2.0 * J_STEP),
                         spin: rotate(points.spin_axis, axis, theta),
                         steer: DVec3::Z,
+                        steer_point: centre,
                     })
                 })();
                 let node = match node {
@@ -351,7 +399,11 @@ impl Kinematics {
                     None => {
                         let l = last.ok_or_else(|| format!("the arm does not reach a rise of {w:.3} m"))?;
                         extrapolated += 1;
-                        Node { centre: l.centre + l.j * (dq * dir as f64), ..l }
+                        Node {
+                            centre: l.centre + l.j * (dq * dir as f64),
+                            steer_point: l.steer_point + l.j * (dq * dir as f64),
+                            ..l
+                        }
                     }
                 };
                 nodes[iq as usize] = Some(node);
@@ -389,6 +441,7 @@ impl Kinematics {
             nodes,
             extrapolated,
             roll_steer: Some(roll_steer),
+            recipe: None,
         };
         // The coefficient is per metre of the table's own travel; `with_travel_scale` rescales it.
         k.roll_steer = Some(roll_steer);
@@ -406,9 +459,42 @@ impl Kinematics {
         let strut = Strut::new(points)?;
         let init = strut.solve(0.0, 0.0, (0.0, 0.0)).ok_or("the linkage does not close at init")?;
         let miss = (init.centre - points.centre).length();
-        if miss > 1e-6 {
+        // A trimmed rod turns the knuckle about its steering axis, the centre swinging with it (a toe's fraction of the
+        // scrub: sub-millimetre); only an untrimmed linkage must close on the stated pose.
+        if miss > if points.rod_trim == 0.0 { 1e-6 } else { 5e-3 } {
             return Err(format!("the linkage misses the init wheel centre by {miss:.2e} m"));
         }
+        let recipe = Recipe { points, q_range, rack_full, steered, scale: None };
+        Self::tabulate(&strut, init, q_range, rack_full, steered, recipe, false)
+    }
+
+    /// This strut's table built again with its parts as damage left them: the top mount moved on the body and the tie rod
+    /// shortened, the knuckle's own geometry (its strut offset and free length, the rod's length) as it was built. The
+    /// table of a strut that has no damage is the one built first; a table that is not a strut's, or that no longer
+    /// closes with the parts moved, is an error. The change is from the undamaged parts, whatever damage the table has now.
+    pub fn damaged(&self, damage: &StrutDamage) -> Result<Kinematics, String> {
+        let recipe = self.recipe.ok_or("only a strut with its points has parts to damage")?;
+        let mut strut = Strut::new(recipe.points)?;
+        strut.p.top_mount += DVec3::from_array(damage.top_mount_move);
+        strut.rod_length -= damage.rod_shorter;
+        let init = strut.solve(0.0, 0.0, (0.0, 0.0)).ok_or("the damaged linkage does not close at init")?;
+        let table = Self::tabulate(&strut, init, recipe.q_range, recipe.rack_full, recipe.steered, recipe, true)?;
+        Ok(match recipe.scale {
+            Some(scale) => table.with_travel_scale(scale),
+            None => table,
+        })
+    }
+
+    /// The table over the travel range and the rack from the strut's init solution.
+    fn tabulate(
+        strut: &Strut,
+        init: Solved,
+        q_range: (f32, f32),
+        rack_full: f32,
+        steered: bool,
+        recipe: Recipe,
+        lenient: bool,
+    ) -> Result<Kinematics, String> {
         // The rack's sign that steers right: a small rack travel turning the wheel's front to the right.
         let mut sign = 1.0;
         if steered {
@@ -430,19 +516,31 @@ impl Kinematics {
         let is0 = ns / 2;
         // Sweep outward from the init pose: along the rack at q = 0, then along q from each rack node.
         let mut along_rack = vec![(init.arm, init.turn); ns];
+        // The rack nodes the linkage reaches (a damaged one may not reach the rack's ends: the tie rod binds there and the
+        // wheel stays where it stopped).
+        let mut reach = (0usize, ns - 1);
         for dir in [1isize, -1] {
             let mut near = (init.arm, init.turn);
             let mut is = is0 as isize;
             while is >= 0 && (is as usize) < ns {
                 let s = (s0 + ds * is as f64) * sign;
                 let at_zero = q0 + dq * iq0 as f64;
-                let solved = strut.solve(at_zero, s, near).ok_or("the linkage does not close across the rack")?;
+                let Some(solved) = strut.solve(at_zero, s, near) else {
+                    if !lenient {
+                        return Err("the linkage does not close across the rack".into());
+                    }
+                    match dir {
+                        1 => reach.1 = (is - 1) as usize,
+                        _ => reach.0 = (is + 1) as usize,
+                    }
+                    break;
+                };
                 near = (solved.arm, solved.turn);
                 along_rack[is as usize] = near;
                 is += dir;
             }
         }
-        for is in 0..ns {
+        for is in reach.0..=reach.1 {
             let s = (s0 + ds * is as f64) * sign;
             for dir in [1isize, -1] {
                 let mut near = along_rack[is];
@@ -460,7 +558,13 @@ impl Kinematics {
                     let node = match solve(near) {
                         Some((solved, j)) => {
                             near = (solved.arm, solved.turn);
-                            Node { centre: solved.centre, j, spin: solved.spin, steer: solved.steer }
+                            Node {
+                                centre: solved.centre,
+                                j,
+                                spin: solved.spin,
+                                steer: solved.steer,
+                                steer_point: solved.joint,
+                            }
                         }
                         None => {
                             // Past the linkage's reach (the arm cannot span the strut): the travel the clamp still
@@ -468,7 +572,11 @@ impl Kinematics {
                             let l =
                                 last.ok_or_else(|| format!("the linkage does not close at element travel {q:.3} m"))?;
                             extrapolated += 1;
-                            Node { centre: l.centre + l.j * (dq * dir as f64), ..l }
+                            Node {
+                                centre: l.centre + l.j * (dq * dir as f64),
+                                steer_point: l.steer_point + l.j * (dq * dir as f64),
+                                ..l
+                            }
                         }
                     };
                     nodes[is * nq + iq as usize] = Some(node);
@@ -477,8 +585,27 @@ impl Kinematics {
                 }
             }
         }
+        // Past the reach the wheel is where the last rack node left it.
+        for is in (0..reach.0).chain(reach.1 + 1..ns) {
+            let edge = is.clamp(reach.0, reach.1);
+            for iq in 0..nq {
+                nodes[is * nq + iq] = nodes[edge * nq + iq];
+            }
+        }
         let nodes = nodes.into_iter().map(|n| n.expect("every node solved")).collect();
-        Ok(Kinematics { source: Source::Strut, q0, dq, nq, s0, ds, ns, nodes, extrapolated, roll_steer: None })
+        Ok(Kinematics {
+            source: Source::Strut,
+            q0,
+            dq,
+            nq,
+            s0,
+            ds,
+            ns,
+            nodes,
+            extrapolated,
+            roll_steer: None,
+            recipe: Some(recipe),
+        })
     }
 
     /// The pose at element compression `q` and rightward rack travel `rack` (clamped to the table). A twist-beam
@@ -499,7 +626,7 @@ impl Kinematics {
         let row = |is: usize| {
             let a = &self.nodes[is * self.nq + iq];
             if self.nq < 2 {
-                return (a.centre, a.j, a.spin, a.steer, DVec3::ZERO);
+                return (a.centre, a.j, a.spin, (a.steer, a.steer_point), DVec3::ZERO);
             }
             let b = &self.nodes[is * self.nq + iq + 1];
             let h = self.dq;
@@ -511,12 +638,24 @@ impl Kinematics {
             let j = (a.centre * (6.0 * t2 - 6.0 * t) + b.centre * (-6.0 * t2 + 6.0 * t)) / h
                 + a.j * (3.0 * t2 - 4.0 * t + 1.0)
                 + b.j * (3.0 * t2 - 2.0 * t);
-            (centre, j, a.spin.lerp(b.spin, t), a.steer.lerp(b.steer, t), (b.spin - a.spin) / h)
+            (
+                centre,
+                j,
+                a.spin.lerp(b.spin, t),
+                (a.steer.lerp(b.steer, t), a.steer_point.lerp(b.steer_point, t)),
+                (b.spin - a.spin) / h,
+            )
         };
         let (c0, j0, sp0, st0, sr0) = row(is);
-        let (centre, j, spin, steer, spin_rate) = if self.ns > 1 && ts > 0.0 {
+        let (centre, j, spin, (steer, steer_point), spin_rate) = if self.ns > 1 && ts > 0.0 {
             let (c1, j1, sp1, st1, sr1) = row(is + 1);
-            (c0.lerp(c1, ts), j0.lerp(j1, ts), sp0.lerp(sp1, ts), st0.lerp(st1, ts), sr0.lerp(sr1, ts))
+            (
+                c0.lerp(c1, ts),
+                j0.lerp(j1, ts),
+                sp0.lerp(sp1, ts),
+                (st0.0.lerp(st1.0, ts), st0.1.lerp(st1.1, ts)),
+                sr0.lerp(sr1, ts),
+            )
         } else {
             (c0, j0, sp0, st0, sr0)
         };
@@ -531,6 +670,7 @@ impl Kinematics {
             spin_axis: spin_unit.as_vec3(),
             j: j.as_vec3(),
             steer_axis: steer.normalize().as_vec3(),
+            steer_point: steer_point.as_vec3(),
             // The unit axis' derivative: the interpolant's, less its part along the axis, over its length.
             spin_rate: ((spin_rate - spin_unit * spin_rate.dot(spin_unit)) / len).as_vec3(),
         }
@@ -554,16 +694,30 @@ impl Kinematics {
 
     /// The road wheel's turn per metre of rightward rack at init, rad/m (positive), for the steering's reads.
     pub fn steer_gain(&self) -> f32 {
+        self.steer_gain_at(0.0)
+    }
+
+    /// Steering ratio at the reference travel, rad/m.
+    pub fn steer_gain_at(&self, rack: f32) -> f32 {
+        self.steer_gain_at_travel(0.0, rack)
+    }
+
+    /// Rightward knuckle rotation per metre of rack at the current suspension compression.
+    /// For unit steering axis k and spindle s, ds/d(angle) = k × s. Project onto that
+    /// tangent to measure the rotation about the inclined line that carries the moment.
+    pub fn steer_gain_at_travel(&self, q: f32, rack: f32) -> f32 {
         if self.ns < 2 {
             return 0.0;
         }
-        let yaw = |rack: f32| {
-            let s = self.at(0.0, rack).spin_axis;
-            s.y.atan2(s.x)
-        };
+        let pose = self.at(q, rack);
+        let tangent = pose.steer_axis.cross(pose.spin_axis);
+        let norm = tangent.length_squared();
+        if norm < 1e-6 {
+            return 0.0;
+        }
         let h = (self.ds as f32).min(1e-3);
-        // A rightward turn takes the spin axis clockwise: its heading falls.
-        ((yaw(-h) - yaw(h)) / (2.0 * h)).abs()
+        let delta = self.at(q, rack - h).spin_axis - self.at(q, rack + h).spin_axis;
+        delta.dot(tangent) / (2.0 * h * norm)
     }
 }
 
@@ -608,6 +762,7 @@ mod tests {
             rod_outer: DVec3::new(2.63, 0.66, 0.16),
             centre: DVec3::new(2.5, 0.74, 0.30),
             spin_axis: DVec3::new(0.0, (-0.03f64).cos(), (-0.03f64).sin()),
+            rod_trim: 0.0,
         }
     }
 
@@ -624,6 +779,18 @@ mod tests {
         let p = k.at(0.0, 0.0);
         assert!((p.centre.as_dvec3() - left_front().centre).length() < 1e-6, "{:?}", p.centre);
         assert!((p.spin_axis.as_dvec3() - left_front().spin_axis).length() < 1e-6);
+    }
+
+    #[test]
+    fn a_rod_trim_toes_the_wheel_in_at_the_centred_rack() {
+        let heading = |trim: f64| {
+            let p = StrutPoints { rod_trim: trim, ..left_front() };
+            let s = Kinematics::strut(p, (-0.06, 0.10), 0.07, true).unwrap().at(0.0, 0.0).spin_axis;
+            f64::from(s.x).atan2(f64::from(s.y))
+        };
+        // A millimetre of rod turns the wheel by a fraction of a degree, linearly, and the other way for the other sign.
+        let (a, b) = (heading(1e-3) - heading(0.0), heading(-1e-3) - heading(0.0));
+        assert!(a.abs() > 1e-3 && (a + b).abs() < 0.05 * a.abs(), "{a} {b}");
     }
 
     #[test]
@@ -686,6 +853,17 @@ mod tests {
         let k =
             Kinematics::straight(Vec3::new(2.5, 0.75, 0.3), Vec3::Y, 1.1, (-0.1, 0.1), 0.07, 0.08, true, Some(axis));
         (k, axis)
+    }
+
+    #[test]
+    fn inclined_axis_gain_is_the_inverse_arm_through_travel_and_lock() {
+        let (k, _) = published_axis();
+        for q in [-0.04, 0.0, 0.08] {
+            for rack in [-0.065, 0.0, 0.035] {
+                let gain = k.steer_gain_at_travel(q, rack);
+                assert!((gain - 1.0 / 0.08).abs() < 0.04, "{q} {rack}: {gain}");
+            }
+        }
     }
 
     #[test]

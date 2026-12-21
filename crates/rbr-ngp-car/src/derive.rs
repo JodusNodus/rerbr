@@ -52,6 +52,36 @@ fn ratio(view: &View, id: f64) -> Option<f64> {
     (pinion > 0.0 && gear != 0.0).then_some(gear / pinion)
 }
 
+/// The final drive ratios the setup can choose among: for each of the final drive rows `FinalDriveOptionsMin..=Max` and
+/// each drop gear row `DropGearOptionsMin..=Max` of the options file, the ratio the setup's `FinalDriveId` and `DropGearId`
+/// make of them (as [`surface_views`] reads the default's), ascending, each once. Empty where the file states no rows.
+pub fn final_drive_choices(view: &View) -> Vec<f64> {
+    let rows = |what: &str| -> Vec<f64> {
+        let get = |end: &str| view.number(Role::Options, &["DriveOptions"], &format!("{what}Options{end}"));
+        match (get("Min"), get("Max")) {
+            (Some(lo), Some(hi)) if lo >= 0.0 && hi >= lo && hi - lo < 64.0 => {
+                (lo as u32..=hi as u32).map(f64::from).collect()
+            }
+            _ => Vec::new(),
+        }
+    };
+    let (finals, drops) = (rows("FinalDrive"), rows("DropGear"));
+    let mut out: Vec<f64> = Vec::new();
+    for f in &finals {
+        for d in &drops {
+            if let (Some(a), Some(b)) = (ratio(view, *f), ratio(view, *d).map(f64::recip)) {
+                let r = a * b;
+                if r.is_finite() && r > 0.0 {
+                    out.push(r);
+                }
+            }
+        }
+    }
+    out.sort_by(f64::total_cmp);
+    out.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+    out
+}
+
 pub fn fill(view: &View, car: &mut Car) {
     let derived = |car: &mut Car, field: &str, rule: &str| {
         car.provenance.insert(field.to_owned(), Source::Derived(rule.to_owned()));
@@ -79,24 +109,69 @@ pub fn fill(view: &View, car: &mut Car) {
         };
         derived(car, "driveline.layout", "drivetrain type, the low nibble of Features_NGP");
     }
+    let views = surface_views(view, car);
+    if !views.gear_ratios.is_empty() {
+        car.driveline.gear_ratios = views.gear_ratios;
+        car.driveline.reverse_ratio = views.reverse_ratio;
+        car.driveline.final_drive = views.final_drive;
+        derived(car, "driveline.gear_ratios", "the default setup's gear ids through the gear list (teeth ratio)");
+        derived(car, "driveline.final_drive", "final drive row times the drop gear row inverted, of the default setup");
+    }
+    let choices = final_drive_choices(view);
+    if !choices.is_empty() {
+        car.setup.entry("driveline.final_drive".to_owned()).or_default().values = Some(choices);
+    }
+    if views.handbrake_torque.is_some() {
+        car.brakes.handbrake_torque = views.handbrake_torque;
+        derived(
+            car,
+            "brakes.handbrake_torque",
+            "pad friction x MaxHandbrakePressure x HandbrakePercentage_NGP x the rear wheels' piston area x effective radius",
+        );
+    }
+}
+
+/// The derived views that follow the default setup (and the options file) of a surface: its gearing and handbrake.
+#[derive(Default)]
+pub struct SurfaceViews {
+    pub gear_ratios: Vec<f64>,
+    pub reverse_ratio: Option<f64>,
+    pub final_drive: Option<f64>,
+    pub handbrake_torque: Option<f64>,
+}
+
+/// The surface views of `view`'s default setup. The handbrake's torque on the rear axle: NGP's rear brakes take
+/// `MaxHandbrakePressure` times the setup's `HandbrakePercentage_NGP` (1 without one) at a full pull, on top of the
+/// pedal's pressure, over the same pad, pistons and radii as the service brake (`engine_driveline::brake::brake_step`,
+/// the handbrake term; the front wheels' gain is 0), here with `car`'s brake values.
+pub fn surface_views(view: &View, car: &Car) -> SurfaceViews {
+    let mut out = SurfaceViews::default();
+    if let (Some(mu), Some(pressure)) =
+        (car.brakes.pad_friction, view.number(Role::Common, &["CAR_ROOT", "Drive"], "MaxHandbrakePressure"))
+    {
+        let share = view.number(Role::Setup, &["CarSetup", "Drive"], "HandbrakePercentage_NGP").unwrap_or(1.0);
+        let rear: Option<f64> = car.brakes.wheels[2..].iter().map(|w| Some(w.piston_area? * w.effective_radius?)).sum();
+        if let Some(rear) = rear.filter(|r| *r > 0.0 && pressure > 0.0) {
+            out.handbrake_torque = Some(mu * pressure * share * rear);
+        }
+    }
     let id = |key: &str| view.number(Role::Setup, &["CarSetup", "Drive"], key);
     // GearId0 is reverse (a negative gear), the next is neutral (no teeth), the rest the forward gears.
     let ids: Vec<f64> = (0..16).map_while(|k| id(&format!("GearId{k}"))).collect();
     let gear = |k: usize| ids.get(k).and_then(|i| ratio(view, *i));
     let forward: Vec<f64> = (1..ids.len()).filter_map(gear).filter(|r| *r > 0.0).collect();
     if !forward.is_empty() {
-        car.driveline.gear_ratios = forward;
-        car.driveline.reverse_ratio = gear(0).map(f64::abs);
+        out.gear_ratios = forward;
+        out.reverse_ratio = gear(0).map(f64::abs);
         // The drop gear's row holds the big wheel as the pinion: its reduction is the row's ratio inverted (all 42 packs
         // give 3.5 to 7.5 this way, 0.1 to 0.3 the other).
         let drive = |key: &str| id(key).and_then(|i| ratio(view, i));
-        car.driveline.final_drive = match (drive("FinalDriveId"), drive("DropGearId").map(f64::recip)) {
+        out.final_drive = match (drive("FinalDriveId"), drive("DropGearId").map(f64::recip)) {
             (Some(a), Some(b)) => Some(a * b),
             (a, b) => a.or(b),
         };
-        derived(car, "driveline.gear_ratios", "the default setup's gear ids through the gear list (teeth ratio)");
-        derived(car, "driveline.final_drive", "final drive row times the drop gear row inverted, of the default setup");
     }
+    out
 }
 
 const BLOCK: [&str; 4] = ["LF", "RF", "LB", "RB"];
@@ -281,10 +356,19 @@ pub fn fill_parts(view: &View, car: &mut Car) {
     for a in 0..2 {
         if let (Some(carcass), Some(tread)) = (car.tyres[a].carcass_radius, car.tyres[a].tread_depth) {
             car.tyres[a].radius = Some(carcass + tread);
-            car.provenance.insert(
-                format!("tyres.{}.radius", ["front", "rear"][a]),
-                Source::Derived("CarcassRadius_NGP + TreadDepth_NGP".into()),
-            );
+            let axle = ["front", "rear"][a];
+            // A variant can override either part of the fitted tyre independently.
+            for variant in car.variants.values_mut() {
+                let part = |field: &str, base| {
+                    variant.patch.get(&format!("tyres.{axle}.{field}")).and_then(|v| v.as_f64()).unwrap_or(base)
+                };
+                let radius = part("carcass_radius", carcass) + part("tread_depth", tread);
+                if radius != carcass + tread {
+                    variant.patch.insert(format!("tyres.{axle}.radius"), serde_json::json!(radius));
+                }
+            }
+            car.provenance
+                .insert(format!("tyres.{axle}.radius"), Source::Derived("CarcassRadius_NGP + TreadDepth_NGP".into()));
         }
     }
     let Some(radius) = car.tyre_radius else { return };

@@ -3,8 +3,6 @@
 
 pub use crate::physics_core::contact_loop::{advance_contact_bodies, advance_contact_bodies_remainder, collide_window};
 
-use crate::store::Raw;
-
 /// A collision event's two solids (`+0xa0`, then `+0x98`).
 pub const EVENT_SOLIDS_AT: [u32; 2] = [0xa0, 0x98];
 /// The solid's slot 0x80 (its vtable entry), which the damper workers ask first: whether the solid takes part (name
@@ -35,10 +33,5 @@ impl CollideStack {
     /// The entity slots after the passes.
     pub fn slot_sp(self) -> u32 {
         self.entry - 0x30
-    }
-
-    /// Writes the fraction `CollideWork` leaves in its argument slot (`fst` reuses it for the clamped fraction).
-    pub fn record_fraction(self, store: &mut impl Raw, fraction: f32) {
-        store.set_f32(self.entry + 4, fraction);
     }
 }

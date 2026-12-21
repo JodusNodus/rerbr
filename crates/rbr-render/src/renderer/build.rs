@@ -1,6 +1,6 @@
 //! Building a [`Renderer`]: uploading the stage and making its pipelines and bind groups.
 
-use super::enhance::{AntiAliasing, Enhance, ReflectionScale};
+use super::enhance::{AntiAliasing, CockpitLighting, Detail, Enhance, ReflectionScale};
 use super::gpu::Gpu;
 use super::meshes::mesh_bounds;
 use super::meshes::{transformed_vertices, GpuDraw, GpuMesh, InteractiveGpu, Packing};
@@ -15,7 +15,9 @@ use super::uniforms::{frame_index, FrameBinding, FrameUniform};
 use super::uniforms::{LampUniform, MAX_LAMPS};
 use super::Renderer;
 use super::SHADER;
-use super::{bounce, cloud_volume, meshes, mirrors, motion, occlusion, occlusion_cull, probes, reflection, shadows};
+use super::{
+    bounce, cloud_volume, meshes, mirrors, motion, occlusion, occlusion_cull, probes, reflection, shadows, skinning,
+};
 use crate::dials;
 use crate::effects::Effects;
 use crate::foliage;
@@ -56,7 +58,8 @@ impl Renderer {
         let format = SCENE_FORMAT;
 
         let [frame_layout, shadow_layout, texture_layout] = layouts(&device);
-        let (shadow_view, shadow_layers, shadow_sampler) = shadow_map(&device);
+        let car_shadow_size = shadows::shadow_size(enhance.detail);
+        let (shadow_view, shadow_layers, shadow_sampler) = shadow_map(&device, car_shadow_size);
 
         let quality = sun::Quality::of(&enhance);
         let sun = SunShadow::new(&device, &texture_layout, quality);
@@ -92,7 +95,9 @@ impl Renderer {
             .map(|v| Vec3::from(v.position))
             .filter(|&p| crate::coords::on_stage(p))
             .fold(None, |b: Option<(Vec3, Vec3)>, p| Some(b.map_or((p, p), |(low, high)| (low.min(p), high.max(p)))));
-        let shadow_range = shadows::ShadowRange::new(&device, &shadow_view);
+        let shadow_range = shadows::ShadowRange::new(&device, &shadow_view, car_shadow_size);
+        let car_ground_view = super::car_ground::target(&device);
+        let cabin_lights_view = super::cabin_lights::target(&device);
         // The volumetric clouds' shadow map ([`cloud_volume::shadow_target`]), read by every draw.
         let (cloud_shadow_view, cloud_shadow_sampler) = cloud_volume::shadow_target(&device);
         // The instanced models' records and crowns are bound with the frame.
@@ -149,6 +154,14 @@ impl Renderer {
                     wgpu::BindGroupEntry { binding: 21, resource: placed_storage.records.as_entire_binding() },
                     wgpu::BindGroupEntry { binding: 22, resource: placed_storage.crowns.as_entire_binding() },
                     wgpu::BindGroupEntry { binding: 23, resource: wgpu::BindingResource::TextureView(&relief) },
+                    wgpu::BindGroupEntry {
+                        binding: 24,
+                        resource: wgpu::BindingResource::TextureView(&car_ground_view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 25,
+                        resource: wgpu::BindingResource::TextureView(&cabin_lights_view),
+                    },
                 ],
             });
             FrameBinding { buffer, bind_group }
@@ -186,12 +199,12 @@ impl Renderer {
                         let mask = dds::parse(bytes).ok()?;
                         // DXT1 has no alpha to read (its texels are opaque).
                         let view = dds_texture(&device, &queue, &mask).create_view(&Default::default());
-                        Some(Glow { view, alpha: mask.format != dds::Format::Dxt1, kind })
+                        Some(Glow { view, alpha: mask.format != dds::Format::Dxt1, kind, tint: None })
                     };
                     let texture = match texture.image.as_ref()? {
                         Image::Dds(bytes) => {
                             if let Some(glow) = texture.glow.as_deref().and_then(|b| lit(b, GlowKind::Dial)) {
-                                glows.insert(key, glow);
+                                glows.insert(key, Glow { tint: stage.backlight, ..glow });
                             }
                             dds_texture(&device, &queue, &dds::parse(bytes).ok()?)
                         }
@@ -224,6 +237,10 @@ impl Renderer {
             detail,
             banks: terrain_detail::bank_shares(&stage.meshes),
             grains: stage.relief_grains.clone(),
+            cuts: crate::sun_cut::masks(stage)
+                .iter()
+                .map(|(&texture, mask)| (texture, mask.texture(&device, &queue).create_view(&Default::default())))
+                .collect(),
         };
         rbr_btb::phases::mark("gpu: texture parse + upload");
         let start_board = stage.start_board().and_then(|texture| {
@@ -233,7 +250,9 @@ impl Renderer {
                 stage.start_digits.as_deref().and_then(|b| dds::parse(b).ok()).map(|d| start_board::Rgba::decode(&d));
             let board = StartBoard::new(&device, &queue, placeholder, digits);
             views.loaded.insert(texture, board.face.view());
-            views.glows.insert(texture, Glow { view: board.face.glow_view(), alpha: false, kind: GlowKind::Dial });
+            views
+                .glows
+                .insert(texture, Glow { view: board.face.glow_view(), alpha: false, kind: GlowKind::Dial, tint: None });
             Some(board)
         });
         let start_lamps = start_board::LAMPS.map(|(name, signal)| {
@@ -244,9 +263,10 @@ impl Renderer {
                     let image = start_board::Rgba::decode(&dds::parse(bytes).ok()?);
                     let lamp = StartLamp::new(&device, &queue, image, signal);
                     views.loaded.insert(texture, lamp.face.view());
-                    views
-                        .glows
-                        .insert(texture, Glow { view: lamp.face.glow_view(), alpha: false, kind: GlowKind::Signal });
+                    views.glows.insert(
+                        texture,
+                        Glow { view: lamp.face.glow_view(), alpha: false, kind: GlowKind::Signal, tint: None },
+                    );
                     Some(lamp)
                 })
                 .collect::<Vec<_>>()
@@ -256,6 +276,27 @@ impl Renderer {
         let mut meshes = Vec::new();
         let mut packing = Packing::default();
         let shader = gpu_util::shader(&device, "stage", SHADER);
+        let car_ground = super::car_ground::CarGround::new(
+            &device,
+            &shader,
+            car_ground_view,
+            &frames[0].buffer,
+            (&shadow_view, &shadow_sampler, &shadow_range.view),
+        );
+        let cabin_lights = super::cabin_lights::CabinLights::new(
+            &device,
+            &shader,
+            cabin_lights_view,
+            super::cabin_lights::Inputs {
+                frame: &frames[0].buffer,
+                sampler: &reflection_sampler,
+                sky: &skylight.cube_view,
+                surroundings: &surroundings_view,
+                probe_cubes: &probes.view,
+                probes: &probes.buffer,
+            },
+            reflection::cube_shift(surroundings_side),
+        );
         let mask_layout = SunMask::layout(&device);
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("stage"),
@@ -277,6 +318,7 @@ impl Renderer {
             made_layout: made_layout.clone(),
             grass: enhance.grass.is_some(),
             relief: enhance.relief,
+            cabin_low: enhance.cockpit_lighting == CockpitLighting::Low,
             low_detail: enhance.detail.low(),
             debug_view: enhance.debug_view.code(),
             cube_shift: reflection::cube_shift(surroundings_side),
@@ -434,6 +476,7 @@ impl Renderer {
                             current_pose: None,
                         }),
                         in_car: None,
+                        part: 0,
                         car: false,
                         sky_dome: false,
                         backdrop_bounds: None,
@@ -503,6 +546,7 @@ impl Renderer {
                 draws,
                 interactive: None,
                 in_car: None,
+                part: 0,
                 car: false,
                 sky_dome,
                 backdrop_bounds: mesh_bounds(&mesh.vertices)
@@ -579,10 +623,10 @@ impl Renderer {
         let mut volumetrics = crate::volumetrics::Volume::new(
             &device,
             depth_size,
+            enhance.detail == Detail::Low,
             &sun_view,
             cloud_volume.shadow_map(),
-            &skylight.sky_view,
-            &skylight.aerial,
+            &skylight,
         );
         volumetrics.bind(&device, depth_size);
         let post = Post::new(
@@ -593,6 +637,7 @@ impl Renderer {
             volumetrics.lit().clone(),
             taa,
             enhance.debug_view.code(),
+            enhance.channel_tone,
             stage.atmosphere.grade.as_deref(),
         );
         let effects = Effects::new(&device, format, &depth_view, &sun_view, volumetrics.lit().clone());
@@ -612,6 +657,7 @@ impl Renderer {
         let occlusion = scene_args
             .as_ref()
             .and_then(|args| occlusion_cull::OcclusionCull::new(&device, args, depth_size, &depth_view));
+        let skinning = skinning::Skinning::new(&device);
         Renderer {
             uploads: Uploads::new(&device),
             device,
@@ -621,6 +667,7 @@ impl Renderer {
             post,
             taa,
             motion,
+            skinning,
             motion_blur,
             volumetrics,
             effects,
@@ -632,8 +679,10 @@ impl Renderer {
             world_drawn: None,
             far_drawn: None,
             cascades_drawn: Default::default(),
+            movers: Default::default(),
             time: 0.0,
             lamps: [LampUniform::default(); MAX_LAMPS],
+            lamp_patches: Default::default(),
             lamp_matrix: None,
             profiler: None,
             start_board,
@@ -665,6 +714,7 @@ impl Renderer {
             car_dirt: Default::default(),
             cabin_sun: None,
             car_body: None,
+            parts: Default::default(),
             mesh_grid: Default::default(),
             cabin_mask: None,
             // A stage drawn without a car is seen from outside one (the car's draw sets it by its view).
@@ -688,6 +738,8 @@ impl Renderer {
             scene_args_used: Default::default(),
             occlusion,
             shadow_range,
+            car_ground,
+            cabin_lights,
             sun_range,
             reflection,
             surroundings,

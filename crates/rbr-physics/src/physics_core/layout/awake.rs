@@ -5,8 +5,9 @@ use crate::mem::Mem;
 
 use super::globals::{entity_list, physics_global, state_of};
 use super::lists::{item_next, list_head};
+use crate::car_body::layout::CarOwn;
 use crate::entities::layout::Entities;
-use crate::rigid_body::layout::{Body, SolidView, PARENT};
+use crate::rigid_body::layout::{Body, PARENT};
 
 /// The list's count word (+8).
 const LIST_COUNT: u32 = 8;
@@ -49,29 +50,14 @@ pub fn awake_bodies(mem: &Mem) -> Vec<AwakeBody> {
 }
 
 /// [`awake_bodies`] on the held entity table: the +0x450 list's head and links and each body's words are the
-/// entities' (retired from the image), the rest the image's (`mem`, unheld). `mem` is borrowed per body.
-pub fn awake_bodies_held(
-    mem: &mut Mem,
-    entities: &Entities,
-    car: Option<&crate::car_body::layout::CarOwn>,
-) -> Vec<AwakeBody> {
-    let physics = physics_global(mem);
-    if physics == 0 {
-        return Vec::new();
-    }
-    let state = state_of(mem, physics);
-    if state == 0 {
-        return Vec::new();
-    }
-    let Some(mut node) = entities.bodies_head(state) else { return Vec::new() };
+/// entities' (retired from the image).
+pub fn awake_bodies_held(entities: &Entities, car: Option<&CarOwn>) -> Vec<AwakeBody> {
     let mut out = Vec::new();
-    while node != 0 && out.len() < 100_000 {
-        let body = {
-            let view = SolidView::new(mem, entities).with_car(car);
-            Body::read(&view, node)
-        };
-        node = entities.node_next(node).unwrap_or(0);
+    let mut next = entities.bodies_first();
+    while let Some(id) = next.filter(|_| out.len() < 100_000) {
+        let body = Body::of_entity(entities, car, id);
         out.push(AwakeBody { parent_cleared: body.parent == 0, body });
+        next = entities.list_next(id);
     }
     out
 }

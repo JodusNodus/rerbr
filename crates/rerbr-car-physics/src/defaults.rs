@@ -23,6 +23,13 @@ pub const AIR_TEMPERATURE: f32 = 288.15;
 /// ratio is 1. These are never used for a car whose core gives the values (every NGP import does).
 pub const FALLBACK_BUMP_STOP_LENGTH: f32 = 0.14;
 pub const FALLBACK_DROOP_STOP_LENGTH: f32 = 0.32;
+/// The handbrake's rear-axle torque over the rear service brakes' at a full pedal, where the core states none (G): the
+/// 8 installed NGP packs set `MaxHandbrakePressure x HandbrakePercentage_NGP` over the rear's `MaxBrakePressure` at 2.2
+/// to 3.8 (Peugeot 208 Rally4 2.22, Alpine A110 2.35, Porsche 911 SC RS 2.43, Escort Cosworth 2.80, Fiesta Rally2 3.28,
+/// quattro A2 3.38, Lancer Evo II 3.41, C2 S1600 3.79), median 3.0. A rally hydraulic handbrake has its own calipers
+/// sized to lock the rears at speed; the rear service torque alone (1) only just reaches the tyre's grip.
+pub const HANDBRAKE_OVER_REAR_SERVICE: f32 = 3.0;
+
 /// Bump-stop rate, N/m along the strut, where the corner gives none.
 pub const FALLBACK_BUMP_STOP_RATE: f32 = 80_000.0;
 /// Motion ratio at init where the core gives no derived view (see [`FALLBACK_BUMP_STOP_LENGTH`]).
@@ -59,6 +66,14 @@ pub const ANTI_ROLL_STIFFNESS_TARMAC: f32 = 40_000.0;
 /// `hoosier-2023-gravel-rally-tyre-sizing`, `apracing-2019-brake-calipers`); road MacPherson fronts measure about
 /// 40 kg (`beissbarth-1999-in-situ-shock-absorber-test-patent`). No weighed rally upright found: medium.
 pub const UNSPRUNG_MASS: f32 = 45.0;
+/// The least a hub weighs, kg: a corner's tyre, wheel and brake alone are over 20 kg, and a hub under about 10 kg is too
+/// light for the substeps against its damper and tyre (NaN at 5 kg on the Golf's rates). A guard on a spec's figure.
+pub const MIN_UNSPRUNG_MASS: f32 = 15.0;
+/// The tyre's vertical damping as a fraction of critical against the hub's mass at the tyre's secant stiffness
+/// (`c = 2 ζ sqrt(k_t m_u)`): 0.05, so about 190 N s/m on a Golf corner. A textbook quarter car carries 1447 N s/m on
+/// 120 kN/m and 36 kg (ζ 0.35, `salem-2018-quarter-car`, an example, not a measurement); passenger tyres measure
+/// in the low hundredths. The damping only keeps the hub's contact from ringing on a step. Guess (low).
+pub const TYRE_DAMPING_RATIO: f32 = 0.05;
 
 /// Steering-arm length, m, of the straight table (no linkage in the core): it turns rack travel into a road-wheel
 /// angle (`angle = rack / arm`). Where the core states `steering.road_wheel_lock_rad` the arm is the rack's travel
@@ -72,7 +87,7 @@ pub const STEERING_ARM: f32 = 0.08;
 pub const CLUTCH_CAPACITY_FACTOR: f32 = 1.6;
 /// The clutch pedal's bite-point curve, as pedal-released fractions (1 - pedal): no capacity until the
 /// release passes `CLUTCH_BITE_START`, full capacity by `CLUTCH_BITE_END`; between, a slow onset then a
-/// near-linear rise still climbing at full (`driveline::bite_fraction`). LuK's road clutch: zero torque to about
+/// near-linear rise still climbing at full (`driveline::clutch::bite_fraction`). LuK's road clutch: zero torque to about
 /// 35 % of the release bearing's travel released (the air gap), then the cushion spring's slow rise at the kiss
 /// point turning near-linear to full clamp (`luk-clutch-course`, a maker's measured diagram); torque against
 /// bearing position a third-order polynomial set by the cushion (`linkoping-2014-dry-clutch-modeling`). The window
@@ -85,12 +100,18 @@ pub const CLUTCH_BITE_END: f32 = 0.85;
 /// a clutch dumped on held or heavy wheels kills it before it reaches a standstill. Guess (low: no measured stall
 /// speed for a rally engine; the car's core has no field for it).
 pub const STALL_SPEED_FRACTION: f32 = 0.4;
-/// The starter turns a dead engine over, once it is free of the wheels, until it reaches this speed, rad/s (250 rpm: a
-/// starter spins an engine at 150-250 rpm, `rbr_engine::ecu::FIRE_RPM`'s source `turboford`), and the engine's own
-/// idle control takes it from there. Its torque is a share of the engine's peak torque: it has to beat the compression
-/// and friction drag at cranking speed. Guess (low: no starter figure; the core has none).
+/// The starter turns a dead engine over, on the player's ignition, until it reaches this speed, rad/s (250 rpm: D, a
+/// starter spins a petrol engine at 150-250 rpm, `rbr_engine::ecu::FIRE_RPM`'s source `turboford` in
+/// `notes/engine-model.md`), and the engine's own idle control takes it from there (NGP's starter takes the engine
+/// toward 80 rad/s, its own idle band: a cross-check only). Its torque is a share of the engine's peak torque: it has
+/// to beat the compression and friction drag at cranking speed. G (no starter figure; the core has none).
 pub const CRANKING_SPEED: f32 = 250.0 * std::f32::consts::TAU / 60.0;
 pub const STARTER_TORQUE_FRACTION: f32 = 0.4;
+/// The starter cranks once the ignition has been held longer than this, s, and while the hold is at most
+/// [`STARTER_HOLD_TO`]: NGP's rule, a game rule not a physical one (`rbr_physics::engine_driveline::starter`'s `WINDOW`,
+/// 0.5 s to 2.5 s from the ignition last clear; a longer hold must be let go and pressed again).
+pub const STARTER_HOLD_FROM: f32 = 0.5;
+pub const STARTER_HOLD_TO: f32 = 2.5;
 /// Karnopp stick band, rad/s of slip at the crank: inside it the clutch sticks when the torque needed to
 /// hold the slip there (over this step, against the other torques) is under capacity, and slides at
 /// capacity otherwise. A few rad/s is numerically free at our steps (`notes/vehicle-dynamics-driveline.md`
@@ -205,6 +226,14 @@ pub const BODY_OVERHANG: f32 = 0.40;
 pub const BODY_CLEARANCE: f32 = 0.25;
 /// The box's roof over the tyres' contact level at init, m (a rally hatchback's height). Guess.
 pub const BODY_HEIGHT: f32 = 1.40;
+/// The side drag coefficient over the side (profile) area: a bluff body broadside to the flow. Square-edged
+/// rectangular prisms and plates in cross flow sit at 1.05-1.3 (Hoerner, Fluid-Dynamic Drag, ch. 3, from memory:
+/// grade D, not in the library); a car's side is rounder, so 1.1 near the low end.
+pub const SIDE_CD: f32 = 1.1;
+/// The share of the body box's side (length x height) a car's profile fills: a hatchback's silhouette (roof and
+/// glass tapering, the wheels and sills under the box's floor taken in) against its bounding rectangle, 0.7-0.8.
+/// Grade D, derived from a profile's shape.
+pub const SIDE_FILL: f32 = 0.75;
 
 #[cfg(test)]
 mod tests {

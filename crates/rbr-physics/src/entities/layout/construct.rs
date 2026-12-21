@@ -15,6 +15,7 @@ use crate::entities::ground::Replace;
 use crate::entities::tree::{self, ChildList};
 use crate::mem::Mem;
 use crate::physics_core::layout::construct;
+use crate::store::records::Words;
 use crate::{ntweak, rigid_body};
 
 /// The vtables a CEntity's constructor writes: the entity's (0x73ccbc), its state's (0x73cc6c, a `CBase`) and its
@@ -111,7 +112,7 @@ const DEF_LIST: u32 = 0x14;
 
 /// `NTweak::CBase::CBase(name)` (0x52f090) at `at`: the base's vtable (0x72e444), its name, and a zero word. The
 /// entity's state and the def are bases.
-pub fn construct_base(mem: &mut Mem, at: u32, name: u32) {
+pub fn construct_base<W: Words + ?Sized>(mem: &mut W, at: u32, name: u32) {
     mem.set_u32(at, BASE_VTABLE);
     mem.set_u32(at + 4, name);
     mem.set_u32(at + 8, 0);
@@ -119,7 +120,7 @@ pub fn construct_base(mem: &mut Mem, at: u32, name: u32) {
 
 /// `E43EntityDef::E43EntityDef(name)` (0x51a530) at `at`: the base's constructor, then zeroed links and the vtable.
 /// Returns `at` (eax).
-pub fn construct_entity_def(mem: &mut Mem, at: u32, name: u32) -> u32 {
+pub fn construct_entity_def<W: Words + ?Sized>(mem: &mut W, at: u32, name: u32) -> u32 {
     construct_base(mem, at, name);
     for off in [0x10, DEF_LINK, DEF_LIST, 0x18] {
         mem.set_u32(at + off, 0);
@@ -130,7 +131,7 @@ pub fn construct_entity_def(mem: &mut Mem, at: u32, name: u32) -> u32 {
 
 /// `CGround::CDef::CDef(name)` (0x51b990) at `at`: the base (`E43EntityDef`), the def's vtable, then the four
 /// tweak members (`GROUND_TWEAK_MEMBERS`), each two vtable words and two zero words.
-pub fn construct_ground_def(mem: &mut Mem, at: u32, name: u32) {
+pub fn construct_ground_def<W: Words + ?Sized>(mem: &mut W, at: u32, name: u32) {
     construct_entity_def(mem, at, name);
     mem.set_u32(at, GROUND_DEF_VTABLE);
     for (off, kind) in GROUND_TWEAK_MEMBERS {
@@ -185,7 +186,7 @@ const HINGED_DEF_DEFAULTS: [(u32, f32); 3] = [(0x470, -0.05), (0x480, -1.884_955
 
 /// `CHingedRigidBody::CDef::CDef(name)` (0x51e680) on the definition at `at`: the solid definition's base, the vtable,
 /// the tweaks, then the default lanes and reals.
-pub fn construct_hinged_def(mem: &mut Mem, at: u32, name: u32) {
+pub fn construct_hinged_def<W: Words + ?Sized>(mem: &mut W, at: u32, name: u32) {
     rigid_body::layout::construct_def(mem, at, name);
     mem.set_u32(at, HINGED_DEF_VTABLE);
     for spring in HINGED_DEF_SPRINGS {
@@ -218,7 +219,7 @@ pub fn construct_hinged_def(mem: &mut Mem, at: u32, name: u32) {
 
 /// `CHingedRigidBody::NewDef(name)` (0x51f880): a definition block from `host`, built by [`construct_hinged_def`].
 /// Returns the block, or 0 when the allocation fails.
-pub fn hinged_def_new(mem: &mut Mem, name: u32, host: &mut impl construct::Heap) -> u32 {
+pub fn hinged_def_new<W: Words + ?Sized>(mem: &mut W, name: u32, host: &mut impl construct::Heap<W>) -> u32 {
     let at = host.alloc(mem, HINGED_DEF_SIZE);
     if at != 0 {
         construct_hinged_def(mem, at, name);

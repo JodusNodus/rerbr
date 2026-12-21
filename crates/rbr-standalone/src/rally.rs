@@ -23,12 +23,10 @@ pub fn drivable(runner: &rbr_physics::step::runner::Runner) -> bool {
     read::drivable(runner)
 }
 
-/// The end of the stage: the car in `runner` and the race's `end`
-/// ([`read::carried_damage`] + [`read::drivable`]).
-pub fn stage_out(runner: &rbr_physics::step::runner::Runner, end: StageEnd, false_start: bool) -> StageOut {
-    let damage = read::carried_damage(runner);
-    let result = StageReport { end, drivable: read::drivable(runner), false_start };
-    StageOut { damage, result }
+/// The end of the stage: the damage the car carries ([`read::carried_damage`], or the physical car's), whether it can
+/// drive ([`drivable`]) and the race's `end`.
+pub fn stage_out(damage: CarriedDamage, drivable: bool, end: StageEnd, false_start: bool) -> StageOut {
+    StageOut { damage, result: StageReport { end, drivable, false_start } }
 }
 
 /// Reads a carried-damage file.
@@ -37,11 +35,15 @@ pub fn read_damage(path: &Path) -> Result<CarriedDamage, String> {
     CarriedDamage::from_bytes(&bytes).ok_or(format!("{}: not a carried-damage file", path.display()))
 }
 
+/// Writes the damage file alone.
+pub fn write_damage(damage: &CarriedDamage, path: &Path) -> Result<(), String> {
+    rbr_formats::saves::write_atomic(path, &damage.to_bytes()).map_err(|e| format!("{}: {e}", path.display()))
+}
+
 /// Writes the damage file and the result ([`StageReport::to_text`]).
 pub fn write(out: &StageOut, damage_path: Option<&Path>, result_path: Option<&Path>) -> Result<(), String> {
     if let Some(path) = damage_path {
-        rbr_formats::saves::write_atomic(path, &out.damage.to_bytes())
-            .map_err(|e| format!("{}: {e}", path.display()))?;
+        write_damage(&out.damage, path)?;
     }
     if let Some(path) = result_path {
         rbr_formats::saves::write_atomic(path, out.result.to_text().as_bytes())

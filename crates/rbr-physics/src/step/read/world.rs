@@ -3,19 +3,17 @@ use std::cell::RefCell;
 use crate::collision::layout::CollisionView;
 use crate::mem::Mem;
 use crate::step::runner::Runner;
-use rerbr_car_contract::{GroundHit, SurfaceRead, WorldQuery};
+use rerbr_car_contract::{BrakeWallHit, GroundHit, SurfaceRead, WorldQuery};
 
 /// The stage as a [`WorldQuery`] (contract item 2): the ground query on the typed collision state
 /// (`CollisionView::ground_hit` over the unheld image, the held collision state where the runner holds it) and
-/// the material read from the stage definition's material entries, the values NGP's wheel blends.
+/// the material read from the generated table of NGP's materials (`rbr_formats::world`), the values NGP's wheel blends
+/// (the stage boot's material manager holds the same words, `tests/world_tables.rs` in `rbr-standalone`).
 ///
 /// A query context, built once and reused across calls and steps: it holds one clone of the runner's unheld
 /// image (re-taken only when that clone no longer shares its bytes with the runner's image: a replaced image, or
-/// a byte-map image, whose clones never share) and with it the ground query's scratch, mapped zeroed on the
-/// first query that finds it unmapped and reused as it stands after (every scratch byte a call reads it wrote
-/// earlier in the call; see `prepare_ground_scratch`). Queries write only that scratch, past the allocator heap
-/// where no step maps, as the per-call clone did before; a step between queries is seen through the shared bytes
-/// and the held state read at query time, so one context serves a whole drive (building one per step costs only
+/// a byte-map image, whose clones never share). Queries write nothing; a step between queries is seen through the
+/// shared bytes and the held state read at query time, so one context serves a whole drive (building one per step costs only
 /// the clone check). Not re-entrant: a query running inside another query on the same world panics.
 pub struct StageWorld<'a> {
     runner: &'a Runner,
@@ -26,6 +24,36 @@ impl<'a> StageWorld<'a> {
     /// The stage of `runner` as a queryable world, its image clone taken on the first query.
     pub fn new(runner: &'a Runner) -> Self {
         StageWorld { runner, mem: RefCell::new(None) }
+    }
+
+    /// Runs `read` on the collision view of the held typed state, else of the stage a car-less boot holds
+    /// ([`Runner::set_world`]), else of the image alone: the view, the typed stage (none where the image holds it)
+    /// and the physics definition.
+    fn query<R>(
+        &self,
+        read: impl FnOnce(
+            &mut CollisionView,
+            Option<&crate::stage::typed::Stage>,
+            Option<crate::physics_core::layout::PhysicsDef>,
+        ) -> R,
+    ) -> R {
+        let mut mem = self.image();
+        self.runner.with_held(|held| match (held, self.runner.world()) {
+            (Some(t), _) => {
+                let mut view = t
+                    .car
+                    .collision
+                    .view(&mut mem)
+                    .with_entities(Some(&t.entities))
+                    .with_stage_blocks(Some(&t.stage_blocks));
+                read(&mut view, Some(&t.stage), t.defs.physics_def())
+            }
+            (None, Some(w)) => {
+                let mut view = CollisionView::image(&mut mem).with_entities(Some(&w.entities));
+                read(&mut view, None, w.defs.physics_def())
+            }
+            (None, None) => read(&mut CollisionView::image(&mut mem), None, None),
+        })
     }
 
     /// The held image clone, refreshed when it no longer shares its bytes with the runner's image.
@@ -40,56 +68,56 @@ impl<'a> StageWorld<'a> {
 
 impl WorldQuery for StageWorld<'_> {
     fn ground(&self, from: [f32; 3], dir: [f32; 3], len: f32) -> Option<GroundHit> {
-        let mut mem = self.image();
-        self.runner.with_held(|held| {
-            let mut view = match held {
-                Some(t) => t
-                    .car
-                    .collision
-                    .view(&mut mem)
-                    .with_entities(Some(&t.entities))
-                    .with_stage_blocks(Some(&t.stage_blocks)),
-                None => CollisionView::image(&mut mem),
-            };
-            view.ground_hit(held, from, dir, len)
+        self.query(|view, stage, _| {
+            let bounds = self.runner.ground_bounds(|| view.ground_bounds());
+            view.ground_hit(stage, &bounds, from, dir, len).map(with_table_surface)
         })
     }
 
     fn ground_triangles(&self, low: [f32; 3], high: [f32; 3], out: &mut Vec<[[f32; 3]; 3]>) {
-        let mut mem = self.image();
-        self.runner.with_held(|held| {
-            let mut view = match held {
-                Some(t) => t
-                    .car
-                    .collision
-                    .view(&mut mem)
-                    .with_entities(Some(&t.entities))
-                    .with_stage_blocks(Some(&t.stage_blocks)),
-                None => CollisionView::image(&mut mem),
-            };
-            view.ground_triangles(low, high, out)
+        self.query(|view, _, _| {
+            let bounds = self.runner.ground_bounds(|| view.ground_bounds());
+            view.ground_triangles(&bounds, low, high, out)
         })
     }
 
-    fn surface(&self, tag: u32) -> SurfaceRead {
-        use crate::physics_core::layout::material;
-        let mem = &*self.image();
-        if mem.u32(material::PHYSICS_DEF) == 0 {
-            return SurfaceRead { class: 0, friction_static: 0.0, friction_kinetic: 0.0, wetness: 0.0 };
-        }
-        // The material manager's words are the held stage blocks' (retired from the image), else the image's.
-        self.runner.with_held(|held| {
-            let word = |at: u32| held.and_then(|t| t.stage_blocks.get(at)).unwrap_or_else(|| mem.u32(at));
-            let byte = |at: u32| (word(at & !3) >> (8 * (at & 3))) as u8;
-            let entry = material::tag_entry_with(material::manager(mem), tag, byte);
-            SurfaceRead {
-                class: word(entry + material::CLASS_AT),
-                friction_static: f32::from_bits(word(entry + material::STATIC_AT)),
-                friction_kinetic: f32::from_bits(word(entry + material::KINETIC_AT)),
-                wetness: f32::from_bits(word(entry + material::WATER_FACTOR_AT)),
-            }
-        })
+    fn brake_wall(&self, at: [f32; 2]) -> Option<BrakeWallHit> {
+        self.query(|view, _, def| view.brake_wall_hit(def, at))
     }
+
+    fn brake_wall_crossed(&self, from: [f32; 3], ends: &[[f32; 3]]) -> bool {
+        self.query(|view, _, _| view.brake_wall_crossed(from, ends))
+    }
+
+    fn surface(&self, tag: u32) -> SurfaceRead {
+        surface_read(tag)
+    }
+}
+
+/// Material `tag`'s read from the generated table (`rbr_formats::world`), the words the stage boot's material manager
+/// holds after NGP's stage table: the world needs no `physics.rbz` and no NGP.dll for them.
+fn surface_read(tag: u32) -> SurfaceRead {
+    let m = rbr_formats::world::material(tag);
+    SurfaceRead {
+        class: m.class,
+        friction_static: m.friction_static(),
+        friction_kinetic: m.friction_kinetic(),
+        wetness: m.water_factor(),
+    }
+}
+
+/// A ground hit's wetness and soil depth: the blend of its two tags' table entries by the hit's weight, as the probe
+/// blends the manager's (`CollisionView::ground_hit`).
+fn with_table_surface(mut hit: GroundHit) -> GroundHit {
+    use rbr_formats::world::{material, Material};
+    let blended = |read: fn(&Material) -> f32| {
+        let first = read(material(hit.surface_tags[0]));
+        let second = read(material(hit.surface_tags[1]));
+        first * (1.0 - hit.surface_blend) + second * hit.surface_blend
+    };
+    hit.wetness = blended(Material::water_factor);
+    hit.soil_depth = blended(Material::soil_thickness);
+    hit
 }
 
 /// The time keeper after the step, for the autopilot's finish check.
@@ -118,19 +146,29 @@ pub fn load_substeps(runner: &Runner) -> u32 {
 
 /// The physics step's maximum time step, for the new game's clock.
 pub fn max_time_step(runner: &Runner) -> f32 {
-    crate::step::timekeeper::layout::max_time_step(runner.unheld_image())
+    runner.with_held(|held| match (held, runner.world()) {
+        (Some(t), _) => t.defs.max_time_step(),
+        (None, Some(w)) => w.defs.max_time_step(),
+        (None, None) => panic!("the physics definition is held"),
+    })
 }
 
 /// FNV-1a 64-bit hash of the held typed state's named words (`solids` and `lists` hashed directly over their word
 /// arrays, car subsystems and core hashed over their Debug representation), independent of image-memory layout.
-/// Returns `None` when no typed state is held. Used by `RBR_TYPED_HASH`.
+/// Returns `None` when no typed state is held. The boot digest's steps (`--boot-digest`); the constant blocks are left
+/// out (see [`typed_and_const_hash`]).
 pub fn typed_state_hash(runner: &Runner) -> Option<u64> {
-    let sections = typed_state_sections(runner)?;
-    let mut h = 0xcbf2_9ce4_8422_2325u64;
-    for (_, s) in sections {
-        h = (h ^ s).wrapping_mul(0x0000_0100_0000_01b3);
-    }
-    Some(h)
+    Some(fold(typed_state_sections(runner)?.into_iter().filter(|&(name, _)| name != "consts")))
+}
+
+/// [`typed_state_hash`] with the constant blocks' section: every word a step or presentation reads after the
+/// handover. Used by `RBR_TYPED_HASH`.
+pub fn typed_and_const_hash(runner: &Runner) -> Option<u64> {
+    Some(fold(typed_state_sections(runner)?.into_iter()))
+}
+
+fn fold(sections: impl Iterator<Item = (&'static str, u64)>) -> u64 {
+    sections.fold(0xcbf2_9ce4_8422_2325u64, |h, (_, s)| (h ^ s).wrapping_mul(0x0000_0100_0000_01b3))
 }
 
 /// Per-subsystem typed-state hashes for `RBR_TYPED_HASH` and diagnosing a differing step in `RBR_TYPED_HASH_AT`.
@@ -150,6 +188,14 @@ pub fn typed_state_sections(runner: &Runner) -> Option<Vec<(&'static str, u64)>>
         let _ = write!(h, "{v:?}");
         h.0
     }
+    // The constant blocks never change after the handover; hashed with the typed state, they cover every word a step
+    // or presentation reads.
+    let consts = runner.const_blocks().map(|c| {
+        c.chunks().fold(0xcbf2_9ce4_8422_2325u64, |h, (at, name, bytes)| {
+            let h = (h ^ hash_debug(&(at, name))).wrapping_mul(0x0000_0100_0000_01b3);
+            bytes.iter().fold(h, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3))
+        })
+    });
     runner.with_held(|held| {
         let t = held?;
         Some(vec![
@@ -161,12 +207,30 @@ pub fn typed_state_sections(runner: &Runner) -> Option<Vec<(&'static str, u64)>>
             ("wheels", hash_debug(&t.car.wheels)),
             ("car_own", hash_debug(&t.car.own)),
             ("collision", {
-                let mut h = hash_debug(&*t.car.collision.typed.borrow());
+                // The typed rows hashed field by field with the bank grids' hit bytes sorted by grid
+                // address: hash_debug over the whole `CollisionTyped` would hop on that map's iteration
+                // order, which differs between processes (the boot digest's collision section, `store::digest`).
+                let typed = t.car.collision.typed.borrow();
+                let mut h = hash_debug(&(
+                    typed.contact_count,
+                    typed.offset_count,
+                    &typed.contact_rows,
+                    &typed.offset_rows,
+                    &typed.pool,
+                    &typed.events,
+                    &typed.lists,
+                    &typed.car_grids,
+                    &typed.leaves,
+                ));
+                let mut hits: Vec<_> = typed.bank_hits.iter().map(|(&at, &b)| (at, b)).collect();
+                hits.sort_unstable_by_key(|&(at, _)| at);
+                h = (h ^ hash_debug(&hits)).wrapping_mul(0x0000_0100_0000_01b3);
                 h = (h ^ t.car.collision.cells.words_hash()).wrapping_mul(0x0000_0100_0000_01b3);
                 (h ^ t.car.collision.links.words_hash()).wrapping_mul(0x0000_0100_0000_01b3)
             }),
             ("core", hash_debug(&t.core)),
             ("entities", t.entities.words_hash()),
+            ("consts", consts.unwrap_or(0)),
         ])
     })
 }

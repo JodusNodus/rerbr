@@ -74,7 +74,7 @@ pub fn reset_bounds(host: &mut impl StateHost, mem: &mut Mem, state: u32) -> u32
     let upper = state + 0x20;
     host.reset_bounds_words(mem, lower, upper, EMPTY_BOUNDS_LOWER, EMPTY_BOUNDS_UPPER);
 
-    let owner = mem.u32(state + STATE_OWNER);
+    let owner = host.state_owner(mem, state);
     let transform = host.owner_transform(owner);
     let grid = host.owner_grid(mem, owner);
     if grid == 0 {
@@ -126,20 +126,14 @@ pub fn ctor(
     body
 }
 
-pub use crate::collision::body::{aabb_pretest, body_grid_active, body_has_grid, clear_grid};
+pub use crate::collision::body::{aabb_pretest, body_grid_active, body_has_grid};
 
 /// The frame of CBody::VfD8 (`body_slots::record_edge_hits`) below its entry stack pointer `esp`, 16-byte aligned: the
-/// payload and aux matrix, above the callees (the host places them 0x1000 below `esp`).
+/// aux matrix's placement, above the record (at `base - 0x80`, a value) and the callees (the host places them 0x1000
+/// below `esp`).
 pub fn record_edge_hits_frame(esp: u32) -> body_slots::EdgeHitsFrame {
     let base = esp & !0xf;
-    let payload = base - 0x80;
-    body_slots::EdgeHitsFrame { payload, sub_block: payload + 0x20, aux: base - 0x40 }
-}
-
-/// The six words CBody::VfE8 pushes for its slot 0xf4 (`VfF4`) after the two ends, in the original's order: the
-/// record and the record's words at +0x34, +0x10, +0x28, +0x20 and +0x24.
-pub fn grid_hit_rest(record: u32) -> [u32; 6] {
-    [record, record + 0x34, record + 0x10, record + 0x28, record + 0x20, record + 0x24]
+    body_slots::EdgeHitsFrame { aux: base - 0x40 }
 }
 
 /// The grid's flag bytes (+0x688, +0x689) of the body's grid, read and cleared (CBody::VfE8's hit path).
@@ -151,43 +145,17 @@ pub fn take_grid_flags(mem: &mut Mem, body: u32) -> (u32, u32) {
     flags
 }
 
-/// CBody::VfE8's hit record: the two grid flags at +0x2c and +0x30 and the body at +0x38.
-pub fn store_grid_hit(mem: &mut Mem, record: u32, flags: (u32, u32), body: u32) {
-    mem.set_u32(record + 0x2c, flags.0);
-    mem.set_u32(record + 0x30, flags.1);
-    mem.set_u32(record + 0x38, body);
-}
-
 /// The frame of CBody::VfF4 (`body_slots::box_edge_hit`) below its entry stack pointer `esp`: the two box temporaries,
 /// above the callees (which run below `box_edge_hit_sp`).
-pub fn box_edge_hit_frame<E>(esp: u32, [first, second]: [E; 2], rest: [u32; 6]) -> body_slots::BoxEdgeHitFrame<E> {
+pub fn box_edge_hit_frame<E>(esp: u32, [first, second]: [E; 2]) -> body_slots::BoxEdgeHitFrame<E> {
     let base = (esp - 4) & !0xf;
-    let [hit, t, normal, cleared, material, material_out] = rest;
-    body_slots::BoxEdgeHitFrame {
-        first,
-        second,
-        hit,
-        t,
-        normal,
-        cleared,
-        material,
-        material_out,
-        from: base - 0x10,
-        to: base - 0x20,
-    }
+    body_slots::BoxEdgeHitFrame { first, second, from: base - 0x10, to: base - 0x20 }
 }
 
 /// The stack pointer below CBody::VfF4's saved registers (`esi`, `edi`, `ebx`) for the entry stack pointer `esp`: the
 /// callees' return slots are below it (FetchX at -12, EdgeEdge at -0x1c, ComposeA and ComposeB at -0x10).
 pub fn box_edge_hit_sp(esp: u32) -> u32 {
     ((esp - 4) & !0xf) - 0x30
-}
-
-/// CBody::VfF4's hit record: `material_out` takes the word at `material`, and `cleared` is cleared to 0.0.
-pub fn store_box_edge_hit(mem: &mut Mem, cleared: u32, material: u32, material_out: u32) {
-    let word = mem.u32(material);
-    mem.set_u32(material_out, word);
-    mem.set_f32(cleared, 0.0);
 }
 
 /// The grid's edge count (+0x68d) of the body's grid (+0x64), which CBody::VfD8 walks.

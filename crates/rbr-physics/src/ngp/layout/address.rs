@@ -126,9 +126,10 @@ pub fn file_at(base: u32, addr: u32) -> u32 {
 
 /// The `.data` words a step writes, held typed on [`crate::store::typed::Typed`]: the atmosphere's six
 /// (recomputed by `apply_atmosphere` every engine step) and the drag factor (written by the downforce update every
-/// drive step). Lifted once from the image after the boot's `ngp_init` (which writes the atmosphere's initial words),
-/// never lowered during a step, and retired from the image at the end of boot: the image keeps its boot values.
-#[derive(Clone, Debug, PartialEq)]
+/// drive step). Built from the values the boot's `ngp_init` writes (`car_init::init`), never lowered during a step,
+/// and retired from the image at the end of boot: the image keeps its boot values. A boot construction frame holds
+/// none (the default: no base, no words).
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct NgpAir {
     /// NGP.dll's running base in the image (0 without NGP).
     base: u32,
@@ -140,15 +141,8 @@ pub struct NgpAir {
 const AIR_WORDS: [u32; 7] = [0x1017_1adc, 0x1017_1ad8, 0x1017_1ae0, 0x1017_67c8, 0x1017_67cc, 0x1017_67d0, 0x1017_147c];
 
 impl NgpAir {
-    /// The words in `mem`, read once after `ngp_init`. The base is the run's ([`Scope`]) when set, else the image's.
-    pub fn lift(mem: &Mem) -> Self {
-        let base = match BASE.get() {
-            0 => base_in(mem),
-            base => base,
-        };
-        let [temperature, pressure, density, inv_pressure, pressure_115, pressure_0987, drag_factor] =
-            if base == 0 { [0.0; 7] } else { AIR_WORDS.map(|addr| mem.f32(addr - FILE_BASE + base)) };
-        let air = Atmosphere { temperature, pressure, density, inv_pressure, pressure_115, pressure_0987 };
+    /// The words at NGP.dll's base `base`, as `ngp_init` leaves them.
+    pub fn new(base: u32, air: Atmosphere, drag_factor: f32) -> Self {
         NgpAir { base, air: Cell::new(air), drag_factor: Cell::new(drag_factor) }
     }
 
@@ -196,9 +190,10 @@ impl NgpAir {
 
 /// NGP's engine-runtime words a step reads and writes (`engine_wrapper`'s and the starter's): the held
 /// starter time, the modes word, the speed ring (its header, map and blocks, held as typed entries),
-/// and the idle table built at init (its xs/ys pairs and the class word the wrapper checks). Lifted
-/// once after `ngp_init` beside [`NgpAir`], cloned by value with `Typed`; the ring's block allocations
-/// keep their call (and their heap bases), only the contents are typed.
+/// and the idle table built at init (its xs/ys pairs and the class word the wrapper checks). Built by their boot
+/// writers (`car_init::speed_ring`, `car_init::init`), beside [`NgpAir`], cloned by value with `Typed`; the ring's
+/// block allocations keep their call (and their heap bases), only the contents are typed. A boot construction frame
+/// holds none (the default).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct NgpEngine {
     /// The starter's kept time word pair (`0x10176718`), in microseconds.
@@ -207,9 +202,10 @@ pub struct NgpEngine {
     pub modes: u32,
     /// The speed ring's typed contents.
     pub ring: NgpRing,
-    /// The idle table captured at the lift (absent without one).
+    /// The idle table the per-car init built (absent without one).
     pub idle: IdleTable,
-    retired: Vec<(Range<u32>, String)>,
+    /// The words' byte ranges, named, as their writers place them.
+    pub(crate) retired: Vec<(Range<u32>, String)>,
 }
 
 /// NGP's idle table (`0x101767e8`): the xs/ys f64 pairs the torque lookup interpolates, and the class
@@ -284,81 +280,6 @@ impl NgpRing {
 }
 
 impl NgpEngine {
-    /// NGP's engine-runtime words in `mem`, read once after `ngp_init` (the base as [`NgpAir::lift`]'s).
-    pub fn lift(mem: &Mem) -> Self {
-        let base = match BASE.get() {
-            0 => base_in(mem),
-            base => base,
-        };
-        if base == 0 {
-            return NgpEngine::default();
-        }
-        let at = |addr: u32| addr - FILE_BASE + base;
-        let word = |addr: u32| mem.u32(at(addr));
-        let mut retired: Vec<(Range<u32>, String)> = Vec::new();
-        let mut watch = |range: Range<u32>, name: &str| retired.push((range, name.to_string()));
-        let starter_held = u64::from(word(0x1017_6718)) | u64::from(word(0x1017_671c)) << 32;
-        watch(at(0x1017_6718)..at(0x1017_6718) + 8, "ngp starter held");
-        let modes = word(0x1017_67d4);
-        watch(at(0x1017_67d4)..at(0x1017_67d4) + 4, "ngp engine modes");
-        // The speed ring: header, map and present blocks' floats.
-        let ring_at = at(0x1017_67b0);
-        let head = mem.u32(ring_at);
-        let (map, map_size) = (mem.u32(ring_at + 4), mem.u32(ring_at + 8));
-        let valid = head != 0 && mem.u32(head) == ring_at;
-        assert!(map_size <= 1 << 20, "the speed ring's map size {map_size:#x} is implausible");
-        let count = map_size as usize;
-        let mut entries = vec![0.0f32; count * 4];
-        let mut blocks = vec![false; count];
-        for (k, entry) in entries.chunks_mut(4).enumerate() {
-            let block = if map == 0 { 0 } else { mem.u32(map + 4 * k as u32) };
-            if block != 0 {
-                blocks[k] = true;
-                for (slot, value) in entry.iter_mut().enumerate() {
-                    *value = mem.f32(block + 4 * slot as u32);
-                }
-                watch(block..block + 16, "ngp speed ring block");
-            }
-        }
-        watch(ring_at..ring_at + 0x14, "ngp speed ring");
-        if map != 0 && count != 0 {
-            watch(map..map + 4 * count as u32, "ngp speed ring map");
-        }
-        let ring = NgpRing {
-            valid,
-            map_size: if count != 0 { map_size } else { 0 },
-            off: mem.u32(ring_at + 0xc),
-            size_word: mem.u32(ring_at + 0x10),
-            entries,
-            blocks,
-        };
-        // The idle table: its object words and the xs/ys pairs.
-        let table = word(0x1017_67e8);
-        watch(at(0x1017_67e8)..at(0x1017_67e8) + 4, "ngp idle table pointer");
-        let idle = if table == 0 {
-            IdleTable::default()
-        } else {
-            let lookup = mem.u32(mem.u32(table) + 0x14);
-            let (xs_at, end, ys_at) = (mem.u32(table + 8), mem.u32(table + 0xc), mem.u32(table + 0x14));
-            let n = (end.wrapping_sub(xs_at) / 8) as usize;
-            let pair = |base: u32| -> Vec<f64> {
-                (0..n)
-                    .map(|k| {
-                        let at = base.wrapping_add(8 * k as u32);
-                        f64::from_bits(u64::from(mem.u32(at)) | u64::from(mem.u32(at + 4)) << 32)
-                    })
-                    .collect()
-            };
-            watch(table..table + 0x18, "ngp idle table");
-            if n != 0 {
-                watch(xs_at..xs_at + 8 * n as u32, "ngp idle xs");
-                watch(ys_at..ys_at + 8 * n as u32, "ngp idle ys");
-            }
-            IdleTable { present: true, lookup, xs: pair(xs_at).into(), ys: pair(ys_at).into() }
-        };
-        NgpEngine { starter_held, modes, ring, idle, retired }
-    }
-
     /// The words' byte ranges, named: retired from the image and held by the gate from the end of boot.
     pub fn retired(&self) -> Vec<(Range<u32>, String)> {
         self.retired.clone()
@@ -408,6 +329,9 @@ pub struct CarTuning {
     pub braking: f32,
     pub wrapper_stall_speed: f32,
     pub emit_impact: f32,
+    /// The NSD1 record's words, the car init's: the gear and differential load caps and the minimum rpm
+    /// (`rbr_recording::sound::NGP_GEAR_LOAD_CAP`..; presentation reads them, no step).
+    pub sound: [f32; 3],
     /// The running addresses of the words read: what a step must not write.
     pub watched: Vec<u32>,
 }
@@ -415,14 +339,14 @@ pub struct CarTuning {
 impl CarTuning {
     /// The words in `mem`, `None` without NGP. The base is the run's ([`Scope`]) when set (the boot's construction
     /// frames run before NGP patches its key dict), else the image's.
-    pub fn read(mem: &Mem) -> Option<Self> {
+    pub fn read(mem: &Mem, written: &crate::ngp::layout::car_init::Written) -> Option<Self> {
         let base = match BASE.get() {
             0 => base_in(mem),
             base => base,
         };
         (base != 0).then(|| {
             let run = |addr| addr - FILE_BASE + base;
-            let object = |word| match mem.u32(run(word)) {
+            let object = |word| match written.get(word).unwrap_or_else(|| mem.u32(run(word))) {
                 0 => 0,
                 pointer => mem.u32(pointer),
             };
@@ -450,7 +374,7 @@ impl CarTuning {
             });
             let mut d = |addr| {
                 watched.push(run(addr));
-                mem.f32(run(addr))
+                f32::from_bits(written.get(addr).unwrap_or_else(|| mem.u32(run(addr))))
             };
             CarTuning {
                 settings,
@@ -480,6 +404,7 @@ impl CarTuning {
                 braking: d(0x1017_234c),
                 wrapper_stall_speed: d(0x1017_1a9c),
                 emit_impact: d(0x1017_130c),
+                sound: [d(0x1017_1acc), d(0x1017_1ad0), d(0x1017_1ad4)],
                 watched,
             }
         })

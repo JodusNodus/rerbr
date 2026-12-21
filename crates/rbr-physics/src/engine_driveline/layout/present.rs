@@ -11,8 +11,7 @@ pub const NOISE_BYTES: usize = 0x30;
 pub const STATE_FLOW_AT: u32 = 0x200;
 pub const ENGINE_SPEED_AT: u32 = 0x188;
 
-/// The engine noise words, or `None` when unmapped (`try_read`).
-pub fn engine_noise(mem: &Mem, state: u32) -> Option<[u8; 48]> {
-    let words = mem.try_read(state + STATE_NOISE_AT, NOISE_BYTES)?;
-    Some(words.try_into().unwrap())
+/// The engine noise words (the engine's state object maps them: a miss panics).
+pub fn engine_noise(mem: &Mem, state: u32) -> [u8; 48] {
+    mem.read(state + STATE_NOISE_AT, NOISE_BYTES).try_into().expect("the noise words")
 }

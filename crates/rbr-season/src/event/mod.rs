@@ -10,6 +10,7 @@ use crate::team::crew_of;
 use crate::track::{StageProfile, PAR_SCALE};
 use rbr_formats::ai_ini::{Master, Roster, Section, Team, Track};
 use rbr_gameplay::crt::CrtRand;
+use rbr_recording::physics::PhysicsId;
 
 mod build;
 pub use build::rally_name;
@@ -152,6 +153,14 @@ pub struct Event {
     /// Per rally: what the bulletins reported, in order.
     pub news: Vec<Vec<String>>,
     pub turn: Turn,
+    /// The physics line the season runs on (`PhysicsId::line`: `ngp@7.4.778`, `physical@0.1.0`): its stages are driven
+    /// on it and a season of another line is not continued on this one. NGP's until the launcher says otherwise.
+    pub physics: PhysicsId,
+}
+
+/// NGP's physics, what a season is stamped with until another is set and what a save without a stamp reads as.
+pub fn ngp_physics() -> PhysicsId {
+    PhysicsId::current("ngp").expect("NGP is a profile")
 }
 
 impl Conditions {

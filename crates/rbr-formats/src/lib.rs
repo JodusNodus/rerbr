@@ -99,6 +99,7 @@ pub mod rbz;
 pub mod repair;
 pub mod rsf;
 pub mod saves;
+pub mod scripts;
 mod sg_framing;
 pub mod sga;
 pub mod sgc;
@@ -110,3 +111,6 @@ pub mod times;
 mod tokens;
 pub mod trace;
 pub mod trk;
+pub mod world;
+#[rustfmt::skip]
+pub mod world_tables;

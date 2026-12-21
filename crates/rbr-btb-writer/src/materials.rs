@@ -12,8 +12,8 @@ pub struct Extras {
     pub bump_scale: Option<[f32; 2]>,
     /// `ReRbrBumpUv`: the normal map reads the mesh's second UV set.
     pub bump_uv: bool,
-    /// `ReRbrSheen`: the dry road sheen's roughness .
-    pub sheen: Option<f32>,
+    /// `ReRbrSheen`: the dry road sheen's `[roughness, strength]` (`rbr_btb::scene::Material::sheen`).
+    pub sheen: Option<[f32; 2]>,
     /// `(ksAmbient, ksDiffuse)` as the material gives them; `normalise_light` turns them into `ReRbrLight`.
     pub light: Option<[f32; 2]>,
     /// `ksAmbient + ksDiffuse` of a foliage shader's material ; `normalise_light` turns it into
@@ -112,8 +112,8 @@ pub fn section_with(out: &mut String, name: &str, texture: &str, transparent: bo
             let _ = writeln!(out, "ReRbrBumpUv=1");
         }
     }
-    if let Some(roughness) = extras.sheen {
-        let _ = writeln!(out, "ReRbrSheen={}", decimal(roughness));
+    if let Some([roughness, strength]) = extras.sheen {
+        let _ = writeln!(out, "ReRbrSheen={},{}", decimal(roughness), decimal(strength));
     }
     if let Some([ambient, diffuse]) = extras.light {
         let gain = extras.stored_gain.map(|g| format!(",{}", decimal(g))).unwrap_or_default();

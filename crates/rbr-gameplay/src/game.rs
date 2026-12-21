@@ -22,6 +22,7 @@ use crate::markers::{MarkerEvent, MarkerSettings, MarkerTicker, TickInput};
 use crate::race_clock::{AssistSettings, ClockEvents, RaceClock};
 use crate::result::{self, StageResult};
 use crate::stage::{Stage, State};
+use crate::stuck::{self, Stuck};
 use crate::tick::{self, FrameClock};
 use crate::timing::{self, Checkpoint, TimeCard, TimeKeeper, CLOCK_START};
 
@@ -96,7 +97,17 @@ pub struct StepSample {
     /// bit 1) and from a crossing of one (both bits), what the rally school's `Checkpoint` (0x4991c0) reads.
     pub wall_inside: bool,
     pub wall_crossed: bool,
+    /// Ours: the car's wall contact time, s, for a physics that does not run the stuck check itself ([`crate::stuck`]);
+    /// `None` where it does (NGP's step).
+    pub wall_contact: Option<f32>,
+    /// Ours: the car reached a script character's collision box in this step (`CSolid`'s call of `E34_RetireA`,
+    /// 0x4e8fa0), for a physics whose world holds the boxes itself ([`Game::character_box`]); NGP's step retires
+    /// inside its own.
+    pub character_hit: bool,
 }
+
+/// The code of the `CSigRetireCar` a script character's box emits (`E34_RetireA`).
+const CHARACTER_RETIRE: u32 = 3;
 
 /// One `StepForward(1)` in driving, or one part of a load-time
 /// `StepForward(40)` settle call. The host calls `inside_step` at the car's
@@ -128,6 +139,14 @@ pub trait PhysicsStep {
     /// without its motion probe, between steps ([`crate::fall`]). Its `CSigOutsideAssistance` comes with the next
     /// step's sample. A host without it does nothing.
     fn assist(&mut self) {}
+
+    /// Ours: `E34_RetireA`'s outside assistance with the assistance gate shut, `Assist8DF0(0, 30.0, 4.0)`: no
+    /// `CSigOutsideAssistance` comes of it. A host without one does nothing.
+    fn assist_held(&mut self) {}
+
+    /// Ours: the wall contact time cleared, as the stuck check's assistance does ([`crate::stuck`]). A host without
+    /// one does nothing.
+    fn clear_wall_contact(&mut self) {}
 }
 
 /// What one substep emitted or recorded.
@@ -195,8 +214,11 @@ pub struct Game {
     finish_zone: FinishZone,
     /// The jump start is armed whatever the stage's number ([`Game::with_forced_jump_start`]).
     jump_start_forced: bool,
+    free_roam: bool,
     /// Ours: the fall off the world's latch ([`crate::fall`]).
     fall_rescue: FallRescue,
+    /// Ours: the steps the stuck check ran on ([`crate::stuck`]), for the timekeeper's sample.
+    stuck_steps: u32,
 }
 
 impl Game {
@@ -233,13 +255,27 @@ impl Game {
             start_camera: None,
             finish_zone: FinishZone::load(None),
             jump_start_forced: false,
+            free_roam: false,
             fall_rescue: FallRescue::default(),
+            stuck_steps: 0,
         }
     }
 
     /// The stage's finish zone ([`FinishZone::load`] of its `.dls`; the original's default zone unless set).
     pub fn with_finish_zone(self, finish_zone: FinishZone) -> Self {
         Self { finish_zone, ..self }
+    }
+
+    /// Untimed driving. Keep elapsed time for recovery and physics, past the countdown and GO display.
+    pub fn with_free_roam(mut self) -> Self {
+        self.free_roam = true;
+        self.race_clock = RaceClock { countdown: -2.0, running: true, start_fired: true, ..RaceClock::default() };
+        self.markers = MarkerTicker::from_keys(Vec::new());
+        self
+    }
+
+    pub fn free_roam(&self) -> bool {
+        self.free_roam
     }
 
     /// Arms the jump start whatever the stage's number (ours: a BTB stage; the original plays it as map 41, which is
@@ -536,6 +572,9 @@ impl Game {
     /// `CCar::Vf28x`'s `CSigCarGeneralState` reaches the finish zone (`E12_Rep::CbB50`) before the driveline
     /// parameter reaches the marker ticker. Its `CSigEndRace` takes the race clock before this frame's HUD tick.
     fn check_finish_zone(&mut self, physics: &mut impl PhysicsStep) -> Option<StageEnd> {
+        if self.free_roam {
+            return None;
+        }
         let sample = self.last_sample;
         let entered =
             self.stage.state() == State::Driving && sample.is_some_and(|s| self.finish_zone.check(s.position, s.speed));
@@ -695,7 +734,8 @@ impl Game {
         let distance = driveline::sample_x(&self.driveline_values, sample.driveline_parameter);
         let mut checkpoint = None;
         let elapsed = self.elapsed;
-        if let Some(x) = distance {
+        // An empty marker list still gives the timekeeper a finish at zero. Skip recording entirely.
+        if let Some(x) = distance.filter(|_| !self.free_roam) {
             // `Record` is inside Vf6cx and observes the current elapsed time;
             // StepForward advances the clock only after this call returns.
             let (keeper, passed) = self.timekeeper.record(x, self.elapsed, self.max_time_step);
@@ -727,8 +767,10 @@ impl Game {
             assert!(event.is_none(), "PhysicsStep called its in-step callback more than once");
             event = Some(self.record_step(sample, control));
         });
-        let event = event.expect("PhysicsStep must call its in-step callback once");
+        let mut event = event.expect("PhysicsStep must call its in-step callback once");
         self.rescue_fall(physics, &event);
+        self.wall_stuck(physics, &mut event);
+        self.character_box(physics, &mut event);
         if let Some(sample) = self.last_sample {
             rules.after_step(&StepView {
                 sample,
@@ -740,6 +782,36 @@ impl Game {
             });
         }
         event
+    }
+
+    /// Ours: a car held against a brake wall retires or is assisted ([`crate::stuck`]), on the sample's wall contact time.
+    fn wall_stuck(&mut self, physics: &mut impl PhysicsStep, event: &mut SubstepEvent) {
+        let Some(contact) = self.last_sample.and_then(|sample| sample.wall_contact) else { return };
+        self.stuck_steps = self.stuck_steps.wrapping_add(1);
+        let gate_open = crate::flow::assistance_gate(self.assist_settings);
+        let (keeper, stuck) = stuck::wall_stuck(self.timekeeper, self.stuck_steps, event.elapsed, contact, gate_open);
+        self.timekeeper = keeper;
+        match stuck {
+            Some(Stuck::Retire(code)) => event.retire = Some(code),
+            Some(Stuck::Assist) => {
+                physics.assist();
+                physics.clear_wall_contact();
+            }
+            None => {}
+        }
+    }
+
+    /// A car that reached a script character's box (`E34_RetireA`, 0x4e8fa0): `CSigRetireCar` 3 (the race flow's rally
+    /// incident), then `Assist8DF0(1, 0.5, 4.0)` while the assistance gate is open, else `(0, 30.0, 4.0)`.
+    fn character_box(&mut self, physics: &mut impl PhysicsStep, event: &mut SubstepEvent) {
+        if !self.last_sample.is_some_and(|sample| sample.character_hit) {
+            return;
+        }
+        event.retire = event.retire.or(Some(CHARACTER_RETIRE));
+        match crate::flow::assistance_gate(self.assist_settings) {
+            true => physics.assist(),
+            false => physics.assist_held(),
+        }
     }
 
     /// Ours: a driven car that fell off the world gets the assist once for the fall ([`crate::fall`]).
@@ -1060,6 +1132,25 @@ mod tests {
         let mut game = new_game(Stage::quick_race(54, 6).load_ready().load_tick(150));
         game.frame(DT, FrameInput { confirm: true, ..FrameInput::default() }, &mut Still);
         assert!(!game.stage().armed());
+    }
+
+    #[test]
+    fn free_roam_skips_the_countdown_and_ignores_the_finish_zone() {
+        let zone = FinishZone::load(Some([10.0f32, 0.0, 0.0, 5.0].map(f32::to_bits)));
+        let mut game = new_game(Stage::driving(54, 6)).with_finish_zone(zone).with_free_roam();
+        game.driveline_values = vec![1.0, 2.0];
+        let mut parked = Parked([10.0, 3.0, 4.0]);
+        for i in 1..16 {
+            let frame = game.frame(DT * f64::from(i), FrameInput::default(), &mut parked);
+            assert!(frame.substeps.iter().all(|step| step.checkpoint.is_none()));
+        }
+        assert!(game.time_card().finish_time.is_none());
+        let events = game.frame(16.0 * DT, FrameInput::default(), &mut parked);
+        assert_eq!(events.substeps.len(), 1);
+        assert!(events.race_clock.running && !events.race_clock.counting_down());
+        assert_eq!(events.clock_events, ClockEvents::default());
+        assert_eq!(events.flow.end, None);
+        assert_eq!(game.stage().state(), State::Driving);
     }
 
     /// Physics whose car stands at `position`.

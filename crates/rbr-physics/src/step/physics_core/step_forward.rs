@@ -7,7 +7,7 @@ use crate::physics_core::layout::{self, physics_object as core_physics};
 use crate::store::Raw;
 
 use crate::step::entities::dispatch;
-use crate::step::{Ctx, Host, Regs, Return};
+use crate::step::{Ctx, Host, Return};
 
 /// The profiler scope of a bound function: the original's `E46ProfChan::Enter`, body and `ProfExit` kept the profiler's
 /// own queue and samples, which nothing reads, so only the body runs here. Returns the eax `ProfExit` leaves, which the
@@ -20,23 +20,14 @@ pub(crate) fn scope(ctx: &mut Ctx, body: impl FnOnce(&mut Ctx)) -> u32 {
 /// The eax [`scope`] leaves.
 const PROF_EXIT_EAX: u32 = 0x100;
 
-/// `CPhysics::StepForward` (0x5273a0), entered directly from `Runner::step` with `r` (`r.ecx` the physics object,
-/// `r.esp` the return slot, `substeps` the count).
-pub(crate) fn step_forward_at(host: &dyn Host, mem: &mut Mem, r: &Regs, substeps: u32) -> Return {
-    let stack = layout::StepStack::new(r.esp);
-    layout::seed_step_forward_entry(
-        mem,
-        stack,
-        r.ebx,
-        r.esi,
-        r.edi,
-        core_physics::STEP_FORWARD_SAMPLE,
-        core_physics::STEP_FORWARD_NAME,
-    );
+/// `CPhysics::StepForward` (0x5273a0), entered directly from `Runner::step` on the physics object `physics`, `esp` the
+/// return slot and `substeps` the count.
+pub(crate) fn step_forward_at(host: &dyn Host, mem: &mut Mem, physics: u32, esp: u32, substeps: u32) -> Return {
+    let stack = layout::StepStack::new(esp);
     let mut ctx = Ctx { mem: mem.clone(), host };
     let eax = scope(&mut ctx, |ctx| {
         let mut calls = PhysicsStepCalls { mem: ctx.mem.clone(), host: ctx.host, stack };
-        super::on_core(ctx, |core| layout::step_forward(core, &mut calls, r.ecx, substeps, r.ebp, stack));
+        super::on_core(ctx, |core| layout::step_forward(core, &mut calls, physics, substeps, stack));
     });
     Return::void(eax, 4)
 }
@@ -58,7 +49,6 @@ impl<S: Raw> NodeHost<S> for PhysicsStepCalls<'_> {
     }
 
     fn integrate(&mut self, mem: &mut S, node: u32, p: f32) {
-        layout::seed_body_pass_edi(mem.mem_mut(), self.stack);
         dispatch::integrate(self.host, mem.mem_mut(), self.stack.work_slot_arg(), node, p);
     }
 
@@ -88,8 +78,8 @@ impl<S: Raw> core_physics::StepHost<S> for PhysicsStepCalls<'_> {
         dispatch::finish_step(self.host, &mut self.mem, node);
     }
 
-    fn telemetry_substep(&mut self, receiver: u32, count: u32) {
-        crate::step::call_or_trivial(self.host, self.stack.loop_arg(), 0x499e60, receiver, &[count]);
+    fn telemetry_substep(&mut self, receiver: u32, _count: u32) {
+        crate::step::call_trivial(self.host, 0x499e60, receiver);
     }
 
     fn collide_window(&mut self, physics: u32, window: f32) {
@@ -100,19 +90,11 @@ impl<S: Raw> core_physics::StepHost<S> for PhysicsStepCalls<'_> {
     }
 
     fn penetration_scope(&mut self, stack: layout::StepStack, physics: u32, telemetry: u32) {
-        layout::seed_penetration_entry(
-            &mut self.mem,
-            stack,
-            core_physics::PENETRATION_SAMPLE,
-            core_physics::PENETRATION_NAME,
-        );
         let mut nested = Ctx { mem: self.mem.clone(), host: self.host };
         scope(&mut nested, |ctx| {
             ctx.host.ran_direct();
             super::detection::penetration_check_at(ctx, stack.loop_void(), physics);
-            let events = layout::step_scratch_events(&ctx.mem, physics);
-            crate::step::call_or_trivial(ctx.host, stack.loop_arg(), 0x499e70, telemetry, &[events]);
-            layout::seed_penetration_exit(&mut ctx.mem, stack);
+            crate::step::call_trivial(ctx.host, 0x499e70, telemetry);
         });
     }
 
@@ -149,12 +131,11 @@ impl<S: Raw> core_physics::StepHost<S> for PhysicsStepCalls<'_> {
     }
 
     fn solver_post(&mut self, _target: u32, solver: u32) {
-        crate::collision::layout::expect_solver(&self.mem, solver);
         crate::step::collision::drain_events_at(self.host, &mut self.mem, solver);
     }
 
     fn telemetry_after_solve(&mut self, receiver: u32) {
-        crate::step::call_or_trivial(self.host, self.stack.loop_void(), 0x499e90, receiver, &[]);
+        crate::step::call_trivial(self.host, 0x499e90, receiver);
     }
 
     fn reset_drive_part(&mut self, drive: u32) {

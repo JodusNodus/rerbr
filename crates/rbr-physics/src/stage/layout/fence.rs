@@ -5,7 +5,7 @@ use rbr_formats::fnc;
 use super::files::NoParent;
 use crate::collision::layout::grid_hosts::AllocHost;
 use crate::collision::layout::{cell_link_at, move_to_cell};
-use crate::entities::layout::{construct_entity, EntityArgs};
+use crate::entities::layout::{construct_entity, EntityArgs, Fences, GroupHeader};
 use crate::mem::Mem;
 use crate::physics_core::layout as physics;
 
@@ -50,16 +50,18 @@ const DUMMY_GROUP: u32 = 0xB0;
 /// `CFenceHandler::Read` (0x6038c0) on the stage's `.fnc` (`file`): with the cell grid made, the group pool takes one
 /// group per file group, each its dummy pool and one dummy per post (linked to the previous one, `m_group` its
 /// group); then every dummy is filed in its grid cell (`CDummyObject::Relink`). The renderer's calls
-/// (`CFenceRenderer::LoadTextures`, `UpdateLights`) are not the physics'.
+/// (`CFenceRenderer::LoadTextures`, `UpdateLights`) are not the physics'. Returns the posts' entities and the groups'
+/// headers a step reads, as built.
 pub fn load_fence(
     mem: &mut Mem,
     host: &mut impl AllocHost,
     file: &fnc::FncFile,
-) -> Vec<crate::entities::layout::BootEntity> {
+) -> (Vec<crate::entities::layout::BootEntity>, Fences) {
     use crate::entities::layout::{BootEntity, HeldDummy, HeldWorld, World};
     let mut entities = Vec::new();
+    let mut fences = Fences::default();
     if physics::cell_grid(mem) == 0 || file.groups.is_empty() {
-        return entities;
+        return (entities, fences);
     }
     let pool = FENCE_HANDLER + FENCE_GROUPS;
     let groups = new_pool(mem, host, pool, file.groups.len() as u32, GROUP_SIZE, construct_group);
@@ -67,6 +69,8 @@ pub fn load_fence(
         let group = groups + GROUP_SIZE * i as u32;
         mem.set_u32(pool + POOL_COUNT, i as u32 + 1);
         let dummies = new_pool(mem, host, group, g.posts.len() as u32, DUMMY_SIZE, construct_dummy);
+        let header = GroupHeader { posts: g.posts.len() as u32, dummies, fence_type: g.fence_type };
+        fences.headers.insert(group, header);
         mem.set_u32(group + GROUP_TYPE, g.fence_type);
         mem.set_u32(group + GROUP_POST_TYPE, g.post_type);
         mem.set_u32(group + GROUP_MATERIAL, g.material);
@@ -103,7 +107,7 @@ pub fn load_fence(
             relink_dummy(mem, host, dummies + DUMMY_SIZE * j);
         }
     }
-    entities
+    (entities, fences)
 }
 
 /// `E90GroupPool::Init(n, 0)` (0x603350) and `E90DummyPool::Init(n, 0)` (0x603760) on the empty pool at `pool`: its

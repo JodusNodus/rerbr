@@ -18,6 +18,8 @@ rbr-ngp-car = { path = "../rbr-ngp-car" }
 rbr-formats = { path = "../rbr-formats" }
 # The comparison example also runs the car on the brush calibrated from the pack's NGP tyre tables.
 rbr-tyre = { path = "../rbr-tyre" }
+# The handling probe example runs the closeness tests' manoeuvres on the car.
+rerbr-car-tests = { path = "../rerbr-car-tests" }
 
 [lib]
 name = "rerbr_car_physics"

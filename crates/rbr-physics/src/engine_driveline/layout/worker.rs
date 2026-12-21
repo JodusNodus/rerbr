@@ -71,6 +71,11 @@ pub struct WorkerDef {
 impl WorkerDef {
     /// The definition at `def` (the image's: a step does not write it).
     pub fn load(mem: &Mem, def: u32) -> Self {
+        Self::load_with(mem, def, def_flags(mem))
+    }
+
+    /// [`WorkerDef::load`] with the physics definition's flags given (`mem` need not hold the physics definition).
+    pub fn load_with(mem: &Mem, def: u32, flags: u32) -> Self {
         let f = |off: u32| mem.f32(def + off);
         WorkerDef {
             axles: std::array::from_fn(|k| {
@@ -86,7 +91,7 @@ impl WorkerDef {
                 let at = def + 0xF0 * k as u32;
                 Wheel { weight: mem.f32(at + 0x148), pack: mem.u32(at + 0x158) }
             }),
-            gear_guard: def_flags(mem) & 0x80000 != 0,
+            gear_guard: flags & 0x80000 != 0,
             torque_scale: f(0x48),
             slip_gain_a: f(0x664),
             slip_gain_b: f(0x674),

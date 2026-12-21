@@ -7,7 +7,7 @@
 use std::ops::Range;
 
 use crate::mem::{Block, Mem};
-use crate::store::defs::{self, Defs};
+use crate::store::defs::Defs;
 
 use super::frame::{settle_material, Outside, Table, WORDS};
 use super::frame_types::{ContactFrame, Frame, Indentation, Scratch, Segment, Setup, StateWords};
@@ -134,6 +134,11 @@ impl TyreImage {
             record: mem.u32(scratch + RECORD),
             wear: mem.u32(scratch + WEAR_TABLE),
         }
+    }
+
+    /// The wear table's pointer as the image laid it (the scratch's `+0x414`, `UpdateMrr`'s attach): held here alone.
+    pub fn pointer_word(&self) -> (u32, u32) {
+        (self.scratch + WEAR_TABLE, self.wear)
     }
 
     /// Whether the scratch is built ([`is_built`](super::is_built)): its four pointers as the image gave them.
@@ -453,12 +458,11 @@ impl TyreImage {
         let wear = tyre.scratch.wear;
         let sector = tyre.state.sector;
         let sector_wear = *wear.get(sector as usize).ok_or(Outside { index: sector as i32, len: wear.len() })?;
-        let read = |table: u32, k: u32| {
-            let image = || mem.u32(word_at(def + table, k));
-            f32::from_bits(match held.and_then(|d| d.surface(table, k)) {
-                Some(v) => defs::checked(v.to_bits(), image),
-                None => image(),
-            })
+        let read = |table: u32, k: u32| match held {
+            Some(d) => d
+                .surface(table, k)
+                .unwrap_or_else(|| panic!("tyre surface +{table:#x} entry {k} has no typed home (setup at {def:#x})")),
+            None => f32::from_bits(mem.u32(word_at(def + table, k))),
         };
         Ok(SurfaceInput {
             base_first: read(BASE_FRICTION, first),
@@ -553,23 +557,33 @@ pub const DEF_BYTES: Range<u32> = DEF_DEBUG_ID..0x314;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TyreDef {
     setup: Setup,
+    /// The tyre type (`+0xc`): which classes of surface NGP's heat scale applies to.
+    pub tyre_type: u32,
     pub hub_offset: f32,
     pub base_friction: [f32; CLASSES],
     pub design_wetness: f32,
     pub wet_slope: [f32; CLASSES],
     pub wear_factor: [f32; CLASSES],
+    /// The surface tables' contiguous span (`BASE_FRICTION..` its end): a class index past its own table
+    /// reads the next table's words in the original, so the span answers any in-range `(table, k)`.
+    surface_span: [f32; SURFACE_SPAN],
 }
+
+/// The surface span's word count (`BASE_FRICTION..WEAR_FACTOR + 4 * CLASSES`).
+const SURFACE_SPAN: usize = 19;
 
 impl TyreDef {
     /// The setup at `def`, from the image.
     pub fn lift(mem: &Mem, def: u32) -> Self {
         TyreDef {
             setup: setup_at(mem, def),
+            tyre_type: mem.u32(def + 0xc),
             hub_offset: mem.f32(def + crate::wheel::layout::TYRE_DEF_HUB_OFFSET),
             base_friction: mem.f32s(def + BASE_FRICTION),
             design_wetness: mem.f32(def + DESIGN_WETNESS),
             wet_slope: mem.f32s(def + WET_SLOPE),
             wear_factor: mem.f32s(def + WEAR_FACTOR),
+            surface_span: mem.f32s(def + BASE_FRICTION),
         }
     }
 
@@ -621,16 +635,13 @@ impl TyreDef {
         self.setup.carcass_width
     }
 
-    /// Entry `k` of the surface table at `table` (`k` 0 of the design wetness), `None` past it.
+    /// Entry `k` of the surface table at `table`, from the held span: `None` outside
+    /// `BASE_FRICTION..WEAR_FACTOR + 4 * CLASSES` (the word the original reads there has no typed home).
     fn surface(&self, table: u32, k: u32) -> Option<f32> {
-        let k = k as usize;
-        match table {
-            BASE_FRICTION => self.base_friction.get(k).copied(),
-            DESIGN_WETNESS => (k == 0).then_some(self.design_wetness),
-            WET_SLOPE => self.wet_slope.get(k).copied(),
-            WEAR_FACTOR => self.wear_factor.get(k).copied(),
-            _ => None,
-        }
+        let idx = table.wrapping_sub(BASE_FRICTION) / 4 + k;
+        (table.wrapping_sub(BASE_FRICTION).is_multiple_of(4) && (BASE_FRICTION..=WEAR_FACTOR).contains(&table))
+            .then(|| self.surface_span.get(idx as usize).copied())
+            .flatten()
     }
 
     /// Every answer of the setup at `def` against the image's: the setup, the hub offset and each table entry. The
@@ -709,8 +720,9 @@ impl TyresInputs {
 
 impl CarTyres {
     /// The constructor's scratch and state after setup adoption, before NGP's per-car init. Reads only object
-    /// pointers, setup values and carried tread wear. NGP's init updates the typed state alongside its definitions.
-    pub fn new_at_boot(inputs: &TyresInputs, damage_word: impl Fn(u32) -> u32) -> Self {
+    /// pointers and setup values; the wear is `UpdateMrr`'s wheel attach's (no wear table yet). NGP's init updates
+    /// the typed state alongside its definitions.
+    pub fn new_at_boot(inputs: &TyresInputs) -> Self {
         use crate::ntweak::layout::REAL_NAME;
         let images = inputs.wheels.map(|wheel| Some(wheel.image));
         let tyres = std::array::from_fn(|k| {
@@ -816,11 +828,7 @@ impl CarTyres {
                 sticking_deflection: 0.0,
                 sticking_torsion: 0.0,
                 abrasion_rate: 0.0,
-                wear: std::array::from_fn(|i| {
-                    f32::from_bits(damage_word(
-                        crate::car_body::layout::handler::wheel_floats(0, k as u32) + 4 * i as u32,
-                    ))
-                }),
+                wear: [0.0; 8],
                 signal: [0; 24],
                 in_contact: 0,
                 sector_copy: 0,
@@ -846,15 +854,6 @@ impl CarTyres {
             Some(Tyre { scratch, state })
         });
         CarTyres { images, tyres: Tyres(tyres) }
-    }
-
-    /// The tyres of the car at `car`, wheel by wheel, lifted from the image.
-    pub fn lift(mem: &Mem, car: u32) -> Self {
-        let wheels = crate::car_body::store::CarStore::wheel_pointers(mem, car);
-        Self::lift_scratches(
-            mem,
-            wheels.map(|wheel| (wheel != 0).then_some(wheel + crate::wheel::layout::TYRE_SCRATCH)),
-        )
     }
 
     /// The tyres whose scratches are at `scratches`, slot by slot, lifted from the image.

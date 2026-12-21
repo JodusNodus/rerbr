@@ -290,14 +290,10 @@ fn limit_boost(spec: &Spec, w_choke: f64, rpm: f64, pi: f64) -> f64 {
 /// targets interpolated from it up to the next knot asked for more charge than one K needs, so K dipped on boost
 /// (1.32e6 at 1750 against 1.58e6).
 fn retarget(spec: &mut Spec, car: &Car) {
-    let k: Vec<(f64, f64, f64)> = car
-        .knots
-        .iter()
-        .map(|&(rpm, t_wot)| {
-            let (s, out) = bare_wot(spec, rpm);
-            (rpm, (t_wot + out.friction + out.pumping) / out.charge.max(1e-12), s.p_boost / P_REF)
-        })
-        .collect();
+    let k: Vec<(f64, f64, f64)> = parallel(&car.knots, |&(rpm, t_wot)| {
+        let (s, out) = bare_wot(spec, rpm);
+        (rpm, (t_wot + out.friction + out.pumping) / out.charge.max(1e-12), s.p_boost / P_REF)
+    });
     let mut above: Vec<f64> = k.iter().filter(|k| k.0 >= car.rpm_idle).map(|k| k.1).collect();
     if above.is_empty() {
         return;
@@ -384,10 +380,10 @@ fn size_turbine(spec: &mut Spec, car: &Car, cal: &mut Calibration, around: Optio
         None => {
             let n = 12;
             let h = (end - start) / f64::from(n);
+            // The scan's points are independent: run side by side, then take the best in order.
+            let xs: Vec<f64> = (0..=n).map(|i| start + h * f64::from(i)).collect();
             let mut best = (start, f64::INFINITY);
-            for i in 0..=n {
-                let x = start + h * f64::from(i);
-                let f = spread(x);
+            for (&x, f) in xs.iter().zip(parallel(&xs, |&x| spread(x))) {
                 if f < best.1 {
                     best = (x, f);
                 }
@@ -400,7 +396,10 @@ fn size_turbine(spec: &mut Spec, car: &Car, cal: &mut Calibration, around: Optio
     let g = 0.5 * (5f64.sqrt() - 1.0);
     let (mut a, mut b) = ((best.0 - h).max(start), (best.0 + h).min(end));
     let (mut c, mut d) = (b - g * (b - a), a + g * (b - a));
-    let (mut fc, mut fd) = (spread(c), spread(d));
+    let (mut fc, mut fd) = match parallel(&[c, d], |&x| spread(x))[..] {
+        [fc, fd] => (fc, fd),
+        _ => unreachable!("two points"),
+    };
     for _ in 0..steps {
         if fc < fd {
             b = d;
@@ -599,7 +598,7 @@ pub fn calibrate(params: &Params) -> (Spec, Calibration) {
         cal.design_ratio = t.pi_star;
     }
     // Steady WOT at the knots with the final spec, and η_ig·η_v at the torque peak.
-    let runs: Vec<(State, Out)> = car.knots.iter().map(|&(rpm, _)| bare_wot(&spec, rpm)).collect();
+    let runs: Vec<(State, Out)> = parallel(&car.knots, |&(rpm, _)| bare_wot(&spec, rpm));
     cal.wot = car.knots.iter().zip(&runs).map(|(k, (_, out))| (k.0, k.1, out.torque)).collect();
     let (i, &(rpm_peak, t_peak)) =
         car.knots.iter().enumerate().max_by(|a, b| a.1 .1.total_cmp(&b.1 .1)).expect("a knot");

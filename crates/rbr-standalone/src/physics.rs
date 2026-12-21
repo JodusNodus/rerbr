@@ -11,7 +11,7 @@ use rbr_gameplay::driveline;
 use rbr_gameplay::game::{PhysicsStep, StepSample};
 use rbr_gameplay::markers::TickInput;
 use rbr_gameplay::stage::{Stage, State};
-use rbr_physics::step::runner::{self, Playback, Stopped};
+use rbr_physics::step::runner::{self, Playback};
 use rbr_recording::sound::TyreMax;
 
 use crate::boot;
@@ -25,6 +25,7 @@ mod layout;
 pub mod ngp_car;
 pub mod physical;
 pub mod rescue;
+pub mod walls;
 
 pub use layout::{load_substeps, payload, torque_knots};
 
@@ -55,6 +56,8 @@ impl CarState {
             velocity: self.velocity,
             wall_inside: false,
             wall_crossed: false,
+            wall_contact: None,
+            character_hit: false,
         }
     }
 }
@@ -165,18 +168,15 @@ pub fn ratio_ring_newest(playback: &Playback) -> f32 {
     layout::ratio_ring_newest(playback)
 }
 
-/// Why a step's panic stopped the run: the runner's stop, or a port's own failure.
+/// Why a step's panic stopped the run: a port's failure.
 pub fn why(e: &(dyn Any + Send)) -> String {
-    match e.downcast_ref::<Stopped>() {
-        Some(Stopped(s)) => s.to_string(),
-        None => format!(
-            "a port failed: {}",
-            e.downcast_ref::<String>()
-                .cloned()
-                .or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string()))
-                .unwrap_or_default()
-        ),
-    }
+    format!(
+        "a port failed: {}",
+        e.downcast_ref::<String>()
+            .cloned()
+            .or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string()))
+            .unwrap_or_default()
+    )
 }
 
 /// The boot's image at step 0 in the application state `Game` starts in, after `CCar::UpdateA720`, and its
@@ -191,37 +191,49 @@ pub fn boot_playback(
 ) -> Result<(Playback, boot::Image), String> {
     let state = Stage::quick_race(stage.number, stage.car).load_ready().state();
     let image = boot::build(data, name, state.value(), race)?;
-    let mut playback = Playback::from_image(image.mem.clone(), image.regs, image.slot, image.control_at, false);
+    let mut playback = Playback::from_image(image.mem.clone(), image.physics, image.slot);
     playback.runner.ngp_base = image.ngp.base;
-    playback.runner.set_stage(image.stage.clone());
     if !track_allocator {
         playback.runner.untrack_allocator();
     }
-    panic::catch_unwind(AssertUnwindSafe(|| boot::update_a720(&playback.runner, &image)))
-        .map_err(|e| format!("the boot's CCar::UpdateA720: {} in {}", why(e.as_ref()), chain(&playback.runner)))?;
-    let mut car_boot = boot::car_typed(&boot::read_boot_inputs(playback.runner.image(), &image), race);
-    boot::ngp_init(&mut playback.runner.image_mut(), &image, &mut car_boot);
-    let mem = playback.runner.image();
-    let mut entities = image.entities.clone();
-    entities.finish_boot(mem);
-    let mut typed_collision = image.collision.clone();
-    typed_collision.finish_boot(mem, &entities);
-    // The held definitions include NGP's per-car words, which are addressed from its base.
-    let _ngp = rbr_physics::ngp::layout::address::Scope::new(image.ngp.base);
-    let typed = rbr_physics::store::typed::Typed::from_boot(
-        mem,
-        image.car,
-        image.stage.clone(),
-        image.core.clone(),
-        typed_collision,
-        entities,
-        car_boot,
-    );
+    panic::catch_unwind(AssertUnwindSafe(|| {
+        boot::adopt_setups(&playback.runner, &image);
+        boot::hold_for_mrr(&playback.runner, &image);
+        boot::update_mrr(&playback.runner, &image);
+    }))
+    .map_err(|e| format!("the boot's CCar::UpdateA720: {} in {}", why(e.as_ref()), chain(&playback.runner)))?;
+    let mut typed = playback.runner.take_boot_typed();
+    let init = boot::ngp_init(&mut playback.runner.image_mut(), &image, &mut typed);
+    if race.keep_tyre_image {
+        playback.runner.keep_tyre_image(&typed, &init.defs);
+    }
+    boot::cut_stack(&image);
+    let typed = typed.finish_boot(playback.runner.image(), init);
+    playback.runner.end_boot();
     playback.runner.set_typed(typed);
     Ok((playback, image))
 }
 
-/// The running bindings and stand-ins at a stop (`runner::Runner::take_chain`, outermost first) as it prints them:
+/// The stage of `race` without a car (ours, `--physics physical`): the world's boot ([`boot::build_world`]) on an unheld
+/// runner, the stage's entities and definitions held beside it ([`rbr_physics::step::runner::Runner::set_world`]), for
+/// the world queries and the scenery. No NGP car, runtime or init, and no physics archive: the world's definitions
+/// are the generated tables'. The runner is never stepped.
+pub fn boot_world(
+    data: &Data,
+    stage: &StageData,
+    name: &str,
+    race: &boot::Race,
+) -> Result<(Playback, boot::Image), String> {
+    let state = Stage::quick_race(stage.number, stage.car).load_ready().state();
+    let image = boot::build_world(data, name, state.value(), race)?;
+    let mut playback = Playback::from_image(image.mem.clone(), image.physics, image.slot);
+    // The boot's route stays as the image's memory: the stage's words live in the store, which nothing freezes.
+    let world = boot::world_of(&image, playback.runner.unheld_image());
+    playback.runner.set_world(world);
+    Ok((playback, image))
+}
+
+/// The running frames at a panic (`runner::Runner::take_chain`, outermost first) as it prints them:
 /// `0x4ea720 > 0x4e9800`.
 pub fn chain(runner: &runner::Runner) -> String {
     runner.take_chain().iter().map(|a| format!("{a:#x}")).collect::<Vec<_>>().join(" > ")
@@ -241,3 +253,7 @@ pub fn run_guarded<T: Send>(what: &str, f: impl FnOnce() -> Result<T, String> + 
 mod contact_runs;
 #[cfg(test)]
 pub mod crash_runs;
+#[cfg(test)]
+mod damage_runs;
+#[cfg(test)]
+mod world_boot;

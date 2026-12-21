@@ -272,7 +272,7 @@ fn time_frames(
 ) -> Result<(), Box<dyn Error>> {
     let (frames, profile) = (args.frames, args.profile);
     if perf_log::enabled() {
-        crate::perf::begin(args, &gpu.adapter, size, "offscreen".into(), renderer);
+        crate::perf::begin(args, &gpu.adapter, size, size, "offscreen".into(), renderer);
     }
     // The first frame builds the reflection cube; time the steady ones after it.
     renderer.render_offscreen(size, view_projection, sky_view_projection)?;

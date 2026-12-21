@@ -5,10 +5,12 @@ use rbr_render::perf_log;
 use rbr_render::renderer::Renderer;
 
 /// Starts feeding the log from `renderer` and writes the header: the machine, the GPU and what the session draws.
+/// `frame` is the frame's size before the render scale: the window's, or `--resolution`'s in it.
 pub fn begin(
     args: &Args,
     adapter: &wgpu::Adapter,
     (width, height): (u32, u32),
+    frame: (u32, u32),
     present: String,
     renderer: &mut Renderer,
 ) {
@@ -24,7 +26,8 @@ pub fn begin(
         ("adapter", format!("{} ({:?})", info.name, info.device_type)),
         ("driver", format!("{} {}", info.driver, info.driver_info)),
         ("window", format!("{width}x{height}{}", if args.fullscreen { " fullscreen" } else { "" })),
-        ("render size", format!("{}x{}", side(width), side(height))),
+        ("frame size", format!("{}x{}", frame.0, frame.1)),
+        ("render size", format!("{}x{}", side(frame.0), side(frame.1))),
         ("render scale", args.render_scale.to_string()),
         ("present mode", present),
         ("anti-aliasing", args.enhance.anti_aliasing.name().to_owned()),

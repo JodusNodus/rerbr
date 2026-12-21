@@ -1,0 +1,12 @@
+[package]
+name = "rerbr-car-damage"
+version = "0.1.0"
+edition = "2021"
+description = "The physical car's damage (ours): the game's damage state and impact rules as data over typed values; pure"
+license = "GPL-3.0-or-later"
+
+[dependencies]
+rbr-gameplay = { path = "../rbr-gameplay" }
+
+[dev-dependencies]
+rbr-physics = { path = "../rbr-physics" }

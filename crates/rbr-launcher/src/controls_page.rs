@@ -634,6 +634,7 @@ impl ControlsPage {
         cars: &[Car],
         car: usize,
         car_lock: Option<u16>,
+        physical: bool,
         root: &str,
         settings: &Path,
         read_only: bool,
@@ -691,7 +692,8 @@ impl ControlsPage {
                     ffb_ui(rows, ffb, settings, read_only);
                     self.ffb_device_ui(rows, ffb);
                 });
-                let (global, linearity) = (ffb.sensitivity, ffb.linearity());
+                // On the physical car the force is always the tyres' line, whatever the switch says.
+                let (global, linearity) = (ffb.sensitivity, ffb::Model { physical, ..ffb.model() }.linearity());
                 let on = ffb.settings.enabled;
                 let (status, search) = (&mut self.ffb_status, &mut self.ffb_search);
                 ffb_cars_ui(
@@ -1185,6 +1187,7 @@ impl crate::Form {
         let settings = self.paths.settings.clone();
         let (read_only, car) = (self.read_only, self.car);
         let car_lock = self.setup.steering_lock().map(wheel_rotation::car_degrees);
+        let physical = self.drive_physics() == crate::physics::PhysicsProfile::Physical;
         egui::ScrollArea::vertical().id_salt("controls").auto_shrink([false, false]).show(ui, |ui| {
             kit::body(ui, |ui| {
                 self.controls.ui(
@@ -1198,6 +1201,7 @@ impl crate::Form {
                     &self.catalog.cars,
                     car,
                     car_lock,
+                    physical,
                     &root,
                     &settings,
                     read_only,

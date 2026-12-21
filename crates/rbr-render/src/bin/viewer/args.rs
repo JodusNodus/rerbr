@@ -20,7 +20,7 @@ use rbr_render::mirrors::Rate;
 use rbr_render::playback::CHASE_FOV_DEGREES;
 use rbr_render::present::Present;
 use rbr_render::relight;
-use rbr_render::renderer::{AntiAliasing, DebugView, Detail, Enhance, ReflectionScale, Reflections};
+use rbr_render::renderer::{AntiAliasing, CockpitLighting, DebugView, Detail, Enhance, ReflectionScale, Reflections};
 use rbr_render::stage::{Selection, Sky, Wear, Weather};
 use rbr_render::triple::{Curved, Rig, Screens};
 use rbr_render::views::CarView;
@@ -37,6 +37,14 @@ pub struct Args {
     pub rsf_car: Option<String>,
     /// `--car-year`, or the `--rsf-car`'s year from RSF's car data: headlamp type, `Car::set_headlamp_year`).
     pub car_year: Option<u32>,
+    /// The `--car-spec`'s lamps, where it states them (`Car::set_lights`, `Stage::backlight`).
+    pub car_lights: rbr_render::lights::CarLights,
+    /// `--tyre N`: the fitted tyre (the game's 0 to 6), which picks the car's wheel set and its tyres' tread
+    /// (`scene::fitted`); without it the `--live` command's `--tyre`.
+    pub tyre: Option<u32>,
+    /// `--tyres ours|model`: the car's rubber, ours made for the fitted tyre (`rbr_render::car::tyre`, the default)
+    /// or the model's own.
+    pub tyres_ours: bool,
     /// A pack car in slot 5, read in place ([`car_pack::Flags`]). The launcher resolves every pack car to these;
     /// `--rsf-car` stays as the developer entry for an RSF install.
     pub pack_car: car_pack::Flags,
@@ -80,6 +88,9 @@ pub struct Args {
     pub flyby: Option<[f32; 3]>,
     /// `--size`: the screenshot size, and the window's in pixels.
     pub size: Option<(u32, u32)>,
+    /// `--resolution WxH`: the window's frame drawn at most this size, in the window's shape, and stretched over it
+    /// (`rbr_render::stretch`); a single screen's only, none: the window's size.
+    pub resolution: Option<(u32, u32)>,
     /// `--fov`: the horizontal field of view of the cameras but the chase (`--chase-fov`), radians.
     pub fov: f32,
     /// `--chase-fov`: the chase's horizontal field of view, radians (default [`CHASE_FOV_DEGREES`]).
@@ -116,7 +127,8 @@ pub struct Args {
     /// `--enhance`: the renderer's options ([`Enhance::NAMES`]); `--mirrors` the cockpit's mirrors; `--reflection-rate`
     /// and `--reflection-res` how often the dynamic reflections update and at what resolution (by `--detail` when not
     /// given: high every 3rd frame at 50 %, ultra every frame at 100 %); `--anti-aliasing` the frame's anti-aliasing;
-    /// `--reflections` the screen-space reflections; `--detail` the additions' detail.
+    /// `--reflections` the screen-space reflections; `--detail` the additions' detail; `--cockpit-lighting` the
+    /// cockpit interior's light.
     pub enhance: Enhance,
     /// `--clock HH:MM`: the sun, its light and the ambient at that local solar time on the stage's rally
     /// (`relight::daylight`); the stage at night (`Atmosphere::night`) once the sun is 6 degrees down. Without it the
@@ -282,6 +294,9 @@ impl Default for Args {
             car: None,
             rsf_car: None,
             car_year: None,
+            car_lights: Default::default(),
+            tyre: None,
+            tyres_ours: true,
             pack_car: car_pack::Flags::default(),
             drive: None,
             at: None,
@@ -333,6 +348,7 @@ impl Default for Args {
             max_fps: None,
             pacing: true,
             fullscreen: false,
+            resolution: None,
             screens: None,
             screen_aspect: None,
             triple_monitors: None,
@@ -378,7 +394,7 @@ impl Default for Args {
 pub const USAGE: &str = "usage: RBR_DATA=<install> [RBR_PATCH=<patch>] viewer [STAGE] [OPTIONS] [--live COMMAND...]
   STAGE: track-NN_X (default track-10_O), a RallySimFans stage folder, or the path of its files without the extension
   car:        --car NAME [--rsf-car ID|PACK | --car-pack DIR|--car-spec FILE --car-model PATH [--car-bank PATH] [--car-volumes M,E,T,X,G,B,F,I,W,D] [--car-key KEY]] [--car-skin DIR|none]
-              [--car-year YEAR]
+              [--car-year YEAR]  --tyre 0..6  --tyres ours|model
               --damage ZONE:VALUE,...  --crack CODE:INDEX,...
   drive:      --drive RECORDING  --at STEP  --at-periods N  --at-drive RECORDING  --live COMMAND... (the rest of the line)
               --bindings INI  --ghost FILE  --save-ghost FILE  --best-ghost FILE  --ghost-weather WORDS
@@ -390,14 +406,14 @@ pub const USAGE: &str = "usage: RBR_DATA=<install> [RBR_PATCH=<patch>] viewer [S
               models `shot` draws)
               --map-data DIR  (with --edit: the stage's project folder for the `map` command's ortho, LiDAR and OSM layers)
   serve:      --serve SOCKET [--headless] [--watch]  (JSON-line commands on a Unix socket: goto, camera, shot, map, objects, where, edit, reload, load, state, quit)
-  view:       --view NAME  --cameras INI  --fov DEG  --chase-fov DEG  --camera EX,EY,EZ,FX,FY,FZ  --flyby AHEAD,SIDE,HEIGHT  --size WxH  --fullscreen  --look-back
+  view:       --view NAME  --cameras INI  --fov DEG  --chase-fov DEG  --camera EX,EY,EZ,FX,FY,FZ  --flyby AHEAD,SIDE,HEIGHT  --size WxH  --fullscreen  --resolution WxH  --look-back
               --triple DIAGONAL,BEZEL,DISTANCE[,ANGLE|auto] (inches, mm, cm, degrees)  --triple-monitors LEFT,CENTRE,RIGHT
               --curved DIAGONAL,RADIUS,DISTANCE (inches, mm, cm)  --screen-aspect W:H|DECIMAL
-              --title TEXT  --pause-menu MOVES  --debug-view MODE  --chart camera|up
+              --title TEXT  --pause-menu MOVES  --debug-view MODE  --chart camera|up  --tone hue|channel
   look:       --weather dry|damp|wet  --wear new|normal|worn  --sky ROW  --fog off|light|heavy  --wipers off|intermittent|continuous|auto
               --clouds clear|partly|light|heavy  --ambient SHARE  --precipitation none|light|moderate|heavy
               --present mailbox|fifo|immediate  --max-fps N  --pacing on|off  --hdr  --hdr-paper-white NITS  --hdr-peak NITS
-              --enhance LIST  --mirrors on|off  --reflection-rate 1|2|3|off  --reflection-res 50|75|100  --anti-aliasing taa|off  --reflections high|medium|low|off  --detail low|high|ultra  --render-scale S  --textures DIR  --upscale-textures DIR  --cache DIR  --no-particles  --no-fences  --no-dials  --gauge-mode N  --hide-wheel
+              --enhance LIST  --mirrors on|off  --reflection-rate 1|2|3|off  --reflection-res 50|75|100  --anti-aliasing taa|off  --reflections high|medium|low|off  --detail low|high|ultra  --cockpit-lighting low|high  --render-scale S  --textures DIR  --upscale-textures DIR  --cache DIR  --no-particles  --no-fences  --no-dials  --gauge-mode N  --hide-wheel
               --clock HH:MM  --sun best|golden|midday|dusk|night  --no-relight
   sound, HUD: --no-sound  --no-roadside  --volume V  --volumes E,C,F,T  --no-codriver  --default-bank  --no-hud  --mph  --fps
               --codriver-mod DIR  --codriver-voice NAME  --codriver-style FILE  --codriver-ranges FILE  --pacenotes FILE
@@ -440,7 +456,9 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
     let mut anti_aliasing = AntiAliasing::default();
     let mut reflections = Reflections::default();
     let mut detail = Detail::default();
+    let mut cockpit_lighting = CockpitLighting::default();
     let mut debug_view = DebugView::default();
+    let mut channel_tone = false;
     let mut choice = rbr_sound::custom_codriver::Choice::default();
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -569,10 +587,18 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
                 a.flyby =
                     Some(<[f32; 3]>::try_from(numbers).map_err(|_| format!("--flyby {value}: needs three numbers"))?);
             }
-            "--size" => {
-                let value = args.next().ok_or("--size needs WxH")?;
-                let parsed = value.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)));
-                a.size = Some(parsed.ok_or_else(|| format!("--size {value}: needs WxH"))?);
+            "--size" | "--resolution" => {
+                let value = args.next().ok_or_else(|| format!("{arg} needs WxH"))?;
+                let parsed = value
+                    .split_once('x')
+                    .and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))
+                    .filter(|&(w, h): &(u32, u32)| w > 0 && h > 0);
+                let size = Some(parsed.ok_or_else(|| format!("{arg} {value}: needs WxH"))?);
+                if arg == "--size" {
+                    a.size = size;
+                } else {
+                    a.resolution = size;
+                }
             }
             "--fov" => {
                 let value = args.next().ok_or("--fov needs degrees")?;
@@ -607,6 +633,18 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
                 let value = args.next().ok_or("--car-year needs a year")?;
                 a.car_year = Some(value.parse().map_err(|_| format!("--car-year: {value} is not a year"))?);
             }
+            "--tyre" => {
+                let value = args.next().ok_or("--tyre needs a tyre, 0 to 6")?;
+                let tyre = value.parse().ok().filter(|tyre| *tyre <= 6);
+                a.tyre = Some(tyre.ok_or_else(|| format!("--tyre {value}: needs 0 to 6"))?);
+            }
+            "--tyres" => {
+                a.tyres_ours = match args.next().as_deref() {
+                    Some("ours") => true,
+                    Some("model") => false,
+                    other => return Err(format!("--tyres {}: needs ours or model", other.unwrap_or_default())),
+                };
+            }
             flag @ ("--car-pack" | "--car-spec" | "--car-model" | "--car-bank" | "--car-volumes" | "--car-key"
             | "--car-skin") => {
                 let value = args.next().ok_or(format!("{flag} needs a value"))?;
@@ -640,6 +678,14 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
                 let value = args.next().ok_or("--debug-view needs a mode")?;
                 debug_view = DebugView::parse(&value)
                     .ok_or(format!("--debug-view {value}: use {}", DebugView::MODES.join(", ")))?;
+            }
+            "--tone" => {
+                let value = args.next().ok_or("--tone needs hue or channel")?;
+                channel_tone = match value.as_str() {
+                    "hue" => false,
+                    "channel" => true,
+                    _ => return Err(format!("--tone {value}: hue or channel")),
+                };
             }
             "--damage" => {
                 let value = args.next().ok_or("--damage needs zone:value pairs")?;
@@ -680,6 +726,11 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
             "--detail" => {
                 let value = args.next().ok_or("--detail needs low, high or ultra")?;
                 detail = Detail::parse(&value).ok_or(format!("--detail {value}: low, high or ultra"))?;
+            }
+            "--cockpit-lighting" => {
+                let value = args.next().ok_or("--cockpit-lighting needs low or high")?;
+                cockpit_lighting =
+                    CockpitLighting::parse(&value).ok_or(format!("--cockpit-lighting {value}: low or high"))?;
             }
             "--enhance" => {
                 let value = args.next().ok_or("--enhance needs a list")?;
@@ -933,10 +984,12 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
         let country = country.map(|c| c.trim().to_uppercase()).filter(|c| !c.is_empty());
         a.stage_place = (track.info.place.map(|[lat, lon]| (lat as f32, lon as f32)), country, name, snow);
     }
-    // The force model is the stepping process's (`rbr-standalone --ffb-tyres`, `--ffb-surface`): with
-    // the tyres' the wheel maps it as a line.
-    let given = |flag: &str| a.live.as_ref().is_some_and(|c: &Vec<String>| c.iter().any(|a| a == flag));
+    // The force model is the stepping process's (`rbr-standalone --ffb-tyres`, `--ffb-surface`, `--physics`): with
+    // the tyres' the wheel maps it as a line, and on the physical car always.
+    let live = a.live.as_deref().unwrap_or_default();
+    let given = |flag: &str| live.iter().any(|a| a == flag);
     (a.ffb.tyres, a.ffb.surface) = (given("--ffb-tyres"), given("--ffb-surface"));
+    a.ffb.physical = live.windows(2).any(|w| w[0] == "--physics" && w[1] == "physical");
     // Without the flags the reflections update and draw as the detail does.
     let (rate, scale) = match detail {
         Detail::Low | Detail::High => (Rate::default(), ReflectionScale::default()),
@@ -951,7 +1004,9 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
         anti_aliasing,
         reflections,
         detail,
+        cockpit_lighting,
         debug_view,
+        channel_tone,
         ..enhance
     };
     a.codriver_mod = choice.resolve();
@@ -980,6 +1035,22 @@ mod tests {
         parse_args(line.split_whitespace().map(str::to_owned))
     }
 
+    /// The wheel's force is a line on the physical car's drive with or without `--ffb-tyres`, NGP's curve else.
+    #[test]
+    fn the_physical_cars_live_command_makes_the_wheels_force_a_line() {
+        let ffb = |live: &str| parse(&format!("--live {live}")).unwrap().ffb;
+        for (live, linearity, physical) in [
+            ("--physics physical --ffb-surface 1", 100, true),
+            ("--physics physical", 100, true),
+            ("--physics experimental --ffb-surface 1", 0, false),
+            ("--physics experimental --ffb-tyres 25", 100, false),
+            ("--ffb-surface 1", 0, false),
+        ] {
+            let o = ffb(live);
+            assert_eq!((o.linearity(), o.physical), (linearity, physical), "{live}");
+        }
+    }
+
     /// Every viewer command in the launcher's golden (`rbr-launcher/src/testdata/commands.txt`, what `rerbr
     /// --command` prints) parses, and the flags it gives land.
     #[test]
@@ -1005,6 +1076,8 @@ mod tests {
             assert_eq!(Some(args.fov), degrees("--fov"), "{name}");
             assert_eq!(Some(args.chase_fov), degrees("--chase-fov"), "{name}");
             assert_eq!(args.enhance.detail.name(), value("--detail").unwrap(), "{name}");
+            let cockpit = value("--cockpit-lighting").unwrap_or("high");
+            assert_eq!(args.enhance.cockpit_lighting.name(), cockpit, "{name}");
             assert_eq!(args.fullscreen, given("--fullscreen").is_some(), "{name}");
             assert_eq!(args.hud.show, given("--no-hud").is_none(), "{name}");
             assert_eq!(args.codriver, given("--no-codriver").is_none(), "{name}");
@@ -1268,6 +1341,14 @@ mod tests {
         );
         let wet = parse(&format!("track-54_E --enhance {old},wet")).unwrap().enhance;
         assert_eq!(wet, parse("track-54_E --enhance wet").unwrap().enhance);
+    }
+
+    #[test]
+    fn cockpit_lighting_defaults_to_high() {
+        let of = |line: &str| parse(line).map(|a| a.enhance.cockpit_lighting);
+        assert_eq!(of("track-54_E"), Ok(CockpitLighting::High));
+        assert_eq!(of("--cockpit-lighting low"), Ok(CockpitLighting::Low));
+        assert!(of("--cockpit-lighting off").is_err() && of("--cockpit-lighting").is_err());
     }
 
     #[test]

@@ -327,6 +327,34 @@ pub fn camber_slip_velocity(sin: f64, vr: f64) -> f64 {
     -CAMBER_OVER_CORNERING * sin * vr.abs()
 }
 
+/// The inclination past which the peak friction's camber term stops growing, rad (10 deg): MF's `γ²` law is fitted
+/// within a few degrees, and a wheel leaning further is a body or kerb contact, not a setup.
+pub const CAMBER_MU_LIMIT: f64 = 10.0 * core::f64::consts::PI / 180.0;
+
+/// The least the camber term leaves of the peak friction.
+pub const CAMBER_MU_FLOOR: f64 = 0.5;
+
+/// The factor on a peak friction for a tyre inclined to the road by the sine `sin`, MF 6.1's `1 - P γ²` with `p` the
+/// set's `PDY3` (lateral) or `PDX3` (longitudinal): γ = asin(`sin`), held to ±[`CAMBER_MU_LIMIT`], the factor to
+/// [`CAMBER_MU_FLOOR`] and up (a negative `p` raises it). Even in γ: the tyre's inclination costs grip either way, so the best static camber is the one that keeps the
+/// loaded tyre upright under roll. Exactly 1 for `p` 0 (no multiplication happens).
+pub fn camber_mu_factor(sin: f64, p: f64) -> f64 {
+    if p == 0.0 {
+        return 1.0;
+    }
+    let gamma = libm::asin(sin.clamp(-1.0, 1.0)).clamp(-CAMBER_MU_LIMIT, CAMBER_MU_LIMIT);
+    (1.0 - p * gamma * gamma).max(CAMBER_MU_FLOOR)
+}
+
+impl Calibration {
+    /// This calibration with its peak frictions (static and kinetic, each axis) scaled by the camber term at the
+    /// inclination's sine `sin`, `camber_mu` = [`PDY3`, `PDX3`] ([`camber_mu_factor`]); `*self` for both 0.
+    pub fn with_camber(&self, sin: f64, camber_mu: [f64; 2]) -> Self {
+        let (fy, fx) = (camber_mu_factor(sin, camber_mu[0]), camber_mu_factor(sin, camber_mu[1]));
+        Self { mu_ys: self.mu_ys * fy, mu_yk: self.mu_yk * fy, mu_xs: self.mu_xs * fx, mu_xk: self.mu_xk * fx, ..*self }
+    }
+}
+
 /// Partial hydroplaning, the factor on friction at the speed `v`, m/s, with the groove depth `tread`, the road's
 /// texture depth `texture` and the film `film`, m: the grooves and the texture drain the film below v_on =
 /// [`DRAIN_SPEED`] D / [`FILM_MAX`] (FILM_MAX / h)^[`FILM_EXP`] (D = tread plus texture); above it the lifted share of
@@ -1438,5 +1466,57 @@ mod tests {
             assert!(mean > 0.0 && spread < 0.01 * mean, "V {v}: slip {mean} spread {spread}");
             assert!(alternation < 1e-4 * mean, "V {v}: alternation {alternation}");
         }
+    }
+
+    /// The peak lateral and longitudinal forces over a slip sweep at `cal`, per load.
+    fn peaks(cal: &Calibration) -> (f64, f64) {
+        let x = synth_input();
+        let lat = (1..=400)
+            .map(|i| {
+                let vy = 15.0 * libm::tan(f64::from(i) * 0.1f64.to_radians());
+                eval(&EvalInput { vy, ..x }, cal).fy.abs()
+            })
+            .fold(0.0, f64::max);
+        let lon = (1..=400)
+            .map(|i| {
+                let k = f64::from(i) * 0.001;
+                eval(&EvalInput { spin: (1.0 - k) * 15.0 / 0.3, ..x }, cal).fx.abs()
+            })
+            .fold(0.0, f64::max);
+        (lat, lon)
+    }
+
+    #[test]
+    fn no_camber_term_leaves_the_calibration_untouched() {
+        let cal = synth_cal();
+        for sin in [0.0, 0.05, -0.2, 0.9] {
+            let c = cal.with_camber(sin, [0.0; 2]);
+            assert_eq!((c.mu_ys, c.mu_yk, c.mu_xs, c.mu_xk), (cal.mu_ys, cal.mu_yk, cal.mu_xs, cal.mu_xk));
+        }
+        // And the term's factor is exactly 1 at no inclination.
+        assert_eq!(camber_mu_factor(0.0, 2.4957), 1.0);
+    }
+
+    #[test]
+    fn three_degrees_of_camber_costs_the_lateral_peak_seven_tenths_of_a_percent() {
+        let cal = synth_cal();
+        let (lat0, lon0) = peaks(&cal);
+        let sin = 3f64.to_radians().sin();
+        let (lat, lon) = peaks(&cal.with_camber(sin, [2.4957, 0.94173]));
+        assert!((lat / lat0 - (1.0 - 0.00684)).abs() < 0.001, "lateral {}", lat / lat0);
+        assert!((lon / lon0 - (1.0 - 0.00258)).abs() < 0.001, "longitudinal {}", lon / lon0);
+    }
+
+    #[test]
+    fn the_camber_term_does_not_depend_on_its_sign_and_is_held() {
+        for deg in [0.5, 3.0, 8.0] {
+            let s = f64::to_radians(deg).sin();
+            assert_eq!(camber_mu_factor(s, 2.4957), camber_mu_factor(-s, 2.4957));
+        }
+        // Held to 10 deg and to the floor; a negative term raises the friction.
+        assert_eq!(camber_mu_factor(0.5, 2.4957), camber_mu_factor(f64::to_radians(10.0).sin(), 2.4957));
+        assert_eq!(camber_mu_factor(0.9, 2.4957), camber_mu_factor(1.0, 2.4957));
+        assert_eq!(camber_mu_factor(0.5, 100.0), CAMBER_MU_FLOOR);
+        assert!(camber_mu_factor(0.05, -1.0) > 1.0);
     }
 }

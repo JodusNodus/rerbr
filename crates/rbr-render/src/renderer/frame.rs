@@ -60,6 +60,7 @@ impl Renderer {
         size: (u32, u32),
         frame_view: FrameView<'_>,
     ) -> FrameStats {
+        let mut setup = perf_log::span("frame: setup");
         self.scene_args_used.set(0);
         self.mesh_grid.refresh(&self.meshes);
         let (view_projection, sky_view_projection) = frame_view.matrices();
@@ -127,7 +128,13 @@ impl Renderer {
         let mut far = None;
         let mut due = [true; 3];
         if let (Some(cascades), Some((_, slices))) = (&mut self.cascades, &made) {
-            due = self.cascades_drawn.due(cascades, slices, light, quality);
+            let touched = self.mesh_grid.take_touched();
+            let moved = self.movers.moved(&self.meshes, touched);
+            let touched = |matrix: Mat4| {
+                let frustum = crate::camera::Frustum::from_view_projection(matrix);
+                moved.iter().any(|&(centre, half)| frustum.intersects_box(centre, half))
+            };
+            due = self.cascades_drawn.due(cascades, slices, light, quality, touched);
             match self.far_drawn.filter(|drawn| drawn.kept(eye, light, quality)) {
                 Some(drawn) => (cascades.far, cascades.far_texel) = (drawn.matrix, drawn.texel),
                 None => {
@@ -148,11 +155,21 @@ impl Renderer {
         }
         let lamps_light = self.lamps_light();
         self.lamp_matrix = lamps_light.then(|| self.lamp_shadow_matrix()).flatten();
+        setup.next("frame: grass");
         if first {
             let (eye, forward) = self.camera(view_projection);
             self.stream_grass(eye, forward);
         }
+        drop(setup);
         let mut profiler = self.profiler.take();
+        // The crew skinned for the frame (before every pass that draws it: the mirrors are submitted first).
+        let skinned = first
+            .then(|| {
+                let gpu = (&self.device, &self.queue);
+                let meshes = (&self.meshes[..], &self.buffers[..]);
+                self.skinning.dispatch(gpu, meshes, self.motion.as_ref(), &mut profiler)
+            })
+            .flatten();
         let drop = sun::backdrop_drop(self.shadow_light());
         let layers = Layers { cascades: self.cascades, due, far, lamp: self.lamp_matrix, world, eye, drop };
         let blocking = profiler.as_ref().is_some_and(Profiler::blocking);
@@ -187,6 +204,7 @@ impl Renderer {
                 }
                 _ => None,
             };
+            let prepare = perf_log::span("frame: prepare");
             // The sky's tables first: the game's light follows their day light (`game_light`).
             self.update_skylight(&mut profiler);
             // The reflection cube's faces draw none of these.
@@ -214,6 +232,7 @@ impl Renderer {
                     pass.scene(&self.device, SCENE_FORMAT, size);
                 }
             }
+            std::mem::drop(prepare);
             // What a mark itself costs, to take from the stages' times.
             let t = mark(&mut profiler, encoder);
             span(&mut profiler, encoder, "(nothing)", t);
@@ -229,7 +248,7 @@ impl Renderer {
             }
             // The large writes so far (the car's moving parts, the grass, the drops, the dials') in a submission of their
             // own: the sun's maps, the reflection cube and the mirrors read them before the scene. With them the
-            // particles' steps and the view's billboards, which the mirrors and the frame draw.
+            // particles' steps and the main view's billboards.
             let particles = self.particles.as_mut().map(|particles| {
                 let mut encoder = self.device.create_command_encoder(&Default::default());
                 let t = mark(&mut profiler, &mut encoder);
@@ -238,8 +257,8 @@ impl Renderer {
                 encoder.finish()
             });
             let uploads = self.uploads.take();
-            if uploads.is_some() || particles.is_some() {
-                self.queue.submit(uploads.into_iter().chain(particles));
+            if uploads.is_some() || particles.is_some() || skinned.is_some() {
+                self.queue.submit(uploads.into_iter().chain(particles).chain(skinned));
             }
             if let (Some(casting), true) = (casting(), blocking) {
                 let t = mark(&mut profiler, &mut scene_encoder);
@@ -255,7 +274,7 @@ impl Renderer {
             let mut shadows = shadows.map(|thread| move || thread.join().expect("the shadow maps' thread"));
             if first {
                 self.update_reflection(&mut profiler);
-                self.draw_mirrors(&mut profiler, frame_view.views, view_projection, &mut shadows);
+                self.draw_mirrors(&mut profiler, frame_view.views, &mut shadows);
             }
             let stats = self.draw_frame(&mut scene_encoder, &mut profiler, drawn[0], drawn[1]);
             if self.motion.is_some() {
@@ -347,7 +366,11 @@ impl Renderer {
             if crate::skylight::snowy(&self.atmosphere) {
                 conditions.exposure *= crate::post::SNOW_EXPOSURE.powf(daylight);
             }
+            // Ease the overcast saturation boost as daylight takes over.
+            let cloud = ((self.atmosphere.cloud_cover() - 0.42) / 0.48).clamp(0.0, 1.0);
+            conditions.saturation /= 1.0 + 0.19 * cloud * daylight;
             sunlit = crate::post::Sunlit {
+                daylight,
                 stops: self.atmosphere.sun_stops.unwrap_or(crate::post::SUN_EXPOSURE) * share,
                 inverse: view_projection.inverse(),
                 clouds: self.cloud_volume.shadow_params(),
@@ -358,7 +381,21 @@ impl Renderer {
         }
         let t = mark(&mut profiler, encoder);
         let viewport = frame_view.at.map(|(x, y)| [x, y, output.0, output.1]);
-        self.post.draw(&self.queue, encoder, (target, viewport), self.time, cabin_depths, conditions, sunlit);
+        let mut part = 0;
+        self.post.draw(
+            &self.queue,
+            encoder,
+            (target, viewport),
+            self.time,
+            cabin_depths,
+            conditions,
+            sunlit,
+            self.volumetrics.current(),
+            |e, label, start| match start {
+                true => part = mark(&mut profiler, e),
+                false => span(&mut profiler, e, label, part),
+            },
+        );
         span(&mut profiler, encoder, "post (bloom, tone)", t);
         self.profiler = profiler;
         stats
@@ -407,15 +444,21 @@ impl Renderer {
                 }
             }
         }
-        if let Some([shadow_matrix, _]) = shadow_matrices {
-            self.shadow_range.update(&self.queue, encoder, shadow_matrix);
+        span(profiler, encoder, "car shadow: depth", t);
+        let part = mark(profiler, encoder);
+        if let Some(matrices) = shadow_matrices {
+            self.shadow_range.update(&self.queue, encoder, matrices, super::shadows::drawn_share(self.outside_view));
         }
+        span(profiler, encoder, "car shadow: range", part);
+        let part = mark(profiler, encoder);
+        self.car_ground.draw(encoder);
+        span(profiler, encoder, "car shadow: ground", part);
 
         span(profiler, encoder, "car shadow", t);
-        // The main view's grass made on the GPU (`crate::grass::made`; the mirrors' in their passes).
+        // The main view's grass made on the GPU (`crate::grass::made`; the other views draw none).
         if let Some(made) = &self.grass_made {
             let t = mark(profiler, encoder);
-            made.make(encoder, &self.queue, 0, view_projection, self.depth_size.1);
+            made.make(encoder, &self.queue, view_projection, self.depth_size.1);
             span(profiler, encoder, "grass", t);
         }
 
@@ -442,6 +485,7 @@ impl Renderer {
                     View::Main,
                     true,
                     self.depth_size.1,
+                    profiler,
                 );
                 span(profiler, encoder, "scene", t);
                 let t = mark(profiler, encoder);
@@ -458,6 +502,7 @@ impl Renderer {
                     View::Main,
                     true,
                     self.depth_size.1,
+                    profiler,
                 );
                 span(profiler, encoder, "scene", t);
                 stats
@@ -465,7 +510,7 @@ impl Renderer {
             Some(ssr) => {
                 let levels = [&ssr.levels[0], &self.depth_view];
                 let (stats, later) =
-                    self.draw_scene(encoder, levels, view_projection, View::Main, true, self.depth_size.1);
+                    self.draw_scene(encoder, levels, view_projection, View::Main, true, self.depth_size.1, profiler);
                 span(profiler, encoder, "scene", t);
                 let t = mark(profiler, encoder);
                 self.draw_reflections(encoder, ssr, resolved, view_projection, &later);
@@ -527,7 +572,14 @@ impl Renderer {
         let (particles, lamps) = (self.particles.as_ref(), self.lamps_light());
         let reduced = self.particle_target.as_ref().is_some_and(|target| {
             let [scene, depth] = [scene, &self.depth_view];
-            target.draw((&self.queue, encoder), [scene, depth], &self.effects, particles, lamps, mist_laid)
+            target.draw(
+                (&self.queue, encoder),
+                [scene, depth],
+                (&self.effects, self.volumetrics.current()),
+                particles,
+                lamps,
+                mist_laid,
+            )
         });
         if !reduced {
             self.draw_effects(&mut crate::particle_target::effects_pass(encoder, scene, &self.depth_view));
@@ -538,13 +590,14 @@ impl Renderer {
     pub(super) fn draw_effects(&self, pass: &mut wgpu::RenderPass<'_>) {
         self.effects.draw_rain(pass);
         if let Some(particles) = &self.particles {
-            particles.draw_soft(pass, self.effects.group(), self.lamps_light());
+            particles.draw_soft(pass, self.effects.group(self.volumetrics.current()), self.lamps_light());
         }
     }
 
     /// Draws the sky and the meshes `view` shows of `view_projection` into `[target, depth]`. `keep` is whether
     /// the depth is stored after the pass (the reflections, the effects and the post pass read it). Gives the meshes of the car's glass it left
     /// for [`Renderer::draw_car_glass`].
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn draw_scene<'a>(
         &'a self,
         encoder: &mut wgpu::CommandEncoder,
@@ -553,6 +606,7 @@ impl Renderer {
         view: View,
         keep: bool,
         height: u32,
+        profiler: &mut Option<Profiler>,
     ) -> (FrameStats, Vec<(&'a GpuMesh, f32)>) {
         let depth_store = if keep { wgpu::StoreOp::Store } else { wgpu::StoreOp::Discard };
         // The main frame's glass mask starts clear (`pipelines::alpha_writes`).
@@ -561,6 +615,10 @@ impl Renderer {
             false => CLEAR_COLOR,
         };
         let mut stats = FrameStats::default();
+        // The cabin's window light for this view's frame, before the cabin's faces read it.
+        if view.with_car() && self.in_car(view) {
+            self.cabin_lights.draw(encoder);
+        }
         // With the sun's mask the main view's prepass is a pass of its own, whose depth the mask is worked out from
         // before the rest is drawn over it.
         let masked = view == View::Main && self.sun_mask.on();
@@ -570,19 +628,18 @@ impl Renderer {
         let depth_keep = if occluded { wgpu::StoreOp::Store } else { depth_store };
         // The clouds where they are due ([`CloudVolume::update`](super::cloud_volume::CloudVolume::update)).
         if view == View::Main {
+            let t = mark(profiler, encoder);
             self.cloud_volume.draw(encoder, &self.frames[0].bind_group);
+            span(profiler, encoder, "scene: clouds", t);
         }
-        // The grass made on the GPU for this view (the main view's before its frame, `Renderer::draw_frame`).
-        let grass_view = match view {
-            View::Main => Some(0),
-            View::Mirror { side } => Some(1 + usize::from(side)),
-            _ => None,
-        };
-        let grass =
-            self.grass_made.as_ref().zip(grass_view).map(|(made, slot)| (made, slot, &self.meshes[made.mesh].draws[0]));
-        if let Some((made, slot, _)) = grass.filter(|_| view != View::Main) {
-            made.make(encoder, &self.queue, slot, view_projection, height);
-        }
+        // The parts of the main view's frame before its colour pass, each a span within the caller's.
+        let mut t = mark(profiler, encoder);
+        // The grass made on the GPU, the main view's alone (made before its frame, `Renderer::draw_frame`).
+        let grass = self
+            .grass_made
+            .as_ref()
+            .filter(|_| view == View::Main)
+            .map(|made| (made, &self.meshes[made.mesh].draws[0]));
         let frame = wgpu::RenderPassColorAttachment {
             view: target,
             depth_slice: None,
@@ -702,12 +759,12 @@ impl Renderer {
         let mut args = Runs { first: self.scene_args_used.get(), args: Vec::new(), boxes: Vec::new() };
         prepass.sort_by(|a, b| a.state().cmp(&b.state()));
         self.record(&mut pass, &mut bound, &prepass, &mut args, false);
-        if let Some((made, slot, draw)) = grass.filter(|_| view == View::Main) {
+        if let Some((made, draw)) = grass {
             if let Some([pipeline, _]) = &draw.prepassed {
                 pass.set_bind_group(0, &self.frames[frame_index(Layer::Solid)].bind_group, &[]);
                 pass.set_pipeline(pipeline);
                 pass.set_bind_group(1, &draw.group, &[]);
-                made.draw(&mut pass, slot);
+                made.draw(&mut pass);
                 bound.unbind();
             }
         }
@@ -715,14 +772,24 @@ impl Renderer {
         let prepass_args = args.args.len();
         if masked || occluded {
             drop(pass);
+            let mut next = |encoder: &mut wgpu::CommandEncoder, label| {
+                span(profiler, encoder, label, t);
+                t = mark(profiler, encoder);
+            };
+            next(encoder, "scene: prepass");
             if masked {
-                self.sun_mask.draw(encoder, &self.queue, &self.frames[0].bind_group, view_projection);
+                let frame = &self.frames[0].bind_group;
+                self.sun_mask.draw(encoder, &self.queue, frame, view_projection, |encoder| {
+                    next(encoder, "scene: ambient occlusion");
+                });
+                next(encoder, "scene: sun mask");
             }
             if occluded {
                 if let Some(occlusion) = &self.occlusion {
                     culled =
                         occlusion.build(encoder, depth) && occlusion.cull(encoder, (args.first + prepass_args) as u32);
                 }
+                next(encoder, "scene: occlusion cull");
             }
             let colour = match occluded && !masked {
                 // The unmasked split keeps the colour the prepass pass cleared (its draws write none of it).
@@ -743,9 +810,15 @@ impl Renderer {
             pass.set_bind_group(2, self.sun_mask.group(), &[]);
             bound = Bound::new(&self.buffers);
         }
+        // The colour pass's parts, timed within it (the main view's alone: the others pass no profiler).
+        let mut part = profiler.as_mut().and_then(|p| p.mark_in(&mut pass));
+        let mut next = |pass: &mut wgpu::RenderPass<'_>, label| {
+            part = profiler.as_mut().and_then(|p| p.span_in(pass, label, part));
+        };
         if laid_first {
             self.record(&mut pass, &mut bound, &lit, &mut args, occluded);
         }
+        next(&mut pass, "scene: lit");
         // The draws that test against the prepass's depth come out the same in any order: first, by state, so that
         // each state's are one run. The others keep their order after them.
         if self.scene_args.is_some() {
@@ -753,13 +826,14 @@ impl Renderer {
         }
         self.record(&mut pass, &mut bound, &opaque, &mut args, occluded);
         // The grass made on the GPU, with the opaque stage (in the main view over the depth its prepass laid).
-        if let Some((made, slot, draw)) = grass {
+        if let Some((made, draw)) = grass {
             pass.set_bind_group(0, &self.frames[frame_index(Layer::Solid)].bind_group, &[]);
-            pass.set_pipeline(pipeline_of(draw, inside, lamps_light, view == View::Main && draw.prepassed.is_some()));
+            pass.set_pipeline(pipeline_of(draw, inside, lamps_light, draw.prepassed.is_some()));
             pass.set_bind_group(1, &draw.group, &[]);
-            made.draw(&mut pass, slot);
+            made.draw(&mut pass);
             bound.unbind();
         }
+        next(&mut pass, "scene: opaque");
         let size = depth.texture().size();
         let (width, height) = (size.width as f32, size.height as f32);
         pass.set_viewport(0.0, 0.0, width, height, 0.0, 0.0);
@@ -768,8 +842,10 @@ impl Renderer {
         pass.set_bind_group(1, self.cloud_volume.sky_group(), &[]);
         pass.draw(0..3, 0..1);
         self.record(&mut pass, &mut bound, &sky_items, &mut args, false);
+        next(&mut pass, "scene: sky");
         pass.set_viewport(0.0, 0.0, width, height, 0.0, 1.0);
         self.record(&mut pass, &mut bound, &backdrop_items, &mut args, false);
+        next(&mut pass, "scene: backdrop");
         self.record(&mut pass, &mut bound, &rest, &mut args, occluded);
         // The marks lie on the ground, so the car's reflection cube shows them too (ours). Each cube face is its own
         // submission, so the marks' view written here is the face's.
@@ -780,6 +856,7 @@ impl Renderer {
         if let Some(bulbs) = &self.lamp_bulbs {
             bulbs.draw(&mut pass, &self.queue, view_projection, size.height, self.lamp_glow());
         }
+        next(&mut pass, "scene: blended");
         if let (Some(buffer), false) = (&self.scene_args, args.args.is_empty()) {
             let offset = (args.first * size_of::<DrawArgs>()) as u64;
             self.queue.write_buffer(buffer, offset, bytemuck::cast_slice(&args.args));
@@ -945,16 +1022,14 @@ impl Renderer {
         // hold the up-irradiance; the haze scatters the horizon's light, so back to the horizon by `HORIZON`,
         // times the fog's `MIST_SKY` share, as the analytic fog's.
         let level = self.game_light().1;
-        let fog_volume = crate::height_fog::is_volume(&self.atmosphere);
-        let mist_sky = crate::air::MIST_SKY[usize::from(fog_volume)];
+        let fog_lighting = crate::height_fog::fog_lighting(&self.atmosphere);
+        let mist_sky = crate::air::MIST_SKY[usize::from(fog_lighting)];
         // Where the tables hold the day's sky the light pass samples the haze per froxel (`haze_table` in
-        // `volume.wgsl`), and the fitted ambient below is only the fallback for the first frames. At night the
+        // `volume.wgsl`), with diffuse light from the whole sphere in fog. At night the
         // moonlit haze stays out (a night fog volume takes the clear branch's dim moonlit up-irradiance).
         let haze_table = f32::from(u8::from(!self.atmosphere.night && self.day_light().is_some()));
         let ambient = match self.day_light() {
-            Some(day) if fog_volume && !self.atmosphere.night => {
-                Vec3::new(day.horizon[0], day.horizon[1], day.horizon[2]) * level * mist_sky
-            }
+            Some(day) if fog_lighting && !self.atmosphere.night => Vec3::from_slice(&day.mean_radiance[..3]),
             Some(day) => Vec3::new(day.sky[0], day.sky[1], day.sky[2]) * level * crate::volumetrics::HORIZON * mist_sky,
             None if self.atmosphere.night => crate::atmosphere::NIGHT_ZENITH * self.atmosphere.night_level(),
             None => self.atmosphere.zenith() * self.game_light().1,
@@ -979,7 +1054,7 @@ impl Renderer {
             sun_strength: strength,
             ambient,
             height_fog: crate::height_fog::uniform(&self.atmosphere, self.fog_ground.as_ref(), eye),
-            base_air: crate::air::air(&self.atmosphere),
+            air: crate::skylight::air_extinction(&self.atmosphere),
             splits: [splits[0], splits[1], splits[2]],
             far_reach: splits[3],
             matrices,
@@ -1077,7 +1152,7 @@ impl Renderer {
             }
             // The reflection cube draws what lies in the cells near its centre, and no interactive props, as the
             // game's (`visibility::near_cube`); the meshes without a cell keep the surroundings cube's reach (ours).
-            // Nor the grass (`Lod::Close`, made on the GPU for the main view and the mirrors): under a texel of the cubes.
+            // Nor the grass (`Lod::Close`, made on the GPU for the main view): under a texel of the cubes.
             let grass = mesh.close;
             if (view == View::Reflection && mesh.cell_far_from(eye))
                 || (matches!(view, View::Reflection | View::Probe) && mesh.interactive.is_some())

@@ -200,7 +200,7 @@ pub(super) fn load(maps: &Path, name: &str, selection: Selection) -> Result<Stag
             });
             let light = Light(material.light);
             // The sheen on the opaque draws only (a road is no cut-out).
-            let sheen = material.sheen.filter(|_| opaque).map(|roughness| Sheen { roughness });
+            let sheen = material.sheen.filter(|_| opaque).map(|[roughness, strength]| Sheen { roughness, strength });
             let layers = layers.map(|l| layered(l, &mut texture));
             let surface = (normal.is_some()
                 || highlight.is_some()
@@ -413,6 +413,7 @@ pub(super) fn load(maps: &Path, name: &str, selection: Selection) -> Result<Stag
         interactive: Vec::new(),
         texture_names,
         textures: BTreeMap::new(),
+        backlight: None,
         start_digits: None,
         snow_ground: false,
         relief_grains: Default::default(),

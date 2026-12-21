@@ -32,6 +32,8 @@ same paths.
 | Real-world stages from LiDAR, orthophotos and OSM (the track maker): its own repository, rerbr-tracks, on the BTB writer | rerbr-tracks' `notes/track-maker.md` |
 | Assetto Corsa cars converted to NGP packs (experimental, proof of concept) | `notes/ac-cars.md` |
 | AC and NGP subsystems researched for our own physics (research; the route is `notes/physical-car.md`): integration, driveline, suspension | `notes/ac-physics-integration.md`, `notes/ac-physics-driveline.md`, `notes/ac-physics-suspension.md` |
+| Powertrain, brakes, aero and tyre of the physical car against rustyAC's AC 1.16 (research): per subsystem verdicts, ranked issues | `notes/ac-physics-powertrain-review.md` |
+| Our chassis against rustyAC's (research): body, suspension, hub, steering, contacts, ranked issues | `notes/ac-physics-chassis-review.md` |
 | Renderer and visual systems | `notes/renderer.md` |
 | Sound | `notes/sound.md` |
 | Gameplay: control payload, race flow, timing, options, weather, season, saves | `notes/gameplay.md` |
@@ -39,9 +41,15 @@ same paths.
 | Sessions (ours, planned): course, format, session, mode; circuit and hotlap; the refactor's plan and state | `notes/session.md` |
 | ReRBR experimental physics (built on NGP 7): engine models | `notes/engine-model.md` |
 | Tyre model (brush-v1, in `--physics experimental`); NGP's tyre as it runs, published targets | `notes/tyre-model.md` |
+| Tyre catalogue (ours, design): shared tyre types sized by the car's tyre; the brush's response to size, the size law, the kind mapping | `notes/tyre-catalogue.md` |
 | Car model (ours, design): one car description for NGP, our models, AC-style and future physics | `notes/car-model.md` |
+| A car's folder (ours, the definition): layout, naming, the model's contents, budgets, licence; the built-in cars | `docs/cars.md` |
 | Physical car (ours, design): our car physics from the spec's core, the world–car contract, closeness tests against NGP | `notes/physical-car.md` |
-| Vehicle dynamics references for the physical car (research): suspension, steering and body; driveline, brakes and aero; sources in `~/rerbr-dev/references/vehicle` | `notes/vehicle-dynamics-suspension.md`, `notes/vehicle-dynamics-driveline.md` |
+| Physical car damage (ours, design): the game's damage rules on our car, effects as physical parts, punctures, phases | `notes/physical-damage.md` |
+| Physical car setups (ours, design): what each setup key does in a real car and in ours, the gaps ranked | `notes/physical-setup.md` |
+| Physical car against reality (ours, the overview): per subsystem the mechanism, the real-world data and its kind, scores, deliberate choices, gaps, what still depends on Experimental | `notes/physical-realism.md` |
+| Physical car validation (ours): experiments against textbook mechanics (statics, ride modes, handling, tyre, braking), results and findings | `notes/physical-car-validation.md` |
+| Vehicle dynamics references for the physical car (research): suspension, steering and body; driveline, brakes and aero; sources in `~/rerbr-dev/references/sources` (one library, tyre and engine sources too) | `notes/vehicle-dynamics-suspension.md`, `notes/vehicle-dynamics-driveline.md` |
 | Evidence for the physical car's guessed constants (research): per constant, code value, evidence, recommendation | `notes/vehicle-dynamics-evidence.md` |
 | Cameras, HUD, launcher | `notes/cameras-hud-launcher.md` |
 | Steering input (ours): sticks and keys, the steering filter's additions | `notes/steering-input.md` |
@@ -67,6 +75,7 @@ same paths.
 | `crates/rbr-physics` | Physics ports (1.02 and NGP), `ports.csv` lists them; the step (the runner) on the ports and the typed state in `src/step` |
 | `crates/rerbr-car-contract` | The world–car contract (ours): `CarControl`, `CarPose`, `WheelPose` today; the `CarPhysics`/`WorldQuery` traits with slice 1 (`notes/physical-car.md`) |
 | `crates/rerbr-contacts` | Body contacts (ours, pure): the car's box against triangles and convex hulls, resolved as impulses (contract item 5, `notes/physical-car.md` "Body contacts") |
+| `crates/rerbr-car-damage` | The physical car's damage (ours, pure): the game's damage state (lossless with `CarriedDamage`), the exe's tables, the impact rules, zones from the car model's maps, the impact's force; tests against the port (`notes/physical-damage.md`) |
 | `crates/rerbr-car-tests` | The closeness tests (ours): pad manoeuvres, straight-line schedules, ported metrics, noise floor and report over the contract; run as `rbr-standalone --car-tests` (`notes/physical-car.md`) |
 | `crates/rbr-engine` | Engine models in place of NGP's torque formula, the first part of ReRBR experimental physics (built on NGP 7), opt-in (`--physics experimental`) |
 | `crates/rbr-tyre` | Tyre models in place of NGP's sliding model of the contact patch (brush-v1 on hard surfaces, loose-v1 on soil, to standstill): part of `--physics experimental` (with the engine; `ngp-brush` the tyre alone) |
@@ -88,7 +97,7 @@ same paths.
 | `RBR_RECORDINGS` | Recorded drives (`drive-*.bin`, RSF sessions); not in git, published set via `scripts/fetch-test-data.sh` |
 | `original/` | Original binaries and game data (gitignored, `SHA256SUMS` only) |
 | `data/` | Test data hashes and file lists, generator inputs |
-| `scripts/` | `rust-check.sh`, `gate.sh` (the physics gate), `test.sh` (a crate's tests, binaries side by side), `heavy.sh` (the machine-wide queue), `dev-env.sh` (the `dev.env` folders), `render-shots.py` (reference shots, `data/shots.json`), `weather-sheet.py` (weather reference, `docs/weather/`), `grade-chart.py` (the `viewer --chart` ColorChecker read against its own colours), `bench.py` (worst-case frame rate), `sound-listen.sh` (1.02's sounds against ours on a local page), `school-sweep.sh` (every lesson headless), `stage-sweep.sh` (every RSF stage headless), generators of Rust tables, NGP tools |
+| `scripts/` | `rust-check.sh`, `gate.sh` (the physics gate), `test.sh` (a crate's tests, binaries side by side), `heavy.sh` (the machine-wide queue), `dev-env.sh` (the `dev.env` folders), `render-shots.py` (reference shots, `data/shots.json`), `weather-sheet.py` (local weather reference), `grade-chart.py` (the `viewer --chart` ColorChecker read against its own colours), `bench.py` (worst-case frame rate), `sound-listen.sh` (1.02's sounds against ours on a local page), `school-sweep.sh` (every lesson headless), `stage-sweep.sh` (every RSF stage headless), generators of Rust tables, NGP tools |
 
 Treat `original/`, `build/` and the recordings as local data. Do not commit their contents.
 
@@ -106,7 +115,8 @@ Treat `original/`, `build/` and the recordings as local data. Do not commit thei
 - Never commit game files: no binaries, data, community content or anything extracted from them. The exceptions are
   generated tables of small functional game data (`exe_data.rs`, `lsp_tables.rs`, `prime_lsp.rs`), which let the game
   run on the retail disc's files alone; assets (textures, models, animations, sounds, speech, binaries) are never
-  committed.
+  committed, except our own: built-in cars' models live under `data/cars/<id>/Cars` (`docs/cars.md`; our other own
+  assets under `crates/*/assets`).
 
 ## Git hygiene
 
@@ -124,9 +134,18 @@ Treat `original/`, `build/` and the recordings as local data. Do not commit thei
   crates does not need it. While a run holds the lock it should use the machine: tests through `scripts/test.sh`
   (the binaries side by side; `cargo test` runs them one by one), independent drives or commands side by side
   (`xargs -P`, or `&` and `wait`), and a bisect's or a survey's steps in one run, not one run each.
+- Know a heavy run's usual time (the release poison suite about 2 min, `gate.sh --quick` about 4, `test.sh` on a
+  crate or two a few). A run far past it is a slowdown your change made: stop it, time one slow test alone outside
+  the queue against the integration branch, fix it, then run the checks again. `heavy.sh` stops any run after
+  `RBR_HEAVY_TIMEOUT` minutes (default 40). Never raise `RBR_HEAVY_MEMORY` or run outside the queue to get ahead of
+  it; start a long queued run detached (`setsid nohup`) so a tool call's timeout cannot kill it while it waits.
 - Each worktree has its own `target/`, so a new one compiles everything (twice for the gate: normal and poison).
   Reuse a worktree for the next task (a new branch from the integration branch in it) rather than making a new one;
   remove worktrees when their line of work ends.
+- The disk is shared and fills: keep run outputs under `/tmp/<worktree>-<what>/` and remove them when the task ends;
+  when a branch merges, clear its worktree's `target/*/incremental` (the largest part of a target, rebuilt on demand).
+  `heavy.sh` refuses to start a run below `RBR_HEAVY_MIN_FREE` GB free (default 20, exit 75): free your own space,
+  never another session's files.
 
 ## Checks: when and who
 

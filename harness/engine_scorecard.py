@@ -1,10 +1,12 @@
 """engine_scorecard.py: score the realistic engine model (rbr-engine) against the published targets in
 data/engine-targets.csv.
 
-  python3 -I -B harness/engine_scorecard.py [--only REGEX] [--json OUT]
+  python3 -I -B harness/engine_scorecard.py [--physics experimental|physical] [--only REGEX] [--json OUT]
   python3 -I -B harness/engine_scorecard.py --compare A.json B.json
 
-Every row is measured by the rbr-engine `engine_scorecard` example (built and run here) and printed with its band,
+The installed car uses the pack in Experimental and the resolved driveline in Physical (build the
+`physical_scorecard` release example first). Shared samples use the `engine_scorecard` example.
+Each row is printed with its band,
 PASS or MISS and how far outside the band it lies (bands are inclusive; an empty bound is open). A row with both
 bounds empty is context: measured and printed (CTX), not scored. The `how` keys:
 
@@ -79,16 +81,22 @@ def commit():
     return head.stdout.strip() + ("-dirty" if dirty.stdout.strip() else "")
 
 
-def measure(rows):
+def measure(rows, physics="experimental"):
     """Runs the example over the rows' cars and classes; the measurements by key."""
     cars = sorted({r["how"].split(":")[0] for r in rows} - SAMPLES)
     if cars and not os.environ.get("RBR_RSF"):
         print(f"RBR_RSF not set: {', '.join(cars)} n/a", file=sys.stderr)
         cars = []
     classes = sorted({r["how"].rsplit(":", 1)[0] for r in rows if r["how"].startswith("class:")})
+    physical = cars if physics == "physical" else []
+    if physical:
+        cars = []
     cmd = ["cargo", "run", "--release", "-q", "-p", "rbr-engine", "--example", "engine_scorecard", "--", *cars,
            *classes]
     out = subprocess.run(cmd, cwd=REPO, check=True, capture_output=True, text=True).stdout
+    for car in physical:
+        cmd = [os.path.join(REPO, "target/release/examples/physical_scorecard"), car, "engine"]
+        out += subprocess.run(cmd, check=True, text=True, stdout=subprocess.PIPE).stdout
     raw = {}
     for line in out.splitlines():
         key, _, value = line.rpartition(" ")
@@ -102,7 +110,7 @@ def score(args):
         rows = [r for r in rows if re.search(args.only, r["id"]) or re.search(args.only, r["how"])]
     if not rows:
         sys.exit("no rows selected")
-    raw = measure(rows)
+    raw = measure(rows, args.physics)
     values = {}
     print(f"{'id':40} {'value':>10} {'band':>15} {'':4} {'out':>9}")
     for row in rows:
@@ -130,7 +138,7 @@ def score(args):
         n[1] += 1
     print("  " + ", ".join(f"{s} {p}/{n}" for s, (p, n) in by_system.items()))
     if args.json:
-        out = {"commit": commit(), "settings": {"only": args.only, "targets": os.path.relpath(TARGETS, REPO)},
+        out = {"commit": commit(), "settings": {"physics": args.physics, "only": args.only, "targets": os.path.relpath(TARGETS, REPO)},
                "bands": {r["id"]: [bound(r["low"]), bound(r["high"])] for r in rows}, "values": values, "raw": raw}
         os.makedirs(os.path.dirname(os.path.abspath(args.json)), exist_ok=True)
         with open(args.json, "w") as f:
@@ -177,6 +185,8 @@ def compare(a_path, b_path):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--physics", choices=["experimental", "physical"], default="experimental",
+                        help="Calibration for installed cars. Synthetic benches are shared.")
     parser.add_argument("--only", help="regex over the ids and hows")
     parser.add_argument("--json")
     parser.add_argument("--compare", nargs=2, metavar=("A", "B"))

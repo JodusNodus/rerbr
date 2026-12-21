@@ -23,6 +23,9 @@ pub trait FilingHost {
 /// The calls `CPhysics::E46_Notify67d0` (0x5267d0) makes on the definition and the object a placement makes (virtual
 /// slots: the host answers for the classes it knows, `Err` for the rest), and `E45_MD60`'s.
 pub trait NotifyHost: GridBuildHost + FilingHost {
+    /// The definition of the registry's entry `kind` (`CEntityFactory` at 0x7c8040, entry `kind`'s word at
+    /// `+0x1c + 0x14 * kind`): the boot answers from its `load::Registry`.
+    fn entry_def(&mut self, mem: &Mem, kind: u32) -> u32;
     /// Slot 0x50 of the definition `def` with `a` and `b` (under `E39_EntfCreate`): returns the new object.
     fn def_new(&mut self, mem: &mut Mem, def: u32, a: u32, b: u32) -> Result<u32, HostUnavailable>;
     /// Slot 0x44 of `object` with the placement `placement`.
@@ -32,29 +35,29 @@ pub trait NotifyHost: GridBuildHost + FilingHost {
     /// Slot 0x90 of `object` (the placement's flag bit 0), else slot 0x94.
     fn wake(&mut self, mem: &mut Mem, object: u32) -> Result<(), HostUnavailable>;
     fn sleep(&mut self, mem: &mut Mem, object: u32) -> Result<(), HostUnavailable>;
+    /// The grid a placement's descriptor builds (`E37SigFactory720`, `collision::layout::mesh_grid`), at `at`: stored
+    /// in the bank, or held by a host that builds the stage's blocks as values.
+    fn store_grid(&mut self, mem: &mut Mem, at: u32, grid: &crate::collision::mesh_grid::MeshGrid) {
+        crate::collision::layout::store_col_grid(mem, at, grid);
+    }
 }
 
-/// The definition registry (`CEntityFactory`, 0x7c8040): entry `i`'s definition at `+0x1c + 0x14 * i`.
-pub const REGISTRY: u32 = 0x007C_8040;
-const REGISTRY_DEFS: u32 = 0x1C;
-const REGISTRY_ENTRY: u32 = 0x14;
 /// `CEntity::Vf00` (0x519950), slot 0 of every object made so far: it only reads (the name).
 const ENTITY_NAME_FN: u32 = 0x0051_9950;
 
-/// `E39_EntfCreate` (0x502070) on the registry at `registry`: entry `kind`'s definition makes the object (its slot 0x50
-/// with `a` and `b`), then the object's slot 0 runs. Returns the object. No object (the original calls through its
-/// null vtable) or a slot 0 other than `CEntity::Vf00` is `Err`.
+/// `E39_EntfCreate` (0x502070): the registry's entry `kind`'s definition ([`NotifyHost::entry_def`]) makes the object
+/// (its slot 0x50 with `a` and `b`), then the object's slot 0 runs. Returns the object. No object (the original calls
+/// through its null vtable) or a slot 0 other than `CEntity::Vf00` is `Err`.
 pub fn create_entity(
     mem: &mut Mem,
     host: &mut impl NotifyHost,
-    registry: u32,
     kind: u32,
     a: u32,
     b: u32,
 ) -> Result<u32, HostUnavailable> {
-    let def = mem.u32(registry + REGISTRY_DEFS + REGISTRY_ENTRY * kind);
+    let def = host.entry_def(mem, kind);
     let object = host.def_new(mem, def, a, b)?;
-    if object == 0 || mem.u32(mem.u32(object)) != ENTITY_NAME_FN {
+    if object == 0 || crate::exe_view::slot(mem.u32(object), 0) != ENTITY_NAME_FN {
         return Err(HostUnavailable);
     }
     Ok(object)
@@ -132,10 +135,8 @@ const PLACEMENT_HANDLE: u32 = 0x40;
 const PLACEMENT_FLAGS: u32 = 0x44;
 /// A collision grid's name.
 const GRID_NAME: u32 = 0x684;
-/// The physics object's definition and scratch, and its own debug word; the scratch's stack of parents (`+0xe848`) and
+/// The physics object's own debug word; the scratch's stack of parents (`+0xe848`) and
 /// its top index (`+0xe888`, -1 when empty); the definition's debug word.
-const PHYSICS_DEF: u32 = 0x24;
-const PHYSICS_SCRATCH: u32 = 0x28;
 const PHYSICS_DEBUG: u32 = 0x38;
 const PARENTS: u32 = 0xE848;
 const PARENT_TOP: u32 = 0xE888;
@@ -172,7 +173,9 @@ pub fn notify_placement(mem: &mut Mem, host: &mut impl NotifyHost, placement: u3
                 mem.set_u32(desc, id);
                 mem.set_u32(desc + 4, mem.u32(desc + 4) | 4);
             }
-            crate::collision::layout::collision_mesh_factory(mem, desc);
+            if let Some((at, grid)) = crate::collision::layout::desc_grid(mem, desc) {
+                host.store_grid(mem, at, &grid);
+            }
         }
     }
     let collision = mem.u32(placement + PLACEMENT_COLLISION);
@@ -180,9 +183,9 @@ pub fn notify_placement(mem: &mut Mem, host: &mut impl NotifyHost, placement: u3
     let name = if grid == 0 { 0 } else { mem.u32(grid + GRID_NAME) };
     let name = (name != 0).then(|| c_string(mem, name));
     let kind = signal::placement_kind(mem.u32(placement + PLACEMENT_OBJECT_TYPE), name.as_deref());
-    let scratch = mem.u32(physics + PHYSICS_SCRATCH);
+    let scratch = crate::exe_view::physics_word(mem, physics, crate::exe_view::STEP_SCRATCH_AT);
     let parent = current_parent(mem, scratch);
-    let object = create_entity(mem, host, REGISTRY, kind, mem.u32(placement + PLACEMENT_HANDLE), parent)?;
+    let object = create_entity(mem, host, kind, mem.u32(placement + PLACEMENT_HANDLE), parent)?;
     mem.set_u32(placement + PLACEMENT_OBJECT, object);
     host.place(mem, object, placement)?;
     let parent = current_parent(mem, scratch);
@@ -197,7 +200,7 @@ pub fn notify_placement(mem: &mut Mem, host: &mut impl NotifyHost, placement: u3
     } else {
         host.sleep(mem, object)?;
     }
-    let def = mem.u32(physics + PHYSICS_DEF);
+    let def = crate::exe_view::physics_word(mem, physics, crate::exe_view::KEEPER_AT);
     if (mem.u32(def + DEF_DEBUG) | mem.u32(physics + PHYSICS_DEBUG)) & 0x100 != 0 {
         return Err(HostUnavailable);
     }

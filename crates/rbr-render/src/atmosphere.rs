@@ -66,7 +66,7 @@ pub struct Atmosphere {
     /// The share of the height fog's dawn and dusk mist (`height_fog.rs`; a converted stage's `[ReRbrAir]`), else all.
     pub mist: Option<f32>,
     /// How much of the sky's colour the stage's ambient keeps, 0 its luminance in grey to 1 ours (a converted stage's
-    /// `[ReRbrAir]` `sky_tint`, for bakes that carry their own ambient), else 1.
+    /// `[ReRbrAir]` `sky_tint`, for bakes that carry their own ambient), else reduced under a low sun.
     pub sky_tint: Option<f32>,
     /// The sky's ambient light as a share of the sky tables' (`viewer --ambient`), else `skylight::AMBIENT_SHARE`.
     pub ambient_share: Option<f32>,

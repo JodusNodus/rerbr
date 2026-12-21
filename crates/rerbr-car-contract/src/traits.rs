@@ -33,6 +33,9 @@ pub struct WheelRead {
     pub on_ground: bool,
     /// The tyre's lateral force on the car, N, along the wheel's left (positive leftward); 0 airborne.
     pub lateral_force: f32,
+    /// The tyre's longitudinal force on the car, N, along the wheel's rolling direction (positive forward: driving);
+    /// 0 airborne.
+    pub longitudinal_force: f32,
     /// The tyre's aligning moment about the ground normal through the contact, N·m (positive leftward,
     /// counter-clockwise from above; the pneumatic trail's part included); 0 airborne.
     pub aligning_moment: f32,
@@ -53,6 +56,8 @@ pub struct DriveRead {
     pub rev_limit: f32,
     /// Effective throttle, 0..1, after the limiter and any shift cut.
     pub throttle: f32,
+    /// The starter is turning a dead engine over (the ignition held in its window); presentation plays the starter.
+    pub cranking: bool,
 }
 
 /// The steering as force feedback and tests read it.
@@ -60,8 +65,8 @@ pub struct DriveRead {
 pub struct SteerRead {
     /// Rack displacement from centre, m: positive steers right (the control's positive steering).
     pub rack: f32,
-    /// Steering torque about the column, N·m: positive acts to steer right (the aligning moments at the
-    /// wheels, referred through the steering ratio).
+    /// Steering torque in FFB units, positive to the right. The physical car uses rack travel
+    /// per steering-wheel turn, so divide by 2π for torque at the rim in N·m.
     pub steering_torque: f32,
 }
 
@@ -77,7 +82,7 @@ pub struct CollisionBox {
 /// The rigid body as the world reads it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BodyRead {
-    /// Total mass, kg.
+    /// Rigid body mass, kg. Excludes separately simulated hubs.
     pub mass: f32,
     /// Moments of inertia about the centre of gravity, kg m²: `[roll (about the forward axis), pitch (about
     /// the left axis), yaw (about the up axis)]`, the diagonal in those physical axes.
@@ -86,7 +91,8 @@ pub struct BodyRead {
     pub cg: [f32; 3],
     /// Angular velocity, rad/s, components in the pose's body frame (`[about body x, body y, body z]`).
     pub angular_velocity: [f32; 3],
-    /// The collision shape the world's contacts use.
+    /// The collision shape the world's contacts use: the box, or the bounding box of [`CarPhysics::body_hull`]'s
+    /// hull where the car has one (the broad phase, and what a world without hulls falls back to).
     pub shape: CollisionBox,
 }
 
@@ -105,6 +111,29 @@ pub struct GroundHit {
     pub wetness: f32,
     /// Soil depth at the hit, m (0 on a hard surface).
     pub soil_depth: f32,
+}
+
+/// What the stage's brake wall (the invisible boundary, the `.col` wall quadtree) holds at the car's position: the
+/// values NGP's car step reads from its raycast and the velocity clamp's two limits. The wall acts on the car's
+/// centre of gravity; its response is the clamp `rbr_physics`' `E46Impulse::Impulse640` runs.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BrakeWallHit {
+    /// The wall's unit normal in the ground plane (x, y), pointing back to the stage.
+    pub normal: [f32; 2],
+    /// The point's signed distance along the normal, m: the factor NGP passes to the clamp.
+    pub perpendicular: f32,
+    /// The penetration fraction (0 where the along-distance is not positive).
+    pub penetration: f32,
+    /// The wall's index flag for the contact timer: the contact counts toward the wall contact time.
+    pub counts: bool,
+    /// The wall only emits the penetration signal: NGP's car gets no impulse and no contact time from it.
+    pub emits: bool,
+    /// The car's edge crossed the wall since the last query (NGP's latch; the wall's own word, which only NGP's car sets: ours is [`WorldQuery::brake_wall_crossed`]).
+    pub crossed: bool,
+    /// The velocity clamp's limit, m (the physics definition's, `BrakeWallBuffer`).
+    pub clamp_limit: f32,
+    /// The velocity clamp's scale (the physics definition's, `BrakeWallFactor`).
+    pub clamp_scale: f32,
 }
 
 /// A surface material as the world gives it: the class and the friction levels a tyre takes there. The second
@@ -132,16 +161,35 @@ pub trait CarPhysics {
     fn pose(&self) -> CarPose;
     /// The four wheels, `[left front, right front, left rear, right rear]`.
     fn wheels(&self) -> [WheelRead; 4];
+    /// Mechanical work dissipated at each brake in the last step (J), when measured.
+    fn brake_work(&self) -> Option<[f32; 4]> {
+        None
+    }
     /// The driveline's state.
     fn drive(&self) -> DriveRead;
     /// The steering's state.
     fn steering(&self) -> SteerRead;
     /// The rigid body (mass, inertia, centre of gravity, angular velocity, collision shape).
     fn body(&self) -> BodyRead;
+    /// The body receiving impulses and position corrections. Cars with separate wheel masses
+    /// turn about the sprung centre of gravity while `body` reports the whole car's centre.
+    fn collision_body(&self) -> BodyRead {
+        self.body()
+    }
+    /// The vertices of the convex hull the body collides as, m, in the pose's body frame relative the body origin (as
+    /// [`BodyRead::shape`]'s centre), where the car has its own shape: the world's contacts then use the hull in place
+    /// of the box. None: the box.
+    fn body_hull(&self) -> Option<&[[f32; 3]]> {
+        None
+    }
     /// The world's contact response: the impulse `impulse` (N s, world) at the world point `at` changes the body's
     /// linear and angular velocity at once (`Δv = J/m`, `Δω = I⁻¹ (r × J)` about the centre of gravity). Nothing
     /// else changes: positions move by the next step's integration.
     fn apply_impulse(&mut self, at: [f32; 3], impulse: [f32; 3]);
+    /// The world's position correction for this step: the body's pose moves by `shift` (m, world) and turns by `turn`
+    /// (rotation vector about the centre of gravity, rad, world), and no velocity changes: a penetration is worked
+    /// off in the pose, not as speed the body would keep (split impulse).
+    fn displace(&mut self, shift: [f32; 3], turn: [f32; 3]);
 }
 
 /// What the world can be asked by a car: the ground under a ray, and a material's read.
@@ -156,5 +204,18 @@ pub trait WorldQuery {
     fn ground_triangles(&self, low: [f32; 3], high: [f32; 3], out: &mut Vec<[[f32; 3]; 3]>) {
         let _ = (low, high);
         out.clear();
+    }
+    /// The brake wall at the ground position `at` (x, y; the car's centre of gravity), if the point is inside one of
+    /// its segments. Writes nothing. A world without brake walls gives none.
+    fn brake_wall(&self, at: [f32; 2]) -> Option<BrakeWallHit> {
+        let _ = at;
+        None
+    }
+    /// Whether a segment from `from` to one of `ends` (world, m: a body's centre to the vertices of its hull) crosses a
+    /// brake wall segment's crossing edge, the crossing that sets NGP's latch (`BrakeWallHit::crossed`). Writes
+    /// nothing. A world without brake walls says no.
+    fn brake_wall_crossed(&self, from: [f32; 3], ends: &[[f32; 3]]) -> bool {
+        let _ = (from, ends);
+        false
     }
 }

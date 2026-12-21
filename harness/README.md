@@ -29,6 +29,9 @@ original (`play.sh`, `record.sh`, `slots.sh`, `matrix.py`, `apitrace.sh`) need t
 | `brake_turn.py` | braking in a turn on a flat pad under the pursuit's steering (`--circle` with `--brake-from`): `run` sweeps circle × lateral g × pedal per physics, `read` gives each run's deceleration, lateral g, sideslip and width, `real` the lateral g and sideslip of real cars braking in a turn from WRC+ merged telemetry |
 | `limit_recovery.py` | past the limit on a circle: the autopilot's ramp to the limit, then a lift or full throttle, the g kept, the widest path, the time back and the peak sideslip per car × physics |
 | `tyre_curves.py` | the force curves of `docs/tyre-model.md` (`docs/images/tyre-model/*.svg`) from the scorecard's probes, NGP's tyre and the brush side by side |
+| `realism_scorecard.py` | [Three-model report](#physical-realism-report) over the tyre, engine and vehicle benches with evidence and limitations per row |
+| `vehicle_scorecard.py` | Paired pad runs and normalized gravel trail braking against `data/vehicle-targets.csv` |
+| `engine_scorecard.py` | Realistic engine targets with the installed Experimental or Physical calibration and shared synthetic checks |
 | `tyre_scorecard.py` | the tyre physics against the published targets (`data/tyre-targets.csv`) per physics profile: PASS/MISS table, `--json`, `--compare A B`, `--quick` ([tyre-model.md](../notes/tyre-model.md#scorecard)) |
 | `diverge.py` | first differing step between two recordings; `--mask` writes the noise mask |
 | `session.py` | RSS1 session files of an RSF session (`scripts/rsf-session.sh`): reader and summary; the format is its docstring ([verification.md](../notes/verification.md#rsf-sessions)) |
@@ -37,3 +40,38 @@ original (`play.sh`, `record.sh`, `slots.sh`, `matrix.py`, `apitrace.sh`) need t
 | `apitrace.sh` | D3D9 capture of a playback run |
 | `ffb_trace.sh`, `.c`, `.py` | the wheel's force feedback at its evdev device locally (LD_PRELOAD, no root): RSF, Proton's dinput replaying NGP's calls (`probes/ffb_replay.c`) and ours (`rbr-input` example `ffb_play`); summary, level comparison, per-step pairing and timing |
 | `probes/` | DirectInput test programs and peek configs |
+
+## Physical realism report
+
+Use an RSF install with the five packs in `harness/vehicle_scorecard.py`, the stages for the
+[tyre probes](../notes/tyre-model.md#scorecard) and the normal development environment. The full
+report runs the tyre, engine and vehicle benches in parallel. From the repository root run
+
+```sh
+source scripts/dev-env.sh
+scripts/heavy.sh cargo build --release -p rbr-standalone -p rbr-tyre-lab -p rbr-engine \
+  --bin rbr-standalone --example physical_scorecard --example scorecard --example ngp_transient --example engine_scorecard
+scripts/heavy.sh python3 -IB harness/realism_scorecard.py --work /tmp/realism
+```
+
+Open `/tmp/realism/report.md`. The same folder holds `report.json` with the bands, sources and control grid,
+the component snapshots, logs and the car-test CSVs. Keep these local. `--read` rebuilds the report from
+saved JSON files. `python3 -IB harness/vehicle_scorecard.py --read --work /tmp/realism` rebuilds just the
+vehicle snapshot from its CSVs. Use a new folder for each revision. Run
+`python3 -IB harness/test_realism_scorecard.py` for the scoring and trace checks.
+
+The car-test runner writes `trail.csv` for `--ct-tests trail` on a pad. The controller applies approximate
+normalized readings of Fig. 3 in Velenis, Tsiotras & Lu (MED 2007) with independent brake and steering
+scales of 0.5, 0.75 and 1.0. Positive steering in the CSV is right. Positive rear slip is outward in
+a left bend. All three profiles see the same inputs after reaching 77 km/h. The paper's car, steering
+ratio, pressure scale and gravel differ or are unknown. This is a sensitivity test. Keep its results
+separate from comparisons against measured tyre curves. The old stage autopilot protocols remain in
+`tyre_scorecard.py`. They cannot drive Physical and the common pad results have their own rows.
+
+Each trail sample also carries per-wheel load, slips, forces, aligning moments and steer angles and the
+yaw-moment split about the CG (`yawmom_*`), so the rotation budget is auditable. Diagnostic variants
+ride the same sampler under `--ct-tests trail-hb` (handbrake pulse at the apex), `trail-cl` (clutch
+down), `trail-ds` (one downshift), `trail-st` (brake closed loop on the paper's speed), `trail-bt`
+(steering closed loop on the paper's rear slip), `trail-btst` (both), `trail-x` (brake/steer scales
+1.25-2 / 1-1.5), and `pedal-sweep` (held pedal 0-1 in tenths at a fixed 22% left steer from 90 km/h,
+two seconds; the samples' brake/steer scales carry pedal/steer). None of these enter the scorecard.

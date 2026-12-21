@@ -3,7 +3,8 @@
 //! layout (`layout::classes`, `layout::construct_ground_def`, `layout::ground_make`).
 
 use super::store::EntityStore;
-use crate::math::vec::Vec3;
+use crate::collision::layout::ContactRecord;
+use crate::math::vec::{Vec3, Vec4};
 
 /// The ground's flag slots report it present (four slots, one answer).
 pub fn present() -> bool {
@@ -41,8 +42,8 @@ pub trait ProbeCalls<E = u32> {
     fn transforms(&mut self, a: E, b: E, arg: u32) -> [Vec3; 2];
     /// The host's box query between the points: its 13 floats on a hit.
     fn query(&mut self, host: u32, points: [Vec3; 2]) -> Option<[f32; 13]>;
-    /// The copy of the query's first four floats to `to`.
-    fn copy_hit(&mut self, to: u32);
+    /// The copy of the query's first four floats (`E01Vec4::CopyFrom`).
+    fn copy_hit(&mut self) -> Vec4;
 }
 
 /// The ground probe on the ground `ground`, with transforms `a` and `b` and the record `d`: the fetch of both
@@ -53,7 +54,7 @@ pub fn box_probe<S: EntityStore, E: Copy>(
     ground: u32,
     a: E,
     b: E,
-    d: u32,
+    d: &mut ContactRecord,
     calls: &mut impl ProbeCalls<E>,
 ) -> u32 {
     let identity = store.identity();
@@ -62,7 +63,7 @@ pub fn box_probe<S: EntityStore, E: Copy>(
     let Some(out) = calls.query(host, points) else {
         return 0;
     };
-    calls.copy_hit(d);
-    store.store_probe_contact(d, &contact(&out, ground));
+    d.set_point(calls.copy_hit());
+    d.set_probe(&contact(&out, ground));
     1
 }

@@ -814,7 +814,9 @@ Evidence: the compiled AC shaders (`system/shaders/win/*_ps.fxo`, disassembled w
   toward the sun the road is 0.8–1.0x its away-from-sun level. That 0.5 made up for a sun too high: AC's shots have the
   sun on the horizon (06:45 here), the foreground in shade. There, with `[ReRbrAir]` `mist=0`, 0.5/0.2/0.1 give rock
   near road 106/85/65 and wall road 73/64/55 (AC 59/59), the pillar 24 → 38 (AC 41); 0.5 washed the road's texture out
-  toward the sky, so `SHEEN_STRENGTH` 0.1 (2026-11-19). Not re-rendered on Roure.
+  toward the sky, so `SHEEN_STRENGTH` 0.1 (2026-11-19). Not re-rendered on Roure. Since 2026-12-17 the import writes it
+  (`ReRbrSheen=<roughness>,0.1`, `material::SHEEN_STRENGTH`), not the renderer: the 0.1 answers AC's dark road textures,
+  the BTB renderer's own default is physical (1).
 - Tried and taken out again (Roure, renders at four driveline points, midday clear, 08:15 low sun and 11:00 overcast; mean change
   of 255 levels): `ksMultilayer_fresnel_nm`'s `txDetailNM` (at the source uv * the pair `detailNMMult`) and the
   `ksPerPixelMultiMap_(AT_)NMDetail` detail layer (`txNormalDetail` at uv * `detailUVMultiplier`, `N + (1 - diffuse.a) *

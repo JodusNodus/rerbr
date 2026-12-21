@@ -131,6 +131,8 @@ pub trait EngineStepHost: IntakeResetHost + CarWalkHost {
     fn emit(&mut self, signal: u32);
     fn graph_push(&mut self, graph: u32, value: f32);
     fn floor_log(&mut self, value: f32);
+    /// The physics definition's debug flags (`+0x160e0`): bit `0x200` turns the engine's graphs and log on.
+    fn debug_flags(&self) -> u32;
 }
 
 /// The call the engine's signal update makes out of the port: the emit on the global signal object, left to the host.

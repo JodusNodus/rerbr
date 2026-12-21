@@ -5,13 +5,13 @@ How to build ReRBR, run it, find your way around the code and check a change. Ea
 
 ## What ReRBR is
 
-A Rust program that plays Richard Burns Rally with NGP 7.4.778 physics on the player's own game files: the retail
-stages and cars, and community cars and stages, read in place. No original code runs. ReRBR reads the game
-data, the 1.02 exe's data sections and the tables of the player's `NGP.dll` as files.
+ReRBR is a Rust rally simulator. It reads an existing RBR or RSF install in place or runs on stages and cars
+you add. No original code runs. The 1.02 data words are built in (`rbr_formats::exe_data`). The default NGP
+profile reads the player's NGP 7.4.778 tables from `NGP.dll` and physics data from `physics.rbz`.
 
-The physics and the gameplay (race flow, timing, weather, damage, service, season, saves) must give the same results
-as the original game, bit for bit. What the player sees and hears is new: the renderer, sound, HUD, cameras, and the
-launcher in place of the game's menus. Scope and milestones: [rust-plan.md](../notes/rust-plan.md).
+The NGP simulation and gameplay must match recordings of the original bit for bit. ReRBR's own
+[physical car](../notes/physical-car.md) is in preview. The renderer, sound, HUD, cameras and launcher are
+ours. See the [Rust plan](../notes/rust-plan.md) for scope and milestones.
 
 ## Set up
 
@@ -27,8 +27,7 @@ cargo test --workspace
 python3 -m venv .venv && .venv/bin/pip install unicorn numpy   # only for the harness tools
 ```
 
-The tests need nothing else. The first run builds everything (the tests at `opt-level = 3`). A test that needs game
-data or recordings prints "skipping" and passes when its variable is unset.
+Tests that need game data or recordings skip when their environment variables are unset.
 
 ### Test data
 
@@ -86,17 +85,24 @@ RallySimFans install (`RBR_RSF`), failing on a file whose hash differs (a car pa
 
 `cargo build --release && target/release/rerbr` builds the three programs a player needs and starts the launcher:
 `rerbr` (the launcher), `viewer` (the driving window) and `rbr-standalone` (the physics). The launcher starts the
-other two as child processes. `cargo build --workspace` builds every tool as well. Each program has `--help`.
+viewer, which starts the physics process. `cargo build --workspace` builds every tool as well. Each program has `--help`.
 
-`scripts/launcher.sh` builds them and starts the launcher with the overrides below, taken from the main checkout's
-`original/` folder where it has them. Without overrides the launcher reads the sources chosen on its Settings
-page.
+Run `./dev` for the command list. Use `./dev test physics` for the physics crate, `./dev check` for the Rust
+checks and `./dev gate --quick` for the recording comparisons while working on a branch (plain `./dev gate` is
+the full gate). On Windows `./dev` adds no `sdl-static` feature: build and test with cargo and
+`--features rbr-input/sdl-static`, as in Set up above.
+
+`./dev run` (`scripts/launcher.sh`) builds them and starts the launcher with the overrides below, taken from the main checkout's
+`original/` folder where it has them. Settings > General > Physics offers NGP 7 and Experimental (Physical).
+Use `./dev run --physics experimental` for a session on the older NGP-based profile.
+The script defaults `RERBR_OUR_SOUNDS=1` so our sound set
+plays over the install's effects. Without overrides the launcher reads the sources chosen on its Settings page.
 
 | Override | Replaces |
 | --- | --- |
 | `RBR_DATA`, or `rerbr --data DIR` | the game data (the extracted retail install works too) |
 | `RBR_PATCH` | the 1.02 files |
-| Settings field `ngp_dll` (unsaved: `RBR_NGP_DLL`) | NGP's DLL. Empty, it follows the game folder's `Plugins/NGP.dll`; a missing or unsupported DLL blocks Start. With this and `ngp_physics` empty, a downloaded copy in the player's folder (`NGP 7.4.778/`) is used |
+| Settings field `ngp_dll` (unsaved: `RBR_NGP_DLL`) | NGP's DLL. Empty, it follows the game folder's `Plugins/NGP.dll`; a missing or unsupported DLL blocks NGP starts. With this and `ngp_physics` empty, a downloaded copy in the player's folder (`NGP 7.4.778/`) is used |
 | Settings field `ngp_physics` (unsaved: `RBR_NGP_PHYSICS`) | NGP's archive |
 | `RBR_RSF` (unsaved, never saved) | the game folder (the first source) in use when set, for pairing the game data with sample community packs |
 | `RBR_CIRCUIT=1` | shows the Circuit page (laps on a circuit), not released yet |
@@ -131,7 +137,8 @@ physics lives: [physics-map.md](physics-map.md).
 | [`rbr-engine`](../crates/rbr-engine) | engine models in place of NGP's torque formula: the first part of ReRBR experimental physics (built on NGP 7), opt-in (`--physics experimental`, with the tyre; `experimental-engine` without) | [engine-model.md](../notes/engine-model.md) |
 | [`rbr-tyre`](../crates/rbr-tyre) | tyre models in place of NGP's sliding model of the contact patch, in ReRBR experimental physics (`--physics experimental`) | [tyre-model.md](../notes/tyre-model.md) |
 | [`rbr-math`](../crates/rbr-math) | shared vector, quaternion, matrix and x87-compatible math primitives used by physics, gameplay and rendering | [physics.md](../notes/physics.md) |
-| [`rbr-physics`](../crates/rbr-physics) | NGP 7.4.778's physics; `ports.csv` lists the ported functions | [physics.md](../notes/physics.md), [ngp.md](../notes/ngp.md) |
+| [`rbr-physics`](../crates/rbr-physics) | NGP 7.4.778 physics and the world, including the [step](../crates/rbr-physics/src/step) | [physics.md](../notes/physics.md), [ngp.md](../notes/ngp.md) |
+| [`rerbr-car-physics`](../crates/rerbr-car-physics) | the physical car (`--physics physical`) on the [world–car contract](../crates/rerbr-car-contract) | [physical-car.md](../notes/physical-car.md) |
 | [`rbr-recording`](../crates/rbr-recording) | readers for the recordings, live records and replays | [verification.md](../notes/verification.md) |
 | [`rbr-counters`](../crates/rbr-counters) | instruction and allocation counts per step and frame | [verification.md](../notes/verification.md#measuring-cost) |
 
@@ -140,7 +147,7 @@ physics lives: [physics-map.md](physics-map.md).
 | `scripts/` | `rust-check.sh`, `gate.sh`, `test.sh`, `heavy.sh`, `same-build.sh`, `fetch-test-data.sh`, `launcher.sh`, `render-shots.py`, `weather-sheet.py`, `grade-chart.py`, `bench.py`, `school-sweep.sh`, `stage-sweep.sh`, `package.sh`, generators of Rust tables (`gen-*.py`), NGP tools |
 | `harness/` | records and replays the original game for the physics checks ([README](../harness/README.md)) |
 | `data/` | test data hashes and file lists, the reference shot list, generator inputs |
-| `docs/` | this guide, the install guide, the reference shots and clips |
+| `docs/` | this guide, the install guide, the car folder's definition (`cars.md`), the reference shots and clips |
 | `original/` | original binaries and game data, gitignored apart from their hashes |
 | `build/`, `target/`, `dist/` | local caches, the build, the packages; gitignored |
 
@@ -148,17 +155,17 @@ physics lives: [physics-map.md](physics-map.md).
 
 - Physics and gameplay stay bit-exact against the original's recordings. Where the original and a nicer formula
   disagree, the original wins.
-- Presentation (rendering, sound, HUD, launcher) never changes the physics. It reads the physics memory after a step,
-  or copies a payload at an existing host sink, without writing to it.
+- Presentation (rendering, sound, HUD, launcher) never changes the physics. It reads values after a step
+  through `rbr_physics::step::read` or copies a payload at an existing host sink.
 - One module or crate per system. Shared files (`renderer.rs`, `viewer.rs`, both `live.rs`, `lib.rs`, `Cargo.toml`,
   the README tables) get small hooks only.
-- Each ReRBR physics profile (`experimental`, `experimental-engine`, `ngp-brush`, `ngp-path`, `experimental-path-full`, `ngp-path-full`) has a version in
+- Each ReRBR physics profile has a version in
   `crates/rbr-recording/src/physics.rs`; times, ghosts and the stage records and personal bests (a folder of
   `SavedGames` each, `SaveDir::physics`) are kept per line, `profile@major.minor` (`PhysicsId::line`, the folder named
   `profile@major.minor.0`). A change that moves the car differently under a profile raises its version: a patch keeps
   the players' records and times, a minor or major raise starts them afresh. A replay plays only on its exact version
   (kept beside it, `.rrp.physics`). `each_rerbr_profile_s_version_is_pinned_to_its_drive` (x86_64 only)
-  hashes a fixed drive of each profile and fails until the version is raised and the new hash pinned.
+  pins fixed drives for the NGP-based ReRBR profiles.
 - File readers go in `rbr-formats`, one module per format, with a test over every retail file they cover.
 - Physics code names physical quantities; addresses and the original's names stay in `layout` code, the bindings and
   the CSVs ([rbr-physics README](../crates/rbr-physics/README.md#code-style)).
@@ -205,6 +212,7 @@ Some changes need more:
 | a file format | a test that parses every retail file it covers |
 | physics, `rbr-standalone` or the step | `scripts/gate.sh` prints PASS: it builds with the `gate` profile (`--perf` uses `--release`) and runs `harness/rsf_compare.py --fast --stop-on-diff` on drive2 attempt 5 (physics PASS 84084/84084 and exit status 0), the poison build, the drive with every aid on and the tarmac and gravel drives of `notes/verification.md` (`RBR_NGP_PHYSICS` and `RBR_RSF` set); `--quick` runs the poison build alone on the whole of drive2 attempt 5 (`GATE_QUICK_STEPS` shortens it), a worker branch's one gate; `--perf BASE_BIN` adds the step's cost against another build |
 | a refactor of the physics, the step or the readers (no behaviour change) | `scripts/same-build.sh [BASE_REV]` prints PASS: what presentation reads (pictures, telemetry, steer breakdown, events) on two, against the base build (default `main`, cached per commit) |
+| a rebuild of the boot (no behaviour change) | `scripts/same-boot.sh [BASE_REV]` prints PASS: both builds' `--boot-digest` over a boot matrix (every `Typed` section, then the first 120 steps' typed hashes), section by section against the base build (default `main`, cached per commit) |
 
 ## Physics changes
 
@@ -230,6 +238,11 @@ README pictures and the reference for graphics changes. The script needs release
 `rbr-standalone`, an install with NGP and the community stages and cars the shots name, and the upscaler for the
 same textures. Its docstring lists the options.
 
+For the blue Yaris in `fog-621-yaris-chase`, put the `textures/` folder from Zenor Designs’
+[Lõuna-Eesti Ralli 2026 livery](http://rbrskinscenter.free.fr/shared_link.php?ID=1563) under
+`skins/pack-toyotagryarisrally2/Zenor-Louna-Eesti-2026/` in the player folder. Without it the launcher uses
+the default paint.
+
 For a graphics change:
 
 1. Build from main and render a baseline: `scripts/render-shots.py --out BASE`.
@@ -240,7 +253,7 @@ For a graphics change:
 
 For a change to the sky, clouds, haze, rain or exposure, `scripts/weather-sheet.py` renders one view with the sky in
 frame under every cloud cover, moment of the day and rain the launcher offers (100 pictures, one sheet per moment);
-`--doc docs/weather` updates the committed [weather reference](weather/README.md).
+`--doc target/weather/sheets` writes the sheets and a local Markdown gallery.
 
 For a change to the exposure, tone curve or grade, `viewer --chart camera|up` puts a ColorChecker in the view, lit as
 the scene (a screenshot writes where its patches landed); `scripts/grade-chart.py SHOTS_DIR` reads it against the

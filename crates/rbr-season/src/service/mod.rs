@@ -154,7 +154,7 @@ impl Crew {
         let a = (self.a - 1).clamp(0, 4);
         let b = match rules {
             Rules::V102 => self.b - 4,
-            Rules::Ngp => self.b - 1,
+            Rules::Ngp | Rules::Physical => self.b - 1,
         }
         .min(5);
         (T[a as usize], T[(5 + b).max(0) as usize])
@@ -359,7 +359,7 @@ impl ServicePark {
         let mut rows = self.rows();
         match self.rules {
             Rules::V102 => crt_qsort(&mut rows, |_, _| 0),
-            Rules::Ngp => crt_qsort(&mut rows, |a, b| {
+            Rules::Ngp | Rules::Physical => crt_qsort(&mut rows, |a, b| {
                 let (a, b) = (self.score(a) as u32, self.score(b) as u32);
                 if b > a {
                     -1

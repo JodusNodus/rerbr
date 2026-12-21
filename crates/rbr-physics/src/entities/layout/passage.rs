@@ -5,10 +5,10 @@
 use std::ops::Range;
 
 use super::store_mem::{FRAME_DEPTH, FRAME_OWNER, FRAME_PARENT};
-use crate::car_body::store::CarStore;
 use crate::entities::carry::Passage;
 use crate::entities::frame::EntityFrame;
 use crate::entities::frame::{Form, Hook};
+use crate::math::vec::Vec3;
 use crate::physics_core::layout::takes_part_word;
 use crate::rigid_body::layout::{SolidWords, POSITION, START_ORIENTATION, START_POSITION};
 use crate::rigid_body::rows::RowKind;
@@ -78,7 +78,7 @@ fn node_word<S: RigidStore + SolidWords>(store: &S, at: u32) -> u32 {
 }
 
 fn vtable_of<S: RigidStore + SolidWords>(store: &S, object: u32, slot: u32) -> u32 {
-    store.mem().u32(node_word(store, object) + slot)
+    crate::exe_view::slot(node_word(store, object), slot)
 }
 
 pub fn passage<S: RigidStore + SolidWords>(store: &S, at: u32, hook: Hook, out: &Range<u32>) -> Option<Passage> {
@@ -94,7 +94,7 @@ pub fn passage<S: RigidStore + SolidWords>(store: &S, at: u32, hook: Hook, out: 
     }
     let frame = EntityFrame {
         parent: node_word(store, at + FRAME_PARENT),
-        depth: node_word(store, at + FRAME_DEPTH),
+        depth: store.node_at(at).map_or_else(|| node_word(store, at + FRAME_DEPTH), |node| node.depth),
         owner: node_word(store, at + FRAME_OWNER),
     };
     if frame.depth == 0 {
@@ -112,7 +112,11 @@ pub fn passage<S: RigidStore + SolidWords>(store: &S, at: u32, hook: Hook, out: 
         return Some(Passage::Unchanged);
     }
     if matches!(target, BODY_SUBTRACT_POINTS | BODY_ADD_POINTS) {
-        let base = (!mem.body_pre_step_gate()).then(|| mem.body_base(owner))??;
+        let gate = (store.def_log_flags() | store.drag_flags()) & 0x1000 != 0;
+        let def = mem.u32(owner + 0x34);
+        let solid = store.solid_definition(def);
+        let lanes = solid.local_inverse_inertia;
+        let base = (!gate && solid.inertia_gate != 0).then_some(Vec3 { x: lanes.x, y: lanes.y, z: lanes.z })?;
         return Some(Passage::Points { base, sub: target == BODY_SUBTRACT_POINTS });
     }
     let kind = solid_rows(target)?;

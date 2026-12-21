@@ -92,9 +92,7 @@ fn stage_number(path: &str) -> Option<u32> {
 
 /// The car's key of a drive's arguments: `--car-key`, else (drives before it) the pack folder `--rsf-car` names, else
 /// the archive car `--car` of the viewer.
-fn car_key(args: &[String]) -> Option<String> {
-    let live = args.iter().position(|a| a == "--live").unwrap_or(args.len());
-    let viewer = &args[..live];
+fn car_key(args: &[String], viewer: &[String]) -> Option<String> {
     value(args, "--car-key")
         .map(str::to_owned)
         .or_else(|| {
@@ -155,21 +153,21 @@ impl Run {
         if !result.finished || result.retired || !result.race_time.is_finite() || result.race_time < 0.0 {
             return None;
         }
-        let live = args.iter().position(|a| a == "--live")?;
+        let drive = replay::DriveArgs::split(&args);
         if args.iter().any(|a| a == "--laps" || a == "--school") {
             return None;
         }
-        let (viewer, command) = args.split_at(live);
+        let command = drive.command?;
         let stage = stage_number(value(command, "--stage")?)?;
-        let road = Road::parse(value(viewer, "--weather")?)?;
+        let road = Road::parse(value(drive.viewer, "--weather")?)?;
         let physics = match physics {
             Some(id) => id.clone(),
             None => replay::drove(path, &args)?,
         };
-        let key = car_key(&args)?;
+        let key = car_key(&args, drive.viewer)?;
         let key = names.aliases.get(&key).cloned().unwrap_or(key);
         let (car_name, class) = names.cars.get(&key).cloned().unwrap_or_else(|| (key.clone(), "Other".to_owned()));
-        let title_stage = value(viewer, "--title").and_then(|t| t.split(" · ").next()).filter(|s| !s.is_empty());
+        let title_stage = drive.title().and_then(|t| t.split(" · ").next()).filter(|s| !s.is_empty());
         let stage_name = names
             .stages
             .get(&stage)
@@ -355,6 +353,23 @@ mod tests {
         let no_result = home.join("7-x.rrp");
         fs::write(&no_result, replay::header(&["--live".to_owned()])).unwrap();
         assert!(Run::from_replay(&no_result, &names(), None).is_none());
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    /// A physical car's drive is a run of its own physics: the version its replay kept (`physical@0.1.1`), or before they
+    /// were kept its command's `--physics` (`physical@unversioned`); it is in the log as the line `physical@0.1.0` ranks.
+    #[test]
+    fn a_physical_drive_is_logged_under_its_own_physics() {
+        let home = crate::test_dir("times-physical");
+        fs::create_dir_all(&home).unwrap();
+        let path = drive(&home, 1_700_000_001, &["--physics", "physical"], &finished());
+        assert_eq!(Run::from_replay(&path, &names(), None).unwrap().physics.text(), "physical@unversioned");
+        let now = PhysicsId::current("physical").unwrap();
+        replay::keep_physics(&path, &now).unwrap();
+        let run = Run::from_replay(&path, &names(), None).unwrap();
+        assert_eq!((run.physics.text(), run.physics.line().text()), (now.text(), "physical@0.1.0".to_owned()));
+        append(&home, &names(), &run).unwrap();
+        assert_eq!(read(&home).iter().map(|r| r.physics.clone()).collect::<Vec<_>>(), [now]);
         fs::remove_dir_all(home).unwrap();
     }
 

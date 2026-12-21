@@ -5,13 +5,18 @@
 //! offsets named here. A word's name is its NGP tweak key (`data/ngp-lsp-keys.md`: a key's member is a `CReal` whose
 //! value is at member + 0xc) where it has one, else named by use.
 //!
-//! Not held, read on the image: the exhaust table (256 rows of eight words from `+0x1fc`, read at the crank's keys:
-//! lifting its 8 KB each step costs more than the step's reads of it) and the turbo's two blend tables (the heap blocks
-//! behind `+0xa0` and `+0xa8`). The poison build watches the whole span the ports read ([`ENGINE_DEF_BYTES`]).
+//! Held with the words: the exhaust table (256 rows of eight words from `+0x1fc`, lifted once at the boot's
+//! capture) and the turbo's two blend tables (the heap blocks behind `+0xa0` and `+0xa8`, lifted with them).
+//!
+//! The step's engine entries take this definition and read their words and tables from it; the free `turbo`
+//! remains for the unheld readers (the dash's boost gauge on an unheld image).
 
 use std::ops::Range;
 
+use super::tables::{BlendKnot, CurveKnot};
+use crate::engine_driveline::sim::BlendRec;
 use crate::mem::Mem;
+use crate::spring_damper::{ClampParameters, HeatCapacity};
 use crate::store::Raw;
 
 /// The bytes of the definition the ports read: from the turbo's inertia (`+0x18`) to the friction threshold's end.
@@ -209,11 +214,17 @@ const fn offsets() -> ([u32; SPAN_WORDS], usize) {
     (out, n)
 }
 
-/// The words of an engine's definition a step reads (the exhaust table's on the image), as the image holds them at a
-/// step's start: one per held offset.
+/// The number of rows of the exhaust table.
+pub const EXHAUST_ROWS_COUNT: usize = 256;
+
+/// The words of an engine's definition a step reads, as the image held them at the boot's capture: one per held
+/// offset, the exhaust table's rows and the turbo's two blend tables decoded.
 #[derive(Clone, PartialEq)]
 pub struct EngineDefinition {
     words: [u32; HELD],
+    exhaust: Box<[[f32; 8]; EXHAUST_ROWS_COUNT]>,
+    boost_table: Vec<BlendKnot>,
+    band_table: Vec<BlendKnot>,
 }
 
 impl std::fmt::Debug for EngineDefinition {
@@ -223,9 +234,198 @@ impl std::fmt::Debug for EngineDefinition {
 }
 
 impl EngineDefinition {
-    /// The definition at `def`, from the image.
+    /// The definition at `def`, from the image (the boot's capture: the words, the exhaust rows and the turbo's
+    /// blend tables behind their counts and record pointers).
     pub fn lift(mem: &Mem, def: u32) -> Self {
-        EngineDefinition { words: OFFSETS.map(|off| mem.u32(def + off)) }
+        let blend = |at: u32| -> Vec<BlendKnot> {
+            let (Some(count), Some(records)) = (mem.try_read(at, 4), mem.try_read(at + 4, 4)) else {
+                return Vec::new();
+            };
+            let count = u32::from_le_bytes(count.try_into().expect("a word"));
+            let records_at = u32::from_le_bytes(records.try_into().expect("a word"));
+            if count == 0 || count > 4096 || records_at == 0 || mem.try_read(records_at, count as usize * 0xC).is_none()
+            {
+                return Vec::new();
+            }
+            (0..count)
+                .map(|k| {
+                    let row = records_at + 0xC * k;
+                    let n = mem.u32(row + 4) as usize;
+                    let base = mem.u32(row + 8);
+                    let records = if n <= 4096 && base != 0 && mem.try_read(base, n * 0xC).is_some() {
+                        (0..n as u32)
+                            .map(|j| BlendRec {
+                                key: mem.f32(base + 0xC * j),
+                                y1: mem.f32(base + 0xC * j + 4),
+                                y2: mem.f32(base + 0xC * j + 8),
+                            })
+                            .collect()
+                    } else {
+                        Vec::new()
+                    };
+                    BlendKnot { key: mem.f32(row), records }
+                })
+                .collect()
+        };
+        EngineDefinition {
+            words: OFFSETS.map(|off| mem.u32(def + off)),
+            exhaust: Box::new(std::array::from_fn(|i| mem.f32s(def + EXHAUST_ROWS + 0x20 * i as u32))),
+            boost_table: blend(def + BOOST_TABLE),
+            band_table: blend(def + BAND_TABLE),
+        }
+    }
+
+    /// The held word at `offset` from the definition's start: an error where none is held.
+    #[inline]
+    fn held(&self, offset: u32) -> u32 {
+        self.word(offset).unwrap_or_else(|| panic!("engine def +{offset:#x} is not held"))
+    }
+
+    fn held_f32(&self, offset: u32) -> f32 {
+        f32::from_bits(self.held(offset))
+    }
+
+    /// Whether the engine is turbocharged.
+    pub fn turbo(&self) -> bool {
+        self.held(TURBO) != 0
+    }
+
+    /// The count of the cylinders.
+    pub fn cylinder_count(&self) -> u32 {
+        self.held(CYLINDER_COUNT)
+    }
+
+    /// Cylinder `k`'s crank phase (a `k` past the held cylinders panics, as an unheld word would).
+    pub fn cylinder_phase(&self, k: u32) -> u32 {
+        self.held(CYLINDER_PHASE + CYLINDER_STRIDE * k)
+    }
+
+    /// The pedal's floor in the cosine response.
+    pub fn idle_speed_throttle(&self) -> f32 {
+        self.held_f32(IDLE_SPEED_THROTTLE)
+    }
+
+    /// The oil capacity.
+    pub fn oil_capacity(&self) -> f32 {
+        self.held_f32(OIL_CAPACITY)
+    }
+
+    /// NGP's torque cut during the shift cooldown.
+    pub fn torque_cut(&self) -> f32 {
+        self.held_f32(TORQUE_CUT)
+    }
+
+    /// Row `i` of the exhaust table (the crank's keys, 0..256).
+    pub fn exhaust_row(&self, i: u32) -> [f32; 8] {
+        self.exhaust[i as usize]
+    }
+
+    /// The `CURVE_KNOTS` knots of the curve at `base` (a definition offset: [`VE_CURVE`], [`BACK_PRESSURE_CURVE`]).
+    pub fn curve_knots(&self, base: u32) -> Vec<CurveKnot> {
+        (0..CURVE_KNOTS as u32)
+            .map(|k| CurveKnot {
+                key: self.held_f32(base + 0x20 * k + 0x0c),
+                value: self.held_f32(base + 0x20 * k + 0x1c),
+            })
+            .collect()
+    }
+
+    /// The intake flow table's floats.
+    pub fn flow_table(&self) -> Vec<f32> {
+        (0..FLOW_TABLE_LEN as u32).map(|k| self.held_f32(FLOW_TABLE + 4 * k)).collect()
+    }
+
+    /// The turbo's first blend table (the boost table at [`BOOST_TABLE`]).
+    pub fn boost_table(&self) -> &[BlendKnot] {
+        &self.boost_table
+    }
+
+    /// The turbo's second blend table (the band table at [`BAND_TABLE`]).
+    pub fn band_table(&self) -> &[BlendKnot] {
+        &self.band_table
+    }
+
+    /// The turbo's words the turbo step reads.
+    pub fn turbo_def(&self) -> TurboDef {
+        let f = |off: u32| self.held_f32(off);
+        TurboDef {
+            inertia: f(TURBO_INERTIA),
+            min_blow_off_pressure: f(MIN_BLOW_OFF_PRESSURE),
+            max_blow_off_pressure: f(MAX_BLOW_OFF_PRESSURE),
+            blow_off_coefficient: f(BLOW_OFF_COEFFICIENT),
+            waste_gate_coefficient: f(WASTE_GATE_COEFFICIENT),
+            linear_friction: f(LINEAR_FRICTION),
+            square_friction: f(SQUARE_FRICTION),
+            hosing_loss: f(HOSING_LOSS),
+        }
+    }
+
+    /// The inlet's words the intake reset reads.
+    pub fn inlet_def(&self) -> InletDef {
+        InletDef {
+            turbo: self.turbo(),
+            cylinder_volume: self.held_f32(CYLINDER_VOLUME),
+            inlet_flow_coefficient: self.held_f32(INLET_FLOW_COEFFICIENT),
+            inlet_area: self.held_f32(INLET_AREA),
+        }
+    }
+
+    /// The cooling's words the heat and overheat steps read, with the heat capacity pair, the coolant heat
+    /// scale word and the clamp parameters (`COOLANT_HEAT`'s four words).
+    pub fn heat_def(&self) -> HeatDef {
+        let f = |off: u32| self.held_f32(off);
+        HeatDef {
+            heat_transfer: f(HEAT_TRANSFER),
+            coolant_duct_area: f(COOLANT_DUCT_AREA),
+            coolant_mass_max: f(COOLANT_MASS_MAX),
+            thermostat_opening: f(THERMOSTAT_OPENING),
+            water_pump_flow: f(WATER_PUMP_FLOW),
+            radiator_heat_mass_max: f(RADIATOR_HEAT_MASS_MAX),
+            radiator_mass_min: f(RADIATOR_MASS_MIN),
+            radiator_mass_max: f(RADIATOR_MASS_MAX),
+            radiator_area: f(RADIATOR_AREA),
+            base_air_cooling: f(BASE_AIR_COOLING),
+            velocity_air_cooling: f(VELOCITY_AIR_COOLING),
+            airflow_axis: [f(AIRFLOW_AXIS + 4), f(AIRFLOW_AXIS + 8), f(AIRFLOW_AXIS)],
+            capacity: HeatCapacity { mass: f(ENGINE_HEAT_CAPACITY), specific_heat: f(ENGINE_HEAT_CAPACITY + 4) },
+            coolant_heat_scale: f(COOLANT_HEAT),
+            clamp_parameters: ClampParameters {
+                transfer_scale: f(COOLANT_HEAT),
+                transfer_divisor: f(COOLANT_HEAT + 4),
+                reserved: f(COOLANT_HEAT + 8),
+                maximum_value: f(COOLANT_HEAT + 12),
+            },
+        }
+    }
+
+    /// The definition's fields `SimE660` reads (the load denominators and the threshold term).
+    pub fn load_def(&self) -> crate::engine_driveline::layout::engine_objects::LoadDef {
+        let f = |off: u32| self.held_f32(off);
+        crate::engine_driveline::layout::engine_objects::LoadDef {
+            load_den: [f(0x138), f(0x178), f(0x1b8), f(0x1f8)],
+            load_span: f(0x284c),
+            threshold_slope: f(0x285c),
+            threshold: f(0x286c),
+        }
+    }
+
+    /// The definition's fields the torque, abs-rpm and compliance kernels read.
+    pub fn engine_def(&self) -> crate::engine_driveline::layout::engine_objects::EngineDef {
+        let f = |off: u32| self.held_f32(off);
+        crate::engine_driveline::layout::engine_objects::EngineDef {
+            abs_scale: f(OIL_PUMP_OUTPUT),
+            stage_low: [f(0x118), f(0x158), f(0x198), f(0x1d8)],
+            stage_high: [f(0x128), f(0x168), f(0x1a8), f(0x1e8)],
+            extra_stage_low: f(0xd8),
+            extra_stage_high: f(0xe8),
+            enable: self.held(0x26f8),
+            torque_a: [f(0x2214), f(0x2218), f(0x221c)],
+            torque_a_scale: f(0x21e0),
+            torque_b: [f(0x21fc), f(0x2200), f(0x2204)],
+            torque_b_scale: f(0x21dc),
+            torque_c: [f(0x222c), f(0x2230), f(0x2234)],
+            torque_c_scale: f(0x21e4),
+        }
     }
 
     /// The word at `offset` from the definition's start (aligned), where it holds it.
@@ -251,31 +451,6 @@ pub fn turbo<S: Raw>(mem: &S, def: u32) -> bool {
     mem.u32(def + TURBO) != 0
 }
 
-/// The count of the cylinders (the intake entries the engine step runs).
-pub fn cylinder_count<S: Raw>(mem: &S, def: u32) -> u32 {
-    mem.u32(def + CYLINDER_COUNT)
-}
-
-/// Cylinder `k`'s crank phase, in crank ticks (any `k`, read at its offset as the original does).
-pub fn cylinder_phase<S: Raw>(mem: &S, def: u32, k: u32) -> u32 {
-    mem.u32(def.wrapping_add(CYLINDER_PHASE).wrapping_add(CYLINDER_STRIDE.wrapping_mul(k)))
-}
-
-/// The pedal's floor in the cosine response.
-pub fn idle_speed_throttle<S: Raw>(mem: &S, def: u32) -> f32 {
-    mem.f32(def + IDLE_SPEED_THROTTLE)
-}
-
-/// The oil capacity, what the fuel and air terms' total drains the first gate by.
-pub fn oil_capacity<S: Raw>(mem: &S, def: u32) -> f32 {
-    mem.f32(def + OIL_CAPACITY)
-}
-
-/// NGP's torque cut during the shift cooldown.
-pub fn torque_cut<S: Raw>(mem: &S, def: u32) -> f32 {
-    mem.f32(def + TORQUE_CUT)
-}
-
 /// The turbo's words the turbo step reads.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct TurboDef {
@@ -289,22 +464,6 @@ pub struct TurboDef {
     pub hosing_loss: f32,
 }
 
-impl TurboDef {
-    pub fn load<S: Raw>(mem: &S, def: u32) -> Self {
-        let f = |field: u32| mem.f32(def + field);
-        TurboDef {
-            inertia: f(TURBO_INERTIA),
-            min_blow_off_pressure: f(MIN_BLOW_OFF_PRESSURE),
-            max_blow_off_pressure: f(MAX_BLOW_OFF_PRESSURE),
-            blow_off_coefficient: f(BLOW_OFF_COEFFICIENT),
-            waste_gate_coefficient: f(WASTE_GATE_COEFFICIENT),
-            linear_friction: f(LINEAR_FRICTION),
-            square_friction: f(SQUARE_FRICTION),
-            hosing_loss: f(HOSING_LOSS),
-        }
-    }
-}
-
 /// The inlet's words the intake reset reads.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct InletDef {
@@ -312,17 +471,6 @@ pub struct InletDef {
     pub cylinder_volume: f32,
     pub inlet_flow_coefficient: f32,
     pub inlet_area: f32,
-}
-
-impl InletDef {
-    pub fn load<S: Raw>(mem: &S, def: u32) -> Self {
-        InletDef {
-            turbo: turbo(mem, def),
-            cylinder_volume: mem.f32(def + CYLINDER_VOLUME),
-            inlet_flow_coefficient: mem.f32(def + INLET_FLOW_COEFFICIENT),
-            inlet_area: mem.f32(def + INLET_AREA),
-        }
-    }
 }
 
 /// The cooling's words the heat and overheat steps read.
@@ -342,26 +490,12 @@ pub struct HeatDef {
     pub velocity_air_cooling: f32,
     /// The axis's words in the order the airflow term takes them (`+0x2804`, `+0x2808`, `+0x2800`).
     pub airflow_axis: [f32; 3],
-}
-
-impl HeatDef {
-    pub fn load<S: Raw>(mem: &S, def: u32) -> Self {
-        let f = |field: u32| mem.f32(def + field);
-        HeatDef {
-            heat_transfer: f(HEAT_TRANSFER),
-            coolant_duct_area: f(COOLANT_DUCT_AREA),
-            coolant_mass_max: f(COOLANT_MASS_MAX),
-            thermostat_opening: f(THERMOSTAT_OPENING),
-            water_pump_flow: f(WATER_PUMP_FLOW),
-            radiator_heat_mass_max: f(RADIATOR_HEAT_MASS_MAX),
-            radiator_mass_min: f(RADIATOR_MASS_MIN),
-            radiator_mass_max: f(RADIATOR_MASS_MAX),
-            radiator_area: f(RADIATOR_AREA),
-            base_air_cooling: f(BASE_AIR_COOLING),
-            velocity_air_cooling: f(VELOCITY_AIR_COOLING),
-            airflow_axis: [f(AIRFLOW_AXIS + 4), f(AIRFLOW_AXIS + 8), f(AIRFLOW_AXIS)],
-        }
-    }
+    /// The engine heat capacity pair (`ENGINE_HEAT_CAPACITY`).
+    pub capacity: HeatCapacity,
+    /// The coolant heat block's scale word (`COOLANT_HEAT`).
+    pub coolant_heat_scale: f32,
+    /// The coolant heat block's clamp parameters (`COOLANT_HEAT`'s four words).
+    pub clamp_parameters: ClampParameters,
 }
 
 #[cfg(test)]
@@ -385,7 +519,8 @@ mod tests {
         }
         assert_eq!(count, HELD);
         assert_eq!(held.differential(&mem, def), Ok(4 * HELD));
-        // A curve holds its knots' key and value, not their headers; the exhaust table is not held.
+        // A curve holds its knots' key and value, not their headers; the exhaust rows are held as rows, not words.
+        assert_eq!(held.exhaust_row(3), mem.f32s(def + EXHAUST_ROWS + 0x60));
         assert!(held.word(VE_CURVE + 0xc).is_some() && held.word(BACK_PRESSURE_CURVE + 0x1fc).is_some());
         assert_eq!(held.word(VE_CURVE + 0x10), None);
         assert_eq!(held.word(EXHAUST_ROWS + 0x20 * 7), None);

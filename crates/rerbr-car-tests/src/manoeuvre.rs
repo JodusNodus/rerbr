@@ -49,6 +49,8 @@ const DWELL: f32 = 0.5;
 const RUN: f32 = 4.5;
 /// Full lock as the payload holds it (the largest 8-bit steering, 127 of 127.5: the step takes no more).
 const LOCK: f32 = 127.0 / 127.5;
+/// The continuous sine steer's run, s.
+const SINE_RUN: f32 = 8.0;
 /// The ramp steer's longest run, s.
 const RAMP_RUN: f32 = 60.0;
 /// The shift points (engine speed, rad/s) the approach shifts at: up at the lower of `SHIFT_UP` and
@@ -84,6 +86,8 @@ pub enum Kind {
     RampSteer,
     StepSteer,
     SineDwell,
+    /// A continuous sine of `EXTRA` Hz (default 1) for `SINE_RUN` s, the throttle held (measurement tooling: `ffb`).
+    SineSteer,
     LiftInTurn,
     BrakeInTurn,
     PowerInTurn,
@@ -114,6 +118,7 @@ impl std::str::FromStr for Manoeuvre {
             "ramp-steer" => Kind::RampSteer,
             "step-steer" => Kind::StepSteer,
             "sine-dwell" => Kind::SineDwell,
+            "sine-steer" => Kind::SineSteer,
             "lift-in-turn" => Kind::LiftInTurn,
             "brake-in-turn" => Kind::BrakeInTurn,
             "power-in-turn" => Kind::PowerInTurn,
@@ -247,6 +252,7 @@ impl Pad {
                 ((a * t).min(self.man.extra.min(1.0)), (self.man.extra.min(1.0) / a + 1.0).min(RAMP_RUN))
             }
             Kind::StepSteer => (a * (t / STEP_RAMP).min(1.0), RUN),
+            Kind::SineSteer => (a * (std::f32::consts::TAU * self.man.extra * t).sin(), SINE_RUN),
             Kind::SineDwell | Kind::Catch => {
                 let period = 1.0 / SINE_HZ;
                 let phase = if t < 0.75 * period {
@@ -264,24 +270,24 @@ impl Pad {
         }
     }
 
-    /// `n` 1.02 steps in this run's steps (`per` physics steps per 1.02 step).
-    fn steps(per: u32, n: u32) -> u32 {
-        n * per.max(1)
-    }
-
-    /// A gear pulse (`flags`) when `gap` 1.02 steps have passed since the last one.
-    fn shift(&mut self, step: u32, per: u32, gap: u32, flags: u32) -> u32 {
-        if step < self.shifted + Self::steps(per, gap) {
+    /// A gear pulse when the requested number of simulation steps has passed.
+    fn shift(&mut self, step: u32, gap: u32, flags: u32) -> u32 {
+        if step < self.shifted + gap {
             return 0;
         }
         self.shifted = step;
         flags
     }
 
-    /// The control for `step` of the manoeuvre (module comment): `per` physics steps per 1.02 step and
-    /// the car's rev limit (rad/s) with the sense after the step before.
+    /// Keep the autopilot's original integer subdivision of the 1.02 clock.
     pub fn control(&mut self, step: u32, per: u32, limit: f32, sense: &PadSense) -> PadControl {
-        let dt = STEP_102 / per.max(1) as f32;
+        self.control_dt(step, STEP_102 / per.max(1) as f32, limit, sense)
+    }
+
+    /// Comparison runs integrate the pedal ramps, PI loop and elapsed time on the car's actual clock.
+    pub(crate) fn control_dt(&mut self, step: u32, dt: f32, limit: f32, sense: &PadSense) -> PadControl {
+        let steps = |n: u32| (n as f32 * STEP_102 / dt).round() as u32;
+        let gap = steps(SHIFT_GAP);
         let speed = sense.pose.speed();
         let f = sense.pose.forward();
         let yaw = f[1].atan2(f[0]);
@@ -308,16 +314,16 @@ impl Pad {
                     }
                     let peaked = sense.engine > LAUNCH * limit
                         || (self.launch_peak > 0.0
-                            && step >= self.launch_peak_at + Self::steps(per, (PEAK_TIME / STEP_102) as u32));
+                            && step >= self.launch_peak_at + steps((PEAK_TIME / STEP_102) as u32));
                     if (sense.gear < FIRST && peaked)
                         || (sense.gear >= FIRST && sense.gear < TOP_GEAR && sense.engine > up)
                     {
-                        flags = self.shift(step, per, SHIFT_GAP, 0x01);
+                        flags = self.shift(step, gap, 0x01);
                     } else if sense.gear > FIRST && sense.engine < SHIFT_DOWN {
-                        flags = self.shift(step, per, SHIFT_GAP, 0x02);
+                        flags = self.shift(step, gap, 0x02);
                     }
                 }
-                let shifted = flags != 0 || step < self.shifted + Self::steps(per, SHIFT_GAP);
+                let shifted = flags != 0 || step < self.shifted + gap;
                 let held = error.abs() < HOLD && sense.gear >= FIRST && !shifted;
                 self.calm = if held { self.calm + dt } else { 0.0 };
                 match self.phase {
@@ -348,7 +354,7 @@ impl Pad {
                 let ramp = (t / PEDAL_RAMP).min(1.0);
                 match kind {
                     Kind::RampSteer => {}
-                    Kind::StepSteer => (throttle, brake) = (self.held, 0.0),
+                    Kind::StepSteer | Kind::SineSteer => (throttle, brake) = (self.held, 0.0),
                     Kind::SineDwell | Kind::Catch => (throttle, brake) = (0.0, 0.0),
                     Kind::LiftInTurn => (throttle, brake) = (self.held * (1.0 - ramp), 0.0),
                     Kind::BrakeInTurn => (throttle, brake) = (self.held * (1.0 - ramp), self.man.extra * ramp),
@@ -409,6 +415,8 @@ mod tests {
         let m: Manoeuvre = "catch,80,0.75".parse().unwrap();
         assert_eq!((m.kind, m.amp, m.extra), (Kind::Catch, 0.75, REACTION));
         assert!("brake-in-turn,80,0.2".parse::<Manoeuvre>().is_err());
+        let m: Manoeuvre = "sine-steer,80,0.15,2".parse().unwrap();
+        assert_eq!((m.kind, m.amp, m.extra), (Kind::SineSteer, 0.15, 2.0));
     }
 
     fn sense(speed: f32, gear: i32, engine: f32) -> PadSense {
@@ -417,6 +425,18 @@ mod tests {
             pose: CarPose { position: [0.0, 0.0, 0.0], orientation: [0.0, 0.0, 1.0, 0.0], velocity: [0.0, speed, 0.0] },
             gear,
             engine,
+        }
+    }
+
+    #[test]
+    fn pad_seconds_follow_the_actual_step_at_720_hz_and_fractional_subdivisions() {
+        for hz in [720, 400] {
+            let mut pad = Pad::new("step-steer,20,0.2".parse().unwrap());
+            pad.phase = Phase::Run(0.);
+            for step in 0..hz {
+                pad.control_dt(step, 1. / hz as f32, 700., &sense(20. / 3.6, 2, 400.));
+            }
+            assert!((pad.since().unwrap() - 1.).abs() < 1e-5);
         }
     }
 

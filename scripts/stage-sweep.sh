@@ -15,7 +15,7 @@
 # logs without the autopilot's progress lines to DIR/logs/.
 set -euo pipefail
 # One heavy run at a time, in its own memory-capped scope (scripts/heavy.sh).
-[ -n "${RBR_HEAVY:-}" ] || exec "$(dirname "$0")/heavy.sh" "$0" "$@"
+[ -n "${RBR_HEAVY:-}" ] || RBR_HEAVY_TIMEOUT=${RBR_HEAVY_TIMEOUT:-0} exec "$(dirname "$0")/heavy.sh" "$0" "$@"
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 # shellcheck source=dev-env.sh

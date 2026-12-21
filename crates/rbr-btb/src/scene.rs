@@ -136,9 +136,10 @@ pub struct Material {
     /// ReRBR's `ReRbrBumpUv=1`: the normal map reads the mesh's second UV set ([`Mesh::uvs`] entry 1) whatever
     /// [`Material::first_uv`] says.
     pub bump_uv: bool,
-    /// ReRBR's `ReRbrSheen=<roughness>`: the opaque road's dry sheen, a rough dielectric's sky reflection and sun
-    /// highlight at this roughness. Only with `ReRbrEffect`.
-    pub sheen: Option<f32>,
+    /// ReRBR's `ReRbrSheen=<roughness>[,<strength>]`: the opaque road's dry sheen, a rough dielectric's sky reflection
+    /// and sun highlight at this roughness, `[roughness, strength]`: the strength the share of the way from the diffuse
+    /// to it, [`LEGACY_SHEEN_STRENGTH`] where the key has none. Only with `ReRbrEffect`.
+    pub sheen: Option<[f32; 2]>,
     /// ReRBR's `ReRbrGrass`: what the stage's grass ([`Scene::grass`]) does on this material (converted stages).
     pub grass: Grass,
     /// ReRBR's `ReRbrLayer*` keys: the material is a multilayer sum the renderer works out per pixel. Only with
@@ -517,6 +518,19 @@ impl Textures {
     }
 }
 
+/// The strength of a `ReRbrSheen` that gives none: what the Assetto Corsa import wrote before the key carried it, its
+/// sheen calibrated against AC's own renders on its dark road textures (`notes/assetto.md`, 2026-11-19).
+pub const LEGACY_SHEEN_STRENGTH: f32 = 0.1;
+
+/// `ReRbrSheen`'s `[roughness, strength]` ([`Material::sheen`]): a roughness over 0, a strength 0 to 1.
+fn sheen(value: &str) -> Option<[f32; 2]> {
+    let (roughness, strength) = match track::decimal_floats(value)[..] {
+        [r] => (r as f32, LEGACY_SHEEN_STRENGTH),
+        [r, s] => (r as f32, s as f32),
+        _ => return None,
+    };
+    (roughness.is_finite() && roughness > 0.0 && (0.0..=1.0).contains(&strength)).then_some([roughness, strength])
+}
 fn material(m: &track::Material, textures: &Textures) -> Material {
     let find = |key: &str| m.texture(key).and_then(|path| textures.find(path));
     let color = |i: usize| m.specular_color.get(i).copied().unwrap_or(0.0) as f32;
@@ -548,10 +562,7 @@ fn material(m: &track::Material, textures: &Textures) -> Material {
         bump_scale,
         light,
         bump_uv: own.is_some() && m.entry("ReRbrBumpUv").and_then(track::decimal_float) == Some(1.0),
-        sheen: own
-            .and_then(|_| m.entry("ReRbrSheen").and_then(track::decimal_float))
-            .map(|r| r as f32)
-            .filter(|r| r.is_finite() && *r > 0.0),
+        sheen: own.and_then(|_| m.entry("ReRbrSheen")).and_then(sheen),
         grass: match m.entry("ReRbrGrass") {
             Some("1") => Grass::Grows(m.entry("ReRbrGrassProfile").and_then(|p| p.trim().parse().ok()).unwrap_or(0)),
             Some("hide") => Grass::Hides,
@@ -813,9 +824,15 @@ mod tests {
             (m.sheen, m.bump_uv)
         };
         assert_eq!(read(true, &[]), (None, false));
-        assert_eq!(read(true, &[("ReRbrSheen", "0.75"), ("ReRbrBumpUv", "1")]), (Some(0.75), true));
+        assert_eq!(
+            read(true, &[("ReRbrSheen", "0.75"), ("ReRbrBumpUv", "1")]),
+            (Some([0.75, LEGACY_SHEEN_STRENGTH]), true)
+        );
+        assert_eq!(read(true, &[("ReRbrSheen", "0.6,1.0")]).0, Some([0.6, 1.0]));
         assert_eq!(read(false, &[("ReRbrSheen", "0.75"), ("ReRbrBumpUv", "1")]), (None, false));
         assert_eq!(read(true, &[("ReRbrSheen", "0.0")]).0, None);
+        assert_eq!(read(true, &[("ReRbrSheen", "0.75,1.5")]).0, None);
+        assert_eq!(read(true, &[("ReRbrSheen", "0.75,0.1,2")]).0, None);
     }
 
     #[test]

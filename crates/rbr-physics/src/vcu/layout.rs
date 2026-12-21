@@ -9,7 +9,8 @@
 use super::store::DriveBlocks;
 use crate::engine_driveline::layout::{CarDrive, DriveRef};
 use crate::mem::Mem;
-use crate::store::defs::{self, Defs};
+use crate::store::defs::Defs;
+use crate::store::records::Words;
 use crate::store::Real;
 
 /// Knots in a pedal map and in a speed map (the VCU always passes 11).
@@ -396,7 +397,7 @@ const DEF_DEFAULTS: [(u32, f32); 4] = [(0x14C, 0.7), (0x15C, 0.2), (0x16C, 4.0),
 
 /// `CVehicleControlUnit::CDef::CDef` (0x5377a0) on the definition at `this`: the base, the vtable, every real, then
 /// the four defaults.
-pub fn construct_def(mem: &mut Mem, this: u32) {
+pub fn construct_def<W: Words + ?Sized>(mem: &mut W, this: u32) {
     crate::ntweak::construct_base(mem, this, DEF_NAME);
     mem.set_u32(this, DEF_VTABLE);
     for at in (0xC..DEF_SIZE).step_by(0x10) {
@@ -464,7 +465,7 @@ const SETUP_SIZE: u32 = 0xB6C;
 /// `CVehicleControlUnit::CSetup::CSetup` (0x47b720) on the setup at `this`: an unnamed tweak, its vtable, unsigneds at
 /// +0xc..+0x3c (`AutoGears`, `GearGuard`, `NeutralLock`, `ClutchHelp`), then reals from +0x4c on (the two thresholds
 /// and the maps).
-pub fn construct_setup(mem: &mut Mem, this: u32) {
+pub fn construct_setup<W: Words + ?Sized>(mem: &mut W, this: u32) {
     crate::ntweak::construct_base(mem, this, 0);
     mem.set_u32(this, SETUP_VTABLE);
     for at in (0xC..0x4C).step_by(0x10) {
@@ -481,7 +482,7 @@ const OPTIONS_VTABLE: u32 = 0x0072_E7C4;
 /// `CVehicleControlUnit::CSetupOptions::CSetupOptions` (0x47d710) on the options at `this`: an unnamed tweak, its
 /// vtable, and four ranges (`E13RealTriple`s: the diff map's lock and speed, the handbrake release and the left-foot
 /// threshold) from +0xc, every real 0x10 apart.
-pub fn construct_options(mem: &mut Mem, this: u32) {
+pub fn construct_options<W: Words + ?Sized>(mem: &mut W, this: u32) {
     crate::ntweak::construct_base(mem, this, 0);
     mem.set_u32(this, OPTIONS_VTABLE);
     for at in (0xC..0xCC).step_by(0x10) {
@@ -763,12 +764,14 @@ fn setup_flags(mem: &Mem, setup: u32) -> SetupFlags {
     }
 }
 
-/// Where a unit's typed state lives in the image: its scratch, and the definition and state the scratch points at.
+/// Where a unit's typed state lives in the image: its scratch, and the definition and state the scratch points at;
+/// and the state's owner (`+0x68`, the car: `CScratchSim`'s constructor writes it once, the gear logic reads it).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct VcuImage {
     pub scratch: u32,
     pub def: u32,
     pub state: u32,
+    pub owner: u32,
 }
 
 /// The words a unit's typed state owns: the scratch's pedals to its fixed clutch and its launch and slip fields, the
@@ -787,7 +790,9 @@ const OWNED_STATE: [(std::ops::Range<u32>, &str); 4] = [
 impl VcuImage {
     /// The unit whose scratch is at `scratch`, its objects as its pointers give them.
     pub fn of(mem: &Mem, scratch: u32) -> Self {
-        VcuImage { scratch, def: ScratchObj::def.load(mem, scratch), state: ScratchObj::state.load(mem, scratch) }
+        let state = ScratchObj::state.load(mem, scratch);
+        let owner = if state == 0 { 0 } else { StateObj::owner.load(mem, state) };
+        VcuImage { scratch, def: ScratchObj::def.load(mem, scratch), state, owner }
     }
 
     /// The unit's typed state, read from the image.
@@ -850,23 +855,11 @@ impl VcuInputs {
 }
 
 impl CarVcu {
-    /// The constructor's state after `CopyDef` and `UpdateMrr`'s neutral packet. Reads only the loaded setup and
-    /// object pointers, not the scratch or state's changing fields. NGP's init leaves this state unchanged.
+    /// The constructor's state after `CopyDef`. Reads only the loaded setup and object pointers, not the scratch or
+    /// state's changing fields. `UpdateMrr`'s neutral packet runs on it next; NGP's init leaves it unchanged.
     pub fn new_at_boot(inputs: &VcuInputs) -> Self {
-        let scratch = Scratch { pedals: Pedals { handbrake: 1.0, ..Default::default() }, ..Default::default() }
-            .with_setup(inputs.flags);
+        let scratch = Scratch::default().with_setup(inputs.flags);
         CarVcu { image: inputs.image, unit: std::cell::Cell::new(Unit { scratch, state: State::default() }) }
-    }
-
-    /// The VCU of the car at `car`, lifted from the image.
-    pub fn lift(mem: &Mem, car: u32) -> Self {
-        Self::of(mem, crate::car_body::layout::scratch_at(car))
-    }
-
-    /// The unit whose scratch is at `scratch`, lifted from the image.
-    pub fn of(mem: &Mem, scratch: u32) -> Self {
-        let image = VcuImage::of(mem, scratch);
-        CarVcu { image, unit: std::cell::Cell::new(image.lift(mem)) }
     }
 
     /// Whether this is the unit whose scratch is at `scratch`.
@@ -943,7 +936,7 @@ impl<'a> VcuView<'a> {
     fn def(&self) -> Def {
         let at = self.image.def;
         match self.defs.and_then(|d| d.vcu(at)) {
-            Some(held) => defs::checked(held.clone(), || def(self.mem, at)),
+            Some(held) => held.clone(),
             None => def(self.mem, at),
         }
     }
@@ -974,7 +967,7 @@ impl<'a> VcuView<'a> {
     }
 
     fn car(&self) -> u32 {
-        StateObj::owner.load(self.mem, self.image.state)
+        self.image.owner
     }
 
     fn drive(&self, drive: u32) -> DriveRef<'_> {
@@ -1043,7 +1036,8 @@ mod tests {
     fn lift_reads_the_owned_words() {
         let a = image(0);
         let image_a = VcuImage::of(&a, SCRATCH);
-        assert_eq!(image_a, VcuImage { scratch: SCRATCH, def: 0x3000, state: STATE });
+        let owner = StateObj::owner.load(&a, STATE);
+        assert_eq!(image_a, VcuImage { scratch: SCRATCH, def: 0x3000, state: STATE, owner });
         assert_eq!(image_a.owned().map(|(r, _)| r.end - r.start).sum::<u32>(), 16 * 4);
         let unit = image_a.lift(&a);
         let word = |obj: u32, at: u32| a.u32(obj + at);

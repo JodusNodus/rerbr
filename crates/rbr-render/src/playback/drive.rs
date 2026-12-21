@@ -99,7 +99,7 @@ impl Drive {
         Ok(Drive { samples, ends, periods, clock })
     }
 
-    /// This drive with each wheel's tyre `HubOffset` set, which places the tyre ([`WheelPose::centre`]).
+    /// This drive with each wheel's tyre `HubOffset` set, which moves its tyre centre ([`WheelPose::centre`]).
     pub fn with_hub_offsets(mut self, offsets: [f32; WHEELS]) -> Drive {
         for wheel in self.samples.iter_mut().flat_map(|s| s.wheels.iter_mut().zip(offsets)) {
             wheel.0.hub_offset = wheel.1;
@@ -127,6 +127,12 @@ impl Drive {
     /// The mean tyre centre of wheel `k` over the drive: its rest place in the car frame.
     pub(super) fn mean_centre(&self, k: usize) -> Vec3 {
         let sum: Vec3 = self.samples.iter().map(|s| Vec3::from(s.wheels[k].centre())).sum();
+        sum / self.samples.len() as f32
+    }
+
+    /// The mean anchor of wheel `k` over the drive, in the car frame.
+    pub(super) fn mean_anchor(&self, k: usize) -> Vec3 {
+        let sum: Vec3 = self.samples.iter().map(|s| Vec3::from(s.wheels[k].anchor)).sum();
         sum / self.samples.len() as f32
     }
 }

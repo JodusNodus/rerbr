@@ -3,7 +3,6 @@
 //! through it, the solid's words (pose, velocities, accumulators) through `SolidWords`, every other word on the image.
 
 use super::car_parts::{wheel_list_at, TimeKeeperDiff};
-use super::construct::{DEF_DANGEROUS_ACCELERATION, DEF_DRAG_COEFFICIENT, DEF_FRONTAL_AREA};
 use super::typed::{cell_dirty_slot, cell_value_slot, slot, CarFields, STEP_MARK_STEERING};
 use crate::car_body::helpers::{self, SurfaceBlend};
 use crate::car_body::links::{Link, LinkRef, Links, List, ListRef};
@@ -69,7 +68,6 @@ pub const VELOCITY: u32 = 0x1c0;
 pub const STEER_TARGET_RATE: u32 = 0xb1c;
 pub const SPEED: u32 = 0x15fc;
 pub const SPEED_PRE: u32 = 0x1600;
-pub const DIR_BACK: u32 = 0x1610;
 pub const OVERLOAD_FLAG: u32 = 0x1668;
 pub const WALL_PENETRATION: u32 = 0x166c;
 pub const OVERRIDE_TIMER: u32 = 0x1670;
@@ -84,10 +82,11 @@ pub fn solid_scratch_at(car: u32) -> u32 {
 }
 
 /// The global `E60Flow::M5666b0` answers with when the flow's host object is not uniform.
-const DAMAGE_SELECT: u32 = 0x0166_084C;
+pub const DAMAGE_SELECT: u32 = 0x0166_084C;
 
-/// The global whose +0x8e84 word is the flow's mode when the host object is not tagged 0x7b (`E13`'s pointer).
-const HOST_GLOBAL: u32 = 0x007D_6128;
+/// The season daemon's pointer (`g_79host28`), whose +0x8e84 word, the season's skill, is the flow's mode when the
+/// host object is not tagged 0x7b.
+pub const SEASON_DAEMON: u32 = 0x007D_6128;
 
 /// Where `roll_bar_cell(i, j)` lives.
 pub fn roll_bar_cell_at(car: u32, i: u32, j: u32) -> u32 {
@@ -114,10 +113,10 @@ pub fn steer_torque_sum_at(car: u32) -> u32 {
     car + 0xad0
 }
 
-/// `CCarLightSystem::Attach(flags)` (0x4f1e00) on the light system at `lights`: the flag block (`+0x14`) and its words
-/// +0, +0xc, +0x14, +8, +4, +0x18 and +0x10 set to 1, in the asm's order.
-pub fn attach_lights<S: CarStore>(mem: &mut S, lights: u32, flags: u32) {
-    mem.set_u32(lights + 0x14, flags);
+/// `CCarLightSystem::Attach(flags)` (0x4f1e00)'s words in the flag block at `flags`: +0, +0xc, +0x14, +8, +4, +0x18 and
+/// +0x10 set to 1, in the asm's order. The block's pointer (the system's `+0x14`, stored first) is the caller's
+/// (`LightPointers::flags`).
+pub fn attach_lights<S: CarStore>(mem: &mut S, flags: u32) {
     for off in [0, 0xc, 0x14, 0x8, 0x4, 0x18, 0x10] {
         mem.set_u32(flags + off, 1);
     }
@@ -185,10 +184,6 @@ pub fn cell_at(car: u32, cell: Cell) -> u32 {
 
 /// The store: the bodies are the layout's reads and writes, the car's typed fields through `CarFields`.
 impl<S: CarFields> CarStore for S {
-    fn keeper_word(&self, off: u32) -> Option<u32> {
-        CarFields::keeper_word(self, off)
-    }
-
     fn physics_keeper(&self) -> u32 {
         CarFields::physics_keeper(self)
     }
@@ -276,6 +271,11 @@ impl<S: CarFields> CarStore for S {
         self.set_field(car, slot::assistance_block, [0; 4]);
     }
 
+    fn clear_respawn_vectors(&mut self, car: u32) {
+        self.set_field(car, slot::respawn_cleared_0, Vec4::default());
+        self.set_field(car, slot::respawn_cleared_1, Vec4::default());
+    }
+
     /// `CCar::Get30` (0x4e67f0): the word at `this + 0x30`, the entity's sort key.
     fn sort_key(&self, car: u32) -> u32 {
         self.field(car, slot::sort_key)
@@ -293,13 +293,13 @@ impl<S: CarFields> CarStore for S {
         if self.u8(host) == 0x7B && self.u8(host + 1) == 0 {
             self.u32(host + 0x17854)
         } else {
-            self.u32(DAMAGE_SELECT)
+            crate::exe_view::damage_select(self)
         }
     }
 
     /// `E60Flow::M566640` (0x566640, thiscall, `flow` in ecx): 1 when the flow holds, else 0. The state word is the host's
     /// +0x17850 when the host's first word is 0x7b (the `short` compare), else the flow's own first word. The flow holds
-    /// unless that word is 3 and the mode word (the host's +0x17858, else the global's +0x8e84) is 2 or more.
+    /// unless that word is 3 and the mode word (the host's +0x17858, else the season's skill) is 2 or more.
     fn flow_holds(&self, flow: u32) -> u32 {
         let host = self.u32(flow + 0xC98);
         let tagged = self.u8(host) == 0x7B && self.u8(host + 1) == 0;
@@ -307,7 +307,7 @@ impl<S: CarFields> CarStore for S {
         if state != 3 {
             return 1;
         }
-        let mode = if tagged { self.u32(host + 0x17858) } else { self.u32(self.u32(HOST_GLOBAL) + 0x8E84) };
+        let mode = if tagged { self.u32(host + 0x17858) } else { crate::exe_view::season_skill(self) };
         u32::from(mode < 2)
     }
 
@@ -338,7 +338,7 @@ impl<S: CarFields> CarStore for S {
 
     /// The setup word at `def + 0x22c`, `MaxSteeringLock` (the value of the key's CReal at `+0x220`).
     fn max_steering_lock(&self, car: u32) -> f32 {
-        self.def_f32(self.def_address(car), 0x22c)
+        self.car_definition(car).max_steering_lock
     }
 
     /// The snapshot flag (+0x9e4, `m_snapshotOn`): `StepEngine` calls `Snap9360` while it is set.
@@ -368,17 +368,17 @@ impl<S: CarFields> CarStore for S {
 
     /// The setup word at `def + 0x23c`, `SteeringRackRatio` (the value of the key's CReal at `+0x230`).
     fn steering_rack_ratio(&self, car: u32) -> f32 {
-        self.def_f32(self.def_address(car), 0x23c)
+        self.car_definition(car).steering_rack_ratio
     }
 
     /// The drag coefficient `Cd` (`def + 0x4490`, `notes/physics.md` "Car body": `DragCoefficient`).
     fn drag_coefficient(&self, car: u32) -> f32 {
-        self.def_f32(self.def_address(car), DEF_DRAG_COEFFICIENT)
+        self.car_definition(car).drag_coefficient
     }
 
     /// The frontal area `A` (`def + 0x4480`, `notes/physics.md` "Car body": `FrontArea`).
     fn frontal_area(&self, car: u32) -> f32 {
-        self.def_f32(self.def_address(car), DEF_FRONTAL_AREA)
+        self.car_definition(car).frontal_area
     }
 
     /// The car's velocity (`CCar::m_velocity`, three lanes at +0x1c0).
@@ -398,14 +398,13 @@ impl<S: CarFields> CarStore for S {
 
     /// The setup gain of damper `i` (`def + 0x4460 + 0x10 i`).
     fn roll_bar_stiffness(&self, car: u32, i: u32) -> f32 {
-        self.def_f32(self.def_address(car), 0x4460 + 0x10 * i)
+        self.car_definition(car).roll_bar_stiffness[i as usize]
     }
 
     /// The three inertia-like words of the def (`def + 0x130 + 4 i`, `CCar::Vf64x`'s divisors; their meaning is open).
     fn local_inverse_inertia(&self, car: u32) -> Vec3 {
-        let def = self.def_address(car);
-        let [x, y, z] = [0, 4, 8].map(|k| self.def_f32(def, 0x130 + k));
-        Vec3 { x, y, z }
+        let lanes = self.solid_definition(self.def_address(car)).local_inverse_inertia;
+        Vec3 { x: lanes.x, y: lanes.y, z: lanes.z }
     }
 
     /// The vector at +0x15d0 (`CCar::Vf64x` blends it; its meaning is open). All four lanes are modelled: the blend runs
@@ -426,12 +425,12 @@ impl<S: CarFields> CarStore for S {
 
     /// The world manager's flag word (the physics definition's `+0x160cc`).
     fn manager_flags(&self) -> u32 {
-        self.def_u32(self.u32(self.u32(WORLD) + 0x24), 0x160cc)
+        self.def_step_flags()
     }
 
     /// The keeper's word at +0x160e0 (`CCar::Vf64x` tests bit 0x10 of it).
     fn settings_flags(&self) -> u32 {
-        self.keeper_word(0x160e0).unwrap_or_else(|| self.u32(CarFields::physics_keeper(self) + 0x160e0))
+        self.keeper_debug_flags().unwrap_or_else(|| self.u32(CarFields::physics_keeper(self) + 0x160e0))
     }
 
     /// The mounted body in slot `i` of the car's four (+0x490 + 4 i), or 0: the held slots while held, else the
@@ -452,18 +451,16 @@ impl<S: CarFields> CarStore for S {
 
     /// The inverse mass (`def + 0x16c`, `notes/physics.md` "Car body"): `Sim7AD0` divides by it.
     fn inverse_mass(&self, car: u32) -> f32 {
-        self.def_f32(self.def_address(car), 0x16c)
+        self.solid_definition(self.def_address(car)).inverse_mass
     }
 
     /// The gravity (`Sim7AD0`'s gust): the world keeper's vector at `+0x160a0 + 0x10`, from the
     /// held def blocks where the lift captured the keeper, else the image's.
     fn gravity(&self) -> Vec3 {
-        if let Some(x) = self.keeper_word(0x160b0) {
-            let word = |off| self.keeper_word(off).unwrap_or_else(|| panic!("keeper word at {off:#x} not captured"));
-            return Vec3 { x: f32::from_bits(x), y: f32::from_bits(word(0x160b4)), z: f32::from_bits(word(0x160b8)) };
+        if let Some(gravity) = self.keeper_gravity() {
+            return gravity;
         }
-        let world = self.u32(WORLD);
-        let keeper = self.u32(world + 0x24);
+        let keeper = crate::exe_view::keeper(self);
         Vec3::load(self, keeper + 0x160b0)
     }
 
@@ -472,7 +469,7 @@ impl<S: CarFields> CarStore for S {
     fn drag_pre_step_gate(&self) -> bool {
         let world = self.world_addr();
         let keeper_word =
-            self.keeper_word(0x160f4).unwrap_or_else(|| self.u32(CarFields::physics_keeper(self) + 0x160f4));
+            self.keeper_log_flags().unwrap_or_else(|| self.u32(CarFields::physics_keeper(self) + 0x160f4));
         (keeper_word | self.core_field(world, core_slot::drag_flags)) & 0x4000 != 0
     }
 
@@ -628,6 +625,11 @@ impl<S: CarFields> CarStore for S {
         self.field(car, slot::damage_handler)
     }
 
+    /// The vtable word at `at` (an entity object's `+0x0`): the held entity's where the table holds it.
+    fn vtable_word(&self, at: u32) -> u32 {
+        CarFields::vtable_word(self, at)
+    }
+
     /// Sets the 50g flag (+0x1668, `m_flag50g`) to 1.
     fn set_overload_flag(&mut self, car: u32) {
         self.set_field(car, slot::overload_flag, 1);
@@ -649,10 +651,10 @@ impl<S: CarFields> CarStore for S {
         self.set_field(car, slot::forward_speed, v);
     }
 
-    /// The direction opposite the velocity, four lanes (+0x1610, `m_dirBack`), on the image: the hinged bodies copy it
-    /// by its address (`SimCFF0`'s `E01Vec4::CopyFrom` of the state's +0xc10).
+    /// The direction opposite the velocity, four lanes (+0x1610, `m_dirBack`): the hinged bodies copy it by its
+    /// address (`SimCFF0`'s `E01Vec4::CopyFrom` of the state's +0xc10), read through the car's typed words.
     fn set_dir_back(&mut self, car: u32, v: Vec4) {
-        v.store(self, car + DIR_BACK);
+        self.set_field(car, slot::dir_back, v);
     }
 
     /// The velocity with its fourth lane (+0x1c0, four lanes; `velocity` is the first three).
@@ -667,7 +669,7 @@ impl<S: CarFields> CarStore for S {
 
     /// The dangerous acceleration (`CDef::m_dangerousAcceleration`, def +0x44b0).
     fn dangerous_acceleration(&self, car: u32) -> f32 {
-        self.def_f32(self.def_address(car), DEF_DANGEROUS_ACCELERATION)
+        self.car_definition(car).dangerous_acceleration
     }
 
     /// Whether the force-feedback output is muted: the car's word at +0x1ec (the gate `CSolid::E43Vf8C`, 0x5293e0, returns on).
@@ -678,12 +680,12 @@ impl<S: CarFields> CarStore for S {
     /// The setup word at `def + 0x44a0`, `MaxFFTorque` (the value of the key's CReal at `+0x4494`), which `FfbNorm`
     /// divides by.
     fn max_ff_torque(&self, car: u32) -> f32 {
-        self.def_f32(self.def_address(car), 0x44A0)
+        self.car_definition(car).max_ff_torque
     }
 
     /// The setup word at `def + 0x24c` (a working name): the gain of the drive's torque term in `Vf6cx`'s position.
     fn eff_wheel_radius(&self, car: u32) -> f32 {
-        self.def_f32(self.def_address(car), 0x24C)
+        self.car_definition(car).eff_wheel_radius
     }
 
     /// The word at +0x15f4 (the position's running value, `Vf6cx` and the payload's `* 0.001`).
@@ -747,16 +749,18 @@ impl<S: CarFields> CarStore for S {
     /// The body gate of the point scatters (`CCarBody::Vf9Cx` and `VfA0x`): bit 0x1000 of the keeper's word at +0x160f4 or
     /// of the world's word at +0x38. The keeper is the world's pointer at +0x24, as in `drag_pre_step_gate`.
     fn body_pre_step_gate(&self) -> bool {
-        let world = self.u32(WORLD);
-        let keeper = self.u32(world + 0x24);
-        (self.u32(keeper + 0x160f4) | self.u32(world + 0x38)) & 0x1000 != 0
+        let world = self.world_addr();
+        let keeper_word =
+            self.keeper_log_flags().unwrap_or_else(|| self.u32(CarFields::physics_keeper(self) + 0x160f4));
+        (keeper_word | self.core_field(world, core_slot::drag_flags)) & 0x1000 != 0
     }
 
     /// The base the scatters add or subtract: the lanes at +0x130 of the object at `body + 0x34`. None when that object's
     /// word at +0x120 is null: the original faults then.
     fn body_base(&self, body: u32) -> Option<Vec3> {
-        let owner = self.u32(body + 0x34);
-        (self.u32(owner + 0x120) != 0).then(|| Vec3::load(self, owner + 0x130))
+        let solid = self.solid_definition(self.u32(body + 0x34));
+        let lanes = solid.local_inverse_inertia;
+        (solid.inertia_gate != 0).then_some(Vec3 { x: lanes.x, y: lanes.y, z: lanes.z })
     }
 
     /// The `n` points at `out` (sixteen bytes each, lanes 0 to 3).

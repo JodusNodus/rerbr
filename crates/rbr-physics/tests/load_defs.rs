@@ -403,9 +403,12 @@ fn build(data: &Data, race: &Race, objects: &[Object], fill: u8, instance: Optio
         load::options_file(&mut mem, &mut host, options, &root).unwrap();
     }
     let setups = load::setups(complete);
-    load::select_tyre_type(&mut mem, &setups, load::tyre_type(options, race.tyre_type));
-    load::select_drive_options(&mut mem, setups.drive, load::drive_options(options));
-    load::select_top_mounts(&mut mem, &setups, options);
+    let complete_setup = load::CompleteSetup::lift(&mem, complete);
+    let setup_options = load::SetupOptions::lift(&mem, options);
+    let gear_selection = load::select_gear_rows(&complete_setup, &setup_options);
+    load::store_gear_selection(&mut mem, complete, options, &gear_selection);
+    load::store_tyre_type(&mut mem, &setups, options, race.tyre_type);
+    load::store_top_mounts(&mut mem, &setups, options, &complete_setup);
     load::set_driver_aids(&mut mem, &setups, &race.aids);
 
     if let Some(fill) = instance {

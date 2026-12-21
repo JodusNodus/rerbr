@@ -8,6 +8,14 @@ fn root() -> Option<PathBuf> {
     std::env::var_os("RBR_RSF").map(PathBuf::from)
 }
 
+/// Whether `folder` holds a stage's files (`Tracks<id>.ini` or a `track-*` file), not only its settings.
+fn has_track_files(folder: &std::path::Path) -> bool {
+    std::fs::read_dir(folder).into_iter().flatten().flatten().any(|e| {
+        let name = e.file_name().to_string_lossy().to_ascii_lowercase();
+        name.starts_with("track-") || (name.starts_with("tracks") && !name.starts_with("tracksettings"))
+    })
+}
+
 #[test]
 fn every_rsf_stage_folder_reads_and_loadable_ones_parse() {
     let Some(root) = root() else {
@@ -17,7 +25,12 @@ fn every_rsf_stage_folder_reads_and_loadable_ones_parse() {
     let stages = rsf::scan(&root);
     assert!(!stages.is_empty(), "{}: no stage folders", root.display());
     for stage in &stages {
-        let stage = stage.as_ref().unwrap_or_else(|(f, e)| panic!("{}: {e}", f.display()));
+        let stage = match stage {
+            Ok(stage) => stage,
+            // RSF keeps the settings of a stage it has not downloaded: a folder with no track files at all.
+            Err((folder, _)) if !has_track_files(folder) => continue,
+            Err((folder, e)) => panic!("{}: {e}", folder.display()),
+        };
         eprintln!(
             "{} {:?} variants {:?} surface {:?} weathers {} problem {:?}",
             stage.id,

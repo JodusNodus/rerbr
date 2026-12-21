@@ -99,6 +99,8 @@ fn every_shader_builds_for_vulkan() {
     let none = || vec![Vec::new()];
     let mut failures = Vec::new();
     failures.extend(check("stage", crate::renderer::SHADER, &flags(&["ALPHA_TEST", "CABIN", "MIRRORS", "GRASS"])));
+    let cabin_low = [("CABIN", 1.0), ("CABIN_LOW", 1.0)];
+    failures.extend(check("stage cabin low", crate::renderer::SHADER, &[cabin_low.to_vec()]));
     let taps = [("SSR_RAYS", 1.0), ("SSR_ITERATIONS", 32.0)];
     failures.extend(check("stage quality", crate::renderer::SHADER, &[taps.to_vec()]));
     failures.extend(check("depth pyramid", crate::renderer::PYRAMID_SHADER, &none()));
@@ -115,6 +117,7 @@ fn every_shader_builds_for_vulkan() {
     failures.extend(check("glass sim", crate::glass::sim::SHADER, &none()));
     failures.extend(check("volumetrics", crate::volumetrics::SHADER, &none()));
     failures.extend(check("sun", crate::sun::SHADER, &none()));
+    failures.extend(check("skinning", crate::renderer::SKINNING_SHADER, &none()));
     failures.extend(check("sky occlusion", crate::sky_occlusion::SHADER, &none()));
     failures.extend(check("bounce", crate::bounce::SHADER, &none()));
     failures.extend(check("bounce surfaces", crate::bounce::SURFACE_SHADER, &none()));

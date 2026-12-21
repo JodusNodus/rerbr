@@ -104,13 +104,18 @@ pub struct Precipitation {
 }
 
 impl Precipitation {
-    /// How hard the rain reads on the glass and in the air (ours): light rain falls as drizzle, sparser and
-    /// fainter than linear (the square of the amount), heavy rain as it is. Snow is unchanged.
+    /// Light rain puts a quarter as much water in the air and on the glass as the
+    /// usual squared rate. The wiper switch still reads the raw intensity.
     pub fn shower(self) -> f32 {
         if self.snow {
             self.intensity
         } else {
-            self.intensity * self.intensity
+            let rate = self.intensity * self.intensity;
+            if self.intensity <= crate::atmosphere::Rain::Light.intensity() {
+                rate * 0.25
+            } else {
+                rate
+            }
         }
     }
 
@@ -333,13 +338,22 @@ impl Particles {
         for i in first..=index {
             // The camera moved once over the frames since the last draw: spread its motion over them.
             let eye_now = self.eye.lerp(eye, (i + 1 - first) as f32 / frames);
-            let live = self.live.pop_front().filter(|_| self.live_tyres);
+            let live = self.live.pop_front();
+            // The physical car sends no tyre payloads (the poses make them) but its rims on the ground: take them from
+            // a live step the payloads' rule drops.
+            let rims = match &live {
+                Some((_, events)) if !self.live_tyres => {
+                    events.iter().filter(|e| matches!(e, Event::Rim(_))).copied().collect()
+                }
+                _ => Vec::new(),
+            };
+            let live = live.filter(|_| self.live_tyres);
             let step = live.or_else(|| self.recorded.get(&samples[i].step).cloned());
             let previous = i.checked_sub(1).map(|p| &samples[p]);
             self.throw_smoke(i);
             let dt = STEP * playback.periods(i) as f32;
             let model = playback.model_to_physics(&samples[i]);
-            let spray = self.frame(&samples[i], previous, step, model, eye_now, dt);
+            let spray = self.frame(&samples[i], previous, step, rims, model, eye_now, dt);
             self.spray.record(i, samples[i].step, spray);
         }
         self.eye = eye;
@@ -363,11 +377,13 @@ impl Particles {
     /// One frame of `dt` seconds: the tyres, the car's events, the exhaust, then the motion. `step` is the
     /// game's own payloads and events (live, or recorded), else they come from the poses. Gives the payloads' summed
     /// mass and what they throw at the windscreen ([`dirt::frame_spray`], with the splats over the bonnet). A frame of several periods has each wheel's last payload (the standalone's), which emits for all of them.
+    #[allow(clippy::too_many_arguments)]
     fn frame(
         &mut self,
         sample: &Sample,
         previous: Option<&Sample>,
         step: Option<Step>,
+        rims: Vec<Event>,
         model: Mat4,
         eye: Vec3,
         dt: f32,
@@ -390,7 +406,10 @@ impl Particles {
         }
         self.brush = crate::verge::brush(&payloads);
         let exhausts = events.iter().filter(|e| matches!(e, Event::Exhaust { .. })).count();
-        for event in events {
+        for event in events.into_iter().chain(rims) {
+            if let Event::Rim(grind) = &event {
+                self.car.rim(&mut self.sim, grind, dt);
+            }
             self.event(event, &pose);
         }
         self.car.step(&mut self.sim, &pose, dt);
@@ -452,7 +471,8 @@ impl Particles {
             Event::EngineFire(level) => self.car.engine_fire(level),
             Event::EngineNoise { misfire, steam } => self.car.engine_noise(&mut self.sim, misfire, steam, pose),
             Event::Exhaust { flow, broken } => self.car.exhaust(&mut self.sim, flow, broken, pose),
-            Event::Lights { .. } => {}
+            // The rim's sparks need the frame's time ([`Particles::frame`]).
+            Event::Lights { .. } | Event::Rim(_) => {}
         }
     }
 
@@ -662,6 +682,13 @@ fn car_point(data: &Data, car: &str, name: &str) -> Option<Vec3> {
 mod tests {
     use super::*;
     use crate::stage::Weather;
+
+    #[test]
+    fn drizzle_is_sparse_without_changing_snow_or_heavier_rain() {
+        let shower = |intensity| Precipitation { snow: false, intensity }.shower();
+        assert_eq!([0.0, 0.5, 0.75, 1.0].map(shower), [0.0, 0.0625, 0.5625, 1.0]);
+        assert_eq!(Precipitation { snow: true, intensity: 0.5 }.shower(), 0.5);
+    }
 
     #[test]
     fn precipitation_by_preset() {

@@ -16,7 +16,7 @@ use std::ops::Range;
 use super::cell_table::CellTable;
 use super::typed::on_image;
 use crate::car_body::links::{self, Link, LinkRef, Links, List, ListRef};
-use crate::entities::layout::{Entities, EntityId};
+use crate::entities::layout::{Entities, EntityId, EntitySeed};
 use crate::mem::Mem;
 
 /// The heads of a link block (`LookupTwin`'s 10x10 sub-cells) and their stride.
@@ -66,19 +66,21 @@ pub struct CellLinks {
 }
 
 impl CellLinks {
-    /// The known boot blocks and each constructed entity's cell link. No cell list is walked to discover bodies.
-    pub fn new_at_boot(mem: &Mem, table: &CellTable, entities: &Entities) -> Self {
+    /// The boot's link blocks (`view`: the blocks they were built in) and each constructed entity's cell link, its
+    /// record as its seed decoded it. No cell list is walked to discover bodies.
+    pub fn new_at_boot(view: &Mem, table: &CellTable, entities: &Entities, seeds: &[EntitySeed]) -> Self {
         let blocks = table.boot_blocks();
         let mut records = Records::default();
         for &block in &blocks {
             for head in (0..HEADS).map(|k| block + RECORD * k) {
-                records.insert(head, [0, 4, 8].map(|off| mem.u32(head + off)));
+                records.insert(head, [0, 4, 8].map(|off| view.u32(head + off)));
             }
         }
         let mut listed = Vec::new();
         let mut items = Items::default();
-        for (link, body) in entities.boot_cell_links() {
-            let record = [0, 4, 8].map(|off| mem.u32(link + off));
+        for (link, record, body) in
+            seeds.iter().filter_map(|e| e.cell_link().map(|(link, record)| (link, record, e.at)))
+        {
             if record[2] != 0 {
                 assert!(records.contains_key(&record[2]), "boot link {link:#x} has no known cell");
                 listed.push(link);
@@ -340,6 +342,21 @@ impl CellLinks {
             mix(&mut h, at);
             for w in words {
                 mix(&mut h, w);
+            }
+        }
+        h
+    }
+
+    /// [`Self::words_hash`] with the captured body words (each link's `+12` as its registration took it) sorted
+    /// by link: the boot digest's links section (`store::digest`). The bound `items` are derived from them.
+    pub fn digest_hash(&self) -> u64 {
+        let mut h = self.words_hash();
+        let mut bodies: Vec<(u32, u32)> = self.bodies.borrow().iter().map(|(&k, &v)| (k, v)).collect();
+        bodies.sort_unstable_by_key(|&(k, _)| k);
+        h = (h ^ bodies.len() as u64).wrapping_mul(0x0000_0100_0000_01b3);
+        for (at, body) in bodies {
+            for w in [at, body] {
+                h = (h ^ u64::from(w)).wrapping_mul(0x0000_0100_0000_01b3);
             }
         }
         h

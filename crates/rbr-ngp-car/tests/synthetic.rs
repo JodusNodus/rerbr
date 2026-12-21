@@ -197,3 +197,127 @@ fn a_tyre_s_vertical_stiffness_maps_where_the_pack_states_it() {
     // A pack without the key leaves the field absent.
     assert_eq!(import("t", &pack("1.0", "0.12")).unwrap().car.tyres[0].vertical_stiffness, None);
 }
+
+#[test]
+fn a_surface_default_setup_resolves_its_own_gearing_and_handbrake() {
+    let mut files = pack("1.0", "0.12");
+    let get = |files: &[PackFile], name: &str| {
+        String::from_utf8(files.iter().find(|f| f.name == name).unwrap().bytes.clone()).unwrap()
+    };
+    let options = get(&files, "r_tarmac.lsp");
+    let setup = get(&files, "setups/d_tarmac.lsp");
+    // Gravel: another third gear and final drive, a smaller handbrake share; tarmac keeps the default's.
+    let gravel =
+        setup.replace("GearId3 4", "GearId3 6").replace("FinalDriveId 5", "FinalDriveId 4 HandbrakePercentage_NGP 0.5");
+    let common = get(&files, "common.lsp")
+        .replace("BrakeRadiusEff_LF_NGP 0.12", "MaxHandbrakePressure 1000000 BrakeRadiusEff_LF_NGP 0.12");
+    files.retain(|f| f.name != "common.lsp");
+    files.push(file("common.lsp", &common));
+    files.push(file("r_gravel.lsp", &options));
+    files.push(file("setups/d_gravel.lsp", &gravel));
+    let done = import("t", &files).unwrap();
+    let at = |s: &str| done.car.resolve(Some(s), Some(&format!("default-{s}"))).unwrap();
+    let (tarmac, g) = (at("tarmac"), at("gravel"));
+    assert_ne!(tarmac.driveline.gear_ratios, g.driveline.gear_ratios);
+    assert_eq!(tarmac.driveline.gear_ratios, done.car.driveline.gear_ratios);
+    assert_eq!(g.driveline.gear_ratios.len(), tarmac.driveline.gear_ratios.len());
+    assert!((tarmac.driveline.final_drive.unwrap() - 25.0 / 24.0 * 50.0 / 12.0).abs() < 1e-12);
+    assert!((g.driveline.final_drive.unwrap() - 30.0 / 20.0 * 50.0 / 12.0).abs() < 1e-12);
+    assert_eq!(g.driveline.reverse_ratio, tarmac.driveline.reverse_ratio);
+    // The views are ignored on export: without the patches the pack comes back the same.
+    let mut bare = done.car.clone();
+    bare.setups.get_mut("default-gravel").unwrap().patch.clear();
+    let bytes = |car: &rbr_car_spec::car::Car| export(car).unwrap().into_iter().map(|f| f.bytes).collect::<Vec<_>>();
+    assert_eq!(bytes(&done.car), bytes(&bare));
+}
+
+#[test]
+fn a_tyre_s_running_pressure_maps_per_wheel_with_the_surface_s_setup_and_range() {
+    let mut files = pack("1.0", "0.12");
+    let get = |files: &[PackFile], name: &str| {
+        String::from_utf8(files.iter().find(|f| f.name == name).unwrap().bytes.clone()).unwrap()
+    };
+    let with_tyres = |text: &str, front: u32, rear: u32| {
+        let head = text.trim_end().strip_suffix("))").unwrap();
+        format!(
+            "{head}\nTyreLF (\":-D\" Pressure {front})\nTyreRF (\":-D\" Pressure {front})\n\
+             TyreLB (\":-D\" Pressure {rear})\nTyreRB (\":-D\" Pressure {rear})))"
+        )
+    };
+    let setup = get(&files, "setups/d_tarmac.lsp");
+    files.retain(|f| f.name != "setups/d_tarmac.lsp" && f.name != "r_tarmac.lsp");
+    let range = |w: &str| {
+        format!("TyreOptions{w} (\"(null)\" PressureMax 350000.0 PressureMin 150000.0 PressureStep 1000.0)\n")
+    };
+    let options = format!(
+        "((\"(null)\" CarOptions (\"(null)\" InverseMass 0.001)\n{}{}{}{}))",
+        range("LF"),
+        range("RF"),
+        range("LB"),
+        range("RB")
+    );
+    files.push(file("r_tarmac.lsp", &options));
+    files.push(file("setups/d_tarmac.lsp", &with_tyres(&setup, 200_000, 230_000)));
+    files.push(file("r_gravel.lsp", &options));
+    files.push(file("setups/d_gravel.lsp", &with_tyres(&setup, 220_000, 240_000)));
+    let done = import("t", &files).unwrap();
+    let pressures = |car: &rbr_car_spec::car::Car| car.corners.each_ref().map(|c| c.tyre_pressure);
+    assert_eq!(pressures(&done.car), [Some(200_000.0), Some(200_000.0), Some(230_000.0), Some(230_000.0)]);
+    let at = |s: &str| done.car.resolve(Some(s), Some(&format!("default-{s}"))).unwrap();
+    assert_eq!(pressures(&at("gravel")), [Some(220_000.0), Some(220_000.0), Some(240_000.0), Some(240_000.0)]);
+    assert_eq!(pressures(&at("tarmac")), pressures(&done.car));
+    let range = &done.car.setup["corners.RR.tyre_pressure"];
+    assert_eq!((range.min, range.max, range.step), (Some(150_000.0), Some(350_000.0), Some(1000.0)));
+    // Back: the keys carry the core's values, and the pack imports to the same car.
+    let mut car = done.car.clone();
+    car.corners[1].tyre_pressure = Some(205_000.0);
+    let back = export(&car).unwrap();
+    assert!(get(&back, "setups/d_tarmac.lsp").contains("Pressure 205000"));
+    assert!(get(&back, "setups/d_gravel.lsp").contains("Pressure 220000"));
+    assert_eq!(import("t", &back).unwrap().car, car);
+    assert_eq!(import("t", &export(&done.car).unwrap()).unwrap().car, done.car);
+    // A pack without the keys leaves the fields absent.
+    assert_eq!(pressures(&import("t", &pack("1.0", "0.12")).unwrap().car), [None; 4]);
+}
+
+#[test]
+fn the_fitted_wheel_follows_the_surface_on_both_sides_of_the_axle() {
+    fn wheels(surface: &str, carcass: f64, depth: f64, width: f64, offset: f64) -> PackFile {
+        let wheels: String = ["LF", "RF", "LB", "RB"].map(|w| format!(
+            r#"("CAR_WHEEL_{w}" Tyre ("Tyre" CarcassRadius_NGP {carcass} TreadDepth_NGP {depth} TreadWidth_NGP {width} HubOffset_NGP {offset}))"#
+        )).join(" ");
+        file(surface, &format!(r#"(( "Wheel" {wheels} ))"#))
+    }
+    let files = [
+        wheels("gravel.lsp", 0.30, 0.015, 0.164, -0.044),
+        wheels("snow.lsp", 0.29, 0.010, 0.11, -0.042),
+        wheels("tarmac.lsp", 0.30, 0.010, 0.20, -0.05),
+    ];
+    let mut car = import("test", &files).unwrap().car;
+    for (surface, radius, width, offset) in
+        [("tarmac", 0.31, 0.20, -0.05), ("gravel", 0.315, 0.164, -0.044), ("snow", 0.30, 0.11, -0.042)]
+    {
+        let spec = car.resolve(None, car.default_setup_for(surface)).unwrap();
+        for axle in &spec.tyres {
+            assert!((axle.radius.unwrap() - radius).abs() < 1e-10);
+            assert_eq!((axle.tread_width, axle.hub_offset), (Some(width), Some(offset)));
+        }
+    }
+    let back = export(&car).unwrap();
+    assert_eq!(import("test", &back).unwrap().car, car);
+    car.variants.get_mut("gravel").unwrap().patch.insert("tyres.front.tread_width".into(), serde_json::json!(0.175));
+    let back = export(&car).unwrap();
+    let gravel = String::from_utf8_lossy(&back[0].bytes);
+    assert_eq!(gravel.matches("TreadWidth_NGP 0.175").count(), 2);
+    assert_eq!(gravel.matches("TreadWidth_NGP 0.164").count(), 2);
+    assert_eq!(back[1..], files[1..]);
+
+    // A right-only departure from the base cannot be expressed as an axle
+    // override. Keep that value verbatim, including after a round trip.
+    let mut asymmetric = files.clone();
+    let text = String::from_utf8_lossy(&asymmetric[0].bytes);
+    asymmetric[0].bytes = text.replacen("TreadWidth_NGP 0.164", "TreadWidth_NGP 0.2", 1).into_bytes();
+    let spec = import("test", &asymmetric).unwrap().car;
+    assert_eq!(spec.resolve(Some("gravel"), None).unwrap().tyres[0].tread_width, Some(0.2));
+    assert_eq!(export(&spec).unwrap(), asymmetric);
+}

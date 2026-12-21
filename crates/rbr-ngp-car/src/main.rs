@@ -90,15 +90,17 @@ fn run() -> Result<(), String> {
                 eprintln!("skipped: {s}");
             }
             let mut car = rbr_ngp_car::read_car(Path::new(&args[1]))?;
-            let report = rbr_ngp_car::fill::fill_ngp(&mut car, &peers)?;
+            // `--keep-core`: the source's own core with the filled pack as plain text, for a core the pack's holes
+            // cannot read.
+            let report = if rest.iter().any(|a| a == "--keep-core") {
+                let (kept, report) = rbr_ngp_car::fill_keeping_core(&car, &peers)?;
+                car = kept;
+                report
+            } else {
+                rbr_ngp_car::fill::fill_ngp(&mut car, &peers)?
+            };
             for note in &report.notes {
                 println!("note: {note}");
-            }
-            if rest.iter().any(|a| a == "--keep-core") {
-                // The source's own core with the filled pack as plain text: for a core the pack's holes cannot read.
-                let frozen = rbr_ngp_car::frozen_namespace(&car)?;
-                car = rbr_ngp_car::read_car(Path::new(&args[1]))?;
-                car.namespaces.insert(rbr_ngp_car::NAMESPACE.to_owned(), frozen);
             }
             car.write(Path::new(&args[2]))?;
             println!("filled from {} ({} packs skipped)", report.reference, skipped.len());

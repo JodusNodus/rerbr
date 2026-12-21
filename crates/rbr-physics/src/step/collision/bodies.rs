@@ -1,7 +1,7 @@
 //! `CBody`'s own slots and links: the grid, the corners (`VfCC`), `Vf40`, the bounds and the filtered notify.
 
 use crate::collision::grid_copy::ContactEnd;
-use crate::collision::layout::body_hosts::{BodyResetHost, ClearGridHost, CornerHost};
+use crate::collision::layout::body_hosts::{BodyResetHost, CornerHost};
 use crate::collision::layout::cell_links::{self, HeldLinks};
 use crate::collision::layout::links::{self, NotifyFilteredHost};
 use crate::collision::layout::state::StateHost;
@@ -10,7 +10,7 @@ use crate::collision::overlap;
 use crate::mem::Mem;
 use crate::physics_core::detect::Xy;
 use crate::physics_core::layout::detect_calls::{self as detect, GridHost};
-use crate::physics_core::layout::detector_hosts::L2Held;
+use crate::physics_core::layout::detector_hosts::{DetectorValue, L2Held};
 
 use super::Callees;
 use crate::step::Host;
@@ -23,6 +23,15 @@ struct StateCallees<'a> {
 }
 
 impl StateHost for StateCallees<'_> {
+    fn state_owner(&mut self, mem: &Mem, state: u32) -> u32 {
+        // The back-pointer at `state + 0x30` is the entity table's held word (the body's base + 0xa0).
+        self.host
+            .typed()
+            .entities
+            .read(state + crate::collision::layout::state::STATE_OWNER)
+            .unwrap_or_else(|| mem.u32(state + crate::collision::layout::state::STATE_OWNER))
+    }
+
     fn owner_transform(&mut self, owner: u32) -> u32 {
         crate::step::entities::dispatch::frame_of(self.host, &self.mem, owner)
     }
@@ -123,12 +132,11 @@ pub(crate) fn register_cell_direct(
     true
 }
 
-/// `E45_M40C0` (`lo`, `hi`, `out`; the corners' x and y as values) entered at `sp` (0: placed by the host) on the cell table a step holds, as values:
-/// the box's four cells (`physics_core::layout::detect_calls::box_cells_of`), each corner's link read from the held
-/// table, without the binding, the lookups or their words (none is read after them: residue audit). The caller writes
-/// the cells to its frame. `None` (nothing done) per call, for another grid and for a
-/// corner whose cell has no link block yet, where the caller calls.
-pub(crate) fn box_cells_direct(host: &dyn Host, mem: &mut Mem, lo: Xy, hi: Xy) -> Option<[u32; 4]> {
+/// `E45_M40C0` on the corners' x and y as values on the cell table a step holds: the box's four cells
+/// (`physics_core::layout::detect_calls::box_cells`), each corner's link read from the held table, without the
+/// binding, the lookups or their words (none is read after them: residue audit). `None` (nothing done) for another
+/// grid and for a corner whose cell has no link block yet, where [`box_cells`] runs the lookups.
+fn box_cells_direct(host: &dyn Host, mem: &mut Mem, lo: Xy, hi: Xy) -> Option<[u32; 4]> {
     struct Held<'a> {
         cells: &'a crate::collision::layout::CellTable,
         found: u32,
@@ -150,7 +158,7 @@ pub(crate) fn box_cells_direct(host: &dyn Host, mem: &mut Mem, lo: Xy, hi: Xy) -
     }
     let typed = host.typed();
     let mut held = Held { cells: &typed.car.collision.cells, found: 0, all: true };
-    let cells = detect::box_cells_of(mem, &typed.defs.blocks, &mut held, lo, hi);
+    let cells = detect::box_cells(mem, &typed.defs, &mut held, lo, hi);
     let (all, found) = (held.all, held.found);
     if !all {
         return None;
@@ -162,6 +170,11 @@ pub(crate) fn box_cells_direct(host: &dyn Host, mem: &mut Mem, lo: Xy, hi: Xy) -
     Some(cells)
 }
 
+/// `E45_M40C0` on the corners as values: [`box_cells_direct`], else the call's port with the lookups.
+pub(crate) fn box_cells(host: &dyn Host, mem: &mut Mem, lo: Xy, hi: Xy) -> [u32; 4] {
+    box_cells_direct(host, mem, lo, hi).unwrap_or_else(|| crate::step::physics_core::box_cells_of_at(host, mem, lo, hi))
+}
+
 /// `CBody::Vf40` (0x4e1120) on `body` entered at `sp`; returns the base walk's result.
 pub(crate) fn body_vf40_at(host: &dyn Host, mem: &Mem, body: u32) -> u32 {
     host.ran_direct();
@@ -169,23 +182,6 @@ pub(crate) fn body_vf40_at(host: &dyn Host, mem: &Mem, body: u32) -> u32 {
     // The callee's own frame: its calls placed by the host (sp 0) land below it.
     let host = &crate::step::car_body::Frame::new(host, esp);
     layout::reset_body(&mut Vf40Callees { host, mem, sp: esp }, body)
-}
-
-/// The original callees of CBody's own methods, run through the host: thiscall on the state and on the body, and
-/// `E33Mat34::FetchX` on a corner matrix.
-pub(crate) struct BodyCallees<'a>(pub(crate) &'a dyn Host);
-
-impl ClearGridHost for BodyCallees<'_> {
-    fn sync_grid(&mut self, grid: u32, source: u32, lower: u32, upper: u32) -> u32 {
-        self.0.ran_direct();
-        let mut out = 0;
-        self.0.with_image(&mut |mem| {
-            out = super::sync_grid_at(self.0, mem, grid, source, lower, upper)
-                .expect("edge count above the scratch window");
-            None
-        });
-        out
-    }
 }
 
 /// `CBody::VfCC` (thiscall on `body`, `(first, second)`) entered at `sp`, run here (the probes call it on each body
@@ -290,6 +286,7 @@ impl BodyResetHost for Vf40Callees<'_> {
 struct Notify<'a> {
     host: &'a dyn Host,
     sp: u32,
+    visitor: DetectorValue,
     /// The values an `E46L2Detector` visitor holds.
     held: Option<&'a L2Held>,
 }
@@ -303,14 +300,8 @@ impl NotifyFilteredHost for Notify<'_> {
         cell_word(self.host, mem, link)
     }
 
-    fn visit(&mut self, mem: &mut Mem, visitor: u32, body: u32) -> u32 {
-        let target = mem.u32(mem.u32(visitor) + 4);
-        assert!(
-            crate::step::physics_core::dispatch_detector_vf04(
-                self.host, mem, self.sp, target, visitor, self.held, body
-            ),
-            "unknown body-link visitor {target:#x}"
-        );
+    fn visit(&mut self, mem: &mut Mem, body: u32) -> u32 {
+        crate::step::physics_core::dispatch_detector_vf04(self.host, mem, self.sp, self.visitor, self.held, body);
         0
     }
 }
@@ -321,11 +312,11 @@ pub(crate) fn notify_filtered_at(
     mem: &mut Mem,
     esp: u32,
     head: u32,
-    visitor: u32,
+    visitor: DetectorValue,
     held: Option<&L2Held>,
 ) {
-    let mut calls = Notify { host, sp: esp - 0x10, held };
-    super::on_collision(host, mem, |s| links::notify_filtered(s, head, visitor, &mut calls));
+    let mut calls = Notify { host, sp: esp - 0x10, visitor, held };
+    super::on_collision(host, mem, |s| links::notify_filtered(s, head, &mut calls));
 }
 
 /// `CBody::Vf11C` on `body` entered at `sp`, run here, its two copies too, none of the calls' words written: the

@@ -16,7 +16,7 @@ use rbr_render::hud::pace::{CardMode, PaceCard, CARD_SCALES};
 use rbr_render::hud::Parts;
 use rbr_render::mirrors::Rate;
 use rbr_render::present::Present;
-use rbr_render::renderer::{AntiAliasing, Detail, ReflectionScale};
+use rbr_render::renderer::{AntiAliasing, CockpitLighting, Detail, ReflectionScale};
 
 use crate::catalog::{Car, TyreChoice, WEARS};
 use crate::ghosts::GhostChoice;
@@ -96,6 +96,8 @@ pub struct Settings {
     /// The road wear (`road_wear`): new, normal or worn; none takes the game's (drawn by the random weather, else
     /// new). The key `wear` before it always held a wear, so it is not read.
     pub wear: Option<u32>,
+    /// Tarmac maps driven with the gravel car in Rally or Circuit.
+    pub gravel_setup_maps: Vec<u32>,
     pub tyre: Option<TyreChoice>,
     pub size: Option<(u32, u32)>,
     /// Every view's horizontal field of view, degrees (`viewer --fov`).
@@ -157,6 +159,8 @@ pub struct Settings {
     pub wet_roads: Option<WetRoads>,
     /// The additions' detail (`viewer --detail`).
     pub detail: Option<Detail>,
+    /// The cockpit interior's light (`viewer --cockpit-lighting`).
+    pub cockpit_lighting: Option<CockpitLighting>,
     /// The car's and the stage's textures upscaled (`viewer --upscale-textures`).
     pub upscale_textures: Option<bool>,
     /// The driving window's frame presentation (`viewer --present`).
@@ -172,6 +176,8 @@ pub struct Settings {
     pub reflection_scale: Option<ReflectionScale>,
     /// The driving window fills the monitor (`viewer --fullscreen`).
     pub fullscreen: Option<bool>,
+    /// Fullscreen's resolution (`viewer --resolution`; key `fullscreen_size`, `WxH` or `native`): `Some(None)` native.
+    pub fullscreen_size: Option<Option<(u32, u32)>>,
     /// Triple screens (`viewer --triple`); off by default, the field of view is the centre screen's.
     pub triple: Option<bool>,
     /// Each screen's diagonal, inches (27 by default, 10 to 65).
@@ -307,30 +313,53 @@ impl Gearboxes {
     }
 }
 
-/// The saved setup each car drives with on each surface, the Drive page's choice by car name (`<surface> <car> =
-/// <setup>`, ours; `setup_page`). A car without one on a surface drives the default setup.
+/// The two editors use different formats. Until both sections existed the name in [setup] was shared.
 #[derive(Debug, Clone, Default, PartialEq)]
-pub struct SetupChoices(pub Vec<(String, String, String)>);
-
-const SETUP: &str = "setup";
+pub struct SetupChoices {
+    pub ngp: Picks,
+    pub physical: Picks,
+}
 
 impl SetupChoices {
-    fn parse(sections: &[ini::Section]) -> SetupChoices {
-        let Some(section) = sections.iter().find(|s| s.name == SETUP) else { return SetupChoices::default() };
+    fn parse(sections: &[ini::Section]) -> Self {
+        let find = |name| sections.iter().find(|s| s.name == name);
+        let ngp = find("setup").map(Picks::parse).unwrap_or_default();
+        let physical = find("setup_physical").map(Picks::parse).unwrap_or_else(|| {
+            // Resolve the old name against the car's files when they become available. An empty
+            // [setup_physical] is an explicit reset and must never inherit the NGP choice again.
+            let mut shared = ngp.clone();
+            for (_, _, name) in &mut shared.0 {
+                *name = format!("legacy/{name}");
+            }
+            shared
+        });
+        Self { ngp, physical }
+    }
+
+    fn to_text(&self) -> String {
+        if self.ngp.0.is_empty() && self.physical.0.is_empty() {
+            return String::new();
+        }
+        format!("\n[setup]\n{}\n[setup_physical]\n{}", self.ngp.lines(), self.physical.lines())
+    }
+}
+
+/// A saved setup per car and surface. Absence means the surface default.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Picks(Vec<(String, String, String)>);
+
+impl Picks {
+    fn parse(section: &ini::Section) -> Self {
         let choices = section.entries.iter().filter_map(|(key, name)| {
             let (surface, car) = key.split_once(' ')?;
             let car = car.trim();
             (!car.is_empty() && !name.is_empty()).then(|| (car.to_owned(), surface.to_owned(), name.clone()))
         });
-        SetupChoices(choices.collect())
+        Self(choices.collect())
     }
 
-    fn to_text(&self) -> String {
-        if self.0.is_empty() {
-            return String::new();
-        }
-        let lines = self.0.iter().map(|(car, surface, name)| format!("{surface} {car} = {name}\n"));
-        format!("\n[{SETUP}]\n{}", lines.collect::<String>())
+    fn lines(&self) -> String {
+        self.0.iter().map(|(car, surface, name)| format!("{surface} {car} = {name}\n")).collect()
     }
 
     /// The setup `car` drives with on `surface`; `None` for the default.
@@ -476,6 +505,7 @@ impl Settings {
                 .get("road_wear")
                 .and_then(|v| WEARS.iter().position(|wear| *wear == v.as_str()))
                 .map(|wear| wear as u32),
+            gravel_setup_maps: launcher.ids("gravel_setup_maps"),
             tyre: launcher.get("tyre").and_then(|v| {
                 if v == "auto" {
                     Some(TyreChoice::Auto)
@@ -537,6 +567,7 @@ impl Settings {
             anti_aliasing: launcher.parsed("anti_aliasing", AntiAliasing::parse),
             wet_roads: launcher.choice("wet_roads"),
             detail: launcher.choice("detail"),
+            cockpit_lighting: launcher.choice("cockpit_lighting"),
             upscale_textures: launcher.on_off("upscale_textures"),
             present: launcher.parsed("present", Present::parse),
             max_fps: launcher.number("max_fps").filter(|v| FRAME_CAPS.contains(v)),
@@ -551,6 +582,13 @@ impl Settings {
                 .or_else(|| launcher.parsed("mirrors", Rate::parse).filter(|rate| !rate.off())),
             reflection_scale: launcher.parsed("reflection_resolution", ReflectionScale::parse),
             fullscreen: launcher.on_off("fullscreen"),
+            fullscreen_size: launcher.parsed("fullscreen_size", |text| {
+                if text == "native" {
+                    Some(None)
+                } else {
+                    parse_size(text).map(Some)
+                }
+            }),
             triple: launcher.on_off("triple"),
             triple_diagonal: launcher.ranged("triple_diagonal", TRIPLE_DIAGONAL_RANGE),
             triple_bezel: launcher.ranged("triple_bezel", TRIPLE_BEZEL_RANGE),
@@ -589,7 +627,12 @@ impl Settings {
             ngp_physics: launcher.word("ngp_physics"),
             ngp_dll: launcher.get("ngp_dll"),
             head_gasket: launcher.number("head_gasket").filter(|v| *v >= 1),
-            physics: launcher.choice("physics"),
+            // The old panel wrote "experimental" even when it launched Physical. Migrate
+            // only the saved choice, never explicit session flags or recording identifiers.
+            physics: launcher.choice("physics").map(|profile| match profile {
+                PhysicsProfile::Experimental => PhysicsProfile::Physical,
+                other => other,
+            }),
             bindings: Bindings::parse(text),
             ffb: ffb::Options::parse(text),
             ffb_cars: ffb::CarSensitivity::parse(text),
@@ -624,6 +667,7 @@ impl Settings {
             ("fog", choice(self.fog)),
             ("clouds", choice(self.clouds)),
             ("precipitation", choice(self.precipitation)),
+            ("gravel_setup_maps", joined_ids(&self.gravel_setup_maps)),
             ("road_wear", self.wear.map(|v| WEARS[v.min(2) as usize].to_owned())),
             (
                 "tyre",
@@ -675,6 +719,7 @@ impl Settings {
             ("anti_aliasing", self.anti_aliasing.map(|v| v.name().to_owned())),
             ("wet_roads", choice(self.wet_roads)),
             ("detail", choice(self.detail)),
+            ("cockpit_lighting", choice(self.cockpit_lighting)),
             ("upscale_textures", on_off_text(self.upscale_textures)),
             ("present", self.present.map(|v| v.name().to_owned())),
             ("max_fps", text(self.max_fps)),
@@ -682,6 +727,10 @@ impl Settings {
             ("reflection_updates", self.reflection_rate.map(Rate::name)),
             ("reflection_resolution", self.reflection_scale.map(|s| s.name().to_owned())),
             ("fullscreen", on_off_text(self.fullscreen)),
+            (
+                "fullscreen_size",
+                self.fullscreen_size.map(|size| size.map_or("native".to_owned(), |(w, h)| format!("{w}x{h}"))),
+            ),
             ("triple", on_off_text(self.triple)),
             ("triple_diagonal", text(self.triple_diagonal)),
             ("triple_bezel", text(self.triple_bezel)),
@@ -776,6 +825,7 @@ mod tests {
             clouds: Some(Clouds::Partly),
             precipitation: Some(Rain::Moderate),
             wear: Some(2),
+            gravel_setup_maps: vec![41, 1627076],
             tyre: Some(TyreChoice::Fixed(5)),
             size: Some((1920, 1080)),
             fov: Some(72.5),
@@ -807,6 +857,7 @@ mod tests {
             anti_aliasing: Some(AntiAliasing::Off),
             wet_roads: Some(WetRoads::Low),
             detail: Some(Detail::Ultra),
+            cockpit_lighting: Some(CockpitLighting::Low),
             upscale_textures: Some(true),
             present: Some(Present::Immediate),
             max_fps: Some(120),
@@ -814,6 +865,7 @@ mod tests {
             reflection_rate: Rate::parse("2"),
             reflection_scale: Some(ReflectionScale::ThreeQuarters),
             fullscreen: Some(false),
+            fullscreen_size: Some(Some((2560, 1440))),
             triple: Some(true),
             triple_diagonal: Some(32.0),
             triple_bezel: Some(8.0),
@@ -845,7 +897,7 @@ mod tests {
             ngp_physics: Some("/games/rbr-ngp/physics.rbz".into()),
             ngp_dll: Some("/games/ngp/Plugins/NGP.dll".into()),
             head_gasket: Some(10),
-            physics: Some(PhysicsProfile::Experimental),
+            physics: Some(PhysicsProfile::Physical),
             bindings: Bindings { input_rate: 500, ..Default::default() },
             ffb: ffb::Options { rate: 500, ..Default::default() },
             ffb_cars: ffb::CarSensitivity {
@@ -857,10 +909,13 @@ mod tests {
                 "Ford Escort Mk II".into(),
                 CarBox { engagement: Engagement::Dog, sequential: false },
             )]),
-            setups: SetupChoices(vec![
-                ("Skoda Fabia R5".into(), "gravel".into(), "fast".into()),
-                ("XSARA".into(), "tarmac".into(), "dry grip".into()),
-            ]),
+            setups: SetupChoices {
+                ngp: Picks(vec![
+                    ("Skoda Fabia R5".into(), "gravel".into(), "fast".into()),
+                    ("XSARA".into(), "tarmac".into(), "dry grip".into()),
+                ]),
+                physical: Picks::default(),
+            },
             telemetry_udp: Some("192.168.1.20:6776".into()),
         }
     }
@@ -894,6 +949,31 @@ mod tests {
     }
 
     #[test]
+    fn old_experimental_choices_save_as_physical_and_leave_session_profiles_distinct() {
+        assert_eq!(Settings::default().physics.unwrap_or_default(), PhysicsProfile::Ngp);
+        for name in ["experimental", "experimental-brush", "experimental-path", "physical"] {
+            let settings = Settings::parse(&format!("[launcher]\nphysics = {name}\n"));
+            assert_eq!(settings.physics, Some(PhysicsProfile::Physical));
+            assert!(settings.to_text().lines().any(|line| line == "physics = physical"));
+        }
+        assert_eq!(PhysicsProfile::from_flag("experimental"), Some(PhysicsProfile::Experimental));
+        assert_ne!(PhysicsProfile::Physical.id().line(), PhysicsProfile::Experimental.id().line());
+    }
+
+    #[test]
+    fn legacy_setups_seed_both_editors_once_and_default_stays_independent() {
+        let mut settings = Settings::parse("[setup]\ngravel Evo II = tarmac/Fast\n");
+        assert_eq!(settings.setups.ngp.of("Evo II", "gravel"), Some("tarmac/Fast"));
+        assert_eq!(settings.setups.physical.of("Evo II", "gravel"), Some("legacy/tarmac/Fast"));
+        settings.setups.physical.set("Evo II", "gravel", None);
+        let mut loaded = Settings::parse(&settings.to_text());
+        assert_eq!(loaded.setups, settings.setups);
+        loaded.setups.physical.set("Evo II", "gravel", Some("Loose"));
+        loaded.setups.ngp.set("Evo II", "gravel", None);
+        assert_eq!(Settings::parse(&loaded.to_text()).setups, loaded.setups);
+    }
+
+    #[test]
     fn settings_round_trip() {
         let settings = full_settings();
         let text = settings.to_text();
@@ -902,7 +982,7 @@ mod tests {
                 "\n[ffb_cars]\nCOROLLA = 120,120,130\nrsf-24 = 90,100,110\n\n[ffb_load]\nrsf-24 tarmac = 0,12,340\n\n\
                  [camera]\nview = bonnet\n\
                  rsf-24 chase = 0 0.5 -1\n\n[gearbox]\nFord Escort Mk II = dog\n\n\
-                 [setup]\ngravel Skoda Fabia R5 = fast\ntarmac XSARA = dry grip\n\n[telemetry]\nudp = 192.168.1.20:6776\n"
+                 [setup]\ngravel Skoda Fabia R5 = fast\ntarmac XSARA = dry grip\n\n[setup_physical]\n\n[telemetry]\nudp = 192.168.1.20:6776\n"
             ),
             "{text}"
         );
@@ -925,12 +1005,12 @@ mod tests {
         gearboxes.set("Ford Escort Mk II", SEQUENTIAL);
         assert_eq!(gearboxes, Gearboxes::default());
         // A setup is kept per car and surface; the default forgets it.
-        let mut setups = settings.setups.clone();
+        let mut setups = settings.setups.ngp.clone();
         assert_eq!(setups.of("Skoda Fabia R5", "gravel"), Some("fast"));
         assert_eq!(setups.of("Skoda Fabia R5", "tarmac"), None);
         setups.set("Skoda Fabia R5", "gravel", None);
         setups.set("XSARA", "tarmac", None);
-        assert_eq!(setups, SetupChoices::default());
+        assert_eq!(setups, Picks::default());
         assert_eq!(Settings::parse(&text), settings);
         assert!(text.contains("map = 54\ncircuit = 1654149\ncircuit_laps = 3\ncircuit_notes = on\nrecent_cars = COROLLA|Mitsubishi Lancer Evo IX N4\nrecent_maps = 54,129\nfavourite_cars = XSARA|Mitsubishi Lancer Evo IX N4\nfavourite_maps = 129,54,300\ncar_skins = IMPREZA03:none|pack-evo:Red\n"));
         assert!(text.contains("fov = 72.5\nchase_fov = 80\nvolume = 0.75\n"), "the game chase's camera page is gone");
@@ -998,6 +1078,8 @@ mod tests {
         assert!(clock_args(None).is_empty());
         assert!(text.contains("render_scale = 75\nanti_aliasing = off\nwet_roads = low\ndetail = ultra\n"), "{text}");
         assert_eq!(Settings::parse("[launcher]\ndetail = high\n").detail, Some(Detail::High));
+        let low = Settings::parse("[launcher]\ncockpit_lighting = low\n").cockpit_lighting;
+        assert_eq!(low, Some(CockpitLighting::Low));
         assert_eq!(Settings::parse("[launcher]\nwet_roads = medium\n").wet_roads, Some(WetRoads::Medium));
         assert!(text.contains("present = immediate\nmax_fps = 120\nmirrors = on\nreflection_updates = 2\nreflection_resolution = 75\n"), "{text}");
         assert_eq!(Settings::parse("[launcher]\nmax_fps = 100\n").max_fps, None);
@@ -1099,6 +1181,7 @@ mod tests {
                 "fog = heavy\n",
                 "clouds = partly\n",
                 "precipitation = moderate\n",
+                "gravel_setup_maps = 41,1627076\n",
                 "road_wear = worn\n",
                 "tyre = 5\n",
                 "size = 1920x1080\n",
@@ -1137,11 +1220,12 @@ mod tests {
                 "ngp_physics = /games/rbr-ngp/physics.rbz\n",
                 "ngp_dll = /games/ngp/Plugins/NGP.dll\n",
                 "head_gasket = 10\n",
-                "physics = experimental\n",
+                "physics = physical\n",
                 "render_scale = 75\n",
                 "anti_aliasing = off\n",
                 "wet_roads = low\n",
                 "detail = ultra\n",
+                "cockpit_lighting = low\n",
                 "upscale_textures = on\n",
                 "present = immediate\n",
                 "max_fps = 120\n",
@@ -1149,6 +1233,7 @@ mod tests {
                 "reflection_updates = 2\n",
                 "reflection_resolution = 75\n",
                 "fullscreen = off\n",
+                "fullscreen_size = 2560x1440\n",
                 "triple = on\n",
                 "triple_diagonal = 32\n",
                 "triple_bezel = 8\n",
@@ -1274,6 +1359,8 @@ mod tests {
                 "gravel Skoda Fabia R5 = fast\n",
                 "tarmac XSARA = dry grip\n",
                 "\n",
+                "[setup_physical]\n",
+                "\n",
                 "[telemetry]\n",
                 "udp = 192.168.1.20:6776\n",
             )
@@ -1325,6 +1412,7 @@ mod tests {
         assert_eq!(Settings::parse("[launcher]\nwetness = soaked\n").wetness, None);
         assert_eq!(Settings::parse("[launcher]\ndamage = hard\n").damage, None);
         assert_eq!(Settings::parse("[launcher]\ndetail = max\n").detail, None);
+        assert_eq!(Settings::parse("[launcher]\ncockpit_lighting = off\n").cockpit_lighting, None);
         assert_eq!(Settings::parse("[launcher]\nwet_roads = on\n").wet_roads, None);
         assert_eq!(Settings::parse("[launcher]\nmirrors = 4\n").mirrors, None);
         assert_eq!(Settings::parse("[launcher]\nreflection_updates = 4\n").reflection_rate, None);
@@ -1431,6 +1519,17 @@ mod tests {
         assert_eq!(Settings::parse("[launcher]\nwear = worn\n").wear, None);
         assert!(Settings { wear: Some(9), ..Default::default() }.to_text().contains("road_wear = worn\n"));
         assert_eq!(Settings::parse("[launcher]\nsize = 1920x1080\n").size, Some((1920, 1080)));
+        // Fullscreen's resolution: native or a size, anything else unset (native).
+        assert_eq!(Settings::parse("[launcher]\nfullscreen_size = native\n").fullscreen_size, Some(None));
+        assert_eq!(
+            Settings::parse("[launcher]\nfullscreen_size = 1920x1080\n").fullscreen_size,
+            Some(Some((1920, 1080)))
+        );
+        assert_eq!(Settings::parse("[launcher]\nfullscreen_size = big\n").fullscreen_size, None);
+        for size in [None, Some((2560, 1440))] {
+            let text = Settings { fullscreen_size: Some(size), ..Default::default() }.to_text();
+            assert_eq!(Settings::parse(&text).fullscreen_size, Some(size), "{text}");
+        }
         assert_eq!(Settings::parse("[launcher]\nsize = 1920\n").size, None);
         // The weather: empty keeps the default, any other unknown word is a season row.
         assert_eq!(Settings::parse("[launcher]\nweather = \n").weather, None);

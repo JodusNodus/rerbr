@@ -209,7 +209,7 @@ impl ChampionshipPage {
             self.open_builder(preset, env.cars, env.default_car, env.seed);
         }
         if let Some(stages) = stages.filter(|_| start) {
-            self.start_event(env.here, env.profile, env.cars, &stages, env.archive);
+            self.start_event(env.here, env.profile, env.cars, &stages, env.archive, env.physics.clone());
         }
         request
     }
@@ -217,23 +217,37 @@ impl ChampionshipPage {
 
 impl ChampionshipPage {
     /// A saved championship: where it stands, Abandon… and Continue.
-    fn continue_bar(&mut self, ui: &mut Ui, saved: &Result<String, String>, env: &Env, abandon: &mut bool) {
+    fn continue_bar(&mut self, ui: &mut Ui, saved: &Result<Saved, String>, env: &Env, abandon: &mut bool) {
         kit::group_label(ui, "Your championship", None);
+        // A season of another physics line is not continued on this one (the saved line is its stamp).
+        let refusal = saved
+            .as_ref()
+            .ok()
+            .filter(|s| s.physics.line() != env.physics)
+            .map(|s| launch::other_line(&s.physics, &env.physics));
         panel_frame().inner_margin(Margin::symmetric(14, 10)).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 3.0;
                     match saved {
-                        Ok(line) => {
-                            ui.label(RichText::new(line).family(medium()).color(TEXT));
-                            ui.label(RichText::new(format!("Saved under {}", env.profile)).size(12.0).color(TEXT_2));
+                        Ok(Saved { place, physics }) => {
+                            ui.label(RichText::new(place).family(medium()).color(TEXT));
+                            let under = format!("Saved under {}", env.profile);
+                            // A season keeps the physics line it started on: named when it is not NGP's.
+                            let on =
+                                if physics.is_ngp() { under } else { format!("{under} · {}", physics.line_label()) };
+                            ui.label(RichText::new(on).size(12.0).color(TEXT_2));
+                            if let Some(why) = &refusal {
+                                kit::status_dot(ui, WARN, why);
+                            }
                         }
                         Err(e) => _ = ui.colored_label(WARN, format!("The saved championship does not read: {e}")),
                     }
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if saved.is_ok() && ui.add(kit::primary_button("Continue", None)).clicked() {
+                    let go = ui.add_enabled(saved.is_ok() && refusal.is_none(), kit::primary_button("Continue", None));
+                    if go.clicked() {
                         self.continue_event(env.here, env.profile, env.renamed);
                     }
                     let go = ui.add_enabled(!self.driving, egui::Button::new("Abandon…"));

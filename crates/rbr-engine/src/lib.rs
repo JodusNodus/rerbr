@@ -4,6 +4,7 @@
 //! that step's [`Inputs`].
 
 pub mod bench;
+pub mod cache;
 pub mod calibrate;
 pub mod class;
 pub mod curve;
@@ -16,6 +17,8 @@ pub mod realistic;
 pub mod samples;
 pub mod solve;
 pub mod turbo;
+
+pub use cache::{set_calibration_cache, CALIBRATION_VERSION};
 
 /// The car's engine in physical units, as NGP holds it after its car init, and what the car's metadata tells.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -104,6 +107,8 @@ pub struct Telemetry {
     pub blow_off: f32,
     /// The air's pressure at the car, Pa (the step's [`Inputs::pressure`]); 0 before the first step.
     pub air_pressure: f32,
+    /// The fuel's energy flow, W (fuel flow x lower heating value; 0 under a cut and for a model without fuel).
+    pub fuel_power: f32,
 }
 
 /// An engine model: one per car and run.

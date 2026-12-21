@@ -117,12 +117,6 @@ pub fn store_material(mem: &mut Mem, at: u32, material: &Material) {
     }
 }
 
-/// `CScratch::Set414` (0x532490): the wear table pointer at `this+0x414`, the eight sector wear words the heat step reads
-/// and writes. A pointer: the image's.
-pub fn store_wear_table(mem: &mut Mem, this: u32, table: u32) {
-    mem.set_u32(this + WEAR_TABLE, table);
-}
-
 /// Stores the output block at `out`.
 pub fn store_output_block(mem: &mut Mem, out: u32, b: &OutputBlock) {
     for (at, word) in b.words() {

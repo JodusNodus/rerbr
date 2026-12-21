@@ -27,7 +27,8 @@ use glam::{Mat4, Vec3};
 use grid::{FAR, SLICES};
 
 /// The volume's shader: the light (`cs_light`) and the integration (`cs_integrate`) passes.
-pub(crate) const SHADER: &str = concat!(include_str!("volume.wgsl"), include_str!("../lamps.wgsl"));
+pub(crate) const SHADER: &str =
+    concat!(include_str!("volume.wgsl"), include_str!("../fog_light.wgsl"), include_str!("../lamps.wgsl"));
 /// How many dust blobs the trail holds at most ([`DustTrail`]): a few thousand, in one storage buffer.
 pub(crate) const MAX_BLOBS: usize = 2048;
 /// The screen tiles the light pass reads dust through: 16 by 9, each holding this many blob indices at most.
@@ -36,12 +37,7 @@ pub(crate) const TILE_BLOBS: usize = 8;
 /// The dust's peak extinction, per metre, at a fresh blob's centre (ours, by eye against the road's dust colour;
 /// not measured: no GPU capture exists yet).
 pub(crate) const DUST_EXTINCTION: f32 = 0.08;
-/// The horizon's share of the tables' up-irradiance: the tables hold the sky overhead, the haze scatters the
-/// horizon's light, dimmer once the sun is low. Fitted against the rendered fog (the LUT's horizon texel reads
-/// higher, but the ray's downward half sees darker ground); heavy snow fogs stay darker than they should until
-/// the LUT is sampled per froxel. Under a fog volume the veil takes the horizon's haze itself (read back from
-/// the sky's tables in `SkyLight::day`), not this step-down. Where the tables hold the day's sky the light pass
-/// samples the shown table along each froxel's ray instead (`haze_table` in `volume.wgsl`).
+/// Fitted share of up-irradiance for the fallback horizon at night.
 pub(crate) const HORIZON: f32 = 0.03;
 /// The trail's wind, metres a second, and its settling (ours: a simple constant wind plus a slight settling, as the
 /// brief asks; no terrain following yet, that is step 4).
@@ -55,16 +51,16 @@ pub(crate) const WIND: [f32; 3] = [0.5, -0.05, 0.2];
 /// and the soft particles integrate front-to-back each to its own pixel's depth ([`crate::post`], `particles.wgsl`).
 pub(crate) struct Volume {
     grid: (u32, u32),
+    low_detail: bool,
     lit: [wgpu::TextureView; 2],
-    /// The lit texture the last draw wrote (the soft particles sample it at their depth).
-    read: usize,
+    history: History,
     /// The sun's map and the clouds' shadow map the light pass reads (kept for the resize's rebind).
     sun_map: wgpu::TextureView,
     cloud_map: wgpu::TextureView,
     /// The sky's shown table the light pass samples per froxel (`haze_table` in `volume.wgsl`).
     sky: wgpu::TextureView,
-    /// The sky's aerial table: the clear air's haze colour by distance (`haze_aerial` in `volume.wgsl`).
-    aerial: wgpu::TextureView,
+    /// The sky's aerial tables in sunlight and shade (`haze_aerial` in `volume.wgsl`).
+    aerial: [wgpu::TextureView; 2],
     tiles: wgpu::Buffer,
     blobs: wgpu::Buffer,
     uniform: wgpu::Buffer,
@@ -74,9 +70,28 @@ pub(crate) struct Volume {
     sets: Option<[wgpu::BindGroup; 2]>,
     trail: DustTrail,
     dust_colour: [f32; 3],
-    frame: u32,
-    previous: Option<(Mat4, Vec3)>,
     last_update: Option<f32>,
+}
+
+type PreviousView = ([[f32; 4]; 4], Vec3);
+
+/// The dispatch and all its readers use the same slot, even after a cut or resize.
+#[derive(Default)]
+struct History {
+    frame: u32,
+    previous: Option<PreviousView>,
+}
+
+impl History {
+    fn current(&self) -> usize {
+        (self.frame.wrapping_sub(1) % 2) as usize
+    }
+
+    fn advance(&mut self, view_projection: Mat4, eye: Vec3) -> Option<PreviousView> {
+        self.frame = self.frame.wrapping_add(1);
+        // The shader projects world points into the previous view. Only the current view needs inversion.
+        self.previous.replace((view_projection.to_cols_array_2d(), eye))
+    }
 }
 
 impl Volume {
@@ -87,10 +102,10 @@ impl Volume {
     pub(crate) fn new(
         device: &wgpu::Device,
         size: (u32, u32),
+        low_detail: bool,
         sun_map: &wgpu::TextureView,
         cloud_map: &wgpu::TextureView,
-        sky: &wgpu::TextureView,
-        aerial: &wgpu::TextureView,
+        sky: &crate::skylight::SkyLight,
     ) -> Volume {
         let uniform = crate::gpu_util::uniform_buffer(device, "volumetrics", size_of::<Uniform>());
         let tiles = device.create_buffer(&wgpu::BufferDescriptor {
@@ -121,13 +136,14 @@ impl Volume {
         let shader = crate::gpu_util::shader(device, "volumetrics", SHADER);
         let light = crate::gpu_util::compute_pipeline(device, "volumetric light", &shader, "cs_light");
         Volume {
-            grid: grid::size(size),
+            grid: grid::size(size, low_detail),
+            low_detail,
             lit: [dummy_3d(device), dummy_3d(device)],
-            read: 0,
+            history: History::default(),
             sun_map: sun_map.clone(),
             cloud_map: cloud_map.clone(),
-            sky: sky.clone(),
-            aerial: aerial.clone(),
+            sky: sky.sky_view.clone(),
+            aerial: [sky.aerial.clone(), sky.aerial_shade.clone()],
             tiles,
             blobs,
             uniform,
@@ -137,18 +153,20 @@ impl Volume {
             sets: None,
             trail: DustTrail::new(),
             dust_colour: crate::particles::wheel_spray::NEUTRAL_DUST,
-            frame: 0,
-            previous: None,
             last_update: None,
         }
     }
 
-    /// The latest lit froxels for the composite's and the effects' bind groups: they march them front-to-back each
-    /// to its own pixel's depth. The first [`SLICES`] layers hold the air (rgb its in-scattering in the analytic
-    /// fog's display units, a the extinction), the next the dust's and the lamps' linear in-scattering
-    /// (`volume_half` in `volume.wgsl`).
-    pub(crate) fn lit(&self) -> &wgpu::TextureView {
-        &self.lit[self.read]
+    /// Both sets of lit froxels for the composite's and the effects' bind groups: they march them front-to-back each
+    /// to its own pixel's depth. The first [`SLICES`] layers hold the air (rgb its in-scattering, linear, a the
+    /// extinction), the next the dust's and the lamps' linear in-scattering (`volume_half` in `volume.wgsl`).
+    pub(crate) fn lit(&self) -> &[wgpu::TextureView; 2] {
+        &self.lit
+    }
+
+    /// The slot written by the latest dispatch. All consumers select the matching prebuilt group.
+    pub(crate) fn current(&self) -> usize {
+        self.history.current()
     }
 
     /// The dust's colour (linear), from the stage's road ([`crate::particles::wheel_spray::dust::of_stage`]).
@@ -166,13 +184,13 @@ impl Volume {
 
     /// The history is stale (a cut, a teleport, a resize): the next frame takes no history.
     pub(crate) fn invalidate(&mut self) {
-        self.previous = None;
+        self.history.previous = None;
     }
 
     /// Remakes the grid for frames of `size` (the frame's render size). Called once the post pass exists (so the
     /// composite's group can take the lit view), and again of every resize.
     pub(crate) fn bind(&mut self, device: &wgpu::Device, size: (u32, u32)) {
-        self.grid = grid::size(size);
+        self.grid = grid::size(size, self.low_detail);
         let (nx, ny) = self.grid;
         let rgba = wgpu::TextureFormat::Rgba16Float;
         let lit = |label| {
@@ -190,7 +208,6 @@ impl Volume {
                 .create_view(&Default::default())
         };
         self.lit = [lit("volumetric fog"), lit("volumetric fog history")];
-        self.read = 0;
         // Set `k` writes `lit[k]` while reading `lit[1 - k]` as its history.
         let set = |k: usize| {
             bind_light(
@@ -211,7 +228,7 @@ impl Volume {
         };
         self.sets = Some([set(0), set(1)]);
         // The new textures hold no history yet.
-        self.previous = None;
+        self.history.previous = None;
     }
 
     /// Draws the volume for the main view's `view_projection` (unjittered) at `time` seconds: ages and bins the dust
@@ -232,19 +249,23 @@ impl Volume {
         let eye = crate::camera::eye(view_projection);
         queue.write_buffer(&self.tiles, 0, bytemuck::cast_slice(&self.trail.bin(eye, view_projection)));
         queue.write_buffer(&self.blobs, 0, bytemuck::cast_slice(&self.trail.attributes()));
-        let parity = (self.frame % 2) as usize;
-        let valid = self.previous.is_some();
-        let (previous, prev_eye) = self.previous.unwrap_or((view_projection, eye));
+        let frame = self.history.frame;
+        let previous = self.history.advance(view_projection, eye);
+        let parity = self.history.current();
+        let valid = previous.is_some();
+        let (previous_view_projection, prev_eye) = previous.unwrap_or((view_projection.to_cols_array_2d(), eye));
         let uniform = Uniform {
             inverse_view_projection: view_projection.inverse().to_cols_array_2d(),
-            previous_view_projection: previous.inverse().to_cols_array_2d(),
+            previous_view_projection,
             eye: eye.extend(0.0).to_array(),
             prev_eye: prev_eye.extend(0.0).to_array(),
             sun: params.sun_direction.extend(params.sun_strength).to_array(),
             haze: params.ambient.extend(params.haze_table).to_array(),
             fog: params.height_fog,
             dust_colour: [self.dust_colour[0], self.dust_colour[1], self.dust_colour[2], 0.0],
-            base_air: params.base_air,
+            air_extinction: params.air[0],
+            air_height: params.air[1],
+            eye_km: params.air[0][3],
             dust_extinction: DUST_EXTINCTION,
             shade: params.shade,
             mist_sky: params.mist_sky,
@@ -256,7 +277,7 @@ impl Volume {
             street_light: params.street_light,
             street: params.street,
             grid: [self.grid.0 as f32, self.grid.1 as f32, SLICES as f32, FAR],
-            slice: [grid::jitter(self.frame), f32::from(u8::from(valid)), self.frame as f32, 0.0],
+            slice: [grid::jitter(frame), f32::from(u8::from(valid)), frame as f32, 0.0],
         };
         queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform));
         {
@@ -267,9 +288,6 @@ impl Volume {
             let (x, y, z) = grid::dispatch(self.grid);
             pass.dispatch_workgroups(x, y, z);
         }
-        self.previous = Some((view_projection, eye));
-        self.read = parity;
-        self.frame = self.frame.wrapping_add(1);
     }
 }
 
@@ -305,7 +323,7 @@ fn bind_light(
     sun: &wgpu::TextureView,
     sun_sampler: &wgpu::Sampler,
     sky: &wgpu::TextureView,
-    aerial: &wgpu::TextureView,
+    aerial: &[wgpu::TextureView; 2],
 ) -> wgpu::BindGroup {
     use wgpu::BindingResource::{Sampler, TextureView};
     device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -322,7 +340,8 @@ fn bind_light(
             wgpu::BindGroupEntry { binding: 7, resource: TextureView(sun) },
             wgpu::BindGroupEntry { binding: 8, resource: Sampler(sun_sampler) },
             wgpu::BindGroupEntry { binding: 9, resource: TextureView(sky) },
-            wgpu::BindGroupEntry { binding: 10, resource: TextureView(aerial) },
+            wgpu::BindGroupEntry { binding: 10, resource: TextureView(&aerial[0]) },
+            wgpu::BindGroupEntry { binding: 11, resource: TextureView(&aerial[1]) },
         ],
     })
 }
@@ -331,22 +350,16 @@ fn bind_light(
 pub(crate) struct Params {
     pub sun_direction: Vec3,
     pub sun_strength: f32,
-    /// The haze's light (linear) which the air and the dust scatter: the horizon's, not the zenith's. The sky's
-    /// tables hold the up-irradiance ([`Renderer::day_light`](crate::renderer::Renderer::day_light)), which
-    /// overstates the horizon fourfold once the sun is low, so this scales them to the horizon by [`HORIZON`]
-    /// (fitted). Where the tables hold the day's sky the light pass samples them per froxel instead
-    /// (`haze_table` in `volume.wgsl`), and `haze_table` (below) carries whether it does. Times
-    /// the fog's [`MIST_SKY`](crate::air) share (1 under a fog volume, 0.55 under a clear sky), as the
-    /// analytic fog's (`height_fog_light`'s `sky`). The game's fog colour will not do: a stale daytime value
-    /// after dark, and twice the tables' by day. The night sky's own after dark.
+    /// Mean incident radiance in daytime fog, or the fallback horizon light times the mist's share
+    /// at night and before the tables are ready. Clear daytime air uses the aerial table.
     pub ambient: Vec3,
     /// Whether the light pass samples the sky's tables per froxel (1) or scatters the fitted [`Params::ambient`]
     /// (0: where the tables hold no day sky, the first frames and at night).
     pub haze_table: f32,
     /// The height fog's uniform ([`crate::height_fog::uniform`]).
     pub height_fog: [f32; 4],
-    /// The air's base density per metre ([`crate::air::air`]).
-    pub base_air: f32,
+    /// The aerial table's own air ([`crate::skylight::air_extinction`]).
+    pub air: [[f32; 4]; 2],
     /// Each sun cascade's far distance, and the far layer's reach.
     pub splits: [f32; 3],
     pub far_reach: f32,
@@ -374,7 +387,7 @@ crate::shader_check::wgsl_layout!(
     the_volume_keeps_the_shaders_layout, SHADER, "VolumeUniform",
     Uniform {
         inverse_view_projection, previous_view_projection, eye, prev_eye, sun, haze, fog,
-        dust_colour, base_air, dust_extinction, shade, mist_sky, splits, matrices, clouds, lamps, lamp_matrix,
+        dust_colour, air_extinction, air_height, eye_km, dust_extinction, shade, mist_sky, splits, matrices, clouds, lamps, lamp_matrix,
         street_light, street, grid, slice
     }
 );
@@ -391,7 +404,9 @@ struct Uniform {
     haze: [f32; 4],
     fog: [f32; 4],
     dust_colour: [f32; 4],
-    base_air: f32,
+    air_extinction: [f32; 4],
+    air_height: [f32; 4],
+    eye_km: f32,
     dust_extinction: f32,
     shade: f32,
     mist_sky: f32,
@@ -404,4 +419,22 @@ struct Uniform {
     street: [[f32; 4]; 2 * crate::renderer::MAX_STREET],
     grid: [f32; 4],
     slice: [f32; 4],
+}
+
+#[test]
+fn history_projects_into_the_previous_view_and_alternates_slots() {
+    let eye = Vec3::new(10.0, 2.0, -3.0);
+    let view = crate::camera::FreeFly::looking_along(eye, Vec3::new(0.6, 0.2, 0.8)).view_projection(1.0, 16.0 / 9.0);
+    let ndc = Vec3::new(-0.2, 0.4, 0.01);
+    let world = view.inverse().project_point3(ndc);
+    let mut history = History::default();
+    assert!(history.advance(view, eye).is_none());
+    assert_eq!(history.current(), 0);
+    let (previous, previous_eye) = history.advance(Mat4::IDENTITY, Vec3::ZERO).unwrap();
+    assert_eq!(history.current(), 1);
+    assert_eq!(previous_eye, eye);
+    assert!((Mat4::from_cols_array_2d(&previous).project_point3(world) - ndc).length() < 1e-4);
+    history.previous = None;
+    assert!(history.advance(view, eye).is_none());
+    assert_eq!(history.current(), 0);
 }

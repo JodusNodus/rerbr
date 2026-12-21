@@ -1,5 +1,6 @@
 //! The Graphics & sound page: the window, the camera, the HUD, the sound and the renderer's quality.
 
+use crate::screen_page::Screens;
 use egui::{ComboBox, DragValue};
 use rbr_render::camera_prefs;
 use rbr_render::coords;
@@ -9,7 +10,7 @@ use rbr_render::hud::pace::{CardMode, PaceCard, CARD_SCALES};
 use rbr_render::hud::{Part, Parts};
 use rbr_render::mirrors::Rate;
 use rbr_render::present::Present;
-use rbr_render::renderer::{AntiAliasing, Detail, ReflectionScale, Reflections};
+use rbr_render::renderer::{AntiAliasing, CockpitLighting, Detail, ReflectionScale, Reflections};
 
 use crate::kit;
 use crate::pages::{combo, Choice};
@@ -18,7 +19,7 @@ use crate::settings_page::{label_cell, row_tip};
 use crate::Form;
 
 /// The Quality section's choices: the renderer's additions (`viewer --enhance`), the wet roads (`--enhance wet` and
-/// `--reflections`), the detail (`--detail`), the mirrors (`--mirrors`) and how often and how sharp the reflections
+/// `--reflections`), the detail (`--detail`), the cockpit's light (`--cockpit-lighting`), the mirrors (`--mirrors`) and how often and how sharp the reflections
 /// update (`--reflection-rate`, `--reflection-res`). Each is kept under its own key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Graphics {
@@ -31,6 +32,7 @@ pub struct Graphics {
     pub motion_blur: bool,
     pub wet_roads: WetRoads,
     pub detail: Detail,
+    pub cockpit_lighting: CockpitLighting,
     pub mirrors: bool,
     /// How often the dynamic reflections update (`--reflection-rate`).
     pub reflection_rate: Rate,
@@ -133,14 +135,27 @@ impl Choice for Detail {
     }
 }
 
+impl Choice for CockpitLighting {
+    const ALL: &[Self] = &CockpitLighting::ALL;
+    fn name(self) -> &'static str {
+        CockpitLighting::name(self)
+    }
+    fn label(self) -> &'static str {
+        match self {
+            CockpitLighting::Low => "Low",
+            CockpitLighting::High => "High",
+        }
+    }
+}
+
 /// The Quality section's presets (their cost: `notes/renderer.md` "Cost on an M3 Pro").
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Quality {
-    /// Our lighting at low detail ([`Detail::Low`]), without grass, the roads' relief, the wet roads, the windscreen's glass, the
+    /// Our lighting at low detail ([`Detail::Low`]) and the cockpit's light low, without grass, the roads' relief, the wet roads, the windscreen's glass, the
     /// mirrors or the live reflections ([`Rate::OFF`]: the car reflects the probes baked at load).
     Low,
     /// Our lighting, light grass and every addition but the windscreen's glass; the wet roads without the scenery's
-    /// reflections, the reflections updated every third frame at half size.
+    /// reflections, the reflections updated every third frame at half size, the cockpit's light low.
     Medium,
     High,
     /// High with the Ultra detail and dense grass.
@@ -149,6 +164,17 @@ pub enum Quality {
 
 impl Quality {
     pub const ALL: [Quality; 4] = [Quality::Low, Quality::Medium, Quality::High, Quality::Ultra];
+
+    /// Starting preset for a new install by GPU adapter type (`wgpu::DeviceType`): discrete GPUs start on High,
+    /// integrated GPUs on Medium (M3 Pro hits 50–80 fps at 1080p Medium; users can drop to Low or raise to High/Ultra),
+    /// and software/unknown adapters on Low.
+    pub const fn for_device(device_type: wgpu::DeviceType) -> Quality {
+        match device_type {
+            wgpu::DeviceType::DiscreteGpu => Quality::High,
+            wgpu::DeviceType::IntegratedGpu => Quality::Medium,
+            wgpu::DeviceType::VirtualGpu | wgpu::DeviceType::Cpu | wgpu::DeviceType::Other => Quality::Low,
+        }
+    }
 
     /// Its choices.
     pub const fn graphics(self) -> Graphics {
@@ -159,6 +185,7 @@ impl Quality {
             motion_blur: false,
             wet_roads: WetRoads::High,
             detail: Detail::High,
+            cockpit_lighting: CockpitLighting::High,
             mirrors: true,
             reflection_rate: Rate::ALL[1],
             reflection_scale: ReflectionScale::ThreeQuarters,
@@ -166,6 +193,7 @@ impl Quality {
         match self {
             Quality::Low => Graphics {
                 detail: Detail::Low,
+                cockpit_lighting: CockpitLighting::Low,
                 grass: Grass::Off,
                 windscreen: false,
                 relief: false,
@@ -178,6 +206,7 @@ impl Quality {
             Quality::Medium => Graphics {
                 windscreen: false,
                 wet_roads: WetRoads::Low,
+                cockpit_lighting: CockpitLighting::Low,
                 reflection_rate: Rate::ALL[2],
                 reflection_scale: ReflectionScale::Half,
                 ..high
@@ -481,13 +510,19 @@ impl Form {
         let logs = self.logs_dir().display().to_string();
         let can_upscale = crate::upscaler::available();
         kit::panel(ui, |rows| {
-            let tip =
-                "Fills the monitor at its own resolution, borderless: the compositor can show the frames directly";
-            rows.switch_row("Fullscreen at the monitor's resolution", None, &mut self.fullscreen).on_hover_text(tip);
+            let tip = "Fills the monitor, borderless: the compositor can show the frames directly";
+            rows.switch_row("Fullscreen", None, &mut self.fullscreen).on_hover_text(tip);
 
             let fullscreen = self.fullscreen;
-            row_tip(rows, "Resolution", "The driving window's size when not fullscreen", |ui| {
-                ui.add_enabled_ui(!fullscreen, |ui| {
+            let tip = if fullscreen {
+                "The frame's size, stretched to fill the monitor: below Native the frames are cheaper and softer, the \
+                 HUD stays sharp. One screen's only"
+            } else {
+                "The driving window's size"
+            };
+            let single = self.screens() == Screens::Single;
+            row_tip(rows, "Resolution", tip, |ui| {
+                if !fullscreen {
                     ComboBox::from_id_salt("size").height(320.0).selected_text(size_label(self.size)).show_ui(
                         ui,
                         |ui| {
@@ -496,6 +531,22 @@ impl Form {
                             }
                         },
                     );
+                    return;
+                }
+                ui.add_enabled_ui(single, |ui| {
+                    let label = |size: Option<(u32, u32)>| match (size, self.monitor) {
+                        (Some(size), _) => format!("{}p ({})", size.1, size_label(size)),
+                        (None, Some(monitor)) => format!("Native ({})", size_label(monitor)),
+                        (None, None) => "Native".to_owned(),
+                    };
+                    let selected = label(self.fullscreen_size);
+                    let mut chosen = self.fullscreen_size;
+                    ComboBox::from_id_salt("fullscreen size").height(320.0).selected_text(selected).show_ui(ui, |ui| {
+                        for size in std::iter::once(None).chain(fullscreen_sizes(self.monitor).into_iter().map(Some)) {
+                            ui.selectable_value(&mut chosen, size, label(size));
+                        }
+                    });
+                    self.fullscreen_size = chosen;
                 });
             });
 
@@ -729,8 +780,8 @@ impl Form {
         kit::group_label(ui, "Quality", None);
         let g = &mut self.graphics;
         kit::panel(ui, |rows| {
-            let tip = "Sets the choices below. Low: the sky, sun and shadows at low detail, no live reflections, nothing else. Medium: all but Windscreen, with light grass, \
-                       wet roads at low, the reflections every third frame at 50 %. High: all but Sharper shadows, \
+            let tip = "Sets the choices below. Low: the sky, sun and shadows at low detail, cockpit lighting low, no live reflections, nothing else. Medium: all but Windscreen, with light grass, \
+                       wet roads at low, cockpit lighting low, the reflections every third frame at 50 %. High: all but Sharper shadows, \
                        with light grass, the reflections every 2nd frame at 75 %. Ultra: all, with dense grass, \
                        the reflections every frame at 100 %. The render scale and motion blur \
                        stay as they are";
@@ -778,6 +829,21 @@ impl Form {
                        frame time, and video memory on long stages";
             rows.row("Lighting detail", |ui| {
                 combo(ui, "detail", None, &mut g.detail, &Detail::ALL, Detail::label).on_hover_text(tip);
+            });
+
+            let tip = "The car's own shadow inside the cockpit: the sun patches through the windows. High: their edges \
+                       soft. Low, for weak GPUs: harder, slightly stepped edges, most seen with a low sun. About 0.25 ms \
+                       a frame at 1080p on a weak GPU, only in the cockpit view";
+            rows.row("Cockpit lighting", |ui| {
+                combo(
+                    ui,
+                    "cockpit lighting",
+                    None,
+                    &mut g.cockpit_lighting,
+                    &CockpitLighting::ALL,
+                    CockpitLighting::label,
+                )
+                .on_hover_text(tip);
             });
 
             let tip = "In the cockpit: the rear-view and door mirrors show the stage, the car and the cars behind. \
@@ -863,4 +929,28 @@ impl Form {
 
 fn size_label((w, h): (u32, u32)) -> String {
     format!("{w} x {h}")
+}
+
+/// Fullscreen's resolutions below the monitor's (`viewer --resolution`): the common heights in its shape, largest
+/// first; 16:9 while the monitor is unknown.
+pub fn fullscreen_sizes(monitor: Option<(u32, u32)>) -> Vec<(u32, u32)> {
+    let (width, height) = monitor.unwrap_or((3840, 2160));
+    let width_at =
+        |side: u32| ((u64::from(width) * u64::from(side) + u64::from(height) / 2) / u64::from(height.max(1))) as u32;
+    [2160, 1440, 1080, 900, 720].into_iter().filter(|&side| side < height).map(|side| (width_at(side), side)).collect()
+}
+
+#[cfg(test)]
+mod fullscreen_size_tests {
+    use super::fullscreen_sizes;
+
+    #[test]
+    fn fullscreen_sizes_keep_the_monitor_shape() {
+        assert_eq!(
+            fullscreen_sizes(Some((5120, 2880))),
+            [(3840, 2160), (2560, 1440), (1920, 1080), (1600, 900), (1280, 720)]
+        );
+        assert_eq!(fullscreen_sizes(Some((2560, 1600))), [(2304, 1440), (1728, 1080), (1440, 900), (1152, 720)]);
+        assert_eq!(fullscreen_sizes(None)[0], (2560, 1440));
+    }
 }

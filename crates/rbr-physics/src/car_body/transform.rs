@@ -8,7 +8,7 @@
 //! the caller answers (`FrameWalk`, `FrameCompose`).
 
 use crate::car_body::store::CarStore;
-use crate::math::vec::Vec3;
+use crate::math::vec::{Vec3, Vec4};
 
 /// Walks `a` against `b` on `entity` and returns the walked vector. The walk is the entities port's (`entities::walk`);
 /// here it is an external the caller answers.
@@ -16,11 +16,12 @@ pub trait FrameWalk {
     fn walk_vector(&mut self, entity: u32, a: Vec3, b: u32) -> Vec3;
 }
 
-/// Composes the frame `a` with `t` into `out`: copies `a` to `out`, then walks the car's tree against `t`. The walk is
-/// the entities port's (`entities::walk`); here it is an external the caller answers.
+/// Composes the frame row `a` with `t`: the original copies `a` to its output `out`, then walks the car's tree against
+/// `t`. The walk is the entities port's (`entities::walk`); here it is an external the caller answers. `out` names the
+/// original's output only (the walk's passage test takes its range).
 pub trait FrameCompose {
-    /// `compose(a, t, out)` on the entity `entity`. Returns `out`.
-    fn compose_frames(&mut self, entity: u32, a: u32, t: u32, out: u32) -> u32;
+    /// `compose(a, t, out)` on the entity `entity`: the composed row.
+    fn compose_frames(&mut self, entity: u32, a: Vec4, t: u32, out: u32) -> Vec4;
 }
 
 /// The world frame global, which the original asserts is set (it logs and traps when it is zero).
@@ -42,16 +43,14 @@ pub fn body_to_world_pair<S: CarStore>(walk: &mut impl FrameWalk, mem: &S, car: 
     walk.walk_vector(body, a, car)
 }
 
-/// Composes the car's frame `a` with the world frame into `b`. Returns `b`.
-pub fn world_compose(compose: &mut impl FrameCompose, car: u32, a: u32, b: u32) -> u32 {
-    compose.compose_frames(car, a, frame(), b);
-    b
+/// Composes the car's frame row `a` with the world frame (the original's output at `b`). Returns the row.
+pub fn world_compose(compose: &mut impl FrameCompose, car: u32, a: Vec4, b: u32) -> Vec4 {
+    compose.compose_frames(car, a, frame(), b)
 }
 
-/// Composes `a` from the body's frame against the car into `b`. Returns `b`.
-pub fn body_compose<S: CarStore>(compose: &mut impl FrameCompose, mem: &S, car: u32, a: u32, b: u32) -> u32 {
+/// Composes the row `a` from the body's frame against the car (the original's output at `b`). Returns the row.
+pub fn body_compose<S: CarStore>(compose: &mut impl FrameCompose, mem: &S, car: u32, a: Vec4, b: u32) -> Vec4 {
     let body = mem.body(car);
     assert_ne!(body, 0, "body_compose: the body is unset (the original halts here)");
-    compose.compose_frames(body, a, car, b);
-    b
+    compose.compose_frames(body, a, car, b)
 }

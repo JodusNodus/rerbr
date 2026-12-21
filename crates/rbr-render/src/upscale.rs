@@ -720,6 +720,7 @@ mod tests {
             interactive: Vec::new(),
             texture_names: BTreeMap::new(),
             textures,
+            backlight: None,
             start_digits: None,
             snow_ground: false,
             relief_grains: Default::default(),

@@ -46,6 +46,7 @@ fn playback(frames: &[Vec<u8>]) -> Playback {
         drive: Drive::parse(&bytes).unwrap(),
         parts: Vec::new(),
         offset: Vec3::ZERO,
+        wheel_shift: [Vec3::ZERO; WHEELS],
         clock: 0.0,
         paused: false,
         rate: 1.0,
@@ -95,6 +96,24 @@ fn a_live_frame_of_several_periods_says_so() {
 fn physics_frame_maps_to_stage_by_swapping_y_and_z() {
     let p = physics_to_stage().transform_point3(Vec3::new(1.0, 2.0, 3.0));
     assert_eq!(p, Vec3::new(1.0, 3.0, 2.0));
+}
+
+#[test]
+fn hubs_steer_together_and_lean_in_on_both_sides() {
+    // A left turn, with both tops tilted towards the car. The two outward axles have the same Z.
+    let forward = Vec3::new(0.6, -0.8, 0.0);
+    for (k, side) in [(0, 1.0), (1, -1.0), (2, 1.0), (3, -1.0)] {
+        let axle = Vec3::new(0.8 * side, 0.6 * side, 0.1).normalize();
+        let hub = wheel_to_body(k, axle);
+        assert!(hub.transform_vector3(Vec3::X * side).abs_diff_eq(axle, 1e-6));
+        assert!(hub.transform_vector3(Vec3::NEG_Z).abs_diff_eq(forward, 1e-6));
+        let top = hub.transform_vector3(Vec3::Y);
+        assert!(top.x * side < 0.0 && top.z > 0.99);
+        let rolled = hub * Mat4::from_axis_angle(WHEEL_ROLL_AXIS, std::f32::consts::FRAC_PI_2);
+        assert!(rolled.transform_vector3(Vec3::Y).abs_diff_eq(forward, 1e-6));
+        assert_eq!(wheel_to_body(k, Vec3::X * side), model_to_body());
+        assert_eq!(wheel_to_body(k, Vec3::ZERO), model_to_body());
+    }
 }
 
 #[test]
@@ -221,4 +240,27 @@ fn door_angles_hang_and_reset() {
     assert_eq!(p.door_placement(0), p.body());
     p.reset(Drive::parse(&frames.concat()).unwrap());
     assert_eq!(p.door_angles, [HINGE_DEFAULT_ANGLE; DOORS]);
+}
+
+#[test]
+fn a_tyres_round_box_holds_it_however_it_rolls() {
+    let centre = Vec3::new(0.8, 0.3, -1.2);
+    let vertex = |p: Vec3| Vertex { position: (centre + p).to_array(), ..bytemuck::Zeroable::zeroed() };
+    let tyre: Vec<Vertex> = (0..64)
+        .flat_map(|k| {
+            let a = k as f32 / 64.0 * std::f32::consts::TAU;
+            [-0.1, 0.12].map(|x| vertex(Vec3::new(x, 0.3 * a.cos(), 0.25 * a.sin())))
+        })
+        .collect();
+    let round = round_bounds(&tyre, centre).expect("a box");
+    assert!((round.center - Vec3::new(0.01, 0.0, 0.0)).length() < 1e-5, "{round:?}");
+    assert!((round.half_extent - Vec3::new(0.11, 0.3, 0.3)).length() < 1e-5, "{round:?}");
+    for roll in [0.0f32, 0.4, 0.785, 2.0, 5.5] {
+        let turn = Mat4::from_axis_angle(WHEEL_ROLL_AXIS, roll) * Mat4::from_translation(-centre);
+        for v in &tyre {
+            let p = turn.transform_point3(Vec3::from(v.position)) - round.center;
+            assert!(p.abs().cmple(round.half_extent + 1e-5).all(), "{roll} {p}");
+        }
+    }
+    assert_eq!(round_bounds(&[], centre), None);
 }

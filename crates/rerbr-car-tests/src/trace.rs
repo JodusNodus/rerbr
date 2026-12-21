@@ -77,6 +77,11 @@ pub struct Sample {
 }
 
 impl Sample {
+    /// The handling tests count a spin above 60 degrees of sideslip while moving faster than 3 m/s.
+    pub(crate) fn spinning(&self) -> bool {
+        self.beta.abs() > 60.0 && self.v > 3.0
+    }
+
     fn from_raw(raw: &RawSample, before: Option<&CarPose>, dt: f64) -> Self {
         let pose = raw.pose;
         let f = pose.forward();
@@ -335,7 +340,7 @@ impl Trace {
         let first_t = run[0].t;
         let i = run.partition_point(|s| s.t - first_t < a);
         let j = b.map_or(run.len(), |b| run.partition_point(|s| s.t - first_t <= b));
-        run[i..j.min(run.len())].iter().any(|s| s.beta.abs() > 60.0 && s.v > 3.0)
+        run[i..j.min(run.len())].iter().any(Sample::spinning)
     }
 
     /// The samples before the run: 2.5 s before its start (handling's `before`).
@@ -397,6 +402,39 @@ mod tests {
             wheel_centre: [[0.0; 3]; 4],
             cg: [0.0; 3],
         }
+    }
+
+    #[test]
+    fn ramp_records_the_first_moving_spin_even_after_the_peak_window() {
+        use crate::metrics::analyse_ramp;
+
+        let mut samples: Vec<_> = (0..700).map(|i| raw(i as f64 * 0.01, 20.0)).collect();
+        for (i, sample) in samples.iter_mut().enumerate() {
+            sample.since = Some(sample.t - 1.0);
+            // Give the ramp an early peak, then a late slide to the right (negative lateral g).
+            sample.pose.velocity[0] = if (120..150).contains(&i) { -1.0 } else { 0.0 };
+        }
+        samples[0].pose.velocity = [20.0, 0.0, 0.0]; // approach
+        for sample in &mut samples[550..] {
+            sample.pose.velocity = [3.0, 0.0, 0.0]; // too slow
+        }
+        let steady = analyse_ramp(&Trace::new(samples.clone())).unwrap();
+        assert!(!steady.spun && steady.spin.is_none());
+
+        samples[600].pose.velocity = [17.0, 0.0, 0.0];
+        samples[600].control.steering = -0.75;
+        samples[600].control.throttle = 0.625;
+        for sample in &mut samples[601..] {
+            sample.pose.velocity = [18.0, 0.0, 0.0];
+        }
+        let trace = Trace::new(samples);
+        let ramp = analyse_ramp(&trace).unwrap();
+        assert!(ramp.spun && trace.spun(0.0, None));
+        let spin = ramp.spin.unwrap();
+        assert_eq!(spin.t, 5.0);
+        assert!(spin.t > ramp.peak_t + 3.0 && !ramp.os);
+        assert_eq!((spin.v, spin.steer, spin.throttle), (17.0, 0.75, 0.625));
+        assert!((ramp.max_abs_beta - 90.0).abs() < 0.001);
     }
 
     #[test]

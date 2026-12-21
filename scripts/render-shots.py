@@ -10,11 +10,10 @@ drive frame (`at`) the autopilot has reached; the shot is one `viewer --screensh
 same picture. They serve as README pictures and as the reference for graphics changes: render before and after a
 change, then `--compare` the folders.
 
-Needs the release `rerbr`, `viewer` and `rbr-standalone` (`cargo build --release`), the game install (the launcher
-settings' install folder; `dev.env`'s folders, RBR_DATA among them, are left out: `DEV_FOLDERS`) with NGP and the RallySimFans stages and cars the shots name (and the five Assetto Corsa
-tracks of the `golden-akina`, `golden-nordschleife`, `golden-sa-calobra`, `fog-crequy` and `day-joux-verte` shots, imported with
-`rbr-ac-tracks import` under their default folder names), and, for the
-same textures as the committed list was made with, the upscaler (`Upscaler/` in the files folder). The player's
+Needs release builds of `rerbr`, `viewer` and `rbr-standalone` and the launcher's game install with NGP and
+the stages and cars named in the shots. The six Assetto Corsa imports are Gabiria–Legazpi 2004, Akina Uphill,
+Nordschleife, Sa Calobra, Crequy and Joux Verte SS7 reversed (see IMPORTED below). To match the committed
+textures, install the upscaler (`Upscaler/` in the files folder). The player's
 launcher-settings.ini is only read (its install folder and NGP paths); the rest comes from `SETTINGS` below, in a
 temporary files folder, so a player's own options do not change a shot. Writes DIR/<name>.png, DIR/<name>.log (the
 exact command) and DIR/manifest.json (build and tool versions). `--previews DIR` also writes JPEGs (at most 1920x1080) there
@@ -132,6 +131,14 @@ def shot_command(build, lines, shot, out, size):
     clock = ['--sun', shot['sun']] if 'sun' in shot else ['--clock', shot['clock']] if 'clock' in shot else []
     command += ['--size', size, '--screenshot', str(out)] + COMMON + VIEWS[shot['view']] + clock + shot.get('args', []) + ['--at', str(shot['at'])]
     return env, command + rest + ['--pilot', 'autopilot']
+
+
+def check_stage(command, shot):
+    """The launcher can silently select a retail stage when a requested map is missing."""
+    used = Path(command[1]).name
+    match = re.fullmatch(r'track-(\d+)_[a-z]', used, re.I)
+    if not match or int(match[1]) != shot['stage']:
+        sys.exit(f"{shot['name']}: asked for stage {shot['stage']}, the launcher chose {used!r}")
 
 
 def check_car(command, shot):
@@ -276,10 +283,10 @@ GROUPS = [('day', 'Day'), ('golden', 'Golden hour'), ('rain', 'Rain'), ('fog', '
 RETAIL = {52: 'Sipirkakim'}  # the retail stages the list uses; the Maps folder names only the RSF ones
 # Assetto Corsa tracks imported with their default folder names (`rbr-ac-tracks import`, the launcher's Import): the
 # number the launcher gives a BTB folder is a hash of its name, so these hold on any install that imported them.
-# 1996319 is the exception: Joux Verte's SS7 run the other way, `ac --reverse-ai --name AC_Joux_Verte_SS7_2020_reverse`
-# (notes/assetto.md).
+# Gabiria uses AC_Gabiria_Legazpi_2004 (ss_gabiria, layout gl). Joux Verte's SS7 runs the other way
+# (`ac --reverse-ai --name AC_Joux_Verte_SS7_2020_reverse`, notes/assetto.md).
 IMPORTED = {1290447: 'Akina Uphill', 1333662: 'Nordschleife', 1282190: 'Sa Calobra', 1126035: 'Crequy',
-            1996319: 'Joux Verte SS7 reversed'}
+            1996319: 'Joux Verte SS7 reversed', 1162913: 'Gabiria–Legazpi 2004 by SuperStage'}
 # The DiRT Rally stages (`rbr-dirt-rally`, notes/dirt-rally.md): their startable ids and names.
 DIRT = {1060170: 'Ouninpohja 1', 1754020: 'Col de Turini 1', 1857944: 'Ghymno 1', 1685022: 'Vargasen 1',
         1728441: 'Hafren 1', 1116154: 'Panzerplatte 1', 1268875: 'Pikes Peak', 1887843: 'Ouninpohja 2', 1803961: 'Col de Turini 2',
@@ -411,6 +418,7 @@ def render(a, home, shots):
         try:
             env, command = shot_command(a.build, lines, shot, png, a.size)
             try:
+                check_stage(command, shot)
                 check_car(command, shot)
             except SystemExit as refused:
                 print(refused.code, file=sys.stderr)

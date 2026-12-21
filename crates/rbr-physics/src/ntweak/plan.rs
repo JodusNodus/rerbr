@@ -1,4 +1,4 @@
-//! The NTweak walk over a [`TweakStore`]: the group's effects worked out before anything is written (`super` describes
+//! The NTweak walk over [`Words`]: the group's effects worked out before anything is written (`super` describes
 //! the walk, `layout` applies the plan on game memory and holds the readers' entries and the tweak words' offsets).
 
 use rbr_formats::lsp::Node;
@@ -10,8 +10,8 @@ use super::layout::{
     float_word, member_at, INTEGER_VTABLE, ITEM_BLOCK, NGP_TABLE, NGP_TABLE_VTABLE, REAL_VTABLE, UNSIGNED_VTABLE,
     VALUE, VECTOR4_VTABLE, VECTOR_VALUE, VECTOR_VTABLE,
 };
-use super::store::TweakStore;
 use super::{atof, atoi, is_float, is_integer, quoted_name, set_bit, Unsupported};
+use crate::store::records::Words;
 
 /// The floats NGP's reader takes after the unsigned: three rows of ten.
 pub(crate) const NGP_TABLE_LEN: usize = 30;
@@ -82,7 +82,7 @@ enum Reader {
 
 /// The member's reader: the key table's where it has one, else (a key NGP appends, whose member is of the type the
 /// constructor made it) by the member's own table word.
-fn reader_of<S: TweakStore>(store: &S, member: u32, info: &KeyInfo) -> Result<Reader, Unsupported> {
+fn reader_of<S: Words + ?Sized>(store: &S, member: u32, info: &KeyInfo) -> Result<Reader, Unsupported> {
     Ok(match info.reader {
         ReaderKind::Real => Reader::Real,
         ReaderKind::Vector => Reader::Vector,
@@ -93,7 +93,7 @@ fn reader_of<S: TweakStore>(store: &S, member: u32, info: &KeyInfo) -> Result<Re
             None => return Err(Unsupported("a bit-field of a class not ported")),
         },
         ReaderKind::ObjIdQueue => return Err(Unsupported("a member whose reader is not ported")),
-        ReaderKind::Unknown => match store.vtable(member) {
+        ReaderKind::Unknown => match store.u32(member) {
             REAL_VTABLE => Reader::Real,
             VECTOR_VTABLE => Reader::Vector,
             VECTOR4_VTABLE => Reader::Vector4,
@@ -128,19 +128,19 @@ fn inner_group_of(class: Class) -> InnerGroup {
 }
 
 /// The word at `at` as the walk has left it so far: its last store, else memory's.
-fn current<S: TweakStore>(store: &S, out: &[Action], at: u32) -> u32 {
+fn current<S: Words + ?Sized>(store: &S, out: &[Action], at: u32) -> u32 {
     out.iter()
         .rev()
         .find_map(|a| match a {
             Action::Store(to, value) if *to == at => Some(*value),
             _ => None,
         })
-        .unwrap_or_else(|| store.word(at))
+        .unwrap_or_else(|| store.u32(at))
 }
 
 /// The bit-field at `member`: the items from `i` on that start with `+` or `-`, each setting or clearing its bit in
 /// the mask. Returns the item after the last one taken.
-fn bit_field<S: TweakStore>(
+fn bit_field<S: Words + ?Sized>(
     store: &S,
     member: u32,
     names: &[&str],
@@ -167,7 +167,7 @@ pub(super) fn lookup(class: Class, key: &str) -> Option<KeyInfo> {
 }
 
 /// One step of the walk at item `i`: the item to go on at, or `None` when the walk ends.
-fn step<'a, S: TweakStore>(
+fn step<'a, S: Words + ?Sized>(
     store: &S,
     this: u32,
     class: Class,
@@ -240,7 +240,7 @@ fn inner_group<'a>(this: u32, class: Class, group: &'a [Node], out: &mut Vec<Act
 
 /// The walk over one group: the name, the items, then the post-walk entry. A member object's group (a base member,
 /// such as a wheel's spring-damper) is walked in place, as its own parse does it.
-fn walk<'a, S: TweakStore>(
+fn walk<'a, S: Words + ?Sized>(
     store: &S,
     this: u32,
     class: Class,
@@ -272,7 +272,12 @@ pub struct Plan<'a> {
 }
 
 /// The walk over the group, or `Unsupported` for a group it does not cover.
-pub fn plan<'a, S: TweakStore>(store: &S, this: u32, class: Class, items: &'a [Node]) -> Result<Plan<'a>, Unsupported> {
+pub fn plan<'a, S: Words + ?Sized>(
+    store: &S,
+    this: u32,
+    class: Class,
+    items: &'a [Node],
+) -> Result<Plan<'a>, Unsupported> {
     let mut actions = Vec::new();
     walk(store, this, class, items, &mut actions)?;
     Ok(Plan { actions })

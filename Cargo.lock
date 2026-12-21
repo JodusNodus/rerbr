@@ -2534,7 +2534,6 @@ name = "rbr-ffb"
 version = "0.1.0"
 dependencies = [
  "rbr-physics",
- "rerbr-car-contract",
 ]
 
 [[package]]
@@ -2585,7 +2584,7 @@ dependencies = [
 
 [[package]]
 name = "rbr-launcher"
-version = "0.1.0-alpha.10"
+version = "0.1.0-alpha.11"
 dependencies = [
  "egui",
  "egui-wgpu",
@@ -2603,12 +2602,15 @@ dependencies = [
  "rbr-formats",
  "rbr-gameplay",
  "rbr-input",
+ "rbr-ngp-car",
  "rbr-recording",
  "rbr-render",
  "rbr-school",
  "rbr-season",
  "rbr-session",
  "rbr-sound",
+ "rerbr-car-physics",
+ "rerbr-tyre-model",
  "rustix 1.1.5",
  "serde_json",
  "sevenz-rust2",
@@ -2683,6 +2685,7 @@ dependencies = [
  "rayon",
  "rbr-btb",
  "rbr-btb-writer",
+ "rbr-car-spec",
  "rbr-counters",
  "rbr-formats",
  "rbr-gameplay",
@@ -2719,6 +2722,7 @@ version = "0.1.0"
 dependencies = [
  "rbr-formats",
  "rbr-gameplay",
+ "rbr-recording",
 ]
 
 [[package]]
@@ -2737,6 +2741,7 @@ dependencies = [
  "hound",
  "lewton",
  "rbr-btb",
+ "rbr-car-spec",
  "rbr-engine",
  "rbr-formats",
  "rbr-gameplay",
@@ -2763,6 +2768,7 @@ dependencies = [
  "rbr-ffb",
  "rbr-formats",
  "rbr-gameplay",
+ "rbr-input",
  "rbr-ngp-car",
  "rbr-physics",
  "rbr-recording",
@@ -2772,10 +2778,12 @@ dependencies = [
  "rbr-sound",
  "rbr-tyre",
  "rerbr-car-contract",
+ "rerbr-car-damage",
  "rerbr-car-physics",
  "rerbr-car-tests",
  "rerbr-contacts",
  "rerbr-tyre-model",
+ "serde_json",
 ]
 
 [[package]]
@@ -2875,6 +2883,14 @@ name = "rerbr-car-contract"
 version = "0.1.0"
 
 [[package]]
+name = "rerbr-car-damage"
+version = "0.1.0"
+dependencies = [
+ "rbr-gameplay",
+ "rbr-physics",
+]
+
+[[package]]
 name = "rerbr-car-physics"
 version = "0.1.0"
 dependencies = [
@@ -2885,6 +2901,7 @@ dependencies = [
  "rbr-ngp-car",
  "rbr-tyre",
  "rerbr-car-contract",
+ "rerbr-car-tests",
  "rerbr-tyre-model",
 ]
 
@@ -2908,6 +2925,8 @@ name = "rerbr-tyre-model"
 version = "0.1.0"
 dependencies = [
  "libm",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

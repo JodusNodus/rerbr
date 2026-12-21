@@ -90,6 +90,12 @@ pub fn load(start: &Start, mut settings: Settings) -> Result<Form, String> {
     catalog.add_tracks_folder(&here.join(rbr_btb::player::TRACKS));
     catalog.add_classic_stages(&here.join(rbr_btb::player::TRACKS));
     catalog.set_community_cars(&paths.data, &root, &here.join(crate::car_packs::DIR));
+    // The built-in cars are brought to this binary's versions (and their NGP physics filled) before the scan of
+    // `vehicles/` lists them; the read-only starts (`--list`, `--command`, `--screenshot`) write nothing.
+    if !start.read_only {
+        let errors = crate::builtin_cars::update(here, &pack_corpus(&catalog, here));
+        errors.iter().for_each(|e| eprintln!("launcher: built-in cars: {e}"));
+    }
     catalog.add_vehicles(&here.join(crate::catalog::VEHICLES), &paths.data);
     move_renamed_keys(&mut settings, &catalog.renamed);
     catalog.offer(&catalog::ngp_cars(Path::new(&or_folder(settings.ngp_physics.as_deref(), &folder.ngp_physics))));
@@ -120,6 +126,22 @@ fn labelled_roots(labelled: &[(String, PathBuf)], root: &str) -> Vec<(String, Pa
         }
     }
     roots
+}
+
+/// The folders of the NGP physics packs a car's physics is learnt from (as the content import's `Known::packs`):
+/// the ones holding the catalog's pack cars, and the added cars' own `rsfdata/cars`.
+fn pack_corpus(catalog: &Catalog, here: &Path) -> Vec<PathBuf> {
+    let mut folders: Vec<PathBuf> = Vec::new();
+    let packs = catalog.all_cars.iter().filter_map(|car| match &car.physics {
+        catalog::Physics::Pack(path) => path.parent().map(Path::to_path_buf),
+        _ => None,
+    });
+    for folder in packs.chain([here.join(crate::car_packs::DIR).join("rsfdata").join("cars")]) {
+        if !folders.contains(&folder) {
+            folders.push(folder);
+        }
+    }
+    folders
 }
 
 /// The FFB sensitivities and camera nudges saved under a pack car's earlier key (`Catalog::renamed`) go to its key
@@ -305,6 +327,7 @@ impl Form {
             weather_adjust: false,
             stage_wears: Default::default(),
             wear: settings.wear.map(|w| w.min(2)),
+            gravel_setup_maps: settings.gravel_setup_maps.clone(),
             tyre: settings.tyre.unwrap_or(TyreChoice::Auto),
             size,
             sizes: vec![size],
@@ -347,6 +370,15 @@ impl Form {
                 parts: settings.hud_hide.unwrap_or_default(),
                 layout: settings.hud_layout.unwrap_or_default(),
             },
+            graphics_defaulted: settings.grass.is_none()
+                && settings.windscreen.is_none()
+                && settings.relief.is_none()
+                && settings.wet_roads.is_none()
+                && settings.detail.is_none()
+                && settings.cockpit_lighting.is_none()
+                && settings.mirrors.is_none()
+                && settings.reflection_rate.is_none()
+                && settings.reflection_scale.is_none(),
             graphics: Graphics {
                 grass: settings.grass.unwrap_or(DEFAULT_GRAPHICS.grass),
                 windscreen: settings.windscreen.unwrap_or(DEFAULT_GRAPHICS.windscreen),
@@ -354,6 +386,7 @@ impl Form {
                 motion_blur: settings.motion_blur.unwrap_or(DEFAULT_GRAPHICS.motion_blur),
                 wet_roads: settings.wet_roads.unwrap_or(DEFAULT_GRAPHICS.wet_roads),
                 detail: settings.detail.unwrap_or(DEFAULT_GRAPHICS.detail),
+                cockpit_lighting: settings.cockpit_lighting.unwrap_or(DEFAULT_GRAPHICS.cockpit_lighting),
                 mirrors: settings.mirrors.unwrap_or(DEFAULT_GRAPHICS.mirrors),
                 reflection_rate: settings.reflection_rate.unwrap_or(DEFAULT_GRAPHICS.reflection_rate),
                 reflection_scale: settings.reflection_scale.unwrap_or(DEFAULT_GRAPHICS.reflection_scale),
@@ -367,6 +400,7 @@ impl Form {
             present: settings.present.map_or_else(Present::default, Present::offered),
             max_fps: settings.max_fps.unwrap_or(0),
             fullscreen: settings.fullscreen.unwrap_or(true),
+            fullscreen_size: settings.fullscreen_size.flatten(),
             triple: settings.triple.unwrap_or(false),
             triple_diagonal: settings.triple_diagonal.unwrap_or(TRIPLE_DIAGONAL_DEFAULT),
             triple_bezel: settings.triple_bezel.unwrap_or(TRIPLE_BEZEL_DEFAULT),
@@ -476,6 +510,7 @@ impl Form {
             clouds: self.clouds,
             precipitation: self.precipitation,
             wear: self.wear,
+            gravel_setup_maps: self.gravel_setup_maps.clone(),
             tyre: Some(self.tyre),
             size: Some(self.size),
             fov: Some(self.fov),
@@ -504,6 +539,7 @@ impl Form {
             motion_blur: Some(self.graphics.motion_blur),
             wet_roads: Some(self.graphics.wet_roads),
             detail: Some(self.graphics.detail),
+            cockpit_lighting: Some(self.graphics.cockpit_lighting),
             mirrors: Some(self.graphics.mirrors),
             reflection_rate: Some(self.graphics.reflection_rate),
             reflection_scale: Some(self.graphics.reflection_scale),
@@ -513,6 +549,7 @@ impl Form {
             present: Some(self.present),
             max_fps: Some(self.max_fps),
             fullscreen: Some(self.fullscreen),
+            fullscreen_size: Some(self.fullscreen_size),
             triple: Some(self.triple),
             triple_diagonal: Some(self.triple_diagonal),
             triple_bezel: Some(self.triple_bezel),
@@ -684,8 +721,11 @@ mod tests {
         assert!(form.paths.data.is_dir(), "the dedicated game folder is created");
         assert_eq!(form.paths.patch, None);
         assert!(form.catalog.map(777).is_some());
-        // No retail slots disc-less (only pack cars, if `RBR_RSF` lends any).
-        assert!(form.catalog.all_cars.iter().all(|c| matches!(c.physics, catalog::Physics::Pack(_))));
+        // No retail slots disc-less: the built-in cars this load installed (and pack cars, if `RBR_RSF` lends any).
+        let built_in = crate::builtin_cars::embedded();
+        let cars = &form.catalog.all_cars;
+        assert!(cars.iter().all(|c| !matches!(c.physics, catalog::Physics::Archive)));
+        assert_eq!(cars.iter().filter(|c| matches!(c.physics, catalog::Physics::Spec(_))).count(), built_in.len());
         // Without the flag the same folder is no game.
         let plain = Settings::default();
         std::fs::write(&settings_file, plain.to_text()).unwrap();

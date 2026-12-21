@@ -29,16 +29,23 @@ impl passenger_ctor::StepHost for StepCalls<'_> {
         let row = Vec4 { x: point[0], y: point[1], z: point[2], w: f32::from_bits(crate::step::RESIDUE) };
         let walker = rbr_formats::exe_data::u32(0x007C_BB00).expect("the identity-node pointer is exe data");
         let done = crate::step::entities::mb560(self.host, &mut self.mem, walker, row, host, out);
-        crate::step::entities::store_row(self.host, &mut self.mem, out, done);
+        // The walk's out row is the passenger's velocity, the car state's words.
+        let own = &self.host.typed().car.own;
+        for (k, lane) in [done.x, done.y, done.z, done.w].into_iter().enumerate() {
+            assert!(
+                own.set_address_word(out + 4 * k as u32, lane.to_bits()),
+                "the walk's out row is the held passenger's"
+            );
+        }
     }
 
     fn spring(&mut self, this: u32, dt: f32) {
         self.host.ran_direct();
-        passenger_ctor::spring(&mut self.mem, this, dt);
+        crate::step::car_body::on_car_in(self.host, &mut self.mem, |s| passenger_ctor::spring(s, this, dt));
     }
 
     fn pull(&mut self, this: u32, dt: f32) -> u32 {
         self.host.ran_direct();
-        layout::passenger_pull(&mut self.mem, this, dt)
+        crate::step::car_body::on_car_in(self.host, &mut self.mem, |s| layout::passenger_pull(s, this, dt))
     }
 }

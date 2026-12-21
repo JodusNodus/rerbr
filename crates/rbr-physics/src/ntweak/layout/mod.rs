@@ -1,16 +1,16 @@
-//! The NTweak apply and tweak constructors on game memory, and `Mem`'s [`TweakStore`] (`super` describes the walk,
-//! `plan` works it out).
+//! The NTweak apply and tweak constructors over [`Words`] (the walk's records, `store::records`, or game memory;
+//! `super` describes the walk, `plan` works it out).
 
 use rbr_formats::lsp::Node;
 use rbr_formats::lsp_keys::{Class, KeyInfo};
 
 use super::plan::Action;
-use super::store::TweakStore;
 use super::Unsupported;
 
 use crate::math::vec::clear_vec4;
 use crate::mem::Mem;
 use crate::physics_core::layout::material;
+use crate::store::records::Words;
 
 pub use super::plan::{plan, Plan};
 
@@ -49,55 +49,32 @@ pub(crate) fn float_word(at: u32, k: usize) -> u32 {
     at + 4 * k as u32
 }
 
-/// The calls the walk makes outside the object.
-pub trait ApplyHost {
+/// The calls the walk makes outside the object, on the store `W` it writes (the boot's records).
+pub trait ApplyHost<W: ?Sized = Mem> {
     /// `E11_StackAlloc(len, g_tokenHeap, 0x10)`: `len` bytes for the object's name.
-    fn alloc_name(&mut self, mem: &mut Mem, len: u32) -> u32;
+    fn alloc_name(&mut self, mem: &mut W, len: u32) -> u32;
     /// The object's slot 17 (`Unk44`), after its items.
-    fn after_parse(&mut self, mem: &mut Mem, this: u32);
+    fn after_parse(&mut self, mem: &mut W, this: u32);
     /// `CDictBase::Find` on the definition registry (0x7c8040): the index of the definition named `name`.
-    fn def_index(&mut self, mem: &Mem, name: &str) -> Option<u32>;
+    fn def_index(&mut self, mem: &W, name: &str) -> Option<u32>;
     /// The definition manager's slot 5 (`CDefManager::Vf14`, 0x501ef0) on one item of a group the walk hands it:
     /// `factory`'s definition named `name` (copied to the token-heap block `block`), found in the registry or made,
     /// then the item's `group` walked on it.
-    fn define(
-        &mut self,
-        mem: &mut Mem,
-        factory: &str,
-        block: u32,
-        name: &str,
-        group: &[Node],
-    ) -> Result<(), Unsupported>;
-}
-
-impl TweakStore for Mem {
-    #[inline]
-    fn word(&self, at: u32) -> u32 {
-        self.u32(at)
-    }
-
-    #[inline]
-    fn vtable(&self, at: u32) -> u32 {
-        self.u32(at)
-    }
-
-    #[inline]
-    fn store_dirty(&mut self, at: u32, value: u32) {
-        self.set_u32(at + DIRTY, value);
-    }
+    fn define(&mut self, mem: &mut W, factory: &str, block: u32, name: &str, group: &[Node])
+        -> Result<(), Unsupported>;
 }
 
 /// `text` and its NUL at `at`.
-fn write_string(mem: &mut Mem, at: u32, text: &str) {
+fn write_string<W: Words + ?Sized>(mem: &mut W, at: u32, text: &str) {
     let mut bytes = text.as_bytes().to_vec();
     bytes.push(0);
-    mem.map(at, &bytes);
+    mem.write(at, &bytes);
 }
 
 impl Plan<'_> {
     /// The names, the members' values, the definitions and the slot-17 calls, in the walk's order. Fails only when a
     /// definition's own walk does.
-    pub fn apply(self, mem: &mut Mem, host: &mut impl ApplyHost) -> Result<(), Unsupported> {
+    pub fn apply<W: Words + ?Sized>(self, mem: &mut W, host: &mut impl ApplyHost<W>) -> Result<(), Unsupported> {
         let mut block = 0;
         for action in self.actions {
             match action {
@@ -127,9 +104,9 @@ impl Plan<'_> {
 }
 
 /// [`plan`], then [`Plan::apply`].
-pub fn apply(
-    mem: &mut Mem,
-    host: &mut impl ApplyHost,
+pub fn apply<W: Words + ?Sized>(
+    mem: &mut W,
+    host: &mut impl ApplyHost<W>,
     this: u32,
     class: Class,
     items: &[Node],
@@ -144,8 +121,8 @@ pub(crate) const VECTOR_NAME: u32 = 0x0074_0638;
 pub const REAL_VTABLE: u32 = 0x0073_B644;
 pub const REAL_NAME: u32 = 0x0074_0528;
 /// `NTweak::CBase::SetDirty` (0x52f450): sets the dirty flag of the tweak at `at` to 1.
-pub fn set_dirty<S: TweakStore>(store: &mut S, at: u32) {
-    store.store_dirty(at, 1);
+pub fn set_dirty<W: Words + ?Sized>(store: &mut W, at: u32) {
+    store.set_u32(at + DIRTY, 1);
 }
 
 /// `NTweak::CBase`'s vtable (0x72e444), the base of every tweak header.
@@ -158,7 +135,7 @@ pub const UNSIGNED_VTABLE: u32 = 0x0074_0534;
 pub const UNSIGNED_NAME: u32 = 0x0074_0580;
 
 /// `NTweak::CBase::CBase(name)` (0x52f090) on the header at `at`: the base vtable, the name, and the dirty flag 0.
-pub fn construct_base(mem: &mut Mem, at: u32, name: u32) {
+pub fn construct_base<W: Words + ?Sized>(mem: &mut W, at: u32, name: u32) {
     mem.set_u32(at, BASE_VTABLE);
     mem.set_u32(at + NAME, name);
     mem.set_u32(at + DIRTY, 0);
@@ -166,7 +143,7 @@ pub fn construct_base(mem: &mut Mem, at: u32, name: u32) {
 
 /// `NTweak::CVector4::CVector4` (0x52fff0) on the tweak at `at`: the header, the vector at +0x10 zero except its fourth
 /// lane (`1.0`, at +0x1c).
-pub fn construct_vector4(mem: &mut Mem, at: u32) {
+pub fn construct_vector4<W: Words + ?Sized>(mem: &mut W, at: u32) {
     mem.set_u32(at, VECTOR4_VTABLE);
     mem.set_u32(at + NAME, VECTOR4_NAME);
     mem.set_u32(at + DIRTY, 0);
@@ -177,7 +154,7 @@ pub fn construct_vector4(mem: &mut Mem, at: u32) {
 }
 
 /// `NTweak::CUnsigned::CUnsigned` (0x52fec0) on the tweak at `at`: the header, and the value 0 at +0xc.
-pub fn construct_unsigned(mem: &mut Mem, at: u32) {
+pub fn construct_unsigned<W: Words + ?Sized>(mem: &mut W, at: u32) {
     mem.set_u32(at, UNSIGNED_VTABLE);
     mem.set_u32(at + NAME, UNSIGNED_NAME);
     mem.set_u32(at + DIRTY, 0);
@@ -186,7 +163,7 @@ pub fn construct_unsigned(mem: &mut Mem, at: u32) {
 
 /// `CU32Value::Clear` (0x52d960) on the value at `at`: its word at +4 is 0. The damage reset (`ResetDamage`) calls it on
 /// the damage handler's four wheel damper pairs (+0x3ce4, 8 apart), the struts' fade pairs, whose +4 is the fade amount.
-pub fn clear_unsigned_value(mem: &mut Mem, at: u32) {
+pub fn clear_unsigned_value<W: Words + ?Sized>(mem: &mut W, at: u32) {
     mem.set_u32(at + 4, 0);
 }
 
@@ -195,7 +172,7 @@ pub(crate) const INTEGER_VTABLE: u32 = 0x0074_0594;
 pub(crate) const INTEGER_NAME: u32 = 0x0074_05E0;
 
 /// `NTweak::CInteger::CInteger` (0x52ff20) on the tweak at `at`: the header, and the value 0 at +0xc.
-pub fn construct_integer(mem: &mut Mem, at: u32) {
+pub fn construct_integer<W: Words + ?Sized>(mem: &mut W, at: u32) {
     mem.set_u32(at, INTEGER_VTABLE);
     mem.set_u32(at + NAME, INTEGER_NAME);
     mem.set_u32(at + DIRTY, 0);
@@ -203,7 +180,7 @@ pub fn construct_integer(mem: &mut Mem, at: u32) {
 }
 
 /// `NTweak::CReal::CReal` (0x52fea0) on the tweak at `at`: the header, and the value 0.0.
-pub fn construct_real(mem: &mut Mem, at: u32) {
+pub fn construct_real<W: Words + ?Sized>(mem: &mut W, at: u32) {
     mem.set_u32(at, REAL_VTABLE);
     mem.set_u32(at + NAME, REAL_NAME);
     mem.set_u32(at + DIRTY, 0);
@@ -211,7 +188,7 @@ pub fn construct_real(mem: &mut Mem, at: u32) {
 }
 
 /// `NTweak::CVector::CVector` (0x52ff80) on the tweak at `at`: the header, and the zero vector at +0x10.
-pub fn construct_vector(mem: &mut Mem, at: u32) {
+pub fn construct_vector<W: Words + ?Sized>(mem: &mut W, at: u32) {
     mem.set_u32(at, VECTOR_VTABLE);
     mem.set_u32(at + NAME, VECTOR_NAME);
     mem.set_u32(at + DIRTY, 0);

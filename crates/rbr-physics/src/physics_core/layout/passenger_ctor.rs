@@ -8,6 +8,7 @@
 use crate::mem::Mem;
 use crate::physics_core::layout;
 use crate::physics_core::passenger::{self, spring_step, SpringLane};
+use crate::store::records::Words;
 
 /// The `CBase` name the constructors pass (0x73e824).
 const BASE_NAME: u32 = 0x0073_e824;
@@ -22,21 +23,21 @@ const STATE_VECTORS: [u32; 10] = [0x70, 0x80, 0x90, 0xa0, 0xb0, 0x20, 0x30, 0x40
 
 /// The calls the passenger constructors make into code outside this port, in the original's order. Each gets the
 /// address of the object it builds.
-pub trait PassengerHost {
+pub trait PassengerHost<W: ?Sized = Mem> {
     /// `NTweak::CBase::CBase(name)` (0x52f090) on the base at `at`.
-    fn base(&mut self, mem: &mut Mem, at: u32, name: u32);
+    fn base(&mut self, mem: &mut W, at: u32, name: u32);
     /// `NTweak::CUnsigned::CUnsigned` (0x52fec0) on the tweak at `at`.
-    fn unsigned(&mut self, mem: &mut Mem, at: u32);
+    fn unsigned(&mut self, mem: &mut W, at: u32);
     /// `NTweak::CReal::CReal` (0x52fea0) on the tweak at `at`.
-    fn real(&mut self, mem: &mut Mem, at: u32);
+    fn real(&mut self, mem: &mut W, at: u32);
     /// `E09Vec4::Clear` (0x465d80) on the vector at `at`.
-    fn clear(&mut self, mem: &mut Mem, at: u32);
+    fn clear(&mut self, mem: &mut W, at: u32);
     /// The scratch's `Vf04` (vtable slot 1, 0x5224e0) on the scratch at `at`.
-    fn scratch_reset(&mut self, mem: &mut Mem, at: u32);
+    fn scratch_reset(&mut self, mem: &mut W, at: u32);
 }
 
 /// `CPassenger::CDef::CtorA` (0x522450) on the def at `at`: its base, its vptr, then its unsigned tweak at +0xc.
-pub fn construct_def(mem: &mut Mem, host: &mut impl PassengerHost, at: u32) {
+pub fn construct_def<W: Words + ?Sized>(mem: &mut W, host: &mut impl PassengerHost<W>, at: u32) {
     host.base(mem, at, BASE_NAME);
     layout::set_word(mem, at, DEF_VTABLE);
     host.unsigned(mem, at + 0xc);
@@ -87,8 +88,8 @@ pub fn decode_time(mem: &mut Mem, this: u32, v: f64) {
 
 /// `E45PSmalls::M29E0` (0x5229e0, thiscall, `dt`): the spring of the three lanes. With `k = dt * -0.1`, each lane is
 /// `f = 900*(h8 - h16) + 30000*(h28 - h36) + 10*v`, `h8 += f*k`, `h28 += h8*dt` (the host's words `h[i]` at +4i).
-pub fn spring(mem: &mut Mem, this: u32, dt: f32) {
-    let host = layout::word(mem, this + HOST_AT);
+pub fn spring<S: crate::store::Raw + ?Sized>(mem: &mut S, this: u32, dt: f32) {
+    let host = mem.u32(this + HOST_AT);
     for lane in 0..3 {
         let rate_at = host + 4 * (8 + lane);
         let rate_target_at = host + 4 * (16 + lane);
@@ -96,14 +97,14 @@ pub fn spring(mem: &mut Mem, this: u32, dt: f32) {
         let offset_target_at = host + 4 * (36 + lane);
         let v = this + VELOCITY_AT + 4 * lane;
         let state = SpringLane {
-            rate: layout::f32(mem, rate_at),
-            rate_target: layout::f32(mem, rate_target_at),
-            offset: layout::f32(mem, offset_at),
-            offset_target: layout::f32(mem, offset_target_at),
+            rate: mem.f32(rate_at),
+            rate_target: mem.f32(rate_target_at),
+            offset: mem.f32(offset_at),
+            offset_target: mem.f32(offset_target_at),
         };
-        let (rate, offset) = spring_step(state, layout::f32(mem, v), dt);
-        layout::set_f32(mem, rate_at, rate);
-        layout::set_f32(mem, offset_at, offset);
+        let (rate, offset) = spring_step(state, mem.f32(v), dt);
+        mem.set_f32(rate_at, rate);
+        mem.set_f32(offset_at, offset);
     }
 }
 

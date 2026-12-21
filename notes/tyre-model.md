@@ -41,6 +41,10 @@ step 8000; the sweep calls NGP's own `patch_forces`/`friction_limits` with the p
   the step's clamp (`grip::clamp_deflection`) holds no force while the offset slip and the sliding disagree (|α| <
   0.1 |γ|). The wheel's frame has its lateral axis outwards on either side and the inclination negative with the top
   in (Fiesta Rally2 at rest -1.6 to -2.2°, map 85 circle probe), so negative camber pushes inwards.
+  ReRBR's catalogue brush (physical car only; `brush-ngp` and experimental carry none) takes MF 6.1's peak-friction term
+  `1 - P γ²` on μ_y and μ_x (`brush::camber_mu_factor`, `camber.rs`: PDY3 2.4957, PDX3 0.94173, the MF 6.1 example; TNO and
+  Continental sets 0, MF 5.2 truck -7.088/-8.768 in the older `1 + P γ²`), γ to the road, held to 10°: -0.7 % μ_y at 3°,
+  -1.9 % at 5°, even in γ; with camber thrust (`CAMBER_OVER_CORNERING`) it makes the static camber that holds the loaded tyre upright the best.
 - Pressure: the stiffness factor (0.5/0.9/1.1/1.2 at 0/1.5/3/5 bar, one table for every tyre) scales Cα, Kx and
   the lateral and torsional carcass alike, and the air pressure the vertical stiffness (patch length). +0.5 bar from
   2.0 at 4 kN: Cα +5.6 %, Kx +4.4 %, σ_y -0.8 % (the ramp's 63 % distance), peak μ 0 (patch length held).
@@ -1432,6 +1436,29 @@ Published: locked 0.47-0.66 g (gravel), 0.31-0.35 g (snow); locked over ABS 1.12
   isotropic s0 on both axes (the soil's K alike, Cx/Cy = μx/μy): locked over ABS K 0.15 1.67 at 50 km/h (band ≤ 1.59),
   1.44 at 80, everything else as adopted.
 
+### Gravel on the pad against measurements (2026-12-18, `tyre-gravel-slip`; no model change)
+
+A force-feedback comparison (`notes/physical-car.md` "Force feedback against the reference") read the physical car's gravel
+front force peaking at 3.1° of slip against NGP's 7.1°. That run never used loose-v1: the pad's ground ray missed
+(`bench_stage_world`, x = 0 is a mesh edge), so `PadPlane.soil` was 0 and the car ran the hard brush on gravel-class
+friction; the ray is nudged 0.3 m now (only the ffb test started on the edge; the other closeness tests were unaffected, their gravel-pad metrics equal before and after). With soil on (Fiesta Rally2, catalogue
+tyre, pad-gravel = material 17, 9 mm, ramp 100 km/h, left front, tyre μ_y = Fy/Fz in 1° bins from 1°): 0.36 / 0.52 / 0.65 /
+0.73 / 0.80 / 0.84 / 0.87 / 0.89 at 1.5-8.5°, 0.91 plateau at 10-14°, 0.88 at 18°; NGP 0.23 / 0.39 / 0.54 / 0.65 / 0.75 /
+0.82 / 0.86 / 0.88 (peak 0.90 at 12°); the experimental brush 0.33 / 0.50 / 0.62 / 0.71 / 0.78 / 0.83 / 0.86 / 0.89.
+- Against the data: Hsu's P1 on a loose gravel lot (Stanford PhD 2009 Fig 4.21, ramp steer at 8 m/s, axle level, front
+  actual slip, read off the figure: ±0.3 m/s² lateral acceleration, ±1°) reaches 0.30 / 0.68 / 0.89 / 1.0 of its peak
+  lateral acceleration at 1.2 / 3.8 / 6.5 / 11° (peak about 0.54 g, the front saturating first); loose-v1 at 9 mm over its
+  plateau 0.40 / 0.71 / 0.92 / 1.0 at 1.5 / 3.5 / 6.5 / 12° (inferred). Hsu & Gerdes (IEEE TCST 18:4, 2010, §II-A): on dry
+  gravel the curve "does not reach a distinct peak and simply levels off" (cited from experiments, no numbers), as the shear
+  law does. The stage-speed 90 % angles stay as in [Gravel at stage speed](#loose-surfaces-loose-v1): firm lot 2.6-3.3°,
+  CW's WRC 9-22°, Metz 7.5-12.1°, pea stone 14.5°; the car-level ramp reads 90 % of the plateau at 5-6°
+  (the outer wheel's load transfer sharpens it against the 7.8° of the tyre alone at one load).
+- Aligning moment: no measured Mz or pneumatic trail on gravel exists in the library (Hsu & Gerdes: the trail falls to 0
+  at the full-slide angle, a model; El-Razaz ch. 7: a computed Mz that peaks and falls on soil). loose-v1's Mz is the
+  brush's at the loose cornering stiffness (a/3 trail, 0 near 8-10°), Fy the shear law's; the tyre's Mz is 0.75-0.8x the
+  experimental brush's at the same slip (the catalogue's patch against NGP's) and its torque peak sits at 5.2° against the
+  brush's 4.9°. Nothing measures it, so it stays.
+
 ### The soil's depth: NGP's materials and the surface across the road
 
 2026-11-08. NGP's soil materials (lab `materials`, NGP 7.4.778's stage init, dry; damp / wet take μ × 0.925 / 0.845-0.8525,
@@ -1505,6 +1532,9 @@ loose layer (labels as above):
   coarser loose chips on a sealed road give a lower locked μ, level only). Macnabb (ESV 98, ABS on a recently graded
   loose gravel road, silty sand with gravel): braking only, no lateral curve and no layer depth (its depth column is the
   tread's).
+- Physical 0.1.12 uses the depth law at calibration load. Away from it, small-slip stiffness follows the
+  brush exponents (lateral 0.6, longitudinal 1.2) with the same force limits. Krueger’s ATV endpoints imply
+  about 0.65 laterally. The longitudinal exponent is an assumption on gravel. The NGP hook keeps fixed scales.
 - Model: dry α0 3.4° at 9 mm, 4.8° at 17.5 mm, 6.3° from 25 mm, linear between, the ends held, on NGP's blended
   `SoilThickness` (`ForceInput::soil_thickness`, scratch `+0x258`, already in the model's input: no new layout), times
   the wet ratio 9.7/6.3 by the WaterFactor. Anchors (ours, the direction from the evidence above): 9 mm α90 8° between
@@ -1529,6 +1559,28 @@ loose layer (labels as above):
   0.955 (was 0.948), locked over ABS 1.130 (was 1.247; band 1.12-1.59); RSF 105 (17.5 mm): ABS 0.677 (was 0.703),
   locked 0.944 (was 0.957), locked over ABS 1.394 (was 1.361; its K 0.3 run 0.64 g, was 0.80, ends on grass 97:
   the approach, not the law, which is at its level by κ 0.3).
+
+Physical path's load scaling, decomposed (0.1.21, `~/rerbr-dev/gravel-grip-0.1.21/`): on the physical car
+(`loose::physical`) gravel's shear displacement scales with load (lateral exponent 0.6, longitudinal 1.2, by the
+brush laws), anchoring the depth law at the tyre's fz0; Experimental keeps the displacement fixed at every load.
+At the pea-stone point (25 mm, 6.7 kN, 1.5 m/s) the scale is 1.115 (fy ratios 0.508/0.760/0.886 at 5/10/15°
+against the fixed scale's 0.548/0.798/0.912, analytic to 0.001; levels, pressure, carcass and relaxation swapped
+alone give nil), which is the whole of Physical's scorecard miss there. Which the evidence supports splits by
+question: the shape at 6.7 kN is Coutermarsh & Shoop's AT road tyre at 1-1.5 m/s, Experimental's fit point; the
+small-slip slope's load exponent is measured at about 0.65 on loose limestone (Krueger 2007 Fig 3.32, fig ±0.5,
+derived band 0.47-0.81; Metz's fit 0.68), where the fixed scale gives the level's exponent (Physical 0.659,
+Experimental 0.878 on the 2-6 kN grid). No rally-tyre gravel lateral curve with a load series or at stage speed
+is open; Croft-White's WRC saturation (9-22°) bounds both. Kept: the scaling is the 0.1.12 design, pinned by a
+regression test in `loose.rs`; the pea rows keep their bands and Physical's miss on them. The 4 kN deep-gravel
+alpha90 gap (17.75° against 14.25°) is the wheel rig's peak inflated by the displacement force at 40°, not the
+shear shape (scale 1.0 at fz0 = 4 kN).
+- Combined slip on gravel (0.1.21): at 6° and 4 kN the soft catalogue tyre retains 70/39/24/11% of its free
+  path-normal turning force at 10/20/30/50% brake slip, about 0 at lock; Experimental within 0.02, NGP
+  85/63/44/28%. At a braking force of 57% of the free side force the retention is 0.85 (Physical) and 0.84
+  (Experimental) against about 0.86 on Janosi's soft-soil curves (El-Razaz Fig 6.40, fig ±0.07; scorecard row
+  `gravel-combined-turn-fx57`): the moderate-slip ellipse shape is the soil shear law's and agrees there.
+  Locked, the force lies along the sliding velocity, so the path-normal part vanishes while the wheel-frame
+  locked/free ratio stays in Coutermarsh & Shoop's band (0.43 against 0.42-0.70).
 
 ## Car-level targets on loose surfaces
 
@@ -3398,6 +3450,26 @@ saved rank pages are read below.
   held-drag crr median ours 0.0019 → 0.0081 against NGP 0.0064, coast pass 0/18 → 4/18 (crr, crr_free and b_free
   together); the +0.0062..0.0065 each car gained is the coefficient, and the gap left is the car's pre-existing
   residual (`b_free` unchanged, median ours 0.00038 against NGP 0.00032).
+  Speed term (2026-12-16, `wheel::ROLLING_SPEED`, `BrushCompound::rolling_speed`, the physical car and the catalogue's tyres): the
+  coefficient is `f0 + f2 v²` at the wheel's rim speed, f2 = 0.40e-7 per (km/h)² = 5.184e-7 per (m/s)² on tarmac, the fallback
+  and ice (Bosch's radial fit, Wong eq. 1.1; +0.0013 at 50 m/s; zero at standstill, so unchanged there), 0 on gravel, snow, rock and
+  grass (no source). `rbr-tyre`'s `brush_compound` carries the default's field but the hook reads no rolling moment, so the
+  experimental profiles are unchanged (the gate). The scorecard rows `tarmac-car-coast-crr` / `ice-car-coast-crr` are NGP's and the
+  hook's (`coast_test.py` through `rbr-physics`), so this does not move them; the physical car's closeness coast crr median
+  (8 cars, plain, catalogue) 0.00910 -> 0.00929 against NGP's 0.00818, inside the published band 0.007-0.0135.
+- Physical coast decomposed (0.1.21, Fiesta Rally2 pad, declutched; traces in `~/rerbr-dev/tyre-energy-0.1.21/`):
+  the free fit reads the tyre and leaves the aero free: tarmac crr_free 0.00944 (the 0.0095 coefficient, speed term
+  in b_free), b_free 0.540e-3; gravel 0.01758 (the 0.018 coefficient), b_free 0.540e-3. NGP reads 0.00885/0.0197 at
+  b 0.289/0.302e-3 (its pack drag, no speed term); Experimental 0.00889/0.0198 at the same 0.54e-3 as Physical (the
+  wings CdA, fitted to WRC telemetry). Per-speed bins: Physical's implied aero term is flat (0.52-0.54e-3 from 30 to
+  100 km/h on both surfaces), residual after tyre plus aero at most 0.0002 g: no bearing, brake or driveline term is
+  applied while declutched (clutch capacity 0, brake impulse 0 in the traces; toe scrub inside the residual bound).
+  The held-pack-drag crr (tarmac 0.0172, gravel 0.0249) is therefore an artefact: it charges the wings aero
+  (0.54 against the pack's 0.29e-3) to the tyre at the pieces' median speed. The vehicle scorecard's coast rows now
+  score crr_free. Not modelled: wheel-bearing, residual-brake and gearbox-churning drag in a declutched coast
+  (estimated 0.001-0.003 of Crr from road-car coast minus tyre, unverified for a rally car; not added). Real
+  in-gear lifts (WRC telemetry, engine braking included) read 0.06-0.12 g at 60-100 km/h against our declutched
+  0.047 g at 94 km/h on tarmac: consistent once engine braking is added back.
 
 ## Scorecard
 

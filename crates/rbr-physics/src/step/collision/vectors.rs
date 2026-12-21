@@ -15,6 +15,13 @@ pub(crate) fn copy_vec4(host: &dyn Host, mem: &mut Mem, dst: u32, src: u32) -> u
     with_solids(host, mem, |s| layout::vec4_copy_from(s, dst, src))
 }
 
+/// [`copy_vec4`] whose destination is a value: the 16 bytes at `src`, counted as the copy's run.
+pub(crate) fn copy_vec4_of(host: &dyn Host, mem: &mut Mem, src: u32) -> crate::math::vec::Vec4 {
+    host.ran_direct();
+    let [x, y, z, w] = with_solids(host, mem, |s| s.words::<4>(src)).map(f32::from_bits);
+    crate::math::vec::Vec4 { x, y, z, w }
+}
+
 /// [`copy_vec4`] of a vector already in hand (the source's words as the caller holds them).
 pub(crate) fn copy_vec4_value(host: &dyn Host, mem: &mut Mem, dst: u32, value: crate::math::vec::Vec4) {
     host.ran_direct();

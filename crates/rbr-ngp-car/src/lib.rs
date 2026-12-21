@@ -18,6 +18,8 @@ pub mod gears;
 pub mod geometry;
 pub mod linkage;
 pub mod lsp_patch;
+pub mod physical_setup;
+pub mod player;
 pub mod scan;
 pub mod slots;
 pub mod strut_rates;
@@ -277,6 +279,17 @@ fn claim_sites(
     let mut claimed = Vec::new();
     for (i, h) in hits.iter().enumerate() {
         let v = core(h);
+        // Both wheels can share one axle field. The first site in this file sets
+        // its value, even if it matches the base. Claim the other wheel only
+        // when it agrees, so an asymmetric pack still exports losslessly.
+        if patch && sites.len() > 1 {
+            if let Some(first) = hits[..i].iter().find(|other| other.file == h.file) {
+                if core(first) == v {
+                    claimed.push(i);
+                }
+                continue;
+            }
+        }
         let val = if n == 3 { Val::V(v.clone()) } else { Val::N(v[0]) };
         if v == base {
             claimed.push(i);
@@ -389,6 +402,7 @@ pub fn import(name: &str, pack: &[PackFile]) -> Result<Imported, String> {
     // The strut rates in the core's meaning (true element rates, see `strut_rates`).
     strut_rates::convert(&mut car, &strut_rates::factors(pack), true)?;
     derive::fill(&files_view(&files), &mut car);
+    patch_surface_views(&files, &mut car);
     derive::fill_parts(&files_view(&files), &mut car);
     let mut ns = Namespace::default();
     for (f, file) in pack.iter().enumerate() {
@@ -412,6 +426,58 @@ pub fn import(name: &str, pack: &[PackFile]) -> Result<Imported, String> {
         car.resolve(entry.variant.as_deref(), Some(name)).map_err(|e| format!("setup {name}: {e}"))?;
     }
     Ok(Imported { car, report })
+}
+
+/// Each surface's own gearing and handbrake, where its default setup (and options) file gives other values than the
+/// base's: derived views like the base's (no hole reads them, so the export ignores them), as that surface's
+/// `default-<surface>` setup patch.
+fn patch_surface_views(files: &Files, car: &mut Car) {
+    for s in SURFACES {
+        let view = derive::View { names: &files.names, texts: &files.texts, entries: &files.entries, surface: Some(s) };
+        let v = derive::surface_views(&view, car);
+        let set = |car: &mut Car, path: &str, differs: bool, value: serde_json::Value| {
+            if differs {
+                insert_patch(car, &PatchDest::Setup(s.to_owned()), path, value);
+            }
+        };
+        // The choices come from the options file: a surface's differing list is its variant's, as the ranges are.
+        let choices = derive::final_drive_choices(&view);
+        let base = car.setup.get("driveline.final_drive").and_then(|p| p.values.clone()).unwrap_or_default();
+        if !choices.is_empty() && choices != base {
+            insert_patch(
+                car,
+                &PatchDest::Variant(s.to_owned()),
+                "setup.driveline.final_drive.values",
+                serde_json::json!(choices),
+            );
+        }
+        if !v.gear_ratios.is_empty() {
+            set(
+                car,
+                "driveline.gear_ratios",
+                v.gear_ratios != car.driveline.gear_ratios,
+                serde_json::json!(v.gear_ratios),
+            );
+            set(
+                car,
+                "driveline.reverse_ratio",
+                v.reverse_ratio != car.driveline.reverse_ratio,
+                serde_json::json!(v.reverse_ratio),
+            );
+            set(
+                car,
+                "driveline.final_drive",
+                v.final_drive != car.driveline.final_drive,
+                serde_json::json!(v.final_drive),
+            );
+        }
+        set(
+            car,
+            "brakes.handbrake_torque",
+            v.handbrake_torque.is_some() && v.handbrake_torque != car.brakes.handbrake_torque,
+            serde_json::json!(v.handbrake_torque),
+        );
+    }
 }
 
 /// The poses of the four wheels at the given strut travels (m; `None`: the rest travel), by the physics' pose function: a
@@ -1408,6 +1474,15 @@ pub fn init_nodes(car: &Car, surface: &str) -> Result<BTreeMap<String, Vec<rbr_f
     Ok(out)
 }
 
+/// The number the car's `ngp` namespace holds for `key` (a key kept verbatim: `ForceFeedbackSensitivity_NGP`), if any.
+pub fn key_value(car: &Car, key: &str) -> Option<f64> {
+    let files = &car.namespaces.get(NAMESPACE)?.files;
+    files.iter().flat_map(|f| &f.lines).find_map(|line| {
+        let mut words = line.split_whitespace();
+        (words.next() == Some(key)).then(|| words.next()?.parse().ok()).flatten()
+    })
+}
+
 /// A car from its JSON, any version. A version 4 or older car with an `ngp` namespace holds its strut rates in the
 /// old meaning (`rbr_car_spec::car::VERSION_5`); its pack (the namespace's text with the core's values, written as
 /// it stands) gives the exact factors, so it is converted in place: a rate from AC (provenance `ac`, the wheel's rate
@@ -1504,6 +1579,18 @@ pub fn frozen_namespace(car: &Car) -> Result<rbr_car_spec::car::Namespace, Strin
         file.lines = text.split('\n').map(str::to_owned).collect();
     }
     Ok(out)
+}
+
+/// `source` filled from the installed packs `peers` and kept exactly as it is: its own core with the `ngp` namespace
+/// the fill made, every hole filled from the core and left as plain text ([`frozen_namespace`]). What `ngp-car fill
+/// --keep-core` does, for a core the pack's holes cannot read. The fill's report goes with it.
+pub fn fill_keeping_core(source: &Car, peers: &[fill::Peer]) -> Result<(Car, fill::FillReport), String> {
+    let mut filled = source.clone();
+    let report = fill::fill_ngp(&mut filled, peers)?;
+    let frozen = frozen_namespace(&filled)?;
+    let mut kept = source.clone();
+    kept.namespaces.insert(NAMESPACE.to_owned(), frozen);
+    Ok((kept, report))
 }
 
 /// The pack's files from a car: the `ngp` namespace's text with each hole filled from the core.

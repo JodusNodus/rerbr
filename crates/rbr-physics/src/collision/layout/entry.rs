@@ -7,31 +7,15 @@ pub use crate::collision::entry::{collect, CollectHost};
 pub const COMPOSE: u32 = 0x51B4C0;
 pub const PAIR_WALK: u32 = 0x51B560;
 
-/// The collect's frame words at `frame`: the cell query's lo and hi corners and its cells, and in the box input's
-/// words (the test's input itself is a value) the transforms' output placements for the three axes; and the entry
-/// stack pointers of the transforms, the cell query, the collision pointer and the lengths.
+/// The collect's frame words at `frame` that name its compose outputs (range ids only: the composes return their
+/// rows): the cells' slot and, in the box input's words, the three axes' placements.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CollectFrame {
     pub cells: u32,
-    pub lo: u32,
-    pub hi: u32,
     pub axes: [u32; 3],
-    pub transform_sp: u32,
-    pub query_sp: u32,
-    pub pointer_sp: u32,
-    pub length_sp: u32,
 }
 
 pub fn collect_frame(frame: u32) -> CollectFrame {
     let box_input = frame.wrapping_add(0x50);
-    CollectFrame {
-        cells: frame.wrapping_add(0x40),
-        lo: frame.wrapping_add(0x28),
-        hi: frame.wrapping_add(0x34),
-        axes: [box_input + 0x20, box_input + 0x30, box_input + 0x40],
-        transform_sp: frame.wrapping_sub(16),
-        query_sp: frame.wrapping_sub(16),
-        pointer_sp: frame.wrapping_sub(4),
-        length_sp: frame.wrapping_sub(4),
-    }
+    CollectFrame { cells: frame.wrapping_add(0x40), axes: [box_input + 0x20, box_input + 0x30, box_input + 0x40] }
 }

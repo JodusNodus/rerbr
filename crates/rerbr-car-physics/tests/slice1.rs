@@ -18,7 +18,7 @@ fn synthetic_settles_and_loads_sum_to_weight() {
     let rest = settle(&mut car, &mut world, 3.0);
     eprintln!("synthetic rest: origin {:.3} m, loads {:.0} N", rest.origin_height, rest.load_sum);
     assert!(rest.finite, "NaN at rest");
-    let weight = car.body().mass * 9.80665;
+    let weight = car.total_mass() * 9.80665;
     assert!((rest.load_sum / weight - 1.0).abs() < 0.01, "loads {} against weight {}", rest.load_sum, weight);
     assert!(rest.origin_height > 0.0 && rest.origin_height < 0.25, "origin height {}", rest.origin_height);
 }
@@ -54,8 +54,17 @@ fn a_wheel_over_a_vertical_face_hangs_instead_of_taking_a_huge_load() {
     let wheels = car.wheels();
     let hanging = wheels.iter().filter(|w| !w.on_ground).count();
     assert_eq!(hanging, 2, "one side hangs: {:?}", wheels.iter().map(|w| w.load).collect::<Vec<_>>());
-    assert!(wheels.iter().all(|w| w.load < 2.0 * car.body().mass * 9.80665), "loads bounded");
+    assert!(wheels.iter().all(|w| w.load < 2.0 * car.total_mass() * 9.80665), "loads bounded");
     assert!(dv < 0.2, "no kick: dv {dv} m/s in one step");
+}
+
+#[test]
+fn test_driver_shifts_before_the_limiter_and_respects_earlier_race_points() {
+    let flags = |gear, speed, point| autoshift_control(1.0, gear, speed, 900.0, point, 6, true).flags;
+    assert_eq!(flags(2, 870.0, 900.0), 0);
+    assert_eq!(flags(2, 880.0, 900.0), 0x01);
+    assert_eq!(flags(2, 820.0, 810.0), 0x01);
+    assert_eq!(flags(6, 880.0, 900.0), 0);
 }
 
 #[test]
@@ -248,7 +257,7 @@ fn every_pack_builds_identically_without_its_namespaces_and_settles() {
         with.step(STEP, &CarControl::default(), &mut world);
         let next = with.wheels();
         let load_sum: f32 = wheels.iter().zip(next.iter()).map(|(a, b)| (a.load + b.load) / 2.0).sum();
-        let weight = with.body().mass * 9.80665;
+        let weight = with.total_mass() * 9.80665;
         let finite = with.pose().position.iter().all(|v| v.is_finite())
             && wheels.iter().chain(next.iter()).all(|w| w.load.is_finite() && w.spin.is_finite());
         assert!(finite, "{name}: NaN at rest");
@@ -292,7 +301,7 @@ fn an_impulse_changes_momentum_and_energy_as_a_rigid_body() {
     let mut car = rerbr_car_physics::build(&spec).unwrap();
     let q = Quat::from_rotation_z(0.7) * Quat::from_rotation_x(0.2);
     car.place(rerbr_contract_pose(q));
-    let body = car.body();
+    let body = car.collision_body();
     let pose = car.pose();
     let r = Mat3::from_quat(Quat::from_array(pose.orientation));
     let cg = Vec3::from_array(pose.to_world(body.cg));
@@ -320,6 +329,37 @@ fn an_impulse_changes_momentum_and_energy_as_a_rigid_body() {
     car.apply_impulse(at.to_array(), (-j).to_array());
     let (v, w) = state(&car);
     assert!(v.length() < 1e-4 && w.length() < 1e-5, "back at rest: {v} {w}");
+}
+
+/// A displacement moves the pose and turns it about the centre of gravity, and changes no velocity: the centre of
+/// gravity moves by the shift, the body's turn is the rotation vector, the angular velocity is left as it was.
+#[test]
+fn a_displacement_moves_the_pose_and_not_the_velocity() {
+    use glam::{Quat, Vec3};
+    let spec = synthetic();
+    let mut car = rerbr_car_physics::build(&spec).unwrap();
+    let q = Quat::from_rotation_z(0.7) * Quat::from_rotation_x(0.2);
+    car.place(rerbr_contract_pose(q));
+    car.apply_impulse([0.5, 0.2, 10.4], [200.0, -900.0, 100.0]);
+    let cg = |car: &rerbr_car_physics::Car| Vec3::from_array(car.pose().to_world(car.collision_body().cg));
+    // The centre of gravity's velocity: the pose's is the origin's.
+    let velocity = |car: &rerbr_car_physics::Car| {
+        let pose = car.pose();
+        let w =
+            glam::Mat3::from_quat(Quat::from_array(pose.orientation)) * Vec3::from_array(car.body().angular_velocity);
+        Vec3::from_array(pose.velocity) + w.cross(cg(car) - Vec3::from_array(pose.position))
+    };
+    let (pose, spin, v0) = (car.pose(), car.body().angular_velocity, velocity(&car));
+    let (shift, turn) = (Vec3::new(0.001, -0.002, 0.004), Vec3::new(0.0, 0.0, 0.01));
+    let before = cg(&car);
+    car.displace(shift.to_array(), turn.to_array());
+    let after = car.pose();
+    assert!((cg(&car) - before - shift).length() < 1e-5, "{} vs {shift}", cg(&car) - before);
+    let turned = Quat::from_array(after.orientation) * Quat::from_array(pose.orientation).inverse();
+    let (axis, angle) = turned.to_axis_angle();
+    assert!((axis * angle - turn).length() < 1e-5, "{axis} {angle}");
+    assert!((velocity(&car) - v0).length() < 1e-4, "{} vs {v0}", velocity(&car));
+    assert_eq!(car.body().angular_velocity, spin);
 }
 
 fn rerbr_contract_pose(q: glam::Quat) -> rerbr_car_contract::CarPose {
@@ -394,35 +434,58 @@ fn every_pack_runs_its_strut_linkage_with_ngp_s_rate_at_init() {
     eprintln!("inner road-wheel lock {:.3}..{:.3} rad", locks.0, locks.1);
 }
 
-/// The tyre sees one grip: the surface's static level, whatever its kinetic one is. The brush's sliding friction is
-/// fitted to locked-wheel data, so the material's kinetic over static would count the slide's loss twice.
+/// The tyre sees one grip: the surface's static level, whatever its kinetic one is, in its own kinetic over static.
+/// The brush's sliding friction is fitted to locked-wheel data, so the material's kinetic over static would count the
+/// slide's loss twice; a tyre calibrated on a surface with a kinetic level under its static one (the catalogue's) is
+/// given the same proportion on a hard class, not the whole grip as its kinetic level; on a loose class (a locked wheel's
+/// wedge) it is the whole grip.
 #[test]
 fn the_tyres_get_the_surface_s_static_friction_as_their_grip() {
     use rerbr_tyre_model::wheel::{Force, Input, Tyre};
     use std::{cell::Cell, rc::Rc};
-    struct Spy(Rc<Cell<(f32, f32)>>);
+    struct Spy(Rc<Cell<(f32, f32)>>, f32);
     impl Tyre for Spy {
+        fn kinetic_over_static(&self) -> f32 {
+            self.1
+        }
         fn reset(&mut self) {}
         fn contact(&mut self, x: &Input) -> Force {
             self.0.set((x.surface.friction_static, x.surface.friction_kinetic));
             Force::default()
         }
     }
-    struct Kinetic;
+    struct Kinetic(u32);
     impl rerbr_car_contract::WorldQuery for Kinetic {
         fn ground(&self, from: [f32; 3], dir: [f32; 3], len: f32) -> Option<rerbr_car_contract::GroundHit> {
             FlatPlane.ground(from, dir, len)
         }
         fn surface(&self, tag: u32) -> rerbr_car_contract::SurfaceRead {
-            rerbr_car_contract::SurfaceRead { friction_static: 1.3, friction_kinetic: 0.4, ..FlatPlane.surface(tag) }
+            rerbr_car_contract::SurfaceRead {
+                class: self.0,
+                friction_static: 1.3,
+                friction_kinetic: 0.4,
+                ..FlatPlane.surface(tag)
+            }
         }
     }
     let seen = Rc::new(Cell::new((0.0, 0.0)));
     let options = rerbr_car_physics::BuildOptions {
-        tyres: std::array::from_fn(|_| Box::new(Spy(seen.clone())) as Box<dyn Tyre>),
+        tyres: std::array::from_fn(|_| Box::new(Spy(seen.clone(), 1.0)) as Box<dyn Tyre>),
         ..Default::default()
     };
     let mut car = rerbr_car_physics::build_with(&synthetic(), options).unwrap();
-    car.step(STEP, &CarControl::default(), &mut Kinetic);
+    car.step(STEP, &CarControl::default(), &mut Kinetic(2));
     assert_eq!(seen.get(), (1.3, 1.3));
+    let options = rerbr_car_physics::BuildOptions {
+        tyres: std::array::from_fn(|_| Box::new(Spy(seen.clone(), 0.8)) as Box<dyn Tyre>),
+        ..Default::default()
+    };
+    let mut car = rerbr_car_physics::build_with(&synthetic(), options).unwrap();
+    car.step(STEP, &CarControl::default(), &mut Kinetic(2));
+    assert_eq!(seen.get(), (1.3, 1.3 * 0.8));
+    // A loose class (gravel 1, snow 3, ice and grass 5) keeps the one grip as both levels, whatever the tyre's proportion.
+    for class in [1, 3, 5] {
+        car.step(STEP, &CarControl::default(), &mut Kinetic(class));
+        assert_eq!(seen.get(), (1.3, 1.3), "class {class}");
+    }
 }

@@ -17,9 +17,9 @@ struct Lamp {
 // above it; under it the hot spot, `BEAM_SPOT` high, then weakening with the square of the angle, so that the road it
 // meets at a grazing angle is lit about evenly from the bumper to the cut-off's reach (about 60 m from lamps 0.7 m up).
 // Across, the hot spot's half width and the spill's, a faint fringe (near the car, at the lamps' height, it lights a
-// bank as brightly as the hot spot lights the road far ahead). The main beam: a lobe on the axis, `BEAM_MAIN_PEAK`
-// times the hot spot, falling to 1/e at `BEAM_MAIN` across and up (4 and 2 degrees, half its peak at 3 and 1.5), which
-// lights the road to about 130 m and the trees in front of the car to their crowns.
+// bank as brightly as the hot spot lights the road far ahead). The main beam falls to 1/e at BEAM_MAIN across and up.
+// Move 15% into a lobe aimed a degree lower. At three times the width and two thirds the height, it takes half
+// the peak for the same integral in slope space. Keep the CPU copy in lamp_bounce.rs in step.
 const BEAM_AIM: f32 = 0.012;
 const BEAM_CUT_SOFT: f32 = 0.008;
 const BEAM_GLARE: f32 = 0.01;
@@ -28,6 +28,8 @@ const BEAM_SPILL: f32 = 1.0;
 const BEAM_SPILL_SHARE: f32 = 0.015;
 const BEAM_MAIN: vec2<f32> = vec2<f32>(0.07, 0.035);
 const BEAM_MAIN_PEAK: f32 = 5.0;
+const BEAM_LOWER_AIM: f32 = 0.018;
+const BEAM_LOWER_SHARE: f32 = 0.15;
 // The share of a headlight's axis intensity along `from_lamp` (unit, from the lamp).
 fn beam(lamp: Lamp, from_lamp: vec3<f32>) -> f32 {
     let f = dot(from_lamp, lamp.forward.xyz);
@@ -49,7 +51,11 @@ fn beam(lamp: Lamp, from_lamp: vec3<f32>) -> f32 {
         vertical = below * below;
     }
     let lobe = side * side / (BEAM_MAIN.x * BEAM_MAIN.x) + u * u / (BEAM_MAIN.y * BEAM_MAIN.y);
-    let main = select(0.0, BEAM_MAIN_PEAK * exp(-lobe), lamp.forward.w > 1.5);
+    var main = 0.0;
+    if (lamp.forward.w > 1.5) {
+        let slope = vec2<f32>(side, u + BEAM_LOWER_AIM) / (BEAM_MAIN * vec2<f32>(3.0, 2.0 / 3.0));
+        main = BEAM_MAIN_PEAK * mix(exp(-lobe), 0.5 * exp(-dot(slope, slope)), BEAM_LOWER_SHARE);
+    }
     return vertical * (across + BEAM_SPILL_SHARE * spill) + main;
 }
 
@@ -89,37 +95,6 @@ fn lamp_toward(lamp: Lamp, world: vec3<f32>) -> vec3<f32> {
     let from_lamp = -to * inverseSqrt(max(d2, 1e-6));
     let share = select(signal(lamp, from_lamp), beam(lamp, from_lamp), lamp.forward.w != 0.0);
     return lamp.colour.rgb * share / (d2 + 0.25);
-}
-
-// A headlight's light back off the road it lights (ours): the road as two Lambertian patches facing up on the ground
-// `BOUNCE_HEIGHT` below the lamp, near and far (`BOUNCE_AT` metres ahead), each softened by its size (`BOUNCE_SIZE`:
-// just over a patch about its albedo times the road's light, as under a lit plane) and as strong as its part of the
-// beam's flux on the road times the road's albedo 0.2, over pi (`BOUNCE_SHARE` of the lamp's intensity, dipped then
-// main beam; numerically over `beam` for lamps 0.7 m up: 272 and 260 lm dipped, 370 and 516 on main beam, the road lit
-// at 1 to 5 lux from 5 to 20 m).
-const BOUNCE_HEIGHT: f32 = 0.7;
-const BOUNCE_AT: vec2<f32> = vec2<f32>(15.0, 55.0);
-const BOUNCE_SIZE: vec2<f32> = vec2<f32>(9.0, 18.0);
-const BOUNCE_SHARE: vec4<f32> = vec4<f32>(0.00087, 0.00083, 0.00118, 0.00164);
-
-// The light `lamp`'s bounce gives a face at `world` with normal `n` (`two_sided` for foliage cards); none but a
-// headlight's.
-fn lamp_bounce(lamp: Lamp, world: vec3<f32>, n: vec3<f32>, two_sided: bool) -> vec3<f32> {
-    if (lamp.position.w == 0.0 || lamp.forward.w == 0.0) {
-        return vec3<f32>(0.0);
-    }
-    let up = lamp.up.xyz;
-    let ahead = normalize(lamp.forward.xyz - up * dot(lamp.forward.xyz, up) + vec3<f32>(1e-6, 0.0, 0.0));
-    let share = select(BOUNCE_SHARE.xy, BOUNCE_SHARE.zw, lamp.forward.w > 1.5);
-    var light = 0.0;
-    for (var k = 0; k < 2; k++) {
-        let to = world - (lamp.position.xyz + ahead * BOUNCE_AT[k] - up * BOUNCE_HEIGHT);
-        let d2 = dot(to, to);
-        let away = to * inverseSqrt(max(d2, 1e-6));
-        let size = BOUNCE_SIZE[k] * BOUNCE_SIZE[k];
-        light += share[k] * max(dot(away, up), 0.0) / (d2 + size) * lamp_facing(n, -away, two_sided);
-    }
-    return lamp.colour.rgb * light;
 }
 
 // A lamp's light falling on a face turned from it: none for terrain (`LAMP_WRAP` of it for the grazing road), half for

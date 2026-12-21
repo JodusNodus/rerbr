@@ -21,6 +21,7 @@ pub(crate) const SHADER: &str = concat!(
     include_str!("../cabin.wgsl"),
     include_str!("../finish.wgsl"),
     include_str!("../sky_lut.wgsl"),
+    include_str!("../fog_light.wgsl"),
     include_str!("../mirrors.wgsl"),
     include_str!("../sun_mask.wgsl"),
     include_str!("../gtao.wgsl"),
@@ -211,6 +212,8 @@ pub(super) struct Context {
     pub(super) grass: bool,
     /// [`Enhance::relief`](super::Enhance::relief).
     pub(super) relief: bool,
+    /// [`CockpitLighting::Low`](super::CockpitLighting::Low) (`CABIN_LOW` in `cabin.wgsl`).
+    pub(super) cabin_low: bool,
     /// [`Detail::Low`](super::Detail::Low) (`LOW_DETAIL` in `cloud_volume.wgsl` and `gtao.wgsl`): fewer steps.
     pub(super) low_detail: f64,
     /// [`DebugView`] (`DEBUG_VIEW` in `cabin.wgsl`): 0 draws the shaded colour, as without the flag.
@@ -388,7 +391,11 @@ impl Context {
             vertex: wgpu::VertexState {
                 module: &self.shader,
                 entry_point: Some(vertex),
-                compilation_options: Default::default(),
+                // The vertex stage unpacks the cabin's fitted bounce before interpolation.
+                compilation_options: wgpu::PipelineCompilationOptions {
+                    constants: &[("CABIN", f64::from(u8::from(key.lit != 0)))],
+                    ..Default::default()
+                },
                 buffers,
             },
             primitive: wgpu::PrimitiveState {
@@ -441,6 +448,8 @@ impl Context {
                         ("CUBE_SHIFT", f64::from(self.cube_shift)),
                         // The near roads' relief (`Enhance::relief`); `RERBR_RELIEF=show` paints its materials.
                         ("RELIEF", f64::from(u8::from(self.relief))),
+                        ("CABIN_LOW", f64::from(u8::from(self.cabin_low))),
+                        ("LAMP_BOUNCE", f64::from(u8::from(crate::lamp_bounce::enabled()))),
                         (
                             "RELIEF_SHOW",
                             f64::from(u8::from(
@@ -703,6 +712,16 @@ pub(super) fn layouts(device: &wgpu::Device) -> [wgpu::BindGroupLayout; 3] {
                     multisampled: false,
                 },
             ),
+            // The car's shadow and contact on the ground about it (`renderer::car_ground`); the vertex stage's light
+            // takes the bounce too.
+            wgpu::BindGroupLayoutEntry {
+                binding: 24,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                ty: TEXTURE,
+                count: None,
+            },
+            // The cabin's window light that is the same for every face (`renderer::cabin_lights`).
+            texture_entry(25, super::cabin_lights::BINDING),
         ],
     });
     let shadow_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -727,6 +746,8 @@ pub(super) fn layouts(device: &wgpu::Device) -> [wgpu::BindGroupLayout; 3] {
             texture_entry(10, TEXTURE),
             texture_entry(11, TEXTURE),
             texture_entry(12, TEXTURE),
+            // The first texture's alpha for the sun's cascades (`sun_cut.rs`).
+            texture_entry(13, TEXTURE),
         ],
     });
     [frame_layout, shadow_layout, texture_layout]

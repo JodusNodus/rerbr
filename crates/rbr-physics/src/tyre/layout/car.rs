@@ -1,16 +1,13 @@
 //! The car's tyres on the step's held typed state: each tyre found by its scratch's address, its NGP thermal words
 //! and NGP's tyre step (its wrapper of `CScratch::Step`, 0x1005b660) around the ported `Step`.
 
-use super::{
-    entries, material_word, Outside, TyreImage, TyreView, DEF_CARCASS_RADIUS, DEF_CARCASS_THICKNESS, DEF_DEBUG_ID,
-    DEF_SIDEWALL_HEIGHT, DEF_TREAD_DEPTH, DEF_TREAD_WIDTH,
-};
+use super::{entries, material_word, Outside, TyreImage, TyreView};
 use crate::car_body::layout::slot as car_slot;
 use crate::mem::Mem;
-use crate::store::defs::DefBlocks;
 use crate::store::typed::Typed;
 use crate::store::Value;
 use crate::tyre::heat_transfer::{Airflow, TyreShape, TyreThermal};
+use crate::tyre::layout::TyreDef;
 use crate::tyre::model::Model;
 use crate::tyre::step_scale::{self, SurfaceHeatPercent};
 use crate::tyre::tyres::{Tyre, TyreId};
@@ -58,15 +55,21 @@ pub struct NgpWords {
     pub factors: [f32; 2],
 }
 
-/// The tyre's heat-exchanging dimensions from its definition at `def`.
-pub fn shape(defs: &DefBlocks, def: u32) -> TyreShape {
+/// The tyre's heat-exchanging dimensions from its decoded setup.
+pub fn shape(def: &TyreDef) -> TyreShape {
+    let setup = def.setup();
     TyreShape {
-        carcass_radius: defs.float(def + DEF_CARCASS_RADIUS),
-        tread_depth: defs.float(def + DEF_TREAD_DEPTH),
-        carcass_thickness: defs.float(def + DEF_CARCASS_THICKNESS),
-        tread_width: defs.float(def + DEF_TREAD_WIDTH),
-        sidewall_height: defs.float(def + DEF_SIDEWALL_HEIGHT),
+        carcass_radius: setup.carcass_radius,
+        tread_depth: setup.tread_depth,
+        carcass_thickness: setup.carcass_thickness,
+        tread_width: setup.tread_width,
+        sidewall_height: setup.sidewall_height,
     }
+}
+
+/// The held tyre setup at `def`.
+fn setup_def(typed: &Typed, def: u32) -> &TyreDef {
+    typed.defs.tyre(def).unwrap_or_else(|| panic!("{def:#x} is no held tyre setup"))
 }
 
 /// What NGP's thermal steps of the tyre whose scratch is at `scratch` read.
@@ -79,10 +82,10 @@ pub fn thermal(typed: &Typed, mem: &Mem, scratch: u32, ngp: NgpWords) -> TyreThe
     TyreThermal {
         air_temperature: ngp.air_temperature,
         relax_rate: ngp.relax_rate,
-        shape: shape(&typed.defs.blocks, def),
+        shape: shape(setup_def(typed, def)),
         airflow: Airflow {
             // NGP reads the definition's `DebugId` word as the tyre's kind.
-            kind: typed.defs.blocks.word(def + DEF_DEBUG_ID),
+            kind: setup_def(typed, def).setup().debug_id,
             spin: held(wheel_slot::end_spin_rate),
             car_speed: car_speed.unwrap_or_else(|| f32::load(mem, car + car_slot::forward_speed.at)),
             // The boost is the material block's word 10 (`+0x1c8`) while in contact (`+0x480`).
@@ -124,10 +127,15 @@ pub fn ngp_step_typed<T>(
 ) -> Result<T, Outside> {
     let def = def_pointer(typed, scratch);
     let k = step_scale::speed_factor(read(typed, scratch, |t| t.scratch.speed));
-    let scale = step_scale::surface_scale(mem.u32(patch + 0x148), typed.defs.blocks.word(def + 0xc), percent);
-    // The patch's three loads are words of the held wheel's blend ops block: scaled there, restored
-    // there on error, so the step's reload sees the same words the blend wrote.
+    // The patch's surface class and three loads are the held wheel's blend ops words: the loads scaled
+    // there, restored there on error, so the step's reload sees the same words the blend wrote.
     let this = patch - crate::wheel::layout::BLEND_OPS;
+    let class = typed
+        .car
+        .wheels
+        .read(this, wheel_slot::patch_class)
+        .unwrap_or_else(|| panic!("the wheel at {this:#x} is not the car's"));
+    let scale = step_scale::surface_scale(class, setup_def(typed, def).tyre_type, percent);
     let mut ops = typed
         .car
         .wheels

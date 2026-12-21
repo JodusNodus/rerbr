@@ -4,10 +4,8 @@ use super::fields::{DAMAGE_STEERING, HUB_POSITION, ORIENTATION, TYRE_SCRATCH};
 use super::store::WheelStore;
 use super::typed::slot;
 use crate::car_body::layout::slot as car_slot;
-pub use crate::car_body::layout::CURRENT_CAR as CAR_GLOBAL;
 use crate::math::quat;
 use crate::math::vec::{Vec3, Vec4};
-pub use crate::physics_core::layout::PHYSICS_GLOBAL as DEBUG_GLOBAL;
 use crate::wheel::refresh::{self, PoseIn};
 
 // The refresh (`M3B900`, `refresh.rs`): the CDef words it reads, and its inputs from the wheel and the tyre block.
@@ -84,7 +82,8 @@ pub fn refresh<S: WheelStore>(mem: &mut S, calls: &mut impl RefreshCalls, this: 
     let wishbone = [def.wishbone_header[0], def.wishbone_header[1], def.wishbone_length.to_bits()];
     mem.set(this, slot::wishbone_length, wishbone);
     let linkage = refresh::linkage(&input, &strut);
-    let steer_target = if def.is_steered { mem.car_field(mem.u32(CAR_GLOBAL), car_slot::steer_target) } else { 0.0 };
+    let steer_target =
+        if def.is_steered { mem.car_field(crate::exe_view::car(mem), car_slot::steer_target) } else { 0.0 };
     let frame = refresh::hub_frame(&input, &strut, &linkage, steer_target, strut.steering_rod_length);
     mem.set_solid_vec4(this + HUB_POSITION, frame.hub_position);
     // The axle's first row, three lanes (lane 3 keeps its value, as the asm's three-lane store leaves it).
@@ -126,6 +125,6 @@ pub fn hub_path<S: WheelStore>(mem: &S, this: u32, travel: f32) -> Vec3 {
         axle: mem.get(this, slot::wobbled_axle),
     };
     let steer_target =
-        if input.def.is_steered { mem.car_field(mem.u32(CAR_GLOBAL), car_slot::steer_target) } else { 0.0 };
+        if input.def.is_steered { mem.car_field(crate::exe_view::car(mem), car_slot::steer_target) } else { 0.0 };
     refresh::hub_path(&input, steer_target)
 }

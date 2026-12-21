@@ -6,12 +6,12 @@ use crate::mem::Mem;
 use crate::physics_core::layout;
 
 /// `E45_M1920` (0x521920): the flag is 1.
-pub fn flag_is_one<S: crate::store::Raw>(mem: &S, body: u32) -> bool {
+pub fn flag_is_one<S: crate::rigid_body::layout::SolidWords>(mem: &S, body: u32) -> bool {
     layout::mounted_state(mem, body) == 1
 }
 
 /// `E45_M1940` (0x521940): the flag is 2.
-pub fn flag_is_two<S: crate::store::Raw>(mem: &S, body: u32) -> bool {
+pub fn flag_is_two<S: crate::rigid_body::layout::SolidWords>(mem: &S, body: u32) -> bool {
     layout::mounted_state(mem, body) == 2
 }
 

@@ -66,9 +66,8 @@
 //! weather and the mud on the glass); the wiper key (I by default, in the Controls section) steps it while driving.
 //! The headlight key (L by default) switches the headlights and tail lights off and on: on from the start in the
 //! dark, off by day.
-//! The physics is NGP's (`rbr-standalone --ngp-physics`, from the install's `physics.rbz`; user decision: the game
-//! steps NGP physics only). The cars are
-//! those NGP drives (`catalog::ngp_offered`): the retail slots its archive has NGP cars in (`catalog::ngp_cars`), and
+//! NGP uses the install's `physics.rbz`. Physical drives pack and spec cars without the archive.
+//! The catalog includes spec cars, retail slots with NGP data (`catalog::ngp_cars`) and
 //! every pack car, raced from its pack in slot 5 as RSF installs it; the
 //! retail slot 5 is then left out (it is the RSF car last picked). The pack cars are the game folder's RSF cache
 //! (`rsfdata/cache/cars.json`, with their group) and the cars downloaded from gvrc.de's NGP car packs
@@ -134,6 +133,7 @@ mod archive;
 mod browser;
 mod browser_state;
 mod btb;
+mod builtin_cars;
 mod capture;
 mod car_browser;
 mod car_packs;
@@ -223,7 +223,7 @@ pub(crate) fn test_dir(name: &str) -> PathBuf {
 #[cfg(test)]
 pub(crate) fn test_start(settings: PathBuf, data: Option<PathBuf>, patch: Option<PathBuf>) -> Start {
     let (viewer, standalone) = (PathBuf::from("/bin/viewer"), PathBuf::from("/bin/rbr-standalone"));
-    Start { viewer, standalone, settings, data, patch, physics: None }
+    Start { viewer, standalone, settings, data, patch, physics: None, read_only: false }
 }
 
 const SETTINGS_FILE: &str = "launcher-settings.ini";
@@ -241,8 +241,9 @@ physics.rbz, and their plugins and community content (rsfdata/, Maps/<id>-<name>
                             patch files)
   --viewer PATH             the viewer (default: next to the launcher)
   --standalone PATH         rbr-standalone (default: next to the launcher)
-  --physics NAME            drive ngp, experimental, experimental-engine, ngp-brush, ngp-path, experimental-path-full or ngp-path-full for this session, over the
-                            Settings page's experimental switch; never saved
+  --physics NAME            override the saved choice for this session with ngp or physical
+                            comparison profiles include experimental, experimental-engine, ngp-brush, ngp-path,
+                            experimental-path-full and ngp-path-full
   --list                    print the startable maps and cars, the unavailable maps and cars, and what the install lacks, and exit
   --command                 print the viewer command Start runs with the saved selection (RBR_DATA= and RBR_PATCH=,
                             the program, one argument a line), and exit
@@ -444,6 +445,8 @@ struct Start {
     patch: Option<PathBuf>,
     /// `--physics NAME`: the session's physics over the saved choice (unsaved).
     physics: Option<physics::PhysicsProfile>,
+    /// `--list`, `--command` and `--screenshot`: nothing is installed for the form (the built-in cars).
+    read_only: bool,
 }
 
 /// The start, `--list`, `--command`, `--screenshot` and `--screenshot-damage`.
@@ -486,7 +489,7 @@ fn parse_args(mut args: impl Iterator<Item = String>, here: &Path, home: &Path) 
             "--physics" => {
                 let name = value.to_string_lossy();
                 let wrong = || {
-                    format!("--physics {name}: ngp, experimental, experimental-engine, ngp-brush, ngp-path, experimental-path-full or ngp-path-full")
+                    format!("--physics {name}: ngp, physical, experimental, experimental-engine, ngp-brush, ngp-path, experimental-path-full or ngp-path-full")
                 };
                 physics = Some(physics::PhysicsProfile::from_flag(&name).ok_or_else(wrong)?);
             }
@@ -494,7 +497,15 @@ fn parse_args(mut args: impl Iterator<Item = String>, here: &Path, home: &Path) 
         }
     }
     let settings = home.join(SETTINGS_FILE);
-    let start = Start { viewer, standalone, settings, data, patch: env("RBR_PATCH"), physics };
+    let start = Start {
+        viewer,
+        standalone,
+        settings,
+        data,
+        patch: env("RBR_PATCH"),
+        physics,
+        read_only: list || command || screenshot.is_some(),
+    };
     Ok((start, list, command, screenshot, rally_damage))
 }
 
@@ -565,6 +576,7 @@ struct Form {
     /// Each stage's offered wears (`stage_wear::offered`), read once.
     stage_wears: std::cell::RefCell<std::collections::HashMap<String, Vec<u32>>>,
     tyre: TyreChoice,
+    gravel_setup_maps: Vec<u32>,
     size: (u32, u32),
     sizes: Vec<(u32, u32)>,
     /// Every view's horizontal field of view, degrees.
@@ -629,6 +641,9 @@ struct Form {
     hud: graphics_page::HudChoice,
     /// The Quality section's choices.
     graphics: graphics_page::Graphics,
+    /// True when none of the Quality keys were set in `launcher-settings.ini`, so the first adapter seen
+    /// (`Gfx::new`) can pick an adapter-appropriate starting preset ([`graphics_page::Quality::for_device`]).
+    graphics_defaulted: bool,
     /// The render scale, percent ([`graphics_page::RENDER_SCALES`]).
     render_scale: u32,
     /// The frame's anti-aliasing (`viewer --anti-aliasing`): the temporal anti-aliasing, or one sample a pixel at
@@ -650,6 +665,8 @@ struct Form {
     max_fps: u32,
     /// The driving window fills the monitor (`viewer --fullscreen`); `size` applies when off.
     fullscreen: bool,
+    /// Fullscreen's resolution (`viewer --resolution`), one of [`graphics_page::fullscreen_sizes`]; none: native.
+    fullscreen_size: Option<(u32, u32)>,
     /// Triple screens (`viewer --triple`); the field of view is the centre screen's.
     triple: bool,
     /// Each screen's diagonal (inches), frame (millimetres) and eye distance (centimetres).
@@ -775,10 +792,9 @@ impl Form {
         self.catalog.cars.get(self.car)
     }
 
-    /// The physics the drives run: the session's `--physics`, else the saved choice (the physical car's only
-    /// behind `RBR_PHYSICAL`).
+    /// The physics the drives run: the session's `--physics`, else the saved choice.
     fn drive_physics(&self) -> physics::PhysicsProfile {
-        self.session_physics.unwrap_or(self.physics).offered(physics::physical_enabled())
+        self.session_physics.unwrap_or(self.physics)
     }
 
     /// NGP's `physics.rbz`: the field's, else the first source's with NGP.
@@ -848,19 +864,20 @@ impl Form {
         }
     }
 
-    /// Points the Setup page at the selected car and the map's surface.
+    /// Points the Setup page at the selected car and its setup surface.
     fn select_setup(&mut self) {
         self.select_setup_of(self.car);
     }
 
-    /// Points the Setup page at the catalog's car `index` and the map's surface.
+    /// Points the Setup page at the catalog's car `index` and its setup surface.
     fn select_setup_of(&mut self, index: usize) {
-        let surface = setup_page::SURFACES[self.catalog.maps.get(self.map).map(|m| m.surface()).unwrap_or(0) as usize];
+        let surface = setup_page::SURFACES[self.car_surface() as usize];
         let here = self.here();
         let archive = self.ngp_archive();
         let root = PathBuf::from(self.game_root());
         if let Some(car) = self.catalog.cars.get(index) {
-            self.setup.select(&here, &root, car, Path::new(&archive), surface);
+            let physical = self.drive_physics() == physics::PhysicsProfile::Physical;
+            self.setup.select(&here, &root, car, Path::new(&archive), surface, physical);
         }
     }
 }

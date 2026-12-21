@@ -72,7 +72,7 @@ fn class_roughness(class: u32) -> f32 {
 /// The displacement PSD's `G_d(n0)` for the wheel's surface blend, m^3: the two classes' values by the second's
 /// weight, moved towards D's 1024 ×10^-6 for loose soil in depth (guess: deeper loose soil rides rougher; grass is
 /// already D, tarmac and snow keep their class whatever dust lies on them).
-fn roughness(classes: [u32; 2], blend: f32, soil: f32) -> f32 {
+pub fn roughness(classes: [u32; 2], blend: f32, soil: f32) -> f32 {
     let base = class_roughness(classes[0]) * (1.0 - blend) + class_roughness(classes[1]) * blend;
     let dominant = classes[usize::from(blend > 0.5)];
     match dominant {
@@ -154,6 +154,28 @@ struct State {
     distance: f64,
 }
 
+/// What the texture reads of a car each step, besides its torque parts: its sensitivity `S` (the soft limit's
+/// scale) and its forward speed (m/s, the synthetic profile's distance).
+#[derive(Clone, Copy)]
+pub struct CarInputs {
+    pub max_torque: f32,
+    pub forward_speed: f32,
+}
+
+impl From<read::FfbInputs> for CarInputs {
+    fn from(i: read::FfbInputs) -> Self {
+        CarInputs { max_torque: i.max_torque, forward_speed: i.forward_speed }
+    }
+}
+
+/// One step's input from either car, in the units of NGP's torque: the front wheels' braking, drive and vertical
+/// forces about their steering axes (`mesh`: the ground's roughness as far as the physics mesh resolves it), and the
+/// synthetic profile's vertical force changes about the same axes at a travelled distance (m).
+pub struct Step<'a> {
+    pub mesh: f32,
+    pub synthetic: &'a dyn Fn(f64) -> f32,
+}
+
 /// The texture at a weight, folded a step at a time.
 pub struct Texture {
     weight: f32,
@@ -168,23 +190,25 @@ impl Texture {
     /// Folds the adds `torques` kept since the last call, each step of `dt` s, on the car in `runner`.
     pub fn fold(&self, runner: &rbr_physics::step::runner::Runner, torques: &[SteerTorque], dt: f32) {
         let inputs = read::ffb_inputs(runner);
-        let (rack, limit, forward) = (inputs.rack_ratio, LIMIT * inputs.max_torque, inputs.forward_speed);
+        let (rack, car) = (inputs.rack_ratio, CarInputs::from(inputs));
+        for step in steps(torques) {
+            let sum: f64 = step.iter().filter_map(parts).map(|p| p.longitudinal + p.vertical).sum();
+            let synthetic = |s: f64| step.iter().filter_map(|torque| synthetic_wheel(runner, torque, s)).sum::<f64>();
+            self.step(Step { mesh: rack * sum as f32, synthetic: &|s| rack * synthetic(s) as f32 }, car, dt);
+        }
+    }
+
+    /// Folds one step of `dt` s: the car's `input` (NGP's adds through [`Texture::fold`], our physical car's
+    /// own), at the soft limit and forward speed of `car`.
+    pub fn step(&self, input: Step, car: CarInputs, dt: f32) {
+        let limit = LIMIT * car.max_torque;
         let (mesh_low, mesh_high) = coefficients(LOW_HZ, HIGH_HZ, dt);
         let (grain_low, grain_high) = coefficients(LOW_HZ, GRAIN_HIGH_HZ, dt);
         let mut s = self.state.get();
-        for step in steps(torques) {
-            let sum: f64 = step.iter().filter_map(parts).map(|p| p.longitudinal + p.vertical).sum();
-            s.distance += f64::from(forward) * f64::from(dt);
-            let mut synthetic = 0.0;
-            for torque in step.iter() {
-                if let Some(add) = synthetic_wheel(runner, torque, s.distance) {
-                    synthetic += add;
-                }
-            }
-            let texture = s.mesh.step(rack * sum as f32, mesh_low, mesh_high)
-                + s.grain.step(rack * synthetic as f32, grain_low, grain_high);
-            s.value = limit * (texture / limit).tanh();
-        }
+        s.distance += f64::from(car.forward_speed) * f64::from(dt);
+        let texture = s.mesh.step(input.mesh, mesh_low, mesh_high)
+            + s.grain.step((input.synthetic)(s.distance), grain_low, grain_high);
+        s.value = limit * (texture / limit).tanh();
         self.state.set(s);
     }
 
@@ -237,6 +261,36 @@ mod tests {
 
     fn wave(hz: f32) -> impl Fn(f32) -> f32 {
         move |t: f32| (2.0 * std::f32::consts::PI * hz * t).sin()
+    }
+
+    /// A car's own parts through [`Texture::step`] (our physical car's, no NGP memory): a 15 Hz wave comes out at the
+    /// weight, within the soft limit; a steady pull (a cornering load) does not.
+    #[test]
+    fn a_steps_parts_give_the_texture_at_the_weight_and_hold_the_pull_out() {
+        let dt = 1.0 / 720.0;
+        let car = CarInputs { max_torque: 100.0, forward_speed: 20.0 };
+        let run = |weight: f32, input: &dyn Fn(f32) -> f32| {
+            let texture = Texture::new(weight);
+            let mut peak = 0.0f32;
+            for k in 0..7200 {
+                let mesh = input(k as f32 * dt);
+                texture.step(Step { mesh, synthetic: &|_| 0.0 }, car, dt);
+                if k > 3600 {
+                    peak = peak.max(texture.torque().abs());
+                }
+            }
+            peak
+        };
+        let (one, two) = (run(1.0, &wave(15.0)), run(2.0, &wave(15.0)));
+        assert!(one > 0.5 && one < LIMIT * car.max_torque, "{one}");
+        assert!((two / one - 2.0).abs() < 1e-4, "{one} {two}");
+        assert!(run(1.0, &|_| 5.0) < 0.1);
+        // The synthetic profile alone reaches the output too, and follows the distance the speed covers.
+        let grain = Texture::new(1.0);
+        for _ in 0..3600 {
+            grain.step(Step { mesh: 0.0, synthetic: &|s| 3.0 * (s as f32 * 6.0).sin() }, car, dt);
+        }
+        assert!(grain.torque().abs() > 0.0);
     }
 
     /// NGP's part's band passes a 15 Hz wave about whole, and holds a steady input (the pull) and a 120 Hz one down.

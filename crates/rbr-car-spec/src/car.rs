@@ -172,6 +172,20 @@ pub struct Setup {
     pub patch: Patch,
 }
 
+impl Setup {
+    /// A saved setup (`setups/<car>/<surface>_<name>.json`): the setup's JSON as it is written by [`Setup::to_json`].
+    pub fn from_json(text: &str) -> Result<Setup, String> {
+        serde_json::from_str(text).map_err(|e| format!("setup: {e}"))
+    }
+
+    /// The setup as the launcher saves it: pretty JSON, paths in order, a final newline.
+    pub fn to_json(&self) -> String {
+        let mut text = serde_json::to_string_pretty(self).expect("a setup is JSON");
+        text.push('\n');
+        text
+    }
+}
+
 /// One simulator's own files: verbatim text with a hole where the core owns a value.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Namespace {
@@ -389,7 +403,8 @@ pub struct TyreAxle {
     pub hub_offset: Option<f64>,
     /// The tyre's vertical (radial) stiffness, N/m at its working pressure: the spring between the rim and the
     /// ground (190-260 kN/m for a road tyre at 1.8-2.5 bar, `notes/vehicle-dynamics-evidence.md`, tyre vertical
-    /// stiffness row). For a wheel-hop degree of freedom; no physics reads it yet.
+    /// stiffness row). The physical car's hubs ride on it as a linear spring (`rerbr-car-physics` `build_core`) where it
+    /// is stated; where not, the tyre model's own vertical curve applies.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vertical_stiffness: Option<f64>,
 }
@@ -456,6 +471,10 @@ pub struct Corner {
     /// The bump stop's damping in rebound (extension) at the strut, N s/m: the effective one, likewise.
     #[serde(default)]
     pub bump_stop_damping_rebound: Option<f64>,
+    /// The tyre's running (cold, as set) inflation pressure, Pa: the setup's value, taken as it stands (no gas law, no
+    /// rise with temperature). Absent: the tyre model's own reference pressure. Not serialized when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tyre_pressure: Option<f64>,
 }
 
 /// What belongs to a whole axle.
@@ -476,6 +495,43 @@ pub struct AxleSetup {
     pub static_toe_deg: Option<f64>,
 }
 
+/// One kind of lamp, as far as a source states it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Lamp {
+    /// A white lamp's colour temperature, K (halogen about 3200, xenon 4300, LED 5700).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kelvin: Option<f64>,
+    /// A coloured lamp's red, green and blue, 0 to 255, as a model's lamp record states them; it goes before `kelvin`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colour: Option<[u8; 3]>,
+    /// Its luminous intensity on its axis, cd (a headlamp's: the dipped beam's hot spot).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub candela: Option<f64>,
+}
+
+/// The instruments' backlight.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Backlight {
+    /// Red, green and blue of the light behind the faces, 0 to 255: its hue, not its brightness.
+    pub colour: [u8; 3],
+}
+
+/// The car's lamps as the view shows them: identity, not physics. What is absent stays the view's own (the model's
+/// lamp records, each kind's usual intensity, a headlamp type by [`Car::year`], the backlight masks' own colour).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Lights {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub headlamp: Option<Lamp>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tail: Option<Lamp>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub brake: Option<Lamp>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reverse: Option<Lamp>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dash: Option<Backlight>,
+}
+
 /// A car, version 3.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Car {
@@ -487,6 +543,9 @@ pub struct Car {
     /// Its model year, when listed: identity (it picks a headlamp type in the view), not physics.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub year: Option<u32>,
+    /// Its lamps, where a source states them: identity (the view's lamp colours and intensities), not physics.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lights: Option<Lights>,
     /// The source of the file as a whole (what a field without an entry in `provenance` has).
     pub source: Option<Source>,
     /// By field name (`mass`, `engine.torque`, `corner.LF.spring_rate`).
@@ -1196,7 +1255,7 @@ fn migrate_v3(text: &str) -> Result<Car, String> {
 }
 
 /// Sets one patch entry in the car's JSON: a value at a field path (the names provenance uses). An unknown
-/// path is an error; a `setup.<parameter>.<min|max|step>` entry may open a parameter the car does not list.
+/// path is an error; a `setup.<parameter>.<min|max|step|values>` entry may open a parameter the car does not list.
 /// Sets `path` in the car's JSON. `Ok(true)` when the path's last key was absent (a field serialized only when set):
 /// the caller checks that the field exists ([`Car::resolve`]).
 fn set_patch_path(root: &mut serde_json::Value, path: &str, value: serde_json::Value) -> Result<bool, String> {
@@ -1204,7 +1263,7 @@ fn set_patch_path(root: &mut serde_json::Value, path: &str, value: serde_json::V
     let unknown = || format!("patch path {path}: unknown");
     let segs: Vec<&str> = path.split('.').collect();
     if segs.first() == Some(&"setup") {
-        if segs.len() < 3 || !["min", "max", "step"].contains(segs.last().unwrap()) {
+        if segs.len() < 3 || !["min", "max", "step", "values"].contains(segs.last().unwrap()) {
             return Err(unknown());
         }
         let param = segs[1..segs.len() - 1].join(".");
@@ -1320,6 +1379,26 @@ impl Car {
     /// The named variant built for this surface (its `surfaces` list names it), if the car has one.
     pub fn variant_for(&self, surface: &str) -> Option<&str> {
         self.variants.iter().find(|(_, v)| v.surfaces.iter().any(|s| s == surface)).map(|(name, _)| name.as_str())
+    }
+
+    /// The setup a car drives with on `surface` when the player picks none: its own `default-<surface>` where it has one,
+    /// else its variant's (`default-<variant>`, for a variant built for several surfaces: a gravel variant covers snow
+    /// until the car has a `default-snow`), else none.
+    pub fn default_setup_for(&self, surface: &str) -> Option<&str> {
+        let own = format!("default-{surface}");
+        let variant = self.variant_for(surface).map(|v| format!("default-{v}"));
+        [Some(own), variant]
+            .into_iter()
+            .flatten()
+            .find_map(|name| self.setups.get_key_value(&name).map(|(k, _)| k.as_str()))
+    }
+
+    /// A player's setup for `surface`: the car's default setup there ([`Car::default_setup_for`]) with `edits` on top,
+    /// on the surface's variant. This is the full patch a saved setup carries.
+    pub fn setup_over_default(&self, surface: &str, edits: Patch) -> Setup {
+        let mut patch = self.default_setup_for(surface).map(|name| self.setups[name].patch.clone()).unwrap_or_default();
+        patch.extend(edits);
+        Setup { variant: self.variant_for(surface).map(str::to_owned), patch }
     }
 
     /// The plain car: the core with the variant's patch, then the setup's, applied (variants and setups
@@ -1546,6 +1625,51 @@ mod tests {
         assert_eq!((c.at(0.5, 1.0), c.at(1.0, 0.0), c.at(5.0, 5.0), c.at(-1.0, 0.0)), (15.0, 10.0, 30.0, 0.0));
     }
 
+    /// A saved setup is the car's default setup with the player's edits on top, on the surface's variant, and its JSON
+    /// round trips.
+    #[test]
+    fn a_saved_setup_is_the_default_with_the_edits_and_round_trips() {
+        let mut car = Car::new("t");
+        let variant = Variant { surfaces: vec!["gravel".into()], patch: BTreeMap::new() };
+        car.variants.insert("gravel".into(), variant);
+        let default = Setup {
+            variant: Some("gravel".into()),
+            patch: BTreeMap::from([("corners.LF.spring_rate".to_owned(), serde_json::json!(40000.0))]),
+        };
+        car.setups.insert("default-gravel".into(), default);
+        let edits = Patch::from([("axles.front.anti_roll_bar".to_owned(), serde_json::json!(9000.0))]);
+        let saved = car.setup_over_default("gravel", edits);
+        assert_eq!(saved.variant.as_deref(), Some("gravel"));
+        assert_eq!(saved.patch.len(), 2);
+        assert_eq!(saved.patch["corners.LF.spring_rate"], 40000.0);
+        assert_eq!(Setup::from_json(&saved.to_json()).unwrap(), saved);
+        assert!(Setup::from_json("{\"patch\": 3}").is_err());
+    }
+
+    #[test]
+    fn a_surface_s_default_setup_is_its_own_else_its_variants() {
+        let mut car = Car::new("t");
+        let variant = |surfaces: &[&str]| Variant {
+            surfaces: surfaces.iter().map(|s| (*s).to_owned()).collect(),
+            patch: BTreeMap::new(),
+        };
+        car.variants.insert("tarmac".into(), variant(&["tarmac"]));
+        car.variants.insert("gravel".into(), variant(&["gravel", "snow"]));
+        let setup = |v: &str| Setup { variant: Some(v.into()), patch: BTreeMap::new() };
+        assert_eq!(car.default_setup_for("tarmac"), None);
+        car.setups.insert("default-tarmac".into(), setup("tarmac"));
+        car.setups.insert("default-gravel".into(), setup("gravel"));
+        assert_eq!(car.default_setup_for("tarmac"), Some("default-tarmac"));
+        // Snow takes its variant's (gravel's) until the car has a `default-snow`.
+        assert_eq!(car.default_setup_for("snow"), Some("default-gravel"));
+        car.setups.insert("default-snow".into(), setup("gravel"));
+        assert_eq!(car.default_setup_for("snow"), Some("default-snow"));
+        assert_eq!(car.default_setup_for("gravel"), Some("default-gravel"));
+        assert!(car.resolve(car.variant_for("snow"), car.default_setup_for("snow")).is_ok());
+        // A surface with neither: none.
+        assert_eq!(car.default_setup_for("ice"), None);
+    }
+
     #[test]
     fn a_variant_then_a_setup_patch_the_car() {
         let mut car = Car::new("t");
@@ -1586,7 +1710,14 @@ mod tests {
         let mut car = Car::new("t");
         // Absent: not written, so a car without them reads and writes as before.
         let text = car.to_json();
-        for key in ["gearbox_kind", "shift_time_up", "clutch_capacity", "road_wheel_lock_rad", "vertical_stiffness"] {
+        for key in [
+            "gearbox_kind",
+            "shift_time_up",
+            "clutch_capacity",
+            "road_wheel_lock_rad",
+            "vertical_stiffness",
+            "tyre_pressure",
+        ] {
             assert!(!text.contains(key), "{key}");
         }
         car.driveline.gearbox_kind = Some(GearboxKind::SequentialPaddle);
@@ -1595,6 +1726,7 @@ mod tests {
         car.driveline.clutch_capacity = Some(650.0);
         car.steering.road_wheel_lock_rad = Some(0.58);
         car.tyres[1].vertical_stiffness = Some(230_000.0);
+        car.corners[2].tyre_pressure = Some(230_000.0);
         car.axle_geometry[0].caster = Some(0.06);
         car.axle_geometry[0].kingpin_inclination = Some(0.23);
         car.axle_geometry[0].scrub_radius = Some(0.012);
@@ -1610,6 +1742,7 @@ mod tests {
                 surfaces: vec!["gravel".into()],
                 patch: BTreeMap::from([
                     ("tyres.front.vertical_stiffness".into(), serde_json::json!(200_000.0)),
+                    ("corners.RF.tyre_pressure".into(), serde_json::json!(190_000.0)),
                     ("driveline.clutch_capacity".into(), serde_json::json!(500.0)),
                     ("driveline.gearbox_kind".into(), serde_json::json!("h_pattern")),
                 ]),
@@ -1617,6 +1750,7 @@ mod tests {
         );
         let gravel = base.resolve(Some("gravel"), None).unwrap();
         assert_eq!(gravel.tyres[0].vertical_stiffness, Some(200_000.0));
+        assert_eq!((gravel.corners[1].tyre_pressure, gravel.corners[0].tyre_pressure), (Some(190_000.0), None));
         assert_eq!(gravel.driveline.clutch_capacity, Some(500.0));
         assert_eq!(gravel.driveline.gearbox_kind, Some(GearboxKind::HPattern));
         assert_eq!(Car::from_json(&base.to_json()).unwrap(), base);
@@ -1658,6 +1792,34 @@ mod tests {
         assert_eq!(Car::from_json(&text).unwrap(), car);
     }
 
+    /// A discrete setup parameter (`values`) is written and read back, patched by a variant, and absent from a range's
+    /// JSON (existing files are unchanged).
+    #[test]
+    fn a_setup_parameter_may_list_discrete_values() {
+        let mut car = Car::new("t");
+        car.setup.insert(
+            "driveline.final_drive".into(),
+            crate::parts::SetupParam { values: Some(vec![3.7, 4.4]), ..Default::default() },
+        );
+        car.setup.insert(
+            "corners.LF.spring_rate".into(),
+            crate::parts::SetupParam { min: Some(1.0), max: Some(2.0), step: Some(0.5), values: None },
+        );
+        car.variants.insert(
+            "gravel".into(),
+            Variant {
+                surfaces: vec!["gravel".into()],
+                patch: BTreeMap::from([("setup.driveline.final_drive.values".into(), serde_json::json!([4.4, 5.1]))]),
+            },
+        );
+        let text = car.to_json();
+        assert_eq!(text.matches("\"values\"").count(), 1, "{text}");
+        assert_eq!(Car::from_json(&text).unwrap(), car);
+        let gravel = car.resolve(Some("gravel"), None).unwrap();
+        assert_eq!(gravel.setup["driveline.final_drive"].values, Some(vec![4.4, 5.1]));
+        assert_eq!(car.resolve(None, None).unwrap().setup["driveline.final_drive"].values, Some(vec![3.7, 4.4]));
+    }
+
     #[test]
     fn group_and_year_are_optional_identity() {
         let mut car = Car::new("t");
@@ -1669,6 +1831,20 @@ mod tests {
         // A file without them (every spec written before) still reads.
         let bare = Car::from_json(&Car::new("t").to_json()).unwrap();
         assert_eq!((bare.group, bare.year), (None, None));
+    }
+
+    #[test]
+    fn lights_are_optional_identity() {
+        let mut car = Car::new("t");
+        assert!(!car.to_json().contains("\"lights\""), "unlisted lights are not written");
+        let headlamp = Lamp { kelvin: Some(3200.0), ..Lamp::default() };
+        let lights =
+            Lights { headlamp: Some(headlamp), dash: Some(Backlight { colour: [0, 255, 0] }), ..Lights::default() };
+        car.lights = Some(lights);
+        let text = car.to_json();
+        assert!(!text.contains("\"tail\"") && !text.contains("\"candela\""), "only what is stated is written");
+        assert_eq!(Car::from_json(&text).unwrap().lights, Some(lights));
+        assert_eq!(Car::from_json(&Car::new("t").to_json()).unwrap().lights, None);
     }
 
     #[test]

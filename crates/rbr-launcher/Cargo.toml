@@ -1,6 +1,6 @@
 [package]
 name = "rbr-launcher"
-version = "0.1.0-alpha.10"
+version = "0.1.0-alpha.11"
 edition = "2021"
 description = "Launcher window: pick a car, stage, weather and resolution, then start the viewer in live mode on rbr-standalone"
 license = "GPL-3.0-or-later"
@@ -17,6 +17,8 @@ rbr-btb-writer = { path = "../rbr-btb-writer" }
 rbr-car-spec = { path = "../rbr-car-spec" }
 rbr-dirt-rally = { path = "../rbr-dirt-rally" }
 rbr-formats = { path = "../rbr-formats" }
+rbr-ngp-car = { path = "../rbr-ngp-car" }
+rerbr-car-physics = { path = "../rerbr-car-physics" }
 rbr-season = { path = "../rbr-season" }
 rbr-gameplay = { path = "../rbr-gameplay" }
 rbr-input = { path = "../rbr-input" }
@@ -25,6 +27,7 @@ rbr-school = { path = "../rbr-school" }
 rbr-session = { path = "../rbr-session" }
 rbr-recording = { path = "../rbr-recording" }
 rbr-sound = { path = "../rbr-sound" }
+rerbr-tyre-model = { path = "../rerbr-tyre-model" }
 egui = { version = "0.37", features = ["monochrome_emoji_fonts"] }  # 0.33 had these fonts (text and symbols such as ⚠) by default
 egui-wgpu = { version = "0.37", default-features = false, features = ["winit"] }
 # The system clipboard (copy and paste with other programs); not its links, which open through `crash::open`.
@@ -52,8 +55,10 @@ sevenz-rust2 = { version = "0.24", default-features = false, features = ["compre
 lzma-rust2 = { version = "0.23", default-features = false, features = ["std", "encoder"] }
 
 [build-dependencies]
-# The built-in co-driver pack, zipped from rbr-sound's sources (stored, the OGGs are already compressed).
-zip = { version = "9.0.1", default-features = false }
+# The built-in co-driver pack, zipped from rbr-sound's sources (stored, the OGGs are already compressed), and the
+# built-in cars (deflated, with their versions hashed).
+zip = { version = "9.0.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+sha2 = "0.10"
 
 [target.'cfg(windows)'.build-dependencies]
 winresource = { version = "0.1", default-features = false }

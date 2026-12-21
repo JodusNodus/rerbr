@@ -48,17 +48,15 @@ fn walk_nodes<S: CoreStore>(store: &S, head: u32, mut each: impl FnMut(u32)) {
 
 /// The physics step: first-step setup, the physics workers and solver in step order, and the
 /// per-substep clock. Ported callees are direct Rust calls; entity callbacks, listeners, collision work and the
-/// solver chain use `StepHost`. `stack` is the caller's stack image, `saved_frame` the caller's frame word the step
-/// keeps there while its loop runs.
+/// solver chain use `StepHost`. `stack` names the call sites' stack pointers only: the step's own frame words (its
+/// saved registers, locals, argument slot and the calls' return addresses) are not staged, as nothing reads them back.
 pub fn step_forward<S: CoreStore>(
     store: &mut S,
     host: &mut impl StepHost<S>,
     this: u32,
     requested: u32,
-    saved_frame: u32,
     stack: StepStack,
 ) {
-    stack.enter(store);
     let flags = store.step_flags();
     let (count, delay) = pacing::single_step_count(
         requested,
@@ -66,7 +64,6 @@ pub fn step_forward<S: CoreStore>(
         store.single_step_pending(this) != 0,
         store.single_step_delay(this),
     );
-    stack.record_count(store, count);
     store.set_single_step_delay(this, delay);
 
     let state = store.physics_state(this);
@@ -76,20 +73,14 @@ pub fn step_forward<S: CoreStore>(
 
     let base = store.step_interval(this);
     let scaled = base * MAX_WINDOW;
-    stack.record_interval(store, base, scaled);
 
-    if count != 0 {
-        stack.record_saved_frame(store, saved_frame);
-    }
     let mut step = 0;
-    stack.record_step(store, step);
     while step < count {
         if store.single_step_pending(this) != 0 && step != 0 {
             break;
         }
 
         let state = store.physics_state(this);
-        stack.seed_substep(store);
         store.mark_state_dirty(state);
         let substeps = store.step_counter(state).wrapping_add(1);
         store.set_step_counter(state, substeps);
@@ -100,7 +91,6 @@ pub fn step_forward<S: CoreStore>(
         let state = store.physics_state(this);
         walk_nodes(store, store.bodies_head(state), |node| host.pre_step(node, base));
 
-        stack.seed_integrate(store, base, this);
         step_bodies(store, host, this, base);
 
         let state = store.physics_state(this);
@@ -128,11 +118,11 @@ pub fn step_forward<S: CoreStore>(
                 let telemetry = store.telemetry();
                 host.telemetry_after_solve(telemetry);
                 let solver = store.solver(this);
-                host.solver_post(store.node_slot(solver, SOLVER_POST_SLOT), solver);
+                host.solver_post(store.solver_slot(SOLVER_POST_SLOT), solver);
             }
 
             let solver = store.solver(this);
-            host.solver_post(store.node_slot(solver, SOLVER_POST_SLOT), solver);
+            host.solver_post(store.solver_slot(SOLVER_POST_SLOT), solver);
 
             let state = store.physics_state(this);
             walk_nodes(store, store.bodies_head(state), |node| host.post_contact(node));
@@ -153,7 +143,6 @@ pub fn step_forward<S: CoreStore>(
         let elapsed = store.elapsed(state);
         store.set_elapsed(state, pacing::advance_time(elapsed, base));
         step = step.wrapping_add(1);
-        stack.record_step(store, step);
     }
 
     let player = store.player_car();
@@ -161,5 +150,4 @@ pub fn step_forward<S: CoreStore>(
         host.reset_drive_part(store.player_drive(player));
     }
     store.count_step_call();
-    stack.seed_exit(store);
 }

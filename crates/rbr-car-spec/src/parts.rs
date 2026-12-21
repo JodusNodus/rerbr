@@ -171,6 +171,11 @@ pub struct Diff {
     /// For a mapped diff: its lock fraction against the car's forward speed, m/s, likewise.
     #[serde(default)]
     pub lock_speed: Option<Curve>,
+    /// For the centre diff: the handbrake pull (0 to 1) from which the diff is released (open), as the setup has it
+    /// (NGP's `CenterDiffHandbrakeRelease`, the VCU's centre lock is 0 from there; 1 releases it at a full pull
+    /// only). Absent: the handbrake does not release it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handbrake_release: Option<f64>,
 }
 
 /// The differentials: between the axles, and across each axle.
@@ -200,6 +205,10 @@ pub struct SetupParam {
     pub min: Option<f64>,
     pub max: Option<f64>,
     pub step: Option<f64>,
+    /// The discrete values the field chooses among (a car's crown-wheel-and-pinion sets), ascending, where it is not a
+    /// range: absent for a continuous one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub values: Option<Vec<f64>>,
 }
 
 /// The setup parameters by the field they adjust: a path in the car (`corners.LF.spring_rate`), or `<namespace>:<key>`
