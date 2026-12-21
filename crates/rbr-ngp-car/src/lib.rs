@@ -18,6 +18,7 @@ pub mod gears;
 pub mod geometry;
 pub mod linkage;
 pub mod lsp_patch;
+pub mod physical_setup;
 pub mod player;
 pub mod scan;
 pub mod slots;

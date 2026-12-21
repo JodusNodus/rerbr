@@ -25,14 +25,11 @@ fn tyre_kind(surface: &str) -> u32 {
     }
 }
 
-/// The figures of `car` on `surface` with the spec setup `setup` over it; `None` the car's own default setup.
-fn compute(car: &Car, surface: &str, setup: Option<&Setup>) -> Result<Figures, String> {
-    let run = || match setup {
-        None => rerbr_car_physics::figures::of_spec(car, surface, None, tyre_kind(surface)),
-        Some(setup) => {
-            let with = rbr_ngp_car::player::with_spec_setup(car, surface, setup)?;
-            rerbr_car_physics::figures::of_spec(&with, surface, Some(rbr_ngp_car::player::PLAYER), tyre_kind(surface))
-        }
+/// The figures of `car` on `surface` with the page's full setup over it.
+fn compute(car: &Car, surface: &str, setup: &Setup) -> Result<Figures, String> {
+    let run = || {
+        let with = rbr_ngp_car::player::with_spec_setup(car, surface, setup)?;
+        rerbr_car_physics::figures::of_spec(&with, surface, Some(rbr_ngp_car::player::PLAYER), tyre_kind(surface))
     };
     catch_unwind(AssertUnwindSafe(run)).unwrap_or_else(|_| Err("the car could not be built".into()))
 }
@@ -86,13 +83,14 @@ impl Panel {
             return;
         }
         let (car, surface, values) = (model.car.clone(), model.surface, values.clone());
-        let want_default = self.default.is_none();
+        let default = self.default.is_none().then(|| model.default.clone());
         let (tx, rx) = channel();
         let ctx = ctx.clone();
         self.pending = Some(rx);
         std::thread::spawn(move || {
-            let default = want_default.then(|| compute(&car, surface, None));
-            let figures = compute(&car, surface, Some(&values));
+            let figures = compute(&car, surface, &values);
+            let default =
+                default.map(|setup| if setup == values { figures.clone() } else { compute(&car, surface, &setup) });
             let _ = tx.send(Done { default, edited: (values, figures) });
             ctx.request_repaint();
         });
