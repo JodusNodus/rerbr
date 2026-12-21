@@ -583,7 +583,8 @@ make the relative band dominate the worst list; an absolute floor for that metri
 For imported packs the Physical page, drive and comparison rig use `rbr_ngp_car::physical_setup::pack_default`
 where calibrated, currently [rear power lock on nine gravel setups](physical-car-validation.md#physical-gravel-defaults-0119).
 Only the Physical copy changes. Existing JSON and LSP setups keep their values, including fields inherited from the
-original car. An explicit setup or a spec car bypasses the substitution.
+original car. An explicit setup or a spec car bypasses the substitution. The LSP setup reader replaces
+individual numeric tokens (`scan::entries`) so both keys on a centre speed map line survive an edit.
 
 The physical car's own setup format (2026-12-18): a saved setup is a JSON `rbr_car_spec::car::Setup`
 (`{"variant": ..., "patch": {core path: value}}`), the full patch over the car's core and its surface's variant: the
