@@ -67,3 +67,11 @@ a left bend. All three profiles see the same inputs after reaching 77 km/h. The 
 ratio, pressure scale and gravel differ or are unknown. This is a sensitivity test. Keep its results
 separate from comparisons against measured tyre curves. The old stage autopilot protocols remain in
 `tyre_scorecard.py`. They cannot drive Physical and the common pad results have their own rows.
+
+Each trail sample also carries per-wheel load, slips, forces, aligning moments and steer angles and the
+yaw-moment split about the CG (`yawmom_*`), so the rotation budget is auditable. Diagnostic variants
+ride the same sampler under `--ct-tests trail-hb` (handbrake pulse at the apex), `trail-cl` (clutch
+down), `trail-ds` (one downshift), `trail-st` (brake closed loop on the paper's speed), `trail-bt`
+(steering closed loop on the paper's rear slip), `trail-btst` (both), `trail-x` (brake/steer scales
+1.25-2 / 1-1.5), and `pedal-sweep` (held pedal 0-1 in tenths at a fixed 22% left steer from 90 km/h,
+two seconds; the samples' brake/steer scales carry pedal/steer). None of these enter the scorecard.
