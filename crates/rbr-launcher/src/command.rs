@@ -568,10 +568,8 @@ impl Form {
     /// physics runs it (`PhysicsProfile::tyre_kind`).
     pub fn tyre_id(&self, weather: &Weather) -> Result<u32, String> {
         let tyre = match self.tyre {
-            TyreChoice::Auto => {
-                weather::tyre_kind(self.catalog.maps.get(self.map).map(|m| m.surface()).unwrap_or(0), weather.wetness)
-                    .ok_or("the map surface and wetness have no tyre mapping")?
-            }
+            TyreChoice::Auto => weather::tyre_kind(self.car_surface(), weather.wetness)
+                .ok_or("the map surface and wetness have no tyre mapping")?,
             TyreChoice::Fixed(id) if id <= 6 => id,
             TyreChoice::Fixed(id) => return Err(format!("tyre {id}: expected 0 through 6")),
         };
@@ -1068,6 +1066,40 @@ mod tests {
         let mut form = load(&start, Settings::parse(text)).unwrap();
         form.read_only = true;
         Some((here, form))
+    }
+
+    #[test]
+    fn gravel_car_on_tarmac_follows_the_map_through_edit_auto_tyres_and_start() {
+        use crate::pages::Page;
+        let text = "[launcher]\ncar = Ford Fiesta Rally2\nmap = 41\nphysics = physical\ngravel_setup_maps = 41,10\n";
+        let Some((here, mut form)) = real_form("gravel-car", text, false) else { return };
+        assert_eq!(form.catalog.maps[form.map].surface(), 1);
+        assert_eq!(form.car_surface(), 0);
+        let args = launch(&mut form);
+        let standalone = standalone_part(&args);
+        assert_eq!(value(standalone, "--surface").as_deref(), Some("gravel"));
+        assert_eq!(standalone.iter().filter(|s| *s == "--surface").count(), 1);
+        assert_eq!(value(standalone, "--tyre").as_deref(), Some("3"));
+        form.tyre = TyreChoice::Fixed(2);
+        assert_eq!(value(standalone_part(&launch(&mut form)), "--tyre").as_deref(), Some("2"));
+        form.open_setup();
+        assert_eq!(form.car_surface(), 0);
+        form.page = Page::Championship;
+        assert_eq!(form.car_surface(), 1);
+        form.open_setup();
+        assert_eq!(form.car_surface(), 1);
+        form.page = Page::Drive;
+        form.map = form.catalog.map_index(10).unwrap();
+        assert_eq!(form.car_surface(), 2);
+        form.map = form.catalog.map_index(42).unwrap();
+        assert_eq!(form.car_surface(), 1);
+        assert_eq!(value(standalone_part(&launch(&mut form)), "--surface"), None);
+        form.circuit.map = Some(41);
+        form.page = Page::Circuit;
+        form.open_setup();
+        assert_eq!(form.setup_map().unwrap().number, 41);
+        assert_eq!(form.car_surface(), 0);
+        std::fs::remove_dir_all(here).unwrap();
     }
 
     /// Saved settings and the viewer command Start runs for them (`testdata/commands.txt`): the pages may move,

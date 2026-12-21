@@ -919,3 +919,19 @@ Peak absolute sideslip fell from 3.54/9.89/3.11° to 3.05/9.80/3.01°. Mean abso
   (gravel variant 0.25 and 0.56 g). Distance from 100 to 60 km/h grows from 27.6 to 29.6 m.
   Local inputs, method and pedal sweeps in `~/rerbr-dev/lancer-braking-0.1.20/` and
   `~/rerbr-dev/lancer-playground-0.1.20/`.
+
+### Evo II gravel tyre under combined slip (0.1.20)
+
+- Same dry gravel, gravel variant front wheel, upright at 20 m/s, 4 kN, 6° slip angle. Turning
+  force perpendicular to travel is |Fy| cos α − |Fx| sin α. Relative to free rolling at that angle,
+  Physical / NGP / Experimental retain 40/63/39% at 20% braking slip, 11/28/10% at 50% and
+  0.3/14.6/0% at lock. At equal retarding force along travel of 0.70 times load, turning force
+  over load is 0.486/0.491/0.491. At 0.80 it is 0.196/0.400/0.197 (first crossing).
+- The largest loss per half point of slip on Physical is near 9% slip in this case. Across both
+  variants, 2/4/6 kN and 2–16°, no half point from 50% to lock costs over 0.43 percentage
+  points of free-rolling turning force. Gravel shear opposes the slip velocity continuously.
+  NGP and Experimental use the lab patch without separate soil drag. Physical includes it.
+- At |Fx| equal to 57% of free-rolling |Fy|, the 6° case retains 93/94/90% of |Fy| vs about 84%
+  on [Janosi's soft soil test](https://etheses.whiterose.ac.uk/id/eprint/227/1/uk_bl_ethos_383927.pdf#page=191)
+  (El-Razaz Fig. 6.40). Different soil and tyre, no high-slip gravel calibration from this.
+  Keep current levels. Data and method in `~/rerbr-dev/lancer-combined-slip-0.1.20/`.
