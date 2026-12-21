@@ -61,7 +61,7 @@ pad tests as controls. The new comparison is how the car settles after each surf
 After each Playground change, commit the track changes, prepare the mixed course below, then run
 `scripts/playground-sheet.py "Short description of what changed"` with the development environment
 loaded. Use the same output directory each time. The script uses the release viewer and ImageMagick
-to capture eighteen fixed views, saves the full screenshots and a dated sheet, and updates the history.
+to capture twenty-one fixed views, saves the full screenshots and a dated sheet, and updates the history.
 The revision identifies the last commit touching the generator or the SVG.
 
 The review folder is `~/rerbr-tracks/playground-progress`. Serve that folder over HTTP or link it
@@ -84,6 +84,19 @@ includes the transformer leads and a conduit into the cabinet. All supports and 
 share a distance band to keep them visible together. The test in `props/power.rs` with the local
 pack checks the cable ends and over 6.8 m of clearance along the span crossing the straight.
 The mixed course collision file matches 0.24 byte for byte.
+
+## Verge plants
+
+Version 0.26 reads the nine `verges::PLANTS` GLBs from the same directory as the roadside
+props. Each tuft uses both halves of a 512 × 256 cutout on two tilted cards. All nine share
+one atlas. Patches of rushes favour damper ground, yarrow grows in colonies and bracken and
+nettles follow the taller stands. The original procedural meadow and optional Spa tufts remain
+the fallback for an incomplete set. The separate GPU grass layer is unchanged.
+
+Reducing the extra plants in dense patches removed 108,520 triangles across the mixed stage
+with the local bakes. The 90-frame test below gave 3.95 to 3.93 ms at the start, 4.22 to 4.12 ms
+at the washboard and 4.06 ms both times at the Hook. The three views kept 130, 97 and 107 draws
+respectively. The collision file matches 0.25 byte for byte.
 
 ## Scenery performance
 

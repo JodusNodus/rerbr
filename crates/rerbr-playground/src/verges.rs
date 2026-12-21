@@ -116,9 +116,14 @@ fn tuft(mesh: &mut Mesh, [x, h, z]: [f32; 3], height: f32, angle: f32) {
     }
 }
 
+// Order follows meadow (green, dry, flowering), then the four tall
+// roadside mixtures and the two woodland species selected by plant.
+const PLANTS: [&str; 9] =
+    ["red_fescue", "dry_bent", "oxeye", "cocksfoot", "hairgrass", "rush", "yarrow", "nettle", "bracken"];
+
 const CARDS: [&str; 6] = ["g2_b", "g2_c", "g2_d", "g2_e", "n_tall_a", "n_tall_b"];
 
-fn plant(terrain: &Ground, clear: &MultiPolygon) -> [Mesh; 6] {
+fn plant(terrain: &Ground, clear: &MultiPolygon, paired: bool) -> [Mesh; 6] {
     let mut meshes = std::array::from_fn(|_| Mesh::default());
     for &(path, width, height) in STANDS {
         for stroke in plan::paths(path) {
@@ -141,7 +146,20 @@ fn plant(terrain: &Ground, clear: &MultiPolygon) -> [Mesh; 6] {
                     if !clear.contains(&Point::new(u, v)) {
                         continue;
                     }
-                    let kind = if nettles && r(2) < 0.6 { 4 + (r(3) * 2.) as usize } else { (r(3) * 4.) as usize };
+                    let kind = if nettles && r(2) < 0.6 {
+                        4 + (r(3) * 2.) as usize
+                    } else if paired {
+                        // Keep flowers in colonies and rushes along the damper cuts.
+                        if field(u, v, 4.2, 178) > 0.34 && r(3) < 0.48 {
+                            3
+                        } else if dryness(u, v) < 0.41 && r(3) < 0.5 {
+                            2
+                        } else {
+                            usize::from(r(6) + 0.4 * field(u, v, 3.8, 181) > 0.52)
+                        }
+                    } else {
+                        (r(3) * 4.) as usize
+                    };
                     let size = height * (0.46 + 0.37 * growth + 0.48 * r(4));
                     tuft(
                         &mut meshes[kind],
@@ -235,7 +253,7 @@ fn meadow_tile(kind: usize) -> Vec<u8> {
 
 // Broad meadow sweeps follow the shoulders, with gaps where the grass is
 // cut short. Heights stay below the brake boards (bottom edge 0.67 m).
-fn meadow(terrain: &Ground, clear: &MultiPolygon) -> [Mesh; 3] {
+fn meadow(terrain: &Ground, clear: &MultiPolygon, paired: bool) -> [Mesh; 3] {
     let mut meshes = std::array::from_fn(|_| Mesh::default());
     let mut grow = |x: f64, y: f64, size: f64, angle: f64| {
         if super::service::clearing(x as f32, y as f32) {
@@ -291,13 +309,31 @@ fn meadow(terrain: &Ground, clear: &MultiPolygon) -> [Mesh; 3] {
                 }
                 let size = 0.22 + growth * (0.19 + 0.26 * r(107));
                 grow(x, y, size, r(108));
-                if growth > 0.72 {
+                if growth > 0.72 && (!paired || r(110) < 0.32) {
                     grow(x + 0.23, y + 0.19, size * 0.79, r(109));
                 }
             }
         }
     }
     meshes
+}
+
+// Two crossed cards share a root, not a silhouette. Tilt the tips slightly
+// out of plane so the stand still reads from a high roadside camera.
+fn paired_views(mesh: &mut Mesh) {
+    for (points, uvs) in mesh.positions.chunks_exact_mut(6).zip(mesh.uvs.chunks_exact_mut(6)) {
+        let dx = points[1][0] - points[0][0];
+        let dz = points[1][2] - points[0][2];
+        for (p, [_, v]) in points.iter_mut().zip(uvs.iter()) {
+            p[0] -= dz * 0.13 * (1. - v);
+            p[2] += dx * 0.13 * (1. - v);
+        }
+    }
+    for pair in mesh.uvs.chunks_exact_mut(12) {
+        for (i, uv) in pair.iter_mut().enumerate() {
+            uv[0] = (uv[0] + (i / 6) as f32) * 0.5;
+        }
+    }
 }
 
 pub fn write(
@@ -312,14 +348,22 @@ pub fn write(
     use super::scenery::{self, Kind, Model};
     let mut rows = Vec::new();
     let mut add = |width, height, pixels, mesh| rows.push(Model { half_width: 0.5, width, height, pixels, mesh });
-    for (i, mesh) in meadow(terrain, &clear).into_iter().enumerate() {
+    if let Some(images) = super::props::plants(&PLANTS)? {
+        let clumps = meadow(terrain, &clear, true).into_iter().chain(plant(terrain, &clear, true));
+        for ((w, h, pixels), mut mesh) in images.into_iter().zip(clumps) {
+            paired_views(&mut mesh);
+            add(w, h, pixels, mesh);
+        }
+        return scenery::write_cards(&mut rows, Kind::Tuft, bank, objects, sections, names);
+    }
+    for (i, mesh) in meadow(terrain, &clear, false).into_iter().enumerate() {
         add(256, 256, meadow_tile(i), mesh);
     }
     if let Some(home) = std::env::var_os("HOME") {
         let dir = PathBuf::from(home).join("rerbr-tracks/assets/catalogue/tufts/cards-v1");
         let paths = CARDS.map(|key| dir.join(format!("{key}.png")));
         if paths.iter().all(|p| p.is_file()) {
-            for ((key, path), mesh) in CARDS.into_iter().zip(paths).zip(plant(terrain, &clear)) {
+            for ((key, path), mesh) in CARDS.into_iter().zip(paths).zip(plant(terrain, &clear, false)) {
                 let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
                 let (w, h, rgba) = rbr_image::decode_png(&bytes).map_err(|e| format!("{key}: {e}"))?;
                 if key.starts_with("g2_") {
@@ -353,7 +397,7 @@ fn stands_leave_roads_clear_and_grow_on_both_sides_of_the_site() {
     let mut counts = [0; 4];
     let terrain = Ground::new(&ground);
     let clear = plan.grass.buffer(-0.49 * super::UNITS_PER_METRE);
-    for mesh in plant(&terrain, &clear).into_iter().chain(meadow(&terrain, &clear)) {
+    for mesh in plant(&terrain, &clear, true).into_iter().chain(meadow(&terrain, &clear, true)) {
         assert!(!mesh.positions.is_empty());
         assert_eq!(mesh.positions.len(), mesh.uvs.len());
         assert_eq!(mesh.positions.len(), mesh.normals.len());
@@ -387,5 +431,31 @@ fn meadow_grass_has_a_dense_base_and_sparse_seed_heads() {
         assert!((1..limit).contains(&coverage(49)));
         let bytes = rbr_image::encode(true, 256, 256, pixels);
         assert_eq!(rbr_btb::scene::alpha(&bytes), rbr_btb::scene::Alpha::Cutout);
+    }
+}
+
+#[test]
+fn paired_cards_keep_roots_and_use_different_views() {
+    let mut m = Mesh::default();
+    tuft(&mut m, [4., 1., -5.], 0.5, 0.2);
+    let original = m.positions.clone();
+    paired_views(&mut m);
+    assert_eq!(m.positions.len(), 12);
+    for (i, (&[u, v], p)) in m.uvs.iter().zip(&m.positions).enumerate() {
+        let start = if i < 6 { 0. } else { 0.5 };
+        assert!(u == start || u == start + 0.5);
+        assert_eq!(*p == original[i], v == 1.);
+    }
+}
+
+#[test]
+fn local_plant_views_have_silhouettes_and_cutout_alpha() {
+    let Some(images) = super::props::plants(&PLANTS).unwrap() else { return };
+    for (w, h, pixels) in images {
+        let visible = pixels.chunks_exact(4).filter(|p| p[3] >= 128).count();
+        assert!((pixels.len() / 40..pixels.len() / 6).contains(&visible));
+        assert!(pixels.chunks_exact(w as usize * 4).any(|line| line[..1024] != line[1024..]));
+        let dds = rbr_image::encode(true, w, h, pixels);
+        assert_eq!(rbr_btb::scene::alpha(&dds), rbr_btb::scene::Alpha::Cutout);
     }
 }

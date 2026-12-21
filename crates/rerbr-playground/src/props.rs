@@ -44,11 +44,19 @@ const SITES: &[&[Placement]] = &[
     power::SUPPLY,
 ];
 
-pub fn library() -> Option<PathBuf> {
+fn root() -> Option<PathBuf> {
     if let Some(dir) = std::env::var_os("RERBR_PLAYGROUND_PROPS") {
         return Some(dir.into());
     }
-    let dir = PathBuf::from(std::env::var_os("HOME")?).join("rerbr-tracks/assets/rerbr");
+    Some(PathBuf::from(std::env::var_os("HOME")?).join("rerbr-tracks/assets/rerbr"))
+}
+
+pub fn library() -> Option<PathBuf> {
+    let dir = root()?;
+    if std::env::var_os("RERBR_PLAYGROUND_PROPS").is_some() {
+        return Some(dir);
+    }
+
     SITES.iter().flat_map(|s| s.iter()).all(|&(key, ..)| path(&dir, key).is_file()).then_some(dir)
 }
 
@@ -84,17 +92,40 @@ fn tile(slot: usize) -> Result<(usize, usize, usize), String> {
     }
 }
 
+fn texture(glb: &gltf::Gltf) -> Result<rbr_image::Image, String> {
+    let blob = glb.blob.as_deref().ok_or("missing GLB buffer")?;
+    let primitive = glb.meshes().next().and_then(|m| m.primitives().next()).ok_or("missing mesh")?;
+    let image =
+        primitive.material().pbr_metallic_roughness().base_color_texture().ok_or("missing texture")?.texture().source();
+    let gltf::image::Source::View { view, .. } = image.source() else { return Err("expected embedded PNG".into()) };
+    let png = blob.get(view.offset()..view.offset() + view.length()).ok_or("invalid image range")?;
+    rbr_image::decode_png(png).map_err(|e| e.to_string())
+}
+
+pub fn plants(keys: &[&str]) -> Result<Option<Vec<rbr_image::Image>>, String> {
+    let Some(dir) = root() else { return Ok(None) };
+    if !keys.iter().all(|key| path(&dir, key).is_file()) {
+        return Ok(None);
+    }
+    let mut images = Vec::new();
+    for key in keys {
+        let glb = gltf::Gltf::open(path(&dir, key)).map_err(|e| format!("{key}: {e}"))?;
+        let image = texture(&glb)?;
+        if image.0 != 512 || image.1 != 256 {
+            return Err(format!("{key}: expected two 256 px plant views"));
+        }
+        images.push(image);
+    }
+    Ok(Some(images))
+}
+
 fn read(file: &Path, slot: usize, atlas: &mut [u8]) -> Result<Batch, String> {
     let (x, y, limit) = tile(slot)?;
     let glb = gltf::Gltf::open(file).map_err(|e| e.to_string())?;
     let blob = glb.blob.as_deref().ok_or("missing GLB buffer")?;
     let primitive = glb.meshes().next().and_then(|m| m.primitives().next()).ok_or("missing mesh")?;
     let reader = primitive.reader(|_| Some(blob));
-    let image =
-        primitive.material().pbr_metallic_roughness().base_color_texture().ok_or("missing texture")?.texture().source();
-    let gltf::image::Source::View { view, .. } = image.source() else { return Err("expected embedded PNG".into()) };
-    let png = blob.get(view.offset()..view.offset() + view.length()).ok_or("invalid image range")?;
-    let (mut w, mut h, mut pixels) = rbr_image::decode_png(png).map_err(|e| e.to_string())?;
+    let (mut w, mut h, mut pixels) = texture(&glb)?;
     while w > limit as u32 || h > limit as u32 {
         (w, h, pixels) = rbr_image::half(w, h, &pixels);
     }

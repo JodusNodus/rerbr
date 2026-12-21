@@ -28,6 +28,9 @@ SHOTS = [
     ('pins', 'Transformer connections', '543,6.6,-392,1,0.12,0.96'),
     ('run', 'Median power line', '551,3.8,-398,-1,0.11,0.43'),
     ('woods', 'Woodland approach', '350,5,-405,-0.79,0.14,-1'),
+    ('meadow', 'Meadow and oxeye daisies', '423,0.64,-400,0.45,-0.13,1'),
+    ('verge', 'Timber verge', '411,0.67,-73,0.81,-0.09,1'),
+    ('bend', 'Quarry grass', '487,1.52,-228,-0.9,-0.11,0.39'),
     ('start', 'Starting straight', '583.33,1.35,-402,-1,0.02,0.23'),
 ]
 
