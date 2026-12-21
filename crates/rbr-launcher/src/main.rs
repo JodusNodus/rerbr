@@ -576,6 +576,7 @@ struct Form {
     /// Each stage's offered wears (`stage_wear::offered`), read once.
     stage_wears: std::cell::RefCell<std::collections::HashMap<String, Vec<u32>>>,
     tyre: TyreChoice,
+    gravel_setup_maps: Vec<u32>,
     size: (u32, u32),
     sizes: Vec<(u32, u32)>,
     /// Every view's horizontal field of view, degrees.
@@ -863,14 +864,14 @@ impl Form {
         }
     }
 
-    /// Points the Setup page at the selected car and the map's surface.
+    /// Points the Setup page at the selected car and its setup surface.
     fn select_setup(&mut self) {
         self.select_setup_of(self.car);
     }
 
-    /// Points the Setup page at the catalog's car `index` and the map's surface.
+    /// Points the Setup page at the catalog's car `index` and its setup surface.
     fn select_setup_of(&mut self, index: usize) {
-        let surface = setup_page::SURFACES[self.catalog.maps.get(self.map).map(|m| m.surface()).unwrap_or(0) as usize];
+        let surface = setup_page::SURFACES[self.car_surface() as usize];
         let here = self.here();
         let archive = self.ngp_archive();
         let root = PathBuf::from(self.game_root());

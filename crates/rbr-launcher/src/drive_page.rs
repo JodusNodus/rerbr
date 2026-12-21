@@ -329,18 +329,64 @@ impl Form {
         }
     }
 
+    /// The Circuit page restores the Rally map between frames, including while editing a setup.
+    pub(crate) fn setup_map(&self) -> Option<&catalog::Map> {
+        use crate::pages::Page;
+        if self.page == Page::Setup && self.setup_from == Page::Circuit {
+            self.circuit.map.and_then(|number| self.catalog.map(number))
+        } else {
+            self.catalog.maps.get(self.map)
+        }
+    }
+
+    /// Mixed stages have one declared surface. The player can take the gravel car onto a
+    /// tarmac stage without changing the map's materials, weather or championship setup.
+    pub(crate) fn car_surface(&self) -> u32 {
+        self.setup_map().map_or(0, |map| self.car_surface_for(map))
+    }
+
+    pub(crate) fn car_surface_for(&self, map: &catalog::Map) -> u32 {
+        use crate::pages::Page;
+        let page = if self.page == Page::Setup { self.setup_from } else { self.page };
+        if matches!(page, Page::Drive | Page::Circuit)
+            && map.surface() == 1
+            && self.gravel_setup_maps.contains(&map.number)
+        {
+            0
+        } else {
+            map.surface()
+        }
+    }
+
+    fn car_surface_row(&mut self, rows: &mut Rows) {
+        let Some(map) = self.catalog.maps.get(self.map).filter(|m| m.surface() == 1) else { return };
+        let mut gravel = self.gravel_setup_maps.contains(&map.number);
+        let tip = "Choose the car's brakes, suspension, setups and Auto tyres for this stage. \
+                   Gravel is useful on mixed roads. A tyre picked by hand stays selected.";
+        let changed = labelled(rows, "Car spec", tip, |ui| {
+            kit::segmented(ui, "car surface", &mut gravel, &[(false, "Tarmac"), (true, "Gravel")]).changed()
+        });
+        if changed {
+            self.gravel_setup_maps.retain(|&id| id != map.number);
+            if gravel {
+                self.gravel_setup_maps.push(map.number);
+            }
+        }
+    }
+
     /// The gearbox and setup rows of the car.
     pub(crate) fn car_rows(&mut self, ui: &mut Ui) {
         if self.car().is_none() {
             return;
         }
-        self.select_setup();
         let mut edit = false;
         kit::panel(ui, |rows| {
             if self.bindings.shifter.advanced {
                 self.gearbox_row(rows);
             }
-            let tip = "Any saved setup of the car, the stage surface's first; the pick is kept for the car and the \
+            self.car_surface_row(rows);
+            self.select_setup();
+            let tip = "Saved setups for this car, with the selected surface first. The choice is kept for the car and \
                        surface. Edit… makes and changes them";
             labelled(rows, "Setup", tip, |ui| {
                 let width = (ui.available_width() - 60.0).clamp(120.0, 230.0);
@@ -633,7 +679,7 @@ impl Form {
         let physics = self.drive_physics();
         let offered = |tyre: &TyreChoice| !matches!(tyre, TyreChoice::Fixed(kind) if physics.tyre_kind(*kind) != *kind);
         let tyres: Vec<TyreChoice> = TYRES.into_iter().filter(offered).collect();
-        labelled(rows, "Tyres", "Auto takes the game's tyre for the surface and the road's wetness", |ui| {
+        labelled(rows, "Tyres", "Auto follows the car spec and road wetness", |ui| {
             combo(ui, "tyre", DROPDOWN, &mut self.tyre, &tyres, |tyre| match tyre {
                 TyreChoice::Auto => default_tyre
                     .map_or_else(|| "Auto".to_owned(), |tyre| format!("Auto — {}", catalog::tyre_label(tyre))),
