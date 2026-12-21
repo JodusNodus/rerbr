@@ -296,9 +296,9 @@ fn cabin_irradiance(v: VertexOut, n: vec3<f32>, ndl: f32, shadowed: f32, under_c
     let contact = min(cabin_contact(), 1.0 - 0.52 * clamp(v.sky.z, 0.0, 1.0));
     let luma = dot(v.bounce_sky, vec3<f32>(0.2126, 0.7152, 0.0722));
     let hue = select(vec3<f32>(1.0), v.bounce_sky / max(luma, 1e-6), luma > 1e-6);
-    let seen_out = textureLoad(cabin_lights, vec2<i32>(1, 0), 0).rgb;
+    let seen_out = textureLoad(cabin_lights, vec2<i32>(1, 0), 0);
     let sun = v.sky.x * frame.cabin.x * shade.z * cloud;
-    let baked = sky_through * seen_out * shade.y * v.bounce_sky + sun_through * sun * hue;
+    let baked = sky_through * seen_out.rgb * shade.y * v.bounce_sky + sun_through * sun * hue;
     // Compress the daylight range inside the car. Lift indirect light in deep shade, tapering
     // towards open sky. Keep black at zero and the direct sun, headlights and dial emission separate.
     let indirect = sky_through * window * contact + baked * mix(1.0, contact, CABIN_NEAR_BOUNCE);
@@ -307,7 +307,7 @@ fn cabin_irradiance(v: VertexOut, n: vec3<f32>, ndl: f32, shadowed: f32, under_c
     let gain = 1.0 + 2.6 / (1.0 + 6.0 * share);
     // Retain a little fill in the footwells, taper it off at the windows.
     let fill = 0.58 + 3.02 / (1.0 + 26.0 * share);
-    var e = indirect * mix(gain, fill, indirect_daylight()) + sun_through * ndl;
+    var e = indirect * mix(gain, fill, indirect_daylight()) * seen_out.a + sun_through * ndl;
     let level = select(frame.dusk.w, 1.0, frame.night.x != 0.0);
     if (level > 0.0) {
         // Only the road ahead gets the cabin's headlight boost. The small red
@@ -504,15 +504,42 @@ fn cabin_texel(texel: vec3<f32>) -> vec3<f32> {
     return mix(texel, vec3<f32>(dot(texel, vec3<f32>(0.299, 0.587, 0.114))), grey);
 }
 
+// Overcast light enters through the windows below the roof. Compare a ring of
+// broad samples above the horizon with unobstructed sky in the same directions.
+// Use the car's blended probes, so the cover follows the road even on a bend.
+fn window_sky(cells: ProbeCells) -> f32 {
+    let daylight = indirect_daylight();
+    if (frame.sun_shadow.z == 0.0 || frame.reflection.x == 0.0 || daylight == 0.0) {
+        return 1.0;
+    }
+    let luma = vec3<f32>(0.2126, 0.7152, 0.0722);
+    var visible = 0.0;
+    for (var i = 0; i < 8; i++) {
+        let angle = f32(i) * SKY_PI * 0.25;
+        let dir = vec3<f32>(0.8660254 * cos(angle), 0.5, 0.8660254 * sin(angle));
+        let outside = cabin_outside(dir, 4.5, cells);
+        let sky = sky_reflected(dir, 4.5 / 7.0);
+        visible += clamp(dot(outside, luma) / max(dot(sky, luma), 1e-4), 0.0, 1.0);
+    }
+    return mix(1.0, 0.20 + 0.80 * visible / 8.0, daylight);
+}
+
 // `cabin_lights`' texels (`renderer::cabin_lights`), drawn once a view that draws the cabin: the light overhead and the
 // window light the cabin sees out by, the same for every face; each was taken per pixel, with 4 probes a lookup.
 @fragment
 fn fs_cabin_lights(v: CarGroundOut) -> @location(0) vec4<f32> {
     let cells = car_cells();
-    let overhead = cabin_outside(vec3<f32>(0.0, 1.0, 0.0), CABIN_LEVELS.x, cells);
+    let up = vec3<f32>(0.0, 1.0, 0.0);
+    var overhead = cabin_outside(up, CABIN_LEVELS.x, cells);
+    if (frame.sun_shadow.z != 0.0 && frame.reflection.x != 0.0) {
+        // Normalising by the shaded overhead probe cancels much of the loss of
+        // diffuse light under trees. Keep an open-sky reference in overcast daylight.
+        let open = sky_reflected(up, CABIN_LEVELS.x / 7.0);
+        overhead = mix(overhead, max(overhead, open), 0.85 * indirect_daylight());
+    }
     if (v.position.x < 1.0) {
         return vec4<f32>(overhead, 1.0);
     }
     let seen = cabin_window_under(frame.cabin_seen.xyz, frame.cabin.w, IBL_TINT, CABIN_DAY_RANGE, cells, overhead);
-    return vec4<f32>(seen, 1.0);
+    return vec4<f32>(seen, window_sky(cells));
 }

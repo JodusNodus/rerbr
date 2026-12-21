@@ -3275,6 +3275,10 @@ maximum. Quick with two binaries: about 2.5 to 4 minutes.
 
 ## Daylight and colour (2026-12-21)
 
+Overcast cabin daylight uses eight directions 30° above the horizon from the car's blended probes, relative to open
+sky. The overhead reference stays near open sky so shade survives normalisation. In 40 Embrun–Prunières Porsche
+replay samples the lower dash and pillars respond more than the pale dash top. Dial lighting keeps its floor.
+
 Daylight reduces cabin fill near windows, weights the exterior up to 11:1, moderates overcast saturation and shades
 foliage by visible sky, with bright green crowns tending to 0.15 reflectance. Eight paired views, no added blur.
 Bois de Bie Yaris median dashboard luma 164 to 113 and wet road 132 to 124 of 255. Lucéram night Fiat byte-identical.

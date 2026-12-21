@@ -2,6 +2,8 @@
 //! sees out by (`cabin_window`), each a lookup of four probes or the sky, drawn once a view that draws the cabin
 //! (`fs_cabin_lights` in `cabin.wgsl`) into two texels the cabin's faces read. Taken per pixel they were three of the
 //! cabin light's four lookups: 0.95 of the cabin's 4.1 ms at Low in the cockpit on a low-end GPU (`notes/renderer.md`).
+//! In overcast daylight the second texel's alpha carries the fraction of indirect light left after sampling
+//! the surroundings above the horizon in eight directions.
 
 use crate::gpu_util;
 
