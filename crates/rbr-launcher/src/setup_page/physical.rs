@@ -224,6 +224,16 @@ fn reference_kind(surface: &str) -> u32 {
 }
 
 impl Physical {
+    /// Keep the imported car and the row fallbacks intact. A saved setup can inherit the
+    /// original lock from the core without naming it in its patch.
+    fn from_pack(car: Car, surface: &'static str) -> Result<Self, String> {
+        let mut page = Self::new(car, surface)?;
+        if let Some(setup) = rbr_ngp_car::physical_setup::pack_default(&page.car, surface) {
+            page.default = setup;
+        }
+        Ok(page)
+    }
+
     /// The page of `car` on `surface`: its adjustable values by core path, their ranges and defaults.
     pub fn new(car: Car, surface: &'static str) -> Result<Physical, String> {
         let variant = car.variant_for(surface).map(str::to_owned);
@@ -485,19 +495,17 @@ pub struct Page {
     pub(super) figures: super::figures::Panel,
 }
 
-/// The car's spec for the physical car: a pack imported (`rbr_ngp_car::import`), a spec car as it stands; a retail slot
-/// car has none.
-fn car_spec(car: &crate::catalog::Car) -> Result<Car, String> {
-    match &car.physics {
-        crate::catalog::Physics::Pack(pack) => crate::setup_page::pack_spec(pack),
-        crate::catalog::Physics::Spec(spec) => rbr_ngp_car::read_car(spec),
-        crate::catalog::Physics::Archive => Err("ReRBR experimental physics drives pack cars and spec cars".into()),
-    }
-}
-
 impl Page {
     pub fn new(car: &crate::catalog::Car, surface: &'static str) -> Page {
-        let model = car_spec(car).and_then(|spec| Physical::new(spec, surface));
+        let model = match &car.physics {
+            crate::catalog::Physics::Pack(pack) => {
+                crate::setup_page::pack_spec(pack).and_then(|spec| Physical::from_pack(spec, surface))
+            }
+            crate::catalog::Physics::Spec(spec) => {
+                rbr_ngp_car::read_car(spec).and_then(|spec| Physical::new(spec, surface))
+            }
+            crate::catalog::Physics::Archive => Err("ReRBR experimental physics drives pack cars and spec cars".into()),
+        };
         let default = model.as_ref().map(|m| m.default.clone()).unwrap_or_default();
         Page { model, opened: default.clone(), draft: default, drive: None, figures: Default::default() }
     }
@@ -860,6 +868,28 @@ pub mod tests {
         let root = std::env::var_os("RBR_RSF")?;
         let path = std::path::Path::new(&root).join("rsfdata/cars").join(name);
         crate::setup_page::pack_spec(&path).ok()
+    }
+
+    #[test]
+    fn physical_gravel_default_resets_and_keeps_saved_pack_values() {
+        let Some(car) = pack("Subaru_Impreza_GC8_555_GrpA_ngp6.zip") else { return };
+        let stock = car.setup_over_default("gravel", Patch::new());
+        let path = "driveline.diffs.rear.lock_power";
+        let files = rbr_ngp_car::export(&car).unwrap();
+        let lsp = files.iter().find(|f| f.name == "setups/d_gravel.lsp").unwrap();
+        let page = Physical::from_pack(car, "gravel").unwrap();
+        let row = page.row(path).unwrap();
+        assert_eq!(page.value(&page.default, row), 0.35);
+        for mut saved in
+            [page.read_json(&stock.to_json()).unwrap(), page.read_lsp(&String::from_utf8_lossy(&lsp.bytes)).unwrap()]
+        {
+            assert_eq!(page.value(&saved, row), 0.50);
+            assert!(page.differs(&saved, row));
+            page.reset(&mut saved, row);
+            assert!(page.is_default(&saved));
+            page.set(&mut saved, row, 0.42);
+            assert_eq!(page.value(&page.read_json(&saved.to_json()).unwrap(), row), 0.42);
+        }
     }
 
     /// The Fiesta Rally2 of the RSF install as a spec; `None` (skipped) without it.
