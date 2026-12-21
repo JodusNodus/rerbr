@@ -35,3 +35,12 @@ prototype. Keep the braking strips and skidpads level.
 For a first verification pass, fix the car, setup, tyres, conditions and initial state. Record reference
 runs per physics profile once the surface boundaries and geometry are stable. Keep the existing flat
 pad tests as controls. The new comparison is how the car settles after each surface change.
+
+## Alternative 05 · [Twin Arc](twin-arc.svg)
+
+Same 1,000 × 650 m site. Start at (500, 340) facing northwest. The tarmac figure eight
+crosses on the open apron and wraps around the sealed and loose pads at (260, 340) and
+(740, 340). Keep the access crossings paved. The outer gravel lap takes the jumps at
+x=420 and 580. The mixed lap cuts back through the apron and takes the washboard fork
+from x=420 to 580. The braking runs retain the same eastbound marks on opposite sides
+of the site, gravel at y=50 and tarmac at y=600.
