@@ -5,6 +5,7 @@ mod landscape;
 mod lanes;
 mod plan;
 mod quarry;
+mod service;
 mod shoulders;
 mod signs;
 mod surface;
@@ -129,6 +130,7 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
     let mut maps = String::new();
     let (mut grass, gravel) = plan.quarry.meshes(&plan.grass, &plan.gravel, &plan.tarmac)?;
     let ground = verges::Ground::new(&grass);
+    let kit = service::draw(&ground);
     let mut white = lanes::paint();
     let mut posts = lanes::posts(&ground, &mut white);
     let [steel, red, ink] = signs::draw(&plan, &ground, &mut white, &mut posts);
@@ -160,6 +162,11 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
         ("chalk", 0, [159, 151, 128], chalk),
         ("iron", 0, [107, 62, 38], iron),
         ("ochre", 0, [207, 145, 42], yellow),
+        ("canvas", 0, [25, 55, 78], kit.navy),
+        ("safety", 0, [241, 83, 16], kit.orange),
+        ("cotton", 0, [228, 223, 204], kit.white),
+        ("frame", 0, [159, 161, 156], kit.steel),
+        ("cases", 0, [30, 30, 33], kit.rubber),
     ];
     let expected = layers.iter().filter(|l| l.1 != 0).map(|l| l.3.positions.len() / 3).sum::<usize>();
     let ground = surface::catalogue();
@@ -215,7 +222,7 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
         name: "Playground (rerbr)",
         physics: "tarmac",
         author: "ReRBR",
-        version: "0.20",
+        version: "0.21",
         length_km: finish / 1000.,
         comment: if circuit { "Free roam on gravel and tarmac" } else { "Suspension test lane" },
         splashscreen: None,

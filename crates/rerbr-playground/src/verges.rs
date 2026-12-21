@@ -238,6 +238,9 @@ fn meadow_tile(kind: usize) -> Vec<u8> {
 fn meadow(terrain: &Ground, clear: &MultiPolygon) -> [Mesh; 3] {
     let mut meshes = std::array::from_fn(|_| Mesh::default());
     let mut grow = |x: f64, y: f64, size: f64, angle: f64| {
+        if super::service::clearing(x as f32, y as f32) {
+            return;
+        }
         let Some(h) = terrain.at(x as f32, -y as f32) else { return };
         if !clear.contains(&Point::new(x, y)) {
             return;

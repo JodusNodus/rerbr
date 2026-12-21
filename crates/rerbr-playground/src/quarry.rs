@@ -66,7 +66,7 @@ fn block(mesh: &mut Mesh, terrain: &Ground, x: f32, y: f32, dx: f32, dy: f32) {
     }
 }
 
-fn tyre(mesh: &mut Mesh, [x, h, z]: Vertex) {
+pub(super) fn tyre(mesh: &mut Mesh, [x, h, z]: Vertex) {
     let profile = [[0.19, 0.], [0.32, 0.], [0.36, 0.04], [0.36, 0.18], [0.32, 0.22], [0.19, 0.22], [0.19, 0.]];
     let at = |i: usize, [r, t]: [f32; 2]| {
         let theta = i as f32 * std::f32::consts::TAU / 20.;

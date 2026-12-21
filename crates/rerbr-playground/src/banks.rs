@@ -204,6 +204,9 @@ pub fn plant(plan: &super::plan::Plan, ground: &Mesh, mut forest: Option<&mut su
     let mut occupied = std::collections::HashSet::new();
     outcrops(&mut stone, ground, &plan.grass.buffer(-5.));
     for [x, h, z] in ground.positions.chunks_exact(3).flat_map(sites) {
+        if super::service::clearing(x, -z) {
+            continue;
+        }
         let rand = |salt| hash((x * 100.) as i64, (z * 100.) as i64, salt) as f32;
         let p = Point::new(x as f64, -z as f64);
         let seed = (rand(2) * 1e7) as u64;

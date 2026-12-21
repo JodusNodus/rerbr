@@ -4,6 +4,11 @@
 on the southern tarmac straight facing west. Free roam has no compulsory route or finish trigger.
 The Mixed Lap overlay shows the optional circuit and its direction.
 
+In 0.21 the start faces west with two service canopies and a windsock to the right.
+A single canopy overlooks the jumps. Banners mark the north gate and the loose pad exit.
+These are static landmarks without collision or session triggers. The equipment stays at
+least 2.5 m from the roads (`service::equipment_keeps_clear_of_road_edges`).
+
 ![Playground (rerbr) plan](playground.svg)
 
 Inside the translated map group, 1.5 SVG units equal one metre east or south of the northwest corner.
@@ -48,7 +53,7 @@ pad tests as controls. The new comparison is how the car settles after each surf
 After each Playground change, commit the track changes, prepare the mixed course below, then run
 `scripts/playground-sheet.py "Short description of what changed"` with the development environment
 loaded. Use the same output directory each time. The script uses the release viewer and ImageMagick
-to capture nine fixed views, saves the full screenshots and a dated sheet, and updates the history.
+to capture twelve fixed views, saves the full screenshots and a dated sheet, and updates the history.
 The revision identifies the last commit touching the generator or the SVG.
 
 The review folder is `~/rerbr-tracks/playground-progress`. Serve that folder over HTTP or link it

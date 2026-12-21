@@ -14,12 +14,15 @@ SHOTS = [
     ('overview', 'Whole compound', '333.3333,840.0000,-266.6667,0,-1,0.06'),
     ('pit', 'The quarry', '488.0000,31.3333,-286.6667,0.28,-0.38,1'),
     ('hook', 'The Hook', '504.0000,2.0967,-238.6667,-0.83,-0.024,0.56'),
-    ('north', 'North gate', '418.6667,1.2500,-73.3333,1,-0.07,0'),
+    ('north', 'North gate', '394,1.4,-73.3333,1,0.018,0'),
     ('west', 'West Bend', '212.0000,1.3000,-52.0000,0.49,-0.04,0.87'),
     ('drift', 'Inner drift circuit', '280,175,-302,0,-1,0.77'),
     ('jump', 'Big jump', '437,10,-344,0.12,-0.23,1'),
     ('ribs', 'Washboard', '273.3333,1.0000,-343.3333,1,-0.065,0'),
     ('brake', 'Braking strips', '333.3333,6.0000,-387.3333,1,-0.1,0'),
+    ('service', 'Service area', '572,1.6,-405,-0.53,0.045,1'),
+    ('watch', 'Jump lookout', '398,1.7,-315,-0.68,-0.02,-1'),
+    ('start', 'Starting straight', '583.33,1.35,-402,-1,0.02,0.23'),
 ]
 
 
@@ -35,7 +38,7 @@ def capture(folder, viewer):
 
 
 def sheet(folder, revision, date):
-    cmd = ['magick', '-size', '1984x1536', 'xc:#102421', '-font', 'DejaVu-Sans-Bold',
+    cmd = ['magick', '-size', f'1984x{114 + 474 * ((len(SHOTS) + 2) // 3)}', 'xc:#102421', '-font', 'DejaVu-Sans-Bold',
            '-fill', 'white', '-pointsize', '49', '-annotate', '+32+72', 'Playground (rerbr)',
            '-font', 'DejaVu-Sans-Mono', '-pointsize', '23', '-fill', '#d2ea94',
            '-gravity', 'NorthEast', '-annotate', '+32+43', f'{date}    /    {revision}',
