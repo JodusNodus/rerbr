@@ -65,3 +65,48 @@ fn every_installed_model_draws_four_wheels_at_its_corners_facing_out() {
     // The retail cars' wheels are where their nodes are; RSF's stacked ones move.
     assert!(checked > 0 && (rsf.is_none() || moved > 0), "{checked} models, {moved} moved");
 }
+
+#[test]
+fn fiesta_gravel_brake_discs_are_centred_in_the_rims() {
+    let (Some(data), Some(root)) = (Data::from_env(), std::env::var_os("RBR_RSF")) else { return };
+    let Ok(selected) =
+        rbr_formats::rsf::select(data, "Ford_Fiesta_RS_WRC_2014_ngp6", Some(std::path::Path::new(&root)))
+    else {
+        return;
+    };
+    if selected.model.fallback.is_some() {
+        return;
+    }
+    let fitted = car::tyre::Fitted { kind: car::tyre::Kind::GravelDry, ours: false };
+    let car = car::load_fitted(
+        &selected.data,
+        selected.folder(),
+        glam::Mat4::IDENTITY,
+        car::Set::Exterior,
+        false,
+        Some(fitted),
+    )
+    .unwrap();
+    assert_eq!(car.report.wheel_class, "gravel");
+    for k in 0..4 {
+        let points = |disc: bool| {
+            car.meshes
+                .iter()
+                .zip(&car.damage)
+                .filter(move |(_, part)| (if disc { part.hub } else { part.wheel }) == Some(k))
+                .flat_map(|(mesh, _)| mesh.vertices.iter().map(|v| Vec3::from(v.position)))
+        };
+        let centre = |disc| {
+            let (low, high) = points(disc).fold((Vec3::MAX, Vec3::MIN), |(lo, hi), p| (lo.min(p), hi.max(p)));
+            assert!(high.y > low.y);
+            (low + high) * 0.5
+        };
+        let disc = centre(true);
+        let delta = disc - centre(false);
+        // The spokes inside the disc radius face out, in front of the brake.
+        let spokes = points(false).filter(|p| (p.y - disc.y).hypot(p.z - disc.z) < 0.14);
+        assert!(spokes.map(|p| (p.x - disc.x) * disc.x.signum()).sum::<f32>() > 0.0, "wheel {k} faces in");
+        // Allow for the tyre tread and disc's polygonal outline.
+        assert!(delta.y.hypot(delta.z) < 0.005, "wheel {k}: {delta:?}");
+    }
+}
