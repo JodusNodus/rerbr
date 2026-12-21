@@ -1,4 +1,5 @@
 //! Build the Playground (rerbr) greybox as a self-contained BTB circuit.
+mod gravel;
 mod landscape;
 mod lanes;
 mod plan;
@@ -13,6 +14,7 @@ use std::path::Path;
 struct Mesh {
     positions: Vec<[f32; 3]>,
     normals: Vec<[f32; 3]>,
+    wear: Vec<f32>,
 }
 
 impl Mesh {
@@ -29,29 +31,48 @@ impl Mesh {
         }
     }
 
+    // A region child with fewer than nine faces disappears from BTB
+    // collision (notes/btb.md). Tile the level areas so neither the
+    // apron nor long narrow strips between test lanes get dropped.
     fn flat(area: &MultiPolygon) -> Self {
+        use geo::{BooleanOps, Rect};
         let mut mesh = Self::default();
-        for triangle in area.iter().flat_map(|p| p.earcut_triangles_iter()) {
-            let mut points = triangle.to_array();
-            if triangle.signed_area() < 0. {
-                points.swap(1, 2);
+        for x in (0..1000).step_by(20) {
+            let strip = area.intersection(&Rect::new((x as f64, 0.), ((x + 20) as f64, 650.)).to_polygon());
+            for y in (0..650).step_by(20) {
+                let tile = strip
+                    .intersection(&Rect::new((x as f64, y as f64), ((x + 20) as f64, (y + 20) as f64)).to_polygon());
+                for triangle in tile.iter().flat_map(|p| p.earcut_triangles_iter()) {
+                    let mut points = triangle.to_array();
+                    if triangle.signed_area() < 0. {
+                        points.swap(1, 2);
+                    }
+                    mesh.face(points.map(|p| [p.x as f32, 0., -p.y as f32]));
+                }
             }
-            mesh.face(points.map(|p| [p.x as f32, 0., -p.y as f32]));
         }
         mesh
     }
 
     fn write(&self, objects: &mut Objects, material: &str, collision: bool) -> Result<(), String> {
         // Keep individual objects inside the 16-bit vertex range.
-        for (positions, normals) in self.positions.chunks(60000).zip(self.normals.chunks(60000)) {
+        const CHUNK: usize = 60_000;
+        for (i, (positions, normals)) in self.positions.chunks(CHUNK).zip(self.normals.chunks(CHUNK)).enumerate() {
             let uvs = positions.iter().map(|p| [p[0] / 10., p[2] / 10.]).collect::<Vec<_>>();
             let triangles = (0..positions.len() as u32).step_by(3).map(|i| [i, i + 1, i + 2]).collect::<Vec<_>>();
+            // BTB layer weights use UV sets 2 and 3. UV0 stays unchanged for collision.
+            let (mut weights, mut unused, mut extra) = (Vec::new(), Vec::new(), Vec::new());
+            if !self.wear.is_empty() {
+                weights.extend(self.wear[i * CHUNK..i * CHUNK + positions.len()].iter().map(|&w| [w, 0.]));
+                unused.resize(positions.len(), [0.; 2]);
+                extra.extend([weights.as_slice(), unused.as_slice()]);
+            }
             let bytes = mesh::write(&mesh::XMesh {
                 positions,
                 normals,
                 uvs: &uvs,
-                uvs2: None,
-                more: &[],
+                uvs2: (!extra.is_empty()).then_some(&uvs),
+                more: &extra,
                 triangles: &triangles,
                 material,
             });
@@ -66,7 +87,7 @@ impl Mesh {
     }
 }
 
-fn build(folder: &Path) -> Result<stage::CellStats, String> {
+fn build(folder: &Path) -> Result<(stage::CellStats, usize), String> {
     let plan = plan::build();
     let mut objects = Objects::new(&folder.join("Objects.zip"), "yard")?;
     let mut bank = TextureZip::new(&folder.join("Textures.zip"))?;
@@ -84,6 +105,7 @@ fn build(folder: &Path) -> Result<stage::CellStats, String> {
         ("fir", 0, [54, 87, 56], fir),
         ("spruce", 0, [43, 74, 63], spruce),
     ];
+    let expected = layers.iter().filter(|l| l.1 != 0).map(|l| l.3.positions.len() / 3).sum::<usize>();
     for (index, (name, id, rgb, geometry)) in layers.into_iter().enumerate() {
         let name = format!("yard\\{name}");
         let mut pixels = Vec::new();
@@ -93,7 +115,28 @@ fn build(folder: &Path) -> Result<stage::CellStats, String> {
             pixels.push(255);
         }
         let texture = bank.put(rbr_formats::dds::rgba8_file(128, 128, &pixels), "dds")?;
-        materials::section(&mut sections, &name, &texture, false);
+        let mut extras = materials::Extras::default();
+        if !geometry.wear.is_empty() {
+            let white = bank.put(rbr_btb_writer::textures::flat([1.; 4]), "dds")?;
+            for texel in pixels.chunks_exact_mut(4) {
+                for value in &mut texel[..3] {
+                    *value = (*value as f32 * 0.72) as u8;
+                }
+            }
+            let packed = bank.put(rbr_formats::dds::rgba8_file(128, 128, &pixels), "dds")?;
+            extras.layers = Some(materials::Layers {
+                diffuse: white,
+                mask: String::new(),
+                details: [texture.clone(), packed, texture.clone(), texture.clone()],
+                scale: [[1.; 2]; 4],
+                magic: 1.,
+                world: None,
+                uv: true,
+                blend: None,
+                height: None,
+            });
+        }
+        materials::section_with(&mut sections, &name, &texture, false, &extras);
         geometry.write(&mut objects, &name, id != 0)?;
         names.push(name);
         if id != 0 {
@@ -115,7 +158,7 @@ fn build(folder: &Path) -> Result<stage::CellStats, String> {
         name: "Playground (rerbr)",
         physics: "tarmac",
         author: "ReRBR",
-        version: "0.2",
+        version: "0.3",
         length_km: lap.length() / 1000.,
         comment: "Wooded practice circuit",
         splashscreen: None,
@@ -134,7 +177,7 @@ fn build(folder: &Path) -> Result<stage::CellStats, String> {
     let (pos, dir) = lap.sample(0.);
     ini::write(folder, "spawn.ini", ini::spawn_ini(pos, dir, [0.; 2]))?;
     ini::write(folder, "kiln-yard.txt", "Generated by rerbr-playground\n")?;
-    stage::check_cells(folder)
+    Ok((stage::check_cells(folder)?, expected))
 }
 
 fn main() -> Result<(), String> {
@@ -156,10 +199,16 @@ fn main() -> Result<(), String> {
         prefix: "yard",
         replaces: "generated by rerbr-playground",
     };
-    let (stats, path) = stage::publish(&to, build)?;
+    let ((stats, expected), path) = stage::publish(&to, build)?;
     if prepare {
         let stage = stage::prepare(&path, &to.out.join("Kiln_Yard-stage"), None)?;
-        println!("Stage: {stage}");
+        let bytes = std::fs::read(format!("{stage}.col")).map_err(|e| e.to_string())?;
+        let col = rbr_formats::col::parse(&bytes).map_err(|e| e.to_string())?;
+        let actual = col.cells.iter().map(|c| c.tree.triangles.len()).sum::<usize>();
+        if actual != expected {
+            return Err(format!("BTB exported {actual} of {expected} collision faces"));
+        }
+        println!("Stage: {stage} ({actual} collision faces)");
         rbr_btb_writer::probe::run(&to.out.join("Kiln_Yard-stage"))?;
     }
     println!("{} ({} collision cells, {} vertices max)", path.display(), stats.cells, stats.max_vertices);

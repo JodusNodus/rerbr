@@ -43,9 +43,12 @@ The road curves come from the named paths in the SVG. Keep them in metres withou
 The generator adds the pads, apron, markings, elevation profiles and an extra 300 m of terrain
 on each side. The outer slopes carry seeded groups of conifers and broadleaf trees, visual only.
 The east loop rises 18 m above the apron on the north ridge and dips 2 m below it at the
-Hook. Its steepest grade is about 10.4%. Inward camber varies with the turn, capped at 5.5%.
+Hook. Its steepest underlying grade is about 10.4%. Inward camber varies with the turn, capped at 5.5%.
 The road, shallow drains and grass banks share a constrained triangulation. The banks taper
-away at the access roads. The apron, skidpads and braking strips stay level.
+away at the access roads. The gravel loop and its links add a 68 mm crown, wandering wheel ruts
+roughly 1–4 cm deep and uneven patches. The mesh samples the wheel paths at 1 m intervals with
+about 40 cm spacing across them. The same rut profile darkens the packed gravel. The apron,
+skidpads and braking strips stay level.
 
 The provisional jumps rise 0.6, 1.5 and 3 m. The washboard has a 2 m wavelength and 25 mm amplitude.
 
@@ -64,9 +67,11 @@ bin="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")/targe
 
 Circuit practice uses a 3.120 km lap through the apron, north gate, pit, Hook and West Bend.
 The route buttons are planning overlays only. Dedicated free drive, drill resets and launcher
-integration are pending. The 0.2 collision probe reported no missing or stacked surfaces along either wheel
-track and no steps over 2 mm. NGP car 2 completed an autopilot lap at a 50 m/s cap.
-The lap bypasses the suspension lanes.
+integration are pending. Version 0.3 tiles level ground in 20 m sections to avoid sparse BTB collision
+regions. `--prepare` checks the exported face count against the mesh (251,075 faces). The probe found
+no missing or stacked ground along either wheel path. The 99th percentile step was 0.6 mm on one
+side and 0.7 mm on the other. NGP car 2 completed an autopilot lap at a 50 m/s cap.
+Both front wheel loads stayed positive across the gravel loop in that run. The lap bypasses the suspension lanes.
 
 ## Alternative 05 · [Twin Arc](twin-arc.svg)
 

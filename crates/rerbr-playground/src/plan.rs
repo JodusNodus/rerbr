@@ -90,7 +90,7 @@ pub fn build() -> Plan {
     // the north gate. Return through the first bend of the drift line.
     let mut route = paths("M460 240C550 240 531 196 573 150L591.9 122Q600 110 614 110");
     let mut east = read("east");
-    let quarry = super::terrain::Quarry::new(&east[0]);
+    let quarry = super::terrain::Quarry::new(&east[0], read("loose").into_iter().chain(read("feed")));
     east[0].0[0] = Coord { x: 614., y: 110. };
     route.extend(east);
     route.extend(west.into_iter().take(2));

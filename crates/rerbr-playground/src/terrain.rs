@@ -1,11 +1,11 @@
 //! A single triangulation across the gravel/grass seams of the east quarry.
 //! Coordinates in this module are metres east and south, then height.
-use super::Mesh;
+use super::{gravel, Mesh};
 use geo::{BooleanOps, Contains, MultiPolygon, Point, Rect};
 use rbr_btb_writer::road::{self, Line};
-use spade::{ConstrainedDelaunayTriangulation, Point2, Triangulation};
+use spade::{Point2, Triangulation};
 
-fn ease(x: f64) -> f64 {
+pub(super) fn ease(x: f64) -> f64 {
     let t = x.clamp(0., 1.);
     t * t * (3. - 2. * t)
 }
@@ -45,15 +45,39 @@ fn profile(s: f64) -> f64 {
 
 pub struct Quarry {
     line: Line,
+    links: Vec<Line>,
 }
 
 impl Quarry {
-    pub fn new(path: &geo::LineString) -> Self {
-        let points = path.0.iter().map(|p| [p.x, p.y, 0.]).collect();
-        Self { line: Line::new(points, vec![]) }
+    pub fn new(path: &geo::LineString, links: impl Iterator<Item = geo::LineString>) -> Self {
+        let line = |path: &geo::LineString| Line::new(path.0.iter().map(|p| [p.x, p.y, 0.]).collect(), vec![]);
+        Self { line: line(path), links: links.map(|p| line(&p)).collect() }
+    }
+
+    fn surface(&self, x: f64, y: f64) -> gravel::Surface {
+        if y >= 450. {
+            return gravel::Surface::default();
+        }
+        let main = gravel::sample(&self.line, x, y);
+        // Take the higher profile where two crowns meet. Fade the
+        // connectors before the pads and suspension test corridor.
+        let pad = (x - 140.).hypot(y - 130.);
+        let mask = ease((pad - 86.) / 10.) * ease((450. - y) / 18.);
+        let mut result = main;
+        for link in &self.links {
+            let other = gravel::sample(link, x, y).fade(mask);
+            if other.rise > result.rise {
+                result = other;
+            }
+        }
+        result
     }
 
     pub fn height(&self, x: f64, y: f64) -> f64 {
+        self.grade(x, y) + self.surface(x, y).rise
+    }
+
+    fn grade(&self, x: f64, y: f64) -> f64 {
         if x <= 610. || y >= 450. {
             return 0.;
         }
@@ -86,10 +110,12 @@ impl Quarry {
 
     pub fn meshes(&self, grass: &MultiPolygon, gravel: &MultiPolygon) -> Result<(Mesh, Mesh), String> {
         let patch = Rect::new((610., 0.), (1000., 450.)).to_polygon();
-        let road = gravel.intersection(&patch);
+        let north = Rect::new((0., 0.), (1000., 450.)).to_polygon();
+        let road = gravel.intersection(&north);
         let mut turf = Mesh::flat(&grass.difference(&patch));
-        let mut dirt = super::lanes::gravel(&gravel.difference(&patch));
-        let mut cdt = ConstrainedDelaunayTriangulation::<Point2<f64>>::new();
+        let mut dirt = super::lanes::gravel(&gravel.difference(&north));
+        dirt.wear.resize(dirt.positions.len(), 0.);
+        let mut cdt = gravel::Tin::new();
         // Pin both sides of each material boundary to the same vertices.
         for ring in road.iter().flat_map(|p| p.rings()) {
             let mut edge = vec![];
@@ -111,17 +137,34 @@ impl Quarry {
                 cdt.insert(Point2::new(x as f64, y as f64)).map_err(|e| e.to_string())?;
             }
         }
+        // Constrain the seam with the flat western grass. The loose
+        // shortcut crosses it, so split any intersecting road boundaries.
+        let from = cdt.insert(Point2::new(610., 0.)).map_err(|e| e.to_string())?;
+        let to = cdt.insert(Point2::new(610., 450.)).map_err(|e| e.to_string())?;
+        cdt.add_constraint_and_split(from, to, |p| p);
+        for line in std::iter::once(&self.line).chain(&self.links) {
+            gravel::refine(&mut cdt, line)?;
+        }
         let vertices: Vec<_> = cdt
             .vertices()
             .map(|v| {
                 let Point2 { x, y } = v.position();
-                [x as f32, self.height(x, y) as f32, -(y as f32)]
+                let surface = self.surface(x, y);
+                ([x as f32, (self.grade(x, y) + surface.rise) as f32, -(y as f32)], surface.wear)
             })
             .collect();
         for face in cdt.inner_faces() {
             let c = face.center();
-            let mesh = if road.contains(&Point::new(c.x, c.y)) { &mut dirt } else { &mut turf };
-            mesh.face(face.vertices().map(|v| vertices[v.index()]));
+            let triangle = face.vertices().map(|v| vertices[v.index()]);
+            let points = triangle.map(|(p, _)| p);
+            if road.contains(&Point::new(c.x, c.y)) {
+                dirt.face(points);
+                if dirt.positions.len() > dirt.wear.len() {
+                    dirt.wear.extend(triangle.map(|(_, wear)| wear));
+                }
+            } else if c.x >= 610. {
+                turf.face(points);
+            }
         }
         Ok((turf, dirt))
     }
@@ -139,11 +182,11 @@ mod tests {
         let mut max_bank = 0_f64;
         for i in 0..q.line.length() as usize {
             let ([x, y, _], dir) = q.line.sample(i as f64);
-            let z = q.height(x, y);
+            let z = q.grade(x, y);
             assert!((z - previous).abs() < 0.12, "grade at {i} m");
             previous = z;
-            let right = q.height(x - 3. * dir[1], y + 3. * dir[0]);
-            let left = q.height(x + 3. * dir[1], y - 3. * dir[0]);
+            let right = q.grade(x - 3. * dir[1], y + 3. * dir[0]);
+            let left = q.grade(x + 3. * dir[1], y - 3. * dir[0]);
             max_bank = max_bank.max((right - left).abs() / 6.);
             if i == 285 {
                 assert!((z - 18.).abs() < 0.01);
@@ -159,6 +202,17 @@ mod tests {
     }
 
     #[test]
+    fn relief_follows_the_loop_and_links_but_leaves_the_pad_level() {
+        let q = plan::build().quarry;
+        for (x, y) in [(640., 110.), (600., 280.), (250., 130.)] {
+            assert!(q.height(x, y) > q.grade(x, y) + 0.01);
+        }
+        for x in 55..=225 {
+            assert_eq!(q.height(x as f64, 130.), 0.);
+        }
+    }
+
+    #[test]
     fn edges_meet_the_woods_and_flat_test_floor() {
         let q = plan::build().quarry;
         for x in 0..=1000 {
@@ -171,8 +225,10 @@ mod tests {
         for y in 0..=450 {
             let y = y as f64;
             assert_eq!(q.height(1000., y), land(1000., y));
-            assert_eq!(q.height(610., y), 0.);
-            assert_eq!(q.height(140., y), 0.);
+            assert_eq!(q.grade(610., y), 0.);
+            if (45. ..=215.).contains(&y) {
+                assert_eq!(q.height(140., y), 0.);
+            }
         }
     }
 }
