@@ -182,7 +182,7 @@ impl Form {
             return self.browser_frame(ui, Form::car_browser_page);
         }
         self.poll_scan(ui.ctx());
-        kit::page_header(ui, "Circuit", Some("Lap a closed course. Your best lap is kept per circuit."), |_| {});
+        kit::page_header(ui, "Circuit", Some("Drive free roam or set a best lap on a timed circuit."), |_| {});
         let circuits = self.circuits();
         let Some(&first) = circuits.first() else {
             kit::body(ui, |ui| {
@@ -218,7 +218,12 @@ impl Form {
             .circuit_browser
             .row_of(number)
             .map_or_else(|| self.catalog.maps[self.map].name().to_owned(), |r| r.name.clone());
-        let title = format!("{name} · {}", laps_label(self.circuit.laps));
+        let mode = if self.catalog.maps[self.map].free_roam() {
+            "Free roam".to_owned()
+        } else {
+            laps_label(self.circuit.laps)
+        };
+        let title = format!("{name} · {mode}");
         let summary = match self.selection() {
             Ok((_, weather)) => {
                 let conditions = self.conditions_summary(&weather);
@@ -247,16 +252,20 @@ impl Form {
     fn session_column(&mut self, ui: &mut egui::Ui) {
         kit::group_label(ui, "Session", None);
         kit::panel(ui, |rows| {
-            let tip = "Free practice has no end: drive until you stop. A number of laps ends the session after the \
+            if !self.catalog.maps[self.map].free_roam() {
+                let tip =
+                    "Free practice has no end: drive until you stop. A number of laps ends the session after the \
                        last, with the total time. Your best lap is kept either way";
-            labelled(rows, "Length", tip, |ui| {
-                combo(ui, "circuit laps", DROPDOWN, &mut self.circuit.laps, &LAPS, laps_label).on_hover_text(tip);
-            });
-            let tip = "The co-driver's calls and the note symbols. Off by default on a circuit: the notes follow a \
+                labelled(rows, "Length", tip, |ui| {
+                    combo(ui, "circuit laps", DROPDOWN, &mut self.circuit.laps, &LAPS, laps_label).on_hover_text(tip);
+                });
+                let tip =
+                    "The co-driver's calls and the note symbols. Off by default on a circuit: the notes follow a \
                        stage's road, and a lap is driven from memory";
-            labelled(rows, "Pace notes", tip, |ui| {
-                _ = kit::switch(ui, &mut self.circuit.pace_notes).on_hover_text(tip)
-            });
+                labelled(rows, "Pace notes", tip, |ui| {
+                    _ = kit::switch(ui, &mut self.circuit.pace_notes).on_hover_text(tip)
+                });
+            }
             self.damage_rows(rows);
         });
         self.conditions_column(ui, "Circuit's own", true);
@@ -282,7 +291,11 @@ impl Form {
         if open {
             self.circuit_browser.open_for(Target::Circuit, position, &self.favourite_maps);
         }
-        self.best_lap_panel(ui);
+        if self.catalog.maps[self.map].free_roam() {
+            ui.label("Free roam · Drive in any direction. No timer, pace notes or finish line.");
+        } else {
+            self.best_lap_panel(ui);
+        }
     }
 
     /// Makes the map with `number` the circuit, and the most recent pick.
@@ -301,6 +314,12 @@ impl Form {
                 let found = catalog.stage_weather(season, row.number, preset, rbr_gameplay::weather::Draws::default());
                 found.map_or("none".to_owned(), |(_, w)| w.mat_words().1.to_owned())
             };
+            if catalog.map(row.number).is_some_and(Map::free_roam) {
+                return vec![
+                    ("Session", "Free roam".to_owned()),
+                    ("Weather", weather(rbr_gameplay::weather::Preset::Good)),
+                ];
+            }
             let best = book.best(row.number, &profile).map_or("none yet".to_owned(), |b| time_label(f64::from(b.lap)));
             let mut facts = vec![("Best lap", best), ("Weather", weather(rbr_gameplay::weather::Preset::Good))];
             if row.candidate {

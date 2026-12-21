@@ -125,13 +125,19 @@ for each variant.
 source scripts/dev-env.sh
 cargo run -p rerbr-playground -- "$PWD/target/playground" --replace --prepare
 stage="$PWD/target/playground/Kiln_Yard-stage/track-1999999_M"
-bin="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")/target/release"
-"$bin/viewer" "$stage" --car ZR --live "$bin/rbr-standalone" --live --boot     --stage "$stage" --btb 41 --surface tarmac --laps open --car 2     --ngp-physics "$RBR_NGP_PHYSICS" --data "$RBR_DATA"
+bin="$PWD/target/release"
+"$bin/viewer" "$stage" --car ZR --live "$bin/rbr-standalone" --live --boot     --stage "$stage" --btb 41 --surface tarmac --car 2     --ngp-physics "$RBR_NGP_PHYSICS" --data "$RBR_DATA"
 ```
 
-The default mixed course runs a 3.120 km lap through the apron, north gate, pit, Hook and West Bend.
-Generate either suspension run separately to start straight down its lane. Use the same viewer command
-above without `--laps open`, or run a fixed speed cap with the autopilot.
+The mixed course defaults to free roam. Put the generated `Kiln_Yard` folder under the player's
+`tracks/` and select **Circuit → Playground (rerbr) → Start**. The `free_roam=1` key in
+`track.ini` applies only to closed circuits. The car starts ready to drive in either direction.
+The three distant BTB timing markers stay in the file for compatibility. Free roam ignores them,
+the finish zone and pace calls. Elapsed time still runs internally for recovery.
+
+For verification, add `--laps 1` or `--laps open` after the second `--live` to time the 3.120 km
+loop through the apron, north gate, pit, Hook and West Bend. Generate either suspension run
+separately to start straight down its lane, or run a fixed speed cap with the autopilot.
 
 ```bash
 course=jumps  # or washboard
@@ -153,7 +159,7 @@ alone does not establish contact.
 Level ground uses 20 m tiles to avoid sparse BTB collision regions. `--prepare` checks the exported
 face count against the mesh (249,407 faces in 0.4). The probe found no missing or stacked ground
 on either wheel path on all three courses. The SVG route buttons remain planning overlays.
-Dedicated free drive, drill resets and launcher integration are pending.
+Dedicated drill resets are pending.
 
 ## Alternative 05 · [Twin Arc](twin-arc.svg)
 

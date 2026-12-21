@@ -553,6 +553,10 @@ impl Map {
         }
     }
 
+    pub fn free_roam(&self) -> bool {
+        self.btb().is_some_and(|track| track.free_roam)
+    }
+
     /// The retail map whose presentation the map takes (its weathers): a BTB stage's is `rbr_btb::stage::SKY_MAP`, any
     /// other map's its own number.
     pub fn sky_map(&self) -> u32 {
@@ -1745,6 +1749,7 @@ mod tests {
             km: None,
             surface: "gravel",
             circuit: false,
+            free_roam: false,
             problem: None,
             import: None,
             weather: Default::default(),

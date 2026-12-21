@@ -304,6 +304,7 @@ mod tests {
                 km: None,
                 surface: "gravel",
                 circuit: false,
+                free_roam: false,
                 problem: None,
                 import: None,
                 weather: Default::default(),

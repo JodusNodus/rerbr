@@ -627,7 +627,7 @@ impl Form {
         extra.extend(wetness_args);
         let options = RaceOptions { weather: preset, ..self.options };
         // A circuit is a session of laps (or free practice).
-        if self.page == crate::pages::Page::Circuit {
+        if self.page == crate::pages::Page::Circuit && !self.catalog.maps[self.map].free_roam() {
             let laps = if self.circuit.laps == 0 { "open".to_owned() } else { self.circuit.laps.to_string() };
             extra.extend(["--laps".to_owned(), laps]);
         }
@@ -740,7 +740,8 @@ impl Form {
             viewer_extra.extend(shifter_args(gearbox, Path::new(&self.game_root())));
         }
         // A circuit session has no pace notes unless the Circuit page asks for them: no voice, no symbols, no stack.
-        let notes = self.page != crate::pages::Page::Circuit || self.circuit.pace_notes;
+        let notes = self.page != crate::pages::Page::Circuit
+            || (self.circuit.pace_notes && !self.catalog.maps[self.map].free_roam());
         let codriver = self.codriver && notes;
         let mut hud = self.hud;
         if !notes {

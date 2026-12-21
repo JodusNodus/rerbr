@@ -191,13 +191,17 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
         author: "ReRBR",
         version: "0.9",
         length_km: finish / 1000.,
-        comment: "Wooded practice circuit",
+        comment: if circuit { "Free roam on gravel and tarmac" } else { "Suspension test lane" },
         splashscreen: None,
         country: None,
         place: None,
         circuit,
     };
-    ini::write(folder, "track.ini", info.ini())?;
+    let mut track = info.ini();
+    if circuit {
+        track.push_str("free_roam=1\n");
+    }
+    ini::write(folder, "track.ini", track)?;
     ini::write(
         folder,
         "settings.ini",
