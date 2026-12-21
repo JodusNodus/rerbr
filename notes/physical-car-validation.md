@@ -902,3 +902,20 @@ Peak absolute sideslip fell from 3.54/9.89/3.11° to 3.05/9.80/3.01°. Mean abso
   raises maximum sideslip by 0.067–0.086° from a stock 8.19–8.68° already above both references
   (7.19–7.94°). Distance integrated from speed changes by at most 0.14 m over 1.4 km. Keep the
   pack defaults. Per-car data and probes in `~/rerbr-dev/fwd-gravel-0.1.20/`.
+
+## Lancer Evo II turn-in on gravel (0.1.20)
+
+- Playground uses the tarmac variant even on gravel. On flat dry tag 17 with hard gravel tyres,
+  720 Hz, clutch help off, replay controls from 118 km/h, mean 84% brake over 1.10–2.45 s.
+  Physical / NGP / Experimental acceleration normal to travel 0.03 / 0.19 / 0.04 g,
+  deceleration 0.92 / 0.80 / 0.92 g. A second bend at 53% brake gives 0.29 / 0.28 / 0.29 g turning.
+  These recreate inputs after a pad approach, without the stage's initial state.
+- At 100 km/h brake fully, then add 35% steering after 1.1 s. With all four rim speeds below
+  0.5 m/s the path turns 0.04 / 4.05 / 0.05° over 1.4–2.2 s. Releasing to 45% pedal before
+  steering gives 14.88 / 14.56 / 15.42°. Both brush models oppose sliding at lock.
+- Tarmac vs gravel maximum wheel brake torques before pad temperature scaling are 2581/549 vs
+  1438/510 N·m front/rear. Changing only tarmac pressures from 65.2/22.3 to 36.3/20.7 bar
+  approximates the gravel torques. Physical turns at 0.25 and 0.58 g in the two windows
+  (gravel variant 0.25 and 0.56 g). Distance from 100 to 60 km/h grows from 27.6 to 29.6 m.
+  Local inputs, method and pedal sweeps in `~/rerbr-dev/lancer-braking-0.1.20/` and
+  `~/rerbr-dev/lancer-playground-0.1.20/`.
