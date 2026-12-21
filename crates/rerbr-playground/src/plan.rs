@@ -75,10 +75,9 @@ pub fn build() -> Plan {
     let roads = |names: &[&str], radius: f64| {
         names.iter().flat_map(|id| read(id)).fold(MultiPolygon::empty(), |area, l| area.union(&l.buffer(radius)))
     };
-    let apron = geo::Polygon::new(read("apron").remove(0), vec![]);
-    let paved = apron
-        .union(&Point::new(140., 340.).buffer(PAD))
-        .union(&roads(&["slide"], 8.))
+    let paved = Point::new(140., 340.)
+        .buffer(PAD)
+        .union(&roads(&["entry", "sweep", "switch", "bowl"], 8.))
         .union(&roads(&["links", "cross", "start", "home", "bend", "west-bend", "north", "return"], 5.25))
         .union(&roads(&["turns"], 9.));
     // A single owner per patch of ground, including all junctions.
@@ -137,9 +136,8 @@ fn mixed_lap_and_test_areas() {
         assert!(p.tarmac.contains(&Point::new(i as f64, 603.)));
         assert!(p.gravel.contains(&Point::new(i as f64, 559.)));
     }
-    for (x, y) in [(140., 340.), (460., 240.)] {
-        assert!(p.tarmac.contains(&Point::new(x, y)));
-    }
+    assert!(p.tarmac.contains(&Point::new(140., 340.)));
+    assert!(p.grass.contains(&Point::new(460., 240.)));
     assert!(p.gravel.contains(&Point::new(140., 130.)));
     // Clear of junctions, the tarmac return is seven metres across.
     for side in [-1., 1.] {
@@ -193,5 +191,27 @@ fn smaller_pads_keep_both_measuring_rings_on_their_own_surface() {
                 assert!(area.contains(&Point::new(140. + r * t.cos(), y + r * t.sin())));
             }
         }
+    }
+}
+
+#[test]
+fn inner_drift_loop_closes_on_pavement_around_grass() {
+    use geo::Contains;
+    let plan = build();
+    let doc = roxmltree::Document::parse(include_str!("../../../notes/playground.svg")).unwrap();
+    let line = |id| {
+        let node = doc.descendants().find(|n| n.attribute("id") == Some(id)).unwrap();
+        paths(node.attribute("d").unwrap()).remove(0)
+    };
+    let sweep = line("sweep");
+    let switch = line("switch");
+    assert_eq!(sweep.0.last(), switch.0.first());
+    assert_eq!(switch.0.last(), sweep.0.first());
+    for path in [&sweep, &switch] {
+        // Leave at least five metres on each side for sliding.
+        assert!(plan.tarmac.contains(&path.buffer(5. * super::UNITS_PER_METRE)));
+    }
+    for x in 320..=525 {
+        assert!(plan.grass.contains(&Point::new(x as f64, 250.)));
     }
 }

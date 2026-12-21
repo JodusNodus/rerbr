@@ -10,6 +10,7 @@ pub enum Course {
     Mixed,
     Jumps,
     Washboard,
+    Smooth,
 }
 
 impl Course {
@@ -26,6 +27,7 @@ impl Course {
         let (start, end, y, profile) = match self {
             Self::Mixed => return mixed,
             Self::Jumps => (175, 800, -470., jumps as fn(f32) -> f32),
+            Self::Smooth => (293, 705, -559., (|_| 0.) as fn(f32) -> f32),
             Self::Washboard => (293, 705, -515., ribs as fn(f32) -> f32),
         };
         let points = (start..=end).map(|x| [x as f64, y, profile(x as f32) as f64]).collect::<Vec<_>>();
@@ -258,7 +260,7 @@ fn touchdown_zone_keeps_descending_before_the_runout() {
 #[test]
 fn suspension_runs_start_and_finish_on_level_gravel() {
     use geo::{Contains, Point};
-    for course in [Course::Jumps, Course::Washboard] {
+    for course in [Course::Jumps, Course::Washboard, Course::Smooth] {
         let plan = super::plan::build();
         let (line, finish) = course.route(plan.lap);
         for &[x, y, _] in &line.points {
@@ -301,10 +303,10 @@ pub fn clipping(plan: &super::plan::Plan) -> Mesh {
 }
 
 #[test]
-fn drift_targets_follow_the_four_planned_arcs() {
+fn drift_targets_follow_the_five_planned_arcs() {
     let plan = super::plan::build();
     let paint = clipping(&plan);
-    assert_eq!(plan.clipping.len(), 4);
+    assert_eq!(plan.clipping.len(), 5);
     for line in &plan.clipping {
         assert!(paint.positions.iter().any(|&[x, _, z]| rbr_btb_writer::road::project(
             line,
@@ -328,5 +330,17 @@ fn loose_gravel_matches_across_the_jump_banks() {
             }
         }
         assert!(seam > 700);
+    }
+}
+
+#[test]
+fn washboard_has_two_metre_ribs_under_both_wheels() {
+    let road = gravel(&MultiPolygon::empty(), &mut Mesh::default());
+    for side in [-1., 1.] {
+        for (x, mm) in [(450.75, 25.), (452.25, -25.), (453.75, 25.)] {
+            assert!(road.positions.iter().any(|&[east, height, south]| east == x
+                && south == -515. + side
+                && (height / M * 1000. - mm).abs() < 0.01));
+        }
     }
 }

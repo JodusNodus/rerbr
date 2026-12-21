@@ -48,7 +48,7 @@ impl Mesh {
 
     // A region child with fewer than nine faces disappears from BTB
     // collision (notes/btb.md). Tile the level areas so neither the
-    // apron nor long narrow strips between test lanes get dropped.
+    // drift circuit nor long narrow strips between test lanes get dropped.
     fn flat(area: &MultiPolygon) -> Self {
         use geo::{BooleanOps, Rect};
         let mut mesh = Self::default();
@@ -213,7 +213,7 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
         name: "Playground (rerbr)",
         physics: "tarmac",
         author: "ReRBR",
-        version: "0.17",
+        version: "0.18",
         length_km: finish / 1000.,
         comment: if circuit { "Free roam on gravel and tarmac" } else { "Suspension test lane" },
         splashscreen: None,
@@ -246,7 +246,7 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
 fn main() -> Result<(), String> {
     let mut args = std::env::args_os().skip(1);
     let out = args.next().ok_or(
-        "usage: rerbr-playground OUT [--course mixed|jumps|washboard] [--tree-cache DIR] [--replace] [--prepare]",
+        "usage: rerbr-playground OUT [--course mixed|jumps|washboard|smooth] [--tree-cache DIR] [--replace] [--prepare]",
     )?;
     let (mut replace, mut prepare) = (false, false);
     let mut cache = trees::local_cache();
@@ -257,8 +257,9 @@ fn main() -> Result<(), String> {
                 course = match args.next().as_deref().and_then(|s| s.to_str()) {
                     Some("mixed") => lanes::Course::Mixed,
                     Some("jumps") => lanes::Course::Jumps,
+                    Some("smooth") => lanes::Course::Smooth,
                     Some("washboard") => lanes::Course::Washboard,
-                    _ => return Err("expected mixed, jumps or washboard".into()),
+                    _ => return Err("expected mixed, jumps, washboard or smooth".into()),
                 }
             }
             Some("--tree-cache") => cache = Some(args.next().ok_or("missing tree cache directory")?.into()),

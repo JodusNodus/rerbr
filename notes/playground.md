@@ -1,6 +1,6 @@
 # Playground (rerbr)
 
-[Open the plan](playground.svg) directly in a browser to highlight a route. Concept 04D starts
+[Open the plan](playground.svg) directly in a browser to highlight a route. Concept 04E starts
 on the southern tarmac straight facing west. Free roam has no compulsory route or finish trigger.
 The Mixed Lap overlay shows the optional circuit and its direction.
 
@@ -14,19 +14,20 @@ Main roads are nominally 7 m wide, suspension lanes 8 m and braking strips 12 m.
 - **Mixed lap.** Start at (875, 603). Turn right at the end of the straight, follow the western
   woodland road through the loose pad and turn north into West Bend. Cross onto gravel at
   (600, 110), sweep around the pit and take both hairpins at the Hook. At (600, 390) return to
-  tarmac and turn right into the apron. Follow the tyre marks west through the sealed pad.
+  tarmac and turn right onto the south side of the drift loop. Follow the tyre marks west through the sealed pad.
   Head south across the drift line, take the three jumps eastbound and turn right twice
   to rejoin the starting straight. The washboard stays on its own branch.
-- **Figure eight.** The apron stays clear in free drive. Select the drill to show two cones
-  64 m apart for alternating left and right turns.
+- **Drift Loop.** A 449 m tarmac circuit runs around a grass infield. Link the broad east turn
+  to the tighter west return on 10.7 m wide pavement. Stay left at the southwest fork to
+  continue around the sealed pad instead.
 - **Repeatable runs.** Launch east at x=75 on y=603 (tarmac) or 559 (gravel). After 300 m brake at x=525,
   log entry speed, stopping distance and heading change. Reject runs outside the chosen entry speed
   tolerance. Paired boards count from red 0 to red 200 in 50 m steps from the brake line.
   Allow 200 m to stop and another 77 m before the turnaround. Reset to compare surfaces.
 - **Steady turns.** Drive both directions at 15 and 30 m radius about (140, 130) on gravel and
   (140, 340) on tarmac. Compare steering angle and lateral acceleration at matched speed.
-- **Drift Bowl.** Follow the dashed line across the apron, sweep around the sealed pad and
-  climb through West Bend. Take the right fork back onto the apron. Four amber dashed arcs follow the SVG’s
+- **Drift Bowl.** Follow the dashed line through the inner circuit, sweep around the sealed pad and
+  climb through West Bend. Take the right fork back toward the inner circuit. Five amber dashed arcs follow the SVG’s
   clipping zones on the tarmac. The paint leaves the skidpad rings clear and has no collision.
 - **Suspension.** Leave the sealed pad to the south. Head east on gravel over the roller (x=330),
   tabletop (465) and big jump (635), or bear right for 107 m of washboard. The big jump has
@@ -56,7 +57,7 @@ for the single image. The visible page checks for updates once a minute. Keep th
 
 ## Generate and drive the Playground
 
-In 0.17 the generator reads the ordered paths of the SVG's `lap` group and the apron outline
+In 0.18 the generator reads the ordered paths of the SVG's `lap` group and drift paths
 directly. The loop follows the jump lane's height profile. Tests check the start and return
 directions, pad surfaces, drift crossings and all three crests. Each pad is about 75 m across.
 
@@ -89,7 +90,7 @@ The rubber arcs in `wear::SWEEPS` follow hand-drawn lines through the drift turn
 area. They blend into the flat pavement below the lane paint. Small stones follow the gravel
 triangles where their verge weight is high. Both are visual only and use no collision model.
 
-The east loop rises 12 m above the apron on the north ridge and dips 1.33 m below it at the
+The east loop rises 12 m above the drift circuit on the north ridge and dips 1.33 m below it at the
 Hook. Its steepest underlying grade is about 10.4%. Inward camber varies with the turn, capped at 5.5%.
 The road, shallow drains and grass banks share a constrained triangulation. The banks taper
 away at the access roads. In 0.6 the drain varies along each side, and overlapping fields of
@@ -97,7 +98,7 @@ smooth noise shape the banks, folds in the hills and breaks in the tree line. In
 The two wheel ruts change width and depth independently. Local washouts cut up to 42 mm into
 the profile with a raised lip up to 9 mm. The mesh samples the wheel paths every 0.67 m,
 halving the interval around washouts. The same depressions expose darker soil in the surface blend.
-The test lanes get visual wear only. Loose material extends onto the paving at the mixed-surface junctions. The apron,
+The test lanes get visual wear only. Loose material extends onto the paving at the mixed-surface junctions. The drift circuit,
 skidpads and braking strips stay level.
 
 Grass shading averages the normals of faces sharing a vertex. The quarry uses the Spa track maker’s
@@ -171,20 +172,25 @@ The three distant BTB timing markers stay in the file for compatibility. Free ro
 the finish zone and pace calls. Elapsed time still runs internally for recovery.
 
 For verification, add `--laps 1` or `--laps open` after the second `--live` to time the 3.587 km
-mixed loop. Generate either suspension run
+mixed loop. Generate each suspension run
 separately to start straight down its lane, or run a fixed speed cap with the autopilot.
 
 ```bash
-course=jumps  # or washboard
+course=jumps  # or washboard or smooth
 out="$PWD/target/playground-$course"
 cargo run -p rerbr-playground -- "$out" --course "$course" --replace --prepare
 stage="$out/Kiln_Yard-stage/track-1999999_M"
 speed=30
-if [[ $course == washboard ]]; then speed=20; fi
+if [[ $course != jumps ]]; then speed=20; fi
 "$bin/rbr-standalone" --boot --btb 41 --surface tarmac --stage "$stage" --car 2 \
     --ngp-physics "$RBR_NGP_PHYSICS" --data "$RBR_DATA" --autopilot "$out/run.bin" \
-    --top-speed "$speed" --steps 50000 --trace-wheels --trace-speed "$out/wheels.txt"
+    --top-speed "$speed" --steps 50000 --trace-body --trace-wheels --trace-speed "$out/wheels.txt"
 ```
+
+The washboard and smooth gravel runs use identical start and end x coordinates at y=515 and 559.
+At 20 m/s on both runs, NGP car 2 over world x=300–365 m showed 36.2 versus 1.7 mm peak-to-peak
+front-left strut travel (`tfl`) and 3.71 versus 0.59 kN standard deviation in wheel load (`fl_fz`).
+The 2 m ribs excite the suspension at about 10 Hz.
 
 The jumps run from x=175 to 717.5 and the washboard run from x=293 to 622.5, each with another 55 m
 of driveline. NGP car 2 finished both at the caps above. In 0.15 the 3 m jump rounds the last 6.5 m of

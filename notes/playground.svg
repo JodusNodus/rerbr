@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="-55 0 1190 1010" width="100%" height="100%">
-<title>ReRBR • Playground (rerbr) / concept 04D</title>
-<desc>Grid spacing 50 metres. The tarmac drift loop links the sealed pad, West Bend and the open apron. A roller, tabletop and big jump plus a parallel washboard lane connect the pads to the quarry alongside the braking strips. Open directly in a browser to select a route.</desc>
+<title>ReRBR • Playground (rerbr) / concept 04E</title>
+<desc>Grid spacing 50 metres. The tarmac drift loop links the sealed pad, West Bend and the inner drift circuit. A roller, tabletop and big jump plus a parallel washboard lane connect the pads to the quarry alongside the braking strips. Open directly in a browser to select a route.</desc>
 <defs>
   <pattern id="grid" width="75" height="75" patternUnits="userSpaceOnUse">
     <path d="M75 0H0V75" stroke="#698076" stroke-width="1" opacity=".45" fill="none"/>
@@ -11,14 +11,17 @@
   <pattern id="trees" width="26" height="23" patternUnits="userSpaceOnUse">
     <circle cx="7" cy="8" r="6" fill="#99b4a0"/><circle cx="19" cy="17" r="5" fill="#abc2ac"/>
   </pattern>
-  <!-- Shared pavement. The drift line runs through the apron and sealed pad. -->
+  <!-- Shared pavement. The drift line runs through the inner circuit and sealed pad. -->
   <path id="bend" d="M267 215C267 160 318 155 318 103"/>
   <path id="west-bend" d="M318 103C318 20 388 22 433 63"/>
-  <path id="slide" d="M433 63C480 106 464 152 404 169
-    C340 187 371 243 450 211
+  <g id="slide"><use xlink:href="#entry"/><use xlink:href="#sweep"/><use xlink:href="#bowl"/></g>
+  <path id="entry" d="M433 63C480 106 464 152 404 169
+    C359 182 354 221 400 221"/>
+  <path id="sweep" d="M400 221Q425 221 450 211
     C552 170 588 272 513 310
-    C445 345 391 251 330 302
-    C281 343 250 409 148 409
+    C445 345 391 251 330 302"/>
+  <path id="switch" d="M330 302C277 346 272 202 333 213Q375 221 400 221"/>
+  <path id="bowl" d="M330 302C281 343 250 409 148 409
     C58 409 50 287 133 276
     C197 267 267 301 267 215"/>
   <!-- The gravel braking lane doubles as the smooth reference. -->
@@ -45,7 +48,7 @@
     <path id="north" d="M433 63C478 104 511 110 555 110H600"/>
   </g>
   <path id="east" d="M600 110H657C718 110 708 40 803 40C882 40 972 74 944 146C922 201 847 143 833 203S964 236 955 331C950 394 896 433 845 405L749 351C704 326 737 289 770 307L843 346C891 373 911 321 857 290L717 210C667 181 632 210 651 250C670 290 701 323 679 362Q664 390 625 390H600"/>
-  <path id="links" d="M140 261V278M460 327V393M547 230Q547 185 573 150L600 110M547 280Q547 320 577 357L600 390"/>
+  <path id="links" d="M140 261V278M551 244Q551 185 573 150L600 110M549 270Q549 320 577 357L600 390"/>
   <path id="loose" d="M140 130V261M651 250Q633 207 617 207Q600 207 600 230V302Q600 335 679 362"/>
   <g id="rings" fill="none" stroke="#fff9e8">
     <circle r="45" stroke-width="1.5" stroke-dasharray="7 4"/><circle r="22.5" stroke-width="1.5"/>
@@ -70,7 +73,7 @@
   </style>
 </defs>
 <rect width="100%" height="100%" fill="#faf8ef"/>
-<text x="40" y="34" class="tag">ReRBR   /   PROVING GROUND     +     04D</text>
+<text x="40" y="34" class="tag">ReRBR   /   PROVING GROUND     +     04E</text>
 <text x="38" y="82" font-size="36" font-weight="bold">Playground (rerbr)</text>
 <g class="tag">
   <path d="M475 68h34" class="paved" stroke-width="10"/><text x="520" y="73">TARMAC</text>
@@ -106,14 +109,14 @@
     <text x="-19" y="4">0</text><text x="-19" y="154">100</text><text x="-19" y="304">200</text><text x="-19" y="454">300</text><text x="-19" y="604">400</text>
   </g>
   <g fill="none" stroke-linejoin="round" stroke-linecap="round">
-    <use xlink:href="#slide" stroke="#c1d0bb" stroke-width="38"/>
-    <use xlink:href="#slide" stroke="#fff9eb" stroke-width="24"/>
+    <use xlink:href="#slide" stroke="#c1d0bb" stroke-width="38"/><use xlink:href="#switch" stroke="#c1d0bb" stroke-width="38"/>
+    <use xlink:href="#slide" stroke="#fff9eb" stroke-width="24"/><use xlink:href="#switch" stroke="#fff9eb" stroke-width="24"/>
     <g stroke="#fff9eb" stroke-width="20">
       <use xlink:href="#lanes"/><use xlink:href="#wood"/><use xlink:href="#cross"/>
       <use xlink:href="#west"/><use xlink:href="#east"/><use xlink:href="#links"/><use xlink:href="#loose"/>
     </g>
     <g class="paved" stroke-width="10.5">
-      <use xlink:href="#slide" stroke-width="16"/>
+      <use xlink:href="#slide" stroke-width="16"/><use xlink:href="#switch" stroke-width="16"/>
       <use xlink:href="#west"/><use xlink:href="#links"/><use xlink:href="#cross"/><use xlink:href="#start"/><use xlink:href="#home"/>
       <path id="turns" d="M50 559H940A22 22 0 0 1 940 603H50A22 22 0 0 1 50 559" stroke-width="18"/>
     </g>
@@ -139,17 +142,16 @@
   <circle cx="140" cy="130" r="56" fill="#bf7544"/>
   <circle cx="140" cy="340" r="56" fill="#465961"/>
   <use xlink:href="#rings" x="140" y="130"/><use xlink:href="#rings" x="140" y="340"/>
-  <path id="apron" fill="#465961" d="M377 183Q380 167 409 160L503 137Q538 128 547 164L564 253Q568 279 540 310L521 327Q491 349 450 331L372 288Q351 276 358 251L377 183"/>
   <g fill="none">
-    <use xlink:href="#slide" stroke="#9cadad" stroke-width="2" stroke-dasharray="7 6"/>
-    <path id="clipping" d="M126 397C82 383 73 301 133 283M386 183C358 207 391 228 447 205M504 210C556 214 563 274 510 304M304 337Q277 369 253 380" stroke="#ffba38" stroke-width="3" stroke-dasharray="6 4"/>
+    <use xlink:href="#slide" stroke="#9cadad" stroke-width="2" stroke-dasharray="7 6"/><use xlink:href="#switch" stroke="#9cadad" stroke-width="2" stroke-dasharray="7 6"/>
+    <path id="clipping" d="M126 397C82 383 73 301 133 283M386 183C358 207 391 228 447 205M504 210C556 214 563 274 510 304M301 287C292 257 304 217 331 220M304 337Q277 369 253 380" stroke="#ffba38" stroke-width="3" stroke-dasharray="6 4"/>
   </g>
 
   <path d="M600 103V117M600 383V397M312 103H324" stroke="#fff" stroke-width="3"/>
   <use xlink:href="#strip" y="559"/><use xlink:href="#strip" y="603"/>
   <g class="tag" text-anchor="middle">
     <text x="64" y="31">LOOSE PAD</text><text x="206" y="433">SEALED PAD</text>
-    <text x="395" y="359">OPEN APRON</text><text x="796" y="142">THE PIT</text>
+    <text x="410" y="254">DRIFT LOOP</text><text x="796" y="142">THE PIT</text>
     <text x="763" y="398" transform="rotate(29 763 398)">HOOK</text>
     <text x="367" y="87">WEST</text><text x="367" y="102">BEND</text>
     <text x="315" y="636">300 m   /   BUILD SPEED</text><text x="675" y="636">200 m   /   STOP</text><text x="884" y="636">RUNOFF</text>
@@ -165,18 +167,13 @@
     <use xlink:href="#start"/><use xlink:href="#wood"/><use xlink:href="#west-bend"/><use xlink:href="#north"/><use xlink:href="#east"/><use xlink:href="#cross"/><use xlink:href="#drop"/><use xlink:href="#jump"/><use xlink:href="#exit"/><use xlink:href="#home"/>
   </g>
   <path d="M863 603l20 -8 -4 8 4 8Z" fill="#ffba38" stroke="#382f21" stroke-width="1"/>
-  <g id="works" class="route">
-    <path d="M460 240C422 189 378 179 378 240S422 291 460 240S542 179 542 240S498 291 460 240Z"/>
-    <g fill="#ff9045" stroke="white" stroke-width="1.5" stroke-dasharray="none">
-      <circle cx="412" cy="240" r="4"/><circle cx="508" cy="240" r="4"/>
-    </g>
-  </g>
+  <g id="inner" class="route"><use xlink:href="#sweep"/><use xlink:href="#switch"/></g>
   <g id="brake" class="route"><path d="M75 559H825M75 603H825"/></g>
   <text x="32" y="636" class="axis">50 m GRID   /   667 × 433 m</text>
 </g>
 <g transform="translate(40 962)" class="tag" text-anchor="middle">
   <a xlink:href="#lap"><rect x="0" y="-24" width="160" height="40" rx="5" fill="#eee2c9"/><text x="80">MIXED LAP</text></a>
-  <a xlink:href="#works"><rect x="168" y="-24" width="160" height="40" rx="5" fill="#dfe6de"/><text x="248">FIGURE EIGHT</text></a>
+  <a xlink:href="#inner"><rect x="168" y="-24" width="160" height="40" rx="5" fill="#dfe6de"/><text x="248">DRIFT LOOP</text></a>
   <a xlink:href="#brake"><rect x="336" y="-24" width="160" height="40" rx="5" fill="#dfe6de"/><text x="416">BRAKING</text></a>
   <a xlink:href="#drift"><rect x="504" y="-24" width="160" height="40" rx="5" fill="#dfe6de"/><text x="584">DRIFT BOWL</text></a>
   <a xlink:href="#bank"><rect x="672" y="-24" width="160" height="40" rx="5" fill="#eee2c9"/><text x="752">SUSPENSION</text></a>
