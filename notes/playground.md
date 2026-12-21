@@ -1,8 +1,8 @@
 # Kiln Yard
 
-[Open the plan](playground.svg) directly in a browser to highlight a route. Concept 02 is an original
-former brickworks and its clay pit. The sheds and two round kilns give you landmarks from the driver's
-seat. Start between the sheds facing north. Leave either end of the apron to join the lap, or turn
+[Open the plan](playground.svg) directly in a browser to highlight a route. Concept 03 places an open
+215 × 215 m tarmac apron beside a former clay pit. Start in the middle facing north.
+Leave either end of the apron to join the lap, or turn
 west for the pads. Free driving needs no finish trigger.
 
 ![Kiln Yard plan](playground.svg)
@@ -15,8 +15,8 @@ prototype. Keep the braking strips and skidpads level.
 - **Mixed lap.** Take West Bend northbound. Cross onto gravel at (600, 110) with the car straight,
   sweep around the pit, then slow for the two hairpins at the Hook. Take the long way around the
   gravel fork. Regain tarmac at (600, 390). Reverse the lap to try the same transitions under different loads.
-- **Kiln sprint.** Thread the gap between the sheds, turn right around the east shed and circle the
-  long warehouse. The open apron leaves space to improvise a figure eight around the kilns.
+- **Figure eight.** The apron stays clear in free drive. Select the drill to show two cones
+  96 m apart for alternating left and right turns.
 - **Repeatable runs.** Launch east at x=100 on y=500 (tarmac) or 544 (gravel). Brake at x=600,
   log entry speed, stopping distance and heading change. Reject runs outside the chosen entry speed
   tolerance. Allow 200 m to stop and another 140 m before the turnaround. Reset to compare surfaces.
