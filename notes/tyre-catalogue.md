@@ -91,7 +91,12 @@ not in `rbr-tyre`.
 1. The type from the race's kind by the table above (`physics/physical/build.rs` `build`, today `race.tyre` into
    `prepare_tyres`); a `--tyre-type` override later.
 2. The size per axle from the spec: `tyres[a]` width, radius, rim_radius, tread_width (fall back to width), and
-   `vertical_stiffness` where stated.
+   `vertical_stiffness` where stated. For NGP packs, use the fitted surface tyre and infer section width
+   from tread width and the type's tread ratio. On gravel and snow with a missing rim, scale the
+   reference rim by outer tyre diameter and round to whole inches. Round the minimum up to clear the
+   larger disc on the axle by 15 mm radially (**G**, barrel and caliper allowance). The disc uses the
+   brake model's stated radius or effective pad radius divided by 0.83. This keeps the rim independent
+   of studded tread width (`rerbr-car-physics/src/catalogue.rs`).
 3. `Type::compound(size)`: L_max, `fz0` = 0.5 L_max, `cy0` = c_α0·fz0, `cx0`, `half_length`, `carcass_y`, `Vertical::spring`
    from the law above; the loose tyre likewise. Rear and front axles can differ.
 4. A car with no spec size runs the default size of the type (no `Prepared::Default` split).

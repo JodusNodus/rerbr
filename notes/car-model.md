@@ -137,11 +137,10 @@ version is refused.
   original; this is checked at import, a field that fails stays in the namespace (reported). Across files (`common`,
   `<surface>`, `r_<surface>`, `setups/d_<surface>`) a field has one plain value (the common file's, else tarmac's): a site
   stating that value is claimed outright. A patching bind's differing site (brakes, springs, dampers, roll bars, bump
-  stops, brake pressure, the diffs' locks and torques: the fields that always varied by surface) is claimed into a
+  stops, brake pressure, differential locks and torques, fitted tyres) is claimed into a
   patch by its file's role (a surface file's into that surface's variant, a setup file's into its
   `default-<surface>` setup, an options file's ranges likewise into the variant); every other bind's differing site
-  stays verbatim, as before — the resolved car is the car every surface always built from the base (an options file
-  stating a different mass per surface does not change it). The body values are patching binds too: the boot loads
+  stays verbatim. The body values are patching binds too: the boot loads
   `common.lsp` then the surface file, and a surface restating `InverseMass`, `vecCenterOfGravity`,
   `vecLocalInverseInertiaDiagonal` or a wheel's `InverseMass` is what runs (Audi quattro A2 on the tarmac pad:
   the runner's mass 1200.48 kg, the tarmac file's, against 1300.39 kg on the gravel pad, where the surface file is
@@ -175,6 +174,7 @@ entered the core; it stays verbatim in `ngp.*`):
 | `aero.frontal_area`, `drag_coefficient` | `FrontArea`, `DragCoefficient` | area as is; Cd = `DragCoefficient` / 1.2040719 (NGP's drag `0.5 (rho / 1.2040719) x A v^2`; spec v4) |
 | `aero.downforce` (at 150 km/h) | `FrontDownforce_NGP`, `RearDownforce_NGP` | as is, speed 150/3.6 |
 | `tyre_radius` | `EffWheelRadius` | as is |
+| `tyres[a]` | `CarcassRadius_NGP`, `TreadDepth_NGP`, `TreadWidth_NGP`, `HubOffset_NGP`, `CarcassStiffnessVertical_NGP` | Per surface. Outer radius is carcass radius plus tread depth. Both wheels follow an axle edit when they agree. A differing right wheel stays verbatim in the namespace (`tests/synthetic.rs`). |
 | `steering.steering_wheel_lock_rad`, `rack_travel_per_turn` | `MaxSteeringLock` (also the default setups'), `SteeringRackRatio` | turns x 2π (rad, one side); as is (m per turn) |
 | `engine.torque` (rpm, N·m, 16 knots) | `Tq_NN_RPM_NGP`, `Tq_NN_NGP` x `MaxTorque_NGP` (r_) | shape x peak; back: peak = largest knot (claimed only if the shape peaks at 1) |
 | `engine.idle_rpm`, `rev_limit_rpm`, `inertia` | `IdleRPM_NGP` (r_), `RPMLimit`, `EngineInertia` | as is |
@@ -220,12 +220,11 @@ An installed AC spec carried no strut lengths, so its migration is the bump-stop
 
 The steering target is `slew x MaxSteeringLock x SteeringRackRatio` (`crates/rbr-physics/src/car_body/controls.rs`; the wheel pose takes it as a rack displacement in metres along the steering axis, `wheel/refresh.rs`), so `MaxSteeringLock` is the steering wheel's turns from centre to full lock (lock-to-lock `x 720` degrees, `rbr_input::wheel_rotation::car_degrees`) and `SteeringRackRatio` the rack travel per turn, m. The road wheels' lock follows from the rack travel at full lock through the linkage (per wheel, inner != outer): it is no longer a stored field (`Steering::rack_travel_at_full_lock` gives the travel; a full-lock pose view could derive the angles later). The `MaxSteeringLockRange` setup parameter names `steering.steering_wheel_lock_rad` with the same turns-to-rad conversion. Specs written with the old field name lose the lock on reading (no alias: its numbers were turns) and the init's hole fill then fails naming `steering.steering_wheel_lock_rad`; no distributed v2 specs predate the rename. A v1 file's `steering.lock_deg` (one side, degrees) upgrades to the rad field; its `ratio` still has no v2 field.
 
-Core fields written back: 60 (59 slots, one per core value or per-wheel/axle value, plus the torque curve, 16 + 16 + 1 keys); derived views: 5. Left in the namespace
+The initial import wrote back 60 core fields (59 slots, one per core value or per-wheel/axle value, plus the torque curve, 16 + 16 + 1 keys); derived views: 5. Left in the namespace
 as candidates: `EngineMass_NGP` (the
 AC adapter found it a thermal mass, 20 kg per litre), track and
 wheel hardpoints (`vec*_VF`, `Strut*`: NGP's strut fit, not the wheel centre), differentials (`Features_NGP` packs types
-and `*Diff*`/`*SpeedMap*` tables), brake thermals and the `*COF` temperature tables, tyre keys (`Carcass*`, `Tread*`,
-the tyre is NGP's own model), body parts (doors, bonnet), `r_` option ranges (`*Min/Max/Step`), shift points,
+and `*Diff*`/`*SpeedMap*` tables), brake thermals and the `*COF` temperature tables, tyre model keys beyond the fitted dimensions, body parts (doors, bonnet), `r_` option ranges (`*Min/Max/Step`), shift points,
 clutch and gear actuator times, handbrake pressure, `ForceFeedbackSensitivity_NGP`, the `VE00-15` aliases.
 
 Coverage, keys with values (`ngp-car coverage`, 42 RSF packs): 5.8-6.9 % per car in the core, 94 % in the namespace. By
@@ -377,10 +376,9 @@ name and track (`parts::AxleGeometry`, left wheel); per-axle tyre width, radius 
 radius and mass per axle and the brake torque total, front share and handbrake torque (`brakes`); the steering
 ratio; static camber per axle (`axles[a].static_camber_deg`); engine displacement and mass; and
 `driveline.rear_torque_split`, settable by a source (on import it stays a derived view, from `TorqueSplit_NGP`
-for drivetrain type 7). Of these, only displacement is read from NGP packs, through its slot above. The rest are
-**not yet read from NGP packs**: hardpoints and kind (a pack gives the fitted strut per wheel in `suspension`, not
-the source linkage), tyre width/rim/radius per axle (packs hold per-wheel `Carcass*`/`Tread*` keys with no single
-tyre size; `tyre_radius` stays the front's effective radius), disc outer radius and mass (`BrakeRadiusEff` is
+for drivetrain type 7). Packs give displacement and the fitted tyre dimensions above. The fields still
+**missing from NGP pack imports** include hardpoints and kind (a pack gives the fitted strut per wheel in
+`suspension`), tyre section width and rim size, disc outer radius and mass (`BrakeRadiusEff` is
 slot-owned; the outer radius and `BrakeMass` are written by a fill from the core), engine mass (`EngineMass_NGP`
 is a thermal mass at 20 kg per litre in most packs, not an exact ratio to claim), brake total/front-share/
 handbrake torque (packs hold pressures, piston areas, effective radii and pad friction; the total is computed,
