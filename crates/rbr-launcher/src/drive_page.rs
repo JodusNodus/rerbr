@@ -278,7 +278,9 @@ impl Form {
         match self.selection() {
             Ok((stage, weather)) => {
                 let mut parts = Vec::new();
-                if let Some(row) = self.stage_browser.row(self.map) {
+                if map.free_roam() {
+                    parts.push("Free roam".to_owned());
+                } else if let Some(row) = self.stage_browser.row(self.map) {
                     parts.extend(row.km.map(|km| format!("{km:.1} km")));
                     parts.push(stage_browser::SURFACES[row.surface as usize].to_owned());
                 }
@@ -377,7 +379,7 @@ impl Form {
             let map = &self.catalog.maps[self.map];
             match self.previews.stage_picture(ui, map, width, radius) {
                 Some((meta, problem)) => CardText {
-                    meta,
+                    meta: if map.free_roam() { "No timer or pace notes. Drive anywhere.".into() } else { meta },
                     notes: problem.map(|p| (format!("Cannot load: {p}"), ERROR)).into_iter().collect(),
                 },
                 None => CardText::default(),
@@ -386,12 +388,17 @@ impl Form {
         if open {
             self.stage_browser.open_on(self.map, &self.favourite_maps, None);
         }
-        if let Some(best) = self.best_line(ui.ctx()) {
-            kit::hint(ui, &best);
+        let free_roam = self.catalog.maps[self.map].free_roam();
+        if !free_roam {
+            if let Some(best) = self.best_line(ui.ctx()) {
+                kit::hint(ui, &best);
+            }
         }
-        kit::group_label(ui, "Race", None);
+        kit::group_label(ui, if free_roam { "Free roam" } else { "Race" }, None);
         kit::panel(ui, |rows| {
-            self.ghost_row(rows);
+            if !free_roam {
+                self.ghost_row(rows);
+            }
             self.damage_rows(rows);
         });
     }
@@ -644,12 +651,19 @@ impl Form {
     /// The Car damage row, with what calling for help costs.
     pub(crate) fn damage_rows(&mut self, rows: &mut Rows) {
         let penalty = self.options.assist_settings().penalty();
-        let tip = format!("Off, Safe, Reduced or Realistic. Calling for help costs {penalty} s at this level");
+        let timed = !self.catalog.maps.get(self.map).is_some_and(catalog::Map::free_roam);
+        let tip = if timed {
+            format!("Off, Safe, Reduced or Realistic. Calling for help costs {penalty} s at this level")
+        } else {
+            "Off, Safe, Reduced or Realistic".to_owned()
+        };
         labelled(rows, "Car damage", &tip, |ui| {
             combo(ui, "damage", DROPDOWN, &mut self.options.damage, &DamageLevel::ALL, DamageLevel::label)
                 .on_hover_text(&tip);
         });
-        rows.hint(&format!("Calling for help costs {penalty} s at this level"));
+        if timed {
+            rows.hint(&format!("Calling for help costs {penalty} s at this level"));
+        }
     }
 
     /// Makes car `index` of the catalog the car, and the most recent pick.
@@ -750,9 +764,15 @@ impl Form {
             };
             let (good, bad) = (weather(Preset::Good), weather(Preset::Bad));
             let weathers = if good == bad { good } else { format!("good {good} · bad {bad}") };
-            let ghost =
-                if ghosts::ghost_files(&records, row.number).is_empty() { "none yet" } else { "kept from your drives" };
-            let mut facts = vec![("Weather", weathers), ("Ghost", ghost.to_owned())];
+            let mut facts = vec![("Weather", weathers)];
+            if !catalog.maps[row.index].free_roam() {
+                let ghost = if ghosts::ghost_files(&records, row.number).is_empty() {
+                    "none yet"
+                } else {
+                    "kept from your drives"
+                };
+                facts.push(("Ghost", ghost.to_owned()));
+            }
             facts.extend(catalog.also_in_fact(row.number));
             facts
         };

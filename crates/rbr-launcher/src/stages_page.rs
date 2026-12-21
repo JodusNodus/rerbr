@@ -87,7 +87,7 @@ impl Form {
             .map(|(i, map)| {
                 let mut row = StageRow::new(i, map, self.catalog.availability(&self.season, map).err());
                 row.added = self.is_added(i);
-                row.circuit = self.is_circuit(i);
+                row.circuit = self.is_timed_circuit(i);
                 row
             })
             .collect();
@@ -134,7 +134,7 @@ impl Form {
         match self.stages_page.browser.ui(ui, env) {
             Some(Action::Choose(index)) => {
                 // Circuits open the Circuit page, which stays behind `RBR_CIRCUIT`; else they play as any stage.
-                if self.is_circuit(index) && crate::pages::circuit_enabled() {
+                if self.is_timed_circuit(index) && crate::pages::circuit_enabled() {
                     self.choose_circuit(self.catalog.maps[index].number);
                     self.page = Page::Circuit;
                 } else {
