@@ -118,6 +118,7 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
         ("gravel", 17, [176, 139, 95], gravel),
         ("grass", 97, [102, 124, 70], grass),
         ("paint", 0, [228, 219, 182], white),
+        ("amber", 0, [247, 183, 45], lanes::clipping(&plan)),
         ("marker", 0, [247, 83, 18], posts),
         ("steel", 0, [139, 145, 147], steel),
         ("red", 0, [215, 37, 29], red),
@@ -132,34 +133,13 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
         ("spruce", 0, [43, 74, 63], spruce),
     ];
     let expected = layers.iter().filter(|l| l.1 != 0).map(|l| l.3.positions.len() / 3).sum::<usize>();
-    for (index, (name, id, rgb, geometry)) in layers.into_iter().enumerate() {
+    let ground = surface::catalogue();
+    for (index, (name, id, rgb, mut geometry)) in layers.into_iter().enumerate() {
         if geometry.positions.is_empty() && id == 0 {
             continue;
         }
         let name = format!("yard\\{name}");
-        let (size, mut pixels) = surface::tile(id, rgb);
-        let texture = bank.put(rbr_formats::dds::rgba8_file(size, size, &pixels), "dds")?;
-        let mut extras = materials::Extras::default();
-        if !geometry.wear.is_empty() {
-            let white = bank.put(rbr_btb_writer::textures::flat([1.; 4]), "dds")?;
-            for texel in pixels.chunks_exact_mut(4) {
-                for value in &mut texel[..3] {
-                    *value = (*value as f32 * 0.72) as u8;
-                }
-            }
-            let packed = bank.put(rbr_formats::dds::rgba8_file(size, size, &pixels), "dds")?;
-            extras.layers = Some(materials::Layers {
-                diffuse: white,
-                mask: String::new(),
-                details: [texture.clone(), packed, texture.clone(), texture.clone()],
-                scale: [[1.; 2]; 4],
-                magic: 1.,
-                world: None,
-                uv: true,
-                blend: None,
-                height: None,
-            });
-        }
+        let (texture, extras) = surface::material(&mut bank, ground.as_deref(), id, rgb, &mut geometry)?;
         materials::section_with(&mut sections, &name, &texture, false, &extras);
         geometry.write(&mut objects, &name, id != 0)?;
         names.push(name);
@@ -186,7 +166,7 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
         name: "Playground (rerbr)",
         physics: "tarmac",
         author: "ReRBR",
-        version: "0.4",
+        version: "0.5",
         length_km: finish / 1000.,
         comment: "Wooded practice circuit",
         splashscreen: None,

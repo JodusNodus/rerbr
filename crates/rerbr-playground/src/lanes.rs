@@ -226,3 +226,46 @@ fn suspension_runs_start_and_finish_on_level_gravel() {
         assert!((line.length() - finish - 55.).abs() < 1e-5);
     }
 }
+
+// The amber segments on the SVG are the inside targets for the drift line.
+// Clip paint to the sealed surface and leave the measured rings clear.
+pub fn clipping(plan: &super::plan::Plan) -> Mesh {
+    use geo::{Contains, Point};
+    let mut paint = Mesh::default();
+    for line in &plan.clipping {
+        let point = |s, off| {
+            let ([x, y, _], [dx, dy, _]) = line.sample(s);
+            [(x - dy * off) as f32, 0.012, -((y + dx * off) as f32)]
+        };
+        for i in 0..line.length() as usize {
+            if i % 6 >= 4 {
+                continue;
+            }
+            let t = i as f64;
+            let quad = [point(t, -0.36), point(t + 1., -0.36), point(t + 1., 0.36), point(t, 0.36)];
+            if quad.iter().all(|&[x, _, z]| {
+                let r = (x - 140.).hypot(z + 340.);
+                (r - 60.).abs() > 1. && (r - 30.).abs() > 1. && plan.tarmac.contains(&Point::new(x as f64, -z as f64))
+            }) {
+                let [a, b, c, d] = quad;
+                paint.face([a, b, c]);
+                paint.face([a, c, d]);
+            }
+        }
+    }
+    paint
+}
+
+#[test]
+fn drift_targets_follow_the_four_planned_arcs() {
+    let plan = super::plan::build();
+    let paint = clipping(&plan);
+    assert_eq!(plan.clipping.len(), 4);
+    for line in &plan.clipping {
+        assert!(paint.positions.iter().any(|&[x, _, z]| rbr_btb_writer::road::project(
+            line,
+            [x as f64, -z as f64, 0.]
+        )
+        .1 < 0.5));
+    }
+}

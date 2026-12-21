@@ -18,12 +18,13 @@ The grid is 50 m. The 12 m access roads are centreline sketches. Keep the brakin
   96 m apart for alternating left and right turns.
 - **Repeatable runs.** Launch east at x=100 on y=603 (tarmac) or 559 (gravel). Brake at x=600,
   log entry speed, stopping distance and heading change. Reject runs outside the chosen entry speed
-  tolerance. Allow 200 m to stop and another 140 m before the turnaround. Reset to compare surfaces.
+  tolerance. Paired boards count from red 0 to red 200 in 50 m steps from the brake line.
+  Allow 200 m to stop and another 140 m before the turnaround. Reset to compare surfaces.
 - **Steady turns.** Drive both directions at 30 and 60 m radius about (140, 130) on gravel and
   (140, 340) on tarmac. Compare steering angle and lateral acceleration at matched speed.
 - **Drift Bowl.** Follow the dashed line across the apron, sweep around the sealed pad and
-  climb through West Bend. Take the right fork back onto the apron. Amber marks suggest clipping
-  zones. Keep the apron markings flush and the pad clear for steady turns.
+  climb through West Bend. Take the right fork back onto the apron. Four amber dashed arcs follow the SVG’s
+  clipping zones on the tarmac. The paint leaves the skidpad rings clear and has no collision.
 - **Suspension.** Leave the sealed pad to the south. Head east on gravel over the roller (x=330),
   tabletop (465) and big jump (635), or bear right for 160 m of washboard. The big jump has
   a rounded crest and a landing slope to x=679. That leaves 126 m
@@ -56,12 +57,19 @@ The road curves come from the named paths in the SVG. Keep them in metres withou
 The generator adds the pads, apron, markings, elevation profiles and an extra 300 m of terrain
 on each side. The outer slopes carry seeded groups of conifers and broadleaf trees, visual only.
 
-The generator uses Spa Chevron’s eight four-view tree bakes when all the PNG and JSON pairs listed in
+The generator uses Spa Chevron’s eight four-view tree bakes when the eight model PNG and JSON pairs in
 `trees.rs` are present in `~/rerbr-tracks/spa-chevron/cache/trees`. Pass `--tree-cache DIR` to require
 a specific cache. Without a local set or an explicit path the generator uses procedural trees.
-The bakes come from Poly Haven’s CC0 `fir_tree_01`, `pine_tree_01`, `tree_small_02` and
+When the three `fir_sapling` pairs are also available they replace the low scrub.
+The bakes come from Poly Haven’s CC0 `fir_sapling`, `fir_tree_01`, `pine_tree_01`, `tree_small_02` and
 `jacaranda_tree` (Rico Cilliers and Rob Tuytel, per the asset folders’ `SOURCE.json`). The stage
 contains the crossed tree cards and their textures. The cache stays local.
+
+The 0.5 ground textures use the Spa catalogue under `~/rerbr-tracks/assets/catalogue/terrain`
+when all four ambientCG CC0 scans are present (`material.json` in each folder). `Grass006` blends
+into `Ground023` on slopes. `Gravel032` darkens in the ruts and `Asphalt012` supplies the pavement.
+The generator falls back to procedural tiles if the set is absent. Texture scale and colour are
+visual only. The original collision UVs and material IDs stay fixed.
 
 The east loop rises 18 m above the apron on the north ridge and dips 2 m below it at the
 Hook. Its steepest underlying grade is about 10.4%. Inward camber varies with the turn, capped at 5.5%.

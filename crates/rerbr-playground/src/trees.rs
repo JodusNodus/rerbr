@@ -20,6 +20,8 @@ pub fn local_cache() -> Option<std::path::PathBuf> {
     MODELS.iter().all(|key| ["json", "png"].iter().all(|ext| dir.join(format!("{key}.{ext}")).is_file())).then_some(dir)
 }
 
+const SAPLINGS: [&str; 3] = ["fir_sapling__fir_sapling_a", "fir_sapling__fir_sapling_b", "fir_sapling__fir_sapling_c"];
+
 struct Model {
     half_width: f32,
     texture: String,
@@ -31,7 +33,9 @@ pub struct Forest(Vec<Model>);
 impl Forest {
     pub fn load(dir: &Path, bank: &mut TextureZip) -> Result<Self, String> {
         let mut models = Vec::new();
-        for key in MODELS {
+        let saplings =
+            SAPLINGS.iter().all(|key| ["json", "png"].iter().all(|ext| dir.join(format!("{key}.{ext}")).is_file()));
+        for key in MODELS.into_iter().chain(SAPLINGS.into_iter().filter(|_| saplings)) {
             let read = |ext| {
                 let path = dir.join(format!("{key}.{ext}"));
                 std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))
@@ -59,6 +63,15 @@ impl Forest {
         let model = &mut self.0[index];
         let angle = (seed >> 8) as f32 * (std::f32::consts::PI / 16777216.);
         cards(&mut model.mesh, pos, height, model.half_width * height, angle);
+    }
+
+    pub fn sapling(&mut self, pos: [f32; 3], height: f32, seed: u64) -> bool {
+        if self.0.len() == MODELS.len() {
+            return false;
+        }
+        let model = &mut self.0[MODELS.len() + seed as usize % SAPLINGS.len()];
+        cards(&mut model.mesh, pos, height, model.half_width * height, seed as f32 * 0.001);
+        true
     }
 
     pub fn write(self, objects: &mut Objects, sections: &mut String, names: &mut Vec<String>) -> Result<(), String> {

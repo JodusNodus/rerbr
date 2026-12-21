@@ -45,6 +45,44 @@ impl Board {
         }
     }
 
+    // Seven-segment figures facing the driver on the eastbound strips.
+    fn distance(&self, metres: u32, steel: &mut Mesh, white: &mut Mesh, ink: &mut Mesh) {
+        for x in [-0.62, 0.62] {
+            self.post(steel, x, 1.56);
+        }
+        self.panel(steel, 0.86, 0.67, 1.63, -0.04);
+        self.panel(white, 0.86, 0.67, 1.63, 0.04);
+        let text = metres.to_string();
+        for (i, digit) in text.chars().enumerate() {
+            let x = 0.49 * (i as f32 - (text.len() - 1) as f32 * 0.5);
+            let segments = match digit {
+                '0' => "abcdef",
+                '1' => "bc",
+                '2' => "abged",
+                '5' => "afgcd",
+                _ => unreachable!(),
+            };
+            for (segment, dx, dy) in [
+                ('a', 0., 0.34),
+                ('b', 0.17, 0.17),
+                ('c', 0.17, -0.17),
+                ('d', 0., -0.34),
+                ('e', -0.17, -0.17),
+                ('f', -0.17, 0.17),
+                ('g', 0., 0.),
+            ] {
+                if !segments.contains(segment) {
+                    continue;
+                }
+                let (w, h) = if dx == 0. { (0.205, 0.04) } else { (0.04, 0.13) };
+                let p = |u: f32, v: f32| self.point(x + dx + u, 1.15_f32 + dy + v, 0.05);
+                let [a, b, c, d] = [p(-w, -h), p(-w, h), p(w, h), p(w, -h)];
+                ink.face([a, b, c]);
+                ink.face([a, c, d]);
+            }
+        }
+    }
+
     fn chevron(&self, right: bool, steel: &mut Mesh, white: &mut Mesh, red: &mut Mesh) {
         for x in [-0.28, 0.28] {
             self.post(steel, x, 1.5);
@@ -92,6 +130,16 @@ pub fn draw(plan: &Plan, white: &mut Mesh, orange: &mut Mesh) -> [Mesh; 3] {
             sign.panel(&mut ink, 0.03, 0.9, 0.96, 0.045);
         }
     }
+    // Zero is the brake line. Count metres into the stopping zone.
+    for y in [559., 603.] {
+        for metres in (0..=200).step_by(50) {
+            for side in [-11., 11.] {
+                let board = Board::new(plan, 600. + metres as f64, -y + side, -1., 0.);
+                let colour = if metres == 0 || metres == 200 { &mut red } else { &mut ink };
+                board.distance(metres, &mut steel, white, colour);
+            }
+        }
+    }
     [steel, red, ink]
 }
 
@@ -99,8 +147,10 @@ pub fn draw(plan: &Plan, white: &mut Mesh, orange: &mut Mesh) -> [Mesh; 3] {
 fn signs_clear_the_driving_surface() {
     let plan = super::plan::build();
     let [steel, red, ink] = draw(&plan, &mut Mesh::default(), &mut Mesh::default());
-    assert_eq!(red.positions.len(), 6 * 3 * 6);
-    assert_eq!(ink.positions.len(), 4 * 2 * 12);
+    // Six triples of chevrons plus four copies of the red 0 and 200 boards.
+    assert_eq!(red.positions.len(), 6 * 3 * 6 + 4 * (6 + 17) * 6);
+    // Caution marks and the 50, 100 and 150 boards.
+    assert_eq!(ink.positions.len(), 4 * 2 * 12 + 4 * (11 + 14 + 13) * 6);
     for &[x, _, z] in &steel.positions {
         assert!(plan.grass.contains(&Point::new(x as f64, -z as f64)), "sign at {x}, {z}");
     }

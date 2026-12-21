@@ -177,6 +177,9 @@ pub fn plant(
             let r = 0.18 + size * 0.72;
             clump(&mut stone, [x, h + r * 0.12, z], r, 0.65, seed);
         } else {
+            if forest.as_mut().is_some_and(|trees| trees.sapling([x, h, z], 0.55 + size * 1.52, seed)) {
+                continue;
+            }
             let r = 0.32 + size * 0.95;
             clump(&mut scrub, [x, h + r * 0.24, z], r, 0.95, seed);
             clump(&mut leaf, [x + r * 0.37, h + r * 0.56, z - r * 0.23], r * 0.72, 0.83, seed + 1);

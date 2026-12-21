@@ -135,7 +135,7 @@
   <rect x="352" y="132" width="215" height="215" rx="26" fill="#465961"/>
   <g fill="none">
     <use xlink:href="#slide" stroke="#9cadad" stroke-width="2" stroke-dasharray="7 6"/>
-    <path d="M126 397C82 383 73 301 133 283M386 183C358 207 391 228 447 205M504 210C556 214 563 274 510 304M304 337Q277 369 253 380" stroke="#ffba38" stroke-width="3" stroke-dasharray="6 4"/>
+    <path id="clipping" d="M126 397C82 383 73 301 133 283M386 183C358 207 391 228 447 205M504 210C556 214 563 274 510 304M304 337Q277 369 253 380" stroke="#ffba38" stroke-width="3" stroke-dasharray="6 4"/>
   </g>
   <path d="M470 240l-17 -8 4 8 -4 8Z" fill="#ffba38"/>
   <path d="M600 103V117M600 383V397M312 96l12 14" stroke="#fff" stroke-width="3"/>

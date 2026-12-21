@@ -10,6 +10,7 @@ pub struct Plan {
     pub gravel: Area,
     pub grass: Area,
     pub lap: Line,
+    pub clipping: Vec<Line>,
     pub quarry: super::terrain::Quarry,
 }
 
@@ -105,7 +106,14 @@ pub fn build() -> Plan {
             [x, y, quarry.height(x, -y)]
         })
         .collect();
-    Plan { tarmac, gravel, grass, quarry, lap: Line::new(points, vec![12.; count + 1]) }
+    let clipping = read("clipping")
+        .into_iter()
+        .map(|path| {
+            let points = path.0.into_iter().map(|p| [p.x, p.y, 0.]).collect();
+            Line::new(points, vec![])
+        })
+        .collect();
+    Plan { clipping, tarmac, gravel, grass, quarry, lap: Line::new(points, vec![12.; count + 1]) }
 }
 
 #[test]
