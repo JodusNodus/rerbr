@@ -61,16 +61,19 @@ impl Look {
 }
 
 /// The Custom weather's looks, the third (Fair, [`Form::apply_look`]) the one Custom starts on.
-const LOOKS: [Look; 8] = [
-    look(["Sunny"; 2], Clouds::Clear, Rain::None, Fog::Off, 0),
-    look(["Mackerel sky"; 2], Clouds::Dimpled, Rain::None, Fog::Off, 0),
-    look(["Fair"; 2], Clouds::Partly, Rain::None, Fog::Off, 0),
-    look(["Cloudy"; 2], Clouds::Broken, Rain::None, Fog::Off, 0),
-    look(["Overcast"; 2], Clouds::Heavy, Rain::None, Fog::Off, 0),
-    look(["Drizzle", "Flurries"], Clouds::Heavy, Rain::Light, Fog::Light, 1),
-    look(["Rain", "Snow"], Clouds::Heavy, Rain::Heavy, Fog::Off, 2),
-    look(["Foggy"; 2], Clouds::Broken, Rain::None, Fog::Heavy, 1),
-];
+fn looks(snowy: bool) -> [Look; 8] {
+    let light_fog = if snowy { Fog::Light } else { Fog::Off };
+    [
+        look(["Sunny"; 2], Clouds::Clear, Rain::None, Fog::Off, 0),
+        look(["Mackerel sky"; 2], Clouds::Dimpled, Rain::None, Fog::Off, 0),
+        look(["Fair"; 2], Clouds::Partly, Rain::None, Fog::Off, 0),
+        look(["Cloudy"; 2], Clouds::Broken, Rain::None, Fog::Off, 0),
+        look(["Overcast"; 2], Clouds::Heavy, Rain::None, Fog::Off, 0),
+        look(["Drizzle", "Flurries"], Clouds::Heavy, Rain::Light, light_fog, 1),
+        look(["Rain", "Snow"], Clouds::Heavy, Rain::Heavy, Fog::Off, 2),
+        look(["Foggy"; 2], Clouds::Broken, Rain::None, Fog::Heavy, 1),
+    ]
+}
 
 impl Form {
     /// Sets the Custom weather to `look` (the Stage weather's choice is kept for going back to it).
@@ -84,8 +87,10 @@ impl Form {
     /// The Custom look the clouds, rain, fog and wetness make, `None` for an own mix.
     fn look(&self) -> Option<&'static str> {
         let now = (self.clouds, self.precipitation, self.fog, self.wetness);
-        let look = LOOKS.iter().find(|l| now == (Some(l.clouds), Some(l.rain), Some(l.fog), Some(l.wetness)));
-        look.map(|l| l.name(self.snowy()))
+        let snowy = self.snowy();
+        let look =
+            looks(snowy).into_iter().find(|l| now == (Some(l.clouds), Some(l.rain), Some(l.fog), Some(l.wetness)));
+        look.map(|l| l.name(snowy))
     }
 
     /// Whether what falls is snow: a snow stage's (the viewer's emitter, `Rain::chosen`).
@@ -95,7 +100,7 @@ impl Form {
 
     /// For the screenshots: the Custom weather on the Rain look at the default time of day, and with `adjust` its controls open on an own mix.
     pub(crate) fn screenshot_custom_weather(&mut self, adjust: bool) {
-        self.apply_look(LOOKS[6]);
+        self.apply_look(looks(self.snowy())[6]);
         self.start_time = StartTime::default();
         self.weather_adjust = adjust;
         if adjust {
@@ -518,7 +523,7 @@ impl Form {
         if custom != self.clouds.is_some() {
             // Custom's other choices stay for going back to it (the Stage weather does not read them).
             if custom {
-                self.apply_look(LOOKS[2]);
+                self.apply_look(looks(self.snowy())[2]);
             } else {
                 self.clouds = None;
             }
@@ -531,16 +536,16 @@ impl Form {
                  its baked light and road; the bad weather's on a damp or wet road"
             );
             let snowy = self.snowy();
-            let looks = self.look();
+            let selected = self.look();
             labelled(rows, "Sky", &tip, |ui| {
                 let mut picked = None;
                 ComboBox::from_id_salt("sky look")
                     .width(SKY_DROPDOWN)
-                    .selected_text(looks.unwrap_or("Own mix"))
+                    .selected_text(selected.unwrap_or("Own mix"))
                     .show_ui(ui, |ui| {
-                        for look in LOOKS {
+                        for look in looks(snowy) {
                             let name = look.name(snowy);
-                            if ui.selectable_label(looks == Some(name), name).clicked() {
+                            if ui.selectable_label(selected == Some(name), name).clicked() {
                                 picked = Some(look);
                             }
                         }
@@ -952,4 +957,16 @@ impl Form {
 fn sentence(word: &str) -> String {
     let mut chars = word.chars();
     chars.next().map_or_else(String::new, |first| first.to_uppercase().chain(chars).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn drizzle_has_clear_air_and_damp_grip() {
+        let drizzle = looks(false)[5];
+        assert_eq!((drizzle.rain, drizzle.fog, drizzle.wetness), (Rain::Light, Fog::Off, 1));
+        assert_eq!(looks(true)[5].fog, Fog::Light);
+    }
 }

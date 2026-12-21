@@ -109,7 +109,8 @@ const TARMAC_ROUGH: vec2<f32> = vec2<f32>(0.72, 0.1);
 const TARMAC_WET: vec2<f32> = vec2<f32>(0.6, 0.8);
 const TARMAC_RAIN: f32 = 0.1;
 const TARMAC_POOL: f32 = 0.7;
-// A damp tarmac road holds `TARMAC_DAMP` all over: even, as its grip is (user decision 2026-12-03; drying patches read
+// Drizzle varies the sheen and saturation in `puddled`. Otherwise,
+// a damp tarmac road holds `TARMAC_DAMP` all over: even, as its grip is (user decision 2026-12-03; drying patches read
 // as changes of grip). Its film is smoother than the wet road's mix gives it (`TARMAC_DAMP_ROUGH`, was 0.38: the
 // photographs' damp roads take the sky as a silver sheen toward the distance) by `TARMAC_DAMP_VARY` either way in
 // patches of 0.8 and 2.5 m, the gloss alone (worn and fresher asphalt: the wetness and the darkness stay even), and
@@ -429,13 +430,21 @@ fn puddled(v: VertexOut, stones: vec4<f32>) -> Puddled {
     var rough = mix(TARMAC_ROUGH.x, TARMAC_ROUGH.y, wet);
     if (drying && tarmac > 0.0) {
         let wear = 0.6 * value_noise(v.world / 2.5 + vec3<f32>(61.0)) + 0.4 * value_noise(v.world / 0.8 + vec3<f32>(23.0));
-        rough = mix(rough, TARMAC_DAMP_ROUGH + TARMAC_DAMP_VARY * (2.0 * wear - 1.0), tarmac);
+        var surface = TARMAC_DAMP_ROUGH + TARMAC_DAMP_VARY * (2.0 * wear - 1.0);
+        if (frame.wetness.w > 0.0) {
+            // Light rain leaves a broken sheen. Only hollows and scattered patches
+            // take a smooth film, with no standing water or change to grip.
+            let spots = smoothstep(0.54, 0.72, patches + 0.16 * low + 0.12 * (wear - 0.5));
+            surface = mix(0.4, 0.13, spots);
+        }
+        rough = mix(rough, surface, tarmac);
     }
     if (tarmac > 0.0) {
         let grain = mix(relief.x + FILM_POCK_FLASH * relief.w, 1.0, puddle);
         let gloss = environment_reflectance(1.0 - grazing, rough) * grain;
         f = mix(f, gloss, tarmac);
-        soaked = mix(soaked, 1.0, tarmac);
+        let saturation = mix(1.0, 1.0 - 0.5 * smoothstep(0.13, 0.4, rough), frame.wetness.w);
+        soaked = mix(soaked, saturation, tarmac);
     }
     f *= mix(1.0, PUDDLE_LOOSE, puddle * loose) * mix(1.0, mix(STONES_TOP.x, STONES_TOP.y, tarmac), above);
     // Shallow water over stones is no mirror: toward a rim the stones break the reflection (`PUDDLE_STONES`).

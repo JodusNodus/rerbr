@@ -104,13 +104,18 @@ pub struct Precipitation {
 }
 
 impl Precipitation {
-    /// How hard the rain reads on the glass and in the air (ours): light rain falls as drizzle, sparser and
-    /// fainter than linear (the square of the amount), heavy rain as it is. Snow is unchanged.
+    /// Light rain puts a quarter as much water in the air and on the glass as the
+    /// usual squared rate. The wiper switch still reads the raw intensity.
     pub fn shower(self) -> f32 {
         if self.snow {
             self.intensity
         } else {
-            self.intensity * self.intensity
+            let rate = self.intensity * self.intensity;
+            if self.intensity <= crate::atmosphere::Rain::Light.intensity() {
+                rate * 0.25
+            } else {
+                rate
+            }
         }
     }
 
@@ -677,6 +682,13 @@ fn car_point(data: &Data, car: &str, name: &str) -> Option<Vec3> {
 mod tests {
     use super::*;
     use crate::stage::Weather;
+
+    #[test]
+    fn drizzle_is_sparse_without_changing_snow_or_heavier_rain() {
+        let shower = |intensity| Precipitation { snow: false, intensity }.shower();
+        assert_eq!([0.0, 0.5, 0.75, 1.0].map(shower), [0.0, 0.0625, 0.5625, 1.0]);
+        assert_eq!(Precipitation { snow: true, intensity: 0.5 }.shower(), 0.5);
+    }
 
     #[test]
     fn precipitation_by_preset() {

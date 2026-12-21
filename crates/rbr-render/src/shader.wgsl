@@ -44,8 +44,8 @@ struct Frame {
     // reflected; y 1 in the in-car view (`renderer::Renderer::set_outside_view`); z 1 when the reflection probes are
     // baked (`surrounding`); w 1 when the surroundings cube holds the stage around the car (`paint_mirrored`).
     reflection: vec4<f32>,
-    // x how wet the stage is: 0 dry, 0.5 damp, 1 wet (`road_shine`); y the car's dirt level (`dirt.rs`); w 1 when the
-    // dirt maps' alpha is raised to its square root (ours, with the surfaces' dirt: weak maps show).
+    // x wetness (0 dry, 0.5 damp, 1 wet), y dirt level, z sun through the cabin windows,
+    // w 1 for drizzle on damp ground (`puddled`).
     wetness: vec4<f32>,
     // Renderer additions (`renderer::Enhance`): x 1 for the aerial perspective (`fogged`), y 1 for the flowing water
     // (`water_flowing`), z 1 for the puddles (`wet_plus`); w the screen dither's phase (`dither`: 0 still, else 1 to 16
