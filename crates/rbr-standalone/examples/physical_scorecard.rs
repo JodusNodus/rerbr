@@ -88,7 +88,8 @@ impl Rig {
             w.tread_report().unwrap().tread
         };
         println!("tread_rise_6deg_20s {}", run(20., 6., 20, 0.) - start.tread);
-        println!("tread_limit_600s {}", run(21.7, 7., 600, 0.));
+        // Tread::report gives Celsius. Only this absolute temperature needs kelvin.
+        println!("tread_limit_600s {}", run(21.7, 7., 600, 0.) + 273.15);
         println!("wet_cooling_80 {}", run(80. / 3.6, 0., 600, 0.) - run(80. / 3.6, 0., 600, 1.));
     }
 }
