@@ -115,6 +115,18 @@ pub fn grit(bank: &mut TextureZip, dir: Option<&Path>) -> Result<String, String>
     bank.put(rbr_image::encode(false, size, size, pixels), "dds")
 }
 
+// Loose material dragged off the quarry and pad exits. These are the four
+// junctions on the plan, in metres east and south. Leave the brake tests clear.
+fn tracked_grit([x, _, z]: [f32; 3]) -> f32 {
+    let (x, y) = (x as f64, -z as f64);
+    let distance = [(600., 110.), (600., 390.), (318., 103.), (140., 255.)]
+        .into_iter()
+        .map(|(a, b)| (x - a).hypot(y - b))
+        .fold(f64::INFINITY, f64::min);
+    let grain = super::terrain::field(x, y, 4., 47);
+    (super::terrain::ease((24. - distance) / 18.) * (0.63 + 0.30 * grain)) as f32
+}
+
 // Use the renderer's wide second sample and hue variation. Only the
 // detail UV scale changes. BTB still sees the same UV0 and surface IDs.
 pub fn material(
@@ -163,6 +175,7 @@ pub fn material(
             bank.put(rbr_image::encode(false, size, size, dirt), "dds")?
         }
         37 => {
+            mesh.edge = mesh.positions.iter().copied().map(tracked_grit).collect();
             scale[0] = [2.5; 2];
             if let Some(dir) = scan_dir.filter(|p| p.join("Asphalt021/diff.jpg").is_file()) {
                 scale[1] = [0.87; 2];
@@ -171,23 +184,26 @@ pub fn material(
                     .iter()
                     .map(|&[x, _, z]| {
                         let noise = |size, salt| super::terrain::field(x as f64, -z as f64, size, salt);
-                        (0.25 + 0.52 * noise(36., 21) + 0.29 * noise(13., 22)).clamp(0., 0.92) as f32
+                        (0.37 + 0.66 * noise(36., 21) + 0.42 * noise(13., 22)).clamp(0., 0.92) as f32
                     })
                     .collect();
-                let worn = scan(dir, "Asphalt021", [103, 102, 98])?;
+                let worn = scan(dir, "Asphalt021", [115, 111, 103])?;
                 bank.put(rbr_image::encode(false, size, size, worn), "dds")?
             } else {
                 mesh.wear.resize(mesh.positions.len(), 0.);
                 texture.clone()
             }
         }
+        17 if scan_dir.is_some() => {
+            scale[0] = [4.; 2];
+            scale[1] = [3.2; 2];
+            let packed = scan(scan_dir.ok_or("packed soil requires a terrain catalogue")?, MAPS[1], [108, 83, 61])?;
+            bank.put(rbr_image::encode(false, size, size, packed), "dds")?
+        }
         _ => {
-            if scan_dir.is_some() {
-                scale = [[4.; 2]; 4];
-            }
             for texel in pixels.chunks_exact_mut(4) {
                 for value in &mut texel[..3] {
-                    *value = (*value as f32 * 0.72) as u8;
+                    *value = (*value as f32 * 0.62) as u8;
                 }
             }
             bank.put(rbr_image::encode(false, size, size, pixels), "dds")?
@@ -243,4 +259,12 @@ fn grass_cover_keeps_every_face_and_its_material_weights() {
         }
     }
     assert!(found.into_iter().all(|v| v));
+}
+
+#[test]
+fn gravel_spills_onto_paving_only_near_the_exits() {
+    assert!(tracked_grit([592., 0., -390.]) > 0.25);
+    for p in [[460., 0., -240.], [140., 0., -340.], [600., 0., -603.]] {
+        assert_eq!(tracked_grit(p), 0.);
+    }
 }

@@ -102,15 +102,16 @@ pub fn gravel(area: &MultiPolygon, turf: &mut Mesh) -> Mesh {
         }
     }
     // Packed lines stay visible over the crest without changing the measured profile.
-    mesh.wear = mesh
-        .positions
-        .iter()
-        .map(|&[x, _, z]| {
-            let (centre, start, end) = if z > -490. { (470., 310., 710.) } else { (515., 420., 580.) };
-            let d = ((z + centre).abs() - 1.).abs();
-            0.61 * smooth(1. - d) * smooth((x - start) / 12.) * smooth((end - x) / 12.)
-        })
-        .collect();
+    for &[x, _, z] in &mesh.positions {
+        let (centre, start, end) = if z > -490. { (470., 310., 710.) } else { (515., 420., 580.) };
+        let d = (z + centre).abs();
+        let fade = smooth((x - start) / 12.) * smooth((end - x) / 12.);
+        let noise = |size, salt| super::terrain::field(x as f64, -z as f64, size, salt) as f32;
+        let rut = smooth(1. - (d - 1.).abs()) * (0.50 + 0.32 * noise(9., 67));
+        let stain = smooth(0.27 + 0.72 * noise(4., 68));
+        mesh.wear.push(fade * (rut + 0.44 * stain).min(1.));
+        mesh.edge.push(fade * smooth((d - 3.9 + noise(4., 69)) / 1.94));
+    }
     let rest = Mesh::flat(&flat);
     mesh.positions.extend(rest.positions);
     mesh.normals.extend(rest.normals);

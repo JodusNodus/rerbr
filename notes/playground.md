@@ -82,9 +82,11 @@ The east loop rises 18 m above the apron on the north ridge and dips 2 m below i
 Hook. Its steepest underlying grade is about 10.4%. Inward camber varies with the turn, capped at 5.5%.
 The road, shallow drains and grass banks share a constrained triangulation. The banks taper
 away at the access roads. In 0.6 the drain varies along each side, and overlapping fields of
-smooth noise shape the banks, folds in the hills and breaks in the tree line. The gravel loop and its links add a 68 mm crown, wandering wheel ruts
-roughly 1–4 cm deep and uneven patches. The mesh samples the wheel paths at 1 m intervals with
-about 40 cm spacing across them. The same rut profile darkens the packed gravel. The apron,
+smooth noise shape the banks, folds in the hills and breaks in the tree line. In 0.10 the quarry edges wander independently and the gravel crown varies from 50 to 86 mm.
+The two wheel ruts change width and depth independently. Local washouts cut up to 63 mm into
+the profile with a raised lip up to 13 mm. The mesh samples the wheel paths every metre,
+halving the interval around washouts. The same depressions expose darker soil in the surface blend.
+The test lanes get visual wear only. Loose material extends onto the paving at four exits. The apron,
 skidpads and braking strips stay level.
 
 Grass shading averages the normals of faces sharing a vertex. The quarry uses the Spa track maker’s
@@ -158,7 +160,7 @@ alone does not establish contact.
 
 Level ground uses 20 m tiles to avoid sparse BTB collision regions. `--prepare` checks the exported
 face count against the mesh (249,407 faces in 0.4). The probe found no missing or stacked ground
-on either wheel path on all three courses. The SVG route buttons remain planning overlays.
+on either wheel path on all three courses. The 0.10 mixed course exports 275,703 collision faces, with no gaps or overlaps on the two sampled wheel paths. The SVG route buttons remain planning overlays.
 Dedicated drill resets are pending.
 
 ## Alternative 05 · [Twin Arc](twin-arc.svg)

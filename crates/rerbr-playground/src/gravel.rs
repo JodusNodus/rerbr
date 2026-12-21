@@ -1,6 +1,9 @@
 //! Road-scale relief in metres. Both the tyre contacts and the visible
 //! surface use these vertices. The measured strips have their own profiles.
-use super::terrain::ease;
+use super::{
+    banks::hash,
+    terrain::{ease, field},
+};
 use rbr_btb_writer::road::{self, Line};
 use spade::{ConstrainedDelaunayTriangulation, Point2, Triangulation};
 
@@ -21,17 +24,42 @@ impl Surface {
     }
 }
 
+// Each side has its own broken stretches. Leave room inside each interval
+// for the whole hollow and its lip so adjacent intervals meet at zero.
+fn washout(s: f64, across: f64) -> (f64, f64) {
+    let cell = (s / 14.).floor() as i64;
+    let rand = |salt| hash(cell, if across < 0. { -1 } else { 1 }, salt);
+    let along = s - (cell as f64 * 14. + 3. + 8. * rand(80));
+    if along.abs() >= 3. || rand(81) < 0.34 {
+        return (0., 0.);
+    }
+    let offset = 0.84 + 2.85 * rand(82).powi(2);
+    let side = across.abs() - offset - along * (rand(83) - 0.5) * 0.32;
+    let radius = (along / (0.95 + 1.15 * rand(84))).hypot(side / (0.48 + 0.48 * rand(85)));
+    let fade = ease(across.abs() / 0.55);
+    let bowl = fade * ease(1. - radius);
+    let lip = fade * ease(1. - (radius - 0.96).abs() / 0.42);
+    (0.013 * lip - (0.025 + 0.038 * rand(86)) * bowl, bowl)
+}
+
 fn relief(s: f64, across: f64) -> Surface {
     let edge = 1. - ease((across.abs() - 3.8) / 1.7);
-    let centre = 0.16 * (0.059 * s).sin() + 0.09 * (0.143 * s).sin();
-    let t = across - centre;
-    let wear = 0.5 + 0.29 * (s * 0.083).sin() + 0.21 * (s * 0.191).cos();
-    let groove = |offset: f64| (-((t - offset) / 0.55).powi(2)).exp();
-    let ruts = (0.014 + 0.022 * wear) * (groove(-0.8) + (0.9 + 0.2 * (s * 0.16).sin()) * groove(0.8));
-    let crown = 0.068 * (1. - (across / 5.5).powi(2));
-    let roll = 0.016 * (s * 0.34).sin() + 0.011 * (s * 0.61 + across * 0.64).sin();
-    let patch = wear * (0.009 * (s * 1.35 + across * 1.17).cos() + 0.006 * (s * 1.9 - across * 1.5).sin());
-    Surface { edge: 0., rise: edge * (crown - ruts + roll + patch), wear: (ruts / 0.04).min(1.) as f32 }
+    let centre = 0.34 * field(s, 0., 23., 38) + 0.12 * field(s, 0., 8., 39);
+    let worn = 0.5 + 0.5 * field(s, 0., 14., 40);
+    let groove = |side: f64| {
+        let local = field(s, side * 12., 6., 41);
+        let width = 0.47 + 0.12 * local + 0.13 * worn;
+        let offset = centre + side * (0.82 + 0.08 * local);
+        (0.015 + 0.027 * worn + 0.009 * local) * (-((across - offset) / width).powi(2)).exp()
+    };
+    let ruts = groove(-1.) + groove(1.);
+    let crown = (0.068 + 0.018 * field(s, 0., 19., 42)) * (1. - (across / 5.5).powi(2));
+    let roll = 0.029 * field(s, across, 5., 43) + 0.015 * field(s, across, 2.6, 44);
+    let patch = (0.005 + 0.017 * worn) * field(s, across, 1.55, 45);
+    let (hollow, exposed) = washout(s, across);
+    let stain = ease((field(s, across, 3.6, 46) + 0.13) * 1.2);
+    let wear = ruts / 0.044 + 0.39 * stain + 0.92 * exposed;
+    Surface { edge: 0., rise: edge * (crown - ruts + roll + patch + hollow), wear: wear.min(1.) as f32 }
 }
 
 pub fn sample(line: &Line, x: f64, y: f64) -> Surface {
@@ -43,7 +71,7 @@ pub fn sample(line: &Line, x: f64, y: f64) -> Surface {
     let side = (y - p[1]) * v[0] - (x - p[0]) * v[1];
     let mut surface = relief(s, d.copysign(side));
     if d > 3. {
-        let width = 2.15 + 0.93 * super::terrain::field(x, y, 7., 8) + 0.67 * super::terrain::field(x, y, 1.8, 9);
+        let width = 2.55 + 1.26 * field(x, y, 7., 8) + 0.82 * field(x, y, 1.8, 9);
         surface.edge = ease(1. - ((d - 6.).abs() - 0.15).max(0.) / width) as f32;
     }
     surface.fade(ease(s / 12.) * ease((line.length() - s) / 12.))
@@ -52,13 +80,20 @@ pub fn sample(line: &Line, x: f64, y: f64) -> Surface {
 // Keep the fine spacing local to the worn part of the road. Chord normals
 // stop adjacent rows fanning out at the joins in the SVG polyline.
 pub fn refine(tin: &mut Tin, line: &Line) -> Result<(), String> {
-    for i in 1..line.length() as usize {
-        let s = i as f64;
+    for i in 1..(line.length() * 2.) as usize {
+        let s = i as f64 * 0.5;
+        // Only add half-metre rows at washouts.
+        let broken = (-8..=8).any(|j| washout(s, j as f64 * 0.5).1 >= 0.05);
+        if i % 2 != 0 && !broken {
+            continue;
+        }
         let (p, _) = line.sample(s);
         let (a, _) = line.sample(s - 2.);
         let (b, _) = line.sample(s + 2.);
         let theta = (b[1] - a[1]).atan2(b[0] - a[0]);
-        for offset in [-4.6, -3.3, -2.2, -1.55, -1.16, -0.8, -0.4, 0., 0.4, 0.8, 1.16, 1.55, 2.2, 3.3, 4.6] {
+        let row = [-4.6, -3.3, -2.2, -1.55, -1.16, -0.8, -0.4, 0., 0.4, 0.8, 1.16, 1.55, 2.2, 3.3, 4.6];
+        let extra = [-3.95, -2.75, 2.75, 3.95];
+        for offset in row.into_iter().chain(extra.into_iter().filter(|_| broken)) {
             let x = p[0] - offset * theta.sin();
             let y = p[1] + offset * theta.cos();
             if y < 450. {
@@ -111,6 +146,32 @@ mod tests {
             }
         }
         assert!(range.1 - range.0 > 0.45);
+    }
+
+    #[test]
+    fn washouts_are_localised_with_a_shallow_lip_and_no_steps_between_cells() {
+        let mut deep = 0;
+        let mut rim = 0;
+        for i in 0..1800 {
+            let s = i as f64;
+            for j in -8..=8 {
+                let t = j as f64 * 0.5;
+                let (rise, exposed) = washout(s, t);
+                assert!((-0.063..=0.013).contains(&rise));
+                if i % 14 == 0 || j == 0 {
+                    assert_eq!((rise, exposed), (0., 0.));
+                }
+                if rise < -0.024 {
+                    assert!(relief(s, t).wear > 0.33);
+                    deep += 1;
+                }
+                if rise > 0.008 {
+                    rim += 1;
+                }
+            }
+        }
+        assert!((50..900).contains(&deep));
+        assert!(rim > deep);
     }
 
     #[test]

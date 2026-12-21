@@ -1,6 +1,6 @@
 //! Playground (rerbr) uses metres east and south. Read the centre lines from the same
 //! SVG we review, before the presentation group's page translation.
-use geo::{BooleanOps, Buffer, Coord, LineString, MultiPolygon, Point, Rect};
+use geo::{BooleanOps, Buffer, Coord, Densify, Euclidean, LineString, MapCoords, MultiPolygon, Point, Rect};
 use rbr_btb_writer::road::Line;
 use svgtypes::{SimplePathSegment as Segment, SimplifyingPathParser};
 
@@ -81,7 +81,16 @@ pub fn build() -> Plan {
         paved = paved.union(&part.buffer(6.));
     }
     // A single owner per patch of ground, including all junctions.
-    let gravel = roads(&["access", "rough", "jump", "feed", "east", "loose"], 6.)
+    // Disturb the quarry boundary before cutting out the turf. Both materials
+    // share one outline, leaving the measured lanes and forks untouched.
+    let east = Euclidean.densify(&roads(&["east"], 6.), 1.4).map_coords(|p| {
+        use super::terrain::{ease, field};
+        let gain = ease((p.x - 620.) / 30.) * ease((445. - p.y) / 20.);
+        let shift = |salt| gain * (0.95 * field(p.x, p.y, 8., salt) + 0.31 * field(p.x, p.y, 2.3, salt + 1));
+        Coord { x: p.x + shift(51), y: p.y + shift(53) }
+    });
+    let gravel = roads(&["access", "rough", "jump", "feed", "loose"], 6.)
+        .union(&east)
         .union(&roads(&["gravel-strip"], 9.))
         .union(&Point::new(140., 130.).buffer(85.));
     let tarmac = paved.difference(&gravel);

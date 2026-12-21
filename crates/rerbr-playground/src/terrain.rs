@@ -79,7 +79,7 @@ impl Quarry {
         for link in &self.links {
             let other = gravel::sample(link, x, y).fade(mask);
             result.edge = result.edge.max(other.edge);
-            if other.rise > result.rise {
+            if other.rise != 0. && (result.rise == 0. || other.rise > result.rise) {
                 result.rise = other.rise;
                 result.wear = other.wear;
             }
