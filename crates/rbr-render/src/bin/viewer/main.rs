@@ -219,6 +219,17 @@ fn run() -> Result<(), String> {
         None => given,
     };
     let mut args = args::parse_args(given.into_iter())?;
+    if args.live.as_ref().is_some_and(|command| !command.iter().any(|arg| arg == "--laps"))
+        && args.stage.as_deref().is_some_and(rbr_btb::stage::free_roam)
+    {
+        use rbr_render::hud::Part;
+        args.codriver = false;
+        args.codriver_mod = None;
+        args.hud.stack = 0;
+        for part in [Part::Clock, Part::Progress, Part::Pace, Part::Splits] {
+            args.hud.parts.0[part as usize] = false;
+        }
+    }
     if let Some(dir) = &args.cache {
         rbr_render::foliage::use_cache(dir.clone());
     }

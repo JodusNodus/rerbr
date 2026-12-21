@@ -25,9 +25,10 @@ pub struct Btb {
     pub km: Option<f32>,
     /// The `rbr-standalone --surface` word, from `track.ini` (the plugin plays gravel when it names none).
     pub surface: &'static str,
-    /// A circuit by its own files (`track.ini` `circuit=1`): its line is a closed ring and it plays only as laps
+    /// A circuit by its own files (`track.ini` `circuit=1`): its line is a closed ring and it plays as laps or free roam
     /// (`rbr-standalone --laps`). A stage that merely looks like one ([`rbr_btb::circuit`]) plays both ways.
     pub circuit: bool,
+    pub free_roam: bool,
     /// Why it cannot start.
     pub problem: Option<String>,
     /// The game it was converted from, when it was: the converter's provenance file in the stage's folder says so.
@@ -120,6 +121,7 @@ fn list(
             km: track.info.length_km.map(|km| km as f32),
             surface: stage::surface(&track).unwrap_or("gravel"),
             circuit: track.info.circuit,
+            free_roam: track.info.free_roam,
             problem: None,
             import: Import::of(&track.folder),
             weather: [track.info.weather_good.clone(), track.info.weather_bad.clone()],

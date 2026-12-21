@@ -214,6 +214,7 @@ pub struct Game {
     finish_zone: FinishZone,
     /// The jump start is armed whatever the stage's number ([`Game::with_forced_jump_start`]).
     jump_start_forced: bool,
+    free_roam: bool,
     /// Ours: the fall off the world's latch ([`crate::fall`]).
     fall_rescue: FallRescue,
     /// Ours: the steps the stuck check ran on ([`crate::stuck`]), for the timekeeper's sample.
@@ -254,6 +255,7 @@ impl Game {
             start_camera: None,
             finish_zone: FinishZone::load(None),
             jump_start_forced: false,
+            free_roam: false,
             fall_rescue: FallRescue::default(),
             stuck_steps: 0,
         }
@@ -262,6 +264,18 @@ impl Game {
     /// The stage's finish zone ([`FinishZone::load`] of its `.dls`; the original's default zone unless set).
     pub fn with_finish_zone(self, finish_zone: FinishZone) -> Self {
         Self { finish_zone, ..self }
+    }
+
+    /// Untimed driving. Keep elapsed time for recovery and physics, past the countdown and GO display.
+    pub fn with_free_roam(mut self) -> Self {
+        self.free_roam = true;
+        self.race_clock = RaceClock { countdown: -2.0, running: true, start_fired: true, ..RaceClock::default() };
+        self.markers = MarkerTicker::from_keys(Vec::new());
+        self
+    }
+
+    pub fn free_roam(&self) -> bool {
+        self.free_roam
     }
 
     /// Arms the jump start whatever the stage's number (ours: a BTB stage; the original plays it as map 41, which is
@@ -558,6 +572,9 @@ impl Game {
     /// `CCar::Vf28x`'s `CSigCarGeneralState` reaches the finish zone (`E12_Rep::CbB50`) before the driveline
     /// parameter reaches the marker ticker. Its `CSigEndRace` takes the race clock before this frame's HUD tick.
     fn check_finish_zone(&mut self, physics: &mut impl PhysicsStep) -> Option<StageEnd> {
+        if self.free_roam {
+            return None;
+        }
         let sample = self.last_sample;
         let entered =
             self.stage.state() == State::Driving && sample.is_some_and(|s| self.finish_zone.check(s.position, s.speed));
@@ -717,7 +734,8 @@ impl Game {
         let distance = driveline::sample_x(&self.driveline_values, sample.driveline_parameter);
         let mut checkpoint = None;
         let elapsed = self.elapsed;
-        if let Some(x) = distance {
+        // An empty marker list still gives the timekeeper a finish at zero. Skip recording entirely.
+        if let Some(x) = distance.filter(|_| !self.free_roam) {
             // `Record` is inside Vf6cx and observes the current elapsed time;
             // StepForward advances the clock only after this call returns.
             let (keeper, passed) = self.timekeeper.record(x, self.elapsed, self.max_time_step);
@@ -1114,6 +1132,25 @@ mod tests {
         let mut game = new_game(Stage::quick_race(54, 6).load_ready().load_tick(150));
         game.frame(DT, FrameInput { confirm: true, ..FrameInput::default() }, &mut Still);
         assert!(!game.stage().armed());
+    }
+
+    #[test]
+    fn free_roam_skips_the_countdown_and_ignores_the_finish_zone() {
+        let zone = FinishZone::load(Some([10.0f32, 0.0, 0.0, 5.0].map(f32::to_bits)));
+        let mut game = new_game(Stage::driving(54, 6)).with_finish_zone(zone).with_free_roam();
+        game.driveline_values = vec![1.0, 2.0];
+        let mut parked = Parked([10.0, 3.0, 4.0]);
+        for i in 1..16 {
+            let frame = game.frame(DT * f64::from(i), FrameInput::default(), &mut parked);
+            assert!(frame.substeps.iter().all(|step| step.checkpoint.is_none()));
+        }
+        assert!(game.time_card().finish_time.is_none());
+        let events = game.frame(16.0 * DT, FrameInput::default(), &mut parked);
+        assert_eq!(events.substeps.len(), 1);
+        assert!(events.race_clock.running && !events.race_clock.counting_down());
+        assert_eq!(events.clock_events, ClockEvents::default());
+        assert_eq!(events.flow.end, None);
+        assert_eq!(game.stage().state(), State::Driving);
     }
 
     /// Physics whose car stands at `position`.

@@ -98,6 +98,14 @@ pub fn source(stage_folder: &Path) -> Option<PathBuf> {
     Some(PathBuf::from(folder)).filter(|f| f.is_dir())
 }
 
+/// The default session of a prepared circuit. An explicit lap rule takes priority.
+pub fn free_roam(stage_name: &str) -> bool {
+    stage_files::folder(stage_name)
+        .and_then(source)
+        .and_then(|folder| Track::open(&folder).ok())
+        .is_some_and(|track| track.info.free_roam)
+}
+
 /// The Good and Bad weathers a stage names for itself (`track.ini` `weather_good`, `weather_bad`; [`TrackInfo::weather_good`]),
 /// read from the folder the prepared stage `stage_name` was built from; none where it names none.
 pub fn own_weather(stage_name: &str) -> [Option<String>; 2] {
@@ -121,6 +129,14 @@ pub fn surface(track: &Track) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn free_roam_requires_an_opted_in_ring() {
+        for (keys, expected) in [("circuit=1", false), ("free_roam=1", false), ("circuit=1\nfree_roam=1", true)] {
+            let sections = ini::parse(&format!("[INFO]\n{keys}\n")).unwrap();
+            assert_eq!(crate::track::TrackInfo::parse(&sections).unwrap().free_roam, expected);
+        }
+    }
 
     #[test]
     fn a_stage_is_named_by_its_own_number() {
