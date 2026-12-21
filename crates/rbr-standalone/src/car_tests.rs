@@ -73,6 +73,7 @@ const TURN_DB_FLOOR: f64 = 0.5;
 const THRESHOLD_SLIP: f32 = 0.2;
 
 mod ffb;
+use rerbr_car_tests::schedules::trail;
 
 /// `--car-tests` entry: the guarded run, the report files under `--out`.
 pub fn run(args: &mut Args, data: &Data, stage: &StageData) -> ExitCode {
@@ -142,6 +143,7 @@ struct BrakeTrial {
 /// Every metric one car measured with one car physics (NGP's, ours, or a perturbed NGP run).
 #[derive(Clone, Default)]
 struct CarMetrics {
+    trail: Vec<trail::Sample>,
     rest: Option<Rest>,
     pace: Option<Pace>,
     brake100: Option<Brake>,
@@ -544,7 +546,9 @@ fn pack_paths(args: &Args) -> Result<Vec<PathBuf>, String> {
     let mut dirs: Vec<PathBuf> = Vec::new();
     for root in &roots {
         if let Ok(entries) = std::fs::read_dir(root) {
-            dirs.extend(entries.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.is_dir()));
+            dirs.extend(entries.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| {
+                p.is_dir() || (p.extension().is_some_and(|ext| ext == "zip") && !p.with_extension("").is_dir())
+            }));
         }
     }
     dirs.sort();
@@ -1234,11 +1238,30 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
     use std::fmt::Write;
     let mut trials = String::new();
     let mut stops = String::new();
+    let mut trails = String::new();
     let mut ramps = String::new();
     let optional = |x: Option<f64>| x.map(|v| format!("{v:.6}")).unwrap_or_default();
     for (idx, pi, ngp_m, our_m) in &results {
         let name = entries[*idx].name.replace('"', "\"\"");
         for (model, m) in [("physical", our_m), (pairings[*pi].profile.name, ngp_m)] {
+            for s in &m.trail {
+                let c = s.control;
+                let beta = s.rear_deg.map(|v| v.to_string()).unwrap_or_default();
+                let _ = writeln!(
+                    trails,
+                    "{},\"{name}\",{model},{},{},{},{},{},{},{},{beta},{},{}",
+                    pairings[*pi].label,
+                    s.brake_scale,
+                    s.steer_scale,
+                    s.t,
+                    c.steering,
+                    c.brake,
+                    c.throttle,
+                    s.speed_kmh,
+                    s.yaw_deg_s,
+                    s.locked
+                );
+            }
             if let Some(r) = &m.ramp {
                 let [time, speed, steer, throttle] =
                     r.spin.map(|s| [s.t, s.v, s.steer, s.throttle].map(|v| format!("{v:.6}"))).unwrap_or_default();
@@ -1358,6 +1381,12 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
         place: "NgpCar::place unimplemented (no placement path from Playback places the car at a pose; runs restart from the boot snapshot at the pad start, bit-exact). The noise floor's start-pose perturbation (+/-5 mm, +/-0.05 deg) is therefore omitted; steering only.".into(),
     };
     let _ = &mut report;
+    if want.contains("trail") {
+        let path = out_dir.join("trail.csv");
+        let header =
+            "pairing,car,model,brake_scale,steer_scale,t,steer_right,brake,throttle,kmh,rear_deg,yaw_deg_s,locked\n";
+        std::fs::write(&path, format!("{header}{trails}")).map_err(|e| format!("{}: {e}", path.display()))?;
+    }
     if !ramps.is_empty() {
         let path = out_dir.join("ramp.csv");
         let header = "pairing,car,model,peak_g,peak_s,abs_beta_3s_deg,max_abs_beta_deg,spun,spin_s,spin_m_s,spin_steer,spin_throttle\n";
@@ -1471,6 +1500,12 @@ fn run_ngp_set(
     clutch_help: bool,
 ) {
     let dt = ngp.dt();
+    if nominal && want.contains("trail") {
+        for (b, s) in trail::scales() {
+            ngp.reset(snapshot);
+            m.trail.extend(trail::run(ngp, world, dt, b, s));
+        }
+    }
     // Rest.
     if nominal && has(want, &["rest"]) {
         ngp.reset(snapshot);
@@ -1675,6 +1710,13 @@ fn run_physical_set(
         car.settle(dt, &mut world, 2.0);
         Some((car, world))
     };
+    if want.contains("trail") {
+        for (b, s) in trail::scales() {
+            if let Some((mut car, mut world)) = fresh("trail") {
+                m.trail.extend(trail::run(&mut car, &mut world, dt, b, s));
+            }
+        }
+    }
     // Rest.
     if has(want, &["rest"]) {
         if let Some((mut car, mut world)) = fresh("rest") {

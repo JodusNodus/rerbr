@@ -9,6 +9,8 @@
 //! quantized payloads carry them; the pad's steering stays the exact float. The noise floor's
 //! steering perturbation is one payload step (2/255) applied as documented at each schedule.
 
+pub mod trail;
+
 use rerbr_car_contract::{CarControl, CarPhysics, WorldQuery};
 
 use crate::manoeuvre::{Kind, Manoeuvre, Pad, PadControl, PadSense};

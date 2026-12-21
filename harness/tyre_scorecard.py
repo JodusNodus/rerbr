@@ -4,6 +4,9 @@
       [--json OUT] [--work DIR]
   python3 -I -B harness/tyre_scorecard.py --compare A.json B.json
 
+Physical uses the installed car's front catalogue tyre on the same material and slip grid.
+Its stage autopilot and worn-start tests are unavailable. Use vehicle_scorecard.py for pad tests.
+
 Every target row whose `how` is not `none` is measured for each physics and printed with its band, PASS or MISS and
 how far outside the band it lies (bands are inclusive; an empty bound is open). A row with both bounds empty is
 context: measured and printed (CTX), not scored. The `how` keys:
@@ -71,12 +74,13 @@ import coast_test  # noqa: E402
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TARGETS = os.path.join(REPO, "data", "tyre-targets.csv")
 BIN = brake_test.BIN
+PHYSICAL = os.path.join(REPO, "target/release/examples/physical_scorecard")
 LAB = os.path.join(REPO, "target", "release", "examples", "scorecard")
 TRANSIENT = os.path.join(REPO, "target", "release", "examples", "ngp_transient")
 CAR = "Ford_Fiesta_Rally2_ngp7"
 G = brake_test.G
 # The rbr_tyre model each physics profile runs (rbr-standalone `profile.rs`, `Profile::tyre`).
-TYRE_MODEL = {"ngp": "ngp", "experimental-engine": "ngp", "experimental": "brush", "experimental-brush": "brush"}
+TYRE_MODEL = {"physical": "catalogue", "ngp": "ngp", "experimental-engine": "ngp", "experimental": "brush", "experimental-brush": "brush"}
 # The probe runs: stage, steps, circle, the wheel and step the tyre numbers take.
 PROBES = {
     "tarmac": dict(stage=["--stage", "track-85_M"], steps=8000, circle=["--circle", "-260,120,40"], wheel=1, at=8000),
@@ -150,6 +154,12 @@ def bound(text):
 
 def run(cmd, log):
     """Runs `cmd`, then deletes its autopilot output (hundreds of MB a run, unused here)."""
+    # Drop stale probe files before a rerun, including the image used for thermal histories.
+    for flag in ("--tyre-probe", "--tyre-image", "--trace-speed"):
+        if flag in cmd:
+            path = cmd[cmd.index(flag) + 1]
+            if os.path.exists(path):
+                os.remove(path)
     with open(log, "w") as f:
         code = subprocess.run(cmd, stdout=f, stderr=subprocess.STDOUT).returncode
     out = cmd[cmd.index("--autopilot") + 1]
@@ -169,6 +179,8 @@ class Plan:
         self.thermal = None  # the thermal keys' values once read; a thermal row images the tarmac probe
         for how in hows:
             kind, rest = how.split(":", 1)
+            if physics == "physical" and kind not in ("tyre", "tyre-ratio", "thermal"):
+                continue
             if kind == "tyre":
                 self.tyres.add(rest.split(":")[0])
             elif kind == "tyre-ratio":
@@ -194,6 +206,8 @@ class Plan:
             else:
                 sys.exit(f"unknown how {how}")
         self.probes.update(TYRE_SURFACES[s][0] for s in self.tyres)
+        if physics == "physical":
+            self.probes.clear()
         self.tyre, self.brake, self.coast, self.lat_g, self.circle_of = {}, {}, {}, None, {}
 
     def env_args(self):
@@ -262,12 +276,20 @@ class Plan:
 
     def tyre_job(self, surface):
         probe, extra = TYRE_SURFACES[surface]
+        if self.physics == "physical":
+            if "--friction-scale" in extra:
+                # The catalogue applies its own wet slope to the damp/wet material.
+                extra = extra[:extra.index("--friction-scale")] + ["--tag", "38" if "damp" in surface else "39"]
+            return [PHYSICAL, CAR, probe, *extra]
         p = PROBES[probe]
         return [LAB, "--probe", os.path.join(self.work, f"probe-{probe}.probe"), "--step", str(p["at"]),
                 "--wheel", str(p["wheel"]), "--model", TYRE_MODEL[self.physics], *extra]
 
     def read_tyre(self, surface):
         cmd = self.tyre_job(surface)
+        if self.physics == "physical" and "--tread" in cmd:
+            self.tyre[surface] = {"error": "catalogue has no initial tread setting"}
+            return
         done = subprocess.run(cmd, capture_output=True, text=True)
         if done.returncode != 0:
             self.tyre[surface] = {"error": done.stderr.strip().splitlines()[-1:]}
@@ -285,6 +307,8 @@ class Plan:
         p = PROBES["tarmac"]
         cmd = [TRANSIENT, "--image", os.path.join(self.work, "probe-tarmac.img"), "--wheel", str(p["wheel"]),
                "--model", TYRE_MODEL[self.physics], "--thermal-keys"]
+        if self.physics == "physical":
+            cmd = [PHYSICAL, CAR, "thermal"]
         done = subprocess.run(cmd, capture_output=True, text=True)
         if done.returncode != 0:
             self.thermal = {"error": done.stderr.strip().splitlines()[-1:]}
@@ -336,6 +360,8 @@ class Plan:
     def value(self, how):
         """The measured value of `how`, or raise LookupError with the reason."""
         kind, rest = how.split(":", 1)
+        if self.physics == "physical" and kind not in ("tyre", "tyre-ratio", "thermal"):
+            raise LookupError("stage autopilot unavailable, see vehicle scorecard for pad tests")
         if kind == "tyre":
             surface, key = rest.split(":")
             t = self.tyre[surface]
@@ -409,11 +435,16 @@ def commit():
 
 
 def score(args):
-    for path, build in ((BIN, "cargo build --release -p rbr-standalone"),
-                        (LAB, "cargo build --release -p rbr-tyre-lab --example scorecard"),
-                        (TRANSIENT, "cargo build --release -p rbr-tyre-lab --example ngp_transient")):
+    physics = args.physics.split(",")
+    builds = {}
+    if "physical" in physics:
+        builds[PHYSICAL] = "rbr-standalone --example physical_scorecard"
+    if any(p != "physical" for p in physics):
+        builds.update({BIN: "rbr-standalone", LAB: "rbr-tyre-lab --example scorecard",
+                       TRANSIENT: "rbr-tyre-lab --example ngp_transient"})
+    for path, build in builds.items():
         if not os.path.exists(path):
-            sys.exit(f"{path}: build it first ({build})")
+            sys.exit(f"{path}: build it first (cargo build --release -p {build})")
     rows = [r for r in load_targets() if r["how"] != "none"]
     if args.only:
         rows = [r for r in rows if re.search(args.only, r["id"]) or re.search(args.only, r["how"])]
@@ -421,7 +452,6 @@ def score(args):
         rows = [r for r in rows if quick_row(r)]
     if not rows:
         sys.exit("no rows selected")
-    physics = args.physics.split(",")
     for p in physics:
         if p not in TYRE_MODEL:
             sys.exit(f"--physics {p}: one of {', '.join(TYRE_MODEL)}")
@@ -435,10 +465,12 @@ def score(args):
     print(f"{len(rows)} rows, {len(jobs)} runs, {args.jobs} jobs", file=sys.stderr)
     with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
         list(pool.map(lambda j: run(*j), jobs))
-        list(pool.map(lambda plan: plan.read_thermal(), [p for p in plans.values() if p.thermal is not None]))
+        probes = [(plan, surface) for plan in plans.values() for surface in sorted(plan.tyres)]
+        futures = [pool.submit(p.read_thermal) for p in plans.values() if p.thermal is not None]
+        futures.extend(pool.submit(p.read_tyre, s) for p, s in probes)
+        for task in futures:
+            task.result()
     for plan in plans.values():
-        for surface in sorted(plan.tyres):
-            plan.read_tyre(surface)
         plan.read_brakes()
         plan.read_coasts()
         if plan.circle:
@@ -465,7 +497,8 @@ def score(args):
     counts = {p: sum(1 for r in scored if values[r["id"]][p] is not None and
                      verdict(values[r["id"]][p], bound(r["low"]), bound(r["high"]))[0] == "PASS") for p in plans}
     for p in plans:
-        print(f"{p}: {counts[p]}/{len(scored)} PASS")
+        measured = sum(values[r["id"]][p] is not None for r in scored)
+        print(f"{p}: {counts[p]}/{measured} PASS, {len(scored) - measured} n/a")
     if args.json:
         out = {"commit": commit(),
                "settings": {"physics": physics, "car": CAR, "quick": args.quick, "only": args.only, "slips": slips,

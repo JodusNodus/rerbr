@@ -1,5 +1,5 @@
 //! An installed RSF car's engine params, read as NGP's car init holds them: `common.lsp` and `r_gravel.lsp` of
-//! `$RBR_RSF/rsfdata/cars/<folder>`, its group from `cars.json` and its year from `cars_data.json`.
+//! `$RBR_RSF/rsfdata/cars/<folder>` or its zip, its group from `cars.json` and its year from `cars_data.json`.
 
 use rbr_engine::{Car, Params};
 use rbr_formats::lsp::{self, Node};
@@ -29,19 +29,12 @@ pub fn folders(root: &Path) -> Vec<String> {
     v
 }
 
-/// The year `cars_data.json` gives the car `id`.
-fn year(root: &Path, id: u32) -> Option<u32> {
-    let text = std::fs::read_to_string(root.join("rsfdata").join("cache").join("cars_data.json")).ok()?;
-    let row = text.split('}').find(|r| r.contains(&format!("\"car_id\":\"{id}\"")))?;
-    let at = row.find("\"year\":\"")? + 8;
-    row[at..].split('"').next()?.parse().ok()
-}
-
 pub fn params(root: &Path, folder: &str) -> Result<Params, String> {
     let dir = root.join("rsfdata").join("cars").join(folder);
+    let pack = rbr_formats::car_pack::Pack::open(&if dir.is_dir() { dir } else { dir.with_extension("zip") })?;
     let mut words = Vec::new();
     for f in ["common.lsp", "r_gravel.lsp"] {
-        let text = std::fs::read(dir.join(f)).map_err(|e| format!("{folder}/{f}: {e}"))?;
+        let text = pack.read(f).map_err(|e| format!("{folder}/{f}: {e}"))?;
         let nodes = lsp::parse(&String::from_utf8_lossy(&text)).map_err(|e| format!("{folder}/{f}: {e}"))?;
         atoms(&nodes, &mut words);
     }
@@ -59,7 +52,7 @@ pub fn params(root: &Path, folder: &str) -> Result<Params, String> {
         }
     }
     let install = Install::open(root)?;
-    let car = install.cars.iter().find(|c| c.pack.trim_end_matches('/').ends_with(folder));
+    let car = install.find_pack(pack.path());
     Ok(Params {
         torque_knots: knots,
         max_torque: need("MaxTorque_NGP")?,
@@ -74,7 +67,7 @@ pub fn params(root: &Path, folder: &str) -> Result<Params, String> {
         car: Car {
             folder: folder.to_owned(),
             group: car.and_then(|c| c.group.clone()),
-            year: car.and_then(|c| year(root, c.id)),
+            year: car.and_then(|c| c.year),
         },
     })
 }
