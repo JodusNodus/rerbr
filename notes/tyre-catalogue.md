@@ -291,6 +291,42 @@ tarmac with this tyre is therefore a lower bound set by what is modelled; a stag
 stuck spot's variance (43 482 steps without the temperature, 46 944 with start +10 K, 43 331 with +30 K).
 Cross-check: NGP's tyre on the same stage, tread 46-61 °C, surface mean 48 °C (`tyre-model.md` "Tyre temperatures").
 
+### Thermal audit (0.1.21, `physical/tyre-energy`)
+
+- Energy: conserved by construction and by the budget (`tread::tests::the_energy_balances`); the slip power in
+  `wheel.rs` is |F| × slip velocity per axis on the dynamic forces, the deformation heat capped at the slip power,
+  the remainder split surface/road, so nothing is counted twice (rolling once, as moment power into heat). At the
+  scorecard's limit point (7°, 21.7 m/s, 4 kN, first minute): slip 12.9 kW, kept deformation 3.0 kW, surface friction
+  to the tyre 5.0 kW, road 4.9 kW, rolling 0.8 kW: 61 % of the slip power to the tyre, inside West & Limebeer's fitted
+  p1 0.49-0.68 (thesis 0.51-0.73), against Persson's 0.38 effusivity split for interface heat alone (D, diagnostic).
+- The 600 s limit point (bulk 112 °C, skin 56 °C, carcass 95 °C, grip 0.934, still rising ~0.7 K/min) is past the
+  RA7 window 50-90 °C and at the RA5 hard compound's top (70-110 °C, Pirelli sheet): a tyre held at 1.2 g for ten
+  minutes is beyond stage duty, and no measured rally equilibrium at that duty exists. Kept constants: the generation
+  path is what warms a stage tyre into its window (above), and the road's sink acts on the skin, so the bulk runs
+  hotter than the skin at the limit (a lumped-node artefact of the profile, not of the total; the grip reads the
+  probe/bulk temperature as Pirelli measures it).
+- Stage duty (autopilot, 0.1.21): RSF 504 tarmac tread 62-75 °C, wet 53-75 °C, grip 1.000 (RA7 50-90 °C, in window);
+  RSF 345 gravel soft: Fiesta fronts to 82 °C (grip mean 0.977), Lancer fronts to 89 °C (0.974), above the soft
+  window's top 60 °C on a long stage (K6 20-60 °C, Pirelli gravel sheet): the compound choice's direction, kept.
+- Wet cooling: the lab rig now runs 1800 s (equilibrium), reading 6.0 K on Physical (was 8.3 K at 600 s from the
+  preheated start, still cooling faster wet than dry); Ejsmont's 6-7 K is the equilibrium difference. The road
+  conduction on soil keeps the asphalt value (12 kW/m²K): unverified, no published gravel contact conductance found;
+  on RSF 345 it holds the skin near 37 °C while the bulk reaches 82 °C.
+- Loose-surface heat partition (0.1.21 gravel-heat follow-up): on soil the shear plane is in the soil (Janosi's law
+  is the force law's own), so the surface friction's return to the tyre scales with the rubber-contact share
+  (`tread::Input::surface_share`, 0 at full gravel/snow share; the blocks' kept deformation heat stays, the force
+  still passes through the blocks) and the rolling power enters at its hysteresis share (the hard coefficient over
+  the loose surface's own: gravel 0.0095/0.018, the rest is soil compaction work, Wong). RSF 345 budgets: surface
+  friction to the tyre 662→3 W and rolling 757→397 W on the Fiesta; front tread ends 81→71 °C (Lancer 89→78 °C).
+- Loose-surface temperature grip: `grip_factor` now applies only to the rubber share (`wheel.rs`: the loose call's
+  `temp_grip` blended by 1−gravel−snow shares), not to the soil shear strength or the berm, which do not read the
+  rubber's temperature (Janosi τmax = c+σtanφ; `gravel_drag` already unscaled). On a full gravel share the force is
+  temperature-independent (test: a 110 °C tread keeps its gravel force, loses tarmac force by the grip factor);
+  pad ramp peak g fresh against dutied (300 s, 93 °C) converges: Fiesta 0.864/0.820 → 0.908/0.908, Lancer
+  0.854/0.800 → 0.890/0.890. Compound choice on gravel is durability- and cold-grip-led where the rubber share is
+  real (Pirelli: hard = durability, soft = grip in cool/damp; Hankook via DirtFish: windows overlap widely,
+  compounds diverge at temperature extremes), which the share blend keeps.
+
 ## Tyre wear (2026-12-17, `physics/tyre-wear`)
 
 Per wheel, kept with the thermal state (`tread::Tread::worn`, m of depth; `Tyre::tread_report().worn`, the share of the type's
@@ -394,6 +430,13 @@ Left open: the bench's speed dependence, σ_y = -0.14 + 0.021 V + 1.9e-4 Fz - 1.
   9.3 m/s², 33.3 against 41.4 m). The default compound's kinetic level is 0.95 over a 0.95 calibration surface, so
   a locked or slipping tread keeps the surface's whole kinetic level (1.04 on the pad); `brush-ngp`'s solved kinetic
   level is 0.81 of it (0.84). Carried unchanged (decision 7), not fitted to NGP.
+- Gravel grip after minutes of driving (0.1.21): resolved in the thermal follow-up — the temperature factor
+  applied to the whole loose force including soil shear; it now applies only to the rubber share, and the
+  surface/rolling heat inputs take the soil's share out, so the ramp peak no longer fades with tread temperature
+  (Fiesta 0.908, Lancer 0.890 fresh or dutied; `notes/physical-car-validation.md` "Gravel heating and temperature
+  grip (0.1.21 follow-up)"). Pirelli's K6/K4 windows are tread-probe temperatures (the sheet's "Tread
+  temperatures" heading), so the type windows stand; the soft-on-dry design-wetness −2.4 % is a grade-G user
+  decision (direction sourced, magnitude not), kept.
 - Road and rallycross types are later (snow and the studded tyre on ice: `notes/physical-car.md` "Snow").
 
 ## Sources

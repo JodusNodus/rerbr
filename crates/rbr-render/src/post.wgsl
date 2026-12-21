@@ -35,6 +35,7 @@ struct Meter {
     // `x`: the EV100 the scene is taken as metered at (`post::Post::fixed_ev`, for comparisons); 0 metered; `y` in the
     // in-car view the depth (reversed) nearer than which a pixel is the car's (`post::CAR_REACH`); `z` the overcast
     // day's exposure offset, stops (`post::cloud_stops`), which holds where the sunny one (`to_sun.w`) is less.
+    // `w` is the daylight share.
     fixed: vec4<f32>,
     // What tells the share of the view the sun lights (`post::Sunlit`): the view's inverse, the clouds' shadow map's
     // parameters (`volume_shadow`; zero without the map), the way to the sun and, in `w`, the sunny day's exposure
@@ -84,8 +85,7 @@ const LEVELS: f32 = 6.0;
 // 2026-11-20: as a camera's matrix metering, the ground is exposed, not the sky; counted in full, a third of the frame
 // in broken cloud put Joux Verte's ground at 17 of 255 against the CSP shot's 68, and the exposure swung with the view's
 // pitch). The ground's points also count how much of them the clouds leave sunlit (`SUNLIT`, `cs_meter`).
-// In the in-car view the outside's points (beyond `Meter::cabin_depth`) count `IN_CAR_WEIGHT.x` and the cabin's `.y`
-// (a fifth: the outside exposed nearly as seen from outside the car, the cabin's dark still holding it back a little),
+// In the in-car view an outside point (beyond `Meter::cabin_depth`) weighs 5 cabin points at night and 11 by day,
 // and the frame takes the one exposure (user's call, 2026-11-25: with the cabin's bounce baked per vertex,
 // `car::cabin_bounce`, the cabin reads at the outside's exposure; from 2026-10-31 the cabin was metered apart and lifted
 // up to 2.5 stops over the outside's, which flattened its contrast with the outside).
@@ -100,6 +100,7 @@ const PERCENTILES: vec2<f32> = vec2<f32>(0.1, 0.9);
 const WEIGHT: u32 = 2u;
 // The sky's points' weight against the ground's, in quarters.
 const SKY_WEIGHT: u32 = 1u;
+// Exterior samples count more by day so the dashboard has less influence on the road.
 const IN_CAR_WEIGHT: vec2<u32> = vec2<u32>(5u, 1u);
 // The exposure, as Unreal's and BeamNG's auto exposure: the metered light, back in luminance (over the pre-exposure),
 // as EV100 (ISO 100, the calibration constant `CALIBRATION`), held within `EV100_RANGE`, is exposed to `KEY`, middle
@@ -514,7 +515,8 @@ fn cs_histogram(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_inv
         let in_car = meter.cabin_depth > 0.0;
         let cabin = in_car && depth > meter.cabin_depth;
         let sky = depth <= 0.0;
-        let weight = select(WEIGHT, select(IN_CAR_WEIGHT.x, IN_CAR_WEIGHT.y, cabin), in_car) * select(4u, SKY_WEIGHT, sky);
+        let exterior = IN_CAR_WEIGHT.x + u32(round(6.0 * meter.fixed.w));
+        let weight = select(WEIGHT, select(exterior, IN_CAR_WEIGHT.y, cabin), in_car) * select(4u, SKY_WEIGHT, sky);
         atomicAdd(&histogram[bin], weight);
         if (!sky && !cabin && meter.to_sun.y > 0.05) {
             let clip = meter.inverse * vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, depth, 1.0);

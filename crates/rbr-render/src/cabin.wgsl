@@ -305,7 +305,9 @@ fn cabin_irradiance(v: VertexOut, n: vec3<f32>, ndl: f32, shadowed: f32, under_c
     let weights = vec3<f32>(0.2126, 0.7152, 0.0722);
     let share = dot(indirect, weights) / max(dot(frame.day_sky.rgb, weights), 1e-5);
     let gain = 1.0 + 2.6 / (1.0 + 6.0 * share);
-    var e = indirect * gain + sun_through * ndl;
+    // Retain a little fill in the footwells, taper it off at the windows.
+    let fill = 0.58 + 3.02 / (1.0 + 26.0 * share);
+    var e = indirect * mix(gain, fill, indirect_daylight()) + sun_through * ndl;
     let level = select(frame.dusk.w, 1.0, frame.night.x != 0.0);
     if (level > 0.0) {
         // Only the road ahead gets the cabin's headlight boost. The small red

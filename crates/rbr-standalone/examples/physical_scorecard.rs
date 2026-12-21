@@ -90,7 +90,9 @@ impl Rig {
         println!("tread_rise_6deg_20s {}", run(20., 6., 20, 0.) - start.tread);
         // Tread::report gives Celsius. Only this absolute temperature needs kelvin.
         println!("tread_limit_600s {}", run(21.7, 7., 600, 0.) + 273.15);
-        println!("wet_cooling_80 {}", run(80. / 3.6, 0., 600, 0.) - run(80. / 3.6, 0., 600, 1.));
+        // 1800 s, not 600: Ejsmont's 6-7 K is an equilibrium difference; at 600 s from the preheated start the
+        // wet tyre is still cooling faster than the dry, reading 8.3 K here (0.1.21 review).
+        println!("wet_cooling_80 {}", run(80. / 3.6, 0., 1800, 0.) - run(80. / 3.6, 0., 1800, 1.));
     }
 }
 

@@ -364,7 +364,11 @@ impl Renderer {
             if crate::skylight::snowy(&self.atmosphere) {
                 conditions.exposure *= crate::post::SNOW_EXPOSURE.powf(daylight);
             }
+            // Ease the overcast saturation boost as daylight takes over.
+            let cloud = ((self.atmosphere.cloud_cover() - 0.42) / 0.48).clamp(0.0, 1.0);
+            conditions.saturation /= 1.0 + 0.19 * cloud * daylight;
             sunlit = crate::post::Sunlit {
+                daylight,
                 stops: self.atmosphere.sun_stops.unwrap_or(crate::post::SUN_EXPOSURE) * share,
                 inverse: view_projection.inverse(),
                 clouds: self.cloud_volume.shadow_params(),
