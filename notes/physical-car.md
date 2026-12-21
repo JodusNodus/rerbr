@@ -223,7 +223,7 @@ the same file (nothing is special-cased). The field's times are the pace model's
   result (the retire is the result checked; the finish path is the generic one), the launcher driving the whole rally in
   a window.
 - **Setup**: the stage's setup is the Physical page's, per the stage's surface: `SetupPage::choose` on the Physical page takes
-  the season's Default (no `--setup`: `Car::default_setup_for(surface)`), Current (what Start drives with) or a saved
+  the season's Default (no `--setup`, including Physical's gravel defaults), Current (what Start drives with) or a saved
   setup (`<surface>_<name>.json`, an NGP file through the import) and `current_file` hands it to `--setup` as JSON.
 - **Saves**: a season keeps the physics line it started on. `rbr_season::event::Event::physics` (a `PhysicsId` line) is
   saved as an `L|physical@0.1.0` line; NGP's season writes none (its save is as before) and a save without one reads as
@@ -241,7 +241,7 @@ the same file (nothing is special-cased). The field's times are the pace model's
 `--physics physical --live` takes `--saves`/`--profile`, `--replay-out` and `--replay` (not the headless autopilot's
 saves, `--frames-out`, championships). The launcher's `keeps_records()` is gone: a physical
 drive writes `--save-replay`, `--saves`, `--best-ghost`/`--save-ghost` and logs its time as any physics, under
-`PhysicsId::current("physical")` (0.1.18 since the [pack wheel and engine input changes](physical-car-validation.md#ngp-pack-defaults-0118), 0.1.17 since the stage-coordinate precision fix, 0.1.16 since gravel displacement and the implicit viscous differential, 0.1.15 since the Golf gravel and tarmac setups, 0.1.14 since the ground seam correction, 0.1.13 since low-speed rolling heat follows the applied torque, 0.1.12 the hub, brake work and gravel changes, 0.1.11 the wheel spin reaction and brake wall frame fixes, 0.1.10 the coupled driveline and chassis integration changes below, 0.1.9 the wheel, driveline and collision fixes; 0.1.8 the road roughness removed (the car moves as at 0.1.6), 2026-12-19; 0.1.7 the road's roughness under the stage mesh; 0.1.6 the Golf's rally top mount, 2026-12-18; 0.1.5 the boot without NGP, the start at the stage's StartLocation, 2026-12-18; 0.1.4 the kinetic grip on hard surfaces; 0.1.3 the ground query's true tree bounds and edge rays and the wheel-load damage rules, 2026-12-18; 0.1.2 damage phases 2-3 and the prop manifold; its line `physical@0.1.0` holds records, times and ghosts, a replay runs only on
+`PhysicsId::current("physical")` (0.1.19 since the [Physical gravel defaults](physical-car-validation.md#physical-gravel-defaults-0119), 0.1.18 since the [pack wheel and engine input changes](physical-car-validation.md#ngp-pack-defaults-0118), 0.1.17 since the stage-coordinate precision fix, 0.1.16 since gravel displacement and the implicit viscous differential, 0.1.15 since the Golf gravel and tarmac setups, 0.1.14 since the ground seam correction, 0.1.13 since low-speed rolling heat follows the applied torque, 0.1.12 the hub, brake work and gravel changes, 0.1.11 the wheel spin reaction and brake wall frame fixes, 0.1.10 the coupled driveline and chassis integration changes below, 0.1.9 the wheel, driveline and collision fixes; 0.1.8 the road roughness removed (the car moves as at 0.1.6), 2026-12-19; 0.1.7 the road's roughness under the stage mesh; 0.1.6 the Golf's rally top mount, 2026-12-18; 0.1.5 the boot without NGP, the start at the stage's StartLocation, 2026-12-18; 0.1.4 the kinetic grip on hard surfaces; 0.1.3 the ground query's true tree bounds and edge rays and the wheel-load damage rules, 2026-12-18; 0.1.2 damage phases 2-3 and the prop manifold; its line `physical@0.1.0` holds records, times and ghosts, a replay runs only on
 its exact version). The frame digest of a physical drive is `Physical::digest` (NGP's parked car never changes). A replay
 rebuilds the car from the header's `--car-pack` or `--car-spec` and from its own `.rrp.setup` copy of the drive's setup file
 (any kind of file: `keep_setup` copies bytes; the loader `race::setup_root` reads it), runs the drive's frames and compares
@@ -579,6 +579,11 @@ finish too (Fiesta/504: 47037 steps). The near-zero corner minima (a car nearly 
 make the relative band dominate the worst list; an absolute floor for that metric is a bar decision.
 
 ## Setups (`phys-setups`, spec format `phys-spec-setup-files`)
+
+For imported packs the Physical page, drive and comparison rig use `rbr_ngp_car::physical_setup::pack_default`
+where calibrated, currently [rear power lock on nine gravel setups](physical-car-validation.md#physical-gravel-defaults-0119).
+Only the Physical copy changes. Existing JSON and LSP setups keep their values, including fields inherited from the
+original car. An explicit setup or a spec car bypasses the substitution.
 
 The physical car's own setup format (2026-12-18): a saved setup is a JSON `rbr_car_spec::car::Setup`
 (`{"variant": ..., "patch": {core path: value}}`), the full patch over the car's core and its surface's variant: the
