@@ -837,3 +837,18 @@ Peak absolute sideslip fell from 3.54/9.89/3.11° to 3.05/9.80/3.01°. Mean abso
   pending car-specific evidence. [Gadola et al., Fig. 4](https://www.research.unipd.it/retrieve/e14fb26e-e971-3de1-e053-1705fe0ac030/Gadola2021revisiting.pdf)
   explain how load transfer can reverse the yaw moment under power. Local results and probes in
   `~/rerbr-dev/lock-review-0.1.18/`.
+
+### Physical gravel defaults (0.1.19)
+
+- On the nine AWD packs above, the highest tested rear power lock within 2° above the larger reference
+  maximum sideslip gives 45% on both Audis, 40% on the Clio Rally3 and Celica ST185, 35% on the Fiesta
+  Rally3 Evo, Evo X R4 and both Imprezas, 30% on the Xsara. This is a setup choice for the 80 km/h ramp.
+- Flat gravel at 720 Hz, median of those nine in previous Physical / new Physical / NGP / Experimental order.
+  Spins 9 / 0 / 0 / 0, maximum sideslip 95.5° / 10.8° / 9.5° / 11.4°, peak g 0.855 / 0.855 / 0.875 / 0.909.
+  Peak g and 0–100 km/h times unchanged on each car. The three control cars retain their results.
+- Full throttle from steady circles at the steering for 60% and 80% of each model's peak g changes
+  Physical speed at 2 s by −0.020 to +0.070 m/s. On the tighter circle, median maximum sideslip over
+  4 s is 10.4° / 7.9° / 6.6° / 6.2°. No spins in either test.
+- RSF 345, first 100 s at 720 Hz with the pilot capped at 24 m/s, all 36 runs stay below 9° sideslip
+  above 3 m/s. Distance integrated from speed changes by at most 0.44 m over about 1.5 km in Physical.
+  Local results and probes in `~/rerbr-dev/gravel-defaults-0.1.19/`.

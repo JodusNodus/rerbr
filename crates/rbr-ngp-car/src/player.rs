@@ -15,7 +15,6 @@
 //! core's total torque and front share), a twist beam's roll bar (the beam's stiffness), the static camber and toe
 //! (the axle's own figures, which the car's build lays over the pose).
 
-use crate::lsp_patch::Lsp;
 use crate::scan::atof;
 use crate::{decode, encode, export, import, PackFile};
 use rbr_car_spec::car::{Car, Patch, Setup};
@@ -131,21 +130,44 @@ pub fn core_value<'a>(root: &'a Value, path: &str) -> Option<&'a Value> {
 
 /// `text` (a car's default setup file) with the values of the setup file's root group set where they differ.
 fn edit(text: &str, root: &[Node]) -> Result<String, String> {
-    let mut lsp = Lsp::new(text.to_owned());
+    // Centre speed maps put velocity and factor on the same line. Replace the numeric tokens
+    // independently, from the end of the file so that the scan's byte spans stay valid.
+    let entries = crate::scan::entries(text)?;
+    let mut edits = std::collections::BTreeMap::new();
     for group in root.windows(2) {
         let [Node::Atom(name), Node::List(items)] = group else { continue };
         let words: Vec<&Node> = items.iter().filter(|n| !matches!(n, Node::Quoted(_))).collect();
         for pair in words.chunks(2) {
             let [Node::Atom(key), Node::Atom(value)] = pair else { continue };
-            let old = lsp
-                .get(&[name], key)
-                .map_err(|e| format!("the setup's {name} {key}: the car's default has none ({e})"))?;
-            if old != *value && atof(&old).to_bits() != atof(value).to_bits() {
-                lsp.set(&[name], key, value)?;
-            }
+            let entry = entries
+                .iter()
+                .find(|e| e.key == *key && e.under(&[name]))
+                .ok_or_else(|| format!("the setup's {name} {key}: the car's default has none"))?;
+            let &[span] = entry.values.as_slice() else {
+                return Err(format!("the setup's {name} {key}: expected one number"));
+            };
+            edits.insert(span, value);
         }
     }
-    Ok(lsp.text)
+    let mut edited = text.to_owned();
+    for ((start, end), value) in edits.into_iter().rev() {
+        let old = &text[start..end];
+        if old != value && atof(old).to_bits() != atof(value).to_bits() {
+            edited.replace_range(start..end, value);
+        }
+    }
+    Ok(edited)
+}
+
+#[test]
+fn shared_line_setup_keys_keep_their_own_values_and_comments() {
+    let text = r#"(("CarSetup" Drive ("Drive" Velocity 12.0   Factor 0.1 ; map
+    )))"#;
+    let change = r#"(("CarSetup" Drive ("Drive" Factor 0.75 Velocity 6)))"#;
+    let file = rbr_formats::lsp::parse(change).unwrap();
+    let [Node::List(outer)] = file.as_slice() else { panic!("no file") };
+    let [Node::List(root)] = outer.as_slice() else { panic!("no setup") };
+    assert_eq!(edit(text, root).unwrap(), text.replace("12.0   Factor 0.1", "6   Factor 0.75"));
 }
 
 /// The names `Car::resolve`'s patch paths give the elements of an array under `parent`.

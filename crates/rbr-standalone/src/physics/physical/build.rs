@@ -19,7 +19,13 @@ pub struct RaceCar {
 
 pub fn race_car(race: &crate::boot::Race, spec_path: Option<&std::path::Path>) -> Result<RaceCar, String> {
     if let Some(source) = &race.car_source {
-        return Ok(RaceCar { spec: source.car.clone() });
+        let mut spec = source.car.clone();
+        if source.pack.is_some() && race.spec_setup.is_none() && race.setup.is_none() {
+            if let Some(setup) = rbr_ngp_car::physical_setup::pack_default(&spec, race.surface) {
+                spec.setups.insert(format!("default-{}", race.surface), setup);
+            }
+        }
+        return Ok(RaceCar { spec });
     }
     if let Some(path) = spec_path {
         let spec = rbr_ngp_car::read_car(path).map_err(|e| format!("--car-spec {e}"))?;
@@ -188,6 +194,43 @@ mod tests {
     use rbr_gameplay::setup::{CarSetup, Setup, Slot};
 
     const CAR: &str = "Ford_Fiesta_Rally2_ngp7";
+
+    #[test]
+    fn only_a_pack_with_no_player_setup_gets_the_physical_gravel_default() {
+        use crate::boot::{CarSource, Race};
+        use rbr_gameplay::weather::Weather;
+
+        let Some(root) = std::env::var_os("RBR_RSF") else { return };
+        let name = "Ford_Fiesta_Rally3_Evo_ngp7";
+        let path = std::path::Path::new(&root).join("rsfdata/cars").join(format!("{name}.zip"));
+        if !path.exists() {
+            return;
+        }
+        let pack = rbr_formats::car_pack::Pack::open(&path).unwrap();
+        let car = crate::car_spec::from_pack(&pack).unwrap();
+        let stock = car.setup_over_default("gravel", Default::default());
+        let weather =
+            Weather { map: 54, row: None, letter: 0, cloud: 0, cloud_letter: 0, preset: 0, wetness: 0, wear: 0 };
+        let mut race = Race::quick_race(54, 0, 4, weather, "ngp".into());
+        race.surface = "gravel";
+        race.car_source = Some(CarSource { pack: Some(pack), name: name.into(), tyre_brand: "pirelli", car });
+        let chosen = |race: &Race| race_car(race, None).unwrap().spec.setup_over_default("gravel", Default::default());
+        let mut expected = stock.clone();
+        expected.patch.insert("driveline.diffs.rear.lock_power".into(), 0.35.into());
+        assert_ne!(expected, stock);
+        assert_eq!(chosen(&race), expected);
+        race.surface = "snow";
+        assert_eq!(chosen(&race), stock);
+        race.surface = "gravel";
+        race.spec_setup = Some(stock.clone());
+        assert_eq!(chosen(&race), stock);
+        race.spec_setup = None;
+        race.setup = Some(Vec::new());
+        assert_eq!(chosen(&race), stock);
+        race.setup = None;
+        race.car_source.as_mut().unwrap().pack = None;
+        assert_eq!(chosen(&race), stock);
+    }
 
     /// The Fiesta Rally2's spec and its tarmac default setup and ranges, from RSF's pack; `None` (skipped) without it.
     fn fiesta() -> Option<(rbr_car_spec::car::Car, CarSetup)> {

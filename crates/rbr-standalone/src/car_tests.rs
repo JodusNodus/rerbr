@@ -913,6 +913,10 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
             let files = rbr_ngp_car::read_dir(&dir)?;
             let mut car = rbr_ngp_car::import(&name, &files)?.car;
             crate::race::identify_pack(args, &dir, &name, &mut car);
+            // Only Physical builds from this spec. Both references read the original pack files.
+            if let Some(setup) = rbr_ngp_car::physical_setup::pack_default(&car, "gravel") {
+                car.setups.insert("default-gravel".into(), setup);
+            }
             Ok((files, car))
         });
         let Some((files, spec)) = imported else { continue };
