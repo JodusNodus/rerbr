@@ -22,6 +22,9 @@ SHOTS = [
     ('brake', 'Braking strips', '333.3333,6.0000,-387.3333,1,-0.1,0'),
     ('service', 'Service area', '572,1.6,-405,-0.53,0.045,1'),
     ('watch', 'Jump lookout', '398,1.7,-315,-0.68,-0.02,-1'),
+    ('timber', 'North timber stacks', '412,1.8,-73,0.73,-0.13,1'),
+    ('pasture', 'Pasture gate', '159,1.65,-86.5,-0.58,-0.1,-1'),
+    ('power', 'Service entrance', '561,1.75,-403,-0.65,0.093,1'),
     ('start', 'Starting straight', '583.33,1.35,-402,-1,0.02,0.23'),
 ]
 

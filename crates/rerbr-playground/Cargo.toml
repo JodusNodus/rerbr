@@ -10,6 +10,7 @@ rbr-btb = { path = "../rbr-btb" }
 rbr-btb-writer = { path = "../rbr-btb-writer" }
 rbr-formats = { path = "../rbr-formats" }
 geo = { version = "0.32", default-features = false, features = ["earcutr"] }
+gltf = { version = "1.4", default-features = false, features = ["utils"] }
 svgtypes = "0.15"
 roxmltree = "0.21"
 spade = "2.15"

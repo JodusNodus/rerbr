@@ -193,7 +193,12 @@ fn outcrops(stone: &mut Mesh, ground: &Mesh, verge: &MultiPolygon) {
     }
 }
 
-pub fn plant(plan: &super::plan::Plan, ground: &Mesh, mut forest: Option<&mut super::trees::Forest>) -> [Mesh; 5] {
+pub fn plant(
+    plan: &super::plan::Plan,
+    ground: &Mesh,
+    mut forest: Option<&mut super::trees::Forest>,
+    props: bool,
+) -> [Mesh; 5] {
     let [mut stone, mut scrub, mut leaf, mut bark, mut pine] = std::array::from_fn(|_| Mesh::default());
     // The grass polygon stops at the plan boundary, but the terrain
     // continues into the hills. Measure setbacks from the roads themselves.
@@ -204,7 +209,7 @@ pub fn plant(plan: &super::plan::Plan, ground: &Mesh, mut forest: Option<&mut su
     let mut occupied = std::collections::HashSet::new();
     outcrops(&mut stone, ground, &plan.grass.buffer(-5.));
     for [x, h, z] in ground.positions.chunks_exact(3).flat_map(sites) {
-        if super::service::clearing(x, -z) {
+        if super::service::clearing(x, -z) || (props && super::props::clearing(x, -z)) {
             continue;
         }
         let rand = |salt| hash((x * 100.) as i64, (z * 100.) as i64, salt) as f32;
@@ -321,7 +326,7 @@ fn dressing_stays_on_grass_clear_of_roads() {
             ground.face([[x, 0., z], [x + 2., 0., z], [x, 0., z - 2.]]);
         }
     }
-    let [stone, scrub, leaf, bark, pine] = plant(&plan, &ground, None);
+    let [stone, scrub, leaf, bark, pine] = plant(&plan, &ground, None, false);
     for (west, south) in [(true, false), (false, false), (true, true), (false, true)] {
         assert!(bark.positions.iter().any(|&[x, _, z]| (x < 610.) == west && (z < -450.) == south));
     }

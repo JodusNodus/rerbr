@@ -3060,6 +3060,7 @@ name = "rerbr-playground"
 version = "0.1.0"
 dependencies = [
  "geo",
+ "gltf",
  "rbr-btb",
  "rbr-btb-writer",
  "rbr-formats",

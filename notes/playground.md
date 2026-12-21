@@ -61,14 +61,30 @@ pad tests as controls. The new comparison is how the car settles after each surf
 After each Playground change, commit the track changes, prepare the mixed course below, then run
 `scripts/playground-sheet.py "Short description of what changed"` with the development environment
 loaded. Use the same output directory each time. The script uses the release viewer and ImageMagick
-to capture twelve fixed views, saves the full screenshots and a dated sheet, and updates the history.
+to capture fifteen fixed views, saves the full screenshots and a dated sheet, and updates the history.
 The revision identifies the last commit touching the generator or the SVG.
 
 The review folder is `~/rerbr-tracks/playground-progress`. Serve that folder over HTTP or link it
 as `progress/` under the LAN gallery root. Bookmark `progress/` for the page or `progress/latest.jpg`
 for the single image. The visible page checks for updates once a minute. Keep the generated files local.
 
+## Roadside props
+
+From 0.24 the [Ardennes pack](stage-props.md) supplies 26 placements at the north timber stacks,
+the pasture beside the loose pad, the service entrance and the jump lookout. The generator reads
+the nine original models from `~/rerbr-tracks/assets/rerbr` when all are installed. Set
+`RERBR_PLAYGROUND_PROPS` to the generated pack's `rerbr` directory to require that set instead.
+Without it the stage keeps its original vegetation at those sites. Once built, the BTB folder
+contains the scenery and needs no model library. The props are visual only and sit at least
+2.5 m from the road edges. Each site is one mesh and all four share a texture.
+
 ## Scenery performance
+
+In 0.24 two perpendicular tree cards remain at full range. The other two draw within the viewer's
+200 m cell band. The nine meadow and verge textures share one atlas. On the same 90-frame test
+below, 0.23 to 0.24 draw-only times were 4.22 to 3.89 ms at the start, 4.38 to 4.20 ms at the
+washboard and 4.26 to 4.16 ms at the Hook. Draw counts fell from 139 to 129, 103 to 96 and
+114 to 107 respectively. The mixed course collision file matches 0.23 byte for byte.
 
 In 0.23 the generator groups grass clumps, small stones and tree cards by the viewer’s 128 m
 BTB cells. Keep all faces of each plant or stone together. The viewer measures from the camera

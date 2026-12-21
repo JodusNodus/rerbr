@@ -4,6 +4,7 @@ mod gravel;
 mod landscape;
 mod lanes;
 mod plan;
+mod props;
 mod quarry;
 mod scenery;
 mod service;
@@ -132,13 +133,18 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
     let (mut grass, gravel) = plan.quarry.meshes(&plan.grass, &plan.gravel, &plan.tarmac)?;
     let ground = verges::Ground::new(&grass);
     let kit = service::draw(&ground);
+    let library = props::library();
+    if let Some(dir) = &library {
+        println!("Using roadside props from {}", dir.display());
+        props::write(dir, &ground, &mut bank, &mut objects, &mut sections, &mut names)?;
+    }
     let mut white = lanes::paint();
     let mut posts = lanes::posts(&ground, &mut white);
     let [steel, red, ink] = signs::draw(&plan, &ground, &mut white, &mut posts);
     verges::write(&ground, &plan.grass, &mut bank, &mut objects, &mut sections, &mut names)?;
     landscape::basin(&mut grass);
     banks::smooth(&mut grass);
-    let [stone, scrub, leaf, bark, pine] = banks::plant(&plan, &grass, forest.as_mut());
+    let [stone, scrub, leaf, bark, pine] = banks::plant(&plan, &grass, forest.as_mut(), library.is_some());
     let [flint, shale] = wear::stones(&gravel);
     let [concrete, rubber, chalk, iron, yellow] = quarry::draw(&grass);
     let layers = [
@@ -225,7 +231,7 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
         name: "Playground (rerbr)",
         physics: "gravel",
         author: "ReRBR",
-        version: "0.23",
+        version: "0.24",
         length_km: finish / 1000.,
         comment: if circuit { "Free roam on gravel and tarmac" } else { "Suspension test lane" },
         splashscreen: None,
