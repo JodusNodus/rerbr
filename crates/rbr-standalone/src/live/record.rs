@@ -240,7 +240,7 @@ impl<'a> Live<'a> {
             Some(car) => car.dash_state(),
             None => rbr_physics::step::read::dash_state(&self.playback.runner),
         };
-        dash(
+        let mut dash = dash(
             &state,
             &self.stage.track,
             &self.track,
@@ -249,8 +249,11 @@ impl<'a> Live<'a> {
             pace,
             self.game.assist_settings().false_start_warning(jumped),
             self.time_of_day,
-        )
-        .to_bytes()
+        );
+        if self.game.free_roam() {
+            dash.wrong_way = false;
+        }
+        dash.to_bytes()
     }
 
     /// Where a step's panic stopped the run: the step, the reason, the call chain and the bindings run in the step.

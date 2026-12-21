@@ -262,6 +262,8 @@ pub struct TrackInfo {
     /// closed line (the last point repeats the first) and its `.trk` marks the line closed
     /// (`rbr_formats::trk::CLOSED_LINE_WORDS`, `notes/session.md`).
     pub circuit: bool,
+    /// ReRBR closed courses with no timing or calls unless explicitly run with --laps.
+    pub free_roam: bool,
     /// `latitude` and `longitude` (ReRBR's own keys, degrees north and east): where the stage lies, when its source says
     /// (an Assetto Corsa track's geotags).
     pub place: Option<[f64; 2]>,
@@ -331,6 +333,7 @@ impl TrackInfo {
     pub(crate) fn parse(sections: &[ini::Section]) -> Option<TrackInfo> {
         let info = find_section(sections, "INFO")?;
         let get = |key: &str| find_entry(info, key).map(str::to_owned);
+        let circuit = get("circuit").is_some_and(|v| v.trim() == "1");
         Some(TrackInfo {
             name: get("name").unwrap_or_default(),
             physics_raw: get("physics").unwrap_or_default(),
@@ -341,7 +344,8 @@ impl TrackInfo {
             comment: get("comment"),
             length_km: get("length").and_then(|l| l.parse().ok()),
             country: get("countrycode"),
-            circuit: get("circuit").is_some_and(|v| v.trim() == "1"),
+            circuit,
+            free_roam: circuit && get("free_roam").is_some_and(|v| v.trim() == "1"),
             place: match [get("latitude"), get("longitude")].map(|v| v.and_then(|v| v.trim().parse::<f64>().ok())) {
                 [Some(lat), Some(lon)] => Some([lat, lon]),
                 _ => None,

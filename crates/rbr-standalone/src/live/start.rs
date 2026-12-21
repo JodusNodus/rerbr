@@ -152,6 +152,11 @@ impl<'a> Live<'a> {
             dt,
             settings,
         );
+        let free_roam = stage.btb && race.laps.is_none() && rbr_btb::stage::free_roam(name);
+        let camera_go = camera_go && !free_roam;
+        if free_roam {
+            game = game.with_free_roam();
+        }
         if camera_go {
             game = game.with_camera_go();
         }
