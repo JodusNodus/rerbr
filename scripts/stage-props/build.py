@@ -10,6 +10,7 @@ import belgium
 import farm
 import people
 import plants
+import strips
 from mesh import Model
 
 
@@ -301,12 +302,22 @@ def build(root):
     vegetation = [
         (slug, name, "vegetation", (w, h)) for slug, name, w, h in plants.PLANTS
     ]
+    sources = root / "strips"
+    ribbons = (
+        [(slug, name, "vegetation", (w, h)) for slug, name, w, h in strips.STRIPS]
+        if sources.is_dir()
+        else []
+    )
+    strip_ids = {row[0] for row in ribbons}
     for slug, name, category, make in (
-        farm.MODELS + people.PEOPLE + belgium.MODELS + MODELS + vegetation
+        farm.MODELS + people.PEOPLE + belgium.MODELS + MODELS + vegetation + ribbons
     ):
         path = root / "rerbr" / slug / (slug + ".glb")
         path.parent.mkdir(parents=True, exist_ok=True)
-        if category == "people":
+        strip = sources / (slug + ".png")
+        if slug in strip_ids:
+            size, n = strips.export(path, strip, *make)
+        elif category == "people":
             size, n = people.export(path, *make)
         elif category == "vegetation":
             size, n = plants.export(path, slug, *make)
@@ -345,6 +356,10 @@ def build(root):
                 licence="MIT",
                 credit="Microsoft Rocketbox · Copyright (c) 2020 Microsoft · posed by ReRBR",
                 url="https://github.com/microsoft/Microsoft-Rocketbox",
+            )
+        if slug in strip_ids:
+            record.update(
+                credit="ReRBR composites with Poly Haven CC0 vegetation by Rico Cilliers and Rob Tuytel"
             )
         write(path.with_name("SOURCE.json"), record)
         models.append(record)

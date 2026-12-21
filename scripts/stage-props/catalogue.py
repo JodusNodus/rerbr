@@ -36,6 +36,14 @@ def catalogue(root):
     )
     if (root / "pasture.jpg").exists():
         example += '<a href="pasture.jpg">Pasture preview ↗</a>'
+    strips = [
+        r
+        for r in plants
+        if r["id"].startswith(("rerbr/sward_", "rerbr/scrub_", "rerbr/stand_"))
+    ]
+    if strips:
+        contact_sheet(root, strips, counts, "Verge and woodland strips", "strips.jpg")
+        example += '<a href="strips.jpg">Verge and woodland strips ↗</a>'
     html = (
         (script / "gallery.html")
         .read_text()

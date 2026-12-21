@@ -2,7 +2,7 @@
 
 The original ReRBR props and procedural textures use the program's GPL-3.0-or-later licence.
 The four people use the MIT-licensed Microsoft Rocketbox assets described below.
-The downloadable zip includes the scripts and licence. No game files or downloaded models are inputs.
+The downloadable zip includes the scripts and licence. The optional woodland and verge strips use CC0 bakes.
 
 From the repository root, use Python 3 with NumPy, Pillow and the DejaVu Sans Bold font.
 The optional thumbnails use Blender 5 with Cycles. Use a fresh output directory.
@@ -35,6 +35,20 @@ Keep the shelter, closed gate and table outside driveable space. The spectator r
 and temporary barricade are decorative. A power pole's box includes its crossarm.
 The editor preview in the local track-maker build showed a rotated shelter. Its preview applies
 the glTF frame conversion both on vertex upload and in the model matrix. Check placement in a bake.
+
+## Verge and woodland strips
+
+For the twelve extra strips, copy the archive's `strips/` directory into `$out/` before
+running `build.py`. To regenerate the PNGs locally, run
+`python3 -B scripts/stage-props/strips.py "$out"` first. It combines our procedural plants
+with the local grass and nettle cards in `~/rerbr-tracks/assets/catalogue/tufts/cards-v1`
+and tree and bush bakes in `~/rerbr-tracks/spa-chevron/cache/trees`.
+A build without the directory omits these models.
+
+Each GLB uses eight triangles and one masked texture. Align local X with the bank, with
+the front facing local +Z, then stagger and turn adjacent strips to break up the outline.
+Use `rerbr/sward_bloom` on a shoulder, `rerbr/scrub_fern` below trees and
+`rerbr/stand_mixed` behind individual trees on distant slopes. See `strips.jpg` for all twelve.
 
 ## Grasses and wild plants
 
