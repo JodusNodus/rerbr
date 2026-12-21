@@ -152,6 +152,9 @@ the same `dials` toggle. A recording without a live process has no rpm: its tach
 
 ## Launcher
 
+Drizzle selects heavy cloud, light rain, damp ground and no fog. Flurries keeps light fog. A saved mix with
+explicit fog keeps it (`drive_page::looks`, 2026-12-21).
+
 Pages and policy in `crates/rbr-launcher/src/` (`main.rs` doc: command line, weather rules, volumes, co-driver
 sources). Start runs the viewer with `rbr-standalone --live --boot` as child processes (`command.rs`).
 
