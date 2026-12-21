@@ -90,7 +90,10 @@ The braking boards and the sight line across the big landing stay clear of trees
 are visual only.
 On the gravel loop the green layer weight blends the same grit tile across both sides of the
 grass seam. The grass material splits after smoothing so `--enhance grass` (on for the progress
-sheet) leaves exposed ground around loose stones and on steeper slopes.
+sheet) leaves exposed ground around loose stones and on steeper slopes. All three courses set
+`whole_track=1` in `[ReRbrGrass]`. The generator marks `yard\grass` for GPU grass and leaves
+`yard\grass_short` bare, independent of which route is active. Use a viewer with this setting
+(`scripts/playground-sheet.py --viewer target/debug/viewer` for a local test build).
 
 The forward lap uses three red chevrons at each of six bends. Paired orange caution boards mark
 the approaches to the suspension obstacles. Both are visual only, generated from the Spa track

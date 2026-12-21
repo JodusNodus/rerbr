@@ -194,7 +194,7 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
     ini::write(
         folder,
         "settings.ini",
-        "[SETTINGS]\nsunDirection=-0.843359,-0.503774,0.186968\n\n[ReRbrGrass]\nluminance=0.075,0.35\n",
+        "[SETTINGS]\nsunDirection=-0.843359,-0.503774,0.186968\n\n[ReRbrGrass]\nwhole_track=1\nluminance=0.075,0.35\n",
     )?;
     ini::write(folder, "driveline.ini", ini::driveline_ini(&lap.points, &lap.at, [0.; 2], circuit))?;
     ini::write(
