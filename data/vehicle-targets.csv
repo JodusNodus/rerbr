@@ -8,6 +8,7 @@ impreza-lock,impreza-gravel,Time with a locked wheel,Any grounded wheel below 10
 lancer-decel,lancer-gravel,Mean deceleration,Same normalized inputs as Impreza,,,g,Control sensitivity,diagnostic,trail:decel
 lancer-slip,lancer-gravel,Peak rear slip,Same normalized inputs as Impreza through 4.05 s,,,deg,Control sensitivity,diagnostic,trail:peak
 lancer-lock,lancer-gravel,Time with a locked wheel,Same schedule and lock definition as Impreza,,,s,Contact velocities,diagnostic,trail:lock
+wrc-gravel-slip-p90,impreza-gravel,Peak rear slip (context),WRC Finland 2021 gravel: 2 s windows at 0.3-0.5 g path deceleration and 0.3-0.6 g lateral give sideslip p50 12 deg and p90 33 deg; a window statistic beside the replay's peak not a matched protocol,,,deg,WRC 2021 telemetry (rdj-finland-2021) via harness/brake_turn.py real,inference,trail:peak
 lancer-g,lancer-gravel,Peak lateral acceleration,80 km/h steering ramp,,,g,Pad,diagnostic,circle:peak_g
 lancer-step,lancer-gravel,Yaw response time,Time to 90% on the step at each car's 0.4 g steer,,,s,Pad,diagnostic,step-low:t90_yaw
 lancer-braking-yaw,lancer-gravel,Change of yaw rate,After 1 s braking in a turn with deceleration matched per pair,,,deg/s,Pad,paired,brake-turn:dr1

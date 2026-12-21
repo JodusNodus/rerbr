@@ -94,6 +94,19 @@ pub fn measure<T: Wheel>(mut t: T, mut tq: T, speed: f32, water: f32) {
         let (fx, fy) = curve[curve.len() - 1];
         out(&format!("comb_fy_over_fx_a{deg}_k0.3_4k8"), fy / fx);
     }
+    // Combined slip on loose ground (Janosi 1981 via El-Razaz 1988 Fig 6.40): the path-normal turning force retained at
+    // 6 deg when the braking force first reaches 57% of the free-rolling side force there, 4 kN (`gravel-combined-turn-fx57`).
+    {
+        let a = 6.0f32.to_radians();
+        let curve: Vec<(f32, f32)> = grid(0.0, 0.5, 0.005).map(|k| t.at_slip(4000.0, 6.0, -k)).collect();
+        let fy_free = curve[0].1;
+        let ret = curve.windows(2).find(|w| w[1].0 >= 0.57 * fy_free).map(|w| {
+            let fr = (0.57 * fy_free - w[0].0) / (w[1].0 - w[0].0);
+            let fy = w[0].1 + fr * (w[1].1 - w[0].1);
+            (fy * a.cos() - 0.57 * fy_free * a.sin()) / (fy_free * a.cos())
+        });
+        out("comb_turn_fx57_a6_4k", ret.unwrap_or(f32::NAN));
+    }
     // Camber: the camber stiffness at 4 kN, and over the cornering stiffness.
     let camber = t.camber_per_fz(4000.0);
     out("camber_per_fz_4k", camber);
