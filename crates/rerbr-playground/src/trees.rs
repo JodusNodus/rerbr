@@ -161,9 +161,15 @@ impl Forest {
     ) -> Result<(), String> {
         // Keep tall trees and undergrowth in separate distance bands.
         let mut low = self.spa.split_off(self.spa.len().min(MODELS.len()));
-        self.spa.extend(self.spruce);
-        // Drop unused broadleaf bakes so the new conifers fit in the two canopy atlases.
         self.spa.retain(|m| !m.mesh.positions.is_empty());
+        // Four 768px Spa rows plus gutters leave exactly one 704px spruce
+        // slot. Fill it before starting the second sheet with the other pines.
+        let slot = self.spa.len().min(4);
+        let mut spruce = self.spruce.into_iter();
+        if let Some(first) = spruce.next() {
+            self.spa.insert(slot, first);
+        }
+        self.spa.extend(spruce);
         for (models, kind) in [(&mut self.spa, Kind::Canopy), (&mut low, Kind::Shrub)] {
             scenery::write_cards(models, kind, bank, objects, sections, names)?;
         }
