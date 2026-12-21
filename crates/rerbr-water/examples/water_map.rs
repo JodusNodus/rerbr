@@ -64,6 +64,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let picks = wettest.into_iter().chain([tiles.len() / 4, tiles.len() / 2, 3 * tiles.len() / 4]);
     for (n, i) in picks.enumerate().filter(|(_, i)| *i < tiles.len()) {
         let o = tiles[i].origin;
+        // The crop's deepest cell, physics frame: where a viewer `--camera` finds its water.
+        let deepest = (0..TILE * TILE).max_by_key(|&k| tiles[i].cells[k].depth_um).unwrap_or(0);
+        let at = |c: i32, k: usize| (c * TILE as i32 + k as i32) as f32 * CELL + CELL / 2.0;
+        println!(
+            "  crop{n}: deepest {} um at {:.1},{:.1},{:.1}",
+            tiles[i].cells[deepest].depth_um,
+            at(o[0], deepest % TILE),
+            at(o[1], deepest / TILE),
+            tiles[i].heights[deepest]
+        );
         crop(
             &field,
             [o[0] * TILE as i32 - TILE as i32 / 2, o[1] * TILE as i32 - TILE as i32 / 2],

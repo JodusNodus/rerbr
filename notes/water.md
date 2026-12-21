@@ -12,21 +12,27 @@ yet. NGP's own physics (the default profile, the gate) never reads it.
   physics process and the viewer each build it and get the same cells. Seeded by where the road's tiles lie, not by
   the stage's number (a BTB stage's number is its sky's map), so a stage keeps its puddles from run to run.
 - Cells of 0.25 m in 64 x 64 tiles over the physics frame's ground plane (x, y; z up), only where a road lies (the
-  road families' surfaces, `rerbr_water::family`: tarmac hard, gravel and dirt loose). Each cell: wetness 0..1, water
+  road families' surfaces, `rerbr_water::family`: tarmac hard, gravel and dirt loose) within 15 m across and 8 m up or
+  down of the `.trk`'s drive line (`rerbr_water::driveline`). A converted stage's terrain is often road to the
+  collision (Cauterets' 5.8 km² of `Tarmac`): with the corridor 45 000 m², Haanja 267 000, Cueva Santa 253 000 (2.5 s).
+  Past 16M cells (1 km²) the stage gets no map. Each cell: wetness 0..1, water
   depth above the texture's tops (m), the road's own relief (ruts, potholes), road and loose flags, its height.
 - Dry weather builds no map, and a stage without road families (snow) an empty one: nothing changes there.
 - Build time (release): 0.4-0.7 s a typical stage, 1.9 s the largest (61_M, 235 000 m² of road); the standalone builds
   it at boot for the profiles that read it, the viewer beside the stage's load.
 - Retail (`tests/retail.rs`, every map, damp and wet): standing water (> 2 mm) under 30 % of any road. Wet, normal
-  wear: 41_M tarmac 0.44 %, film p50/p90/p99 0.07/0.40/1.07 mm on the 29 % of cells above the texture; 21_O gravel
-  3.7/5.6/7.6 % new/normal/worn; 54_O 11.6 % (its built-in dip holds a 30 cm pond). Damp: wetness p10/p50/p90
+  wear: 41_M tarmac 0.39 %, film p50/p90/p99 0.07/0.41/1.08 mm on the 33 % of cells above the texture; gravel new /
+  normal / worn: 21_O 6.4 / 10.6 / 13.6 %, 607_O (hilly) 2.6 / 4.5 / 6.4 %; 54_O 14.8 % (its built-in dip holds a
+  30 cm pond). Damp: wetness p10/p50/p90
   0.21/0.30/0.48 on 41_M, 0.19 % standing.
 
 Build (per cell, in order):
 
 1. Rasterise the road triangles (topmost under the cell's centre): height and surface.
 2. Relief below the collision surface (the mesh has no ruts or potholes): wheel-track ruts by the distance to the road's
-   edge, potholes, unevenness and lower edges, by kind and wear (worn more, new less).
+   edge, on a loose road hollows along them (up to 50 mm, dips of 1-3 m: strings of puddles in the tracks even on a
+   grade; without them a hilly gravel stage held 2 %), potholes (gravel 0.15 a 16 m² square), unevenness and lower
+   edges, by kind and wear (worn more, new less).
 3. Fill the hollows (priority flood) with the road's edges as outlets (a loose road's berm holds a little): the puddles,
    depth capped.
 4. Route the rain over the filled surface (multiple flow directions; flats by the flood's order): each cell's upstream
@@ -69,6 +75,11 @@ Build (per cell, in order):
   (drying 0.18 to damp 0.45, soaked toward the puddles 0.5-0.9). Off the map the film keeps its noise and no water
   stands. Replaced: the noise puddles (`puddle_shape`), the gravel's wheel-track water (`rut_shape`) and the vertex
   lowness (`puddles::Heights`).
+- Checked (2026-12-22, `/tmp` shots against main's): a free camera over 607_O's deepest cells shows their water in the
+  rut and along the edge, where the map holds it; the wet gravel shots show potholes and rut strings in place of the
+  noise's long rut sheets; tarmac (Luceram) as before, damp Luceram's film patchy by the map. From above a puddle is
+  near white under an overcast sky (`PUDDLE_REFLECT` 0.55, tuned for the chase's grazing view; unchanged). Same-binary
+  shots are pixel-identical. Frame cost not measured (`scripts/bench.py` takes the screen).
 - Spray and sound: the wheel's standing water is the map's depth at the patch (1 to 8 mm to a full splash, any road,
   damp too); wet tarmac's film splash by the film's depth (0.6 to 1 of it). Replaced: the CPU copy of the noise
   puddles.

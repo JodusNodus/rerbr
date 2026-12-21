@@ -54,6 +54,7 @@ const SALT_RUT: u32 = 1;
 const SALT_POTHOLE: u32 = 2;
 const SALT_RAGGED: u32 = 3;
 const SALT_UNEVEN: u32 = 4;
+const SALT_HOLLOW: u32 = 5;
 const SALT_BERM: u32 = 8;
 const SALT_DAMP: u32 = 9;
 
@@ -77,6 +78,12 @@ const TRACK_WANDER_SCALE: f32 = 15.0;
 /// Rut depths at wear factor 1, m: gravel 30 mm (unsealed roads' ruts 20-50 mm, ARRB unsealed roads manual); tarmac
 /// 4 mm (asphalt rutting under 5 mm on a road in good repair, FHWA LTPP distress manual's low severity under 6 mm).
 const RUT: [f32; 2] = [0.004, 0.030];
+/// Hollows along a loose road's wheel tracks at wear factor 1, m deep (ours): the wheels' bouncing digs short dips into
+/// the ruts, so a wet gravel road holds strings of puddles in its tracks even on a grade. The noise's top share (from
+/// `RUT_HOLLOW_FROM` to `.y`) over `RUT_HOLLOW_SCALE` m: dips of about 1-3 m along a track.
+const RUT_HOLLOW: [f32; 2] = [0.0, 0.05];
+const RUT_HOLLOW_FROM: [f32; 2] = [0.4, 0.8];
+const RUT_HOLLOW_SCALE: f32 = 2.5;
 /// How far in from the road's edge the distance is measured, m: the relief's terms reach no further in (beyond, the
 /// middle of a wide area).
 const EDGE_REACH: f32 = 4.0;
@@ -84,7 +91,7 @@ const EDGE_REACH: f32 = 4.0;
 const POTHOLE_GRID: f32 = 4.0;
 /// Candidates kept, tarmac by wear (new, normal, worn) and gravel per unit wear factor.
 const POTHOLE_TARMAC: [f32; 3] = [0.0, 0.015, 0.05];
-const POTHOLE_GRAVEL: f32 = 0.10;
+const POTHOLE_GRAVEL: f32 = 0.15;
 /// Radius ranges, m, and depth ranges, m (tarmac, gravel): FHWA LTPP's potholes 25-50 mm deep and more; gravel's
 /// deeper and wider.
 const POTHOLE_RADIUS: [[f32; 2]; 2] = [[0.2, 0.6], [0.25, 0.9]];
@@ -590,7 +597,9 @@ fn relief(road: &Road, raster: &Raster, noise: Noise, wear: Wear) -> (Vec<f32>, 
         let wander = TRACK_WANDER * (2.0 * noise.value(x, y, TRACK_WANDER_SCALE, SALT_RUT + 16) - 1.0);
         let profile = TRACKS.iter().map(|c| (-((e - c - wander) / TRACK_WIDTH).powi(2)).exp()).fold(0.0, f32::max);
         let tracks = profile * along;
-        let rut = RUT[k] * fw * tracks;
+        let hollow =
+            smoothstep(RUT_HOLLOW_FROM[0], RUT_HOLLOW_FROM[1], noise.value(x, y, RUT_HOLLOW_SCALE, SALT_HOLLOW));
+        let rut = (RUT[k] * tracks + RUT_HOLLOW[k] * hollow * profile) * fw;
         let pothole = pothole(road, raster, noise, wear, loose, x, y);
         let uneven = UNEVEN[k] * fw * noise.fbm(x, y, &UNEVEN_SCALES, &UNEVEN_WEIGHTS, SALT_UNEVEN);
         let sag = if loose { 0.0 } else { EDGE_SAG * fw * (1.0 - smoothstep(0.0, EDGE_SAG_WIDTH, e)) };
