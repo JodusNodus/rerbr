@@ -44,7 +44,7 @@ mod lead;
 pub use drive::{Drive, Sample, CAMERA_SHAKE};
 pub(crate) use frames::model_path;
 pub use frames::{car_to_stage, root_to_stage};
-use frames::{model_to_body, physics_pose, tyre_nodes, WHEEL_ROLL_AXIS};
+use frames::{model_to_body, physics_pose, tyre_nodes, wheel_to_body, WHEEL_ROLL_AXIS};
 
 /// The fallback chase before the game's has followed a frame, and the viewer's chase view at the start: the eye is
 /// this far behind and above the body, and it looks at the body's middle. Ours.
@@ -837,7 +837,7 @@ impl Playback {
                 physics_to_stage()
                     * physics_pose(&car)
                     * Mat4::from_translation(Vec3::from(sample.wheels[k].anchor) + self.wheel_shift[k])
-                    * model_to_body()
+                    * wheel_to_body(k, Vec3::from(sample.wheels[k].axle))
             });
             let matrix = own.then(|| match (part.wheel, hub) {
                 (Some((k, centre)), Some(hub)) => {
