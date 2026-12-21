@@ -77,6 +77,9 @@ pub enum Kind {
     Canopy,
     CanopyDetail,
     Ridge,
+    Crown,
+    Forks,
+    Snag,
     Shrub,
     Tuft,
     Chip,
@@ -84,10 +87,12 @@ pub enum Kind {
 
 impl Kind {
     // All crossed cards of one plant must appear and disappear together.
-    fn vertices(self) -> usize {
+    pub(super) const fn vertices(self) -> usize {
         match self {
             Self::Canopy | Self::CanopyDetail | Self::Ridge | Self::Shrub => 24,
-            Self::Tuft => 12,
+            Self::Crown | Self::Tuft => 12,
+            Self::Forks => 128 * 3,
+            Self::Snag => 130 * 3,
             Self::Chip => 15,
         }
     }
@@ -96,10 +101,10 @@ impl Kind {
     // measured to the cell centre, so allow for its 91 m half diagonal.
     fn entries(self) -> String {
         let limit = match self {
-            Self::Canopy | Self::Ridge => "",
+            Self::Canopy | Self::Ridge | Self::Crown | Self::Snag => "",
             Self::CanopyDetail => "LODOut=133\n",
             Self::Shrub => "LODOut=165\n",
-            Self::Tuft | Self::Chip => "LODOut=100\n",
+            Self::Forks | Self::Tuft | Self::Chip => "LODOut=100\n",
         };
         format!("LODIn=0\n{limit}Visible=1\nShadowCaster=0\nCollisionModel=-1\n")
     }
@@ -148,7 +153,7 @@ fn encode(input: &Mesh, material: &str, kind: Kind, group: &[usize]) -> Vec<u8> 
             out.normals.push(input.normals[i]);
             out.uvs.push(input.uvs.get(i).copied().unwrap_or([p[0] / 10., p[2] / 10.]));
         };
-        if matches!(kind, Kind::Chip) {
+        if matches!(kind, Kind::Chip | Kind::Snag) {
             for i in start..start + n {
                 copy(i);
             }

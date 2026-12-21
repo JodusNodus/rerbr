@@ -16,6 +16,7 @@ mod terrain;
 mod trees;
 mod verges;
 mod wear;
+mod woodland;
 
 use geo::{Area, MultiPolygon, TriangulateEarcut};
 use rbr_btb_writer::{bank::TextureZip, ini, materials, mesh, objects::Objects, stage};
@@ -128,6 +129,7 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
     let mut objects = Objects::new(&folder.join("Objects.zip"), "yard")?;
     let mut bank = TextureZip::new(&folder.join("Textures.zip"))?;
     let mut forest = cache.map(trees::Forest::load).transpose()?;
+    let mut woodland = woodland::Woodland::load()?;
     let mut sections = String::new();
     let mut names = vec![];
     let mut maps = String::new();
@@ -146,7 +148,8 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
     verges::write(&ground, &plan.grass, &mut bank, &mut objects, &mut sections, &mut names)?;
     strips::write(&ground, &plan.grass, &mut bank, &mut objects, &mut sections, &mut names)?;
     banks::smooth(&mut grass);
-    let [stone, scrub, leaf, bark, pine] = banks::plant(&plan, &grass, forest.as_mut(), library.is_some());
+    let [stone, scrub, leaf, bark, pine] =
+        banks::plant(&plan, &grass, forest.as_mut(), woodland.as_mut(), library.is_some());
     let [flint, shale] = wear::stones(&gravel);
     let [concrete, rubber, chalk, iron, yellow] = quarry::draw(&grass);
     let layers = [
@@ -219,6 +222,9 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
             }
         }
     }
+    if let Some(woodland) = woodland {
+        woodland.write(&mut bank, &mut objects, &mut sections, &mut names)?;
+    }
     if let Some(forest) = forest {
         forest.write(&mut bank, &mut objects, &mut sections, &mut names)?;
     }
@@ -233,7 +239,7 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
         name: "Playground (rerbr)",
         physics: "gravel",
         author: "ReRBR",
-        version: "0.27",
+        version: "0.28",
         length_km: finish / 1000.,
         comment: if circuit { "Free roam on gravel and tarmac" } else { "Suspension test lane" },
         splashscreen: None,

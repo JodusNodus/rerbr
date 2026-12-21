@@ -44,7 +44,7 @@ const SITES: &[&[Placement]] = &[
     power::SUPPLY,
 ];
 
-fn root() -> Option<PathBuf> {
+pub(super) fn root() -> Option<PathBuf> {
     if let Some(dir) = std::env::var_os("RERBR_PLAYGROUND_PROPS") {
         return Some(dir.into());
     }
@@ -60,7 +60,7 @@ pub fn library() -> Option<PathBuf> {
     SITES.iter().flat_map(|s| s.iter()).all(|&(key, ..)| path(&dir, key).is_file()).then_some(dir)
 }
 
-fn path(dir: &Path, key: &str) -> PathBuf {
+pub(super) fn path(dir: &Path, key: &str) -> PathBuf {
     dir.join(key).join(format!("{key}.glb"))
 }
 
@@ -92,7 +92,7 @@ fn tile(slot: usize) -> Result<(usize, usize, usize), String> {
     }
 }
 
-fn texture(glb: &gltf::Gltf) -> Result<rbr_image::Image, String> {
+pub(super) fn texture(glb: &gltf::Gltf) -> Result<rbr_image::Image, String> {
     let blob = glb.blob.as_deref().ok_or("missing GLB buffer")?;
     let primitive = glb.meshes().next().and_then(|m| m.primitives().next()).ok_or("missing mesh")?;
     let image =

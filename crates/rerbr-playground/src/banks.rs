@@ -197,6 +197,7 @@ pub fn plant(
     plan: &super::plan::Plan,
     ground: &Mesh,
     mut forest: Option<&mut super::trees::Forest>,
+    mut deciduous: Option<&mut super::woodland::Woodland>,
     props: bool,
 ) -> [Mesh; 5] {
     let [mut stone, mut scrub, mut leaf, mut bark, mut pine] = std::array::from_fn(|_| Mesh::default());
@@ -206,6 +207,7 @@ pub fn plant(
     let edge = roads.buffer(2.);
     let verge = roads.buffer(5.);
     let woodland = roads.buffer(12.);
+    let roadside = deciduous.as_ref().map(|_| roads.buffer(26.));
     let mut occupied = std::collections::HashSet::new();
     outcrops(&mut stone, ground, &plan.grass.buffer(-5.));
     for [x, h, z] in ground.positions.chunks_exact(3).flat_map(sites) {
@@ -235,6 +237,12 @@ pub fn plant(
             && occupied.insert(((x / 4.).floor() as i32, (-z / 4.).floor() as i32))
         {
             let broad = rand(5) < 0.46 + 0.37 * field(36., 150) - 0.26 * hills;
+            if broad {
+                if let (Some(trees), Some(band)) = (&mut deciduous, &roadside) {
+                    trees.place([x, h, z], (6. + size * 8.) * (1. + 0.32 * hills), band.contains(&p));
+                    continue;
+                }
+            }
             if let Some(forest) = &mut forest {
                 let height = if broad { 6. + size * 8. } else { 8. + size * 10. };
                 forest.place([x, h, z], height * (1. + 0.32 * hills), broad);
@@ -326,7 +334,7 @@ fn dressing_stays_on_grass_clear_of_roads() {
             ground.face([[x, 0., z], [x + 2., 0., z], [x, 0., z - 2.]]);
         }
     }
-    let [stone, scrub, leaf, bark, pine] = plant(&plan, &ground, None, false);
+    let [stone, scrub, leaf, bark, pine] = plant(&plan, &ground, None, None, false);
     for (west, south) in [(true, false), (false, false), (true, true), (false, true)] {
         assert!(bark.positions.iter().any(|&[x, _, z]| (x < 610.) == west && (z < -450.) == south));
     }

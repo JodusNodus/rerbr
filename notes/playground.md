@@ -85,6 +85,19 @@ share a distance band to keep them visible together. The test in `props/power.rs
 pack checks the cable ends and over 6.8 m of clearance along the span crossing the straight.
 The mixed course collision file matches 0.24 byte for byte.
 
+## Ardennes trees
+
+Version 0.28 uses the eighteen [woodland models](stage-props.md#ardennes-trees) when the
+full set is installed under the roadside props directory. Missing trees preserve the earlier
+Spa or procedural fallback. Broadleaf sites favour alder in wet patches, with other species
+grouped by a 46-unit noise field and a 2.2% chance of a broken trunk. The existing tree
+setback and clearings still apply. Conifers, shrubs and GPU grass are unchanged.
+
+One 3840 × 4064 atlas serves all eighteen models. Two crossed silhouettes stay at full range.
+Trees within 26 plan units (17.3 m) of a road also carry solid trunks and forks in the 150 m
+distance band. Broken trunks keep their complete mesh. The mixed stage collision file
+matches 0.27 byte for byte.
+
 ## Verge plants
 
 Version 0.27 adds the [twelve optional strips](stage-props.md#verge-and-woodland-strips)
