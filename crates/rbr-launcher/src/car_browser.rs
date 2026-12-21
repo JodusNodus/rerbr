@@ -884,7 +884,7 @@ fn facts(
         skins.rows(rows, car);
         if page {
             rows.row("Setups", |ui| {
-                let tip = "Car setup for this car on the Rally stage's surface; the Rally car stays as it is";
+                let tip = "Use the Rally stage’s selected car spec. Your Rally car stays selected.";
                 setups = kit::link(ui, "Manage…").on_hover_text(tip).clicked();
             });
         }

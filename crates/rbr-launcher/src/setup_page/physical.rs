@@ -484,13 +484,101 @@ fn add_axle_figures(rows: &mut Vec<Row>, json: &Value, params: &rbr_car_spec::pa
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+enum Filter {
+    #[default]
+    All,
+    Changes,
+    Group(&'static str),
+}
+
+impl Filter {
+    fn includes(self, model: &Physical, draft: &Setup, row: &Row) -> bool {
+        match self {
+            Self::All => true,
+            Self::Changes => model.differs(draft, row),
+            Self::Group(group) => row.meta.group == group,
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::All => "All settings",
+            Self::Changes => "Changes",
+            Self::Group("Steering and gearing") => "Steering & gearing",
+            Self::Group(group) => group,
+        }
+    }
+
+    fn picker(&mut self, ui: &mut Ui, model: &Physical, draft: &Setup, narrow: bool) {
+        let options = [Self::All, Self::Changes].into_iter().chain(
+            GROUPS
+                .into_iter()
+                .chain(["Other"])
+                .filter(|group| model.rows.iter().any(|r| r.meta.group == *group))
+                .map(Self::Group),
+        );
+        let current = self.label();
+        let list = |ui: &mut Ui| {
+            for option in options {
+                let count = model
+                    .rows
+                    .iter()
+                    .filter(|row| model.differs(draft, row) && option.includes(model, draft, row))
+                    .count();
+                let (rect, response) =
+                    ui.allocate_exact_size(egui::vec2(ui.available_width(), 32.0), egui::Sense::click());
+                let painter = ui.painter_at(rect);
+                if *self == option || response.hovered() {
+                    let fill = if *self == option { theme::SIDEBAR_SELECTED } else { theme::white(10) };
+                    painter.rect_filled(rect, 7, fill);
+                }
+                painter.text(
+                    rect.left_center() + egui::vec2(8.0, 0.0),
+                    egui::Align2::LEFT_CENTER,
+                    option.label(),
+                    egui::FontId::new(13.0, theme::semibold()),
+                    theme::TEXT,
+                );
+                if count > 0 && option != Self::All {
+                    let at = rect.right_center() - egui::vec2(15.0, 0.0);
+                    painter.circle_filled(at, 9.0, theme::WARN);
+                    painter.text(
+                        at,
+                        egui::Align2::CENTER_CENTER,
+                        count.to_string(),
+                        egui::FontId::new(11.0, theme::semibold()),
+                        egui::Color32::BLACK,
+                    );
+                }
+                if response.clicked() {
+                    *self = option;
+                    if narrow {
+                        ui.close();
+                    }
+                }
+                if option == Self::Changes {
+                    response.on_hover_text("Show values that differ from this car’s default setup");
+                    ui.separator();
+                }
+            }
+        };
+        if narrow {
+            egui::ComboBox::from_id_salt("physical-section").width(200.0).selected_text(current).show_ui(ui, list);
+        } else {
+            list(ui);
+        }
+    }
+}
+
 /// The Physical page's state for a car and surface: its values ([`Physical`], or why it has none), the setup opened
 /// and the one edited, and the one Start drives with (`None`: the default).
 pub struct Page {
     pub model: Result<Physical, String>,
-    opened: Setup,
+    filter: Filter,
+    pub(super) opened: Setup,
     pub draft: Setup,
-    drive: Option<Setup>,
+    pub(super) drive: Option<Setup>,
     /// The car's figures of the draft beside the default's (`figures`).
     pub(super) figures: super::figures::Panel,
 }
@@ -507,7 +595,14 @@ impl Page {
             crate::catalog::Physics::Archive => Err("ReRBR experimental physics drives pack cars and spec cars".into()),
         };
         let default = model.as_ref().map(|m| m.default.clone()).unwrap_or_default();
-        Page { model, opened: default.clone(), draft: default, drive: None, figures: Default::default() }
+        Page {
+            model,
+            filter: Filter::All,
+            opened: default.clone(),
+            draft: default,
+            drive: None,
+            figures: Default::default(),
+        }
     }
 
     /// The setup file to start with: the setup Start drives with as `setup-current.json`, none for the default.
@@ -523,15 +618,14 @@ impl Page {
 /// The width of the figures' column.
 const FIGURES: f32 = 290.0;
 
-use super::{valid_name, SetupPage, Source};
-use crate::pages::WARN;
+use super::SetupPage;
 use crate::{kit, theme};
 use egui::{Align, Frame, Layout, Margin, RichText, Ui};
 use rbr_gameplay::setup::SeasonSetup;
 
 impl SetupPage {
     /// Reads the saved setup `name` on the Physical page: a spec setup as it is, an NGP file through the import.
-    fn read_physical(&self, name: &str) -> Result<Setup, String> {
+    pub(super) fn read_physical(&self, name: &str) -> Result<Setup, String> {
         let model = self.phys.as_ref().ok_or("no physical page")?.model.as_ref().map_err(Clone::clone)?;
         let profile = self.profiles.iter().find(|p| p.id == name).ok_or(format!("{name}: not found"))?;
         let text = profile.text()?;
@@ -563,21 +657,6 @@ impl SetupPage {
     pub fn physical_wait_figures(&mut self) {
         if let Some(Page { model: Ok(model), draft, figures, .. }) = &mut self.phys {
             figures.wait(model, draft);
-        }
-    }
-
-    pub(super) fn drive_chosen_physical(&mut self) {
-        let chosen = self.chosen().map(str::to_owned);
-        let drive = match chosen.map(|name| self.read_physical(&name)) {
-            Some(Ok(setup)) => Some(setup),
-            Some(Err(e)) => {
-                self.status = format!("{e}; driving with the default setup");
-                None
-            }
-            None => None,
-        };
-        if let Some(page) = &mut self.phys {
-            page.drive = drive;
         }
     }
 
@@ -614,35 +693,25 @@ impl SetupPage {
         }
     }
 
-    /// The Physical page: the title with the way back, the setup's header, then the car's values by group. Whether the
-    /// way back was clicked.
-    pub(super) fn physical_ui(&mut self, ui: &mut Ui, back: &str, subtitle: &str) -> bool {
-        let margin = Margin { left: kit::PAGE_LEFT, right: kit::PAGE_RIGHT, top: 16, bottom: 12 };
-        let mut went = false;
-        Frame::new().inner_margin(margin).show(ui, |ui| {
-            went = kit::link(ui, &format!("‹ {back}")).clicked();
-            ui.add_space(2.0);
-            ui.label(RichText::new("Car setup").font(theme::title()).color(theme::TEXT));
-            ui.add_space(2.0);
-            ui.label(RichText::new(subtitle).color(theme::TEXT_2));
-            ui.label(
-                RichText::new(
-                    "ReRBR experimental physics: the car's own values, saved as the car spec's setup (.json)",
-                )
-                .color(theme::TEXT_2)
-                .size(12.0),
-            );
-            ui.add_space(10.0);
-            self.physical_header(ui);
-        });
-        let Some(Ok(model)) = self.phys.as_ref().map(|p| p.model.clone()) else {
-            return went;
-        };
-        let rect = ui.cursor();
-        ui.painter().hline(rect.x_range(), rect.top(), egui::Stroke::new(1.0, theme::LINE_BUTTON));
-        if let Some(page) = &mut self.phys {
-            page.figures.update(ui.ctx(), &model, &page.draft);
-            let figures = &page.figures;
+    /// On a narrow window the figures fold into the editor instead of squeezing its controls.
+    pub(super) fn physical_ui(&mut self, ui: &mut Ui, narrow: bool) {
+        let Some(Page { model: Ok(model), draft, figures, filter, .. }) = &mut self.phys else { return };
+        figures.update(ui.ctx(), model, draft);
+        if narrow {
+            ui.horizontal_wrapped(|ui| {
+                ui.add_space(kit::PAGE_LEFT as f32);
+                filter.picker(ui, model, draft, true);
+            });
+        } else {
+            egui::Panel::left("physical-sections")
+                .exact_size(202.0)
+                .frame(Frame::new().inner_margin(Margin::same(12)))
+                .show_separator_line(true)
+                .show(ui, |ui| {
+                    egui::ScrollArea::vertical().id_salt("sections").show(ui, |ui| {
+                        filter.picker(ui, model, draft, false);
+                    });
+                });
             egui::Panel::right("setup-figures")
                 .exact_size(FIGURES)
                 .frame(Frame::new().inner_margin(Margin { left: 14, right: 12, top: 12, bottom: 12 }))
@@ -651,191 +720,90 @@ impl SetupPage {
                     egui::ScrollArea::vertical().id_salt("setup-figures").show(ui, |ui| figures.ui(ui));
                 });
         }
-        egui::ScrollArea::vertical().id_salt("setup-physical").auto_shrink([false, false]).show(ui, |ui| {
-            Frame::new()
-                .inner_margin(Margin { left: kit::PAGE_LEFT, right: kit::PAGE_RIGHT, top: 12, bottom: 12 })
-                .show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    if model.rows.is_empty() {
-                        ui.label(RichText::new("This car states no adjustable values.").color(theme::TEXT_2));
+        egui::ScrollArea::vertical().id_salt(("setup-physical", *filter)).auto_shrink([false, false]).show(ui, |ui| {
+            Frame::new().inner_margin(Margin { left: 16, right: 16, top: 12, bottom: 12 }).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                if narrow {
+                    ui.collapsing("Car figures", |ui| figures.ui(ui));
+                }
+                if model.rows.is_empty() {
+                    ui.label(RichText::new("This car states no adjustable values.").color(theme::TEXT_2));
+                } else if *filter == Filter::Changes && !model.rows.iter().any(|r| model.differs(draft, r)) {
+                    ui.label(RichText::new("No differences from the default setup.").color(theme::TEXT_2));
+                }
+                for group in GROUPS.into_iter().chain(["Other"]) {
+                    let rows: Vec<_> = model
+                        .rows
+                        .iter()
+                        .filter(|r| r.meta.group == group && filter.includes(model, draft, r))
+                        .collect();
+                    if !rows.is_empty() {
+                        ui.push_id(group, |ui| Self::physical_group(ui, model, draft, group, &rows));
                     }
-                    for group in GROUPS.into_iter().chain(["Other"]) {
-                        self.physical_group(ui, &model, group);
-                    }
-                });
+                }
+            });
         });
-        went
     }
 
     /// One group's rows: the name, a stepper and the number per value, its default beside it and a way back.
-    fn physical_group(&mut self, ui: &mut Ui, model: &Physical, group: &str) {
-        let rows: Vec<&Row> = model.rows.iter().filter(|r| r.meta.group == group).collect();
-        if rows.is_empty() {
-            return;
-        }
-        let Some(page) = &mut self.phys else { return };
+    fn physical_group(ui: &mut Ui, model: &Physical, draft: &mut Setup, group: &str, rows: &[&Row]) {
         ui.add_space(8.0);
         ui.label(RichText::new(group).font(egui::FontId::new(16.0, theme::semibold())).color(theme::TEXT));
         ui.add_space(4.0);
         kit::panel(ui, |panel| {
-            for row in rows {
-                let now = model.value(&page.draft, row);
-                let differs = model.differs(&page.draft, row);
+            for &row in rows {
+                let now = model.value(draft, row);
+                let differs = model.differs(draft, row);
                 let mut next = None;
                 panel.sized(34.0, |ui| {
-                    let color = if differs { super::charts::DIFF } else { theme::TEXT_LABEL };
-                    ui.label(RichText::new(&row.meta.label).color(color));
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui.add_enabled(now < row.max, egui::Button::new("+")).clicked() {
-                            next = Some(row.stepped(now, 1));
-                        }
-                        if row.choices.is_empty() {
-                            let mut shown = row.shown(now);
-                            let mut drag = egui::DragValue::new(&mut shown)
-                                .speed(row.shown(row.step))
-                                .range(row.shown(row.min)..=row.shown(row.max))
-                                .fixed_decimals(row.meta.decimals);
-                            if !row.meta.unit.is_empty() {
-                                drag = drag.suffix(format!(" {}", row.meta.unit));
+                    ui.push_id(&row.path, |ui| {
+                        let color = if differs { super::charts::DIFF } else { theme::TEXT_LABEL };
+                        ui.label(RichText::new(&row.meta.label).color(color));
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if ui.add_enabled(now < row.max, egui::Button::new("+")).clicked() {
+                                next = Some(row.stepped(now, 1));
                             }
-                            if ui.add_sized(egui::vec2(110.0, 22.0), drag).changed() {
-                                next = Some(row.value_of_shown(shown));
+                            if row.choices.is_empty() {
+                                let mut shown = row.shown(now);
+                                let mut drag = egui::DragValue::new(&mut shown)
+                                    .speed(row.shown(row.step))
+                                    .range(row.shown(row.min)..=row.shown(row.max))
+                                    .fixed_decimals(row.meta.decimals);
+                                if !row.meta.unit.is_empty() {
+                                    drag = drag.suffix(format!(" {}", row.meta.unit));
+                                }
+                                if ui.add_sized(egui::vec2(110.0, 22.0), drag).changed() {
+                                    next = Some(row.value_of_shown(shown));
+                                }
+                            } else {
+                                ui.add_sized(egui::vec2(110.0, 22.0), egui::Label::new(row.text(now)));
                             }
-                        } else {
-                            ui.add_sized(egui::vec2(110.0, 22.0), egui::Label::new(row.text(now)));
-                        }
-                        if ui.add_enabled(now > row.min, egui::Button::new("−")).clicked() {
-                            next = Some(row.stepped(now, -1));
-                        }
-                        if differs {
-                            if ui.small_button("↺").on_hover_text("Back to the default setup's value").clicked() {
-                                model.reset(&mut page.draft, row);
+                            if ui.add_enabled(now > row.min, egui::Button::new("−")).clicked() {
+                                next = Some(row.stepped(now, -1));
                             }
-                            let was = model.value(&model.default, row);
-                            ui.label(
-                                RichText::new(format!("default {}", row.text(was))).size(12.0).color(theme::TEXT_2),
-                            );
-                        }
+                            if differs {
+                                if ui.small_button("↺").on_hover_text("Back to the default setup's value").clicked() {
+                                    model.reset(draft, row);
+                                }
+                                let was = model.value(&model.default, row);
+                                ui.label(
+                                    RichText::new(format!("default {}", row.text(was))).size(12.0).color(theme::TEXT_2),
+                                );
+                            }
+                        });
                     });
                 });
                 if let Some(si) = next {
-                    model.set(&mut page.draft, row, si);
+                    model.set(draft, row, si);
                 }
             }
         });
-    }
-
-    /// The setup picker and the buttons of the Physical page, the naming line and the status.
-    fn physical_header(&mut self, ui: &mut Ui) {
-        let Some(page) = &self.phys else { return };
-        if let Err(e) = &page.model {
-            ui.colored_label(WARN, format!("no setup for this car: {e}"));
-            return;
-        }
-        let changed = page.draft != page.opened;
-        let chosen = self.chosen().map(str::to_owned);
-        let known = chosen.as_ref().is_none_or(|id| self.profiles.iter().any(|p| p.id == *id));
-        let moved = chosen != self.opened && known;
-        if moved && !changed {
-            self.open(chosen.as_deref());
-            self.status.clear();
-        }
-        let opened = self.opened.as_ref().and_then(|n| self.profiles.iter().find(|p| p.id == *n)).cloned();
-        ui.horizontal(|ui| {
-            ui.label(RichText::new("Setup").color(theme::TEXT_LABEL))
-                .on_hover_text("The setup you drive with on the Drive page too");
-            if let Some(name) = self.pick_ui(ui, "setup-open", 220.0, &chosen) {
-                self.drive_with(name.as_deref());
-            }
-            ui.label(RichText::new(format!("{} setups", self.surface())).color(theme::TEXT_2));
-            if changed {
-                ui.colored_label(WARN, "Unsaved changes");
-            }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| self.physical_buttons(ui, &opened, changed));
-        });
-        if moved && changed {
-            ui.horizontal(|ui| {
-                ui.colored_label(WARN, "Unsaved changes to the other setup:");
-                if ui.button("Discard them").clicked() {
-                    self.open(chosen.as_deref());
-                }
-                if ui.button("Keep editing it").on_hover_text("Drive with the setup being edited").clicked() {
-                    let name = self.opened.clone();
-                    self.drive_with(name.as_deref());
-                }
-            });
-        }
-        if self.naming {
-            ui.horizontal(|ui| {
-                let edit = ui
-                    .add(egui::TextEdit::singleline(&mut self.name).desired_width(200.0).hint_text("new setup's name"));
-                let enter = edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                let name = valid_name(&self.name).map(str::to_owned);
-                let ok = ui.add_enabled(name.is_ok(), egui::Button::new("Save")).clicked() || enter;
-                if let (true, Ok(name)) = (ok, &name) {
-                    self.save(name, false);
-                }
-                if ui.button("Cancel").clicked() {
-                    self.naming = false;
-                }
-                if let Err(why) = &name {
-                    ui.colored_label(theme::TEXT_2, why);
-                }
-            });
-        }
-        if !self.status.is_empty() {
-            ui.label(RichText::new(&self.status).color(theme::TEXT_2));
-        }
-    }
-
-    /// Save, Save as…, Revert, Default values and Delete (added right to left).
-    fn physical_buttons(&mut self, ui: &mut Ui, opened: &Option<super::Profile>, changed: bool) {
-        let overwrite = match opened {
-            Some(p) if p.source == Source::Own && p.away.is_none() => Ok(p.name.clone()),
-            Some(_) => Err("Read only, or another surface's: Save as… keeps a copy as yours"),
-            None => Err("The default can't be overwritten: Save as… keeps it as a setup"),
-        };
-        let label = RichText::new("Save").color(egui::Color32::WHITE).strong();
-        let save = ui.add_enabled(changed && overwrite.is_ok(), egui::Button::new(label).fill(theme::ACCENT));
-        let save = match &overwrite {
-            Ok(_) if !changed => save.on_disabled_hover_text("No changes"),
-            Ok(_) => save.on_hover_text("Overwrite this setup"),
-            Err(why) => save.on_disabled_hover_text(*why),
-        };
-        if save.clicked() {
-            if let Ok(name) = overwrite {
-                self.save(&name, true);
-            }
-        }
-        if ui.button("Save as…").on_hover_text("Keep the values as a new setup of yours").clicked() {
-            self.naming = true;
-        }
-        let Some(page) = &mut self.phys else { return };
-        if ui.add_enabled(changed, egui::Button::new("Revert")).on_hover_text("Back to the values as opened").clicked()
-        {
-            page.draft = page.opened.clone();
-        }
-        let default = page.model.as_ref().map(|m| m.default.clone()).unwrap_or_default();
-        if ui.add_enabled(page.draft != default, egui::Button::new("Default values")).clicked() {
-            page.draft = default;
-        }
-        if opened.as_ref().is_some_and(|p| p.source == Source::Own) {
-            if self.confirm_delete {
-                if ui.button("Keep").clicked() {
-                    self.confirm_delete = false;
-                }
-                if ui.button(RichText::new("Delete it").color(WARN)).clicked() {
-                    self.delete();
-                }
-            } else if ui.button("Delete…").clicked() {
-                self.confirm_delete = true;
-            }
-        }
     }
 }
 
 #[cfg(test)]
 pub mod tests {
+    use super::super::Source;
     use super::*;
 
     /// A synthetic car with two corners' springs and a damper range, enough for the page's logic.
@@ -1172,11 +1140,11 @@ pub mod tests {
             "{:?}",
             page.phys.as_ref().map(|p| p.model.as_ref().err().cloned())
         );
-        assert_eq!(own(&page), ["Old"]);
+        assert_eq!(own(&page), ["ngp/Old"]);
         // The wheel's lock (`--car-lock`) is the car's, not the unloaded NGP setup's 0 (the wheel set to 90 degrees).
         let physical_lock = page.steering_lock().expect("the pack's steering lock");
         // The pack's own default text, as an NGP setup file, is the default setup.
-        page.drive_with(Some("Old"));
+        page.drive_with(Some("ngp/Old"));
         assert_eq!(page.current_file(&here).unwrap(), None, "{}", page.status);
         page.drive_with(None);
         page.physical_step("corners.LF.spring_rate", 1).unwrap();
@@ -1188,7 +1156,7 @@ pub mod tests {
         let moved: Vec<&String> =
             saved.patch.iter().filter(|(p, v)| default.patch.get(*p) != Some(*v)).map(|(p, _)| p).collect();
         assert_eq!(moved, ["corners.LF.spring_rate"]);
-        assert_eq!(own(&page), ["Mine", "Old"]);
+        assert_eq!(own(&page), ["Mine", "ngp/Old"]);
         // Start drives with it as the spec's JSON.
         let sent = page.current_file(&here).unwrap().expect("a saved setup that is not the default has a file");
         assert_eq!(sent, here.join("setup-current.json"));
