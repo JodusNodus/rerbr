@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 #[derive(Clone, Copy)]
 pub enum Kind {
     Canopy,
+    CanopyDetail,
     Shrub,
     Tuft,
     Chip,
@@ -16,7 +17,7 @@ impl Kind {
     // All crossed cards of one plant must appear and disappear together.
     fn vertices(self) -> usize {
         match self {
-            Self::Canopy | Self::Shrub => 24,
+            Self::Canopy | Self::CanopyDetail | Self::Shrub => 24,
             Self::Tuft => 12,
             Self::Chip => 15,
         }
@@ -27,6 +28,7 @@ impl Kind {
     fn entries(self) -> String {
         let limit = match self {
             Self::Canopy => "",
+            Self::CanopyDetail => "LODOut=133\n",
             Self::Shrub => "LODOut=165\n",
             Self::Tuft | Self::Chip => "LODOut=100\n",
         };
@@ -46,12 +48,20 @@ fn cells(mesh: &Mesh, kind: Kind) -> BTreeMap<(i32, i32), Vec<usize>> {
 }
 
 pub fn write(input: &Mesh, objects: &mut Objects, material: &str, kind: Kind) -> Result<(), String> {
-    let entries = kind.entries();
+    // Keep an orthogonal cross at every distance. Only the two intermediate
+    // views drop away beyond 200 m, so a change of band cannot lose a tree.
+    let bands = if matches!(kind, Kind::Canopy) {
+        &[Kind::Canopy, Kind::CanopyDetail][..]
+    } else {
+        std::slice::from_ref(&kind)
+    };
     let n = kind.vertices();
     for items in cells(input, kind).values() {
         for group in items.chunks(60_000 / n) {
-            let bytes = encode(input, material, kind, group);
-            objects.add(&bytes, "identity", &entries)?;
+            for &band in bands {
+                let bytes = encode(input, material, band, group);
+                objects.add(&bytes, "identity", &band.entries())?;
+            }
         }
     }
     Ok(())
@@ -77,7 +87,12 @@ fn encode(input: &Mesh, material: &str, kind: Kind, group: &[usize]) -> Vec<u8> 
         } else {
             // Tuft and tree quads are [a,b,c,a,c,d]. Share the
             // two repeated vertices, including normals and UVs.
-            for (quad, i) in (start..start + n).step_by(6).enumerate() {
+            let views = (start..start + n).step_by(6).enumerate().filter(|(view, _)| match kind {
+                Kind::Canopy => view % 2 == 0,
+                Kind::CanopyDetail => view % 2 != 0,
+                _ => true,
+            });
+            for (quad, (_, i)) in views.enumerate() {
                 let a = base + quad as u32 * 4;
                 for j in [i, i + 1, i + 2, i + 5] {
                     copy(j);
@@ -122,5 +137,24 @@ fn cells_keep_crossed_cards_whole_across_boundaries() {
     for (i, index) in indices.into_iter().flatten().enumerate() {
         assert_eq!(mesh.positions[index as usize], m.positions[12 + i].map(|x| x / M));
         assert_eq!(mesh.uv_sets[0][index as usize], m.uvs[12 + i]);
+    }
+}
+
+#[test]
+fn distant_canopy_keeps_perpendicular_views_and_nearby_trees_keep_all_four() {
+    let mut m = Mesh::default();
+    for i in 0..48 {
+        m.positions.push([i as f32, 0., 0.]);
+        m.normals.push([0., 1., 0.]);
+        m.uvs.push([i as f32 / 48., 0.]);
+    }
+    for (band, first) in [(Kind::Canopy, 0), (Kind::CanopyDetail, 6)] {
+        let bytes = encode(&m, "fir", band, &[0, 24]);
+        let file = rbr_btb::xfile::parse(&bytes).unwrap();
+        let mesh = rbr_btb::xfile::Mesh::decode(file.objects_of_type("Mesh")[0], &file).unwrap();
+        assert_eq!(mesh.triangles().len(), 8);
+        for (i, t) in mesh.triangles().chunks_exact(2).enumerate() {
+            assert_eq!(mesh.uv_sets[0][t[0][0] as usize], m.uvs[first + 12 * i]);
+        }
     }
 }
