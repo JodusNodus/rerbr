@@ -4,6 +4,7 @@
 //! alone: a restart calls the restarts below.
 
 use std::cell::{Cell, RefCell};
+use std::sync::Arc;
 
 use crate::tyre::model::{ForceInput, Model as Forces, TyreModel};
 
@@ -18,6 +19,11 @@ pub struct Models {
     aero: Cell<aero_model::Model>,
     drive_loss: Cell<Option<u32>>,
     force_path: Cell<ForcePath>,
+    /// The stage's water map (`rerbr_water`, `notes/water.md`): our tyre's wheels take their surface's wetness and
+    /// the standing water from it, and the stage world's queries (the physical car) too. Not NGP's tyre's.
+    water: RefCell<Option<Arc<rerbr_water::Field>>>,
+    /// The standing water at each tyre's contact at its wheel's last ground probe, by the tyre's scratch.
+    depths: RefCell<Vec<(u32, Option<f32>)>>,
 }
 
 // The live run moves the runner to its thread (`rbr_standalone::physics::on_big_stack`): `Models` goes with it.
@@ -32,6 +38,8 @@ impl Default for Models {
             aero: Cell::new(aero_model::NGP),
             drive_loss: Cell::new(None),
             force_path: Cell::new(ForcePath::Strut),
+            water: RefCell::new(None),
+            depths: RefCell::new(Vec::new()),
         }
     }
 }
@@ -73,6 +81,7 @@ impl Models {
 
     /// The set model back to a new one's state (the stage's restart), its car's calibration kept.
     pub fn restart_tyre(&self) {
+        self.depths.borrow_mut().clear();
         if let Some(m) = self.tyre.borrow_mut().as_mut() {
             m.restart();
         }
@@ -84,13 +93,45 @@ impl Models {
     }
 
     /// `run` with the set model's forces for the tyre at `tyre` (`None` without one), the input's surface classes and
-    /// blend `surface` (`ForceInput::surface_classes`, which NGP's step leaves unknown).
+    /// blend `surface` (`ForceInput::surface_classes`, which NGP's step leaves unknown) and the standing water at its
+    /// contact ([`Models::water_at`]).
     pub(crate) fn with_tyre<T>(&self, tyre: u32, surface: ([u32; 2], f32), run: impl FnOnce(Option<Forces>) -> T) -> T {
         let (surface_classes, surface_blend) = surface;
+        let water_depth = self.depths.borrow().iter().find(|(t, _)| *t == tyre).and_then(|(_, d)| *d);
         match &mut *self.tyre.borrow_mut() {
-            Some(m) => run(Some(&mut |x| m.forces(tyre, &ForceInput { surface_classes, surface_blend, ..*x }))),
+            Some(m) => {
+                run(Some(&mut |x| m.forces(tyre, &ForceInput { surface_classes, surface_blend, water_depth, ..*x })))
+            }
             None => run(None),
         }
+    }
+
+    /// The stage's water map from now on (`None`: none). A restart keeps it.
+    pub fn set_water(&self, field: Option<Arc<rerbr_water::Field>>) {
+        self.depths.borrow_mut().clear();
+        self.water.replace(field);
+    }
+
+    /// The stage's water map.
+    pub fn water(&self) -> Option<Arc<rerbr_water::Field>> {
+        self.water.borrow().clone()
+    }
+
+    /// The water at the contact `point` (physics frame) of the wheel whose tyre's scratch is `tyre`, where a tyre model
+    /// is set and the map covers the point; kept as the tyre's standing water for its next step ([`Models::with_tyre`]).
+    /// `None`, and none kept, without a model or a map, or off the map's roads.
+    pub(crate) fn water_at(&self, tyre: u32, point: [f32; 3]) -> Option<rerbr_water::Water> {
+        if !self.tyre_is_set() {
+            return None;
+        }
+        let water = self.water.borrow().as_ref().and_then(|f| f.sample(point[0], point[1], point[2]));
+        let mut depths = self.depths.borrow_mut();
+        let depth = water.map(|w| w.depth);
+        match depths.iter_mut().find(|(t, _)| *t == tyre) {
+            Some(slot) => slot.1 = depth,
+            None => depths.push((tyre, depth)),
+        }
+        water
     }
 
     /// The aero model the run steps from now on, by name ([`aero_model::AERO_NAMES`]).

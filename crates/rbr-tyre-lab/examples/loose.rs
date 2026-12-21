@@ -49,6 +49,7 @@ impl Lab {
                 pressure: 0.0,
                 pressure_factor: f64::from(p.stiffness_factor),
                 wetness: 0.0,
+                water_depth: None,
                 hydroplaning: false,
                 temp_grip: 1.0,
                 surf_static: f64::from(p.static_friction),

@@ -61,6 +61,7 @@ impl Tyre<'_> {
             tread_left: 1.0 - p.wear_op,
             soil_thickness: self.soil,
             water_factor: self.water,
+            water_depth: None,
             inclination_sin: self.camber,
             surface_classes: p.surface_classes,
             surface_blend: p.surface_blend,

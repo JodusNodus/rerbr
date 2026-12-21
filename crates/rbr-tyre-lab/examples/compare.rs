@@ -92,6 +92,7 @@ fn cand_forces(
             pressure: f64::from(base.air_pressure),
             pressure_factor: f64::from(base.stiffness_factor),
             wetness: o.w,
+            water_depth: None,
             hydroplaning: o.hp,
             temp_grip: o.tg,
             surf_static: o.ss,

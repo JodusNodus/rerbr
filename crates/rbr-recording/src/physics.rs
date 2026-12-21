@@ -9,13 +9,13 @@
 /// tyre, `ngp-brush` the tyre alone, `ngp-path` the force path alone, and the `-full` two the full path.
 pub const VERSIONS: [(&str, &str); 8] = [
     ("ngp", NGP_VERSION),
-    ("experimental", "0.3.2"),
+    ("experimental", "0.3.3"),
     ("experimental-engine", "0.2.1"),
-    ("ngp-brush", "0.1.1"),
+    ("ngp-brush", "0.1.2"),
     ("ngp-path", "0.2.0"),
-    ("experimental-path-full", "0.1.2"),
+    ("experimental-path-full", "0.1.3"),
     ("ngp-path-full", "0.1.0"),
-    ("physical", "0.1.21"),
+    ("physical", "0.1.22"),
 ];
 
 /// The profile `--physics` named before `experimental` took the tyre as well: the engine and the tyre (0.1.0 was its

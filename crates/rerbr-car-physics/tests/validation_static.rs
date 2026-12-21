@@ -239,6 +239,7 @@ fn lateral_force_does_work_through_both_hub_motion_and_knuckle_turn() {
         surface_blend: 0.0,
         wetness: 0.0,
         soil_depth: 0.0,
+        water_depth: None,
     };
     let radius = 0.285;
     let rack = 0.01;

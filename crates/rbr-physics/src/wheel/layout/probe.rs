@@ -100,8 +100,9 @@ pub trait GroundCalls {
     /// `CWheel::Unk9290` (0x539290, [`pick_contact`](super::pick_contact)) on the wheel with `(a, b)`: the picked
     /// contact normal.
     fn pick_contact(&mut self, wheel: u32, a: RayBlockId, b: RayBlockId) -> Vec4;
-    /// `CWheel::Unk9900` (0x539900) on the wheel with `(x, y, z)`.
-    fn blend_tags(&mut self, wheel: u32, x: u32, y: u32, z: f32);
+    /// `CWheel::Unk9900` (0x539900) on the wheel with `(x, y, z)`; `point` is the contact point the probe found (ours:
+    /// where a water map is read, `notes/water.md`; the original passes none).
+    fn blend_tags(&mut self, wheel: u32, x: u32, y: u32, z: f32, point: Vec4);
     /// `NTweak::CFloat3::LoadBinary` (0x4f3d20) with the data `value`: counted as its run; the value is the
     /// normal the caller keeps (the store to its slot was the only use).
     fn counted(&mut self, value: Vec4) -> Vec4;
@@ -342,6 +343,7 @@ pub fn ground_probe<S: WheelStore>(
         blk_word(mem, o, centre, BLOCK_TAG_1),
         blk_word(mem, o, centre, BLOCK_TAG_2),
         blk_f32(mem, o, centre, BLOCK_WEIGHT),
+        point,
     );
     if blk_word(mem, o, centre, RAY_HIT) != 0 {
         mem.set(o, slot::contact_point_copy, point);

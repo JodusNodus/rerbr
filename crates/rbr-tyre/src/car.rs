@@ -20,6 +20,15 @@ use crate::thermal::{self, Temperatures};
 use crate::tuning::Tuning;
 use crate::{fit, ForceInput, ForceOutput, Model, Wheel};
 
+/// Standing water's drag on the wheel (`brush::water_drag`), as a torque in the rolling resistance's sign: it opposes
+/// the spin, smoothed to zero at standstill as the physical car's rolling resistance is.
+fn water_drag_torque(h: f32, x: &ForceInput) -> f32 {
+    let speed = f64::from(x.longitudinal_velocity.abs());
+    let drag = brush::water_drag(f64::from(h), f64::from(x.tread_width), speed) as f32;
+    let spin_speed = x.spin * x.effective_radius;
+    -drag * x.effective_radius * spin_speed / (spin_speed * spin_speed + 0.25).sqrt()
+}
+
 /// One wheel's calibration and transient.
 struct Tyre {
     at: u32,
@@ -151,6 +160,7 @@ impl Model for Brush {
                     brush::slip_pressure_factor(t.sf_ref, f64::from(x.stiffness_factor), fz) * scale
                 },
             wetness: f64::from(x.water_factor),
+            water_depth: x.water_depth.map(f64::from),
             hydroplaning: true,
             temp_grip: 1.0,
             surf_static: grip,
@@ -247,6 +257,7 @@ impl Model for Brush {
                 as f32,
             temperatures: temperatures.map(|n| [n.surface as f32, n.bulk as f32]),
             normal_torque,
+            drag_torque: x.water_depth.map_or(0.0, |h| water_drag_torque(h, x)),
         })
     }
 
@@ -289,6 +300,7 @@ mod tests {
             tread_left: 1.0,
             soil_thickness: 0.0,
             water_factor: 0.0,
+            water_depth: None,
             inclination_sin: 0.0,
             surface_classes: [rbr_physics::tyre::model::UNKNOWN_CLASS; 2],
             surface_blend: 0.0,
@@ -372,6 +384,7 @@ mod tests {
             pressure: 0.0,
             pressure_factor: 1.0,
             wetness: 0.0,
+            water_depth: None,
             hydroplaning: false,
             temp_grip: 1.0,
             surf_static: 1.2,
@@ -509,6 +522,7 @@ mod tests {
             pressure: 0.0,
             pressure_factor: 1.0,
             wetness: 0.0,
+            water_depth: None,
             hydroplaning: false,
             temp_grip: 1.0,
             surf_static: 0.9,

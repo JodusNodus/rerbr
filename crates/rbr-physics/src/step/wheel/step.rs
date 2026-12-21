@@ -116,6 +116,11 @@ impl BlendCalls for DirectBlends<'_> {
         let (mem, host) = (&mut self.mem, self.host);
         on_wheel_store(host, mem, |m| layout::blend_ops(m, ops, s1, s2, a, b, z));
     }
+
+    fn blend_material_values(&mut self, ops: u32, v1: &[f32; 13], v2: &[f32; 13], a: f32, b: f32, z: f32) {
+        let (mem, host) = (&mut self.mem, self.host);
+        on_wheel_store(host, mem, |m| layout::blend_values(m, ops, v1, v2, a, b, z));
+    }
 }
 
 impl layout::GroundCalls for Ground<'_> {
@@ -249,11 +254,19 @@ impl layout::GroundCalls for Ground<'_> {
         on_wheel_store(host, mem, |m| layout::pick_contact(m, wheel, a.slot(), b.slot()))
     }
 
-    fn blend_tags(&mut self, wheel: u32, x: u32, y: u32, z: f32) {
+    fn blend_tags(&mut self, wheel: u32, x: u32, y: u32, z: f32, point: Vec4) {
         self.host.ran_direct();
         let mut calls = DirectBlends { host: self.host, mem: self.mem.clone() };
+        // Ours: under our tyre with a water map, the road's records at the water at the contact (`notes/water.md`).
+        let water =
+            self.host.models().and_then(|m| m.water_at(layout::tyre_scratch(wheel), [point.x, point.y, point.z]));
         let (mem, host) = (&mut self.mem, self.host);
-        on_wheel_store(host, mem, |m| layout::blend_tags(&mut calls, m, wheel, x, y, z));
+        match water {
+            Some(w) => {
+                on_wheel_store(host, mem, |m| layout::blend_tags_wet(&mut calls, m, wheel, [x, y], z, w.wetness))
+            }
+            None => on_wheel_store(host, mem, |m| layout::blend_tags(&mut calls, m, wheel, x, y, z)),
+        }
     }
 
     fn counted(&mut self, value: Vec4) -> Vec4 {

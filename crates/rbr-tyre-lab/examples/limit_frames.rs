@@ -99,6 +99,7 @@ fn main() {
             pressure: 0.0,
             pressure_factor: f64::from(p.stiffness_factor),
             wetness: f64::from(p.water_factor),
+            water_depth: None,
             hydroplaning: true,
             temp_grip: 1.0,
             surf_static: f64::from(p.static_friction),

@@ -1514,11 +1514,11 @@ fn the_experimental_physics_idles_revs_to_the_limiter_and_launches() {
 fn each_rerbr_profile_s_version_is_pinned_to_its_drive() {
     /// `(profile, version, hash of the drive's answers)`.
     const PINNED: [(&str, &str, u64); 6] = [
-        ("experimental", "0.3.2", 0x0b0ac80d70144c3a),
+        ("experimental", "0.3.3", 0x0b0ac80d70144c3a),
         ("experimental-engine", "0.2.1", 0x73ee70d7ea83e8ce),
-        ("ngp-brush", "0.1.1", 0x48050103100dc2fa),
+        ("ngp-brush", "0.1.2", 0x48050103100dc2fa),
         ("ngp-path", "0.2.0", 0xf942aefa6cff7a5f),
-        ("experimental-path-full", "0.1.2", 0x360a3f417f8155c0),
+        ("experimental-path-full", "0.1.3", 0x360a3f417f8155c0),
         ("ngp-path-full", "0.1.0", 0x57ec43255e1448d9),
     ];
     fn fnv1a(hash: u64, bytes: &[u8]) -> u64 {
@@ -1584,6 +1584,55 @@ fn each_rerbr_profile_s_version_is_pinned_to_its_drive() {
             }
         }
     });
+}
+
+/// The stage's water map (`notes/water.md`) reaches NGP's wheels under our tyre and nothing under NGP's: on track-21_O
+/// (gravel; map 11's has no road) damp, whose wetness the map makes patchy, the ngp-brush drive with the map moves the
+/// car differently from the one without, NGP's drive with the map as it does without, and each drive is deterministic.
+#[test]
+fn the_water_map_moves_the_car_under_our_tyre_alone() {
+    let (Some(install), Some(patch), Some(ngp)) = (
+        std::env::var_os("RBR_DATA").map(PathBuf::from),
+        std::env::var_os("RBR_PATCH").map(PathBuf::from),
+        std::env::var_os("RBR_NGP_PHYSICS").map(PathBuf::from),
+    ) else {
+        eprintln!("RBR_DATA, RBR_PATCH or RBR_NGP_PHYSICS unset; skipped");
+        return;
+    };
+    let data = Data::new(install, Some(patch));
+    let stage = stage_data(&data, "track-21_O", 5).unwrap();
+    let weather = weather::quick_race(&Season::load(), 21, Preset::Good, Draws::default()).unwrap();
+    let wet = boot::Race::quick_race(21, 5, 3, weather::Weather { wetness: 1, ..weather }, ngp);
+    let drive_on_this_thread = |water_map: bool, profile: Option<crate::profile::Profile>| {
+        let race = boot::Race { water_map, ..wet.clone() };
+        let mut live = Live::boot(&data, "track-21_O", &race, &stage, MarkerSettings::default(), false).unwrap();
+        if let Some(profile) = profile {
+            let car = crate::race::engine_car(&crate::args::Args::default(), Some(&race), race.car);
+            live.set_physics(profile, car).unwrap();
+        }
+        let go = QuantizedControl { throttle: 255, ..QuantizedControl::default() };
+        let first = QuantizedControl { flags: 0x01, ..go };
+        let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+        for k in 0..3500 {
+            let control = match k {
+                0..1000 => [0; CONTROL_BYTES],
+                1000..1500 => payload(&go.car_control(), 0),
+                1500 => payload(&first.car_control(), 0),
+                _ => payload(&go.car_control(), 0),
+            };
+            let answer = live.answer(&control).unwrap();
+            let car = pose::car_pose(&answer[HEADER_BYTES + CONTROL_BYTES..]).unwrap();
+            let bytes = car.position.into_iter().chain(car.velocity).flat_map(|w| w.to_bits().to_le_bytes());
+            hash = bytes.fold(hash, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3));
+        }
+        hash
+    };
+    let drive = |water_map, profile| on_big_stack(|| drive_on_this_thread(water_map, profile)).unwrap();
+    let brush = Some(crate::profile::Profile::NGP_BRUSH);
+    let with = drive(true, brush);
+    assert_eq!(with, drive(true, brush), "the drive on the map is not deterministic");
+    assert_ne!(with, drive(false, brush), "the map changed nothing under our tyre");
+    assert_eq!(drive(true, None), drive(false, None), "the map changed NGP's drive");
 }
 
 /// `--telemetry-udp`: an autopilot drive's packets on a local socket, one per driving frame, carry the frame records'

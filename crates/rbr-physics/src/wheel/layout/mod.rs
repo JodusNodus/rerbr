@@ -16,8 +16,8 @@ mod wheel_calls;
 mod wheel_def;
 
 pub use copy_and_emit::{
-    apply_setup, blend_tags, pick_sector, refresh_solid, surface_classes, surface_classes_typed, table_lerp_pair,
-    DefCopyCalls, Ported,
+    apply_setup, blend_tags, blend_tags_wet, pick_sector, refresh_solid, surface_classes, surface_classes_typed,
+    table_lerp_pair, tyre_scratch, DefCopyCalls, Ported,
 };
 pub use ctors::{
     clear_scratch, construct_options, damage_zero, def_ctor, finish, new_def, new_wheel, refresh_travel, scratch_ctor,
@@ -46,8 +46,8 @@ pub use fields::{
     WHEEL_ANGLE_TWEAK, WHEEL_INDEX, WOBBLED_AXLE, WORLD_AXLE, WORLD_HUB, XFORM_CAR, XFORM_PAIRS,
 };
 pub use host::{
-    blend_ops, construct, forward_integrate, hook, transform_call, BlendCalls, CarSlotCalls, CarXform, ConstructCalls,
-    EmbeddedCalls, EmitCalls, HookCalls, SlotCalls, SolidCalls, StrutCalls, WalkCalls,
+    blend_ops, blend_values, construct, forward_integrate, hook, transform_call, BlendCalls, CarSlotCalls, CarXform,
+    ConstructCalls, EmbeddedCalls, EmitCalls, HookCalls, SlotCalls, SolidCalls, StrutCalls, WalkCalls, BLENDED,
 };
 pub use probe::{ground_probe, GroundCalls, ProbeTuning, RayBlockId, WheelTuning, PROBE_HIT_DIST, PROBE_PROLOGUE};
 pub use refresh_pose::{

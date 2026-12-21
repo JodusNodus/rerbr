@@ -2612,6 +2612,7 @@ dependencies = [
  "rbr-math",
  "rbr-recording",
  "rerbr-car-contract",
+ "rerbr-water",
  "windows-sys 0.61.2",
 ]
 
@@ -2732,6 +2733,7 @@ dependencies = [
  "rerbr-car-tests",
  "rerbr-contacts",
  "rerbr-tyre-model",
+ "rerbr-water",
  "serde_json",
 ]
 

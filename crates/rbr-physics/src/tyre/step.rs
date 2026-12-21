@@ -202,6 +202,7 @@ pub fn step(f: &mut Frame, a: &StepArgs, ngp: &TyreThermal, tyre_model: Option<M
     let mut model_weight = 0.0;
     let mut temperatures = None;
     let mut normal_torque = None;
+    let mut drag_torque = 0.0;
     if let Some(tyre_model) = tyre_model {
         let stiffness_scale = if heat_lerps { k } else { 1.0 };
         if let Some(out) = tyre_model(&model::input(f, a.dt, k, stiffness_scale, rubber_grip, ngp)) {
@@ -209,6 +210,7 @@ pub fn step(f: &mut Frame, a: &StepArgs, ngp: &TyreThermal, tyre_model: Option<M
             model_weight = out.weight;
             temperatures = out.temperatures;
             normal_torque = out.normal_torque;
+            drag_torque = out.drag_torque;
         }
     }
     let (force, torque) = forces::solve_forces(f, a.dt, a.torque_in, model_weight, normal_torque);
@@ -217,7 +219,11 @@ pub fn step(f: &mut Frame, a: &StepArgs, ngp: &TyreThermal, tyre_model: Option<M
     // adds the torsion torque at 24 bits.
     let rolling = forces::rolling_torque(rolling_input(f));
     f.scratch.rolling_torque = rolling as f32;
-    let reaction_torque = round24(rolling + f64::from(f.scratch.torsion_torque)) as f32;
+    let mut reaction_torque = round24(rolling + f64::from(f.scratch.torsion_torque)) as f32;
+    // A model's drag (ours) on the wheel; never with NGP's tyre (0).
+    if drag_torque != 0.0 {
+        reaction_torque += drag_torque;
+    }
     let sticking_load = f.scratch.normal_force * OUTPUT_SCALE * f.scratch.sticking_weight;
 
     let rolling_torque = f.scratch.rolling_torque;

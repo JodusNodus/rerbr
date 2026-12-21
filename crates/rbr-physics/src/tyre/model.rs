@@ -47,6 +47,10 @@ pub struct ForceInput {
     pub soil_thickness: f32,
     /// The surface's wetness, 0 dry to 1 wet (`WaterFactor`).
     pub water_factor: f32,
+    /// The water standing above the road texture's tops, m, where the run's water map covers the wheel's contact
+    /// (`rerbr_water`, ours); `None` elsewhere. NGP's step does not read it: [`input`] leaves it `None`, the host fills
+    /// it in.
+    pub water_depth: Option<f32>,
     /// The sine of the tyre's inclination to the ground, in the wheel's frame: negative with its top leaning towards
     /// the car (negative camber), whose thrust then points inwards (NGP's sliding model takes `0.1` of it off the
     /// lateral slip).
@@ -114,6 +118,9 @@ pub struct ForceOutput {
     /// The patch's torque about the contact normal (`normal_axis`) on the wheel, N·m, in place of NGP's low-speed hold
     /// torque by the weight (`forces::solve_forces`); `None` keeps NGP's hold.
     pub normal_torque: Option<f32>,
+    /// A drag's torque on the wheel about its spin axis, N·m, in the rolling resistance's sign (it opposes the spin):
+    /// added to the wheel's reaction torque, not to the tyre's heat (standing water's, `notes/water.md`). 0: none.
+    pub drag_torque: f32,
 }
 
 /// A tyre model on one wheel's step: `None` leaves it NGP's.
@@ -171,6 +178,7 @@ pub fn input(
         tread_left: if depth > 0.0 { s.tread_remaining / depth } else { 1.0 },
         soil_thickness: s.soil_thickness,
         water_factor: s.water_factor,
+        water_depth: None,
         inclination_sin: s.inclination_sin,
         surface_classes: [UNKNOWN_CLASS; 2],
         surface_blend: 0.0,

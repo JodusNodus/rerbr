@@ -211,6 +211,7 @@ pub fn boot_playback(
     let typed = typed.finish_boot(playback.runner.image(), init);
     playback.runner.end_boot();
     playback.runner.set_typed(typed);
+    playback.runner.models.set_water(image.water.clone());
     Ok((playback, image))
 }
 
@@ -230,6 +231,7 @@ pub fn boot_world(
     // The boot's route stays as the image's memory: the stage's words live in the store, which nothing freezes.
     let world = boot::world_of(&image, playback.runner.unheld_image());
     playback.runner.set_world(world);
+    playback.runner.models.set_water(image.water.clone());
     Ok((playback, image))
 }
 

@@ -8,7 +8,7 @@ use super::fields::{
     SETUP_PLATFORM_HEIGHT, SETUP_PLATFORM_HEIGHT_HEADER, SETUP_STEERING_ROD_LENGTH, SETUP_STEERING_ROD_LENGTH_HEADER,
     SETUP_TOP_MOUNT, SETUP_TOP_MOUNT_POSITION, STATE, STRUT, TYRE_SCRATCH,
 };
-use super::host::{BlendCalls, EmbeddedCalls};
+use super::host::{BlendCalls, EmbeddedCalls, BLENDED};
 use super::probe::WheelTuning;
 use super::refresh_pose::{DEF_STEERING_ROD_LENGTH, DEF_STRUT_DIM_Z};
 use super::store::WheelStore;
@@ -117,6 +117,45 @@ pub fn blend_tags<S: WheelStore>(host: &mut impl BlendCalls, mem: &mut S, this: 
     );
     host.blend_materials(this + BLEND_OPS, s1, s2, a, b, z);
     mem.set(this, slot::last_tags, [x, y, z.to_bits()]);
+}
+
+/// [`blend_tags`] on a road whose water map gives the wetness `wetness` at the contact (ours, `notes/water.md`): a
+/// road tag's entry is its family's dry, damp and wet entries mixed at the wetness (`rerbr_water::Family::at`), its
+/// `WaterFactor` too, so the tyre type's wet slope (the coefficients) and the blend take the local water; any other
+/// tag's entry is its own. The stores are [`blend_tags`]'.
+pub fn blend_tags_wet<S: WheelStore>(
+    host: &mut impl BlendCalls,
+    mem: &mut S,
+    this: u32,
+    [x, y]: [u32; 2],
+    z: f32,
+    wetness: f32,
+) {
+    let manager = mem.world_def() + DEF_MATERIALS;
+    let entry = |m: &S, tag: u32| material::tag_entry_with(manager, tag, |at| m.material_u8(at));
+    let values = |m: &S, tag: u32| -> [f32; 13] {
+        let mix = match rerbr_water::family(tag) {
+            Some(f) => f.at(wetness).map(|(id, w)| (entry(m, id), w)),
+            None => [(entry(m, tag), 1.0), (entry(m, tag), 0.0)],
+        };
+        BLENDED.map(|at| m.material_f32(mix[0].0 + at) * mix[0].1 + m.material_f32(mix[1].0 + at) * mix[1].1)
+    };
+    let (v1, v2) = (values(mem, x), values(mem, y));
+    let water = |v: &[f32; 13]| v[BLENDED.iter().position(|&at| at == MAT_WATER_FACTOR).expect("blended")];
+    let (a, b) = host.blend_coefficients(
+        this + TYRE_SCRATCH,
+        mem.material_u32(entry(mem, x) + MAT_CLASS),
+        mem.material_u32(entry(mem, y) + MAT_CLASS),
+        water(&v1),
+        water(&v2),
+    );
+    host.blend_material_values(this + BLEND_OPS, &v1, &v2, a, b, z);
+    mem.set(this, slot::last_tags, [x, y, z.to_bits()]);
+}
+
+/// The tyre scratch of the wheel at `this`.
+pub fn tyre_scratch(this: u32) -> u32 {
+    this + TYRE_SCRATCH
 }
 
 /// The surface classes (`+0x148`) of the two materials the last `blend_tags` blended on the wheel whose tyre scratch is

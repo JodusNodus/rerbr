@@ -72,6 +72,9 @@ pub struct Surface {
     pub wetness: f32,
     /// Soil depth at the hit, m (0 on a hard surface).
     pub soil_depth: f32,
+    /// The water standing above the road texture's tops at the hit, m, where the world's water map knows it
+    /// (`rerbr_water`); `None` takes the wetness's uniform film.
+    pub water_depth: Option<f32>,
 }
 
 /// One step's inputs to a tyre: the car's own quantities at one wheel.
@@ -754,6 +757,7 @@ impl Tyre for Brush {
             pressure: 0.0,
             pressure_factor: low_mu,
             wetness: f64::from(x.surface.wetness),
+            water_depth: x.surface.water_depth.map(f64::from),
             hydroplaning: true,
             temp_grip: match &self.thermal {
                 Some((p, t)) if tread::GRIP_FROM_TEMPERATURE => tread::grip_factor(&p.data, t.grip_temperature()),
@@ -821,7 +825,15 @@ impl Tyre for Brush {
         // smoothed to zero at standstill (the 0.5 m/s knee of the old drag form, on the spin's own speed).
         let spin_speed = x.spin * x.radius;
         let rolling = self.compound.rolling_coefficient(&x.surface, spin_speed);
-        let rolling_moment = -rolling * x.load * x.radius * spin_speed / (spin_speed * spin_speed + 0.25).sqrt();
+        let spin_sign = spin_speed / (spin_speed * spin_speed + 0.25).sqrt();
+        let rolling_moment = -rolling * x.load * x.radius * spin_sign;
+        // Standing water's drag (`brush::water_drag`), as a moment on the wheel as the rolling resistance's: a rolling
+        // wheel's patch then carries it to the car. Not heat in the tyre (the water takes it).
+        let drag = x
+            .surface
+            .water_depth
+            .map_or(0.0, |h| brush::water_drag(f64::from(h), f64::from(x.width), f64::from(x.v_forward.abs())) as f32);
+        let rolling_with_drag = rolling_moment - drag * x.radius * spin_sign;
         if let Some((p, t)) = &mut self.thermal {
             // The patch's slip power (the force held times the slip velocity, each axis), the tread blocks' elastic
             // cycle at the slip stiffnesses the steady patch took, and the rolling resistance's power heat the tyre;
@@ -873,7 +885,7 @@ impl Tyre for Brush {
         Force {
             forward,
             left: left + soil_left as f32,
-            rolling_moment,
+            rolling_moment: rolling_with_drag,
             moment_up: (-steady.trail * f64::from(left)) as f32,
             long_slip: steady.sx as f32,
             lat_slip: steady.sy as f32,
@@ -905,6 +917,7 @@ mod tests {
                 friction_kinetic: 0.95,
                 wetness: 0.0,
                 soil_depth: 0.0,
+                water_depth: None,
             },
         }
     }
@@ -982,6 +995,7 @@ mod tests {
             friction_kinetic: 0.9,
             wetness: 0.0,
             soil_depth: 0.009,
+            water_depth: None,
         }
     }
 
@@ -1104,6 +1118,22 @@ mod tests {
         let fresh = slides.tread_report().unwrap();
         assert_eq!(fresh.worn, 0.0);
         assert!(hot.budget.seconds > 1.0 && fresh.budget.seconds == 0.0 && fresh.surface == 75.0, "{fresh:?} {hot:?}");
+    }
+
+    #[test]
+    fn standing_water_drags_the_wheel_as_a_moment_and_a_film_does_not() {
+        let at = |depth: Option<f32>| {
+            let mut x = rolling(25.0, 0.0);
+            x.surface.wetness = 1.0;
+            x.surface.water_depth = depth;
+            settle(&mut Brush::new(default_compound()), &x, 300)
+        };
+        let (dry_map, film, puddle) = (at(None), at(Some(0.3e-3)), at(Some(0.02)));
+        assert_eq!(film.rolling_moment, dry_map.rolling_moment, "a film under the texture's drain drags nothing");
+        let drag = brush::water_drag(0.02, 0.2, 25.0) as f32 * 0.315;
+        let spin = 25.0 / (25.0f32 * 25.0 + 0.25).sqrt();
+        assert!((dry_map.rolling_moment - puddle.rolling_moment - drag * spin).abs() < 1e-2, "{puddle:?} {drag}");
+        assert!(puddle.forward.abs() < 0.01, "the drag is the wheel's, not a patch force: {puddle:?}");
     }
 
     #[test]
@@ -1321,6 +1351,7 @@ mod tests {
             pressure: 0.0,
             pressure_factor: 1.0,
             wetness: 0.0,
+            water_depth: None,
             hydroplaning: true,
             temp_grip: 1.0,
             surf_static: 0.9,
