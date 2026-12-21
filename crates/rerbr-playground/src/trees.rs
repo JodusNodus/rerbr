@@ -1,10 +1,10 @@
 //! Spa Chevron's Poly Haven tree bakes. Each atlas holds four views
 //! side by side (track maker a8e4a2972, trees::card_triangles).
 use super::{
-    scenery::{self, Kind},
+    scenery::{self, Kind, Model},
     Mesh,
 };
-use rbr_btb_writer::{bank::TextureZip, materials, objects::Objects};
+use rbr_btb_writer::{bank::TextureZip, objects::Objects};
 use std::path::Path;
 
 const MODELS: [&str; 8] = [
@@ -29,14 +29,6 @@ const SHRUBS: [&str; 4] =
     ["shrub_02__shrub_02_a", "shrub_02__shrub_02_b", "shrub_02__shrub_02_c", "shrub_02__shrub_02_d"];
 
 const THICK: [&str; 2] = ["shrub_02__shrub_02_a#bush", "shrub_02__shrub_02_d#bush"];
-
-struct Model {
-    half_width: f32,
-    width: u32,
-    height: u32,
-    pixels: Vec<u8>,
-    mesh: Mesh,
-}
 
 pub struct Forest(Vec<Model>);
 
@@ -125,58 +117,11 @@ impl Forest {
     ) -> Result<(), String> {
         // Keep tall trees and undergrowth in separate distance bands.
         let (trees, low) = self.0.split_at_mut(MODELS.len());
-        for (mut models, kind) in [(trees, Kind::Canopy), (low, Kind::Shrub)] {
-            while !models.is_empty() {
-                let mut height = 0;
-                let mut count = 0;
-                for model in models.iter() {
-                    let row = model.height.next_multiple_of(64) + 64;
-                    if height + row > 4096 && count > 0 {
-                        break;
-                    }
-                    height += row;
-                    count += 1;
-                }
-                let (rows, rest) = models.split_at_mut(count);
-                models = rest;
-                let (width, pixels, mesh) = atlas(rows, height);
-                if mesh.positions.is_empty() {
-                    continue;
-                }
-                let name = format!(r"yard\tree_{}", names.len());
-                let texture = bank.put(rbr_image::encode(true, width, height, pixels), "dds")?;
-                materials::section(sections, &name, &texture, true);
-                scenery::write(&mesh, objects, &name, kind)?;
-                names.push(name);
-            }
+        for (models, kind) in [(trees, Kind::Canopy), (low, Kind::Shrub)] {
+            scenery::write_cards(models, kind, bank, objects, sections, names)?;
         }
         Ok(())
     }
-}
-
-// Stack the original four-view strips without resampling. Leave a transparent
-// gutter top and bottom so adjacent trees don't bleed into the lower mips.
-fn atlas(rows: &mut [Model], height: u32) -> (u32, Vec<u8>, Mesh) {
-    let width = rows.iter().map(|m| m.width).max().unwrap().next_multiple_of(64);
-    let mut pixels = vec![0; (width * height * 4) as usize];
-    let mut mesh = Mesh::default();
-    let mut y = 32;
-    for m in rows {
-        for (i, line) in m.pixels.chunks_exact(m.width as usize * 4).enumerate() {
-            let start = (y as usize + i) * width as usize * 4;
-            pixels[start..start + line.len()].copy_from_slice(line);
-        }
-        mesh.positions.append(&mut m.mesh.positions);
-        mesh.normals.append(&mut m.mesh.normals);
-        mesh.uvs.extend(
-            m.mesh
-                .uvs
-                .iter()
-                .map(|[u, v]| [u * m.width as f32 / width as f32, (y as f32 + v * m.height as f32) / height as f32]),
-        );
-        y += m.height.next_multiple_of(64) + 64;
-    }
-    (width, pixels, mesh)
 }
 
 fn cards(mesh: &mut Mesh, [x, base, z]: [f32; 3], height: f32, half: f32, angle: f32) {
@@ -218,7 +163,7 @@ fn packed_tree_strips_keep_their_pixels_and_uvs() {
         cards(&mut mesh, [0.; 3], 2., 1., 0.);
         Model { half_width: 0.5, width, height: 64, pixels: vec![byte; width as usize * 64 * 4], mesh }
     };
-    let (width, pixels, mesh) = atlas(&mut [row(64, 22), row(128, 33)], 256);
+    let (width, pixels, mesh) = scenery::atlas(&mut [row(64, 22), row(128, 33)], 256);
     assert_eq!(width, 128);
     for (i, card) in mesh.uvs.chunks_exact(6).enumerate() {
         let x = (card[0][0] + card[2][0]) * 0.5 * width as f32;

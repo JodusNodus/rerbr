@@ -1,8 +1,76 @@
 //! Pack only visual scenery into the viewer's 128 m BTB cells. An object
 //! spanning the whole compound defeats frustum and distance culling.
 use super::{Mesh, M};
-use rbr_btb_writer::{mesh, objects::Objects};
+use rbr_btb_writer::{bank::TextureZip, materials, mesh, objects::Objects};
 use std::collections::BTreeMap;
+
+pub(super) struct Model {
+    pub half_width: f32,
+    pub width: u32,
+    pub height: u32,
+    pub pixels: Vec<u8>,
+    pub mesh: Mesh,
+}
+
+pub(super) fn write_cards(
+    mut models: &mut [Model],
+    kind: Kind,
+    bank: &mut TextureZip,
+    objects: &mut Objects,
+    sections: &mut String,
+    names: &mut Vec<String>,
+) -> Result<(), String> {
+    let prefix = if matches!(kind, Kind::Tuft) { "verge" } else { "tree" };
+    while !models.is_empty() {
+        let mut height = 0;
+        let mut count = 0;
+        for model in models.iter() {
+            let row = model.height.next_multiple_of(64) + 64;
+            if height + row > 4096 && count > 0 {
+                break;
+            }
+            height += row;
+            count += 1;
+        }
+        let (rows, rest) = models.split_at_mut(count);
+        models = rest;
+        let (width, pixels, mesh) = atlas(rows, height);
+        if mesh.positions.is_empty() {
+            continue;
+        }
+        let name = format!(r"yard\{prefix}_{}", names.len());
+        let texture = bank.put(rbr_image::encode(true, width, height, pixels), "dds")?;
+        materials::section(sections, &name, &texture, true);
+        write(&mesh, objects, &name, kind)?;
+        names.push(name);
+    }
+    Ok(())
+}
+
+// Stack the plant textures without resampling. Leave a transparent
+// gutter top and bottom so adjacent rows don't bleed into the lower mips.
+pub(super) fn atlas(rows: &mut [Model], height: u32) -> (u32, Vec<u8>, Mesh) {
+    let width = rows.iter().map(|m| m.width).max().unwrap().next_multiple_of(64);
+    let mut pixels = vec![0; (width * height * 4) as usize];
+    let mut mesh = Mesh::default();
+    let mut y = 32;
+    for m in rows {
+        for (i, line) in m.pixels.chunks_exact(m.width as usize * 4).enumerate() {
+            let start = (y as usize + i) * width as usize * 4;
+            pixels[start..start + line.len()].copy_from_slice(line);
+        }
+        mesh.positions.append(&mut m.mesh.positions);
+        mesh.normals.append(&mut m.mesh.normals);
+        mesh.uvs.extend(
+            m.mesh
+                .uvs
+                .iter()
+                .map(|[u, v]| [u * m.width as f32 / width as f32, (y as f32 + v * m.height as f32) / height as f32]),
+        );
+        y += m.height.next_multiple_of(64) + 64;
+    }
+    (width, pixels, mesh)
+}
 
 #[derive(Clone, Copy)]
 pub enum Kind {

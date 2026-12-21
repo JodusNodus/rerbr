@@ -2,7 +2,7 @@
 //! on the open straights and let nettles run up the shaded banks.
 use super::{banks::hash, plan, surface::dryness, terrain::field, Mesh};
 use geo::{Buffer, Contains, MultiPolygon, Point};
-use rbr_btb_writer::{bank::TextureZip, materials, objects::Objects, road::Line};
+use rbr_btb_writer::{bank::TextureZip, objects::Objects, road::Line};
 use std::collections::HashMap;
 use std::path::PathBuf;
 
@@ -309,37 +309,31 @@ pub fn write(
     names: &mut Vec<String>,
 ) -> Result<(), String> {
     let clear = grass.buffer(-0.49 * super::UNITS_PER_METRE);
+    use super::scenery::{self, Kind, Model};
+    let mut rows = Vec::new();
+    let mut add = |width, height, pixels, mesh| rows.push(Model { half_width: 0.5, width, height, pixels, mesh });
     for (i, mesh) in meadow(terrain, &clear).into_iter().enumerate() {
-        let texture = bank.put(rbr_image::encode(true, 256, 256, meadow_tile(i)), "dds")?;
-        let name = format!("yard\\meadow_{i}");
-        materials::section(sections, &name, &texture, true);
-        super::scenery::write(&mesh, objects, &name, super::scenery::Kind::Tuft)?;
-        names.push(name);
+        add(256, 256, meadow_tile(i), mesh);
     }
-    let Some(home) = std::env::var_os("HOME") else { return Ok(()) };
-    let dir = PathBuf::from(home).join("rerbr-tracks/assets/catalogue/tufts/cards-v1");
-    let paths = CARDS.map(|key| dir.join(format!("{key}.png")));
-    if !paths.iter().all(|p| p.is_file()) {
-        return Ok(());
-    }
-    for ((key, path), mesh) in CARDS.into_iter().zip(paths).zip(plant(terrain, &clear)) {
-        let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let (w, h, rgba) = rbr_image::decode_png(&bytes).map_err(|e| format!("{key}: {e}"))?;
-        let texture = if key.starts_with("g2_") {
-            if w < 2 || h < 2 {
-                return Err(format!("{key}: invalid grass card dimensions"));
+    if let Some(home) = std::env::var_os("HOME") {
+        let dir = PathBuf::from(home).join("rerbr-tracks/assets/catalogue/tufts/cards-v1");
+        let paths = CARDS.map(|key| dir.join(format!("{key}.png")));
+        if paths.iter().all(|p| p.is_file()) {
+            for ((key, path), mesh) in CARDS.into_iter().zip(paths).zip(plant(terrain, &clear)) {
+                let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+                let (w, h, rgba) = rbr_image::decode_png(&bytes).map_err(|e| format!("{key}: {e}"))?;
+                if key.starts_with("g2_") {
+                    if w < 2 || h < 2 {
+                        return Err(format!("{key}: invalid grass card dimensions"));
+                    }
+                    add(w / 2, h / 2, blade_tile(w, h, &rgba), mesh);
+                } else {
+                    add(w, h, rgba, mesh);
+                }
             }
-            rbr_image::encode(true, w / 2, h / 2, blade_tile(w, h, &rgba))
-        } else {
-            rbr_image::encode(true, w, h, rgba)
-        };
-        let texture = bank.put(texture, "dds")?;
-        let name = format!("yard\\verge_{key}");
-        materials::section(sections, &name, &texture, true);
-        super::scenery::write(&mesh, objects, &name, super::scenery::Kind::Tuft)?;
-        names.push(name);
+        }
     }
-    Ok(())
+    scenery::write_cards(&mut rows, Kind::Tuft, bank, objects, sections, names)
 }
 
 #[test]
