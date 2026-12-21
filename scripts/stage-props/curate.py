@@ -1,0 +1,41 @@
+"""Write a Belgian Ardennes selection next to an existing track-maker index."""
+
+import json
+import sys
+from pathlib import Path
+
+# Keep regional selection separate from provenance and collision metadata.
+SETTINGS = {
+    "Road": "be_chevron_left be_chevron_right be_bends be_concrete_pole be_rail be_blocks",
+    "Pasture": "be_wire be_stile field_wall spring_trough pasture_gate pasture_rails buttercup dock",
+    "Forest": "be_logs_a be_logs_b forest_stack forest_table bracken foxglove",
+    "Village": "village_stop brick_mailbox power_cabinet",
+    "Event": "be_exclusion be_closure crowd_rail tyre_bundle works_barrier",
+    "Verge": "red_fescue dry_bent oxeye cocksfoot hairgrass rush yarrow nettle",
+}
+SETTING = {
+    "rerbr/" + slug: group
+    for group, slugs in SETTINGS.items()
+    for slug in slugs.split()
+}
+LOCAL = {
+    "Forest": "polyhaven/dead_tree_trunk polyhaven/dead_tree_trunk_02 polyhaven/dry_branches_medium_01 polyhaven/tree_stump_01 polyhaven/tree_stump_02 polyhaven/rock_face_01 sketchfab/log_pile_game_ready_2k_pbr",
+    "Village": "polyhaven/painted_wooden_bench polyhaven/wooden_picnic_table",
+    "Pasture": "sketchfab/hay_bales",
+    "Road": "sketchfab/guardrail_and_terminal polyhaven/concrete_road_barrier_02",
+}
+SETTING.update({key: group for group, keys in LOCAL.items() for key in keys.split()})
+
+
+def curate(root):
+    index = json.loads((root / "props-index.json").read_text())
+    if index["version"] != 1:
+        raise ValueError("Expected version 1 model index")
+    index["models"] = [r for r in index["models"] if r["id"] in SETTING]
+    (root / "props-belgium.json").write_text(
+        json.dumps(index, indent=2, ensure_ascii=False) + "\n"
+    )
+
+
+if __name__ == "__main__":
+    curate(Path(sys.argv[1]))

@@ -46,3 +46,23 @@ Overlapping transparent areas still cost fill rate.
 Open `vegetation.jpg` for the plant sheet or `index.html?category=vegetation` for the
 individual GLBs. The generator in `scripts/stage-props/plants.py` draws stems, tapered
 leaves and seed heads from the plant ID and view number. The same inputs reproduce both views.
+
+## Belgian Ardennes selection
+
+The catalogue writes `props-belgium.json` beside the complete index. After installing, run
+`python3 scripts/stage-props/curate.py ~/rerbr-tracks/assets` to include suitable local third-party
+props with their existing credits. Pass the resulting path to `--props-index` for new stages.
+Keep the full index for existing edits that use other IDs. The regional list describes the
+setting, not the country of manufacture. The gallery filters on region, setting and category.
+
+The twelve `rerbr/be_*` models in `belgium.jpg` use one material each and 48–624 triangles
+(track-maker model loader). The red chevrons, blue distance plate, pole mount and alternating
+blocks follow [Wallonia's bend photographs](https://securotheque.wallonie.be/b-dimensionnement-horizontal/b-largeur-de-voiries-profil-en-travers/b-virages/signalisation-des-virages).
+The pedestrian board and side-road closure use the C19 and C3 motifs from the
+[Belgian rally guide](https://centredecrise.be/fr/file/521/download?token=_-Odwvxj#page=37).
+All artwork is procedural. These are scenery approximations.
+
+Space rail and concrete spans at 4 m. The concrete pole is a standalone sign support with
+no wires. The rail, blocks, pole and timber piles have box collision. Tape, temporary
+closures, free-standing signs, pasture wire and stiles are decorative. Keep their footprints
+outside the driving line. Alternate the loose piles with the strapped stack along logging tracks.

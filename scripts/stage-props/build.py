@@ -1,11 +1,14 @@
 """Generate original ReRBR scenery and a track-maker model index."""
 
 import json
-from pathlib import Path
 import sys
+from pathlib import Path
+
 import numpy as np
-from mesh import Model
+
+import belgium
 import plants
+from mesh import Model
 
 
 def pole(m, transformer=False):
@@ -296,7 +299,7 @@ def build(root):
     vegetation = [
         (slug, name, "vegetation", (w, h)) for slug, name, w, h in plants.PLANTS
     ]
-    for slug, name, category, make in MODELS + vegetation:
+    for slug, name, category, make in belgium.MODELS + MODELS + vegetation:
         path = root / "rerbr" / slug / (slug + ".glb")
         path.parent.mkdir(parents=True, exist_ok=True)
         if category == "vegetation":
@@ -315,7 +318,19 @@ def build(root):
             unit=1.0,
             size=size,
             collides=category != "vegetation"
-            and slug not in ("crowd_rail", "works_barrier", "verge_post"),
+            and slug
+            not in (
+                "crowd_rail",
+                "works_barrier",
+                "verge_post",
+                "be_chevron_left",
+                "be_chevron_right",
+                "be_bends",
+                "be_exclusion",
+                "be_closure",
+                "be_wire",
+                "be_stile",
+            ),
             licence="GPL-3.0-or-later",
             credit="ReRBR stage props",
         )

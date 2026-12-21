@@ -1,13 +1,15 @@
 """Small indexed meshes for static roadside objects. Author in metres, Z up, front -Y."""
 
-from functools import lru_cache
 import io
 import json
 import math
 import struct
+from functools import lru_cache
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
+
+import belgium
 
 COLOURS = {
     "oak": (145, 117, 85),
@@ -71,7 +73,10 @@ def tile(key):
         n += 0.09 * field(58, 62) + 0.06 * field(6, 25)
     if key == "tread":
         n -= 0.46 * (((x + np.abs(y - 128) * 0.45) % 26 < 4) | ((y % 55) < 5))
-    rgb = np.broadcast_to(np.array(COLOURS[key], float), (TILE, TILE, 3)).copy()
+    base = key
+    if key.startswith("be_"):
+        base = "blue" if key == "be_distance" else "ivory"
+    rgb = np.broadcast_to(np.array(COLOURS[base], float), (TILE, TILE, 3)).copy()
     if key == "stripes":
         rgb[((x + y * 0.19) % 64) < 31] = [190, 35, 27]
     if key in ("stripes", "green", "gold", "orange", "ivory", "red", "blue", "zinc"):
@@ -96,6 +101,8 @@ def tile(key):
             [(150, 69), (90, 147), (126, 140), (111, 199), (170, 116), (132, 121)],
             "#161a16",
         )
+    if key.startswith("be_"):
+        belgium.artwork(img, key)
     return img
 
 

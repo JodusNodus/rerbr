@@ -1,15 +1,22 @@
 """Publish the rendered library, a contact sheet and a portable source bundle."""
 
 import json
-from pathlib import Path
 import sys
 import zipfile
+from pathlib import Path
+
 from PIL import Image, ImageDraw, ImageFont
+
+from curate import SETTING, curate
 
 
 def catalogue(root):
     records = json.loads((root / "props-index.json").read_text())["models"]
     counts = json.loads((root / "triangles.json").read_text())
+    curate(root)
+    regional = [r for r in records if r["id"].startswith("rerbr/be_")]
+    if regional:
+        contact_sheet(root, regional, counts, "Belgium · Road and rally", "belgium.jpg")
     cards = contact_sheet(root, records, counts, "Ardennes roadsides", "sheet.jpg")
     plants = [item for item in records if item["category"] == "vegetation"]
     if plants:
@@ -77,11 +84,12 @@ def contact_sheet(root, records, counts, title, filename):
         dims = " × ".join(f"{v:.2f}" for v in r["size"])
         detail = f"{dims} m   ·   {counts[r['id']]} tris"
         label(x + 15, y + 360, detail, 17, "#485a50")
-        cards.append(f"""<article data-group="{r['category']}">
-        <a href="{src}"><img width="700" height="500" src="{src.with_suffix('.jpg')}" alt="{r['name']}"></a>
-        <section><small>{r['category']}  /  {'solid' if r['collides'] else 'scenery'}</small>
-        <h2>{r['name']}</h2><p>{detail}</p>
-        <footer><button title="Copy model ID">{r['id']}</button><a download href="{r['path']}">GLB ↓</a></footer>
+        setting = SETTING.get(r["id"], "General")
+        cards.append(f"""<article data-group="{r["category"]}" data-setting="{setting}">
+        <a href="{src}"><img width="700" height="500" src="{src.with_suffix(".jpg")}" alt="{r["name"]}"></a>
+        <section><small>{setting} / {r["category"]}  /  {"solid" if r["collides"] else "scenery"}</small>
+        <h2>{r["name"]}</h2><p>{detail}</p>
+        <footer><button title="Copy model ID">{r["id"]}</button><a download href="{r["path"]}">GLB ↓</a></footer>
         </section></article>""")
     sheet.save(root / filename, quality=94)
     return cards
