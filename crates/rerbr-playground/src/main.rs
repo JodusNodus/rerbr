@@ -5,6 +5,7 @@ mod landscape;
 mod lanes;
 mod plan;
 mod quarry;
+mod scenery;
 mod service;
 mod shoulders;
 mod signs;
@@ -124,7 +125,7 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
     let plan = plan::build();
     let mut objects = Objects::new(&folder.join("Objects.zip"), "yard")?;
     let mut bank = TextureZip::new(&folder.join("Textures.zip"))?;
-    let mut forest = cache.map(|dir| trees::Forest::load(dir, &mut bank)).transpose()?;
+    let mut forest = cache.map(trees::Forest::load).transpose()?;
     let mut sections = String::new();
     let mut names = vec![];
     let mut maps = String::new();
@@ -194,6 +195,8 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
             materials::section_with(&mut sections, &short, &texture, false, &extras);
             bare.write(&mut objects, &short, true)?;
             names.push(short);
+        } else if matches!(name.as_str(), "yard\\flint" | "yard\\shale") {
+            scenery::write(&geometry, &mut objects, &name, scenery::Kind::Chip)?;
         } else {
             geometry.write(&mut objects, &name, id != 0)?;
         }
@@ -209,7 +212,7 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
         }
     }
     if let Some(forest) = forest {
-        forest.write(&mut objects, &mut sections, &mut names)?;
+        forest.write(&mut bank, &mut objects, &mut sections, &mut names)?;
     }
     wear::rubber(&plan.tarmac, &mut bank, &mut objects, &mut sections, &mut names)?;
     bank.finish()?;
@@ -222,7 +225,7 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
         name: "Playground (rerbr)",
         physics: "gravel",
         author: "ReRBR",
-        version: "0.22",
+        version: "0.23",
         length_km: finish / 1000.,
         comment: if circuit { "Free roam on gravel and tarmac" } else { "Suspension test lane" },
         splashscreen: None,

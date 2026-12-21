@@ -66,6 +66,15 @@ The review folder is `~/rerbr-tracks/playground-progress`. Serve that folder ove
 as `progress/` under the LAN gallery root. Bookmark `progress/` for the page or `progress/latest.jpg`
 for the single image. The visible page checks for updates once a minute. Keep the generated files local.
 
+## Scenery performance
+
+In 0.23 the generator groups grass clumps, small stones and tree cards by the viewer’s 128 m
+BTB cells. Keep all faces of each plant or stone together. The viewer measures from the camera
+to the group centre and expands the authored `LODOut` bands (`stage/btb.rs`). Grass clumps and
+chips draw to 150 m, shrubs and saplings to 250 m. Tall trees keep their full reach. With the
+local tree bakes the generator stacks strips into shared textures and indexes each card with
+four vertices. The prepared mixed course’s collision file matches 0.22 byte for byte.
+
 ## Generate and drive the Playground
 
 The generator reads the ordered paths of the SVG's `lap` group and drift paths

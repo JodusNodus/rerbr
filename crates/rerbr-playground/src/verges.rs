@@ -313,7 +313,7 @@ pub fn write(
         let texture = bank.put(rbr_image::encode(true, 256, 256, meadow_tile(i)), "dds")?;
         let name = format!("yard\\meadow_{i}");
         materials::section(sections, &name, &texture, true);
-        mesh.write(objects, &name, false)?;
+        super::scenery::write(&mesh, objects, &name, super::scenery::Kind::Tuft)?;
         names.push(name);
     }
     let Some(home) = std::env::var_os("HOME") else { return Ok(()) };
@@ -336,7 +336,7 @@ pub fn write(
         let texture = bank.put(texture, "dds")?;
         let name = format!("yard\\verge_{key}");
         materials::section(sections, &name, &texture, true);
-        mesh.write(objects, &name, false)?;
+        super::scenery::write(&mesh, objects, &name, super::scenery::Kind::Tuft)?;
         names.push(name);
     }
     Ok(())
