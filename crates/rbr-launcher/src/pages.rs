@@ -492,6 +492,7 @@ impl Form {
             self.precipitation,
             self.wear,
             self.tyre,
+            self.gravel_setup_maps.clone(),
         )
     }
 
@@ -591,7 +592,7 @@ impl Form {
         let index = self.setup_car.unwrap_or(self.car);
         self.select_setup_of(index);
         let car = self.catalog.cars.get(index).map_or_else(|| "no car".to_owned(), car_label);
-        let map = self.catalog.maps.get(self.map).map_or_else(|| "no stage".to_owned(), catalog::map_label);
+        let map = self.setup_map().map_or_else(|| "no stage".to_owned(), catalog::map_label);
         let subtitle = format!("{car} · {map}");
         if self.setup.ui(ui, self.setup_from.name(), &subtitle) {
             self.page = self.setup_from;

@@ -149,9 +149,15 @@ fn synthetic(name: &str, free: impl Fn(u32) -> bool) -> u32 {
 impl Form {
     /// The launch of a BTB `stage`: its files prepared in the player's folder and named in place of the listed folder,
     /// and the BTB stage's arguments for `rbr-standalone`: the surface, and the retail map whose weather rows it
-    /// plays. Other stages pass unchanged. `None`, with the status, when the files cannot be built.
+    /// plays. Other stages need a surface argument only for an explicit car spec override.
+    /// Returns `None` with the status when the files cannot be built.
     pub fn btb_launch(&mut self, mut stage: Stage, mut extra: Vec<String>) -> Option<(Stage, Vec<String>)> {
-        let Some(btb) = self.catalog.map(stage.map).and_then(Map::btb).cloned() else { return Some((stage, extra)) };
+        let Some(map) = self.catalog.map(stage.map) else { return Some((stage, extra)) };
+        let surface = self.car_surface_for(map);
+        if map.btb().is_some() || surface != map.surface() {
+            extra.extend(["--surface".to_owned(), crate::setup_page::SURFACES[surface as usize].to_owned()]);
+        }
+        let Some(btb) = map.btb().cloned() else { return Some((stage, extra)) };
         match btb.prepare(stage.map, &self.data, &self.here(), self.page == crate::pages::Page::Circuit) {
             Ok(name) => stage.name = name,
             Err(e) => {
@@ -159,7 +165,7 @@ impl Form {
                 return None;
             }
         }
-        extra.extend(["--surface".to_owned(), btb.surface.to_owned(), "--btb".to_owned(), stage::SKY_MAP.to_string()]);
+        extra.extend(["--btb".to_owned(), stage::SKY_MAP.to_string()]);
         Some((stage, extra))
     }
 }

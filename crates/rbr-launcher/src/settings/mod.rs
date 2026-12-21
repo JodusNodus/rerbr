@@ -96,6 +96,8 @@ pub struct Settings {
     /// The road wear (`road_wear`): new, normal or worn; none takes the game's (drawn by the random weather, else
     /// new). The key `wear` before it always held a wear, so it is not read.
     pub wear: Option<u32>,
+    /// Tarmac maps driven with the gravel car in Rally or Circuit.
+    pub gravel_setup_maps: Vec<u32>,
     pub tyre: Option<TyreChoice>,
     pub size: Option<(u32, u32)>,
     /// Every view's horizontal field of view, degrees (`viewer --fov`).
@@ -480,6 +482,7 @@ impl Settings {
                 .get("road_wear")
                 .and_then(|v| WEARS.iter().position(|wear| *wear == v.as_str()))
                 .map(|wear| wear as u32),
+            gravel_setup_maps: launcher.ids("gravel_setup_maps"),
             tyre: launcher.get("tyre").and_then(|v| {
                 if v == "auto" {
                     Some(TyreChoice::Auto)
@@ -641,6 +644,7 @@ impl Settings {
             ("fog", choice(self.fog)),
             ("clouds", choice(self.clouds)),
             ("precipitation", choice(self.precipitation)),
+            ("gravel_setup_maps", joined_ids(&self.gravel_setup_maps)),
             ("road_wear", self.wear.map(|v| WEARS[v.min(2) as usize].to_owned())),
             (
                 "tyre",
@@ -798,6 +802,7 @@ mod tests {
             clouds: Some(Clouds::Partly),
             precipitation: Some(Rain::Moderate),
             wear: Some(2),
+            gravel_setup_maps: vec![41, 1627076],
             tyre: Some(TyreChoice::Fixed(5)),
             size: Some((1920, 1080)),
             fov: Some(72.5),
@@ -1137,6 +1142,7 @@ mod tests {
                 "fog = heavy\n",
                 "clouds = partly\n",
                 "precipitation = moderate\n",
+                "gravel_setup_maps = 41,1627076\n",
                 "road_wear = worn\n",
                 "tyre = 5\n",
                 "size = 1920x1080\n",
