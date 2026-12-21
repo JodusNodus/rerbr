@@ -25,7 +25,11 @@ def catalogue(root):
     if regional:
         contact_sheet(root, regional, counts, "Belgium · Road and rally", "belgium.jpg")
     cards = contact_sheet(root, records, counts, "Ardennes roadsides", "sheet.jpg")
-    plants = [item for item in records if item["category"] == "vegetation"]
+    plants = [
+        item
+        for item in records
+        if item["category"] == "vegetation" and not item["id"].startswith("rerbr/tree_")
+    ]
     if plants:
         contact_sheet(root, plants, counts, "Grasses and wild plants", "vegetation.jpg")
     script = Path(__file__).resolve().parent
@@ -44,6 +48,12 @@ def catalogue(root):
     if strips:
         contact_sheet(root, strips, counts, "Verge and woodland strips", "strips.jpg")
         example += '<a href="strips.jpg">Verge and woodland strips ↗</a>'
+    trees = [r for r in records if r["id"].startswith("rerbr/tree_")]
+    if trees:
+        contact_sheet(root, trees, counts, "Ardennes woodland", "trees.jpg")
+        example += '<a href="trees.jpg">Ardennes woodland ↗</a>'
+        if (root / "crowns.jpg").exists():
+            example += '<a href="crowns.jpg">Tree silhouettes ↗</a>'
     html = (
         (script / "gallery.html")
         .read_text()

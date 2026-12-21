@@ -11,6 +11,7 @@ import farm
 import people
 import plants
 import strips
+import woodland
 from mesh import Model
 
 
@@ -310,13 +311,15 @@ def build(root):
     )
     strip_ids = {row[0] for row in ribbons}
     for slug, name, category, make in (
-        farm.MODELS + people.PEOPLE + belgium.MODELS + MODELS + vegetation + ribbons
+        farm.MODELS + people.PEOPLE + belgium.MODELS + MODELS + vegetation + ribbons + woodland.MODELS
     ):
         path = root / "rerbr" / slug / (slug + ".glb")
         path.parent.mkdir(parents=True, exist_ok=True)
         strip = sources / (slug + ".png")
         if slug in strip_ids:
             size, n = strips.export(path, strip, *make)
+        elif slug.startswith("tree_"):
+            size, n = woodland.export(path, *make)
         elif category == "people":
             size, n = people.export(path, *make)
         elif category == "vegetation":

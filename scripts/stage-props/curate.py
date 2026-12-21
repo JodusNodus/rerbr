@@ -25,6 +25,13 @@ LOCAL = {
     "Pasture": "sketchfab/hay_bales",
     "Road": "sketchfab/guardrail_and_terminal polyhaven/concrete_road_barrier_02",
 }
+SETTING.update(
+    {
+        f"rerbr/tree_{key}_{i}": "Forest"
+        for key in ("oak", "beech", "birch", "alder", "hornbeam", "snag")
+        for i in range(1, 4)
+    }
+)
 SETTING.update({key: group for group, keys in LOCAL.items() for key in keys.split()})
 
 

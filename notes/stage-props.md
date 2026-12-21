@@ -36,6 +36,22 @@ and temporary barricade are decorative. A power pole's box includes its crossarm
 The editor preview in the local track-maker build showed a rotated shelter. Its preview applies
 the glTF frame conversion both on vertex upload and in the model matrix. Check placement in a bake.
 
+## Ardennes trees
+
+`woodland.py` builds three summer variants each of oak, beech, birch, alder and hornbeam
+and three broken trunks from deterministic branch and leaf geometry. See `trees.jpg`.
+Place them by ID, for example `rerbr/tree_oak_2`, `rerbr/tree_alder_3` or `rerbr/tree_snag_1`.
+Scale and turn neighbours independently. Leave room around the wider oaks and sink the base
+of a tree on a bank. All eighteen are visual props in the Forest selection.
+
+A living GLB contains 132 triangles in one masked material. The first four are crossed
+silhouettes projected from the same branch structure as the solid wood. The remaining
+128 form the trunk and five forks. Each 1280 × 800 texture holds two 640 × 736 views over
+a 64-pixel bark strip. Broken trunks are 130 triangles and use only a 1280 × 64 bark map.
+The track maker loads these at 640 × 400 and 640 × 32 respectively through its texture cap.
+Playground packs the originals and handles the timber distance cut separately. Keep the
+quad order and triangle counts in sync with `rerbr-playground/src/woodland.rs` and `scenery.rs`.
+
 ## Verge and woodland strips
 
 For the twelve extra strips, copy the archive's `strips/` directory into `$out/` before
