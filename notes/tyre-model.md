@@ -244,7 +244,9 @@ over the dry tyre on a dry road: dry tyre 0.790 / 0.746 / 0.691 (was 0.790 / 0.7
 speed the patch meets the film at, locked or rolling (the sliding speed at the peak, 1-3 m/s, does not grow with
 it). It takes over the new tread's own partial hydroplaning: the factor is thin_film × wet_loss(d) / wet_loss(new)
 (`brush::wet_speed_factor`), so a new tyre takes the thin film alone (no 1.5 % at 100 km/h on top) and a worn one its
-hydroplaning against new on top, as its fit is (worn over new). The game's tread starts new (`--wear` is the
+hydroplaning against new on top, as its fit is (worn over new). On a stage's water map (2026-12-21, `notes/water.md`)
+the partial hydroplaning takes the map's depth in place of the uniform film (`brush::wet_speed_factor_at`, equal at
+that film), and standing water adds a displacement drag on the wheel (`brush::water_drag`). The game's tread starts new (`--wear` is the
 road's) and wears little (map 41 wet, Fiesta, whole stage: sector wear 0.006-0.009, one sector per wheel 0.04-0.05
 at the end; tread left ≥ 0.95), so in game the wet speed loss is the thin film's. Damp (2026-11-09, `tyre/wet-damp-worn`, a user decision):
 `brush::damp_level` scales the friction by 1 - 0.098 at W 0.25, 1 at W 0 and 1, linear in W between (a blend of two

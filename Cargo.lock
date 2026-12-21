@@ -2656,6 +2656,7 @@ dependencies = [
  "rbr-recording",
  "rbr-school",
  "rbr-sound",
+ "rerbr-water",
  "sha2",
  "texpresso",
  "wayland-client",

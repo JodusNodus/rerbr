@@ -722,6 +722,15 @@ pub(super) fn layouts(device: &wgpu::Device) -> [wgpu::BindGroupLayout; 3] {
             },
             // The cabin's window light that is the same for every face (`renderer::cabin_lights`).
             texture_entry(25, super::cabin_lights::BINDING),
+            // The stage's water map (`renderer::water_map`).
+            texture_entry(
+                26,
+                wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Storage { read_only: true },
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+            ),
         ],
     });
     let shadow_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {

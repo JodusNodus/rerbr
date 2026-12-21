@@ -1924,16 +1924,14 @@ needles and displays from RBRHUD's gauges, drawn into the dial textures from the
 `needles.rs` (ours): a model's needle meshes turned about their pivots by its gauges file
 (`notes/cameras-hud-launcher.md`).
 
-## Static wet roads (2026-12-20)
+## Static wet roads (2026-12-20; the water map 2026-12-21)
 
-Drizzle on damp tarmac (2026-12-21) uses the road's hollows and wear to break up the sheen, with roughness
-0.40 down to 0.13 in wet spots. Grip stays uniformly damp. The bend beyond the bridge at Lescheraines–Arith
-is visible through the sparse drops with the new preset.
-
-Local slopes (user's pick). Wet gravel has longer, rain-sensitive wheel tracks that break on grades. Wet asphalt
-keeps a thicker film near the edges and in local hollows, a thinner film on slopes. No accumulation or drainage
-pass. Spray keeps its own coverage estimate. Sipirkakim bonnet shows separate tracks, Bois de Bie retains verge
-reflections, Lucéram changes little. Dry Odry and damp Sipirkakim captures were byte-identical to baseline.
+Since 2026-12-21 the stage's water map (`notes/water.md`, the map the physics reads) places the puddles, sets wet
+tarmac's film thickness and the damp road's patches, and the spray's and the sound's standing water (user decision:
+it replaces the tuned placement; `renderer::water_map`, `map_water` in `water.wgsl`). Gone: the noise puddles, the
+gravel's wheel-track water and the vertex lowness. Off the map (ground the collision does not call road) the film keeps
+its noise and no water stands. Drizzle on damp tarmac (2026-12-21) breaks up the sheen by the film's patches and the
+map's wetter spots, roughness 0.40 down to 0.13.
 
 ## Enhancements
 

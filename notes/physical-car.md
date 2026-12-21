@@ -378,10 +378,14 @@ pub trait CarPhysics {
     fn apply_impulse(&mut self, at: [f32; 3], impulse: [f32; 3]); // the world's contact response
 }
 pub trait WorldQuery {
-    fn ground(&self, from: [f32; 3], dir: [f32; 3], len: f32) -> Option<GroundHit>; // point, normal, tags, blend, wetness, soil depth
+    fn ground(&self, from: [f32; 3], dir: [f32; 3], len: f32) -> Option<GroundHit>; // point, normal, tags, blend, wetness, soil depth, standing water
     fn surface(&self, tag: u32) -> SurfaceRead;      // the material's class, friction levels, wetness: the world's, not the tyre's
+    fn surface_at(&self, tag: u32, hit: &GroundHit) -> SurfaceRead; // the read at a hit: a road's at the water map's wetness
 }
 ```
+
+The stage's water map (`notes/water.md`, 2026-12-21) reaches the car through `GroundHit::water_depth` and `surface_at`:
+the car takes both tags' reads at the hit and passes the depth to the tyre (partial hydroplaning, displacement drag).
 
 Stage progress is the world's (`DriveLine::progress(position, hint)` on the typed drive line,
 `stage::typed::DriveLine`; there is no `World` type yet, so it does not live on one). NGP's car keeps computing

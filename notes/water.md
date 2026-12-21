@@ -14,7 +14,13 @@ yet. NGP's own physics (the default profile, the gate) never reads it.
 - Cells of 0.25 m in 64 x 64 tiles over the physics frame's ground plane (x, y; z up), only where a road lies (the
   road families' surfaces, `rerbr_water::family`: tarmac hard, gravel and dirt loose). Each cell: wetness 0..1, water
   depth above the texture's tops (m), the road's own relief (ruts, potholes), road and loose flags, its height.
-- Dry weather builds no map: nothing changes there.
+- Dry weather builds no map, and a stage without road families (snow) an empty one: nothing changes there.
+- Build time (release): 0.4-0.7 s a typical stage, 1.9 s the largest (61_M, 235 000 m² of road); the standalone builds
+  it at boot for the profiles that read it, the viewer beside the stage's load.
+- Retail (`tests/retail.rs`, every map, damp and wet): standing water (> 2 mm) under 30 % of any road. Wet, normal
+  wear: 41_M tarmac 0.44 %, film p50/p90/p99 0.07/0.40/1.07 mm on the 29 % of cells above the texture; 21_O gravel
+  3.7/5.6/7.6 % new/normal/worn; 54_O 11.6 % (its built-in dip holds a 30 cm pond). Damp: wetness p10/p50/p90
+  0.21/0.30/0.48 on 41_M, 0.19 % standing.
 
 Build (per cell, in order):
 
@@ -35,14 +41,34 @@ Build (per cell, in order):
 
 - A wheel's surface takes the map's wetness on road tags: each tag's record is its family's dry, damp and wet records
   blended at that wetness (`Family::at`), then the two tags blended as before. Off the road, the tag's own record.
-- NGP car (our tyre set): the wheel's material words before NGP's tyre step, so NGP's grip, wet slope and wear take the
-  local wetness; the depth reaches our tyre in `ForceInput`.
-- Physical car: `GroundHit::water_depth` and `WorldQuery::surface_at` (the stage world's family blend at the hit).
-- Our tyre: the partial hydroplaning (`brush::partial_lift`) on the map's depth in place of the uniform 0.7 mm film;
-  the thin film's loss stays on the wetness (its calibration). Standing water adds the displacement drag
-  1/2 rho C_D b h v^2 (C_D 0.75, ESDU 83042), b the tread width, from 1 mm deep.
+  Wet weather's wetness is 1 everywhere, so there the map acts through the depth alone; damp is where the grip is
+  patchy.
+- NGP car (our tyre set): `CWheel::Unk9900`'s blend (`blend_tags_wet`, at the probe's contact point) takes the mixed
+  records, so NGP's grip, wet slope and wear take the local wetness; the depth reaches our tyre in `ForceInput`. Under
+  NGP's tyre the blend is the original's (`Models::water_at` reads the map only with a tyre model set): the gate's drive
+  is unchanged, and `the_water_map_moves_the_car_under_our_tyre_alone` (rbr-standalone) checks both on 21_O damp.
+- Physical car: `GroundHit::water_depth` and `WorldQuery::surface_at` (`StageWorld`'s family blend at the hit).
+- Our tyre: the partial hydroplaning (`brush::partial_lift`) on the map's depth in place of the uniform 0.7 mm film
+  (`wet_speed_factor_at`, equal to the old factor at that film); the thin film's loss stays on the wetness (its
+  calibration). Deep water is the fit carried past its 0.2-1.5 mm films: a new tyre keeps 0.90 / 0.71 at 100 km/h in
+  10 / 20 mm, one worn to 1.6 mm 0.37 at 80 km/h in 10 mm (ADAC: worn tyres aquaplane from 60-70 km/h in 8 mm).
+- Standing water's displacement drag 1/2 rho C_D b h v^2 (C_D 0.75, ESDU 83042 via NLR-TP-2001-242), b the tread width,
+  faded in over 0.5-1.5 mm: 1.16 kN at 20 mm, 0.2 m, 100 km/h. A moment on the wheel, as the rolling resistance (a
+  patch force on a free wheel gives no net drag), not heat in the tyre.
+- Versions raised (2026-12-21): experimental 0.3.3, ngp-brush 0.1.2, experimental-path-full 0.1.3, physical 0.1.22.
+  The pinned drive is dry: its hashes are unchanged.
 
 ## The renderer
 
-- The viewer builds the same map and uploads its tiles. Puddles, the film's thickness and the damp road's patches come
-  from it; the shader adds only the sub-cell detail (rims, ripples, stones). Spray and sound take the depth.
+- The viewer builds the same map (`Stage::water`) and uploads it as one storage buffer (`renderer::water_map`: page
+  table, tile base heights, a word per cell: depth µm, wetness, height in 0.1 m steps). `map_water` in `water.wgsl`
+  blends the four cells about a pixel as the physics does, ignoring cells more than 1 m above or below it (bridges).
+- Puddles: the depth from 1.0 to 2.5 mm, frayed by ±0.8 mm of the rim's noise (the 0.25 m cells draw smooth shores),
+  damp and wet alike; a loose road's darker margin from 0.25 mm. Wet tarmac's film thickness by the depth (0 to
+  0.45 mm), ±0.05 by the film's patches. Damp: the film, the tarmac's sheen and its extra darkness by the map's wetness
+  (drying 0.18 to damp 0.45, soaked toward the puddles 0.5-0.9). Off the map the film keeps its noise and no water
+  stands. Replaced: the noise puddles (`puddle_shape`), the gravel's wheel-track water (`rut_shape`) and the vertex
+  lowness (`puddles::Heights`).
+- Spray and sound: the wheel's standing water is the map's depth at the patch (1 to 8 mm to a full splash, any road,
+  damp too); wet tarmac's film splash by the film's depth (0.6 to 1 of it). Replaced: the CPU copy of the noise
+  puddles.
