@@ -98,9 +98,11 @@ the Ground023 litter layer beneath broadleaf trees, keeps more green beneath con
 and fades the dry meadow mix under both. The GPU grass and mixed stage collision file
 are unchanged from 0.29.
 
-In the 90-frame test the pasture gate went from 3.70 to 3.72 ms, start from 3.92 to
-3.89 ms and Hook from 4.01 to 4.00 ms. Draw calls rose from 123 to 134, 189 to 212
-and 145 to 159 respectively.
+The local mixed build has 9,472 spruces and 144 hedge faces, counted by atlas UVs
+in the exported meshes. One 704 px spruce row fits after four 768 px Spa rows with
+64 px gutters. The stage keeps 49 textures and adds 1,152 triangles. In the 90-frame
+test the pasture gate went from 3.70 to 3.73 ms, start from 3.92 to 3.91 ms and
+Hook from 4.01 to 4.03 ms. Draw calls stayed at 123, 189 and 145 respectively.
 
 ## Gravel colour
 
