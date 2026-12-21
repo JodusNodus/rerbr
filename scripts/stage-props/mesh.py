@@ -12,6 +12,13 @@ from PIL import Image, ImageDraw, ImageFont
 import belgium
 
 COLOURS = {
+    "cab": (56, 83, 94),
+    "straw": (186, 151, 78),
+    "pied": (226, 222, 204),
+    "pied_red": (224, 218, 191),
+    "hide": (39, 35, 32),
+    "chestnut": (130, 64, 37),
+    "muzzle": (178, 125, 108),
     "oak": (145, 117, 85),
     "pine": (174, 143, 101),
     "tar": (88, 70, 53),
@@ -77,6 +84,20 @@ def tile(key):
     if key.startswith("be_"):
         base = "blue" if key == "be_distance" else "ivory"
     rgb = np.broadcast_to(np.array(COLOURS[base], float), (TILE, TILE, 3)).copy()
+    if key in ("pied", "pied_red"):
+        patches = (
+            field(6, 7) + 0.33 * field(14, 12) + 0.12 * field(27, 39) + 0.06 * fine
+        )
+        rgb[patches > -0.22] = COLOURS["hide" if key == "pied" else "chestnut"]
+        n += 0.052 * field(44, 110)
+    if key == "cab":
+        n = (
+            0.24 * (x / 256 - 0.5)
+            + 0.19 * (y / 256 - 0.5)
+            + 0.18 * ((x + y * 0.6) % 225 < 44)
+        )
+    if key == "straw":
+        n += 0.18 * field(21, 170) + 0.08 * fine
     if key == "stripes":
         rgb[((x + y * 0.19) % 64) < 31] = [190, 35, 27]
     if key in ("stripes", "green", "gold", "orange", "ivory", "red", "blue", "zinc"):

@@ -7,6 +7,8 @@ from pathlib import Path
 import numpy as np
 
 import belgium
+import farm
+import people
 import plants
 from mesh import Model
 
@@ -299,10 +301,14 @@ def build(root):
     vegetation = [
         (slug, name, "vegetation", (w, h)) for slug, name, w, h in plants.PLANTS
     ]
-    for slug, name, category, make in belgium.MODELS + MODELS + vegetation:
+    for slug, name, category, make in (
+        farm.MODELS + people.PEOPLE + belgium.MODELS + MODELS + vegetation
+    ):
         path = root / "rerbr" / slug / (slug + ".glb")
         path.parent.mkdir(parents=True, exist_ok=True)
-        if category == "vegetation":
+        if category == "people":
+            size, n = people.export(path, *make)
+        elif category == "vegetation":
             size, n = plants.export(path, slug, *make)
         else:
             m = Model()
@@ -317,7 +323,7 @@ def build(root):
             path=path.relative_to(root).as_posix(),
             unit=1.0,
             size=size,
-            collides=category != "vegetation"
+            collides=category not in ("vegetation", "people", "livestock")
             and slug
             not in (
                 "crowd_rail",
@@ -334,6 +340,12 @@ def build(root):
             licence="GPL-3.0-or-later",
             credit="ReRBR stage props",
         )
+        if category == "people":
+            record.update(
+                licence="MIT",
+                credit="Microsoft Rocketbox · Copyright (c) 2020 Microsoft · posed by ReRBR",
+                url="https://github.com/microsoft/Microsoft-Rocketbox",
+            )
         write(path.with_name("SOURCE.json"), record)
         models.append(record)
     write(root / "props-index.json", dict(version=1, models=models))

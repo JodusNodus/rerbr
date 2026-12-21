@@ -5,15 +5,22 @@ import sys
 import zipfile
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFont
-
 from curate import SETTING, curate
+from people import CROWD, PEOPLE
+from PIL import Image, ImageDraw, ImageFont
 
 
 def catalogue(root):
     records = json.loads((root / "props-index.json").read_text())["models"]
     counts = json.loads((root / "triangles.json").read_text())
     curate(root)
+    rural = [
+        r
+        for r in records
+        if r["id"].startswith("rerbr/farm_") or r["category"] == "people"
+    ]
+    if rural:
+        contact_sheet(root, rural, counts, "Farmyards and people", "farm.jpg")
     regional = [r for r in records if r["id"].startswith("rerbr/be_")]
     if regional:
         contact_sheet(root, regional, counts, "Belgium · Road and rally", "belgium.jpg")
@@ -27,6 +34,8 @@ def catalogue(root):
         if (root / "example.jpg").exists()
         else ""
     )
+    if (root / "pasture.jpg").exists():
+        example += '<a href="pasture.jpg">Pasture preview ↗</a>'
     html = (
         (script / "gallery.html")
         .read_text()
@@ -39,6 +48,15 @@ def catalogue(root):
             z.write(path, "scripts/stage-props/" + path.name)
         repo = script.parents[1]
         z.write(repo / "LICENSE", "LICENSE")
+        z.write(repo / "scripts/crowd/pack.py", "scripts/crowd/pack.py")
+        for name in [
+            "CREDITS.md",
+            "LICENSE",
+            "clips_f.glb",
+            "clips_m.glb",
+            *[spec[0] + ".glb" for *_, spec in PEOPLE],
+        ]:
+            z.write(CROWD / name, (CROWD / name).relative_to(repo))
         z.write(repo / "notes/stage-props.md", "notes/stage-props.md")
         for path in sorted(root.rglob("*")):
             if path.is_file() and path.suffix in (

@@ -1,6 +1,7 @@
 # Ardennes roadside props
 
-The original ReRBR models and procedural textures use the program's GPL-3.0-or-later licence.
+The original ReRBR props and procedural textures use the program's GPL-3.0-or-later licence.
+The four people use the MIT-licensed Microsoft Rocketbox assets described below.
 The downloadable zip includes the scripts and licence. No game files or downloaded models are inputs.
 
 From the repository root, use Python 3 with NumPy, Pillow and the DejaVu Sans Bold font.
@@ -92,3 +93,15 @@ python3 -B scripts/stage-props/curate.py "$library"
 The stable model IDs resolve to the selected geometry on the next bake. Existing baked stages
 keep their geometry. Each replacement retains source attribution and licence in `SOURCE.json`
 and a copy of the old entry in `original.json`.
+
+## Farmyards and people
+
+The twelve models in `farm.jpg` include a parked tractor, tipper, water bowser and ring feeder.
+Each uses one material and box collision. Leave space around the trailer drawbars. The cattle
+and people are static scenery without collision. Place them behind the fence. The adult
+grazers use 1,028 triangles each and face local +X. The tractor faces +Z.
+
+`people.py` poses the far meshes of four [crowd figures](../crates/rbr-render/assets/crowd/CREDITS.md)
+using the shipped clips and inverse bind matrices. The resulting GLBs have no rig or crowd logic.
+Each contains the Microsoft Rocketbox MIT notice. The source zip includes the contributing
+avatars, clips, licence and crowd packer. Use the existing crowd system for animated spectators.
