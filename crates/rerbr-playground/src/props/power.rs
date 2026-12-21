@@ -95,7 +95,7 @@ fn cable(batch: &mut Batch, path: &[Point], radius: f32, reference: Point) {
             let normal: Point = std::array::from_fn(|k| u[k] * c + v[k] * s);
             batch.positions.push(std::array::from_fn(|k| p[k] + radius * normal[k]));
             batch.normals.push(normal);
-            batch.uvs.push([0.85, 0.91]);
+            batch.uvs.push([0.94, 0.96]);
             if i > 0 {
                 let (a, b) = (base + j, base + (j + 1) % SIDES);
                 batch.triangles.extend([[a - SIDES, b - SIDES, b], [a - SIDES, b, a]]);
@@ -126,7 +126,7 @@ impl Line {
                     let terminal = frame.point([0., 5.89, 0.1055]);
                     let first = batch.uvs.len();
                     cable(batch, &[frame.point([0., 5.65, 0.1055]), terminal], 0.06, up);
-                    batch.uvs[first..].fill([0.72, 0.91]);
+                    batch.uvs[first..].fill([0.855, 0.96]);
                     cable(
                         batch,
                         &[pins[1], frame.point([0., 8.10, 0.02]), frame.point([0., 7.53, 0.16]), terminal],
@@ -191,7 +191,9 @@ fn all_three_wires_reach_the_woods_and_clear_the_crossing() {
     landscape::basin(&mut land);
     let ground = Ground::new(&land);
     let mut atlas = vec![0; SIDE * SIDE * 4];
-    let load = |name: &str, atlas: &mut [u8]| super::read(&super::path(&dir, name), 0, atlas).unwrap();
+    let load = |name: &str, atlas: &mut [u8]| {
+        super::read(&gltf::Gltf::open(super::path(&dir, name)).unwrap(), 0, atlas).unwrap()
+    };
     let transformer = load("line_transformer", &mut atlas);
     let pole = load("line_pole", &mut atlas);
     let cabinet = load("power_cabinet", &mut atlas);

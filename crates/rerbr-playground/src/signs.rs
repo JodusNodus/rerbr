@@ -1,7 +1,7 @@
 //! Adapted from rbr-track-maker's props::chevron and rally::arrow_board
 //! (staging/track-maker a8e4a2972). Board sizes are in metres. The boards
 //! are visual only and face the approaching driver on the forward route.
-use super::{plan::Plan, Mesh};
+use super::{plan::Plan, props::Placement, verges::Ground, Mesh};
 use geo::{Contains, Point};
 
 struct Board {
@@ -107,8 +107,8 @@ impl Board {
     }
 }
 
-pub fn draw(plan: &Plan, ground: &super::verges::Ground, white: &mut Mesh, orange: &mut Mesh) -> [Mesh; 3] {
-    let [mut steel, mut red, mut ink] = [Mesh::default(), Mesh::default(), Mesh::default()];
+pub(super) fn bends(plan: &Plan, ground: &Ground) -> Vec<Vec<Placement>> {
+    let mut groups = Vec::new();
     // Anchor boards by bend so moving the start does not move the signs.
     for (x, y, right) in [
         (34., 597., true),
@@ -121,15 +121,44 @@ pub fn draw(plan: &Plan, ground: &super::verges::Ground, white: &mut Mesh, orang
         (347., 41., true),
     ] {
         let (station, _) = rbr_btb_writer::road::project(&plan.lap, [x, -y, 0.]);
+        let mut group = Vec::new();
+        let mut place = |key, x: f64, z: f64, s| {
+            if plan.grass.contains(&Point::new(x, -z)) {
+                let ([a, b, _], _) = plan.lap.sample(s - 28.);
+                let board = Board::new(ground, x, z, a - x, b - z);
+                let [u, v] = board.front;
+                group.push((key, x as f32, -z as f32, u.atan2(-v).to_degrees()));
+            }
+        };
+        // The small plate on the winding-road sign specifies 40 metres.
+        if x == 938. || x == 727. {
+            let s = station - 40. * super::UNITS_PER_METRE;
+            let ([x, z, _], [u, v, _]) = plan.lap.sample(s);
+            place("be_bends", x + v * 9., z - u * 9., s);
+        }
         for s in [station - 10., station, station + 10.] {
             let ([x, z, _], [u, v, _]) = plan.lap.sample(s);
             let offset = if y > 550. { 13. } else { 8. };
             let side = if right { offset } else { -offset };
             let (x, z) = (x - v * side, z + u * side);
-            if plan.grass.contains(&Point::new(x, -z)) {
-                let ([a, b, _], _) = plan.lap.sample(s - 28.);
-                Board::new(ground, x, z, a - x, b - z).chevron(right, &mut steel, white, &mut red);
-            }
+            place(if right { "be_chevron_right" } else { "be_chevron_left" }, x, z, s);
+        }
+        groups.push(group);
+    }
+    groups
+}
+
+pub fn draw(fallback: &[Vec<Placement>], ground: &Ground, white: &mut Mesh, orange: &mut Mesh) -> [Mesh; 3] {
+    let [mut steel, mut red, mut ink] = [Mesh::default(), Mesh::default(), Mesh::default()];
+    for &(key, x, y, angle) in fallback.iter().flatten() {
+        if key != "be_bends" {
+            let (u, v) = f64::from(angle).to_radians().sin_cos();
+            Board::new(ground, x.into(), -f64::from(y), u, -v).chevron(
+                key == "be_chevron_right",
+                &mut steel,
+                white,
+                &mut red,
+            );
         }
     }
     for (x, y) in [(285., 470.), (410., 470.), (570., 470.), (395., 515.)] {
@@ -159,8 +188,10 @@ pub fn draw(plan: &Plan, ground: &super::verges::Ground, white: &mut Mesh, orang
 fn signs_clear_the_driving_surface() {
     let plan = super::plan::build();
     let grass = Mesh::flat(&plan.grass);
-    let [steel, red, ink] =
-        draw(&plan, &super::verges::Ground::new(&grass), &mut Mesh::default(), &mut Mesh::default());
+    let ground = Ground::new(&grass);
+    let groups = bends(&plan, &ground);
+    assert_eq!(groups.iter().flatten().filter(|p| p.0 == "be_bends").count(), 2);
+    let [steel, red, ink] = draw(&groups, &ground, &mut Mesh::default(), &mut Mesh::default());
     // Eight triples of chevrons plus four copies of the red 0 and 200 boards.
     assert_eq!(red.positions.len(), 8 * 3 * 6 + 4 * (6 + 17) * 6);
     // Caution marks and the 50, 100 and 150 boards.

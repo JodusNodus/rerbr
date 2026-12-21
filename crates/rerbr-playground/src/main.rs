@@ -138,13 +138,15 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
     let ground = verges::Ground::new(&grass);
     let kit = service::draw(&ground);
     let library = props::library();
+    let mut bends = signs::bends(&plan, &ground);
     if let Some(dir) = &library {
         println!("Using roadside props from {}", dir.display());
-        props::write(dir, &ground, &mut bank, &mut objects, &mut sections, &mut names)?;
+        let sites = props::sites(dir, &mut bends);
+        props::write(dir, &sites, &ground, &mut bank, &mut objects, &mut sections, &mut names)?;
     }
     let mut white = lanes::paint();
     let mut posts = lanes::posts(&ground, &mut white);
-    let [steel, red, ink] = signs::draw(&plan, &ground, &mut white, &mut posts);
+    let [steel, red, ink] = signs::draw(&bends, &ground, &mut white, &mut posts);
     verges::write(&ground, &plan.grass, &mut bank, &mut objects, &mut sections, &mut names)?;
     strips::write(&ground, &plan.grass, &mut bank, &mut objects, &mut sections, &mut names)?;
     banks::smooth(&mut grass);
@@ -240,7 +242,7 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
         name: "Playground (rerbr)",
         physics: "gravel",
         author: "ReRBR",
-        version: "0.30",
+        version: "0.31",
         length_km: finish / 1000.,
         comment: if circuit { "Free roam on gravel and tarmac" } else { "Suspension test lane" },
         splashscreen: None,

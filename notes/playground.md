@@ -70,6 +70,13 @@ for the single image. The visible page checks for updates once a minute. Keep th
 
 ## Roadside props
 
+Version 0.31 uses 26 catalogue models in the full local build. The optional additions include
+Belgian signs, mixed log stacks and a short guardrail, pasture wire, cattle, a feeder and a tractor,
+and a marshal, spectator and concrete barrier at service. Four-metre spans follow the grade between
+their endpoints. Each site batches opaque GLB primitives by atlas page, including the separate
+JPEG maps on the figures. A 3072 × 3072 page holds 35 maps of up to 512 × 512 plus the cable
+colours. The current set needs one page. These props are visual only.
+
 In 0.25 the [Ardennes pack](stage-props.md) supplies 34 placements at the north timber stacks,
 the pasture beside the loose pad, the service entrance, the jump lookout and along the power line.
 The generator reads ten models, including `line_pole`, from `~/rerbr-tracks/assets/rerbr` when all
@@ -272,9 +279,10 @@ sheet) leaves exposed ground around loose stones and on steeper slopes. All thre
 `yard\grass_short` bare, independent of which route is active. Use a viewer with this setting
 (`scripts/playground-sheet.py --viewer target/debug/viewer` for a local test build).
 
-The forward lap uses three red chevrons at each of eight bends. Paired orange caution boards mark
-the approaches to the suspension obstacles. Both are visual only, generated from the Spa track
-maker’s board designs (`a8e4a2972`, `props::chevron` and `rally::arrow_board`) with no external assets.
+The forward lap uses three chevrons at each of eight bends. The Belgian pair replaces the
+procedural set when both GLBs are present. Two 40 m winding-road signs precede the eastern
+bends. The fallback chevrons and the paired orange suspension warnings use the Spa track
+maker’s board designs (`a8e4a2972`, `props::chevron` and `rally::arrow_board`).
 
 The provisional jumps rise 0.6, 1.5 and 3 m. The washboard has a 2 m wavelength and 25 mm amplitude.
 

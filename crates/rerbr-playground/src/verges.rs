@@ -62,6 +62,9 @@ const STANDS: &[(&str, f64, f64)] = &[
     ("M527 548 H615 M652 547 H779 M800 548 H864", 1.1, 0.39),
     ("M558 571 Q686 574 823 571 M571 590 H782", 1.55, 0.42),
     ("M562 616 H640 M698 616 H840", 1.6, 0.44),
+    // Taller uncut strips against the rails, leaving the gate and cattle path open.
+    ("M201 153 Q205 143 210 144 L224 143.5 M233 144 Q246 142 258 145", 0.9, 0.37),
+    ("M206 157 Q215 160 219 166 M239 160 Q250 158 253 151", 1.4, 0.45),
 ];
 
 // Sample the actual exported triangles, including the shaped jump shoulders.

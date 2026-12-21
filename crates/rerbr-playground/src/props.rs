@@ -1,4 +1,4 @@
-//! Original roadside props from scripts/stage-props. Use its single-primitive,
+//! Original roadside props from scripts/stage-props. Batch the catalogue's
 //! embedded GLBs directly. One shared texture and one object per small site.
 mod power;
 
@@ -6,7 +6,7 @@ use super::{verges::Ground, M};
 use rbr_btb_writer::{bank::TextureZip, materials, mesh, objects::Objects};
 use std::path::{Path, PathBuf};
 
-type Placement = (&'static str, f32, f32, f32);
+pub(super) type Placement = (&'static str, f32, f32, f32);
 // Plan east and south, then degrees from facing south towards east.
 const SITES: &[&[Placement]] = &[
     &[
@@ -44,6 +44,53 @@ const SITES: &[&[Placement]] = &[
     power::SUPPLY,
 ];
 
+const FIELD: &[Placement] = &[
+    ("be_wire", 208.8, 144., 180.),
+    ("be_wire", 204.3, 146.6, 60.),
+    ("be_wire", 201.3, 151.8, 60.),
+    ("be_wire", 198.3, 157., 60.),
+    ("farm_grazer", 222., 153., -14.),
+    ("farm_calf", 225.8, 154.6, 19.),
+    ("farm_cow", 237., 151.5, 158.),
+    ("farm_red", 232., 164., 55.),
+    ("farm_feeder", 246., 153., 0.),
+    ("farm_tractor", 208., 162., 49.),
+];
+
+const SERVICE: &[Placement] =
+    &[("marshal_orange", 837.8, 584.6, -21.), ("fan_wave", 831.3, 584.8, 22.), ("be_blocks", 850.3, 588., -4.)];
+
+const TIMBER: &[Placement] = &[
+    ("be_logs_a", 623., 96., 3.),
+    ("be_logs_b", 626.6, 96.4, -3.),
+    ("forest_stack", 630.1, 96., -5.),
+    ("be_logs_a", 638., 95., 68.),
+    ("be_logs_b", 642., 93.4, 71.),
+];
+
+pub(super) fn sites(dir: &Path, bends: &mut Vec<Vec<Placement>>) -> Vec<Vec<Placement>> {
+    let available = |key| path(dir, key).is_file();
+    let mut groups: Vec<_> = SITES.iter().map(|s| s.to_vec()).collect();
+    if TIMBER.iter().all(|p| available(p.0)) {
+        groups[0] = TIMBER.to_vec();
+    }
+    groups[1].extend(FIELD.iter().filter(|p| available(p.0)));
+    groups[2].extend(SERVICE.iter().filter(|p| available(p.0)));
+    if available("be_rail") {
+        // Short run protecting the logging bay, with a gap at the access.
+        groups[0].extend((0..5).map(|i| ("be_rail", 625. + 6. * i as f32, 101., 0.)));
+    }
+    if available("be_chevron_left") && available("be_chevron_right") {
+        for mut group in bends.drain(..) {
+            group.retain(|p| p.0 != "be_bends" || available(p.0));
+            if !group.is_empty() {
+                groups.push(group);
+            }
+        }
+    }
+    groups
+}
+
 pub(super) fn root() -> Option<PathBuf> {
     if let Some(dir) = std::env::var_os("RERBR_PLAYGROUND_PROPS") {
         return Some(dir.into());
@@ -67,13 +114,15 @@ pub(super) fn path(dir: &Path, key: &str) -> PathBuf {
 // Leave the small verge plants around the feet of the equipment.
 pub fn clearing(x: f32, y: f32) -> bool {
     power::corridor(x, y)
-        || [(632., 96., 14., 5.), (234., 145., 25., 6.), (825., 581., 6., 4.), (571., 493., 8., 5.)]
+        || [(632., 96., 14., 5.), (224., 154., 36., 20.), (825., 581., 6., 4.), (571., 493., 8., 5.)]
             .iter()
             .any(|&(a, b, w, d)| ((x - a) / w).powi(2) + ((y - b) / d).powi(2) < 1.)
 }
 
-const SLOT: usize = 768;
-const SIDE: usize = SLOT * 3;
+const SLOT: usize = 512;
+const COLS: usize = 6;
+const SIDE: usize = SLOT * COLS;
+const CAPACITY: usize = COLS * COLS - 1;
 
 #[derive(Default)]
 struct Batch {
@@ -83,23 +132,26 @@ struct Batch {
     triangles: Vec<[u32; 3]>,
 }
 
-// Share the last square between two smaller maps and the cable colour.
+// Reserve the last square on each page for the cable colours.
 fn tile(slot: usize) -> Result<(usize, usize, usize), String> {
-    match slot {
-        0..=7 => Ok((slot % 3 * SLOT, slot / 3 * SLOT, SLOT)),
-        8..=9 => Ok((2 * SLOT + (slot - 8) * SLOT / 2, 2 * SLOT, SLOT / 2)),
-        _ => Err("Playground prop atlas full".into()),
+    if slot >= CAPACITY {
+        return Err("model exceeds prop page".into());
     }
+    Ok((slot % COLS * SLOT, slot / COLS * SLOT, SLOT))
 }
 
 pub(super) fn texture(glb: &gltf::Gltf) -> Result<rbr_image::Image, String> {
-    let blob = glb.blob.as_deref().ok_or("missing GLB buffer")?;
     let primitive = glb.meshes().next().and_then(|m| m.primitives().next()).ok_or("missing mesh")?;
+    embedded(glb, &primitive)
+}
+
+fn embedded(glb: &gltf::Gltf, primitive: &gltf::Primitive) -> Result<rbr_image::Image, String> {
+    let blob = glb.blob.as_deref().ok_or("missing GLB buffer")?;
     let image =
         primitive.material().pbr_metallic_roughness().base_color_texture().ok_or("missing texture")?.texture().source();
-    let gltf::image::Source::View { view, .. } = image.source() else { return Err("expected embedded PNG".into()) };
-    let png = blob.get(view.offset()..view.offset() + view.length()).ok_or("invalid image range")?;
-    rbr_image::decode_png(png).map_err(|e| e.to_string())
+    let gltf::image::Source::View { view, .. } = image.source() else { return Err("expected embedded image".into()) };
+    let bytes = blob.get(view.offset()..view.offset() + view.length()).ok_or("invalid image range")?;
+    rbr_image::decode_image(bytes).ok_or_else(|| "invalid prop image".into())
 }
 
 pub fn plants(keys: &[&str]) -> Result<Option<Vec<rbr_image::Image>>, String> {
@@ -123,46 +175,60 @@ pub fn cards(keys: &[&str], width: u32, height: u32) -> Result<Option<Vec<rbr_im
     Ok(Some(images))
 }
 
-fn read(file: &Path, slot: usize, atlas: &mut [u8]) -> Result<Batch, String> {
-    let (x, y, limit) = tile(slot)?;
-    let glb = gltf::Gltf::open(file).map_err(|e| e.to_string())?;
+fn read(glb: &gltf::Gltf, slot: usize, atlas: &mut [u8]) -> Result<Batch, String> {
     let blob = glb.blob.as_deref().ok_or("missing GLB buffer")?;
-    let primitive = glb.meshes().next().and_then(|m| m.primitives().next()).ok_or("missing mesh")?;
-    let reader = primitive.reader(|_| Some(blob));
-    let (mut w, mut h, mut pixels) = texture(&glb)?;
-    while w > limit as u32 || h > limit as u32 {
-        (w, h, pixels) = rbr_image::half(w, h, &pixels);
-    }
-    for (row, line) in pixels.chunks_exact(w as usize * 4).enumerate() {
-        let start = 4 * ((row + y) * SIDE + x);
-        atlas[start..start + line.len()].copy_from_slice(line);
-    }
-    let indices: Vec<_> = reader.read_indices().ok_or("missing indices")?.into_u32().collect();
-    Ok(Batch {
-        positions: reader.read_positions().ok_or("missing positions")?.collect(),
-        normals: reader.read_normals().ok_or("missing normals")?.collect(),
-        uvs: reader
-            .read_tex_coords(0)
-            .ok_or("missing UVs")?
-            .into_f32()
-            .map(|[u, v]| [(x as f32 + u * w as f32) / SIDE as f32, (y as f32 + v * h as f32) / SIDE as f32])
-            .collect(),
+    let mut batch = Batch::default();
+    for (i, primitive) in glb.meshes().next().ok_or("missing mesh")?.primitives().enumerate() {
+        let (x, y, limit) = tile(slot + i)?;
+        let reader = primitive.reader(|_| Some(blob));
+        let (mut w, mut h, mut pixels) = embedded(glb, &primitive)?;
+        while w > limit as u32 || h > limit as u32 {
+            (w, h, pixels) = rbr_image::half(w, h, &pixels);
+        }
+        for (row, line) in pixels.chunks_exact(w as usize * 4).enumerate() {
+            let start = 4 * ((row + y) * SIDE + x);
+            atlas[start..start + line.len()].copy_from_slice(line);
+        }
+        let base = batch.positions.len() as u32;
+        let indices: Vec<_> = reader.read_indices().ok_or("missing indices")?.into_u32().collect();
+        batch.positions.extend(reader.read_positions().ok_or("missing positions")?);
+        batch.normals.extend(reader.read_normals().ok_or("missing normals")?);
+        batch.uvs.extend(reader.read_tex_coords(0).ok_or("missing UVs")?.into_f32().map(|[u, v]| {
+            let coord = |a: usize, t: f32, d: u32| (a as f32 + (t * d as f32).clamp(0.5, d as f32 - 0.5)) / SIDE as f32;
+            [coord(x, u, w), coord(y, v, h)]
+        }));
         // Facing south reflects glTF +Z. Reverse winding to keep geometric normals outward.
-        triangles: indices.chunks_exact(3).map(|t| [t[0], t[2], t[1]]).collect(),
-    })
+        batch.triangles.extend(indices.chunks_exact(3).map(|t| [base + t[0], base + t[2], base + t[1]]));
+    }
+    Ok(batch)
 }
 
 struct Frame {
     origin: [f32; 3],
     sin: f32,
     cos: f32,
+    grade: f32,
 }
 
 impl Frame {
     fn new(ground: &Ground, (key, x, y, angle): Placement) -> Result<Self, String> {
         let (sin, cos) = angle.to_radians().sin_cos();
         let h = ground.at(x, -y).ok_or_else(|| format!("{key} off turf at {x},{y}"))? / M - 0.045;
-        Ok(Self { origin: [x / M, h, -y / M], sin, cos })
+        // Fit the four-metre spans to their shared endpoints. Shearing along
+        // local X keeps the posts vertical and the rail joints flush.
+        let (h, grade) = if matches!(key, "be_rail" | "be_wire") {
+            let end = |d: f32| {
+                ground
+                    .at(x + d * M * cos, -y + d * M * sin)
+                    .map(|v| v / M - 0.045)
+                    .ok_or_else(|| format!("{key} end off turf at {x},{y}"))
+            };
+            let (a, b) = (end(-2.)?, end(2.)?);
+            ((a + b) * 0.5, (b - a) * 0.25)
+        } else {
+            (h, 0.)
+        };
+        Ok(Self { origin: [x / M, h, -y / M], sin, cos, grade })
     }
 
     fn rotate(&self, [x, y, z]: [f32; 3]) -> [f32; 3] {
@@ -170,7 +236,8 @@ impl Frame {
     }
 
     fn point(&self, p: [f32; 3]) -> [f32; 3] {
-        let d = self.rotate(p);
+        let mut d = self.rotate(p);
+        d[1] += self.grade * p[0];
         std::array::from_fn(|i| self.origin[i] + d[i])
     }
 }
@@ -179,7 +246,12 @@ impl Batch {
     fn place(&mut self, model: &Self, frame: &Frame) {
         let base = self.positions.len() as u32;
         self.positions.extend(model.positions.iter().map(|&p| frame.point(p)));
-        self.normals.extend(model.normals.iter().map(|&p| frame.rotate(p)));
+        self.normals.extend(model.normals.iter().map(|&[x, y, z]| {
+            // Inverse transpose of the span shear.
+            let v = frame.rotate([x - frame.grade * y, y, z]);
+            let len = v[0].hypot(v[1]).hypot(v[2]).max(1e-8);
+            v.map(|c| c / len)
+        }));
         self.uvs.extend_from_slice(&model.uvs);
         self.triangles.extend(model.triangles.iter().map(|t| t.map(|i| i + base)));
     }
@@ -187,50 +259,81 @@ impl Batch {
 
 pub fn write(
     dir: &Path,
+    sites: &[Vec<Placement>],
     ground: &Ground,
     bank: &mut TextureZip,
     objects: &mut Objects,
     sections: &mut String,
     names: &mut Vec<String>,
 ) -> Result<(), String> {
-    let mut atlas = vec![0; SIDE * SIDE * 4];
-    power::swatch(&mut atlas);
+    let mut pages = Vec::new();
+    let mut slot = CAPACITY;
     let mut models = std::collections::BTreeMap::new();
-    let material = r"yard\roadside";
-    for site in SITES {
-        let mut batch = Batch::default();
+    for site in sites {
+        let mut batches = std::collections::BTreeMap::<usize, Batch>::new();
         let mut line = power::Line::default();
-        for &placement in *site {
+        for &placement in site {
             let key = placement.0;
-            let slot = models.len();
             if let std::collections::btree_map::Entry::Vacant(entry) = models.entry(key) {
-                entry.insert(read(&path(dir, key), slot, &mut atlas).map_err(|e| format!("{key}: {e}"))?);
+                let glb = gltf::Gltf::open(path(dir, key)).map_err(|e| format!("{key}: {e}"))?;
+                let count = glb.meshes().next().ok_or("missing mesh")?.primitives().count();
+                if slot + count > CAPACITY {
+                    let mut atlas = vec![0; SIDE * SIDE * 4];
+                    power::swatch(&mut atlas);
+                    pages.push(atlas);
+                    slot = 0;
+                }
+                let page = pages.len() - 1;
+                let model = read(&glb, slot, &mut pages[page]).map_err(|e| format!("{key}: {e}"))?;
+                // Keep sunlit galvanized steel and concrete below sign-white.
+                if matches!(key, "be_rail" | "be_blocks") {
+                    let (x, y, size) = tile(slot)?;
+                    for row in y..y + size {
+                        let start = 4 * (row * SIDE + x);
+                        for pixel in pages[page][start..start + size * 4].chunks_exact_mut(4) {
+                            for channel in &mut pixel[..3] {
+                                *channel = (*channel as f32 * 0.82) as u8;
+                            }
+                        }
+                    }
+                }
+                entry.insert((page, model));
+                slot += count;
             }
+            let (page, model) = &models[key];
+            let batch = batches.entry(*page).or_default();
             let frame = Frame::new(ground, placement)?;
-            batch.place(&models[key], &frame);
-            line.attach(key, &models[key], &frame, &mut batch)?;
+            batch.place(model, &frame);
+            line.attach(key, model, &frame, batch)?;
         }
-        let bytes = mesh::write(&mesh::XMesh {
-            positions: &batch.positions,
-            normals: &batch.normals,
-            uvs: &batch.uvs,
-            uvs2: None,
-            more: &[],
-            triangles: &batch.triangles,
-            material,
-        });
-        // LOD distance is measured from the group centre. Allow for the
-        // supply line's longer footprint, including the woodland approach.
-        let reach = if site[0].0 == "line_transformer" { 230 } else { 165 };
-        objects.add(
-            &bytes,
-            "identity",
-            &format!("LODIn=0\nLODOut={reach}\nVisible=1\nShadowCaster=1\nCollisionModel=-1\n"),
-        )?;
+        for (page, batch) in batches {
+            let material = format!(r"yard\roadside_{page}");
+            let bytes = mesh::write(&mesh::XMesh {
+                positions: &batch.positions,
+                normals: &batch.normals,
+                uvs: &batch.uvs,
+                uvs2: None,
+                more: &[],
+                triangles: &batch.triangles,
+                material: &material,
+            });
+            // LOD distance is measured from the group centre. Allow for the
+            // supply line's longer footprint, including the woodland approach.
+            let reach = if site[0].0 == "line_transformer" { 230 } else { 165 };
+            objects.add(
+                &bytes,
+                "identity",
+                &format!("LODIn=0\nLODOut={reach}\nVisible=1\nShadowCaster=1\nCollisionModel=-1\n"),
+            )?;
+        }
     }
-    let texture = bank.put(rbr_image::encode(false, SIDE as u32, SIDE as u32, atlas), "dds")?;
-    materials::section(sections, material, &texture, false);
-    names.push(material.into());
+    println!("Roadside models: {}, atlas pages: {}", models.len(), pages.len());
+    for (page, atlas) in pages.into_iter().enumerate() {
+        let material = format!(r"yard\roadside_{page}");
+        let texture = bank.put(rbr_image::encode(false, SIDE as u32, SIDE as u32, atlas), "dds")?;
+        materials::section(sections, &material, &texture, false);
+        names.push(material);
+    }
     Ok(())
 }
 
@@ -253,7 +356,7 @@ fn catalogue_models_fit_the_atlas_and_stay_inside_the_setback() {
     let keys = SITES.iter().flat_map(|site| site.iter().map(|p| p.0)).collect::<std::collections::BTreeSet<_>>();
     let mut atlas = vec![0; SIDE * SIDE * 4];
     for (slot, key) in keys.into_iter().enumerate() {
-        let m = read(&path(&dir, key), slot, &mut atlas).unwrap();
+        let m = read(&gltf::Gltf::open(path(&dir, key)).unwrap(), slot, &mut atlas).unwrap();
         assert!(!m.triangles.is_empty());
         assert_eq!(m.positions.len(), m.normals.len());
         assert_eq!(m.positions.len(), m.uvs.len());
@@ -266,4 +369,51 @@ fn catalogue_models_fit_the_atlas_and_stay_inside_the_setback() {
             assert!((y..y + size).contains(&((v * SIDE as f32) as usize)));
         }
     }
+}
+
+#[test]
+fn catalogue_scenery_stays_on_turf_and_keeps_all_materials() {
+    let Some(dir) = library() else { return };
+    let plan = super::plan::build();
+    let grass = super::Mesh::flat(&plan.grass);
+    let ground = Ground::new(&grass);
+    let mut bends = super::signs::bends(&plan, &ground);
+    let groups = sites(&dir, &mut bends);
+    let mut atlas = vec![0; SIDE * SIDE * 4];
+    let mut models = std::collections::BTreeMap::new();
+    for &placement @ (key, ..) in groups.iter().flatten() {
+        let model = models.entry(key).or_insert_with(|| {
+            let glb = gltf::Gltf::open(path(&dir, key)).unwrap();
+            let m = read(&glb, 0, &mut atlas).unwrap();
+            let indices: usize = glb.meshes().next().unwrap().primitives().map(|p| p.indices().unwrap().count()).sum();
+            assert_eq!(m.triangles.len() * 3, indices, "{key}");
+            m
+        });
+        if placement.2 >= 650. {
+            continue;
+        } // The supply line continues beyond the plan.
+        let frame = Frame::new(&ground, placement).unwrap();
+        for &p in &model.positions {
+            let [x, _, z] = frame.point(p);
+            assert!(ground.at(x * M, z * M).is_some(), "{key} at {},{}", x * M, -z * M);
+        }
+    }
+    assert_eq!(groups.iter().chain(&bends).flatten().filter(|p| p.0.starts_with("be_chevron")).count(), 24);
+}
+
+#[test]
+fn adjacent_rail_spans_meet_on_changing_grades() {
+    let mut land = super::Mesh::default();
+    for (a, b, h) in [(0., 6., 0.), (6., 12., 1.)] {
+        let p = [a, h, -6.];
+        let q = [b, 1., -6.];
+        let r = [b, 1., 0.];
+        land.face([p, q, r]);
+        land.face([p, r, [a, h, 0.]]);
+    }
+    let ground = Ground::new(&land);
+    let span = |x| Frame::new(&ground, ("be_rail", x, 3., 0.)).unwrap();
+    let a = span(3.).point([2., 0.6, 0.]);
+    let b = span(9.).point([-2., 0.6, 0.]);
+    assert!(a.into_iter().zip(b).all(|(u, v)| (u - v).abs() < 1e-5));
 }
