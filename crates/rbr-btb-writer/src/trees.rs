@@ -693,11 +693,12 @@ pub fn write_with_range(
     out: Output,
     range: (f64, f64),
 ) -> Result<Written, String> {
-    write_in(trees, draw, origin, lod, prefix, control, load, out, Distances::Range(range))
+    write_in(trees, draw, origin, lod, prefix, control, load, out, Distances::Range(range), &|_| true)
 }
 
 /// [`write_with_range`] with every tree that has a mesh drawn in [`Bands`]: the whole mesh, then its [`Lod::reduced`]
-/// mesh, then its cards (the track-maker's opt-in).
+/// mesh, then its cards (the track-maker's opt-in). The cards drawn from 0 of a tree at a place `shades` says no to cast
+/// into the sun's far layer only (`SunCascades=0`).
 #[allow(clippy::too_many_arguments)]
 pub fn write_banded(
     trees: &[Placed],
@@ -709,8 +710,9 @@ pub fn write_banded(
     load: impl FnMut(&str) -> Result<Prototype, String>,
     out: Output,
     bands: Bands,
+    shades: &dyn Fn([f64; 3]) -> bool,
 ) -> Result<Written, String> {
-    write_in(trees, draw, origin, lod, prefix, control, load, out, Distances::Banded(bands))
+    write_in(trees, draw, origin, lod, prefix, control, load, out, Distances::Banded(bands), shades)
 }
 
 /// How far each drawing of a tree reaches.
@@ -757,13 +759,14 @@ fn write_in(
     mut load: impl FnMut(&str) -> Result<Prototype, String>,
     out: Output,
     distances: Distances,
+    shades: &dyn Fn([f64; 3]) -> bool,
 ) -> Result<Written, String> {
     let Output { objects, textures: bank, materials, names } = out;
     // Each model's cards and the material drawn with them, and its parts' materials; `None` for a model that cannot be
     // made.
     type Made = Option<(Prototype, String, Vec<String>, Vec<String>)>;
     let mut prototypes = BTreeMap::<&str, Made>::new();
-    let mut builders = BTreeMap::<((i64, i64), String), Builder>::new();
+    let mut builders = BTreeMap::<((i64, i64), String, bool), Builder>::new();
     let mut placements = BTreeMap::<&str, Vec<[f32; 16]>>::new();
     let mut far = Vec::new();
     let mut placed = 0;
@@ -809,7 +812,8 @@ fn write_in(
         let Some((proto, material, ..)) = &prototypes[tree.model] else { continue };
         if distances.packed().is_none_or(|from| distances.cards(proto) < from) {
             let centre = Triangle { pos: [tree.position; 3], uv: [[0.; 2]; 3], normal: [[0.; 3]; 3], material: None };
-            let builder = builders.entry((scenery_tile(&centre, origin), material.clone())).or_default();
+            let key = (scenery_tile(&centre, origin), material.clone(), shades(tree.position));
+            let builder = builders.entry(key).or_default();
             for t in card_triangles(tree, proto) {
                 builder.add(&t, None, origin, true);
             }
@@ -871,18 +875,20 @@ fn write_in(
         .flatten()
         .map(|(proto, material, ..)| (material.as_str(), distances.cards(proto)))
         .collect();
-    let builders: Vec<_> =
-        builders.into_iter().map(|((_, material), b)| (range_of[material.as_str()] as f32, material, b)).collect();
+    let builders: Vec<_> = builders
+        .into_iter()
+        .map(|((_, material, shade), b)| (range_of[material.as_str()] as f32, material, shade, b))
+        .collect();
     // Each model's own cards end where the packed ones start.
     let own_to = distances.packed().unwrap_or(lod) as f32;
     let boxes: Vec<_> =
-        builders.iter().map(|(range, _, b)| (bounds(b.positions()), (range.to_bits(), own_to.to_bits()))).collect();
+        builders.iter().map(|(range, _, _, b)| (bounds(b.positions()), (range.to_bits(), own_to.to_bits()))).collect();
     let mut cards = 0;
     let mut batch = Vec::new();
-    for ((range, material, b), pad) in builders.into_iter().zip(lod_padding(&boxes)) {
+    for ((range, material, shade, b), pad) in builders.into_iter().zip(lod_padding(&boxes)) {
         cards += b.triangles.len();
-        // A cards-only tree's cards start at 0 and stand for its mesh: they keep their shadow.
-        let sun = if range > 0. { far_sun } else { "" };
+        // A cards-only tree's cards start at 0 and stand for its mesh: they keep their shadow where they shade.
+        let sun = if range > 0. || !shade { far_sun } else { "" };
         let entries = format!(
             "LODIn={}\nLODOut={}\nVisible=1\nShadowCaster=1\nCollisionModel=-1\n{sun}",
             (range - pad).max(0.),
@@ -1197,7 +1203,8 @@ mod tests {
     fn a_banded_tree_is_mesh_reduced_mesh_then_two_cards_and_a_cards_only_tree_is_cards_throughout() {
         let (ini, _, _, w) = written("banded", |trees, draw, out| {
             let bands = Bands { full: 100., reduced: 300., packed: 0. };
-            write_banded(trees, draw, [0.; 2], 800., "tm", &Control::default(), load(true), out, bands).unwrap()
+            write_banded(trees, draw, [0.; 2], 800., "tm", &Control::default(), load(true), out, bands, &|_| true)
+                .unwrap()
         });
         // Three trees of two cards (4 triangles); the mesh and the reduced mesh of `a` once each.
         assert_eq!((w.card_triangles, w.model_triangles, w.reduced_triangles), (12, 2, 2));
@@ -1217,10 +1224,25 @@ mod tests {
     }
 
     #[test]
+    fn cards_from_0_where_they_shade_nothing_cast_into_the_far_layer_alone() {
+        let (ini, ..) = written("shadeless", |trees, draw, out| {
+            let bands = Bands { full: 100., reduced: 300., packed: 0. };
+            write_banded(trees, draw, [0.; 2], 800., "tm", &Control::default(), load(true), out, bands, &|_| false)
+                .unwrap()
+        });
+        let cards = ini.split("\n\n").filter(|o| o.contains("LODIn=") && !o.contains("ReRbrInstanced=1"));
+        assert!(cards.clone().count() > 0 && cards.into_iter().all(|o| o.contains("SunCascades=0")), "{ini}");
+        // The whole mesh keeps its shadow.
+        let mesh = ini.split("\n\n").find(|o| o.contains("ReRbrInstanced=1\nLODIn=0\n")).unwrap();
+        assert!(!mesh.contains("SunCascades=0"), "{mesh}");
+    }
+
+    #[test]
     fn packed_cards_take_over_every_model_from_their_distance_in_one_material() {
         let (ini, sections, _, w) = written("packed", |trees, draw, out| {
             let bands = Bands { full: 100., reduced: 300., packed: 300. };
-            write_banded(trees, draw, [0.; 2], 800., "tm", &Control::default(), load(true), out, bands).unwrap()
+            write_banded(trees, draw, [0.; 2], 800., "tm", &Control::default(), load(true), out, bands, &|_| true)
+                .unwrap()
         });
         // The cards-only tree `b` keeps its own to 300 m (4 triangles); all three trees' cards in the packed material (12).
         assert_eq!(w.card_triangles, 16);
