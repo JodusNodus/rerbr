@@ -50,10 +50,12 @@ impl NgpCar {
         self.playback.runner.snapshot()
     }
 
-    /// Restores a [`Self::snapshot`] (the closeness tests' restart between manoeuvres: the memory
-    /// and held typed state back to the stage start, bit for bit, as `Live::restart` does).
+    /// Starts another manoeuvre from the stage start. As in `Live::restart`, the fitted
+    /// engine and tyre models keep their own state outside the runner snapshot.
     pub fn reset(&mut self, snapshot: &rbr_physics::step::runner::RunSnapshot) {
         self.playback.runner.restore(snapshot);
+        self.playback.runner.models.restart_engine();
+        self.playback.runner.models.restart_tyre();
     }
 }
 

@@ -501,8 +501,10 @@ force and time, maximum absolute sideslip in the three seconds from that peak an
 first spin (over 60° absolute sideslip above 3 m/s). Spin time is relative to ramp start, steering is a
 fraction of lock positive left, throttle a fraction of full pedal. No spin leaves the four event fields
 empty. This diagnostic adds no scored rows.
-NGP runs through `NgpCar` (restarted from the boot snapshot per run, the pairing's profile fitted at boot);
-the physical car is built from the same pack's spec core by one `build_physical_car` function in
+NGP runs through `NgpCar` with the pairing's profile fitted at boot. Each manoeuvre restores the boot
+snapshot and restarts the fitted engine and tyre models, whose state lives outside the snapshot.
+Before this reset, earlier manoeuvres could change Experimental results for the same car and test.
+The physical car is built from the same pack's spec core by one `build_physical_car` function in
 `physics/physical/build.rs` (`build_with` with the pairing's tyres and engine). `--out DIR` (default
 `/tmp/rerbr-car-tests`) writes `car-tests.csv` (a `pairing` column) and `car-tests.md` (the bar and the
 subsystem ranking per pairing); `--ct-cars`, `--ct-tests`, `--ct-world stage|flat`, `--ct-noise N`,
