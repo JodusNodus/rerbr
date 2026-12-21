@@ -61,7 +61,8 @@ The generator uses Spa Chevron’s eight four-view tree bakes when the eight mod
 `trees.rs` are present in `~/rerbr-tracks/spa-chevron/cache/trees`. Pass `--tree-cache DIR` to require
 a specific cache. Without a local set or an explicit path the generator uses procedural trees.
 The three `fir_sapling` pairs replace procedural scrub when present. With those and the four
-`shrub_02` bakes, the banks also carry patches of low shrubs.
+`shrub_02` bakes, the compound also carries patches of low shrubs. The optional A and D
+`#bush` variants fill in denser foliage with a brightness adjustment.
 The bakes come from Poly Haven’s CC0 `shrub_02`, `fir_sapling`, `fir_tree_01`, `pine_tree_01`, `tree_small_02` and
 `jacaranda_tree` (Rico Cilliers and Rob Tuytel, per the asset folders’ `SOURCE.json`). The stage
 contains the crossed tree cards and their textures. The cache stays local.
@@ -82,8 +83,11 @@ about 40 cm spacing across them. The same rut profile darkens the packed gravel.
 skidpads and braking strips stay level.
 
 Grass shading averages the normals of faces sharing a vertex. The quarry uses the Spa track maker’s
-position hash and irregular stones (`bankprops`, `a8e4a2972`). Shrub, stone and sapling, and tree centres
-start at least 1.9, 3 and 13 m respectively from the road edge. These props are visual only.
+position hash and irregular stones (`bankprops`, `a8e4a2972`). From 0.7 planting samples the projected area of each
+grass triangle across the compound, at one candidate per 5 m² on average. Each root follows
+the slope. Low shrubs start 2 m back, stones, tall shrubs and saplings 5 m, and trees 12 m.
+The braking boards and the sight line across the big landing stay clear of trees. These props
+are visual only.
 On the gravel loop the green layer weight blends the same grit tile across both sides of the
 grass seam. The grass material splits after smoothing so `--enhance grass` (on for the progress
 sheet) leaves exposed ground around loose stones and on steeper slopes.

@@ -79,7 +79,7 @@ pub fn basin(ground: &mut Mesh, mut forest: Option<&mut super::trees::Forest>) -
             let ty = y + 10. * random(&mut seed);
             let folds = |scale, salt| super::terrain::field(tx as f64, ty as f64, scale, salt) as f32;
             let stand = 1.7 * folds(64., 23) + folds(25., 24);
-            if margin(tx, ty) > 35. - 12. * stand && random(&mut seed) < 0.56 + 0.42 * stand {
+            if margin(tx, ty) > 20. - 6. * stand && random(&mut seed) < 0.78 + 0.33 * stand {
                 let colour = (random(&mut seed) * 3.) as usize;
                 let h = 10. + 14. * random(&mut seed);
                 let broad = colour == 1 || (margin(tx, ty) < 90. && stand > 1.);
@@ -89,6 +89,12 @@ pub fn basin(ground: &mut Mesh, mut forest: Option<&mut super::trees::Forest>) -
                     let base =
                         a[1] * (1. - u.max(v)) + c[1] * u.min(v) + b[1] * (u - v).max(0.) + d[1] * (v - u).max(0.);
                     forest.place([tx, base, -ty], if broad { h * 0.83 } else { h }, broad);
+                    // A younger companion on the opposite half of the same tile.
+                    if stand > 0. && (u - 0.5).hypot(v - 0.5) > 0.23 {
+                        let other =
+                            a[1] * u.min(v) + c[1] * (1. - u.max(v)) + b[1] * (v - u).max(0.) + d[1] * (u - v).max(0.);
+                        forest.place([x + 10. * (1. - u), other, -y - 10. * (1. - v)], h * 0.69, !broad);
+                    }
                 } else if broad {
                     broadleaf(&mut trees[colour], tx, ty, h * 0.83);
                 } else {

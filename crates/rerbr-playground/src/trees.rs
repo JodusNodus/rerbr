@@ -25,6 +25,8 @@ const SAPLINGS: [&str; 3] = ["fir_sapling__fir_sapling_a", "fir_sapling__fir_sap
 const SHRUBS: [&str; 4] =
     ["shrub_02__shrub_02_a", "shrub_02__shrub_02_b", "shrub_02__shrub_02_c", "shrub_02__shrub_02_d"];
 
+const THICK: [&str; 2] = ["shrub_02__shrub_02_a#bush", "shrub_02__shrub_02_d#bush"];
+
 struct Model {
     half_width: f32,
     texture: String,
@@ -40,10 +42,13 @@ impl Forest {
             SAPLINGS.iter().all(|key| ["json", "png"].iter().all(|ext| dir.join(format!("{key}.{ext}")).is_file()));
         let shrubs = saplings
             && SHRUBS.iter().all(|key| ["json", "png"].iter().all(|ext| dir.join(format!("{key}.{ext}")).is_file()));
+        let thick = shrubs
+            && THICK.iter().all(|key| ["json", "png"].iter().all(|ext| dir.join(format!("{key}.{ext}")).is_file()));
         for key in MODELS
             .into_iter()
             .chain(SAPLINGS.into_iter().filter(|_| saplings))
             .chain(SHRUBS.into_iter().filter(|_| shrubs))
+            .chain(THICK.into_iter().filter(|_| thick))
         {
             let read = |ext| {
                 let path = dir.join(format!("{key}.{ext}"));
@@ -52,12 +57,21 @@ impl Forest {
             let meta: serde_json::Value = serde_json::from_slice(&read("json")?).map_err(|e| format!("{key}: {e}"))?;
             let dim = |k: &str| meta[k].as_f64().filter(|v| *v > 0.).ok_or_else(|| format!("{key}: invalid {k}"));
             let half_width = (dim("radius")? * dim("width")? / dim("height")?) as f32;
-            let (w, h, rgba) = rbr_image::decode_png(&read("png")?).map_err(|e| format!("{key}: {e}"))?;
+            let (w, h, mut rgba) = rbr_image::decode_png(&read("png")?).map_err(|e| format!("{key}: {e}"))?;
             if !w.is_multiple_of(4)
                 || !meta["stamp"].as_str().is_some_and(|s| s.contains(" cards4 "))
                 || !(0.1..1.2).contains(&half_width)
             {
                 return Err(format!("{key}: expected a four-view tree bake"));
+            }
+            // Spa's dense hedge variants are baked at roughly a quarter
+            // of the brightness of its free-standing foliage.
+            if THICK.contains(&key) {
+                for pixel in rgba.chunks_exact_mut(4) {
+                    for (c, gain) in pixel[..3].iter_mut().zip([3.35, 3.8, 3.2]) {
+                        *c = (*c as f32 * gain) as u8;
+                    }
+                }
             }
             let texture = bank.put(rbr_image::encode(true, w, h, rgba), "dds")?;
             models.push(Model { half_width, texture, mesh: Mesh::default() });
@@ -84,9 +98,16 @@ impl Forest {
     }
 
     pub fn shrub(&mut self, pos: [f32; 3], height: f32, seed: u64) -> bool {
-        let Some(model) = self.0.get_mut(MODELS.len() + SAPLINGS.len() + seed as usize % SHRUBS.len()) else {
+        let start = MODELS.len() + SAPLINGS.len();
+        if self.0.len() <= start {
             return false;
+        }
+        let index = if self.0.len() > start + SHRUBS.len() && !seed.is_multiple_of(3) {
+            SHRUBS.len() + seed as usize % THICK.len()
+        } else {
+            seed as usize % SHRUBS.len()
         };
+        let model = &mut self.0[start + index];
         cards(&mut model.mesh, pos, height, model.half_width * height, seed as f32 * 0.001);
         true
     }

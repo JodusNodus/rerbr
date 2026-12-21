@@ -93,7 +93,7 @@ pub fn cover(mut turf: Mesh) -> [Mesh; 2] {
         let (x, y) = (mean(0), -mean(2));
         let patch = super::terrain::field(x, y, 7., 30) + 0.58 * super::terrain::field(x, y, 2., 31);
         let grit = turf.edge[range.clone()].iter().sum::<f32>() / 3.;
-        let bare = patch + 0.28 < 1.65 * grit as f64 || turf.normals[i][1] < 0.82;
+        let bare = patch + 0.75 < 1.55 * grit as f64 || turf.normals[i][1] < 0.82;
         let part = &mut parts[bare as usize];
         part.positions.extend_from_slice(&turf.positions[range.clone()]);
         part.normals.extend_from_slice(&turf.normals[range.clone()]);

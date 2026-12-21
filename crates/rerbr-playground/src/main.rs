@@ -182,7 +182,7 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
         name: "Playground (rerbr)",
         physics: "tarmac",
         author: "ReRBR",
-        version: "0.6",
+        version: "0.7",
         length_km: finish / 1000.,
         comment: "Wooded practice circuit",
         splashscreen: None,
@@ -194,7 +194,7 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
     ini::write(
         folder,
         "settings.ini",
-        "[SETTINGS]\nsunDirection=-0.843359,-0.503774,0.186968\n\n[ReRbrGrass]\nluminance=0.12,0.32\n",
+        "[SETTINGS]\nsunDirection=-0.843359,-0.503774,0.186968\n\n[ReRbrGrass]\nluminance=0.075,0.35\n",
     )?;
     ini::write(folder, "driveline.ini", ini::driveline_ini(&lap.points, &lap.at, [0.; 2], circuit))?;
     ini::write(
