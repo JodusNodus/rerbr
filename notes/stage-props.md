@@ -36,6 +36,18 @@ and temporary barricade are decorative. A power pole's box includes its crossarm
 The editor preview in the local track-maker build showed a rotated shelter. Its preview applies
 the glTF frame conversion both on vertex upload and in the model matrix. Check placement in a bake.
 
+## Spruce and field boundaries
+
+See `stands.jpg` for the eight original models in `stands.py`. Use `spruce_young`,
+`spruce_edge`, `spruce_stand` and `spruce_old` with the `rerbr/` prefix. Four crossed
+views share one 1024 × 704 texture and eight triangles. Turn neighbours independently.
+Group young trees on the same plot and leave room for the low branches of open-grown spruce.
+
+`rerbr/hedge_hawthorn`, `rerbr/hedge_hazel`, `rerbr/hedge_beech` and
+`rerbr/hedge_blackthorn` each have two bowed faces with four panels per face, 16 triangles
+and one 1024 × 256 cutout. Align the local X axis along the boundary. Overlap the ends
+slightly, alternate direction and leave breaks for gates. These are visual props.
+
 ## Ardennes trees
 
 `woodland.py` builds three summer variants each of oak, beech, birch, alder and hornbeam

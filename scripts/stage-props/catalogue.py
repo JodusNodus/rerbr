@@ -54,6 +54,12 @@ def catalogue(root):
         example += '<a href="trees.jpg">Ardennes woodland ↗</a>'
         if (root / "crowns.jpg").exists():
             example += '<a href="crowns.jpg">Tree silhouettes ↗</a>'
+    stands = [
+        r for r in plants if r["id"].startswith(("rerbr/hedge_", "rerbr/spruce_"))
+    ]
+    if stands:
+        contact_sheet(root, stands, counts, "Spruce and field hedges", "stands.jpg")
+        example += '<a href="stands.jpg">Spruce and field hedges ↗</a>'
     html = (
         (script / "gallery.html")
         .read_text()
