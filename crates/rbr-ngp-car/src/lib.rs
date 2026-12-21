@@ -278,6 +278,17 @@ fn claim_sites(
     let mut claimed = Vec::new();
     for (i, h) in hits.iter().enumerate() {
         let v = core(h);
+        // Both wheels can share one axle field. The first site in this file sets
+        // its value, even if it matches the base. Claim the other wheel only
+        // when it agrees, so an asymmetric pack still exports losslessly.
+        if patch && sites.len() > 1 {
+            if let Some(first) = hits[..i].iter().find(|other| other.file == h.file) {
+                if core(first) == v {
+                    claimed.push(i);
+                }
+                continue;
+            }
+        }
         let val = if n == 3 { Val::V(v.clone()) } else { Val::N(v[0]) };
         if v == base {
             claimed.push(i);

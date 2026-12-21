@@ -791,3 +791,32 @@ Peak absolute sideslip fell from 3.54/9.89/3.11° to 3.05/9.80/3.01°. Mean abso
   rolled to 161°. Fiesta Physical / NGP / experimental peak 13.2 / 21.6 / 18.8°. Each model
   follows its own path. These runs test the driver. Player physics and damage thresholds are
   unchanged. Traces and alternatives at `~/rerbr-dev/limit-review-0.1.17/`.
+
+## NGP pack defaults (0.1.18)
+
+- Physical races and pad tests use the pack stem, RSF group and year for the engine, with per-field CLI
+  overrides. Standalone specs keep their identity. Of 102 installed packs, 94 classify differently
+  between the old ZIP identity and the RSF identity, including eight cylinder-count changes.
+- Against tarmac, gravel and snow respectively differ in tread width on 83 and 93 cars, outer radius
+  on 20 and 21, hub offset on 81 and 92. All three inputs now match each surface file at all 1,224
+  wheel positions. [Estimated loose rims](tyre-catalogue.md#c-how-the-physical-car-builds-its-tyre)
+  clear the estimated rotor by at least 15.7 mm radially. The ZIPs and extracted folders round-trip
+  byte for byte, with 1,502,318 NGP init atoms bit-equal across the three surfaces.
+- Flat pads, 720 Hz, default setups, realistic engine and catalogue tyres. Fleet medians and spins
+  in the 80 km/h steering ramp, in Physical / NGP / Experimental order.
+
+| Surface | Peak lateral g | 0–100 km/h (s) | Spins out of 102 |
+| --- | --- | --- | --- |
+| Tarmac | 1.186 / 1.203 / 1.174 | 4.60 / 4.96 / 4.58 | 2 / 18 / 0 |
+| Gravel | 0.876 / 0.879 / 0.908 | 5.55 / 5.78 / 5.57 | 48 / 26 / 39 |
+| Snow | 0.695 / 0.903 / 0.737 | 6.91 / 5.76 / 7.03 | 52 / 39 / 55 |
+
+- On gravel, AWD accounts for the excess spins (26 / 4 / 17 of 51). All 26 in Physical happen
+  over three seconds after peak g with at least 99% throttle. In all three models the 22 rear-drive
+  cars spin and the 29 front-drive cars stay below the spin threshold. On snow, the Experimental
+  Alpine A110 Rally RGT peaks at 0.291 g and misses the 0.4 g steering measurement.
+- Six cars rerun from 0.1.17 give unchanged reference values for all 756 comparisons. Physical
+  median peak g falls from 0.889 to 0.855 on gravel and 0.737 to 0.679 on snow. The gravel Lancer
+  Evo II's maximum sideslip falls from 113° to 48° against 10° / 11° in the references.
+  Source inputs are verified. Section widths, rim sizes and snow grip still need independent evidence.
+  Local results and scripts in `~/rerbr-dev/pack-inputs-0.1.18/`.

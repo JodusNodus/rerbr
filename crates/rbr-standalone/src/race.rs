@@ -143,7 +143,7 @@ pub fn race(args: &Args, data: Data, stage: &StageData, car: u32) -> Result<(Dat
     if tyre != asked {
         eprintln!("tyre: {} has no tyre {asked}, running tyre {tyre}", args.physics.name);
     }
-    let (data, car_source) = match (args.rsf_car.as_deref(), args.pack_car.spec.as_deref()) {
+    let (data, mut car_source) = match (args.rsf_car.as_deref(), args.pack_car.spec.as_deref()) {
         (Some(key), _) => {
             let (data, pack) = rsf_car(data, key)?;
             (data, Some(pack))
@@ -164,6 +164,11 @@ pub fn race(args: &Args, data: Data, stage: &StageData, car: u32) -> Result<(Dat
         }
         (None, None) => (data, None),
     };
+    if args.physics.is_physical() {
+        if let Some(boot::CarSource { pack: Some(pack), name, car, .. }) = &mut car_source {
+            identify_pack(args, pack.path(), name, car);
+        }
+    }
     let (preset, weather) = race_weather(args, stage.number)?;
     let (wear, wetness) = weather.mat_words();
     eprintln!(
@@ -241,32 +246,40 @@ pub fn race(args: &Args, data: Data, stage: &StageData, car: u32) -> Result<(Dat
 /// `--car-group` and `--car-year` (the launcher's catalog), else from the RSF install listing the pack ([`rsf_root`],
 /// else `RBR_RSF`).
 pub fn engine_car(args: &Args, race: Option<&boot::Race>, slot: u32) -> rbr_engine::Car {
-    let given = |group: Option<String>, year: Option<u32>| (args.car_group.clone().or(group), args.car_year.or(year));
-    let Some(car) = race.and_then(|race| race.car_source.as_ref()) else {
-        let folder = setup::CAR_FOLDERS
-            .get(slot as usize)
-            .map_or(format!("car {slot}"), |dir| dir.trim_start_matches("Physics/").trim_end_matches('/').to_string());
-        let (group, year) = given(None, None);
-        return rbr_engine::Car { folder, group, year };
-    };
-    let folder = car.name.clone();
-    let (group, year) = if args.car_group.is_some() && args.car_year.is_some() {
-        given(None, None)
-    } else {
-        // A spec car's pack is its spec's, which no install lists: the flags alone give its group and year.
-        let found = car.pack.as_ref().and_then(|pack| {
-            let path = pack.path();
-            let listed = |root: &Path| {
-                let install = rsf::Install::open(root).ok()?;
-                install.find_pack(path).map(|c| (c.group.clone(), c.year))
-            };
-            let env = std::env::var_os("RBR_RSF");
-            rsf_root(path).and_then(listed).or_else(|| env.as_deref().map(Path::new).and_then(listed))
-        });
-        let (group, year) = found.unwrap_or_default();
-        given(group, year)
-    };
+    let source = race.and_then(|r| r.car_source.as_ref());
+    let folder = source.map_or_else(
+        || {
+            setup::CAR_FOLDERS.get(slot as usize).map_or(format!("car {slot}"), |dir| {
+                dir.trim_start_matches("Physics/").trim_end_matches('/').to_string()
+            })
+        },
+        |car| car.name.clone(),
+    );
+    let (group, year) = engine_metadata(args, source.and_then(|c| c.pack.as_ref()).map(car_pack::Pack::path));
     rbr_engine::Car { folder, group, year }
+}
+
+/// The physical engine takes its identity from the imported core. Use the same pack stem
+/// and metadata on the pads and in a race. A standalone spec already owns its identity.
+pub(crate) fn identify_pack(args: &Args, path: &Path, name: &str, car: &mut rbr_car_spec::car::Car) {
+    car.name = name.to_owned();
+    (car.group, car.year) = engine_metadata(args, Some(path));
+}
+
+fn engine_metadata(args: &Args, path: Option<&Path>) -> (Option<String>, Option<u32>) {
+    let (group, year) = (args.car_group.clone(), args.car_year);
+    let Some(path) = path else { return (group, year) };
+    if group.is_some() && year.is_some() {
+        return (group, year);
+    }
+    let listed = |root: &Path| {
+        let install = rsf::Install::open(root).ok()?;
+        install.find_pack(path).map(|c| (c.group.clone(), c.year))
+    };
+    let env = std::env::var_os("RBR_RSF");
+    let (listed_group, listed_year) =
+        rsf_root(path).and_then(listed).or_else(|| env.as_deref().map(Path::new).and_then(listed)).unwrap_or_default();
+    (group.or(listed_group), year.or(listed_year))
 }
 
 /// The RSF install holding the pack at `path`: `<root>` of `<root>/rsfdata/cars/<pack>`.
@@ -329,8 +342,15 @@ mod tests {
         assert_eq!(car(None, None), listed);
         assert_eq!(car(Some("Group A8"), None), rbr_engine::Car { group: Some("Group A8".into()), ..listed.clone() });
         assert_eq!(car(None, Some(1998)), rbr_engine::Car { year: Some(1998), ..listed.clone() });
-        let given = rbr_engine::Car { folder, group: Some("WRC 2.0".into()), year: Some(2001) };
+        let given = rbr_engine::Car { folder: folder.clone(), group: Some("WRC 2.0".into()), year: Some(2001) };
         assert_eq!(car(Some("WRC 2.0"), Some(2001)), given);
+        let mut spec = rbr_car_spec::car::Car::new("My_Car_ngp7.zip");
+        let zip = root.join("rsfdata/cars/My_Car_ngp7.zip");
+        identify_pack(&Args::default(), &zip, &folder, &mut spec);
+        assert_eq!((&spec.name, &spec.group, spec.year), (&listed.folder, &listed.group, listed.year));
+        let args = Args { car_year: Some(2020), ..Args::default() };
+        identify_pack(&args, &zip, &folder, &mut spec);
+        assert_eq!((spec.group, spec.year), (listed.group, Some(2020)));
         std::fs::remove_dir_all(&root).unwrap();
 
         // A slot car: its folder, and the flags alone.

@@ -346,13 +346,15 @@ fn beam_points(spec: &SpecCar, i: usize, centre: DVec3, spin: DVec3) -> Option<B
     })
 }
 
-/// Corner `i`'s brake disc: the core's outer radius and mass for its axle; where it has no radius, the pad's
-/// effective radius over 0.83 (a rally disc's pad centre sits near 0.83 of its outer radius), else 0.45 of the
-/// tyre's loaded radius (a 300 mm disc in an 18 inch wheel); a missing mass comes from the ring (`brakes::Disc`).
-fn brake_disc(spec: &SpecCar, i: usize, tyre_radius: f32) -> crate::brakes::Disc {
+/// The stated disc radius, else the pad centre at 83% of the outer radius.
+/// The brake heat model and the estimated rim must agree on the disc size.
+pub(crate) fn disc_radius(spec: &SpecCar, i: usize) -> Option<f64> {
     let b = &spec.brakes;
-    let radius = b.disc_radius[i / 2]
-        .or_else(|| b.wheels[i].effective_radius.map(|r| r / 0.83))
-        .map_or(0.45 * tyre_radius, |r| r as f32);
-    crate::brakes::Disc::new(radius, b.disc_mass[i / 2].map(|m| m as f32), crate::brakes::START_C)
+    b.disc_radius[i / 2].or_else(|| b.wheels[i].effective_radius.map(|r| r / 0.83))
+}
+
+/// Without disc dimensions use 0.45 of the tyre radius. A missing mass comes from the ring.
+fn brake_disc(spec: &SpecCar, i: usize, tyre_radius: f32) -> crate::brakes::Disc {
+    let radius = disc_radius(spec, i).map_or(0.45 * tyre_radius, |r| r as f32);
+    crate::brakes::Disc::new(radius, spec.brakes.disc_mass[i / 2].map(|m| m as f32), crate::brakes::START_C)
 }
