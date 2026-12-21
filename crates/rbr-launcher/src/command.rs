@@ -632,7 +632,10 @@ impl Form {
         }
         // The quick race drives with the Drive page's setup (read again, a championship may have put its own).
         self.select_setup();
-        self.setup.drive_chosen();
+        if let Err(e) = self.setup.prepare_start() {
+            self.status = e;
+            return None;
+        }
         self.launch_args(stage, options, weather, extra, viewer_extra)
     }
 
@@ -1083,6 +1086,9 @@ mod tests {
         form.tyre = TyreChoice::Fixed(2);
         assert_eq!(value(standalone_part(&launch(&mut form)), "--tyre").as_deref(), Some("2"));
         form.open_setup();
+        assert_eq!(form.car_surface(), 0);
+        form.page = Page::Cars;
+        form.open_car_setup(form.car);
         assert_eq!(form.car_surface(), 0);
         form.page = Page::Championship;
         assert_eq!(form.car_surface(), 1);

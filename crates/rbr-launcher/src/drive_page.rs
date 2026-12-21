@@ -348,7 +348,7 @@ impl Form {
     pub(crate) fn car_surface_for(&self, map: &catalog::Map) -> u32 {
         use crate::pages::Page;
         let page = if self.page == Page::Setup { self.setup_from } else { self.page };
-        if matches!(page, Page::Drive | Page::Circuit)
+        if matches!(page, Page::Drive | Page::Circuit | Page::Cars)
             && map.surface() == 1
             && self.gravel_setup_maps.contains(&map.number)
         {
@@ -361,7 +361,7 @@ impl Form {
     fn car_surface_row(&mut self, rows: &mut Rows) {
         let Some(map) = self.catalog.maps.get(self.map).filter(|m| m.surface() == 1) else { return };
         let mut gravel = self.gravel_setup_maps.contains(&map.number);
-        let tip = "Choose the car's brakes, suspension, setups and Auto tyres for this stage. \
+        let tip = "Shared by NGP and Physical on this stage. Changes the car’s brakes, suspension and Auto tyres. \
                    Gravel is useful on mixed roads. A tyre picked by hand stays selected.";
         let changed = labelled(rows, "Car spec", tip, |ui| {
             kit::segmented(ui, "car surface", &mut gravel, &[(false, "Tarmac"), (true, "Gravel")]).changed()
@@ -386,8 +386,8 @@ impl Form {
             }
             self.car_surface_row(rows);
             self.select_setup();
-            let tip = "Saved setups for this car, with the selected surface first. The choice is kept for the car and \
-                       surface. Edit… makes and changes them";
+            let tip = "Remembered separately for each car, spec and physics model. Physical can import NGP setups. \
+                       Save a copy to keep your changes.";
             labelled(rows, "Setup", tip, |ui| {
                 let width = (ui.available_width() - 60.0).clamp(120.0, 230.0);
                 ui.allocate_ui_with_layout(egui::vec2(width, 26.0), Layout::left_to_right(Align::Center), |ui| {
