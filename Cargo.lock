@@ -421,9 +421,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1aa79e62e7697b8e29b513a68abacf485adcd1fe8284a4316c5ae868e6633327"
 dependencies = [
  "iana-time-zone",
- "js-sys",
  "num-traits",
- "wasm-bindgen",
  "windows-link",
 ]
 
@@ -1281,16 +1279,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "image-webp"
-version = "0.2.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "525e9ff3e1a4be2fbea1fdf0e98686a6d98b4d8f937e1bf7402245af1909e8c3"
-dependencies = [
- "byteorder-lite",
- "quick-error",
-]
-
-[[package]]
 name = "indexmap"
 version = "2.14.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1480,32 +1468,6 @@ dependencies = [
  "euclid",
  "polycool",
  "smallvec",
-]
-
-[[package]]
-name = "las"
-version = "0.9.11"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "48c2594be0d2ec4f04c944f5cb5160625cd1a69451db14de73b990065f97fb84"
-dependencies = [
- "byteorder",
- "chrono",
- "laz",
- "log",
- "num-traits",
- "thiserror 2.0.21",
- "uuid",
-]
-
-[[package]]
-name = "laz"
-version = "0.12.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d4913af39d4e471d749fbcec0d726c5d4fc6f97cac851a62ff7a84300a7a7579"
-dependencies = [
- "byteorder",
- "num-traits",
- "rayon",
 ]
 
 [[package]]
@@ -2817,27 +2779,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rbr-track-maker"
-version = "0.1.0"
-dependencies = [
- "flate2",
- "image-webp",
- "las",
- "png",
- "rayon",
- "rbr-ac-tracks",
- "rbr-btb",
- "rbr-btb-writer",
- "rbr-formats",
- "rbr-image",
- "rbr-stage-edits",
- "serde_json",
- "ureq",
- "zune-core",
- "zune-jpeg",
-]
-
-[[package]]
 name = "rbr-tyre"
 version = "0.1.0"
 dependencies = [
@@ -3657,10 +3598,6 @@ name = "uuid"
 version = "1.28.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7cc1186384beb7dd8eedea376413fd654937285ea6c9cfbb928dc3043ea4b606"
-dependencies = [
- "js-sys",
- "wasm-bindgen",
-]
 
 [[package]]
 name = "vcpkg"

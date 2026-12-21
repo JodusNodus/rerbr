@@ -1,6 +1,6 @@
 //! The editor's geometry, pure: the viewer's world, the physics frame and the map, and the ground under a column.
 //!
-//! The viewer's world is (x, up, north); the stage's physics frame is (x, north, up) (`scripts/video-compare.py`). Map
+//! The viewer's world is (x, up, north); the stage's physics frame is (x, north, up) (rerbr-tracks' `scripts/video-compare.py`). Map
 //! metres are the stage origin (`tm-build.json`'s `origin`) plus the physics frame's x and y.
 
 use glam::Vec3;

@@ -29,7 +29,7 @@ same paths.
 | BTB stages (experimental) | `notes/btb.md` |
 | Assetto Corsa tracks converted to BTB stages (experimental) | `notes/assetto.md` |
 | DiRT Rally stages converted to BTB stages (experimental) | `notes/dirt-rally.md` |
-| Real-world stages from LiDAR, orthophotos and OSM, baked and refined (planned) | `notes/track-maker.md` |
+| Real-world stages from LiDAR, orthophotos and OSM (the track maker): its own repository, rerbr-tracks, on the BTB writer | rerbr-tracks' `notes/track-maker.md` |
 | Assetto Corsa cars converted to NGP packs (experimental, proof of concept) | `notes/ac-cars.md` |
 | AC and NGP subsystems researched for our own physics (research; the route is `notes/physical-car.md`): integration, driveline, suspension | `notes/ac-physics-integration.md`, `notes/ac-physics-driveline.md`, `notes/ac-physics-suspension.md` |
 | Renderer and visual systems | `notes/renderer.md` |
@@ -63,7 +63,6 @@ same paths.
 | `crates/rbr-ac-cars` | Assetto Corsa cars as car specs (experimental, proof of concept): the data reader (`data.acd` in memory) and the AC-to-core import; the NGP fill is `rbr-ngp-car`'s |
 | `crates/rbr-car-model` | The car model writer the car converters share (experimental): pieces, styles, the template's model and ini, the shaders file |
 | `crates/rbr-dirt-rally` | DiRT Rally stages as BTB stages (experimental): readers of the player's install (PSSG, binary XML, JPAK collision), kept in this crate, and the import on the shared BTB writer |
-| `crates/rbr-track-maker` | Real-world stages as BTB stages (experimental): open terrain (Mapterhorn PMTiles), the route, one road stretch and its ground on the shared BTB writer |
 | `crates/rbr-math` | Shared vector, quaternion, matrix and x87-compatible math primitives used by physics, gameplay and rendering |
 | `crates/rbr-physics` | Physics ports (1.02 and NGP), `ports.csv` lists them; the step (the runner) on the ports and the typed state in `src/step` |
 | `crates/rerbr-car-contract` | The world–car contract (ours): `CarControl`, `CarPose`, `WheelPose` today; the `CarPhysics`/`WorldQuery` traits with slice 1 (`notes/physical-car.md`) |
