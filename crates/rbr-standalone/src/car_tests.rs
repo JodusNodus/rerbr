@@ -911,7 +911,8 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
         }
         let imported = attempt("import", &name, || {
             let files = rbr_ngp_car::read_dir(&dir)?;
-            let car = rbr_ngp_car::import(&name, &files)?.car;
+            let mut car = rbr_ngp_car::import(&name, &files)?.car;
+            crate::race::identify_pack(args, &dir, &name, &mut car);
             Ok((files, car))
         });
         let Some((files, spec)) = imported else { continue };

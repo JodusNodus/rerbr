@@ -279,3 +279,45 @@ fn a_tyre_s_running_pressure_maps_per_wheel_with_the_surface_s_setup_and_range()
     // A pack without the keys leaves the fields absent.
     assert_eq!(pressures(&import("t", &pack("1.0", "0.12")).unwrap().car), [None; 4]);
 }
+
+#[test]
+fn the_fitted_wheel_follows_the_surface_on_both_sides_of_the_axle() {
+    fn wheels(surface: &str, carcass: f64, depth: f64, width: f64, offset: f64) -> PackFile {
+        let wheels: String = ["LF", "RF", "LB", "RB"].map(|w| format!(
+            r#"("CAR_WHEEL_{w}" Tyre ("Tyre" CarcassRadius_NGP {carcass} TreadDepth_NGP {depth} TreadWidth_NGP {width} HubOffset_NGP {offset}))"#
+        )).join(" ");
+        file(surface, &format!(r#"(( "Wheel" {wheels} ))"#))
+    }
+    let files = [
+        wheels("gravel.lsp", 0.30, 0.015, 0.164, -0.044),
+        wheels("snow.lsp", 0.29, 0.010, 0.11, -0.042),
+        wheels("tarmac.lsp", 0.30, 0.010, 0.20, -0.05),
+    ];
+    let mut car = import("test", &files).unwrap().car;
+    for (surface, radius, width, offset) in
+        [("tarmac", 0.31, 0.20, -0.05), ("gravel", 0.315, 0.164, -0.044), ("snow", 0.30, 0.11, -0.042)]
+    {
+        let spec = car.resolve(None, car.default_setup_for(surface)).unwrap();
+        for axle in &spec.tyres {
+            assert!((axle.radius.unwrap() - radius).abs() < 1e-10);
+            assert_eq!((axle.tread_width, axle.hub_offset), (Some(width), Some(offset)));
+        }
+    }
+    let back = export(&car).unwrap();
+    assert_eq!(import("test", &back).unwrap().car, car);
+    car.variants.get_mut("gravel").unwrap().patch.insert("tyres.front.tread_width".into(), serde_json::json!(0.175));
+    let back = export(&car).unwrap();
+    let gravel = String::from_utf8_lossy(&back[0].bytes);
+    assert_eq!(gravel.matches("TreadWidth_NGP 0.175").count(), 2);
+    assert_eq!(gravel.matches("TreadWidth_NGP 0.164").count(), 2);
+    assert_eq!(back[1..], files[1..]);
+
+    // A right-only departure from the base cannot be expressed as an axle
+    // override. Keep that value verbatim, including after a round trip.
+    let mut asymmetric = files.clone();
+    let text = String::from_utf8_lossy(&asymmetric[0].bytes);
+    asymmetric[0].bytes = text.replacen("TreadWidth_NGP 0.164", "TreadWidth_NGP 0.2", 1).into_bytes();
+    let spec = import("test", &asymmetric).unwrap().car;
+    assert_eq!(spec.resolve(Some("gravel"), None).unwrap().tyres[0].tread_width, Some(0.2));
+    assert_eq!(export(&spec).unwrap(), asymmetric);
+}
