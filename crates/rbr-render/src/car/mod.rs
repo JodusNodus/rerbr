@@ -557,7 +557,16 @@ fn load_set(
                 continue;
             }
         };
-        let (transform, swung, wheel) = placed(mesh);
+        let (mut transform, swung, wheel) = placed(mesh);
+        let hub = brake_disc_of(&mesh.node.name);
+        // The disc may be modelled at another tyre class's height (Fiesta WRC 2014, #26).
+        // Centre its geometry on the wheel's roll axis, keeping its depth inside the rim.
+        if let (Some(k), Some(places)) = (hub, places) {
+            if let Some(centre) = model_centre(mesh, transform) {
+                let shift = places.rest[k] - centre;
+                transform = Mat4::from_translation(Vec3::new(0.0, shift.y, shift.z)) * transform;
+            }
+        }
         let cut = cuts.get(&mesh.node.id).map(|cut| tyre::shell::without(mesh, cut));
         let mesh = cut.as_ref().unwrap_or(mesh);
         let faces = car_parts::face_blocks(part);
@@ -580,7 +589,7 @@ fn load_set(
             detach: detach_part(&mesh.node.name),
             hinge: swung,
             wheel,
-            hub: brake_disc_of(&mesh.node.name),
+            hub,
             mirror: cabin::Mirror::of_part(&mesh.node.name),
             window: damage::window_slot(&mesh.node.name),
             steering: mesh.node.name.eq_ignore_ascii_case("i_steeringwheel"),

@@ -964,7 +964,9 @@ probably fit the wrong hour.
   whole map shades them (580 cockpit, user-reviewed sheet).
   Tried and dropped (2026-12-16): a 1024 texture cap at Low (foliage and road visibly softer, Pine Ridge) and holding
   the sun's cascades until the slice leaves them (gains only on a still view; characters' shadows go stale).
-- Playback: body and the drawn wheels from the recorded poses; steering is not recorded.
+- Playback (#26, `playback/frames.rs`): steering and camber follow the outward body-frame axle, negated on
+  the right to give model +X. The hub's forward stays horizontal in the body frame. Only the tyre and rim roll.
+  RSF drive2/5 step 9700 gives front steering 14.98° and 14.71° from the recorded axles.
 - Tyres (ours, 2026-12-18, `car/tyre/`, `car::load_fitted`, `tests/tyre_data.rs`): the car draws the wheel set of the
   fitted tyre's class (`e_wheel_<tarmac|gravel|snow>_<side>`; the tarmac set where a model lacks the class's four) and,
   on it, rubber made for the tyre's kind (the game's 0 to 6) in place of the model's. The viewer takes the tyre from
@@ -1028,13 +1030,16 @@ probably fit the wrong hour.
   tarmac wheels at one node (RSF's Fiesta Rally2 and WRC 2019, DS3 WRC, i20 R5, Rally2, WRC 2017/2020/2021, Polo WRC
   2016, Lada VFTS), turned for one side (i20s right, the others left); the Porsche 911 GT3 RS swaps its front and
   back names. The loader moves each to the first class whose four nodes are apart, matched to `Point_e_wheel_<side>`
-  by nearness (the i20 WRC 2020's gravel `lb`/`rf` are swapped), and turns it by pi when its normals face in there.
+  by nearness (the i20 WRC 2020's gravel `lb`/`rf` are swapped), and turns it by pi when it crosses sides.
+  The sum of normals misidentified 50 same-side rims across the installed sets, including the Fiesta WRC 2014
+  gravel wheels (spokes 104 mm out from the wheel node before the mistaken turn).
   Before: the car at rest (launcher preview) showed one wheel and three bare brake discs, and in a drive the stacked
   models' wheels of one side showed their backs. Wheels left where they are keep their node's turn.
 - Brake discs (`e_brakedisc_<side>`, `_lit` too; under `e_wheelgrunk_<side>` in every model) move with their wheel,
   without the roll; drawn with the body they stood out of a rim the physics placed further in (i20 WRC 2020 front).
   The suspension links under the same node (`e_wheelhang/prop/stag`) stay with the body (the game's linkage is not
-  ported). The exterior wheels are still not steered (the wheel's `axle` would give it).
+  ported). Centre the disc mesh bounds on the roll axis, keeping their lateral depth. The Fiesta WRC 2014's
+  front discs sat 40 mm below the wheels' rest nodes (`tests/wheel_data.rs`, gravel).
 - Not drawn: `pc_e_premove` (2026-10-28, `car/mod.rs` 0x1001e090): the classifier returns kind 10, which
   `FUN_1001e430` adds to no draw list (`cmp eax, 9; ja` at 0x1001e59d, `cmp eax, 8; ja` at 0x1001e61e).
   Community models give it a `Default Material` FaceBlock (40 of 583 installed `.ini`s; a 2.3 m white cube about the
