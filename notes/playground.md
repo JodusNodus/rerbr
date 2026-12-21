@@ -38,6 +38,18 @@ For a first verification pass, fix the car, setup, tyres, conditions and initial
 runs per physics profile once the surface boundaries and geometry are stable. Keep the existing flat
 pad tests as controls. The new comparison is how the car settles after each surface change.
 
+## Progress sheet
+
+After each Playground change, commit the track changes, prepare the mixed course below, then run
+`scripts/playground-sheet.py "Short description of what changed"` with the development environment
+loaded. Use the same output directory each time. The script uses the release viewer and ImageMagick
+to capture nine fixed views, saves the full screenshots and a dated sheet, and updates the history.
+The revision identifies the last commit touching the generator or the SVG.
+
+The review folder is `~/rerbr-tracks/playground-progress`. Serve that folder over HTTP or link it
+as `progress/` under the LAN gallery root. Bookmark `progress/` for the page or `progress/latest.jpg`
+for the single image. The visible page checks for updates once a minute. Keep the generated files local.
+
 ## Generate and drive the greybox
 
 The road curves come from the named paths in the SVG. Keep them in metres without transforms.
