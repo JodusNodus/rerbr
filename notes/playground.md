@@ -98,6 +98,11 @@ Trees within 26 plan units (17.3 m) of a road also carry solid trunks and forks 
 distance band. Broken trunks keep their complete mesh. The mixed stage collision file
 matches 0.27 byte for byte.
 
+With the local assets the exported object meshes contain 7,530 living deciduous trees
+(1,447 with solid wood) and 168 snags. In the 90-frame test below the start went from
+3.92 to 4.66 ms, washboard from 4.18 to 4.14 ms and Hook from 4.14 to 4.02 ms.
+Draw calls rose from 156 to 189, 114 to 136 and 123 to 145 respectively.
+
 ## Verge plants
 
 Version 0.27 adds the [twelve optional strips](stage-props.md#verge-and-woodland-strips)
