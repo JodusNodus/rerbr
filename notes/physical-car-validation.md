@@ -897,5 +897,8 @@ Peak absolute sideslip fell from 3.54/9.89/3.11° to 3.05/9.80/3.01°. Mean abso
   3.11°. Yaw rate change 1 s after lift +0.03 / +1.57 / +0.50°/s, Physical below both on 28 entries.
   A 20 kN/m stiffer rear bar brings this change closer to the range between references on 24 of 26
   adjustable entries. At 0.60 g it improves four and worsens eleven. Only the Twingo R2 Evo, Golf II
-  GTI 16V GrpA and both Fiesta R2 entries improve at both loads. Keep pack defaults pending stage
-  validation. Per-car data and probes in `~/rerbr-dev/fwd-gravel-0.1.20/`.
+  GTI 16V GrpA and both Fiesta R2 entries improve at both loads.
+- On those four, first 100 s of RSF 345 at 720 Hz with the pilot capped at 24 m/s, the stiffer bar
+  raises maximum sideslip by 0.067–0.086° from a stock 8.19–8.68° already above both references
+  (7.19–7.94°). Distance integrated from speed changes by at most 0.14 m over 1.4 km. Keep the
+  pack defaults. Per-car data and probes in `~/rerbr-dev/fwd-gravel-0.1.20/`.
