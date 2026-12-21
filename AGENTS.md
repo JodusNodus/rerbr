@@ -39,6 +39,7 @@ same paths.
 | Championship (ours): built rallies and seasons, pace model, field, standings, save | `notes/season.md` |
 | Sessions (ours, planned): course, format, session, mode; circuit and hotlap; the refactor's plan and state | `notes/session.md` |
 | ReRBR experimental physics (built on NGP 7): engine models | `notes/engine-model.md` |
+| Water on the roads (ours): the water map, its build, what the physics and the renderer take from it | `notes/water.md` |
 | Tyre model (brush-v1, in `--physics experimental`); NGP's tyre as it runs, published targets | `notes/tyre-model.md` |
 | Tyre catalogue (ours, design): shared tyre types sized by the car's tyre; the brush's response to size, the size law, the kind mapping | `notes/tyre-catalogue.md` |
 | Car model (ours, design): one car description for NGP, our models, AC-style and future physics | `notes/car-model.md` |
@@ -77,6 +78,7 @@ same paths.
 | `crates/rerbr-car-damage` | The physical car's damage (ours, pure): the game's damage state (lossless with `CarriedDamage`), the exe's tables, the impact rules, zones from the car model's maps, the impact's force; tests against the port (`notes/physical-damage.md`) |
 | `crates/rerbr-car-tests` | The closeness tests (ours): pad manoeuvres, straight-line schedules, ported metrics, noise floor and report over the contract; run as `rbr-standalone --car-tests` (`notes/physical-car.md`) |
 | `crates/rbr-engine` | Engine models in place of NGP's torque formula, the first part of ReRBR experimental physics (built on NGP 7), opt-in (`--physics experimental`) |
+| `crates/rerbr-water` | The water map (ours, pure): wetness and standing water per road spot from the `.col` and the weather; road material families |
 | `crates/rbr-tyre` | Tyre models in place of NGP's sliding model of the contact patch (brush-v1 on hard surfaces, loose-v1 on soil, to standstill): part of `--physics experimental` (with the engine; `ngp-brush` the tyre alone) |
 | `crates/rerbr-tyre-model` | The tyre models' physics (ours, experimental): `brush`, `loose`, `thermal`, `bore`, `calibrate`, `tuning` over their own inputs, no `rbr-physics`; `rbr-tyre` keeps NGP's hook on it |
 | `crates/rbr-tyre-lab` | Tyre research (ours, experimental): sweeps of NGP's tyre functions, NGP's surface values, the brush against NGP |
