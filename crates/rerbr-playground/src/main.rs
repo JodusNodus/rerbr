@@ -3,6 +3,7 @@ mod gravel;
 mod landscape;
 mod lanes;
 mod plan;
+mod surface;
 mod terrain;
 
 use geo::{Area, MultiPolygon, TriangulateEarcut};
@@ -87,7 +88,7 @@ impl Mesh {
     }
 }
 
-fn build(folder: &Path) -> Result<(stage::CellStats, usize), String> {
+fn build(folder: &Path, course: lanes::Course) -> Result<(stage::CellStats, usize), String> {
     let plan = plan::build();
     let mut objects = Objects::new(&folder.join("Objects.zip"), "yard")?;
     let mut bank = TextureZip::new(&folder.join("Textures.zip"))?;
@@ -96,11 +97,14 @@ fn build(folder: &Path) -> Result<(stage::CellStats, usize), String> {
     let mut maps = String::new();
     let (mut grass, gravel) = plan.quarry.meshes(&plan.grass, &plan.gravel)?;
     let [pine, fir, spruce] = landscape::basin(&mut grass);
+    let mut white = lanes::paint();
+    let posts = lanes::posts(&mut white);
     let layers = [
         ("tarmac", 37, [84, 86, 88], Mesh::flat(&plan.tarmac)),
         ("gravel", 17, [176, 139, 95], gravel),
         ("grass", 97, [102, 124, 70], grass),
-        ("paint", 0, [228, 219, 182], lanes::paint()),
+        ("paint", 0, [228, 219, 182], white),
+        ("marker", 0, [247, 83, 18], posts),
         ("pine", 0, [40, 75, 47], pine),
         ("fir", 0, [54, 87, 56], fir),
         ("spruce", 0, [43, 74, 63], spruce),
@@ -108,13 +112,8 @@ fn build(folder: &Path) -> Result<(stage::CellStats, usize), String> {
     let expected = layers.iter().filter(|l| l.1 != 0).map(|l| l.3.positions.len() / 3).sum::<usize>();
     for (index, (name, id, rgb, geometry)) in layers.into_iter().enumerate() {
         let name = format!("yard\\{name}");
-        let mut pixels = Vec::new();
-        for i in 0..128u32 * 128 {
-            let noise = ((i.wrapping_mul(2654435761) ^ (i.wrapping_mul(19349663) >> 8)) % 15) as i32 - 7;
-            pixels.extend(rgb.map(|v| (v + noise) as u8));
-            pixels.push(255);
-        }
-        let texture = bank.put(rbr_formats::dds::rgba8_file(128, 128, &pixels), "dds")?;
+        let (size, mut pixels) = surface::tile(id, rgb);
+        let texture = bank.put(rbr_formats::dds::rgba8_file(size, size, &pixels), "dds")?;
         let mut extras = materials::Extras::default();
         if !geometry.wear.is_empty() {
             let white = bank.put(rbr_btb_writer::textures::flat([1.; 4]), "dds")?;
@@ -123,7 +122,7 @@ fn build(folder: &Path) -> Result<(stage::CellStats, usize), String> {
                     *value = (*value as f32 * 0.72) as u8;
                 }
             }
-            let packed = bank.put(rbr_formats::dds::rgba8_file(128, 128, &pixels), "dds")?;
+            let packed = bank.put(rbr_formats::dds::rgba8_file(size, size, &pixels), "dds")?;
             extras.layers = Some(materials::Layers {
                 diffuse: white,
                 mask: String::new(),
@@ -153,26 +152,27 @@ fn build(folder: &Path) -> Result<(stage::CellStats, usize), String> {
     ini::write(folder, "objectlist.ini", objects.finish()?)?;
     ini::write(folder, "materials.ini", ini::materials_ini(&names, &sections))?;
     ini::write(folder, "mat.ini", ini::mat_ini(3, &maps))?;
-    let lap = plan.lap;
+    let circuit = matches!(course, lanes::Course::Mixed);
+    let (lap, finish) = course.route(plan.lap);
     let info = ini::TrackInfo {
         name: "Playground (rerbr)",
         physics: "tarmac",
         author: "ReRBR",
-        version: "0.3",
-        length_km: lap.length() / 1000.,
+        version: "0.4",
+        length_km: finish / 1000.,
         comment: "Wooded practice circuit",
         splashscreen: None,
         country: None,
         place: None,
-        circuit: true,
+        circuit,
     };
     ini::write(folder, "track.ini", info.ini())?;
     ini::write(folder, "settings.ini", "[SETTINGS]\nsunDirection=-0.843359,-0.503774,0.186968\n")?;
-    ini::write(folder, "driveline.ini", ini::driveline_ini(&lap.points, &lap.at, [0.; 2], true))?;
+    ini::write(folder, "driveline.ini", ini::driveline_ini(&lap.points, &lap.at, [0.; 2], circuit))?;
     ini::write(
         folder,
         "pacenotes.ini",
-        ini::stage_notes(true, (0., lap.length(), lap.length()), std::iter::empty(), &[]),
+        ini::stage_notes(circuit, (0., finish, lap.length()), std::iter::empty(), &[]),
     )?;
     let (pos, dir) = lap.sample(0.);
     ini::write(folder, "spawn.ini", ini::spawn_ini(pos, dir, [0.; 2]))?;
@@ -182,10 +182,20 @@ fn build(folder: &Path) -> Result<(stage::CellStats, usize), String> {
 
 fn main() -> Result<(), String> {
     let mut args = std::env::args_os().skip(1);
-    let out = args.next().ok_or("usage: rerbr-playground OUT [--replace] [--prepare]")?;
+    let out =
+        args.next().ok_or("usage: rerbr-playground OUT [--course mixed|jumps|washboard] [--replace] [--prepare]")?;
     let (mut replace, mut prepare) = (false, false);
-    for arg in args {
+    let mut course = lanes::Course::Mixed;
+    while let Some(arg) = args.next() {
         match arg.to_str() {
+            Some("--course") => {
+                course = match args.next().as_deref().and_then(|s| s.to_str()) {
+                    Some("mixed") => lanes::Course::Mixed,
+                    Some("jumps") => lanes::Course::Jumps,
+                    Some("washboard") => lanes::Course::Washboard,
+                    _ => return Err("expected mixed, jumps or washboard".into()),
+                }
+            }
             Some("--replace") => replace = true,
             Some("--prepare") => prepare = true,
             _ => return Err(format!("unknown option {arg:?}")),
@@ -199,7 +209,7 @@ fn main() -> Result<(), String> {
         prefix: "yard",
         replaces: "generated by rerbr-playground",
     };
-    let ((stats, expected), path) = stage::publish(&to, build)?;
+    let ((stats, expected), path) = stage::publish(&to, |folder| build(folder, course))?;
     if prepare {
         let stage = stage::prepare(&path, &to.out.join("Kiln_Yard-stage"), None)?;
         let bytes = std::fs::read(format!("{stage}.col")).map_err(|e| e.to_string())?;

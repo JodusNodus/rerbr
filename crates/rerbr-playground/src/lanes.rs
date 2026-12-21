@@ -2,6 +2,32 @@
 //! mesh per lane so drawing and tyre contact use the same triangles.
 use super::Mesh;
 use geo::{BooleanOps, MultiPolygon, Rect};
+use rbr_btb_writer::road::Line;
+
+#[derive(Clone, Copy)]
+pub enum Course {
+    Mixed,
+    Jumps,
+    Washboard,
+}
+
+impl Course {
+    pub fn route(self, mixed: Line) -> (Line, f64) {
+        let (start, end, y, profile) = match self {
+            Self::Mixed => {
+                let finish = mixed.length();
+                return (mixed, finish);
+            }
+            Self::Jumps => (175, 800, -470., jumps as fn(f32) -> f32),
+            Self::Washboard => (293, 705, -515., ribs as fn(f32) -> f32),
+        };
+        // Finish on level ground with 55 m of straight left for the result marker and runoff.
+        let points = (start..=end).map(|x| [x as f64, y, profile(x as f32) as f64]).collect::<Vec<_>>();
+        let line = Line::new(points, vec![12.; (end - start + 1) as usize]);
+        let finish = line.at[line.at.len() - 56];
+        (line, finish)
+    }
+}
 
 fn smooth(t: f32) -> f32 {
     let t = t.clamp(0., 1.);
@@ -11,7 +37,29 @@ fn smooth(t: f32) -> f32 {
 fn jumps(x: f32) -> f32 {
     let ramp =
         |start, crest, end, foot| smooth((x - start) / (crest - start)) * (1. - smooth((x - end) / (foot - end)));
-    0.6 * ramp(320., 330., 330., 342.) + 1.5 * ramp(450., 465., 475., 495.) + 3. * ramp(610., 635., 665., 700.)
+    0.6 * ramp(310., 330., 330., 350.) + 1.5 * ramp(435., 465., 475., 505.) + big_jump(x)
+}
+
+// Round both ends of a constant grade. Integrating a trapezoidal
+// slope gives a continuous tangent at takeoff, crest and runout.
+fn bank(x: f32, length: f32, entry: f32, exit: f32) -> f32 {
+    let grade = 3. / (length - (entry + exit) * 0.5);
+    let x = x.clamp(0., length);
+    if x < entry {
+        grade * x * x / (2. * entry)
+    } else if x > length - exit {
+        3. - grade * (length - x).powi(2) / (2. * exit)
+    } else {
+        grade * (x - entry * 0.5)
+    }
+}
+
+fn big_jump(x: f32) -> f32 {
+    if x <= 635. {
+        bank(x - 592., 43., 14., 5.)
+    } else {
+        bank(679. - x, 44., 18., 10.)
+    }
 }
 
 fn ribs(x: f32) -> f32 {
@@ -19,25 +67,50 @@ fn ribs(x: f32) -> f32 {
     0.025 * (std::f32::consts::PI * x).sin() * smooth((x - 420.) / 6.) * smooth((580. - x) / 6.)
 }
 
-pub fn gravel(area: &MultiPolygon) -> Mesh {
+pub fn shoulders() -> MultiPolygon {
+    MultiPolygon(vec![
+        Rect::new((310., 455.), (710., 464.)).to_polygon(),
+        Rect::new((310., 476.), (710., 485.)).to_polygon(),
+    ])
+}
+
+pub fn gravel(area: &MultiPolygon, turf: &mut Mesh) -> Mesh {
     let mut flat = area.clone();
     let mut mesh = Mesh::default();
-    for (start, end, y, samples, profile) in [(310, 710, 470, 2, jumps as fn(f32) -> f32), (420, 580, 515, 8, ribs)] {
+    for (start, end, y, samples, profile) in [(310, 710, 470, 1, jumps as fn(f32) -> f32), (420, 580, 515, 8, ribs)] {
         let patch = Rect::new((start as f64, (y - 6) as f64), (end as f64, (y + 6) as f64)).to_polygon();
         flat = flat.difference(&patch);
         for i in start * samples..end * samples {
             let point = |i, dy: f32| {
                 let x = i as f32 / samples as f32;
-                [x, profile(x) * smooth((6. - dy.abs()) / 3.), -(y as f32 + dy)]
+                [
+                    x,
+                    profile(x) * if y == 470 { smooth((15. - dy.abs()) / 11.) } else { smooth((6. - dy.abs()) / 3.) },
+                    -(y as f32 + dy),
+                ]
             };
-            for dy in -6..6 {
-                let t = dy as f32;
-                let [a, b, c, d] = [point(i, t), point(i + 1, t), point(i + 1, t + 1.), point(i, t + 1.)];
+            // Match the gravel boundary at ±6 m and thin the outer grass banks.
+            let offsets = [-15, -13, -11, -9, -7, -6, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 9, 11, 13, 15];
+            let row = if y == 470 { &offsets[..] } else { &offsets[5..18] };
+            for pair in row.windows(2) {
+                let mesh = if (-6..6).contains(&pair[0]) { &mut mesh } else { &mut *turf };
+                let (t, u) = (pair[0] as f32, pair[1] as f32);
+                let [a, b, c, d] = [point(i, t), point(i + 1, t), point(i + 1, u), point(i, u)];
                 mesh.face([a, b, c]);
                 mesh.face([a, c, d]);
             }
         }
     }
+    // Packed lines stay visible over the crest without changing the measured profile.
+    mesh.wear = mesh
+        .positions
+        .iter()
+        .map(|&[x, _, z]| {
+            let (centre, start, end) = if z > -490. { (470., 310., 710.) } else { (515., 420., 580.) };
+            let d = ((z + centre).abs() - 1.).abs();
+            0.61 * smooth(1. - d) * smooth((x - start) / 12.) * smooth((end - x) / 12.)
+        })
+        .collect();
     let rest = Mesh::flat(&flat);
     mesh.positions.extend(rest.positions);
     mesh.normals.extend(rest.normals);
@@ -85,4 +158,71 @@ pub fn paint() -> Mesh {
         }
     }
     mesh
+}
+
+// Flexible sight posts outside the driving surface. Double bands mark
+// the crests and washboard limits. Single bands measure the landing.
+pub fn posts(white: &mut Mesh) -> Mesh {
+    let mut orange = Mesh::default();
+    let mut pair = |x: f32, y: f32, base: f32, double: bool| {
+        for side in [-1., 1.] {
+            let z = -y + side * 7.;
+            let point = |i: i32, h| {
+                let a = std::f32::consts::FRAC_PI_3 * i as f32;
+                [x + 0.095 * a.cos(), base + h, z + 0.095 * a.sin()]
+            };
+            for (bottom, top, band) in
+                [(-0.15, 0.53, false), (0.53, 0.71, double), (0.71, 0.87, false), (0.87, 1.15, true)]
+            {
+                let mesh = if band { &mut orange } else { &mut *white };
+                for i in 0..6 {
+                    let [a, b, c, d] = [point(i, bottom), point(i, top), point(i + 1, top), point(i + 1, bottom)];
+                    mesh.face([a, b, c]);
+                    mesh.face([a, c, d]);
+                }
+            }
+            for i in 1..5 {
+                orange.face([point(0, 1.15), point(i + 1, 1.15), point(i, 1.15)]);
+            }
+        }
+    };
+    for x in [330., 465., 635., 645., 655., 665., 675., 685., 695.] {
+        pair(x, 470., jumps(x) * smooth(8. / 11.), x <= 635.);
+    }
+    for x in [420., 580.] {
+        pair(x, 515., 0., true);
+    }
+    orange
+}
+
+#[test]
+fn banks_fit_the_grass_and_the_jump_returns_gradually() {
+    use geo::Area;
+    let plan = super::plan::build();
+    assert!(shoulders().difference(&plan.grass).unsigned_area() < 0.001);
+    for x in 310..710 {
+        let t = x as f32;
+        let grade = jumps(t + 1.) - jumps(t);
+        assert!(grade.abs() <= 0.101);
+        assert!((grade - (jumps(t) - jumps(t - 1.))).abs() < 0.019);
+        if (635..679).contains(&x) {
+            assert!(grade < 0.);
+        }
+    }
+}
+
+#[test]
+fn suspension_runs_start_and_finish_on_level_gravel() {
+    use geo::{Contains, Point};
+    for course in [Course::Jumps, Course::Washboard] {
+        let plan = super::plan::build();
+        let (line, finish) = course.route(plan.lap);
+        for &[x, y, _] in &line.points {
+            assert!(plan.gravel.contains(&Point::new(x, -y)));
+        }
+        for at in [0., finish, finish + 15., line.length()] {
+            assert_eq!(line.sample(at).0[2], 0.);
+        }
+        assert!((line.length() - finish - 55.).abs() < 1e-5);
+    }
 }

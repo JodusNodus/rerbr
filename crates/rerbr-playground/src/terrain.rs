@@ -112,8 +112,8 @@ impl Quarry {
         let patch = Rect::new((610., 0.), (1000., 450.)).to_polygon();
         let north = Rect::new((0., 0.), (1000., 450.)).to_polygon();
         let road = gravel.intersection(&north);
-        let mut turf = Mesh::flat(&grass.difference(&patch));
-        let mut dirt = super::lanes::gravel(&gravel.difference(&north));
+        let mut turf = Mesh::flat(&grass.difference(&patch).difference(&super::lanes::shoulders()));
+        let mut dirt = super::lanes::gravel(&gravel.difference(&north), &mut turf);
         dirt.wear.resize(dirt.positions.len(), 0.);
         let mut cdt = gravel::Tin::new();
         // Pin both sides of each material boundary to the same vertices.

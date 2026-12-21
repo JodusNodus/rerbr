@@ -25,13 +25,14 @@ The grid is 50 m. The 12 m access roads are centreline sketches. Keep the brakin
   climb through West Bend. Take the right fork back onto the apron. Amber marks suggest clipping
   zones. Keep the apron markings flush and the pad clear for steady turns.
 - **Suspension.** Leave the sealed pad to the south. Head east on gravel over the roller (x=330),
-  tabletop (465) and big jump (635), or bear right for 160 m of washboard. Give the big jump
-  a broad downslope from x=665 to 700 and a rollable top for slow passes. That leaves 105 m
+  tabletop (465) and big jump (635), or bear right for 160 m of washboard. The big jump has
+  a rounded crest and a landing slope to x=679. That leaves 126 m
   of straight before the turn towards the Hook.
   The gravel braking strip provides a smooth bypass via the turnarounds.
-  For matched runs use x=300 to 760 at y=470, 515 or 559 with the same entry speed. Compare
-  wheel contact time, peak suspension travel and settling distance. The symbols mark locations
-  only. Jump profiles and washboard pitch and amplitude still need driving trials.
+  For a shared measurement window use x=300 to 645 at y=470, 515 or 559 with the same entry speed. Compare
+  wheel contact time, peak suspension travel and settling distance. Double orange bands mark each jump
+  and both ends of the washboard.
+  Single bands mark 10 m intervals beyond the big crest. Posts are visual only.
 
 For a first verification pass, fix the car, setup, tyres, conditions and initial state. Record reference
 runs per physics profile once the surface boundaries and geometry are stable. Keep the existing flat
@@ -65,13 +66,31 @@ bin="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")/targe
 "$bin/viewer" "$stage" --car ZR --live "$bin/rbr-standalone" --live --boot     --stage "$stage" --btb 41 --surface tarmac --laps open --car 2     --ngp-physics "$RBR_NGP_PHYSICS" --data "$RBR_DATA"
 ```
 
-Circuit practice uses a 3.120 km lap through the apron, north gate, pit, Hook and West Bend.
-The route buttons are planning overlays only. Dedicated free drive, drill resets and launcher
-integration are pending. Version 0.3 tiles level ground in 20 m sections to avoid sparse BTB collision
-regions. `--prepare` checks the exported face count against the mesh (251,075 faces). The probe found
-no missing or stacked ground along either wheel path. The 99th percentile step was 0.6 mm on one
-side and 0.7 mm on the other. NGP car 2 completed an autopilot lap at a 50 m/s cap.
-Both front wheel loads stayed positive across the gravel loop in that run. The lap bypasses the suspension lanes.
+The default mixed course runs a 3.120 km lap through the apron, north gate, pit, Hook and West Bend.
+Generate either suspension run separately to start straight down its lane. Use the same viewer command
+above without `--laps open`, or run a fixed speed cap with the autopilot.
+
+```bash
+course=jumps  # or washboard
+out="$PWD/target/playground-$course"
+cargo run -p rerbr-playground -- "$out" --course "$course" --replace --prepare
+stage="$out/Kiln_Yard-stage/track-1999999_M"
+speed=30
+if [[ $course == washboard ]]; then speed=20; fi
+"$bin/rbr-standalone" --boot --btb 41 --surface tarmac --stage "$stage" --car 2 \
+    --ngp-physics "$RBR_NGP_PHYSICS" --data "$RBR_DATA" --autopilot "$out/run.bin" \
+    --top-speed "$speed" --steps 50000 --trace-wheels --trace-speed "$out/wheels.txt"
+```
+
+The jumps run from x=175 to 745 and the washboard run from x=293 to 650, each with another 55 m
+of driveline. NGP car 2 finished both at the caps above. On the 0.4 jump run the peak front-left load
+from x=625 to 690 was 15.3 kN. The trace can retain the last tyre load in flight, so a positive value
+alone does not establish contact.
+
+Level ground uses 20 m tiles to avoid sparse BTB collision regions. `--prepare` checks the exported
+face count against the mesh (249,407 faces in 0.4). The probe found no missing or stacked ground
+on either wheel path on all three courses. The SVG route buttons remain planning overlays.
+Dedicated free drive, drill resets and launcher integration are pending.
 
 ## Alternative 05 · [Twin Arc](twin-arc.svg)
 
