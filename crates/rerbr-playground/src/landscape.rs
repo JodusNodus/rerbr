@@ -1,0 +1,97 @@
+//! Low-detail woodland for checking scale and sight lines. The flat floor
+//! meets the first row of the surrounding mesh at exactly zero height.
+use super::Mesh;
+
+fn margin(x: f32, y: f32) -> f32 {
+    (x - x.clamp(0., 1000.)).hypot(y - y.clamp(0., 650.))
+}
+
+fn height(x: f32, y: f32) -> f32 {
+    let d = margin(x, y);
+    let wave = |x_scale: f32, y_scale: f32| (x / x_scale + y / y_scale).sin();
+    let ridge = 85. + 32. * wave(123., -142.) + 18. * wave(64., 83.) + 6. * wave(28., -37.);
+    let t = (d / (235. + 45. * wave(107., 70.))).min(1.);
+    ridge * t * t * (3. - 2. * t)
+}
+
+fn random(seed: &mut u32) -> f32 {
+    *seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+    (*seed >> 8) as f32 / 16777216.
+}
+
+fn pine(mesh: &mut Mesh, x: f32, y: f32, h: f32) {
+    let base = height(x, y);
+    for (bottom, top, r) in [(-0.15, 0.68, 0.23), (0.29, 1., 0.17)] {
+        let ring = |i: i32| {
+            let angle = i as f32 * std::f32::consts::TAU / 7. + x;
+            [x + h * r * angle.cos(), base + bottom * h, -y + h * r * angle.sin()]
+        };
+        for i in 0..7 {
+            mesh.face([ring(i), [x, base + top * h, -y], ring(i + 1)]);
+        }
+    }
+}
+
+// A narrow trunk and a slightly leaning, faceted crown.
+fn broadleaf(mesh: &mut Mesh, x: f32, y: f32, h: f32) {
+    let base = height(x, y);
+    let point = |i: i32, r: f32, t: f32| {
+        let a = i as f32 * std::f32::consts::TAU / 7. + x;
+        let radius = h * r * (1. + 0.13 * (3. * a).sin());
+        [x + radius * a.cos() + t * h * 0.07, base + h * t, -y + radius * a.sin()]
+    };
+    for ((r, t), (s, u)) in [
+        ((0.035, -0.1), (0.025, 0.42)),
+        ((0.025, 0.42), (0.29, 0.52)),
+        ((0.29, 0.52), (0.26, 0.79)),
+        ((0.26, 0.79), (0.09, 0.98)),
+        ((0.09, 0.98), (0., 1.)),
+    ] {
+        for i in 0..7 {
+            let [a, b, c, d] = [point(i, r, t), point(i, s, u), point(i + 1, s, u), point(i + 1, r, t)];
+            mesh.face([a, b, c]);
+            mesh.face([a, c, d]);
+        }
+    }
+}
+
+pub fn basin(ground: &mut Mesh) -> [Mesh; 3] {
+    let mut trees = [Mesh::default(), Mesh::default(), Mesh::default()];
+    let mut seed = 451;
+    for i in -30..130 {
+        for j in -30..95 {
+            if (0..100).contains(&i) && (0..65).contains(&j) {
+                continue;
+            }
+            let x = (i * 10) as f32;
+            let y = (j * 10) as f32;
+            let p = |x, y| [x, height(x, y), -y];
+            let [a, b, c, d] = [p(x, y), p(x + 10., y), p(x + 10., y + 10.), p(x, y + 10.)];
+            ground.face([a, b, c]);
+            ground.face([a, c, d]);
+            let tx = x + 10. * random(&mut seed);
+            let ty = y + 10. * random(&mut seed);
+            let stand = (tx / 58. + ty / 47.).sin() + (tx / 29. - ty / 32.).cos();
+            if margin(tx, ty) > 35. - 12. * stand && random(&mut seed) < 0.39 + 0.29 * stand {
+                let colour = (random(&mut seed) * 3.) as usize;
+                let h = 10. + 14. * random(&mut seed);
+                if colour == 1 || (margin(tx, ty) < 90. && stand > 1.) {
+                    broadleaf(&mut trees[colour], tx, ty, h * 0.83);
+                } else {
+                    pine(&mut trees[colour], tx, ty, h);
+                }
+            }
+        }
+    }
+    trees
+}
+
+#[test]
+fn flat_floor_and_uneven_skyline() {
+    for x in 0..=1000 {
+        assert_eq!(height(x as f32, 0.), 0.);
+        assert_eq!(height(x as f32, 650.), 0.);
+    }
+    assert!(height(-250., 200.) > 20.);
+    assert_ne!(height(150., -250.), height(450., -250.));
+}

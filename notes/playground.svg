@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1080 870" width="100%" height="100%">
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="-55 0 1190 1010" width="100%" height="100%">
 <title>ReRBR • Kiln Yard / concept 04B</title>
 <desc>Grid spacing 50 metres. The tarmac drift loop links the sealed pad, West Bend and the open apron. A roller, tabletop and big jump plus a parallel washboard lane connect the pads to the quarry alongside the braking strips. Open directly in a browser to select a route.</desc>
 <defs>
@@ -72,7 +72,16 @@
   <path d="M940 66h100" stroke="#203b3a" stroke-width="6"/><path d="M990 66h48" stroke="#ccd6cc" stroke-width="4"/>
   <text x="940" y="54">100 m</text>
 </g>
-<g transform="translate(40 120)">
+<g transform="translate(40 176)">
+  <!-- The grid measures the flat floor. Woods and ridges extend beyond it. -->
+  <rect x="-84" y="-80" width="1168" height="826" rx="18" fill="#b5cbb0"/>
+  <path fill="#d1dec6" d="M-59 -18Q-26 -80 169 -42T532 -50Q691 -77 812 -32T1055 -40L1031 169Q1010 231 1057 349T1044 694Q862 677 746 710T424 698Q318 665 119 710T-37 529Q-82 432 -42 342T-59 -18"/>
+  <g stroke="#799578" stroke-width="1.4" fill="none" opacity=".8">
+    <path d="M-78 102Q-46 -95 118 -57T427 -61M-78 48Q-37 -86 104 -72M532 -66Q660 -92 817 -55T1071 -51M735 -75Q920 -34 996 -77"/>
+    <path d="M1068 32Q1000 223 1050 305T1061 580M1076 126Q1048 236 1078 281M-71 162Q-10 262 -59 392T-34 646M-77 250Q-39 290 -76 399"/>
+    <path d="M-55 716Q97 685 187 713T476 715Q560 682 665 718T1070 704M116 735Q236 689 324 736M639 735Q807 683 1018 731"/>
+  </g>
+  <path fill="url(#trees)" d="M-73 205L-67 -71H238L100 -25L-28 15ZM331 -75H1000L801 -29L618 -45L456 -16ZM1022 30L1077 -20V412L1029 306ZM-76 318L-35 405L-48 594L-76 542ZM-65 672L212 695L433 669L354 740H-65ZM510 736L688 678L881 705L1070 631V737Z"/>
   <rect width="1000" height="650" fill="#e1e9d8"/>
   <path fill="#f1dfbf" d="M0 447H1000V580H0Z"/>
   <path fill="#f1dfbf" d="M590 0H1000V455L830 452L706 395L635 423L568 399L571 322L579 165L562 122Z"/>
@@ -99,12 +108,12 @@
     <g class="paved" stroke-width="12">
       <use xlink:href="#slide" stroke-width="16"/>
       <use xlink:href="#west"/><use xlink:href="#links"/>
-      <path d="M50 559H940A22 22 0 0 1 940 603H50A22 22 0 0 1 50 559" stroke-width="18"/>
+      <path id="turns" d="M50 559H940A22 22 0 0 1 940 603H50A22 22 0 0 1 50 559" stroke-width="18"/>
     </g>
     <g class="dirt" stroke-width="12">
       <use xlink:href="#lanes"/>
       <use xlink:href="#east"/><use xlink:href="#loose"/>
-      <path d="M50 559H940" stroke-width="18"/>
+      <path id="gravel-strip" d="M50 559H940" stroke-width="18"/>
     </g>
   </g>
   <rect x="420" y="509" width="160" height="12" fill="url(#ribs)"/>
@@ -128,7 +137,7 @@
     <use xlink:href="#slide" stroke="#9cadad" stroke-width="2" stroke-dasharray="7 6"/>
     <path d="M126 397C82 383 73 301 133 283M386 183C358 207 391 228 447 205M504 210C556 214 563 274 510 304M304 337Q277 369 253 380" stroke="#ffba38" stroke-width="3" stroke-dasharray="6 4"/>
   </g>
-  <path d="M460 230l-8 17 8 -4 8 4Z" fill="#ffba38"/>
+  <path d="M470 240l-17 -8 4 8 -4 8Z" fill="#ffba38"/>
   <path d="M600 103V117M600 383V397M312 96l12 14" stroke="#fff" stroke-width="3"/>
   <use xlink:href="#strip" y="559"/><use xlink:href="#strip" y="603"/>
   <g class="tag" text-anchor="middle">
@@ -155,7 +164,7 @@
   <g id="brake" class="route"><path d="M100 559H800M100 603H800"/></g>
   <text x="32" y="636" class="axis">50 m GRID   /   1,000 × 650 m</text>
 </g>
-<g transform="translate(40 820)" class="tag" text-anchor="middle">
+<g transform="translate(40 962)" class="tag" text-anchor="middle">
   <a xlink:href="#lap"><rect x="0" y="-24" width="160" height="40" rx="5" fill="#eee2c9"/><text x="80">MIXED LAP</text></a>
   <a xlink:href="#works"><rect x="168" y="-24" width="160" height="40" rx="5" fill="#dfe6de"/><text x="248">FIGURE EIGHT</text></a>
   <a xlink:href="#brake"><rect x="336" y="-24" width="160" height="40" rx="5" fill="#dfe6de"/><text x="416">BRAKING</text></a>

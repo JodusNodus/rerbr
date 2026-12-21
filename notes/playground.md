@@ -1,7 +1,7 @@
 # Kiln Yard
 
 [Open the plan](playground.svg) directly in a browser to highlight a route. Concept 04B places an open
-215 × 215 m tarmac apron beside a former clay pit. Start in the middle facing north.
+215 × 215 m tarmac apron beside a former clay pit. Start in the middle facing east.
 Leave either end of the apron to join the lap, or turn
 west for the pads. Free driving needs no finish trigger.
 
@@ -9,8 +9,7 @@ west for the pads. Free driving needs no finish trigger.
 
 Inside the translated map group, one SVG unit is one metre east or south of the northwest corner.
 The 1,000 × 650 m layout shares pavement between routes. Use one drill at a time.
-The grid is 50 m. The 12 m access roads are centreline sketches. Round the junctions in the first driving
-prototype. Keep the braking strips and skidpads level.
+The grid is 50 m. The 12 m access roads are centreline sketches. Keep the braking strips and skidpads level.
 
 - **Mixed lap.** Take West Bend northbound. Cross onto gravel at (600, 110) with the car straight,
   sweep around the pit, then slow for the two hairpins at the Hook. Take the long way around the
@@ -37,6 +36,32 @@ prototype. Keep the braking strips and skidpads level.
 For a first verification pass, fix the car, setup, tyres, conditions and initial state. Record reference
 runs per physics profile once the surface boundaries and geometry are stable. Keep the existing flat
 pad tests as controls. The new comparison is how the car settles after each surface change.
+
+## Generate and drive the greybox
+
+The road curves come from the named paths in the SVG. Keep them in metres without transforms.
+The generator adds the pads, apron, markings, elevation profiles and an extra 300 m of terrain
+on each side. The outer slopes carry seeded groups of conifers and broadleaf trees, visual only.
+Inside the grid the ground is flat except for the suspension lanes. The jump heights are 0.6,
+1.5 and 3 m. The washboard has a 2 m wavelength and 25 mm amplitude. These are starting values.
+
+From the repo with the [development data](../docs/development.md) and release binaries available,
+run the following in Bash. The generator alone needs no install when run without `--prepare`.
+The raw BTB folder is `target/playground/Kiln_Yard`. Use a separate output root for each variant.
+
+```bash
+source scripts/dev-env.sh
+cargo run -p rerbr-playground -- "$PWD/target/playground" --replace --prepare
+stage="$PWD/target/playground/Kiln_Yard-stage/track-1999999_M"
+bin="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")/target/release"
+"$bin/viewer" "$stage" --car ZR --live "$bin/rbr-standalone" --live --boot     --stage "$stage" --btb 41 --surface tarmac --laps open --car 2     --ngp-physics "$RBR_NGP_PHYSICS" --data "$RBR_DATA"
+```
+
+Circuit practice uses a 3.118 km lap through the apron, north gate, pit, Hook and West Bend.
+The route buttons are planning overlays only. Dedicated free drive, drill resets and launcher
+integration are pending. With the 04B geometry the collision probe found no gaps or stacked
+faces along either wheel track. NGP car 2 finished one autopilot lap at a 50 m/s cap.
+The lap bypasses the suspension lanes.
 
 ## Alternative 05 · [Twin Arc](twin-arc.svg)
 
