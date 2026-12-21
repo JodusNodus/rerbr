@@ -367,8 +367,12 @@ impl Renderer {
             // Ease the overcast saturation boost as daylight takes over.
             let cloud = ((self.atmosphere.cloud_cover() - 0.42) / 0.48).clamp(0.0, 1.0);
             conditions.saturation /= 1.0 + 0.19 * cloud * daylight;
+            // Use the true sun for cockpit metering. Heavy cloud can lower the
+            // pre-exposed level into the twilight range even at noon.
+            let sky = &self.atmosphere;
+            let sun_height = sky.sun_elevation.map_or(-sky.sun_direction.y, |e| e.to_radians().sin());
             sunlit = crate::post::Sunlit {
-                daylight,
+                sun_height: if sky.night { -1.0 } else { sun_height },
                 stops: self.atmosphere.sun_stops.unwrap_or(crate::post::SUN_EXPOSURE) * share,
                 inverse: view_projection.inverse(),
                 clouds: self.cloud_volume.shadow_params(),
