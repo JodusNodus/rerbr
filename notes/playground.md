@@ -6,7 +6,8 @@ The Mixed Lap overlay shows the optional circuit and its direction.
 
 From 0.22, `track.ini` sets `physics=gravel` for free roam and the test lanes. The launcher
 uses the gravel car setup and matches Auto tyres to the weather. In good weather, `rerbr --command`
-selects `--surface gravel --tyre 3` on both Physical and NGP. A fixed tyre still overrides Auto.
+selects `--surface gravel` and `--tyre 3` on both Physical and NGP. Bad weather selects wet gravel
+(5) on NGP. A fixed tyre still overrides Auto.
 Each road retains its own contact material, including the tarmac starting straight.
 
 In 0.21 the start faces west with two service canopies and a windsock to the right.
@@ -207,8 +208,9 @@ if [[ $course != jumps ]]; then speed=20; fi
 ```
 
 The washboard and smooth gravel runs use identical start and end x coordinates at y=515 and 559.
-With the earlier tarmac setup at 20 m/s on both runs, NGP car 2 over world x=300–365 m showed 36.3 versus 1.7 mm peak-to-peak
-front-left strut travel (`tfl`) and 3.71 versus 0.59 kN standard deviation in wheel load (`fl_fz`).
+With the 0.22 gravel setup and dry gravel tyres at 20 m/s, NGP car 2 over world x=300–365 m showed
+40.5 versus 1.7 mm peak-to-peak front-left strut travel (`tfl`) and 3.68 versus 0.54 kN standard
+deviation in wheel load (`fl_fz`).
 The 2 m ribs excite the suspension at about 10 Hz.
 
 The jumps run from x=175 to 717.5 and the washboard run from x=293 to 622.5, each with another 55 m
@@ -220,9 +222,9 @@ from 2 m before to 52 m after the crest fell from 5.4, 15.2 and 29.3 kN to 5.0, 
 The trace can retain the last tyre load in flight, so a positive value alone does not establish contact.
 
 Level paving uses 13.33 m tiles to avoid sparse BTB collision regions. `--prepare` checks the exported
-face count against the mesh. The 0.20 mixed course exports 333,527 collision faces. The fullest
+face count against the mesh. The 0.22 mixed course exports 333,527 collision faces. The fullest
 cell uses 62,373 of 65,536 corners. Probes at ±0.75 m found no missing or stacked ground on the
-mixed route. The SVG route buttons remain planning overlays.
+mixed, washboard and smooth routes. The SVG route buttons remain planning overlays.
 Dedicated drill resets are pending.
 
 ## Alternative 05 · [Twin Arc](twin-arc.svg)
