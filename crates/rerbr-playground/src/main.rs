@@ -155,8 +155,14 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
         if geometry.positions.is_empty() && id == 0 {
             continue;
         }
+        let rock = ground.as_deref().filter(|dir| name == "stone" && dir.join("Rock022/diff.jpg").is_file());
+        let (texture, mut extras) = if let Some(dir) = rock {
+            let pixels = surface::scan(dir, "Rock022", rgb)?;
+            (bank.put(rbr_image::encode(false, 1024, 1024, pixels), "dds")?, materials::Extras::default())
+        } else {
+            surface::material(&mut bank, ground.as_deref(), &grit, id, rgb, &mut geometry)?
+        };
         let name = format!("yard\\{name}");
-        let (texture, mut extras) = surface::material(&mut bank, ground.as_deref(), &grit, id, rgb, &mut geometry)?;
         materials::section_with(&mut sections, &name, &texture, false, &extras);
         if id == 97 {
             let [long, bare] = surface::cover(geometry);
@@ -194,7 +200,7 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
         name: "Playground (rerbr)",
         physics: "tarmac",
         author: "ReRBR",
-        version: "0.11",
+        version: "0.12",
         length_km: finish / 1000.,
         comment: if circuit { "Free roam on gravel and tarmac" } else { "Suspension test lane" },
         splashscreen: None,

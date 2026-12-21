@@ -45,7 +45,7 @@ pub fn catalogue() -> Option<PathBuf> {
 
 // Centre each ambientCG scan on the
 // track palette, keeping variations between the stones and grass blades.
-fn scan(dir: &Path, id: &str, target: [i32; 3]) -> Result<Vec<u8>, String> {
+pub(super) fn scan(dir: &Path, id: &str, target: [i32; 3]) -> Result<Vec<u8>, String> {
     let path = dir.join(id).join("diff.jpg");
     let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     let (w, h, rgba) = rbr_image::decode_image(&bytes).ok_or_else(|| format!("cannot decode {id}"))?;

@@ -81,6 +81,46 @@ fn clump(mesh: &mut Mesh, [x, h, z]: [f32; 3], radius: f32, squash: f32, seed: u
     }
 }
 
+// Fractured shelves run across the slope. Sink the lower ring into the
+// bank, leaving a broken downhill face and a gently tilted top.
+fn shelf(mesh: &mut Mesh, [x, h, z]: [f32; 3], normal: [f32; 3], size: f32, seed: u64) {
+    let r = |i, salt| hash(i, salt, seed) as f32;
+    let angle = normal[2].atan2(normal[0]) + (r(0, 0) - 0.5) * 0.42;
+    let (sin, cos) = angle.sin_cos();
+    let rise = 0.22 + 0.31 * r(0, 1);
+    let point = |i: i64, top: bool| {
+        let i = i % 8;
+        let a = (i as f32 + 0.5 + 0.26 * (r(i, 2) - 0.5)) * std::f32::consts::FRAC_PI_4;
+        let down = a.cos() * (0.32 + 0.16 * r(i, 3)) - if top { 0.15 } else { 0. };
+        let along = a.sin() * (0.76 + 0.33 * r(i, 4)) * if top { 0.91 } else { 1. };
+        let level = if top { rise * (0.55 + 0.35 * r(i, 5)) } else { -0.84 };
+        [
+            x + size * (down * cos - along * sin),
+            h + size * (level - down * 0.31 + along * 0.09),
+            z + size * (down * sin + along * cos),
+        ]
+    };
+    for i in 0..8 {
+        let [a, b, c, d] = [point(i, false), point(i, true), point(i + 1, true), point(i + 1, false)];
+        mesh.face([a, b, c]);
+        mesh.face([a, c, d]);
+        mesh.face([b, [x, h + size * rise, z], c]);
+    }
+}
+
+// Use the dominant face plane so the strata stay horizontal on the cuts.
+fn rock_uv(p: [f32; 3], n: [f32; 3]) -> [f32; 2] {
+    let [x, y, z] = n.map(f32::abs);
+    let uv = if y > x.max(z) {
+        [p[0], p[2]]
+    } else if x > z {
+        [p[2], -p[1]]
+    } else {
+        [p[0], -p[1]]
+    };
+    uv.map(|v| v / 3.8)
+}
+
 fn trunk(bark: &mut Mesh, [x, h, z]: [f32; 3], height: f32) {
     let point = |i: i32, t: f32| {
         let a = i as f32 * std::f32::consts::TAU / 6.;
@@ -125,6 +165,34 @@ fn sites(tri: &[[f32; 3]]) -> impl Iterator<Item = [f32; 3]> {
     })
 }
 
+fn outcrops(stone: &mut Mesh, ground: &Mesh, verge: &MultiPolygon) {
+    for (tri, normals) in ground.positions.chunks_exact(3).zip(ground.normals.chunks_exact(3)) {
+        let centre = |v: &[[f32; 3]]| [0, 1, 2].map(|i| (v[0][i] + v[1][i] + v[2][i]) / 3.);
+        let [x, h, z] = centre(tri);
+        if !(610. ..1000.).contains(&x) || !(-450. ..0.).contains(&z) {
+            continue;
+        }
+        let n = centre(normals);
+        let slope = n[0].hypot(n[2]);
+        if slope < 0.26 {
+            continue;
+        }
+        let at = Point::new(x as f64, -z as f64);
+        let exposure = super::terrain::field(at.x(), at.y(), 12., 146) as f32;
+        let rand = |salt| hash((x * 100.) as i64, (z * 100.) as i64, salt) as f32;
+        if rand(147) >= 0.3 + 0.65 * exposure + (slope - 0.45) || !verge.contains(&at) {
+            continue;
+        }
+        let seed = (rand(149) * 1e7) as u64;
+        if slope >= 0.44 {
+            shelf(stone, [x, h, z], n, 0.58 + 1.57 * rand(148), seed);
+        } else {
+            // Smaller loose fragments on the gentler foot of a cut.
+            clump(stone, [x, h, z], 0.12 + 0.39 * rand(148), 0.54, seed);
+        }
+    }
+}
+
 pub fn plant(
     grass: &MultiPolygon,
     ground: &Mesh,
@@ -136,6 +204,7 @@ pub fn plant(
     let verge = grass.buffer(-5.);
     let woodland = grass.buffer(-12.);
     let mut occupied = std::collections::HashSet::new();
+    outcrops(&mut stone, ground, &verge);
     for [x, h, z] in ground.positions.chunks_exact(3).flat_map(sites) {
         if !(0. ..1000.).contains(&x) || !(-650. ..0.).contains(&z) {
             continue;
@@ -157,7 +226,7 @@ pub fn plant(
             && woodland.contains(&p)
             && occupied.insert(((x / 4.) as i32, (-z / 4.) as i32))
         {
-            let broad = rand(5) >= 0.55;
+            let broad = rand(5) < 0.46 + 0.37 * field(36., 150);
             if let Some(forest) = &mut forest {
                 forest.place([x, h, z], if broad { 6. + size * 8. } else { 8. + size * 10. }, broad);
             } else if !broad {
@@ -202,6 +271,7 @@ pub fn plant(
             clump(&mut leaf, [x + r * 0.37, h + r * 0.56, z - r * 0.23], r * 0.72, 0.83, seed + 1);
         }
     }
+    stone.uvs = stone.positions.iter().zip(&stone.normals).map(|(&p, &n)| rock_uv(p, n)).collect();
     [stone, scrub, leaf, bark]
 }
 
@@ -255,5 +325,32 @@ fn dressing_stays_on_grass_clear_of_roads() {
         for [x, _, z] in mesh.positions {
             assert!(clear.contains(&Point::new(x as f64, -z as f64)), "prop at {x}, {z}");
         }
+    }
+}
+
+#[test]
+fn outcrops_follow_the_cut_and_leave_the_road_and_lane_corridor_clear() {
+    let plan = super::plan::build();
+    let (mut grass, _) = plan.quarry.meshes(&plan.grass, &plan.gravel).unwrap();
+    smooth(&mut grass);
+    let mut stone = Mesh::default();
+    outcrops(&mut stone, &grass, &plan.grass.buffer(-5.));
+    assert!(!stone.positions.is_empty());
+    let clear = plan.grass.buffer(-2.);
+    for (&p, &n) in stone.positions.iter().zip(&stone.normals) {
+        assert!(p[2] > -450.);
+        assert!(clear.contains(&Point::new(p[0] as f64, -p[2] as f64)));
+        assert!(rock_uv(p, n).into_iter().all(f32::is_finite));
+    }
+}
+
+#[test]
+fn shelves_have_upward_caps_and_a_buried_base() {
+    let mut mesh = Mesh::default();
+    shelf(&mut mesh, [0.; 3], [0.6, 0.8, 0.], 2., 12);
+    assert_eq!(mesh.positions.len(), 8 * 9);
+    for (p, n) in mesh.positions.chunks_exact(9).zip(mesh.normals.chunks_exact(9)) {
+        assert!(p[0][1] < 0.);
+        assert!(n[6][1] > 0.);
     }
 }

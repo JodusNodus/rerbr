@@ -96,6 +96,12 @@ the slope. Low shrubs start 2 m back, stones, tall shrubs and saplings 5 m, and 
 The braking boards and the sight line across the big landing stay clear of trees. These props
 are visual only.
 
+In 0.12, exposed rock shelves follow the contours of the steep quarry banks, with smaller
+fragments on gentler slopes. The optional ambientCG CC0 `Rock022` scan supplies the strata.
+The outcrop test checks the actual mesh against a two-metre road clearance. The woodland
+edge has shorter trees and saplings, with larger stands of conifers higher on the hills.
+None of these props has collision.
+
 In 0.8 the hand-drawn paths in `verges::STANDS` place taller grass and nettles in patches.
 They use the plan’s metre coordinates and interpolate the grass triangles for height, including
 the jump banks. The cutouts are visual only and stay visible with GPU grass off. The generator

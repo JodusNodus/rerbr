@@ -79,10 +79,14 @@ pub fn basin(ground: &mut Mesh, mut forest: Option<&mut super::trees::Forest>) -
             let ty = y + 10. * random(&mut seed);
             let folds = |scale, salt| super::terrain::field(tx as f64, ty as f64, scale, salt) as f32;
             let stand = 1.7 * folds(64., 23) + folds(25., 24);
-            if margin(tx, ty) > 20. - 6. * stand && random(&mut seed) < 0.78 + 0.33 * stand {
+            let distance = margin(tx, ty);
+            // Vary the forest edge without letting crowns cover the test lanes.
+            let setback = (15. - 6. * stand + 5. * folds(18., 25)).max(5.);
+            if distance > setback && random(&mut seed) < 0.8 + 0.31 * stand {
                 let colour = (random(&mut seed) * 3.) as usize;
-                let h = 10. + 14. * random(&mut seed);
-                let broad = colour == 1 || (margin(tx, ty) < 90. && stand > 1.);
+                let maturity = super::terrain::ease(((distance - setback) / 22.) as f64) as f32;
+                let h = (10. + 14. * random(&mut seed)) * (0.46 + 0.54 * maturity);
+                let broad = folds(53., 26) + if colour == 1 { 0.48 } else { -0.26 } > distance / 350.;
                 if let Some(forest) = &mut forest {
                     // Anchor to the actual triangle of the 10 m terrain grid.
                     let (u, v) = ((tx - x) / 10., (ty - y) / 10.);
@@ -90,10 +94,15 @@ pub fn basin(ground: &mut Mesh, mut forest: Option<&mut super::trees::Forest>) -
                         a[1] * (1. - u.max(v)) + c[1] * u.min(v) + b[1] * (u - v).max(0.) + d[1] * (v - u).max(0.);
                     forest.place([tx, base, -ty], if broad { h * 0.83 } else { h }, broad);
                     // A younger companion on the opposite half of the same tile.
-                    if stand > 0. && (u - 0.5).hypot(v - 0.5) > 0.23 {
+                    if (stand > 0. || maturity < 0.85) && (u - 0.5).hypot(v - 0.5) > 0.23 {
                         let other =
                             a[1] * u.min(v) + c[1] * (1. - u.max(v)) + b[1] * (v - u).max(0.) + d[1] * (u - v).max(0.);
-                        forest.place([x + 10. * (1. - u), other, -y - 10. * (1. - v)], h * 0.69, !broad);
+                        let pos = [x + 10. * (1. - u), other, -y - 10. * (1. - v)];
+                        if maturity < 0.85 {
+                            forest.sapling(pos, 1.8 + 2.4 * maturity, seed as u64);
+                        } else {
+                            forest.place(pos, h * 0.69, broad);
+                        }
                     }
                 } else if broad {
                     broadleaf(&mut trees[colour], tx, ty, h * 0.83);
