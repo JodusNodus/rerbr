@@ -130,8 +130,8 @@ pub(crate) struct Sunlit {
     pub eye: glam::Vec3,
     /// Stops down under an overcast sky by day ([`cloud_stops`]); it holds where the sunny offset is less.
     pub cloud: f32,
-    /// Share of daylight used to weight exterior samples in the cockpit.
-    pub daylight: f32,
+    /// Sine of the solar elevation for cockpit metering, -1 at night.
+    pub sun_height: f32,
 }
 
 /// What the frame's conditions do to the post pass ([`conditions`]).
@@ -217,7 +217,7 @@ pub(crate) const DAY_PRE_EXPOSURE: f32 = 1.93 * std::f32::consts::PI / 100_000.0
 
 /// The time between frames past which the exposure is set outright rather than eased, seconds.
 const JUMP: f32 = 1.0;
-/// How far from the eye the in-car view's cabin reaches, metres (`cs_meter` meters it apart).
+/// How far from the eye the in-car view's cabin reaches, metres.
 pub(crate) const CABIN_REACH: f32 = 2.0;
 
 /// How far from the eye the in-car view's bonnet and wings end, metres: what lies nearer is the car's own paint, which
@@ -450,7 +450,7 @@ impl Post {
             saturation: conditions.saturation,
             sharpen: self.sharpen,
             headroom: self.headroom,
-            fixed: [self.fixed_ev, car_depth, sunlit.cloud, sunlit.daylight],
+            fixed: [self.fixed_ev, car_depth, sunlit.cloud, sunlit.sun_height],
             inverse: sunlit.inverse.to_cols_array_2d(),
             clouds: sunlit.clouds,
             to_sun: sunlit.to_sun.extend(sunlit.stops).to_array(),

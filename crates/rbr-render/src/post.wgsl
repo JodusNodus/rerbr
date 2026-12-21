@@ -35,7 +35,7 @@ struct Meter {
     // `x`: the EV100 the scene is taken as metered at (`post::Post::fixed_ev`, for comparisons); 0 metered; `y` in the
     // in-car view the depth (reversed) nearer than which a pixel is the car's (`post::CAR_REACH`); `z` the overcast
     // day's exposure offset, stops (`post::cloud_stops`), which holds where the sunny one (`to_sun.w`) is less.
-    // `w` is the daylight share.
+    // `w` is the sine of the solar elevation, -1 at night.
     fixed: vec4<f32>,
     // What tells the share of the view the sun lights (`post::Sunlit`): the view's inverse, the clouds' shadow map's
     // parameters (`volume_shadow`; zero without the map), the way to the sun and, in `w`, the sunny day's exposure
@@ -85,10 +85,8 @@ const LEVELS: f32 = 6.0;
 // 2026-11-20: as a camera's matrix metering, the ground is exposed, not the sky; counted in full, a third of the frame
 // in broken cloud put Joux Verte's ground at 17 of 255 against the CSP shot's 68, and the exposure swung with the view's
 // pitch). The ground's points also count how much of them the clouds leave sunlit (`SUNLIT`, `cs_meter`).
-// In the in-car view an outside point (beyond `Meter::cabin_depth`) weighs 5 cabin points at night and 11 by day,
-// and the frame takes the one exposure (user's call, 2026-11-25: with the cabin's bounce baked per vertex,
-// `car::cabin_bounce`, the cabin reads at the outside's exposure; from 2026-10-31 the cabin was metered apart and lifted
-// up to 2.5 stops over the outside's, which flattened its contrast with the outside).
+// From the cockpit by day, meter the scene beyond the bonnet. The cabin shares that exposure
+// without the colour of the dash or the width of the windscreen setting it.
 const METER_GRID: vec2<u32> = vec2<u32>(128u, 64u);
 const BINS: u32 = 128u;
 // The histogram's bins, then the ground's points and their sunlit share, in `SUNLIT`ths.
@@ -98,10 +96,12 @@ const EV_LOW: f32 = -14.0;
 const EV_SPAN: f32 = 32.0;
 const PERCENTILES: vec2<f32> = vec2<f32>(0.1, 0.9);
 const WEIGHT: u32 = 2u;
+// At night the headlight beam fills much of the windscreen. Preserve the 5:1 outside-to-cabin
+// weighting so the far road stays visible. Fade the car out of the meter through dawn.
+// Scale both weights for a smooth transition with integer histogram counts.
+const OUTSIDE_WEIGHT: u32 = 5u * 64u;
 // The sky's points' weight against the ground's, in quarters.
 const SKY_WEIGHT: u32 = 1u;
-// Exterior samples count more by day so the dashboard has less influence on the road.
-const IN_CAR_WEIGHT: vec2<u32> = vec2<u32>(5u, 1u);
 // The exposure, as Unreal's and BeamNG's auto exposure: the metered light, back in luminance (over the pre-exposure),
 // as EV100 (ISO 100, the calibration constant `CALIBRATION`), held within `EV100_RANGE`, is exposed to `KEY`, middle
 // grey before the tone curve's scale (`TONE_SCALE`), shifted by the exposure compensation curve (`compensation`). The curve is
@@ -513,12 +513,18 @@ fn cs_histogram(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_inv
         let bin = u32(clamp((log2(max(l, 1e-6)) - EV_LOW) / EV_SPAN * f32(BINS), 0.0, f32(BINS - 1u)));
         let depth = textureLoad(meter_depth, vec2<i32>(uv * vec2<f32>(textureDimensions(meter_depth))), 0);
         let in_car = meter.cabin_depth > 0.0;
-        let cabin = in_car && depth > meter.cabin_depth;
+        let car = in_car && depth > meter.fixed.y;
         let sky = depth <= 0.0;
-        let exterior = IN_CAR_WEIGHT.x + u32(round(6.0 * meter.fixed.w));
-        let weight = select(WEIGHT, select(exterior, IN_CAR_WEIGHT.y, cabin), in_car) * select(4u, SKY_WEIGHT, sky);
-        atomicAdd(&histogram[bin], weight);
-        if (!sky && !cabin && meter.to_sun.y > 0.05) {
+        var weight = select(WEIGHT, OUTSIDE_WEIGHT, in_car);
+        if (car) {
+            let night = select(OUTSIDE_WEIGHT, OUTSIDE_WEIGHT / 5u, depth > meter.cabin_depth);
+            let daylight = smoothstep(0.0, 0.05, meter.fixed.w);
+            weight = u32(round(f32(night) * (1.0 - daylight)));
+        }
+        if (weight > 0u) {
+            atomicAdd(&histogram[bin], weight * select(4u, SKY_WEIGHT, sky));
+        }
+        if (!sky && !car && meter.to_sun.y > 0.05) {
             let clip = meter.inverse * vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, depth, 1.0);
             let shadow = volume_shadow(meter_clouds, linear_sampler, meter.clouds, clip.xyz / clip.w, meter.to_sun.xyz);
             atomicAdd(&ground_points, u32(SUNLIT));
@@ -561,6 +567,11 @@ fn metered() -> f32 {
     var total = 0.0;
     for (var bin = 0u; bin < BINS; bin++) {
         total += f32(counts[bin]);
+    }
+    // A close obstruction can fill the whole windscreen. Hold the last adaptation
+    // until the road returns. Start at 1 cd/m² if there is no history.
+    if (total == 0.0) {
+        return log2(select(1.0, meter_exposure.adapting, meter_exposure.adapting > 0.0));
     }
     let range = PERCENTILES * total;
     var below = 0.0;
