@@ -130,6 +130,8 @@ pub(crate) struct Sunlit {
     pub eye: glam::Vec3,
     /// Stops down under an overcast sky by day ([`cloud_stops`]); it holds where the sunny offset is less.
     pub cloud: f32,
+    /// Share of daylight used to weight exterior samples in the cockpit.
+    pub daylight: f32,
 }
 
 /// What the frame's conditions do to the post pass ([`conditions`]).
@@ -448,7 +450,7 @@ impl Post {
             saturation: conditions.saturation,
             sharpen: self.sharpen,
             headroom: self.headroom,
-            fixed: [self.fixed_ev, car_depth, sunlit.cloud, 0.0],
+            fixed: [self.fixed_ev, car_depth, sunlit.cloud, sunlit.daylight],
             inverse: sunlit.inverse.to_cols_array_2d(),
             clouds: sunlit.clouds,
             to_sun: sunlit.to_sun.extend(sunlit.stops).to_array(),

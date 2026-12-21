@@ -2547,7 +2547,7 @@ times their sky share, and of their sun as `c0 + c1 . d` over 64 directions past
 bounce (rgb, `bounce[1]`) and its sun bounce (`sky_dir`, `bounce[0]`, turned with the car), scaled to the measured mean
 sun (`SunIn::bounce_scale`: the two bands smear the window-only sun over all directions). In place of the closed
 room's bounce, `CABIN_WINDOW_LIGHT`, `CABIN_BOUNCE_SHARE` and the vertex near occlusion (`cabin_irradiance`; the
-occlusion is left for `--debug-view` 2). The in-car view takes the outside's exposure (the cabin at 1/5 of its meter,
+occlusion is left for `--debug-view` 2). The in-car view takes the outside's exposure (the cabin at 1/5 by night and 1/11 by day,
 `IN_CAR_WEIGHT`): the cabin's own exposure, its taper and its composite pipeline are gone. Against DiRT screenshots
 (Gabiria 15:00, lower third): Fiesta 38 against DiRT's 34, Escort RS 32 against 31 (were 53 and 43); one exposure
 without the bounce crushed the Fiesta's dash (32, its detail gone). 14 cockpit scenes (day, golden, overcast, fog,
@@ -3271,6 +3271,12 @@ summary) renders seven fixed views at 1920x1080 with `--enhance all` and writes 
 (mean, maximum and share over 8 and 32 of 255 of the a/b difference). The same binary as a and b differs on under
 0.01% of pixels (a few up to 50 of 255: shadow and particle noise); judge by the mean and the shares, not the
 maximum. Quick with two binaries: about 2.5 to 4 minutes.
+
+## Daylight and colour (2026-12-21)
+
+Daylight reduces cabin fill near windows, weights the exterior up to 11:1, moderates overcast saturation and shades
+foliage by visible sky, with bright green crowns tending to 0.15 reflectance. Eight paired views, no added blur.
+Bois de Bie Yaris median dashboard luma 164 to 113 and wet road 132 to 124 of 255. Lucéram night Fiat byte-identical.
 
 ## Colour chart (ours, 2026-12-14)
 

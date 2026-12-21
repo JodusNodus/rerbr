@@ -1060,6 +1060,13 @@ fn shade_stage(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
         let half = crown_radii(v).y;
         if (is_crown(v)) {
             albedo = albedo * mix(CROWN_LIFT, 1.0, smoothstep(CROWN_SHRUB.x, CROWN_SHRUB.y, half));
+            // Roll bright green crown texels towards the upper leaf reflectance.
+            // Neutral snow, bark and autumn colours keep their own albedo.
+            let y = dot(albedo, vec3<f32>(0.2126, 0.7152, 0.0722));
+            let excess = max(y - 0.09, 0.0);
+            let green = smoothstep(0.005, 0.04, albedo.g - max(albedo.r, albedo.b));
+            let leaf = min(y, 0.09) + excess / (1.0 + excess / 0.06);
+            albedo *= mix(1.0, leaf / max(y, 1e-5), green * indirect_daylight());
         }
     }
     var sun_seen = 1.0;
@@ -1688,6 +1695,11 @@ fn baked_hue(c: vec3<f32>) -> vec3<f32> {
     return mix(vec3<f32>(1.0), c / max(most, 1e-3), smoothstep(0.02, 0.08, most));
 }
 
+// Fade the daylight treatment with the true sun elevation, including at moonrise.
+fn indirect_daylight() -> f32 {
+    return smoothstep(0.0, 0.18, frame.skylight.y) * (1.0 - frame.night.x);
+}
+
 fn own_light(v: VertexOut, sun_seen: f32, under_cloud: f32) -> vec3<f32> {
     let hue = baked_hue(v.color.rgb);
     var n = select(vec3<f32>(0.0, 1.0, 0.0), normalize(v.normal), dot(v.normal, v.normal) > 1e-8);
@@ -1776,6 +1788,14 @@ fn own_light(v: VertexOut, sun_seen: f32, under_cloud: f32) -> vec3<f32> {
     }
     let sky_seen = combine_ao(min(ambient_occlusion, 1.0 - v.sky.z), contact);
     let ambient_seen = combine_ao(ambient_occlusion, contact);
+    // Foliage cards see the sky through gaps in their own canopy. Keep direct
+    // sun and transmission, attenuate diffuse light most in closed crowns.
+    if (tuft || crown) {
+        let open = smoothstep(0.08, 0.95, min(ambient_occlusion, 1.0 - v.sky.z));
+        let diffuse = mix(1.0, mix(0.36, 0.88, open), indirect_daylight());
+        sky *= diffuse;
+        bounce *= diffuse;
+    }
     return pow(hue, vec3<f32>(2.2)) * (((sky * sky_seen + bounce * ambient_seen) * ((1.0 + through) * mode.tint.x) + sun * mode.tint.y) * occlusion);
 }
 
