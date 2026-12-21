@@ -462,6 +462,22 @@ mod tests {
     }
 
     #[test]
+    fn a_wet_road_cools_the_preheated_scorecard_tyre_by_the_measured_margin_at_equilibrium() {
+        // The lab rig's reading (`physical_scorecard::thermal`): the catalogue tarmac size (0.645 m across, 0.235 m
+        // wide, half-length 60 mm), from the preheated start (75 °C), 80 km/h free rolling. At 600 s the wet tyre is
+        // still cooling faster than the dry and the difference reads 8.3 K; Ejsmont's 6-7 K is the equilibrium
+        // difference, reached by 1800 s (0.1.21 review).
+        let p = Params::new(MEDIUM, 0.3226, 0.2286, 0.235);
+        let contact = p.patch_area(0.06);
+        let dry = Input { rolling_power: 0.012 * 4000.0 * 22.2, contact_area: contact, ..input(0.0, 22.2) };
+        let wet = Input { wetness: 1.0, ..dry };
+        let start = Tread::start(&MEDIUM);
+        let (d, w) = (run(start, &p, &dry, 1800.0), run(start, &p, &wet, 1800.0));
+        let cooler = d.temps.bulk - w.temps.bulk;
+        assert!((5.0..8.0).contains(&cooler), "{cooler} {d:?} {w:?}");
+    }
+
+    #[test]
     fn wear_is_the_abrasion_times_the_frictional_work_and_nil_when_rolling_freely() {
         let p = params();
         let free = run(cold(), &p, &input(0.0, 20.0), 10.0);
