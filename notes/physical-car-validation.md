@@ -1020,6 +1020,20 @@ hook already freezes its thermal model on soil, "much of the power goes into the
 - Unverified: the kept deformation share on soil (blocks still flex under the transmitted force; no measured
   partition), the road conduction on soil (kept at the asphalt value), and the rubber share at partial class
   blends (taken as 1−gravel−snow shares, the force law's own blend).
+- Windows and reference (checked against the makers' sheets): Pirelli's Scorpion K table is under its "Tread
+  temperatures" heading — "temperatures measured on the tread", average of inner/centre/outer probe points — so
+  K6 20-60 °C and K4 50-100 °C are tread-probe windows, not ambient guidance, and the catalogue's soft/hard windows
+  stand. Michelin's gravel guidance (LTX Force / Latitude Cross, `michelin-pressure-2024`) publishes pressures and
+  a shoulder-spread limit (<20 °C after a run), no tread window; compound codes are hardness grades. The types'
+  references (soft 60, hard 75 °C, grip factor 1 there) and slopes (−0.5 %/K cold, −0.3 %/K hot) are unchanged:
+  with the factor confined to the rubber share they now move only the rubber-limited part, and the hot slope's
+  remaining role on gravel is at partial shares and on hard-packed sections.
+- The soft type's dry design-wetness factor (−2.4 % at wetness 0: design 0.6, slope −0.04/unit, user decision
+  2026-12-16) is grade G in magnitude — direction sourced (Toyota Mexico 2017: soft chosen for forecast rain,
+  "too soft" dry; general guidance soft for cold/wet/loamy, hard for hot/dry/abrasive), no source gives a
+  magnitude (`data/tyres/SOURCES.md`). It does not contradict the window evidence: it is a wetness-centred
+  compound offset, separate from temperature. Kept as decided; it is part of why the hard type reads higher on
+  the dry pad ramp (0.906/0.920 in the gravel-grip study) even with temperature out of it.
 ## Trail braking on gravel, chassis side (0.1.21)
 
 Enriched `trail.csv` (per-wheel load/slip/forces, steer angles, yaw-moment split) and variant

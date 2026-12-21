@@ -430,11 +430,13 @@ Left open: the bench's speed dependence, σ_y = -0.14 + 0.021 V + 1.9e-4 Fz - 1.
   9.3 m/s², 33.3 against 41.4 m). The default compound's kinetic level is 0.95 over a 0.95 calibration surface, so
   a locked or slipping tread keeps the surface's whole kinetic level (1.04 on the pad); `brush-ngp`'s solved kinetic
   level is 0.81 of it (0.84). Carried unchanged (decision 7), not fitted to NGP.
-- Gravel grip after minutes of driving (0.1.21): on the 80 km/h pad ramp the soft type's tread passes its
-  60 °C window top (about 74 °C implied at the peak) and the peak lateral g falls 0.036-0.044 under thermal-off
-  (Lancer and Fiesta), the hard type recovering it and its dry design wetness; the window, slopes and reference are
-  the tread model's datum (`notes/physical-car-validation.md` "Gravel lateral grip and turn-in (0.1.21)"), for
-  the thermal round to judge against Pirelli's windows and any measured hot gravel tread temps.
+- Gravel grip after minutes of driving (0.1.21): resolved in the thermal follow-up — the temperature factor
+  applied to the whole loose force including soil shear; it now applies only to the rubber share, and the
+  surface/rolling heat inputs take the soil's share out, so the ramp peak no longer fades with tread temperature
+  (Fiesta 0.908, Lancer 0.890 fresh or dutied; `notes/physical-car-validation.md` "Gravel heating and temperature
+  grip (0.1.21 follow-up)"). Pirelli's K6/K4 windows are tread-probe temperatures (the sheet's "Tread
+  temperatures" heading), so the type windows stand; the soft-on-dry design-wetness −2.4 % is a grade-G user
+  decision (direction sourced, magnitude not), kept.
 - Road and rallycross types are later (snow and the studded tyre on ice: `notes/physical-car.md` "Snow").
 
 ## Sources
