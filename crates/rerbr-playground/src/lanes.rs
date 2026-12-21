@@ -59,10 +59,13 @@ fn bank(x: f32, length: f32, entry: f32, exit: f32) -> f32 {
 }
 
 fn big_jump(x: f32) -> f32 {
-    if x <= 635. {
-        bank(43. + (x - 635.) / M, 43., 14., 5.)
+    let distance = (x - 635.) / M;
+    if distance <= 0. {
+        bank(43. + distance, 43., 14., 6.5)
     } else {
-        bank(44. - (x - 635.) / M, 44., 18., 10.)
+        // Read the bank backwards. Ease into the descent over 26 m,
+        // hold the grade through fast landings, then blend out over 18 m.
+        bank(50. - distance, 50., 18., 26.)
     }
 }
 
@@ -135,7 +138,7 @@ pub fn gravel(area: &MultiPolygon, turf: &mut Mesh) -> Mesh {
 
 #[test]
 fn profiles_return_to_grade() {
-    for x in [310., 350., 514., 701., 710.] {
+    for x in [310., 350., 514., 710., 711.] {
         assert_eq!(jumps(x), 0.);
     }
     assert_eq!(jumps(635.) / M, 3.);
@@ -211,7 +214,7 @@ pub fn posts(white: &mut Mesh) -> Mesh {
             }
         }
     };
-    for x in [330., 465., 635., 650., 665., 680., 695.] {
+    for x in [330., 465., 635., 650., 665., 680., 695., 710.] {
         pair(x, 470., jumps(x) * smooth(8. / 11.), x <= 635.);
     }
     for x in [420., 580.] {
@@ -228,12 +231,28 @@ fn banks_fit_the_grass_and_the_jump_returns_gradually() {
     for x in 310..710 {
         let t = x as f32;
         let grade = jumps(t + 1.) - jumps(t);
-        assert!(grade.abs() <= 0.101);
-        assert!((grade - (jumps(t) - jumps(t - 1.))).abs() < 0.019);
-        if (635..701).contains(&x) {
-            assert!(grade < 0.);
+        let change = (grade - (jumps(t) - jumps(t - 1.))).abs();
+        if x >= 635 {
+            assert!((-0.108..0.).contains(&grade));
+            // The crest also includes the steeper takeoff tangent.
+            assert!(change < if x == 635 { 0.0062 } else { 0.0042 }, "grade change {change} at {x}");
+        } else {
+            assert!(grade.abs() <= 0.101);
+            assert!(change < 0.019);
         }
     }
+}
+
+#[test]
+fn touchdown_zone_keeps_descending_before_the_runout() {
+    let height = |metres| big_jump(635. + metres * M);
+    assert_eq!(height(0.), 3.);
+    for d in [26., 28., 30.] {
+        let grade = (height(d + 2.) - height(d)) / 2.;
+        assert!((-0.108..-0.106).contains(&grade));
+    }
+    assert!(height(49.) < 0.004);
+    assert_eq!(height(50.), 0.);
 }
 
 #[test]

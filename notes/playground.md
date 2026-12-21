@@ -28,7 +28,7 @@ Main roads are nominally 7 m wide, suspension lanes 8 m and braking strips 12 m.
   clipping zones on the tarmac. The paint leaves the skidpad rings clear and has no collision.
 - **Suspension.** Leave the sealed pad to the south. Head east on gravel over the roller (x=330),
   tabletop (465) and big jump (635), or bear right for 107 m of washboard. The big jump has
-  a rounded crest and a landing slope to x=701. That leaves 69 m
+  a rounded crest and a 50 m landing slope to x=710. That leaves 63 m
   of straight before the turn towards the Hook.
   The gravel braking strip provides a smooth bypass via the turnarounds.
   For a shared measurement window use x=300 to 645 at y=470, 515 or 559 with the same entry speed. Compare
@@ -176,9 +176,12 @@ if [[ $course == washboard ]]; then speed=20; fi
 ```
 
 The jumps run from x=175 to 717.5 and the washboard run from x=293 to 622.5, each with another 55 m
-of driveline. NGP car 2 finished both at the caps above. On the 0.4 jump run the peak front-left load
-from x=625 to 690 was 15.3 kN. The trace can retain the last tyre load in flight, so a positive value
-alone does not establish contact.
+of driveline. NGP car 2 finished both at the caps above. In 0.15 the 3 m jump rounds the last 6.5 m of
+takeoff, rolls into the descent over 26 m, holds a 10.7% downslope for 6 m and blends back
+to level over 18 m. With car 2 at caps of 25, 30 and 36 m/s the peak front-left loads
+from 2 m before to 52 m after the crest fell from 5.4, 15.2 and 29.3 kN to 5.0, 6.7 and
+9.9 kN respectively (maximum `fl_fz` in the trace for world x=421.33–475.33 m).
+The trace can retain the last tyre load in flight, so a positive value alone does not establish contact.
 
 Level ground uses 13.33 m tiles to avoid sparse BTB collision regions. `--prepare` checks the exported
 face count against the mesh (249,407 faces in 0.4). The probe found no missing or stacked ground

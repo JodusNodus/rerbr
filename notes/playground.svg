@@ -117,11 +117,11 @@
     </g>
   </g>
   <rect x="420" y="509" width="160" height="12" fill="url(#ribs)"/>
-  <!-- Eastbound takeoff at x=635 and a broad downslope to x=701 in plan units. -->
+  <!-- Eastbound takeoff at x=635 and a broad downslope to x=710 in plan units. -->
   <path d="M608 464L630 460H700L715 464V476L700 480H630L608 476Z" fill="#a45831"/>
   <path d="M619 464l6 6 -6 6M627 464l6 6 -6 6M635 461v18" fill="none" stroke="#fff4cc" stroke-width="2"/>
-  <path d="M665 461H700V479H665Z" fill="#db975a"/>
-  <path d="M665 462H700M665 478H700" stroke="#fff4cc" stroke-width="2" stroke-dasharray="5 3"/>
+  <path d="M650 461H710V479H650Z" fill="#db975a"/>
+  <path d="M650 462H710M650 478H710" stroke="#fff4cc" stroke-width="2" stroke-dasharray="5 3"/>
   <use xlink:href="#ramp" x="330" y="470"/><use xlink:href="#ramp" x="465" y="470"/>
   <g class="tag" text-anchor="middle">
     <text x="330" y="455">ROLLER</text><text x="465" y="455">TABLETOP</text>
