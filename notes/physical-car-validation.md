@@ -1139,3 +1139,17 @@ Flat pads, 720 Hz, 80 km/h steering ramp, catalogue tyres unless stated; local d
   in Coutermarsh & Shoop's locked curves (wheel-frame locked/free 0.43 Physical inside their 0.42-0.70): a
   locked gravel wheel ploughing straight is realistic, and the soft type's lower longitudinal level (plateau
   0.79 of load before its berm) is what forces it there sooner than the hard type's.
+
+## Three-model scorecard (0.1.21)
+
+- Physical 0.1.21 keeps soil-sheared power and soil strength out of the tread's heat and temperature grip
+  ([thermal audit](tyre-catalogue.md)); no other physics change. Report at `~/rerbr-dev/realism-0.1.21/`
+  (revision `eb23292c1`), with the before/after ramps in `ramps/` (before `b8977c7bc`).
+- 720 Hz pad ramp and stops, before → after. Gravel peak g Lancer Evo II 0.854 → 0.890 (NGP 0.884, Experimental
+  0.916), Fiesta Rally2 0.864 → 0.908 (0.914 / 0.878). Gravel full-pedal stop from 100 km/h 48.03 → 47.93 m and
+  45.61 → 45.54 m. Snow and tarmac peak g and stopping distances identical to the last printed digit on both cars.
+- Selected tyre measurements stay at 13/19 for Physical (NGP 2, Experimental 16). Coast rows on the free fit:
+  tarmac 0.0094 / 0.0088 / 0.0089 and gravel 0.0176 / 0.0197 / 0.0198 for Physical / NGP / Experimental, all in band.
+- Trail replay unchanged (GC8 centre 7.98° against 7.99°). Open: the heat split between rubber and gravel has no
+  direct measurement, the rubber share follows the surface class and not the layer's depth, and the paper's
+  control scales stay unknown.
