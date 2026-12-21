@@ -66,7 +66,7 @@ The whole compound occupies 44% of the 0.13 area. Wheel spacing, sign dimensions
 jump profile and washboard wavelength use real metres. Update the sheet cameras in world metres.
 
 The road curves come from the named paths in the SVG. Keep them in SVG units without transforms.
-The generator adds the pads, apron, markings, elevation profiles and an extra 200 m of terrain
+The generator adds the pads, markings, elevation profiles and an extra 200 m of terrain
 on each side. The outer slopes carry seeded groups of conifers and broadleaf trees, visual only.
 
 The generator uses Spa Chevron’s eight four-view tree bakes when the eight model PNG and JSON pairs in
@@ -201,8 +201,9 @@ from 2 m before to 52 m after the crest fell from 5.4, 15.2 and 29.3 kN to 5.0, 
 The trace can retain the last tyre load in flight, so a positive value alone does not establish contact.
 
 Level ground uses 13.33 m tiles to avoid sparse BTB collision regions. `--prepare` checks the exported
-face count against the mesh (249,407 faces in 0.4). The probe found no missing or stacked ground
-on either wheel path on all three courses. The 0.10 mixed course exports 275,703 collision faces, with no gaps or overlaps on the two sampled wheel paths. The SVG route buttons remain planning overlays.
+face count against the mesh. The 0.18 mixed course exports 293,294 collision faces. The fullest
+cell uses 62,016 of 65,536 corners. Probes at ±0.75 m found no missing or stacked ground on the
+mixed, washboard and smooth routes. The SVG route buttons remain planning overlays.
 Dedicated drill resets are pending.
 
 ## Alternative 05 · [Twin Arc](twin-arc.svg)
