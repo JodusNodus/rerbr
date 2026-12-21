@@ -1,0 +1,117 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1080 820" width="1080" height="820">
+<title>ReRBR • Kiln Yard / concept 01</title>
+<desc>Grid spacing 50 metres. Two skidpads west, a paved works in the middle, gravel quarry east and parallel braking strips south. Open directly in a browser to select a route.</desc>
+<defs>
+  <pattern id="grid" width="50" height="50" patternUnits="userSpaceOnUse">
+    <path d="M50 0H0V50" stroke="#698076" stroke-width="1" opacity=".45" fill="none"/>
+  </pattern>
+  <pattern id="ticks" width="50" height="10" patternUnits="userSpaceOnUse">
+    <path d="M0 0V10" stroke="white" stroke-width="3"/>
+  </pattern>
+  <pattern id="trees" width="26" height="23" patternUnits="userSpaceOnUse">
+    <circle cx="7" cy="8" r="6" fill="#99b4a0"/><circle cx="19" cy="17" r="5" fill="#abc2ac"/>
+  </pattern>
+  <path id="west" d="M600 390H500C415 390 433 430 350 430Q267 430 267 350V215C267 160 318 155 318 103C318 20 388 22 433 63S511 110 555 110H600"/>
+  <path id="east" d="M600 110H657C718 110 708 40 803 40C882 40 972 74 944 146C922 201 847 143 833 203S964 236 955 331C950 394 896 433 845 405L749 351C704 326 737 289 770 307L843 346C891 373 911 321 857 290L717 210C667 181 632 210 651 250C670 290 701 323 679 362Q664 390 625 390H600"/>
+  <path id="links" d="M140 340H267M140 340V405Q140 445 93 460Q50 473 50 500M460 151V91M460 327V393M547 230Q547 185 573 150L600 110M547 280Q547 320 577 357L600 390"/>
+  <path id="loose" d="M140 130H260Q290 130 318 103M140 130V255M651 250Q633 207 617 207Q600 207 600 230V302Q600 335 679 362"/>
+  <g id="rings" fill="none" stroke="#fff9e8">
+    <circle r="60" stroke-width="1.5" stroke-dasharray="7 4"/><circle r="30" stroke-width="1.5"/>
+    <path d="M-5 0H5M0 -5V5"/>
+  </g>
+  <g id="strip"><path d="M100 -5H900V5H100Z" fill="url(#ticks)"/>
+    <path d="M100 -9V9M600 -9V9M800 -9V9" stroke="#fff" stroke-width="3"/>
+    <path d="M610 0H790" stroke="white" stroke-dasharray="3 7"/>
+    <path d="M810 5l8 -10m8 10l8 -10m8 10l8 -10m8 10l8 -10m8 10l8 -10" stroke="#fff" opacity=".65"/>
+  </g>
+  <style>
+    text{font-family:DejaVu Sans,sans-serif;fill:#203b3a}
+    .tag{font-size:12px;letter-spacing:1.4px;font-weight:bold}
+    .small{font-size:12px}
+    .axis{font-size:11px;fill:#607571}
+    .light{fill:#fffdf2}
+    .paved{stroke:#465961}
+    .dirt{stroke:#bf7544}
+    .route{display:none;fill:none;stroke:#eaff54;stroke-width:4;stroke-dasharray:10 4}
+    .route:target{display:inline}
+    a:hover text{fill:#b85b29}
+  </style>
+</defs>
+<rect width="1080" height="820" fill="#faf8ef"/>
+<text x="40" y="34" class="tag">ReRBR   /   PROVING GROUND     +     01</text>
+<text x="38" y="82" font-size="44" font-weight="bold">Kiln Yard</text>
+<g class="tag">
+  <path d="M475 68h34" class="paved" stroke-width="10"/><text x="520" y="73">TARMAC</text>
+  <path d="M622 68h34" class="dirt" stroke-width="10"/><text x="667" y="73">GRAVEL</text>
+  <path d="M777 68h34" stroke="#ffba38" stroke-width="10"/><text x="822" y="73">START</text>
+  <path d="M940 66h100" stroke="#203b3a" stroke-width="6"/><path d="M990 66h48" stroke="#ccd6cc" stroke-width="4"/>
+  <text x="940" y="54">100 m</text>
+</g>
+<g transform="translate(40 120)">
+  <rect width="1000" height="600" fill="#e1e9d8"/>
+  <path fill="#f1dfbf" d="M590 0H1000V455L830 452L706 395L635 423L568 399L571 322L579 165L562 122Z"/>
+  <path fill="url(#trees)" d="M0 0H310L272 77L213 55L176 14H83L25 106L34 362L0 459ZM237 165L294 153L233 249ZM454 0H733L660 79L540 76ZM225 391L293 460H161ZM694 445L716 389L813 446Z"/>
+  <g fill="none" stroke="#cfb58b" stroke-width="1.5">
+    <path id="pit" d="M718 148C790 61 883 50 908 110C913 129 861 109 828 146S801 225 762 202S690 182 718 148Z"/>
+    <use xlink:href="#pit" transform="translate(808 140) scale(.8) translate(-808 -140)"/>
+    <use xlink:href="#pit" transform="translate(808 140) scale(.6) translate(-808 -140)"/>
+    <use xlink:href="#pit" transform="translate(808 140) scale(.4) translate(-808 -140)"/>
+    <path d="M885 209Q950 175 985 119M906 221Q965 189 992 149M928 233Q976 204 997 178"/>
+  </g>
+  <rect width="1000" height="600" fill="url(#grid)" stroke="#93a697"/>
+  <g class="axis" text-anchor="middle" y="-9">
+    <text y="-9" x="0">0</text><text y="-9" x="200">200</text><text y="-9" x="400">400</text><text y="-9" x="600">600</text><text y="-9" x="800">800</text><text y="-9" x="1000">1000 m</text>
+    <text x="-19" y="4">0</text><text x="-19" y="204">200</text><text x="-19" y="404">400</text><text x="-19" y="604">600</text>
+  </g>
+  <g fill="none" stroke-linejoin="round" stroke-linecap="round">
+    <g stroke="#fff9eb" stroke-width="20">
+      <use xlink:href="#west"/><use xlink:href="#east"/><use xlink:href="#links"/><use xlink:href="#loose"/>
+    </g>
+    <g class="paved" stroke-width="12">
+      <use xlink:href="#west"/><use xlink:href="#links"/>
+      <path d="M50 500H940A22 22 0 0 1 940 544H50A22 22 0 0 1 50 500" stroke-width="18"/>
+    </g>
+    <g class="dirt" stroke-width="12">
+      <use xlink:href="#east"/><use xlink:href="#loose"/>
+      <path d="M50 544H940" stroke-width="18"/>
+    </g>
+  </g>
+  <circle cx="140" cy="130" r="85" fill="#bf7544"/>
+  <circle cx="140" cy="340" r="85" fill="#465961"/>
+  <use xlink:href="#rings" x="140" y="130"/><use xlink:href="#rings" x="140" y="340"/>
+  <rect x="352" y="132" width="215" height="215" rx="26" fill="#465961"/>
+  <g fill="#273c41" stroke="#d4d7c7" stroke-width="2">
+    <path d="M407 175h38v54h-38zM475 175h38v54h-38zM407 270h106v36H407z"/>
+    <circle cx="380" cy="193" r="8"/><circle cx="380" cy="219" r="8"/>
+  </g>
+  <g fill="none" stroke="#94a7a5"><path d="M426 175v54M494 175v54M407 288h106M361 279h10m-10 10h10m-10 10h10m-10 10h10"/></g>
+  <path d="M460 230l-8 17 8 -4 8 4Z" fill="#ffba38"/>
+  <path d="M600 103V117M600 383V397M312 96l12 14" stroke="#fff" stroke-width="3"/>
+  <use xlink:href="#strip" y="500"/><use xlink:href="#strip" y="544"/>
+  <g class="tag" text-anchor="middle">
+    <text x="140" y="31">LOOSE PAD</text><text x="65" y="433">SEALED PAD</text>
+    <text x="400" y="371">KILN YARD</text><text x="796" y="142">THE PIT</text>
+    <text x="763" y="398" transform="rotate(29 763 398)">HOOK</text>
+    <text x="367" y="87">WEST</text><text x="367" y="102">BEND</text>
+    <text x="351" y="480">500 m   /   BUILD SPEED</text><text x="700" y="480">200 m   /   STOP</text><text x="865" y="480">RUNOFF</text>
+  </g>
+  <g class="small" text-anchor="middle">
+    <text x="140" y="177" class="light">30 / 60 m</text><text x="140" y="387" class="light">30 / 60 m</text>
+    <text x="100" y="527">Launch</text><text x="600" y="527">Brake</text><text x="800" y="527">Limit</text>
+    <text x="340" y="527">50 m intervals</text>
+  </g>
+  <g id="lap" class="route"><use xlink:href="#west"/><use xlink:href="#east"/></g>
+  <path id="works" class="route" d="M460 238V174Q460 151 483 151H515Q547 151 547 183V295Q547 327 515 327H409Q380 327 380 298V277Q380 250 409 250H448Q460 250 460 238"/>
+  <g id="brake" class="route"><path d="M100 500H800M100 544H800"/></g>
+  <g transform="translate(20 581)" class="axis">
+    <text y="4">50 m GRID   /   1,000 × 600 m</text><text x="960" y="4" text-anchor="end">NORTH ↑</text>
+  </g>
+</g>
+<g transform="translate(40 769)" class="tag">
+  <text>SHOW ROUTE</text>
+  <a xlink:href="#lap"><rect x="140" y="-24" width="202" height="40" rx="5" fill="#eee2c9"/><text x="162">01   MIXED LAP</text></a>
+  <a xlink:href="#works"><rect x="354" y="-24" width="202" height="40" rx="5" fill="#dfe6de"/><text x="376">02   KILN SPRINT</text></a>
+  <a xlink:href="#brake"><rect x="568" y="-24" width="202" height="40" rx="5" fill="#dfe6de"/><text x="590">03   BRAKING</text></a>
+  <a xlink:href="#clear"><rect id="clear" x="782" y="-24" width="218" height="40" rx="5" fill="#203b3a"/><text class="light" x="804">CLEAR   /   FREE DRIVE</text></a>
+</g>
+</svg>
