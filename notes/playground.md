@@ -1,6 +1,6 @@
 # Kiln Yard
 
-[Open the plan](playground.svg) directly in a browser to highlight a route. Concept 04 places an open
+[Open the plan](playground.svg) directly in a browser to highlight a route. Concept 04B places an open
 215 × 215 m tarmac apron beside a former clay pit. Start in the middle facing north.
 Leave either end of the apron to join the lap, or turn
 west for the pads. Free driving needs no finish trigger.
@@ -25,10 +25,12 @@ prototype. Keep the braking strips and skidpads level.
 - **Drift Bowl.** Follow the dashed line across the apron, sweep around the sealed pad and
   climb through West Bend. Take the right fork back onto the apron. Amber marks suggest clipping
   zones. Keep the apron markings flush and the pad clear for steady turns.
-- **Suspension.** Leave the sealed pad to the south. Head east on gravel over the roller and
-  tabletop (155 m apart), or bear right for 160 m of washboard. Both feed into the Hook.
+- **Suspension.** Leave the sealed pad to the south. Head east on gravel over the roller (x=330),
+  tabletop (465) and big jump (635), or bear right for 160 m of washboard. Give the big jump
+  a broad downslope from x=665 to 700 and a rollable top for slow passes. That leaves 105 m
+  of straight before the turn towards the Hook.
   The gravel braking strip provides a smooth bypass via the turnarounds.
-  For matched runs use x=350 to 690 at y=470, 515 or 559 with the same entry speed. Compare
+  For matched runs use x=300 to 760 at y=470, 515 or 559 with the same entry speed. Compare
   wheel contact time, peak suspension travel and settling distance. The symbols mark locations
   only. Jump profiles and washboard pitch and amplitude still need driving trials.
 

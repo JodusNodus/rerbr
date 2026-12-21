@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1080 870" width="100%" height="100%">
-<title>ReRBR • Kiln Yard / concept 04</title>
-<desc>Grid spacing 50 metres. The tarmac drift loop links the sealed pad, West Bend and the open apron. Gravel jumps and washboard connect the pads to the quarry alongside the braking strips. Open directly in a browser to select a route.</desc>
+<title>ReRBR • Kiln Yard / concept 04B</title>
+<desc>Grid spacing 50 metres. The tarmac drift loop links the sealed pad, West Bend and the open apron. A roller, tabletop and big jump plus a parallel washboard lane connect the pads to the quarry alongside the braking strips. Open directly in a browser to select a route.</desc>
 <defs>
   <pattern id="grid" width="50" height="50" patternUnits="userSpaceOnUse">
     <path d="M50 0H0V50" stroke="#698076" stroke-width="1" opacity=".45" fill="none"/>
@@ -63,7 +63,7 @@
   </style>
 </defs>
 <rect width="100%" height="100%" fill="#faf8ef"/>
-<text x="40" y="34" class="tag">ReRBR   /   PROVING GROUND     +     04</text>
+<text x="40" y="34" class="tag">ReRBR   /   PROVING GROUND     +     04B</text>
 <text x="38" y="82" font-size="44" font-weight="bold">Kiln Yard</text>
 <g class="tag">
   <path d="M475 68h34" class="paved" stroke-width="10"/><text x="520" y="73">TARMAC</text>
@@ -108,9 +108,15 @@
     </g>
   </g>
   <rect x="420" y="509" width="160" height="12" fill="url(#ribs)"/>
-  <use xlink:href="#ramp" x="415" y="470"/><use xlink:href="#ramp" x="570" y="470"/>
+  <!-- Eastbound takeoff at 635 m and a broad downslope from 665 to 700 m. -->
+  <path d="M608 464L630 460H700L715 464V476L700 480H630L608 476Z" fill="#a45831"/>
+  <path d="M619 464l6 6 -6 6M627 464l6 6 -6 6M635 461v18" fill="none" stroke="#fff4cc" stroke-width="2"/>
+  <path d="M665 461H700V479H665Z" fill="#db975a"/>
+  <path d="M665 462H700M665 478H700" stroke="#fff4cc" stroke-width="2" stroke-dasharray="5 3"/>
+  <use xlink:href="#ramp" x="330" y="470"/><use xlink:href="#ramp" x="465" y="470"/>
   <g class="tag" text-anchor="middle">
-    <text x="415" y="455">ROLLER</text><text x="570" y="455">TABLETOP</text>
+    <text x="330" y="455">ROLLER</text><text x="465" y="455">TABLETOP</text>
+    <text x="635" y="455">BIG JUMP</text>
     <text x="500" y="498">160 m   /   WASHBOARD</text>
     <text x="500" y="543">SMOOTH BYPASS</text>
   </g>
