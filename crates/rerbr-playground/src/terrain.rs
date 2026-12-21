@@ -74,7 +74,23 @@ impl Quarry {
         // Take the higher profile where two crowns meet. Fade the
         // connectors before the pads and suspension test corridor.
         let pad = (x - 140.).hypot(y - 130.);
-        let mask = ease((pad - super::plan::PAD - 1.) / 10.) * ease((450. - y) / 18.);
+        // Repeated constant-radius runs scour two bands around each
+        // measuring ring. Keep the whole skidpad level for comparison.
+        if pad < super::plan::PAD + 4. {
+            let radius = pad + 0.85 * field(x, y, 19., 91);
+            let rings = (radius - 22.5).abs().min((radius - 45.).abs());
+            let through = ((y - 130.).abs() - 1.2).abs();
+            let track = ease(1. - (rings - 1.2).abs() / 2.).max(ease(1. - through / 1.6) * ease((x - 103.) / 27.));
+            let wear = 0.24 + 0.32 * field(x, y, 9., 92) + track * (0.54 + 0.23 * field(x, y, 4., 93));
+            let shoulder = ease((pad - 51. + 1.8 * field(x, y, 4., 98)) / 5.) * ease((60. - pad) / 4.);
+            let exits = ease((y - 130.).abs() / 9.) * ease((x - 140.).abs() / 9.);
+            return gravel::Surface {
+                rise: 0.,
+                wear: (wear.clamp(0., 1.) * ease((super::plan::PAD - pad) / 5.)) as f32,
+                edge: (shoulder * exits) as f32,
+            };
+        }
+        let mask = ease((pad - super::plan::PAD - 4.) / 10.) * ease((450. - y) / 18.);
         let mut result = main;
         for link in &self.links {
             let other = gravel::sample(link, x, y).fade(mask);
@@ -147,6 +163,13 @@ impl Quarry {
                 }
             }
             cdt.add_constraint_edges(edge, true).map_err(|e| e.to_string())?;
+        }
+        for radius in [19., 21.3, 22.5, 23.7, 26., 41., 43.8, 45., 46.2, 49., 52.] {
+            let count = (std::f64::consts::TAU * radius / 2.).ceil() as usize;
+            for i in 0..count {
+                let a = std::f64::consts::TAU * i as f64 / count as f64;
+                cdt.insert(Point2::new(140. + radius * a.cos(), 130. + radius * a.sin())).map_err(|e| e.to_string())?;
+            }
         }
         // Match the 10-unit woodland grid on the outside boundary.
         for x in (610..=1000).step_by(2) {
@@ -234,6 +257,19 @@ mod tests {
         for x in 84..=196 {
             assert_eq!(q.height(x as f64, 130.), 0.);
         }
+    }
+
+    #[test]
+    fn loose_pad_keeps_the_rings_clear_of_shoulder_stones() {
+        let q = plan::build().quarry;
+        for i in 0..360 {
+            let a = (i as f64).to_radians();
+            for r in [22.5, 45.] {
+                let s = q.surface(140. + r * a.cos(), 130. + r * a.sin());
+                assert_eq!((s.rise, s.edge), (0., 0.));
+            }
+        }
+        assert!(q.surface(180., 170.).edge > 0.5);
     }
 
     #[test]

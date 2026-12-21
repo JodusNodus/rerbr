@@ -87,23 +87,36 @@ pub fn gravel(area: &MultiPolygon, turf: &mut Mesh) -> Mesh {
     let first_bank = turf.positions.len();
     let mut flat = area.clone();
     let mut mesh = Mesh::default();
-    for (start, end, y, samples, profile) in [(310, 710, 470, 1, jumps as fn(f32) -> f32), (420, 580, 515, 8, ribs)] {
-        let patch = Rect::new((start as f64, (y - 6) as f64), (end as f64, (y + 6) as f64)).to_polygon();
+    // Keep fine sampling where height changes. Longer flat panels carry the
+    // same tyre tracks through the run-ups, run-outs and gravel braking strip.
+    for (start, end, y, step) in [
+        (180, 310, 470, 5.),
+        (310, 710, 470, 1.),
+        (710, 820, 470, 5.),
+        (295, 420, 515, 5.),
+        (420, 580, 515, 0.125),
+        (580, 705, 515, 5.),
+        (60, 930, 559, 6.),
+    ] {
+        let half = if y == 559 { 9 } else { 6 };
+        let bank = y == 470 && start == 310;
+        let patch = Rect::new((start as f64, (y - half) as f64), (end as f64, (y + half) as f64)).to_polygon();
         flat = flat.difference(&patch);
-        for i in start * samples..end * samples {
-            let point = |i, dy: f32| {
-                let x = i as f32 / samples as f32;
-                [
-                    x,
-                    profile(x) * if y == 470 { smooth((15. - dy.abs()) / 11.) } else { smooth((6. - dy.abs()) / 3.) },
-                    -(y as f32 + dy),
-                ]
+        let extent = if bank { 15 } else { half };
+        let offsets = [-15, -13, -11, -9, -7, -6, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 9, 11, 13, 15];
+        let count = ((end - start) as f32 / step) as usize;
+        for i in 0..count {
+            let point = |i: usize, dy: f32| {
+                let x = start as f32 + i as f32 * step;
+                let rise = match y {
+                    470 => jumps(x) * smooth((15. - dy.abs()) / 11.),
+                    515 => ribs(x) * smooth((6. - dy.abs()) / 3.),
+                    _ => 0.,
+                };
+                [x, rise, -(y as f32 + dy)]
             };
-            // Match the gravel boundary at ±6 units and thin the outer grass banks.
-            let offsets = [-15, -13, -11, -9, -7, -6, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 9, 11, 13, 15];
-            let row = if y == 470 { &offsets[..] } else { &offsets[5..18] };
-            for pair in row.windows(2) {
-                let mesh = if (-6..6).contains(&pair[0]) { &mut mesh } else { &mut *turf };
+            for pair in offsets.windows(2).filter(|p| p[0] >= -extent && p[1] <= extent) {
+                let mesh = if (-half..half).contains(&pair[0]) { &mut mesh } else { &mut *turf };
                 let (t, u) = (pair[0] as f32, pair[1] as f32);
                 let [a, b, c, d] = [point(i, t), point(i + 1, t), point(i + 1, u), point(i, u)];
                 mesh.face([a, b, c]);
@@ -123,14 +136,27 @@ pub fn gravel(area: &MultiPolygon, turf: &mut Mesh) -> Mesh {
     turf.edge.extend(turf.positions[first_bank..].iter().map(|&[x, _, z]| shoulder(x, z)));
     // Packed lines stay visible over the crest without changing the measured profile.
     for &[x, _, z] in &mesh.positions {
-        let (centre, start, end) = if z > -490. { (470., 310., 710.) } else { (515., 420., 580.) };
-        let d = (z + centre).abs();
-        let fade = smooth((x - start) / 12.) * smooth((end - x) / 12.);
+        let (centre, start, end, half) = if z > -490. {
+            (470., 180., 820., 6.)
+        } else if z > -535. {
+            (515., 295., 705., 6.)
+        } else {
+            (559., 60., 930., 9.)
+        };
+        let fade = smooth((x - start) / 24.) * smooth((end - x) / 24.);
         let noise = |size, salt| super::terrain::field(x as f64, -z as f64, size, salt) as f32;
-        let rut = smooth(1. - (d - 0.8 * M).abs()) * (0.50 + 0.32 * noise(9., 67));
-        let stain = smooth(0.27 + 0.72 * noise(4., 68));
-        mesh.wear.push(fade * (rut + 0.44 * stain).min(1.));
-        mesh.edge.push(if centre == 470. { shoulder(x, z) } else { fade * smooth((d - 3.9 + noise(4., 69)) / 1.94) });
+        let wander = 0.65 * super::terrain::field(x as f64, centre as f64, 33., 66) as f32;
+        let d = (z + centre + wander).abs();
+        let rut = smooth(1. - (d - 0.8 * M).abs() / 1.32) * (0.74 + 0.24 * noise(11., 67));
+        let stain = smooth(0.35 + 0.72 * noise(5., 68));
+        let braking = if centre == 559. { smooth((x - 505.) / 45.) * smooth((750. - x) / 140.) } else { 0. };
+        mesh.wear.push(fade * (rut + (0.42 + 0.38 * braking) * stain + 0.26 * braking * smooth(1. - d / 4.)).min(1.));
+        let loose = smooth(((z + centre).abs() - half + 2.2 + noise(5., 69)) / 2.6);
+        mesh.edge.push(if centre == 470. && (310.0..=710.).contains(&x) {
+            shoulder(x, z).max(fade * loose)
+        } else {
+            fade * loose
+        });
     }
     let rest = Mesh::flat(&flat);
     mesh.positions.extend(rest.positions);
@@ -342,5 +368,29 @@ fn washboard_has_two_metre_ribs_under_both_wheels() {
                 && south == -515. + side
                 && (height / M * 1000. - mm).abs() < 0.01));
         }
+    }
+}
+
+#[test]
+fn flat_run_ins_and_brake_strip_carry_wear_without_changing_height() {
+    let road = gravel(&MultiPolygon::empty(), &mut Mesh::default());
+    for (start, end, centre, half) in [
+        (180., 310., 470., 6.),
+        (710., 820., 470., 6.),
+        (295., 420., 515., 6.),
+        (580., 705., 515., 6.),
+        (60., 930., 559., 9.),
+    ] {
+        let mut packed = false;
+        let mut loose = false;
+        for (i, &[x, h, z]) in road.positions.iter().enumerate() {
+            let d = (z + centre).abs();
+            if x > start && x < end && d <= half {
+                assert_eq!(h, 0.);
+                packed |= d <= 2. && road.wear[i] > 0.65;
+                loose |= d == half && road.edge[i] > 0.85;
+            }
+        }
+        assert!(packed && loose, "missing tyre wear or loose shoulder at {start}, {centre}");
     }
 }

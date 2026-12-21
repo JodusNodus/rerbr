@@ -89,11 +89,18 @@ pub fn build() -> Plan {
         let shift = |salt| gain * (0.95 * field(p.x, p.y, 8., salt) + 0.31 * field(p.x, p.y, 2.3, salt + 1));
         Coord { x: p.x + shift(51), y: p.y + shift(53) }
     });
+    // Disturb only the loose perimeter, well outside the 30 m reference ring.
+    let loose_pad = Euclidean.densify(&Point::new(140., 130.).buffer(PAD), 1.4).map_coords(|p| {
+        let shift = |salt| {
+            1.55 * super::terrain::field(p.x, p.y, 7., salt) + 0.48 * super::terrain::field(p.x, p.y, 2.4, salt + 1)
+        };
+        Coord { x: p.x + shift(94), y: p.y + shift(96) }
+    });
     let gravel = roads(&["access", "rough", "jump", "feed", "drop", "exit"], 6.)
         .union(&roads(&["loose", "wood"], 5.25))
         .union(&east)
         .union(&roads(&["gravel-strip"], 9.))
-        .union(&Point::new(140., 130.).buffer(PAD));
+        .union(&loose_pad);
     let tarmac = paved.difference(&gravel);
     let grass = Rect::new((0., 0.), (1000., 650.)).to_polygon().difference(&paved.union(&gravel));
 

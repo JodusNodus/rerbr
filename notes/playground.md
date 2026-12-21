@@ -57,7 +57,7 @@ for the single image. The visible page checks for updates once a minute. Keep th
 
 ## Generate and drive the Playground
 
-In 0.18 the generator reads the ordered paths of the SVG's `lap` group and drift paths
+The generator reads the ordered paths of the SVG's `lap` group and drift paths
 directly. The loop follows the jump lane's height profile. Tests check the start and return
 directions, pad surfaces, drift crossings and all three crests. Each pad is about 75 m across.
 
@@ -98,7 +98,11 @@ smooth noise shape the banks, folds in the hills and breaks in the tree line. In
 The two wheel ruts change width and depth independently. Local washouts cut up to 42 mm into
 the profile with a raised lip up to 9 mm. The mesh samples the wheel paths every 0.67 m,
 halving the interval around washouts. The same depressions expose darker soil in the surface blend.
-The test lanes get visual wear only. Loose material extends onto the paving at the mixed-surface junctions. The drift circuit,
+In 0.19 paired tyre marks continue across the flat run-ups and run-outs of both suspension lanes.
+The gravel strip darkens under braking. These effects use material weights on level panels.
+The loose pad has irregular edges and bands of compacted soil around the two measuring rings.
+Short grasses follow the inside drift turns, with taller patches outside the bends.
+Loose material extends onto the paving at the mixed-surface junctions. The drift circuit,
 skidpads and braking strips stay level.
 
 Grass shading averages the normals of faces sharing a vertex. The quarry uses the Spa track maker’s
@@ -201,9 +205,9 @@ from 2 m before to 52 m after the crest fell from 5.4, 15.2 and 29.3 kN to 5.0, 
 The trace can retain the last tyre load in flight, so a positive value alone does not establish contact.
 
 Level ground uses 13.33 m tiles to avoid sparse BTB collision regions. `--prepare` checks the exported
-face count against the mesh. The 0.18 mixed course exports 293,294 collision faces. The fullest
+face count against the mesh. The 0.19 mixed course exports 302,763 collision faces. The fullest
 cell uses 62,016 of 65,536 corners. Probes at ±0.75 m found no missing or stacked ground on the
-mixed, washboard and smooth routes. The SVG route buttons remain planning overlays.
+mixed route. The SVG route buttons remain planning overlays.
 Dedicated drill resets are pending.
 
 ## Alternative 05 · [Twin Arc](twin-arc.svg)
