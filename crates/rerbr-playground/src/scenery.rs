@@ -76,6 +76,7 @@ pub(super) fn atlas(rows: &mut [Model], height: u32) -> (u32, Vec<u8>, Mesh) {
 pub enum Kind {
     Canopy,
     CanopyDetail,
+    Ridge,
     Shrub,
     Tuft,
     Chip,
@@ -85,7 +86,7 @@ impl Kind {
     // All crossed cards of one plant must appear and disappear together.
     fn vertices(self) -> usize {
         match self {
-            Self::Canopy | Self::CanopyDetail | Self::Shrub => 24,
+            Self::Canopy | Self::CanopyDetail | Self::Ridge | Self::Shrub => 24,
             Self::Tuft => 12,
             Self::Chip => 15,
         }
@@ -95,7 +96,7 @@ impl Kind {
     // measured to the cell centre, so allow for its 91 m half diagonal.
     fn entries(self) -> String {
         let limit = match self {
-            Self::Canopy => "",
+            Self::Canopy | Self::Ridge => "",
             Self::CanopyDetail => "LODOut=133\n",
             Self::Shrub => "LODOut=165\n",
             Self::Tuft | Self::Chip => "LODOut=100\n",

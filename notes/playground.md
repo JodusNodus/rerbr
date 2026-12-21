@@ -87,6 +87,16 @@ The mixed course collision file matches 0.24 byte for byte.
 
 ## Verge plants
 
+Version 0.27 adds the [twelve optional strips](stage-props.md#verge-and-woodland-strips)
+as two visual atlases. Four offset bands follow the grass boundary, sampling five ground
+heights per strip. The braking and jump lanes keep short grass. Broken stands on the outer
+slopes stay visible at distance. Missing models disable the strip pass.
+
+With the local pack the 90-frame test below measured 3.88 to 3.91 ms at the start,
+4.16 to 4.20 ms at the washboard and 4.01 to 4.08 ms at the Hook. Draw calls went from
+130 to 156, 97 to 114 and 107 to 123 respectively. The mixed stage's 333,527-face collision
+file matches 0.26 byte for byte.
+
 Version 0.26 reads the nine `verges::PLANTS` GLBs from the same directory as the roadside
 props. Each tuft uses both halves of a 512 × 256 cutout on two tilted cards. All nine share
 one atlas. Patches of rushes favour damper ground, yarrow grows in colonies and bracken and

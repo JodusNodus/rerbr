@@ -103,6 +103,10 @@ fn texture(glb: &gltf::Gltf) -> Result<rbr_image::Image, String> {
 }
 
 pub fn plants(keys: &[&str]) -> Result<Option<Vec<rbr_image::Image>>, String> {
+    cards(keys, 512, 256)
+}
+
+pub fn cards(keys: &[&str], width: u32, height: u32) -> Result<Option<Vec<rbr_image::Image>>, String> {
     let Some(dir) = root() else { return Ok(None) };
     if !keys.iter().all(|key| path(&dir, key).is_file()) {
         return Ok(None);
@@ -111,8 +115,8 @@ pub fn plants(keys: &[&str]) -> Result<Option<Vec<rbr_image::Image>>, String> {
     for key in keys {
         let glb = gltf::Gltf::open(path(&dir, key)).map_err(|e| format!("{key}: {e}"))?;
         let image = texture(&glb)?;
-        if image.0 != 512 || image.1 != 256 {
-            return Err(format!("{key}: expected two 256 px plant views"));
+        if image.0 != width || image.1 != height {
+            return Err(format!("{key}: expected {width} × {height} plant texture"));
         }
         images.push(image);
     }
