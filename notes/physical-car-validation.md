@@ -852,3 +852,24 @@ Peak absolute sideslip fell from 3.54/9.89/3.11° to 3.05/9.80/3.01°. Mean abso
 - RSF 345, first 100 s at 720 Hz with the pilot capped at 24 m/s, all 36 runs stay below 9° sideslip
   above 3 m/s. Distance integrated from speed changes by at most 0.44 m over about 1.5 km in Physical.
   Local results and probes in `~/rerbr-dev/gravel-defaults-0.1.19/`.
+
+### GVRC gravel comparison (0.1.20)
+
+- 123 installed GVRC entries use 102 sets of ten physics scripts. 122 entries match an RSF set byte
+  for byte. The Lada Kalina RC2 adds bump stop settings. Matching the importer's exported physics
+  selects nine RSF and twelve GVRC entries, including DiRT Rally models of the GC8, Evo X R4 and N15.
+  All 225 installations keep their selection under renaming. Tarmac and snow get no override.
+- All entries on the 720 Hz gravel ramp, spins in GVRC stock Physical / new Physical / NGP / Experimental
+  order. AWD 36 / 24 / 6 / 24 of 66, FWD zero of 30 and RWD 27 of 27 in all four. New Physical and
+  Experimental agree on which cars spin. AWD median maximum sideslip remains higher at 21.5° vs 9.3°
+  in NGP and 12.4° in Experimental.
+- The twelve tuned entries account for all spins unique to stock Physical. Median maximum sideslip
+  falls from 93.6° to 10.9° (references 9.3° / 11.4°). Peak g and 0–100 km/h time stay unchanged on each.
+  On RSF 345 the three alternate models complete the first 100 s at 720 Hz under the 24 m/s pilot
+  in all four runs per car, with at most 0.44 m change in Physical distance. Local per-car comparisons
+  and scripts in `~/rerbr-dev/gvrc-gravel-0.1.20/`.
+- Eight other AWD entries stay below the spin threshold but exceed twice both reference sideslip angles.
+  Reducing rear power lock from 50% to 45% takes both early Lancer models from 48.3° to 11.2°
+  (NGP 9.8°, Experimental 11.2%). At 40% the Fiesta Rally3 falls from 41.6° to 18.1° (8.4° / 9.2°).
+  Reductions of 5 and 10 points leave the other five unchanged. All eight keep their pack defaults
+  pending corner-exit and stage checks.
