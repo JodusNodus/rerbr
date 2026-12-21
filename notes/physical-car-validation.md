@@ -749,3 +749,45 @@ Peak absolute sideslip fell from 3.54/9.89/3.11° to 3.05/9.80/3.01°. Mean abso
   Fiesta stays under 17° on both runs. At 7 ms both rolled before and both clear 5 km now. These are
   separate autopilot runs with different paths. They cannot establish rollover risk. Tables, 720 Hz
   traces summarised at 500-step intervals and comparison CSVs in `~/rerbr-dev/precision-0.1.17/`.
+
+## Force limits in the turn (0.1.17)
+
+- Same dry brake turns as [inside-front force](#inside-front-force-under-braking-0116), 720 Hz,
+  216 steps from 0.65 to 0.95 s, end excluded. Physical inside front fully sliding throughout
+  on Lancer / Fiesta. The lateral share of slip speed is 0.299 / 0.758 and of force 0.299 / 0.758.
+  Mean vector difference from the steady tyre at those inputs is 0.13 / 0.07 N.
+- Keep Physical's longitudinal force and load at each step. Even a circle using the greater of the
+  two zero-slip friction coefficients allows only 1791 / 2459 N mean lateral force. Actual 640 / 2233 N,
+  NGP 2466 / 3455 N, experimental 2101 / 2909 N. The references run with more load on this wheel.
+  Their lateral forces exceed that generous bound on 100 / 100% and 95 / 100% of time-matched samples.
+  The force direction and saturation are consistent with the physical tyre law. These data cannot
+  validate a rally car's actual load transfer or its absolute yaw response.
+- Same 9 mm gravel ramp as [rear differential](#rear-differential-under-power-on-gravel-0116).
+  Freeze all other forces, hub reactions and gyroscopic terms at each step. At the measured rear
+  longitudinal forces, take each rear tyre to the side limit of its steady shear ellipse
+  `Fy = Y sqrt(1 − (Fx/X)²) + soil` with that step's pure axis capacities X and Y and soil displacement.
+  Compare the extra restoring moment with the body yaw equation's net torque, averaged over 250 ms.
+- Lancer at 54 / 55 / 57 s, net 35 / 90 / 285 N·m into the turn against 68 / 23 / <1 N·m available.
+  At 55 s even reallocating the same drive force between the rear wheels (1001 splits per step)
+  leaves 26 N·m into the turn. At the actual split the greatest total rear thrust consistent with zero
+  yaw acceleration is 2919 N. Physical asks 2955 N, NGP and experimental run at 1838 and 2425 N.
+  Fiesta Physical asks 2092 of 2755 N. The Lancer spin follows combined demand under power. This
+  instantaneous calculation does not predict a new trajectory or validate the actual car's differential.
+  Local probe and tables at `~/rerbr-dev/limit-review-0.1.17/`.
+
+## Banked snow road on RSF 615 (0.1.17)
+
+- The [69.1° tilt](#stage-coordinates-0117) followed an autopilot command. At 4126 m, 30 m/s and
+  0.23 m off line, with all four tyres loaded, lean against gravity triggered full left lock.
+  Pinch energy first passed the cutting threshold at 4208 m. The car cut one tyre.
+- Keep low-side full lock for bank climbs up to 10 m/s. Above that the pilot tracks the line
+  and caps the target at current speed while leaning. On RSF 396 the Physical Lancer's 70,000-step
+  log through the slow climb at 636 m matches the original byte for byte.
+- RSF 615 from 3900 to 4300 m, 720 Hz. Physical Lancer, speed caps 24 to 30 m/s in 1 m/s steps,
+  previously rolled at 26 and 27. All seven now clear with peak tilt 20.9–21.9°, at most 0.73 m
+  off line and no cuts. At 30 the maximum wheel load falls from 147.5 to 34.8 kN.
+- With the new pilot at 30, NGP Lancer peaks at 21.7° and 0.76 m off line. Experimental Lancer
+  still nearly stops and tilts 45.1° (previously 25.0°). Without the speed cap on the bank it
+  rolled to 161°. Fiesta Physical / NGP / experimental peak 13.2 / 21.6 / 18.8°. Each model
+  follows its own path. These runs test the driver. Player physics and damage thresholds are
+  unchanged. Traces and alternatives at `~/rerbr-dev/limit-review-0.1.17/`.
