@@ -463,6 +463,9 @@ pub struct Brush {
     thermal: Option<(tread::Params, tread::Tread)>,
     /// The brake disc's radiation onto the rim, W, as last given.
     rim_heat: f64,
+    /// The rubber-contact share of the last loaded patch (1 on a hard surface, 0 on a full loose layer): the share
+    /// of the temperature's grip factor the force took, so the report shows the factor as applied.
+    rubber_share: f64,
     /// The running pressure it was built at, Pa ([`Brush::with_pressure`]), and the pressure now once it leaks.
     pressure: Option<f64>,
     /// The rim and the air: the tyre can be cut, leak and run flat ([`Brush::with_flat`]).
@@ -477,6 +480,7 @@ impl Brush {
             trans: TransState::default(),
             thermal: None,
             rim_heat: 0.0,
+            rubber_share: 1.0,
             pressure: None,
             flat: None,
         }
@@ -686,7 +690,10 @@ impl Tyre for Brush {
     }
 
     fn tread_report(&self) -> Option<tread::Report> {
-        self.thermal.as_ref().map(|(p, t)| t.report(p))
+        self.thermal.as_ref().map(|(p, t)| {
+            let r = t.report(p);
+            tread::Report { grip: 1.0 + (r.grip - 1.0) * self.rubber_share, ..r }
+        })
     }
 
     fn contact(&mut self, x: &Input) -> Force {
@@ -784,6 +791,7 @@ impl Tyre for Brush {
             }
             _ => brush::eval(&e, &cal.with_camber(f64::from(x.camber_sin), self.compound.camber_mu)),
         };
+        self.rubber_share = rubber_share;
         let limit = steady.mu * fz;
         let (fx, fy) = brush::step_dynamic(
             &mut self.trans,
@@ -1036,7 +1044,8 @@ mod tests {
             (f_dutied.left.abs() / f_fresh.left.abs(), dutied.tread_report().unwrap())
         };
         let (ratio_gravel, hot_gravel) = measure(4, gravel_surface());
-        assert!(hot_gravel.grip < 0.97, "{hot_gravel:?}");
+        // The report gives the factor as the force took it: none on a full gravel layer.
+        assert_eq!(hot_gravel.grip, 1.0, "{hot_gravel:?}");
         assert!(ratio_gravel > 0.99, "{ratio_gravel} {hot_gravel:?}");
         let tarmac = Surface { class: [2, 2], soil_depth: 0.0, ..gravel_surface() };
         let (ratio_tarmac, hot_tarmac) = measure(0, tarmac);
