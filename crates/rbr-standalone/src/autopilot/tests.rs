@@ -70,7 +70,7 @@ fn a_chicane_is_passed_prop_by_prop_and_slowly() {
 }
 
 #[test]
-fn a_car_leaning_to_its_right_steers_right() {
+fn a_slow_car_leaning_to_its_right_steers_right_but_a_fast_one_tracks_the_line() {
     let track: Vec<_> = (0..40).map(|i| record(10.0 * i as f32, 10.0 * i as f32)).collect();
     let mut driver = driver(&track, TOP_SPEED);
     // Facing +x and rolled 0.4 rad about it: the up axis leans towards -y, the car's right.
@@ -83,6 +83,18 @@ fn a_car_leaning_to_its_right_steers_right() {
     assert!((lean(&pose) - 0.4f32.sin()).abs() < 1e-5, "{}", lean(&pose));
     let sense = Sense { pose, parameter: 0.5, gear: FIRST, engine: 500.0, held: false, wheels: [0.0; 4], geared: 0.0 };
     assert_eq!(driver.control(1000, &sense, false).steering, 127);
+
+    // Same bank at speed, facing straight down the driveline. The old recovery
+    // overrode a straight steering command with full lock on either bank.
+    for sign in [-1.0, 1.0] {
+        let mut fast = sense.clone();
+        fast.pose.velocity = [20.0, 0.0, 0.0];
+        fast.pose.orientation = [sign * half * s, -sign * half * s, half * c, half * c];
+        let q = driver.control(1001, &fast, false);
+        assert_eq!(q.steering, 0);
+        // Below the straight's 30 m/s target, ease off without braking.
+        assert_eq!((q.throttle, q.brake), (38, 0));
+    }
 }
 
 #[test]
