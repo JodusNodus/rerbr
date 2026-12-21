@@ -868,3 +868,8 @@ Peak absolute sideslip fell from 3.54/9.89/3.11° to 3.05/9.80/3.01°. Mean abso
   On RSF 345 the three alternate models complete the first 100 s at 720 Hz under the 24 m/s pilot
   in all four runs per car, with at most 0.44 m change in Physical distance. Local per-car comparisons
   and scripts in `~/rerbr-dev/gvrc-gravel-0.1.20/`.
+- Eight other AWD entries stay below the spin threshold but exceed twice both reference sideslip angles.
+  Reducing rear power lock from 50% to 45% takes both early Lancer models from 48.3° to 11.2°
+  (NGP 9.8°, Experimental 11.2%). At 40% the Fiesta Rally3 falls from 41.6° to 18.1° (8.4° / 9.2°).
+  Reductions of 5 and 10 points leave the other five unchanged. All eight keep their pack defaults
+  pending corner-exit and stage checks.
