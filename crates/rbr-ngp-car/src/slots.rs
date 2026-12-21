@@ -199,7 +199,7 @@ fn force(car: &mut Car) -> &mut Downforce {
 impl Bind {
     /// Whether a differing hit patches (a variant's or a setup's) rather than staying verbatim in the
     /// namespace: the binds that always carried per-surface values (springs, dampers, brakes, bars, the
-    /// setup's geometry choices, the diffs' locks), and the body values a surface file restates (mass,
+    /// setup's geometry choices, the diffs' locks, the fitted tyres), and the body values a surface file restates (mass,
     /// centre of gravity, inertia, each corner's unsprung mass): the boot loads the surface file after
     /// the common file, so what runs on a surface is the surface file's value where it states one
     /// (`notes/car-model.md`). Every other bind claims only the base value's hits, as the format did
@@ -211,6 +211,11 @@ impl Bind {
             Mass | Inertia
                 | Cg
                 | CornerMass(_)
+                | TyreCarcass(_)
+                | TreadDepth(_)
+                | TreadWidth(_)
+                | HubOffset(_)
+                | TyreVertical(_)
                 | BrakeRadius(_)
                 | BrakePiston(_)
                 | BrakePressure(_)
@@ -556,8 +561,7 @@ pub fn slots() -> Vec<Slot> {
     }
     // The fitted wheel's size, per axle: the carcass radius and tread depth whose sum is the tyre's outer
     // radius (derived at import, `derive::fill_parts`), and the tread width, from each wheel's Tyre block
-    // in the surface files. Claimed at the tarmac values (these binds are not layered): a surface whose
-    // wheel block differs keeps its text in the namespace, so the round trip stays lossless.
+    // in the surface files. The base is tarmac. Each other fit belongs to its surface variant.
     for a in 0..2 {
         let lower = ["front", "rear"][a];
         let sites = |key: &str| -> Vec<Site> {

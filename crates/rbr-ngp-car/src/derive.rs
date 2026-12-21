@@ -356,10 +356,19 @@ pub fn fill_parts(view: &View, car: &mut Car) {
     for a in 0..2 {
         if let (Some(carcass), Some(tread)) = (car.tyres[a].carcass_radius, car.tyres[a].tread_depth) {
             car.tyres[a].radius = Some(carcass + tread);
-            car.provenance.insert(
-                format!("tyres.{}.radius", ["front", "rear"][a]),
-                Source::Derived("CarcassRadius_NGP + TreadDepth_NGP".into()),
-            );
+            let axle = ["front", "rear"][a];
+            // A variant can override either part of the fitted tyre independently.
+            for variant in car.variants.values_mut() {
+                let part = |field: &str, base| {
+                    variant.patch.get(&format!("tyres.{axle}.{field}")).and_then(|v| v.as_f64()).unwrap_or(base)
+                };
+                let radius = part("carcass_radius", carcass) + part("tread_depth", tread);
+                if radius != carcass + tread {
+                    variant.patch.insert(format!("tyres.{axle}.radius"), serde_json::json!(radius));
+                }
+            }
+            car.provenance
+                .insert(format!("tyres.{axle}.radius"), Source::Derived("CarcassRadius_NGP + TreadDepth_NGP".into()));
         }
     }
     let Some(radius) = car.tyre_radius else { return };
