@@ -96,10 +96,15 @@ skidpads and braking strips stay level.
 
 Grass shading averages the normals of faces sharing a vertex. The quarry uses the Spa track maker’s
 position hash and irregular stones (`bankprops`, `a8e4a2972`). From 0.7 planting samples the projected area of each
-grass triangle across the compound, at one candidate per 5 m² on average. Each root follows
+grass triangle, at one candidate per five square SVG units on average. Each root follows
 the slope. Low shrubs start 1.33 m back, stones, tall shrubs and saplings 3.33 m, and trees 8 m.
 The braking boards and the sight line across the big landing stay clear of trees. These props
 are visual only.
+
+In 0.16 the same tree and scrub placement runs across the compound and hillside triangles.
+Road and pad outlines define the setbacks. Groves cross all four edges of the plan, with
+taller conifers and less undergrowth farther up the slopes. The bank dressing test checks
+trunks on both sides of each boundary and clearance from the driving surfaces.
 
 In 0.13, a second pair of wheel grooves follows the inside of gravel bends. Local curvature
 controls the visible wear and up to 18 mm of extra depth in the shared collision mesh.

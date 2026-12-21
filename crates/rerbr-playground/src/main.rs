@@ -128,9 +128,9 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
     let mut maps = String::new();
     let (mut grass, gravel) = plan.quarry.meshes(&plan.grass, &plan.gravel)?;
     verges::write(&grass, &plan.grass, &mut bank, &mut objects, &mut sections, &mut names)?;
-    let [mut pine, fir, spruce] = landscape::basin(&mut grass, forest.as_mut());
+    landscape::basin(&mut grass);
     banks::smooth(&mut grass);
-    let [stone, scrub, leaf, bark] = banks::plant(&plan.grass, &grass, &mut pine, forest.as_mut());
+    let [stone, scrub, leaf, bark, pine] = banks::plant(&plan, &grass, forest.as_mut());
     let mut white = lanes::paint();
     let mut posts = lanes::posts(&mut white);
     let [steel, red, ink] = signs::draw(&plan, &mut white, &mut posts);
@@ -153,8 +153,6 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
         ("leaf", 0, [110, 125, 53], leaf),
         ("bark", 0, [90, 71, 54], bark),
         ("pine", 0, [40, 75, 47], pine),
-        ("fir", 0, [54, 87, 56], fir),
-        ("spruce", 0, [43, 74, 63], spruce),
         ("concrete", 0, [156, 151, 136], concrete),
         ("tyres", 0, [39, 37, 35], rubber),
         ("chalk", 0, [159, 151, 128], chalk),
@@ -215,7 +213,7 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
         name: "Playground (rerbr)",
         physics: "tarmac",
         author: "ReRBR",
-        version: "0.15",
+        version: "0.16",
         length_km: finish / 1000.,
         comment: if circuit { "Free roam on gravel and tarmac" } else { "Suspension test lane" },
         splashscreen: None,

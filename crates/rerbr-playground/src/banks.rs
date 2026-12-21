@@ -1,7 +1,7 @@
 //! Quarry bank dressing. The position hash and irregular icosahedra
 //! follow rbr-track-maker's bankprops (a8e4a2972). All props are visual.
 use super::Mesh;
-use geo::{Buffer, Contains, MultiPolygon, Point};
+use geo::{BooleanOps, Buffer, Contains, MultiPolygon, Point};
 use std::collections::HashMap;
 
 // Average the adjoining grass normals only. Keep the hard edge between
@@ -193,28 +193,28 @@ fn outcrops(stone: &mut Mesh, ground: &Mesh, verge: &MultiPolygon) {
     }
 }
 
-pub fn plant(
-    grass: &MultiPolygon,
-    ground: &Mesh,
-    pine: &mut Mesh,
-    mut forest: Option<&mut super::trees::Forest>,
-) -> [Mesh; 4] {
-    let [mut stone, mut scrub, mut leaf, mut bark] = std::array::from_fn(|_| Mesh::default());
-    let edge = grass.buffer(-2.);
-    let verge = grass.buffer(-5.);
-    let woodland = grass.buffer(-12.);
+pub fn plant(plan: &super::plan::Plan, ground: &Mesh, mut forest: Option<&mut super::trees::Forest>) -> [Mesh; 5] {
+    let [mut stone, mut scrub, mut leaf, mut bark, mut pine] = std::array::from_fn(|_| Mesh::default());
+    // The grass polygon stops at the plan boundary, but the terrain
+    // continues into the hills. Measure setbacks from the roads themselves.
+    let roads = plan.tarmac.union(&plan.gravel);
+    let edge = roads.buffer(2.);
+    let verge = roads.buffer(5.);
+    let woodland = roads.buffer(12.);
     let mut occupied = std::collections::HashSet::new();
-    outcrops(&mut stone, ground, &verge);
+    outcrops(&mut stone, ground, &plan.grass.buffer(-5.));
     for [x, h, z] in ground.positions.chunks_exact(3).flat_map(sites) {
-        if !(0. ..1000.).contains(&x) || !(-650. ..0.).contains(&z) {
-            continue;
-        }
         let rand = |salt| hash((x * 100.) as i64, (z * 100.) as i64, salt) as f32;
         let p = Point::new(x as f64, -z as f64);
         let seed = (rand(2) * 1e7) as u64;
         let field = |scale, salt| super::terrain::field(x as f64, -z as f64, scale, salt) as f32;
         let patch = field(24., 11) + 0.62 * field(8., 12) + 0.32 * field(3., 13);
         let grove = field(42., 14) + 0.48 * patch;
+        // The same noise fields span both meshes. Thin out the understorey
+        // and favour taller conifers gradually on the distant slopes.
+        let distance = super::landscape::margin(x, -z);
+        let hills = super::terrain::ease(distance as f64 / 125.) as f32;
+        let density = (0.14 + 0.29 * grove) * (1. - hills) + (0.068 + 0.055 * grove) * hills;
         let size = rand(3);
         // Keep the distance boards visible even looking down the strips.
         let braking = (480. ..850.).contains(&x) && (-618. ..-544.).contains(&z);
@@ -222,17 +222,18 @@ pub fn plant(
         let landing = (560. ..720.).contains(&x) && (-510. ..-475.).contains(&z);
         if !braking
             && !landing
-            && rand(4) < 0.14 + 0.29 * grove
-            && woodland.contains(&p)
-            && occupied.insert(((x / 4.) as i32, (-z / 4.) as i32))
+            && rand(4) < density
+            && !woodland.contains(&p)
+            && occupied.insert(((x / 4.).floor() as i32, (-z / 4.).floor() as i32))
         {
-            let broad = rand(5) < 0.46 + 0.37 * field(36., 150);
+            let broad = rand(5) < 0.46 + 0.37 * field(36., 150) - 0.26 * hills;
             if let Some(forest) = &mut forest {
-                forest.place([x, h, z], if broad { 6. + size * 8. } else { 8. + size * 10. }, broad);
+                let height = if broad { 6. + size * 8. } else { 8. + size * 10. };
+                forest.place([x, h, z], height * (1. + 0.32 * hills), broad);
             } else if !broad {
                 let height = 6. + size * 9.;
                 trunk(&mut bark, [x, h, z], height);
-                conifer(pine, [x, h, z], height, seed);
+                conifer(&mut pine, [x, h, z], height, seed);
             } else {
                 let height = 4. + size * 6.;
                 trunk(&mut bark, [x, h, z], height);
@@ -247,17 +248,20 @@ pub fn plant(
             }
             continue;
         }
+        if rand(152) < hills {
+            continue;
+        }
         if rand(7) < 0.31 + 0.42 * patch
-            && edge.contains(&p)
+            && !edge.contains(&p)
             && forest.as_mut().is_some_and(|trees| {
-                let tall = (!braking || (-586. ..-576.).contains(&z)) && !landing && verge.contains(&p);
+                let tall = (!braking || (-586. ..-576.).contains(&z)) && !landing && !verge.contains(&p);
                 let height = if tall { 0.7 + size * 1.65 } else { 0.25 + size * 0.36 };
                 trees.shrub([x, h, z], height, seed)
             })
         {
             continue;
         }
-        if braking || landing || rand(1) > 0.14 + 0.18 * grove || !verge.contains(&p) {
+        if braking || landing || rand(1) > 0.14 + 0.18 * grove || verge.contains(&p) {
             continue;
         } else if rand(6) < 0.16 {
             let r = 0.18 + size * 0.72;
@@ -272,7 +276,7 @@ pub fn plant(
         }
     }
     stone.uvs = stone.positions.iter().zip(&stone.normals).map(|(&p, &n)| rock_uv(p, n)).collect();
-    [stone, scrub, leaf, bark]
+    [stone, scrub, leaf, bark, pine]
 }
 
 #[test]
@@ -308,22 +312,34 @@ fn dressing_stays_on_grass_clear_of_roads() {
     let plan = super::plan::build();
     // Sample the layout without rebuilding the quarry for this check.
     let mut ground = Mesh::default();
-    for x in (0..1000).step_by(6) {
-        for y in (0..650).step_by(6) {
+    for x in (-12..1012).step_by(6) {
+        for y in (-12..662).step_by(6) {
             let (x, z) = (x as f32, -(y as f32));
             ground.face([[x, 0., z], [x + 2., 0., z], [x, 0., z - 2.]]);
         }
     }
-    let mut pine = Mesh::default();
-    let [stone, scrub, leaf, bark] = plant(&plan.grass, &ground, &mut pine, None);
+    let [stone, scrub, leaf, bark, pine] = plant(&plan, &ground, None);
     for (west, south) in [(true, false), (false, false), (true, true), (false, true)] {
         assert!(bark.positions.iter().any(|&[x, _, z]| (x < 610.) == west && (z < -450.) == south));
     }
-    let clear = plan.grass.buffer(-1.);
+    // Every former boundary must have trunks on both sides within 8 m.
+    // Count each trunk once using the midpoint of opposite base vertices.
+    let mut counts = [[0; 2]; 4];
+    for trunk in bark.positions.chunks_exact(36) {
+        let x = (trunk[0][0] + trunk[18][0]) * 0.5;
+        let y = -(trunk[0][2] + trunk[18][2]) * 0.5;
+        for (pair, d) in counts.iter_mut().zip([x, 1000. - x, y, 650. - y]) {
+            if d.abs() < 12. {
+                pair[usize::from(d > 0.)] += 1;
+            }
+        }
+    }
+    assert!(counts.iter().flatten().all(|n| *n >= 5), "{counts:?}");
+    let keep_clear = plan.tarmac.union(&plan.gravel).buffer(1.);
     for mesh in [pine, stone, scrub, leaf, bark] {
         assert!(!mesh.positions.is_empty());
         for [x, _, z] in mesh.positions {
-            assert!(clear.contains(&Point::new(x as f64, -z as f64)), "prop at {x}, {z}");
+            assert!(!keep_clear.contains(&Point::new(x as f64, -z as f64)), "prop at {x}, {z}");
         }
     }
 }
