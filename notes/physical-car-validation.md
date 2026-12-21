@@ -953,3 +953,45 @@ Peak absolute sideslip fell from 3.54/9.89/3.11° to 3.05/9.80/3.01°. Mean abso
 - Velenis et al. MED 2007 Fig. 3, 77 km/h approach. Across nine common control scales the GC8 reaches at most
   10.8° rear slip Physical, 11.0° NGP and 14.8° Experimental by 4.05 s vs about 42° measured. Minimum speeds
   at 4.05 s are 27.2, 24.8 and 28.2 vs 23 km/h. The car, gravel and normalized controls make this a proxy.
+
+## Tyre thermal behaviour and coast-down (0.1.21)
+
+Local evidence: `~/rerbr-dev/tyre-energy-0.1.21/` (base `11519ee55`). No physics constant changed; the wet-cooling
+lab protocol and the vehicle coast rows' fit changed (below).
+
+- Energy audit at the scorecard limit point (7°, 21.7 m/s, 4 kN, Physical catalogue front tyre): slip power
+  12.9 kW (Fy 4.97 kN × 2.64 m/s, matches the budget's slip_long+lat rate), kept deformation 3.0 kW (0.544 × the
+  5.4 kW elastic cycle, capped by the slip power), surface friction to the tyre 5.0 kW, to the road 4.9 kW, rolling
+  0.8 kW. Total to the tyre 61 % of slip power, inside West & Limebeer's fitted tread share 0.49-0.68; nothing is
+  applied twice (deformation heat is capped at the slip power and the surface path takes the remainder's half;
+  rolling resistance enters once, as the moment's power). Bulk 112 °C after 600 s (skin 56 °C, carcass 95 °C, grip
+  0.934, still rising ~0.7 K/min): past RA7's 50-90 °C window, at RA5's 70-110 °C top. That duty (1.2 g continuous
+  for 10 min) is not stage duty and has no measured rally equilibrium; kept.
+- Stage duty (Physical autopilot): RSF 504 tarmac tread 62-75 °C, grip 1.000; wet 53-75 °C, grip 1.000 (RA7
+  50-90 °C). RSF 345 gravel soft: Fiesta tread 60-82 °C (fronts above the 20-60 °C soft window late in the stage,
+  grip mean 0.977), Lancer Evo II 58-89 °C (mean 0.974). The grip curve's slopes (−0.5 %/K cold, −0.3 %/K hot, floor
+  0.6) stay: cold from Sensors 2022's passenger tyre, hot from West & Limebeer's F1 fit, both inside the makers'
+  window evidence. Unverified: the road conduction on soil (the asphalt 12 kW/m²K; skin pinned ~37 °C on gravel),
+  the rolling power's tread/carcass split by capacity, and the preheated start through liaisons.
+- Wet cooling at 80 km/h: at equilibrium (1800 s) Physical reads 6.0 K dry-over-wet (band 5-8 K, Ejsmont's
+  measured 6-7 K on passenger tyres); at the old 600 s protocol it read 8.3 K because the wet tyre was still
+  cooling faster from the preheated start. Both lab rigs now run 1800 s; the row's conditions updated. NGP and
+  Experimental read low at both durations (their wet term is road conduction only, no wet convection): left for
+  the lead, as `thermal.rs` is Experimental's path.
+- Coast-down decomposition (Fiesta Rally2, pad, declutched from 100 km/h; free fit a + b v²):
+
+  | Surface | | NGP | Experimental | Physical |
+  |---|---|---|---|---|
+  | Tarmac a/g (crr_free) | | 0.00885 | 0.00889 | 0.00944 |
+  | Tarmac b (1/m) | | 0.289e-3 | 0.539e-3 | 0.540e-3 |
+  | Gravel a/g | | 0.0197 | 0.0198 | 0.0176 |
+  | Gravel b (1/m) | | 0.302e-3 | 0.545e-3 | 0.540e-3 |
+
+  Physical's a is its tyre coefficient (0.0095 tarmac with the speed term in b, 0.018 gravel); its b is the wings
+  CdA the telemetry fit gave Experimental and Physical (pack drag 0.29-0.30e-3). Holding pack drag charged that
+  aero to the tyre (tarmac 0.0172, gravel 0.0249): the vehicle coast rows now score the free fit against the same
+  bands (tarmac 0.007-0.0135, gravel 0.015-0.025; both in band for all three profiles). Per-speed bins (30-100 km/h)
+  leave at most 0.0002 g unexplained on Physical; declutched there is no driveline term (capacity 0), no brake
+  drag (impulse 0) and no bearing term exists. Real declutched bearing/gearbox residual (road-car coast minus
+  tyre, ~0.001-0.003 Crr) is not modelled and not added without rally-car evidence. In-gear WRC lifts read
+  0.06-0.12 g at 60-100 km/h with engine braking; our declutched total is 0.047 g at 94 km/h on tarmac.

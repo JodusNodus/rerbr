@@ -291,6 +291,28 @@ tarmac with this tyre is therefore a lower bound set by what is modelled; a stag
 stuck spot's variance (43 482 steps without the temperature, 46 944 with start +10 K, 43 331 with +30 K).
 Cross-check: NGP's tyre on the same stage, tread 46-61 °C, surface mean 48 °C (`tyre-model.md` "Tyre temperatures").
 
+### Thermal audit (0.1.21, `physical/tyre-energy`)
+
+- Energy: conserved by construction and by the budget (`tread::tests::the_energy_balances`); the slip power in
+  `wheel.rs` is |F| × slip velocity per axis on the dynamic forces, the deformation heat capped at the slip power,
+  the remainder split surface/road, so nothing is counted twice (rolling once, as moment power into heat). At the
+  scorecard's limit point (7°, 21.7 m/s, 4 kN, first minute): slip 12.9 kW, kept deformation 3.0 kW, surface friction
+  to the tyre 5.0 kW, road 4.9 kW, rolling 0.8 kW: 61 % of the slip power to the tyre, inside West & Limebeer's fitted
+  p1 0.49-0.68 (thesis 0.51-0.73), against Persson's 0.38 effusivity split for interface heat alone (D, diagnostic).
+- The 600 s limit point (bulk 112 °C, skin 56 °C, carcass 95 °C, grip 0.934, still rising ~0.7 K/min) is past the
+  RA7 window 50-90 °C and at the RA5 hard compound's top (70-110 °C, Pirelli sheet): a tyre held at 1.2 g for ten
+  minutes is beyond stage duty, and no measured rally equilibrium at that duty exists. Kept constants: the generation
+  path is what warms a stage tyre into its window (above), and the road's sink acts on the skin, so the bulk runs
+  hotter than the skin at the limit (a lumped-node artefact of the profile, not of the total; the grip reads the
+  probe/bulk temperature as Pirelli measures it).
+- Stage duty (autopilot, 0.1.21): RSF 504 tarmac tread 62-75 °C, wet 53-75 °C, grip 1.000 (RA7 50-90 °C, in window);
+  RSF 345 gravel soft: Fiesta fronts to 82 °C (grip mean 0.977), Lancer fronts to 89 °C (0.974), above the soft
+  window's top 60 °C on a long stage (K6 20-60 °C, Pirelli gravel sheet): the compound choice's direction, kept.
+- Wet cooling: the lab rig now runs 1800 s (equilibrium), reading 6.0 K on Physical (was 8.3 K at 600 s from the
+  preheated start, still cooling faster wet than dry); Ejsmont's 6-7 K is the equilibrium difference. The road
+  conduction on soil keeps the asphalt value (12 kW/m²K): unverified, no published gravel contact conductance found;
+  on RSF 345 it holds the skin near 37 °C while the bulk reaches 82 °C.
+
 ## Tyre wear (2026-12-17, `physics/tyre-wear`)
 
 Per wheel, kept with the thermal state (`tread::Tread::worn`, m of depth; `Tyre::tread_report().worn`, the share of the type's
