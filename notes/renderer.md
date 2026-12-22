@@ -1054,22 +1054,27 @@ probably fit the wrong hour.
   dark green (0, 56, 8), reads grey under the overcast sky by the shared clear coat, its rear window's top strip is
   opaque green (0, 132, 51, alpha 255) and the beige dash panel is in its texture: the car's own art. Escort, GC8
   golden chase and the Escort cockpit byte-identical, Clio 0.001 % RMSE.
-- Glass seen from outside with the day's light (ours, 2026-10-28; `GLASS_*` in `shader.wgsl`): the reflection takes
-  its own weight, the pane absorbs at least half the view, so the crew dims and the sky and trees mirror (0.8 and
-  0.6 read as milky fog). Only the window parts; the lamps' glass and the in-car view keep the old look. Dry day
-  shots change on every car (glass only); scene pass unchanged (2.93 ms, rain fly-by). Tried and dropped: 1.7 px
-  enlarged drops (aliasing speckle); lighting the cabin from outside (no visible change).
+- Neutral car glass (user's decision, 2026-12-22; `glass_printed` in `shader.wgsl`, `glass::printed`): a window's
+  translucent texels, painted as a tint for the game's look, neither darken nor colour the view, from inside or out;
+  only what is printed on the glass shows, lit (alpha from 0.5, wholly at 0.75, or chroma 0.3 to 0.45). A window part's
+  blended faces are its pane whatever their class (`car::tag_meshes`: the Clio Rally3's `i_window_*` are
+  `CarTextureNoDirt`). The windscreen's dust takes the same rule (`Tints`). Measured, the model's glass alone passed
+  0.65 (Clio Rally3), 0.81 (Fiesta Rally2), 0.95 (GR Yaris), 1.0 (i20, quattro) of the view in the cockpit; the pane's
+  Fresnel (`glass.wgsl`) 0.80 to 0.91 stays. From outside the cabin now shows through the rear window (the Clio
+  Rally3's exterior cabin reads a light grey).
+- Glass seen from outside with the day's light (ours, 2026-10-28; `shader.wgsl`): the reflection takes its own
+  weight. Only the window parts; the lamps' glass and the in-car view keep the old look. Tried and dropped: 1.7 px
+  enlarged drops (aliasing speckle); lighting the cabin from outside (no visible change); the pane absorbing at least
+  half the view (`GLASS_ABSORB`, until 2026-12-22, above).
   The water film's cells (48x24, `wet_layer` in `glass.wgsl`) add a soft layer, wiper-swept areas clearer; outside
   views only, cockpit byte-identical.
 - Car glass seen from inside with the day's light (ours, 2026-11-29, user: the windscreen "reflects outside and
   inside"; the glass branch of `shade_car`): no reflection of the surroundings cube and no opacity from it. The ray the
   glass sends back from the eye goes into the cabin, which hides the outside the cube holds, so sky and trees lay over
   the view ahead; the glass has no reflection from inside (the windscreen's cabin reflection, removed 2026-12-03, below). Outside views and the door mirrors unchanged. User-tested in the M3 E36 cockpit; no shots compared.
-- `CarIntGlass` in the in-car view with the day's light (ours, 2026-10-26; `shader.wgsl`): translucent texels darken
-  what is seen through them, near-opaque ones (sun strips, visors) stay lit. A light texel (stage 52's `i_window_f`,
-  grey 134 at alpha 85) greyed the view in overcast and wet. 12 community cars checked; additions off byte-identical.
-  Coloured texels stay lit too (chroma 0.15 to 0.3, `INT_GLASS_PRINTED_CHROMA`, 2026-10-30): the M3 E30's yellow
-  banner is drawn at alpha 0.47 and went dark against the sky; its clear glass is grey at 0.22.
+- `CarIntGlass` in the in-car view with the day's light (ours, 2026-10-26; `shader.wgsl`): near-opaque texels (sun
+  strips, visors) and coloured ones (the M3 E30's yellow banner at alpha 0.47) stay lit; the rest passes the view
+  (neutral glass, above). Lit as in the game, a light texel (stage 52's `i_window_f`, grey 134 at alpha 85) greyed it.
 
 ## Lights
 
@@ -2501,7 +2506,7 @@ fragment override, `vertex` decoded cabin bounce as stage light and the fitted s
 Lucéram 417M Golf at 6308, 14:30, 1600x900 against 863c8df90, a 12-tap local sun gather inside the vertex branch
 was byte-identical with the override missing. Once enabled the gather changed the bottom 350 rows by 1.09/255
 mean absolute channel value against the corrected bake alone, so leave it out. `cabin_irradiance` compresses the
-indirect daylight range on both qualities to preserve shaded detail under the shared exposure.
+indirect daylight range on both qualities, at half its stops since 2026-12-22 (the shadow side below does the rest).
 
 Glare chain's first level (2026-12-17, user decision, `fs_glare_first`): a 4 x 4 box in 4 bilinear taps in place of the
 13-tap filter, which the next levels keep. `post: bloom` 0.27 to 0.17 ms at 1080p, 0.44 to 0.26 at 1440p Ultra, 0.88 to
@@ -3280,6 +3285,18 @@ Cockpit, bonnet and bumper meter the same 128×64 forward view from the unadjust
 The histogram reads its colour, depth and inverse. Screen fog, glare, local highlights and glass stay view-specific.
 Other cameras keep their screen meter. Across matched scenery patches the median cockpit–bonnet brightness gap
 fell from 41 to 7 of 255 at Pirttikulma and 54 to 11 at Bois de Bie, but rose from 12 to 16 in Lucéram drizzle.
+
+In the cockpit the road meter bins its light as seen through the windscreen: two faces' Fresnel at the meter's
+angle to the pane (`car::cabin::pane_through`, about 0.8), so the eye adapts to the glass. Matched scenery patches,
+cockpit against bonnet (of 255, before / after with neutral glass): Bois de Bie -11 / +3, Lucéram drizzle -16 / +4,
+Pirttikulma -7 / +3, Wythop (Clio Rally3) -27 / +7. Bonnet and bumper unchanged.
+
+Shadow side of the local exposure (2026-12-22, `SHADOW_FROM` in `post.wgsl`): where the broad light is more than 3
+stops under `KEY`, 0.7 of the deficit goes back to the exposure, at most 3 stops, by day only (faded with
+`LOCAL_NIGHT`); the broad light is held within 1 stop of the pixel's own either way, so the view out past a pillar is
+not lifted. With the cabin's compression at half its stops (above), day cockpits at luma 4 of 255 or under: 23-55 %
+before, 11-45 % after (dusk 33 % / 34 %); bonnet views' scenery within 0.6 levels on average. From 2.5 stops it moved a sunny forest's
+scenery by over 8 levels on 10 % of its pixels, so 3. Night cockpit unchanged (68.8 % / 68.4 %).
 
 Overcast window light samples eight directions 30° above the horizon from the car's blended probes, relative to
 open sky. Apply the 0.45–1 window factor before shadow fill, retaining the local overhead reference. Dark trim on
