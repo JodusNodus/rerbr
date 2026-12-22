@@ -227,11 +227,11 @@ fn every_surface_s_rest_pose_closes_on_its_own_links_and_stops() {
     }
 }
 
-/// The tilt and the tie rod of a wheel move its rest pose alike from a setup file and from a saved spec setup, that
-/// wheel's alone; a saved setup that already carries the poses (one opened from a setup file) gives them once.
+/// The tilt and the tie rod of a wheel in a saved setup move its rest pose as the same change in the pack's own setup
+/// file does, that wheel's alone; a saved setup that already carries the pose gives it once.
 #[test]
-fn an_edited_link_moves_its_wheel_s_rest_pose_by_either_setup() {
-    use rbr_ngp_car::player::{with_player_setup, with_spec_setup, PLAYER};
+fn an_edited_link_moves_its_wheel_s_rest_pose_as_the_pack_s_file_does() {
+    use rbr_ngp_car::player::{with_spec_setup, PLAYER};
     let Some(packs) = pack_folders() else {
         eprintln!("RBR_CAR_PACKS unset: skipped");
         return;
@@ -241,27 +241,25 @@ fn an_edited_link_moves_its_wheel_s_rest_pose_by_either_setup() {
         let car = import(name, pack).unwrap().car;
         let resolved = |car: &Car, setup: &str| car.resolve(car.variant_for(surface), Some(setup)).unwrap();
         let own = resolved(&car, "default-gravel");
-        let text = |f: &PackFile| String::from_utf8_lossy(&f.bytes).into_owned();
-        let file = pack.iter().find(|f| f.name.eq_ignore_ascii_case("setups/d_gravel.lsp")).map(text).unwrap();
-        let lsp = rbr_ngp_car::lsp_patch::Lsp::new(file);
-        let key = |key: &str| atof(&lsp.get(&["WheelLF"], key).unwrap());
-        let (tilt, rod) = (key("WheelAxisInclination") + 0.01, key("SteeringRodLength") + 0.001);
-        let root = lsp_parse(&format!(
-            "((\"CarSetup\" WheelLF (\":-D\" WheelAxisInclination {tilt} SteeringRodLength {rod})))"
-        ))
-        .unwrap();
-        let [Node::List(outer)] = root.as_slice() else { unreachable!() };
-        let [Node::List(root)] = outer.as_slice() else { unreachable!() };
-        let by_file = with_player_setup(&car, surface, root).unwrap_or_else(|e| panic!("{name}: {e}"));
-        let want = resolved(&by_file, PLAYER);
-        let link = |field: &str, v: Option<f64>| (format!("suspension.LF.{field}"), serde_json::json!(v));
-        let edits = [
-            link("axle_inclination", want.suspension[0].axle_inclination),
-            link("tie_rod_length", want.suspension[0].tie_rod_length),
+        let mut edited = pack.clone();
+        let file = edited.iter_mut().find(|f| f.name.eq_ignore_ascii_case("setups/d_gravel.lsp")).unwrap();
+        let mut lsp = rbr_ngp_car::lsp_patch::Lsp::new(String::from_utf8_lossy(&file.bytes).into_owned());
+        for (key, by) in [("WheelAxisInclination", 0.01), ("SteeringRodLength", 0.001)] {
+            let value = atof(&lsp.get(&["WheelLF"], key).unwrap()) + by;
+            lsp.set(&["WheelLF"], key, &value.to_string()).unwrap();
+        }
+        file.bytes = lsp.text.into_bytes();
+        let want = resolved(&import(name, &edited).unwrap().car, "default-gravel");
+        let pose = |car: &Car, w: usize| car.suspension[w].at_init.clone().unwrap();
+        let edit = |field: &str, v: f64| (format!("suspension.LF.{field}"), serde_json::json!(v));
+        let links = [
+            edit("axle_inclination", want.suspension[0].axle_inclination.unwrap()),
+            edit("tie_rod_length", want.suspension[0].tie_rod_length.unwrap()),
         ];
-        for setup in [car.setup_over_default(surface, edits.into()), by_file.setups[PLAYER].clone()] {
+        let posed = [edit("at_init.camber", pose(&want, 0).camber), edit("at_init.toe", pose(&want, 0).toe)];
+        for edits in [links.to_vec(), [links.to_vec(), posed.to_vec()].concat()] {
+            let setup = car.setup_over_default(surface, edits.into_iter().collect());
             let got = resolved(&with_spec_setup(&car, surface, &setup).unwrap(), PLAYER);
-            let pose = |car: &Car, w: usize| car.suspension[w].at_init.clone().unwrap();
             let (a, b, was) = (pose(&got, 0), pose(&want, 0), pose(&own, 0));
             assert!((a.camber - b.camber).abs() < 1e-6 && (a.toe - b.toe).abs() < 1e-6, "{name}: {a:?} against {b:?}");
             assert!((a.camber - was.camber).abs() > 0.005, "{name}: the camber stayed at {}", was.camber);

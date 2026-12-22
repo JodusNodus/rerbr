@@ -1177,4 +1177,12 @@ Flat pads, 720 Hz, 80 km/h steering ramp, catalogue tyres unless stated; local d
   6.1° (NGP 9.2°). 0.1.19's rule (the highest within 2° above the reference, NGP alone now) gives 35% on both.
 - Peak g (0.881, 0.884) and 0-100 km/h (4.33, 4.14 s) unchanged; 5 km of RSF 345 at 24 m/s within 0.02 s.
 - Open: 26 of the 48 full 4WD packs spin on this ramp in Physical and not in NGP (4 spin in NGP), these two among them
-  until this change. The per-car locks treat the symptom. Data in `~/rerbr-dev/pack-surface-pose-0.1.23/`.
+  until this change. The cause and the fix for all packs: next section. Data in `~/rerbr-dev/pack-surface-pose-0.1.23/`.
+
+## NGP locks at import (0.1.25)
+
+- NGP's torque-biasing diffs hold half their number ([ngp.md](ngp.md#differential-locks)); Physical held all of it. The
+  import now halves them, and the nine per-car gravel locks of 0.1.19 and 0.1.24 are gone.
+- Not the geometry: wheelbases, tracks, masses and weight splits agree with homologation and published figures mostly within
+  1-2%. On eight spinning cars the CG 50 mm lower, 3% more front weight, 1.3 times the yaw inertia or 1.5 degrees of
+  camber leaves 7, 5, 8 and 8 spinning.

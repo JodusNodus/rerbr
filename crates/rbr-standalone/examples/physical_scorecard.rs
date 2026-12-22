@@ -157,9 +157,6 @@ fn main() -> Result<(), String> {
         spec.group = car.group.clone();
         spec.year = car.year;
     }
-    if let Some(setup) = rbr_ngp_car::physical_setup::pack_default(&spec, surface) {
-        spec.setups.insert(format!("default-{surface}"), setup);
-    }
     let core = spec.resolve(spec.variant_for(surface), spec.default_setup_for(surface))?;
     if mode == "engine" {
         for (key, value) in bench::measure(&Driveline::build(&core)?.engine_params) {

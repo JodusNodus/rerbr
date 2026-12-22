@@ -224,16 +224,6 @@ fn reference_kind(surface: &str) -> u32 {
 }
 
 impl Physical {
-    /// Keep the imported car and the row fallbacks intact. A saved setup can inherit the
-    /// original lock from the core without naming it in its patch.
-    fn from_pack(car: Car, surface: &'static str) -> Result<Self, String> {
-        let mut page = Self::new(car, surface)?;
-        if let Some(setup) = rbr_ngp_car::physical_setup::pack_default(&page.car, surface) {
-            page.default = setup;
-        }
-        Ok(page)
-    }
-
     /// The page of `car` on `surface`: its adjustable values by core path, their ranges and defaults.
     pub fn new(car: Car, surface: &'static str) -> Result<Physical, String> {
         let variant = car.variant_for(surface).map(str::to_owned);
@@ -243,7 +233,7 @@ impl Physical {
         // car may state only the few it has data for, such as its homologated final drives).
         let mut params = rbr_car_spec::parts::SetupParams::new();
         if let Some(imported) =
-            rbr_ngp_car::export(&car).ok().and_then(|files| rbr_ngp_car::import(&car.name, &files).ok())
+            rbr_ngp_car::export(&car).ok().and_then(|files| rbr_ngp_car::import_like(&car, &files).ok())
         {
             let imported = imported.car;
             let setup = imported.default_setup_for(surface).map(str::to_owned);
@@ -337,15 +327,6 @@ impl Physical {
     /// Whether `row` differs from the default setup's in `setup`.
     pub fn differs(&self, setup: &Setup, row: &Row) -> bool {
         self.value(setup, row) != self.value(&self.default, row)
-    }
-
-    /// An NGP setup file's text as a saved setup on this car: the default with the file's values, through the pack
-    /// import's mapping (`rbr_ngp_car::player::with_player_setup`).
-    pub fn read_lsp(&self, text: &str) -> Result<Setup, String> {
-        let file = rbr_formats::lsp::parse(text).map_err(|e| e.to_string())?;
-        let root = rbr_gameplay::setup::root(&file).ok_or("no root group")?;
-        let car = rbr_ngp_car::player::with_player_setup(&self.car, self.surface, root)?;
-        Ok(self.on_surface(car.setups[rbr_ngp_car::player::PLAYER].clone()))
     }
 
     /// A saved setup read from its JSON, on this surface's variant.
@@ -589,7 +570,7 @@ impl Page {
     pub fn new(car: &crate::catalog::Car, archive: &std::path::Path, surface: &'static str) -> Page {
         let model = match &car.physics {
             crate::catalog::Physics::Pack(pack) => {
-                crate::setup_page::pack_spec(pack).and_then(|spec| Physical::from_pack(spec, surface))
+                crate::setup_page::pack_spec(pack).and_then(|spec| Physical::new(spec, surface))
             }
             crate::catalog::Physics::Spec(spec) => {
                 rbr_ngp_car::read_car(spec).and_then(|spec| Physical::new(spec, surface))
@@ -630,13 +611,11 @@ use egui::{Align, Frame, Layout, Margin, RichText, Ui};
 use rbr_gameplay::setup::SeasonSetup;
 
 impl SetupPage {
-    /// Reads the saved setup `name` on the Physical page: a spec setup as it is, an NGP file through the import.
+    /// Reads the saved setup `name` on the Physical page.
     pub(super) fn read_physical(&self, name: &str) -> Result<Setup, String> {
         let model = self.phys.as_ref().ok_or("no physical page")?.model.as_ref().map_err(Clone::clone)?;
         let profile = self.profiles.iter().find(|p| p.id == name).ok_or(format!("{name}: not found"))?;
-        let text = profile.text()?;
-        if profile.is_json() { model.read_json(&text) } else { model.read_lsp(&text) }
-            .map_err(|e| format!("{}: {e}", profile.path.display()))
+        model.read_json(&profile.text()?).map_err(|e| format!("{}: {e}", profile.path.display()))
     }
 
     /// Steps the Physical page's value `path` once up or down in the edited setup, and drives with it (`--screenshot`).
@@ -667,8 +646,8 @@ impl SetupPage {
     }
 
     /// A championship stage's setup on the Physical page: the surface's default (none is sent, the build takes the car's
-    /// default for the surface), the one Start drives with now, or a saved setup of the car on the surface (a spec
-    /// setup as it is, an NGP file through the import), as the Drive page's own choice.
+    /// default for the surface), the one Start drives with now, or a saved setup of the car on the surface, as the Drive
+    /// page's own choice.
     pub(super) fn choose_physical(&mut self, choice: &SeasonSetup) -> Result<(), String> {
         let drive = match choice {
             SeasonSetup::Default => None,
@@ -842,28 +821,6 @@ pub mod tests {
         let root = std::env::var_os("RBR_RSF")?;
         let path = std::path::Path::new(&root).join("rsfdata/cars").join(name);
         crate::setup_page::pack_spec(&path).ok()
-    }
-
-    #[test]
-    fn physical_gravel_default_resets_and_keeps_saved_pack_values() {
-        let Some(car) = pack("Subaru_Impreza_GC8_555_GrpA_ngp6.zip") else { return };
-        let stock = car.setup_over_default("gravel", Patch::new());
-        let path = "driveline.diffs.rear.lock_power";
-        let files = rbr_ngp_car::export(&car).unwrap();
-        let lsp = files.iter().find(|f| f.name == "setups/d_gravel.lsp").unwrap();
-        let page = Physical::from_pack(car, "gravel").unwrap();
-        let row = page.row(path).unwrap();
-        assert_eq!(page.value(&page.default, row), 0.35);
-        for mut saved in
-            [page.read_json(&stock.to_json()).unwrap(), page.read_lsp(&String::from_utf8_lossy(&lsp.bytes)).unwrap()]
-        {
-            assert_eq!(page.value(&saved, row), 0.50);
-            assert!(page.differs(&saved, row));
-            page.reset(&mut saved, row);
-            assert!(page.is_default(&saved));
-            page.set(&mut saved, row, 0.42);
-            assert_eq!(page.value(&page.read_json(&saved.to_json()).unwrap(), row), 0.42);
-        }
     }
 
     /// The Fiesta Rally2 of the RSF install as a spec; `None` (skipped) without it.
@@ -1112,11 +1069,11 @@ pub mod tests {
         assert!(!page.is_default(&back));
     }
 
-    /// The Physical page of a pack car end to end (`RBR_RSF`, skipped without the Fiesta): an NGP setup file of the pack is
-    /// listed and read through the import, a spring step saved as `<surface>_<name>.json` moves that path alone, is
-    /// listed and driven with as `setup-current.json`; the NGP page lists neither the JSON nor the physical page.
+    /// The Physical page of a pack car end to end (`RBR_RSF`, skipped without the Fiesta): a spring step saved as
+    /// `<surface>_<name>.json` moves that path alone, is listed and driven with as `setup-current.json`. Neither page
+    /// lists the other's setups.
     #[test]
-    fn a_pack_car_s_physical_setups_are_json_beside_the_lsp_ones() {
+    fn a_pack_car_s_physical_setups_are_its_own() {
         use crate::catalog;
         use crate::settings::SetupChoices;
         let Some(rsf) = std::env::var_os("RBR_RSF").map(std::path::PathBuf::from) else { return };
@@ -1146,13 +1103,9 @@ pub mod tests {
             "{:?}",
             page.phys.as_ref().map(|p| p.model.as_ref().err().cloned())
         );
-        assert_eq!(own(&page), ["ngp/Old"]);
+        assert!(page.profiles.is_empty(), "{:?}", page.profiles);
         // The wheel's lock (`--car-lock`) is the car's, not the unloaded NGP setup's 0 (the wheel set to 90 degrees).
         let physical_lock = page.steering_lock().expect("the pack's steering lock");
-        // The pack's own default text, as an NGP setup file, is the default setup.
-        page.drive_with(Some("ngp/Old"));
-        assert_eq!(page.current_file(&here).unwrap(), None, "{}", page.status);
-        page.drive_with(None);
         page.physical_step("corners.LF.spring_rate", 1).unwrap();
         page.save("Mine", false);
         assert_eq!(page.status, "saved Mine");
@@ -1162,7 +1115,7 @@ pub mod tests {
         let moved: Vec<&String> =
             saved.patch.iter().filter(|(p, v)| default.patch.get(*p) != Some(*v)).map(|(p, _)| p).collect();
         assert_eq!(moved, ["corners.LF.spring_rate"]);
-        assert_eq!(own(&page), ["Mine", "ngp/Old"]);
+        assert_eq!(own(&page), ["Mine"]);
         // Start drives with it as the spec's JSON.
         let sent = page.current_file(&here).unwrap().expect("a saved setup that is not the default has a file");
         assert_eq!(sent, here.join("setup-current.json"));
@@ -1179,7 +1132,7 @@ pub mod tests {
         page.choose(&SeasonSetup::Current).unwrap();
         assert!(page.current_file(&here).unwrap().is_some(), "the current setup stays the saved one");
         assert!(page.choose(&SeasonSetup::Saved("Gone".into())).is_err());
-        // The NGP page is as before: the JSON is not its setup.
+        // The JSON is not the NGP page's.
         page.key = None;
         page.select(&here, &rsf, &car, &archive, "tarmac", false);
         assert!(page.phys.is_none());

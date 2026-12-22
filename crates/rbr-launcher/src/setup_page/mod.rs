@@ -1,5 +1,5 @@
 //! Car setup uses the selected car spec and model. Both editors share the picker and actions in [`header`].
-//! Physical edits core values in JSON and can import NGP setups ([`physical`]). NGP opens a setup (or the default),
+//! Each physics has its own setups: Physical edits core values in JSON ([`physical`]). NGP opens a setup (or the default),
 //! edits its values grouped by area, within the car options' ranges and by the game's steps (`rbr_gameplay::setup`),
 //! and saves them in the game's `Setups/*.lsp` format. The areas are picked on a map of the car (`board`), each
 //! value is drawn against a comparison the player picks (`values`, `editor`), and the areas' diagrams (`charts`)
@@ -61,8 +61,7 @@ fn pack_setup(path: &Path, surface: &str) -> Result<CarSetup, String> {
 
 /// The defaults and ranges of the NGP setup of the spec car at `path` on `surface` (a car with no `ngp` namespace has
 /// none, and only the Physical page, which needs none, lists it): the files of its `ngp` namespace, filled from the
-/// core and read as a pack's are (`setups/d_<surface>.lsp`, `r_<surface>.lsp`); `--setup` reaches the car's core
-/// through the same namespace (`rbr_ngp_car::player`).
+/// core and read as a pack's are (`setups/d_<surface>.lsp`, `r_<surface>.lsp`).
 fn spec_setup(path: &Path, surface: &str) -> Result<CarSetup, String> {
     let car = rbr_ngp_car::read_car(path)?;
     if !car.namespaces.contains_key(rbr_ngp_car::NAMESPACE) {
@@ -119,7 +118,7 @@ pub struct Profile {
     pub name: String,
     /// The surface it was saved for when that is not the stage's; `None` for the stage's or an unknown one.
     pub away: Option<&'static str>,
-    /// The name with `<surface>/` when away and a leading `ngp/` for an import in Physical.
+    /// The name, with `<surface>/` when away.
     pub id: String,
     pub source: Source,
     path: PathBuf,
@@ -127,12 +126,7 @@ pub struct Profile {
 
 impl Profile {
     pub fn label(&self) -> String {
-        let tags: Vec<&str> = self
-            .away
-            .into_iter()
-            .chain(self.imported().then_some("NGP"))
-            .chain(Some(self.source.tag()).filter(|t| !t.is_empty()))
-            .collect();
+        let tags: Vec<&str> = self.away.into_iter().chain(Some(self.source.tag()).filter(|t| !t.is_empty())).collect();
         if tags.is_empty() {
             self.name.clone()
         } else {
@@ -140,18 +134,8 @@ impl Profile {
         }
     }
 
-    /// The Physical picker also lists NGP files. Keep them distinct even when a copy has the same name.
-    fn imported(&self) -> bool {
-        self.id.starts_with("ngp/")
-    }
-
     fn editable(&self) -> bool {
-        self.source == Source::Own && self.away.is_none() && !self.imported()
-    }
-
-    /// Whether it is a car spec's setup (`.json`) and not an NGP setup file.
-    fn is_json(&self) -> bool {
-        self.path.extension().is_some_and(|e| e.eq_ignore_ascii_case("json"))
+        self.source == Source::Own && self.away.is_none()
     }
 
     /// The setup file's text (a slot file's, `setup_slots::text`).
@@ -165,7 +149,7 @@ impl Profile {
 }
 
 /// Our setups' folder in the player's folder: `setups/<car>/<surface>_<name>.lsp` for every car, named as RSF names
-/// them (so a file copies into the install's `SavedGames/<pack>/` as it is).
+/// them (so a file copies into the install's `SavedGames/<pack>/` as it is); Physical's are `.json`.
 const SETUPS: &str = "setups";
 
 /// A folder of setup files, and whether their names start with the surface (`<surface>_<name>.lsp`, RSF's and ours;
@@ -181,17 +165,18 @@ struct Dir {
 /// `SavedGames/<pack>/` and `rsfdata/setups/<pack>/`. Then ours of earlier versions, named as the player typed: a
 /// archive car's `Physics/<car>/Setups/`, a pack car's
 /// `SavedGames/<pack>/` and `Physics/<key>/Setups/` under its setup keys (`Car::setup_keys`: its own, then slot 5's),
-/// and last the game's save slots of the keys in our `SavedGames/` (`<key>slot<n>_<name>.lsp`).
+/// and last the game's save slots of the keys in our `SavedGames/` (`<key>slot<n>_<name>.lsp`). Physical's are in ours
+/// alone.
 #[derive(Debug, Default)]
 struct Folders {
     dirs: Vec<Dir>,
     keys: Vec<String>,
-    /// Whether the car spec's own setups (`<surface>_<name>.json`) are listed beside the NGP files (the Physical page).
-    json: bool,
+    /// The physics' setup files: `.lsp` for NGP, `.json` for Physical.
+    extension: &'static str,
 }
 
 impl Folders {
-    fn of(here: &Path, rsf: &Path, car: &Car) -> Folders {
+    fn of(here: &Path, rsf: &Path, car: &Car, physical: bool) -> Folders {
         let Some(folder) = car_folder(car) else {
             return Folders::default();
         };
@@ -206,6 +191,9 @@ impl Folders {
             Some(here.join(folder).join("Setups"))
         };
         let mut dirs = vec![dir(Source::Own, here.join(SETUPS).join(&folder), true)];
+        if physical {
+            return Folders { dirs, keys, extension: ".json" };
+        }
         if matches!(car.physics, catalog::Physics::Pack(_)) {
             dirs.push(dir(Source::Rsf, rsf.join(SAVES).join(&folder), true));
             dirs.push(dir(Source::RsfShipped, rsf.join("rsfdata/setups").join(&folder), true));
@@ -213,17 +201,12 @@ impl Folders {
         }
         dirs.extend(keys.iter().filter_map(physics).map(|p| dir(Source::Earlier, p, false)));
         dirs.push(dir(Source::Slot, here.join(SAVES), false));
-        Folders { dirs, keys, json: false }
+        Folders { dirs, keys, extension: ".lsp" }
     }
 
     /// Our file of setup `name` on `surface`.
     fn file(&self, surface: &str, name: &str) -> Option<PathBuf> {
-        Some(self.dirs.first()?.path.join(format!("{surface}_{name}.lsp")))
-    }
-
-    /// Our spec setup file of `name` on `surface`.
-    fn json_file(&self, surface: &str, name: &str) -> Option<PathBuf> {
-        Some(self.dirs.first()?.path.join(format!("{surface}_{name}.json")))
+        Some(self.dirs.first()?.path.join(format!("{surface}_{name}{}", self.extension)))
     }
 
     /// The surface (`None` when its name has none) and the name of the setup a file named `file` in `dir` is.
@@ -232,8 +215,7 @@ impl Folders {
             let (key, _, name) = setup_slots::parse_name(file)?;
             return self.keys.contains(&key).then_some((None, name));
         }
-        let stem = strip_suffix_ignore_case(file, ".lsp")
-            .or_else(|| strip_suffix_ignore_case(file, ".json").filter(|_| self.json && dir.source == Source::Own))?;
+        let stem = strip_suffix_ignore_case(file, self.extension)?;
         if !dir.by_surface {
             return Some((None, stem.to_owned()));
         }
@@ -259,16 +241,12 @@ impl Folders {
                     let (on, name) = self.name_of(dir, path.file_name()?.to_str()?)?;
                     let away = on.filter(|s| *s != surface);
                     let id = away.map_or_else(|| name.clone(), |s| format!("{s}/{name}"));
-                    let mut profile = Profile { name, away, id, source: dir.source, path };
-                    if self.json && !profile.is_json() {
-                        profile.id = format!("ngp/{}", profile.id);
-                    }
+                    let profile = Profile { name, away, id, source: dir.source, path };
                     (!profile.name.is_empty() && profile.path.is_file()).then_some((group(on), profile))
                 })
                 .filter(|(_, p)| !found.iter().any(|(_, q)| q.id.eq_ignore_ascii_case(&p.id)))
                 .collect();
-            // Group the native files before the imports, then by name within each surface.
-            here.sort_by_key(|(group, p)| (*group, p.imported(), p.name.to_lowercase()));
+            here.sort_by_key(|(group, p)| (*group, p.name.to_lowercase()));
             here.dedup_by(|b, a| a.1.id.eq_ignore_ascii_case(&b.1.id));
             found.extend(here);
         }
@@ -434,8 +412,7 @@ impl SetupPage {
             catalog::Physics::Archive => CarSetup::load_in(archive, car.slot as usize, surface),
         };
         self.fields = values::fields(self.car.as_ref().map_or(&[][..], |c| &c.ranges));
-        self.folders = Folders::of(here, rsf, car);
-        self.folders.json = physical;
+        self.folders = Folders::of(here, rsf, car, physical);
         self.phys = physical.then(|| physical::Page::new(car, archive, surface));
         if matches!(self.compare, Compare::Saved(_)) {
             self.compare = Compare::Default;
@@ -545,18 +522,6 @@ impl SetupPage {
     pub fn drive_chosen(&mut self) {
         self.season = false;
         self.load_error = None;
-        // A pre-split choice used the JSON if present, otherwise the LSP. Once resolved,
-        // never silently switch file formats if the player adds or removes a namesake.
-        if self.phys.is_some() {
-            if let Some(old) = self.remembered().and_then(|id| id.strip_prefix("legacy/")) {
-                let import = format!("ngp/{old}");
-                let native = self.profiles.iter().find(|p| p.id == old);
-                let profile = native.or_else(|| self.profiles.iter().find(|p| p.id == import));
-                if let Some(id) = profile.map(|p| p.id.clone()) {
-                    self.remember(Some(&id));
-                }
-            }
-        }
         let Some(name) = self.remembered() else {
             self.use_default();
             return;
@@ -727,10 +692,8 @@ impl SetupPage {
             self.status = format!("{name} is already a setup of yours: pick it and Save to replace it");
             return;
         }
-        let (file, text) = match &self.phys {
-            Some(page) => (self.folders.json_file(self.surface(), name), page.draft.to_json()),
-            None => (self.folders.file(self.surface(), name), self.draft.to_text()),
-        };
+        let file = self.folders.file(self.surface(), name);
+        let text = self.phys.as_ref().map_or_else(|| self.draft.to_text(), |page| page.draft.to_json());
         let Some(path) = self.open_profile().filter(|_| overwrite).map(|p| p.path.clone()).or(file) else {
             self.status = "No setup folder for this car".into();
             return;
@@ -1022,7 +985,7 @@ mod tests {
             key: "rsf-37".into(),
             ..Car::default()
         };
-        let folders = Folders::of(&here, &rsf, &car);
+        let folders = Folders::of(&here, &rsf, &car, false);
         assert_eq!(
             names(&folders.scan("gravel")),
             [
@@ -1070,7 +1033,7 @@ mod tests {
         write(here.join("SavedGames/3slot0_lancer.lsp"));
         write(here.join("SavedGames/pfplayer.rbr"));
         let car = Car { slot: 0, name: "XSARA".into(), key: "XSARA".into(), ..Car::default() };
-        let folders = Folders::of(&here, &root.join("rsf"), &car);
+        let folders = Folders::of(&here, &root.join("rsf"), &car, false);
         assert_eq!(
             names(&folders.scan("tarmac")),
             [
@@ -1239,20 +1202,15 @@ mod tests {
         let original = std::fs::read(&lsp).unwrap();
         page.draft.rear_brake_pressure -= 50_000.0;
         let ngp_draft = page.draft;
-        // A pre-split choice resolves to the LSP when it is the only file.
-        page.choices.physical.set("Fiesta", "gravel", Some("legacy/Stage"));
+        // Physical lists its own setups only.
         select(&mut page, "gravel", true);
-        assert_eq!(page.chosen(), Some("ngp/Stage"), "{:?}", page.load_error);
-        assert_eq!(page.open_profile().unwrap().label(), "Stage (NGP)");
-        page.delete();
-        page.save("Stage", true);
-        assert_eq!(std::fs::read(&lsp).unwrap(), original);
+        assert_eq!(page.chosen(), None);
+        assert!(page.profiles.is_empty(), "{:?}", page.profiles);
         let json = folder.join("gravel_Stage.json");
-        assert!(!json.exists());
         page.physical_step("corners.LF.spring_rate", 1).unwrap();
         page.save("Stage", false);
         assert_eq!(page.chosen(), Some("Stage"));
-        assert_eq!(page.profiles.iter().filter(|p| p.name == "Stage").count(), 2);
+        assert_eq!(names(&page.profiles), [("Stage".to_owned(), Source::Own)]);
         let copy = std::fs::read(&json).unwrap();
         page.physical_step("corners.RF.spring_rate", 1).unwrap();
         let physical_draft = page.phys.as_ref().unwrap().draft.clone();
