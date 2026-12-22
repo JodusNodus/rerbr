@@ -1153,3 +1153,19 @@ Flat pads, 720 Hz, 80 km/h steering ramp, catalogue tyres unless stated; local d
 - Trail replay unchanged (GC8 centre 7.98° against 7.99°). Open: the heat split between rubber and gravel has no
   direct measurement, the rubber share follows the surface class and not the layer's depth, and the paper's
   control scales stay unknown.
+
+## Wheel pose per surface (0.1.23)
+
+- Before, an imported pack had tarmac's rest pose on every surface, with the gravel strut lengths. Against the pose of
+  the surface's own files the front camber at rest was off by more than 0.05° on 88 of 102 packs on gravel, the front
+  toe on 92, the CG by more than 1 mm on 89 (C3, i20 and Yaris WRC about 4° and 100 mm). Now 0 on all, gravel and snow.
+- At rest, ours against the NGP port on the pads, gravel front / rear. C3 WRC 2017 camber -0.23/-0.45 against
+  -0.61/-0.80, Fiesta Rally2 -0.14/-0.77 against -0.82/-1.24, GR Yaris Rally2 -0.15/-0.42 against -0.68/-0.93; toe
+  within 0.06° on the three (the Yaris front had the wrong sign). Ours stands 16-19 mm higher on gravel, 8 mm on tarmac:
+  NGP's strut carries the wheel's weight too, ours the body's alone. That height is the camber left.
+- Gravel ramp at 720 Hz (`--ct-tests circle`), all 102 packs, before / after / NGP. Median peak g of the 48 full 4WD
+  0.927 / 0.915 / 0.900, its median gap to NGP 2.5% / 1.2%; FWD 0.885 / 0.879 / 0.866. Largest change of a car 0.030 g.
+  Spins of 102: 54 / 52 / 26. Gone on the i20 N Rally2, Fabia RS Rally2 and Fiesta Rally3, new on the Fiesta S2000
+  (sideslip 52° before).
+- The power locks of 0.1.19 keep their result, but both Audi quattros spin again before and after this change: 0.1.19's
+  tests do not hold for them since the later tyre changes. Open.

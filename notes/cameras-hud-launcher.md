@@ -510,7 +510,7 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   the limiter per gear, km/h. Above them the wheels as they stand at rest (`charts::stance`: camber to the road from
   behind, drawn 4x, toe from above, 20x, the default outlined), and caster, kingpin angle, trail and the bump and droop
   travel left as rows (`Figures::wheels`). The camber and toe rows hold at the linkage's reference pose, so the car at
-  rest differs (Golf, front -1.0 set: -1.72 at rest, 19 mm into the travel). They are `rerbr_car_physics::figures::of_spec` of the spec with the edited setup laid over it
+  rest differs (Golf on tarmac, front -1.75 set: -2.54 at rest, 21 mm into the travel). They are `rerbr_car_physics::figures::of_spec` of the spec with the edited setup laid over it
   (`with_spec_setup`), built as the drive builds it (catalogue tyres by `catalogue::sized`, shared with `rbr-standalone`'s
   `catalogue_tyres`, the surface's default tyre kind, the realistic engine), on a thread, only when the edited setup
   changes (the newest after the one running); a failure shows "No figures: <reason>", a panic is caught. A compute takes
