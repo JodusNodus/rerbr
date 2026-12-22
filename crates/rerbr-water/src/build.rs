@@ -155,12 +155,22 @@ const WET_COLLECT: f32 = 0.7;
 const WET_NOISE: f32 = 1.0;
 const WET_FILM: f32 = 0.2e-3;
 const WET_HALO: f32 = 1.2;
-/// Damp: the family's damp level times `DAMP_BASE` plus `DAMP_COLLECT` of the rain gathered plus `DAMP_NOISE` of the
-/// patches (dry where it falls to 0: exposed crests and crowns, a drying patch), drier in tarmac's driven tracks and
-/// wetter along the low edges.
-const DAMP_BASE: f32 = 0.4;
+/// Damp: the family's damp level times `DAMP_BASE` plus `DAMP_COLLECT` of the rain gathered plus `DAMP_SHELTER` of the
+/// trees' shelter plus `DAMP_NOISE` of the patches (dry where it falls to 0: exposed crests and crowns, a drying
+/// patch), drier in tarmac's driven tracks and wetter along the low edges.
+const DAMP_BASE: f32 = 0.0;
 const DAMP_COLLECT: f32 = 1.1;
+const DAMP_SHELTER: f32 = 1.6;
 const DAMP_NOISE: f32 = 2.4;
+/// The trees' shelter over the road (ours): each tree of the stage's collision meshes (`Tree_Large`, `_Medium`,
+/// `_Small`) hides up to `CROWN_COVER` of the sky and the sun from a point, falling off as a Gaussian of the distance
+/// to its trunk over `CROWN_REACH` m (by its kind, times its placement's scale; a crown's width and the shadow its
+/// height casts), counted to twice that (at most `SHELTER_GRID` m) and from trees no more than `CROWN_BELOW` m below
+/// the road. A road through a forest takes about 0.6, an open one none: in the shade it stays damp after the rain.
+const CROWN_REACH: [f32; 3] = [10.0, 7.0, 5.0];
+const CROWN_COVER: f32 = 0.25;
+const CROWN_BELOW: f32 = 6.0;
+const SHELTER_GRID: f32 = 16.0;
 /// Damp: puddles lose this depth and keep this share of the rest, kept from this depth, m.
 const DAMP_POND_LOSS: f32 = 0.004;
 const DAMP_POND_SHARE: f32 = 0.6;
@@ -187,10 +197,32 @@ pub fn driveline(trk: &TrkFile) -> Vec<[f32; 3]> {
     records.map_or(Vec::new(), |r| r.iter().map(|r| [r.vectors[0].x, r.vectors[0].y, r.vectors[0].z]).collect())
 }
 
+/// The stage's trees (`.trk` kind `0x16` meshes of a `Tree_` material, their placements): each trunk's place, physics
+/// frame, and its shelter's reach, m ([`CROWN_REACH`]).
+fn trees(trk: &TrkFile) -> Vec<([f32; 3], f32)> {
+    let mut trees = Vec::new();
+    for chunk in &trk.chunks {
+        let ChunkPayload::CollisionMeshes(data) = &chunk.payload else { continue };
+        for mesh in &data.meshes {
+            let kind = ["Tree_Large", "Tree_Medium", "Tree_Small"]
+                .iter()
+                .position(|&k| material(u32::from(mesh.unknown_byte)).name == k);
+            let Some(kind) = kind else { continue };
+            for o in &mesh.objects {
+                let scale = o.extent.x.max(o.extent.y).clamp(0.5, 2.0);
+                trees.push(([o.position.x, o.position.y, o.position.z], CROWN_REACH[kind] * scale));
+            }
+        }
+    }
+    trees
+}
+
 /// The map of the stage with collision mesh `col` and surfaces `mat` (the entry `setting`'s wear and wetness select)
-/// under `setting`, within [`CORRIDOR`] of its `driveline` ([`driveline`]; all of the road without one). A stage whose
-/// `.mat` has no such entry, or no road, or more than [`MOST_CELLS`] of it, gives an empty map.
-pub fn build(col: &ColFile, mat: &MatFile, driveline: &[[f32; 3]], setting: Setting) -> Field {
+/// under `setting`, within [`CORRIDOR`] of the drive line of its `trk` ([`driveline`]; all of the road without one),
+/// its trees' shelter from `trk`'s trees. A stage whose `.mat` has no such entry, or no road, or more than
+/// [`MOST_CELLS`] of it, gives an empty map.
+pub fn build(col: &ColFile, mat: &MatFile, trk: Option<&TrkFile>, setting: Setting) -> Field {
+    let line = trk.map_or(Vec::new(), driveline);
     let wetness = match setting.level {
         Level::Damp => "damp",
         Level::Wet => "wet",
@@ -201,7 +233,7 @@ pub fn build(col: &ColFile, mat: &MatFile, driveline: &[[f32; 3]], setting: Sett
         Wear::Worn => "worn",
     };
     let runs = mat::select(&mat.entries, wear, wetness).map_or(&[][..], |i| &mat.entries[i].runs[..]);
-    let raster = Raster::of(col, runs, &Corridor::of(driveline));
+    let raster = Raster::of(col, runs, &Corridor::of(&line));
     if raster.origins.len() * TILE_CELLS > MOST_CELLS {
         return Field::new(setting, Vec::new());
     }
@@ -209,7 +241,8 @@ pub fn build(col: &ColFile, mat: &MatFile, driveline: &[[f32; 3]], setting: Sett
     let seed = raster.origins.iter().fold(0x5741_5445, |h, &[x, y]| hash(h, x as u32, y as u32));
     let noise = Noise { seed };
     let road = Road::of(&raster, noise, setting.wear);
-    let water = Water::of(&road, setting, noise);
+    let shelter = shelter(&road, &trk.map_or(Vec::new(), trees));
+    let water = Water::of(&road, setting, noise, &shelter);
     Field::new(setting, raster.tiles(&road, &water))
 }
 
@@ -592,7 +625,7 @@ struct Water {
 }
 
 impl Water {
-    fn of(road: &Road, setting: Setting, noise: Noise) -> Water {
+    fn of(road: &Road, setting: Setting, noise: Noise, shelter: &[f32]) -> Water {
         let surface: Vec<f32> = road.height.iter().zip(&road.relief).map(|(h, d)| h - d).collect();
         let flood = Flood::of(road, &surface, noise);
         let pond: Vec<f32> = (0..road.len())
@@ -652,7 +685,9 @@ impl Water {
                     .map(|r| {
                         let [x, y] = road.at[r];
                         let patches = noise.fbm(x, y, &PATCH_SCALES, &PATCH_WEIGHTS, SALT_DAMP);
-                        let n = (DAMP_BASE + DAMP_COLLECT * collect[r] + DAMP_NOISE * patches).max(0.0);
+                        let n =
+                            DAMP_BASE + DAMP_COLLECT * collect[r] + DAMP_SHELTER * shelter[r] + DAMP_NOISE * patches;
+                        let n = n.max(0.0);
                         let tracks = if road.kind[r] == Kind::Hard { 1.0 - 0.35 * road.track[r] } else { 1.0 };
                         let edges = 1.0 + 0.6 * (1.0 - smoothstep(0.0, 0.8, road.edge[r]));
                         (road.damp[r] * n * tracks * edges).max(1.0 - near_water[r] / DAMP_HALO).clamp(0.0, 1.0)
@@ -668,6 +703,34 @@ impl Water {
             }
         }
     }
+}
+
+/// How much of the sky the trees hide over each road cell, 0 to 1 ([`CROWN_COVER`]).
+fn shelter(road: &Road, trees: &[([f32; 3], f32)]) -> Vec<f32> {
+    let square = |x: f32, y: f32| [(x / SHELTER_GRID).floor() as i32, (y / SHELTER_GRID).floor() as i32];
+    let mut grid: HashMap<[i32; 2], Vec<u32>, BuildHasherDefault<TileHasher>> = HashMap::default();
+    for (i, (at, _)) in trees.iter().enumerate() {
+        grid.entry(square(at[0], at[1])).or_default().push(i as u32);
+    }
+    (0..road.len())
+        .map(|r| {
+            let ([x, y], z) = (road.at[r], road.height[r]);
+            let [sx, sy] = square(x, y);
+            let mut open = 1.0;
+            for gy in sy - 1..=sy + 1 {
+                for gx in sx - 1..=sx + 1 {
+                    for &i in grid.get(&[gx, gy]).map_or(&[][..], Vec::as_slice) {
+                        let (at, reach) = trees[i as usize];
+                        let d2 = (at[0] - x).powi(2) + (at[1] - y).powi(2);
+                        if at[2] > z - CROWN_BELOW && d2 < (2.0 * reach).min(SHELTER_GRID).powi(2) {
+                            open *= 1.0 - CROWN_COVER * (-d2 / (reach * reach)).exp();
+                        }
+                    }
+                }
+            }
+            1.0 - open
+        })
+        .collect()
 }
 
 /// How much of the routed rain passes each cell ([`COLLECT`]), smoothed twice so the flow's streaks read as ground.
@@ -1003,6 +1066,21 @@ mod tests {
         // A short crowned path drains within the texture: no film above it.
         assert_eq!(gallaway(0.0007, 3.0, 6.0, 0.025), 0.0);
         assert_eq!(gallaway(0.0007, 50.0, 0.0, 0.01), 0.0);
+    }
+
+    #[test]
+    fn trees_shelter_the_road_beside_them_and_not_beyond_nor_from_far_below() {
+        let r = raster(400, 24, |_, _| 0.0);
+        let road = Road::of(&r, Noise { seed: 1 }, Wear::Normal);
+        // Large trees every 5 m, 6 m off the road's side, along its first 40 m; one far below its 80th m.
+        let mut trees: Vec<_> = (0..9).map(|i| ([i as f32 * 5.0, -6.0, 0.0], CROWN_REACH[0])).collect();
+        trees.push(([80.0, -6.0, -20.0], CROWN_REACH[0]));
+        let s = shelter(&road, &trees);
+        let at = |cx: i64, cy: i64| s[road.id[r.find(cx, cy).unwrap()] as usize];
+        assert!(at(80, 0) > 0.4, "{}", at(80, 0));
+        assert!(at(80, 0) > at(80, 23), "nearer the trees more");
+        assert_eq!(at(240, 0), 0.0, "none 20 m past the last");
+        assert_eq!(at(320, 0), 0.0, "none from a tree far below");
     }
 
     #[test]

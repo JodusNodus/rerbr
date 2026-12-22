@@ -27,7 +27,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let setting = Setting::of_mat_words(wear, wetness).ok_or("dry or unknown words: no map")?;
     let start = Instant::now();
     let line = std::fs::read(col_path.with_extension("trk")).ok().and_then(|b| rbr_formats::trk::parse(&b).ok());
-    let field = rerbr_water::build(&col, &mat, &line.as_ref().map(rerbr_water::driveline).unwrap_or_default(), setting);
+    let field = rerbr_water::build(&col, &mat, line.as_ref(), setting);
     let took = start.elapsed();
 
     let cells: Vec<Cell> = field.tiles().iter().flat_map(|t| t.cells.iter().copied()).collect();

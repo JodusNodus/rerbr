@@ -1165,7 +1165,7 @@ fn build_with(data: &Data, stage_name: &str, app_state: u32, race: &Race, with_c
     })
 }
 
-/// The stage's water map in `setting` from its `.col` and `.mat`, along the drive line of `track`
+/// The stage's water map in `setting` from its `.col` and `.mat`, along the drive line of `track`, under its trees
 /// (`rerbr_water::build`).
 fn water_map(
     stage_name: &str,
@@ -1178,7 +1178,7 @@ fn water_map(
     let started = std::time::Instant::now();
     let col = col::parse(col).map_err(|e| format!("{stage_name}.col: {e:?}"))?;
     let mat = mat::parse(mat).map_err(|e| format!("{stage_name}.mat: {e:?}"))?;
-    let field = rerbr_water::build(&col, &mat, &rerbr_water::driveline(track), setting);
+    let field = rerbr_water::build(&col, &mat, Some(track), setting);
     eprintln!(
         "water map: {stage_name} {:?} {:?}, {} tiles in {:.2?}",
         setting.level,

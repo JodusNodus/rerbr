@@ -8,7 +8,7 @@ yet. NGP's own physics (the default profile, the gate) never reads it.
 
 ## The map
 
-- Built from the stage's `.col` triangles and the weather's `.mat` entry alone (`rerbr_water::build`), deterministic: the
+- Built from the stage's `.col` triangles, the weather's `.mat` entry and its `.trk` (drive line, trees) alone (`rerbr_water::build`), deterministic: the
   physics process and the viewer each build it and get the same cells. Seeded by where the road's tiles lie, not by
   the stage's number (a BTB stage's number is its sky's map), so a stage keeps its puddles from run to run.
 - Cells of 0.25 m in 64 x 64 tiles over the physics frame's ground plane (x, y; z up), only where a road lies (the
@@ -26,13 +26,14 @@ yet. NGP's own physics (the default profile, the gate) never reads it.
 
   | Stage | Damp: dry / damp / wetter / saturated | Wet: damp / wet / saturated | Puddles damp, wet (one per m of road) | Standing wet |
   | --- | --- | --- | --- | --- |
-  | 41_M tarmac | 10 / 74 / 15 / 1 % | 13 / 62 / 25 % | 42, 23 | 1.1 % |
-  | 42_M tarmac (well drained) | 16 / 75 / 9 / 0 % | 25 / 66 / 9 % | 121, 68 | 0.4 % |
-  | 417_M tarmac | 6 / 72 / 22 / 1 % | 8 / 53 / 40 % | 65, 37 | 0.8 % |
-  | 21_O gravel | 6 / 44 / 41 / 8 % | 16 / 75 / 9 % | 3, 3 | 11 % |
+  | 41_M tarmac | 12 / 70 / 18 / 1 % | 13 / 62 / 25 % | 42, 23 | 1.1 % |
+  | 42_M tarmac (well drained) | 10 / 66 / 23 / 1 % | 25 / 66 / 9 % | 121, 68 | 0.4 % |
+  | 417_M tarmac (no trees in its collision) | 15 / 74 / 10 / 0 % | 8 / 53 / 40 % | 65, 37 | 0.8 % |
+  | 21_O gravel | 7 / 40 / 44 / 8 % | 16 / 75 / 9 % | 3, 3 | 11 % |
 
-  Wetness bands: dry under 0.05, damp to 0.5, wet to 0.95. Gravel 607_O wet 4.8 % (one puddle per 5 m), 54_O
-  16 % (its built-in dip holds a 30 cm pond); new wear about half the standing water, worn about 1.3 times.
+  Wetness bands: dry under 0.05, damp to 0.5, wet to 0.95. Gravel 607_O wet 4.8 % (one puddle per 5 m; its ruts,
+  relief over 15 mm, hold water over 1 mm in 21 %), 54_O 16 % (its built-in dip holds a 30 cm pond); new wear about
+  half the standing water, worn about 1.3 times. Damp by the trees: 61_M (open) 19 % dry, 607_O 9 %.
 
 Build (per cell, in order):
 
@@ -61,9 +62,13 @@ Build (per cell, in order):
    or the crown, which take their own rain alone, 1 in a sag, along the low edge, in a rut) and patches of noise at
    15, 5 and 1.5 m. Wet: 0.3 (damp, draining as it rains) to 1 by 0.2 + 0.7 of the gathering + the patches; saturated
    wherever water stands over the texture (to 0.2 mm) and within 1.2 m of a puddle. Damp: the family's damp level
-   (0.25) times 0.4 + 1.1 of the gathering + 2.4 of the patches, dry where that falls to 0 (exposed crests and crowns,
-   drying patches), drier in tarmac's driven tracks, wetter along the low edges, soaked within 1.5 m of a puddle;
-   puddles only in the deepest hollows, shallower.
+   (0.25) times 1.1 of the gathering + 1.6 of the trees' shelter + 2.4 of the patches, dry where that falls to 0
+   (exposed crests and crowns, open stretches, drying patches), drier in tarmac's driven tracks, wetter along the low
+   edges, soaked within 1.5 m of a puddle; puddles only in the deepest hollows, shallower. Shelter: each tree of the
+   `.trk`'s collision meshes (`Tree_Large`/`_Medium`/`_Small`, reach 10/7/5 m times its scale) hides up to 0.25 of
+   the sky, a Gaussian of the distance to its trunk, from no more than 6 m below the road: a forest road about 0.6,
+   an open one 0 (607_O p25/p50/p90 0.12/0.37/0.70, 54_O's 0.01/0.07/0.23). Stages whose trees are not in the
+   collision (417_M) take none; banks and rock cuttings are not counted.
 
 ## The physics
 
@@ -104,10 +109,15 @@ Build (per cell, in order):
   ragged (the physics reads the point itself).
 - Wetness, damp and wet alike on the map: no film nor soak where it is dry (under 0.02 to 0.1), the damp film to 0.45,
   soaked to the wet road's film from 0.5 to 0.9; a loose road's film darkens it damp too (`FILM_DARK`, before only
-  wet), so its damp patches stand out from the dry.
-- Puddles: the depth from 1.0 to 2.5 mm, frayed by ±0.8 mm of the rim's noise, damp and wet alike; a loose road's
-  darker margin from 0.25 mm, over its saturated ground (wetness 0.88 to 1: the soaked mud about a puddle, where the
-  rain gathers) and its low ground (relief 5 to 14 mm: the ruts' compacted fines and the lower patches hold the
+  wet), and its ground soaks by the wetness from 0.02 to all of it at 0.4 (`LOOSE_SOAK`: soil darkens most over its
+  first moisture, Lobell and Asner 2002), so its damp patches read dark beside the dry (before, a damp gravel road
+  on the map looked dry).
+- Puddles: the depth from 1.0 to 2.5 mm, frayed by ±0.8 mm of the rim's noise, damp and wet alike; in a loose road's
+  ruts from 0.3 to 1 mm (±0.35), so the water running in them shows as broken strings along the tracks. They reflect
+  by water's Fresnel (F0 0.02 to 0.9 grazing; was 0.55 head on, near white from above); a loose road's is turbid,
+  the road's hue at albedo 0.04, 0.3 grey, over its dark bed from 2.5 to 12 mm (a shallow rim shows the bed). A loose
+  road's darker margin from 0.25 mm, damp too, over its saturated ground (wetness 0.8 to 1: the soaked mud about a
+  puddle, where the rain gathers) and its low ground (relief 5 to 14 mm: the ruts' compacted fines and the lower patches hold the
   water; 0.8 of the margin wet, 0.5 damp). Wet tarmac's film thickness by the depth (0 to
   0.45 mm), ±0.05 by the film's patches. Damp: the film, the tarmac's sheen and its extra darkness by the map's wetness
   (drying 0.18 to damp 0.45, soaked toward the puddles 0.5-0.9). Off the map the film keeps its noise and no water
@@ -118,8 +128,9 @@ Build (per cell, in order):
   puddle in its soaked mud, in place of the noise's long rut sheets (main's look; the map runs water down a rut only
   where a grade gathers it); wet tarmac (417_M's bends) glossy sheets where the water gathers and duller drained
   stretches, where main had noise patches; damp Luceram's film patchy by the map. From above a puddle is near white
-  under an overcast sky (`PUDDLE_REFLECT` 0.55, tuned for the chase's grazing view; unchanged). 417_M's gravel spill
-  decals stay dry, as on main. Same-binary shots are pixel-identical.
+  under an overcast sky (`PUDDLE_REFLECT` 0.55; Fresnel's since 2026-12-22: grey-brown from above, the sky toward the
+  distance). 417_M's gravel spill decals stay dry, as on main. 2026-12-22, 607_O: damp patches dark beside dry
+  stretches, puddles in their soaked ring, wet ruts' water in strings. Same-binary shots are pixel-identical.
 - Spray and sound: the wheel's standing water is the map's depth at the patch (1 to 8 mm to a full splash, any road,
   damp too); wet tarmac's film splash by the film's depth (0.6 to 1 of it). Replaced: the CPU copy of the noise
   puddles.
