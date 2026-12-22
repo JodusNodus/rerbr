@@ -2610,6 +2610,7 @@ dependencies = [
  "rbr-gameplay",
  "rbr-math",
  "rbr-recording",
+ "rbr-world",
  "rerbr-car-contract",
  "windows-sys 0.61.2",
 ]
@@ -2731,6 +2732,18 @@ dependencies = [
  "rerbr-contacts",
  "rerbr-tyre-model",
  "serde_json",
+]
+
+[[package]]
+name = "rbr-world"
+version = "0.1.0"
+dependencies = [
+ "memmap2",
+ "rbr-formats",
+ "rbr-math",
+ "rbr-recording",
+ "rerbr-car-contract",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

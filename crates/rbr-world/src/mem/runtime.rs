@@ -19,7 +19,7 @@ impl Runtime {
     }
 
     /// Set at the original's per-car initialization point, after the setup has been applied.
-    pub(super) fn init_damage_gate(&self, factor: f32) {
+    pub fn init_damage_gate(&self, factor: f32) {
         self.damage_gate_limit.set(factor * 11000.0).expect("NGP car initialized once per boot");
     }
 

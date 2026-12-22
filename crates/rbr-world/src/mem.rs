@@ -16,6 +16,7 @@ use std::sync::Arc;
 
 pub mod exe_reads;
 mod pages;
+pub mod runtime;
 pub use pages::{Pages, Snapshot as PagesSnapshot};
 
 /// Storage for a [`Mem`] outside the byte map.
@@ -40,7 +41,7 @@ pub trait Backend: Send + Sync + UnwindSafe + RefUnwindSafe {
 #[derive(Clone, Default)]
 pub struct Mem {
     storage: Storage,
-    ngp_runtime: Option<Arc<crate::ngp::layout::runtime::Runtime>>,
+    ngp_runtime: Option<Arc<crate::mem::runtime::Runtime>>,
 }
 
 /// A clone of a byte map is a copy; a clone of a backend shares its memory.
@@ -89,12 +90,12 @@ impl Mem {
     }
 
     /// Attach a standalone boot's typed NGP settings. Later clones share the same settings.
-    pub fn set_ngp_runtime(&mut self, runtime: impl Into<Arc<crate::ngp::layout::runtime::Runtime>>) {
+    pub fn set_ngp_runtime(&mut self, runtime: impl Into<Arc<crate::mem::runtime::Runtime>>) {
         self.ngp_runtime = Some(runtime.into());
     }
 
     /// Standalone settings, absent on captured memory used by the validation adapters.
-    pub fn ngp_runtime(&self) -> Option<&Arc<crate::ngp::layout::runtime::Runtime>> {
+    pub fn ngp_runtime(&self) -> Option<&Arc<crate::mem::runtime::Runtime>> {
         self.ngp_runtime.as_ref()
     }
 

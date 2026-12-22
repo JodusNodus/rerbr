@@ -1,0 +1,13 @@
+//! The world of Richard Burns Rally: the stage, its entities and collision, the drive line, and the
+//! foundation (memory, storage, the exe view) the physics ports share. Split out of `rbr-physics`
+//! (`notes/physics.md` "Crates and dependency rules"): `rbr-physics` is NGP's frozen car port and
+//! depends on this crate; the physical car (`rbr-standalone`'s `physics/physical`) depends on this
+//! crate and not on `rbr-physics`.
+
+pub use rbr_math::fpu;
+
+pub mod drive_line;
+pub mod line_search;
+pub mod math;
+pub mod mem;
+pub mod store;

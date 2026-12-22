@@ -59,14 +59,14 @@ pub fn start() {
 
 /// The word holding `at` is read (the pages', and the boot store's `.rdata` and blocks').
 #[inline(always)]
-pub(crate) fn read(_at: u32) {
+pub fn read(_at: u32) {
     #[cfg(feature = "exe-reads")]
     on::read(_at);
 }
 
 /// The word holding `at` is written (the pages', and the boot store's blocks').
 #[inline(always)]
-pub(crate) fn write(_at: u32) {
+pub fn write(_at: u32) {
     #[cfg(feature = "exe-reads")]
     on::write(_at);
 }
