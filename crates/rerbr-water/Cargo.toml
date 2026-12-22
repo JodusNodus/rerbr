@@ -1,0 +1,12 @@
+[package]
+name = "rerbr-water"
+version = "0.1.0"
+edition = "2021"
+description = "Water on the stage's roads (ours): where it stands and how wet each spot is, from the stage's collision mesh and the weather; pure"
+license = "GPL-3.0-or-later"
+
+[dependencies]
+rbr-formats = { path = "../rbr-formats" }
+
+[dev-dependencies]
+png = "0.18"

@@ -27,6 +27,7 @@ impl WorldQuery for FlatPlane {
             surface_blend: 0.0,
             wetness: 0.0,
             soil_depth: 0.0,
+            water_depth: None,
         })
     }
 

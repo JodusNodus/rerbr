@@ -2797,6 +2797,7 @@ dependencies = [
  "rbr-math",
  "rbr-recording",
  "rerbr-car-contract",
+ "rerbr-water",
  "windows-sys 0.61.2",
 ]
 
@@ -2840,6 +2841,7 @@ dependencies = [
  "rbr-recording",
  "rbr-school",
  "rbr-sound",
+ "rerbr-water",
  "sha2",
  "texpresso",
  "wayland-client",
@@ -2916,6 +2918,7 @@ dependencies = [
  "rerbr-car-tests",
  "rerbr-contacts",
  "rerbr-tyre-model",
+ "rerbr-water",
  "serde_json",
 ]
 
@@ -3057,6 +3060,14 @@ dependencies = [
  "libm",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "rerbr-water"
+version = "0.1.0"
+dependencies = [
+ "png",
+ "rbr-formats",
 ]
 
 [[package]]

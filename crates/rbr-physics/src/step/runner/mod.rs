@@ -132,6 +132,9 @@ pub struct Runner {
     ground_bounds: RefCell<Option<Arc<crate::collision::mesh::TreeBounds>>>,
     /// Whether the held state changed since it was last lowered (a step or a run between steps on it).
     stale: Cell<bool>,
+    /// The stage's water map (`rerbr_water`, `notes/water.md`): the stage world's queries (the physical car) take
+    /// their surface's wetness and the standing water from it. NGP's car never reads it.
+    water: RefCell<Option<Arc<rerbr_water::Field>>>,
 }
 
 impl Runner {
@@ -177,6 +180,7 @@ impl Runner {
             world: None,
             ground_bounds: RefCell::default(),
             stale: Cell::new(false),
+            water: RefCell::new(None),
         }
     }
 
@@ -425,6 +429,16 @@ impl Runner {
     }
 
     /// Holds `world` for the queries, in place of a typed state: the stage of a boot without a car.
+    /// The stage's water map from now on (`None`: none). A restart keeps it.
+    pub fn set_water(&self, field: Option<Arc<rerbr_water::Field>>) {
+        self.water.replace(field);
+    }
+
+    /// The stage's water map.
+    pub fn water(&self) -> Option<Arc<rerbr_water::Field>> {
+        self.water.borrow().clone()
+    }
+
     pub fn set_world(&mut self, world: World) {
         self.world = Some(world);
     }

@@ -49,6 +49,7 @@ mod sun_mask;
 mod textures;
 mod uniforms;
 mod views;
+mod water_map;
 
 pub use cloud_volume::survey::CloudSurvey;
 #[cfg(test)]
