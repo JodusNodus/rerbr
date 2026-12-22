@@ -1,0 +1,324 @@
+{
+  "TelemetryBehaviour": {
+    "GameFamily": 1,
+    "DefaultMaxSpeed": 200.0,
+    "HasRumbleStripsContactSurface": false,
+    "AllowGimbleLockSanitizer": false
+  },
+  "TelemetryDefinition": {
+    "LayoutMajorVersion": 1,
+    "LayoutMinorVersion": 0,
+    "ProtocolVersion": 1,
+    "Fields": [
+      {
+        "FieldType": "EngineRpm",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "EngineMaxRpm",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "EngineShiftRpm",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "SpeedKmh",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "Gear",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "Throttle",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "Brake",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "Clutch",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "Handbrake",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "SteeringWheelAngleDegrees",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "TyreTemperatureFrontLeft",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "TyreTemperatureFrontRight",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "TyreTemperatureRearLeft",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "TyreTemperatureRearRight",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "EngineStarted",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "OilTemperature",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "WaterTemperature",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "LocalSurgeMs2",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "CurrentLapTime",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "TrackLength",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "TrackProgression",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "YawDegrees",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "PitchDegrees",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "RollDegrees",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "YawRateDegreesPerSecond",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "PitchRateDegreesPerSecond",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "RollRateDegreesPerSecond",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "LocalSwayMs2",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "LocalHeaveMs2",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "LocalVelocityForwardMps",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "LocalVelocityLateralMps",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "EnvironmentName",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "EngineIgnitionOn",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "SteeringInput",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "MaxGears",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "CarDamage1",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "CarDamage2",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "CarDamage3",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "CarDamage4",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "CarDamage5",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "DeltaToAllTimeBest",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "BrakeTemperatureFrontLeftDegreesC",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "BrakeTemperatureFrontRightDegreesC",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "BrakeTemperatureRearLeftDegreesC",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "BrakeTemperatureRearRightDegreesC",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "WheelSlipFrontLeft",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "WheelSlipFrontRight",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "WheelSlipRearLeft",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "WheelSlipRearRight",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "WiperLevel",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "HeadlightsActive",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "HighBeamActive",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "LowBeamActive",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "TyreWearFrontLeft",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "TyreWearFrontRight",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "TyreWearRearLeft",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "TyreWearRearRight",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "WheelLockFrontLeft",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "WheelLockFrontRight",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "WheelLockRearLeft",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "WheelLockRearRight",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "EnvironmentId",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "AllTimeBestLapTimeSeconds",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "Sector1Time",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "Sector2Time",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "OilPressure",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "EngineDamage",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "GearboxDamage",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "BatteryVoltage",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "TyrePressureFrontLeft",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "TyrePressureFrontRight",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "TyrePressureRearLeft",
+        "TypeName": "StandardField"
+      },
+      {
+        "FieldType": "TyrePressureRearRight",
+        "TypeName": "StandardField"
+      }
+    ]
+  },
+  "ManagerVersion": 3,
+  "GameSignature": 589409696,
+  "TelemetrySignature": 1691951889,
+  "Name": "ReRBR",
+  "UniqueId": "09b81c87-e0d5-48cb-99eb-0fe935513677",
+  "DefaultUDPPort": 6778,
+  "DetectionProcesses": [
+    {
+      "ProcessName": "rbr-standalone",
+      "FileChecks": []
+    }
+  ],
+  "SimStartCommand": null,
+  "SimStartArguments": null,
+  "UseExtractorProcess": false,
+  "ExtractorProcessCommand": null,
+  "IconPath": null
+}

@@ -100,7 +100,7 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
 | Original replays (`.rpl`), replay cameras and filters | out | - |
 | Ghost car (1.02; RSF ghosts not supported) | done | best-ghost store; original run: a ghost with a penalty |
 | NGP UDP telemetry (`--telemetry-udp`, [ngp.md](ngp.md#udp-telemetry)) | done | equal to NGP 7.5.779's own packets field by field on four RSF sessions, throttle, brake and steering among them (handbrake and clutch were 0 in every session); `totalSteps` one less; per frame after the step (NGP: per substep before it); no mph |
-| SimHub packet (`--simhub`, [cameras-hud-launcher.md](cameras-hud-launcher.md)) | open | sent for NGP's car and ours, equal to the HUD's records in the live tests; not tried in SimHub, its `.simdef` missing |
+| SimHub packet (`--simhub`, [cameras-hud-launcher.md](cameras-hud-launcher.md)) | open | sent for NGP's car and ours, equal to the HUD's records in the live tests; not tried in SimHub; its definition is not packaged or registered |
 
 ## Input
 

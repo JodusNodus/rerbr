@@ -12,7 +12,8 @@ use super::car_data::CarData;
 use super::telemetry::{to_world, Packet, Udp, G, RPM};
 
 pub const PACKET_BYTES: usize = 734;
-/// The definition's identity and schema.
+/// The definition's identity and schema (`data/simhub/ReRBR.simdef`): the CRC32 of its unique id, and SimHub's own sum
+/// over its fields, from the sender SimHub generated (SimHub works both out again when it loads the file).
 const GAME_SIGNATURE: u32 = 0x2321_ADA0;
 const TELEMETRY_SIGNATURE: u32 = 0x64D9_2311;
 const LAYOUT: [u16; 2] = [1, 0];
@@ -317,6 +318,39 @@ mod tests {
             assert_eq!(&b[71..73], text);
             assert_eq!(b[188 + 255], 0);
             assert!(std::str::from_utf8(&b[188..188 + 254]).is_ok());
+        }
+    }
+
+    /// SimHub reads the packet by the definition's fields, in their order.
+    #[test]
+    fn the_definition_we_ship_describes_the_packet() {
+        let text = include_str!("../../../../data/simhub/ReRBR.simdef");
+        let definition: serde_json::Value = serde_json::from_str(text).unwrap();
+        let telemetry = &definition["TelemetryDefinition"];
+        assert_eq!(definition["GameSignature"], GAME_SIGNATURE);
+        assert_eq!(definition["TelemetrySignature"], TELEMETRY_SIGNATURE);
+        assert_eq!([&telemetry["LayoutMajorVersion"], &telemetry["LayoutMinorVersion"]], [LAYOUT[0], LAYOUT[1]]);
+        let mut at = 55;
+        let mut offsets = std::collections::HashMap::new();
+        for field in telemetry["Fields"].as_array().unwrap() {
+            let name = field["FieldType"].as_str().unwrap();
+            offsets.insert(name, at);
+            at += match name {
+                "Gear" => 8,
+                "EnvironmentName" => 256,
+                "EnvironmentId" => 128,
+                "EngineStarted" | "EngineIgnitionOn" | "HeadlightsActive" | "HighBeamActive" | "LowBeamActive" => 1,
+                "WiperLevel" => 2,
+                "CurrentLapTime" | "TrackLength" | "DeltaToAllTimeBest" | "AllTimeBestLapTimeSeconds" => 8,
+                "Sector1Time" | "Sector2Time" => 8,
+                _ => 4,
+            };
+        }
+        assert_eq!(at, PACKET_BYTES);
+        // The offsets the packet's test reads.
+        let known = [("Gear", 71), ("CurrentLapTime", 128), ("YawRateDegreesPerSecond", 160), ("MaxGears", 449)];
+        for (name, at) in known.into_iter().chain([("WiperLevel", 513), ("Sector1Time", 686)]) {
+            assert_eq!(offsets[name], at, "{name}");
         }
     }
 }

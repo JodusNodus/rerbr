@@ -782,8 +782,12 @@ Form in `rbr-launcher/src/settings.rs`, folder in `rbr-launcher/src/home.rs`.
   are `live/car_data.rs`'s, the one read per physics the HUD's HUD2, GBX1, SHF1 and DSH1 records are made from; the
   rest is NGP's packet's (`Packet`), for NGP's car and ours. The live telemetry tests compare each packet with the
   HUD's records of its frame. Not sent (0, or -1 for not available): steering wheel angle, oil, damage, slip, lock,
-  lights, wipers, best time; a circuit's lap time is the race time. Not tried in SimHub yet; it needs the `.simdef`,
-  which we do not have, so nothing registers it.
+  lights, wipers, best time; a circuit's lap time is the race time. Not tried in SimHub yet. Its
+  definition is `data/simhub/ReRBR.simdef`, rebuilt from the sender SimHub generated for issue 18 (the fields are
+  that struct's members in order; `GameSignature` is the CRC32 of the lower-case unique id, which four published
+  definitions and ours agree on; `TelemetrySignature` is the generated one). Not packaged or registered yet: SimHub
+  finds it by `%LocalAppData%/SimHub/ExternalSims/Registrations/<unique id>.shlink` (the manual and shipped projects;
+  the generated code says `.simlink`), a file holding its path, or by a copy under `ExternalSims/Definitions/ReRBR/`.
 - Circuit page (`circuit_page.rs`, `notes/session.md`): the Drive page's twin for hotlapping, tab 2. It lists the BTB
   stages with `circuit = 1` (`Btb::circuit`, circuits only: the Drive page lists them as ones that cannot start, never
   takes one as its default, and its Start on one offers "Open Circuit") and the stages a scan on a thread finds to end
