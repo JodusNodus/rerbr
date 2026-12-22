@@ -124,12 +124,10 @@ pub struct Race {
     /// An NGP car pack read in place of the slot's physics folder: what RSF copies to `Physics/<dir>/` before the
     /// game loads the slot, which is `car` (`car_pack::SLOT`). Its model comes through `Data::with_car`.
     pub car_source: Option<CarSource>,
-    /// The player's setup file's root group (`%sSetups/<name>.lsp`, `rbr_gameplay::setup`), walked on the setup after
+    /// The player's NGP setup file's root group (`%sSetups/<name>.lsp`, `rbr_gameplay::setup`), walked on the setup after
     /// the default file as the game's loader layers it; none for the default setup.
     pub setup: Option<Vec<Node>>,
-    /// The player's setup as the car spec's own (`--setup FILE.json`: a patch over the car's core and variant): the
-    /// physical car applies it directly; `setup` then holds its NGP text (`rbr_ngp_car::player::ngp_setup_text`), which
-    /// NGP's boot and the experimental physics take.
+    /// The physical car's setup (`--setup FILE.json`: a patch over the car's core and variant).
     pub spec_setup: Option<rbr_car_spec::car::Setup>,
     /// The damage a championship carries into this stage (`rbr_gameplay::car_damage`); none for a fresh car.
     pub damage: Option<CarriedDamage>,
@@ -147,8 +145,8 @@ pub struct Race {
     pub water_map: bool,
 }
 
-/// An added car: its pack, its spec and the tyres it runs on. The walk reads the pack's own files; the physical car and a
-/// spec setup take the spec, which is the pack's import. A car that comes from a spec (`--car-spec --car-model`) has no
+/// An added car: its pack, its spec and the tyres it runs on. The walk reads the pack's own files; the physical car
+/// takes the spec, which is the pack's import. A car that comes from a spec (`--car-spec --car-model`) has no
 /// pack: `pack` is `None`, `name` is the spec's car name and the walk's files are made from the spec
 /// (`rbr_ngp_car::init_nodes`). A retail slot car has no source: the walk reads its physics folder.
 #[derive(Clone, Debug)]

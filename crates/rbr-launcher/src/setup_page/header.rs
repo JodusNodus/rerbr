@@ -107,11 +107,10 @@ impl SetupPage {
                 ui.colored_label(WARN, warning);
             });
         } else if let Some(p) = self.open_profile().filter(|p| !p.editable()) {
-            let source = if p.imported() { "Imported from NGP" } else { "Read-only setup" };
             let tip = if let Some(from) = p.away {
-                format!("{source} · {from} values applied to the {} spec.", self.surface())
+                format!("Read-only setup · {from} values applied to the {} spec.", self.surface())
             } else {
-                format!("{source}.")
+                "Read-only setup.".to_owned()
             };
             ui.label(RichText::new(format!("{tip} Save as… creates your own copy.")).color(theme::TEXT_2));
         }
@@ -137,7 +136,7 @@ impl SetupPage {
         }
     }
 
-    /// Right to left. The primary action always works for defaults and imported setups too.
+    /// Right to left. The primary action always works for defaults and read-only setups too.
     fn buttons(&mut self, ui: &mut Ui, changed: bool) {
         let editable = self.open_profile().is_some_and(Profile::editable);
         let primary =
@@ -156,11 +155,7 @@ impl SetupPage {
         if ui.add(copy).on_hover_text("Create a new setup and use it on the next drive").clicked() {
             self.naming = true;
             self.confirm_delete = false;
-            self.name = self
-                .open_profile()
-                .filter(|p| p.imported() && p.away.is_none())
-                .map(|p| p.name.clone())
-                .unwrap_or_default();
+            self.name.clear();
             ui.memory_mut(|m| m.request_focus(egui::Id::unique("setup-name")));
         }
         if ui
@@ -256,17 +251,11 @@ impl SetupPage {
             }
             let mut last = None;
             for p in &self.profiles {
-                let group = (p.away, p.imported());
-                if last != Some(group) {
-                    let title = match group {
-                        (None, false) => "Saved setups".to_owned(),
-                        (None, true) => "Import from NGP".to_owned(),
-                        (Some(s), false) => format!("From {s}"),
-                        (Some(s), true) => format!("From {s} · NGP"),
-                    };
+                if last != Some(p.away) {
+                    let title = p.away.map_or("Saved setups".to_owned(), |s| format!("From {s}"));
                     ui.separator();
                     ui.label(RichText::new(title).color(theme::TEXT_2).size(12.0));
-                    last = Some(group);
+                    last = Some(p.away);
                 }
                 let item = ui.selectable_label(chosen == Some(&p.id), p.label());
                 if item.on_hover_text(p.path.display().to_string()).clicked() {
