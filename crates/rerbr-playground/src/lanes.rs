@@ -13,6 +13,9 @@ pub enum Course {
     Smooth,
 }
 
+// Jump, washboard and both braking lanes are eight metres wide.
+pub(super) const HALF: i32 = 6;
+
 impl Course {
     pub fn route(self, mixed: Line) -> (Line, f64) {
         let line = self.path(mixed);
@@ -98,7 +101,7 @@ pub fn gravel(area: &MultiPolygon, turf: &mut Mesh) -> Mesh {
         (580, 705, 515, 5.),
         (60, 930, 559, 6.),
     ] {
-        let half = if y == 559 { 9 } else { 6 };
+        let half = HALF;
         let bank = y == 470 && start == 310;
         let patch = Rect::new((start as f64, (y - half) as f64), (end as f64, (y + half) as f64)).to_polygon();
         flat = flat.difference(&patch);
@@ -141,7 +144,7 @@ pub fn gravel(area: &MultiPolygon, turf: &mut Mesh) -> Mesh {
         } else if z > -535. {
             (515., 295., 705., 6.)
         } else {
-            (559., 60., 930., 9.)
+            (559., 60., 930., HALF as f32)
         };
         let fade = smooth((x - start) / 24.) * smooth((end - x) / 24.);
         let noise = |size, salt| super::terrain::field(x as f64, -z as f64, size, salt) as f32;
@@ -209,7 +212,7 @@ pub fn paint() -> Mesh {
     for y in [559., 603.] {
         for metres in (-300..=250).step_by(50) {
             let t = brake_station(metres) as f32;
-            let half = if matches!(metres, -300 | 0 | 200) { 8.5 } else { 2. };
+            let half = if matches!(metres, -300 | 0 | 200) { HALF as f32 - 0.5 } else { 2. };
             quad([[t, y - half], [t + 0.55, y - half], [t + 0.55, y + half], [t, y + half]]);
         }
     }
@@ -380,7 +383,7 @@ fn flat_run_ins_and_brake_strip_carry_wear_without_changing_height() {
         (710., 820., 470., 6.),
         (295., 420., 515., 6.),
         (580., 705., 515., 6.),
-        (60., 930., 559., 9.),
+        (60., 930., 559., HALF as f32),
     ] {
         let mut packed = false;
         let mut loose = false;

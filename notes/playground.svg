@@ -55,7 +55,7 @@
     <path d="M-5 0H5M0 -5V5"/>
   </g>
   <g id="strip"><path d="M75 -5H900V5H75Z" fill="url(#ticks)"/>
-    <path d="M75 -9V9M525 -9V9M825 -9V9" stroke="#fff" stroke-width="3"/>
+    <path d="M75 -6V6M525 -6V6M825 -6V6" stroke="#fff" stroke-width="3"/>
     <path d="M535 0H815" stroke="white" stroke-dasharray="3 7"/>
     <path d="M835 5l8 -10m8 10l8 -10m8 10l8 -10m8 10l8 -10m8 10l8 -10" stroke="#fff" opacity=".65"/>
   </g>
@@ -118,12 +118,12 @@
     <g class="paved" stroke-width="10.5">
       <use xlink:href="#slide" stroke-width="16"/><use xlink:href="#switch" stroke-width="16"/>
       <use xlink:href="#west"/><use xlink:href="#links"/><use xlink:href="#cross"/><use xlink:href="#start"/><use xlink:href="#home"/>
-      <path id="turns" d="M50 559H940A22 22 0 0 1 940 603H50A22 22 0 0 1 50 559" stroke-width="18"/>
+      <path id="turns" d="M50 559H940A22 22 0 0 1 940 603H50A22 22 0 0 1 50 559" stroke-width="12"/>
     </g>
     <g class="dirt" stroke-width="10.5">
       <use xlink:href="#lanes" stroke-width="12"/>
       <use xlink:href="#east"/><use xlink:href="#loose"/><use xlink:href="#wood"/>
-      <path id="gravel-strip" d="M50 559H940" stroke-width="18"/>
+      <path id="gravel-strip" d="M50 559H940" stroke-width="12"/>
     </g>
   </g>
   <rect x="420" y="509" width="160" height="12" fill="url(#ribs)"/>

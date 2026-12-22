@@ -148,9 +148,10 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
     }
     let mut white = lanes::paint();
     let mut posts = lanes::posts(&ground, &mut white);
-    let [mut steel, red, ink] = signs::draw(&bends, &ground, &mut white, &mut posts);
+    let [mut steel, red, mut ink] = signs::draw(&bends, &ground, &mut white, &mut posts);
     verges::write(&ground, &plan.grass, &mut bank, &mut objects, &mut sections, &mut names)?;
     strips::write(&ground, &plan.grass, &mut bank, &mut objects, &mut sections, &mut names)?;
+    signs::delineators(&ground, &mut white, &mut ink);
     let mut amber = lanes::clipping(&plan);
     let (beam, wall) = drift::rails(&plan, &ground, &mut steel, &mut amber);
     banks::smooth(&mut grass);
@@ -254,7 +255,7 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
         name: "Playground (rerbr)",
         physics: "gravel",
         author: "ReRBR",
-        version: "0.36",
+        version: "0.37",
         length_km: finish / 1000.,
         comment: if circuit { "Free roam on gravel and tarmac" } else { "Suspension test lane" },
         splashscreen: None,

@@ -6,6 +6,9 @@
 on the southern tarmac straight facing west. Free roam has no compulsory route or finish trigger.
 The Mixed Lap overlay shows the optional circuit and its direction.
 
+Version 0.37 narrows both braking lanes and their turnarounds from 12 to 8 m. Reflector posts sit halfway between
+the 50 m markings and the braking boards keep their original distances.
+
 Version 0.35 grades the grass scans with Spa’s shared winter palette and breaks up the sealant around repairs.
 
 Version 0.34 uses the shared `rbr_btb_writer::roadside` field on a non-colliding strip inside
@@ -38,7 +41,7 @@ least 2.5 m from the roads (`service::equipment_keeps_clear_of_road_edges`).
 Inside the translated map group, 1.5 SVG units equal one metre east or south of the northwest corner.
 The 667 × 433 m layout shares pavement between routes. Use one drill at a time.
 Coordinates below refer to SVG units. The labelled axes and 50 m grid show real distances.
-Main roads are nominally 7 m wide, suspension lanes 8 m and braking strips 12 m. Keep the braking strips and skidpads level.
+Main roads are nominally 7 m wide, suspension lanes and braking strips 8 m. Keep the braking strips and skidpads level.
 
 - **Mixed lap.** Start at (875, 603). Turn right at the end of the straight, follow the western
   woodland road through the loose pad and turn north into West Bend. Cross onto gravel at
@@ -257,7 +260,7 @@ Signs, sight posts and plants sample the same triangles that carry tyre contact.
 Grass shading averages the normals of faces sharing a vertex. The quarry uses the Spa track maker’s
 position hash and irregular stones (`bankprops`, `a8e4a2972`). From 0.7 planting samples the projected area of each
 grass triangle, at one candidate per five square SVG units on average. Each root follows
-the slope. Low shrubs start 1.33 m back, stones, tall shrubs and saplings 3.33 m, and trees 8 m.
+the slope. Low shrubs start 1.33 m back, stones, tall shrubs and saplings 3.33 m, and trees normally 8 m. The spruce groups along the fast approaches start 4 m back.
 The braking boards and the sight line across the big landing stay clear of trees. These props
 are visual only.
 

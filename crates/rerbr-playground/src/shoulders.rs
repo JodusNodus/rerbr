@@ -118,8 +118,8 @@ fn road_edges_meet_the_grass_then_fall_away() {
     // Opposite sides of the same median. Distances and drops in metres.
     for x in [125., 345., 548., 812.] {
         let drop = |y: f32| -ground.at(x, -y).unwrap() / M;
-        let paved = |d| drop(594. - d * M);
-        let loose = |d| drop(568. + d * M);
+        let paved = |d| drop(603. - super::lanes::HALF as f32 - d * M);
+        let loose = |d| drop(559. + super::lanes::HALF as f32 + d * M);
         assert!(paved(0.001).abs() < 0.001 && loose(0.001).abs() < 0.001);
         assert!(paved(0.4) > 0.045 && paved(0.4) > loose(0.4) + 0.02);
         for d in 1..=35 {

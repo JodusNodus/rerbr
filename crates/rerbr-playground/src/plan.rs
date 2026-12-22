@@ -76,11 +76,12 @@ pub fn build() -> Plan {
     let roads = |names: &[&str], radius: f64| {
         names.iter().flat_map(|id| read(id)).fold(MultiPolygon::empty(), |area, l| area.union(&l.buffer(radius)))
     };
+    let half = f64::from(super::lanes::HALF);
     let paved = Point::new(140., 340.)
         .buffer(PAD)
         .union(&roads(&["entry", "sweep", "switch", "bowl"], 8.))
         .union(&roads(&["links", "cross", "start", "home", "bend", "west-bend", "north", "return"], 5.25))
-        .union(&roads(&["turns"], 9.));
+        .union(&roads(&["turns"], half));
     // A single owner per patch of ground, including all junctions.
     // Disturb the quarry boundary before cutting out the turf. Both materials
     // share one outline, leaving the measured lanes and forks untouched.
@@ -97,10 +98,10 @@ pub fn build() -> Plan {
         };
         Coord { x: p.x + shift(94), y: p.y + shift(96) }
     });
-    let gravel = roads(&["access", "rough", "jump", "feed", "drop", "exit"], 6.)
+    let gravel = roads(&["access", "rough", "jump", "feed", "drop", "exit"], half)
         .union(&roads(&["loose", "wood"], 5.25))
         .union(&east)
-        .union(&roads(&["gravel-strip"], 9.))
+        .union(&roads(&["gravel-strip"], half))
         .union(&loose_pad);
     let tarmac = paved.difference(&gravel);
     let grass = Rect::new((0., 0.), (1000., 650.)).to_polygon().difference(&paved.union(&gravel));
@@ -145,6 +146,14 @@ fn mixed_lap_and_test_areas() {
     for i in 100..=900 {
         assert!(p.tarmac.contains(&Point::new(i as f64, 603.)));
         assert!(p.gravel.contains(&Point::new(i as f64, 559.)));
+    }
+    for (road, y) in [(&p.tarmac, 603.), (&p.gravel, 559.)] {
+        for x in [125., 425., 725., 875.] {
+            for sign in [-1., 1.] {
+                let at = |d| Point::new(x, y + sign * d * super::UNITS_PER_METRE);
+                assert!(road.contains(&at(3.99)) && p.grass.contains(&at(4.01)));
+            }
+        }
     }
     assert!(p.tarmac.contains(&Point::new(140., 340.)));
     assert!(p.grass.contains(&Point::new(460., 240.)));

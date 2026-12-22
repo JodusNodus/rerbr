@@ -174,7 +174,8 @@ pub fn draw(fallback: &[Vec<Placement>], ground: &Ground, white: &mut Mesh, oran
     // Zero is the brake line. Count metres into the stopping zone.
     for y in [559., 603.] {
         for metres in (0..=200).step_by(50) {
-            for side in [-11., 11.] {
+            let offset = f64::from(super::lanes::HALF) + 2.5;
+            for side in [-offset, offset] {
                 let board = Board::new(ground, super::lanes::brake_station(metres), -y + side, -1., 0.);
                 let colour = if metres == 0 || metres == 200 { &mut red } else { &mut ink };
                 board.distance(metres as u32, &mut steel, white, colour);
@@ -182,6 +183,24 @@ pub fn draw(fallback: &[Vec<Placement>], ground: &Ground, white: &mut Mesh, oran
         }
     }
     [steel, red, ink]
+}
+
+// Halfway between the 50 m paint marks. Black panels face both approaches.
+// Keep the two turnarounds free and use the existing paint and ink batches.
+pub fn delineators(ground: &Ground, white: &mut Mesh, ink: &mut Mesh) {
+    for y in [559., 603.] {
+        for metres in (-275..=225).step_by(50) {
+            for side in [-1., 1.] {
+                let z = -y + side * (f64::from(super::lanes::HALF) + 1.65);
+                let board = Board::new(ground, super::lanes::brake_station(metres), z, -1., 0.);
+                super::service::box_at(white, board.point(0., -0.08, 0.), [0.13, 1.03, 0.08]);
+                for face in [-1., 1.] {
+                    board.panel(ink, 0.065, 0.62, 0.87, face * 0.042);
+                    board.panel(white, 0.026, 0.69, 0.81, face * 0.044);
+                }
+            }
+        }
+    }
 }
 
 #[test]
@@ -196,7 +215,10 @@ fn signs_clear_the_driving_surface() {
     assert_eq!(red.positions.len(), 8 * 3 * 6 + 4 * (6 + 17) * 6);
     // Caution marks and the 50, 100 and 150 boards.
     assert_eq!(ink.positions.len(), 4 * 2 * 12 + 4 * (11 + 14 + 13) * 6);
-    for &[x, _, z] in &steel.positions {
+    let [mut posts, mut bands] = std::array::from_fn(|_| Mesh::default());
+    delineators(&ground, &mut posts, &mut bands);
+    assert!(!posts.positions.is_empty());
+    for &[x, _, z] in steel.positions.iter().chain(&posts.positions).chain(&bands.positions) {
         assert!(plan.grass.contains(&Point::new(x as f64, -z as f64)), "sign at {x}, {z}");
     }
 }

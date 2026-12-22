@@ -193,6 +193,25 @@ fn outcrops(stone: &mut Mesh, ground: &Mesh, verge: &MultiPolygon) {
     }
 }
 
+// Short, staggered groups of narrow spruces on the fast approaches.
+// Roots stay at least 4 m off the surface. Keep the wide gaps between
+// groups for views across the median, especially beside the brake boards.
+fn straight_grove(x: f32, y: f32) -> bool {
+    if !(115. ..800.).contains(&x) {
+        return false;
+    }
+    let distance = (y - 559.).abs().min((y - 603.).abs());
+    let beside_strip = (12. ..18.).contains(&distance);
+    let approach = (280. ..550.).contains(&x) && (452. ..457.).contains(&y);
+    if !beside_strip && !approach {
+        return false;
+    }
+    let band = (y / 22.).floor() as i64;
+    let station = x + 37. * hash(band, 0, 703) as f32;
+    let cell = (station / 78.).floor() as i64;
+    station % 78. < 18. + 33. * hash(cell, band, 704) as f32
+}
+
 pub fn plant(
     plan: &super::plan::Plan,
     ground: &Mesh,
@@ -231,14 +250,16 @@ pub fn plant(
         let braking = (480. ..850.).contains(&x) && (-618. ..-544.).contains(&z);
         // Leave a clear side view across the big jump and landing.
         let landing = (560. ..720.).contains(&x) && (-510. ..-475.).contains(&z);
-        if !braking
-            && !landing
-            && rand(4) < density
-            && !woodland.contains(&p)
-            && occupied.insert(((x / 4.).floor() as i32, (-z / 4.).floor() as i32))
-        {
-            let broad = rand(5) < 0.46 + 0.37 * field(36., 150) - 0.26 * hills;
+        let close = straight_grove(x, -z);
+        let grow = if close {
+            rand(4) < 0.19 + 0.12 * grove && !verge.contains(&p)
+        } else {
+            !braking && rand(4) < density && !woodland.contains(&p)
+        };
+        if grow && !landing && occupied.insert(((x / 4.).floor() as i32, (-z / 4.).floor() as i32)) {
+            let broad = !close && rand(5) < 0.46 + 0.37 * field(36., 150) - 0.26 * hills;
             let height = (if broad { 6. + size * 8. } else { 8. + size * 10. }) * (1. + 0.32 * hills);
+            let height = if close { 6. + size * 4. } else { height };
             floor.tree(x, z, height, broad);
             if broad {
                 if let (Some(trees), Some(band)) = (&mut deciduous, &roadside) {
@@ -388,5 +409,21 @@ fn shelves_have_upward_caps_and_a_buried_base() {
     for (p, n) in mesh.positions.chunks_exact(9).zip(mesh.normals.chunks_exact(9)) {
         assert!(p[0][1] < 0.);
         assert!(n[6][1] > 0.);
+    }
+}
+
+#[test]
+fn straight_groups_leave_sight_lines_and_runoff() {
+    for y in [545., 573., 589., 617.] {
+        let n = (115..800).filter(|&x| straight_grove(x as f32, y)).count();
+        assert!((120..520).contains(&n));
+    }
+    for x in 0..1000 {
+        for y in [470., 515., 559., 603.] {
+            for offset in -11..=11 {
+                assert!(!straight_grove(x as f32, y + offset as f32));
+            }
+        }
+        assert!(!straight_grove(x as f32, 581.));
     }
 }
