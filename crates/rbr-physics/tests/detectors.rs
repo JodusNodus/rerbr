@@ -375,7 +375,7 @@ fn collide_work_steps_once_and_counts() {
     let mut host = Script::new(0);
     let blocks = held_defs(&mem, DEF);
     let passes = layout::collide_window(
-        &mut CoreView::new(&mut mem, None).with_defs(Some(&blocks)),
+        &mut CoreView::new(&mut mem, None).with_defs(Some(&blocks.world)),
         &mut host,
         PHYSICS,
         2.0,
@@ -400,7 +400,13 @@ fn collide_work_ends_the_window_above_the_overshoot() {
     let mut host = Script::new(0);
     host.fraction = 1.5;
     let blocks = held_defs(&mem, DEF);
-    layout::collide_window(&mut CoreView::new(&mut mem, None).with_defs(Some(&blocks)), &mut host, PHYSICS, 2.0, ENTRY);
+    layout::collide_window(
+        &mut CoreView::new(&mut mem, None).with_defs(Some(&blocks.world)),
+        &mut host,
+        PHYSICS,
+        2.0,
+        ENTRY,
+    );
     assert_eq!(host.names(), ["6a70", "t70", "sweep", "fraction", "t90", "post", "54", "48"]);
 }
 

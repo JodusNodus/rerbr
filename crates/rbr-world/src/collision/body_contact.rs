@@ -24,7 +24,7 @@ impl Held {
     /// The slot with `xyz` written to its first three lanes (lane w is `RESIDUE` until written: NaN-fill verdict,
     /// notes/physics.md).
     fn set_xyz(&mut self, xyz: Vec3) -> Vec4 {
-        let w = self.0.map_or(f32::from_bits(crate::step::RESIDUE), |held| held.w);
+        let w = self.0.map_or(f32::from_bits(crate::mem::RESIDUE), |held| held.w);
         let value = xyz.extend(w);
         self.0 = Some(value);
         value

@@ -9,8 +9,6 @@ pub fn const_words() -> Vec<(u32, u32, &'static str)> {
     let extents = crate::exe_view::COLLECT_OBJECT + 0x30;
     let constant = |at: u32| rbr_formats::exe_data::u32(at).expect("a collect constant is in the exe's data");
     (0..3u32)
-        .map(|k| {
-            (extents + 4 * k, constant(crate::load::layout::COLLECT_CONSTANTS[k as usize]), "collect object extents")
-        })
+        .map(|k| (extents + 4 * k, constant(crate::exe_view::COLLECT_CONSTANTS[k as usize]), "collect object extents"))
         .collect()
 }

@@ -5,11 +5,9 @@
 use super::car_parts::{wheel_list_at, TimeKeeperDiff};
 use super::typed::{cell_dirty_slot, cell_value_slot, slot, CarFields, STEP_MARK_STEERING};
 use crate::car_body::helpers::{self, SurfaceBlend};
-use crate::car_body::links::{Link, LinkRef, Links, List, ListRef};
 use crate::car_body::store::{CarStore, Cell};
 use crate::math::quat::Quat;
 use crate::math::vec::{Vec3, Vec4};
-use crate::mem::Mem;
 use crate::physics_core::layout::typed::slot as core_slot;
 pub use crate::physics_core::layout::PHYSICS_GLOBAL as WORLD;
 use crate::rigid_body::layout::SolidWords;
@@ -119,53 +117,6 @@ pub fn steer_torque_sum_at(car: u32) -> u32 {
 pub fn attach_lights<S: CarStore>(mem: &mut S, flags: u32) {
     for off in [0, 0xc, 0x14, 0x8, 0x4, 0x18, 0x10] {
         mem.set_u32(flags + off, 1);
-    }
-}
-
-/// The link words: next at +0, prev at +4, owner at +8 (`CBodyLink`); zero is no pointer.
-fn optional(word: u32) -> Option<u32> {
-    (word != 0).then_some(word)
-}
-
-impl Links for Mem {
-    fn link(&self, at: LinkRef) -> Link {
-        let at = at.addr();
-        Link {
-            next: optional(self.u32(at)).map(LinkRef::new),
-            prev: optional(self.u32(at + 4)).map(LinkRef::new),
-            owner: optional(self.u32(at + 8)).map(ListRef::new),
-        }
-    }
-
-    fn set_link(&mut self, at: LinkRef, link: Link) {
-        self.set_next(at, link.next);
-        self.set_prev(at, link.prev);
-        self.set_u32(at.addr() + 8, link.owner.map_or(0, ListRef::addr));
-    }
-
-    fn set_next(&mut self, at: LinkRef, next: Option<LinkRef>) {
-        self.set_u32(at.addr(), next.map_or(0, LinkRef::addr));
-    }
-
-    fn set_prev(&mut self, at: LinkRef, prev: Option<LinkRef>) {
-        self.set_u32(at.addr() + 4, prev.map_or(0, LinkRef::addr));
-    }
-
-    /// The list head words: first at +0, last at +4, count at +8 (`E34LinkList10`).
-    fn list(&self, at: ListRef) -> List {
-        let at = at.addr();
-        List {
-            first: optional(self.u32(at)).map(LinkRef::new),
-            last: optional(self.u32(at + 4)).map(LinkRef::new),
-            count: self.u32(at + 8),
-        }
-    }
-
-    fn set_list(&mut self, at: ListRef, list: List) {
-        let at = at.addr();
-        self.set_u32(at, list.first.map_or(0, LinkRef::addr));
-        self.set_u32(at + 4, list.last.map_or(0, LinkRef::addr));
-        self.set_u32(at + 8, list.count);
     }
 }
 

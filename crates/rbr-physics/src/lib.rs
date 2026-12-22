@@ -14,7 +14,7 @@
 )]
 
 pub mod car_body;
-pub mod collision;
+pub use rbr_world::collision;
 pub mod engine_driveline;
 pub mod entities;
 pub use rbr_math::fpu;

@@ -7,6 +7,7 @@
 //! A read the typed stage does not hold (an index past the table, another table's address, a sheet the image did not
 //! have) reads the image, which a step leaves as the load did.
 
+#[cfg(test)]
 use crate::engine_driveline::drive_line::DriveLinePoint;
 use crate::engine_driveline::layout::entries_held;
 use crate::entities::layout::SLOT_SIZE;
@@ -14,13 +15,19 @@ use crate::entities::store::SlotLookup;
 use crate::math::vec::Vec4;
 use crate::mem::Mem;
 use crate::stage::store::StageStore;
-use crate::stage::typed::{Materials, Stage};
+use crate::stage::typed::Stage;
 
 use rbr_world::stage::typed::SLOTS;
 
 /// A drive line entry's bytes, from `entry_at`: position, tangent, distance, tag, two spare words.
 /// The typed stage lifted from `mem`, compared with `mem` on every byte it holds: their count, or the first byte that
 /// differs.
+pub use rbr_world::stage::typed::StageView;
+
+fn bits(v: Vec4) -> [u32; 4] {
+    [v.x, v.y, v.z, v.w].map(f32::to_bits)
+}
+
 pub fn round_trip(mem: &Mem) -> Result<usize, String> {
     let mut bytes = 0;
     for (range, name, typed) in Stage::lift(mem).parts(true) {
@@ -36,111 +43,6 @@ pub fn round_trip(mem: &Mem) -> Result<usize, String> {
 /// Runs `run` on the stage's store over `typed`'s stage, the image for the words it does not hold.
 pub fn on_stage<T>(typed: &crate::store::typed::Typed, mem: &Mem, run: impl FnOnce(&StageView) -> T) -> T {
     run(&StageView::new(Some(&typed.stage), mem).with_drive_line(typed.drive_line))
-}
-
-/// The stage's store ([`StageStore`]) a binding runs on: the typed stage while a step holds it, the image for the
-/// rest (and without one, the image alone, as `Mem`'s store).
-pub struct StageView<'a> {
-    stage: Option<&'a Stage>,
-    mem: &'a Mem,
-    /// The lifted `DRIVE_LINE` word, where the step holds it (the word is boot-written, constant after).
-    lifted_line: Option<u32>,
-}
-
-impl<'a> StageView<'a> {
-    pub fn new(stage: Option<&'a Stage>, mem: &'a Mem) -> Self {
-        StageView { stage, mem, lifted_line: None }
-    }
-
-    /// The view that answers from the typed stage alone (a reader after the step): the same view.
-    pub fn typed_only(self) -> Self {
-        self
-    }
-
-    /// The view with the lifted drive line (none: [`StageStore::drive_line`] has no home).
-    pub fn with_drive_line(self, drive_line: u32) -> Self {
-        StageView { lifted_line: Some(drive_line), ..self }
-    }
-
-    fn point(&self, line: u32, k: u32) -> Option<&'a DriveLinePoint> {
-        self.stage?.line_at(line)?.point(k)
-    }
-
-    fn materials(&self, table: u32) -> Option<&'a Materials> {
-        self.stage?.materials_at(table)
-    }
-
-    /// The held slot at `slot`: its table and index.
-    fn slot_of(&self, slot: u32) -> Option<(&'a Materials, usize)> {
-        let (at, m) = self.stage?.materials.as_ref()?;
-        let offset = slot.wrapping_sub(*at);
-        (offset < SLOTS * SLOT_SIZE && offset % SLOT_SIZE == 0).then_some((m, (offset / SLOT_SIZE) as usize))
-    }
-}
-
-fn bits(v: Vec4) -> [u32; 4] {
-    [v.x, v.y, v.z, v.w].map(f32::to_bits)
-}
-
-impl StageStore for StageView<'_> {
-    fn drive_line(&self) -> u32 {
-        self.lifted_line.expect("the stage view holds the lifted drive line")
-    }
-
-    fn line_count(&self, line: u32) -> u32 {
-        match self.stage.and_then(|s| s.line_at(line)) {
-            Some(l) => l.count,
-            None => self.mem.line_count(line),
-        }
-    }
-
-    fn line_position(&self, line: u32, k: u32) -> Vec4 {
-        match self.point(line, k) {
-            Some(p) => p.position,
-            None => self.mem.line_position(line, k),
-        }
-    }
-
-    fn line_tangent(&self, line: u32, k: u32) -> Vec4 {
-        match self.point(line, k) {
-            Some(p) => p.tangent,
-            None => self.mem.line_tangent(line, k),
-        }
-    }
-
-    fn line_distance(&self, line: u32, k: u32) -> f32 {
-        match self.point(line, k) {
-            Some(p) => p.distance,
-            None => self.mem.line_distance(line, k),
-        }
-    }
-
-    fn line_tag(&self, line: u32, k: u32) -> u32 {
-        match self.point(line, k) {
-            Some(p) => p.tag,
-            None => self.mem.line_tag(line, k),
-        }
-    }
-
-    fn material_slot(&self, table: u32, index: u8) -> SlotLookup {
-        let Some(m) = self.materials(table) else {
-            return self.mem.material_slot(table, index);
-        };
-        if m.slots_at == 0 {
-            SlotLookup::NoTable
-        } else if index as u32 >= m.count {
-            SlotLookup::OutOfRange
-        } else {
-            SlotLookup::At(m.slots_at + SLOT_SIZE * index as u32)
-        }
-    }
-
-    fn material_texel(&self, slot: u32, column: u32, row: u32) -> u32 {
-        match self.slot_of(slot).and_then(|(m, k)| m.texel(k, column, row)) {
-            Some(texel) => texel,
-            None => self.mem.material_texel(slot, column, row),
-        }
-    }
 }
 
 /// Every query of the typed stage lifted from `mem` against the same query on `mem`: each drive line entry's position,

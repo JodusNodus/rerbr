@@ -28,7 +28,7 @@ pub(crate) use placement::FRAME_HOOKS;
 
 /// The collision system's pointer (`g_7c755c`) and its fields: the `.col` image, the tree root, the 1024 vertex
 /// slots and the slot cursor (`M_D630`'s).
-pub const COLLISION_SYSTEM: u32 = 0x007C_755C;
+pub use rbr_world::collision::query::COLLISION_SYSTEM;
 
 const IMAGE: u32 = 0x4;
 const TREE: u32 = 0x8;

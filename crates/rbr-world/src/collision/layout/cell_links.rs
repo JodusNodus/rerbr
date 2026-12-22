@@ -15,9 +15,9 @@ use std::ops::Range;
 
 use super::cell_table::CellTable;
 use super::typed::on_image;
-use crate::car_body::links::{self, Link, LinkRef, Links, List, ListRef};
 use crate::entities::layout::{Entities, EntityId, EntitySeed};
 use crate::mem::Mem;
+use crate::store::links::{self, Link, LinkRef, Links, List, ListRef};
 
 /// The heads of a link block (`LookupTwin`'s 10x10 sub-cells) and their stride.
 const HEADS: u32 = 100;
@@ -466,7 +466,7 @@ mod tests {
     fn image() -> Mem {
         let mut m = Mem::new();
         let grid = 0x1000;
-        crate::physics_core::layout::set_cell_grid(&mut m, grid);
+        m.set_u32(crate::exe_view::CELL_GRID_GLOBAL, grid);
         super::super::CellGrid { origin_x: 0.0, origin_y: 0.0, rows: 1, columns: 2, cells: 0x1100 }.store(&mut m, grid);
         m.set_u32s(0x2000, &[0; 0x644 / 4]);
         m.set_u32(0x1100, 0x2004);

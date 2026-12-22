@@ -7,7 +7,7 @@ use super::mem_store::SolidWords;
 use crate::car_body::layout::CarOwn;
 use crate::entities::layout::Entities;
 use crate::mem::Mem;
-use crate::store::defs::Defs;
+use crate::store::defs::WorldDefs;
 use crate::store::Raw;
 
 #[allow(unused_imports)]
@@ -19,14 +19,14 @@ pub use rbr_world::entities::layout::solid::{
 pub struct SolidView<'a> {
     mem: &'a mut Mem,
     entities: &'a Entities,
-    defs: Option<&'a Defs>,
+    defs: Option<&'a WorldDefs>,
     car: Option<&'a CarOwn>,
     link_targets: Option<&'a crate::store::typed::LinkTargets>,
     drag_flags: Option<u32>,
     debug_flags: Option<u32>,
     hinges: Option<&'a [crate::store::defs::Held<crate::entities::layout::HingeDef>]>,
     damage_handler: Option<&'a crate::car_body::layout::DamageHandlerOwn>,
-    collision: Option<&'a crate::collision::layout::CarCollision>,
+    collision: Option<&'a crate::collision::layout::SolverState>,
 }
 
 impl<'a> SolidView<'a> {
@@ -68,7 +68,7 @@ impl<'a> SolidView<'a> {
     }
 
     /// The view with the step's held definitions.
-    pub fn with_defs(self, defs: Option<&'a Defs>) -> Self {
+    pub fn with_defs(self, defs: Option<&'a WorldDefs>) -> Self {
         SolidView { defs, ..self }
     }
 
@@ -111,7 +111,7 @@ impl<'a> SolidView<'a> {
     }
 
     /// The view with the collision's held records too (an event record is a frame node the walks read).
-    pub fn with_collision(self, collision: Option<&'a crate::collision::layout::CarCollision>) -> Self {
+    pub fn with_collision(self, collision: Option<&'a crate::collision::layout::SolverState>) -> Self {
         SolidView { collision, ..self }
     }
 
@@ -202,7 +202,7 @@ impl crate::physics_core::layout::EntityListStore for SolidView<'_> {
 
 impl SolidWords for SolidView<'_> {
     #[inline]
-    fn held_defs(&self) -> Option<&Defs> {
+    fn held_defs(&self) -> Option<&WorldDefs> {
         self.defs
     }
 

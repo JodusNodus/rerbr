@@ -101,10 +101,7 @@ pub trait Host {
     }
 }
 
-/// The value the game gives a stack word the original reads without anything having written it in the step (residue,
-/// notes/physics.md "Stack residue is behaviour"): 0, which as a float lane is 0.0, so lanewise arithmetic on it makes
-/// no NaN, infinity or denormal.
-pub(crate) const RESIDUE: u32 = 0;
+pub(crate) use rbr_world::mem::RESIDUE;
 
 /// A binding's code called directly in place of the host call `host.call_at(sp, ..)`: counted as a run
 /// ([`Host::ran_direct`]). Returns the callee's entry esp. The call's words (return address, arguments) are not

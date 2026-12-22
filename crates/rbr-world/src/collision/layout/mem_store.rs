@@ -10,9 +10,9 @@ use super::walls::{HITS_COUNT, PENETRATION_EMITTER, WALL_LATCH, WALL_LEAVES, WAL
 use super::{take_grid_flags, Body};
 use crate::collision::contact_solver::ContactRow;
 use crate::collision::store::{CollisionStore, EntryFrame, SurfaceRecord};
+use crate::exe_view::vtable_target;
 use crate::math::vec::Vec4;
 use crate::mem::Mem;
-use crate::physics_core::layout::vtable_target;
 
 const BODY_FLAGS: u32 = 0x60;
 
@@ -60,7 +60,7 @@ impl CollisionStore for Mem {
     }
 
     fn frame_root(&self) -> u32 {
-        crate::entities::layout::identity_root()
+        crate::entities::layout::const_words::identity_root()
     }
 
     fn solver_contact_count(&self, solver: u32) -> u32 {

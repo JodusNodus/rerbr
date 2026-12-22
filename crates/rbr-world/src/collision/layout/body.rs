@@ -9,7 +9,7 @@ use super::state::{
     StateHost, BODY_SCRATCH_VTABLE, BODY_STATE_VTABLE, REAL_NAME, REAL_VTABLE, STATE_OWNER, STATE_REAL,
 };
 use super::vec_ops::Vec4Pair;
-pub use crate::physics_core::layout::vtable_target as vtable_slot;
+pub use crate::exe_view::vtable_target as vtable_slot;
 
 /// CBody's vtable, which CBody::CBody (0x4e3460) stores at the body's first word.
 const BODY_VTABLE: u32 = 0x737c9c;

@@ -7,8 +7,8 @@ use crate::store::Raw;
 use super::grid_hosts::GRID_TABLE_BANK;
 use crate::collision::cells::{self, SampleCorners};
 use crate::collision::mesh_grid::{self as col_grid, MeshDesc, MeshGrid as ColGridData};
+pub(super) use crate::exe_view::PHYSICS_GLOBAL;
 use crate::math::vec::Vec4;
-pub(super) use crate::physics_core::layout::PHYSICS_GLOBAL;
 
 pub use crate::collision::body::{grid_edge_bounds, sync_grid, GridSyncHost};
 

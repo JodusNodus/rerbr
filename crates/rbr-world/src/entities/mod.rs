@@ -3,6 +3,7 @@
 //! walks) stays in `rbr-physics`, which re-exports these types from its `entities` module.
 
 pub mod frame;
+pub mod ground;
 pub mod layout;
 pub mod material_table;
 pub mod walk;

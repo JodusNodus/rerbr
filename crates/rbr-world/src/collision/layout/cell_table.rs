@@ -11,8 +11,8 @@ use std::ops::Range;
 use super::cell_grid::{alloc_link_block, CellGrid};
 use super::grid_hosts::AllocHost;
 use crate::collision::cells::{self, CellMap, PointCell};
+use crate::exe_view::cell_grid;
 use crate::mem::Mem;
-use crate::physics_core::layout::cell_grid;
 
 /// A lookup on the held table: the point's link, or its cell and sub-cell when the cell has no link block yet.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

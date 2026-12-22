@@ -46,11 +46,11 @@ fn quick_race(check: impl FnOnce(&Data, &StageData, boot::Race) + Send) {
 
 #[test]
 fn the_boot_world_has_every_owned_word_before_and_after_setup() {
-    use rbr_physics::collision::layout::{cell_links::CellLinks, CarCollision, CellTable};
+    use rbr_physics::collision::layout::{cell_links::CellLinks, CellTable, SolverState};
     use rbr_physics::entities::layout::Entities;
     use rbr_physics::mem::Mem;
 
-    fn check(mem: &Mem, car: u32, entities: &Entities, collision: &CarCollision) {
+    fn check(mem: &Mem, car: u32, entities: &Entities, collision: &SolverState) {
         let lifted_cells = CellTable::lift(mem);
         lifted_cells.finish_boot(mem);
         assert!(collision.cells == lifted_cells, "the boot cell table differs from the constructed image");

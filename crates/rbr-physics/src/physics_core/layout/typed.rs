@@ -9,11 +9,11 @@ use std::cell::Cell;
 use std::ops::Range;
 
 use super::globals::PHYSICS_GLOBAL;
-use crate::collision::layout::CarCollision;
+use crate::collision::layout::SolverState;
 use crate::entities::layout::Entities;
 use crate::mem::Mem;
 use crate::rigid_body::layout::{HeldSolid, SolidWords};
-use crate::store::defs::{Blocks, Defs};
+use crate::store::defs::{Blocks, WorldDefs};
 use crate::store::typed::CarTyped;
 use crate::store::{Object, Raw, Tabled, Value};
 
@@ -133,7 +133,7 @@ pub trait CoreFields: SolidWords {
         None
     }
     /// The collision state a step holds, for reading event solid ids. None on the image (the per-call path).
-    fn collision(&self) -> Option<&CarCollision> {
+    fn collision(&self) -> Option<&SolverState> {
         None
     }
     /// The word at `at` of a collision event or a list head: the held collision state's, else the image's (the per-call
@@ -262,9 +262,9 @@ pub struct CoreView<'a> {
     mem: &'a mut Mem,
     core: Option<&'a Core>,
     entities: Option<&'a Entities>,
-    collision: Option<&'a CarCollision>,
+    collision: Option<&'a SolverState>,
     car: Option<&'a CarTyped>,
-    defs: Option<&'a Defs>,
+    defs: Option<&'a WorldDefs>,
     stage: Option<&'a Blocks>,
     damage_handler: Option<&'a crate::car_body::layout::DamageHandlerOwn>,
 }
@@ -285,7 +285,7 @@ impl<'a> CoreView<'a> {
     }
 
     /// The store with the step's held definitions.
-    pub fn with_defs(self, defs: Option<&'a Defs>) -> Self {
+    pub fn with_defs(self, defs: Option<&'a WorldDefs>) -> Self {
         CoreView { defs, ..self }
     }
 
@@ -295,7 +295,7 @@ impl<'a> CoreView<'a> {
     }
 
     /// The store with the collision state held too (for event solid ids).
-    pub fn with_collision(self, collision: Option<&'a CarCollision>) -> Self {
+    pub fn with_collision(self, collision: Option<&'a SolverState>) -> Self {
         CoreView { collision, ..self }
     }
 
@@ -404,7 +404,7 @@ impl super::entity_lists::EntityListStore for CoreView<'_> {
 /// A solid's word at its address: a held entity's where its table names it, else the image's.
 impl SolidWords for CoreView<'_> {
     #[inline]
-    fn held_defs(&self) -> Option<&Defs> {
+    fn held_defs(&self) -> Option<&WorldDefs> {
         self.defs
     }
     #[inline]
@@ -462,7 +462,7 @@ impl CoreFields for CoreView<'_> {
     }
 
     #[inline]
-    fn collision(&self) -> Option<&CarCollision> {
+    fn collision(&self) -> Option<&SolverState> {
         self.collision
     }
 }

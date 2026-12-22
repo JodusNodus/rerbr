@@ -15,7 +15,7 @@ use crate::math::vec::Vec4;
 use crate::mem::Mem;
 use crate::physics_core::layout::typed::{Core, CoreFields, Slot as CoreSlot};
 use crate::rigid_body::layout::{HeldSolid, SolidWords};
-use crate::store::defs::Defs;
+use crate::store::defs::{Defs, WorldDefs};
 use crate::store::{Object, Raw, Value};
 use crate::wheel::layout::{slot as wheel_slot, CarWheels};
 
@@ -231,6 +231,11 @@ pub trait CarFields: CoreFields {
     fn keeper_max_time_step(&self) -> Option<f32> {
         None
     }
+    /// The held definitions, where a store holds them. Only a view holding them answers (the image
+    /// path panics, as the held-definitions read behind it always did).
+    fn car_defs(&self) -> &Defs {
+        panic!("the store holds no held definitions")
+    }
     /// The physics definition's step flags (`+0x160cc`) where held; the image chain's by default.
     fn def_step_flags(&self) -> u32 {
         self.u32(self.u32(crate::car_body::layout::WORLD) + 0x24 + 0x160cc)
@@ -305,7 +310,7 @@ pub trait CarFields: CoreFields {
     /// The decoded car definition of `car` (the held definitions').
     #[inline]
     fn car_definition(&self, car: u32) -> super::CarDef {
-        self.defs().car(self.def_pointer(car))
+        self.car_defs().car(self.def_pointer(car))
     }
 }
 
@@ -768,8 +773,8 @@ impl Raw for CarView<'_> {
 /// A solid's word at its address: a held entity's where its table names it, else the image's.
 impl SolidWords for CarView<'_> {
     #[inline]
-    fn held_defs(&self) -> Option<&Defs> {
-        self.defs
+    fn held_defs(&self) -> Option<&WorldDefs> {
+        self.defs.map(|d| &d.world)
     }
     #[inline]
     fn word(&self, at: u32) -> u32 {
@@ -825,6 +830,11 @@ impl CoreFields for CarView<'_> {
 }
 
 impl CarFields for CarView<'_> {
+    #[inline]
+    fn car_defs(&self) -> &Defs {
+        self.defs.expect("the car view holds the definitions")
+    }
+
     #[inline]
     fn keeper_gravity(&self) -> Option<crate::math::vec::Vec3> {
         self.defs.and_then(|d| d.physics_def()).map(|p| crate::math::vec::Vec3 {

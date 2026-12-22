@@ -50,7 +50,7 @@ fn def_flag_reads_the_definitions_word_at_plus_1ec() {
             },
             ..Defs::default()
         };
-        layout::def_flag(&CoreView::new(mem, None).with_defs(Some(&blocks)), body)
+        layout::def_flag(&CoreView::new(mem, None).with_defs(Some(&blocks.world)), body)
     };
 
     assert!(!flag(&mut mem));

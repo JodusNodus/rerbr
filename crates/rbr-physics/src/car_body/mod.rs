@@ -21,7 +21,7 @@ pub mod forward;
 pub mod helpers;
 pub mod layout;
 pub mod light;
-pub mod links;
+pub use rbr_world::store::links;
 pub mod probe;
 pub mod publish;
 pub mod retire;

@@ -4,7 +4,10 @@
 //! memory). The writes happen in the original's order.
 
 /// The address of a body link (12 bytes). Never null: a free link has no owner, not a null link.
+use crate::mem::Mem;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+
 pub struct LinkRef(u32);
 
 impl LinkRef {
@@ -124,4 +127,51 @@ pub fn push_back(store: &mut impl Links, head: ListRef, a: LinkRef) {
     list.last = Some(a);
     list.count = list.count.wrapping_add(1);
     store.set_list(head, list);
+}
+
+/// The link words: next at +0, prev at +4, owner at +8 (`CBodyLink`); zero is no pointer.
+fn optional(word: u32) -> Option<u32> {
+    (word != 0).then_some(word)
+}
+
+impl Links for Mem {
+    fn link(&self, at: LinkRef) -> Link {
+        let at = at.addr();
+        Link {
+            next: optional(self.u32(at)).map(LinkRef::new),
+            prev: optional(self.u32(at + 4)).map(LinkRef::new),
+            owner: optional(self.u32(at + 8)).map(ListRef::new),
+        }
+    }
+
+    fn set_link(&mut self, at: LinkRef, link: Link) {
+        self.set_next(at, link.next);
+        self.set_prev(at, link.prev);
+        self.set_u32(at.addr() + 8, link.owner.map_or(0, ListRef::addr));
+    }
+
+    fn set_next(&mut self, at: LinkRef, next: Option<LinkRef>) {
+        self.set_u32(at.addr(), next.map_or(0, LinkRef::addr));
+    }
+
+    fn set_prev(&mut self, at: LinkRef, prev: Option<LinkRef>) {
+        self.set_u32(at.addr() + 4, prev.map_or(0, LinkRef::addr));
+    }
+
+    /// The list head words: first at +0, last at +4, count at +8 (`E34LinkList10`).
+    fn list(&self, at: ListRef) -> List {
+        let at = at.addr();
+        List {
+            first: optional(self.u32(at)).map(LinkRef::new),
+            last: optional(self.u32(at + 4)).map(LinkRef::new),
+            count: self.u32(at + 8),
+        }
+    }
+
+    fn set_list(&mut self, at: ListRef, list: List) {
+        let at = at.addr();
+        self.set_u32(at, list.first.map_or(0, LinkRef::addr));
+        self.set_u32(at + 4, list.last.map_or(0, LinkRef::addr));
+        self.set_u32(at + 8, list.count);
+    }
 }

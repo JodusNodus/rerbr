@@ -75,8 +75,8 @@ pub use record::ContactRecord;
 pub use solver::{contact_row_frame, ctor_solver, solve_event_frame, SolveEventFrame, SOLVER_VTABLE};
 pub(crate) use solver::{SOLVER_EVENTS, SOLVER_EVENT_COUNT};
 pub use typed::{
-    CarCollision, CollisionImage, CollisionTyped, CollisionView, ContactCountObj, ContactRowObj, ContactRows,
-    GridHitsObj, OffsetCountObj, OffsetRowObj, RowsHeadObj,
+    CollisionImage, CollisionTyped, CollisionView, ContactCountObj, ContactRowObj, ContactRows, GridHitsObj,
+    OffsetCountObj, OffsetRowObj, RowsHeadObj, SolverState,
 };
 pub use vec_ops::{scaled, vec3_add_stale, vec4_copy_from, vec4_normalize, vec4_sub_stale, Vec4Pair};
 pub use walls::{

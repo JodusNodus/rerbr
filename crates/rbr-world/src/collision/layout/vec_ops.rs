@@ -3,8 +3,8 @@
 use crate::math::vec::Vec3;
 use crate::mem::Mem;
 
+use crate::entities::layout::solid_words::SolidWords;
 use crate::math::vec::Vec4;
-use crate::rigid_body::layout::SolidWords;
 
 /// E09Vec4::Sub (0x465da0, thiscall on `a` with `(out, b)`, ret 8): `out = a - b` on x, y and z (`subss`, all read
 /// before `out` is written), w the stale scratch word `w` (`stale_lane`). Returns `out`.

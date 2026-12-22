@@ -7,7 +7,7 @@
 pub use crate::ntweak::layout::BASE_VTABLE;
 
 /// `E43EntityDef`'s vtable after construction (0x73cc04); after release the def's vtable is `BASE_VTABLE` (0x72e444).
-pub const ENTITY_DEF_VTABLE: u32 = 0x73CC04;
+pub use rbr_world::entities::layout::kind::ENTITY_DEF_VTABLE;
 
 pub const GROUND_DEF_VTABLE: u32 = 0x73CEAC;
 pub const GROUND_VTABLE: u32 = 0x73CF1C;

@@ -4,7 +4,9 @@
 use crate::mem::Mem;
 
 const CAR_VTABLE: u32 = 0x0073_8B44;
-const SOLID_VTABLE: u32 = 0x0073_FC54;
+pub const SOLID_VTABLE: u32 = 0x0073_FC54;
+/// The entity definition's vtable.
+pub const ENTITY_DEF_VTABLE: u32 = 0x0073_cc04;
 const CAR_BODY_VTABLE: u32 = 0x0073_8E9C;
 const HINGED_VTABLE: u32 = 0x0073_D23C;
 const MOUNTED_VTABLE: u32 = 0x0073_E62C;

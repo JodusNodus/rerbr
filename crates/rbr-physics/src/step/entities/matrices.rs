@@ -9,7 +9,7 @@ use std::cell::Ref;
 use std::ops::Range;
 
 use crate::collision::grid_copy::{ContactEnd, FramedGrid, GridCopy};
-use crate::collision::layout::CarCollision;
+use crate::collision::layout::SolverState;
 use crate::entities::carry::{carry, carry_grid, Frames, Passage};
 use crate::entities::frame::Hook;
 use crate::entities::layout::Entities;
@@ -36,7 +36,7 @@ pub(crate) fn load_row(host: &dyn Host, mem: &mut Mem, at: u32) -> Vec4 {
     if t.entities.read(at).is_some() {
         host.ran_direct();
     }
-    SolidView::new(mem, &t.entities).with_defs(Some(&t.defs)).row(at)
+    SolidView::new(mem, &t.entities).with_defs(Some(&t.defs.world)).row(at)
 }
 
 /// The row stored at `at` (see [`load_row`]).
@@ -128,7 +128,7 @@ struct HeldFrames<'a> {
     esp: u32,
     walk_depth: u32,
     entities: Ref<'a, Entities>,
-    collision: &'a CarCollision,
+    collision: &'a SolverState,
     out: Range<u32>,
     /// Whether the carry read a held solid's pose words (as `not_kept_on_held`).
     on_held: bool,
@@ -149,7 +149,7 @@ impl HeldFrames<'_> {
         SolidView::new(self.mem, &self.entities)
             .with_drag_flags(Some(self.drag_flags))
             .with_debug_flags(Some(self.debug_flags))
-            .with_defs(Some(self.defs))
+            .with_defs(Some(&self.defs.world))
             .with_collision(Some(self.collision))
     }
 }

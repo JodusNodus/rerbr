@@ -6,7 +6,7 @@
 //! Left out, as they write nothing: the material lookups (whose flags the edge table ignores and whose other results
 //! are dropped) and the debug walk the physics' debug flags gate.
 
-use crate::car_body::helpers::cross_normalized;
+use crate::math::vec::cross_normalized;
 use crate::math::vec::Vec4;
 
 /// Vertex slots, and their normals.

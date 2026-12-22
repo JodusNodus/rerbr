@@ -1,10 +1,10 @@
 //! The collision state a step holds typed (`notes/physics.md` "Store seam"): the solver's contact and offset rows with
 //! their counts, and the car's grids whole (ids 0-9: the load-time mesh data, the hit bytes the edge tests leave
 //! included, and the vertices the one edge add moves). Their tables ([`RowsHeadObj`] and [`ContactRowObj`] in [`ContactRows`],
-//! [`OffsetRowObj`], the counts, [`GridHitsObj`]), the storage a step holds ([`CarCollision`]), its store
+//! [`OffsetRowObj`], the counts, [`GridHitsObj`]), the storage a step holds ([`SolverState`]), its store
 //! ([`CollisionView`]).
 //!
-//! The counts, every row and the grids' bytes are the only copy once the boot is done (`CarCollision::retired`): never
+//! The counts, every row and the grids' bytes are the only copy once the boot is done (`SolverState::retired`): never
 //! lowered after it, and the image's boot words go with them; so are the events' body and partner words (pool and heap alike,
 //! held as `EntityId`s from their initialisation or the lift's walk of the solver's list), and the cell links' records
 //! from their registration. Per call (no step holds them) the view is the image. The rest stays
@@ -30,15 +30,15 @@ use super::solver::{
     BODY_CONTACT_ROW, BODY_OFFSET_ROW, BODY_POSITION, BODY_PROGRESS, SOLVER_CONTACT_ROW, SOLVER_CONTACT_ROWS,
     SOLVER_EVENTS, SOLVER_OFFSET_COUNT, SOLVER_OFFSET_ROW, SOLVER_OFFSET_ROWS,
 };
+use crate::collision::contact::Contact;
 use crate::collision::contact_solver::ContactRow;
 use crate::collision::store::CollisionStore;
 use crate::entities::layout::{Entities, EntityId};
+use crate::exe_view::PHYSICS_GLOBAL;
 use crate::math::vec::Vec4;
 use crate::mem::Mem;
-use crate::physics_core::layout::PHYSICS_GLOBAL;
-use crate::rigid_body::contact::Contact;
 use crate::store::defs::Blocks;
-use crate::store::defs::Defs;
+use crate::store::defs::WorldDefs;
 use crate::store::{Object, Raw};
 
 /// The solver's rows: 64 contact rows (a body's, 8 rows each) and 64 offset rows (a body's, 8 offsets each).
@@ -530,7 +530,7 @@ impl CollisionTyped {
 /// The collision state in typed storage over a step: where it lives and the state, in a cell borrowed by each access
 /// alone (the passes call each other and the bodies through the host).
 #[derive(Clone, Debug, PartialEq)]
-pub struct CarCollision {
+pub struct SolverState {
     pub image: CollisionImage,
     pub typed: RefCell<CollisionTyped>,
     /// The cell grid's table (its slots on first touch).
@@ -539,12 +539,12 @@ pub struct CarCollision {
     pub links: CellLinks,
 }
 
-impl CarCollision {
+impl SolverState {
     /// The collision state built at boot for `solver`, decoded from `view` (`CollisionTyped::decode`), with the cell
     /// grid's table and links built alongside the boot's entities.
     pub fn new_at_boot(view: &Mem, solver: u32, cells: CellTable, links: CellLinks) -> Self {
         let image = CollisionImage { solver };
-        CarCollision { image, typed: RefCell::new(CollisionTyped::decode(view, image)), cells, links }
+        SolverState { image, typed: RefCell::new(CollisionTyped::decode(view, image)), cells, links }
     }
 
     /// The byte ranges the typed state alone holds from the end of boot: the counts, the rows, the grids' bytes, the
@@ -639,7 +639,7 @@ impl CarCollision {
         (at - base < EVENT_SIZE).then_some((ev, at - base))
     }
 
-    /// [`CarCollision::event_at`], mutable.
+    /// [`SolverState::event_at`], mutable.
     fn event_at_mut(t: &mut CollisionTyped, at: u32) -> Option<(&mut HeldEvent, u32)> {
         let off = at.wrapping_sub(super::events::POOL_EVENTS);
         if off < t.pool.len() as u32 * EVENT_SIZE {
@@ -757,9 +757,9 @@ pub(super) fn on_image<T>(mem: &Mem, f: impl FnOnce(&Mem) -> T) -> T {
 /// window progress, the contact-row link `+0x274`) are theirs.
 pub struct CollisionView<'a> {
     mem: &'a mut Mem,
-    held: Option<&'a CarCollision>,
+    held: Option<&'a SolverState>,
     entities: Option<&'a Entities>,
-    defs: Option<&'a Defs>,
+    defs: Option<&'a WorldDefs>,
     stage: Option<&'a Blocks>,
     /// The typed collision cell when the view holds no car (the image views' bank-grid hits).
     bank: Option<&'a RefCell<CollisionTyped>>,
@@ -772,7 +772,7 @@ impl<'a> CollisionView<'a> {
     }
 
     /// The store with the step's held definitions (the world flags).
-    pub fn with_defs(self, defs: Option<&'a Defs>) -> Self {
+    pub fn with_defs(self, defs: Option<&'a WorldDefs>) -> Self {
         CollisionView { defs, ..self }
     }
 
@@ -836,7 +836,7 @@ impl<'a> CollisionView<'a> {
     }
 
     /// The body filed in `link` (its +12 word): the held links' item where held, else the image's.
-    pub(crate) fn link_body(&self, link: u32) -> u32 {
+    pub fn link_body(&self, link: u32) -> u32 {
         self.node_owner(link)
     }
 
@@ -877,17 +877,17 @@ impl<'a> CollisionView<'a> {
     }
 
     #[inline]
-    fn solver(&self, solver: u32) -> Option<&'a CarCollision> {
+    fn solver(&self, solver: u32) -> Option<&'a SolverState> {
         self.held.filter(|h| h.image.holds(solver))
     }
 
     #[inline]
-    fn contact_rows(&self, rows: u32) -> Option<(&'a CarCollision, usize)> {
+    fn contact_rows(&self, rows: u32) -> Option<(&'a SolverState, usize)> {
         self.held.and_then(|h| Some((h, h.image.contact_index(rows)?)))
     }
 
     #[inline]
-    fn offset_row(&self, row: u32) -> Option<(&'a CarCollision, usize)> {
+    fn offset_row(&self, row: u32) -> Option<(&'a SolverState, usize)> {
         self.held.and_then(|h| Some((h, h.image.offset_index(row)?)))
     }
 
@@ -898,7 +898,7 @@ impl<'a> CollisionView<'a> {
     }
 
     /// The held car grid slot of `grid` (ids 0 to 9) and this view's hold on it.
-    fn car_grid(&self, grid: u32) -> Option<(&'a CarCollision, usize)> {
+    fn car_grid(&self, grid: u32) -> Option<(&'a SolverState, usize)> {
         self.held.and_then(|h| Some((h, CollisionImage::car_grid_at(grid)?.0)))
     }
 
@@ -962,7 +962,7 @@ impl<'a> CollisionView<'a> {
     }
 
     /// The held car grid holding `at` (its slot and the byte's offset in it).
-    fn car_grid_at(&self, at: u32) -> Option<(&'a CarCollision, usize, usize)> {
+    fn car_grid_at(&self, at: u32) -> Option<(&'a SolverState, usize, usize)> {
         let (id, off) = CollisionImage::car_grid_at(at)?;
         self.held.filter(|h| !h.typed.borrow().car_grids.is_empty()).map(|h| (h, id, off))
     }
@@ -998,7 +998,7 @@ impl<'a> CollisionView<'a> {
     /// The bounds of the probe's collision tree's subtrees ([`crate::collision::mesh::TreeBounds`]), for the ground
     /// queries below: build once per stage, the tree is static.
     pub fn ground_bounds(&self) -> crate::collision::mesh::TreeBounds {
-        use crate::stage::layout::CollisionQuery;
+        use crate::collision::query::CollisionQuery;
         let grid = CollisionQuery::WheelProbe.system(self.mem);
         crate::collision::mesh::TreeBounds::of(self, self.tree_root(grid))
     }
@@ -1018,10 +1018,11 @@ impl<'a> CollisionView<'a> {
     ) -> Option<rerbr_car_contract::GroundHit> {
         use super::solver_hosts::SampleHost;
         use crate::collision::mesh::{mesh_ray_query, node_walk_bounded};
-        use crate::entities::layout::sample_indexed;
+        use crate::collision::query::CollisionQuery;
         use crate::entities::material_table::Indexed;
-        use crate::physics_core::layout::material;
-        use crate::stage::layout::{CollisionQuery, MATERIAL_TABLE};
+        use crate::material;
+        use crate::stage::store::sample_indexed;
+        use crate::stage::typed::MATERIAL_TABLE;
 
         /// The material samples, as the step's direct samples take them: the stage table's texel, else 0. The table is
         /// the held stage's where one is held (retired from the image).
@@ -1030,7 +1031,7 @@ impl<'a> CollisionView<'a> {
             fn sample(&mut self, byte: u32, low: f32, high: f32) -> u32 {
                 let found = match self.1 {
                     Some(stage) => {
-                        let view = crate::stage::layout::StageView::new(Some(stage), &self.0).typed_only();
+                        let view = crate::stage::typed::StageView::new(Some(stage), &self.0).typed_only();
                         sample_indexed(&view, MATERIAL_TABLE, byte as u8, low, high)
                     }
                     None => sample_indexed(&self.0, MATERIAL_TABLE, byte as u8, low, high),
@@ -1099,11 +1100,11 @@ impl<'a> CollisionView<'a> {
     /// segments, without a wall, or where no definition is held.
     pub fn brake_wall_hit(
         &self,
-        def: Option<crate::physics_core::layout::PhysicsDef>,
+        def: Option<crate::store::defs::PhysicsDef>,
         at: [f32; 2],
     ) -> Option<rerbr_car_contract::BrakeWallHit> {
         let def = def?;
-        let wall = self.manager_wall(crate::physics_core::layout::wall_manager());
+        let wall = self.manager_wall(crate::exe_view::wall_manager());
         if wall == 0 {
             return None;
         }
@@ -1123,7 +1124,7 @@ impl<'a> CollisionView<'a> {
     /// Whether a segment from `from` to one of `ends` (world) crosses a brake wall segment's crossing edge
     /// (`collision::wall::spokes_cross`; the contract's `WorldQuery::brake_wall_crossed`). Writes nothing.
     pub fn brake_wall_crossed(&self, from: [f32; 3], ends: &[[f32; 3]]) -> bool {
-        let wall = self.manager_wall(crate::physics_core::layout::wall_manager());
+        let wall = self.manager_wall(crate::exe_view::wall_manager());
         wall != 0 && crate::collision::wall::spokes_cross(self, wall, from, ends)
     }
 
@@ -1140,7 +1141,7 @@ impl<'a> CollisionView<'a> {
     ) {
         use crate::collision::mesh::node_walk_bounded;
         use crate::collision::mesh_hit::face_vertex;
-        use crate::stage::layout::CollisionQuery;
+        use crate::collision::query::CollisionQuery;
 
         out.clear();
         let centre = crate::math::vec::Vec3 {
@@ -1616,8 +1617,8 @@ mod tests {
     #[test]
     fn mesh_tags_read_the_held_mesh() {
         use crate::collision::store::CollisionStore as _;
-        use crate::physics_core::layout::push_item;
-        use crate::physics_core::layout::PHYSICS_GLOBAL;
+        use crate::exe_view::PHYSICS_GLOBAL;
+        use crate::store::entity_lists::push_item;
         let (physics_at, state, water) = (0x30000, 0x31000, 0x20000);
         let mut mem = Mem::new();
         mem.map(PHYSICS_GLOBAL, &[0; 4]);

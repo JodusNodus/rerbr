@@ -93,3 +93,21 @@ impl StageStore for Mem {
         self.u8(data + row * SIDE + column) as u32
     }
 }
+
+/// The material table's lookup by index: slot `index` of the table at `this`, if it has one.
+pub fn sample_indexed<S: StageStore + ?Sized>(
+    store: &S,
+    this: u32,
+    index: u8,
+    f: f32,
+    b: f32,
+) -> crate::entities::material_table::Indexed {
+    use crate::entities::material_table::Indexed;
+    match store.material_slot(this, index) {
+        SlotLookup::NoTable => Indexed::NoTable,
+        SlotLookup::OutOfRange => Indexed::OutOfRange,
+        SlotLookup::At(slot) => {
+            Indexed::Texel(store.material_texel(slot, super::material::cell(f), super::material::cell(b)))
+        }
+    }
+}

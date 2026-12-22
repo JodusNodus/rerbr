@@ -8,19 +8,7 @@ use crate::mem::Mem;
 /// `CPhysics::CState::RegWall` (0x5263d0) after its choice of `list`, and `E34LinkList10::PushItem` (0x4e6af0), the
 /// same code: `item` goes to the tail through its link at +0x10 (next, previous, list).
 /// The list words go through the store (held in a step, the image in the boot and per call), in the original's order.
-pub fn push_item(store: &mut impl EntityListStore, list: u32, item: u32) {
-    let tail = store.list_word(list + 4);
-    store.set_list_word(item + 0x14, tail);
-    store.set_list_word(item + 0x10, 0);
-    if tail != 0 {
-        store.set_list_word(tail + 0x10, item);
-    } else {
-        store.set_list_word(list, item);
-    }
-    store.set_list_word(list + 4, item);
-    store.set_list_word(item + 0x18, list);
-    store.set_list_word(list + 8, store.list_word(list + 8).wrapping_add(1));
-}
+pub use rbr_world::store::entity_lists::push_item;
 
 /// `E34Link10::UnlinkA` (0x4e41a0) on the link at `link` (an item's +0x10): out of its list, the neighbours (or the
 /// list's head and tail) joined, the link cleared. The list's count is the caller's.
@@ -143,10 +131,7 @@ pub fn set_mounted_state(mem: &mut Mem, body: u32, state: u32) {
     mem.set_u32(body + 0x580, state);
 }
 
-/// The function at `object`'s vtable byte offset `slot_offset`.
-pub fn vtable_target(mem: &Mem, object: u32, slot_offset: u32) -> u32 {
-    crate::exe_view::slot(mem.u32(object), slot_offset)
-}
+pub use rbr_world::exe_view::vtable_target;
 
 /// The word at `at`.
 pub fn word(mem: &Mem, at: u32) -> u32 {

@@ -62,6 +62,11 @@ pub fn f32(at: u32) -> f32 {
     f32::from_bits(u32(at))
 }
 
+/// The function at `object`'s vtable byte offset `slot_offset`: the target word of its vtable.
+pub fn vtable_target<R: crate::store::Raw + ?Sized>(mem: &R, object: u32, slot_offset: u32) -> u32 {
+    slot(mem.u32(object), slot_offset)
+}
+
 /// The function at vtable byte offset `slot` of the vtable at `vtable`.
 pub fn slot(vtable: u32, slot: u32) -> u32 {
     u32(vtable.wrapping_add(slot))
@@ -70,6 +75,9 @@ pub fn slot(vtable: u32, slot: u32) -> u32 {
 /// The exe's static objects' addresses, which its `.data` holds at load and nothing writes: `E36Collect`'s object
 /// (`BigB` collects on it; its content is `ecx`).
 pub const COLLECT_OBJECT: u32 = 0x7c7040;
+
+/// The collect object's three `.rdata` constants (1.0, 2.2 and 0.75), which `E36Collect` reads.
+pub const COLLECT_CONSTANTS: [u32; 3] = [0x0079_5e14, 0x0073_9488, 0x0072_f448];
 
 /// The `.data` words a step reads as constants: the pointer to the wall manager (`WALL_MANAGER_GLOBAL`, which the
 /// raycast and the grid build read) and [`COLLECT_OBJECT`]. Each is a word of the exe's file data that no run writes.

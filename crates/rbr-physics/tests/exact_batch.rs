@@ -248,7 +248,7 @@ fn accum_250_walks_the_gravity_and_scales_it_into_the_force() {
     let blocks = held_defs(&mem, def, mem.u32(body + 0x34));
     let mut calls = Accum::default();
     assert_eq!(
-        accumulate_forces(&mut CoreView::new(&mut mem, None).with_defs(Some(&blocks)), &mut calls, body, temp),
+        accumulate_forces(&mut CoreView::new(&mut mem, None).with_defs(Some(&blocks.world)), &mut calls, body, temp),
         Some(())
     );
     assert_eq!(calls.0, ["base", "point", "walk", "accumulate"]);
@@ -260,14 +260,14 @@ fn accum_250_walks_the_gravity_and_scales_it_into_the_force() {
     let mut mem = setup(0.5, 0x4000);
     let blocks = held_defs(&mem, def, mem.u32(body + 0x34));
     let mut calls = Accum::default();
-    accumulate_forces(&mut CoreView::new(&mut mem, None).with_defs(Some(&blocks)), &mut calls, body, temp);
+    accumulate_forces(&mut CoreView::new(&mut mem, None).with_defs(Some(&blocks.world)), &mut calls, body, temp);
     assert_eq!(calls.0[..2], ["hook", "base"]);
 
     // A zero inverse mass stops after the base.
     let mut mem = setup(0.0, 0);
     let blocks = held_defs(&mem, def, mem.u32(body + 0x34));
     let mut calls = Accum::default();
-    accumulate_forces(&mut CoreView::new(&mut mem, None).with_defs(Some(&blocks)), &mut calls, body, temp);
+    accumulate_forces(&mut CoreView::new(&mut mem, None).with_defs(Some(&blocks.world)), &mut calls, body, temp);
     assert_eq!(calls.0, ["base"]);
 }
 

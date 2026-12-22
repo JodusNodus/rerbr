@@ -19,6 +19,11 @@ mod pages;
 pub mod runtime;
 pub use pages::{Pages, Snapshot as PagesSnapshot};
 
+/// The value the game gives a stack word the original reads without anything having written it in the step (residue,
+/// notes/physics.md "Stack residue is behaviour"): 0, which as a float lane is 0.0, so lanewise arithmetic on it makes
+/// no NaN, infinity or denormal.
+pub const RESIDUE: u32 = 0;
+
 /// Storage for a [`Mem`] outside the byte map.
 pub trait Backend: Send + Sync + UnwindSafe + RefUnwindSafe {
     /// Fills `out` with the bytes at `at..`; false when any of them is not mapped.

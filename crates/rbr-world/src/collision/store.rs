@@ -17,8 +17,8 @@ use crate::collision::layout::{
     edge_edge_vertices, load_material_pair, load_sat_box, material_manager, shape_axis, shape_extent, ColGrid,
     EntrySlot, SEG_COUNT, SEG_INDEX,
 };
+use crate::material;
 use crate::math::vec::{Vec3, Vec4};
-use crate::physics_core::layout::material;
 use crate::store::Raw;
 
 /// A collision event's two sides, named by the body they belong to.

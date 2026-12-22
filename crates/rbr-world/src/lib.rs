@@ -6,6 +6,7 @@
 
 pub use rbr_math::fpu;
 
+pub mod collision;
 pub mod drive_line;
 pub mod entities;
 pub mod exe_view;

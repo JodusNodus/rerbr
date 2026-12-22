@@ -24,7 +24,7 @@ const OWNER: usize = 14;
 impl ContactRecord {
     /// The frame's record before `CE36SubBlock::Init`.
     pub fn new() -> Self {
-        ContactRecord([crate::step::RESIDUE; 16])
+        ContactRecord([crate::mem::RESIDUE; 16])
     }
 
     /// The 16 words `InitFull` copies.

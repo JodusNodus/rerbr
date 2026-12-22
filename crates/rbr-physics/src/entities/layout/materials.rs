@@ -1,9 +1,7 @@
 //! `E44MatTable`: the build, the stores and the slot lookups.
 
-use crate::entities::material_table::{Indexed, MaterialEntry, MaterialTable};
-use crate::entities::store::SlotLookup;
+use crate::entities::material_table::{MaterialEntry, MaterialTable};
 use crate::mem::Mem;
-use crate::stage::store::StageStore;
 
 pub use rbr_world::stage::store::{SLOT_SIZE, TABLE_COUNT, TABLE_SELF};
 
@@ -45,12 +43,4 @@ pub fn fill_ones(mem: &mut Mem, at: u32) {
     }
 }
 
-/// The material table's lookup by index: slot `index` of the table at `this`, if it has one. The slot sampling is
-/// NGP's (`stage::layout::material`), which also reads `b`.
-pub fn sample_indexed<S: StageStore + ?Sized>(store: &S, this: u32, index: u8, f: f32, b: f32) -> Indexed {
-    match store.material_slot(this, index) {
-        SlotLookup::NoTable => Indexed::NoTable,
-        SlotLookup::OutOfRange => Indexed::OutOfRange,
-        SlotLookup::At(slot) => Indexed::Texel(crate::stage::layout::sample_slot(store, slot, f, b)),
-    }
-}
+pub use rbr_world::stage::store::sample_indexed;
