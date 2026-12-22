@@ -77,9 +77,9 @@ export RBR_NGP_PHYSICS=$PWD/ngp-physics.rbz
 eval "$(scripts/fetch-test-data.sh ~/rerbr-test-data)"   # sets RBR_RECORDINGS
 ```
 
-They include the RSF sessions `scripts/legacy-gate.sh` runs (`rsf/`), without the game's and the car packs' files: their
-`session.bin` holds those files' sha256 (`harness/session.py --strip`), and `rsf_compare.py` takes the setups from your
-RallySimFans install (`RBR_RSF`), failing on a file whose hash differs (a car pack updated since).
+The published RSF sessions store hashes of game and car-pack files. `harness/session.py --strip` prepares
+those bundles, and the compatibility tests read the recordings. The archived comparator can resolve the
+original drive's setup from `RBR_RSF` and check its hash.
 
 ## Running it
 
@@ -89,8 +89,8 @@ viewer, which starts the physics process. `cargo build --workspace` builds every
 
 Run `./dev` for the command list. Use `./dev test physics` for the physics crate, `./dev check` for the Rust
 checks and `./dev gate` for the physical Golf on Playground. Use `./dev ngp-gate PACK_DIR` to check
-the NGP Golf against the Playground baseline, or `./dev legacy-gate` for the original recording comparison. On Windows `./dev` adds no `sdl-static` feature: build and test with cargo and
-`--features rbr-input/sdl-static`, as in Set up above.
+the NGP Golf against the Playground baseline. The [archived original comparison](../notes/verification.md#original-recorded-drive)
+runs in a separate checkout. On Windows, build and test with cargo and `--features rbr-input/sdl-static`, as in Set up above.
 
 `./dev run` (`scripts/launcher.sh`) builds them and starts the launcher with the overrides below, taken from the main checkout's
 `original/` folder where it has them. Settings > General > Physics offers NGP 7 and Experimental (Physical).
@@ -145,7 +145,7 @@ physics lives: [physics-map.md](physics-map.md).
 | Path | What |
 | --- | --- |
 | `scripts/` | `rust-check.sh`, `gate.sh`, `test.sh`, `heavy.sh`, `fetch-test-data.sh`, `launcher.sh`, `render-shots.py`, `weather-sheet.py`, `grade-chart.py`, `bench.py`, `school-sweep.sh`, `stage-sweep.sh`, `package.sh`, generators of Rust tables (`gen-*.py`), NGP tools |
-| `harness/` | compares recorded drives (`rsf_compare.py`, the legacy gate) and our-physics tooling: Physical's scorecards, pad/limit/grip scripts, telemetry and FFB ([README](../harness/README.md)) |
+| `harness/` | Physical's scorecards, pad and grip tests, telemetry, FFB and recording packaging ([README](../harness/README.md)) |
 | `data/` | test data hashes and file lists, the reference shot list, generator inputs |
 | `docs/` | this guide, the install guide, the car folder's definition (`cars.md`), the reference shots and clips |
 | `original/` | original binaries and game data, gitignored apart from their hashes |
@@ -153,9 +153,9 @@ physics lives: [physics-map.md](physics-map.md).
 
 ## Rules
 
-- NGP 7's port is frozen (tag `ngp-frozen`): no refactors of it. It stays bit-exact against drive2 through
-  `scripts/legacy-gate.sh`, run when a change touches the NGP port, its world or its step. Physical is checked
-  by `scripts/gate.sh`, `rerbr-car-tests` and its autopilot traces. Where the original and a nicer formula disagree, the original wins.
+- NGP 7's port is frozen at tag `ngp-frozen`. Its current driving regression uses `./dev ngp-gate PACK_DIR`
+  and the recorded Golf checkpoints on Playground. Physical is checked by `scripts/gate.sh`,
+  `rerbr-car-tests` and its autopilot traces.
 - Presentation (rendering, sound, HUD, launcher) never changes the physics. It reads values after a step
   through `rbr_physics::step::read` or copies a payload at an existing host sink.
 - One module or crate per system. Shared files (`renderer.rs`, `viewer.rs`, both `live.rs`, `lib.rs`, `Cargo.toml`,
@@ -217,7 +217,7 @@ Some changes need more:
 | sound | a short audio render |
 | a file format | a test that parses every retail file it covers |
 | Driving and stage changes | `scripts/gate.sh` checks the built-in Golf on Playground with the limits in `data/playground-gate.csv` and checks two mixed-loop traces for equality. `--quick` runs the same gate. |
-| NGP port, its world or its step | `scripts/legacy-gate.sh` compares drive2 attempt 5 (physics PASS 84084/84084). `--perf BASE_BIN` compares step cost against another release build. |
+| NGP port, its world or its step | `./dev ngp-gate PACK_DIR` replays the fixed Golf controls and compares the state with the Playground baseline. |
 
 ## Physics changes
 

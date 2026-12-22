@@ -18,7 +18,7 @@ while empty and blocks Start when missing or unsupported). No plugin instruction
 Cars: NGP's `physics.rbz` (`--ngp-physics`) and community packs (`--rsf-car`, `rbr_formats::rsf`); a v2 car spec with an `ngp` namespace (`--car-spec FILE`, `notes/car-model.md`) is written as a pack in a temporary folder and loaded as one.
 
 ReRBR steps NGP physics only (user decision): `rbr-standalone --boot` needs `--ngp-physics` and refuses a 1.02
-snapshot; the launcher and the viewer's `--live` go through it. The exactness proof is `harness/rsf_compare.py
+snapshot; the launcher and the viewer's `--live` go through it. The archived exactness proof (checkout `dfa33a13b`) is `harness/rsf_compare.py
 $RBR_RECORDINGS/rsf/drive2 --attempt 5 --sections physics` (84084/84084). The 1.02 behaviour arms are gone from
 `rbr-physics`/`rbr-step`; 1.02 direct-call vectors remain only for functions NGP shares unchanged.
 
@@ -45,7 +45,7 @@ refused (`validate`). RSF's 7.5.779 and later releases are checked, then added, 
    (`rbr_formats::ngp::compat`: reads found by content, tables and decoded code compared; "reads unchanged" does
    not prove the physics is the same, so step 2 decides).
 2. Drives made with that version: record with the harness (as drive1 and drive2 were made with 779), then
-   `harness/rsf_compare.py ... --sections physics` and the gate matrix ([verification.md](verification.md)) must all
+   the original comparator and matrix on `ngp-frozen` ([verification.md](verification.md#original-recorded-drive)) must all
    be equal. 779 (RSF's `RBR_NGP_v4.1`, `NGP.dll` 7.5.779.508, sha256 `cf351cdf...01ec`) compares as *reads
    unchanged*: all 25 ranges found (moved up to 0x14140), every table equal, `physics.rbz` identical but for the
    revision line, ~8 % of `.text` new or changed. Known equal only on drive2 attempt 5 (snow, Ford Focus RS WRC 06,
@@ -275,7 +275,7 @@ about `+0x9a0` times `+0x9c0`/`+0x9c4` (`inv_arm`, `inv_rack` from 0x53b900; nam
 
 NGP keeps the torque and gate and changes the curve and output (`car_body::ffb_curve::curve`, NGP's `0x10042120`; `sensitivity`,
 `rbr_gameplay::ffb::{magnitude, dead_zone, racing_gate}`, `rbr_input::ffb::Wheel`; launcher `[ffb]`,
-`rbr-standalone --ffb-sensitivity G,T,S`, `--trace-out` `.ext` vs `harness/rsf_compare.py`):
+`rbr-standalone --ffb-sensitivity G,T,S`, `--trace-out` `.ext` vs the archived `harness/rsf_compare.py`):
 
 - The racing gate's exe detail, past `0x5403e0` case 0xb (`0x5407b2`, called from 778 `0x1003c3eb`): it holds when `[[0x8951d0] + 4]` is set
   (not traced), or in app state 1 with FFB on (`0x1660ed4`) and `0x5fe390(0)` on `[0x167ea70]` (slot 0 not running,
@@ -562,7 +562,7 @@ and G923 PS (crossover-ffb, `notes/references`); type-checked for Windows only, 
 ### RSF settings
 
 What an RSF drive's force feedback, wheel and aids take (`rbr_formats::rsf::settings`, CLI `rsf-settings`;
-`harness/rsf_compare.py`; the launcher imports none of them). Keys, addresses, defaults and precedence are in the
+the archived `harness/rsf_compare.py`; the launcher imports none of them). Keys, addresses, defaults and precedence are in the
 module docs; drive observations only:
 
 - Sensitivity: drive2 runs 280/250/280, S 110 x 250 % = 275 maps the recorded torque exactly. The driven cars'

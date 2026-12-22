@@ -13,8 +13,6 @@ Usage: ./dev COMMAND [ARGS...]
   gate [--quick]       Verify the physical Golf on Playground
   ngp-gate PACK_DIR    Replay the NGP Golf on Playground
   compat-check         Run Rust checks with installed data
-  legacy-gate [--quick] [--perf BASE_BIN]
-                       Compare NGP with the recorded drive
   bench                Benchmark frame rate
   shots                Render reference shots (--list lists them)
   package              Build the player download in dist/
@@ -53,7 +51,6 @@ case "$command" in
     gate) exec "$scripts/gate.sh" "$@" ;;
     ngp-gate) exec "$scripts/ngp-playground-check.sh" "$@" ;;
     compat-check) exec "$scripts/compat-check.sh" "$@" ;;
-    legacy-gate) exec "$scripts/legacy-gate.sh" "$@" ;;
     bench) exec "$scripts/bench.py" "$@" ;;
     shots) exec "$scripts/render-shots.py" "$@" ;;
     package) exec "$scripts/heavy.sh" "$scripts/package.sh" "$@" ;;

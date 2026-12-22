@@ -7,24 +7,10 @@
   ffb_trace.py magnitudes SESSION.bin [--from S] [--seconds N]
                                               `seconds magnitude` lines of the constant force's SetParameters (EFF1)
                                               from S seconds after the first non-zero one minus 1 s, for ffb_play
-  ffb_trace.py ours SESSION.bin EXT [--last STEP]
-                                              `seconds magnitude` lines for ffb_play of ours: our magnitude of each
-                                              driving step (rsf_compare's trace, EXT = ours.bin.ext) at its STP1 time,
-                                              on `magnitudes`' time base, up to STEP (the physics parting)
-  ffb_trace.py steps SESSION.bin EXT RSF_DIR OURS_DIR [--raw-offset NS] [--last STEP]
-                                              RSF's level at the wheel for each set against Proton's level of the
-                                              magnitudes rsf_compare's matching allows it (ours at its step or the
-                                              step before its frame, the gate's 0, ...; per class, misses listed),
-                                              the device chain (the level of the set's own magnitude), ours
-                                              (`ffb_trace.sh ours` of the `ours` lines) against the line due, and the
-                                              delay from step end (RSF: STP1; ours: the line's time) to the wheel.
-                                              NS: CLOCK_MONOTONIC - CLOCK_MONOTONIC_RAW at the run (Wine's QPC is
-                                              RAW / 100, the trace MONOTONIC; RSF's delays only; default
-                                              RSF_DIR/raw_offset, written by ffb_trace.sh rsf, else left out)
-  ffb_trace.py compare RSF_DIR OURS_DIR... --out PNG [--seconds N]
+  ffb_trace.py compare REFERENCE_DIR CANDIDATE_DIR... [--out PNG] [--seconds N]
                                               the level over time of each trace (aligned at their first non-zero
                                               level), sampled every 1 ms: equal share, largest difference; a PNG
-                                              of RSF (blue) and each of ours (orange) above their differences
+                                              of the reference (blue) and each candidate (orange) above their differences
 
 A trace line (ffb_trace.c): `ns tid path op ret ...`; op sff (EVIOCSFF: id type dir length delay level, envelope),
 rmff (EVIOCRMFF: id), ev (EV_FF write: code value; code 96 FF_GAIN, 97 FF_AUTOCENTER, else the effect id played).
@@ -32,16 +18,19 @@ rmff (EVIOCRMFF: id), ev (EV_FF write: code value; code 96 FF_GAIN, 97 FF_AUTOCE
 import argparse
 import glob
 import os
+import struct
 import sys
+import zlib
 
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import rsf_compare as rc  # noqa: E402
 import session as rss  # noqa: E402
-from rsf_compare import BLUE, ORANGE, plot  # noqa: E402
 
 FF_GAIN, FF_AUTOCENTER, FF_CONSTANT = 96, 97, 0x52
+CONSTANT_FORCE = "13541c20-8e33-11d0-9ad0-00a0c9a06e35"
+DIEP_GAIN, DIEP_DIRECTION, DIEP_TYPESPECIFICPARAMS = 0x4, 0x40, 0x100
+BLUE, ORANGE, GREY = (31, 119, 180), (255, 127, 14), (225, 225, 225)
 
 
 def read(directory):
@@ -72,9 +61,34 @@ def wine_level(m):
 
 
 def constant_sets(s):
-    """(qpc, magnitude) arrays of the constant force's SetParameters, as rsf_compare.recorded_ffb takes them."""
-    sets, _ = rc.recorded_ffb(s)
-    return np.array([q for q, _ in sets], dtype=np.int64), np.array([m for _, m in sets], dtype=np.int64)
+    """The constant force's successful SetParameters as (QPC, signed magnitude); the QPC is
+    the call's (qpc_call) when the session has it, else the record's, taken after the call returns. Each effect
+    keeps what it was made with (EFF1 create) and changes the magnitude only with DIEP_TYPESPECIFICPARAMS and the
+    direction only with DIEP_DIRECTION (a negative first axis negates the magnitude); a gain other than 10000 (create,
+    or DIEP_GAIN) changes what reaches the wheel and is rejected."""
+    held, out = {}, []
+    for e in s.tagged("EFF1"):
+        p, bad = e["params"], e["hresult"] & 0x80000000
+        if e["op"] == 1 and e["type"] == CONSTANT_FORCE and not bad:
+            arg = 0xFFFFFFFF  # creation sets every parameter it is given
+        elif e["op"] == 2 and e["effect"] in held and not bad:
+            arg = e["arg"]
+        else:
+            continue
+        state = held.setdefault(e["effect"], {"m": None, "d": 0})
+        if p is not None:
+            if arg & DIEP_GAIN and p["gain"] != 10000:
+                raise SystemExit("effect %d's gain is %d at QPC %d, not 10000" % (e["effect"], p["gain"], e["qpc"]))
+            if arg & DIEP_TYPESPECIFICPARAMS and len(p["specific"]) >= 4:
+                state["m"] = struct.unpack_from("<i", p["specific"])[0]
+            if arg & DIEP_DIRECTION and p["directions"]:
+                state["d"] = p["directions"][0]
+        if e["op"] == 2 and state["m"] is not None:
+            out.append((e.get("qpc_call", e["qpc"]), -state["m"] if state["d"] < 0 else state["m"]))
+    return (
+        np.array([qpc for qpc, _ in out], dtype=np.int64),
+        np.array([magnitude for _, magnitude in out], dtype=np.int64),
+    )
 
 
 def summary(directory, session_path=None):
@@ -149,110 +163,6 @@ def magnitudes(session_path, start, seconds):
     return "".join("%.6f %d\n" % (a - t0, b) for a, b in zip(t[keep], m[keep]))
 
 
-def our_steps(s, ext_path, last):
-    """(seconds, magnitude, step) of each driving step (substeps 1) up to `last`: what our wheel is sent, from
-    rsf_compare's `.ext` (the magnitude, 0 outside the racing gate), at its StepForward's time on `magnitudes`' base
-    (1 s before RSF's first non-zero set)."""
-    ext = rc.read_ext(ext_path)
-    sent = np.where(ext["state"] == rc.DRIVING, ext["magnitude"], 0)
-    m = dict(zip(ext["post"].tolist(), sent.tolist()))
-    q, sets = constant_sets(s)
-    q0 = q[np.nonzero(sets)[0][0]]
-    return [((r["qpc"] - q0) / s.qpc_frequency + 1.0, m[r["post"]], r["post"]) for r in s.tagged("STP1")
-            if r["substeps"] == 1 and r["post"] in m and r["post"] <= last]
-
-
-def ours_lines(session_path, ext_path, last):
-    return "0.000000 0\n" + "".join("%.6f %d\n" % (t, v) for t, v, _ in
-                                     our_steps(rss.read(session_path), ext_path, last) if t >= 0)
-
-
-def pct(d):
-    return "p10/p50/p90/p99 %s ms, max %.2f" % ("/".join("%.2f" % v for v in np.percentile(d, [10, 50, 90, 99])),
-                                                  max(d))
-
-
-def steps(session_path, ext_path, rsf_dir, ours_dir, raw_offset, last):
-    """RSF's wheel writes against ours per step, and ours (ffb_play) against its lines. RSF: the k-th play follows the
-    k-th SetParameters (check_calls), so each write carries a set; its level must be Proton's level of one of the
-    magnitudes rsf_compare's matching allows that set (`ffb_candidates`: ours at the set's step or the step before
-    its frame, the racing gate's 0, ...), each counted by class; a write whose set falls past `last` or our run is
-    not compared, and counted."""
-    s = rss.read(session_path)
-    if raw_offset is None and os.path.exists(os.path.join(rsf_dir, "raw_offset")):  # ffb_trace.sh rsf's, at the start
-        raw_offset = float(open(os.path.join(rsf_dir, "raw_offset")).read())
-    ext = rc.read_ext(ext_path)
-    keep = ext["post"] <= last
-    posts, state, ours = ext["post"][keep], ext["state"][keep], ext["magnitude"][keep]
-    clock = rc.step_clock(s)
-    q, sets = constant_sets(s)
-    plays, level = [], None
-    for t, op, f in read(rsf_dir):
-        if op == "sff":
-            level = f[6]
-        elif op == "ev" and f[1] not in (FF_GAIN, FF_AUTOCENTER):
-            plays.append((t, level))
-    n = min(len(plays), len(q))
-    first = next((r["qpc"] for r in s.tagged("STP1") if r["substeps"] != rc.SETTLE_SUBSTEPS), None)
-    cls, rows, literal, window = rc.ffb_candidates(q[:n], clock, s.qpc_frequency, posts, state, first)
-    got = np.array([lv if lv is not None else -1 << 40 for _, lv in plays[:n]], dtype=np.int64)
-    # the candidates as levels; a write matches when its level is one of them (NaN candidates never match)
-    level_of = lambda v: np.where(np.isnan(v), np.nan, wine_level(np.nan_to_num(v)).astype(np.float64))  # noqa: E731
-    cand = np.concatenate([np.where(rows >= 0, ours[np.maximum(rows, 0)], np.nan), literal], axis=1)
-    ok = (level_of(cand) == got[:, None]).any(axis=1)
-    run = cls != "not_run"
-    chain = int((got == wine_level(sets[:n])).sum())
-    lines = ["RSF: %d writes paired with SetParameters (%d sets, %d plays); level == Proton's level of the set's own "
-             "magnitude %d (the device chain)" % (n, len(q), len(plays), chain),
-             "RSF vs ours: %d of %d writes at Proton's level of a magnitude ours allows (%s); %d not compared "
-             "(past the steps run%s)" % (int((ok & run).sum()), int(run.sum()), ", ".join(
-                 "%s %d/%d" % (c, int((ok & (cls == c)).sum()), int((cls == c).sum())) for c in rc.CLASSES[:-1]),
-                 int((~run).sum()), " or --last %d" % last if last < 2 ** 32 else "")]
-    misses = np.nonzero(run & ~ok)[0]
-    steps_ = rc.steps_at(q[:n], clock)
-    for i in misses[:10]:
-        lines.append("  miss: write %d at step %d (%s): level %d, ours %s" % (
-            i, steps_[i], cls[i], got[i], [int(ours[r]) for r in rows[i] if r >= 0] +
-            [int(v) for v in literal[i] if not np.isnan(v)]))
-    # the delay from a step's end (STP1, on CLOCK_MONOTONIC by raw_offset) to its first write
-    if raw_offset is None:
-        lines.append("RSF: step end -> wheel not measured (give --raw-offset)")
-    else:
-        end = {r["post"]: r["qpc"] * 100 + raw_offset for r in s.tagged("STP1")}
-        first_write = {}
-        for i in np.nonzero(run & ok & (cls == "plain"))[0]:
-            first_write.setdefault(int(steps_[i]), plays[i][0])
-        delay = [(t - end[p]) / 1e6 for p, t in first_write.items() if p in end]
-        if delay:
-            lines.append("RSF: step end -> wheel %s (%d steps)" % (pct(delay), len(delay)))
-    # ours: ffb_play's start is not traced; take the shift at which the most writes hold the line due
-    lo = our_steps(s, ext_path, last)
-    lt = np.array([t for t, _, _ in lo if t >= 0])
-    lw = wine_level([v for t, v, _ in lo if t >= 0])
-    lp = [p for t, _, p in lo if t >= 0]
-    ot, ol = levels(read(ours_dir))
-    if not len(ot):
-        return "\n".join(lines + ["ours: no writes in %s" % ours_dir])
-    start = np.nonzero((ol != 0) & (ol != -1))[0]
-    base = ot[start[0]] - lt[np.nonzero(lw != -1)[0][0]] * 1e9
-
-    def due(b):
-        i = np.searchsorted(lt * 1e9 + b, ot, side="right") - 1
-        return (i >= 0) & (lw[np.maximum(i, 0)] == ol), i, b
-
-    hit, idx, b = max((due(b) for b in base + np.arange(-3e6, 0.5e6, 2e4)), key=lambda x: int(x[0].sum()))
-    during = (idx >= 0) & (idx < len(lt) - 1)
-    ours_level, delay = {}, []
-    for j in np.nonzero(hit & during)[0]:
-        if lp[idx[j]] not in ours_level:
-            ours_level[lp[idx[j]]] = ol[j]
-            delay.append((ot[j] - (lt[idx[j]] * 1e9 + b)) / 1e6)
-    lines.append("ours: %d writes while the lines ran, %d at the level of the line due, %d not; %d steps reached the "
-                 "wheel, line time -> wheel %s" % (during.sum(), (hit & during).sum(), (~hit & during).sum(),
-                                                  len(ours_level), pct(delay) if delay else "-"))
-    return "\n".join(lines)
-
-
 def held_levels(directory, seconds):
     """The level the device holds on a 1 ms grid from 1 s before the first non-zero level, for `seconds`."""
     t, v = levels(read(directory))
@@ -283,6 +193,48 @@ def in_order(ours, ref):
     return n
 
 
+def write_png(path, rgb):
+    """An RGB uint8 image [h, w, 3] as PNG (zlib, struct)."""
+    h, w, _ = rgb.shape
+    raw = b"".join(b"\0" + rgb[y].tobytes() for y in range(h))
+
+    def chunk(kind, body):
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body) & 0xFFFFFFFF)
+
+    with open(path, "wb") as f:
+        f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) +
+                chunk(b"IDAT", zlib.compress(raw, 6)) + chunk(b"IEND", b""))
+
+
+def plot(path, x, series, width=1000, height=200):
+    """Draw the min and max trace samples in each pixel column."""
+    img = np.full((height, width, 3), 255, dtype=np.uint8)
+    x = np.asarray(x, dtype=np.float64)
+    ys = [np.asarray(y, dtype=np.float64) for y, _ in series]
+    finite = np.concatenate([y[np.isfinite(y)] for y in ys] + [np.zeros(0)])
+    if not len(x) or not len(finite):
+        write_png(path, img)
+        return None
+    x0, x1 = float(x.min()), float(x.max())
+    y0, y1 = float(finite.min()), float(finite.max())
+    if y1 - y0 < 1e-12:
+        y0, y1 = y0 - 1, y1 + 1
+    for q in (1, 2, 3):
+        img[height * q // 4, :] = GREY
+        img[:, width * q // 4] = GREY
+    col = np.clip(((x - x0) / max(x1 - x0, 1e-12) * (width - 1)).astype(int), 0, width - 1)
+    for y, (_, colour) in zip(ys, series):
+        ok = np.isfinite(y)
+        row = np.clip(((y1 - y[ok]) / (y1 - y0) * (height - 1)).astype(int), 0, height - 1)
+        c = col[ok]
+        lo, hi = np.full(width, height, int), np.full(width, -1, int)
+        np.minimum.at(lo, c, row)
+        np.maximum.at(hi, c, row)
+        for px in np.nonzero(hi >= 0)[0]:
+            img[lo[px]:hi[px] + 1, px] = colour
+    write_png(path, img)
+
+
 def compare(rsf_dir, ours_dirs, out, seconds):
     ref = held_levels(rsf_dir, seconds)
     ref_seq = distinct(rsf_dir)
@@ -296,7 +248,7 @@ def compare(rsf_dir, ours_dirs, out, seconds):
         diff = (np.roll(got[:n], lag) - ref[:n])[5:-5]
         seq = distinct(d)
         lines.append("%s vs %s over %.1f s (1 ms grid, shifted %+d ms): equal %.4f, |diff| max %d, mean %.2f; "
-                     "levels given %d vs %d, %d of ours in RSF's order" % (
+                     "levels given %d vs %d, %d in the reference's order" % (
                          d, rsf_dir, n / 1000.0, lag, float((diff == 0).mean()), int(np.abs(diff).max()),
                          float(np.abs(diff).mean()), len(seq), len(ref_seq), in_order(seq[:len(ref_seq) + 50], ref_seq)))
         panels.append((np.roll(got[:n], lag), np.r_[np.zeros(5), diff, np.zeros(5)]))
@@ -320,18 +272,9 @@ def main():
     a.add_argument("session")
     a.add_argument("--from", dest="start", type=float, default=0.0)
     a.add_argument("--seconds", type=float, default=10.0)
-    a = sub.add_parser("ours")
-    a.add_argument("session")
-    a.add_argument("ext")
-    a.add_argument("--last", type=int, default=2**32)
-    a = sub.add_parser("steps")
-    for name in ("session", "ext", "rsf", "ours"):
-        a.add_argument(name)
-    a.add_argument("--raw-offset", type=float)
-    a.add_argument("--last", type=int, default=2**32)
     a = sub.add_parser("compare")
-    a.add_argument("rsf")
-    a.add_argument("ours", nargs="+")
+    a.add_argument("reference")
+    a.add_argument("candidates", nargs="+")
     a.add_argument("--out")
     a.add_argument("--seconds", type=float, default=10.0)
     o = ap.parse_args()
@@ -339,12 +282,8 @@ def main():
         print(summary(o.dir, o.session))
     elif o.cmd == "magnitudes":
         sys.stdout.write(magnitudes(o.session, o.start, o.seconds))
-    elif o.cmd == "ours":
-        sys.stdout.write(ours_lines(o.session, o.ext, o.last))
-    elif o.cmd == "steps":
-        print(steps(o.session, o.ext, o.rsf, o.ours, o.raw_offset, o.last))
     else:
-        print(compare(o.rsf, o.ours, o.out, o.seconds))
+        print(compare(o.reference, o.candidates, o.out, o.seconds))
 
 
 if __name__ == "__main__":
