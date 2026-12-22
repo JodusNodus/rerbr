@@ -44,7 +44,7 @@ fn roadsides(ground: &Ground, grass: &MultiPolygon) -> [Mesh; 8] {
     let mut rows = std::array::from_fn(|_| Mesh::default());
     // Offset rings follow the actual disturbed gravel outline, including forks.
     // The first pass is cut short, the second is taller and patchier.
-    for (layer, setback) in [1.18, 3.4, 6.6, 12.5].into_iter().enumerate() {
+    for (layer, setback) in [0.88, 2.85, 6.6, 12.5].into_iter().enumerate() {
         let scrub = layer >= 2;
         let spacing = if scrub { 5.4 } else { 3.75 };
         for polygon in grass.buffer(-setback) {
@@ -63,7 +63,14 @@ fn roadsides(ground: &Ground, grass: &MultiPolygon) -> [Mesh; 8] {
                     if scrub && (open || (275. ..575.).contains(&x) && (165. ..365.).contains(&y)) {
                         continue;
                     }
-                    if r(322) > [0.87, 0.68, 0.63, 0.63][layer] + 0.57 * patch {
+                    let growth =
+                        rbr_btb_writer::roadside::growth(x / super::UNITS_PER_METRE, y / super::UNITS_PER_METRE);
+                    let keep = if scrub {
+                        0.63 + 0.57 * patch
+                    } else {
+                        [0.83, 0.66][layer] + 0.61 * (growth - 0.5) + 0.21 * patch
+                    };
+                    if r(322) > keep {
                         continue;
                     }
                     let wet = dryness(x, y) < 0.44;
@@ -85,6 +92,7 @@ fn roadsides(ground: &Ground, grass: &MultiPolygon) -> [Mesh; 8] {
                         usize::from(dryness(x, y) > 0.59)
                     };
                     let height = [0.35, 0.66, 1.05, 1.55][layer] * (0.68 + 0.55 * r(325) + 0.22 * patch);
+                    let height = if scrub { height } else { height * (0.53 + 0.75 * growth) };
                     let height = if open { height.min(0.39) } else { height };
                     let span = spacing * (0.94 + 0.48 * r(326));
                     let roots = std::array::from_fn(|j| {
