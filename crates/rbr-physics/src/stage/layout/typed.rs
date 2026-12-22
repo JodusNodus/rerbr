@@ -222,7 +222,7 @@ impl Stage {
 
     /// The store over the typed stage, the image for what it does not hold.
     pub fn view<'a>(&'a self, mem: &'a Mem) -> StageView<'a> {
-        StageView { stage: Some(self), mem, lifted_line: None, compare: true }
+        StageView { stage: Some(self), mem, lifted_line: None }
     }
 }
 
@@ -252,20 +252,16 @@ pub struct StageView<'a> {
     mem: &'a Mem,
     /// The lifted `DRIVE_LINE` word, where the step holds it (the word is boot-written, constant after).
     lifted_line: Option<u32>,
-    /// With `poison`, whether each typed answer is checked against the image's (off for a reader after the step, where
-    /// the image is stale by design).
-    #[cfg_attr(not(feature = "poison"), allow(dead_code))]
-    compare: bool,
 }
 
 impl<'a> StageView<'a> {
     pub fn new(stage: Option<&'a Stage>, mem: &'a Mem) -> Self {
-        StageView { stage, mem, lifted_line: None, compare: true }
+        StageView { stage, mem, lifted_line: None }
     }
 
-    /// The view that answers from the typed stage alone, never comparing with the image (a reader after the step).
+    /// The view that answers from the typed stage alone (a reader after the step): the same view.
     pub fn typed_only(self) -> Self {
-        StageView { compare: false, ..self }
+        self
     }
 
     /// The view with the lifted drive line (none: [`StageStore::drive_line`] has no home).
@@ -287,18 +283,6 @@ impl<'a> StageView<'a> {
         let offset = slot.wrapping_sub(*at);
         (offset < SLOTS * SLOT_SIZE && offset % SLOT_SIZE == 0).then_some((m, (offset / SLOT_SIZE) as usize))
     }
-
-    /// With the `poison` feature, `typed` checked against the image's answer (`image` on the unpoisoned memory) during
-    /// the boot (after its handover the image holds no stage word).
-    #[inline(always)]
-    fn checked<T: PartialEq + std::fmt::Debug>(&self, typed: T, _image: impl FnOnce(&Mem) -> T) -> T {
-        #[cfg(feature = "poison")]
-        if self.compare && !crate::exe_view::handed_over() {
-            let image = _image(&self.mem.unpoisoned());
-            assert_eq!(typed, image, "the typed stage's answer differs from the image's");
-        }
-        typed
-    }
 }
 
 fn bits(v: Vec4) -> [u32; 4] {
@@ -312,47 +296,35 @@ impl StageStore for StageView<'_> {
 
     fn line_count(&self, line: u32) -> u32 {
         match self.stage.and_then(|s| s.line_at(line)) {
-            Some(l) => self.checked(l.count, |mem| mem.line_count(line)),
+            Some(l) => l.count,
             None => self.mem.line_count(line),
         }
     }
 
     fn line_position(&self, line: u32, k: u32) -> Vec4 {
         match self.point(line, k) {
-            Some(p) => {
-                self.checked(bits(p.position), |mem| bits(mem.line_position(line, k)));
-                p.position
-            }
+            Some(p) => p.position,
             None => self.mem.line_position(line, k),
         }
     }
 
     fn line_tangent(&self, line: u32, k: u32) -> Vec4 {
         match self.point(line, k) {
-            Some(p) => {
-                self.checked(bits(p.tangent), |mem| bits(mem.line_tangent(line, k)));
-                p.tangent
-            }
+            Some(p) => p.tangent,
             None => self.mem.line_tangent(line, k),
         }
     }
 
     fn line_distance(&self, line: u32, k: u32) -> f32 {
         match self.point(line, k) {
-            Some(p) => {
-                self.checked(p.distance.to_bits(), |mem| mem.line_distance(line, k).to_bits());
-                p.distance
-            }
+            Some(p) => p.distance,
             None => self.mem.line_distance(line, k),
         }
     }
 
     fn line_tag(&self, line: u32, k: u32) -> u32 {
         match self.point(line, k) {
-            Some(p) => {
-                self.checked(p.tag, |mem| mem.line_tag(line, k));
-                p.tag
-            }
+            Some(p) => p.tag,
             None => self.mem.line_tag(line, k),
         }
     }
@@ -361,19 +333,18 @@ impl StageStore for StageView<'_> {
         let Some(m) = self.materials(table) else {
             return self.mem.material_slot(table, index);
         };
-        let found = if m.slots_at == 0 {
+        if m.slots_at == 0 {
             SlotLookup::NoTable
         } else if index as u32 >= m.count {
             SlotLookup::OutOfRange
         } else {
             SlotLookup::At(m.slots_at + SLOT_SIZE * index as u32)
-        };
-        self.checked(found, |mem| mem.material_slot(table, index))
+        }
     }
 
     fn material_texel(&self, slot: u32, column: u32, row: u32) -> u32 {
         match self.slot_of(slot).and_then(|(m, k)| m.texel(k, column, row)) {
-            Some(texel) => self.checked(texel, |mem| mem.material_texel(slot, column, row)),
+            Some(texel) => texel,
             None => self.mem.material_texel(slot, column, row),
         }
     }

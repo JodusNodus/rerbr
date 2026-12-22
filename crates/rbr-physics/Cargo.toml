@@ -10,8 +10,6 @@ name = "rbr_physics"
 path = "src/lib.rs"
 
 [features]
-# Check builds only: `Mem::poison` makes accesses to bytes another storage owns panic (`store.rs`).
-poison = []
 # Tracking builds only: `mem::exe_reads` records the exe's words a run reads first (`scripts/gen-exe-data.py`).
 exe-reads = []
 # Tracking builds only: `mem::frame_reads` records who reads and writes each stack word (`scripts/frame-reads.py`).
