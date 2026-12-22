@@ -807,7 +807,7 @@ impl Form {
         }
         let mut args = launch.args(viewer_extra);
         args.extend(extra);
-        if physics != crate::physics::PhysicsProfile::Physical {
+        if physics.reads_ngp_archive(car) {
             args.extend(["--ngp-physics".to_owned(), self.ngp_archive()]);
         }
         let sensitivity = self.ffb_cars.of(Some(&car.key), self.ffb.sensitivity);
@@ -1930,7 +1930,7 @@ mod tests {
     /// player's aids, the Drive page's setup and the tyres' force (its trail when the switch is on, else the standalone's; a
     /// line at the wheel either way) and the road's texture on its own switch,
     /// with the saves, the profile, the replay, the ghosts and the UDP telemetry as every physics, without what it refuses (the
-    /// force trials); it refuses what the standalone would (a retail slot car) before starting.
+    /// force trials); a retail slot car drives on it with NGP's archive, which holds its physics folder.
     #[test]
     fn the_physical_car_starts_with_a_command_the_standalone_takes() {
         let rsf = Car { group: Some("Rally 2".into()), year: Some(2019), ..Car::default() };
@@ -1943,13 +1943,15 @@ mod tests {
         assert_eq!(PhysicsProfile::Experimental.season_physics(), rbr_season::event::ngp_physics());
         let pack = Car { physics: catalog::Physics::Pack("/p".into()), ..Car::default() };
         let archive = Car { physics: catalog::Physics::Archive, ..Car::default() };
-        // Every mode (a quick rally, a circuit, the school, a championship) drives the pack car and refuses a retail slot
-        // car; no other profile refuses a car.
-        assert_eq!(PhysicsProfile::Physical.refusal(&pack), None);
-        assert!(PhysicsProfile::Physical.refusal(&archive).is_some_and(|r| r.contains("pack car")));
-        for profile in [PhysicsProfile::Ngp, PhysicsProfile::Experimental] {
+        // Every mode (a quick rally, a circuit, the school, a championship) drives the pack car and the retail slot car;
+        // the physical car reads NGP's archive for the slot car only, where its physics folder is.
+        for profile in [PhysicsProfile::Physical, PhysicsProfile::Ngp, PhysicsProfile::Experimental] {
+            assert_eq!(profile.refusal(&pack), None);
             assert_eq!(profile.refusal(&archive), None);
+            assert!(profile.reads_ngp_archive(&archive));
         }
+        assert!(!PhysicsProfile::Physical.reads_ngp_archive(&pack));
+        assert!(PhysicsProfile::Ngp.reads_ngp_archive(&pack));
         // A spec car with no NGP data drives on the physical car only: every other profile says so before the start.
         let bare = Car { physics: catalog::Physics::Spec("/v/car.json".into()), no_ngp: true, ..Car::default() };
         assert_eq!(PhysicsProfile::Physical.refusal(&bare), None);

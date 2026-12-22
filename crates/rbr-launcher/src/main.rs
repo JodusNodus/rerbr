@@ -66,7 +66,7 @@
 //! weather and the mud on the glass); the wiper key (I by default, in the Controls section) steps it while driving.
 //! The headlight key (L by default) switches the headlights and tail lights off and on: on from the start in the
 //! dark, off by day.
-//! NGP uses the install's `physics.rbz`. Physical drives pack and spec cars without the archive.
+//! NGP uses the install's `physics.rbz`. Physical drives pack and spec cars without the archive, and retail slots from it.
 //! The catalog includes spec cars, retail slots with NGP data (`catalog::ngp_cars`) and
 //! every pack car, raced from its pack in slot 5 as RSF installs it; the
 //! retail slot 5 is then left out (it is the RSF car last picked). The pack cars are the game folder's RSF cache

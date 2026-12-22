@@ -11,8 +11,8 @@ use super::place::start_pose;
 use crate::car_tests::Prepared;
 
 /// The chosen car's spec, for the physical build: a pack car (`--rsf-car`/`--car-pack`, resolved into the race's
-/// `car_source`, its spec imported pack -> spec) or a `--car-spec` file read as it stands.
-/// A retail slot car has neither: refused, since the physical car builds from a spec's core.
+/// `car_source`, its spec imported pack -> spec), a `--car-spec` file read as it stands, or a retail slot car's
+/// physics folder in NGP's `physics.rbz` (`--ngp-physics`) imported as a spec, as NGP's boot does (`rbr_ngp_car::import_retail`).
 pub struct RaceCar {
     pub spec: rbr_car_spec::car::Car,
 }
@@ -31,7 +31,17 @@ pub fn race_car(race: &crate::boot::Race, spec_path: Option<&std::path::Path>) -
         let spec = rbr_ngp_car::read_car(path).map_err(|e| format!("--car-spec {e}"))?;
         return Ok(RaceCar { spec });
     }
-    Err("--physics physical needs a pack car (--rsf-car or --car-pack) or --car-spec FILE: the physical car is built from its spec".into())
+    if race.ngp_physics.as_os_str().is_empty() {
+        return Err("--physics physical: a retail slot car needs NGP's physics.rbz (--ngp-physics), where its physics folder is; else a pack car (--rsf-car or --car-pack) or --car-spec FILE".into());
+    }
+    let dir = crate::boot::retail_dir(race.car)?;
+    let spec = rbr_ngp_car::import_retail(&race.ngp_physics, &dir)?;
+    // A slot no NGP car was installed into keeps 1.02's stock files, which state no engine (NGP 7.4.778's own archive
+    // has only these; the launcher lists the slots with NGP data alone, `catalog::ngp_cars`).
+    if spec.engine.torque.is_none() {
+        return Err(format!("car {} ({dir}): the archive's slot holds 1.02's stock files, not an NGP car", race.car));
+    }
+    Ok(RaceCar { spec })
 }
 
 /// Whether our car drives `race` live: tarmac, gravel and snow, on the tyre catalogue's types for the race's tyre
@@ -194,6 +204,34 @@ mod tests {
     use rbr_gameplay::setup::{CarSetup, Setup, Slot};
 
     const CAR: &str = "Ford_Fiesta_Rally2_ngp7";
+
+    /// A retail slot car's spec is its physics folder in NGP's archive: every slot an NGP car was installed into
+    /// builds, a slot with 1.02's stock files is refused by name, and none without the archive.
+    #[test]
+    fn a_retail_slot_car_builds_from_ngp_s_archive() {
+        use rbr_gameplay::weather::Weather;
+        let Some(archive) = std::env::var_os("RBR_NGP_PHYSICS") else { return };
+        let weather =
+            Weather { map: 54, row: None, letter: 0, cloud: 0, cloud_letter: 0, preset: 0, wetness: 0, wear: 0 };
+        let race = |car| crate::boot::Race::quick_race(54, car, 4, weather, archive.clone().into());
+        for car in 0..8 {
+            let dir = rbr_gameplay::setup::CAR_FOLDERS[car as usize];
+            let stock = !rbr_ngp_car::import_retail(std::path::Path::new(&archive), dir).unwrap().namespaces
+                [rbr_ngp_car::NAMESPACE]
+                .files
+                .iter()
+                .any(|f| f.name.eq_ignore_ascii_case("common.lsp") && f.lines.iter().any(|l| l.contains("_NGP")));
+            match race_car(&race(car), None) {
+                Ok(chosen) => {
+                    assert!(!stock, "car {car}");
+                    build(&race(car), &chosen, "curve").unwrap();
+                }
+                Err(e) => assert!(stock && e.contains("stock files"), "car {car}: {e}"),
+            }
+        }
+        let bare = crate::boot::Race { ngp_physics: Default::default(), ..race(4) };
+        assert!(race_car(&bare, None).is_err_and(|e| e.contains("--ngp-physics")));
+    }
 
     #[test]
     fn only_a_pack_with_no_player_setup_gets_the_physical_gravel_default() {

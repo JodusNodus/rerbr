@@ -64,6 +64,36 @@ pub fn read_dir(dir: &Path) -> Result<Vec<PackFile>, String> {
     Ok(out)
 }
 
+/// A retail slot car as a spec: the files of its physics folder `dir` (`Physics/s_i2003/`, the exe's table) in NGP's
+/// `physics.rbz` at `archive` (separators and case as the archive stores them), imported as a pack's
+/// ([`import`]): NGP's boot and the physical car load a retail slot car through it.
+pub fn import_retail(archive: &Path, dir: &str) -> Result<rbr_car_spec::car::Car, String> {
+    use std::io::Read;
+    let mut zip = rbr_formats::rbz::open(archive).map_err(|e| format!("{}: {e}", archive.display()))?;
+    let prefix = dir.replace('\\', "/").to_ascii_lowercase();
+    let mut files = Vec::new();
+    for k in 0..zip.len() {
+        let mut entry = zip.by_index(k).map_err(|e| format!("{}: {e}", archive.display()))?;
+        let name = entry.name().map_err(|e| format!("{}: {e}", archive.display()))?.replace('\\', "/");
+        let Some(rest) = name.to_ascii_lowercase().strip_prefix(&prefix).map(|_| name[prefix.len()..].to_owned())
+        else {
+            continue;
+        };
+        if rest.is_empty() || rest.ends_with('/') {
+            continue;
+        }
+        let mut bytes = Vec::new();
+        entry.read_to_end(&mut bytes).map_err(|e| format!("{}/{name}: {e}", archive.display()))?;
+        files.push(PackFile { name: rest, bytes });
+    }
+    if files.is_empty() {
+        return Err(format!("{}: no files under {dir}", archive.display()));
+    }
+    files.sort_by(|a, b| a.name.cmp(&b.name));
+    let name = prefix.trim_end_matches('/').rsplit('/').next().unwrap_or(&prefix).to_owned();
+    Ok(import(&name, &files).map_err(|e| format!("{}/{dir}: {e}", archive.display()))?.car)
+}
+
 /// Writes a pack's files under `dir`.
 pub fn write_dir(files: &[PackFile], dir: &Path) -> Result<(), String> {
     for f in files {

@@ -5,7 +5,7 @@ Open **Settings > General > Physics** and choose a car model.
 | Model | Cars | How it drives |
 | --- | --- | --- |
 | **NGP 7** (default) | Retail slots with NGP data, pack cars and spec cars with NGP data | ReRBR reproduces NGP 7.4.778. This requires the NGP archive and DLL. |
-| **Experimental (Physical)** | Pack cars and spec cars, including cars without NGP data | ReRBR uses its own suspension, drivetrain, [tyres](tyre-model.md) and damage simulation. It runs without the NGP archive or DLL. |
+| **Experimental (Physical)** | Pack cars and spec cars, including cars without NGP data, and retail slots with NGP data | ReRBR uses its own suspension, drivetrain, [tyres](tyre-model.md) and damage simulation. It runs without the NGP DLL, and without the NGP archive except for retail slot cars. |
 
 Both choices support rallies, circuits, school and championships. Each keeps separate times, records, ghosts
 and championships. Replays use the physics version they were recorded with. See the [physical car design](../notes/physical-car.md)

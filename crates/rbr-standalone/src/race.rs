@@ -114,17 +114,17 @@ fn read_setup(
     if !text.trim_start().starts_with('{') {
         return Ok((Some(setup_root_of(path, &text)?), None));
     }
+    let spec = rbr_car_spec::car::Setup::from_json(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+    // Our physical car builds from the spec's setup (a retail slot car's spec too); NGP's text is for NGP's boot.
+    if physical {
+        return Ok((None, Some(spec)));
+    }
     let car = car.ok_or_else(|| {
         format!(
             "{}: a spec setup (.json) needs a pack car or a spec car (--rsf-car, --car-pack, --car-spec)",
             path.display()
         )
     })?;
-    let spec = rbr_car_spec::car::Setup::from_json(&text).map_err(|e| format!("{}: {e}", path.display()))?;
-    // Our physical car builds from the spec's setup; NGP's text is for NGP's boot.
-    if physical {
-        return Ok((None, Some(spec)));
-    }
     let ngp =
         rbr_ngp_car::player::ngp_setup_text(car, surface, &spec).map_err(|e| format!("{}: {e}", path.display()))?;
     Ok((Some(setup_root_of(path, &ngp)?), Some(spec)))
