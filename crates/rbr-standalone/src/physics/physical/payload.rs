@@ -2,12 +2,12 @@
 //! points, FMOD block, sound words, dash and poll reads, made from the contract's reads. Nothing is written into
 //! NGP's image.
 
-use rbr_physics::step::runner::CAR_BYTES;
 use rbr_recording::gearbox::{self, Gearbox};
 use rbr_recording::hud::{Hud, RaceHud};
 use rbr_recording::particles::{CarDamage, RimGrind};
 use rbr_recording::shift::{self, ShiftPoints};
 use rbr_recording::sound::{FmodBlock, Sound};
+use rbr_recording::CAR_BYTES;
 use rbr_recording::{pose, WHEELS, WHEEL_BYTES};
 use rerbr_car_contract::{CarPhysics, WheelRead};
 
@@ -263,12 +263,12 @@ impl Physical {
     /// The dash's inputs: the drive-line parameter, the motion, whether the engine runs, the water
     /// ([`Physical::water`]) and the boost are ours; the sensors (brakes, engine gate, battery) a healthy car's. The boost is the engine model's
     /// charge pressure (Pa) on a turbo car, 0 on another, as NGP's gauge reads; the `curve` model has none (0).
-    pub fn dash_state(&self) -> rbr_physics::step::read::DashState {
+    pub fn dash_state(&self) -> rbr_recording::dash::DashState {
         let pose = self.pose();
         let (engine, turbo) = self.car.engine_telemetry();
-        rbr_physics::step::read::DashState {
+        rbr_recording::dash::DashState {
             parameter: self.hint,
-            motion: rbr_physics::rigid_body::layout::CarMotion {
+            motion: rbr_recording::pose::CarMotion {
                 position: pose.position,
                 orientation: pose.orientation,
                 linear_velocity: pose.velocity,
@@ -299,8 +299,8 @@ impl Physical {
 
     /// The input poll's car words: the gear in use in NGP's numbers (2 first); the automatic gearbox the player's
     /// settings turned on (which, as NGP's, takes the direct gear actions out of the poll).
-    pub fn poll_state(&self) -> rbr_physics::step::read::PollState {
-        rbr_physics::step::read::PollState {
+    pub fn poll_state(&self) -> rbr_recording::input::PollState {
+        rbr_recording::input::PollState {
             car_missing: false,
             vcu_enabled: u32::from(self.aids.settings().auto_gears),
             gear_in_use: (self.car.drive().gear + 1).max(0) as u32,
@@ -309,7 +309,7 @@ impl Physical {
 }
 
 /// The emit's force per m/s of speed the hit takes off the car (G). NGP's emit is the penalty force of a contact point
-/// times 0.08 (`rbr_physics::car_body::damage::impact_scale`), which grows with the car's speed loss in the step: the
+/// times 0.08 (`car_body::damage::impact_scale` in `rbr-physics`), which grows with the car's speed loss in the step: the
 /// Corolla's live emits in drive-tanner-damage ran 1030 to 1400 per m/s of speed lost in a step
 /// (`rbr_render::particles::car::FORCE_PER_SPEED_DROP`, 1400), and the scream (8000, `rbr_sound::impact`) comes at a
 /// loss of about 6 m/s (21 km/h) in one step. Ours resolves a hit as an impulse in a step or two, so the same

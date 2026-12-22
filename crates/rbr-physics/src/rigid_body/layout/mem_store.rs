@@ -18,8 +18,6 @@ use crate::rigid_body::store::{HookPair, Motion, RigidStore, RingHeader, StateRo
 
 pub use rbr_world::entities::layout::solid_words::SolidWords;
 
-/// The settings' `MaxTimeStep`, and the two limits the velocity clamp reads.
-
 /// The body's matrix, ten words from `+0x110` (the state's matrix at `+0x30`).
 const MATRIX: u32 = 0x110;
 

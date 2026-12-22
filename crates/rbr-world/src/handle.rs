@@ -5,6 +5,7 @@
 
 use std::cell::RefCell;
 use std::sync::Arc;
+use std::sync::Mutex;
 
 use rerbr_car_contract::{BrakeWallHit, CarPose, GroundHit, SurfaceRead, WorldQuery};
 
@@ -34,12 +35,15 @@ pub struct WorldHandle {
     pub start: Option<([f32; 3], [f32; 4])>,
     /// The stage's drive line (`CDriveLine`'s address in the image).
     pub drive_line: u32,
+    /// The car's pose after its boot step, where the snapshot came from a held state (its car's, as the
+    /// runner reads between steps); a car-less boot's handle has none.
+    pub car_pose: Option<CarPose>,
     /// The pointer globals captured at the boot's handover, where the boot handed over (a held state's
     /// handle): the queries' exe-view reads take the singletons from it, as the runner's held reads do
     /// (`Runner::with_held`'s scope); `None` reads the image's words.
     pub singletons: Option<crate::exe_view::Singletons>,
     /// The probe tree's subtree bounds (`TreeBounds`), built by the first ground query and kept for the stage.
-    ground_bounds: Arc<RefCell<Option<Arc<crate::collision::mesh::TreeBounds>>>>,
+    ground_bounds: Arc<Mutex<Option<Arc<crate::collision::mesh::TreeBounds>>>>,
 }
 
 impl WorldHandle {
@@ -54,8 +58,9 @@ impl WorldHandle {
             solver: None,
             start: Some(start),
             drive_line,
+            car_pose: None,
             singletons: None,
-            ground_bounds: Arc::new(RefCell::new(None)),
+            ground_bounds: Arc::new(Mutex::new(None)),
         }
     }
 
@@ -64,7 +69,8 @@ impl WorldHandle {
         &self,
         build: impl FnOnce() -> crate::collision::mesh::TreeBounds,
     ) -> Arc<crate::collision::mesh::TreeBounds> {
-        self.ground_bounds.borrow_mut().get_or_insert_with(|| Arc::new(build())).clone()
+        let mut bounds = self.ground_bounds.lock().expect("the ground bounds lock");
+        bounds.get_or_insert_with(|| Arc::new(build())).clone()
     }
 
     /// The physics definition, where one is held.

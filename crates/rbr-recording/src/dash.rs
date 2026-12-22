@@ -181,6 +181,20 @@ impl Dash {
     }
 }
 
+/// The dash's inputs (DSH1) after the step: the driveline parameter, the
+/// car's motion for the wrong-way test, the water, brake, engine, battery,
+/// boost and running words.
+pub struct DashState {
+    pub parameter: f32,
+    pub motion: crate::pose::CarMotion,
+    pub water: f32,
+    pub brakes: u32,
+    pub engine: f32,
+    pub battery: f32,
+    pub boost: f32,
+    pub engine_runs: bool,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -12,7 +12,7 @@ pub fn curve(torque: f32, muted: bool, sensitivity: f32) -> f32 {
     }
     let exponent = torque.abs() * (100.0 / sensitivity);
     let p = f64::from(0.975f32).powf(f64::from(exponent)) as f32;
-    crate::ngp::sign(torque) as f32 * (1.0 - p)
+    sign(torque) as f32 * (1.0 - p)
 }
 
 /// The index of the ini's percentages (gravel, tarmac, snow) NGP takes for the car's surface word
@@ -35,6 +35,18 @@ pub fn sensitivity(base: f32, surface: u32, percent: [i32; 3]) -> f32 {
         1.0
     } else {
         s
+    }
+}
+
+/// NGP's sign: 0 for a zero, else -1 or 1 by the sign bit (NaN too, unlike 1.02's 0). The same helper
+/// `rbr-physics`'s `ngp::sign` keeps for its other ports.
+fn sign(x: f32) -> i32 {
+    if x == 0.0 {
+        0
+    } else if x.is_sign_negative() {
+        -1
+    } else {
+        1
     }
 }
 

@@ -1,19 +1,10 @@
 //! The car's solid motion for NGP's UDP telemetry: the solids' words where a store holds them, else the image's.
 
+pub use rbr_recording::pose::CarMotion;
+
 use super::SolidWords;
 
 use super::{ACCEL_ANGULAR_EST, ACCEL_LINEAR_EST, ANGULAR_VELOCITY, LINEAR_VELOCITY, ORIENTATION, POSITION};
-
-/// The car's solid motion in the image's units.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct CarMotion {
-    pub position: [f32; 3],
-    pub orientation: [f32; 4],
-    pub linear_velocity: [f32; 3],
-    pub angular_velocity: [f32; 3],
-    pub linear_acceleration: [f32; 3],
-    pub angular_acceleration: [f32; 3],
-}
 
 /// The motion of the car at `car`.
 pub fn car_motion<S: SolidWords>(store: &S, car: u32) -> CarMotion {

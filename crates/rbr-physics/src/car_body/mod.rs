@@ -15,7 +15,7 @@ pub mod downforce;
 pub mod drag;
 pub mod edge;
 pub mod emit;
-pub mod ffb_curve;
+pub use rbr_world::ffb_curve;
 pub mod forces;
 pub mod forward;
 pub mod helpers;

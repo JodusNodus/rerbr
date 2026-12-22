@@ -50,13 +50,13 @@ pub fn start_pose(car: &rerbr_car_physics::Car, boot: CarPose, world: &WorldHand
 }
 
 /// NGP's lane test on the car at `pose` (at its centre of gravity) whose progress is `hint` on `line`: the lane
-/// verdict ([`rbr_physics::car_body::assist::lane_verdict`]) on its offset from the line's point there.
+/// verdict ([`rbr_world::drive_line::lane_verdict`]) on its offset from the line's point there.
 pub(super) fn lane_test(line: &DriveLine, hint: f32, pose: &CarPose) -> u32 {
     let (index, t) = (hint.max(0.0).trunc(), hint.max(0.0).fract());
     let point = hermite_point_f32(line, index as i32, t);
     let v = |a: [f32; 3]| rbr_world::math::vec::Vec3 { x: a[0], y: a[1], z: a[2] };
     let d = v(std::array::from_fn(|i| pose.position[i] - point[i]));
-    rbr_physics::car_body::assist::lane_verdict(d, |u| v(pose.rotate([u.x, u.y, u.z])))
+    rbr_world::drive_line::lane_verdict(d, |u| v(pose.rotate([u.x, u.y, u.z])))
 }
 
 /// The pose (at the body origin) of `car` standing at rest with its centre of gravity over `centre` (x, y), on the

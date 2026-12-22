@@ -46,7 +46,7 @@ pub fn scenery(world: &rbr_world::WorldHandle) -> StageObjects {
 pub const CLEAR_REACH: f32 = 5.0;
 
 /// A script character's box: the "animationobject" mesh's sphere (`E02FireCollisionMesh`, 0x440980), its radius the
-/// shape record's first half length, the `.rdata` float 0.3 at `0x72afcc` (`rbr_physics::load::mesh_params`), m.
+/// shape record's first half length, the `.rdata` float 0.3 at `0x72afcc` (`load::mesh_params` in `rbr-physics`), m.
 pub const CHARACTER_RADIUS: f32 = 0.3;
 
 /// What a step's contacts did, for traces and tests.

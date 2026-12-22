@@ -1,16 +1,11 @@
+pub use rbr_recording::dash::DashState;
+pub use rbr_recording::pose::InteractivePose;
+
 use crate::car_body::store::CarStore;
 use crate::engine_driveline::store::EngineTables;
 
 use super::{picture_steering_force, state};
 use crate::step::runner::Runner;
-
-/// An interactive object's pose: its animation handle with its position and orientation.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct InteractivePose {
-    pub handle: u32,
-    pub position: [f32; 3],
-    pub orientation: [f32; 4],
-}
 
 /// The doors' hinge angles for DOR1, in the image's units: each attached door (the hinged bodies in the car's slots
 /// 0 and 1) with its hinge angle (the held own word while held, else the image's).
@@ -404,20 +399,6 @@ pub fn particle_state(runner: &Runner) -> Vec<(u32, [u8; crate::step::runner::PA
         }
     });
     events
-}
-
-/// The dash's inputs (DSH1) after the step: the driveline parameter, the
-/// car's motion for the wrong-way test, the water, brake, engine, battery,
-/// boost and running words.
-pub struct DashState {
-    pub parameter: f32,
-    pub motion: crate::rigid_body::layout::CarMotion,
-    pub water: f32,
-    pub brakes: u32,
-    pub engine: f32,
-    pub battery: f32,
-    pub boost: f32,
-    pub engine_runs: bool,
 }
 
 /// The dash's engine words: the water temperature, the options' first gate, the boost and whether it runs.

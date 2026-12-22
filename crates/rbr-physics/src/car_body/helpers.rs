@@ -1,8 +1,6 @@
 //! Two small helpers the light system and the damage tables use: a normalised cross product and the pick of a surface
 //! pair by blend weight.
 
-pub use rbr_world::math::vec::cross_normalized;
-
 /// Two surface ids and the blend weight between them.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SurfaceBlend {

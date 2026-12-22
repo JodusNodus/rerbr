@@ -441,6 +441,7 @@ impl Runner {
     /// physical car's world): the held parts are static after the boot, so a snapshot answers as the held
     /// state read at query time.
     pub fn world_handle(&self) -> rbr_world::WorldHandle {
+        let car_pose = self.held.borrow().is_some().then(|| crate::step::read::car_pose(self));
         let mem = self.unheld_image().clone();
         self.with_held(|held| match (held, &self.world) {
             (Some(t), _) => {
@@ -455,6 +456,7 @@ impl Runner {
                 handle.stage = Some((*t.stage).clone());
                 handle.solver = Some(t.car.collision.clone());
                 handle.start = None;
+                handle.car_pose = car_pose;
                 handle.singletons = self.singletons.get();
                 handle
             }

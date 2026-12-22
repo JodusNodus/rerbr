@@ -326,16 +326,18 @@ rbr-math
    ^
 rerbr-car-contract (traits + plain types)          rerbr-tyre-model (brush, loose, thermal: pure)
    ^         ^                ^                       ^                 ^
-rbr-physics  rerbr-car-tests  rerbr-car-physics ------+                 rbr-tyre (NGP's hook, fit)
-(world, NGP's port)           (+ rbr-car-spec, rbr-engine)              (+ rbr-physics)
-   ^                              ^
-   +------ rbr-standalone --------+  wires a car to the world, picks by profile
+rbr-world    rerbr-car-tests  rerbr-car-physics ------+                 rbr-tyre (NGP's hook, fit)
+(the world, shared)           (+ rbr-car-spec, rbr-engine)              (+ rbr-physics)
+   ^   ^                        ^
+   |   +------ rbr-standalone --+  wires a car to the world, picks by profile
+   +--- rbr-physics (NGP's port + the step/runner)
 ```
 
 | Crate | Holds | May depend on | Never |
 | --- | --- | --- | --- |
 | `rerbr-car-contract` (new) | the contract (below): `CarPhysics`, `WorldQuery`, the plain values (`CarControl`, `CarPose`, `WheelPose`, `WheelRead`, `GroundHit`, ...), SI, the game's frame (z up, body -Y forward) | `rbr-math` at most | any other workspace crate |
-| `rbr-physics` | the world (stage, ground and collision queries, entities, world step, `WorldQuery`'s implementation), NGP's faithful car (the port, bit-exact, gated, unchanged) | as today, `rerbr-car-contract` | `rerbr-car-physics`, `rerbr-tyre-model` |
+| `rbr-world` (split from `rbr-physics`) | the world both cars share: the stage, its entities and collision grids, the collision solver, the drive line, `WorldHandle`/`StageWorld` (the `WorldQuery` implementation over a booted stage) and the scenery, plus the foundation the ports share (`mem`, the store seam, the exe view, math, `ntweak`) | `rbr-math`, `rerbr-car-contract`, `rbr-formats`, `rbr-recording` (frame types) | `rbr-physics` |
+| `rbr-physics` | NGP's faithful car (the port, bit-exact, gated, unchanged), the step (the runner) and the car's typed state and definitions (`Defs`), which hold the world's parts (`WorldDefs`) | `rbr-world`, `rerbr-car-contract`, `rbr-recording` | `rerbr-car-physics`, `rerbr-tyre-model` |
 | `rerbr-car-physics` (new) | the physical car: body, suspension, steering, driveline, brakes, aero; the tyre and engine through the model crates | `rerbr-car-contract`, `rbr-car-spec`, `rerbr-tyre-model`, `rbr-engine`, `rbr-math` | `rbr-physics`, `rbr-tyre`, `rbr-ngp-car`; `car.namespaces` |
 | `rerbr-tyre-model` (new, split from `rbr-tyre`) | the tyre models' physics: `brush`, `loose`, `thermal`, `bore` and their calibration types, over their own inputs (`brush::EvalInput`) | `rbr-math` at most | `rbr-physics` |
 | `rbr-tyre` | deleted 2026-12-22 with the experimental profiles it hooked into NGP's step (the `ngp-frozen` tag keeps it) | | |

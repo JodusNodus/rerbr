@@ -40,14 +40,6 @@ pub fn image() -> MaterialImage {
     }
 }
 
-/// A material entry's words the wheel and the world read: the static and kinetic friction (`myStatic`, `myKinetic`:
-/// the tyre scratch's `+0x48`/`+0x58` above its material block at `+0x1a0`, `tyre::layout::frame`'s copied words),
-/// the soil thickness (`SoilThickness`, scratch `+0xb8` above the block) and the wetness (`WaterFactor`, scratch
-/// `+0xe8` above the block; the wheel's `blend_ops` blends these entry words, `wheel::layout::host`), and the
-/// surface class (the `CUnsigned` value, read by `CWheel::Unk9900` at `+0x148`).
-/// The physics definition whose material manager the wheel's blends read (`g_1659b6c`, `wheel::layout::tag_blend`).
-pub use rbr_world::exe_view::PHYSICS_DEF;
-
 /// `CMaterialManager`'s vtable (0x73d86c) and name (`"MaterialManager"`, 0x73d8b8).
 const MANAGER_VTABLE: u32 = 0x0073_d86c;
 const MANAGER_NAME: u32 = 0x0073_d8b8;

@@ -45,7 +45,7 @@ fn stage_both_ways(rsf_stage: u32) {
         let (handle, image) = crate::physics::boot_world(&data, &stage, &args.stage, &race).unwrap();
         let held_handle = held.runner.world_handle();
         let (a, b) = (StageWorld::new(&held_handle), StageWorld::new(&handle));
-        let pose = rbr_physics::step::read::car_pose(&held.runner);
+        let pose = held_handle.car_pose.expect("the held boot's car pose");
         // The car's boot position is the start location's, until its settle moves it a few centimetres.
         assert!(
             (0..3).all(|k| (pose.position[k] - image.start.0[k]).abs() < 0.2),
@@ -67,7 +67,7 @@ fn stage_both_ways(rsf_stage: u32) {
         }
         assert!(hits > 1000, "{hits} rays hit the ground");
         assert!(differ.is_empty(), "{} of {hits} rays differ, the first: {}", differ.len(), differ[0]);
-        let (held_objects, objects) = (rbr_physics::step::read::scenery(&held.runner), handle.scenery());
+        let (held_objects, objects) = (held_handle.scenery(), handle.scenery());
         assert!(held_objects.len() > 1000, "{} objects", held_objects.len());
         assert_eq!(held_objects, objects);
         for tag in 0..=255u32 {
@@ -77,7 +77,7 @@ fn stage_both_ways(rsf_stage: u32) {
         let (mut last, mut points, mut triangles) = (None, 0, (Vec::new(), Vec::new()));
         for k in 0..2500 {
             let at = k as f32 * 20.0;
-            let p = rbr_physics::step::read::drive_line_point(&held.runner, at);
+            let p = held_handle.drive_line_point(at);
             assert_eq!(p, handle.drive_line_point(at), "{rsf_stage}: line at {at} m");
             if last == Some(p) {
                 break;

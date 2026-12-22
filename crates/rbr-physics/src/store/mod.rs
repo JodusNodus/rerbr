@@ -17,6 +17,6 @@
 pub use rbr_world::store::{boot_store, const_blocks, records};
 pub mod defs;
 pub mod typed;
-pub use rbr_world::store::{check_table, first_difference, word_fields, Field, FieldInfo, Object, Real, Tabled, Value};
+pub use rbr_world::store::{check_table, first_difference, Field, Object, Real, Tabled, Value};
 
 pub use rbr_world::store::Raw;

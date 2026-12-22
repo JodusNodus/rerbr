@@ -137,6 +137,13 @@ impl Payload {
     }
 }
 
+/// The input poll's inputs: whether the car is missing, the VCU's enable word and the drive's gear in use.
+pub struct PollState {
+    pub car_missing: bool,
+    pub vcu_enabled: u32,
+    pub gear_in_use: u32,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

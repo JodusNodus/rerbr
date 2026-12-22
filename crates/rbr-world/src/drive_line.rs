@@ -1,7 +1,7 @@
 //! The stage's drive line: the road's centre line as control points (position, tangent, distance along the road),
 //! sampled as a cubic Hermite spline. The pure parts are here; the table in memory is `layout::drive_line`.
 
-use crate::math::vec::Vec4;
+use crate::math::vec::{Vec3, Vec4};
 use crate::stage::store::StageStore;
 
 /// The original table's capacity in control points (a longer line is ours, `layout::drive_line`).
@@ -122,6 +122,21 @@ pub fn last_distance<S: StageStore + ?Sized>(line: &S, this: u32) -> f32 {
     let n = line.line_count(this);
     assert!(n > 0, "CDriveLine::Last on an empty table (the original traps)");
     line.line_distance(this, n - 1)
+}
+
+/// The lane verdict (`d` is the car's position less the drive line's point at its lane). It is 1 when the car is
+/// within 2 m of that point. Otherwise it is 1 when the dot of the world-frame `(0, -1, 0)` (`to_world`, the car's
+/// transform to the world) and the unit `d` is at most 0.35, else 0. The comparisons take the 1 side for a NaN.
+pub fn lane_verdict(d: Vec3, to_world: impl FnOnce(Vec3) -> Vec3) -> u32 {
+    let len = d.length3();
+    if !(len > 2.0) {
+        return 1;
+    }
+    let inv = 1.0 / len;
+    let n = Vec3 { x: d.x * inv, y: d.y * inv, z: d.z * inv };
+    let out = to_world(Vec3 { x: 0.0, y: -1.0, z: 0.0 });
+    let dot = out.z * n.z + out.y * n.y + out.x * n.x;
+    u32::from(!(dot > 0.35))
 }
 
 #[cfg(test)]

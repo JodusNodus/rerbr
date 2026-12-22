@@ -12,7 +12,7 @@
 use crate::fpu::round_x87;
 use crate::math::trig::{x87_cos, x87_sin};
 
-pub use rbr_world::store::defs::{LimitSpring, ACTIVE_TYPE};
+pub use rbr_world::store::defs::LimitSpring;
 
 /// The hinge state the limit springs read and write: each spring's position (it starts at the definition's `Pos` and moves
 /// when the displacement is clamped), the hinge angle (rad) and the hinge rate (rad/s).
