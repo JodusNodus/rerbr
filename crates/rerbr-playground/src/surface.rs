@@ -204,6 +204,9 @@ pub fn material(
     } else {
         tile(id, rgb)
     };
+    if id == 97 {
+        rbr_btb_writer::roadside::november_grass(&mut pixels, size as usize, 0.53);
+    }
     let mut extras = materials::Extras::default();
     let texture = if id == 0 {
         bank.put(rbr_formats::dds::rgba8_file(size, size, &pixels), "dds")?
@@ -281,7 +284,8 @@ pub fn material(
     let mut fourth = texture.clone();
     if let Some(dir) = scan_dir.filter(|p| id == 97 && p.join("Grass004/diff.jpg").is_file()) {
         scale[3] = [2.8; 2];
-        let meadow = scan(dir, "Grass004", [129, 116, 79])?;
+        let mut meadow = scan(dir, "Grass004", [119, 111, 84])?;
+        rbr_btb_writer::roadside::november_grass(&mut meadow, size as usize, 0.4);
         fourth = bank.put(rbr_image::encode(false, size, size, meadow), "dds")?;
     } else if id == 97 {
         mesh.dry.clear();

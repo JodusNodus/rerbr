@@ -6,6 +6,8 @@
 on the southern tarmac straight facing west. Free roam has no compulsory route or finish trigger.
 The Mixed Lap overlay shows the optional circuit and its direction.
 
+Version 0.35 grades the grass scans with Spa’s shared winter palette and breaks up the sealant around repairs.
+
 Version 0.34 uses the shared `rbr_btb_writer::roadside` field on a non-colliding strip inside
 the asphalt perimeter. Both atlas halves share the same repairs. Deciduous cover outside the
 edge selects the leafier half. Hedge cards use the same autumn treatment as Spa hedge faces.
