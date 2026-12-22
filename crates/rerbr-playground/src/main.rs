@@ -1,5 +1,6 @@
 //! Build the Playground (rerbr) greybox as a self-contained BTB circuit.
 mod banks;
+mod drift;
 mod gravel;
 mod landscape;
 mod lanes;
@@ -77,6 +78,11 @@ impl Mesh {
     }
 
     fn write(&self, objects: &mut Objects, material: &str, collision: bool) -> Result<(), String> {
+        let model = if collision { 0 } else { -1 };
+        self.object(objects, material, &format!("LODIn=0\nVisible=1\nShadowCaster=0\nCollisionModel={model}\n"))
+    }
+
+    fn object(&self, objects: &mut Objects, material: &str, entries: &str) -> Result<(), String> {
         // Keep individual objects inside the 16-bit vertex range.
         const CHUNK: usize = 60_000;
         for (i, (positions, normals)) in self.positions.chunks(CHUNK).zip(self.normals.chunks(CHUNK)).enumerate() {
@@ -114,12 +120,7 @@ impl Mesh {
                 triangles: &triangles,
                 material,
             });
-            let model = if collision { 0 } else { -1 };
-            objects.add(
-                &bytes,
-                "identity",
-                &format!("LODIn=0\nVisible=1\nShadowCaster=0\nCollisionModel={model}\n"),
-            )?;
+            objects.add(&bytes, "identity", entries)?;
         }
         Ok(())
     }
@@ -147,9 +148,11 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
     }
     let mut white = lanes::paint();
     let mut posts = lanes::posts(&ground, &mut white);
-    let [steel, red, ink] = signs::draw(&bends, &ground, &mut white, &mut posts);
+    let [mut steel, red, ink] = signs::draw(&bends, &ground, &mut white, &mut posts);
     verges::write(&ground, &plan.grass, &mut bank, &mut objects, &mut sections, &mut names)?;
     strips::write(&ground, &plan.grass, &mut bank, &mut objects, &mut sections, &mut names)?;
+    let mut amber = lanes::clipping(&plan);
+    let (beam, wall) = drift::rails(&plan, &ground, &mut steel, &mut amber);
     banks::smooth(&mut grass);
     let mut floor = surface::Floor::default();
     let [stone, scrub, leaf, bark, pine] =
@@ -160,8 +163,9 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
         ("tarmac", 37, [84, 86, 88], Mesh::flat(&plan.tarmac)),
         ("gravel", 17, [174, 170, 160], gravel),
         ("grass", 97, [104, 107, 73], grass),
+        ("guardrail", 0, [122, 127, 126], beam),
         ("paint", 0, [228, 219, 182], white),
-        ("amber", 0, [247, 183, 45], lanes::clipping(&plan)),
+        ("amber", 0, [247, 183, 45], amber),
         ("marker", 0, [247, 83, 18], posts),
         ("steel", 0, [139, 145, 147], steel),
         ("red", 0, [215, 37, 29], red),
@@ -184,7 +188,8 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
         ("frame", 0, [159, 161, 156], kit.steel),
         ("cases", 0, [30, 30, 33], kit.rubber),
     ];
-    let expected = layers.iter().filter(|l| l.1 != 0).map(|l| l.3.positions.len() / 3).sum::<usize>();
+    let expected =
+        wall.positions.len() / 3 + layers.iter().filter(|l| l.1 != 0).map(|l| l.3.positions.len() / 3).sum::<usize>();
     let ground = surface::catalogue();
     let grit = surface::grit(&mut bank, ground.as_deref())?;
     for (index, (name, id, rgb, mut geometry)) in layers.into_iter().enumerate() {
@@ -233,6 +238,7 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
         forest.write(&mut bank, &mut objects, &mut sections, &mut names)?;
     }
     wear::rubber(&plan.tarmac, &mut bank, &mut objects, &mut sections, &mut names)?;
+    wall.object(&mut objects, r"yard\tarmac", "Visible=0\nCollisionOnly=1\nCollisionModel=0\nShadowCaster=0\n")?;
     let vista = String::from(r"yard\vista");
     let map = bank.put(rbr_image::encode(false, 1024, 1024, landscape::vista_map()), "dds")?;
     materials::section(&mut sections, &vista, &map, false);
@@ -248,7 +254,7 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
         name: "Playground (rerbr)",
         physics: "gravel",
         author: "ReRBR",
-        version: "0.32",
+        version: "0.33",
         length_km: finish / 1000.,
         comment: if circuit { "Free roam on gravel and tarmac" } else { "Suspension test lane" },
         splashscreen: None,

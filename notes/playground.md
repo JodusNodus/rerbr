@@ -42,7 +42,11 @@ Main roads are nominally 7 m wide, suspension lanes 8 m and braking strips 12 m.
   to rejoin the starting straight. The washboard stays on its own branch.
 - **Drift Loop.** A 449 m tarmac circuit runs around a grass infield. Link the broad east turn
   to the tighter west return on 10.7 m wide pavement. Stay left at the southwest fork to
-  continue around the sealed pad instead.
+  continue around the sealed pad instead. From 0.33 five steel guardrails follow the outside
+  of the loop with a nominal 2.4 m shoulder. The infield and connecting roads stay open.
+  A separate `CollisionOnly` mesh follows the beams, with caps only at the ends of each run.
+  In headless tests with a temporary westbound start at (199, −178) m the west rail stopped
+  the Focus (RSF 55) under both NGP and Physical at roughly 50 km/h.
 - **Repeatable runs.** Launch east at x=75 on y=603 (tarmac) or 559 (gravel). After 300 m brake at x=525,
   log entry speed, stopping distance and heading change. Reject runs outside the chosen entry speed
   tolerance. Paired boards count from red 0 to red 200 in 50 m steps from the brake line.
@@ -71,7 +75,7 @@ pad tests as controls. The new comparison is how the car settles after each surf
 After each Playground change, commit the track changes, prepare the mixed course below, then run
 `scripts/playground-sheet.py "Short description of what changed"` with the development environment
 loaded. Use the same output directory each time. The script uses the release viewer and ImageMagick
-to capture twenty-four fixed views, saves the full screenshots and a dated sheet, and updates the history.
+to capture twenty-seven fixed views, saves the full screenshots and a dated sheet, and updates the history.
 The revision identifies the last commit touching the generator or the SVG.
 
 The review folder is `~/rerbr-tracks/playground-progress`. Serve that folder over HTTP or link it

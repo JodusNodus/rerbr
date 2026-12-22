@@ -31,7 +31,7 @@ fn cloth(m: &mut Mesh, [a, b, c, d]: [P; 4]) {
 }
 
 // Join successive rectangular sections. The top and bottom have opposite winding.
-fn box_at(m: &mut Mesh, [x, y, z]: P, [w, h, d]: P) {
+pub(super) fn box_at(m: &mut Mesh, [x, y, z]: P, [w, h, d]: P) {
     let rim = |v| {
         [[-1., -1.], [-1., 1.], [1., 1.], [1., -1.]].map(|[a, b]| [x + a * w * M * 0.5, y + v, z + b * d * M * 0.5])
     };

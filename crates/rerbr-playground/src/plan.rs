@@ -12,6 +12,7 @@ pub struct Plan {
     pub gravel: Area,
     pub grass: Area,
     pub lap: Line,
+    pub drift: LineString,
     pub clipping: Vec<Line>,
     pub quarry: super::terrain::Quarry,
 }
@@ -130,7 +131,9 @@ pub fn build() -> Plan {
             Line::new(points, vec![])
         })
         .collect();
-    Plan { clipping, tarmac, gravel, grass, quarry, lap: Line::new(points, vec![10.5; count + 1]) }
+    let mut drift = read("sweep").remove(0);
+    drift.0.extend(read("switch").remove(0).0.into_iter().skip(1));
+    Plan { drift, clipping, tarmac, gravel, grass, quarry, lap: Line::new(points, vec![10.5; count + 1]) }
 }
 
 #[test]
