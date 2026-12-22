@@ -103,6 +103,7 @@ impl Picture {
     #[allow(clippy::too_many_arguments)]
     pub fn of(
         runner: &rbr_physics::step::runner::Runner,
+        rooted: bool,
         race: RaceHud,
         splits: &Splits,
         interactive_handle_end: u32,
@@ -112,7 +113,7 @@ impl Picture {
     ) -> Self {
         Self {
             body: rbr_physics::step::read::frame_bytes(runner),
-            ..Self::parked(runner, race, splits, interactive_handle_end, tyres, detach, dampers)
+            ..Self::parked(runner, rooted, race, splits, interactive_handle_end, tyres, detach, dampers)
         }
     }
 
@@ -122,6 +123,7 @@ impl Picture {
     #[allow(clippy::too_many_arguments)]
     pub fn parked(
         runner: &rbr_physics::step::runner::Runner,
+        rooted: bool,
         race: RaceHud,
         splits: &Splits,
         interactive_handle_end: u32,
@@ -152,7 +154,7 @@ impl Picture {
             flow: Flow::default().to_bytes(),
             ngp_sound: rbr_physics::step::read::ngp_sound_record(runner),
             gearbox: data.gearbox_records(),
-            hub: [hub::record(car_hub(runner)), tyre::record(tyre_temperatures(runner))].concat(),
+            hub: [hub::record(car_hub(runner, rooted)), tyre::record(tyre_temperatures(runner))].concat(),
             fmod_block: {
                 let block = rbr_physics::step::read::fmod_block(runner);
                 let mut out = Vec::new();
@@ -179,10 +181,10 @@ impl Picture {
     /// healthy sensors, no hub offsets (our wheel anchors are the tyres' centres), the tyres' temperatures and wear (TYR1,
     /// [`crate::physics::physical::Physical::tyres`]), the dents and carried words of the car's own damage (a healthy car's
     /// without any), no detached part (none detaches) and both doors attached at their rest angle.
-    pub fn physical(car: &crate::physics::physical::Physical, race: RaceHud, splits: &Splits) -> Self {
+    pub fn physical(car: &crate::physics::physical::Physical, rooted: bool, race: RaceHud, splits: &Splits) -> Self {
         use rerbr_car_contract::CarPhysics;
         let data = CarData::physical(car);
-        let root = car.car.body().cg.map(|v| -v);
+        let root = rooted.then(|| car.car.body().cg.map(|v| -v));
         let hub = [hub::record(hub::Hub { offsets: [0.0; 4], root }), tyre::record(car.tyres())].concat();
         // The turbo words (shaft, boost, blow-off, anti-lag) are the engine model's telemetry.
         let mut sound = car.sound();
@@ -223,9 +225,10 @@ impl Picture {
     }
 }
 
-/// NGP's tyres and model on its car, for HUB1.
-fn car_hub(runner: &rbr_physics::step::runner::Runner) -> hub::Hub {
-    hub::Hub { offsets: hub_offsets(runner), root: rbr_physics::step::read::model_root(runner) }
+/// NGP's tyres on its car, and its model where it is `rooted` ([`crate::boot::Race::at_model_origin`]), for HUB1.
+fn car_hub(runner: &rbr_physics::step::runner::Runner, rooted: bool) -> hub::Hub {
+    let root = rooted.then(|| rbr_physics::step::read::model_root(runner));
+    hub::Hub { offsets: hub_offsets(runner), root }
 }
 
 /// Each wheel's tyre `HubOffset` ([`rbr_physics::step::read::hub_offsets`]); 0 for a wheel not built.

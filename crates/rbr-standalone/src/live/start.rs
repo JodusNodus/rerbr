@@ -193,8 +193,16 @@ impl<'a> Live<'a> {
             };
             settle(&mut physics, &mut game, rules, go, now)?
         };
-        let mut live =
-            Self::with(playback, game, stage, StepClock { step: dt, settle: settled }, settled, image.detach, handle);
+        let mut live = Self::with(
+            playback,
+            game,
+            race.at_model_origin(),
+            stage,
+            StepClock { step: dt, settle: settled },
+            settled,
+            image.detach,
+            handle,
+        );
         live.wetness = race.weather.wetness;
         live.characters = crate::colliders::colliders(data, name, race.map, crate::colliders::SEED);
         live.now = now;
@@ -212,12 +220,19 @@ impl<'a> Live<'a> {
     }
 
     /// The first frame's records, before anything drove: the countdown repeats them.
-    fn first_picture(playback: &Playback, game: &Game, stage: &StageData, detach: &[(u32, u32)]) -> Picture {
+    fn first_picture(
+        playback: &Playback,
+        game: &Game,
+        rooted: bool,
+        stage: &StageData,
+        detach: &[(u32, u32)],
+    ) -> Picture {
         let splits = split_record(game, stage, None);
         // Before any frame ran no reset has: the memory words stand as the step left them.
         let dampers = damper_frame(&playback.runner, &[]);
         let mut last = Picture::of(
             &playback.runner,
+            rooted,
             race_hud(game.race_clock(), 0.0),
             &splits,
             stage.interactive_handle_end,
@@ -242,9 +257,11 @@ impl<'a> Live<'a> {
         last
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn with(
         playback: Playback,
         game: Game,
+        rooted: bool,
         stage: &'a StageData,
         clock: StepClock,
         start: u32,
@@ -263,7 +280,7 @@ impl<'a> Live<'a> {
         // A stage without NGP's car has no picture before our car's ([`Live::set_physical_car`]).
         let last = match playback.runner.world() {
             Some(_) => Picture::default(),
-            None => Self::first_picture(&playback, &game, stage, &detach),
+            None => Self::first_picture(&playback, &game, rooted, stage, &detach),
         };
         let track = stage.track_values.clone();
         Self {
@@ -285,6 +302,7 @@ impl<'a> Live<'a> {
             stopped: false,
             detach,
             track,
+            rooted,
             characters: Vec::new(),
             time_of_day: None,
             initial_time_of_day: None,
@@ -355,7 +373,7 @@ impl<'a> Live<'a> {
         self.school_verdict = None;
         self.school_state = None;
         if self.playback.runner.world().is_none() {
-            self.last = Self::first_picture(&self.playback, &self.game, self.stage, &self.detach);
+            self.last = Self::first_picture(&self.playback, &self.game, self.rooted, self.stage, &self.detach);
         }
         if self.physical.is_some() {
             // Our car back at the start, settled again (its own state is not in the restored memory).

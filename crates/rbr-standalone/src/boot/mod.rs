@@ -161,6 +161,12 @@ pub struct CarSource {
 }
 
 impl Race {
+    /// Whether the car's physics has its model's origin: a pack's and a retail car's do, as the game draws and collides
+    /// the model there. A car of our own spec has the spec's (the built-in Golf's is 11 cm lower than its model's).
+    pub fn at_model_origin(&self) -> bool {
+        self.car_source.as_ref().is_none_or(|source| source.pack.is_some())
+    }
+
     /// A quick race of `map` and `car` on `tyre` in `weather` under the physics archive `ngp_physics`, with the default
     /// options (aids 0/1/0/1, damage level 1, damage selection 1) and flow mode 1 (the weather's state 2).
     pub fn quick_race(map: u32, car: u32, tyre: u32, weather: Weather, ngp_physics: std::path::PathBuf) -> Race {
