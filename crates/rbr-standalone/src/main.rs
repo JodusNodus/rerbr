@@ -66,6 +66,7 @@
 //! tools that step a drive themselves (`live::serve_frames`, `rbr_recording::realtime::Logged`; `--pilot` drives those
 //! frames too, for the viewer's `--screenshot` of a drive).
 //!
+//! `--frames FILE --frames-out NEW_FILE` captures the state digests of a fixed-step run in the same log format.
 //! `--replay-out FILE` appends the clock's frames, restarts marked, to a replay the viewer started, and `--replay FILE`
 //! runs the replay's frames of its last start in place of the viewer's input, on the clock (`--replay-pace clock`, the
 //! viewer's PAUSE, RESUME and RESTART as in a drive) or back to back (`free`, for a video), compared frame by frame.
@@ -312,7 +313,21 @@ fn live(args: &Args, data: &Data, race: &boot::Race, stage: &StageData) -> ExitC
                     Box::new(std::io::BufReader::new(std::fs::File::open(path).map_err(|e| format!("{path}: {e}"))?))
                 }
             };
-            let (live, line) = live::serve_frames(live, input, std::io::BufWriter::new(std::io::stdout()), pilot)?;
+            // Recording a fixed-step run requires a fresh output. In particular,
+            // it cannot truncate the input if the two names resolve to one file.
+            let log = args
+                .frames_out
+                .as_ref()
+                .map(|path| {
+                    let file = std::fs::OpenOptions::new()
+                        .write(true)
+                        .create_new(true)
+                        .open(path)
+                        .map_err(|e| format!("{}: {e}", path.display()))?;
+                    Ok::<Box<dyn std::io::Write>, String>(Box::new(std::io::BufWriter::new(file)))
+                })
+                .transpose()?;
+            let (live, line) = live::serve_frames(live, input, std::io::BufWriter::new(std::io::stdout()), pilot, log)?;
             eprintln!("rbr-standalone: --frames: {line}");
             live
         } else {
