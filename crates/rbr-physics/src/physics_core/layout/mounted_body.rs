@@ -7,6 +7,8 @@ use super::construct::Heap;
 use crate::mem::Mem;
 use crate::physics_core::layout;
 
+pub use rbr_world::entities::layout::solid::Mounted;
+
 /// `CMountedRigidBody`'s size (the block `Vf50` allocates).
 pub const BODY_SIZE: u32 = 0x590;
 /// The body's vtable (0x73e62c), at +0x00, and its scratch's (0x73e61c), at `SCRATCH_AT`.
@@ -21,15 +23,6 @@ const EVENT_SENT_AT: u32 = 0x584;
 /// The owner's flags (+0x60 of the owner): the owner counts only when bit 3 is set.
 const OWNER_FLAGS_AT: u32 = 0x60;
 const OWNER_FLAG: u8 = 0x8;
-
-crate::object! {
-    /// The mounted body's own word a step writes (beyond its solid's): the event-sent flag the first step sets. Held
-    /// with the body's solid (`rigid_body::layout::Solids`). On the image: the owner, the enable pointer and the
-    /// state it points at, the state and scratch objects (the scratch's words are the rigid body's).
-    pub struct Mounted, size 0x590 {
-        event_sent @ 0x584: u32,
-    }
-}
 
 /// The calls `CtorBig` makes into code outside this port, in the original's order. Each gets the address of the object
 /// it builds, as the original passes it.

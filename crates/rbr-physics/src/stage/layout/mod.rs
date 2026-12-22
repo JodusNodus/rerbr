@@ -69,7 +69,7 @@ const MESH_SLOTS: u32 = 0x200;
 const MESH_COUNT: u32 = 0x800;
 /// The E44 material table (`ecx` of `E44MatTable::Pick`): 256 entries of 8 bytes, the base at `+0x800` and the count at
 /// `+0x804`.
-pub const MATERIAL_TABLE: u32 = 0x0165_92B8;
+pub use rbr_world::stage::typed::MATERIAL_TABLE;
 
 /// The wall (`E34WallVf`, 0x21c bytes, vtable 0x737e04): the root node's copy at `+0x64` (six words), the point
 /// count, the mesh fields and the point block.

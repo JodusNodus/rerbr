@@ -5,15 +5,14 @@ use crate::entities::store::SlotLookup;
 use crate::mem::Mem;
 use crate::stage::store::StageStore;
 
+pub use rbr_world::stage::store::{SLOT_SIZE, TABLE_COUNT, TABLE_SELF};
+
 /// Source record of `E44MatTable::Build`: the count at +0x700, the tags at +0x200, the low bytes at +0
 /// and the high words at +0x300 (one per entry, in order).
 const SRC_COUNT: u32 = 0x700;
 const SRC_TAGS: u32 = 0x200;
 const SRC_HIGH: u32 = 0x300;
 /// The table's own address and count, at +0x800 and +0x804; the slots, `SLOT_SIZE` bytes each, are at `8 * tag`.
-pub(crate) const TABLE_SELF: u32 = 0x800;
-pub(crate) const TABLE_COUNT: u32 = 0x804;
-pub(crate) const SLOT_SIZE: u32 = 8;
 
 /// `E44MatTable::Build` (0x520190), thiscall `(src)`: fills the table at `at` from the source record `src`.
 pub fn build_material_table(mem: &mut Mem, at: u32, src: u32) {

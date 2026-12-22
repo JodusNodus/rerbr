@@ -9,11 +9,11 @@ use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
+use super::car_slots::{hinged_slot, mounted_slot, wheel_list_at};
 use super::kind::{kind_of, Body, Kind};
-use crate::car_body::layout::{hinged_slot, mounted_slot, wheel_list_at};
+use super::solid::{HeldSolid, OwnTable, Solid, HINGED_OWN, MOUNTED_OWN, WHEEL_OWN};
+use crate::exe_view::{physics, physics_word, PHYSICS_STATE_AT};
 use crate::mem::Mem;
-use crate::physics_core::layout::{physics, state_of};
-use crate::rigid_body::layout::{HeldSolid, OwnTable, HINGED_OWN, MOUNTED_OWN, WHEEL_OWN};
 
 /// An entity's index in the table: its position.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -957,7 +957,7 @@ impl Entities {
     /// in the collision cells (`grid`, each once: the detectors pair them whether or not a state list holds them),
     /// each address once, with the heads. The kind is lifted once per entity; a solid's held words with it.
     pub fn lift(mem: &Mem, car: u32, grid: &[u32]) -> Self {
-        let state = state_of(mem, physics(mem));
+        let state = physics_word(mem, physics(mem), PHYSICS_STATE_AT);
         let (mut seen, mut parents) = (HashSet::new(), Vec::new());
         if state != 0 {
             for off in LIST_OFFSETS {
@@ -1120,7 +1120,7 @@ impl Entities {
         };
         // The pointer word is exe data; the node's words are the mapped .data's (zero where a
         // synthetic image never mapped them).
-        let identity_at = super::frames::identity_root();
+        let identity_at = super::const_words::identity_root();
         let identity_words = mem
             .try_read(identity_at, 16)
             .map(|bytes| std::array::from_fn(|k| u32::from_le_bytes(bytes[4 * k..4 * k + 4].try_into().unwrap())))
@@ -1199,9 +1199,9 @@ impl Entities {
     /// else its words as [`Entities::word`] has them (a frame copy's).
     pub fn entity_frame(&self, mem: &Mem, at: u32) -> crate::entities::frame::EntityFrame {
         self.frame_at(at).unwrap_or_else(|| crate::entities::frame::EntityFrame {
-            parent: self.word(mem, at + super::store_mem::FRAME_PARENT),
-            depth: self.word(mem, at + super::store_mem::FRAME_DEPTH),
-            owner: self.word(mem, at + super::store_mem::FRAME_OWNER),
+            parent: self.word(mem, at + super::const_words::FRAME_PARENT),
+            depth: self.word(mem, at + super::const_words::FRAME_DEPTH),
+            owner: self.word(mem, at + super::const_words::FRAME_OWNER),
         })
     }
 
@@ -1325,7 +1325,7 @@ impl Entities {
             }
             if let Some(s) = &e.solid {
                 use crate::store::Object;
-                let fields = crate::rigid_body::layout::Solid::FIELDS.iter().chain(s.own_fields());
+                let fields = Solid::FIELDS.iter().chain(s.own_fields());
                 out.extend(fields.map(|f| (e.at + f.at..e.at + f.at + f.len, format!("{} {}", s.name, f.name))));
             }
             if let Some(w) = &e.world {

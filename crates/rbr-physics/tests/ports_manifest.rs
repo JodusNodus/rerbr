@@ -49,6 +49,8 @@ fn ports_manifest_matches_source() {
         assert!(module_text("src", module).is_some(), "ports.csv line {row}: no module src/{module}");
 
         let (path, name) = item.rsplit_once("::").unwrap_or_else(|| panic!("ports.csv line {row}: item {item}"));
+        // A `rbr_world::`/`rbr_math::` item names its crate: the module path below it is in that crate's src/.
+        let path = path.strip_prefix("rbr_world::").or_else(|| path.strip_prefix("rbr_math::")).unwrap_or(path);
         let module_path = path.replace("::", "/");
         let found = module_text("src", &format!("{module_path}.rs"))
             .or_else(|| module_text("src", &format!("{module_path}/mod.rs")));

@@ -9,9 +9,11 @@ use crate::entities::transform::Transform;
 use crate::entities::walk::Node;
 use crate::math::vec::{Vec3, Vec4};
 use crate::mem::Mem;
+
 use crate::rigid_body::layout::SolidWords;
 use crate::stage;
 use crate::store::defs::Defs;
+pub use rbr_world::entities::layout::const_words::{FRAME_DEPTH, FRAME_OWNER, FRAME_PARENT};
 
 /// The solid's force and torque accumulators.
 const BODY_FORCE: u32 = 0x370;
@@ -23,10 +25,6 @@ pub(crate) const NODE_CHILD: u32 = 0x04;
 pub(crate) const NODE_DEPTH: u32 = 0x08;
 const PAIR_FIRST: u32 = 0x00;
 const PAIR_SECOND: u32 = 0x04;
-
-pub(crate) const FRAME_PARENT: u32 = 0x04;
-pub(crate) const FRAME_DEPTH: u32 = 0x08;
-pub(crate) const FRAME_OWNER: u32 = 0x0c;
 
 const GRID_COUNT_FIRST: u32 = 0x68D;
 

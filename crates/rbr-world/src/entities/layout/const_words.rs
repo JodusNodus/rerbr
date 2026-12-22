@@ -32,3 +32,16 @@ pub(super) fn member_words(view: &Mem, at: u32, kind: Kind) -> Vec<(u32, u32, &'
     }
     words
 }
+
+/// A frame's parent word (+0x04), depth word (+0x08) and owner word (+0x0c).
+pub const FRAME_PARENT: u32 = 0x04;
+pub const FRAME_DEPTH: u32 = 0x08;
+pub const FRAME_OWNER: u32 = 0x0c;
+
+/// The root identity object (`g_7cbb00`): the parent of a frame with no entity.
+pub const ROOT_IDENTITY: u32 = 0x007cbb00;
+
+/// The root identity object's address: exe data (the pointer word retires from the image after the boot).
+pub fn identity_root() -> u32 {
+    rbr_formats::exe_data::u32(ROOT_IDENTITY).expect("the identity-node pointer is exe data")
+}

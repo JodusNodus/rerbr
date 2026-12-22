@@ -1,7 +1,6 @@
 //! `CHingedRigidBody`'s words: the limit, slip, pivot, signal, solve, `SimDB40`/`SimD860`/`SimEFE0`/`SimD160`
 //! inputs and stores, the limit update, `SimF950` and the scratch of the hinge step in the original's frames.
 
-use super::table::EntityId;
 use crate::car_body;
 use crate::entities::hinge_axes::{self, AxesHandles};
 use crate::entities::hinge_limits::{HingeState, LimitSpring, RotationBlock};
@@ -12,12 +11,15 @@ use crate::entities::hinge_refresh::{RefreshHandles, RefreshState};
 use crate::entities::hinge_slip::{SlipHandles, SlipInput};
 use crate::entities::hinge_solve::{EntryTerms, SolveTerms};
 use crate::entities::hinge_stops::Limits;
+use crate::entities::layout::EntityId;
 use crate::entities::store::{AdvanceInput, HingeStore, StatePayload};
 use crate::math::Mat3;
 use crate::mem::Mem;
 use crate::physics_core;
 use crate::rigid_body::layout::{HeldSolid, Solid, SolidView, SolidWords};
 use crate::store::Raw;
+
+pub use rbr_world::entities::layout::solid::Hinged;
 
 pub use rbr_world::store::defs::{
     HingeDef, DEF_AXES_BF, DEF_AXES_RF, DEF_COMPOSED_HINGE_POINT, DEF_HINGE_AXIS_BF, DEF_HINGE_AXIS_RF,
@@ -61,35 +63,6 @@ const STATE_VECTOR: u32 = 0xC10;
 const STATE_SPEED: u32 = 0xC00;
 /// The state signal's offset from the signal manager.
 const STATE_SIGNAL: u32 = 0xE438;
-
-crate::object! {
-    /// The hinged body's own words a step writes (beyond its solid's; names the model's): the limit springs'
-    /// positions, the angle block and the angle and the rate (the values of their NTweak reals and the block's two
-    /// words — the second is the angle tweak's dirty word, held with the block; the headers stay on the image), the
-    /// pose's matrices, the hinge rotation, the refresh's copies, the pivot's outputs and the solve's
-    /// value, the walks' outputs (`Xform8130`'s `+0x5c0`, `MB560`'s `+0x5f0` and `+0x610`: the hosts walk on the image at
-    /// the address, then the result is taken into the held words, `Hinged::walk_out`) and the link pointer. Held with
-    /// the body's solid (`rigid_body::layout::Solids`). On the image: the owner and definition pointers.
-    pub struct Hinged, size 0x660 {
-        spring_position @ 0x3e8: [f32; 2],
-        angle_block @ 0x3f4: [u32; 2],
-        angle @ 0x3fc: f32,
-        rate_dirty @ 0x408: u32,
-        rate @ 0x40c: f32,
-        orientation_matrix @ 0x550: [[f32; 3]; 3],
-        frame_matrix @ 0x574: [[f32; 3]; 3],
-        rotation @ 0x598: [[f32; 3]; 3],
-        offset @ 0x5c0: [f32; 4],
-        offset_copy @ 0x5d0: [f32; 4],
-        offset_result_copy @ 0x5e0: [f32; 4],
-        carried_axis @ 0x5f0: [f32; 4],
-        point_acceleration @ 0x600: [f32; 3],
-        angular_acceleration @ 0x610: [f32; 4],
-        frame_angular_acceleration @ 0x620: f32,
-        solved @ 0x624: f32,
-        link @ 0x650: u32,
-    }
-}
 
 /// `CHingedRigidBody::Set650` (0x51da50): stores `link` at `at + 0x650`.
 pub fn set_hinge_link<W: SolidWords + ?Sized>(w: &mut W, at: u32, link: u32) {
@@ -189,7 +162,10 @@ pub fn car_speed(mem: &Mem, state: u32) -> f32 {
 
 /// The hinged bodies' definitions in `entities`, captured at the boot's end (after `UpdateMrr`'s refresh built
 /// their frames): each definition once, by its address.
-pub fn capture_defs(mem: &Mem, entities: &super::table::Entities) -> Vec<crate::store::defs::Held<HingeDef>> {
+pub fn capture_defs(
+    mem: &Mem,
+    entities: &crate::entities::layout::Entities,
+) -> Vec<crate::store::defs::Held<HingeDef>> {
     let mut out: Vec<crate::store::defs::Held<HingeDef>> = Vec::new();
     for id in entities.ids() {
         if entities.kind(id) != crate::entities::layout::Kind::Body(crate::entities::layout::Body::Hinged) {

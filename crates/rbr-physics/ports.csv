@@ -358,9 +358,9 @@ addr,module,rust_item
 0x5096c0,engine_driveline/drive_worker.rs,engine_driveline::drive_worker::pair_worker
 0x509bc0,engine_driveline/drive_worker.rs,engine_driveline::drive_worker::wheel_worker
 0x50a1e0,engine_driveline/layout/step.rs,engine_driveline::layout::step::step_drive
-0x50a650,engine_driveline/layout/drive_line.rs,engine_driveline::layout::drive_line::spline_at
-0x50ad40,engine_driveline/layout/drive_line.rs,engine_driveline::layout::drive_line::last_distance
-0x50b180,engine_driveline/layout/drive_line.rs,engine_driveline::layout::drive_line::sample
+0x50a650,drive_line.rs,rbr_world::drive_line::spline_at
+0x50ad40,drive_line.rs,rbr_world::drive_line::last_distance
+0x50b180,drive_line.rs,rbr_world::drive_line::sample
 0x50bed0,engine_driveline/layout/construct.rs,engine_driveline::layout::construct::construct_engine_state
 0x50ced0,engine_driveline/sim.rs,engine_driveline::sim::blend_tables_checked
 0x50d090,engine_driveline/sim.rs,engine_driveline::sim::blend_tables

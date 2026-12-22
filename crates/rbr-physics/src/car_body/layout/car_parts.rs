@@ -27,23 +27,10 @@ pub struct TimeKeeperDiff {
 }
 
 /// The car's drive (+0x4b0).
+pub use rbr_world::entities::layout::car_slots::{hinged_slot, mounted_slot, wheel_list_at};
+
 pub fn drive_at(car: u32) -> u32 {
     car + 0x4b0
-}
-
-/// The slot of wheel `i` (+0x480 + 4 i): `Vf6cx` clears it when the wheel is done.
-pub fn hinged_slot(car: u32, i: u32) -> u32 {
-    car + 0x480 + 4 * i
-}
-
-/// The address of `m_wheels[i]` (+0x470 + 4 i), the car's wheel list (`wheel` reads it).
-pub fn wheel_list_at(car: u32, i: u32) -> u32 {
-    car + 0x470 + 4 * i
-}
-
-/// The slot of rigid body `i` (+0x490 + 4 i), which `Vf6cx` steps and clears.
-pub fn mounted_slot(car: u32, i: u32) -> u32 {
-    car + 0x490 + 4 * i
 }
 
 /// The flow object's global (`0x165fa90`, the game's options object): the object `Update9AF0`'s flow check, the

@@ -7,10 +7,12 @@
 pub use rbr_math::fpu;
 
 pub mod drive_line;
+pub mod entities;
 pub mod exe_view;
 pub mod line_search;
 pub mod material;
 pub mod math;
 pub mod mem;
 pub mod ntweak;
+pub mod stage;
 pub mod store;

@@ -1,5 +1,7 @@
 //! The frames of the entity tree: the link to the parent frame and the depth below the root. The construction is layout.
 
+pub use rbr_world::entities::frame::EntityFrame;
+
 /// A frame's parent (its address, 0 for none) and its depth.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Frame {
@@ -13,15 +15,6 @@ impl Frame {
         let depth = parent_depth.map_or(0, |d| d.wrapping_add(1));
         Frame { parent, depth }
     }
-}
-
-/// A frame of the entity tree (a frame and an old frame share the layout): the base frame's parent and depth, and the owner
-/// entity its hooks forward to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct EntityFrame {
-    pub parent: u32,
-    pub depth: u32,
-    pub owner: u32,
 }
 
 /// The owner's hooks, numbered in the order of the frame's forwarding slots (the first is `One`, the last `Six`). What they do

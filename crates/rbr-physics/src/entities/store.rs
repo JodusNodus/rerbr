@@ -16,6 +16,8 @@ use crate::math::vec::Vec3;
 use crate::store::defs::Defs;
 use crate::store::Raw;
 
+pub use rbr_world::stage::store::SlotLookup;
+
 /// What the hinge advance reads of the body before it advances the hinge.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct AdvanceInput {
@@ -31,16 +33,6 @@ pub struct StatePayload {
     pub key: u32,
     pub orientation: [f32; 4],
     pub position: [f32; 4],
-}
-
-/// What the material table's indexed lookup finds at `index` (`layout::sample_indexed` samples the slot).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SlotLookup {
-    /// No table.
-    NoTable,
-    OutOfRange,
-    /// The slot's address.
-    At(u32),
 }
 
 /// The hinged body.

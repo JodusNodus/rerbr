@@ -27,7 +27,7 @@ pub mod hinge_solve;
 pub mod hinge_step;
 pub mod hinge_stops;
 pub mod layout;
-pub mod material_table;
+pub use rbr_world::entities::material_table;
 pub mod slots;
 pub mod store;
 pub mod transform;
