@@ -318,19 +318,12 @@ fn cabin_irradiance(v: VertexOut, n: vec3<f32>, ndl: f32, shadowed: f32, under_c
     let seen_out = textureLoad(cabin_lights, vec2<i32>(1, 0), 0);
     let sun = v.sky.x * frame.cabin.x * shade.z * cloud;
     let baked = sky_through * seen_out.rgb * shade.y * v.bounce_sky + sun_through * sun * hue;
-    // Compress the daylight range inside the car: lift indirect light in deep shade, tapering toward open sky; black
-    // stays at zero, the direct sun, headlights and dial emission apart. Half the stops since 2026-12-22 (the square
-    // root): the post pass's shadow side (`SHADOW_FROM` in `post.wgsl`) adapts to the dark cabin as a whole, so the
-    // faces keep more of their contrast (a door turned to the trees darker than one turned to a field); in full (up
-    // to 3.6 times in deep shade) the cabin's light and shade read flat. Include the loss of window light before the
-    // cabin adapts to shade.
+    // The window light lost before the cabin adapts to shade (`seen_out.a`). No compression of the cabin's range since
+    // 2026-12-22: it lifted the light in deep shade up to 1.9 times and took a quarter off at the windows, for albedos a
+    // fifth to a hundredth of real ones (`cabin_albedo`, now lifted); without it the dash tops moved under a tenth, the
+    // shade by half a stop to one, measured against real cabins (`notes/renderer.md`, light audit).
     let indirect = (sky_through * window * contact + baked * mix(1.0, contact, CABIN_NEAR_BOUNCE)) * seen_out.a;
-    let weights = vec3<f32>(0.2126, 0.7152, 0.0722);
-    let share = dot(indirect, weights) / max(dot(frame.day_sky.rgb, weights), 1e-5);
-    let gain = 1.0 + 2.6 / (1.0 + 6.0 * share);
-    // Retain a little fill in the footwells, taper it off at the windows.
-    let fill = 0.58 + 3.02 / (1.0 + 26.0 * share);
-    var e = indirect * sqrt(mix(gain, fill, indirect_daylight())) + sun_through * ndl;
+    var e = indirect + sun_through * ndl;
     let level = select(frame.dusk.w, 1.0, frame.night.x != 0.0);
     if (level > 0.0) {
         // Only the road ahead gets the cabin's headlight boost. The small red

@@ -2505,8 +2505,8 @@ Cabin bounce (2026-12-19, `Context::create_pipeline`): set `CABIN` on both stage
 fragment override, `vertex` decoded cabin bounce as stage light and the fitted sun mean as a signed sky direction.
 Lucéram 417M Golf at 6308, 14:30, 1600x900 against 863c8df90, a 12-tap local sun gather inside the vertex branch
 was byte-identical with the override missing. Once enabled the gather changed the bottom 350 rows by 1.09/255
-mean absolute channel value against the corrected bake alone, so leave it out. `cabin_irradiance` compresses the
-indirect daylight range on both qualities, at half its stops since 2026-12-22 (the shadow side below does the rest).
+mean absolute channel value against the corrected bake alone, so leave it out. `cabin_irradiance` no longer
+compresses the indirect daylight range (removed 2026-12-22 with the albedos lifted, light audit below).
 
 Glare chain's first level (2026-12-17, user decision, `fs_glare_first`): a 4 x 4 box in 4 bilinear taps in place of the
 13-tap filter, which the next levels keep. `post: bloom` 0.27 to 0.17 ms at 1080p, 0.44 to 0.26 at 1440p Ultra, 0.88 to
@@ -3294,7 +3294,7 @@ Pirttikulma -7 / +3, Wythop (Clio Rally3) -27 / +7. Bonnet and bumper unchanged.
 Shadow side of the local exposure (2026-12-22, `SHADOW_FROM` in `post.wgsl`): where the broad light is more than 3
 stops under `KEY`, 0.7 of the deficit goes back to the exposure, at most 3 stops, by day only (faded with
 `LOCAL_NIGHT`); the broad light is held within 1 stop of the pixel's own either way, so the view out past a pillar is
-not lifted. With the cabin's compression at half its stops (above), day cockpits at luma 4 of 255 or under: 23-55 %
+not lifted. With the cabin's compression then at half its stops, day cockpits at luma 4 of 255 or under: 23-55 %
 before, 11-45 % after (dusk 33 % / 34 %); bonnet views' scenery within 0.6 levels on average. From 2.5 stops it moved a sunny forest's
 scenery by over 8 levels on 10 % of its pixels, so 3. Night cockpit unchanged (68.8 % / 68.4 %).
 
@@ -3327,6 +3327,21 @@ Circular 171, Krochmann 1974, Darula and Kittler 2002, White 2017, Liu and Zhang
   albedos of 0.002-0.04 (luminance over `--debug-view cabin-light`'s irradiance; black plastic 0.04-0.05), and roofs and
   pillars take 0.1-2.4 % of the open sky's light (a cabin's centre 1-6 % of the outside's, White 2017), their bounce
   from the same dark albedos.
+- The stage's sun does not follow the sun's height: Sunny open road at 09:00, 13:00 and 16:00 (61-112 klx direct) reads
+  2,100-2,500 cd/m2 sunlit, its shade consistent (albedo 0.10-0.115), so noon is about 0.8 stops short. Likely the
+  relit bake's sun term held fixed; not fixed.
+
+Cabin albedos lifted (2026-12-22, `car::cabin::bake::albedo_lift`, `cabin_albedo`, `Shade::albedo_lift`): each cabin
+texture's area-weighted median face goes to a dark plastic's 0.04 by a power under `ALBEDO_MOST` (from 0.5, light
+texels kept, coloured buttons keep their colour), at least 0.01; textures already lighter are left (the quattro's and
+Impreza's). The bounce's bake takes the same albedos. `--debug-view cabin-albedo` shows them: every car's cabin median
+0.043-0.059, p10 at least 0.01, the Clio's white cage about 0.6. Dash tops (cd/m2) i20 sunny 68 to 240, Yaris overcast
+65 to 121, GR Yaris drizzle 10 to 94; day cockpits' pixels at luma 4 or under (01, 02, 04, 21, 22, 23) 45 / 21 / 27 /
+27 / 28 / 25 % to 32 / 12 / 17 / 14 / 21 / 11. Then the cabin's range compression came out (it lifted deep shade up
+to 1.9x and took a quarter off at the windows): dash tops within +-10 % (the Clio's 22 to 17), shaded faces half a
+stop to one darker (roofs 0.1-15, pillars 0.1-210, doors 0.6-890 cd/m2), the same scenes 41 / 17 / 23 / 20 / 24 / 14 %;
+night unchanged. Kept: `CABIN_INWARD` (the least a face mirrors of the cabin) and `CABIN_GAMMA` (with the lift, 2.2
+would give nearly the same curves). The post's shadow side stands in for the eye's local adaptation until an eye model.
 
 ## Colour chart (ours, 2026-12-14)
 
