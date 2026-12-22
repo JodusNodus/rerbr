@@ -288,7 +288,7 @@ pub const USAGE: &str = "usage: rbr-standalone --recording X --stage NAME --boot
        --stage NAME can be --stage-dir FOLDER or --rsf-stage ID [--rsf-root DIR] (a RallySimFans stage)
        with --live: [--frames-out FILE | --frames FILE|- | --replay-out FILE | --replay FILE [--replay-pace clock|free] [--replay-trace FILE]] [--pilot autopilot|RECORDING] [--saves DIR] [--profile NAME] [--start-time H:MM] [--telemetry-udp ADDR:PORT (NGP's UDP telemetry packet, from our own car's state with --physics physical; none during --replay)] [--ffb-tyres MM (a trial: the wheel's force from the front tyres' aligning moment and lateral force with each front wheel's mechanical trail from NGP's steering geometry at each step, as AC EVO's; MM mm, 0 to 100, is ignored by the physical car, whose tyres' force is about its own steering lines; tyre_ffb.rs)] [--ffb-surface W (with --ffb-tyres, a trial: the road's texture, the front wheels' braking, drive and vertical forces about the steering axis (NGP's, or our physical car's) plus a synthetic sub-mesh profile, at 5-30 Hz, at weight W, 0 to 3; surface_ffb.rs)] [--stick-steering RISE,FALL,CURVE] [--key-steering RISE,FALL (ours for a gamepad stick and the keys; rbr_gameplay::steering)]
        a championship stage (with --boot): [--rally-next stage|service|end] [--damage-in FILE] [--damage-out FILE] [--result-out FILE]
-       --car-tests (with --boot on a pad stage, pad-tarmac by default): the closeness tests for --car-pack PATH --car-model FILE or the RSF survey (pack directories or zips in RBR_CAR_PACKS, else RBR_RSF/rsfdata/cars), NGP through the contract and the physical car from its spec, writing car-tests.csv, brake-lock.csv, brake-turn.csv for pedal trials and a markdown summary to --out DIR (default /tmp/rerbr-car-tests) [--ct-cars NAME,...] [--ct-spec FILE (our car's spec file in place of each pack's own)] [--ct-tests rest,accel,top,brake,coast,circle,roll,step,lift,brake-turn,trail,trail-hb,trail-cl,trail-ds,trail-st,trail-x,trail-bt,trail-btst,pedal-sweep,stage (stage: RSF 504/345/615 first 5 km under the autopilot, --top-speed M/S limits both drivers, the slice-4 cars unless --ct-cars)] [--ct-world stage|flat] [--ct-noise N (perturbed NGP runs per test, default 8)] [--ct-tyre catalogue|brush-default (our tyre, default catalogue)] [--ct-engine curve|realistic (our car's engine, default curve)] [--ct-step SECONDS (our car's step in the pad tests, default 0.007)]
+       --car-tests (with --boot on a pad stage, pad-tarmac by default): the closeness tests for --car-pack PATH --car-model FILE or the RSF survey (pack directories or zips in RBR_CAR_PACKS, else RBR_RSF/rsfdata/cars), NGP through the contract and the physical car from its spec, writing car-tests.csv, brake-lock.csv, brake-turn.csv for pedal trials and a markdown summary to --out DIR (default /tmp/rerbr-car-tests) [--ct-cars NAME,...] [--ct-spec FILE (our car's spec file in place of each pack's own)] [--ct-tests rest,accel,top,brake,coast,circle,roll,step,lift,brake-turn,trail,trail-hb,trail-cl,trail-ds,trail-st,trail-x,trail-bt,trail-btst,pedal-sweep,stage (stage: RSF 504/345/615 first 5 km under the autopilot, --top-speed M/S limits both drivers, the slice-4 cars unless --ct-cars)] [--ct-world stage|flat] [--ct-pairing plain (the only pairing)] [--ct-noise N (perturbed NGP runs per test, default 8)] [--ct-tyre catalogue|brush-default (our tyre, default catalogue)] [--ct-engine curve|realistic (our car's engine, default curve)] [--ct-step SECONDS (our car's step in the pad tests, default 0.007)]
        -V, --version prints the version
        -h, --help prints this text";
 
@@ -480,6 +480,12 @@ pub(crate) fn parse(
                     return Err(format!("--ct-world {value}: stage or flat"));
                 }
                 args.ct_world = Some(value);
+            }
+            "--ct-pairing" => {
+                // Old scripts pass it; plain (bare NGP against our car) is the only pairing left.
+                if value != "plain" {
+                    return Err(format!("--ct-pairing {value}: plain is the only pairing"));
+                }
             }
             "--ct-noise" => args.ct_noise = Some(parsed("--ct-noise", &value)?),
             "--ct-tyre" => {
@@ -1008,6 +1014,9 @@ mod tests {
             (format!("{LIVE} --car-group Rally_2 --car-year 2019"), |a| {
                 assert_eq!((a.car_group.as_deref(), a.car_year), (Some("Rally_2"), Some(2019)))
             }),
+            ("--boot --stage track-54_E --data D --ngp-physics N --car-tests --ct-pairing plain".into(), |a| {
+                assert!(a.car_tests)
+            }),
             (format!("{REC} --top-speed 12.5"), |a| assert_eq!(a.top_speed, Some(12.5))),
             (format!("{REC} --autopilot OUT --aim 1,2"), |a| {
                 assert_eq!(a.aim, Some(autopilot::Aim { at: [1.0, 2.0], coast: 0 }))
@@ -1299,6 +1308,10 @@ mod tests {
             (format!("{LIVE} --tyre-tuning tarmac=1.1"), "unknown argument --tyre-tuning"),
             (format!("{LIVE} --car-year new"), "--car-year new"),
             (format!("{BOOT} --wear muddy"), "--wear muddy: new, normal or worn"),
+            (
+                "--boot --stage track-54_E --data D --ngp-physics N --car-tests --ct-pairing matched".into(),
+                "--ct-pairing matched: plain is the only pairing"
+            ),
             (format!("{BOOT} --wetness humid"), "--wetness humid: dry, damp or wet"),
             (format!("{BOOT} --surface ice"), "--surface ice: gravel, tarmac or snow"),
             (format!("{BOOT} --damage flat"), "--damage flat: off, safe, reduced or realistic"),

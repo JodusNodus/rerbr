@@ -28,7 +28,6 @@ original (`play.sh`, `record.sh`, `slots.sh`, `matrix.py`, `apitrace.sh`) need t
 | `corner_limit.py` | a car's lateral g and speed in each corner of a stage against real drives of the same road: `run` holds each corner at one speed per level (`--speed-zone`), on the driveline or on the race autopilot's line (`--race`); `read` gives per corner the body's and the path's lateral g and the speed of the fastest pass that held, and of WRC+ merged telemetry laid on the game's path; `demand` the g a line asks at the real drives' speeds over what they pulled; `circle` the same reading of a pad circle's ramp (see `notes/physical-realism.md`) |
 | `brake_turn.py` | braking in a turn on a flat pad under the pursuit's steering (`--circle` with `--brake-from`): `run` sweeps circle × lateral g × pedal per physics, `read` gives each run's deceleration, lateral g, sideslip and width, `real` the lateral g and sideslip of real cars braking in a turn from WRC+ merged telemetry |
 | `limit_recovery.py` | past the limit on a circle: the autopilot's ramp to the limit, then a lift or full throttle, the g kept, the widest path, the time back and the peak sideslip per car × physics |
-| `tyre_curves.py` | the force curves of `docs/tyre-model.md` (`docs/images/tyre-model/*.svg`) from the scorecard's probes, NGP's tyre and the brush side by side |
 | `realism_scorecard.py` | [Three-model report](#physical-realism-report) over the tyre, engine and vehicle benches with evidence and limitations per row |
 | `vehicle_scorecard.py` | Paired pad runs and normalized gravel trail braking against `data/vehicle-targets.csv` |
 | `engine_scorecard.py` | Realistic engine targets with the installed Experimental or Physical calibration and shared synthetic checks |
@@ -49,8 +48,8 @@ report runs the tyre, engine and vehicle benches in parallel. From the repositor
 
 ```sh
 source scripts/dev-env.sh
-scripts/heavy.sh cargo build --release -p rbr-standalone -p rbr-tyre-lab -p rbr-engine \
-  --bin rbr-standalone --example physical_scorecard --example scorecard --example ngp_transient --example engine_scorecard
+scripts/heavy.sh cargo build --release -p rbr-standalone -p rbr-engine \
+  --bin rbr-standalone --example physical_scorecard --example engine_scorecard
 scripts/heavy.sh python3 -IB harness/realism_scorecard.py --work /tmp/realism
 ```
 
