@@ -15,17 +15,16 @@ use rbr_recording::dash::{Dash, StackKey};
 use rbr_recording::detach;
 use rbr_recording::ffb::Steering;
 use rbr_recording::flow::Flow;
-use rbr_recording::gearbox::Gearbox;
 use rbr_recording::hub;
-use rbr_recording::hud::{Hud, RaceHud};
+use rbr_recording::hud::RaceHud;
 use rbr_recording::live as records;
 use rbr_recording::pacenote::{self, Callout};
 use rbr_recording::particles::{self, PAYLOAD_BYTES};
-use rbr_recording::shift::ShiftPoints;
 use rbr_recording::sound::{self, Sound, TyreMax, DAMPER_WORDS, MODEL_ANTI_LAG};
 use rbr_recording::splits::{Split, Splits};
 use rbr_recording::tyre::{self, Tyre};
 
+use super::car_data::CarData;
 use crate::saves::Saves;
 use crate::stage::StageData;
 
@@ -52,7 +51,7 @@ pub struct Picture {
     pub flow: Vec<u8>,
     /// The tagged NSD1 record under NGP (NGP.dll's sound words), empty under 1.02.
     pub ngp_sound: Vec<u8>,
-    /// GBX1: the gear ratios and the drive speed (`gearbox`), then SHF1: the shift points (`shift_points`).
+    /// GBX1: the gear ratios and the drive speed and SHF1: the shift points ([`CarData::gearbox_records`]).
     pub gearbox: Vec<u8>,
     /// HUB1: each tyre's `HubOffset` (`hub_offsets`), then TYR1: its temperatures (`tyre_temperatures`).
     pub hub: Vec<u8>,
@@ -130,16 +129,11 @@ impl Picture {
         detach: &[(u32, u32)],
         dampers: ([[u32; DAMPER_WORDS]; 4], [f32; 4]),
     ) -> Self {
-        let hud = Hud {
-            gear: hud_gear(runner),
-            engine_speed: rbr_physics::step::read::hud_engine_speed(runner),
-            speed: rbr_physics::step::read::car_speed(runner),
-            race: Some(race),
-        };
+        let data = CarData::ngp(runner);
         let damage = Damage { zones: rbr_physics::step::read::damage_zones(runner) };
         Self {
             body: Vec::new(),
-            hud: hud.to_bytes(),
+            hud: data.hud(race).to_bytes(),
             damage: damage.to_bytes(),
             tyres: particles::record(tyres),
             events: particles::events_record(&[]),
@@ -157,7 +151,7 @@ impl Picture {
             dash: Dash::default().to_bytes(),
             flow: Flow::default().to_bytes(),
             ngp_sound: rbr_physics::step::read::ngp_sound_record(runner),
-            gearbox: [gearbox(runner).to_bytes(), shift_points(runner).to_bytes()].concat(),
+            gearbox: data.gearbox_records(),
             hub: [hub::record(hub_offsets(runner)), tyre::record(tyre_temperatures(runner))].concat(),
             fmod_block: {
                 let block = rbr_physics::step::read::fmod_block(runner);
@@ -186,6 +180,7 @@ impl Picture {
     /// [`crate::physics::physical::Physical::tyres`]), the dents and carried words of the car's own damage (a healthy car's
     /// without any), no detached part (none detaches) and both doors attached at their rest angle.
     pub fn physical(car: &crate::physics::physical::Physical, race: RaceHud, splits: &Splits) -> Self {
+        let data = CarData::physical(car);
         let no_offsets = hub::record([0.0; 4]);
         let hub = [no_offsets, tyre::record(car.tyres())].concat();
         // The turbo words (shaft, boost, blow-off, anti-lag) are the engine model's telemetry.
@@ -205,7 +200,7 @@ impl Picture {
         let doors: Vec<_> = (0..2).map(|part| detach::DoorAngle { part, angle: detach::DOOR_REST_ANGLE }).collect();
         Self {
             body: car.frame_bytes(),
-            hud: car.hud(race).to_bytes(),
+            hud: data.hud(race).to_bytes(),
             damage: Damage { zones }.to_bytes(),
             tyres: particles::record(&[]),
             events: particles::events_record(&[]),
@@ -219,7 +214,7 @@ impl Picture {
             dash: Dash::default().to_bytes(),
             flow: Flow::default().to_bytes(),
             ngp_sound: car.ngp_sound(),
-            gearbox: [car.gearbox().to_bytes(), car.shift_points().to_bytes()].concat(),
+            gearbox: data.gearbox_records(),
             hub,
             fmod_block,
             carried: carried_record,
@@ -241,16 +236,6 @@ pub fn tyre_temperatures(runner: &rbr_physics::step::runner::Runner) -> [Tyre; 4
 /// The gear the HUD shows ([`rbr_physics::step::read::hud_gear`]).
 pub fn hud_gear(runner: &rbr_physics::step::runner::Runner) -> u32 {
     rbr_physics::step::read::hud_gear(runner)
-}
-
-/// The GBX1 record after the step ([`rbr_physics::step::read::gearbox`]).
-pub fn gearbox(runner: &rbr_physics::step::runner::Runner) -> Gearbox {
-    rbr_physics::step::read::gearbox(runner)
-}
-
-/// The SHF1 record after the step ([`rbr_physics::step::read::shift_points`]).
-pub fn shift_points(runner: &rbr_physics::step::runner::Runner) -> ShiftPoints {
-    rbr_physics::step::read::shift_points(runner)
 }
 
 /// The 1.02 sim's turbo speed over the model's on one drive, so the whine keeps the pitch range `rbr-sound`'s constants

@@ -256,13 +256,15 @@ pub struct Settings {
     /// NGP's UDP telemetry to `ADDR:PORT` (`[telemetry]`, `udp = 127.0.0.1:6776`; `rbr-standalone --telemetry-udp`);
     /// none sends nothing. Set on the Settings page or in the file.
     pub telemetry_udp: Option<String>,
+    /// SimHub's packet to `ADDR:PORT` (`[telemetry]`, `simhub = 127.0.0.1:6778`; `rbr-standalone --simhub`), likewise.
+    pub simhub: Option<String>,
 }
 
 const TELEMETRY: &str = "telemetry";
 
-/// `[telemetry]`'s `udp`.
-fn parse_telemetry(sections: &[ini::Section]) -> Option<String> {
-    udp_address(sections.iter().find(|s| s.name == TELEMETRY)?.get("udp")?).map(str::to_owned)
+/// `[telemetry]`'s address `key`.
+fn parse_telemetry(sections: &[ini::Section], key: &str) -> Option<String> {
+    udp_address(sections.iter().find(|s| s.name == TELEMETRY)?.get(key)?).map(str::to_owned)
 }
 
 /// A telemetry address, trimmed: a host and a port after its last `:`; none for anything else.
@@ -642,7 +644,8 @@ impl Settings {
             },
             gearboxes: Gearboxes::parse(&sections),
             setups: SetupChoices::parse(&sections),
-            telemetry_udp: parse_telemetry(&sections),
+            telemetry_udp: parse_telemetry(&sections, "udp"),
+            simhub: parse_telemetry(&sections, "simhub"),
         }
     }
 
@@ -769,8 +772,13 @@ impl Settings {
         out.push_str(&self.camera.to_text());
         out.push_str(&self.gearboxes.to_text());
         out.push_str(&self.setups.to_text());
-        if let Some(to) = &self.telemetry_udp {
-            out.push_str(&format!("\n[{TELEMETRY}]\nudp = {to}\n"));
+        if self.telemetry_udp.is_some() || self.simhub.is_some() {
+            out.push_str(&format!("\n[{TELEMETRY}]\n"));
+        }
+        for (key, to) in [("udp", &self.telemetry_udp), ("simhub", &self.simhub)] {
+            if let Some(to) = to {
+                out.push_str(&format!("{key} = {to}\n"));
+            }
         }
         out
     }
@@ -914,6 +922,7 @@ mod tests {
                 physical: Picks::default(),
             },
             telemetry_udp: Some("192.168.1.20:6776".into()),
+            simhub: Some("127.0.0.1:6778".into()),
         }
     }
 
@@ -979,7 +988,8 @@ mod tests {
                 "\n[ffb_cars]\nCOROLLA = 120,120,130\nrsf-24 = 90,100,110\n\n[ffb_load]\nrsf-24 tarmac = 0,12,340\n\n\
                  [camera]\nview = bonnet\n\
                  rsf-24 chase = 0 0.5 -1\n\n[gearbox]\nFord Escort Mk II = dog\n\n\
-                 [setup]\ngravel Skoda Fabia R5 = fast\ntarmac XSARA = dry grip\n\n[setup_physical]\n\n[telemetry]\nudp = 192.168.1.20:6776\n"
+                 [setup]\ngravel Skoda Fabia R5 = fast\ntarmac XSARA = dry grip\n\n[setup_physical]\n\n[telemetry]\nudp = 192.168.1.20:6776\n\
+                 simhub = 127.0.0.1:6778\n"
             ),
             "{text}"
         );
@@ -1360,6 +1370,7 @@ mod tests {
                 "\n",
                 "[telemetry]\n",
                 "udp = 192.168.1.20:6776\n",
+                "simhub = 127.0.0.1:6778\n",
             )
         );
     }

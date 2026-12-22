@@ -201,25 +201,26 @@ impl Form {
         self.readiness_panel(ui);
         let root = self.game_root();
 
-        // NGP's UDP telemetry, for dashboards and motion rigs.
+        // NGP's UDP telemetry and SimHub's, for dashboards and motion rigs.
         ui.add_space(14.0);
         kit::group_label(ui, "Telemetry", None);
         kit::panel(ui, |rows| {
-            let mut on = !self.telemetry_udp.trim().is_empty();
-            let sending = rows.switch_row("Send NGP telemetry", Some("UDP, for dashboards and motion rigs"), &mut on);
-            if sending.changed() {
-                self.telemetry_udp = if on { "127.0.0.1:6776".to_owned() } else { String::new() };
-            }
-            if on {
+            let ngp =
+                ("Send NGP telemetry", "UDP, for dashboards and motion rigs", "127.0.0.1:6776", "NGP's telemetry");
+            let simhub = ("Send to SimHub", "Needs ReRBR's definition in SimHub", "127.0.0.1:6778", "SimHub's");
+            for (field, (label, help, default, whose)) in [(&mut self.telemetry_udp, ngp), (&mut self.simhub, simhub)] {
+                let mut on = !field.trim().is_empty();
+                if rows.switch_row(label, Some(help), &mut on).changed() {
+                    *field = if on { default.to_owned() } else { String::new() };
+                }
+                if !on {
+                    continue;
+                }
                 rows.row("Address", |ui| {
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.telemetry_udp)
-                            .font(crate::theme::mono(12.0))
-                            .desired_width(180.0),
-                    );
+                    ui.add(egui::TextEdit::singleline(field).font(crate::theme::mono(12.0)).desired_width(180.0));
                 });
-                match settings::udp_address(&self.telemetry_udp) {
-                    Some(to) => rows.hint(&format!("Each drive sends NGP's telemetry packet to {to}")),
+                match settings::udp_address(field) {
+                    Some(to) => rows.hint(&format!("Each drive sends {whose} packet to {to}")),
                     None => note(rows, WARN, "Not sent: give an address and a port, ADDR:PORT"),
                 }
             }

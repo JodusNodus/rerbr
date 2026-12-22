@@ -776,6 +776,14 @@ Form in `rbr-launcher/src/settings.rs`, folder in `rbr-launcher/src/home.rs`.
 - `[telemetry]` `udp = ADDR:PORT` (Settings page, Telemetry's UDP address; unset off): `rbr-standalone
   --telemetry-udp`, NGP's UDP packet ([ngp.md](ngp.md#udp-telemetry)). A value without a port after its last `:` is
   not read, sent or saved; the field warns while it holds one.
+- `[telemetry]` `simhub = ADDR:PORT` (the same page; unset off, 127.0.0.1:6778 when switched on): `rbr-standalone
+  --simhub`, SimHub's External Sim packet (`live/simhub.rs`: 734 bytes, layout 1.0, issue 18's definition), about
+  100 a second of drive time, 10 while paused, none in a replay. Gear, rpm, shift points, gears, water and battery
+  are `live/car_data.rs`'s, the one read per physics the HUD's HUD2, GBX1, SHF1 and DSH1 records are made from; the
+  rest is NGP's packet's (`Packet`), for NGP's car and ours. The live telemetry tests compare each packet with the
+  HUD's records of its frame. Not sent (0, or -1 for not available): steering wheel angle, oil, damage, slip, lock,
+  lights, wipers, best time; a circuit's lap time is the race time. Not tried in SimHub yet; it needs the `.simdef`,
+  which we do not have, so nothing registers it.
 - Circuit page (`circuit_page.rs`, `notes/session.md`): the Drive page's twin for hotlapping, tab 2. It lists the BTB
   stages with `circuit = 1` (`Btb::circuit`, circuits only: the Drive page lists them as ones that cannot start, never
   takes one as its default, and its Start on one offers "Open Circuit") and the stages a scan on a thread finds to end

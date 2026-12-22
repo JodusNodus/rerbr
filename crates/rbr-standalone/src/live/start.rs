@@ -298,6 +298,7 @@ impl<'a> Live<'a> {
             saves: None,
             rally_next: RallyNext::default(),
             telemetry: None,
+            simhub: None,
             ffb_tyres: None,
             ffb_weight: 1.0,
             ffb_surface: None,
@@ -331,6 +332,9 @@ impl<'a> Live<'a> {
             saves.rearm();
         }
         self.time_of_day = self.initial_time_of_day;
+        if let Some(simhub) = self.simhub.as_mut() {
+            simhub.restart();
+        }
         self.playback.runner.take_tyre_particles();
         self.playback.runner.take_tyre_terms();
         self.playback.runner.take_particle_events();

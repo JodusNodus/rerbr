@@ -20,6 +20,7 @@ use rbr_recording::realtime::{
 };
 use rbr_recording::{CONTROL_BYTES, STEP_SECONDS};
 
+use super::simhub::PAUSED_EVERY;
 use super::Live;
 use crate::autopilot::Pilot;
 
@@ -161,7 +162,15 @@ pub fn serve_realtime<'a>(
     let period = Duration::from_secs_f64(step);
     let mut stats = Stats::default();
     loop {
-        let feed = wake.wait_while(lock.lock().unwrap(), |f| !f.running && f.end.is_none()).unwrap();
+        let feed = loop {
+            let (feed, wait) =
+                wake.wait_timeout_while(lock.lock().unwrap(), PAUSED_EVERY, |f| !f.running && f.end.is_none()).unwrap();
+            if !wait.timed_out() {
+                break feed;
+            }
+            drop(feed);
+            live.send_simhub(0.0, true);
+        };
         if feed.end.is_some() {
             break;
         }

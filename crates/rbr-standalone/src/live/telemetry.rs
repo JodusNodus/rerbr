@@ -328,7 +328,7 @@ pub(super) fn to_car(q: [f32; 4], v: [f32; 3]) -> [f32; 3] {
 }
 
 /// A car-axis vector in the world's.
-fn to_world(q: [f32; 4], v: [f32; 3]) -> [f32; 3] {
+pub(super) fn to_world(q: [f32; 4], v: [f32; 3]) -> [f32; 3] {
     matrix(q).map(|row| row[0] * v[0] + row[1] * v[1] + row[2] * v[2])
 }
 
@@ -351,21 +351,44 @@ pub(super) fn angles(q: [f32; 4]) -> (f32, f32, f32) {
     (roll, pitch, yaw)
 }
 
-/// The sender: a non-blocking UDP socket to one address, and the driving steps since the stage's start.
-pub struct Telemetry {
+/// A non-blocking UDP socket to one address, for the argument `flag`.
+pub(super) struct Udp {
     socket: UdpSocket,
     to: SocketAddr,
-    steps: u32,
+    flag: &'static str,
     /// The last send failed: the next failure prints nothing.
     failing: bool,
 }
 
-impl Telemetry {
-    pub fn open(to: SocketAddr) -> std::io::Result<Self> {
+impl Udp {
+    pub fn open(to: SocketAddr, flag: &'static str) -> std::io::Result<Self> {
         let any: SocketAddr = if to.is_ipv4() { ([0, 0, 0, 0], 0).into() } else { ([0u16; 8], 0).into() };
         let socket = UdpSocket::bind(any)?;
         socket.set_nonblocking(true)?;
-        Ok(Self { socket, to, steps: 0, failing: false })
+        Ok(Self { socket, to, flag, failing: false })
+    }
+
+    pub fn send(&mut self, bytes: &[u8]) {
+        match self.socket.send_to(bytes, self.to) {
+            Ok(_) => self.failing = false,
+            Err(e) if !self.failing => {
+                self.failing = true;
+                eprintln!("rbr-standalone: {} {}: {e}; the drive goes on", self.flag, self.to);
+            }
+            Err(_) => {}
+        }
+    }
+}
+
+/// The sender, and the driving steps since the stage's start.
+pub struct Telemetry {
+    udp: Udp,
+    steps: u32,
+}
+
+impl Telemetry {
+    pub fn open(to: SocketAddr) -> std::io::Result<Self> {
+        Ok(Self { udp: Udp::open(to, "--telemetry-udp")?, steps: 0 })
     }
 
     /// The stage starts over.
@@ -377,15 +400,7 @@ impl Telemetry {
     /// stage's start (NGP's: [`packet`] on [`rbr_physics::step::read::telemetry_state`]; ours: `physical_packet`).
     pub fn send(&mut self, driving: u32, packet: impl FnOnce(u32) -> Packet) {
         self.steps += driving;
-        let bytes = packet(self.steps).to_bytes();
-        match self.socket.send_to(&bytes, self.to) {
-            Ok(_) => self.failing = false,
-            Err(e) if !self.failing => {
-                self.failing = true;
-                eprintln!("rbr-standalone: --telemetry-udp {}: {e}; the drive goes on", self.to);
-            }
-            Err(_) => {}
-        }
+        self.udp.send(&packet(self.steps).to_bytes());
     }
 }
 

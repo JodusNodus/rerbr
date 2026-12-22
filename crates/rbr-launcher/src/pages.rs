@@ -382,7 +382,7 @@ impl Form {
         let old_ghost = self.ghost.clone();
         let old_graphics = self.graphics_key();
         let old_paths = self.ngp_physics.clone();
-        let old_telemetry = self.telemetry_udp.clone();
+        let old_telemetry = (self.telemetry_udp.clone(), self.simhub.clone());
         let old_head_gasket = (self.head_gasket, self.physics);
         let old_car_picks = (self.gearboxes.clone(), self.skins.chosen.clone());
         let old_recent = (self.recent_cars.clone(), self.recent_maps.clone(), self.favourite_maps.clone());
@@ -454,7 +454,7 @@ impl Form {
             || old_setup != self.setup.choices
             || old_ghost != self.ghost
             || old_paths != self.ngp_physics
-            || old_telemetry != self.telemetry_udp
+            || old_telemetry != (self.telemetry_udp.clone(), self.simhub.clone())
             || old_head_gasket != (self.head_gasket, self.physics)
             || old_car_picks != (self.gearboxes.clone(), self.skins.chosen.clone())
             || old_graphics != self.graphics_key()
