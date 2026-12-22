@@ -594,8 +594,12 @@ impl Form {
         let car = self.catalog.cars.get(index).map_or_else(|| "no car".to_owned(), car_label);
         let map = self.setup_map().map_or_else(|| "no stage".to_owned(), catalog::map_label);
         let subtitle = format!("{car} · {map}");
+        self.setup.test_blocker = self.test_drive_blocker();
         if self.setup.ui(ui, self.setup_from.name(), &subtitle) {
             self.page = self.setup_from;
+        }
+        if std::mem::take(&mut self.setup.test_clicked) {
+            self.test_drive();
         }
     }
 }

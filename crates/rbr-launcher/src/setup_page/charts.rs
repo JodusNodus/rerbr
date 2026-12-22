@@ -234,32 +234,76 @@ pub fn springs(ui: &mut Ui, now: [Spring; 2], base: [Spring; 2], size: Vec2) {
 /// strut leans in itself (the i20's fronts stand at -4.9° with 0 and at -0.9° with its default -4.19°), and a degree
 /// more of the value leans the wheel's top a degree further in (0.96-1.16° at rest on the pad; six cars the same way).
 pub fn camber(ui: &mut Ui, now: [f32; 4], base: [f32; 4], size: Vec2) {
-    /// How many times over a wheel leans, so small changes show.
-    const EXAGGERATE: f32 = 4.0;
+    let wheels = std::array::from_fn(|i| Tilt {
+        now: clean(now[i]) - clean(base[i]),
+        base: 0.0,
+        label: format!("{:.2}°", clean(now[i]).to_degrees()),
+        colour: LABEL,
+    });
+    tilts(ui, wheels, 4.0, false, size);
+}
+
+/// How many times over [`stance`] turns the wheels for camber and for toe, so a small change shows.
+pub const CAMBER_SCALE: f32 = 4.0;
+pub const TOE_SCALE: f32 = 20.0;
+
+/// The four wheels at their angles at rest (`[LF, RF, LB, RB]`, radians, positive with the top or the front turned
+/// in), the comparison's outlined behind them: from behind for camber, from above for toe (`above`). `sign` is the
+/// label's: -1 for camber, negative with the top in.
+pub fn stance(ui: &mut Ui, now: [f32; 4], base: [f32; 4], sign: f32, above: bool, size: Vec2) {
+    let degrees = |v: f32| super::figures::fixed(sign * clean(v).to_degrees(), 2);
+    let wheels = std::array::from_fn(|i| {
+        let (now, base) = (clean(now[i]), clean(base[i]));
+        let (shown, was) = (degrees(now), degrees(base));
+        let differs = shown != was;
+        Tilt {
+            now,
+            base,
+            label: if differs { format!("{was} → {shown}°") } else { format!("{shown}°") },
+            colour: if differs { DIFF } else { LABEL },
+        }
+    });
+    tilts(ui, wheels, if above { TOE_SCALE } else { CAMBER_SCALE }, above, size);
+}
+
+/// One wheel of [`tilts`]: its angle and the comparison's (radians, positive turned in) and its label.
+struct Tilt {
+    now: f32,
+    base: f32,
+    label: String,
+    colour: Color32,
+}
+
+/// The four wheels, the front pair over the rear, each turned `scale` times its angle: about the contact on a ground
+/// line seen from behind, about the centre seen from `above`.
+fn tilts(ui: &mut Ui, wheels: [Tilt; 4], scale: f32, above: bool, size: Vec2) {
     const NAMES: [&str; 4] = ["LF", "RF", "LB", "RB"];
     let Some((painter, plot)) = card(ui, size, &AXLES_LEGEND, 8.0, 8.0) else { return };
     let cell = plot.size() / 2.0;
     let (w, h) = ((cell.x * 0.30).clamp(14.0, 30.0), (cell.y - 26.0).max(20.0));
-    for (i, name) in NAMES.iter().enumerate() {
+    for (i, tilt) in wheels.iter().enumerate() {
         let (row, col) = (i / 2, i % 2);
         let origin = plot.left_top() + Vec2::new(col as f32 * cell.x, row as f32 * cell.y);
         let contact = origin + Vec2::new(cell.x / 2.0, cell.y - 16.0);
+        let pivot = if above { contact - Vec2::new(0.0, h / 2.0) } else { contact };
         let colour = [FRONT, REAR][row];
-        // A higher value leans the wheel's top inward: right on the left wheels, left on the right ones.
+        // Turned in is to the right on the left wheels, to the left on the right ones.
         let side = if col == 0 { 1.0 } else { -1.0 };
-        let wheel = |lean_in: f32| {
-            let rotation = Rot2::from_angle((lean_in * EXAGGERATE * side).clamp(-0.5, 0.5));
+        let wheel = |angle: f32| {
+            let rotation = Rot2::from_angle((angle * scale * side).clamp(-0.5, 0.5));
             [(-w / 2.0, 0.0), (w / 2.0, 0.0), (w / 2.0, -h), (-w / 2.0, -h)]
-                .map(|(x, y)| contact + rotation * Vec2::new(x, y))
+                .map(|(x, y)| pivot + rotation * (contact + Vec2::new(x, y) - pivot))
                 .to_vec()
         };
-        painter.hline(contact.x - 22.0..=contact.x + 22.0, contact.y + 3.0, Stroke::new(1.0, ZERO));
-        painter.add(Shape::convex_polygon(wheel(0.0), Color32::TRANSPARENT, Stroke::new(1.0, BASE)));
-        let lean_in = clean(now[i]) - clean(base[i]);
-        painter.add(Shape::convex_polygon(wheel(lean_in), Color32::from_gray(45), Stroke::new(2.0, colour)));
-        painter.circle_filled(contact, 2.0, colour);
-        let label = format!("{name} {:.2}°", clean(now[i]).to_degrees());
-        painter.text(Pos2::new(contact.x, origin.y + cell.y - 11.0), Align2::CENTER_TOP, label, small(), LABEL);
+        if !above {
+            painter.hline(contact.x - 22.0..=contact.x + 22.0, contact.y + 3.0, Stroke::new(1.0, ZERO));
+        }
+        painter.add(Shape::convex_polygon(wheel(tilt.now), Color32::from_gray(45), Stroke::new(2.0, colour)));
+        painter.add(Shape::convex_polygon(wheel(tilt.base), Color32::TRANSPARENT, Stroke::new(1.0, BASE)));
+        painter.circle_filled(pivot, 2.0, colour);
+        let label = format!("{} {}", NAMES[i], tilt.label);
+        let at = Pos2::new(contact.x, origin.y + cell.y - 11.0);
+        painter.text(at, Align2::CENTER_TOP, label, small(), tilt.colour);
     }
 }
 

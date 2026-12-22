@@ -219,6 +219,8 @@ pub fn pages(form: &mut Form, dir: &Path, rally_damage: Option<PathBuf>) -> Resu
         let ngp = form.physics;
         form.physics = crate::physics::PhysicsProfile::Physical;
         form.page = Page::Setup;
+        // Drawn once for the page to take the car, then its figures waited for.
+        draw(|ctx| form.ui(ctx))?;
         form.setup.physical_wait_figures();
         shot(&dir.join("setup-physical.png"), |ctx| form.ui(ctx))?;
         for (path, direction) in [
@@ -228,6 +230,10 @@ pub fn pages(form: &mut Form, dir: &Path, rally_damage: Option<PathBuf>) -> Resu
             ("corners.LF.spring_free_strut_length", 1),
             ("corners.RF.spring_free_strut_length", 1),
             ("driveline.final_drive", 1),
+            ("axles.front.static_camber_deg", -1),
+            ("axles.front.static_toe_deg", 1),
+            ("suspension.LF.axle_inclination", -1),
+            ("suspension.LF.tie_rod_length", 1),
         ] {
             for _ in 0..3 {
                 form.setup.physical_step(path, direction).ok();
