@@ -2606,7 +2606,6 @@ name = "rbr-physics"
 version = "0.1.0"
 dependencies = [
  "memmap2",
- "rbr-engine",
  "rbr-formats",
  "rbr-gameplay",
  "rbr-math",

@@ -374,10 +374,6 @@ impl layout::StepCalls for Step<'_> {
         refresh_in(self.host, &mut self.mem, this, travel);
     }
 
-    fn force_path(&mut self) -> layout::ForcePath {
-        self.host.models().map_or_else(Default::default, |m| m.force_path())
-    }
-
     fn ground_probe(&mut self, this: u32) -> layout::GroundProbeOut {
         self.host.ran_direct();
         let f = self.scratch;
@@ -654,16 +650,7 @@ fn ngp_tyre_step_typed(host: &dyn Host, mem: &mut Mem, scratch: u32, patch: u32,
         let ops = typed.car.wheels.read(patch - BLEND_OPS, wheel_slot::blend_ops).expect("the held tyre's blend ops");
         let args = StepArgs { material: std::array::from_fn(|i| ops[tyre_layout::WORDS[i] as usize]), ..*args };
         let thermal = tyres::thermal(&typed, mem, scratch, ngp);
-        match host.models().filter(|m| m.tyre_is_set()) {
-            Some(m) => {
-                let surface =
-                    layout::surface_classes_typed(Some(&typed.car.wheels), Some(&typed.stage_blocks), mem, scratch);
-                m.with_tyre(scratch, surface, |model| {
-                    tyres::step_typed(&typed, mem, scratch, &args, &thermal, model, scale)
-                })
-            }
-            None => tyres::step_typed(&typed, mem, scratch, &args, &thermal, None, scale),
-        }
+        tyres::step_typed(&typed, mem, scratch, &args, &thermal, scale)
     };
     tyres::ngp_step_typed(&typed, mem, scratch, patch, heat, step).expect("NGP's tyre step inside the tyre's frame")
 }

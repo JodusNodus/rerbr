@@ -55,18 +55,7 @@ pub fn rolling_torque(input: RollingInput) -> f64 {
 /// the three forces on their axes; the torque is the torsion torque about the lateral axis, the overturning and
 /// lateral-force torque about the rolling axis, and the pneumatic and hold torques about the normal axis.
 ///
-/// `model_weight` (ours, experimental) is the weight of a tyre model's forces (`super::model`), 0 without one: it
-/// moves each damping factor and the sliding weight's scale of the trail and the carcass offset toward 1, as the model
-/// carries its own carcass damping and trail. At 0 the code is the original's. `model_normal_torque` is the model's
-/// torque about the normal axis (`super::model::ForceOutput::normal_torque`), which takes the hold torque's place by
-/// the weight; `None` keeps the hold's, which under a model releases a twist both ways (`HoldInput::both_ways`).
-pub fn solve_forces(
-    f: &mut Frame,
-    dt: f32,
-    torque_in: Vec4,
-    model_weight: f32,
-    model_normal_torque: Option<f32>,
-) -> (Vec4, Vec4) {
+pub fn solve_forces(f: &mut Frame, dt: f32, torque_in: Vec4) -> (Vec4, Vec4) {
     let round24 = round_x87;
     let (deflection, torsion, radius) = (f.state.lateral_deflection, f.state.torsion_angle, f.state.effective_radius);
     let (sticking, sliding, normal_force) =
@@ -76,10 +65,6 @@ pub fn solve_forces(
     let mut lateral_force = 0.0 - deflection * f.scratch.lateral_stiffness * f.scratch.inclination_cos;
     let mut torsion_torque = 0.0 - torsion * f.scratch.torsional_stiffness;
     let mut longitudinal_force = torsion_torque / radius;
-    // A model's weight moves a factor toward 1 (`factor + (1 - factor) w`, written so that w = 1 gives 1 exactly);
-    // without one the factor is the original's, untouched.
-    let toward_model =
-        |factor: f32| if model_weight == 0.0 { factor } else { 1.0 - (1.0 - factor) * (1.0 - model_weight) };
     // The damping runs unless the sticking weight is an equal, ordered zero.
     if sticking != 0.0 {
         if sign(lateral_force) == sign(lateral_velocity) {
@@ -92,18 +77,18 @@ pub fn solve_forces(
             } else {
                 v
             };
-            lateral_force *= toward_model(v * sticking + sliding);
+            lateral_force *= v * sticking + sliding;
         }
         if sign(torsion_torque) != sign(f.scratch.spin_slip) {
             let a = abs_by_subtraction(f.scratch.spin_slip);
             let d = -1.0 - a * LONGITUDINAL_SLOPE;
             let r = 1.0 / d;
             let y = 1.0 - (r + 1.0);
-            let z = toward_model(y * sticking + sliding);
+            let z = y * sticking + sliding;
             longitudinal_force *= z;
             torsion_torque *= z;
         }
-        f.scratch.pneumatic_trail *= toward_model(sliding);
+        f.scratch.pneumatic_trail *= sliding;
     }
     // The force: the lateral axis scaled by the lateral force, then the rolling axis and the normal axis added.
     let mut force = frame.lateral.scale(lateral_force);
@@ -121,7 +106,7 @@ pub fn solve_forces(
     // weight scales. `trail_torque` is the x87 difference of the two products.
     let sgn = sign(longitudinal_velocity) as f64;
     let trail = round24(round24(round24(sgn * f.scratch.pneumatic_trail as f64) * lateral_force as f64));
-    let offset = round24(round24(toward_model(sliding) as f64 * deflection as f64) * longitudinal_force as f64);
+    let offset = round24(round24(sliding as f64 * deflection as f64) * longitudinal_force as f64);
     let trail_torque = round24(trail - offset) as f32;
     let hold_out = hold(HoldInput {
         sticking_weight: sticking,
@@ -134,14 +119,10 @@ pub fn solve_forces(
         normal: frame.normal,
         direction: f.state.hold_direction,
         dt,
-        // A model that leaves the hold in place (loose-v1 on soil) gets it without the original's one-way release.
-        both_ways: model_weight > 0.0 && model_normal_torque.is_none(),
+        both_ways: false,
     });
     f.state.hold_direction = hold_out.direction;
-    let hold_torque = match model_normal_torque {
-        None => hold_out.torque,
-        Some(t) => hold_out.torque + (f64::from(t) - hold_out.torque) * f64::from(model_weight),
-    };
+    let hold_torque = hold_out.torque;
     let torque = scaled_sum(frame.normal, round24(hold_torque + trail_torque as f64) as f32, torque);
     (force, torque)
 }

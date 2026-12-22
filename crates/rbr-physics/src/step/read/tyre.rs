@@ -19,40 +19,6 @@ pub fn tyre_terms(runner: &Runner) -> Vec<(usize, Option<f32>)> {
         .collect()
 }
 
-/// One wheel's tyre tables and per-class friction, as NGP's car init left them.
-pub struct TyreWheelSpec {
-    pub scratch: u32,
-    pub setup: crate::tyre::layout::Setup,
-    pub class_friction: [f32; 6],
-    pub class_wet_slope: [f32; 6],
-    pub design_wetness: f32,
-}
-
-/// The car's wheels' tyres, for a tyre model: each one's scratch with its type's tables, as NGP's car init left
-/// them.
-pub fn tyre_wheels(runner: &Runner) -> Vec<TyreWheelSpec> {
-    state(runner, |s| {
-        let t = s.held.expect("the tyres are read from the held state");
-        s.wheels()
-            .into_iter()
-            .filter(|&wheel| wheel != 0)
-            .map(|wheel| {
-                let scratch = wheel + TYRE_SCRATCH;
-                let def = crate::tyre::layout::car::def_pointer(t, scratch);
-                let def = t.defs.tyre(def).expect("the tyre's definition is held");
-                let setup = def.setup();
-                TyreWheelSpec {
-                    scratch,
-                    setup,
-                    class_friction: def.base_friction,
-                    class_wet_slope: def.wet_slope,
-                    design_wetness: def.design_wetness,
-                }
-            })
-            .collect()
-    })
-}
-
 /// Each wheel's tyre temperatures and wear for the HUD (TYR1), from the tyre after the step; zeros for a wheel not
 /// built.
 pub fn tyre_temperatures(runner: &Runner) -> [rbr_recording::tyre::Tyre; 4] {

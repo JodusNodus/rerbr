@@ -21,7 +21,6 @@ frame-reads = []
 image-survey = []
 
 [dependencies]
-rbr-engine = { path = "../rbr-engine" }
 rbr-formats = { path = "../rbr-formats" }
 rbr-gameplay = { path = "../rbr-gameplay" }
 rbr-math = { path = "../rbr-math" }

@@ -125,8 +125,6 @@ pub struct Runner {
     pub singletons: Cell<Option<crate::exe_view::Singletons>>,
     /// The constant blocks the handover captured ([`Runner::set_typed`]): the image after it is these alone.
     consts: Option<Arc<crate::store::const_blocks::ConstBlocks>>,
-    /// The experimental physics models (ours) the runs step: one value, no hidden per-thread state.
-    pub models: crate::step::models::Models,
     /// The typed state from boot on ([`Runner::hold_for_boot`], then [`Runner::set_typed`]), held across steps: a step
     /// runs on it, [`Runner::image_mut`] drops it.
     held: RefCell<Option<Typed>>,
@@ -187,7 +185,6 @@ impl Runner {
             tyre_image: None,
             keep_steer_torques: false,
             steer_torques: RefCell::default(),
-            models: crate::step::models::Models::default(),
             captures: Watch::default(),
             ngp_base: 0,
             singletons: Cell::new(None),
@@ -729,10 +726,6 @@ impl Host for Runner {
             Event::Speech { code } => self.captures.push_speech(code),
             Event::Damper { strut, signal } => self.captures.push_damper(strut, signal),
         }
-    }
-
-    fn models(&self) -> Option<&crate::step::models::Models> {
-        Some(&self.models)
     }
 
     fn time_keeper(&self) -> Ref<'_, crate::step::timekeeper::layout::TimeKeeperOwn> {

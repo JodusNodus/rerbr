@@ -120,8 +120,7 @@ pub fn blend_tags<S: WheelStore>(host: &mut impl BlendCalls, mem: &mut S, this: 
 }
 
 /// The surface classes (`+0x148`) of the two materials the last `blend_tags` blended on the wheel whose tyre scratch is
-/// at `scratch`, and the second one's weight: what the tyre type's surface friction took. Read only (ours, for a tyre
-/// model: `rbr_physics::tyre::model::ForceInput::surface_classes`).
+/// at `scratch`, and the second one's weight: what the tyre type's surface friction took. Read only.
 pub fn surface_classes(mem: &Mem, scratch: u32) -> ([u32; 2], f32) {
     surface_classes_tags(mem, None, None, scratch)
 }

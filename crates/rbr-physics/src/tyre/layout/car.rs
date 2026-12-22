@@ -8,7 +8,6 @@ use crate::store::typed::Typed;
 use crate::store::Value;
 use crate::tyre::heat_transfer::{Airflow, TyreShape, TyreThermal};
 use crate::tyre::layout::TyreDef;
-use crate::tyre::model::Model;
 use crate::tyre::step_scale::{self, SurfaceHeatPercent};
 use crate::tyre::tyres::{Tyre, TyreId};
 use crate::wheel::layout::slot as wheel_slot;
@@ -104,12 +103,11 @@ pub fn step_typed(
     scratch: u32,
     args: &super::StepArgs,
     thermal: &TyreThermal,
-    model: Option<Model>,
     scale: Option<f32>,
 ) -> Result<super::StepOut, Outside> {
     on_tyre(typed, mem, scratch, |v, t| {
         v.set_scale(scale);
-        entries::step(v, t, args, thermal, model)
+        entries::step(v, t, args, thermal)
     })
 }
 

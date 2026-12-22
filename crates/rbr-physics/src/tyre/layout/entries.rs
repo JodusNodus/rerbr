@@ -11,7 +11,6 @@ use super::frame_types::Frame;
 use super::typed::TyreView;
 use super::{Outside, StepArgs, StepOut};
 use crate::tyre::heat_transfer::TyreThermal;
-use crate::tyre::model::Model;
 use crate::tyre::surface::SurfaceFriction;
 use crate::tyre::tyres::TyreId;
 use crate::tyre::{relax, state, step, surface};
@@ -68,15 +67,13 @@ pub fn relax_and_count(view: &mut TyreView<'_>, tyre: TyreId, dt: f32, ngp: &Tyr
 }
 
 /// `CScratch::Step`: `Step` on the frame with its stack words' values `args`; the outputs, which the caller stores.
-/// `tyre_model` (ours, experimental) takes the contact patch's forces ([`step::step`]).
 pub fn step(
     view: &mut TyreView<'_>,
     tyre: TyreId,
     args: &StepArgs,
     ngp: &TyreThermal,
-    tyre_model: Option<Model>,
 ) -> Result<StepOut, Outside> {
-    with_frame(view, tyre, |f| step::step(f, args, ngp, tyre_model))
+    with_frame(view, tyre, |f| step::step(f, args, ngp))
 }
 
 /// `CScratch::CopyDefFrom`'s state copies after the def's ([`super::copy_setup_into_def`]): the setup's copies, the
