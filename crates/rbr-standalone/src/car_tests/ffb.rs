@@ -1,5 +1,5 @@
 //! `--car-tests --ct-tests ffb` (measurement tooling, `notes/physical-car.md` "Force feedback, three physics"): the
-//! wheel force of each pack car under NGP, the experimental profile and our physical car on the same pad schedules.
+//! wheel force of each pack car under NGP and our physical car on the same pad schedules.
 //! One CSV per car, physics and schedule in `OUT/ffb/`, one row per step: the control, the torque before NGP's curve
 //! (NGP's own filtered torque, or ours from `Car::steering`), the same torque rebuilt from the front tyres as the
 //! viewer's "from the tyres" model reads it (`rbr_ffb::tyre_ffb::Levers`, NGP's cars only), the force through NGP's
@@ -20,7 +20,6 @@ use super::{bench_stage_world, boot_ngp, place_physical, prepare_tyres, Entry, N
 use crate::args::Args;
 use crate::physics::ngp_car::NgpCar;
 use crate::physics::physical::{build_physical_car, Rest};
-use crate::profile::Profile;
 use crate::stage::StageData;
 
 /// The pad schedules: the manoeuvre text of `--manoeuvre` (kind, km/h, amplitude, extra) and the file's name. The
@@ -69,9 +68,9 @@ pub(super) fn run(
     for entry in entries {
         let key = entry.name.replace([' ', '/'], "_");
         let mut plane: Option<(PadPlane, rerbr_car_contract::CarPose, f32)> = None;
-        for (label, profile) in [("ngp", Profile::NGP), ("experimental", Profile::EXPERIMENTAL)] {
+        for label in ["ngp"] {
             eprintln!("ffb: {} {label}", entry.name);
-            let (mut ngp, snapshot) = boot_ngp(args, data, stage, entry, clutch_help, profile)?;
+            let (mut ngp, snapshot) = boot_ngp(args, data, stage, entry, clutch_help)?;
             let mut no_world = NoWorld;
             ngp.reset(&snapshot);
             let start = ngp.pose();

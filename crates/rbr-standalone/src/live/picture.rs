@@ -110,11 +110,10 @@ impl Picture {
         tyres: &[[u8; PAYLOAD_BYTES]],
         detach: &[(u32, u32)],
         dampers: ([[u32; DAMPER_WORDS]; 4], [f32; 4]),
-        engine: Option<rbr_engine::Telemetry>,
     ) -> Self {
         Self {
             body: rbr_physics::step::read::frame_bytes(runner),
-            ..Self::parked(runner, race, splits, interactive_handle_end, tyres, detach, dampers, engine)
+            ..Self::parked(runner, race, splits, interactive_handle_end, tyres, detach, dampers)
         }
     }
 
@@ -130,7 +129,6 @@ impl Picture {
         tyres: &[[u8; PAYLOAD_BYTES]],
         detach: &[(u32, u32)],
         dampers: ([[u32; DAMPER_WORDS]; 4], [f32; 4]),
-        engine: Option<rbr_engine::Telemetry>,
     ) -> Self {
         let hud = Hud {
             gear: hud_gear(runner),
@@ -154,13 +152,7 @@ impl Picture {
             }
             .to_bytes(),
             scenery: rbr_physics::step::read::interactive_poses(runner, interactive_handle_end),
-            sound: {
-                let mut sound = rbr_physics::step::read::sound_record(runner, dampers);
-                if let Some(model) = engine {
-                    model_turbo(&mut sound, &model);
-                }
-                sound.to_bytes()
-            },
+            sound: rbr_physics::step::read::sound_record(runner, dampers).to_bytes(),
             pace: pacenote::to_bytes(&[]),
             dash: Dash::default().to_bytes(),
             flow: Flow::default().to_bytes(),

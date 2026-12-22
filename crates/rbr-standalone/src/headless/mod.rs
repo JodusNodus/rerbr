@@ -27,7 +27,7 @@ use rbr_recording::{Frame, CONTROL_BYTES};
 
 use crate::args::Args;
 use crate::boot;
-use crate::physics::{boot_playback, chain, fit_physics, load_substeps, run_guarded, sample, why, Runner, DT};
+use crate::physics::{boot_playback, chain, load_substeps, run_guarded, sample, why, Runner, DT};
 use crate::stage::StageData;
 
 pub(crate) mod boot_digest;
@@ -235,9 +235,6 @@ pub fn run(
     let Start { mut playback, step: start, substeps: start_substeps, mut compare, dt: image_dt, built } =
         boot_start(data, stage, name, race, frames, mask)?;
     compare.mask_ngp_padding();
-    if let Some((profile, car)) = hooks.physics {
-        fit_physics(&playback, profile, car)?;
-    }
     let mut trace_out = match (hooks.trace_out, hooks.trace_ext_out) {
         (Some(path), _) => Some(Trace::create(path)?),
         (None, Some(path)) => Some(Trace::create_ext(path)?),
@@ -567,7 +564,6 @@ pub fn run_all(args: &Args, data: &Data, stage: &StageData, race: &boot::Race, r
         }
     };
     let mask = runner::static_mask(&frames);
-    let car = crate::race::engine_car(args, Some(race), stage.car);
     let r = run_guarded("the run", || {
         let extra = match &args.extra_payloads {
             Some(path) => trace::read_extra(path)?,
@@ -584,7 +580,6 @@ pub fn run_all(args: &Args, data: &Data, stage: &StageData, race: &boot::Race, r
             telemetry_out: args.telemetry_out.as_deref(),
             steer_breakdown: args.steer_breakdown.as_deref(),
             ffb: args.ffb_settings,
-            physics: (!args.physics.is_ngp()).then_some((args.physics, &car)),
         };
         run(data, &args.stage, race, &frames, &mask, stage, args.steps, args.marker_settings, hooks)
     });

@@ -282,7 +282,6 @@ fn live(args: &Args, data: &Data, race: &boot::Race, stage: &StageData) -> ExitC
             live.set_physical_damage(damage);
             eprintln!("rbr-standalone: our physical car ({}) on the stage, no NGP car", chosen.spec.name);
         } else {
-            live.set_physics(args.physics, race::engine_car(args, Some(race), stage.car))?;
             if args.ffb_tyres.is_some() {
                 live.set_ffb_tyres(args.ffb_surface);
             }
@@ -321,7 +320,6 @@ fn live(args: &Args, data: &Data, race: &boot::Race, stage: &StageData) -> ExitC
                 Some(path) => Some(replay_trace::ReplayTrace::create(path, probe.transpose()?)?),
                 None => None,
             };
-            let tyre = args.replay_tyre.as_ref().map(|(at, model)| (*at, model.as_str()));
             let (_, line) = live::serve_replay(
                 live,
                 &replay.frames,
@@ -329,7 +327,6 @@ fn live(args: &Args, data: &Data, race: &boot::Race, stage: &StageData) -> ExitC
                 output,
                 args.replay_pace,
                 trace.as_mut(),
-                tyre,
             )?;
             trace.map(replay_trace::ReplayTrace::finish).transpose()?;
             eprintln!("rbr-standalone: --replay: {line}");
@@ -465,7 +462,6 @@ fn autopilot(args: &Args, out: &Path, data: &Data, race: &boot::Race, stage: &St
     let r = run_guarded("the autopilot", || {
         let mut live = live::Live::boot(data, &args.stage, race, stage, args.marker_settings, false)?;
         let neutral = payload(&QuantizedControl::default().car_control(), 0);
-        live.set_physics(args.physics, race::engine_car(args, Some(race), stage.car))?;
         // With `--saves` the drive runs on to the race's end, which submits the stage record and the personal best as
         // the live drive does.
         if let Some(dir) = &args.saves {
