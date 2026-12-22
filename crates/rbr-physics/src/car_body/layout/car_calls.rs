@@ -231,7 +231,7 @@ pub fn refresh_edge<S: CarStore>(calls: &mut impl EdgeCalls, mem: &mut S, car: u
 }
 
 /// The drive line's global (`g_1659184`): the table `CDriveLine::BlendB`, `LerpAt` and `Last` read.
-pub const DRIVE_LINE: u32 = 0x0165_9184;
+pub use rbr_world::stage::typed::DRIVE_LINE;
 
 /// The vote `CCar::Sampler54A0` makes: the collision system's slot 0, `Vf00` on the two probes. The impl holds the
 /// sampler's frame, stages the probes in its slots and knows the caller's block the vote writes (the vote writes

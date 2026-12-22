@@ -1,7 +1,6 @@
 //! `CHingedRigidBody`'s words: the limit, slip, pivot, signal, solve, `SimDB40`/`SimD860`/`SimEFE0`/`SimD160`
 //! inputs and stores, the limit update, `SimF950` and the scratch of the hinge step in the original's frames.
 
-use super::table::EntityId;
 use crate::car_body;
 use crate::entities::hinge_axes::{self, AxesHandles};
 use crate::entities::hinge_limits::{HingeState, LimitSpring, RotationBlock};
@@ -12,12 +11,21 @@ use crate::entities::hinge_refresh::{RefreshHandles, RefreshState};
 use crate::entities::hinge_slip::{SlipHandles, SlipInput};
 use crate::entities::hinge_solve::{EntryTerms, SolveTerms};
 use crate::entities::hinge_stops::Limits;
+use crate::entities::layout::EntityId;
 use crate::entities::store::{AdvanceInput, HingeStore, StatePayload};
 use crate::math::Mat3;
 use crate::mem::Mem;
 use crate::physics_core;
 use crate::rigid_body::layout::{HeldSolid, Solid, SolidView, SolidWords};
 use crate::store::Raw;
+
+pub use rbr_world::entities::layout::solid::Hinged;
+
+pub use rbr_world::store::defs::{
+    HingeDef, DEF_AXES_BF, DEF_AXES_RF, DEF_COMPOSED_HINGE_POINT, DEF_HINGE_AXIS_BF, DEF_HINGE_AXIS_RF,
+    DEF_HINGE_AXIS_RF_TWEAK, DEF_HINGE_POINT_BF, DEF_HINGE_POINT_RF, DEF_HINGE_POINT_RF_TWEAK, DEF_INVERSE_AXES_BF,
+    DEF_INVERSE_AXES_RF, DEF_INVERSE_ORIGIN_BF, DEF_INVERSE_ORIGIN_RF, DEF_ZERO_AXIS_BF, DEF_ZERO_AXIS_RF,
+};
 
 // The hinged body (`CHingedRigidBody`, at `this`). The names follow the model's fields ([`HingeStore`]'s inputs).
 /// Its definition (+0x34), orientation quaternion (+0x100), position (+0x140) and angular velocity (+0x190); the rest
@@ -43,66 +51,6 @@ const HINGE_ANGULAR_ACCELERATION: u32 = 0x610;
 /// The hinge link pointer (+0x650); its meaning is unknown.
 const HINGE_LINK: u32 = 0x650;
 
-// The hinged definition (`CHingedRigidBody::CDef`, at `def`): the value words of its tweaks (a tweak's value is at +0xc
-// of a real, +0x10 of a vector; `layout::construct_hinged_def`).
-/// The inverse mass (+0x16c).
-const DEF_INVERSE_MASS: u32 = 0x16C;
-/// The limit springs (`+0x1f0 + 0x60 i`) and the values of their members (kind, stiffness, damping, maximum displacement,
-/// span).
-const LIMIT_BLOCK: u32 = 0x1F0;
-const LIMIT_STRIDE: u32 = 0x60;
-const LIMIT_KIND: u32 = 0x0C;
-const LIMIT_STIFFNESS: u32 = 0x2C;
-const LIMIT_DAMPING: u32 = 0x3C;
-const LIMIT_MAX_DISPLACEMENT: u32 = 0x4C;
-const LIMIT_SPAN: u32 = 0x5C;
-/// The springs' second members (the position the refresh copies to the body), in the first and second block.
-const DEF_SPRING_POSITION_A: u32 = 0x20C;
-const DEF_SPRING_POSITION_B: u32 = 0x26C;
-/// The reference-frame vectors: the hinge axis (+0x2c0, whose tweak object at +0x2b0 is the gate the settle axis tests
-/// the address of), the zero axis (+0x2e0) and the hinge point (+0x300, whose tweak object at +0x2f0 is the gate the
-/// pivot tests the address of), the first frame build's inverse origin (+0x310) and the hinge point composed with the
-/// car (+0x320).
-const DEF_HINGE_AXIS_RF_TWEAK: u32 = 0x2B0;
-const DEF_HINGE_AXIS_RF: u32 = 0x2C0;
-const DEF_ZERO_AXIS_RF: u32 = 0x2E0;
-const DEF_HINGE_POINT_RF_TWEAK: u32 = 0x2F0;
-const DEF_HINGE_POINT_RF: u32 = 0x300;
-const DEF_INVERSE_ORIGIN_RF: u32 = 0x310;
-const DEF_COMPOSED_HINGE_POINT: u32 = 0x320;
-/// `FaceArea` (+0x34c) and the body-frame vectors: the face normal (+0x360), the hinge axis (+0x380), the zero axis
-/// (+0x3a0), the hinge point (+0x3c0) and the second frame build's inverse origin (+0x3d0).
-const DEF_FACE_AREA: u32 = 0x34C;
-const DEF_FACE_NORMAL_BF: u32 = 0x360;
-const DEF_HINGE_AXIS_BF: u32 = 0x380;
-const DEF_ZERO_AXIS_BF: u32 = 0x3A0;
-const DEF_HINGE_POINT_BF: u32 = 0x3C0;
-const DEF_INVERSE_ORIGIN_BF: u32 = 0x3D0;
-/// The frame builds' matrices: the reference-frame axes (+0x3e0) and inverse axes (+0x404), the body-frame inverse axes
-/// (+0x428) and axes (+0x44c), 3x3 row-major.
-const DEF_AXES_RF: u32 = 0x3E0;
-const DEF_INVERSE_AXES_RF: u32 = 0x404;
-const DEF_INVERSE_AXES_BF: u32 = 0x428;
-const DEF_AXES_BF: u32 = 0x44C;
-/// `HingeMaxAngle` and `HingeMinAngle`: the records the end stops take (three words from +4 of the tweak, the bound
-/// last) and the bounds.
-const DEF_MAX_ANGLE_RECORD: u32 = 0x474;
-const DEF_MAX_ANGLE: u32 = 0x47C;
-const DEF_MIN_ANGLE_RECORD: u32 = 0x484;
-const DEF_MIN_ANGLE: u32 = 0x48C;
-/// The angle block (+0x494, `HingeDefaultAngle`'s tweak from +4; its last word is the default angle, +0x49c).
-const DEF_ANGLE_BLOCK: u32 = 0x494;
-const DEF_DEFAULT_ANGLE: u32 = 0x49C;
-/// The end stops' restitution (+0x4ac), `InertiaHingeAxis` (+0x4bc), `SpringRate` (+0x4cc), `Damping` (+0x4dc),
-/// `Unlocked` (+0x4ec) and `BodyId` (+0x4fc).
-const DEF_RESTITUTION: u32 = 0x4AC;
-const DEF_INERTIA: u32 = 0x4BC;
-const DEF_SPRING_RATE: u32 = 0x4CC;
-const DEF_DAMPING: u32 = 0x4DC;
-const DEF_UNLOCKED: u32 = 0x4EC;
-/// The word the owned impulse's detach tests.
-const DEF_DETACH_HOLD: u32 = 0x50C;
-
 // The owner car (`CCar`, at `car`).
 /// The car's angular velocity (+0x190; its tweak object at +0x180 is the gate the pivot tests the address of) and its
 /// angular acceleration (+0x260), as the addresses the pivot's walks take; its acceleration is [`Solid`]'s.
@@ -115,35 +63,6 @@ const STATE_VECTOR: u32 = 0xC10;
 const STATE_SPEED: u32 = 0xC00;
 /// The state signal's offset from the signal manager.
 const STATE_SIGNAL: u32 = 0xE438;
-
-crate::object! {
-    /// The hinged body's own words a step writes (beyond its solid's; names the model's): the limit springs'
-    /// positions, the angle block and the angle and the rate (the values of their NTweak reals and the block's two
-    /// words — the second is the angle tweak's dirty word, held with the block; the headers stay on the image), the
-    /// pose's matrices, the hinge rotation, the refresh's copies, the pivot's outputs and the solve's
-    /// value, the walks' outputs (`Xform8130`'s `+0x5c0`, `MB560`'s `+0x5f0` and `+0x610`: the hosts walk on the image at
-    /// the address, then the result is taken into the held words, `Hinged::walk_out`) and the link pointer. Held with
-    /// the body's solid (`rigid_body::layout::Solids`). On the image: the owner and definition pointers.
-    pub struct Hinged, size 0x660 {
-        spring_position @ 0x3e8: [f32; 2],
-        angle_block @ 0x3f4: [u32; 2],
-        angle @ 0x3fc: f32,
-        rate_dirty @ 0x408: u32,
-        rate @ 0x40c: f32,
-        orientation_matrix @ 0x550: [[f32; 3]; 3],
-        frame_matrix @ 0x574: [[f32; 3]; 3],
-        rotation @ 0x598: [[f32; 3]; 3],
-        offset @ 0x5c0: [f32; 4],
-        offset_copy @ 0x5d0: [f32; 4],
-        offset_result_copy @ 0x5e0: [f32; 4],
-        carried_axis @ 0x5f0: [f32; 4],
-        point_acceleration @ 0x600: [f32; 3],
-        angular_acceleration @ 0x610: [f32; 4],
-        frame_angular_acceleration @ 0x620: f32,
-        solved @ 0x624: f32,
-        link @ 0x650: u32,
-    }
-}
 
 /// `CHingedRigidBody::Set650` (0x51da50): stores `link` at `at + 0x650`.
 pub fn set_hinge_link<W: SolidWords + ?Sized>(w: &mut W, at: u32, link: u32) {
@@ -241,97 +160,12 @@ pub fn car_speed(mem: &Mem, state: u32) -> f32 {
     mem.f32(state + STATE_SPEED)
 }
 
-/// A hinged body's definition (`CHingedRigidBody::CDef`) as a step reads it, held read only with the step's
-/// definitions (`store::defs`): the limit springs and their positions, the frame vectors and the two frame
-/// builds' matrices, the composed hinge point, the angle words and the solve's scalars. The matrices and the
-/// composed point are written by the frame builds at the boot's refresh (`SimEFE0`, `UpdateMrr`'s wiring), before
-/// the capture at `Typed::finish_boot`; no step writes them (the refresh runs at the boot and the seed only).
-#[derive(Clone, Debug, PartialEq)]
-pub struct HingeDef {
-    pub inverse_mass: f32,
-    pub inertia: f32,
-    pub limits: [LimitSpring; 2],
-    /// The limit springs' second members' position words (`DEF_SPRING_POSITION_A/B`), as bits.
-    pub spring_positions: [u32; 2],
-    pub face_area: f32,
-    /// The face normal in the body frame, four lanes (the slip's first carry takes the vector whole).
-    pub face_normal_bf: [f32; 4],
-    /// The hinge axis in the reference frame, four lanes (the advance's scaled vector reads the fourth).
-    pub hinge_axis_rf: [f32; 4],
-    pub hinge_axis_bf: [f32; 3],
-    pub hinge_point_rf: [f32; 4],
-    pub hinge_point_bf: [f32; 4],
-    pub inverse_origin_bf: [f32; 3],
-    pub composed_hinge_point: [f32; 4],
-    pub axes_rf: [[f32; 3]; 3],
-    pub inverse_axes_bf: [[f32; 3]; 3],
-    /// `DEF_ANGLE_BLOCK`'s three words (the last is the default angle).
-    pub angle_block: [u32; 3],
-    pub max_angle_record: [u32; 3],
-    pub min_angle_record: [u32; 3],
-    pub max_angle: u32,
-    pub min_angle: u32,
-    pub default_angle: f32,
-    pub restitution: f32,
-    pub spring_rate: f32,
-    pub damping: f32,
-    pub unlocked: u32,
-    /// The word the owned impulse tests (`+0x50c`): the hinge breaks, and the car takes the axial part, only while it is 0.
-    pub detach_hold: u32,
-}
-
-impl HingeDef {
-    /// The definition at `def`, its words read by `word` (the boot capture's mem, or a view's sustained reads
-    /// before the capture lands: the boot's refresh reads the matrices it has just built there).
-    pub fn lift(word: impl Fn(u32) -> u32, def: u32) -> Self {
-        let w = |off: u32| word(def + off);
-        let f = |off: u32| f32::from_bits(w(off));
-        let vec4 = |off: u32| std::array::from_fn(|k| f(off + 4 * k as u32));
-        let vec3 = |off: u32| std::array::from_fn(|k| f(off + 4 * k as u32));
-        let mat3 = |off: u32| std::array::from_fn(|r| vec3(off + 12 * r as u32));
-        let limit = |i: u32| {
-            let block = LIMIT_BLOCK + LIMIT_STRIDE * i;
-            LimitSpring {
-                kind: w(block + LIMIT_KIND),
-                stiffness: f(block + LIMIT_STIFFNESS),
-                damping: f(block + LIMIT_DAMPING),
-                max_displacement: f(block + LIMIT_MAX_DISPLACEMENT),
-                span: f(block + LIMIT_SPAN),
-            }
-        };
-        HingeDef {
-            inverse_mass: f(DEF_INVERSE_MASS),
-            inertia: f(DEF_INERTIA),
-            limits: [limit(0), limit(1)],
-            spring_positions: [w(DEF_SPRING_POSITION_A), w(DEF_SPRING_POSITION_B)],
-            face_area: f(DEF_FACE_AREA),
-            face_normal_bf: vec4(DEF_FACE_NORMAL_BF),
-            hinge_axis_rf: vec4(DEF_HINGE_AXIS_RF),
-            hinge_axis_bf: vec3(DEF_HINGE_AXIS_BF),
-            hinge_point_rf: vec4(DEF_HINGE_POINT_RF),
-            hinge_point_bf: vec4(DEF_HINGE_POINT_BF),
-            inverse_origin_bf: vec3(DEF_INVERSE_ORIGIN_BF),
-            composed_hinge_point: vec4(DEF_COMPOSED_HINGE_POINT),
-            axes_rf: mat3(DEF_AXES_RF),
-            inverse_axes_bf: mat3(DEF_INVERSE_AXES_BF),
-            angle_block: std::array::from_fn(|k| w(DEF_ANGLE_BLOCK + 4 * k as u32)),
-            max_angle_record: std::array::from_fn(|k| w(DEF_MAX_ANGLE_RECORD + 4 * k as u32)),
-            min_angle_record: std::array::from_fn(|k| w(DEF_MIN_ANGLE_RECORD + 4 * k as u32)),
-            max_angle: w(DEF_MAX_ANGLE),
-            min_angle: w(DEF_MIN_ANGLE),
-            default_angle: f(DEF_DEFAULT_ANGLE),
-            restitution: f(DEF_RESTITUTION),
-            spring_rate: f(DEF_SPRING_RATE),
-            damping: f(DEF_DAMPING),
-            unlocked: w(DEF_UNLOCKED),
-            detach_hold: w(DEF_DETACH_HOLD),
-        }
-    }
-}
-
 /// The hinged bodies' definitions in `entities`, captured at the boot's end (after `UpdateMrr`'s refresh built
 /// their frames): each definition once, by its address.
-pub fn capture_defs(mem: &Mem, entities: &super::table::Entities) -> Vec<crate::store::defs::Held<HingeDef>> {
+pub fn capture_defs(
+    mem: &Mem,
+    entities: &crate::entities::layout::Entities,
+) -> Vec<crate::store::defs::Held<HingeDef>> {
     let mut out: Vec<crate::store::defs::Held<HingeDef>> = Vec::new();
     for id in entities.ids() {
         if entities.kind(id) != crate::entities::layout::Kind::Body(crate::entities::layout::Body::Hinged) {

@@ -73,6 +73,19 @@ no_rbr_physics() {
     done
 }
 
+# The physical car's glue in rbr-standalone reads the world through rbr-world (WorldHandle) and the frame
+# types through rbr-recording, never rbr-physics: the world split's end state (notes/physical-car.md,
+# "Crates and dependency rules").
+no_rbr_physics_in_glue() {
+    local hits
+    hits=$(grep -rn 'rbr_physics' crates/rbr-standalone/src/physics/physical crates/rbr-standalone/src/physics/world_boot.rs crates/rbr-standalone/src/physics/contacts.rs crates/rbr-standalone/src/autopilot/physical.rs || true)
+    if [ -n "$hits" ]; then
+        echo "the physical glue mentions rbr_physics:"
+        echo "$hits"
+        return 1
+    fi
+}
+
 # The physical car reads the spec's core only (notes/physical-car.md, "Rules, by construction"): the one
 # allowed mention of the namespaces field is `build` dropping it at the entry in the crate's lib.rs.
 no_namespaces() {
@@ -136,6 +149,7 @@ if [ ${#tested[@]} -gt 0 ]; then
 fi
 check no-rbr-physics no_rbr_physics
 check no-namespaces no_namespaces
+check no-rbr-physics-in-glue no_rbr_physics_in_glue
 input_sessions() {
     cargo build -j "$jobs" --profile gate -q -p rbr-input --bin input_check || return 1
     find "$RBR_RECORDINGS"/rsf -mindepth 1 -maxdepth 1 -type d -print0 |

@@ -2834,6 +2834,7 @@ dependencies = [
  "rbr-gameplay",
  "rbr-math",
  "rbr-recording",
+ "rbr-world",
  "rerbr-car-contract",
  "rerbr-water",
  "windows-sys 0.61.2",
@@ -2964,6 +2965,7 @@ dependencies = [
  "rbr-season",
  "rbr-session",
  "rbr-sound",
+ "rbr-world",
  "rerbr-car-contract",
  "rerbr-car-damage",
  "rerbr-car-physics",
@@ -2972,6 +2974,19 @@ dependencies = [
  "rerbr-tyre-model",
  "rerbr-water",
  "serde_json",
+]
+
+[[package]]
+name = "rbr-world"
+version = "0.1.0"
+dependencies = [
+ "memmap2",
+ "rbr-formats",
+ "rbr-math",
+ "rbr-recording",
+ "rerbr-car-contract",
+ "rerbr-water",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

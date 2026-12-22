@@ -23,8 +23,8 @@ use std::time::Instant;
 
 use rbr_formats::car_pack;
 use rbr_formats::data::Data;
-use rbr_physics::step::read::StageWorld;
 use rbr_physics::step::runner::{RunSnapshot, Runner};
+use rbr_world::StageWorld;
 use rerbr_car_contract::{CarControl, CarPhysics, CarPose, GroundHit, SurfaceRead, WorldQuery};
 use rerbr_car_tests::manoeuvre::{Kind, Manoeuvre};
 use rerbr_car_tests::metrics::StageSample as MetricSample;
@@ -489,7 +489,7 @@ fn boot_stage_world(
     data: &Data,
     stage: &StageData,
     entry: &Entry,
-) -> Result<rbr_physics::step::runner::Playback, String> {
+) -> Result<rbr_world::WorldHandle, String> {
     select_car(args, &entry.name);
     let (data, race) = crate::race::race(args, data.clone(), stage, car_pack::SLOT)?;
     Ok(crate::physics::boot_world(&data, stage, &args.stage, &race)?.0)
@@ -685,9 +685,11 @@ fn run_stage_one(
     // Ours first, on the unstepped boot's world.
     let prepared = prepare_tyres(&entry.spec, &pairing.tyre, &format!("{surface}.lsp"), race.tyre)?;
     let mut pcar = build_physical_car(&entry.spec, &prepared, &pairing.engine, surface, None)?;
-    crate::physics::physical::use_body_hull(&mut pcar, &data2, &race, live.runner());
-    let start_pose = crate::physics::physical::start_pose(&pcar, live.runner());
-    let line = crate::physics::physical::drive_line(live.runner(), &stage_data.track);
+    let handle = live.runner().world_handle();
+    let boot = handle.start_pose().unwrap_or_else(|| rbr_physics::step::read::car_pose(live.runner()));
+    crate::physics::physical::use_body_hull(&mut pcar, &data2, &race, boot, &handle);
+    let start_pose = crate::physics::physical::start_pose(&pcar, boot, &handle);
+    let line = crate::physics::physical::drive_line(&handle, &stage_data.track);
     let hint = line.progress(start_pose.position, 0.0);
     let start_dist = f64::from(crate::autopilot::distance(&stage_data.track_values, hint));
     let total = f64::from(*stage_data.track_values.last().unwrap_or(&0.0));
@@ -700,7 +702,7 @@ fn run_stage_one(
     }
     let stop = stage_stop(start_dist + target);
     let physical = crate::physics::physical::Physical::new(pcar, &entry.spec, line, start_pose, None)
-        .with_contacts(crate::physics::physical::scenery(live.runner()), None);
+        .with_contacts(crate::physics::physical::scenery(&handle), None);
     let ours_out = crate::autopilot::physical::drive_physical(
         &live,
         physical,
@@ -946,7 +948,10 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
                     if let Some(tag) = tag {
                         ground_z = hit.map(|h| h.point[2]).unwrap_or(0.0);
                         let soil = hit.map_or(0.0, |h| h.soil_depth);
-                        let surface = StageWorld::new(ngp.runner()).surface(tag);
+                        let surface = {
+                            let handle = ngp.runner().world_handle();
+                            StageWorld::new(&handle).surface(tag)
+                        };
                         plane = Some(PadPlane { z: ground_z, surface, tag, soil });
                         let calls =
                             (entries.len() as f64 * pairings.len() as f64 * 315.0 / f64::from(PHYS_STEP) * 4.0).round();
@@ -1397,7 +1402,8 @@ fn test_enabled(want: &HashSet<String>, test: &str) -> bool {
 /// The StageWorld benchmark: time `calls` ground queries from above the pad start, and the hit
 /// there (µs per call).
 fn bench_stage_world(runner: &Runner, start: [f32; 3]) -> (f64, Option<GroundHit>) {
-    let world = StageWorld::new(runner);
+    let handle = runner.world_handle();
+    let world = StageWorld::new(&handle);
     // The pad's mesh has an edge along x = 0, where a ray straight down can miss: the next one, 0.3 m over, finds the
     // ground (and its soil depth, which a gravel pad's physical car needs to run the loose tyre).
     let hit =
@@ -1688,7 +1694,7 @@ fn run_physical_set(
         let mut car = car;
         place_physical(&mut car, start, ground_z);
         let mut world = match (&stage_car, use_stage) {
-            (Some(world), true) => PhysWorld::Stage(StageWorld::new(&world.runner)),
+            (Some(world), true) => PhysWorld::Stage(StageWorld::new(world)),
             _ => PhysWorld::Flat(plane.clone()),
         };
         // Lowered from the init pose the tyres keep their scrub as side force, which holds the car up: every

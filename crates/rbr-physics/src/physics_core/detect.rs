@@ -8,12 +8,7 @@ const CELL_MARGIN: f32 = 4.7;
 /// The distance a sweep's hit has to be below to count (named by use: the sweep's initial best distance).
 pub const EDGE_START_DIST: f32 = 1.01;
 
-/// A 2-D point (the box's corners, projected to the ground plane).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Xy {
-    pub x: f32,
-    pub y: f32,
-}
+pub use rbr_world::stage::Xy;
 
 /// The cells of the box between the corners `a` and `b`: the cell at `(a.x, a.y)`, at `(a.x, b.y)`, at `(b.x, a.y)`
 /// and at `(b.x, b.y)`, as `cell_at` answers them (0 for none), with the duplicate of an earlier cell cleared to 0.

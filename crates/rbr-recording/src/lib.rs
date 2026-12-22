@@ -62,6 +62,9 @@ pub const STEP_SECONDS: f32 = 0.007;
 pub const CONTROL_BYTES: usize = 0x20;
 /// Size of one wheel block.
 pub const WHEEL_BYTES: usize = 0xa00;
+/// Size of the car block in a frame: `CCar`'s state the run reads and writes (0x1700 in 1.02); a live
+/// run's image holds the car's words in the first `CAR_BYTES` of its block.
+pub const CAR_BYTES: usize = 0x1700;
 /// Wheels stored after the car block.
 pub const WHEELS: usize = 4;
 

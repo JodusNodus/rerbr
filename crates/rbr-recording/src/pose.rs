@@ -105,6 +105,25 @@ pub fn put_wheel_pose(wheel: &mut [u8], pose: &WheelPose) {
     put(wheel, WHEEL_STRUT_TRAVEL, [pose.strut_travel]);
 }
 
+/// The car's solid motion in the image's units: the pose and velocities the dash and telemetry read after a step.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CarMotion {
+    pub position: [f32; 3],
+    pub orientation: [f32; 4],
+    pub linear_velocity: [f32; 3],
+    pub angular_velocity: [f32; 3],
+    pub linear_acceleration: [f32; 3],
+    pub angular_acceleration: [f32; 3],
+}
+
+/// An interactive object's pose: its animation handle with its position and orientation.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct InteractivePose {
+    pub handle: u32,
+    pub position: [f32; 3],
+    pub orientation: [f32; 4],
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

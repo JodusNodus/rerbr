@@ -51,7 +51,7 @@ impl Rest {
         let misfire = idle * RPM * 0.75;
         Rest {
             surface: index,
-            sensitivity: rbr_physics::car_body::ffb_curve::sensitivity(base, index, percent),
+            sensitivity: rbr_world::ffb_curve::sensitivity(base, index, percent),
             sound: NgpSound { gear_load_cap: cap, diff_load_cap: cap * 10.0, min_rpm: misfire / RPM, idle_rpm: idle },
             diff_teeth: spec.driveline.final_drive.map_or(0, |ratio| rbr_ngp_car::fill::teeth(ratio).0),
         }

@@ -170,24 +170,27 @@ pub fn boot_playback(
     Ok((playback, image))
 }
 
-/// The stage of `race` without a car (ours, `--physics physical`): the world's boot ([`boot::build_world`]) on an unheld
-/// runner, the stage's entities and definitions held beside it ([`rbr_physics::step::runner::Runner::set_world`]), for
-/// the world queries and the scenery. No NGP car, runtime or init, and no physics archive: the world's definitions
-/// are the generated tables'. The runner is never stepped.
+/// The stage of `race` without a car (ours, `--physics physical`): the world's boot ([`boot::build_world`])
+/// as a [`rbr_world::WorldHandle`] over the boot image, for the world queries and the scenery. No NGP car,
+/// runtime or init, and no physics archive: the world's definitions are the generated tables'.
 pub fn boot_world(
     data: &Data,
     stage: &StageData,
     name: &str,
     race: &boot::Race,
-) -> Result<(Playback, boot::Image), String> {
+) -> Result<(rbr_world::WorldHandle, boot::Image), String> {
     let state = Stage::quick_race(stage.number, stage.car).load_ready().state();
     let image = boot::build_world(data, name, state.value(), race)?;
-    let mut playback = Playback::from_image(image.mem.clone(), image.physics, image.slot);
     // The boot's route stays as the image's memory: the stage's words live in the store, which nothing freezes.
-    let world = boot::world_of(&image, playback.runner.unheld_image());
-    playback.runner.set_world(world);
-    playback.runner.set_water(image.water.clone());
-    Ok((playback, image))
+    let mut world = rbr_world::WorldHandle::image(
+        image.mem.clone(),
+        image.entities.clone(),
+        rbr_world::store::defs::WorldDefs::world(&image.mem, &image.store.view(), image.solid_defs.clone()),
+        image.start,
+        image.drive_line,
+    );
+    world.water = image.water.clone();
+    Ok((world, image))
 }
 
 /// The running frames at a panic (`runner::Runner::take_chain`, outermost first) as it prints them:

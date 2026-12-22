@@ -480,7 +480,7 @@ pub struct Image {
     /// The `.col` image's address and size, as placed from the stage file.
     /// The entities and collision cells constructed while loading this world.
     pub entities: rbr_physics::entities::layout::Entities,
-    pub collision: rbr_physics::collision::layout::CarCollision,
+    pub collision: rbr_physics::collision::layout::SolverState,
     /// The rest of the world (the fences, the time keeper, the replay stand-in, the handover's values).
     pub world: rbr_physics::store::typed::BootWorld,
     /// The stage's water map where the race asked for one ([`Race::water_map`]) on a damp or wet road.
@@ -1120,7 +1120,7 @@ fn build_with(data: &Data, stage_name: &str, app_state: u32, race: &Race, with_c
         damage_carried: race.damage.as_ref().map(|carried| carried.words().collect()),
         damage_level: race.damage_level(),
     };
-    let typed_collision = collision::CarCollision::new_at_boot(
+    let typed_collision = collision::SolverState::new_at_boot(
         &view,
         collision::CollisionImage::of_scratch(singletons.step_scratch).solver,
         cells,
@@ -1290,15 +1290,6 @@ pub fn ngp_init(
 }
 
 /// The stage of a boot without a car as the runner holds it: the entities and the definitions the queries read.
-pub fn world_of(image: &Image, mem: &Mem) -> rbr_physics::step::runner::World {
-    rbr_physics::step::runner::World {
-        entities: image.entities.clone(),
-        defs: rbr_physics::store::defs::Defs::world(mem, &image.store.view(), image.solid_defs.clone()),
-        start: image.start,
-        drive_line: image.drive_line,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

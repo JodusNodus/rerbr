@@ -26,7 +26,7 @@ use std::fmt::Write as _;
 
 use rbr_gameplay::control::QuantizedControl;
 use rbr_gameplay::race_clock::COUNTDOWN;
-use rbr_physics::step::read::StageWorld;
+use rbr_world::StageWorld;
 use rerbr_car_contract::{CarControl, CarPhysics};
 use rerbr_car_physics::aids;
 
@@ -171,7 +171,8 @@ pub fn drive_physical(
         _ => total - 1.0,
     };
     let finish_dist = if stage.period().is_some() { f32::INFINITY } else { end_dist.max(0.0) };
-    let mut world = StageWorld::new(live.runner());
+    let handle = live.runner().world_handle();
+    let mut world = StageWorld::new(&handle);
     let mut samples: Vec<StageSample> = Vec::new();
     let mut trace = String::from(TRACE_HEADER);
     if trace_wheels {

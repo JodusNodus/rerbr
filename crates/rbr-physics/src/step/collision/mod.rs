@@ -44,7 +44,7 @@ pub(crate) fn on_collision<T>(host: &dyn Host, mem: &mut Mem, run: impl FnOnce(&
         .collision
         .view(mem)
         .with_entities(Some(&typed.entities))
-        .with_defs(Some(&typed.defs))
+        .with_defs(Some(&typed.defs.world))
         .with_stage_blocks(Some(&typed.stage_blocks)))
 }
 
@@ -77,7 +77,7 @@ pub(crate) fn on_grids<T>(
     } else {
         let typed = host.typed();
         run(&mut CollisionView::image(mem)
-            .with_defs(Some(&typed.defs))
+            .with_defs(Some(&typed.defs.world))
             .with_stage_blocks(Some(&typed.stage_blocks))
             .with_bank_hits(Some(&typed.car.collision.typed)))
     }

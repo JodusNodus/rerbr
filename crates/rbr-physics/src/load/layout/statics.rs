@@ -11,7 +11,7 @@ use crate::{collision, physics_core};
 /// The block a static initializer (0x7239d0) fills: a cleared vector, then three `.rdata` constants (1.0, 2.2 and 0.75),
 /// which `E36Collect` (0x4f3950) reads.
 const COLLECT_STATICS: u32 = 0x007c_7050;
-pub(crate) const COLLECT_CONSTANTS: [u32; 3] = [0x0079_5e14, 0x0073_9488, 0x0072_f448];
+pub(crate) use rbr_world::exe_view::COLLECT_CONSTANTS;
 /// The collision mesh parameters `E02FireCollisionMesh` (0x440980) stores and hands to the animation objects' meshes:
 /// two words 0, then 1.0 at +8 and 0.3 at +0x10 (`.rdata` constants). `E33Mat34::ComposeA` and `E36Collect` read them
 /// through the meshes.
@@ -68,9 +68,9 @@ const ANIMATION_MESH_NAME: u32 = 0x0072_afbc;
 const ANIMATION_MESH_MATERIAL: u8 = 200;
 
 /// The car meshes' names in HedgeHog3D's image, by grid id (1-8), with their offsets: the body's is
-/// `"MrCarCollision"`, a part's its collision body's (`car_grids::PARTS`).
+/// `"MrSolverState"`, a part's its collision body's (`car_grids::PARTS`).
 pub const CAR_MESH_NAMES: [(&str, u32); 8] = [
-    ("MrCarCollision", 0x1a_ca74),
+    ("MrSolverState", 0x1a_ca74),
     ("c_e_door_l", 0x1a_fe40),
     ("c_e_door_r", 0x1a_fe34),
     ("c_e_bonnet", 0x1a_fe28),

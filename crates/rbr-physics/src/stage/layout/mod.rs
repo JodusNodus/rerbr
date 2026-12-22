@@ -28,7 +28,7 @@ pub(crate) use placement::FRAME_HOOKS;
 
 /// The collision system's pointer (`g_7c755c`) and its fields: the `.col` image, the tree root, the 1024 vertex
 /// slots and the slot cursor (`M_D630`'s).
-pub const COLLISION_SYSTEM: u32 = 0x007C_755C;
+pub use rbr_world::collision::query::COLLISION_SYSTEM;
 
 const IMAGE: u32 = 0x4;
 const TREE: u32 = 0x8;
@@ -69,7 +69,7 @@ const MESH_SLOTS: u32 = 0x200;
 const MESH_COUNT: u32 = 0x800;
 /// The E44 material table (`ecx` of `E44MatTable::Pick`): 256 entries of 8 bytes, the base at `+0x800` and the count at
 /// `+0x804`.
-pub const MATERIAL_TABLE: u32 = 0x0165_92B8;
+pub use rbr_world::stage::typed::MATERIAL_TABLE;
 
 /// The wall (`E34WallVf`, 0x21c bytes, vtable 0x737e04): the root node's copy at `+0x64` (six words), the point
 /// count, the mesh fields and the point block.

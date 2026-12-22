@@ -278,7 +278,7 @@ const CONNECTIONS: [(u32, u32, u32, u32); 5] = [
     (0x450, 0x0073_8B34, 0x004E_9590, 0x96B0),
 ];
 /// The current car (`g_8ef660`), which the constructor sets.
-pub const CURRENT_CAR: u32 = 0x008E_F660;
+pub use rbr_world::exe_view::CURRENT_CAR;
 /// The car's parts, each with its state (in the car) and its definition (in the car's): the drive, the engine, the
 /// light system, the control unit's scratch, and the driver and co-driver.
 const CAR_DRIVE: u32 = 0x4B0;

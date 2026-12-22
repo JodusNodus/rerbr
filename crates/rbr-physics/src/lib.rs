@@ -14,18 +14,19 @@
 )]
 
 pub mod car_body;
-pub mod collision;
+pub use rbr_world::collision;
 pub mod engine_driveline;
 pub mod entities;
-pub mod exe_view;
 pub use rbr_math::fpu;
+pub use rbr_world::exe_view;
 pub mod game_log;
 pub mod graph;
 pub mod load;
-pub mod math;
-pub mod mem;
+pub use rbr_world::math;
+pub use rbr_world::mem;
+pub use rbr_world::object;
 pub mod ngp;
-pub mod ntweak;
+pub use rbr_world::ntweak;
 pub mod physics_core;
 pub mod rigid_body;
 pub mod spring_damper;

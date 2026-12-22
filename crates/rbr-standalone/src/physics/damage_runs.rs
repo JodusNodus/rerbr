@@ -6,7 +6,8 @@ use glam::Vec3;
 use rbr_gameplay::car_damage::CarriedDamage;
 use rbr_gameplay::control::CarControl;
 use rbr_physics::stage::typed::DriveLine;
-use rbr_physics::step::read::{SceneryObject, StageWorld};
+use rbr_physics::step::read::SceneryObject;
+use rbr_world::StageWorld;
 use rerbr_car_contract::CarPhysics;
 use rerbr_car_damage::{DamageState, ZoneMap};
 

@@ -1,7 +1,8 @@
 //! The physical car's choice and build: which car the race drives, its build from the spec's core, and the body hull
 //! fitted from the car model's collision body.
 
-use rbr_physics::step::read::StageWorld;
+use rbr_world::StageWorld;
+use rbr_world::WorldHandle;
 use rerbr_car_contract::CarPhysics;
 use rerbr_car_physics::aids::Settings;
 
@@ -103,12 +104,13 @@ pub fn fit_body_hull(
     car: &mut rerbr_car_physics::Car,
     data: &rbr_formats::data::Data,
     race: &crate::boot::Race,
-    runner: &rbr_physics::step::runner::Runner,
+    boot: rerbr_car_contract::CarPose,
+    world: &WorldHandle,
 ) -> Result<HullFit, String> {
     let body = crate::boot::car_model_body(data, race)?;
-    let start = start_pose(car, runner);
+    let start = start_pose(car, boot, world);
     car.place(start);
-    car.settle(1.0 / 720.0, &mut StageWorld::new(runner), SETTLE_SECONDS);
+    car.settle(1.0 / 720.0, &mut StageWorld::new(world), SETTLE_SECONDS);
     let ours = car.wheels().map(|w| w.pose.centre());
     car.place(start);
     let (offset, vertices) = hull_in_our_frame(&body.vertices, &body.wheels, &ours);
@@ -126,9 +128,10 @@ pub fn use_body_hull(
     car: &mut rerbr_car_physics::Car,
     data: &rbr_formats::data::Data,
     race: &crate::boot::Race,
-    runner: &rbr_physics::step::runner::Runner,
+    boot: rerbr_car_contract::CarPose,
+    world: &WorldHandle,
 ) -> Option<HullFit> {
-    match fit_body_hull(car, data, race, runner) {
+    match fit_body_hull(car, data, race, boot, world) {
         Ok(fit) => {
             eprintln!(
                 "rbr-standalone: the body collides as the car model's hull ({} vertices, {:.2} x {:.2} x {:.2} m)",

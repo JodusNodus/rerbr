@@ -128,7 +128,7 @@ pub struct Runner {
     /// The stage of a boot without a car, in the typed state's place for the world's queries ([`Runner::set_world`]).
     world: Option<World>,
     /// The probe tree's subtree bounds (`TreeBounds`), built by the first ground query and kept for the stage: the tree
-    /// is static, and the query contexts ([`crate::step::read::StageWorld`], one per frame in a live drive) share it.
+    /// is static, and the query contexts ([`rbr_world::StageWorld`], one per frame in a live drive) share it.
     ground_bounds: RefCell<Option<Arc<crate::collision::mesh::TreeBounds>>>,
     /// Whether the held state changed since it was last lowered (a step or a run between steps on it).
     stale: Cell<bool>,
@@ -446,6 +446,45 @@ impl Runner {
     /// The stage held by [`Runner::set_world`].
     pub fn world(&self) -> Option<&World> {
         self.world.as_ref()
+    }
+
+    /// The stage as a [`rbr_world::WorldHandle`]: clones of the held typed state's query parts (its entity
+    /// table, the world's definitions, its stage, stage blocks and collision solver state) where held, else of
+    /// the stage [`Runner::set_world`] holds, else the image alone with empty table and definitions. The image
+    /// is a clone sharing this runner's image bytes. For readers that hold the handle across queries (the
+    /// physical car's world): the held parts are static after the boot, so a snapshot answers as the held
+    /// state read at query time.
+    pub fn world_handle(&self) -> rbr_world::WorldHandle {
+        let car_pose = self.held.borrow().is_some().then(|| crate::step::read::car_pose(self));
+        let mem = self.unheld_image().clone();
+        self.with_held(|held| match (held, &self.world) {
+            (Some(t), _) => {
+                let mut handle = rbr_world::WorldHandle::image(
+                    mem,
+                    t.entities.clone(),
+                    t.defs.world.clone(),
+                    ([0.0; 3], [0.0; 4]),
+                    t.drive_line,
+                );
+                handle.stage_blocks = Some(t.stage_blocks.clone());
+                handle.stage = Some((*t.stage).clone());
+                handle.solver = Some(t.car.collision.clone());
+                handle.start = None;
+                handle.car_pose = car_pose;
+                handle.water = self.water();
+                handle.singletons = self.singletons.get();
+                handle
+            }
+            (None, Some(w)) => {
+                let mut handle =
+                    rbr_world::WorldHandle::image(mem, w.entities.clone(), w.defs.world.clone(), w.start, w.drive_line);
+                handle.water = self.water();
+                handle
+            }
+            (None, None) => {
+                rbr_world::WorldHandle::image(mem, Default::default(), Default::default(), ([0.0; 3], [0.0; 4]), 0)
+            }
+        })
     }
 
     /// The image without lowering the held state, for a reader between steps of the words the typed state does not

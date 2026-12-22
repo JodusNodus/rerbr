@@ -1,7 +1,8 @@
 //! The Physical page's figures of the setup being edited, next to the default's: what the physical car's build makes of
 //! the values (ride frequencies, roll stiffness share, CG height, stability factor, the brake split against the ideal,
-//! the speed at the limiter per gear), from `rerbr_car_physics::figures`. The edited setup is laid over the spec as a
-//! drive lays it (`rbr_ngp_car::player::with_spec_setup`) and built on the catalogue's tyres with the realistic engine.
+//! the speed at the limiter per gear) and how its wheels stand at rest, from `rerbr_car_physics::figures`. The edited
+//! setup is laid over the spec as a drive lays it (`rbr_ngp_car::player::with_spec_setup`) and built on the catalogue's
+//! tyres with the realistic engine.
 //! Computed on a thread when the edited values change, never per frame. A failure shows its reason, never a panic.
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -10,9 +11,9 @@ use std::time::Duration;
 
 use egui::{RichText, Ui};
 use rbr_car_spec::car::{Car, Setup};
-use rerbr_car_physics::figures::{Figures, BRAKE_DECELERATIONS_G};
+use rerbr_car_physics::figures::{Figures, WheelFigures, BRAKE_DECELERATIONS_G};
 
-use super::charts::DIFF;
+use super::charts::{self, DIFF};
 use super::physical::Physical;
 use crate::theme;
 
@@ -131,6 +132,7 @@ impl Panel {
             );
             return;
         };
+        stance(ui, default, edited);
         ui.label(RichText::new("default, then edited").size(11.0).color(theme::TEXT_2));
         egui::Grid::new("setup-figures").num_columns(3).spacing([10.0, 2.0]).show(ui, |ui| {
             for row in rows(default, edited) {
@@ -153,6 +155,35 @@ impl Panel {
     }
 }
 
+/// The wheels at their camber and toe at rest, the default's outlined behind the edited setup's.
+fn stance(ui: &mut Ui, default: &Figures, edited: &Figures) {
+    let size = egui::vec2(ui.available_width().min(280.0), 190.0);
+    let mut card = |title: String, sign: f32, above: bool, angle: &dyn Fn(&WheelFigures) -> f32| {
+        ui.label(RichText::new(title).size(11.0).color(theme::TEXT_2));
+        charts::stance(
+            ui,
+            edited.wheels.each_ref().map(angle),
+            default.wheels.each_ref().map(angle),
+            sign,
+            above,
+            size,
+        );
+        ui.add_space(6.0);
+    };
+    let (camber, toe) = (charts::CAMBER_SCALE, charts::TOE_SCALE);
+    card(format!("Camber to the road, from behind (drawn {camber:.0}x)"), -1.0, false, &|w| -w.camber);
+    card(format!("Toe, from above, + is toe-in (drawn {toe:.0}x)"), 1.0, true, &|w| w.toe_in);
+}
+
+/// `value` with `decimals`, a rounded zero without its minus.
+pub(super) fn fixed(value: f32, decimals: usize) -> String {
+    let text = format!("{value:.decimals$}");
+    match text.strip_prefix('-') {
+        Some(zero) if zero.chars().all(|c| matches!(c, '0' | '.')) => zero.to_owned(),
+        _ => text,
+    }
+}
+
 /// One line of the table.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Row {
@@ -171,6 +202,28 @@ pub fn rows(default: &Figures, edited: &Figures) -> Vec<Row> {
     figure("Roll stiffness, front", &|f| format!("{:.1} %", 100.0 * f.front_roll_share));
     figure("CG height", &|f| format!("{:.0} mm", 1000.0 * f.cg_height));
     figure("Stability factor", &|f| format!("{:.2}", f.static_stability_factor));
+    rows.push(Row::Section("Wheels at rest"));
+    let mut figure =
+        |name: &str, axle: usize, unit: &str, scale: f32, decimals: usize, of: fn(&WheelFigures) -> f32| {
+            // Left and right in one figure where they show the same.
+            let text = |f: &Figures| {
+                let [l, r] = [0, 1].map(|side| fixed(scale * of(&f.wheels[2 * axle + side]), decimals));
+                if l == r {
+                    format!("{l}{unit}")
+                } else {
+                    format!("{l} / {r}{unit}")
+                }
+            };
+            rows.push(Row::Figure { name: name.to_owned(), default: text(default), edited: text(edited) })
+        };
+    let degrees = 1f32.to_degrees();
+    figure("Caster", 0, "°", degrees, 1, |w| w.caster);
+    figure("Kingpin angle", 0, "°", degrees, 1, |w| w.kingpin);
+    figure("Trail", 0, " mm", 1000.0, 0, |w| w.trail);
+    figure("Bump travel, front", 0, " mm", 1000.0, 0, |w| w.bump_travel);
+    figure("Bump travel, rear", 1, " mm", 1000.0, 0, |w| w.bump_travel);
+    figure("Droop travel, front", 0, " mm", 1000.0, 0, |w| w.droop_travel);
+    figure("Droop travel, rear", 1, " mm", 1000.0, 0, |w| w.droop_travel);
     rows.push(Row::Section("Brake front share"));
     let mut figure = |name: String, f: &dyn Fn(&Figures) -> String| {
         rows.push(Row::Figure { name, default: f(default), edited: f(edited) })

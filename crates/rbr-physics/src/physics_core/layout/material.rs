@@ -8,8 +8,10 @@ use super::construct::{
 use crate::physics_core::layout;
 use crate::store::records::Words;
 
-/// `CMaterial`'s size (0x160).
-pub const SIZE: u32 = 0x160;
+pub use rbr_world::material::{
+    entry, manager, tag_entry, tag_entry_with, CLASS_AT, DEF_MATERIALS_AT, FIRST_AT, FLAG_BYTE_AT, KINETIC_AT, SIZE,
+    SOIL_AT, STATIC_AT, TAGS, WATER_FACTOR_AT,
+};
 /// The `CMaterial` vtable (its `CBase` header, 0x73d81c) and the flags bitfield's (`CMaterial::CFlags`, 0x73d7bc).
 pub const VTABLE: u32 = 0x0073_d81c;
 pub const FLAGS_VTABLE: u32 = 0x0073_d7bc;
@@ -36,53 +38,6 @@ pub fn image() -> MaterialImage {
         },
         flags: Storage { vtable: FLAGS_VTABLE, name: FLAGS_NAME },
     }
-}
-
-/// The materials a `CMaterialManager` holds (`TAGS`), the first at +0xc of the manager.
-pub const TAGS: u32 = 0x100;
-const FIRST_AT: u32 = 0x0c;
-/// The flag byte of a material, at +0x164 of the manager's entry for it (the material's own +0x158, its flags word).
-const FLAG_BYTE_AT: u32 = 0x164;
-
-/// A material entry's words the wheel and the world read: the static and kinetic friction (`myStatic`, `myKinetic`:
-/// the tyre scratch's `+0x48`/`+0x58` above its material block at `+0x1a0`, `tyre::layout::frame`'s copied words),
-/// the soil thickness (`SoilThickness`, scratch `+0xb8` above the block) and the wetness (`WaterFactor`, scratch
-/// `+0xe8` above the block; the wheel's `blend_ops` blends these entry words, `wheel::layout::host`), and the
-/// surface class (the `CUnsigned` value, read by `CWheel::Unk9900` at `+0x148`).
-pub const STATIC_AT: u32 = 0x48;
-pub const KINETIC_AT: u32 = 0x58;
-pub const SOIL_AT: u32 = 0xb8;
-pub const WATER_FACTOR_AT: u32 = 0xe8;
-pub const CLASS_AT: u32 = 0x148;
-/// The physics definition whose material manager the wheel's blends read (`g_1659b6c`, `wheel::layout::tag_blend`),
-/// and the manager's offset in it (`DEF_MATERIALS`).
-pub const PHYSICS_DEF: u32 = 0x0165_9b6c;
-pub const DEF_MATERIALS_AT: u32 = 0x18;
-
-/// The material manager of the physics definition in `mem` (0 without one).
-pub fn manager(mem: &impl crate::store::Raw) -> u32 {
-    crate::exe_view::physics_def(mem) + DEF_MATERIALS_AT
-}
-
-/// `CMaterialManager::Tag520940` (0x520940): the entry of material `tag`, which is the first entry for tag 0, for a tag
-/// out of range, and for a material whose flag byte has bit 0 clear. The manager's `Tag520940` is its only user of
-/// the flag byte.
-pub fn tag_entry<R: crate::store::Raw + ?Sized>(mem: &R, manager: u32, tag: u32) -> u32 {
-    tag_entry_with(manager, tag, |at| layout::byte(mem, at))
-}
-
-/// [`tag_entry`] with the flag bytes from `byte` (the held stage blocks', where the image no longer has them).
-pub fn tag_entry_with(manager: u32, tag: u32, byte: impl Fn(u32) -> u8) -> u32 {
-    if tag >= TAGS || (tag != 0 && byte(manager + tag * SIZE + FLAG_BYTE_AT) & 1 == 0) {
-        return entry(manager, 0);
-    }
-    entry(manager, tag)
-}
-
-/// The manager's entry for material `tag`, flag or not: where the walk finds the material a key of the manager names
-/// (`CBase::Unk34`, the key's word `88 * tag + 3` times four).
-pub fn entry(manager: u32, tag: u32) -> u32 {
-    manager + FIRST_AT + tag * SIZE
 }
 
 /// `CMaterialManager`'s vtable (0x73d86c) and name (`"MaterialManager"`, 0x73d8b8).

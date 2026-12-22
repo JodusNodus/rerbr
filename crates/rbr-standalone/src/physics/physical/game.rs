@@ -3,20 +3,20 @@
 use rbr_formats::trk::DriveLineRecord;
 use rbr_gameplay::control::CarControl;
 use rbr_gameplay::game::{PhysicsStep, StepSample};
-use rbr_physics::step::read::StageWorld;
-use rbr_physics::step::runner::Playback;
+use rbr_world::StageWorld;
+use rbr_world::WorldHandle;
 use rerbr_car_contract::CarPhysics;
 
 use super::car::Physical;
-use crate::physics::{layout, CarState};
+use crate::physics::CarState;
 
 /// The gameplay loop's physics over our car: one car step per game substep at the game's step, the sample after
 /// the step (as NGP's runner samples the car after its `StepForward`).
 pub struct PhysicalStep<'a, 'w> {
     pub car: &'a mut Physical,
     pub world: &'a mut StageWorld<'w>,
-    /// The booted stage's image, for the static drive-line reads.
-    pub playback: &'a Playback,
+    /// The booted stage's world, for the static drive-line reads.
+    pub handle: &'a WorldHandle,
     pub track: &'a [DriveLineRecord],
     pub dt: f32,
     /// The race's start is pending (the countdown): with no throttle the car stands on its brakes
@@ -99,6 +99,6 @@ impl PhysicsStep for PhysicalStep<'_, '_> {
     }
 
     fn drive_line_point(&self, distance: f32) -> Option<[f32; 3]> {
-        Some(layout::drive_line_point(self.playback, distance))
+        Some(self.handle.drive_line_point(distance))
     }
 }

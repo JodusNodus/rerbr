@@ -68,7 +68,10 @@ mod tests {
     /// The held definitions of a mounted body whose `+0x34` definition is the null one (words 0).
     fn defs() -> crate::store::defs::Defs {
         crate::store::defs::Defs {
-            mounted: vec![crate::store::defs::Held { at: 0, def: super::super::MountedDef::default() }],
+            world: rbr_world::store::defs::WorldDefs {
+                mounted: vec![crate::store::defs::Held { at: 0, def: super::super::MountedDef::default() }],
+                ..Default::default()
+            },
             ..Default::default()
         }
     }
@@ -78,7 +81,7 @@ mod tests {
         for (state, dirty) in [(0, 0), (1, 1), (2, 1)] {
             let (mut mem, entities, body) = mounted(state);
             pose_update(
-                &mut CoreView::new(&mut mem, None).with_defs(Some(&defs())).with_entities(Some(&entities)),
+                &mut CoreView::new(&mut mem, None).with_defs(Some(&defs().world)).with_entities(Some(&entities)),
                 &mut Silent,
                 body,
             );
@@ -93,7 +96,7 @@ mod tests {
         entities.write(BODY + SOURCE_AT, 0x3f80_0000);
         entities.write(BODY + SOURCE_AT + 12, 0x7fc0_0001);
         pose_update(
-            &mut CoreView::new(&mut mem, None).with_defs(Some(&defs())).with_entities(Some(&entities)),
+            &mut CoreView::new(&mut mem, None).with_defs(Some(&defs().world)).with_entities(Some(&entities)),
             &mut Silent,
             body,
         );

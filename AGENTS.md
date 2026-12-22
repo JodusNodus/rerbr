@@ -74,6 +74,7 @@ same paths.
 | `crates/rbr-dirt-rally` | DiRT Rally stages as BTB stages (experimental): readers of the player's install (PSSG, binary XML, JPAK collision), kept in this crate, and the import on the shared BTB writer |
 | `crates/rbr-math` | Shared vector, quaternion, matrix and x87-compatible math primitives used by physics, gameplay and rendering |
 | `crates/rbr-physics` | Physics ports (1.02 and NGP), `ports.csv` lists them; the step (the runner) on the ports and the typed state in `src/step` |
+| `crates/rbr-world` | The world (ours and the ports' shared half): stage, entities, collision solver, drive line, `WorldHandle`/`StageWorld` queries, scenery, and the foundation (`mem`, store seam, exe view, math) the ports share; `rbr-physics` depends on it, the physical glue depends on it instead of `rbr-physics` |
 | `crates/rerbr-car-contract` | The world–car contract (ours): `CarControl`, `CarPose`, `WheelPose` today; the `CarPhysics`/`WorldQuery` traits with slice 1 (`notes/physical-car.md`) |
 | `crates/rerbr-contacts` | Body contacts (ours, pure): the car's box against triangles and convex hulls, resolved as impulses (contract item 5, `notes/physical-car.md` "Body contacts") |
 | `crates/rerbr-car-damage` | The physical car's damage (ours, pure): the game's damage state (lossless with `CarriedDamage`), the exe's tables, the impact rules, zones from the car model's maps, the impact's force; tests against the port (`notes/physical-damage.md`) |

@@ -3,6 +3,8 @@ use crate::car_body::store::CarStore;
 use crate::rigid_body::layout::car_motion;
 
 use super::state;
+pub use rbr_recording::input::PollState;
+
 use crate::step::runner::Runner;
 
 /// The car's state after a step, independent of its backend storage.
@@ -92,13 +94,6 @@ pub fn wheel_speeds(runner: &Runner) -> [f32; 4] {
             }
         })
     })
-}
-
-/// The input poll's inputs: whether the car is missing, the VCU's enable word and the drive's gear in use.
-pub struct PollState {
-    pub car_missing: bool,
-    pub vcu_enabled: u32,
-    pub gear_in_use: u32,
 }
 
 /// The VCU and drive words for the input poll.

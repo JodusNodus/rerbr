@@ -1,0 +1,406 @@
+//! The body-against-entity contacts: the point, edge and pair walks over the grids, generic over the store.
+
+use super::grid_contact::{self as collide_big, ContactKind};
+use super::grid_copy::{ContactEnd, FramedGrid, GridCopy};
+use super::grid_edge::EdgeEdgeHit;
+use super::layout::body_contacts::{grid_walk_frame, pair_walk_frame, GridWalkFrame, PairWalkFrame};
+use super::layout::collide_hosts::{GridContactHost, PairContactHost};
+use super::store::CollisionStore;
+use crate::math::vec::{Vec3, Vec4};
+
+const WORLD_POINT_CONTACTS: u32 = 4;
+const WORLD_EDGE_CONTACTS: u32 = 8;
+/// The flag (0x40) that sends the point walk through the other entity's query slot; a negative flags byte takes
+/// the init path instead.
+const ENTITY_SLOT_QUERY: u8 = 0x40;
+
+/// A frame vector slot some of whose lanes the walk writes and whose others it leaves as the stack has them: the
+/// value once written (lane w kept through the writes of the other three), else read from the image at its first
+/// partial write.
+#[derive(Default)]
+struct Held(Option<Vec4>);
+
+impl Held {
+    /// The slot with `xyz` written to its first three lanes (lane w is `RESIDUE` until written: NaN-fill verdict,
+    /// notes/physics.md).
+    fn set_xyz(&mut self, xyz: Vec3) -> Vec4 {
+        let w = self.0.map_or(f32::from_bits(crate::mem::RESIDUE), |held| held.w);
+        let value = xyz.extend(w);
+        self.0 = Some(value);
+        value
+    }
+}
+
+/// The grid walk's vectors that live across contacts: this grid's centre and the other grid's centre (`from` and
+/// `back`), and the midpoints the probes write in part.
+struct Walk {
+    from: Vec4,
+    back: Vec4,
+    point_mid: Held,
+    edge_mid: Held,
+    /// This body's grid in the other entity's frame, and the other entity's grid in its own.
+    grid: GridCopy,
+    other_grid: GridCopy,
+}
+
+/// Contacts of the body `this` against the entity `other`: this body's grid goes into the other entity's frame.
+/// With point contacts on and the other queryable through its slot (or gridless), each grid point is tested through
+/// that slot; else the other's grid is copied and, with point contacts on, each grid point is paired with the grid's
+/// centre, then each grid edge when no point hit and edge contacts are on. Appends the events to `list`; returns 1
+/// when it appended an event.
+pub fn grid_contacts<S: CollisionStore>(
+    host: &mut impl GridContactHost,
+    store: &mut S,
+    this: u32,
+    matrix: FramedGrid<'_>,
+    other: u32,
+    list: u32,
+    sp: u32,
+) -> u32 {
+    let f = grid_walk_frame(sp);
+    host.seeded();
+    if (store.entity_flags(other) as i8) < 0 {
+        let result = host.collide_init(other, this, list);
+        host.cleared();
+        return result;
+    }
+    if host.grid_active(other) == 0 {
+        host.cleared();
+        return 0;
+    }
+    let transform = host.transform(other);
+    let grid = host.fetch_grid(f.call_sp(3), matrix, transform);
+    let from = grid.centre;
+    if store.world_flags() & WORLD_POINT_CONTACTS != 0
+        && (store.entity_flags(other) & ENTITY_SLOT_QUERY != 0 || host.grid(other) == 0)
+    {
+        let result = slot_contacts(host, store, &f, &grid, this, other, list);
+        host.cleared();
+        return result;
+    }
+    // The pushes interleave with the calls: the first transform is the grid copy's last argument.
+    let last = host.transform(other);
+    let middle = host.transform(other);
+    let src = host.grid(other);
+    let other_grid = host.copy_grid(f.call_sp(4), src, middle, last);
+    let back = other_grid.centre;
+    let mut walk = Walk { from, back, point_mid: Held::default(), edge_mid: Held::default(), grid, other_grid };
+    let away = host.active(other) != 0 || host.active(this) == 0;
+    let mut result = 0;
+    if store.world_flags() & WORLD_POINT_CONTACTS != 0 {
+        let n = u32::from(walk.grid.count);
+        for i in 0..n {
+            result |= point_contact(host, store, &f, &mut walk, this, other, list, i, away);
+        }
+        if result != 0 {
+            host.cleared();
+            host.cleared();
+            return result;
+        }
+    }
+    if store.world_flags() & WORLD_EDGE_CONTACTS != 0 {
+        if walk.other_grid.status & 2 != 0 || walk.other_grid.count == 0 || walk.grid.count == 0 {
+            host.cleared();
+            host.cleared();
+            return 0;
+        }
+        let m = u32::from(walk.grid.pair_count);
+        for i in 0..m {
+            result |= edge_contact(host, store, &f, &mut walk, this, other, list, i, away);
+        }
+    }
+    host.cleared();
+    host.cleared();
+    result
+}
+
+/// The walk through the other entity's query slot: each grid point against the grid's centre. A hit's point goes
+/// into this body's frame and becomes a point event.
+fn slot_contacts<S: CollisionStore>(
+    host: &mut impl GridContactHost,
+    store: &mut S,
+    f: &GridWalkFrame,
+    grid: &GridCopy,
+    this: u32,
+    other: u32,
+    list: u32,
+) -> u32 {
+    // The query's ends: the grid's centre, then each point, both carried from the other's frame.
+    let transform = host.transform(other);
+    let desc_a = ContactEnd { point: grid.centre, node: transform };
+    let n = u32::from(grid.count);
+    let mut result = 0;
+    for i in 0..n {
+        let transform = host.transform(other);
+        let desc_b = ContactEnd { point: grid.point(i), node: transform };
+        let Some([hit, normal]) = host.contact_query(f.call_sp(9), other, [desc_a, desc_b]) else {
+            continue;
+        };
+        let transform = host.transform(this);
+        let at = host.compose(desc_b.node, desc_b.point, transform, f.at(GridWalkFrame::AT));
+        let event = host.make_event(f.call_sp(10), ContactKind::Point, hit, this, other, at, normal);
+        let (first, second) = host.vertex_sample(grid, i);
+        store.store_event_samples(event, first, second);
+        host.append(list, event);
+        result = 1;
+    }
+    result
+}
+
+/// The point contact for grid point `i`: the edge test from the grid's centre to the point. When the reverse test
+/// hits too, the contact moves to the midpoint of the two hits and is probed again along the flat direction; else
+/// it stays at the point. Returns 1 for an event.
+#[allow(clippy::too_many_arguments)]
+fn point_contact<S: CollisionStore>(
+    host: &mut impl GridContactHost,
+    store: &mut S,
+    f: &GridWalkFrame,
+    walk: &mut Walk,
+    this: u32,
+    other: u32,
+    list: u32,
+    i: u32,
+    away: bool,
+) -> u32 {
+    let point = walk.grid.point(i);
+    let Some(first) = edge_test(host, &mut walk.other_grid, walk.from, point) else {
+        return 0;
+    };
+    let (mut hit, mut normal) = (first.point, first.normal);
+    let at = if let Some(reverse) = edge_test(host, &mut walk.other_grid, point, walk.from) {
+        let Some(probed) = probe(host, walk, Mid::Point, first.point, reverse.point, away, ContactKind::Point) else {
+            return 0;
+        };
+        (hit, normal) = (probed.hit, probed.normal);
+        probed.mid
+    } else {
+        point
+    };
+    let this_transform = host.transform(this);
+    let transform = host.transform(other);
+    let at = host.compose(transform, at, this_transform, f.at(GridWalkFrame::AT));
+    (hit, normal) = to_world(host, store, f, other, hit, normal);
+    let event = host.make_event(f.call_sp(10), ContactKind::Point, hit, this, other, at, normal);
+    let (first, second) = host.vertex_sample(&walk.grid, i);
+    store.store_event_samples(event, first, second);
+    host.append(list, event);
+    1
+}
+
+/// The edge contact for grid edge record `i`: edge tests along the edge both ways, then the probe from the midpoint
+/// of the hits. The event is at the midpoint, sampled at the hit's edge ratio. Returns 1 for an event.
+#[allow(clippy::too_many_arguments)]
+fn edge_contact<S: CollisionStore>(
+    host: &mut impl GridContactHost,
+    store: &mut S,
+    f: &GridWalkFrame,
+    walk: &mut Walk,
+    this: u32,
+    other: u32,
+    list: u32,
+    i: u32,
+    away: bool,
+) -> u32 {
+    let [first, second, ..] = walk.grid.pair(i);
+    let (start, end) = (walk.grid.point(u32::from(first)), walk.grid.point(u32::from(second)));
+    let Some(forward) = edge_test(host, &mut walk.other_grid, start, end) else {
+        return 0;
+    };
+    let Some(reverse) = edge_test(host, &mut walk.other_grid, end, start) else {
+        return 0;
+    };
+    let mid_at = f.at(GridWalkFrame::EDGE_MID);
+    let Some(probed) = probe(host, walk, Mid::Edge, forward.point, reverse.point, away, ContactKind::Edge) else {
+        return 0;
+    };
+    let span = host.sub(end, start);
+    let edge_length = span.xyz().length3();
+    let span = host.sub(probed.hit, start);
+    let hit_length = span.xyz().length3();
+    let ratio = collide_big::edge_ratio(edge_length, hit_length);
+    let transform = host.transform(other);
+    let hit = host.compose(transform, probed.hit, store.frame_root(), f.at(GridWalkFrame::HIT));
+    let this_transform = host.transform(this);
+    let transform = host.transform(other);
+    let mid = host.compose(transform, probed.mid, this_transform, mid_at);
+    walk.edge_mid.0 = Some(mid);
+    let transform = host.transform(other);
+    let normal = host.compose_normal(transform, probed.normal, store.frame_root(), f.at(GridWalkFrame::NORMAL));
+    let event = host.make_event(f.call_sp(10), ContactKind::Edge, hit, this, other, mid, normal);
+    let (first, second) = host.edge_sample(&walk.grid, i, ratio);
+    store.store_event_samples(event, first, second);
+    host.append(list, event);
+    1
+}
+
+/// One edge test on the other entity's grid: the hit, with its normal and material.
+fn edge_test(host: &mut impl GridContactHost, other_grid: &mut GridCopy, from: Vec4, to: Vec4) -> Option<EdgeEdgeHit> {
+    host.edge_edge(other_grid, from, to.xyz())
+}
+
+/// The probe's midpoint slot: the point walk's (the second descriptor's) or the edge walk's, with its address.
+#[derive(Clone, Copy)]
+enum Mid {
+    Point,
+    Edge,
+}
+
+/// A probe's hit, its normal (the probe direction with its plane offset through the hit) and the midpoint.
+struct Probed {
+    hit: Vec4,
+    normal: Vec4,
+    mid: Vec4,
+}
+
+/// The midpoint of the two hits to `mid`, the normalised probe direction, and the probe edge test from
+/// `mid + dir` back to `mid`. On a hit, the normal is the direction with its plane offset through the new hit. `None`
+/// when the probe misses.
+#[allow(clippy::too_many_arguments)]
+fn probe(
+    host: &mut impl GridContactHost,
+    walk: &mut Walk,
+    mid: Mid,
+    hit: Vec4,
+    reverse: Vec4,
+    away: bool,
+    kind: ContactKind,
+) -> Option<Probed> {
+    let centre = collide_big::midpoint(hit.xyz(), reverse.xyz());
+    let mid = match mid {
+        Mid::Point => walk.point_mid.set_xyz(centre),
+        Mid::Edge => walk.edge_mid.set_xyz(centre),
+    };
+    let direction = collide_big::probe_direction(centre, walk.back.xyz(), walk.from.xyz(), away, kind);
+    // The direction's lane w (the stack's, scaled by the normalisation) is read by nothing: the add takes x, y and z.
+    let dir = host.normalize(direction.extend(0.0));
+    let probe = host.add(mid, dir);
+    let hit = edge_test(host, &mut walk.other_grid, probe, mid)?.point;
+    let normal = dir.xyz().extend(collide_big::plane_offset(dir.xyz(), hit.xyz()));
+    Some(Probed { hit, normal, mid })
+}
+
+/// A point contact's hit and normal through the other entity's transform into the world.
+fn to_world<S: CollisionStore>(
+    host: &mut impl GridContactHost,
+    store: &mut S,
+    f: &GridWalkFrame,
+    other: u32,
+    hit: Vec4,
+    normal: Vec4,
+) -> (Vec4, Vec4) {
+    let transform = host.transform(other);
+    let hit = host.compose(transform, hit, store.frame_root(), f.at(GridWalkFrame::HIT));
+    let transform = host.transform(other);
+    let normal = host.compose_normal(transform, normal, store.frame_root(), f.at(GridWalkFrame::NORMAL));
+    (hit, normal)
+}
+
+/// Contacts of the body `this` against the entity `other`: this body's grid is fetched twice (through `a` and
+/// through `b`) and the other's grid is copied. Each of this body's edge pairs whose edge meets the box where the
+/// grids overlap is pair-tested. Appends the events to `list`; returns 1 when it appended an event.
+#[allow(clippy::too_many_arguments)]
+pub fn pair_contacts<S: CollisionStore>(
+    host: &mut impl PairContactHost,
+    store: &mut S,
+    this: u32,
+    a: FramedGrid<'_>,
+    b: FramedGrid<'_>,
+    other: u32,
+    list: u32,
+    sp: u32,
+) -> u32 {
+    let f = pair_walk_frame(sp);
+    host.seeded();
+    host.seeded();
+    let src = host.grid(other);
+    let transform = host.second_transform(other);
+    let grid_a = host.fetch_grid(f.call_sp(3), a, transform);
+    let transform = host.transform(other);
+    let grid_b = host.fetch_grid(f.call_sp(3), b, transform);
+    if store.body_grid(this) == 0 || src == 0 || store.grid_edge_count(src) == 0 || grid_a.count == 0 {
+        host.cleared();
+        host.cleared();
+        return 0;
+    }
+    // The pushes interleave with the calls: the first transform is the grid copy's last argument.
+    let last = host.transform(other);
+    let middle = host.transform(other);
+    let mut other_grid = host.copy_grid(f.call_sp(4), src, middle, last);
+    let overlap = overlap_box(&grid_a, &grid_b, &other_grid);
+    let pairs = store.grid_pair_count(store.body_grid(this));
+    let walk = PairWalk { f: &f, grid_a: &grid_a, grid_b: &grid_b, overlap: &overlap };
+    let mut result = 0;
+    for i in 0..u32::from(pairs) {
+        result |= pair_contact(host, store, &walk, &mut other_grid, this, other, list, i);
+    }
+    host.cleared();
+    host.cleared();
+    host.cleared();
+    result
+}
+
+/// What the pair walk holds across its edge pairs: its frame and the two fetched grids and the overlap box.
+struct PairWalk<'a> {
+    f: &'a PairWalkFrame,
+    grid_a: &'a GridCopy,
+    grid_b: &'a GridCopy,
+    overlap: &'a Overlap,
+}
+
+/// The overlap box's centre and half extent.
+struct Overlap {
+    centre: Vec4,
+    half: Vec4,
+}
+
+/// The overlap box: the join of the two fetched grids' boxes, met with the other grid's box, as its centre and half
+/// extent.
+fn overlap_box(grid_a: &GridCopy, grid_b: &GridCopy, other: &GridCopy) -> Overlap {
+    let union_lo = grid_a.low.min_lanes(grid_b.low);
+    let union_hi = grid_a.high.max_lanes(grid_b.high);
+    let lo = other.low.max_lanes(union_lo);
+    let hi = other.high.min_lanes(union_hi);
+    let (centre, half) = collide_big::overlap_centre_half(lo, hi);
+    Overlap { centre, half }
+}
+
+/// Edge pair `i`: its edge against the overlap box, then the pair test on the other grid with the edge through `a`
+/// and through `b`. A hit and its normal go into the world through the other's transform; the contact point into this
+/// body's frame. The event takes the grid's two flag bytes, which are cleared. Returns 1 for an event.
+#[allow(clippy::too_many_arguments)]
+fn pair_contact<S: CollisionStore>(
+    host: &mut impl PairContactHost,
+    store: &mut S,
+    walk: &PairWalk,
+    other_grid: &mut GridCopy,
+    this: u32,
+    other: u32,
+    list: u32,
+    i: u32,
+) -> u32 {
+    let PairWalk { f, grid_a, grid_b, overlap } = *walk;
+    let [b0, b1, ..] = grid_b.pair(i);
+    let (from, to) = (grid_b.point(u32::from(b0)), grid_b.point(u32::from(b1)));
+    if !crate::collision::overlap::segment_overlaps_box(from, to, overlap.centre, overlap.half) {
+        return 0;
+    }
+    let [a0, a1, ..] = grid_a.pair(i);
+    let ends = [grid_a.point(u32::from(a0)), grid_a.point(u32::from(a1))];
+    let (t, found) = host.edge_pair(other_grid, [ends[0], ends[1], from, to]);
+    let Some([hit, normal]) = found else {
+        return 0;
+    };
+    let identity = store.frame_root();
+    let transform = host.transform(other);
+    let hit = host.compose(transform, hit, identity, f.at(PairWalkFrame::HIT));
+    let identity = store.frame_root();
+    let transform = host.transform(other);
+    let normal = host.compose_normal(transform, normal, identity, f.at(PairWalkFrame::NORMAL));
+    let this_transform = host.transform(this);
+    let at = host.compose(store.frame_root(), hit, this_transform, f.at(PairWalkFrame::AT));
+    let event = host.pair_event(f.call_sp(10), hit, t.to_bits(), this, other, at, normal);
+    let (flag_low, flag_high) = store.take_body_grid_flags(this);
+    store.store_event_samples(event, flag_high, flag_low);
+    host.append(list, event);
+    1
+}

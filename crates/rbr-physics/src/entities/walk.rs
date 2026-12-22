@@ -7,16 +7,11 @@
 use super::frame::Hook;
 use super::layout::{GRID_FIRST_BOXES, GRID_SECOND_BOXES, GRID_STRIDE};
 
+pub use rbr_world::entities::walk::Node;
+
 /// Four walkers that do nothing: they return the first argument; the receiver and the second argument are unused.
 pub fn return_first(_this: u32, a: u32, _b: u32) -> u32 {
     a
-}
-
-/// A node of a walked tree: its child link and its depth.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Node {
-    pub child: u32,
-    pub depth: u32,
 }
 
 /// The walkers. Each name gives the hooks it calls and the depth relation it handles (`ports.csv` lists

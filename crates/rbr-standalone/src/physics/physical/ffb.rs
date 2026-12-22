@@ -74,7 +74,7 @@ impl Physical {
     /// to the line the driver feels, always on this car (the viewer reads `--physics physical`).
     pub fn wheel_force(&self) -> f32 {
         let Some(sensitivity) = self.ffb_sensitivity else { return 0.0 };
-        rbr_physics::car_body::ffb_curve::curve(self.wheel_torque(), false, sensitivity)
+        rbr_world::ffb_curve::curve(self.wheel_torque(), false, sensitivity)
     }
 
     /// The road's texture torque before the curve (0 without it).

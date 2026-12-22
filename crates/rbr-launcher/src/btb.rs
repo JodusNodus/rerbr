@@ -151,9 +151,20 @@ impl Form {
     /// and the BTB stage's arguments for `rbr-standalone`: the surface, and the retail map whose weather rows it
     /// plays. Other stages need a surface argument only for an explicit car spec override.
     /// Returns `None` with the status when the files cannot be built.
-    pub fn btb_launch(&mut self, mut stage: Stage, mut extra: Vec<String>) -> Option<(Stage, Vec<String>)> {
+    pub fn btb_launch(&mut self, stage: Stage, extra: Vec<String>) -> Option<(Stage, Vec<String>)> {
         let Some(map) = self.catalog.map(stage.map) else { return Some((stage, extra)) };
         let surface = self.car_surface_for(map);
+        self.btb_launch_on(stage, surface, extra)
+    }
+
+    /// [`Form::btb_launch`] with the car's setup surface given (a test drive's is the edited setup's).
+    pub(crate) fn btb_launch_on(
+        &mut self,
+        mut stage: Stage,
+        surface: u32,
+        mut extra: Vec<String>,
+    ) -> Option<(Stage, Vec<String>)> {
+        let Some(map) = self.catalog.map(stage.map) else { return Some((stage, extra)) };
         if map.btb().is_some() || surface != map.surface() {
             extra.extend(["--surface".to_owned(), crate::setup_page::SURFACES[surface as usize].to_owned()]);
         }

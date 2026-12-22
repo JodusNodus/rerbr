@@ -36,12 +36,12 @@ pub(crate) use window::{
 pub(crate) fn with_solids<T>(host: &dyn Host, mem: &mut Mem, run: impl FnOnce(&mut SolidView) -> T) -> T {
     let t = host.typed();
     run(&mut SolidView::new(mem, &t.entities)
-        .with_defs(Some(&t.defs))
+        .with_defs(Some(&t.defs.world))
         .with_car(Some(&t.car.own))
         .with_link_targets(Some(&t.link_targets))
         .with_drag_flags(Some(t.core.drag_flags()))
         .with_debug_flags(Some(t.defs.physics().debug_flags))
-        .with_hinges(Some(&t.defs.hinges))
+        .with_hinges(Some(&t.defs.world.hinges))
         .with_damage_handler(t.damage_handler.as_ref()))
 }
 

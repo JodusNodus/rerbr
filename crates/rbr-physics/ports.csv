@@ -118,7 +118,7 @@ addr,module,rust_item
 0x4e6950,car_body/transform.rs,car_body::transform::world_compose
 0x4e69c0,car_body/transform.rs,car_body::transform::body_to_world_pair
 0x4e6a30,car_body/transform.rs,car_body::transform::body_compose
-0x4e6af0,physics_core/layout/lists.rs,physics_core::layout::lists::push_item
+0x4e6af0,store/entity_lists.rs,rbr_world::store::entity_lists::push_item
 0x4e6f20,car_body/layout/construct.rs,car_body::layout::construct::new_def
 0x4e6f80,car_body/layout/construct.rs,car_body::layout::construct::construct_state
 0x4e7270,car_body/edge.rs,car_body::edge::push_grid_edge
@@ -153,7 +153,7 @@ addr,module,rust_item
 0x4e9c70,car_body/wiring.rs,car_body::wiring::wire_damage
 0x4ea300,car_body/step.rs,car_body::step::step_car
 0x4ea720,car_body/setup.rs,car_body::setup::adopt_setups
-0x4ea980,car_body/links.rs,car_body::links::append
+0x4ea980,store/links.rs,rbr_world::store::links::append
 0x4ea9d0,car_body/layout/construct.rs,car_body::layout::construct::construct_car
 0x4eaf10,collision/layout/body_slots.rs,collision::layout::body_slots::record_edge_hits
 0x4eb3e0,car_body/layout/construct.rs,car_body::layout::construct::new_car
@@ -219,7 +219,7 @@ addr,module,rust_item
 0x4f3030,collision/entry.rs,collision::entry::obb_test
 0x4f3950,collision/entry.rs,collision::entry::collect
 0x4f3d20,car_body/tweak.rs,car_body::tweak::load_binary
-0x4f3d40,car_body/helpers.rs,car_body::helpers::cross_normalized
+0x4f3d40,math/vec.rs,rbr_world::math::vec::cross_normalized
 0x4f3e80,car_body/light.rs,car_body::light::sub_block_init
 0x4f3ec0,car_body/helpers.rs,car_body::helpers::dominant_surface
 0x4f3f80,collision/layout/sort.rs,collision::layout::sort::event_time
@@ -358,9 +358,9 @@ addr,module,rust_item
 0x5096c0,engine_driveline/drive_worker.rs,engine_driveline::drive_worker::pair_worker
 0x509bc0,engine_driveline/drive_worker.rs,engine_driveline::drive_worker::wheel_worker
 0x50a1e0,engine_driveline/layout/step.rs,engine_driveline::layout::step::step_drive
-0x50a650,engine_driveline/layout/drive_line.rs,engine_driveline::layout::drive_line::spline_at
-0x50ad40,engine_driveline/layout/drive_line.rs,engine_driveline::layout::drive_line::last_distance
-0x50b180,engine_driveline/layout/drive_line.rs,engine_driveline::layout::drive_line::sample
+0x50a650,drive_line.rs,rbr_world::drive_line::spline_at
+0x50ad40,drive_line.rs,rbr_world::drive_line::last_distance
+0x50b180,drive_line.rs,rbr_world::drive_line::sample
 0x50bed0,engine_driveline/layout/construct.rs,engine_driveline::layout::construct::construct_engine_state
 0x50ced0,engine_driveline/sim.rs,engine_driveline::sim::blend_tables_checked
 0x50d090,engine_driveline/sim.rs,engine_driveline::sim::blend_tables
@@ -501,8 +501,8 @@ addr,module,rust_item
 0x51f950,entities/hinge_step.rs,entities::hinge_step::hinge_advance_at
 0x51fd00,entities/layout/detach.rs,entities::layout::detach::detach_from_car
 0x520190,entities/layout/materials.rs,entities::layout::materials::build_material_table
-0x520240,entities/layout/materials.rs,entities::layout::materials::sample_indexed
-0x520940,physics_core/layout/material.rs,physics_core::layout::material::tag_entry
+0x520240,stage/store.rs,rbr_world::stage::store::sample_indexed
+0x520940,material.rs,rbr_world::material::tag_entry
 0x520980,physics_core/layout/material.rs,physics_core::layout::material::construct
 0x520b30,physics_core/layout/physics_ctor.rs,physics_core::layout::physics_ctor::construct_material_manager
 0x521480,physics_core/layout/mounted_ctor.rs,physics_core::layout::mounted_ctor::construct_def

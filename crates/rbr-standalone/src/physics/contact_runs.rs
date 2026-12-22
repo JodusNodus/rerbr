@@ -249,10 +249,14 @@ fn the_physical_car_s_body_meets_the_stage() {
         let runner = live.runner();
         let chosen = super::physical::race_car(&race, None).unwrap();
         let mut car = super::physical::build(&race, &chosen, "curve").unwrap();
-        super::physical::use_body_hull(&mut car, &data, &race, runner);
+        let handle = runner.world_handle();
+        let boot = handle
+            .start_pose()
+            .unwrap_or_else(|| rbr_physics::step::read::car_pose(runner));
+        super::physical::use_body_hull(&mut car, &data, &race, boot, &handle);
         let t0 = std::time::Instant::now();
         let objects = rbr_physics::step::read::scenery(runner);
-        let scenery = super::contacts::scenery(runner);
+        let scenery = super::contacts::scenery(&handle);
         eprintln!(
             "scenery: {} objects, {} fixed hulls, {} props, built in {:.0} ms",
             objects.len(),
@@ -260,8 +264,8 @@ fn the_physical_car_s_body_meets_the_stage() {
             scenery.props.len(),
             t0.elapsed().as_secs_f64() * 1e3
         );
-        let start = super::physical::start_pose(&car, runner);
-        let mut world = rbr_physics::step::read::StageWorld::new(runner);
+        let start = super::physical::start_pose(&car, boot, &handle);
+        let mut world = rbr_world::StageWorld::new(&handle);
         let lift = car.origin_height_at_init() + 0.05;
         let ground_at = |world: &dyn WorldQuery, x: f32, y: f32| {
             world.ground([x, y, start.position[2] + 50.0], [0.0, 0.0, -1.0], 100.0).map(|h| h.point[2])
@@ -388,11 +392,15 @@ fn the_physical_car_throws_props() {
         let runner = live.runner();
         let chosen = super::physical::race_car(&race, None).unwrap();
         let mut car = super::physical::build(&race, &chosen, "curve").unwrap();
-        super::physical::use_body_hull(&mut car, &data, &race, runner);
+        let handle = runner.world_handle();
+        let boot = handle
+            .start_pose()
+            .unwrap_or_else(|| rbr_physics::step::read::car_pose(runner));
+        super::physical::use_body_hull(&mut car, &data, &race, boot, &handle);
         let objects = rbr_physics::step::read::scenery(runner);
-        let stage_objects = super::contacts::scenery(runner);
-        let start = super::physical::start_pose(&car, runner);
-        let mut world = rbr_physics::step::read::StageWorld::new(runner);
+        let stage_objects = super::contacts::scenery(&handle);
+        let start = super::physical::start_pose(&car, boot, &handle);
+        let mut world = rbr_world::StageWorld::new(&handle);
         let lift = car.origin_height_at_init() + 0.05;
         let at = Vec3::from_array(start.position);
         let mass = car.body().mass;
@@ -521,7 +529,11 @@ fn the_physical_car_s_hull_sits_where_the_model_is_drawn() {
             let mesh = &model.vertices;
             let design = car.wheels().map(|w| w.pose.centre());
             assert_eq!(design, wheels);
-            let fit = super::physical::fit_body_hull(&mut car, &data, &race, live.runner()).unwrap();
+            let handle = live.runner().world_handle();
+            let boot = handle
+                .start_pose()
+                .unwrap_or_else(|| rbr_physics::step::read::car_pose(live.runner()));
+            let fit = super::physical::fit_body_hull(&mut car, &data, &race, boot, &handle).unwrap();
             let wheelbase = wheels[0][1].abs().max(wheels[2][1].abs()) + 0.0;
             let wb = (wheels[0][1] - wheels[2][1]).abs();
             let track = [(wheels[0][0] - wheels[1][0]).abs(), (wheels[2][0] - wheels[3][0]).abs()];
@@ -544,8 +556,8 @@ fn the_physical_car_s_hull_sits_where_the_model_is_drawn() {
             let t = rerbr_contacts::BodyTemplate::of_hull(car.body_hull().unwrap()).unwrap();
             eprintln!("  template: {} vertices, {} planes, {} samples", t.vertices(), t.planes(), t.samples());
             // Settled at the start the hull stands this far over the ground under it.
-            let start = super::physical::start_pose(&car, live.runner());
-            let mut world = rbr_physics::step::read::StageWorld::new(live.runner());
+            let start = super::physical::start_pose(&car, boot, &handle);
+            let mut world = rbr_world::StageWorld::new(&handle);
             car.place(start);
             car.settle(1.0 / 720.0, &mut world, 2.0);
             let pose = car.pose();

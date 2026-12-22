@@ -5,7 +5,6 @@
 
 mod classes;
 mod collide_init;
-mod const_words;
 mod construct;
 mod detach;
 mod entity_slots;
@@ -13,11 +12,9 @@ mod fence;
 mod frames;
 mod functor;
 mod hinge_state;
-mod kind;
 mod materials;
 mod passage;
 pub(crate) mod store_mem;
-mod table;
 mod walk_nodes;
 
 pub use crate::entities::dummy::{dummy_box, dummy_span_test, DummyCalls};
@@ -26,7 +23,6 @@ pub use crate::entities::ground::box_probe;
 pub use crate::entities::hinge_step::{
     hinge_advance_at, hinge_limit_sum, hinge_rotation, hinge_solve_at, limit_update_at, pivot_at, pose_at, slip_term_at,
 };
-pub use crate::entities::layout::kind::{kind_of, Body, Kind, World};
 pub use crate::entities::material_table::Indexed;
 pub use classes::{
     BASE_VTABLE, ENTITY_DEF_VTABLE, GROUND_DEF_SIZE, GROUND_DEF_VTABLE, GROUND_OPTIONS, GROUND_SINGLETON, GROUND_SIZE,
@@ -49,11 +45,14 @@ pub use hinge_state::{
     angle_tweak, build_hinge_axes, capture_defs, car_speed, limit_object, pivot_frame, position_at, rate_tweak,
     scaled_vector, set_hinge_link, slip_frame, vec3, HingeDef, Hinged,
 };
+pub(crate) use materials::SLOT_SIZE;
 pub use materials::{build_material_table, fill_ones, sample_indexed, store_material_table};
-pub(crate) use materials::{SLOT_SIZE, TABLE_COUNT, TABLE_SELF};
 pub use passage::{frame_slot, passage};
+pub use rbr_world::entities::layout::kind::{kind_of, Body, Kind, World};
+pub use rbr_world::entities::layout::table::{
+    BootEntity, Entities, EntityId, EntitySeed, Exclusion, HeldDummy, HeldMesh, HeldWall, HeldWorld,
+};
 pub use store_mem::clear_solid_accumulators;
-pub use table::{BootEntity, Entities, EntityId, EntitySeed, Exclusion, HeldDummy, HeldMesh, HeldWall, HeldWorld};
 pub use walk_nodes::{
     copy_grid, copy_vec4, node_of, old_frame_of, vtable_target, GRID_FIRST_BOXES, GRID_SECOND_BOXES, GRID_STRIDE,
 };

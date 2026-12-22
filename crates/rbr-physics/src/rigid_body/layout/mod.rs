@@ -79,17 +79,12 @@ pub const ACCEL_LINEAR_FILT: u32 = 0x250;
 pub const ACCEL_ANGULAR_FILT: u32 = 0x260;
 pub const STEP_FLAGS: u32 = 0x3b4;
 
-/// `CSolid::CDef` members the ports read (rbr-recomp `notes/physics/rigid-body.md` 2a).
-/// The local-inverse-inertia vector tweak's header word (`vecLocalInverseInertiaDiagonal` at `+0x120`, its gate;
-/// the diagonal's lanes are at `+0x130`).
-pub const DEF_INERTIA_GATE: u32 = 0x120;
-pub const DEF_LOCAL_INVERSE_INERTIA: u32 = 0x130;
-pub const DEF_INVERSE_MASS: u32 = 0x16c;
-pub const DEF_SLEEPABLE: u32 = 0x1ac;
-pub const DEF_SLEEP_DELAY: u32 = 0x1bc;
-pub const DEF_LINEAR_SLEEP_VELOCITY: u32 = 0x1cc;
-pub const DEF_ANGULAR_SLEEP_VELOCITY: u32 = 0x1dc;
-pub const DEF_VERY_SOFT: u32 = 0x1ec;
+/// `CSolid::CDef` members the ports read (rbr-recomp `notes/physics/rigid-body.md` 2a), defined with
+/// [`Def`](rbr_world::store::defs::Def) in `rbr-world`.
+pub use rbr_world::store::defs::{
+    DEF_ANGULAR_SLEEP_VELOCITY, DEF_INERTIA_GATE, DEF_INVERSE_MASS, DEF_LINEAR_SLEEP_VELOCITY,
+    DEF_LOCAL_INVERSE_INERTIA, DEF_SLEEPABLE, DEF_SLEEP_DELAY, DEF_VERY_SOFT,
+};
 
 /// Bit 0x8 of the body flags (`+0x60`, bit 3; named by use, the meaning beyond these uses is open): the force pass runs
 /// the contact list step (`BigB`), which retires kind-200 records on such a body; the integrator clears the slow

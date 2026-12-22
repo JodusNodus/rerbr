@@ -2,9 +2,9 @@
 //! contacts, the brake walls, the outside assistance and the placement, the progress on the drive line.
 
 use rbr_gameplay::control::CarControl;
-use rbr_physics::engine_driveline::line_search::{hermite_point_f32, tangent_lerp_f32};
-use rbr_physics::stage::typed::DriveLine;
 use rbr_recording::particles::CarDamage;
+use rbr_world::line_search::{hermite_point_f32, tangent_lerp_f32};
+use rbr_world::stage::typed::DriveLine;
 use rerbr_car_contract::{CarPhysics, CarPose, WheelRead, WorldQuery};
 use rerbr_car_physics::aids::{Aids, Settings};
 
@@ -208,10 +208,10 @@ impl Physical {
 
     /// The props moved since the boot or the last placement, at their poses now (the picture's SCN1 scenery: the
     /// viewer keeps a prop's last pose and draws the others at their placements).
-    pub fn prop_poses(&self) -> Vec<rbr_physics::step::read::InteractivePose> {
+    pub fn prop_poses(&self) -> Vec<rbr_recording::pose::InteractivePose> {
         self.contacts.as_ref().map_or_else(Vec::new, |c| {
             c.moved_props()
-                .map(|p| rbr_physics::step::read::InteractivePose {
+                .map(|p| rbr_recording::pose::InteractivePose {
                     handle: p.handle,
                     position: p.position,
                     orientation: p.orientation,
@@ -450,8 +450,8 @@ const STARTER_WORD_HOLD: f32 = 0.1;
 mod tests {
     use super::*;
     use rbr_car_spec::car::Car as SpecCar;
-    use rbr_physics::engine_driveline::drive_line::DriveLinePoint;
-    use rbr_physics::stage::typed::LineEntry;
+    use rbr_world::drive_line::DriveLinePoint;
+    use rbr_world::stage::typed::LineEntry;
     use rerbr_car_contract::{BrakeWallHit, CarPhysics, GroundHit, SurfaceRead, WorldQuery};
     use std::cell::Cell;
 
@@ -496,8 +496,8 @@ mod tests {
     /// A straight three-point drive line along world x, enough for the progress search.
     fn drive_line() -> DriveLine {
         let point = |x: f32| DriveLinePoint {
-            position: rbr_physics::math::vec::Vec4 { x, y: 0.0, z: 0.0, w: 0.0 },
-            tangent: rbr_physics::math::vec::Vec4 { x: 1.0, y: 0.0, z: 0.0, w: 0.0 },
+            position: rbr_world::math::vec::Vec4 { x, y: 0.0, z: 0.0, w: 0.0 },
+            tangent: rbr_world::math::vec::Vec4 { x: 1.0, y: 0.0, z: 0.0, w: 0.0 },
             distance: x,
             tag: 0,
         };

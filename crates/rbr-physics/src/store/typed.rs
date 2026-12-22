@@ -10,7 +10,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use crate::car_body::layout::CarOwn;
-use crate::collision::layout::CarCollision;
+use crate::collision::layout::SolverState;
 use crate::engine_driveline::layout::{CarDrive, CarEngine, DamageOptions};
 use crate::entities::layout::{Entities, Fences};
 use crate::load::{CompleteSetup, SetupOptions};
@@ -155,7 +155,7 @@ impl Typed {
         car: u32,
         stage: Arc<Stage>,
         core: Core,
-        collision: CarCollision,
+        collision: SolverState,
         entities: Entities,
         boot: CarBoot,
         solid_defs: crate::store::defs::Blocks,
@@ -228,7 +228,7 @@ impl Typed {
         self.defs = defs;
         // The hinged definitions, decoded after `UpdateMrr`'s refresh built their frames (the store is
         // still live here; `freeze` below ends it).
-        self.defs.hinges = crate::entities::layout::capture_defs(mem, &self.entities);
+        self.defs.world.hinges = crate::entities::layout::capture_defs(mem, &self.entities);
         self.defs.lift_mounted(&view, &self.entities);
         self.setup = setup;
         self.setup_options = setup_options;
@@ -455,12 +455,12 @@ pub struct CarTyped {
     pub tyres: RefCell<CarTyres>,
     pub wheels: CarWheels,
     pub own: CarOwn,
-    pub collision: CarCollision,
+    pub collision: SolverState,
 }
 
 impl CarTyped {
     /// Uses boot's directly constructed car subsystems.
-    pub fn from_boot(collision: CarCollision, boot: CarBoot) -> Self {
+    pub fn from_boot(collision: SolverState, boot: CarBoot) -> Self {
         CarTyped {
             struts: RefCell::new(boot.struts),
             vcu: boot.vcu,

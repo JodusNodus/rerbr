@@ -679,6 +679,63 @@ impl Form {
         )
     }
 
+    /// The Playground, the free roam stage a setup is tested on, where it is installed and can start.
+    fn playground(&self) -> Option<&catalog::Map> {
+        self.catalog
+            .maps
+            .iter()
+            .find(|m| m.free_roam() && m.problem().is_none() && m.name().to_lowercase().contains("playground"))
+    }
+
+    /// Why the Car setup page's Test drive cannot start.
+    pub(crate) fn test_drive_blocker(&self) -> Option<String> {
+        let none = || "Add the Playground stage to Library > Stages to test a setup on it.".to_owned();
+        self.launch_blocker().map(|issue| issue.text).or_else(|| self.playground().is_none().then(none))
+    }
+
+    /// Drives the Car setup page's car on the Playground with the values as edited, saved or not.
+    pub(crate) fn test_drive(&mut self) {
+        if let Some(args) = self.test_drive_args() {
+            self.spawn(args);
+        }
+    }
+
+    /// The viewer's arguments for the test drive: good dry weather and the spec being edited (its surface, the Auto
+    /// tyre for it). The selected stage, car and setup stay as they are.
+    fn test_drive_args(&mut self) -> Option<Vec<String>> {
+        let map = self.playground()?.number;
+        let surface = self.car_surface();
+        let car = self.catalog.cars.get(self.setup_car.unwrap_or(self.car))?.clone();
+        let draws = Draws { row: None, wear: 0 };
+        let started =
+            self.catalog.stage_weather(&self.season, map, Preset::Good, draws).and_then(|(stage, weather)| {
+                let tyre = self.tyre_id(&weather)?;
+                Ok((stage, weather, tyre))
+            });
+        let (stage, weather, tyre) = match started {
+            Ok(started) => started,
+            Err(e) => {
+                self.status = e;
+                return None;
+            }
+        };
+        let (stage, extra) = self.btb_launch_on(stage, surface, Vec::new())?;
+        let options = RaceOptions { weather: Preset::Good, ..self.options };
+        let driven = self.setup.drive_draft();
+        let args = match self.setup.current_file(&self.here()) {
+            Ok(setup) => {
+                let launch = LaunchCar { car, tyre: Some(tyre), setup, school: None };
+                self.launch_with(stage, launch, options, weather, extra, Vec::new())
+            }
+            Err(e) => {
+                self.status = format!("setup: {e}");
+                None
+            }
+        };
+        self.setup.restore_driven(driven);
+        args
+    }
+
     /// Starts a rally school lesson like a quick race: `lesson` on its map's `M` variant on good weather with the
     /// lesson's tyre, in the Drive page's car (`rbr-standalone --school N`, with `--car` or `--car-pack`); without
     /// the flags `--school` refuses (`--tyre`, `--setup`, `--surface`, `--championship`). The result goes to the
@@ -1105,6 +1162,53 @@ mod tests {
         form.open_setup();
         assert_eq!(form.setup_map().unwrap().number, 41);
         assert_eq!(form.car_surface(), 0);
+        std::fs::remove_dir_all(here).unwrap();
+    }
+
+    /// Test drive takes the edited values without saving them, on the spec being edited, and leaves what Start drives.
+    /// The Playground is a player's own stage: with none the button says so. `RBR_PLAYGROUND_TRACK` (its track
+    /// folder) runs the launch itself.
+    #[test]
+    fn a_test_drive_takes_the_edited_setup_to_the_playground() {
+        use crate::pages::Page;
+        let text = "[launcher]\ncar = Ford Fiesta Rally2\nmap = 41\nphysics = physical\ngravel_setup_maps = 41\n";
+        let Some((here, mut form)) = real_form("test-drive", text, false) else { return };
+        form.page = Page::Drive;
+        form.open_setup();
+        form.select_setup();
+        assert!(form.playground().is_none() && form.test_drive_args().is_none());
+        form.setup.physical_step("corners.LF.spring_rate", 1).unwrap();
+        form.setup.drive_with(None);
+        let driven = form.setup.drive_draft();
+        let edited = form.setup.current_file(&here).unwrap().expect("the edited values have a file");
+        assert!(std::fs::read_to_string(edited).unwrap().contains("corners.LF.spring_rate"));
+        form.setup.restore_driven(driven);
+        assert_eq!(form.setup.current_file(&here).unwrap(), None, "Start still drives the default");
+        std::fs::remove_dir_all(&here).unwrap();
+
+        let Some(track) = env_path("RBR_PLAYGROUND_TRACK") else { return };
+        let here = crate::test_dir("test-drive-playground");
+        let to = here.join("tracks").join(track.file_name().unwrap());
+        std::fs::create_dir_all(&to).unwrap();
+        for file in std::fs::read_dir(&track).unwrap().flatten().filter(|f| f.path().is_file()) {
+            std::fs::copy(file.path(), to.join(file.file_name())).unwrap();
+        }
+        let start = start(here.join(SETTINGS_FILE), env_path("RBR_DATA"), env_path("RBR_PATCH"));
+        let mut form = load(&start, Settings::parse(text)).unwrap();
+        form.read_only = true;
+        form.page = Page::Drive;
+        form.open_setup();
+        form.select_setup();
+        form.setup.physical_step("corners.LF.spring_rate", 1).unwrap();
+        let map = form.map;
+        let args = form.test_drive_args().unwrap_or_else(|| panic!("{}", form.status));
+        let standalone = standalone_part(&args);
+        eprintln!("{}", args.join(" "));
+        assert!(value(&args, "--title").unwrap().contains("Playground"));
+        assert_eq!(value(standalone, "--surface").as_deref(), Some("gravel"), "the spec being edited");
+        assert_eq!(value(standalone, "--tyre").as_deref(), Some("3"));
+        assert!(value(standalone, "--setup").unwrap().ends_with("setup-current.json"));
+        assert_eq!((form.map, form.page), (map, Page::Setup));
         std::fs::remove_dir_all(here).unwrap();
     }
 

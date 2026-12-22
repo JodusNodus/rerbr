@@ -13,14 +13,17 @@ fn defines_fn(text: &str, name: &str) -> bool {
     text.match_indices(&format!("fn {name}")).any(|(i, _)| text[i + 3 + name.len()..].starts_with(['(', '<']))
 }
 
-/// The source file for a module path such as `car_body/accessors.rs` (or its `mod.rs` form), checking both
-/// `rbr-physics/src/` and the extracted `rbr-math/src/` crate (for `math/*`).
+/// The source file for a module path such as `car_body/accessors.rs` (or its `mod.rs` form), checking
+/// `rbr-physics/src/` and the extracted `rbr-math/src/` and `rbr-world/src/` crates (for `math/*` and the
+/// world modules moved out of `rbr-physics`).
 fn module_text(dir: &str, module: &str) -> Option<String> {
     let read = |base: PathBuf, rel: &str| {
         let path = base.join(rel);
         fs::read_to_string(&path).ok().or_else(|| fs::read_to_string(path.with_extension("").join("mod.rs")).ok())
     };
-    read(root().join(dir), module).or_else(|| read(root().join("../rbr-math/src"), module))
+    read(root().join(dir), module)
+        .or_else(|| read(root().join("../rbr-math/src"), module))
+        .or_else(|| read(root().join("../rbr-world/src"), module))
 }
 
 #[test]
@@ -46,6 +49,8 @@ fn ports_manifest_matches_source() {
         assert!(module_text("src", module).is_some(), "ports.csv line {row}: no module src/{module}");
 
         let (path, name) = item.rsplit_once("::").unwrap_or_else(|| panic!("ports.csv line {row}: item {item}"));
+        // A `rbr_world::`/`rbr_math::` item names its crate: the module path below it is in that crate's src/.
+        let path = path.strip_prefix("rbr_world::").or_else(|| path.strip_prefix("rbr_math::")).unwrap_or(path);
         let module_path = path.replace("::", "/");
         let found = module_text("src", &format!("{module_path}.rs"))
             .or_else(|| module_text("src", &format!("{module_path}/mod.rs")));
