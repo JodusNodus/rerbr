@@ -241,9 +241,8 @@ physics.rbz, and their plugins and community content (rsfdata/, Maps/<id>-<name>
                             patch files)
   --viewer PATH             the viewer (default: next to the launcher)
   --standalone PATH         rbr-standalone (default: next to the launcher)
-  --physics NAME            override the saved choice for this session with ngp or physical
-                            comparison profiles include experimental, experimental-engine, ngp-brush, ngp-path,
-                            experimental-path-full and ngp-path-full
+  --physics NAME            override the saved choice for this session with ngp or physical (the retired
+                            experimental profiles are refused, naming the ngp-frozen build)
   --list                    print the startable maps and cars, the unavailable maps and cars, and what the install lacks, and exit
   --command                 print the viewer command Start runs with the saved selection (RBR_DATA= and RBR_PATCH=,
                             the program, one argument a line), and exit
@@ -488,9 +487,12 @@ fn parse_args(mut args: impl Iterator<Item = String>, here: &Path, home: &Path) 
             }
             "--physics" => {
                 let name = value.to_string_lossy();
-                let wrong = || {
-                    format!("--physics {name}: ngp, physical, experimental, experimental-engine, ngp-brush, ngp-path, experimental-path-full or ngp-path-full")
-                };
+                if rbr_recording::physics::is_retired(&name) {
+                    return Err(format!(
+                        "--physics {name}: the experimental profiles were retired; use --physics physical, or the ngp-frozen build to run {name}"
+                    ));
+                }
+                let wrong = || format!("--physics {name}: ngp or physical");
                 physics = Some(physics::PhysicsProfile::from_flag(&name).ok_or_else(wrong)?);
             }
             _ => return Err(format!("unknown argument {flag}\n{USAGE}")),

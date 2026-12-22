@@ -162,8 +162,8 @@ impl Form {
     /// picked, the championship's damage and the files `stage_start` named.
     pub fn start_championship_stage(&mut self, start: StageStart) {
         let StageStart { map, conditions, clock, tyre, setup, damage, args: mut extra } = start;
-        // A stage is driven on the season's own physics line, and the experimental physics keeps no championship
-        // results: such a stage doesn't start (a trial, practice that is not recorded, still does).
+        // A recorded stage is driven on the season's own physics line: on another line it doesn't start
+        // (a trial, practice that is not recorded, still does).
         let recorded = extra.iter().any(|a| a == "--championship");
         let weather = match self.stage_refusal().filter(|_| recorded) {
             None => self.championship_weather(map, conditions),
