@@ -181,7 +181,7 @@ mod tests {
         for (profile, version) in RETIRED_VERSIONS {
             assert_eq!(PhysicsId::current(profile), None);
             assert!(is_retired(profile));
-            assert_eq!(PhysicsId::parse(&format!("{profile}@{version}")).unwrap().is_current(), false);
+            assert!(!PhysicsId::parse(&format!("{profile}@{version}")).unwrap().is_current());
         }
         assert!(is_retired("experimental-brush") && is_retired("experimental-path"));
         assert_eq!(retired("experimental-brush"), Some("experimental"));

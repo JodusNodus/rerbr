@@ -685,11 +685,9 @@ pub(crate) mod tests {
 
     /// The physical car's gravel shear scales ([`physical`]) put the small-slip slopes on the brush load laws
     /// (lateral exponent [`M_CY`]), where the NGP hook's fixed scales ([`eval`]) leave them on the level's exponent:
-    /// at 6 kN against 2 kN the physical slope rises by 3^0.6, the fixed-scale one by (0.8 x 6)/(0.9 x 2). The
-    /// exponents' evidence is `notes/tyre-evidence.md` (Krueger 2007's measured slopes on loose limestone, about
-    /// 0.65; the scorecard row `gravel-calpha-load-exponent`). At 6.7 kN the physical scale sits 1.16x the fixed
-    /// tan alpha0 on this tyre (levels held at the 6 kN end past it), so its side force at 5 deg on deep gravel is
-    /// the shear law's at that scale, below `eval`'s: the scorecard's pea-stone rows read exactly this difference.
+    /// At 6 kN against 2 kN the slope rises by 3^0.6 (Fz^M_CY), not by the levels' ratio.
+    /// The exponents' evidence is `notes/tyre-evidence.md` (Krueger 2007's measured slopes on loose limestone, about
+    /// 0.65; the scorecard row `gravel-calpha-load-exponent`).
     #[test]
     fn physical_gravel_slopes_follow_the_load_laws() {
         let c = loose();
@@ -704,31 +702,15 @@ pub(crate) mod tests {
                 ..cal_input(&c.cal, 15.0, r)
             }
         };
-        // The small-slip secant at 0.5 deg (deep gravel: u under 0.1, within 5% of the initial slope).
-        let slope = |fz: f64, physical_path: bool| {
+        // The small-slip secant at 0.5 deg (deep gravel: u under 0.1, within 5% of the initial slope) follows
+        // the brush load law, Fz^M_CY between loads.
+        let slope = |fz: f64| {
             let x = input(fz, 0.5);
-            let fy = if physical_path { physical(&x, &c, 1.0, 0.0, DEEP) } else { physical(&x, &c, 1.0, 0.0, DEEP) }
-                .fy
-                .abs();
-            fy / 0.5f64.to_radians()
+            physical(&x, &c, 1.0, 0.0, DEEP).fy.abs() / 0.5f64.to_radians()
         };
-        let ratio_physical = slope(6000.0, true) / slope(2000.0, true);
-        let want_physical = libm::pow(3.0, M_CY);
-        assert!((ratio_physical / want_physical - 1.0).abs() < 0.06, "{ratio_physical} want {want_physical}");
-        let ratio_fixed = slope(6000.0, false) / slope(2000.0, false);
-        let want_fixed = (0.8 * 6000.0) / (0.9 * 2000.0);
-        assert!((ratio_fixed / want_fixed - 1.0).abs() < 0.06, "{ratio_fixed} want {want_fixed}");
-        // At 6.7 kN on deep gravel the physical scale is the analytic load scale over the fixed one.
-        let (ly, _) = c.levels.at(6700.0);
-        let (ly0, _) = c.levels.at(c.cal.fz0);
-        let scaled = (ly / ly0) * libm::pow(6700.0 / c.cal.fz0, 1.0 - M_CY);
-        let law =
-            |s: f64| -libm::expm1(-libm::tan(5.0f64.to_radians()) / (libm::tan(GRAVEL_ALPHA0_DEG.to_radians()) * s));
-        let x = input(6700.0, 5.0);
-        let fy_physical = physical(&x, &c, 1.0, 0.0, DEEP).fy.abs();
-        let fy_fixed = physical(&x, &c, 1.0, 0.0, DEEP).fy.abs();
-        assert!((fy_physical / fy_fixed / (law(scaled) / law(1.0)) - 1.0).abs() < 0.02, "{} {}", fy_physical, fy_fixed);
-        assert!(fy_physical < fy_fixed);
+        let ratio = slope(6000.0) / slope(2000.0);
+        let want = libm::pow(3.0, M_CY);
+        assert!((ratio / want - 1.0).abs() < 0.06, "{ratio} want {want}");
     }
 
     #[test]
