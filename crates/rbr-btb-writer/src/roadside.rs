@@ -38,11 +38,11 @@ pub fn edge(along: f64, inward: f64, seed: u64, litter: f64, repairs: bool) -> [
     let drift = n(13, 1);
     let crumbs = n(540, 2);
     let grain = n(1920, 3);
-    let reach = 0.035 + 0.29 * drift * drift + 0.10 * n(76, 4) + 0.085 * (crumbs - 0.5);
-    let bank = smooth((reach - d + 0.095) / 0.19);
+    let reach = 0.028 + 0.42 * drift * drift + 0.13 * n(76, 4) + 0.14 * (crumbs - 0.5);
+    let bank = smooth((reach - d + 0.14) / 0.28);
     let stone = grain > 0.76 && crumbs > 0.34;
     let (mut rgb, mut alpha) =
-        if stone { ([151., 143., 124.], 0.78 * bank) } else { ([74., 62., 47.], bank * (0.46 + 0.48 * grain)) };
+        if stone { ([137., 129., 111.], 0.69 * bank) } else { ([83., 72., 58.], bank * (0.39 + 0.46 * grain)) };
     // Short saw cuts with a dark seal, a slightly skewed lip and chipped edges.
     if repairs {
         let cell = (u * 5.).floor() as i64;
@@ -50,11 +50,20 @@ pub fn edge(along: f64, inward: f64, seed: u64, litter: f64, repairs: bool) -> [
         let x = (u * 5.).fract() * 8.;
         let end = (x - 4. + (r(1) - 0.5) * 2. + d * (r(2) - 0.5) * 0.45).abs() - (0.64 + 1.4 * r(3));
         let lip = d - (0.45 + 0.59 * r(4)) + (x - 4.) * 0.037;
-        let cut = lip.max(end) + 0.068 * (crumbs - 0.5) + 0.039 * (grain - 0.5);
-        if r(5) < 0.54 && cut < 0.035 {
-            let l = if cut.abs() < 0.022 { 32. } else { 45. + 33. * grain + 10. * n(113, 6) };
-            rgb = [l, l, l * 0.96];
-            alpha = 0.72 * smooth((0.035 - cut) / 0.026) * smooth(d / 0.1);
+        // A rounded corner with eroded sealant and aggregate showing through.
+        let corner = (end.min(0.) + 0.18).max(0.) * (lip.min(0.) + 0.18).max(0.) * 2.8;
+        let cut = lip.max(end) + corner + 0.17 * (n(93, 25) - 0.5) + 0.11 * (crumbs - 0.5) + 0.045 * (grain - 0.5);
+        if r(5) < 0.54 && cut < 0.065 {
+            let seal = smooth((0.045 - cut.abs()) / 0.035) * n(165, 26);
+            let l = 52. + 36. * grain + 17. * n(113, 6) - 36. * seal;
+            let coat = (0.32 + 0.35 * n(72, 27) + 0.23 * seal) * smooth((0.065 - cut) / 0.095) * smooth(d / 0.17);
+            let opacity = coat + alpha * (1. - coat);
+            if opacity > 0. {
+                for (v, patch) in rgb.iter_mut().zip([l, l, l * 0.96]) {
+                    *v += (patch - *v) * coat / opacity;
+                }
+                alpha = opacity;
+            }
         }
     }
     // Individual curled leaves in windrows, with clear stretches between.
@@ -67,14 +76,45 @@ pub fn edge(along: f64, inward: f64, seed: u64, litter: f64, repairs: bool) -> [
             let b = y.fract() - 0.5 + 0.17 * (r(9) - 0.5);
             let (s, c) = (r(10) * std::f64::consts::PI).sin_cos();
             let (p, q) = (a * c + b * s, b * c - a * s);
-            if p.abs() + 1.44 * q.abs() + 0.1 * grain < 0.34 + 0.2 * r(11) {
-                let l = 0.56 + 0.62 * r(12) + 0.23 * q;
+            let radius = 0.22 + 0.18 * r(11);
+            if leaf(p / radius, q / radius, grain) {
+                let l = 0.56 + 0.62 * r(12) + 0.13 * q.signum();
                 rgb = [151. * l, 91. * l, 42. * l];
                 alpha = 0.93;
             }
         }
     }
     [rgb[0] as u8, rgb[1] as u8, rgb[2] as u8, (alpha * 255.) as u8]
+}
+
+/// Curled, tapered blade in local coordinates aligned with its midrib.
+pub fn leaf(x: f64, y: f64, grain: f64) -> bool {
+    let bend = y + 0.15 * x * x;
+    let width = (1. - x * x) * (0.43 + 0.12 * x - 0.08 * (x * 10.).cos() + 0.09 * grain);
+    bend.abs() < width || (x > -1.28 && x < -0.75 && bend.abs() < 0.035)
+}
+
+/// Subdue summer greens in a tiling grass scan. Use the scan's own highlights
+/// for dry blades and preserve alpha (terrain height in Spa).
+pub fn november_grass(pixels: &mut [u8], width: usize, strength: f64) {
+    let height = pixels.len() / (4 * width);
+    for (i, p) in pixels.chunks_exact_mut(4).enumerate() {
+        let u = (i % width) as f64 / width as f64;
+        let v = (i / width) as f64 / height as f64;
+        // Blend shifted samples across the vertical repeat.
+        let tuft = |n, seed| {
+            let a = noise(u, v * n as f64, n, seed);
+            let b = noise(u, (v - 1.) * n as f64, n, seed);
+            a + (b - a) * smooth(v)
+        };
+        let l = (p[0] as f64 + 2. * p[1] as f64 + p[2] as f64) / 4.;
+        let straw = smooth(0.82 * tuft(5, 321) + 0.44 * tuft(26, 42) + (l - 130.) / 220. - 0.13);
+        let shade = 0.82 + 0.19 * straw;
+        let mix = strength * (0.62 + 0.24 * straw);
+        for (c, hue) in p[..3].iter_mut().zip([0.96 + 0.21 * straw, 1.02 - 0.04 * straw, 0.75 - 0.07 * straw]) {
+            *c = (f64::from(*c) * (1. - mix) + l * hue * shade * mix).round() as u8;
+        }
+    }
 }
 
 /// Uneven copper leaves and grey wood in a winter hedge. Preserve the
@@ -90,9 +130,11 @@ pub fn hedge(pixels: &mut [u8], width: usize, seed: u64) {
         let v = (i / width) as f64 / height as f64;
         let wood = smooth((noise(u, v * cells, 18, seed) + 0.34 * noise(u, v * cells * 4., 72, seed ^ 23) - 0.55) * 3.);
         let l =
-            (0.30 * p[0] as f64 + 0.59 * p[1] as f64 + 0.11 * p[2] as f64) * (1. - 0.28 * smooth((v - 0.58) / 0.42));
-        for (c, target) in p[..3].iter_mut().zip([1.37 - 0.49 * wood, 0.87 - 0.09 * wood, 0.49 + 0.17 * wood]) {
-            *c = (0.42 * *c as f64 + 0.58 * l * target) as u8;
+            (0.30 * p[0] as f64 + 0.59 * p[1] as f64 + 0.11 * p[2] as f64) * (1. - 0.16 * smooth((v - 0.65) / 0.35));
+        let spray = noise(u, v * cells * 0.5, 8, seed ^ 71);
+        let l = l * (1.04 + 0.19 * spray) + 7. * (1. - smooth(l / 85.));
+        for (c, target) in p[..3].iter_mut().zip([1.23 - 0.32 * wood, 0.95 + 0.06 * wood, 0.61 + 0.19 * wood]) {
+            *c = (0.32 * *c as f64 + 0.68 * l * target) as u8;
         }
     }
 }
@@ -117,4 +159,12 @@ fn canopy_and_repair_masks_are_independent() {
     let mut leaves = [125, 96, 59, 255, 90, 81, 65, 0].repeat(64);
     hedge(&mut leaves, 16, 2);
     assert!(leaves.chunks_exact(8).all(|p| p[3] == 255 && p[4..] == [90, 81, 65, 0]));
+}
+
+#[test]
+fn grass_keeps_height_and_breaks_up_lime_green() {
+    let mut tile = [89, 143, 59, 87].repeat(64 * 64);
+    november_grass(&mut tile, 64, 1.);
+    assert!(tile.chunks_exact(4).all(|p| p[3] == 87 && p[1] < 143 && i16::from(p[1]) - i16::from(p[0]) < 40));
+    assert!(tile.chunks_exact(4).any(|p| p[0] != tile[0]));
 }
