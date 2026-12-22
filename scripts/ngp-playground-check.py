@@ -1,6 +1,7 @@
 """Record or check fixed-step NGP drives on the four Playground test courses."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import os
@@ -9,11 +10,13 @@ import shutil
 import struct
 import subprocess
 import tempfile
+import zipfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
 BASELINE = ROOT / "data/playground-ngp.json"
 GOLF = "vw-golf-ii-gti-16v-gra"
+PACK = "VW_Golf_II_GTI_16V_GrpA_ngp6"
 MODEL = ROOT / f"data/cars/{GOLF}/Cars/{GOLF}/{GOLF}.sgc"
 CHECKPOINT_FRAMES = 512
 FRAME_MAGIC = b"RTF1"
@@ -119,21 +122,40 @@ def run(course, stage, physics, pack, directory, expected):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("pack", type=Path, help="directory of the VW Golf II GTI 16V GrpA NGP pack")
+    parser.add_argument(
+        "pack", type=Path, nargs="?",
+        help=f"the {PACK} pack, unpacked or its zip (default: the zip in $RBR_RSF/rsfdata/cars)",
+    )
     parser.add_argument("--record", type=Path, help="write a candidate baseline to a new file")
     args = parser.parse_args()
     saved = None if args.record else json.loads(BASELINE.read_text())
     physics = os.environ.get("RBR_NGP_PHYSICS")
     if not physics:
         parser.error("set RBR_NGP_PHYSICS to the NGP 7.4.778 physics.rbz")
+    pack = args.pack
+    if pack is None:
+        if not os.environ.get("RBR_RSF"):
+            parser.error("give the pack or set RBR_RSF to a RallySimFans install")
+        pack = Path(os.environ["RBR_RSF"]) / f"rsfdata/cars/{PACK}.zip"
     try:
-        physics, pack = (Path(path).resolve(strict=True) for path in (physics, args.pack))
+        physics, pack = (Path(path).resolve(strict=True) for path in (physics, pack))
     except OSError as error:
         parser.error(str(error))
-    if not pack.is_dir():
-        parser.error("pack must be an unpacked directory")
     if args.record and args.record.exists():
         parser.error(f"{args.record} already exists")
+    cache = ROOT / "target/playground-tests"
+    cache.mkdir(parents=True, exist_ok=True)
+    directory = Path(tempfile.mkdtemp(prefix="ngp-", dir=cache))
+    (directory / "empty").mkdir()
+    if pack.is_file():
+        try:
+            with zipfile.ZipFile(pack) as archive:
+                archive.extractall(directory / "pack")
+        except zipfile.BadZipFile as error:
+            parser.error(f"{pack}: {error}")
+        pack = directory / "pack" / PACK
+        if not pack.is_dir():
+            parser.error(f"the zip holds no {PACK} folder")
     fixture = {
         "physics_sha256": file_digest(physics),
         "model_sha256": file_digest(MODEL),
@@ -149,17 +171,16 @@ def main():
         if changed:
             parser.error(f"{', '.join(changed)} differ from {BASELINE.name}")
     subprocess.run(["cargo", "build", "--release", "--quiet", "-p", "rbr-standalone"], cwd=ROOT, check=True)
-    cache = ROOT / "target/playground-tests"
-    cache.mkdir(parents=True, exist_ok=True)
-    directory = Path(tempfile.mkdtemp(prefix="ngp-", dir=cache))
-    (directory / "empty").mkdir()
+    def course_run(course):
+        stage = Path(subprocess.check_output(
+            [ROOT / "scripts/playground-stage.sh", course], text=True, cwd=ROOT
+        ).strip())
+        return run(course, stage, physics, pack, directory, saved["courses"][course] if saved else None)
+
     try:
-        cases = {}
-        for course in COURSES:
-            stage = Path(subprocess.check_output(
-                [ROOT / "scripts/playground-stage.sh", course], text=True, cwd=ROOT
-            ).strip())
-            cases[course] = run(course, stage, physics, pack, directory, saved["courses"][course] if saved else None)
+        # The courses side by side; the first failure (in course order) is the one reported.
+        with ThreadPoolExecutor(len(COURSES)) as pool:
+            cases = dict(zip(COURSES, pool.map(course_run, COURSES)))
         if args.record:
             with args.record.open("x") as stream:
                 json.dump({"fixture": fixture, "courses": cases}, stream, indent=2)

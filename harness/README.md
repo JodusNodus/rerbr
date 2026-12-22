@@ -6,7 +6,7 @@ Each script's docstring gives its usage.
 The original-game recorder and wider comparison matrix live on `ngp-frozen`. The last original-game
 comparison, its tests, performance wrapper and per-step FFB comparison are available in the
 [archived checkout](../notes/verification.md#original-recorded-drive). Use `./dev gate` and
-`./dev ngp-gate PACK_DIR` for driving regression on Playground.
+`./dev ngp-gate` for driving regression on Playground.
 
 | Path | What |
 | --- | --- |

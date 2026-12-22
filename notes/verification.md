@@ -88,14 +88,16 @@ A stage load opens the car pack's three `setups/d_*.lsp`, RSF scans every `rsfda
 
 `scripts/gate.sh` drives the built-in Golf on Playground without installed data. Two mixed-loop traces must
 match byte for byte. The mixed, smooth, washboard and jump courses each require a finish and satisfy the
-measured limits in `data/playground-gate.csv`. Update the limits when an intentional change moves a metric
+measured limits in `data/playground-gate.csv`; the courses build and drive side by side. Each metric that moved
+from its baseline (the file's last column) prints with the change; `scripts/gate.sh --rebaseline` writes the measured
+values as the baseline when all are within their limits. Update the limits when an intentional change moves a metric
 outside its range. Failed runs keep their traces and console logs under `target/playground-tests/`.
 
 ### NGP on Playground
 
-`./dev ngp-gate PACK_DIR` runs the fixed Golf controls at one physics period per frame on the
+`./dev ngp-gate [PACK]` runs the fixed Golf controls at one physics period per frame on the
 0.38 verification straight, smooth gravel, washboard and jumps. It uses ReRBR's Golf model, the
-unpacked VW Golf II GTI 16V GrpA pack (revision 25) and `RBR_NGP_PHYSICS` from NGP 7.4.778.
+VW Golf II GTI 16V GrpA pack (revision 25; unpacked or its zip, by default the zip in `$RBR_RSF/rsfdata/cars`) and `RBR_NGP_PHYSICS` from NGP 7.4.778.
 It boots with an empty game-data folder and resolves Playground from the generator. The stage and
 car fixture hashes and the checkpoints are in `data/playground-ngp.json`. The checkpoints cover every
 recorded car and wheel digest, grouped in 512-frame blocks so a failure names the first differing block.

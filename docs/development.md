@@ -88,7 +88,7 @@ original drive's setup from `RBR_RSF` and check its hash.
 viewer, which starts the physics process. `cargo build --workspace` builds every tool as well. Each program has `--help`.
 
 Run `./dev` for the command list. Use `./dev test physics` for the physics crate, `./dev check` for the Rust
-checks and `./dev gate` for the physical Golf on Playground. Use `./dev ngp-gate PACK_DIR` to check
+checks and `./dev gate` for the physical Golf on Playground. Use `./dev ngp-gate` to check
 the NGP Golf against the Playground baseline. The [archived original comparison](../notes/verification.md#original-recorded-drive)
 runs in a separate checkout. On Windows, build and test with cargo and `--features rbr-input/sdl-static`, as in Set up above.
 
@@ -153,7 +153,7 @@ physics lives: [physics-map.md](physics-map.md).
 
 ## Rules
 
-- NGP 7's port is frozen at tag `ngp-frozen`. Its current driving regression uses `./dev ngp-gate PACK_DIR`
+- NGP 7's port is frozen at tag `ngp-frozen`. Its current driving regression uses `./dev ngp-gate`
   and the recorded Golf checkpoints on Playground. Physical is checked by `scripts/gate.sh`,
   `rerbr-car-tests` and its autopilot traces.
 - Presentation (rendering, sound, HUD, launcher) never changes the physics. It reads values after a step
@@ -194,7 +194,8 @@ cargo jobs) and runs the test binaries side by side through `scripts/test.sh`, w
 way. Pass `scripts/test.sh -p <crate> [-- <filter>]` for core tests or add `--compat` before the crate arguments
 to load installed data. `scripts/compat-check.sh` runs the whole workspace with the configured data and checks
 published RSF input sessions when present. Use `scripts/rust-check.sh --compat` for the changed crates and their
-dependents.
+dependents. When the change touches `rbr-physics` or a crate it builds on, `rust-check.sh` also runs the NGP gate,
+or says it skipped it when `dev.env` sets no `RBR_NGP_PHYSICS` or `RBR_RSF`.
 
 `rust-check.sh`, `gate.sh` and `test.sh` queue machine-wide on `scripts/heavy.sh`'s lock, one run at a time in a
 memory-capped scope; `scripts/heavy.sh --status` shows the run holding it and the runs waiting.
@@ -216,8 +217,8 @@ Some changes need more:
 | renderer, HUD, cameras, launcher | before and after captures (`viewer --screenshot`, `rerbr --screenshot DIR`); for the renderer the [reference shots](#reference-shots) |
 | sound | a short audio render |
 | a file format | a test that parses every retail file it covers |
-| Driving and stage changes | `scripts/gate.sh` checks the built-in Golf on Playground with the limits in `data/playground-gate.csv` and checks two mixed-loop traces for equality. `--quick` runs the same gate. |
-| NGP port, its world or its step | `./dev ngp-gate PACK_DIR` replays the fixed Golf controls and compares the state with the Playground baseline. |
+| Driving and stage changes | `scripts/gate.sh` checks the built-in Golf on Playground with the limits in `data/playground-gate.csv` and checks two mixed-loop traces for equality. It prints each metric that moved from its baseline in the same file; `--rebaseline` writes the measured values there after a deliberate change. |
+| NGP port, its world or its step | `./dev ngp-gate [PACK]` replays the fixed Golf controls and compares the state with the Playground baseline. |
 
 ## Physics changes
 

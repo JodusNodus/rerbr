@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # Drive the built-in Golf over Playground using only repository data.
+# --regression drives every course side by side and checks the traces against data/playground-gate.csv;
+# --rebaseline does the same and, when every metric is within its limits, writes the measured values as the baseline.
 set -euo pipefail
 [ -n "${RBR_HEAVY:-}" ] || exec "$(dirname "$0")/heavy.sh" "$0" "$@"
 cd "$(dirname "$0")/.."
-if [[ $# -gt 1 || ${1:-} != "" && ${1:-} != --regression ]]; then
-    echo "usage: scripts/playground-check.sh [--regression]" >&2
+if [[ $# -gt 1 || ${1:-} != "" && ${1:-} != --regression && ${1:-} != --rebaseline ]]; then
+    echo "usage: scripts/playground-check.sh [--regression | --rebaseline]" >&2
     exit 2
 fi
 source scripts/test-data-env.sh
@@ -23,31 +25,62 @@ report_failure() {
 }
 trap report_failure EXIT
 
-drive() {
-    local course=$1 speed=$2 label=$3 stage
-    stage=$(scripts/playground-stage.sh "$course")
-    if ! target/release/rbr-standalone --boot --btb 41 --surface gravel --stage "$stage" \
-        --data "$out/empty" --physics physical --car-spec "$car/car.json" --car-model "$car/Cars/$id/$id.sgc" \
-        --steps 50000 --top-speed "$speed" --autopilot "$out/$label.trace" > "$out/$label.log" 2>&1 ||
-        ! grep -q 'steps driven, finish reached,' "$out/$label.log" || [[ ! -s $out/$label.trace ]]; then
-        tail -10 "$out/$label.log" >&2
-        return 1
-    fi
-    printf '%s: ' "$label"
-    tail -1 "$out/$label.log"
+# await PID...: waits for every one, fails when any failed.
+await() {
+    local pid status=0
+    for pid in "$@"; do wait "$pid" || status=1; done
+    return $status
 }
 
-if [[ ${1:-} == --regression ]]; then
+# drive COURSE SPEED LABEL: one autopilot run, its output in LABEL.log and LABEL.trace.
+drive() {
+    target/release/rbr-standalone --boot --btb 41 --surface gravel --stage "$(<"$out/$1.stage")" \
+        --data "$out/empty" --physics physical --car-spec "$car/car.json" --car-model "$car/Cars/$id/$id.sgc" \
+        --steps 50000 --top-speed "$2" --autopilot "$out/$3.trace" > "$out/$3.log" 2>&1
+}
+
+# report LABEL: its summary line, or the end of its log when it did not reach the finish.
+report() {
+    if grep -q 'steps driven, finish reached,' "$out/$1.log" && [[ -s $out/$1.trace ]]; then
+        echo "$1: $(tail -1 "$out/$1.log")"
+    else
+        echo "$1: did not finish" >&2
+        tail -10 "$out/$1.log" >&2
+        return 1
+    fi
+}
+
+if [[ -n ${1:-} ]]; then
     export RERBR_TRACE_WHEELS=1
-    drive verification 20 mixed
-    drive verification 20 mixed-repeat
+    courses=(verification smooth washboard jumps)
+    runs=("verification 20 mixed" "verification 20 mixed-repeat" "smooth 20 smooth" "washboard 20 washboard"
+        "jumps 30 jumps")
+else
+    courses=(verification)
+    runs=("verification 20 mixed")
+fi
+# The stages build side by side (the generator builds once; the others wait on cargo's lock), then the drives.
+pids=()
+for course in "${courses[@]}"; do
+    scripts/playground-stage.sh "$course" > "$out/$course.stage" &
+    pids+=($!)
+done
+await "${pids[@]}"
+pids=()
+for run in "${runs[@]}"; do
+    drive $run &
+    pids+=($!)
+done
+await "${pids[@]}" || true # report says which
+status=0
+for run in "${runs[@]}"; do
+    read -r _ _ label <<<"$run"
+    report "$label" || status=1
+done
+((status == 0))
+if [[ -n ${1:-} ]]; then
     cmp "$out/mixed.trace" "$out/mixed-repeat.trace"
     echo "mixed: repeat trace identical"
-    drive smooth 20 smooth
-    drive washboard 20 washboard
-    drive jumps 30 jumps
-    python3 -I scripts/playground-verdict.py "$out"
-else
-    drive verification 20 mixed
+    python3 -I scripts/playground-verdict.py "$out" ${1/--regression/}
 fi
 rm -r -- "$out"

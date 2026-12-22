@@ -44,7 +44,7 @@ def front_unloaded_seconds(columns):
     return longest * dt
 
 
-def verdict(directory):
+def verdict(directory, rebaseline=False):
     measured = {}
     for course in ("mixed", "smooth", "washboard", "jumps"):
         columns = trace(directory / f"{course}.trace")
@@ -62,22 +62,38 @@ def verdict(directory):
             measured[course, "front_unloaded_s"] = front_unloaded_seconds(columns)
 
     limits = Path(__file__).resolve().parents[1] / "data/playground-gate.csv"
-    passed = True
     with limits.open(newline="") as stream:
-        for limit in csv.DictReader(stream):
-            course, metric = limit["course"], limit["metric"]
-            low, high = limit["minimum"], limit["maximum"]
-            value = measured.pop((course, metric))
-            within = float(low) <= value <= float(high)
-            print(f"{course} {metric} {value:.3f} [{low}, {high}] {'ok' if within else 'FAIL'}")
-            passed &= within
+        rows = list(csv.DictReader(stream))
+    passed = True
+    moved = 0
+    for row in rows:
+        course, metric = row["course"], row["metric"]
+        low, high, baseline = row["minimum"], row["maximum"], row["baseline"]
+        value = measured.pop((course, metric))
+        within = float(low) <= value <= float(high)
+        change = ""
+        if f"{value:.3f}" != baseline:
+            moved += 1
+            change = f", baseline {baseline} ({value - float(baseline):+.3f})"
+        print(f"{course} {metric} {value:.3f} [{low}, {high}] {'ok' if within else 'FAIL'}{change}")
+        passed &= within
+        row["baseline"] = f"{value:.3f}"
     if measured:
         raise ValueError(f"missing tolerances for {', '.join('/'.join(key) for key in measured)}")
+    print(f"{moved} of {len(rows)} metrics moved from the baseline" if moved else "every metric at its baseline")
+    if rebaseline and moved and passed:
+        with limits.open("w", newline="") as stream:
+            writer = csv.DictWriter(stream, fieldnames=rows[0].keys(), lineterminator="\n")
+            writer.writeheader()
+            writer.writerows(rows)
+        print(f"baseline written to {limits.name}")
     return passed
 
 
 if __name__ == "__main__":
+    if len(sys.argv) not in (2, 3) or sys.argv[2:] not in ([], ["--rebaseline"]):
+        sys.exit("usage: playground-verdict.py TRACE_DIR [--rebaseline]")
     try:
-        sys.exit(0 if verdict(Path(sys.argv[1])) else 1)
+        sys.exit(0 if verdict(Path(sys.argv[1]), sys.argv[2:] == ["--rebaseline"]) else 1)
     except (OSError, KeyError, ValueError, IndexError) as error:
         sys.exit(f"Playground trace check failed ({error})")

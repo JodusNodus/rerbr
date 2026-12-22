@@ -168,6 +168,20 @@ input_sessions() {
     find "$RBR_RECORDINGS"/rsf -mindepth 1 -maxdepth 1 -type d -print0 |
         xargs -0 -r -n 1 -P "$jobs" sh -c 'target/gate/input_check "$1"; s=$?; [ "$s" = 0 ] || [ "$s" = 3 ]' _
 }
+# The NGP gate (frozen port) when the change touches rbr-physics or a crate it builds on, and the installed NGP
+# physics and RallySimFans install it replays with are set in dev.env; else it says why it skipped.
+ngp_crates=$(cargo tree -q -p rbr-physics -e normal --prefix none --format '{p}' | cut -d' ' -f1 | sort -u)
+ngp_touched=$all
+for crate in ${touched[@]+"${touched[@]}"}; do
+    [ "$crate" != -p ] && grep -qx -- "$crate" <<<"$ngp_crates" && ngp_touched=1
+done
+if [ "$ngp_touched" = 1 ]; then
+    if (source scripts/dev-env.sh && [ -f "${RBR_NGP_PHYSICS:-}" ] && [ -d "${RBR_RSF:-}" ]); then
+        check ngp-gate scripts/ngp-playground-check.sh
+    else
+        echo "ngp-gate: skipped (set RBR_NGP_PHYSICS and RBR_RSF in dev.env)"
+    fi
+fi
 if [ ${#compat[@]} -gt 0 ] && [ -n "${RBR_RECORDINGS:-}" ] && [ -d "$RBR_RECORDINGS/rsf" ] && { [ "$all" = 1 ] || [[ " ${crates[*]} " == *" rbr-input "* ]]; }; then
     export -f input_sessions; export jobs
     check input_check bash -c input_sessions
