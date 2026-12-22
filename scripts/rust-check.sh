@@ -76,14 +76,27 @@ no_rbr_physics() {
 # The physical car's glue in rbr-standalone reads the world through rbr-world (WorldHandle) and the frame
 # types through rbr-recording, never rbr-physics: the world split's end state (notes/physical-car.md,
 # "Crates and dependency rules").
+# Nor through another crate: every crate the glue names must not depend on rbr-physics, but rbr-ngp-car, NGP's
+# importer, which turns a pack into a spec once at load with NGP's suspension geometry (the importer is NGP's by
+# design, notes/status.md 2026-12-10; no NGP code steps the physical car).
 no_rbr_physics_in_glue() {
-    local hits
-    hits=$(grep -rn 'rbr_physics' crates/rbr-standalone/src/physics/physical crates/rbr-standalone/src/physics/world_boot.rs crates/rbr-standalone/src/physics/contacts.rs crates/rbr-standalone/src/autopilot/physical.rs || true)
+    local glue=(crates/rbr-standalone/src/physics/physical crates/rbr-standalone/src/physics/world_boot.rs
+        crates/rbr-standalone/src/physics/contacts.rs crates/rbr-standalone/src/autopilot/physical.rs)
+    local hits crate tree
+    hits=$(grep -rn 'rbr_physics' "${glue[@]}" || true)
     if [ -n "$hits" ]; then
         echo "the physical glue mentions rbr_physics:"
         echo "$hits"
         return 1
     fi
+    for crate in $(grep -rhoE '\b(rbr|rerbr)_[a-z_]+::' "${glue[@]}" | sed 's/::$//; s/_/-/g' | sort -u); do
+        [ "$crate" = rbr-ngp-car ] && continue
+        tree=$(cargo tree -p "$crate" -e normal --prefix none 2>/dev/null) || continue
+        if grep -q '^rbr-physics ' <<<"$tree"; then
+            echo "the physical glue uses $crate, which depends on rbr-physics"
+            return 1
+        fi
+    done
 }
 
 # The physical car reads the spec's core only (notes/physical-car.md, "Rules, by construction"): the one

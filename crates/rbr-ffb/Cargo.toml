@@ -2,8 +2,7 @@
 name = "rbr-ffb"
 version = "0.1.0"
 edition = "2021"
-description = "Force-feedback models (ours, experimental) in place of NGP's steering torque"
+description = "Force-feedback models (ours) with no NGP state: the road texture and the physical car's tyre torque"
 license = "GPL-3.0-or-later"
 
 [dependencies]
-rbr-physics = { path = "../rbr-physics" }

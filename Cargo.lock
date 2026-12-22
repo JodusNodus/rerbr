@@ -2680,9 +2680,6 @@ dependencies = [
 [[package]]
 name = "rbr-ffb"
 version = "0.1.0"
-dependencies = [
- "rbr-physics",
-]
 
 [[package]]
 name = "rbr-formats"

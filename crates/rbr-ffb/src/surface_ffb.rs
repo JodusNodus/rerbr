@@ -6,15 +6,10 @@
 //! [`GRAIN_HIGH_HZ`]: the force reaches the wheel every physics step (720 a second), so the fine grain gets through. The
 //! mesh already holds the long waves (its median triangle edge is 2.5 m on track-11_O, 41_M and 54_E, measured
 //! in-repo), so the synthetic profile holds only wavelengths under 2 m and the mesh's own bumps are not doubled.
-//! Its spectrum follows ISO 8608: displacement PSD `G_d(n) = G_d(n0) (n/n0)^-2`, `n0 = 0.1` cycles/m. Reads the memory,
-//! never writes it.
+//! Its spectrum follows ISO 8608: displacement PSD `G_d(n) = G_d(n0) (n/n0)^-2`, `n0 = 0.1` cycles/m. NGP's adds are
+//! folded in by `rbr-standalone`'s `ngp_ffb`; this module reads no memory.
 
 use std::cell::Cell;
-
-use rbr_physics::step::read;
-use rbr_physics::wheel::layout::SteerTorque;
-
-use crate::steer_parts::{parts, steps, vertical_lever};
 
 /// The band's edges, Hz: below the lower the pull, above the higher the buzz of NGP's own torque.
 const LOW_HZ: f32 = 5.0;
@@ -162,12 +157,6 @@ pub struct CarInputs {
     pub forward_speed: f32,
 }
 
-impl From<read::FfbInputs> for CarInputs {
-    fn from(i: read::FfbInputs) -> Self {
-        CarInputs { max_torque: i.max_torque, forward_speed: i.forward_speed }
-    }
-}
-
 /// One step's input from either car, in the units of NGP's torque: the front wheels' braking, drive and vertical
 /// forces about their steering axes (`mesh`: the ground's roughness as far as the physics mesh resolves it), and the
 /// synthetic profile's vertical force changes about the same axes at a travelled distance (m).
@@ -187,19 +176,8 @@ impl Texture {
         Texture { weight, state: Cell::new(State::default()) }
     }
 
-    /// Folds the adds `torques` kept since the last call, each step of `dt` s, on the car in `runner`.
-    pub fn fold(&self, runner: &rbr_physics::step::runner::Runner, torques: &[SteerTorque], dt: f32) {
-        let inputs = read::ffb_inputs(runner);
-        let (rack, car) = (inputs.rack_ratio, CarInputs::from(inputs));
-        for step in steps(torques) {
-            let sum: f64 = step.iter().filter_map(parts).map(|p| p.longitudinal + p.vertical).sum();
-            let synthetic = |s: f64| step.iter().filter_map(|torque| synthetic_wheel(runner, torque, s)).sum::<f64>();
-            self.step(Step { mesh: rack * sum as f32, synthetic: &|s| rack * synthetic(s) as f32 }, car, dt);
-        }
-    }
-
-    /// Folds one step of `dt` s: the car's `input` (NGP's adds through [`Texture::fold`], our physical car's
-    /// own), at the soft limit and forward speed of `car`.
+    /// Folds one step of `dt` s: the car's `input` (NGP's adds through `rbr-standalone`'s `ngp_ffb::fold_texture`, our
+    /// physical car's own), at the soft limit and forward speed of `car`.
     pub fn step(&self, input: Step, car: CarInputs, dt: f32) {
         let limit = LIMIT * car.max_torque;
         let (mesh_low, mesh_high) = coefficients(LOW_HZ, HIGH_HZ, dt);
@@ -221,24 +199,6 @@ impl Texture {
     pub fn torque(&self) -> f32 {
         self.weight * self.state.get().value
     }
-}
-
-/// The synthetic profile's torque add for one steered wheel's `torque` at travelled distance `s`: the elevation at
-/// the wheel's roughness ([`read::synthetic_inputs`]) through the tyre's vertical stiffness (bounded by its load),
-/// through the same lever the physics vertical part uses (the steering axis's inclination) -- the two front wheels'
-/// difference is the net torque. None for a wheel off the ground, or without a stiffness or a load to work on.
-fn synthetic_wheel(runner: &rbr_physics::step::runner::Runner, torque: &SteerTorque, s: f64) -> Option<f64> {
-    if !torque.on_ground {
-        return None;
-    }
-    let lever = vertical_lever(torque)?;
-    let (stiffness, load, classes, blend, soil) = read::synthetic_inputs(runner, torque.wheel)?;
-    if stiffness.is_nan() || load.is_nan() || stiffness <= 0.0 || load <= 0.0 {
-        return None;
-    }
-    let g0 = roughness(classes, blend, soil);
-    let change = force_change(stiffness, elevation(g0, s, torque.wheel as usize), load);
-    Some(lever * f64::from(change))
 }
 
 #[cfg(test)]

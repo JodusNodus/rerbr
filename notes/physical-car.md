@@ -349,9 +349,13 @@ rbr-world    rerbr-car-tests  rerbr-car-physics ------+                 rbr-tyre
 Rules, by construction:
 - The compiler keeps the physical car off NGP's port: `rerbr-car-physics` has no path to `rbr-physics` (decision 4,
   revised). `cargo tree -p rerbr-car-physics` naming `rbr-physics` fails `rust-check.sh`.
-- `rbr_physics::tyre::model` (`TyreModel`, `ForceInput`, `ForceOutput`) stays in the port: it is NGP's tyre step's hook
-  (a weight against NGP's sliding model, NGP's signs, NGP's static friction as `grip`), not a car-neutral tyre. The
-  physical car calls `rerbr-tyre-model` directly with its own inputs.
+- The physical glue in `rbr-standalone` (`physics/physical/`, `world_boot.rs`, `contacts.rs`, `autopilot/physical.rs`)
+  names no `rbr_physics` item, and no crate it names depends on `rbr-physics` (`rust-check.sh`,
+  `no-rbr-physics-in-glue`), but `rbr-ngp-car`: NGP's importer, which turns a pack into a spec once at load with
+  NGP's suspension geometry. `rbr-ffb` holds the force-feedback models with no NGP state; NGP's car is fed into them
+  by `rbr-standalone`'s `ngp_ffb` (2026-12-22).
+- The physical car calls `rerbr-tyre-model` directly with its own inputs; NGP's tyre-model hook is gone with the
+  experimental profiles.
 - `rerbr_car_physics::build(&Car)` takes the spec and drops `namespaces` at the entry (`Car { namespaces: Default::default(),
   ..car.clone() }`) before anything reads it. Test: every RSF pack's import built with and without its namespaces gives
   the same state, bit for bit, after 1000 steps on a pad. Lint in `rust-check.sh`: no `namespaces` under

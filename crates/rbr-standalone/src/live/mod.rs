@@ -190,7 +190,7 @@ pub struct Live<'a> {
     telemetry: Option<Telemetry>,
     /// `--ffb-tyres`: the wheel's force from the front tyres (`tyre_ffb`), each wheel's mechanical trail its own from
     /// the steering geometry, in place of NGP's.
-    ffb_tyres: Option<rbr_ffb::tyre_ffb::Levers>,
+    ffb_tyres: Option<crate::ngp_ffb::Levers>,
     /// The texture's weight the pause menu's FORCE turns on ([`Live::set_ffb_model`]): the command's, else 1.
     ffb_weight: f32,
     /// `--ffb-surface`: the road's texture added to the force from the tyres (`surface_ffb`).
@@ -448,7 +448,7 @@ impl<'a> Live<'a> {
     }
 
     fn set_ffb(&mut self, tyres: bool, surface: Option<f32>) {
-        self.ffb_tyres = tyres.then(rbr_ffb::tyre_ffb::Levers::default);
+        self.ffb_tyres = tyres.then(crate::ngp_ffb::Levers::default);
         self.playback.runner.keep_steer_torques = tyres;
         self.ffb_surface = surface.map(rbr_ffb::surface_ffb::Texture::new);
     }
@@ -473,12 +473,12 @@ impl<'a> Live<'a> {
         if let Some(levers) = &self.ffb_tyres {
             let adds = runner.take_steer_torques();
             let texture = self.ffb_surface.as_ref().map_or(0.0, |t| {
-                t.fold(runner, &adds, self.clock.step);
+                crate::ngp_ffb::fold_texture(t, runner, &adds, self.clock.step);
                 t.torque()
             });
             levers.fold(runner, &adds);
             let tyres = levers.torque(runner);
-            return rbr_ffb::tyre_ffb::force(runner, tyres + texture);
+            return crate::ngp_ffb::force(runner, tyres + texture);
         }
         rbr_physics::step::read::ngp_wheel_force(runner)
     }

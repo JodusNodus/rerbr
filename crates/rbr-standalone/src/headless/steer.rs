@@ -28,7 +28,7 @@ use std::path::Path;
 use rbr_gameplay::control::CarControl;
 use rbr_physics::wheel::layout::SteerTorque;
 
-use rbr_ffb::steer_parts::{parts, steps};
+use crate::ngp_ffb::steer_parts::{parts, steps};
 use rbr_ffb::surface_ffb::Texture;
 
 /// An open breakdown.
@@ -93,7 +93,7 @@ impl SteerLog {
             writeln!(out)?;
         }
         let wheels = self.wheels.get_or_insert_with(|| first.iter().map(|t| t.wheel).collect());
-        self.texture.fold(runner, torques, self.dt);
+        crate::ngp_ffb::fold_texture(&self.texture, runner, torques, self.dt);
         let speed = state.speed;
         for (sub, step) in steps.iter().enumerate() {
             write!(out, "{pre},{sub},{speed}")?;
@@ -102,8 +102,8 @@ impl SteerLog {
                 None => write!(out, ",,,,")?,
             }
             if sub + 1 == steps.len() {
-                let tyres = rbr_ffb::tyre_ffb::torque(runner, rbr_ffb::tyre_ffb::SUGGESTED_TRAIL);
-                let levers = rbr_ffb::tyre_ffb::geometry_torque(runner, step);
+                let tyres = crate::ngp_ffb::torque(runner, rbr_ffb::tyre_ffb::SUGGESTED_TRAIL);
+                let levers = crate::ngp_ffb::geometry_torque(runner, step);
                 let yaw = state.yaw;
                 let (sum, forward) = (state.sum, state.forward);
                 write!(out, ",{sum},{tyres},{levers},{yaw},{forward},{}", self.texture.torque())?;

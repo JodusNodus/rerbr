@@ -134,6 +134,7 @@ mod events_out;
 mod handles;
 mod headless;
 mod live;
+mod ngp_ffb;
 mod physics;
 mod profile;
 mod race;
