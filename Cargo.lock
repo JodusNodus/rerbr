@@ -2724,7 +2724,6 @@ dependencies = [
  "rbr-season",
  "rbr-session",
  "rbr-sound",
- "rbr-tyre",
  "rerbr-car-contract",
  "rerbr-car-damage",
  "rerbr-car-physics",
@@ -2732,25 +2731,6 @@ dependencies = [
  "rerbr-contacts",
  "rerbr-tyre-model",
  "serde_json",
-]
-
-[[package]]
-name = "rbr-tyre"
-version = "0.1.0"
-dependencies = [
- "libm",
- "rbr-formats",
- "rbr-physics",
- "rerbr-tyre-model",
-]
-
-[[package]]
-name = "rbr-tyre-lab"
-version = "0.1.0"
-dependencies = [
- "rbr-formats",
- "rbr-physics",
- "rbr-tyre",
 ]
 
 [[package]]
@@ -2847,7 +2827,6 @@ dependencies = [
  "rbr-engine",
  "rbr-formats",
  "rbr-ngp-car",
- "rbr-tyre",
  "rerbr-car-contract",
  "rerbr-car-tests",
  "rerbr-tyre-model",

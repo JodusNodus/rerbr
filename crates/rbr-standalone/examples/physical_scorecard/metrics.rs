@@ -1,5 +1,4 @@
 //! Same slip grids, fits and interpolations for both contact APIs.
-#[path = "../../src/grid.rs"]
 mod grid;
 use grid::{grid, peak, slope};
 
@@ -54,7 +53,7 @@ pub fn measure<T: Wheel>(mut t: T, mut tq: T, speed: f32, water: f32) {
     // Braking peaks are taken over the braking slip 0 to loose-v1's `BERM_FROM` (0.8): the free rolling side's peak,
     // before the berm, so under loose-v1 they are not the lock (that is `mu_x_locked_*`, κ -1). NGP's and the brush's
     // braking peaks lie below 0.8 on every probed surface.
-    let brake_kappas = || grid(0.0, rbr_tyre::loose::BERM_FROM as f32, 0.01);
+    let brake_kappas = || grid(0.0, rerbr_tyre_model::loose::BERM_FROM as f32, 0.01);
     let fit_angles: Vec<f32> = grid(0.25, 2.0, 0.25).map(f32::to_radians).collect();
     let fit_kappas = [0.02f32, 0.04];
     let (mut lat_peaks, mut lon_peaks, mut calphas, mut kxs) = (vec![], vec![], vec![], vec![]);
