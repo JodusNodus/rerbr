@@ -59,7 +59,7 @@ impl SetupPage {
         if chosen != self.opened && !changed {
             self.open(chosen.as_deref());
         }
-        let narrow = ui.available_width() < 920.0 || self.season;
+        let narrow = ui.available_width() < 980.0 || self.season;
         ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new("Setup").color(theme::TEXT_LABEL));
             let width = (ui.available_width() - 70.0).clamp(110.0, 240.0);
@@ -162,6 +162,14 @@ impl SetupPage {
                 .map(|p| p.name.clone())
                 .unwrap_or_default();
             ui.memory_mut(|m| m.request_focus(egui::Id::unique("setup-name")));
+        }
+        if ui
+            .add_enabled(self.test_blocker.is_none(), egui::Button::new("Test drive"))
+            .on_hover_text("Drive these values on the Playground, without saving them")
+            .on_disabled_hover_text(self.test_blocker.as_deref().unwrap_or_default())
+            .clicked()
+        {
+            self.test_clicked = true;
         }
         if ui
             .add_enabled(changed, egui::Button::new("Revert"))

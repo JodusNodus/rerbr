@@ -475,6 +475,9 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   the page below): the car's adjustable values by core path, in groups (Springs, Dampers, Anti-roll bars, Ride height,
   Alignment, Tyres, Brakes, Differentials, Steering and gearing), a row each with −, the number, + and, where it differs, the
   default and ↺. The section list counts differences from the default, with Changes showing just those rows.
+  Test drive (both editors, `Form::test_drive`) drives the values as edited, saved or not, on the installed Playground
+  (the free roam stage named so; none: the button is off and says why), good weather, on the spec being edited, and
+  leaves the selected stage, car and setup as they are.
   Narrow windows use a section menu and collapsible figures. Both editors use `setup_page/header.rs` for the
   picker, Save, Save as…, Revert, Reset to default and Delete. The values are the spec's own `setup` ranges, else its namespace's import's (`rbr_ngp_car::import` of `export`), the core paths
   only (an `ngp:` key is not shown), the value shown the resolved car's (core, surface variant, default setup; an optional

@@ -354,6 +354,15 @@ pub struct SetupPage {
     status: String,
     /// The Physical profile's page (`physical`): the car's values by core path; none on the NGP profiles.
     phys: Option<physical::Page>,
+    /// Why Test drive cannot start, set by the launcher each frame, and whether it was clicked.
+    pub test_blocker: Option<String>,
+    pub test_clicked: bool,
+}
+
+/// The values Start drives with, kept while a test drive takes the editor's ([`SetupPage::drive_draft`]).
+pub struct Driven {
+    setup: Setup,
+    physical: Option<rbr_car_spec::car::Setup>,
 }
 
 impl SetupPage {
@@ -383,6 +392,8 @@ impl SetupPage {
             map: 0,
             status: String::new(),
             phys: None,
+            test_blocker: None,
+            test_clicked: false,
         }
     }
 
@@ -578,6 +589,21 @@ impl SetupPage {
         self.status.clear();
         self.remember(name);
         self.drive_chosen();
+    }
+
+    /// Makes the editor's values, saved or not, the ones a launch takes; what they were, for
+    /// [`SetupPage::restore_driven`].
+    pub fn drive_draft(&mut self) -> Driven {
+        let setup = std::mem::replace(&mut self.setup, self.draft);
+        let physical = self.phys.as_mut().and_then(|page| page.drive.replace(page.draft.clone()));
+        Driven { setup, physical }
+    }
+
+    pub fn restore_driven(&mut self, driven: Driven) {
+        self.setup = driven.setup;
+        if let Some(page) = &mut self.phys {
+            page.drive = driven.physical;
+        }
     }
 
     /// Re-read before starting. If the file disappeared since the player chose it, let them
