@@ -109,6 +109,7 @@ PY
             tarmac|gravel) route=(--stage "${!stage}" --btb 41 --surface "$stage") ;;
             *) route=(--rsf-stage "$stage") ;;
         esac
+        drove=1
         for variant in pack spec; do
             if [[ $variant == pack ]]; then
                 car=(--car-pack "$pack" --car-model "$model")
@@ -117,10 +118,10 @@ PY
             fi
             "$bin" --autopilot "$dir/$stage.$variant.out" --boot "${route[@]}" --steps "$steps" --top-speed 80 \
                 --flat-out "${car[@]}" --trace-speed "$dir/$stage.$variant.trace" \
-                --data "$RBR_DATA" --ngp-physics "$RBR_NGP_PHYSICS" >"$dir/$stage.$variant.log" 2>&1 || true
+                --data "$RBR_DATA" --ngp-physics "$RBR_NGP_PHYSICS" >"$dir/$stage.$variant.log" 2>&1 || drove=0
         done
         t=$dir/$stage
-        if [[ -s $t.pack.trace ]] && cmp -s "$t.pack.trace" "$t.spec.trace" && cmp -s "$t.pack.out" "$t.spec.out"; then
+        if ((drove)) && [[ -s $t.pack.trace && -s $t.pack.out ]] && cmp -s "$t.pack.trace" "$t.spec.trace" && cmp -s "$t.pack.out" "$t.spec.out"; then
             echo "$name stage $stage: identical (pack, spec; $(grep -c '' "$t.pack.trace") trace lines; $(tail -n 1 "$t.pack.trace"))"
         else
             echo "$name stage $stage: DIFFERENT or no trace (see $t.*.log)"

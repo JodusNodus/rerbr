@@ -42,14 +42,15 @@ for section in "${cars[@]}"; do
     mkdir -p "$out/$safe"
     "$tool" import "$pack" "$out/$safe/car.json"
     "$tool" export "$out/$safe/car.json" "$out/$safe/pack"
+    drove=1
     for variant in original roundtrip; do
         dir=$pack
         [[ $variant == roundtrip ]] && dir=$out/$safe/pack
         "$bin" --autopilot "$out/$safe/$variant.out" --boot --btb 41 --surface tarmac --stage "$stage" --steps "$steps" --top-speed 80 --flat-out \
             --car-pack "$dir" --car-model "$cars_dir/Cars/$model.sgc" --trace-speed "$out/$safe/$variant.trace" \
-            --data "$RBR_DATA" --ngp-physics "$ngp_physics" >"$out/$safe/$variant.log" 2>&1 || true
+            --data "$RBR_DATA" --ngp-physics "$ngp_physics" >"$out/$safe/$variant.log" 2>&1 || drove=0
     done
-    if [[ -s $out/$safe/original.trace ]] && cmp -s "$out/$safe/original.trace" "$out/$safe/roundtrip.trace" &&
+    if ((drove)) && [[ -s $out/$safe/original.trace && -s $out/$safe/original.out ]] && cmp -s "$out/$safe/original.trace" "$out/$safe/roundtrip.trace" &&
         cmp -s "$out/$safe/original.out" "$out/$safe/roundtrip.out"; then
         echo "$section: identical ($(grep -c '' "$out/$safe/original.trace") trace lines; $(tail -n 1 "$out/$safe/original.trace"))"
     else
