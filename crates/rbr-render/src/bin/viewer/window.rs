@@ -4,11 +4,13 @@ mod feed;
 mod frame;
 mod input;
 mod results;
+mod serve;
 mod shell;
 
 pub use shell::run_window;
 
 use crate::args::{Args, QuitFrom};
+use crate::edit::Editor;
 use crate::latency::Latency;
 use crate::pacer::Pacer;
 use crate::scene::Scene;
@@ -209,6 +211,10 @@ pub struct App {
     went: Option<Instant>,
     /// When the live race was first seen over (`--quit-after end+S`).
     ended: Option<Instant>,
+    /// The stage's edits (`--edit`): what the serve `edit` command changes ([`edit`]).
+    edit: Option<Editor>,
+    /// `--serve`: the socket's commands, run between frames ([`serve`]).
+    serve: Option<serve::Hosted>,
     /// The live drive's pause menu, while it is open (the drive is paused).
     menu: Option<PauseMenu>,
     /// The school demo playing (a lesson's drive in the brief state): the replay's time and whether it ended.
@@ -225,7 +231,14 @@ pub struct App {
 }
 
 impl App {
-    fn new(scene: Scene, args: &Args, sound: Option<rbr_render::sound::Player>, running: Running, data: Data) -> App {
+    fn new(
+        scene: Scene,
+        args: &Args,
+        sound: Option<rbr_render::sound::Player>,
+        running: Running,
+        data: Data,
+        edit: Option<Editor>,
+    ) -> App {
         let view = scene.cameras.start_view(args.view);
         let ffb = args.ffb.clone();
         let replay = args.replay.is_some();
@@ -337,6 +350,8 @@ impl App {
             quit_after: args.quit_after,
             went: None,
             ended: None,
+            edit,
+            serve: None,
             menu: None,
             demo: None,
             results: None,
@@ -519,6 +534,7 @@ impl ApplicationHandler for App {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        self.serve_poll();
         let since = |(_, from): (f32, QuitFrom)| match from {
             QuitFrom::Open => Some(self.started),
             QuitFrom::Go => self.went,

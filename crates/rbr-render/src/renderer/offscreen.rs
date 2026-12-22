@@ -3,7 +3,7 @@
 use super::frame::FrameStats;
 use super::views::FrameView;
 use super::Renderer;
-use glam::Mat4;
+use glam::{Mat4, Vec3};
 
 /// Why an offscreen frame could not be read back.
 #[derive(Debug)]
@@ -45,6 +45,23 @@ impl Renderer {
     ) -> Result<(FrameStats, Vec<u8>), ReadbackError> {
         let views = [(view_projection, sky_view_projection)];
         self.render_offscreen_view(size, FrameView { views: &views, index: 0, first: true, at: None }, overlay)
+    }
+
+    /// [`Renderer::render_offscreen`] under an exact orthographic projection (the stage editor's map): `eye` is the
+    /// camera the frame's eye-derived systems (reach culling, shadows, grass, uniforms) read instead of the
+    /// view-projection's, which has no perspective camera. The map's matrix serves as its own sky's.
+    pub fn render_offscreen_ortho(
+        &mut self,
+        size: (u32, u32),
+        view_projection: Mat4,
+        eye: Vec3,
+    ) -> Result<(FrameStats, Vec<u8>), ReadbackError> {
+        let views = [(view_projection, view_projection)];
+        let frame = FrameView { views: &views, index: 0, first: true, at: None };
+        self.ortho = Some((eye, Vec3::new(0.0, -1.0, 0.0)));
+        let rendered = self.render_offscreen_view(size, frame, |_, _| {});
+        self.ortho = None;
+        rendered
     }
 
     /// [`Renderer::render_offscreen_with`] for one of a frame's views ([`Renderer::render_view`]; its

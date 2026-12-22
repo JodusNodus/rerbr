@@ -101,6 +101,9 @@ pub struct Atmosphere {
     /// The time of day the stage's author states in words and where the words are (`TimeWord::parse`): the
     /// section's `Comment`, else the stage's name. `relight::stated_hour` turns it into the clock's start.
     pub stated_time: Option<(TimeWord, TimeSource)>,
+    /// The local solar hour and the day of the year a converted stage states (`[ReRbrAir]` `clock`, `day`).
+    pub stated_clock: Option<f32>,
+    pub stated_day: Option<f32>,
 }
 
 /// A time of day an author states in words (ours): only these three, since the bake's fitted hour fits plain
@@ -317,6 +320,8 @@ impl Default for Atmosphere {
             clouds: None,
             rain: None,
             stated_time: None,
+            stated_clock: None,
+            stated_day: None,
         }
     }
 }

@@ -17,7 +17,7 @@ use crate::post::SCENE_FORMAT;
 use crate::profile::Profiler;
 use crate::stage::Layer;
 use crate::sun;
-use crate::visibility::{self, CELL_REACH};
+use crate::visibility::CELL_REACH;
 use glam::{Mat4, Vec3};
 
 /// How far from the eye (to a mesh's box centre) the main view lays the alpha-tested draws' depth first
@@ -116,8 +116,9 @@ impl Renderer {
         self.prepare_motion(view_projection, first);
         // At night the moon casts them (`sun_direction` is the moon's then), fitted to every view of the frame and drawn
         // with its first.
-        let (light, quality, eye) = (self.shadow_light(), self.sun_quality(), camera::eye(view_projection));
-        let made = first.then(|| sun::cascades(&frame_view.view_projections(), light, quality));
+        let (light, quality, eye) = (self.shadow_light(), self.sun_quality(), self.camera(view_projection).0);
+        let made = first
+            .then(|| sun::cascades(&frame_view.view_projections(), light, quality, self.ortho.map(|(eye, _)| eye)));
         if first {
             self.cascades = made.as_ref().map(|(cascades, _)| *cascades);
         }
@@ -156,7 +157,8 @@ impl Renderer {
         self.lamp_matrix = lamps_light.then(|| self.lamp_shadow_matrix()).flatten();
         setup.next("frame: grass");
         if first {
-            self.stream_grass(eye, camera::forward(view_projection));
+            let (eye, forward) = self.camera(view_projection);
+            self.stream_grass(eye, forward);
         }
         drop(setup);
         let mut profiler = self.profiler.take();
@@ -1115,6 +1117,12 @@ impl Renderer {
             .map_or(Vec3::ONE, |r| (r.tint * r.ambient).lerp(Vec3::ONE, r.sun.max_element().min(1.0)))
     }
 
+    /// The camera's eye and forward for `view_projection`: the orthographic shot's while its frame is drawn
+    /// ([`Renderer::ortho`]), else the perspective camera the view-projection carries.
+    pub(super) fn camera(&self, view_projection: Mat4) -> (Vec3, Vec3) {
+        self.ortho.unwrap_or((camera::eye(view_projection), camera::forward(view_projection)))
+    }
+
     /// The meshes `view` shows of `view_projection` in a frame `height` pixels high, each with its distance for the
     /// level of detail: the distance to the box centre (`Lod`); a mesh with no bounds has no levels.
     fn shown(&self, view_projection: Mat4, view: View, height: u32, stats: &mut FrameStats) -> Vec<(&GpuMesh, f32)> {
@@ -1124,7 +1132,7 @@ impl Renderer {
             View::Mirror { .. } => Some(super::mirrors::REACH),
             View::Main | View::Reflection => None,
         };
-        let eye = camera::eye(view_projection);
+        let (eye, _) = self.camera(view_projection);
         match reach.filter(|_| self.mesh_grid.ready(self.meshes.len())) {
             Some(reach) => {
                 let near = self.mesh_grid.around(eye, reach);
@@ -1148,12 +1156,9 @@ impl Renderer {
         stats: &mut FrameStats,
     ) -> Vec<(&'a GpuMesh, f32)> {
         let with_car = view.with_car();
-        let eye = camera::eye(view_projection);
+        let (eye, forward) = self.camera(view_projection);
         let frustum = Frustum::from_view_projection(view_projection);
         let pixels = pixels_per_slope(view_projection, height);
-        let cells = visibility::Reach::of(view_projection);
-        let cell_hidden =
-            |mesh: &GpuMesh| mesh.cell.is_some_and(|(center, half_extent)| cells.beyond(center, half_extent));
         let mut shown = Vec::new();
         for mesh in meshes.filter(|mesh| mesh.shown_in(view)) {
             if !with_car && mesh.shade {
@@ -1183,7 +1188,7 @@ impl Renderer {
             let mut distance = 0.0;
             let mut radius = 0.0;
             if let Some((center, half_extent)) = mesh.bounds {
-                if !frustum.intersects_box(center, half_extent) || (with_car && cell_hidden(mesh)) {
+                if !frustum.intersects_box(center, half_extent) || (with_car && mesh.cell_hidden(eye, forward)) {
                     stats.meshes_culled += 1;
                     continue;
                 }

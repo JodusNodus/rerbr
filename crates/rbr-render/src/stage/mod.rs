@@ -324,10 +324,23 @@ impl Cover {
     /// Whether grass grows at stage `xz` or a texel off it (the four ways): the map's edge falls anywhere in its
     /// texel, so at half a metre a texel the nearest alone leaves up to that bare beside a road.
     pub fn reaches(&self, xz: Vec2) -> bool {
+        self.class(xz) != 0
+    }
+
+    /// The class the grass takes at stage `xz`: its texel's, or on an empty texel the grass it reaches from
+    /// ([`Self::reaches`]) the most of its four neighbours' (an empty texel's 0 read as all tall pieces, so every cover
+    /// map's edge beside a road was a band of tall tufts whatever its grass).
+    pub fn class(&self, xz: Vec2) -> u8 {
         let [x0, z0, x1, z1] = self.rect;
         let texel = Vec2::new((x1 - x0) / self.size[0] as f32, (z1 - z0) / self.size[1] as f32);
-        self.at(xz) != 0
-            || [Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::NEG_Y].into_iter().any(|d| self.at(xz + d * texel) != 0)
+        match self.at(xz) {
+            0 => [Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::NEG_Y]
+                .into_iter()
+                .map(|d| self.at(xz + d * texel))
+                .max()
+                .unwrap_or(0),
+            own => own,
+        }
     }
 }
 
@@ -853,6 +866,18 @@ mod tests {
         let at = |x: f32, z: f32| cover.at(Vec2::new(x, z));
         assert_eq!([at(11.0, -3.0), at(13.0, -3.0), at(11.0, -1.0), at(13.0, -1.0)], [1, 0, 3, 2]);
         assert_eq!([at(9.9, -3.0), at(14.0, -3.0), at(11.0, -4.1), at(11.0, 0.0)], [0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn an_empty_texel_takes_the_class_of_the_grass_beside_it() {
+        // 3 x 1 texels over x 0..3: empty, fine, empty; and one empty texel alone.
+        let cover = Cover { rect: [0.0, 0.0, 3.0, 1.0], size: [3, 1], texels: vec![0, 254, 0], tint: None };
+        let class = |x: f32| cover.class(Vec2::new(x, 0.5));
+        assert_eq!([class(0.5), class(1.5), class(2.5)], [254, 254, 254]);
+        assert!(cover.reaches(Vec2::new(0.5, 0.5)));
+        let bare = Cover { rect: [0.0, 0.0, 1.0, 1.0], size: [1, 1], texels: vec![0], tint: None };
+        assert_eq!(bare.class(Vec2::new(0.5, 0.5)), 0);
+        assert!(!bare.reaches(Vec2::new(0.5, 0.5)));
     }
 
     #[test]

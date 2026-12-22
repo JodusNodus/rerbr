@@ -173,13 +173,16 @@
 
 mod args;
 mod draw;
+mod edit;
 mod latency;
+mod line;
 mod loading;
 mod pacer;
 mod perf;
 mod replay;
 mod scene;
 mod screenshot;
+mod serve;
 mod shown;
 mod triple;
 mod video;
@@ -325,6 +328,10 @@ fn run() -> Result<(), String> {
             eprintln!("viewer: performance log in {}: {e}", dir.display());
         }
     }
+    if args.headless {
+        return serve::run_headless(args, data);
+    }
+    let edit = edit::Editor::open(&args, &data)?;
     let result = match (&args.video, &args.screenshot) {
         (Some(path), _) => {
             let mut scene = scene::load(&args, &data, &mut |_| {})?;
@@ -334,7 +341,7 @@ fn run() -> Result<(), String> {
             let mut scene = scene::load(&args, &data, &mut |_| {})?;
             screenshot::screenshot(&mut scene, &args, path).map_err(|e| e.to_string())
         }
-        (None, None) => window::run_window(args, data, fmod_bank, default_fmod),
+        (None, None) => window::run_window(args, data, fmod_bank, default_fmod, edit),
     };
     rbr_render::perf_log::finish();
     result

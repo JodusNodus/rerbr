@@ -26,6 +26,7 @@ use rbr_render::triple::{Curved, Rig, Screens};
 use rbr_render::views::CarView;
 use std::path::{Path, PathBuf};
 
+#[derive(Clone)]
 pub struct Args {
     pub stage: Option<String>,
     /// A stage folder's latitude and longitude when it states them, country code, name and whether it is a snow
@@ -69,6 +70,19 @@ pub struct Args {
     /// `--video-span FROM,TO`: only the game seconds in `[FROM, TO]` are encoded (the render stops after TO).
     pub video_span: Option<(f32, f32)>,
     pub camera: Option<FreeFly>,
+    /// `--edit FILE` (with `--serve`): the stage's edits in FILE, which the socket's `edit` command changes and saves
+    /// (`crate::edit`).
+    pub edit: Option<PathBuf>,
+    /// `--serve SOCKET`: a Unix socket taking JSON-line commands (`crate::serve`); `--headless` without a window, `--watch`
+    /// reloading the stage when its folder changes.
+    pub serve: Option<PathBuf>,
+    pub headless: bool,
+    pub watch: bool,
+    /// `--props-index FILE`: the props library's index, for the library models `shot` draws (with `--edit`).
+    pub props_index: Option<PathBuf>,
+    /// `--map-data DIR`: the track-maker stage's project folder for the `map` command's imagery (the orthophoto,
+    /// the LiDAR backdrop and the OSM overlay); else the installed stage's `tm-build.json` `source` names it.
+    pub map_data: Option<PathBuf>,
     /// `--flyby AHEAD,SIDE,HEIGHT`: the screenshot's camera stands that far ahead of the car, to its right and above it
     /// (m) at each frame, looking at the car.
     pub flyby: Option<[f32; 3]>,
@@ -300,6 +314,12 @@ impl Default for Args {
             video_fps: 60.0,
             video_span: None,
             camera: None,
+            edit: None,
+            serve: None,
+            headless: false,
+            watch: false,
+            props_index: None,
+            map_data: None,
             flyby: None,
             size: None,
             fov: coords::FOV_DEGREES.to_radians(),
@@ -384,6 +404,12 @@ pub const USAGE: &str = "usage: RBR_DATA=<install> [RBR_PATCH=<patch>] viewer [S
               --bindings INI  --ghost FILE  --save-ghost FILE  --best-ghost FILE  --ghost-weather WORDS
               --car-gearbox synchro|dog|sequential  --grind-sound WAV  --car-lock DEG
               --save-replay FILE (with --live)  --replay FILE [ARGS...] (watches a replay, extras override)
+  edit:       --edit FILE  (with --serve: a track-maker stage folder's track-1_M; the socket's `edit` command changes and
+              saves the edits in FILE, the edits `rbr-track-maker build --edits` applies)
+              --props-index FILE  (with --edit: the props library's index, `rbr-track-maker props-index`, for the library
+              models `shot` draws)
+              --map-data DIR  (with --edit: the stage's project folder for the `map` command's ortho, LiDAR and OSM layers)
+  serve:      --serve SOCKET [--headless] [--watch]  (JSON-line commands on a Unix socket: goto, camera, shot, map, objects, where, edit, reload, load, state, quit)
   view:       --view NAME  --cameras INI  --fov DEG  --chase-fov DEG  --camera EX,EY,EZ,FX,FY,FZ  --flyby AHEAD,SIDE,HEIGHT  --size WxH  --fullscreen  --resolution WxH  --look-back
               --triple DIAGONAL,BEZEL,DISTANCE[,ANGLE|auto] (inches, mm, cm, degrees)  --triple-monitors LEFT,CENTRE,RIGHT
               --curved DIAGONAL,RADIUS,DISTANCE (inches, mm, cm)  --screen-aspect W:H|DECIMAL
@@ -553,6 +579,12 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
                 };
                 a.camera = Some(FreeFly::looking_along(Vec3::new(ex, ey, ez), Vec3::new(fx, fy, fz)));
             }
+            "--serve" => a.serve = Some(PathBuf::from(args.next().ok_or("--serve needs a socket path")?)),
+            "--headless" => a.headless = true,
+            "--watch" => a.watch = true,
+            "--edit" => a.edit = Some(PathBuf::from(args.next().ok_or("--edit needs a file")?)),
+            "--props-index" => a.props_index = Some(PathBuf::from(args.next().ok_or("--props-index needs a file")?)),
+            "--map-data" => a.map_data = Some(PathBuf::from(args.next().ok_or("--map-data needs a folder")?)),
             "--flyby" => {
                 let value = args.next().ok_or("--flyby needs ahead,side,height")?;
                 let numbers = value.split(',').map(str::parse).collect::<Result<Vec<f32>, _>>();
@@ -983,6 +1015,20 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
         ..enhance
     };
     a.codriver_mod = choice.resolve();
+    if (a.headless || a.watch) && a.serve.is_none() {
+        return Err("--headless and --watch need --serve SOCKET".to_owned());
+    }
+    if a.edit.is_some() && a.serve.is_none() {
+        return Err(
+            "--edit: the editing window was removed; --edit works with --serve SOCKET (its `edit` command)".to_owned()
+        );
+    }
+    if a.props_index.is_some() && a.edit.is_none() {
+        return Err("--props-index needs --edit".to_owned());
+    }
+    if a.map_data.is_some() && a.edit.is_none() {
+        return Err("--map-data needs --edit".to_owned());
+    }
     Ok(a)
 }
 
@@ -1046,6 +1092,21 @@ mod tests {
             assert_eq!(args.live.as_deref(), Some(live), "{name}");
         }
         let _ = std::fs::remove_file(&bindings);
+    }
+
+    #[test]
+    fn edit_works_with_serve_only() {
+        assert!(parse("track-54_E --edit e.json --serve /tmp/s.sock --headless").is_ok());
+        assert!(parse("track-54_E --edit e.json").err().is_some_and(|e| e.contains("--serve")));
+    }
+
+    #[test]
+    fn serve_takes_a_socket_and_headless_and_watch_need_it() {
+        let args = parse("track-54_E --serve /tmp/s.sock --headless --watch").unwrap();
+        assert_eq!(args.serve.as_deref(), Some(std::path::Path::new("/tmp/s.sock")));
+        assert!(args.headless && args.watch);
+        assert!(parse("track-54_E --headless").is_err());
+        assert!(parse("track-54_E --watch").is_err());
     }
 
     #[test]

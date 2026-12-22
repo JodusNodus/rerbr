@@ -64,6 +64,17 @@ Ours views, nudges and FOV rules in `rbr_render::views`; the chase's field of vi
   the car's steering wheel out of it (each on by default), from the same two pages. The launcher's `hide_wheel` of before is read as `wheel = off` and no longer
   written; `viewer --hide-wheel` still hides the wheel whatever the file says.
 
+### Ours: the stage edits (`viewer <track folder>/track-1_M --edit FILE --serve SOCKET`)
+
+The editing window (a free camera with tools, panels and an asset browser) and the old review mode (`--review`) were
+removed (7 Dec 2026): no one used the window, scripts use the socket. `--edit` without `--serve` is an error. What
+stays is the serve commands over the stage's edits file (`rbr_stage_edits::Edits`; `rbr-track-maker build --edits FILE`
+applies it): `edit` (add, move, set, remove, undo, redo, save), `map`, `objects`, `where`, and the library models
+drawn in `shot` (rerbr-tracks' `notes/track-maker.md` "Editor map", "Model preview"). Presentation only: it reads the stage's
+collision (for the models' footing) and writes FILE, never the stage or the physics. Code: `bin/viewer/edit/` (`geo`
+frames and the ground probe, `state` the edits with undo, `library` the props index, `preview` the models, `map*`,
+`objects`), `serve/edit.rs` the commands, `line.rs` the driveline for `goto` and the map.
+
 ## HUD
 
 Model and rules in `rbr_render::hud::model`, sprites in `hud::pace`, layout in `hud::stock`, parts in `hud::mod`

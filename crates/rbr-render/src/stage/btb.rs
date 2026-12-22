@@ -400,6 +400,8 @@ pub(super) fn load(maps: &Path, name: &str, selection: Selection) -> Result<Stag
         atmosphere.sun_tint = air.sun_tint.map(Vec3::from);
         atmosphere.sun_stops = air.sun_stops;
         atmosphere.north = air.north.map(Vec3::from);
+        atmosphere.clouds = air.clouds.as_deref().and_then(crate::atmosphere::Clouds::parse);
+        (atmosphere.stated_clock, atmosphere.stated_day) = (air.clock, air.day);
     }
     let (yaw, position) = (scene.spawn.yaw, Vec3::from(scene.spawn.position));
     let start = Some(Pose { position, forward: Vec3::new(yaw.sin(), 0.0, yaw.cos()) });
