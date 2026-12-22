@@ -80,7 +80,7 @@ pub(crate) fn pack_name(pack: &car_pack::Pack) -> String {
     }
 }
 
-/// A pack car: the pack imported as a spec, which the boot's walk takes as the car's files (C5).
+/// A pack car, with its import as a spec.
 pub(crate) fn pack_source(pack: car_pack::Pack, tyre_brand: &'static str) -> Result<boot::CarSource, String> {
     let car = crate::car_spec::from_pack(&pack)?;
     Ok(boot::CarSource { name: pack_name(&pack), pack: Some(pack), tyre_brand, car })

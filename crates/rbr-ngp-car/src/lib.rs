@@ -65,7 +65,7 @@ pub fn read_dir(dir: &Path) -> Result<Vec<PackFile>, String> {
 
 /// A retail slot car as a spec: the files of its physics folder `dir` (`Physics/s_i2003/`, the exe's table) in NGP's
 /// `physics.rbz` at `archive` (separators and case as the archive stores them), imported as a pack's
-/// ([`import`]): NGP's boot and the physical car load a retail slot car through it.
+/// ([`import`]): the physical car loads a retail slot car through it.
 pub fn import_retail(archive: &Path, dir: &str) -> Result<rbr_car_spec::car::Car, String> {
     use std::io::Read;
     let mut zip = rbr_formats::rbz::open(archive).map_err(|e| format!("{}: {e}", archive.display()))?;
@@ -1503,7 +1503,7 @@ fn resolved_for(car: &Car, filename: &str) -> Result<Car, String> {
 /// a value) and each hole atom is replaced by the number atoms the core field gives through its slot's inverse
 /// conversion — the same `slots` table `import` and `export` use, so a key's meaning and conversion are defined
 /// once. Nothing unclaimed is touched: it stays exactly as the namespace parses. No text is rendered for the
-/// init; the boot's loader takes these trees as it took the pack's parsed files.
+/// init; the boot's loader takes these trees as it takes a pack's parsed files, for a car that has no pack.
 pub fn init_nodes(car: &Car, surface: &str) -> Result<BTreeMap<String, Vec<rbr_formats::lsp::Node>>, String> {
     use rbr_formats::lsp::Node;
     if !SURFACES.contains(&surface) {

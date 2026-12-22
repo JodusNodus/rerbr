@@ -13,7 +13,7 @@ use crate::car_tests::Prepared;
 
 /// The chosen car's spec, for the physical build: a pack car (`--rsf-car`/`--car-pack`, resolved into the race's
 /// `car_source`, its spec imported pack -> spec), a `--car-spec` file read as it stands, or a retail slot car's
-/// physics folder in NGP's `physics.rbz` (`--ngp-physics`) imported as a spec, as NGP's boot does (`rbr_ngp_car::import_retail`).
+/// physics folder in NGP's `physics.rbz` (`--ngp-physics`) imported as a spec (`rbr_ngp_car::import_retail`).
 pub struct RaceCar {
     pub spec: rbr_car_spec::car::Car,
 }

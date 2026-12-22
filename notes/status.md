@@ -194,6 +194,10 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
   Revised the same day (user): our physics builds only our engine and tyre models; bare RBR+NGP physics stays separate
   and working, so NGP's tyre is not offered to our car (`rbr_tyre::ngp` removed).
 
+- 2026-12-22 (user): NGP's boot reads a pack's own files again; only a car with no pack is made from its spec
+  ([car-model.md](car-model.md)). Replaces the next entry's pack -> spec -> init files, and the 2026-12-10 plan below to
+  give the car's startup the spec as its input.
+
 - 2026-12-10: a pack car's init files are built from its car spec in memory (`rbr_ngp_car::init_files`): `--car-spec`
   reads the spec directly (no temporary pack) and normal pack loading goes pack -> spec -> init files, proven
   bit-equal on all 42 RSF packs × 3 surfaces with the gate passing on the spec path ([car-model.md](car-model.md),

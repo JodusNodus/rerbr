@@ -313,7 +313,7 @@ touched. The boot (`boot::CarPack::init_nodes`) hands these trees to the loader 
 parsed files; a player's `--setup` file remains the boot's overlay over the default setup. No LSP text is
 rendered for the init.
 
-**Switch.** `--car-spec` is a car source of its own with the generic flags (`--car-spec FILE --car-model PATH`;
+**Switch** (packs reversed 2026-12-22, see "NGP's boot reads the pack's own files"). `--car-spec` is a car source of its own with the generic flags (`--car-spec FILE --car-model PATH`;
 the temporary folder and `SpecPack` are gone, and the step-2 `--rsf-car --car-spec` combination is removed — a
 spec car carries no pack at all). Normal pack loading builds them
 the same way from the pack (`car_spec::from_pack`: `car_pack::Pack::files` → `rbr_ngp_car::import` →
@@ -345,16 +345,13 @@ loaded through the spec), `scripts/ngp-car-spec-drive-check.sh` PASS (8 packs ×
 reads a pack file for it). Load cost (Fiesta Rally2, stage 504, boot + 120 steps, 3 runs each): old pack path 0.419-0.433 s,
 spec path 0.418-0.435 s — indistinguishable (the import itself is ~10 ms). A spec built by hand (no `ngp` namespace) is filled by step 4's `fill_ngp`.
 
-## State (C5: the walk takes the spec; every car loads through it)
+## State (NGP's boot reads the pack's own files)
 
-The boot's car input is `boot::CarSource` (the spec, its tyre brand, the pack it came from, its name); a retail slot
-car has none and the boot imports its physics folder in NGP's `physics.rbz` as a spec (`car_spec::retail`,
-`rbr_ngp_car::import`), so every car goes one way. The walk (`boot::walk`) builds the car's files for the surface
-from the spec at walk time (`car_items`: `rbr_ngp_car::init_nodes`, used once, not stored) and reads no pack file;
-prime, `physics.lsp`, the brand's `tyres.lsp` and the school's setup stay files, the player's setup an overlay. Gone:
-`CarPack::init_nodes`, the pack-file and stored-tree lookups. Proof: `boot::tests::the_walk_from_the_spec_is_the_walk_from_the_files`
-(the walk's records byte-equal and the registry equal, files against spec): 8 retail slots and 102 RSF packs × 3
-surfaces, 330 walks, no slot refused (2026-12-16).
+NGP's walk (`boot::walk`, `car_file`) reads a pack's files, or a retail slot's in NGP's `physics.rbz`, as they are. Only a
+car with no pack (`--car-spec`: AC's, the Golf) has its files made from its spec (`rbr_ngp_car::init_nodes`). The physical
+car and a spec setup take the spec, a pack's import (`boot::CarSource`). Until 2026-12-22 every car went through the spec
+(step 3's switch, C5). `boot::tests::the_walk_from_the_spec_is_the_walk_from_the_files` keeps the two equal: the walk's
+records byte for byte and the registry, 8 retail slots and every RSF pack x 3 surfaces.
 
 ## State (step 4: the fill, and the core's physical fields)
 
