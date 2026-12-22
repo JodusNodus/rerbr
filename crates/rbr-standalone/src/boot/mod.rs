@@ -1258,7 +1258,10 @@ pub fn ngp_init(
 pub fn world_of(image: &Image, mem: &Mem) -> rbr_physics::step::runner::World {
     rbr_physics::step::runner::World {
         entities: image.entities.clone(),
-        defs: rbr_physics::store::defs::Defs::world(mem, &image.store.view(), image.solid_defs.clone()),
+        defs: rbr_physics::store::defs::Defs {
+            world: rbr_world::store::defs::WorldDefs::world(mem, &image.store.view(), image.solid_defs.clone()),
+            ..Default::default()
+        },
         start: image.start,
         drive_line: image.drive_line,
     }

@@ -2725,6 +2725,7 @@ dependencies = [
  "rbr-season",
  "rbr-session",
  "rbr-sound",
+ "rbr-world",
  "rerbr-car-contract",
  "rerbr-car-damage",
  "rerbr-car-physics",

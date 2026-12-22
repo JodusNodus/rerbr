@@ -68,7 +68,10 @@ mod tests {
     /// The held definitions of a mounted body whose `+0x34` definition is the null one (words 0).
     fn defs() -> crate::store::defs::Defs {
         crate::store::defs::Defs {
-            mounted: vec![crate::store::defs::Held { at: 0, def: super::super::MountedDef::default() }],
+            world: rbr_world::store::defs::WorldDefs {
+                mounted: vec![crate::store::defs::Held { at: 0, def: super::super::MountedDef::default() }],
+                ..Default::default()
+            },
             ..Default::default()
         }
     }

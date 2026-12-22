@@ -308,7 +308,10 @@ fn held_defs(mem: &Mem, keeper: u32) -> Defs {
         log_flags: word(0x160f4),
         ..PhysicsDef::default()
     };
-    Defs { physics: Some(Held { at: keeper, def }), ..Defs::default() }
+    Defs {
+        world: rbr_world::store::defs::WorldDefs { physics: Some(Held { at: keeper, def }), ..Default::default() },
+        ..Defs::default()
+    }
 }
 
 fn world() -> Mem {

@@ -44,7 +44,10 @@ fn def_flag_reads_the_definitions_word_at_plus_1ec() {
     let flag = |mem: &mut Mem| {
         let at = mem.u32(body + 0x34);
         let blocks = Defs {
-            solids: vec![Held { at, def: rbr_physics::rigid_body::layout::Def::lift(mem, at) }],
+            world: rbr_world::store::defs::WorldDefs {
+                solids: vec![Held { at, def: rbr_physics::rigid_body::layout::Def::lift(mem, at) }],
+                ..Default::default()
+            },
             ..Defs::default()
         };
         layout::def_flag(&CoreView::new(mem, None).with_defs(Some(&blocks)), body)

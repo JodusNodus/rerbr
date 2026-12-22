@@ -284,7 +284,14 @@ fn held_defs(mem: &Mem, keeper: u32, solid: u32) -> Defs {
         ..PhysicsDef::default()
     };
     let solids = vec![Held { at: solid, def: rbr_physics::rigid_body::layout::Def::lift(mem, solid) }];
-    Defs { physics: Some(Held { at: keeper, def }), solids, ..Defs::default() }
+    Defs {
+        world: rbr_world::store::defs::WorldDefs {
+            physics: Some(Held { at: keeper, def }),
+            solids,
+            ..Default::default()
+        },
+        ..Defs::default()
+    }
 }
 
 /// A tree node at `at`: its box, the flag word (the face count) and the link.

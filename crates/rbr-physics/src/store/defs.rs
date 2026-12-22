@@ -26,7 +26,7 @@ use crate::tyre::layout::TyreDef;
 use crate::vcu::layout as vcu;
 use crate::wheel::layout as wheel;
 
-pub use rbr_world::store::defs::{Blocks, DefBlocks, Held};
+pub use rbr_world::store::defs::{Blocks, DefBlocks, Held, WorldDefs};
 
 /// The car's definition's size, and the wheel definition's with where its strut definition and tyre setup lie in it.
 const CAR_DEF_BYTES: u32 = 0x44E0;
@@ -49,30 +49,21 @@ pub struct Defs {
     /// Each wheel's tyre setup bytes as the boot leaves them, for the developer's tyre image alone
     /// (`step::read::tyre_image_spans`): no step reads them.
     pub tyre_setup_bytes: Vec<(u32, Box<[u8]>)>,
-    /// Every body's solid definition (`CSolid::CDef`: the registry's, the car's and each wheel's, which head their
-    /// own definitions), decoded, by address (many bodies share one).
-    pub solids: Vec<Held<crate::rigid_body::layout::Def>>,
+    /// The world's definitions (the solids', the physics definition's, the hinged and mounted bodies'),
+    /// captured with the car's below, in the same order.
+    pub world: WorldDefs,
     /// The car's definition words a step reads.
     pub car: Option<Held<crate::car_body::layout::CarDef>>,
     /// Each wheel's definition words, once per definition.
     pub wheels: Vec<Held<wheel::WheelDef>>,
-    /// The mounted bodies' definitions, decoded at the boot's end (beside the hinged ones').
-    pub mounted: Vec<Held<crate::physics_core::layout::MountedDef>>,
     pub struts: PerWheel<Definition>,
     pub tyres: PerWheel<TyreDef>,
     pub vcu: Option<Held<vcu::Def>>,
     pub drive: Option<Held<DriveDefinition>>,
     /// The engine's definition (the words its ports read, served at their addresses by the engine's view).
     pub engine: Option<Held<EngineDefinition>>,
-    /// The hinged bodies' definitions, decoded at the boot's end (after `UpdateMrr`'s refresh built their
-    /// frames, `entities::layout::capture_defs`); empty in the boot's staging capture, whose refresh reads
-    /// the words it has just built from the store.
-    pub hinges: Vec<Held<crate::entities::layout::HingeDef>>,
     /// NGP's per-car `.data` words, constant after the boot's `ngp_init` (`None` without NGP).
     pub ngp: Option<CarTuning>,
-    /// The physics definition's tail words (`MaxTimeStep`, gravity, flags, debug and log flags, the
-    /// velocity clamps), lifted at the capture (`None` where the boot image holds no keeper).
-    pub physics: Option<Held<crate::physics_core::layout::PhysicsDef>>,
 }
 
 fn find<T>(list: &PerWheel<T>, at: u32) -> Option<&T> {
@@ -106,12 +97,12 @@ impl Defs {
         // decoded at their last writer.
         for (at, name, _) in blocks.chunks() {
             if name == "solid def" {
-                defs.solids.push(Held { at, def: crate::rigid_body::layout::Def::lift(records, at) });
+                defs.world.solids.push(Held { at, def: crate::rigid_body::layout::Def::lift(records, at) });
             }
         }
         let solid = |defs: &mut Defs, at: u32| {
             if at != 0 && defs.solid(at).is_none() {
-                defs.solids.push(Held { at, def: crate::rigid_body::layout::Def::lift(img, at) });
+                defs.world.solids.push(Held { at, def: crate::rigid_body::layout::Def::lift(img, at) });
             }
         };
         solid(&mut defs, car.own.def);
@@ -151,14 +142,17 @@ impl Defs {
         // follows them to the keeper's block.
         let world = image_word(crate::physics_core::layout::PHYSICS_GLOBAL).unwrap_or(0);
         let keeper = image_word(world + 0x24).unwrap_or(0);
-        defs.physics =
+        defs.world.physics =
             crate::physics_core::layout::PhysicsDef::lift(records, keeper).map(|def| Held { at: keeper, def });
         let unit = car.vcu.image.def;
         defs.vcu = (unit != 0).then(|| Held { at: unit, def: vcu::def(img, unit) });
         let drive = car.drive.image.def;
         // The step flags as the physics definition's record holds them.
-        let flags =
-            defs.physics.as_ref().map_or_else(|| crate::physics_core::layout::def_flags(mem), |held| held.def.flags);
+        let flags = defs
+            .world
+            .physics
+            .as_ref()
+            .map_or_else(|| crate::physics_core::layout::def_flags(mem), |held| held.def.flags);
         if drive != 0 {
             defs.drive = Some(Held { at: drive, def: DriveDefinition::lift(img, drive, flags) });
         }
@@ -170,23 +164,6 @@ impl Defs {
         }
         defs.guarded = blocks.watched().collect();
         defs.ngp = CarTuning::read(mem, written);
-        defs
-    }
-
-    /// The definitions of a world without a car: the bodies' solid definitions the boot captured (`blocks`, decoded
-    /// from `records`) and the physics definition's tail, which the stage's queries and scenery read.
-    pub fn world(mem: &Mem, records: &Mem, blocks: DefBlocks) -> Self {
-        let mut defs = Defs::default();
-        for (at, name, _) in blocks.chunks() {
-            if name == "solid def" {
-                defs.solids.push(Held { at, def: crate::rigid_body::layout::Def::lift(records, at) });
-            }
-        }
-        let image_word = |at: u32| mem.try_read(at, 4).map(|w| u32::from_le_bytes(w.try_into().expect("a word")));
-        let world = image_word(crate::physics_core::layout::PHYSICS_GLOBAL).unwrap_or(0);
-        let keeper = image_word(world + 0x24).unwrap_or(0);
-        defs.physics =
-            crate::physics_core::layout::PhysicsDef::lift(records, keeper).map(|def| Held { at: keeper, def });
         defs
     }
 
@@ -235,13 +212,13 @@ impl Defs {
     /// The physics definition's decoded tail, where the capture lifted it (`None` on a synthetic image).
     #[inline]
     pub fn physics_def(&self) -> Option<crate::physics_core::layout::PhysicsDef> {
-        self.physics.as_ref().map(|held| held.def)
+        self.world.physics_def()
     }
 
     /// The physics definition's decoded tail words, where the capture lifted them.
     #[inline]
     pub fn physics(&self) -> &crate::physics_core::layout::PhysicsDef {
-        &self.physics.as_ref().expect("the physics definition's tail is held").def
+        self.world.physics()
     }
 
     /// NGP's per-car words: only NGP's hooks ask.
@@ -278,8 +255,8 @@ impl Defs {
                 continue;
             }
             let def = entities.word(mem, entities.address(id) + 0x34);
-            if def != 0 && self.mounted.iter().all(|held| held.at != def) {
-                self.mounted.push(Held { at: def, def: crate::physics_core::layout::MountedDef::lift(mem, def) });
+            if def != 0 && self.world.mounted.iter().all(|held| held.at != def) {
+                self.world.mounted.push(Held { at: def, def: crate::physics_core::layout::MountedDef::lift(mem, def) });
             }
         }
     }
@@ -287,22 +264,18 @@ impl Defs {
     /// The mounted definition at `at`; a step reads only the held ones.
     #[inline]
     pub fn mounted(&self, at: u32) -> &crate::physics_core::layout::MountedDef {
-        self.mounted
-            .iter()
-            .find(|held| held.at == at)
-            .map(|held| &held.def)
-            .unwrap_or_else(|| panic!("{at:#x} is no held mounted definition"))
+        self.world.mounted(at)
     }
 
     /// The solid definition at `at`, if held.
     #[inline]
     pub fn solid(&self, at: u32) -> Option<&crate::rigid_body::layout::Def> {
-        self.solids.iter().find(|held| held.at == at).map(|held| &held.def)
+        self.world.solid(at)
     }
 
     /// The position of the solid definition at `at` among the held ones, in the registry's order.
     pub fn solid_position(&self, at: u32) -> Option<usize> {
-        self.solids.iter().position(|held| held.at == at)
+        self.world.solid_position(at)
     }
 
     /// The strut definition at `at`, if held.
@@ -320,7 +293,7 @@ impl Defs {
     /// The hinged definition at `at`, if held.
     #[inline]
     pub fn hinge(&self, at: u32) -> Option<&crate::entities::layout::HingeDef> {
-        self.hinges.iter().find(|held| held.at == at).map(|held| &held.def)
+        self.world.hinge(at)
     }
 
     /// The VCU's definition at `at`, if held.
@@ -360,7 +333,7 @@ impl Defs {
     /// The byte ranges the held definitions stand for, named: what a step must not write.
     pub fn watched(&self) -> Vec<(Range<u32>, String)> {
         let mut out = self.guarded.clone();
-        out.extend(self.physics.iter().map(|held| {
+        out.extend(self.world.physics.iter().map(|held| {
             let tail = crate::physics_core::layout::PHYSICS_TAIL;
             (held.at + tail.start..held.at + tail.end, "physics def tail".to_string())
         }));

@@ -51,7 +51,7 @@ fn compare(runner: &Runner, label: &str) -> usize {
         // The scenery solids: the held solid definitions are the registry's `Solid` entries in order, `GROUND` (the
         // `Ground` factory's) apart.
         let solids = world::solids();
-        let scenery = t.defs.solids.iter().take(solids.len() - 1).enumerate();
+        let scenery = t.defs.world.solids.iter().take(solids.len() - 1).enumerate();
         for (position, held) in scenery {
             let want = &solids[1 + position];
             let d = &held.def;

@@ -12,29 +12,7 @@
 use crate::fpu::round_x87;
 use crate::math::trig::{x87_cos, x87_sin};
 
-/// A limit spring is active when its type is this value.
-pub const ACTIVE_TYPE: u32 = 2;
-
-/// One limit spring of the definition (`Spring0*` or `Spring1*`).
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct LimitSpring {
-    /// `Type`: [`ACTIVE_TYPE`] makes the spring count in [`limit_torque_sum`].
-    pub kind: u32,
-    /// `Stiff`: multiplies the displacement in the torque.
-    pub stiffness: f32,
-    /// `Damp`: multiplies the hinge rate in the torque.
-    pub damping: f32,
-    /// `MaxDisp`: the clamp on the displacement.
-    pub max_displacement: f32,
-    /// `Span`: the distance the spring's position is measured from.
-    pub span: f32,
-}
-
-impl LimitSpring {
-    pub fn active(&self) -> bool {
-        self.kind == ACTIVE_TYPE
-    }
-}
+pub use rbr_world::store::defs::{LimitSpring, ACTIVE_TYPE};
 
 /// The hinge state the limit springs read and write: each spring's position (it starts at the definition's `Pos` and moves
 /// when the displacement is clamped), the hinge angle (rad) and the hinge rate (rad/s).

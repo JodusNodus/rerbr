@@ -6,17 +6,17 @@ use super::rest::{ACTIVE, VERY_SOFT};
 use super::{HeldSolid, Solid};
 use super::{
     ACCEL_ANGULAR_EST, ACCEL_ANGULAR_FILT, ACCEL_LINEAR_EST, ACCEL_LINEAR_FILT, ANGULAR_ACCEL, ANGULAR_VELOCITY,
-    DEF_ANGULAR_SLEEP_VELOCITY, DEF_INERTIA_GATE, DEF_INVERSE_MASS, DEF_LINEAR_SLEEP_VELOCITY,
-    DEF_LOCAL_INVERSE_INERTIA, DEF_SLEEPABLE, DEF_SLEEP_DELAY, DEF_VERY_SOFT, ENTITY_FLAGS, FORCE_ACCUM, LINEAR_ACCEL,
-    LINEAR_VELOCITY, ORIENTATION, PARENT, POSITION, PREV_ANGULAR_VELOCITY, PREV_LINEAR_VELOCITY, SCRATCH_ACCUM,
-    SCRATCH_SCALE, SLEEP_TIMER, START_ANGULAR_VELOCITY, START_LINEAR_VELOCITY, START_ORIENTATION, START_POSITION,
-    STEP_FLAGS, WINDOW_PROGRESS,
+    ENTITY_FLAGS, FORCE_ACCUM, LINEAR_ACCEL, LINEAR_VELOCITY, ORIENTATION, PARENT, POSITION, PREV_ANGULAR_VELOCITY,
+    PREV_LINEAR_VELOCITY, SCRATCH_ACCUM, SCRATCH_SCALE, SLEEP_TIMER, START_ANGULAR_VELOCITY, START_LINEAR_VELOCITY,
+    START_ORIENTATION, START_POSITION, STEP_FLAGS, WINDOW_PROGRESS,
 };
 use crate::car_body::layout::CarOwn;
 use crate::entities::layout::{Entities, EntityId};
 use crate::math::quat::Quat;
 use crate::math::vec::Vec4;
 use crate::mem::Mem;
+
+pub use rbr_world::store::defs::Def;
 
 /// The parent frame a body is attached to (`CSolid+0x44` non-null). Only the flag the pose step reads is here: bit
 /// 0x4 of the parent's flags byte at +0x60 makes the parent transform the child's position. The asm tests `0x60(%ecx)`
@@ -42,48 +42,6 @@ impl ParentFrame {
 /// carries. Not held: the image's word.
 pub fn state_owner(mem: &Mem, this: u32) -> u32 {
     mem.u32(this + 0x30)
-}
-
-/// The definition's sleep settings (the keys `Sleepable`, `SleepDelay`, `LinearSleepVelocity`,
-/// `AngularSleepVelocity`), and the mass terms the force pass reads (`InverseMass`, the inverse inertia diagonal).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Def {
-    /// The local-inverse-inertia vector tweak's header word (`def+0x120`): the scatters gate on it being
-    /// non-zero before they apply [`Def::local_inverse_inertia`].
-    pub inertia_gate: u32,
-    /// Whether the body may sleep (`Sleepable`, a flag word). 0 = never.
-    pub sleepable: u32,
-    /// Seconds below both thresholds before the body sleeps (`SleepDelay`).
-    pub sleep_delay: f32,
-    /// Linear speed threshold, m/s (`LinearSleepVelocity`). Compared squared.
-    pub linear_sleep_velocity: f32,
-    /// Angular speed threshold, rad/s (`AngularSleepVelocity`). Compared squared.
-    pub angular_sleep_velocity: f32,
-    /// Inverse mass (`InverseMass`, `def+0x16c`): the force pass scales the force by it.
-    pub inverse_mass: f32,
-    /// Local inverse inertia diagonal (`vecLocalInverseInertiaDiagonal`, `def+0x130`): the torque is scaled by it.
-    pub local_inverse_inertia: Vec4,
-    /// The `VerySoft` tweak's value (`def+0x1ec`): the body's rows are very soft where it is non-zero.
-    pub very_soft: u32,
-}
-
-impl Def {
-    /// The definition at `at`, from the image (the boot's capture: the constants a step reads).
-    pub fn lift(mem: &Mem, at: u32) -> Self {
-        let word = |off: u32| mem.u32(at + off);
-        let f = |off: u32| f32::from_bits(word(off));
-        let [x, y, z, w] = [0, 4, 8, 12].map(|k| f(DEF_LOCAL_INVERSE_INERTIA + k));
-        Def {
-            inertia_gate: word(DEF_INERTIA_GATE),
-            sleepable: word(DEF_SLEEPABLE),
-            sleep_delay: f(DEF_SLEEP_DELAY),
-            linear_sleep_velocity: f(DEF_LINEAR_SLEEP_VELOCITY),
-            angular_sleep_velocity: f(DEF_ANGULAR_SLEEP_VELOCITY),
-            inverse_mass: f(DEF_INVERSE_MASS),
-            local_inverse_inertia: Vec4 { x, y, z, w },
-            very_soft: word(DEF_VERY_SOFT),
-        }
-    }
 }
 
 /// The body's fields the sleep step reads and writes.

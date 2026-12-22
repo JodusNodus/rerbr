@@ -228,7 +228,7 @@ impl Typed {
         self.defs = defs;
         // The hinged definitions, decoded after `UpdateMrr`'s refresh built their frames (the store is
         // still live here; `freeze` below ends it).
-        self.defs.hinges = crate::entities::layout::capture_defs(mem, &self.entities);
+        self.defs.world.hinges = crate::entities::layout::capture_defs(mem, &self.entities);
         self.defs.lift_mounted(&view, &self.entities);
         self.setup = setup;
         self.setup_options = setup_options;
