@@ -283,7 +283,9 @@ mod tests {
         let stiffer = panel.edited().unwrap().clone().unwrap();
         assert_eq!(panel.computed, 3, "{name}: only the edited setup is computed again");
         assert!(stiffer.axles[0].ride_frequency > base.axles[0].ride_frequency * 1.03, "{name}: {stiffer:?}");
-        assert!((stiffer.axles[1].ride_frequency - base.axles[1].ride_frequency).abs() < 1e-3, "{name}");
+        // The nose stands higher, so the rear carries a little more: its rate stays, its frequency within that.
+        assert!((stiffer.axles[1].wheel_rate / base.axles[1].wheel_rate - 1.0).abs() < 1e-3, "{name}");
+        assert!((stiffer.axles[1].ride_frequency - base.axles[1].ride_frequency).abs() < 3e-3, "{name}");
         let table = rows(&base, &stiffer);
         let front = table
             .iter()
@@ -364,7 +366,9 @@ mod tests {
             let mut setup = model.default.clone();
             for link in ["axle_inclination", "tie_rod_length"] {
                 let row = model.row(&format!("suspension.LF.{link}")).unwrap();
-                model.set(&mut setup, row, row.stepped(row.default, -1));
+                // The pack's steps are fine: 0.01° of tilt, 0.004° of toe.
+                let value = (0..20).fold(row.default, |v, _| row.stepped(v, -1));
+                model.set(&mut setup, row, value);
             }
             let mut panel = Panel::default();
             settle(&mut panel, &model, &setup);
