@@ -2,7 +2,9 @@
 //! archives and loose folders, RSF fallbacks and texture packs.
 
 use super::mesh::{Image, Layer, Mesh, StageTexture};
-use super::{read, Error, InteractiveInstance, Stage, TextureName, TextureRef, TextureSet, Weather, WATER_STAND_IN};
+use super::{
+    read, Error, InteractiveInstance, Stage, TextureName, TextureRef, TextureSet, Wear, Weather, WATER_STAND_IN,
+};
 use crate::parallel::in_parallel_with;
 use rbr_formats::rbz::{self, ZipArchive};
 use rbr_formats::{cars, dds, ini, rsf, stage_files, stage_textures};
@@ -62,40 +64,46 @@ impl Stage {
         let mut wanted = Vec::new();
         for (&texture, name) in &self.texture_names {
             // The candidate requests with their weather, in the order they are tried.
-            let requests: Vec<(Weather, String)> = match texture.set {
-                // The loader tries the wear folder, then the plain form, in each weather folder.
-                TextureSet::Specular => self
-                    .selection
-                    .weather
-                    .fallbacks()
-                    .iter()
-                    .flat_map(|&weather| {
-                        stage_textures::specular_requests(
-                            &name.track,
-                            &name.file_name,
-                            weather.as_str(),
-                            self.selection.wear.as_str(),
-                        )
-                        .map(|request| (weather, request))
-                    })
-                    .collect(),
-                _ => self
-                    .selection
-                    .weather
-                    .fallbacks()
-                    .iter()
-                    .map(|&weather| {
-                        let request = stage_textures::texture_request(
-                            &name.track,
-                            &name.file_name,
-                            name.ground,
-                            weather.as_str(),
-                            self.selection.wear.as_str(),
-                        );
-                        (weather, request)
-                    })
-                    .collect(),
+            let requests_at = |wear: Wear| -> Vec<(Weather, String)> {
+                let weathers = self.selection.weather.fallbacks().iter();
+                match texture.set {
+                    // The loader tries the wear folder, then the plain form, in each weather folder.
+                    TextureSet::Specular => weathers
+                        .flat_map(|&weather| {
+                            stage_textures::specular_requests(
+                                &name.track,
+                                &name.file_name,
+                                weather.as_str(),
+                                wear.as_str(),
+                            )
+                            .map(|request| (weather, request))
+                        })
+                        .collect(),
+                    _ => weathers
+                        .map(|&weather| {
+                            let request = stage_textures::texture_request(
+                                &name.track,
+                                &name.file_name,
+                                name.ground,
+                                weather.as_str(),
+                                wear.as_str(),
+                            );
+                            (weather, request)
+                        })
+                        .collect(),
+                }
             };
+            // An RSF stage may ship its plates in fewer wears than the game has (176 Semetin: `new` alone): its own in a
+            // fresher wear come before its base track's, whose atlas is laid out otherwise.
+            let wears = self.selection.wear.fallbacks();
+            let wears =
+                if own.is_some() && (name.ground || texture.set == TextureSet::Specular) { wears } else { &wears[..1] };
+            let by_wear: Vec<Vec<(Weather, String)>> = wears.iter().map(|&wear| requests_at(wear)).collect();
+            let elsewhere: Vec<(Weather, String)> = own
+                .iter()
+                .flat_map(|own| by_wear.iter().filter_map(|r| r.first()).flat_map(|(_, r)| other_folders(r, own)))
+                .collect();
+            let requests = by_wear.concat();
             let on_base: Vec<(Weather, String)> = base
                 .iter()
                 .flat_map(|(own, base)| {
@@ -106,10 +114,6 @@ impl Stage {
                     })
                 })
                 .collect();
-            let elsewhere = match (&own, requests.first()) {
-                (Some(own), Some((_, request))) => other_folders(request, own),
-                _ => Vec::new(),
-            };
             // An RSF ground texture that its archive has only without the wear folder (322: `damp\nth_shen.dds`, the
             // remap's target for `dry\nth_shen.dds`) is tried last in the plain form. Ours: the game's loader asks
             // for the wear folder only, and what RSF's plugin does is not traced.
