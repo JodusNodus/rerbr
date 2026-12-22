@@ -173,6 +173,7 @@ mod settings;
 mod settings_page;
 mod setup_page;
 mod sidebar;
+mod simhub;
 mod sources;
 mod stage_browser;
 mod stage_wear;
@@ -556,6 +557,8 @@ struct Form {
     /// The Settings page's UDP telemetry field (`[telemetry]`'s `udp`, `rbr-standalone --telemetry-udp`): sent only
     /// when `settings::udp_address` reads it, empty for off.
     telemetry_udp: String,
+    /// Its SimHub field (`simhub`, `rbr-standalone --simhub`), likewise.
+    simhub: String,
     /// The weather preset, the damage level and the driver aids.
     options: RaceOptions,
     /// The random weather's `rand()` stream (`srand(time)` at the launcher's start).

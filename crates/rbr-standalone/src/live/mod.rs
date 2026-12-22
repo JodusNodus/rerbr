@@ -106,12 +106,15 @@ use std::panic::{self, AssertUnwindSafe};
 
 mod picture;
 pub(crate) use picture::hud_gear;
+mod car_data;
 mod physical_telemetry;
 mod realtime;
 mod record;
+mod simhub;
 mod start;
 pub(crate) mod telemetry;
 
+pub use simhub::SimHub;
 pub use start::RallyNext;
 pub use telemetry::Telemetry;
 
@@ -188,6 +191,8 @@ pub struct Live<'a> {
     rally_next: RallyNext,
     /// NGP's UDP telemetry (`--telemetry-udp`): a packet after each driving frame.
     telemetry: Option<Telemetry>,
+    /// SimHub's packet (`--simhub`).
+    simhub: Option<SimHub>,
     /// `--ffb-tyres`: the wheel's force from the front tyres (`tyre_ffb`), each wheel's mechanical trail its own from
     /// the steering geometry, in place of NGP's.
     ffb_tyres: Option<crate::ngp_ffb::Levers>,
@@ -245,6 +250,7 @@ impl<'a> Live<'a> {
             self.last.flow = Flow::default().to_bytes();
         }
         self.answered += substeps;
+        self.send_simhub(self.frame_seconds * f64::from(periods.max(1)), false);
         Ok((pre, substeps))
     }
 
@@ -583,6 +589,58 @@ impl<'a> Live<'a> {
         self.telemetry = Some(telemetry);
     }
 
+    /// Sends SimHub's packet (`--simhub`; not for a replay).
+    pub fn set_simhub(&mut self, simhub: SimHub) {
+        self.simhub = Some(simhub);
+    }
+
+    /// The car's values the HUD's records and SimHub's packet share, from the car that drives.
+    fn car_data(&self) -> car_data::CarData {
+        match &self.physical {
+            Some(car) => car_data::CarData::physical(car),
+            None => car_data::CarData::ngp(&self.playback.runner),
+        }
+    }
+
+    /// NGP's telemetry packet after the stage's `steps`th driving step, from the car that drives.
+    fn packet(&self, steps: u32) -> telemetry::Packet {
+        let frame = telemetry::Frame {
+            map: self.stage.number,
+            car: self.stage.car,
+            track: &self.track,
+            control: &self.control,
+        };
+        match &self.physical {
+            Some(car) => physical_telemetry::packet(car, &self.game, &frame, steps),
+            None => {
+                let state = rbr_physics::step::read::telemetry_state(&self.playback.runner);
+                telemetry::packet(&state, &self.game, &frame, steps)
+            }
+        }
+    }
+
+    /// SimHub's packet when one is due after `seconds` of the drive, or now for a drive that is paused.
+    fn send_simhub(&mut self, seconds: f64, paused: bool) {
+        // A run that stopped has no car to read.
+        if self.stopped {
+            return;
+        }
+        let Some(mut simhub) = self.simhub.take() else { return };
+        if simhub.due(seconds) || paused {
+            let keys = self.game.markers().keys();
+            let at = |tag| keys.iter().find(|k| k.tag == tag).map(|k| k.distance);
+            let stage = simhub::Stage {
+                name: simhub.stage.clone(),
+                ends: at(rbr_formats::markers::TAG_START).zip(at(rbr_formats::markers::TAG_FINISH)),
+                splits: self.game.result().splits.to_vec(),
+            };
+            let state = self.game.stage().state();
+            let session = (state != State::Ended, paused || state == State::Menu, state == State::Driving && !paused);
+            simhub.send(session, &self.car_data(), &self.packet(0), &stage);
+        }
+        self.simhub = Some(simhub);
+    }
+
     /// Whether the player's records are kept (`--saves`).
     pub fn has_saves(&self) -> bool {
         self.saves.is_some()
@@ -721,6 +779,9 @@ impl<'a> Live<'a> {
         }
         for code in events.substeps.iter().filter_map(|s| s.outside_assistance) {
             eprintln!("step {step}: outside assistance, code {code}");
+            if let Some(simhub) = self.simhub.as_mut() {
+                simhub.jumped();
+            }
         }
         if events.flow.finish_line {
             eprintln!("step {step}: the finish line, race time {} s", events.race_clock.time);
@@ -748,18 +809,9 @@ impl<'a> Live<'a> {
         flow.rally_incident |= new.rally_incident;
         flow.helicopter_called |= new.helicopter_called;
         flow.message = flow.message.or(new.message);
-        if let Some(telemetry) = self.telemetry.as_mut().filter(|_| driving > 0) {
-            let frame = telemetry::Frame {
-                map: self.stage.number,
-                car: self.stage.car,
-                track: &self.track,
-                control: &self.control,
-            };
-            let (runner, game, physical) = (&self.playback.runner, &self.game, self.physical.as_ref());
-            telemetry.send(driving, |steps| match physical {
-                Some(car) => physical_telemetry::packet(car, game, &frame, steps),
-                None => telemetry::packet(&rbr_physics::step::read::telemetry_state(runner), game, &frame, steps),
-            });
+        if let Some(mut telemetry) = self.telemetry.take_if(|_| driving > 0) {
+            telemetry.send(driving, |steps| self.packet(steps));
+            self.telemetry = Some(telemetry);
         }
         Ok(substeps)
     }

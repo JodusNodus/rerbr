@@ -894,8 +894,10 @@ impl Form {
         }
         // The stick's and the keys' steering (ours, `rbr_gameplay::steering`): flags, so a replay steps with them.
         args.extend(self.bindings.steering.stepping_args());
-        if let Some(to) = crate::settings::udp_address(&self.telemetry_udp) {
-            args.extend(["--telemetry-udp".to_owned(), to.to_owned()]);
+        for (flag, to) in [("--telemetry-udp", &self.telemetry_udp), ("--simhub", &self.simhub)] {
+            if let Some(to) = crate::settings::udp_address(to) {
+                args.extend([flag.to_owned(), to.to_owned()]);
+            }
         }
         self.sound_problem = problem;
         Some(args)
@@ -980,6 +982,14 @@ impl Form {
         command
     }
 
+    /// Tells SimHub about ReRBR ([`crate::simhub`]); a failure is said in the status and stops nothing.
+    pub(crate) fn register_simhub(&mut self) {
+        if let Err(e) = crate::simhub::register(&self.here()) {
+            eprintln!("launcher: {e}");
+            self.status = e;
+        }
+    }
+
     /// Runs the viewer with `args`; whether it started.
     pub(crate) fn spawn(&mut self, args: Vec<String>) -> bool {
         eprintln!("launcher: {} {}", self.paths.viewer.display(), args.join(" "));
@@ -991,6 +1001,9 @@ impl Form {
         match self.crash.start(&self.logs_dir(), title) {
             Ok(log) => _ = command.stderr(log),
             Err(e) => eprintln!("launcher: no drive log: {e}"),
+        }
+        if args.iter().any(|a| a == "--simhub") {
+            self.register_simhub();
         }
         self.controls.release();
         self.times_drive_started(&args);
@@ -1298,7 +1311,8 @@ mod tests {
         ),
         (
             "UDP telemetry",
-            "[launcher]\ncar = Mitsubishi Lancer Evo IX N4\nmap = 54\n[telemetry]\nudp = 127.0.0.1:6776\n",
+            "[launcher]\ncar = Mitsubishi Lancer Evo IX N4\nmap = 54\n[telemetry]\nudp = 127.0.0.1:6776\n\
+             simhub = 127.0.0.1:6778\n",
         ),
     ];
 
@@ -2065,7 +2079,7 @@ mod tests {
         // Retail stage 54 in the Fiesta Rally2 pack, every refused option asked for in the settings.
         let text =
             "[launcher]\ncar = Ford Fiesta Rally2\nmap = 54\nghost = best\nauto_gears = on\nphysics = physical\n\
-             [ffb]\ntyres = 1\nsurface = 1\n[telemetry]\nudp = 127.0.0.1:6776\n";
+             [ffb]\ntyres = 1\nsurface = 1\n[telemetry]\nudp = 127.0.0.1:6776\nsimhub = 127.0.0.1:6778\n";
         for tyres in [true, false] {
             let Some((here, mut form)) = real_form("command-physical", text, false) else { return };
             assert_eq!(form.car().map(|c| c.name.as_str()), Some("Ford Fiesta Rally2"));
@@ -2093,6 +2107,7 @@ mod tests {
             assert!(value(standalone, "--car-pack").is_some_and(|p| p.contains("Ford_Fiesta_Rally2_ngp7")));
             // The UDP telemetry reaches it (the packet is filled from its own state).
             assert_eq!(value(standalone, "--telemetry-udp").as_deref(), Some("127.0.0.1:6776"), "{args:?}");
+            assert_eq!(value(standalone, "--simhub").as_deref(), Some("127.0.0.1:6778"), "{args:?}");
             for refused in ["--tyre-tuning", "--aero", "--laps", "--school", "--championship"] {
                 assert!(!standalone.contains(&refused.to_owned()), "{refused}: {args:?}");
             }

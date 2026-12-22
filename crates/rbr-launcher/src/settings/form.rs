@@ -307,6 +307,7 @@ impl Form {
             car_browser: Default::default(),
             gearboxes: settings.gearboxes.clone(),
             telemetry_udp: settings.telemetry_udp.clone().unwrap_or_default(),
+            simhub: settings.simhub.clone().unwrap_or_default(),
             // Filled by `list_maps`.
             stage_browser: Default::default(),
             circuit_browser: Default::default(),
@@ -598,6 +599,7 @@ impl Form {
             gearboxes: self.gearboxes.clone(),
             setups: self.setup.choices.clone(),
             telemetry_udp: super::udp_address(&self.telemetry_udp).map(str::to_owned),
+            simhub: super::udp_address(&self.simhub).map(str::to_owned),
         };
         std::fs::write(&self.paths.settings, settings.to_text())
             .map_err(|e| eprintln!("launcher: {}: {e}", self.paths.settings.display()))

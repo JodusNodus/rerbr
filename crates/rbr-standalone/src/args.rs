@@ -234,6 +234,8 @@ pub struct Args {
     pub car_year: Option<u32>,
     /// `--telemetry-udp ADDR:PORT` (with `--live`): NGP's UDP telemetry packet to this address (`live::Telemetry`); the physical car fills it from its own state (`live/physical_telemetry.rs`).
     pub telemetry_udp: Option<std::net::SocketAddr>,
+    /// `--simhub ADDR:PORT` (with `--live`): SimHub's External Sim packet to this address (`live/simhub.rs`).
+    pub simhub: Option<std::net::SocketAddr>,
     /// `--engine-cache DIR`: where the realistic engine keeps its calibrations between runs (`rbr_engine::set_calibration_cache`).
     pub engine_cache: Option<PathBuf>,
 }
@@ -282,7 +284,7 @@ pub const USAGE: &str = "usage: rbr-standalone --recording X --stage NAME --boot
        rbr-standalone --autopilot OUT --boot [--car N] [WEATHER] --stage NAME [--steps N] [--top-speed M/S] [--aim X,Y[,COAST]] [--flat-out [--drive-slip K (the start holds wheel slip K; with --clutch-help off by the clutch off the line)]] [--brake-from M/S [--brake-pedal P | --brake-slip K | --brake-abs K] [--brake-hold S] [--brake-declutch (with --clutch-help off)] [--brake-throttle T]] [--circle X,Y,R [--circle-ramp RATE] [--circle-past T]] [--plan LAT,BRAKE (the speed plan's m/s²)] [--speed-zone FROM,TO,SPEED (m of driveline held at SPEED m/s whatever its curves; may repeat)] [--race LAT,BRAKE,SLIP (race driving at the car's m/s² and braking slip)] [--manoeuvre KIND,KMH,AMP[,EXTRA] (on a pad stage, a handling manoeuvre: open loop, or catch, a slide a driver with reaction time EXTRA s recovers)] [--trace-speed FILE [--trace-wheels]] [--steer-breakdown FILE] [--tyre-probe FILE [--tyre-probe-every N]] [--tyre-image FILE [--tyre-image-step N]] [--data DIR]
        --stage pad-tarmac|pad-gravel|pad-snow|pad-ID (a generated flat pad of one material) behaves as --stage <prepared> --btb 41 --surface <the pad's>; an explicit --surface still wins
        --stage NAME can be --stage-dir FOLDER or --rsf-stage ID [--rsf-root DIR] (a RallySimFans stage)
-       with --live: [--frames-out FILE | --frames FILE|- [--frames-out NEW_FILE] | --replay-out FILE | --replay FILE [--replay-pace clock|free] [--replay-trace FILE]] [--pilot autopilot|RECORDING] [--saves DIR] [--profile NAME] [--start-time H:MM] [--telemetry-udp ADDR:PORT (NGP's UDP telemetry packet, from our own car's state with --physics physical; none during --replay)] [--ffb-tyres MM (a trial: the wheel's force from the front tyres' aligning moment and lateral force with each front wheel's mechanical trail from NGP's steering geometry at each step, as AC EVO's; MM mm, 0 to 100, is ignored by the physical car, whose tyres' force is about its own steering lines; tyre_ffb.rs)] [--ffb-surface W (with --ffb-tyres, a trial: the road's texture, the front wheels' braking, drive and vertical forces about the steering axis (NGP's, or our physical car's) plus a synthetic sub-mesh profile, at 5-30 Hz, at weight W, 0 to 3; surface_ffb.rs)] [--stick-steering RISE,FALL,CURVE] [--key-steering RISE,FALL (ours for a gamepad stick and the keys; rbr_gameplay::steering)]
+       with --live: [--frames-out FILE | --frames FILE|- [--frames-out NEW_FILE] | --replay-out FILE | --replay FILE [--replay-pace clock|free] [--replay-trace FILE]] [--pilot autopilot|RECORDING] [--saves DIR] [--profile NAME] [--start-time H:MM] [--telemetry-udp ADDR:PORT (NGP's UDP telemetry packet, from our own car's state with --physics physical; none during --replay)] [--simhub ADDR:PORT (SimHub's External Sim packet; none during --replay)] [--ffb-tyres MM (a trial: the wheel's force from the front tyres' aligning moment and lateral force with each front wheel's mechanical trail from NGP's steering geometry at each step, as AC EVO's; MM mm, 0 to 100, is ignored by the physical car, whose tyres' force is about its own steering lines; tyre_ffb.rs)] [--ffb-surface W (with --ffb-tyres, a trial: the road's texture, the front wheels' braking, drive and vertical forces about the steering axis (NGP's, or our physical car's) plus a synthetic sub-mesh profile, at 5-30 Hz, at weight W, 0 to 3; surface_ffb.rs)] [--stick-steering RISE,FALL,CURVE] [--key-steering RISE,FALL (ours for a gamepad stick and the keys; rbr_gameplay::steering)]
        a championship stage (with --boot): [--rally-next stage|service|end] [--damage-in FILE] [--damage-out FILE] [--result-out FILE]
        --car-tests (with --boot on a pad stage, pad-tarmac by default): the closeness tests for --car-pack PATH --car-model FILE or the RSF survey (pack directories or zips in RBR_CAR_PACKS, else RBR_RSF/rsfdata/cars), NGP through the contract and the physical car from its spec, writing car-tests.csv, brake-lock.csv, brake-turn.csv for pedal trials and a markdown summary to --out DIR (default /tmp/rerbr-car-tests) [--ct-cars NAME,...] [--ct-spec FILE (our car's spec file in place of each pack's own)] [--ct-tests rest,accel,top,brake,coast,circle,roll,step,lift,brake-turn,trail,trail-hb,trail-cl,trail-ds,trail-st,trail-x,trail-bt,trail-btst,pedal-sweep,stage (stage: Playground after scripts/playground-stage.sh, RBR_CT_STAGES=504,345,615 for RSF, up to 5 km under the autopilot, --top-speed M/S limits both drivers, the slice-4 cars unless --ct-cars)] [--ct-world stage|flat] [--ct-pairing plain (the only pairing)] [--ct-noise N (perturbed NGP runs per test, default 8)] [--ct-tyre catalogue|brush-default (our tyre, default catalogue)] [--ct-engine curve|realistic (our car's engine, default curve)] [--ct-step SECONDS (our car's step in the pad tests, default 0.007)]
        -V, --version prints the version
@@ -558,10 +560,11 @@ pub(crate) fn parse(
                 })
             }
             "--start-time" => args.start_time = Some(clock_time(&value).ok_or(format!("--start-time {value}: H:MM"))?),
-            "--telemetry-udp" => {
+            "--telemetry-udp" | "--simhub" => {
                 use std::net::ToSocketAddrs;
                 let to = value.to_socket_addrs().ok().and_then(|mut a| a.next());
-                args.telemetry_udp = Some(to.ok_or(format!("--telemetry-udp {value}: ADDR:PORT"))?)
+                let to = Some(to.ok_or(format!("{flag} {value}: ADDR:PORT"))?);
+                *(if flag == "--simhub" { &mut args.simhub } else { &mut args.telemetry_udp }) = to;
             }
             "--rally-next" => {
                 args.rally_next =
@@ -713,6 +716,9 @@ pub(crate) fn parse(
     }
     if args.telemetry_udp.is_some() && !args.live {
         return Err("--telemetry-udp needs --live".into());
+    }
+    if args.simhub.is_some() && !args.live {
+        return Err("--simhub needs --live".into());
     }
     if args.ffb_tyres.is_some() && !args.live {
         return Err("--ffb-tyres needs --live".into());
@@ -1167,6 +1173,9 @@ mod tests {
             (format!("{LIVE} --telemetry-udp 127.0.0.1:6776"), |a| {
                 assert_eq!(a.telemetry_udp, Some(([127, 0, 0, 1], 6776).into()))
             }),
+            (format!("{LIVE} --simhub 127.0.0.1:6778"), |a| {
+                assert_eq!(a.simhub, Some(([127, 0, 0, 1], 6778).into()))
+            }),
             (format!("{LIVE} --physics physical --telemetry-udp 127.0.0.1:20777"), |a| {
                 assert!(a.physics.is_physical());
                 assert_eq!(a.telemetry_udp, Some(([127, 0, 0, 1], 20777).into()))
@@ -1324,6 +1333,8 @@ mod tests {
             (format!("{LIVE} --start-time 9"), "--start-time 9: H:MM"),
             (format!("{LIVE} --telemetry-udp 127.0.0.1"), "--telemetry-udp 127.0.0.1: ADDR:PORT"),
             (format!("{BOOT} --telemetry-udp 127.0.0.1:6776"), "--telemetry-udp needs --live"),
+            (format!("{LIVE} --simhub 127.0.0.1"), "--simhub 127.0.0.1: ADDR:PORT"),
+            (format!("{BOOT} --simhub 127.0.0.1:6778"), "--simhub needs --live"),
             (format!("{LIVE} --recording R"), "--live takes no --recording"),
             ("--boot --stage track-54_E --data D --ngp-physics N".into(), "--recording is required"),
             (

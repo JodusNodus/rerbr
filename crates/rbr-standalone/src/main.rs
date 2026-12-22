@@ -300,6 +300,9 @@ fn live(args: &Args, data: &Data, race: &boot::Race, stage: &StageData) -> ExitC
         if let (Some(to), None) = (args.telemetry_udp, &args.replay) {
             live.set_telemetry(live::Telemetry::open(to).map_err(|e| format!("--telemetry-udp {to}: {e}"))?);
         }
+        if let (Some(to), None) = (args.simhub, &args.replay) {
+            live.set_simhub(live::SimHub::open(to, &args.stage).map_err(|e| format!("--simhub {to}: {e}"))?);
+        }
         let live = if let Some(path) = &args.replay {
             let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
             let replay = Replay::read(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;

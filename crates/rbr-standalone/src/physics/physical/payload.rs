@@ -3,7 +3,6 @@
 //! NGP's image.
 
 use rbr_recording::gearbox::{self, Gearbox};
-use rbr_recording::hud::{Hud, RaceHud};
 use rbr_recording::particles::{CarDamage, RimGrind};
 use rbr_recording::shift::{self, ShiftPoints};
 use rbr_recording::sound::{FmodBlock, Sound};
@@ -155,18 +154,6 @@ impl Physical {
         bytes.extend(drive.engine_speed.to_le_bytes());
         bytes.extend(drive.gear.to_le_bytes());
         rbr_recording::realtime::digest(&bytes)
-    }
-
-    /// The HUD record: the gear in the HUD's numbers (0 reverse, 1 neutral, 2 first), the engine speed (rad/s) and
-    /// the speed (m/s).
-    pub fn hud(&self, race: RaceHud) -> Hud {
-        let drive = self.car.drive();
-        Hud {
-            gear: (drive.gear + 1).max(0) as u32,
-            engine_speed: drive.engine_speed,
-            speed: self.pose().speed(),
-            race: Some(race),
-        }
     }
 
     /// The TYR1 record's tyres (the HUD's temperatures and tread worn): see [`tyre_views`].

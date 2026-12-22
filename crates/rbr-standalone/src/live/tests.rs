@@ -1255,6 +1255,47 @@ fn snd1_engine_words_are_the_engine_state_s() {
     });
 }
 
+/// A socket `live` sends SimHub's packets to.
+fn simhub_socket(live: &mut Live) -> std::net::UdpSocket {
+    let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    socket.set_nonblocking(true).unwrap();
+    live.set_simhub(SimHub::open(socket.local_addr().unwrap(), "track-11_O").unwrap());
+    socket
+}
+
+/// The SimHub packet of the last frame, when it sent one, against the records the HUD draws and `ngp`, NGP's packet of
+/// the same frame: whether there was one.
+fn simhub_shows_the_hud_s_values(socket: &std::net::UdpSocket, live: &Live, ngp: &[u8]) -> bool {
+    use rbr_recording::{dash::Dash, gearbox::Gearbox, hud::Hud, shift::ShiftPoints};
+    let mut bytes = [0; 1024];
+    let Ok(n) = socket.recv(&mut bytes) else { return false };
+    assert_eq!(n, 734, "the packet's length");
+    let f32_at = |b: &[u8], at: usize| f32::from_le_bytes(b[at..at + 4].try_into().unwrap());
+    let hud = Hud::read(&mut &live.last.hud[..]).unwrap();
+    let dash = Dash::from_bytes(&live.last.dash).unwrap();
+    let records = [live.last.gearbox.as_slice(), b"SCN1"].concat();
+    let records = rbr_recording::live::read_records(&mut &records[..]).unwrap();
+    let gears = Gearbox::from_payload(&records[0].1).unwrap();
+    let shift = ShiftPoints::from_payload(&records[1].1).unwrap();
+    assert_eq!(f32_at(&bytes, 55), hud.engine_speed * telemetry::RPM, "the rpm");
+    assert_eq!(f32_at(&bytes, 59), shift.limit, "the rev limit");
+    assert!(f32_at(&bytes, 63) > 0.0 && f32_at(&bytes, 59) > 0.0, "the shift lights' rpm");
+    let gear = match hud.gear {
+        0 => "R".to_owned(),
+        1 => "N".to_owned(),
+        gear => (gear - 1).to_string(),
+    };
+    assert_eq!(bytes[71..79].split(|b| *b == 0).next().unwrap(), gear.as_bytes(), "the gear");
+    assert_eq!(f32_at(&bytes, 124 - 4), dash.water, "the water");
+    assert_eq!(i32::from_le_bytes(bytes[449..453].try_into().unwrap()), gears.count as i32 - 2, "the gears");
+    assert_eq!(f32_at(&bytes, 67), f32_at(ngp, 60).abs(), "the speed");
+    assert_eq!(f32_at(&bytes, 172), f32_at(ngp, 116) * telemetry::G, "the sway");
+    for at in (55..71).step_by(4).chain((144..188).step_by(4)) {
+        assert!(f32_at(&bytes, at).is_finite(), "the word at {at}");
+    }
+    true
+}
+
 /// `--telemetry-udp`: an autopilot drive's packets on a local socket, one per driving frame, carry the frame records'
 /// gear, engine speed, race clock and car position, and count the driving steps. The speed is the driven wheels', in
 /// km/h: with the autopilot's wheelspin it runs above the car's, and at the median near it.
@@ -1266,6 +1307,8 @@ fn telemetry_packets_follow_the_frames_they_are_sent_after() {
         let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
         socket.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
         live.set_telemetry(Telemetry::open(socket.local_addr().unwrap()).unwrap());
+        let simhub = simhub_socket(&mut live);
+        let mut simhub_packets = 0;
         let mut pilot = crate::autopilot::Pilot::new("autopilot", stage, &live).unwrap();
         let neutral = payload(&QuantizedControl::default().car_control(), 0);
         let (mut last, mut bytes, mut ratios) = (None::<Vec<u8>>, [0; 1024], Vec::new());
@@ -1279,6 +1322,7 @@ fn telemetry_packets_follow_the_frames_they_are_sent_after() {
             assert_eq!(n, 664, "frame {frame}: the packet's length");
             let packet = &bytes[..n];
             assert_eq!(u32_at(packet, 0), frame + 1, "frame {frame}: the step count");
+            simhub_packets += u32::from(simhub_shows_the_hud_s_values(&simhub, &live, packet));
             let car = pose::car_pose(&answer[HEADER_BYTES + CONTROL_BYTES..][..CAR_BYTES]).unwrap();
             let hud = Hud::read(&mut &answer[FRAME_BYTES..]).unwrap();
             assert_eq!([64, 68, 72].map(|at| f32_at(packet, at)), car.position, "frame {frame}: the position");
@@ -1295,6 +1339,7 @@ fn telemetry_packets_follow_the_frames_they_are_sent_after() {
         let median = ratios.get(ratios.len() / 2).copied().unwrap_or(0.0);
         eprintln!("{} frames above 30 km/h, the wheels' speed over the car's {median:.3} at the median", ratios.len());
         assert!(ratios.len() > 1000 && (0.95..1.3).contains(&median), "{} frames, median {median}", ratios.len());
+        assert!((1500..1800).contains(&simhub_packets), "{simhub_packets} SimHub packets in 12,000 frames");
         // A restart counts from the stage's start again.
         live.restart();
         live.answer(&neutral).unwrap();
@@ -1989,6 +2034,8 @@ fn physical_telemetry_packets_carry_the_cars_own_state() {
         let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
         socket.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
         live.set_telemetry(Telemetry::open(socket.local_addr().unwrap()).unwrap());
+        let simhub = simhub_socket(&mut live);
+        let mut simhub_packets = 0;
         let f32_at = |b: &[u8], at: usize| f32::from_le_bytes(b[at..at + 4].try_into().unwrap());
         let u32_at = |b: &[u8], at: usize| u32::from_le_bytes(b[at..at + 4].try_into().unwrap());
         let go = QuantizedControl { throttle: 255, ..QuantizedControl::default() };
@@ -2013,6 +2060,7 @@ fn physical_telemetry_packets_carry_the_cars_own_state() {
             let car = live.physical().unwrap();
             let hud = Hud::read(&mut &live.last.hud[..]).unwrap();
             assert_eq!(u32_at(packet, 0), k as u32 + 1, "step {k}: the step count");
+            simhub_packets += u32::from(simhub_shows_the_hud_s_values(&simhub, &live, packet));
             assert_eq!(u32_at(packet, 44), hud.gear, "step {k}: the gear");
             assert_eq!(f32_at(packet, 136), hud.engine_speed * telemetry::RPM, "step {k}: the rpm");
             assert_eq!(f32_at(packet, 60), car.fmod_block().transmission_speed * 3.6, "step {k}: the speed, km/h");
@@ -2045,6 +2093,7 @@ fn physical_telemetry_packets_carry_the_cars_own_state() {
                 }
             }
             if k == STEPS - 1 {
+                assert!((600..720).contains(&simhub_packets), "{simhub_packets} SimHub packets");
                 // The engine heat model's temperatures: the coolant in both coolant words, the oil in the engine's, at a
                 // warm start's temperatures after a few seconds' drive.
                 let heat = car.car.engine_heat();
