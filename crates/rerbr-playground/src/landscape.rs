@@ -84,39 +84,6 @@ fn vista_point(i: usize, depth: f32) -> [f32; 3] {
     [u, height(x, y) * (1. - t) + ridge * t, -v]
 }
 
-// Follow the radial edges of the actual triangles. Stagger the trees
-// across each slope so the rows of the mesh do not show through the woods.
-pub(super) fn stands(mut add: impl FnMut([[f32; 3]; 5], usize, f64, bool)) {
-    for (row, pair) in STEPS.windows(2).enumerate() {
-        for i in (0..568).step_by(2) {
-            let r = |salt| super::banks::hash(i as i64, row as i64, salt);
-            let [x, h, z] = vista_point(i + 2, pair[0]);
-            let crest = row > 0 && h >= vista_point(i + 2, STEPS[row - 1])[1] && h >= vista_point(i + 2, pair[1])[1];
-            let grove = super::terrain::field(x as f64, z as f64, 165., 850);
-            if grove + r(851) < if crest { 0.05 } else { 0.51 } {
-                continue;
-            }
-            let offset = if crest && i % 4 == 0 { 0.02 } else { 0.07 + 0.78 * r(852) };
-            let roots = std::array::from_fn(|j| {
-                let a = vista_point(i + j, pair[0]);
-                let b = vista_point(i + j, pair[1]);
-                let mix = (offset + 0.12 * r(861 + j as u64)) as f32;
-                std::array::from_fn(|axis| a[axis] + mix * (b[axis] - a[axis]))
-            });
-            let kind = if r(855) < 0.42 {
-                0
-            } else if r(856) < 0.66 {
-                1
-            } else if r(857) < 0.5 {
-                2
-            } else {
-                3
-            };
-            add(roots, kind, 9. + 7. * r(853), r(854) < 0.5);
-        }
-    }
-}
-
 pub fn vista() -> Mesh {
     let mut m = Mesh::default();
     for pair in STEPS.windows(2) {

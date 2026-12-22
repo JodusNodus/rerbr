@@ -18,8 +18,8 @@ alder and hornbeam lose groups of leaves at different rates. Conifers stay green
 leaf litter shows under deciduous trees. The shared GLBs, weather and tyre selection stay unchanged.
 
 The visual landscape extends another 1.6 km beyond the basin. One 15,960-triangle mesh
-meets all 570 boundary vertices and uses a single 1024² map. Distant tree strips follow
-the mesh edges and share the existing stand atlas. The backdrop has no collision or
+meets all 570 boundary vertices and uses a single 1024² map. From 0.36 the backdrop shows woodland
+only in the terrain texture. Tree strips stop at the edge of the basin. The backdrop has no collision or
 shadow casting. The prepared mixed course collision file matches 0.31 byte for byte.
 
 From 0.22, `track.ini` sets `physics=gravel` for free roam and the test lanes. The launcher

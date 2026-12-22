@@ -196,7 +196,6 @@ fn ridges(ground: &Ground) -> [Mesh; 4] {
             ribbon(&mut rows[kind], ground, roots, 10. + 6. * r(353), r(354) < 0.5);
         }
     }
-    super::landscape::stands(|roots, kind, height, flip| panel(&mut rows[kind], roots, height, flip));
     rows
 }
 
@@ -281,6 +280,8 @@ fn strips_leave_lanes_and_sight_lines_clear() {
     }
     for row in ridges(&ground) {
         assert!(!row.positions.is_empty());
-        assert!(row.positions.iter().all(|&[x, _, z]| margin(x, -z) > 70.));
+        assert!(row.positions.iter().all(|&[x, _, z]| {
+            margin(x, -z) > 70. && (-300. ..=1300.).contains(&x) && (-300. ..=950.).contains(&-z)
+        }));
     }
 }
