@@ -7,6 +7,10 @@ resolver = "2"
 
 # The vector tests replay hundreds of MB of records; unoptimised they run ~40x slower.
 # Overflow checks and debug assertions stay on.
+# Line tables only (the tests inherit it): panics keep file and line, the test programs are smaller to link.
+[profile.dev]
+debug = "line-tables-only"
+
 [profile.test]
 opt-level = 1
 
