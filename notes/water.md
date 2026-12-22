@@ -89,7 +89,8 @@ Build (per cell, in order):
   ragged (the physics reads the point itself).
 - Puddles: the depth from 1.0 to 2.5 mm, frayed by ±0.8 mm of the rim's noise, damp and wet alike; a loose road's
   darker margin from 0.25 mm, over the halo in wet weather (the soaked mud about a puddle) and in its wheel tracks
-  (relief 9 to 20 mm: the ruts' compacted fines hold the water; 0.8 of the margin wet, 0.5 damp). Wet tarmac's film thickness by the depth (0 to
+  and its low ground (relief 5 to 14 mm: the ruts' compacted fines and the lower patches hold the water; 0.8 of the
+  margin wet, 0.5 damp). Wet tarmac's film thickness by the depth (0 to
   0.45 mm), ±0.05 by the film's patches. Damp: the film, the tarmac's sheen and its extra darkness by the map's wetness
   (drying 0.18 to damp 0.45, soaked toward the puddles 0.5-0.9). Off the map the film keeps its noise and no water
   stands. Replaced: the noise puddles (`puddle_shape`), the gravel's wheel-track water (`rut_shape`) and the vertex

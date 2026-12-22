@@ -185,9 +185,10 @@ const PUDDLE_EDGE: vec2<f32> = vec2<f32>(0.05, 0.15);
 // puddle's reflectance: grey, as the fog's pale sky at a grazing view whitened it. `RUT_STONES` metres of noise break a
 // shallow puddle's reflection over the stones.
 const RUT_STONES: f32 = 0.07;
-// A loose road's wheel tracks (the map's relief from `TRACK_RELIEF` x to y mm, its ruts and their hollows; below x the
-// unevenness the whole road has) take the wet margin's darkness: `TRACK_WET` of it on a wet road, `TRACK_DAMP` damp.
-const TRACK_RELIEF: vec2<f32> = vec2<f32>(9.0, 20.0);
+// A loose road's low ground (the map's relief from `TRACK_RELIEF` x to y mm: its ruts, their hollows and its lower
+// patches, a new road's shallow ruts too) takes the wet margin's darkness: `TRACK_WET` of it on a wet road, `TRACK_DAMP`
+// damp.
+const TRACK_RELIEF: vec2<f32> = vec2<f32>(5.0, 14.0);
 const TRACK_WET: f32 = 0.8;
 const TRACK_DAMP: f32 = 0.5;
 const PUDDLE_MARGIN: f32 = 0.7;
