@@ -255,7 +255,7 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
         name: "Playground (rerbr)",
         physics: "gravel",
         author: "ReRBR",
-        version: "0.38",
+        version: "0.39",
         length_km: finish / 1000.,
         comment: match course {
             lanes::Course::Mixed => "Free roam on gravel and tarmac",

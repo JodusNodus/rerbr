@@ -6,6 +6,10 @@
 on the southern tarmac straight facing west. Free roam has no compulsory route or finish trigger.
 The Mixed Lap overlay shows the optional circuit and its direction.
 
+Version 0.39 shades the washboard's packed troughs and loose limestone crests through the existing
+gravel layers. The shading tapers across the lane and at both ends. All seven prepared stage files
+match 0.38 byte for byte, including the collision and driveline.
+
 Version 0.38 adds nine numbered areas, a map at the start, an entrance board, three directions
 and two warnings. The full local build fits all 42 roadside models on one atlas page by reusing
 identical sign textures. The boards are optional scenery and the collision file matches 0.37.

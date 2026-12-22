@@ -21,7 +21,7 @@ SHOTS = [
     ('eastrail', 'Drift loop east turn', '337,1.45,-135,0.84,-0.04,-0.57'),
     ('returnrail', 'Drift loop tight return', '193,1.5,-185,0.1,-0.036,1'),
     ('jump', 'Big jump', '437,10,-344,0.12,-0.23,1'),
-    ('ribs', 'Washboard', '273.3333,1.0000,-343.3333,1,-0.065,0'),
+    ('ribs', 'Washboard from the driver’s seat', '300,1.35,-341,1,-0.09,-0.14'),
     ('brake', 'Braking strips', '333.3333,6.0000,-387.3333,1,-0.1,0'),
     ('sealed', 'Tarmac at speed', '462,1.3,-402,-1,-0.032,0'),
     ('loose', 'Gravel approach', '178,1.3,-372.6667,1,-0.032,0'),

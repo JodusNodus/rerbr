@@ -81,6 +81,31 @@ fn ribs(x: f32) -> f32 {
     M * 0.025 * (std::f32::consts::PI * (x - 420.) / M).sin() * smooth((x - 420.) / 6.) * smooth((580. - x) / 6.)
 }
 
+fn washboard_fade(x: f32, across: f32) -> f32 {
+    smooth((6. - across.abs()) / 3.) * smooth((x - 420.) / 6.) * smooth((580. - x) / 6.)
+}
+
+// Traffic polishes the low points and leaves more loose limestone on
+// the crests. Use the existing packed-gravel blend on the shaped vertices.
+fn washboard_wear(x: f32, across: f32, base: f32, variation: f32) -> f32 {
+    let crest = (std::f32::consts::PI * (x - 420.) / M).sin();
+    let trough = smooth((0.2 - crest) / 1.2);
+    let rib = 0.38 * base + 0.66 * trough * (0.92 + 0.15 * variation);
+    base + washboard_fade(x, across) * (rib.min(1.) - base)
+}
+
+#[test]
+fn washboard_gravel_follows_the_profile_and_feathers_into_flat_gravel() {
+    let base = 0.45;
+    let crest = 420. + 12.5 * M;
+    let low = crest + M;
+    assert!(ribs(crest) > 0. && ribs(low) < 0.);
+    assert!(washboard_wear(crest, 0., base, 0.) < base);
+    assert!(washboard_wear(low, 0., base, 0.) > base);
+    assert_eq!(washboard_wear(crest, 6., base, 0.), base);
+    assert_eq!(washboard_wear(580., 0., base, 0.), base);
+}
+
 pub fn shoulders() -> MultiPolygon {
     MultiPolygon(vec![
         Rect::new((310., 455.), (710., 464.)).to_polygon(),
@@ -140,7 +165,7 @@ pub fn gravel(area: &MultiPolygon, turf: &mut Mesh) -> Mesh {
     turf.edge.resize(first_bank, 0.);
     turf.edge.extend(turf.positions[first_bank..].iter().map(|&[x, _, z]| shoulder(x, z)));
     // Packed lines stay visible over the crest without changing the measured profile.
-    for &[x, _, z] in &mesh.positions {
+    for (&[x, _, z], normal) in mesh.positions.iter().zip(&mut mesh.normals) {
         let (centre, start, end, half) = if z > -490. {
             (470., 180., 820., 6.)
         } else if z > -535. {
@@ -155,7 +180,18 @@ pub fn gravel(area: &MultiPolygon, turf: &mut Mesh) -> Mesh {
         let rut = smooth(1. - (d - 0.8 * M).abs() / 1.32) * (0.74 + 0.24 * noise(11., 67));
         let stain = smooth(0.35 + 0.72 * noise(5., 68));
         let braking = if centre == 559. { smooth((x - 505.) / 45.) * smooth((750. - x) / 140.) } else { 0. };
-        mesh.wear.push(fade * (rut + (0.42 + 0.38 * braking) * stain + 0.26 * braking * smooth(1. - d / 4.)).min(1.));
+        let wear = fade * (rut + (0.42 + 0.38 * braking) * stain + 0.26 * braking * smooth(1. - d / 4.)).min(1.);
+        mesh.wear.push(if centre == 515. {
+            // The real ridges are low. Boost their longitudinal shading
+            // near the wheel tracks without raising the running surface.
+            let strength = 1. + 0.9 * washboard_fade(x, z + centre);
+            normal[0] *= strength;
+            let length = normal[0].hypot(normal[1]).hypot(normal[2]);
+            *normal = normal.map(|v| v / length);
+            washboard_wear(x, z + centre, wear, noise(6., 87))
+        } else {
+            wear
+        });
         let loose = smooth(((z + centre).abs() - half + 2.2 + noise(5., 69)) / 2.6);
         mesh.edge.push(if centre == 470. && (310.0..=710.).contains(&x) {
             shoulder(x, z).max(fade * loose)
