@@ -60,6 +60,22 @@ pub(super) fn tyre_nodes(data: &Data, car: &str) -> Result<[Vec3; WHEELS], Strin
         .ok_or_else(|| format!("{}: not four tarmac tyre nodes", path.display()))
 }
 
+/// The body meshes' offset and the wheels' drawn places at rest, in the body frame, for the physics' rest tyre
+/// `centres` and the model's tyre nodes `rest`. With the model's `root` the heights are the physics' own; without it the
+/// body's height is the wheels' mean too, and the wheels stay at their nodes.
+pub(super) fn rest_places(centres: [Vec3; WHEELS], rest: [Vec3; WHEELS], root: Option<Vec3>) -> (Vec3, [Vec3; WHEELS]) {
+    let nodes = rest.map(|node| model_to_body().transform_point3(node));
+    let mut offset = (0..WHEELS).map(|k| centres[k] - nodes[k]).sum::<Vec3>() / WHEELS as f32;
+    if let Some(root) = root {
+        offset.z = root.z;
+    }
+    let places = std::array::from_fn(|k| {
+        let node = offset + nodes[k];
+        root.map_or(node, |_| node.with_z(centres[k].z))
+    });
+    (offset, places)
+}
+
 /// The car's `.sgc` model: its `Cars.ini` entry's (an RSF car's through `Data::with_car`), else the one in its `Cars`
 /// folder (the folder matches `car` ignoring case).
 pub(crate) fn model_path(data: &Data, car: &str) -> Result<PathBuf, String> {
