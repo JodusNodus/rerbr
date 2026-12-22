@@ -51,6 +51,17 @@ impl Line {
         self.width.get(i).copied().unwrap_or(0.0)
     }
 
+    /// The width at arc length `s`, interpolated between the points about it (clamped): a strip offset by it runs
+    /// smooth where [`Line::width_at`] steps at every point.
+    pub fn width_along(&self, s: f64) -> f64 {
+        if self.width.len() < 2 || self.at.len() != self.width.len() {
+            return self.width_at(s);
+        }
+        let i = self.at.partition_point(|&a| a <= s).clamp(1, self.at.len() - 1);
+        let t = ((s - self.at[i - 1]) / (self.at[i] - self.at[i - 1]).max(1e-9)).clamp(0.0, 1.0);
+        self.width[i - 1] + (self.width[i] - self.width[i - 1]) * t
+    }
+
     /// The line from arc length `from` running `length` metres on, wrapping past the end of a closed line,
     /// reversed when `forward` is false, resampled every `step` metres.
     pub fn stretch(&self, from: f64, length: f64, forward: bool, step: f64) -> Line {
@@ -89,6 +100,15 @@ pub fn project(line: &Line, p: [f64; 3]) -> (f64, f64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn width_along_runs_between_the_points_where_width_at_steps() {
+        let line = Line::new(vec![[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [20.0, 0.0, 0.0]], vec![4.0, 6.0, 5.0]);
+        assert_eq!(line.width_at(2.5), 6.0);
+        assert!((line.width_along(2.5) - 4.5).abs() < 1e-12);
+        assert!((line.width_along(15.0) - 5.5).abs() < 1e-12);
+        assert_eq!((line.width_along(-1.0), line.width_along(30.0)), (4.0, 5.0));
+    }
 
     fn straight(length: usize) -> Line {
         Line::new((0..=length).map(|i| [i as f64, 0.0, 0.0]).collect(), vec![8.0; length + 1])

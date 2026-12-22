@@ -329,11 +329,13 @@ impl SunShadow {
 pub(crate) type Slices = [Vec<Vec3>; 3];
 
 /// The cascades for the views `views` (one eye: a single view, or a triple screen's three, `crate::triple`) and
+/// The cascades for the views `views` (one eye: a single view, or a triple screen's three, `crate::triple`) and
 /// sunlight travelling along `sun`, and the points their slices of the views span. Each covers the bounding sphere of
 /// its slices of the views, so its size does not change as the view turns, and its centre moves in whole texels, so
-/// shadow edges do not crawl as the eye moves.
-pub(crate) fn cascades(views: &[Mat4], sun: Vec3, quality: Quality) -> (Cascades, Slices) {
-    let eye = crate::camera::eye(views[0]);
+/// shadow edges do not crawl as the eye moves. `eye` overrides the views' perspective camera (an orthographic
+/// shot's); `None` reads it from the first view.
+pub(crate) fn cascades(views: &[Mat4], sun: Vec3, quality: Quality, eye: Option<Vec3>) -> (Cascades, Slices) {
+    let eye = eye.unwrap_or_else(|| crate::camera::eye(views[0]));
     // Each view's four corner rays and its forward axis.
     let axes: Vec<([Vec3; 4], Vec3)> = views
         .iter()
@@ -567,7 +569,7 @@ mod tests {
         let quality = Quality { size: 4096, search_texels: 32.0, soft_texels: 8.0 };
         let view = crate::coords::projection(1.0, 16.0 / 9.0)
             * crate::coords::view_matrix(Vec3::new(4000.0, 300.0, -2500.0), Vec3::new(0.6, -0.1, 0.8));
-        let (cascades, _) = cascades(&[view], Vec3::new(0.4, -0.7, 0.3).normalize(), quality);
+        let (cascades, _) = cascades(&[view], Vec3::new(0.4, -0.7, 0.3).normalize(), quality, None);
         assert!(cascades.matrices.iter().chain([&cascades.far]).all(|m| m.is_finite()), "{cascades:?}");
     }
 
@@ -582,7 +584,7 @@ mod tests {
         };
         let mut drawn = CascadesDrawn::default();
         let mut due = |x: f32, moved: bool| {
-            let (mut made, slices) = cascades(&[view(x)], sun, quality);
+            let (mut made, slices) = cascades(&[view(x)], sun, quality, None);
             drawn.due(&mut made, &slices, sun, quality, |_| moved)
         };
         assert_eq!(due(0.0, false), [true; 3]);

@@ -126,6 +126,169 @@ pub fn encode(alpha: bool, width: u32, height: u32, rgba: Vec<u8>) -> Vec<u8> {
     })
 }
 
+/// [`encode`] with the cluster-fit search: slower, and it keeps near-grey blocks near-grey (range fit rounds each
+/// endpoint channel on its own, which tints a dark smooth grey in blocks). A DXT5 block whose texels share one hue
+/// (asphalt: only the light varies) is then refitted by [`hue_refit`], so its endpoints do not drift off that hue; a crack
+/// or stain in the block keeps its own colour.
+pub fn encode_fine(alpha: bool, width: u32, height: u32, rgba: Vec<u8>) -> Vec<u8> {
+    let (format, fourcc) = if alpha { (texpresso::Format::Bc3, *b"DXT5") } else { (texpresso::Format::Bc1, *b"DXT1") };
+    with_mips(alpha, width, height, rgba, fourcc, |width, height, rgba| {
+        let mut block = vec![0; format.compressed_size(width as usize, height as usize)];
+        let params = texpresso::Params { algorithm: texpresso::Algorithm::ClusterFit, ..Default::default() };
+        format.compress(rgba, width as usize, height as usize, params, &mut block);
+        if alpha {
+            hue_refit(rgba, width as usize, height as usize, &mut block);
+        }
+        block
+    })
+}
+
+/// How heavily a palette colour's drift off its block's hue weighs against a texel's light error (both in 8-bit levels).
+const HUE_WEIGHT: f32 = 12.;
+
+fn expand565(c: u16) -> [f32; 3] {
+    let (r, g, b) = ((c >> 11) as u32 & 31, (c >> 5) as u32 & 63, c as u32 & 31);
+    [((r << 3) | (r >> 2)) as f32, ((g << 2) | (g >> 4)) as f32, ((b << 3) | (b >> 2)) as f32]
+}
+
+fn light(c: [f32; 3]) -> f32 {
+    0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]
+}
+
+/// The DXT5 colour half of each block in `blocks` (16 bytes a block, colour from byte 8) refitted on the block's mean
+/// hue (its opaque texels): the 5:6:5 endpoints are chosen among the grid points nearest the block's light range on
+/// that hue line, by the cost of the light error plus [`HUE_WEIGHT`] times the chroma error (a texel's offset from the
+/// hue line against its palette colour's), and replace the encoder's if cheaper. A one-hue texel pays for a palette
+/// colour that drifts off the hue; a crack or stain in the block keeps its own colour. A smooth dark grey is otherwise
+/// stored as endpoints whose channels round apart, a tint per block.
+fn hue_refit(rgba: &[u8], width: usize, height: usize, blocks: &mut [u8]) {
+    let per_row = width.div_ceil(4);
+    for (n, block) in blocks.chunks_exact_mut(16).enumerate() {
+        let (bx, by) = ((n % per_row) * 4, (n / per_row) * 4);
+        if bx + 4 > width || by + 4 > height {
+            continue;
+        }
+        let texels: Vec<[f32; 3]> = (0..16)
+            .map(|i| {
+                let o = ((by + i / 4) * width + bx + i % 4) * 4;
+                [rgba[o] as f32, rgba[o + 1] as f32, rgba[o + 2] as f32]
+            })
+            .collect();
+        // Transparent texels (alpha under 250) do not count towards the hue or the cost: the alpha half stays as it is
+        // and they only take the nearest palette index.
+        let opaque: Vec<bool> = (0..16).map(|i| rgba[((by + i / 4) * width + bx + i % 4) * 4 + 3] >= 250).collect();
+        if !opaque.iter().any(|o| *o) {
+            continue;
+        }
+        let lights: Vec<f32> = texels.iter().map(|t| light(*t)).collect();
+        let total: f32 = lights.iter().zip(&opaque).filter(|e| *e.1).map(|e| e.0).sum();
+        if total < 16. {
+            continue;
+        }
+        let sum: [f32; 3] = std::array::from_fn(|k| texels.iter().zip(&opaque).filter(|e| *e.1).map(|e| e.0[k]).sum());
+        let hue = sum.map(|v| v / total);
+        let off = |c: [f32; 3]| {
+            let l = light(c);
+            [c[0] - l * hue[0], c[1] - l * hue[1], c[2] - l * hue[2]]
+        };
+        let offs: Vec<[f32; 3]> = texels.iter().map(|t| off(*t)).collect();
+        // Light error plus HUE_WEIGHT times the chroma error (the texel's offset from the block hue line against the
+        // palette colour's): a one-hue texel (offset about 0) pays for any palette colour it lands on that drifts, a
+        // crack or stain keeps its own colour.
+        let cost = |palette: &[[f32; 3]; 4]| -> f32 {
+            let po: Vec<[f32; 3]> = palette.iter().map(|q| off(*q)).collect();
+            let lq: Vec<f32> = palette.iter().map(|q| light(*q)).collect();
+            lights
+                .iter()
+                .zip(&offs)
+                .zip(&opaque)
+                .filter(|e| *e.1)
+                .map(|((l, o), _)| {
+                    (0..4)
+                        .map(|k| {
+                            (l - lq[k]).powi(2) + HUE_WEIGHT * (0..3).map(|i| (o[i] - po[k][i]).powi(2)).sum::<f32>()
+                        })
+                        .fold(f32::MAX, f32::min)
+                })
+                .sum()
+        };
+        let palette_of = |c0: u16, c1: u16| {
+            let (a, b) = (expand565(c0), expand565(c1));
+            [
+                a,
+                b,
+                std::array::from_fn(|k| ((2. * a[k] + b[k]) / 3.).floor()),
+                std::array::from_fn(|k| ((a[k] + 2. * b[k]) / 3.).floor()),
+            ]
+        };
+        let current = palette_of(u16::from_le_bytes([block[8], block[9]]), u16::from_le_bytes([block[10], block[11]]));
+        let mut best = (cost(&current), None);
+        // Grid points near one light on the hue line, the few with the least drift.
+        let near = |target: f32| -> Vec<u16> {
+            let mut found = Vec::<(f32, u16)>::new();
+            for step in -10..=10 {
+                let l = target + step as f32;
+                let ideal = hue.map(|h| h * l);
+                let r5 = [(ideal[0] / 8.).floor(), (ideal[0] / 8.).ceil()];
+                let g6 = [(ideal[1] / 4.).floor(), (ideal[1] / 4.).ceil()];
+                let b5 = [(ideal[2] / 8.).floor(), (ideal[2] / 8.).ceil()];
+                for r in r5 {
+                    for g in g6 {
+                        for b in b5 {
+                            let code = ((r.clamp(0., 31.) as u16) << 11)
+                                | ((g.clamp(0., 63.) as u16) << 5)
+                                | b.clamp(0., 31.) as u16;
+                            let q = expand565(code);
+                            let d = off(q).iter().map(|d| d * d).sum::<f32>();
+                            found.push((HUE_WEIGHT * d + (light(q) - target).powi(2), code));
+                        }
+                    }
+                }
+            }
+            found.sort_by(|a, b| a.0.total_cmp(&b.0));
+            found.dedup_by_key(|f| f.1);
+            found.into_iter().take(12).map(|f| f.1).collect()
+        };
+        let (lo, hi) = lights
+            .iter()
+            .zip(&opaque)
+            .filter(|e| *e.1)
+            .fold((f32::MAX, 0f32), |(lo, hi), (l, _)| (lo.min(*l), hi.max(*l)));
+        for c0 in near(hi) {
+            for c1 in near(lo) {
+                if c0 == c1 {
+                    continue;
+                }
+                let (c0, c1) = if c0 > c1 { (c0, c1) } else { (c1, c0) };
+                let c = cost(&palette_of(c0, c1));
+                if c < best.0 {
+                    best = (c, Some((c0, c1)));
+                }
+            }
+        }
+        if let Some((c0, c1)) = best.1 {
+            let palette = palette_of(c0, c1);
+            let mut indices = 0u32;
+            for (i, (l, o)) in lights.iter().zip(&offs).enumerate() {
+                let k = (0..4)
+                    .min_by(|a, b| {
+                        let f = |k: usize| {
+                            let q = off(palette[k]);
+                            (l - light(palette[k])).powi(2)
+                                + HUE_WEIGHT * (0..3).map(|i| (o[i] - q[i]).powi(2)).sum::<f32>()
+                        };
+                        f(*a).total_cmp(&f(*b))
+                    })
+                    .unwrap_or(0);
+                indices |= (k as u32) << (2 * i);
+            }
+            block[8..10].copy_from_slice(&c0.to_le_bytes());
+            block[10..12].copy_from_slice(&c1.to_le_bytes());
+            block[12..16].copy_from_slice(&indices.to_le_bytes());
+        }
+    }
+}
+
 /// A BC7 `.dds` (DX10 header, `BC7_UNORM`) of `rgba` with its mip chain, as [`encode`] makes them: for the baked
 /// colour textures, where DXT1's 5:6:5 endpoints tint smooth near-grey ground magenta and green (a quarter of the
 /// texels of a warm grey ground more than 4/255 off in hue, against none here). Twice DXT1's size, DXT5's.
@@ -362,5 +525,94 @@ mod tests {
         let data = value.to_le_bytes().repeat(4);
         let texels = dds_level_rgba(dds::Format::Bc7, &data, 6, 5);
         assert!(texels.len() == 6 * 5 * 4 && texels.chunks(4).all(|t| t == [255, 1, 255, 255]));
+    }
+
+    /// A DXT5 `.dds` by the cluster-fit search alone, without [`encode_fine`]'s hue refit.
+    fn cluster_fit(width: u32, height: u32, rgba: Vec<u8>) -> Vec<u8> {
+        with_mips(true, width, height, rgba, *b"DXT5", |width, height, rgba| {
+            let format = texpresso::Format::Bc3;
+            let mut block = vec![0; format.compressed_size(width as usize, height as usize)];
+            let params = texpresso::Params { algorithm: texpresso::Algorithm::ClusterFit, ..Default::default() };
+            format.compress(rgba, width as usize, height as usize, params, &mut block);
+            block
+        })
+    }
+
+    #[test]
+    fn the_fine_encode_keeps_road_texels_on_their_hue_beside_cracks_and_stains() {
+        // Warm grey road with dark cracks (same hue, half the light) and some brown stained blocks: the
+        // road and crack texels stay within 2 % of the road's hue, the stains keep their colour.
+        let stain = |i: usize| (((i / 64) / 4) * 16 + (i % 64) / 4).is_multiple_of(7);
+        let rgba: Vec<u8> = (0..64 * 64)
+            .flat_map(|i| {
+                let l = 50. + 30. * (((i * 7919) % 101) as f32 / 101.) * if i % 5 == 0 { 0.5 } else { 1. };
+                if stain(i) {
+                    [(l * 1.5) as u8, (l * 0.9) as u8, (l * 0.4) as u8, 255]
+                } else {
+                    [(l * 1.06) as u8, (l * 0.99) as u8, (l * 0.88) as u8, 255]
+                }
+            })
+            .collect();
+        let ratio = |t: &[u8]| t[2] as f32 / (0.299 * t[0] as f32 + 0.587 * t[1] as f32 + 0.114 * t[2] as f32 + 1.);
+        let road_spread = |dds: &[u8]| {
+            let (_, _, back) = decode(dds).unwrap();
+            let road: Vec<f32> =
+                back.chunks_exact(4).enumerate().filter(|(i, _)| !stain(*i)).map(|(_, t)| ratio(t)).collect();
+            let m = road.iter().sum::<f32>() / road.len() as f32;
+            ((road.iter().map(|v| (v - m).powi(2)).sum::<f32>() / road.len() as f32).sqrt(), m)
+        };
+        let (plain, _) = road_spread(&cluster_fit(64, 64, rgba.clone()));
+        let (fine, m) = road_spread(&encode_fine(true, 64, 64, rgba.clone()));
+        assert!(fine < 0.75 * plain, "{fine} against {plain}");
+        let (_, _, back) = decode(&encode_fine(true, 64, 64, rgba)).unwrap();
+        let stained = back.chunks_exact(4).enumerate().filter(|(i, _)| stain(*i)).map(|(_, t)| ratio(t)).sum::<f32>()
+            / back.chunks_exact(4).enumerate().filter(|(i, _)| stain(*i)).count() as f32;
+        assert!(stained < m - 0.1, "{stained} {m}");
+    }
+
+    #[test]
+    fn the_fine_encode_keeps_a_dark_warm_grey_on_its_hue() {
+        // One hue (warm grey), only the light varies, dark: the refit's blocks stay within 2 % of it.
+        let rgba: Vec<u8> = (0..64 * 64)
+            .flat_map(|i| {
+                let l = 40. + 30. * (((i * 7919) % 101) as f32 / 101.);
+                [(l * 1.06) as u8, (l * 0.99) as u8, (l * 0.88) as u8, 255]
+            })
+            .collect();
+        let (_, _, back) = decode(&encode_fine(true, 64, 64, rgba)).unwrap();
+        let spread = |data: &[u8]| {
+            let r: Vec<f32> = data
+                .chunks_exact(4)
+                .map(|t| t[2] as f32 / (0.299 * t[0] as f32 + 0.587 * t[1] as f32 + 0.114 * t[2] as f32 + 1.))
+                .collect();
+            let m = r.iter().sum::<f32>() / r.len() as f32;
+            (r.iter().map(|v| (v - m).powi(2)).sum::<f32>() / r.len() as f32).sqrt()
+        };
+        assert!(spread(&back) < 0.02, "{}", spread(&back));
+    }
+
+    #[test]
+    fn the_fine_encode_refits_blocks_with_transparent_texels_on_their_opaque_ones() {
+        // The same warm grey, every texel of the left quarter of each row of blocks cut away (alpha 0, any colour):
+        // the opaque texels stay on the hue and the alpha stays as it was.
+        let clear = |i: usize| (i % 64).is_multiple_of(4) && (i / 64).is_multiple_of(2);
+        let rgba: Vec<u8> = (0..64 * 64)
+            .flat_map(|i| {
+                let l = 40. + 30. * (((i * 7919) % 101) as f32 / 101.);
+                if clear(i) {
+                    [200, 20, 20, 0]
+                } else {
+                    [(l * 1.06) as u8, (l * 0.99) as u8, (l * 0.88) as u8, 255]
+                }
+            })
+            .collect();
+        let (_, _, back) = decode(&encode_fine(true, 64, 64, rgba)).unwrap();
+        let ratio = |t: &[u8]| t[2] as f32 / (0.299 * t[0] as f32 + 0.587 * t[1] as f32 + 0.114 * t[2] as f32 + 1.);
+        let kept: Vec<f32> =
+            back.chunks_exact(4).enumerate().filter(|(i, _)| !clear(*i)).map(|(_, t)| ratio(t)).collect();
+        let m = kept.iter().sum::<f32>() / kept.len() as f32;
+        let spread = (kept.iter().map(|v| (v - m).powi(2)).sum::<f32>() / kept.len() as f32).sqrt();
+        assert!(spread < 0.02, "{spread}");
+        assert!(back.chunks_exact(4).enumerate().all(|(i, t)| (t[3] == 0) == clear(i)));
     }
 }

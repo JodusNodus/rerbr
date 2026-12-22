@@ -26,8 +26,11 @@ const EXTENSIONS: [&str; 7] = ["lbs", "dls", "mat", "trk", "col", "fnc", "ini"];
 /// map 41's): its fence posts and stage `.ini`. Its characters come from the sky map too
 /// (`rbr_render::stage::sky_map`). Both are embedded-only: the `.ini` is never read for a prepared BTB stage,
 /// and the `.fnc`'s fence geometry is identical in the vanilla and RSF installs. Drop an extension here to
-/// leave it out.
+/// leave it out. A track folder's own fences ([`OWN_FENCES`]) take the `.fnc`'s place.
 const RETAIL: [&str; 2] = ["fnc", "ini"];
+/// A track folder's own `.fnc` (ours: the track maker's rally tapes and nets), prepared in place of map 41's. No other
+/// BTB stage carries one (none of the 108 installed BTB folders, nor the RSF install's `RX_CONTENT/Tracks`, 6 Dec).
+pub const OWN_FENCES: &str = "track-1_M.fnc";
 
 /// The stage name of the BTB stage `number` prepared in `out`: `<out>/track-<number>_M`.
 pub fn stage_name(out: &Path, number: u32) -> String {
@@ -61,15 +64,21 @@ pub fn prepare(track: &Track, number: u32, _data: &Data, out: &Path) -> Result<S
     write("trk", classic::trk_from(track, crate::D3dx::Windows)?)?;
     write("col", crate::col::build(track)?)?;
     for ext in RETAIL {
-        let name = format!("Maps\\{SKY_STAGE}.{ext}");
-        // Both are always ours: a prepared BTB stage's `.ini` is never read, and the `.fnc`'s fence geometry is
-        // embedded-only (identical in the vanilla and RSF installs).
-        let bytes = rbr_formats::embedded::file(&name).expect("embedded base").to_vec();
-        write(ext, bytes)?;
+        write(ext, retail(&track.folder, ext)?)?;
     }
     // Last: a build cut short is not taken for a finished one.
     std::fs::write(out.join(SOURCE_FILE), source).map_err(|e| format!("{SOURCE_FILE}: {e}"))?;
     Ok(name)
+}
+
+/// The prepared stage's `ext` ([`RETAIL`]) for the track `folder`: its own fences ([`OWN_FENCES`]), else the embedded
+/// base's file. Both are always ours: a prepared BTB stage's `.ini` is never read, and the `.fnc`'s fence geometry is
+/// embedded-only (identical in the vanilla and RSF installs).
+fn retail(folder: &Path, ext: &str) -> Result<Vec<u8>, String> {
+    if let Some(own) = (ext == "fnc").then(|| stage_files::in_dir(folder, OWN_FENCES)).flatten() {
+        return std::fs::read(&own).map_err(|e| format!("{}: {e}", own.display()));
+    }
+    Ok(rbr_formats::embedded::file(&format!("Maps\\{SKY_STAGE}.{ext}")).expect("embedded base").to_vec())
 }
 
 /// [`BUILD`] and the names, sizes and modification times of the files in the track `folder`, hashed.
@@ -158,6 +167,21 @@ mod tests {
         assert_eq!(source(&out), Some(tracks.clone()));
         std::fs::remove_dir(&tracks).unwrap();
         assert_eq!(source(&out), None);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_folders_own_fences_replace_map_41s() {
+        let root = std::env::temp_dir().join(format!("rbr-btb-fences-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let base = rbr_formats::embedded::file(&format!("Maps\\{SKY_STAGE}.fnc")).unwrap();
+        assert_eq!(retail(&root, "fnc").unwrap(), base);
+        std::fs::write(root.join(OWN_FENCES), [2, 0, 0, 0, 0, 0, 0, 0]).unwrap();
+        assert_eq!(retail(&root, "fnc").unwrap(), [2, 0, 0, 0, 0, 0, 0, 0]);
+        // The `.ini` stays the base's.
+        let ini = rbr_formats::embedded::file(&format!("Maps\\{SKY_STAGE}.ini")).unwrap();
+        assert_eq!(retail(&root, "ini").unwrap(), ini);
         std::fs::remove_dir_all(&root).unwrap();
     }
 

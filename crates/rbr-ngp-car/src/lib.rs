@@ -544,6 +544,26 @@ pub fn wheel_centres_at_init(pack: &[PackFile]) -> Vec<Option<[f64; 3]>> {
     (0..4).map(|w| derive::pose_parts(&view, w, 0.3, None).map(|p| p.centre)).collect()
 }
 
+/// Each wheel's rest pose and motion ratio on `surface`, from the pack's files, as the JSON a car has them in.
+fn surface_poses(pack: &[PackFile], surface: &str, radius: f64) -> Result<serde_json::Value, String> {
+    let files = Files {
+        names: pack.iter().map(|f| f.name.as_str()).collect(),
+        texts: pack.iter().map(|f| decode(&f.bytes).0).collect(),
+        entries: pack
+            .iter()
+            .map(|f| if file_role(&f.name).is_some() { scan::entries(&decode(&f.bytes).0) } else { Ok(vec![]) })
+            .collect::<Result<_, _>>()?,
+    };
+    let view = derive::View { surface: Some(surface), ..files_view(&files) };
+    let wheels = (0..4).map(|w| {
+        serde_json::json!({
+            "at_init": derive::pose(&view, w, radius, None),
+            "motion_ratio_at_init": derive::centre_motion_ratio(&view, w),
+        })
+    });
+    Ok(serde_json::json!({ "suspension": wheels.collect::<Vec<_>>() }))
+}
+
 fn files_view<'a>(f: &'a Files) -> derive::View<'a> {
     derive::View { names: &f.names, texts: &f.texts, entries: &f.entries, surface: None }
 }

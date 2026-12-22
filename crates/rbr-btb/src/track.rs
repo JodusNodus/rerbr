@@ -294,6 +294,12 @@ pub struct Air {
     /// A colour look-up table in `Textures.zip` (`grade`): a 32 x 256 PNG, x green, y blue * 16 + red, RGB, that the
     /// post pass applies last, to the display-coded frame; the renderer's own look when absent.
     pub grade: Option<String>,
+    /// The stage's own sky, hour and date, each in place of the renderer's choice when the player names none: the cloud
+    /// cover's word (`clouds`, as `viewer --clouds`), the local solar hour the drive starts at (`clock`, `HH:MM`), and
+    /// the day of the year (`day`, 1 to 365).
+    pub clouds: Option<String>,
+    pub clock: Option<f32>,
+    pub day: Option<f32>,
 }
 
 impl Air {
@@ -320,6 +326,12 @@ impl Air {
             sun_tint: triple("sun_tint"),
             sun_stops: number("sun_stops"),
             grade: find_entry(air, "grade").map(|v| v.trim().to_owned()).filter(|v| !v.is_empty()),
+            clouds: find_entry(air, "clouds").map(|v| v.trim().to_owned()).filter(|v| !v.is_empty()),
+            clock: find_entry(air, "clock").and_then(|v| {
+                let (h, m) = v.trim().split_once(':')?;
+                Some(h.parse::<f32>().ok()? + m.parse::<f32>().ok()? / 60.0)
+            }),
+            day: number("day"),
         })
     }
 }
@@ -930,13 +942,14 @@ mod tests {
 
     #[test]
     fn the_air_section_reads_the_mist_and_north() {
-        let ini = "[SETTINGS]\nsunDirection=0,-1,0\n\n[ReRbrAir]\nfog_color=0.7, 0.6, 0.5\naerosol=0.3\nreach=20\nmist=0.5\nsky_tint=0.4\nnorth=0, 0, 1\nsaturation=0.75\nexposure=1.1\nsun_tint=1.1, 1.0, 0.8\nsun_stops=0\ngrade=g.png\n";
+        let ini = "[SETTINGS]\nsunDirection=0,-1,0\n\n[ReRbrAir]\nfog_color=0.7, 0.6, 0.5\naerosol=0.3\nreach=20\nmist=0.5\nsky_tint=0.4\nnorth=0, 0, 1\nsaturation=0.75\nexposure=1.1\nsun_tint=1.1, 1.0, 0.8\nsun_stops=0\ngrade=g.png\nclouds=partly\nclock=14:30\nday=290\n";
         let air = Air::parse(&rbr_formats::ini::parse(ini).unwrap()).unwrap();
         assert_eq!(air.mist, Some(0.5));
         assert_eq!((air.sky_tint, air.north), (Some(0.4), Some([0.0, 0.0, 1.0])));
         assert_eq!((air.saturation, air.exposure, air.sun_tint), (Some(0.75), Some(1.1), Some([1.1, 1.0, 0.8])));
         assert_eq!(air.sun_stops, Some(0.0));
         assert_eq!(air.grade.as_deref(), Some("g.png"));
+        assert_eq!((air.clouds.as_deref(), air.clock, air.day), (Some("partly"), Some(14.5), Some(290.0)));
         assert!(Air::parse(&rbr_formats::ini::parse("[SETTINGS]\n").unwrap()).is_none());
     }
 

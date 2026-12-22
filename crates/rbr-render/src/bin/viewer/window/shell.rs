@@ -2,6 +2,7 @@
 
 use crate::args::Args;
 use crate::draw::start_camera;
+use crate::edit::Editor;
 use crate::loading::{Loaded, Loading};
 use crate::screenshot::SIZE;
 use crate::triple::{self, Side};
@@ -32,10 +33,11 @@ pub fn run_window(
     data: Data,
     fmod_bank: Option<PathBuf>,
     default_bank: Option<rbr_sound::fmod::FmodCar>,
+    edit: Option<Editor>,
 ) -> Result<(), String> {
     let event_loop = EventLoop::new().map_err(|e| e.to_string())?;
     let mut viewer =
-        Viewer { args: Arc::new(args), data, fmod_bank, default_bank, phase: Phase::Opening, failed: None };
+        Viewer { args: Arc::new(args), data, fmod_bank, default_bank, edit, phase: Phase::Opening, failed: None };
     event_loop.run_app(&mut viewer).map_err(|e| e.to_string())?;
     viewer.failed.map_or(Ok(()), Err)
 }
@@ -48,6 +50,8 @@ struct Viewer {
     fmod_bank: Option<PathBuf>,
     /// The generated default bank instead, when the car has none (or `--default-bank` forces it).
     default_bank: Option<rbr_sound::fmod::FmodCar>,
+    /// The stage's edits (`--edit`, with `--serve`), handed to the app for the socket's commands.
+    edit: Option<Editor>,
     phase: Phase,
     /// Why the window or the load failed.
     failed: Option<String>,
@@ -66,9 +70,11 @@ impl Viewer {
     }
 
     /// The loaded scene's drive, in the loading screen's window.
-    fn run(&self, shell: Shell, Loaded { scene, renderer, sound }: Loaded) -> App {
-        let args = &*self.args;
+    fn run(&mut self, shell: Shell, Loaded { scene, renderer, sound }: Loaded) -> App {
+        let args = Arc::clone(&self.args);
+        let args = &*args;
         let Shell { window, surface, config, stale, gpu, overlay, screens, sides, hdr, .. } = shell;
+        let edit = self.edit.take();
         let camera = start_camera(&scene.stage, scene.chase);
         let running = Running {
             window,
@@ -87,7 +93,21 @@ impl Viewer {
             sides,
             hdr,
         };
-        App::new(scene, args, sound, running, self.data.clone())
+        let mut app = App::new(scene, args, sound, running, self.data.clone(), edit);
+        if let Some(socket) = &args.serve {
+            let watch = args.watch.then(|| crate::serve::stage_folder(args)).flatten();
+            match crate::serve::Server::start(socket, watch) {
+                Ok(server) => {
+                    let mut state = crate::serve::State::default();
+                    state.loaded(0.0);
+                    eprintln!("serve: ready on {}", socket.display());
+                    app.serve =
+                        Some(super::serve::Hosted { server, state, args: args.clone(), data: self.data.clone() });
+                }
+                Err(e) => eprintln!("viewer: {e}"),
+            }
+        }
+        app
     }
 }
 

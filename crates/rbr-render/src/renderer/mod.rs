@@ -80,7 +80,7 @@ use uniforms::FrameBinding;
 pub(crate) use uniforms::{LampUniform, MAX_LAMPS, MAX_STREET};
 pub use views::FrameView;
 
-pub(crate) const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+pub const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 const CLEAR_COLOR: wgpu::Color = wgpu::Color { r: 0.42, g: 0.58, b: 0.78, a: 1.0 };
 /// The binding of the frame's depth.
 pub(crate) fn depth_binding() -> wgpu::BindingType {
@@ -135,6 +135,10 @@ pub struct Renderer {
     cabin_mask: Option<crate::particles::cabin::CabinMask>,
     /// The camera is outside the car ([`Renderer::set_outside_view`]).
     outside_view: bool,
+    /// The orthographic shot's eye and forward while its frame is drawn; only
+    /// [`Renderer::render_offscreen_ortho`] sets it. Eye-derived systems read [`Renderer::camera`] instead of the
+    /// view-projection's camera, so an exact orthographic projection keeps working.
+    pub(super) ortho: Option<(Vec3, Vec3)>,
     meter_mount: Option<Vec3>,
     /// The sky gradient, drawn first ([`Atmosphere::zenith`] overhead, the fog colour at the horizon).
     sky: wgpu::RenderPipeline,
@@ -275,6 +279,16 @@ impl Renderer {
     /// The additions drawn.
     pub fn enhance(&self) -> Enhance {
         self.enhance
+    }
+
+    /// The device and queue for headless compositing (the editor's UI shot over a `shot` frame).
+    pub fn gpu_pair(&self) -> (&wgpu::Device, &wgpu::Queue) {
+        (&self.device, &self.queue)
+    }
+
+    /// The frame's depth for the editor's model preview to occlude against (the scene's reversed depth).
+    pub fn depth_view(&self) -> &wgpu::TextureView {
+        &self.depth_view
     }
 
     /// The windscreen's drops of the next frames (the pass is made on the first call).
@@ -481,6 +495,37 @@ impl Renderer {
         self.sun_mask.reset_history();
         self.volumetrics.invalidate();
         self.reset_parked();
+    }
+
+    /// Every frame's state from the start again, as a renderer's first frame has it (the exposure metered outright, the
+    /// jitter, the noise, the cascades and the histories begun): a screenshot server's frames then match a screenshot's.
+    pub fn restart_frames(&mut self) {
+        self.reset_history();
+        self.reset_exposure();
+        if let Some(taa) = &mut self.taa {
+            taa.restart();
+        }
+        if let Some(blur) = &mut self.motion_blur {
+            blur.restart();
+        }
+        self.sun_mask.restart();
+        self.cascades_drawn = Default::default();
+        self.cloud_volume.restart();
+    }
+
+    /// The next frame as a still of a moving camera (a caller stepping along a path, frame after frame): the exposure
+    /// metered outright and no motion blur from the step, while the anti-aliasing's history, the cascades and the
+    /// clouds carry on, so the frame costs what a window's frame costs.
+    pub fn next_still(&mut self) {
+        self.reset_exposure();
+        if let Some(blur) = &mut self.motion_blur {
+            blur.restart();
+        }
+    }
+
+    /// The next frame meters the exposure outright, as a first frame does (a cut to another place: a screenshot server's).
+    pub fn reset_exposure(&mut self) {
+        self.post.reset_exposure();
     }
 
     /// Drains the wheel spray's dry-dust emission since the last frame into the volumetric fog's dust trail

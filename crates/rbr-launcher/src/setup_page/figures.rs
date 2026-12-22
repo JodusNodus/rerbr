@@ -283,7 +283,9 @@ mod tests {
         let stiffer = panel.edited().unwrap().clone().unwrap();
         assert_eq!(panel.computed, 3, "{name}: only the edited setup is computed again");
         assert!(stiffer.axles[0].ride_frequency > base.axles[0].ride_frequency * 1.03, "{name}: {stiffer:?}");
-        assert!((stiffer.axles[1].ride_frequency - base.axles[1].ride_frequency).abs() < 1e-3, "{name}");
+        // The nose stands higher, so the rear carries a little more: its rate stays, its frequency within that.
+        assert!((stiffer.axles[1].wheel_rate / base.axles[1].wheel_rate - 1.0).abs() < 1e-3, "{name}");
+        assert!((stiffer.axles[1].ride_frequency - base.axles[1].ride_frequency).abs() < 3e-3, "{name}");
         let table = rows(&base, &stiffer);
         let front = table
             .iter()
@@ -353,6 +355,33 @@ mod tests {
         let cg = table.iter().find(|r| matches!(r, Row::Figure { name, .. } if name.starts_with("CG"))).unwrap();
         let Row::Figure { default, edited, .. } = cg else { unreachable!() };
         assert_ne!(default, edited);
+    }
+
+    /// The page's axle tilt and toe rod rows of a pack move that wheel's camber and toe at rest, and no other wheel's.
+    #[test]
+    fn a_pack_s_tilt_and_toe_rod_rows_turn_the_wheel_at_rest() {
+        let Some(car) = fiesta() else { return eprintln!("RBR_RSF has no the Fiesta; skipped") };
+        for surface in ["tarmac", "gravel"] {
+            let model = Physical::new(car.clone(), surface).unwrap();
+            let mut setup = model.default.clone();
+            for link in ["axle_inclination", "tie_rod_length"] {
+                let row = model.row(&format!("suspension.LF.{link}")).unwrap();
+                // The pack's steps are fine: 0.01° of tilt, 0.004° of toe.
+                let value = (0..20).fold(row.default, |v, _| row.stepped(v, -1));
+                model.set(&mut setup, row, value);
+            }
+            let mut panel = Panel::default();
+            settle(&mut panel, &model, &setup);
+            let (base, edited) = (panel.baseline().unwrap().clone().unwrap(), panel.edited().unwrap().clone().unwrap());
+            let turned = |w: usize| {
+                let (a, b) = (&base.wheels[w], &edited.wheels[w]);
+                ((b.camber - a.camber).abs().to_degrees(), (b.toe_in - a.toe_in).abs().to_degrees())
+            };
+            let moved: [_; 4] = std::array::from_fn(turned);
+            eprintln!("{surface}: camber and toe moved by {moved:?}");
+            assert!(moved[0].0 > 0.05 && moved[0].1 > 0.02, "{surface}: {moved:?}");
+            assert!(moved[1..].iter().all(|m| m.0 < 0.02 && m.1 < 0.02), "{surface}: {moved:?}");
+        }
     }
 
     /// The final drive row chooses among the pack's sets: a choice saves into the JSON patch (that path alone) and the
