@@ -1167,5 +1167,14 @@ Flat pads, 720 Hz, 80 km/h steering ramp, catalogue tyres unless stated; local d
   0.927 / 0.915 / 0.900, its median gap to NGP 2.5% / 1.2%; FWD 0.885 / 0.879 / 0.866. Largest change of a car 0.030 g.
   Spins of 102: 54 / 52 / 26. Gone on the i20 N Rally2, Fabia RS Rally2 and Fiesta Rally3, new on the Fiesta S2000
   (sideslip 52° before).
-- The power locks of 0.1.19 keep their result, but both Audi quattros spin again before and after this change: 0.1.19's
-  tests do not hold for them since the later tyre changes. Open.
+- The power locks of 0.1.19 keep seven of their nine cars from spinning; the Audi quattro A1 and A2 spin before and
+  after this change (next section).
+
+## Quattro gravel lock (0.1.24)
+
+- At 0.1.19's 45% rear power lock the Audi quattro A1 and A2 spin on the gravel ramp since a change between 0.1.19 and
+  0.1.23. Maximum sideslip at 45 / 40 / 35 / 30%: A1 110.6° / 12.3° / 6.9° / 6.0° (NGP 8.9°), A2 109.0° / 18.8° / 7.1° /
+  6.1° (NGP 9.2°). 0.1.19's rule (the highest within 2° above the reference, NGP alone now) gives 35% on both.
+- Peak g (0.881, 0.884) and 0-100 km/h (4.33, 4.14 s) unchanged; 5 km of RSF 345 at 24 m/s within 0.02 s.
+- Open: 26 of the 48 full 4WD packs spin on this ramp in Physical and not in NGP (4 spin in NGP), these two among them
+  until this change. The per-car locks treat the symptom. Data in `~/rerbr-dev/pack-surface-pose-0.1.23/`.
