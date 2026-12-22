@@ -129,3 +129,44 @@ fn the_golf_gravel_figures_are_finite() {
     assert!(f.axles.iter().all(|a| a.ride_frequency.is_finite() && a.ride_frequency > 1.0 && a.ride_frequency < 3.5));
     close(f.front_weight_share, 0.62, 0.02, "front weight share");
 }
+
+/// The wheels' stance follows the setup: the stated camber holds at the linkage's reference pose and changes with the
+/// travel the car settles to, a degree more camber leans the front wheels a degree and leaves the rear's.
+#[test]
+fn the_golf_s_wheels_stand_at_the_stated_camber_and_toe() {
+    let build = |camber: f64, toe: f64| {
+        let mut spec = golf_spec();
+        spec.axles[0].static_camber_deg = Some(camber);
+        spec.axles[0].static_toe_deg = Some(toe);
+        let mut car = rerbr_car_physics::build(&spec).expect("builds");
+        let wheels = figures(&mut car).wheels;
+        for (i, wheel) in wheels.iter().enumerate().take(2) {
+            let pose = car.kinematics(i).at(0.0, 0.0);
+            // Within the tilt the toe's rod trim gives.
+            let stated = -pose.spin_axis.z.asin().to_degrees();
+            assert!((stated - camber as f32).abs() < 0.02, "{stated} stated at the pose");
+            // The linkage's own camber change over the settled travel, by its mean slope.
+            let slope = 0.5 * (pose.spin_rate.z + car.corner_pose(i).spin_rate.z);
+            let want = stated - (slope * car.corner_travel(i)).to_degrees();
+            eprintln!("camber {camber} at the pose, {want} by the linkage at {} m", car.corner_travel(i));
+            assert!((wheel.camber.to_degrees() - want).abs() < 0.05, "{} against {want}", wheel.camber.to_degrees());
+        }
+        wheels
+    };
+    let (a, b) = (build(-1.0, 0.0), build(-2.0, 0.2));
+    eprintln!("{a:#?}\n{b:#?}");
+    let degrees = |v: f32| v.to_degrees();
+    for i in 0..2 {
+        assert!((degrees(b[i].camber - a[i].camber) + 1.0).abs() < 0.05, "a degree more camber");
+        assert!((degrees(b[i].toe_in - a[i].toe_in) - 0.2).abs() < 0.03, "0.2 degrees more toe-in");
+        assert!(degrees(a[i].caster) > 0.0 && degrees(a[i].caster) < 10.0, "caster {}", degrees(a[i].caster));
+        assert!(degrees(a[i].kingpin) > 0.0 && degrees(a[i].kingpin) < 25.0, "kingpin {}", degrees(a[i].kingpin));
+        assert!(a[i].trail > 0.0 && a[i].trail < 0.06, "trail {}", a[i].trail);
+        assert!((degrees(b[i + 2].camber - a[i + 2].camber)).abs() < 0.02, "the rear stays");
+    }
+    for w in a {
+        assert!(w.bump_travel > 0.0 && w.droop_travel > 0.0 && w.bump_travel + w.droop_travel < 0.4, "{w:?}");
+    }
+    // Left and right mirror each other.
+    assert!(degrees(a[0].camber - a[1].camber).abs() < 0.02 && degrees(a[0].toe_in - a[1].toe_in).abs() < 0.02);
+}
