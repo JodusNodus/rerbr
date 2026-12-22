@@ -96,15 +96,15 @@ same paths.
 | `RBR_RECORDINGS` | Recorded drives (`drive-*.bin`, RSF sessions); not in git, published set via `scripts/fetch-test-data.sh` |
 | `original/` | Original binaries and game data (gitignored, `SHA256SUMS` only) |
 | `data/` | Test data hashes and file lists, generator inputs |
-| `scripts/` | `rust-check.sh`, `gate.sh` (Playground and the built-in Golf), `legacy-gate.sh` (the drive2 physics check), `compat-check.sh` (Rust tests with installed data), `test.sh` (a crate's tests, binaries side by side), `heavy.sh` (the machine-wide queue), `dev-env.sh` (the `dev.env` folders), `render-shots.py` (reference shots, `data/shots.json`), `weather-sheet.py` (local weather reference), `grade-chart.py` (the `viewer --chart` ColorChecker read against its own colours), `bench.py` (worst-case frame rate), `sound-listen.sh` (1.02's sounds against ours on a local page), `school-sweep.sh` (every lesson headless), `stage-sweep.sh` (every RSF stage headless), generators of Rust tables, NGP tools |
+| `scripts/` | `rust-check.sh`, `gate.sh` (Playground and the built-in Golf), `ngp-playground-check.sh` (the NGP Golf on Playground), `compat-check.sh` (Rust tests with installed data), `test.sh` (a crate's tests, binaries side by side), `heavy.sh` (the machine-wide queue), `dev-env.sh` (the `dev.env` folders), `render-shots.py` (reference shots, `data/shots.json`), `weather-sheet.py` (local weather reference), `grade-chart.py` (the `viewer --chart` ColorChecker read against its own colours), `bench.py` (worst-case frame rate), `sound-listen.sh` (1.02's sounds against ours on a local page), `school-sweep.sh` (every lesson headless), `stage-sweep.sh` (every RSF stage headless), generators of Rust tables, NGP tools |
 
 Treat `original/`, `build/` and the recordings as local data. Do not commit their contents.
 
 ## Rust rules
 
-- NGP 7's port is frozen (tag `ngp-frozen`); it stays bit-exact against drive2 through `scripts/legacy-gate.sh`, run when a
-  change touches the NGP port, its world or its step. Physical is checked by `rerbr-car-tests` and its autopilot
-  traces. Gameplay stays bit-exact against the original's recordings.
+- NGP 7's port is frozen at tag `ngp-frozen`. The current NGP regression uses fixed Playground recordings
+  through `./dev ngp-gate PACK_DIR`. The original comparison tools are archived at `dfa33a13b`.
+  Physical is checked by `rerbr-car-tests` and its autopilot traces.
 - Presentation (rendering, sound, HUD, launcher) never changes the physics: it reads the physics' state after a step
   through `rbr_physics::step::read` (plain values; the memory image is being retired, `notes/status.md` decisions), or copies
   a payload at an existing host sink, without writing to it.
@@ -156,7 +156,7 @@ Checks take minutes and queue machine-wide (`scripts/heavy.sh`). Run the cheapes
 - A worker branch, when its change is complete: `cargo fmt --all`, `cargo clippy -p <crate>` and
   `scripts/test.sh -p <crate>` (every test binary runs even after one fails) on the touched crates, once.
   Run `scripts/gate.sh` for changes to the car, world, driving loop or Playground verification, and
-  `scripts/legacy-gate.sh` for changes to the NGP port, its world or its step. A deleted or renamed port also
+  `./dev ngp-gate PACK_DIR` for changes to the NGP port, its world or its step. A deleted or renamed port also
   updates `crates/rbr-physics/ports.csv`. The merger runs `rust-check.sh`.
 - On merging into an integration branch (whoever merges): `scripts/rust-check.sh --batch` (clippy over the touched
   crates and their dependents, the touched crates' tests) and `scripts/gate.sh`, once per batch of merges, not per
@@ -171,8 +171,8 @@ Checks take minutes and queue machine-wide (`scripts/heavy.sh`). Run the cheapes
 A Rust batch, as merged, includes:
 
 - `scripts/rust-check.sh` and `scripts/gate.sh` printing PASS with repository data.
-- Changes to the NGP port, its world or its step also require `scripts/legacy-gate.sh` to print PASS
-  (drive2 attempt 5, physics PASS 84084/84084). Changes to retail or RSF formats and loading also run the
+- Changes to the NGP port, its world or its step also require `./dev ngp-gate PACK_DIR` to print PASS.
+  Changes to retail or RSF formats and loading also run the
   relevant tests with `scripts/test.sh --compat -p <crate>` and the required data in `dev.env`.
 - For a format, a test parses every retail file it covers.
 - for visible or audible systems: before/after captures or a short audio render;
