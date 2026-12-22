@@ -410,6 +410,9 @@ pub struct Shade {
     pub grime: u8,
     /// A converted car's interior material's finish (ours, [`rbr_formats::car_parts::Finish`]).
     pub finish: Option<rbr_formats::car_parts::Finish>,
+    /// A cabin face's albedo lift, a power in hundredths (ours, `car::cabin::bake::calibrated`; `cabin_albedo` in
+    /// `cabin.wgsl`), 0 for none.
+    pub albedo_lift: u8,
 }
 
 impl Shade {
@@ -433,7 +436,8 @@ impl Shade {
             self.role as u32
                 | u32::from(self.glow.is_some()) << 3
                 | u32::from(self.grime) << 4
-                | u32::from(self.glow_kind) << 12,
+                | u32::from(self.glow_kind) << 12
+                | u32::from(self.albedo_lift) << 20,
             glow[0],
             glow[1],
             glow[2],

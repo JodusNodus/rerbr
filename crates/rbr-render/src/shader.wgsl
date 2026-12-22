@@ -153,7 +153,8 @@ struct Mode {
     // x 1: an emissive mask in `glow_texture` (`backlit`: a dial's, the start board's); y 1 when its alpha counts (not
     // DXT1); z 1 when it glows by day too (the start board's lamps).
     glow: vec4<f32>,
-    // x a glass pane's share of the mud film (`stage::Shade::grime`), 0 for none; y the car face's role (`car_role`).
+    // x a glass pane's share of the mud film (`stage::Shade::grime`), 0 for none; y the car face's role (`car_role`); z a
+    // cabin face's albedo lift (`stage::Shade::albedo_lift`, `cabin_albedo`), 0 for none.
     car: vec4<f32>,
     // The near ground's detail window in texture 0's uv (low u and v, width and height; z 0 for none;
     // `terrain_detail`).
@@ -1485,7 +1486,7 @@ fn shade_car(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
         // display grey, passed through unexposed and untonemapped by `post.wgsl`, with no reflection, sheen,
         // glow or fog on it.
         if (DEBUG_VIEW != 0u) {
-            return vec4<f32>(vec3<f32>(cabin_debug(v, n, shadowed, under_cloud, outside)), 1.0);
+            return vec4<f32>(vec3<f32>(cabin_debug(colour, v, n, shadowed, under_cloud, outside)), 1.0);
         }
         shaded = cabin_day_lit(colour, v, n, view, shadowed, under_cloud, outside, gloss, fibre);
     } else if (exterior_finish() && day_lit()) {

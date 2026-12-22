@@ -32,6 +32,7 @@ pub(super) const SHADE: Shade = Shade {
     dirt: None,
     grime: 0,
     finish: None,
+    albedo_lift: 0,
 };
 /// Alpha test of faces with an opacity map (ours, as the object lanes').
 pub(super) const ALPHA_REF: u8 = 60;

@@ -30,6 +30,7 @@ const PAINT: Shade = Shade {
     dirt: None,
     grime: 0,
     finish: None,
+    albedo_lift: 0,
 };
 /// The cabin's glass: the car glass's Fresnel over a light tint (ours: the model's tint, 74 % opaque blue, hid the
 /// crew).

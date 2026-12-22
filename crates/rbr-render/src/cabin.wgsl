@@ -162,8 +162,7 @@ fn cabin_day_lit(colour: vec3<f32>, v: VertexOut, n: vec3<f32>, view: vec3<f32>,
         around += frame.day_sky.rgb * (0.10 * ink);
     }
     around = mix(around, vec3<f32>(dot(around, vec3<f32>(0.2126, 0.7152, 0.0722))), CABIN_NEUTRAL);
-    let gamma = select(CABIN_GAMMA, 2.2, v.specular.y >= CABIN_GAUGE);
-    var albedo = min(pow(colour * CAR_ALBEDO, vec3<f32>(gamma)), vec3<f32>(ALBEDO_MOST));
+    var albedo = cabin_albedo(colour, v);
     var sheen = vec3<f32>(0.0);
     var inward = vec3<f32>(0.0);
     if (v.specular.y < CABIN_GAUGE) {
@@ -225,15 +224,32 @@ const CABIN_NEUTRAL: f32 = 0.7;
 // mirrors of the cabin about it), where its reflection stays in the car. Tried: the
 // floor alone at 0.02 and as a rough dielectric's share (both painted the i20 WRC's dark flocked dash a flat grey,
 // its texture gone), a floor in proportion to the texel (the cabin's exposure takes it back), gamma 1.5 and 1.8.
-// Not on the dials' faces, whose light has a floor of its own (`CABIN_GAUGE_LEAST`).
+// Not on the dials' faces, whose light has a floor of its own (`CABIN_GAUGE_LEAST`). Each texture is then lifted to
+// real albedos (`cabin_albedo`, 2026-12-22).
 const CABIN_GAMMA: f32 = 1.6;
 const CABIN_INWARD: f32 = 0.012;
 
+// The cabin's albedos (ours, 2026-12-22; `car::cabin::bake::calibrated`, whose bounce takes the same): a texel decoded
+// (`CABIN_GAMMA`) and lifted by its texture's power under `ALBEDO_MOST` (`mode.car.z`, `Shade::albedo_lift`: its
+// median face to a dark plastic's 0.04, its light texels kept), at least `CABIN_ALBEDO_LEAST` (black flock). The
+// dials' faces at the display's 2.2, as drawn.
+const CABIN_ALBEDO_LEAST: f32 = 0.01;
+
+// The albedo a cabin face shades with, from its texel `colour`.
+fn cabin_albedo(colour: vec3<f32>, v: VertexOut) -> vec3<f32> {
+    if (v.specular.y >= CABIN_GAUGE) {
+        return min(pow(colour * CAR_ALBEDO, vec3<f32>(2.2)), vec3<f32>(ALBEDO_MOST));
+    }
+    let lift = select(1.0, mode.car.z, mode.car.z > 0.0);
+    let raw = pow(max(colour * CAR_ALBEDO, vec3<f32>(0.0)), vec3<f32>(CABIN_GAMMA));
+    return clamp(ALBEDO_MOST * pow(raw / ALBEDO_MOST, vec3<f32>(lift)), vec3<f32>(CABIN_ALBEDO_LEAST), vec3<f32>(ALBEDO_MOST));
+}
+
 // One term of the cabin's light (`DEBUG_VIEW`) as a display grey 0..1: the vertex's open sky share (1), its near
-// openness (2), the screen-space contact shading it reads (3), or its irradiance (4) as a
-// luminance, mapped so a face lit like open sky reads mid-grey: half of its share of the open sky's light
-// (`frame.day_sky`). `post.wgsl` passes the grey through unexposed and untonemapped, so it reads as drawn.
-fn cabin_debug(v: VertexOut, n: vec3<f32>, shadowed: f32, under_cloud: f32, outside: vec4<f32>) -> f32 {
+// openness (2), the screen-space contact shading it reads (3), its irradiance (4) as a luminance, mapped so a face
+// lit like open sky reads mid-grey: half of its share of the open sky's light (`frame.day_sky`), or its albedo's
+// luminance (5). `post.wgsl` passes the grey through unexposed and untonemapped, so it reads as drawn.
+fn cabin_debug(colour: vec3<f32>, v: VertexOut, n: vec3<f32>, shadowed: f32, under_cloud: f32, outside: vec4<f32>) -> f32 {
     if (DEBUG_VIEW == 1u) {
         return clamp(1.0 - v.specular.z, 0.0, 1.0);
     }
@@ -244,6 +260,9 @@ fn cabin_debug(v: VertexOut, n: vec3<f32>, shadowed: f32, under_cloud: f32, outs
         return clamp(cabin_contact(), 0.0, 1.0);
     }
     let luma = vec3<f32>(0.2126, 0.7152, 0.0722);
+    if (DEBUG_VIEW == 5u) {
+        return dot(cabin_albedo(colour, v), luma);
+    }
     let e = cabin_irradiance(v, n, cabin_sun(v, n, shadowed, under_cloud, outside), shadowed, under_cloud, outside);
     return clamp(dot(e, luma) / max(dot(frame.day_sky.rgb, luma), 1e-4) * 0.5, 0.0, 1.0);
 }

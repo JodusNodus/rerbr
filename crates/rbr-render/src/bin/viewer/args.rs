@@ -1064,6 +1064,7 @@ mod tests {
         assert_eq!(parse("--debug-view cabin-near").unwrap().enhance.debug_view, DebugView::Near);
         assert_eq!(parse("--debug-view cabin-contact").unwrap().enhance.debug_view, DebugView::Contact);
         assert_eq!(parse("--debug-view cabin-light").unwrap().enhance.debug_view, DebugView::Light);
+        assert_eq!(parse("--debug-view cabin-albedo").unwrap().enhance.debug_view, DebugView::Albedo);
         for bad in ["--debug-view sky", "--debug-view 1"] {
             let error = match parse(bad) {
                 Ok(_) => panic!("{bad} parsed"),
