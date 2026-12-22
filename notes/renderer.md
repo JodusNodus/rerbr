@@ -3287,6 +3287,11 @@ Cockpit, bonnet and bumper meter the same 128×64 forward view from the unadjust
 The histogram reads its colour, depth and inverse. Screen fog, glare, local highlights and glass stay view-specific.
 Other cameras keep their screen meter. Across matched scenery patches the median cockpit–bonnet brightness gap
 fell from 41 to 7 of 255 at Pirttikulma and 54 to 11 at Bois de Bie, but rose from 12 to 16 in Lucéram drizzle.
+The clouds' passes go first in the frame (2026-12-22, `Renderer::draw_clouds`): drawn with the view's, after the road
+meter, its first frame saw no cloud's shadow (every later one the last frame's), and a screenshot, whose frames share
+one time and so keep the first's exposure, of a car in a cloud's shadow under broken cloud adapted to the sun: Sunny
+forest and Sunny open bonnet 1310 and 2556 cd/m2 over a road of 576 and 811 (the screen meter 434 and 860), now 533 and
+807; cockpits the same, 1.3 and 1.7 stops; clear and overcast scenes unchanged.
 
 In the cockpit the road meter bins its light as seen through the windscreen: two faces' Fresnel at the meter's
 angle to the pane (`car::cabin::pane_through`, about 0.8), so the eye adapts to the glass. Matched scenery patches,
@@ -3316,22 +3321,25 @@ reference scenes (cockpit, bonnet; chart in chase), against published values (`~
 Circular 171, Krochmann 1974, Darula and Kittler 2002, White 2017, Liu and Zhang 2025, Mefford and Flannagan 2003):
 
 - Sun and sky: the direct sun 64.6 klx at 13 degrees and 106 klx at 51 (USNO 51-54 and 101); the sky on open ground
-  5.4 klx at 13 degrees (4.5-8.5), but 23-30 klx on the "sunny" rows (light cloud) at 37-51 degrees, 2-3x a clear sky's
-  8.5-15; overcast 7.8-12.5 klx (Krochmann's overcast 11.7-16.6, a dark one 9).
-- Adaptation: sunny open bonnet EV100 14.3 (sunny 15, hazy 14); overcast and forest 10.6-11.2 (heavy overcast 12).
+  5.4 klx at 13 degrees (4.5-8.5); clear at 28-51 degrees 8.0-9.9 klx (7.3-15). The "sunny" rows (broken cloud) 17.7,
+  23.2 and 30 klx at 28, 37 and 51 degrees, about 0.83 of IES's partly cloudy sky (0.3 + 45 sin h klx, three times its
+  clear one) and a modelled broken sky's 28 klx under an 81 klx sun (MDPI Appl. Sci. 11:9190, 2021): broken cloud gives
+  more sky light than clear or overcast (CIBSE). Overcast 7.8-12.5 klx (Krochmann's overcast 11.7-16.6, a dark one 9).
+- Adaptation: sunny open bonnet EV100 14.3 (sunny 15, hazy 14), but metered on the first frame's road without the
+  clouds' shadow it stood in: 12.7 since (`draw_clouds`, above; the cockpit shares from 21-23 below took the old
+  exposure); overcast and forest 10.6-11.2 (heavy overcast 12).
 - Outside at a low sun is physical: the flat chart in the sun at 13 degrees within 0.3 stops of Lambert under the
-  sun and sky; the gravel road an albedo of 0.11-0.14. At 51 degrees the road reads 0.03-0.06 and the Clio's white
-  bonnet 0.3, and the open road's chart 2 stops under the sun, exactly the sky's alone: a shadow or the sun missing on
-  the lit draws, not settled.
+  sun and sky; the gravel road an albedo of 0.11-0.14. The sun follows its height: Sunny open (621_M) with clear sky
+  at 09:00, 13:00 and 16:00 (28-51 degrees), the flat chart within 0.9-1.0 of Lambert at 13:00 and 16:00, the road
+  ahead an albedo of 0.12-0.15 and the grass 0.074-0.084 at each hour. Under the row's broken cloud the car stood in a
+  cloud's shadow at all three (the grass 0.011-0.022, the sky's light alone), which first read as the stage's sun held
+  fixed.
 - The road through the windscreen 300-1500 cd/m2 by day (measured cabins: 400-2000). The cabin 4-8 stops under
   measured ones: roofs 0.0-1.3 cd/m2 in 8 of 9 day scenes, pillars mostly under 3, dash tops 0-320 (measured: dash top
   100-400, ceiling and lower dash under 100, the interior's bulk 80-200). Both terms: the cabin textures shade as
   albedos of 0.002-0.04 (luminance over `--debug-view cabin-light`'s irradiance; black plastic 0.04-0.05), and roofs and
   pillars take 0.1-2.4 % of the open sky's light (a cabin's centre 1-6 % of the outside's, White 2017), their bounce
   from the same dark albedos.
-- The stage's sun does not follow the sun's height: Sunny open road at 09:00, 13:00 and 16:00 (61-112 klx direct) reads
-  2,100-2,500 cd/m2 sunlit, its shade consistent (albedo 0.10-0.115), so noon is about 0.8 stops short. Likely the
-  relit bake's sun term held fixed; not fixed.
 
 Cabin albedos lifted (2026-12-22, `car::cabin::bake::albedo_lift`, `cabin_albedo`, `Shade::albedo_lift`): each cabin
 texture's area-weighted median face goes to a dark plastic's 0.04 by a power under `ALBEDO_MOST` (from 0.5, light
