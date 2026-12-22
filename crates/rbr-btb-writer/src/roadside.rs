@@ -168,3 +168,28 @@ fn grass_keeps_height_and_breaks_up_lime_green() {
     assert!(tile.chunks_exact(4).all(|p| p[3] == 87 && p[1] < 143 && i16::from(p[1]) - i16::from(p[0]) < 40));
     assert!(tile.chunks_exact(4).any(|p| p[0] != tile[0]));
 }
+
+/// Local vigour of standing grass, from 0 (close cropped) to 1 (rank).
+/// Sample in ground metres so nearby rows share breaks across road bends.
+pub fn growth(east: f64, north: f64) -> f64 {
+    let patch = |size, seed| {
+        let x: f64 = east / size;
+        let y: f64 = north / size;
+        let (i, j) = (x.floor() as i64, y.floor() as i64);
+        let row = |k| {
+            let a = random(i, k, seed);
+            a + (random(i + 1, k, seed) - a) * smooth(x - x.floor())
+        };
+        row(j) + (row(j + 1) - row(j)) * smooth(y - y.floor())
+    };
+    smooth((0.72 * patch(8.7, 1201) + 0.28 * patch(2.4, 1202) - 0.25) * 2.)
+}
+
+#[test]
+fn neighbouring_rows_share_growth_and_leave_breaks() {
+    let samples: Vec<_> = (-100..100).map(|i| growth(i as f64, -64.3)).collect();
+    assert!(samples.iter().any(|&v| v < 0.1) && samples.iter().any(|&v| v > 0.9));
+    for (i, a) in (-100..100).zip(samples) {
+        assert!((a - growth(i as f64 + 0.01, -64.3)).abs() < 0.01);
+    }
+}
