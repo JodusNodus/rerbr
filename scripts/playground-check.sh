@@ -1,22 +1,53 @@
 #!/usr/bin/env bash
-# Drive the built-in Golf over Playground's mixed loop with only repository data.
+# Drive the built-in Golf over Playground using only repository data.
 set -euo pipefail
-root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-cd "$root"
-unset RBR_RSF RBR_DATA RBR_PATCH RBR_NGP_PHYSICS RBR_CAR_PACKS
+[ -n "${RBR_HEAVY:-}" ] || exec "$(dirname "$0")/heavy.sh" "$0" "$@"
+cd "$(dirname "$0")/.."
+if [[ $# -gt 1 || ${1:-} != "" && ${1:-} != --regression ]]; then
+    echo "usage: scripts/playground-check.sh [--regression]" >&2
+    exit 2
+fi
+source scripts/test-data-env.sh
+unset RERBR_TRACE_WHEELS
 cargo build --quiet --release -p rbr-standalone
-stage=$(scripts/playground-stage.sh verification)
 id=vw-golf-ii-gti-16v-gra
 car=data/cars/$id
-out=$(mktemp -d "$root/target/playground-tests/golf-XXXXXX")
+mkdir -p target/playground-tests
+out=$(mktemp -d "$PWD/target/playground-tests/golf-XXXXXX")
 mkdir "$out/empty"
-if ! target/release/rbr-standalone --boot --btb 41 --surface gravel --stage "$stage" \
-    --data "$out/empty" --physics physical --car-spec "$car/car.json" --car-model "$car/Cars/$id/$id.sgc" \
-    --steps 50000 --top-speed 20 --autopilot "$out/drive.trace" > "$out/drive.log" 2>&1 ||
-    ! grep -q 'steps driven, finish reached,' "$out/drive.log" || [[ ! -s $out/drive.trace ]]; then
-    tail -10 "$out/drive.log" >&2
-    echo "Playground drive failed. See $out" >&2
-    exit 1
+report_failure() {
+    local status=$?
+    if ((status != 0)); then
+        echo "Playground check failed. See $out" >&2
+    fi
+}
+trap report_failure EXIT
+
+drive() {
+    local course=$1 speed=$2 label=$3 stage
+    stage=$(scripts/playground-stage.sh "$course")
+    if ! target/release/rbr-standalone --boot --btb 41 --surface gravel --stage "$stage" \
+        --data "$out/empty" --physics physical --car-spec "$car/car.json" --car-model "$car/Cars/$id/$id.sgc" \
+        --steps 50000 --top-speed "$speed" --autopilot "$out/$label.trace" > "$out/$label.log" 2>&1 ||
+        ! grep -q 'steps driven, finish reached,' "$out/$label.log" || [[ ! -s $out/$label.trace ]]; then
+        tail -10 "$out/$label.log" >&2
+        return 1
+    fi
+    printf '%s: ' "$label"
+    tail -1 "$out/$label.log"
+}
+
+if [[ ${1:-} == --regression ]]; then
+    export RERBR_TRACE_WHEELS=1
+    drive verification 20 mixed
+    drive verification 20 mixed-repeat
+    cmp "$out/mixed.trace" "$out/mixed-repeat.trace"
+    echo "mixed: repeat trace identical"
+    drive smooth 20 smooth
+    drive washboard 20 washboard
+    drive jumps 30 jumps
+    python3 -I scripts/playground-verdict.py "$out"
+else
+    drive verification 20 mixed
 fi
-tail -1 "$out/drive.log"
 rm -r -- "$out"

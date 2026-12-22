@@ -395,3 +395,8 @@ For the paired comparison, run `scripts/playground-stage.sh` first, then use
 This requires an NGP pack and physics data. With the VW Golf II GTI 16V GrpA pack on the 0.38
 route, both drivers reached 3,531.06 m with the 20 m/s cap. Physical took 238.79 s and NGP took
 239.52 s, with 0.58 km/h RMS speed difference and all seven metrics within tolerance.
+
+`scripts/gate.sh` runs the repository-only Golf on all four courses and compares two mixed-loop
+traces byte for byte. `data/playground-gate.csv` holds the finish, speed, line tracking, braking,
+cornering, suspension and jump tolerances. The initial limits use the 0.38 verification route
+driven at 20 m/s on the mixed, smooth and washboard courses and 30 m/s on the jump course.
