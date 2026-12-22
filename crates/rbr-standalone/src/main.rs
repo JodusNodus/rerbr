@@ -91,7 +91,7 @@
 //!
 //! `--autopilot OUT --boot` drives from the stage start (`live::Live::boot`, the race as `--live --boot` takes it)
 //! with a driveline-following controller (`autopilot/`) for at most `--steps` steps (`--top-speed`: the controller's top speed, m/s) and
-//! writes a playback for `harness/play.sh` to `OUT`, which holds the live steps only. `--aim` drives into a stage point
+//! writes a playback to `OUT`, which holds the live steps only. `--aim` drives into a stage point
 //! (`autopilot::Aim`).
 //!
 //! The headless run's loop runs from the recording's first frame: from the boot's step 0, each frame's physics substep

@@ -1,5 +1,5 @@
 //! A hash line of each live picture's fields, for comparing two builds where a change must leave what presentation
-//! reads as it was (`scripts/same-build.sh`): `$RBR_PICTURE_HASH` names the file, one line a picture.
+//! reads as it was: `$RBR_PICTURE_HASH` names the file, one line a picture.
 
 use std::fs::File;
 use std::hash::{DefaultHasher, Hash, Hasher};

@@ -1,5 +1,5 @@
 //! A hash of the held typed state and the constant blocks after each step, for comparing two builds where a change must
-//! leave every value as it was (`scripts/same-image.py`). The image after the boot's handover is the constant blocks
+//! leave every value as it was. The image after the boot's handover is the constant blocks
 //! alone, so this covers every word a step or presentation reads.
 
 use std::fs::File;

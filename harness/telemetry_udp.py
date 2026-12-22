@@ -19,7 +19,7 @@ does). The two files are different drives of the same stage and car, so equal fi
 field to look at, no mark is no proof.
 
 `exact` is the proof, for one drive on both sides: REFERENCE the original's packets of an RSF session
-(`scripts/rsf-session.sh` with `udpTelemetry=1`, the capture running), OURS the packets of `rbr-standalone --boot
+(an RSF session recorded with `udpTelemetry=1`, the capture running), OURS the packets of `rbr-standalone --boot
 --recording <the session's physics.bin> ... --telemetry-out OURS` (rsf_compare.py's command, which replays the
 session bit for bit), one a driving step. NGP sends before a step and ours is written after one, so the original's
 packet k (from 0) is ours N k - 1: N 1 for a drive at the game's pace, 8 for a playback (`PLAYBACK`, 8 steps a
