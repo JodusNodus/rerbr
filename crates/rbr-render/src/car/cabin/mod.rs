@@ -25,6 +25,7 @@ mod bake;
 mod bounce;
 mod gauges;
 
+pub(crate) use bake::pane_through;
 pub(crate) use bake::rgba_at_most;
 pub use bake::{bake, SunIn};
 pub use gauges::{gauge_faces, mark_gauges, Face};

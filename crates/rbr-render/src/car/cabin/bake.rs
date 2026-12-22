@@ -149,7 +149,7 @@ fn panes(mesh: &Mesh) -> impl Iterator<Item = (Vec3, f32)> + '_ {
 /// The share of the light at cosine `cos` to a clear pane's normal through its two faces, `(1 - F)^2`, `F` Schlick's
 /// with [`PANE_F0`] (`glass.wgsl`'s). Over the sky (the cosine-weighed hemisphere) it is 0.848, `cabin.wgsl`'s
 /// `CABIN_SKY_THROUGH`.
-fn pane_through(cos: f32) -> f32 {
+pub(crate) fn pane_through(cos: f32) -> f32 {
     let f = PANE_F0 + (1.0 - PANE_F0) * (1.0 - cos.clamp(0.0, 1.0)).powi(5);
     (1.0 - f) * (1.0 - f)
 }

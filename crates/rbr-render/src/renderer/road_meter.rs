@@ -4,14 +4,18 @@
 use super::frame::{mark, span, View};
 use super::Renderer;
 use crate::camera::Lens;
+use crate::car::cabin::pane_through;
 use crate::post::ROAD_SIZE;
 use crate::profile::Profiler;
 use glam::{Mat4, Vec3};
 
+/// Where the meter looks in the car's model space: ahead, 4.6 degrees down.
+const FORWARD: Vec3 = Vec3::new(0.0, -0.08, -1.0);
+
 fn lens(body: Mat4, mount: Vec3) -> Lens {
     Lens {
         eye: body.transform_point3(mount),
-        forward: body.transform_vector3(Vec3::new(0.0, -0.08, -1.0)).normalize(),
+        forward: body.transform_vector3(FORWARD).normalize(),
         up: body.transform_vector3(Vec3::Y).normalize(),
         fov: 75.0_f32.to_radians(),
         near: 0.1,
@@ -20,9 +24,12 @@ fn lens(body: Mat4, mount: Vec3) -> Lens {
 
 impl Renderer {
     /// The unadjusted driver's eye in model space for the cockpit, bonnet and
-    /// bumper views. Other cameras meter their own frames.
-    pub fn set_meter_mount(&mut self, mount: Option<Vec3>) {
+    /// bumper views. Other cameras meter their own frames. `windscreen` is the
+    /// outward normal in model space of the pane the view looks through, if any:
+    /// the eye adapts to the road as the glass passes it.
+    pub fn set_meter_mount(&mut self, mount: Option<Vec3>, windscreen: Option<Vec3>) {
         self.meter_mount = mount;
+        self.post.road.through = windscreen.map_or(1.0, |n| pane_through(n.dot(FORWARD.normalize()).abs()));
     }
 
     pub(super) fn draw_road_meter(

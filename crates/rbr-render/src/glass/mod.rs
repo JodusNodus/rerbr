@@ -213,6 +213,11 @@ impl Windscreen {
         self.point(lo + (hi - lo) * f.clamp(Vec2::ZERO, Vec2::ONE), 0.0)
     }
 
+    /// The glass's outward normal (the chart's third axis), model space.
+    pub fn normal(&self) -> Vec3 {
+        self.axes[2]
+    }
+
     /// The chart's width over its height.
     pub fn ratio(&self) -> f32 {
         let [lo, hi] = self.bounds;

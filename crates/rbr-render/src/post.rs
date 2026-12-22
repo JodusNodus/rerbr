@@ -68,6 +68,8 @@ pub(crate) struct RoadMeter {
     pub colour: wgpu::TextureView,
     pub depth: wgpu::TextureView,
     pub inverse: Option<glam::Mat4>,
+    /// The share of the light the windscreen passes toward the meter, 1 without glass.
+    pub through: f32,
     settings: wgpu::Buffer,
     groups: [wgpu::BindGroup; 2],
 }
@@ -389,7 +391,7 @@ impl Post {
         let settings = gpu_util::uniform_buffer(device, "road meter", size_of::<Meter>());
         let groups = histogram_groups(device, &meter[0], &sampler, [&colour, &depth, clouds], &settings, &histogram);
         Post {
-            road: RoadMeter { colour, depth, inverse: None, settings, groups },
+            road: RoadMeter { colour, depth, inverse: None, through: 1.0, settings, groups },
             source_layout,
             composite_layout,
             glare_layout,
@@ -478,7 +480,9 @@ impl Post {
         queue.write_buffer(&self.meter_settings, 0, bytemuck::bytes_of(&settings));
         let t = &self.targets;
         let histogram = if let Some(inverse) = self.road.inverse {
-            let road = Meter { inverse: inverse.to_cols_array_2d(), cabin_depth: 0.0, ..settings };
+            // Binned as seen through the windscreen: `pre_exposure` divides the light.
+            let pre_exposure = settings.pre_exposure / self.road.through;
+            let road = Meter { inverse: inverse.to_cols_array_2d(), cabin_depth: 0.0, pre_exposure, ..settings };
             queue.write_buffer(&self.road.settings, 0, bytemuck::bytes_of(&road));
             &self.road.groups
         } else {
