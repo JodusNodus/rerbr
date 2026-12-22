@@ -1035,13 +1035,17 @@ probably fit the wrong hour.
   - Open: the tyre's size is the model's, not the physics' (`notes/tyre-catalogue.md`); tyres welded to a dark rim
     keep the model's; a recording carries no tyre (`--drive` takes `--tyre`); the launcher's preview shows the
     model's tarmac wheels (at its size the tyres do not show).
-- Tyre place (2026-12-18, issue #26, `playback/mod.rs` `wheel_shift`): a wheel sits at its model node at rest and
-  moves by its physics anchor's motion from the drive's mean (travel, camber); the body keeps the mean offset of the
-  tyre centres (`anchor + HubOffset * axle`, HUB1). NGP's rest centres against the models' tarmac nodes (RSF packs,
-  half-track, front/rear): 208 Rally4 +39/+53 mm, Clio Rally3 +51/+49, 306 Maxi +47/+38 (out of the arches), Escort
-  Mk II -143/-110, Golf II -83/-70, 911 SC Grp4 -84/-60 (under the body); wheelbase up to 11 cm apart (Impreza N14).
-  Captures: 208 Rally4 and MG ZR in their arches, Escort Mk II out to its flares. How the original places the wheel
-  (what the exe hands LocoMotion's wheel `+0x20`) is not traced. Particles and tyre marks still take the physics.
+- Tyre place (issue #26, `playback/frames.rs` `rest_places`): across and along the car a wheel sits at its model node
+  at rest and moves by its physics tyre centre's motion (`anchor + HubOffset * axle`), the body keeping the mean offset
+  of the centres. NGP's rest centres against the models' tarmac nodes (RSF packs, half-track, front/rear): 208 Rally4
+  +39/+53 mm, Clio Rally3 +51/+49, 306 Maxi +47/+38 (out of the arches), Escort Mk II -143/-110, Golf II -83/-70, 911 SC
+  Grp4 -84/-60 (under the body); wheelbase up to 11 cm apart (Impreza N14).
+- Ride height (2026-12-22, #26): the body is drawn at the physics' own height, the model's origin at
+  `-vecCenterOfGravity` as the original draws it (`CCar::Vf28x`, the golden ghost save; HUB1's `root`), and each wheel at
+  its tyre centre's height. Fitted to the models' tarmac nodes before, 8 of 9 RSF cars sampled on gravel sat 12-57 mm too
+  low over their wheels (Fiesta WRC 2014 57, Impreza N14 46, Escort Mk II 31); the models' gravel nodes are mostly at the
+  tarmac height, so they do not give it. Recordings carry no root and keep the node fit. Particles and tyre marks take the
+  physics. The physical car's collision hull still takes the node fit (`physical::fit_body_hull`).
 - Wheel rest places (2026-11-11, `car/wheels.rs`, `tests/wheel_data.rs`): 10 of 108 installed models stack their
   tarmac wheels at one node (RSF's Fiesta Rally2 and WRC 2019, DS3 WRC, i20 R5, Rally2, WRC 2017/2020/2021, Polo WRC
   2016, Lada VFTS), turned for one side (i20s right, the others left); the Porsche 911 GT3 RS swaps its front and

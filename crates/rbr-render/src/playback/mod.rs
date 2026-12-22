@@ -11,7 +11,9 @@
 //!
 //! The car's rigid offset to the model is the mean over the four wheels of their tyre centre (`WheelPose::centre`, the
 //! car-frame hub moved by the tyre's `HubOffset`) less `model_to_body(node)`, so the body meshes sit where the wheels
-//! are. Each wheel sits at its model node at rest and moves from there as its physics anchor moves (travel, camber):
+//! are; its height is the physics' own (HUB1's root, where the original draws the model) when the drive has it, as the
+//! models' wheel nodes are at one ride height and the cars stand 3 to 5 cm higher on gravel. Each wheel sits at its
+//! model node at rest, at its tyre centre's height, and moves from there as the centre moves (travel, steering):
 //! NGP's track and wheelbase differ from the models' by up to 14 cm (issue #26: the 208 Rally4's tyres 4-5 cm out of
 //! their arches, the Escort Mk II's 11-14 cm in), so the model's arches, not the physics, set where a wheel is drawn.
 //! The roll turns each wheel about the model's lateral axis, so that a positive roll rolls the top of the
@@ -44,7 +46,7 @@ mod lead;
 pub use drive::{Drive, Sample, CAMERA_SHAKE};
 pub(crate) use frames::model_path;
 pub use frames::{car_to_stage, root_to_stage};
-use frames::{model_to_body, physics_pose, tyre_nodes, wheel_to_body, WHEEL_ROLL_AXIS};
+use frames::{model_to_body, physics_pose, rest_places, tyre_nodes, wheel_to_body, WHEEL_ROLL_AXIS};
 
 /// The fallback chase before the game's has followed a frame, and the viewer's chase view at the start: the eye is
 /// this far behind and above the body, and it looks at the body's middle. Ours.
@@ -223,8 +225,10 @@ pub struct Playback {
     parts: Vec<Part>,
     /// Model-to-body offset of the body meshes (see the module docs).
     offset: Vec3,
-    /// Per wheel, what moves its physics anchor to its model node at rest (body frame; see the module docs).
+    /// Per wheel, what moves its physics tyre centre to its drawn place at rest (body frame; see the module docs).
     wheel_shift: [Vec3; WHEELS],
+    /// Per wheel, its drawn place at rest less its model node on the body (body frame): the ride height.
+    wheel_ride: [Vec3; WHEELS],
     /// Drive time at the viewer's start, seconds from the first frame.
     clock: f64,
     /// Whether the clock stands still.
@@ -298,16 +302,15 @@ impl Playback {
         if found.contains(&false) {
             return Err(format!("the car {car} has no drawn mesh for every tyre"));
         }
-        let offset: Vec3 =
-            (0..WHEELS).map(|k| drive.mean_centre(k) - model_to_body().transform_point3(rest[k])).sum::<Vec3>()
-                / WHEELS as f32;
-        let wheel_shift =
-            std::array::from_fn(|k| offset + model_to_body().transform_point3(rest[k]) - drive.mean_anchor(k));
+        let (offset, places) = rest_places(std::array::from_fn(|k| drive.mean_centre(k)), rest, drive.root);
+        let wheel_shift = std::array::from_fn(|k| places[k] - drive.mean_centre(k));
+        let wheel_ride = std::array::from_fn(|k| places[k] - offset - model_to_body().transform_point3(rest[k]));
         let mut playback = Playback {
             drive,
             parts,
             offset,
             wheel_shift,
+            wheel_ride,
             clock: 0.0,
             paused: false,
             rate: 1.0,
@@ -836,7 +839,7 @@ impl Playback {
             let hub = part.wheel.map(|(k, _)| {
                 physics_to_stage()
                     * physics_pose(&car)
-                    * Mat4::from_translation(Vec3::from(sample.wheels[k].anchor) + self.wheel_shift[k])
+                    * Mat4::from_translation(Vec3::from(sample.wheels[k].centre()) + self.wheel_shift[k])
                     * wheel_to_body(k, Vec3::from(sample.wheels[k].axle))
             });
             let matrix = own.then(|| match (part.wheel, hub) {
@@ -923,7 +926,12 @@ impl Playback {
                         None => body * part.motion,
                     },
                 },
-                Some(_) => body * part.motion,
+                Some((k, _)) => {
+                    car_to_stage(car)
+                        * Mat4::from_translation(self.wheel_ride[k] + self.offset)
+                        * model_to_body()
+                        * part.motion
+                }
             });
             if let Some(matrix) = part.give(renderer, matrix, None) {
                 let vertices = part.placed(matrix);
