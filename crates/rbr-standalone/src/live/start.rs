@@ -257,6 +257,7 @@ impl<'a> Live<'a> {
         last
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn with(
         playback: Playback,
         game: Game,
