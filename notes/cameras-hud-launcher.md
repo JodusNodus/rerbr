@@ -466,13 +466,12 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   folder (a stray `.rar`, no skin folder), so they offer imported skins only.
 - Setups (`setup_page`, 2026-12-21). Rally, Circuit and Cars → Manage use the selected car spec. The stage's
   spec choice is shared between physics models. The named setup is remembered per car, spec and model
-  (`[setup]` for NGP, `[setup_physical]` for Physical, `<surface> <car> = <name>`). Old shared picks seed both
-  until the first save of settings. Physical resolves old names to JSON first, then LSP. An empty Physical
-  section keeps its defaults independent. Picks from other specs use `<surface>/<name>` and apply their values
-  over the selected spec. Physical marks imported LSP picks with `ngp/`, so both formats can share a name.
+  (`[setup]` for NGP, `[setup_physical]` for Physical, `<surface> <car> = <name>`). Each model lists only its own setups (user decision 2026-12-22): Physical ours in `.json`,
+  NGP the `.lsp` ones; an NGP setup picked on Physical before reads as the default. Picks from other specs use `<surface>/<name>` and apply their values
+  over the selected spec.
   Only the editor's own files on this spec allow overwrite and deletion. Save as… creates and selects a copy.
   Drafts stay in memory across switches for the session. Start uses the saved values. A failed read shows
-  the default with a warning (`setup_page::tests`, `settings::tests`). A spec car (`vehicles/<id>/car.json`) has the page too: its defaults and ranges are the files of its `ngp` namespace (`setup_page::spec_setup`, through `rbr_ngp_car::export`), its setups are `setups/<vehicles folder>/`, and `--setup` reaches the spec's core on the physical car (`rbr_ngp_car::player`) and NGP's boot as for a pack car; a spec car with no namespace (our Golf as the repository has it) has no NGP setup page: its Physical page lists the spec's own `setup` ranges (`setup_page::physical`), and the catalogue lists it with `Car::no_ngp` (listed by `catalog::ngp_offered`), which every profile but the physical car refuses before the start (`PhysicsProfile::refusal`; on the Drive page's blocker, the circuit, school and championship starts alike). Ours, every car: `<files>/setups/<car>/<surface>_<name>.lsp`
+  the default with a warning (`setup_page::tests`, `settings::tests`). A spec car (`vehicles/<id>/car.json`) has the page too: its defaults and ranges are the files of its `ngp` namespace (`setup_page::spec_setup`, through `rbr_ngp_car::export`), its setups are `setups/<vehicles folder>/`, and `--setup` takes them as a pack car's; a spec car with no namespace (our Golf as the repository has it) has no NGP setup page: its Physical page lists the spec's own `setup` ranges (`setup_page::physical`), and the catalogue lists it with `Car::no_ngp` (listed by `catalog::ngp_offered`), which every profile but the physical car refuses before the start (`PhysicsProfile::refusal`; on the Drive page's blocker, the circuit, school and championship starts alike). Ours, every car: `<files>/setups/<car>/<surface>_<name>.lsp`
   (`<car>`: the pack's folder name, a retail car's physics folder such as `c_xsara`; user decision 2026-11-04), RSF's
   naming, so a file copies into the install's `SavedGames/<pack>/` as it is. Read only: a pack car's install `SavedGames/<pack>/`
   and `rsfdata/setups/<pack>/` (RSF's `<id>_d_<surface>.lsp` copies of the defaults skipped; RSF install 2026-11-04:
@@ -512,8 +511,7 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   A core that states camber or toe as an axle's degrees (the Golf) lists those fields (camber ±half the garage's range, at
   most 5°; toe ±1.5°, step 0.05° (G)), a core that states its brakes by total torque and front share lists the share (±10 points
   (G)) in place of the line pressures. Saving writes `setups/<car>/<surface>_<name>.json` (`rbr_car_spec::car::Setup`); Start
-  writes the setup it drives with to `setup-current.json` and passes `--setup`. `.lsp` files stay listed (ours, RSF's, earlier)
-  and are read through `rbr_ngp_car::player::with_player_setup`; the NGP page lists no `.json`. `--screenshot` writes `setup-physical.png` and `setup-physical-changed.png`.
+  writes the setup it drives with to `setup-current.json` and passes `--setup`. `--screenshot` writes `setup-physical.png` and `setup-physical-changed.png`.
   A right column, "Car figures" (`setup_page/figures.rs`, Physical page only), shows the default setup's figures beside
   the edited one's, differences orange: front and rear ride frequency, front roll stiffness share, CG height, static
   stability factor; the set brake front share against the ideal at 0.6, 0.8 and 1.0 g and "rear locks first above X g"

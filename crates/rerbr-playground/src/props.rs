@@ -1,4 +1,4 @@
-//! Original roadside props from scripts/stage-props. Batch the catalogue's
+//! Original roadside props from rerbr-tracks' scripts/stage-props. Batch the catalogue's
 //! embedded GLBs directly. One shared texture and one object per small site.
 mod power;
 

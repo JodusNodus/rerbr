@@ -80,7 +80,7 @@ pub(crate) fn pack_name(pack: &car_pack::Pack) -> String {
     }
 }
 
-/// A pack car: the pack imported as a spec, which the boot's walk takes as the car's files (C5).
+/// A pack car, with its import as a spec.
 pub(crate) fn pack_source(pack: car_pack::Pack, tyre_brand: &'static str) -> Result<boot::CarSource, String> {
     let car = crate::car_spec::from_pack(&pack)?;
     Ok(boot::CarSource { name: pack_name(&pack), pack: Some(pack), tyre_brand, car })
@@ -101,33 +101,20 @@ fn setup_root_of(path: &Path, text: &str) -> Result<Vec<Node>, String> {
     Ok(root.to_vec())
 }
 
-/// The player's setup file (`--setup`), by what it holds: a car spec's setup (JSON, `rbr_car_spec::car::Setup`) or an
-/// NGP setup file's root group. A spec setup is checked against the car (an unknown path or another variant is an
-/// error) and also gives its NGP text for the boot (`rbr_ngp_car::player::ngp_setup_text`).
-fn read_setup(
-    path: &Path,
-    car: Option<&rbr_car_spec::car::Car>,
-    surface: &str,
-    physical: bool,
-) -> Result<(Option<Vec<Node>>, Option<rbr_car_spec::car::Setup>), String> {
+/// The player's setup file (`--setup`): NGP's root group, or the physical car's own (JSON,
+/// `rbr_car_spec::car::Setup`). Each physics takes only its own. Told by what the file holds: the copy beside a replay
+/// has no extension.
+fn read_setup(path: &Path, physical: bool) -> Result<(Option<Vec<Node>>, Option<rbr_car_spec::car::Setup>), String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    if !text.trim_start().starts_with('{') {
-        return Ok((Some(setup_root_of(path, &text)?), None));
+    match (text.trim_start().starts_with('{'), physical) {
+        (false, false) => Ok((Some(setup_root_of(path, &text)?), None)),
+        (true, true) => {
+            let setup = rbr_car_spec::car::Setup::from_json(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+            Ok((None, Some(setup)))
+        }
+        (true, false) => Err(format!("{}: a Physical setup; NGP takes NGP setups (.lsp) only", path.display())),
+        (false, true) => Err(format!("{}: an NGP setup; Physical takes its own setups (.json) only", path.display())),
     }
-    let spec = rbr_car_spec::car::Setup::from_json(&text).map_err(|e| format!("{}: {e}", path.display()))?;
-    // Our physical car builds from the spec's setup (a retail slot car's spec too); NGP's text is for NGP's boot.
-    if physical {
-        return Ok((None, Some(spec)));
-    }
-    let car = car.ok_or_else(|| {
-        format!(
-            "{}: a spec setup (.json) needs a pack car or a spec car (--rsf-car, --car-pack, --car-spec)",
-            path.display()
-        )
-    })?;
-    let ngp =
-        rbr_ngp_car::player::ngp_setup_text(car, surface, &spec).map_err(|e| format!("{}: {e}", path.display()))?;
-    Ok((Some(setup_root_of(path, &ngp)?), Some(spec)))
 }
 
 /// The data the run loads (with `--rsf-car`'s model in RSF's slot) and, with `--boot`, the race on `stage`.
@@ -177,15 +164,6 @@ pub fn race(args: &Args, data: Data, stage: &StageData, car: u32) -> Result<(Dat
         weather.stage(),
         weather.wet_meshes()
     );
-    // A replay runs on the setup its drive kept beside it (`replay::setup_path`): `--setup`'s file is the launcher's
-    // current setup, which a later drive overwrote. Replays from before the drives kept theirs have `--setup`'s only.
-    let kept = args.replay.as_deref().map(rbr_recording::replay::setup_path).filter(|kept| kept.exists());
-    let (setup, spec_setup) = match kept.as_deref().or(args.setup.as_deref()) {
-        Some(path) => {
-            read_setup(path, car_source.as_ref().map(|source| &source.car), surface, args.physics.is_physical())?
-        }
-        None => (None, None),
-    };
     // A replay plays only on the physics' version that drove it (`replay::physics_path`); one from before they were kept
     // is its profile's from before versioning, which plays on NGP only.
     let physics = PhysicsId::current(args.physics.name);
@@ -208,6 +186,13 @@ pub fn race(args: &Args, data: Data, stage: &StageData, car: u32) -> Result<(Dat
             ));
         }
     }
+    // A replay runs on the setup its drive kept beside it (`replay::setup_path`): `--setup`'s file is the launcher's
+    // current setup, which a later drive overwrote. Replays from before the drives kept theirs have `--setup`'s only.
+    let kept = args.replay.as_deref().map(rbr_recording::replay::setup_path).filter(|kept| kept.exists());
+    let (setup, spec_setup) = match kept.as_deref().or(args.setup.as_deref()) {
+        Some(path) => read_setup(path, args.physics.is_physical())?,
+        None => (None, None),
+    };
     if let Some(replay) = &args.replay_out {
         if let Err(e) = rbr_recording::replay::keep_setup(replay, args.setup.as_deref()) {
             eprintln!("rbr-standalone: {}: {e}; the replay keeps no setup", replay.display());
@@ -324,18 +309,17 @@ mod tests {
         std::fs::remove_dir_all(&root).unwrap();
     }
 
-    /// A `.json` setup is a car spec's: it needs a spec car, and says so; an NGP setup file reads as before.
     #[test]
-    fn a_json_setup_needs_a_spec_car() {
-        let dir = std::env::temp_dir().join("phys-spec-setup-files-race");
+    fn each_physics_takes_only_its_own_setups() {
+        let dir = std::env::temp_dir().join("each-physics-own-setups");
         std::fs::create_dir_all(&dir).unwrap();
-        let json = dir.join("tarmac_x.json");
+        let (json, lsp) = (dir.join("tarmac_x.json"), dir.join("tarmac_x.lsp"));
         std::fs::write(&json, "{\"variant\": null, \"patch\": {}}").unwrap();
-        let err = read_setup(&json, None, "tarmac", false).unwrap_err();
-        assert!(err.contains("spec setup"), "{err}");
-        let lsp = dir.join("tarmac_x.lsp");
         std::fs::write(&lsp, "((\"CarSetup\"))").unwrap();
-        assert!(read_setup(&lsp, None, "tarmac", false).is_ok());
+        assert!(matches!(read_setup(&json, true), Ok((None, Some(_)))));
+        assert!(matches!(read_setup(&lsp, false), Ok((Some(_), None))));
+        assert!(read_setup(&json, false).unwrap_err().contains("a Physical setup"));
+        assert!(read_setup(&lsp, true).unwrap_err().contains("an NGP setup"));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

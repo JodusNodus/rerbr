@@ -47,6 +47,7 @@ fn playback(frames: &[Vec<u8>]) -> Playback {
         parts: Vec::new(),
         offset: Vec3::ZERO,
         wheel_shift: [Vec3::ZERO; WHEELS],
+        wheel_ride: [Vec3::ZERO; WHEELS],
         clock: 0.0,
         paused: false,
         rate: 1.0,
@@ -114,6 +115,24 @@ fn hubs_steer_together_and_lean_in_on_both_sides() {
         assert_eq!(wheel_to_body(k, Vec3::X * side), model_to_body());
         assert_eq!(wheel_to_body(k, Vec3::ZERO), model_to_body());
     }
+}
+
+#[test]
+fn the_body_rides_at_the_physics_height_and_the_wheels_at_theirs() {
+    // The Fiesta WRC 2014 on gravel: NGP's tyre centres, its model's (tarmac) nodes and its centre of gravity.
+    let centres =
+        [(0.8, -1.242, -0.177), (-0.8, -1.242, -0.177), (0.802, 1.24, -0.166), (-0.802, 1.24, -0.166)].map(Vec3::from);
+    let nodes =
+        [(0.78, 0.196, -2.471), (-0.78, 0.196, -2.471), (0.78, 0.196, 0.016), (-0.78, 0.196, 0.016)].map(Vec3::from);
+    let (offset, places) = rest_places(centres, nodes, Some(Vec3::new(0.0, 1.24, -0.31)));
+    assert_eq!(offset.z, -0.31);
+    for k in 0..WHEELS {
+        assert_eq!((places[k].x, places[k].z), (nodes[k].x, centres[k].z));
+    }
+    // A recording has no root: the wheels keep their nodes, which put the body 5 cm lower over them.
+    let (mean, at_nodes) = rest_places(centres, nodes, None);
+    assert!((mean.z + 0.3675).abs() < 1e-4 && mean.truncate() == offset.truncate());
+    assert!((at_nodes[0].z - (mean.z + 0.196)).abs() < 1e-6);
 }
 
 #[test]

@@ -36,6 +36,7 @@ use rbr_recording::clock::StepClock;
 pub use rbr_recording::damage::Damage;
 use rbr_recording::detach::{DoorAngle, PartPose};
 pub use rbr_recording::gearbox::{Gearbox, GBX1};
+use rbr_recording::hub::Hub;
 pub use rbr_recording::hud::RaceHud;
 pub use rbr_recording::menu::Menu;
 use rbr_recording::particles::{CarDamage, Event as ParticleEvent, TyreParticles};
@@ -162,8 +163,8 @@ pub struct Live {
     /// What a step of the frames' counters is (CLK1; 1.02's from a process that sends none). Parse the frames with it
     /// (`Drive::parse_with`).
     pub clock: StepClock,
-    /// Each tyre's `HubOffset` (HUB1; 0 from a process that sends none), for the tyre centres that place the body.
-    hub_offsets: [f32; WHEELS],
+    /// The tyres' hub offsets and the model's root (HUB1), if the process sends them ([`Drive::with_hub`]).
+    hub: Option<Hub>,
     /// The car's lamps of the last frame that came back (PEV1's lights event), if the process sends them.
     pub lamps: Option<crate::lights::Lamps>,
     /// Where the race stands for the pause menu (MNU1 of the last frame that came back; the quick rally's page
@@ -244,7 +245,7 @@ impl Live {
             impacts: Vec::new(),
             rescue_called: false,
             clock: StepClock::default(),
-            hub_offsets: [0.0; WHEELS],
+            hub: None,
             lamps: None,
             menu: Menu::default(),
         })
@@ -280,9 +281,13 @@ impl Live {
         Ok(out)
     }
 
-    /// The drive of `frame`'s steps, with this process's step clock and the tyres' hub offsets.
+    /// The drive of `frame`'s steps, with this process's step clock and hub record.
     pub fn parse(&self, frame: &[u8]) -> Result<Drive, String> {
-        Drive::parse_with(frame, self.clock).map(|drive| drive.with_hub_offsets(self.hub_offsets))
+        let drive = Drive::parse_with(frame, self.clock)?;
+        Ok(match self.hub {
+            Some(hub) => drive.with_hub(hub),
+            None => drive,
+        })
     }
 
     /// Waits for the frame of the first step (the image's own call; its controls are not used).
@@ -405,9 +410,7 @@ impl Live {
         if let Some(clock) = answer.clock {
             self.clock = clock;
         }
-        if let Some(hub) = answer.hub {
-            self.hub_offsets = hub;
-        }
+        self.hub = answer.hub.or(self.hub);
         if let Some(menu) = answer.menu {
             self.menu = menu;
         }

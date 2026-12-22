@@ -2175,6 +2175,10 @@ fn the_physical_car_drives_live_in_place_of_ngp_s() {
         // wheels where NGP's tyre centres are (within 7 mm since the hub offset and the strut's kinematics).
         let ours = live.physical().unwrap().wheels();
         let ours_pose = live.physical().unwrap().pose();
+        // The drawn body's origin: NGP's body solid on the car, and less the pack's centre of gravity on ours.
+        let (ngp_root, cg) = (rbr_physics::step::read::model_root(live.runner()), live.physical().unwrap().car.body().cg);
+        eprintln!("model root: NGP {ngp_root:?}, ours {:?}", cg.map(|v| -v));
+        assert!((0..3).all(|i| (ngp_root[i] + cg[i]).abs() < 0.01), "{ngp_root:?} against {cg:?}");
         for k in 0..4 {
             let ngp_centre = rbr_recording::pose::WheelPose { hub_offset: hubs[k], ..ngp_wheels[k] }.centre();
             let ours_centre = ours[k].pose.centre();

@@ -151,9 +151,6 @@ version is refused.
   Textual differences from the original: number text (`1395.0` -> `1395`, `+0.300` -> `0.3`) and the white space inside a
   claimed value; nothing else. Of 504 files in 42 packs 194 are byte-identical, the others identical token for token
   (numbers equal as `f32`); test `every_rsf_pack_round_trips` (`RBR_RSF`).
-- A player's setup file reads through the same mapping (`rbr_ngp_car::player::with_player_setup`): its values go into the
-  exported default setup text, the pack is imported again, and the difference of the resolved cars is a spec setup
-  `player` (`physical-car.md` "Setups"; a key the import leaves verbatim in the namespace has no effect).
 - Derived views (recomputed on import, ignored on export, `Derived` provenance): `wheelbase` (|front - rear `vecDriveAxleJointPos_VF` y| of
   the left wheels), `driveline.layout` (low nibble of `Features_NGP`: 3/4 FWD, 5 RWD, 1/6/7 AWD), `gear_ratios`,
   `reverse_ratio` (the default tarmac setup's `GearIdN` rows of `GearListNNGear/Pinion`, gear over pinion, as the game's
@@ -264,7 +261,7 @@ derived = recomputed on import, ignored on export, `Source::Derived` in the prov
 | Group | Owned (core field <- NGP key) | Derived views | Stays in the namespace (why) |
 | --- | --- | --- | --- |
 | Suspension geometry, per corner (`suspension[w]`, kind `strut`) | `lower_arm_pivot`, `lower_arm_axis`, `lower_arm_length`, `rack_end` <- `vecJointMount_VF`, `vecJointAxis_VF`, `WishboneLength`, `vecSteeringMount_VF` (surface and options files); `rack_axis` <- `vecSteeringAxis_VF`; `top_mounts` <- `vecTopMount00-07`; `tie_rod_length`, `top_mount_choice`, `platform_height`, `axle_inclination` (the default setups') <- `SteeringRodLength`, `TopMountSlot`, `StrutPlatformHeight`, `WheelAxisInclination`. Positions NGP frame -> ISO, exact | `at_init`: hub, contact height, spin axis, strut axis, camber, toe, from the physics' own pose functions (`wheel::refresh::{strut_geometry, linkage, hub_frame, place_hub}`, `inclined_axle`, `rest_travel`, 53-bit) at the rest travel (`0.67 droop + 0.33 bump` stop positions), steering centred, no damage, default tarmac setup; and the knuckle's points at that pose, `lower_ball_joint`, `strut_slide_axis`, `tie_rod_outer` (the knuckle as a car: with the owned points they close the MacPherson linkage, tie rod within 1e-4 m, strut length within 1.5e-4 m on every pack). `tyres[a].hub_offset` <- `HubOffset_NGP` (owned, as is) | `StrutDimX/Z`, `vecStrutRodMount_SF`, `vecStrutHubPoint_SF`, `vecStrutHubAxis_SF`, `WishboneSign`, `SteeringSign` (the strut fit in its own frame: what they mean as a car is the derived pose, not a field); `InnerBump/OuterBumpRubberPos` (read by the view); `vecPosOffset_NGP` (the drive axle's joint offset, the driveshaft only); top-mount deformation keys (damage) |
-| Driveline (`driveline.diffs.{centre,front,rear}`, `rear_torque_split`, shift times) | per diff `preload_torque` <- `*DiffMaxTorque` (the mapped diff's goes to `scale_torque` instead: the same key, its scale torque there, its preload elsewhere), `lock_power` <- `*DiffThrottle_00`, `lock_coast` <- `*DiffBrake_00` (the first knot of the control unit's maps, which NGP's lock reads); `lock_throttle`, `lock_brake`, `lock_speed` curves (11 knots: pedal maps evenly over 0..1, speed map over its velocity keys, m/s), as the base setup has them (a differing surface's whole map is its default setup's patch) <- `*DiffThrottle_*`, `*DiffBrake_*`, `*SpeedMapVelocity_*`/`*SpeedMapFactor_*` of each surface's default setup; `gear_engage_time`, `gear_disengage_time`, `shift_latency` <- `GearActuatorEngageTime_NGP`, `GearActuatorDisengageTime_NGP`, `ShiftLatency_NGP` | `diffs.*.kind` (open, locked, torque_biasing, viscous, mapped) from the nibbles of `Features_NGP` (types 2, 3, 4, 5, 1; the mapping is in `rbr-ngp-car` only); `rear_torque_split` = `TorqueSplit_NGP`/100 only for drivetrain type 7 (NGP uses 0.5 for the others, whatever the key says); `layout`, gear and final ratios as before | `Features_NGP` (a packed word: drivetrain, diff types and feature bits), the left-foot centre maps, the gear list; no clutch capacity or clutch inertia exists in the packs (`MaxTorque_NGP` is the engine's peak, already the torque curve's scale), so the clutch is these three times only |
+| Driveline (`driveline.diffs.{centre,front,rear}`, `rear_torque_split`, shift times) | per diff `preload_torque` <- `*DiffMaxTorque` (the mapped diff's goes to `scale_torque` instead: the same key, its scale torque there, its preload elsewhere), `lock_power` <- `*DiffThrottle_00`, `lock_coast` <- `*DiffBrake_00` (the first knot of the control unit's maps, which NGP's lock reads; a torque-biasing diff's halved, with its `*DiffMapLockPct*` range, as NGP holds half its number: `Conv::Lock`, holes ending in `.ngp_lock`, [ngp.md](ngp.md#differential-locks); a filled car's stand as its source has them); `lock_throttle`, `lock_brake`, `lock_speed` curves (11 knots: pedal maps evenly over 0..1, speed map over its velocity keys, m/s), as the base setup has them (a differing surface's whole map is its default setup's patch) <- `*DiffThrottle_*`, `*DiffBrake_*`, `*SpeedMapVelocity_*`/`*SpeedMapFactor_*` of each surface's default setup; `gear_engage_time`, `gear_disengage_time`, `shift_latency` <- `GearActuatorEngageTime_NGP`, `GearActuatorDisengageTime_NGP`, `ShiftLatency_NGP` | `diffs.*.kind` (open, locked, torque_biasing, viscous, mapped) from the nibbles of `Features_NGP` (types 2, 3, 4, 5, 1; the mapping is in `rbr-ngp-car` only); `rear_torque_split` = `TorqueSplit_NGP`/100 only for drivetrain type 7 (NGP uses 0.5 for the others, whatever the key says); `layout`, gear and final ratios as before | `Features_NGP` (a packed word: drivetrain, diff types and feature bits), the left-foot centre maps, the gear list; no clutch capacity or clutch inertia exists in the packs (`MaxTorque_NGP` is the engine's peak, already the torque curve's scale), so the clutch is these three times only |
 | Setup parameters (`setup`, by the field they adjust) | `min`, `max`, `step` per parameter, or a discrete `values` list (ascending; `driveline.final_drive`: the ratios the `FinalDriveOptions` x `DropGearOptions` rows make, a variant's patch `setup.driveline.final_drive.values` where a surface's options differ; absent in a range's JSON) (plain; a surface's differing range is its variant's patch), from every `<name>Min/Max/Step` of the options files; unit converted (the lock-percent ranges /100, `MaxSteeringLockRange` turns to rad; the rest is SI already); `Pct` ranges are the power lock's range, which the coast lock shares | the value a parameter starts at is the named field's own (the car is its default setup): no copy | 74 parameters (Lancia Delta; 39 name a core field and 35 not) (`corners.LF.spring_rate`, `axles.front.anti_roll_bar`, `brakes.max_pressure.front`, `steering.steering_wheel_lock_rad`, `suspension.LF.platform_height`, `driveline.diffs.rear.preload_torque`, ...); the others are named `ngp:<group>.<name>` (spring length, helper springs, tyre pressure, gear torque ranges, final drive and drop gear ranges, map speed ranges, handbrake release): their field is not in the core yet |
 
 Frame: positions are in the source's frame, which the core says instead of assuming: ISO axes, the origin of an NGP pack
@@ -313,7 +310,7 @@ touched. The boot (`boot::CarPack::init_nodes`) hands these trees to the loader 
 parsed files; a player's `--setup` file remains the boot's overlay over the default setup. No LSP text is
 rendered for the init.
 
-**Switch.** `--car-spec` is a car source of its own with the generic flags (`--car-spec FILE --car-model PATH`;
+**Switch** (packs reversed 2026-12-22, see "NGP's boot reads the pack's own files"). `--car-spec` is a car source of its own with the generic flags (`--car-spec FILE --car-model PATH`;
 the temporary folder and `SpecPack` are gone, and the step-2 `--rsf-car --car-spec` combination is removed — a
 spec car carries no pack at all). Normal pack loading builds them
 the same way from the pack (`car_spec::from_pack`: `car_pack::Pack::files` → `rbr_ngp_car::import` →
@@ -345,16 +342,13 @@ loaded through the spec), `scripts/ngp-car-spec-drive-check.sh` PASS (8 packs ×
 reads a pack file for it). Load cost (Fiesta Rally2, stage 504, boot + 120 steps, 3 runs each): old pack path 0.419-0.433 s,
 spec path 0.418-0.435 s — indistinguishable (the import itself is ~10 ms). A spec built by hand (no `ngp` namespace) is filled by step 4's `fill_ngp`.
 
-## State (C5: the walk takes the spec; every car loads through it)
+## State (NGP's boot reads the pack's own files)
 
-The boot's car input is `boot::CarSource` (the spec, its tyre brand, the pack it came from, its name); a retail slot
-car has none and the boot imports its physics folder in NGP's `physics.rbz` as a spec (`car_spec::retail`,
-`rbr_ngp_car::import`), so every car goes one way. The walk (`boot::walk`) builds the car's files for the surface
-from the spec at walk time (`car_items`: `rbr_ngp_car::init_nodes`, used once, not stored) and reads no pack file;
-prime, `physics.lsp`, the brand's `tyres.lsp` and the school's setup stay files, the player's setup an overlay. Gone:
-`CarPack::init_nodes`, the pack-file and stored-tree lookups. Proof: `boot::tests::the_walk_from_the_spec_is_the_walk_from_the_files`
-(the walk's records byte-equal and the registry equal, files against spec): 8 retail slots and 102 RSF packs × 3
-surfaces, 330 walks, no slot refused (2026-12-16).
+NGP's walk (`boot::walk`, `car_file`) reads a pack's files, or a retail slot's in NGP's `physics.rbz`, as they are. Only a
+car with no pack (`--car-spec`: AC's, the Golf) has its files made from its spec (`rbr_ngp_car::init_nodes`). The physical
+car takes the spec, a pack's import (`boot::CarSource`). Until 2026-12-22 every car went through the spec
+(step 3's switch, C5). `boot::tests::the_walk_from_the_spec_is_the_walk_from_the_files` keeps the two equal: the walk's
+records byte for byte and the registry, 8 retail slots and every RSF pack x 3 surfaces.
 
 ## State (step 4: the fill, and the core's physical fields)
 

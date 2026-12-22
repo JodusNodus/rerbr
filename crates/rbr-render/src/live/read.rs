@@ -11,7 +11,7 @@ use rbr_recording::dash::{Dash, DSH1};
 use rbr_recording::detach::{self, DoorAngle, PartPose};
 use rbr_recording::flow::{Flow, FLW1};
 use rbr_recording::gearbox::{Gearbox, GBX1};
-use rbr_recording::hub::{self, HUB1};
+use rbr_recording::hub::{self, Hub, HUB1};
 use rbr_recording::input::Payload;
 use rbr_recording::laps::{Laps, LAP1};
 use rbr_recording::live as records;
@@ -54,8 +54,8 @@ pub(super) struct LiveFrame {
     pub(super) flow: Option<Flow>,
     /// CLK1, the steps' game time.
     pub(super) clock: Option<StepClock>,
-    /// HUB1, the tyres' hub offsets.
-    pub(super) hub: Option<[f32; WHEELS]>,
+    /// HUB1, the tyres' hub offsets and the model's root.
+    pub(super) hub: Option<Hub>,
     /// MNU1, where the race stands for the pause menu.
     pub(super) menu: Option<Menu>,
     /// SCH1, where the rally-school lesson stands, on a school drive.

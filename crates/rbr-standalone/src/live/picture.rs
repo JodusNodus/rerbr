@@ -53,7 +53,7 @@ pub struct Picture {
     pub ngp_sound: Vec<u8>,
     /// GBX1: the gear ratios and the drive speed and SHF1: the shift points ([`CarData::gearbox_records`]).
     pub gearbox: Vec<u8>,
-    /// HUB1: each tyre's `HubOffset` (`hub_offsets`), then TYR1: its temperatures (`tyre_temperatures`).
+    /// HUB1: each tyre's `HubOffset` and the model's root (`car_hub`), then TYR1: its temperatures (`tyre_temperatures`).
     pub hub: Vec<u8>,
     /// The tagged FMB1 record: what NGP's FMOD block takes from the car beyond SND1 (`rbr_recording::sound::FmodBlock`).
     pub fmod_block: Vec<u8>,
@@ -152,7 +152,7 @@ impl Picture {
             flow: Flow::default().to_bytes(),
             ngp_sound: rbr_physics::step::read::ngp_sound_record(runner),
             gearbox: data.gearbox_records(),
-            hub: [hub::record(hub_offsets(runner)), tyre::record(tyre_temperatures(runner))].concat(),
+            hub: [hub::record(car_hub(runner)), tyre::record(tyre_temperatures(runner))].concat(),
             fmod_block: {
                 let block = rbr_physics::step::read::fmod_block(runner);
                 let mut out = Vec::new();
@@ -180,9 +180,10 @@ impl Picture {
     /// [`crate::physics::physical::Physical::tyres`]), the dents and carried words of the car's own damage (a healthy car's
     /// without any), no detached part (none detaches) and both doors attached at their rest angle.
     pub fn physical(car: &crate::physics::physical::Physical, race: RaceHud, splits: &Splits) -> Self {
+        use rerbr_car_contract::CarPhysics;
         let data = CarData::physical(car);
-        let no_offsets = hub::record([0.0; 4]);
-        let hub = [no_offsets, tyre::record(car.tyres())].concat();
+        let root = car.car.body().cg.map(|v| -v);
+        let hub = [hub::record(hub::Hub { offsets: [0.0; 4], root }), tyre::record(car.tyres())].concat();
         // The turbo words (shaft, boost, blow-off, anti-lag) are the engine model's telemetry.
         let mut sound = car.sound();
         let (telemetry, turbo) = car.car.engine_telemetry();
@@ -220,6 +221,11 @@ impl Picture {
             carried: carried_record,
         }
     }
+}
+
+/// NGP's tyres and model on its car, for HUB1.
+fn car_hub(runner: &rbr_physics::step::runner::Runner) -> hub::Hub {
+    hub::Hub { offsets: hub_offsets(runner), root: rbr_physics::step::read::model_root(runner) }
 }
 
 /// Each wheel's tyre `HubOffset` ([`rbr_physics::step::read::hub_offsets`]); 0 for a wheel not built.

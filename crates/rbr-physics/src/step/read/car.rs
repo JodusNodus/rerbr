@@ -33,6 +33,13 @@ pub fn car_state(runner: &Runner) -> CarState {
     })
 }
 
+/// The car model's origin in the car's frame, `-vecCenterOfGravity` (the body definition's), where
+/// `CCar::Xform8130` (0x4e8130) of zero puts the drawn car.
+pub fn model_root(runner: &Runner) -> [f32; 3] {
+    let centre = state(runner, |s| s.car(|view, car| view.body_base(view.body(car)))).expect("the body's definition");
+    [-centre.x, -centre.y, -centre.z]
+}
+
 /// `CDriveLine::Sample` (0x50b180) on the physics' drive line at `distance`: its xyz.
 pub fn drive_line_point(runner: &Runner, distance: f32) -> [f32; 3] {
     use crate::stage::layout::StageView;

@@ -315,7 +315,7 @@ impl Gearboxes {
     }
 }
 
-/// The two editors use different formats. Until both sections existed the name in [setup] was shared.
+/// Each physics has its own setups.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct SetupChoices {
     pub ngp: Picks,
@@ -324,17 +324,10 @@ pub struct SetupChoices {
 
 impl SetupChoices {
     fn parse(sections: &[ini::Section]) -> Self {
-        let find = |name| sections.iter().find(|s| s.name == name);
-        let ngp = find("setup").map(Picks::parse).unwrap_or_default();
-        let physical = find("setup_physical").map(Picks::parse).unwrap_or_else(|| {
-            // Resolve the old name against the car's files when they become available. An empty
-            // [setup_physical] is an explicit reset and must never inherit the NGP choice again.
-            let mut shared = ngp.clone();
-            for (_, _, name) in &mut shared.0 {
-                *name = format!("legacy/{name}");
-            }
-            shared
-        });
+        let picks = |name| sections.iter().find(|s| s.name == name).map(Picks::parse).unwrap_or_default();
+        let (ngp, mut physical) = (picks("setup"), picks("setup_physical"));
+        // Until 2026-12-22 Physical could pick an NGP setup.
+        physical.0.retain(|(_, _, name)| !name.starts_with("ngp/") && !name.starts_with("legacy/"));
         Self { ngp, physical }
     }
 
@@ -967,16 +960,16 @@ mod tests {
     }
 
     #[test]
-    fn legacy_setups_seed_both_editors_once_and_default_stays_independent() {
-        let mut settings = Settings::parse("[setup]\ngravel Evo II = tarmac/Fast\n");
-        assert_eq!(settings.setups.ngp.of("Evo II", "gravel"), Some("tarmac/Fast"));
-        assert_eq!(settings.setups.physical.of("Evo II", "gravel"), Some("legacy/tarmac/Fast"));
-        settings.setups.physical.set("Evo II", "gravel", None);
-        let mut loaded = Settings::parse(&settings.to_text());
-        assert_eq!(loaded.setups, settings.setups);
-        loaded.setups.physical.set("Evo II", "gravel", Some("Loose"));
-        loaded.setups.ngp.set("Evo II", "gravel", None);
-        assert_eq!(Settings::parse(&loaded.to_text()).setups, loaded.setups);
+    fn each_physics_keeps_its_own_setup_choices() {
+        let text = "[setup]\ngravel Evo II = tarmac/Fast\n\n[setup_physical]\ngravel Evo II = ngp/tarmac/Fast\n\
+                    snow Evo II = legacy/Ice\ntarmac Evo II = Loose\n";
+        let setups = Settings::parse(text).setups;
+        assert_eq!(setups.ngp.of("Evo II", "gravel"), Some("tarmac/Fast"));
+        // An NGP setup picked on Physical before is the default.
+        assert_eq!(["gravel", "snow", "tarmac"].map(|s| setups.physical.of("Evo II", s)), [None, None, Some("Loose")]);
+        let settings = Settings { setups, ..Settings::default() };
+        assert_eq!(Settings::parse(&settings.to_text()).setups, settings.setups);
+        assert_eq!(Settings::parse("[setup]\ngravel Evo II = Fast\n").setups.physical, Picks::default());
     }
 
     #[test]

@@ -391,8 +391,8 @@ impl Form {
             }
             self.car_surface_row(rows);
             self.select_setup();
-            let tip = "Remembered separately for each car, spec and physics model. Physical can import NGP setups. \
-                       Save a copy to keep your changes.";
+            let tip =
+                "Remembered separately for each car, spec and physics model. Each physics model has its own setups.";
             labelled(rows, "Setup", tip, |ui| {
                 let width = (ui.available_width() - 60.0).clamp(120.0, 230.0);
                 ui.allocate_ui_with_layout(egui::vec2(width, 26.0), Layout::left_to_right(Align::Center), |ui| {

@@ -1,7 +1,6 @@
-//! The car's spec, the boot walk's input for the car's files (C5, `notes/car-model.md`): from `--car-spec`, from a
-//! pack (pack -> spec), or from a retail slot's physics folder in NGP's `physics.rbz` (`rbr_ngp_car::import_retail`). The walk builds the car's files
-//! for the surface from it (`rbr_ngp_car::init_nodes`, inside the boot). No pack text is rendered or written. A spec
-//! without an `ngp` namespace is refused for NGP's boot (the faithful init needs it), not for our physical car.
+//! The car's spec, the physical car's input and what a spec setup is read over: from `--car-spec`, or a pack's import.
+//! NGP's boot reads a pack's own files, and makes a car's with no pack from its spec (`rbr_ngp_car::init_nodes`), so a
+//! spec without an `ngp` namespace is refused for NGP's boot, not for our physical car.
 
 use rbr_car_spec::car::Car;
 use rbr_formats::car_pack;
@@ -20,7 +19,7 @@ pub fn from_spec(path: &Path, ngp: bool) -> Result<Car, String> {
     Ok(car)
 }
 
-/// `pack` as a spec (`rbr_ngp_car::import`): normal pack loading, so the gate drives the spec path.
+/// `pack` as a spec (`rbr_ngp_car::import`).
 pub fn from_pack(pack: &car_pack::Pack) -> Result<Car, String> {
     let name = pack.path().file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let files: Vec<rbr_ngp_car::PackFile> =

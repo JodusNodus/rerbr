@@ -68,6 +68,19 @@ refused (`validate`). RSF's 7.5.779 and later releases are checked, then added, 
   their addresses directly in its runtime settings; `stage::layout::CollisionQuery` decodes operands only for
   snapshots.
 
+## Differential locks
+
+- A torque-biasing diff (type 4) of lock `x` sets its lock torque each step to `(r lo - hi) / (r + 1)`, `r = (1 + x) / (1 - x)`,
+  at least the preload (`engine_driveline::diff::biasing`). `lo` and `hi` are the outputs' torques with the last step's
+  transfer in them, so with axle torque `T` it is `x T / 2 - L` for the transfer `L` in force, and averages `x T / 4`:
+  half of what a limited-slip diff of lock `x` holds.
+- Measured on the gravel ramp, rear axles at `x = 0.50` slipping at 1000-2000 N m on power, two lock torques over the axle's:
+  0.244-0.251 (Focus WRC 06, i20 WRC 2017, Mazda 323 BF).
+- The core states what a diff holds, so the import halves these locks and their ranges and the export doubles them
+  (`rbr-ngp-car`, `Conv::Lock`). Viscous, mapped and locked diffs keep their numbers.
+- Open: a car `fill` makes from a core of its own (the Golf, AC cars) writes its lock as it stands, so NGP holds half
+  of it.
+
 ## Shape in the code
 
 One behaviour (NGP's): patched ports hold only the NGP arm with NGP state required; unchanged ports keep
