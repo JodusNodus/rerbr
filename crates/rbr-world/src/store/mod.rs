@@ -3,6 +3,13 @@
 
 use crate::mem::Mem;
 
+pub mod boot_store;
+pub mod const_blocks;
+pub mod defs;
+mod layout;
+pub mod records;
+pub use layout::{check_table, first_difference, word_fields, Field, FieldInfo, Object, Real, Tabled, Value};
+
 /// Raw word access on a store's image.
 pub trait Raw {
     fn mem(&self) -> &Mem;

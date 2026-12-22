@@ -49,7 +49,7 @@ impl ConstBlocks {
     }
 
     /// An image of the blocks alone, with NGP's runtime (`runtime`) where the boot's image has one.
-    pub fn into_mem(self: Arc<Self>, runtime: Option<Arc<crate::ngp::layout::runtime::Runtime>>) -> Mem {
+    pub fn into_mem(self: Arc<Self>, runtime: Option<Arc<crate::mem::runtime::Runtime>>) -> Mem {
         let mut mem = Mem::with_backend(self);
         if let Some(runtime) = runtime {
             mem.set_ngp_runtime(runtime);

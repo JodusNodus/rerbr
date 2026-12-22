@@ -59,7 +59,7 @@ pub trait SolidCtorHost {
 }
 
 /// The size `CSolid::NewDef` asks the heap for: the definition block (`CSolid::CDef`).
-pub const DEF_SIZE: u32 = 0x1F0;
+pub use rbr_world::store::defs::DEF_SIZE;
 
 /// `CSolid::CDef`'s vtable (0x73fafc), at +0 after the body definition's base.
 const SOLID_DEF_VTABLE: u32 = 0x0073_FAFC;

@@ -14,12 +14,9 @@
 //! per field (the Mem accessor), and the [`Object`] impl with `lift`, `lower` and the owned byte ranges the round-trip
 //! test and the twin run use.
 
-pub mod boot_store;
-pub mod const_blocks;
+pub use rbr_world::store::{boot_store, const_blocks, records};
 pub mod defs;
-mod layout;
-pub mod records;
 pub mod typed;
-pub use layout::{check_table, first_difference, word_fields, Field, FieldInfo, Object, Real, Tabled, Value};
+pub use rbr_world::store::{check_table, first_difference, word_fields, Field, FieldInfo, Object, Real, Tabled, Value};
 
 pub use rbr_world::store::Raw;

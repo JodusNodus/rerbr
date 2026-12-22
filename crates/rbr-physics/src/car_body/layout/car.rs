@@ -82,11 +82,11 @@ pub fn solid_scratch_at(car: u32) -> u32 {
 }
 
 /// The global `E60Flow::M5666b0` answers with when the flow's host object is not uniform.
-pub const DAMAGE_SELECT: u32 = 0x0166_084C;
+pub use rbr_world::exe_view::DAMAGE_SELECT;
 
 /// The season daemon's pointer (`g_79host28`), whose +0x8e84 word, the season's skill, is the flow's mode when the
 /// host object is not tagged 0x7b.
-pub const SEASON_DAEMON: u32 = 0x007D_6128;
+pub use rbr_world::exe_view::SEASON_DAEMON;
 
 /// Where `roll_bar_cell(i, j)` lives.
 pub fn roll_bar_cell_at(car: u32, i: u32, j: u32) -> u32 {

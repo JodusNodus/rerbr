@@ -153,14 +153,37 @@ pub struct Singletons {
     pub season_skill: u32,
 }
 
-use crate::car_body::layout::{CURRENT_CAR, DAMAGE_SELECT, FLOW_OBJECT, SEASON_DAEMON};
-use crate::physics_core::layout::{CELL_GRID_GLOBAL, PHYSICS_GLOBAL, SIGNAL_MANAGER, TELEMETRY_GLOBAL};
+/// The signal manager (`g_signalManager`).
+pub const SIGNAL_MANAGER: u32 = 0x0089_3600;
+/// The replay manager (`g_e19Ptr893634`), the telemetry receiver of the contact loop.
+pub const TELEMETRY_GLOBAL: u32 = 0x0089_3634;
+/// The physics object (`g_1659b70`).
+pub const PHYSICS_GLOBAL: u32 = 0x0165_9b70;
+/// The cell grid global (`g_8eb794`) the detectors look their cells up on (`CCellGrid`).
+pub const CELL_GRID_GLOBAL: u32 = 0x008e_b794;
+/// The physics definition global (`g_1659b6c`).
+pub const PHYSICS_DEF: u32 = 0x0165_9b6c;
+/// The wall manager global (`0x7c63c8`, one of [`STATICS`]): its word is the wall manager.
+pub const WALL_MANAGER_GLOBAL: u32 = 0x007c_63c8;
+/// The player's car (`g_8ef660`).
+pub const CURRENT_CAR: u32 = 0x008e_f660;
+/// The damage selection (`g_166084c`).
+pub const DAMAGE_SELECT: u32 = 0x0166_084c;
+/// The flow object (`g_165fa90`).
+pub const FLOW_OBJECT: u32 = 0x0165_fa90;
+/// The season daemon's pointer (`g_79host28`).
+pub const SEASON_DAEMON: u32 = 0x007d_6128;
+
+/// The wall manager (`WALL_MANAGER_GLOBAL`'s word, one of [`STATICS`]).
+pub fn wall_manager() -> u32 {
+    data(WALL_MANAGER_GLOBAL)
+}
 
 /// The wall manager's wall (`manager + 4`): the run's capture, else `mem`'s word.
 pub fn manager_wall<R: crate::store::Raw + ?Sized>(mem: &R, manager: u32) -> u32 {
     match RUN.get() {
         Some(run) => {
-            debug_assert_eq!(manager, crate::physics_core::layout::wall_manager(), "the wall manager");
+            debug_assert_eq!(manager, wall_manager(), "the wall manager");
             run.manager_wall
         }
         None => mem.u32(manager + MANAGER_WALL_AT),
@@ -184,8 +207,6 @@ pub fn physics_word<R: crate::store::Raw + ?Sized>(mem: &R, this: u32, at: u32) 
     }
 }
 
-/// The physics definition global (`g_1659b6c`).
-const PHYSICS_DEF: u32 = crate::physics_core::layout::material::PHYSICS_DEF;
 /// The physics object's words a step follows: its state, its definition (the keeper) and its step scratch.
 pub const PHYSICS_STATE_AT: u32 = 0x20;
 pub const KEEPER_AT: u32 = 0x24;
@@ -211,7 +232,7 @@ impl Singletons {
             (CURRENT_CAR, "player car"),
             (FLOW_OBJECT, "flow object"),
             (DAMAGE_SELECT, "damage selection"),
-            (crate::physics_core::layout::wall_manager() + MANAGER_WALL_AT, "wall manager's wall"),
+            (wall_manager() + MANAGER_WALL_AT, "wall manager's wall"),
         ]
         .into_iter()
         .map(|(at, name)| (at..at + 4, format!("exe singleton: {name}")))

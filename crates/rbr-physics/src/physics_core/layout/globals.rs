@@ -4,20 +4,18 @@
 use crate::mem::Mem;
 
 /// The subsystem globals `E46_AppInit` reads: the wall manager, the collision def and the water table.
-pub const WALL_MANAGER_GLOBAL: u32 = 0x007c_63c8;
+pub use rbr_world::exe_view::WALL_MANAGER_GLOBAL;
 /// `g_8ef7e0`: the zero vector. An `E09Vec4` that `E46_AppInit` clears and nothing writes again (the original only
 /// passes its address). Every collision event gets it as `CCollisionEvent::InitFull`'s fourth argument
 /// (`E33MakeEvent`'s seventh): `InitFull` copies it to the event's +0xd0 and runs it through the body transform
 /// (`E43PairWalk::MB560`).
 pub const ZERO_VEC4: u32 = 0x008e_f7e0;
 /// The signal manager (`g_signalManager`).
-pub(crate) const SIGNAL_MANAGER: u32 = 0x0089_3600;
+pub use rbr_world::exe_view::SIGNAL_MANAGER;
 /// The replay manager (`g_e19Ptr893634`), the telemetry receiver of the contact loop.
-pub const TELEMETRY_GLOBAL: u32 = 0x0089_3634;
+pub use rbr_world::exe_view::TELEMETRY_GLOBAL;
 
-pub fn wall_manager() -> u32 {
-    crate::exe_view::data(WALL_MANAGER_GLOBAL)
-}
+pub use rbr_world::exe_view::wall_manager;
 
 pub fn signal_manager<R: crate::store::Raw + ?Sized>(mem: &R) -> u32 {
     crate::exe_view::signal_manager(mem)
@@ -62,7 +60,7 @@ pub fn state_of(mem: &Mem, physics: u32) -> u32 {
 }
 
 /// The physics object (`g_1659b70`).
-pub const PHYSICS_GLOBAL: u32 = 0x0165_9b70;
+pub use rbr_world::exe_view::PHYSICS_GLOBAL;
 
 pub fn physics<R: crate::store::Raw + ?Sized>(mem: &R) -> u32 {
     crate::exe_view::physics(mem)
@@ -83,7 +81,7 @@ pub fn entity_list(state: u32, end_step: bool, takes_part: bool, wall: bool) -> 
 }
 
 /// The cell grid global (`g_8eb794`) the detectors look their cells up on (`CCellGrid`).
-pub const CELL_GRID_GLOBAL: u32 = 0x008e_b794;
+pub use rbr_world::exe_view::CELL_GRID_GLOBAL;
 
 pub fn cell_grid<R: crate::store::Raw + ?Sized>(mem: &R) -> u32 {
     crate::exe_view::cell_grid(mem)

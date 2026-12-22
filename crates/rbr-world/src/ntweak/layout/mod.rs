@@ -7,9 +7,9 @@ use rbr_formats::lsp_keys::{Class, KeyInfo};
 use super::plan::Action;
 use super::Unsupported;
 
+use crate::material;
 use crate::math::vec::clear_vec4;
 use crate::mem::Mem;
-use crate::physics_core::layout::material;
 use crate::store::records::Words;
 
 pub use super::plan::{plan, Plan};
@@ -116,7 +116,7 @@ pub fn apply<W: Words + ?Sized>(
 
 /// `NTweak::CVector`'s vtable (0x7405ec) at +0, and its name word (0x740638) at +4.
 pub const VECTOR_VTABLE: u32 = 0x0074_05EC;
-pub(crate) const VECTOR_NAME: u32 = 0x0074_0638;
+pub const VECTOR_NAME: u32 = 0x0074_0638;
 /// `NTweak::CReal`'s vtable (0x73b644) at +0, and its name word (0x740528) at +4.
 pub const REAL_VTABLE: u32 = 0x0073_B644;
 pub const REAL_NAME: u32 = 0x0074_0528;
@@ -169,7 +169,7 @@ pub fn clear_unsigned_value<W: Words + ?Sized>(mem: &mut W, at: u32) {
 
 /// `NTweak::CInteger`'s vtable (0x740594) and name word (0x7405e0).
 pub(crate) const INTEGER_VTABLE: u32 = 0x0074_0594;
-pub(crate) const INTEGER_NAME: u32 = 0x0074_05E0;
+pub const INTEGER_NAME: u32 = 0x0074_05E0;
 
 /// `NTweak::CInteger::CInteger` (0x52ff20) on the tweak at `at`: the header, and the value 0 at +0xc.
 pub fn construct_integer<W: Words + ?Sized>(mem: &mut W, at: u32) {

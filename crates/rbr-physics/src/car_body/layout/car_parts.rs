@@ -48,7 +48,7 @@ pub fn mounted_slot(car: u32, i: u32) -> u32 {
 
 /// The flow object's global (`0x165fa90`, the game's options object): the object `Update9AF0`'s flow check, the
 /// retire announcer and the drive state's mode test (`E56_Mode6690`) read.
-pub const FLOW_OBJECT: u32 = 0x0165_FA90;
+pub use rbr_world::exe_view::FLOW_OBJECT;
 
 /// Where each setup word goes: the target's offset in the car's setup (`CCar::CDef`: the steering lock's and the two
 /// roll bars' cells), and the offset in the setup block the word comes from, in the original's order.
