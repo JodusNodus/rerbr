@@ -289,9 +289,8 @@ fn spring_and_slip<S: WheelStore>(
 ) {
     let round24 = round_x87;
     let [slip_lo, slip_hi, slip_k] = slip;
-    let Contact {
-        reaction, sticking, torque_dot, knuckle_dot, force: mut hub_force, torque: mut hub_torque, ..
-    } = contact;
+    let Contact { reaction, sticking, torque_dot, knuckle_dot, force: mut hub_force, torque: mut hub_torque, .. } =
+        contact;
     let y = mem.wheel_def(def).platform_height + mem.get(this, slot::strut_length);
     let input = StepInput {
         travel: mem.get(this, slot::strut_length),

@@ -160,4 +160,3 @@ pub fn copy_def(mem: &mut Mem, scratch: u32, setup: u32) {
     ScratchObj::launch_mode.store(mem, scratch, flags.launch_mode());
     ScratchObj::vcu_enabled.store(mem, scratch, flags.launch);
 }
-

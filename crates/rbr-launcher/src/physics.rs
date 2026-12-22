@@ -209,7 +209,16 @@ mod tests {
         assert_eq!(PhysicsProfile::from_flag("brush"), None);
         assert_eq!(PhysicsProfile::from_flag("experimental"), None);
         assert_eq!(PhysicsProfile::from_flag("ngp-brush"), None);
-        for name in ["experimental", "experimental-engine", "ngp-brush", "ngp-path", "experimental-path-full", "ngp-path-full", "experimental-brush", "experimental-path"] {
+        for name in [
+            "experimental",
+            "experimental-engine",
+            "ngp-brush",
+            "ngp-path",
+            "experimental-path-full",
+            "ngp-path-full",
+            "experimental-brush",
+            "experimental-path",
+        ] {
             assert_eq!(PhysicsProfile::parse(name), Some(PhysicsProfile::Physical), "{name}");
         }
         let car = Car { group: Some("Rally 2".into()), year: Some(2019), ..Car::default() };

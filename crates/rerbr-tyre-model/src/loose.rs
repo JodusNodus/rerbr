@@ -707,8 +707,9 @@ pub(crate) mod tests {
         // The small-slip secant at 0.5 deg (deep gravel: u under 0.1, within 5% of the initial slope).
         let slope = |fz: f64, physical_path: bool| {
             let x = input(fz, 0.5);
-            let fy =
-                if physical_path { physical(&x, &c, 1.0, 0.0, DEEP) } else { physical(&x, &c, 1.0, 0.0, DEEP) }.fy.abs();
+            let fy = if physical_path { physical(&x, &c, 1.0, 0.0, DEEP) } else { physical(&x, &c, 1.0, 0.0, DEEP) }
+                .fy
+                .abs();
             fy / 0.5f64.to_radians()
         };
         let ratio_physical = slope(6000.0, true) / slope(2000.0, true);
@@ -899,5 +900,4 @@ pub(crate) mod tests {
             assert!((fy / peak - 1.0).abs() < 0.005, "{fz}: {fy} want {peak}");
         }
     }
-
 }

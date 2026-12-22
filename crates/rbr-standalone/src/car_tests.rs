@@ -875,8 +875,7 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
         for (pi, pairing) in pairings.iter().enumerate() {
             eprintln!("car-tests: {} pairing {}", entry.name, pairing.label);
             // --- NGP, the runner's aids, the pairing's profile ---
-            let mut boot1 =
-                attempt("boot", &entry.name, || boot_ngp(args, data, stage, entry, orig_clutch_help));
+            let mut boot1 = attempt("boot", &entry.name, || boot_ngp(args, data, stage, entry, orig_clutch_help));
             let mut ngp_m = CarMetrics::default();
             if let Some((ngp, snapshot)) = boot1.as_mut() {
                 let ngp = &mut *ngp;
@@ -958,9 +957,9 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
             // pedal does nothing under the aid, so the launch driver's clutch law (the same one ours is driven by)
             // reaches NGP only without it (`notes/physical-car-validation.md` "Braking and launch") ---
             if orig_clutch_help && has(&want, &["brake", "coast", "accel", "top"]) {
-                if let Some((mut ngp2, snapshot2)) = attempt("boot (clutch help off)", &entry.name, || {
-                    boot_ngp(args, data, stage, entry, false)
-                }) {
+                if let Some((mut ngp2, snapshot2)) =
+                    attempt("boot (clutch help off)", &entry.name, || boot_ngp(args, data, stage, entry, false))
+                {
                     let mut no_world = NoWorld;
                     if has(&want, &["accel", "top"]) {
                         let dt = ngp2.dt();

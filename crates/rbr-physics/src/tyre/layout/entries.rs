@@ -67,12 +67,7 @@ pub fn relax_and_count(view: &mut TyreView<'_>, tyre: TyreId, dt: f32, ngp: &Tyr
 }
 
 /// `CScratch::Step`: `Step` on the frame with its stack words' values `args`; the outputs, which the caller stores.
-pub fn step(
-    view: &mut TyreView<'_>,
-    tyre: TyreId,
-    args: &StepArgs,
-    ngp: &TyreThermal,
-) -> Result<StepOut, Outside> {
+pub fn step(view: &mut TyreView<'_>, tyre: TyreId, args: &StepArgs, ngp: &TyreThermal) -> Result<StepOut, Outside> {
     with_frame(view, tyre, |f| step::step(f, args, ngp))
 }
 

@@ -1768,12 +1768,9 @@ fn the_ngp_car_reset_repeats_a_fresh_drive() {
         let drive = |car: &mut crate::physics::ngp_car::NgpCar| {
             let mut world = NoWorld;
             for i in 0..1600 {
-                let mut control = QuantizedControl {
-                    throttle: 255,
-                    steering: if i >= 1100 { 65 } else { 0 },
-                    ..Default::default()
-                }
-                .car_control();
+                let mut control =
+                    QuantizedControl { throttle: 255, steering: if i >= 1100 { 65 } else { 0 }, ..Default::default() }
+                        .car_control();
                 if i == 100 {
                     control.flags = 0x04;
                     control.gear = Some(1);

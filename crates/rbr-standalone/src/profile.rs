@@ -86,7 +86,16 @@ mod tests {
         assert!(physical.is_physical() && physical != Profile::NGP);
         assert_eq!(physical, Profile { name: "physical", engine: "realistic", car: CarKind::Physical });
         assert!(!Profile::NGP.is_physical());
-        for name in ["experimental", "experimental-engine", "ngp-brush", "ngp-path", "experimental-path-full", "ngp-path-full", "experimental-brush", "experimental-path"] {
+        for name in [
+            "experimental",
+            "experimental-engine",
+            "ngp-brush",
+            "ngp-path",
+            "experimental-path-full",
+            "ngp-path-full",
+            "experimental-brush",
+            "experimental-path",
+        ] {
             assert!(Profile::is_retired(name), "{name}");
             assert!(Profile::retired_refusal(name).contains("ngp-frozen"), "{name}");
         }

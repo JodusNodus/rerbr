@@ -106,8 +106,7 @@ pub(super) fn run(
         }
         let Some((plane, start, ground_z)) = plane else { continue };
         eprintln!("ffb: {} physical ({tyre}, step {physical_dt})", entry.name);
-        let prepared =
-            prepare_tyres(&entry.spec, &tyre, &format!("{surface}.lsp"), kind)?;
+        let prepared = prepare_tyres(&entry.spec, &tyre, &format!("{surface}.lsp"), kind)?;
         let sens = Rest::of(&entry.spec, surface, [100; 3]).sensitivity;
         let fresh = || -> Result<(rerbr_car_physics::Car, PadPlane), String> {
             let mut car = build_physical_car(&entry.spec, &prepared, &engine, surface, None)?;

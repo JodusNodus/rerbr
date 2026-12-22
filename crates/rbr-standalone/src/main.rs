@@ -320,14 +320,8 @@ fn live(args: &Args, data: &Data, race: &boot::Race, stage: &StageData) -> ExitC
                 Some(path) => Some(replay_trace::ReplayTrace::create(path, probe.transpose()?)?),
                 None => None,
             };
-            let (_, line) = live::serve_replay(
-                live,
-                &replay.frames,
-                std::io::stdin(),
-                output,
-                args.replay_pace,
-                trace.as_mut(),
-            )?;
+            let (_, line) =
+                live::serve_replay(live, &replay.frames, std::io::stdin(), output, args.replay_pace, trace.as_mut())?;
             trace.map(replay_trace::ReplayTrace::finish).transpose()?;
             eprintln!("rbr-standalone: --replay: {line}");
             return Ok(());

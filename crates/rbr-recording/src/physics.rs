@@ -228,9 +228,9 @@ mod tests {
         assert_eq!(old.line(), old);
         // Every current profile's version now is current; a patch of it, an older one or a retired name's is not.
         assert!(VERSIONS.iter().all(|(profile, _)| PhysicsId::current(profile).unwrap().is_current()));
-        assert!(!RETIRED_VERSIONS.iter().all(|(profile, version)| {
-            PhysicsId::parse(&format!("{profile}@{version}")).unwrap().is_current()
-        }));
+        assert!(!RETIRED_VERSIONS
+            .iter()
+            .all(|(profile, version)| { PhysicsId::parse(&format!("{profile}@{version}")).unwrap().is_current() }));
         assert!(!patch.is_current() && !old.is_current() && !id("experimental-brush@0.1.0").is_current());
     }
 }
