@@ -14,6 +14,7 @@ pub mod pacenotes;
 pub mod probe;
 pub mod remesh;
 pub mod road;
+pub mod roadside;
 pub mod stage;
 pub mod surfaces;
 pub mod textures;
