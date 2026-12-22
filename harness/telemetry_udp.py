@@ -20,8 +20,7 @@ field to look at, no mark is no proof.
 
 `exact` is the proof, for one drive on both sides: REFERENCE the original's packets of an RSF session
 (an RSF session recorded with `udpTelemetry=1`, the capture running), OURS the packets of `rbr-standalone --boot
---recording <the session's physics.bin> ... --telemetry-out OURS` (rsf_compare.py's command, which replays the
-session bit for bit), one a driving step. NGP sends before a step and ours is written after one, so the original's
+--recording <the session's physics.bin> ... --telemetry-out OURS` (use the original comparison command archived at dfa33a13b), one a driving step. NGP sends before a step and ours is written after one, so the original's
 packet k (from 0) is ours N k - 1: N 1 for a drive at the game's pace, 8 for a playback (`PLAYBACK`, 8 steps a
 frame, a packet a frame). It fails unless the car's position is equal bit for bit in every pair, then lists each
 field that is not: in how many pairs it is equal, in how many it equals ours of up to `--window` steps earlier (NGP
