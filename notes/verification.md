@@ -90,8 +90,24 @@ match byte for byte. The mixed, smooth, washboard and jump courses each require 
 measured limits in `data/playground-gate.csv`. Update the limits when an intentional change moves a metric
 outside its range. Failed runs keep their traces and console logs under `target/playground-tests/`.
 
+### NGP on Playground
+
+`./dev ngp-gate PACK_DIR` runs the fixed Golf controls at one physics period per frame on the
+0.38 verification straight, smooth gravel, washboard and jumps. It uses ReRBR's Golf model, the
+unpacked VW Golf II GTI 16V GrpA pack (revision 25) and `RBR_NGP_PHYSICS` from NGP 7.4.778.
+It boots with an empty game-data folder and resolves Playground from the generator. The stage and
+car fixture hashes and the checkpoints are in `data/playground-ngp.json`. The checkpoints cover every
+recorded car and wheel digest, grouped in 512-frame blocks so a failure names the first differing block.
+
+The reference from `30950ab7f` covers 61,756 physics steps. The tarmac drive reached 39.6 m/s and braked to a stop,
+the two gravel runs crossed the washboard's distance window, and the jump run crested at 3.89 m and
+landed on the flat runout. To record a proposed baseline, add `--record NEW.json` and review the diff
+before replacing the checked-in JSON. That file holds hashes and counts.
+
+### Original recorded drive
+
 `scripts/legacy-gate.sh` is NGP's recorded regression check: a release build of `rbr-standalone` (and `rsf-settings`), then
-drive2 attempt 5 (snow, Ford Focus RS WRC 06, RSF car 55) through `harness/rsf_compare.py --sections physics
+drive2 attempt 5 (retail `track-10_O`, Ford Focus RS WRC 06, RSF car 55) through `harness/rsf_compare.py --sections physics
 --fast --stop-on-diff`, physics PASS 84084/84084. `--quick` is the same run. Run it when a change touches
 `rbr-physics`, the world or the step. The wider matrix it replaces (the poison build, the aids-on run, the tarmac,
 retail and driverless playbacks, `harness/matrix.py`) retired with the freeze and runs on the `ngp-frozen` tag.
