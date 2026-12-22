@@ -1,4 +1,4 @@
-//! Candidate tyre model "brush-v1" (ours, experimental).
+//! Tyre model "brush-v1" (ours).
 //!
 //! A steady-state brush with Pacejka's theoretical slips, the generalised
 //! Stribeck friction of the LuGre brush tyre models (shape fitted to TRL locked-wheel data),
@@ -6,13 +6,13 @@
 //! factors, a wet loss with speed (thin film and partial hydroplaning), and Rill's first-order force
 //! dynamics (carcass spring and damper, relaxation from the secant slip
 //! stiffness). Pure functions over plain values, in `f64` with libm's `exp` and
-//! `pow`: the same bits on every platform, as replays need. The game steps it
-//! through `crate::car`; the lab (`rbr-tyre-lab`) compares it with NGP.
+//! `pow`: the same bits on every platform, as replays need. The physical car's
+//! wheel (`crate::wheel`) steps it.
 //!
 //! No NGP-derived numbers live in this file: the nominal-point stiffnesses,
 //! friction levels, temperatures, pressure factors and surface values all
-//! arrive at run time in [`Calibration`] (solved by `crate::calibrate` from
-//! NGP's sweep of the wheel's own tables, or synthetic in tests). Only the
+//! arrive at run time in [`Calibration`] (solved by the catalogue from the
+//! tyre's own tables, or synthetic in tests). Only the
 //! spec's own constants are `const` here: they come from papers or are ours.
 //!
 //! Sign conventions (checked against NGP's `slip.rs` / `patch_forces.rs` so
@@ -27,7 +27,7 @@
 //!
 //! The force dynamics reach standstill (Rill's transport speed restored: a
 //! stopped wheel holds its deflection, a locked one's follows the sliding),
-//! and the game runs the brush down to it on hard surfaces (`crate::car`; on soil [`crate::loose`]).
+//! and the physical car's wheel runs the brush down to it on hard surfaces (on soil [`crate::loose`]).
 
 // ---------------------------------------------------------------------------
 // Model constants (spec; from papers or ours — never NGP's).
@@ -203,7 +203,7 @@ pub fn wet_coulomb_loss(vs: f64) -> f64 {
 
 /// Everything the model needs from the nominal operating point: the fitted
 /// stiffnesses, the solved friction levels and the operating conditions every
-/// factor is normalised to. Built at run time (see `crate::calibrate`); tests
+/// factor is normalised to. Built at run time by the catalogue; tests
 /// use synthetic round numbers.
 #[derive(Clone, Copy, Debug)]
 pub struct Calibration {
@@ -261,17 +261,6 @@ pub fn stiffness_at(fz: f64, tb: f64, d: f64, pf: f64, c0: f64, m: f64, cal: &Ca
         * (pf / cal.pf_cal)
 }
 
-/// The brush's slip stiffnesses over NGP's: the calibration (`crate::fit::calibration`) takes NGP's peaks and 1.3
-/// times its cornering slope over 0 to 2°, the longitudinal stiffness [`HARD_KX_OVER_KY`] times the cornering one, so 1.3
-/// times that of NGP's slope too (Kx/Ky 1.23 at 4 kN, as before the factor; the R888R's longitudinal peak near
-/// κ 0.08-0.10). NGP's
-/// Cα/Fz is 17.6 per rad at 4 kN with its peak at 9.5° (the scorecard's band 5.6-8.5°); a semi-slick at NGP's grip
-/// level, Toyo R888R 195/50 R16 (MegaRide with Calspan 2024, MF 5.2 fits from track and flat-track data, fig ±5 %),
-/// has 22.3 / 21.9 per rad there (1.27 / 1.24 times NGP's) and peaks near 6-7°. 1.3 is what a driver judged on the
-/// Nordschleife (2026-11-08); the brush peaks at 7.0° at 4 kN with it (9.75° without; scorecard, 0.25° grid). On low
-/// friction it fades out on both axes ([`low_mu_slip_stiffness`]).
-pub const CORNERING_OVER_NGP: f64 = 1.3;
-
 /// Slip stiffness on low-friction hard surfaces (ice): below the surface static friction [`LOW_MU_KNEE`] the brush's
 /// slip stiffnesses scale with (mu / knee)^[`LOW_MU_EXPONENT`]; above it they do not move. Svendenius's brush fits at
 /// 4 kN (PhD, Lund 2007, Table 7.1, VTI BV12), winter tyre: C0x 25-27.6 on dry and wet asphalt (mu 1.2 / 1.0, the wet
@@ -295,9 +284,9 @@ pub fn low_mu_stiffness_factor(mu: f64) -> f64 {
 }
 
 /// A slip stiffness at the calibration point (cornering, N/rad, or longitudinal, N) on a hard surface of static
-/// friction `mu` (NGP's grip), for the brush's `c0` and `c0_ngp` of NGP's own cornering slope
-/// (`crate::fit::ngp_calibration`), to be taken with [`low_mu_stiffness_factor`]. On low friction the stiffness over
-/// NGP's ([`CORNERING_OVER_NGP`]) goes: the product is min(`c0`, `c0_ngp` mu / [`LOW_MU_KNEE`]) at the exponent 1,
+/// friction `mu` (NGP's grip), for the brush's `c0` and `c0_ngp` of NGP's own cornering slope, to be taken
+/// with [`low_mu_stiffness_factor`]. On low friction the stiffness over NGP's goes: the product is
+/// min(`c0`, `c0_ngp` mu / [`LOW_MU_KNEE`]) at the exponent 1,
 /// `c0` down to the knee times `c0` / `c0_ngp` (about 0.75: the brush's stiffnesses are 1.35-1.4 times NGP's slope's
 /// for 1.3 times the slope), and below the knee what it was on NGP's slope (Svendenius's fall, above), so ice keeps
 /// its peak slips.
@@ -477,7 +466,7 @@ pub const BARE_ICE: f64 = 0.10;
 /// A studded tyre's static friction on bare ice (guess): the snow tyre's own level on the stages' snow (0.85). No
 /// measurement of a rally stud is open; a WRC engineer and drivers put the studded tyre on ice at or above a gravel
 /// tyre on gravel (5.5-7 mm protrusion, 18-20 studs in contact), and road studs of 1.1-1.8 mm measure 0.21-0.30
-/// (`notes/tyre-model.md`, "Ice").
+/// (`notes/tyre-evidence.md`, "Ice").
 pub const STUDDED_ICE: f64 = 0.85;
 
 /// Dry-wear gain on friction: 1 + 0.167 (1 - d), fading with wetness (times

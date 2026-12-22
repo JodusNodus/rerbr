@@ -1,21 +1,24 @@
 //! A run's physics (ours): the `--physics` profile it stepped and the version of that profile's models, so times and
 //! ghosts of different physics are never ranked together. NGP 7's version is NGP's own. Each ReRBR profile has its own
-//! number, raised whenever a change moves the car differently; `rbr-standalone` pins a drive of each to its number.
+//! number, raised whenever a change moves the car differently.
 //! Records, times and ghosts are kept per line ([`PhysicsId::line`]): a major or minor raise starts them afresh, a patch
 //! keeps them. A replay runs only on its exact version ([`PhysicsId::is_current`]), since it is stepped again.
+//!
+//! The NGP-based experimental profiles were retired 2026-12-22: `ngp-frozen`'s build still runs them. Their names and
+//! last versions stay known ([`RETIRED_VERSIONS`]) so times pages still list and label their runs, but no retired id is
+//! current and a replay recorded under one is refused (it plays on the `ngp-frozen` build).
 
-/// Every `--physics` profile and its version now. `experimental` is ReRBR's physics: its engine, its tyre and the hub's own
-/// force path (`notes/physics.md`) together (since 0.3.0); the dev profiles take parts of it: `experimental-engine` without the
-/// tyre, `ngp-brush` the tyre alone, `ngp-path` the force path alone, and the `-full` two the full path.
-pub const VERSIONS: [(&str, &str); 8] = [
-    ("ngp", NGP_VERSION),
+/// Every `--physics` profile and its version now: NGP 7's, and our physical car.
+pub const VERSIONS: [(&str, &str); 2] = [("ngp", NGP_VERSION), ("physical", "0.1.21")];
+
+/// The retired experimental profiles and their last versions (`ngp-frozen`'s build runs them).
+pub const RETIRED_VERSIONS: [(&str, &str); 6] = [
     ("experimental", "0.3.2"),
     ("experimental-engine", "0.2.1"),
     ("ngp-brush", "0.1.1"),
     ("ngp-path", "0.2.0"),
     ("experimental-path-full", "0.1.2"),
     ("ngp-path-full", "0.1.0"),
-    ("physical", "0.1.21"),
 ];
 
 /// The profile `--physics` named before `experimental` took the tyre as well: the engine and the tyre (0.1.0 was its
@@ -26,9 +29,24 @@ pub const RETIRED_BRUSH: &str = "experimental-brush";
 /// `experimental`. Its old times and replays still read.
 pub const RETIRED_PATH: &str = "experimental-path";
 
-/// The profile a retired name is now: `experimental` for both; `None` for any other name.
+/// The retired profile `name` names, aliases normalized to `experimental`; `None` for any other name. A retired
+/// profile is known but never current: its runs keep their labels, and a replay under one plays on the
+/// `ngp-frozen` build.
 pub fn retired(name: &str) -> Option<&'static str> {
-    [RETIRED_BRUSH, RETIRED_PATH].contains(&name).then_some("experimental")
+    match name {
+        RETIRED_BRUSH | RETIRED_PATH => Some("experimental"),
+        name => RETIRED_VERSIONS.iter().find(|(profile, _)| *profile == name).map(|(profile, _)| *profile),
+    }
+}
+
+/// Whether `name` names a retired profile, aliases included ([`retired`]).
+pub fn is_retired(name: &str) -> bool {
+    retired(name).is_some()
+}
+
+/// Whether `name` is a profile this build or a retired one knows, aliases included.
+fn known(name: &str) -> bool {
+    VERSIONS.iter().chain(RETIRED_VERSIONS.iter()).any(|(profile, _)| *profile == name) || retired(name).is_some()
 }
 
 /// The only NGP read (`notes/ngp.md`).
@@ -45,9 +63,9 @@ pub struct PhysicsId {
 }
 
 impl PhysicsId {
-    /// The physics a run on profile `profile` steps now; `None` for a name no profile has.
+    /// The physics a run on profile `profile` steps now; `None` for a name no current profile has (retired
+    /// profiles included: they are known, never current).
     pub fn current(profile: &str) -> Option<PhysicsId> {
-        let profile = retired(profile).unwrap_or(profile);
         let (profile, version) = VERSIONS.iter().find(|(name, _)| *name == profile)?;
         Some(PhysicsId { profile: (*profile).to_owned(), version: (*version).to_owned() })
     }
@@ -55,9 +73,8 @@ impl PhysicsId {
     /// The physics of a run on `profile` recorded before the profiles had numbers: NGP's is NGP's version (it never
     /// changes), a ReRBR profile's is [`UNVERSIONED`].
     pub fn unversioned(profile: &str) -> Option<PhysicsId> {
-        let current = PhysicsId::current(profile)?;
-        Some(match current.profile.as_str() {
-            "ngp" => current,
+        known(profile).then(|| match profile {
+            "ngp" => PhysicsId::current("ngp").unwrap(),
             _ => PhysicsId { profile: profile.to_owned(), version: UNVERSIONED.to_owned() },
         })
     }
@@ -81,9 +98,14 @@ impl PhysicsId {
         self.profile == "ngp"
     }
 
-    /// Whether this build steps it: its profile's version now is its own.
+    /// Whether this build steps it: its profile's version now is its own. A retired profile's id never is.
     pub fn is_current(&self) -> bool {
         PhysicsId::current(&self.profile).as_ref() == Some(self)
+    }
+
+    /// Whether it was recorded under a retired profile (aliases included): it plays on the `ngp-frozen` build.
+    pub fn is_retired(&self) -> bool {
+        is_retired(&self.profile)
     }
 
     /// The major and minor of a ReRBR profile's `major.minor.patch`; `None` for NGP's (one version, kept whole) and
@@ -155,6 +177,14 @@ mod tests {
             assert_eq!(PhysicsId::parse(&id.text()), Some(id.clone()));
         }
         assert_eq!(PhysicsId::current("brush"), None);
+        // A retired profile is known at its last version but never current.
+        for (profile, version) in RETIRED_VERSIONS {
+            assert_eq!(PhysicsId::current(profile), None);
+            assert!(is_retired(profile));
+            assert!(!PhysicsId::parse(&format!("{profile}@{version}")).unwrap().is_current());
+        }
+        assert!(is_retired("experimental-brush") && is_retired("experimental-path"));
+        assert_eq!(retired("experimental-brush"), Some("experimental"));
         assert_eq!(PhysicsId::current("ngp").unwrap().text(), "ngp@7.4.778");
         assert_eq!(PhysicsId::current("ngp").unwrap().label(), "NGP 7.4.778");
         for bad in ["", "ngp", "@1", "ngp@", "ngp@7 4", "a@b@c"] {
@@ -169,14 +199,16 @@ mod tests {
         assert_eq!(old.text(), "experimental-brush@unversioned");
         assert_eq!(old.label(), "ReRBR engine and tyre before versioning");
         assert_ne!(Some(old), PhysicsId::current("experimental-brush"));
-        // The retired name reads as the combined physics now; its runs from before keep theirs.
-        assert_eq!(PhysicsId::current("experimental-brush"), PhysicsId::current("experimental"));
+        // A retired name's runs keep their own labels; none of them is current any more.
+        assert_eq!(PhysicsId::current("experimental-brush"), None);
         assert_eq!(PhysicsId::parse("experimental-brush@0.1.0").unwrap().label(), "ReRBR engine and tyre 0.1.0");
-        assert_eq!(PhysicsId::current("experimental-path"), PhysicsId::current("experimental"));
+        assert_eq!(PhysicsId::current("experimental-path"), None);
         assert_eq!(PhysicsId::parse("experimental-path@0.2.0").unwrap().label(), "ReRBR with hub force path 0.2.0");
-        assert_eq!(PhysicsId::current("experimental").unwrap().label(), "ReRBR on NGP 0.3.2");
-        assert_eq!(PhysicsId::current("experimental-engine").unwrap().label(), "ReRBR engine 0.2.1");
-        assert!(PhysicsId::current("ngp").unwrap().is_ngp() && !PhysicsId::current("ngp-brush").unwrap().is_ngp());
+        assert_eq!(PhysicsId::parse("experimental@0.3.2").unwrap().label(), "ReRBR on NGP 0.3.2");
+        assert_eq!(PhysicsId::parse("experimental-engine@0.2.1").unwrap().label(), "ReRBR engine 0.2.1");
+        assert!(PhysicsId::current("ngp").unwrap().is_ngp());
+        assert!(PhysicsId::parse("ngp-brush@0.1.1").unwrap().is_retired());
+        assert!(!PhysicsId::current("physical").unwrap().is_retired());
     }
 
     #[test]
@@ -194,8 +226,11 @@ mod tests {
         assert_eq!((ngp.line(), ngp.line_label()), (ngp.clone(), "NGP 7.4.778".to_owned()));
         let old = PhysicsId::unversioned("experimental").unwrap();
         assert_eq!(old.line(), old);
-        // Every profile's version now is current; a patch of it, an older one or a retired name's is not.
+        // Every current profile's version now is current; a patch of it, an older one or a retired name's is not.
         assert!(VERSIONS.iter().all(|(profile, _)| PhysicsId::current(profile).unwrap().is_current()));
+        assert!(!RETIRED_VERSIONS
+            .iter()
+            .all(|(profile, version)| { PhysicsId::parse(&format!("{profile}@{version}")).unwrap().is_current() }));
         assert!(!patch.is_current() && !old.is_current() && !id("experimental-brush@0.1.0").is_current());
     }
 }

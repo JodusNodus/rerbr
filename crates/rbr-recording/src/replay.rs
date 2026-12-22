@@ -284,7 +284,7 @@ mod tests {
         assert_eq!(drove(&replay, &args(&[])), PhysicsId::current("ngp"));
         let old = drove(&replay, &args(&["--physics", "experimental"])).unwrap();
         assert_eq!(old.text(), "experimental@unversioned");
-        let id = PhysicsId::current("experimental").unwrap();
+        let id = PhysicsId::current("physical").unwrap();
         keep_physics(&replay, &id).unwrap();
         assert_eq!(physics_path(&replay), dir.join("drive.rrp.physics"));
         assert_eq!(kept_physics(&replay), Some(id.clone()));

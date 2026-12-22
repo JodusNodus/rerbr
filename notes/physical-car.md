@@ -58,7 +58,7 @@ Order of work:
 6. Circuit, school and championship on the physical car (done 2026-12-18, "Circuit and school" and "Championship"
    below; the championship runs on the damage words phases 1-2 carry, and phases 3-4's parts ride the same words).
 7. The launcher offers NGP 7 and Experimental (Physical) in Settings > General > Physics (2026-12-20).
-   The older NGP-based experimental profile remains available via `rerbr --physics experimental` for comparisons.
+   The older NGP-based experimental profiles were retired 2026-12-22; the `ngp-frozen` build runs them.
 
 ### Milestone: no NGP at runtime (planned 2026-12-18)
 
@@ -94,7 +94,7 @@ stage table (materials, gravity, MaxTimeStep).
 3. The world without NGP's or the retail disc's physics files at runtime (user, 2026-12-18: no dependence on 1.02
    retail either; the values copied into our code as generated tables, as `exe_data.rs` and `prime_lsp.rs`): the
    material table (per material id the stages' faces carry: the words NGP.dll's stage table writes over
-   `physics.lsp`'s placeholders, `notes/tyre-model.md` "Grip chain") and the props' solid definitions (mass, inertia)
+   `physics.lsp`'s placeholders, `notes/tyre-evidence.md` "Grip chain") and the props' solid definitions (mass, inertia)
    as generated Rust tables with their generator in `scripts/`; gravity and the step as constants. Same values, so no
    physics change: the physical traces stay byte-identical. What stays from an install is content: the stage
    (geometry, the faces' material ids, the placements) and the car (pack or spec).
@@ -338,7 +338,7 @@ rbr-physics  rerbr-car-tests  rerbr-car-physics ------+                 rbr-tyre
 | `rbr-physics` | the world (stage, ground and collision queries, entities, world step, `WorldQuery`'s implementation), NGP's faithful car (the port, bit-exact, gated, unchanged) | as today, `rerbr-car-contract` | `rerbr-car-physics`, `rerbr-tyre-model` |
 | `rerbr-car-physics` (new) | the physical car: body, suspension, steering, driveline, brakes, aero; the tyre and engine through the model crates | `rerbr-car-contract`, `rbr-car-spec`, `rerbr-tyre-model`, `rbr-engine`, `rbr-math` | `rbr-physics`, `rbr-tyre`, `rbr-ngp-car`; `car.namespaces` |
 | `rerbr-tyre-model` (new, split from `rbr-tyre`) | the tyre models' physics: `brush`, `loose`, `thermal`, `bore` and their calibration types, over their own inputs (`brush::EvalInput`) | `rbr-math` at most | `rbr-physics` |
-| `rbr-tyre` | NGP's tyre hook: `TyreModel` over NGP's `ForceInput` (`car.rs`), the wheel as NGP's tables (`Wheel`), the fit to NGP's patch forces (`fit.rs`); shared with the `experimental` and `ngp-brush` profiles | `rerbr-tyre-model`, `rbr-physics` | |
+| `rbr-tyre` | deleted 2026-12-22 with the experimental profiles it hooked into NGP's step (the `ngp-frozen` tag keeps it) | | |
 | `rbr-engine` | the engine models (no `rbr-physics` dependency today) | as today | `rbr-physics` |
 | `rerbr-contacts` (new) | body contacts: the car's box against triangles and convex hulls, the impulses that resolve them (contract item 5) | `rerbr-car-contract`, `glam` | `rbr-physics` |
 | `rerbr-car-tests` (new) | the closeness tests: manoeuvres, metrics, noise floor, report; generic over the contract | `rerbr-car-contract`, `rbr-car-spec` | either car's crate |
@@ -460,7 +460,7 @@ time -0.01 %, `notes/physics.md` "Force path").
   every band.
 - Attribution: the physical car is also compared with `ngp-brush` (NGP's car on the same brush tyre) and with
   `experimental` (same tyre and engine model); the report gives physical-vs-`ngp` and physical-vs-`ngp-brush`, so
-  chassis error is told apart from the tyre's known difference (`notes/tyre-model.md` "NGP against the targets").
+  chassis error is told apart from the tyre's known difference (`notes/tyre-evidence.md` "NGP against the targets").
 - Report: per car x test x metric the value, NGP's, the delta, the floor, pass/fail; a summary per subsystem (which tests
   load it: launch and top speed -> engine and driveline; braking -> brakes; circle, step, roll -> suspension and
   steering; bump -> dampers and unsprung mass). "Furthest off" = the subsystem with the most failing metrics, weighted by
@@ -929,7 +929,7 @@ Ways the physical force is worse than the reference, cause, proposal (proposals 
    tyre mu_y at 1.5 / 2.5 / 3.5 / 4.5 / 5.5 / 8.5 deg): 0.36 / 0.52 / 0.65 / 0.73 / 0.80 / 0.89 (before 0.55 / 0.78 / 0.90
    / 0.94 / 0.95 at 1-5 deg, flat after 4 deg); the torque peaks at 5.2 deg (the experimental brush 4.9, the reference's
    line 7.1 with its caster lever on top), 130 N m against 223 (0.58x; the tyre's Mz is 0.75-0.8x the brush's at the same
-   slip, the rest is the steering geometry). The curve is inside the published gravel data (`notes/tyre-model.md` "Gravel
+   slip, the rest is the steering geometry). The curve is inside the published gravel data (`notes/tyre-evidence.md` "Gravel
    on the pad against measurements"): no tyre change.
 4. Force lags the steering 15-20 ms more on the catalogue tyre (sine 1 Hz: 28 ms against the benchmark's 10; `brush-ngp`
    7; NGP's own filtered torque 26; gravel 49 against 46 after the pad fix). Checked against published relaxation
@@ -1600,23 +1600,23 @@ The clutch input is the game's action as for NGP: unbound it rests at 0 (up), an
 ## Loose tyre (`physics/car-loose-tyre`)
 
 - `wheel::Brush::with_loose(compound, loose)`: on soil (`Surface::soil_depth > 0`) the wheel runs loose-v1
-  (`loose::eval`: gravel's shear law and berm by the gravel class's share at the soil depth, snow's levels by the snow
+  (`loose::physical`: gravel's shear law and berm by the gravel class's share at the soil depth, snow's levels by the snow
   share, the flat brush on other soils), on hard ground the brush; one carcass state across the change, weight 1 to
-  standstill, as `rbr-tyre`'s hook. The contract already carried class, blend, wetness and soil depth (`GroundHit`,
-  `StageWorld`): no contract change. Physical 0.1.15 adds lateral gravel displacement at the patch centre
-  (`wheel::gravel_drag`, 8 m/s cap, `notes/physical-car-validation.md`). Still omitted are snow displacement, the soil/hard
-  friction blend by sink depth (the world gives the hard material's levels), temperatures.
+  standstill. The contract already carried class, blend, wetness and soil depth (`GroundHit`,
+  `StageWorld`): no contract change. Lateral gravel displacement at the patch centre
+  (`wheel::gravel_drag`, 8 m/s cap, `notes/physical-car-validation.md`). Still omitted are snow displacement and the
+  soil/hard friction blend by sink depth (the world gives the hard material's levels); on soil the tread's
+  temperature grip acts only on the rubber share of the patch.
 - Compound: the race's tyre kind (`boot::Race::tyre`, NGP's default for the surface: tarmac 0, gravel 4, snow 6), the
-  brush compound and the loose tyre (`rbr_tyre::fit::loose`, `Tuning::MODEL`) from the same pack wheel
-  (`car_tests::prepare_tyres`). Before, every run took kind 0 (the dry tarmac tyre) on any surface. Pads keep kind 0
+  catalogue's type for the kind sized by the spec (`car_tests::catalogue_tyres`), its loose tyre where the type has
+  one. Before, every run took kind 0 (the dry tarmac tyre) on any surface. Pads keep kind 0
   on `pad-tarmac`; `--stage pad-gravel` now takes the pad's surface and tyre, and the flat plane carries the pad's
   soil depth.
 - Rolling resistance per material class, the compound's (`wheel::ROLLING_RESISTANCE`): tarmac 0.0095 (rally tread,
   label class D; 0.0065 before the evidence round), gravel 0.018 (CRREL TR-10-11 MPG), snow 0.015 (guess in the
   packed-snow band), rock 0.02, grass (class 5 on soil) 0.05, the fallback and ice tarmac's.
-  `tyre-model.md` "Rolling resistance".
-- Refused: snow (live, launcher): ice under snow stages (class 5 hard) needs the studded level and the low-μ slip
-  stiffnesses, not behind the wheel interface. Gravel for a `--car-spec` car (no pack wheel, no loose calibration).
+  `tyre-evidence.md` "Rolling resistance".
+- Snow runs on the snow type's loose levels; ice (material 116) takes the studded level (`tyre-evidence.md` "Ice").
 - RSF 345, first 5 km, autopilot (ours/NGP s, speed RMS km/h, corner minima ours/NGP median, before → after):
   Alpine 400.8 → 394.6 / 385.4 (+4.0 → +2.4 %), RMS 2.7 → 1.6, 0.947 → 0.944; Citroën C2 408.3 → 406.4 / 396.6
   (+2.9 → +2.5 %), 2.0 → 1.8, 0.942 → 0.931; Fiesta 384.2 → 385.2 / 380.4 (+1.0 → +1.3 %), 1.1 → 1.0, 0.954 → 0.951.
@@ -1994,7 +1994,7 @@ the devices' drag `defaults::WING_DRAG` (0.074 m⁻²) × (lift area)² to the d
 `0.5 ρ v_ref²` at our air; fit on the 2017-21 WRCs' telemetry, 1.74 m² against the files' 0.81 with 3.54 m² of lift) and takes
 `NGP_DOWNFORCE_LEVEL` 0.5 of the file's downforce (hard-braking gain of nine rallies); `driveline` takes an NGP four-wheel-drive
 file's efficiency as `min(file, 1 - AWD_LOSS)`, `AWD_LOSS` 0.17 (real WRCs lose 17-20 %; user 2026-11-11), two-wheel-drive files
-keep theirs (8-10 %, as the profile). Evidence rows: `notes/engine-model.md` "Wheel power", `notes/tyre-model.md` "The
+keep theirs (8-10 %, as the profile). Evidence rows: `notes/engine-model.md` "Wheel power", `notes/tyre-evidence.md` "The
 experimental profiles' aero". Not ported: the profile's `max(file, 17)` is the same rule; NGP's loss on the positive gain only
 (ours loses on the overrun too, `1/η`, physical and untouched); the wings term's density (ours 1.225 against NGP's 1.204: 3.5 %
 of the devices' drag). Measured, 8 cars, `experimental`, pad-tarmac, flat, noise 0: accel 14 -> 16/32, top 12/16 -> 12/16,
@@ -2108,7 +2108,7 @@ RWD, C2 FWD, Audi quattro A2 AWD, VW Golf). Both cars lock all four wheels withi
 
 - Cause 1 (fixed): the car handed the brush the world's kinetic friction (pad tag 37: 1.04) next to the static one (1.30).
   The brush's sliding μ_C is already fitted to published locked-wheel data (the pack compounds calibrate at a unit surface,
-  `surf_s_cal = surf_k_cal = 1`) and NGP's hook feeds the static grip to both (`notes/tyre-model.md` "Grip"). So the
+  `surf_s_cal = surf_k_cal = 1`) and NGP's hook feeds the static grip to both (`notes/tyre-evidence.md` "Grip"). So the
   material's kinetic over static (0.8) was counted twice: locked μ 0.74 against 0.95, and the same fall past the peak in
   every sliding wheel. The car now passes the static level as the one grip (`car.rs`, test
   `the_tyres_get_the_surface_s_static_friction_as_their_grip`).
@@ -2233,7 +2233,7 @@ printed by the physical autopilot with the discs. The tyres start preheated to t
 
 The physical car drives snow stages (`physical::drivable`, the launcher's refusal gone). Snow is soil: the catalogue's
 `rally-snow` (kind 6) on loose-v1 with its snow share, as on gravel. On hard ground (no soil) the catalogue's brush now
-takes the experimental tyre's two ice rules (`notes/tyre-model.md` "Ice"), in `wheel.rs`:
+takes the experimental tyre's two ice rules (`notes/tyre-evidence.md` "Ice"), in `wheel.rs`:
 
 - A studded compound (`BrushCompound::is_studded`: better on snow than on tarmac, the snow tyre only) gets
   `brush::STUDDED_ICE` 0.85 in place of the ice's 0.10 on the ice class's share (class 5 on hard ground), its kinetic
@@ -2524,7 +2524,7 @@ wheel's spin torque (`-R × forward`) then cancelled — a declutched car coaste
 (coast 0/126 in the first full run, above). It is now the tyre's moment on the wheel
 (`wheel::Force::rolling_moment`, `-coeff · load · radius` opposing the spin), added to the wheel torque in
 `driveline`; NGP's own form. The coefficient is the compound's (the default and the `brush-ngp` compound
-both carry 0.0065, the EU label class-A drum bound; NGP's tyre tables state none — `notes/tyre-model.md`
+both carry 0.0065, the EU label class-A drum bound; NGP's tyre tables state none — `notes/tyre-evidence.md`
 "Rolling resistance"). Six cars spanning the layouts (plain pairing, `--ct-world flat`, before/after):
 coast pass 0/18 → 4/18, fitted held-drag crr median ours 0.0019 → 0.0081 against NGP 0.0064 (each car gained
 0.0062..0.0065, the coefficient); top-speed median unchanged (+0.3 %), 0-100 median +17.7 % → +18.6 % (the
@@ -2569,7 +2569,7 @@ patch forces): `rust-check.sh` and `gate.sh` PASS.
   `BODY_HEIGHT` (~4.6 m² for a 4 m car); no core field. Zero sideslip: the forward term to the bit. The centre of pressure stays at the CG
   (no source for its height), and no downforce pitch/yaw tables (no data). Evidence in `notes/vehicle-dynamics-evidence.md`.
 - Rolling resistance gains `f2 v²` on hard classes (`wheel::ROLLING_SPEED`, Bosch radial fit via Wong eq. 1.1, +0.0013 at 50 m/s;
-  [Rolling resistance](tyre-model.md#rolling-resistance)); the catalogue's tyres carry it; NGP's hook does not read it.
+  [Rolling resistance](tyre-evidence.md#rolling-resistance)); the catalogue's tyres carry it; NGP's hook does not read it.
 - Closeness (8 cars `/tmp/phys-resistance-packs8`, pad-tarmac, flat, noise 0, catalogue, `all`; before -> after): experimental
   302 -> 298/512 (top 12 -> 10/16, coast 17 -> 15/24), plain 291 -> 289, brush 320 -> 318; Golf `--ct-spec` 29/64 / 24/64 / 29/64
   unchanged. The losses are marginal metrics NGP's speed-free rolling torque sets: top's t90_98 (Alpine ratio 1.02, C2 1.06 of

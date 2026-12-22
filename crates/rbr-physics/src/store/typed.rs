@@ -270,8 +270,7 @@ impl Typed {
     }
 
     /// The byte ranges retired from the image, named: a retired subsystem's typed state is never lowered
-    /// ([`Typed::lower`]) and, under the `poison` feature, its image words stay poisoned permanently from the
-    /// end of boot (any image access panics, between steps too).
+    /// ([`Typed::lower`]); from the end of boot its image words are gone.
     pub fn retired(&self) -> Vec<(Range<u32>, String)> {
         let mut retired = self.car.retired();
         retired.extend(self.core.owned());
@@ -475,8 +474,7 @@ impl CarTyped {
     }
 
     /// The byte ranges retired from the image, named: every subsystem's owned words (the collision's the boot's). Their
-    /// typed copies are the only copy: under `poison` their image words panic from the end of the boot's construction,
-    /// and the image after the handover is the constant blocks alone.
+    /// typed copies are the only copy, and the image after the handover is the constant blocks alone.
     pub fn retired(&self) -> Vec<(Range<u32>, String)> {
         let mut retired = self.struts.borrow().owned();
         retired.extend(self.vcu.owned());

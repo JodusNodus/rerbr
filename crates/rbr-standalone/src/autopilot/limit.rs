@@ -1,7 +1,7 @@
 //! `--circle`'s hold at the limit: the pure pursuit stops adding steering once more steering stops buying lateral
 //! acceleration, as a driver holding a steady circle would, and the speed ramp then runs the car wide (the hold's
 //! end). Without it the pursuit winds the steering on past the front tyres' peak (0.25 → 0.77 on the flat tarmac
-//! circle, fronts at 22-24°) and the circle reads the sliding grip (`notes/tyre-model.md`, "Car-level grip").
+//! circle, fronts at 22-24°) and the circle reads the sliding grip (`notes/tyre-evidence.md`, "Car-level grip").
 //!
 //! The rule reads only what a driver feels: the lateral acceleration (the ground velocity's turn rate times the
 //! speed) and the steering held, both low-passed over `TAU`. Over the last `WINDOW` seconds it compares their

@@ -18,11 +18,9 @@ pub(crate) fn apply_atmosphere(host: &dyn Host, m: &mut Mem, car: u32) {
     host.typed().air.set_atmosphere(a);
 }
 
-/// `0x10047040`'s work for `p`; returns its eax. With an aero model set ([`crate::step::models::Models`], ours), the file's
-/// downforce and the drag factor take its factors: for the car's sideslip, from the speed along its axis over its
-/// speed (+0x15fc), and for the file's downforce over its `Cd * A`. The car's speeds are its typed state's, as `host`
-/// holds it ([`crate::step::car_body::read_car`]); the sums (`+0x378`, the force accumulator's z, and `+0x310`, the solid's
-/// scratch) its solid's ([`crate::step::rigid_body::solid_f32`]).
+/// `0x10047040`'s work for `p`; returns its eax: the file's downforce and drag factor. The car's speeds are its typed
+/// state's, as `host` holds it ([`crate::step::car_body::read_car`]); the sums (`+0x378`, the force accumulator's z,
+/// and `+0x310`, the solid's scratch) its solid's ([`crate::step::rigid_body::solid_f32`]).
 pub(crate) fn apply_downforce(host: &dyn Host, m: &mut Mem, p: u32) -> u32 {
     let car = {
         let typed = host.typed();
@@ -38,7 +36,7 @@ pub(crate) fn apply_downforce(host: &dyn Host, m: &mut Mem, p: u32) -> u32 {
         (s.def_address(car), pointers, arms, (dmg != 0).then(|| [s.u32(dmg + 0x3db4), s.u32(dmg + 0x3dbc)]))
     });
     let [front, rear] = { host.typed().defs.car(def).downforce };
-    let mut i = DownforceIn {
+    let i = DownforceIn {
         damage,
         front,
         rear,
@@ -48,18 +46,7 @@ pub(crate) fn apply_downforce(host: &dyn Host, m: &mut Mem, p: u32) -> u32 {
         force_sum: solid_f32(host, m, car + 0x378),
         moment_sum: solid_f32(host, m, car + 0x310),
     };
-    let model = host.models().and_then(|m| m.aero()).map(|model| {
-        let cd_area = super::on_car_in(host, m, |s| s.drag_coefficient(car) * s.frontal_area(car));
-        model.factors(i.speed, read_car(host, m, car, car_slot::speed), i.front + i.rear, cd_area)
-    });
-    if let Some((front, rear, _)) = model {
-        i.front *= front;
-        i.rear *= rear;
-    }
-    let mut o = downforce(&i);
-    if let Some((.., drag)) = model {
-        o.drag_factor *= drag;
-    }
+    let o = downforce(&i);
     host.typed()
         .car
         .own

@@ -440,24 +440,11 @@ Physical runs no NGP code, but these numbers came from NGP and no published repl
 10. Rolling resistance has no speed term on loose ground and the snow value is a guess.
 11. Air density and temperature are fixed; altitude rallies lose up to 30 % density.
 
-## Before Experimental is removed
+## Before Experimental is removed (done 2026-12-22)
 
-Physical depends on two crates that were built for Experimental and on evidence that lives in its notes.
-
-- **Keep the crates.** `rerbr-tyre-model` and `rbr-engine` are Physical's tyre and engine. Only `rbr-tyre` (NGP's
-  hook) and the Experimental-only paths go: `loose::eval`, `gravel_soil_share`, `snow_soil_share` and their speed
-  constants, `CORNERING_OVER_NGP` and the pack calibration in `calibrate.rs`. Of `thermal.rs`, `tread.rs` uses the
-  convection, the heat share and the conductivity; the rest is Experimental's heat step.
-- **`notes/engine-model.md` documents Physical's engine.** It should be kept and renamed, not deleted.
-- **`notes/tyre-model.md` holds evidence Physical cites.** Code comments in `brush.rs`, `loose.rs`, `wheel.rs`,
-  `thermal.rs`, `bore.rs` and `defaults.rs`, `data/tyres/SOURCES.md`, `data/tyre-targets.csv` and four harness scripts
-  point into it. The sections that carry evidence found nowhere else: "Real stage telemetry (WRC, gravel)" and
-  "(WRC, snow)" with "Straight braking, the level", "Implied grip from real stage times", "Car-level grip in the same
-  terms", "The experimental profiles' aero", "Loose surfaces: loose-v1", "Ice", "Rolling resistance" and "No damp
-  tarmac tyre". These need moving to a kept note, with the references updated, before the file goes. The results are
-  summarised above; the method and the per-rally numbers are only there.
-- **Stale text to correct at the same time:** the module header of `loose.rs` and `brush.rs` (describe the
-  Experimental hook), `wheel.rs`'s comment that temperatures are left out on soil, `data/tyres/SOURCES.md`'s line
-  that the physical car refuses snow, and `notes/physical-car.md` "Loose tyre".
-- **The scorecard** compares three models. Its Experimental column and the paired rows against Experimental go; the
-  target files and the rig stay.
+Experimental was retired (the `ngp-frozen` tag runs it). `rerbr-tyre-model` and `rbr-engine` stayed as
+Physical's tyre and engine; `rbr-tyre`, its hook in NGP's step and the experimental-only paths left with it
+(`loose::eval`, the soil shares, `CORNERING_OVER_NGP`, the pack calibration, thermal's heat step).
+`notes/engine-model.md` documents Physical's engine and keeps its name. The evidence Physical cites moved
+from `notes/tyre-model.md` to `notes/tyre-evidence.md`, with references updated. The scorecard compares
+NGP and Physical.

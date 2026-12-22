@@ -10,7 +10,7 @@ use crate::playback::Sample;
 pub const TRACE_SECONDS: f64 = 10.0;
 const TRACE_POINTS: f64 = 300.0;
 /// The grip loss that takes a tyre's colour all the way cold or hot (NGP's `RubMyFct` gives 0.84 at 20 °C and 0.85 at
-/// 130 °C against 1.0 at its best, `notes/tyre-model.md`).
+/// 130 °C against 1.0 at its best, `notes/physical-realism.md`).
 const GRIP_LOSS: f32 = 0.15;
 
 /// The controls at a moment of the trace.
@@ -47,7 +47,7 @@ pub struct TyreView {
     pub celsius: f32,
     /// How far its temperature costs grip: -1 cold to 0 at its best to 1 hot.
     pub heat: f32,
-    /// The tread worn, percent (the mean of its sectors; a stage wears about 1 %, `notes/tyre-model.md`).
+    /// The tread worn, percent (the mean of its sectors; a stage wears about 1 %, `notes/physical-realism.md`).
     pub worn: f32,
 }
 

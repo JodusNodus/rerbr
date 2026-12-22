@@ -214,7 +214,6 @@ impl<'a> Live<'a> {
             &[],
             detach,
             dampers,
-            playback.runner.models.engine_telemetry(),
         );
         let track = stage.track_values.clone();
         // The countdown's frames repeat this one: its dash is the car's as it stands (not an empty record, whose
@@ -307,9 +306,6 @@ impl<'a> Live<'a> {
             self.playback.runner.restore(&self.initial);
         }
         self.game = self.initial_game.clone();
-        // The models' state is their own, not in the memory: back to the stage start's, the car's calibration kept.
-        self.playback.runner.models.restart_engine();
-        self.playback.runner.models.restart_tyre();
         self.school.clone_from(&self.initial_school);
         self.laps.clone_from(&self.initial_laps);
         self.lap_events.clear();

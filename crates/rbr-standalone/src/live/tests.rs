@@ -1226,362 +1226,28 @@ fn the_physical_car_s_call_for_help_raises_the_flip_spectators_words() {
     });
 }
 
-/// The value after `key` in an `.lsp` file's tree, first occurrence.
-fn lsp_value(nodes: &[rbr_formats::lsp::Node], key: &str) -> Option<f32> {
-    use rbr_formats::lsp::Node;
-    nodes.iter().enumerate().find_map(|(k, node)| match (node, nodes.get(k + 1)) {
-        (Node::Atom(atom), Some(Node::Atom(value))) if atom == key => value.parse().ok(),
-        (Node::List(list), _) => lsp_value(list, key),
-        _ => None,
-    })
-}
-
-/// What a test engine model saw and answered at each step.
-type Seen = std::sync::Arc<std::sync::Mutex<Vec<(rbr_engine::Inputs, f32)>>>;
-
-/// A test engine model: a governor at the idle speed with the throttle closed and at `top` with it open, logging its
-/// inputs and torques.
-struct Governor {
-    idle: f32,
-    top: f32,
-    seen: Seen,
-}
-
-impl rbr_engine::Model for Governor {
-    fn torque(&mut self, input: &rbr_engine::Inputs) -> f32 {
-        let target = self.idle + input.throttle * (self.top - self.idle);
-        let torque = if input.speed < target { 60.0 } else { -40.0 };
-        self.seen.lock().unwrap().push((*input, torque));
-        torque
-    }
-
-    fn restart(&mut self) {}
-}
-
-/// `n` steps of the boot's car with no throttle for 2000, then full throttle in neutral: each answer is one step.
-fn idle_then_revs(live: &mut Live, n: usize) -> Vec<Vec<u8>> {
-    let throttle = QuantizedControl { throttle: 255, ..QuantizedControl::default() };
-    (0..n)
-        .map(|k| {
-            let control = if k < 2000 { [0; CONTROL_BYTES] } else { payload(&throttle.car_control(), 0) };
-            let answer = live.answer(&control).unwrap();
-            assert!(!live.stopped, "the NGP live boot stopped at step {k}");
-            answer
-        })
-        .collect()
-}
-
-fn engine_speed(answer: &[u8]) -> f32 {
-    Hud::read(&mut &answer[FRAME_BYTES..]).unwrap().engine_speed
-}
-
-/// The engine model's hook (ours, experimental) on the boot's car (slot 5 of `RBR_NGP_PHYSICS`): its params are its
-/// files' values; `--physics ngp` drives as no model, bit for bit; a model is asked once a step while the engine
-/// runs, with the step's inputs (its speed the HUD's within 2 %: the drive's, before the step), and its torque is the wrapper's answer.
+/// SND1's engine words are the engine state's own: NGP's physics has no engine model to overlay them.
 #[test]
-fn the_engine_model_reads_the_car_s_engine_and_its_torque_drives() {
-    quick_race(|data, stage, race| {
-        let dir = rbr_gameplay::setup::CAR_FOLDERS[race.car as usize];
-        let file = |name: &str| {
-            let mut zip = rbr_formats::rbz::open(&race.ngp_physics).unwrap();
-            let mut text = String::new();
-            std::io::Read::read_to_string(&mut rbr_formats::rbz::by_name(&mut zip, name).unwrap(), &mut text).unwrap();
-            rbr_formats::lsp::parse(&text).unwrap()
-        };
-        let (common, options) = (file(&format!("{dir}common.lsp")), file(&format!("{dir}r_{}.lsp", race.surface)));
-        let value =
-            |nodes: &[rbr_formats::lsp::Node], key: &str| lsp_value(nodes, key).unwrap_or_else(|| panic!("{key}"));
-        let rad_s = |rpm: f32| rpm * std::f32::consts::PI / 30.0;
-        let close = |a: f32, b: f32| (a - b).abs() <= 1e-5 * b.abs().max(1.0);
-
-        let boot = || Live::boot(data, "track-11_O", &race, stage, MarkerSettings::default(), false).unwrap();
-        let car = crate::race::engine_car(&crate::args::Args::default(), Some(&race), race.car);
-        assert_eq!(car, rbr_engine::Car { folder: "s_i2003".into(), ..rbr_engine::Car::default() });
-        let params = crate::physics::engine_params(&boot().playback, car.clone());
-        let torque_knots: Vec<(f32, f32)> = (0..16)
-            .map(|k| (rad_s(value(&common, &format!("Tq_{k:02}_RPM_NGP"))), value(&common, &format!("Tq_{k:02}_NGP"))))
-            .enumerate()
-            .filter(|&(k, (_, y))| k == 0 || y > 0.0)
-            .map(|(_, knot)| knot)
-            .collect();
-        eprintln!("{dir}: {params:?}");
-        assert_eq!(params.torque_knots.len(), torque_knots.len(), "{params:?}");
-        for (got, want) in params.torque_knots.iter().zip(&torque_knots) {
-            assert!(close(got.0, want.0) && got.1 == want.1, "knot {got:?}, want {want:?}");
-        }
-        for (what, got, want) in [
-            ("max_torque", params.max_torque, value(&options, "MaxTorque_NGP")),
-            ("rev_limit", params.rev_limit, rad_s(value(&common, "RPMLimit"))),
-            ("idle_speed", params.idle_speed, rad_s(value(&options, "IdleRPM_NGP"))),
-            ("brake_coefficient", params.brake_coefficient, value(&options, "BrakeCoefficient_NGP") / 100.0),
-            ("cylinder_volume", params.cylinder_volume, value(&common, "CylinderVolume_NGP")),
-            ("inlet_area", params.inlet_area, value(&common, "InletPipeArea_NGP")),
-            ("torque_cut", params.torque_cut, value(&common, "TorqueCut_NGP")),
-            ("inertia", params.inertia, value(&common, "EngineInertia") + value(&common, "GearBoxInertiaIn")),
-        ] {
-            assert!(close(got, want), "{what}: {got}, want {want}");
-        }
-        assert_eq!(params.turbo, value(&common, "EngineType_NGP") as u32 & 1 != 0);
-
-        // No model and `ngp` drive alike; a model set and taken off again leaves NGP's formula.
-        let n = 2600;
-        let ngp = idle_then_revs(&mut boot(), n);
-        let mut live = boot();
-        live.set_physics(crate::profile::Profile::NGP, car.clone()).unwrap();
-        assert!(idle_then_revs(&mut live, n) == ngp, "--physics ngp differs from no model");
-        let hash = ngp
-            .iter()
-            .flatten()
-            .fold(0xcbf2_9ce4_8422_2325u64, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3));
-        eprintln!("NGP's drive: {n} answers, FNV-1a {hash:016x}");
-
-        // The governor: each running step asks it once, with the step's inputs, and the drive takes its torque.
-        let seen = Seen::default();
-        let mut live = boot();
-        let governor = Governor { idle: params.idle_speed, top: 0.6 * params.rev_limit, seen: seen.clone() };
-        live.playback.runner.models.set_engine(Some(Box::new(governor)));
-        let throttle = QuantizedControl { throttle: 255, ..QuantizedControl::default() };
-        let mut answers = Vec::new();
-        for k in 0..n {
-            let control = if k < 2000 { [0; CONTROL_BYTES] } else { payload(&throttle.car_control(), 0) };
-            answers.push(live.answer(&control).unwrap());
-            assert!(!live.stopped, "the governed boot stopped at step {k}");
-            let seen = seen.lock().unwrap();
-            assert_eq!(seen.len(), k + 1, "the model's calls by step {k}");
-            let torque = seen[k].1;
-            let taken = crate::physics::ratio_ring_newest(&live.playback);
-            let want = rbr_physics::engine_driveline::drive_step::ratio_input(f64::from(torque));
-            assert_eq!(taken.to_bits(), want.to_bits(), "step {k}: the drive took {taken} for {torque} N·m");
-        }
-        live.playback.runner.models.set_engine(None);
-        let seen = seen.lock().unwrap();
-        let temperatures: std::collections::BTreeSet<u32> =
-            seen.iter().map(|(i, _)| i.engine_temperature.to_bits()).collect();
-        for (k, (input, _)) in seen.iter().enumerate() {
-            assert!(close(input.dt, 1.0 / 720.0), "step {k}: dt {}", input.dt);
-            assert!((90_000.0..110_000.0).contains(&input.pressure), "step {k}: {input:?}");
-            assert!((270.0..310.0).contains(&input.temperature), "step {k}: {input:?}");
-            assert!((270.0..450.0).contains(&input.engine_temperature), "step {k}: {input:?}");
-            assert!(input.damage == 1.0 && !input.stalled && !input.shift_cut, "step {k}: {input:?}");
-            assert!(input.friction.is_finite() && input.friction >= 0.0, "step {k}: {input:?}");
-            let pedal = if k < 2000 { input.throttle < 0.2 } else { k < 2100 || input.throttle > 0.9 };
-            assert!(pedal, "step {k}: throttle {}", input.throttle);
-            if k > 0 {
-                let hud = engine_speed(&answers[k - 1]);
-                let near = (input.speed - hud).abs() < 0.02 * hud.abs().max(10.0);
-                assert!(near, "step {k}: the model's speed {}, the HUD's {hud}", input.speed);
-            }
-        }
-        let (first, last) = (seen[0].0, seen[n - 1].0);
-        eprintln!(
-            "first {first:?}\nlast {last:?}\n{} engine temperatures; idle {} rad/s, top {} rad/s",
-            temperatures.len(),
-            engine_speed(&answers[1999]),
-            engine_speed(&answers[n - 1])
-        );
-        assert!(temperatures.len() > 1, "the engine temperature never moved");
-        let idle = engine_speed(&answers[1999]);
-        assert!((idle - params.idle_speed).abs() < 0.1 * params.idle_speed, "governed idle at {idle} rad/s");
-        let top = engine_speed(&answers[n - 1]);
-        assert!((top - 0.6 * params.rev_limit).abs() < 0.1 * params.rev_limit, "governed top at {top} rad/s");
-    });
-}
-
-/// A model of fixed telemetry, for the sound's turbo words: the governor's torque, its turbo in anti-lag.
-struct Turbo(Governor);
-
-impl rbr_engine::Model for Turbo {
-    fn torque(&mut self, input: &rbr_engine::Inputs) -> f32 {
-        self.0.torque(input)
-    }
-
-    fn restart(&mut self) {}
-
-    fn telemetry(&self) -> rbr_engine::Telemetry {
-        rbr_engine::Telemetry {
-            boost_pressure: 2.2e5,
-            air_pressure: 1e5,
-            turbo_speed: 12_000.0,
-            blow_off: 0.25,
-            cut: 1.0,
-            anti_lag: true,
-            ..rbr_engine::Telemetry::default()
-        }
-    }
-}
-
-/// SND1's engine words: with no model (NGP's physics) every one is the engine state's own, as before the model's
-/// hook; with a model set, the turbo words are its telemetry (`picture::model_turbo`) and the rest still the state's.
-#[test]
-fn snd1_s_turbo_words_follow_a_model_and_are_the_engine_s_without_one() {
+fn snd1_engine_words_are_the_engine_state_s() {
     use rbr_recording::sound::Sound;
     quick_race(|data, stage, race| {
-        let boot = || Live::boot(data, "track-11_O", &race, stage, MarkerSettings::default(), false).unwrap();
+        let mut live = Live::boot(data, "track-11_O", &race, stage, MarkerSettings::default(), false).unwrap();
         let throttle = QuantizedControl { throttle: 255, ..QuantizedControl::default() };
-        let drive = |live: &mut Live, check: &dyn Fn(Sound, Sound)| {
-            for k in 0..2600 {
-                let control = if k < 2000 { [0; CONTROL_BYTES] } else { payload(&throttle.car_control(), 0) };
-                let answer = live.answer(&control).unwrap();
-                assert!(!live.stopped, "the boot stopped at step {k}");
-                if u32::from_le_bytes(answer[12..16].try_into().unwrap()) == 0 {
-                    continue;
-                }
-                let (_, rest) = answer.split_at(FRAME_BYTES + HUD2_BYTES + DMG1_BYTES);
-                let records = records::read_records(&mut &rest[..]).unwrap();
-                let (_, snd) = records.iter().find(|(tag, _)| *tag == rbr_recording::sound::SND1).unwrap();
-                let state = rbr_physics::step::read::sound_record(
-                    &live.playback.runner,
-                    ([[0; rbr_recording::sound::DAMPER_WORDS]; 4], [0.0; 4]),
-                );
-                check(Sound::from_bytes(snd).unwrap(), state);
-            }
-        };
-        let mut live = boot();
-        drive(&mut live, &|sent, state| assert_eq!(sent.engine, state.engine));
-        let car = crate::race::engine_car(&crate::args::Args::default(), Some(&race), race.car);
-        let mut live = boot();
-        live.set_physics(crate::profile::Profile::NGP, car.clone()).unwrap();
-        drive(&mut live, &|sent, state| assert_eq!(sent.engine, state.engine));
-
-        let params = crate::physics::engine_params(&boot().playback, car);
-        let governor = Governor { idle: params.idle_speed, top: 0.6 * params.rev_limit, seen: Seen::default() };
-        let model = rbr_engine::Model::telemetry(&Turbo(Governor { seen: Seen::default(), ..governor }));
-        let mut live = boot();
-        live.playback.runner.models.set_engine(Some(Box::new(Turbo(governor))));
-        drive(&mut live, &|sent, mut state| {
-            super::picture::model_turbo(&mut state, &model);
-            assert_eq!(sent.engine, state.engine);
-        });
-        live.playback.runner.models.set_engine(None);
-    });
-}
-
-/// ReRBR experimental physics' engine (`--physics experimental-engine`, its realistic engine model) on the boot's car: it idles
-/// near `IdleRPM_NGP` in neutral, revs to the limiter on full throttle in neutral, and launches the car in first.
-#[test]
-fn the_experimental_physics_idles_revs_to_the_limiter_and_launches() {
-    quick_race(|data, stage, race| {
-        let boot = || Live::boot(data, "track-11_O", &race, stage, MarkerSettings::default(), false).unwrap();
-        let car = crate::race::engine_car(&crate::args::Args::default(), Some(&race), race.car);
-        let params = crate::physics::engine_params(&boot().playback, car.clone());
-        let mut live = boot();
-        live.set_physics(crate::profile::Profile::EXPERIMENTAL_ENGINE, car).unwrap();
-        let speeds: Vec<f32> = idle_then_revs(&mut live, 3500).iter().map(|a| engine_speed(a)).collect();
-        let idle = speeds[1999];
-        let top = speeds[2000..].iter().copied().fold(0.0, f32::max);
-        eprintln!(
-            "realistic: idle {idle} rad/s (IdleRPM {}), top {top} rad/s (limit {})",
-            params.idle_speed, params.rev_limit
-        );
-        assert!((idle - params.idle_speed).abs() < 0.15 * params.idle_speed, "idle at {idle} rad/s");
-        assert!(top > 0.9 * params.rev_limit && top < 1.05 * params.rev_limit, "full throttle up to {top} rad/s");
-
-        // The autopilot's way off the line: full throttle in neutral, a shift-up pulse into first, then full
-        // throttle (shifting at idle stalls NGP's engines).
-        live.restart();
-        let go = QuantizedControl { throttle: 255, ..QuantizedControl::default() };
-        let first = QuantizedControl { flags: 0x01, ..go };
-        let mut held = [0.0; 3];
-        for k in 0..4500 {
-            let control = match k {
-                0..2000 => [0; CONTROL_BYTES],
-                2500 => payload(&first.car_control(), 0),
-                _ => payload(&go.car_control(), 0),
-            };
+        for k in 0..2600 {
+            let control = if k < 2000 { [0; CONTROL_BYTES] } else { payload(&throttle.car_control(), 0) };
             let answer = live.answer(&control).unwrap();
-            assert!(!live.stopped, "the realistic boot stopped at step {k}");
-            let pose = pose::car_pose(&answer[HEADER_BYTES + CONTROL_BYTES..]).unwrap();
-            match k {
-                1999 => held = pose.position,
-                4499 => {
-                    let moved = (0..3).map(|i| (pose.position[i] - held[i]).powi(2)).sum::<f32>().sqrt();
-                    eprintln!("realistic: the car moved {moved} m in 2.8 s from the shift into first");
-                    assert!(moved > 3.0, "the car moved {moved} m under throttle");
-                }
-                _ => {}
+            assert!(!live.stopped, "the boot stopped at step {k}");
+            if u32::from_le_bytes(answer[12..16].try_into().unwrap()) == 0 {
+                continue;
             }
-        }
-    });
-}
-
-/// Each ReRBR profile's version is pinned to a drive: the same fixed inputs (idle, throttle in neutral, first gear,
-/// full throttle, steering, braking) on the boot's stage and car, every step's car pose, wheel poses and HUD speeds hashed (the raw records hold pointers and stale stack) (FNV-1a 64). A change
-/// that moves the car differently under a profile changes its hash, and this fails until the profile's version is
-/// raised in `crates/rbr-recording/src/physics.rs` and the new hash is pinned in `PINNED`. NGP is the physics gate's.
-/// The models' f32/f64 transcendentals may differ between platforms, so the hashes are pinned for x86_64 only: on
-/// other targets the drive runs twice (determinism) and prints its hash without asserting it.
-#[test]
-fn each_rerbr_profile_s_version_is_pinned_to_its_drive() {
-    /// `(profile, version, hash of the drive's answers)`.
-    const PINNED: [(&str, &str, u64); 6] = [
-        ("experimental", "0.3.2", 0x0b0ac80d70144c3a),
-        ("experimental-engine", "0.2.1", 0x73ee70d7ea83e8ce),
-        ("ngp-brush", "0.1.1", 0x48050103100dc2fa),
-        ("ngp-path", "0.2.0", 0xf942aefa6cff7a5f),
-        ("experimental-path-full", "0.1.2", 0x360a3f417f8155c0),
-        ("ngp-path-full", "0.1.0", 0x57ec43255e1448d9),
-    ];
-    fn fnv1a(hash: u64, bytes: &[u8]) -> u64 {
-        bytes.iter().fold(hash, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3))
-    }
-    quick_race(|data, stage, race| {
-        let drive_on_this_thread = |profile: crate::profile::Profile| {
-            let mut live = Live::boot(data, "track-11_O", &race, stage, MarkerSettings::default(), false).unwrap();
-            let car = crate::race::engine_car(&crate::args::Args::default(), Some(&race), race.car);
-            live.set_physics(profile, car).unwrap();
-            let go = QuantizedControl { throttle: 255, ..QuantizedControl::default() };
-            let first = QuantizedControl { flags: 0x01, ..go };
-            let mut hash = 0xcbf2_9ce4_8422_2325;
-            for k in 0..4500 {
-                let control = match k {
-                    0..1000 => [0; CONTROL_BYTES],
-                    1000..1500 => payload(&go.car_control(), 0),
-                    1500 => payload(&first.car_control(), 0),
-                    1501..2500 => payload(&go.car_control(), 0),
-                    2500..3200 => payload(&QuantizedControl { steering: 60, ..go }.car_control(), 0),
-                    3200..3800 => payload(&QuantizedControl { steering: -60, ..go }.car_control(), 0),
-                    _ => payload(&QuantizedControl { brake: 255, ..QuantizedControl::default() }.car_control(), 0),
-                };
-                let answer = live.answer(&control).unwrap();
-                let frame = &answer[HEADER_BYTES + CONTROL_BYTES..];
-                let car = pose::car_pose(frame).unwrap();
-                let wheels = (0..WHEELS).map(|w| pose::wheel_pose(&frame[CAR_BYTES + w * WHEEL_BYTES..]).unwrap());
-                let hud = Hud::read(&mut &answer[FRAME_BYTES..]).unwrap();
-                let words = car
-                    .position
-                    .into_iter()
-                    .chain(car.orientation)
-                    .chain(car.velocity)
-                    .chain(wheels.flat_map(|w| w.orientation.into_iter().chain([w.roll, w.strut_travel])))
-                    .chain([hud.speed, hud.gear as f32]);
-                hash = words.fold(hash, |h, word| fnv1a(h, &word.to_bits().to_le_bytes()));
-                assert!(!live.stopped, "{}: the drive stopped at step {k}", profile.name);
-            }
-            hash
-        };
-        // Each drive has a thread of its own: the models and caches live in thread-locals that carry a drive's end into
-        // the next one's start.
-        let drive = |profile| on_big_stack(|| drive_on_this_thread(profile)).unwrap();
-        // `physical` steps no NGP car to pin: its drive is the stage closeness test's (`--ct-tests stage`).
-        for profile in crate::profile::Profile::ALL.into_iter().filter(|p| !p.is_ngp() && !p.is_physical()) {
-            let hash = drive(profile);
-            assert_eq!(hash, drive(profile), "{}: the drive is not deterministic", profile.name);
-            let version = rbr_recording::physics::PhysicsId::current(profile.name).unwrap().version;
-            eprintln!("{} {version}: {hash:#018x}", profile.name);
-            if cfg!(target_arch = "x86_64") {
-                let (_, pinned_version, pinned) = *PINNED.iter().find(|(name, ..)| *name == profile.name).unwrap();
-                assert_eq!(
-                    version, pinned_version,
-                    "{} is version {version}, pinned at {pinned_version}: pin the drive's hash {hash:#018x} for the new version",
-                    profile.name
-                );
-                assert_eq!(
-                    hash, pinned,
-                    "{} moves the car differently: raise its version in crates/rbr-recording/src/physics.rs and pin \
-                     the new hash {hash:#018x} here",
-                    profile.name
-                );
-            }
+            let (_, rest) = answer.split_at(FRAME_BYTES + HUD2_BYTES + DMG1_BYTES);
+            let records = records::read_records(&mut &rest[..]).unwrap();
+            let (_, snd) = records.iter().find(|(tag, _)| *tag == rbr_recording::sound::SND1).unwrap();
+            let state = rbr_physics::step::read::sound_record(
+                &live.playback.runner,
+                ([[0; rbr_recording::sound::DAMPER_WORDS]; 4], [0.0; 4]),
+            );
+            assert_eq!(Sound::from_bytes(snd).unwrap().engine, state.engine);
         }
     });
 }
@@ -2093,37 +1759,30 @@ impl rerbr_car_contract::WorldQuery for NoWorld {
 
 /// A prior pad manoeuvre must leave neither engine nor contact patch state in the next one.
 #[test]
-fn the_ngp_car_reset_repeats_a_fresh_experimental_drive() {
+fn the_ngp_car_reset_repeats_a_fresh_drive() {
     use rerbr_car_contract::CarPhysics;
     quick_race(|data, stage, race| {
-        let engine = crate::race::engine_car(&crate::args::Args::default(), Some(&race), race.car);
-        for name in ["ngp-brush", "experimental"] {
-            let (playback, _) = crate::physics::boot_playback(data, stage, "track-11_O", &race, false).unwrap();
-            crate::physics::fit_physics(&playback, crate::profile::Profile::named(name).unwrap(), &engine).unwrap();
-            let mut car = crate::physics::ngp_car::NgpCar::new(playback, 0);
-            let start = car.snapshot();
-            let drive = |car: &mut crate::physics::ngp_car::NgpCar| {
-                let mut world = NoWorld;
-                for i in 0..1600 {
-                    let mut control = QuantizedControl {
-                        throttle: 255,
-                        steering: if i >= 1100 { 65 } else { 0 },
-                        ..Default::default()
-                    }
-                    .car_control();
-                    if i == 100 {
-                        control.flags = 0x04;
-                        control.gear = Some(1);
-                    }
-                    car.step(car.dt(), &control, &mut world);
+        let (playback, _) = crate::physics::boot_playback(data, stage, "track-11_O", &race, false).unwrap();
+        let mut car = crate::physics::ngp_car::NgpCar::new(playback, 0);
+        let start = car.snapshot();
+        let drive = |car: &mut crate::physics::ngp_car::NgpCar| {
+            let mut world = NoWorld;
+            for i in 0..1600 {
+                let mut control =
+                    QuantizedControl { throttle: 255, steering: if i >= 1100 { 65 } else { 0 }, ..Default::default() }
+                        .car_control();
+                if i == 100 {
+                    control.flags = 0x04;
+                    control.gear = Some(1);
                 }
-                rbr_physics::step::read::frame_bytes(car.runner())
-            };
-            let first = drive(&mut car);
-            assert!(car.wheels().iter().any(|w| w.on_ground));
-            car.reset(&start);
-            assert!(first == drive(&mut car), "{name} changed after reset");
-        }
+                car.step(car.dt(), &control, &mut world);
+            }
+            rbr_physics::step::read::frame_bytes(car.runner())
+        };
+        let first = drive(&mut car);
+        assert!(car.wheels().iter().any(|w| w.on_ground));
+        car.reset(&start);
+        assert!(first == drive(&mut car), "the drive changed after reset");
     });
 }
 

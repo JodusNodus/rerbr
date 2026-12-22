@@ -294,7 +294,7 @@ mod tests {
             car_name: "Evo".into(),
             class: "Group A".into(),
             road: Road::Wet,
-            physics: PhysicsId::current("experimental-brush").unwrap(),
+            physics: PhysicsId::parse("experimental-brush@0.1.0").unwrap(),
             time: 389_123,
             penalties: 10_000,
             splits: vec![100_500, 200_250],
@@ -327,7 +327,7 @@ mod tests {
         assert_eq!(run.splits, vec![100_500, 200_250]);
         assert_eq!(run.physics.text(), "experimental@unversioned");
         assert_eq!(run.replay, "1700000001-track_54_E.rrp");
-        let now = PhysicsId::current("experimental").unwrap();
+        let now = PhysicsId::parse("experimental@0.3.2").unwrap();
         assert_eq!(Run::from_replay(&ok, &names(), Some(&now)).unwrap().physics, now);
         // Without a catalog: the key and the title's stage.
         let bare = Run::from_replay(&ok, &Names::default(), None).unwrap();
@@ -393,7 +393,7 @@ mod tests {
         assert_eq!(load(&home, &names()).len(), 3);
         // The first drive after an upgrade: the others are built from the replays, the new one has its own physics.
         fs::remove_file(home.join(FILE)).unwrap();
-        let now = PhysicsId::current("experimental").unwrap();
+        let now = PhysicsId::parse("experimental@0.3.2").unwrap();
         let run = Run { physics: now.clone(), ..run };
         append(&home, &names(), &run).unwrap();
         let runs = read(&home);

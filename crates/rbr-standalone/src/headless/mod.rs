@@ -27,14 +27,12 @@ use rbr_recording::{Frame, CONTROL_BYTES};
 
 use crate::args::Args;
 use crate::boot;
-use crate::physics::{boot_playback, chain, fit_physics, load_substeps, run_guarded, sample, why, Runner, DT};
+use crate::physics::{boot_playback, chain, load_substeps, run_guarded, sample, why, Runner, DT};
 use crate::stage::StageData;
 
-pub(crate) mod boot_digest;
 mod report;
 pub(crate) mod steer;
 mod trace;
-mod typed_hash;
 
 use report::report;
 pub use trace::Hooks;
@@ -235,16 +233,12 @@ pub fn run(
     let Start { mut playback, step: start, substeps: start_substeps, mut compare, dt: image_dt, built } =
         boot_start(data, stage, name, race, frames, mask)?;
     compare.mask_ngp_padding();
-    if let Some((profile, car)) = hooks.physics {
-        fit_physics(&playback, profile, car)?;
-    }
     let mut trace_out = match (hooks.trace_out, hooks.trace_ext_out) {
         (Some(path), _) => Some(Trace::create(path)?),
         (None, Some(path)) => Some(Trace::create_ext(path)?),
         (None, None) => None,
     };
     let mut telemetry_out = hooks.telemetry_out.map(crate::live::telemetry::Capture::create).transpose()?;
-    let mut typed_hash = typed_hash::TypedHash::from_env()?;
     let mut steer_log =
         hooks.steer_breakdown.map(|p| steer::SteerLog::create(p, image_dt.unwrap_or(DT))).transpose()?;
     playback.runner.keep_steer_torques = steer_log.is_some();
@@ -431,9 +425,6 @@ pub fn run(
         if let Some(word) = control.and_then(|c| c.first_difference(expected)) {
             out.control_diff.get_or_insert((frame.pre, word));
         }
-        if let Some(hash) = &mut typed_hash {
-            hash.step(&playback.runner)?;
-        }
         if out.keeper_diff.is_none() {
             out.keeper_diff = keeper_difference(&game, &playback.runner).map(|d| (Some(frame.pre), d));
         }
@@ -514,9 +505,6 @@ pub fn run(
     if let Some(trace) = trace_out {
         trace.finish()?;
     }
-    if let Some(hash) = typed_hash {
-        hash.finish()?;
-    }
     if let Some(telemetry) = telemetry_out {
         telemetry.finish()?;
     }
@@ -567,7 +555,6 @@ pub fn run_all(args: &Args, data: &Data, stage: &StageData, race: &boot::Race, r
         }
     };
     let mask = runner::static_mask(&frames);
-    let car = crate::race::engine_car(args, Some(race), stage.car);
     let r = run_guarded("the run", || {
         let extra = match &args.extra_payloads {
             Some(path) => trace::read_extra(path)?,
@@ -584,7 +571,6 @@ pub fn run_all(args: &Args, data: &Data, stage: &StageData, race: &boot::Race, r
             telemetry_out: args.telemetry_out.as_deref(),
             steer_breakdown: args.steer_breakdown.as_deref(),
             ffb: args.ffb_settings,
-            physics: (!args.physics.is_ngp()).then_some((args.physics, &car)),
         };
         run(data, &args.stage, race, &frames, &mask, stage, args.steps, args.marker_settings, hooks)
     });
