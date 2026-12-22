@@ -8,7 +8,6 @@ use crate::step::Host;
 use crate::store::Value;
 
 mod aero;
-pub(crate) mod aero_model;
 mod assist;
 mod attach;
 mod car_calls;
@@ -18,7 +17,6 @@ mod seed;
 mod step;
 
 pub(crate) use aero::{apply_atmosphere, apply_downforce, drag_factor};
-pub use aero_model::{wing_drag_factor, yaw_factors, AERO_NAMES};
 pub(crate) use assist::retire_a_at;
 pub(crate) use assist::{assist_at, vf158x_at};
 pub(crate) use car_calls::refresh_edge_at;
@@ -123,10 +121,6 @@ impl Host for Frame<'_> {
 
     fn event(&self, event: crate::step::events::Event) {
         self.host.event(event);
-    }
-
-    fn models(&self) -> Option<&crate::step::models::Models> {
-        self.host.models()
     }
 
     fn typed(&self) -> std::cell::Ref<'_, crate::store::typed::Typed> {

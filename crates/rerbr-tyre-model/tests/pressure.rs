@@ -53,7 +53,7 @@ fn half_a_bar_more_moves_the_tarmac_tyre_the_published_way() {
     let size = t.reference_size();
     let (a, b) = (t.build(&size).compound, t.build_at(&size, Some(t.pressure_kpa + 50.0)).compound);
     let ratio = |x: f64, y: f64| y / x - 1.0;
-    // MF 6.1 at 4 kN, +0.5 bar from 2.0-2.6 bar (`notes/tyre-model.md`): Kyα -11 to -14 %, Kx -14 to -17 %,
+    // MF 6.1 at 4 kN, +0.5 bar from 2.0-2.6 bar (`notes/physical-realism.md`): Kyα -11 to -14 %, Kx -14 to -17 %,
     // c_y +13-16 %; the pressure balance, half length ∝ 1/p; k_z +0.71 kN/m per kPa (+15 %).
     let cy = ratio(a.calibration.cy0, b.calibration.cy0);
     assert!((-0.14..=-0.08).contains(&cy), "Kyα {cy}");
@@ -140,6 +140,7 @@ fn input(load: f32, radius: f32, alpha_deg: f32, kappa: f32) -> Input {
             friction_kinetic: 0.95,
             wetness: 0.0,
             soil_depth: 0.0,
+            water_depth: None,
         },
     }
 }

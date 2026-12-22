@@ -19,26 +19,6 @@ pub fn torque_knots(runner: &Runner) -> Option<Vec<(f32, f32)>> {
     figures.knots_in_rad_s.then_some(figures.torque_knots)
 }
 
-/// The car's engine as NGP's car init left it, in physical units, for `car`.
-pub fn engine_params(runner: &Runner, car: rbr_engine::Car) -> rbr_engine::Params {
-    let rad_s = |rpm: f32| rpm * std::f32::consts::PI / 30.0;
-    let f = engine_figures(runner);
-    let knot = |(x, y): (f32, f32)| (if f.knots_in_rad_s { x } else { rad_s(x) }, y);
-    rbr_engine::Params {
-        torque_knots: f.torque_knots.into_iter().map(knot).collect(),
-        max_torque: f.max_torque as f32,
-        rev_limit: rad_s(f.rpm_limit),
-        idle_speed: rad_s(f.idle_rpm as f32),
-        brake_coefficient: f.brake_percent as f32 / 100.0,
-        turbo: f.turbo,
-        cylinder_volume: f.cylinder_volume,
-        inlet_area: f.inlet_area,
-        torque_cut: if f.torque_cut > 0.0 { f.torque_cut } else { 0.5 },
-        inertia: f.inertia,
-        car,
-    }
-}
-
 /// The drive's commanded gear, which NGP's live gear handler compares.
 pub fn drive_gear(runner: &Runner) -> u32 {
     state(runner, |s| s.drive().commanded_gear.value as u32)

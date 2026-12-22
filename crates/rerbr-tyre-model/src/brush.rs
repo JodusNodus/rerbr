@@ -1,4 +1,4 @@
-//! Candidate tyre model "brush-v1" (ours, experimental).
+//! Tyre model "brush-v1" (ours).
 //!
 //! A steady-state brush with Pacejka's theoretical slips, the generalised
 //! Stribeck friction of the LuGre brush tyre models (shape fitted to TRL locked-wheel data),
@@ -6,13 +6,13 @@
 //! factors, a wet loss with speed (thin film and partial hydroplaning), and Rill's first-order force
 //! dynamics (carcass spring and damper, relaxation from the secant slip
 //! stiffness). Pure functions over plain values, in `f64` with libm's `exp` and
-//! `pow`: the same bits on every platform, as replays need. The game steps it
-//! through `crate::car`; the lab (`rbr-tyre-lab`) compares it with NGP.
+//! `pow`: the same bits on every platform, as replays need. The physical car's
+//! wheel (`crate::wheel`) steps it.
 //!
 //! No NGP-derived numbers live in this file: the nominal-point stiffnesses,
 //! friction levels, temperatures, pressure factors and surface values all
-//! arrive at run time in [`Calibration`] (solved by `crate::calibrate` from
-//! NGP's sweep of the wheel's own tables, or synthetic in tests). Only the
+//! arrive at run time in [`Calibration`] (solved by the catalogue from the
+//! tyre's own tables, or synthetic in tests). Only the
 //! spec's own constants are `const` here: they come from papers or are ours.
 //!
 //! Sign conventions (checked against NGP's `slip.rs` / `patch_forces.rs` so
@@ -27,7 +27,7 @@
 //!
 //! The force dynamics reach standstill (Rill's transport speed restored: a
 //! stopped wheel holds its deflection, a locked one's follows the sliding),
-//! and the game runs the brush down to it on hard surfaces (`crate::car`; on soil [`crate::loose`]).
+//! and the physical car's wheel runs the brush down to it on hard surfaces (on soil [`crate::loose`]).
 
 // ---------------------------------------------------------------------------
 // Model constants (spec; from papers or ours — never NGP's).
@@ -203,7 +203,7 @@ pub fn wet_coulomb_loss(vs: f64) -> f64 {
 
 /// Everything the model needs from the nominal operating point: the fitted
 /// stiffnesses, the solved friction levels and the operating conditions every
-/// factor is normalised to. Built at run time (see `crate::calibrate`); tests
+/// factor is normalised to. Built at run time by the catalogue; tests
 /// use synthetic round numbers.
 #[derive(Clone, Copy, Debug)]
 pub struct Calibration {
@@ -261,17 +261,6 @@ pub fn stiffness_at(fz: f64, tb: f64, d: f64, pf: f64, c0: f64, m: f64, cal: &Ca
         * (pf / cal.pf_cal)
 }
 
-/// The brush's slip stiffnesses over NGP's: the calibration (`crate::fit::calibration`) takes NGP's peaks and 1.3
-/// times its cornering slope over 0 to 2°, the longitudinal stiffness [`HARD_KX_OVER_KY`] times the cornering one, so 1.3
-/// times that of NGP's slope too (Kx/Ky 1.23 at 4 kN, as before the factor; the R888R's longitudinal peak near
-/// κ 0.08-0.10). NGP's
-/// Cα/Fz is 17.6 per rad at 4 kN with its peak at 9.5° (the scorecard's band 5.6-8.5°); a semi-slick at NGP's grip
-/// level, Toyo R888R 195/50 R16 (MegaRide with Calspan 2024, MF 5.2 fits from track and flat-track data, fig ±5 %),
-/// has 22.3 / 21.9 per rad there (1.27 / 1.24 times NGP's) and peaks near 6-7°. 1.3 is what a driver judged on the
-/// Nordschleife (2026-11-08); the brush peaks at 7.0° at 4 kN with it (9.75° without; scorecard, 0.25° grid). On low
-/// friction it fades out on both axes ([`low_mu_slip_stiffness`]).
-pub const CORNERING_OVER_NGP: f64 = 1.3;
-
 /// Slip stiffness on low-friction hard surfaces (ice): below the surface static friction [`LOW_MU_KNEE`] the brush's
 /// slip stiffnesses scale with (mu / knee)^[`LOW_MU_EXPONENT`]; above it they do not move. Svendenius's brush fits at
 /// 4 kN (PhD, Lund 2007, Table 7.1, VTI BV12), winter tyre: C0x 25-27.6 on dry and wet asphalt (mu 1.2 / 1.0, the wet
@@ -295,9 +284,9 @@ pub fn low_mu_stiffness_factor(mu: f64) -> f64 {
 }
 
 /// A slip stiffness at the calibration point (cornering, N/rad, or longitudinal, N) on a hard surface of static
-/// friction `mu` (NGP's grip), for the brush's `c0` and `c0_ngp` of NGP's own cornering slope
-/// (`crate::fit::ngp_calibration`), to be taken with [`low_mu_stiffness_factor`]. On low friction the stiffness over
-/// NGP's ([`CORNERING_OVER_NGP`]) goes: the product is min(`c0`, `c0_ngp` mu / [`LOW_MU_KNEE`]) at the exponent 1,
+/// friction `mu` (NGP's grip), for the brush's `c0` and `c0_ngp` of NGP's own cornering slope, to be taken
+/// with [`low_mu_stiffness_factor`]. On low friction the stiffness over NGP's goes: the product is
+/// min(`c0`, `c0_ngp` mu / [`LOW_MU_KNEE`]) at the exponent 1,
 /// `c0` down to the knee times `c0` / `c0_ngp` (about 0.75: the brush's stiffnesses are 1.35-1.4 times NGP's slope's
 /// for 1.3 times the slope), and below the knee what it was on NGP's slope (Svendenius's fall, above), so ice keeps
 /// its peak slips.
@@ -442,6 +431,57 @@ pub fn wet_speed_factor(w: f64, v: f64, d: f64, loss: f64) -> f64 {
     thin_film(w, v, loss) * wet_loss(w, v, d) / wet_loss(w, v, 1.0)
 }
 
+/// Reimpell & Sponagel's thin-film loss per m/s over 60 km/h against the film, mm (the curves [`THIN_FILM_LOSS`] is
+/// read from; the 1 mm curve's 100 and 140 km/h points 0.0095 and 0.0099): the speed loss grows with the water the
+/// patch must squeeze out. Held past 1 mm, where [`partial_lift`] takes over.
+const THIN_FILM_BY_FILM: [(f64, f64); 5] = [(0.0, 0.0), (0.2, 0.0014), (0.5, 0.0058), (0.7, 0.0074), (1.0, 0.0097)];
+
+/// [`THIN_FILM_BY_FILM`] at the film `h`, m, over its value at the game's film [`FILM_MAX`].
+fn thin_film_share(h: f64) -> f64 {
+    let mm = (h * 1e3).clamp(0.0, 1.0);
+    let k = THIN_FILM_BY_FILM.windows(2).position(|p| mm <= p[1].0).unwrap_or(THIN_FILM_BY_FILM.len() - 2);
+    let (a, b) = (THIN_FILM_BY_FILM[k], THIN_FILM_BY_FILM[k + 1]);
+    (a.1 + (b.1 - a.1) * (mm - a.0) / (b.0 - a.0)) / THIN_FILM_BY_FILM[3].1
+}
+
+/// [`wet_speed_factor`] with water `h` deep above the texture's tops, m (the water map's, `notes/water.md`), on top of
+/// the film the wet calibration counts (W times [`FILM_MAX`]: the map holds what the road gathers beyond a wet road's
+/// film, near nothing where it drains). Equal to [`wet_speed_factor`] where `h` is 0, so the calibrations hold on most
+/// of a road; on more water the thin film loses as Reimpell's curves do against the film ([`THIN_FILM_BY_FILM`], the
+/// wetness raised to the film's share and never lowered) and the tread lifts on the whole film ([`partial_lift`]):
+/// less grip at speed in streams and puddles, at most 1 and never below [`WET_KEPT`]. Deep water is [`partial_lift`]'s
+/// fit carried past its 0.2-1.5 mm films: a new tyre keeps 0.88 / 0.69 at 100 km/h in 10 / 20 mm, one worn to 1.6 mm
+/// 0.34 at 80 km/h in 10 mm.
+pub fn wet_speed_factor_at(w: f64, v: f64, d: f64, loss: f64, h: f64) -> f64 {
+    let h = h.max(0.0);
+    if w <= 0.0 && h <= 0.0 {
+        return 1.0;
+    }
+    let film = w.max(0.0) * FILM_MAX + h;
+    let thin = thin_film(w.max(thin_film_share(film)), v, loss);
+    (thin * partial_lift(v, d * TREAD_NEW, ROAD_TEXTURE, film) / wet_loss(w, v, 1.0)).clamp(WET_KEPT, 1.0)
+}
+
+/// Water's density, kg/m^3.
+const WATER_DENSITY: f64 = 1000.0;
+/// The displacement drag coefficient of a tyre in standing water (ESDU 83042, via van Es, NLR-TP-2001-242: C_D 0.75
+/// on the tyre's frontal area in the water).
+pub const DISPLACEMENT_DRAG: f64 = 0.75;
+/// The depths over which standing water starts to drag, m: below the first the patch squeezes a film out rather than
+/// pushing water ahead (the drag is whole from the second).
+pub const DRAG_FROM: [f64; 2] = [0.5e-3, 1.5e-3];
+
+/// The drag of standing water `h` deep (above the texture's tops, m) on a tyre `width` wide, m, rolling at `speed`,
+/// m/s: 1/2 rho C_D b h v^2, faded in over [`DRAG_FROM`]. N, never negative. At 20 mm, 0.2 m and 100 km/h about 1.2 kN.
+pub fn water_drag(h: f64, width: f64, speed: f64) -> f64 {
+    if h <= DRAG_FROM[0] || width <= 0.0 {
+        return 0.0;
+    }
+    let t = ((h - DRAG_FROM[0]) / (DRAG_FROM[1] - DRAG_FROM[0])).clamp(0.0, 1.0);
+    let fade = t * t * (3.0 - 2.0 * t);
+    0.5 * WATER_DENSITY * DISPLACEMENT_DRAG * width * h * fade * speed * speed
+}
+
 /// The wetness of NGP's damp tarmac (`WaterFactor` 0.25), where [`DAMP_LOSS`] is whole.
 pub const DAMP_W: f64 = 0.25;
 /// The friction lost at damp ([`DAMP_W`]) on top of NGP's damp surface values, so that the brush's damp peak is 0.82
@@ -477,7 +517,7 @@ pub const BARE_ICE: f64 = 0.10;
 /// A studded tyre's static friction on bare ice (guess): the snow tyre's own level on the stages' snow (0.85). No
 /// measurement of a rally stud is open; a WRC engineer and drivers put the studded tyre on ice at or above a gravel
 /// tyre on gravel (5.5-7 mm protrusion, 18-20 studs in contact), and road studs of 1.1-1.8 mm measure 0.21-0.30
-/// (`notes/tyre-model.md`, "Ice").
+/// (`notes/tyre-evidence.md`, "Ice").
 pub const STUDDED_ICE: f64 = 0.85;
 
 /// Dry-wear gain on friction: 1 + 0.167 (1 - d), fading with wetness (times
@@ -544,6 +584,9 @@ pub struct EvalInput {
     pub pressure: f64,
     pub pressure_factor: f64,
     pub wetness: f64,
+    /// The water standing above the road texture's tops, m, where the world's water map knows it (`rerbr_water`,
+    /// [`wet_speed_factor_at`]); `None` takes the wetness's uniform film (W times [`FILM_MAX`]).
+    pub water_depth: Option<f64>,
     /// Whether the wet loss with speed ([`wet_speed_factor`]: the thin film and the partial hydroplaning) applies (the
     /// game's brush: yes).
     pub hydroplaning: bool,
@@ -613,7 +656,11 @@ pub fn eval_slip(x: &EvalInput, sx: f64, sy: f64, vr: f64, cal: &Calibration) ->
     let s_abs = (sx * sx + sy * sy).sqrt();
     let vs = friction_sliding_speed(vr * s_abs, vr);
     let v = (x.vx * x.vx + x.vy * x.vy).sqrt();
-    let wet = if x.hydroplaning { wet_speed_factor(x.wetness, v, x.tread_remaining, cal.thin_film_loss) } else { 1.0 };
+    let wet = match (x.hydroplaning, x.water_depth) {
+        (false, _) => 1.0,
+        (true, None) => wet_speed_factor(x.wetness, v, x.tread_remaining, cal.thin_film_loss),
+        (true, Some(h)) => wet_speed_factor_at(x.wetness, v, x.tread_remaining, cal.thin_film_loss, h),
+    };
     let mu_x = mu_axis(
         cal.mu_xs,
         cal.mu_xk,
@@ -895,6 +942,7 @@ mod tests {
             pressure: 200000.0,
             pressure_factor: 1.0,
             wetness: 0.0,
+            water_depth: None,
             hydroplaning: true,
             temp_grip: 1.0,
             surf_static: 1.3,
@@ -1518,5 +1566,52 @@ mod tests {
         assert_eq!(camber_mu_factor(0.9, 2.4957), camber_mu_factor(1.0, 2.4957));
         assert_eq!(camber_mu_factor(0.5, 100.0), CAMBER_MU_FLOOR);
         assert!(camber_mu_factor(0.05, -1.0) > 1.0);
+    }
+
+    #[test]
+    fn no_water_on_the_map_is_the_old_wet_factor_and_more_costs_grip_at_speed() {
+        for (w, v, d) in [(1.0, 20.0, 1.0), (1.0, 35.0, 0.2), (0.25, 30.0, 0.5), (1.0, 10.0, 0.0), (0.4, 39.0, 1.0)] {
+            let old = wet_speed_factor(w, v, d, THIN_FILM_LOSS);
+            let at = wet_speed_factor_at(w, v, d, THIN_FILM_LOSS, 0.0);
+            assert!((old - at).abs() < 1e-12, "w {w} v {v} d {d}: {old} against {at}");
+        }
+        assert_eq!(wet_speed_factor_at(0.0, 30.0, 1.0, THIN_FILM_LOSS, 0.0), 1.0);
+        assert!((thin_film_share(FILM_MAX) - 1.0).abs() < 1e-12);
+        // A stream across the road (0.3 mm over the film) costs a new tyre a little at 100 km/h, nothing at 60.
+        let stream = wet_speed_factor_at(1.0, 100.0 / 3.6, 1.0, THIN_FILM_LOSS, 0.3e-3);
+        let road = wet_speed_factor_at(1.0, 100.0 / 3.6, 1.0, THIN_FILM_LOSS, 0.0);
+        assert!(stream < road && stream > road - 0.03, "{stream} against {road}");
+        let slow = wet_speed_factor_at(1.0, 60.0 / 3.6, 1.0, THIN_FILM_LOSS, 0.3e-3);
+        assert_eq!(slow, wet_speed_factor_at(1.0, 60.0 / 3.6, 1.0, THIN_FILM_LOSS, 0.0));
+    }
+
+    #[test]
+    fn puddles_cost_grip_with_speed_and_wear() {
+        let kmh = |k: f64| k / 3.6;
+        let at = |h_mm: f64, v: f64, d: f64| wet_speed_factor_at(1.0, kmh(v), d, THIN_FILM_LOSS, h_mm * 1e-3);
+        for d in [1.0, 0.2] {
+            for v in [60.0, 80.0, 100.0, 130.0] {
+                let depths = [0.3, 2.0, 10.0, 20.0].map(|h| at(h, v, d));
+                assert!(
+                    depths.windows(2).all(|p| p[1] <= p[0]),
+                    "deeper keeps less at {v} km/h, tread {d}: {depths:?}"
+                );
+                assert!(depths.iter().all(|f| (WET_KEPT..=1.0).contains(f)), "{depths:?}");
+            }
+            let speeds = [60.0, 80.0, 100.0, 130.0].map(|v| at(10.0, v, d));
+            assert!(speeds.windows(2).all(|p| p[1] <= p[0]), "faster keeps less in 10 mm, tread {d}: {speeds:?}");
+        }
+        // A worn tyre lifts sooner than a new one in the same puddle.
+        assert!(at(5.0, 80.0, 0.2) < at(5.0, 80.0, 1.0));
+        // Deep water at speed lifts most of the patch.
+        assert!(at(20.0, 130.0, 0.2) < 0.5);
+    }
+
+    #[test]
+    fn standing_water_drags_as_the_displaced_water_s_momentum() {
+        let drag = water_drag(0.02, 0.2, 100.0 / 3.6);
+        assert!((drag - 1157.4).abs() < 1.0, "{drag}");
+        assert_eq!(water_drag(0.4e-3, 0.2, 30.0), 0.0, "a film drags nothing");
+        assert!(water_drag(1.0e-3, 0.2, 30.0) < water_drag(1.5e-3, 0.2, 30.0) * 1.0e-3 / 1.5e-3);
     }
 }

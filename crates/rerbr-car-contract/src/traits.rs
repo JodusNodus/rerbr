@@ -111,6 +111,9 @@ pub struct GroundHit {
     pub wetness: f32,
     /// Soil depth at the hit, m (0 on a hard surface).
     pub soil_depth: f32,
+    /// The water standing above the road texture's tops at the hit, m, where the world has a water map
+    /// (`rerbr_water`, on its roads); `None` elsewhere (the wetness's uniform film).
+    pub water_depth: Option<f32>,
 }
 
 /// What the stage's brake wall (the invisible boundary, the `.col` wall quadtree) holds at the car's position: the
@@ -198,6 +201,12 @@ pub trait WorldQuery {
     fn ground(&self, from: [f32; 3], dir: [f32; 3], len: f32) -> Option<GroundHit>;
     /// The material `tag`'s read.
     fn surface(&self, tag: u32) -> SurfaceRead;
+    /// The material `tag`'s read at `hit`, one of its tags: a world with a water map gives a road's friction and
+    /// wetness at the hit's water (`rerbr_water`); by default the tag's own read.
+    fn surface_at(&self, tag: u32, hit: &GroundHit) -> SurfaceRead {
+        let _ = hit;
+        self.surface(tag)
+    }
     /// The ground mesh's triangles meeting the box `low..high` (world, m) into `out` (cleared first), each wound so
     /// that `(v2 - v0) × (v1 - v0)` points out of the ground: what the world's own contact finder reads. A world
     /// without a mesh gives none.

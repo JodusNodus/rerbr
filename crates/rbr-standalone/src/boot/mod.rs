@@ -142,6 +142,9 @@ pub struct Race {
     /// Whether the boot keeps the tyre lab's footprint spans for `--tyre-image` (`Runner::keep_tyre_image`): a
     /// capture, no game setting.
     pub keep_tyre_image: bool,
+    /// Whether the boot builds the stage's water map (`rerbr_water`, `notes/water.md`): ours, for the physical car,
+    /// which reads it. A dry road builds none.
+    pub water_map: bool,
 }
 
 /// An added car: its spec, the walk's input for the car's files (`notes/car-model.md`, C5), with the tyres it runs on
@@ -185,6 +188,7 @@ impl Race {
             ffb_sensitivity: [100; 3],
             head_gasket_durability: 1,
             keep_tyre_image: false,
+            water_map: false,
         }
     }
 
@@ -423,7 +427,6 @@ const DAMAGE_SLOTS: u32 = 0x10;
 /// The stack: the control payload at its bottom, `StepForward`'s return slot near its top.
 const STACK_LO: u32 = 0x0010_0000;
 const STACK_HI: u32 = 0x0020_0000;
-pub(crate) const STACK: std::ops::Range<u32> = STACK_LO..STACK_HI;
 const STEP_SLOT: u32 = STACK_HI - 0x1000;
 
 /// The built image and where the step starts.
@@ -480,6 +483,8 @@ pub struct Image {
     pub collision: rbr_physics::collision::layout::CarCollision,
     /// The rest of the world (the fences, the time keeper, the replay stand-in, the handover's values).
     pub world: rbr_physics::store::typed::BootWorld,
+    /// The stage's water map where the race asked for one ([`Race::water_map`]) on a damp or wet road.
+    pub water: Option<std::sync::Arc<rerbr_water::Field>>,
 }
 
 /// The collision meshes the car loader emits from the model file `model` (`bytes`): the body (id 1), then the parts.
@@ -946,6 +951,10 @@ fn build_with(data: &Data, stage_name: &str, app_state: u32, race: &Race, with_c
     let (wear, wetness) = race.weather.mat_words();
     let typed_materials =
         stage::load_materials(&mut mem, track_state, mat_image, &mat, wear.as_bytes(), wetness.as_bytes());
+    let water = match rerbr_water::Setting::of_mat_words(wear, wetness) {
+        Some(setting) if race.water_map => Some(water_map(stage_name, &col, &mat, &track, setting)?),
+        _ => None,
+    };
     let drive_line = mem.u32(car_body::layout::DRIVE_LINE);
     let typed_stage = std::sync::Arc::new(rbr_physics::stage::typed::Stage {
         line: typed_line,
@@ -1122,7 +1131,6 @@ fn build_with(data: &Data, stage_name: &str, app_state: u32, race: &Race, with_c
 
     // The step's stack, in the pages: the route covers it until the boot's end (`Runner::end_boot`).
     rbr_physics::mem::Backend::write(&pages, STACK_LO, &vec![0; (STACK_HI - STACK_LO) as usize]);
-    rbr_physics::mem::frame_reads::start(STACK);
     built.push(("boot heap bytes", u64::from(heap.next.get() - HEAP_BASE)));
     let regions = regions(&store, &heap.built.borrow());
     Ok(Image {
@@ -1156,7 +1164,32 @@ fn build_with(data: &Data, stage_name: &str, app_state: u32, race: &Race, with_c
         entities: typed_entities,
         collision: typed_collision,
         world,
+        water,
     })
+}
+
+/// The stage's water map in `setting` from its `.col` and `.mat`, along the drive line of `track`, under its trees
+/// (`rerbr_water::build`).
+fn water_map(
+    stage_name: &str,
+    col: &[u8],
+    mat: &[u8],
+    track: &trk::TrkFile,
+    setting: rerbr_water::Setting,
+) -> Result<std::sync::Arc<rerbr_water::Field>, String> {
+    use rbr_formats::{col, mat};
+    let started = std::time::Instant::now();
+    let col = col::parse(col).map_err(|e| format!("{stage_name}.col: {e:?}"))?;
+    let mat = mat::parse(mat).map_err(|e| format!("{stage_name}.mat: {e:?}"))?;
+    let field = rerbr_water::build(&col, &mat, Some(track), setting);
+    eprintln!(
+        "water map: {stage_name} {:?} {:?}, {} tiles in {:.2?}",
+        setting.level,
+        setting.wear,
+        field.tiles().len(),
+        started.elapsed()
+    );
+    Ok(std::sync::Arc::new(field))
 }
 
 /// `CCar::UpdateA720(seed)` on the boot's car, as the setup's emit runs it, from below the step's

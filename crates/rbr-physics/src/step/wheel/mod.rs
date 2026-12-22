@@ -66,21 +66,6 @@ fn set_dirty_held(host: &dyn Host, object: u32) -> bool {
     held
 }
 
-/// The wheels' rim speeds of the car at `car` (`CarStore::wheel_speeds`: each wheel's speed scale times its spin rate)
-/// as a step leaves them at this point: the pointers are the held slots while held, else the image's.
-pub(crate) fn wheel_speeds(host: &dyn Host, mem: &Mem, car: u32) -> [f32; 4] {
-    use crate::car_body::layout::wheel_list_at;
-    let read = |wheel, slot| read_wheel(host, mem, wheel, slot);
-    std::array::from_fn(|k| {
-        let wheel = crate::step::rigid_body::solid_word(host, mem, wheel_list_at(car, k as u32));
-        if wheel == 0 {
-            0.0
-        } else {
-            read(wheel, layout::slot::speed_scale) * read(wheel, layout::slot::spin_rate)
-        }
-    })
-}
-
 /// The original callees a wheel binding makes: the vtable calls on an object (`mem` shares the image).
 struct Calls<'a> {
     mem: Mem,

@@ -50,12 +50,9 @@ impl NgpCar {
         self.playback.runner.snapshot()
     }
 
-    /// Starts another manoeuvre from the stage start. As in `Live::restart`, the fitted
-    /// engine and tyre models keep their own state outside the runner snapshot.
+    /// Starts another manoeuvre from the stage start.
     pub fn reset(&mut self, snapshot: &rbr_physics::step::runner::RunSnapshot) {
         self.playback.runner.restore(snapshot);
-        self.playback.runner.models.restart_engine();
-        self.playback.runner.models.restart_tyre();
     }
 }
 

@@ -8,9 +8,10 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
 ## Current state
 
 - **Physics:** the default NGP 7.4.778 profile runs the [Rust step](../crates/rbr-physics/src/step) against recorded
-  drives. `crates/rbr-physics/ports.csv` lists the ports. `scripts/physics-burndown.py` measures remaining memory access.
+  drives. `crates/rbr-physics/ports.csv` lists the ports. The port is frozen (2026-12-22 decision below).
 - **Physical car:** Settings > General > Physics offers NGP 7 by default and [Experimental (Physical)](physical-car.md)
-  for every car (retail slots from NGP's archive). `rerbr --physics experimental` runs the NGP-based comparison profile for one session.
+  for every car (retail slots from NGP's archive). The NGP-based experimental profiles were retired 2026-12-22
+  (the `ngp-frozen` build runs them); `--physics` takes `ngp` or `physical` only.
 - **Load path:** 1.02 data words are built in (`rbr_formats::exe_data`). NGP reads `physics.rbz` and tables from the
   verified NGP 7.4.778 DLL. `rbr-standalone --boot` requires `--ngp-physics` except with `--physics physical`.
 - **Gameplay loop:** done on the recorded drives (control payload, stage states, timing, time card), plus the
@@ -18,8 +19,8 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
 - **Championship (ours):** `crates/rbr-season` builds rallies and seasons from presets on any installed stage, with a
   curvature pace model calibrated to the 1.02 AI's winning times, the classes and each field car model to the
   RallySimFans hot laps, a fictional AI field, standings, points and a text save ([season.md](season.md)).
-- **Gate matrix:** the NGP gate is drive2 attempt 5 (snow, Ford Focus RS WRC 06, RSF car 55), physics PASS
-  84084/84084 (`harness/rsf_compare.py`), with drive1 attempt 2 (tarmac), ngp-pair1 (retail) and five driverless playbacks (FWD and RWD, gravel, tarmac, wet; realistic damage; `scripts/rsf-autopilot.sh`) beside it, and `harness/matrix.py` (NGP playback-made pairs on NGP's four car slots).
+- **Gate:** the NGP gate is drive2 attempt 5 alone (snow, Ford Focus RS WRC 06, RSF car 55), physics PASS
+  84084/84084 (`scripts/legacy-gate.sh`); the wider matrix retired with the freeze (2026-12-22 decision below).
   The 1.02 drives (4 hand-recorded, 35 playback-made) feed playback
   ([verification.md](verification.md#drives-and-the-gate-matrix)).
 - **NGP 7.4.778:** physics, load path, force feedback and the H-shifter in Rust ([ngp.md](ngp.md)).
@@ -144,6 +145,12 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
 
 ## Decisions
 
+- 2026-12-22 (user): experimental retired; the ngp-frozen tag runs it. Players keep NGP 7 or Physical: the
+  profiles, the hooks in NGP's step, `rbr-tyre` and `rbr-tyre-lab` are deleted, and a retired name is refused
+  naming `ngp-frozen`. Retired names stay known in `rbr_recording::physics` (last versions, labelled, never
+  current) so their times still list; a replay under one plays on `ngp-frozen`. Physical is unchanged.
+- 2026-12-22 (user): NGP frozen at tag `ngp-frozen`; the NGP gate is drive2 alone, the poison build and the refactor and
+  recording tools are retired (they run on the tag). Players choose NGP 7 or Physical.
 - 2026-12-17 (user): the physical car is to replace the experimental profile for players: the choice becomes NGP or
   physical, experimental retires (its records stay under their versions). The milestone and its order of work are in
   [physical-car.md](physical-car.md) "Milestone: physical replaces experimental".
@@ -285,7 +292,7 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
   [docs/experimental-physics.md](../docs/experimental-physics.md), which the launcher links). Since 2026-11-11 (user)
   the profile also carries the aero fitted on the 2017-21 World Rally Cars' telemetry (`wings+downforce`: the downforce
   devices' drag, half the files' downforce) and a four-wheel-drive drivetrain loss of 17 % in place of the files' 12
-  ([engine-model.md](engine-model.md), "Wheel power"; [tyre-model.md](tyre-model.md), "The experimental profiles'
+  ([engine-model.md](engine-model.md), "Wheel power"; [tyre-evidence.md](tyre-evidence.md), "The experimental profiles'
   aero"). NGP 7 stays the default and bit-exact. While experimental, a run with it keeps its times, stage records,
   personal bests and ghosts per version, apart from NGP's (2026-12-09), and no championship results; its replays carry the choice. It replaces the input-side throttle model, which is not merged.
   The tyre model (`rbr-tyre`): brush-v1 in place of NGP's model of the contact patch on hard surfaces down to
@@ -299,7 +306,7 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
   Rally Cars' snow telemetry, NGP's soil force on snow held from 6 m/s (ours, 2026-11-14: the fast slides within 5 % of
   the crews); snow's force along the wheel in two stages and no berm, ours on VTI's trailer curves of packed snow and
   the crews' braking by slip; driving 0.85 of its braking level: user 2026-11-14, on the crews' standing starts (thrust
-  over braking 0.82-0.83 on snow, 0.93-0.96 on gravel, the car's gravel at its crews'); [tyre-model.md](tyre-model.md));
+  over braking 0.82-0.83 on snow, 0.93-0.96 on gravel, the car's gravel at its crews'); [tyre-evidence.md](tyre-evidence.md));
   in development until 2026-12-09 (user 2026-11-07): the hidden `--physics experimental-brush` ran it alone; it is now
   part of `experimental` (below).
 - 2026-11-03 (user): ReRBR needs no 1.02 patch: the 1.02 exe's data words it reads are committed, generated

@@ -2,7 +2,7 @@
 //! See harness/{engine,tyre}_scorecard.py for the arguments and measurement definitions.
 #[path = "../../rbr-engine/examples/engine_scorecard/bench.rs"]
 mod bench;
-#[path = "../../rbr-tyre-lab/examples/scorecard/metrics.rs"]
+#[path = "physical_scorecard/metrics.rs"]
 mod metrics;
 
 use rbr_formats::{car_pack::Pack, rsf::Install, world::material};

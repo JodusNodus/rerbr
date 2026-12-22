@@ -32,8 +32,7 @@ impl<S: CarStore> ControlCalls<S> for Seed<'_> {
             flags: payload[5] as u8,
             value: payload[6],
         };
-        let engine_model = self.host.models().is_some_and(|m| m.engine_is_set());
-        crate::vcu::car::read_packet(&self.host.typed(), mem.mem_mut(), scratch, packet, engine_model, || {
+        crate::vcu::car::read_packet(&self.host.typed(), mem.mem_mut(), scratch, packet, || {
             self.host.ran_direct();
         });
     }

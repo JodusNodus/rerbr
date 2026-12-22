@@ -1001,8 +1001,8 @@ mod tests {
         for (live, linearity, physical) in [
             ("--physics physical --ffb-surface 1", 100, true),
             ("--physics physical", 100, true),
-            ("--physics experimental --ffb-surface 1", 0, false),
-            ("--physics experimental --ffb-tyres 25", 100, false),
+            ("--physics ngp --ffb-surface 1", 0, false),
+            ("--physics ngp --ffb-tyres 25", 100, false),
             ("--ffb-surface 1", 0, false),
         ] {
             let o = ffb(live);

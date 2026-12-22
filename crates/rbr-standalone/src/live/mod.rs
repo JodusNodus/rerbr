@@ -105,7 +105,6 @@ use rbr_session::{LapRules, TimingEvent};
 use std::panic::{self, AssertUnwindSafe};
 
 mod picture;
-mod picture_hash;
 pub(crate) use picture::hud_gear;
 mod physical_telemetry;
 mod realtime;
@@ -475,12 +474,6 @@ impl<'a> Live<'a> {
         self.initial_time_of_day = Some(seconds);
     }
 
-    /// The physics profile `profile` (`--physics`) for `car` (its identity) on the loaded car, on this thread's runs,
-    /// its models back to their start at each restart; NGP 7's replaces nothing.
-    pub fn set_physics(&mut self, profile: crate::profile::Profile, car: rbr_engine::Car) -> Result<(), String> {
-        crate::physics::fit_physics(&self.playback, profile, &car)
-    }
-
     /// `--physics physical`: `car` (built from `spec`) steps in place of NGP's car from here on, placed at the boot's
     /// start and settled there at the game's step; its wheel force is its front tyres' about their steering lines
     /// ([`rerbr_car_contract::SteerRead`]), through NGP's curve at the car's sensitivity (the boot's setup word, read once), with `surface`
@@ -558,11 +551,6 @@ impl<'a> Live<'a> {
     /// The answer's records for the physical car, all from the car ([`Picture::physical`]).
     fn physical_picture(&self, race: rbr_recording::hud::RaceHud, splits: &rbr_recording::splits::Splits) -> Picture {
         Picture::physical(self.physical.as_ref().expect("the physical car"), race, splits)
-    }
-
-    /// `--replay-tyre`: the tyre model `name` on the loaded car from this step on ([`crate::physics::switch_tyre_model`]).
-    pub fn switch_tyre_model(&self, name: &str) -> Result<(), String> {
-        crate::physics::switch_tyre_model(&self.playback, name)
     }
 
     /// What follows the championship stage (`--rally-next`).
@@ -793,7 +781,6 @@ impl<'a> Live<'a> {
                 &tyres,
                 &self.detach,
                 dampers,
-                self.playback.runner.models.engine_telemetry(),
             );
             let runner = &self.playback.runner;
             self.last.sound =
@@ -814,13 +801,6 @@ impl<'a> Live<'a> {
                 self.last.steering = rbr_recording::ffb::Steering { force: self.wheel_force(), ..steering }.to_bytes();
             }
         }
-        picture_hash::record(&self.last);
-    }
-}
-
-impl Drop for Live<'_> {
-    fn drop(&mut self) {
-        picture_hash::flush();
     }
 }
 

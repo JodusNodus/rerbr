@@ -1,5 +1,5 @@
 //! `rcpss`/`rcpps` as the reference CPU computes them: a 12-bit table approximation of `1 / x`. `data/rcp.bin` is the
-//! table the reference CPU gives (made by `harness/replay-approx.c`).
+//! table the reference CPU gives.
 
 const TABLE_BYTES: &[u8] = include_bytes!("../../data/rcp.bin");
 

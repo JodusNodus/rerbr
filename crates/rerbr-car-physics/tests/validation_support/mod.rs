@@ -255,6 +255,7 @@ pub fn plane_surface() -> Surface {
         friction_kinetic: rerbr_car_physics::defaults::PLANE_FRICTION_STATIC,
         wetness: 0.0,
         soil_depth: 0.0,
+        water_depth: None,
     }
 }
 

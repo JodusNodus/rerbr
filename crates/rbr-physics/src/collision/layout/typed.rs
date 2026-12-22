@@ -5,7 +5,7 @@
 //! ([`CollisionView`]).
 //!
 //! The counts, every row and the grids' bytes are the only copy once the boot is done (`CarCollision::retired`): never
-//! lowered after it, the image's boot words poisoned; so are the events' body and partner words (pool and heap alike,
+//! lowered after it, and the image's boot words go with them; so are the events' body and partner words (pool and heap alike,
 //! held as `EntityId`s from their initialisation or the lift's walk of the solver's list), and the cell links' records
 //! from their registration. Per call (no step holds them) the view is the image. The rest stays
 //! in the image: the grids' pointed-to arrays (held as stage blocks, read through the view), the solver's event
@@ -747,11 +747,8 @@ impl CarCollision {
     }
 }
 
-/// `f` on `mem` without the poison of a check build (a lift reads the owned words).
+/// `f` on `mem` (a lift reads the owned words through it).
 pub(super) fn on_image<T>(mem: &Mem, f: impl FnOnce(&Mem) -> T) -> T {
-    #[cfg(feature = "poison")]
-    return f(&mem.unpoisoned());
-    #[cfg(not(feature = "poison"))]
     f(mem)
 }
 
@@ -1093,6 +1090,7 @@ impl<'a> CollisionView<'a> {
             surface_blend: weight,
             wetness,
             soil_depth,
+            water_depth: None,
         })
     }
 

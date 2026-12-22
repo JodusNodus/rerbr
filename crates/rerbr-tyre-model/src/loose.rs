@@ -1,8 +1,6 @@
-//! Loose surfaces, loose-v1 (ours, experimental): the brush's patch ([`brush::patch`]) on soil (gravel and snow), with
-//! a flat friction and a ploughing berm in place of the hard surface's friction against sliding speed. The game takes
-//! it on soil wheels under the brush (`crate::car`, `--physics experimental-brush` only); NGP's soil lateral force
-//! stays on top (`rbr_physics::tyre::model::apply`), on gravel and snow held at its value at [`GRAVEL_SOIL_SPEED`]
-//! and [`SNOW_SOIL_SPEED`] ([`gravel_soil_share`], [`snow_soil_share`]).
+//! Loose surfaces, loose-v1 (ours): the brush's patch ([`brush::patch`]) on soil (gravel and snow), with
+//! a flat friction and a ploughing berm in place of the hard surface's friction against sliding speed. The
+//! physical car's wheel takes it on soil (`crate::wheel::Tyre`'s loose tyre, [`physical`]).
 //!
 //! - Level: NGP's, on gravel times [`gravel_depth_level`], along the wheel times [`GRAVEL_LONGITUDINAL`] and across it
 //!   times [`GRAVEL_LATERAL`], on snow times [`SNOW_LONGITUDINAL`] and [`SNOW_LATERAL`].
@@ -24,7 +22,7 @@
 //!   does not fall to 32° (0.96-1.06 of the 10-24° maximum; his tarmac curves fall to 0.71-0.83 by the same method, the
 //!   bench data's 0.73-0.90), so the law takes no speed. The slope at the calibration load follows
 //!   the level, μ Fz / tan α0 (6.0 per rad at 6.7 kN against NGP's 6.6), not NGP's stiffness; away from it the physical car's
-//!   shear scales take the brush's load laws (Cy ∝ Fz^[`M_CY`], Cx ∝ Fz^[`M_CX`]; [`eval`]), so the slope's
+//!   shear scales take the brush's load laws (Cy ∝ Fz^[`M_CY`], Cx ∝ Fz^[`M_CX`]; [`physical`]), so the slope's
 //!   load exponent is the brush's (0.6 lateral, a loose-limestone tyre's measured ~0.65) and not the level's
 //!   ~0.87, which made a front-heavy car understeer too little and a rear-heavy one too much (0.1.11 pad,
 //!   gravel). The longitudinal side
@@ -34,7 +32,7 @@
 //! - Shape, snow and the other soils: the brush's patch with a flat friction: the brush's peak is the level times Fz
 //!   exactly. Packed snow rises faster (Coutermarsh Fig. 8: 90 % by 7-9°; α0 3.6° at a slope NGP's level doubles) and
 //!   the brush at NGP's slope gives it (α90 9°). The cornering slope stays NGP's (about twice that road tyre's 3-5 per
-//!   rad): the stiffness is solved for it under the flat friction ([`calibrate`]).
+//!   rad): the stiffness is solved for it under the flat friction (the catalogue's loose calibration).
 //! - Snow along the wheel builds its force in two stages ([`SNOW_HELD_LEVEL`]): the tread on the snow, and the snow
 //!   held in the tread shearing on the road's, softer. Two patches side by side, each with its share of the load, so
 //!   the side force alone stays the one patch's. Driving, its level along the wheel is [`SNOW_DRIVING`] of braking's.
@@ -211,7 +209,7 @@ pub fn gravel_damp_level(w: f64, gravel: f64) -> f64 {
 }
 
 /// Gravel's longitudinal level over NGP's, on the gravel share of the soil ([`class_share`]; grass, rock and snow keep
-/// NGP's). A user decision (2026-11-11; `notes/tyre-model.md`, "Straight braking, the level"): on the pad NGP's peak
+/// NGP's). A user decision (2026-11-11; `notes/tyre-evidence.md`, "Straight braking, the level"): on the pad NGP's peak
 /// braking is 5-25 % over the saturated braking of the 2017-21 World Rally Cars in Finland, the grippiest of the six
 /// gravel rallies; 0.85 puts the tyres' force on Finland's, and 0.9 the car's deceleration, the real cars having
 /// 0.08 g more air drag at 115 km/h than the files give. By hand on Finland's road (RSF 524 against the eight cars of
@@ -224,7 +222,7 @@ pub const GRAVEL_LONGITUDINAL: f64 = 0.9;
 /// 0.905, the circles of 65 / 100 m 0.89 g at 89 / 109 km/h against 0.92 / 0.93. 1.06 gave 0.912 g and 0.92 / 0.93,
 /// after the user found the gravel "quite a bit less grippy in the corners" by hand on RSF 524 (2026-11-11). 1.10, a
 /// user decision (2026-11-12) on the whole g the 2017-21 World Rally Cars hold in a slide in Finland (0.97 g from 15
-/// deg of sideslip at 60-100 km/h and 1.01 at 100-160, [`gravel_soil_share`]; the car at 1.06 0.94 and 0.98): 0.96
+/// deg of sideslip at 60-100 km/h and 1.01 at 100-160; the car at 1.06 0.94 and 0.98): 0.96
 /// and 1.00, the ramp steer's peak 0.942 g, the circles of 65 / 100 / 200 m 0.94 / 0.97 / 0.99 g (were 0.92 / 0.93 /
 /// 0.97); the straight braking does not move. Their p90 through corners of 40 / 100 m is 1.17 / 1.06 g on a cambered
 /// road.
@@ -247,31 +245,6 @@ pub fn gravel_depth_level(depth: f64) -> f64 {
     1.0 + (GRAVEL_LOOSE_LEVEL - 1.0) * t
 }
 
-/// The sideways speed of the contact point above which NGP's soil lateral force stops growing on gravel, m/s
-/// ([`gravel_soil_share`]): 27 deg of slip at 80 km/h, 14 at 150.
-pub const GRAVEL_SOIL_SPEED: f64 = 10.0;
-
-/// The share of NGP's soil lateral force (∝ v_lat²) gravel keeps at the contact point's sideways speed `v_lat` (m/s):
-/// the whole to [`GRAVEL_SOIL_SPEED`], its value there above. NGP's force is 0.03 g of the i20 Coupe WRC at 6 m/s,
-/// 0.08 g at 10, 0.16 g at 14 and 0.3 g at 19 (30 deg at 100 and 140 km/h), and the car's whole g rises with it:
-/// held past the limit on the pad (material 49, circles of 65 / 100 / 200 m, the p90 of 2 s windows from 15 / 30 /
-/// 40 deg of sideslip up) NGP's tyre reads 1.01 / 1.02 / 1.02 g at 60-100 km/h and 1.07 at 100-160. The 2017-21
-/// World Rally Cars in Finland read 0.97 / 1.00 / 0.90 and 1.01 / 0.92 / 0.83 on their accelerometers (1.04 / 1.06 /
-/// 1.05 and 1.06 / 1.04 / 0.98 along their path, the road cambered). Held from 10 m/s, with [`GRAVEL_LATERAL`] at
-/// 1.06: 0.94 / 0.92 / 0.89 and 0.98 from 15 deg at 100-160, and the 200 m circle's limit 0.98 g at 159 km/h (NGP's
-/// tyre 0.99, Finland's p90 0.99); at 1.10 0.96 / 0.92 / 0.90 and 1.00. From 6 m/s (the value on 2026-11-11, a user
-/// decision on the real cars' whole g, then driven: "quite a bit less grippy in the corners") 0.91 / 0.90 / 0.87,
-/// 0.94 and 0.93 g at 156 km/h; from 14 m/s 0.99 / 0.99 / 0.95 and 1.03, over the real cars'. Not measured: 30 deg
-/// up above 100 km/h, where the held force is level and the real cars' whole g falls. Ours: the form and the value.
-pub fn gravel_soil_share(v_lat: f64) -> f64 {
-    let v = v_lat.abs();
-    if v > GRAVEL_SOIL_SPEED {
-        (GRAVEL_SOIL_SPEED / v).powi(2)
-    } else {
-        1.0
-    }
-}
-
 /// Snow's level along the wheel over NGP's, on the snow share of the soil ([`class_share`]). On the material of RSF 531
 /// Aittajarvi (117, SnowOnIce_Shallow) the i20 Coupe WRC 2020 brakes at a slip of 0.3 with 1.16 / 1.07 / 1.00 / 0.96 g
 /// over 160-130 / 130-100 / 100-70 / 70-40 km/h at NGP's level, where the 2017-21 World Rally Cars of Arctic Rally
@@ -285,7 +258,7 @@ pub fn gravel_soil_share(v_lat: f64) -> f64 {
 /// / 0.79 / 0.74, 1 to 10 % over the crews. Their figures under 130 km/h are under the tyres' limit: the brake pedal
 /// rises with speed (median 86 / 91 / 95 % at 60-90 / 90-120 / 120-165 km/h) and their force with it at one slip
 /// (0.61 to 0.73 g from 50-75 to 97-100 % at 90-120 km/h). With the pedal at 90 % or more they give 0.92 / 0.85 over
-/// 160-100 km/h (Sweden 2017-19 0.93 / 0.85 / 0.74 to 70 km/h): the car 1 % over them (`notes/tyre-model.md`, "Real
+/// 160-100 km/h (Sweden 2017-19 0.93 / 0.85 / 0.74 to 70 km/h): the car 1 % over them (`notes/tyre-evidence.md`, "Real
 /// stage telemetry (WRC, snow)").
 pub const SNOW_LONGITUDINAL: f64 = 0.782;
 
@@ -293,35 +266,12 @@ pub const SNOW_LONGITUDINAL: f64 = 0.782;
 /// hold in a slide in the Arctic (user 2026-11-13, as [`SNOW_LONGITUDINAL`]), 0.82 g from 15 deg of sideslip at 60-100
 /// km/h and 0.84 at 100-160 on their accelerometers (0.85 / 0.88 along their path; Finland's gravel 0.97 / 1.01). The
 /// i20 held past the limit on material 117's circles gives 1.08 / 1.14 at NGP's level and 0.74 / 0.78, 0.77 / 0.82,
-/// 0.80 / 0.87, 0.80 / 0.88, 0.83 / 0.90, 0.87 / 0.95 at 0.70, 0.75, 0.80, 0.82, 0.85, 0.90 with [`SNOW_SOIL_SPEED`].
+/// 0.80 / 0.87, 0.80 / 0.88, 0.83 / 0.90, 0.87 / 0.95 at lower levels.
 /// Corner by corner on RSF 531 against Aittajarvi's two passes the car at 0.80 / 0.85 / 0.90 holds 0.81-0.87 /
 /// 0.84-0.90 / 0.88-0.94 of the crews' g in the corners that turn 30 deg or more, gravel's 0.92 by the same reading
-/// (`notes/tyre-model.md`, "Real stage telemetry (WRC, snow)"). This is 1.02 and then 1.05 of 0.82, as
+/// (`notes/tyre-evidence.md`, "Real stage telemetry (WRC, snow)"). This is 1.02 and then 1.05 of 0.82, as
 /// [`SNOW_LONGITUDINAL`]: slides 0.80 / 0.90 g.
 pub const SNOW_LATERAL: f64 = 0.878;
-
-/// The sideways speed of the contact point above which NGP's soil lateral force stops growing on snow, m/s
-/// ([`snow_soil_share`]), gravel's ([`GRAVEL_SOIL_SPEED`]): with the whole force the i20 at 0.75 of NGP's level on both
-/// axes still held 0.91 / 0.96 g in a slide, and the real cars' whole g does not rise with the sideslip (the Arctic's
-/// accelerometers 0.81 / 0.82 / 0.80 / 0.86 from 5 / 15 / 20 / 30 deg at 60-100 km/h). 10 m/s, gravel's, at first: the
-/// i20 on material 117 (the levels below) then held 0.76 / 0.89 g at 15-30 deg of sideslip at 60-100 / 100-160 km/h
-/// past the limit, the crews 0.82 / 0.84 (0.79 / 0.75 under power), the soil force growing with the sideways speed
-/// where the crews' g does not. From 6 m/s 0.75 / 0.86, the 200 m circle 0.83 g (0.85), the circles of 40-100 m within
-/// 0.01 (2026-11-14, an outside review; ours: the value, the fast slides within 5 % of the crews). The gain with speed
-/// that is left is the driving level's ([`SNOW_DRIVING`]): under power at low speed the rear tyres' friction ellipse
-/// is narrow along the wheel.
-pub const SNOW_SOIL_SPEED: f64 = 6.0;
-
-/// The share of NGP's soil lateral force snow keeps at the contact point's sideways speed `v_lat` (m/s): the whole to
-/// [`SNOW_SOIL_SPEED`], its value there above, as [`gravel_soil_share`].
-pub fn snow_soil_share(v_lat: f64) -> f64 {
-    let v = v_lat.abs();
-    if v > SNOW_SOIL_SPEED {
-        (SNOW_SOIL_SPEED / v).powi(2)
-    } else {
-        1.0
-    }
-}
 
 /// Snow's level along the wheel when the slip drives, over its level braking ([`SNOW_LONGITUDINAL`]), on the snow
 /// share. The 2017-21 World Rally Cars' standing starts (path speed from GPS positions, plus the grade and the drag)
@@ -370,18 +320,8 @@ pub fn class_share(classes: [u32; 2], blend: f32, class: u32) -> f64 {
 }
 
 /// The secant slip stiffness, N per unit slip, of gravel's shear law (Janosi-Hanamoto's form): the force μ Fz (1 -
-/// exp(-u)) along the theoretical slip `s`, u = |(sx/s0x, sy/s0)| with s0 = tan `alpha0_deg` ([`gravel_alpha0_deg`])
-/// and s0x the longitudinal one that keeps the brush's [`KX_OVER_KY`] at the axes' levels `mu_x`, `mu_y`; `mu` the
-/// friction along `s`, `stiffness` a factor on its stiffness (s0 over it). Both axes take it as their secant (-F_i/s_i).
-#[allow(clippy::too_many_arguments)]
-pub fn shear(fz: f64, mu: f64, mu_x: f64, mu_y: f64, sx: f64, sy: f64, alpha0_deg: f64, stiffness: f64) -> f64 {
-    let s0 = libm::tan(alpha0_deg.to_radians()) / stiffness;
-    shear_at_scales(fz, mu, sx, sy, s0 * mu_x / (KX_OVER_KY * mu_y), s0)
-}
-
-/// The secant slip stiffness, N per unit slip, of gravel's shear law (Janosi-Hanamoto's form): the force μ Fz (1 -
 /// exp(-u)) along the theoretical slip `s`, u = |(sx/s0x, sy/s0y)| with `s0x`, `s0y` the axes' shear displacement
-/// scales at this load ([`eval`]: tan [`gravel_alpha0_deg`] over `shear_stiffness`, scaled to the brush's load laws
+/// scales at this load ([`physical`]: tan [`gravel_alpha0_deg`] over `shear_stiffness`, scaled to the brush's load laws
 /// from the calibration load); `mu` the friction along `s`. Both axes take it as their secant (-F_i/s_i).
 fn shear_at_scales(fz: f64, mu: f64, sx: f64, sy: f64, s0x: f64, s0y: f64) -> f64 {
     let s_abs = sx.hypot(sy);
@@ -392,21 +332,16 @@ fn shear_at_scales(fz: f64, mu: f64, sx: f64, sy: f64, s0x: f64, s0y: f64) -> f6
 }
 
 /// The steady loose-surface tyre (see the module): the brush's patch at NGP's levels times the grip, plus the berm.
-/// `gravel` is the share of the soil under the patch that takes gravel's shear law ([`shear`]) at the loose layer's
+/// `gravel` is the share of the soil under the patch that takes gravel's shear law at the loose layer's
 /// `depth` (m); the rest takes the brush's. `snow` is the share at snow's levels ([`SNOW_LONGITUDINAL`],
 /// [`SNOW_LATERAL`]) whose berm is [`SNOW_PLOUGH`]; the rest's is [`PLOUGH`], on the gravel share times
 /// [`gravel_berm`]. `mu` is the directional friction including the berm (the force's limit).
-pub fn eval(x: &EvalInput, c: &Loose, gravel: f64, snow: f64, depth: f64) -> EvalOutput {
-    evaluate(x, c, gravel, snow, depth, false)
-}
-
-/// The physical car's gravel slopes follow the brush load laws. Keep the NGP hook's calibrated
-/// displacement scales fixed for recorded experimental and ngp-brush drives.
+/// The physical car's loose tyre: the gravel slopes follow the brush load laws.
 pub(crate) fn physical(x: &EvalInput, c: &Loose, gravel: f64, snow: f64, depth: f64) -> EvalOutput {
-    evaluate(x, c, gravel, snow, depth, true)
+    evaluate(x, c, gravel, snow, depth)
 }
 
-fn evaluate(x: &EvalInput, c: &Loose, gravel: f64, snow: f64, depth: f64, load_sensitive: bool) -> EvalOutput {
+fn evaluate(x: &EvalInput, c: &Loose, gravel: f64, snow: f64, depth: f64) -> EvalOutput {
     let (vsx, vsy, vr) = brush::slip_velocities(x);
     let (sx, sy) = (vsx / vr, vsy / vr);
     let cal = &c.cal;
@@ -445,9 +380,9 @@ fn evaluate(x: &EvalInput, c: &Loose, gravel: f64, snow: f64, depth: f64, load_s
     }
     if gravel > 0.0 {
         let alpha = gravel_alpha0_deg(depth, x.wetness);
-        let k = if load_sensitive {
-            // Both scales take the lateral level ratio. The longitudinal scale already carries
-            // mu_x / mu_y. This leaves the small-slip slopes proportional to Fz^M_CY and Fz^M_CX.
+        // Both scales take the lateral level ratio. The longitudinal scale already carries
+        // mu_x / mu_y. This leaves the small-slip slopes proportional to Fz^M_CY and Fz^M_CX.
+        let k = {
             let (ly0, _) = c.levels.at(cal.fz0);
             let scaled = |m: f64| -> f64 {
                 if x.fz > 0.0 && cal.fz0 > 0.0 && ly > 0.0 && ly0 > 0.0 {
@@ -460,8 +395,6 @@ fn evaluate(x: &EvalInput, c: &Loose, gravel: f64, snow: f64, depth: f64, load_s
             let s0y = s0 * scaled(M_CY);
             let s0x = s0 * (mu_x / (KX_OVER_KY * mu_y)) * scaled(M_CX);
             shear_at_scales(x.fz, out.mu, sx, sy, s0x, s0y)
-        } else {
-            shear(x.fz, out.mu, mu_x, mu_y, sx, sy, alpha, c.shear_stiffness)
         };
         out.kx += (k - out.kx) * gravel;
         out.ky += (k - out.ky) * gravel;
@@ -503,6 +436,7 @@ fn evaluate(x: &EvalInput, c: &Loose, gravel: f64, snow: f64, depth: f64, load_s
 
 /// The input at the calibration point: load `cal.fz0`, speed `v`, slip angle `alpha` (rad), free rolling, unit radius,
 /// the stiffness factors at 1 and a unit surface.
+#[cfg(test)]
 fn cal_input(cal: &Calibration, v: f64, alpha: f64) -> EvalInput {
     EvalInput {
         fz: cal.fz0,
@@ -516,35 +450,12 @@ fn cal_input(cal: &Calibration, v: f64, alpha: f64) -> EvalInput {
         pressure: 0.0,
         pressure_factor: cal.pf_cal,
         wetness: cal.w_cal,
+        water_depth: None,
         hydroplaning: false,
         temp_grip: cal.temp_grip_cal,
         surf_static: cal.surf_s_cal,
         surf_kinetic: cal.surf_k_cal,
     }
-}
-
-/// The least-squares cornering slope over 0 to 2° (in 0.25°) at the calibration point, as `crate::fit` takes NGP's.
-pub fn cornering_slope(c: &Loose, v: f64) -> f64 {
-    let (sxy, sxx) = (1..=8).map(|k| (f64::from(k) * 0.25).to_radians()).fold((0.0, 0.0), |(sxy, sxx), a| {
-        (sxy + a * eval(&cal_input(&c.cal, v, a), c, 0.0, 0.0, 0.0).fy.abs(), sxx + a * a)
-    });
-    sxy / sxx
-}
-
-/// The loose tyre on the brush's calibration `brush` with NGP's `levels`: the cornering stiffness solved so the slope
-/// at speed `v` is `slope` (NGP's, as the brush's), the longitudinal stiffness [`KX_OVER_KY`] times it, as the brush's.
-pub fn calibrate(brush: &Calibration, levels: Levels, slope: f64, v: f64) -> Loose {
-    let mut c = Loose { cal: *brush, levels, shear_stiffness: 1.0 };
-    // The slope is close to proportional to the stiffness: a fixed point converges in a few steps.
-    for _ in 0..100 {
-        let r = slope / cornering_slope(&c, v);
-        c.cal.cy0 *= r;
-        c.cal.cx0 = KX_OVER_KY * c.cal.cy0;
-        if (r - 1.0).abs() < 1e-12 {
-            break;
-        }
-    }
-    c
 }
 
 #[cfg(test)]
@@ -679,7 +590,7 @@ pub(crate) mod tests {
                 wetness: w,
                 ..cal_input(&c.cal, 15.0, r)
             };
-            eval(&x, &c, 1.0, 0.0, DEEP).fy.abs() / peak
+            physical(&x, &c, 1.0, 0.0, DEEP).fy.abs() / peak
         };
         // Coutermarsh & Shoop's wet gravel over its maximum at 2.5/5/10/15° (Fig. 15): 0.23/0.40/0.65/0.79.
         for (a, wet) in [(2.5, 0.23), (5.0, 0.40), (10.0, 0.65), (15.0, 0.79)] {
@@ -703,12 +614,12 @@ pub(crate) mod tests {
         let c = loose();
         let side = |depth: f64, g: f64| {
             let x = EvalInput { vx: 0.0, vy: 15.0, spin: 0.0, radius: 0.3, ..cal_input(&c.cal, 15.0, 0.0) };
-            eval(&x, &c, g, 0.0, depth).fy.abs() / 4000.0
+            physical(&x, &c, g, 0.0, depth).fy.abs() / 4000.0
         };
         let brake = |depth: f64, g: f64| {
             let x =
                 EvalInput { vx: -15.0, vy: 0.0, spin: 0.25 * 15.0 / 0.3, radius: 0.3, ..cal_input(&c.cal, 15.0, 0.0) };
-            eval(&x, &c, g, 0.0, depth).fx.abs() / 4000.0
+            physical(&x, &c, g, 0.0, depth).fx.abs() / 4000.0
         };
         assert!((side(0.015, 1.0) / side(0.015, 0.0) - GRAVEL_LATERAL).abs() < 1e-3);
         assert!((side(0.03, 1.0) / side(0.03, 0.0) - GRAVEL_LATERAL * GRAVEL_LOOSE_LEVEL).abs() < 1e-3);
@@ -731,7 +642,7 @@ pub(crate) mod tests {
         let locked = |w: f64, mu: f64, gravel: f64| {
             let x =
                 EvalInput { spin: 0.0, wetness: w, surf_static: mu, surf_kinetic: mu, ..cal_input(&c.cal, 15.0, 0.0) };
-            eval(&x, &c, gravel, 1.0 - gravel, DEEP).fx
+            physical(&x, &c, gravel, 1.0 - gravel, DEEP).fx
         };
         assert!((locked(0.25, 0.925, 1.0) / locked(0.0, 1.0, 1.0) - 1.0).abs() < 1e-12);
         assert_eq!(locked(0.25, 0.925, 0.0), locked(0.0, 0.925, 0.0));
@@ -767,7 +678,7 @@ pub(crate) mod tests {
             }
         };
         let fy = |a: f64, depth: f64| {
-            eval(&x(a), &c, 1.0, 0.0, depth).fy.abs() / (0.85 * GRAVEL_LATERAL * gravel_depth_level(depth) * 4000.0)
+            physical(&x(a), &c, 1.0, 0.0, depth).fy.abs() / (0.85 * GRAVEL_LATERAL * gravel_depth_level(depth) * 4000.0)
         };
         assert!(fy(5.0, 0.009) > fy(5.0, 0.0175) && fy(5.0, 0.0175) > fy(5.0, DEEP));
         assert!(fy(40.0, 0.009) > 0.999 && fy(40.0, DEEP) > 0.999);
@@ -775,11 +686,9 @@ pub(crate) mod tests {
 
     /// The physical car's gravel shear scales ([`physical`]) put the small-slip slopes on the brush load laws
     /// (lateral exponent [`M_CY`]), where the NGP hook's fixed scales ([`eval`]) leave them on the level's exponent:
-    /// at 6 kN against 2 kN the physical slope rises by 3^0.6, the fixed-scale one by (0.8 x 6)/(0.9 x 2). The
-    /// exponents' evidence is `notes/tyre-model.md` (Krueger 2007's measured slopes on loose limestone, about
-    /// 0.65; the scorecard row `gravel-calpha-load-exponent`). At 6.7 kN the physical scale sits 1.16x the fixed
-    /// tan alpha0 on this tyre (levels held at the 6 kN end past it), so its side force at 5 deg on deep gravel is
-    /// the shear law's at that scale, below `eval`'s: the scorecard's pea-stone rows read exactly this difference.
+    /// At 6 kN against 2 kN the slope rises by 3^0.6 (Fz^M_CY), not by the levels' ratio.
+    /// The exponents' evidence is `notes/tyre-evidence.md` (Krueger 2007's measured slopes on loose limestone, about
+    /// 0.65; the scorecard row `gravel-calpha-load-exponent`).
     #[test]
     fn physical_gravel_slopes_follow_the_load_laws() {
         let c = loose();
@@ -794,30 +703,15 @@ pub(crate) mod tests {
                 ..cal_input(&c.cal, 15.0, r)
             }
         };
-        // The small-slip secant at 0.5 deg (deep gravel: u under 0.1, within 5% of the initial slope).
-        let slope = |fz: f64, physical_path: bool| {
+        // The small-slip secant at 0.5 deg (deep gravel: u under 0.1, within 5% of the initial slope) follows
+        // the brush load law, Fz^M_CY between loads.
+        let slope = |fz: f64| {
             let x = input(fz, 0.5);
-            let fy =
-                if physical_path { physical(&x, &c, 1.0, 0.0, DEEP) } else { eval(&x, &c, 1.0, 0.0, DEEP) }.fy.abs();
-            fy / 0.5f64.to_radians()
+            physical(&x, &c, 1.0, 0.0, DEEP).fy.abs() / 0.5f64.to_radians()
         };
-        let ratio_physical = slope(6000.0, true) / slope(2000.0, true);
-        let want_physical = libm::pow(3.0, M_CY);
-        assert!((ratio_physical / want_physical - 1.0).abs() < 0.06, "{ratio_physical} want {want_physical}");
-        let ratio_fixed = slope(6000.0, false) / slope(2000.0, false);
-        let want_fixed = (0.8 * 6000.0) / (0.9 * 2000.0);
-        assert!((ratio_fixed / want_fixed - 1.0).abs() < 0.06, "{ratio_fixed} want {want_fixed}");
-        // At 6.7 kN on deep gravel the physical scale is the analytic load scale over the fixed one.
-        let (ly, _) = c.levels.at(6700.0);
-        let (ly0, _) = c.levels.at(c.cal.fz0);
-        let scaled = (ly / ly0) * libm::pow(6700.0 / c.cal.fz0, 1.0 - M_CY);
-        let law =
-            |s: f64| -libm::expm1(-libm::tan(5.0f64.to_radians()) / (libm::tan(GRAVEL_ALPHA0_DEG.to_radians()) * s));
-        let x = input(6700.0, 5.0);
-        let fy_physical = physical(&x, &c, 1.0, 0.0, DEEP).fy.abs();
-        let fy_fixed = eval(&x, &c, 1.0, 0.0, DEEP).fy.abs();
-        assert!((fy_physical / fy_fixed / (law(scaled) / law(1.0)) - 1.0).abs() < 0.02, "{} {}", fy_physical, fy_fixed);
-        assert!(fy_physical < fy_fixed);
+        let ratio = slope(6000.0) / slope(2000.0);
+        let want = libm::pow(3.0, M_CY);
+        assert!((ratio / want - 1.0).abs() < 0.06, "{ratio} want {want}");
     }
 
     #[test]
@@ -848,7 +742,7 @@ pub(crate) mod tests {
         let c = loose();
         let locked = |snow: f64| {
             let x = EvalInput { spin: 0.0, surf_static: 0.9, surf_kinetic: 0.9, ..cal_input(&c.cal, 15.0, 0.0) };
-            eval(&x, &c, 0.0, snow, 0.0).fx / (0.84 * 0.9 * 4000.0)
+            physical(&x, &c, 0.0, snow, 0.0).fx / (0.84 * 0.9 * 4000.0)
         };
         assert!((locked(1.0) - SNOW_PLOUGH * SNOW_LONGITUDINAL).abs() < 1e-9);
         let half = (PLOUGH + SNOW_PLOUGH) / 2.0 * (1.0 + SNOW_LONGITUDINAL) / 2.0;
@@ -867,7 +761,7 @@ pub(crate) mod tests {
         let at = |kappa: f64, alpha: f64, snow: f64, surf: f64| {
             let free = cal_input(&c.cal, 15.0, alpha);
             let x = EvalInput { spin: (1.0 - kappa) * free.spin, surf_static: surf, ..free };
-            eval(&x, &c, 0.0, snow, 0.0)
+            physical(&x, &c, 0.0, snow, 0.0)
         };
         // The slip stiffness at no slip is the one patch's; the force at 10 % of braking slip is not.
         assert!((at(1e-6, 0.0, 1.0, 1.0).kx / at(1e-6, 0.0, 0.0, 1.0).kx - 1.0).abs() < 1e-4);
@@ -889,7 +783,7 @@ pub(crate) mod tests {
         // Both slides whole (the held snow's patch too) and short of the berm: the force is the level along the wheel.
         let at = |spin_over_v: f64, snow: f64| {
             let free = cal_input(&c.cal, 15.0, 0.0);
-            eval(&EvalInput { spin: spin_over_v * free.spin, ..free }, &c, 0.0, snow, 0.0).fx.abs()
+            physical(&EvalInput { spin: spin_over_v * free.spin, ..free }, &c, 0.0, snow, 0.0).fx.abs()
         };
         let ratio = |snow: f64| at(2.0, snow) / at(0.5, snow);
         assert!((ratio(1.0) - SNOW_DRIVING).abs() < 1e-9, "{}", ratio(1.0));
@@ -902,27 +796,16 @@ pub(crate) mod tests {
         let c = loose();
         let side = |snow: f64| {
             let x = EvalInput { vx: 0.0, vy: 15.0, spin: 0.0, radius: 0.3, ..cal_input(&c.cal, 15.0, 0.0) };
-            eval(&x, &c, 0.0, snow, 0.013).fy.abs()
+            physical(&x, &c, 0.0, snow, 0.013).fy.abs()
         };
         let brake = |snow: f64| {
             let x =
                 EvalInput { vx: -15.0, vy: 0.0, spin: 0.5 * 15.0 / 0.3, radius: 0.3, ..cal_input(&c.cal, 15.0, 0.0) };
-            eval(&x, &c, 0.0, snow, 0.013).fx.abs()
+            physical(&x, &c, 0.0, snow, 0.013).fx.abs()
         };
         assert!((side(1.0) / side(0.0) - SNOW_LATERAL).abs() < 1e-9);
         assert!((side(0.5) / side(0.0) - (1.0 + SNOW_LATERAL) / 2.0).abs() < 1e-9);
         assert!((brake(1.0) / brake(0.0) - SNOW_LONGITUDINAL).abs() < 1e-9);
-    }
-
-    #[test]
-    fn the_soil_force_stops_growing_at_gravel_s_and_snow_s_sideways_speed() {
-        assert_eq!((gravel_soil_share(0.0), gravel_soil_share(-GRAVEL_SOIL_SPEED)), (1.0, 1.0));
-        assert_eq!((snow_soil_share(0.0), snow_soil_share(-SNOW_SOIL_SPEED)), (1.0, 1.0));
-        // v² times the share is level above it.
-        for v in [12.0, -14.0, 25.0] {
-            assert!((v * v * gravel_soil_share(v) - GRAVEL_SOIL_SPEED.powi(2)).abs() < 1e-9, "{v}");
-            assert!((v * v * snow_soil_share(v) - SNOW_SOIL_SPEED.powi(2)).abs() < 1e-9, "{v}");
-        }
     }
 
     #[test]
@@ -931,7 +814,7 @@ pub(crate) mod tests {
         let locked = |gravel: f64, depth: f64| {
             let x = EvalInput { spin: 0.0, surf_static: 1.0, surf_kinetic: 1.0, ..cal_input(&c.cal, 15.0, 0.0) };
             let level = GRAVEL_LONGITUDINAL * gravel_depth_level(depth);
-            eval(&x, &c, gravel, 0.0, depth).fx / (0.84 * 4000.0 * (1.0 + (level - 1.0) * gravel))
+            physical(&x, &c, gravel, 0.0, depth).fx / (0.84 * 4000.0 * (1.0 + (level - 1.0) * gravel))
         };
         assert!((locked(1.0, 0.015) - 1.09).abs() < 1e-9);
         assert!((locked(1.0, BERM_DEPTH) - PLOUGH).abs() < 1e-9 && (locked(1.0, 0.08) - PLOUGH).abs() < 1e-9);
@@ -976,26 +859,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn only_physical_gravel_departs_from_the_fixed_scale_away_from_reference_load() {
-        let c = loose();
-        let mut x = cal_input(&c.cal, 15.0, 0.02);
-        for fz in [2000., c.cal.fz0, 8000.] {
-            x.fz = fz;
-            for gravel in [0., 1.] {
-                let hook = eval(&x, &c, gravel, 1. - gravel, DEEP);
-                let car = physical(&x, &c, gravel, 1. - gravel, DEEP);
-                if gravel == 0. || fz == c.cal.fz0 {
-                    assert_eq!(car.fy, hook.fy);
-                } else if fz < c.cal.fz0 {
-                    assert!(car.fy.abs() > hook.fy.abs());
-                } else {
-                    assert!(car.fy.abs() < hook.fy.abs());
-                }
-            }
-        }
-    }
-
-    #[test]
     fn gravel_slopes_follow_the_brush_load_laws_and_keep_the_peak_at_every_load() {
         let c = loose();
         // The initial slopes (the secant at a slip of 0.01 deg / kappa 0.0001, where the exponential is still
@@ -1019,14 +882,5 @@ pub(crate) mod tests {
             let fy = on(&c, fz, 15.0, 40.0, 0.0, 1.0, 1.0).fy.abs();
             assert!((fy / peak - 1.0).abs() < 0.005, "{fz}: {fy} want {peak}");
         }
-    }
-
-    #[test]
-    fn the_calibration_takes_the_slope() {
-        let c = loose();
-        let solved = calibrate(&c.cal, c.levels.clone(), 30000.0, 15.0);
-        assert!((cornering_slope(&solved, 15.0) / 30000.0 - 1.0).abs() < 1e-9);
-        assert_eq!(solved.cal.cx0, KX_OVER_KY * solved.cal.cy0);
-        assert!(solved.cal.cy0 > 30000.0, "the friction curves the slope below the stiffness");
     }
 }

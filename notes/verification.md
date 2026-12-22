@@ -1,7 +1,9 @@
 # Verification
 
-How ReRBR stays bit-exact against the original 1.02 game (the oracle): a plugin records its runs, and the Rust step is compared with them per drive (standalone, `scripts/gate.sh`). A branch no recorded drive reaches is not checked. Allowed
-differences are in `notes/rust-plan.md` ("Done means"); [Masks](#masks) tells where each is applied.
+NGP 7's port is frozen (tag `ngp-frozen`): it stays bit-exact against the recorded drives, checked by the one
+regression drive in `scripts/legacy-gate.sh`. Physical (our car) is checked by `rerbr-car-tests` and its autopilot traces.
+A branch no recorded drive reaches is not checked. Allowed differences are in `notes/rust-plan.md` ("Done means");
+[Masks](#masks) tells where each is applied.
 
 ## Dev setup
 
@@ -12,17 +14,12 @@ from `RBR_DEV` (`~/rerbr-dev`). All values are absolute paths. The original runs
 
 | Variable | What |
 | --- | --- |
-| `RBR_GAME`, `RBR_PREFIX` | vanilla 1.02 install and Wine prefix; slots add `-s<N>`, `record.sh` `-rec` |
-| `RBR_NGP_GAME`, `RBR_NGP_PREFIX` | NGP 7.4.778 install and prefix |
-| `RBR_RSF_PREFIX` | the Wine prefix `RBR_RSF`'s game runs in |
-| `RBR_PROTON` | `PROTONPATH` `umu-run` starts the games with |
-| `RBR_TOOLCHAIN` | MSVC 7.1 (`msvc71/`) and its Wine prefix (`wineprefix/`) for the plugin build, per rbr-recomp's `notes/toolchain.md`; without it `harness/plugin/build.sh` builds with clang-cl and lld-link against msvcrt.dll (`harness/plugin/crt/`; not yet compared with an MSVC build's recordings) |
-| `RBR_RUNS`, `RBR_NGP_RUNS`, `RBR_RSF_RUNS` | recordings, playbacks and run outputs |
-| `RBR_HARNESS_PLUGIN`, `RBR_RSF_PLUGIN` | the harness DLL (`RBRRecompHarness.dll`) `play.sh` installs, rsf-session's plugin build |
-| `RBR_APITRACE`, `RBR_FFB_TRACE` | capture outputs |
-| `RBR_BUSY` | optional `pgrep` pattern other processes `matrix.py` waits for |
+| `RBR_RECORDINGS` | the published recordings (`scripts/fetch-test-data.sh`): `drive-*.bin` drives and `rsf/` sessions |
+| `RBR_RSF`, `RBR_NGP_PHYSICS`, `RBR_DATA`, `RBR_PATCH` | the installs and data `rbr-standalone` and `rsf_compare.py` read |
 
-`RBR_ORIG_EXE` names the 1.02 exe (default `$RBR_PATCH/RichardBurnsRally_SSE.exe`). `harness/slots.sh [N]` copies the install into parallel slots (default 4).
+The variables for running the original game retired with the recording tooling to the `ngp-frozen` tag and are no
+longer set by `scripts/dev-env.sh`; it defaults only what the remaining scripts read (`RBR_TOOLCHAIN` and
+`RBR_FFB_TRACE` for `harness/ffb_trace.sh`, `RBR_RUNS` for the sweeps).
 
 ### The original binaries
 
@@ -33,23 +30,13 @@ from `RBR_DEV` (`~/rerbr-dev`). All values are absolute paths. The original runs
 | RSF install | a player's RallySimFans install: read it, never modify it. Its exe differs from 1.02 only by the large-address flag, the checksum, one code byte at file offset `0xb225` and trailing zeros |
 | Vanilla 1.02 test install | retail data with the 1.02 patch laid over it, ours to run. It needs `trackinfo.dat` in the game root (29 bytes, `"rbr pc version 0.42"`; copy in `original/install-generated/`) |
 
-## Plugin
+## Recording the original: retired
 
-`harness/plugin/` builds `RBRRecompHarness.dll` (MSVC 7.1 locally: `harness/plugin/build.sh [--install]`), patching the running game in memory only when every replaced byte matches; the exe on disk stays untouched. Log: `RBRRecompHarness.log`. Always on: Wine force feedback fix (`SetFFBValue` 0x4c6b40) and unfocused running (`E03WndProc` 0x447ab0).
-
-One file in the game folder, written by `harness/play.sh` from an environment variable, switches a mode on:
-
-| File | Variable | Mode |
-| --- | --- | --- |
-| `RBRRecompRecord.on` | (record.sh) | every physics step to `RBRRecompRecord-<tick>.bin` (FRM1) |
-| `RBRRecompSession.on` | (rsf-session.sh) | per stage attempt: FRM1 plus RSS1 session file `RBRRecompSession-<tick>.bin` ([RSF sessions](#rsf-sessions)) |
-| `RBRRecompPlayback.bin` | `RBR_DRIVE` | play recorded controls back, 8 steps per frame; quit 2 s after the last; recorded too |
-| `RBRRecompAuto.txt` | `RBR_DRIVE` | start the stage without menus: `map car weather tyre [damage [transmission]]` (damage at 0x1660850, transmission at 0x1660814) |
-| `RBRRecompPeek.txt` | `RBR_PEEK=<file>` | pointer probes after each step ([Peek probes](#peek-probes)) |
-| `RBRRecompEarlyStop.txt` | `RBR_EARLYSTOP` | quit at the first step differing from a reference ([Early stop](#early-stop)) |
-| `RBRRecompCamera.txt` etc. | `RBR_CAMERA`, `RBR_VOLUMES`, `RBR_POPS`, `RBR_FPS` | sound captures: camera mode, volumes, pop logs, frame-rate cap |
-
-The transplant, count, shadow, capture and load-time dump modes live in rbr-recomp's copy of the plugin (run from rbr-recomp, `harness/README.md` there); this repo reads none of their dumps. The plugin writes no snapshots.
+The harness plugin (`RBRRecompHarness.dll`), `play.sh`/`record.sh`, `slots.sh`, `v1-drive.sh`, `drive-trial.sh`,
+`matrix.py`, `diverge.py`, the peeks, the early-stop mode and the RSF session recording (`scripts/rsf-session.sh`,
+`scripts/rsf-autopilot.sh`, `scripts/ngp-run.sh`) are retired: they recorded the original game and proved NGP
+refactors, and both are frozen now. They run on the `ngp-frozen` tag. Main keeps only the readers of the published
+recordings (`crates/rbr-recording`, `harness/session.py`) and `harness/rsf_compare.py`, the gate's comparison.
 
 ## Recordings
 
@@ -59,134 +46,55 @@ Recordings live in `RBR_RECORDINGS` (not in git) as `drive-<name>.bin` with `dri
 
 ### Making a drive
 
-```sh
-harness/record.sh <name> "<map> <car> <weather> <tyre>"      # a person drives; quit to desktop to keep it
-harness/v1-drive.sh v1-<stage>-<car> "<map car weather tyre damage trans>"   # another drive's controls, no driver
-harness/drive-trial.sh <drive> "<numbers>" <tag>             # StartGame numbers for a menu-started drive
-```
-
-The references and noise mask of `drive-setup.sh` (count runs) need rbr-recomp. `harness/matrix.py` runs stage × car pairs end to end (Rust autopilot, the original twice, `rbr-standalone --boot`; `--ngp` on the NGP install).
+New recordings are made with the retired tooling on the `ngp-frozen` tag. The drives already published
+(`scripts/fetch-test-data.sh`) are the set main checks against.
 
 ### Peek probes
 
 `RBRRecompPeek.txt` lines are `name <chain> <type>`: chain starts at `*0xADDR`, adds `+0xNN` or `*`; types `f32`, `u32`, `u8`, `i32`. A bad read (`IsBadReadPtr`) gives a marker (`f32` 0x7fc00000, all ones, or i32 minimum). Output `<name>.peek.bin` starts with `PEK1`, version 1, probe count, then each probe's type and name, then records of a u32 step and one value per probe. Peeks pin gameplay state FRM1 does not hold (race clock, timing, filter).
 
 ```sh
-RBR_PEEK=harness/probes/surface-tags.peek harness/play.sh <name>
-cargo run -p rbr-recording --bin peek_info -- <file>
-```
-
-### Early stop
-
-`RBRRecompEarlyStop.txt` names a reference recording. Each step is compared with the reference's same-counter step except the words in `<reference>.mask`; the game quits at the first difference. `harness/diverge.py` reads the same mask, so it reports the same step.
-
-```sh
-python3 -I harness/diverge.py REF RUN [NOISE...]          # first step where RUN departs from REF
-python3 -I harness/diverge.py --mask REF NOISE...         # write REF.mask
+cargo run -p rbr-recording --bin peek_info -- <file>   # a peek file recorded by the tag's tooling
 ```
 
 ### RSF sessions
 
-Hand drives in RallySimFans (NGP 7.5.779), recorded as fully as the harness can:
-
-```sh
-scripts/rsf-session.sh install          # builds the plugin into $RBR_RSF_PLUGIN (after plugin changes)
-scripts/rsf-session.sh start <name>
-# start RSF (`rbr` or `rbr game`), drive any number of stages, quit the game: that ends the session
-scripts/rsf-session.sh fetch <name>     # to $RBR_RECORDINGS/rsf/<name>
-.venv/bin/python -I -B harness/session.py $RBR_RECORDINGS/rsf/<name>/1/session.bin
-```
-
-`start` holds `/tmp/rbr-rsf-run.lock`, adds the plugin and `.on` files to the install (a manifest lists them; the session's end removes exactly those) and records the game's PipeWire output with `pw-record`. With `RBRRecompSession.on` the plugin starts a new FRM1+RSS1 pair at each stage attempt (first `StepForward` of a stage: no file yet, or the step counter went back). It hooks the IDirectInput8, device and effect vtables, recording every module's input and FFB calls. Per step: engine, drive, tyre-noise state (`STA1`); the car control input's payload with its QPC (`CTL1`); each input-filter take of the raw control (`DLV1`); per-calling-module call counts (`MOD1`) and copies of opened `.lsp`/`.acm` files (`OPN1`, `FIL1`) via import hooks. Hooked calls append to a memory buffer a clock thread writes out every 100 ms (16 MiB a buffer; drops and a full 1 MiB setup buffer logged). Setup PRP1s keep the last per device, property, how and object. Record formats are `harness/session.py`'s docstring. A session's folder:
+Recorded RSF sessions (NGP 7.5.779 drives with FRM1+RSS1 per attempt, recorded by the retired
+`scripts/rsf-session.sh` on the `ngp-frozen` tag). A session's folder:
 
 | Path | What |
 | --- | --- |
 | `<n>/physics.bin`, `<n>/session.bin` | attempt n's FRM1 and RSS1 |
 | `<n>/attempt.txt` | plugin tick, RSF car in slot 5 at attempt start (`rsf_car_id`, `rsf_car_physics`, `car_name` from `Cars.ini [Car05]`), `setup=` |
-| `<n>/files/`, `<n>/setup.lsp` | opened files by lower-case relative path (`session.py --files`); starting setup (`session.py --setup`: last `SavedGames/<pack>/*.lsp` the stage load opened, else the pack's or slot folder's `setups/d_<surface>.lsp`, surface from RSF's `stages_data.json` else the exe map table; a service change is in no file) |
-| `audio.wav`, `audio.txt` | whole session's game output (f32, native rate); `start_unix_ns` (pw-record start, rough baseline), `rate`, `channels`, `node` |
-| `config/` | at session start: `SavedGames/*.acm`, `pf*.rbr`, `RBRControls.ini`, `CarInfo.ini`, `Plugins/NGPCarMenu.ini`, `rsfdata/cache/cars_data.json` (FFB, aids, rotation) |
-| `devices.txt` | `/dev/hidraw*`, `/dev/input/*` files the prefix holds 30 s after game start, with device names |
-| `meta.txt` | `before.`/`after.` keys: date, RSF launcher and NGP.dll versions, sha256 of NGP.dll and exe, plugin commit, `RichardBurnsRally.ini [NGP]`, `RBRControls.ini`, driven cars' `steeringrotation`, `forcefeedbacksensitivity*` (`rallysimfans_personal.ini [car<id>]`, those keys only), wheel/shifter driver and lg4ff `range`, `autocenter`, `gain` |
-| `harness.log`, `watch.log` | plugin log, session's |
+| `<n>/files/`, `<n>/setup.lsp` | opened files by lower-case relative path (`session.py --files`); starting setup (`session.py --setup`) |
+| `audio.wav`, `audio.txt` | whole session's game output (f32, native rate) |
+| `config/` | at session start: controller profiles, RBRControls and NGPCarMenu settings, RSF's `cars_data.json` |
+| `devices.txt`, `meta.txt` | the game's devices and the settings that shape input and FFB, before and after |
+| `harness.log`, `watch.log` | plugin log, session watcher's log |
+
+Read one with `harness/session.py` (`.venv/bin/python -I -B harness/session.py $RBR_RECORDINGS/rsf/<name>/1/session.bin`);
+the RSS1 record formats are its docstring.
 
 Published sessions (`data/test-data.recordings`, `rsf/`): `session.bin` through `session.py --strip` (each FIL1 but the player's saved setups and `.acm` holds `sha256:<hex>`), no `files/`, `setup.lsp` only when a saved setup; `rsf_compare.py` takes a missing setup from `RBR_RSF` by `attempt.txt`'s `setup=`, or for `physics/<slot>/` from the pack's own folder, whichever matches the digest (`install_file`).
 
-Driverless tests: `start` takes `AUTO="map car weather tyre [damage [transmission]]"`, `PLAYBACK=<FRM1 under the home>`, `FAST=N`; `scripts/rsf-autopilot.sh` runs one with an RSF car (below). A clang-cl plugin before the `CallEmit` fix recorded the player's live controls (zeros) in a playback's FRM1 in place of the fed ones: clang inlined the asm call and lost the control pointer.
-
 Replay an attempt as `rbr-launcher`'s command does for a pack car: `rbr-standalone --boot --recording <n>/physics.bin --stage track-<map>_<letter> --weather W --tyre T --ngp-physics $RBR_NGP_PHYSICS --rsf-car $RBR_RSF/rsfdata/cars/<pack>` (map, weather, tyre from `GAM1`, the pack from `attempt.txt`; the launcher passes the same car resolved as `--car-pack/--car-model/--car-bank/--car-key`).
-
-Behaviour (no driver, `AUTO="54 5 0 4"`, Evo IX): 7.5.779 calls the car control input `0x4e91f0` from the same site as 7.4.778, so `HookCarControl` records its controls; RSF's exe differs from 1.02 only in the PE header, the byte at 0x40b225 and appended data, so every plugin patch applies. RSF's NGP sends FFB as SetParameters, Download and Start of one constant force about 600 times a second (none while idle); never SetProperty or GetDeviceData; each device made twice. An idle run replays equal until the first non-zero control (FFB turned the wheel), where `Game`'s control differs from the recorded payload (word 4, steering; open). Not seen: a restart's or second stage's rotation (no driver), SetProperty, buffered input.
 
 Polling: the exe feeds the car from NGP's input thread (about 1000 Hz); the car control input runs on the step thread. RBRControls.dll makes its own devices, reads properties and HID (`DeviceIoControl`), bundles SDL (raw input, HIDAPI, XInput, DirectInput); JoyKey sends keys with `SendInput`: `MOD1` counts these, none recorded. Wine's dinput has one vtable per interface whose A methods call the W ones through it, so hooks pass nested calls through (a TLS guard) and record the outer call only. Wine's winedevice holds wheel and shifter as `/dev/input/event*` (winebus's SDL bus); FFB ioctls and writes traced without root by `harness/ffb_trace.sh` (notes/ngp.md "Force feedback").
 
-Force feedback in an `AUTO` start: NGP 7.5.779's FFB thread (1000 Hz, send at 0x1003c410) sends only to the STEERING action's device with force feedback (exe 0x4c6f70: `[dev+0x29c] > 0`, `[dev+8] & 0x100`). Menus bind the profile's `pf<name>.acm` (`CInputManager::Bind` 0x4ccfb0, from profile load at 0x4539cd); `AUTO` keeps default bindings, steering on the first device (T500 shifter), so EFF1 holds the effect's creation only (snapshot sanity-new4). `FFB=1` writes the newest `SavedGames/pf*.acm` into `RBRRecompFfb.on`, bound at each attempt start with the FFB fix kept in playback. ffb-e5 (det-audi66's playback, `FFB=1`): 38338 SetParameters on the G923 from NGP's thread, all S_OK; FRM1 equal through 31482 with the masks plus `car+0x65c`, `car+0x670` lagging a step at some frames (frame-timed, as `+0x658`/`+0x674`).
-
 A stage load opens the car pack's three `setups/d_*.lsp`, RSF scans every `rsfdata/Physics/*/setups/`, and its choice is a saved setup opened from `SavedGames/<pack>/` seconds before the first step. Check: struts' effective damping in the first frame (`wheel+0x670` `CSpringDamper::CState` +0xc bump, +0x10 rebound, the setup's values with no fade) matches the picked file in all six drive2 attempts (four saved setups, two defaults).
 
-Determinism and versions. Masked here: words differing at the first step and constant after (pointers, uninitialised memory), the unused fourth word of 16-byte vectors, and car+0x658, +0x674, +0x814, +0x824, (two runs of the same controls differ in them).
-- RSF vs RSF: rsf-drive1 (Evo IX on Tanner from `AUTO`) and its FRM1 played back (rsf-drive2) equal all 38263 steps.
-- RSF vs 7.4.778: with the car pack in slot 5 (`scripts/ngp-install-car.py`) and its model (RSF's `Cars.ini [Car05]` and `Cars/<model>/` copied in), det-audi66's controls (Audi A2, map 66, from `AUTO`) are equal every step the playback drove (40 to 31482; past that the controls ran out and the two plugin builds feed the car differently). 7.5.779 physics equals 7.4.778's on that drive. With the slot's own model (Impreza) the car starts 2-6 cm away.
-- A menu-started drive does not replay from `AUTO`: drive2 attempt 6 vs its `AUTO` controls (same car files, setup) has position equal at step 40, orientation/velocities a few ulp apart, position apart from step 80. No control reaches the car during the load settle (`CTL1` starts at step 1520), so the menu start leaves another state, no longer recorded.
+## Driving gates
 
-## Drives and the gate matrix
+`scripts/gate.sh` drives the built-in Golf on Playground without installed data. Two mixed-loop traces must
+match byte for byte. The mixed, smooth, washboard and jump courses each require a finish and satisfy the
+measured limits in `data/playground-gate.csv`. Update the limits when an intentional change moves a metric
+outside its range. Failed runs keep their traces and console logs under `target/playground-tests/`.
 
-The gate matrix is the NGP drives `rbr-standalone --boot` runs to the end of their recording. It holds drive2 attempt
-5 (`rsf/drive2`, snow, Ford Focus RS WRC 06, RSF car 55: 84084/84084), drive1 attempt 2 (tarmac, Fiesta Rally3, RSF
-car 88: 103802/103802 as recorded; capped at 48143 since the RSF reinstall's stage 176 data diverges there on every
-tip, until a re-recording), ngp-pair1 to 13043 (NGP 7.4.778, retail car slot 6 on map 54, a playback: its controls end
-there), the driverless playbacks below and the NGP playback-made pairs of `harness/matrix.py` (NGP's four car slots).
-Not covered: a hand drive with front- or rear-wheel drive, wet or heavy damage (only the playbacks reach those), and
-RSF's own stages from a playback.
-
-Driverless playbacks (`scripts/rsf-autopilot.sh`: the harness starts a 1.02 stage, `AUTO`, with an RSF car put in slot
-5, and an earlier drive's controls drive it; realistic damage). The controls are another car's, so these cars go off
-and hit things (10 s penalties). Each is equal on every step that has a control (the run goes on 2 s past them, where
-rbr-standalone stops, so the gate runs to the step before):
-
-| Session | Car, stage, weather | Controls from | Equal steps | Top speed |
-| --- | --- | --- | --- | --- |
-| ap-fwd-gravel | Opel ADAM R2 (FWD), 54, dry gravel | test3/1 | 19354 | 20.2 m/s |
-| ap-rwd-gravel | BMW M3 E30 GrpA (RWD), 21, dry gravel | drive2/2 | 45486 | 12.8 m/s |
-| ap-fwd-fast | Peugeot 208 R2 (FWD), 41, dry tarmac | drive2/4 | 40393 | 18.9 m/s |
-| ap-awd-wet | Evo IX N4 (AWD), 41, rain, wet tarmac tyres | drive2/4 | 40393 | 15.8 m/s |
-| ap-rwd-wet | Porsche 911 SC 3.0 Grp4 (RWD), 43, rain, wet tarmac tyres | drive2/3 | 61156 | 1.5 m/s (stuck) |
-| ap-fwd-tarmac (not in the gate) | Peugeot 208 R2, 41, dry tarmac | drive1/2 | 103802 | 6.9 m/s |
-
-rsf-test1 and rsf-test2 (map 54, Evo IX N4; out of the gate, PASS 32623/32623 and 58619/58619) are idle runs: the car
-never passes 0.3 m/s. An `AUTO` start loads slot 5's car from `Physics/s_i2003` (where RSF copies the chosen pack) with
-`Cars.ini [Car05]`'s model: a model without its pack hangs the load. RSF's own stages (map 176) hang an `AUTO` start.
-A game that ends 80 s after its start without a step (`physics stalled`, 0 stage attempts) shows "Could not find any
-compatible Direct3D devices" behind its window: `RichardBurnsRally.ini`'s `XRes`/`YRes` name a mode the connected
-screen does not have (set them to the screen's for the run). With `[NGP] udpTelemetry=1` and
-`harness/telemetry_udp.py capture` running, a session's packets are its `telemetry.tlm` (telem-idle1, telem-ngp3, telem-keys1, telem-wheel1). Input without a
-driver in an `AUTO` start: keys through XTEST on Xwayland reach the default bindings' throttle, brake and gears
-(arrows up and down, A); a uinput joystick's X axis steers and its Y brakes (positive halves).
-
-The 1.02 drives below do not run in `rbr-standalone` (it steps NGP physics only); they feed viewer
-playback.
-
-| Drive | Map, car | Notes |
-| --- | --- | --- |
-| tanner-corolla | 54 (`track-54_E`), 6 Corolla | reference; weather 0, tyre 4 |
-| tanner-damage | 54, 6 | damage at steps 11827, 12071 |
-| tarmac-lancer | 41 (`track-41_M`), 3 | rescue reset at step 20415 |
-| arctic-snow | 13 (`track-13_O`), 6 | snow |
-| `v1-*` … `v4-*`, `v7-*` | every car and main-rally map | playback-made; mostly 3,000-step runs, V7 from the boot |
-
-Standalone check for `rbr-standalone` and `rbr-step` changes. `scripts/gate.sh` builds the release binaries and runs
-side by side: this drive (standalone), the same drive on a `rbr-step/poison` build (`target/poison`: a typed-state
-word read from the image while a step holds it panics), the drive's command again with every driving aid on (the
-paths drive2, aids off, does not reach; PASS on exit status 0, or 1 with no failure but the recording's), and the
-other three recorded drives above (`tarmac`: drive1/2 with `--damage off --setup drive2/1/setup.lsp`; `gravel1`,
-`gravel2`, `retail`: ngp-pair1 with `--steps 13043`). `--perf BASE_BIN` adds the step's cost against that build, no verdict. The drive:
-
-```sh
-.venv/bin/python -I -B harness/rsf_compare.py $RBR_RECORDINGS/rsf/drive2 --attempt 5 --sections physics --out DIR
-```
-
-It must print physics PASS 84084/84084 and exit 0, as only when every exact check of the run sections passes (release
-builds of `rbr-standalone` and `rsf-settings`). Rust binaries run from the local `target/release/` with the local `RBR_DATA`/`RBR_PATCH`.
+`scripts/legacy-gate.sh` is NGP's recorded regression check: a release build of `rbr-standalone` (and `rsf-settings`), then
+drive2 attempt 5 (snow, Ford Focus RS WRC 06, RSF car 55) through `harness/rsf_compare.py --sections physics
+--fast --stop-on-diff`, physics PASS 84084/84084. `--quick` is the same run. Run it when a change touches
+`rbr-physics`, the world or the step. The wider matrix it replaces (the poison build, the aids-on run, the tarmac,
+retail and driverless playbacks, `harness/matrix.py`) retired with the freeze and runs on the `ngp-frozen` tag.
 
 ## Masks
 
@@ -194,10 +102,10 @@ Allowed differences, and where each is applied:
 
 | Class | Applied in |
 | --- | --- |
-| Frame artifacts: car+0x824, control word 0x18, car+0x658, car+0x674 (frame-driven, shift by whole frames) | `diverge.py` `static_mask` |
-| Lane 3 of vectors filled from stale stack: car+0x8ec … +0x150c, car+0x1cc; wheel+0x99c, +0x9bc, +0x9dc | `diverge.py` `static_mask` (the C++ gate's mask) |
-| Words ever NaN, inf or \|x\| > 1e20 in the reference | `diverge.py` `static_mask` |
-| Words differing between two reference runs and the count runs (about 170, heap shifts) | `REF.mask`, `diverge.py --mask` |
+| Frame artifacts: car+0x824, control word 0x18, car+0x658, car+0x674 (frame-driven, shift by whole frames) | the recording compare's static mask (`compare.rs`) |
+| Lane 3 of vectors filled from stale stack: car+0x8ec … +0x150c, car+0x1cc; wheel+0x99c, +0x9bc, +0x9dc | the recording compare's static mask (`compare.rs`) (the C++ gate's mask) |
+| Words ever NaN, inf or \|x\| > 1e20 in the reference | the recording compare's static mask (`compare.rs`) |
+| Words differing between two reference runs and the count runs (about 170, heap shifts) | `REF.mask` (written by the tag's `diverge.py`) |
 | Proven stale-stack words (car+0x161c, 0x22c, 0x32c, 0x38c, 0x15dc, …; wheel+0x73c) | `rbr-step/src/runner/compare.rs` `STALE_CAR`/`STALE_WHEEL` ([physics.md](physics.md#step): residue sites) |
 | wheel+0x9ac (stack garbage in the recording) | `compare.rs` static mask, recording compare only |
 | Frame-loop words car+0x660, +0x670, +0x814 (`CCar::Vf28x` 0x4ea020, once a rendered frame) | `compare.rs` `FRAME_LOOP_CAR`, recording compare only |
@@ -208,7 +116,7 @@ A word joins the stale lists only with evidence that the original differs from i
 
 ## Comparing RSF sessions
 
-`harness/rsf_compare.py SESSION_DIR --out REPORT_DIR [--attempt N]` compares each attempt of an RSF session (the tree rec/capture fetches: `<n>/physics.bin`, `<n>/session.bin`, `audio.wav`, `audio.txt`, `meta.txt`) with ReRBR; writes `REPORT_DIR/<n>/report.md`, `summary.json`, PNG plots, `REPORT_DIR/index.md`. Tests: `.venv/bin/python -I -B harness/tests/test_rsf_compare.py` (synthetic RSS1 files, drive2 attempt 5 end to end).
+`harness/rsf_compare.py SESSION_DIR --out REPORT_DIR [--attempt N]` compares each attempt of an RSF session (the published session tree: `<n>/physics.bin`, `<n>/session.bin`, `audio.wav`, `audio.txt`, `meta.txt`) with ReRBR; writes `REPORT_DIR/<n>/report.md`, `summary.json`, PNG plots, `REPORT_DIR/index.md`. Tests: `.venv/bin/python -I -B harness/tests/test_rsf_compare.py` (synthetic RSS1 files, drive2 attempt 5 end to end).
 
 - Physics: `rbr-standalone --boot --recording` with the launcher's flags from GAM1 (map, car slot, weather, tyre, damage level when recorded; NGP physics, no NGP.dll is a FAIL; `--rsf-car`, else the stage-load OPN1 pack under `rsfdata/cars/<pack>/` (noted when differing from `<n>/attempt.txt`, whose `Cars.ini [Car05]` can lag: drive1/1), else `attempt.txt`'s `rsf_car_id` or `meta.txt`'s one `[carNN]`; retail variant is the weather's; `<n>/setup.lsp`), `--recorded-payload` (NGP live payloads are unquantized; without it the entry rounds the payload, and the game side clamps to the quantized range: NGP full lock 1.0 rounds past step 127), `--trace-out` (our FRM1 and `.ext`: force, engine speed, gear, tyre slip from STA1 where held, settle left out; words differing from the first differing step on listed apart, with the first step another word differs), `--head-gasket-durability` (`[NGP] headGasketDurability`, NGP's stall-roll edit), `--extra-payloads` (CTL1's earlier payloads at a step, a call for help FRM1 lacks), `--wall-clock` (STP1's QPC in us: NGP's starter holds 0.5 s by the wall clock, crossed a step apart in simulation time).
 - Pass: `rbr-standalone` exits 0 (every step, Game's control, time card and state equal, no stop), runs the whole recording (ending ours where the recording steps on is a FAIL), STA1 bit-equal past the settle where held. Unheld words are missing coverage in the verdict (`PASS (STA1: slip only; engine, gear not recorded)`); fixed since a529d299e (drive2's dd0c14677 read engine/drive through the wrong pointers; e2e4: every word equal to the parting).
@@ -238,7 +146,7 @@ A word joins the stale lists only with evidence that the original differs from i
 ### Input chain check
 
 `target/release/input_check SESSION_DIR [ATTEMPT...]` (`crates/rbr-input/src/bin/input_check`, `cargo build
---release -p rbr-input --bin input_check`; `scripts/rust-check.sh` runs it over every `$RBR_RECORDINGS/rsf/*` session
+--release -p rbr-input --bin input_check`; `scripts/compat-check.sh` runs it over every `$RBR_RECORDINGS/rsf/*` session
 with CTL1 and an `.acm`): each CTL1 payload against the chain's for polls delivered before it. Chain, delivery rules
 and assumptions for what the session lacks are `session.rs`'s docstring
 (`crates/rbr-input/src/bin/input_check/session.rs`).
@@ -279,19 +187,12 @@ playback's controls, not the wheel's (CTL1 word 4, steering, differs: e2e2 19183
 ## Rust checks
 
 `scripts/rust-check.sh` runs fmt, clippy and tests for crates changed since the merge base with `main`, plus
-dependents; `--batch` (per batch of merges into an integration branch) tests the touched crates only. It must print `rust-check: PASS` with `RBR_DATA`, `RBR_PATCH` and
-`RBR_RECORDINGS` set. `RUST_CHECK_ALL=1` checks everything.
+dependents. `--batch` tests the touched crates only. `RUST_CHECK_ALL=1` checks everything. The default tests
+run with repository data. `scripts/compat-check.sh` checks the whole workspace with data from `dev.env`,
+including the tests for retail and RSF content.
 
-`scripts/same-build.sh [BASE_REV]` compares a refactor with the base build: what presentation reads, which must be
-SAME. The image is advisory (2026-12-09, [status.md](status.md) decisions) and no longer compared there
-(the image after the boot's handover is the constant blocks alone); `same-image.py` compares the typed state and
-the constant blocks on demand and lists the sections that differ.
-
-`scripts/same-boot.sh [BASE_REV]` compares two builds' boots, for the imageless-boot slices: both run
-`rbr-standalone --boot-digest FILE` over a boot matrix (maps, car slots and packs, fresh and carried damage,
-tyres, a setup, a school lesson, a championship stage; a missing input is skipped and said) and the digests
-compare section by section (`case section SAME|DIFFERENT`), the per-step typed hash of the first 120 steps
-aggregated unless one differs. `same-boot: PASS` needs every section SAME.
+The refactor comparisons (`same-build.sh`, `same-image.py`, `same-boot.sh` and `--boot-digest`) retired with the
+freeze: NGP refactors no more, so the legacy gate's drive2 run is the regression check. They run on the `ngp-frozen` tag.
 
 ## Measuring cost
 
