@@ -2,14 +2,19 @@
 # `cargo test`, with the test binaries run side by side instead of one by one: builds them once (`cargo test --no-run`),
 # then runs RBR_TEST_JOBS of them at a time (default three quarters of the CPUs, at least 4), each in its package's
 # directory as cargo test does, and prints their outputs in build order. Every binary runs (as --no-fail-fast); a
-# failing build or binary fails the run. Loads dev.env (scripts/dev-env.sh), so the tests that need the game files run.
+# failing build or binary fails the run. --compat loads dev.env for tests that use installed data.
 # Through scripts/heavy.sh (one heavy run at a time on this machine).
-#   scripts/test.sh CARGO_TEST_ARGS... [-- TEST_BINARY_ARGS...]
+#   scripts/test.sh [--compat] CARGO_TEST_ARGS... [-- TEST_BINARY_ARGS...]
 #   e.g. scripts/test.sh -p rbr-physics -p rbr-standalone -- live::tests
 set -uo pipefail
 [ -n "${RBR_HEAVY:-}" ] || exec "$(dirname "$0")/heavy.sh" "$0" "$@"
 cd "$(dirname "$0")/.."
-source scripts/dev-env.sh
+if [ "${1:-}" = --compat ]; then
+    shift
+    source scripts/dev-env.sh
+else
+    source scripts/test-data-env.sh
+fi
 cpus=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 8)
 jobs=${RBR_TEST_JOBS:-$((cpus * 3 / 4 > 4 ? cpus * 3 / 4 : 4))}
 cargo_args=()

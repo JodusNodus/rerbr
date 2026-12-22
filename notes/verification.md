@@ -1,7 +1,7 @@
 # Verification
 
 NGP 7's port is frozen (tag `ngp-frozen`): it stays bit-exact against the recorded drives, checked by the one
-regression drive in `scripts/gate.sh`. Physical (our car) is checked by `rerbr-car-tests` and its autopilot traces.
+regression drive in `scripts/legacy-gate.sh`. Physical (our car) is checked by `rerbr-car-tests` and its autopilot traces.
 A branch no recorded drive reaches is not checked. Allowed differences are in `notes/rust-plan.md` ("Done means");
 [Masks](#masks) tells where each is applied.
 
@@ -83,9 +83,14 @@ Polling: the exe feeds the car from NGP's input thread (about 1000 Hz); the car 
 
 A stage load opens the car pack's three `setups/d_*.lsp`, RSF scans every `rsfdata/Physics/*/setups/`, and its choice is a saved setup opened from `SavedGames/<pack>/` seconds before the first step. Check: struts' effective damping in the first frame (`wheel+0x670` `CSpringDamper::CState` +0xc bump, +0x10 rebound, the setup's values with no fade) matches the picked file in all six drive2 attempts (four saved setups, two defaults).
 
-## The gate
+## Driving gates
 
-`scripts/gate.sh` is NGP's one regression check: a release build of `rbr-standalone` (and `rsf-settings`), then
+`scripts/gate.sh` drives the built-in Golf on Playground without installed data. Two mixed-loop traces must
+match byte for byte. The mixed, smooth, washboard and jump courses each require a finish and satisfy the
+measured limits in `data/playground-gate.csv`. Update the limits when an intentional change moves a metric
+outside its range. Failed runs keep their traces and console logs under `target/playground-tests/`.
+
+`scripts/legacy-gate.sh` is NGP's recorded regression check: a release build of `rbr-standalone` (and `rsf-settings`), then
 drive2 attempt 5 (snow, Ford Focus RS WRC 06, RSF car 55) through `harness/rsf_compare.py --sections physics
 --fast --stop-on-diff`, physics PASS 84084/84084. `--quick` is the same run. Run it when a change touches
 `rbr-physics`, the world or the step. The wider matrix it replaces (the poison build, the aids-on run, the tarmac,
@@ -141,7 +146,7 @@ A word joins the stale lists only with evidence that the original differs from i
 ### Input chain check
 
 `target/release/input_check SESSION_DIR [ATTEMPT...]` (`crates/rbr-input/src/bin/input_check`, `cargo build
---release -p rbr-input --bin input_check`; `scripts/rust-check.sh` runs it over every `$RBR_RECORDINGS/rsf/*` session
+--release -p rbr-input --bin input_check`; `scripts/compat-check.sh` runs it over every `$RBR_RECORDINGS/rsf/*` session
 with CTL1 and an `.acm`): each CTL1 payload against the chain's for polls delivered before it. Chain, delivery rules
 and assumptions for what the session lacks are `session.rs`'s docstring
 (`crates/rbr-input/src/bin/input_check/session.rs`).
@@ -182,11 +187,12 @@ playback's controls, not the wheel's (CTL1 word 4, steering, differs: e2e2 19183
 ## Rust checks
 
 `scripts/rust-check.sh` runs fmt, clippy and tests for crates changed since the merge base with `main`, plus
-dependents; `--batch` (per batch of merges into an integration branch) tests the touched crates only. It must print `rust-check: PASS` with `RBR_DATA`, `RBR_PATCH` and
-`RBR_RECORDINGS` set. `RUST_CHECK_ALL=1` checks everything.
+dependents. `--batch` tests the touched crates only. `RUST_CHECK_ALL=1` checks everything. The default tests
+run with repository data. `scripts/compat-check.sh` checks the whole workspace with data from `dev.env`,
+including the tests for retail and RSF content.
 
 The refactor comparisons (`same-build.sh`, `same-image.py`, `same-boot.sh` and `--boot-digest`) retired with the
-freeze: NGP refactors no more, so the gate's drive2 run is the regression check. They run on the `ngp-frozen` tag.
+freeze: NGP refactors no more, so the legacy gate's drive2 run is the regression check. They run on the `ngp-frozen` tag.
 
 ## Measuring cost
 

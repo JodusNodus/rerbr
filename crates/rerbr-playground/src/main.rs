@@ -257,7 +257,11 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
         author: "ReRBR",
         version: "0.38",
         length_km: finish / 1000.,
-        comment: if circuit { "Free roam on gravel and tarmac" } else { "Suspension test lane" },
+        comment: match course {
+            lanes::Course::Mixed => "Free roam on gravel and tarmac",
+            lanes::Course::Verification => "Mixed verification loop",
+            _ => "Suspension test lane",
+        },
         splashscreen: None,
         country: None,
         place: None,
@@ -288,7 +292,7 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
 fn main() -> Result<(), String> {
     let mut args = std::env::args_os().skip(1);
     let out = args.next().ok_or(
-        "usage: rerbr-playground OUT [--course mixed|jumps|washboard|smooth] [--tree-cache DIR] [--replace] [--prepare]",
+        "usage: rerbr-playground OUT [--course mixed|verification|jumps|washboard|smooth] [--tree-cache DIR] [--replace] [--prepare]",
     )?;
     let (mut replace, mut prepare) = (false, false);
     let mut cache = trees::local_cache();
@@ -298,10 +302,11 @@ fn main() -> Result<(), String> {
             Some("--course") => {
                 course = match args.next().as_deref().and_then(|s| s.to_str()) {
                     Some("mixed") => lanes::Course::Mixed,
+                    Some("verification") => lanes::Course::Verification,
                     Some("jumps") => lanes::Course::Jumps,
                     Some("smooth") => lanes::Course::Smooth,
                     Some("washboard") => lanes::Course::Washboard,
-                    _ => return Err("expected mixed, jumps, washboard or smooth".into()),
+                    _ => return Err("expected mixed, verification, jumps, washboard or smooth".into()),
                 }
             }
             Some("--tree-cache") => cache = Some(args.next().ok_or("missing tree cache directory")?.into()),

@@ -57,9 +57,7 @@ const BRAKE_TURN_TRIES: usize = 4;
 const BRAKE_TURN_MATCH: f64 = 0.02;
 /// The stage test's cars (`--ct-tests stage` without `--ct-cars`): one per layout, the slice-4 starters.
 const STAGE_CARS: [&str; 3] = ["Ford_Fiesta_Rally2_ngp7", "Citroen_C2_GT_S1600_ngp6", "Alpine_A110_Rally_RGT_ngp6"];
-/// The stage test's stages and the distance driven from the start line: RSF 504 (tarmac), 345 (gravel) and 615
-/// (Kaihuavaara, snow), the first 5 km (or the finish where shorter).
-const STAGE_IDS: [u32; 3] = [504, 345, 615];
+/// Keep the 5 km ceiling for explicitly selected RSF stages.
 const STAGE_TARGET_M: f64 = 5000.0;
 /// The lift and brake-in-turn bands' absolute floors: yaw rate change (deg/s) and sideslip change (deg) at 1 s.
 const TURN_DR_FLOOR: f64 = 1.0;
@@ -497,59 +495,97 @@ fn boot_stage_world(
     Ok(crate::physics::boot_world(&data, stage, &args.stage, &race)?.0)
 }
 
-/// The stage test (`--ct-tests stage`): RSF 504, 345 and 615, first 5 km, with any `--top-speed` applied to both drivers
-/// in closed loop under the autopilot — our car through `autopilot::physical`, NGP's
-/// car through the autopilot's own drive on the same boot (the physical run first: `live` is never stepped
-/// by it, so NGP's car still stands at the start for its drive). Cars: `--ct-cars`' selection, else
-/// [`STAGE_CARS`]. Rows join the pad report (selected pairings, floor 0).
-fn run_stage_phase(args: &mut Args, data: &Data, entries: &[Entry], pairing: &Pairing, out_dir: &Path) -> Vec<Row> {
-    let Some(rsf_root) = std::env::var_os("RBR_RSF").map(PathBuf::from) else {
-        eprintln!("car-tests: stage test skipped (RBR_RSF unset)");
-        return Vec::new();
-    };
+#[derive(Debug, PartialEq)]
+enum TestStage {
+    Playground,
+    Rsf(u32),
+}
+
+fn test_stages(selection: Option<&str>) -> Result<Vec<TestStage>, String> {
+    let mut stages = Vec::new();
+    for token in selection.unwrap_or("playground").split(',').map(str::trim) {
+        let stage = match token {
+            "playground" => TestStage::Playground,
+            "504" | "345" | "615" => TestStage::Rsf(token.parse().unwrap()),
+            _ => return Err(format!("invalid RBR_CT_STAGES entry {token:?}, expected playground, 504, 345 or 615")),
+        };
+        if !stages.contains(&stage) {
+            stages.push(stage);
+        }
+    }
+    Ok(stages)
+}
+
+impl TestStage {
+    fn label(&self) -> String {
+        match self {
+            Self::Playground => "playground".into(),
+            Self::Rsf(id) => id.to_string(),
+        }
+    }
+
+    fn load(&self, args: &mut Args, data: &Data) -> Result<(StageData, &'static str), String> {
+        let surface = match self {
+            Self::Playground => {
+                let stem = std::env::var("RBR_PLAYGROUND_STAGE").unwrap_or_else(|_| {
+                    Path::new(env!("CARGO_MANIFEST_DIR"))
+                        .join("../../target/playground-tests/verification/Kiln_Yard-stage/track-1999999_M")
+                        .to_string_lossy()
+                        .into_owned()
+                });
+                if !Path::new(&stem).with_extension("trk").is_file() {
+                    return Err(format!("missing {stem}.trk, run scripts/playground-stage.sh first"));
+                }
+                args.rsf = None;
+                args.btb = Some(rbr_btb::stage::SKY_MAP);
+                args.surface = Some("gravel");
+                args.stage = stem;
+                "gravel"
+            }
+            Self::Rsf(id) => {
+                let root = std::env::var_os("RBR_RSF").ok_or("RSF stage selection requires RBR_RSF")?;
+                let rsf = rbr_formats::rsf::find(Path::new(&root), *id)?;
+                let surface = rsf.surface.map(|s| s.name()).unwrap_or_else(|| crate::boot::surface(*id));
+                args.rsf = Some(rsf.clone());
+                args.stage.clear();
+                args.surface = None;
+                args.btb = None;
+                let (_, weather) = crate::race::race_weather(args, *id)?;
+                args.stage = rsf.stage(weather.letter_char());
+                surface
+            }
+        };
+        let mut stage = crate::stage::stage_data(data, &args.stage, car_pack::SLOT)?;
+        stage.btb = args.btb.is_some();
+        Ok((stage, surface))
+    }
+}
+
+/// Both autopilots use the same boot, the physical car first while NGP still stands at the start.
+fn run_stage_phase(
+    args: &mut Args,
+    data: &Data,
+    entries: &[Entry],
+    pairing: &Pairing,
+    out_dir: &Path,
+    stages: &[TestStage],
+) -> Result<Vec<Row>, String> {
     let chosen: Vec<&Entry> = if args.ct_cars.is_some() || args.pack_car.pack.is_some() {
         entries.iter().collect()
     } else {
         entries.iter().filter(|e| STAGE_CARS.contains(&e.name.as_str())).collect()
     };
     if chosen.is_empty() {
-        eprintln!("car-tests: stage test: none of the stage cars is installed/selected");
-        return Vec::new();
+        return Err("none of the stage cars is installed, select --ct-cars or --car-pack".into());
     }
     let (orig_stage, orig_rsf, orig_surface, orig_btb, orig_car) =
         (args.stage.clone(), args.rsf.clone(), args.surface, args.btb, args.rsf_car.clone());
     let mut rows: Vec<Row> = Vec::new();
-    // `RBR_CT_STAGES=504,345`: a subset of the stages.
-    let only: Option<Vec<u32>> =
-        std::env::var("RBR_CT_STAGES").ok().map(|v| v.split(',').filter_map(|x| x.trim().parse().ok()).collect());
-    for id in STAGE_IDS.into_iter().filter(|i| only.as_ref().is_none_or(|o| o.contains(i))) {
-        let rsf_stage = match rbr_formats::rsf::find(&rsf_root, id) {
-            Ok(s) => s,
-            Err(e) => {
-                eprintln!("car-tests: stage {id}: {e}");
-                continue;
-            }
-        };
-        let surface = rsf_stage.surface.map(|s| s.name()).unwrap_or_else(|| crate::boot::surface(id));
-        args.rsf = Some(rsf_stage.clone());
-        args.stage = String::new();
-        args.surface = None;
-        args.btb = None;
-        let stage_name = match crate::race::race_weather(args, id) {
-            Ok((_, w)) => rsf_stage.stage(w.letter_char()),
-            Err(e) => {
-                eprintln!("car-tests: stage {id}: {e}");
-                continue;
-            }
-        };
-        args.stage = stage_name.clone();
-        let stage_data = match crate::stage::stage_data(data, &stage_name, car_pack::SLOT) {
-            Ok(s) => s,
-            Err(e) => {
-                eprintln!("car-tests: stage {id}: {e}");
-                continue;
-            }
-        };
+    for route in stages {
+        let id = route.label();
+        let (stage_data, surface) = route.load(args, data)?;
+        let stage_name = args.stage.clone();
+        let before = rows.len();
         // Corners where the plan's curve limit (5 m/s\u{b2}) is under 25 m/s, widened 15 m.
         let corners = crate::autopilot::corner_ranges(&stage_data.track, &stage_data.track_values, 25.0, 15.0);
         for entry in &chosen {
@@ -606,13 +642,16 @@ fn run_stage_phase(args: &mut Args, data: &Data, entries: &[Entry], pairing: &Pa
                 );
             }
         }
+        if rows.len() == before {
+            return Err(format!("no comparison completed on stage {id}"));
+        }
     }
     args.stage = orig_stage;
     args.rsf = orig_rsf;
     args.surface = orig_surface;
     args.btb = orig_btb;
     args.rsf_car = orig_car;
-    rows
+    Ok(rows)
 }
 
 /// The drivers compare f32 distances. Keep the sample at or beyond the f64 finish
@@ -652,7 +691,13 @@ fn run_stage_one(
     let hint = line.progress(start_pose.position, 0.0);
     let start_dist = f64::from(crate::autopilot::distance(&stage_data.track_values, hint));
     let total = f64::from(*stage_data.track_values.last().unwrap_or(&0.0));
-    let target = STAGE_TARGET_M.min((total - 1.0 - start_dist).max(0.0));
+    // The verification route has 55 m of runout beyond its finish. Stop one
+    // metre early so both traces contain the interpolation sample.
+    let finish = if stage_data.btb { f64::from(live.game().time_card().finish).min(total) } else { total };
+    let target = STAGE_TARGET_M.min(finish - 1.0 - start_dist);
+    if target <= 0. {
+        return Err("stage finish must be ahead of the start".into());
+    }
     let stop = stage_stop(start_dist + target);
     let physical = crate::physics::physical::Physical::new(pcar, &entry.spec, line, start_pose, None)
         .with_contacts(crate::physics::physical::scenery(live.runner()), None);
@@ -1058,21 +1103,20 @@ fn run_inner(args: &mut Args, data: &Data, stage: &StageData) -> Result<(), Stri
         }
     }
 
-    // The stage test (`--ct-tests stage`): closed-loop autopilot runs on RSF 504 and 345, appended to the
-    // same report using the pad pairings (no noise-floor runs
-    // yet for stages, floor 0).
     let mut stage_rows: Vec<Row> = Vec::new();
     if stage_wanted {
+        let stages = test_stages(std::env::var("RBR_CT_STAGES").ok().as_deref())?;
         for pairing in &pairings {
-            stage_rows.extend(run_stage_phase(args, data, &entries, pairing, &out_dir));
+            stage_rows.extend(run_stage_phase(args, data, &entries, pairing, &out_dir, &stages)?);
         }
-        if world_note.is_empty() {
-            world_note = format!(
-                "stages RSF {} ({} m from the start line): the physical car through StageWorld, NGP's car on the booted stage",
-                STAGE_IDS.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(", "),
-                STAGE_TARGET_M as i64
-            );
+        if !world_note.is_empty() {
+            world_note.push_str(". ");
         }
+        world_note.push_str(&format!(
+            "Stage comparison on {} (up to {} m from the start line) with both cars on the same boot",
+            stages.iter().map(TestStage::label).collect::<Vec<_>>().join(", "),
+            STAGE_TARGET_M as i64
+        ));
     }
 
     // Floors: per test x metric, the spread (max - min) over the perturbed runs.
@@ -1795,6 +1839,17 @@ mod pairing_tests {
         select_car(&mut survey, "one");
         select_car(&mut survey, "two");
         assert_eq!(survey.rsf_car.as_deref(), Some("two"));
+    }
+
+    #[test]
+    fn playground_is_default_and_rsf_selection_is_explicit() {
+        assert_eq!(test_stages(None).unwrap(), [TestStage::Playground]);
+        assert_eq!(
+            test_stages(Some("504, 345,615,345")).unwrap(),
+            [TestStage::Rsf(504), TestStage::Rsf(345), TestStage::Rsf(615)]
+        );
+        assert!(test_stages(Some("")).is_err());
+        assert!(test_stages(Some("playground,bad")).is_err());
     }
 
     #[test]

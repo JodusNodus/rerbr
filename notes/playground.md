@@ -376,3 +376,27 @@ crosses on the open apron and wraps around the sealed and loose pads at (260, 34
 x=420 and 580. The mixed lap cuts back through the apron and takes the washboard fork
 from x=420 to 580. The braking runs retain the same eastbound marks on opposite sides
 of the site, gravel at y=50 and tarmac at y=600.
+
+## Headless verification
+
+Run `scripts/playground-check.sh` to build the mixed verification route and drive the repository Golf
+with the physical car model, an empty data folder and no RSF or NGP installation. The command checks for a
+finish and a nonempty trace. A failed drive leaves its log and trace under `target/playground-tests/`.
+The verification line follows the free-roam lap, with a timed finish 55 m before spawn so the driver
+has room to slow down. The player version remains free roam.
+
+`scripts/playground-stage.sh [verification|smooth|washboard|jumps]` prints a prepared stage stem.
+Each course has its own cache, keyed by the generator and script. Local Spa and catalogue assets
+are omitted. The NGP car round-trip checks use the tarmac start and the smooth gravel lane for
+short straight runs. The spec comparison still accepts explicit RSF IDs with `-t "504 568"`.
+
+For the paired comparison, run `scripts/playground-stage.sh` first, then use
+`rbr-standalone --boot --car-tests --ct-tests stage --top-speed 20 --car-pack DIR --car-model FILE.sgc --ngp-physics FILE --data DIR`.
+This requires an NGP pack and physics data. With the VW Golf II GTI 16V GrpA pack on the 0.38
+route, both drivers reached 3,531.06 m with the 20 m/s cap. Physical took 238.79 s and NGP took
+239.52 s, with 0.58 km/h RMS speed difference and all seven metrics within tolerance.
+
+`scripts/gate.sh` runs the repository-only Golf on all four courses and compares two mixed-loop
+traces byte for byte. `data/playground-gate.csv` holds the finish, speed, line tracking, braking,
+cornering, suspension and jump tolerances. The initial limits use the 0.38 verification route
+driven at 20 m/s on the mixed, smooth and washboard courses and 30 m/s on the jump course.

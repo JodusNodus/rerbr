@@ -10,11 +10,8 @@
 # against RUST_CHECK_BASE. A change to Cargo.toml or Cargo.lock checks every crate.
 # A base, diff or cargo tree that fails is a FAIL, not an empty change.
 # RUST_CHECK_ALL=1 checks every crate (the daily full run).
-# The tests read RBR_DATA, RBR_PATCH, RBR_RECORDINGS and the others in docs/development.md "Set up"; unset, the tests
-# that need them skip, and the first line names them.
-# When rbr-input is checked, input_check replays every RSF session in $RBR_RECORDINGS/rsf that has a profile and car
-# control calls (notes/verification.md, "Input chain check").
-# Usage: scripts/rust-check.sh [--direct | --batch]
+# Default checks use repository data. --compat loads dev.env for compatibility tests and input-session replays.
+# Usage: scripts/rust-check.sh [--direct | --batch] [--compat]
 # With --direct, checks only the crates directly touched by the diff (skipping reverse dependents). With --batch (a
 # merger's run per batch of merges into a long-lived branch): clippy over the touched crates and their dependents, the
 # tests of the touched crates only. Without flags (before merging to main): clippy and tests over both.
@@ -22,17 +19,27 @@ set -uo pipefail
 # One heavy run at a time, in its own memory-capped scope (scripts/heavy.sh).
 [ -n "${RBR_HEAVY:-}" ] || exec "$(dirname "$0")/heavy.sh" "$0" "$@"
 cd "$(dirname "$0")/.."
-source scripts/dev-env.sh
+compat=()
 direct=0
 batch=0
 while [ $# -gt 0 ]; do
     case $1 in
     --direct) direct=1 ;;
+    --compat) compat=(--compat) ;;
     --batch) batch=1 ;;
-    *) echo "usage: scripts/rust-check.sh [--direct | --batch]" >&2; exit 2 ;;
+    *) echo "usage: scripts/rust-check.sh [--direct | --batch] [--compat]" >&2; exit 2 ;;
     esac
     shift
 done
+if [ ${#compat[@]} -gt 0 ]; then
+    source scripts/dev-env.sh
+    unset_vars=$(for var in RBR_DATA RBR_PATCH RBR_RECORDINGS RBR_NGP_PHYSICS RBR_NGP RBR_RSF RBR_SAVES; do
+        [ -n "${!var:-}" ] || echo "$var"; done | paste -sd' ' -)
+    [ -z "$unset_vars" ] || echo "unset, their compatibility tests skip: $unset_vars"
+else
+    source scripts/test-data-env.sh
+    echo "core checks use repository data"
+fi
 fail=0
 renice -n 10 $$ >/dev/null # every check niced
 cpus=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 8)
@@ -116,9 +123,6 @@ else
     for crate in $(cut -d' ' -f1 <<<"$dependents" | grep -E '^(rbr|rerbr)-' | sort -u); do crates+=(-p "$crate"); done
 fi
 
-unset_vars=$(for v in RBR_DATA RBR_PATCH RBR_RECORDINGS RBR_NGP_PHYSICS RBR_NGP RBR_RSF RBR_SAVES; do
-    [ -n "${!v:-}" ] || echo "$v"; done | paste -sd' ' -)
-[ -z "$unset_vars" ] || echo "unset, their tests skip: $unset_vars"
 tested=(${crates[@]+"${crates[@]}"})
 [ "$batch" = 1 ] && tested=(${touched[@]+"${touched[@]}"})
 echo "scope: ${crates[*]:-no crates} against $(git rev-parse --short "$base")"
@@ -128,16 +132,16 @@ if [ ${#crates[@]} -gt 0 ]; then
     check clippy cargo clippy -j "$jobs" "${crates[@]}" --all-targets -q -- -D warnings
 fi
 if [ ${#tested[@]} -gt 0 ]; then
-    check test env RBR_TEST_JOBS="$jobs" scripts/test.sh --tests "${tested[@]}" -- -q
+    check test env RBR_TEST_JOBS="$jobs" scripts/test.sh ${compat[@]+"${compat[@]}"} --tests "${tested[@]}" -- -q
 fi
 check no-rbr-physics no_rbr_physics
 check no-namespaces no_namespaces
 input_sessions() {
     cargo build -j "$jobs" --profile gate -q -p rbr-input --bin input_check || return 1
     find "$RBR_RECORDINGS"/rsf -mindepth 1 -maxdepth 1 -type d -print0 |
-        xargs -0 -n 1 -P "$jobs" sh -c 'target/gate/input_check "$1"; s=$?; [ "$s" = 0 ] || [ "$s" = 3 ]' _
+        xargs -0 -r -n 1 -P "$jobs" sh -c 'target/gate/input_check "$1"; s=$?; [ "$s" = 0 ] || [ "$s" = 3 ]' _
 }
-if [ -d "${RBR_RECORDINGS:-}/rsf" ] && { [ "$all" = 1 ] || [[ " ${crates[*]} " == *" rbr-input "* ]]; }; then
+if [ ${#compat[@]} -gt 0 ] && [ -n "${RBR_RECORDINGS:-}" ] && [ -d "$RBR_RECORDINGS/rsf" ] && { [ "$all" = 1 ] || [[ " ${crates[*]} " == *" rbr-input "* ]]; }; then
     export -f input_sessions; export jobs
     check input_check bash -c input_sessions
 fi

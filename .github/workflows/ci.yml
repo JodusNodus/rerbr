@@ -40,3 +40,5 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets ${{ matrix.features }} -- -D warnings
       - run: cargo test --workspace ${{ matrix.features }}
+      - if: runner.os == 'Linux'
+        run: scripts/gate.sh

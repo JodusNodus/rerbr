@@ -5,8 +5,8 @@
 #
 #   scripts/ngp-car-drive-check.sh [-o DIR] [-c CARS] [-s STEPS] "Section name" ...
 #
-# Default cars: a spread of drivetrains, ages and damper kinds. Needs dev.env's RBR_DATA, RBR_NGP_DLL, RBR_RSF (its
-# stage files only). Exit 0 when every car matches.
+# Default cars: a spread of drivetrains, ages and damper kinds. Uses the Playground tarmac straight and
+# dev.env's RBR_DATA and NGP physics. Exit 0 when every car matches.
 set -euo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 # shellcheck source=dev-env.sh
@@ -26,7 +26,8 @@ shift $((OPTIND - 1))
 cars=("$@")
 ((${#cars[@]})) || cars=("Ford Fiesta Rally2" "Ford Fiesta WRC 2019" "Ford Fiesta RS WRC 2014" "Lancia Delta HF 4WD GrpA" \
     "Porsche 911 SC 3.0 Grp4" "Renault Twingo R1" "Peugeot 208 R2")
-ngp_physics=${RBR_NGP_PHYSICS_778:-${RBR_NGP_DLL%/*}/physics.rbz}
+ngp_physics=${RBR_NGP_PHYSICS_778:-${RBR_NGP_PHYSICS:-${RBR_NGP_DLL%/*}/physics.rbz}}
+stage=$("$root/scripts/playground-stage.sh")
 bin=$root/target/release/rbr-standalone
 tool=$root/target/release/ngp-car
 [[ -x $bin && -x $tool ]] || cargo build --release -q -p rbr-standalone -p rbr-ngp-car --manifest-path "$root/Cargo.toml"
@@ -41,14 +42,15 @@ for section in "${cars[@]}"; do
     mkdir -p "$out/$safe"
     "$tool" import "$pack" "$out/$safe/car.json"
     "$tool" export "$out/$safe/car.json" "$out/$safe/pack"
+    drove=1
     for variant in original roundtrip; do
         dir=$pack
         [[ $variant == roundtrip ]] && dir=$out/$safe/pack
-        "$bin" --autopilot "$out/$safe/$variant.out" --boot --rsf-stage 504 --steps "$steps" --top-speed 80 --flat-out \
+        "$bin" --autopilot "$out/$safe/$variant.out" --boot --btb 41 --surface tarmac --stage "$stage" --steps "$steps" --top-speed 80 --flat-out \
             --car-pack "$dir" --car-model "$cars_dir/Cars/$model.sgc" --trace-speed "$out/$safe/$variant.trace" \
-            --data "$RBR_DATA" --ngp-physics "$ngp_physics" >"$out/$safe/$variant.log" 2>&1 || true
+            --data "$RBR_DATA" --ngp-physics "$ngp_physics" >"$out/$safe/$variant.log" 2>&1 || drove=0
     done
-    if [[ -s $out/$safe/original.trace ]] && cmp -s "$out/$safe/original.trace" "$out/$safe/roundtrip.trace" &&
+    if ((drove)) && [[ -s $out/$safe/original.trace && -s $out/$safe/original.out ]] && cmp -s "$out/$safe/original.trace" "$out/$safe/roundtrip.trace" &&
         cmp -s "$out/$safe/original.out" "$out/$safe/roundtrip.out"; then
         echo "$section: identical ($(grep -c '' "$out/$safe/original.trace") trace lines; $(tail -n 1 "$out/$safe/original.trace"))"
     else
