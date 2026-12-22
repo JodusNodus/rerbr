@@ -90,6 +90,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let length = road.len() as f32 * CELL * CELL / 6.0;
     println!("  puddles: {puddles}, one per {:.0} m of road", length / puddles.max(1) as f32);
+    // A loose road's ruts (relief 15 mm and more): how much of them holds water.
+    let ruts: Vec<&Cell> = road.iter().filter(|c| c.flags & Cell::LOOSE != 0 && c.relief_um >= 15_000).collect();
+    let held = |um: u16| 100.0 * ruts.iter().filter(|c| c.depth_um > um).count() as f32 / ruts.len().max(1) as f32;
+    if !ruts.is_empty() {
+        println!("  ruts: {} cells, water over 1 mm {:.0} %, over 2.5 mm {:.0} %", ruts.len(), held(1000), held(2500));
+    }
     let share = |lo: f32, hi: f32| {
         100.0 * wet.iter().filter(|&&w| (lo..hi).contains(&(f32::from(w) / 65535.0))).count() as f32
             / wet.len().max(1) as f32
