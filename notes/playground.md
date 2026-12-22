@@ -389,3 +389,9 @@ has room to slow down. The player version remains free roam.
 Each course has its own cache, keyed by the generator and script. Local Spa and catalogue assets
 are omitted. The NGP car round-trip checks use the tarmac start and the smooth gravel lane for
 short straight runs. The spec comparison still accepts explicit RSF IDs with `-t "504 568"`.
+
+For the paired comparison, run `scripts/playground-stage.sh` first, then use
+`rbr-standalone --boot --car-tests --ct-tests stage --top-speed 20 --car-pack DIR --car-model FILE.sgc --ngp-physics FILE --data DIR`.
+This requires an NGP pack and physics data. With the VW Golf II GTI 16V GrpA pack on the 0.38
+route, both drivers reached 3,531.06 m with the 20 m/s cap. Physical took 238.79 s and NGP took
+239.52 s, with 0.58 km/h RMS speed difference and all seven metrics within tolerance.
