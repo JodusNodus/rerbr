@@ -88,8 +88,8 @@ RallySimFans install (`RBR_RSF`), failing on a file whose hash differs (a car pa
 viewer, which starts the physics process. `cargo build --workspace` builds every tool as well. Each program has `--help`.
 
 Run `./dev` for the command list. Use `./dev test physics` for the physics crate, `./dev check` for the Rust
-checks and `./dev gate` for the Playground driving checks. Use `./dev legacy-gate` for the NGP recording
-comparison. On Windows `./dev` adds no `sdl-static` feature: build and test with cargo and
+checks and `./dev gate` for the physical Golf on Playground. Use `./dev ngp-gate PACK_DIR` to check
+the NGP Golf against the Playground baseline, or `./dev legacy-gate` for the original recording comparison. On Windows `./dev` adds no `sdl-static` feature: build and test with cargo and
 `--features rbr-input/sdl-static`, as in Set up above.
 
 `./dev run` (`scripts/launcher.sh`) builds them and starts the launcher with the overrides below, taken from the main checkout's
