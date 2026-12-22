@@ -3,11 +3,12 @@
 use super::{
     banks::hash,
     plan,
+    surface::Floor,
     terrain::{ease, field},
-    Mesh,
+    Mesh, UNITS_PER_METRE,
 };
-use geo::{Contains, MultiPolygon, Point};
-use rbr_btb_writer::{bank::TextureZip, materials, objects::Objects, road::Line};
+use geo::{Area, BooleanOps, Contains, MultiPolygon, Point, Polygon};
+use rbr_btb_writer::{bank::TextureZip, materials, objects::Objects, road::Line, roadside};
 
 pub fn stones(gravel: &Mesh) -> [Mesh; 2] {
     let mut chips: [Mesh; 2] = std::array::from_fn(|_| Mesh::default());
@@ -130,13 +131,19 @@ fn tread() -> Vec<u8> {
     rgba
 }
 
-pub fn rubber(
+pub fn pavement(
     tarmac: &MultiPolygon,
+    floor: &super::surface::Floor,
     bank: &mut TextureZip,
     objects: &mut Objects,
     sections: &mut String,
     names: &mut Vec<String>,
 ) -> Result<(), String> {
+    let name = "yard\\shoulder";
+    let texture = bank.put(shoulder_texture(), "dds")?;
+    materials::section(sections, name, &texture, true);
+    shoulders(tarmac, floor).write(objects, name, false)?;
+    names.push(name.into());
     let name = "yard\\rubber";
     let texture = bank.put(rbr_image::encode(true, 64, 1024, tread()), "dds")?;
     materials::section(sections, name, &texture, true);
@@ -178,4 +185,85 @@ fn chips_only_grow_on_loose_shoulders() {
             assert!(face[0][1] < 0. && face[1][1] > 0. && face[2][1] < 0.);
         }
     }
+}
+
+// Identical repairs on both halves of the atlas so a change in tree
+// cover only changes the amount of leaf litter. Pad against mip bleed.
+fn shoulder_texture() -> Vec<u8> {
+    let mut pixels = Vec::with_capacity(256 * 4096 * 4);
+    for y in 0..4096 {
+        let s = (y as f64 + 0.5) * roadside::PERIOD / 4096.;
+        for litter in [0.04, 0.95] {
+            for x in 0..128 {
+                let d = ((x as f64 - 3.5) / 120.).clamp(0., 1.) * roadside::WIDTH;
+                let mut pixel = roadside::edge(s, d, 17, litter, true);
+                // A faint dust film keeps the DDS in the blended pass and tapers to clear.
+                pixel[3] = pixel[3].max((10. * ease((roadside::WIDTH - d) / 0.25)) as u8);
+                pixels.extend(pixel);
+            }
+        }
+    }
+    rbr_image::encode(true, 256, 4096, pixels)
+}
+
+fn shoulders(tarmac: &MultiPolygon, floor: &Floor) -> Mesh {
+    let mut mesh = Mesh::default();
+    for polygon in tarmac {
+        for (hole, ring) in polygon.rings().enumerate() {
+            let mut path = Polygon::new(ring.clone(), vec![]);
+            // Traverse with pavement on the left, including traffic islands.
+            if (path.signed_area() < 0.) == (hole == 0) {
+                path.exterior_mut(|r| r.0.reverse());
+            }
+            let line = Line::new(path.exterior().0.iter().map(|p| [p.x, p.y, 0.]).collect(), vec![]);
+            let length = line.length();
+            if length < 5. * UNITS_PER_METRE {
+                continue;
+            }
+            let count = (length / UNITS_PER_METRE).ceil() as usize;
+            let tiles = (length / (UNITS_PER_METRE * roadside::PERIOD)).round().max(1.);
+            let row = |i: usize| {
+                let s = length * i as f64 / count as f64;
+                let sample = |d: f64| line.sample((s + d).rem_euclid(length)).0;
+                let [x, y, _] = sample(0.);
+                let (a, b) = (sample(-0.7), sample(0.7));
+                let angle = (b[1] - a[1]).atan2(b[0] - a[0]);
+                let at = |d: f64| [(x - angle.sin() * d) as f32, 0.005, -(y + angle.cos() * d) as f32];
+                let pair = [at(0.04), at(roadside::WIDTH * UNITS_PER_METRE)];
+                let inside = pair.iter().all(|p| polygon.contains(&Point::new(p[0] as f64, -p[2] as f64)));
+                (pair, inside, floor.cover(at(-9.))[1], (tiles * s / length) as f32)
+            };
+            let mut prev = row(0);
+            for i in 1..=count {
+                let ([a, b], ok, shade, u) = prev;
+                prev = row(i);
+                let ([d, c], valid, cover, v) = prev;
+                let up = |p: [f32; 3], q: [f32; 3]| (p[2] - a[2]) * (q[0] - a[0]) - (p[0] - a[0]) * (q[2] - a[2]);
+                if !ok || !valid || up(d, c) <= 0. || up(c, b) <= 0. {
+                    continue;
+                }
+                let edge = if shade + cover > 0.16 { 132. } else { 4. } / 256.;
+                let inner = edge + 120. / 256.;
+                mesh.positions.extend([a, d, c, a, c, b]);
+                mesh.normals.extend([[0., 1., 0.]; 6]);
+                mesh.uvs.extend([[edge, u], [edge, v], [inner, v], [edge, u], [inner, v], [inner, u]]);
+            }
+        }
+    }
+    mesh
+}
+
+#[test]
+fn shoulder_stays_on_pavement_around_islands() {
+    use geo::polygon;
+    let road = polygon![
+        exterior: [(x:0.,y:0.),(x:40.,y:0.),(x:40.,y:40.),(x:0.,y:40.)],
+        interiors: [[(x:10.,y:10.),(x:30.,y:10.),(x:30.,y:30.),(x:10.,y:30.)]]
+    ];
+    let mesh = shoulders(&MultiPolygon(vec![road.clone()]), &Floor::default());
+    assert!(mesh.positions.len() > 800);
+    for [x, _, z] in mesh.positions {
+        assert!(road.contains(&Point::new(x as f64, -z as f64)));
+    }
+    assert_eq!(rbr_btb::scene::alpha(&shoulder_texture()), rbr_btb::scene::Alpha::Translucent);
 }

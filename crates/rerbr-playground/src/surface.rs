@@ -110,7 +110,7 @@ impl Floor {
         }
     }
 
-    fn cover(&self, [x, _, z]: [f32; 3]) -> [f32; 2] {
+    pub(super) fn cover(&self, [x, _, z]: [f32; 3]) -> [f32; 2] {
         let mut cover = [0_f32; 2];
         if let Some(roots) = self.cells.get(&(Self::cell(x), Self::cell(z))) {
             for root in roots {

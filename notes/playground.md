@@ -6,6 +6,10 @@
 on the southern tarmac straight facing west. Free roam has no compulsory route or finish trigger.
 The Mixed Lap overlay shows the optional circuit and its direction.
 
+Version 0.34 uses the shared `rbr_btb_writer::roadside` field on a non-colliding strip inside
+the asphalt perimeter. Both atlas halves share the same repairs. Deciduous cover outside the
+edge selects the leafier half. Hedge cards use the same autumn treatment as Spa hedge faces.
+
 Version 0.32 uses late November, the season of Spa’s `ortho::november` and `november_far`
 in the track maker. Playground bakes its own colours into the stage. Oak, beech, birch,
 alder and hornbeam lose groups of leaves at different rates. Conifers stay green and more

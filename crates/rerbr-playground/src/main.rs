@@ -237,7 +237,7 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
     if let Some(forest) = forest {
         forest.write(&mut bank, &mut objects, &mut sections, &mut names)?;
     }
-    wear::rubber(&plan.tarmac, &mut bank, &mut objects, &mut sections, &mut names)?;
+    wear::pavement(&plan.tarmac, &floor, &mut bank, &mut objects, &mut sections, &mut names)?;
     wall.object(&mut objects, r"yard\tarmac", "Visible=0\nCollisionOnly=1\nCollisionModel=0\nShadowCaster=0\n")?;
     let vista = String::from(r"yard\vista");
     let map = bank.put(rbr_image::encode(false, 1024, 1024, landscape::vista_map()), "dds")?;
@@ -254,7 +254,7 @@ fn build(folder: &Path, course: lanes::Course, cache: Option<&Path>) -> Result<(
         name: "Playground (rerbr)",
         physics: "gravel",
         author: "ReRBR",
-        version: "0.33",
+        version: "0.34",
         length_km: finish / 1000.,
         comment: if circuit { "Free roam on gravel and tarmac" } else { "Suspension test lane" },
         splashscreen: None,

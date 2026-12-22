@@ -207,8 +207,9 @@ pub fn write(
     }
     let mut near = if low.is_empty() { vec![] } else { Vec::from(roadsides(ground, grass)) };
     if let Some(mut images) = props::cards(&HEDGES, 1024, 256)? {
-        for (_, _, pixels) in &mut images {
+        for (i, (width, _, pixels)) in images.iter_mut().enumerate() {
             foliage(pixels, HEDGE);
+            rbr_btb_writer::roadside::hedge(pixels, *width as usize, i as u64 + 11);
         }
         low.extend(images);
         near.extend(hedges(ground, grass));
