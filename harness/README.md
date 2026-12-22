@@ -31,7 +31,7 @@ Recording the original game retired with the NGP freeze (tag `ngp-frozen`): the 
 | `tyre_scorecard.py` | the tyre physics against the published targets (`data/tyre-targets.csv`) per physics profile: PASS/MISS table, `--json`, `--compare A B`, `--quick` ([tyre-model.md](../notes/tyre-model.md#scorecard)) |
 | `session.py` | RSS1 session files of a published RSF session: reader and summary; the format is its docstring ([verification.md](../notes/verification.md#rsf-sessions)) |
 | `telemetry_udp.py` | NGP's UDP telemetry packets off the wire: `capture` records a drive's (the RSF game's with `[NGP] udpTelemetry=1`, ours with `--telemetry-udp`), `stats` gives the cadence and each field's range, `compare` sets the original's beside ours and marks fields whose sign, scale or constancy differ, `exact` compares a session's packets with `rbr-standalone --telemetry-out`'s of the same drive field by field ([ngp.md](../notes/ngp.md#udp-telemetry)) |
-| `ffb_trace.sh`, `.c`, `.py` | the wheel's force feedback at its evdev device locally (LD_PRELOAD, no root): RSF, Proton's dinput replaying NGP's calls (`probes/ffb_replay.c`) and ours (`rbr-input` example `ffb_play`); summary, level comparison, per-step pairing and timing |
+| `ffb_trace.sh`, `.c`, `.py` | the wheel's force feedback at its evdev device locally (LD_PRELOAD, no root): Proton's dinput replaying NGP's calls (`probes/ffb_replay.c`) and ours (`rbr-input` example `ffb_play`); summary, level comparison, per-step pairing and timing |
 | `probes/` | DirectInput test programs (`ffb_trace.sh probe`) |
 
 ## Physical realism report

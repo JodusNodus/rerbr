@@ -17,9 +17,9 @@ from `RBR_DEV` (`~/rerbr-dev`). All values are absolute paths. The original runs
 | `RBR_RECORDINGS` | the published recordings (`scripts/fetch-test-data.sh`): `drive-*.bin` drives and `rsf/` sessions |
 | `RBR_RSF`, `RBR_NGP_PHYSICS`, `RBR_DATA`, `RBR_PATCH` | the installs and data `rbr-standalone` and `rsf_compare.py` read |
 
-The variables for running the original game (`RBR_GAME`, `RBR_NGP_GAME`, the harness plugin and slots) retired with
-the recording tooling to the `ngp-frozen` tag; `scripts/dev-env.sh` still sets them for the tools that remain
-(`harness/ffb_trace.sh`).
+The variables for running the original game retired with the recording tooling to the `ngp-frozen` tag and are no
+longer set by `scripts/dev-env.sh`; it defaults only what the remaining scripts read (`RBR_TOOLCHAIN` and
+`RBR_FFB_TRACE` for `harness/ffb_trace.sh`, `RBR_RUNS` for the sweeps).
 
 ### The original binaries
 
