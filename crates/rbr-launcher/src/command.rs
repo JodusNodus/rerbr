@@ -1869,7 +1869,7 @@ mod tests {
             form.read_only = true;
             assert_eq!(
                 form.physics == PhysicsProfile::Ngp,
-                line.is_empty() || line.starts_with("physics = ngp"),
+                line.is_empty() || line.starts_with("physics = ngp\n"),
                 "{text}"
             );
             assert_eq!(form.drive_physics() == PhysicsProfile::Ngp, wanted.is_none(), "{text}");

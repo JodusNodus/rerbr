@@ -1363,7 +1363,7 @@ mod tests {
             (format!("{REC} --replay-out F"), "--replay-out and --replay need --live"),
             (format!("{LIVE} --frames F --replay G"), "one of --frames-out, --frames, --replay-out and --replay"),
             (format!("{LIVE} --replay F --pilot autopilot"), "--replay takes no --pilot (the replay drives)"),
-            (format!("{LIVE} --replay-trace T"), "--replay-trace and --replay-tyre need --replay"),
+            (format!("{LIVE} --replay-trace T"), "--replay-trace needs --replay"),
             (format!("{REC} --aim 1,2"), "--aim needs --autopilot"),
             (format!("{REC} --flat-out"), "--flat-out, --trace-speed and --tyre-image need --autopilot"),
             (format!("{BOOT} --drive-slip fast"), "--drive-slip fast"),
