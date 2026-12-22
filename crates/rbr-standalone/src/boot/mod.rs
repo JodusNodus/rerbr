@@ -1255,18 +1255,6 @@ pub fn ngp_init(
 }
 
 /// The stage of a boot without a car as the runner holds it: the entities and the definitions the queries read.
-pub fn world_of(image: &Image, mem: &Mem) -> rbr_physics::step::runner::World {
-    rbr_physics::step::runner::World {
-        entities: image.entities.clone(),
-        defs: rbr_physics::store::defs::Defs {
-            world: rbr_world::store::defs::WorldDefs::world(mem, &image.store.view(), image.solid_defs.clone()),
-            ..Default::default()
-        },
-        start: image.start,
-        drive_line: image.drive_line,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

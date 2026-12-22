@@ -434,6 +434,39 @@ impl Runner {
         self.world.as_ref()
     }
 
+    /// The stage as a [`rbr_world::WorldHandle`]: clones of the held typed state's query parts (its entity
+    /// table, the world's definitions, its stage, stage blocks and collision solver state) where held, else of
+    /// the stage [`Runner::set_world`] holds, else the image alone with empty table and definitions. The image
+    /// is a clone sharing this runner's image bytes. For readers that hold the handle across queries (the
+    /// physical car's world): the held parts are static after the boot, so a snapshot answers as the held
+    /// state read at query time.
+    pub fn world_handle(&self) -> rbr_world::WorldHandle {
+        let mem = self.unheld_image().clone();
+        self.with_held(|held| match (held, &self.world) {
+            (Some(t), _) => {
+                let mut handle = rbr_world::WorldHandle::image(
+                    mem,
+                    t.entities.clone(),
+                    t.defs.world.clone(),
+                    ([0.0; 3], [0.0; 4]),
+                    t.drive_line,
+                );
+                handle.stage_blocks = Some(t.stage_blocks.clone());
+                handle.stage = Some((*t.stage).clone());
+                handle.solver = Some(t.car.collision.clone());
+                handle.start = None;
+                handle.singletons = self.singletons.get();
+                handle
+            }
+            (None, Some(w)) => {
+                rbr_world::WorldHandle::image(mem, w.entities.clone(), w.defs.world.clone(), w.start, w.drive_line)
+            }
+            (None, None) => {
+                rbr_world::WorldHandle::image(mem, Default::default(), Default::default(), ([0.0; 3], [0.0; 4]), 0)
+            }
+        })
+    }
+
     /// The image without lowering the held state, for a reader between steps of the words the typed state does not
     /// hold (pointers, headers, definitions): a held word in it may be older than the held state's ([`Runner::with_held`]
     /// reads those).

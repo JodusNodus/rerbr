@@ -22,11 +22,11 @@ pub struct StageObjects {
 }
 
 /// The booted stage's solids ([`StageObjects`]), read once.
-pub fn scenery(runner: &rbr_physics::step::runner::Runner) -> StageObjects {
-    fn placement(o: &rbr_physics::step::read::SceneryObject) -> Placement<'_> {
+pub fn scenery(world: &rbr_world::WorldHandle) -> StageObjects {
+    fn placement(o: &rbr_world::SceneryObject) -> Placement<'_> {
         Placement { key: o.grid, vertices: &o.vertices, orientation: o.orientation, position: o.position }
     }
-    let objects = rbr_physics::step::read::scenery(runner);
+    let objects = world.scenery();
     StageObjects {
         fixed: Arc::new(Scenery::of(objects.iter().filter(|o| o.inverse_mass == 0.0).map(placement))),
         characters: Vec::new(),

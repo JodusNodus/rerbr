@@ -138,10 +138,19 @@ impl<'a> Live<'a> {
         camera_go: bool,
         physical: bool,
     ) -> Result<Self, String> {
-        let (playback, image) = if physical {
-            boot_world(data, stage, name, race)?
+        let (playback, image, handle) = if physical {
+            let (handle, image) = boot_world(data, stage, name, race)?;
+            let mut playback = Playback::from_image(image.mem.clone(), image.physics, image.slot);
+            playback.runner.set_world(rbr_physics::step::runner::World {
+                entities: handle.entities.clone(),
+                defs: rbr_physics::store::defs::Defs { world: handle.defs.clone(), ..Default::default() },
+                start: handle.start.expect("boot_world holds the start"),
+                drive_line: handle.drive_line,
+            });
+            (playback, image, Some(handle))
         } else {
-            boot_playback(data, stage, name, race, false)?
+            let (playback, image) = boot_playback(data, stage, name, race, false)?;
+            (playback, image, None)
         };
         let built: Vec<String> = image.built.iter().map(|(what, n)| format!("{what} {n}")).collect();
         eprintln!("rbr-standalone: boot built {}", built.join(", "));
@@ -184,7 +193,7 @@ impl<'a> Live<'a> {
             settle(&mut physics, &mut game, rules, go, now)?
         };
         let mut live =
-            Self::with(playback, game, stage, StepClock { step: dt, settle: settled }, settled, image.detach);
+            Self::with(playback, game, stage, StepClock { step: dt, settle: settled }, settled, image.detach, handle);
         live.wetness = race.weather.wetness;
         live.characters = crate::colliders::colliders(data, name, race.map, crate::colliders::SEED);
         live.now = now;
@@ -239,6 +248,7 @@ impl<'a> Live<'a> {
         clock: StepClock,
         start: u32,
         detach: Vec<(u32, u32)>,
+        world_handle: Option<rbr_world::WorldHandle>,
     ) -> Self {
         let mut playback = playback;
         playback.runner.keep_tyre_particles = true;
@@ -257,6 +267,7 @@ impl<'a> Live<'a> {
         let track = stage.track_values.clone();
         Self {
             playback,
+            world_handle,
             game,
             stage,
             now: 0.0,
@@ -343,7 +354,15 @@ impl<'a> Live<'a> {
         }
         if self.physical.is_some() {
             // Our car back at the start, settled again (its own state is not in the restored memory).
-            let mut world = rbr_physics::step::read::StageWorld::new(&self.playback.runner);
+            let snapshot;
+            let handle = match &self.world_handle {
+                Some(handle) => handle,
+                None => {
+                    snapshot = self.playback.runner.world_handle();
+                    &snapshot
+                }
+            };
+            let mut world = rbr_world::StageWorld::new(handle);
             if let Some(car) = self.physical.as_mut() {
                 car.place(Some((&mut world, self.clock.step)));
             }

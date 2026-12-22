@@ -10,6 +10,7 @@ pub mod collision;
 pub mod drive_line;
 pub mod entities;
 pub mod exe_view;
+pub mod handle;
 pub mod line_search;
 pub mod material;
 pub mod math;
@@ -17,3 +18,5 @@ pub mod mem;
 pub mod ntweak;
 pub mod stage;
 pub mod store;
+
+pub use handle::{SceneryObject, StageWorld, WorldHandle};

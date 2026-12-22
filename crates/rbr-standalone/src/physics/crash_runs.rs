@@ -16,7 +16,8 @@ use glam::{Mat3, Quat, Vec2, Vec3};
 use rbr_formats::car_pack;
 use rbr_gameplay::control::CarControl;
 use rbr_physics::stage::typed::DriveLine;
-use rbr_physics::step::read::{SceneryObject, StageWorld};
+use rbr_physics::step::read::SceneryObject;
+use rbr_world::StageWorld;
 use rerbr_car_contract::{CarPhysics, CarPose, WorldQuery};
 
 use super::on_big_stack;
@@ -66,14 +67,16 @@ pub fn on_stage(
         let runner = live.runner();
         let chosen = super::physical::race_car(&race, None).unwrap();
         let mut car = super::physical::build(&race, &chosen, "curve").unwrap();
-        let fit = super::physical::use_body_hull(&mut car, &data, &race, runner);
+        let handle = runner.world_handle();
+        let boot = handle.start_pose().unwrap_or_else(|| rbr_physics::step::read::car_pose(runner));
+        let fit = super::physical::use_body_hull(&mut car, &data, &race, boot, &handle);
         let damage = super::physical::race_damage(&data, &race, &car, fit);
-        let start = super::physical::start_pose(&car, runner);
-        let line = super::physical::drive_line(runner, &stage.track);
-        let mut world = StageWorld::new(runner);
+        let start = super::physical::start_pose(&car, boot, &handle);
+        let line = super::physical::drive_line(&handle, &stage.track);
+        let mut world = StageWorld::new(&handle);
         let mut physical = Physical::new(car, &chosen.spec, line.clone(), start, None)
             .with_damage(damage)
-            .with_contacts(super::physical::scenery(runner), Some((&mut world, DT)));
+            .with_contacts(super::physical::scenery(&handle), Some((&mut world, DT)));
         let objects = rbr_physics::step::read::scenery(runner);
         f(&mut physical, &mut world, &objects, &line);
     })

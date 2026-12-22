@@ -255,7 +255,14 @@ fn live(args: &Args, data: &Data, race: &boot::Race, stage: &StageData) -> ExitC
         if let Some(chosen) = chosen {
             // Our physical car on the stage alone, no NGP car; its force is its tyres' (decision 9).
             let mut car = physical::build(race, &chosen, args.physics.engine)?;
-            let fit = physical::use_body_hull(&mut car, data, race, live.runner());
+            let handle = live.world_handle();
+            let fit = physical::use_body_hull(
+                &mut car,
+                data,
+                race,
+                handle.start_pose().expect("boot_physical holds the start"),
+                handle,
+            );
             let damage = physical::race_damage(data, race, &car, fit);
             let rest = physical::Rest::of(&chosen.spec, race.surface, race.ffb_sensitivity);
             live.set_physical_car(car, &chosen.spec, args.ffb_surface, physical::aids(race), rest);
@@ -379,13 +386,15 @@ fn autopilot_physical(args: &Args, out: &Path, data: &Data, race: &boot::Race, s
         let chosen = physical::race_car(race, args.pack_car.spec.as_deref())?;
         let live = live::Live::boot_physical(data, &args.stage, race, stage, args.marker_settings, false)?;
         let mut car = physical::build(race, &chosen, args.physics.engine)?;
-        let fit = physical::use_body_hull(&mut car, data, race, live.runner());
+        let handle = live.world_handle();
+        let boot = handle.start_pose().expect("boot_physical holds the start");
+        let fit = physical::use_body_hull(&mut car, data, race, boot, handle);
         let damage = physical::race_damage(data, race, &car, fit);
-        let start = physical::start_pose(&car, live.runner());
-        let line = physical::drive_line(live.runner(), &stage.track);
+        let start = physical::start_pose(&car, boot, handle);
+        let line = physical::drive_line(handle, &stage.track);
         let mut physical = physical::Physical::new(car, &chosen.spec, line, start, None)
             .with_damage(damage)
-            .with_contacts(physical::scenery(live.runner()), None);
+            .with_contacts(physical::scenery(handle), None);
         // The trace's ffb column: the force feedback's torque from the tyres before the curve.
         physical.set_ffb(physical::Rest::of(&chosen.spec, race.surface, race.ffb_sensitivity).sensitivity);
         let drove = autopilot::physical::drive_physical(

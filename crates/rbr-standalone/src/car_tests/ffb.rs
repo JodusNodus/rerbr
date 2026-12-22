@@ -83,7 +83,10 @@ pub(super) fn run(
                 let tag = tag.ok_or("the pad's surface: no wheel on the ground")?;
                 let z = hit.as_ref().map_or(0.0, |h| h.point[2]);
                 let soil = hit.map_or(0.0, |h| h.soil_depth);
-                let s = rbr_physics::step::read::StageWorld::new(ngp.runner()).surface(tag);
+                let s = {
+                    let handle = ngp.runner().world_handle();
+                    rbr_world::StageWorld::new(&handle).surface(tag)
+                };
                 plane = Some((PadPlane { z, surface: s, tag, soil }, start, z));
             }
             ngp.keep_steer_torques();

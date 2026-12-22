@@ -122,6 +122,8 @@ use picture::{callouts, last_per_wheel, pace_callouts, race_hud, split_record, w
 /// The boot's stepping: the gameplay loop and the Rust physics, one substep per payload.
 pub struct Live<'a> {
     playback: Playback,
+    /// The booted stage's world handle (`--physics physical`'s car-less boot), for our car's queries.
+    world_handle: Option<rbr_world::WorldHandle>,
     game: Game,
     stage: &'a StageData,
     /// The frame clock's timer reading, [`Self::frame_seconds`] on per payload.
@@ -351,6 +353,20 @@ impl<'a> Live<'a> {
         &self.playback.runner
     }
 
+    /// The booted stage's world handle: a physical live's (from its car-less boot).
+    pub fn world_handle(&self) -> &rbr_world::WorldHandle {
+        self.world_handle.as_ref().expect("a physical live holds its world handle")
+    }
+
+    /// The handle a physical-car query reads: the booted world's where held, else a snapshot of the runner's
+    /// held state (into `snapshot`, which the caller keeps alive for the query's span).
+    fn handle<'w>(&'w self, snapshot: &'w mut Option<rbr_world::WorldHandle>) -> &'w rbr_world::WorldHandle {
+        if let Some(handle) = &self.world_handle {
+            return handle;
+        }
+        snapshot.insert(self.playback.runner.world_handle())
+    }
+
     /// Keeps the steering torque adds for [`Live::take_steer_torques`] (`--steer-breakdown` on the autopilot).
     pub(crate) fn keep_steer_torques(&mut self) {
         self.playback.runner.keep_steer_torques = true;
@@ -488,12 +504,14 @@ impl<'a> Live<'a> {
         rest: physical::Rest,
     ) {
         self.ffb_weight = surface.unwrap_or(self.ffb_weight);
-        let runner = &self.playback.runner;
-        let start = physical::start_pose(&car, runner);
-        let line = physical::drive_line(runner, &self.stage.track);
-        let mut world = rbr_physics::step::read::StageWorld::new(runner);
+        let mut snapshot = None;
+        let handle = self.handle(&mut snapshot);
+        let boot = handle.start_pose().unwrap_or_else(|| rbr_physics::step::read::car_pose(&self.playback.runner));
+        let start = physical::start_pose(&car, boot, handle);
+        let line = physical::drive_line(handle, &self.stage.track);
+        let mut world = rbr_world::StageWorld::new(handle);
         let mut car = Physical::new(car, spec, line, start, None).with_aids(aids).with_contacts(
-            StageObjects { characters: self.characters.clone(), ..physical::scenery(runner) },
+            StageObjects { characters: self.characters.clone(), ..physical::scenery(handle) },
             Some((&mut world, self.clock.step)),
         );
         car.set_ffb(rest.sensitivity);
@@ -510,7 +528,9 @@ impl<'a> Live<'a> {
             // Parts damaged at the start (a championship's carried damage) change the car's linkage and drive: it
             // stands on them, settled again as at the build.
             if car.damaged_parts() {
-                let mut world = rbr_physics::step::read::StageWorld::new(&self.playback.runner);
+                let mut snapshot = None;
+                let handle = self.handle(&mut snapshot);
+                let mut world = rbr_world::StageWorld::new(handle);
                 car.place(Some((&mut world, self.clock.step)));
             }
             self.physical = Some(car);
@@ -626,11 +646,19 @@ impl<'a> Live<'a> {
                 // Our car: one car step per game step, against the booted stage.
                 Some(car) => {
                     let start_pending = self.game.race_clock().start_pending(self.game.assist_settings());
-                    let mut world = rbr_physics::step::read::StageWorld::new(&self.playback.runner);
+                    let snapshot;
+                    let handle = match &self.world_handle {
+                        Some(handle) => handle,
+                        None => {
+                            snapshot = self.playback.runner.world_handle();
+                            &snapshot
+                        }
+                    };
+                    let mut world = rbr_world::StageWorld::new(handle);
                     let mut physics = PhysicalStep {
                         car,
                         world: &mut world,
-                        playback: &self.playback,
+                        handle,
                         track: &self.stage.track,
                         dt: self.clock.step,
                         start_pending,

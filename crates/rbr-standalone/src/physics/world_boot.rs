@@ -2,7 +2,7 @@
 use std::path::PathBuf;
 
 use rbr_formats::car_pack;
-use rbr_physics::step::read::StageWorld;
+use rbr_world::StageWorld;
 use rerbr_car_contract::WorldQuery;
 
 use super::on_big_stack;
@@ -42,8 +42,9 @@ fn stage_both_ways(rsf_stage: u32) {
         let stage = stage_data(&data, &args.stage, car_pack::SLOT).unwrap();
         let (data, race) = crate::race::race(&args, data, &stage, car_pack::SLOT).unwrap();
         let (held, _) = crate::physics::boot_playback(&data, &stage, &args.stage, &race, false).unwrap();
-        let (unheld, image) = crate::physics::boot_world(&data, &stage, &args.stage, &race).unwrap();
-        let (a, b) = (StageWorld::new(&held.runner), StageWorld::new(&unheld.runner));
+        let (handle, image) = crate::physics::boot_world(&data, &stage, &args.stage, &race).unwrap();
+        let held_handle = held.runner.world_handle();
+        let (a, b) = (StageWorld::new(&held_handle), StageWorld::new(&handle));
         let pose = rbr_physics::step::read::car_pose(&held.runner);
         // The car's boot position is the start location's, until its settle moves it a few centimetres.
         assert!(
@@ -66,8 +67,7 @@ fn stage_both_ways(rsf_stage: u32) {
         }
         assert!(hits > 1000, "{hits} rays hit the ground");
         assert!(differ.is_empty(), "{} of {hits} rays differ, the first: {}", differ.len(), differ[0]);
-        let (held_objects, objects) =
-            (rbr_physics::step::read::scenery(&held.runner), rbr_physics::step::read::scenery(&unheld.runner));
+        let (held_objects, objects) = (rbr_physics::step::read::scenery(&held.runner), handle.scenery());
         assert!(held_objects.len() > 1000, "{} objects", held_objects.len());
         assert_eq!(held_objects, objects);
         for tag in 0..=255u32 {
@@ -78,7 +78,7 @@ fn stage_both_ways(rsf_stage: u32) {
         for k in 0..2500 {
             let at = k as f32 * 20.0;
             let p = rbr_physics::step::read::drive_line_point(&held.runner, at);
-            assert_eq!(p, rbr_physics::step::read::drive_line_point(&unheld.runner, at), "{rsf_stage}: line at {at} m");
+            assert_eq!(p, handle.drive_line_point(at), "{rsf_stage}: line at {at} m");
             if last == Some(p) {
                 break;
             }

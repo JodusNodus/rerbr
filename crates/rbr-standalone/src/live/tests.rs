@@ -1079,7 +1079,10 @@ fn with_fiesta_lives(
                     let engine = crate::profile::Profile::PHYSICAL.engine;
                     let mut built = crate::physics::physical::build(&race, &chosen, engine).unwrap();
                     let damage = fiesta.damage.map(|_| {
-                        let fit = crate::physics::physical::use_body_hull(&mut built, &data, &race, live.runner());
+                        let handle = live.runner().world_handle();
+                        let boot =
+                            handle.start_pose().unwrap_or_else(|| rbr_physics::step::read::car_pose(live.runner()));
+                        let fit = crate::physics::physical::use_body_hull(&mut built, &data, &race, boot, &handle);
                         crate::physics::physical::race_damage(&data, &race, &built, fit)
                     });
                     live.set_physical_car(
@@ -1399,7 +1402,8 @@ fn the_ground_query_hits_where_the_wheel_probe_hit() {
             assert!(!live.stopped(), "the drive stopped");
             let runner = live.runner();
             let car = runner.car();
-            let world = rbr_physics::step::read::StageWorld::new(runner);
+            let handle = runner.world_handle();
+            let world = rbr_world::StageWorld::new(&handle);
             for k in 0..4u32 {
                 // The wheel slots are the entities' words (retired): the held table's.
                 let wheel = runner
@@ -1470,7 +1474,8 @@ fn the_brake_wall_query_finds_the_stage_s_wall() {
     use rerbr_car_contract::WorldQuery;
     quick_race(|data, stage, race| {
         let live = Live::boot(data, "track-11_O", &race, stage, MarkerSettings::default(), false).unwrap();
-        let world = rbr_physics::step::read::StageWorld::new(live.runner());
+        let handle = live.runner().world_handle();
+        let world = rbr_world::StageWorld::new(&handle);
         let boot = rbr_physics::step::read::car_pose(live.runner());
         let start = [boot.position[0], boot.position[1]];
         assert_eq!(world.brake_wall(start), None, "the start is inside the stage");
@@ -1589,7 +1594,7 @@ fn ground_drive(
 
 /// FNV-1a over the bits of one ground result and the surface reads below.
 fn ground_hash(
-    world: &rbr_physics::step::read::StageWorld,
+    world: &rbr_world::StageWorld,
     rays: &[GroundRay],
     dump: Option<&std::path::Path>,
 ) -> (u64, usize, usize, Vec<String>) {
@@ -1675,7 +1680,8 @@ fn ground_and_surface_queries_are_bit_identical() {
             [(11u32, Preset::Good, 0xec38_3694_e77f_7795u64), (54u32, Preset::Bad, 0xf263_cfa2_a0e9_929du64)]
         {
             let (playback, rays) = ground_drive(&data, &ngp, map, preset);
-            let world = rbr_physics::step::read::StageWorld::new(&playback.runner);
+            let handle = playback.runner.world_handle();
+            let world = rbr_world::StageWorld::new(&handle);
             let path = dump.as_ref().map(|p| p.with_extension(format!("track-{map}.txt")));
             let (hash, hits, misses, _) = ground_hash(&world, &rays, path.as_deref());
             eprintln!("track-{map}: {} rays, {hits} hits, {misses} misses, hash {hash:#018x}", rays.len());
@@ -1708,7 +1714,8 @@ fn ground_query_cost() {
         let data = Data::new(install, Some(patch));
         for (map, preset) in [(11u32, Preset::Good), (54u32, Preset::Bad)] {
             let (playback, rays) = ground_drive(&data, &ngp, map, preset);
-            let world = rbr_physics::step::read::StageWorld::new(&playback.runner);
+            let handle = playback.runner.world_handle();
+            let world = rbr_world::StageWorld::new(&handle);
             let mut sink = 0.0f32;
             fn timed(map: u32, label: &str, per_pass: usize, passes: usize, mut f: impl FnMut()) {
                 f();
@@ -1738,7 +1745,7 @@ fn ground_query_cost() {
                 std::hint::black_box(playback.runner.unheld_image().clone());
             });
             timed(map, "world context", 1, 100_000, || {
-                std::hint::black_box(rbr_physics::step::read::StageWorld::new(&playback.runner));
+                std::hint::black_box(rbr_world::StageWorld::new(&handle));
             });
             eprintln!("track-{map}: {} rays, sink {sink}", rays.len());
         }
@@ -2795,7 +2802,8 @@ fn a_lesson_s_lane_walls_latch_on_the_physical_car() {
             );
             let gap = (end.at[0] - crossing[0]).hypot(end.at[1] - crossing[1]);
             assert!(gap < 8.0, "lesson {lesson} latched {gap:.1} m from the reference crossing: {line}");
-            let world = rbr_physics::step::read::StageWorld::new(live.runner());
+            let handle = live.runner().world_handle();
+            let world = rbr_world::StageWorld::new(&handle);
             assert!(world.brake_wall([end.at[0], end.at[1]]).is_some_and(|hit| hit.emits));
             let car = &live.physical().unwrap().car;
             let origin = car.pose();
