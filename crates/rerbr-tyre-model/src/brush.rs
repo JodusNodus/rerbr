@@ -467,7 +467,7 @@ pub const BARE_ICE: f64 = 0.10;
 /// A studded tyre's static friction on bare ice (guess): the snow tyre's own level on the stages' snow (0.85). No
 /// measurement of a rally stud is open; a WRC engineer and drivers put the studded tyre on ice at or above a gravel
 /// tyre on gravel (5.5-7 mm protrusion, 18-20 studs in contact), and road studs of 1.1-1.8 mm measure 0.21-0.30
-/// (`notes/tyre-model.md`, "Ice").
+/// (`notes/tyre-evidence.md`, "Ice").
 pub const STUDDED_ICE: f64 = 0.85;
 
 /// Dry-wear gain on friction: 1 + 0.167 (1 - d), fading with wetness (times

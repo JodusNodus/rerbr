@@ -35,7 +35,7 @@ context: measured and printed (CTX), not scored. The `how` keys:
                           the game, as on RSF 568 where a locked car drifts into the edge, is refused)
   brake-ratio:A/B:KMH:X/Y surface A's X decel (locked, best) over surface B's Y decel
   circle:gravel:lat_g     car_pace.analyse_circle's lateral g on the RSF 345 r40 circle (ramp 0.4 m/s per s; on an
-                          11.9° slope, notes/tyre-model.md "Car-level grip in the same terms")
+                          11.9° slope, notes/tyre-evidence.md "Car-level grip in the same terms")
   circle:SURFACE:KEY      car_grip.py's r40 circle on a flat SURFACE (gravel-flat, snow: pad-gravel, pad-snow with
                           the gravel / snow tyre, ramp 0.4; tarmac: pad-tarmac, ramp 0.5): kin_g
                           (v²/R, the circle row's), glat_g (the body-axis specific force over the same 1 s), path_g

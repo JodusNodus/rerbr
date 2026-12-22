@@ -11,7 +11,7 @@ target/release/rbr-standalone must be built; RBR_DATA, RBR_RSF and RBR_NGP_PHYSI
 `stats` reads each FILE: an autopilot trace (`.trace`: its `glong glat` columns, the specific force on the body's
 forward and +X axes in g, `rbr-standalone/src/autopilot/drive.rs`) or a WRC+ merged telemetry CSV
 (`df_telemetrymergeddata_*.csv`, RallyDataJunkie; 10 Hz; `speed` km/h, `accx` lateral +left and `accy` longitudinal
-+deceleration, both in 0.01 g, `brk` 0-100: units and axes inferred, notes/tyre-model.md). Both become one series at
++deceleration, both in 0.01 g, `brk` 0-100: units and axes inferred, notes/tyre-evidence.md). Both become one series at
 10 Hz (a trace is averaged over 0.1 s bins; the telemetry is taken as sampled, sorted by time) and pass a 3-sample
 median (the telemetry's single-sample spikes); with `--speed-lag S` a trace's speed then passes a first-order lag
 of S s, so the game's braking from the speed reads as through a lagging GPS-like channel. Then, on samples over

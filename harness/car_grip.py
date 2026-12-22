@@ -1,4 +1,4 @@
-"""car_grip.py: the steady circle's car-level lateral g in the real telemetry's terms (notes/tyre-model.md "Car-level
+"""car_grip.py: the steady circle's car-level lateral g in the real telemetry's terms (notes/tyre-evidence.md "Car-level
 grip in the same terms").
 
   python3 -I -B harness/car_grip.py --out DIR [--cars A,B] [--physics ngp,experimental-brush]

@@ -51,7 +51,7 @@ PAD_CIRCLE = ["--circle", f"{PAD_CENTRE[0]},{PAD_CENTRE[1]},{PAD_CENTRE[2]:.0f}"
 PAD_LOOSE = [*PAD_CIRCLE, "--circle-ramp", "0.4"]
 LIMIT_STAGE = 345
 # `--surface`: the circle (stage flags, circle flags, centre and radius) and the braking stage (rsf id or stage name)
-# per surface, as tyre_scorecard.py and notes/tyre-model.md "Loose levels" measure them: snow's circle is pad-snow's
+# per surface, as tyre_scorecard.py and notes/tyre-evidence.md "Loose levels" measure them: snow's circle is pad-snow's
 # (map 10's SnowOnGravel_Shallow) with the snow tyre, its braking map 10; tarmac's circle pad-tarmac's
 # (limit_recovery.py's), ramp 0.5, its braking RSF 568. RSF 345's circle lies on an 11.9° (21 %) slope
 # (z 9.6-24.5 m over the lap; plane fit, rms 0.5 m): gravel-flat is pad-gravel's (gravel 17, RSF 345's fine shallow)

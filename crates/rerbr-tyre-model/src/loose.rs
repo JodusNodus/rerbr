@@ -209,7 +209,7 @@ pub fn gravel_damp_level(w: f64, gravel: f64) -> f64 {
 }
 
 /// Gravel's longitudinal level over NGP's, on the gravel share of the soil ([`class_share`]; grass, rock and snow keep
-/// NGP's). A user decision (2026-11-11; `notes/tyre-model.md`, "Straight braking, the level"): on the pad NGP's peak
+/// NGP's). A user decision (2026-11-11; `notes/tyre-evidence.md`, "Straight braking, the level"): on the pad NGP's peak
 /// braking is 5-25 % over the saturated braking of the 2017-21 World Rally Cars in Finland, the grippiest of the six
 /// gravel rallies; 0.85 puts the tyres' force on Finland's, and 0.9 the car's deceleration, the real cars having
 /// 0.08 g more air drag at 115 km/h than the files give. By hand on Finland's road (RSF 524 against the eight cars of
@@ -258,7 +258,7 @@ pub fn gravel_depth_level(depth: f64) -> f64 {
 /// / 0.79 / 0.74, 1 to 10 % over the crews. Their figures under 130 km/h are under the tyres' limit: the brake pedal
 /// rises with speed (median 86 / 91 / 95 % at 60-90 / 90-120 / 120-165 km/h) and their force with it at one slip
 /// (0.61 to 0.73 g from 50-75 to 97-100 % at 90-120 km/h). With the pedal at 90 % or more they give 0.92 / 0.85 over
-/// 160-100 km/h (Sweden 2017-19 0.93 / 0.85 / 0.74 to 70 km/h): the car 1 % over them (`notes/tyre-model.md`, "Real
+/// 160-100 km/h (Sweden 2017-19 0.93 / 0.85 / 0.74 to 70 km/h): the car 1 % over them (`notes/tyre-evidence.md`, "Real
 /// stage telemetry (WRC, snow)").
 pub const SNOW_LONGITUDINAL: f64 = 0.782;
 
@@ -269,7 +269,7 @@ pub const SNOW_LONGITUDINAL: f64 = 0.782;
 /// 0.80 / 0.87, 0.80 / 0.88, 0.83 / 0.90, 0.87 / 0.95 at lower levels.
 /// Corner by corner on RSF 531 against Aittajarvi's two passes the car at 0.80 / 0.85 / 0.90 holds 0.81-0.87 /
 /// 0.84-0.90 / 0.88-0.94 of the crews' g in the corners that turn 30 deg or more, gravel's 0.92 by the same reading
-/// (`notes/tyre-model.md`, "Real stage telemetry (WRC, snow)"). This is 1.02 and then 1.05 of 0.82, as
+/// (`notes/tyre-evidence.md`, "Real stage telemetry (WRC, snow)"). This is 1.02 and then 1.05 of 0.82, as
 /// [`SNOW_LONGITUDINAL`]: slides 0.80 / 0.90 g.
 pub const SNOW_LATERAL: f64 = 0.878;
 
@@ -686,7 +686,7 @@ pub(crate) mod tests {
     /// The physical car's gravel shear scales ([`physical`]) put the small-slip slopes on the brush load laws
     /// (lateral exponent [`M_CY`]), where the NGP hook's fixed scales ([`eval`]) leave them on the level's exponent:
     /// at 6 kN against 2 kN the physical slope rises by 3^0.6, the fixed-scale one by (0.8 x 6)/(0.9 x 2). The
-    /// exponents' evidence is `notes/tyre-model.md` (Krueger 2007's measured slopes on loose limestone, about
+    /// exponents' evidence is `notes/tyre-evidence.md` (Krueger 2007's measured slopes on loose limestone, about
     /// 0.65; the scorecard row `gravel-calpha-load-exponent`). At 6.7 kN the physical scale sits 1.16x the fixed
     /// tan alpha0 on this tyre (levels held at the 6 kN end past it), so its side force at 5 deg on deep gravel is
     /// the shear law's at that scale, below `eval`'s: the scorecard's pea-stone rows read exactly this difference.

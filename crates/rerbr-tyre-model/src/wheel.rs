@@ -16,7 +16,7 @@
 //! reads report. `rolling_moment` is the rolling resistance's moment on the wheel about its spin axis
 //! (positive in the spin direction, so negative while rolling forward): it is a moment on the wheel, not
 //! a force on the car — the car applies it to the wheel's spin, and the slip it builds is what drags the
-//! car (NGP's own form, `notes/tyre-model.md` "Rolling resistance"); its coefficient is the compound's for
+//! car (NGP's own form, `notes/tyre-evidence.md` "Rolling resistance"); its coefficient is the compound's for
 //! the material class under the wheel ([`ROLLING_RESISTANCE`]). `loaded_radius` is the hub's height
 //! over the ground under the load: the tyre's deflection
 //! under load is the tyre model's, not the car's, so the car places the hub by it while the slips above
@@ -42,7 +42,7 @@ use crate::tread;
 /// (`bennett-greenwood-2003-hdm4-road-user-effects`; low confidence). Grass 0.05: low-pressure tyres on 10-20 cm
 /// grass 0.05-0.07 at 10-18 m/s (`pytka-2019-grass-airfield-rolling-resistance`; low). The fallback material and ice
 /// take tarmac's, a guess (ice: VTI 748A's model with no texture term stays near the hard surface's).
-/// `notes/tyre-model.md` "Rolling resistance", `notes/vehicle-dynamics-evidence.md` "Body and environment".
+/// `notes/tyre-evidence.md` "Rolling resistance", `notes/vehicle-dynamics-evidence.md` "Body and environment".
 pub const ROLLING_RESISTANCE: [f32; 7] = [0.0095, 0.018, 0.0095, 0.015, 0.02, 0.0095, 0.05];
 
 /// The speed term of the rolling resistance per material class, per (m/s)²: `f = f0 + f2 v²` (the form of SAE J2452's
@@ -580,7 +580,7 @@ impl Brush {
 /// excluding camber thrust. This force acts at the patch centre, outside the rubber shear budget,
 /// with neither pneumatic trail nor tread friction heat.
 ///
-/// Material 17 density and the firm end of the gravel compliance range (notes/tyre-model.md, Loose surfaces).
+/// Material 17 density and the firm end of the gravel compliance range (notes/tyre-evidence.md, Loose surfaces).
 /// Approximate sink as compliance times mean patch pressure up to the layer depth. Multiplying by length
 /// first keeps the area bounded by load even as the tyre lifts. The world supplies depth, not compaction.
 fn gravel_drag(load: f64, length: f64, width: f64, depth: f64, lateral: f64) -> f64 {
@@ -729,7 +729,7 @@ impl Tyre for Brush {
         let mut surf_static = f64::from(x.surface.friction_static) * factor;
         let mut surf_kinetic = f64::from(x.surface.friction_kinetic) * factor;
         // A studded tyre on bare ice (the ice class on hard ground): the studs' level in place of the ice's, its kinetic
-        // in the type's own proportion (`notes/tyre-model.md` "Ice", the experimental tyre's rule).
+        // in the type's own proportion (`notes/tyre-evidence.md` "Ice", the experimental tyre's rule).
         if self.compound.is_studded() && x.surface.soil_depth <= 0.0 {
             let ice = loose::class_share(x.surface.class, x.surface.blend, crate::tuning::ICE_CLASS);
             let studs = (brush::STUDDED_ICE - brush::BARE_ICE) * ice;
