@@ -9,8 +9,8 @@ const REAR_POWER: &str = "driveline.diffs.rear.lock_power";
 // Physics files, tested gravel power lock, Physical power lock. Five-point steps on the nine AWD
 // cars that spun only in Physical (notes/physical-car-validation.md, AWD gravel steering ramp).
 const GRAVEL: &[(u64, f64, f64)] = &[
-    (0x246c_e4a3_9e42_f408, 0.60, 0.45), // Audi quattro A1 GrpB
-    (0xab69_8944_97f2_6ee0, 0.60, 0.45), // Audi quattro A2 GrpB
+    (0x246c_e4a3_9e42_f408, 0.60, 0.35), // Audi quattro A1 GrpB
+    (0xab69_8944_97f2_6ee0, 0.60, 0.35), // Audi quattro A2 GrpB
     (0x3a63_8722_4f4a_410e, 0.50, 0.30), // Citroen Xsara WRC 2006
     (0xce08_3e63_5570_de2b, 0.50, 0.35), // Ford Fiesta Rally3 Evo
     (0xa7f0_db35_7e82_111e, 0.60, 0.35), // Mitsubishi Lancer Evo X R4 (V1.2)
@@ -93,8 +93,8 @@ mod tests {
         let Some(root) = std::env::var_os("RBR_RSF") else { return };
         let dir = std::path::Path::new(&root).join("rsfdata/cars");
         for (name, expected) in [
-            ("Audi_quattro_A1_GrpB_ngp6", 0.45),
-            ("Audi_quattro_A2_GrpB_ngp6", 0.45),
+            ("Audi_quattro_A1_GrpB_ngp6", 0.35),
+            ("Audi_quattro_A2_GrpB_ngp6", 0.35),
             ("Citroen_Xsara_WRC_2006_ngp6", 0.30),
             ("Ford_Fiesta_Rally3_Evo_ngp7", 0.35),
             ("Mitsubishi_Lancer_Evo_X_R4_V1.2_ngp6", 0.35),
