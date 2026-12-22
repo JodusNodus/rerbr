@@ -559,7 +559,13 @@ impl Water {
         match setting.level {
             Level::Wet => {
                 let film: Vec<f32> = (0..road.len())
-                    .map(|r| gallaway(road.texture[r], length[r], setting.rain_mm_h, flood.slope(road, r)))
+                    .map(|r| {
+                        let (texture, slope) = (road.texture[r], flood.slope(road, r));
+                        let k = usize::from(road.kind[r] == Kind::Loose);
+                        let running =
+                            flow_depth(MANNING[k], length[r], setting.rain_mm_h, slope) - FLOW_OVER[k] * texture;
+                        gallaway(texture, length[r], setting.rain_mm_h, slope).max(running).clamp(0.0, FILM_MAX)
+                    })
                     .collect();
                 let film = smooth(road, &film);
                 Water { depth: (0..road.len()).map(|r| pond[r] + film[r]).collect(), wetness: vec![1.0; road.len()] }
@@ -613,6 +619,23 @@ fn smooth(road: &Road, values: &[f32]) -> Vec<f32> {
             sum / n
         })
         .collect()
+}
+
+/// Manning's roughness of the water's flow over the road, s/m^(1/3) (tarmac, gravel): asphalt 0.013-0.016, gravel
+/// 0.025-0.033 (Chow, Open-channel hydraulics, 1959, table 5-6).
+const MANNING: [f32; 2] = [0.015, 0.03];
+/// How much of the texture's depth the running water must rise over to count (tarmac, gravel): tarmac's to the
+/// texture's tops, as Gallaway's film counts; a loose road's to half its stones' depth (ours: a rut's bed is
+/// compacted fines, its stones pushed aside).
+const FLOW_OVER: [f32; 2] = [1.0, 0.5];
+
+/// The depth of the rain running over the road, m, by Manning's equation for a wide channel (h = (n q / S^1/2)^3/5,
+/// q the flow per metre of width): the routed rain gathered into the ruts and along the low edge, where Gallaway's
+/// sheet flow (fitted on lanes' short paths) leaves it. Over a rut's 50 m of road at 6 mm/h, 3 % grade, gravel:
+/// about 3 mm.
+fn flow_depth(n: f32, length: f32, rain_mm_h: f32, slope: f32) -> f32 {
+    let q = length * rain_mm_h * 1e-3 / 3600.0;
+    (n * q / slope.max(MIN_SLOPE).sqrt()).powf(0.6)
 }
 
 /// The film above the texture's tops, m, by Gallaway et al.'s water film depth (TTI research report 138-5, 1979):

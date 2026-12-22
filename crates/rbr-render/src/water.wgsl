@@ -90,6 +90,7 @@ const STEEP_FILM: vec2<f32> = vec2<f32>(0.77, 0.9);
 const MAP_CELL: f32 = 0.25;
 const MAP_HEADER: u32 = 8u;
 const MAP_REACH: f32 = 1.0;
+const MAP_WARP: f32 = 0.15;
 // Standing water by the map's depth, mm: a puddle's shore from x to y, frayed by `PUDDLE_FRAY` mm of the rim's noise
 // (the cells' blend draws it smooth); the darker wet margin about a loose road's puddles from `PUDDLE_MARGIN_DEPTH` mm.
 const PUDDLE_DEPTH: vec2<f32> = vec2<f32>(1.0, 2.5);
@@ -184,6 +185,11 @@ const PUDDLE_EDGE: vec2<f32> = vec2<f32>(0.05, 0.15);
 // puddle's reflectance: grey, as the fog's pale sky at a grazing view whitened it. `RUT_STONES` metres of noise break a
 // shallow puddle's reflection over the stones.
 const RUT_STONES: f32 = 0.07;
+// A loose road's wheel tracks (the map's relief from `TRACK_RELIEF` x to y mm, its ruts and their hollows; below x the
+// unevenness the whole road has) take the wet margin's darkness: `TRACK_WET` of it on a wet road, `TRACK_DAMP` damp.
+const TRACK_RELIEF: vec2<f32> = vec2<f32>(9.0, 20.0);
+const TRACK_WET: f32 = 0.8;
+const TRACK_DAMP: f32 = 0.5;
 const PUDDLE_MARGIN: f32 = 0.7;
 const PUDDLE_LOOSE: f32 = 0.65;
 const PUDDLE_STONES: f32 = 0.8;
@@ -265,51 +271,53 @@ struct Puddled {
 }
 
 // The water map's cell `cell` (its index on the ground plane, physics x and y) at the ground's height `height`: x 1
-// where it is road within `MAP_REACH` of the height, else all 0; y its wetness; z its depth, mm.
-fn map_cell(cell: vec2<i32>, height: f32) -> vec3<f32> {
+// where it is road within `MAP_REACH` of the height, else all 0; y its wetness; z its depth, mm; w its relief (the
+// ruts' and potholes' depth below the collision surface), mm (`renderer::water_map`'s word).
+fn map_cell(cell: vec2<i32>, height: f32) -> vec4<f32> {
     let cols = i32(water_map[2]);
     let rows = i32(water_map[3]);
     // A tile is 64 cells: the shift floors a negative index too.
     let tile = (cell >> vec2<u32>(6u)) - vec2<i32>(bitcast<i32>(water_map[0]), bitcast<i32>(water_map[1]));
     if (any(tile < vec2<i32>(0)) || tile.x >= cols || tile.y >= rows) {
-        return vec3<f32>(0.0);
+        return vec4<f32>(0.0);
     }
     let pages = u32(cols * rows);
     let slot = water_map[MAP_HEADER + u32(tile.y * cols + tile.x)];
     if (slot == 0xffffffffu) {
-        return vec3<f32>(0.0);
+        return vec4<f32>(0.0);
     }
     let base = bitcast<f32>(water_map[MAP_HEADER + pages + slot]);
     let at = u32((cell.y & 63) * 64 + (cell.x & 63));
     let word = water_map[MAP_HEADER + pages + water_map[4] + slot * 4096u + at];
     let step = word >> 24u;
     if (step == 255u || abs(base + f32(step) * 0.1 - height) > MAP_REACH) {
-        return vec3<f32>(0.0);
+        return vec4<f32>(0.0);
     }
-    return vec3<f32>(1.0, f32((word >> 16u) & 0xffu) / 255.0, f32(word & 0xffffu) * 1e-3);
+    return vec4<f32>(1.0, f32((word >> 16u) & 0xffu) / 255.0, f32(word & 0xfffu) * 0.016, f32((word >> 12u) & 0xfu) * 2.0);
 }
 
 // The water map at `world` (stage space): x how much of the point the map's road covers (0 off it), y the wetness, z
-// the depth, mm, each the blend of the four cells about it (as the physics samples it, `rerbr_water::Field::sample`).
-fn map_water(world: vec3<f32>) -> vec3<f32> {
+// the depth, mm, w the relief, mm, each the blend of the four cells about it (as the physics samples it,
+// `rerbr_water::Field::sample`).
+fn map_water(world: vec3<f32>) -> vec4<f32> {
     if (water_map[2] == 0u) {
-        return vec3<f32>(0.0);
+        return vec4<f32>(0.0);
     }
     let g = world.xz / MAP_CELL - 0.5;
     let corner = floor(g);
     let f = g - corner;
     let first = vec2<i32>(corner);
-    var sum = vec3<f32>(0.0);
+    var sum = vec4<f32>(0.0);
     for (var k = 0; k < 4; k++) {
         let d = vec2<i32>(k % 2, k / 2);
         let w = mix(1.0 - f.x, f.x, f32(d.x)) * mix(1.0 - f.y, f.y, f32(d.y));
         let c = map_cell(first + d, world.y);
-        sum += w * c.x * vec3<f32>(1.0, c.yz);
+        sum += w * c.x * vec4<f32>(1.0, c.yzw);
     }
     if (sum.x <= 0.0) {
-        return vec3<f32>(0.0);
+        return vec4<f32>(0.0);
     }
-    return vec3<f32>(sum.x, sum.yz / sum.x);
+    return vec4<f32>(sum.x, sum.yzw / sum.x);
 }
 
 // How much of the film's reflection the road keeps at `v` (`puddled`, so the screen-space rays fade too): all inland and on
@@ -348,9 +356,11 @@ fn puddled(v: VertexOut, stones: vec4<f32>) -> Puddled {
     // A loose road: the film's share about 0.5 (gravel and dirt), not the tarmac's 1 nor the verge's border between.
     let loose = smoothstep(0.3, 0.45, shines) * (1.0 - smoothstep(0.55, 0.7, shines));
     // The water map here: `mapped` how much of the point is its road (0 off it).
-    var map = vec3<f32>(0.0);
+    var map = vec4<f32>(0.0);
     if (shines > 0.0) {
-        map = map_water(v.world);
+        // Read `MAP_WARP` metres off the point by noise, so the shores the 0.25 m cells draw come out ragged.
+        let warp = vec2<f32>(value_noise(v.world / 0.35 + vec3<f32>(71.0)), value_noise(v.world / 0.35 + vec3<f32>(3.0, 0.0, 47.0))) - 0.5;
+        map = map_water(v.world + vec3<f32>(warp.x, 0.0, warp.y) * (2.0 * MAP_WARP));
     }
     let mapped = map.x;
     // Damp: drying to damp by the map's wetness (off it, by the film's patches), soaked toward the puddles.
@@ -379,6 +389,15 @@ fn puddled(v: VertexOut, stones: vec4<f32>) -> Puddled {
     if (!drying && loose * pooled > 0.0) {
         let around = smoothstep(PUDDLE_MARGIN_DEPTH, PUDDLE_DEPTH.x, depth) * loose;
         margin = max(puddle, pooled * around * edge_keep(v, PUDDLE_EDGE.x, PUDDLE_EDGE.y, fray));
+    }
+    // A loose road's wheel tracks, where the map's ruts are: their compacted fines hold the water. In wet weather the
+    // map's wetness is its halo about standing water instead (`renderer::water_map`): the soaked mud about a puddle.
+    if (loose * mapped > 0.0) {
+        let tracks = smoothstep(TRACK_RELIEF.x, TRACK_RELIEF.y, map.w + 2.0 * (rim - 0.5));
+        margin = max(margin, loose * mapped * tracks * select(TRACK_WET, TRACK_DAMP, drying));
+        if (!drying) {
+            margin = max(margin, loose * mapped * smoothstep(0.0, 0.8, map.y + 0.4 * (rim - 0.5)) * edge_keep(v, PUDDLE_EDGE.x, PUDDLE_EDGE.y, fray));
+        }
     }
     var wet = mix(film, 1.0, puddle);
     if (tarmac > 0.0) {
