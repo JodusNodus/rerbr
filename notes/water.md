@@ -20,11 +20,19 @@ yet. NGP's own physics (the default profile, the gate) never reads it.
 - Dry weather builds no map, and a stage without road families (snow) an empty one: nothing changes there.
 - Build time (release): 0.4-0.7 s a typical stage, 1.9 s the largest (61_M, 235 000 m² of road); the standalone builds
   it at boot for the profiles that read it, the viewer beside the stage's load.
-- Retail (`tests/retail.rs`, every map, damp and wet): standing water (> 2 mm) under 30 % of any road. Wet, normal
-  wear: tarmac 41_M 0.39 %, film p50/p90/p99 0.08/0.41/1.08 mm on the 34 % of cells above the texture, 417_M 0.43 %
-  (film on 71 %, p50 0.15 mm); gravel new / normal / worn: 21_O 6.6 / 10.7 / 13.8 %, 607_O (hilly) 2.8 / 4.7 / 6.5 %;
-  54_O 15.0 % (its built-in dip holds a 30 cm pond). Damp: wetness p10/p50/p90 0.21/0.31/0.50 on 41_M, 0.13 %
-  standing.
+- What the weathers mean (user, 2026-12-22): damp is some puddles, damp spots and dry where it makes sense; wet runs
+  from damp to saturated, many puddles, high spots damp and low ones gathering water.
+- Retail (`tests/retail.rs`, every map, damp and wet; `examples/water_map` prints these), normal wear:
+
+  | Stage | Damp: dry / damp / wetter / saturated | Wet: damp / wet / saturated | Puddles damp, wet (one per m of road) | Standing wet |
+  | --- | --- | --- | --- | --- |
+  | 41_M tarmac | 10 / 74 / 15 / 1 % | 13 / 62 / 25 % | 42, 23 | 1.1 % |
+  | 42_M tarmac (well drained) | 16 / 75 / 9 / 0 % | 25 / 66 / 9 % | 121, 68 | 0.4 % |
+  | 417_M tarmac | 6 / 72 / 22 / 1 % | 8 / 53 / 40 % | 65, 37 | 0.8 % |
+  | 21_O gravel | 6 / 44 / 41 / 8 % | 16 / 75 / 9 % | 3, 3 | 11 % |
+
+  Wetness bands: dry under 0.05, damp to 0.5, wet to 0.95. Gravel 607_O wet 4.8 % (one puddle per 5 m), 54_O
+  16 % (its built-in dip holds a 30 cm pond); new wear about half the standing water, worn about 1.3 times.
 
 Build (per cell, in order):
 
@@ -34,10 +42,14 @@ Build (per cell, in order):
    and each lone cell held its berm's water (most of 417_M's standing water).
 2. Relief below the collision surface (the mesh has no ruts or potholes): wheel-track ruts by the distance to the road's
    edge, on a loose road hollows along them (up to 50 mm, dips of 1-3 m: strings of puddles in the tracks even on a
-   grade; without them a hilly gravel stage held 2 %), potholes (gravel 0.15 a 16 m² square), unevenness and lower
-   edges, by kind and wear (worn more, new less).
-3. Fill the hollows (priority flood) with the road's edges as outlets (a loose road's berm holds a little): the puddles,
-   depth capped.
+   grade; without them a hilly gravel stage held 2 %), potholes (gravel 0.15 a 16 m² square, tarmac 0.005 / 0.03 /
+   0.08 by wear), unevenness and lower edges; on tarmac settlement dips (7 mm, 1-3 m: birdbaths on the flat) and
+   broken edge pockets (40 mm, 1-4 m along, 0.7 m in: the water running down the edge stands in them on a grade, the
+   common wet-tarmac puddle); by kind and wear (worn more, new less). Tarmac's texture varies ±30 % over 25 m patches
+   (repairs, worn and fresher stretches), so its film does.
+3. Fill the hollows (priority flood) with the road's edges as outlets at the collision surface (less half the edge
+   sag) plus the verge's lip (10 mm tarmac, 25 mm gravel, broken in places): the puddles, depth capped. An outlet at
+   the cell's own lowered surface let every edge pocket drain.
 4. Route the rain over the filled surface (multiple flow directions; flats by the flood's order): each cell's upstream
    area, the drainage length.
 5. Film: the more of Gallaway's sheet flow (Gallaway et al. 1979, TTI: water film depth from texture depth, drainage
@@ -45,16 +57,20 @@ Build (per cell, in order):
    0.03 gravel, Chow 1959) over the texture (tarmac's tops; half a loose road's stones, a rut's bed being compacted
    fines), capped at 6 mm: Gallaway's fit is for a lane's short paths, the routed rain gathers into the ruts and along
    the low edge (a rut 50 m down a 3 % gravel grade at 6 mm/h about 3 mm). Rain 6 mm/h for every wet stage.
-6. Wetness: wet weather soaks every road (1). Damp: about NGP's damp level, drier on exposed crowns and in tarmac's
-   wheel tracks, wetter near water, along the low edges and in shade-sized patches; puddles only in the deepest
-   hollows, shallower.
+6. Wetness, from how much of the routed rain passes a cell (log of the drainage length from 0.5 to 30 m: 0 on a crest
+   or the crown, which take their own rain alone, 1 in a sag, along the low edge, in a rut) and patches of noise at
+   15, 5 and 1.5 m. Wet: 0.3 (damp, draining as it rains) to 1 by 0.2 + 0.7 of the gathering + the patches; saturated
+   wherever water stands over the texture (to 0.2 mm) and within 1.2 m of a puddle. Damp: the family's damp level
+   (0.25) times 0.4 + 1.1 of the gathering + 2.4 of the patches, dry where that falls to 0 (exposed crests and crowns,
+   drying patches), drier in tarmac's driven tracks, wetter along the low edges, soaked within 1.5 m of a puddle;
+   puddles only in the deepest hollows, shallower.
 
 ## The physics
 
 - A wheel's surface takes the map's wetness on road tags: each tag's record is its family's dry, damp and wet records
   blended at that wetness (`Family::at`), then the two tags blended as before. Off the road, the tag's own record.
-  Wet weather's wetness is 1 everywhere, so there the map acts through the depth alone; damp is where the grip is
-  patchy.
+  Both weathers are patchy: wet's high spots take records between the damp and the wet ones (grip as a damp road's
+  there), damp's dry spots the dry record.
 - NGP car (our tyre set): `CWheel::Unk9900`'s blend (`blend_tags_wet`, at the probe's contact point) takes the mixed
   records, so NGP's grip, wet slope and wear take the local wetness; the depth reaches our tyre in `ForceInput`. Under
   NGP's tyre the blend is the original's (`Models::water_at` reads the map only with a tyre model set): the gate's drive
@@ -82,15 +98,17 @@ Build (per cell, in order):
 ## The renderer
 
 - The viewer builds the same map (`Stage::water`) and uploads it as one storage buffer (`renderer::water_map`: page
-  table, tile base heights, a word per cell: depth in 16 µm steps, relief in 2 mm steps to 30 mm, the damp road's
-  wetness or in wet weather (wetness 1 everywhere) the halo about standing water (1 at 1 mm deep to 0 1.2 m out), height
-  in 0.1 m steps). `map_water` in `water.wgsl` blends the four cells about a pixel as the physics does, ignoring cells
+  table, tile base heights, a word per cell: depth in 16 µm steps, relief in 2 mm steps to 30 mm, wetness 0-255,
+  height in 0.1 m steps). `map_water` in `water.wgsl` blends the four cells about a pixel as the physics does, ignoring cells
   more than 1 m above or below it (bridges), read up to 15 cm off the pixel by noise so the cells' shores come out
   ragged (the physics reads the point itself).
+- Wetness, damp and wet alike on the map: no film nor soak where it is dry (under 0.02 to 0.1), the damp film to 0.45,
+  soaked to the wet road's film from 0.5 to 0.9; a loose road's film darkens it damp too (`FILM_DARK`, before only
+  wet), so its damp patches stand out from the dry.
 - Puddles: the depth from 1.0 to 2.5 mm, frayed by ±0.8 mm of the rim's noise, damp and wet alike; a loose road's
-  darker margin from 0.25 mm, over the halo in wet weather (the soaked mud about a puddle) and in its wheel tracks
-  and its low ground (relief 5 to 14 mm: the ruts' compacted fines and the lower patches hold the water; 0.8 of the
-  margin wet, 0.5 damp). Wet tarmac's film thickness by the depth (0 to
+  darker margin from 0.25 mm, over its saturated ground (wetness 0.88 to 1: the soaked mud about a puddle, where the
+  rain gathers) and its low ground (relief 5 to 14 mm: the ruts' compacted fines and the lower patches hold the
+  water; 0.8 of the margin wet, 0.5 damp). Wet tarmac's film thickness by the depth (0 to
   0.45 mm), ±0.05 by the film's patches. Damp: the film, the tarmac's sheen and its extra darkness by the map's wetness
   (drying 0.18 to damp 0.45, soaked toward the puddles 0.5-0.9). Off the map the film keeps its noise and no water
   stands. Replaced: the noise puddles (`puddle_shape`), the gravel's wheel-track water (`rut_shape`) and the vertex

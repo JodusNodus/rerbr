@@ -56,6 +56,51 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         100.0 * road.iter().filter(|c| c.flags & Cell::LOOSE != 0).count() as f32 / road.len().max(1) as f32,
         took.as_secs_f32()
     );
+    // Separate puddles (8-connected cells over 2 mm, at least 0.25 m²) and how far apart they lie along a road ~6 m wide.
+    let deep: std::collections::HashSet<(i64, i64)> = field
+        .tiles()
+        .iter()
+        .flat_map(|t| {
+            t.cells.iter().enumerate().filter(|(_, c)| c.flags & Cell::ROAD != 0 && c.depth_um > 2000).map(
+                move |(i, _)| {
+                    (
+                        i64::from(t.origin[0]) * TILE as i64 + (i % TILE) as i64,
+                        i64::from(t.origin[1]) * TILE as i64 + (i / TILE) as i64,
+                    )
+                },
+            )
+        })
+        .collect();
+    let (mut seen, mut puddles) = (std::collections::HashSet::new(), 0);
+    for &start in &deep {
+        if !seen.insert(start) {
+            continue;
+        }
+        let (mut stack, mut size) = (vec![start], 0);
+        while let Some((x, y)) = stack.pop() {
+            size += 1;
+            for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)] {
+                let n = (x + dx, y + dy);
+                if deep.contains(&n) && seen.insert(n) {
+                    stack.push(n);
+                }
+            }
+        }
+        puddles += usize::from(size >= 4);
+    }
+    let length = road.len() as f32 * CELL * CELL / 6.0;
+    println!("  puddles: {puddles}, one per {:.0} m of road", length / puddles.max(1) as f32);
+    let share = |lo: f32, hi: f32| {
+        100.0 * wet.iter().filter(|&&w| (lo..hi).contains(&(f32::from(w) / 65535.0))).count() as f32
+            / wet.len().max(1) as f32
+    };
+    println!(
+        "  wetness: dry (< 0.05) {:.0} %, damp (to 0.5) {:.0} %, wet (to 0.95) {:.0} %, saturated {:.0} %",
+        share(0.0, 0.05),
+        share(0.05, 0.5),
+        share(0.5, 0.95),
+        share(0.95, 1.01)
+    );
 
     overview(&field, &out.join(format!("{stem}-{wear}-{wetness}.png")))?;
     // Crops: the tile with the most standing water, and three along the list of tiles.

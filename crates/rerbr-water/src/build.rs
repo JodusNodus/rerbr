@@ -55,6 +55,10 @@ const SALT_POTHOLE: u32 = 2;
 const SALT_RAGGED: u32 = 3;
 const SALT_UNEVEN: u32 = 4;
 const SALT_HOLLOW: u32 = 5;
+const SALT_DIP: u32 = 6;
+const SALT_TEXTURE: u32 = 7;
+const SALT_WET: u32 = 12;
+const SALT_POCKET: u32 = 13;
 const SALT_BERM: u32 = 8;
 const SALT_DAMP: u32 = 9;
 
@@ -90,7 +94,7 @@ const EDGE_REACH: f32 = 4.0;
 /// Potholes: one candidate per square of this side, m.
 const POTHOLE_GRID: f32 = 4.0;
 /// Candidates kept, tarmac by wear (new, normal, worn) and gravel per unit wear factor.
-const POTHOLE_TARMAC: [f32; 3] = [0.0, 0.015, 0.05];
+const POTHOLE_TARMAC: [f32; 3] = [0.005, 0.03, 0.08];
 const POTHOLE_GRAVEL: f32 = 0.15;
 /// Radius ranges, m, and depth ranges, m (tarmac, gravel): FHWA LTPP's potholes 25-50 mm deep and more; gravel's
 /// deeper and wider.
@@ -119,6 +123,44 @@ const FILM_MAX: f32 = 0.006;
 /// road's surface stones.
 const TEXTURE_TARMAC: [f32; 3] = [0.0004, 0.0007, 0.0010];
 const TEXTURE_LOOSE: f32 = 0.003;
+/// Tarmac's settlement dips at wear factor 1, m deep (ours): the noise's top share (from `DIP_FROM`) over `DIP_SCALE` m,
+/// shallow hollows of 1-3 m where the base has settled or a patch sits low, the birdbaths a wet road's puddles stand in
+/// on the flat (a 3 mm one holds water on a grade under 0.3 %).
+const DIP: f32 = 0.007;
+const DIP_FROM: [f32; 2] = [0.55, 0.9];
+const DIP_SCALE: f32 = 2.0;
+/// Tarmac's edge pockets at wear factor 1, m deep (ours): sunken and broken stretches of a rural road's edge, 1-4 m
+/// along it (the noise's top share from `POCKET_FROM`, over `POCKET_SCALE` m) and reaching `POCKET_WIDTH` m in, where
+/// the water running down the edge stands behind the verge's lip: the common wet-tarmac puddle on a grade.
+const POCKET: f32 = 0.04;
+const POCKET_FROM: [f32; 2] = [0.5, 0.75];
+const POCKET_SCALE: f32 = 3.0;
+const POCKET_WIDTH: f32 = 0.7;
+/// Tarmac's texture varies by this share either way over patches of `TEXTURE_PATCH` m (ours: repairs, worn and fresher
+/// stretches), so the film over it does.
+const TEXTURE_VARY: f32 = 0.3;
+const TEXTURE_PATCH: f32 = 25.0;
+/// How much of the routed rain passes a cell, log-scaled from the first to the second drainage length, m: 0 where a
+/// cell takes its own rain alone (a crest, the crown), 1 where a sag, the low edge or a rut gathers it.
+const COLLECT: [f32; 2] = [0.5, 30.0];
+/// The road's patches of wetness: value noise of these scales, m, and weights (signed, about -1 to 1).
+const PATCH_SCALES: [f32; 3] = [15.0, 5.0, 1.5];
+const PATCH_WEIGHTS: [f32; 3] = [0.5, 0.3, 0.2];
+/// Wet: the wetness from `WET_DRIEST` (damp: a crest's or the crown's that drains as it rains) to 1 (saturated) by
+/// `WET_BASE` plus `WET_COLLECT` of the rain gathered plus `WET_NOISE` of the patches; saturated wherever water stands
+/// over the texture (from 0 to `WET_FILM` m) and within `WET_HALO` m of a puddle.
+const WET_DRIEST: f32 = 0.3;
+const WET_BASE: f32 = 0.2;
+const WET_COLLECT: f32 = 0.7;
+const WET_NOISE: f32 = 1.0;
+const WET_FILM: f32 = 0.2e-3;
+const WET_HALO: f32 = 1.2;
+/// Damp: the family's damp level times `DAMP_BASE` plus `DAMP_COLLECT` of the rain gathered plus `DAMP_NOISE` of the
+/// patches (dry where it falls to 0: exposed crests and crowns, a drying patch), drier in tarmac's driven tracks and
+/// wetter along the low edges.
+const DAMP_BASE: f32 = 0.4;
+const DAMP_COLLECT: f32 = 1.1;
+const DAMP_NOISE: f32 = 2.4;
 /// Damp: puddles lose this depth and keep this share of the rest, kept from this depth, m.
 const DAMP_POND_LOSS: f32 = 0.004;
 const DAMP_POND_SHARE: f32 = 0.6;
@@ -471,6 +513,15 @@ impl Road {
                     TEXTURE_TARMAC[grade.unwrap_or(1)]
                 }
             })
+            .zip(&cells)
+            .zip(&kind)
+            .map(|((t, &(cx, cy)), k): ((f32, _), _)| {
+                if *k == Kind::Loose {
+                    return t;
+                }
+                let (x, y) = ((cx as f32 + 0.5) * CELL, (cy as f32 + 0.5) * CELL);
+                t * (1.0 + TEXTURE_VARY * (2.0 * noise.value(x, y, TEXTURE_PATCH, SALT_TEXTURE) - 1.0))
+            })
             .collect();
         let damp = surfaces.iter().map(|&s| family(s).map_or(0.25, |f| f.water[1])).collect();
         let height = slot.iter().map(|&i| raster.height[i as usize]).collect();
@@ -568,7 +619,20 @@ impl Water {
                     })
                     .collect();
                 let film = smooth(road, &film);
-                Water { depth: (0..road.len()).map(|r| pond[r] + film[r]).collect(), wetness: vec![1.0; road.len()] }
+                let depth: Vec<f32> = (0..road.len()).map(|r| pond[r] + film[r]).collect();
+                let collect = collecting(road, &length);
+                let near_water = road.distance(|r| (pond[r] > 1e-3).then_some(0.0), WET_HALO);
+                let wetness: Vec<f32> = (0..road.len())
+                    .map(|r| {
+                        let [x, y] = road.at[r];
+                        let patches = noise.fbm(x, y, &PATCH_SCALES, &PATCH_WEIGHTS, SALT_WET);
+                        let s = (WET_BASE + WET_COLLECT * collect[r] + WET_NOISE * patches).clamp(0.0, 1.0);
+                        (WET_DRIEST + (1.0 - WET_DRIEST) * s)
+                            .max(smoothstep(0.0, WET_FILM, depth[r]))
+                            .max(1.0 - near_water[r] / WET_HALO)
+                    })
+                    .collect();
+                Water { depth, wetness: smooth(road, &wetness) }
             }
             Level::Damp => {
                 let depth: Vec<f32> = pond
@@ -583,14 +647,15 @@ impl Water {
                     })
                     .collect();
                 let near_water = road.distance(|r| (depth[r] > 0.0).then_some(0.0), DAMP_HALO);
+                let collect = collecting(road, &length);
                 let wetness: Vec<f32> = (0..road.len())
                     .map(|r| {
                         let [x, y] = road.at[r];
-                        let n = 0.45 + 1.1 * (0.5 + 0.5 * noise.fbm(x, y, &[25.0, 9.0], &[0.65, 0.35], SALT_DAMP));
+                        let patches = noise.fbm(x, y, &PATCH_SCALES, &PATCH_WEIGHTS, SALT_DAMP);
+                        let n = (DAMP_BASE + DAMP_COLLECT * collect[r] + DAMP_NOISE * patches).max(0.0);
                         let tracks = if road.kind[r] == Kind::Hard { 1.0 - 0.35 * road.track[r] } else { 1.0 };
                         let edges = 1.0 + 0.6 * (1.0 - smoothstep(0.0, 0.8, road.edge[r]));
-                        let w = road.damp[r] * n * tracks * edges + 0.3 * smoothstep(10.0, 40.0, length[r]);
-                        w.max(1.0 - near_water[r] / DAMP_HALO).clamp(0.02, 1.0)
+                        (road.damp[r] * n * tracks * edges).max(1.0 - near_water[r] / DAMP_HALO).clamp(0.0, 1.0)
                     })
                     .collect();
                 let mut wetness = smooth(road, &wetness);
@@ -603,6 +668,13 @@ impl Water {
             }
         }
     }
+}
+
+/// How much of the routed rain passes each cell ([`COLLECT`]), smoothed twice so the flow's streaks read as ground.
+fn collecting(road: &Road, length: &[f32]) -> Vec<f32> {
+    let (from, to) = (COLLECT[0].ln(), COLLECT[1].ln());
+    let share: Vec<f32> = length.iter().map(|l| smoothstep(from, to, l.max(1e-3).ln())).collect();
+    smooth(road, &smooth(road, &share))
 }
 
 /// The 3x3 mean of `values` over each cell's road neighbours and itself.
@@ -673,7 +745,15 @@ fn relief(road: &Road, raster: &Raster, noise: Noise, wear: Wear) -> (Vec<f32>, 
         let pothole = pothole(road, raster, noise, wear, loose, x, y);
         let uneven = UNEVEN[k] * fw * noise.fbm(x, y, &UNEVEN_SCALES, &UNEVEN_WEIGHTS, SALT_UNEVEN);
         let sag = if loose { 0.0 } else { EDGE_SAG * fw * (1.0 - smoothstep(0.0, EDGE_SAG_WIDTH, e)) };
-        relief.push(rut + pothole + uneven + sag);
+        let (dip, pocket) = if loose {
+            (0.0, 0.0)
+        } else {
+            let dip = DIP * smoothstep(DIP_FROM[0], DIP_FROM[1], noise.value(x, y, DIP_SCALE, SALT_DIP));
+            let broken = smoothstep(POCKET_FROM[0], POCKET_FROM[1], noise.value(x, y, POCKET_SCALE, SALT_POCKET));
+            let near = 1.0 - smoothstep(0.0, POCKET_WIDTH, e - 0.1 * noise.value(x, y, 0.4, SALT_POCKET + 1));
+            (dip * fw, POCKET * fw * broken * near)
+        };
+        relief.push(rut + pothole + uneven + sag + dip + pocket);
         track.push(tracks);
     }
     (relief, track)
@@ -753,7 +833,8 @@ impl Flood {
                 let [x, y] = road.at[r];
                 let berm = BERM[usize::from(road.kind[r] == Kind::Loose)]
                     * smoothstep(0.35, 0.65, noise.value(x, y, 6.0, SALT_BERM));
-                level[r] = surface[r] + berm;
+                // The lip is the verge's, at the collision surface beside the road: a sunken edge holds behind it.
+                level[r] = surface[r].max(road.height[r] - EDGE_SAG * 0.5) + berm;
                 heap.push(Reverse((key(level[r]), counter, r as u32)));
                 counter += 1;
             }

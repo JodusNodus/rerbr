@@ -1,5 +1,5 @@
-//! The water map on every retail stage (`RBR_DATA`): it builds under damp and wet, its cells in range, the same map
-//! twice. Skipped without `RBR_DATA`.
+//! The water map on every retail stage (`RBR_DATA`): it builds under damp and wet, its cells in range (wet from damp
+//! to saturated, damp dry in places but never mostly), the same map twice. Skipped without `RBR_DATA`.
 
 use rbr_formats::{col, mat};
 use rerbr_water::{Cell, Setting};
@@ -64,9 +64,16 @@ fn check(path: &std::path::Path) -> usize {
         with_road += 1;
         let standing = road.iter().filter(|c| c.depth_um > 2000).count() as f32 / road.len() as f32;
         assert!(standing < 0.3, "{}: {:.1} % under standing water", path.display(), 100.0 * standing);
-        assert!(road.iter().all(|c| c.wetness > 0), "{}: a road cell with no wetness", path.display());
+        let share = |f: &dyn Fn(f32) -> bool| {
+            road.iter().filter(|c| f(f32::from(c.wetness) / 65535.0)).count() as f32 / road.len() as f32
+        };
         if wetness == "wet" {
-            assert!(road.iter().all(|c| c.wetness == u16::MAX), "{}: rain soaks the road", path.display());
+            // Wet: from damp on the high spots to saturated where the rain gathers.
+            assert!(share(&|w| w < 0.29) == 0.0, "{}: a wet road drier than damp", path.display());
+            assert!(share(&|w| w > 0.95) > 0.0, "{}: no saturated ground", path.display());
+        } else {
+            // Damp: dry in places, never mostly.
+            assert!(share(&|w| w < 0.05) < 0.5, "{}: a damp road mostly dry", path.display());
         }
     }
     with_road
