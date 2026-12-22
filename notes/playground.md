@@ -6,6 +6,10 @@
 on the southern tarmac straight facing west. Free roam has no compulsory route or finish trigger.
 The Mixed Lap overlay shows the optional circuit and its direction.
 
+Version 0.38 adds nine numbered areas, a map at the start, an entrance board, three directions
+and two warnings. The full local build fits all 42 roadside models on one atlas page by reusing
+identical sign textures. The boards are optional scenery and the collision file matches 0.37.
+
 Version 0.37 narrows both braking lanes and their turnarounds from 12 to 8 m. Reflector posts sit halfway between
 the 50 m markings and the braking boards keep their original distances.
 

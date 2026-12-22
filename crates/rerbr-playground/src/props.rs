@@ -68,6 +68,21 @@ const TIMBER: &[Placement] = &[
     ("be_logs_b", 642., 93.4, 71.),
 ];
 
+// Board faces look back up each approach. Group only neighbouring boards
+// together because the renderer culls the whole group from its centre.
+const WAYFINDING: &[&[Placement]] = &[
+    &[("park_entry", 853., 593., 72.), ("park_map", 869., 592., 32.), ("park_service", 835., 592., 69.)],
+    &[("park_brake", 96., 613., -72.), ("park_gravel", 96., 569., -72.)],
+    &[("park_ahead", 116., 481., -73.), ("park_right", 157., 481., -73.)],
+    &[("park_jump", 229., 459., -105.), ("park_rough", 314., 526., -75.)],
+    &[("park_crest", 563., 482., -73.)],
+    &[("park_cross", 752., 459., -105.)],
+    &[("park_drift", 544., 316., 39.), ("park_left", 580., 346., 42.)],
+    &[("park_sealed", 129., 431., 42.)],
+    &[("park_loose", 151., 211., 18.)],
+    &[("park_quarry", 587., 99., -106.)],
+];
+
 pub(super) fn sites(dir: &Path, bends: &mut Vec<Vec<Placement>>) -> Vec<Vec<Placement>> {
     let available = |key| path(dir, key).is_file();
     let mut groups: Vec<_> = SITES.iter().map(|s| s.to_vec()).collect();
@@ -86,6 +101,12 @@ pub(super) fn sites(dir: &Path, bends: &mut Vec<Vec<Placement>>) -> Vec<Vec<Plac
             if !group.is_empty() {
                 groups.push(group);
             }
+        }
+    }
+    for site in WAYFINDING {
+        let boards: Vec<_> = site.iter().copied().filter(|p| available(p.0)).collect();
+        if !boards.is_empty() {
+            groups.push(boards);
         }
     }
     groups
@@ -114,6 +135,10 @@ pub(super) fn path(dir: &Path, key: &str) -> PathBuf {
 // Leave the small verge plants around the feet of the equipment.
 pub fn clearing(x: f32, y: f32) -> bool {
     power::corridor(x, y)
+        || WAYFINDING
+            .iter()
+            .flat_map(|group| group.iter())
+            .any(|&(_, a, b, _)| (x - a).abs() < 4.5 && (y - b).abs() < 4.5)
         || [(632., 96., 14., 5.), (224., 154., 36., 20.), (825., 581., 6., 4.), (571., 493., 8., 5.)]
             .iter()
             .any(|&(a, b, w, d)| ((x - a) / w).powi(2) + ((y - b) / d).powi(2) < 1.)
@@ -146,12 +171,16 @@ pub(super) fn texture(glb: &gltf::Gltf) -> Result<rbr_image::Image, String> {
 }
 
 fn embedded(glb: &gltf::Gltf, primitive: &gltf::Primitive) -> Result<rbr_image::Image, String> {
+    rbr_image::decode_image(image_bytes(glb, primitive)?).ok_or("invalid prop image".into())
+}
+
+fn image_bytes<'a>(glb: &'a gltf::Gltf, primitive: &gltf::Primitive) -> Result<&'a [u8], String> {
     let blob = glb.blob.as_deref().ok_or("missing GLB buffer")?;
     let image =
         primitive.material().pbr_metallic_roughness().base_color_texture().ok_or("missing texture")?.texture().source();
     let gltf::image::Source::View { view, .. } = image.source() else { return Err("expected embedded image".into()) };
     let bytes = blob.get(view.offset()..view.offset() + view.length()).ok_or("invalid image range")?;
-    rbr_image::decode_image(bytes).ok_or_else(|| "invalid prop image".into())
+    Ok(bytes)
 }
 
 pub fn plants(keys: &[&str]) -> Result<Option<Vec<rbr_image::Image>>, String> {
@@ -266,8 +295,10 @@ pub fn write(
     sections: &mut String,
     names: &mut Vec<String>,
 ) -> Result<(), String> {
-    let mut pages = Vec::new();
+    let mut pages: Vec<Vec<u8>> = Vec::new();
     let mut slot = CAPACITY;
+    // Sign variants have different UVs into the same embedded PNG.
+    let mut shared = std::collections::BTreeMap::<Vec<u8>, (usize, usize)>::new();
     let mut models = std::collections::BTreeMap::new();
     for site in sites {
         let mut batches = std::collections::BTreeMap::<usize, Batch>::new();
@@ -276,29 +307,42 @@ pub fn write(
             let key = placement.0;
             if let std::collections::btree_map::Entry::Vacant(entry) = models.entry(key) {
                 let glb = gltf::Gltf::open(path(dir, key)).map_err(|e| format!("{key}: {e}"))?;
-                let count = glb.meshes().next().ok_or("missing mesh")?.primitives().count();
-                if slot + count > CAPACITY {
-                    let mut atlas = vec![0; SIDE * SIDE * 4];
-                    power::swatch(&mut atlas);
-                    pages.push(atlas);
-                    slot = 0;
-                }
-                let page = pages.len() - 1;
-                let model = read(&glb, slot, &mut pages[page]).map_err(|e| format!("{key}: {e}"))?;
-                // Keep sunlit galvanized steel and concrete below sign-white.
-                if matches!(key, "be_rail" | "be_blocks") {
-                    let (x, y, size) = tile(slot)?;
-                    for row in y..y + size {
-                        let start = 4 * (row * SIDE + x);
-                        for pixel in pages[page][start..start + size * 4].chunks_exact_mut(4) {
-                            for channel in &mut pixel[..3] {
-                                *channel = (*channel as f32 * 0.82) as u8;
+                let mesh = glb.meshes().next().ok_or("missing mesh")?;
+                let count = mesh.primitives().count();
+                let image = if count == 1 && key.starts_with("park_") {
+                    Some(image_bytes(&glb, &mesh.primitives().next().unwrap())?)
+                } else {
+                    None
+                };
+                if let Some(&(page, previous)) = image.and_then(|png| shared.get(png)) {
+                    entry.insert((page, read(&glb, previous, &mut pages[page])?));
+                } else {
+                    if slot + count > CAPACITY {
+                        let mut atlas = vec![0; SIDE * SIDE * 4];
+                        power::swatch(&mut atlas);
+                        pages.push(atlas);
+                        slot = 0;
+                    }
+                    let page = pages.len() - 1;
+                    let model = read(&glb, slot, &mut pages[page]).map_err(|e| format!("{key}: {e}"))?;
+                    // Keep sunlit galvanized steel and concrete below sign-white.
+                    if matches!(key, "be_rail" | "be_blocks") {
+                        let (x, y, size) = tile(slot)?;
+                        for row in y..y + size {
+                            let start = 4 * (row * SIDE + x);
+                            for pixel in pages[page][start..start + size * 4].chunks_exact_mut(4) {
+                                for channel in &mut pixel[..3] {
+                                    *channel = (*channel as f32 * 0.82) as u8;
+                                }
                             }
                         }
                     }
+                    entry.insert((page, model));
+                    if let Some(png) = image {
+                        shared.insert(png.to_vec(), (page, slot));
+                    }
+                    slot += count;
                 }
-                entry.insert((page, model));
-                slot += count;
             }
             let (page, model) = &models[key];
             let batch = batches.entry(*page).or_default();

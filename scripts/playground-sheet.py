@@ -40,6 +40,12 @@ SHOTS = [
     ('ridge', 'Across the valley', '490,86,-288,-0.79,-0.07,0.64'),
     ('hill', 'North ridge', '336,38,-190,0.35,0.01,1'),
     ('skyline', 'Distant woods', '239,12,-382,0.83,0.07,0.55'),
+    ('parkmap', 'Site map', '583.333,1.35,-402,-6,0,11'),
+    ('driftturn', 'Turn for Drift Park', '397.333,1.35,-247.333,-16,0,25'),
+    ('driftgate', 'Drift Park entrance', '374.667,1.35,-224.667,-18,0,21'),
+    ('jumpline', 'Jump Line approach', '138,1.35,-313.333,22,0,11'),
+    ('roughsign', 'Rough Road entrance', '194,1.35,-343.333,23,0,-11'),
+    ('tractor', 'Farm machinery', '145.333,1.35,-108.667,-10,0,1'),
     ('start', 'Starting straight', '583.33,1.35,-402,-1,0.02,0.23'),
 ]
 
