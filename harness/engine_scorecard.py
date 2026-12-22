@@ -1,11 +1,11 @@
 """engine_scorecard.py: score the realistic engine model (rbr-engine) against the published targets in
 data/engine-targets.csv.
 
-  python3 -I -B harness/engine_scorecard.py [--physics experimental|physical] [--only REGEX] [--json OUT]
+  python3 -I -B harness/engine_scorecard.py [--physics physical] [--only REGEX] [--json OUT]
   python3 -I -B harness/engine_scorecard.py --compare A.json B.json
 
-The installed car uses the pack in Experimental and the resolved driveline in Physical (build the
-`physical_scorecard` release example first). Shared samples use the `engine_scorecard` example.
+The installed car uses the resolved driveline of Physical (build the `physical_scorecard` release example
+first). Shared samples use the `engine_scorecard` example.
 Each row is printed with its band,
 PASS or MISS and how far outside the band it lies (bands are inclusive; an empty bound is open). A row with both
 bounds empty is context: measured and printed (CTX), not scored. The `how` keys:
@@ -81,7 +81,7 @@ def commit():
     return head.stdout.strip() + ("-dirty" if dirty.stdout.strip() else "")
 
 
-def measure(rows, physics="experimental"):
+def measure(rows, physics="physical"):
     """Runs the example over the rows' cars and classes; the measurements by key."""
     cars = sorted({r["how"].split(":")[0] for r in rows} - SAMPLES)
     if cars and not os.environ.get("RBR_RSF"):
@@ -185,7 +185,7 @@ def compare(a_path, b_path):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--physics", choices=["experimental", "physical"], default="experimental",
+    parser.add_argument("--physics", choices=["physical"], default="physical",
                         help="Calibration for installed cars. Synthetic benches are shared.")
     parser.add_argument("--only", help="regex over the ids and hows")
     parser.add_argument("--json")

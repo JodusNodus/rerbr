@@ -76,6 +76,10 @@ impl Entry {
     fn foreign(&self) -> Option<String> {
         match &self.physics {
             Some(physics) if physics.is_current() => None,
+            Some(physics) if physics.is_retired() => Some(format!(
+                "Recorded under {}, a retired physics; it plays on the ngp-frozen build.",
+                physics.label()
+            )),
             Some(physics) => Some(format!("Recorded under {}, which this version does not run.", physics.label())),
             None => Some("Its physics is unknown.".into()),
         }

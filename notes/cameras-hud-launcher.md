@@ -175,15 +175,14 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   group/year), the player's `--auto-gears` and `--clutch-help`, `--ffb-tyres 25` only with From the tyres on, the Car
   setup page's `--setup`; times, records, ghosts and replays are kept on its own line, labelled "ReRBR experimental
   x.y" (the old experimental's "ReRBR on NGP x.y", `PhysicsId::label`), and its championships on their own season line
-  (`keeps_championship`, `season_physics`). `PhysicsProfile::refusal` disables Start for a retail slot car (the footer,
-  as the other blockers). The sidebar shows the selected profile. The physical car boots the stage alone: the
-  command has no `--ngp-physics` and the NGP.dll check does not block its Start (`command.rs` `launch_args`); the readiness
+  (`keeps_championship`, `season_physics`). A retail slot car drives on it with NGP's archive (`PhysicsProfile::reads_ngp_archive`). The sidebar shows the selected profile. The physical car boots the stage alone: the
+  command has no `--ngp-physics` but for a retail slot car and the NGP.dll check does not block its Start (`command.rs` `launch_args`); the readiness
   (`Form::readiness`) asks for NGP's archive and DLL only for a physics but the physical car's, and the car list offers
   every pack and spec car without NGP (`ngp_offered`; the archive's slots only where NGP's archive has them, which the
   physical car refuses anyway).
 - The launcher offers no tuning of the brush tyre (user decision 2026-11-13; its Experimental tuning section, the
   `[launcher] tyre_tuning` key and the Drive page's note are gone; an older file's key is not read). `rbr-standalone
-  --tyre-tuning` stays for the tyre research ([tyre-model.md](tyre-model.md#experimental-tuning)).
+  --tyre-tuning` stays for the tyre research ([tyre-evidence.md](tyre-evidence.md)).
 
 - The game's quality settings and music are not offered (user decisions).
 - Sources (user decisions 2026-12-03, [sources.md](sources.md)): Settings › General lists the sources in the
@@ -528,7 +527,7 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   left-foot threshold, which say what `rbr_physics::vcu::locks` does. `--screenshot` also writes
   `setup-changed-<n>.png` with some values stepped.
 - The setup page's hints against the physics (2026-11-12; the code, and the i20 on the pads with one value changed,
-  `notes/tyre-model.md` "Setup's reach"). Camber: the value is the axle's tilt on its strut and runs against the camber
+  `notes/tyre-evidence.md` "Setup's reach"). Camber: the value is the axle's tilt on its strut and runs against the camber
   (a degree more of it leans the top 0.96-1.16° further in; the i20, Fiesta Rally2, quattro A2, Escort Mk II and the
   slot cars 0 and 5 alike), so the hint says so and the diagram draws each wheel's lean against the compared setup's
   upright outline: the camber itself needs the strut's lean at the ride height, which the launcher does not have.

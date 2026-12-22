@@ -164,7 +164,7 @@ mod tests {
     const DT: f64 = 1.0 / 720.0;
 
     /// A 4 kN tyre on dry tarmac: NGP's half length 74 mm, 0.2 m wide, μ 1, the brush's Cy 70.4 kN and Cx 1.17 times it
-    /// (`notes/tyre-model.md`), the force it holds `force`, its secant stiffnesses at the zero slip's.
+    /// (`notes/tyre-evidence.md`), the force it holds `force`, its secant stiffnesses at the zero slip's.
     fn patch(force: f64) -> Patch {
         let c = (1.17 * 70_400.0, 70_400.0);
         let x = PatchInput {

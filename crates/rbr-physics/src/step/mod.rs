@@ -7,7 +7,6 @@ pub mod collision;
 pub mod entities;
 pub mod events;
 pub mod game_log;
-pub mod models;
 pub mod physics_core;
 pub mod read;
 pub mod rigid_body;
@@ -85,10 +84,6 @@ pub trait Host {
     /// A physics signal as a typed event, instead of a call by address: the runner stores it for the host to take
     /// after the step. The default drops it.
     fn event(&self, _event: events::Event) {}
-    /// The experimental physics models (ours) the run steps (`None`: NGP's, as with no model set).
-    fn models(&self) -> Option<&models::Models> {
-        None
-    }
     /// The typed storage the bindings run on: the car's, its solids', the physics core's, the stage's and the
     /// definitions' (installed at boot, [`runner::Runner::set_typed`]).
     fn typed(&self) -> std::cell::Ref<'_, crate::store::typed::Typed> {

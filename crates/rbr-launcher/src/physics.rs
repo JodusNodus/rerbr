@@ -1,5 +1,6 @@
-//! Settings offers NGP 7 and ReRBR's physical car. The NGP-based experimental profiles remain available
-//! for comparisons via an unsaved `rerbr --physics NAME` override. Recordings keep their original profile.
+//! Settings offers NGP 7 and ReRBR's physical car. The NGP-based experimental profiles were retired
+//! 2026-12-22 (the `ngp-frozen` build runs them): a saved choice naming one reads as the physical car,
+//! and `rerbr --physics NAME` refuses it. Recordings keep their original profile.
 
 use egui::Ui;
 
@@ -14,21 +15,8 @@ pub enum PhysicsProfile {
     /// NGP 7's, as the original drives.
     #[default]
     Ngp,
-    /// ReRBR experimental physics, built on NGP 7: its engine model (`rbr_engine`), aero and four-wheel-drive
-    /// drivetrain loss, the brush tyre (`rbr_tyre`) and the hub's own force path (`rbr_standalone`'s
-    /// `Profile::EXPERIMENTAL`).
-    Experimental,
-    /// The same without the tyre: a dev profile, `rerbr --physics` only.
-    ExperimentalEngine,
-    /// NGP 7's with the brush tyre alone: a dev profile, `rerbr --physics` only.
-    NgpBrush,
-    /// NGP 7's with the hub's own force path alone: a dev profile, `rerbr --physics` only (`ngp-path`).
-    NgpPath,
-    /// The experimental and NGP 7's with the full path (the pack's springs act on the travel as they are): dev profiles.
-    ExperimentalPathFull,
-    NgpPathFull,
-    /// ReRBR experimental physics: our physical car (`rerbr-car-physics`) in place of NGP's
-    /// (`notes/physical-car.md` "Live drive"): pack and spec cars only, the player's clutch help and automatic gears;
+    /// Our physical car (`rerbr-car-physics`) in place of NGP's
+    /// (`notes/physical-car.md` "Live drive"): every car (a retail slot car's spec from NGP's archive), the player's clutch help and automatic gears;
     /// times, records, ghosts and replays kept per version.
     Physical,
 }
@@ -38,7 +26,7 @@ const DOCS: &str = "https://github.com/JodusNodus/rerbr/blob/main/";
 const PHYSICS_PAGE: &str = "docs/experimental-physics.md";
 const FFB_PAGE: &str = "docs/force-feedback.md";
 
-const PHYSICAL_HELP: &str = "ReRBR simulates the tyres, suspension, drivetrain and damage of pack and spec cars. \
+const PHYSICAL_HELP: &str = "ReRBR simulates the tyres, suspension, drivetrain and damage of every car. \
                              Times, ghosts, replays and championships are kept separately from NGP.";
 const NGP_HELP: &str = "Original NGP 7.4.778 physics. Requires NGP data for the car.";
 
@@ -54,9 +42,9 @@ impl PhysicsProfile {
         ["--physics".to_owned(), self.name().to_owned()].into_iter().chain(group).chain(year).collect()
     }
 
-    /// Whether a run on it keeps championship results: NGP 7's and the physical car's, which keeps its seasons under its
-    /// own line ([`PhysicsProfile::season_physics`]); the experimental physics' stays NGP-only (a user decision). Its
-    /// times, stage records, personal bests and ghosts are kept per version (`rbr_recording::physics`).
+    /// Whether a run on it keeps championship results: both keep them, the physical car under its own line
+    /// ([`PhysicsProfile::season_physics`]). Times, stage records, personal bests and ghosts are kept per
+    /// version (`rbr_recording::physics`).
     pub fn keeps_championship(self) -> bool {
         matches!(self, PhysicsProfile::Ngp | PhysicsProfile::Physical)
     }
@@ -77,70 +65,56 @@ impl PhysicsProfile {
         rbr_recording::physics::PhysicsId::current(self.name()).expect("every profile has a version")
     }
 
-    /// The tyre a drive on it runs for the game's tyre `kind`, as `rbr-standalone`'s `Profile::tyre_kind`: the brush
-    /// tyre has a dry and a wet tarmac tyre and no damp one, so the damp tarmac tyre (1) is the dry one (0).
+    /// The tyre a drive on it runs for the game's tyre `kind`, as `rbr-standalone`'s `Profile::tyre_kind`: the
+    /// physical car's catalogue has a dry and a wet tarmac tyre and no damp one, so the damp tarmac tyre (1)
+    /// is the dry one (0).
     pub fn tyre_kind(self, kind: u32) -> u32 {
-        use PhysicsProfile::{Experimental, ExperimentalPathFull, NgpBrush, Physical};
         match (self, kind) {
-            (Experimental | NgpBrush | ExperimentalPathFull | Physical, 1) => 0,
+            (PhysicsProfile::Physical, 1) => 0,
             _ => kind,
         }
     }
 
     /// Why this profile cannot drive `car`, as `rbr-standalone --live` would refuse it (in every mode: quick rally,
-    /// circuit, school and championship): the physical car does not drive a retail slot car, and every other profile
-    /// needs the car's NGP data, which a spec car with no `ngp` namespace has none of.
+    /// circuit, school and championship): every profile but the physical car needs the car's NGP data, which a spec
+    /// car with no `ngp` namespace has none of.
     pub fn refusal(self, car: &Car) -> Option<&'static str> {
-        match self {
-            PhysicsProfile::Physical => matches!(car.physics, crate::catalog::Physics::Archive)
-                .then_some("Experimental (Physical) needs a pack car or spec car. Choose NGP 7 for retail slots."),
-            _ => car.no_ngp.then_some("This car has no NGP data. Choose Experimental (Physical) in Settings."),
-        }
+        (self != PhysicsProfile::Physical && car.no_ngp)
+            .then_some("This car has no NGP data. Choose Experimental (Physical) in Settings.")
     }
 
-    /// `rerbr --physics NAME`'s profile.
+    /// Whether a drive of `car` on it reads NGP's `physics.rbz` (`--ngp-physics`): every profile but the physical car,
+    /// and the physical car on a retail slot car, whose physics folder is in the archive (the catalog offers a slot
+    /// only where the archive has it).
+    pub fn reads_ngp_archive(self, car: &Car) -> bool {
+        self != PhysicsProfile::Physical || matches!(car.physics, crate::catalog::Physics::Archive)
+    }
+
+    /// `rerbr --physics NAME`'s profile: `ngp` or `physical` only (a retired name is refused by the caller,
+    /// naming the `ngp-frozen` build).
     pub fn from_flag(name: &str) -> Option<Self> {
-        Self::parse(name)
+        Self::ALL.iter().copied().find(|choice| choice.name() == name)
     }
 }
 
 impl Choice for PhysicsProfile {
-    const ALL: &[Self] = &[
-        PhysicsProfile::Ngp,
-        PhysicsProfile::Experimental,
-        PhysicsProfile::ExperimentalEngine,
-        PhysicsProfile::NgpBrush,
-        PhysicsProfile::NgpPath,
-        PhysicsProfile::ExperimentalPathFull,
-        PhysicsProfile::NgpPathFull,
-        PhysicsProfile::Physical,
-    ];
-    /// A retired name (`experimental-brush`, `experimental-path`: parts before they joined it) is `experimental`.
+    const ALL: &[Self] = &[PhysicsProfile::Ngp, PhysicsProfile::Physical];
+    /// A saved choice naming a retired experimental profile (aliases included) reads as the physical car.
     fn parse(text: &str) -> Option<Self> {
-        let text = rbr_recording::physics::retired(text).unwrap_or(text);
+        if rbr_recording::physics::is_retired(text) {
+            return Some(PhysicsProfile::Physical);
+        }
         Self::ALL.iter().copied().find(|choice| choice.name() == text)
     }
     fn name(self) -> &'static str {
         match self {
             PhysicsProfile::Ngp => "ngp",
-            PhysicsProfile::Experimental => "experimental",
-            PhysicsProfile::ExperimentalEngine => "experimental-engine",
-            PhysicsProfile::NgpBrush => "ngp-brush",
-            PhysicsProfile::NgpPath => "ngp-path",
-            PhysicsProfile::ExperimentalPathFull => "experimental-path-full",
-            PhysicsProfile::NgpPathFull => "ngp-path-full",
             PhysicsProfile::Physical => "physical",
         }
     }
     fn label(self) -> &'static str {
         match self {
             PhysicsProfile::Ngp => "NGP 7 (original)",
-            PhysicsProfile::Experimental => "ReRBR on NGP",
-            PhysicsProfile::ExperimentalEngine => "experimental engine only",
-            PhysicsProfile::NgpBrush => "experimental tyre only",
-            PhysicsProfile::NgpPath => "NGP 7 with hub force path",
-            PhysicsProfile::ExperimentalPathFull => "experimental with full hub force path",
-            PhysicsProfile::NgpPathFull => "NGP 7 with full hub force path",
             PhysicsProfile::Physical => "Experimental (Physical)",
         }
     }
@@ -165,18 +139,13 @@ pub fn settings_section(
                 &[(PhysicsProfile::Ngp, "NGP 7"), (PhysicsProfile::Physical, PhysicsProfile::Physical.label())],
             );
         });
-        // A hand-edited file can also name a developer profile.
         match *physics {
             PhysicsProfile::Ngp => rows.hint(NGP_HELP),
             PhysicsProfile::Physical => rows.hint(PHYSICAL_HELP),
-            other => rows.hint(&format!("Developer profile selected in settings — {}", other.label())),
         }
     });
     if let Some(session) = session {
         kit::status_dot(ui, WARN, &format!("Session override — {} (--physics {})", session.label(), session.name()));
-    }
-    if !session.unwrap_or(*physics).keeps_championship() {
-        kit::hint(ui, "This profile keeps separate records. Championships and saved school results are unavailable.");
     }
     ui.add_space(12.0);
     kit::group_label(ui, "Experimental force feedback", None);
@@ -224,25 +193,36 @@ mod tests {
     use crate::catalog::Car;
     use crate::pages::Choice;
 
-    /// Session overrides keep the profile names used by the standalone.
+    /// Session overrides keep the profile names used by the standalone; a saved retired name reads as physical.
     #[test]
     fn session_flags_identify_the_exact_profile() {
         for profile in PhysicsProfile::ALL.iter().copied() {
             assert_eq!(PhysicsProfile::from_flag(profile.name()), Some(profile));
             assert_eq!(PhysicsProfile::parse(profile.name()), Some(profile));
-            assert_eq!(profile.keeps_championship(), matches!(profile, PhysicsProfile::Ngp | PhysicsProfile::Physical));
+            assert!(profile.keeps_championship());
             assert_eq!(profile.id().profile, profile.name());
             assert_eq!([0, 2, 3, 4, 5, 6].map(|kind| profile.tyre_kind(kind)), [0, 2, 3, 4, 5, 6]);
         }
-        // The brush has no damp tarmac tyre: the dry one.
-        assert_eq!(PhysicsProfile::Experimental.tyre_kind(1), 0);
+        // The catalogue has no damp tarmac tyre: the dry one.
+        assert_eq!(PhysicsProfile::Physical.tyre_kind(1), 0);
         assert_eq!(PhysicsProfile::Ngp.tyre_kind(1), 1);
-        assert_eq!(PhysicsProfile::ExperimentalEngine.tyre_kind(1), 1);
         assert_eq!(PhysicsProfile::from_flag("brush"), None);
-        assert_eq!(PhysicsProfile::parse("experimental-brush"), Some(PhysicsProfile::Experimental));
-        assert_eq!(PhysicsProfile::parse("experimental-path"), Some(PhysicsProfile::Experimental));
+        assert_eq!(PhysicsProfile::from_flag("experimental"), None);
+        assert_eq!(PhysicsProfile::from_flag("ngp-brush"), None);
+        for name in [
+            "experimental",
+            "experimental-engine",
+            "ngp-brush",
+            "ngp-path",
+            "experimental-path-full",
+            "ngp-path-full",
+            "experimental-brush",
+            "experimental-path",
+        ] {
+            assert_eq!(PhysicsProfile::parse(name), Some(PhysicsProfile::Physical), "{name}");
+        }
         let car = Car { group: Some("Rally 2".into()), year: Some(2019), ..Car::default() };
-        let args = ["--physics", "ngp-brush", "--car-group", "Rally 2", "--car-year", "2019"];
-        assert_eq!(PhysicsProfile::NgpBrush.args(&car), args.map(String::from));
+        let args = ["--physics", "physical", "--car-group", "Rally 2", "--car-year", "2019"];
+        assert_eq!(PhysicsProfile::Physical.args(&car), args.map(String::from));
     }
 }

@@ -16,7 +16,6 @@ use super::layout::{
     StepArgs, StepOut, Table,
 };
 use super::locate::locate;
-use super::model::{self, Model};
 use super::noise_signal::fill_noise_signal;
 use super::output_block::{clamp01, write_output_block, OutputBlock};
 use super::sliding;
@@ -59,8 +58,7 @@ fn no_contact(f: &mut Frame, a: &StepArgs) -> StepOut {
 /// the kinetic friction in place of the static one a second time (1.02 scales the static one twice), and the output
 /// scale is 0.025.
 ///
-/// `tyre_model` (ours, experimental, none in the original) takes the contact patch's forces after NGP's sliding model.
-pub fn step(f: &mut Frame, a: &StepArgs, ngp: &TyreThermal, tyre_model: Option<Model>) -> Result<StepOut, Outside> {
+pub fn step(f: &mut Frame, a: &StepArgs, ngp: &TyreThermal) -> Result<StepOut, Outside> {
     let round24 = round_x87;
     if f.state.started == 0 {
         f.state.started_dirty = 1;
@@ -166,7 +164,6 @@ pub fn step(f: &mut Frame, a: &StepArgs, ngp: &TyreThermal, tyre_model: Option<M
         + (1.0 - surface_weight) * d(ss.lo)? * WEIGHT_FAR)
         + (d(ss.hi)? * surface_weight) * WEIGHT_FAR)
         + (d(ss2.hi)? * tread_weight) * WEIGHT_NEAR;
-    let rubber_grip = temperature_grip;
     if 0.0 < f.scratch.water_factor {
         let wear = f.scratch.wear[idx as usize];
         temperature_grip *= (((f.setup.wet_wear_factor - 1.0) * f.scratch.water_factor + 1.0) - 1.0) * wear + 1.0;
@@ -199,31 +196,13 @@ pub fn step(f: &mut Frame, a: &StepArgs, ngp: &TyreThermal, tyre_model: Option<M
         f.scratch.stick_phase_b
     };
     f.scratch.slip_phase = f.scratch.sliding_weight * sliding_phase + f.scratch.sticking_weight * sticking_phase;
-    let mut model_weight = 0.0;
-    let mut temperatures = None;
-    let mut normal_torque = None;
-    let mut drag_torque = 0.0;
-    if let Some(tyre_model) = tyre_model {
-        let stiffness_scale = if heat_lerps { k } else { 1.0 };
-        if let Some(out) = tyre_model(&model::input(f, a.dt, k, stiffness_scale, rubber_grip, ngp)) {
-            model::apply(f, &out);
-            model_weight = out.weight;
-            temperatures = out.temperatures;
-            normal_torque = out.normal_torque;
-            drag_torque = out.drag_torque;
-        }
-    }
-    let (force, torque) = forces::solve_forces(f, a.dt, a.torque_in, model_weight, normal_torque);
+    let (force, torque) = forces::solve_forces(f, a.dt, a.torque_in);
 
     // The rolling resistance torque is the x87 term; the float store takes its f32 rounding and the reaction torque
     // adds the torsion torque at 24 bits.
     let rolling = forces::rolling_torque(rolling_input(f));
     f.scratch.rolling_torque = rolling as f32;
-    let mut reaction_torque = round24(rolling + f64::from(f.scratch.torsion_torque)) as f32;
-    // A model's drag (ours) on the wheel; never with NGP's tyre (0).
-    if drag_torque != 0.0 {
-        reaction_torque += drag_torque;
-    }
+    let reaction_torque = round24(rolling + f64::from(f.scratch.torsion_torque)) as f32;
     let sticking_load = f.scratch.normal_force * OUTPUT_SCALE * f.scratch.sticking_weight;
 
     let rolling_torque = f.scratch.rolling_torque;
@@ -232,11 +211,7 @@ pub fn step(f: &mut Frame, a: &StepArgs, ngp: &TyreThermal, tyre_model: Option<M
     f.scratch.ngp_heat_power = (rolling_torque * f.scratch.spin).abs() * k;
     f.scratch.rolling_torque = k * rolling_torque;
     let heat_in = heat_input(f, f.scratch.lateral_force, f.scratch.longitudinal_force, a.dt)?;
-    let carcass = f.state.carcass_temperature;
     apply_heat(f, &heat::heat_step(heat_in, ngp));
-    if let Some(t) = temperatures {
-        model::apply_temperatures(f, t, carcass);
-    }
     f.scratch.rolling_torque = rolling_torque;
     let block: OutputBlock = write_output_block(f);
     fill_noise_signal(f, a.velocity, a.debug_words, a.dt);

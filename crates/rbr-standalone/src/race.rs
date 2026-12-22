@@ -114,17 +114,17 @@ fn read_setup(
     if !text.trim_start().starts_with('{') {
         return Ok((Some(setup_root_of(path, &text)?), None));
     }
+    let spec = rbr_car_spec::car::Setup::from_json(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+    // Our physical car builds from the spec's setup (a retail slot car's spec too); NGP's text is for NGP's boot.
+    if physical {
+        return Ok((None, Some(spec)));
+    }
     let car = car.ok_or_else(|| {
         format!(
             "{}: a spec setup (.json) needs a pack car or a spec car (--rsf-car, --car-pack, --car-spec)",
             path.display()
         )
     })?;
-    let spec = rbr_car_spec::car::Setup::from_json(&text).map_err(|e| format!("{}: {e}", path.display()))?;
-    // Our physical car builds from the spec's setup; NGP's text is for NGP's boot.
-    if physical {
-        return Ok((None, Some(spec)));
-    }
     let ngp =
         rbr_ngp_car::player::ngp_setup_text(car, surface, &spec).map_err(|e| format!("{}: {e}", path.display()))?;
     Ok((Some(setup_root_of(path, &ngp)?), Some(spec)))
@@ -191,6 +191,15 @@ pub fn race(args: &Args, data: Data, stage: &StageData, car: u32) -> Result<(Dat
     let physics = PhysicsId::current(args.physics.name);
     if let Some(replay) = &args.replay {
         let drove = rbr_recording::replay::kept_physics(replay).or_else(|| PhysicsId::unversioned(args.physics.name));
+        if let Some(drove) = drove.as_ref().filter(|drove| drove.is_retired()) {
+            return Err(format!(
+                "{}: recorded under {} ({}@{}), which was retired; it plays on the ngp-frozen build",
+                replay.display(),
+                drove.label(),
+                drove.profile,
+                drove.version
+            ));
+        }
         if let Some(drove) = drove.filter(|drove| Some(drove) != physics.as_ref()) {
             return Err(format!(
                 "{}: recorded under {}, which this version does not run; a replay plays only on its own physics",
@@ -231,7 +240,7 @@ pub fn race(args: &Args, data: Data, stage: &StageData, car: u32) -> Result<(Dat
         damage: carried,
         surface,
         laps: args.laps,
-        water_map: args.physics.tyre == "brush" || args.physics.is_physical(),
+        water_map: args.physics.is_physical(),
         ..boot::Race::quick_race(args.btb.unwrap_or(stage.number), car, tyre, weather, ngp_physics)
     };
     let race = match (args.championship, args.lesson) {
@@ -240,24 +249,6 @@ pub fn race(args: &Args, data: Data, stage: &StageData, car: u32) -> Result<(Dat
         (None, None) => race,
     };
     Ok((data, race))
-}
-
-/// The car's identity for an engine model (`rbr_engine::Car`): a pack car's folder (an RSF car's under
-/// `rsfdata/cars/`, without `.zip`), else the slot's physics folder (`t_coroll`); its group and year from
-/// `--car-group` and `--car-year` (the launcher's catalog), else from the RSF install listing the pack ([`rsf_root`],
-/// else `RBR_RSF`).
-pub fn engine_car(args: &Args, race: Option<&boot::Race>, slot: u32) -> rbr_engine::Car {
-    let source = race.and_then(|r| r.car_source.as_ref());
-    let folder = source.map_or_else(
-        || {
-            setup::CAR_FOLDERS.get(slot as usize).map_or(format!("car {slot}"), |dir| {
-                dir.trim_start_matches("Physics/").trim_end_matches('/').to_string()
-            })
-        },
-        |car| car.name.clone(),
-    );
-    let (group, year) = engine_metadata(args, source.and_then(|c| c.pack.as_ref()).map(car_pack::Pack::path));
-    rbr_engine::Car { folder, group, year }
 }
 
 /// The physical engine takes its identity from the imported core. Use the same pack stem
@@ -294,7 +285,6 @@ fn rsf_root(path: &Path) -> Option<&Path> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
 
     #[test]
     fn an_rsf_pack_s_install_is_two_folders_up() {
@@ -321,43 +311,17 @@ mod tests {
         for (name, text) in files {
             std::fs::write(cache.join(name), text).unwrap();
         }
-        let pack = car_pack::Pack::open(&root.join("rsfdata/cars/My_Car_ngp7")).unwrap();
-        let ngp = PathBuf::from("physics.rbz");
-        let weather =
-            Weather { map: 54, row: None, letter: 0, cloud: 0, cloud_letter: 0, preset: 0, wetness: 0, wear: 0 };
-        let race = boot::Race {
-            car_source: Some(boot::CarSource {
-                pack: Some(pack),
-                name: "My_Car_ngp7".into(),
-                tyre_brand: "pirelli",
-                car: Default::default(),
-            }),
-            ..boot::Race::quick_race(54, car_pack::SLOT, 4, weather, ngp)
-        };
-        let car = |group: Option<&str>, year| {
-            let args = Args { car_group: group.map(str::to_owned), car_year: year, ..Args::default() };
-            engine_car(&args, Some(&race), car_pack::SLOT)
-        };
+        car_pack::Pack::open(&root.join("rsfdata/cars/My_Car_ngp7")).unwrap();
         let folder = "My_Car_ngp7".to_owned();
-        let listed = rbr_engine::Car { folder: folder.clone(), group: Some("Rally 2".into()), year: Some(2019) };
-        assert_eq!(car(None, None), listed);
-        assert_eq!(car(Some("Group A8"), None), rbr_engine::Car { group: Some("Group A8".into()), ..listed.clone() });
-        assert_eq!(car(None, Some(1998)), rbr_engine::Car { year: Some(1998), ..listed.clone() });
-        let given = rbr_engine::Car { folder: folder.clone(), group: Some("WRC 2.0".into()), year: Some(2001) };
-        assert_eq!(car(Some("WRC 2.0"), Some(2001)), given);
         let mut spec = rbr_car_spec::car::Car::new("My_Car_ngp7.zip");
         let zip = root.join("rsfdata/cars/My_Car_ngp7.zip");
         identify_pack(&Args::default(), &zip, &folder, &mut spec);
-        assert_eq!((&spec.name, &spec.group, spec.year), (&listed.folder, &listed.group, listed.year));
-        let args = Args { car_year: Some(2020), ..Args::default() };
+        assert_eq!((&spec.name, &spec.group, spec.year), (&folder, &Some("Rally 2".to_owned()), Some(2019)));
+        // The flags over the install listing.
+        let args = Args { car_group: Some("Group A8".into()), car_year: Some(2020), ..Args::default() };
         identify_pack(&args, &zip, &folder, &mut spec);
-        assert_eq!((spec.group, spec.year), (listed.group, Some(2020)));
+        assert_eq!((&spec.group, spec.year), (&Some("Group A8".to_owned()), Some(2020)));
         std::fs::remove_dir_all(&root).unwrap();
-
-        // A slot car: its folder, and the flags alone.
-        let args = Args { car_group: Some("Group N".into()), ..Args::default() };
-        let slot = rbr_engine::Car { folder: "s_i2003".into(), group: Some("Group N".into()), year: None };
-        assert_eq!(engine_car(&args, None, 5), slot);
     }
 
     /// A `.json` setup is a car spec's: it needs a spec car, and says so; an NGP setup file reads as before.

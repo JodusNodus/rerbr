@@ -13,11 +13,11 @@ import vehicle_scorecard as vehicle  # noqa: E402
 
 class Evidence(unittest.TestCase):
     def test_only_complete_measurements_enter_the_comparison(self):
-        row = dict(evidence="measurement", low="1", high="2", values=dict(ngp=1, physical=2, experimental=3))
+        row = dict(evidence="measurement", low="1", high="2", values=dict(ngp=1, physical=2))
         self.assertTrue(score.assess(row)["comparable"])
-        self.assertEqual(score.assess(row)["status"], dict(ngp="inside", physical="inside", experimental="high"))
+        self.assertEqual(score.assess(row)["status"], dict(ngp="inside", physical="inside"))
         for changes in (dict(high=""), dict(low="2"), dict(evidence="proxy"), dict(evidence="inference"),
-                        dict(values=dict(ngp=1, physical=2)), dict(values=dict(row["values"], physical=float("nan")))):
+                        dict(values=dict(ngp=1)), dict(values=dict(row["values"], physical=float("nan")))):
             result = score.assess(dict(row, **changes))
             self.assertFalse(result["comparable"])
             json.dumps(result, allow_nan=False)
@@ -27,16 +27,13 @@ class Evidence(unittest.TestCase):
         with self.assertRaises(ValueError):
             score.checked_values(snapshot, dict(id="x", low="1", high="3"))
 
-    def test_physical_uses_the_right_pair(self):
+    def test_physical_uses_the_plain_pairing(self):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "car-tests.csv"
-            path.write_text("pairing,car,test,metric,ours,ngp\n"
-                            "experimental,car,brake-turn,dr1,10,14\nplain,car,brake-turn,dr1,11,7\n")
+            path.write_text("pairing,car,test,metric,ours,ngp\nplain,car,brake-turn,dr1,11,7\n")
             values = vehicle.pad_metrics(path, "car")["brake-turn:dr1"]
             self.assertEqual(values["physical"], 11)
-            self.assertEqual(values["physical/experimental"], 10)
             self.assertEqual(values["ngp"], 7)
-            self.assertEqual(values["experimental"], 14)
 
     def test_trial_rejects_bad_entry_missing_time_and_slow_slip(self):
         rows = [dict(t=1.05 + i / 100, kmh=77 - 18 * i / 100, rear_deg=i / 10, locked=int(i < 100))

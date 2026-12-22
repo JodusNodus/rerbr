@@ -16,8 +16,8 @@ mod wheel_calls;
 mod wheel_def;
 
 pub use copy_and_emit::{
-    apply_setup, blend_tags, blend_tags_wet, pick_sector, refresh_solid, surface_classes, surface_classes_typed,
-    table_lerp_pair, tyre_scratch, DefCopyCalls, Ported,
+    apply_setup, blend_tags, pick_sector, refresh_solid, surface_classes, surface_classes_typed, table_lerp_pair,
+    DefCopyCalls, Ported,
 };
 pub use ctors::{
     clear_scratch, construct_options, damage_zero, def_ctor, finish, new_def, new_wheel, refresh_travel, scratch_ctor,
@@ -46,18 +46,18 @@ pub use fields::{
     WHEEL_ANGLE_TWEAK, WHEEL_INDEX, WOBBLED_AXLE, WORLD_AXLE, WORLD_HUB, XFORM_CAR, XFORM_PAIRS,
 };
 pub use host::{
-    blend_ops, blend_values, construct, forward_integrate, hook, transform_call, BlendCalls, CarSlotCalls, CarXform,
-    ConstructCalls, EmbeddedCalls, EmitCalls, HookCalls, SlotCalls, SolidCalls, StrutCalls, WalkCalls, BLENDED,
+    blend_ops, construct, forward_integrate, hook, transform_call, BlendCalls, CarSlotCalls, CarXform, ConstructCalls,
+    EmbeddedCalls, EmitCalls, HookCalls, SlotCalls, SolidCalls, StrutCalls, WalkCalls,
 };
 pub use probe::{ground_probe, GroundCalls, ProbeTuning, RayBlockId, WheelTuning, PROBE_HIT_DIST, PROBE_PROLOGUE};
 pub use refresh_pose::{
-    hub_path, refresh, RefreshCalls, DEBUG_ROWS, DEF_DRIVE_AXLE_JOINT, DEF_DRIVE_AXLE_MOUNT_OFFSET, DEF_IS_STEERED,
+    refresh, RefreshCalls, DEBUG_ROWS, DEF_DRIVE_AXLE_JOINT, DEF_DRIVE_AXLE_MOUNT_OFFSET, DEF_IS_STEERED,
     DEF_JOINT_AXIS, DEF_JOINT_MOUNT, DEF_STEERING_AXIS, DEF_STEERING_MOUNT, DEF_STEERING_ROD_LENGTH, DEF_STEERING_SIGN,
     DEF_STRUT_DIM_X, DEF_STRUT_DIM_Z, DEF_STRUT_HUB_POINT, DEF_STRUT_ROD_MOUNT, DEF_WISHBONE_HEADER,
     DEF_WISHBONE_LENGTH, DEF_WISHBONE_SIGN, DRIVE_AXLE_DIR, NEG_KNUCKLE_Z, ROD_MOUNT, STEERING_ROD,
     STEERING_ROD_LENGTH, STEERING_ROD_TWEAK, TIP, WISHBONE_COPY,
 };
-pub use step::{wheel_step, ForcePath, GroundProbeOut, SteerTorque, StepCalls};
+pub use step::{wheel_step, GroundProbeOut, SteerTorque, StepCalls};
 pub use store::WheelStore;
 pub use tag_blend::update;
 pub use telemetry::{wheel_strut, WheelStrut};

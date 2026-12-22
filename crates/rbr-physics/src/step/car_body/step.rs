@@ -36,8 +36,7 @@ pub(crate) fn step_controls_at(host: &dyn Host, mem: &mut Mem, car: u32, dt: f32
 /// through the host; `UpdateFfbTorque` is the bound kernel.
 impl<S: CarStore> ControlsCalls<S> for Car<'_> {
     fn scratch_step(&mut self, mem: &mut S, car: u32, dt: f32) {
-        let engine_model = self.host.models().is_some_and(|m| m.engine_is_set());
-        vcu::step(&self.host.typed(), mem.mem_mut(), layout::scratch_at(car), dt, engine_model, || {
+        vcu::step(&self.host.typed(), mem.mem_mut(), layout::scratch_at(car), dt, || {
             self.host.ran_direct();
         });
     }
@@ -552,14 +551,6 @@ impl driveline::DriveStepEnv for DriveEnv<'_> {
         self.0.ran_direct();
     }
 
-    fn engine_model_set(&self) -> bool {
-        self.0.models().is_some_and(|m| m.engine_is_set())
-    }
-
-    fn loss(&self, kind: u32, file: u32) -> u32 {
-        self.0.models().map(|m| m.loss(kind, file)).unwrap_or(file)
-    }
-
     fn apply_downforce(&mut self, mem: &mut Mem, drive: u32) {
         super::apply_downforce(self.0, mem, drive);
     }
@@ -591,23 +582,5 @@ impl driveline::DriveStepEnv for DriveEnv<'_> {
             crate::step::game_log::log_at(self.0, mem, 0, 6, 5, FLOOR_S32_FORMAT, &[bits as u32, (bits >> 32) as u32]);
             None
         });
-    }
-
-    fn model_torque(&mut self, mem: &Mem, car: u32, i: driveline::ModelEngineIn) -> Option<f32> {
-        let input = rbr_engine::Inputs {
-            dt: i.dt,
-            speed: i.speed,
-            wheels: crate::step::wheel::wheel_speeds(self.0, mem, car),
-            body_speed: i.body_speed,
-            throttle: i.throttle,
-            shift_cut: i.shift_cut,
-            damage: i.damage,
-            pressure: i.pressure,
-            temperature: i.temperature,
-            friction: i.friction,
-            stalled: i.stalled,
-            engine_temperature: i.engine_temperature,
-        };
-        self.0.models().and_then(|m| m.torque(&input))
     }
 }

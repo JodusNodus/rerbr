@@ -577,7 +577,7 @@ pub fn slots() -> Vec<Slot> {
         add(format!("tyres.{lower}.tread_width"), TreadWidth(a), Conv::Id, sites("TreadWidth_NGP"));
         add(format!("tyres.{lower}.hub_offset"), HubOffset(a), Conv::Id, sites("HubOffset_NGP"));
         // The tyre's vertical stiffness, N/m (the wheel state's spring NGP's car init takes over the preset's,
-        // `rbr_tyre::pack`); no RSF pack states it.
+        // the retired `rbr_tyre::pack`); no RSF pack states it.
         add(
             format!("tyres.{lower}.vertical_stiffness"),
             TyreVertical(a),

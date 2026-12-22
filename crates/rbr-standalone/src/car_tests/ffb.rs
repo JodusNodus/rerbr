@@ -1,5 +1,5 @@
 //! `--car-tests --ct-tests ffb` (measurement tooling, `notes/physical-car.md` "Force feedback, three physics"): the
-//! wheel force of each pack car under NGP, the experimental profile and our physical car on the same pad schedules.
+//! wheel force of each pack car under NGP and our physical car on the same pad schedules.
 //! One CSV per car, physics and schedule in `OUT/ffb/`, one row per step: the control, the torque before NGP's curve
 //! (NGP's own filtered torque, or ours from `Car::steering`), the same torque rebuilt from the front tyres as the
 //! viewer's "from the tyres" model reads it (`rbr_ffb::tyre_ffb::Levers`, NGP's cars only), the force through NGP's
@@ -20,7 +20,6 @@ use super::{bench_stage_world, boot_ngp, place_physical, prepare_tyres, Entry, N
 use crate::args::Args;
 use crate::physics::ngp_car::NgpCar;
 use crate::physics::physical::{build_physical_car, Rest};
-use crate::profile::Profile;
 use crate::stage::StageData;
 
 /// The pad schedules: the manoeuvre text of `--manoeuvre` (kind, km/h, amplitude, extra) and the file's name. The
@@ -51,7 +50,6 @@ pub(super) fn run(
     data: &Data,
     stage: &StageData,
     entries: &[Entry],
-    tables: Option<&'static rbr_formats::ngp::Tables>,
     out_dir: &Path,
 ) -> Result<(), String> {
     let dir = out_dir.join("ffb");
@@ -69,9 +67,9 @@ pub(super) fn run(
     for entry in entries {
         let key = entry.name.replace([' ', '/'], "_");
         let mut plane: Option<(PadPlane, rerbr_car_contract::CarPose, f32)> = None;
-        for (label, profile) in [("ngp", Profile::NGP), ("experimental", Profile::EXPERIMENTAL)] {
+        for label in ["ngp"] {
             eprintln!("ffb: {} {label}", entry.name);
-            let (mut ngp, snapshot) = boot_ngp(args, data, stage, entry, clutch_help, profile)?;
+            let (mut ngp, snapshot) = boot_ngp(args, data, stage, entry, clutch_help)?;
             let mut no_world = NoWorld;
             ngp.reset(&snapshot);
             let start = ngp.pose();
@@ -108,8 +106,7 @@ pub(super) fn run(
         }
         let Some((plane, start, ground_z)) = plane else { continue };
         eprintln!("ffb: {} physical ({tyre}, step {physical_dt})", entry.name);
-        let prepared =
-            prepare_tyres(&entry.spec, tables, &entry.files, &entry.name, &tyre, &format!("{surface}.lsp"), kind)?;
+        let prepared = prepare_tyres(&entry.spec, &tyre, &format!("{surface}.lsp"), kind)?;
         let sens = Rest::of(&entry.spec, surface, [100; 3]).sensitivity;
         let fresh = || -> Result<(rerbr_car_physics::Car, PadPlane), String> {
             let mut car = build_physical_car(&entry.spec, &prepared, &engine, surface, None)?;

@@ -98,44 +98,29 @@ pub trait BlendCalls {
     fn blend_coefficients(&mut self, scratch: u32, i: u32, j: u32, a: f32, b: f32) -> (f32, f32);
     /// `E50BlendOps::Blend` (0x5381f0) on the blend ops `ops`: blends the material entries `s1` and `s2` with `a`, `b`, `z`.
     fn blend_materials(&mut self, ops: u32, s1: u32, s2: u32, a: f32, b: f32, z: f32);
-    /// The blend of [`BlendCalls::blend_materials`] on two entries' values (ours, at [`BLENDED`]'s offsets in order):
-    /// the entries a water map mixed (`notes/water.md`).
-    fn blend_material_values(&mut self, ops: u32, v1: &[f32; 13], v2: &[f32; 13], a: f32, b: f32, z: f32);
 }
-
-/// The material entry's offsets the blend ops blend: the four the coefficients scale, then the nine plain.
-pub const BLENDED: [u32; 13] = [0x48, 0x58, 0x68, 0x78, 0x18, 0x28, 0x38, 0x88, 0x98, 0xA8, 0xB8, 0xE8, 0xF8];
 
 /// `E50BlendOps::Blend(a, b, c, d, e)` (0x5381f0, thiscall, `ret 0x14`) on the ops at `this`, from the entries `a` and `b`.
 /// The words at +0x48, +0x58, +0x68 and +0x78 take `b * (d * e) + a * ((1 - e) * c)`; the others take `a * (1 - e) + b * e`.
 /// Each word's `CBase` (at its -0xc) is marked dirty before the word is written, as the original does.
 pub fn blend_ops<S: WheelStore>(mem: &mut S, this: u32, a: u32, b: u32, c: f32, d: f32, e: f32) {
-    blend_with(mem, this, |m, at| (m.material_f32(a + at), m.material_f32(b + at)), c, d, e);
-}
-
-/// [`blend_ops`] on two entries' values at [`BLENDED`]'s offsets (ours, [`BlendCalls::blend_material_values`]).
-pub fn blend_values<S: WheelStore>(mem: &mut S, this: u32, v1: &[f32; 13], v2: &[f32; 13], c: f32, d: f32, e: f32) {
-    let index = |at: u32| BLENDED.iter().position(|&o| o == at).expect("a blended offset");
-    blend_with(mem, this, |_, at| (v1[index(at)], v2[index(at)]), c, d, e);
-}
-
-/// The blend ops' words from the two values `value` gives at each of [`BLENDED`]'s offsets.
-fn blend_with<S: WheelStore>(mem: &mut S, this: u32, value: impl Fn(&S, u32) -> (f32, f32), c: f32, d: f32, e: f32) {
     let rest = 1.0 - e;
     let de = d * e;
     let rest_c = rest * c;
-    for (i, &at) in BLENDED.iter().enumerate() {
-        let (wa, wb) = if i < 4 { (rest_c, de) } else { (rest, e) };
-        let (va, vb) = value(mem, at);
-        blend_word(mem, this, at, va * wa + vb * wb);
+    for at in [0x48, 0x58, 0x68, 0x78] {
+        blend_word(mem, this, a, b, at, rest_c, de);
+    }
+    for at in [0x18, 0x28, 0x38, 0x88, 0x98, 0xA8, 0xB8, 0xE8, 0xF8] {
+        blend_word(mem, this, a, b, at, rest, e);
     }
 }
 
-/// One word of `blend_ops`, `value` (each product rounded: the x87 at 24 bits).
-fn blend_word<S: WheelStore>(mem: &mut S, this: u32, at: u32, value: f32) {
+/// One word of `blend_ops`: `a`'s word times `wa`, plus `b`'s times `wb`, each product rounded (the x87 at 24 bits).
+fn blend_word<S: WheelStore>(mem: &mut S, this: u32, a: u32, b: u32, at: u32, wa: f32, wb: f32) {
+    let (va, vb) = (mem.material_f32(a + at), mem.material_f32(b + at));
     // The word's CBase dirty word (at - 0xc, its dirty at +0x8): the block word at `at/4 - 1`, set to 1.
     mem.set_blend_ops_word(this, at / 4 - 1, 1);
-    mem.set_blend_ops_word(this, at / 4, value.to_bits());
+    mem.set_blend_ops_word(this, at / 4, (va * wa + vb * wb).to_bits());
 }
 
 /// The calls `E51Wheel::M3D030` (0x53d030) makes outside the wheel, one method each. The arguments and results are typed

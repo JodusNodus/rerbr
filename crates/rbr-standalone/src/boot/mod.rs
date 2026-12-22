@@ -142,8 +142,8 @@ pub struct Race {
     /// Whether the boot keeps the tyre lab's footprint spans for `--tyre-image` (`Runner::keep_tyre_image`): a
     /// capture, no game setting.
     pub keep_tyre_image: bool,
-    /// Whether the boot builds the stage's water map (`rerbr_water`, `notes/water.md`): ours, for the profiles that run
-    /// our tyre or our car, which read it. A dry road builds none.
+    /// Whether the boot builds the stage's water map (`rerbr_water`, `notes/water.md`): ours, for the physical car,
+    /// which reads it. A dry road builds none.
     pub water_map: bool,
 }
 
@@ -151,7 +151,7 @@ pub struct Race {
 /// and the pack it came from. A car that comes from a spec (`--car-spec --car-model`) has no pack: `pack` is `None`
 /// and `name` is the spec's car name. The walk reads no pack file: the pack stays for what lies outside the physics
 /// files (the physical car's import, the car's name). A retail slot car has no source: the boot imports its
-/// physics folder as a spec (`car_spec::retail`).
+/// physics folder as a spec (`rbr_ngp_car::import_retail`).
 #[derive(Clone, Debug)]
 pub struct CarSource {
     pub pack: Option<car_pack::Pack>,
@@ -355,13 +355,18 @@ fn car_model(data: &Data, race: &Race) -> Result<String, String> {
         .ok_or(format!("Cars.ini: no [Car{:02}]", race.car))
 }
 
-pub(crate) fn car_files(data: &Data, race: &Race) -> Result<CarFiles, String> {
-    if race.car > 7 {
-        return Err(format!("car {}: not a retail car", race.car));
+/// The physics folder of the retail slot `car` in NGP's `physics.rbz` (`Physics/s_i2003/`, the exe's table).
+pub(crate) fn retail_dir(car: u32) -> Result<String, String> {
+    if car > 7 {
+        return Err(format!("car {car}: not a retail car"));
     }
-    let dir = rbr_formats::exe_data::u32(CAR_PHYSICS_DIRS + 4 * race.car)
+    rbr_formats::exe_data::u32(CAR_PHYSICS_DIRS + 4 * car)
         .and_then(rbr_formats::exe_data::c_str)
-        .ok_or("the exe's car folder is not text")?;
+        .ok_or_else(|| "the exe's car folder is not text".into())
+}
+
+pub(crate) fn car_files(data: &Data, race: &Race) -> Result<CarFiles, String> {
+    let dir = retail_dir(race.car)?;
     let surface = race.surface;
     let brand = tyre_brand(race);
     let model = car_model(data, race)?;
@@ -422,7 +427,6 @@ const DAMAGE_SLOTS: u32 = 0x10;
 /// The stack: the control payload at its bottom, `StepForward`'s return slot near its top.
 const STACK_LO: u32 = 0x0010_0000;
 const STACK_HI: u32 = 0x0020_0000;
-pub(crate) const STACK: std::ops::Range<u32> = STACK_LO..STACK_HI;
 const STEP_SLOT: u32 = STACK_HI - 0x1000;
 
 /// The built image and where the step starts.
@@ -538,7 +542,7 @@ fn read(data: &Data, path: &str) -> Result<Vec<u8>, String> {
 pub(crate) type CarFile<'a> = &'a dyn Fn(&str) -> Result<Vec<Node>, String>;
 
 /// The car's files for the race's surface from its spec (`rbr_ngp_car::init_nodes`): the race's car source's, else
-/// the retail slot's physics folder imported as a spec (`car_spec::retail`). Keyed by their name in the folder,
+/// the retail slot's physics folder imported as a spec (`rbr_ngp_car::import_retail`). Keyed by their name in the folder,
 /// lowercased.
 fn car_items(
     data: &Data,
@@ -549,7 +553,7 @@ fn car_items(
     let car = match &race.car_source {
         Some(source) => &source.car,
         None => {
-            retail = crate::car_spec::retail(&race.archive(data, "Root/physics.rbz")?, &files.dir)?;
+            retail = rbr_ngp_car::import_retail(&race.archive(data, "Root/physics.rbz")?, &files.dir)?;
             &retail
         }
     };
@@ -1127,7 +1131,6 @@ fn build_with(data: &Data, stage_name: &str, app_state: u32, race: &Race, with_c
 
     // The step's stack, in the pages: the route covers it until the boot's end (`Runner::end_boot`).
     rbr_physics::mem::Backend::write(&pages, STACK_LO, &vec![0; (STACK_HI - STACK_LO) as usize]);
-    rbr_physics::mem::frame_reads::start(STACK);
     built.push(("boot heap bytes", u64::from(heap.next.get() - HEAP_BASE)));
     let regions = regions(&store, &heap.built.borrow());
     Ok(Image {
@@ -1355,7 +1358,7 @@ mod tests {
         })
     }
 
-    /// C5's proof: the walk from a car's spec (`car_spec::retail`, or a pack's import) makes the records the walk from
+    /// C5's proof: the walk from a car's spec (`rbr_ngp_car::import_retail`, or a pack's import) makes the records the walk from
     /// its files makes, byte for byte, with the same registry: every retail slot and every pack in `RBR_RSF`'s
     /// `rsfdata/cars`, on the three surfaces.
     #[test]

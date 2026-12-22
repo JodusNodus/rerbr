@@ -66,7 +66,7 @@
 //! weather and the mud on the glass); the wiper key (I by default, in the Controls section) steps it while driving.
 //! The headlight key (L by default) switches the headlights and tail lights off and on: on from the start in the
 //! dark, off by day.
-//! NGP uses the install's `physics.rbz`. Physical drives pack and spec cars without the archive.
+//! NGP uses the install's `physics.rbz`. Physical drives pack and spec cars without the archive, and retail slots from it.
 //! The catalog includes spec cars, retail slots with NGP data (`catalog::ngp_cars`) and
 //! every pack car, raced from its pack in slot 5 as RSF installs it; the
 //! retail slot 5 is then left out (it is the RSF car last picked). The pack cars are the game folder's RSF cache
@@ -241,9 +241,8 @@ physics.rbz, and their plugins and community content (rsfdata/, Maps/<id>-<name>
                             patch files)
   --viewer PATH             the viewer (default: next to the launcher)
   --standalone PATH         rbr-standalone (default: next to the launcher)
-  --physics NAME            override the saved choice for this session with ngp or physical
-                            comparison profiles include experimental, experimental-engine, ngp-brush, ngp-path,
-                            experimental-path-full and ngp-path-full
+  --physics NAME            override the saved choice for this session with ngp or physical (the retired
+                            experimental profiles are refused, naming the ngp-frozen build)
   --list                    print the startable maps and cars, the unavailable maps and cars, and what the install lacks, and exit
   --command                 print the viewer command Start runs with the saved selection (RBR_DATA= and RBR_PATCH=,
                             the program, one argument a line), and exit
@@ -488,9 +487,12 @@ fn parse_args(mut args: impl Iterator<Item = String>, here: &Path, home: &Path) 
             }
             "--physics" => {
                 let name = value.to_string_lossy();
-                let wrong = || {
-                    format!("--physics {name}: ngp, physical, experimental, experimental-engine, ngp-brush, ngp-path, experimental-path-full or ngp-path-full")
-                };
+                if rbr_recording::physics::is_retired(&name) {
+                    return Err(format!(
+                        "--physics {name}: the experimental profiles were retired; use --physics physical, or the ngp-frozen build to run {name}"
+                    ));
+                }
+                let wrong = || format!("--physics {name}: ngp or physical");
                 physics = Some(physics::PhysicsProfile::from_flag(&name).ok_or_else(wrong)?);
             }
             _ => return Err(format!("unknown argument {flag}\n{USAGE}")),

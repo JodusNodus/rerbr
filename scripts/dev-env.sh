@@ -28,22 +28,12 @@ if [[ -f $_dev_file ]]; then
     done <"$_dev_file"
 fi
 
-# The harness's folders, each overridable: the original games it runs under Wine, their prefixes, the plugin
-# toolchain and the runs' output. RBR_CAR_PACKS (from dev.env, no default) lists folders holding NGP pack
+# The folders the remaining scripts default into, each overridable: the MSVC toolchain the FFB probe build
+# uses and the runs'/FFB traces' output. RBR_CAR_PACKS (from dev.env, no default) lists folders holding NGP pack
 # folders/zips (`:`-separated) for rbr-ngp-car's tests and ngp-car-spec-drive-check.sh; unset skips them.
 export RBR_DEV=${RBR_DEV:-$HOME/rerbr-dev}
-export RBR_GAME=${RBR_GAME:-$RBR_DEV/game}                  # vanilla 1.02 install (slots: -s<N>, record.sh: -rec)
-export RBR_PREFIX=${RBR_PREFIX:-$RBR_DEV/prefix}            # its Wine prefix (the same suffixes)
-export RBR_NGP_GAME=${RBR_NGP_GAME:-$RBR_DEV/ngp-game}      # NGP 7.4.778 install
-export RBR_NGP_PREFIX=${RBR_NGP_PREFIX:-$RBR_DEV/ngp-prefix}
-export RBR_RSF_PREFIX=${RBR_RSF_PREFIX:-$RBR_DEV/rsf-prefix} # the Wine prefix RBR_RSF's game runs in
 export RBR_TOOLCHAIN=${RBR_TOOLCHAIN:-$RBR_DEV/toolchain}  # MSVC 7.1 (msvc71/) and its Wine prefix (wineprefix/)
-export RBR_RUNS=${RBR_RUNS:-$RBR_DEV/runs}                  # harness recordings and playbacks
-export RBR_NGP_RUNS=${RBR_NGP_RUNS:-$RBR_DEV/ngp-runs}
-export RBR_RSF_RUNS=${RBR_RSF_RUNS:-$RBR_DEV/rsf-runs}
-export RBR_HARNESS_PLUGIN=${RBR_HARNESS_PLUGIN:-$RBR_DEV/plugin/RBRRecompHarness.dll} # what play.sh installs
-export RBR_RSF_PLUGIN=${RBR_RSF_PLUGIN:-$RBR_DEV/rsf-plugin} # rsf-session.sh's plugin build
-export RBR_APITRACE=${RBR_APITRACE:-$RBR_DEV/apitrace}
+export RBR_RUNS=${RBR_RUNS:-$RBR_DEV/runs}                  # the sweeps' output
 export RBR_FFB_TRACE=${RBR_FFB_TRACE:-$RBR_DEV/ffb-trace}
 
 unset _dev_root _dev_file _dev_common _dev_line _dev_key _dev_value

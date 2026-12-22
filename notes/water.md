@@ -1,10 +1,10 @@
 # Water on the roads (ours)
 
 One water map per stage and weather (`crates/rerbr-water`) says how wet each spot of a road is and how much water stands
-on it. The physics of our tyre models and the renderer both read it, so the puddles you see are the puddles you drive
-through. User decision 2026-12-21: the map drives grip for the NGP car under our tyre (`experimental`, `ngp-brush`,
-`experimental-path-full`) and for the Physical car. It replaces the renderer's own puddle placement. No drying over time
-yet. NGP's own physics (the default profile, the gate) never reads it.
+on it. The physical car and the renderer both read it, so the puddles you see are the puddles you drive through. User
+decision 2026-12-21: the map drives grip for the physical car (and for the NGP car under our tyre, until the
+experimental profiles were retired, 2026-12-22). It replaces the renderer's own puddle placement. No drying over time
+yet. NGP's physics (the gate) never reads it.
 
 ## The map
 
@@ -76,11 +76,9 @@ Build (per cell, in order):
   blended at that wetness (`Family::at`), then the two tags blended as before. Off the road, the tag's own record.
   Both weathers are patchy: wet's high spots take records between the damp and the wet ones (grip as a damp road's
   there), damp's dry spots the dry record.
-- NGP car (our tyre set): `CWheel::Unk9900`'s blend (`blend_tags_wet`, at the probe's contact point) takes the mixed
-  records, so NGP's grip, wet slope and wear take the local wetness; the depth reaches our tyre in `ForceInput`. Under
-  NGP's tyre the blend is the original's (`Models::water_at` reads the map only with a tyre model set): the gate's drive
-  is unchanged, and `the_water_map_moves_the_car_under_our_tyre_alone` (rbr-standalone) checks both on 21_O damp.
-- Physical car: `GroundHit::water_depth` and `WorldQuery::surface_at` (`StageWorld`'s family blend at the hit).
+- Physical car: the boot builds the map (`Race::water_map`, `--physics physical` only) and the runner holds it
+  (`Runner::set_water`); `StageWorld`'s ground hits take the map's wetness and `GroundHit::water_depth`, and
+  `WorldQuery::surface_at` the family blend at the hit (`a_hit_on_the_map_s_road_takes_its_wetness_and_water_and_off_it_keeps_its_own`).
 - Our tyre (`brush::wet_speed_factor_at`): the map's depth is water on top of the film the wet calibration counts (W
   times 0.7 mm), so where the map holds none (most of a tarmac road: Gallaway's film over the texture's tops is near 0
   at 6 mm/h on short drainage paths) the factor is the old one and every calibration holds. More water costs grip at
@@ -97,8 +95,7 @@ Build (per cell, in order):
 - Standing water's displacement drag 1/2 rho C_D b h v^2 (C_D 0.75, ESDU 83042 via NLR-TP-2001-242), b the tread width,
   faded in over 0.5-1.5 mm: 1.16 kN at 20 mm, 0.2 m, 100 km/h. A moment on the wheel, as the rolling resistance (a
   patch force on a free wheel gives no net drag), not heat in the tyre.
-- Versions raised (2026-12-21): experimental 0.3.3, ngp-brush 0.1.2, experimental-path-full 0.1.3, physical 0.1.22.
-  The pinned drive is dry: its hashes are unchanged.
+- Version raised: physical 0.1.22.
 
 ## The renderer
 

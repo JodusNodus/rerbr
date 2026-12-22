@@ -8,13 +8,12 @@
 //! - no raw copy of a definition: every word a step reads is a named field of a decoded definition below (the physics
 //!   definition's tail, the solids', the car's, the wheels', the mounted and hinged bodies', the struts', the tyres',
 //!   the VCU's, the drive's and the engine's), found by the definition's address;
-//!   each is [`checked`] against the image under the `poison` feature where a typed subsystem lifts it.
+//!   each is lifted from the image where a typed subsystem holds it.
 //!
 //! The words a step writes inside a definition (the wheel definitions' frames `+0x880..+0x900`, the tyre setups'
 //! by-load tables `+0x204..+0x284`) are typed state of their owners (the wheels', the tyres'), retired from the
-//! image; their boot values are not read by a step. With the `poison` feature
-//! the step watches the definition objects' bytes ([`Defs::guarded`], [`Defs::watched`], `Mem::watch_writes`): a write into them during a step
-//! fails the run.
+//! image; their boot values are not read by a step. The definition objects' bytes are listed
+//! ([`Defs::guarded`], [`Defs::watched`]) as what a step must not write.
 
 use std::ops::Range;
 
@@ -139,7 +138,7 @@ impl Blocks {
         self.add(mem, def, crate::rigid_body::layout::DEF_SIZE.min(len), "solid def");
     }
 
-    /// Each block's address, name and bytes, in address order (the boot digest hashes them: `store::digest`).
+    /// Each block's address, name and bytes, in address order by address.
     pub(crate) fn chunks(&self) -> impl Iterator<Item = (u32, &'static str, &[u8])> + '_ {
         self.0.iter().map(|b| (b.at, b.name, &b.bytes[..]))
     }
@@ -510,16 +509,4 @@ impl Defs {
         out.extend(self.ngp.iter().flat_map(|t| &t.watched).map(|&a| (a..a + 4, format!("ngp word {a:#x}"))));
         out
     }
-}
-
-/// `typed`, a held definition's answer; with the `poison` feature checked against the image's (`image`) during the
-/// boot (after its handover the image holds no definition).
-#[inline(always)]
-pub fn checked<T: PartialEq + std::fmt::Debug>(typed: T, _image: impl FnOnce() -> T) -> T {
-    #[cfg(feature = "poison")]
-    if !crate::exe_view::handed_over() {
-        let image = _image();
-        assert_eq!(typed, image, "a typed definition's answer differs from the image's");
-    }
-    typed
 }

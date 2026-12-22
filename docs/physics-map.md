@@ -141,4 +141,4 @@ Experimental physics, which may differ from NGP, goes outside `rbr-physics`: eng
 tyre models in `crates/rbr-tyre`, hooked in through the runner's `rbr_step::models::Models` (one setter per system),
 and chosen by `--physics` profiles
 (`crates/rbr-standalone/src/profile.rs`). With no model set the code is NGP's. See
-[experimental-physics.md](experimental-physics.md) and [tyre-model.md](tyre-model.md).
+[experimental-physics.md](experimental-physics.md) and [tyre-evidence.md](tyre-evidence.md).

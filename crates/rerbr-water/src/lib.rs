@@ -11,7 +11,7 @@
 //!   wetness falls between, so a wheel's surface takes its friction at the map's wetness.
 //!
 //! Only roads take the map (tarmac, gravel, dirt: [`Kind`]); every other surface keeps its `.mat` entry's record, as
-//! before. The 1.02 and NGP physics never read it: a run sets it only for our tyre models.
+//! before. The 1.02 and NGP physics never read it: the physical car does.
 
 mod build;
 mod family;

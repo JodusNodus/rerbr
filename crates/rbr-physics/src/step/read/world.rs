@@ -72,7 +72,7 @@ impl WorldQuery for StageWorld<'_> {
             let bounds = self.runner.ground_bounds(|| view.ground_bounds());
             view.ground_hit(stage, &bounds, from, dir, len).map(with_table_surface)
         })
-        .map(|hit| with_water(hit, self.runner.models.water().as_deref()))
+        .map(|hit| with_water(hit, self.runner.water().as_deref()))
     }
 
     fn ground_triangles(&self, low: [f32; 3], high: [f32; 3], out: &mut Vec<[[f32; 3]; 3]>) {
@@ -95,7 +95,7 @@ impl WorldQuery for StageWorld<'_> {
     }
 
     fn surface_at(&self, tag: u32, hit: &GroundHit) -> SurfaceRead {
-        let water = hit.water_depth.and(self.runner.models.water()).and_then(|f| water_at(&f, hit.point));
+        let water = hit.water_depth.and(self.runner.water()).and_then(|f| water_at(&f, hit.point));
         match water {
             Some(w) => surface_in_water(tag, w.wetness),
             None => surface_read(tag),
@@ -196,108 +196,38 @@ pub fn max_time_step(runner: &Runner) -> f32 {
     })
 }
 
-/// FNV-1a 64-bit hash of the held typed state's named words (`solids` and `lists` hashed directly over their word
-/// arrays, car subsystems and core hashed over their Debug representation), independent of image-memory layout.
-/// Returns `None` when no typed state is held. The boot digest's steps (`--boot-digest`); the constant blocks are left
-/// out (see [`typed_and_const_hash`]).
-pub fn typed_state_hash(runner: &Runner) -> Option<u64> {
-    Some(fold(typed_state_sections(runner)?.into_iter().filter(|&(name, _)| name != "consts")))
-}
-
-/// [`typed_state_hash`] with the constant blocks' section: every word a step or presentation reads after the
-/// handover. Used by `RBR_TYPED_HASH`.
-pub fn typed_and_const_hash(runner: &Runner) -> Option<u64> {
-    Some(fold(typed_state_sections(runner)?.into_iter()))
-}
-
-fn fold(sections: impl Iterator<Item = (&'static str, u64)>) -> u64 {
-    sections.fold(0xcbf2_9ce4_8422_2325u64, |h, (_, s)| (h ^ s).wrapping_mul(0x0000_0100_0000_01b3))
-}
-
-/// Per-subsystem typed-state hashes for `RBR_TYPED_HASH` and diagnosing a differing step in `RBR_TYPED_HASH_AT`.
-pub fn typed_state_sections(runner: &Runner) -> Option<Vec<(&'static str, u64)>> {
-    use std::fmt::{Debug, Write};
-    fn hash_debug(v: &impl Debug) -> u64 {
-        struct Fnv(u64);
-        impl Write for Fnv {
-            fn write_str(&mut self, s: &str) -> std::fmt::Result {
-                for &b in s.as_bytes() {
-                    self.0 = (self.0 ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3);
-                }
-                Ok(())
-            }
-        }
-        let mut h = Fnv(0xcbf2_9ce4_8422_2325);
-        let _ = write!(h, "{v:?}");
-        h.0
-    }
-    // The constant blocks never change after the handover; hashed with the typed state, they cover every word a step
-    // or presentation reads.
-    let consts = runner.const_blocks().map(|c| {
-        c.chunks().fold(0xcbf2_9ce4_8422_2325u64, |h, (at, name, bytes)| {
-            let h = (h ^ hash_debug(&(at, name))).wrapping_mul(0x0000_0100_0000_01b3);
-            bytes.iter().fold(h, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3))
-        })
-    });
-    runner.with_held(|held| {
-        let t = held?;
-        Some(vec![
-            ("struts", hash_debug(&*t.car.struts.borrow())),
-            ("vcu", hash_debug(&t.car.vcu)),
-            ("drive", hash_debug(&t.car.drive)),
-            ("engine", hash_debug(&t.car.engine)),
-            ("tyres", hash_debug(&*t.car.tyres.borrow())),
-            ("wheels", hash_debug(&t.car.wheels)),
-            ("car_own", hash_debug(&t.car.own)),
-            ("collision", {
-                // The typed rows hashed field by field with the bank grids' hit bytes sorted by grid
-                // address: hash_debug over the whole `CollisionTyped` would hop on that map's iteration
-                // order, which differs between processes (the boot digest's collision section, `store::digest`).
-                let typed = t.car.collision.typed.borrow();
-                let mut h = hash_debug(&(
-                    typed.contact_count,
-                    typed.offset_count,
-                    &typed.contact_rows,
-                    &typed.offset_rows,
-                    &typed.pool,
-                    &typed.events,
-                    &typed.lists,
-                    &typed.car_grids,
-                    &typed.leaves,
-                ));
-                let mut hits: Vec<_> = typed.bank_hits.iter().map(|(&at, &b)| (at, b)).collect();
-                hits.sort_unstable_by_key(|&(at, _)| at);
-                h = (h ^ hash_debug(&hits)).wrapping_mul(0x0000_0100_0000_01b3);
-                h = (h ^ t.car.collision.cells.words_hash()).wrapping_mul(0x0000_0100_0000_01b3);
-                (h ^ t.car.collision.links.words_hash()).wrapping_mul(0x0000_0100_0000_01b3)
-            }),
-            ("core", hash_debug(&t.core)),
-            ("entities", t.entities.words_hash()),
-            ("consts", consts.unwrap_or(0)),
-        ])
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rerbr_water::{Cell, Field, Setting, Tile, TILE};
+
+    /// A map of one tile of road at height 0 from the origin, every cell at `wetness` and `depth_um` deep.
+    fn field(wetness: f32, depth_um: u16) -> Field {
+        let cell = Cell { depth_um, wetness: (wetness * 65535.0) as u16, relief_um: 0, flags: Cell::ROAD };
+        let tile = Tile { origin: [0, 0], cells: vec![cell; TILE * TILE], heights: vec![0.0; TILE * TILE] };
+        Field::new(Setting::of_mat_words("normal", "wet").unwrap(), vec![tile])
+    }
 
     #[test]
-    fn a_road_reads_its_family_at_the_map_s_wetness_and_other_ground_its_own() {
-        let tags = 0..rbr_formats::world::TAGS;
-        let road = tags.clone().find_map(rerbr_water::family).expect("a road family");
-        let [dry, damp, wet] = road.ids.map(surface_read);
-        // Any of the three records reads its family's record at the wetness, whole at each record's factor.
-        for tag in road.ids {
-            assert_eq!(surface_in_water(tag, 0.0).friction_static, dry.friction_static);
-            assert_eq!(surface_in_water(tag, road.water[1]).friction_kinetic, damp.friction_kinetic);
-            assert_eq!(surface_in_water(tag, 1.0).wetness, wet.wetness);
-            assert_eq!(surface_in_water(tag, 0.5).class, surface_read(tag).class);
-        }
-        let between = surface_in_water(road.ids[2], (road.water[0] + road.water[1]) / 2.0);
-        let mid = (dry.friction_static + damp.friction_static) / 2.0;
-        assert!((between.friction_static - mid).abs() < 1e-5, "{} against {mid}", between.friction_static);
-        let other = tags.clone().find(|&t| rerbr_water::family(t).is_none()).expect("a tag that is not a road");
-        assert_eq!(surface_in_water(other, 1.0), surface_read(other));
+    fn a_hit_on_the_map_s_road_takes_its_wetness_and_water_and_off_it_keeps_its_own() {
+        let tag = (0..256).find(|&t| rerbr_water::family(t).is_some()).unwrap();
+        let hit = GroundHit {
+            point: [5.0, 5.0, 0.0],
+            normal: [0.0, 0.0, 1.0],
+            surface_tags: [tag; 2],
+            surface_blend: 0.0,
+            wetness: 0.5,
+            soil_depth: 0.0,
+            water_depth: None,
+        };
+        let (dry, soaked) =
+            (with_water(hit.clone(), Some(&field(0.0, 0))), with_water(hit.clone(), Some(&field(1.0, 3000))));
+        assert!(dry.wetness < soaked.wetness, "{} {}", dry.wetness, soaked.wetness);
+        assert_eq!(dry.water_depth, Some(0.0));
+        assert!((soaked.water_depth.unwrap() - 0.003).abs() < 1e-6);
+        let off = GroundHit { point: [-5.0, -5.0, 0.0], ..hit.clone() };
+        assert_eq!(with_water(off.clone(), Some(&field(1.0, 3000))), off);
+        assert_eq!(with_water(hit.clone(), None), hit);
+        assert_ne!(surface_in_water(tag, 1.0), surface_in_water(tag, 0.0));
     }
 }
