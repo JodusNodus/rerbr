@@ -2,7 +2,8 @@
 
 use crate::scan::Entry;
 use crate::slots::{file_rank, file_role, Role};
-use rbr_car_spec::car::{Car, Source};
+use crate::{insert_patch, PatchDest, SURFACES};
+use rbr_car_spec::car::{Car, Source, WHEELS};
 use rbr_car_spec::parts::{DiffKind, InitPose, Reference};
 use rbr_car_spec::Layout;
 use rbr_physics::fpu::Precision;
@@ -189,7 +190,7 @@ fn vec4(v: Vec3) -> Vec4 {
     Vec4 { x: v.x, y: v.y, z: v.z, w: 0.0 }
 }
 
-/// One wheel's pose at the strut's rest travel on the default tarmac setup, by the physics' own functions (`wheel::refresh`):
+/// One wheel's pose at the strut's rest travel on the view's default setup (tarmac's for all surfaces), by the physics' own functions (`wheel::refresh`):
 /// the strut's travel is the rest travel, the steering is centred, nothing is damaged.
 pub fn pose(view: &View, w: usize, tyre_radius: f64, travel: Option<f32>) -> Option<InitPose> {
     pose_parts(view, w, tyre_radius, travel).map(|p| p.pose)
@@ -392,6 +393,7 @@ pub fn fill_parts(view: &View, car: &mut Car) {
             }
         }
     }
+    patch_surface_poses(view, car, radius);
     if let [lf, rf, lr, rr] = centres[..] {
         let mean = |v: [f64; 4]| v.iter().sum::<f64>() / 4.0;
         car.reference = Reference {
@@ -400,5 +402,25 @@ pub fn fill_parts(view: &View, car: &mut Car) {
         };
         let rule = "the rear wheel centres' x; the contact points' z at the init pose".to_owned();
         car.provenance.insert("reference".into(), Source::Derived(rule));
+    }
+}
+
+/// Each surface's own rest pose and motion ratio, where its files (the strut's stops, the links) and default setup (the
+/// tilt, the tie rod, the top mount, the platform) give others than the base's: derived views like the base's, in the
+/// surface's variant.
+fn patch_surface_poses(view: &View, car: &mut Car, radius: f64) {
+    for s in SURFACES {
+        let own = View { surface: Some(s), ..*view };
+        let dest = PatchDest::Variant(s.to_owned());
+        for (w, name) in WHEELS.into_iter().enumerate() {
+            let at_init = pose(&own, w, radius, None);
+            if at_init.is_some() && at_init != car.suspension[w].at_init {
+                insert_patch(car, &dest, &format!("suspension.{name}.at_init"), serde_json::json!(at_init));
+            }
+            let ratio = centre_motion_ratio(&own, w);
+            if ratio.is_some() && ratio != car.suspension[w].motion_ratio_at_init {
+                insert_patch(car, &dest, &format!("suspension.{name}.motion_ratio_at_init"), serde_json::json!(ratio));
+            }
+        }
     }
 }

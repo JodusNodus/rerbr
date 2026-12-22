@@ -69,7 +69,8 @@ pub fn with_player_setup(car: &Car, surface: &str, setup: &[Node]) -> Result<Car
 
 /// `car` with the spec setup `setup` (a saved `.json` setup: the full patch over the car's core and variant) added
 /// as the setup [`PLAYER`] for `surface`. A setup with no variant takes the surface's; one for another variant, an
-/// unknown patch path or a value that does not fit its field is an error.
+/// unknown patch path or a value that does not fit its field is an error. The links the setup changes move the
+/// wheels' rest poses ([`follow_links`]).
 pub fn with_spec_setup(car: &Car, surface: &str, setup: &Setup) -> Result<Car, String> {
     let variant = car.variant_for(surface).map(str::to_owned);
     let own = match (&setup.variant, &variant) {
@@ -81,7 +82,56 @@ pub fn with_spec_setup(car: &Car, surface: &str, setup: &Setup) -> Result<Car, S
     };
     let mut out = car.clone();
     out.setups.insert(PLAYER.to_owned(), Setup { variant: own, patch: setup.patch.clone() });
-    out.resolve(out.setups[PLAYER].variant.as_deref(), Some(PLAYER)).map_err(|e| format!("the setup: {e}"))?;
+    let resolved =
+        out.resolve(out.setups[PLAYER].variant.as_deref(), Some(PLAYER)).map_err(|e| format!("the setup: {e}"))?;
+    if let Some(radius) = resolved.tyre_radius.filter(|_| writes_links(car, surface)) {
+        let patch = follow_links(car, surface, &resolved, radius, &setup.patch)?;
+        out.setups.get_mut(PLAYER).expect("inserted above").patch = patch;
+    }
+    Ok(out)
+}
+
+/// The car's setup file for `surface` takes its links from the core: a namespace of plain text (a core of its own,
+/// `ngp-car fill --keep-core`) does not follow them.
+fn writes_links(car: &Car, surface: &str) -> bool {
+    let name = format!("setups/d_{surface}.lsp");
+    car.namespaces
+        .get(crate::NAMESPACE)
+        .and_then(|ns| ns.files.iter().find(|f| f.name.eq_ignore_ascii_case(&name)))
+        .is_some_and(|f| f.lines.iter().any(|l| l.contains("WheelAxisInclination") && l.contains("{{")))
+}
+
+/// `patch` (a spec setup's, `edited` the car resolved with it) with the wheels' rest poses its links give. The poses are
+/// derived views of the pack's files, so the wheel's tilt, the tie rod, the top mount and the platform go into the
+/// surface's default setup file and the car's own pose moves by what that changed, as [`with_player_setup`] has it. The
+/// poses `patch` carries (a setup opened from a setup file) are left out: they are this same change.
+fn follow_links(car: &Car, surface: &str, edited: &Car, radius: f64, patch: &Patch) -> Result<Patch, String> {
+    const LINKS: [&str; 4] = ["axle_inclination", "tie_rod_length", "top_mount_choice", "platform_height"];
+    let is_pose = |path: &str| path.starts_with("suspension.") && path.contains("at_init");
+    let mut out: Patch = patch.iter().filter(|(path, _)| !is_pose(path)).map(|(k, v)| (k.clone(), v.clone())).collect();
+    let default = car.default_setup_for(surface);
+    let own = car.resolve(car.variant_for(surface), default).map_err(|e| format!("the car's default setup: {e}"))?;
+    let json = |car: &Car| serde_json::to_value(car).map_err(|e| e.to_string());
+    let (own, edited) = (json(&own)?, json(edited)?);
+    let mut with_links = default.map(|name| car.setups[name].clone()).unwrap_or_default();
+    with_links.variant = car.variant_for(surface).map(str::to_owned);
+    let mut moved = false;
+    for wheel in rbr_car_spec::car::WHEELS {
+        for link in LINKS {
+            let path = format!("suspension.{wheel}.{link}");
+            let value = core_value(&edited, &path).filter(|v| !v.is_null());
+            if let Some(value) = value.filter(|v| core_value(&own, &path) != Some(*v)) {
+                with_links.patch.insert(path, value.clone());
+                moved = true;
+            }
+        }
+    }
+    if moved {
+        let mut linked = car.clone();
+        linked.setups.insert(format!("default-{surface}"), with_links);
+        let poses = |car: &Car| crate::surface_poses(&export(car)?, surface, radius);
+        diff(&poses(car)?, &poses(&linked)?, Some(&own), "", "", &mut out, &mut Vec::new())?;
+    }
     Ok(out)
 }
 

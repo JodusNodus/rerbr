@@ -196,6 +196,20 @@ pub fn settle(car: &mut Car, world: &mut FlatPlane, seconds: f32) -> RestReport 
     report(car)
 }
 
+/// [`settle`] in `releases` parts, the tyres let go between them ([`Car::relax_tyres`]): each lowers the car by what the
+/// scrub of the last held up, so it comes to rest on its springs alone, as a car rolled to the spot does.
+pub fn settle_rolled(car: &mut Car, world: &mut FlatPlane, seconds: f32, releases: usize) -> RestReport {
+    let part = seconds / releases as f32;
+    settle(car, world, part);
+    for _ in 1..releases {
+        car.relax_tyres();
+        for _ in 0..(part / STEP).round() as usize {
+            car.step(STEP, &CarControl::default(), world);
+        }
+    }
+    report(car)
+}
+
 fn report(car: &Car) -> RestReport {
     let pose = car.pose();
     let wheels = car.wheels();
