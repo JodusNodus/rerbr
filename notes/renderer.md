@@ -3275,11 +3275,11 @@ maximum. Quick with two binaries: about 2.5 to 4 minutes.
 
 ## Daylight and colour (2026-12-21)
 
-In cockpit daylight the meter uses the scene beyond 3.5 m, excluding the dash and bonnet from both luminance
-and the sunlit fraction. The cabin shares the exterior exposure. Through twilight the histogram returns to 5:1
-exterior to cabin, since metering only the headlight beam darkened the far bend at Lucéram. An empty histogram
-keeps the previous adapting luminance. The transition uses solar elevation (0° to 2.9°), since heavy cloud
-can lower the sky level at noon. Six cockpit and bonnet comparisons, Lucéram night rain byte-identical to before.
+Cockpit, bonnet and bumper meter the same 128×64 forward view from the unadjusted seat, 75° across, aimed
+4.6° down (`renderer::road_meter`). Once per frame the surroundings pass draws the stage with lamps and no car.
+The histogram reads its colour, depth and inverse. Screen fog, glare, local highlights and glass stay view-specific.
+Other cameras keep their screen meter. Across matched scenery patches the median cockpit–bonnet brightness gap
+fell from 41 to 7 of 255 at Pirttikulma and 54 to 11 at Bois de Bie, but rose from 12 to 16 in Lucéram drizzle.
 
 Overcast window light samples eight directions 30° above the horizon from the car's blended probes, relative to
 open sky. Apply the 0.45–1 window factor before shadow fill, retaining the local overhead reference. Dark trim on
