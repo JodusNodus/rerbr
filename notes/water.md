@@ -54,10 +54,17 @@ Build (per cell, in order):
   NGP's tyre the blend is the original's (`Models::water_at` reads the map only with a tyre model set): the gate's drive
   is unchanged, and `the_water_map_moves_the_car_under_our_tyre_alone` (rbr-standalone) checks both on 21_O damp.
 - Physical car: `GroundHit::water_depth` and `WorldQuery::surface_at` (`StageWorld`'s family blend at the hit).
-- Our tyre: the partial hydroplaning (`brush::partial_lift`) on the map's depth in place of the uniform 0.7 mm film
-  (`wet_speed_factor_at`, equal to the old factor at that film); the thin film's loss stays on the wetness (its
-  calibration). Deep water is the fit carried past its 0.2-1.5 mm films: a new tyre keeps 0.90 / 0.71 at 100 km/h in
-  10 / 20 mm, one worn to 1.6 mm 0.37 at 80 km/h in 10 mm (ADAC: worn tyres aquaplane from 60-70 km/h in 8 mm).
+- Our tyre (`brush::wet_speed_factor_at`): the map's depth is water on top of the film the wet calibration counts (W
+  times 0.7 mm), so where the map holds none (most of a tarmac road: Gallaway's film over the texture's tops is near 0
+  at 6 mm/h on short drainage paths) the factor is the old one and every calibration holds. More water costs grip at
+  speed: the thin film's loss follows Reimpell & Sponagel's curves against the film (0.2 / 0.5 / 0.7 / 1 mm: 0.0014 /
+  0.0058 / 0.0074 / 0.0097 per m/s, held past 1 mm) and the tread's partial hydroplaning takes the whole film. Taking
+  the depth in place of the film (to 2026-12-22) left a worn tyre without its calibrated hydroplaning on most of a
+  road (20 % tread at 140 km/h 0.91 against 0.71). Along the drive line, wet, normal wear: 417_M new tread 0.946-0.959
+  (p1-p90) at 100 km/h, 0.89-0.92 at 140, 20 % tread 0.72-0.87 at 100; 42_M (no film over its texture) the old factor
+  within 0.003; at 50 km/h no change but in deep puddles. Deep water is the fit carried past its 0.2-1.5 mm films: a
+  new tyre keeps 0.88 / 0.69 at 100 km/h in 10 / 20 mm, one worn to 1.6 mm 0.34 at 80 km/h in 10 mm (ADAC: worn
+  tyres aquaplane from 60-70 km/h in 8 mm).
 - Standing water's displacement drag 1/2 rho C_D b h v^2 (C_D 0.75, ESDU 83042 via NLR-TP-2001-242), b the tread width,
   faded in over 0.5-1.5 mm: 1.16 kN at 20 mm, 0.2 m, 100 km/h. A moment on the wheel, as the rolling resistance (a
   patch force on a free wheel gives no net drag), not heat in the tyre.

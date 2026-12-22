@@ -442,18 +442,35 @@ pub fn wet_speed_factor(w: f64, v: f64, d: f64, loss: f64) -> f64 {
     thin_film(w, v, loss) * wet_loss(w, v, d) / wet_loss(w, v, 1.0)
 }
 
-/// [`wet_speed_factor`] on water `h` deep above the texture's tops, m (the water map's, `notes/water.md`): the thin
-/// film's loss at the wetness as before (its calibration is the stage's, rain and all), times the partial hydroplaning
-/// of the tread `d` on the water as it stands over the new tread's on the uniform film the thin film's calibration
-/// counts ([`wet_loss`] at 1): equal to [`wet_speed_factor`] where `h` is that film (W times [`FILM_MAX`]), less
-/// grip in puddles (a new tyre lifts there too, toward [`V_TOTAL`]), more where the road drains, at most 1 and never
-/// below [`WET_KEPT`]. Deep water is [`partial_lift`]'s fit carried past its 0.2-1.5 mm films: a new tyre keeps 0.90 /
-/// 0.71 at 100 km/h in 10 / 20 mm, one worn to 1.6 mm 0.37 at 80 km/h in 10 mm.
+/// Reimpell & Sponagel's thin-film loss per m/s over 60 km/h against the film, mm (the curves [`THIN_FILM_LOSS`] is
+/// read from; the 1 mm curve's 100 and 140 km/h points 0.0095 and 0.0099): the speed loss grows with the water the
+/// patch must squeeze out. Held past 1 mm, where [`partial_lift`] takes over.
+const THIN_FILM_BY_FILM: [(f64, f64); 5] = [(0.0, 0.0), (0.2, 0.0014), (0.5, 0.0058), (0.7, 0.0074), (1.0, 0.0097)];
+
+/// [`THIN_FILM_BY_FILM`] at the film `h`, m, over its value at the game's film [`FILM_MAX`].
+fn thin_film_share(h: f64) -> f64 {
+    let mm = (h * 1e3).clamp(0.0, 1.0);
+    let k = THIN_FILM_BY_FILM.windows(2).position(|p| mm <= p[1].0).unwrap_or(THIN_FILM_BY_FILM.len() - 2);
+    let (a, b) = (THIN_FILM_BY_FILM[k], THIN_FILM_BY_FILM[k + 1]);
+    (a.1 + (b.1 - a.1) * (mm - a.0) / (b.0 - a.0)) / THIN_FILM_BY_FILM[3].1
+}
+
+/// [`wet_speed_factor`] with water `h` deep above the texture's tops, m (the water map's, `notes/water.md`), on top of
+/// the film the wet calibration counts (W times [`FILM_MAX`]: the map holds what the road gathers beyond a wet road's
+/// film, near nothing where it drains). Equal to [`wet_speed_factor`] where `h` is 0, so the calibrations hold on most
+/// of a road; on more water the thin film loses as Reimpell's curves do against the film ([`THIN_FILM_BY_FILM`], the
+/// wetness raised to the film's share and never lowered) and the tread lifts on the whole film ([`partial_lift`]):
+/// less grip at speed in streams and puddles, at most 1 and never below [`WET_KEPT`]. Deep water is [`partial_lift`]'s
+/// fit carried past its 0.2-1.5 mm films: a new tyre keeps 0.88 / 0.69 at 100 km/h in 10 / 20 mm, one worn to 1.6 mm
+/// 0.34 at 80 km/h in 10 mm.
 pub fn wet_speed_factor_at(w: f64, v: f64, d: f64, loss: f64, h: f64) -> f64 {
+    let h = h.max(0.0);
     if w <= 0.0 && h <= 0.0 {
         return 1.0;
     }
-    (thin_film(w, v, loss) * partial_lift(v, d * TREAD_NEW, ROAD_TEXTURE, h) / wet_loss(w, v, 1.0)).clamp(WET_KEPT, 1.0)
+    let film = w.max(0.0) * FILM_MAX + h;
+    let thin = thin_film(w.max(thin_film_share(film)), v, loss);
+    (thin * partial_lift(v, d * TREAD_NEW, ROAD_TEXTURE, film) / wet_loss(w, v, 1.0)).clamp(WET_KEPT, 1.0)
 }
 
 /// Water's density, kg/m^3.
@@ -1563,13 +1580,20 @@ mod tests {
     }
 
     #[test]
-    fn the_water_map_s_uniform_film_is_the_old_wet_factor() {
-        for (w, v, d) in [(1.0, 20.0, 1.0), (1.0, 35.0, 0.2), (0.25, 30.0, 0.5), (1.0, 10.0, 0.0)] {
+    fn no_water_on_the_map_is_the_old_wet_factor_and_more_costs_grip_at_speed() {
+        for (w, v, d) in [(1.0, 20.0, 1.0), (1.0, 35.0, 0.2), (0.25, 30.0, 0.5), (1.0, 10.0, 0.0), (0.4, 39.0, 1.0)] {
             let old = wet_speed_factor(w, v, d, THIN_FILM_LOSS);
-            let at = wet_speed_factor_at(w, v, d, THIN_FILM_LOSS, w * FILM_MAX);
+            let at = wet_speed_factor_at(w, v, d, THIN_FILM_LOSS, 0.0);
             assert!((old - at).abs() < 1e-12, "w {w} v {v} d {d}: {old} against {at}");
         }
         assert_eq!(wet_speed_factor_at(0.0, 30.0, 1.0, THIN_FILM_LOSS, 0.0), 1.0);
+        assert!((thin_film_share(FILM_MAX) - 1.0).abs() < 1e-12);
+        // A stream across the road (0.3 mm over the film) costs a new tyre a little at 100 km/h, nothing at 60.
+        let stream = wet_speed_factor_at(1.0, 100.0 / 3.6, 1.0, THIN_FILM_LOSS, 0.3e-3);
+        let road = wet_speed_factor_at(1.0, 100.0 / 3.6, 1.0, THIN_FILM_LOSS, 0.0);
+        assert!(stream < road && stream > road - 0.03, "{stream} against {road}");
+        let slow = wet_speed_factor_at(1.0, 60.0 / 3.6, 1.0, THIN_FILM_LOSS, 0.3e-3);
+        assert_eq!(slow, wet_speed_factor_at(1.0, 60.0 / 3.6, 1.0, THIN_FILM_LOSS, 0.0));
     }
 
     #[test]
