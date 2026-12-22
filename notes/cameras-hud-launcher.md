@@ -193,7 +193,7 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   physical car refuses anyway).
 - The launcher offers no tuning of the brush tyre (user decision 2026-11-13; its Experimental tuning section, the
   `[launcher] tyre_tuning` key and the Drive page's note are gone; an older file's key is not read). `rbr-standalone
-  --tyre-tuning` stays for the tyre research ([tyre-model.md](tyre-model.md#experimental-tuning)).
+  --tyre-tuning` stays for the tyre research ([tyre-evidence.md](tyre-evidence.md)).
 
 - The game's quality settings and music are not offered (user decisions).
 - Sources (user decisions 2026-12-03, [sources.md](sources.md)): Settings › General lists the sources in the
@@ -538,7 +538,7 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   left-foot threshold, which say what `rbr_physics::vcu::locks` does. `--screenshot` also writes
   `setup-changed-<n>.png` with some values stepped.
 - The setup page's hints against the physics (2026-11-12; the code, and the i20 on the pads with one value changed,
-  `notes/tyre-model.md` "Setup's reach"). Camber: the value is the axle's tilt on its strut and runs against the camber
+  `notes/tyre-evidence.md` "Setup's reach"). Camber: the value is the axle's tilt on its strut and runs against the camber
   (a degree more of it leans the top 0.96-1.16° further in; the i20, Fiesta Rally2, quattro A2, Escort Mk II and the
   slot cars 0 and 5 alike), so the hint says so and the diagram draws each wheel's lean against the compared setup's
   upright outline: the camber itself needs the strut's lean at the ride height, which the launcher does not have.

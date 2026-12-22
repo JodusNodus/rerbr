@@ -292,6 +292,7 @@ pub fn serve_frames<'a>(
     mut input: impl Read,
     mut output: impl Write,
     mut pilot: Option<Pilot<'a>>,
+    mut log: Option<Box<dyn Write>>,
 ) -> Result<(Live<'a>, String), String> {
     let mut last: Option<Vec<u8>> = None;
     let mut magic = [0; 4];
@@ -301,6 +302,9 @@ pub fn serve_frames<'a>(
     }
     if magic != LOG_MAGIC {
         return Err("--frames: not a frame stream (RTF1)".to_owned());
+    }
+    if let Some(log) = log.as_mut() {
+        log.write_all(&LOG_MAGIC).map_err(|e| e.to_string())?;
     }
     let (mut frames, mut checked, mut steps) = (0, 0, 0);
     // The frame that starts the stage: the first, and the first after a restart.
@@ -314,6 +318,9 @@ pub fn serve_frames<'a>(
         let mut frame = Logged::from_bytes(&bytes);
         if frame.is_restart() {
             live.restart();
+            if let Some(log) = log.as_mut() {
+                log.write_all(&Logged::RESTART.to_bytes()).map_err(|e| e.to_string())?;
+            }
             first = true;
             continue;
         }
@@ -335,10 +342,14 @@ pub fn serve_frames<'a>(
             }
             checked += 1;
         }
+        logged(&mut log, &live, frame.payload, frame.periods, substeps)?;
         let answer = live.answer_bytes(&frame.payload, pre, live.next_step() - pre);
         output.write_all(&answer).and_then(|()| output.flush()).map_err(|e| e.to_string())?;
         last = Some(answer);
         (frames, steps) = (frames + 1, steps + substeps);
+    }
+    if let Some(log) = log.as_mut() {
+        log.flush().map_err(|e| e.to_string())?;
     }
     Ok((live, format!("{frames} frames ({steps} steps), {checked} compared, all equal")))
 }
@@ -365,7 +376,6 @@ pub fn serve_replay<'a>(
     mut output: impl Write,
     pace: Pace,
     mut trace: Option<&mut crate::replay_trace::ReplayTrace>,
-    tyre: Option<(u32, &str)>,
 ) -> Result<(Live<'a>, String), String> {
     let (first, rest) = frames.split_first().ok_or("the replay has no frames")?;
     let shared = spawn_reader(input);
@@ -397,8 +407,6 @@ pub fn serve_replay<'a>(
     let mut answering = start(&mut live, &mut output)?;
     let period = Duration::from_secs_f64(f64::from(live.clock.step));
     let (mut next, mut steps) = (0, 0u64);
-    // `--replay-tyre`: once the tyre model changes, the drive's inputs run on uncompared.
-    let mut free = false;
     'run: loop {
         let feed = wake.wait_while(lock.lock().unwrap(), |f| !f.running && f.end.is_none()).unwrap();
         if feed.end.is_some() {
@@ -451,14 +459,7 @@ pub fn serve_replay<'a>(
                 }
             }
             let (_, substeps) = live.run(&frame.payload, frame.periods, false)?;
-            if !free {
-                compare(&live, next + 1, frame, substeps)?;
-            }
-            if let Some((at, model)) = tyre.filter(|&(at, _)| !free && live.next_step() >= at) {
-                live.switch_tyre_model(model)?;
-                free = true;
-                eprintln!("rbr-standalone: --replay-tyre: {model} from step {} (asked {at})", live.next_step());
-            }
+            compare(&live, next + 1, frame, substeps)?;
             (next, steps) = (next + 1, steps + u64::from(substeps));
             if substeps > 0 {
                 write(&mut output, &step_record(&live, 0).to_bytes()).map_err(|e| e.to_string())?;
@@ -475,11 +476,7 @@ pub fn serve_replay<'a>(
             }
         }
     }
-    let equal = match tyre {
-        Some((at, model)) if free => format!("equal to step {at}, then tyre model {model}"),
-        _ => "all equal".to_owned(),
-    };
-    Ok((live, format!("{} of {} frames ({steps} steps) run, {equal}", next + 1, frames.len())))
+    Ok((live, format!("{} of {} frames ({steps} steps) run, all equal", next + 1, frames.len())))
 }
 
 /// The clock's figures, printed at the end.

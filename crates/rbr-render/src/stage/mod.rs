@@ -252,6 +252,10 @@ pub struct Stage {
     /// The people a BTB stage's author stood along it as scenery, gathered into groups (`rbr_btb::people`, stage
     /// space); empty on any other stage. Ours: the sound's crowd hears them ([`crate::people`]).
     pub people: Vec<rbr_btb::people::Group>,
+    /// The water map in the damp and the wet (`rerbr_water`, ours, `notes/water.md`): the map the physics reads, built
+    /// from the same `.col` and `.mat`; the wet road's puddles and its film's patches lie by it
+    /// (`renderer::water_map`), the spray and the sound splash by it. `None` when dry, or without road.
+    pub water: Option<Arc<rerbr_water::Field>>,
     pub report: LoadReport,
 }
 
@@ -528,9 +532,27 @@ mod interactive_tests {
 /// ground textures. No texture file is read yet
 /// ([`Stage::load_textures`]).
 pub fn load(maps: &Path, name: &str, selection: Selection) -> Result<Stage, Error> {
-    if btb::is_btb(name) {
-        return btb::load(maps, name, selection);
-    }
+    // The water map builds beside the stage (up to 2 s on the largest).
+    std::thread::scope(|s| {
+        let water = s.spawn(|| water_map(maps, name, selection));
+        let stage =
+            if btb::is_btb(name) { btb::load(maps, name, selection) } else { load_stage(maps, name, selection) };
+        Ok(Stage { water: water.join().ok().flatten(), ..stage? })
+    })
+}
+
+/// Stage `name`'s water map for `selection` ([`Stage::water`]).
+fn water_map(maps: &Path, name: &str, selection: Selection) -> Option<Arc<rerbr_water::Field>> {
+    let setting = rerbr_water::Setting::of_mat_words(selection.wear.as_str(), selection.weather.as_str())?;
+    let col = rbr_formats::col::parse(&std::fs::read(stage_files::file_in(maps, name, "col")).ok()?).ok()?;
+    let mat = rbr_formats::mat::parse(&std::fs::read(stage_files::file_in(maps, name, "mat")).ok()?).ok()?;
+    let trk = rbr_formats::trk::parse(&std::fs::read(stage_files::file_in(maps, name, "trk")).ok()?).ok()?;
+    let field = rerbr_water::build(&col, &mat, Some(&trk), setting);
+    (!field.tiles().is_empty()).then(|| Arc::new(field))
+}
+
+/// [`load`] of a stage that is not BTB, without its water map.
+fn load_stage(maps: &Path, name: &str, selection: Selection) -> Result<Stage, Error> {
     let lbs_bytes = read(&stage_files::file_in(maps, name, "lbs"))?;
     // Some RSF stages (299, 300) keep their geometry, object lanes and visibility entries in a `.lb2` beside the
     // `.lbs`, framed as `.lbs` chunks; RSF's plugin loads them from there (its `lbsloading.log`).
@@ -678,6 +700,7 @@ pub fn load(maps: &Path, name: &str, selection: Selection) -> Result<Stage, Erro
         driveline: driveline(maps, name),
         roads: None,
         people: Vec::new(),
+        water: None,
         report,
     })
 }

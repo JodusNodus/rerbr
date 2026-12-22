@@ -1070,22 +1070,27 @@ probably fit the wrong hour.
   dark green (0, 56, 8), reads grey under the overcast sky by the shared clear coat, its rear window's top strip is
   opaque green (0, 132, 51, alpha 255) and the beige dash panel is in its texture: the car's own art. Escort, GC8
   golden chase and the Escort cockpit byte-identical, Clio 0.001 % RMSE.
-- Glass seen from outside with the day's light (ours, 2026-10-28; `GLASS_*` in `shader.wgsl`): the reflection takes
-  its own weight, the pane absorbs at least half the view, so the crew dims and the sky and trees mirror (0.8 and
-  0.6 read as milky fog). Only the window parts; the lamps' glass and the in-car view keep the old look. Dry day
-  shots change on every car (glass only); scene pass unchanged (2.93 ms, rain fly-by). Tried and dropped: 1.7 px
-  enlarged drops (aliasing speckle); lighting the cabin from outside (no visible change).
+- Neutral car glass (user's decision, 2026-12-22; `glass_printed` in `shader.wgsl`, `glass::printed`): a window's
+  translucent texels, painted as a tint for the game's look, neither darken nor colour the view, from inside or out;
+  only what is printed on the glass shows, lit (alpha from 0.5, wholly at 0.75, or chroma 0.3 to 0.45). A window part's
+  blended faces are its pane whatever their class (`car::tag_meshes`: the Clio Rally3's `i_window_*` are
+  `CarTextureNoDirt`). The windscreen's dust takes the same rule (`Tints`). Measured, the model's glass alone passed
+  0.65 (Clio Rally3), 0.81 (Fiesta Rally2), 0.95 (GR Yaris), 1.0 (i20, quattro) of the view in the cockpit; the pane's
+  Fresnel (`glass.wgsl`) 0.80 to 0.91 stays. From outside the cabin now shows through the rear window (the Clio
+  Rally3's exterior cabin reads a light grey).
+- Glass seen from outside with the day's light (ours, 2026-10-28; `shader.wgsl`): the reflection takes its own
+  weight. Only the window parts; the lamps' glass and the in-car view keep the old look. Tried and dropped: 1.7 px
+  enlarged drops (aliasing speckle); lighting the cabin from outside (no visible change); the pane absorbing at least
+  half the view (`GLASS_ABSORB`, until 2026-12-22, above).
   The water film's cells (48x24, `wet_layer` in `glass.wgsl`) add a soft layer, wiper-swept areas clearer; outside
   views only, cockpit byte-identical.
 - Car glass seen from inside with the day's light (ours, 2026-11-29, user: the windscreen "reflects outside and
   inside"; the glass branch of `shade_car`): no reflection of the surroundings cube and no opacity from it. The ray the
   glass sends back from the eye goes into the cabin, which hides the outside the cube holds, so sky and trees lay over
   the view ahead; the glass has no reflection from inside (the windscreen's cabin reflection, removed 2026-12-03, below). Outside views and the door mirrors unchanged. User-tested in the M3 E36 cockpit; no shots compared.
-- `CarIntGlass` in the in-car view with the day's light (ours, 2026-10-26; `shader.wgsl`): translucent texels darken
-  what is seen through them, near-opaque ones (sun strips, visors) stay lit. A light texel (stage 52's `i_window_f`,
-  grey 134 at alpha 85) greyed the view in overcast and wet. 12 community cars checked; additions off byte-identical.
-  Coloured texels stay lit too (chroma 0.15 to 0.3, `INT_GLASS_PRINTED_CHROMA`, 2026-10-30): the M3 E30's yellow
-  banner is drawn at alpha 0.47 and went dark against the sky; its clear glass is grey at 0.22.
+- `CarIntGlass` in the in-car view with the day's light (ours, 2026-10-26; `shader.wgsl`): near-opaque texels (sun
+  strips, visors) and coloured ones (the M3 E30's yellow banner at alpha 0.47) stay lit; the rest passes the view
+  (neutral glass, above). Lit as in the game, a light texel (stage 52's `i_window_f`, grey 134 at alpha 85) greyed it.
 
 ## Lights
 
@@ -1940,16 +1945,14 @@ needles and displays from RBRHUD's gauges, drawn into the dial textures from the
 `needles.rs` (ours): a model's needle meshes turned about their pivots by its gauges file
 (`notes/cameras-hud-launcher.md`).
 
-## Static wet roads (2026-12-20)
+## Static wet roads (2026-12-20; the water map 2026-12-21)
 
-Drizzle on damp tarmac (2026-12-21) uses the road's hollows and wear to break up the sheen, with roughness
-0.40 down to 0.13 in wet spots. Grip stays uniformly damp. The bend beyond the bridge at Lescheraines–Arith
-is visible through the sparse drops with the new preset.
-
-Local slopes (user's pick). Wet gravel has longer, rain-sensitive wheel tracks that break on grades. Wet asphalt
-keeps a thicker film near the edges and in local hollows, a thinner film on slopes. No accumulation or drainage
-pass. Spray keeps its own coverage estimate. Sipirkakim bonnet shows separate tracks, Bois de Bie retains verge
-reflections, Lucéram changes little. Dry Odry and damp Sipirkakim captures were byte-identical to baseline.
+Since 2026-12-21 the stage's water map (`notes/water.md`, the map the physics reads) places the puddles, sets wet
+tarmac's film thickness and the damp road's patches, and the spray's and the sound's standing water (user decision:
+it replaces the tuned placement; `renderer::water_map`, `map_water` in `water.wgsl`). Gone: the noise puddles, the
+gravel's wheel-track water and the vertex lowness. Off the map (ground the collision does not call road) the film keeps
+its noise and no water stands. Drizzle on damp tarmac (2026-12-21) breaks up the sheen by the film's patches and the
+map's wetter spots, roughness 0.40 down to 0.13.
 
 ## Enhancements
 
@@ -2063,6 +2066,10 @@ until 158 m off, and the one worker built every bare tile again at each share st
   indices, the meshes' memory the limit on a converted stage's grass everywhere); repeating the picture across a widened
   card instead of stretching it (the filtering cost); some of Joux Verte's full tiles reach `CAPACITY` (6400 cards,
   ground laid over ground) and are cut short.
+
+For BTB tracks with `[ReRbrGrass]` and `whole_track=1`, `grass::Line::WholeTrack` gives zero distance
+for the ground, occluders and tile density. The camera still sets the draw distance. The default stays
+a 40 m corridor (`whole_track_keeps_grass_tiles_beyond_the_driveline_band`).
 
 Grass made on the GPU (2026-11-22, `grass/made.rs`, `grass_made.wgsl`, `grass_cards.wgsl`; user goal "lots of grass,
 even in the distance" without the cost): replaced the CPU's tile meshes (`Ring`, `SLOTS`, ranks and shares, 765 MB).
@@ -2516,8 +2523,8 @@ Cabin bounce (2026-12-19, `Context::create_pipeline`): set `CABIN` on both stage
 fragment override, `vertex` decoded cabin bounce as stage light and the fitted sun mean as a signed sky direction.
 Lucéram 417M Golf at 6308, 14:30, 1600x900 against 863c8df90, a 12-tap local sun gather inside the vertex branch
 was byte-identical with the override missing. Once enabled the gather changed the bottom 350 rows by 1.09/255
-mean absolute channel value against the corrected bake alone, so leave it out. `cabin_irradiance` compresses the
-indirect daylight range on both qualities to preserve shaded detail under the shared exposure.
+mean absolute channel value against the corrected bake alone, so leave it out. `cabin_irradiance` no longer
+compresses the indirect daylight range (removed 2026-12-22 with the albedos lifted, light audit below).
 
 Glare chain's first level (2026-12-17, user decision, `fs_glare_first`): a 4 x 4 box in 4 bilinear taps in place of the
 13-tap filter, which the next levels keep. `post: bloom` 0.27 to 0.17 ms at 1080p, 0.44 to 0.26 at 1440p Ultra, 0.88 to
@@ -3296,6 +3303,23 @@ Cockpit, bonnet and bumper meter the same 128×64 forward view from the unadjust
 The histogram reads its colour, depth and inverse. Screen fog, glare, local highlights and glass stay view-specific.
 Other cameras keep their screen meter. Across matched scenery patches the median cockpit–bonnet brightness gap
 fell from 41 to 7 of 255 at Pirttikulma and 54 to 11 at Bois de Bie, but rose from 12 to 16 in Lucéram drizzle.
+The clouds' passes go first in the frame (2026-12-22, `Renderer::draw_clouds`): drawn with the view's, after the road
+meter, its first frame saw no cloud's shadow (every later one the last frame's), and a screenshot, whose frames share
+one time and so keep the first's exposure, of a car in a cloud's shadow under broken cloud adapted to the sun: Sunny
+forest and Sunny open bonnet 1310 and 2556 cd/m2 over a road of 576 and 811 (the screen meter 434 and 860), now 533 and
+807; cockpits the same, 1.3 and 1.7 stops; clear and overcast scenes unchanged.
+
+In the cockpit the road meter bins its light as seen through the windscreen: two faces' Fresnel at the meter's
+angle to the pane (`car::cabin::pane_through`, about 0.8), so the eye adapts to the glass. Matched scenery patches,
+cockpit against bonnet (of 255, before / after with neutral glass): Bois de Bie -11 / +3, Lucéram drizzle -16 / +4,
+Pirttikulma -7 / +3, Wythop (Clio Rally3) -27 / +7. Bonnet and bumper unchanged.
+
+Shadow side of the local exposure (2026-12-22, `SHADOW_FROM` in `post.wgsl`): where the broad light is more than 3
+stops under `KEY`, 0.7 of the deficit goes back to the exposure, at most 3 stops, by day only (faded with
+`LOCAL_NIGHT`); the broad light is held within 1 stop of the pixel's own either way, so the view out past a pillar is
+not lifted. With the cabin's compression then at half its stops, day cockpits at luma 4 of 255 or under: 23-55 %
+before, 11-45 % after (dusk 33 % / 34 %); bonnet views' scenery within 0.6 levels on average. From 2.5 stops it moved a sunny forest's
+scenery by over 8 levels on 10 % of its pixels, so 3. Night cockpit unchanged (68.8 % / 68.4 %).
 
 Overcast window light samples eight directions 30° above the horizon from the car's blended probes, relative to
 open sky. Apply the 0.45–1 window factor before shadow fill, retaining the local overhead reference. Dark trim on
@@ -3303,6 +3327,47 @@ the Peklo Impreza and Bois de Bie Yaris lost detail when both overhead and windo
 
 Daylight reduces cabin fill near windows, moderates overcast saturation and shades foliage by visible sky,
 with bright green crowns tending to 0.15 reflectance.
+
+## Light audit (ours, 2026-12-22)
+
+`viewer --light` (`renderer::Light`) writes beside a screenshot the light it showed: `<stem>.light.pfm`, the fogged
+scene the composite reads in cd/m2 (RGB floats), and `<stem>.light.json` with the adapting luminance and its EV100, the
+exposure, the day's sun (square on) and sky (on open level ground) in lux and the sun's elevation. Measured on the 10
+reference scenes (cockpit, bonnet; chart in chase), against published values (`~/rerbr-dev/references/light`: USNO
+Circular 171, Krochmann 1974, Darula and Kittler 2002, White 2017, Liu and Zhang 2025, Mefford and Flannagan 2003):
+
+- Sun and sky: the direct sun 64.6 klx at 13 degrees and 106 klx at 51 (USNO 51-54 and 101); the sky on open ground
+  5.4 klx at 13 degrees (4.5-8.5); clear at 28-51 degrees 8.0-9.9 klx (7.3-15). The "sunny" rows (broken cloud) 17.7,
+  23.2 and 30 klx at 28, 37 and 51 degrees, about 0.83 of IES's partly cloudy sky (0.3 + 45 sin h klx, three times its
+  clear one) and a modelled broken sky's 28 klx under an 81 klx sun (MDPI Appl. Sci. 11:9190, 2021): broken cloud gives
+  more sky light than clear or overcast (CIBSE). Overcast 7.8-12.5 klx (Krochmann's overcast 11.7-16.6, a dark one 9).
+- Adaptation: sunny open bonnet EV100 14.3 (sunny 15, hazy 14), but metered on the first frame's road without the
+  clouds' shadow it stood in: 12.7 since (`draw_clouds`, above; the cockpit shares from 21-23 below took the old
+  exposure); overcast and forest 10.6-11.2 (heavy overcast 12).
+- Outside at a low sun is physical: the flat chart in the sun at 13 degrees within 0.3 stops of Lambert under the
+  sun and sky; the gravel road an albedo of 0.11-0.14. The sun follows its height: Sunny open (621_M) with clear sky
+  at 09:00, 13:00 and 16:00 (28-51 degrees), the flat chart within 0.9-1.0 of Lambert at 13:00 and 16:00, the road
+  ahead an albedo of 0.12-0.15 and the grass 0.074-0.084 at each hour. Under the row's broken cloud the car stood in a
+  cloud's shadow at all three (the grass 0.011-0.022, the sky's light alone), which first read as the stage's sun held
+  fixed.
+- The road through the windscreen 300-1500 cd/m2 by day (measured cabins: 400-2000). The cabin 4-8 stops under
+  measured ones: roofs 0.0-1.3 cd/m2 in 8 of 9 day scenes, pillars mostly under 3, dash tops 0-320 (measured: dash top
+  100-400, ceiling and lower dash under 100, the interior's bulk 80-200). Both terms: the cabin textures shade as
+  albedos of 0.002-0.04 (luminance over `--debug-view cabin-light`'s irradiance; black plastic 0.04-0.05), and roofs and
+  pillars take 0.1-2.4 % of the open sky's light (a cabin's centre 1-6 % of the outside's, White 2017), their bounce
+  from the same dark albedos.
+
+Cabin albedos lifted (2026-12-22, `car::cabin::bake::albedo_lift`, `cabin_albedo`, `Shade::albedo_lift`): each cabin
+texture's area-weighted median face goes to a dark plastic's 0.04 by a power under `ALBEDO_MOST` (from 0.5, light
+texels kept, coloured buttons keep their colour), at least 0.01; textures already lighter are left (the quattro's and
+Impreza's). The bounce's bake takes the same albedos. `--debug-view cabin-albedo` shows them: every car's cabin median
+0.043-0.059, p10 at least 0.01, the Clio's white cage about 0.6. Dash tops (cd/m2) i20 sunny 68 to 240, Yaris overcast
+65 to 121, GR Yaris drizzle 10 to 94; day cockpits' pixels at luma 4 or under (01, 02, 04, 21, 22, 23) 45 / 21 / 27 /
+27 / 28 / 25 % to 32 / 12 / 17 / 14 / 21 / 11. Then the cabin's range compression came out (it lifted deep shade up
+to 1.9x and took a quarter off at the windows): dash tops within +-10 % (the Clio's 22 to 17), shaded faces half a
+stop to one darker (roofs 0.1-15, pillars 0.1-210, doors 0.6-890 cd/m2), the same scenes 41 / 17 / 23 / 20 / 24 / 14 %;
+night unchanged. Kept: `CABIN_INWARD` (the least a face mirrors of the cabin) and `CABIN_GAMMA` (with the lift, 2.2
+would give nearly the same curves). The post's shadow side stands in for the eye's local adaptation until an eye model.
 
 ## Colour chart (ours, 2026-12-14)
 

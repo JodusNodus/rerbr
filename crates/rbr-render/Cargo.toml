@@ -24,6 +24,7 @@ rbr-math = { path = "../rbr-math" }
 rbr-recording = { path = "../rbr-recording" }
 rbr-school = { path = "../rbr-school" }
 rbr-formats = { path = "../rbr-formats" }
+rerbr-water = { path = "../rerbr-water" }
 rbr-car-spec = { path = "../rbr-car-spec" }
 rbr-btb = { path = "../rbr-btb" }
 rbr-stage-edits = { path = "../rbr-stage-edits" }
@@ -36,6 +37,7 @@ egui = { version = "0.37", features = ["monochrome_emoji_fonts"] }  # 0.33 had t
 egui-wgpu = { version = "0.37", default-features = false }
 futures-executor = "0.3"
 glam = "0.33"
+half = "2.7"
 # The rescue helicopter's model (`rescue::model`), a glb in the binary.
 gltf = { version = "1.4", default-features = false, features = ["names", "utils"] }
 png = "0.18"

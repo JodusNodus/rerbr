@@ -114,8 +114,8 @@ fn vec4(l: [f32; 4]) -> Vec4 {
 }
 
 /// The pull of the passenger's `rate` and `offset` vectors towards rest, given the passenger's `velocity` and `dt`
-/// (s). Lanes 0-2 as the original. The work vector's lane 3 is 0: the original's is stack garbage (`harness/diverge.py`
-/// masks the lane-3 words it reaches). Returns the new `(rate, offset)`.
+/// (s). Lanes 0-2 as the original. The work vector's lane 3 is 0: the original's is stack garbage (masked in the
+/// recording compare). Returns the new `(rate, offset)`.
 pub fn pull_to_rest(rate: Vec4, offset: Vec4, velocity: Vec4, dt: f32) -> (Vec4, Vec4) {
     let (rate, offset, velocity) = (lanes(rate), lanes(offset), lanes(velocity));
     let mut work = [0.0f32; 4];

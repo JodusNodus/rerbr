@@ -225,7 +225,7 @@ impl TyreProbe {
 }
 
 /// `--tyre-image FILE` (with `--autopilot`): a memory image of the four wheels' tyre footprints at `step`,
-/// for the lab (`crates/rbr-tyre-lab/examples/ngp_transient.rs`). `FILE` holds records `base size bytes`
+/// for the tyre lab (retired; it runs on the `ngp-frozen` tag). `FILE` holds records `base size bytes`
 /// (u32 LE each) for each wheel's scratch, state, setup, wear table and contact
 /// record, plus NGP's `.data`; `FILE` with the extension `txt` is a text sidecar with the wheels' addresses
 /// and the thermal scalars the lab's `TyreThermal` needs. Capturing it does not change simulation values.

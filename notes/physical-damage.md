@@ -356,7 +356,7 @@ game's tyre wear words at its finish, `autopilot: NGP's ... tyre: ... worn`):
 | RSF 111 gravel, Fiesta | 2.14 / 2.15 / 1.96 / 1.95 (8.4 / 8.4 / 7.7 / 7.6) over 5.1 km | 0.34 / 0.31 / 0.33 / 0.32 over 5.3 km (1.3 / 1.2 / 1.2 / 1.2) | |
 | RSF 345 gravel, Fiesta | 14.8 / 14.8 / 13.0 / 13.0 (15.4 / 15.4 / 13.5 / 13.6) over 19.2 km | 0.23 / 0.23 / 0.25 / 0.25 over 19.5 km (`tyre-catalogue.md`, 2026-12-17) | Hankook, Sardinia (abrasive gravel, stages averaging 20 km): "usually around 13 to 14 percent per stage" |
 | RSF 345 gravel, Golf spec car | **73.6 / 74.4 / 5.4 / 5.5** (76.6 / 77.4 / 5.7 / 5.7), the fronts 10.6 MJ of frictional work against the Fiesta's 3.1 | not run | |
-| RSF 615, 389 snow, both cars | none: the snow type (`rally-snow`, studded) has no thermal state, so no wear (`catalogue.rs` test) | | studs' wear: not modelled (`tyre-model.md` "Ice") |
+| RSF 615, 389 snow, both cars | none: the snow type (`rally-snow`, studded) has no thermal state, so no wear (`catalogue.rs` test) | | studs' wear: not modelled (`tyre-evidence.md` "Ice") |
 
 (RSF 615 is a snow stage, tyre 6, not gravel.) Reading it: the abrasion coefficient is set to the one published figure (Fiesta, 345), so that row is by
 construction. NGP's wear is a cosmetic scale (1.8e-8 per unit of its work: a quarter of a percent over 345, 60 times smaller than ours, 2.6 to 6.5 times
@@ -385,7 +385,7 @@ ever carries or feeds grip.
 turned on, are three, all one table's fits (`brush.rs`): the slip stiffnesses × 2.6 / (d + 1.6), the dry peak and sliding friction × (1 + 0.167 (1 - d) (1 - W))
 and the wet partial hydroplaning against new (`wet_loss`). All three read the one tread-left value `d` (1 new): the removed switch was not an extra
 `1 - worn` factor on top, it was `d` itself, so there was nothing to double inside the brush: the dry gain fades with wetness as the wet loss takes over.
-Against NGP's `WearFtr` (grip × (1 - 0.025 to 0.05 × sector wear), tyre type's own, `tyre-model.md`) the sign is opposite, and NGP's tyre is not in the
+Against NGP's `WearFtr` (grip × (1 - 0.025 to 0.05 × sector wear), tyre type's own, `tyre-evidence.md`) the sign is opposite, and NGP's tyre is not in the
 physical car. Values at the wear a stage gives, from `brush.rs`:
 
 | Tread left d | Slip stiffness | Dry μ | Wet factor against new, 100 / 130 / 160 km/h (W 1) |

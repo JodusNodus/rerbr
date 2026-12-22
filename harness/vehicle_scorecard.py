@@ -1,4 +1,4 @@
-"""Measure the three cars on common pads. Run via scripts/heavy.sh, or read a completed batch with --read."""
+"""Measure NGP and Physical on common pads. Run via scripts/heavy.sh, or read a completed batch with --read."""
 import argparse
 import concurrent.futures
 import csv
@@ -16,7 +16,7 @@ import dev_env  # noqa: E402,F401
 import engine_scorecard as engine  # noqa: E402
 
 ROOT = Path(engine.REPO)
-PROFILES = ("ngp", "experimental", "physical")
+PROFILES = ("ngp", "physical")
 # Approximate readings of Velenis, Tsiotras & Lu (MED 2007), Fig 3c,d.
 # The same times are sampled for each control pair. None of these enter the controller.
 FIGURE = [(1.05, 77, 0), (2., 65, 3), (2.5, 54, 6), (3., 43, 14), (3.5, 32, 34), (4.05, 23, 42), (5., 19, 0)]
@@ -42,7 +42,7 @@ def run(work, name):
         (out / filename).unlink(missing_ok=True)
     cmd = [ROOT / "target/release/rbr-standalone", "--boot", "--car-tests", "--data", os.environ["RBR_DATA"],
            "--ngp-physics", os.environ["RBR_NGP_PHYSICS"], "--ct-tyre", "catalogue", "--ct-engine", "realistic",
-           "--ct-noise", "0", "--ct-step", "0.0013888889", "--ct-world", "flat", "--ct-pairing", "paired",
+           "--ct-noise", "0", "--ct-step", "0.0013888889", "--ct-world", "flat", "--ct-pairing", "plain",
            "--stage", "pad-" + name.split("-")[-1], "--ct-cars", car, "--ct-tests", tests, "--out", out]
     with (work / f"{name}.log").open("w") as log:
         subprocess.run(cmd, check=True, stdout=log, stderr=subprocess.STDOUT)
@@ -80,9 +80,6 @@ def trial(rows):
 def trials(path, car):
     groups = defaultdict(list)
     for row in read(path):
-        # Paired mode repeats Physical with identical settings and open-loop inputs.
-        if row["model"] == "physical" and row["pairing"] != "plain":
-            continue
         if row["car"] != car:
             raise ValueError(f"unexpected car in {path}")
         groups[row["model"], float(row["brake_scale"]), float(row["steer_scale"])].append(row)
@@ -93,15 +90,14 @@ def trials(path, car):
 
 
 def pad_metrics(path, car):
-    # The reference column changes meaning with pairing. Keep both Physical results for matched trials.
+    # The plain pairing only: NGP's value against our car's on the same inputs.
     metrics = defaultdict(dict)
     for row in read(path):
         if row["car"] != car:
             raise ValueError(f"unexpected car in {path}")
-        ref = {"plain": "ngp", "experimental": "experimental"}[row["pairing"]]
         values = metrics[row["test"] + ":" + row["metric"]]
-        values[ref] = number(row["ngp"])
-        values["physical/" + ref] = number(row["ours"])
+        values["ngp"] = number(row["ngp"])
+        values["physical/ngp"] = number(row["ours"])
     for key, values in metrics.items():
         values["physical"] = values.get("physical/ngp")
     if "brake100:decel_flat" in metrics:
@@ -137,8 +133,6 @@ def collect(work):
         else:
             values = pads[name].get(how, {})
             row["values"] = {p: values.get(p) for p in PROFILES}
-            if row["evidence"] == "paired":
-                row["values"]["physical/experimental"] = values.get("physical/experimental")
         rows.append(row)
     return {"commit": engine.commit(), "runs": RUNS, "rows": rows, "trials": grids, "figure": FIGURE}
 

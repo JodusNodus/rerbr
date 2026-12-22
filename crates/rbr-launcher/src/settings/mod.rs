@@ -627,12 +627,9 @@ impl Settings {
             ngp_physics: launcher.word("ngp_physics"),
             ngp_dll: launcher.get("ngp_dll"),
             head_gasket: launcher.number("head_gasket").filter(|v| *v >= 1),
-            // The old panel wrote "experimental" even when it launched Physical. Migrate
-            // only the saved choice, never explicit session flags or recording identifiers.
-            physics: launcher.choice("physics").map(|profile| match profile {
-                PhysicsProfile::Experimental => PhysicsProfile::Physical,
-                other => other,
-            }),
+            // A saved choice naming a retired experimental profile reads as the physical car
+            // (`PhysicsProfile::parse`); explicit session flags are refused in `main` instead.
+            physics: launcher.choice("physics"),
             bindings: Bindings::parse(text),
             ffb: ffb::Options::parse(text),
             ffb_cars: ffb::CarSensitivity::parse(text),
@@ -956,8 +953,8 @@ mod tests {
             assert_eq!(settings.physics, Some(PhysicsProfile::Physical));
             assert!(settings.to_text().lines().any(|line| line == "physics = physical"));
         }
-        assert_eq!(PhysicsProfile::from_flag("experimental"), Some(PhysicsProfile::Experimental));
-        assert_ne!(PhysicsProfile::Physical.id().line(), PhysicsProfile::Experimental.id().line());
+        assert_eq!(PhysicsProfile::from_flag("experimental"), None);
+        assert_ne!(PhysicsProfile::Physical.id().line(), PhysicsProfile::Ngp.id().line());
     }
 
     #[test]

@@ -343,8 +343,7 @@ impl EngineImage {
     /// The state record's own words' offsets (`misfire_out`, the damper tweaks' headers): typed, not owned (see [`Self::owned`]).
     const RECORD_WORDS: [u32; 5] = [0x3c, 0x40, 0x4c, 0x1e4, 0x1f4];
 
-    /// The state record's own words' ranges: retired after boot like every other typed word, so a stale image
-    /// access panics under poison.
+    /// The state record's own words' ranges: retired after boot like every other typed word.
     pub fn record_owned(&self) -> impl Iterator<Item = (Range<u32>, String)> + '_ {
         EngineStateObj::owned(self.state)
             .filter(move |r| Self::RECORD_WORDS.contains(&(r.start - self.state)))

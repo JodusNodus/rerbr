@@ -24,9 +24,8 @@ use crate::foliage;
 use crate::gpu_util;
 use crate::parallel::in_parallel;
 use crate::post::{Post, SCENE_FORMAT};
-use crate::puddles;
 use crate::skylight::SkyLight;
-use crate::stage::{Draw, Image, Layer, Mesh, Stage, Weather};
+use crate::stage::{Draw, Image, Layer, Mesh, Stage};
 use crate::start_board::{self, StartBoard, StartLamp};
 use crate::sun::{self, SunShadow};
 use crate::terrain_detail;
@@ -104,6 +103,7 @@ impl Renderer {
         let placed_storage = placed_gpu::Storage::new(&device, &stage.placed);
         // The road surfaces' relief tiles ([`crate::relief`]).
         let relief = crate::relief::texture(&device, &queue);
+        let water_map = super::water_map::buffer(&device, stage.water.as_deref());
         let frames = [(); 3].map(|_| {
             let buffer = gpu_util::uniform_buffer(&device, "frame", size_of::<FrameUniform>());
             let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -162,6 +162,7 @@ impl Renderer {
                         binding: 25,
                         resource: wgpu::BindingResource::TextureView(&cabin_lights_view),
                     },
+                    wgpu::BindGroupEntry { binding: 26, resource: water_map.as_entire_binding() },
                 ],
             });
             FrameBinding { buffer, bind_group }
@@ -394,9 +395,6 @@ impl Renderer {
         let cut_out = foliage::cut_out(stage, cutout);
         let plant = |draw: &Draw| cut_out.get(&draw.state.textures[0]?).filter(|_| cutout(&draw.state));
         let ground = stage.atmosphere.relight.map(|_| crate::relight::Ground::of(stage));
-        // The puddles show in wet weather only (`wet_plus`).
-        let heights = (enhance.wet && matches!(stage.selection.weather, Weather::Wet))
-            .then(|| puddles::Heights::of(stage.meshes.iter().map(|mesh| (mesh, &mesh.vertices[..]))));
         // The interactive props go after the solid meshes and before the blended ones: the car's glass, which writes
         // no depth, is drawn over them as over the rest of the stage. Drawn after it, a sign behind the car showed
         // through its windows untinted, as if in the cabin.
@@ -414,9 +412,6 @@ impl Renderer {
                     vertices = ground.on_foliage(vertices, mesh);
                 }
                 vertices = foliage::with_plants(vertices, mesh, plant);
-                if let Some(heights) = &heights {
-                    vertices = puddles::with_lowness(vertices, mesh, heights);
-                }
             }
             vertices
         };

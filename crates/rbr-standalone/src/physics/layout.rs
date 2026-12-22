@@ -52,19 +52,6 @@ pub(super) fn accumulate_tyre_terms(playback: &Playback, tyre_max: &mut TyreMax)
     }
 }
 
-/// The car's wheels' tyres, for a tyre model ([`read::tyre_wheels`]).
-pub(super) fn tyre_wheels(playback: &Playback) -> Vec<rbr_tyre::Wheel> {
-    read::tyre_wheels(&playback.runner)
-        .into_iter()
-        .map(|w| rbr_tyre::Wheel {
-            class_friction: w.class_friction,
-            class_wet_slope: w.class_wet_slope,
-            design_wetness: w.design_wetness,
-            ..rbr_tyre::Wheel::new(w.scratch, &w.setup)
-        })
-        .collect()
-}
-
 /// `CDriveLine::Sample` on the physics' drive line at `distance`: its xyz
 /// ([`read::drive_line_point`]).
 pub(super) fn drive_line_point(playback: &Playback, distance: f32) -> [f32; 3] {
@@ -82,19 +69,6 @@ pub(super) fn drive_gear(playback: &Playback) -> u32 {
 /// converted the knots' rpm to rad/s.
 pub fn torque_knots(runner: &rbr_physics::step::runner::Runner) -> Option<Vec<(f32, f32)>> {
     read::torque_knots(runner)
-}
-
-/// The car's engine as NGP's car init left it, in physical units, for `car`
-/// ([`read::engine_params`]).
-pub(super) fn engine_params(playback: &Playback, car: rbr_engine::Car) -> rbr_engine::Params {
-    read::engine_params(&playback.runner, car)
-}
-
-/// The drive's ratio ring's newest entry: the engine wrapper's last answer as the drive step took it
-/// (`drive_step::ratio_input`).
-#[cfg(test)]
-pub(super) fn ratio_ring_newest(playback: &Playback) -> f32 {
-    read::ratio_ring_newest(&playback.runner)
 }
 
 /// The state goes where the control emit reads its slot (S2).

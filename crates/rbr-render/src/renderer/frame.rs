@@ -273,6 +273,7 @@ impl Renderer {
             // The mirrors' passes read this frame's sun cascades: they are submitted before the first.
             let mut shadows = shadows.map(|thread| move || thread.join().expect("the shadow maps' thread"));
             if first {
+                self.draw_clouds(&mut profiler, drawn[0], drawn[1]);
                 self.update_reflection(&mut profiler);
                 self.draw_mirrors(&mut profiler, frame_view.views, &mut shadows);
                 self.post.road.inverse = self.draw_road_meter(&mut profiler, &mut shadows);
@@ -406,6 +407,25 @@ impl Renderer {
         stats
     }
 
+    /// The clouds where they are due this frame ([`CloudVolume::update`](super::cloud_volume::CloudVolume::update)), in
+    /// a submission of their own before every pass that reads their shadow map: the reflection cube, the mirrors and
+    /// the road meter, then the view. Drawn with the view's pass, the road meter's first frame saw no cloud's shadow
+    /// and every later one the last frame's; a screenshot (its frames at one time, which hold the first's exposure)
+    /// of a car in a cloud's shadow under broken cloud was exposed for the sun, 1.2 to 1.7 stops dark (2026-12-22).
+    fn draw_clouds(&self, profiler: &mut Option<Profiler>, view_projection: Mat4, sky_view_projection: Mat4) {
+        let Some(day) = self.day_light().filter(|_| self.cloud_volume.on()) else { return };
+        let eye = camera::eye(view_projection);
+        self.cloud_volume.update(&self.queue, &self.atmosphere, [day.sun, day.sky], eye);
+        // The march reads the view's uniforms, which carry the shadow map's parameters as it will be drawn.
+        let height = self.depth_size.1;
+        self.write_frames(view_projection, sky_view_projection, self.shadow_matrices(), View::Main, height);
+        let mut encoder = self.device.create_command_encoder(&Default::default());
+        let t = mark(profiler, &mut encoder);
+        self.cloud_volume.draw(&mut encoder, &self.frames[0].bind_group);
+        span(profiler, &mut encoder, "clouds", t);
+        self.queue.submit([encoder.finish()]);
+    }
+
     /// Draws the frame of `view_projection` into the post pass's scene: the car's shadow maps, the stage and its
     /// reflections.
     fn draw_frame(
@@ -416,11 +436,6 @@ impl Renderer {
         sky_view_projection: Mat4,
     ) -> FrameStats {
         let shadow_matrices = self.shadow_matrices();
-        // What of the clouds is due, before the frame's uniforms take the shadow map's parameters.
-        if let Some(day) = self.day_light().filter(|_| self.cloud_volume.on()) {
-            let (eye, _) = self.camera(view_projection);
-            self.cloud_volume.update(&self.queue, &self.atmosphere, [day.sun, day.sky], eye);
-        }
         self.write_frames(view_projection, sky_view_projection, shadow_matrices, View::Main, self.depth_size.1);
 
         let t = mark(profiler, encoder);
@@ -631,12 +646,6 @@ impl Renderer {
         // from its depth and the cull runs before the draws it may skip are recorded (`occlusion_cull`).
         let occluded = view == View::Main && self.occlusion.is_some();
         let depth_keep = if occluded { wgpu::StoreOp::Store } else { depth_store };
-        // The clouds where they are due ([`CloudVolume::update`](super::cloud_volume::CloudVolume::update)).
-        if view == View::Main {
-            let t = mark(profiler, encoder);
-            self.cloud_volume.draw(encoder, &self.frames[0].bind_group);
-            span(profiler, encoder, "scene: clouds", t);
-        }
         // The parts of the main view's frame before its colour pass, each a span within the caller's.
         let mut t = mark(profiler, encoder);
         // The grass made on the GPU, the main view's alone (made before its frame, `Renderer::draw_frame`).

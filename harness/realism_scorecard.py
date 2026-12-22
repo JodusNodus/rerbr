@@ -1,4 +1,4 @@
-"""Compare Physical, NGP and Experimental against published evidence, without scoring agreement between simulators.
+"""Compare Physical and NGP against published evidence, without scoring agreement between simulators.
 
 Run under scripts/heavy.sh after building the release examples listed in harness/README.md.
 Use --read to render an existing batch without running any simulations.
@@ -29,7 +29,7 @@ def launch(work, jobs):
             subprocess.run(cmd, check=True, stdout=f, stderr=subprocess.STDOUT, cwd=ROOT)
 
     def engines():
-        for p in ("physical", "experimental"):
+        for p in ("physical",):
             invoke(f"engine-{p}", "engine_scorecard.py", "--physics", p, "--json", work / f"engine-{p}.json")
 
     with ThreadPoolExecutor(3) as pool:
@@ -91,7 +91,7 @@ def collect(work):
 
     t = load("tyres")
     v = load("vehicle")
-    e = {p: load("engine-" + p) for p in ("experimental", "physical")}
+    e = {p: load("engine-" + p) for p in ("physical",)}
     if set(t["settings"]["physics"]) != set(PROFILES) or any(x["settings"]["physics"] != p for p, x in e.items()):
         raise ValueError("unexpected profiles")
     rows = [dict(r, area="vehicle") for r in v["rows"]]
@@ -104,9 +104,6 @@ def collect(work):
     for r in engine.load_targets():
         values = {p: checked_values(snapshot, r) for p, snapshot in e.items()}
         if r["how"].split(":")[0] in engine.SAMPLES:
-            present = any(math.isfinite(x) for x in values.values() if x is not None)
-            if present and values["experimental"] != values["physical"]:
-                raise ValueError(f"{r['id']}: shared bench disagrees across runs")
             rows.append(dict(r, area="shared", evidence="bench", values={"shared": values["physical"]}))
         else:
             rows.append(dict(r, area="engine", evidence="model" if "simulation" in r["precision"] else "proxy",
@@ -129,9 +126,6 @@ def cell(row, p):
     if value is None:
         return "—"
     text = f"{value:.4g}"
-    if p == "physical" and "physical/experimental" in row["values"]:
-        other = row["values"]["physical/experimental"]
-        return text + (" / —" if other is None else f" / {other:.4g}")
     if p in row.get("ranges", {}):
         lo, hi, count = row["ranges"][p]
         return f"{text} [{lo:.3g}–{hi:.3g}]" + (f" ({count}/9)" if count < 9 else "")
@@ -163,11 +157,11 @@ def markdown(data):
     hits = ", ".join(f"{p} {sum(r['status'][p] == 'inside' for r in matched)}/{len(matched)}" for p in PROFILES)
     lines = ["# Physical realism review", "",
              f"The selected tyre measurements cover {coverage}. In range by profile — {hits}." if matched
-             else "No complete three-way tyre measurements.", "",
+             else "No complete two-way tyre measurements.", "",
              "The comparisons use published ranges. A ↓ or ↑ marks a value below or above the range. "
              "A dash means unavailable. The JSON includes sources, precision, conditions and every control trial.",
              "", "## Where the tyre measurements separate the models", "",
-             "Only selected two-sided experimental ranges with all three readings enter this section. "
+             "Only selected two-sided ranges with both readings enter this section. "
              "The tests use different tyre constructions from the published rigs. Related slip points share data, "
              "and some data informed calibration. Treat these as specific checks, without an overall realism rank.", ""]
     for title, a, b in [("NGP inside the range and Physical outside", True, False),
@@ -183,7 +177,7 @@ def markdown(data):
                   "These comparisons have weaker evidence or different protocols. Use them to choose follow-up tests.",
                   "", table(leads), ""]
     lines += ["## Whole cars", "",
-              "Each paired cell shows Physical against NGP first and against Experimental second. "
+              "Each cell shows Physical against NGP. "
               "The rig matches turn braking separately for each pair. The steering ramp and the stage estimate "
               "have different protocols. Manufacturer times and road-tyre ranges give context.", "",
               "### Trail braking on gravel", "",
@@ -196,7 +190,8 @@ def markdown(data):
     lines += [table(trail), "", "### Impreza speed and rear slip", "",
               "Each entry gives km/h and degrees at the same instant. The paper values are approximate "
               "readings from Fig. 3c–d. Simulated values use the centre trial.", "",
-              "| Time (s) | Paper | NGP | Experimental | Physical |", "|---|---|---|---|---|"]
+              "| Time (s) | Paper | " + " | ".join(p.title() if p != "ngp" else "NGP" for p in PROFILES) + " |",
+              "|" + "---|" * (2 + len(PROFILES))]
     for i, (t, speed, slip) in enumerate(data["figure"]):
         cells = [f"{t:g}", f"{speed} / {slip}"]
         for p in PROFILES:
@@ -206,9 +201,9 @@ def markdown(data):
     lines += ["", "### Pad tests", "", table([r for r in rows if r["area"] == "vehicle" and r not in trail])]
     for area, title, caption in [
         ("tyre", "Tyres", "Fiesta front wheel. Physical starts each point on a fresh catalogue tyre. "
-         "NGP and Experimental use probed wheels. Worn starts are unavailable in Physical. "
+         "NGP uses probed wheels. Worn starts are unavailable in Physical. "
          "Reference rows include mixed evidence, model rows use theoretical or fitted curves."),
-        ("engine", "Installed Fiesta engine", "Experimental reads the pack. Physical builds the resolved driveline. "
+        ("engine", "Installed Fiesta engine", "Physical builds the resolved driveline. "
          "NGP has no equivalent engine bench here. Road engines provide most of the comparison ranges."),
         ("shared", "Shared engine development checks", "Synthetic engines, model constants and restrictor rules "
          "run once in this table. These checks cannot distinguish the two calibrations.")]:

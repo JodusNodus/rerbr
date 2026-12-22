@@ -424,6 +424,7 @@ pub(super) fn load(maps: &Path, name: &str, selection: Selection) -> Result<Stag
         driveline,
         roads: Some(roads),
         people,
+        water: None,
         report: {
             report.missing_textures = Vec::new();
             report

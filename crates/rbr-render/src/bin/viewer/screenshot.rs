@@ -148,7 +148,7 @@ pub fn screenshot(scene: &mut Scene, args: &Args, path: &Path) -> Result<(), Box
         let demo_car = demo.as_ref().map(|(ride, car)| (car, *ride));
         draw_world(scene, &mut renderer, &view_projections, centre, shown, demo_car, false);
         if camera.is_some() {
-            renderer.set_meter_mount(None);
+            renderer.set_meter_mount(None, None);
         }
         update_dials(scene, &mut renderer, None);
         // The school demo shows no HUD of the player's car, only its hint.
@@ -255,6 +255,9 @@ pub fn screenshot(scene: &mut Scene, args: &Args, path: &Path) -> Result<(), Box
         write_png(&path, size, &pixels)?;
         if let Some(chart) = &scene.chart {
             chart.write(&path, screen)?;
+        }
+        if args.light {
+            renderer.light()?.write(&path)?;
         }
         // `--sequence`: the next frame is the drive's next, `--sequence-step` frames on.
         if let Some(playback) = &mut scene.playback {

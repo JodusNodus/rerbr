@@ -70,31 +70,71 @@ fn water_flowing(v: VertexOut) -> vec4<f32> {
     return vec4<f32>(colour / alpha, clamp(alpha * smoothstep(0.0, 1.0, shore), 0.0, 1.0));
 }
 
-// The wet road and its puddles (`Enhance::wet`): the film (`FILM`, its patches) and standing water in it, in wet
-// weather; a damp road is drying: no standing water, a thinner film (`DAMP_FILM`) gone where the patches are lowest,
-// the ground between them soaked as beside the road. Where: the road's share (`VertexOut::wet`), and puddles
-// by `puddle_shape` on ground no steeper than `PUDDLE_GRADE`. A puddle follows the road (tilting it level
-// swept the reflections along its rim), rippled by the rain's rings, is darker (`PUDDLE_DARK`: the road under it barely
-// shows), and reflects sharply, from `PUDDLE_REFLECT` head on to `PUDDLE_MOST` at a grazing view. A road that takes
-// half the film (gravel) still takes whole puddles (`PUDDLE_ROAD`); hollows hold water without a shape.
-const PUDDLE_CELL: f32 = 4.0;
-// The squares with a puddle: `PUDDLE_SHARE` on a loose road (its water lies in its tracks, `rut_shape`), the old
-// `PUDDLE_SHARE_ALL` where the film's share is not a loose road's (the tarmac's borders, where the share falls to the verge's).
-const PUDDLE_SHARE: f32 = 0.035;
-const PUDDLE_SHARE_ALL: f32 = 0.7;
-const PUDDLE_SIZE: vec2<f32> = vec2<f32>(0.18, 0.3);
-const PUDDLE_GRADE: vec2<f32> = vec2<f32>(0.08, 0.15);
+// The wet road and its puddles (`Enhance::wet`): the film (`FILM`, its patches) and standing water in it, by the stage's
+// water map (`map_water`, the map the physics reads: `notes/water.md`). In wet weather the film lies by how the road
+// drains (tarmac's thickness by the map's depth, `FILM_DEPTH`) and water stands where the map holds it (`PUDDLE_DEPTH`);
+// a damp road is drying: a thinner film (`DAMP_FILM`) in patches by the map's wetness (`DAMP_WET`, soaked toward its
+// puddles by `SOAKED_WET`), the deepest hollows' water left. Off the map (ground the collision does not call road) the
+// film keeps its noise and holds no water. A puddle follows the road (tilting it level swept the reflections along its
+// rim), rippled by the rain's rings, is darker (`PUDDLE_DARK`: the road under it barely shows), and reflects sharply, from
+// `PUDDLE_REFLECT` head on to `PUDDLE_MOST` at a grazing view. A road that takes half the film (gravel) still takes whole
+// puddles (`PUDDLE_ROAD`).
 // The film lies only on ground near level (ours): rock cuts and banks the collision calls tarmac (retail Joux Plane's
 // and Bisanne's, issue 21) mirrored the sky. From a slope whose cosine is `STEEP_FILM.y` (about 25 degrees) to `x`
 // (about 40) the film gives way to the soaked ground about the road (`GROUND_SOAK`); a part kept (0.35 tried) still
 // hazed the rock.
 const STEEP_FILM: vec2<f32> = vec2<f32>(0.77, 0.9);
+// The water map (`renderer::water_map`, its words): cells of `MAP_CELL` metres in tiles of 64, a cell the ground's
+// within `MAP_REACH` metres of its height (a road under a bridge is not the bridge's).
+@group(0) @binding(26) var<storage, read> water_map: array<u32>;
+const MAP_CELL: f32 = 0.25;
+const MAP_HEADER: u32 = 8u;
+const MAP_REACH: f32 = 1.0;
+const MAP_WARP: f32 = 0.15;
+// The map's wetness under which the road is dry (x) to where it takes the damp film (y); a loose road's ground is
+// saturated, soaked mud, from x to y.
+const MAP_DRY: vec2<f32> = vec2<f32>(0.02, 0.1);
+const SATURATED: vec2<f32> = vec2<f32>(0.8, 1.0);
+// A loose road's ground darkens with its moisture well before water shows: soil's reflectance falls fastest over its
+// first few per cent of water and then levels off (Lobell and Asner 2002), so on the map its soak runs from dry
+// (`MAP_DRY.x`) to all of the wet ground's by the wetness `LOOSE_SOAK`: a damp patch reads dark beside a dry one.
+const LOOSE_SOAK: f32 = 0.4;
+// Water running in a loose road's ruts (the map's relief, `TRACK_RELIEF`) shows from `RUT_WATER` x to y mm, not a
+// puddle's `PUDDLE_DEPTH`: a rut's bed is compacted fines, smooth under a thin sheet; its shore frayed by
+// `RUT_FRAY` mm and broken over the stones (`PUDDLE_STONES`), strings of water along the tracks.
+const RUT_WATER: vec2<f32> = vec2<f32>(0.3, 1.0);
+const RUT_FRAY: f32 = 0.7;
+// Standing water by the map's depth, mm: a puddle's shore from x to y, frayed by `PUDDLE_FRAY` mm of the rim's noise
+// (the cells' blend draws it smooth); the darker wet margin about a loose road's puddles from `PUDDLE_MARGIN_DEPTH` mm.
+const PUDDLE_DEPTH: vec2<f32> = vec2<f32>(1.0, 2.5);
+const PUDDLE_FRAY: f32 = 1.6;
+const PUDDLE_MARGIN_DEPTH: f32 = 0.25;
+// Wet tarmac's film by the map's depth over the texture's tops, mm: from `TARMAC_WET.x` (in the texture, 0) to `.y`
+// (`FILM_DEPTH.y`, where the water runs: a thirtieth of the road, p90 of 41M's film), `FILM_VARY` either way by the
+// film's patches.
+const FILM_DEPTH: vec2<f32> = vec2<f32>(0.0, 0.45);
+const FILM_VARY: f32 = 0.05;
+// The damp road by the map's wetness (`notes/water.md`: 0.2-0.5 on a damp road, the damp record's 0.25 the mean): from
+// drying (`DAMP_WET.x`, the film `DAMP_DRYING` of its damp share) to damp (`.y`, `DAMP_SOAKED` of it), and soaked, the
+// wet road's film, by `SOAKED_WET` (beside its puddles and on the water's paths).
+const DAMP_WET: vec2<f32> = vec2<f32>(0.18, 0.45);
+const DAMP_DRYING: f32 = 0.45;
+const DAMP_SOAKED: f32 = 1.25;
+const SOAKED_WET: vec2<f32> = vec2<f32>(0.5, 0.9);
 const PUDDLE_DARK: f32 = 0.15;
-const PUDDLE_REFLECT: f32 = 0.55;
+// A puddle reflects as water does (Fresnel's, F0 `PUDDLE_REFLECT`), to `PUDDLE_MOST` at a grazing view: dark from
+// above, where its body shows, the sky's mirror toward the distance (was 0.55 head on, near white from above).
+const PUDDLE_REFLECT: f32 = 0.02;
 const PUDDLE_CONE: vec3<f32> = vec3<f32>(0.012, 0.006, 2.0);
 const PUDDLE_MOST: f32 = 0.9;
+// A loose road's puddle is turbid: its body the road's own hue at `MUD_ALBEDO` (the fines in the water hide the
+// stones), up to `MUD_TURBID` of it over the bed's darkness (`PUDDLE_DARK`) from its shore's depth (`PUDDLE_DEPTH.y`)
+// to `MUD_DEEP` mm (a shallow rim shows its dark bed), desaturated by `MUD_GREY`.
+const MUD_ALBEDO: f32 = 0.04;
+const MUD_TURBID: f32 = 0.8;
+const MUD_DEEP: f32 = 12.0;
+const MUD_GREY: f32 = 0.3;
 const PUDDLE_ROAD: f32 = 2.0;
-const PUDDLE_RIM: f32 = 0.7;
 
 // Tarmac (the road's film share 1, `TARMAC_SHARE`) by the water it holds (`Puddled::wet`, 0 dry to 1 standing), damp
 // and wet alike. Its pores fill first and darken it (`soak`, all of it): wet asphalt measures about half its dry albedo
@@ -102,16 +142,18 @@ const PUDDLE_RIM: f32 = 0.7;
 // the stones and smooths the surface, from the dry road's roughness to standing water's (`TARMAC_ROUGH`), and it
 // reflects as a dielectric that rough does, in linear light (`environment_reflectance`, the sun's lobe `ggx_sun`):
 // little looked down on, the sky toward the horizon, a streak under a low sun, and no mirror but where water stands.
-// A wet road's film lies between `TARMAC_WET` x and y by the film's patches, `TARMAC_RAIN` more while it rains; no
-// random puddles, only its hollows hold water, clear and shallow (`TARMAC_POOL` its darkness).
+// A wet road's film lies between `TARMAC_FILM` x and y by the map's depth (`FILM_DEPTH`; off the map between
+// `TARMAC_WET` x and y by the film's patches), `TARMAC_RAIN` more while it rains; its puddles are clear and shallow
+// (`TARMAC_POOL` their darkness).
 const TARMAC_SHARE: vec2<f32> = vec2<f32>(0.6, 0.9);
 const TARMAC_ROUGH: vec2<f32> = vec2<f32>(0.72, 0.1);
 const TARMAC_WET: vec2<f32> = vec2<f32>(0.6, 0.8);
+const TARMAC_FILM: vec2<f32> = vec2<f32>(0.55, 0.9);
 const TARMAC_RAIN: f32 = 0.1;
 const TARMAC_POOL: f32 = 0.7;
 // Drizzle varies the sheen and saturation in `puddled`. Otherwise,
-// a damp tarmac road holds `TARMAC_DAMP` all over: even, as its grip is (user decision 2026-12-03; drying patches read
-// as changes of grip). Its film is smoother than the wet road's mix gives it (`TARMAC_DAMP_ROUGH`, was 0.38: the
+// a damp tarmac road holds `TARMAC_DAMP` in patches by the map's wetness, as its grip now varies (`DAMP_WET`; user
+// decision 2026-12-21; even before, 2026-12-03, as its grip was), even off the map. Its film is smoother than the wet road's mix gives it (`TARMAC_DAMP_ROUGH`, was 0.38: the
 // photographs' damp roads take the sky as a silver sheen toward the distance) by `TARMAC_DAMP_VARY` either way in
 // patches of 0.8 and 2.5 m, the gloss alone (worn and fresher asphalt: the wetness and the darkness stay even), and
 // the asphalt `TARMAC_DAMP_DARK` darker again, the near road the darkest (user's choice, 2026-12-15).
@@ -161,22 +203,18 @@ const EDGE_FRAY: f32 = 0.6;
 // Puddles end `PUDDLE_EDGE.x` metres from the road's edge, over a further `.y`, frayed as the film is: a puddle the
 // mesh's border cut showed as a straight pale line along the verge.
 const PUDDLE_EDGE: vec2<f32> = vec2<f32>(0.05, 0.15);
-// A loose road's water lies in its two wheel tracks (`rut_shape`), each `RUT_AT` metres from the road's edge (`Vertex::edge`;
-// a road 4 to 5 m wide, its wheels 1.5 m apart), the centre wandering by `RUT_WANDER` over 9 m and the half-width
-// `RUT_WIDTH` x to y growing with the water, broken into stretches by two scales of noise (`RUT_LENGTH` metres, and 1.3 m),
-// which a gap in `RUT_GAP` closes. Between them the road keeps the film, and only a few stray puddles (`PUDDLE_SHARE`)
-// lie elsewhere. A wet margin `RUT_MARGIN` times wider darkens the road about each puddle (`PUDDLE_MARGIN`), and the water
-// reflects `PUDDLE_LOOSE` of a puddle's reflectance: grey, as the fog's pale sky at a grazing view whitened it.
-const RUT_AT: f32 = 1.5;
-const RUT_WANDER: f32 = 0.65;
-const RUT_WIDTH: vec2<f32> = vec2<f32>(0.18, 0.5);
+// A wet margin darkens a loose road about each puddle (`PUDDLE_MARGIN`), and the water reflects `PUDDLE_LOOSE` of a
+// puddle's reflectance (its film of fines; was 0.65 over the old reflectance, as the fog's pale sky whitened it). `RUT_STONES` metres of noise break a
+// shallow puddle's reflection over the stones.
 const RUT_STONES: f32 = 0.07;
-const RUT_FRAY: f32 = 0.9;
-const RUT_LENGTH: f32 = 6.0;
-const RUT_GAP: vec2<f32> = vec2<f32>(0.43, 0.56);
-const RUT_MARGIN: f32 = 1.6;
+// A loose road's low ground (the map's relief from `TRACK_RELIEF` x to y mm: its ruts, their hollows and its lower
+// patches, a new road's shallow ruts too) takes the wet margin's darkness: `TRACK_WET` of it on a wet road, `TRACK_DAMP`
+// damp.
+const TRACK_RELIEF: vec2<f32> = vec2<f32>(5.0, 14.0);
+const TRACK_WET: f32 = 0.8;
+const TRACK_DAMP: f32 = 0.5;
 const PUDDLE_MARGIN: f32 = 0.7;
-const PUDDLE_LOOSE: f32 = 0.65;
+const PUDDLE_LOOSE: f32 = 0.85;
 const PUDDLE_STONES: f32 = 0.8;
 // The road's relief under its water (ours, `RELIEF`; `Relief::water`, its share by the surface's grade). Damp, a loose
 // road's film lies in the gaps between its stones and leaves their tops dry (`STONES_DAMP` of the film more or less);
@@ -245,7 +283,7 @@ struct Puddled {
     puddle: f32,
     // How wet: the film's up to 1 in a puddle.
     wet: f32,
-    // The wet margin about the puddles (`RUT_MARGIN`): 1 within a puddle.
+    // The wet margin about a loose road's puddles (`PUDDLE_MARGIN_DEPTH`): 1 within a puddle.
     margin: f32,
     // How much of the film's reflection the road keeps by its edge (`road_edge`).
     edge: f32,
@@ -253,60 +291,60 @@ struct Puddled {
     soaked: f32,
     // Tarmac's roughness under its water (`TARMAC_ROUGH`), which its reflection is blurred by.
     rough: f32,
+    // How much of the point the water map covers (0 off it).
+    mapped: f32,
+    // How much of a loose road's puddle shows its turbid body (`MUD_TURBID`), 0 elsewhere.
+    turbid: f32,
 }
 
-// Three values in [0, 1) for `n` (the rain's `hash3`, which `rain.wgsl` keeps to itself).
-fn puddle_hash(n: u32) -> vec3<f32> {
-    let x = n * 747796405u + 2891336453u;
-    var v = vec3<u32>(x, x * 1664525u + 1013904223u, x * 22695477u + 1u);
-    v = (v ^ (v >> vec3<u32>(16u))) * 2246822519u;
-    v = (v ^ (v >> vec3<u32>(13u))) * 3266489917u;
-    v = v ^ (v >> vec3<u32>(16u));
-    return vec3<f32>(v & vec3<u32>(0xffffffu)) / 16777216.0;
-}
-
-// How much of a puddle covers `p` (stage metres): one in `share` of the `PUDDLE_CELL` squares, centred anywhere
-// in it, an ellipse up to 1.6 times as long as wide with a radius of `PUDDLE_SIZE` of the square, `grow` times that (up to 30% more where
-// the ground is low, `puddles.rs`), turned at random and its rim broken by the film's patches and a finer noise (`rim`). A puddle reaches at most
-// half a square from its centre, so only the four squares about `p` can hold one over it.
-fn puddle_shape(p: vec2<f32>, low: f32, patches: f32, rim: f32, grow: f32, share: f32) -> f32 {
-    let q = p / PUDDLE_CELL;
-    let first = floor(q - 0.5);
-    var cover = 0.0;
-    for (var k = 0; k < 4; k++) {
-        let cell = first + vec2<f32>(f32(k % 2), f32(k / 2));
-        let n = bitcast<u32>(i32(cell.x)) * 73856093u ^ bitcast<u32>(i32(cell.y)) * 19349663u;
-        let h = puddle_hash(n);
-        if (h.x > share) {
-            continue;
-        }
-        let g = puddle_hash(n ^ 0x9e3779b9u);
-        let d = q - cell - g.xy;
-        let c = 2.0 * g.z - 1.0;
-        let turn = vec2<f32>(c, sqrt(1.0 - c * c));
-        let across = vec2<f32>(dot(turn, d), (turn.x * d.y - turn.y * d.x) * mix(1.0, 1.6, h.z));
-        let radius = mix(PUDDLE_SIZE.x, PUDDLE_SIZE.y, h.y) * (1.0 + 0.3 * low) * grow;
-        cover = max(cover, 1.0 - smoothstep(0.7, 1.0, length(across) / radius + patches - 0.5 + PUDDLE_RIM * (rim - 0.5)));
+// The water map's cell `cell` (its index on the ground plane, physics x and y) at the ground's height `height`: x 1
+// where it is road within `MAP_REACH` of the height, else all 0; y its wetness; z its depth, mm; w its relief (the
+// ruts' and potholes' depth below the collision surface), mm (`renderer::water_map`'s word).
+fn map_cell(cell: vec2<i32>, height: f32) -> vec4<f32> {
+    let cols = i32(water_map[2]);
+    let rows = i32(water_map[3]);
+    // A tile is 64 cells: the shift floors a negative index too.
+    let tile = (cell >> vec2<u32>(6u)) - vec2<i32>(bitcast<i32>(water_map[0]), bitcast<i32>(water_map[1]));
+    if (any(tile < vec2<i32>(0)) || tile.x >= cols || tile.y >= rows) {
+        return vec4<f32>(0.0);
     }
-    return cover;
+    let pages = u32(cols * rows);
+    let slot = water_map[MAP_HEADER + u32(tile.y * cols + tile.x)];
+    if (slot == 0xffffffffu) {
+        return vec4<f32>(0.0);
+    }
+    let base = bitcast<f32>(water_map[MAP_HEADER + pages + slot]);
+    let at = u32((cell.y & 63) * 64 + (cell.x & 63));
+    let word = water_map[MAP_HEADER + pages + water_map[4] + slot * 4096u + at];
+    let step = word >> 24u;
+    if (step == 255u || abs(base + f32(step) * 0.1 - height) > MAP_REACH) {
+        return vec4<f32>(0.0);
+    }
+    return vec4<f32>(1.0, f32((word >> 16u) & 0xffu) / 255.0, f32(word & 0xfffu) * 0.016, f32((word >> 12u) & 0xfu) * 2.0);
 }
 
-// How much of a wheel track's water covers `v`: a stretch of a puddle along each of the loose road's two tracks, `grow`
-// times as wide (`RUT_MARGIN` for the wet margin), its edge broken by `patches` and `rim`.
-fn rut_shape(v: VertexOut, patches: f32, rim: f32, low: f32, grow: f32) -> f32 {
-    // The path wanders slowly along the road. Shorter changes break the rim, not the path.
-    let at = RUT_AT + RUT_WANDER * (value_noise(v.world / 9.0 + vec3<f32>(31.0)) - 0.5);
-    let bed = 0.75 * value_noise(v.world / RUT_LENGTH + vec3<f32>(53.0)) + 0.25 * value_noise(v.world / 1.1 + vec3<f32>(7.0));
-    // A rut can keep a thin broken sheet of water on the level. It drains on grades.
-    let grade = length(normalize(v.normal).xz);
-    let drain = smoothstep(0.015, 0.095, grade);
-    let gate = bed + 0.28 * low + 0.1 * (grow - 1.0) + 0.065 * frame.wind.z - 0.16 * drain;
-    let water = smoothstep(RUT_GAP.x, RUT_GAP.y, gate);
-    let width = mix(RUT_WIDTH.x, RUT_WIDTH.y, smoothstep(RUT_GAP.x, RUT_GAP.y + 0.2, gate)) * grow;
-    let across = abs(v.wet.y - at) / width;
-    // The rim is broken by stones: noise of `RUT_STONES` metres, `RUT_FRAY` of the width.
-    let stones = value_noise(v.world / RUT_STONES + vec3<f32>(13.0)) - 0.5;
-    return (1.0 - smoothstep(0.3, 1.0, across + patches - 0.5 + PUDDLE_RIM * (rim - 0.5) + RUT_FRAY * stones)) * water;
+// The water map at `world` (stage space): x how much of the point the map's road covers (0 off it), y the wetness, z
+// the depth, mm, w the relief, mm, each the blend of the four cells about it (as the physics samples it,
+// `rerbr_water::Field::sample`).
+fn map_water(world: vec3<f32>) -> vec4<f32> {
+    if (water_map[2] == 0u) {
+        return vec4<f32>(0.0);
+    }
+    let g = world.xz / MAP_CELL - 0.5;
+    let corner = floor(g);
+    let f = g - corner;
+    let first = vec2<i32>(corner);
+    var sum = vec4<f32>(0.0);
+    for (var k = 0; k < 4; k++) {
+        let d = vec2<i32>(k % 2, k / 2);
+        let w = mix(1.0 - f.x, f.x, f32(d.x)) * mix(1.0 - f.y, f.y, f32(d.y));
+        let c = map_cell(first + d, world.y);
+        sum += w * c.x * vec4<f32>(1.0, c.yzw);
+    }
+    if (sum.x <= 0.0) {
+        return vec4<f32>(0.0);
+    }
+    return vec4<f32>(sum.x, sum.yzw / sum.x);
 }
 
 // How much of the film's reflection the road keeps at `v` (`puddled`, so the screen-space rays fade too): all inland and on
@@ -344,54 +382,68 @@ fn puddled(v: VertexOut, stones: vec4<f32>) -> Puddled {
     let tarmac = smoothstep(TARMAC_SHARE.x, TARMAC_SHARE.y, shines);
     // A loose road: the film's share about 0.5 (gravel and dirt), not the tarmac's 1 nor the verge's border between.
     let loose = smoothstep(0.3, 0.45, shines) * (1.0 - smoothstep(0.55, 0.7, shines));
+    // The water map here: `mapped` how much of the point is its road (0 off it).
+    var map = vec4<f32>(0.0);
+    if (shines > 0.0) {
+        // Read `MAP_WARP` metres off the point by noise, so the shores the 0.25 m cells draw come out ragged.
+        let warp = vec2<f32>(value_noise(v.world / 0.35 + vec3<f32>(71.0)), value_noise(v.world / 0.35 + vec3<f32>(3.0, 0.0, 47.0))) - 0.5;
+        map = map_water(v.world + vec3<f32>(warp.x, 0.0, warp.y) * (2.0 * MAP_WARP));
+    }
+    let mapped = map.x;
+    // On the map, damp and wet alike, the film follows the map's wetness: none where it is dry (`MAP_DRY`), drying to
+    // damp (`DAMP_WET`), soaked to the wet road's film (`SOAKED_WET`). Off it a damp road's film by its patches and a
+    // wet road's whole.
+    let present = mix(1.0, smoothstep(MAP_DRY.x, MAP_DRY.y, map.y), mapped);
+    let damp = mix(smoothstep(0.25, 0.6, patches), smoothstep(DAMP_WET.x, DAMP_WET.y, map.y), mapped);
+    let soaked_damp = smoothstep(SOAKED_WET.x, SOAKED_WET.y, map.y) * mapped;
     let wet_film = mix(mix(FILM, 1.0, smoothstep(0.45, 0.7, patches)), 1.0, tarmac);
-    var film = select(wet_film, DAMP_FILM * smoothstep(0.25, 0.6, patches), drying) * shines;
+    let damp_film = mix(DAMP_FILM * damp, DAMP_FILM * mix(DAMP_DRYING, DAMP_SOAKED, damp) * present, mapped);
+    let by_map = mix(damp_film, wet_film, soaked_damp);
+    var film = select(mix(wet_film, by_map, mapped), by_map, drying) * shines;
     if (drying && stones.w > 0.0) {
         film *= 1.0 + STONES_DAMP * stones.w * loose * (1.0 - 2.0 * stones.z);
     }
-    let low = clamp(length(v.normal) - 1.0, 0.0, 1.0);
     let road = normalize(v.normal);
     let held = smoothstep(STEEP_FILM.x, STEEP_FILM.y, road.y);
-    let level = 1.0 - smoothstep(PUDDLE_GRADE.x, PUDDLE_GRADE.y, length(road.xz) / max(road.y, 1e-3));
-    let pooled = clamp(shines * PUDDLE_ROAD, 0.0, 1.0);
-    var puddle = select(pooled * level, 0.0, drying);
-    if (puddle > 0.0) {
-        // A share of 0 (on tarmac, the stray puddles; off a loose road, the tracks) is not worked out (exact: both
-        // are 0 or more).
-        var stray = 0.0;
-        if (tarmac < 1.0) {
-            stray = puddle_shape(v.world.xz, low, patches, rim, 1.0, mix(PUDDLE_SHARE_ALL, PUDDLE_SHARE, loose)) * (1.0 - tarmac);
-        }
-        var shape = stray;
-        if (loose > 0.0) {
-            shape = max(stray, rut_shape(v, patches, rim, low, 1.0) * loose);
-        }
-        // A hollow sets the extent of standing water. Grain and rim noise roughen the
-        // shore but cannot create pools on a flat stretch of asphalt.
-        let depth = low - 0.15 * loose + 0.17 * (patches - 0.5) + 0.19 * (rim - 0.5);
-        puddle *= max(shape, smoothstep(0.16, 0.48, depth));
+    // Standing water where the map holds it, damp and wet alike, its shore frayed by the rim's noise; in a loose road's
+    // ruts from a thinner sheet (`RUT_WATER`).
+    let tracks = loose * smoothstep(TRACK_RELIEF.x, TRACK_RELIEF.y, map.w + 2.0 * (rim - 0.5));
+    let depth = map.z + mix(PUDDLE_FRAY, RUT_FRAY, tracks) * (rim - 0.5);
+    let shore = mix(PUDDLE_DEPTH, RUT_WATER, tracks);
+    let pooled = clamp(shines * PUDDLE_ROAD, 0.0, 1.0) * mapped;
+    var puddle = 0.0;
+    if (pooled > 0.0) {
+        puddle = pooled * smoothstep(shore.x, shore.y, depth);
         puddle *= edge_keep(v, PUDDLE_EDGE.x, PUDDLE_EDGE.y, fray);
         if (stones.w > 0.0) {
             puddle = clamp(puddle + STONES_RIM * stones.w * (1.0 - 2.0 * stones.z) * puddle * (1.0 - puddle), 0.0, 1.0);
         }
     }
     var margin = puddle;
-    if (!drying && loose > 0.0 && pooled * level > 0.0) {
-        let around = max(puddle_shape(v.world.xz, low, patches, rim, RUT_MARGIN, PUDDLE_SHARE) * (1.0 - tarmac), rut_shape(v, patches, rim, low, RUT_MARGIN)) * loose;
-        margin = max(puddle, pooled * level * around * edge_keep(v, PUDDLE_EDGE.x, PUDDLE_EDGE.y, fray));
+    if (loose * pooled > 0.0) {
+        let around = smoothstep(PUDDLE_MARGIN_DEPTH, PUDDLE_DEPTH.x, depth) * loose;
+        margin = max(puddle, pooled * around * edge_keep(v, PUDDLE_EDGE.x, PUDDLE_EDGE.y, fray));
+    }
+    // A loose road's low ground, where the map's ruts are: their compacted fines hold the water; and its saturated
+    // ground (`SATURATED`, the map's wetness: about a puddle, where the rain gathers) is the soaked mud.
+    if (loose * mapped > 0.0) {
+        margin = max(margin, mapped * tracks * select(TRACK_WET, TRACK_DAMP, drying) * present);
+        let saturated = smoothstep(SATURATED.x, SATURATED.y, map.y + 0.1 * (rim - 0.5));
+        margin = max(margin, loose * mapped * saturated * edge_keep(v, PUDDLE_EDGE.x, PUDDLE_EDGE.y, fray));
     }
     var wet = mix(film, 1.0, puddle);
     if (tarmac > 0.0) {
-        let level = mix(TARMAC_WET.x, TARMAC_WET.y, smoothstep(0.35, 0.65, patches)) + TARMAC_RAIN * frame.wind.z;
-        // The crown sheds water first. A shallower, rougher film on sloping asphalt
-        // leaves the reflections strongest along low edges and in shallow depressions.
-        let slope = smoothstep(0.015, 0.10, length(road.xz));
-        let shoulder = 1.0 - smoothstep(0.12, 0.95, v.wet.y);
-        let retained = clamp(2.0 * low + 0.38 * shoulder, 0.0, 1.0);
-        let thickness = clamp(level + 0.18 * retained - 0.22 * slope * (1.0 - retained), 0.40, 0.95);
-        var water = mix(thickness, 1.0, puddle);
+        let rain = TARMAC_RAIN * frame.wind.z;
+        let level = mix(TARMAC_WET.x, TARMAC_WET.y, smoothstep(0.35, 0.65, patches));
+        // On the map the film is as thick as the water over the texture: thin on the crown and the grades, thick where
+        // the water runs to the edges and gathers.
+        let by_depth = mix(TARMAC_FILM.x, TARMAC_FILM.y, smoothstep(FILM_DEPTH.x, FILM_DEPTH.y, map.z)) + FILM_VARY * (2.0 * patches - 1.0);
+        let thickness = clamp(mix(level, by_depth, mapped) + rain, 0.40, 0.95);
+        // On the map, by its wetness as the film: dry, damp, soaked to the wet road's film.
+        let damp_water = TARMAC_DAMP * mix(DAMP_DRYING, DAMP_SOAKED, damp) * present;
+        var water = mix(mix(thickness, mix(damp_water, thickness, soaked_damp), mapped), 1.0, puddle);
         if (drying) {
-            water = TARMAC_DAMP;
+            water = mix(mix(TARMAC_DAMP, mix(damp_water, TARMAC_WET.x, soaked_damp), mapped), 1.0, puddle);
         }
         wet = mix(wet, water, tarmac);
     }
@@ -426,25 +478,32 @@ fn puddled(v: VertexOut, stones: vec4<f32>) -> Puddled {
         f *= mix(pow(shines, FILM_LOOSE) * FILM_SKY, 1.0, puddle);
         f *= mix(mix(1.0, relief.x, FILM_GRAIN) + FILM_POCK_FLASH * relief.w, 1.0, puddle);
     }
-    var soaked = mix(GROUND_SOAK * frame.wetness.x, 1.0, clamp(wet * 2.0, 0.0, 1.0));
+    // The ground's own soak by the weather, on the map by its wetness (a dry spot none).
+    let ground = GROUND_SOAK * mix(frame.wetness.x, map.y, mapped);
+    var soaked = mix(ground, 1.0, clamp(wet * 2.0, 0.0, 1.0));
+    // A loose road's ground by its moisture (`LOOSE_SOAK`).
+    soaked = max(soaked, loose * mapped * smoothstep(MAP_DRY.x, LOOSE_SOAK, map.y));
     var rough = mix(TARMAC_ROUGH.x, TARMAC_ROUGH.y, wet);
+    // A damp road's drying patches (the map's): how much of the damp road's sheen and darkness a spot keeps.
+    // How much of the damp or wet road's sheen and darkness a spot keeps: on a wet road's map its damp spots less.
+    var dampness = mix(1.0, clamp(wet / TARMAC_DAMP, 0.0, 1.0), mapped * f32(!drying));
     if (drying && tarmac > 0.0) {
         let wear = 0.6 * value_noise(v.world / 2.5 + vec3<f32>(61.0)) + 0.4 * value_noise(v.world / 0.8 + vec3<f32>(23.0));
         var surface = TARMAC_DAMP_ROUGH + TARMAC_DAMP_VARY * (2.0 * wear - 1.0);
         if (frame.wetness.w > 0.0) {
-            // Light rain leaves a broken sheen. Only hollows and scattered patches
-            // take a smooth film, with no standing water or change to grip.
-            let spots = smoothstep(0.54, 0.72, patches + 0.16 * low + 0.12 * (wear - 0.5));
+            // Light rain leaves a broken sheen: the wetter of the map's patches and scattered spots take a smooth film.
+            let spots = smoothstep(0.54, 0.72, patches + 0.16 * mapped * (2.0 * damp - 1.0) + 0.12 * (wear - 0.5));
             surface = mix(0.4, 0.13, spots);
         }
-        rough = mix(rough, surface, tarmac);
+        dampness = clamp(wet / TARMAC_DAMP, 0.0, 1.0);
+        rough = mix(rough, mix(TARMAC_ROUGH.x, surface, dampness), tarmac);
     }
     if (tarmac > 0.0) {
         let grain = mix(relief.x + FILM_POCK_FLASH * relief.w, 1.0, puddle);
         let gloss = environment_reflectance(1.0 - grazing, rough) * grain;
         f = mix(f, gloss, tarmac);
         let saturation = mix(1.0, 1.0 - 0.5 * smoothstep(0.13, 0.4, rough), frame.wetness.w);
-        soaked = mix(soaked, saturation, tarmac);
+        soaked = mix(soaked, saturation * mix(GROUND_SOAK * present, 1.0, dampness), tarmac);
     }
     f *= mix(1.0, PUDDLE_LOOSE, puddle * loose) * mix(1.0, mix(STONES_TOP.x, STONES_TOP.y, tarmac), above);
     // Shallow water over stones is no mirror: toward a rim the stones break the reflection (`PUDDLE_STONES`).
@@ -453,8 +512,9 @@ fn puddled(v: VertexOut, stones: vec4<f32>) -> Puddled {
         f *= 1.0 - PUDDLE_STONES * loose * puddle * shallow * smoothstep(0.35, 0.65, value_noise(v.world / RUT_STONES + vec3<f32>(41.0)));
     }
     let edge = road_edge(v, fray);
-    soaked = mix(GROUND_SOAK * frame.wetness.x, soaked, held);
-    return Puddled(n, f * max(edge, puddle) * held, puddle, wet * held, margin, edge * held, soaked, rough);
+    soaked = mix(ground, soaked, held);
+    let turbid = puddle * loose * mapped * MUD_TURBID * smoothstep(PUDDLE_DEPTH.y, MUD_DEEP, depth);
+    return Puddled(n, f * max(edge, puddle) * held, puddle, wet * held, margin, edge * held, soaked, rough, mapped, turbid);
 }
 
 // Rain splashing on a wet road (ours, with the rain, `frame.wind.z`): each drop that lands throws up a crown of water a
@@ -527,11 +587,20 @@ fn wet_plus(colour: vec3<f32>, v: VertexOut, stones: vec4<f32>, light: f32, foot
     let tarmac = smoothstep(TARMAC_SHARE.x, TARMAC_SHARE.y, v.wet.x);
     // The darkening factors were fitted on display colours (`display_gain`).
     var soaked = soak(colour, film.soaked) * display_gain(mix(1.0, mix(PUDDLE_DARK, TARMAC_POOL, tarmac), film.puddle) * mix(1.0, PUDDLE_MARGIN, film.margin * (1.0 - film.puddle)));
-    if (frame.wetness.x < 1.0) {
-        soaked *= display_gain(mix(1.0, TARMAC_DAMP_DARK, tarmac));
-    } else {
-        soaked *= display_gain(mix(1.0, FILM_DARK, clamp(film.wet * 2.0, 0.0, 1.0) * (1.0 - film.puddle) * (1.0 - tarmac)));
+    // A loose road's puddle: its turbid body (`MUD_ALBEDO`), the road's hue at one brightness.
+    if (film.turbid > 0.0) {
+        let luma = vec3<f32>(0.2126, 0.7152, 0.0722);
+        let hue = colour / max(dot(colour, luma), 1e-4);
+        let mud = mix(hue, vec3<f32>(1.0), MUD_GREY) * MUD_ALBEDO * light;
+        soaked = mix(soaked, mud, film.turbid);
     }
+    // A loose road's film darkens it: wet, and damp on the water map, where its damp patches stand out from the dry.
+    let loose_dark = mix(f32(frame.wetness.x >= 1.0), 1.0, film.mapped);
+    if (frame.wetness.x < 1.0) {
+        // The damp road's own darkness, less on its drying patches (`puddled`).
+        soaked *= display_gain(mix(1.0, TARMAC_DAMP_DARK, tarmac * clamp(film.wet / TARMAC_DAMP, 0.0, 1.0)));
+    }
+    soaked *= display_gain(mix(1.0, FILM_DARK, clamp(film.wet * 2.0, 0.0, 1.0) * (1.0 - film.puddle) * (1.0 - tarmac) * loose_dark));
     let view = normalize(frame.eye.xyz - v.world);
     let mirrored = reflect(-view, film.normal);
     let daylight = frame.ambient.rgb + frame.diffuse.rgb * max(-frame.sun.y, 0.0);

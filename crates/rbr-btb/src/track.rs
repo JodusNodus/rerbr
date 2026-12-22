@@ -452,6 +452,8 @@ pub struct Settings {
 /// materials marked `ReRbrGrass=1`, where the ground's luminance is in range, drawn from an atlas of pieces.
 #[derive(Debug, Clone, PartialEq)]
 pub struct GrassFx {
+    /// Let marked materials grow grass across the site, independent of the driveline.
+    pub whole_track: bool,
     /// The atlas's file in `Textures.zip`; `None`: ReRBR's own blades.
     pub texture: Option<String>,
     /// The atlas's columns and rows of cells.
@@ -564,6 +566,7 @@ impl GrassFx {
             })
             .collect();
         GrassFx {
+            whole_track: find_entry(grass, "whole_track").map(str::trim) == Some("1"),
             texture: find_entry(grass, "texture").map(str::to_owned).filter(|t| !t.is_empty()),
             grid,
             base: number("base", 1.0),
@@ -893,6 +896,10 @@ mod tests {
         assert_eq!(grass.groups[1].pieces[0], GrassPiece { cell: [1, 1], size: [1, 1], chance: 1.0, mult: [1.0, 1.0] });
         assert_eq!(grass.groups[1].pieces[1], GrassPiece { cell: [4, 1], size: [2, 2], chance: 0.5, mult: [0.6, 1.5] });
         assert!(GrassFx::parse(&rbr_formats::ini::parse("[SETTINGS]\n").unwrap()).is_none());
+        assert!(!grass.whole_track);
+        let full = format!("{ini}whole_track=1\n[ReRbrGrass1]\nbase=2\n");
+        let full = GrassFx::parse(&rbr_formats::ini::parse(&full).unwrap()).unwrap();
+        assert!(full.whole_track && full.profiles[0].whole_track);
         assert_eq!(grass.cover, None);
         let covered = format!("{ini}cover=c.png\ncover_rect=-10,-20,30,40\n");
         let covered = GrassFx::parse(&rbr_formats::ini::parse(&covered).unwrap()).unwrap();

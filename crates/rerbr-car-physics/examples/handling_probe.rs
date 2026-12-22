@@ -82,6 +82,7 @@ impl WorldQuery for Plane {
             surface_blend: 0.0,
             wetness: 0.0,
             soil_depth: 0.0,
+            water_depth: None,
         })
     }
     fn surface(&self, _tag: u32) -> SurfaceRead {

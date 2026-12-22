@@ -1,15 +1,14 @@
 """replay_gg.py: a player's drive (a launcher `.rrp` replay) in the real telemetry's terms, beside autopilot runs.
 
-  python3 -I -B harness/replay_gg.py FILE... --out DIR [--bin PROGRAM] [--speed-lag S] [--every N] [--jobs N]
-      [--no-tyre] [--csv OUT]
+  python3 -I -B harness/replay_gg.py FILE... --out DIR [--bin PROGRAM] [--speed-lag S] [--csv OUT]
 
 Each FILE is a replay (`.rrp`, copy it out of the launcher's folder first) or an autopilot trace (`.trace`, with its
-`.log` and, for the tyre figures, a `--tyre-probe` dump `.probe` beside it; `rally_gg.py run`, `limit_pace.py`).
+`.log` beside it; `rally_gg.py run`, `limit_pace.py`).
 
 A replay runs again through `rbr-standalone --live <the replay's stepping arguments> --replay FILE --replay-pace free
---replay-trace DIR/<name>.trace --tyre-probe DIR/<name>.probe --tyre-probe-every N` (N 144 steps, about 0.2 s), on
+--replay-trace DIR/<name>.trace`, on
 PROGRAM (by default target/release/rbr-standalone; `--bin replay` the program the replay's header names, the build
-that drove, which takes `--tyre-probe` only from this change on), its stderr to DIR/<name>.log; a log whose replay
+that drove), its stderr to DIR/<name>.log; a log whose replay
 ended "all equal" is not run again. The physics, car and stage are the header's (the stepping command:
 `--physics`, ngp when absent, and its `--tyre-tuning`, printed beside it; `--rsf-car` or `--car-pack`; `--rsf-stage`
 or `--stage`). A replay steps exactly
@@ -25,22 +24,14 @@ Per file, with rally_gg.py's definitions (its `summary`: 10 Hz from 0.1 s means,
 - lateral 1 s p50/p90/p99 and the g-g p95 |lat| per speed bin, as an accelerometer (`glat`: the specific force on
   the body's +X axis, the velocity's change less gravity, the autopilot trace's own column) and kinematic (v times
   the course's rate, the path's own lateral g); braking (the LONGEST longest events from the speed, their 0.5 s
-  peak), the speed through `--speed-lag S`;
-- tyre use (`rbr-tyre-lab` example `limit_frames` on the probe dumps, its peak μ_y at each wheel's load and speed for
-  the physics' tyre: `brush` under experimental-brush, untuned, else NGP's): each axle's Σ|F| / Σ peak·Fz and each wheel's
-  |F|/Fz over its peak (wheels over LOADED N), the mean over the hardest 5 % of moving moments (dumps where the car
-  moves over MOVING, ranked by the car's Σ|F|/ΣFz) and the median over all moving moments; the car's alike.
+  peak), the speed through `--speed-lag S`.
 
-Needs target/release/rbr-standalone (or --bin) and target/release/examples/limit_frames (`cargo build --release -p
-rbr-tyre-lab --example limit_frames`). RBR_NGP_DLL: the DLL beside the replay's `--ngp-physics` (the launcher's).
+Needs target/release/rbr-standalone (or --bin). RBR_NGP_DLL: the DLL beside the replay's `--ngp-physics` (the launcher's).
 """
 import argparse
-import concurrent.futures
 import csv
-import math
 import os
 import re
-import statistics
 import struct
 import subprocess
 import sys
@@ -52,13 +43,9 @@ import rally_gg  # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BIN = os.path.join(REPO, "target", "release", "rbr-standalone")
-LIMIT_FRAMES = os.path.join(REPO, "target", "release", "examples", "limit_frames")
 G = rally_gg.G
 GRAVITY = 9.81  # the physics' (autopilot `specific_force`)
 JUMP = 2.0  # m in one step beyond the speed's own travel: a recovery or reset moved the car
-HARDEST = 0.05
-LOADED = 500.0  # N: a wheel's own ratio only above it (an unloaded wheel's |F|/Fz is noise)
-PARTS = 24  # limit_frames runs per probe
 
 
 def header_args(path):
@@ -88,18 +75,15 @@ def replay_info(path):
                            "title": flag(args, "--title", ""), "program": program}
 
 
-def run_replay(path, out, program, step, every, probe):
-    """Runs the replay into DIR/<name>.trace (and .probe); returns (trace, probe or None, log text)."""
+def run_replay(path, out, program, step):
+    """Runs the replay into DIR/<name>.trace; returns (trace, log text)."""
     name = os.path.join(out, os.path.basename(path).removesuffix(".rrp"))
     trace, log = name + ".trace", name + ".log"
-    dump = name + ".probe" if probe else None
     done = os.path.exists(log) and "all equal" in open(log).read()
-    if not done or (dump and not os.path.exists(dump)):
+    if not done:
         if not os.path.exists(program):
             sys.exit(f"{program}: no such program (build it: cargo build --release -p rbr-standalone)")
         cmd = [program, *step, "--replay", path, "--replay-pace", "free", "--replay-trace", trace]
-        if dump:
-            cmd += ["--tyre-probe", dump, "--tyre-probe-every", str(every)]
         env = dict(os.environ)
         dll = os.path.join(os.path.dirname(flag(step, "--ngp-physics", "")), "NGP.dll")
         if os.path.exists(dll):
@@ -112,7 +96,7 @@ def run_replay(path, out, program, step, every, probe):
             p.stdin.flush()
             p.wait()
             p.stdin.close()
-    return trace, dump, open(log).read()
+    return trace, open(log).read()
 
 
 def driveline(step):
@@ -225,71 +209,12 @@ def binned(t, speed, brk, glong, glat, kin):
     return [((k + 0.5) / rally_gg.RATE, *(float(col[j]) for col in cols)) for j, k in enumerate(keys)][1:]
 
 
-def tyre_use(probe, model, jobs, speed_at):
-    """Each wheel's |F|/Fz over its peak μ_y at its load (`limit_frames`), hardest 5 % and median of moving moments."""
-    if not os.path.exists(LIMIT_FRAMES):
-        sys.exit(f"{LIMIT_FRAMES}: cargo build --release -p rbr-tyre-lab --example limit_frames")
-    out = probe + f".{model}.lf"
-    if not os.path.exists(out) or os.path.getmtime(out) < os.path.getmtime(probe):
-        steps = [int(line.split()[2]) for line in open(probe) if line.startswith("# step")]
-        bounds = np.linspace(steps[0], steps[-1] + 1, PARTS + 1).astype(int)
-        # In parts of the steps, each kept as it ends: a run cut short goes on from the parts done.
-        parts = [(f"{out}.{lo}-{hi}", [LIMIT_FRAMES, "--probe", probe, "--from", str(lo), "--to", str(hi - 1),
-                                       "--model", model]) for lo, hi in zip(bounds, bounds[1:])]
-
-        def part(job):
-            name, cmd = job
-            if not os.path.exists(name):
-                text = subprocess.run(cmd, capture_output=True, text=True, check=True).stdout
-                with open(name + ".tmp", "w") as f:
-                    f.write(text)
-                os.replace(name + ".tmp", name)
-            return name
-
-        with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
-            names = list(pool.map(part, parts))
-        with open(out, "w") as f:
-            f.write("".join(open(name).read() for name in names))
-        for name in names:
-            os.remove(name)
-    moments = {}
-    for line in open(out):
-        if line.startswith("#"):
-            continue
-        x = line.split()
-        fz, fy, fx, peak, v = float(x[2]), float(x[7]), float(x[8]), float(x[18]), float(x[19])
-        moments.setdefault(int(x[0]), {})[int(x[1])] = (fz, math.hypot(fy, fx) * fz, peak, v)
-    moving = [m for step, m in moments.items() if speed_at(step) * 3.6 > rally_gg.MOVING]
-    if not moving:
-        return None
-    car_g = [sum(w[1] for w in m.values()) / sum(w[0] for w in m.values()) for m in moving]
-    use = [sum(w[1] for w in m.values()) / sum(w[2] * w[0] for w in m.values()) for m in moving]
-    order = np.argsort(car_g)[::-1][:max(1, int(len(moving) * HARDEST))]
-    hard = [moving[i] for i in order]
-
-    def ratio(ms, k):
-        return [m[k][1] / (m[k][2] * m[k][0]) for m in ms if k in m and m[k][0] > LOADED]
-
-    def axle(ms, ks):
-        return [sum(m[k][1] for k in ks if k in m) / sum(m[k][2] * m[k][0] for k in ks if k in m)
-                for m in ms if any(k in m for k in ks)]
-
-    res = {"tyre_moments": len(moving), "car_g_hard": statistics.fmean(car_g[i] for i in order),
-           "use_hard": statistics.fmean(use[i] for i in order), "use_med": statistics.median(use)}
-    for name, ks in (("front", (0, 1)), ("rear", (2, 3))):
-        res[f"{name}_hard"] = statistics.fmean(axle(hard, ks) or [float("nan")])
-        res[f"{name}_med"] = statistics.median(axle(moving, ks) or [float("nan")])
-    for k, w in enumerate(("fl", "fr", "rl", "rr")):
-        res[f"{w}_hard"] = statistics.fmean(ratio(hard, k) or [float("nan")])
-        res[f"{w}_med"] = statistics.median(ratio(moving, k) or [float("nan")])
-    return res
-
 
 def analyse(path, args):
     if path.endswith(".rrp"):
         program, step, info = replay_info(path)
         info["program"] = program if args.bin == "replay" else args.bin
-        trace, probe, log = run_replay(path, args.out, info["program"], step, args.every, not args.no_tyre)
+        trace, log = run_replay(path, args.out, info["program"], step)
         kind, line = "replay", driveline(step)
         status = (re.findall(r"--replay: (.*)", log) or re.findall(r"(the replay differs at frame \d+[^\n]*)", log)
                   or ["no result line (see the log)"])[-1]
@@ -297,10 +222,10 @@ def analyse(path, args):
             status = "DIVERGED: " + status
         finish = re.findall(r"the finish line, race time ([\d.]+)", log)
     else:
-        trace, probe = path, path.removesuffix(".trace") + ".probe"
+        trace = path
         logpath = path.removesuffix(".trace") + ".log"
         log = open(logpath).read() if os.path.exists(logpath) else ""
-        phys = [p for p in ("experimental-brush", "experimental", "ngp") if f".{p}." in os.path.basename(path)]
+        phys = [p for p in ("physical", "ngp") if f".{p}." in os.path.basename(path)]
         car = re.findall(r"rsf car \d+ ([^,]+?) \(", log)
         stage = re.findall(r"weather: [^,]*, (track-\S+?),", log)
         info = {"physics": phys[0] if phys else "?", "tuning": "", "car": car[0] if car else "?",
@@ -308,7 +233,6 @@ def analyse(path, args):
                 "program": "autopilot"}
         kind, line, status = "autopilot", None, "autopilot run"
         finish = re.findall(r"EndRace \{ time: ([\d.]+)", log)
-        probe = probe if os.path.exists(probe) and not args.no_tyre else None
     if not os.path.exists(trace) or os.path.getsize(trace) < 4096:
         print(f"{os.path.basename(path)}: NOT RUN: {log.strip().splitlines()[0] if log.strip() else 'no log'}")
         return None
@@ -338,10 +262,6 @@ def analyse(path, args):
     res.update(acc)
     res.update({f"kin_{key}": k[key] for key in ("lat_p50", "lat_p90", "lat_p99")})
     res.update({f"kin_gg{lo}": k[f"gg{lo}"] for lo in rally_gg.BINS[:-1]})
-    model = "brush" if info["physics"] == "experimental-brush" else "ngp"
-    steps = a[:, c["step"]]
-    res["tyre"] = (tyre_use(probe, model, args.jobs,
-                            lambda n: speed[max(0, np.searchsorted(steps, n, side="right") - 1)]) if probe else None)
     return res
 
 
@@ -362,25 +282,15 @@ def report(results):
         cells = [f"{lo}-{hi}: {o[f'gg{lo}'][0]} {o[f'gg{lo}'][1]:.2f}/{o[f'kin_gg{lo}'][1]:.2f}/"
                  f"{o[f'gg{lo}'][2]:.2f}" for lo, hi in zip(rally_gg.BINS, rally_gg.BINS[1:]) if o[f"gg{lo}"][0]]
         print("  g-g p95 (n, |glat|/|kin|/decel): " + "; ".join(cells))
-        ty = o["tyre"]
-        if ty:
-            wheels = " ".join(f"{w} {ty[f'{w}_hard']:.2f}/{ty[f'{w}_med']:.2f}" for w in ("fl", "fr", "rl", "rr"))
-            print(f"  tyre |F|/(peak Fz), hardest 5 % / median of {ty['tyre_moments']} moments: front "
-                  f"{ty['front_hard']:.2f}/{ty['front_med']:.2f} rear {ty['rear_hard']:.2f}/{ty['rear_med']:.2f}; "
-                  f"{wheels}; car "
-                  f"{ty['use_hard']:.2f}/{ty['use_med']:.2f} (Σ|F|/ΣFz {ty['car_g_hard']:.2f} in the hardest)")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("files", nargs="+")
-    parser.add_argument("--out", required=True, help="the replays' traces, probes and logs")
+    parser.add_argument("--out", required=True, help="the replays' traces and logs")
     parser.add_argument("--bin", default=BIN, help="rbr-standalone to run the replays on (`replay`: the program the "
-                        "replay's header names; it needs this branch's --tyre-probe with --replay-trace)")
+                        "replay's header names)")
     parser.add_argument("--speed-lag", type=float, default=0.0, help="s, as rally_gg.py stats")
-    parser.add_argument("--every", type=int, default=144, help="steps between tyre probe dumps")
-    parser.add_argument("--jobs", type=int, default=6, help="limit_frames processes")
-    parser.add_argument("--no-tyre", action="store_true")
     parser.add_argument("--csv")
     args = parser.parse_args()
     os.makedirs(args.out, exist_ok=True)
@@ -389,9 +299,8 @@ def main():
     if args.csv and results:
         flat = []
         for o in results:
-            row = {key: v for key, v in o.items() if key != "tyre" and not isinstance(v, tuple)}
+            row = {key: v for key, v in o.items() if not isinstance(v, tuple)}
             row.update({f"{key}_lat": v[1] for key, v in o.items() if isinstance(v, tuple)})
-            row.update(o["tyre"] or {})
             flat.append(row)
         keys = list(dict.fromkeys(key for row in flat for key in row))
         with open(args.csv, "w", newline="") as f:

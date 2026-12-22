@@ -1,13 +1,14 @@
-# Engine model (ours, experimental)
+# Engine model (ours): the physical car's engine
 
-`crates/rbr-engine`'s `realistic` model: a mean-value SI engine that replaces NGP's torque formula, calibrated per car
-on its NGP WOT table. Not bit-exact by design; it never runs in the faithful physics. Formulas and constants are in
+`crates/rbr-engine`'s `realistic` model: a mean-value SI engine in place of NGP's torque formula, calibrated per car
+on its NGP WOT table. Not bit-exact by design; it never runs in the faithful physics. (It also ran in the retired
+NGP-based experimental profiles, 2026-12-22; the `ngp-frozen` tag keeps that build.) Formulas and constants are in
 the doc comments. Each line gives its evidence: a source (list at the end), or "inferred" with the reason. Tags:
 **generic** (textbook engine physics), **guess** (a number with no source; the gaps).
 
 Beside it, `curve` (`curve_model.rs`): the plain torque-curve engine behind the same `Model` — the WOT curve × throttle
 (cut to the car's shift share while shifting, nothing at the rev limit), less closed-throttle braking
-`(1 − throttle) · brake_coefficient · max_torque · (speed/limit)`, plus the idle governor (it only adds torque, below idle: pulling at its clamp above idle it trebled the lift-off braking, fixed 2026-12-12); the physical car's default
+`(1 − throttle) · brake_coefficient · max_torque · (speed/limit)`, plus the idle governor (it only adds torque, below idle: pulling at its clamp above idle it trebled the lift-off braking, fixed 2026-12-12); the physical car's alternative
 engine (`notes/physical-car.md`, "Alignment after slice 2").
 
 ## Rules
@@ -542,7 +543,7 @@ Numbers in `docs/experimental-physics.md` ("In game"), re-run on `physics/realis
 Golf's, the Fiat's and the M3's under exp, whose files carry no downforce, equal those on `a334ec41` to the 0.01 s),
 experimental = realistic + the profile's aero and 17 % four-wheel-drive loss on NGP's tyre (the brush is not released,
 user 2026-11-07). Tools `run-stage-compare.sh`, `cmp2.py` and `run-standing-start.sh` in the evidence archive; 0-100 by
-`harness/car_pace.py` from 0.5 m/s. The same runs with the brush (main `0ef55141`) are in `notes/tyre-model.md` ("In
+`harness/car_pace.py` from 0.5 m/s. The same runs with the brush (main `0ef55141`) are in `notes/tyre-evidence.md` ("In
 game").
 
 - The model's torque goes to the drivetrain whole (2026-11-10, user decision; `rbr-step` `engine_wrapper`): NGP's
@@ -619,7 +620,7 @@ game").
   model set the band starts at `IdleRPM`, its width kept (the Golf 104.7-115.2; `rbr_step::vcu::at_model_idle`,
   2026-12-09; experimental 0.2.1, experimental-engine 0.1.1). In gear with the clutch help on (`brake_test.py --clutch-out`,
   Fiesta Rally2, RSF 345, 50 km/h, experimental): locked 14.5 → 14.4 m, mean rim speed 1.71 → 1.64 m/s; threshold K 0.5 unchanged.
-- Wheel power against the 2017-21 World Rally Cars' telemetry (2026-11-10; `notes/tyre-model.md`, "Real stage
+- Wheel power against the 2017-21 World Rally Cars' telemetry (2026-11-10; `notes/tyre-evidence.md`, "Real stage
   telemetry": `harness/rally_wot.py fit` on seven tarmac events): 221-234 kW at 6500-7500 rpm at 1390 kg; the i20 Coupe
   WRC 2020 by the same fit 225-239 under ngp and 249-258 with the whole torque (9-16 % over). From the sheet's 380 PS
   the real cars lose 17-20 % to the road, the file's driveline 12 %: both experimental profiles take a 17 %
@@ -632,7 +633,7 @@ game").
   `rally_wot.py table` / `launch` / `lift`, España 2021 against the i20 Coupe WRC 2020 on pad-tarmac). The real cars
   0.50 / 0.38 / 0.30 / 0.21 / 0.14 g at 90-100 / 110-120 / 130-140 / 150-160 / 170-180 km/h; ngp 0.54 / 0.45 / 0.38 /
   0.32 / 0.24 (8-70 % over); the whole torque on the file's aero and loss 0.59 / 0.50 / 0.43 / 0.34 / 0.27 (19-86 %
-  over). Both experimental profiles take the aero `wings+downforce` (`notes/tyre-model.md`, "The experimental profiles'
+  over). Both experimental profiles take the aero `wings+downforce` (`notes/tyre-evidence.md`, "The experimental profiles'
   aero") and, on a four-wheel-drive car, a 17 % loss in place of its file's smaller `DriveTrainLoss_NGP`
   (`Profile::drive_loss`, `rbr_step::models::Models::drive_loss`: NGP's loss, on the positive drive gain only, so not with the
   throttle shut; the installed 4WD files all carry 12, the 2WD ones 8-10 and keep them, no telemetry of one). At the
@@ -686,7 +687,7 @@ game").
   gear while the drivetrain turns at 2000 rpm or more (1-8 % of the samples with the engine 15 % over it) and sits at
   2050-2500 with the clutch slipping or out below that (47-94 %); the drivetrain is at 2000 rpm or more in 93 % of those
   samples (Finland, 1077 of 1159): the real idle keeps braked wheels turning, as NGP's does at 1200 rpm
-  (`tyre-model.md`, "The 17.5 mm gravel pad"). At a full pedal from 187 km/h the i20's idle holds them at 22 km/h for
+  (`tyre-evidence.md`, "The 17.5 mm gravel pad"). At a full pedal from 187 km/h the i20's idle holds them at 22 km/h for
   only 0.6 s on the gravel pads under ngp (0.09 s under the brush, none on tarmac) before they lock with the clutch help
   open and the engine at 1020-1040 rpm. Not modelled: an idle of that height belongs with a stage mode, a design
   decision. At the start line the engine waits at 6140-6570 rpm with the throttle open (the medians of six rallies of

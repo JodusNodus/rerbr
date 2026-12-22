@@ -10,8 +10,8 @@ Every type states its curves at its **reference size** and **reference load** (`
 |---|---|---|---|---|
 | fz0(size) | `fz0_ref (V / V_ref)^0.8`, V = π W (R² − r_rim²) | N | ETRTO load formula, capacity ∝ volume^0.8 (`etrto-2015-malinverni-standardisation` §8); `notes/tyre-catalogue.md` (a) | D |
 | Cα at fz0 | `c_alpha · fz0`; Cα(Fz) = Cα(fz0)(Fz/fz0)^0.6 | N/rad | TMeasy states slip stiffness as multiples of P_N (`chrono-2023-tmeasy-guess-pars`); 0.6 is the brush's `M_CY` (Goodyear sets 0.47 / 0.69, open) | D form; level G (below); `M_CY` 0.6 G |
-| Cx0 | 1.4 × Cy0 (`catalogue::CX_OVER_CY` = `KX_OVER_KY`) | | mean of the MF and TMeasy sets' 1.62 and 1.15; Kx/Fz 32, inside the slick's measured 29-36 (`notes/tyre-model.md`); was the brush's NGP-fit 1.54 | D |
-| peak μ load sensitivity | `(Fz/fz0)^(n−1)`, n_y 0.87, n_x 0.93 (`N_MU_Y`, `N_MU_X`) | | brush constants, partly fitted to NGP's load tables (`notes/tyre-model.md` "Candidate") | G (NGP-fit) |
+| Cx0 | 1.4 × Cy0 (`catalogue::CX_OVER_CY` = `KX_OVER_KY`) | | mean of the MF and TMeasy sets' 1.62 and 1.15; Kx/Fz 32, inside the slick's measured 29-36 (`notes/tyre-evidence.md`); was the brush's NGP-fit 1.54 | D |
+| peak μ load sensitivity | `(Fz/fz0)^(n−1)`, n_y 0.87, n_x 0.93 (`N_MU_Y`, `N_MU_X`) | | brush constants, partly fitted to NGP's load tables (`notes/tyre-evidence.md` "Candidate") | G (NGP-fit) |
 | vertical stiffness | `4.3 · 2 fz0 / h`, h = R − r_rim, a linear spring; the spec's `vertical_stiffness` replaces it | N/m | three MF sets: k_z h / L_max 4.3 / 4.2 / 4.5 (`notes/tyre-catalogue.md`); slick 221-251 N/mm (`hoosier-2023-formula-atlantic-tire-spring-rates`) | D |
 | rim radius, if the spec has none | R − (h/W)_ref · W | m | type's reference proportion | G |
 | tread width, if none | 0.85 W | m | type's `tread_ratio` (tread narrower than the section) | G |
@@ -46,11 +46,11 @@ Every type states its curves at its **reference size** and **reference load** (`
 
 | Field | Value | Unit | Source / derivation | Grade |
 |---|---|---|---|---|
-| `c_alpha` | 22.9 | per rad | Cα/Fz between the car-mounted slick's front axle 30-32 and the radial rows; the rally tyre's 22.9 (`notes/tyre-model.md`); Cy0 91.6 kN/rad at 4 kN. Not `CORNERING_OVER_NGP`; was 21.25 (the old default) | G (bracketed by published rows, no measured rally tyre) |
+| `c_alpha` | 22.9 | per rad | Cα/Fz between the car-mounted slick's front axle 30-32 and the radial rows; the rally tyre's 22.9 (`notes/tyre-evidence.md`); Cy0 91.6 kN/rad at 4 kN. Not 1.3 times NGP's slope's 17.6; was 21.25 (the old default) | G (bracketed by published rows, no measured rally tyre) |
 | `mu_ys`, `mu_xs` | 1.15 | | the old default compound's static level on the world's dry tarmac (1.15), so factor 1 there | G (NGP-fit: the world's tarmac level is NGP's material table) |
 | `mu_yk`, `mu_xk` | 0.95 | | the old default compound's kinetic level | G (NGP-fit) |
 | `surface_static`, `surface_kinetic` | 1.15 / 0.95 | | the world's dry-tarmac levels the set is normalised to | G (NGP-fit) |
-| Stribeck/speed/lateral-fall constants | `brush.rs` (`V_S`, `LATERAL_FALL`, ...) | | unchanged | as in `notes/tyre-model.md` |
+| Stribeck/speed/lateral-fall constants | `brush.rs` (`V_S`, `LATERAL_FALL`, ...) | | unchanged | as in `notes/tyre-evidence.md` |
 | reference load | 4000 | N | the old default's `fz0`; at the reference size | G |
 
 ## Per type
@@ -63,7 +63,7 @@ Every type states its curves at its **reference size** and **reference load** (`
 | `rally-gravel-soft` | 4, 5 | as hard | 220 kPa G (real hot range, below) | 0.0037 | 0.6 | as hard |
 | `rally-snow` | 6 | as gravel | 230 kPa G (studded hot pressure, below) | 0.0037 | 0 | [0.95, 0.95, 0.75, 1.0, 0.95, 1.0]; slope 0; studded (class 5 = ice above tarmac's) |
 
-Notes: the class factors of the tarmac and snow types, the −0.075 tarmac slope and the gravel types' class 2 (0.86) and class 3 (0.6) are the old brush-ngp values for kinds 0, 2, 3-5 and 6 (NGP's tyre presets) rounded: **G (NGP-fit)**. The wet slope's sign and size are bounded from below by Veith's rough-road data (`notes/tyre-model.md`, "No damp tarmac tyre"). The tarmac pressures (220 dry, 200 wet) are the MF 6.1 example's nominal order; the gravel and snow references are below. The `reference_load` and the tread ratio are guesses (no rated load or hot pressure of a rally tyre found). The snow type is data only: the physical car refuses snow stages (ice under snow needs the studded level and the low-friction stiffnesses the wheel tyre does not have).
+Notes: the class factors of the tarmac and snow types, the −0.075 tarmac slope and the gravel types' class 2 (0.86) and class 3 (0.6) are the old brush-ngp values for kinds 0, 2, 3-5 and 6 (NGP's tyre presets) rounded: **G (NGP-fit)**. The wet slope's sign and size are bounded from below by Veith's rough-road data (`notes/tyre-evidence.md`, "No damp tarmac tyre"). The tarmac pressures (220 dry, 200 wet) are the MF 6.1 example's nominal order; the gravel and snow references are below. The `reference_load` and the tread ratio are guesses (no rated load or hot pressure of a rally tyre found). The snow type carries the snow loose levels (`notes/tyre-evidence.md`, "Real stage telemetry (WRC, snow)"); ice stages (material 116) take the studded level.
 
 ## Loose-v1 (gravel and snow types)
 
@@ -73,7 +73,7 @@ Notes: the class factors of the tarmac and snow types, the −0.075 tarmac slope
 | peak μ_y, μ_x per x (gravel) | 1.048 / 1.006 / 0.975 / 0.943 / 0.909 / 0.802 / 0.395 and 1.041 / 1.006 / 1.002 / 1.000 / 0.997 / 0.995 / 0.991 | what `rbr_tyre::fit::loose` gave for kind 4 on a reference car (mass ratio 1), rounded to 3 digits: NGP's free-rolling peak friction on a unit surface. Kinds 3 and 5 differ by ≤ 0.003 (x 0.75: 1.006 each, kind 0-2 1.018), so one table serves both gravel types | G (NGP-fit) |
 | peak μ per x (snow) | kind 6's: μ_y 1.048 / 1.018 / 0.975 / ... as gravel's but 1.018 at 0.75; μ_x 1.047 / 1.018 / 1.002 / ... | same fit | G (NGP-fit) |
 | `c_alpha` loose | gravel 10.2, snow 10.9 per rad | the loose tyre's solved Cy0 (40 793 and 43 773 N/rad at 4 kN, kinds 4 and 6) over 4000: it is solved so its slope at 15 m/s equals NGP's | G (NGP-fit) |
-| gravel's shear law, snow, berm, damp, depth constants | `loose.rs` | `notes/tyre-model.md` "Loose surfaces: loose-v1" (WRC gravel and snow telemetry, Coutermarsh, Svendenius) | as there |
+| gravel's shear law, snow, berm, damp, depth constants | `loose.rs` | `notes/tyre-evidence.md` "Loose surfaces: loose-v1" (WRC gravel and snow telemetry, Coutermarsh, Svendenius) | as there |
 | width term on loose ground | none | user decision 2026-12-16: not yet; direction only (Wong Bekker, narrower sinks): grade G, unbuilt | |
 
 These tables are the only place NGP-derived curves enter the catalogue. They are carried at the user's decision (2026-12-16, decision 7) and are to be replaced by a published load sensitivity of a rally tyre on gravel when one is found.

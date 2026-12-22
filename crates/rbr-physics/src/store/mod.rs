@@ -12,14 +12,13 @@
 //!
 //! [`object!`](crate::object) tables an object's fields once (`layout.rs`): it generates the typed struct, a [`Field`]
 //! per field (the Mem accessor), and the [`Object`] impl with `lift`, `lower` and the owned byte ranges the round-trip
-//! test, the twin run and the poison mode use.
+//! test and the twin run use.
 
 use crate::mem::Mem;
 
 pub mod boot_store;
 pub mod const_blocks;
 pub mod defs;
-pub mod digest;
 mod layout;
 pub mod records;
 pub mod typed;

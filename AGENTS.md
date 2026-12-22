@@ -39,8 +39,9 @@ same paths.
 | Gameplay: control payload, race flow, timing, options, weather, season, saves | `notes/gameplay.md` |
 | Championship (ours): built rallies and seasons, pace model, field, standings, save | `notes/season.md` |
 | Sessions (ours, planned): course, format, session, mode; circuit and hotlap; the refactor's plan and state | `notes/session.md` |
-| ReRBR experimental physics (built on NGP 7): engine models | `notes/engine-model.md` |
-| Tyre model (brush-v1, in `--physics experimental`); NGP's tyre as it runs, published targets | `notes/tyre-model.md` |
+| The physical car's engine model (also the retired experimental profiles') | `notes/engine-model.md` |
+| Water on the roads (ours): the water map, its build, what the physics and the renderer take from it | `notes/water.md` |
+| Tyre evidence Physical cites (WRC telemetry, loose-v1, ice, rolling resistance) | `notes/tyre-evidence.md` |
 | Tyre catalogue (ours, design): shared tyre types sized by the car's tyre; the brush's response to size, the size law, the kind mapping | `notes/tyre-catalogue.md` |
 | Car model (ours, design): one car description for NGP, our models, AC-style and future physics | `notes/car-model.md` |
 | A car's folder (ours, the definition): layout, naming, the model's contents, budgets, licence; the built-in cars | `docs/cars.md` |
@@ -78,9 +79,8 @@ same paths.
 | `crates/rerbr-car-damage` | The physical car's damage (ours, pure): the game's damage state (lossless with `CarriedDamage`), the exe's tables, the impact rules, zones from the car model's maps, the impact's force; tests against the port (`notes/physical-damage.md`) |
 | `crates/rerbr-car-tests` | The closeness tests (ours): pad manoeuvres, straight-line schedules, ported metrics, noise floor and report over the contract; run as `rbr-standalone --car-tests` (`notes/physical-car.md`) |
 | `crates/rbr-engine` | Engine models in place of NGP's torque formula, the first part of ReRBR experimental physics (built on NGP 7), opt-in (`--physics experimental`) |
-| `crates/rbr-tyre` | Tyre models in place of NGP's sliding model of the contact patch (brush-v1 on hard surfaces, loose-v1 on soil, to standstill): part of `--physics experimental` (with the engine; `ngp-brush` the tyre alone) |
-| `crates/rerbr-tyre-model` | The tyre models' physics (ours, experimental): `brush`, `loose`, `thermal`, `bore`, `calibrate`, `tuning` over their own inputs, no `rbr-physics`; `rbr-tyre` keeps NGP's hook on it |
-| `crates/rbr-tyre-lab` | Tyre research (ours, experimental): sweeps of NGP's tyre functions, NGP's surface values, the brush against NGP |
+| `crates/rerbr-water` | The water map (ours, pure): wetness and standing water per road spot from the `.col`, `.trk` and the weather; road material families |
+| `crates/rerbr-tyre-model` | The tyre models' physics (ours): `brush`, `loose`, `thermal`, `bore`, `tuning` over their own inputs, no `rbr-physics` |
 | `crates/rbr-gameplay` | Gameplay loop: input to car control, tick, stage events, timing, race flow |
 | `crates/rbr-season` | The championship (ours): built rallies and seasons on any installed stages; the 1.02 AI engine (`ai`), service park, field, tracks, standings, save |
 | `crates/rbr-car-spec` | The car description (ours, design `notes/car-model.md`): v1 for AC cars, v2 with sources, curves, per-surface values and simulator namespaces |
@@ -97,13 +97,15 @@ same paths.
 | `RBR_RECORDINGS` | Recorded drives (`drive-*.bin`, RSF sessions); not in git, published set via `scripts/fetch-test-data.sh` |
 | `original/` | Original binaries and game data (gitignored, `SHA256SUMS` only) |
 | `data/` | Test data hashes and file lists, generator inputs |
-| `scripts/` | `rust-check.sh`, `gate.sh` (the physics gate), `test.sh` (a crate's tests, binaries side by side), `heavy.sh` (the machine-wide queue), `dev-env.sh` (the `dev.env` folders), `render-shots.py` (reference shots, `data/shots.json`), `weather-sheet.py` (local weather reference), `grade-chart.py` (the `viewer --chart` ColorChecker read against its own colours), `bench.py` (worst-case frame rate), `sound-listen.sh` (1.02's sounds against ours on a local page), `school-sweep.sh` (every lesson headless), `stage-sweep.sh` (every RSF stage headless), generators of Rust tables, NGP tools |
+| `scripts/` | `rust-check.sh`, `gate.sh` (Playground and the built-in Golf), `ngp-playground-check.sh` (the NGP Golf on Playground), `compat-check.sh` (Rust tests with installed data), `test.sh` (a crate's tests, binaries side by side), `heavy.sh` (the machine-wide queue), `dev-env.sh` (the `dev.env` folders), `render-shots.py` (reference shots, `data/shots.json`), `weather-sheet.py` (local weather reference), `grade-chart.py` (the `viewer --chart` ColorChecker read against its own colours), `bench.py` (worst-case frame rate), `sound-listen.sh` (1.02's sounds against ours on a local page), `school-sweep.sh` (every lesson headless), `stage-sweep.sh` (every RSF stage headless), generators of Rust tables, NGP tools |
 
 Treat `original/`, `build/` and the recordings as local data. Do not commit their contents.
 
 ## Rust rules
 
-- Physics and gameplay stay bit-exact against the original's recordings.
+- NGP 7's port is frozen at tag `ngp-frozen`. The current NGP regression uses fixed Playground recordings
+  through `./dev ngp-gate PACK_DIR`. The original comparison tools are archived at `dfa33a13b`.
+  Physical is checked by `rerbr-car-tests` and its autopilot traces.
 - Presentation (rendering, sound, HUD, launcher) never changes the physics: it reads the physics' state after a step
   through `rbr_physics::step::read` (plain values; the memory image is being retired, `notes/status.md` decisions), or copies
   a payload at an existing host sink, without writing to it.
@@ -134,12 +136,12 @@ Treat `original/`, `build/` and the recordings as local data. Do not commit thei
   crates does not need it. While a run holds the lock it should use the machine: tests through `scripts/test.sh`
   (the binaries side by side; `cargo test` runs them one by one), independent drives or commands side by side
   (`xargs -P`, or `&` and `wait`), and a bisect's or a survey's steps in one run, not one run each.
-- Know a heavy run's usual time (the release poison suite about 2 min, `gate.sh --quick` about 4, `test.sh` on a
-  crate or two a few). A run far past it is a slowdown your change made: stop it, time one slow test alone outside
+- Know a heavy run's usual time (the release test suite about 2 min, `gate.sh` a few, `test.sh` on a crate or two a
+  few). A run far past it is a slowdown your change made: stop it, time one slow test alone outside
   the queue against the integration branch, fix it, then run the checks again. `heavy.sh` stops any run after
   `RBR_HEAVY_TIMEOUT` minutes (default 40). Never raise `RBR_HEAVY_MEMORY` or run outside the queue to get ahead of
   it; start a long queued run detached (`setsid nohup`) so a tool call's timeout cannot kill it while it waits.
-- Each worktree has its own `target/`, so a new one compiles everything (twice for the gate: normal and poison).
+- Each worktree has its own `target/`, so a new one compiles everything again.
   Reuse a worktree for the next task (a new branch from the integration branch in it) rather than making a new one;
   remove worktrees when their line of work ends.
 - The disk is shared and fills: keep run outputs under `/tmp/<worktree>-<what>/` and remove them when the task ends;
@@ -153,16 +155,14 @@ Checks take minutes and queue machine-wide (`scripts/heavy.sh`). Run the cheapes
 
 - While working: `cargo check -p <crate>` and the unit tests you touch (`cargo test -p <crate> <filter>`).
 - A worker branch, when its change is complete: `cargo fmt --all`, `cargo clippy -p <crate>` and
-  `scripts/test.sh -p <crate>` (every test binary, its `tests/` too, side by side, with the dev env loaded so the
-  tests that need the game files run, and every binary run even after one fails) on the touched crates, once;
-  a deleted or renamed port also updates `crates/rbr-physics/ports.csv`; for changes to the physics,
-  `rbr-standalone` or the step, `scripts/gate.sh --quick` (the poison build alone on drive2, about 100 s), once. No
-  `rust-check.sh` and no full gate: the merger runs them.
+  `scripts/test.sh -p <crate>` (every test binary runs even after one fails) on the touched crates, once.
+  Run `scripts/gate.sh` for changes to the car, world, driving loop or Playground verification, and
+  `./dev ngp-gate PACK_DIR` for changes to the NGP port, its world or its step. A deleted or renamed port also
+  updates `crates/rbr-physics/ports.csv`. The merger runs `rust-check.sh`.
 - On merging into an integration branch (whoever merges): `scripts/rust-check.sh --batch` (clippy over the touched
   crates and their dependents, the touched crates' tests) and `scripts/gate.sh`, once per batch of merges, not per
   merged branch.
-- Before merging into main: `scripts/rust-check.sh` (every dependent's tests too), `scripts/gate.sh`, and for a
-  refactor of the physics, the step or the readers `scripts/same-build.sh` (what presentation reads).
+- Before merging into main: `scripts/rust-check.sh` (every dependent's tests too) and `scripts/gate.sh`.
 - A failing check is diagnosed from the code and targeted tests, then run again once after the fix; never re-run
   to probe.
 - Notes, docs and comments need no checks.
@@ -171,13 +171,11 @@ Checks take minutes and queue machine-wide (`scripts/heavy.sh`). Run the cheapes
 
 A Rust batch, as merged, includes:
 
-- `scripts/rust-check.sh` from the repository root printing PASS, with `RBR_DATA`, `RBR_PATCH` and `RBR_RECORDINGS`
-  set in `dev.env` (read via `scripts/dev-env.sh`);
-- for changes to the physics, `rbr-standalone` or the step: `scripts/gate.sh` printing PASS (drive2
-  attempt 5 through `harness/rsf_compare.py`, physics PASS 84084/84084, with the poison build, an aids-on run and the
-  tarmac and gravel drives; `RBR_NGP_PHYSICS`, `RBR_RSF` set). The recorded drives are the oracle: there is no
-  per-call check against the original;
-- for a format: a test that parses every retail file it covers;
+- `scripts/rust-check.sh` and `scripts/gate.sh` printing PASS with repository data.
+- Changes to the NGP port, its world or its step also require `./dev ngp-gate PACK_DIR` to print PASS.
+  Changes to retail or RSF formats and loading also run the
+  relevant tests with `scripts/test.sh --compat -p <crate>` and the required data in `dev.env`.
+- For a format, a test parses every retail file it covers.
 - for visible or audible systems: before/after captures or a short audio render;
 - short updates to the area's note for verified layouts and behaviour, and a report listing commits, checks and
   blockers.

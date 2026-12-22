@@ -27,6 +27,7 @@ fn input(load: f32, radius: f32, speed: f32, alpha_deg: f32, kappa: f32) -> Inpu
             friction_kinetic: 0.95,
             wetness: 0.0,
             soil_depth: 0.0,
+            water_depth: None,
         },
     }
 }

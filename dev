@@ -6,11 +6,13 @@ usage() {
 Usage: ./dev COMMAND [ARGS...]
 
   run                  Build and start the development launcher
-  check [--batch|--direct]
+  check [--batch|--direct] [--compat]
                        Check changed crates and their dependents
-  test [CRATE]         Run tests, e.g. ./dev test physics -- wheel
-  gate [--quick] [--perf BASE_BIN]
-                       Compare physics with recorded drives
+  test [--compat] [CRATE]
+                       Run tests, e.g. ./dev test physics -- wheel
+  gate [--quick]       Verify the physical Golf on Playground
+  ngp-gate PACK_DIR    Replay the NGP Golf on Playground
+  compat-check         Run Rust checks with installed data
   bench                Benchmark frame rate
   shots                Render reference shots (--list lists them)
   package              Build the player download in dist/
@@ -28,6 +30,11 @@ case "$command" in
     run) exec "$scripts/launcher.sh" "$@" ;;
     check) exec "$scripts/rust-check.sh" "$@" ;;
     test)
+        compat=()
+        if [[ ${1:-} == --compat ]]; then
+            compat=(--compat)
+            shift
+        fi
         # Accept a full package name or an unprefixed crate directory suffix.
         if [[ $# -gt 0 && $1 != -* ]]; then
             crate=$1
@@ -39,9 +46,11 @@ case "$command" in
             fi
             set -- -p "$crate" "$@"
         fi
-        exec "$scripts/test.sh" "$@"
+        exec "$scripts/test.sh" ${compat[@]+"${compat[@]}"} "$@"
         ;;
     gate) exec "$scripts/gate.sh" "$@" ;;
+    ngp-gate) exec "$scripts/ngp-playground-check.sh" "$@" ;;
+    compat-check) exec "$scripts/compat-check.sh" "$@" ;;
     bench) exec "$scripts/bench.py" "$@" ;;
     shots) exec "$scripts/render-shots.py" "$@" ;;
     package) exec "$scripts/heavy.sh" "$scripts/package.sh" "$@" ;;

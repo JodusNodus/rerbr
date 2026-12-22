@@ -225,7 +225,7 @@ impl Particles {
             .unwrap_or_default();
         let car_effects = CarEffects::new(&mut sim);
         let damping = Damping::new(&sim);
-        let wheel_spray = WheelSpray::new(&mut sim, wheel_spray::NEUTRAL_DUST, false, false);
+        let wheel_spray = WheelSpray::new(&mut sim, wheel_spray::NEUTRAL_DUST, None, false);
         eprintln!(
             "particles: {} emitters ({} slots), {:?}, ground {}",
             sim.pools.len(),
@@ -292,10 +292,10 @@ impl Particles {
         self.last = None;
     }
 
-    /// Rebuilds the wheel spray in the measured dust ([`Particles::dust`]); `puddles` when the renderer draws them,
-    /// `film` its wet tarmac. Nothing was emitted yet.
-    pub fn use_wheel_spray(&mut self, puddles: bool, film: bool) {
-        self.wheel_spray = WheelSpray::new(&mut self.sim, self.dust, puddles, film);
+    /// Rebuilds the wheel spray in the measured dust ([`Particles::dust`]); `map` the water map whose puddles the
+    /// renderer draws, `film` its wet tarmac. Nothing was emitted yet.
+    pub fn use_wheel_spray(&mut self, map: Option<std::sync::Arc<rerbr_water::Field>>, film: bool) {
+        self.wheel_spray = WheelSpray::new(&mut self.sim, self.dust, map, film);
     }
 
     /// Queues the live process's tyre payloads and events, one step per frame it sent
@@ -560,7 +560,8 @@ impl Drawn {
         if let Some(ground) = ground {
             particles.dust = wheel_spray::dust::of_stage(stage, &ground);
         }
-        particles.use_wheel_spray(puddles, puddles && matches!(stage.selection.weather, crate::stage::Weather::Wet));
+        let map = stage.water.clone().filter(|_| puddles);
+        particles.use_wheel_spray(map, puddles && matches!(stage.selection.weather, crate::stage::Weather::Wet));
         let mut sprites = gpu::Sprites::default();
         for (id, rgba) in wheel_spray::sprites::all() {
             sprites.insert(id, rgba);

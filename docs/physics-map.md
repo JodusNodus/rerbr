@@ -132,7 +132,8 @@ goes in experimental physics (below).
 | Check | Proves |
 | --- | --- |
 | `scripts/rust-check.sh` | fmt, clippy and the tests; must print PASS |
-| `scripts/gate.sh` | drive2 attempt 5 through `rbr-standalone`: every one of 84084 NGP steps equal to the recording; the drive with the typed state's words poisoned on the image ([physics.md](../notes/physics.md), "Store seam"); the drive with every aid on runs without a stop |
+| `./dev ngp-gate PACK_DIR` | Fixed Playground inputs and the NGP Golf's state checkpoints |
+| [Archived original comparison](../notes/verification.md#original-recorded-drive) | Drive2 attempt 5 matched 84,084 steps |
 
 The recorded drives are the only oracle: there is no per-call check against the original, so a branch no recorded
 drive reaches is not checked ([verification.md](../notes/verification.md)). A new recording is the way to cover one.
@@ -141,4 +142,4 @@ Experimental physics, which may differ from NGP, goes outside `rbr-physics`: eng
 tyre models in `crates/rbr-tyre`, hooked in through the runner's `rbr_step::models::Models` (one setter per system),
 and chosen by `--physics` profiles
 (`crates/rbr-standalone/src/profile.rs`). With no model set the code is NGP's. See
-[experimental-physics.md](experimental-physics.md) and [tyre-model.md](tyre-model.md).
+[experimental-physics.md](experimental-physics.md) and [tyre-evidence.md](tyre-evidence.md).

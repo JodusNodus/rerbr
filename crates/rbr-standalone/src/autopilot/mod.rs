@@ -1,6 +1,6 @@
 //! Autopilot (`rbr-standalone --autopilot OUT`): a driveline-following controller
-//! that drives the step from the boot and writes the controls as a playback (`harness/play.sh`'s
-//! `RBRRecompPlayback.bin`), so the original can replay them open-loop.
+//! that drives the step from the boot and writes the controls as a playback (an FRM1 with the
+//! plugin's playback layout), so a recorded drive can be replayed open-loop.
 //!
 //! The playback has one frame per live step (`live/`). Each
 //! frame holds the run's car and wheels after its step, so the playback is also the Rust run's recording.
@@ -855,7 +855,7 @@ const ABS_LIFT: f32 = 0.2;
 /// The per-wheel ABS's law, a two-threshold pressure modulator as a simple ABS valve block runs it: each step, a
 /// wheel whose slip ratio is over `target + ABS_BAND` has its pressure dumped at `ABS_DUMP` (scale per s), one under
 /// `target - ABS_BAND` has it reapplied at `ABS_APPLY`, and in between it holds. Dumping faster than reapplying, as
-/// real ABS does, cycles each wheel about the target (measured cycle rates in `notes/tyre-model.md`, "A per-wheel ABS
+/// real ABS does, cycles each wheel about the target (measured cycle rates in `notes/physical-realism.md`, "A per-wheel ABS
 /// in the brake test"; a real ABS cycles at ~5-15 Hz). Each step reads the slip after the step before.
 const ABS_BAND: f32 = 0.02;
 const ABS_DUMP: f32 = 20.0;

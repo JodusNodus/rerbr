@@ -731,6 +731,7 @@ mod tests {
             driveline: if driveline { vec![glam::Vec3::ZERO, glam::Vec3::X * 100.0] } else { Vec::new() },
             roads: None,
             people: Vec::new(),
+            water: None,
             report: Default::default(),
         }
     }

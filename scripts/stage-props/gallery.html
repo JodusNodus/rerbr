@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ReRBR · Ardennes roadsides</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f0f0ea;color:#162f27;font:16px system-ui}
+header{background:#122923;color:#faf8ef;padding:44px 5%}header small{color:#ffb96a}
+small{font-weight:750;letter-spacing:.14em;text-transform:uppercase;font-size:12px}
+h1{font-size:clamp(34px,6vw,78px);margin:8px 0 24px;letter-spacing:-.05em}
+a{color:inherit;text-underline-offset:4px;font-weight:650}nav,aside,footer{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+main{width:90%;margin:30px auto}aside{margin-bottom:20px;gap:10px}
+input,select{padding:10px 14px;font:inherit;border:1px solid #bec7bf;border-radius:6px;max-width:100%}
+div{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));gap:20px}
+article{background:white;border-radius:10px;overflow:hidden;max-width:510px}
+img{width:100%;height:auto;display:block}section{padding:20px}
+h2{font-size:23px;margin:6px 0}p{margin:4px 0 20px;color:#516058;font-variant-numeric:tabular-nums}
+footer{justify-content:space-between;border-top:1px solid #e6e9e4;padding-top:14px;gap:6px}
+button{color:#20493c;background:#e8f1eb;border:none;cursor:pointer;padding:9px;border-radius:4px}
+button:hover{background:#ffcf94}
+</style>
+<header><small>ReRBR &nbsp; / &nbsp; Stage props &nbsp; 05</small><h1>Ardennes roadsides</h1>
+<nav><a href="?region=be">Belgian selection</a><a href="farm.jpg">Farmyards and people ↗</a><a href="belgium.jpg">Belgian roads ↗</a><a download href="stage-props.zip">Download pack ↓</a><a href="sheet.jpg">Contact sheet ↗</a>
+<a href="facility.jpg">Wayfinding ↗</a><a href="vegetation.jpg">Vegetation sheet ↗</a>
+<a href="props-index.json">Model index</a><!-- example --></nav></header>
+<main><aside><input type="search" aria-label="Search models" placeholder="Search by name or ID">
+<select id="region" aria-label="Region"><option value="">All regions</option><option value="be">Belgian Ardennes</option></select>
+<select id="setting" aria-label="Setting"><option value="">All settings</option></select>
+<select id="category" aria-label="Category"><option value="">All categories</option></select><output></output></aside>
+<p>Width × depth × height in metres. Click an ID to copy it. Open a photo for a larger view. People use Microsoft Rocketbox models (MIT).</p>
+<div><!-- cards --></div></main>
+<script>
+const cards = [...document.querySelectorAll('article')], search = document.querySelector('input'),
+      group = document.querySelector('#category'), region = document.querySelector('#region'),
+      setting = document.querySelector('#setting');
+for (const name of new Set(cards.map(el => el.dataset.setting))) setting.add(new Option(name, name));
+for (const name of new Set(cards.map(el => el.dataset.group))) group.add(new Option(name, name));
+function filter() {
+  for (const el of cards) el.hidden = (group.value && el.dataset.group !== group.value)
+    || (region.value && el.dataset.setting === 'General')
+    || (setting.value && el.dataset.setting !== setting.value)
+    || !el.textContent.toLowerCase().includes(search.value.trim().toLowerCase());
+  document.querySelector('output').value = cards.filter(el => !el.hidden).length + ' models';
+}
+const params = new URLSearchParams(location.search);
+const category = params.get('category');
+if (params.get('region') === 'be') region.value = 'be';
+if ([...group.options].some(o => o.value === category)) group.value = category;
+search.oninput = group.onchange = region.onchange = setting.onchange = filter;
+filter();
+for (const button of document.querySelectorAll('button')) {
+  const id = button.textContent;
+  button.onclick = async () => {
+    try {
+      if (navigator.clipboard) await navigator.clipboard.writeText(id);
+      else {
+        const range = document.createRange();
+        range.selectNodeContents(button);
+        window.getSelection().removeAllRanges();
+        window.getSelection().addRange(range);
+        if (!document.execCommand('copy')) throw Error();
+      }
+      button.textContent = 'Copied';
+      setTimeout(() => button.textContent = id, 1000);
+    } catch { window.prompt('Copy model ID', id); }
+  };
+}
+</script></html>

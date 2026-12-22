@@ -184,7 +184,7 @@ impl Body {
             return Self::read_words(mem, this);
         }
         // The parent (+0x44) and flags (+0x60) through the held words: `word` routes held entity words, `u32`/`u8`
-        // would read the image's (poisoned while held).
+        // would read the image's stale copy.
         let parent = w.word(this + PARENT);
         let body_flags = w.word(this + ENTITY_FLAGS) as u8;
         match w.held(this) {
