@@ -612,7 +612,6 @@ impl Runner {
     /// places are below `esp`, and the frame is named in [`Runner::chain`] (the driver's own emits).
     #[inline(always)]
     pub fn with_frame<T>(&self, addr: u32, esp: u32, f: impl FnOnce() -> T) -> T {
-        let _tracked = crate::mem::frame_reads::enter(addr, esp);
         self.frames.borrow_mut().push((addr, esp));
         let out = f();
         self.frames.borrow_mut().pop();

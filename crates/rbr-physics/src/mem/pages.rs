@@ -3,7 +3,7 @@
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::Arc;
 
-use super::{exe_reads, frame_reads, Backend};
+use super::{exe_reads, Backend};
 
 const PAGE: u32 = 0x1000;
 
@@ -111,17 +111,15 @@ impl Default for Pages {
     }
 }
 
-/// The trackers' hooks ([`exe_reads`], [`frame_reads`]): the word at `at` is read, or written.
+/// The tracker's hooks ([`exe_reads`]): the word at `at` is read, or written.
 #[inline(always)]
 fn seen_read(at: u32) {
     exe_reads::read(at);
-    frame_reads::read(at);
 }
 
 #[inline(always)]
 fn seen_write(at: u32) {
     exe_reads::write(at);
-    frame_reads::write(at);
 }
 
 impl Pages {
