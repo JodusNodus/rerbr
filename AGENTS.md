@@ -109,8 +109,8 @@ Treat `original/`, `build/` and the recordings as local data. Do not commit thei
 ## Rust rules
 
 - NGP 7's port is frozen at tag `ngp-frozen`. The current NGP regression uses fixed Playground recordings
-  through `./dev ngp-gate PACK_DIR`. The original comparison tools are archived at `dfa33a13b`.
-  Physical is checked by `rerbr-car-tests` and its autopilot traces.
+  through `./dev ngp-gate`. The original comparison tools are archived at `dfa33a13b`.
+  Physical is checked by `scripts/gate.sh`, `rerbr-car-tests` and its autopilot traces.
 - Presentation (rendering, sound, HUD, launcher) never changes the physics: it reads the physics' state after a step
   through `rbr_physics::step::read` (plain values; the memory image is being retired, `notes/status.md` decisions), or copies
   a payload at an existing host sink, without writing to it.
@@ -162,11 +162,12 @@ Checks take minutes and queue machine-wide (`scripts/heavy.sh`). Run the cheapes
 - A worker branch, when its change is complete: `cargo fmt --all`, `cargo clippy -p <crate>` and
   `scripts/test.sh -p <crate>` (every test binary runs even after one fails) on the touched crates, once.
   Run `scripts/gate.sh` for changes to the car, world, driving loop or Playground verification, and
-  `./dev ngp-gate PACK_DIR` for changes to the NGP port, its world or its step. A deleted or renamed port also
+  `./dev ngp-gate` for changes to the NGP port, its world or its step (`rust-check.sh` runs it when the change
+  touches `rbr-physics` or a crate it builds on). A deleted or renamed port also
   updates `crates/rbr-physics/ports.csv`. The merger runs `rust-check.sh`.
 - On merging into an integration branch (whoever merges): `scripts/rust-check.sh --batch` (clippy over the touched
   crates and their dependents, the touched crates' tests) and `scripts/gate.sh`, once per batch of merges, not per
-  merged branch.
+  merged branch. Run the gate once, on the merged result: not on the branch and again after the merge.
 - Before merging into main: `scripts/rust-check.sh` (every dependent's tests too) and `scripts/gate.sh`.
 - A failing check is diagnosed from the code and targeted tests, then run again once after the fix; never re-run
   to probe.
@@ -177,7 +178,10 @@ Checks take minutes and queue machine-wide (`scripts/heavy.sh`). Run the cheapes
 A Rust batch, as merged, includes:
 
 - `scripts/rust-check.sh` and `scripts/gate.sh` printing PASS with repository data.
-- Changes to the NGP port, its world or its step also require `./dev ngp-gate PACK_DIR` to print PASS.
+- Changes to the NGP port, its world or its step also require `./dev ngp-gate` to print PASS (`rust-check.sh`
+  runs it for them when `dev.env` sets `RBR_NGP_PHYSICS` and `RBR_RSF`).
+- A gate whose metrics moved from their baseline says so; after a deliberate change to the car or the courses,
+  `scripts/gate.sh --rebaseline` writes the new baseline into `data/playground-gate.csv`, committed with the change.
   Changes to retail or RSF formats and loading also run the
   relevant tests with `scripts/test.sh --compat -p <crate>` and the required data in `dev.env`.
 - For a format, a test parses every retail file it covers.

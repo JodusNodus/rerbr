@@ -10,8 +10,8 @@ Usage: ./dev COMMAND [ARGS...]
                        Check changed crates and their dependents
   test [--compat] [CRATE]
                        Run tests, e.g. ./dev test physics -- wheel
-  gate [--quick]       Verify the physical Golf on Playground
-  ngp-gate PACK_DIR    Replay the NGP Golf on Playground
+  gate [--rebaseline]  Verify the physical Golf on Playground
+  ngp-gate [PACK]      Replay the NGP Golf on Playground
   compat-check         Run Rust checks with installed data
   bench                Benchmark frame rate
   shots                Render reference shots (--list lists them)
