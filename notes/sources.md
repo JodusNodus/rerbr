@@ -15,6 +15,27 @@ car models, the school's data and, until our sound replaces it, `audio.dat`; the
 (user, 2026-12-03): the retail co-driver voice is dropped (it cannot say every pace note): no pack is imported and the
 Sources list offers no retail voice; `audio.dat` stays for the other sounds.
 
+## Official content packs (agreed direction, 2026-12-21, deferred)
+
+- Publish the Golf and Playground first, then additional cars, tracks and sounds as independently
+  versioned archives. Keep the existing [car folder](../docs/cars.md) and BTB layouts. Keep large
+  authoring assets outside the engine repository. Check provenance and redistribution rights per
+  pack and declare any external dependencies, including NGP where required.
+- Start with a local catalogue and installer. Use the same path for local development folders,
+  offline archives and downloads. Publish a signed catalogue and immutable packages through a
+  separate `rerbr-content` GitHub repository’s releases. Record stable ID, kind, version, compatible
+  engine versions, dependencies, preview, licence, URL, size and SHA-256 per package.
+- Ship a small starter manifest with each engine release. On first launch automatically fetch the
+  compatible starter set with progress, skip and retry. A complete offline download bundles those
+  archives alongside the game. Installed content works offline. Offer optional packs in the launcher
+  and update only changed, compatible installed packs in the background, with an opt-out.
+- Verify catalogue signatures and archive hashes, stage and validate each update before activation,
+  and preserve the working version on failure. Support repair and removal. Track managed versions
+  under `<player>/official/` separately from personal imports, setups and liveries. Preserve source
+  precedence and avoid duplicate cars when migrating the stamped built-in Golf.
+- Today the launcher still embeds the Golf (`rbr-launcher/build.rs`, `builtin_cars.rs`). Replace that
+  path only after the starter installer and offline flow work. Playground development continues first.
+
 ## State (branch `launcher/sources`, 2026-12-03)
 
 - The list: `<player>/sources.ini`, one `[source]` section each (`kind` rbr/rsf/disc, `path`, `image` for an

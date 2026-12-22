@@ -20,7 +20,8 @@ FACE = ("Bip01 Head",)  # the face's bones are the head's descendants: kept stil
 
 
 def read(path):
-    data = open(path, "rb").read()
+    with open(path, "rb") as source:
+        data = source.read()
     magic, _, _ = struct.unpack_from("<4sII", data, 0)
     assert magic == b"glTF", path
     n, kind = struct.unpack_from("<II", data, 12)

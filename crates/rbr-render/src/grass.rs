@@ -1,7 +1,8 @@
 //! A grass field over the off-road ground near the road: a renderer addition behind
 //! [`crate::renderer::Enhance::grass`] (ours, a proof of concept, not the game's look).
 //!
-//! The ground within [`BAND`] of the driveline (the off-road ground, [`crate::puddles::mark_ground`], and the road mesh,
+//! Tracks can opt into grass on all marked ground with `whole_track=1` in `[ReRbrGrass]`. By default,
+//! the ground within [`BAND`] of the driveline (the off-road ground, [`crate::puddles::mark_ground`], and the road mesh,
 //! whose shoulders can be grass) gets clumps of two crossed cards of grass blades drawn here ([`texture`]), up to
 //! [`DENSITY`] a square metre where its untinted textures are green or straw ([`green`]) across the clump's footprint,
 //! or, off the road, look like vegetation at all, dry or green ([`vegetation`]), as far as the collision under the ground
@@ -537,16 +538,26 @@ impl Light {
 
 /// Keeps the grass's ground of `stage` (after its textures are loaded and its ground and roads marked) at `level`, and
 /// adds its texture and the mesh standing for the grass the GPU makes ([`made_mesh`], before the blended ones) for the
-/// renderer ([`crate::renderer::Renderer::set_grass`]). `None` on a snow stage or without a driveline.
+/// renderer ([`crate::renderer::Renderer::set_grass`]). `None` on snow. Only corridor grass requires a driveline.
 pub fn add(stage: &mut Stage, level: Level) -> Option<Field> {
-    if stage.snow_ground || stage.driveline.len() < 2 {
+    if stage.snow_ground {
         return None;
     }
     // A converted stage's marked materials: the grass grows on them alone, drawn from the atlas it ships if it loaded.
     let marked = |m: &Mesh, d: &Draw| m.layer == Layer::Solid && d.state.grass.is_some() && d.state.alpha_ref.is_none();
     let fx_stage = stage.grass_fx.is_some() && stage.meshes.iter().any(|m| m.draws.iter().any(|d| marked(m, d)));
     let grows = |m: &Mesh, d: &Draw| if fx_stage { marked(m, d) } else { puddles::ground(m, d) };
-    let line = Line::new(&stage.driveline);
+    let line = if stage.grass_fx.as_ref().is_some_and(|fx| fx.settings.whole_track) {
+        if !fx_stage {
+            return None;
+        }
+        Line::WholeTrack
+    } else {
+        if stage.driveline.len() < 2 {
+            return None;
+        }
+        Line::new(&stage.driveline)
+    };
     let hidden = stage
         .grass_fx
         .as_ref()
@@ -1132,9 +1143,10 @@ fn blur(rgba: &[u8], width: usize, height: usize, step: (usize, usize), radius: 
     out
 }
 
-/// The driveline's segments in a grid, for the distance across to it.
-pub(crate) struct Line {
-    grid: HashMap<(i32, i32), Vec<(Vec2, Vec2)>>,
+/// Grass coverage over all marked ground or along a gridded driveline.
+pub(crate) enum Line {
+    WholeTrack,
+    Corridor(HashMap<(i32, i32), Vec<(Vec2, Vec2)>>),
 }
 
 impl Line {
@@ -1149,7 +1161,7 @@ impl Line {
                 }
             }
         }
-        Line { grid }
+        Line::Corridor(grid)
     }
 
     fn cell(c: f32) -> i32 {
@@ -1158,7 +1170,9 @@ impl Line {
 
     /// The distance across from `p` to the driveline, up to just past [`BAND`].
     pub(crate) fn distance(&self, p: Vec2) -> f32 {
-        let segments = self.grid.get(&(Line::cell(p.x), Line::cell(p.y)));
+        // The triangle filter, occluders and GPU tile density all use this distance.
+        let Self::Corridor(grid) = self else { return 0.0 };
+        let segments = grid.get(&(Line::cell(p.x), Line::cell(p.y)));
         segments.into_iter().flatten().fold(BAND + 1.0, |near, &(a, b)| {
             let ab = b - a;
             let t = ((p - a).dot(ab) / ab.length_squared().max(1e-6)).clamp(0.0, 1.0);
@@ -1399,6 +1413,7 @@ mod tests {
     fn a_converted_stages_grass_takes_ground_by_luminance_and_pieces_by_weight() {
         use rbr_btb::track::{GrassFx, GrassGroup, GrassPiece};
         let mut settings = GrassFx {
+            whole_track: false,
             texture: None,
             grid: [8, 3],
             base: 1.0,
