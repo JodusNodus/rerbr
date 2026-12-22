@@ -40,6 +40,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         driveline: Vec::new(),
         roads: None,
         people: Vec::new(),
+        water: None,
         report: Default::default(),
     };
     let mut renderer = Renderer::new(&gpu, format, &stage, Default::default());

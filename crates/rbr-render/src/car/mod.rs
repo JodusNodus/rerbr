@@ -882,6 +882,7 @@ impl Car {
             driveline: Vec::new(),
             roads: None,
             people: Vec::new(),
+            water: None,
             report: Default::default(),
         };
         (stage, self.report)

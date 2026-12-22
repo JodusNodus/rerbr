@@ -31,6 +31,7 @@ fn settled(grip: f32, load: f32, speed: f32, degrees: f32, brake: f32) -> Force 
             friction_kinetic: brush.kinetic_level(class, 0.0, grip),
             wetness: 0.0,
             soil_depth: 0.0,
+            water_depth: None,
         },
     };
     (0..1440).map(|_| brush.contact(&x)).last().unwrap()

@@ -39,6 +39,7 @@ same paths.
 | Championship (ours): built rallies and seasons, pace model, field, standings, save | `notes/season.md` |
 | Sessions (ours, planned): course, format, session, mode; circuit and hotlap; the refactor's plan and state | `notes/session.md` |
 | The physical car's engine model (also the retired experimental profiles') | `notes/engine-model.md` |
+| Water on the roads (ours): the water map, its build, what the physics and the renderer take from it | `notes/water.md` |
 | Tyre evidence Physical cites (WRC telemetry, loose-v1, ice, rolling resistance) | `notes/tyre-evidence.md` |
 | Tyre catalogue (ours, design): shared tyre types sized by the car's tyre; the brush's response to size, the size law, the kind mapping | `notes/tyre-catalogue.md` |
 | Car model (ours, design): one car description for NGP, our models, AC-style and future physics | `notes/car-model.md` |
@@ -77,6 +78,7 @@ same paths.
 | `crates/rerbr-car-damage` | The physical car's damage (ours, pure): the game's damage state (lossless with `CarriedDamage`), the exe's tables, the impact rules, zones from the car model's maps, the impact's force; tests against the port (`notes/physical-damage.md`) |
 | `crates/rerbr-car-tests` | The closeness tests (ours): pad manoeuvres, straight-line schedules, ported metrics, noise floor and report over the contract; run as `rbr-standalone --car-tests` (`notes/physical-car.md`) |
 | `crates/rbr-engine` | Engine models in place of NGP's torque formula, the first part of ReRBR experimental physics (built on NGP 7), opt-in (`--physics experimental`) |
+| `crates/rerbr-water` | The water map (ours, pure): wetness and standing water per road spot from the `.col`, `.trk` and the weather; road material families |
 | `crates/rerbr-tyre-model` | The tyre models' physics (ours): `brush`, `loose`, `thermal`, `bore`, `tuning` over their own inputs, no `rbr-physics` |
 | `crates/rbr-gameplay` | Gameplay loop: input to car control, tick, stage events, timing, race flow |
 | `crates/rbr-season` | The championship (ours): built rallies and seasons on any installed stages; the 1.02 AI engine (`ai`), service park, field, tracks, standings, save |

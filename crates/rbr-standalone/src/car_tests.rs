@@ -334,6 +334,7 @@ impl WorldQuery for PadPlane {
             surface_blend: 0.0,
             wetness: self.surface.wetness,
             soil_depth: self.soil,
+            water_depth: None,
         })
     }
     fn surface(&self, _tag: u32) -> SurfaceRead {

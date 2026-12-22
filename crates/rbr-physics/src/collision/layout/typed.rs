@@ -1090,6 +1090,7 @@ impl<'a> CollisionView<'a> {
             surface_blend: weight,
             wetness,
             soil_depth,
+            water_depth: None,
         })
     }
 

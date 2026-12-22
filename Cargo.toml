@@ -16,6 +16,9 @@ opt-level = 3
 [profile.test.package.rbr-physics]
 opt-level = 3
 
+[profile.test.package.rerbr-water]
+opt-level = 3
+
 [profile.test.package.rerbr-tyre-model]
 opt-level = 3
 
