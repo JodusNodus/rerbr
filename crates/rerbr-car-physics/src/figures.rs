@@ -1,7 +1,7 @@
 //! The engineering figures of a built car at rest (`notes/physical-setup.md`, gap 6): what a setup page shows beside
 //! its values, read from the model's own built values (the corners, kinematics, bars, brakes and gears the physics
 //! runs), not from the spec's raw numbers, so a figure is what the car will do. [`figures`] stands the car on a flat
-//! plane ([`support::settle`]) and reads it; nothing is fitted and nothing steps the car after the settle.
+//! plane ([`support::settle_rolled`]) and reads it; nothing is fitted and nothing steps the car after the settle.
 //!
 //! Left and right of an axle are averaged where the car differs by side (the loads differ a little with the rest
 //! attitude; the springs, bars and tracks are the same by build). Textbook relations: wheel rate `k / J^2` through the
@@ -42,8 +42,9 @@ use std::f32::consts::TAU;
 /// The decelerations the ideal brake split is given at, in g.
 pub const BRAKE_DECELERATIONS_G: [f32; 3] = [0.6, 0.8, 1.0];
 
-/// Seconds the car settles on the plane for before the read.
-const SETTLE_SECONDS: f32 = 3.0;
+/// Seconds the car settles on the plane for before the read, and the parts it does so in.
+const SETTLE_SECONDS: f32 = 4.0;
+const SETTLE_RELEASES: usize = 16;
 
 /// Half the central difference over the element's travel for the spring's slope, m.
 const SLOPE_H: f32 = 1.0e-3;
@@ -160,7 +161,7 @@ pub fn of_spec(
 /// The figures of `car`: placed on the flat plane and settled at rest ([`SETTLE_SECONDS`]), then read. The car is left
 /// at rest on the plane (its state changes: place it again after).
 pub fn figures(car: &mut Car) -> Figures {
-    let rest = support::settle(car, &mut FlatPlane, SETTLE_SECONDS);
+    let rest = support::settle_rolled(car, &mut FlatPlane, SETTLE_SECONDS, SETTLE_RELEASES);
     let wheels = car.wheels();
     let static_load: [f32; 4] = std::array::from_fn(|i| wheels[i].load);
     let weight: f32 = static_load.iter().sum();

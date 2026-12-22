@@ -355,6 +355,31 @@ mod tests {
         assert_ne!(default, edited);
     }
 
+    /// The page's axle tilt and toe rod rows of a pack move that wheel's camber and toe at rest, and no other wheel's.
+    #[test]
+    fn a_pack_s_tilt_and_toe_rod_rows_turn_the_wheel_at_rest() {
+        let Some(car) = fiesta() else { return eprintln!("RBR_RSF has no the Fiesta; skipped") };
+        for surface in ["tarmac", "gravel"] {
+            let model = Physical::new(car.clone(), surface).unwrap();
+            let mut setup = model.default.clone();
+            for link in ["axle_inclination", "tie_rod_length"] {
+                let row = model.row(&format!("suspension.LF.{link}")).unwrap();
+                model.set(&mut setup, row, row.stepped(row.default, -1));
+            }
+            let mut panel = Panel::default();
+            settle(&mut panel, &model, &setup);
+            let (base, edited) = (panel.baseline().unwrap().clone().unwrap(), panel.edited().unwrap().clone().unwrap());
+            let turned = |w: usize| {
+                let (a, b) = (&base.wheels[w], &edited.wheels[w]);
+                ((b.camber - a.camber).abs().to_degrees(), (b.toe_in - a.toe_in).abs().to_degrees())
+            };
+            let moved: [_; 4] = std::array::from_fn(turned);
+            eprintln!("{surface}: camber and toe moved by {moved:?}");
+            assert!(moved[0].0 > 0.05 && moved[0].1 > 0.02, "{surface}: {moved:?}");
+            assert!(moved[1..].iter().all(|m| m.0 < 0.02 && m.1 < 0.02), "{surface}: {moved:?}");
+        }
+    }
+
     /// The final drive row chooses among the pack's sets: a choice saves into the JSON patch (that path alone) and the
     /// figures' speeds at the limiter change by the ratio.
     fn final_drive_choice_scales_the_limiter_speeds(name: &str, car: Car) {
