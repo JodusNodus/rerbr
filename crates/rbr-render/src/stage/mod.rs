@@ -117,6 +117,15 @@ impl Wear {
         }
     }
 
+    /// The wear folders an RSF stage's own ground textures are read from, in order: this one, then the fresher ones.
+    pub fn fallbacks(self) -> &'static [Wear] {
+        match self {
+            Wear::New => &[Wear::New],
+            Wear::Normal => &[Wear::Normal, Wear::New],
+            Wear::Worn => &[Wear::Worn, Wear::Normal, Wear::New],
+        }
+    }
+
     /// Parses `new`, `normal` or `worn` (any case).
     pub fn parse(text: &str) -> Option<Wear> {
         Wear::ALL.into_iter().find(|w| w.as_str().eq_ignore_ascii_case(text))

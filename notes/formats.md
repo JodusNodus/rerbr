@@ -349,6 +349,9 @@ Texture order (ours, RSF's plugin not traced; `Stage::load_textures`): the varia
 weathers and variants, then its base retail track's (the empty `track-<id>_<base>_<name>` file). The stage's own folders
 come before the base: about 15 snow conversions' `O` (245 Chirdonhead Snow: no remap lines, no plates) drew the summer
 base's plates while `N` holds the snow (issue #24); tarmac conversions (226, 227) the same.
+Each step tries the wear asked for, then the fresher ones (`Wear::fallbacks`): 176 Semetin ships its road plates in `new`
+alone, and at normal or worn wear drew its base's (41) atlas under its own layout, grass across the road. By their
+archives' listings 47 stages with a base track are the same (2026-12-22; only 176 and 245 tested).
 
 ## RSF ghosts
 
