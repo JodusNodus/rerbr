@@ -1,22 +1,18 @@
 # Harness
 
-Records and replays the original 1.02 game for the exactness checks. How it fits together, commands and masks:
+Compares the published recorded drives with ReRBR (`rsf_compare.py`, the gate) and the tooling that drives our own
+physics: Physical's scorecards, pad/limit/grip manoeuvres, telemetry and FFB. How recordings compare, and the masks:
 [notes/verification.md](../notes/verification.md). Python tools run with `.venv/bin/python -I -B` (unicorn, numpy);
 each script's docstring holds its usage. The tests run on the published recordings
-(`scripts/fetch-test-data.sh DIR recordings`); the ones that record or play the
-original (`play.sh`, `record.sh`, `slots.sh`, `matrix.py`, `apitrace.sh`) need this PC's game installs (`dev.env`:
-`RBR_GAME`/`RBR_PREFIX`, `RBR_NGP_GAME`/`RBR_NGP_PREFIX`). Harness Python runs locally with
-`.venv/bin/python -I -B harness/...`.
+(`scripts/fetch-test-data.sh DIR recordings`).
+
+Recording the original game retired with the NGP freeze (tag `ngp-frozen`): the harness plugin, `play.sh`,
+`record.sh`, `slots.sh`, `v1-drive.sh`, `drive-trial.sh`, `matrix.py`, `diverge.py`, `apitrace.sh`, the peeks and
+`replay-approx.c` run there. `session.py` stays: it reads the published RSF sessions the gate compares.
 
 | Path | What |
 | --- | --- |
-| `plugin/` | `RBRRecompHarness.dll`: recorder, playback, peeks, early stop (`build.sh [--install]`) |
-| `play.sh` | one unattended playback run in a free slot locally (`RBR_DRIVE`, `RBR_PEEK`, ...); the transplant, count, shadow, capture and load-time dump modes live in rbr-recomp's plugin |
-| `record.sh` | record a live drive by hand |
-| `v1-drive.sh` | make a drive from another drive's controls on another stage and car |
-| `drive-trial.sh` | find the StartGame numbers of a menu-started drive |
-| `slots.sh` | make the parallel game slots locally |
-| `matrix.py` | stage × car pairs end to end (Rust autopilot, NGP original, Rust check) |
+| `rsf_compare.py` | a recorded RSF session against ReRBR per attempt (physics, input, FFB, sound); the gate's drive2 run |
 | `brake_test.py` | the autopilot's brake test, full pedal against threshold braking at slip targets: stopping distance, time, g |
 | `coast_test.py` | the autopilot's declutched coast-down: the car's rolling coefficient with the car file's drag held, and a free a + b v² fit |
 | `pad_start.py` | the autopilot's flat-out standing starts on the flat pad per car × surface × physics: 0-60, 0-100, 0-140 km/h of the clutch dump and of the best clutch launch over slip targets |
@@ -33,13 +29,10 @@ original (`play.sh`, `record.sh`, `slots.sh`, `matrix.py`, `apitrace.sh`) need t
 | `vehicle_scorecard.py` | Paired pad runs and normalized gravel trail braking against `data/vehicle-targets.csv` |
 | `engine_scorecard.py` | Realistic engine targets with the installed Experimental or Physical calibration and shared synthetic checks |
 | `tyre_scorecard.py` | the tyre physics against the published targets (`data/tyre-targets.csv`) per physics profile: PASS/MISS table, `--json`, `--compare A B`, `--quick` ([tyre-model.md](../notes/tyre-model.md#scorecard)) |
-| `diverge.py` | first differing step between two recordings; `--mask` writes the noise mask |
-| `session.py` | RSS1 session files of an RSF session (`scripts/rsf-session.sh`): reader and summary; the format is its docstring ([verification.md](../notes/verification.md#rsf-sessions)) |
+| `session.py` | RSS1 session files of a published RSF session: reader and summary; the format is its docstring ([verification.md](../notes/verification.md#rsf-sessions)) |
 | `telemetry_udp.py` | NGP's UDP telemetry packets off the wire: `capture` records a drive's (the RSF game's with `[NGP] udpTelemetry=1`, ours with `--telemetry-udp`), `stats` gives the cadence and each field's range, `compare` sets the original's beside ours and marks fields whose sign, scale or constancy differ, `exact` compares a session's packets with `rbr-standalone --telemetry-out`'s of the same drive field by field ([ngp.md](../notes/ngp.md#udp-telemetry)) |
-| `replay-approx.c` | the CPU's rsqrtss/rcpss tables (`crates/rbr-physics/data/rsqrt.bin`, `rcp.bin`) |
-| `apitrace.sh` | D3D9 capture of a playback run |
 | `ffb_trace.sh`, `.c`, `.py` | the wheel's force feedback at its evdev device locally (LD_PRELOAD, no root): RSF, Proton's dinput replaying NGP's calls (`probes/ffb_replay.c`) and ours (`rbr-input` example `ffb_play`); summary, level comparison, per-step pairing and timing |
-| `probes/` | DirectInput test programs and peek configs |
+| `probes/` | DirectInput test programs (`ffb_trace.sh probe`) |
 
 ## Physical realism report
 

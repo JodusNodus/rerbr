@@ -8,7 +8,7 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
 ## Current state
 
 - **Physics:** the default NGP 7.4.778 profile runs the [Rust step](../crates/rbr-physics/src/step) against recorded
-  drives. `crates/rbr-physics/ports.csv` lists the ports. `scripts/physics-burndown.py` measures remaining memory access.
+  drives. `crates/rbr-physics/ports.csv` lists the ports. The port is frozen (2026-12-22 decision below).
 - **Physical car:** Settings > General > Physics offers NGP 7 by default and [Experimental (Physical)](physical-car.md)
   for every car (retail slots from NGP's archive). `rerbr --physics experimental` runs the NGP-based comparison profile for one session.
 - **Load path:** 1.02 data words are built in (`rbr_formats::exe_data`). NGP reads `physics.rbz` and tables from the
@@ -18,8 +18,8 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
 - **Championship (ours):** `crates/rbr-season` builds rallies and seasons from presets on any installed stage, with a
   curvature pace model calibrated to the 1.02 AI's winning times, the classes and each field car model to the
   RallySimFans hot laps, a fictional AI field, standings, points and a text save ([season.md](season.md)).
-- **Gate matrix:** the NGP gate is drive2 attempt 5 (snow, Ford Focus RS WRC 06, RSF car 55), physics PASS
-  84084/84084 (`harness/rsf_compare.py`), with drive1 attempt 2 (tarmac), ngp-pair1 (retail) and five driverless playbacks (FWD and RWD, gravel, tarmac, wet; realistic damage; `scripts/rsf-autopilot.sh`) beside it, and `harness/matrix.py` (NGP playback-made pairs on NGP's four car slots).
+- **Gate:** the NGP gate is drive2 attempt 5 alone (snow, Ford Focus RS WRC 06, RSF car 55), physics PASS
+  84084/84084 (`scripts/gate.sh`); the wider matrix retired with the freeze (2026-12-22 decision below).
   The 1.02 drives (4 hand-recorded, 35 playback-made) feed playback
   ([verification.md](verification.md#drives-and-the-gate-matrix)).
 - **NGP 7.4.778:** physics, load path, force feedback and the H-shifter in Rust ([ngp.md](ngp.md)).
@@ -144,6 +144,8 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
 
 ## Decisions
 
+- 2026-12-22 (user): NGP frozen at tag `ngp-frozen`; the gate is drive2 alone, the poison build and the refactor and
+  recording tools are retired (they run on the tag). Players choose NGP 7 or Physical.
 - 2026-12-17 (user): the physical car is to replace the experimental profile for players: the choice becomes NGP or
   physical, experimental retires (its records stay under their versions). The milestone and its order of work are in
   [physical-car.md](physical-car.md) "Milestone: physical replaces experimental".
