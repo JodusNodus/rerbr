@@ -10,6 +10,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 import belgium
+import weather
 
 COLOURS = {
     "cab": (56, 83, 94),
@@ -224,7 +225,7 @@ class Model:
             key,
         )
 
-    def save(self, path, cutout=None, *, smooth=False):
+    def save(self, path, cutout=None, *, smooth=False, opaque=False, weathered=True):
         atlas = cutout
         if cutout is None:
             keys = sorted(set(k for _, k, _ in self.faces))
@@ -233,7 +234,8 @@ class Model:
             size = cols * TILE
             atlas = Image.new("RGB", (size, size))
             for i, k in enumerate(keys):
-                atlas.paste(tile(k), ((i % cols) * TILE, (i // cols) * TILE))
+                swatch = tile(k) if not weathered else weather.age(tile(k), k, path.stem)
+                atlas.paste(swatch, ((i % cols) * TILE, (i // cols) * TILE))
         png = io.BytesIO()
         atlas.save(png, format="PNG")
         pos, norm, uv, indices = [], [], [], []
@@ -336,7 +338,7 @@ class Model:
                 )
             ],
         )
-        if cutout is not None:
+        if cutout is not None and not opaque:
             doc["materials"][0].update(
                 alphaMode="MASK", alphaCutoff=0.5, doubleSided=True
             )

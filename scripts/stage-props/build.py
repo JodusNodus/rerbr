@@ -8,6 +8,7 @@ import numpy as np
 
 import belgium
 import farm
+import facility
 import people
 import plants
 import stands
@@ -312,12 +313,14 @@ def build(root):
     )
     strip_ids = {row[0] for row in ribbons}
     for slug, name, category, make in (
-        farm.MODELS + people.PEOPLE + belgium.MODELS + MODELS + vegetation + ribbons + woodland.MODELS + stands.MODELS
+        facility.MODELS + farm.MODELS + people.PEOPLE + belgium.MODELS + MODELS + vegetation + ribbons + woodland.MODELS + stands.MODELS
     ):
         path = root / "rerbr" / slug / (slug + ".glb")
         path.parent.mkdir(parents=True, exist_ok=True)
         strip = sources / (slug + ".png")
-        if slug in strip_ids:
+        if category == "facility":
+            size, n = facility.export(path, make)
+        elif slug in strip_ids:
             size, n = strips.export(path, strip, *make)
         elif slug.startswith(("hedge_", "spruce_")):
             size, n = stands.export(path, *make)
@@ -330,7 +333,7 @@ def build(root):
         else:
             m = Model()
             make(m)
-            size, n = m.save(path, smooth=category == "livestock")
+            size, n = m.save(path, smooth=category == "livestock", weathered=category != "livestock")
         key = "rerbr/" + slug
         counts[key] = n
         record = dict(
@@ -340,7 +343,7 @@ def build(root):
             path=path.relative_to(root).as_posix(),
             unit=1.0,
             size=size,
-            collides=category not in ("vegetation", "people", "livestock")
+            collides=category not in ("vegetation", "people", "livestock", "facility")
             and slug
             not in (
                 "crowd_rail",

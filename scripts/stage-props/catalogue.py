@@ -24,6 +24,9 @@ def catalogue(root):
     regional = [r for r in records if r["id"].startswith("rerbr/be_")]
     if regional:
         contact_sheet(root, regional, counts, "Belgium · Road and rally", "belgium.jpg")
+    boards = [r for r in records if r["category"] == "facility"]
+    if boards:
+        contact_sheet(root, boards, counts, "Playground wayfinding", "facility.jpg")
     cards = contact_sheet(root, records, counts, "Ardennes roadsides", "sheet.jpg")
     plants = [
         item
@@ -82,6 +85,7 @@ def catalogue(root):
         ]:
             z.write(CROWD / name, (CROWD / name).relative_to(repo))
         z.write(repo / "notes/stage-props.md", "notes/stage-props.md")
+        z.write(repo / "notes/playground.svg", "notes/playground.svg")
         for path in sorted(root.rglob("*")):
             if path.is_file() and path.suffix in (
                 ".glb",

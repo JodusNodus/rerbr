@@ -4,7 +4,7 @@ The original ReRBR props and procedural textures use the program's GPL-3.0-or-la
 The four people use the MIT-licensed Microsoft Rocketbox assets described below.
 The downloadable zip includes the scripts and licence. The optional woodland and verge strips use CC0 bakes.
 
-From the repository root, use Python 3 with NumPy, Pillow and the DejaVu Sans Bold font.
+From the repository root, use Python 3 with NumPy, Pillow the DejaVu Sans Bold font and `rsvg-convert` from librsvg.
 The optional thumbnails use Blender 5 with Cycles. Use a fresh output directory.
 
 ```sh
@@ -152,3 +152,15 @@ Each cow has an individual coat, continuous neck profile and smoothed normals ac
 texture seams. The calf uses 1,224 triangles. All four use one material each. Run
 `blender -b --factory-startup --python-exit-code 1 -P scripts/stage-props/pasture.py -- "$out"`
 between rendering and catalogue generation to include the pasture scale preview.
+
+## Weathering and facility boards
+
+The builder bakes wear into colour textures by material and model ID. Paint fades and chips,
+tyres collect clay, and timber and masonry stain. People, plants and livestock keep their own textures.
+The sixteen non-colliding facility models share six 512 px textures. The entrance map uses
+`notes/playground.svg`. The arrow and warning boards can also be placed individually.
+
+For the local editor library, run `python3 scripts/stage-props/weather_library.py ~/rerbr-tracks/assets`
+after choosing mesh reductions. It writes imported prop and wrapped bale variants under
+`weathered/` and keeps the originals and attribution. Use `--restore` before changing the mesh
+selection. Run `curate.py` again after either change. These variants stay outside the portable pack.
