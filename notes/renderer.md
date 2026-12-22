@@ -3310,7 +3310,7 @@ with bright green crowns tending to 0.15 reflectance.
 `viewer --light` (`renderer::Light`) writes beside a screenshot the light it showed: `<stem>.light.pfm`, the fogged
 scene the composite reads in cd/m2 (RGB floats), and `<stem>.light.json` with the adapting luminance and its EV100, the
 exposure, the day's sun (square on) and sky (on open level ground) in lux and the sun's elevation. Measured on the 10
-reference scenes (cockpit, bonnet; chart in chase), against published values (sources in the audit's table: USNO
+reference scenes (cockpit, bonnet; chart in chase), against published values (`~/rerbr-dev/references/light`: USNO
 Circular 171, Krochmann 1974, Darula and Kittler 2002, White 2017, Liu and Zhang 2025, Mefford and Flannagan 2003):
 
 - Sun and sky: the direct sun 64.6 klx at 13 degrees and 106 klx at 51 (USNO 51-54 and 101); the sky on open ground
