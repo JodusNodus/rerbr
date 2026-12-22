@@ -389,10 +389,14 @@ pub trait CarPhysics {
     fn apply_impulse(&mut self, at: [f32; 3], impulse: [f32; 3]); // the world's contact response
 }
 pub trait WorldQuery {
-    fn ground(&self, from: [f32; 3], dir: [f32; 3], len: f32) -> Option<GroundHit>; // point, normal, tags, blend, wetness, soil depth
+    fn ground(&self, from: [f32; 3], dir: [f32; 3], len: f32) -> Option<GroundHit>; // point, normal, tags, blend, wetness, soil depth, standing water
     fn surface(&self, tag: u32) -> SurfaceRead;      // the material's class, friction levels, wetness: the world's, not the tyre's
+    fn surface_at(&self, tag: u32, hit: &GroundHit) -> SurfaceRead; // the read at a hit: a road's at the water map's wetness
 }
 ```
+
+The stage's water map (`notes/water.md`, 2026-12-21) reaches the car through `GroundHit::water_depth` and `surface_at`:
+the car takes both tags' reads at the hit and passes the depth to the tyre (partial hydroplaning, displacement drag).
 
 Stage progress is the world's (`DriveLine::progress(position, hint)` on the typed drive line,
 `stage::typed::DriveLine`; there is no `World` type yet, so it does not live on one). NGP's car keeps computing
@@ -574,7 +578,10 @@ contract: on the NGP path those three adapter extras, the trace's ffb torque and
 torque knots; on the physical path only the boot pose and start ground (placement, before the drive).
 
 The stage runs join `--car-tests` as test `stage`, named only (`--ct-tests stage`; the default all-tests
-run stays the pads): RSF 504 (tarmac) and 345 (gravel), the first 5 km from the start line, ours through
+run stays the pads). First run `scripts/playground-stage.sh` to prepare the default mixed Playground
+route. Set `RBR_PLAYGROUND_STAGE` to its printed stem to use a separate build. The comparison ends
+one metre before the finish for interpolation. Use `RBR_CT_STAGES=504,345,615` for the original
+RSF tarmac, gravel and snow comparisons over the first 5 km. Both paths use the physical car through
 `StageWorld` and NGP through its own autopilot drive on the same boot (ours first, the boot unstepped),
 3 cars by default (`Ford_Fiesta_Rally2_ngp7`, `Citroen_C2_GT_S1600_ngp6`, `Alpine_A110_Rally_RGT_ngp6`;
 `--ct-cars` overrides). Rows in the same report (pairing `plain`, subsystem `whole-car`, floor 0 — no

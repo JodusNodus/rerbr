@@ -31,6 +31,7 @@ rerbr-car-contract = { path = "../rerbr-car-contract" }
 rerbr-car-physics = { path = "../rerbr-car-physics" }
 rerbr-car-tests = { path = "../rerbr-car-tests" }
 rerbr-tyre-model = { path = "../rerbr-tyre-model" }
+rerbr-water = { path = "../rerbr-water" }
 
 [dev-dependencies]
 # The advanced H-shifter runs over the records a live answer carries (`live::tests::reverse`).

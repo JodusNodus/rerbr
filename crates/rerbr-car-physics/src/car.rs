@@ -951,9 +951,10 @@ impl CarPhysics for Car {
             }
             let hit = probe.hit.expect("on the ground has a hit");
             self.wheels[i].surface = Some(hit.surface_tags[0]);
-            // Surface friction: blend the two tags' reads (the first whole at blend 0).
-            let s0 = world.surface(hit.surface_tags[0]);
-            let s1 = world.surface(hit.surface_tags[1]);
+            // Surface friction: blend the two tags' reads at the hit (the first whole at blend 0; a road's at the
+            // world's water there, `notes/water.md`).
+            let s0 = world.surface_at(hit.surface_tags[0], &hit);
+            let s1 = world.surface_at(hit.surface_tags[1], &hit);
             let b = hit.surface_blend.clamp(0.0, 1.0);
             // One grip, the static level, as the surface scales the tyre (the brush's μ_S and μ_C both): its sliding
             // friction is already fitted to published locked-wheel data (locked over peak 0.65-0.8 on dry asphalt), so
@@ -1000,6 +1001,7 @@ impl CarPhysics for Car {
                     friction_kinetic: self.tyres[i].kinetic_level([s0.class, s1.class], b, surf_static),
                     wetness,
                     soil_depth: hit.soil_depth,
+                    water_depth: hit.water_depth,
                 },
             });
             contacts[i] = contact_force;
@@ -1404,6 +1406,7 @@ mod tests {
                 friction_kinetic: 0.95,
                 wetness: 0.0,
                 soil_depth: 0.0,
+                water_depth: None,
             },
         };
         let f = (0..300).map(|_| tyre.contact(&input)).last().unwrap();

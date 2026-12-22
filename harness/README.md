@@ -1,18 +1,15 @@
 # Harness
 
-Compares the published recorded drives with ReRBR (`rsf_compare.py`, the gate) and the tooling that drives our own
-physics: Physical's scorecards, pad/limit/grip manoeuvres, telemetry and FFB. How recordings compare, and the masks:
-[notes/verification.md](../notes/verification.md). Python tools run with `.venv/bin/python -I -B` (unicorn, numpy);
-each script's docstring holds its usage. The tests run on the published recordings
-(`scripts/fetch-test-data.sh DIR recordings`).
+Physical's scorecards, driving manoeuvres, telemetry, wheel traces and recording packaging.
+Each script's docstring gives its usage.
 
-Recording the original game retired with the NGP freeze (tag `ngp-frozen`): the harness plugin, `play.sh`,
-`record.sh`, `slots.sh`, `v1-drive.sh`, `drive-trial.sh`, `matrix.py`, `diverge.py`, `apitrace.sh`, the peeks and
-`replay-approx.c` run there. `session.py` stays: it reads the published RSF sessions the gate compares.
+The original-game recorder and wider comparison matrix live on `ngp-frozen`. The last original-game
+comparison, its tests, performance wrapper and per-step FFB comparison are available in the
+[archived checkout](../notes/verification.md#original-recorded-drive). Use `./dev gate` and
+`./dev ngp-gate PACK_DIR` for driving regression on Playground.
 
 | Path | What |
 | --- | --- |
-| `rsf_compare.py` | a recorded RSF session against ReRBR per attempt (physics, input, FFB, sound); the gate's drive2 run |
 | `brake_test.py` | the autopilot's brake test, full pedal against threshold braking at slip targets: stopping distance, time, g |
 | `coast_test.py` | the autopilot's declutched coast-down: the car's rolling coefficient with the car file's drag held, and a free a + b v² fit |
 | `pad_start.py` | the autopilot's flat-out standing starts on the flat pad per car × surface × physics: 0-60, 0-100, 0-140 km/h of the clutch dump and of the best clutch launch over slip targets |
@@ -28,7 +25,7 @@ Recording the original game retired with the NGP freeze (tag `ngp-frozen`): the 
 | `vehicle_scorecard.py` | Paired pad runs and normalized gravel trail braking against `data/vehicle-targets.csv` |
 | `engine_scorecard.py` | Realistic engine targets with the installed car calibrated as Physical does and shared synthetic checks |
 | `tyre_scorecard.py` | the tyre physics against the published targets (`data/tyre-targets.csv`) per physics profile: PASS/MISS table, `--json`, `--compare A B`, `--quick` (see `notes/physical-realism.md`) |
-| `session.py` | RSS1 session files of a published RSF session: reader and summary; the format is its docstring ([verification.md](../notes/verification.md#rsf-sessions)) |
+| `session.py` | Read, summarize and strip RSS1 session files for published recording bundles; the format is its docstring ([verification.md](../notes/verification.md#rsf-sessions)) |
 | `telemetry_udp.py` | NGP's UDP telemetry packets off the wire: `capture` records a drive's (the RSF game's with `[NGP] udpTelemetry=1`, ours with `--telemetry-udp`), `stats` gives the cadence and each field's range, `compare` sets the original's beside ours and marks fields whose sign, scale or constancy differ, `exact` compares a session's packets with `rbr-standalone --telemetry-out`'s of the same drive field by field ([ngp.md](../notes/ngp.md#udp-telemetry)) |
 | `ffb_trace.sh`, `.c`, `.py` | the wheel's force feedback at its evdev device locally (LD_PRELOAD, no root): Proton's dinput replaying NGP's calls (`probes/ffb_replay.c`) and ours (`rbr-input` example `ffb_play`); summary, level comparison, per-step pairing and timing |
 | `probes/` | DirectInput test programs (`ffb_trace.sh probe`) |

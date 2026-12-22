@@ -141,6 +141,7 @@ impl<'a> Live<'a> {
         let (playback, image, handle) = if physical {
             let (handle, image) = boot_world(data, stage, name, race)?;
             let mut playback = Playback::from_image(image.mem.clone(), image.physics, image.slot);
+            playback.runner.set_water(image.water.clone());
             playback.runner.set_world(rbr_physics::step::runner::World {
                 entities: handle.entities.clone(),
                 defs: rbr_physics::store::defs::Defs { world: handle.defs.clone(), ..Default::default() },

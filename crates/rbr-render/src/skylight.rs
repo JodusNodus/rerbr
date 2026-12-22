@@ -167,6 +167,12 @@ impl DayLight {
         (mean / DAY_MEAN).max(0.0).powf(1.0 / 2.2)
     }
 
+    /// The sun's light on a face square to it and the sky's on open level ground, lux: a white face's luminance times
+    /// pi, over the pre-exposure.
+    pub fn lux(&self) -> [f32; 2] {
+        [self.sun, self.sky].map(|c| luma(c) * std::f32::consts::PI / self.sun[3])
+    }
+
     /// How much of the day's light on open ground is the sun's, 0 to 1 (0.9 under a clear noon sun, near 0 under a
     /// closed cloud), faded out as the sun nears the horizon (`up` its elevation's sine, from 0.1 to 0.35): the
     /// share of the exposure's `post::SUN_EXPOSURE` that applies.

@@ -858,7 +858,7 @@ fn a_realtime_ngp_drive_steps_once_a_frame_and_replays_through_frames() {
         assert!(answers * 6 >= ran || long * 20 > steps.len() as u64, "{answers} answers of {ran} steps");
         assert!(answered <= ran && ran - answered < 6, "the answers count {answered} of {ran} steps");
         let mut answers = Vec::new();
-        let line = serve_frames(boot(), &std::fs::read(&log).unwrap()[..], &mut answers, None).unwrap().1;
+        let line = serve_frames(boot(), &std::fs::read(&log).unwrap()[..], &mut answers, None, None).unwrap().1;
         std::fs::remove_file(&log).unwrap();
         assert!(line.ends_with("compared, all equal") && !answers.is_empty(), "{line}");
         eprintln!("{line}");
@@ -2617,19 +2617,20 @@ fn a_physical_drive_replays_bit_for_bit_on_a_fresh_boot_and_after_a_restart() {
             bytes
         };
         // A fresh boot runs the same frames and finds each frame's substep count and digest equal.
-        let (fresh, line) = serve_frames(fresh, &stream(&frames)[..], std::io::sink(), None).unwrap();
+        let (fresh, line) = serve_frames(fresh, &stream(&frames)[..], std::io::sink(), None, None).unwrap();
         assert_eq!(line, format!("{0} frames ({1} steps), {0} compared, all equal", frames.len(), steps(&frames)));
         // ... and ends on the same pose, to the bit.
         assert_eq!(format!("{:?}", fresh.physical().unwrap().pose()), format!("{ended:?}"));
         // The same boot, restarted as the viewer's restart does, runs them again equal.
         let restarted =
             [LOG_MAGIC.to_vec(), Logged::RESTART.to_bytes().to_vec(), stream(&frames)[4..].to_vec()].concat();
-        let (_, line) = serve_frames(first, &restarted[..], std::io::sink(), None).unwrap();
+        let (_, line) = serve_frames(first, &restarted[..], std::io::sink(), None, None).unwrap();
         assert!(line.ends_with("all equal"), "{line}");
         // The digest sees the car: one input changed 1000 frames in is found at the first frame it moves the car.
         let mut changed = frames.clone();
         changed[1100].payload = ahead(1.0, -0.3, 0.0).to_bytes();
-        let e = serve_frames(tampered, &stream(&changed)[..], std::io::sink(), None).err().expect("a changed input");
+        let e =
+            serve_frames(tampered, &stream(&changed)[..], std::io::sink(), None, None).err().expect("a changed input");
         assert!(e.starts_with("frame 11"), "{e}");
     });
 }

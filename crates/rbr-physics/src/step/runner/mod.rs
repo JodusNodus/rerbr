@@ -128,10 +128,13 @@ pub struct Runner {
     /// The stage of a boot without a car, in the typed state's place for the world's queries ([`Runner::set_world`]).
     world: Option<World>,
     /// The probe tree's subtree bounds (`TreeBounds`), built by the first ground query and kept for the stage: the tree
-    /// is static, and the query contexts ([`crate::step::read::StageWorld`], one per frame in a live drive) share it.
+    /// is static, and the query contexts ([`rbr_world::StageWorld`], one per frame in a live drive) share it.
     ground_bounds: RefCell<Option<Arc<crate::collision::mesh::TreeBounds>>>,
     /// Whether the held state changed since it was last lowered (a step or a run between steps on it).
     stale: Cell<bool>,
+    /// The stage's water map (`rerbr_water`, `notes/water.md`): the stage world's queries (the physical car) take
+    /// their surface's wetness and the standing water from it. NGP's car never reads it.
+    water: RefCell<Option<Arc<rerbr_water::Field>>>,
 }
 
 impl Runner {
@@ -177,6 +180,7 @@ impl Runner {
             world: None,
             ground_bounds: RefCell::default(),
             stale: Cell::new(false),
+            water: RefCell::new(None),
         }
     }
 
@@ -425,6 +429,16 @@ impl Runner {
     }
 
     /// Holds `world` for the queries, in place of a typed state: the stage of a boot without a car.
+    /// The stage's water map from now on (`None`: none). A restart keeps it.
+    pub fn set_water(&self, field: Option<Arc<rerbr_water::Field>>) {
+        self.water.replace(field);
+    }
+
+    /// The stage's water map.
+    pub fn water(&self) -> Option<Arc<rerbr_water::Field>> {
+        self.water.borrow().clone()
+    }
+
     pub fn set_world(&mut self, world: World) {
         self.world = Some(world);
     }
@@ -457,11 +471,15 @@ impl Runner {
                 handle.solver = Some(t.car.collision.clone());
                 handle.start = None;
                 handle.car_pose = car_pose;
+                handle.water = self.water();
                 handle.singletons = self.singletons.get();
                 handle
             }
             (None, Some(w)) => {
-                rbr_world::WorldHandle::image(mem, w.entities.clone(), w.defs.world.clone(), w.start, w.drive_line)
+                let mut handle =
+                    rbr_world::WorldHandle::image(mem, w.entities.clone(), w.defs.world.clone(), w.start, w.drive_line);
+                handle.water = self.water();
+                handle
             }
             (None, None) => {
                 rbr_world::WorldHandle::image(mem, Default::default(), Default::default(), ([0.0; 3], [0.0; 4]), 0)

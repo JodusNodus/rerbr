@@ -213,6 +213,11 @@ impl Windscreen {
         self.point(lo + (hi - lo) * f.clamp(Vec2::ZERO, Vec2::ONE), 0.0)
     }
 
+    /// The glass's outward normal (the chart's third axis), model space.
+    pub fn normal(&self) -> Vec3 {
+        self.axes[2]
+    }
+
     /// The chart's width over its height.
     pub fn ratio(&self) -> f32 {
         let [lo, hi] = self.bounds;
@@ -382,8 +387,9 @@ impl CarGlass {
     }
 }
 
-/// What the interior set's window faces let through (ours): `1 - alpha` of their texture's texel under a point of a
-/// pane, 1 off them. The sun strips and visors printed on the glass keep the sun and the sky off the dust behind them.
+/// What the interior set's window faces let through (ours): all but what is printed on the glass ([`printed`]) under a
+/// point of a pane, 1 off them. The sun strips and visors printed on the glass keep the sun and the sky off the dust
+/// behind them; a tint lets it all through, as the glass is drawn neutral.
 #[derive(Debug, Clone, Default)]
 pub struct Tints {
     /// The faces: their window slot ([`damage::window_slot`]), model-space corners, uvs and image in `images`.
@@ -437,7 +443,8 @@ impl Tints {
                 let (width, height, rgba) = &self.images[*image];
                 let x = ((uv.x.rem_euclid(1.0) * *width as f32) as usize).min(width - 1);
                 let y = ((uv.y.rem_euclid(1.0) * *height as f32) as usize).min(height - 1);
-                Some(1.0 - rgba[(y * width + x) * 4 + 3] as f32 / 255.0)
+                let at = (y * width + x) * 4;
+                Some(1.0 - printed(rgba[at..at + 4].try_into().unwrap()))
             })
             .unwrap_or(1.0)
     }
@@ -453,6 +460,20 @@ impl Tints {
         // Over the load's threads: one after another the five panes' took 0.22 s (the 208 Rally4's 4200 faces).
         in_parallel(&points, |&at| self.through(part, w, at))
     }
+}
+
+/// How much of a glass texel `rgba` is printed on the glass (a sun strip, a visor, a banner), as opaque, rather than a
+/// tint, which the glass leaves out (`glass_printed` in `shader.wgsl`): by its alpha from 0.5, wholly at 0.75, or by
+/// its colour's chroma from 0.3 to 0.45 whatever its alpha. Its alpha times that.
+pub fn printed(rgba: [u8; 4]) -> f32 {
+    let [r, g, b, a] = rgba.map(|c| f32::from(c) / 255.0);
+    let chroma = r.max(g).max(b) - r.min(g).min(b);
+    a * smoothstep(0.5, 0.75, a).max(smoothstep(0.3, 0.45, chroma))
+}
+
+fn smoothstep(from: f32, to: f32, x: f32) -> f32 {
+    let t = ((x - from) / (to - from)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
 }
 
 /// The film corners of `glass` on its chart `w`, row by row.
@@ -550,7 +571,7 @@ mod tests {
 
     #[test]
     fn a_sun_strip_on_the_glass_lets_little_through() {
-        // The windscreen's faces with uv v 0 at the top, on a texture clear below and a near-opaque strip on top.
+        // The windscreen's faces with uv v 0 at the top, on a texture tinted below and a near-opaque strip on top.
         let up = Vec3::new(0.0, 0.53, 0.85) * 0.8;
         let (a, b) = (Vec3::new(0.7, 0.72, -2.13), Vec3::new(-0.7, 0.72, -2.13));
         let uv = |u: f32, v: f32| Vec2::new(u, v);
@@ -565,7 +586,7 @@ mod tests {
         let w = flat();
         let on = |up_the_glass: f32| w.chart(a.lerp(b, 0.5) + up * up_the_glass);
         assert!(tints.through(WINDSCREEN, &w, on(0.9)) < 0.1, "the strip");
-        assert!((tints.through(WINDSCREEN, &w, on(0.3)) - 0.88).abs() < 0.01, "the clear glass");
+        assert_eq!(tints.through(WINDSCREEN, &w, on(0.3)), 1.0, "the clear glass, its tint left out");
         assert_eq!(tints.through(WINDSCREEN, &w, Vec2::new(0.0, 5.0)), 1.0, "off the glass");
         assert_eq!(tints.through("i_window_lf", &w, on(0.9)), 1.0, "another window's faces");
         // The pane's samples find the strip's edge (three quarters up the glass) to a quarter of a cell.
@@ -584,6 +605,6 @@ mod tests {
         // Packed 4 bits each, a cell's samples row by row from its low corner.
         let cells = pane_cells(&glass, &w, &film_corners(&glass, &w), &samples, 0.0);
         let packed = |d: &gpu::Drop| (0..25).map(|k| (d.tint[k / 8] >> (4 * (k % 8))) & 15).collect::<Vec<_>>();
-        assert!(cells.iter().map(packed).any(|s| s.contains(&1) && s.contains(&13)), "strip 1/15, clear 13/15");
+        assert!(cells.iter().map(packed).any(|s| s.contains(&1) && s.contains(&15)), "strip 1/15, clear 15/15");
     }
 }

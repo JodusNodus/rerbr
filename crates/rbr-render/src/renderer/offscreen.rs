@@ -90,15 +90,15 @@ impl Renderer {
         })
     }
 
-    /// Submits `encoder` and reads `target`'s pixels back once it is done (`width * height * 4` bytes, rows top to
-    /// bottom).
+    /// Submits `encoder` and reads `target`'s pixels back once it is done (`width * height` texels of its format's
+    /// size, rows top to bottom).
     pub fn read_back(
         &self,
         mut encoder: wgpu::CommandEncoder,
         target: &wgpu::Texture,
     ) -> Result<Vec<u8>, ReadbackError> {
         let (width, height) = (target.width(), target.height());
-        let row_bytes = width * 4;
+        let row_bytes = width * target.format().block_copy_size(None).unwrap_or(4);
         let padded_row = row_bytes.next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
         let readback = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("readback"),

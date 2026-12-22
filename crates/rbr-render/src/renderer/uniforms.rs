@@ -38,7 +38,7 @@ pub(super) struct ModeUniform {
     /// counts, `z` what lights it (`textures::GlowKind`), `w` a lit lamp's kind (`stage::Shade::glow_kind`).
     pub(super) glow: [f32; 4],
     /// `x` a glass pane's share of the mud film (`Shade::grime`), `y` the car face's role (`stage::FaceRole`, `car_role`
-    /// in `shader.wgsl`).
+    /// in `shader.wgsl`), `z` a cabin face's albedo lift (`Shade::albedo_lift`, `cabin_albedo` in `cabin.wgsl`).
     pub(super) car: [f32; 4],
     /// The near ground's detail window in its first texture's uv (low u and v, width and height; zero for none;
     /// [`terrain_detail::window`](crate::terrain_detail::window)).

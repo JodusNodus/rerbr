@@ -31,9 +31,9 @@ Tests that need game data or recordings skip when their environment variables ar
 
 ### Test data
 
-Copy `dev.env.example` to `dev.env` (worktrees read the main checkout's) and fill in what you have.
-`scripts/rust-check.sh` names the variables that are unset. `RBR_DATA`, `RBR_PATCH` and `RBR_RECORDINGS` cover most
-tests.
+The default Rust checks and driving gate use repository data. For compatibility checks, copy
+`dev.env.example` to `dev.env` and fill in what you have. Worktrees read the main checkout's copy.
+`scripts/compat-check.sh` names the unset variables whose tests skip.
 
 | Variable | What | Where from |
 | --- | --- | --- |
@@ -77,9 +77,9 @@ export RBR_NGP_PHYSICS=$PWD/ngp-physics.rbz
 eval "$(scripts/fetch-test-data.sh ~/rerbr-test-data)"   # sets RBR_RECORDINGS
 ```
 
-They include the RSF sessions `scripts/gate.sh` runs (`rsf/`), without the game's and the car packs' files: their
-`session.bin` holds those files' sha256 (`harness/session.py --strip`), and `rsf_compare.py` takes the setups from your
-RallySimFans install (`RBR_RSF`), failing on a file whose hash differs (a car pack updated since).
+The published RSF sessions store hashes of game and car-pack files. `harness/session.py --strip` prepares
+those bundles, and the compatibility tests read the recordings. The archived comparator can resolve the
+original drive's setup from `RBR_RSF` and check its hash.
 
 ## Running it
 
@@ -88,9 +88,9 @@ RallySimFans install (`RBR_RSF`), failing on a file whose hash differs (a car pa
 viewer, which starts the physics process. `cargo build --workspace` builds every tool as well. Each program has `--help`.
 
 Run `./dev` for the command list. Use `./dev test physics` for the physics crate, `./dev check` for the Rust
-checks and `./dev gate --quick` for the recording comparisons while working on a branch (plain `./dev gate` is
-the full gate). On Windows `./dev` adds no `sdl-static` feature: build and test with cargo and
-`--features rbr-input/sdl-static`, as in Set up above.
+checks and `./dev gate` for the physical Golf on Playground. Use `./dev ngp-gate PACK_DIR` to check
+the NGP Golf against the Playground baseline. The [archived original comparison](../notes/verification.md#original-recorded-drive)
+runs in a separate checkout. On Windows, build and test with cargo and `--features rbr-input/sdl-static`, as in Set up above.
 
 `./dev run` (`scripts/launcher.sh`) builds them and starts the launcher with the overrides below, taken from the main checkout's
 `original/` folder where it has them. Settings > General > Physics offers NGP 7 and Experimental (Physical).
@@ -145,7 +145,7 @@ physics lives: [physics-map.md](physics-map.md).
 | Path | What |
 | --- | --- |
 | `scripts/` | `rust-check.sh`, `gate.sh`, `test.sh`, `heavy.sh`, `fetch-test-data.sh`, `launcher.sh`, `render-shots.py`, `weather-sheet.py`, `grade-chart.py`, `bench.py`, `school-sweep.sh`, `stage-sweep.sh`, `package.sh`, generators of Rust tables (`gen-*.py`), NGP tools |
-| `harness/` | compares recorded drives (`rsf_compare.py`, the gate) and our-physics tooling: Physical's scorecards, pad/limit/grip scripts, telemetry and FFB ([README](../harness/README.md)) |
+| `harness/` | Physical's scorecards, pad and grip tests, telemetry, FFB and recording packaging ([README](../harness/README.md)) |
 | `data/` | test data hashes and file lists, the reference shot list, generator inputs |
 | `docs/` | this guide, the install guide, the car folder's definition (`cars.md`), the reference shots and clips |
 | `original/` | original binaries and game data, gitignored apart from their hashes |
@@ -153,9 +153,9 @@ physics lives: [physics-map.md](physics-map.md).
 
 ## Rules
 
-- NGP 7's port is frozen (tag `ngp-frozen`): no refactors of it. It stays bit-exact against drive2 through
-  `scripts/gate.sh`, run when a change touches `rbr-physics`, the world or the step. Physical is checked by
-  `rerbr-car-tests` and its autopilot traces. Where the original and a nicer formula disagree, the original wins.
+- NGP 7's port is frozen at tag `ngp-frozen`. Its current driving regression uses `./dev ngp-gate PACK_DIR`
+  and the recorded Golf checkpoints on Playground. Physical is checked by `scripts/gate.sh`,
+  `rerbr-car-tests` and its autopilot traces.
 - Presentation (rendering, sound, HUD, launcher) never changes the physics. It reads values after a step
   through `rbr_physics::step::read` or copies a payload at an existing host sink.
 - One module or crate per system. Shared files (`renderer.rs`, `viewer.rs`, both `live.rs`, `lib.rs`, `Cargo.toml`,
@@ -176,21 +176,25 @@ physics lives: [physics-map.md](physics-map.md).
 ## Checks
 
 When the checks run and who runs them: `AGENTS.md`, "Checks: when and who". In short, `cargo check` and the touched
-tests while working, `scripts/gate.sh` (`--quick` is the same run) once on a finished worker branch that touches
-`rbr-physics`, the world or the step, `rust-check.sh --batch` and the gate once per batch of merges into an
-integration branch, by whoever merges, and the full checks below before main.
+tests while working. Run `scripts/gate.sh` on a finished worker branch that changes driving or its verification,
+and run `rust-check.sh --batch` and the gate once per integration batch. Before merging to main, run the full
+checks below.
 
 Before a merge, from the repository root:
 
 ```sh
 scripts/rust-check.sh
+scripts/gate.sh
 ```
 
 It runs `cargo fmt --check`, clippy with `-D warnings` and the tests for the crates the change touches and the crates
 that depend on them, then prints PASS or FAIL. `--direct` checks only the directly touched crates for fast inner-loop
 iteration; `RUST_CHECK_ALL=1` checks every crate. It uses three quarters of the CPUs (`RUST_CHECK_JOBS` sets the
 cargo jobs) and runs the test binaries side by side through `scripts/test.sh`, which also runs one crate's tests that
-way: `scripts/test.sh -p <crate> [-- <filter>]`, `cargo test`'s arguments.
+way. Pass `scripts/test.sh -p <crate> [-- <filter>]` for core tests or add `--compat` before the crate arguments
+to load installed data. `scripts/compat-check.sh` runs the whole workspace with the configured data and checks
+published RSF input sessions when present. Use `scripts/rust-check.sh --compat` for the changed crates and their
+dependents.
 
 `rust-check.sh`, `gate.sh` and `test.sh` queue machine-wide on `scripts/heavy.sh`'s lock, one run at a time in a
 memory-capped scope; `scripts/heavy.sh --status` shows the run holding it and the runs waiting.
@@ -212,7 +216,8 @@ Some changes need more:
 | renderer, HUD, cameras, launcher | before and after captures (`viewer --screenshot`, `rerbr --screenshot DIR`); for the renderer the [reference shots](#reference-shots) |
 | sound | a short audio render |
 | a file format | a test that parses every retail file it covers |
-| `rbr-physics`, the world or the step | `scripts/gate.sh` prints PASS: a release build, then `harness/rsf_compare.py --fast --stop-on-diff` on drive2 attempt 5 (physics PASS 84084/84084 and exit status 0; `RBR_NGP_PHYSICS` and `RBR_RSF` set); `--quick` is the same run; `--perf BASE_BIN` adds the step's cost against another release build |
+| Driving and stage changes | `scripts/gate.sh` checks the built-in Golf on Playground with the limits in `data/playground-gate.csv` and checks two mixed-loop traces for equality. `--quick` runs the same gate. |
+| NGP port, its world or its step | `./dev ngp-gate PACK_DIR` replays the fixed Golf controls and compares the state with the Playground baseline. |
 
 ## Physics changes
 

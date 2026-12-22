@@ -44,6 +44,8 @@ pub(crate) struct Post {
     pub(crate) road: RoadMeter,
     /// The time of the last frame metered ([`Post::draw`]).
     metered: Option<f32>,
+    /// The last frame's pre-exposure (renderer units per cd/m2, [`Conditions::pre_exposure`]).
+    pre_exposure: f32,
     /// The composite's sharpening strength (0: none).
     sharpen: f32,
     /// An HDR display's headroom over its SDR white ([`Post::set_headroom`]).
@@ -68,6 +70,8 @@ pub(crate) struct RoadMeter {
     pub colour: wgpu::TextureView,
     pub depth: wgpu::TextureView,
     pub inverse: Option<glam::Mat4>,
+    /// The share of the light the windscreen passes toward the meter, 1 without glass.
+    pub through: f32,
     settings: wgpu::Buffer,
     groups: [wgpu::BindGroup; 2],
 }
@@ -350,7 +354,7 @@ impl Post {
         let buffer = |label, size, usage| {
             device.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size, usage, mapped_at_creation: false })
         };
-        let exposure = buffer("exposure", 32, wgpu::BufferUsages::STORAGE);
+        let exposure = buffer("exposure", 32, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC);
         let histogram = buffer("histogram", METER_SLOTS * 4, wgpu::BufferUsages::STORAGE);
         let meter_settings = gpu_util::uniform_buffer(device, "meter", size_of::<Meter>());
         let table = device.create_texture_with_data(
@@ -389,7 +393,7 @@ impl Post {
         let settings = gpu_util::uniform_buffer(device, "road meter", size_of::<Meter>());
         let groups = histogram_groups(device, &meter[0], &sampler, [&colour, &depth, clouds], &settings, &histogram);
         Post {
-            road: RoadMeter { colour, depth, inverse: None, settings, groups },
+            road: RoadMeter { colour, depth, inverse: None, through: 1.0, settings, groups },
             source_layout,
             composite_layout,
             glare_layout,
@@ -403,6 +407,7 @@ impl Post {
             histogram,
             meter_settings,
             metered: None,
+            pre_exposure: 1.0,
             sharpen: if sharpen { TAA_SHARPEN } else { 0.0 },
             headroom: 1.0,
             fixed_ev: std::env::var("RBR_METER_EV").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0),
@@ -440,6 +445,12 @@ impl Post {
         self.volume = volume;
     }
 
+    /// What the last frame drawn showed the eye ([`crate::renderer::Light`]): the fogged scene the composite reads, the
+    /// exposure's buffer (`Exposure` in `post.wgsl`) and the pre-exposure.
+    pub(crate) fn shown_light(&self) -> (&wgpu::Texture, &wgpu::Buffer, f32) {
+        (self.targets.prefog.texture(), &self.exposure, self.pre_exposure)
+    }
+
     /// Writes the frame in [`Post::scene`] into `target`, all of it, or keeping the rest, into its part `viewport` (x,
     /// y, width and height in pixels: a spanned display's third, `crate::triple`); its exposure eased from the last frame's
     /// to `time` (seconds: a later view of the same frame keeps the first's); `depths` in the in-car view
@@ -459,6 +470,7 @@ impl Post {
     ) {
         let step = self.metered.map_or(-1.0, |last| time - last);
         self.metered = Some(time);
+        self.pre_exposure = conditions.pre_exposure;
         let snap = !(0.0..=JUMP).contains(&step);
         let settings = Meter {
             step: step.max(0.0),
@@ -478,7 +490,9 @@ impl Post {
         queue.write_buffer(&self.meter_settings, 0, bytemuck::bytes_of(&settings));
         let t = &self.targets;
         let histogram = if let Some(inverse) = self.road.inverse {
-            let road = Meter { inverse: inverse.to_cols_array_2d(), cabin_depth: 0.0, ..settings };
+            // Binned as seen through the windscreen: `pre_exposure` divides the light.
+            let pre_exposure = settings.pre_exposure / self.road.through;
+            let road = Meter { inverse: inverse.to_cols_array_2d(), cabin_depth: 0.0, pre_exposure, ..settings };
             queue.write_buffer(&self.road.settings, 0, bytemuck::bytes_of(&road));
             &self.road.groups
         } else {
@@ -600,7 +614,8 @@ fn targets(
     let texture = |label, width, height| {
         let usage = wgpu::TextureUsages::RENDER_ATTACHMENT
             | wgpu::TextureUsages::TEXTURE_BINDING
-            | wgpu::TextureUsages::COPY_DST;
+            | wgpu::TextureUsages::COPY_DST
+            | wgpu::TextureUsages::COPY_SRC;
         gpu_util::target(device, label, (width, height), SCENE_FORMAT, usage)
     };
     let scene = texture("hdr scene", width, height);

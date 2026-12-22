@@ -166,6 +166,7 @@ pub fn boot_playback(
     let typed = typed.finish_boot(playback.runner.image(), init);
     playback.runner.end_boot();
     playback.runner.set_typed(typed);
+    playback.runner.set_water(image.water.clone());
     Ok((playback, image))
 }
 
@@ -181,13 +182,14 @@ pub fn boot_world(
     let state = Stage::quick_race(stage.number, stage.car).load_ready().state();
     let image = boot::build_world(data, name, state.value(), race)?;
     // The boot's route stays as the image's memory: the stage's words live in the store, which nothing freezes.
-    let world = rbr_world::WorldHandle::image(
+    let mut world = rbr_world::WorldHandle::image(
         image.mem.clone(),
         image.entities.clone(),
         rbr_world::store::defs::WorldDefs::world(&image.mem, &image.store.view(), image.solid_defs.clone()),
         image.start,
         image.drive_line,
     );
+    world.water = image.water.clone();
     Ok((world, image))
 }
 

@@ -235,11 +235,13 @@ pub enum DebugView {
     Contact,
     /// The cabin's irradiance, as a luminance mapped so a face lit like open sky reads mid-grey.
     Light,
+    /// The albedo a face shades with (`cabin_albedo`), its luminance.
+    Albedo,
 }
 
 impl DebugView {
     /// The `--debug-view` modes, [`DebugView`] without [`DebugView::Off`].
-    pub const MODES: [&'static str; 4] = ["cabin-sky", "cabin-near", "cabin-contact", "cabin-light"];
+    pub const MODES: [&'static str; 5] = ["cabin-sky", "cabin-near", "cabin-contact", "cabin-light", "cabin-albedo"];
 
     /// The mode `text` names, `None` without one.
     pub fn parse(text: &str) -> Option<DebugView> {
@@ -248,6 +250,7 @@ impl DebugView {
             "cabin-near" => DebugView::Near,
             "cabin-contact" => DebugView::Contact,
             "cabin-light" => DebugView::Light,
+            "cabin-albedo" => DebugView::Albedo,
             _ => return None,
         })
     }

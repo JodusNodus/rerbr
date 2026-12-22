@@ -19,8 +19,8 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
 - **Championship (ours):** `crates/rbr-season` builds rallies and seasons from presets on any installed stage, with a
   curvature pace model calibrated to the 1.02 AI's winning times, the classes and each field car model to the
   RallySimFans hot laps, a fictional AI field, standings, points and a text save ([season.md](season.md)).
-- **Gate:** the NGP gate is drive2 attempt 5 alone (snow, Ford Focus RS WRC 06, RSF car 55), physics PASS
-  84084/84084 (`scripts/gate.sh`); the wider matrix retired with the freeze (2026-12-22 decision below).
+- **Driving checks:** the Physical and NGP gates run the Golf on Playground. The
+  [archived original comparison](verification.md#original-recorded-drive) matched 84,084 frames of drive2 attempt 5.
   The 1.02 drives (4 hand-recorded, 35 playback-made) feed playback
   ([verification.md](verification.md#drives-and-the-gate-matrix)).
 - **NGP 7.4.778:** physics, load path, force feedback and the H-shifter in Rust ([ngp.md](ngp.md)).
@@ -149,7 +149,7 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
   profiles, the hooks in NGP's step, `rbr-tyre` and `rbr-tyre-lab` are deleted, and a retired name is refused
   naming `ngp-frozen`. Retired names stay known in `rbr_recording::physics` (last versions, labelled, never
   current) so their times still list; a replay under one plays on `ngp-frozen`. Physical is unchanged.
-- 2026-12-22 (user): NGP frozen at tag `ngp-frozen`; the gate is drive2 alone, the poison build and the refactor and
+- 2026-12-22 (user): NGP frozen at tag `ngp-frozen`; the NGP gate is drive2 alone, the poison build and the refactor and
   recording tools are retired (they run on the tag). Players choose NGP 7 or Physical.
 - 2026-12-17 (user): the physical car is to replace the experimental profile for players: the choice becomes NGP or
   physical, experimental retires (its records stay under their versions). The milestone and its order of work are in
