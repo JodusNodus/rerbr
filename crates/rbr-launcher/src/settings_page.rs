@@ -204,10 +204,16 @@ impl Form {
         // NGP's UDP telemetry and SimHub's, for dashboards and motion rigs.
         ui.add_space(14.0);
         kit::group_label(ui, "Telemetry", None);
+        let simhub_was_off = self.simhub.is_empty();
         kit::panel(ui, |rows| {
             let ngp =
                 ("Send NGP telemetry", "UDP, for dashboards and motion rigs", "127.0.0.1:6776", "NGP's telemetry");
-            let simhub = ("Send to SimHub", "Needs ReRBR's definition in SimHub", "127.0.0.1:6778", "SimHub's");
+            let simhub = (
+                "Send to SimHub",
+                "Dashboards, LEDs and bass shakers; restart SimHub once after turning it on",
+                "127.0.0.1:6778",
+                "SimHub's",
+            );
             for (field, (label, help, default, whose)) in [(&mut self.telemetry_udp, ngp), (&mut self.simhub, simhub)] {
                 let mut on = !field.trim().is_empty();
                 if rows.switch_row(label, Some(help), &mut on).changed() {
@@ -225,6 +231,10 @@ impl Form {
                 }
             }
         });
+        // Now, not at the next drive, so SimHub lists ReRBR before it.
+        if simhub_was_off && !self.simhub.is_empty() {
+            self.register_simhub();
+        }
 
         ui.add_space(14.0);
         egui::CollapsingHeader::new(RichText::new("Advanced").size(12.0).family(crate::theme::medium()).color(TEXT_2))

@@ -785,9 +785,10 @@ Form in `rbr-launcher/src/settings.rs`, folder in `rbr-launcher/src/home.rs`.
   lights, wipers, best time; a circuit's lap time is the race time. Not tried in SimHub yet. Its
   definition is `data/simhub/ReRBR.simdef`, rebuilt from the sender SimHub generated for issue 18 (the fields are
   that struct's members in order; `GameSignature` is the CRC32 of the lower-case unique id, which four published
-  definitions and ours agree on; `TelemetrySignature` is the generated one). Not packaged or registered yet: SimHub
-  finds it by `%LocalAppData%/SimHub/ExternalSims/Registrations/<unique id>.shlink` (the manual and shipped projects;
-  the generated code says `.simlink`), a file holding its path, or by a copy under `ExternalSims/Definitions/ReRBR/`.
+  definitions and ours agree on; `TelemetrySignature` is the generated one). The launcher holds the definition and
+  registers it on Windows (`simhub.rs`; at the switch and at each drive): the file in the player's folder, its path in
+  `%LocalAppData%/SimHub/ExternalSims/Registrations/<unique id>.simlink` (SimHub's generated code and 8 of 10
+  published projects; its manual also says `.shlink`). Elsewhere it is copied by hand (README, SimHub).
 - Circuit page (`circuit_page.rs`, `notes/session.md`): the Drive page's twin for hotlapping, tab 2. It lists the BTB
   stages with `circuit = 1` (`Btb::circuit`, circuits only: the Drive page lists them as ones that cannot start, never
   takes one as its default, and its Start on one offers "Open Circuit") and the stages a scan on a thread finds to end

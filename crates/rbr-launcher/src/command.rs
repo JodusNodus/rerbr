@@ -982,6 +982,14 @@ impl Form {
         command
     }
 
+    /// Tells SimHub about ReRBR ([`crate::simhub`]); a failure is said in the status and stops nothing.
+    pub(crate) fn register_simhub(&mut self) {
+        if let Err(e) = crate::simhub::register(&self.here()) {
+            eprintln!("launcher: {e}");
+            self.status = e;
+        }
+    }
+
     /// Runs the viewer with `args`; whether it started.
     pub(crate) fn spawn(&mut self, args: Vec<String>) -> bool {
         eprintln!("launcher: {} {}", self.paths.viewer.display(), args.join(" "));
@@ -993,6 +1001,9 @@ impl Form {
         match self.crash.start(&self.logs_dir(), title) {
             Ok(log) => _ = command.stderr(log),
             Err(e) => eprintln!("launcher: no drive log: {e}"),
+        }
+        if args.iter().any(|a| a == "--simhub") {
+            self.register_simhub();
         }
         self.controls.release();
         self.times_drive_started(&args);

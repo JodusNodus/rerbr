@@ -106,6 +106,28 @@ same stage or car, the first one's is used:
   ([docs/import-disc.md](docs/import-disc.md)). ReRBR never downloads it for you and bundles nothing from it.
 - **Nothing:** the cars and stages you add (and NGP, downloaded for you), without the rally school.
 
+### SimHub
+
+ReRBR sends its telemetry straight to [SimHub](https://www.simhubdash.com/) for dashboards, LEDs, bass shakers and
+motion, with both NGP and Physical cars. This is new: please report what works and what doesn't in
+[#18](https://github.com/JodusNodus/rerbr/issues/18).
+
+1. Install SimHub 9.11.5 or newer.
+2. In ReRBR, turn on **Send to SimHub** in Settings › General › Telemetry. Keep the address `127.0.0.1:6778`. On
+   Windows this also adds ReRBR to SimHub.
+3. Restart SimHub, find **ReRBR** in its list of games and activate it.
+4. Start a drive. The data arrives while you're on a stage, not in the launcher or in a replay.
+
+**ReRBR isn't in SimHub's list?** Close SimHub, copy [`ReRBR.simdef`](data/simhub/ReRBR.simdef) into
+`%LocalAppData%\SimHub\ExternalSims\Definitions\ReRBR\` (make the folder) and start SimHub again.
+
+**ReRBR on Linux or macOS, or on another PC than SimHub?** Copy the file as above on the PC with SimHub, set the
+address in ReRBR to that PC's, such as `192.168.1.20:6778`, and allow UDP port 6778 through its firewall.
+
+**Not sent yet:** steering wheel angle, oil temperature and pressure, damage, wheel slip and lock, lights, and your best
+time. On circuits the lap time is the whole session's. **Send NGP telemetry**, just above, is a different format for tools
+made for NGP; SimHub doesn't need it.
+
 ## Contributing
 
 Found a bug? [Open an issue](https://github.com/JodusNodus/rerbr/issues/new?template=bug_report.yml). When a drive

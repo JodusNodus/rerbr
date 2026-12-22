@@ -173,6 +173,7 @@ mod settings;
 mod settings_page;
 mod setup_page;
 mod sidebar;
+mod simhub;
 mod sources;
 mod stage_browser;
 mod stage_wear;
