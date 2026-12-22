@@ -220,14 +220,13 @@ mod tests {
             soil_depth: 0.0,
             water_depth: None,
         };
-        let (dry, soaked) =
-            (with_water(hit.clone(), Some(&field(0.0, 0))), with_water(hit.clone(), Some(&field(1.0, 3000))));
+        let (dry, soaked) = (with_water(hit, Some(&field(0.0, 0))), with_water(hit, Some(&field(1.0, 3000))));
         assert!(dry.wetness < soaked.wetness, "{} {}", dry.wetness, soaked.wetness);
         assert_eq!(dry.water_depth, Some(0.0));
         assert!((soaked.water_depth.unwrap() - 0.003).abs() < 1e-6);
-        let off = GroundHit { point: [-5.0, -5.0, 0.0], ..hit.clone() };
-        assert_eq!(with_water(off.clone(), Some(&field(1.0, 3000))), off);
-        assert_eq!(with_water(hit.clone(), None), hit);
+        let off = GroundHit { point: [-5.0, -5.0, 0.0], ..hit };
+        assert_eq!(with_water(off, Some(&field(1.0, 3000))), off);
+        assert_eq!(with_water(hit, None), hit);
         assert_ne!(surface_in_water(tag, 1.0), surface_in_water(tag, 0.0));
     }
 }
