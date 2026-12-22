@@ -371,6 +371,52 @@ impl Raster {
     }
 }
 
+/// A road cell keeps at least this many road cells of its eight about it (each pass of [`coherent`]'s), and a road's
+/// region at least this many cells (4 m²).
+const MIN_NEAR: usize = 4;
+const MIN_REGION: usize = 64;
+
+/// The raster's road cells less the speckle beside the road: where a verge's layers overlap at one height (retail
+/// 417_M's), the topmost triangle flickers between road and grass from cell to cell, and each lone road cell held its
+/// berm's water. Two passes drop a cell with fewer than [`MIN_NEAR`] road neighbours (a straight edge keeps 5, a
+/// corner 3), then regions under [`MIN_REGION`] cells go.
+fn coherent(raster: &Raster, mut road: Vec<bool>) -> Vec<bool> {
+    let near = |road: &[bool], i: usize| {
+        let (cx, cy) = raster.cell_of(i);
+        DIRS.iter().filter(|&&(dx, dy)| raster.find(cx + dx, cy + dy).is_some_and(|j| road[j])).count()
+    };
+    for _ in 0..2 {
+        road = (0..road.len()).map(|i| road[i] && near(&road, i) >= MIN_NEAR).collect();
+    }
+    let mut seen = vec![false; road.len()];
+    let mut region = Vec::new();
+    for start in 0..road.len() {
+        if !road[start] || seen[start] {
+            continue;
+        }
+        seen[start] = true;
+        region.clear();
+        region.push(start);
+        let mut k = 0;
+        while k < region.len() {
+            let (cx, cy) = raster.cell_of(region[k]);
+            k += 1;
+            for (dx, dy) in DIRS {
+                if let Some(j) = raster.find(cx + dx, cy + dy).filter(|&j| road[j] && !seen[j]) {
+                    seen[j] = true;
+                    region.push(j);
+                }
+            }
+        }
+        if region.len() < MIN_REGION {
+            for &i in &region {
+                road[i] = false;
+            }
+        }
+    }
+    road
+}
+
 /// The road's cells, compact: their place, neighbours, kind and relief.
 struct Road {
     /// Each raster slot's road cell, `NONE` off the road.
@@ -397,10 +443,11 @@ struct Road {
 
 impl Road {
     fn of(raster: &Raster, noise: Noise, wear: Wear) -> Road {
+        let drawn = raster.surface.iter().zip(&raster.height).map(|(&s, h)| !h.is_nan() && is_road(s)).collect();
         let mut id = vec![NONE; raster.surface.len()];
         let mut slot = Vec::new();
-        for (i, (&s, h)) in raster.surface.iter().zip(&raster.height).enumerate() {
-            if !h.is_nan() && is_road(s) {
+        for (i, keep) in coherent(raster, drawn).into_iter().enumerate() {
+            if keep {
                 id[i] = slot.len() as u32;
                 slot.push(i as u32);
             }
@@ -790,6 +837,31 @@ mod tests {
         let surface = road.height.clone();
         let flood = Flood::of(&road, &surface, noise);
         (road, surface, flood)
+    }
+
+    #[test]
+    fn the_speckle_beside_a_road_is_not_road_and_the_road_keeps_its_edges() {
+        // A road 6 m wide (24 cells) across the raster, a verge of every other cell beside it (overlapping layers).
+        let mut r = raster(80, 60, |_, _| 0.0);
+        for cy in 0..60 {
+            for cx in 0..80 {
+                let i = r.find(cx, cy).unwrap();
+                if !(18..42).contains(&cy) && (cx + cy * 3) % 2 == 0 {
+                    r.surface[i] = 0;
+                } else if !(18..42).contains(&cy) && cy % 3 != 0 {
+                    r.surface[i] = 0;
+                }
+            }
+        }
+        let drawn: Vec<bool> = r.surface.iter().map(|&s| is_road(s)).collect();
+        let kept = coherent(&r, drawn);
+        let at = |cx, cy| kept[r.find(cx, cy).unwrap()];
+        assert!(
+            (1..79).all(|cx| (18..42).all(|cy| at(cx, cy))),
+            "the road whole, its edges too (its ends but corners)"
+        );
+        let verge = (0..80).flat_map(|cx| (0..18).chain(42..60).map(move |cy| (cx, cy))).filter(|&(x, y)| at(x, y));
+        assert_eq!(verge.count(), 0, "no speckle kept");
     }
 
     #[test]
