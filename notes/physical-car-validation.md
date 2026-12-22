@@ -1186,3 +1186,12 @@ Flat pads, 720 Hz, 80 km/h steering ramp, catalogue tyres unless stated; local d
 - Not the geometry: wheelbases, tracks, masses and weight splits agree with homologation and published figures mostly within
   1-2%. On eight spinning cars the CG 50 mm lower, 3% more front weight, 1.3 times the yaw inertia or 1.5 degrees of
   camber leaves 7, 5, 8 and 8 spinning.
+
+## Hull ride height (0.1.26)
+
+- The collision hull was put on the car by the mean of the settled wheel centres less the model's wheel nodes, which are at
+  one ride height on every surface. A pack's physics has its model's origin, so the right height offset is 0. Before, on 14
+  packs: gravel -108 to +12 mm (12 of 14 too low; Fiesta WRC 2014 -75, Impreza N14 -60, C2 S1600 +12), tarmac -72 to +48 mm.
+  Now 0. Cars of our own spec (the built-in Golf, AC imports) have another origin and keep the fit (Golf +110 / +122 mm).
+- Autopilot, 60,000 steps at up to 32 m/s on RSF 621 and 345, four packs, before / after: steps with the body on the stage
+  9 / 0 (Impreza N14, 621, 17 mm deep), 3 / 0 (i20 WRC 2020, 621, 5 mm), 0 / 0 on the other six drives.
