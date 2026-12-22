@@ -190,6 +190,9 @@ pub struct Args {
     pub hide_wheel: bool,
     /// `--chart camera|up`: a colour chart in the view, facing the eye or lying flat (`rbr_render::grade_chart`).
     pub chart: Option<rbr_render::grade_chart::Facing>,
+    /// `--light`: a screenshot also writes the light it showed, cd/m2, and the eye's adaptation
+    /// (`rbr_render::renderer::Light`).
+    pub light: bool,
     /// The engine's reflections follow the roadside (`rbr_render::roadside`); `--no-roadside` keeps 1.02's.
     pub roadside: bool,
     /// `--wipers`: the wiper switch at the start (`glass::model::Switch`).
@@ -352,6 +355,7 @@ impl Default for Args {
             gauge_mode: 1,
             hide_wheel: false,
             chart: None,
+            light: false,
             roadside: true,
             wipers: glass::model::Switch::default(),
             look_back: false,
@@ -383,7 +387,7 @@ pub const USAGE: &str = "usage: RBR_DATA=<install> [RBR_PATCH=<patch>] viewer [S
   view:       --view NAME  --cameras INI  --fov DEG  --chase-fov DEG  --camera EX,EY,EZ,FX,FY,FZ  --flyby AHEAD,SIDE,HEIGHT  --size WxH  --fullscreen  --resolution WxH  --look-back
               --triple DIAGONAL,BEZEL,DISTANCE[,ANGLE|auto] (inches, mm, cm, degrees)  --triple-monitors LEFT,CENTRE,RIGHT
               --curved DIAGONAL,RADIUS,DISTANCE (inches, mm, cm)  --screen-aspect W:H|DECIMAL
-              --title TEXT  --pause-menu MOVES  --debug-view MODE  --chart camera|up  --tone hue|channel
+              --title TEXT  --pause-menu MOVES  --debug-view MODE  --chart camera|up  --light  --tone hue|channel
   look:       --weather dry|damp|wet  --wear new|normal|worn  --sky ROW  --fog off|light|heavy  --wipers off|intermittent|continuous|auto
               --clouds clear|partly|light|heavy  --ambient SHARE  --precipitation none|light|moderate|heavy
               --present mailbox|fifo|immediate  --max-fps N  --pacing on|off  --hdr  --hdr-paper-white NITS  --hdr-peak NITS
@@ -453,6 +457,7 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
                 let facing = rbr_render::grade_chart::Facing::parse(&value);
                 a.chart = Some(facing.ok_or(format!("--chart {value}: camera or up"))?);
             }
+            "--light" => a.light = true,
             "--no-roadside" => a.roadside = false,
             "--gauge-mode" => {
                 let value = args.next().ok_or("--gauge-mode needs a mode, 1 on")?;

@@ -2635,6 +2635,7 @@ dependencies = [
  "futures-executor",
  "glam",
  "gltf",
+ "half",
  "hound",
  "image",
  "libc",

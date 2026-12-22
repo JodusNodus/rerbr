@@ -30,6 +30,7 @@ mod enhance;
 mod frame;
 mod gpu;
 mod gtao;
+mod light;
 mod mesh_grid;
 mod meshes;
 mod mirrors;
@@ -56,6 +57,7 @@ pub(crate) use depth_pyramid::SHADER as PYRAMID_SHADER;
 pub use enhance::{AntiAliasing, CockpitLighting, DebugView, Detail, Enhance, ReflectionScale, Reflections};
 pub use frame::FrameStats;
 pub use gpu::{instance, request_gpu, Gpu, GpuError};
+pub use light::Light;
 pub(crate) use meshes::{mesh_bounds, placed_box};
 use meshes::{GpuMesh, MeshBuffers};
 #[cfg(test)]

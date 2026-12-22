@@ -256,6 +256,9 @@ pub fn screenshot(scene: &mut Scene, args: &Args, path: &Path) -> Result<(), Box
         if let Some(chart) = &scene.chart {
             chart.write(&path, screen)?;
         }
+        if args.light {
+            renderer.light()?.write(&path)?;
+        }
         // `--sequence`: the next frame is the drive's next, `--sequence-step` frames on.
         if let Some(playback) = &mut scene.playback {
             playback.step(args.sequence_step);
