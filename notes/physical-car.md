@@ -576,7 +576,10 @@ contract: on the NGP path those three adapter extras, the trace's ffb torque and
 torque knots; on the physical path only the boot pose and start ground (placement, before the drive).
 
 The stage runs join `--car-tests` as test `stage`, named only (`--ct-tests stage`; the default all-tests
-run stays the pads): RSF 504 (tarmac) and 345 (gravel), the first 5 km from the start line, ours through
+run stays the pads). First run `scripts/playground-stage.sh` to prepare the default mixed Playground
+route. Set `RBR_PLAYGROUND_STAGE` to its printed stem to use a separate build. The comparison ends
+one metre before the finish for interpolation. Use `RBR_CT_STAGES=504,345,615` for the original
+RSF tarmac, gravel and snow comparisons over the first 5 km. Both paths use the physical car through
 `StageWorld` and NGP through its own autopilot drive on the same boot (ours first, the boot unstepped),
 3 cars by default (`Ford_Fiesta_Rally2_ngp7`, `Citroen_C2_GT_S1600_ngp6`, `Alpine_A110_Rally_RGT_ngp6`;
 `--ct-cars` overrides). Rows in the same report (pairing `plain`, subsystem `whole-car`, floor 0 — no
