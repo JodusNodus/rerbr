@@ -3305,6 +3305,29 @@ the Peklo Impreza and Bois de Bie Yaris lost detail when both overhead and windo
 Daylight reduces cabin fill near windows, moderates overcast saturation and shades foliage by visible sky,
 with bright green crowns tending to 0.15 reflectance.
 
+## Light audit (ours, 2026-12-22)
+
+`viewer --light` (`renderer::Light`) writes beside a screenshot the light it showed: `<stem>.light.pfm`, the fogged
+scene the composite reads in cd/m2 (RGB floats), and `<stem>.light.json` with the adapting luminance and its EV100, the
+exposure, the day's sun (square on) and sky (on open level ground) in lux and the sun's elevation. Measured on the 10
+reference scenes (cockpit, bonnet; chart in chase), against published values (sources in the audit's table: USNO
+Circular 171, Krochmann 1974, Darula and Kittler 2002, White 2017, Liu and Zhang 2025, Mefford and Flannagan 2003):
+
+- Sun and sky: the direct sun 64.6 klx at 13 degrees and 106 klx at 51 (USNO 51-54 and 101); the sky on open ground
+  5.4 klx at 13 degrees (4.5-8.5), but 23-30 klx on the "sunny" rows (light cloud) at 37-51 degrees, 2-3x a clear sky's
+  8.5-15; overcast 7.8-12.5 klx (Krochmann's overcast 11.7-16.6, a dark one 9).
+- Adaptation: sunny open bonnet EV100 14.3 (sunny 15, hazy 14); overcast and forest 10.6-11.2 (heavy overcast 12).
+- Outside at a low sun is physical: the flat chart in the sun at 13 degrees within 0.3 stops of Lambert under the
+  sun and sky; the gravel road an albedo of 0.11-0.14. At 51 degrees the road reads 0.03-0.06 and the Clio's white
+  bonnet 0.3, and the open road's chart 2 stops under the sun, exactly the sky's alone: a shadow or the sun missing on
+  the lit draws, not settled.
+- The road through the windscreen 300-1500 cd/m2 by day (measured cabins: 400-2000). The cabin 4-8 stops under
+  measured ones: roofs 0.0-1.3 cd/m2 in 8 of 9 day scenes, pillars mostly under 3, dash tops 0-320 (measured: dash top
+  100-400, ceiling and lower dash under 100, the interior's bulk 80-200). Both terms: the cabin textures shade as
+  albedos of 0.002-0.04 (luminance over `--debug-view cabin-light`'s irradiance; black plastic 0.04-0.05), and roofs and
+  pillars take 0.1-2.4 % of the open sky's light (a cabin's centre 1-6 % of the outside's, White 2017), their bounce
+  from the same dark albedos.
+
 ## Colour chart (ours, 2026-12-14)
 
 `viewer --chart camera|up` (`grade_chart.rs`) puts the ColorChecker Classic's 24 patches (X-Rite's sRGB, D65) at their
