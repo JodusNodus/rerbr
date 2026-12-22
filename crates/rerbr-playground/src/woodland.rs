@@ -1,4 +1,4 @@
-//! Original deciduous GLBs from scripts/stage-props/woodland.py. Place the
+//! Original deciduous GLBs from rerbr-tracks' scripts/stage-props/woodland.py. Place the
 //! two silhouette quads everywhere, and their solid wood along the road.
 use super::{
     banks::hash,

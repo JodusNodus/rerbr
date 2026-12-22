@@ -1,6 +1,7 @@
 # Playground (rerbr)
 
-[Shared roadside props](stage-props.md) covers the GLB catalogue and track-maker placement.
+rerbr-tracks' `notes/stage-props.md` covers the shared roadside props: the GLB catalogue, its generators and their
+track-maker placement.
 
 [Open the plan](playground.svg) directly in a browser to highlight a route. Concept 04E starts
 on the southern tarmac straight facing west. Free roam has no compulsory route or finish trigger.
@@ -108,7 +109,7 @@ their endpoints. Each site batches opaque GLB primitives by atlas page, includin
 JPEG maps on the figures. A 3072 × 3072 page holds 35 maps of up to 512 × 512 plus the cable
 colours. The current set needs one page. These props are visual only.
 
-In 0.25 the [Ardennes pack](stage-props.md) supplies 34 placements at the north timber stacks,
+In 0.25 the Ardennes pack supplies 34 placements at the north timber stacks,
 the pasture beside the loose pad, the service entrance, the jump lookout and along the power line.
 The generator reads ten models, including `line_pole`, from `~/rerbr-tracks/assets/rerbr` when all
 are installed. Set `RERBR_PLAYGROUND_PROPS` to the generated pack's `rerbr` directory to require
@@ -125,7 +126,7 @@ The mixed course collision file matches 0.24 byte for byte.
 
 ## Woodland and field edges
 
-In 0.30 the [four spruces and four hedges](stage-props.md#spruce-and-field-boundaries)
+In 0.30 the four spruces and four hedges
 load independently from the local props library. A 56-unit field groups spruce among the
 Spa firs and pines. Four views drop to two in the distance. The hedge ribbons follow field
 lines in `strips.rs` with gaps for access and a three-unit road setback. Each side samples
@@ -151,7 +152,7 @@ file matches 0.28 byte for byte.
 
 ## Ardennes trees
 
-Version 0.28 uses the eighteen [woodland models](stage-props.md#ardennes-trees) when the
+Version 0.28 uses the eighteen woodland models when the
 full set is installed under the roadside props directory. Missing trees preserve the earlier
 Spa or procedural fallback. Broadleaf sites favour alder in wet patches, with other species
 grouped by a 46-unit noise field and a 2.2% chance of a broken trunk. The existing tree
@@ -169,7 +170,7 @@ Draw calls rose from 156 to 189, 114 to 136 and 123 to 145 respectively.
 
 ## Verge plants
 
-Version 0.27 adds the [twelve optional strips](stage-props.md#verge-and-woodland-strips)
+Version 0.27 adds the twelve optional strips
 as two visual atlases. Four offset bands follow the grass boundary, sampling five ground
 heights per strip. The braking and jump lanes keep short grass. Broken stands on the outer
 slopes stay visible at distance. Missing models disable the strip pass.
