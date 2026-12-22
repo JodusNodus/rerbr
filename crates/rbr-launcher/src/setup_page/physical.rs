@@ -584,7 +584,9 @@ pub struct Page {
 }
 
 impl Page {
-    pub fn new(car: &crate::catalog::Car, surface: &'static str) -> Page {
+    /// The page of `car` on `surface`; a retail slot car's spec is its physics folder's in NGP's `archive`, as the
+    /// physical car's (`rbr_ngp_car::import_retail`).
+    pub fn new(car: &crate::catalog::Car, archive: &std::path::Path, surface: &'static str) -> Page {
         let model = match &car.physics {
             crate::catalog::Physics::Pack(pack) => {
                 crate::setup_page::pack_spec(pack).and_then(|spec| Physical::from_pack(spec, surface))
@@ -592,7 +594,11 @@ impl Page {
             crate::catalog::Physics::Spec(spec) => {
                 rbr_ngp_car::read_car(spec).and_then(|spec| Physical::new(spec, surface))
             }
-            crate::catalog::Physics::Archive => Err("ReRBR experimental physics drives pack cars and spec cars".into()),
+            crate::catalog::Physics::Archive => rbr_gameplay::setup::CAR_FOLDERS
+                .get(car.slot as usize)
+                .ok_or(format!("car {}: not a retail car", car.slot))
+                .and_then(|dir| rbr_ngp_car::import_retail(archive, dir))
+                .and_then(|spec| Physical::new(spec, surface)),
         };
         let default = model.as_ref().map(|m| m.default.clone()).unwrap_or_default();
         Page {

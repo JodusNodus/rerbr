@@ -42,6 +42,7 @@ mod pipelines;
 mod placed;
 mod probes;
 mod reflection;
+mod road_meter;
 mod shadows;
 mod skinning;
 mod sun_mask;
@@ -135,6 +136,7 @@ pub struct Renderer {
     /// [`Renderer::render_offscreen_ortho`] sets it. Eye-derived systems read [`Renderer::camera`] instead of the
     /// view-projection's camera, so an exact orthographic projection keeps working.
     pub(super) ortho: Option<(Vec3, Vec3)>,
+    meter_mount: Option<Vec3>,
     /// The sky gradient, drawn first ([`Atmosphere::zenith`] overhead, the fog colour at the horizon).
     sky: wgpu::RenderPipeline,
     /// The size the frame is drawn at, and the size of the target the post pass writes

@@ -186,9 +186,8 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   group/year), the player's `--auto-gears` and `--clutch-help`, `--ffb-tyres 25` only with From the tyres on, the Car
   setup page's `--setup`; times, records, ghosts and replays are kept on its own line, labelled "ReRBR experimental
   x.y" (the old experimental's "ReRBR on NGP x.y", `PhysicsId::label`), and its championships on their own season line
-  (`keeps_championship`, `season_physics`). `PhysicsProfile::refusal` disables Start for a retail slot car (the footer,
-  as the other blockers). The sidebar shows the selected profile. The physical car boots the stage alone: the
-  command has no `--ngp-physics` and the NGP.dll check does not block its Start (`command.rs` `launch_args`); the readiness
+  (`keeps_championship`, `season_physics`). A retail slot car drives on it with NGP's archive (`PhysicsProfile::reads_ngp_archive`). The sidebar shows the selected profile. The physical car boots the stage alone: the
+  command has no `--ngp-physics` but for a retail slot car and the NGP.dll check does not block its Start (`command.rs` `launch_args`); the readiness
   (`Form::readiness`) asks for NGP's archive and DLL only for a physics but the physical car's, and the car list offers
   every pack and spec car without NGP (`ngp_offered`; the archive's slots only where NGP's archive has them, which the
   physical car refuses anyway).

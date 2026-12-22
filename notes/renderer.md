@@ -3291,13 +3291,18 @@ maximum. Quick with two binaries: about 2.5 to 4 minutes.
 
 ## Daylight and colour (2026-12-21)
 
-Overcast cabin daylight uses eight directions 30° above the horizon from the car's blended probes, relative to open
-sky. The overhead reference stays near open sky so shade survives normalisation. In 40 Embrun–Prunières Porsche
-replay samples the lower dash and pillars respond more than the pale dash top. Dial lighting keeps its floor.
+Cockpit, bonnet and bumper meter the same 128×64 forward view from the unadjusted seat, 75° across, aimed
+4.6° down (`renderer::road_meter`). Once per frame the surroundings pass draws the stage with lamps and no car.
+The histogram reads its colour, depth and inverse. Screen fog, glare, local highlights and glass stay view-specific.
+Other cameras keep their screen meter. Across matched scenery patches the median cockpit–bonnet brightness gap
+fell from 41 to 7 of 255 at Pirttikulma and 54 to 11 at Bois de Bie, but rose from 12 to 16 in Lucéram drizzle.
 
-Daylight reduces cabin fill near windows, weights the exterior up to 11:1, moderates overcast saturation and shades
-foliage by visible sky, with bright green crowns tending to 0.15 reflectance. Eight paired views, no added blur.
-Bois de Bie Yaris median dashboard luma 164 to 113 and wet road 132 to 124 of 255. Lucéram night Fiat byte-identical.
+Overcast window light samples eight directions 30° above the horizon from the car's blended probes, relative to
+open sky. Apply the 0.45–1 window factor before shadow fill, retaining the local overhead reference. Dark trim on
+the Peklo Impreza and Bois de Bie Yaris lost detail when both overhead and window light compensated for trees.
+
+Daylight reduces cabin fill near windows, moderates overcast saturation and shades foliage by visible sky,
+with bright green crowns tending to 0.15 reflectance.
 
 ## Colour chart (ours, 2026-12-14)
 

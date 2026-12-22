@@ -720,6 +720,7 @@ impl Renderer {
             // A stage drawn without a car is seen from outside one (the car's draw sets it by its view).
             outside_view: true,
             ortho: None,
+            meter_mount: None,
             screen_reflection,
             skid_marks: None,
             stage_lamps: Vec::new(),

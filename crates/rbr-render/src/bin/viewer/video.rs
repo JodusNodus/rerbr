@@ -263,6 +263,9 @@ fn draw_frame(
         None => views(scene, args, *shown, size),
     };
     draw_world(scene, renderer, &[view_projection], 0, *shown, None, false);
+    if camera.is_some() {
+        renderer.set_meter_mount(None);
+    }
     update_dials(scene, renderer, Some(1.0 / args.video_fps));
     renderer.set_start_clock(scene.live.as_ref().and_then(|l| l.hud_model.view().start_clock));
     renderer.set_start_lamps(scene.live.as_ref().and_then(|l| l.hud.race.as_ref()));

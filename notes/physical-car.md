@@ -38,8 +38,7 @@ versioning), not by moving NGP's code or swapping our subsystems into NGP's step
 
 What the physical car lacks today (2026-12-17; circuit and school since 2026-12-18, "Circuit and school" below; UDP
 telemetry since 2026-12-18): damage's effects (phase 1 keeps the game's damage state, `notes/physical-damage.md`; no
-mechanical effects, punctures or parts yet; the championship since 2026-12-18, "Championship" below), retail slot
-cars (pack cars only), NGP's
+mechanical effects, punctures or parts yet; the championship since 2026-12-18, "Championship" below), NGP's
 stand-still messages and overload retire, push starts. Measured on 3-4 cars only.
 
 Order of work:
@@ -102,7 +101,7 @@ stage table (materials, gravity, MaxTimeStep).
 4. The launcher and arguments (done 2026-12-18): `--physics physical` boots without `--ngp-physics` (NGP's path still
    requires it; `Race::ngp_physics` is empty and never read); a spec car without an `ngp` namespace drives
    (`car_spec::from_spec` asks for it on NGP's boot only; a spec setup is not turned into NGP text); a retail slot car is
-   refused before the boot (`main.rs`); the launcher passes no `--ngp-physics` and asks for no NGP.dll for the physical
+   refused before the boot (since 2026-12-21 it drives, "Retail slot cars" below); the launcher passes no `--ngp-physics` and asks for no NGP.dll for the physical
    profile. RSF 504, Fiesta Rally2, no `--ngp-physics`, `RBR_NGP_PHYSICS` unset: the 6000-frame live capture (4114
    pictures) is byte-identical to the same drive with it set, and the 20000-step autopilot trace is too.
 
@@ -133,6 +132,17 @@ in good and bad weather, equal the booted stage's). For a stage boot with no `ph
 time step and gravity words are in the tree; the manager's unnamed words and the 15 NGP-only surfaces are not, and our
 world reads the tables, not the manager).
 
+### Retail slot cars (2026-12-21)
+
+A retail slot car drives on the physical car: its spec is its physics folder in NGP's `physics.rbz`, imported as NGP's
+boot imports it (`rbr_ngp_car::import_retail`, `physical::race_car`), so the profile reads the archive (`--ngp-physics`)
+for a slot car only (`PhysicsProfile::reads_ngp_archive`); the Physical setup page imports it the same way. Only slots an
+NGP car was installed into are drivable: 1.02's stock files state no engine, and NGP 7.4.778's own archive has only
+those, so the launcher lists the slots with NGP data alone (`catalog::ngp_cars`) and the standalone refuses a stock slot
+by name. Check (dev archive: slots 2 BMW M3 E30 Gr.A, 4 Fiesta Rally4, 5 Fiesta Rally3, 6 Celica ST185; autopilot,
+tracks 54 gravel, 41 tarmac, 10 snow): 11 of 12 physical runs finish (the M3 leaves the road on 10 at step 34101); NGP on the same runs 10 of 12 (the Rally4 and the Celica stuck on 10).
+No pack default setup (`physical_setup::pack_default`) is laid on a slot car.
+
 ### Circuit and school (milestone step 6, first part)
 
 `--physics physical --live` takes `--laps N|open` (a closed drive line, `notes/session.md`) and `--school 0-16`; the
@@ -143,9 +153,8 @@ at the seam of a closed line as NGP's search does), the walls' emit flags (`Phys
 player's control (the filter bank's inputs). Nothing is read from NGP's parked car: the lesson's verdict takes the
 physical car's damage (`Live::carried_damage`), the pilot's sense is `physical::sense`.
 The lesson's car: `--school` keeps car 5 with the lesson's setup only for the retail car 5 (`Race::school_setup`); the
-physical car needs a pack or spec car (a retail slot car is refused as for a quick rally), so it drives the lesson in the
-player's chosen pack/spec car with its own default setup (the lesson's setups are NGP's `.lsp` files, made for car 5).
-The launcher's Circuit and School pages start with the Drive page's car and refuse a retail slot car only. Verdicts and
+physical car drives the lesson in the player's chosen car with its own default setup (the lesson's setups are NGP's `.lsp` files, made for car 5).
+The launcher's Circuit and School pages start with the Drive page's car. Verdicts and
 lap times are the profile's per physics line: a circuit's best lap is kept under `physical@version`; a lesson's result
 is not written to the player's profile (as experimental's: `Saves::school` writes the game's profile file only).
 Tests (`live::tests`, with `RBR_DATA`, `RBR_PATCH`, `RBR_RSF`, `RBR_NGP_PHYSICS`; the Fiesta Rally2 pack):
