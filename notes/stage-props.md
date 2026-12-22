@@ -4,7 +4,7 @@ The original ReRBR props and procedural textures use the program's GPL-3.0-or-la
 The four people use the MIT-licensed Microsoft Rocketbox assets described below.
 The downloadable zip includes the scripts and licence. The optional woodland and verge strips use CC0 bakes.
 
-From the repository root, use Python 3 with NumPy, Pillow the DejaVu Sans Bold font and `rsvg-convert` from librsvg.
+From the repository root, use Python 3 with NumPy, Pillow, the DejaVu Sans Bold font and `rsvg-convert` from librsvg.
 The optional thumbnails use Blender 5 with Cycles. Use a fresh output directory.
 
 ```sh
