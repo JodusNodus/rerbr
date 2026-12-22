@@ -376,3 +376,16 @@ crosses on the open apron and wraps around the sealed and loose pads at (260, 34
 x=420 and 580. The mixed lap cuts back through the apron and takes the washboard fork
 from x=420 to 580. The braking runs retain the same eastbound marks on opposite sides
 of the site, gravel at y=50 and tarmac at y=600.
+
+## Headless verification
+
+Run `scripts/playground-check.sh` to build the mixed verification route and drive the repository Golf
+with the physical car model, an empty data folder and no RSF or NGP installation. The command checks for a
+finish and a nonempty trace. A failed drive leaves its log and trace under `target/playground-tests/`.
+The verification line follows the free-roam lap, with a timed finish 55 m before spawn so the driver
+has room to slow down. The player version remains free roam.
+
+`scripts/playground-stage.sh [verification|smooth|washboard|jumps]` prints a prepared stage stem.
+Each course has its own cache, keyed by the generator and script. Local Spa and catalogue assets
+are omitted. The NGP car round-trip checks use the tarmac start and the smooth gravel lane for
+short straight runs. The spec comparison still accepts explicit RSF IDs with `-t "504 568"`.

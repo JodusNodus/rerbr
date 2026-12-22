@@ -8,6 +8,8 @@ use rbr_btb_writer::road::Line;
 #[derive(Clone, Copy)]
 pub enum Course {
     Mixed,
+    /// Same line as free roam, with an ordinary finish before returning to the spawn.
+    Verification,
     Jumps,
     Washboard,
     Smooth,
@@ -19,7 +21,7 @@ pub(super) const HALF: i32 = 6;
 impl Course {
     pub fn route(self, mixed: Line) -> (Line, f64) {
         let line = self.path(mixed);
-        let width = if matches!(self, Self::Mixed) { 7. } else { 8. };
+        let width = if matches!(self, Self::Mixed | Self::Verification) { 7. } else { 8. };
         let points = line.points.iter().map(|p| p.map(|x| x / UNITS_PER_METRE)).collect();
         let line = Line::new(points, vec![width; line.points.len()]);
         let finish = if matches!(self, Self::Mixed) { line.length() } else { line.length() - 55. };
@@ -28,7 +30,7 @@ impl Course {
 
     fn path(self, mixed: Line) -> Line {
         let (start, end, y, profile) = match self {
-            Self::Mixed => return mixed,
+            Self::Mixed | Self::Verification => return mixed,
             Self::Jumps => (175, 800, -470., jumps as fn(f32) -> f32),
             Self::Smooth => (293, 705, -559., (|_| 0.) as fn(f32) -> f32),
             Self::Washboard => (293, 705, -515., ribs as fn(f32) -> f32),
@@ -285,6 +287,16 @@ fn touchdown_zone_keeps_descending_before_the_runout() {
     }
     assert!(height(49.) < 0.004);
     assert_eq!(height(50.), 0.);
+}
+
+#[test]
+fn verification_follows_the_mixed_lap_with_runout() {
+    let plan = super::plan::build();
+    let (line, finish) = Course::Verification.route(plan.lap.clone());
+    let (mixed, length) = Course::Mixed.route(plan.lap);
+    assert_eq!(line.points, mixed.points);
+    assert!((finish - (length - 55.)).abs() < 1e-5);
+    assert!((3500.0..3550.0).contains(&finish));
 }
 
 #[test]

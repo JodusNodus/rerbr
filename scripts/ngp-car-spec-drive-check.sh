@@ -9,9 +9,8 @@
 # holding pack folders/zips). MODEL is the model both variants run on: `-m PATH` for every pack, else per pack
 # from the `cars.ini` beside its packs root (`<root>/cars.ini`, section [<pack folder>], `model =
 # <folder>/<file>` -> `<root>/Cars/<folder>/<file>.sgc`, the added-cars layout); a pack with neither is an error
-# naming `-m`. Stages are community stages (`--rsf-stage`, from `RBR_RSF`), as before.
-# Default stages 504 (gravel), 568 (tarmac). Needs dev.env's RBR_DATA, RBR_NGP_PHYSICS, RBR_RSF. Exit 0 when
-# every run matches.
+# naming `-m`. By default drive Playground's gravel and tarmac straights. Numeric IDs in
+# -t "504 568" still use community stages from RBR_RSF. Needs RBR_DATA and RBR_NGP_PHYSICS.
 set -euo pipefail
 # One heavy run at a time, in its own memory-capped scope (scripts/heavy.sh).
 [ -n "${RBR_HEAVY:-}" ] || exec "$(dirname "$0")/heavy.sh" "$0" "$@"
@@ -20,7 +19,7 @@ root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 source "$root/scripts/dev-env.sh"
 out=/tmp/ngp-car-spec-drive
 steps=6000
-stages="504 568"
+stages="gravel tarmac"
 model_all=""
 while getopts "o:s:t:m:" opt; do
     case $opt in
@@ -68,6 +67,13 @@ model_for() {
     echo "$root/Cars/$val"
 }
 
+for stage in $stages; do
+    case "$stage" in
+        tarmac) tarmac=$("$root/scripts/playground-stage.sh") ;;
+        gravel) gravel=$("$root/scripts/playground-stage.sh" smooth) ;;
+        *[!0-9]*) echo "unknown stage $stage" >&2; exit 2 ;;
+    esac
+done
 mkdir -p "$out"
 status=0
 for pack in "${packs[@]}"; do
@@ -99,13 +105,17 @@ PY
         continue
     fi
     for stage in $stages; do
+        case "$stage" in
+            tarmac|gravel) route=(--stage "${!stage}" --btb 41 --surface "$stage") ;;
+            *) route=(--rsf-stage "$stage") ;;
+        esac
         for variant in pack spec; do
             if [[ $variant == pack ]]; then
                 car=(--car-pack "$pack" --car-model "$model")
             else
                 car=(--car-spec "$dir/car.json" --car-model "$model")
             fi
-            "$bin" --autopilot "$dir/$stage.$variant.out" --boot --rsf-stage "$stage" --steps "$steps" --top-speed 80 \
+            "$bin" --autopilot "$dir/$stage.$variant.out" --boot "${route[@]}" --steps "$steps" --top-speed 80 \
                 --flat-out "${car[@]}" --trace-speed "$dir/$stage.$variant.trace" \
                 --data "$RBR_DATA" --ngp-physics "$RBR_NGP_PHYSICS" >"$dir/$stage.$variant.log" 2>&1 || true
         done
