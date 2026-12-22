@@ -30,7 +30,6 @@ use crate::boot;
 use crate::physics::{boot_playback, chain, fit_physics, load_substeps, run_guarded, sample, why, Runner, DT};
 use crate::stage::StageData;
 
-pub(crate) mod boot_digest;
 mod report;
 pub(crate) mod steer;
 mod trace;

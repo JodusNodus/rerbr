@@ -155,8 +155,7 @@ pub fn max_time_step(runner: &Runner) -> f32 {
 
 /// FNV-1a 64-bit hash of the held typed state's named words (`solids` and `lists` hashed directly over their word
 /// arrays, car subsystems and core hashed over their Debug representation), independent of image-memory layout.
-/// Returns `None` when no typed state is held. The boot digest's steps (`--boot-digest`); the constant blocks are left
-/// out (see [`typed_and_const_hash`]).
+/// Returns `None` when no typed state is held; the constant blocks are left out (see [`typed_and_const_hash`]).
 pub fn typed_state_hash(runner: &Runner) -> Option<u64> {
     Some(fold(typed_state_sections(runner)?.into_iter().filter(|&(name, _)| name != "consts")))
 }
@@ -209,7 +208,7 @@ pub fn typed_state_sections(runner: &Runner) -> Option<Vec<(&'static str, u64)>>
             ("collision", {
                 // The typed rows hashed field by field with the bank grids' hit bytes sorted by grid
                 // address: hash_debug over the whole `CollisionTyped` would hop on that map's iteration
-                // order, which differs between processes (the boot digest's collision section, `store::digest`).
+                // order, which differs between processes.
                 let typed = t.car.collision.typed.borrow();
                 let mut h = hash_debug(&(
                     typed.contact_count,

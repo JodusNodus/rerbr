@@ -348,7 +348,7 @@ impl CellLinks {
     }
 
     /// [`Self::words_hash`] with the captured body words (each link's `+12` as its registration took it) sorted
-    /// by link: the boot digest's links section (`store::digest`). The bound `items` are derived from them.
+    /// by link. The bound `items` are derived from them.
     pub fn digest_hash(&self) -> u64 {
         let mut h = self.words_hash();
         let mut bodies: Vec<(u32, u32)> = self.bodies.borrow().iter().map(|(&k, &v)| (k, v)).collect();
