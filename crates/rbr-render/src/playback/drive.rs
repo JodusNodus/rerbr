@@ -3,6 +3,7 @@
 use crate::characters::scripted::Assist;
 use glam::Vec3;
 use rbr_recording::clock::StepClock;
+use rbr_recording::hub::Hub;
 use rbr_recording::input::Payload;
 use rbr_recording::pose::{self, CarPose, WheelPose};
 use rbr_recording::{Frames, WHEELS};
@@ -57,6 +58,8 @@ pub struct Drive {
     pub(super) periods: Vec<u32>,
     /// What a step of the frames' counters is ([`StepClock`]: 1.02's unless a live NGP run says otherwise).
     pub(super) clock: StepClock,
+    /// The model's origin in the car's frame (HUB1); a recording has none.
+    pub(super) root: Option<Vec3>,
 }
 
 impl Drive {
@@ -96,12 +99,14 @@ impl Drive {
         if samples.is_empty() {
             return Err("the recording has no frames".to_owned());
         }
-        Ok(Drive { samples, ends, periods, clock })
+        Ok(Drive { samples, ends, periods, clock, root: None })
     }
 
-    /// This drive with each wheel's tyre `HubOffset` set, which moves its tyre centre ([`WheelPose::centre`]).
-    pub fn with_hub_offsets(mut self, offsets: [f32; WHEELS]) -> Drive {
-        for wheel in self.samples.iter_mut().flat_map(|s| s.wheels.iter_mut().zip(offsets)) {
+    /// This drive with the model's root and each wheel's tyre `HubOffset` set, which moves its tyre centre
+    /// ([`WheelPose::centre`]).
+    pub fn with_hub(mut self, hub: Hub) -> Drive {
+        self.root = Some(Vec3::from(hub.root));
+        for wheel in self.samples.iter_mut().flat_map(|s| s.wheels.iter_mut().zip(hub.offsets)) {
             wheel.0.hub_offset = wheel.1;
         }
         self
@@ -127,12 +132,6 @@ impl Drive {
     /// The mean tyre centre of wheel `k` over the drive: its rest place in the car frame.
     pub(super) fn mean_centre(&self, k: usize) -> Vec3 {
         let sum: Vec3 = self.samples.iter().map(|s| Vec3::from(s.wheels[k].centre())).sum();
-        sum / self.samples.len() as f32
-    }
-
-    /// The mean anchor of wheel `k` over the drive, in the car frame.
-    pub(super) fn mean_anchor(&self, k: usize) -> Vec3 {
-        let sum: Vec3 = self.samples.iter().map(|s| Vec3::from(s.wheels[k].anchor)).sum();
         sum / self.samples.len() as f32
     }
 }
