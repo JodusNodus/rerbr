@@ -80,6 +80,12 @@ pub enum Conv {
     Efficiency,
     /// A percentage to a fraction: `x / 100`.
     Percent,
+    /// A torque-biasing diff's lock in NGP to the share of the axle's torque it holds between its outputs: `x / 2`.
+    /// NGP takes the lock torque from what the last step's transfer left of the limit, so it settles at half of it
+    /// (`notes/ngp.md`, "Differential locks").
+    Lock,
+    /// [`Conv::Lock`] of a percentage: `x / 200`.
+    LockPercent,
     /// A quarter of the value (one cylinder's volume of the whole): forward `x4`, back `/4` (exact in binary).
     Quarter,
     /// Steering-wheel turns (centre to full lock, one side) to that angle in radians: `x * 2π`.
@@ -102,6 +108,8 @@ impl Conv {
             Conv::Position => vec![-v[1], v[0], v[2]],
             Conv::Efficiency => vec![1.0 - v[0] / 100.0],
             Conv::Percent => vec![v[0] / 100.0],
+            Conv::Lock => vec![v[0] / 2.0],
+            Conv::LockPercent => vec![v[0] / 200.0],
             Conv::Quarter => vec![v[0] * 4.0],
             Conv::Turns => vec![v[0] * std::f64::consts::TAU],
             Conv::DragDensity => vec![v[0] / NGP_DRAG_REFERENCE_DENSITY],
@@ -116,9 +124,26 @@ impl Conv {
             Conv::Position => vec![v[1], -v[0], v[2]],
             Conv::Efficiency => vec![(1.0 - v[0]) * 100.0],
             Conv::Percent => vec![v[0] * 100.0],
+            Conv::Lock => vec![v[0] * 2.0],
+            Conv::LockPercent => vec![v[0] * 200.0],
             Conv::Quarter => vec![v[0] / 4.0],
             Conv::Turns => vec![v[0] / std::f64::consts::TAU],
             Conv::DragDensity => vec![v[0] * NGP_DRAG_REFERENCE_DENSITY],
+        }
+    }
+}
+
+/// The end of a hole's id whose number is a torque-biasing diff's lock as NGP reads it ([`Conv::Lock`]). A hole without
+/// it writes the core's number as it stands: the cars `fill` makes, whose core is their source's.
+pub const NGP_LOCK: &str = ".ngp_lock";
+
+impl Conv {
+    /// The conversion of a hole with [`NGP_LOCK`], from the one of its slot or range.
+    pub fn of_ngp_lock(self) -> Conv {
+        if self == Conv::Percent {
+            Conv::LockPercent
+        } else {
+            Conv::Lock
         }
     }
 }
@@ -471,6 +496,22 @@ const AXLE: [&str; 2] = ["Front", "Rear"];
 const BODY: &[&str] = &["CAR_ROOT"];
 const SETUP_CAR: &[&str] = &["CarSetup", "Car"];
 const SETUP_DRIVE: &[&str] = &["CarSetup", "Drive"];
+
+impl Bind {
+    /// The diff (centre, front, rear) whose lock this is.
+    pub fn lock_of(self) -> Option<usize> {
+        match self {
+            Bind::LockPower(g) | Bind::LockCoast(g) => Some(g),
+            _ => None,
+        }
+    }
+}
+
+/// The diff whose lock range the options key `stem` states.
+pub fn lock_range_of(stem: &str) -> Option<usize> {
+    let name = stem.strip_suffix("DiffMapLockPct")?;
+    ["Center", "Front", "Rear"].iter().position(|n| *n == name)
+}
 
 /// A mapped diff's lock maps: the pedal maps are 11 knots evenly over 0..1, the speed map's knots are
 /// at its velocity keys.

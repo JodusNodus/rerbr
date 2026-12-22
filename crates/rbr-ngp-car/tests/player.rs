@@ -206,3 +206,49 @@ fn a_spec_setup_with_an_unknown_path_is_an_error_not_a_panic() {
     let other = rbr_car_spec::car::Setup { variant: Some("elsewhere".into()), patch: Default::default() };
     assert!(rbr_ngp_car::player::with_spec_setup(&car, "tarmac", &other).is_err());
 }
+
+/// NGP's torque-biasing lock holds half its number, and the core states what a diff holds: a pack's 50 % is 25 %, its range
+/// with it, in the import, a setup file and back. Another kind of diff keeps its number, and so does a car of its own core.
+#[test]
+fn a_torque_biasing_lock_is_half_its_ngp_number() {
+    const REAR: &str = "driveline.diffs.rear.lock_power";
+    let mut files = pack("1.0", "0.12");
+    for f in &mut files {
+        // The rear diff is torque-biasing (4), the front viscous (5).
+        f.bytes = String::from_utf8(f.bytes.clone())
+            .unwrap()
+            .replace(
+                "Features_NGP 5",
+                "Features_NGP 17669 RearDiffMapLockPctMin_NGP 0 RearDiffMapLockPctMax_NGP 75 RearDiffMapLockPctStep_NGP 1",
+            )
+            .replace(
+                " SpringDamperLF\n",
+                " VehicleControlUnit\n (\":-D\"\n  FrontDiffThrottle_00\t0.4\n  RearDiffThrottle_00\t0.5\n  \
+                 RearDiffBrake_00\t0.3\n  )\n SpringDamperLF\n",
+            )
+            .into_bytes();
+    }
+    let car = import("t", &files).unwrap().car;
+    let locks = |c: &Car| [c.driveline.diffs.front.lock_power, c.driveline.diffs.rear.lock_power];
+    assert_eq!(locks(&car), [Some(0.4), Some(0.25)]);
+    assert_eq!(car.driveline.diffs.rear.lock_coast, Some(0.15));
+    let range = &car.setup[REAR];
+    assert_eq!((range.min, range.max, range.step), (Some(0.0), Some(0.375), Some(0.005)));
+    let back = rbr_ngp_car::export(&car).unwrap();
+    let text = |name: &str| String::from_utf8_lossy(&back.iter().find(|f| f.name == name).unwrap().bytes).into_owned();
+    assert!(text("setups/d_gravel.lsp").contains("RearDiffThrottle_00\t0.5\n  RearDiffBrake_00\t0.3\n"));
+    assert!(text("r_gravel.lsp").contains("Min_NGP 0 RearDiffMapLockPctMax_NGP 75 RearDiffMapLockPctStep_NGP 1"));
+
+    let setup = root("((\"CarSetup\" VehicleControlUnit (\":-D\" RearDiffThrottle_00 0.6)))");
+    let with = with_player_setup(&car, "gravel", &setup).unwrap();
+    assert_eq!(locks(&driven(&with, "gravel", PLAYER)), [Some(0.4), Some(0.3)]);
+    let edited = spec_setup(&car, "gravel", &[(REAR, 0.3)]);
+    assert!(rbr_ngp_car::player::ngp_setup_text(&car, "gravel", &edited).unwrap().contains("RearDiffThrottle_00\t0.6"));
+
+    // A core of its own beside the pack's plain text: the setup's number is the core's.
+    let mut own = car.clone();
+    own.namespaces.insert(rbr_ngp_car::NAMESPACE.to_owned(), rbr_ngp_car::frozen_namespace(&car).unwrap());
+    own.driveline.diffs.rear.lock_power = Some(0.5);
+    let with = with_player_setup(&own, "gravel", &setup).unwrap();
+    assert_eq!(locks(&driven(&with, "gravel", PLAYER)), [Some(0.4), Some(0.6)]);
+}

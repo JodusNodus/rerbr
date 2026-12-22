@@ -157,9 +157,10 @@ pub struct Diff {
     /// locking torque it can pass. Its own field, not the preload read differently by kind.
     #[serde(default)]
     pub scale_torque: Option<f64>,
-    /// Its lock under power, 0 to 1, as the setup has it.
+    /// Its lock under power, 0 to 1, as the setup has it. A torque-biasing diff's: the most its outputs' torques
+    /// can differ, as a share of their sum, `(bias ratio - 1) / (bias ratio + 1)`.
     pub lock_power: Option<f64>,
-    /// Its lock under braking (coast), 0 to 1, as the setup has it.
+    /// Its lock under braking (coast), 0 to 1, as [`Diff::lock_power`].
     pub lock_coast: Option<f64>,
     /// For a mapped diff: its lock fraction (0 to 1) against the throttle pedal position (0 to 1), as the
     /// base setup has it (a surface's own map is a setup patch over it).

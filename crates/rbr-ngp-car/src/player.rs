@@ -16,7 +16,7 @@
 //! (the axle's own figures, which the car's build lays over the pose).
 
 use crate::scan::atof;
-use crate::{decode, encode, export, import, PackFile};
+use crate::{decode, encode, export, import_like, PackFile};
 use rbr_car_spec::car::{Car, Patch, Setup};
 use rbr_formats::lsp::Node;
 use serde_json::Value;
@@ -48,7 +48,7 @@ pub fn with_player_setup(car: &Car, surface: &str, setup: &[Node]) -> Result<Car
                 _ => Ok(f.clone()),
             })
             .collect::<Result<_, _>>()?;
-        let imported = import(&car.name, &files)?.car;
+        let imported = import_like(car, &files)?.car;
         let setup = imported.setups.contains_key(&format!("default-{surface}")).then(|| format!("default-{surface}"));
         let plain = imported.resolve(imported.variant_for(surface), setup.as_deref())?;
         serde_json::to_value(plain).map_err(|e| e.to_string())

@@ -18,7 +18,6 @@ pub mod gears;
 pub mod geometry;
 pub mod linkage;
 pub mod lsp_patch;
-pub mod physical_setup;
 pub mod player;
 pub mod scan;
 pub mod slots;
@@ -354,6 +353,21 @@ fn claim_sites(
 
 /// Reads a pack's files into a car.
 pub fn import(name: &str, pack: &[PackFile]) -> Result<Imported, String> {
+    import_with(name, pack, true)
+}
+
+/// [`import`] of `files` made from `car` ([`export`], edited or not), its diff locks read as `car`'s namespace writes
+/// them: a pack's in the core's meaning, a car's of its own core (filled) as they stand.
+pub fn import_like(car: &Car, files: &[PackFile]) -> Result<Imported, String> {
+    let ngp_locks = car
+        .namespaces
+        .get(NAMESPACE)
+        .is_some_and(|ns| ns.files.iter().any(|f| f.lines.iter().any(|l| l.contains(slots::NGP_LOCK))));
+    import_with(&car.name, files, ngp_locks)
+}
+
+/// `ngp_locks`: the torque-biasing diffs' locks are NGP's, converted to the core's meaning ([`Conv::Lock`]).
+fn import_with(name: &str, pack: &[PackFile], ngp_locks: bool) -> Result<Imported, String> {
     let mut decoded = Vec::new();
     for f in pack {
         let (text, encoding) = decode(&f.bytes);
@@ -387,7 +401,13 @@ pub fn import(name: &str, pack: &[PackFile]) -> Result<Imported, String> {
             holes[h.file].push((span, id.to_owned()));
         }
     };
-    for slot in slots::slots() {
+    let kinds = diff_kinds(&car);
+    let ngp_lock = |g: Option<usize>| ngp_locks && g.is_some_and(|g| kinds[g] == Some(DiffKind::TorqueBiasing));
+    for mut slot in slots::slots() {
+        if ngp_lock(slot.bind.lock_of()) {
+            slot.id.push_str(slots::NGP_LOCK);
+            slot.conv = slot.conv.of_ngp_lock();
+        }
         // The top mounts are claimed in order, each after the one before it.
         if let slots::Bind::TopMount(w, k) = slot.bind {
             if car.suspension[w].top_mounts.len() != k {
@@ -414,7 +434,7 @@ pub fn import(name: &str, pack: &[PackFile]) -> Result<Imported, String> {
         }
     }
     claim_torque(&files, &mut car, &mut holes, &mut report);
-    claim_params(&files, &mut car, &mut holes, &mut report);
+    claim_params(&files, &mut car, &mut holes, &mut report, &ngp_lock);
     claim_strut_terms(&files, &mut car, &mut holes, &mut report);
     claim_bump_stops(&files, &mut car, &mut holes, &mut report);
     claim_fast_rebound(&files, &mut car, &mut holes, &mut report);
@@ -575,7 +595,13 @@ fn diff_kinds(car: &Car) -> [Option<DiffKind>; 3] {
     [car.driveline.diffs.centre.kind, car.driveline.diffs.front.kind, car.driveline.diffs.rear.kind]
 }
 
-fn claim_params(files: &Files, car: &mut Car, holes: &mut [Vec<(scan::Span, String)>], report: &mut Report) {
+fn claim_params(
+    files: &Files,
+    car: &mut Car,
+    holes: &mut [Vec<(scan::Span, String)>],
+    report: &mut Report,
+    ngp_lock: &dyn Fn(Option<usize>) -> bool,
+) {
     let mut found: BTreeMap<(String, String, &'static str), String> = BTreeMap::new();
     for (f, name) in files.names.iter().enumerate() {
         if file_role(name).map(|r| r.0) != Some(Role::Options) {
@@ -588,8 +614,12 @@ fn claim_params(files: &Files, car: &mut Car, holes: &mut [Vec<(scan::Span, Stri
     }
     for ((group, stem, part), key) in found {
         let site = slots::Site { role: Role::Options, under: vec![group.clone()], key };
-        let (field, conv) = slots::param_field(&group, &stem, &diff_kinds(car));
-        let id = format!("setup:{group}.{stem}.{part}");
+        let (field, mut conv) = slots::param_field(&group, &stem, &diff_kinds(car));
+        let mut id = format!("setup:{group}.{stem}.{part}");
+        if ngp_lock(slots::lock_range_of(&stem)) {
+            id.push_str(slots::NGP_LOCK);
+            conv = conv.of_ngp_lock();
+        }
         match claim_sites(&[site], conv, files, true, true) {
             Ok(Some((base_val, claimed, hits, patches))) => {
                 let value = match base_val {
@@ -1417,6 +1447,8 @@ fn fill_atoms(
     id: &str,
     surface: Option<&str>,
 ) -> Result<Vec<String>, String> {
+    let (id, ngp_lock) = id.strip_suffix(slots::NGP_LOCK).map_or((id, false), |id| (id, true));
+    let written = |conv: Conv| if ngp_lock { conv.of_ngp_lock() } else { conv };
     if id.starts_with("torque.") {
         let curve = car.engine.torque.as_ref().ok_or("no torque curve")?;
         return Ok(vec![torque_text(curve, id).ok_or_else(|| format!("hole {id}"))?]);
@@ -1432,14 +1464,14 @@ fn fill_atoms(
             _ => param.step,
         };
         let val = value.map(Val::N).ok_or_else(|| format!("hole {id}: no value on {surface:?}"))?;
-        return Ok(site_text(conv, &val));
+        return Ok(site_text(written(conv), &val));
     }
     if let Some(v) = custom_value(car, id, surface)? {
         return Ok(vec![format_value(v)]);
     }
     let slot = slots.get(id).ok_or_else(|| format!("no field for hole {id}"))?;
     let val = slot.bind.get(car).ok_or_else(|| format!("hole {id}: the core has no {}", slot.bind.field()))?;
-    Ok(site_text(slot.conv, &val))
+    Ok(site_text(written(slot.conv), &val))
 }
 
 fn fill(car: &Car, slots: &BTreeMap<String, Slot>, id: &str, surface: Option<&str>) -> Result<String, String> {
