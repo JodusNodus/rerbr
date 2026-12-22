@@ -423,7 +423,6 @@ const DAMAGE_SLOTS: u32 = 0x10;
 /// The stack: the control payload at its bottom, `StepForward`'s return slot near its top.
 const STACK_LO: u32 = 0x0010_0000;
 const STACK_HI: u32 = 0x0020_0000;
-pub(crate) const STACK: std::ops::Range<u32> = STACK_LO..STACK_HI;
 const STEP_SLOT: u32 = STACK_HI - 0x1000;
 
 /// The built image and where the step starts.
@@ -1122,7 +1121,6 @@ fn build_with(data: &Data, stage_name: &str, app_state: u32, race: &Race, with_c
 
     // The step's stack, in the pages: the route covers it until the boot's end (`Runner::end_boot`).
     rbr_physics::mem::Backend::write(&pages, STACK_LO, &vec![0; (STACK_HI - STACK_LO) as usize]);
-    rbr_physics::mem::frame_reads::start(STACK);
     built.push(("boot heap bytes", u64::from(heap.next.get() - HEAP_BASE)));
     let regions = regions(&store, &heap.built.borrow());
     Ok(Image {

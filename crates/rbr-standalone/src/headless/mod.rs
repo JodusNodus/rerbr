@@ -30,11 +30,9 @@ use crate::boot;
 use crate::physics::{boot_playback, chain, load_substeps, run_guarded, sample, why, Runner, DT};
 use crate::stage::StageData;
 
-pub(crate) mod boot_digest;
 mod report;
 pub(crate) mod steer;
 mod trace;
-mod typed_hash;
 
 use report::report;
 pub use trace::Hooks;
@@ -241,7 +239,6 @@ pub fn run(
         (None, None) => None,
     };
     let mut telemetry_out = hooks.telemetry_out.map(crate::live::telemetry::Capture::create).transpose()?;
-    let mut typed_hash = typed_hash::TypedHash::from_env()?;
     let mut steer_log =
         hooks.steer_breakdown.map(|p| steer::SteerLog::create(p, image_dt.unwrap_or(DT))).transpose()?;
     playback.runner.keep_steer_torques = steer_log.is_some();
@@ -428,9 +425,6 @@ pub fn run(
         if let Some(word) = control.and_then(|c| c.first_difference(expected)) {
             out.control_diff.get_or_insert((frame.pre, word));
         }
-        if let Some(hash) = &mut typed_hash {
-            hash.step(&playback.runner)?;
-        }
         if out.keeper_diff.is_none() {
             out.keeper_diff = keeper_difference(&game, &playback.runner).map(|d| (Some(frame.pre), d));
         }
@@ -510,9 +504,6 @@ pub fn run(
     out.looping = looping.elapsed();
     if let Some(trace) = trace_out {
         trace.finish()?;
-    }
-    if let Some(hash) = typed_hash {
-        hash.finish()?;
     }
     if let Some(telemetry) = telemetry_out {
         telemetry.finish()?;

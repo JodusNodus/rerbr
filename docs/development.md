@@ -144,8 +144,8 @@ physics lives: [physics-map.md](physics-map.md).
 
 | Path | What |
 | --- | --- |
-| `scripts/` | `rust-check.sh`, `gate.sh`, `test.sh`, `heavy.sh`, `same-build.sh`, `fetch-test-data.sh`, `launcher.sh`, `render-shots.py`, `weather-sheet.py`, `grade-chart.py`, `bench.py`, `school-sweep.sh`, `stage-sweep.sh`, `package.sh`, generators of Rust tables (`gen-*.py`), NGP tools |
-| `harness/` | records and replays the original game for the physics checks ([README](../harness/README.md)) |
+| `scripts/` | `rust-check.sh`, `gate.sh`, `test.sh`, `heavy.sh`, `fetch-test-data.sh`, `launcher.sh`, `render-shots.py`, `weather-sheet.py`, `grade-chart.py`, `bench.py`, `school-sweep.sh`, `stage-sweep.sh`, `package.sh`, generators of Rust tables (`gen-*.py`), NGP tools |
+| `harness/` | compares recorded drives (`rsf_compare.py`, the gate) and our-physics tooling: Physical's scorecards, pad/limit/grip scripts, telemetry and FFB ([README](../harness/README.md)) |
 | `data/` | test data hashes and file lists, the reference shot list, generator inputs |
 | `docs/` | this guide, the install guide, the car folder's definition (`cars.md`), the reference shots and clips |
 | `original/` | original binaries and game data, gitignored apart from their hashes |
@@ -153,8 +153,9 @@ physics lives: [physics-map.md](physics-map.md).
 
 ## Rules
 
-- Physics and gameplay stay bit-exact against the original's recordings. Where the original and a nicer formula
-  disagree, the original wins.
+- NGP 7's port is frozen (tag `ngp-frozen`): no refactors of it. It stays bit-exact against drive2 through
+  `scripts/gate.sh`, run when a change touches `rbr-physics`, the world or the step. Physical is checked by
+  `rerbr-car-tests` and its autopilot traces. Where the original and a nicer formula disagree, the original wins.
 - Presentation (rendering, sound, HUD, launcher) never changes the physics. It reads values after a step
   through `rbr_physics::step::read` or copies a payload at an existing host sink.
 - One module or crate per system. Shared files (`renderer.rs`, `viewer.rs`, both `live.rs`, `lib.rs`, `Cargo.toml`,
@@ -175,8 +176,9 @@ physics lives: [physics-map.md](physics-map.md).
 ## Checks
 
 When the checks run and who runs them: `AGENTS.md`, "Checks: when and who". In short, `cargo check` and the touched
-tests while working, `scripts/gate.sh --quick` once on a finished worker branch, `rust-check.sh --batch` and the full
-gate once per batch of merges into an integration branch, by whoever merges, and the full checks below before main.
+tests while working, `scripts/gate.sh` (`--quick` is the same run) once on a finished worker branch that touches
+`rbr-physics`, the world or the step, `rust-check.sh --batch` and the gate once per batch of merges into an
+integration branch, by whoever merges, and the full checks below before main.
 
 Before a merge, from the repository root:
 
@@ -210,23 +212,22 @@ Some changes need more:
 | renderer, HUD, cameras, launcher | before and after captures (`viewer --screenshot`, `rerbr --screenshot DIR`); for the renderer the [reference shots](#reference-shots) |
 | sound | a short audio render |
 | a file format | a test that parses every retail file it covers |
-| physics, `rbr-standalone` or the step | `scripts/gate.sh` prints PASS: it builds with the `gate` profile (`--perf` uses `--release`) and runs `harness/rsf_compare.py --fast --stop-on-diff` on drive2 attempt 5 (physics PASS 84084/84084 and exit status 0), the poison build, the drive with every aid on and the tarmac and gravel drives of `notes/verification.md` (`RBR_NGP_PHYSICS` and `RBR_RSF` set); `--quick` runs the poison build alone on the whole of drive2 attempt 5 (`GATE_QUICK_STEPS` shortens it), a worker branch's one gate; `--perf BASE_BIN` adds the step's cost against another build |
-| a refactor of the physics, the step or the readers (no behaviour change) | `scripts/same-build.sh [BASE_REV]` prints PASS: what presentation reads (pictures, telemetry, steer breakdown, events) on two, against the base build (default `main`, cached per commit) |
-| a rebuild of the boot (no behaviour change) | `scripts/same-boot.sh [BASE_REV]` prints PASS: both builds' `--boot-digest` over a boot matrix (every `Typed` section, then the first 120 steps' typed hashes), section by section against the base build (default `main`, cached per commit) |
+| `rbr-physics`, the world or the step | `scripts/gate.sh` prints PASS: a release build, then `harness/rsf_compare.py --fast --stop-on-diff` on drive2 attempt 5 (physics PASS 84084/84084 and exit status 0; `RBR_NGP_PHYSICS` and `RBR_RSF` set); `--quick` is the same run; `--perf BASE_BIN` adds the step's cost against another release build |
 
 ## Physics changes
 
-The original game is the oracle. A plugin in the original (`harness/plugin/`) records every physics step of a drive
-and dumps the game's memory at chosen steps. `rbr-standalone --boot` loads a recorded drive's stage and car from the
-game files, runs the Rust step and compares the car and wheels after every step against the recording. There is no
-per-call check against the original: a branch no recorded drive reaches is not checked.
+The original game is the oracle, frozen at tag `ngp-frozen`: the recording tooling (the harness plugin and its
+scripts) lives on that tag, and main reads the published recordings (`scripts/fetch-test-data.sh`).
+`rbr-standalone --boot` loads a recorded drive's stage and car from the game files, runs the Rust step and compares
+the car and wheels after every step against the recording. There is no per-call check against the original: a branch
+no recorded drive reaches is not checked.
 
 A short list of documented differences is allowed (the default NaN sign, stale stack words the original never reads,
 heap addresses, frame-loop words). [verification.md](../notes/verification.md) has the commands and the masks,
 [physics.md](../notes/physics.md) the float rules.
 
-The maintainers make new recordings, running the original under Wine
-([verification.md](../notes/verification.md#dev-setup)), and pack a release set with `scripts/pack-test-data.sh`.
+New recordings are made from the `ngp-frozen` tag's tooling; a release set is packed here with
+`scripts/pack-test-data.sh` and fetched with `scripts/fetch-test-data.sh`.
 
 The C++98 reconstruction of the 1.02 binaries, used for the ports, lives in the frozen rbr-recomp repository with
 every note as of the split under the same paths. Paths under `src/`, `symbols/` and `types/` in comments refer to it.

@@ -692,8 +692,7 @@ impl WheelStore for WheelView<'_> {
     }
 
     /// The car `M3A8A0` reads (`this+0x44`): the held parent id's address while the wheel is in the table (the
-    /// wheel's car word is its entity parent), else the image's. The default reads the image's, which is poisoned
-    /// while held.
+    /// wheel's car word is its entity parent), else the image's.
     #[inline]
     fn load_xform_car(&self, this: u32) -> u32 {
         self.solid_u32(this + XFORM_CAR)

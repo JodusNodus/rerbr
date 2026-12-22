@@ -15,7 +15,6 @@ use std::panic::{RefUnwindSafe, UnwindSafe};
 use std::sync::Arc;
 
 pub mod exe_reads;
-pub mod frame_reads;
 mod pages;
 pub use pages::{Pages, Snapshot as PagesSnapshot};
 
@@ -42,58 +41,6 @@ pub trait Backend: Send + Sync + UnwindSafe + RefUnwindSafe {
 pub struct Mem {
     storage: Storage,
     ngp_runtime: Option<Arc<crate::ngp::layout::runtime::Runtime>>,
-    /// The byte ranges another storage owns (`Mem::poison`, check builds with the `poison` feature only).
-    #[cfg(feature = "poison")]
-    poison: Option<Arc<Poison>>,
-    /// The byte ranges nothing may write (`Mem::watch_writes`, the `poison` feature only).
-    #[cfg(feature = "poison")]
-    watch: Option<Arc<Poison>>,
-}
-
-/// Owned byte ranges, sorted by start, with their owners' names: an access to one of them panics.
-#[cfg(feature = "poison")]
-#[derive(Debug)]
-struct Poison(Vec<(u32, u32, String)>);
-
-/// Whether this is a check build (`poison`): the retired words are not in the image then, so a test that reads the
-/// image for them has nothing to compare.
-pub const POISON: bool = cfg!(feature = "poison");
-
-#[cfg(feature = "poison")]
-impl Poison {
-    #[cold]
-    #[inline(never)]
-    fn new(ranges: impl IntoIterator<Item = (std::ops::Range<u32>, String)>) -> Option<Arc<Self>> {
-        let mut list: Vec<_> =
-            ranges.into_iter().filter(|(r, _)| r.start < r.end).map(|(r, n)| (r.start, r.end, n)).collect();
-        list.sort_by_key(|&(lo, _, _)| lo);
-        if let Some(w) = list.windows(2).find(|w| w[0].1 > w[1].0) {
-            panic!(
-                "poisoned ranges overlap: {:#x}..{:#x} {} and {:#x}..{:#x} {}",
-                w[0].0, w[0].1, w[0].2, w[1].0, w[1].1, w[1].2
-            );
-        }
-        (!list.is_empty()).then(|| Arc::new(Poison(list)))
-    }
-
-    #[cold]
-    #[inline(never)]
-    fn hit(&self, at: u32, len: usize, (what, tail): (&str, &str)) -> ! {
-        let end = u64::from(at) + len as u64;
-        let (lo, _, name) =
-            self.0.iter().find(|(lo, hi, _)| u64::from(*lo) < end && at < *hi).expect("a poisoned range");
-        panic!("{what} {at:#010x}+{len:#x}: {name} (+{:#x}){tail}", at.max(*lo) - lo)
-    }
-
-    #[inline]
-    fn check(&self, at: u32, len: usize, what: (&str, &str)) {
-        let end = u64::from(at) + len as u64;
-        // the first range ending after `at`
-        let k = self.0.partition_point(|(_, hi, _)| *hi <= at);
-        if self.0.get(k).is_some_and(|(lo, _, _)| u64::from(*lo) < end) {
-            self.hit(at, len, what)
-        }
-    }
 }
 
 /// A clone of a byte map is a copy; a clone of a backend shares its memory.
@@ -138,14 +85,7 @@ impl Mem {
     }
 
     fn of(storage: Storage) -> Self {
-        Self {
-            storage,
-            ngp_runtime: None,
-            #[cfg(feature = "poison")]
-            poison: None,
-            #[cfg(feature = "poison")]
-            watch: None,
-        }
+        Self { storage, ngp_runtime: None }
     }
 
     /// Attach a standalone boot's typed NGP settings. Later clones share the same settings.
@@ -221,50 +161,9 @@ impl Mem {
         }
     }
 
-    /// Poisons `ranges` (check builds with the `poison` feature): every later access to one of their bytes through
-    /// this memory, or a clone made after this call, panics with the owner's name. An empty list clears the poison.
-    #[cfg(feature = "poison")]
-    pub fn poison(&mut self, ranges: impl IntoIterator<Item = (std::ops::Range<u32>, String)>) {
-        self.poison = Poison::new(ranges);
-    }
-
-    /// Watches `ranges` (check builds with the `poison` feature): every later write to one of their bytes through this
-    /// memory, or a clone made after this call, panics with the range's name; reads go through. An empty list clears
-    /// the watch.
-    #[cfg(feature = "poison")]
-    pub fn watch_writes(&mut self, ranges: impl IntoIterator<Item = (std::ops::Range<u32>, String)>) {
-        self.watch = Poison::new(ranges);
-    }
-
-    /// This memory without its poison and watch, sharing the storage: what `lift` and `lower` of the owner read and
-    /// write.
-    #[cfg(feature = "poison")]
-    pub fn unpoisoned(&self) -> Mem {
-        Self::of(self.storage.clone())
-    }
-
-    /// Panics when `at..at + len` touches a poisoned byte; nothing without the `poison` feature.
-    #[inline(always)]
-    fn guard(&self, _at: u32, _len: usize) {
-        #[cfg(feature = "poison")]
-        if let Some(poison) = &self.poison {
-            poison.check(_at, _len, ("poisoned access", " belongs to the typed storage"))
-        }
-    }
-
-    /// Panics when `at..at + len` touches a watched byte ([`Mem::watch_writes`]); nothing without the `poison` feature.
-    #[inline(always)]
-    fn guard_write(&self, _at: u32, _len: usize) {
-        #[cfg(feature = "poison")]
-        if let Some(watch) = &self.watch {
-            watch.check(_at, _len, ("write into a read-only range at", ""))
-        }
-    }
-
     /// The backend that holds `at..at + len`, or `None` for the byte map.
     #[inline]
     fn holder(&self, at: u32, len: usize) -> Option<&dyn Backend> {
-        self.guard(at, len);
         match &self.storage {
             Storage::Bytes(_) => None,
             Storage::Backend(backend) => Some(&**backend),
@@ -276,7 +175,6 @@ impl Mem {
     /// The pages that hold `at..at + len`, if pages do: the accesses there read and write them directly.
     #[inline]
     pub fn pages_for(&self, at: u32, len: usize) -> Option<&Pages> {
-        self.guard(at, len);
         match &self.storage {
             Storage::Paged { pages, hole, .. } if outside(at, len, *hole) => Some(pages),
             _ => None,
@@ -291,7 +189,6 @@ impl Mem {
 
     /// Maps `bytes` at address `at`. Overlapping mappings must hold the same bytes.
     pub fn map(&mut self, at: u32, bytes: &[u8]) {
-        self.guard_write(at, bytes.len());
         match self.holder(at, bytes.len()) {
             Some(backend) => backend.write(at, bytes),
             None => {
@@ -306,7 +203,6 @@ impl Mem {
 
     /// Copies `len` bytes from `from` to `to` as a read of them all and then a write gives it (`memmove`).
     pub fn copy(&mut self, to: u32, from: u32, len: usize) {
-        self.guard_write(to, len);
         let words = u32::try_from(len / 4).ok().filter(|_| len.is_multiple_of(4));
         if let (Some(n), Some(pages)) = (words, self.pages_for(from, len).and(self.pages_for(to, len))) {
             if pages.move_words(to, from, n) {
@@ -320,7 +216,6 @@ impl Mem {
     /// Copies `n` words from `from` to `to` one at a time in ascending order, as `rep movsd` does.
     pub fn copy_words(&mut self, to: u32, from: u32, n: u32) {
         let len = 4 * n as usize;
-        self.guard_write(to, len);
         if let Some(pages) = self.pages_for(from, len).and(self.pages_for(to, len)) {
             if pages.copy_words(to, from, n) {
                 return;
@@ -418,7 +313,6 @@ impl Mem {
     }
 
     pub fn set_u8(&mut self, at: u32, value: u8) {
-        self.guard_write(at, 1);
         if let Some(pages) = self.pages_for(at, 1) {
             return pages.set_u8(at, value);
         }
@@ -427,7 +321,6 @@ impl Mem {
 
     #[inline]
     pub fn set_u32(&mut self, at: u32, value: u32) {
-        self.guard_write(at, 4);
         if let Some(pages) = self.pages_for(at, 4) {
             return pages.set_word(at, value);
         }
@@ -440,7 +333,6 @@ impl Mem {
     /// Writes `words` from `at` as that many [`Mem::set_u32`] in order do; at once where the pages hold them all.
     pub fn set_u32s(&mut self, at: u32, words: &[u32]) {
         let len = 4 * words.len();
-        self.guard_write(at, len);
         let whole = at.is_multiple_of(4) && !words.is_empty() && at.checked_add(len as u32 - 1).is_some();
         match self.pages_for(at, len).filter(|_| whole) {
             Some(pages) => pages.set_run(at, words),
@@ -455,7 +347,6 @@ impl Mem {
 
     /// Fills `out` with the bytes at `at..`; false when any of them is not mapped.
     pub fn try_read_into(&self, at: u32, out: &mut [u8]) -> bool {
-        self.guard(at, out.len());
         match &self.storage {
             Storage::Backend(_) | Storage::Paged { .. } => self.holder(at, out.len()).expect("a backend").read(at, out),
             Storage::Bytes(map) => out.iter_mut().zip(at..).all(|(byte, a)| match map.get(&a) {
@@ -470,7 +361,6 @@ impl Mem {
 
     /// The bytes at `at..at + len`, or `None` when any of them is not mapped.
     pub fn try_read(&self, at: u32, len: usize) -> Option<Vec<u8>> {
-        self.guard(at, len);
         match &self.storage {
             Storage::Backend(_) | Storage::Paged { .. } => {
                 let mut out = vec![0; len];
@@ -675,52 +565,6 @@ mod tests {
     #[should_panic(expected = "read of unmapped address 0x00001100")]
     fn backend_read_past_the_end_names_the_first_unmapped_byte() {
         flat().u32(0x10fe);
-    }
-
-    #[cfg(feature = "poison")]
-    #[test]
-    fn poisoned_bytes_panic_and_others_do_not() {
-        let mut mem = flat();
-        mem.poison([(0x1010..0x1018, "Sample".to_string()), (0x1040..0x1044, "Other".to_string())]);
-        assert_eq!(mem.u32(0x100c), 0x0f0e_0d0c);
-        assert_eq!(mem.u32(0x1018), 0x1b1a_1918);
-        assert_eq!(mem.unpoisoned().u32(0x1010), 0x1312_1110);
-        let hit = |f: fn(&mut Mem)| {
-            let mut m = mem.clone();
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || f(&mut m))).unwrap_err()
-        };
-        let message = |e: Box<dyn std::any::Any + Send>| e.downcast::<String>().map(|s| *s).unwrap_or_default();
-        assert!(message(hit(|m| {
-            m.u8(0x1017);
-        }))
-        .contains("Sample (+0x7)"));
-        assert!(message(hit(|m| m.set_u32(0x1042, 0))).contains("Other (+0x2)"));
-        assert!(message(hit(|m| {
-            m.read(0x1000, 0x11);
-        }))
-        .contains(": Sample (+0x0)"));
-        mem.poison([]);
-        assert_eq!(mem.u32(0x1010), 0x1312_1110);
-    }
-
-    #[cfg(feature = "poison")]
-    #[test]
-    fn watched_bytes_read_and_panic_on_a_write() {
-        let mut mem = flat();
-        mem.watch_writes([(0x1010..0x1018, "Def".to_string())]);
-        assert_eq!(mem.u32(0x1014), 0x1716_1514);
-        mem.set_u32(0x100c, 0);
-        let write = |f: fn(&mut Mem)| {
-            let mut m = mem.clone();
-            let e = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || f(&mut m))).unwrap_err();
-            e.downcast::<String>().map(|s| *s).unwrap_or_default()
-        };
-        assert!(write(|m| m.set_u8(0x1017, 0)).contains("Def (+0x7)"));
-        assert!(write(|m| m.copy(0x1008, 0x1000, 0x10)).contains("Def (+0x0)"));
-        assert!(write(|m| m.copy_words(0x1014, 0x1000, 1)).contains("Def (+0x4)"));
-        mem.unpoisoned().set_u32(0x1010, 0);
-        mem.watch_writes([]);
-        mem.set_u32(0x1010, 1);
     }
 
     #[test]

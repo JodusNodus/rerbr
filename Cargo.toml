@@ -37,7 +37,7 @@ codegen-units = 1
 [profile.release.package.rbr-physics]
 codegen-units = 1
 
-# Fast-rebuilding release profile for verification gates (`scripts/gate.sh`, `scripts/same-build.sh`): keeps -O3
+# Fast-rebuilding release profile for verification runs: keeps -O3
 # runtime speed while parallelising codegen of `rbr-physics`.
 [profile.gate]
 inherits = "release"

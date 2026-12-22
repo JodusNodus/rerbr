@@ -105,7 +105,6 @@ use rbr_session::{LapRules, TimingEvent};
 use std::panic::{self, AssertUnwindSafe};
 
 mod picture;
-mod picture_hash;
 pub(crate) use picture::hud_gear;
 mod physical_telemetry;
 mod realtime;
@@ -802,13 +801,6 @@ impl<'a> Live<'a> {
                 self.last.steering = rbr_recording::ffb::Steering { force: self.wheel_force(), ..steering }.to_bytes();
             }
         }
-        picture_hash::record(&self.last);
-    }
-}
-
-impl Drop for Live<'_> {
-    fn drop(&mut self) {
-        picture_hash::flush();
     }
 }
 

@@ -91,7 +91,7 @@
 //!
 //! `--autopilot OUT --boot` drives from the stage start (`live::Live::boot`, the race as `--live --boot` takes it)
 //! with a driveline-following controller (`autopilot/`) for at most `--steps` steps (`--top-speed`: the controller's top speed, m/s) and
-//! writes a playback for `harness/play.sh` to `OUT`, which holds the live steps only. `--aim` drives into a stage point
+//! writes a playback to `OUT`, which holds the live steps only. `--aim` drives into a stage point
 //! (`autopilot::Aim`).
 //!
 //! The headless run's loop runs from the recording's first frame: from the boot's step 0, each frame's physics substep
@@ -147,10 +147,6 @@ fn main() -> ExitCode {
     // An `exe-reads` build's words read first (`RBR_EXE_READS`, `scripts/gen-exe-data.py`).
     if let Err(e) = rbr_physics::mem::exe_reads::dump() {
         eprintln!("RBR_EXE_READS: {e}");
-    }
-    // A `frame-reads` build's stack accesses (`RBR_FRAME_READS`, `scripts/frame-reads.py`).
-    if let Err(e) = rbr_physics::mem::frame_reads::dump() {
-        eprintln!("RBR_FRAME_READS: {e}");
     }
     code
 }
@@ -223,9 +219,6 @@ fn run() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    if let Some(out) = &args.boot_digest {
-        return boot_digest(&args, out, &data, &race, &stage);
-    }
     if args.live {
         return live(&args, &data, &race, &stage);
     }
@@ -242,19 +235,6 @@ fn run() -> ExitCode {
         unreachable!("args() requires a recording unless --live or --autopilot --boot");
     };
     headless::run_all(&args, &data, &stage, &race, recording)
-}
-
-/// `--boot-digest OUT`: boots and writes the finished boot's typed sections and its first steps' typed
-/// hashes (`headless/boot_digest.rs`, for `scripts/same-boot.sh`), then stops.
-fn boot_digest(args: &Args, out: &Path, data: &Data, race: &boot::Race, stage: &StageData) -> ExitCode {
-    let r = run_guarded("the boot digest", || headless::boot_digest::run(args, out, data, stage, race));
-    match r {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(e) => {
-            eprintln!("rbr-standalone: {e}");
-            ExitCode::FAILURE
-        }
-    }
 }
 
 /// `--live`: serves the viewer's protocol from the boot (`live/`), then writes the rally's files.

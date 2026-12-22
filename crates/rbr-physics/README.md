@@ -48,7 +48,6 @@ Raw offsets live only in each module's layout code. Tests are in `tests/`.
 The per-module READMEs (port plans, working names, open questions) were removed; comments that cite them say
 `<module>/README.md` (git 9c28c0b8), readable with `git show 9c28c0b8:rust/rbr-physics/src/<module>/README.md`.
 
-The `poison` feature makes accesses to bytes another store owns panic (check builds only).
 
 ## ports.csv
 

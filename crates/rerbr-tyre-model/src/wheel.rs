@@ -380,7 +380,7 @@ impl BrushCompound {
     }
 
     /// Whether the compound is studded: the only one better on snow than on tarmac (the snow tyre; the experimental
-    /// tyre's rule, `rbr_tyre::Wheel::is_studded`).
+    /// tyre's rule, kept).
     pub fn is_studded(&self) -> bool {
         self.class_friction[loose::SNOW_CLASS as usize] > self.class_friction[brush::TARMAC_CLASS as usize]
     }
