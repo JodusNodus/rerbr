@@ -843,12 +843,10 @@ mod tests {
     fn the_speckle_beside_a_road_is_not_road_and_the_road_keeps_its_edges() {
         // A road 6 m wide (24 cells) across the raster, a verge of every other cell beside it (overlapping layers).
         let mut r = raster(80, 60, |_, _| 0.0);
-        for cy in 0..60 {
+        for cy in (0..18).chain(42..60) {
             for cx in 0..80 {
-                let i = r.find(cx, cy).unwrap();
-                if !(18..42).contains(&cy) && (cx + cy * 3) % 2 == 0 {
-                    r.surface[i] = 0;
-                } else if !(18..42).contains(&cy) && cy % 3 != 0 {
+                if (cx + cy * 3) % 2 == 0 || cy % 3 != 0 {
+                    let i = r.find(cx, cy).unwrap();
                     r.surface[i] = 0;
                 }
             }
