@@ -162,6 +162,15 @@ const LOCAL_OWN: f32 = 1.0;
 const LOCAL_NIGHT: vec2<f32> = vec2<f32>(6.0, 10.0);
 const LOCAL_NIGHT_FROM: f32 = 1.0;
 const LOCAL_NIGHT_GIVE: f32 = 0.9;
+// The shadows' side (ours, 2026-12-22): where the broad light is more than `SHADOW_FROM` stops under `KEY`,
+// `SHADOW_GIVE` of the deficit is given back to the exposure there, at most `SHADOW_MOST` stops, as the eye adapts to
+// a dark region it looks into. By day only, fading out with `LOCAL_NIGHT` (the night keeps its dark). Here the broad
+// light counts at a pixel within `LOCAL_OWN` stops of the pixel's own light either way, so a bright pixel beside a
+// dark region (the view out past a pillar) is not lifted with it. Without it a cockpit by day lay 23 to 55 % at
+// luma 4 of 255 or under (the cabin 5 to 7 stops under the road), its light and shade unseen.
+const SHADOW_FROM: f32 = 3.0;
+const SHADOW_GIVE: f32 = 0.7;
+const SHADOW_MOST: f32 = 3.0;
 // The glare (after Gran Turismo 7, SIGGRAPH 2025 Physically Based Shading course; until 2026-11-05 an even blur of 6%
 // of the frame): the frame's light spread by a camera's diffraction, the Airy pattern of a round aperture, whose light
 // beyond a radius r is J0(x)^2 + J1(x)^2 with x = pi r / (lambda N), about 2 / (pi x) past the first ring. The glare
@@ -819,7 +828,11 @@ fn fs_composite(v: Out) -> @location(0) vec4<f32> {
     let night = 1.0 - smoothstep(LOCAL_NIGHT.x, LOCAL_NIGHT.y, ev100);
     let begin = mix(LOCAL_FROM, LOCAL_NIGHT_FROM, night);
     let give = mix(LOCAL_GIVE, LOCAL_NIGHT_GIVE, night);
-    let linear = max(lit * exposure.value * exp2(-give * max(broad - begin, 0.0)), vec3<f32>(0.0));
+    // The shadows' side (`SHADOW_FROM`).
+    let own_stops = log2(max(luminance(lit) * exposure.value, 1e-9) / KEY);
+    let dark = clamp(log2(max(bloomed.a / LEVELS * exposure.value, 1e-9) / KEY), own_stops - LOCAL_OWN, own_stops + LOCAL_OWN);
+    let lift = min(SHADOW_GIVE * max(-dark - SHADOW_FROM, 0.0), SHADOW_MOST) * (1.0 - night);
+    let linear = max(lit * exposure.value * exp2(lift - give * max(broad - begin, 0.0)), vec3<f32>(0.0));
     let d = display();
     let shown = tone_curve(linear, meter.grade.y, d);
     if (GRADE) {

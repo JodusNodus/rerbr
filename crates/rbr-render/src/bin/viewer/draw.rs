@@ -91,7 +91,9 @@ pub fn draw_world(
         None => draw_car(scene, renderer, shown, lead),
     }
     let driving = scene.orbit.is_none() && demo.map_or(shown.car_view() != CarView::Chase, |(_, ride)| ride);
-    renderer.set_meter_mount(scene.mounts.as_ref().filter(|_| driving).map(|m| m.cockpit.eye));
+    let pane = demo.is_none() && shown.car_view().interior() && renderer.enhance().windscreen;
+    let windscreen = scene.glass.as_ref().filter(|_| pane).map(|glass| glass.windscreen().normal());
+    renderer.set_meter_mount(scene.mounts.as_ref().filter(|_| driving).map(|m| m.cockpit.eye), windscreen);
     span.next("world: ghost and fences");
     if let (Some(ghost), Some(playback)) = (&mut scene.ghost, &scene.playback) {
         ghost.apply(renderer, playback, ghost::hud_time(scene.live.as_ref()), views[centre]);

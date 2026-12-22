@@ -153,7 +153,8 @@ struct Mode {
     // x 1: an emissive mask in `glow_texture` (`backlit`: a dial's, the start board's); y 1 when its alpha counts (not
     // DXT1); z 1 when it glows by day too (the start board's lamps).
     glow: vec4<f32>,
-    // x a glass pane's share of the mud film (`stage::Shade::grime`), 0 for none; y the car face's role (`car_role`).
+    // x a glass pane's share of the mud film (`stage::Shade::grime`), 0 for none; y the car face's role (`car_role`); z a
+    // cabin face's albedo lift (`stage::Shade::albedo_lift`, `cabin_albedo`), 0 for none.
     car: vec4<f32>,
     // The near ground's detail window in texture 0's uv (low u and v, width and height; z 0 for none;
     // `terrain_detail`).
@@ -1274,16 +1275,20 @@ const SIGNAL_LUMINANCE: f32 = 2500.0;
 // shows, at 75 degrees 7 %.
 const DIAL_RECESS: f32 = 0.25;
 
-// The interior glass's alpha over which a texel is printed on the glass (lit), not a tint: from x, wholly at y (ours);
-// and its colour's chroma (max - min) over which it is printed whatever its alpha (the BMW M3 E30's yellow banner at
-// alpha 0.47 over a grey glass at 0.22).
-const INT_GLASS_PRINTED: vec2<f32> = vec2<f32>(0.5, 0.75);
-const INT_GLASS_PRINTED_CHROMA: vec2<f32> = vec2<f32>(0.15, 0.3);
+// Car glass is neutral (ours, user's decision 2026-12-22): its texture's translucent texels, painted as a tint for the
+// game's look, neither darken nor colour the view through it, from inside or out; only what is printed on the glass
+// (sun strips, visors, banners) shows, lit. A texel is printed from its alpha's x, wholly at y, or by its colour's
+// chroma (max - min) whatever its alpha (the BMW M3 E30's yellow banner at alpha 0.47); a blue or green tint's chroma
+// stays under it. `glass::printed` takes the same for the windscreen's dust.
+const GLASS_PRINTED: vec2<f32> = vec2<f32>(0.5, 0.75);
+const GLASS_PRINTED_CHROMA: vec2<f32> = vec2<f32>(0.3, 0.45);
 
-// The glass seen from outside (ours): the least share of the view it absorbs, and the share of the day's light its own
-// colour keeps (dry, rain).
-const GLASS_ABSORB: vec2<f32> = vec2<f32>(0.5, 0.55);
-const GLASS_DARK: vec2<f32> = vec2<f32>(0.6, 0.35);
+fn glass_printed(texel: vec4<f32>) -> f32 {
+    let chroma = max(texel.r, max(texel.g, texel.b)) - min(texel.r, min(texel.g, texel.b));
+    return max(smoothstep(GLASS_PRINTED.x, GLASS_PRINTED.y, texel.a),
+        smoothstep(GLASS_PRINTED_CHROMA.x, GLASS_PRINTED_CHROMA.y, chroma));
+}
+
 // The share more it mirrors with rain: the water film over the glass (the sheet's own Fresnel, a rougher face).
 const GLASS_WET: f32 = 0.5;
 
@@ -1481,7 +1486,7 @@ fn shade_car(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
         // display grey, passed through unexposed and untonemapped by `post.wgsl`, with no reflection, sheen,
         // glow or fog on it.
         if (DEBUG_VIEW != 0u) {
-            return vec4<f32>(vec3<f32>(cabin_debug(v, n, shadowed, under_cloud, outside)), 1.0);
+            return vec4<f32>(vec3<f32>(cabin_debug(colour, v, n, shadowed, under_cloud, outside)), 1.0);
         }
         shaded = cabin_day_lit(colour, v, n, view, shadowed, under_cloud, outside, gloss, fibre);
     } else if (exterior_finish() && day_lit()) {
@@ -1520,12 +1525,12 @@ fn shade_car(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
         alpha = clamp(alpha + 0.5 * mirror_share, 0.0, 1.0);
         if (physical && !inside && car_role() == ROLE_WINDOW) {
             // Seen from outside the pane mirrors the surroundings by their own weight F, not the blend's alpha times F
-            // (a tenth of it), and absorbs at least `GLASS_ABSORB` (dry, rain) of the view through it.
+            // (a tenth of it), and lets the rest of the view through but what is printed on it (`glass_printed`).
             let rain = select(0.0, 1.0, frame.wind.z > 0.0);
             let reflect_share = min(f * clean * (1.0 + GLASS_WET * rain), 1.0);
-            let body = max(max(first.a, mix(GLASS_ABSORB.x, GLASS_ABSORB.y, rain)), alpha - 0.5 * reflect_share);
+            let body = first.a * glass_printed(first);
             let seen = 1.0 - (1.0 - reflect_share) * (1.0 - body);
-            colour = (mirrored * reflect_share + shaded * mix(GLASS_DARK.x, GLASS_DARK.y, rain) * body * (1.0 - reflect_share)) / max(seen, 1e-4);
+            colour = (mirrored * reflect_share + shaded * body * (1.0 - reflect_share)) / max(seen, 1e-4);
             alpha = seen;
         }
         // The cabin's opaque glass is its mirrors (`cabin_mirror`).
@@ -1589,17 +1594,12 @@ fn shade_car(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
         colour = mirror_image(mirror, v.world);
         alpha = 1.0;
     }
-    // With the day's light the interior glass's translucent texels only darken what is seen through it, by their
-    // alpha and darkness: lit as in the game under the day's exposure, a light one (RSF 52's `i_window_f`) greyed the
-    // view. Near-opaque texels (sun strips, visors printed on the glass) and coloured ones (banners) stay lit.
-    if (inside && day_on() && car_role() == ROLE_INTERIOR_GLASS && mirror >= MIRROR_COUNT) {
-        let chroma = max(first.r, max(first.g, first.b)) - min(first.r, min(first.g, first.b));
-        let printed = max(smoothstep(INT_GLASS_PRINTED.x, INT_GLASS_PRINTED.y, alpha),
-            smoothstep(INT_GLASS_PRINTED_CHROMA.x, INT_GLASS_PRINTED_CHROMA.y, chroma));
-        let tint = alpha * (1.0 - dot(first.rgb, vec3<f32>(0.2126, 0.7152, 0.0722)));
-        let blended = mix(tint, alpha, printed);
-        colour = colour * printed * alpha / max(blended, 1e-4);
-        alpha = blended;
+    // With the day's light the glass seen from inside passes the view whole (`glass_printed`): only what is printed on
+    // it shows, lit as in the game. The pane's two faces' loss, dust and water are the windscreen's (`glass.wgsl`).
+    let pane = car_role() == ROLE_WINDOW || car_role() == ROLE_INTERIOR_GLASS;
+    if (inside && day_on() && pane && mirror >= MIRROR_COUNT) {
+        colour = shaded;
+        alpha = first.a * glass_printed(first);
     }
     colour = colour + glint;
     // A lit lamp's part (`stage::Shade::glow`) shines at its lamp's luminance (ours, `lamp_shown`): where its texture

@@ -7,7 +7,7 @@
 //! car's opaque faces). The sun's bounce is grey, coloured by the sky bounce's hue (the same faces give both back).
 //! `cabin.wgsl` reads them (`cabin_bounce`, `cabin_irradiance`).
 
-use super::bake::{inside, opaque, Albedos, Grid, LIFT, RAYS};
+use super::bake::{albedo_lift, calibrated, inside, opaque, Albedos, Grid, LIFT, RAYS};
 use crate::parallel::in_parallel;
 use crate::stage::{Mesh, StageTexture, TextureRef, Vertex};
 use glam::{Mat4, Vec3};
@@ -70,16 +70,17 @@ pub(super) fn normals(interior: &[Mesh]) -> Vec<Vec3> {
 /// The bounce each vertex of `interior` takes (all its meshes' vertices in order): the sky's per channel and the sun's,
 /// from `skies` (each vertex's sky share) and `hits` (the faces each one's rays meet, in [`Grid`]'s order: the interior's
 /// opaque faces first, then the exterior shell's, which give nothing back); and the faces' mean sun as fitted, weighed
-/// as `SunIn` weighs them.
+/// as `SunIn` weighs them; and each texture's albedo lift ([`albedo_lift`]), by which its faces' albedos are taken.
 pub(super) fn bake(
     grid: &Grid,
     interior: &[Mesh],
     skies: &[(f32, Vec3)],
     hits: &[Vec<u32>],
     textures: &BTreeMap<TextureRef, StageTexture>,
-) -> (Vec<(Vec3, Linear)>, Linear) {
+) -> (Vec<(Vec3, Linear)>, Linear, BTreeMap<TextureRef, f32>) {
     let mut albedos = Albedos::new(textures);
     let mut faces: Vec<(Face, Vec3, Vec3)> = Vec::new();
+    let mut keys: Vec<Option<TextureRef>> = Vec::new();
     let mut first = 0;
     for mesh in interior {
         for draw in mesh.draws.iter().filter(|draw| opaque(draw)) {
@@ -94,6 +95,7 @@ pub(super) fn bake(
                 let weight = inside(sky) * 0.5 * (b - a).cross(c - a).length();
                 let face = Face { albedo, sky, sun: Linear::default(), vertices, weight };
                 faces.push((face, (a + b + c) / 3.0, normal));
+                keys.push(draw.state.textures[0]);
             }
         }
         first += mesh.vertices.len();
@@ -112,13 +114,30 @@ pub(super) fn bake(
             .fold(Linear::default(), |sum, &d| sum.plus(Linear { c0: 1.0, c1: 3.0 * d }.scaled(normal.dot(d))));
         sum.scaled(1.0 / SUN_DIRECTIONS as f32)
     });
-    let faces: Vec<Face> = faces.into_iter().zip(suns).map(|((face, ..), sun)| Face { sun, ..face }).collect();
+    let luma = |albedo: Vec3| albedo.dot(Vec3::new(0.2126, 0.7152, 0.0722));
+    let mut grouped: BTreeMap<TextureRef, Vec<(f32, f32)>> = BTreeMap::new();
+    for ((face, ..), key) in faces.iter().zip(&keys) {
+        if let Some(key) = key {
+            grouped.entry(*key).or_default().push((luma(face.albedo), face.weight));
+        }
+    }
+    let lifts: BTreeMap<TextureRef, f32> =
+        grouped.into_iter().map(|(key, faces)| (key, albedo_lift(faces.into_iter()))).collect();
+    let faces: Vec<Face> = faces
+        .into_iter()
+        .zip(suns)
+        .zip(&keys)
+        .map(|(((face, ..), sun), key)| {
+            let lift = key.and_then(|key| lifts.get(&key).copied()).unwrap_or(1.0);
+            Face { sun, albedo: calibrated(face.albedo, lift), ..face }
+        })
+        .collect();
     let area: f32 = faces.iter().map(|f| f.weight).sum();
     let fitted = faces
         .iter()
         .fold(Linear::default(), |sum, f| sum.plus(f.sun.scaled(f.weight)))
         .scaled(if area > 0.0 { 1.0 / area } else { 0.0 });
-    (gather(&faces, hits), fitted)
+    (gather(&faces, hits), fitted, lifts)
 }
 
 /// The light round the cabin, [`BOUNCES`] times: each face gives back its albedo times what it takes in (its own sky

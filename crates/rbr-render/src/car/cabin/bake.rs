@@ -149,7 +149,7 @@ fn panes(mesh: &Mesh) -> impl Iterator<Item = (Vec3, f32)> + '_ {
 /// The share of the light at cosine `cos` to a clear pane's normal through its two faces, `(1 - F)^2`, `F` Schlick's
 /// with [`PANE_F0`] (`glass.wgsl`'s). Over the sky (the cosine-weighed hemisphere) it is 0.848, `cabin.wgsl`'s
 /// `CABIN_SKY_THROUGH`.
-fn pane_through(cos: f32) -> f32 {
+pub(crate) fn pane_through(cos: f32) -> f32 {
     let f = PANE_F0 + (1.0 - PANE_F0) * (1.0 - cos.clamp(0.0, 1.0)).powi(5);
     (1.0 - f) * (1.0 - f)
 }
@@ -203,8 +203,17 @@ pub fn bake(
     let hits: Vec<Vec<u32>> = baked.into_iter().map(|(.., hits)| hits).collect();
     let mut nears = nears.into_iter();
     let panes: Vec<(Vec3, f32)> = interior.iter().chain(exterior).flat_map(panes).collect();
-    let (bounced, fitted) = bounce::bake(&grid, interior, &skies, &hits, textures);
+    let (bounced, fitted, lifts) = bounce::bake(&grid, interior, &skies, &hits, textures);
     let sun_in = SunIn::measure(&grid, interior, &skies, &panes, fitted);
+    // Each texture's albedo lift on its draws, for `cabin_albedo` (`mode.car.z`).
+    for draw in interior.iter_mut().flat_map(|mesh| &mut mesh.draws) {
+        let lift = draw.state.textures[0].and_then(|key| lifts.get(&key));
+        if let (Some(shade), Some(lift)) = (draw.state.shade.as_mut(), lift) {
+            shade.albedo_lift = (lift * 100.0).round() as u8;
+        }
+    }
+    let lifted: Vec<String> = lifts.values().filter(|&&l| l < 1.0).map(|l| format!("{l:.2}")).collect();
+    eprintln!("cabin: {} of {} textures' albedos lifted ({})", lifted.len(), lifts.len(), lifted.join(", "));
     let mut bounced = bounced.into_iter();
     let mirrors: Vec<Option<Mirror>> = (0..interior.len()).map(|k| damage.get(k).and_then(|d| d.mirror)).collect();
     let glass_parts = mirrors.contains(&Some(Mirror::Glass));
@@ -292,9 +301,44 @@ pub(super) fn inside(sky: f32) -> f32 {
 const ALBEDO_LEVEL: u32 = 64;
 /// The most a face's albedo is taken as (`shader.wgsl`'s `ALBEDO_MOST`).
 const ALBEDO_MOST: f32 = 0.9;
+/// The cabin's textures' decoding (`CABIN_GAMMA` in `cabin.wgsl`).
+const CABIN_GAMMA: f32 = 1.6;
 
-/// The interior's faces' linear albedo, as `shader.wgsl` shades them: the texel at a face's middle (its texture's level
-/// at most [`ALBEDO_LEVEL`] wide) times its vertex colour, at most [`ALBEDO_MOST`].
+/// The cabin's albedos (ours, 2026-12-22; `cabin_albedo` in `cabin.wgsl`). Its textures are painted for the game's
+/// light, darker than its materials: decoded (`CABIN_GAMMA`), the median cabin pixel in view lay at 0.007 (GR Yaris)
+/// to 0.056 (quattro A2) where dark plastic, cloth and carbon are about 0.04 to 0.05, and the cabin measured a fifth to
+/// a hundredth of a real one's luminance (`notes/renderer.md`, light audit). Within a car the textures differ as much
+/// (the Clio Rally3's main atlas 0.004 at its median face, its other 0.037). Each texture's albedos are lifted by a
+/// power under [`ALBEDO_MOST`] ([`albedo_lift`]) so that its median face, by area inside the cabin, is
+/// [`DARK_ALBEDO`], its light texels (a white cage, a coloured button) where they were: a scale lifting the dark
+/// texture with them washed the GR Yaris's wheel buttons out. None is under [`ALBEDO_LEAST`] (black flock and velvet).
+const DARK_ALBEDO: f32 = 0.04;
+const ALBEDO_LEAST: f32 = 0.01;
+/// The least power [`albedo_lift`] gives (a texel at 0.004 lifted to 0.04 takes 0.57).
+const LIFT_LEAST: f32 = 0.5;
+
+/// The power that lifts a texture's albedos ([`calibrated`]) from its faces' decoded albedos' luminance and weights:
+/// its median face to [`DARK_ALBEDO`], 1 for a texture lighter than that.
+pub(super) fn albedo_lift(faces: impl Iterator<Item = (f32, f32)>) -> f32 {
+    let mut faces: Vec<(f32, f32)> = faces.filter(|&(_, weight)| weight > 0.0).collect();
+    faces.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let half = faces.iter().map(|f| f.1).sum::<f32>() / 2.0;
+    let mut below = 0.0;
+    let median = faces.iter().find(|f| {
+        below += f.1;
+        below >= half
+    });
+    let Some(&(median, _)) = median.filter(|f| f.0 < DARK_ALBEDO) else { return 1.0 };
+    ((DARK_ALBEDO / ALBEDO_MOST).ln() / (median.max(1e-6) / ALBEDO_MOST).ln()).clamp(LIFT_LEAST, 1.0)
+}
+
+/// A decoded albedo `raw` lifted by the power `lift` under [`ALBEDO_MOST`], at least [`ALBEDO_LEAST`].
+pub(super) fn calibrated(raw: Vec3, lift: f32) -> Vec3 {
+    raw.map(|x| (ALBEDO_MOST * (x / ALBEDO_MOST).max(0.0).powf(lift)).clamp(ALBEDO_LEAST, ALBEDO_MOST))
+}
+
+/// The interior's faces' decoded albedo, as `cabin.wgsl` decodes them before [`calibrated`]: the texel at a face's
+/// middle (its texture's level at most [`ALBEDO_LEVEL`] wide) times its vertex colour.
 pub(super) struct Albedos<'a> {
     textures: &'a BTreeMap<TextureRef, StageTexture>,
     decoded: BTreeMap<TextureRef, Option<(usize, usize, Vec<u8>)>>,
@@ -323,7 +367,7 @@ impl<'a> Albedos<'a> {
             / (3.0 * 255.0);
         let colour =
             draw.state.textures[0].as_ref().and_then(|key| self.texel(key, middle)).unwrap_or(Vec3::ONE) * tint;
-        colour.powf(2.2).min(Vec3::splat(ALBEDO_MOST))
+        colour.powf(CABIN_GAMMA)
     }
 }
 
@@ -473,6 +517,19 @@ mod tests {
     use super::*;
     use crate::stage::{Address, DrawState, Layer, Lod};
     use bytemuck::Zeroable;
+
+    #[test]
+    fn a_dark_texture_is_lifted_to_a_dark_plastic_its_light_texels_kept() {
+        // Most of the area at 0.01, the median: lifted to `DARK_ALBEDO`, the light and the darkest with it.
+        let lift = albedo_lift([(0.002, 1.0), (0.01, 4.0), (0.3, 1.0)].into_iter());
+        assert!(lift > LIFT_LEAST && lift < 1.0, "{lift}");
+        assert!((calibrated(Vec3::splat(0.01), lift).x - DARK_ALBEDO).abs() < 1e-4);
+        let light = calibrated(Vec3::splat(0.3), lift).x;
+        assert!(light > 0.3 && light < 0.5, "{light}");
+        assert_eq!(calibrated(Vec3::splat(ALBEDO_MOST), lift).x, ALBEDO_MOST);
+        assert_eq!(calibrated(Vec3::ZERO, lift).x, ALBEDO_LEAST);
+        assert_eq!(albedo_lift([(0.2, 1.0)].into_iter()), 1.0, "a light texture keeps its albedos");
+    }
 
     /// One opaque draw of `triangles`, each vertex with `normal`.
     fn opaque_mesh(triangles: &[[Vec3; 3]], normal: Vec3) -> Mesh {

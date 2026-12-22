@@ -717,10 +717,16 @@ fn tag_meshes(
                     shade.glow_kind = if switch.steady { switch.kind.number() as u8 } else { 0 };
                 }
             }
+            // A window part's blended faces are its pane, whatever their class: the Clio Rally3's `i_window_*` are
+            // `CarTextureNoDirt` (ours, 2026-12-22: lit as the cabin they darkened the view through them by a third).
             if window.is_some() {
-                for shade in placed.draws.iter_mut().filter_map(|draw| draw.state.shade.as_mut()) {
-                    if shade.role == FaceRole::Glass {
-                        shade.role = FaceRole::Window;
+                for draw in &mut placed.draws {
+                    let blend = draw.state.blend;
+                    if let Some(shade) = draw.state.shade.as_mut() {
+                        let pane = blend && matches!(shade.role, FaceRole::Body | FaceRole::Lens);
+                        if shade.role == FaceRole::Glass || pane {
+                            shade.role = FaceRole::Window;
+                        }
                     }
                 }
             }

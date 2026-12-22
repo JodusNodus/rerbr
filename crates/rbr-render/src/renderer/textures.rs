@@ -277,7 +277,9 @@ pub(super) fn bind_group(
         lamp: (key.shade.and_then(|s| s.glow))
             .or(glow.and_then(|g| g.tint).map(|[r, g, b]| [r, g, b, 0.0]))
             .unwrap_or_default(),
-        car: key.shade.map_or([0.0; 4], |s| [f32::from(s.grime) / 10.0, f32::from(s.role as u8), 0.0, 0.0]),
+        car: key.shade.map_or([0.0; 4], |s| {
+            [f32::from(s.grime) / 10.0, f32::from(s.role as u8), f32::from(s.albedo_lift) / 100.0, 0.0]
+        }),
         detail: match key.textures[0] {
             Source::Texture(texture) if key.ground => views.detail.get(&texture).copied().unwrap_or_default(),
             _ => [0.0; 4],
