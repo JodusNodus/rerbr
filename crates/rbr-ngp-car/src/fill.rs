@@ -885,10 +885,10 @@ fn mark(car: &mut Car, source: &Car, report: &FillReport) {
         mark("mass", Source::Ac);
     }
     if source.inertia.is_some() && car.inertia.is_some() {
-        mark("inertia", derived("box inertia from car.ini [BASIC] INERTIA dimensions"));
+        mark("inertia", derived("the body's box from car.ini [BASIC] INERTIA dimensions, and the hubs"));
     }
     if source.cg.is_some() && car.cg.is_some() {
-        mark("cg", derived("x from CG_LOCATION x wheelbase; height the reference pack's"));
+        mark("cg", derived("the body's from CG_LOCATION and BASEY, and the hubs"));
     }
     if source.tyre_radius.is_some() && car.tyre_radius.is_some() {
         mark("tyre_radius", Source::Ac);

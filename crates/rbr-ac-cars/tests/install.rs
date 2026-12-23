@@ -47,7 +47,12 @@ fn every_strut_or_wishbone_car_reads() {
         let name = entry.file_name().to_string_lossy().into_owned();
         let Ok(data) = CarData::open(&dir, rbr_ac_cars::source::Prefer::Archive) else { continue };
         match AcCar::read(&name, &data) {
-            Ok(_) => ok += 1,
+            Ok(car) => {
+                // `BASEY` puts the centre of gravity at a car's height, whatever the car.
+                let height = rbr_ac_cars::spec::to_core(&car).cg.unwrap()[2];
+                assert!((0.2..0.8).contains(&height), "{name}: centre of gravity {height} m up");
+                ok += 1;
+            }
             Err(e) if e.contains("is not STRUT or DWB") => bad_type += 1,
             Err(_) => {}
         }

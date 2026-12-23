@@ -359,7 +359,7 @@ taken, the core's values and the encodings the slot table does not own are writt
 shift tables; the options' `Tq` rows; the centre diff's 11-knot map scaled under the core's lock; a type 7
 `TorqueSplit_NGP` and `Features_NGP` nibble when the core states a rear split; a downforce key when the reference
 lacks one; `CarId`; the disc, tyre and spring-free-length keys; the strut fit's keys, fitted from the core's
-hardpoints by `rbr_ngp_car::geometry`; the centre of gravity's forward component, the reference's height kept),
+hardpoints by `rbr_ngp_car::geometry`; the centre of gravity),
 the result is imported through the slot table, and the source core is overlaid where the import could not claim a
 value. A car that already has an `ngp` namespace is refused. `ngp-car fill CAR.json OUT.json [--corpus DIR...]`
 exposes it. The suspension fit moved here from the AC converter; `--donor` is a fill whose peers are prefiltered

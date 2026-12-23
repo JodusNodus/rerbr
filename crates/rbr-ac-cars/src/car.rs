@@ -22,6 +22,8 @@ pub struct Axle {
     /// The file's `TYPE` in upper case.
     pub type_name: String,
     pub track: f64,
+    /// The wheel centre's height over the body's centre of gravity at rest, m (negative: under it).
+    pub base_y: f64,
     pub hub_mass: f64,
     pub static_camber_deg: f64,
     pub toe_out: f64,
@@ -176,6 +178,7 @@ fn axle(ini: &Ini, s: &str) -> Result<Axle, String> {
         kind,
         type_name: type_name.unwrap_or_default(),
         track: f("TRACK")?,
+        base_y: f("BASEY")?,
         hub_mass: f("HUB_MASS")?,
         static_camber_deg: f("STATIC_CAMBER")?,
         toe_out: f("TOE_OUT")?,
