@@ -2,7 +2,7 @@
 
 use super::feed::Feed;
 use super::input::{movement, select_gear};
-use crate::draw::{car_lens, choose_camera, demo_hint, draw_world, readout, take_live, update_dials};
+use crate::draw::{self, car_lens, choose_camera, demo_hint, draw_world, readout, take_live, update_dials};
 use crate::shown::{self, Feedback};
 use crate::triple;
 use rbr_input::bindings::{self, Action};
@@ -21,7 +21,7 @@ use rbr_render::renderer::FrameView;
 use std::time::{Duration, Instant};
 use winit::keyboard::KeyCode;
 
-use super::{App, DemoPlay, FAST_FACTOR, HIDDEN_FRAME, MAX_FRAME_SECONDS, WALK_SPEED, ZOOM_RATE};
+use super::{App, DemoPlay, FAST_FACTOR, HIDDEN_FRAME, MAX_FRAME_SECONDS, NOTICE_SECONDS, WALK_SPEED, ZOOM_RATE};
 
 impl App {
     /// Whether the lesson stands on the brief (the SCH1 record's brief state, the countdown waiting for the
@@ -439,8 +439,13 @@ impl App {
             // Spanned, the HUD and the menus go on the centre screen, or a curved panel's middle.
             running.overlay.set_region(running.hud_region());
             let (gpu, menu) = (&running.gpu, &self.menu);
+            let notice = self.notice.as_ref().filter(|(_, at)| at.elapsed().as_secs_f32() < NOTICE_SECONDS);
             running.overlay.draw_with(&gpu.device, &gpu.queue, &mut encoder, &view, (width, height), |ctx, hud| {
                 readout.iter().for_each(|r| hud_overlay::paint_readout(ctx, hud, r));
+                // With the HUD: hidden with it, and under the menus.
+                if let Some((text, _)) = notice.filter(|_| readout.is_some() && menu.is_none()) {
+                    draw::notice(ctx, text);
+                }
                 menu.iter().for_each(|m| pause::paint(ctx, hud, m));
                 self.results.iter().for_each(|m| result_actions::paint(ctx, m));
                 if let Some(ride) = demo_ride {

@@ -64,6 +64,7 @@ impl App {
         if let (Action::Wipers, Some(glass)) = (action, &mut self.scene.glass) {
             glass.switch = glass.switch.next();
             eprintln!("viewer: wipers {}", glass.switch.name());
+            self.notice = Some((format!("Wipers: {}", glass.switch.name()), Instant::now()));
         }
         if let (Action::Headlights, Some(playback)) = (action, &mut self.scene.playback) {
             playback.headlights = playback.headlights.next();
