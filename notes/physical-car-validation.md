@@ -576,6 +576,24 @@ After the brakes' reaction, the stance at rest and the body-fixed centre of grav
   At that hairpin both overshoot by 8 m on the same line within 0.5 m (the autopilot's known fault there, not the car's);
   whether it gets off the bank it lands on is chance.
 
+## Alpine A110 setups (0.1.30)
+
+The built-in A110 (`data/cars/alpine-a110-1600s-gr4/`, sources in its `sources.md`) on the closeness pads, 720 Hz, realistic engine.
+
+| Metric | Tarmac | Gravel | Snow |
+|---|---:|---:|---:|
+| Peak lateral g | 1.27 | 0.915 | 0.73 |
+| Threshold stop from 100 km/h, m | 33.5 | 49.8 | 58.8 |
+| Full pedal from 100 km/h, m | 39.8 | 46.3 | 56.7 |
+| Lift, yaw rate after 1 s, deg/s | 5.9 | -1.7 | -2.1 |
+| Braking in a turn, yaw rate after 1 s, deg/s | 10.1 | 5.7 | 1.5 |
+| Braking in a turn, sideslip gained, deg | 7.2 | 1.6 | 0.9 |
+
+- Loose setups: braking in a turn gained 25 (gravel) and 21 deg/s (snow) with 40 N m of preload. 80 N m alone gives 10 on both at the
+  same stop; more coast lock does nothing. Front share alone needs 0.66 for 11 on gravel, and 6 m of stop.
+- Open: a hard steering step on gravel still settles at 11.7 deg of sideslip (20.8 before). A 24 kN/m bar gives 7.9, but on snow 6.2
+  deg/s braking in a turn for 1.5.
+
 ## Viscous differential under braking (0.1.16)
 
 - A sliding viscous differential transfers the preload impulse plus C Δt times the final speed difference.
