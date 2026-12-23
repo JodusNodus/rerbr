@@ -380,11 +380,12 @@ impl Prepared {
         }
     }
 
-    /// The same tyres without warmers: they start at the air's temperature.
-    pub(crate) fn unwarmed(mut self) -> Prepared {
+    /// The same tyres on `race`'s stage: in its air, on its road, started at its tyre temperature.
+    pub(crate) fn on_stage(mut self, race: &crate::boot::Race) -> Prepared {
+        let [start, air, road] = [race.tyre_temp, race.air_temp, race.road_temp].map(f64::from);
         if let Prepared::Catalogue(tyres) = &mut self {
             for tyre in tyres.iter_mut() {
-                tyre.thermal = tyre.thermal.map(rerbr_tyre_model::tread::Params::unwarmed);
+                tyre.thermal = tyre.thermal.map(|p| p.on_stage(start, air, road));
             }
         }
         self

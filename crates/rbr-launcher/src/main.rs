@@ -129,6 +129,7 @@
 // No console window on Windows: stderr goes to the log file (`rbr_render::console`).
 #![windows_subsystem = "windows"]
 
+mod air;
 mod archive;
 mod browser;
 mod browser_state;
@@ -582,8 +583,11 @@ struct Form {
     /// Each stage's offered wears (`stage_wear::offered`), read once.
     stage_wears: std::cell::RefCell<std::collections::HashMap<String, Vec<u32>>>,
     tyre: TyreChoice,
-    /// The physical car's tyres start warmed (`rbr-standalone --tyre-warmers`).
-    tyre_warmers: bool,
+    /// What the physical car's tyres start at (`rbr-standalone --tyre-temp`).
+    tyre_start: settings::TyreStart,
+    /// The air's temperature chosen for the physical car, °C (`rbr-standalone --air-temp`); none is the stage's own
+    /// ([`Form::air_temp`]).
+    air: Option<i32>,
     gravel_setup_maps: Vec<u32>,
     size: (u32, u32),
     sizes: Vec<(u32, u32)>,

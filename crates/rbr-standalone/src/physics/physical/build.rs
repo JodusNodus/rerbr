@@ -51,21 +51,25 @@ pub fn drivable(race: &crate::boot::Race, _chosen: &RaceCar) -> Result<(), &'sta
 
 /// Builds the physical car for `race` (its surface's variant, and the player's setup over its default setup where the
 /// race has one) on the catalogue's type for the race's tyre kind, sized per axle by the spec (a pack's tread width
-/// gives the section; what is not stated is the reference size's), warmed or not (`race.tyre_warmers`), the profile's
-/// `engine` model.
+/// gives the section; what is not stated is the reference size's), in the race's air, on its road and started at its tyre
+/// temperature, the profile's `engine` model.
 pub fn build(race: &crate::boot::Race, chosen: &RaceCar, engine: &str) -> Result<rerbr_car_physics::Car, String> {
     let tyres = |spec: &rbr_car_spec::car::Car, setup: Option<&str>| {
         let prepared = crate::car_tests::catalogue_tyres(spec, race.tyre, race.surface, setup)?;
-        Ok::<_, String>(if race.tyre_warmers { prepared } else { prepared.unwarmed() })
+        Ok::<_, String>(prepared.on_stage(race))
+    };
+    let in_air = |mut car: rerbr_car_physics::Car| {
+        car.set_air(race.air_temp);
+        car
     };
     let Some(setup) = &race.spec_setup else {
         let prepared = tyres(&chosen.spec, None)?;
-        return build_physical_car(&chosen.spec, &prepared, engine, race.surface, None);
+        return build_physical_car(&chosen.spec, &prepared, engine, race.surface, None).map(in_air);
     };
     let spec =
         rbr_ngp_car::player::with_spec_setup(&chosen.spec, race.surface, setup).map_err(|e| format!("--setup: {e}"))?;
     let prepared = tyres(&spec, Some(rbr_ngp_car::player::PLAYER))?;
-    build_physical_car(&spec, &prepared, engine, race.surface, Some(rbr_ngp_car::player::PLAYER))
+    build_physical_car(&spec, &prepared, engine, race.surface, Some(rbr_ngp_car::player::PLAYER)).map(in_air)
 }
 
 /// What [`fit_body_hull`] set: the hull's vertex count, the offset from the model's body frame to ours, and the hull's
@@ -252,17 +256,18 @@ mod tests {
         rbr_ngp_car::read_car(&cars.join("vw-golf-ii-gti-16v-gra/car.json")).unwrap()
     }
 
-    /// Without warmers the car starts, and restarts, on tyres at the air's temperature; with them at the type's
-    /// reference.
+    /// The car starts, and restarts, on tyres at the race's tyre temperature, 35 °C unless given, and never colder than
+    /// its air.
     #[test]
-    fn tyre_warmers_set_the_start_temperature() {
+    fn the_race_sets_the_tyres_start_temperature() {
         use rbr_gameplay::weather::Weather;
         let weather =
             Weather { map: 54, row: None, letter: 0, cloud: 0, cloud_letter: 0, preset: 0, wetness: 0, wear: 0 };
-        let warm = crate::boot::Race::quick_race(54, 5, 0, weather, Default::default());
-        let warm = crate::boot::Race { surface: "tarmac", ..warm };
-        let cold = crate::boot::Race { tyre_warmers: false, ..warm.clone() };
-        for (race, want) in [(warm, 75.0), (cold, 20.0)] {
+        let race = crate::boot::Race::quick_race(54, 5, 0, weather, Default::default());
+        let race = crate::boot::Race { surface: "tarmac", ..race };
+        let preheated = crate::boot::Race { tyre_temp: 60.0, ..race.clone() };
+        let hot_day = crate::boot::Race { air_temp: 38.0, ..race.clone() };
+        for (race, want) in [(race, 35.0), (preheated, 60.0), (hot_day, 38.0)] {
             let mut car = build(&race, &RaceCar { spec: golf() }, "curve").unwrap();
             for _ in 0..2 {
                 for tread in car.tread_reports() {

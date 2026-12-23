@@ -37,6 +37,7 @@ use rbr_season::rally::{tyre_choices, StageReport};
 use rbr_season::service::{ParkState, ServiceKind, ServicePark};
 
 use crate::catalog::Car;
+use crate::settings::TyreStart;
 
 pub(crate) mod common;
 pub mod fixture;
@@ -146,6 +147,8 @@ pub struct ChampionshipPage {
     rand: CrtRand,
     /// The tyre and setup picked for the next stage.
     tyre: Option<u32>,
+    /// The next stage's air and road temperatures, °C, on the physical car (`Form::championship_temperatures`).
+    temperatures: Option<[i32; 2]>,
     setup: SeasonSetup,
     /// A stage is being driven.
     driving: bool,
@@ -187,6 +190,7 @@ impl ChampionshipPage {
             strings: Some(rbr_formats::strings::english()),
             rand: CrtRand(1),
             tyre: None,
+            temperatures: None,
             setup: SeasonSetup::Current,
             driving: false,
             practice: false,
@@ -404,6 +408,9 @@ impl ChampionshipPage {
         let kind = surface_kind(next.stage.surface);
         let choices = tyre_choices(kind);
         let road = rbr_gameplay::weather::tyre_kind(kind, wetness(next.conditions).1);
+        // The physical car's dry tarmac tyre by the temperatures, as the Drive page's Auto picks it.
+        let soft = |[air, road]: [i32; 2]| crate::command::soft_grips(TyreStart::default().celsius(air), road);
+        let road = if road == Some(0) && self.temperatures.is_some_and(soft) { Some(1) } else { road };
         self.tyre.or(road).filter(|t| choices.contains(t)).unwrap_or(choices[0])
     }
 

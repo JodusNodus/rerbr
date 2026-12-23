@@ -214,6 +214,7 @@ pub fn race(args: &Args, data: Data, stage: &StageData, car: u32) -> Result<(Dat
         None if args.physics.is_physical() => PathBuf::new(),
         None => return Err("--boot needs --ngp-physics (unless --physics physical)".into()),
     };
+    let air_temp = args.air_temp.unwrap_or(boot::AIR_TEMP);
     let race = boot::Race {
         setup,
         spec_setup,
@@ -226,7 +227,9 @@ pub fn race(args: &Args, data: Data, stage: &StageData, car: u32) -> Result<(Dat
         surface,
         laps: args.laps,
         water_map: args.physics.is_physical(),
-        tyre_warmers: args.tyre_warmers.unwrap_or(true),
+        air_temp,
+        road_temp: args.road_temp.unwrap_or(air_temp + boot::ROAD_OVER_AIR),
+        tyre_temp: args.tyre_temp.unwrap_or(boot::TYRE_TEMP),
         ..boot::Race::quick_race(args.btb.unwrap_or(stage.number), car, tyre, weather, ngp_physics)
     };
     let race = match (args.championship, args.lesson) {

@@ -173,13 +173,47 @@ physical autopilot prints the range.
 Not in it: wear (a separate model, "Tyre wear" below); the stiffness's temperature factor (`bulk_temp` stays at the calibration point: the
 brush's −0.45 %/K is a passenger tyre's, and normalised to a 100 °C window it would stiffen a cold hard compound 1.9
 times; if it is fed later, the types' `c_alpha` stands for 75 °C, MegaRide's R888R fit, so `t_cal` is 348 K there); the carcass hysteresis beyond the rolling resistance (West & Limebeer's fitted deflection term p2 is 0.006, 0, 0.0125 and 0 for their four tyres, so none is added); NGP's air temperature
-and weather (20 °C, as the brakes). Starting temperature: preheated to the type's reference (above; was air + 10 K).
+and weather (ours: "Stage temperatures" below, with the start's).
 
-**Without warmers** (user, 2026-12-23; `--tyre-warmers off`, `boot::Race::tyre_warmers`, `tread::Params::unwarmed`): the
-skin, tread and carcass start, and restart, at the air's 20 °C (`tread::AMBIENT`). On by default, the start above. Golf,
-autopilot, 25000 steps: RSF 504 dry tarmac tread 20-36 °C, grip 0.850-0.931, mean 0.883 (warmed 60-75, 1.000), wet tyre
-1.000; RSF 345 hard gravel tyre mean 0.999 (only the patch's rubber share feels it), soft 1.000. The wet and the soft
-gravel tyres' windows start at 20 °C, so they lose nothing cold. Snow has no temperature.
+### Stage temperatures (0.1.32)
+
+`--air-temp`, `--road-temp` and `--tyre-temp` (`boot::Race`; 20, air + 10 and 35 °C unless given) reach the tyres
+(`tread::Params::on_stage`), the brakes and the engine's cooling (`Car::set_air`). The engine's power and the aero keep the
+standard atmosphere; the closeness tests keep 20 °C and tyres at their type's reference.
+
+- **Start** (user, 2026-12-23): 35 °C, the WRC's limit (2026 Sporting Regulations 13.1.3, heating devices above 35 °C
+  prohibited); the launcher's Tyre warmers row also has 60 °C and Cold (the air's). Never under the air's. A championship, a
+  lesson and the setup page's test drive start at 35.
+- **Air** (`rbr-launcher` `air.rs`): the climate of the stage's nearest rally region (NASA POWER normals 2001-2025, a yearly
+  cosine within 2.5 °C of every month but Mexico's), by the date and hour the sun is drawn at; heavy cloud or a damp road
+  halves the day's range (G); a snow stage -2 °C at most (G). Or set by hand on the Drive page.
+- **Road**: over the air's by 24.4 °C times the sine of the sun's height, SHRP's clear-day pavement model (Huber 1994, in
+  FHWA/TX-02/1710-1 eq. 1; 22 °C at latitude 45 in June), a quarter of it under heavy cloud (Kasten & Czeplak 1980). The road is the
+  tread's main heat path. Not in it: the road's heat after sunset, shade, a wet road's evaporation.
+
+### Two dry tarmac tyres (0.1.32)
+
+Soft (`rally-tarmac-soft`, kind 1: Pirelli's RA9, 20-60 °C) and medium (`rally-tarmac-dry`, kind 0: the RA7, 50-90 °C), alike but
+for the window. The WRC allows two dry compounds too (13.2.2). Fiesta Rally2, autopilot plan 10,8, RSF 179, mean grip factor:
+
+| Air / road, °C | Start | Distance | Soft | Medium |
+|---|---|---|---|---|
+| 5 / 15 | 35 | 5.2 km | 1.000 | 0.942 |
+| 15 / 33 | 35 | 5.2 km | 1.000 | 0.963 |
+| 32 / 54 | 35 | 5.2 km | 0.999 | 0.982 |
+| 15 / 33 | 35 | 9.0 km | 0.997 | 0.974 |
+| 32 / 54 | 35 | 9.0 km | 0.988 (fronts 0.92 at the end) | 0.990 |
+| 5 / 15 | 60 | 5.2 km | 1.000 | 0.999 |
+| 15 / 33 | 60 | 5.2 km | 0.996 | 1.000 |
+| 32 / 54 | 60 | 5.2 km | 0.981 | 1.000 |
+
+So the soft is the tyre of cool roads and cold starts, the medium of hot roads, long stages and preheated tyres. Auto takes the soft
+where start + road is under 90 °C (`command::soft_grips`) and on a damp road. Pirelli's own chart has the RA9 at -5 to 10 °C of air and
+the RA7 at 10 to 20: from a 35 °C start ours favours the soft in warmer air than that. The chart also weighs wear, which has no
+effect here.
+
+**No hard tyre** (RA5, 70-110 °C): with equal peak grip it never wins (tread 87 °C at the most above); what a hard tyre is for is wear
+and stage loops, and no source gives a compound's wear or peak grip against another's.
 
 ### Heat budget (`physics/tyre-heat`, 2026-12-16)
 

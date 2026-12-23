@@ -66,12 +66,23 @@ impl PhysicsProfile {
     }
 
     /// The tyre a drive on it runs for the game's tyre `kind`, as `rbr-standalone`'s `Profile::tyre_kind`: the
-    /// physical car's catalogue has a dry and a wet tarmac tyre and no damp one, so the damp tarmac tyre (1)
-    /// is the dry one (0).
+    /// physical car's catalogue has two gravel tyres, a hard and a soft one, so the wet gravel tyre (5) is the damp one
+    /// (4).
     pub fn tyre_kind(self, kind: u32) -> u32 {
         match (self, kind) {
-            (PhysicsProfile::Physical, 1) => 0,
+            (PhysicsProfile::Physical, 5) => 4,
             _ => kind,
+        }
+    }
+
+    /// The name of the tyre a drive on it runs for `kind`: the physical car's are compounds (`data/tyres`).
+    pub fn tyre_label(self, kind: u32) -> &'static str {
+        match (self, self.tyre_kind(kind)) {
+            (PhysicsProfile::Physical, 0) => "Tarmac medium",
+            (PhysicsProfile::Physical, 1) => "Tarmac soft",
+            (PhysicsProfile::Physical, 3) => "Gravel hard",
+            (PhysicsProfile::Physical, 4) => "Gravel soft",
+            (_, kind) => crate::catalog::tyre_label(kind),
         }
     }
 
@@ -201,11 +212,13 @@ mod tests {
             assert_eq!(PhysicsProfile::parse(profile.name()), Some(profile));
             assert!(profile.keeps_championship());
             assert_eq!(profile.id().profile, profile.name());
-            assert_eq!([0, 2, 3, 4, 5, 6].map(|kind| profile.tyre_kind(kind)), [0, 2, 3, 4, 5, 6]);
+            assert_eq!([0, 1, 2, 3, 4, 6].map(|kind| profile.tyre_kind(kind)), [0, 1, 2, 3, 4, 6]);
         }
-        // The catalogue has no damp tarmac tyre: the dry one.
-        assert_eq!(PhysicsProfile::Physical.tyre_kind(1), 0);
-        assert_eq!(PhysicsProfile::Ngp.tyre_kind(1), 1);
+        // The catalogue has one soft gravel tyre, and names its tyres by compound.
+        assert_eq!(PhysicsProfile::Physical.tyre_kind(5), 4);
+        assert_eq!(PhysicsProfile::Ngp.tyre_kind(5), 5);
+        assert_eq!([1, 5].map(|kind| PhysicsProfile::Physical.tyre_label(kind)), ["Tarmac soft", "Gravel soft"]);
+        assert_eq!([1, 5].map(|kind| PhysicsProfile::Ngp.tyre_label(kind)), ["Tarmac damp", "Gravel wet"]);
         assert_eq!(PhysicsProfile::from_flag("brush"), None);
         assert_eq!(PhysicsProfile::from_flag("experimental"), None);
         assert_eq!(PhysicsProfile::from_flag("ngp-brush"), None);

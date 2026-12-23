@@ -37,6 +37,8 @@ pub struct DriveState {
     engine: Box<dyn rbr_engine::Model>,
     /// The coolant and oil's heat, and what the cooling parts' damage and an overheat do ([`heat`]).
     heat: EngineHeat,
+    /// The air at the cooling, K ([`DriveState::set_air`]).
+    air: f32,
 }
 
 impl std::fmt::Debug for DriveState {
@@ -103,7 +105,13 @@ impl DriveState {
             shift: None,
             engine,
             heat: EngineHeat::new(heat::Params::for_power(peak_power)),
+            air: defaults::AIR_TEMPERATURE,
         }
+    }
+
+    /// The air's temperature the cooling sees from now on, K.
+    pub fn set_air(&mut self, air: f32) {
+        self.air = air;
     }
 
     /// The engine's heat state.
@@ -334,7 +342,7 @@ impl DriveState {
             fuel_power: if self.running { fuel_power } else { 0.0 },
             power,
             speed: cx.body_speed.abs(),
-            air: defaults::AIR_TEMPERATURE,
+            air: self.air,
             speed_ratio: self.engine_speed / cx.d.rev_limit_rad_s,
         });
     }

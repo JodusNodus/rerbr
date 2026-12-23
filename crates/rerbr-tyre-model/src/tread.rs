@@ -32,9 +32,10 @@ pub const GRIP_FROM_TEMPERATURE: bool = true;
 /// Michelin only rate surfaces smooth, medium or abrasive).
 pub const ABRASION: f64 = 1.9e-10;
 
-/// The air's temperature, K: the contract carries none (a guess, as the brakes' 20 °C: a mild stage day).
+/// The air's temperature where a stage gives none ([`Params::on_stage`]), K (a guess, as the brakes' 20 °C: a mild stage
+/// day).
 pub const AMBIENT: f64 = 293.15;
-/// The road's temperature over the air's, K: West & Limebeer's 35 °C track in 25 °C air (VSD 2022, Table 2).
+/// The road's temperature over the air's where a stage gives none, K: West & Limebeer's 35 °C track in 25 °C air (VSD 2022, Table 2).
 pub const ROAD_OVER_AIR: f64 = 10.0;
 
 /// The tread rubber's density, kg/m³: a carbon-black filled NR/SBR tread compound 1052 (Polymers 15 (2023) 4503,
@@ -144,8 +145,10 @@ pub fn grip_factor(d: &Data, temp_c: f64) -> f64 {
 #[derive(Clone, Copy, Debug)]
 pub struct Params {
     pub data: Data,
-    /// The temperature the tyre starts at, through, K ([`Tread::start`]).
+    /// The temperature the tyre starts at, through, the air's and the road's, K.
     start: f64,
+    air: f64,
+    road: f64,
     /// Heat capacities, J/K.
     skin_capacity: f64,
     tread_capacity: f64,
@@ -167,6 +170,8 @@ impl Params {
         Params {
             data,
             start: data.reference_c + 273.15,
+            air: AMBIENT,
+            road: AMBIENT + ROAD_OVER_AIR,
             skin_capacity: rubber * TREAD_SPECIFIC_HEAT * SKIN / data.depth,
             tread_capacity: rubber * TREAD_SPECIFIC_HEAT * (1.0 - SKIN / data.depth),
             carcass_capacity: carcass * CARCASS_SPECIFIC_HEAT,
@@ -179,9 +184,10 @@ impl Params {
 }
 
 impl Params {
-    /// The same tyre without warmers: it starts at the air's temperature.
-    pub fn unwarmed(self) -> Params {
-        Params { start: AMBIENT, ..self }
+    /// The same tyre on a stage in air of `air_c` on a road of `road_c`, started at `start_c` (°C); a tyre never starts
+    /// colder than the air.
+    pub fn on_stage(self, start_c: f64, air_c: f64, road_c: f64) -> Params {
+        Params { start: start_c.max(air_c) + 273.15, air: air_c + 273.15, road: road_c + 273.15, ..self }
     }
 
     /// The patch's area, m², for a contact half length `half_length` (m).
@@ -256,11 +262,8 @@ pub struct Report {
 }
 
 impl Tread {
-    /// A tyre at a stage start: preheated through to the temperature its type's levels stand for (`data.reference_c`,
-    /// grip factor 1), or at the air's without warmers ([`Params::unwarmed`]). Pirelli's rally tables run tyres
-    /// "preheated or used cold" (`pirelli-ra-asphalt-pdf`, `pirelli-rally-2016-ivalto`), Michelin's heaters to 80 °C at
-    /// most, 45 minutes to stabilise (`michelin-pressure-2024`); every reference is under 80. The liaison's cooling is
-    /// not modelled.
+    /// A tyre at a stage start, at one temperature through: the stage's ([`Params::on_stage`]), or with none given the
+    /// one its type's levels stand for (`data.reference_c`, grip factor 1). The liaison's cooling is not modelled.
     pub fn start(p: &Params) -> Tread {
         let t = p.start;
         Tread { temps: Temperatures { surface: t, bulk: t }, carcass: t, budget: Budget::default(), worn: 0.0 }
@@ -298,9 +301,9 @@ impl Tread {
         let into_tread = conduction / (p.data.depth / 2.0) * (s - b);
         let to_carcass = TREAD_CARCASS_CONDUCTION * p.tread_area * (b - c);
         let h = convection(x.speed, p.diameter, p.tread_width) * wet;
-        let to_air = h * (p.tread_area - x.contact_area) * (s - AMBIENT);
-        let to_road = ROAD_CONDUCTION * wet * ROAD_SHARE * x.contact_area * (s - (AMBIENT + ROAD_OVER_AIR));
-        let sidewalls = h * p.sidewall_area * (c - AMBIENT);
+        let to_air = h * (p.tread_area - x.contact_area) * (s - p.air);
+        let to_road = ROAD_CONDUCTION * wet * ROAD_SHARE * x.contact_area * (s - p.road);
+        let sidewalls = h * p.sidewall_area * (c - p.air);
         let tread_share = p.tread_capacity / (p.tread_capacity + p.carcass_capacity);
         let rim = RIM_SHARE * x.rim_power;
         let slip = x.slip_long + x.slip_lat;
@@ -370,7 +373,7 @@ mod tests {
 
     /// A tyre 10 K over the air, through (the heat flows' tests are of a cold tyre).
     fn cold() -> Tread {
-        Tread::start(&Params { start: AMBIENT + 10.0, ..params() })
+        Tread::start(&params().on_stage(30.0, 20.0, 30.0))
     }
 
     #[test]
@@ -399,8 +402,10 @@ mod tests {
             worn: 0.0,
         };
         let x = Input { contact_area: 0.0, ..input(0.0, 20.0) };
-        let t = run(hot, &p, &x, 7200.0);
-        assert!((t.temps.surface - AMBIENT).abs() < 1.0 && (t.carcass - AMBIENT).abs() < 1.0, "{t:?}");
+        for (p, air) in [(p, AMBIENT), (p.on_stage(35.0, -5.0, 5.0), 268.15)] {
+            let t = run(hot, &p, &x, 7200.0);
+            assert!((t.temps.surface - air).abs() < 1.0 && (t.carcass - air).abs() < 1.0, "{t:?}");
+        }
     }
 
     #[test]

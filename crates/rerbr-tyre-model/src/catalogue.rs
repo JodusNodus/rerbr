@@ -233,8 +233,9 @@ impl Type {
     }
 }
 
-const FILES: [&str; 5] = [
+const FILES: [&str; 6] = [
     include_str!("../../../data/tyres/rally-tarmac-dry.json"),
+    include_str!("../../../data/tyres/rally-tarmac-soft.json"),
     include_str!("../../../data/tyres/rally-tarmac-wet.json"),
     include_str!("../../../data/tyres/rally-gravel-hard.json"),
     include_str!("../../../data/tyres/rally-gravel-soft.json"),
@@ -254,7 +255,7 @@ pub fn by_name(name: &str) -> Option<&'static Type> {
     types().iter().find(|t| t.name == name)
 }
 
-/// The type the game's tyre kind runs (0 and 1 tarmac dry, 2 wet, 3 gravel hard, 4 and 5 gravel soft, 6 snow;
+/// The type the game's tyre kind runs (0 tarmac dry, 1 tarmac soft, 2 wet, 3 gravel hard, 4 and 5 gravel soft, 6 snow;
 /// a kind past 6 takes the dry tarmac tyre).
 pub fn for_kind(kind: u32) -> &'static Type {
     types().iter().find(|t| t.kinds.contains(&kind)).unwrap_or(&types()[0])
@@ -273,6 +274,7 @@ mod tests {
             assert!((b.compound.calibration.fz0 - t.reference_load).abs() < 1e-9);
             assert_eq!(b.loose.is_some(), t.name.contains("gravel") || t.name.contains("snow"));
         }
+        assert_eq!(for_kind(1).name, "rally-tarmac-soft");
         assert_eq!(for_kind(3).name, "rally-gravel-hard");
         assert_eq!(for_kind(5).name, "rally-gravel-soft");
     }
@@ -301,6 +303,7 @@ mod tests {
         }
         let window = |n: &str| by_name(n).unwrap().thermal.unwrap().window_c;
         assert_eq!(window("rally-tarmac-dry"), [50.0, 90.0]);
+        assert_eq!(window("rally-tarmac-soft"), [20.0, 60.0]);
         assert_eq!(window("rally-gravel-soft"), [20.0, 60.0]);
         assert_eq!(window("rally-gravel-hard"), [50.0, 100.0]);
     }

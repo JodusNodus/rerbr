@@ -187,6 +187,8 @@ pub struct Car {
     anti_roll_bars: [f32; 2],
     driveline: Driveline,
     drive_state: DriveState,
+    /// The air's temperature at the brakes, °C ([`Car::set_air`]).
+    air_c: f32,
     aero: Aero,
     /// Rack travel at full lock, m (the corners' kinematics turn the wheels by it).
     rack_full: f32,
@@ -381,6 +383,13 @@ impl Car {
     /// ([`driveline::heat`]).
     pub fn engine_heat(&self) -> &crate::driveline::heat::EngineHeat {
         self.drive_state.heat()
+    }
+
+    /// The stage's air temperature, °C, at the brakes and the engine's cooling (the tyres have their own, given at their
+    /// build: `rerbr_tyre_model::tread::Params::on_stage`). The engine's power and the aero keep the standard atmosphere.
+    pub fn set_air(&mut self, air_c: f32) {
+        self.air_c = air_c;
+        self.drive_state.set_air(air_c + 273.15);
     }
 
     /// The cooling parts' damage from now on ([`crate::driveline::heat::Cooling`]).
@@ -627,6 +636,7 @@ impl Car {
             anti_roll_bars,
             driveline,
             drive_state: DriveState::new(engine_model, peak_power),
+            air_c: crate::brakes::AMBIENT_C,
             aero,
             rack_full,
             rack_per_turn,
@@ -1252,7 +1262,7 @@ impl CarPhysics for Car {
         }
         // A held brake may use only part of its available torque.
         for (i, work) in self.drive_state.brake_work().into_iter().enumerate() {
-            self.corners[i].disc.step_work(dt, work, v_forward, crate::brakes::AMBIENT_C);
+            self.corners[i].disc.step_work(dt, work, v_forward, self.air_c);
             self.tyres[i].rim_heat(f64::from(self.corners[i].disc.radiated));
         }
         for (wheel, &spin) in self.wheels.iter_mut().zip(&next_spins) {

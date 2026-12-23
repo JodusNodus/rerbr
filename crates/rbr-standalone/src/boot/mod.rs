@@ -91,6 +91,14 @@ pub(crate) const CAR_PARTS: [CarPart; 13] = [
     part("CAR_BODY", None, 0, 5, 0x101),
 ];
 
+/// The air's temperature where none is given, °C: a mild stage day.
+pub const AIR_TEMP: f32 = 20.0;
+/// The road's over the air's where none is given, °C.
+pub const ROAD_OVER_AIR: f32 = rerbr_tyre_model::tread::ROAD_OVER_AIR as f32;
+/// What the physical car's tyres start at where nothing is given, °C (user decision 2026-12-23): the WRC's limit, heating
+/// devices above 35 °C are prohibited (2026 WRC Sporting Regulations, art. 13.1.3).
+pub const TYRE_TEMP: f32 = 35.0;
+
 /// The race the boot loads (lead decision 3a: a typed race configuration its caller fills, from a drive's `.auto` or
 /// the launcher): `IRBRGame::StartGame`'s map, car and tyre, and the settings the game takes from its menus.
 #[derive(Clone, Debug)]
@@ -102,8 +110,11 @@ pub struct Race {
     pub car: u32,
     /// `StartGame`'s tyre (`TyreType04`, 0x566250's index): 0-2 tarmac, 3-5 gravel, 6 snow.
     pub tyre: u32,
-    /// Whether the physical car's tyres start warmed to their working temperature (`--tyre-warmers`), or at the air's.
-    pub tyre_warmers: bool,
+    /// The physical car's air and road temperatures (`--air-temp`, `--road-temp`) and what its tyres start at
+    /// (`--tyre-temp`), °C.
+    pub air_temp: f32,
+    pub road_temp: f32,
+    pub tyre_temp: f32,
     /// The menu's race options: the damage level, the driver aids and the weather preset (`rbr_gameplay::race_options`).
     pub options: RaceOptions,
     /// The surface of the map's car files (`E14_4a1330`, [`surface`]); a community stage's own (`rsf::Surface`).
@@ -176,7 +187,9 @@ impl Race {
             map,
             car,
             tyre,
-            tyre_warmers: true,
+            air_temp: AIR_TEMP,
+            road_temp: AIR_TEMP + ROAD_OVER_AIR,
+            tyre_temp: TYRE_TEMP,
             surface: surface(map),
             options: RaceOptions::default(),
             weather,

@@ -1,8 +1,7 @@
 {
  "name": "rally-tarmac-dry",
  "kinds": [
-  0,
-  1
+  0
  ],
  "reference": {
   "width": 0.235,

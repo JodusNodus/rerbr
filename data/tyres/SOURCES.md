@@ -42,7 +42,7 @@ Every type states its curves at its **reference size** and **reference load** (`
 
 `rerbr-tyre-model` `camber.rs`, `BrushCompound::camber_mu` = [PDY3, PDX3]: MF 6.1's peak frictions `μ_y ∝ 1 - PDY3 γ²`, `μ_x ∝ 1 - PDX3 γ²` (γ the tyre's inclination to the road in rad, held to 10°, the factor to ≥ 0.5; static and kinetic levels alike; the loose tyre on soil is left alone). **G (one set)**: the MF 6.1 example (`mf61-example/source.tir`, 255/55R20) PDY3 2.4957, PDX3 0.94173 (-0.7 % μ_y, -0.26 % μ_x at 3°). Cross-check: TNO 205/60R15 and Continental 225/50R18 state both 0; the MF 5.2 truck example (`mf52-example`) -7.088 and -8.768 in the book's older form `1 + P γ²` (Pacejka, eq. 4.E23 as extracted in `pacejka-book`: the same direction, 1.9 % and 2.4 % at 3°, three to nine times the 6.1 example's). The 6.1 form's sign and the formula itself are from the Delft-Tyre MF 6.1 manual, not in the local library (the library's 6.1 .tir files state only the parameters), consistent with the example's positive values. The NGP-facing tyre (`rbr-tyre`) has 0 for both.
 
-## Values common to the five types (brush on hard ground)
+## Values common to the six types (brush on hard ground)
 
 | Field | Value | Unit | Source / derivation | Grade |
 |---|---|---|---|---|
@@ -57,7 +57,8 @@ Every type states its curves at its **reference size** and **reference load** (`
 
 | Type | Kinds | Reference size (W, R, rim) | Pressure | Thin-film loss | Design wetness | Class factors, wet slope |
 |---|---|---|---|---|---|---|
-| `rally-tarmac-dry` | 0, 1 | 0.235, 0.3226, 0.2286 m (235/40R18, Rally2 tarmac: `rallystore-pirelli-ra-235-40r18`, `rallystore-pirelli-sottozero-235-40r18`) | 220 kPa G | 0.0050 per m/s (user decision 2026-12-13, Rally de España 2018 rain) D | 0 | [0.9, 0.9, 1.0, 0.55, 0.9, 0.95]; slope −0.075 (not snow) |
+| `rally-tarmac-dry` (the launcher's Tarmac medium) | 0 | 0.235, 0.3226, 0.2286 m (235/40R18, Rally2 tarmac: `rallystore-pirelli-ra-235-40r18`, `rallystore-pirelli-sottozero-235-40r18`) | 220 kPa G | 0.0050 per m/s (user decision 2026-12-13, Rally de España 2018 rain) D | 0 | [0.9, 0.9, 1.0, 0.55, 0.9, 0.95]; slope −0.075 (not snow) |
+| `rally-tarmac-soft` | 1 | as dry | as dry | as dry | 0 | as dry: only the window differs, no maker or test gives a compound's grip or wear against another's |
 | `rally-tarmac-wet` | 2 | as dry | 200 kPa G | 0.0014 (Reimpell & Sponagel's 0.2 mm curve, user decision 2026-12-13) D | 1 | [0.95, 0.95, 1.0, 0.6, 0.95, 1.0]; slope −0.075 |
 | `rally-gravel-hard` | 3 | 0.205, 0.33, 0.1905 m (205/70R15 class, 660 mm: `hoosier-2023-gravel-rally-tyre-sizing`; the Golf's gravel reading) | 220 kPa G (real hot range, below) | 0.0037 | 0 | [1, 1, 0.86, 0.6, 1, 1]; slope −0.04 (not snow) |
 | `rally-gravel-soft` | 4, 5 | as hard | 220 kPa G (real hot range, below) | 0.0037 | 0.6 | as hard |
@@ -92,12 +93,14 @@ Per wheel a skin of the tread, the tread under it and the carcass, driven by the
 
 | Value | Used | Source / derivation | Grade | NGP cross-check |
 |---|---|---|---|---|
-| working window, `rally-tarmac-dry` | 50-90 °C tread | Pirelli P Zero RA, the medium RA7: `pirelli-ra-asphalt-pdf` (RA9 20-60, RA7+ 30-70, RA7 50-90, RA5 70-110; the maker's current page reads RA5 70-130, RA7 the same); the catalogue has one dry tarmac tyre, the medium is the pick | D table, G pick | `RubMyFct` flat 1.0 near 65-85 °C: inside |
+| working window, `rally-tarmac-dry` | 50-90 °C tread | Pirelli P Zero RA, the medium RA7: `pirelli-ra-asphalt-pdf` (RA9 20-60, RA7+ 30-70, RA7 50-90, RA5 70-110; the maker's current page reads RA5 70-130, RA7 the same); the medium is the pick | D table, G pick | `RubMyFct` flat 1.0 near 65-85 °C: inside |
+| window, `rally-tarmac-soft` | 20-60 °C | the same table's RA9; the RA7+ (30-70) wins or ties everywhere in this model and the RA5 (70-110) never wins, so neither is a type (`notes/tyre-catalogue.md` "Two dry tarmac tyres") | D table, G pick | |
 | window, `rally-tarmac-wet` | 20-60 °C | Pirelli P Zero RW on the maker's page (rain, 20-60); `pirelli-rally-2016-ivalto` RKW/S 20-60 | D | |
 | window, `rally-gravel-hard` (kind 3) | 50-100 °C | Pirelli K4 / Scorpion AT6 (packed gravel): `pirelli-rally-2016-ivalto` K4 50-100 (K2 90-120), the maker's current page AT6 50-100 (AT4 90-130) | D table, G pick | |
 | window, `rally-gravel-soft` (kinds 4, 5) | 20-60 °C | Pirelli K6 / Scorpion AT8 (soft and sandy, wet-rated): `pirelli-rally-2016-ivalto` K6 20-60 (K8 10-40, KM6 10-50), current page AT8 20-60 | D table, G pick | |
 | window, `rally-snow` | none (grip whole) | no window found for studded winter rally tyres (Pirelli's Sottozero pages carry a surface rating, no °C); the physical car refuses snow | | |
 | **reference temperature** (grip factor 1), `rally-tarmac-dry` | 75 °C tread | what the levels stand for: the c_alpha 22.9 is bracketed by the R888R fit at a fixed 75 °C and 2.2 bar (`megaride-2024`, flat-track conditions, D); the μ 1.15 / 0.95 are the old default compound's, fitted at NGP's best-grip temperature (350 K = 77 °C, `rbr_tyre::fit` `setup`; NGP-derived, cross-check only); the WRC stage telemetry and the implied grip from stage times are warmed-tyre in-use values (no temperature stated). The sliding level checked against TRL PPR496 and TRR 621 is a ratio to the peak, which a common factor leaves alone (their tyres were at road temperature, not stated). Inside the window, so the factor is the curve's | D (75) with NGP at 77, G where a source is silent | NGP 77 °C |
+| reference, `rally-tarmac-soft` | 50 °C | inside its window, so a warm soft tyre has the medium's levels | G | |
 | reference, `rally-tarmac-wet` | 30 °C | the wet levels are TRL, Veith and wet-stage values with no tyre temperature stated; a tyre runs about 30 °C on a wet road against 60 on a dry one (Persson et al. 2005, `persson-2005-prb`, a calculation); Ejsmont's wet-road tyres 6-7 K cooler | G (D direction) | |
 | reference, `rally-gravel-hard` | 75 °C | the loose levels are NGP's free-rolling peak at its best-grip temperature (77 °C), with WRC gravel telemetry (in-use, no temperature stated); inside AT6's window | G (NGP-fit) | NGP 77 °C |
 | reference, `rally-gravel-soft` | 60 °C | as hard, but 77 °C lies above the soft compound's window (20-60): the reference is the highest temperature at which it still gives its whole grip, so a tyre inside its window gets the catalogue's level, not more | G | |

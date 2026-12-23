@@ -1074,7 +1074,7 @@ mod tests {
         let built = ty.build(&ty.reference_size());
         let params = built.thermal.unwrap();
         let mut warm = Brush::new(built.compound).with_thermal(params);
-        let mut cold = Brush::new(built.compound).with_thermal(params.unwarmed());
+        let mut cold = Brush::new(built.compound).with_thermal(params.on_stage(20.0, 20.0, 30.0));
         let mut plain = Brush::new(built.compound);
         // 8° of slip at 15 m/s for a second, past the peak: the preheated tyre is the plain brush, the cold one (30 K
         // under the window at 0.5 %/K) about 15 % short.
@@ -1090,7 +1090,7 @@ mod tests {
         assert_eq!(f_warm.left, f_plain.left);
         let ratio = f_cold.left / f_plain.left;
         assert!(tread::GRIP_FROM_TEMPERATURE && (0.8..0.9).contains(&ratio), "{ratio} {:?}", cold.tread_report());
-        // A restart puts the tyre back at its own start: the air's temperature without warmers.
+        // A restart puts the tyre back at its own start.
         cold.renew();
         assert!((cold.tread_report().unwrap().tread - 20.0).abs() < 1e-9, "{:?}", cold.tread_report());
     }

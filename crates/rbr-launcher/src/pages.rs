@@ -492,7 +492,7 @@ impl Form {
             self.precipitation,
             self.wear,
             self.tyre,
-            self.tyre_warmers,
+            (self.tyre_start, self.air),
             self.gravel_setup_maps.clone(),
         )
     }
