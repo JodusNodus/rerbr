@@ -581,7 +581,7 @@ contract: on the NGP path those three adapter extras, the trace's ffb torque and
 torque knots; on the physical path only the boot pose and start ground (placement, before the drive).
 
 The stage runs join `--car-tests` as test `stage`, named only (`--ct-tests stage`; the default all-tests
-run stays the pads). First run `scripts/playground-stage.sh` to prepare the default mixed Playground
+run stays the pads). First run `scripts/playground-stage.sh` to unpack the default mixed Playground
 route. Set `RBR_PLAYGROUND_STAGE` to its printed stem to use a separate build. The comparison ends
 one metre before the finish for interpolation. Use `RBR_CT_STAGES=504,345,615` for the original
 RSF tarmac, gravel and snow comparisons over the first 5 km. Both paths use the physical car through

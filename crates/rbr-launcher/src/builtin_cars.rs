@@ -1,7 +1,7 @@
 //! The built-in cars: each folder `data/cars/<id>/` with a `Cars/` subfolder in the repository (its `car.json` and
-//! everything under `Cars/`, nothing else) is embedded in the launcher binary (`build.rs` deflates them into
-//! `builtin-cars.zip` under `<id>/` and writes each car's version, a hash of its embedded files) and installed into
-//! the player's `vehicles/<id>/` as a spec car on the form's load ([`sync`]).
+//! everything under `Cars/`, nothing else) is embedded in the launcher binary (`rerbr-builtin-cars` deflates them
+//! under `<id>/` and writes each car's version, a hash of its embedded files) and installed into the player's
+//! `vehicles/<id>/` as a spec car on the form's load ([`sync`]).
 //!
 //! The folder is the game's, a copy of what this binary embeds: it carries the version it was written from
 //! ([`STAMP`]), and a load installs the car again whenever that is not this binary's (a new build of the game with
@@ -12,13 +12,9 @@ use std::io::{Cursor, Read, Write};
 use std::path::{Path, PathBuf};
 
 use rbr_ngp_car::fill::{self, Peer};
+use rerbr_builtin_cars::archive as embedded_archive;
 
 use crate::catalog::VEHICLES;
-
-/// The archive of every built-in car, `<id>/car.json` and `<id>/Cars/...`, built from the committed folders.
-static ARCHIVE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/builtin-cars.zip"));
-/// One `<id> <version>` line per built-in car.
-static VERSIONS: &str = include_str!(concat!(env!("OUT_DIR"), "/builtin-cars.txt"));
 
 /// The reference pack a built-in car's `ngp` namespace is filled from when the player has it, by car id: the pack
 /// the car's own physics was tuned on (`scripts/build-golf-car.sh` forces the same). Without it, the nearest pack.
@@ -35,7 +31,7 @@ pub fn reference_bank(id: &str) -> Option<&'static str> {
 
 /// The built-in cars with their versions, as `(id, version)`.
 pub fn embedded() -> Vec<(String, String)> {
-    versions(VERSIONS)
+    versions(rerbr_builtin_cars::VERSIONS)
 }
 
 fn versions(text: &str) -> Vec<(String, String)> {
@@ -117,7 +113,7 @@ pub fn sync(home: &Path, archive: &[u8], cars: &[(String, String)]) -> Vec<Strin
 /// namespaces filled where missing from the NGP packs in `corpus` ([`fill_missing`]). The errors.
 pub fn update(home: &Path, corpus: &[PathBuf]) -> Vec<String> {
     let cars = embedded();
-    let mut errors = sync(home, ARCHIVE, &cars);
+    let mut errors = sync(home, embedded_archive(), &cars);
     let ids: Vec<&str> = cars.iter().map(|(id, _)| id.as_str()).collect();
     errors.extend(fill_missing(home, &ids, corpus));
     errors
@@ -202,7 +198,7 @@ mod tests {
     /// The embedded archive builds and holds only the built-in cars: none until `data/cars/<id>/Cars` exists.
     #[test]
     fn the_embedded_archive_matches_its_versions() {
-        let zip = zip::ZipArchive::new(Cursor::new(ARCHIVE)).unwrap();
+        let zip = zip::ZipArchive::new(Cursor::new(embedded_archive())).unwrap();
         let ids = embedded();
         for name in zip.file_names().flatten() {
             assert!(ids.iter().any(|(id, _)| name.starts_with(&format!("{id}/"))), "{name}");
@@ -217,7 +213,7 @@ mod tests {
     fn every_embedded_car_installs_with_its_one_model() {
         let home = crate::test_dir("builtin-cars-embedded");
         for (id, version) in embedded() {
-            install(&home, ARCHIVE, &id, &version).unwrap();
+            install(&home, embedded_archive(), &id, &version).unwrap();
             let folder = home.join(VEHICLES).join(&id);
             let car = rbr_ngp_car::read_car(&folder.join("car.json")).unwrap();
             assert!(car.namespaces.is_empty(), "{id}: {:?}", car.namespaces.keys());
@@ -338,7 +334,7 @@ mod tests {
     fn an_installed_cars_liveries_are_offered() {
         let home = crate::test_dir("builtin-cars-liveries");
         for (id, version) in embedded() {
-            install(&home, ARCHIVE, &id, &version).unwrap();
+            install(&home, embedded_archive(), &id, &version).unwrap();
             let folder = home.join(VEHICLES).join(&id);
             let mut spec = rbr_ngp_car::read_car(&folder.join("car.json")).unwrap();
             spec.namespaces.insert("ngp".into(), Default::default());

@@ -401,13 +401,15 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   from its core (`EngineParams::for_spec`: `engine.idle_rpm`, `rev_limit_rpm`, `turbo`, the name, group and year for
   the cylinders, `notes/sound.md`). Favourites, recent picks and
   `[launcher] car=` are by name, so two library cars of one name (a pack car and its spec) are ambiguous there.
-- Built-in cars (ours, `builtin_cars.rs`, `build.rs`): each `data/cars/<id>/` with a `Cars/` folder in the repository
-  (its `car.json` and everything under `Cars/`, nothing else; the Golf) is deflated into `builtin-cars.zip` in
+- Built-in cars (ours, `builtin_cars.rs`, the crate `rerbr-builtin-cars`): each `data/cars/<id>/` with a `Cars/` folder in the repository
+  (its `car.json` and everything under `Cars/`, nothing else; the Golf and the A110) is deflated into `builtin-cars.zip` in
   `OUT_DIR` under `<id>/` and embedded in `rerbr` alone, with a version per car (a hash of its embedded file names and
   bytes; `builtin-cars.txt`). The folder `vehicles/<id>/` is the game's copy of it and follows the binary: at the
   form's load, before `add_vehicles` lists `vehicles/`, `builtin_cars::update` installs a car (staged in `.<id>.new`,
   renamed in, the folder replaced whole) whenever the folder's `builtin-version` file is not this binary's version,
   so a new build of the game brings its model and core, and a removed folder comes back. No settings key.
+  The archive stays out of the launcher's crate: with two cars (170 MB) its release build passed 18 GB of memory there,
+  1.9 GB with an empty archive.
   `--list`, `--command` and `--screenshot` (`Start::read_only`) install nothing. The embedded `car.json` is
   our core alone, so on every load a built-in car whose installed file has no `ngp` namespace is filled
   (`fill_missing`, peers loaded only then) from the NGP packs the catalog lists plus `<player>/cars/rsfdata/cars`
