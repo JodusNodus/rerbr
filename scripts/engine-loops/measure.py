@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Measure an engine's sound against its rpm: `measure.py WAV OUT.json [--rpm LO HI] [--trace CSV]`.
+"""Measure an engine's sound against its rpm: `measure.py WAV OUT.json [--rpm LO HI] [--fires N] [--trace CSV]`.
 
-The rpm is tracked from the firing order (a four-cylinder four-stroke fires twice a turn) unless a trace (`t,rpm,throttle`)
-gives it. Per 500 rpm band, on (rpm rising, or throttle over half) and off: the third-octave spectrum and the levels of the
+The rpm is tracked from the firing order (`--fires` a turn: 2 for a four-cylinder four-stroke) unless a trace
+(`t,rpm,throttle`) gives it. Per 500 rpm band, on (rpm rising, or throttle over half) and off: the third-octave spectrum and the levels of the
 half orders 0.5 to 12, in dB against the whole. Measuring only: nothing of the recording is kept.
 """
 import argparse, json
@@ -21,7 +21,7 @@ def frames(x):
     return np.abs(np.fft.rfft(x[idx] * w, axis=1)) ** 2
 
 
-def track(p, rate, lo, hi):
+def track(p, rate, lo, hi, fires=2.0):
     """The rpm per frame: a comb over the firing order's harmonics and the half orders, then a smooth path."""
     f = np.fft.rfftfreq(N, 1 / rate)
     lp = np.log10(p + 1e-12)
@@ -30,14 +30,14 @@ def track(p, rate, lo, hi):
     score = np.zeros((len(p), len(rpms)))
     for j, r in enumerate(rpms):
         base = r / 60
-        for order, weight in ((2, 2.0), (4, 1.0), (6, 0.8), (8, 0.5), (10, 0.3)):
-            k = base * order / (rate / N)
+        for order, weight in ((1, 2.0), (2, 1.0), (3, 0.8), (4, 0.5), (5, 0.3)):
+            k = base * fires * order / (rate / N)
             if k < len(f) - 2:
                 i = int(k)
                 score[:, j] += weight * np.maximum(lp[:, i] * (1 - k + i) + lp[:, i + 1] * (k - i), -0.5)
         # Half the true speed scores the same harmonics: what lies between them must be missing.
-        for order, weight in ((1.5, 0.4), (2.5, 0.6), (3, 0.3), (3.5, 0.3), (5, 0.3), (7, 0.3)):
-            k = base * order / (rate / N)
+        for order, weight in ((0.75, 0.4), (1.25, 0.6), (1.5, 0.3), (1.75, 0.3), (2.5, 0.3), (3.5, 0.3)):
+            k = base * fires * order / (rate / N)
             if k < len(f) - 2:
                 score[:, j] -= weight * np.clip(lp[:, int(round(k))], -0.3, 0.6)
     # Viterbi: up to 4 steps of 0.9 % a frame (46 ms).
@@ -61,6 +61,7 @@ def main():
     a = argparse.ArgumentParser()
     a.add_argument("wav"), a.add_argument("out")
     a.add_argument("--rpm", nargs=2, type=float, default=(2500, 8500))
+    a.add_argument("--fires", type=float, default=2.0)
     a.add_argument("--trace"), a.add_argument("--part", nargs=2, type=float, help="the seconds to read")
     a = a.parse_args()
     rate, x = wavfile.read(a.wav)
@@ -78,7 +79,7 @@ def main():
         on = np.interp(at, t[:, 0], t[:, 2]) > 0.5
         good = np.abs(np.gradient(rpm)) < 400
     else:
-        rpm, score = track(p, rate, *a.rpm)
+        rpm, score = track(p, rate, *a.rpm, a.fires)
         rate_of = np.gradient(np.convolve(rpm, np.ones(5) / 5, "same"))
         on, off = rate_of > 8, rate_of < -25
         good = (score > np.percentile(score, 40)) & (on | off)
@@ -106,8 +107,9 @@ def main():
     json.dump({"bands": BANDS.round().tolist(), "orders": orders.tolist(), "at": out}, open(a.out, "w"))
     for k, v in out.items():
         t = dict(zip(orders, v["orders"]))
-        print(k, v["frames"], "level", v["level"], "tonal", v["tonal"], "| o2,4,6,8:", *(t[o] for o in (2, 4, 6, 8)),
-              "| o1,3,5:", *(t[o] for o in (1, 3, 5)), "| o.5,1.5,2.5:", *(t[o] for o in (0.5, 1.5, 2.5)))
+        fires = [o for o in orders if (o / a.fires) % 1 == 0]
+        print(k, v["frames"], "level", v["level"], "tonal", v["tonal"], "| firing:", *(t[o] for o in fires[:4]),
+              "| strongest other:", max((v, float(o)) for o, v in t.items() if o not in fires))
 
 
 if __name__ == "__main__":

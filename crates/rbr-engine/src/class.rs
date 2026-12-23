@@ -124,10 +124,22 @@ const fn fact(folder: &'static str, cylinders: u32) -> Fact {
     Fact { folder, cylinders: Some(cylinders), actuation: None, idle: None, anti_lag: None }
 }
 
-const FACTS: [Fact; 12] = [
+const FACTS: [Fact; 24] = [
+    fact("Audi_quattro_Grp4", 5),
+    fact("Audi_quattro_A1_GrpB", 5),
     fact("Audi_quattro_A2_GrpB", 5),
+    fact("Audi_Sport_quattro_GrpB", 5),
+    fact("Audi_200_quattro_GrpA", 5),
+    fact("BMW_M1_GrpB", 6),
+    fact("BMW_M3_E36_GrpA", 6),
+    fact("Lancia_Stratos_HF_Grp4", 6),
+    fact("Lotus_Exige_S_RGT", 6),
+    fact("Porsche_911_GT3_RS_2007_RGT", 6),
+    fact("Porsche_911_GT3_RS_2010_RGT", 6),
+    fact("Aston_Martin_Vantage_RGT", 8),
     fact("Porsche_911_SC_3.0_Grp4", 6),
     fact("Porsche_911_SC_RS_GrpB", 6),
+    fact("Ford_Fiesta_Mk_VIII_R2", 3),
     fact("Ford_Fiesta_Rally3", 3),
     fact("Ford_Fiesta_Rally3_Evo", 3),
     fact("Ford_Fiesta_Rally4", 3),
@@ -271,6 +283,15 @@ mod tests {
         assert_eq!((r_c("Rally 2", true), r_c("Group R5", true), r_c("WRC 1.6", true)), (10.5, 10.5, 12.5));
         assert_eq!(r_c("Group A8", false), 11.0);
         assert_eq!(classify(&car("Renault_Clio_III_R3_ngp6", "Group R3", 2007), false).actuation, Actuation::Dbw);
+    }
+
+    #[test]
+    fn the_cars_that_are_no_fours_have_their_cylinders() {
+        let count = |folder: &str, turbo| classify(&car(folder, "Group B", 1984), turbo).cylinders;
+        assert_eq!([count("Audi_200_quattro_GrpA_ngp6", true), count("Audi_Sport_quattro_GrpB_ngp6", true)], [5; 2]);
+        assert_eq!([count("BMW_M3_E36_GrpA_ngp6", false), count("Lancia_Stratos_HF_Grp4_ngp6", false)], [6; 2]);
+        assert_eq!([count("Ford_Fiesta_Mk_VIII_R2_ngp6", true), count("Toyota_GR_Yaris_Rally2_ngp7", true)], [3; 2]);
+        assert_eq!([count("Aston_Martin_Vantage_RGT_ngp6", false), count("BMW_M3_E30_GrpA_ngp6", false)], [8, 4]);
     }
 
     #[test]

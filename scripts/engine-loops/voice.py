@@ -2,7 +2,7 @@
 induction, the valve gear and the cabin. The values are `voices.json`'s, fitted by `fit.py`."""
 import numpy as np
 from scipy import fft as sfft
-import intake, pipes
+import engines, intake, pipes
 
 RATE = 44100
 # name: (low, high, log scale, what it is)
@@ -24,7 +24,13 @@ VALUES = {
     "panel_hz": (350, 2200, True, "and where it sits"),
 }
 # The cabin's first mode (Hz), the induction heard outside against the exhaust, the speed's wander (rms share).
-FIXED = {"golf": dict(boom_hz=115, ext=0.30, wander=0.0035), "a110": dict(boom_hz=135, ext=0.45, wander=0.0045)}
+FIXED = {
+    "golf": dict(boom_hz=115, ext=0.30, wander=0.0035), "a110": dict(boom_hz=135, ext=0.45, wander=0.0045),
+    "i3t": dict(boom_hz=115, ext=0.12, wander=0.0035), "i4": dict(boom_hz=115, ext=0.40, wander=0.0035),
+    "i4t": dict(boom_hz=110, ext=0.12, wander=0.0035), "boxer4t": dict(boom_hz=110, ext=0.12, wander=0.0045),
+    "i5t": dict(boom_hz=110, ext=0.12, wander=0.0040), "i6": dict(boom_hz=120, ext=0.40, wander=0.0035),
+    "v8": dict(boom_hz=100, ext=0.25, wander=0.0045),
+}
 
 
 def rms(x):
@@ -34,6 +40,9 @@ def rms(x):
 def sources(car, on, rpm, raw):
     """What does not depend on the values: one loop's pressure, noises and induction."""
     n = len(raw)
+    if "turbo" in engines.CARS[car]:
+        # Without the compressor's whistle, which does not follow the crank (the game has its own turbo).
+        raw = np.fft.irfft(np.fft.rfft(raw) / (1 + (np.fft.rfftfreq(n, 1 / RATE) / 3000) ** 8), n)
     cycles = int(round(n / RATE * rpm / 120))
     f = np.fft.rfftfreq(n, 1 / RATE)
     rng = np.random.default_rng(rpm + on)
@@ -42,7 +51,9 @@ def sources(car, on, rpm, raw):
     take = intake.loop(car, rpm, cycles, rpm)
     take = np.interp(np.arange(n) / n, np.arange(len(take)) / len(take), take)
     phase = np.arange(n) / n * cycles
-    env = 0.35 + sum(np.exp(-((phase * 8 + k * 0.5) % 8) / 0.10) * rng.uniform(0.6, 1.1) for k in range(16)) * 0.5
+    # Every valve shuts once a cycle.
+    shuts = 2 * engines.count(car)
+    env = 0.35 + sum(np.exp(-((phase * shuts + k * 0.5) % shuts) / 0.10) * rng.uniform(0.6, 1.1) for k in range(2 * shuts)) * 0.5
     ticks = env * noise((f / 1800) ** 2 / (1 + (f / 1800) ** 2) / (1 + (f / 5200) ** 4))
     # The bare cabin: a short dense room.
     walls = np.random.default_rng(7)

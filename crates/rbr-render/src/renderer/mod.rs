@@ -125,6 +125,8 @@ pub struct Renderer {
     wetness: f32,
     /// The car's dirt ([`Renderer::set_car_dirt`]).
     car_dirt: crate::dirt::CarDirt,
+    /// Where its wheels are ([`Renderer::set_car_wheels`]).
+    car_wheels: Option<crate::dirt::Wheels>,
     /// How much sun gets into the cabin ([`Renderer::set_cabin_sun`]) and the car body's model space to stage space
     /// ([`Renderer::set_car_body`]).
     cabin_sun: Option<crate::car::cabin::SunIn>,
@@ -354,9 +356,14 @@ impl Renderer {
         self.render_scale = scale.clamp(0.25, 1.0);
     }
 
-    /// Sets the car's dirt, which `CarPaint` faces blend their dirt map in by (`crate::dirt`).
+    /// Sets the car's dirt, which its outside takes by its shape (`crate::dirt`).
     pub fn set_car_dirt(&mut self, dirt: crate::dirt::CarDirt) {
         self.car_dirt = dirt;
+    }
+
+    /// Sets where the car's wheels are, about which its body's dirt lies; without them the body takes none.
+    pub fn set_car_wheels(&mut self, wheels: crate::dirt::Wheels) {
+        self.car_wheels = Some(wheels);
     }
 
     /// Sets whether the camera is outside the car (the reflections' interior flag).

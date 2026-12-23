@@ -403,8 +403,8 @@ pub struct Shade {
     /// A lit part the game always draws (`lights::Switch::steady`): its lamp's kind number, so that it glows only
     /// while a lamp of that kind near it is lit; 0 for one drawn only while its lamp is lit.
     pub glow_kind: u8,
-    /// `CarPaint`'s dirt map (`Dirt`, `<car>_external_mud.dds`), blended in by the car's dirt level (`crate::dirt`).
-    pub dirt: Option<TextureRef>,
+    /// Takes the body's dirt by the car's dirt level (ours, [`crate::dirt::body`]).
+    pub dirt: bool,
     /// An exterior pane's mud film by the car's dirt level (ours, [`crate::dirt::grime`]): 0 none, else its share in
     /// tenths.
     pub grime: u8,
@@ -437,7 +437,8 @@ impl Shade {
                 | u32::from(self.glow.is_some()) << 3
                 | u32::from(self.grime) << 4
                 | u32::from(self.glow_kind) << 12
-                | u32::from(self.albedo_lift) << 20,
+                | u32::from(self.albedo_lift) << 20
+                | u32::from(self.dirt) << 28,
             glow[0],
             glow[1],
             glow[2],
@@ -464,7 +465,7 @@ impl Shade {
 
 impl PartialEq for Shade {
     fn eq(&self, other: &Shade) -> bool {
-        self.bits() == other.bits() && self.dirt == other.dirt
+        self.bits() == other.bits()
     }
 }
 
@@ -473,7 +474,6 @@ impl Eq for Shade {}
 impl std::hash::Hash for Shade {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
         self.bits().hash(state);
-        self.dirt.hash(state);
     }
 }
 

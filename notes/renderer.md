@@ -915,7 +915,7 @@ probably fit the wrong hour.
   additions off are byte for byte (dry overcast 3 pixels of 2M one level off, the codegen)): clear-coat roughness
   halved, base 15% darker and 40% more saturated (negative channels clamped: they made yellow decals lavender
   through `pow`); beads and streaks tilt the reflection's normal in the car's model space, faded out over 6 to 18
-  m; the body takes grime low down (it has no ambient occlusion). Scene pass on the Luceram fly-by (1080p, ultra)
+  m; the body is shaded low down (it has no ambient occlusion). Scene pass on the Luceram fly-by (1080p, ultra)
   1.73 to 1.74 ms (2026-10-28); the cockpit view's exterior paint past the A-pillar changes too, the cabin does
   not.
 - Overcast is the section's cloud word, not `UseFog` alone (which also marks fog under a clear or broken sky: those
@@ -1400,14 +1400,22 @@ swaps the `Predicate = on/off` parts and restarts the flare fade.
   front-outer edge (`tests/car_data.rs`); the swing matches the body's world rotation for a hung door. No
   natural door detach found yet (the door functor tables want a ~9000-magnitude door-panel impact; the best
   observed crash gave 8814 on a front table), so a hung or detached door still wants a before/after capture.
-- Dirt (`dirt.rs`): each tyre payload adds `mass * 1e-5`, capped 0.9; `CarPaint` lerps by the `Dirt` map. Ours: the
-  colour, tyre dirt by `TireDirt` (never made in 1.02), side and rear glass grime (at most 55 %, the wet mud keeping
+- Body dirt by the car's shape (ours, 2026-12-23; `car_dirt.wgsl` `body_dirt`, `dirt::body`, `dirt::Wheels`): no car's
+  `Dirt` or `TireDirt` map is read (of 114 RSF cars 108 paint one, covering 1 to 30 % on average, 36 have an empty
+  `TireDirt`; AC imports have none). Exposure from the place and normal on the car at rest, about the wheels' places:
+  arches, sills, behind each axle and the tail most, the nose less, bonnet and roof little. A front moves up the exposure
+  with `Look::body` (`BODY_FILL`: half after about a minute of gravel, nearly full in four; the game's level is full in
+  ten seconds). Dust soft, mud in spots, snow in lumps. Outside `e_` parts, `CarTextureNoDirt` trim too; not lamps,
+  glass or what is inside. A part that moves on its own keeps its dirt. `CarPaint` with no `Dirt` map is no longer a
+  lamp's lens (`car::shading::role`).
+  Cost 0.08 ms of the lit pass with the car large in a 1080p frame.
+- Dirt (`dirt.rs`): each tyre payload adds `mass * 1e-5`, capped 0.9, the wheels' and panes' level. 1.02's `CarPaint`
+  lerps by the `Dirt` map. Ours: the colour, side and rear glass grime (at most 55 %, the wet mud keeping
   40 % of the reflection).
 - Dirt by surface (ours, `dirt::CarDirt::look`): the level from the mud and snow thrown, 0.3 of the water and 0.01 of
   the rest, so dry tarmac stays near clean (0.1 still filled a car to 0.79 in 98 s of clean tarmac, 2026-10-28);
   colour from the stage's dust (dry) to the game's mud tinted by it (wet, keeping 35% of the reflection) to packed
-  snow by the snow's share; dirt maps' alpha raised to its square root; none on the cabin's interior set (with
-  `cabin`). Cost within noise (9.06 vs 9.05 ms); additions off byte for byte (2026-10-27).
+  snow by the snow's share; none on the cabin's interior set (with `cabin`). Cost within noise (9.06 vs 9.05 ms); additions off byte for byte (2026-10-27).
 - Wheel and mud flap spatter (ours, `dirt::spatter`): parts named `e_wheel*` and `e_mudflap*` take the dirt colour as
   a film plus spots by the level. No brake dust: the rim is in the wheel's mesh.
 

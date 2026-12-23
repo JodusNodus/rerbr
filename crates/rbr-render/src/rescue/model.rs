@@ -27,7 +27,7 @@ const PAINT: Shade = Shade {
     role: FaceRole::Body,
     glow: None,
     glow_kind: 0,
-    dirt: None,
+    dirt: false,
     grime: 0,
     finish: None,
     albedo_lift: 0,
