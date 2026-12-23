@@ -353,13 +353,6 @@ pub enum Pace {
     Free,
 }
 
-fn replay_input(frame: &Logged) -> Input {
-    match Payload::read(&frame.payload) {
-        Ok(Payload::Input(input)) => input,
-        _ => Input::default(),
-    }
-}
-
 /// `--replay`: serves the real-time protocol with a replay's `frames` (`rbr_recording::replay`, the frames of its last
 /// start) in place of the viewer's input, each run as the clock ran it and compared with the drive's substeps and
 /// digest. The viewer's PAUSE and RESUME stop and go on, RESTART starts the replay over; at its end the clock waits
@@ -394,24 +387,6 @@ pub fn serve_replay<'a>(
         compare(live, 0, first, live.next_step() - live.start)?;
         write(output, &answer).map_err(|e| e.to_string())?;
         Ok(Answering::new(live))
-    };
-    // Two builds wrote identical six-field stick arguments. On a digest mismatch try the
-    // earlier held-stick rule once, checking the entire prefix, including the failed frame.
-    // Rebuild picture timing without sending the viewer or trace any frame twice.
-    let retry = |live: &mut Live<'a>, through: usize| -> Option<Answering> {
-        if !frames[..=through].iter().all(Logged::checked) || !live.initial_game.try_early_stick_fade() {
-            return None;
-        }
-        live.restart();
-        let mut answering = start(live, &mut std::io::sink()).ok()?;
-        for (i, frame) in rest[..through].iter().enumerate() {
-            let (_, substeps) = live.run(&frame.payload, frame.periods, false).ok()?;
-            compare(live, i + 1, frame, substeps).ok()?;
-            if i + 1 < through {
-                answering.after(live, frame.periods, replay_input(frame));
-            }
-        }
-        Some(answering)
     };
     let feed = wait_first(&shared);
     if feed.end.is_some() {
@@ -477,14 +452,7 @@ pub fn serve_replay<'a>(
             }
             let (_, substeps) = live.run(&frame.payload, frame.periods, false)?;
             if !free {
-                if let Err(error) = compare(&live, next + 1, frame, substeps) {
-                    if substeps != frame.substeps {
-                        return Err(error);
-                    }
-                    let before = Instant::now();
-                    answering = retry(&mut live, next + 1).ok_or(error)?;
-                    origin += before.elapsed();
-                }
+                compare(&live, next + 1, frame, substeps)?;
             }
             if let Some((at, model)) = tyre.filter(|&(at, _)| !free && live.next_step() >= at) {
                 live.switch_tyre_model(model)?;
@@ -498,7 +466,11 @@ pub fn serve_replay<'a>(
                     trace.frame(&live, substeps, &live.control)?;
                 }
             }
-            if let Some(answer) = answering.after(&mut live, frame.periods, replay_input(frame)) {
+            let input = match Payload::read(&frame.payload) {
+                Ok(Payload::Input(input)) => input,
+                _ => Input::default(),
+            };
+            if let Some(answer) = answering.after(&mut live, frame.periods, input) {
                 write(&mut output, &answer).map_err(|e| e.to_string())?;
             }
         }

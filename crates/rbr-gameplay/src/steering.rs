@@ -2,7 +2,7 @@
 //!
 //! The device side ([`stick`]) reads a stick's round gate as square and takes its dead zone and saturation; the poll
 //! then selects the filter's stick cell ([`STICK_CELL`]), which the 1.02 poll never selects. In the filter
-//! the stick uses [`Stick::response`] or the legacy replay curve, then steps at our rates with optional speed fade.
+//! the stick takes [`Stick::response`] (an older replay's, the curve alone: [`Steering::steer`]) and steps at our rates.
 //! The keys' cell steps at our rates with the grid's fade. Without [`Steering`]'s parts the grid steps as the 1.02's.
 
 use crate::filter::Cell;
@@ -14,7 +14,7 @@ pub const BUTTON_CELL: u32 = 3;
 
 /// The speed curve's `k` leaves 0 at this speed (m/s, the fade's speed: `crate::filter::notify_a`). Fitted on the
 /// wheel drives (`harness/steer_fit.py`, `notes/steering-input.md`): a square from about 3.5 m/s, linear only at walking
-/// pace. Slides release the curve independently of speed from v2 onward.
+/// pace. A slide releases the curve ([`Stick::response`]).
 const CURVE_FROM: f32 = 1.5;
 /// Its rise per m/s above [`CURVE_FROM`], up to 1 (a square).
 const CURVE_SLOPE: f32 = 0.5;
@@ -38,21 +38,13 @@ impl Rates {
     }
 }
 
-/// A replay's stepping command identifies the response used to record its stick inputs.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum StickModel {
-    Legacy,
-    /// v2 scales both rates with the current lock, including during a return from outside it.
-    Progressive,
-    /// v3 keeps the return time bounded when the available lock shrinks.
-    BoundedReturn,
-}
-
 /// The stick's filtering: its rates, the speed curve's share of `k` (1 is [`k`] as fitted, 0 linear), and optional
 /// speed fade (`fade` share at `fade_speed` m/s, releasing to full deflection by `slip_angle` degrees of car slip).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Stick {
-    pub model: StickModel,
+    /// The three-field command of the releases up to alpha.11, for their replays: the curve on the filter's own speed
+    /// ([`Steering::steer`]), no fade and no slip release.
+    pub legacy: bool,
     pub rates: Rates,
     pub curve: f32,
     pub fade: f32,
@@ -63,7 +55,7 @@ pub struct Stick {
 impl Default for Stick {
     fn default() -> Self {
         Self {
-            model: StickModel::BoundedReturn,
+            legacy: false,
             rates: Rates { rise: 20.0, fall: 20.0 },
             curve: 1.0,
             fade: 0.75,
@@ -74,24 +66,16 @@ impl Default for Stick {
 }
 
 impl Stick {
-    /// `RISE,FALL,CURVE[,FADE,FADE_SPEED_MPS,SLIP_ANGLE]`, curve and fade in percent, fade speed in m/s, slip angle in
-    /// degrees. Unversioned commands in existing replays keep the original curve and fade order.
-    /// Both v2 and v3 carry all six fields, even without fade, since slip also releases the curve.
+    /// `RISE,FALL,CURVE,FADE,FADE_SPEED_MPS,SLIP_ANGLE` (`--stick-steering`), the curve and fade in percent, the fade
+    /// speed in m/s, the slip angle in degrees; or an older replay's `RISE,FALL,CURVE` ([`Stick::legacy`]).
     pub fn parse(text: &str) -> Option<Stick> {
-        let (model, text) = match text.split_once(',') {
-            Some(("v3", rest)) => (StickModel::BoundedReturn, rest),
-            Some(("v2", rest)) => (StickModel::Progressive, rest),
-            _ => (StickModel::Legacy, text),
-        };
-        let parts = parse_numbers(text)?;
-        match *parts.as_slice() {
-            [rise, fall, curve] if model == StickModel::Legacy => Some(Stick {
-                model,
+        match *parse_numbers(text)?.as_slice() {
+            [rise, fall, curve] => Some(Stick {
+                legacy: true,
                 rates: Rates { rise, fall },
                 curve: curve / 100.0,
                 fade: 0.0,
-                fade_speed: fade_speed_mps(250.0),
-                slip_angle: 60.0,
+                ..Stick::default()
             }),
             [rise, fall, curve, fade, fade_speed, slip_angle]
                 if FADE_RANGE.contains(&fade)
@@ -99,7 +83,7 @@ impl Stick {
                     && SLIP_ANGLE_RANGE.contains(&slip_angle) =>
             {
                 Some(Stick {
-                    model,
+                    legacy: false,
                     rates: Rates { rise, fall },
                     curve: curve / 100.0,
                     fade: fade / 100.0,
@@ -112,24 +96,11 @@ impl Stick {
     }
 
     pub fn arg(&self) -> String {
-        if self.model == StickModel::Legacy && self.fade == 0.0 {
-            format!("{},{},{}", self.rates.rise, self.rates.fall, percent(self.curve))
-        } else {
-            format!(
-                "{}{},{},{},{},{},{}",
-                match self.model {
-                    StickModel::BoundedReturn => "v3,",
-                    StickModel::Progressive => "v2,",
-                    StickModel::Legacy => "",
-                },
-                self.rates.rise,
-                self.rates.fall,
-                percent(self.curve),
-                percent(self.fade),
-                self.fade_speed,
-                self.slip_angle
-            )
+        let released = format!("{},{}", self.rates.arg(), percent(self.curve));
+        if self.legacy {
+            return released;
         }
+        format!("{released},{},{},{}", percent(self.fade), self.fade_speed, self.slip_angle)
     }
 }
 
@@ -171,15 +142,9 @@ fn numbers<const N: usize>(text: &str) -> Option<[f32; N]> {
     parse_numbers(text)?.try_into().ok()
 }
 
-/// Express a share as a percentage without binary rounding noise for common tenths/hundredths (e.g. `0.6` -> `60`).
+/// A share in percent, to 0.01: `0.6` is `60`, without its binary noise.
 fn percent(share: f32) -> f32 {
-    let pct = share * 100.0;
-    let rounded = (pct * 100.0).round() / 100.0;
-    if (pct - rounded).abs() <= 1e-4 {
-        rounded
-    } else {
-        pct
-    }
+    (share * 10_000.0).round() / 100.0
 }
 
 /// Ours in the filter, for the steering channel: the stick's cell and the keys' rates. `None` leaves the grid's.
@@ -190,7 +155,8 @@ pub struct Steering {
 }
 
 impl Steering {
-    /// The grid and legacy steering path. The original curve uses the slip-adjusted speed.
+    /// The cell and target the steering channel steps with, for the cell `select` the poll chose, the grid's cell
+    /// `grid` and the raw target `a` at the fade's speed `speed`. The stick here is a [`Stick::legacy`] one.
     pub(crate) fn steer(&self, select: u32, grid: &Cell, a: f32, speed: f32) -> (Cell, f32) {
         match (select, self.stick, self.keys) {
             (STICK_CELL, Some(stick), _) => {
@@ -202,27 +168,14 @@ impl Steering {
                     c3: 0.0,
                     rise: stick.rates.rise,
                     fall: stick.rates.fall,
-                    fade: stick.fade,
-                    fade_speed: if stick.fade > 0.0 { stick.fade_speed } else { 0.0 },
+                    fade: 0.0,
+                    fade_speed: 0.0,
                 };
                 (cell, shaped(a, speed, stick.curve))
             }
             (BUTTON_CELL, _, Some(keys)) => (Cell { active: true, rise: keys.rise, fall: keys.fall, ..*grid }, a),
             _ => (*grid, a),
         }
-    }
-
-    /// With legacy commands only a stick with fade enabled recomputes the target for a held input.
-    /// Without live motion, use the filter's usual speed.
-    pub(crate) fn stick_fade_speed(&self, select: u32, speed: f32, motion: Option<(f32, [f32; 4])>) -> Option<f32> {
-        let stick = self.stick?;
-        if select != STICK_CELL || stick.fade == 0.0 {
-            return None;
-        }
-        Some(match motion {
-            Some((fwd, vector)) => crate::filter::notify_a_slip_angle(fwd, vector, stick.slip_angle),
-            None => speed,
-        })
     }
 }
 
@@ -383,45 +336,12 @@ mod tests {
     const DT: f32 = 0.007;
 
     #[test]
-    fn only_unversioned_fade_can_replay_the_held_stick_shortcut() {
-        use crate::filter::{Filter, Grid, Raw};
-        let filter = |arg| {
-            Filter::new(Grid::from_settings(&crate::ini::Ini::default()))
-                .with_steering(Steering { stick: Some(Stick::parse(arg).unwrap()), keys: None })
-        };
-        for arg in ["3,5,100", "3,5,100,0,50,40", "v2,3,5,100,50,50,40", "v3,3,5,100,50,50,40"] {
-            assert!(!filter(arg).try_early_stick_fade(), "{arg}");
-        }
-        let mut later = filter("3,5,100,50,50,40");
-        let mut early = later.clone();
-        assert!(early.try_early_stick_fade());
-        assert!(!early.try_early_stick_fade());
-        let mut raw = Raw::default();
-        (raw.channels[0], raw.select[0]) = (1.0, STICK_CELL);
-        for f in [&mut early, &mut later] {
-            f.notify(&raw);
-            for _ in 0..60 {
-                f.tic(DT);
-            }
-            assert_eq!(f.tic(DT).channels[0], 1.0);
-            f.set_motion(Some((1.0, [0.0, -1.0, 0.0, 0.0])));
-        }
-        assert_eq!(early.tic(DT).channels[0], 1.0);
-        assert_eq!(later.tic(DT).channels[0], 0.99);
-    }
-
-    #[test]
-    fn replay_headers_keep_the_original_filter_or_the_progressive_one() {
+    fn a_replay_s_header_keeps_the_filter_it_was_driven_with() {
         use crate::filter::{Filter, Grid, Raw};
         use rbr_recording::replay::{header, read_args};
-        // Half stick, 300 km/h and 10 degrees slip. The legacy six-field command is still
-        // saturated here, while v2 and v3 have already released some of both the curve and the lock.
-        for (arg, expected) in [
-            ("3,5,100", 0.25),
-            ("3,5,100,50,50,40", 0.125),
-            ("v2,3,5,100,50,50,40", 0.20166),
-            ("v3,3,5,100,50,50,40", 0.20166),
-        ] {
+        // Half stick, 300 km/h and 10 degrees of slip: the released command's square, and the fade with some of both
+        // the curve and the lock released.
+        for (arg, expected) in [("3,5,100", 0.25), ("3,5,100,50,50,40", 0.20166)] {
             let args = vec!["--stick-steering".to_string(), arg.to_string()];
             let saved = read_args(header(&args).as_slice()).unwrap();
             let stick = Stick::parse(&saved[1]).unwrap();
@@ -446,7 +366,7 @@ mod tests {
         settings.stick.fade = 0.0;
         settings.stick.slip_angle = 30.0;
         let [_, arg, _, _] = settings.stepping_args();
-        assert_eq!(arg, "v3,20,20,100,0,50,30");
+        assert_eq!(arg, "20,20,100,0,50,30");
         let stick = Stick::parse(&arg).unwrap();
         assert_eq!(stick, settings.stick);
         assert_eq!(stick.preview(50.0, 0.0).target(0.5), 0.25);
@@ -525,30 +445,22 @@ mod tests {
     }
 
     #[test]
-    fn v2_replays_keep_the_original_return_rate_after_lock_shrinks() {
+    fn a_return_ends_at_the_shrunk_lock_and_the_next_takes_its_rate() {
         use crate::filter::{Filter, Grid, Raw};
-        for (version, scale) in [("v2", 0.05), ("v3", 1.0)] {
-            let stick = Stick::parse(&format!("{version},3,5,100,95,50,40")).unwrap();
-            let mut filter = Filter::new(Grid::from_settings(&crate::ini::Ini::parse("")))
-                .with_steering(Steering { stick: Some(stick), keys: None });
-            let mut raw = Raw::default();
-            (raw.channels[0], raw.select[0]) = (1.0, STICK_CELL);
-            filter.notify(&raw);
-            filter.set_motion(Some((50.0, [50.0, -50.0, 0.0, 0.0])));
-            for _ in 0..60 {
-                filter.tic(DT);
-            }
-            filter.set_motion(Some((50.0, [0.0, -50.0, 0.0, 0.0])));
-            let first = filter.tic(DT).channels[0];
-            assert!((first - (1.0 - 5.0 * scale * DT)).abs() < 1e-6);
-            // Holding to the new limit must clear any extra rate before the next release.
-            for _ in 0..600 {
-                filter.tic(DT);
-            }
-            raw.channels[0] = 0.0;
-            filter.notify(&raw);
-            assert!((filter.tic(DT).channels[0] - 0.05 * (1.0 - 5.0 * DT)).abs() < 1e-6);
-        }
+        let stick = Stick::parse("3,5,100,95,50,40").unwrap();
+        let mut filter = Filter::new(Grid::from_settings(&crate::ini::Ini::parse("")))
+            .with_steering(Steering { stick: Some(stick), keys: None });
+        let mut raw = Raw::default();
+        (raw.channels[0], raw.select[0]) = (1.0, STICK_CELL);
+        filter.notify(&raw);
+        filter.set_motion(Some((50.0, [50.0, -50.0, 0.0, 0.0])));
+        assert_eq!((0..60).map(|_| filter.tic(DT).channels[0]).last(), Some(1.0));
+        filter.set_motion(Some((50.0, [0.0, -50.0, 0.0, 0.0])));
+        assert!((filter.tic(DT).channels[0] - (1.0 - 5.0 * DT)).abs() < 1e-6);
+        let held = (0..60).map(|_| filter.tic(DT).channels[0]).last().unwrap();
+        raw.channels[0] = 0.0;
+        filter.notify(&raw);
+        assert!((filter.tic(DT).channels[0] - held * (1.0 - 5.0 * DT)).abs() < 1e-6);
     }
 
     #[test]
@@ -697,11 +609,8 @@ mod tests {
         assert_eq!(Settings::parse(&read.to_text()), read);
         let [_, stick, _, keys] = read.stepping_args();
         assert_eq!((Stick::parse(&stick), Rates::parse(&keys)), (Some(read.stick), Some(read.keys)));
-        assert_eq!(stick, "v3,20,20,150,55,50,25", "180 km/h is 50 m/s on the command line");
+        assert_eq!(stick, "20,20,150,55,50,25", "180 km/h is 50 m/s on the command line");
         assert_eq!(Stick::parse("3,5,100").unwrap().fade, 0.0);
-        assert!(Stick::parse("v2,3,5,100").is_none());
-        assert!(Stick::parse("v3,3,5,100").is_none());
-        assert!(Stick::parse("v4,3,5,100,50,50,40").is_none());
         assert_eq!(Stick::parse("1,2"), None);
         assert_eq!(Stick::parse("3,5,100,99,50,30"), None);
         assert_eq!(Stick::parse("3,5,100,50,50,0"), None);
@@ -723,9 +632,8 @@ mod tests {
             let share = expected / 100.0;
             assert_eq!(percent(share), expected, "{expected}");
         }
-        assert_eq!(percent(1.0 / 3.0), (1.0_f32 / 3.0) * 100.0);
         let noisy = Stick { fade: 0.6, curve: 0.59, ..Stick::default() };
-        assert_eq!(noisy.arg(), "v3,20,20,59,60,50,40");
+        assert_eq!(noisy.arg(), "20,20,59,60,50,40");
         assert_eq!(Settings { stick: noisy, ..Settings::default() }.entries()[4].1, "59");
         assert_eq!(Settings { stick: noisy, ..Settings::default() }.entries()[5].1, "60");
     }
@@ -736,14 +644,7 @@ mod tests {
         let grid = Grid::from_settings(&crate::ini::Ini::parse(""));
         let mut raw = Raw::default();
         (raw.channels[0], raw.select[0]) = (1.0, STICK_CELL);
-        let stick = Stick {
-            model: StickModel::Legacy,
-            rates: Rates { rise: 20.0, fall: 20.0 },
-            curve: 1.0,
-            fade: 0.5,
-            fade_speed: 50.0,
-            slip_angle: 30.0,
-        };
+        let stick = Stick { fade: 0.5, fade_speed: 50.0, slip_angle: 30.0, ..Stick::default() };
         let mut filter = Filter::new(grid).with_steering(Steering { stick: Some(stick), keys: None });
         filter.notify(&raw);
         // Straight ahead at 50 m/s: full 50 % fade -> 0.50 max deflection.
@@ -769,7 +670,7 @@ mod tests {
         filter.set_speed(50.0);
         filter.set_motion(Some((50.0, [0.0, -50.0, 0.0, 0.0])));
         let first = filter.tic(DT).channels[0];
-        assert_eq!(first, 1.0 - stick.rates.fall * 0.5 * DT);
+        assert_eq!(first, 1.0 - stick.rates.fall * DT, "the return keeps the rate of the lock it started from");
         assert_eq!((0..100).map(|_| filter.tic(DT).channels[0]).last(), Some(0.5));
     }
 

@@ -865,63 +865,6 @@ fn a_realtime_ngp_drive_steps_once_a_frame_and_replays_through_frames() {
     });
 }
 
-/// The same unversioned header must play both sides of the held-stick fix. Drive away
-/// holding full lock, then compare the answers including the frame that selects the rule.
-#[test]
-fn replay_resolves_the_six_field_stick_from_the_recorded_digests() {
-    use rbr_gameplay::steering::Stick;
-    use rbr_recording::input::CELL_STICK;
-    use rbr_recording::realtime::{Logged, Message, INPUT, RESUME};
-    quick_race(|data, stage, race| {
-        let mut live = Live::boot(data, "track-11_O", &race, stage, MarkerSettings::default(), false).unwrap();
-        let steering = Steering { stick: Stick::parse("3,5,100,50,50,40"), keys: None };
-        let watch = |live, frames: &[Logged]| {
-            let (reader, mut writer) = std::io::pipe().unwrap();
-            for tag in [INPUT, RESUME] {
-                writer.write_all(&Message { tag, seq: 0, payload: Input::default().to_bytes() }.to_bytes()).unwrap();
-            }
-            let mut output = Vec::new();
-            let (live, _) = serve_replay(live, frames, reader, &mut output, Pace::Free, None, None)?;
-            Ok::<_, String>((live, output))
-        };
-        let mut frames = Vec::new();
-        for early in [false, true] {
-            live.set_steering(steering);
-            live.restart();
-            if early {
-                assert!(live.game.try_early_stick_fade());
-            }
-            frames.clear();
-            for i in 0..300 {
-                let input = Input {
-                    steering: 1.0,
-                    cells: [CELL_STICK, 0, 0, 0, 0],
-                    throttle: 1.0,
-                    flags: u8::from(i == 210),
-                    frames: if i == 0 { 1 } else { 12 },
-                    ..Input::default()
-                };
-                let payload = input.to_bytes();
-                let periods = u32::from(input.frames);
-                let (_, substeps) = live.run(&payload, periods, true).unwrap();
-                let digest = rbr_physics::step::read::frame_bytes_digest(live.runner());
-                frames.push(Logged { payload, periods, substeps, digest });
-            }
-            live.restart();
-            let (mut replay, output) = watch(live, &frames).unwrap();
-            replay.restart();
-            let (mut again, repeated) = watch(replay, &frames).unwrap();
-            assert!(output == repeated, "a retry must not duplicate any answers");
-            assert_eq!(again.initial_game.try_early_stick_fade(), !early);
-            live = again;
-        }
-        live.set_steering(steering);
-        live.restart();
-        frames[1].digest ^= 1;
-        assert!(matches!(watch(live, &frames), Err(e) if e.contains("differs at frame 1:")));
-    });
-}
-
 /// A call for help while moving (`CCar::UpdateSeed`'s motion probe: faster than 1.5 m/s) gets `CSigCarProblem`'s kind
 /// 4 (MSG_CARSTOP) on the HUD instead of the assist, and the drive goes on.
 #[test]
