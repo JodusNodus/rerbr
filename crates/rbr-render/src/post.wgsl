@@ -419,7 +419,7 @@ fn airy_beyond(r: f32, height: f32, n: f32) -> vec3<f32> {
 
 // The glare's weight of the level `height` texels high (`GLARE_EDGE`).
 fn glare_weight(height: f32, n: f32) -> vec3<f32> {
-    return (airy_beyond(GLARE_EDGE * 0.5, height, n) - airy_beyond(GLARE_EDGE, height, n)) * max(meter.eye.w, 1e-3);
+    return airy_beyond(GLARE_EDGE * 0.5, height, n) - airy_beyond(GLARE_EDGE, height, n);
 }
 
 // The 13 taps of Jimenez's filter of `source` about `uv`, each by `glare_tap`.

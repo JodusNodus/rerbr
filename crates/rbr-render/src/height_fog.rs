@@ -25,18 +25,17 @@ const BELOW: f32 = 15.0;
 const HEAVY_FOG: (f32, f32) = (0.5, 150.0);
 const LIGHT_FOG: (f32, f32) = (0.75, 250.0);
 const PRECIPITATION: (f32, f32) = (1.0, 600.0);
-/// Clear sections: dawn and dusk mist hugging the valleys, and a faint ground haze by day. The visibilities are the
-/// eye-set ones over the display mix divided by the scale that brings the linear mix to it (0.53, 0.54 and 0.62 for
-/// `MIST`, `DAY_HAZE` and `OUR_NO_FOG`: 900 m, 33 km, 12 km before; `scripts/air-fit.py`, `skylight::Air`).
+/// Clear sections: dawn and dusk mist hugging the valleys, none by day (the day's haze is the clear air's,
+/// `skylight::Air`). The visibilities are the eye-set ones over the display mix divided by the scale that brings the
+/// linear mix to it (0.53 and 0.62 for `MIST` and `OUR_NO_FOG`: 900 m, 12 km before; `scripts/air-fit.py`).
 const MIST: (f32, f32) = (1700.0, 22.0);
-const DAY_HAZE: (f32, f32) = (61000.0, 60.0);
+/// The scale height the mist rises to as it burns off, metres.
+const MIST_RISEN: f32 = 60.0;
 /// Our fog over any section (`Atmosphere::fog`): the light and heavy fogs at the weather words' visibilities, and with
 /// none a far haze that the far land and the sky still fade into alike.
 const OUR_LIGHT_FOG: (f32, f32) = (crate::atmosphere::LIGHT_FOG, 250.0);
 const OUR_HEAVY_FOG: (f32, f32) = (crate::atmosphere::HEAVY_FOG, 150.0);
 const OUR_NO_FOG: (f32, f32) = (19400.0, 1000.0);
-/// `hazy` sections see the day's haze this much nearer.
-const HAZY: f32 = 0.5;
 /// The sun's true elevation, degrees, at which the mist is thickest (from `MIST_LOW` up), and between which it burns
 /// off in the morning and forms in the evening (or without a clock).
 const MIST_LOW: f32 = -6.0;
@@ -50,8 +49,7 @@ pub(crate) fn uniform(atmosphere: &Atmosphere, ground: Option<&Ground>, eye: Vec
     let ours = matches!(atmosphere.fog, Some(Fog::Light | Fog::Heavy));
     let Some(base) = ground.filter(|_| ours || !atmosphere.night).and_then(|g| g.base(eye)) else { return [0.0; 4] };
     let (visibility, scale_height) = mist(atmosphere);
-    let density = if is_volume(atmosphere) { 1.0 } else { crate::air_diag::read().density };
-    [3.0 / visibility * density, scale_height, base, (-((eye.y - base) / scale_height).max(0.0)).exp()]
+    [3.0 / visibility, scale_height, base, (-((eye.y - base) / scale_height).max(0.0)).exp()]
 }
 
 /// Whether the mist is the whole fog (`fogged` in `shader.wgsl` leaves the linear fog and the clear sky's haze out, and
@@ -96,16 +94,14 @@ fn mist(a: &Atmosphere) -> (f32, f32) {
     }
     let elevation = a.sun_elevation.unwrap_or_else(|| (-a.sun_direction.y).asin().to_degrees());
     let [low, high] = if a.solar_hour.is_some_and(|h| h < 12.0) { MORNING } else { EVENING };
-    // Our fog off leaves the clear day's haze without its dawn and dusk mist.
+    // Our fog off leaves the clear day without its dawn and dusk mist.
     let dawn = if a.fog == Some(Fog::Off) {
         0.0
     } else {
         smooth(MIST_LOW - 4.0, MIST_LOW, elevation) * (1.0 - smooth(low, high, elevation)) * a.mist.unwrap_or(1.0)
     };
-    let day = if section.contains("hazy") { DAY_HAZE.0 * HAZY } else { DAY_HAZE.0 };
-    // Blended in density (the inverse of the visibility) and in scale height.
-    let density = ((1.0 - dawn) / day * crate::air_diag::read().dayhaze + dawn / MIST.0).max(1e-9);
-    (1.0 / density, DAY_HAZE.1 + (MIST.1 - DAY_HAZE.1) * dawn)
+    // Thinned in density, the inverse of the visibility (without mist it is infinite, the density 0).
+    (MIST.0 / dawn, MIST_RISEN + (MIST.1 - MIST_RISEN) * dawn)
 }
 
 fn smooth(low: f32, high: f32, x: f32) -> f32 {
@@ -191,13 +187,13 @@ mod tests {
         let at = |a: &Atmosphere| uniform(a, Some(&ground), Vec3::new(16.0, 0.0, 16.0));
         let [dawn, noon] = [clear(1.0), clear(40.0)].map(|a| at(&a));
         assert!((dawn[0] - 3.0 / MIST.0).abs() < 1e-6 && dawn[1] == MIST.1 && dawn[2] == 110.0 - BELOW);
-        assert!((noon[0] - 3.0 / DAY_HAZE.0).abs() < 1e-6 && noon[1] == DAY_HAZE.1);
+        assert_eq!(noon[0], 0.0);
         let midway = at(&clear(8.0));
         assert!(midway[0] < dawn[0] && midway[0] > noon[0]);
         // The morning's mist lasts longer.
         let morning = at(&Atmosphere { solar_hour: Some(7.0), ..clear(8.0) });
         assert!(morning[0] > midway[0] && morning[0] <= dawn[0]);
-        // A stage's `[ReRbrAir]` `mist=0` leaves the day's haze at dawn.
+        // A stage's `[ReRbrAir]` `mist=0` leaves none at dawn.
         assert_eq!(at(&Atmosphere { mist: Some(0.0), ..clear(1.0) }), noon);
         // None at night, nor without ground.
         assert_eq!(at(&Atmosphere { night: true, ..clear(1.0) }), [0.0; 4]);
@@ -223,13 +219,13 @@ mod tests {
             // Ours fogs the night too.
             assert!(at(&Atmosphere { night: true, ..heavy })[0] > 0.0);
         }
-        // Off: a fogged section keeps only a far haze over everything; a clear one its day's haze without the mist.
+        // Off: a fogged section keeps only a far haze over everything; a clear one none.
         assert!(fog_lighting(&fogged));
         let off = Atmosphere { fog: Some(Fog::Off), ..fogged };
         assert!(!fog_lighting(&off));
         assert!(is_volume(&off) && (at(&off)[0] - 3.0 / OUR_NO_FOG.0).abs() < 1e-6);
         let dawn = Atmosphere { fog: Some(Fog::Off), ..clear(1.0) };
-        assert!(!is_volume(&dawn) && (at(&dawn)[0] - 3.0 / DAY_HAZE.0).abs() < 1e-6);
+        assert!(!is_volume(&dawn) && at(&dawn)[0] == 0.0);
     }
 
     #[test]

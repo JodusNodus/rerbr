@@ -541,7 +541,7 @@ Who decides the air (2026-12-03, branch `render/air-model`; supersedes the autho
 | Input | Source | Sets |
 | --- | --- | --- |
 | Weather row | launcher, championship, `viewer --sky`, else the season row | visibility (`atmosphere::Look`), cloud cover and face, the air under hazy, overcast, rain and snow rows (`skylight::{HAZY,GREY,WET}_AIR`), the fog's hue (`FOG_HUE`) |
-| Place's climate | `relight::climate`: retail map number, else the stage's country (RSF folder, BTB `countrycode`); snow and unknown are clean | the clear day's air: `skylight::Climate` clean 0.05/18.8 km, maritime 0.06/13 km, continental 0.06/14.8 km, arid 0.1/12.2 km (aerosol/reach, the reaches fitted to the linear mix 2026-12-19, below; the aerosol of clean from Joux Verte's photo, the rest not photo-calibrated) |
+| Place's climate | `relight::climate`: retail map number, else the stage's country (RSF folder, BTB `countrycode`); snow and unknown are clean | the clear day's air: `skylight::Climate` clean 0.05/18.8 km, maritime 0.06/13 km, continental 0.06/14.8 km, arid 0.1/12.2 km (aerosol/reach, the whole air's since 2026-12-23, below; the reaches fitted to the linear mix 2026-12-19; the aerosol of clean from Joux Verte's photo, the rest not photo-calibrated) |
 | Author (RSF section, BTB scene) | `with_author`, `with_retail_sun`, `[ReRbrAir]` | sun (`SunDir`, scene sun), time (`Comment`, folder name), north, dawn/dusk `mist` share; grade keys (`sky_tint`, `saturation`, `exposure`, `sun_tint`, `sun_stops`, `grade`) |
 | Not read | | `UseFog`, `FogEnd`, `Fog*` colour, backdrop range, light, cloud face; `[ReRbrAir]` `fog_color`, `aerosol`, `reach` (DiRT and AC imports no longer write them) |
 
@@ -560,6 +560,15 @@ Reach (2026-12-03, set through the display mix; the eye-set ones refitted 2026-1
   0.22 at 10, 0.20 at 5: the in-scatter toward a low sun is forward Mie scattering, brighter against the ground), so a golden hour keeps more veil than before (decided
   to stay: no sun-dependent veil). Residual rms of the fit at 35 degrees 5/255 (22 unfitted), at 10 degrees 27 (74); dark ground (0.03) still veils more than before at 300 m
   to 1 km (about +12 to +19 /255 at 35 degrees). The photograph of Joux Verte is not on disk and the old numbers are stale (tone and exposure moved).
+- The reach is the whole air's (2026-12-23, `render/clear-air-haze`, `skylight::haze_at_eye`). The ground haze alone took it, the aerosol and the air came on top, and by day `DAY_HAZE` past 800 m:
+  drawn against stated visibility 24.7 of 47 km clean, 18.9 of 33 maritime, 20.3 of 37 continental, 15 of 30 arid, 19.6 of 43 overcast, 6.1 of 10 hazy. The haze is now what the others leave of the reach (none
+  in arid and overcast air, whose aerosol alone gives 30 and 36 km); `DAY_HAZE` is gone. Maritime aerosol scattering 0.14 to 0.07 per km; measured dry medians at European regional sites are mostly under 0.04
+  (Pandolfi et al. 2018), about doubled at 85 % humidity (Zieger et al. 2011, 2013). The volume lit the table's air with the mist's share and sun lobe (net 0.8 of the table's light at noon); it now takes the
+  table's light whole, the mist's share and lobe only over what is thicker than the table's air. Theux 14:00 toward the sun, the air's share of the light at each view's hazier pixels (95th percentile) 0.57-0.80 to
+  0.47-0.69, the air's own light there 0.55-0.66 of before.
+  What the veil is not: the glare (under 0.2 of 255 on a frame's mean), the volume's lobe adding to the table's (it took light off). What else makes it: the exposure (3220 m, the wood beyond the field, contrast 0.11, 0.17
+  with this fix, 0.18 with the old air one stop darker: the raised exposure puts the veiled wood on the curve's shoulder) and the ambient share (`shade_settings`: the stage takes 0.5 of an overcast sky's
+  light and 0.71 of a clear one's, the air all of it; at 1 the overcast Theux views' veil share, 75th percentile, goes 0.26 to 0.13). Both are look choices, left open.
 - One medium for the clear air (2026-12-19, `render/linear-stage`): the froxel volume's air is the aerial table's own (`skylight::air_extinction`: Rayleigh, aerosol with its absorption and
   haze per km with scale heights, at the eye's altitude; `table_air` in `volume.wgsl`), or the height fog's where that is thicker (a fog row's table haze is its own reach: the max, not a sum,
   keeps one medium), lit with the table's in-scatter along the froxel's ray (the mist's share only where the fog is the air). `air::air` (`CLEAR_AIR` 0.2 and `RAIN_AIR` 0.1 times 1/range,
@@ -3486,6 +3495,8 @@ charts. Outside views only (the in-car view lights lit draws with the cabin's li
     `SUN_EXPOSURE` 0.6) is +1.4 on the spread but +4.2 at the median.
 
 ## Open
+
+- The overcast ambient share (0.5) against the air's full sky light ("The reach is the whole air's"): 1 under a closed deck halves the veil over shaded ground. Not decided.
 
 - Nordschleife (2026-11-10): broad dry-terrain lighting/shadow changes matching the reported symptom are not yet
   isolated. The probe transitions and missing cloud shadows are fixed above; dry diffuse terrain does not read the

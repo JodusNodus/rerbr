@@ -33,8 +33,6 @@ struct Sky {
     night_sky: vec4<f32>,
     // The stage's sun tint of unit luminance (`Atmosphere::sun_tint`), w 1 when it has one.
     sun_tint: vec4<f32>,
-    // Temporary (`air_diag.rs`): the aerial path's scattering, extinction and forward scales.
-    diag: vec4<f32>,
 }
 
 struct SkyLight {
@@ -370,7 +368,7 @@ fn cs_aerial(@builtin(global_invocation_id) id: vec3<u32>) {
     let sun = sun_in_frame();
     let nu = dot(dir, sun);
     let phase_r = rayleigh_phase(nu);
-    let phase_m = mix(1.0 / (4.0 * PI), mie_phase(nu), sky.diag.z);
+    let phase_m = mie_phase(nu);
     // Under an overcast sky the haze is lit by the deck and the ground under it, not by the sun: the overcast sky's
     // light (`overcast_light`) averaged over the sphere, the deck's half `6 E / (7 pi)`, the ground's its albedo times
     // `E / pi`. Once the sun is down, the clear sky's twilight (`scale.y`, without the moon's direct light that
@@ -395,10 +393,7 @@ fn cs_aerial(@builtin(global_invocation_id) id: vec3<u32>) {
             let tm = t + (f32(i) + 0.5) * span;
             let rr = sqrt(r * r + tm * tm + 2.0 * r * dir.y * tm);
             let mu_sun_here = clamp((r * sun.y + tm * nu) / rr, -1.0, 1.0);
-            var m = medium(rr);
-            m.rayleigh *= sky.diag.x;
-            m.mie *= sky.diag.x;
-            m.extinction *= sky.diag.y;
+            let m = medium(rr);
             let indirect = select(multiscatter(rr, mu_sun_here), around, overcast) * (m.rayleigh + m.mie);
             let direct = sunlight_at(rr, mu_sun_here) * (m.rayleigh * phase_r + m.mie * phase_m);
             let s = select(direct + indirect, indirect, overcast);

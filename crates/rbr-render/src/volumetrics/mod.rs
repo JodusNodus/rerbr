@@ -257,8 +257,8 @@ impl Volume {
         let uniform = Uniform {
             inverse_view_projection: view_projection.inverse().to_cols_array_2d(),
             previous_view_projection,
-            eye: eye.extend(crate::air_diag::read().lobe).to_array(),
-            prev_eye: prev_eye.extend(crate::air_diag::read().medium).to_array(),
+            eye: eye.extend(0.0).to_array(),
+            prev_eye: prev_eye.extend(0.0).to_array(),
             sun: params.sun_direction.extend(params.sun_strength).to_array(),
             haze: params.ambient.extend(params.haze_table).to_array(),
             fog: params.height_fog,

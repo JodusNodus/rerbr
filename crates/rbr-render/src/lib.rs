@@ -8,7 +8,6 @@
 
 pub mod actors;
 mod air;
-mod air_diag;
 pub mod atmosphere;
 mod bounce;
 pub mod camera;

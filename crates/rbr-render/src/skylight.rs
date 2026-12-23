@@ -35,12 +35,12 @@ const CUBE_LEVELS: u32 = 6;
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 pub(crate) const SHADER: &str = include_str!("skylight.wgsl");
 
-/// The share of the stage the ground haze hides at its reach (before the section's `haze` cap; `Atmosphere::haze`).
+/// The share of the stage the air hides at its reach (before the section's `haze` cap; `Atmosphere::haze`).
 pub(crate) const FOG_COVER: f32 = 0.7;
 /// The air a stage is drawn with: the aerosol's optical depth (clean to hazy continental air at 550 nm; Hillaire's
 /// Earth, 0.005, left the sky's light under half the measured share of the day's, about 15 to 20 percent at noon, and
-/// the low sun half again too bright), the ground haze's hue (display colour), the distance at which it hides
-/// [`FOG_COVER`], km, and its scale height, km.
+/// the low sun half again too bright), the ground haze's hue (display colour), the distance at which the whole air (the
+/// haze, the aerosol and the air itself) hides [`FOG_COVER`], km, and the haze's scale height, km.
 struct Air {
     aerosol: f32,
     hue: Vec3,
@@ -52,7 +52,9 @@ struct Air {
 /// average continental 0.151, polluted 0.327), the humid weathers' grown by the aerosol's swelling with humidity
 /// (Hänel 1976, `(1 - RH)^-0.3`: 1.6 times at 80 %, 2 at 90 %). The reaches put the visibility (95 % hidden, 2.5 times
 /// the reach) in the International Visibility Code's bands: clear 47 km (very clear, over 20), hazy 10 km (light haze,
-/// 4 to 10).
+/// 4 to 10). The haze is what the aerosol and the air leave of the reach ([`haze_at_eye`]): until 2026-12-23 it took the
+/// whole reach and they came on top, so the clear days showed 19 to 25 km and an overcast one 20. The aerosol alone holds
+/// the arid and the overcast air to 30 and 36 km.
 ///
 /// Ours on every stage, in place of the sections' fog colours, `FogEnd` and weather words (2026-11-21). The clear day's
 /// by [`Climate`] (2026-12-03): the clean air as Joux Verte's mountain against a photograph (`notes/assetto.md`: a
@@ -219,8 +221,6 @@ pub(crate) struct SkyUniform {
     night_sky: [f32; 4],
     /// The stage's sun tint (`Atmosphere::sun_tint`), `w` 1 when it has one.
     sun_tint: [f32; 4],
-    /// Temporary (`air_diag`): the aerial path's scattering, extinction and forward scales.
-    diag: [f32; 4],
 }
 
 impl SkyUniform {
@@ -240,7 +240,6 @@ impl SkyUniform {
             && [self.shape[0], self.shape[1], self.shape[3], self.level[1]]
                 == [other.shape[0], other.shape[1], other.shape[3], other.level[1]]
             && near(self.moon[1], other.moon[1], 0.005)
-            && (self.diag, self.level[3]) == (other.diag, other.level[3])
     }
 }
 
@@ -292,12 +291,7 @@ pub(crate) fn air_extinction(atmosphere: &Atmosphere) -> [[f32; 4]; 2] {
     sky_uniform(atmosphere).map_or([[0.0; 4]; 2], |s| {
         let mean = |c: [f32; 4]| (c[0] + c[1] + c[2]) / 3.0;
         [
-            [
-                mean(s.rayleigh) * s.diag[1],
-                s.mie[0] * (1.0 + MIE_ABSORPTION) * s.diag[1],
-                mean(s.haze) * s.diag[1],
-                s.ground[3],
-            ],
+            [mean(s.rayleigh), s.mie[0] * (1.0 + MIE_ABSORPTION), mean(s.haze), s.ground[3]],
             [s.rayleigh[3], s.mie[3], s.haze[3], 0.0],
         ]
     })
@@ -324,18 +318,13 @@ pub(crate) fn sky_uniform(atmosphere: &Atmosphere) -> Option<SkyUniform> {
     } else {
         atmosphere.climate.air()
     };
-    let diag = crate::air_diag::read();
-    let clear = air.reach == atmosphere.climate.air().reach;
-    let over = |own: f32, set: f32| if clear && set > 0.0 { set } else { own };
-    let aerosol = over(air.aerosol, diag.aerosol);
+    let aerosol = air.aerosol;
     // The ground haze: what it hides at the air's reach along the ground, or under the row's fog (unless ours is off)
     // at its visibility (`FogEnd`).
     let fogged = atmosphere.use_fog && atmosphere.fog != Some(crate::atmosphere::Fog::Off);
-    let (reach, hue) = if fogged { ((atmosphere.fog_end * 0.001).max(0.05), FOG_HUE) } else { (over(air.reach, diag.reach), air.hue) };
+    let (reach, hue) = if fogged { ((atmosphere.fog_end * 0.001).max(0.05), FOG_HUE) } else { (air.reach, air.hue) };
     let haze_height = air.height;
-    let others = aerosol / AEROSOL_HEIGHT * (1.0 + MIE_ABSORPTION) * (-EYE_HEIGHT / AEROSOL_HEIGHT).exp()
-        + luminance(Vec3::from_slice(&RAYLEIGH[..3])) * (-EYE_HEIGHT / RAYLEIGH[3]).exp();
-    let along = (-(1.0 - FOG_COVER).ln() / reach - others * diag.whole).clamp(0.0, 8.0);
+    let along = haze_at_eye(reach, aerosol);
     let hue = hue.max(Vec3::splat(1e-3)).powf(2.2);
     let haze = hue / luminance(hue) * along * (EYE_HEIGHT / haze_height).exp();
     let albedo = if snowy(atmosphere) {
@@ -347,7 +336,6 @@ pub(crate) fn sky_uniform(atmosphere: &Atmosphere) -> Option<SkyUniform> {
     };
     let (moon, night_sky) = moon_light(atmosphere);
     let [grey, share] = shade_settings(atmosphere, elevation);
-    let share = if diag.ambient > 0.0 { diag.ambient } else { share };
     Some(SkyUniform {
         to_sun: to_sun.extend(0.0).to_array(),
         rayleigh: RAYLEIGH,
@@ -367,8 +355,16 @@ pub(crate) fn sky_uniform(atmosphere: &Atmosphere) -> Option<SkyUniform> {
             .to_array(),
         night_sky: night_sky.extend(0.0).to_array(),
         sun_tint: atmosphere.sun_tint.map_or([0.0; 4], |t| t.extend(1.0).to_array()),
-        diag: [diag.density * diag.scatter, diag.density * diag.extinction, diag.forward, 0.0],
     })
+}
+
+/// The ground haze's extinction at the eye, per km, that with the aerosol's and the air's own hides [`FOG_COVER`] at
+/// `reach` km (none where they already do).
+fn haze_at_eye(reach: f32, aerosol: f32) -> f32 {
+    let at_eye = |ground: f32, height: f32| ground * (-EYE_HEIGHT / height).exp();
+    let own = at_eye(aerosol / AEROSOL_HEIGHT * (1.0 + MIE_ABSORPTION), AEROSOL_HEIGHT)
+        + at_eye(luminance(Vec3::from_slice(&RAYLEIGH[..3])), RAYLEIGH[3]);
+    (-(1.0 - FOG_COVER).ln() / reach - own).clamp(0.0, 8.0)
 }
 
 fn luminance(c: Vec3) -> f32 {
@@ -674,9 +670,9 @@ mod tests {
         };
         let skies = [Climate::Clean, Climate::Maritime, Climate::Continental, Climate::Arid].map(sky);
         assert!(skies.windows(2).all(|w| w[0].mie[0] <= w[1].mie[0]) && skies[0].mie[0] < skies[3].mie[0]);
-        assert!(skies[1..]
-            .iter()
-            .all(|s| luminance(Vec3::from_slice(&s.haze[..3])) > luminance(Vec3::from_slice(&skies[0].haze[..3]))));
+        // The haze and the aerosol together: the arid air's is all aerosol.
+        let ground = |s: &SkyUniform| luminance(Vec3::from_slice(&s.haze[..3])) + s.mie[0];
+        assert!(skies[1..].iter().all(|s| ground(s) > ground(&skies[0])));
         const { assert!(ARID_AIR.aerosol < HAZY_AIR.aerosol && ARID_AIR.reach > HAZY_AIR.reach) };
     }
 
@@ -707,6 +703,33 @@ mod tests {
         assert!((dusk.shape[2] - 100.0).abs() < 1e-3);
         // The air is the same, so only the sun's tables are drawn again.
         assert_eq!(day.medium(), dusk.medium());
+    }
+
+    /// The visibility drawn, km (95 % hidden: optical depth 3), is 2.5 times the air's reach, or the row's fog's: the
+    /// haze, the aerosol and the air together. The aerosol alone holds the arid and the overcast air nearer.
+    #[test]
+    fn the_whole_air_hides_the_stage_at_its_reach() {
+        let visibility = |a: &Atmosphere| {
+            let s = sky_uniform(a).unwrap();
+            let at_eye = |c: [f32; 4]| luminance(Vec3::from_slice(&c[..3])) * (-EYE_HEIGHT / c[3]).exp();
+            3.0 / (at_eye(s.rayleigh) + at_eye(s.mie) * (1.0 + MIE_ABSORPTION) + at_eye(s.haze))
+        };
+        let row = |name: &str, climate| Atmosphere { section: Some(name.into()), climate, ..Atmosphere::default() };
+        let clear = |climate| row("54E_crisp_clear", climate);
+        let airs = [
+            (clear(Climate::Clean), 47.0),
+            (clear(Climate::Maritime), 32.5),
+            (clear(Climate::Continental), 37.0),
+            (clear(Climate::Arid), 29.7),
+            (row("54E_crisp_heavycloud", Climate::Maritime), 35.9),
+            (row("54E_hazy_clear", Climate::Maritime), 10.0),
+            (row("54E_lightrain_heavycloud", Climate::Maritime), 7.0),
+            (Atmosphere { use_fog: true, fog_end: 1000.0, ..clear(Climate::Maritime) }, 2.5),
+        ];
+        for (air, km) in airs {
+            let drawn = visibility(&air);
+            assert!((drawn / km - 1.0).abs() < 0.02, "{:?} {:?}: {drawn} km, not {km}", air.section, air.climate);
+        }
     }
 
     #[test]
