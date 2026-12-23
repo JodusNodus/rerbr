@@ -14,6 +14,8 @@ impulse, and nothing on the suspension can fail. Head-on hits come out about rig
 
 ## Findings
 
+As of 0.1.26. Findings 3, 4, 6 and 8's doors are fixed in 0.1.27 (`physical-damage.md` "Crush").
+
 1. **Wheels do not touch objects.** `suspension::cast` rays meet the ground only and the contact hull is the body. A
    0.10 or 0.15 m rock in the front wheel's path: no contact at any speed 5-100 km/h. 0.20 m: a dead stop at 40 km/h,
    passed through at 30, 60, 80 and 100. The C2's hull clears 0.20 m at every speed.
@@ -56,8 +58,8 @@ impulse, and nothing on the suspension can fail. Head-on hits come out about rig
 
 Keep: the heat model, leak and rim running, seeded draws, the frontal thresholds.
 
-Items 2, 3 and 5 leave the game's own damage rules, against the convergence decision in `physical-damage.md`: the
-owner's choice.
+Items 2, 3 and 5 leave the game's own damage rules: decided 2026-12-23 (`physical-damage.md` "Decisions"). Item 3 and the
+doors are built; 1 and 2 are next.
 
 ## Limits
 

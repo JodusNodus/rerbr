@@ -62,6 +62,36 @@ physics to fit.
 ## Decisions
 
 - Punctures from impacts only: no random cuts (user, 2026-12-18).
+- Physical leaves the game's damage rules where they are not real (user, 2026-12-23). The levels stay a scale: Off no
+  damage (dents only), Safe and Reduced for fun (the same things break, later than in reality), Realistic close to
+  reality. The state's words, tables and links stay the game's.
+
+## Crush: how big a hit is (since 0.1.27, replaces phase 1's impulse per point)
+
+- **Measure** (`rerbr_contacts::crush`): the step's normal impulses that push the same way are one hit. Its energy on the
+  effective mass there goes into a structure of stiffness 0.70 MN/m² x (contact width + 0.28 m), D: the barrier tests'
+  stiffness per width and the Festiva's pole test (0.35 MN/m on 0.219 m), sources in the module. 0.05 m springs back (D).
+  Sides, rear and roof take the front's law (G). The width is what the object and the body share across the push.
+- **Where**: every body sample the object reaches takes its own depth; a face turned away only dents.
+- **Parts** (`rules::crush`): the game's tables, thresholds read as pole hits (`depth x sqrt(k m)`). A part takes the
+  deepest blow that reaches it, once. The shift actuator sits at 0.35 m (G). The engine can die from Reduced up.
+- **Dents**: full at 0.105 m, the most the dent data move a bumper.
+- **Doors** (`physical/doors.rs`): a broken latch lets the door swing by the car's acceleration, the air shuts it.
+  Picture only; a torn-off door still hangs at its stop.
+
+Fiesta Rally2, `damage_probe::matrix`, speed at which the engine dies (probe steps 5, 10, 20, 30, 40, 60, 80, 100 km/h):
+
+| Object | Before, Realistic | Realistic | Reduced | Safe |
+| --- | --- | --- | --- | --- |
+| Pole, centre | 30 | 40 | 60 | never |
+| Pole, front corner | 30 | 40 | 60 | never |
+| Wall, 40 % offset | 40 | 60 | 60 | never |
+| Wall, full width | 60 | 80 | 100 | never |
+| Pole, door | 60 | 60 | 100 | never |
+| Wall, backwards | never | never (rear diff from 20) | never (rear diff from 30) | never (rear diff from 80) |
+
+On stages (542 hits, RSF 504 and 345, `sweep`) the engine dies in 2 % of the hits that change the speed by 6-9 m/s (19 %
+before), 49 % at 12-15 (64 %), 94 % from 18.
 
 ## Phase 1: built
 
@@ -74,7 +104,7 @@ at every level, 24000 impacts at two car factors with the unscaled hook too, `dr
   (`Race::damage_level`, so `--damage` and a championship's). Level Off raises the zones (dents, the emit) and runs no functor, as the original does: NGP's car into the same tree at each level
   (`ngp_s_damage_at_each_level`, ignored) raises 10 zones and wears no part but 29:1 at Off, 9-11 zones and parts at the
   other levels; `tests/port.rs` pins the rules against the port at Off (zones raised, no part).
-- **The impact's size is the contact's impulse** (`force.rs`): the game has two hooks, the collision solver's events
+- **The impact's size was the contact's impulse** (until 0.1.27, "Crush" above; the port's `collision` keeps it): the game has two hooks, the collision solver's events
   (`Slot1` itself, the event's normal impulse `size`) and the penalty contacts (`ImpactScale`, force x 0.08, at most 5 g of
   mass x 0.08 = 4900 on one point). NGP's tree crash (Fiesta Rally2 1252 kg, 14.2 m/s) emitted a strongest impact of 21380
   = 1.2 m v: the first. The design's "contact length x 0.08" was the second and is dropped. Ours: |j| of each point's
