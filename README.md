@@ -165,7 +165,8 @@ captions above credit the car models and the community stages shown.
 - [openRBRVR](https://github.com/Detegr/openRBRVR) by Detegr.
 
 **Sounds, voice and models we ship.** Each keeps its own licence. The full credits are in the files linked here.
-- Built-in cars (VW Golf II GTI 16V Group A, Alpine A110 1600S Group 4): our own models, under this program's licence
+- Built-in cars (VW Golf II GTI 16V Group A, Alpine A110 1600S Group 4): our own models and engine sounds, under this
+  program's licence
   ([Golf](data/cars/vw-golf-ii-gti-16v-gra/MODEL.md), [A110](data/cars/alpine-a110-1600s-gr4/MODEL.md); what a ReRBR
   car is on disc: [docs/cars.md](docs/cars.md)).
 - Sounds: recordings by Freesound contributors, CC0 and one CC BY 4.0
