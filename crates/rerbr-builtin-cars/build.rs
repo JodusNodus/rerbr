@@ -1,5 +1,5 @@
 //! The built-in cars: each folder `data/cars/<id>/` with a `Cars/` subfolder, its `car.json` and everything under
-//! `Cars/`, deflated into `builtin-cars.zip` under `<id>/`, with an `<id> <version>` line per car in
+//! `Cars/` and `Engine/`, deflated into `builtin-cars.zip` under `<id>/`, with an `<id> <version>` line per car in
 //! `builtin-cars.txt`, the version a hash of the car's embedded file names and bytes.
 
 use std::io::Write;
@@ -45,6 +45,9 @@ fn main() {
         let root = cars.join(id);
         let mut files = vec![PathBuf::from("car.json")];
         visit(&root.join("Cars"), &root, &mut files);
+        if root.join("Engine").is_dir() {
+            visit(&root.join("Engine"), &root, &mut files);
+        }
         let mut hash = Sha256::new();
         for rel in &files {
             let name = rel.to_string_lossy().replace('\\', "/");
