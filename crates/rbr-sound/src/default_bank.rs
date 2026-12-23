@@ -329,7 +329,7 @@ fn bank_of(kind: EngineType) -> fmod::Bank {
 }
 
 /// The equal-power crossfade over `lo..=hi`, full level at `r`: (rpm, gain) points every 100 rpm.
-fn xfade(lo: f32, r: f32, hi: f32) -> Vec<[f32; 2]> {
+pub(crate) fn xfade(lo: f32, r: f32, hi: f32) -> Vec<[f32; 2]> {
     let mut points = Vec::new();
     let mut x = lo;
     while x < hi {

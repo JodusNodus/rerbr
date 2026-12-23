@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""The trial's loops for one car: `build.py CAR OUT ESIM_REPO [--jobs N] [--mix-only]`.
+"""A built-in car's engine loops: `build.py CAR OUT ESIM_REPO [--jobs N] [--mix-only] [--ship DIR]`.
 
 Renders the exhaust at each rpm on and off load with engine-sim's exporter (our engine script, our pipes), makes the
-induction noise and the valve gear's, and mixes them as heard outside and in the car: `OUT/{ext,int}_{on,off}_RPM.wav`.
+induction noise and the valve gear's, and mixes them as heard outside and in the car: `OUT/{ext,int}_{on,off}_RPM.wav`. `--ship` also
+encodes them into DIR, the car's `Engine/` folder.
 """
 import argparse, glob, json, os, subprocess, warnings
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
@@ -38,11 +39,19 @@ def mix(car, on, rpm, out, values):
         wavfile.write(f"{out}/{name}_{'on' if on else 'off'}_{rpm}.wav", RATE, (np.tanh(x * 1.1) / 1.1 * 32767).astype(np.int16))
 
 
+def ship(wav, folder):
+    name = os.path.splitext(os.path.basename(wav))[0]
+    # Bit-exact, so the same loops give the same files.
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", wav, "-map_metadata", "-1", "-fflags", "+bitexact", "-flags:a", "+bitexact",
+                    "-c:a", "libvorbis", "-q:a", "5", f"{folder}/{name}.ogg"], check=True)
+
+
 def main():
     a = argparse.ArgumentParser()
     a.add_argument("car"), a.add_argument("out"), a.add_argument("repo")
     a.add_argument("--jobs", type=int, default=12), a.add_argument("--mix-only", action="store_true")
     a.add_argument("--voices", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "voices.json"))
+    a.add_argument("--ship")
     a = a.parse_args()
     os.makedirs(a.out, exist_ok=True)
     if not a.mix_only:
@@ -55,6 +64,10 @@ def main():
     values = json.load(open(a.voices))[a.car]
     with ProcessPoolExecutor(a.jobs) as pool:
         list(pool.map(mix, *zip(*[(a.car, on, rpm, a.out, values) for on in (True, False) for rpm in RPMS])))
+    if a.ship:
+        os.makedirs(a.ship, exist_ok=True)
+        with ThreadPoolExecutor(a.jobs) as pool:
+            list(pool.map(lambda wav: ship(wav, a.ship), sorted(glob.glob(f"{a.out}/*_*_*.wav"))))
     print(a.car, "done")
 
 

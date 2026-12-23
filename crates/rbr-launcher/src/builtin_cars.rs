@@ -1,7 +1,7 @@
 //! The built-in cars: each folder `data/cars/<id>/` with a `Cars/` subfolder in the repository (its `car.json` and
-//! everything under `Cars/`, nothing else) is embedded in the launcher binary (`rerbr-builtin-cars` deflates them
-//! under `<id>/` and writes each car's version, a hash of its embedded files) and installed into the player's
-//! `vehicles/<id>/` as a spec car on the form's load ([`sync`]).
+//! everything under `Cars/` and `Engine/`, nothing else) is embedded in the launcher binary (`rerbr-builtin-cars`
+//! deflates them under `<id>/` and writes each car's version, a hash of its embedded files) and installed into the
+//! player's `vehicles/<id>/` as a spec car on the form's load ([`sync`]).
 //!
 //! The folder is the game's, a copy of what this binary embeds: it carries the version it was written from
 //! ([`STAMP`]), and a load installs the car again whenever that is not this binary's (a new build of the game with
@@ -19,15 +19,6 @@ use crate::catalog::VEHICLES;
 /// The reference pack a built-in car's `ngp` namespace is filled from when the player has it, by car id: the pack
 /// the car's own physics was tuned on (`scripts/build-golf-car.sh` forces the same). Without it, the nearest pack.
 const REFERENCE_PACKS: &[(&str, &str)] = &[("vw-golf-ii-gti-16v-gra", "VW Golf II GTI 16V GrpA")];
-
-/// The FMOD bank a built-in car without a bank of its own plays when the player has it installed (RSF's audio for
-/// its reference car, in `AudioFMOD/`), by car id. Without it the default engine bank plays.
-const REFERENCE_BANKS: &[(&str, &str)] = &[("vw-golf-ii-gti-16v-gra", "Golf_mk2_GrpA")];
-
-/// The name of the reference bank of the built-in car `id` ([`REFERENCE_BANKS`]).
-pub fn reference_bank(id: &str) -> Option<&'static str> {
-    REFERENCE_BANKS.iter().find(|(car_id, _)| *car_id == id).map(|(_, bank)| *bank)
-}
 
 /// The built-in cars with their versions, as `(id, version)`.
 pub fn embedded() -> Vec<(String, String)> {
@@ -257,6 +248,9 @@ mod tests {
             assert!(spec.namespaces.is_empty(), "{id}: {:?}", spec.namespaces.keys());
             assert!(!spec.name.trim().is_empty() && spec.group.is_some() && spec.year.is_some(), "{id}");
             assert!(spec.driveline.layout.is_some(), "{id}: no drive layout");
+            // Its engine's sound.
+            let engine = car.join("Engine");
+            rbr_sound::fmod::FmodCar::load(&engine).unwrap_or_else(|e| panic!("{id}: {e}"));
             // Provenance and licence.
             assert!(car.join("sources.md").is_file(), "{id}: no sources.md");
             let about = std::fs::read_to_string(car.join("MODEL.md")).unwrap();

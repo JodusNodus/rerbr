@@ -70,9 +70,9 @@ def main():
         SOURCES.append(voice.sources(CAR, on, rpm, raw[: int(round(round(rpm / 240) * 120 / rpm * RATE))]))
     start = time.time()
     # From the last fit when there is one.
-    START, saved = None, f"/tmp/engine-loops-trial/work/{CAR}-voice.json"
-    if os.path.exists(saved):
-        old = json.load(open(saved))
+    START, saved = None, os.path.join(os.path.dirname(os.path.abspath(__file__)), "voices.json")
+    voices = json.load(open(saved))
+    if old := voices.get(CAR):
         START = [np.clip(np.log(old[n] / lo) / np.log(hi / lo) if log else (old[n] - lo) / (hi - lo), 0, 1)
                  for n, (lo, hi, log, _) in voice.VALUES.items()]
     # Forked, so the workers have the sources.
@@ -89,7 +89,10 @@ def main():
         print(f"  {'on ' if on else 'off'} {rpm}: worst {g[np.abs(g).argmax()]:+.0f} at {BANDS[USE][np.abs(g).argmax()]:.0f} Hz, typical {np.abs(g).mean():.1f} dB")
     print("  ", {k: round(x, 4) for k, x in v.items()})
     print("   at its limit:", [n for n, u in zip(NAMES, best.x) if u < 0.03 or u > 0.97])
-    json.dump({k: round(x, 4) for k, x in v.items()}, open(f"/tmp/engine-loops-trial/work/{CAR}-voice.json", "w"), indent=1)
+    voices[CAR] = {k: round(x, 4) for k, x in v.items()}
+    with open(saved, "w") as f:
+        json.dump(voices, f, indent=1)
+        f.write("\n")
 
 
 if __name__ == "__main__":
