@@ -103,12 +103,16 @@ struct Recipe {
     scale: Option<f64>,
 }
 
-/// What damage did to a corner's parts, in metres: the top mount's move on the body (ISO frame) and the tie rod's
-/// shortening ([`Kinematics::damaged`], which says what a double wishbone's top mount is).
+/// What damage did to a corner's parts, m: the top mount's move on the body (ISO frame), the tie rod's shortening and
+/// the lower arm's bend, with the wheel's fold once that broke ([`Kinematics::damaged`], which says what a double wishbone's top mount is).
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub struct StrutDamage {
     pub top_mount_move: [f64; 3],
     pub rod_shorter: f64,
+    /// The lower ball joint's move with its arm (ISO frame).
+    pub ball_joint_move: [f64; 3],
+    /// The wheel's turn on the knuckle, rad: its front out, and its top in.
+    pub fold: [f64; 2],
 }
 
 /// The table's step in element travel, m.
@@ -646,10 +650,12 @@ impl Kinematics {
     pub fn damaged(&self, damage: &StrutDamage) -> Result<Kinematics, String> {
         let recipe = self.recipe.ok_or("only a strut or a double wishbone with its points has parts to damage")?;
         let moved = DVec3::from_array(damage.top_mount_move);
-        let table = match recipe.points {
+        let bent = DVec3::from_array(damage.ball_joint_move);
+        let mut table = match recipe.points {
             Points::Strut(points) => {
                 let mut strut = Strut::new(points)?;
                 strut.p.top_mount += moved;
+                strut.arm.hub += bent;
                 strut.rod_length -= damage.rod_shorter;
                 let init = strut.solve(0.0, 0.0, [0.0; 4]).ok_or("the damaged linkage does not close at init")?;
                 Self::tabulate(&|q, s, near| strut.solve(q, s, near), (0.0, init), recipe, true)?
@@ -658,14 +664,27 @@ impl Kinematics {
                 let mut wishbone = Wishbone::new(points)?;
                 wishbone.p.init_rise += moved.z;
                 wishbone.upper.hub += moved.with_z(0.0) * (wishbone.height / TOP_MOUNT_HEIGHT);
+                wishbone.lower.hub += bent;
                 wishbone.rod_length -= damage.rod_shorter;
                 Self::tabulate(&|q, s, near| wishbone.solve(q, s, near), wishbone.rest()?, recipe, true)?
             }
         };
+        if damage.fold != [0.0; 2] {
+            table.fold(damage.fold);
+        }
         Ok(match recipe.scale {
             Some(scale) => table.with_travel_scale(scale),
             None => table,
         })
+    }
+
+    /// Every pose's wheel turned on its knuckle by `front_out` and `top_in`, rad.
+    fn fold(&mut self, [front_out, top_in]: [f64; 2]) {
+        for node in &mut self.nodes {
+            // The axle out of the car swings back for a front turned out, and up for a top leaning in.
+            let back = DVec3::NEG_X * front_out;
+            node.spin = (node.spin + back + DVec3::Z * top_in).normalize();
+        }
     }
 
     /// The table over the travel range and the rack, swept from the linkage's pose at the travel `start`.

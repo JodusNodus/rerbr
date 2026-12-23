@@ -51,8 +51,22 @@ impl WorldQuery for Pad {
     fn surface(&self, _tag: u32) -> SurfaceRead {
         SurfaceRead { class: 2, friction_static: 1.0, friction_kinetic: 0.8, wetness: 0.0 }
     }
-    fn ground_triangles(&self, low: [f32; 3], _high: [f32; 3], out: &mut Vec<[[f32; 3]; 3]>) {
+    fn ground_triangles(&self, low: [f32; 3], high: [f32; 3], out: &mut Vec<[[f32; 3]; 3]>) {
         out.clear();
+        if let Some((ys, xs, h)) = self.kerb {
+            // The kerb's upright faces, each wound to face out.
+            let c = [[xs[0], ys[1]], [xs[1], ys[1]], [xs[1], ys[0]], [xs[0], ys[0]]];
+            for k in 0..4 {
+                let ([ax, ay], [bx, by]) = (c[k], c[(k + 1) % 4]);
+                if ax.max(bx) < low[0] || ax.min(bx) > high[0] || ay.max(by) < low[1] || ay.min(by) > high[1] {
+                    continue;
+                }
+                let (a, b) = ([ax, ay, 0.0], [bx, by, 0.0]);
+                let (at, bt) = ([ax, ay, h], [bx, by, h]);
+                out.push([a, b, bt]);
+                out.push([a, bt, at]);
+            }
+        }
         if self.mesh && low[2] < 0.1 {
             let e = 500.0;
             out.push([[-e, -e, 0.0], [e, e, 0.0], [e, -e, 0.0]]);
@@ -211,7 +225,7 @@ fn words(s: &DamageState) -> String {
         if s.u32(at::DRIVESHAFT + 0xC * w) == 0 {
             out.push(format!("shaft{n}"));
         }
-        for (k, what) in [(0, "mountUp"), (4, "mountSide"), (8, "rod"), (0x10, "hub")] {
+        for (k, what) in [(0, "mountUp"), (4, "mountSide"), (8, "rod"), (0xC, "ARM"), (0x10, "hub")] {
             if r(w, k).abs() > 0.005 {
                 out.push(format!("{what}{n} {:.2}", r(w, k)));
             }
@@ -423,6 +437,139 @@ fn wheels() {
                 }
             }
         });
+    }
+}
+
+/// What a wheel does against rocks, kerbs and posts at each level: the speed lost, what gave and what broke.
+/// `PROBE_WHAT` picks the cases whose name holds it.
+#[test]
+#[ignore]
+fn obstacles() {
+    let what = std::env::var("PROBE_WHAT").unwrap_or_default();
+    for (rsf, car) in cars() {
+        on_stage(rsf, &car, |p, _, _, _| {
+            let mut pad = Pad::default();
+            let rest = settled(p, &mut pad);
+            let wheel = p.car.wheels()[0].pose.centre();
+            let (_, hi) = bounds(p);
+            println!("CAR {car} wheel {wheel:.2?}");
+            enum Shape {
+                Rock(f32),
+                Kerb(f32),
+                SideKerb(f32),
+                Post,
+            }
+            let mut cases: Vec<(String, Shape)> = Vec::new();
+            cases.extend([0.10f32, 0.15, 0.20, 0.25].map(|h| (format!("rock {h:.2}"), Shape::Rock(h))));
+            cases.extend([0.05f32, 0.10, 0.15, 0.20].map(|h| (format!("kerb {h:.2}"), Shape::Kerb(h))));
+            cases.extend([0.10f32, 0.15].map(|h| (format!("side kerb {h:.2}"), Shape::SideKerb(h))));
+            cases.push(("side post".into(), Shape::Post));
+            for (name, shape) in cases.iter().filter(|(n, _)| n.contains(&what)) {
+                for kmh in [10.0f32, 20.0, 40.0, 60.0, 90.0, 120.0] {
+                    for level in [3u32, 2, 1] {
+                        fresh(p, level);
+                        let v = kmh / 3.6;
+                        let (mut world, mut solid, mut way) = (Pad::default(), None, [0.0, -1.0]);
+                        match *shape {
+                            Shape::Rock(h) => solid = Some(rock(wheel[0], -3.0, h)),
+                            Shape::Kerb(h) => world.kerb = Some(([-60.0, -3.0], [0.0, 50.0], h)),
+                            Shape::SideKerb(h) => {
+                                (world.kerb, way) = (Some(([-60.0, 60.0], [1.4, 50.0], h)), [1.0, 0.0])
+                            }
+                            Shape::Post => {
+                                solid = Some(pole(Vec3::new(hi.x + 0.45, wheel[1], 0.0), 0.15));
+                                way = [1.0, 0.0];
+                            }
+                        }
+                        p.set_objects(objects(solid.as_deref()));
+                        p.place_at(CarPose { velocity: [way[0] * v, way[1] * v, 0.0], ..rest }, 0.0, None);
+                        let control = CarControl { flags: 0x04, gear: Some(1), ..CarControl::default() };
+                        let (mut give, mut body, mut rise) = (0.0f32, 0usize, 0.0f32);
+                        let mut slowest = 0.0f64;
+                        let (mut pull, mut speed) = (0.0f32, p.pose().speed());
+                        let (start, height) = (speed, p.pose().position[2]);
+                        for _ in 0..(((6.0 / v).clamp(0.6, 2.5)) / DT) as usize {
+                            let begun = std::time::Instant::now();
+                            p.step(DT, control, &mut world);
+                            slowest = slowest.max(begun.elapsed().as_secs_f64() * 1e3);
+                            give += p.car.arm_bend()[0];
+                            body += usize::from(!p.impulses().is_empty());
+                            rise = rise.max(p.pose().position[2] - height);
+                            let now = p.pose().speed();
+                            pull = pull.max((speed - now) / DT / 9.81);
+                            speed = now;
+                        }
+                        let axle = Vec3::from_array(p.car.wheels()[0].pose.axle);
+                        let s = p.damage().unwrap().state().clone();
+                        let peaks = p.damage().unwrap().peaks();
+                        println!(
+                            "{name} {kmh:>3.0} L{level}: {slowest:.1} ms v {start:.1}->{speed:.1} pull {pull:.0} g give {:.0} mm rise {:.0} mm body {body} pinch {:.1} cuts {} camber {:+.1} toe-out {:+.1} | {} {}",
+                            give * 1e3, rise * 1e3, peaks.pinch, peaks.punctures,
+                            -axle.z.asin().to_degrees(), (axle.y / axle.x).atan().to_degrees(),
+                            if s.drivable() { "" } else { "OUT" }, words(&s)
+                        );
+                    }
+                }
+            }
+        });
+    }
+}
+
+/// Whether every installed car's linkages still close with their parts damaged to the full, and what a full bend does to the
+/// wheels. `PROBE_SHARD` `i/n`: every n-th car from the i-th.
+#[test]
+#[ignore]
+fn every_installed_car_bent() {
+    use std::path::PathBuf;
+    let env = |name| std::env::var_os(name).map(PathBuf::from);
+    let (Some(root), Some(ngp)) = (env("RBR_RSF"), env("RBR_NGP_PHYSICS")) else { return };
+    let shard = std::env::var("PROBE_SHARD").unwrap_or("0/1".into());
+    let (i, n) = shard.split_once('/').map(|(i, n)| (i.parse().unwrap(), n.parse().unwrap())).unwrap();
+    let mut names: Vec<String> = std::fs::read_dir(root.join("rsfdata/cars"))
+        .unwrap()
+        .filter_map(|e| e.ok()?.path().file_stem().map(|s| s.to_string_lossy().into_owned()))
+        .collect();
+    names.sort();
+    for name in names.iter().skip(i).step_by(n) {
+        let argv = format!(
+            "--autopilot /tmp/x --boot --rsf-stage 504 --rsf-car {name} --physics physical --ngp-physics {}",
+            ngp.display()
+        );
+        let mut args =
+            crate::args::parse(argv.split(' ').map(str::to_owned), env("RBR_DATA"), Some(root.clone())).unwrap();
+        let line = super::on_big_stack(move || {
+            let data = rbr_formats::data::Data::new(args.data.clone(), env("RBR_PATCH"));
+            let rsf = args.rsf.clone().unwrap();
+            let (_, weather) = crate::race::race_weather(&args, rsf.id).unwrap();
+            args.stage = rsf.stage(weather.letter_char());
+            let stage = crate::stage::stage_data(&data, &args.stage, rbr_formats::car_pack::SLOT).unwrap();
+            let (_, race) = crate::race::race(&args, data, &stage, rbr_formats::car_pack::SLOT).ok()?;
+            let chosen = super::physical::race_car(&race, None).ok()?;
+            let mut car = super::physical::build(&race, &chosen, "curve").ok()?;
+            let look = |car: &rerbr_car_physics::Car| {
+                [0, 2].map(|w| {
+                    let p = car.kinematics(w).at(0.0, 0.0);
+                    let s = p.spin_axis;
+                    format!(
+                        "x {:+.3} camber {:+.1} toe-in {:+.1}",
+                        p.centre.x,
+                        -s.z.asin().to_degrees(),
+                        s.x.atan2(s.y.abs()).to_degrees()
+                    )
+                })
+            };
+            let mut out = format!("{:?} {:?} {:?}", car.kinematics(0).source, car.kinematics(2).source, look(&car));
+            let mut fx = Effects::NONE;
+            fx.control_arm = [0.99; 4];
+            let started = std::time::Instant::now();
+            out += &format!(" | arm {:?} {:?}", car.set_damage_effects(fx).err(), look(&car));
+            out += &format!(" {:.2} ms", started.elapsed().as_secs_f64() * 1e3 / 4.0);
+            fx.top_mount = [[1.0; 2]; 4];
+            fx.steering_rod = [1.0; 4];
+            out += &format!(" | all {:?} {:?}", car.set_damage_effects(fx).err(), look(&car));
+            Some(out)
+        });
+        println!("BENT {name}: {}", line.ok().flatten().unwrap_or("does not build".into()));
     }
 }
 

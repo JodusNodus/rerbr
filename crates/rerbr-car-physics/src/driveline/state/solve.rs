@@ -9,6 +9,9 @@ use crate::brakes::wheel_brake_torque;
 use crate::driveline::axle_weights;
 use crate::driveline::diff::Coupling;
 
+/// The torque that holds a wheel jammed in its arch, N m (G: more than a tyre of a rally car can turn it against).
+const JAM_TORQUE: f32 = 5000.0;
+
 pub(super) struct Solution {
     pub spins: [f32; 4],
     pub engine: f32,
@@ -205,10 +208,9 @@ impl Step<'_> {
                 + dt * f64::from(self.rolling_moments[i] - self.radii[i] * self.forward_forces[i])
         });
         let brake = std::array::from_fn(|i| {
-            dt * f64::from(
-                wheel_brake_torque(i, self.pedals.brake, self.pedals.hand, self.brake_max[i], self.handbrake_rear)
-                    .max(0.0),
-            )
+            let brake =
+                wheel_brake_torque(i, self.pedals.brake, self.pedals.hand, self.brake_max[i], self.handbrake_rear);
+            dt * f64::from(brake.max(if self.d.fx.jammed[i] { JAM_TORQUE } else { 0.0 }))
         });
         let mask = self.path.mask;
         let mut wheels = Wheels::new(momentum, self.spins.map(f64::from), inertia, brake, mask);

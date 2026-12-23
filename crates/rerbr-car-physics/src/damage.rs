@@ -20,6 +20,11 @@ pub const STEERING_ROD_SHORTENING: f64 = 0.015;
 /// The largest tilt of a wobbling axle, rad, at a hub damage of one half or more (`rbr-physics` `wheel::axes`,
 /// `WOBBLE_TILT`: `0.07 x clamp(2 x damage, -1, 1)`).
 pub const WOBBLE_TILT: f32 = 0.07;
+/// How far a bent control arm leaves the lower ball joint from its place at full damage, m, back and inboard (G: a wheel
+/// arch's clearance is about 0.15 m, and an arm bent that far has broken).
+pub const CONTROL_ARM_BEND: [f64; 2] = [0.06, 0.02];
+/// How far the wheel of a broken control arm folds, rad: its front out, and its top in (G).
+pub const FOLD: [f64; 2] = [0.25, 0.2];
 /// The torque a gearbox holds a gear against when it is whole, N·m (the game's gear band, `+-10000` by the constructor's
 /// default, which the gearbox's factor scales: `rbr-physics` `engine_driveline::drive_worker::gear_band_guard`).
 pub const GEARBOX_BAND: f32 = 10_000.0;
@@ -31,6 +36,9 @@ pub struct Effects {
     pub top_mount: [[f32; 2]; 4],
     /// Each wheel's steering rod, 0 to 1 of [`STEERING_ROD_SHORTENING`] shorter.
     pub steering_rod: [f32; 4],
+    /// Each wheel's control arm, 0 (whole) to 1 (broken): the ball joint moves back and in by [`CONTROL_ARM_BEND`]; at 1 the
+    /// wheel folds ([`FOLD`]) and jams in its arch.
+    pub control_arm: [f32; 4],
     /// Each wheel's hub, -1 to 1: the axle wobbles by [`WOBBLE_TILT`] times twice this (to one).
     pub hub: [f32; 4],
     /// A driveshaft is gone.
@@ -54,6 +62,7 @@ impl Effects {
     pub const NONE: Effects = Effects {
         top_mount: [[0.0; 2]; 4],
         steering_rod: [0.0; 4],
+        control_arm: [0.0; 4],
         hub: [0.0; 4],
         driveshaft_gone: [false; 4],
         diff_open: [false; 3],
@@ -68,12 +77,21 @@ impl Effects {
         *self == Effects::NONE
     }
 
+    /// Whether each wheel's control arm is broken.
+    pub fn broken_arm(&self) -> [bool; 4] {
+        self.control_arm.map(|a| a >= 1.0)
+    }
+
     /// Corner `corner`'s strut parts as damage left them: the top mount moved up and inboard (`side` +1 for a left wheel),
-    /// the rod shorter.
+    /// the rod shorter, the ball joint back and in.
     pub(crate) fn strut(&self, corner: usize, side: f32) -> StrutDamage {
         let unit = |x: f32| f64::from(x.clamp(0.0, 1.0));
         let [up, across] = self.top_mount[corner];
+        let arm = unit(self.control_arm[corner]);
+        let [back, inboard] = CONTROL_ARM_BEND.map(|d| d * arm);
         StrutDamage {
+            ball_joint_move: [-back, -f64::from(side) * inboard, 0.0],
+            fold: if arm >= 1.0 { FOLD } else { [0.0; 2] },
             top_mount_move: [0.0, -f64::from(side) * unit(across) * TOP_MOUNT_DEFORM, unit(up) * TOP_MOUNT_DEFORM],
             rod_shorter: unit(self.steering_rod[corner]) * STEERING_ROD_SHORTENING,
         }
@@ -82,7 +100,8 @@ impl Effects {
     /// The drive's part ([`DriveFx`]).
     pub(crate) fn drive(&self) -> DriveFx {
         DriveFx {
-            shaft_gone: self.driveshaft_gone,
+            shaft_gone: std::array::from_fn(|i| self.driveshaft_gone[i] || self.broken_arm()[i]),
+            jammed: self.broken_arm(),
             diff_open: self.diff_open,
             clutch: self.clutch.clamp(0.0, 1.0),
             gearbox_limit: if self.gearbox >= 1.0 { f32::INFINITY } else { GEARBOX_BAND * self.gearbox.max(0.0) },

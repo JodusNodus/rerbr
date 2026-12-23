@@ -16,6 +16,9 @@ use rerbr_contacts::{Crush, POLE_STIFFNESS};
 /// RSF Corolla's 0.105 and 0.109 m).
 const FULL_DENT: f32 = 0.105;
 
+/// How far a control arm bends before it breaks, m (G: a wheel pushed that far back is in its arch).
+const ARM_BREAKS: f32 = 0.12;
+
 /// How a body point finds its zone and functor table.
 #[derive(Debug, Clone)]
 pub enum Zones {
@@ -232,6 +235,28 @@ impl Damage {
         )
     }
 
+    /// How much further each wheel's arms gave to an obstacle in a step (m, [`rerbr_car_physics::Car::arm_bend`]) into the
+    /// control arms' words by the level, 1 broken with the driveshaft gone; true when a word changed. Ours: no rule of the
+    /// game's writes the word.
+    pub fn arms(&mut self, bend: [f32; 4]) -> bool {
+        let level = self.state.f32(at::THRESHOLD);
+        let mut changed = false;
+        for (w, bend) in (0u32..).zip(bend) {
+            let word = at::CONTROL_ARM + 0x38 * w;
+            let was = self.state.f32(word);
+            if bend <= 0.0 || level <= 0.0 || was >= 1.0 {
+                continue;
+            }
+            let now = (was + level * bend / ARM_BREAKS).min(1.0);
+            self.state.set_f32(word, now);
+            if now >= 1.0 {
+                self.state.set_u32(at::DRIVESHAFT + 0xC * w, 0);
+            }
+            changed = true;
+        }
+        changed
+    }
+
     /// The tyres' pinches of a step (each as a multiple of the energy that cuts it, [`rerbr_car_physics::Car::tyre_pinch`])
     /// through the puncture rule ([`rerbr_car_damage::puncture`]): the wheels cut, with the pinch to leak by.
     pub fn punctures(&mut self, pinch: [f32; 4], leaking: [bool; 4]) -> [Option<f32>; 4] {
@@ -320,6 +345,7 @@ impl Damage {
             fx.top_mount[i] =
                 [unit(s.f32(at::WHEEL_RECORD + record(w, 0))), unit(s.f32(at::WHEEL_RECORD + record(w, 4)))];
             fx.steering_rod[i] = unit(s.f32(at::WHEEL_RECORD + record(w, 8)));
+            fx.control_arm[i] = unit(s.f32(at::CONTROL_ARM + 0x38 * w));
             fx.hub[i] = signed(s.f32(at::WHEEL_RECORD + record(w, 0x10)));
             fx.driveshaft_gone[i] = s.u32(at::DRIVESHAFT + 0xC * w) == 0;
         }
