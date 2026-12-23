@@ -2573,6 +2573,8 @@ now 23 / 29 / 28). The light in (sky share, seen direction, the sun's n.l) is we
 cabin's own exposure below): the body seen through the glass takes in light the cabin does not, and counted it made
 the bounce 1.5 to 2.7 stops too bright (before, under one exposure, it took the M3's roof to 7 of 255 and was left
 out). The day's window light and sky inside take `IBL_TINT` as the outside's ambient does (no visible change).
+The wipers are left out of the bake's grid (2026-12-23, `MeshDamage::wiper`): parked, they filled the cells where a low
+dash top's rays start (`LIFT`), and left black blots on the Alpine A110's.
 Measured (luma, the viewer's `cabin:` line) sky share (was) / albedo / bounce: Escort 0.090 (0.280) / 0.104 / 0.116,
 GC8 0.068 (0.343) / 0.056 / 0.060, Clio Rally3 0.055 (0.361) / 0.084 / 0.092, 131 0.087 (0.222) / 0.152 / 0.179, 208
 0.057 (0.296) / 0.087 / 0.095, Fiesta 0.059 (0.236) / 0.043 / 0.045, Yaris 0.059 (0.198) / 0.467 / 0.877, M3 E30 0.092
