@@ -9,6 +9,10 @@ use crate::brakes::wheel_brake_torque;
 use crate::driveline::axle_weights;
 use crate::driveline::diff::Coupling;
 
+/// The torque a wheel folded into its arch rubs with, N m (G: about half of what its tyre can turn it with on tarmac, so the
+/// car limps on; on a loose surface or with little load on it the wheel stands).
+const ARCH_RUB: f32 = 500.0;
+
 pub(super) struct Solution {
     pub spins: [f32; 4],
     pub engine: f32,
@@ -205,10 +209,9 @@ impl Step<'_> {
                 + dt * f64::from(self.rolling_moments[i] - self.radii[i] * self.forward_forces[i])
         });
         let brake = std::array::from_fn(|i| {
-            dt * f64::from(
-                wheel_brake_torque(i, self.pedals.brake, self.pedals.hand, self.brake_max[i], self.handbrake_rear)
-                    .max(0.0),
-            )
+            let brake =
+                wheel_brake_torque(i, self.pedals.brake, self.pedals.hand, self.brake_max[i], self.handbrake_rear);
+            dt * f64::from(brake.max(if self.d.fx.rubs[i] { ARCH_RUB } else { 0.0 }))
         });
         let mask = self.path.mask;
         let mut wheels = Wheels::new(momentum, self.spins.map(f64::from), inertia, brake, mask);

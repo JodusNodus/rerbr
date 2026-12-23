@@ -384,13 +384,13 @@ fn physical_s_radiator_overheat() {
     });
 }
 
-/// A hard hit on the front left: 40000 N s forward at a point 0.3 m inside the left front wheel and ahead of it (the zone of
+/// A hard hit on the front left: 1.9 m of crush (a pole hit of 40000 N s on the Fiesta Rally2) at a point 0.3 m inside the left front wheel and ahead of it (the zone of
 /// its top mount, table 20 zone 26), as one impact of the rules. Hits the damage at `level` of `p` (as the test sets it).
 fn front_left_hit(p: &mut Physical) {
     let pose = p.pose();
     let wheel = p.car.wheels()[0].pose.centre();
     let at = pose.to_world([wheel[0] + 0.3, wheel[1] - 0.3, wheel[2] + 0.1]);
-    p.strike(&[(at, pose.rotate([0.0, -40000.0, 0.0]))]);
+    p.strike(&[rerbr_contacts::Crush { point: at.into(), depth: 1.9, met: true }]);
 }
 
 /// The car coasting 2 s from 15 m/s in neutral, steering centred, from the stage's start: its heading change (rad,

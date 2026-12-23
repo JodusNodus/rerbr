@@ -138,6 +138,11 @@ impl Scenery {
         scenery
     }
 
+    /// Hull `k` ([`crate::Source::Hull`]).
+    pub fn hull(&self, k: u32) -> &Hull {
+        &self.hulls[k as usize]
+    }
+
     /// How many hulls it holds.
     pub fn len(&self) -> usize {
         self.hulls.len()

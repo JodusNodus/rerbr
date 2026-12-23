@@ -19,6 +19,7 @@ pub mod defaults;
 pub mod driveline;
 pub mod figures;
 pub mod kinematics;
+pub mod obstacle;
 pub mod support;
 pub mod suspension;
 
