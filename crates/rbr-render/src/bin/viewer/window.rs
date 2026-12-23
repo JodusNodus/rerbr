@@ -145,6 +145,10 @@ impl Running {
             .map(|screens| crate::triple::hud_region(screens, size))
     }
 }
+
+/// How long a key's notice shows.
+const NOTICE_SECONDS: f32 = 2.0;
+
 pub struct App {
     /// What the viewer shows.
     scene: Scene,
@@ -186,6 +190,8 @@ pub struct App {
     /// A failed replay closes the window and reports failure to the launcher.
     replay_failure: Option<String>,
     running: Running,
+    /// What a key just set, and when: shown over the HUD for [`NOTICE_SECONDS`].
+    notice: Option<(String, Instant)>,
     /// Keys currently held.
     held: HashSet<KeyCode>,
     /// Whether the left mouse button is held (mouse look).
@@ -337,6 +343,7 @@ impl App {
             save_replay: args.save_replay.clone().filter(|_| !replay),
             replay_failure: None,
             running,
+            notice: None,
             held: HashSet::new(),
             looking: false,
             pointer: None,

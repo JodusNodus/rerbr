@@ -298,12 +298,21 @@ fn draw_demo(scene: &mut Scene, renderer: &mut Renderer, ride: bool, car: &rbr_r
 /// at the demo's end, or on Enter, the scene returns to the player's car at the start and the brief shows.
 pub fn demo_hint(ctx: &egui::Context, ride: bool) {
     let text = if ride { "Ride with Richard Burns · Enter or A: skip" } else { "Demonstration · Enter or A: skip" };
+    let at = egui::Pos2::new(ctx.content_rect().center().x, ctx.content_rect().min.y + 96.0);
+    hint(ctx, "school demo", at, if ride { 430.0 } else { 340.0 }, text);
+}
+
+/// What a key just set (the wipers' switch), between the HUD's messages and the false-start warning.
+pub fn notice(ctx: &egui::Context, text: &str) {
     let screen = ctx.content_rect();
-    let panel = egui::Rect::from_center_size(
-        egui::Pos2::new(screen.center().x, screen.min.y + 96.0),
-        egui::Vec2::new(if ride { 430.0 } else { 340.0 }, 40.0),
-    );
-    let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("school demo")));
+    let at = egui::Pos2::new(screen.center().x, screen.min.y + screen.height() * 0.7);
+    hint(ctx, "key notice", at, 260.0, text);
+}
+
+/// A line of `text` on a panel `width` wide, centred `at`.
+fn hint(ctx: &egui::Context, id: &str, at: egui::Pos2, width: f32, text: &str) {
+    let panel = egui::Rect::from_center_size(at, egui::Vec2::new(width, 40.0));
+    let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique(id)));
     painter.rect_filled(panel, 8.0, egui::Color32::from_rgba_premultiplied(10, 10, 12, 235));
     painter.text(
         panel.center(),

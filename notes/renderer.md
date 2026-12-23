@@ -1643,8 +1643,9 @@ encoder, so the split's early part drew with the previous frame's sun cascades (
 split byte-identical; no readback is involved, `SkyTables::day` and the other mid-frame maps submit their copies first).
 
 `glass/`, ours (`glass/model.rs` documents the chart, inputs and wiper schedule: 1.3823/1.3195 rad, 0.4 s each way,
-`--wipers`, key I). Drops are lenses over the resolved frame; a wet film blurs it. Camera dirt on outside views is
-not ported.
+`--wipers`, key I, which names the new position on the HUD for 2 s). A new schedule waits for the sweep under way to
+end and starts from the park (`Schedule`; #32: frames skip the instant a continuous sweep is parked). Drops are
+lenses over the resolved frame; a wet film blurs it. Camera dirt on outside views is not ported.
 - The sound reads the glass after each frame (`crate::sound::glass`, 2026-11-05): the blades' phase and strokes, the
   film and drops under their sweep, and the splats (`Glass::splatted`, taken by `Drawn::take_splats`; nothing in the
   glass reads it). `notes/sound.md`, Exhaust and car effects.
