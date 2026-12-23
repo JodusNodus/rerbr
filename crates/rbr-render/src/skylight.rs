@@ -122,21 +122,25 @@ const SNOW_ALBEDO: f32 = 0.6;
 /// A snow stage's land against the others', which the exposure draws it brighter by (`post::SNOW_EXPOSURE`).
 pub(crate) const SNOW_KEY: f32 = SNOW_ALBEDO / GROUND_ALBEDO;
 const WET_DARKENING: f32 = 0.65;
-/// Keep half a stop of the photo fit's one-stop reduction when the sun is up. Under a closed deck
-/// and at night there is no direct sunlight to balance against, so retain the fitted level.
+/// The share of the sky's light the stage takes. With the sun out, half a stop of the photo fit's one-stop reduction.
+/// Under a closed deck by day all of it (user's call, 2026-12-23): the air scatters all of it too, so half on the ground
+/// showed the veil twice as strong. At night the fitted level.
 const AMBIENT_SHARE: f32 = std::f32::consts::FRAC_1_SQRT_2;
+const OVERCAST_AMBIENT_SHARE: f32 = 1.0;
+const NIGHT_AMBIENT_SHARE: f32 = 0.5;
 
 fn shade_settings(a: &Atmosphere, elevation: f32) -> [f32; 2] {
     let smooth = |t: f32| {
         let x = t.clamp(0.0, 1.0);
         x * x * (3.0 - 2.0 * x)
     };
-    let daylight = if a.night || a.overcast() { 0.0 } else { smooth(elevation / 8.0) };
+    let daylight = if a.night { 0.0 } else { smooth(elevation / 8.0) };
+    let (sunlit, by_day) = if a.overcast() { (0.0, OVERCAST_AMBIENT_SHARE) } else { (daylight, AMBIENT_SHARE) };
     // Partial adaptation to blue shade under a low sun. Ease out by 30 degrees. This only changes
     // chroma (the shader mixes toward equal-luminance grey), and authored tints take precedence.
-    let low = daylight * (1.0 - smooth((elevation - 10.0) / 20.0));
+    let low = sunlit * (1.0 - smooth((elevation - 10.0) / 20.0));
     let tint = a.sky_tint.unwrap_or(1.0 - 0.3 * low);
-    let share = a.ambient_share.unwrap_or(0.5 + daylight * (AMBIENT_SHARE - 0.5));
+    let share = a.ambient_share.unwrap_or(NIGHT_AMBIENT_SHARE + daylight * (by_day - NIGHT_AMBIENT_SHARE));
     [1.0 - tint.clamp(0.0, 1.0), share.clamp(0.0, 2.0)]
 }
 
@@ -604,13 +608,15 @@ mod tests {
     #[test]
     fn shade_follows_the_sun_unless_the_stage_sets_it() {
         let mut a = Atmosphere::default();
-        assert_eq!(shade_settings(&a, -2.0), [0.0, 0.5]);
+        assert_eq!(shade_settings(&a, -2.0), [0.0, NIGHT_AMBIENT_SHARE]);
         assert_eq!(shade_settings(&a, 45.0), [0.0, AMBIENT_SHARE]);
         let [grey, share] = shade_settings(&a, 10.0);
         assert!((grey - 0.3).abs() < 1e-6);
         assert_eq!(share, AMBIENT_SHARE);
         a.section = Some("41M_heavyrain_heavycloud".into());
-        assert_eq!(shade_settings(&a, 10.0), [0.0, 0.5]);
+        assert_eq!(shade_settings(&a, 10.0), [0.0, OVERCAST_AMBIENT_SHARE]);
+        assert_eq!(shade_settings(&a, -2.0), [0.0, NIGHT_AMBIENT_SHARE]);
+        assert_eq!(shade_settings(&Atmosphere { night: true, ..a.clone() }, 10.0), [0.0, NIGHT_AMBIENT_SHARE]);
         a.sky_tint = Some(0.75);
         a.ambient_share = Some(1.0);
         assert_eq!(shade_settings(&a, 10.0), [0.25, 1.0]);
