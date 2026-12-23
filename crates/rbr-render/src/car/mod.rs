@@ -52,9 +52,7 @@ use files::{folder, read_bytes, read_ini, resolve, Textures};
 use meshes::{build_meshes, crack_overlays, in_draw_order};
 pub(crate) use parts::wheel_of;
 use parts::{brake_disc_of, detach_part, ghost_part_for, hinge_side, interior_part_for, part_for};
-use shading::{
-    class_finish, dirt_texture, list_for, pass_for, role, scrape_texture, shade_for, FaceStyle, List, Order, Pass,
-};
+use shading::{class_finish, list_for, pass_for, role, scrape_texture, shade_for, FaceStyle, List, Order, Pass};
 pub use wheels::{wheel_at_rest, wheel_places, WheelPlaces};
 
 /// Vertex colour of every car vertex: white, as the model has none, so the texture is drawn as it is. The alpha is the
@@ -652,13 +650,6 @@ fn face_styles(
                     ranks.len() - 1
                 }
             };
-            // `CarPaint` blends its dirt map in by the dirt level (`CarPaint1.pso`, `crate::dirt`); `CarTexture`
-            // and `CarTire` bind theirs as their second texture (`Dirt`, `TireDirt`: `<car>_external_dynamic_mud`,
-            // `lerp(t0, c3.xyz, t1.a)`). Ours: those two also by the dirt level and in the paint's dirt colour
-            // (the game's mask is not scaled and its `c3.xyz` is never written, `notes/formats.md` "Shaders and vertex layouts").
-            let dirt = dirt_texture(shader)
-                .and_then(|name| car_parts::friendly_path(&shaders, name))
-                .map(|dos_path| textures.key(dos_path));
             FaceStyle {
                 texture,
                 scrape,
@@ -668,10 +659,9 @@ fn face_styles(
                         shader,
                         opacity,
                         crate::dirt::spatter(&mesh.node.name),
-                        dirt.is_some(),
                         shade.fresnel_max * shade.kf > 0.0,
                     ),
-                    dirt,
+                    dirt: crate::dirt::body(&mesh.node.name, shader),
                     grime: crate::dirt::grime(&mesh.node.name, shader),
                     finish: car_parts::finish(&shaders, material).or_else(|| class_finish(shader)),
                     ..shade

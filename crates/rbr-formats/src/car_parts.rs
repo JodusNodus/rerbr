@@ -73,7 +73,7 @@ fn texture_set(shaders: &[Section]) -> impl Iterator<Item = (&str, &str)> {
         .flat_map(|s| s.entries.iter().map(|(file, path)| (file.as_str(), path.as_str())))
 }
 
-/// The DOS path of the texture whose `FriendlyName` is `name` (`Scrape`, `InternalScrape`, `Dirt`, ...), which the
+/// The DOS path of the texture whose `FriendlyName` is `name` (`Scrape`, `InternalScrape`, ...), which the
 /// car shader classes bind by that name (`GetFriendlyTexture`, `notes/formats.md` "Shaders and vertex layouts"): the file's own section
 /// carries the name, and the `TextureSet0` texture set its path.
 pub fn friendly_path<'a>(shaders: &'a [Section], name: &str) -> Option<&'a str> {

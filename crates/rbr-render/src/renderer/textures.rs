@@ -42,8 +42,7 @@ pub(super) struct BindKey {
     pub(super) shade: Option<Shade>,
     /// The water stand-in's draws, which the shader draws as water.
     pub(super) water: bool,
-    /// The specular map (`White` when the draw has none or it is missing: no highlight), or a lit draw's dirt map
-    /// ([`Shade::dirt`]) in the same binding.
+    /// The specular map (`White` when the draw has none or it is missing: no highlight).
     pub(super) specular: Source,
     /// The first texture has an emissive mask ([`Views::glows`]).
     glow: bool,
@@ -161,7 +160,7 @@ pub(super) fn bind_key(state: &DrawState, views: &Views) -> BindKey {
         cutout: cutout(state),
         shade: state.shade,
         water: state.textures[0].is_some_and(|t| t.set == TextureSet::WaterStandIn),
-        specular: match state.specular.or(state.shade.and_then(|s| s.dirt)).or(highlight.and_then(|h| h.map)) {
+        specular: match state.specular.or(highlight.and_then(|h| h.map)) {
             Some(texture) if loaded.contains_key(&texture) => Source::Texture(texture),
             _ => Source::White,
         },
@@ -263,10 +262,7 @@ pub(super) fn bind_group(
         water: u32::from(features.water),
         specular: u32::from(features.specular),
         light: key.shade.map_or([0.0; 4], |s| [s.ka, s.kd, s.ks, s.m]),
-        // `w` 1: the dirt map is in the specular binding.
-        fresnel: key.shade.map_or([0.0; 4], |s| {
-            [s.fresnel_min, s.fresnel_max, s.kf, f32::from(u8::from(key.specular != Source::White))]
-        }),
+        fresnel: key.shade.map_or([0.0; 4], |s| [s.fresnel_min, s.fresnel_max, s.kf, f32::from(u8::from(s.dirt))]),
         glow: [
             f32::from(u8::from(glow.is_some())),
             f32::from(u8::from(glow.is_some_and(|g| g.alpha))),

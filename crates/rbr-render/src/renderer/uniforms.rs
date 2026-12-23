@@ -195,6 +195,11 @@ pub(super) struct FrameUniform {
     pub(super) cloud_shadow: [f32; 4],
     /// The car's dirt colour, and `w` the share of the paint's reflection it keeps ([`Look`](crate::dirt::Look)).
     car_dirt: [f32; 4],
+    /// The car's wheels in its model space ([`Wheels`](crate::dirt::Wheels)): the front and rear axles' z, the hubs'
+    /// distance from the middle and height; then `x` the tyres' radius (0: no wheels known, no dirt on the body) and
+    /// `y` the snow's share of the dirt, `z` how dirty the body is ([`Look::body`](crate::dirt::Look::body)).
+    car_wheels: [f32; 4],
+    car_soil: [f32; 4],
     /// How light gets into the cabin ([`SunIn`](crate::car::cabin::SunIn)): `x` the scale of the baked sun bounce
     /// ([`SunIn::bounce_scale`](crate::car::cabin::SunIn::bounce_scale)), `w` the faces' mean sky share; and
     /// where they see it, stage space, `w` the share of the sun the glass lets in
@@ -500,6 +505,8 @@ impl Renderer {
                 // other views the main view's (a frame stale before its own are written).
                 cloud_shadow: self.cloud_volume.shadow_params(),
                 car_dirt: [dirt.colour[0], dirt.colour[1], dirt.colour[2], dirt.sheen],
+                car_wheels: self.car_wheels.map_or([0.0; 4], |w| [w.axles[0], w.axles[1], w.track, w.height]),
+                car_soil: [self.car_wheels.map_or(0.0, |w| w.radius), dirt.snow, dirt.body, 0.0],
                 cabin: cabin.0,
                 cabin_seen: cabin.1,
                 street_light,
@@ -536,7 +543,7 @@ crate::shader_check::wgsl_layout!(
         enhance, sun_matrices, sun_shadow, sun_texels, sun_splits, world_matrix, world_shadow, wind, night,
         lamp_matrix, lamps, relight, relight_light, dusk, clouds, skylight, height_fog, car_body, car_probes,
         car_blend, moon,
-        occlusion, ground_grid, day_sun, day_sky, moon_disc, cloud_shadow, car_dirt, cabin, cabin_seen,
+        occlusion, ground_grid, day_sun, day_sky, moon_disc, cloud_shadow, car_dirt, car_wheels, car_soil, cabin, cabin_seen,
         street_light, street, grass, bounce, parts
     }
 );

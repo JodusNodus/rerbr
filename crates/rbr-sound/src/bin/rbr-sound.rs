@@ -656,7 +656,7 @@ fn render(args: &Args, data: &Data, drive: Drive) -> Result<(), String> {
         && (args.rsf_car.is_some() || args.pack_car.pack.is_some() || args.pack_car.spec.is_some())
     {
         match default_params(args) {
-            Ok(params) => match rbr_sound::fmod::FmodCar::new(&rbr_sound::default_bank::bank(&params)) {
+            Ok(params) => match rbr_sound::default_bank::car(&params) {
                 Ok(mut car) => {
                     car.set_volumes(args.pack_car.volumes.unwrap_or_default());
                     eprintln!("rbr-sound: default engine bank ({params:?})");

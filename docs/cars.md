@@ -38,7 +38,8 @@ vw-golf-ii-gti-16v-gra/
   `skins/<livery>/textures/` with only the textures that differ, each replacing one of the model's by name. The
   launcher offers them by folder name beside "Original". The Golf's own paint is plain red; `heritage` is its livery.
 - **Sound (checked).** `Engine/` holds seamless loops at steady rpm: `ext` as heard outside or `int` in the car, `on` or
-  `off` the throttle, mono OGG Vorbis at 44.1 kHz, at least two rpm for each of the four.
+  `off` the throttle, mono OGG Vorbis at 44.1 kHz, at least two rpm for each of the four. A loop holds a whole number of
+  engine cycles (two turns each) and starts at the same crank angle as the others, so they cross over in step.
   The game crossfades them over the rpm and the throttle and sets the level itself. A built-in car has them; ours are
   rendered by `scripts/engine-loops`, with no recording in them. A player's car may have an FMOD bank instead,
   `AudioFMOD/<name>.bank` with `<name>.strings.bank`, which wins over `Engine/`. With neither the car plays ReRBR's
@@ -83,7 +84,8 @@ node.
 
 Materials are named in `_shaders.ini`; each mesh's face blocks in the `.ini` name a material and one of the
 renderer's classes (`CarPaint`, `CarTextureNoDirt`, `CarTire`, `CarRim`, `CarLight`, `CarGlass`, `CarIntGlass`),
-whose lighting values are in `_shader_settings_clear.ini`.
+whose lighting values are in `_shader_settings_clear.ini`. A car needs no dirt map: the renderer lays dust, mud and snow
+by the car's shape on the outside's (`e_…`) parts.
 
 ## Budgets
 

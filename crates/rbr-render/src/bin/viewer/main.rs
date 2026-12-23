@@ -309,7 +309,7 @@ fn run() -> Result<(), String> {
         };
         if let Some((model, params)) = params {
             match params {
-                Ok(params) => match rbr_sound::fmod::FmodCar::new(&rbr_sound::default_bank::bank(&params)) {
+                Ok(params) => match rbr_sound::default_bank::car(&params) {
                     Ok(car) => {
                         eprintln!("viewer: sound: default engine bank ({} {params:?})", model.display());
                         default_fmod = Some(car);

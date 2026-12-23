@@ -28,6 +28,7 @@ use rbr_formats::fmod::Bus;
 use crate::data::{CarBank, Distances, Wave};
 use crate::engine::{mix_gain, mix_scale, Engine, Rng};
 use crate::extras::{self, Bus as ExtraBus, Extra, Heard};
+use crate::fmod::LoopWaves;
 use crate::reflections::Reflections;
 use crate::voice::{Command, Loop, Material, Repeat, Shot, Speech, WheelLoop};
 use crate::world::{distance_gain, DEFAULT_MAX_DISTANCE};
@@ -896,7 +897,7 @@ impl Mixer {
 
     /// Gives an FMOD bank's slots their loops and buses, the mixer its recordings and the bank's mixing tree
     /// ([`Command::FmodLoop`], [`Command::FmodBus`], [`Command::FmodEffect`], [`Command::FmodShot`]).
-    pub fn set_fmod(&mut self, loops: Vec<(Vec<Arc<Wave>>, Option<usize>)>, waves: Vec<Arc<Wave>>, buses: &[Bus]) {
+    pub fn set_fmod(&mut self, loops: Vec<LoopWaves>, waves: Vec<Arc<Wave>>, buses: &[Bus]) {
         drop(self.swap_fmod(Self::prepare_fmod(loops, waves, buses, self.rate)));
     }
 
@@ -905,18 +906,15 @@ impl Mixer {
         self.banks.voice = shared(samples);
     }
 
-    pub(crate) fn prepare_fmod(
-        loops: Vec<(Vec<Arc<Wave>>, Option<usize>)>,
-        waves: Vec<Arc<Wave>>,
-        buses: &[Bus],
-        rate: u32,
-    ) -> PreparedFmod {
+    pub(crate) fn prepare_fmod(loops: Vec<LoopWaves>, waves: Vec<Arc<Wave>>, buses: &[Bus], rate: u32) -> PreparedFmod {
         let tree = Tree::new(buses, rate);
         let master = tree.master;
         let loops = loops
             .into_iter()
             .enumerate()
-            .map(|(k, (list, bus))| (LoopVoice::playlist(list, k as u32), bus.unwrap_or(master)))
+            .map(|(k, l)| {
+                (LoopVoice { cycles: l.cycles, ..LoopVoice::playlist(l.list, k as u32) }, l.bus.unwrap_or(master))
+            })
             .collect();
         PreparedFmod { loops, waves, tree }
     }
@@ -1059,6 +1057,7 @@ impl Mixer {
         }
         keep(&mut layer, out, play[4]);
         let (len, rate, k) = (out.len(), self.rate, self.k);
+        voices::in_step(&mut self.fmod_loops);
         for (voice, bus) in self.fmod_loops.iter_mut() {
             if voice.audible() {
                 if let Some(input) = self.fmod_tree.input(*bus, len) {

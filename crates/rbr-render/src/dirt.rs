@@ -2,8 +2,8 @@
 //!
 //! Each `CSigTireParticles` raises the car's dirt level by its spray amount (`m_unk88`, the payload's `mass`) times
 //! `1e-5`, capped at 0.9 (`CCarShaderManager::OnTireParticles`, HH 0x10001420; `CHH_TextureEffectDirt` 0x10043a70 adds
-//! the same). The level starts at 0 and never falls during a drive. `CarPaint` lerps its diffuse to the dirt colour by
-//! the dirt map's alpha times the level (`shader.wgsl`). The signal is one per wheel per step, so the level after a
+//! the same). The level starts at 0 and never falls during a drive. 1.02's `CarPaint` lerps its diffuse to the dirt
+//! colour by its dirt map's alpha times the level; ours lays the dirt by the car's shape ([`body`]) and reads no map. The signal is one per wheel per step, so the level after a
 //! frame is the capped sum of every payload's mass up to it ([`Spray::level`]).
 //!
 //! The game's `CHH_TextureEffectDirt` and `CHH_TextureEffectTireDirt` (HH 0x10043a70, 0x10046820), which would redraw
@@ -37,6 +37,9 @@ const DRY_GRIME: f32 = 0.01;
 const DRY_DUST: f32 = 0.85;
 const SNOW: [f32; 3] = [0.8, 0.82, 0.85];
 const WET_SHEEN: f32 = 0.35;
+/// Ours: the uncapped level at which the body ([`body`]) is 1 - 1/e as dirty as it gets. The game's level is full after
+/// some ten seconds of gravel; the body fills over a stage's minutes.
+const BODY_FILL: f32 = 1.5;
 
 /// The exterior panes that take a mud film by the dirt level (ours: 1.02's `CarGlass` binds no dirt map), with their
 /// share of it in tenths: the rear window most, the side windows less, the rear ones more than the front. The
@@ -50,6 +53,43 @@ pub fn grime(part: &str, shader: &str) -> u8 {
         return 0;
     }
     GRIME.iter().find(|(name, _)| *name == part).map_or(0, |&(_, share)| share)
+}
+
+/// Whether a face of car part `part` drawn with `shader` takes the body's dirt (ours, `Shade::dirt`), which the shader
+/// lays by the car's shape (`body_dirt` in `car_dirt.wgsl`): the outside's paint, plastics and trim, whatever dirt map
+/// the car has (a third of them are near empty, imports have none). Not the lamps, the glass, what is inside the car,
+/// nor the wheels, which have their own ([`spatter`]).
+pub fn body(part: &str, shader: &str) -> bool {
+    const CLEAN: [&str; 7] = ["glass", "_lit", "internal", "bodyi", "steeringwheel", "brakedisc", "driver"];
+    let part = part.to_ascii_lowercase();
+    let trim = shader == "CarTextureNoDirt" && !part.contains("window");
+    part.starts_with("e_")
+        && !spatter(&part)
+        && !CLEAN.iter().any(|name| part.contains(name))
+        && (trim || matches!(shader, "CarPaint" | "CarTexture" | "CarTire" | "CarPlastic"))
+}
+
+/// Where a car's wheels are in its model space (its front at -z), about which its dirt lies ([`body`]): the front and
+/// rear axles' z, the hubs' distance from the middle and height, and the tyres' radius, metres.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Wheels {
+    pub axles: [f32; 2],
+    pub track: f32,
+    pub height: f32,
+    pub radius: f32,
+}
+
+impl Wheels {
+    /// Of the four hubs (left front, right front, left rear, right rear) and the tyres' `radius`.
+    pub fn of(hubs: [glam::Vec3; 4], radius: f32) -> Wheels {
+        let mean = |f: &dyn Fn(glam::Vec3) -> f32| hubs.iter().map(|&h| f(h)).sum::<f32>() / 4.0;
+        Wheels {
+            axles: [(hubs[0].z + hubs[1].z) / 2.0, (hubs[2].z + hubs[3].z) / 2.0],
+            track: mean(&|h| h.x.abs()),
+            height: mean(&|h| h.y),
+            radius,
+        }
+    }
 }
 
 /// Whether a car part takes a dirt spatter with the surfaces' dirt (ours, `FaceRole::Wheel`): the wheels and what hangs
@@ -105,6 +145,10 @@ pub struct Look {
     pub level: f32,
     pub colour: [f32; 3],
     pub sheen: f32,
+    /// How dirty the body is, 0 to 1 (`BODY_FILL`), which moves the dirt's edge up from the sills.
+    pub body: f32,
+    /// How much of it is snow, 0 to 1, which packs where mud splashes.
+    pub snow: f32,
 }
 
 impl CarDirt {
@@ -116,6 +160,7 @@ impl CarDirt {
         let Thrown { mud, snow, water, .. } = self.thrown;
         let rest = (self.mass - mud - snow - water).max(0.0);
         let grime = mud + snow + WATER_GRIME * water + DRY_GRIME * rest;
+        let level = (f64::from(grime) * PER_MASS) as f32;
         let snowy = if grime > 0.0 { snow / grime } else { 0.0 };
         let neutral = crate::particles::wheel_spray::NEUTRAL_DUST;
         let colour = std::array::from_fn(|k| {
@@ -124,9 +169,11 @@ impl CarDirt {
             mud + (SNOW[k] - mud) * snowy
         });
         Look {
-            level: ((f64::from(grime) * PER_MASS) as f32).min(MOST),
+            level: level.min(MOST),
+            body: 1.0 - (-level / BODY_FILL).exp(),
             colour,
             sheen: WET_SHEEN * wetness * (1.0 - snowy),
+            snow: snowy,
         }
     }
 }
@@ -322,6 +369,8 @@ mod tests {
         let dry = gravel.look(0.0);
         assert!((dry.level - 0.1).abs() < 1e-6 && dry.sheen == 0.0);
         assert_eq!(dry.colour, dust.map(|c| DRY_DUST * c), "dry: the stage's dust");
+        let far = car(3e5, Thrown { mud: 3e5, ..Thrown::default() }).look(0.0);
+        assert!(dry.body < 0.1 && far.level == MOST && (0.8..0.9).contains(&far.body), "the body fills over minutes");
         let wet = gravel.look(1.0);
         assert!(near(wet.colour, COLOUR) && wet.sheen == WET_SHEEN, "wet: the game's mud, glossy");
         let snow = car(1e4, Thrown { snow: 1e4, ..Thrown::default() }).look(1.0);
@@ -335,6 +384,26 @@ mod tests {
     fn the_wheels_and_mud_flaps_take_a_spatter() {
         assert!(spatter("e_wheel_tarmac_lf") && spatter("e_wheelsusp_rb") && spatter("e_mudflap_b"));
         assert!(!spatter("e_steeringwheel") && !spatter("e_sparewheel_tarmac") && !spatter("e_body"));
+    }
+
+    #[test]
+    fn the_outside_takes_the_bodys_dirt_whatever_its_map() {
+        for (part, shader) in [("e_body", "CarPaint"), ("e_bumper_f", "CarTextureNoDirt"), ("e_door_l", "CarPlastic")] {
+            assert!(body(part, shader), "{part} {shader}");
+        }
+        for (part, shader) in [
+            ("i_body", "CarPaint"),
+            ("e_wheel_gravel_lf", "CarPaint"),
+            ("e_mudflap_lb", "CarPaint"),
+            ("e_light_lf", "CarLight"),
+            ("e_light_lf_lit", "CarPaint"),
+            ("e_mirrorglass_l", "CarTextureNoDirt"),
+            ("e_window_b", "CarTextureNoDirt"),
+            ("e_window_b", "CarGlass"),
+            ("e_internal2", "CarTextureNoDirt"),
+        ] {
+            assert!(!body(part, shader), "{part} {shader}");
+        }
     }
 
     #[test]

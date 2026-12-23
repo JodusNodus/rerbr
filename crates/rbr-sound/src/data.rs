@@ -168,6 +168,12 @@ impl Wave {
         while let Some(packet) = reader.read_dec_packet_itl().map_err(|e| e.to_string())? {
             samples.extend(packet.chunks(channels).map(|frame| mono(channels, frame.iter().map(|&s| f32::from(s)))));
         }
+        // lewton trims the end off the last packet only; it can lie packets earlier. Further off than a block, the
+        // position is no length (a stream cut out of a longer one, or several in a row).
+        let end = reader.get_last_absgp().map_or(samples.len(), |end| end as usize);
+        if samples.len().saturating_sub(end) <= 1 << reader.ident_hdr.blocksize_1 {
+            samples.truncate(end);
+        }
         Ok(Wave { rate: reader.ident_hdr.audio_sample_rate, samples })
     }
 }
