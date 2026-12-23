@@ -6,7 +6,7 @@ use crate::aero::Aero;
 use crate::car::Car;
 use crate::defaults;
 use crate::driveline::Driveline;
-use crate::kinematics::{BeamPoints, Kinematics, SteerAxis, StrutPoints};
+use crate::kinematics::{BeamPoints, Kinematics, SteerAxis, StrutPoints, WishbonePoints};
 use crate::suspension::Corner;
 use crate::BuildOptions;
 use glam::{DQuat, DVec3, Vec3};
@@ -135,6 +135,12 @@ pub fn build_core(spec: &SpecCar, options: BuildOptions, loose: bool) -> Result<
         let spin = if tilt == 0.0 { spin } else { DQuat::from_rotation_x(tilt * spin.y.signum()) * spin };
         let spin_toed =
             if toe_in == 0.0 { spin } else { DQuat::from_rotation_z(if is_left(i) { -toe_in } else { toe_in }) * spin };
+        // A double wishbone's camber and toe are the axle's at rest, in its own points; its travel is the wheel's rise.
+        let wishbone = wishbone_points(spec, i, centre).and_then(|p| {
+            let ratio = f64::from(motion_ratio);
+            let range = ((f64::from(q_range.0) * ratio) as f32, (f64::from(q_range.1) * ratio) as f32);
+            Some(Kinematics::wishbone(p, range, rack_full, front).ok()?.with_travel_scale(1.0 / ratio))
+        });
         let beam = beam_points(spec, i, centre, spin_toed).and_then(|p| {
             let kin = Kinematics::twist_beam(p, q_range, i % 2 == 0).ok()?;
             let Some(ratio) = stated else { return Some(kin) };
@@ -142,7 +148,8 @@ pub fn build_core(spec: &SpecCar, options: BuildOptions, loose: bool) -> Result<
             let range = ((f64::from(q_range.0) / scale) as f32, (f64::from(q_range.1) / scale) as f32);
             Some(Kinematics::twist_beam(p, range, i % 2 == 0).ok()?.with_travel_scale(scale))
         });
-        let kin = beam
+        let kin = wishbone
+            .or(beam)
             .or_else(|| {
                 strut_points(spec, i, centre, spin).and_then(|mut p| {
                     let mut kin = Kinematics::strut(p, q_range, rack_full, front).ok()?;
@@ -326,6 +333,35 @@ fn strut_points(spec: &SpecCar, i: usize, centre: DVec3, spin: DVec3) -> Option<
         centre,
         spin_axis: spin,
         rod_trim: 0.0,
+    })
+}
+
+/// A double wishbone corner's points at rest from the axle's hardpoints, in the car's frame, with the axle's static camber
+/// and toe on the wheel; `centre` is the wheel centre at init, whose height is where the table's travel is 0. `None` for an
+/// axle the core does not describe as a double wishbone that far.
+fn wishbone_points(spec: &SpecCar, i: usize, centre: DVec3) -> Option<WishbonePoints> {
+    let (a, side) = (i / 2, if is_left(i) { 1.0 } else { -1.0 });
+    let geometry = &spec.axle_geometry[a];
+    let (points, upper, origin) = geometry.wishbone()?;
+    let at = |p: [f64; 3]| {
+        let p = DVec3::from_array(p) + DVec3::from_array(origin);
+        DVec3::new(p.x, side * p.y, p.z)
+    };
+    let axle_x = if a == 0 { spec.wheelbase? } else { 0.0 };
+    let rest = at([axle_x, geometry.track? / 2.0, spec.tyres[a].radius.or(spec.tyre_radius)?]);
+    let camber = spec.axles[a].static_camber_deg.unwrap_or(0.0).to_radians();
+    let toe_in = spec.axles[a].static_toe_deg.unwrap_or(0.0).to_radians();
+    Some(WishbonePoints {
+        lower_pivots: points.lower_pivots.map(at),
+        lower_joint: at(points.lower_ball_joint),
+        upper_pivots: upper.pivots.map(at),
+        upper_joint: at(upper.ball_joint),
+        rack_end: at(points.track_rod.inner),
+        rack_axis: DVec3::Y,
+        rod_outer: at(points.track_rod.outer),
+        centre: rest,
+        spin_axis: DVec3::new(toe_in.sin() * camber.cos(), side * toe_in.cos() * camber.cos(), -camber.sin()),
+        init_rise: centre.z - rest.z,
     })
 }
 

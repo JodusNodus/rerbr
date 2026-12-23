@@ -14,7 +14,7 @@ impulse, and nothing on the suspension can fail. Head-on hits come out about rig
 
 ## Findings
 
-As of 0.1.26. Findings 3, 4, 6 and 8's doors are fixed in 0.1.27 (`physical-damage.md` "Crush").
+As of 0.1.26. Findings 3, 4, 6 and 8's doors are fixed in 0.1.28 (`physical-damage.md` "Crush").
 
 1. **Wheels do not touch objects.** `suspension::cast` rays meet the ground only and the contact hull is the body. A
    0.10 or 0.15 m rock in the front wheel's path: no contact at any speed 5-100 km/h. 0.20 m: a dead stop at 40 km/h,

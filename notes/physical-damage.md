@@ -67,7 +67,7 @@ physics to fit.
   reality. One strength per level for the body, the suspension and the tyres: 5 at Safe, 1.4 at Reduced, 1 at Realistic
   (the game's softer wheel shares are not used). The state's words, tables and links stay the game's.
 
-## Crush: how big a hit is (since 0.1.27, replaces phase 1's impulse per point)
+## Crush: how big a hit is (since 0.1.28, replaces phase 1's impulse per point)
 
 - **Measure** (`rerbr_contacts::crush`): the step's normal impulses that push the same way are one hit. Its energy on the
   effective mass there goes into a structure of stiffness 0.70 MN/m² x (contact width + 0.28 m), D: the barrier tests'
@@ -105,7 +105,7 @@ at every level, 24000 impacts at two car factors with the unscaled hook too, `dr
   (`Race::damage_level`, so `--damage` and a championship's). Level Off raises the zones (dents, the emit) and runs no functor, as the original does: NGP's car into the same tree at each level
   (`ngp_s_damage_at_each_level`, ignored) raises 10 zones and wears no part but 29:1 at Off, 9-11 zones and parts at the
   other levels; `tests/port.rs` pins the rules against the port at Off (zones raised, no part).
-- **The impact's size was the contact's impulse** (until 0.1.27, "Crush" above; the port's `collision` keeps it): the game has two hooks, the collision solver's events
+- **The impact's size was the contact's impulse** (until 0.1.28, "Crush" above; the port's `collision` keeps it): the game has two hooks, the collision solver's events
   (`Slot1` itself, the event's normal impulse `size`) and the penalty contacts (`ImpactScale`, force x 0.08, at most 5 g of
   mass x 0.08 = 4900 on one point). NGP's tree crash (Fiesta Rally2 1252 kg, 14.2 m/s) emitted a strongest impact of 21380
   = 1.2 m v: the first. The design's "contact length x 0.08" was the second and is dropped. Ours: |j| of each point's
@@ -283,7 +283,7 @@ start in both.
 **A. The wheel-load rules: built, tested, switched on 2026-12-18** (`physical/damage.rs` `WHEEL_LOAD_RULES = true`, after the ground fixes: "Why the load rules were off" and "Switched on" below). (`rerbr-car-damage/src/wheel.rs`; the pure functions are NGP's own, `rbr_physics::wheel::axes::{top_mount_up_damage, steering_damage}`
 and `apply_hub_torque`, which `wheel_step`'s tail now calls: same operations, test `tests/port.rs` `wheel_loads`: bit-equal over 4000 random loads,
 four levels, two car factors). Per wheel and step: top mount up `min(((v-t)/(m-t))^2 + up, 1)` for `v = share x strut` above `t`; hub `clamp(-(v-t)/(m-t) + hub)`
-for `v = share x torque`; steering rod `max(old, (x-low) slope)`, 1 above `high`, `x = share x axle pull`; share = the level's wheel share (0 / 0.5 / 0.8 / 1; ours since 0.1.27 the level's threshold, 0 / 0.2 / 0.7 / 1).
+for `v = share x torque`; steering rod `max(old, (x-low) slope)`, 1 above `high`, `x = share x axle pull`; share = the level's wheel share (0 / 0.5 / 0.8 / 1; ours since 0.1.28 the level's threshold, 0 / 0.2 / 0.7 / 1).
 Limits NGP's (`car_init`, `wheel_init`), times the car's factor `0.000714 / InverseMass`: top mount 32000 to 70000 N, hub 8000 to 60000 N m,
 rod 28000 to 60000 N (no installed pack of 102 sets a `TopMountDamage*` or `HubDamage*` key). Our car feeds the same physical quantities (`Car::wheel_loads`, from the step's own solve):
 

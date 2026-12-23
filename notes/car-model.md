@@ -359,7 +359,7 @@ taken, the core's values and the encodings the slot table does not own are writt
 shift tables; the options' `Tq` rows; the centre diff's 11-knot map scaled under the core's lock; a type 7
 `TorqueSplit_NGP` and `Features_NGP` nibble when the core states a rear split; a downforce key when the reference
 lacks one; `CarId`; the disc, tyre and spring-free-length keys; the strut fit's keys, fitted from the core's
-hardpoints by `rbr_ngp_car::geometry`; the centre of gravity's forward component, the reference's height kept),
+hardpoints by `rbr_ngp_car::geometry`; the centre of gravity),
 the result is imported through the slot table, and the source core is overlaid where the import could not claim a
 value. A car that already has an `ngp` namespace is refused. `ngp-car fill CAR.json OUT.json [--corpus DIR...]`
 exposes it. The suspension fit moved here from the AC converter; `--donor` is a fill whose peers are prefiltered
@@ -402,6 +402,7 @@ the patched car still carries it (an unknown key is refused as before).
 | `steering.road_wheel_lock_rad` | rad, inner wheel | AC `STEER_LOCK / STEER_RATIO` (derived) | 0.08 m steering arm (straight table) |
 | `tyres[a].vertical_stiffness` | N/m | AC tyres.ini `RATE`; NGP `CarcassStiffnessVertical_NGP` (slot, per axle like the carcass keys; no RSF pack states it) | no use yet |
 | `axle_geometry[0].caster`, `kingpin_inclination` | rad | AC: `derive::steering_axis` over the front hardpoints (strut top or upper joint to lower joint) | - |
+| `axle_geometry[a].hardpoints_origin` | m | where the hardpoints' frame stands in the car's, set by `rbr_ngp_car::geometry::place_hardpoints` on a double wishbone (the fill, and every car read); absent: the points are not placed and not driven on | - |
 | `axle_geometry[0].scrub_radius` | m, + axis inboard of the patch | as above | - |
 | `lights.headlamp`, `.tail`, `.brake`, `.reverse`: `kelvin`, `colour` (before `kelvin`), `candela` (2026-12-18) | K, 0-255 rgb, cd on the axis | by hand from sources (the Golf's); no importer | the model's lamp records, the view's intensity per kind, a headlamp type by `year` |
 | `lights.dash.colour` (2026-12-18) | 0-255 rgb, hue only | as above | the model's backlight masks' own colour |

@@ -427,6 +427,10 @@ fn add_axle_figures(rows: &mut Vec<Row>, json: &Value, params: &rbr_car_spec::pa
     for (a, axle) in AXLE_NAMES.iter().enumerate() {
         let state = |field: &str| json["axles"][a].get(field).and_then(Value::as_f64);
         let wheels = [WHEELS[2 * a], WHEELS[2 * a + 1]];
+        // A double wishbone the build takes from its hardpoints has no top mount (the row is its reference pack's).
+        if !json["axle_geometry"][a]["hardpoints_origin"].is_null() {
+            rows.retain(|r| !wheels.iter().any(|w| r.path == format!("suspension.{w}.top_mount_choice")));
+        }
         let own = |field: &str| rows.iter().any(|r| r.path == format!("axles.{axle}.{field}"));
         let (own_camber, own_toe) = (own("static_camber_deg"), own("static_toe_deg"));
         if let Some(camber) = state("static_camber_deg") {
@@ -983,6 +987,29 @@ pub mod tests {
         let (tarmac, gravel) = (Physical::new(car.clone(), "tarmac").unwrap(), Physical::new(car, "gravel").unwrap());
         let free = "corners.LF.spring_free_strut_length";
         assert!(tarmac.row(free).unwrap().max < gravel.row(free).unwrap().max);
+    }
+
+    /// An axle on its own double wishbone has no top mount to choose; the other axle keeps its row.
+    #[test]
+    fn a_double_wishbone_axle_lists_no_top_mount() {
+        let mut car = small_car();
+        for (s, w) in car.suspension.iter_mut().zip(WHEELS) {
+            s.top_mount_choice = Some(0.0);
+            let range = rbr_car_spec::parts::SetupParam {
+                min: Some(0.0),
+                max: Some(2.0),
+                step: Some(1.0),
+                ..Default::default()
+            };
+            car.setup.insert(format!("suspension.{w}.top_mount_choice"), range);
+        }
+        let listed = |car: &Car, w: &str| {
+            let page = Physical::new(car.clone(), "tarmac").unwrap();
+            page.row(&format!("suspension.{w}.top_mount_choice")).is_some()
+        };
+        assert!(WHEELS.iter().all(|w| listed(&car, w)));
+        car.axle_geometry[0].hardpoints_origin = Some([0.0, 0.0, -0.12]);
+        assert_eq!(WHEELS.map(|w| listed(&car, w)), [false, false, true, true]);
     }
 
     #[test]
