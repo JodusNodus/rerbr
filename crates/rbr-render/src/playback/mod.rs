@@ -654,28 +654,31 @@ impl Playback {
             let node = self.parts.iter().find_map(|p| p.wheel.filter(|w| w.0 == k)).map_or(Vec3::ZERO, |w| w.1);
             body.transform_point3(node) + self.wheel_ride[k]
         });
-        let mut radius = 0.0f32;
-        let mut triangles = Vec::new();
-        for (i, part) in self.parts.iter().enumerate() {
+        let shown = self.parts.iter().filter(|part| {
             let gone = part.detach.is_some_and(|k| self.detached[k].is_some());
-            if part.interior || gone || part.effect.crack.is_some() {
-                continue;
-            }
-            let vertices = part.placed(match part.wheel {
-                Some((k, centre)) => {
+            !(part.interior || gone || part.effect.crack.is_some())
+        });
+        let parts: Vec<_> = shown
+            .map(|part| {
+                let matrix = part.wheel.map_or(body, |(k, centre)| {
                     Mat4::from_translation(places[k]) * model_to_body() * Mat4::from_translation(-centre)
-                }
-                None => body,
-            });
-            if let Some((k, _)) = part.wheel.filter(|_| part.effect.wheel.is_some()) {
-                let high = vertices.iter().map(|v| v.position[2]).fold(f32::MIN, f32::max);
-                radius = radius.max(high - places[k].z);
-            }
-            let at = |i: u32| vertices.get(i as usize).map(|v| Vec3::from(v.position));
-            let faces = stage.meshes[self.parts[i].stage].indices.chunks_exact(3);
-            triangles.extend(faces.filter_map(|t| Some([at(t[0])?, at(t[1])?, at(t[2])?])));
-        }
-        Shape::new(&triangles, places, radius)
+                });
+                let tyre = part.wheel.filter(|_| part.effect.wheel.is_some()).map(|(k, _)| places[k].z);
+                (&part.rest, &part.damage, &stage.meshes[part.stage].indices, matrix, tyre)
+            })
+            .collect();
+        // Each part's triangles, and a tyre's height over its hub.
+        let outside = crate::parallel::in_parallel(&parts, |(rest, damage, indices, matrix, tyre)| {
+            let dent = |i: usize| damage.get(i).map_or(Vec3::ZERO, |d| d.0);
+            let place = |(i, v): (usize, &Vertex)| matrix.transform_point3(Vec3::from(v.position) + dent(i));
+            let points: Vec<Vec3> = rest.iter().enumerate().map(place).collect();
+            let radius = tyre.map_or(0.0, |hub| points.iter().map(|p| p.z - hub).fold(0.0, f32::max));
+            let at = |i: u32| points.get(i as usize).copied();
+            let faces = indices.chunks_exact(3).filter_map(|t| Some([at(t[0])?, at(t[1])?, at(t[2])?]));
+            (faces.collect::<Vec<_>>(), radius)
+        });
+        let radius = outside.iter().map(|part| part.1).fold(0.0, f32::max);
+        Shape::new(outside.into_iter().flat_map(|part| part.0).collect(), places, radius)
     }
 
     /// The car's pose as drawn: a recovery's ([`Playback::stage_car`]), else the current frame's, at the physics'

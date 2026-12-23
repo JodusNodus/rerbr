@@ -148,7 +148,8 @@ impl Helper {
             .unwrap_or(END);
         let after = flat(stand.transform_point3(post.after));
         let (loose, loose_up, loose_lean) = braced(let_go);
-        let settled = let_go + 1.0;
+        // At a walking pace, in the time there is.
+        let settled = let_go + (loose.distance(after) / 0.8).clamp(0.9, (END - 0.3 - let_go).max(0.9));
         let mut keys: Vec<Key> = (0..=(END * RATE) as usize + 1)
             .map(|k| {
                 let t = k as f32 / RATE;
@@ -252,26 +253,30 @@ impl Helper {
                 continue;
             }
             let hips = flat(self.key(t).pelvis);
-            let speed = (flat(self.key(t + 0.15).pelvis) - hips).dot(ahead) / 0.15;
+            let moving = (flat(self.key(t + 0.15).pelvis) - hips) / 0.15;
+            let speed = moving.dot(ahead);
             let walking = speed > WALKING;
+            // The faster the body goes, the quicker the feet.
+            let long = STEP * mix(1.0, 0.65, smooth(moving.length() / 1.8));
             let behind = |k: usize| {
                 let ball = flat(self.steps[k].last().expect("planted").at);
                 if walking {
                     -0.3 - (ball - hips).dot(ahead)
                 } else {
-                    ball.distance(standing(self, k, lead, t)) - 0.13
+                    ball.distance(standing(self, k, lead, t + 0.5 * long)) - 0.13
                 }
             };
             let k = usize::from(behind(1) > behind(0));
             if behind(k) <= 0.0 {
                 continue;
             }
-            let to = t + STEP;
+            let to = t + long;
             let at = if walking {
                 lead = k;
                 flat(self.key(to).pelvis) + ahead * (0.2 + 0.14 * speed) + side(k)
             } else {
-                standing(self, k, lead, to + 0.1)
+                // Under the hips halfway through its stand, while the other foot steps.
+                standing(self, k, lead, to + 0.7 * long)
             };
             let at = put(self, at, to);
             self.steps[k].push(Step { from: t, to, at });
@@ -380,7 +385,7 @@ mod tests {
                 }
                 for foot in now.stance.feet {
                     let leg = now.stance.pelvis.distance(foot.ball);
-                    assert!((0.6..1.15).contains(&leg), "a foot {leg} from the hips at {t}");
+                    assert!((0.6..1.08).contains(&leg), "a foot {leg} from the hips at {t}");
                     assert!(foot.ball.y > -1e-3);
                 }
                 if let Some(last) = last {

@@ -15,7 +15,7 @@ CROWD_WORK, the build's folder (`tex/<avatar>/` prepared by `build.sh`, `ours/` 
   figure by bone name, the hips' height scaled by the figure's (`crowd_assets.rs`).
 """
 import bpy, bmesh, sys, json, math, os
-from mathutils import Matrix, Vector, Quaternion
+from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
 argv = sys.argv[sys.argv.index("--") + 1:]
@@ -26,12 +26,11 @@ OURS = f"{WORK}/ours"
 FPS = 30
 HIP_REF = {}
 
-# The clips (stored once per sex): name -> Rocketbox animation (`xy:` the travelling set, its travel dropped;
-# `ours:` our pose over a base clip).
+# The clips (stored once per sex): name -> Rocketbox animation (`xy:` the travelling set, its travel dropped).
 CLIPS = [
     "idle_neutral_01", "idle_neutral_02", "idle_look_around_01", "idle_breathe_01",
     "wave_01", "cheer_01", "cheer_03", "claphands_01", "take_picture",
-    "xy:walk_neutral_01", "xy:run_neutral_01", "ours:push",
+    "xy:walk_neutral_01", "xy:run_neutral_01",
 ]
 # The avatar each sex's clips are retargeted on (any would do: the hips are rescaled per figure).
 REFERENCE = {"m": "Adults/Male_Adult_04", "f": "Adults/Female_Adult_04"}
@@ -122,79 +121,19 @@ def face_bones(arm):
     return {b.name for b in head.children_recursive} if head else set()
 
 
-def turner(rig, target):
-    """Turns a bone (in armature space, about a world axis, after what is there) and its descendants in `target`
-    (armature-space rotations), but for the subtrees of the bones in `skip`."""
-    def turn(bone, axis, degrees, skip=()):
-        q = Quaternion(axis, math.radians(degrees))
-        kept = {c.name for s in skip for c in [rig.data.bones[s]] + list(rig.data.bones[s].children_recursive)}
-        for n in [bone] + [c.name for c in rig.data.bones[bone].children_recursive]:
-            if n in target and n not in kept:
-                target[n] = q @ target[n]
-    return turn
-
-
-PUSH_SECONDS = 4.8
-
-
-def shove(t):
-    """A shove every 1.6 s, 0..1: in over 0.3 s, held 0.2 s, eased out over 0.7 s, the third one harder."""
-    k, p = divmod(t, 1.6)
-    s = 1.0 if k % 3 == 2 else 0.8
-    if p < 0.3:
-        return s * math.sin(0.5 * math.pi * p / 0.3)
-    if p < 0.5:
-        return s
-    if p < 1.2:
-        return s * 0.5 * (1 + math.cos(math.pi * (p - 0.5) / 0.7))
-    return 0.0
-
-
-def push_pose(rig, target, t):
-    """Our push (Rocketbox has none) over an idle's breathing: the trunk leant at the hips into the car, the left leg
-    forward and bent, the right braced back on its toes, the arms out to the car at chest height, palms on it; each
-    shove leans in, straightens the elbows and the back leg and moves the hips forward. About x, the figure's left
-    to right: a positive turn tips a segment pointing up forward and swings a hanging one back."""
-    turn = turner(rig, target)
-    s = shove(t)
-    X = Vector((1, 0, 0))
-    thighs = ("Bip01 L Thigh", "Bip01 R Thigh")
-    lean = 30 + 7 * s
-    turn("Bip01 Spine", X, lean - 6, skip=thighs)
-    turn("Bip01 Spine1", X, 6)
-    turn("Bip01 Head", X, -lean + 4)
-    turn("Bip01 L Thigh", X, -26 + 3 * s)
-    turn("Bip01 L Calf", X, 38 - 6 * s)
-    turn("Bip01 L Foot", X, -12 + 3 * s)
-    turn("Bip01 R Thigh", X, 20 + 6 * s)
-    turn("Bip01 R Calf", X, 14 - 8 * s)
-    turn("Bip01 R Foot", X, -12)
-    for side, k in (("L", 1), ("R", -1)):
-        turn(f"Bip01 {side} UpperArm", X, -64 - lean - 6 * s)
-        turn(f"Bip01 {side} Forearm", X, -28 + 22 * s)
-        turn(f"Bip01 {side} Hand", X, -55)
-    return Vector((0.0, 0.03 - 0.03 * s, -0.065))
-
-
 def retarget(rig, clip, sex):
     """Rocketbox clip `clip` (CLIPS' notation) as an action on `rig`, named without its prefix."""
-    kind, _, base = clip.rpartition(":")
-    name = base
-    source = "idle_breathe_01" if (kind, base) == ("ours", "push") else base
+    kind, _, name = clip.rpartition(":")
     folder = "all_animations_max_motextr_xy" if kind == "xy" else "all_animations_max_motextr_static"
-    path = f"{RB}/Animations/{folder}/{sex}_{source}.max.fbx"
+    path = f"{RB}/Animations/{folder}/{sex}_{name}.max.fbx"
     if not os.path.exists(path):
-        path = f"{RB}/Animations/{folder}/{'f' if sex == 'm' else 'm'}_{source}.max.fbx"
+        path = f"{RB}/Animations/{folder}/{'f' if sex == 'm' else 'm'}_{name}.max.fbx"
     before = set(bpy.data.actions)
     objs = import_fbx(path)
     imported = [a for a in bpy.data.actions if a not in before]
     src = next(o for o in objs if o.type == "ARMATURE")
     act = src.animation_data.action
     first, last = int(act.frame_range[0]), int(act.frame_range[1])
-    length = last - first + 1
-    if name == "push":
-        # Three shoves over the idle (looped when shorter).
-        last = first + int(PUSH_SECONDS * FPS)
     for o in objs:
         if o is not src:
             bpy.data.objects.remove(o)
@@ -209,7 +148,7 @@ def retarget(rig, clip, sex):
     frames = list(range(first, last + 1))
     poses = []
     for f in frames:
-        scene.frame_set(first + (f - first) % length)
+        scene.frame_set(f)
         # The source's Bip01 is its armature object: its motion (the hips' sway, and in the xy clips the travel)
         # is the object's; the travel is dropped.
         loc, rot, _ = src.matrix_world.decompose()
@@ -222,14 +161,11 @@ def retarget(rig, clip, sex):
     hip_ratio = rest_dst["Bip01 Pelvis"].translation.z / HIP_REF[sex]
     for k, f in enumerate(frames):
         target = {n: poses[k][n].to_3x3().normalized().to_quaternion() for n in order}
-        lift = Vector()
-        if name == "push":
-            lift = push_pose(rig, target, (f - first) / FPS)
         for n in order:
             pb = rig.pose.bones[n]
             bone = rig.data.bones[n]
             if bone.parent is None:
-                loc = poses[k][n].translation * hip_ratio + lift
+                loc = poses[k][n].translation * hip_ratio
                 arm_m = Matrix.Translation(loc) @ target[n].to_matrix().to_4x4()
                 basis = bone.matrix_local.inverted() @ arm_m
             else:

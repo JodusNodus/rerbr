@@ -4,7 +4,7 @@
 //! Pure, in the body's frame (`x` its left, `y` back, `z` up, the centre of gravity at the origin); times are seconds
 //! since the call.
 
-use crate::stage_probe::StageProbe;
+use crate::stage_probe::ray_triangle_t;
 use glam::{Mat4, Quat, Vec2, Vec3};
 use std::sync::Arc;
 
@@ -12,10 +12,61 @@ const GRAVITY: f32 = 9.81;
 /// The motion's steps, seconds.
 const DT: f32 = 1.0 / 240.0;
 
+/// Whether a segment passes through a box about the origin's axes.
+pub fn crosses(a: Vec3, b: Vec3, low: Vec3, high: Vec3) -> bool {
+    let way = b - a;
+    let (mut from, mut to) = (0.0f32, 1.0f32);
+    for k in 0..3 {
+        if way[k].abs() < 1e-6 {
+            if a[k] < low[k] || a[k] > high[k] {
+                return false;
+            }
+            continue;
+        }
+        let (t, u) = ((low[k] - a[k]) / way[k], (high[k] - a[k]) / way[k]);
+        (from, to) = (from.max(t.min(u)), to.min(t.max(u)));
+    }
+    from < to
+}
+
+/// Triangles, with the box about each [`CHUNK`] of them: a car model's lie by its parts, and it has up to 700,000,
+/// for a few dozen touches.
+struct Faces {
+    triangles: Vec<[Vec3; 3]>,
+    boxes: Vec<(Vec3, Vec3)>,
+}
+
+const CHUNK: usize = 64;
+
+fn bounds<'a>(points: impl Iterator<Item = &'a Vec3>) -> (Vec3, Vec3) {
+    points.fold((Vec3::MAX, Vec3::MIN), |(lo, hi), &p| (lo.min(p), hi.max(p)))
+}
+
+impl Faces {
+    fn new(triangles: Vec<[Vec3; 3]>) -> Faces {
+        let boxes = triangles.chunks(CHUNK).map(|chunk| bounds(chunk.iter().flatten())).collect();
+        Faces { triangles, boxes }
+    }
+
+    /// The first face, from either side, between `from` and `to`: the point and the normal toward `from`.
+    fn segment(&self, from: Vec3, to: Vec3) -> Option<(Vec3, Vec3)> {
+        let way = to - from;
+        let near = |&(_, &(lo, hi)): &(&[[Vec3; 3]], &(Vec3, Vec3))| crosses(from, to, lo - 1e-3, hi + 1e-3);
+        let chunks = self.triangles.chunks(CHUNK).zip(&self.boxes).filter(near);
+        let hits = chunks.flat_map(|(chunk, _)| chunk).filter_map(|&[a, b, c]| {
+            let t = ray_triangle_t(from, way, a, b, c).or_else(|| ray_triangle_t(from, way, a, c, b))?;
+            (0.0..=1.0).contains(&t).then_some((t, (b - a).cross(c - a)))
+        });
+        let (t, normal) = hits.min_by(|a, b| a.0.total_cmp(&b.0))?;
+        let normal = normal.normalize_or_zero();
+        Some((from + way * t, if normal.dot(way) > 0.0 { -normal } else { normal }))
+    }
+}
+
 /// The car's outside, standing on its wheels.
 #[derive(Clone)]
 pub struct Shape {
-    faces: Arc<StageProbe>,
+    faces: Arc<Faces>,
     /// The outline seen from behind (x, z), convex, anticlockwise.
     outline: Vec<Vec2>,
     pub wheels: [Vec3; 4],
@@ -26,13 +77,11 @@ pub struct Shape {
 
 impl Shape {
     /// The shape of the outside's `triangles` and its `wheels`' middles, `radius` across half.
-    pub fn new(triangles: &[[Vec3; 3]], wheels: [Vec3; 4], radius: f32) -> Shape {
-        let points = || triangles.iter().flatten();
-        let (low, high) = points().fold((Vec3::MAX, Vec3::MIN), |(lo, hi), &p| (lo.min(p), hi.max(p)));
-        let both: Vec<[Vec3; 3]> = triangles.iter().flat_map(|&[a, b, c]| [[a, b, c], [a, c, b]]).collect();
+    pub fn new(triangles: Vec<[Vec3; 3]>, wheels: [Vec3; 4], radius: f32) -> Shape {
+        let (low, high) = bounds(triangles.iter().flatten());
         Shape {
-            faces: Arc::new(StageProbe::from_triangles(&both)),
-            outline: outline(points().map(|p| Vec2::new(p.x, p.z))),
+            outline: outline(triangles.iter().flatten().map(|p| Vec2::new(p.x, p.z)), low.x, high.x),
+            faces: Arc::new(Faces::new(triangles)),
             wheels,
             radius,
             low,
@@ -47,9 +96,7 @@ impl Shape {
 
     /// Where a hand coming from `from` toward `to` meets the outside, and the way out of it there.
     pub fn touch(&self, from: Vec3, to: Vec3) -> Option<(Vec3, Vec3)> {
-        let hit = self.faces.segment(from, to)?;
-        let out = if hit.normal.dot(to - from) > 0.0 { -hit.normal } else { hit.normal };
-        Some((hit.point, out))
+        self.faces.segment(from, to)
     }
 
     /// The outline's lowest height with the car leant by `angle` toward side `side`.
@@ -65,11 +112,13 @@ impl Shape {
     }
 }
 
-/// The convex outline of `points`, anticlockwise; the points are thinned to 2 cm columns first.
-fn outline(points: impl Iterator<Item = Vec2>) -> Vec<Vec2> {
-    let mut columns = std::collections::BTreeMap::new();
+/// The convex outline of `points` from `low` to `high` across, anticlockwise; the points are thinned to 2 cm columns
+/// first.
+fn outline(points: impl Iterator<Item = Vec2>, low: f32, high: f32) -> Vec<Vec2> {
+    let mut columns = vec![None; ((high - low).clamp(0.0, 20.0) * 50.0) as usize + 1];
+    let last = columns.len() - 1;
     for p in points {
-        let c = columns.entry((p.x * 50.0).floor() as i32).or_insert([p, p]);
+        let c = columns[(((p.x - low) * 50.0) as usize).min(last)].get_or_insert([p, p]);
         if p.y < c[0].y {
             c[0] = p;
         }
@@ -77,7 +126,7 @@ fn outline(points: impl Iterator<Item = Vec2>) -> Vec<Vec2> {
             c[1] = p;
         }
     }
-    let mut sorted: Vec<Vec2> = columns.into_values().flatten().collect();
+    let mut sorted: Vec<Vec2> = columns.into_iter().flatten().flatten().collect();
     sorted.sort_by(|a, b| a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y)));
     let half = |points: &mut dyn Iterator<Item = Vec2>| {
         let mut hull: Vec<Vec2> = Vec::new();
@@ -354,6 +403,14 @@ impl Motion {
 pub(super) mod tests {
     use super::*;
 
+    #[test]
+    fn a_segment_through_a_box_crosses_it() {
+        let (low, high) = (Vec3::splat(-1.0), Vec3::ONE);
+        assert!(crosses(Vec3::X * -3.0, Vec3::X * 3.0, low, high));
+        assert!(!crosses(Vec3::new(-3.0, 1.5, 0.0), Vec3::new(3.0, 1.5, 0.0), low, high));
+        assert!(!crosses(Vec3::X * -3.0, Vec3::X * -2.0, low, high));
+    }
+
     /// A car of boxes: 1.7 m wide, 1.4 m high, 4 m long, the centre of gravity 0.5 m up.
     pub fn car() -> Shape {
         let mut triangles = Vec::new();
@@ -370,7 +427,7 @@ pub(super) mod tests {
         for w in wheels {
             block([w.x - 0.1, w.y - 0.3, -0.5], [w.x + 0.1, w.y + 0.3, 0.1]);
         }
-        Shape::new(&triangles, wheels, 0.3)
+        Shape::new(triangles, wheels, 0.3)
     }
 
     #[test]

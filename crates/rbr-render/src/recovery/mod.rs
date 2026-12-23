@@ -41,8 +41,9 @@ const LINGER: f32 = 14.0;
 const GONE: f32 = 70.0;
 /// The drawn car goes from the planned place to the physics' own between these times.
 const SETTLED: [f32; 2] = [1.4, 2.2];
-/// A scene seen this well is not tried on the car's other side ([`Camera::score`]).
-const SEEN: f32 = 0.6;
+/// A scene seen this well is not tried on the car's other side ([`Camera::score`]): righting, where the side the car
+/// lay on is kept if it can be, and pushing.
+const SEEN: [f32; 2] = [0.6, 0.86];
 /// The stage's faces within this many metres of the car are looked at.
 pub const REACH: f32 = 13.0;
 
@@ -255,7 +256,7 @@ impl Scene {
         let on = |side: f32| Scene::on(call.over, side, shape.clone(), stand, rigs, about);
         let side = call.side.unwrap_or(1.0);
         let first = on(side);
-        if first.as_ref().is_some_and(|scene| scene.camera.score > SEEN) {
+        if first.as_ref().is_some_and(|scene| scene.camera.score > SEEN[usize::from(!call.over)]) {
             return first;
         }
         let other = on(-side);
@@ -452,6 +453,38 @@ mod tests {
             assert!(scene.car(END, &settled).is_none() && scene.lens(END).is_none());
             assert_eq!((0..CREW).filter(|&k| scene.helper(k, 1.0, &settled).is_some()).count(), CREW);
         }
+    }
+
+    /// The way from the car to the camera, and how far, halfway through the scene.
+    fn seen_from(scene: &Scene) -> Vec3 {
+        let lens = scene.lens(2.0).expect("a camera");
+        assert!(lens.forward.dot((scene.place() - lens.eye).normalize()) > 0.8, "it looks at the car");
+        lens.eye - scene.place()
+    }
+
+    #[test]
+    fn the_camera_keeps_clear_of_walls_and_people() {
+        let (open, car) = scene(true, Some(1.0));
+        let free = seen_from(&open);
+        let call = Call { at: 0.0, over: true, side: Some(1.0) };
+        let rigs = std::array::from_fn(|_| Some(body::tests::figure()));
+        let plan = |about: &About| Scene::plan(&call, &car::tests::car(), &car, &rigs, about).expect("a scene");
+        // Someone where it stood.
+        let mut crowded = about();
+        let eye = open.place() + free;
+        crowded.people.push(Vec3::new(eye.x, 0.0, eye.z));
+        assert!((seen_from(&plan(&crowded)) - free).length() > 1.0);
+        // A wall between it and the car.
+        let (middle, across) = (open.place() + 0.8 * free, free.cross(Vec3::Y).normalize() * 1.5);
+        let corner = |way: f32, up: f32| {
+            let p = middle + across * way;
+            Vec3::new(p.x, p.z, up)
+        };
+        let (a, b, c) = (corner(-1.0, 0.0), corner(1.0, 0.0), corner(0.0, 6.0));
+        let ground = |x: f32, y: f32| Vec3::new(x, y, 0.0);
+        let floor = [ground(-40.0, -40.0), ground(40.0, 40.0), ground(40.0, -40.0)];
+        let walled = About { blocks: StageProbe::from_triangles(&[floor, [a, b, c], [a, c, b]]), ..about() };
+        assert!((seen_from(&plan(&walled)) - free).length() > 1.0);
     }
 
     #[test]

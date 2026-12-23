@@ -12,5 +12,5 @@ Orts-Escolano, S., Orvalho, V., Trutoiu, L., Wojcik, M., Sanchez-Vives, M. V., B
 Converted by ReRBR (`scripts/crowd/build.sh`: Blender 5.2, ImageMagick, `pack.py`): colour maps only, resized and
 toned for the stage's light; the construction workers' helmets removed; shared clips stored once per sex and
 resampled (15 frames a second, the walk and run 30). Our additions, under the same MIT licence: the marshals' and
-photographers' vests and their textures, the DSLR camera with its telephoto lens, the push pose and the far
-level of detail.
+photographers' vests and their textures, the DSLR camera with its telephoto lens and the far level of
+detail.

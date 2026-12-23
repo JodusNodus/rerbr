@@ -1475,7 +1475,7 @@ The clutch input is the game's action as for NGP: unbound it rests at 0 (up), an
   penalty as under NGP. Ours, not NGP's: the props the car moved within 5 m of the placement go back to their places
   (`Props::clear`, `CLEAR_REACH`, a guess: a 2000 kg post it threw onto the line held the placed car); the others stay.
   A restart resets the assistance.
-  The viewer's car-flip spectators see an assistance in the frame's car block, not in the race clock's events
+  The viewer's recovery scene (then the car-flip spectators) sees an assistance in the frame's car block, not in the race clock's events
   (`rbr_render::characters::scripted::Assist::emitted`: the countdown +0x15e4 armed with 0.5 s, the flag +0x9f0, the
   held control +0x1670): the physical frame wrote none of them, so no spectators came (the penalty did). Now
   `Physical::frame_bytes` writes them from the rescue (`Rescue::car_words`), as `Assist8DF0` and the countdown do.

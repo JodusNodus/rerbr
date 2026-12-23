@@ -131,7 +131,7 @@ pub struct Report {
     /// Items whose person (spectator, photographer, marshal) one of our figures stands in for ([`person`]; the
     /// retail model not loaded).
     pub people: usize,
-    /// Characters of the scripted events: bird strikes (the car-flip spectators are our crowd's).
+    /// Characters of the scripted events: bird strikes (a recovery's crew is our crowd's).
     pub scripted: usize,
     /// Items that failed to load, with the reason.
     pub failed: BTreeMap<String, usize>,
@@ -196,7 +196,7 @@ pub struct Options {
 }
 
 /// Loads the characters of stage `name` and adds their meshes and textures to `stage`: the stage's items, then the
-/// characters the exe loads itself (the car-flip spectators, [`Role`]; the rescue helicopter is ours, [`crate::rescue`]).
+/// bird strike's (a recovery's crew and the rescue helicopter are ours, [`crate::recovery`], [`crate::rescue`]).
 pub fn load(data: &Data, name: &str, stage: &mut Stage, options: Options) -> Result<Loaded, String> {
     let lbs_path = rbr_formats::stage_files::file_in(&data.install().join("Maps"), name, "lbs");
     let bytes = std::fs::read(&lbs_path).map_err(|e| format!("{}: {e}", lbs_path.display()))?;
@@ -265,7 +265,8 @@ pub fn load(data: &Data, name: &str, stage: &mut Stage, options: Options) -> Res
             }
         }
     }
-    // `E03CarFlipInit` (0x445380)'s five car-flip spectators are our crowd's ([`super::crowd`]).
+    // `E03CarFlipInit` (0x445380)'s five car-flip spectators are not loaded: a recovery's crew is ours
+    // ([`crate::recovery`]).
     stage.textures.extend(loader.assets.textures);
     Ok(loader.loaded)
 }

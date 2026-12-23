@@ -58,7 +58,7 @@ pub struct StageProbe {
 
 /// `rbr_physics::collision::triangle::ray_triangle`: front-face ray/triangle hit parameter `t`, in the exact
 /// operation order of the original mesh ray test.
-fn ray_triangle_t(origin: Vec3, direction: Vec3, v0: Vec3, v1: Vec3, v2: Vec3) -> Option<f32> {
+pub(crate) fn ray_triangle_t(origin: Vec3, direction: Vec3, v0: Vec3, v1: Vec3, v2: Vec3) -> Option<f32> {
     let e1 = v1 - v0;
     let e2 = v2 - v0;
     let p = e2.cross(direction);

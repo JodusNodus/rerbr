@@ -219,6 +219,15 @@ impl Rig {
         let reach = (self.length(self.legs[k], 0) + self.length(self.legs[k], 1)) * STRAIGHT;
         let far = |heel: f32| hip.distance(foot.ball + raised(heel) * back) > reach;
         let mut heel = foot.heel;
+        let mut ball = foot.ball;
+        if far(TIPTOE.max(heel)) {
+            // Out of reach on the toes too, it is dragged along the ground.
+            let ankle = foot.ball + raised(TIPTOE.max(heel)) * back;
+            let way = Vec3::new(ankle.x - hip.x, 0.0, ankle.z - hip.z);
+            let most = (reach * reach - (hip.y - ankle.y).powi(2)).max(0.0).sqrt() * 0.999;
+            ball -= way * (1.0 - most / way.length().max(most)).max(0.0);
+        }
+        let far = |heel: f32| hip.distance(ball + raised(heel) * back) > reach;
         if far(heel) {
             let (mut low, mut high) = (heel, TIPTOE.max(heel));
             for _ in 0..12 {
@@ -233,7 +242,7 @@ impl Rig {
         }
         let turn = raised(heel);
         let out = Vec3::X * if k == 0 { 0.12 } else { -0.12 };
-        self.reach(world, self.legs[k], foot.ball + turn * back, yaw * (AHEAD + out));
+        self.reach(world, self.legs[k], ball + turn * back, yaw * (AHEAD + out));
         let end = at(&world[ankle]);
         // The sole as at rest, tipped up on its ball; the toes stay flat.
         for i in self.below(ankle) {
@@ -383,6 +392,16 @@ pub(super) mod tests {
             let off = (at(&world[hand]) - hold(0.0).at).z;
             assert!((0.0..0.08).contains(&off), "hand {k} is {off} off the surface");
         }
+    }
+
+    #[test]
+    fn a_foot_out_of_reach_is_dragged_not_kicked_up() {
+        let rig = figure();
+        let mut stance = stance();
+        stance.feet[0].ball.z = -1.3;
+        let world = rig.pose(rig.rest.clone(), &stance);
+        let toes = at(&world[rig.toes[0]]);
+        assert!(toes.y.abs() < 0.03 && (-1.0..-0.3).contains(&toes.z), "the toes at {toes}");
     }
 
     #[test]

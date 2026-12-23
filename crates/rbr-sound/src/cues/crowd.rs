@@ -189,6 +189,17 @@ mod tests {
     }
 
     #[test]
+    fn the_people_at_a_righted_car_cheer() {
+        let sound = Sound::default();
+        let cheering = Some(group(Role::Spectator, 0.0, 5));
+        let mut out = Vec::new();
+        Crowd::default().step(&step(&sound, &Scene::default(), &Context { cheering, ..Context::default() }), &mut out);
+        let bed = out.iter().find_map(|c| gain(&[*c], Extra::Spectators)).unwrap();
+        assert!(bed > 0.4, "{bed}");
+        assert_eq!(count(&out.into_iter().map(|c| (0, c)).collect::<Vec<_>>(), Extra::AirHorn), 0);
+    }
+
+    #[test]
     fn a_group_does_its_thing_once_a_pass() {
         // Sixteen groups 300 m apart: about half sound a horn or bells, each once.
         let fans: Vec<Group> = (0..16).map(|k| group(Role::Spectator, k as f32 * 300.0, 8)).collect();

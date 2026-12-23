@@ -1,7 +1,7 @@
 //! The camera the recovery is seen through (ours): someone standing by the road, picked among a ring of places round
 //! the car for what it sees of the car and of the people at it, with a lens to fit them, held by hand.
 
-use super::car::Motion;
+use super::car::{crosses, Motion};
 use super::crew::Helper;
 use super::END;
 use crate::camera::Lens;
@@ -70,23 +70,6 @@ pub struct Camera {
 
 fn mix(a: f32, b: f32, t: f32) -> f32 {
     a + (b - a) * t
-}
-
-/// Whether a segment passes through a box about the origin's axes.
-fn crosses(a: Vec3, b: Vec3, low: Vec3, high: Vec3) -> bool {
-    let way = b - a;
-    let (mut from, mut to) = (0.0f32, 1.0f32);
-    for k in 0..3 {
-        if way[k].abs() < 1e-6 {
-            if a[k] < low[k] || a[k] > high[k] {
-                return false;
-            }
-            continue;
-        }
-        let (t, u) = ((low[k] - a[k]) / way[k], (high[k] - a[k]) / way[k]);
-        (from, to) = (from.max(t.min(u)), to.min(t.max(u)));
-    }
-    from < to
 }
 
 /// What the scene shows at one of [`TIMES`]: the car's frame and the points to see, the people's first.
@@ -268,18 +251,5 @@ impl Camera {
             fov: self.fov,
             near: crate::coords::NEAR,
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_segment_through_a_box_crosses_it() {
-        let (low, high) = (Vec3::splat(-1.0), Vec3::ONE);
-        assert!(crosses(Vec3::X * -3.0, Vec3::X * 3.0, low, high));
-        assert!(!crosses(Vec3::new(-3.0, 1.5, 0.0), Vec3::new(3.0, 1.5, 0.0), low, high));
-        assert!(!crosses(Vec3::X * -3.0, Vec3::X * -2.0, low, high));
     }
 }

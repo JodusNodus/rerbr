@@ -6,7 +6,7 @@ unless stated. Gameplay timing: [gameplay.md](gameplay.md). Detail dropped here:
 ## Cameras
 
 Chase builder, settings and start orbit in `rbr_render::game_camera`; car views in `rbr_render::views` (modes 1, 3,
-4, 5, 8, 10, 13, CH_CAM, seat shake); the helicam in `rbr_render::rescue` (ours), the flip camera in `rbr_render::characters::scripted`; the go in
+4, 5, 8, 10, 13, CH_CAM, seat shake); the helicam in `rbr_render::rescue` (ours), a recovery's in `rbr_render::recovery::camera` (ours, for mode 13); the go in
 [gameplay.md](gameplay.md). Mode numbers are the game's.
 
 - One camera host (`E15CamHost`, app +0x70): mode +0x00, matrix +0xcc, FOV in degrees +0x2c0, near +0x290, far +0x294 (300.0).
@@ -17,8 +17,8 @@ Chase builder, settings and start orbit in `rbr_render::game_camera`; car views 
 - Track cameras (mode 7, `.dls` table 3, builder 0x489f70; formats parsing in `rbr_formats::markers`): look-at,
   FOV, flag, mode word, znear; look-at -15/-16 give mode 4, -14 mode 1 (not in render code).
 - Mode 11 (`M8690` 0x488690) is the fly-in; no code sets it, so 1.02 has no fly-in. Modes 2, 6, 9 are replay payload
-  only. Mode 0 covers states 1 (with `m_unk10`) and 7. The mode-13 flip camera uses FOV 75 (not in render code).
-- The car-flip camera port is not checked against a capture.
+  only. Mode 0 covers states 1 (with `m_unk10`) and 7. The mode-13 flip camera uses FOV 75 (not in render code;
+  ours replaces it: [renderer.md](renderer.md), "Recovery").
 
 ### Ours: the viewer's views
 

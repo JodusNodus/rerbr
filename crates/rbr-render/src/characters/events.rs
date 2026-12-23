@@ -81,13 +81,15 @@ impl Characters {
         let people = standing.map(|actor| actor.placement.w_axis.truncate());
         let people = people.filter(|at| at.distance(car.position) < recovery::REACH).collect();
         let about = About { ground: probe(false), blocks: probe(true), people };
+        let probed = started.elapsed();
         recovery.scene = Scene::plan(&recovery.call, &playback.shape(stage), &car.body, &self.rigs, &about);
         recovery.planned = true;
         eprintln!(
-            "recovery: {}, seen {:.2} of 1, planned in {:.0} ms",
+            "recovery: {}, seen {:.2} of 1, planned in {:.0} ms ({:.0} probing)",
             if recovery.call.over { "righting" } else { "pushing" },
             recovery.scene.as_ref().map_or(0.0, Scene::score),
-            started.elapsed().as_secs_f64() * 1000.0
+            started.elapsed().as_secs_f64() * 1000.0,
+            probed.as_secs_f64() * 1000.0
         );
         self.place_crew();
     }

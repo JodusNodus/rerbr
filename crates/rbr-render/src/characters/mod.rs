@@ -152,6 +152,8 @@ pub struct Characters {
     falls: Vec<crate::particles::Fall>,
     /// [`Options::recovery`].
     staged: Option<(u32, Option<f32>)>,
+    /// The last frame's step.
+    stepped: u32,
     /// The stage's collision mesh, for a recovery's ground.
     probe: Option<Arc<StageProbe>>,
     /// The car's windscreen chart and its model-to-body matrix ([`Characters::set_windscreen`]), the 2D effect
@@ -297,6 +299,7 @@ impl Characters {
             rigs,
             falls: Vec::new(),
             staged: options.recovery,
+            stepped: 0,
             probe,
             windscreen: None,
             strike_lcg: random::Lcg::new(options_seed),
@@ -436,6 +439,7 @@ impl Characters {
         self.start_fired = false;
         self.assist = None;
         self.recovery = None;
+        self.stepped = 0;
         self.events.clear();
         self.car = None;
     }
@@ -459,9 +463,10 @@ impl Characters {
                 self.countdown(left, jumped);
             }
             self.step(end, car);
-            if let Some((_, side)) = self.staged.filter(|&(step, _)| step == sample.step) {
+            if let Some((_, side)) = self.staged.filter(|&(step, _)| (self.stepped + 1..=sample.step).contains(&step)) {
                 self.recovery = Some(Recovery::new(Call { at: end, over: side.is_some(), side }));
             }
+            self.stepped = sample.step;
             self.frames += 1;
         }
     }
