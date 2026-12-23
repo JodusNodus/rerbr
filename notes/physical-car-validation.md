@@ -617,6 +617,33 @@ The built-in A110 (`data/cars/alpine-a110-1600s-gr4/`, sources in its `sources.m
 - Open: a hard steering step on gravel still settles at 11.7 deg of sideslip (20.8 before). A 24 kN/m bar gives 7.9, but on snow 6.2
   deg/s braking in a turn for 1.5.
 
+## Alpine A110 tarmac dampers and brakes (0.1.32)
+
+The user's tarmac drives of 0.1.31 (8 replays, 56 min, `--replay-trace`): the front locked first in 439 of 816 brakings, the rear in 7;
+in 39 % of them the wheel stood under 0.75 of its mean load. Tarmac setup only: the dampers at 0.56 / 0.88 of critical (0.8 / 1.1) with
+0.35 of the rate over 0.1 m/s, the front share 0.64 (0.66). Springs, bars and the loose setups are as before.
+
+Pads, 720 Hz, new dampers but for the first column (the Golf's pack as NGP's side, so not the table above's inputs):
+
+| Front share | 0.66, old dampers | 0.66 | 0.65 | 0.64 | 0.63 | 0.62 |
+|---|---:|---:|---:|---:|---:|---:|
+| Threshold stop from 100 km/h, m | 32.2 | 32.0 | 32.7 | 33.4 | 34.0 | 34.6 |
+| Braking in a turn, yaw rate after 1 s, deg/s | -3.0 | -3.3 | -1.6 | 1.7 | 5.8 | 10.6 |
+| Braking in a turn, sideslip gained, deg | 1.4 | 1.2 | 2.1 | 3.5 | 5.3 | 7.5 |
+| Drives' front locks above the pedal used (upper bound) | - | - | 23 % | 32 % | 40 % | 46 % |
+
+- Peak lateral g, the full-pedal stop, lifting off and the steering steps are the same in every column.
+- Autopilot at a hard pace (8.3,8.8), old dampers and 0.66 -> new dampers and 0.62: 4-12 Hz body acceleration and wheels off the ground, %:
+
+| Stage | m/s2 | airborne |
+|---|---|---|
+| Bois | 1.16 -> 1.04 | 1.81 -> 1.30 |
+| Chevron | 0.99 -> 0.76 | 1.98 -> 0.75 |
+| Crequy | 0.78 -> 0.52 | 2.14 -> 0.90 |
+| Lescheraines | 0.50 -> 0.47 | 1.16 -> 0.92 |
+| Riudecanyes | 0.45 -> 0.36 | 0.23 -> 0.17 |
+| Theux | 2.13 -> 2.00 | 5.30 -> 2.31 |
+
 ## Viscous differential under braking (0.1.16)
 
 - A sliding viscous differential transfers the preload impulse plus C Δt times the final speed difference.
