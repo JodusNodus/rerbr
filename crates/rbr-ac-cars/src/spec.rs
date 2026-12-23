@@ -9,8 +9,7 @@
 //! rest with `x` toward the car's centre (the left wheel's, mirrored for the right). The core's frame is `x` forward,
 //! `y` left, `z` up, origin on the ground under the rear axle's centre line: a left-wheel point `p` of an axle at
 //! `axle_x` (0 rear, wheelbase front) with tyre radius `r` and track `t` is `[axle_x + p.z, t/2 - p.x, r + p.y]`
-//! (`point` below). The centre of gravity's height AC does not give: `cg` carries the forward component AC states
-//! (`[x, 0, 0]`), and a fill keeps the reference pack's height.
+//! (`point` below). The centre of gravity and the inertia are the whole car's, from the body's and the hubs AC states.
 use crate::car::{AcCar, Axle as AcAxle, Drive, SuspensionKind as AcKind};
 use crate::source::{CarData, Prefer};
 use rbr_car_spec::car::{Axis, Car, Curve, GearboxKind, Source, TyreAxle};
@@ -93,6 +92,33 @@ fn box_inertia(m: f64, [w, h, l]: [f64; 3]) -> [f64; 3] {
     [i(w, h), i(h, l), i(w, l)]
 }
 
+/// The whole car's centre of gravity and its inertia about it, as the core states them. AC states its body's, the mass
+/// without the hubs: the centre is `CG_LOCATION` of the wheelbase ahead of the rear axle and `BASEY` under the wheel
+/// centres (negative: over them), the inertia a box about it. The hubs are masses at the wheel centres.
+fn whole_body(car: &AcCar) -> (Point, [f64; 3]) {
+    let axles = [(&car.front, car.wheelbase, car.tyre_front.radius), (&car.rear, 0.0, car.tyre_rear.radius)];
+    let [front, rear] = axles.map(|(a, _, radius)| radius - a.base_y);
+    let body = [car.wheelbase * car.front_weight, 0.0, rear + (front - rear) * car.front_weight];
+    let hubs: f64 = axles.iter().map(|(a, ..)| 2.0 * a.hub_mass).sum();
+    let body_mass = (car.mass - hubs).max(0.5 * car.mass);
+    // Each mass with its place, both wheels of an axle as one (`y` is the half-track of either).
+    let parts = [
+        (body_mass, body),
+        (2.0 * car.front.hub_mass, [car.wheelbase, car.front.track / 2.0, car.tyre_front.radius]),
+        (2.0 * car.rear.hub_mass, [0.0, car.rear.track / 2.0, car.tyre_rear.radius]),
+    ];
+    let mean = |k: usize| parts.iter().map(|(m, p)| m * p[k]).sum::<f64>() / (body_mass + hubs);
+    let cg = [mean(0), 0.0, mean(2)];
+    let mut inertia = box_inertia(body_mass, car.inertia);
+    for (m, p) in parts {
+        let [x, y, z] = std::array::from_fn(|k| (p[k] - cg[k]).powi(2));
+        for (sum, d2) in inertia.iter_mut().zip([y + z, x + z, x + y]) {
+            *sum += m * d2;
+        }
+    }
+    (cg, inertia)
+}
+
 /// The centre diff's lock under power and under coast as a 0 to 1 value. AC's clutch pack holds `preload +
 /// lock x torque through it`, so the preload counts as a share of the engine's peak torque: Polo and DS3 WRC have
 /// lock 0 and a 500 N·m preload, which is a locked diff, not an open one.
@@ -115,8 +141,8 @@ pub fn to_core(car: &AcCar) -> Car {
     let mut out = Car::new(&car.name);
     out.source = Some(Source::Ac);
     out.mass = Some(car.mass);
-    out.inertia = Some(box_inertia(car.mass, car.inertia));
-    out.cg = Some([car.wheelbase * car.front_weight, 0.0, 0.0]);
+    let (cg, inertia) = whole_body(car);
+    (out.cg, out.inertia) = (Some(cg), Some(inertia));
     out.wheelbase = Some(car.wheelbase);
     out.tyre_radius = Some(car.tyre_front.radius);
     let tyre = |t: &crate::car::Tyre| TyreAxle {
@@ -220,8 +246,8 @@ fn mark_ac(car: &mut Car, src: &AcCar) {
         car.provenance.insert(field.to_owned(), s);
     };
     mark("mass", Source::Ac);
-    mark("inertia", derived("box inertia from car.ini [BASIC] INERTIA dimensions"));
-    mark("cg", derived("x from CG_LOCATION x wheelbase; height the reference pack's"));
+    mark("inertia", derived("the body's box from car.ini [BASIC] INERTIA dimensions, and the hubs"));
+    mark("cg", derived("the body's from CG_LOCATION and BASEY, and the hubs"));
     mark("tyre_radius", Source::Ac);
     for (a, name) in ["front", "rear"].into_iter().enumerate() {
         for f in ["width", "radius", "rim_radius"] {
@@ -562,8 +588,8 @@ mod tests {
             steer_ratio: Some(-14.0),
             wheelbase: 2.5,
             front_weight: 0.6,
-            front: axle(0.4),
-            rear: axle(0.4),
+            front: AcAxle { base_y: -0.1, ..axle(0.4) },
+            rear: AcAxle { base_y: -0.2, ..axle(0.4) },
             torque: vec![(1000.0, 100.0), (3000.0, 200.0), (6000.0, 150.0)],
             limiter: 6500.0,
             idle: 900.0,
@@ -597,7 +623,9 @@ mod tests {
     fn a_synthetic_car_becomes_a_core_in_the_spec_frame() {
         let car = to_core(&synthetic());
         assert_eq!((car.mass, car.wheelbase), (Some(1000.0), Some(2.5)));
-        assert_eq!(car.cg, Some([1.5, 0.0, 0.0]));
+        // The body's 880 kg at 60 % of the wheelbase and 0.44 up, the hubs' 30 kg each at the wheel centres.
+        let cg = car.cg.unwrap();
+        assert!((cg[0] - 1.47).abs() < 1e-12 && cg[1] == 0.0 && (cg[2] - 0.4232).abs() < 1e-12, "{cg:?}");
         // The strut's top mount (AC: 0.1 toward the centre, 0.4 up, 0 along) of the front (left) wheel: 0.1 inboard of the
         // wheel centre at y = 0.75 is 0.65, 0.3 + 0.4 above the ground, on the front axle (x = wheelbase).
         let front = car.axle_geometry[0].hardpoints.unwrap();
@@ -691,6 +719,40 @@ mod tests {
         assert!((1.0 / pitch / 0.000577 - 1.0).abs() < 0.05);
         assert!((1.0 / yaw / 0.000562 - 1.0).abs() < 0.1);
         assert!(roll > 0.0 && roll < pitch && pitch < yaw);
+    }
+
+    /// AC states its body: the whole car's centre of gravity and inertia less the hubs, as the physical car takes them off,
+    /// are the body's place and the box of the mass without them.
+    #[test]
+    fn the_hubs_stand_beside_the_body() {
+        let car = synthetic();
+        let core = to_core(&car);
+        let (cg, whole) = (core.cg.unwrap(), core.inertia.unwrap());
+        let mut mass = car.mass;
+        let mut moment = cg.map(|c| c * car.mass);
+        let mut inertia = whole;
+        let about = |m: f64, p: [f64; 3]| {
+            let [x, y, z] = std::array::from_fn(|k| (p[k] - cg[k]).powi(2));
+            [m * (y + z), m * (x + z), m * (x + y)]
+        };
+        for (w, corner) in core.corners.iter().enumerate() {
+            let (a, m) = (w / 2, corner.unsprung_mass.unwrap());
+            let y = core.axle_geometry[a].track.unwrap() / 2.0 * if w % 2 == 0 { 1.0 } else { -1.0 };
+            let at = [if a == 0 { car.wheelbase } else { 0.0 }, y, core.tyres[a].radius.unwrap()];
+            mass -= m;
+            for k in 0..3 {
+                moment[k] -= m * at[k];
+                inertia[k] -= about(m, at)[k];
+            }
+        }
+        let body = moment.map(|m| m / mass);
+        // 0.1 over the front wheels' centres (0.3) and 0.2 over the rear's (0.3), 60 % to the front.
+        for (body, want) in body.iter().zip([1.5, 0.0, 0.44]) {
+            assert!((body - want).abs() < 1e-9, "{body} {want}");
+        }
+        for ((whole, own), of_box) in inertia.iter().zip(about(mass, body)).zip(box_inertia(mass, car.inertia)) {
+            assert!((whole - own - of_box).abs() < 1e-9 * of_box, "{whole} {own} {of_box}");
+        }
     }
 
     #[test]

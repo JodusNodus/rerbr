@@ -47,7 +47,12 @@ fn every_strut_or_wishbone_car_reads() {
         let name = entry.file_name().to_string_lossy().into_owned();
         let Ok(data) = CarData::open(&dir, rbr_ac_cars::source::Prefer::Archive) else { continue };
         match AcCar::read(&name, &data) {
-            Ok(_) => ok += 1,
+            Ok(car) => {
+                // `BASEY` puts the centre of gravity at a car's height, whatever the car.
+                let height = rbr_ac_cars::spec::to_core(&car).cg.unwrap()[2];
+                assert!((0.2..0.8).contains(&height), "{name}: centre of gravity {height} m up");
+                ok += 1;
+            }
             Err(e) if e.contains("is not STRUT or DWB") => bad_type += 1,
             Err(_) => {}
         }
@@ -243,4 +248,90 @@ fn the_r2_front_strut_is_exact() {
     for g in rbr_ngp_car::geometry::axle_geometry(&core, false, &Default::default()).unwrap() {
         assert!(g.fit.camber_deg < 0.05 && g.fit.toe_deg < 0.05 && g.fit.rest_miss < 1e-9, "{:?}", g.fit);
     }
+}
+
+/// Every double wishbone axle of the install drives on its own arms on the physical car: the table over the travel the
+/// strut fits are checked at is AC's linkage solved as a rigid body ([`rbr_ngp_car::linkage`]), the wheel at its rest
+/// height with AC's camber.
+#[test]
+fn every_double_wishbone_axle_drives_on_its_own_arms() {
+    use rbr_car_spec::parts::SuspensionKind::DoubleWishbone;
+    use rerbr_car_physics::kinematics::Source;
+    let (Some(cars), Some(peers)) = (cars(), peers()) else { return };
+    let mut dirs: Vec<PathBuf> = std::fs::read_dir(cars).unwrap().flatten().map(|e| e.path()).collect();
+    dirs.sort();
+    /// One car's double wishbone axles: on their arms, not, and the largest misses (m, rad) with their place.
+    type Checked = (usize, Vec<String>, Vec<(f64, f64, String)>);
+    let check = |dir: &PathBuf| -> Option<Checked> {
+        let name = dir.file_name().unwrap().to_string_lossy().into_owned();
+        let mut spec = rbr_ac_cars::spec::from_car_dir(dir, rbr_ac_cars::source::Prefer::Archive).ok()?.car;
+        rbr_ngp_car::fill::fill_ngp(&mut spec, &peers).ok()?;
+        // The plain engine: the realistic one calibrates on every core, for each car.
+        let options = rerbr_car_physics::BuildOptions { engine: "curve".into(), ..Default::default() };
+        let car = rerbr_car_physics::build_with(&spec, options).ok()?;
+        let (mut own, mut others, mut misses) = (0, Vec::new(), Vec::new());
+        for (a, geometry) in spec.axle_geometry.iter().enumerate() {
+            if geometry.kind != Some(DoubleWishbone) {
+                continue;
+            }
+            let k = car.kinematics(2 * a);
+            let Some((points, upper, origin)) = geometry.wishbone().filter(|_| k.source == Source::Wishbone) else {
+                others.push(format!("{name} axle {a}"));
+                continue;
+            };
+            own += 1;
+            let at = |p: [f64; 3]| [p[0] + origin[0], p[1] + origin[1], p[2] + origin[2]];
+            let camber = spec.axles[a].static_camber_deg.unwrap().to_radians();
+            let axle_x = if a == 0 { spec.wheelbase.unwrap() } else { 0.0 };
+            let (inner, outer) = (at(points.track_rod.inner), at(points.track_rod.outer));
+            let rest = rbr_ngp_car::linkage::Rest {
+                lower_pivots: points.lower_pivots.map(at),
+                lower_joint: at(points.lower_ball_joint),
+                upper: Some((upper.pivots.map(at), at(upper.ball_joint))),
+                strut: None,
+                rack_end: inner,
+                rod_outer: outer,
+                rod_length: (0..3).map(|i| (outer[i] - inner[i]).powi(2)).sum::<f64>().sqrt(),
+                wheel_centre: at([axle_x, geometry.track.unwrap() / 2.0, spec.tyres[a].radius.unwrap()]),
+                axle: [0.0, camber.cos(), -camber.sin()],
+            };
+            let start = k.at(0.0, 0.0);
+            for bump in rbr_ngp_car::geometry::FIT_BUMPS {
+                let Some((centre, axle)) = rbr_ngp_car::linkage::solve(&rest, bump) else { continue };
+                let q = ((centre[2] - f64::from(start.centre.z)) / f64::from(start.j.z)) as f32;
+                let [first, last] = k.travel();
+                if !(first..=last).contains(&q) {
+                    continue;
+                }
+                let read = k.at(q, 0.0);
+                let far =
+                    |a: [f32; 3], b: [f64; 3]| (0..3).map(|i| (f64::from(a[i]) - b[i]).powi(2)).sum::<f64>().sqrt();
+                let miss = (far(read.centre.to_array(), centre), far(read.spin_axis.to_array(), axle));
+                misses.push((miss.0, miss.1, format!("{name} axle {a} at {bump:+} m")));
+            }
+        }
+        Some((own, others, misses))
+    };
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let threads = std::thread::available_parallelism().map_or(4, |n| (n.get() * 3 / 4).max(1));
+    let checked: Vec<Checked> = std::thread::scope(|s| {
+        let worker = || {
+            let mut out = Vec::new();
+            while let Some(dir) = dirs.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+                out.extend(check(dir));
+            }
+            out
+        };
+        let workers: Vec<_> = (0..threads).map(|_| s.spawn(worker)).collect();
+        workers.into_iter().flat_map(|w| w.join().unwrap()).collect()
+    });
+    let own: usize = checked.iter().map(|c| c.0).sum();
+    let others: Vec<&String> = checked.iter().flat_map(|c| &c.1).collect();
+    let mut misses: Vec<&(f64, f64, String)> = checked.iter().flat_map(|c| &c.2).collect();
+    misses.sort_by(|a, b| (b.0 + b.1).total_cmp(&(a.0 + a.1)));
+    eprintln!("{} cars, {own} axles on their arms, {} not: {others:?}", checked.len(), others.len());
+    eprintln!("largest misses (m, rad): {:?}", &misses[..misses.len().min(8)]);
+    assert!(own > 0 && others.len() * 50 < own, "{} of {own} axles not on their arms", others.len());
+    let off = misses.iter().filter(|m| m.0 > 1e-4 || m.1 > 1e-3).count();
+    assert!(off * 200 < misses.len(), "{off} of {} poses off AC's linkage: {:?}", misses.len(), misses.first());
 }
