@@ -623,7 +623,7 @@ The user's tarmac drives of 0.1.31 (8 replays, 56 min, `--replay-trace`): the fr
 in 39 % of them the wheel stood under 0.75 of its mean load. Tarmac setup only: the dampers at 0.56 / 0.88 of critical (0.8 / 1.1) with
 0.35 of the rate over 0.1 m/s, the front share 0.64 (0.66). Springs, bars and the loose setups are as before.
 
-Pads, 720 Hz, new dampers but for the first column (the Golf's pack as NGP's side, so not the table above's inputs):
+Pads, 720 Hz, new dampers but for the first column, before the engine change below (the Golf's pack as NGP's side, so not the table above's inputs):
 
 | Front share | 0.66, old dampers | 0.66 | 0.65 | 0.64 | 0.63 | 0.62 |
 |---|---:|---:|---:|---:|---:|---:|
@@ -643,6 +643,20 @@ Pads, 720 Hz, new dampers but for the first column (the Golf's pack as NGP's sid
 | Lescheraines | 0.50 -> 0.47 | 1.16 -> 0.92 |
 | Riudecanyes | 0.45 -> 0.36 | 0.23 -> 0.17 |
 | Theux | 2.13 -> 2.00 | 5.30 -> 2.31 |
+
+Engine, every surface: the crank's inertia 0.12 kg m2 (0.085 took a flywheel smaller than the clutch on it), and the torque over 7000 rpm
+falls as a measured 1.6 on two Webers does, 146 hp at 7600 (155), sources in the car's `sources.md`. The same pads with it:
+
+| Front share, tarmac | 0.66 | 0.65 | 0.64 | 0.63 | 0.62 | 0.61 |
+|---|---:|---:|---:|---:|---:|---:|
+| Threshold stop from 100 km/h, m | 32.0 | 32.7 | 33.4 | 34.0 | 34.6 | 35.2 |
+| Braking in a turn, yaw rate after 1 s, deg/s | -3.6 | -3.4 | -2.4 | -2.0 | -0.6 | 1.7 |
+| Braking in a turn, sideslip gained, deg | 0.5 | 0.7 | 1.3 | 1.6 | 2.3 | 3.2 |
+
+- The heavier crank keeps the braked rear wheels turning (inferred): at 0.64 lifting off gives 7.3 deg/s (8.5). Braking in a turn on
+  gravel gives 7.7 (10.5), on snow -1.5 (0.0); a hard steering step on gravel settles at 12.1 deg (11.7).
+- A standing start: 400 m 13.47 s (13.45), 1000 m 25.29 s (25.26). Idle to 7000 rpm unloaded takes about 0.55 s (0.40).
+- In the drives 73 % of the upshifts were made on the limiter, which cuts from 7400 rpm, half at 7500 and all at 7600.
 
 ## Viscous differential under braking (0.1.16)
 
