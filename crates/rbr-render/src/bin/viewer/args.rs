@@ -189,6 +189,8 @@ pub struct Args {
     /// `--birdstrike`: every bird-strike item loads; `--rescue-at`: the step the rescue helicopter is called at.
     pub birdstrike: bool,
     pub rescue_at: Option<u32>,
+    /// `--recovery-at`: a recovery's scene from this step on, for the car on its left (1) or right side, or stuck.
+    pub recovery_at: Option<(u32, Option<f32>)>,
     /// `--seed`: the race start's seed of `rand()` and `LuaRandom`.
     pub seed: u32,
     /// `--quit-after S`: the window closes itself after S seconds, as on Escape (unattended runs); counted from the
@@ -368,6 +370,7 @@ impl Default for Args {
             time: 0.0,
             birdstrike: false,
             rescue_at: None,
+            recovery_at: None,
             seed: 0,
             quit_after: None,
             fences: true,
@@ -423,7 +426,7 @@ pub const USAGE: &str = "usage: RBR_DATA=<install> [RBR_PATCH=<patch>] viewer [S
               --codriver-mod DIR  --codriver-voice NAME  --codriver-style FILE  --codriver-ranges FILE  --pacenotes FILE
               --pace-card off|card|then  --pace-card-scale 50..200  --pace-stack N  --hud-hide clock,progress,pace,splits,dash,inputs,car,messages  --hud-show tyres,trace
               --hud-layout PART:X,Y;...  --hud-scale 50..200
-  events:     --birdstrike  --rescue-at STEP  --seed N
+  events:     --birdstrike  --rescue-at STEP  --recovery-at STEP,left|right|stuck  --seed N
   runs:       --screenshot PNG  --video FILE[.webp]  --video-fps N  --video-span FROM,TO  --frames N  --profile  --perf-log DIR  --sequence N  --sequence-step N  --time S  --quit-after S|go+S|end+S
   -V, --version  print the version
   -h, --help  print this text";
@@ -933,6 +936,18 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
             "--rescue-at" => {
                 let value = args.next().ok_or("--rescue-at needs a step counter")?;
                 a.rescue_at = Some(value.parse().map_err(|e| format!("--rescue-at {value}: {e}"))?);
+            }
+            "--recovery-at" => {
+                let value = args.next().ok_or("--recovery-at needs STEP,left|right|stuck")?;
+                let wrong = || format!("--recovery-at {value}: not STEP,left|right|stuck");
+                let (step, way) = value.split_once(',').ok_or_else(wrong)?;
+                let side = match way {
+                    "left" => Some(1.0),
+                    "right" => Some(-1.0),
+                    "stuck" => None,
+                    _ => return Err(wrong()),
+                };
+                a.recovery_at = Some((step.parse().map_err(|_| wrong())?, side));
             }
             option if option.starts_with("--") => return Err(format!("unknown option {option}\n{USAGE}")),
             _ => {

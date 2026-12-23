@@ -144,6 +144,8 @@ pub fn grip_factor(d: &Data, temp_c: f64) -> f64 {
 #[derive(Clone, Copy, Debug)]
 pub struct Params {
     pub data: Data,
+    /// The temperature the tyre starts at, through, K ([`Tread::start`]).
+    start: f64,
     /// Heat capacities, J/K.
     skin_capacity: f64,
     tread_capacity: f64,
@@ -164,6 +166,7 @@ impl Params {
         let carcass = (BAND_DENSITY * tread_area + SIDEWALL_DENSITY * sidewall_area - rubber).max(0.0);
         Params {
             data,
+            start: data.reference_c + 273.15,
             skin_capacity: rubber * TREAD_SPECIFIC_HEAT * SKIN / data.depth,
             tread_capacity: rubber * TREAD_SPECIFIC_HEAT * (1.0 - SKIN / data.depth),
             carcass_capacity: carcass * CARCASS_SPECIFIC_HEAT,
@@ -176,6 +179,11 @@ impl Params {
 }
 
 impl Params {
+    /// The same tyre without warmers: it starts at the air's temperature.
+    pub fn unwarmed(self) -> Params {
+        Params { start: AMBIENT, ..self }
+    }
+
     /// The patch's area, m², for a contact half length `half_length` (m).
     pub fn patch_area(&self, half_length: f64) -> f64 {
         2.0 * half_length * self.tread_width
@@ -248,12 +256,13 @@ pub struct Report {
 }
 
 impl Tread {
-    /// A tyre at a stage start: preheated through to the temperature its type's levels stand for (`d.reference_c`,
-    /// grip factor 1). Pirelli's rally tables run tyres "preheated or used cold" (`pirelli-ra-asphalt-pdf`,
-    /// `pirelli-rally-2016-ivalto`), Michelin's heaters to 80 °C at most, 45 minutes to stabilise
-    /// (`michelin-pressure-2024`); every reference is under 80. A setup choice; the liaison's cooling is not modelled.
-    pub fn start(d: &Data) -> Tread {
-        let t = d.reference_c + 273.15;
+    /// A tyre at a stage start: preheated through to the temperature its type's levels stand for (`data.reference_c`,
+    /// grip factor 1), or at the air's without warmers ([`Params::unwarmed`]). Pirelli's rally tables run tyres
+    /// "preheated or used cold" (`pirelli-ra-asphalt-pdf`, `pirelli-rally-2016-ivalto`), Michelin's heaters to 80 °C at
+    /// most, 45 minutes to stabilise (`michelin-pressure-2024`); every reference is under 80. The liaison's cooling is
+    /// not modelled.
+    pub fn start(p: &Params) -> Tread {
+        let t = p.start;
         Tread { temps: Temperatures { surface: t, bulk: t }, carcass: t, budget: Budget::default(), worn: 0.0 }
     }
 
@@ -361,7 +370,7 @@ mod tests {
 
     /// A tyre 10 K over the air, through (the heat flows' tests are of a cold tyre).
     fn cold() -> Tread {
-        Tread::start(&Data { reference_c: AMBIENT - 273.15 + 10.0, ..MEDIUM })
+        Tread::start(&Params { start: AMBIENT + 10.0, ..params() })
     }
 
     #[test]
@@ -478,7 +487,7 @@ mod tests {
         let contact = p.patch_area(0.06);
         let dry = Input { rolling_power: 0.012 * 4000.0 * 22.2, contact_area: contact, ..input(0.0, 22.2) };
         let wet = Input { wetness: 1.0, ..dry };
-        let start = Tread::start(&MEDIUM);
+        let start = Tread::start(&p);
         let (d, w) = (run(start, &p, &dry, 1800.0), run(start, &p, &wet, 1800.0));
         let cooler = d.temps.bulk - w.temps.bulk;
         assert!((5.0..8.0).contains(&cooler), "{cooler} {d:?} {w:?}");

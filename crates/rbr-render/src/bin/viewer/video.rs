@@ -154,7 +154,7 @@ pub fn render(
                     scene.roadside.as_ref(),
                     scene.playback.as_ref().map(|p| p.sample()),
                     scene.live.as_ref().and_then(|live| live.hud.car),
-                    &scene.people,
+                    (&scene.people, scene.actors.cheering()),
                 ));
                 audio.step(audio_scene(scene, args, shown), pending, &scene.actors.sound(&events));
                 audio.samples(periods)?;

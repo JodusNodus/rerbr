@@ -379,6 +379,16 @@ impl Prepared {
             Prepared::Catalogue(tyres) => rerbr_car_physics::catalogue::boxes(tyres),
         }
     }
+
+    /// The same tyres without warmers: they start at the air's temperature.
+    pub(crate) fn unwarmed(mut self) -> Prepared {
+        if let Prepared::Catalogue(tyres) = &mut self {
+            for tyre in tyres.iter_mut() {
+                tyre.thermal = tyre.thermal.map(rerbr_tyre_model::tread::Params::unwarmed);
+            }
+        }
+        self
+    }
 }
 
 /// The spec's per-axle tyre sizes on the catalogue's type for the tyre `kind` (`rerbr_car_physics::catalogue`), the

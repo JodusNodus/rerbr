@@ -39,10 +39,11 @@ pub fn take_live(scene: &mut Scene, ghost: bool) {
 }
 
 /// The frame's camera and the scripted events: steps the characters and the helicopter to the frame shown
-/// ([`rbr_render::actors::Actors::step`], `seconds` of viewer time without a drive), shows the player's `view` under the game's start
-/// orbit until the go and the helicam while the helicopter runs (`fixed`: the Camera page shows the view it sets, over
-/// both), clears the anti-aliasing's history on a cut from the last frame's camera (`before`) and swings the cameras
-/// that follow the car (`looking_back`).
+/// ([`rbr_render::actors::Actors::step`], `seconds` of viewer time without a drive), shows the player's `view` under
+/// the game's start orbit until the go, the helicam while the helicopter runs and a recovery's camera in its scene
+/// (`fixed`: the Camera page shows the view it sets, over all of them), draws the car where that scene has it, clears
+/// the anti-aliasing's history on a cut from the last frame's camera (`before`; a recovery's is in the dark, so the
+/// eye is adapted at once too) and swings the cameras that follow the car (`looking_back`).
 pub fn choose_camera(
     scene: &mut Scene,
     renderer: &mut Renderer,
@@ -55,12 +56,18 @@ pub fn choose_camera(
     let race = scene.live.as_ref().and_then(|l| l.hud.race);
     let events = scene.actors.step(scene.playback.as_ref(), &scene.stage, seconds, race);
     let camera_record = scene.live.as_ref().and_then(|live| live.hud.camera);
-    let (heli, flip, _) = scene.actors.camera();
-    let shown = if fixed { Shown::Player(view) } else { Shown::of(view, camera_record, heli, flip) };
+    let (heli, recovery, _) = scene.actors.camera();
+    let shown = if fixed { Shown::Player(view) } else { Shown::of(view, camera_record, heli, recovery) };
+    let (staged, shade) = scene.actors.recovery();
+    renderer.set_shade(shade);
     if before.is_some_and(|before| !before.same_camera(shown)) {
         renderer.reset_history();
+        if shown == Shown::Recovery || before == Some(Shown::Recovery) {
+            renderer.reset_exposure();
+        }
     }
     if let Some(playback) = &mut scene.playback {
+        playback.stage_car(staged);
         playback.follow_cameras(shown.swing(), looking_back);
     }
     (shown, events)
@@ -118,12 +125,13 @@ pub fn update_dials(scene: &mut Scene, renderer: &mut Renderer, dt: Option<f32>)
     }
 }
 
-/// Draws the frame's particles, including the rescue helicopter's dust, before the glass, which takes their spray.
+/// Draws the frame's particles, including the rescue helicopter's dust and a recovery's, before the glass, which takes their spray.
 fn draw_particles(scene: &mut Scene, renderer: &mut Renderer, view_projection: Mat4) {
     if let (Some(drawn), Some(playback)) = (&mut scene.particles, &scene.playback) {
         if let Some((kind, smoke)) = scene.actors.take_dust() {
             drawn.particles.rescue_smoke(kind, smoke);
         }
+        drawn.particles.fall(scene.actors.take_falls());
         drawn.draw(renderer, playback, scene.live.as_mut(), view_projection);
         // The wheel spray's dry-dust emission feeds the volumetric fog's trail (nothing without it).
         renderer.set_dust_colour(drawn.particles.dust());

@@ -1911,10 +1911,38 @@ rally school, 1.02's track-4 and 68-89) has no crowd. The 1.02 stages place only
 0-49 a stage; no spectator item is picked). Counts, before (automatic) and after: track-54_E 9 and 14, track-55_O 31
 and 49, track-34_E 22 and 39, 109-Sipirkakim II 66 and 36, 125-Sardian 108 and 99, Akina 80 and 0, Bareyo 142 and 0.
 The animals, birds and props stay retail; the people modelled in a stage's own meshes stay. The 1.02 flip scripts (`load_car_flip1..5`) are not run in
-the viewer: the flip signal (`FlipTimer`, the gameplay assist's start at 1.0 s and end at 4.5 s) shows three of our
-five helpers (`flip_group`, `Role::Flip`) beside the car on the road's side (`crowd::flip_spot`: 1.6 m from the car's
-centre, 0.85 m apart, on the stage's ground) playing our push, and hides them at the end; `rbr-standalone`'s flip
-handles are untouched (physics).
+the viewer: a call for help shows our own scene ("Recovery" below); `rbr-standalone`'s flip handles are untouched
+(physics).
+Recovery (ours, `crate::recovery`; replaces the car-flip spectators and the mode-13 camera): on the outside
+assistance's call the picture fades out, the physics places the car in the dark (0.5 s), people put it back on its
+wheels (code 1) or push it on (codes 2, 3), seen by a bystander's hand-held camera, and the picture is back in the
+player's view at 3.95 s, before the controls are (4 s). Presentation only: the physics' car stands at its place
+throughout; `Playback::stage_car` draws the car where the scene has it (`Staged`: pose, wheel travel, wheel roll) and
+the particles leave the physics car's wheels out meanwhile.
+- All of it is planned once, when the car is placed (`Characters::plan_recovery`, 10-80 ms, in the dark), and read by
+  the time since the call, so a replay or a seek shows the same scene. No place for it (no ground for four wheels,
+  nobody can hold the car): no scene, the player's view comes back at 1.35 s.
+- The car (`recovery::car`): its shape is its own drawn outside, dented as it is. Righted, it lies where its outline is
+  lowest, is rocked, heaved to its balance (where its centre of gravity is highest), falls about the tyres' edge under
+  gravity and settles on springs, 2.2-2.5 s after the call; pushed, it rolls 2-3 m along the road to its place.
+- The people (`recovery::crew`, `body`): five figures (`crowd::CREW`, each stage its own), four at the car, a marshal
+  who warns the road behind. Hands on points of the car's surface, steps planned under the hips, two-bone IK over each
+  figure's idle. No two do it alike: a `Manner` each (low and hard, a shoulder first, one who runs up for the last
+  heave, one careful), with lags, sways and holds of their own, dealt and varied by the call's time. They keep out of
+  the falling car's section where they stand (`Motion::stands_out`; letting go sooner where they cannot reach over it).
+- They run off (`recovery::about`): once the car stands (0-0.45 s after, each in its own time) they turn and run at
+  2.4-3.9 m/s, the walk and run clips by the ground covered, to a free place each: 4.6 m off the driveline and the car's lane
+  or, along a fence or a bank, back behind the car; by a way clear of solid things, cut-out ones (0.75 and 1.15 m up),
+  bystanders and each other, never across the car's nose or in the player's view behind it. They are off the car's way
+  by the time the controls are back, turn round and cheer until 14 s, or until the car is 70 m away or where they stand.
+- The camera (`recovery::camera`): ten places round the car at three distances, scored by what each sees of the people
+  and the car past the stage's faces (cut-out ones too), other people and the car itself; the lens fits them. The car
+  lies on the side it lay on unless the scene is seen far better on the other (a bank, bushes).
+- Sound: the landing plays the springs' hardest thud and a body impact, the crew adds its spectators' bed while it cheers.
+- No scene on ground steeper than 20 degrees (the physics places the car on the road).
+- `viewer --recovery-at STEP,left|right|stuck` plays it anywhere in a drive. Checked on eight 1.02 stages and eight
+  RSF and DiRT Rally ones (gravel, tarmac, snow, night), and the recorded calls `drive-rcv-help-corolla-34` (1957)
+  and `drive-rcv-stuck-206-64` (2700).
 Figures (`characters::figures`, `assets/crowd/`, MIT, `CREDITS.md`): 27 Microsoft Rocketbox avatars (18 spectators,
 6 marshals, 3 photographers) built by `scripts/crowd/build.sh` (Blender 5.2, `rb.py`, `pack.py`; specs in
 `specs.json`) and embedded with `include_bytes!` (12.7 MB): colour maps only (body 768 JPEG, head 256, hair mask
@@ -1922,8 +1950,7 @@ Figures (`characters::figures`, `assets/crowd/`, MIT, `CREDITS.md`): 27 Microsof
 once per sex (`clips_m.glb`, `clips_f.glb`): one 3ds Max Biped, so a bone's local turn plays on any figure by its name,
 the hips' travel scaled by the figure's hip height; 15 samples a second (walk and run 30), still channels as one key,
 the face's bones left out. Ours on top: a vest from the body's trunk laid on its convex hull 7 mm out (open jackets
-and the bust bridged, V neck, straight hem), a DSLR with a white telephoto lens on the photographer's right hand, a
-push pose over `idle_breathe_01` (lean from the spine, thighs kept off the spine's turn), and a decimated far mesh
+and the bust bridged, V neck, straight hem), a DSLR with a white telephoto lens on the photographer's right hand, and a decimated far mesh
 per part (`*_lod`, 0.2-0.35 of the triangles). Snow stages (`stage.snow_ground` or the stage's folder) cast only the
 20 figures dressed for it (`specs.json` `snow`: jackets, hoodies, long sleeves; no short sleeves, shorts or bare
 arms), no hats: fitted beanies (2026-12-03) read as bowls or helmets over the hair and were dropped.

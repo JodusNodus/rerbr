@@ -12,6 +12,7 @@ use crate::catalog::{self, TyreChoice};
 use crate::ghosts::{self, GhostChoice};
 use crate::kit::{self, Rows};
 use crate::pages::{combo, Choice, Issue};
+use crate::physics::PhysicsProfile;
 use crate::responsive;
 use crate::settings::{Clouds, Fog, Rain, CLOUDS, FOGS, RAINS, SEQUENTIAL};
 use crate::stage_browser::{self, Action, StageRow};
@@ -640,7 +641,7 @@ impl Form {
         }
     }
 
-    /// The road, the tyre and the wipers.
+    /// The road, the tyre with its warmers, and the wipers.
     fn road_rows(&mut self, rows: &mut Rows) {
         // The Stage weather's wetness is the variant's: not shown.
         let ghost = self.ghost_weather();
@@ -697,6 +698,14 @@ impl Form {
                 TyreChoice::Fixed(fixed) => catalog::tyre_label(physics.tyre_kind(fixed)).to_owned(),
             });
         });
+        // The physical car's tyres that have a temperature: all but the snow tyre.
+        let has_heat = |tyre| rerbr_tyre_model::catalogue::for_kind(tyre).thermal.is_some();
+        if physics == PhysicsProfile::Physical && default_tyre.is_some_and(has_heat) {
+            let tip = "On: the tyres start at working temperature. Off: they start at the air's, 20 °C. Cold tyres \
+                       grip about 15 % less on dry tarmac until they warm up; on gravel and wet tarmac they hardly \
+                       differ";
+            labelled(rows, "Tyre warmers", tip, |ui| _ = kit::switch(ui, &mut self.tyre_warmers).on_hover_text(tip));
+        }
 
         let tip = "The wiper switch at the start; auto follows the rain and the mud on the glass. I steps it while \
                    driving";

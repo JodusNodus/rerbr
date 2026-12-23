@@ -6,7 +6,7 @@ unless stated. Gameplay timing: [gameplay.md](gameplay.md). Detail dropped here:
 ## Cameras
 
 Chase builder, settings and start orbit in `rbr_render::game_camera`; car views in `rbr_render::views` (modes 1, 3,
-4, 5, 8, 10, 13, CH_CAM, seat shake); the helicam in `rbr_render::rescue` (ours), the flip camera in `rbr_render::characters::scripted`; the go in
+4, 5, 8, 10, 13, CH_CAM, seat shake); the helicam in `rbr_render::rescue` (ours), a recovery's in `rbr_render::recovery::camera` (ours, for mode 13); the go in
 [gameplay.md](gameplay.md). Mode numbers are the game's.
 
 - One camera host (`E15CamHost`, app +0x70): mode +0x00, matrix +0xcc, FOV in degrees +0x2c0, near +0x290, far +0x294 (300.0).
@@ -17,8 +17,8 @@ Chase builder, settings and start orbit in `rbr_render::game_camera`; car views 
 - Track cameras (mode 7, `.dls` table 3, builder 0x489f70; formats parsing in `rbr_formats::markers`): look-at,
   FOV, flag, mode word, znear; look-at -15/-16 give mode 4, -14 mode 1 (not in render code).
 - Mode 11 (`M8690` 0x488690) is the fly-in; no code sets it, so 1.02 has no fly-in. Modes 2, 6, 9 are replay payload
-  only. Mode 0 covers states 1 (with `m_unk10`) and 7. The mode-13 flip camera uses FOV 75 (not in render code).
-- The car-flip camera port is not checked against a capture.
+  only. Mode 0 covers states 1 (with `m_unk10`) and 7. The mode-13 flip camera uses FOV 75 (not in render code;
+  ours replaces it: [renderer.md](renderer.md), "Recovery").
 
 ### Ours: the viewer's views
 
@@ -328,7 +328,9 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   2026-11-18). Rally: Car (card, Gearbox,
   Setup with Edit…), Stage (card, Ghost, Car damage; no favourites' chips under the cards, user 2026-11-18), Conditions (Weather Stage's own / Custom, Sky look with Adjust…, Time of day with the sun arc, then Road and
   tyres). Circuit: Session (Length, Pace notes, Damage) and Conditions with Road and tyres folded into one row; the best lap
-  panel keeps sectors and car. School: both courses in one list (grades as pips, double-click drives), the lesson's brief,
+  panel keeps sectors and car. Tyre warmers (2026-12-23, under Tyres; the physical car's, hidden on NGP and on the snow
+  tyre; `tyre_warmers`, on by default) is Rally's and Circuit's: a championship, a lesson and the setup page's test drive
+  start warmed. School: both courses in one list (grades as pips, double-click drives), the lesson's brief,
   cone guide, times and Car on the right. The browsers still draw in the old padding (`Form::browser_frame`).
 - Settings and Co-drivers pages (2026-11-18, the redesign; `settings_page.rs`, `controls_page.rs`, `graphics_page.rs`,
   `codriver_page.rs`): grouped row panels (`kit::panel`, `Rows::row` / `switch_row`), two columns under the Settings

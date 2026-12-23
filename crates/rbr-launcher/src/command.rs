@@ -624,6 +624,9 @@ impl Form {
         );
         let viewer_extra = [viewer_extra, sky_fog].concat();
         extra.extend(wetness_args);
+        if !self.tyre_warmers && self.drive_physics() == crate::physics::PhysicsProfile::Physical {
+            extra.extend(["--tyre-warmers".to_owned(), "off".to_owned()]);
+        }
         let options = RaceOptions { weather: preset, ..self.options };
         // A circuit is a session of laps (or free practice).
         if self.page == crate::pages::Page::Circuit && !free_roam {
@@ -2104,6 +2107,12 @@ mod tests {
             let args = launch(&mut form);
             assert_eq!(value(standalone_part(&args), "--ffb-surface"), None, "{args:?}");
             form.ffb.surface = true;
+            // The tyres start warm unless the Drive page's warmers are off.
+            assert_eq!(value(standalone, "--tyre-warmers"), None, "{args:?}");
+            form.tyre_warmers = false;
+            let cold = launch(&mut form);
+            assert_eq!(value(standalone_part(&cold), "--tyre-warmers").as_deref(), Some("off"), "{cold:?}");
+            form.tyre_warmers = true;
             assert!(value(standalone, "--car-pack").is_some_and(|p| p.contains("Ford_Fiesta_Rally2_ngp7")));
             // The UDP telemetry reaches it (the packet is filled from its own state).
             assert_eq!(value(standalone, "--telemetry-udp").as_deref(), Some("127.0.0.1:6776"), "{args:?}");

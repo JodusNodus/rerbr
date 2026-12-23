@@ -105,7 +105,8 @@ byte again).
 ## Scripted events
 
 Gameplay effects in `stage.rs`/`game.rs` (HELPCALL path, `CSigCarProblem`, stuck test) and
-`rbr_render::characters::scripted` (flip spectators, bird hit, marshals) and `rbr_render::rescue` (our helicopter); randomness in the race clock
+`rbr_render::characters::scripted` (the call for help, bird hit), `rbr_render::recovery` (our scene of it) and
+`rbr_render::rescue` (our helicopter); randomness in the race clock
 path (`--seed` is the viewer's). Evidence drives: `drive-rcv-help-corolla-34`, `-stuck-206-64`,
 `-retire-impreza00-45` (checks in `rbr-gameplay/tests/race_clock_peek.rs`,
 `rbr-render/tests/scripted_data.rs`).
@@ -117,8 +118,8 @@ path (`--seed` is the viewer's). Evidence drives: `drive-rcv-help-corolla-34`, `
   25 m/s, `rbr_gameplay::fall`; no jump lands that far below the road) gets the call for help's assist once per fall,
   without the motion probe (`PhysicsStep::assist`, `Playback::assist`): the same respawn and outside-assistance
   penalty. Checks: `a_car_falling_off_the_world_is_assisted_once`, `the_fall_rescue_s_assist_puts_a_moving_car_back`.
-- The flip spectators are five `load_car_flipN.lua`, cosmetic; `run_car_flip.lua` never runs. The viewer starts them
-  from the frame's car block (the countdown +0x15e4, flag +0x9f0, override +0x1670 `Assist8DF0` writes), so a physics
+- The original's flip spectators are five `load_car_flipN.lua`, cosmetic; `run_car_flip.lua` never runs. The viewer
+  plays our own scene instead ([renderer.md](renderer.md), "Recovery"), started from the frame's car block (the countdown +0x15e4, flag +0x9f0, override +0x1670 `Assist8DF0` writes), so a physics
   that does not fill those words (the physical car's `frame_bytes` does, from its rescue) raises none.
 - Script characters' boxes (the original's rule, `scripted-events.md` 3.1 in rbr-recomp): a `(2, 14)` item whose load
   script's `CreateCollisionMesh()` returns nonzero (146 of the 217 retail scripts that define it: marshals, media,

@@ -70,6 +70,7 @@ fn playback(frames: &[Vec<u8>]) -> Playback {
         probe: None,
         mirrors: Vec::new(),
         lead: None,
+        staged: None,
     }
 }
 

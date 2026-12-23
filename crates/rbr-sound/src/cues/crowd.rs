@@ -75,7 +75,7 @@ impl Crowd {
         };
 
         let (mut power, mut sides) = (0.0, 0.0);
-        for group in people.iter().filter(|g| g.role == Role::Spectator) {
+        for group in people.iter().chain(&at.context.cheering).filter(|g| g.role == Role::Spectator) {
             let size = (group.count as f32 / BED_SIZE).sqrt().min(BED_MOST);
             let reach = (1.0 - ramp(BED_REACH, distance(scene.listener, group.at))).powi(2);
             let cheer = BED_CALM + (1.0 - BED_CALM) * (1.0 - ramp(BED_CAR, distance(scene.car, group.at)));
@@ -186,6 +186,17 @@ mod tests {
         assert_eq!(bed(399).unwrap().0, 0.0);
         let nobody = drive(&mut Crowd::default(), &[], -200.0, 400);
         assert!(nobody.iter().all(|(_, c)| gain(&[*c], Extra::Spectators) == Some(0.0)));
+    }
+
+    #[test]
+    fn the_people_at_a_righted_car_cheer() {
+        let sound = Sound::default();
+        let cheering = Some(group(Role::Spectator, 0.0, 5));
+        let mut out = Vec::new();
+        Crowd::default().step(&step(&sound, &Scene::default(), &Context { cheering, ..Context::default() }), &mut out);
+        let bed = out.iter().find_map(|c| gain(&[*c], Extra::Spectators)).unwrap();
+        assert!(bed > 0.4, "{bed}");
+        assert_eq!(count(&out.into_iter().map(|c| (0, c)).collect::<Vec<_>>(), Extra::AirHorn), 0);
     }
 
     #[test]

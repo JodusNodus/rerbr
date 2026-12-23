@@ -543,7 +543,7 @@ impl Brush {
 
     /// The tyre with a temperature at a stage start (`tread`): the tread's grip is the compound's curve of it.
     pub fn with_thermal(self, params: tread::Params) -> Brush {
-        Brush { thermal: Some((params, tread::Tread::start(&params.data))), ..self }
+        Brush { thermal: Some((params, tread::Tread::start(&params))), ..self }
     }
 
     /// The compound this tyre runs on.
@@ -680,7 +680,7 @@ impl Tyre for Brush {
 
     fn renew(&mut self) {
         if let Some((p, t)) = &mut self.thermal {
-            *t = tread::Tread::start(&p.data);
+            *t = tread::Tread::start(p);
         }
         if self.flat.as_ref().is_some_and(|f| f.kpa != f.built_kpa || f.tau != 0.0) {
             Tyre::set_deflation(self, 0.0);
@@ -1033,7 +1033,7 @@ mod tests {
                 Some(l) => Brush { thermal: Some((params, thermal)), ..Brush::with_loose(built.compound, l.clone()) },
                 None => Brush { thermal: Some((params, thermal)), ..Brush::new(built.compound) },
             };
-            let mut fresh = make(tread::Tread::start(&params.data));
+            let mut fresh = make(tread::Tread::start(&params));
             let hot = tread::Tread {
                 temps: crate::thermal::Temperatures { surface: 383.15, bulk: 383.15 },
                 carcass: 353.15,
@@ -1074,8 +1074,7 @@ mod tests {
         let built = ty.build(&ty.reference_size());
         let params = built.thermal.unwrap();
         let mut warm = Brush::new(built.compound).with_thermal(params);
-        let cold_start = tread::Tread::start(&tread::Data { reference_c: 20.0, ..params.data });
-        let mut cold = Brush { thermal: Some((params, cold_start)), ..Brush::new(built.compound) };
+        let mut cold = Brush::new(built.compound).with_thermal(params.unwarmed());
         let mut plain = Brush::new(built.compound);
         // 8° of slip at 15 m/s for a second, past the peak: the preheated tyre is the plain brush, the cold one (30 K
         // under the window at 0.5 %/K) about 15 % short.
@@ -1091,6 +1090,9 @@ mod tests {
         assert_eq!(f_warm.left, f_plain.left);
         let ratio = f_cold.left / f_plain.left;
         assert!(tread::GRIP_FROM_TEMPERATURE && (0.8..0.9).contains(&ratio), "{ratio} {:?}", cold.tread_report());
+        // A restart puts the tyre back at its own start: the air's temperature without warmers.
+        cold.renew();
+        assert!((cold.tread_report().unwrap().tread - 20.0).abs() < 1e-9, "{:?}", cold.tread_report());
     }
 
     #[test]

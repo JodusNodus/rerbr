@@ -1,6 +1,6 @@
 //! Our crowd (ours): spectators, photographers and marshals standing where the stage's author put people (the `.lbs`
 //! `(2, 14)` items whose model is a person, [`super::load::person`], after their `(2, 15)` group and their load script
-//! pick them as the game does), moved by their own clips ([`super::figures`]); and the five car-flip helpers. No
+//! pick them as the game does), moved by their own clips ([`super::figures`]); and a recovery's crew. No
 //! retail person model, clip or texture is read, and the retail run and trigger scripts do not run for them. A stage
 //! with no hand-placed people has no crowd.
 //!
@@ -26,7 +26,9 @@ pub(super) enum Clip {
     /// Its reaction: a cheer, a wave, clapping, or a photographer's picture.
     Cheer = 1,
     Walk = 2,
-    Push = 3,
+    Run = 3,
+    /// Its body at rest, unmoving.
+    Rest = 4,
 }
 
 /// One placed figure (stage axes, y up).
@@ -108,8 +110,9 @@ pub(super) const NEAR_SKIN: f32 = 50.0;
 pub(super) const LOD_NEAR: f32 = 30.0;
 pub(super) const FAR_EVERY: usize = 4;
 
-/// The car-flip helpers (`E03CarFlipInit`'s five spectators, ours): who each is.
-const FLIP_HELPERS: [Kind; 5] = [Kind::Marshal, Kind::Spectator, Kind::Marshal, Kind::Spectator, Kind::Marshal];
+/// A recovery's crew ([`crate::recovery`]): who each is, the marshal who waves last.
+const CREW: [Kind; crate::recovery::CREW] =
+    [Kind::Spectator, Kind::Marshal, Kind::Spectator, Kind::Spectator, Kind::Marshal];
 
 /// A figure's draw for item `id` (SplitMix64 of the id): the same item, the same figure and phase.
 fn draw(id: u32, salt: u64) -> u64 {
@@ -120,35 +123,35 @@ fn draw(id: u32, salt: u64) -> u64 {
 }
 
 /// Adds our figures for the stage's hand-placed people ([`Loaded::people`]) to `loaded` (models and clips, textures
-/// to `stage`): each figure's mind by its spawn id. With `flip`, the five car-flip helpers too ([`Role::Flip`], placed
-/// by the event, [`super::Characters`]). `probe`, `posts` and `road`: the stage's collision mesh, scenery posts and
+/// to `stage`): each figure's mind by its spawn id; and a recovery's crew ([`Role::Recovery`], placed by its scene). `probe`, `posts` and `road`: the stage's collision mesh, scenery posts and
 /// driveline points (the figures' ground, room to step back and, unturned, facing). `winter`: a snow stage.
 pub(super) fn spawn(
     loaded: &mut Loaded,
     data: &Data,
     stage: &mut Stage,
     (probe, posts, road): (Option<&StageProbe>, &[Post], &[Vec3]),
-    (winter, flip): (bool, bool),
+    winter: bool,
 ) -> HashMap<u32, Mind> {
     let mut minds = HashMap::new();
     let mut cast = Cast::new(winter);
     let mut assets = Assets::new(data, stage);
-    for (n, kind) in FLIP_HELPERS.iter().enumerate().filter(|_| flip) {
-        let Some((model, clips)) = cast.figure(*kind, 3 * n + 1, &mut loaded.models, &mut loaded.clips, &mut assets)
-        else {
+    for (n, kind) in CREW.iter().enumerate() {
+        // Each stage its own crew, no two alike (4 apart, of 6 marshals and 12 or 18 spectators).
+        let pick = road.len() + 4 * CREW[..n].iter().filter(|other| *other == kind).count();
+        let Some((model, clips)) = cast.figure(*kind, pick, &mut loaded.models, &mut loaded.clips, &mut assets) else {
             continue;
         };
         loaded.spawns.push(Spawn {
             id: n as u32 + 1,
-            key: format!("flip_{n}"),
-            load: "ours:flip".into(),
+            key: format!("recovery_{n}"),
+            load: "ours:recovery".into(),
             run: None,
             position: Vec3::ZERO,
             degrees: Vec3::ZERO,
             scale: 1.0,
             model,
             clips,
-            role: Role::Flip(n),
+            role: Role::Recovery(n),
         });
     }
     let dump = std::env::var_os("RERBR_CROWD_DUMP").is_some();
@@ -201,28 +204,6 @@ pub(super) fn spawn(
         minds.values().filter(|m| m.kind == Kind::Media).count()
     );
     minds
-}
-
-/// Where flip helper `k` (0..3 of its group) stands to push the car at `car` (stage axes, y up) back onto its wheels
-/// and its turn about y: on the side of the car toward the driveline point `road` (where they came from; with the car
-/// on the line, the side `turn` picks), 1.6 m from the car's middle, the three 0.85 m apart along the driveline
-/// direction `along`, facing the car, on the `ground` under them (its height, else 0.7 m under the car's middle).
-pub(super) fn flip_spot(
-    car: Vec3,
-    road: Vec3,
-    along: Vec3,
-    turn: bool,
-    k: usize,
-    ground: impl Fn(Vec3) -> Option<f32>,
-) -> (Vec3, f32) {
-    let flat = |v: Vec3| Vec3::new(v.x, 0.0, v.z);
-    let along = flat(along).normalize_or(Vec3::Z);
-    let across = Vec3::new(-along.z, 0.0, along.x) * if turn { -1.0 } else { 1.0 };
-    let away = flat(car - road);
-    let into = if away.length() > 0.5 { away.normalize() } else { across };
-    let at = car - into * 1.6 + along * (k as f32 - 1.0) * 0.85;
-    let y = ground(at).unwrap_or(car.y - 0.7);
-    (Vec3::new(at.x, y, at.z), yaw(into))
 }
 
 /// The turn about y that faces a figure (facing -z once mirrored) along `f` (stage axes, horizontal).

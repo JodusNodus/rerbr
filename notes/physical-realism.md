@@ -236,7 +236,7 @@ surface friction, rolling resistance and the brake disc; out by air and road. Gr
 | Road conduction, tread to carcass | 12 kW/m²K over 0.55 of the patch; 218 W/m²K | West & Limebeer Table 2 and thesis fits | measured (race tyre fits) |
 | Wet cooling | × (1 + 0.8 wetness) | Ejsmont 2015: tyres 6-7 K cooler on a wet road | set to match |
 | Brake disc heat into the carcass | 0.4 of the disc's radiation | Pirelli's hot pressure rise, 1.6 to 2.0-2.3 bar | set to match |
-| Start | preheated to the type's reference | Pirelli and Michelin run preheated tyres | measured practice |
+| Start | preheated to the type's reference; the air's 20 °C without warmers (the player's choice) | Pirelli's tables: "preheated or used cold" | measured practice |
 | Heat on gravel and snow | friction heat × rubber share; rolling heat × hysteresis share (0.0095 / 0.018) | Soil shear strength has no rubber-temperature term (Janosi; Wong ch. 2) | inferred, 0.1.21 |
 
 Checks: stage tread on RSF 504 62-75 °C, inside the window. Wet cooling at equilibrium 5.96 K against 5-8 K.
@@ -406,7 +406,7 @@ Places where the model departs from a source or from NGP on purpose. Each should
 | Dry and wet tarmac tyres have separate wet-speed losses; no damp tarmac tyre | Rallies run two tarmac tyres, the only two with data | Owner, 2026-12-13 |
 | Peak friction does not move with pressure | Three published sets disagree in sign | 2026-12-17 |
 | Wear does not change grip | No measurement of grip against wear on a rally tyre | 2026-12-17 |
-| Tyres start preheated to their reference | Makers run them preheated | Owner, 2026-12-17 |
+| Tyres start preheated to their reference, or at the air's temperature with the warmers off | Makers run them preheated or cold | Owner, 2026-12-17, 12-23 |
 | Half the files' downforce, more than twice their drag | WRC telemetry | Owner, 2026-11-11 |
 | Pack brake torques and bias kept | Group A hardware and bias practice match | 0.1.21 |
 | Tyre is not part of the car; one catalogue for all cars | Tyres grip the same whatever car they are on | Owner, 2026-12-10, 12-16 |
