@@ -4,10 +4,9 @@
 //!
 //! Presentation only. The physics places the car half a second after the call and holds its controls for 4 s
 //! (`rbr_standalone::physics::rescue`, NGP's words); the scene plays in that time ([`END`]) and ends with the car drawn
-//! where the physics has it. The car
-//! shown moves by [`car::Motion`], the people by [`crew::Helper`] on the figures' [`body::Rig`], seen by
-//! [`camera::Camera`]. Everything is planned when the car is placed ([`Scene::plan`]) and read after that by the time
-//! since the call.
+//! where the physics has it. The car shown moves by [`car::Motion`], the people by [`crew::Helper`] on the figures'
+//! [`body::Rig`], seen by [`camera::Camera`]. Everything is planned when the car is placed ([`Scene::plan`]) and read
+//! after that by the time since the call.
 
 pub mod body;
 pub mod camera;
