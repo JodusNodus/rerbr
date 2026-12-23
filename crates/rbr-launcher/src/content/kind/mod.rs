@@ -52,6 +52,8 @@ pub struct Known {
     pub numbers: Vec<u32>,
     /// The cars a skin can dress.
     pub cars: Vec<skin::Target>,
+    /// The cars a sound can be for.
+    pub sounds: Vec<crate::car_sounds::Target>,
     /// The folders of NGP physics packs an Assetto Corsa car's physics is learnt from (RallySimFans', the added cars').
     pub packs: Vec<std::path::PathBuf>,
 }

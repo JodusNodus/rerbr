@@ -882,6 +882,7 @@ fn facts(
     let mut setups = false;
     kit::panel(ui, |rows| {
         skins.rows(rows, car);
+        crate::car_sounds::row(rows, skins.home(), car);
         if page {
             rows.row("Setups", |ui| {
                 let tip = "Use the Rally stage’s selected car spec. Your Rally car stays selected.";

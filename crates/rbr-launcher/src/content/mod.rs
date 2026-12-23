@@ -9,7 +9,8 @@
 //! is offered for import on the Sources list (`sources::import`); an Assetto Corsa track is converted by `rbr_ac_tracks` into a
 //! stage for each layout in `tracks/` (`kind::ac`), an Assetto Corsa car by `rbr_ac_cars::add` as a spec car in
 //! `vehicles/<id>/` (`kind::ac_car`); classic-format stages (loose, RSF-shaped or from an NSIS
-//! installer) to `tracks/` too, renumbered when their number is taken; a car skin to the car it fits (`car_skins`).
+//! installer) to `tracks/` too, renumbered when their number is taken; a car skin to the car it fits (`car_skins`); a
+//! sound bank on its own to `sounds/<car key>/`, for the car it names or the player picks (`car_sounds`).
 //! DiRT Rally stages are the exception: they come from the player's own install, chosen in the picker (`dirt_page`), and
 //! `dirt` runs them as an Add run.
 //! Installers (other than RBR Czech's), encrypted stages and anything unknown are refused with the reason. A new kind
@@ -56,6 +57,7 @@ pub const SUPPORTED: &[(&str, &str)] = &[
         "A car's folder, .zip, .7z or .rar: converted to a spec car (own physics from its data, its model and skin, its sound bank)",
     ),
     ("Cars", "NGP car packs: the physics .zip with its model and sound-bank .7z, added together"),
+    ("Car sounds", "An FMOD bank (.bank with its .strings.bank), as a folder or archive: for the car it names or you pick"),
     ("Skins", "A folder or archive with a textures folder of .dds files"),
     ("Co-drivers, pace notes", "Voice packs and pace-note packs, as a folder or archive"),
     ("NGP, the game disc", "NGP's package (.7z or folder); the retail disc as an .iso or a folder"),
@@ -100,6 +102,8 @@ pub enum Goto {
     Cars,
     /// Library > Cars on the car with this key, wearing the skin named.
     Skin { car: String, skin: String },
+    /// The dialog that asks which car this sound is for.
+    Sound(crate::car_sounds::SoundFile),
     /// Library > Co-drivers.
     Codrivers,
     /// Settings > General.
@@ -113,6 +117,7 @@ impl Goto {
     pub fn page(&self) -> Option<(Page, &'static str)> {
         match self {
             Goto::Cars | Goto::Skin { .. } => Some((Page::Cars, "Open Cars")),
+            Goto::Sound(_) => Some((Page::Import, "Choose car…")),
             Goto::Codrivers => Some((Page::Codrivers, "Open Co-drivers")),
             Goto::Settings => Some((Page::Settings, "Open Settings")),
             Goto::Disc(_) => Some((Page::Settings, "Open Sources")),
@@ -364,7 +369,7 @@ mod tests {
         let done = run_all(&dir.join("home"), &[model]);
         assert_eq!(
             lines(&done),
-            ["no Couldn't add Ford Fiesta - Model.7z: this is a car model/sound; add it together with its NGP Physics zip"]
+            ["no Couldn't add Ford Fiesta - Model.7z: this is a car model; add it together with its NGP Physics zip"]
         );
         fs::remove_dir_all(&dir).unwrap();
     }

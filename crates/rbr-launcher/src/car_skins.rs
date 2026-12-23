@@ -121,6 +121,11 @@ impl Skins {
         Skins { home, chosen, ..Skins::default() }
     }
 
+    /// The player's folder.
+    pub fn home(&self) -> &Path {
+        &self.home
+    }
+
     /// The skin `car` is drawn with, as the viewer's `--car-skin`: none leaves RSF's selection.
     pub fn choice(&self, car: &Car) -> Option<car_pack::Skin> {
         choice(&self.home, car, self.chosen.get(&car.key).map(String::as_str))

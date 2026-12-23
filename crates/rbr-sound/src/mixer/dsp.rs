@@ -7,6 +7,8 @@
 //!   bandwidth in octaves, gain).
 //! - `THREE_EQ`: the low band below the low crossover, the high band above the high one (Butterworth low-passes of
 //!   order 2, 4 or 8 by the slope, the bands as differences so they sum back to the input), each at its gain.
+//! - `MULTIBAND_EQ`: its bands that are 12 dB an octave low-passes, as `LOWPASS`; the other filters are left out (the
+//!   banks read have none: one low-pass and four bands off each).
 //! - `FADER`: its gain. A send: the signal at its level into its return bus.
 //! - `COMPRESSOR`: a peak envelope (attack and release one-poles) and a gain of `(env / threshold)^(1/ratio - 1)`
 //!   above the threshold, then the make-up gain.
@@ -24,7 +26,7 @@ use std::f32::consts::{FRAC_1_SQRT_2, PI};
 
 use rbr_formats::fmod::{
     Effect, DSP_COMPRESSOR, DSP_CONVOLUTION_REVERB, DSP_FADER, DSP_HIGHPASS, DSP_HIGHPASS_SIMPLE, DSP_LOWPASS,
-    DSP_LOWPASS_SIMPLE, DSP_PARAMEQ, DSP_SEND, DSP_SFXREVERB, DSP_THREE_EQ,
+    DSP_LOWPASS_SIMPLE, DSP_MULTIBAND_EQ, DSP_PARAMEQ, DSP_SEND, DSP_SFXREVERB, DSP_THREE_EQ,
 };
 
 /// `SFXREVERB`'s parameters: decay time (ms), early delay (ms), late delay (ms), low shelf frequency and gain (dB),
@@ -40,6 +42,9 @@ const SFXREVERB_WET: usize = 11;
 const SFXREVERB_DRY: usize = 12;
 /// `CONVOLUTIONREVERB`'s dry level parameter.
 const CONVOLUTION_DRY: usize = 2;
+/// `MULTIBAND_EQ`'s bands, each a filter type, frequency (Hz), Q and gain (dB), and its low-pass type.
+const MULTIBAND_EQ_BANDS: usize = 5;
+const MULTIBAND_EQ_LOWPASS_12DB: f32 = 1.0;
 /// How often the compressor works out its gain, samples (ours).
 const COMPRESSOR_EVERY: u32 = 8;
 /// A wet level at or below this is off (FMOD's floor).
@@ -58,6 +63,7 @@ fn param_limit(kind: u32) -> usize {
         DSP_PARAMEQ | DSP_CONVOLUTION_REVERB => 3,
         DSP_COMPRESSOR => 5,
         DSP_THREE_EQ => 6,
+        DSP_MULTIBAND_EQ => 4 * MULTIBAND_EQ_BANDS,
         DSP_SFXREVERB => MAX_EFFECT_PARAMS,
         _ => MAX_EFFECT_PARAMS,
     }
@@ -280,6 +286,11 @@ impl Stage {
                 f.extend(vec![Biquad::rbj(rate, p(4, 4000.0).max(low), FRAC_1_SQRT_2, false); n]);
                 (f, [db(p(0, 0.0)), db(p(1, 0.0)), db(p(2, 0.0))])
             }
+            DSP_MULTIBAND_EQ => {
+                let bands = (0..MULTIBAND_EQ_BANDS).map(|b| 4 * b).filter(|&b| p(b, 0.0) == MULTIBAND_EQ_LOWPASS_12DB);
+                let low = |b| Biquad::rbj(rate, p(b + 1, 8000.0), p(b + 2, FRAC_1_SQRT_2), false);
+                (bands.map(low).collect(), [1.0; 3])
+            }
             DSP_FADER | DSP_SEND => (Vec::new(), [db(p(0, 0.0)); 3]),
             DSP_SFXREVERB => (Vec::new(), [db(p(SFXREVERB_DRY, 0.0)); 3]),
             DSP_CONVOLUTION_REVERB => (Vec::new(), [db(p(CONVOLUTION_DRY, 0.0)); 3]),
@@ -410,6 +421,20 @@ mod tests {
         let mut chain = Chain::new(&[effect(DSP_THREE_EQ, &[10.0, 0.0, 0.0, 1750.0, 10.0, 1.0])], 48000);
         assert!((response(&mut chain, 100.0) - db(10.0)).abs() < 0.05);
         assert!((response(&mut chain, 12000.0) - 1.0).abs() < 0.05);
+    }
+
+    #[test]
+    fn a_multiband_eqs_low_pass_band_filters() {
+        // Bitto69's Alpine A110: a low-pass at 412 Hz, the other bands off.
+        let mut params = [0.0; 20];
+        params[..3].copy_from_slice(&[1.0, 411.877, 0.644]);
+        let mut chain = Chain::new(&[effect(DSP_MULTIBAND_EQ, &params)], 48000);
+        assert!((response(&mut chain, 50.0) - 1.0).abs() < 0.05);
+        assert!((response(&mut chain, 411.877) - 0.644).abs() < 0.02);
+        assert!(response(&mut chain, 4119.0) < 0.015);
+        params[0] = 0.0;
+        let mut off = Chain::new(&[effect(DSP_MULTIBAND_EQ, &params)], 48000);
+        assert!((response(&mut off, 4119.0) - 1.0).abs() < 0.01);
     }
 
     #[test]

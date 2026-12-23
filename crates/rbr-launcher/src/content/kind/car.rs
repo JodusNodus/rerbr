@@ -1,11 +1,13 @@
 //! NGP car packs: a physics zip (a folder holding `common.lsp`, gvrc.de's `<Car> - NGP Physics.zip`), a model
 //! archive (a `.sgc`) and a sound-bank archive (`.bank`). Dropped together they are matched by name (as
-//! `car_packs::pick_model` does) into one `car_packs::Download` each; a model or banks archive alone has no car to go to.
+//! `car_packs::pick_model` does) into one `car_packs::Download` each. A model alone has no car to go to; sound banks
+//! alone (any archive or folder) are a sound for a car already there (`car_sounds`).
 
 use std::path::PathBuf;
 
 use super::{Ctx, Found, Item, Kind};
 use crate::car_packs::{self, strip_end, Download, BANKS, MODEL, PHYSICS};
+use crate::car_sounds;
 use crate::content::source::{Entry, Source};
 use crate::content::{stem, Goto, Outcome, Refresh};
 
@@ -25,23 +27,25 @@ impl Kind for Car {
         let lower = src.name().to_ascii_lowercase();
         let file = Entry::file_lower;
         let any = |test: &dyn Fn(&crate::content::source::Entry) -> bool| src.entries().iter().any(test);
-        let (tag, label) = if src.is_dir() {
-            return None;
-        } else if lower.ends_with(".zip") && any(&|e| e.path.len() <= 2 && file(e) == "common.lsp") {
+        let packed = |end: &str| !src.is_dir() && lower.ends_with(end);
+        let (tag, label) = if packed(".zip") && any(&|e| e.path.len() <= 2 && file(e) == "common.lsp") {
             (PHYSICS_ROLE, "NGP car")
-        } else if lower.ends_with(".7z") && any(&|e| e.path.len() >= 2 && file(e).ends_with(".sgc")) {
+        } else if packed(".7z") && any(&|e| e.path.len() >= 2 && file(e).ends_with(".sgc")) {
             (MODEL_ROLE, "NGP car model")
-        } else if lower.ends_with(".7z") && any(&|e| file(e).ends_with(".bank") && !file(e).ends_with(".strings.bank"))
+        } else if !any(&|e| file(e).ends_with(".sgc") || file(e) == "common.lsp") && !car_sounds::banks(src).is_empty()
         {
-            (BANKS_ROLE, "NGP car sounds")
+            (BANKS_ROLE, car_sounds::KIND)
         } else {
             return None;
         };
         Some(Found { tag, ..Found::new(label) })
     }
 
-    fn add(&self, item: &Item, _: &Ctx) -> Vec<Outcome> {
-        let why = "this is a car model/sound; add it together with its NGP Physics zip";
+    fn add(&self, item: &Item, ctx: &Ctx) -> Vec<Outcome> {
+        if item.found.tag == BANKS_ROLE {
+            return car_sounds::add(ctx.home, item.src, &ctx.known.sounds, ctx.report, ctx.cancel);
+        }
+        let why = "this is a car model; add it together with its NGP Physics zip";
         vec![Outcome::failed(&item.src.name(), "NGP car", why)]
     }
 
@@ -49,7 +53,11 @@ impl Kind for Car {
         let paths = |role: &str| -> Vec<PathBuf> {
             items.iter().filter(|i| i.found.tag == role).map(|i| i.src.path().to_owned()).collect()
         };
-        let (downloads, left) = group(&paths(PHYSICS_ROLE), &paths(MODEL_ROLE), &paths(BANKS_ROLE));
+        // Only gvrc.de's `.7z` goes with a physics zip: `car_packs` unpacks no other.
+        let seven = |p: &PathBuf| p.is_file() && strip_end(&p.to_string_lossy(), ".7z").is_some();
+        let (sevens, other): (Vec<PathBuf>, Vec<PathBuf>) = paths(BANKS_ROLE).into_iter().partition(seven);
+        let (downloads, mut left) = group(&paths(PHYSICS_ROLE), &paths(MODEL_ROLE), &sevens);
+        left.extend(other);
         let name = |p: &PathBuf| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let mut out: Vec<Outcome> = Vec::new();
         for path in left {
@@ -127,6 +135,9 @@ mod tests {
         assert_eq!(role("Ford Fiesta - Model.7z", &model), Some("model"));
         let banks = ["AudioFMOD/fiesta.bank", "AudioFMOD/fiesta.strings.bank"];
         assert_eq!(role("Ford Fiesta R5 - banks.7z", &banks), Some("banks"));
+        // A sound on its own comes in any archive; a model's archive with its sound is the model's.
+        assert_eq!(role("Fiesta_bitto69.rar", &["F/f.bank", "F/f.strings.bank", "F/f.txt"]), Some("banks"));
+        assert_eq!(role("a.7z", &["Cars/F/F.sgc", "AudioFMOD/f.bank", "AudioFMOD/f.strings.bank"]), Some("model"));
         assert_eq!(role("a.zip", &["readme.txt"]), None);
         assert_eq!(car_name("Ford Fiesta R5 - NGP Physics.zip", PHYSICS), "Ford Fiesta R5");
     }
