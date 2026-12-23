@@ -707,7 +707,7 @@ impl Car {
                 };
                 travel = q;
                 let p = suspension::assemble(c, r, Vec3::ZERO, self.cg_iso, arg, q, 0.0, hits[i], true, loaded);
-                let load = p.normal_load(p.element_spring, Vec3::ZERO) + c.unsprung_mass * defaults::GRAVITY;
+                let load = p.normal_load(p.element_spring) + c.unsprung_mass * defaults::GRAVITY;
                 let next = self.tyres[i].loaded_radius(load, c.radius).clamp(c.radius * 0.5, c.radius);
                 if (next - loaded).abs() < 1e-4 {
                     break;

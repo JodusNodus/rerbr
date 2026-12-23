@@ -1809,6 +1809,23 @@ the table its other data gives, as before.
   field since moves to it (`rename_ranges`). They have no free lengths or bump stops, and a kept axle at the reference's
   wheelbase, so they ride on fallbacks: add such a car again.
 
+## Swing axle
+
+An axle whose core has `kind` swing axle and `suspension[w].lower_arm_pivot` and `lower_arm_axis` turns each wheel with its
+half axle about that line (`Kinematics::swing_axle`, `Source::SwingAxle`): through the joint at the final drive and the
+radius arm's mount on the body. The wheel stays square to the shaft, so camber follows ride height; an axle states no
+static camber of its own. NGP has no such linkage: a filled pack keeps the reference pack's rear.
+
+- Jacking: the outer wheel's side force lifts the car by the joint's height over the half axle's length, about 0.45 of it on
+  an A110. The hub's push from the tyre was kept to at least half of the wheel's load, which cut this from 1.15 g:
+  2 mm of lift at -3 deg of rest camber, 6 mm at 0 deg (the step steer's sideslip 28 deg for 15). The limit is now zero
+  (`suspension.rs path_ratio`). The Golf's lowest is 0.79 of the load, so it is unchanged.
+- Open, on every outboard-braked car: the caliper's torque does not turn the knuckle, so there is no anti-dive or
+  anti-lift from it (`ac-physics-chassis-review.md` issue 8). Golf at a 0.5 pedal, with the torque put on its rear arms in a
+  scratch run: nose-down 0.81 -> 0.58 deg, rear wheels' drop 18.8 -> 8.9 mm, loads unchanged.
+- Open, on a strut or a beam: `static_camber_deg` is laid on the hanging pose. The Golf states -1.75 and -1.5 deg and
+  rests at -2.54 and -2.24. A double wishbone rests at its figure.
+
 ## Real wheels (`physics/wheel-mass`)
 
 The corner's hub is a state: `q` (the table's element travel) and `qd`, with the spec's `corners[i].unsprung_mass`
