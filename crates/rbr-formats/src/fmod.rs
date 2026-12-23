@@ -60,9 +60,17 @@ fn err<T>(message: impl Into<String>) -> Result<T, Error> {
 }
 
 /// The format version (`FMT` chunk, second word) up to which a bank is of the older layout: Assetto Corsa's banks are
-/// 0x46, RSF's 0x77. It moves a few fields (`PRMB`, `CTRL`, `PMLB`, `BEFB`) and a region
+/// 0x46, RSF's 0x77 ([`RSF_FORMAT`]). It moves a few fields (`PRMB`, `CTRL`, `PMLB`, `BEFB`) and a region
 /// holds its length where RSF's holds its end.
 const OLD_FORMAT: u32 = 0x50;
+/// The last FMT version seen with RSF's layout (FMOD 2.02). Later ones (0x8c, NGP 7.5's FMOD 2.03) widen a `BUS`'s first
+/// field and an `INST`'s byte 28 to a u32, and keep an instrument's trigger ranges in its `INST` ([`trigger_regions`])
+/// instead of in the sheet's placements.
+const RSF_FORMAT: u32 = 0x77;
+/// The bytes the later layout's wider first field moves the rest of a `BUS` and an `INST` by.
+const WIDER: usize = 3;
+/// Where the trigger condition is in an `INST` of the later layout, before [`WIDER`].
+const TRIGGERS: usize = 123;
 
 /// The FSB5 codecs read: 16-bit PCM, and FMOD's Vorbis.
 pub const PCM16: u32 = 2;
@@ -125,6 +133,7 @@ pub const DSP_CONVOLUTION_REVERB: u32 = 32;
 pub const DSP_SEND: u32 = 24;
 pub const DSP_LOUDNESS_METER: u32 = 30;
 pub const DSP_CHANNEL_MIX: u32 = 33;
+pub const DSP_MULTIBAND_EQ: u32 = 36;
 
 /// An effect on a bus: its FMOD DSP type, its leading numeric parameters in FMOD's order (ints as floats), and the
 /// automations of its parameters ([`Property::Effect`]). A send ([`DSP_SEND`]) has its level (dB) as parameter 0
@@ -378,12 +387,14 @@ struct Objects<'a> {
     maps: HashMap<Id, Vec<[f32; 2]>>,
     /// Automation id: (property, map id).
     automated: HashMap<Id, (u32, Id)>,
-    /// (sheet id, parameter id, placements (instrument, start, end), automation ids).
+    /// (sheet id, parameter id, placements (instrument, its start and end when the sheet has them), automation ids).
     sheets: Vec<Sheet>,
     events: Vec<&'a [u8]>,
     sound_banks: Vec<&'a [u8]>,
     /// The bank is of Studio's older layout ([`OLD_FORMAT`], Assetto Corsa's).
     old: bool,
+    /// How far the fields after a `BUS`'s first and an `INST`'s byte 28 are moved: [`WIDER`] in the later layout.
+    shift: usize,
 }
 
 impl<'a> Objects<'a> {
@@ -418,7 +429,7 @@ impl<'a> Objects<'a> {
                 };
                 let parent = if parent { Some(id_at(head, 18)?) } else { None };
                 let bus = chunk(children, b"BUS ")?;
-                let (pre, at) = ids_at(bus, 5)?;
+                let (pre, at) = ids_at(bus, 5 + self.shift)?;
                 let (post, at) = ids_at(bus, at)?;
                 self.buses.insert(id_at(head, 0)?, (parent, f32_at(bus, at + 2)?, pre, post));
                 self.props(children)?;
@@ -459,9 +470,11 @@ impl<'a> Objects<'a> {
                     .0
                     .iter()
                     .map(|e| {
-                        let (start, second) = (f32_at(e, 16)?, f32_at(e, 20)?);
+                        // The later layout names the instrument only.
+                        let range = f32_at(e, 16).zip(f32_at(e, 20));
                         // The older layout gives the region's length, not its end.
-                        Some((id_at(e, 0)?, start, if self.old { start + second } else { second }))
+                        let range = range.map(|(start, v)| (start, if self.old { start + v } else { v }));
+                        Some((id_at(e, 0)?, range))
                     })
                     .collect::<Option<_>>()?;
                 let automations = match chunk(children, b"CTRO") {
@@ -508,7 +521,11 @@ impl<'a> Objects<'a> {
                     list_at(b, 16)?.0.iter().map(|p| Some([f32_at(p, 0)?, f32_at(p, 4)?])).collect();
                 self.maps.insert(id_at(b, 0)?, pairs?);
             }
-            b"FMT " => self.old = u32_at(b, 4)? <= OLD_FORMAT,
+            b"FMT " => {
+                let version = u32_at(b, 4)?;
+                self.old = version <= OLD_FORMAT;
+                self.shift = if version > RSF_FORMAT { WIDER } else { 0 };
+            }
             b"EVTB" => self.events.push(b),
             b"SND " => self.sound_banks.push(b),
             _ => {}
@@ -798,7 +815,35 @@ pub fn parse(bytes: Vec<u8>, strings_bank: &[u8]) -> Result<Bank, Error> {
     Ok(Bank { bytes, samples, params, events, buses })
 }
 
-type Sheet = (Id, Id, Vec<(Id, f32, f32)>, Vec<Id>);
+type Sheet = (Id, Id, Vec<(Id, Option<(f32, f32)>)>, Vec<Id>);
+
+/// The trigger ranges at the end of a later layout's `INST` (`at`: a u32 byte length, then the condition), all of which
+/// must hold: `range [AND (range [AND (...) END]) END]`, a range being u32 0x11, the parameter's id, u32 flags, f32
+/// start and end. Another operator (none in the 9 banks read) is an error, not a guess.
+fn trigger_regions(inst: &[u8], at: usize, param_index: &HashMap<Id, usize>) -> Result<Vec<Region>, Error> {
+    const RANGE: u32 = 0x11;
+    const AND: u32 = 0x1002;
+    const END: u32 = 0x30;
+    let short = || Error("INST: a short trigger condition".to_owned());
+    let len = u32_at(inst, at).ok_or_else(short)? as usize;
+    let mut b = inst.get(at + 4..).and_then(|b| b.get(..len)).ok_or_else(short)?;
+    let mut regions = Vec::new();
+    while !b.is_empty() {
+        let size = match u32_at(b, 0).ok_or_else(short)? {
+            RANGE => {
+                let id = id_at(b, 4).ok_or_else(short)?;
+                let (start, end) = f32_at(b, 24).zip(f32_at(b, 28)).ok_or_else(short)?;
+                let param = *param_index.get(&id).ok_or(Error("INST: a trigger on an unknown parameter".to_owned()))?;
+                regions.push(Region { param, start, end });
+                32
+            }
+            AND | END => 4,
+            op => return Err(Error(format!("INST: trigger operator {op:#x} not read"))),
+        };
+        b = &b[size..];
+    }
+    Ok(regions)
+}
 
 /// The value of the user property `name` in an event's body: its u16 name length and name, then an f32.
 fn user_property(body: &[u8], name: &str) -> Option<f32> {
@@ -848,10 +893,10 @@ fn layers(
     let mut out: Vec<(Id, Layer)> = Vec::new();
     for (_, param, placed, _) in sheets {
         let Some(&param) = param_index.get(param) else { continue };
-        for &(id, start, end) in placed {
-            let region = Region { param, start, end };
+        for &(id, range) in placed {
+            let region = range.map(|(start, end)| Region { param, start, end });
             if let Some((_, layer)) = out.iter_mut().find(|(i, _)| *i == id) {
-                layer.regions.push(region);
+                layer.regions.extend(region);
                 continue;
             }
             let Some((parts, inst, multi)) = o.instruments.get(&id) else { continue };
@@ -866,20 +911,24 @@ fn layers(
                 continue;
             }
             let short = || Error("INST: short".to_owned());
-            let auto_pitch = param_index.get(&id_at(inst, 53).ok_or_else(short)?).map(|&param| AutoPitch {
+            let auto_pitch = param_index.get(&id_at(inst, 53 + o.shift).ok_or_else(short)?).map(|&param| AutoPitch {
                 param,
-                reference: f32_at(inst, 69).unwrap_or(1.0),
-                min: f32_at(inst, 73).unwrap_or(0.0),
+                reference: f32_at(inst, 69 + o.shift).unwrap_or(1.0),
+                min: f32_at(inst, 73 + o.shift).unwrap_or(0.0),
             });
-            let track = id_at(inst, 83);
+            let track = id_at(inst, 83 + o.shift);
+            let regions = match region {
+                Some(region) => vec![region],
+                None => trigger_regions(inst, TRIGGERS + o.shift, param_index)?,
+            };
             let mut layer = Layer {
                 samples: sample_list,
-                regions: vec![region],
+                regions,
                 auto_pitch,
                 volume_db: f32_at(inst, 16).ok_or_else(short)?,
                 semitones: f32_at(inst, 20).ok_or_else(short)?,
                 loop_count: u32_at(inst, 24).ok_or_else(short)? as i32,
-                probability: f32_at(inst, 33).ok_or_else(short)?,
+                probability: f32_at(inst, 33 + o.shift).ok_or_else(short)?,
                 automations: automations.get(&id).cloned().unwrap_or_default(),
                 bus: track.and_then(|t| bus_index.get(&t).copied()),
             };
@@ -1101,6 +1150,51 @@ mod tests {
         assert_eq!(list_at(&[1, 0, 8, 0], 0).unwrap(), (Vec::new(), 4));
     }
 
+    /// The community banks of `RBR_FMOD_BANKS` (a folder, searched below) read as RSF's do, both layouts.
+    #[test]
+    fn every_community_bank_reads() {
+        let Some(root) = std::env::var_os("RBR_FMOD_BANKS") else {
+            eprintln!("skipping: RBR_FMOD_BANKS not set");
+            return;
+        };
+        let (mut dirs, mut read) = (vec![std::path::PathBuf::from(root)], 0);
+        while let Some(dir) = dirs.pop() {
+            read += banks_read(&dir);
+            dirs.extend(std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path()).filter(|p| p.is_dir()));
+        }
+        assert!(read > 0, "no banks");
+        eprintln!("{read} banks");
+    }
+
+    #[test]
+    fn trigger_conditions_are_the_ranges_joined_by_and() {
+        let params: HashMap<Id, usize> = [([1; 16], 0), ([2; 16], 1)].into();
+        let range = |id: u8, start: f32, end: f32| {
+            let mut b = 0x11u32.to_le_bytes().to_vec();
+            b.extend([id; 16]);
+            b.extend(0x5220u32.to_le_bytes());
+            b.extend(start.to_le_bytes());
+            b.extend(end.to_le_bytes());
+            b
+        };
+        let inst = |parts: &[Vec<u8>]| {
+            let body = parts.concat();
+            [(body.len() as u32).to_le_bytes().to_vec(), body].concat()
+        };
+        let word = |w: u32| w.to_le_bytes().to_vec();
+        let read = |b: &[u8]| trigger_regions(b, 0, &params);
+        let both = inst(&[range(1, 1200.0, 8577.0), word(0x1002), range(2, 0.0, 1.0), word(0x30)]);
+        let regions: Vec<_> = read(&both).unwrap().iter().map(|r| (r.param, r.start, r.end)).collect();
+        assert_eq!(regions, [(0, 1200.0, 8577.0), (1, 0.0, 1.0)]);
+        assert!(read(&inst(&[])).unwrap().is_empty());
+        // Another operator, an unknown parameter and a cut condition are errors.
+        assert!(read(&inst(&[range(1, 0.0, 1.0), word(0x1003), range(2, 0.0, 1.0), word(0x30)])).is_err());
+        assert!(read(&inst(&[range(3, 0.0, 1.0)])).is_err());
+        for cut in 0..both.len() {
+            assert!(read(&both[..cut]).is_err());
+        }
+    }
+
     /// Every bank of `RBR_RSF`'s `AudioFMOD/` reads: plain banks, PCM or Vorbis samples (with a setup CRC), and an engine
     /// event inside and outside whose layers play recordings of the bank, their effects of the DSP types listed here.
     #[test]
@@ -1110,8 +1204,15 @@ mod tests {
             return;
         };
         let dir = std::path::Path::new(&root).join("AudioFMOD");
+        let read = banks_read(&dir);
+        assert!(read > 0, "no banks in {}", dir.display());
+        eprintln!("{read} banks");
+    }
+
+    /// Reads and checks every bank of `dir`: how many.
+    fn banks_read(dir: &std::path::Path) -> usize {
         let mut read = 0;
-        for entry in std::fs::read_dir(&dir).unwrap() {
+        for entry in std::fs::read_dir(dir).unwrap() {
             let path = entry.unwrap().path();
             let name = path.file_name().unwrap().to_string_lossy().into_owned();
             let Some(stem) = name.strip_suffix(".bank").filter(|s| !s.ends_with(".strings")) else { continue };
@@ -1121,9 +1222,10 @@ mod tests {
                 assert!([PCM16, VORBIS].contains(&s.codec), "{name} {}: codec {}", s.name, s.codec);
                 assert!(s.vorbis_crc.is_some() == (s.codec == VORBIS) && !s.data.is_empty(), "{name} {}", s.name);
             }
-            // Loop counts and trigger chances in range.
+            // Loop counts and trigger chances in range, and every layer placed on a parameter.
             for e in &bank.events {
                 for l in &e.layers {
+                    assert!(!l.regions.is_empty(), "{name} {}: a layer without a region", e.name);
                     assert!((-1..=16).contains(&l.loop_count), "{name} {}: loop {}", e.name, l.loop_count);
                     assert!(l.probability > 0.0 && l.probability <= 100.0, "{name} {}: {}", e.name, l.probability);
                 }
@@ -1149,6 +1251,7 @@ mod tests {
                     DSP_LOUDNESS_METER,
                     DSP_CONVOLUTION_REVERB,
                     DSP_CHANNEL_MIX,
+                    DSP_MULTIBAND_EQ,
                 ];
                 for l in &e.layers {
                     let mut bus = l.bus;
@@ -1174,7 +1277,6 @@ mod tests {
             }
             read += 1;
         }
-        assert!(read > 0, "no banks in {}", dir.display());
-        eprintln!("{read} banks");
+        read
     }
 }

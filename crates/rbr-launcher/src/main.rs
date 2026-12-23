@@ -138,6 +138,7 @@ mod capture;
 mod car_browser;
 mod car_packs;
 mod car_skins;
+mod car_sounds;
 mod cars_page;
 mod catalog;
 mod championship_page;
@@ -744,7 +745,7 @@ struct Form {
     /// The viewer's log, and the report of a run that failed.
     crash: crash::Watch,
     status: String,
-    /// Why the car started plays another sound than asked for ([`catalog::with_audio_ini`]), until the viewer exits.
+    /// Why the car started plays another sound than asked for ([`catalog::with_player_sound`]), until the viewer exits.
     sound_problem: Option<String>,
     bindings: Bindings,
     /// The wheel's force feedback in live mode (the settings file's `[ffb]` section).

@@ -686,13 +686,30 @@ come from the retail `audio.dat` (`audio.dat.disabled` in RSF installs).
 - `suspension_damage` (56 banks) is never set by the daemon; ours stays 0 (undamaged), which holds 306_maxi_B's
   one wheel bus-vol at -80 dB (inferred).
 
+- Layout of FMOD 2.03 (2026-12-23, FMT 0x8c against RSF's 0x77; `fmod::RSF_FORMAT`): a `BUS`'s first field and an
+  `INST`'s byte 28 are u32, and a trigger range is a condition at the end of `INST`, not in `PMLB`
+  (`fmod::trigger_regions`: ranges joined by AND only). All 25 of Bitto69's banks (16 of 0x77, 9 of 0x8c) load and are
+  playable; versions between the two are taken as the new layout, none seen. RSF's M3 E30 render is byte-identical.
+- `MULTIBAND_EQ` (DSP 36): three of those banks have one, a single 12 dB low-pass band (A110 412 Hz); played as
+  `LOWPASS`, its other filter types are not. No RSF bank has it.
+
+## Imported sounds (ours, 2026-12-23)
+
+A bank downloaded on its own (issue 34) goes to the player's `sounds/<car key>/`, one per car (`car_sounds`); the car's
+own bank is never touched, and Remove on the car's Sound row brings it back. It plays before `AudioFMOD.ini`'s
+`bankName`, at that file's volumes (`catalog::with_player_sound`).
+- The Add takes it as an archive or folder (`.bank` with its `.strings.bank`) and refuses one the player cannot play.
+- Its car: the only one with a bank of that name, or whose whole name the download has, followed by nothing or a version
+  (`car_sounds::fits`); else a dialog asks, likeliest first (user decision 2026-12-23). Most downloads ask: their
+  names are short or end in the author's.
+
 ## AudioFMOD.ini (ours, 2026-12-14)
 
 NGP's own assignment of banks to car slots (`rbr_formats::fmod_ini`): `[CarNN]` with `bankName` (`AudioFMOD/<name>.bank`) and
 `masterVolume` plus a volume per event group (`engine`, `turbo`, `transmission`, `gear`, `blowoff`, `backfire`,
 `ignition`, `wheel`, `wind`); the key names are in NGP.dll's strings. A player who copies `AudioFMOD.sample.ini` into
 `<player>/cars/AudioFMOD/` and names a bank expects ReRBR to play it (issue 18); it read no such file before.
-- Read at every launch from `<player>/cars/AudioFMOD/AudioFMOD.ini` only (`catalog::with_audio_ini`; never from an RSF
+- Read at every launch from `<player>/cars/AudioFMOD/AudioFMOD.ini` only (`catalog::with_player_sound`; never from an RSF
   install's copy, which RSF rewrites with the last car it started). Only `[Car05]` counts: every pack car races in slot 5.
   A `bankName` found in the player's `cars/AudioFMOD/`, else in the game folder's `AudioFMOD/` (an RSF install's banks),
   replaces the car's own bank (empty keeps it); an archive car has no FMOD sound.

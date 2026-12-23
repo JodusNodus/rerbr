@@ -254,7 +254,7 @@ pub struct ViewerLaunch {
     /// A rally school lesson (`--school N`): the lesson's tyre, and with car 5 its setup; without `--tyre`,
     /// `--setup`, `--surface`, `--championship` and `--season-row`.
     pub school: Option<Lesson>,
-    /// The volumes the player's `AudioFMOD.ini` sets for the car's sound ([`catalog::with_audio_ini`]; `--car-volumes`).
+    /// The volumes the player's `AudioFMOD.ini` sets for the car's sound ([`catalog::with_player_sound`]; `--car-volumes`).
     pub sound: Option<fmod_ini::Volumes>,
 }
 
@@ -782,7 +782,7 @@ impl Form {
     ) -> Option<Vec<String>> {
         let LaunchCar { car, tyre, setup, school } = launch;
         let catalog::Sound { car, volumes: sound, problem } =
-            catalog::with_audio_ini(car, &self.cars_dir(), Path::new(&self.game_root()));
+            catalog::with_player_sound(car, &self.here(), Path::new(&self.game_root()));
         let car = &car;
         let physics = self.drive_physics();
         if let Some(reason) = physics.refusal(car) {
@@ -993,7 +993,7 @@ impl Form {
     /// Runs the viewer with `args`; whether it started.
     pub(crate) fn spawn(&mut self, args: Vec<String>) -> bool {
         eprintln!("launcher: {} {}", self.paths.viewer.display(), args.join(" "));
-        // The sound the start could not give the car (`catalog::with_audio_ini`), said beside the run's status, which
+        // The sound the start could not give the car (`catalog::with_player_sound`), said beside the run's status, which
         // the viewer's exit keeps ([`Form::poll`]): the player sees it when the game window closes.
         let problem = self.sound_problem.clone().inspect(|p| eprintln!("launcher: sound: {p}"));
         let title = rbr_recording::replay::DriveArgs::split(&args).title().unwrap_or_default();
