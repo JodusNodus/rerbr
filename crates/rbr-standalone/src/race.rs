@@ -226,6 +226,7 @@ pub fn race(args: &Args, data: Data, stage: &StageData, car: u32) -> Result<(Dat
         surface,
         laps: args.laps,
         water_map: args.physics.is_physical(),
+        tyre_warmers: args.tyre_warmers.unwrap_or(true),
         ..boot::Race::quick_race(args.btb.unwrap_or(stage.number), car, tyre, weather, ngp_physics)
     };
     let race = match (args.championship, args.lesson) {

@@ -582,6 +582,8 @@ struct Form {
     /// Each stage's offered wears (`stage_wear::offered`), read once.
     stage_wears: std::cell::RefCell<std::collections::HashMap<String, Vec<u32>>>,
     tyre: TyreChoice,
+    /// The physical car's tyres start warmed (`rbr-standalone --tyre-warmers`).
+    tyre_warmers: bool,
     gravel_setup_maps: Vec<u32>,
     size: (u32, u32),
     sizes: Vec<(u32, u32)>,
