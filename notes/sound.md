@@ -768,8 +768,8 @@ kind, all guessed: 1000 to 8000 rpm (the race four 9000), every 500 to 4000 and 
 6.6 MB in all. No turbo event, so 1.02's turbo loop and blow-off valve keep playing: the one turbo source; the simulated
 compressor's whistle is filtered out. Retail cars keep their own sounds (content of the install). `--default-bank` forces the
 default bank on a bank car and `rbr-sound --no-fmod` plays slot 5's retail sound, both for A/B renders.
-- They replace the enginesound banks approved by ear on 2026-12-02 (user, 2026-12-23: "yes do them all"; not yet heard by the
-  user). Those led with order 2.5 for a four and 1 for a V8, one bank for turbo and not, on load and off.
+- They replace the enginesound banks approved by ear on 2026-12-02 (user, 2026-12-23, on the new
+  ones: "yes better"). Those led with order 2.5 for a four and 1 for a V8, one bank for turbo and not, on load and off.
 - The cabin's values are fitted to three to seven real onboards a kind (measured only, never shipped): the third octaves of a load and
   speed are 1.4 to 4.1 dB from the real cabins, 1.9 to 3.0 on average a kind; most near 200 Hz, where the clips' revs wander and the
   loops' do not. The firing order leads in every kind, the orders between it 11 dB or more down (real cars 10 to 24; in
