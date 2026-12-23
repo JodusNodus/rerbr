@@ -1876,7 +1876,10 @@ the one of 108 RSF models here). The spine, neck and upper arms lean by the `CSi
 the driver's head turns with the steering (0.22 rad at full lock); the co-driver reads and looks up for about 1.3 s
 every 5 to 9 s (`glance`), his book below the cockpit eye's view. Team colours (`LIVERIES`, `paint`): the suits' and
 helmets' navy and orange are repainted at load in one of eight pairs picked by the car's name (the first as built). Hips
-18.5 cm above the seat node: the helmet at 1.02's head height (0.86 m). The arms stay bent in every car (shoulder to
+18.5 cm above the seat node: the helmet at 1.02's head height (0.86 m). A seat node turned back (ours, 2026-12-23,
+`recline`; `docs/cars.md`) leans its figure about the hips, for cars too low for the upright pose (0.93 m from the hips
+to the helmet's top; the Alpine A110's cabin has 0.83 m); no installed car's 496 seat nodes turn by more than 0.6
+degrees, so under 2 is upright and nothing else moved. The arms stay bent in every car (shoulder to
 grip 0.44 to 0.53 m, fiesta_r2 the farthest, reach 0.557 m). Cost (Corolla, release, best of 40 on a loaded machine):
 the skin reuses each part's vertices and box, blends each vertex's bone matrices once, runs on rayon, and is skipped
 when the car, steering and time have not moved; the main thread waits 0.06 to 0.08 ms in the cockpit (8k vertices) and

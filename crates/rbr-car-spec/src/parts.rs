@@ -22,6 +22,10 @@ pub enum SuspensionKind {
     /// (`Suspension::lower_arm_pivot` and `lower_arm_axis`), the beam between them twists in roll
     /// (`AxleGeometry::beam_torsional_stiffness`, `beam_shear_centre`).
     TwistBeam,
+    /// A swing axle: each wheel is fixed square to its own half axle, which turns about the line through its joint at the
+    /// final drive and the radius arm's mount on the body (`Suspension::lower_arm_pivot` and `lower_arm_axis`). The camber
+    /// is the half axle's lean, so the ride height sets it (`at_init`), not `Axle::static_camber_deg`.
+    SwingAxle,
     /// Anything else (multi-link, a source's own rigid-body linkage).
     Other,
 }

@@ -68,6 +68,11 @@ a wheel's node stands at its hub. Front faces are counter-clockwise about their 
 | Collision body (**checked**) | `c_e_body` | the car's contact with the world and its damage zones |
 | Parts that come off (**checked**) | nodes `e_door_l`, `e_door_r`, `e_bonnet`, `e_exhaust`, `e_bumper_f`, `e_bumper_b`, `e_wing` and their bodies `c_e_…` | damage |
 
+The crew sit upright on their nodes, their hips 19 cm above; the driver slides up to 12 cm towards the wheel. In a low
+car a seat node turned back about its x axis (more than 2 degrees) is a reclined seat: the figure leans back by that
+angle about the hips, looking ahead, the legs rising by a third of it, and the driver stays where the node puts him.
+Place the node so that his hands reach the wheel (0.56 m from the shoulder to the wrist) and the helmets clear the roof.
+
 Collision bodies are convex and closed, with at most 30 vertices and 56 faces each (**checked**; the physics' grid
 holds no more), faces wound inwards. `c_e_body` carries the damage zone map. A part's body is centred on its own
 node.
@@ -79,10 +84,13 @@ whose lighting values are in `_shader_settings_clear.ini`.
 ## Budgets
 
 - **Textures (checked):** DDS with mips, sides a power of two, at most 4096. 2048 is the norm; 4096 is for a sheet
-  the driver sits next to (the cabin, the instruments), for the paint, which carries a livery's lettering, and for
-  the trim and the tarmac wheels, which the chase and fly-by views show close.
-- **Folder size (checked):** at most 300 MB for a built-in car, liveries included (a livery of the paint and trim
-  sheets is about 45 MB). Every built-in car is embedded in the launcher (about a third of its folder's size).
+  the driver sits next to (the cabin, the instruments) and for the paint, which carries a livery's lettering.
+- **Texture space:** share a sheet out by what is seen. Most of a cabin's surface faces away from the driver: at one
+  density for all, only a quarter of the used space was on what the Golf's driver sees. Weighted by distance and
+  view, its steering wheel got 2.5 times and its dashboard 1.6 times the pixels per mm on the same sheet, and the trim and the
+  wheels (one layout for all five) fit 2048 at the sharpness they had at 4096.
+- **Folder size (checked):** at most 300 MB for a built-in car, liveries included. A livery is about 24 MB when only
+  the paint is its own, with a small sheet for the trim it colours, and 45 MB with the whole trim. Every built-in car is embedded in the launcher (about a third of its folder's size).
 - **Triangles:** no limit set. The Golf's frame rate has not been measured.
 
 ## Licence and provenance

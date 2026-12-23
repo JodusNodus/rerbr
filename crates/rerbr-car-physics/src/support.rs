@@ -237,6 +237,17 @@ pub struct AccelReport {
 
 /// Settle 1 s, then full throttle with the test automatic shift, up to `max_seconds` or just past 100 km/h.
 pub fn accelerate(car: &mut Car, world: &mut FlatPlane, max_seconds: f32) -> AccelReport {
+    let speeds = standing_start(car, world, max_seconds, 105.0);
+    AccelReport {
+        t60: time_to(&speeds, 60.0),
+        t100: time_to(&speeds, 100.0),
+        top_speed_kmh: speeds.iter().copied().fold(0.0f32, f32::max) * 3.6,
+        finite: speeds.iter().all(|v| v.is_finite()),
+    }
+}
+
+/// [`accelerate`]'s run up to `until_kmh`: the car's speed each [`STEP`] from the launch, m/s.
+pub fn standing_start(car: &mut Car, world: &mut FlatPlane, max_seconds: f32, until_kmh: f32) -> Vec<f32> {
     settle(car, world, 1.0);
     let top_gear = car.top_gear();
     let mut speeds = Vec::new();
@@ -253,7 +264,7 @@ pub fn accelerate(car: &mut Car, world: &mut FlatPlane, max_seconds: f32) -> Acc
         let control = CarControl { steering: hold_straight(car), throttle, clutch, flags, ..Default::default() };
         car.step(STEP, &control, world);
         speeds.push(car.pose().speed());
-        if speeds.last().copied().unwrap_or(0.0) * 3.6 >= 105.0 {
+        if speeds.last().copied().unwrap_or(0.0) * 3.6 >= until_kmh {
             break;
         }
     }
@@ -264,13 +275,7 @@ pub fn accelerate(car: &mut Car, world: &mut FlatPlane, max_seconds: f32) -> Acc
         .iter()
         .position(|v| *v > 0.5)
         .and_then(|i| (speeds.get(i..i + window).is_some_and(|w| w.iter().all(|v| *v > 0.4))).then_some(i));
-    let from_launch = launch.map(|i| &speeds[i..]).unwrap_or(&speeds[..]);
-    AccelReport {
-        t60: time_to(from_launch, 60.0),
-        t100: time_to(from_launch, 100.0),
-        top_speed_kmh: speeds.iter().copied().fold(0.0f32, f32::max) * 3.6,
-        finite: speeds.iter().all(|v| v.is_finite()),
-    }
+    speeds.split_off(launch.unwrap_or(0))
 }
 
 /// What a 100 km/h braking measured (full pedal, declutched).

@@ -576,6 +576,47 @@ After the brakes' reaction, the stance at rest and the body-fixed centre of grav
   At that hairpin both overshoot by 8 m on the same line within 0.5 m (the autopilot's known fault there, not the car's);
   whether it gets off the bank it lands on is chance.
 
+## Golf gravel ride (0.1.30)
+
+The gravel and snow wheels hang 25 mm lower in the body: 44 mm over the tarmac ride at rest (17 before), CG 0.576 m. The gravel
+tyre's radius is 32.5 mm larger, so the wheels stood 12 mm further up in the arches than on tarmac; now 16 / 13 mm lower (front / rear).
+
+| Raised by, mm | 0 | 15 | 25 | 35 |
+|---|---:|---:|---:|---:|
+| Gravel peak lateral g | 0.890 | 0.878 | 0.870 | 0.861 |
+| Gravel threshold stop from 100 km/h, m | 50.0 | 49.9 | 49.9 | 50.2 |
+| Gravel braking in a turn, yaw rate after 1 s, deg/s | 11.8 | 11.7 | 11.6 | 11.5 |
+| Snow threshold stop, m | 59.7 | 59.4 | 59.2 | 59.1 |
+| Snow braking in a turn, deg/s | 5.6 | 6.0 | 6.0 | 6.3 |
+| Stage 180 (5,4) greatest sideslip, deg | 18.1 | 18.5 | 18.9 | 19.9 |
+| Stage 389 (8,6), snow, deg | 7.3 | 7.8 | 8.1 | 8.2 |
+
+- Stages 158, 180, 345 (gravel), 162 and 389 (snow) finish at every height, times within 1 %. The belly stays off the ground on
+  180 and 345 at all four.
+- The top mounts rise with the body: caster 4.26 deg on gravel, 3.79 on snow (4.48, 3.98).
+
+## Alpine A110 setups (0.1.31)
+
+The built-in A110 (`data/cars/alpine-a110-1600s-gr4/`, sources in its `sources.md`) on the closeness pads, 720 Hz, realistic engine.
+
+| Metric | Tarmac | Gravel | Snow |
+|---|---:|---:|---:|
+| Peak lateral g | 1.26 | 0.915 | 0.73 |
+| Threshold stop from 100 km/h, m | 32.2 | 49.8 | 58.8 |
+| Full pedal from 100 km/h, m | 39.9 | 46.3 | 56.7 |
+| Lift, yaw rate after 1 s, deg/s | 3.4 | -1.7 | -2.1 |
+| Braking in a turn, yaw rate after 1 s, deg/s | 10.4 | 5.7 | 1.5 |
+| Braking in a turn, sideslip gained, deg | 5.9 | 1.6 | 0.9 |
+| Hard steering step at speed, sideslip it settles at, deg | 1.8 | 11.7 | 7.9 |
+
+- Tarmac: with a 24 kN/m bar, 40 N m of preload, a front share of 0.64 and 0.25 deg of rear toe the hard step spun (46 deg); the 911 SC
+  settles at 2.4 and the Stratos at 2.5. The bar does most: 32 kN/m still slid to 9 deg (with 60 N m and 0.66), 36 and 40 hold. Preload
+  takes the edge off lifting (60 N m 3.8 deg/s, 80 N m 2.2), the front share off braking in a turn, and 0.35 deg of toe adds margin.
+- Loose setups: braking in a turn gained 25 (gravel) and 21 deg/s (snow) with 40 N m of preload. 80 N m alone gives 10 on both at the
+  same stop; more coast lock does nothing. Front share alone needs 0.66 for 11 on gravel, and 6 m of stop.
+- Open: a hard steering step on gravel still settles at 11.7 deg of sideslip (20.8 before). A 24 kN/m bar gives 7.9, but on snow 6.2
+  deg/s braking in a turn for 1.5.
+
 ## Viscous differential under braking (0.1.16)
 
 - A sliding viscous differential transfers the preload impulse plus C Δt times the final speed difference.
