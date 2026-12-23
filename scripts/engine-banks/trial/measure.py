@@ -110,4 +110,5 @@ def main():
               "| o1,3,5:", *(t[o] for o in (1, 3, 5)), "| o.5,1.5,2.5:", *(t[o] for o in (0.5, 1.5, 2.5)))
 
 
-main()
+if __name__ == "__main__":
+    main()
