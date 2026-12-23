@@ -250,6 +250,8 @@ impl Default for Settings {
 pub const SECTION: &str = "steering";
 /// The rates' range, per second.
 pub const RATE_RANGE: std::ops::RangeInclusive<f32> = 0.5..=20.0;
+/// The stick's default rates in the releases without a fade ([`Settings::parse`]).
+const RATES_BEFORE_FADE: Rates = Rates { rise: 3.0, fall: 5.0 };
 /// The curve's range, percent of the fitted `k`.
 pub const CURVE_RANGE: std::ops::RangeInclusive<f32> = 0.0..=200.0;
 /// The speed fade's range, percent reduction at saturation speed.
@@ -284,8 +286,14 @@ impl Settings {
         };
         out.stick_dead_zone = number("stick_dead_zone", 0.0..=50.0, out.stick_dead_zone);
         out.stick_saturation = number("stick_saturation", 50.0..=100.0, out.stick_saturation);
-        out.stick.rates.rise = number("stick_rise", RATE_RANGE, out.stick.rates.rise);
-        out.stick.rates.fall = number("stick_fall", RATE_RANGE, out.stick.rates.fall);
+        let rates = Rates {
+            rise: number("stick_rise", RATE_RANGE, out.stick.rates.rise),
+            fall: number("stick_fall", RATE_RANGE, out.stick.rates.fall),
+        };
+        // The releases before the fade (alpha.8 to alpha.11) saved their default rates in every file, chosen or not.
+        if section.get("stick_fade").is_some() || rates != RATES_BEFORE_FADE {
+            out.stick.rates = rates;
+        }
         out.stick.curve = number("stick_curve", CURVE_RANGE, out.stick.curve * 100.0) / 100.0;
         out.stick.fade = number("stick_fade", FADE_RANGE, out.stick.fade * 100.0) / 100.0;
         out.stick.fade_speed =
@@ -615,6 +623,14 @@ mod tests {
         assert_eq!(Stick::parse("3,5,100,99,50,30"), None);
         assert_eq!(Stick::parse("3,5,100,50,50,0"), None);
         assert_eq!(Rates::parse("1,-2"), None);
+    }
+
+    #[test]
+    fn a_file_from_before_the_fade_takes_the_new_default_rates_unless_they_were_changed() {
+        let rates = |text: &str| Settings::parse(&format!("[steering]\n{text}")).stick.rates;
+        assert_eq!(rates("stick_rise = 3\nstick_fall = 5\n"), Stick::default().rates);
+        assert_eq!(rates("stick_rise = 4\nstick_fall = 5\n"), Rates { rise: 4.0, fall: 5.0 });
+        assert_eq!(rates("stick_rise = 3\nstick_fall = 5\nstick_fade = 75\n"), RATES_BEFORE_FADE);
     }
 
     #[test]

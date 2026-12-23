@@ -78,7 +78,8 @@ on the opposite side starts at the current lock's normal rate.
 
 - Defaults are 5% inner and 5% outer deadzone, 20/s turn, 20/s return (0.05 s each), 1× response, 75% fade at 180 km/h and
   40° release. Keyboard defaults are 2.5/s turn and 5/s return. The launcher displays times across the lock.
-- The existing `[steering]` fields stay valid. Outer deadzone is `100 - stick_saturation` in percent.
+- The existing `[steering]` fields stay valid. A file without `stick_fade` whose rates are 3 and 5 (alpha.8 to alpha.11
+  saved those defaults in every file) takes the new default rates; other rates are kept. Outer deadzone is `100 - stick_saturation` in percent.
   Curve and fade stay in percent on disk and the command line. The file stores km/h and the command uses m/s.
 - The replay header keeps the stepping arguments: `--stick-steering RISE,FALL,CURVE,FADE,FADE_SPEED_MPS,SLIP_ANGLE`
   (defaults `20,20,100,75,50,40`), the release angle even at zero fade. The releases up to alpha.11 wrote
