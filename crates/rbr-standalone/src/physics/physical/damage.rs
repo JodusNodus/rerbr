@@ -1,15 +1,20 @@
 //! The physical car's damage (`notes/physical-damage.md`): the game's damage state on our car's contacts, and (phase 2) what
-//! the damaged parts do to its physics ([`Damage::effects`]). Each step's contact impulses on the body ([`crate::physics::contacts::Contacts::impulses`]) are
-//! the game's impacts: the contact's force ([`rerbr_car_damage::force`]), the zone and functor table of the body point it
-//! acts on ([`Zones`]) and the rules at the race's damage level ([`rerbr_car_damage::impact`]) on the state the HUD (CDM1),
+//! the damaged parts do to its physics ([`Damage::effects`]). Each step's crush of the body ([`crate::physics::contacts::Contacts::crushes`]) goes to
+//! the zone and functor table of the body point it is at ([`Zones`]) and through the rules at the race's damage level
+//! ([`rerbr_car_damage::crush`]) on the state the HUD (CDM1),
 //! the dents (DMG1), the sounds, the end page, the service park and `--damage-out` read.
 
 use rbr_gameplay::car_damage::CarriedDamage;
 use rerbr_car_contract::CarPose;
 use rerbr_car_damage::state::at;
-use rerbr_car_damage::{collision, force, DamageState, Hit, Level, Limits, Tuning, WheelLoad, ZoneMap};
+use rerbr_car_damage::{Blow, DamageState, Level, Limits, Tuning, WheelLoad, ZoneMap};
 use rerbr_car_physics::driveline::heat::Cooling;
 use rerbr_car_physics::Effects;
+use rerbr_contacts::{Crush, POLE_STIFFNESS};
+
+/// The crush that is a zone's full dent, m: how far the dent data move a bumper or a bonnet at the most on average (the
+/// RSF Corolla's 0.105 and 0.109 m).
+const FULL_DENT: f32 = 0.105;
 
 /// How a body point finds its zone and functor table.
 #[derive(Debug, Clone)]
@@ -44,11 +49,9 @@ pub struct Strike {
     /// The best functor's result and tag (`CSigCarDamage`'s code and index): 3 cracks the windscreen, 4 chips it.
     pub part: u32,
     pub tag: u32,
-    /// The strongest impact's value (force x 0.08) and where it acted (world).
+    /// The strongest impact's value (the pole hit's impulse that crushes as deep, N s) and where it acted (world).
     pub value: f32,
     pub at: [f32; 3],
-    /// Some impact raised a zone or was above the emit threshold.
-    pub emit: bool,
 }
 
 /// The most the wheel-load rules and the rim's pinch saw since the start, each as a multiple of the limit where its rule
@@ -72,13 +75,15 @@ pub struct Damage {
     state: DamageState,
     initial: DamageState,
     tuning: Tuning,
+    /// The impulse per metre of crush of a pole hit on the car, N s/m: what the parts' thresholds are stated in.
+    impulse_per_metre: f32,
     /// The wheel-load rules' limits at the car's factor.
     limits: Limits,
     zones: Zones,
     /// The engine fires and the speech codes (a bit per code) since the last picture.
     fires: u32,
     speech: u32,
-    /// The strongest impact since the start (the handler's peak, +0x3e00: force x 0.08).
+    /// The strongest impact since the start ([`Strike::value`]).
     peak: f32,
     peaks: Peaks,
 }
@@ -112,6 +117,7 @@ impl Damage {
             initial: state.clone(),
             state,
             tuning,
+            impulse_per_metre: (POLE_STIFFNESS * mass).sqrt(),
             limits: tuning.wheel_limits(),
             zones,
             fires: 0,
@@ -163,34 +169,28 @@ impl Damage {
         &self.zones
     }
 
-    /// The impulses the body took in a step, as impacts: each (world point, impulse N s) is one, as the game
-    /// takes each contact point of each step. `pose` is the body's (its origin). At the level Off the zones are
-    /// raised and no part wears, as the original's.
-    pub fn step(&mut self, pose: &CarPose, impulses: &[([f32; 3], [f32; 3])]) -> Option<Strike> {
-        if impulses.is_empty() {
-            return None;
-        }
+    /// A step's `crushes` of the body, by the rules at the race's level
+    /// ([`rerbr_car_damage::crush`]). `pose` is the body's (its origin). At the level Off the zones are raised
+    /// and no part wears, as the original's.
+    pub fn step(&mut self, pose: &CarPose, crushes: &[Crush]) -> Option<Strike> {
         let [x, y, z, w] = pose.orientation;
         let inverse = CarPose { position: [0.0; 3], orientation: [-x, -y, -z, w], velocity: [0.0; 3] };
-        let mut strike: Option<Strike> = None;
-        for &(at, j) in impulses {
-            let from = std::array::from_fn(|a| at[a] - pose.position[a]);
-            let (table, zone) = self.zones.probe(inverse.rotate(from));
-            let hit = Hit { table, zone, force: force::contact_impact(j) };
-            let out = collision(&mut self.state, self.tuning, hit);
-            self.peak = self.peak.max(out.damage);
-            self.fires += u32::from(out.engine_fire);
-            self.speech |= u32::from(out.speech) << 8;
-            let now = strike.get_or_insert(Strike { at, ..Strike::default() });
-            now.emit |= out.emit;
-            if out.damage > now.value {
-                (now.value, now.at) = (out.damage, at);
-            }
-            if out.part != 0 {
-                (now.part, now.tag) = (out.part, out.tag);
-            }
-        }
-        strike.filter(|s| s.emit)
+        let deepest = crushes.iter().max_by(|a, b| a.depth.total_cmp(&b.depth))?;
+        let blows: Vec<Blow> = crushes
+            .iter()
+            .map(|c| {
+                let (table, zone) =
+                    self.zones.probe(inverse.rotate(std::array::from_fn(|a| c.point[a] - pose.position[a])));
+                let force = if c.met { c.depth * self.impulse_per_metre } else { 0.0 };
+                Blow { table, zone, dent: c.depth / FULL_DENT, force }
+            })
+            .collect();
+        let out = rerbr_car_damage::crush(&mut self.state, self.tuning, &blows);
+        self.peak = self.peak.max(out.damage);
+        self.fires += u32::from(out.engine_fire);
+        self.speech |= u32::from(out.speech) << 8;
+        let at = deepest.point.to_array();
+        out.emit.then_some(Strike { part: out.part, tag: out.tag, value: out.damage, at })
     }
 
     /// [`Damage::wheel_loads_acting`] with the switch [`WHEEL_LOAD_RULES`].
@@ -268,6 +268,11 @@ impl Damage {
     /// The dents: the 64 zones' floats, as DMG1 carries them.
     pub fn dents(&self) -> [f32; rbr_recording::damage::ZONES] {
         std::array::from_fn(|z| self.state.dent(z))
+    }
+
+    /// Whether the left and the right door's latch holds.
+    pub fn doors_latched(&self) -> [bool; 2] {
+        [0, 1].map(|door| self.state.u32(at::HINGED_LOCK + 0xC * door) != 0)
     }
 
     /// The cooling parts' state the engine's heat reads ([`rerbr_car_physics::driveline::heat`]).
@@ -349,15 +354,19 @@ mod tests {
 
     /// A hit on the nose's right, low (body -y ahead, x < 0, under the hull's centre), 2 m ahead of the body origin, as
     /// world point and impulse.
-    fn nose_hit(j: f32) -> Vec<([f32; 3], [f32; 3])> {
-        vec![([10.0 - 0.5, 20.0 - 2.0, 0.7], [0.0, j, 0.0])]
+    fn nose_hit(j: f32) -> Vec<Crush> {
+        vec![Crush {
+            point: [10.0 - 0.5, 20.0 - 2.0, 0.7].into(),
+            depth: j / (POLE_STIFFNESS * MASS).sqrt(),
+            met: true,
+        }]
     }
 
     #[test]
     fn a_hit_raises_the_zone_it_acts_on_and_nothing_else_of_the_body() {
         let mut d = car(3);
         let strike = d.step(&upright(), &nose_hit(2000.0)).expect("the hit emits");
-        assert!(strike.emit && strike.value > 100.0, "{strike:?}");
+        assert!(strike.value > 100.0, "{strike:?}");
         let dents = d.dents();
         assert!(dents[1] > 0.0, "the nose's right zone: {dents:?}");
         assert!((0..64).filter(|&z| dents[z] > 0.0).all(|z| [1, 8, 10, 11, 13].contains(&z)), "{dents:?}");

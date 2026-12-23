@@ -236,7 +236,9 @@ fn dents(s: &DamageState) -> String {
     (0..64).filter(|&z| s.dent(z) > 0.02).map(|z| format!("{z}:{:.2}", s.dent(z))).collect::<Vec<_>>().join(" ")
 }
 
+/// The car undamaged at the damage `level`; `PROBE_LEVEL` (0 to 3) runs every probe at that level instead.
 fn fresh(p: &mut Physical, level: u32) {
+    let level = std::env::var("PROBE_LEVEL").ok().and_then(|v| v.parse().ok()).unwrap_or(level);
     // The whole restart first: the heat model keeps a dead engine, the tyres their air, until a placement.
     p.place(None);
     let d = p.damage().unwrap().at_level(level);

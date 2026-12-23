@@ -9,7 +9,7 @@
 use std::sync::Arc;
 
 use rerbr_car_contract::{CarPhysics, WorldQuery};
-use rerbr_contacts::{BodyShape, BodyTemplate, Placement, PropObject, PropPose, Props, Scenery};
+use rerbr_contacts::{BodyShape, BodyTemplate, Placement, PropObject, PropPose, Props, Scenery, Source};
 
 /// The booted stage's solids as our contacts take them: the fixed scenery (inverse mass 0) as hulls, the props
 /// (inverse mass above 0) as bodies asleep at their boot poses.
@@ -81,9 +81,10 @@ pub struct Contacts {
     held: rerbr_contacts::Held,
     ground: Vec<[[f32; 3]; 3]>,
     pub last: StepContacts,
-    /// The impulses the car took in the last step: the world point and the impulse (N s) of each contact, the damage's
-    /// inputs ([`rerbr_car_damage::force`]).
+    /// The impulses the car took in the last step: the world point and the impulse (N s) of each contact.
     pub impulses: Vec<([f32; 3], [f32; 3])>,
+    /// How deep they crushed the body for good and where ([`rerbr_contacts::crush`](fn@rerbr_contacts::crush)), the damage's inputs.
+    pub crushes: Vec<rerbr_contacts::Crush>,
     /// The last step's contacts, for the tests' traces.
     #[cfg(test)]
     pub found: Vec<rerbr_contacts::Contact>,
@@ -109,6 +110,7 @@ impl Contacts {
         self.touching = false;
         self.last = StepContacts::default();
         self.impulses.clear();
+        self.crushes.clear();
     }
 
     /// `car`'s shape (built once).
@@ -139,6 +141,7 @@ impl Contacts {
         let Some(template) = self.template(car) else {
             self.last = StepContacts::default();
             self.impulses.clear();
+            self.crushes.clear();
             return self.last;
         };
         let now = BodyShape::of(&template, &pose);
@@ -156,11 +159,20 @@ impl Contacts {
             self.found = contacts.clone();
         }
         let mut solver = rerbr_contacts::Body::of(&body, &pose);
+        let before = solver;
         let (impulses, push) = self.props.step(dt, Some((&mut solver, &contacts)), world, &self.scenery);
         let mut total = glam::Vec3::ZERO;
         let (mut strongest, mut strongest_at) = (0.0f32, glam::Vec3::ZERO);
+        let rows: Vec<(usize, glam::Vec3)> = impulses.iter().map(|&(k, _, j)| (k, j)).collect();
+        let hull = |source| match source {
+            Source::Hull(k) => Some((self.scenery.hull(k), 0.0)),
+            Source::Prop(k) => Some(self.props.hull(k)),
+            Source::Ground(_) => None,
+        };
+        let objects = rerbr_contacts::Objects { ground: &self.ground, hull: &hull };
+        self.crushes = rerbr_contacts::crush(&now, &before, &contacts, &rows, &objects);
         self.impulses.clear();
-        for (at, j) in impulses {
+        for (_, at, j) in impulses {
             self.impulses.push((at.to_array(), j.to_array()));
             if j.length() > strongest {
                 (strongest, strongest_at) = (j.length(), at);

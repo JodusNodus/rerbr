@@ -220,6 +220,12 @@ impl Props {
         ids.into_iter().map(|k| (k, &self.props[k as usize].hull)).collect()
     }
 
+    /// Prop `k`'s hull in the world and its inverse mass ([`Source::Prop`]).
+    pub fn hull(&self, k: u32) -> (&Hull, f32) {
+        let p = &self.props[k as usize];
+        (&p.hull, p.inv_mass)
+    }
+
     fn near_ids(&self, low: Vec3, high: Vec3) -> Vec<u32> {
         let (lo, hi) = (cell(low), cell(high));
         let mut ids: Vec<u32> = Vec::new();
@@ -286,7 +292,8 @@ impl Props {
     /// One step after the car's: the props the car's `car_contacts` touch wake; every awake prop takes gravity and
     /// its contacts with the ground (`world`'s faces), the `scenery` and the other props (waking those it touches);
     /// all of them and the car's contacts are solved together; the awake props move and may fall asleep. The car
-    /// (`car`, none: no car) is left with its velocities after the solve; the impulses on it (point, impulse; world)
+    /// (`car`, none: no car) is left with its velocities after the solve; the impulses on it (its contact's
+    /// index, point, impulse; world)
     /// and its [`Push`] (the depth worked off on its pose, not in its velocity) are returned for the car to take. The
     /// props take theirs here.
     pub fn step(
@@ -295,7 +302,7 @@ impl Props {
         car: Option<(&mut Body, &[Contact])>,
         world: &dyn WorldQuery,
         scenery: &Scenery,
-    ) -> (Vec<(Vec3, Vec3)>, Push) {
+    ) -> (Vec<(usize, Vec3, Vec3)>, Push) {
         let (car, car_contacts) = match car {
             Some((body, contacts)) => (Some(body), contacts),
             None => (None, &[][..]),
@@ -359,7 +366,7 @@ impl Props {
                 if pairs[row].b.is_some() {
                     car_impulse += j;
                 }
-                car_out.push((at, j));
+                car_out.push((row - first_prop_pair, at, j));
             }
         }
         if let Some(car) = car {
@@ -695,7 +702,7 @@ mod tests {
             let (impulses, _) = props.step(dt, Some((&mut car, &contacts)), &Plane, &Scenery::default());
             if !contacts.is_empty() {
                 touched += 1;
-                let total: Vec3 = impulses.iter().map(|(_, j)| *j).sum();
+                let total: Vec3 = impulses.iter().map(|(_, _, j)| *j).sum();
                 assert!(((car.v * car_mass - before.0) - total).length() < 1e-2 * total.length().max(1.0));
                 // The prop's change: the opposite impulse and one step's gravity.
                 let prop = props.props[0].v / props.props[0].inv_mass;

@@ -9,6 +9,7 @@ use rerbr_car_contract::{CarPhysics, CarPose, WheelRead, WorldQuery};
 use rerbr_car_physics::aids::{Aids, Settings};
 
 use super::damage::Damage;
+use super::doors::Doors;
 use super::payload::{car_damage, Gearing};
 use super::place::{lane_test, on_ground};
 use super::rest::Rest;
@@ -57,6 +58,8 @@ pub struct Physical {
     /// The damage the body's impacts do ([`Damage`]), once [`Physical::with_damage`] gave the car its rules, and what
     /// the damaged parts do to the car's physics ([`Damage::effects`], [`Physical::apply_damage_effects`]).
     damage: Option<Damage>,
+    /// The side doors, loose once the damage broke their latch.
+    doors: Doors,
     /// Seconds the starter's word stays up after the starter last turned the engine ([`STARTER_WORD_HOLD`]).
     pub(super) starter_word: f32,
     /// The outside assistance (the call for help, the fall rescue) the game's step runs ([`super::game::PhysicalStep`]).
@@ -96,6 +99,7 @@ impl Physical {
             contacts: None,
             impacts: Vec::new(),
             damage: None,
+            doors: Doors::default(),
             starter_word: 0.0,
             rescue: Rescue::default(),
             character_hit: false,
@@ -162,13 +166,13 @@ impl Physical {
         }
     }
 
-    /// A hit the contacts did not make (impulses at world points, as [`Contacts::impulses`]), for the tests: the damage's
+    /// A hit the contacts did not make (as [`Contacts::crushes`]), for the tests: the damage's
     /// rules on it and the parts' effects after.
     #[cfg(test)]
-    pub fn strike(&mut self, impulses: &[([f32; 3], [f32; 3])]) {
+    pub fn strike(&mut self, crushes: &[rerbr_contacts::Crush]) {
         let pose = self.car.pose();
         if let Some(damage) = self.damage.as_mut() {
-            damage.step(&pose, impulses);
+            damage.step(&pose, crushes);
         }
         self.apply_damage_effects();
     }
@@ -261,6 +265,7 @@ impl Physical {
     /// `settle`'s world at its step as at the start; the props stay where they are (an outside assistance).
     pub fn place_at(&mut self, pose: CarPose, hint: f32, settle: Option<(&mut dyn WorldQuery, f32)>) {
         self.car.place(pose);
+        self.doors = Doors::default();
         if let Some(contacts) = self.contacts.as_mut() {
             contacts.car_placed();
         }
@@ -306,8 +311,8 @@ impl Physical {
             let hit = contacts.step(dt, &mut self.car, world);
             self.character_hit |= hit.character_hit;
             let (pose, mass) = (self.car.pose(), self.car.body().mass);
-            let strike = self.damage.as_mut().and_then(|d| d.step(&pose, &contacts.impulses));
-            if !contacts.impulses.is_empty() {
+            let strike = self.damage.as_mut().and_then(|d| d.step(&pose, &contacts.crushes));
+            if !contacts.crushes.is_empty() {
                 self.apply_damage_effects();
             }
             // A picture takes them; a headless run never does, so the list stops at a record's worth.
@@ -340,6 +345,13 @@ impl Physical {
             self.car.apply_impulse(origin.to_world(body.cg), impulse);
         }
         self.hint = self.line.progress(self.pose().position, self.hint);
+        let latched = self.damage.as_ref().map_or([true; 2], Damage::doors_latched);
+        self.doors.step(dt, &self.pose(), latched);
+    }
+
+    /// The side doors' hinge angles, for the picture.
+    pub fn doors(&self) -> [rbr_recording::detach::DoorAngle; 2] {
+        self.doors.angles()
     }
 
     /// The game's `control` before a step through the outside assistance: a call for help asks to stop first or

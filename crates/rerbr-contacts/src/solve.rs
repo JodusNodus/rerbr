@@ -75,7 +75,7 @@ impl Body {
     }
 
     /// The inverse effective mass along `n` at `p`.
-    fn inverse_along(&self, p: Vec3, n: Vec3) -> f32 {
+    pub(crate) fn inverse_along(&self, p: Vec3, n: Vec3) -> f32 {
         let r = p - self.cg;
         self.inv_mass + n.dot((self.inv_inertia * r.cross(n)).cross(r))
     }
