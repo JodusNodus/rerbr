@@ -201,22 +201,29 @@ impl Damage {
     /// The wheels' loads of a step (the strut's force, the hub's torque and the force along the axle,
     /// [`rerbr_car_physics::WheelLoads`]) through the game's wheel-load rules ([`rerbr_car_damage::wheel`]): the top
     /// mounts', steering rods' and hubs' words, for a step of `dt` (the rules are the game's per 1/720 s). True when a word
-    /// changed, and always false (the words untouched) when `acting` is off; the peaks are kept either way.
+    /// changed, and always false (the words untouched) when `acting` is off; the peaks are kept either way. The level
+    /// makes the suspension as much stronger as the body's parts (its threshold, 0.2 at Safe and 0.7 at Reduced), not by the
+    /// game's wheel shares (0.5 and 0.8), which the rules multiply the loads by.
     pub fn wheel_loads_acting(&mut self, acting: bool, loads: &[rerbr_car_physics::WheelLoads; 4], dt: f32) -> bool {
-        let share = self.state.f32(at::WHEEL_SHARES[0]);
+        let (level, share) = (self.state.f32(at::THRESHOLD), self.state.f32(at::WHEEL_SHARES[0]));
         for l in loads {
             let p = &mut self.peaks;
-            p.top_mount = p.top_mount.max(share * l.strut / self.limits.top_mount.0);
-            p.hub = p.hub.max(share * l.hub_torque / self.limits.hub.0);
-            p.rod = p.rod.max(share * l.axle_pull / self.limits.steering.0);
-            p.over[0] += u32::from(share * l.strut > self.limits.top_mount.0);
-            p.over[1] += u32::from(share * l.hub_torque > self.limits.hub.0);
-            p.over[2] += u32::from(share * l.axle_pull > self.limits.steering.0);
+            p.top_mount = p.top_mount.max(level * l.strut / self.limits.top_mount.0);
+            p.hub = p.hub.max(level * l.hub_torque / self.limits.hub.0);
+            p.rod = p.rod.max(level * l.axle_pull / self.limits.steering.0);
+            p.over[0] += u32::from(level * l.strut > self.limits.top_mount.0);
+            p.over[1] += u32::from(level * l.hub_torque > self.limits.hub.0);
+            p.over[2] += u32::from(level * l.axle_pull > self.limits.steering.0);
         }
         if !acting {
             return false;
         }
-        let loads = loads.map(|l| WheelLoad { strut: l.strut, hub_torque: l.hub_torque, axle_pull: l.axle_pull });
+        let by = if share > 0.0 { level / share } else { 0.0 };
+        let loads = loads.map(|l| WheelLoad {
+            strut: by * l.strut,
+            hub_torque: by * l.hub_torque,
+            axle_pull: by * l.axle_pull,
+        });
         rerbr_car_damage::wheel::wheel_loads(
             &mut self.state,
             &self.limits,
@@ -446,6 +453,21 @@ mod tests {
         let mut none = car(0);
         assert!(!none.wheel_loads_acting(true, &loads, 0.007));
         const { assert!(WHEEL_LOAD_RULES, "the switch is documented as on in the notes") };
+    }
+
+    /// A steering rod takes 1.4 times the load at Reduced and 5 times at Safe before it bends, as the body's parts do.
+    #[test]
+    fn a_lighter_level_makes_the_suspension_as_much_stronger_as_the_body() {
+        let bends = |level: u32, times: f32| {
+            let mut d = car(level);
+            let pull = times * d.limits.steering.0;
+            let load = rerbr_car_physics::WheelLoads { axle_pull: pull, ..Default::default() };
+            d.wheel_loads_acting(true, &[load; 4], 1.0 / 720.0)
+        };
+        for (level, strength) in [(3, 1.0), (2, 1.0 / 0.7), (1, 5.0)] {
+            assert!(!bends(level, 0.98 * strength) && bends(level, 1.02 * strength), "level {level}");
+        }
+        assert!(!bends(0, 100.0));
     }
 
     #[test]
