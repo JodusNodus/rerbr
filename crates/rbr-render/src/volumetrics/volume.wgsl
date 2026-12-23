@@ -347,8 +347,8 @@ fn cs_light(@builtin(global_invocation_id) id: vec3<u32>) {
     let fog_air = fog_density(world);
     let table = table_air(world);
     let air = max(fog_air, table);
-    // The share of the air that is the mist (the rest the table's air): it lights the air with the mist's share.
-    let mist = select(min(fog_air / table, 1.0), 1.0, table <= 0.0);
+    // The share of the air that is the mist: what is thicker than the table's own air.
+    let mist = clamp(1.0 - table / max(fog_air, 1e-9), 0.0, 1.0);
     let dust = dust_at(world, row * TILE_X + col);
     let extinction = air + dust;
     // The in-scatter per metre (the lobe over the mist's, as `height_fog_light`): the haze's light over the air,
@@ -358,27 +358,26 @@ fn cs_light(@builtin(global_invocation_id) id: vec3<u32>) {
     let seen = select(0.0, sun_seen(world), v.sun.w > 0.0);
     // The sky's light the air scatters, with the shadowed sun's lobe over it. Where the tables hold the day's sky
     // (`v.haze.w`) it is the haze's linear colour along this froxel's ray (under a clear sky the aerial haze's at
-    // its depth, under a fog volume the sky's table, as `fogged` lights the mist) times the sun's share and the
-    // air's: all of the table's light where the air is the table's own, the mist's share (`height_fog_light`) where
-    // it is the height fog's; else the fitted uniform (`v.haze.rgb`), which already carries the
+    // its depth, under a fog volume the sky's table, as `fogged` lights the mist): all of it and no more where the air
+    // is the table's own, whose light holds the sun's already, the mist's share with its sun lobe (`height_fog_light`)
+    // where it is the height fog's; else the fitted uniform (`v.haze.rgb`), which already carries the
     // mist's share while the lobe scatters the whole horizon's light. The dust's scatter rides its extinction, as its transmittance does: raw
     // density is not per metre.
     let lobe = v.sun.w * seen * SUN_SHARE * sun_phase;
-    var base: vec3<f32>;
-    if (v.mist_sky < 0.99) {
-        base = haze_aerial(ray, max(depth, AERIAL_MIN), v.sun.w * (1.0 - seen));
-    } else {
-        base = haze_table(ray);
-    }
     // The shares were set on the display colour (`display_gain` in `shader.wgsl`): the mist keeps the colour it showed.
-    let share = mix(1.0, v.mist_sky, mist);
-    var table_sky = base * pow(share + lobe, 2.2);
+    let mist_gain = pow(v.mist_sky + lobe, 2.2);
+    var table_sky: vec3<f32>;
+    if (v.mist_sky < 0.99) {
+        table_sky = haze_aerial(ray, max(depth, AERIAL_MIN), v.sun.w * (1.0 - seen)) * mix(1.0, mist_gain, mist);
+    } else {
+        table_sky = haze_table(ray) * mist_gain;
+    }
     if (v.mist_sky == 1.0 && v.haze.w > 0.5) {
         table_sky = fog_light(table_sky, v.haze.rgb, v.fog, -v.sun.y);
     }
     let whole = v.haze.rgb / max(v.mist_sky, 1e-3);
     let air_sun = whole * lobe;
-    let fitted_sky = air_sun + whole * share;
+    let fitted_sky = air_sun + whole * mix(1.0, v.mist_sky, mist);
     let sky = select(fitted_sky, table_sky, v.haze.w > 0.5);
     // The air's in-scatter, linear (its colour times its density): the composite takes `scene * transmittance + light`
     // (`fs_pre_fog` in `post.wgsl`), as `fogged` takes the height fog. The dust and the lamps are the volume's own.
