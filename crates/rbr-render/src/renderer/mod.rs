@@ -391,6 +391,11 @@ impl Renderer {
         self.post.set_headroom(headroom);
     }
 
+    /// How dark the picture is made over a cut, 0 to 1 ([`crate::recovery::shade`]).
+    pub fn set_shade(&mut self, shade: f32) {
+        self.post.set_shade(shade);
+    }
+
     /// Lights the start board's lamps by the race clock (`None`: no race, unlit; [`start_board::lamps`]).
     pub fn set_start_lamps(&mut self, race: Option<&crate::live::RaceHud>) {
         for (lamps, lit) in self.start_lamps.iter_mut().zip(start_board::lamps(race)) {

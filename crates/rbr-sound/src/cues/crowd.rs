@@ -75,7 +75,7 @@ impl Crowd {
         };
 
         let (mut power, mut sides) = (0.0, 0.0);
-        for group in people.iter().filter(|g| g.role == Role::Spectator) {
+        for group in people.iter().chain(&at.context.cheering).filter(|g| g.role == Role::Spectator) {
             let size = (group.count as f32 / BED_SIZE).sqrt().min(BED_MOST);
             let reach = (1.0 - ramp(BED_REACH, distance(scene.listener, group.at))).powi(2);
             let cheer = BED_CALM + (1.0 - BED_CALM) * (1.0 - ramp(BED_CAR, distance(scene.car, group.at)));

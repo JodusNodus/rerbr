@@ -21,6 +21,11 @@ const HELICOPTER_DISTANCES: (f32, f32) = (50.0, 100.0);
 /// The bird hit's distances (`CCollisionSnd::Vf68`: `+0x78` 3.0 at 0x4b2ca9, then `+0x74` 5.0 at 0x4b2cb5): 3 to 5 m.
 const BIRD_HIT_DISTANCES: (f32, f32) = (3.0, 5.0);
 
+/// Ours: a righted car falling on its wheels, as the suspension's hard landing sounds (`suspension::Suspension`: the
+/// springs' thud and the body's), and its distances.
+const LANDED: [(Shot, f32); 2] = [(Shot::Bottoming(4), 1.6), (Shot::Ranged(0), 0.6)];
+const LANDED_DISTANCES: (f32, f32) = (6.0, 60.0);
+
 /// What the scripted events did since the last step, physics frame (z up).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Events {
@@ -28,6 +33,8 @@ pub struct Events {
     pub helicopter: Option<[f32; 3]>,
     /// The bird strikes' points.
     pub birdstrikes: Vec<[f32; 3]>,
+    /// A car put back on its wheels fell on them here (ours).
+    pub landed: Option<[f32; 3]>,
     /// The rescue helicopter was called (`CSigRallyIncident` 0).
     pub rescue_called: bool,
 }
@@ -87,6 +94,12 @@ impl Scripted {
             let gain = self.gains.bird_hit * distance_gain(distance(at), BIRD_HIT_DISTANCES);
             out.push(Command::ShotAt { shot: Shot::BirdHit, gain, pan: pan(from, scene.right, at) });
         }
+        if let Some(at) = events.landed {
+            let gain = distance_gain(distance(at), LANDED_DISTANCES);
+            for (shot, share) in LANDED {
+                out.push(Command::ShotAt { shot, gain: share * gain, pan: pan(from, scene.right, at) });
+            }
+        }
         out
     }
 }
@@ -121,5 +134,13 @@ mod tests {
         let out = scripted.step(&Scene::default(), &events);
         assert_eq!(out[0], Command::StopSpeech);
         assert_eq!(out[1], Command::ShotAt { shot: Shot::BirdHit, gain: 0.6, pan: 1.0 });
+    }
+
+    #[test]
+    fn a_righted_car_lands_with_the_springs_thud() {
+        let events = Events { landed: Some([0.0, 5.0, 0.0]), ..Events::default() };
+        let out = Scripted::new(ScriptedGains::default()).step(&Scene::default(), &events);
+        assert!(matches!(out[0], Command::ShotAt { shot: Shot::Bottoming(_), gain, .. } if gain == 1.6), "{out:?}");
+        assert_eq!(out.len(), 2);
     }
 }

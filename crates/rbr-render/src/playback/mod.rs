@@ -27,6 +27,7 @@ use crate::damage_parts::Detach;
 use crate::game_camera::Follow;
 use crate::head::Head;
 use crate::lights::{self, Inputs, LampPoint, Lamps};
+use crate::recovery::{car::Shape, Staged};
 use crate::renderer::{mesh_bounds, Renderer};
 use crate::stage::{Bounds, Mesh, Stage, Vertex};
 use crate::stage_probe::StageProbe;
@@ -273,6 +274,8 @@ pub struct Playback {
     mirrors: Vec<crate::mirrors::Glass>,
     /// The car drawn at the physics' newest step ([`Playback::lead_to`]): the frame it moves on, the step and the pose.
     lead: Option<(usize, u32, CarPose)>,
+    /// The car as a recovery's scene has it ([`Playback::stage_car`]).
+    staged: Option<Staged>,
 }
 
 impl Playback {
@@ -332,6 +335,7 @@ impl Playback {
             probe: None,
             mirrors: Vec::new(),
             lead: None,
+            staged: None,
         };
         playback.cracks = Cracks::new(playback.windows());
         Ok(playback)
@@ -632,8 +636,54 @@ impl Playback {
         self.lead.filter(|&(index, ..)| index == self.index()).map(|(_, step, car)| (step, car))
     }
 
-    /// The car's pose as drawn: the current frame's, at the physics' newest step in live play.
+    /// Draws the car where a recovery's scene has it ([`crate::recovery`]) until the next call, over the physics' pose.
+    pub fn stage_car(&mut self, staged: Option<Staged>) {
+        self.staged = staged;
+    }
+
+    /// Where a recovery's scene has the car.
+    pub fn staged(&self) -> Option<CarPose> {
+        self.staged.map(|staged| staged.car)
+    }
+
+    /// The car's outside standing on its wheels, in the body's frame ([`crate::recovery::car::Shape`]), dented as it is
+    /// now; `stage` holds its meshes' triangles.
+    pub fn shape(&self, stage: &Stage) -> Shape {
+        let body = self.model_to_car();
+        let places: [Vec3; WHEELS] = std::array::from_fn(|k| {
+            let node = self.parts.iter().find_map(|p| p.wheel.filter(|w| w.0 == k)).map_or(Vec3::ZERO, |w| w.1);
+            body.transform_point3(node) + self.wheel_ride[k]
+        });
+        let mut radius = 0.0f32;
+        let mut triangles = Vec::new();
+        for (i, part) in self.parts.iter().enumerate() {
+            let gone = part.detach.is_some_and(|k| self.detached[k].is_some());
+            if part.interior || gone || part.effect.crack.is_some() {
+                continue;
+            }
+            let vertices = part.placed(match part.wheel {
+                Some((k, centre)) => {
+                    Mat4::from_translation(places[k]) * model_to_body() * Mat4::from_translation(-centre)
+                }
+                None => body,
+            });
+            if let Some((k, _)) = part.wheel.filter(|_| part.effect.wheel.is_some()) {
+                let high = vertices.iter().map(|v| v.position[2]).fold(f32::MIN, f32::max);
+                radius = radius.max(high - places[k].z);
+            }
+            let at = |i: u32| vertices.get(i as usize).map(|v| Vec3::from(v.position));
+            let faces = stage.meshes[self.parts[i].stage].indices.chunks_exact(3);
+            triangles.extend(faces.filter_map(|t| Some([at(t[0])?, at(t[1])?, at(t[2])?])));
+        }
+        Shape::new(&triangles, places, radius)
+    }
+
+    /// The car's pose as drawn: a recovery's ([`Playback::stage_car`]), else the current frame's, at the physics'
+    /// newest step in live play.
     pub fn car(&self) -> CarPose {
+        if let Some(staged) = self.staged {
+            return staged.car;
+        }
         self.led().map_or(self.sample().car, |(_, car)| car)
     }
 
@@ -790,9 +840,9 @@ impl Playback {
         self.probe = probe;
     }
 
-    /// Model space to the physics frame for the body meshes at `sample`.
-    pub fn model_to_physics(&self, sample: &Sample) -> Mat4 {
-        physics_pose(&sample.car) * Mat4::from_translation(self.offset) * model_to_body()
+    /// Model space to the physics frame for the body meshes of the `car` posed so.
+    pub fn model_to_physics(&self, car: &CarPose) -> Mat4 {
+        physics_pose(car) * Mat4::from_translation(self.offset) * model_to_body()
     }
 
     /// Model space to the physics body's frame (z up), for things placed on the car model.
@@ -836,15 +886,22 @@ impl Playback {
                 || swung.is_some()
                 || part.motion != Mat4::IDENTITY;
             // A wheel's hub: its place before its roll.
-            let hub = part.wheel.map(|(k, _)| {
+            let hub = part.wheel.map(|(k, centre)| {
+                let place = match self.staged {
+                    Some(staged) => {
+                        self.model_to_car().transform_point3(centre) + self.wheel_ride[k] + Vec3::Z * staged.travel[k]
+                    }
+                    None => Vec3::from(sample.wheels[k].centre()) + self.wheel_shift[k],
+                };
                 physics_to_stage()
                     * physics_pose(&car)
-                    * Mat4::from_translation(Vec3::from(sample.wheels[k].centre()) + self.wheel_shift[k])
+                    * Mat4::from_translation(place)
                     * wheel_to_body(k, Vec3::from(sample.wheels[k].axle))
             });
             let matrix = own.then(|| match (part.wheel, hub) {
                 (Some((k, centre)), Some(hub)) => {
-                    let roll = if part.effect.wheel.is_some() { sample.wheels[k].roll } else { 0.0 };
+                    let staged = self.staged.map_or(0.0, |staged| staged.roll);
+                    let roll = if part.effect.wheel.is_some() { sample.wheels[k].roll - staged } else { 0.0 };
                     hub * Mat4::from_axis_angle(WHEEL_ROLL_AXIS, roll) * Mat4::from_translation(-centre)
                 }
                 _ => match detached {

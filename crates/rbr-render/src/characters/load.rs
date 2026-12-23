@@ -13,7 +13,7 @@ use glam::Vec3;
 use rbr_formats::data::Data;
 use rbr_formats::lua::Chunk;
 use rbr_formats::scripts::{rally_folder, Scripts};
-use rbr_formats::{dds, exe_data, ini, lbs, sga, sgc, sgs};
+use rbr_formats::{dds, ini, lbs, sga, sgc, sgs};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// Lighting of the character faces (ours: the `Texture` shader the models name is not traced). Lit like the car by
@@ -190,6 +190,9 @@ pub struct Options {
     pub seed: u32,
     /// A snow stage: our crowd without the figures in summer clothes (ours, [`super::figures`]).
     pub winter: bool,
+    /// A recovery ([`crate::recovery`]) played from this step on where the car then is, for checks and captures: the
+    /// side it lies on (1 left, -1 right), or pushed.
+    pub recovery: Option<(u32, Option<f32>)>,
 }
 
 /// Loads the characters of stage `name` and adds their meshes and textures to `stage`: the stage's items, then the
@@ -290,20 +293,13 @@ pub(super) fn person(model: &str) -> Option<(Kind, f32)> {
 /// The run script of the stage's bird-strike items.
 pub const BIRDSTRIKE: &str = "run_birdstrike.lua";
 
-/// The maps `E03CarFlipInit` loads no flip spectators on: the `i32`s from 0x72ace0 to 0x72ad34 of the exe.
-const NO_FLIP_MAPS: (u32, u32) = (0x0072_ACE0, 0x0072_AD34);
-
-pub(super) fn no_flip_map(map: u32) -> bool {
-    (NO_FLIP_MAPS.0..NO_FLIP_MAPS.1).step_by(4).any(|at| exe_data::u32(at) == Some(map))
-}
-
 /// What a character is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Role {
     /// A stage `(2, 14)` item.
     Stage,
-    /// Car-flip spectator `n` of five (`load_car_flip<n + 1>.lua`, impl +0xcc + 4n).
-    Flip(usize),
+    /// Helper `n` of a recovery's crew ([`crate::recovery`]), there while its scene has it.
+    Recovery(usize),
 }
 
 /// The state of one load.

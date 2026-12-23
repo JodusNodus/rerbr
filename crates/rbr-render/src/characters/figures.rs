@@ -93,10 +93,9 @@ const HIPS: &str = "Bip01 Pelvis";
 /// Samples per second of a baked clip (as stored), and of the walk.
 const RATE: f32 = 15.0;
 const WALK_RATE: f32 = 30.0;
-/// The clips each figure is given, in [`super::crowd::Clip`] order: its idle, its reaction (a cheer, a wave, a photo),
-/// the walk and the push.
+/// The walk each figure is given after its idle and its reaction (a cheer, a wave, a photo), in
+/// [`super::crowd::Clip`] order; its rest comes last.
 const WALK: &str = "walk_neutral_01";
-const PUSH: &str = "push";
 
 /// A figure read: its tree, rest and model index.
 pub(super) struct Glb {
@@ -197,7 +196,7 @@ impl Cast {
             }
         }
         let set = self.sets[set].as_ref()?;
-        let baked: Vec<usize> = [figure.idle, figure.react, WALK, PUSH]
+        let mut baked: Vec<usize> = [figure.idle, figure.react, WALK]
             .iter()
             .map(|name| {
                 let animation = set.animations.iter().find(|a| a.name == *name);
@@ -208,6 +207,8 @@ impl Cast {
                 clips.len() - 1
             })
             .collect();
+        clips.push(bake(&glb, set, None, RATE));
+        baked.push(clips.len() - 1);
         self.read.insert(index, (glb.model, baked.clone()));
         Some((glb.model, baked))
     }
@@ -545,7 +546,7 @@ mod tests {
             assert!(meshes.iter().any(|m| m.ends_with("_lod")), "{}: no far LOD {meshes:?}", figure.name);
             assert!(meshes.iter().any(|m| !m.ends_with("_lod")), "{}: no near mesh", figure.name);
             let set = &sets[usize::from(figure.female)];
-            for name in [figure.idle, figure.react, WALK, PUSH] {
+            for name in [figure.idle, figure.react, WALK] {
                 let animation = set.animations.iter().find(|a| a.name == name);
                 let animation = animation.unwrap_or_else(|| panic!("{}: no clip {name}", figure.name));
                 for (node, channels) in animation.nodes.iter().enumerate() {
