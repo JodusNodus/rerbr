@@ -36,8 +36,10 @@ the tyres from NGP and the brush, import none).
   geometry (the "kept" path, "Suspension geometry"). 33 cars: 16 `AXLE` rears, 14 `COSMIC` fronts, 3 `ML` rears.
 - `power.lut` is torque (N·m) by rpm. A turbo's boost is `MAX_BOOST x (rpm / REFERENCE_RPM)^GAMMA` capped at
   `MAX_BOOST`, and torque `x (1 + boost)` (`AcCar::wot_torque`; AC's lag is not modelled).
-- `INERTIA` is a box `[width, height, length]`, `I = m/12 (a^2 + b^2)`: pitch and yaw within 3 % of NGP's Fiesta R2
-  for the AC mod of the same car, roll 34 % under.
+- `INERTIA` is a box `[width, height, length]`, `I = m/12 (a^2 + b^2)`, of the body: the mass without the hubs. The core
+  states the whole car's, so the hubs are added at their places (`spec.rs` `whole_inertia`). The AC mod of NGP's Fiesta
+  R2: pitch 0.4 %, yaw 6 %, roll 47 % over. Read as the whole car's, the physical car took the hubs off twice and light
+  cars diverged at rest.
 
 ## Conversion by donor (`convert`)
 

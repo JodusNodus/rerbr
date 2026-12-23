@@ -93,6 +93,21 @@ fn box_inertia(m: f64, [w, h, l]: [f64; 3]) -> [f64; 3] {
     [i(w, h), i(h, l), i(w, l)]
 }
 
+/// The whole car's inertia, as the core states it, about its centre of gravity `cg`: AC's box is its body's, the mass
+/// without the hubs (rustyAC's `set_mass_box`), so the hubs' own share stands beside it.
+fn whole_inertia(car: &AcCar, cg: [f64; 3]) -> [f64; 3] {
+    let axles = [(&car.front, car.wheelbase, car.tyre_front.radius), (&car.rear, 0.0, car.tyre_rear.radius)];
+    let hubs: f64 = axles.iter().map(|(a, ..)| 2.0 * a.hub_mass).sum();
+    let mut out = box_inertia((car.mass - hubs).max(0.5 * car.mass), car.inertia);
+    for (axle, x, z) in axles {
+        let [x, y, z] = [x - cg[0], axle.track / 2.0, z - cg[2]].map(|d| d * d);
+        for (out, d2) in out.iter_mut().zip([y + z, x + z, x + y]) {
+            *out += 2.0 * axle.hub_mass * d2;
+        }
+    }
+    out
+}
+
 /// The centre diff's lock under power and under coast as a 0 to 1 value. AC's clutch pack holds `preload +
 /// lock x torque through it`, so the preload counts as a share of the engine's peak torque: Polo and DS3 WRC have
 /// lock 0 and a 500 N·m preload, which is a locked diff, not an open one.
@@ -115,8 +130,9 @@ pub fn to_core(car: &AcCar) -> Car {
     let mut out = Car::new(&car.name);
     out.source = Some(Source::Ac);
     out.mass = Some(car.mass);
-    out.inertia = Some(box_inertia(car.mass, car.inertia));
-    out.cg = Some([car.wheelbase * car.front_weight, 0.0, 0.0]);
+    let cg = [car.wheelbase * car.front_weight, 0.0, 0.0];
+    out.inertia = Some(whole_inertia(car, cg));
+    out.cg = Some(cg);
     out.wheelbase = Some(car.wheelbase);
     out.tyre_radius = Some(car.tyre_front.radius);
     let tyre = |t: &crate::car::Tyre| TyreAxle {
@@ -220,7 +236,7 @@ fn mark_ac(car: &mut Car, src: &AcCar) {
         car.provenance.insert(field.to_owned(), s);
     };
     mark("mass", Source::Ac);
-    mark("inertia", derived("box inertia from car.ini [BASIC] INERTIA dimensions"));
+    mark("inertia", derived("the body's box from car.ini [BASIC] INERTIA dimensions, and the hubs"));
     mark("cg", derived("x from CG_LOCATION x wheelbase; height the reference pack's"));
     mark("tyre_radius", Source::Ac);
     for (a, name) in ["front", "rear"].into_iter().enumerate() {
@@ -691,6 +707,29 @@ mod tests {
         assert!((1.0 / pitch / 0.000577 - 1.0).abs() < 0.05);
         assert!((1.0 / yaw / 0.000562 - 1.0).abs() < 0.1);
         assert!(roll > 0.0 && roll < pitch && pitch < yaw);
+    }
+
+    /// AC's box is its body's: the whole car's inertia less its hubs', as the physical car takes them off, is the box of
+    /// the mass without them.
+    #[test]
+    fn the_hubs_stand_beside_the_bodys_box() {
+        let car = synthetic();
+        let core = to_core(&car);
+        let (whole, cg) = (core.inertia.unwrap(), core.cg.unwrap());
+        let mut body = whole;
+        let mut mass = car.mass;
+        for (w, corner) in core.corners.iter().enumerate() {
+            let (a, m) = (w / 2, corner.unsprung_mass.unwrap());
+            let x = if a == 0 { car.wheelbase } else { 0.0 } - cg[0];
+            let (y, z) = (core.axle_geometry[a].track.unwrap() / 2.0, core.tyres[a].radius.unwrap() - cg[2]);
+            body[0] -= m * (y * y + z * z);
+            body[1] -= m * (x * x + z * z);
+            body[2] -= m * (x * x + y * y);
+            mass -= m;
+        }
+        for (body, of_box) in body.iter().zip(box_inertia(mass, car.inertia)) {
+            assert!((body - of_box).abs() < 1e-9 * of_box, "{body} {of_box}");
+        }
     }
 
     #[test]
