@@ -183,19 +183,52 @@ impl Wiping {
         }
     }
 
+    /// Seconds from one sweep's start to the next's; `None` without sweeps.
+    fn period(self) -> Option<f32> {
+        match self {
+            Wiping::Off => None,
+            Wiping::Intermittent => Some(STROKE + PAUSE),
+            Wiping::Continuous => Some(STROKE),
+        }
+    }
+
     /// The blade's angle from the park at `time` seconds, as a fraction of its sweep (0 to 1): out and back at a
     /// constant rate (`E88Wiper::Tick`).
     pub fn phase(self, time: f32) -> f32 {
-        let period = match self {
-            Wiping::Off => return 0.0,
-            Wiping::Intermittent => STROKE + PAUSE,
-            Wiping::Continuous => STROKE,
-        };
+        let Some(period) = self.period() else { return 0.0 };
         let t = time.rem_euclid(period);
         if t >= STROKE {
             return 0.0;
         }
         1.0 - (t / STROKE * 2.0 - 1.0).abs()
+    }
+}
+
+/// The schedule the wipers run and when its current sweep began, seconds: a new one waits for the sweep under way to
+/// end and starts from the park, so the blades never jump.
+#[derive(Debug, Clone, Copy)]
+pub struct Schedule {
+    wiping: Wiping,
+    since: f32,
+}
+
+impl Schedule {
+    /// `wiping`, sweeping from time 0.
+    pub fn new(wiping: Wiping) -> Schedule {
+        Schedule { wiping, since: 0.0 }
+    }
+
+    /// The blades' phase ([`Wiping::phase`]) at `time` seconds, with `wanted` taken up once the sweep has ended. Times
+    /// may skip the instant the blades are at the park: the continuous schedule rests there for no time at all.
+    pub fn phase(&mut self, time: f32, wanted: Wiping) -> f32 {
+        let ran = time - self.since;
+        let parked = self.wiping == Wiping::Off || ran <= 0.0 || ran >= STROKE;
+        if parked && wanted != self.wiping {
+            *self = Schedule { wiping: wanted, since: time };
+        } else if let Some(period) = self.wiping.period() {
+            self.since += (ran / period).floor() * period;
+        }
+        self.wiping.phase(time - self.since)
     }
 }
 
@@ -1390,6 +1423,31 @@ mod tests {
         assert_eq!(Switch::Auto.wiping(0.0, 0.0, MUD_WIPE), Wiping::Intermittent);
         assert_eq!(Switch::Auto.wiping(1.0, 0.0, 0), Wiping::Continuous);
         assert_eq!(Switch::Off.wiping(1.0, 0.0, 999), Wiping::Off);
+    }
+
+    #[test]
+    fn a_new_schedule_waits_for_the_sweep_and_starts_at_the_park() {
+        const ALL: [Wiping; 3] = [Wiping::Off, Wiping::Intermittent, Wiping::Continuous];
+        // 1.02's step and NGP's, with frames of one to twelve steps, switched at different points of the sweep.
+        for (step, stride) in [0.007, 1.0 / 720.0].into_iter().flat_map(|s| (1..=12).map(move |k| (s, k as f32))) {
+            let dt = step * stride;
+            for (from, to) in ALL.into_iter().flat_map(|from| ALL.map(|to| (from, to))) {
+                for pressed in [30.0, 30.3, 30.6, 31.7] {
+                    let mut schedule = Schedule::new(from);
+                    let mut before = schedule.phase(29.0, from);
+                    for k in 1..(6.0 / dt) as u32 {
+                        let time = 29.0 + k as f32 * dt;
+                        let phase = schedule.phase(time, if time < pressed { from } else { to });
+                        let most = dt / (STROKE * 0.5) + 1e-3;
+                        assert!((phase - before).abs() <= most, "{from:?} to {to:?}, {dt} s: {before} to {phase}");
+                        if time > pressed + STROKE + dt {
+                            assert_eq!(schedule.wiping, to, "{from:?} to {to:?}, {dt} s");
+                        }
+                        before = phase;
+                    }
+                }
+            }
+        }
     }
 
     #[test]

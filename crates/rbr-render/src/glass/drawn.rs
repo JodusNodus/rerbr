@@ -2,7 +2,7 @@
 use glam::{Mat4, Vec2, Vec3};
 use rbr_formats::data::Data;
 
-use super::model::{self, Conditions, Glass, Kind, Switch, Wiper, Wiping};
+use super::model::{self, Conditions, Glass, Kind, Schedule, Switch, Wiper};
 use super::mud::{hidden, pane_cells, through_at};
 use super::sim;
 use super::{film_corners, gpu, CarGlass, Mud, Tints, Windscreen, WINDSCREEN};
@@ -42,9 +42,9 @@ pub struct Drawn {
     /// its glass lets through over its film ([`Tints::film_tints`]).
     panes: Vec<(Vec<gpu::Drop>, Vec<f32>)>,
     precipitation: Option<Precipitation>,
-    /// The wiper switch, and the schedule it gives (changed only while the blades are parked).
+    /// The wiper switch, and the schedule the blades run by it.
     pub switch: Switch,
-    wiping: Wiping,
+    schedule: Schedule,
     /// The playback's interior parts of each wiper, and its exterior parts of each exterior wiper.
     parts: Vec<Vec<usize>>,
     exterior_parts: Vec<Vec<usize>>,
@@ -130,7 +130,7 @@ impl Drawn {
             panes,
             precipitation,
             switch,
-            wiping,
+            schedule: Schedule::new(wiping),
             parts,
             exterior_parts,
             sides,
@@ -149,6 +149,9 @@ impl Drawn {
     pub fn draw(&mut self, renderer: &mut Renderer, playback: &mut Playback, interior: bool, spray: Option<&Spray>) {
         let samples = playback.samples();
         let index = playback.index();
+        let (rain, snow) = amounts(self.precipitation);
+        // The wipers read the raw fall, not the shower's share: drizzle wipes now and then, heavier rain always.
+        let falling = falling(self.precipitation);
         let followed = matches!(self.last,
             Some((last, step)) if last <= index && index - last <= WARM_UP && samples[last].step == step);
         let first = match self.last {
@@ -161,6 +164,7 @@ impl Drawn {
                 let before = spray.map_or_else(Default::default, |s| s.before(first));
                 let windscreen = &self.car.windscreen;
                 self.glass.spatter_all(before, |at| windscreen.inside(at));
+                self.schedule = Schedule::new(self.switch.wiping(falling, snow, self.glass.mud()));
                 for (side, glass) in self.car.sides.iter().zip(&mut self.sides) {
                     glass.clear();
                     glass.spatter_all(before, |at| side.inside.inside(at));
@@ -168,9 +172,6 @@ impl Drawn {
                 first
             }
         };
-        let (rain, snow) = amounts(self.precipitation);
-        // The wipers read the raw fall, not the shower's share: drizzle wipes now and then, heavier rain always.
-        let falling = falling(self.precipitation);
         // The wipers run on the game's clock: the drive's steps (NGP's 1/720 s in a live NGP run).
         let step = playback.step_clock().step;
         let mut pending: Option<Pending> = None;
@@ -192,11 +193,7 @@ impl Drawn {
                 spray: spray.map_or_else(Default::default, |s| s.thrown(i.min(s.len().saturating_sub(1)))),
             };
             let time = sample.step as f32 * step;
-            // The switch takes effect at the park, so the blades never jump.
-            if self.wiping.phase(time) == 0.0 {
-                self.wiping = self.switch.wiping(falling, snow, self.glass.mud());
-            }
-            let phase = self.wiping.phase(time);
+            let phase = self.schedule.phase(time, self.switch.wiping(falling, snow, self.glass.mud()));
             // A step sweeps one way: it ends where the blades turn.
             if let Some(p) = pending.take_if(|p| p.turns(phase)) {
                 self.step_glass(p);
