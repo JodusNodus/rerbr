@@ -2,8 +2,8 @@
 //! axis, J = d(centre)/dq, steering axis)`, in the car's ISO frame. `q` is the element's compression from the init pose
 //! (m, positive shortening the strut), `s` the rack's travel from centre in the direction that steers right (m, front
 //! corners only). The table is built once from the core's geometry ([`Kinematics::strut`] for a MacPherson strut,
-//! [`Kinematics::wishbone`] for a double wishbone, [`Kinematics::twist_beam`], else [`Kinematics::straight`]); the car's
-//! step reads it only ([`Kinematics::at`]).
+//! [`Kinematics::wishbone`] for a double wishbone, [`Kinematics::twist_beam`], [`Kinematics::swing_axle`], else
+//! [`Kinematics::straight`]); the car's step reads it only ([`Kinematics::at`]).
 //!
 //! The strut is solved from its points as a linkage, not from any simulator's pose functions: the lower arm turns about
 //! its pivot axis, the knuckle carries the lower ball joint, the strut's slide axis (the line through the top mount
@@ -62,6 +62,8 @@ pub enum Source {
     TwistBeam,
     /// Two arms from the axle's hardpoints ([`Kinematics::wishbone`]).
     Wishbone,
+    /// A half axle turning about its joint at the final drive ([`Kinematics::swing_axle`]).
+    SwingAxle,
 }
 
 /// A corner's kinematics table.
@@ -187,6 +189,18 @@ pub struct BeamPoints {
     /// A point on the beam's shear-centre line, which runs parallel to the arm's pivot axis.
     pub shear_centre: DVec3,
     /// The wheel centre and spin axis (out of the car) at init.
+    pub centre: DVec3,
+    pub spin_axis: DVec3,
+}
+
+/// A wheel that turns with one arm about an axis fixed in the body, at its init pose (ISO car frame): a swing axle's half
+/// axle, a twist beam's trailing arm.
+#[derive(Clone, Copy, Debug)]
+pub struct ArmPoints {
+    /// A point on the pivot axis and the axis' direction.
+    pub pivot: DVec3,
+    pub axis: DVec3,
+    /// The wheel centre and its spin axis (unit, out of the car).
     pub centre: DVec3,
     pub spin_axis: DVec3,
 }
@@ -514,17 +528,45 @@ impl Kinematics {
     /// Milliken, *Race Car Vehicle Dynamics*, ch. 19, on the beam's shear centre).
     pub fn twist_beam(points: BeamPoints, q_range: (f32, f32), left: bool) -> Result<Kinematics, String> {
         let axis = if points.arm_axis.y < 0.0 { -points.arm_axis } else { points.arm_axis }.normalize();
-        let d = points.centre - points.arm_pivot;
+        let arm = ArmPoints { pivot: points.arm_pivot, axis, centre: points.centre, spin_axis: points.spin_axis };
+        let (arc, turn) = Kinematics::arc(arm, q_range, Source::TwistBeam)?;
+        // The end sections' shift along the car for the arms' angle difference `dtheta = turn * (w_left - w_right)`: the
+        // left end turns by +dtheta/2 about the shear-centre line, the right end by -dtheta/2 (taken on the left wheel's
+        // points, the right is their mirror).
+        let left_centre = DVec3::new(points.centre.x, points.centre.y.abs(), points.centre.z);
+        let shift = turn * 0.5 * (axis.cross(left_centre - points.shear_centre).x);
+        // a_left = shift per unit rise difference; a_right = -a_left; yaw = -(a_left - a_right) / track.
+        let track = 2.0 * left_centre.y;
+        let per_difference = -2.0 * shift / track;
+        // Per metre of the table's own travel; `with_travel_scale` rescales it.
+        Ok(Kinematics { roll_steer: Some(if left { per_difference } else { -per_difference }), ..arc })
+    }
+
+    /// A swing axle's half axle: the wheel is fixed to it, square to its shaft, and both turn about the line through the
+    /// joint at the final drive and the radius arm's mount on the body (straight ahead where nothing else holds it). The
+    /// camber follows the wheel's own travel, whatever the other side does, and the contact point swings about a joint
+    /// well above the ground: a high roll centre, whose side forces lift the car (jacking). Travel as
+    /// [`Kinematics::twist_beam`]'s.
+    pub fn swing_axle(points: ArmPoints, q_range: (f32, f32)) -> Result<Kinematics, String> {
+        let points = ArmPoints { axis: points.axis.normalize(), ..points };
+        Ok(Kinematics::arc(points, q_range, Source::SwingAxle)?.0)
+    }
+
+    /// The table of a wheel on one arm (its axis unit): centre and spin axis turn about the pivot axis, the wheel's rise fixing the angle.
+    /// With it the arm's turn per metre of rise at init, rad.
+    fn arc(points: ArmPoints, q_range: (f32, f32), source: Source) -> Result<(Kinematics, f64), String> {
+        let axis = points.axis;
+        let d = points.centre - points.pivot;
         let reach = (d - axis * axis.dot(d)).length();
         if reach < 0.05 {
-            return Err(format!("the trailing arm is {reach:.3} m long"));
+            return Err(format!("the arm is {reach:.3} m long"));
         }
         // z(theta) - z0 = a (cos - 1) + b sin: the angle for a rise w, nearest the last.
         let a = d.z - axis.z * axis.dot(d);
         let b = axis.cross(d).z;
         let place = |w: f64, near: f64| -> Option<(f64, DVec3)> {
             let theta = closest_root(a, b, w + a, near)?;
-            Some((theta, points.arm_pivot + rotate(d, axis, theta)))
+            Some((theta, points.pivot + rotate(d, axis, theta)))
         };
         let (q0, dq, nq) = grid(q_range);
         let iq0 = (-q0 / dq).round() as usize;
@@ -566,26 +608,9 @@ impl Kinematics {
             }
         }
         let nodes: Vec<Node> = nodes.into_iter().map(|n| n.expect("every node solved")).collect();
-        // The arm's turn per metre of rise at init, and the end sections' shift along the car for the arms' angle
-        // difference `dtheta = turn * (w_left - w_right)`: the left end turns by +dtheta/2 about the shear-centre
-        // line, the right end by -dtheta/2 (taken on the left wheel's points, the right is their mirror).
-        let turn = {
-            let (t, _) = place(1e-4, 0.0).ok_or("the arm does not rise")?;
-            t / 1e-4
-        };
-        let left_centre = if points.centre.y < 0.0 {
-            DVec3::new(points.centre.x, -points.centre.y, points.centre.z)
-        } else {
-            points.centre
-        };
-        let r = left_centre - points.shear_centre;
-        let shift = turn * 0.5 * (axis.cross(r).x);
-        // a_left = shift per unit rise difference; a_right = -a_left; yaw = -(a_left - a_right) / track.
-        let track = 2.0 * left_centre.y;
-        let per_difference = -2.0 * shift / track;
-        let roll_steer = if left { per_difference } else { -per_difference };
-        let mut k = Kinematics {
-            source: Source::TwistBeam,
+        let turn = place(1e-4, 0.0).ok_or("the arm does not rise")?.0 / 1e-4;
+        let table = Kinematics {
+            source,
             q0,
             dq,
             nq,
@@ -594,12 +619,10 @@ impl Kinematics {
             ns: 1,
             nodes,
             extrapolated,
-            roll_steer: Some(roll_steer),
+            roll_steer: None,
             recipe: None,
         };
-        // The coefficient is per metre of the table's own travel; `with_travel_scale` rescales it.
-        k.roll_steer = Some(roll_steer);
-        Ok(k)
+        Ok((table, turn))
     }
 
     /// The MacPherson strut from its points. `rack_full` is the rack's travel at full lock, m (a steered corner's
@@ -1201,6 +1224,34 @@ mod tests {
         let b = roll_steer(0.22, true, 0.03, -0.03);
         assert!((a - b).abs() < 1e-4 * a.abs().max(1e-3) + 1e-6, "{a} against {b}");
         assert!((roll_steer(0.22, true, 0.04, 0.0) * 1.5 - a).abs() < 1e-6);
+    }
+
+    /// A swing axle's left half axle: joint 0.10 m off the centre plane and 0.02 m above the wheel centre, square to the
+    /// wheel, turning about a line straight ahead.
+    fn half_axle(left: bool) -> ArmPoints {
+        let m = if left { 1.0 } else { -1.0 };
+        let (pivot, centre) = (DVec3::new(0.0, 0.10 * m, 0.30), DVec3::new(0.0, 0.67 * m, 0.28));
+        ArmPoints { pivot, axis: DVec3::X, centre, spin_axis: (centre - pivot).normalize() }
+    }
+
+    #[test]
+    fn a_swing_axles_wheel_stays_square_to_its_half_axle() {
+        for left in [true, false] {
+            let points = half_axle(left);
+            let k = Kinematics::swing_axle(points, (-0.10, 0.10)).unwrap();
+            assert_eq!((k.source, k.is_twist_beam()), (Source::SwingAxle, false));
+            for q in [-0.08f32, -0.03, 0.0, 0.04, 0.09] {
+                let pose = k.at(q, 0.0);
+                let shaft = pose.centre.as_dvec3() - points.pivot;
+                assert!((pose.centre.z - (0.28 + q)).abs() < 2e-5, "rise {q}");
+                assert!((shaft.length() - (points.centre - points.pivot).length()).abs() < 1e-5, "{q}");
+                assert!((shaft.normalize() - pose.spin_axis.as_dvec3()).length() < 1e-5, "{q}");
+                // The other wheel's travel is nothing to it.
+                assert_eq!(pose, k.at(q, 0.05), "{q}");
+            }
+            // Hanging, the wheel's top leans out (the shaft points down); compressed it leans in.
+            assert!(k.at(-0.08, 0.0).spin_axis.z < -0.15 && k.at(0.08, 0.0).spin_axis.z > 0.09, "left {left}");
+        }
     }
 
     #[test]

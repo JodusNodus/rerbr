@@ -6,7 +6,7 @@ use crate::aero::Aero;
 use crate::car::Car;
 use crate::defaults;
 use crate::driveline::Driveline;
-use crate::kinematics::{BeamPoints, Kinematics, SteerAxis, StrutPoints, WishbonePoints};
+use crate::kinematics::{ArmPoints, BeamPoints, Kinematics, SteerAxis, StrutPoints, WishbonePoints};
 use crate::suspension::Corner;
 use crate::BuildOptions;
 use glam::{DQuat, DVec3, Vec3};
@@ -148,8 +148,16 @@ pub fn build_core(spec: &SpecCar, options: BuildOptions, loose: bool) -> Result<
             let range = ((f64::from(q_range.0) / scale) as f32, (f64::from(q_range.1) / scale) as f32);
             Some(Kinematics::twist_beam(p, range, i % 2 == 0).ok()?.with_travel_scale(scale))
         });
+        let half_axle = half_axle_points(spec, i, centre, spin_toed).and_then(|p| {
+            let kin = Kinematics::swing_axle(p, q_range).ok()?;
+            let Some(ratio) = stated else { return Some(kin) };
+            let scale = f64::from(kin.at(0.0, 0.0).j.z) / ratio;
+            let range = ((f64::from(q_range.0) / scale) as f32, (f64::from(q_range.1) / scale) as f32);
+            Some(Kinematics::swing_axle(p, range).ok()?.with_travel_scale(scale))
+        });
         let kin = wishbone
             .or(beam)
+            .or(half_axle)
             .or_else(|| {
                 strut_points(spec, i, centre, spin).and_then(|mut p| {
                     let mut kin = Kinematics::strut(p, q_range, rack_full, front).ok()?;
@@ -377,6 +385,21 @@ fn beam_points(spec: &SpecCar, i: usize, centre: DVec3, spin: DVec3) -> Option<B
         arm_pivot: v(s.lower_arm_pivot?),
         arm_axis: v(s.lower_arm_axis?).normalize(),
         shear_centre: v(spec.axle_geometry[i / 2].beam_shear_centre?),
+        centre,
+        spin_axis: spin,
+    })
+}
+
+/// A swing axle's half axle from the core: the axis it turns about (`lower_arm_pivot`, `lower_arm_axis`). `None` for a corner
+/// of another kind, or without them.
+fn half_axle_points(spec: &SpecCar, i: usize, centre: DVec3, spin: DVec3) -> Option<ArmPoints> {
+    let s = &spec.suspension[i];
+    if s.kind? != rbr_car_spec::parts::SuspensionKind::SwingAxle {
+        return None;
+    }
+    Some(ArmPoints {
+        pivot: DVec3::from_array(s.lower_arm_pivot?),
+        axis: DVec3::from_array(s.lower_arm_axis?),
         centre,
         spin_axis: spin,
     })
