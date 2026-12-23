@@ -563,7 +563,7 @@ Reach (2026-12-03, set through the display mix; the eye-set ones refitted 2026-1
 - The reach is the whole air's (2026-12-23, `render/clear-air-haze`, `skylight::haze_at_eye`). The ground haze alone took it, the aerosol and the air came on top, and by day `DAY_HAZE` past 800 m:
   drawn against stated visibility 24.7 of 47 km clean, 18.9 of 33 maritime, 20.3 of 37 continental, 15 of 30 arid, 19.6 of 43 overcast, 6.1 of 10 hazy. The haze is now what the others leave of the reach (none
   in arid and overcast air, whose aerosol alone gives 30 and 36 km); `DAY_HAZE` is gone. Maritime aerosol scattering 0.14 to 0.07 per km; measured dry medians at European regional sites are mostly under 0.04
-  (Pandolfi et al. 2018), about doubled at 85 % humidity (Zieger et al. 2011, 2013). The volume lit the table's air with the mist's share and sun lobe (net 0.8 of the table's light at noon); it now takes the
+  (Pandolfi et al. 2018), about doubled at 85 % humidity (Cabauw 1.9-2.3 in continental air, as Tellus B 66, 22716 lists them; read in a search extract only). The volume lit the table's air with the mist's share and sun lobe (net 0.8 of the table's light at noon); it now takes the
   table's light whole, the mist's share and lobe only over what is thicker than the table's air. Theux 14:00 toward the sun, the air's share of the light at each view's hazier pixels (95th percentile) 0.57-0.80 to
   0.47-0.69, the air's own light there 0.55-0.66 of before.
   What the veil is not: the glare (under 0.2 of 255 on a frame's mean), the volume's lobe adding to the table's (it took light off). What else makes it: the exposure (3220 m, the wood beyond the field, contrast 0.11, 0.17
