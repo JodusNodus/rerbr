@@ -29,6 +29,8 @@ pub struct DriveState {
     ignition_held: f32,
     /// The work the brakes dissipated in the last step, J per wheel.
     brake_work: [f32; 4],
+    /// The torque the brakes took from the wheels in the last step, N m per wheel.
+    brake_torque: [f32; 4],
     /// A shift in progress.
     shift: Option<Shift>,
     /// The engine model the run chose, stepped once per step with this step's inputs.
@@ -97,6 +99,7 @@ impl DriveState {
             cranking: false,
             ignition_held: 0.0,
             brake_work: [0.0; 4],
+            brake_torque: [0.0; 4],
             shift: None,
             engine,
             heat: EngineHeat::new(heat::Params::for_power(peak_power)),
@@ -137,6 +140,12 @@ impl DriveState {
         self.brake_work
     }
 
+    /// The mean torque each brake took from its wheel in the last step, N m, positive from a wheel rolling forward (as
+    /// [`DriveState::brake_work`]'s order).
+    pub(crate) fn brake_torque(&self) -> [f32; 4] {
+        self.brake_torque
+    }
+
     pub fn place(&mut self, idle_rad_s: f32) {
         self.gear = 0;
         self.engine_speed = idle_rad_s;
@@ -144,6 +153,7 @@ impl DriveState {
         self.throttle = 0.0;
         self.clutch_torque = 0.0;
         self.brake_work = [0.0; 4];
+        self.brake_torque = [0.0; 4];
         self.running = true;
         self.cranking = false;
         self.ignition_held = 0.0;
@@ -213,6 +223,7 @@ impl DriveState {
         self.engine_speed = result.engine;
         self.clutch_torque = result.torque;
         self.brake_work = result.brake_work;
+        self.brake_torque = result.brake_torque;
         if !gearing.free && self.gear != 0 && self.engine_speed < d.idle_rad_s * defaults::STALL_SPEED_FRACTION {
             self.running = false;
         }

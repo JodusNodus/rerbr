@@ -723,7 +723,8 @@ impl Car {
     /// moving on its start linear and angular velocities. A hub feels the element (spring, bump rubber, damper, droop strap and the bars),
     /// its weight and the body's acceleration at it (so a falling body leaves it weightless), and the tyre's vertical
     /// force on the deflection against the plane (a spring on the tyre's own curve and a damper, never pulling), each
-    /// through the path's `J`, over the generalised mass `m_u |J|^2`. Returns the tyre's and the element's mean forces.
+    /// through the path's `J`, and the brake's torque on the knuckle through its turn about the axle, over the generalised
+    /// mass `m_u |J|^2`. Returns the tyre's and the element's mean forces.
     fn advance_hubs(&mut self, dt: f32, r: &Mat3, rack: f32, planes: &[Option<Plane>; 4]) -> [HubStep; 4] {
         let h = dt / HUB_SUBSTEPS as f32;
         let mut q: [f32; 4] = std::array::from_fn(|i| self.wheels[i].travel);
@@ -731,6 +732,7 @@ impl Car {
         let mut sums = [HubStep::default(); 4];
         let mut closing: [f32; 4] = std::array::from_fn(|i| self.wheels[i].closing);
         let omega = *r * self.ang_vel;
+        let brakes = self.drive_state.brake_torque();
         for s in 0..HUB_SUBSTEPS {
             let elapsed = s as f32 * h;
             let drift = self.vel_cg * elapsed;
@@ -752,7 +754,8 @@ impl Car {
                 let j = rotation * pose.j;
                 let element = c.element_force(q[i], qd[i]) + bars[i];
                 let mut tyre = 0.0;
-                let mut push = 0.0;
+                // The caliper turns its knuckle with the wheel, as the last step's brakes held it.
+                let mut push = brakes[i] * pose.spin_turn * c.side;
                 let mut crushed = false;
                 if let Some(plane) = &planes[i] {
                     let gap = plane.normal.dot(arm + drift - plane.point);
@@ -775,7 +778,7 @@ impl Car {
                         // The tyre's force through the path: normal load times `(n + t) . J_c`.
                         let radius = gap.clamp(0.5 * c.radius, c.radius);
                         let path = suspension::contact_path(&pose, rotation, j, plane.normal, radius);
-                        push = tyre * suspension::path_ratio(plane.normal, j, path, self.wheels[i].traction);
+                        push += tyre * suspension::path_ratio(plane.normal, j, path, self.wheels[i].traction);
                     }
                 }
                 if !crushed {

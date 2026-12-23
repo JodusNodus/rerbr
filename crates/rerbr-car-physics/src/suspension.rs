@@ -144,6 +144,22 @@ impl Corner {
         self.spring_force(length_rel) + bump_stop
     }
 
+    /// The travel where the spring and bump rubber carry `weight` (N) at the wheel with nothing moving: the car level at
+    /// rest, a beam's two wheels alike.
+    pub fn rest_travel(&self, weight: f32) -> f32 {
+        let (mut low, mut high) = (self.travel_min(), self.travel_max());
+        for _ in 0..40 {
+            let q = 0.5 * (low + high);
+            let rise = self.kin.at(q, if self.kin.is_twist_beam() { q } else { 0.0 }).j.z;
+            if self.static_force(q) < weight * rise {
+                low = q;
+            } else {
+                high = q;
+            }
+        }
+        0.5 * (low + high)
+    }
+
     /// The damping force along the element at compression `q` and its rate `rate` (m/s, positive compressing), N:
     /// each direction's two-slope curve ([`two_slope`]), plus the bump rubber's while it is engaged.
     pub fn damping_force(&self, q: f32, rate: f32) -> f32 {
