@@ -252,8 +252,8 @@ pub const SECTION: &str = "steering";
 pub const RATE_RANGE: std::ops::RangeInclusive<f32> = 0.5..=20.0;
 /// The stick's default rates in the releases without a fade ([`Settings::parse`]).
 const RATES_BEFORE_FADE: Rates = Rates { rise: 3.0, fall: 5.0 };
-/// The curve's range, percent of the fitted `k`.
-pub const CURVE_RANGE: std::ops::RangeInclusive<f32> = 0.0..=200.0;
+/// The curve's range, percent of the fitted `k`: more only reaches the square below 13 km/h.
+pub const CURVE_RANGE: std::ops::RangeInclusive<f32> = 0.0..=100.0;
 /// The speed fade's range, percent reduction at saturation speed.
 pub const FADE_RANGE: std::ops::RangeInclusive<f32> = 0.0..=95.0;
 /// The fade saturation speed's range, km/h.
@@ -601,7 +601,7 @@ mod tests {
     fn settings_round_trip_through_the_file_and_the_flags() {
         let defaults = Settings::default();
         assert_eq!(Settings::parse(""), defaults);
-        let text = "[steering]\nstick_dead_zone = 8\nstick_curve = 150\nstick_fade = 55\nstick_fade_speed = 180\nstick_slip_angle = 25\nkey_rise = 99\n";
+        let text = "[steering]\nstick_dead_zone = 8\nstick_curve = 80\nstick_fade = 55\nstick_fade_speed = 180\nstick_slip_angle = 25\nkey_rise = 99\n";
         let read = Settings::parse(text);
         assert_eq!(
             (
@@ -612,12 +612,12 @@ mod tests {
                 read.stick.slip_angle,
                 read.keys.rise,
             ),
-            (8.0, 1.5, 0.55, 180.0, 25.0, defaults.keys.rise)
+            (8.0, 0.8, 0.55, 180.0, 25.0, defaults.keys.rise)
         );
         assert_eq!(Settings::parse(&read.to_text()), read);
         let [_, stick, _, keys] = read.stepping_args();
         assert_eq!((Stick::parse(&stick), Rates::parse(&keys)), (Some(read.stick), Some(read.keys)));
-        assert_eq!(stick, "20,20,150,55,50,25", "180 km/h is 50 m/s on the command line");
+        assert_eq!(stick, "20,20,80,55,50,25", "180 km/h is 50 m/s on the command line");
         assert_eq!(Stick::parse("3,5,100").unwrap().fade, 0.0);
         assert_eq!(Stick::parse("1,2"), None);
         assert_eq!(Stick::parse("3,5,100,99,50,30"), None);

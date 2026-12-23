@@ -130,30 +130,13 @@ impl Gamepad {
         rows.full(|ui| {
             ui.vertical(|ui| {
                 ui.add_space(9.0);
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new("Stick response").color(TEXT_LABEL));
-                    if self.advanced {
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            ui.add(
-                                DragValue::new(&mut settings.stick.curve)
-                                    .range(0.0..=*steering::CURVE_RANGE.end() / 100.0)
-                                    .speed(0.005)
-                                    .fixed_decimals(2)
-                                    .suffix("×"),
-                            )
-                            .on_hover_text(RESPONSE_HELP);
-                        });
-                    }
-                });
+                ui.label(RichText::new("Stick response").color(TEXT_LABEL));
                 response_slider(ui, &mut settings.stick.curve);
                 let half = self.response(settings.stick).target(active(settings, 0.5)) * 100.0;
                 kit::hint(
                     ui,
                     &format!("Half stick gives {half:.1}% lock at {:.0} km/h and {} slip.", self.speed, deg(self.slip)),
                 );
-                if settings.stick.curve > 1.0 {
-                    kit::hint(ui, "Above 1×, the same soft curve starts at a lower speed.");
-                }
                 ui.add_space(10.0);
             });
         });
@@ -259,7 +242,7 @@ fn response_slider(ui: &mut Ui, curve: &mut f32) {
         ui.visuals_mut().widgets.inactive.bg_fill = crate::theme::TEXT;
         ui.visuals_mut().widgets.hovered.bg_fill = crate::theme::TEXT;
         ui.visuals_mut().widgets.active.bg_fill = crate::theme::TEXT;
-        // A higher multiplier typed in Advanced must survive opening or hiding the slider.
+        // Showing the slider must not round a value set between its steps.
         ui.add(
             egui::Slider::new(curve, 0.0..=1.0)
                 .clamping(egui::SliderClamping::Edits)
@@ -409,7 +392,7 @@ mod tests {
         crate::theme::apply(&ctx);
         let mut page = Gamepad { open: true, advanced: true, ..Default::default() };
         let mut settings = Settings::default();
-        settings.stick.curve = 1.5;
+        settings.stick.curve = 0.9999;
         settings.stick.fade = 0.0;
         let saved = settings;
         let out = frame(&mut page, &mut settings, Some(-0.5), None, &ctx);

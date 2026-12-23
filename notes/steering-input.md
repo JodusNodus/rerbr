@@ -72,15 +72,18 @@ off the lock is always 1 and the same release angle still controls the curve. Th
 including when the driver holds the stick still.
 
 At constant lock, both rates scale with that lock. As the lock shrinks when a slide ends, the steering
-magnitude at the start of the return is a floor for the return rate's scale. This keeps the time to centre within the configured return time (rounded to a tick), even
-at 95% fade. Reaching the target or centre, turning further or switching inputs ends that return. A turn
-on the opposite side starts at the current lock's normal rate.
+magnitude at the start of the return is a floor for the return rate's scale. This keeps the time to centre
+within the configured return time (rounded to a tick), even at 95% fade. Reaching the target or centre,
+turning further or switching inputs ends that return. A turn on the opposite side starts at the current
+lock's normal rate.
 
-- Defaults are 5% inner and 5% outer deadzone, 20/s turn, 20/s return (0.05 s each), 1× response, 75% fade at 180 km/h and
-  40° release. Keyboard defaults are 2.5/s turn and 5/s return. The launcher displays times across the lock.
+- Defaults are 5% inner and 5% outer deadzone, 20/s turn, 20/s return (0.05 s each), 100% response, 75% fade at
+  180 km/h and 40° release. Keyboard defaults are 2.5/s turn and 5/s return. The launcher displays times across the
+  lock.
 - The existing `[steering]` fields stay valid. A file without `stick_fade` whose rates are 3 and 5 (alpha.8 to alpha.11
-  saved those defaults in every file) takes the new default rates; other rates are kept. Outer deadzone is `100 - stick_saturation` in percent.
-  Curve and fade stay in percent on disk and the command line. The file stores km/h and the command uses m/s.
+  saved those defaults in every file) takes the new default rates; other rates are kept. Outer deadzone is
+  `100 - stick_saturation` in percent. Curve and fade stay in percent on disk and the command line. The file stores
+  km/h and the command uses m/s. Response stops at 100%: more only reaches the square below 13 km/h.
 - The replay header keeps the stepping arguments: `--stick-steering RISE,FALL,CURVE,FADE,FADE_SPEED_MPS,SLIP_ANGLE`
   (defaults `20,20,100,75,50,40`), the release angle even at zero fade. The releases up to alpha.11 wrote
   `RISE,FALL,CURVE`: their replays keep the curve on NotifyA's speed, with no fade (`Stick::legacy`).
@@ -104,9 +107,8 @@ too small and unlike the others: left out).
 
 - Unit tests: the square gate, dead zone and saturation; the curve's ends (0 and full lock at every speed) and its k;
   time to full lock and back at the rates; fade while accelerating, sliding and straightening with the stick held;
-  cell 1 and 3 overrides, and the grid's path without the flags. Both replay headers step at
-  300 km/h with slip. Launcher tests exercise separate resets, simulated
-  stick input and manual chart dragging.
+  cell 1 and 3 overrides, and the grid's path without the flags. Both replay headers step at 300 km/h with slip.
+  Launcher tests exercise separate resets, simulated stick input and manual chart dragging.
 - `scripts/rust-check.sh`; the gate once (nothing in `--boot` changes).
 - Not verified here: a real pad on any platform (no pad on this machine). evdev's gamepad mark and axis pairs follow
   the kernel's gamepad convention; SDL's come from its mapping (the SDL path compiles on Linux for its test only, and
