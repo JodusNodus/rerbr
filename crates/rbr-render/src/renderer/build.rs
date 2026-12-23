@@ -707,6 +707,7 @@ impl Renderer {
             ground_light,
             wetness,
             car_dirt: Default::default(),
+            car_wheels: None,
             cabin_sun: None,
             car_body: None,
             parts: Default::default(),

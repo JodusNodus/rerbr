@@ -273,6 +273,8 @@ pub struct Playback {
     mirrors: Vec<crate::mirrors::Glass>,
     /// The car drawn at the physics' newest step ([`Playback::lead_to`]): the frame it moves on, the step and the pose.
     lead: Option<(usize, u32, CarPose)>,
+    /// Where the wheels are in the model, for the body's dirt ([`Renderer::set_car_wheels`]).
+    wheels: crate::dirt::Wheels,
 }
 
 impl Playback {
@@ -305,7 +307,14 @@ impl Playback {
         let (offset, places) = rest_places(std::array::from_fn(|k| drive.mean_centre(k)), rest, drive.root);
         let wheel_shift = std::array::from_fn(|k| places[k] - drive.mean_centre(k));
         let wheel_ride = std::array::from_fn(|k| places[k] - offset - model_to_body().transform_point3(rest[k]));
+        let radius = parts
+            .iter()
+            .filter(|part| part.effect.wheel.is_some())
+            .filter_map(|part| round_bounds(&part.rest, part.wheel?.1))
+            .map(|bounds| bounds.half_extent.y)
+            .fold(0.0, f32::max);
         let mut playback = Playback {
+            wheels: crate::dirt::Wheels::of(rest, radius),
             drive,
             parts,
             offset,
@@ -896,6 +905,7 @@ impl Playback {
             .collect();
         renderer.set_lamps(&lamps);
         renderer.set_car_body(body);
+        renderer.set_car_wheels(self.wheels);
         let mirrors: Vec<_> = self.mirrors.iter().filter(|_| self.interior).map(|glass| glass.placed(body)).collect();
         renderer.set_mirrors(&mirrors);
     }
@@ -957,6 +967,7 @@ impl Playback {
             .collect();
         renderer.set_lamps(&lamps);
         renderer.set_car_body(body);
+        renderer.set_car_wheels(self.wheels);
         let mirrors: Vec<_> = self.mirrors.iter().filter(|_| interior).map(|glass| glass.placed(body)).collect();
         renderer.set_mirrors(&mirrors);
     }
