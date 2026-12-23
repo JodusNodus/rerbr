@@ -151,7 +151,8 @@ pub fn build_core(spec: &SpecCar, options: BuildOptions, loose: bool) -> Result<
             wishbone
                 .or(beam)
                 .or_else(|| {
-                    strut_points(spec, i, centre, spin).and_then(|mut p| {
+                    // A steered strut's toe is its tie rod's, trimmed below; a fixed one's is on its spin axis.
+                    strut_points(spec, i, centre, if front { spin } else { spin_toed }).and_then(|mut p| {
                         let mut kin = Kinematics::strut(p, q_range, rack_full, front).ok()?;
                         // Trimmed until the wheel's heading at the centred rack is the toe (found from the heading's
                         // change per metre of trim).

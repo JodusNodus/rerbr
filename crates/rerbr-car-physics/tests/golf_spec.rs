@@ -159,6 +159,30 @@ fn the_axles_static_camber_and_toe_are_the_wheels_at_rest() {
     }
 }
 
+/// A rear strut, with no rack to trim its rod by, stands at its stated toe too: the front's struts put on the rear axle.
+#[test]
+fn a_rear_strut_stands_at_its_camber_and_toe() {
+    let mut spec = spec();
+    let back = spec.wheelbase.unwrap();
+    for w in 0..2 {
+        let mut s = spec.suspension[w].clone();
+        let pose = s.at_init.as_mut().unwrap();
+        let points = [&mut s.lower_arm_pivot, &mut s.rack_end, &mut pose.lower_ball_joint, &mut pose.tie_rod_outer];
+        points.into_iter().for_each(|p| p.as_mut().unwrap()[0] -= back);
+        s.top_mounts.iter_mut().for_each(|p| p[0] -= back);
+        (pose.hub[0], pose.contact[0]) = (pose.hub[0] - back, pose.contact[0] - back);
+        spec.suspension[w + 2] = s;
+        spec.corners[w + 2] = spec.corners[w].clone();
+    }
+    spec.axles[1].static_camber_deg = Some(-1.0);
+    spec.axles[1].static_toe_deg = Some(0.25);
+    let car = rerbr_car_physics::build(&spec).expect("builds");
+    assert_eq!(car.kinematics(2).source, rerbr_car_physics::kinematics::Source::Strut);
+    for (camber, toe) in &stance(&spec, None)[2..] {
+        assert!((camber + 1.0).abs() < 0.05 && (toe - 0.25).abs() < 0.02, "camber {camber}, toe-in {toe}");
+    }
+}
+
 /// A kit's parts and ride height leave the body's points where they are, its centre of gravity with them (body-fixed in
 /// the spec): the car stands higher on gravel by its wheels alone.
 #[test]
