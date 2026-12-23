@@ -13,8 +13,9 @@
 //! [`Dials::next_mode`] cycles from 1 (the plugin's End key). `UpShift` is the engine speed past the car's own upshift
 //! point for the gear (its VCU's `Gear<N>Upshift`, off where that is 0), `RPMPercent` the engine speed's share of its
 //! `RPMLimit`. A `Damage` element shows the HUD's body damage for every part (the live drive reports no part damage),
-//! a `Pie` the wedge from its first angle, clockwise. The values the live drive does not report are fixed: warm oil, a
-//! steady oil pressure while the engine runs, whole tyres; the warning lights follow the HUD's lamps. The emissive
+//! a `Pie` the wedge from its first angle, clockwise. The values the live drive does not report are fixed: whole tyres,
+//! and for a car without them (NGP's, a recording) warm oil at a steady pressure while the engine runs; the warning
+//! lights follow the HUD's lamps. The emissive
 //! masks light the faces (`backlit` in `shader.wgsl`): a needle gauge's as a dial's backlight, the others' as a
 //! display's. `Pulse` effects are not drawn.
 
@@ -24,6 +25,7 @@ use crate::start_board::Rgba;
 use glam::Vec2;
 use rbr_formats::dds;
 use rbr_formats::rbrhud::{self, Atlas, Config, Element, Font, Kind};
+use rbr_recording::dash::Oil;
 use rbr_recording::shift::ShiftPoints;
 use std::path::Path;
 use std::sync::Arc;
@@ -34,7 +36,7 @@ pub mod gpu;
 const STEP: f32 = 1.0 / 240.0;
 /// Angles are compared at this resolution, degrees, so a settled needle does not redraw its region.
 const ANGLE_STEP: f32 = 0.01;
-/// Ours: the values the live drive does not report (the water temperature without a digidash).
+/// Ours: the values shown where the live drive does not report them (NGP's car has no oil values, a recording none).
 const COOLANT_C: f32 = 85.0;
 const OIL_C: f32 = 95.0;
 const OIL_BAR: f32 = 4.0;
@@ -48,6 +50,10 @@ const TYRE_HEALTH: f32 = 1.0;
 const PIE_STEP: f32 = 10.0;
 const PSI_PER_BAR: f32 = 14.503_774;
 const PA_PER_BAR: f32 = 1.0e5;
+/// A needle's spring, stiffness x speed, and its damping ratio where its gauge names none.
+const SPRING: f32 = 30.0;
+const SPRING_SPEED: f32 = 10.0;
+const DAMPING: f32 = 1.0;
 
 /// The live values the dials show.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -73,11 +79,34 @@ pub struct Values {
     pub engine: bool,
     pub battery: bool,
     pub stalled: bool,
-    /// The car's shift points and rev limit (the live drive's SHF1), the battery's voltage (DSH1) and the HUD's body
-    /// damage, 0 to 1.
+    /// The car's shift points and rev limit (the live drive's SHF1), the battery's voltage and the oil (DSH1) and the
+    /// HUD's body damage, 0 to 1.
     pub shift: Option<ShiftPoints>,
     pub volts: Option<f32>,
+    pub oil: Option<Oil>,
     pub body: Option<f32>,
+}
+
+/// The readings a gauge shows, live where the car reports them.
+impl Values {
+    /// Degrees C.
+    pub fn coolant_temperature(&self) -> f32 {
+        self.water.unwrap_or(COOLANT_C)
+    }
+
+    /// Degrees C.
+    pub fn oil_temperature(&self) -> f32 {
+        self.oil.map_or(OIL_C, |oil| oil.temperature)
+    }
+
+    /// Bar over the air.
+    pub fn oil_pressure(&self) -> f32 {
+        self.oil.map_or(if self.stalled { 0.0 } else { OIL_BAR }, |oil| oil.pressure)
+    }
+
+    pub fn battery_voltage(&self) -> f32 {
+        self.volts.unwrap_or(BATTERY_V)
+    }
 }
 
 /// The engine speed `rpm` past the upshift point of gear `gear` (as [`Values::gear`]), and under its downshift point;
@@ -92,10 +121,8 @@ fn past(shift: &ShiftPoints, gear: i32, rpm: f32) -> (Option<f32>, Option<f32>) 
 fn telemetry(name: &str, values: &Values, distance_km: f32) -> f32 {
     let flag = |on: bool| f32::from(u8::from(on));
     let distance_km = values.odometer.map_or(distance_km, |m| m / 1000.0);
-    let coolant = values.water.unwrap_or(COOLANT_C);
     let (up, down) = values.shift.map_or((None, None), |s| past(&s, values.gear, values.rpm));
     let limit = values.shift.map_or(0.0, |s| s.limit);
-    let oil_bar = if values.stalled { 0.0 } else { OIL_BAR };
     let name = name.to_ascii_lowercase();
     if name.starts_with("damage") {
         return values.body.unwrap_or(0.0);
@@ -122,11 +149,11 @@ fn telemetry(name: &str, values: &Values, distance_km: f32) -> f32 {
         "turbopressurebar" => values.boost.unwrap_or(0.0) / PA_PER_BAR,
         "turbopressurepsi" => values.boost.unwrap_or(0.0) / PA_PER_BAR * PSI_PER_BAR,
         "countdownended" => flag(values.race_time > 0.0),
-        "coolanttemperaturec" | "radiatorcoolanttemperaturec" => coolant,
-        "oiltemperaturec" => OIL_C,
-        "oilpressurebar" => oil_bar,
-        "oilpressurepsi" => oil_bar * PSI_PER_BAR,
-        "batteryvoltage" => values.volts.unwrap_or(BATTERY_V),
+        "coolanttemperaturec" | "radiatorcoolanttemperaturec" => values.coolant_temperature(),
+        "oiltemperaturec" => values.oil_temperature(),
+        "oilpressurebar" => values.oil_pressure(),
+        "oilpressurepsi" => values.oil_pressure() * PSI_PER_BAR,
+        "batteryvoltage" => values.battery_voltage(),
         "handbrakeon" => flag(values.handbrake > 0.5),
         "inputthrottle" | "inputthrottleprocessed" => values.throttle,
         "inputbrake" => values.brake,
@@ -312,12 +339,22 @@ fn text_quads(text: &str, font: &Font, justification: &str, element: &Element) -
 
 /// A needle's angle and turn rate, degrees and degrees per second.
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct Needle {
-    angle: f32,
+pub(crate) struct Needle {
+    pub(crate) angle: f32,
     rate: f32,
 }
 
 impl Needle {
+    /// A needle at rest at `angle`.
+    pub(crate) fn at(angle: f32) -> Needle {
+        Needle { angle, rate: 0.0 }
+    }
+
+    /// Moves towards `target` for `dt` seconds on the spring of a gauge that names none.
+    pub(crate) fn ease(self, target: f32, dt: f32) -> Needle {
+        self.follow(target, dt, SPRING * SPRING_SPEED, DAMPING)
+    }
+
     /// Moves towards `target` for `dt` seconds as a spring of stiffness `k` and damping ratio `zeta`.
     fn follow(self, target: f32, dt: f32, k: f32, zeta: f32) -> Needle {
         let steps = (dt / STEP).ceil().max(1.0);
@@ -546,10 +583,10 @@ impl Face {
                     let target = through(&rotating.map, v);
                     let moved = match (*needle, dt) {
                         (Some(state), Some(dt)) => {
-                            let k = rotating.spring.unwrap_or(30.0) * rotating.speed.unwrap_or(10.0);
-                            state.follow(target, dt, k.max(1.0), rotating.damping.unwrap_or(1.0))
+                            let k = rotating.spring.unwrap_or(SPRING) * rotating.speed.unwrap_or(SPRING_SPEED);
+                            state.follow(target, dt, k.max(1.0), rotating.damping.unwrap_or(DAMPING))
                         }
-                        _ => Needle { angle: target, rate: 0.0 },
+                        _ => Needle::at(target),
                     };
                     *needle = Some(moved);
                     let angle = (moved.angle / ANGLE_STEP).round() * ANGLE_STEP;
@@ -746,6 +783,18 @@ mod tests {
         assert_eq!(telemetry("DownShift", &values(3, 3000.0), 0.0), 640.0);
         assert_eq!(telemetry("RPMPercent", &values(2, 3750.0), 0.0), 50.0);
         assert_eq!(telemetry("UpShift", &Values { rpm: 9000.0, ..Values::default() }, 0.0), NO_SHIFT);
+    }
+
+    #[test]
+    fn the_engine_s_values_are_live_where_the_car_reports_them() {
+        let names = ["CoolantTemperatureC", "OilTemperatureC", "OilPressureBar", "OilPressurePsi", "BatteryVoltage"];
+        let read = |values: Values| names.map(|n| telemetry(n, &values, 0.0));
+        let oil = Some(Oil { temperature: 104.0, pressure: 2.0 });
+        let live = Values { water: Some(91.0), oil, volts: Some(12.4), ..Values::default() };
+        assert_eq!(read(live), [91.0, 104.0, 2.0, 2.0 * PSI_PER_BAR, 12.4]);
+        assert_eq!(read(Values::default()), [COOLANT_C, OIL_C, OIL_BAR, OIL_BAR * PSI_PER_BAR, BATTERY_V]);
+        let stalled = read(Values { stalled: true, ..Values::default() });
+        assert_eq!((stalled[2], stalled[3]), (0.0, 0.0), "no pressure from a stopped engine");
     }
 
     #[test]

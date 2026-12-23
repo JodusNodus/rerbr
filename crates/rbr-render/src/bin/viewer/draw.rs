@@ -103,10 +103,18 @@ pub fn draw_world(
     }
 }
 
-/// Turns the cockpit's dials to the frame shown, `dt` seconds on (none: a still frame).
+/// Turns the cockpit's dials to the frame shown, `dt` seconds on (none: a still frame), and eases the needle meshes that
+/// ease ([`draw_car`] turns them).
 pub fn update_dials(scene: &mut Scene, renderer: &mut Renderer, dt: Option<f32>) {
-    if let (Some(dials), Some(playback)) = (&mut scene.dials, &scene.playback) {
-        dials.update(&dial_values(playback, scene.live.as_ref()), dt, renderer);
+    let Some(playback) = scene.playback.as_ref().filter(|_| scene.dials.is_some() || scene.needles.is_some()) else {
+        return;
+    };
+    let values = dial_values(playback, scene.live.as_ref());
+    if let Some(needles) = &mut scene.needles {
+        needles.ease(&values, dt);
+    }
+    if let Some(dials) = &mut scene.dials {
+        dials.update(&values, dt, renderer);
     }
 }
 
@@ -258,6 +266,7 @@ fn dial_values(playback: &Playback, live: Option<&Live>) -> dials::Values {
         steering,
         shift: hud.and_then(|h| h.shift),
         volts: hud.and_then(|h| h.volts),
+        oil: hud.and_then(|h| h.oil),
         body: view.body,
     }
 }

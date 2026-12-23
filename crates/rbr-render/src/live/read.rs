@@ -197,6 +197,7 @@ fn read_frame_records(frame: Vec<u8>, reader: &mut impl Read) -> Result<LiveFram
         }
     }
     hud.volts = dash.as_ref().map(|d| d.battery);
+    hud.oil = dash.as_ref().and_then(|d| d.oil);
     let mut count = [0; 4];
     reader.read_exact(&mut count).map_err(|e| format!("the live process's scenery count: {e}"))?;
     let count = u32::from_le_bytes(count) as usize;
