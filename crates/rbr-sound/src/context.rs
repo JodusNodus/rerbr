@@ -25,6 +25,8 @@ pub struct Context {
     pub woods: f32,
     /// The people standing along the stage (`cues::crowd`); shared, as they stay where they are.
     pub people: Arc<[Group]>,
+    /// The people cheering at the car they put back on the road, while they do.
+    pub cheering: Option<Group>,
 }
 
 /// The driver's controls the SND1 record leaves out, each 0 to 1.

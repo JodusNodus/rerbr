@@ -261,7 +261,8 @@ impl App {
         if let Some(sound) = &mut self.sound {
             if let (Some((sounds, school_stop, school_ids, school)), Some(playback)) = (heard, &self.scene.playback) {
                 if let Some(mounts) = &self.scene.mounts {
-                    let lens = self.shown.lens(playback, mounts, None, self.look, self.fov);
+                    let scripted = self.scene.actors.camera().2;
+                    let lens = self.shown.lens(playback, mounts, scripted, self.look, self.fov);
                     let interior = self.shown.car_view().interior();
                     sound.set_scene(rbr_render::sound::scene(
                         &lens,
@@ -277,7 +278,7 @@ impl App {
                     self.scene.roadside.as_ref(),
                     Some(playback.sample()),
                     self.scene.live.as_ref().and_then(|live| live.hud.car),
-                    &self.scene.people,
+                    (&self.scene.people, self.scene.actors.cheering()),
                 ));
                 sounds.iter().for_each(|s| sound.step(s));
                 self.school_frame = self.school_frame.wrapping_add(1);

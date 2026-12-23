@@ -116,7 +116,8 @@ pub fn scene(lens: &Lens, car: &CarPose, inside: bool, replay: bool, roadside: O
 /// The frame's context for the sound (`rbr_sound::Context`, ours), everything it hears besides the steps' records,
 /// read from what the frame shows and never written: the water under the wheels ([`water`]), the
 /// windscreen ([`glass`]), the verge ([`verge`]) and the woods about the car ([`Roadside::woods`]), the drive's
-/// `sample` for the brake and handbrake controls, the HUD's car `status` for the damage, and the stage's `people`.
+/// `sample` for the brake and handbrake controls, the HUD's car `status` for the damage, and the stage's `people` with
+/// those `cheering` at the car.
 /// Each part is left at its default without its source, which plays as 1.02 does.
 pub fn context(
     particles: Option<&Particles>,
@@ -124,7 +125,7 @@ pub fn context(
     roadside: Option<&Roadside>,
     sample: Option<&Sample>,
     status: Option<CarStatus>,
-    people: &std::sync::Arc<[Group]>,
+    (people, cheering): (&std::sync::Arc<[Group]>, Option<Group>),
 ) -> Context {
     Context {
         water: particles.map(water),
@@ -134,6 +135,7 @@ pub fn context(
         damage: status.map(|s| Damage { body: f32::from(s.systems[BODYWORK]) / 4.0, tyres: s.tyres }),
         woods: roadside.zip(sample).map_or(0.0, |(r, s)| r.woods(Vec3::from(s.car.position).truncate())),
         people: people.clone(),
+        cheering,
     }
 }
 
@@ -279,6 +281,7 @@ pub fn events(events: &[Event], helicopter: Option<Vec3>) -> Events {
             .iter()
             .filter_map(|e| if let Event::Birdstrike(p) = e { Some(physics(*p)) } else { None })
             .collect(),
+        landed: events.iter().find_map(|e| if let Event::RecoveryLanded(p) = e { Some(physics(*p)) } else { None }),
         rescue_called: events.iter().any(|e| matches!(e, Event::RescueCalled(_))),
     }
 }

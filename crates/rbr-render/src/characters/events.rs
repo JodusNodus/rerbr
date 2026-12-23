@@ -1,9 +1,16 @@
-//! The scripted events on the stage's actors (`notes/gameplay.md` "Scripted events"): the car-flip spectators and
-//! camera, and the bird strike's windscreen point. The rescue helicopter is ours ([`crate::rescue`]).
+//! The scripted events on the stage's actors (`notes/gameplay.md` "Scripted events"): the outside assistance's recovery
+//! (ours, [`crate::recovery`]) and the bird strike's windscreen point. The rescue helicopter is ours
+//! ([`crate::rescue`]).
 
 use super::load::Role;
-use super::scripted::{self, Event, Flip, HostCall};
+use super::scripted::{self, Event, HostCall};
 use super::{Characters, OnLine};
+use crate::camera::Lens;
+use crate::particles::Fall;
+use crate::playback::Playback;
+use crate::recovery::{self, About, Call, Recovery, Scene, Staged};
+use crate::rescue::site::local_probe;
+use crate::stage::Stage;
 use glam::{Mat4, Vec3};
 
 impl Characters {
@@ -12,8 +19,9 @@ impl Characters {
         std::mem::take(&mut self.events)
     }
 
-    /// The flip spectators for one frame (the HUD tick follows the frame's steps).
-    pub(super) fn scripted(&mut self, car: OnLine, dt: f32) {
+    /// The outside assistance for one frame: a call starts a recovery ([`crate::recovery`]), whose crew stands where its
+    /// scene has them now.
+    pub(super) fn recover(&mut self, car: OnLine, dt: f32) {
         let emitted = match (self.assist, car.assist) {
             (Some(before), Some(now)) => now.emitted(before),
             _ => None,
@@ -21,75 +29,106 @@ impl Characters {
         if car.assist.is_some() {
             self.assist = car.assist;
         }
-        match self.flip_timer.tick(dt, emitted) {
-            Some(Flip::Start(code)) => self.flip_start(car, code),
-            Some(Flip::End) => {
-                // The camera's handler goes back to the mode before (ours: also while the helicopter runs, whose
-                // camera comes first, `crate::actors::Actors::camera`).
-                self.flip_camera = None;
-                // flag 1: every active spectator is released.
-                for actor in &mut self.actors {
-                    if matches!(actor.spawn.role, Role::Flip(_)) {
-                        actor.active = false;
-                    }
-                }
-                self.events.push(Event::FlipEnd);
-            }
-            None => {}
+        if let Some(code) = emitted {
+            // Its left side's height says which side it lies on.
+            let left = car.body.x_axis.y;
+            let side = (left.abs() > 0.5).then_some(-left.signum());
+            self.recovery = Some(Recovery::new(Call { at: self.time, over: code == 1, side }));
+            self.events.push(Event::RecoveryCalled(code));
         }
+        if self.recovery.as_ref().is_some_and(|recovery| recovery.over(self.time, car.position)) {
+            self.recovery = None;
+            self.place_crew();
+        }
+        let Some(recovery) = &self.recovery else { return };
+        let (t, scene) = (recovery.since(self.time), recovery.scene.as_ref());
+        if let Some(scene) = scene.filter(|scene| scene.landed().is_some_and(|at| t - dt < at && at <= t)) {
+            self.events.push(Event::RecoveryLanded(scene.place()));
+            let wheels = scene.falls_on().into_iter();
+            self.falls.extend(wheels.map(|(wheel, at)| Fall { frame: self.frames, wheel, at }));
+        }
+        self.place_crew();
     }
 
-    /// The car-flip camera (mode 13, `FUN_00487980`) while the spectators run, with field of view `fov` (the mode
-    /// sets the game's 75).
-    pub fn flipcam(&self, fov: f32) -> Option<crate::camera::Lens> {
-        let (eye, look) = self.flip_camera?;
-        Some(crate::camera::Lens {
-            eye,
-            forward: (look - eye).normalize_or(Vec3::Z),
-            up: Vec3::Y,
-            fov,
-            near: crate::coords::NEAR,
-        })
-    }
-
-    /// The flip handler's start (0x43d550): the group's spectators shown, their clip from its start. Ours: our helpers
-    /// at the car's side pushing it ([`super::crowd::flip_spot`]), where the retail ones stood at the car's driveline
-    /// point and ran their clip's way.
-    fn flip_start(&mut self, car: OnLine, code: u32) {
-        let (group, turn) = scripted::flip_group(code);
-        let Some(point) = self.track_point(car.track) else { return };
-        // The camera's handler of the same signal (ours: also while the helicopter runs, whose camera comes first).
-        let physics = |v: Vec3| Vec3::new(v.x, v.z, v.y);
-        let probe = self.probe.as_deref();
-        let segment = |a, b| probe.and_then(|p| p.segment(a, b)).map(|hit| hit.point);
-        self.flip_camera = scripted::flip_camera(physics(point), physics(car.direction), code, segment)
-            .map(|(eye, look)| (physics(eye), physics(look)));
-        let ground = |at: Vec3| {
-            let p = physics(at);
-            segment(p + Vec3::Z * 3.0, p - Vec3::Z * 4.0).map(|hit| hit.z)
-        };
+    /// Puts a recovery's crew where its scene has them now; away without one.
+    fn place_crew(&mut self) {
+        let shown = self.recovery.as_ref().zip(self.car);
+        let shown = shown.and_then(|(r, car)| Some((r.scene.as_ref()?, r.since(self.time), car.body)));
         for actor in &mut self.actors {
-            let Role::Flip(n) = actor.spawn.role else { continue };
-            if !group.contains(&n) {
-                continue;
+            let Role::Recovery(k) = actor.spawn.role else { continue };
+            actor.moment = shown.and_then(|(scene, t, body)| scene.helper(k, t, &body));
+            actor.active = actor.moment.is_some();
+            if let Some(moment) = actor.moment {
+                actor.placement = moment.placement;
             }
-            let (at, yaw) = super::crowd::flip_spot(car.position, point, car.direction, turn, n - group.start, ground);
-            actor.placement = Mat4::from_translation(at) * Mat4::from_rotation_y(yaw);
-            actor.clip = Some((super::crowd::Clip::Push as usize, self.time));
-            actor.state = 0.0;
-            actor.active = true;
         }
-        self.events.push(Event::FlipStart(code));
     }
 
-    /// The driveline's point at the car's driveline position `track` (`Split17C`'s `BlendB`), in stage axes.
-    fn track_point(&self, track: f32) -> Option<Vec3> {
-        let i = (track.max(0.0) as usize).min(self.driveline.len().checked_sub(1)?);
-        let a = &self.driveline[i].vectors[0];
-        let b = &self.driveline.get(i + 1).unwrap_or(&self.driveline[i]).vectors[0];
-        let t = track - i as f32;
-        let p = Vec3::new(a.x, a.y, a.z).lerp(Vec3::new(b.x, b.y, b.z), t.clamp(0.0, 1.0));
-        Some(Vec3::new(p.x, p.z, p.y))
+    /// Plans the scene of a recovery whose car the physics has placed ([`Scene::plan`]), with the `playback`'s car on
+    /// the `stage`.
+    pub fn plan_recovery(&mut self, stage: &Stage, playback: &Playback) {
+        let placed = self.assist.is_some_and(|assist| assist.countdown <= 0.0);
+        let (Some(recovery), Some(car)) = (&mut self.recovery, self.car) else { return };
+        if !placed || recovery.planned {
+            return;
+        }
+        let started = std::time::Instant::now();
+        // Not our people, who are looked at by where they stand; the stage's props are in the way.
+        let ours = self.actors.iter().filter(|actor| actor.spawn.load.starts_with("ours:"));
+        let skip: Vec<usize> = ours.flat_map(|actor| &actor.slots).copied().collect();
+        let centre = Vec3::new(car.position.x, car.position.z, car.position.y);
+        let probe =
+            |cut_out| local_probe(&stage.meshes, &skip, self.probe.as_deref(), (centre, recovery::REACH), cut_out);
+        let standing = self.actors.iter().filter(|actor| actor.active && actor.spawn.role == Role::Stage);
+        let people = standing.map(|actor| actor.placement.w_axis.truncate());
+        let people = people.filter(|at| at.distance(car.position) < recovery::REACH).collect();
+        let road = road_near(&self.driveline, car.position);
+        let about = About { ground: probe(false), blocks: probe(true), people, road };
+        let probed = started.elapsed();
+        recovery.scene = Scene::plan(&recovery.call, &playback.shape(stage), &car.body, &self.rigs, &about);
+        recovery.planned = true;
+        eprintln!(
+            "recovery: {}, seen {:.2} of 1, planned in {:.0} ms ({:.0} probing)",
+            if recovery.call.over { "righting" } else { "pushing" },
+            recovery.scene.as_ref().map_or(0.0, Scene::score),
+            started.elapsed().as_secs_f64() * 1000.0,
+            probed.as_secs_f64() * 1000.0
+        );
+        self.place_crew();
+    }
+
+    /// The recovery's scene, once planned, and the seconds since its call.
+    fn recovering(&self) -> Option<(&Scene, f32)> {
+        let recovery = self.recovery.as_ref()?;
+        Some((recovery.scene.as_ref()?, recovery.since(self.time)))
+    }
+
+    /// The recovery's camera while its scene runs.
+    pub fn recovery_lens(&self) -> Option<Lens> {
+        let (scene, t) = self.recovering()?;
+        scene.lens(t)
+    }
+
+    /// The car as the recovery's scene has it.
+    pub fn recovery_car(&self) -> Option<Staged> {
+        let (scene, t) = self.recovering()?;
+        scene.car(t, &self.car?.body)
+    }
+
+    /// Where a recovery's crew cheers, stage axes.
+    pub fn cheering(&self) -> Option<Vec3> {
+        let (scene, t) = self.recovering()?;
+        scene.cheers(t).then(|| scene.place())
+    }
+
+    /// The wheels a recovery's car fell on since the last call.
+    pub fn take_falls(&mut self) -> Vec<Fall> {
+        std::mem::take(&mut self.falls)
+    }
+
+    /// How dark the recovery's cuts make the picture, 0 to 1.
+    pub fn recovery_shade(&self) -> f32 {
+        self.recovery.as_ref().map_or(0.0, |recovery| recovery.shade(self.time))
     }
 
     /// `E02AnimUpdate`'s pair loop for a character placed at the car. `c` (the bird strike's only flag) moves it to
@@ -101,7 +140,7 @@ impl Characters {
         let Some(car) = self.car else { return };
         let Some(HostCall::PlaceAtCar { translate, rotate, strike }) = self.actors[i].at_car else { return };
         let strike_point = self.strike_point();
-        let heading = scripted::flip_heading([car.direction.x, car.direction.z, car.direction.y], false);
+        let heading = scripted::heading([car.direction.x, car.direction.z, car.direction.y]);
         let actor = &mut self.actors[i];
         let (scale, turn, mut at) = actor.placement.to_scale_rotation_translation();
         let mut turn = turn;
@@ -136,4 +175,18 @@ impl Characters {
         let model = windscreen.at_fraction(glam::Vec2::new(x / windscreen.ratio().max(1e-6), y));
         Some((car.body * *model_to_car).transform_point3(model))
     }
+}
+
+/// The driveline within 30 m of `at`, a point about every eighth of its records' spacing (stage axes).
+fn road_near(records: &[rbr_formats::trk::DriveLineRecord], at: Vec3) -> Vec<Vec3> {
+    let stage = |v: rbr_formats::trk::Vec3| Vec3::new(v.x, v.z, v.y);
+    let near = |v: Vec3| Vec3::new(v.x - at.x, 0.0, v.z - at.z).length() < 30.0;
+    let pairs = records.windows(2).map(|w| [&w[0], &w[1]]);
+    let points = pairs.flat_map(|[a, b]| {
+        let (from, to) = (stage(a.vectors[0]), stage(b.vectors[0]));
+        let long = from.distance(to);
+        let along = [a, b].map(|r| stage(r.vectors[1]).normalize_or_zero() * long);
+        (0..8).map(move |k| super::crew::hermite(from, along[0], to, along[1], k as f32 / 8.0))
+    });
+    points.filter(|&p| near(p)).collect()
 }

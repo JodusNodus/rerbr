@@ -785,7 +785,8 @@ fn load_actors(
 ) -> Actors {
     // Ours: a snow stage (its folder says so, or its off-road ground is snow) leaves our crowd's summer clothes out.
     let winter = args.stage_place.3 || stage.snow_ground;
-    let options = characters::load::Options { birdstrike: args.birdstrike, seed: args.seed, winter };
+    let options =
+        characters::load::Options { birdstrike: args.birdstrike, seed: args.seed, winter, recovery: args.recovery_at };
     let rescue = roadside.map(|roadside| actors::Rescue { posts: roadside.posts(), at: args.rescue_at });
     Actors::load(data, name, stage, probe, options, rescue)
 }

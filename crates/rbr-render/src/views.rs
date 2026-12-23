@@ -215,18 +215,18 @@ pub enum Shown {
     StartOrbit(f32),
     /// The rescue helicopter's camera (mode 8).
     Helicam,
-    /// The car-flip scene's track-side camera (mode 13, `FUN_00487980`).
-    FlipCam,
+    /// The camera a recovery is seen through ([`crate::recovery::camera`]).
+    Recovery,
 }
 
 impl Shown {
     /// The start orbit while the live camera record says it runs, else the helicam while `helicopter` is active,
-    /// else the flip camera while `flip` is, else the player's `view`.
-    pub fn of(view: CarView, camera: Option<Camera>, helicopter: bool, flip: bool) -> Shown {
+    /// else a recovery's while `recovery` is, else the player's `view`.
+    pub fn of(view: CarView, camera: Option<Camera>, helicopter: bool, recovery: bool) -> Shown {
         match start_orbit(camera) {
             Some(angle) => Shown::StartOrbit(angle),
             None if helicopter => Shown::Helicam,
-            None if flip => Shown::FlipCam,
+            None if recovery => Shown::Recovery,
             None => Shown::Player(view),
         }
     }
@@ -243,7 +243,7 @@ impl Shown {
     pub fn car_view(self) -> CarView {
         match self {
             Shown::Player(view) => view,
-            Shown::StartOrbit(_) | Shown::Helicam | Shown::FlipCam => CarView::Chase,
+            Shown::StartOrbit(_) | Shown::Helicam | Shown::Recovery => CarView::Chase,
         }
     }
 
@@ -255,11 +255,11 @@ impl Shown {
         }
     }
 
-    /// The camera shown: `scripted` (the characters' mode-8 or mode-13 lens) while it runs, else `view`'s through
+    /// The camera shown: `scripted` (the helicam's or a recovery's lens) while it runs, else `view`'s through
     /// `playback`, with the chase turned by `look` outside the start orbit.
     pub fn lens(self, playback: &Playback, mounts: &Mounts, scripted: Option<Lens>, look: ChaseLook, fov: f32) -> Lens {
         match (self, scripted) {
-            (Shown::Helicam | Shown::FlipCam, Some(lens)) => lens,
+            (Shown::Helicam | Shown::Recovery, Some(lens)) => lens,
             (Shown::StartOrbit(_), _) => playback.lens(mounts, CarView::Chase, ChaseLook::default(), fov),
             _ => playback.lens(mounts, self.car_view(), look, fov),
         }
@@ -271,14 +271,14 @@ impl Shown {
             Shown::Player(view) => view.name(),
             Shown::StartOrbit(_) => "start orbit",
             Shown::Helicam => "helicam",
-            Shown::FlipCam => "flip camera",
+            Shown::Recovery => "recovery",
         }
     }
 
-    /// Whether C changes the player's view: not while the helicam or the flip camera runs (`CH_CAM` 0x487840 returns
-    /// while the helicopter is active or in mode 13).
+    /// Whether C changes the player's view: not while the helicam or a recovery's camera runs (`CH_CAM` 0x487840
+    /// returns while the helicopter is active or in the car-flip camera's mode 13).
     pub fn may_cycle(self) -> bool {
-        !matches!(self, Shown::Helicam | Shown::FlipCam)
+        !matches!(self, Shown::Helicam | Shown::Recovery)
     }
 }
 
@@ -708,8 +708,8 @@ mod tests {
         assert_eq!(Shown::of(CarView::Cockpit, orbit, true, false).car_view(), CarView::Chase);
         let heli = Shown::of(CarView::Cockpit, None, true, true);
         assert!(heli == Shown::Helicam && !heli.may_cycle() && heli.swing().is_none());
-        let flip = Shown::of(CarView::Cockpit, None, false, true);
-        assert!(flip == Shown::FlipCam && !flip.may_cycle() && flip.car_view() == CarView::Chase);
+        let recovery = Shown::of(CarView::Cockpit, None, false, true);
+        assert!(recovery == Shown::Recovery && !recovery.may_cycle() && recovery.car_view() == CarView::Chase);
         assert_eq!(Shown::of(CarView::Bumper, None, false, false), Shown::Player(CarView::Bumper));
     }
 

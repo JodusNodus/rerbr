@@ -182,7 +182,7 @@ impl Drawn {
                 let change = Vec3::from(sample.car.velocity) - Vec3::from(samples[p].car.velocity);
                 self.felt = felt_acceleration(self.felt, change, dt);
             }
-            let to_model = playback.model_to_physics(sample).inverse();
+            let to_model = playback.model_to_physics(&sample.car).inverse();
             let gravity = to_model.transform_vector3(Vec3::new(0.0, 0.0, -9.81) - self.felt);
             let axes = self.car.windscreen.axes;
             let conditions = Conditions {

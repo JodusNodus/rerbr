@@ -190,7 +190,7 @@ impl Helicopter {
             .collect();
         let cover = site::Cover::near(&stage.meshes, &self.slots, car, COVER_REACH);
         let people: Vec<Vec3> = people.iter().map(|p| Vec3::new(p.x, p.z, p.y)).collect();
-        let probe = site::local_probe(&stage.meshes, &self.slots, self.probe.as_deref(), car, COVER_REACH);
+        let probe = site::local_probe(&stage.meshes, &self.slots, self.probe.as_deref(), (car, COVER_REACH), false);
         let ground = site::Ground { probe: &probe, road: &road, cover: &cover, posts: &self.posts, people: &people };
         let plan = site::plan(&ground, car, along, site::mix(self.seed ^ sample.step.wrapping_mul(0x9e37_79b9)));
         let at = plan.flight.site;

@@ -482,7 +482,7 @@ fn car_frame<'a>(
 ) -> (Mat4, &'a [[Vec3; 3]], Vec3, Vec3) {
     match collision {
         Some((faces, lo, hi)) => (crate::playback::car_to_stage(&sample.car), faces, *lo, *hi),
-        None => (coords::physics_to_stage() * playback.model_to_physics(sample), &[], model.0, model.1),
+        None => (coords::physics_to_stage() * playback.model_to_physics(&sample.car), &[], model.0, model.1),
     }
 }
 
