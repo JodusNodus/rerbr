@@ -26,16 +26,15 @@ const HEAVY_FOG: (f32, f32) = (0.5, 150.0);
 const LIGHT_FOG: (f32, f32) = (0.75, 250.0);
 const PRECIPITATION: (f32, f32) = (1.0, 600.0);
 /// Clear sections: dawn and dusk mist hugging the valleys, none by day (the day's haze is the clear air's,
-/// `skylight::Air`). The visibilities are the eye-set ones over the display mix divided by the scale that brings the
-/// linear mix to it (0.53 and 0.62 for `MIST` and `OUR_NO_FOG`: 900 m, 12 km before; `scripts/air-fit.py`).
+/// `skylight::Air`). The visibility is the eye-set one over the display mix divided by the scale that brings the
+/// linear mix to it (0.53: 900 m before; `scripts/air-fit.py`).
 const MIST: (f32, f32) = (1700.0, 22.0);
 /// The scale height the mist rises to as it burns off, metres.
 const MIST_RISEN: f32 = 60.0;
-/// Our fog over any section (`Atmosphere::fog`): the light and heavy fogs at the weather words' visibilities, and with
-/// none a far haze that the far land and the sky still fade into alike.
+/// Our fog over any section (`Atmosphere::fog`): the light and heavy fogs at the weather words' visibilities. Off, any
+/// section has its climate's clear air alone.
 const OUR_LIGHT_FOG: (f32, f32) = (crate::atmosphere::LIGHT_FOG, 250.0);
 const OUR_HEAVY_FOG: (f32, f32) = (crate::atmosphere::HEAVY_FOG, 150.0);
-const OUR_NO_FOG: (f32, f32) = (19400.0, 1000.0);
 /// The sun's true elevation, degrees, at which the mist is thickest (from `MIST_LOW` up), and between which it burns
 /// off in the morning and forms in the evening (or without a clock).
 const MIST_LOW: f32 = -6.0;
@@ -57,14 +56,9 @@ pub(crate) fn uniform(atmosphere: &Atmosphere, ground: Option<&Ground>, eye: Vec
 pub(crate) fn is_volume(a: &Atmosphere) -> bool {
     match a.fog {
         Some(Fog::Light | Fog::Heavy) => true,
-        Some(Fog::Off) | None => a.use_fog,
+        Some(Fog::Off) => false,
+        None => a.use_fog,
     }
-}
-
-/// With fog disabled, keep the section's far visibility but light the near air with the clear
-/// aerial tables (including their shadows), as in `skylight`. Night uses the moonlit fallback.
-pub(crate) fn fog_lighting(a: &Atmosphere) -> bool {
-    is_volume(a) && (a.night || a.fog != Some(Fog::Off))
 }
 
 /// The share of a linear `FogEnd` the mist sees at its base and the mist's scale height, by the section's weather word.
@@ -83,12 +77,11 @@ fn mist(a: &Atmosphere) -> (f32, f32) {
     match a.fog {
         Some(Fog::Light) => return OUR_LIGHT_FOG,
         Some(Fog::Heavy) => return OUR_HEAVY_FOG,
-        Some(Fog::Off) if a.use_fog => return OUR_NO_FOG,
         _ => {}
     }
     let section = a.section.as_deref().unwrap_or("");
     let fog_end = a.fog_end.max(100.0);
-    if a.use_fog {
+    if is_volume(a) {
         let (share, height) = kind(section);
         return (a.visibility.unwrap_or(share * fog_end), height);
     }
@@ -213,19 +206,16 @@ mod tests {
             let with = |fog| Atmosphere { fog: Some(fog), ..base.clone() };
             let (light, heavy) = (with(Fog::Light), with(Fog::Heavy));
             assert!(is_volume(&light) && is_volume(&heavy));
-            assert!(fog_lighting(&light) && fog_lighting(&heavy));
             assert!((at(&light)[0] - 3.0 / OUR_LIGHT_FOG.0).abs() < 1e-6);
             assert!((at(&heavy)[0] - 3.0 / OUR_HEAVY_FOG.0).abs() < 1e-6);
             // Ours fogs the night too.
             assert!(at(&Atmosphere { night: true, ..heavy })[0] > 0.0);
         }
-        // Off: a fogged section keeps only a far haze over everything; a clear one none.
-        assert!(fog_lighting(&fogged));
-        let off = Atmosphere { fog: Some(Fog::Off), ..fogged };
-        assert!(!fog_lighting(&off));
-        assert!(is_volume(&off) && (at(&off)[0] - 3.0 / OUR_NO_FOG.0).abs() < 1e-6);
-        let dawn = Atmosphere { fog: Some(Fog::Off), ..clear(1.0) };
-        assert!(!is_volume(&dawn) && at(&dawn)[0] == 0.0);
+        // Off: none over a fogged section, nor a clear one's dawn mist.
+        for base in [fogged, clear(1.0)] {
+            let off = Atmosphere { fog: Some(Fog::Off), ..base };
+            assert!(!is_volume(&off) && at(&off)[0] == 0.0);
+        }
     }
 
     #[test]

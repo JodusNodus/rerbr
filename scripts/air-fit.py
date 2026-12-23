@@ -77,8 +77,7 @@ def fit(tables):
 
 
 # The mist's constants (`height_fog.rs`): visibility at the base in metres (cover 95 %), by the sun the light is taken at.
-MISTS = {'MIST (dawn and dusk)': (900.0, (5.0, 10.0)), 'DAY_HAZE': (33000.0, (35.0, 60.0)),
-         'OUR_NO_FOG': (12000.0, (35.0, 60.0))}
+MISTS = {'MIST (dawn and dusk)': (900.0, (5.0, 10.0))}
 MIST_SKY = 0.55
 
 
