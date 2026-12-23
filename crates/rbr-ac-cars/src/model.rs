@@ -982,7 +982,7 @@ pub fn convert(car: &AcCar, options: &Options, out: &Path) -> Result<Report, Str
     let model_path = folder.join(format!("{name}.sgc"));
     put(model_path.clone(), &car_pack::sgc_file(&template.sgc, &pieces)?)?;
     put(folder.join(format!("{name}.ini")), car_pack::ini_file(&template.ini, &pieces, &eyes).as_bytes())?;
-    put(folder.join(format!("{name}_shaders.ini")), car_pack::shaders_file(&name, &used_styles, false).as_bytes())?;
+    put(folder.join(format!("{name}_shaders.ini")), car_pack::shaders_file(&name, &used_styles).as_bytes())?;
     for suffix in ["_settings.ini", "_shader_settings_clear.ini", "_shader_settings_overcast.ini"] {
         let from = template.folder.join(format!("{}{suffix}", template.name));
         let text = fs::read(&from).map_err(|e| format!("{}: {e}", from.display()))?;

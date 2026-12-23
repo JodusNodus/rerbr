@@ -438,13 +438,9 @@ pub fn ini_file(template: &str, pieces: &[Piece], eyes: &BTreeMap<&str, [f32; 3]
     out
 }
 
-/// The body's mud mask, on the body atlas's UVs (`car_dirt`).
-pub const DIRT_FILE: &str = "dr_dirt.dds";
-
 /// `<name>_shaders.ini`: every material by its key with its texture, and its normal map as the
 /// `[<material>_bump_bitmap]` section the renderer's cars read (`rbr_formats::car_parts::bump_path`).
-/// With `dirt`, the body's mud mask ([`DIRT_FILE`]) is the texture the renderer's `Dirt` friendly name finds.
-pub fn shaders_file(name: &str, styles: &BTreeMap<String, &Style>, dirt: bool) -> String {
+pub fn shaders_file(name: &str, styles: &BTreeMap<String, &Style>) -> String {
     let mut out = String::from(
         "[Default Material]\nAmbient=0.500000 0.500000 0.500000\nDiffuse=0.500000 0.500000 0.500000\n\
          Specular=0.500000 0.500000 0.500000\nShininess=0.000000\nShineStrenth=0.000000\nTransparency=0.000000\n\
@@ -452,22 +448,14 @@ pub fn shaders_file(name: &str, styles: &BTreeMap<String, &Style>, dirt: bool) -
          BumpChannel=false\nSelfIllumunationChannel=false\nSpecularColorChannel=false\n\n[TSDefault]\n",
     );
     let normal = |style: &Style| style.maps.normal.as_ref().map(Source::file);
-    let files: BTreeSet<String> = styles
-        .values()
-        .flat_map(|style| [Some(file(&style.key)), normal(style)])
-        .chain([dirt.then(|| DIRT_FILE.to_owned())])
-        .flatten()
-        .collect();
+    let files: BTreeSet<String> =
+        styles.values().flat_map(|style| [Some(file(&style.key)), normal(style)]).flatten().collect();
     for f in &files {
         out += &format!("{f} = cars\\{name}\\textures\\{f}\n");
     }
     out += "\n[TextureSets]\nTextureSet0 = TSDefault\n\n[Textures]\n";
     for (i, f) in files.iter().enumerate() {
         out += &format!("Texture{i} = {f}\n");
-    }
-    if dirt {
-        out +=
-            &format!("\n[{DIRT_FILE}]\nCreateCopy = false\nFriendlyName = Dirt\nGlossMap = false\nNoMipMaps = false\n");
     }
     for (material, style) in styles {
         let m = material_name(material);

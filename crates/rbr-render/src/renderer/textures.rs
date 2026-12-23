@@ -42,8 +42,7 @@ pub(super) struct BindKey {
     pub(super) shade: Option<Shade>,
     /// The water stand-in's draws, which the shader draws as water.
     pub(super) water: bool,
-    /// The specular map (`White` when the draw has none or it is missing: no highlight), or a lit draw's dirt map
-    /// ([`Shade::dirt`]) in the same binding.
+    /// The specular map (`White` when the draw has none or it is missing: no highlight).
     pub(super) specular: Source,
     /// The first texture has an emissive mask ([`Views::glows`]).
     glow: bool,
