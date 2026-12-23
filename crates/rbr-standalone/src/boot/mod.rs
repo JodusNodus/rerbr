@@ -102,6 +102,8 @@ pub struct Race {
     pub car: u32,
     /// `StartGame`'s tyre (`TyreType04`, 0x566250's index): 0-2 tarmac, 3-5 gravel, 6 snow.
     pub tyre: u32,
+    /// Whether the physical car's tyres start warmed to their working temperature (`--tyre-warmers`), or at the air's.
+    pub tyre_warmers: bool,
     /// The menu's race options: the damage level, the driver aids and the weather preset (`rbr_gameplay::race_options`).
     pub options: RaceOptions,
     /// The surface of the map's car files (`E14_4a1330`, [`surface`]); a community stage's own (`rsf::Surface`).
@@ -174,6 +176,7 @@ impl Race {
             map,
             car,
             tyre,
+            tyre_warmers: true,
             surface: surface(map),
             options: RaceOptions::default(),
             weather,

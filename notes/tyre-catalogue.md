@@ -175,6 +175,12 @@ brush's −0.45 %/K is a passenger tyre's, and normalised to a 100 °C window it
 times; if it is fed later, the types' `c_alpha` stands for 75 °C, MegaRide's R888R fit, so `t_cal` is 348 K there); the carcass hysteresis beyond the rolling resistance (West & Limebeer's fitted deflection term p2 is 0.006, 0, 0.0125 and 0 for their four tyres, so none is added); NGP's air temperature
 and weather (20 °C, as the brakes). Starting temperature: preheated to the type's reference (above; was air + 10 K).
 
+**Without warmers** (user, 2026-12-23; `--tyre-warmers off`, `boot::Race::tyre_warmers`, `tread::Params::unwarmed`): the
+skin, tread and carcass start, and restart, at the air's 20 °C (`tread::AMBIENT`). On by default, the start above. Golf,
+autopilot, 25000 steps: RSF 504 dry tarmac tread 20-36 °C, grip 0.850-0.931, mean 0.883 (warmed 60-75, 1.000), wet tyre
+1.000; RSF 345 hard gravel tyre mean 0.999 (only the patch's rubber share feels it), soft 1.000. The wet and the soft
+gravel tyres' windows start at 20 °C, so they lose nothing cold. Snow has no temperature.
+
 ### Heat budget (`physics/tyre-heat`, 2026-12-16)
 
 Superseded in part by "Tread deformation" below: the tread blocks' deformation heat was the missing source, so the
