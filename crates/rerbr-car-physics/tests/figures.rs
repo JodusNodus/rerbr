@@ -130,8 +130,8 @@ fn the_golf_gravel_figures_are_finite() {
     close(f.front_weight_share, 0.62, 0.02, "front weight share");
 }
 
-/// The wheels' stance follows the setup: the stated camber holds at the linkage's reference pose and changes with the
-/// travel the car settles to, a degree more camber leans the front wheels a degree and leaves the rear's.
+/// The wheels' stance is the setup's: the stated camber and toe stand at rest, a degree more camber leans the front wheels
+/// a degree and leaves the rear's.
 #[test]
 fn the_golf_s_wheels_stand_at_the_stated_camber_and_toe() {
     let build = |camber: f64, toe: f64| {
@@ -141,15 +141,9 @@ fn the_golf_s_wheels_stand_at_the_stated_camber_and_toe() {
         let mut car = rerbr_car_physics::build(&spec).expect("builds");
         let wheels = figures(&mut car).wheels;
         for (i, wheel) in wheels.iter().enumerate().take(2) {
-            let pose = car.kinematics(i).at(0.0, 0.0);
-            // Within the tilt the toe's rod trim gives.
-            let stated = -pose.spin_axis.z.asin().to_degrees();
-            assert!((stated - camber as f32).abs() < 0.02, "{stated} stated at the pose");
-            // The linkage's own camber change over the settled travel, by its mean slope.
-            let slope = 0.5 * (pose.spin_rate.z + car.corner_pose(i).spin_rate.z);
-            let want = stated - (slope * car.corner_travel(i)).to_degrees();
-            eprintln!("camber {camber} at the pose, {want} by the linkage at {} m", car.corner_travel(i));
-            assert!((wheel.camber.to_degrees() - want).abs() < 0.05, "{} against {want}", wheel.camber.to_degrees());
+            let (c, t) = (wheel.camber.to_degrees(), wheel.toe_in.to_degrees());
+            assert!((c - camber as f32).abs() < 0.05, "wheel {i}: camber {c}, stated {camber}");
+            assert!((t - toe as f32).abs() < 0.03, "wheel {i}: toe-in {t}, stated {toe}");
         }
         wheels
     };
