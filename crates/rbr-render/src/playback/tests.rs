@@ -43,6 +43,7 @@ fn frame(post: u32, substeps: u32, x: f32) -> Vec<u8> {
 fn playback(frames: &[Vec<u8>]) -> Playback {
     let bytes: Vec<u8> = frames.concat();
     Playback {
+        wheels: crate::dirt::Wheels::of([Vec3::ZERO; WHEELS], 0.3),
         drive: Drive::parse(&bytes).unwrap(),
         parts: Vec::new(),
         offset: Vec3::ZERO,

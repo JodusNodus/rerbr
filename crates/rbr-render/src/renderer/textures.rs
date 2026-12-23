@@ -161,7 +161,7 @@ pub(super) fn bind_key(state: &DrawState, views: &Views) -> BindKey {
         cutout: cutout(state),
         shade: state.shade,
         water: state.textures[0].is_some_and(|t| t.set == TextureSet::WaterStandIn),
-        specular: match state.specular.or(state.shade.and_then(|s| s.dirt)).or(highlight.and_then(|h| h.map)) {
+        specular: match state.specular.or(highlight.and_then(|h| h.map)) {
             Some(texture) if loaded.contains_key(&texture) => Source::Texture(texture),
             _ => Source::White,
         },
@@ -263,10 +263,7 @@ pub(super) fn bind_group(
         water: u32::from(features.water),
         specular: u32::from(features.specular),
         light: key.shade.map_or([0.0; 4], |s| [s.ka, s.kd, s.ks, s.m]),
-        // `w` 1: the dirt map is in the specular binding.
-        fresnel: key.shade.map_or([0.0; 4], |s| {
-            [s.fresnel_min, s.fresnel_max, s.kf, f32::from(u8::from(key.specular != Source::White))]
-        }),
+        fresnel: key.shade.map_or([0.0; 4], |s| [s.fresnel_min, s.fresnel_max, s.kf, f32::from(u8::from(s.dirt))]),
         glow: [
             f32::from(u8::from(glow.is_some())),
             f32::from(u8::from(glow.is_some_and(|g| g.alpha))),

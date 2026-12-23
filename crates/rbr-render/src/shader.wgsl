@@ -112,6 +112,11 @@ struct Frame {
     cloud_shadow: vec4<f32>,
     // The car's dirt colour, and w the share of the paint's reflection it keeps (`dirt::Look`).
     car_dirt: vec4<f32>,
+    // The car's wheels in its model space (`dirt::Wheels`): the front and rear axles' z (the front is -z), the hubs'
+    // distance from the middle and height; then x the tyres' radius (0: none known), y the snow's share of the dirt, z how dirty the
+    // body is, 0 to 1 (`dirt::Look::body`).
+    car_wheels: vec4<f32>,
+    car_soil: vec4<f32>,
     // How light gets into the cabin (`car::cabin::SunIn`): rgb its faces' light bounced back against what comes in, w
     // their mean sky share; and where they see it, stage space, w the share of the sun the glass lets in
     // (`cabin_day_lit`).
@@ -148,7 +153,7 @@ struct Mode {
     specular: u32,
     // Ka, Kd, CookTorranceKs, CookTorranceM.
     light: vec4<f32>,
-    // FresnelMin, FresnelMax, Kf; w 1 when `specular_texture` holds the car's dirt map (`stage::Shade::dirt`).
+    // FresnelMin, FresnelMax, Kf; w 1 for a face that takes the body's dirt (`stage::Shade::dirt`, `body_dirt`).
     fresnel: vec4<f32>,
     // x 1: an emissive mask in `glow_texture` (`backlit`: a dial's, the start board's); y 1 when its alpha counts (not
     // DXT1); z 1 when it glows by day too (the start board's lamps).
@@ -654,6 +659,16 @@ fn vertex(input: VertexIn) -> VertexOut {
             let bounce = cabin_bounce(input);
             out.bounce_sky = bounce.rgb;
             out.sky = vec3<f32>(bounce.a, 0.0, v.occlusion);
+        }
+    } else if (lit_class() == 1u) {
+        // The car's faces carry where they are on it, at rest, for the body's dirt (`body_dirt`): a part that moves on
+        // its own (an open door, a bumper torn off) keeps its dirt.
+        if ((input.instance & 1u) != 0u) {
+            out.bounce_sun = input.position;
+            out.bounce_sky = input.normal;
+        } else {
+            out.bounce_sun = car_local(v.position);
+            out.bounce_sky = v.normal * mat3x3<f32>(frame.car_body[0].xyz, frame.car_body[1].xyz, frame.car_body[2].xyz);
         }
     }
     return out;
@@ -1411,9 +1426,9 @@ fn shade_car(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
         around = outside;
         sunlit = (1.0 - shadowed) * stage_sun(v.world, n, outside.a) * (1.0 - CLOUD_CAR_SHADE * under_cloud);
     }
-    // The dirt (`CarPaint1.pso`): the diffuse lerped to the dirt colour by the dirt map's alpha times the level,
-    // and the reflection reduced where it covers (ours: but for the share the dirt keeps, `dirt::Look`; with the
-    // surfaces' dirt none on the cabin's interior set).
+    // The dirt (ours; the game's by a map of each car's): the diffuse lerped to the dirt's colour where it lies on the
+    // body (`body_dirt`), and the reflection reduced there but for the share the dirt keeps (`dirt::Look`). None on the
+    // cabin's interior set.
     var clean = 1.0;
     // A wheel's rubber and metal by the texel's luminance (`WHEEL_LUMA`); 0 for the rest of the car.
     var metal = 0.0;
@@ -1430,15 +1445,13 @@ fn shade_car(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
         dirt_share = mix(mix(RUBBER_DIRT_HIGH, 1.0, low), 1.0, metal);
     }
     if (mode.fresnel.w != 0.0 && !cabin_face) {
-        let mud = textureSampleBias(specular_texture, texture_sampler, v.uv0, texture_bias());
-        let mask = sqrt(mud.a);
-        let covered = clamp(mask * frame.wetness.y, 0.0, 1.0) * dirt_share;
+        let covered = body_dirt(v, front);
         colour = mix(colour, frame.car_dirt.rgb, covered);
         clean = 1.0 - covered * (1.0 - frame.car_dirt.w);
     }
     if (car_role() == ROLE_WHEEL) {
         // A wheel's or mud flap's spatter by the dirt level (ours, `dirt::spatter`, with the surfaces' dirt), in spots
-        // of a value noise over its texels (so of about one size on every car) over a film, on what its dirt map gave.
+        // of a value noise over its texels (so of about one size on every car) over a film.
         let texels = v.uv0 * vec2<f32>(textureDimensions(texture0)) / SPATTER_TEXELS;
         let spots = 0.6 * value_noise(vec3<f32>(texels, 2.3)) + 0.4 * value_noise(vec3<f32>(texels * 4.0, 5.1));
         var covered = frame.wetness.y * (SPATTER_FILM + SPATTER_SPOTS * smoothstep(0.45, 0.8, spots));
@@ -1460,14 +1473,14 @@ fn shade_car(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
         clean = 1.0 - covered * (1.0 - GRIME_SHEEN);
     }
     // Rain on the paint (ours, `wet_paint`): a film darkens and saturates the base, the beads and streaks break the
-    // reflection's normal, and the lower body takes wet grime in the dirt's colour.
+    // reflection's normal.
     var nr = n;
     var film = 0.0;
     if (day_lit() && lit_class() == 1u && !cabin_face && frame.wind.z > 0.0 && mode.fresnel.y * mode.fresnel.z > 0.0) {
         let wp = wet_paint(n, v.world);
         nr = wp.normal;
         film = WET_FILM;
-        colour = wet_base(colour, v.world, wp.up) * (1.0 - WET_DROP * wp.drops);
+        colour = wet_base(colour, v.world) * (1.0 - WET_DROP * wp.drops);
     }
     // A lamp's lens (ours; the lit lamps' parts glow, `lit_class` 3).
     let lens = car_role() == ROLE_LENS && lit_class() == 1u && day_lit() && car_look() && !cabin_face;
@@ -2008,7 +2021,7 @@ const SPATTER_SPOTS: f32 = 0.35;
 // DiRT's wheel), the tyre's wall by this.
 const WHEEL_LUMA: vec2<f32> = vec2<f32>(0.3, 0.55);
 const RUBBER_ALBEDO: f32 = 0.6;
-const RUBBER_SPATTER: f32 = 0.5;
+const RUBBER_SPATTER: f32 = 0.8;
 // Wet rubber (ours, by the stage's wetness): its albedo of the dry rubber's, and the least of its specular strength.
 const WET_RUBBER: vec2<f32> = vec2<f32>(0.72, 0.7);
 const RIM_METAL: f32 = 0.55;
@@ -2046,9 +2059,9 @@ const PAINT_PIGMENT: vec2<f32> = vec2<f32>(1.25, 1.0);
 // sky it mirrors at `WET_SKY` of its light (the overcast sky it sees is a dull grey, not the bright fog of the horizon;
 // the Fresnel weight still makes it strongest at a grazing view). Beads on the up-facing panels (cells of `WET_BEADS` metres) and streaks down the standing
 // ones (`WET_STREAK` across a metre, `WET_RUN` a metre long) tilt the reflection's normal by `WET_TILT`; they are placed
-// in the car's model space, so they stay on the body, and fade out with the distance (`WET_FAR`). The lower body (below
-// `WET_LOW` metres in model space) takes `WET_GRIME` of the dirt's colour (`dirt::Look`), and is in the shade of the
-// body and the ground: `WET_UNDER` of the light at the sills, rising to all of it at `WET_UNDER_TOP` metres.
+// in the car's model space, so they stay on the body, and fade out with the distance (`WET_FAR`). The lower body is in the shade
+// of the body and the ground: `WET_UNDER` of the light at `WET_LOW` metres in model space, rising to all of it at
+// `WET_UNDER_TOP`.
 const WET_FILM: f32 = 1.0;
 const WET_ROUGHNESS: f32 = 0.5;
 const WET_SKY: f32 = 0.35;
@@ -2061,8 +2074,7 @@ const WET_STREAK: f32 = 55.0;
 const WET_RUN: f32 = 0.35;
 const WET_TILT: vec2<f32> = vec2<f32>(0.35, 0.3);
 const WET_FAR: vec2<f32> = vec2<f32>(6.0, 18.0);
-const WET_LOW: vec2<f32> = vec2<f32>(0.1, 0.55);
-const WET_GRIME: f32 = 0.35;
+const WET_LOW: f32 = 0.1;
 const WET_DROP: f32 = 0.45;
 
 // `world` in the car's model space.
@@ -2080,11 +2092,10 @@ fn wet_bead(p: vec2<f32>, cell: f32, seed: f32) -> vec2<f32> {
     return d * (1.0 - smoothstep(0.6, 1.0, length(d))) * select(0.0, 1.0, hash(vec3<f32>(c, seed + 5.9)) > 0.3);
 }
 
-// The paint's normal `n` (stage space) with the beads and streaks at `world`, the up-facing share (the grime keeps
-// off the roof) and how much the drops tilt it (they darken the base by `WET_DROP`).
+// The paint's normal `n` (stage space) with the beads and streaks at `world`, and how much the drops tilt it (they
+// darken the base by `WET_DROP`).
 struct WetPaint {
     normal: vec3<f32>,
-    up: f32,
     drops: f32,
 }
 
@@ -2108,19 +2119,14 @@ fn wet_paint(n: vec3<f32>, world: vec3<f32>) -> WetPaint {
         let patches = smoothstep(0.35, 0.65, value_noise(vec3<f32>(u * 5.0, y * 0.8, 9.0)));
         tilt = tilt + vec3<f32>(across.x, 0.0, across.y) * (b - a) * 2.0 * WET_TILT.y * side * patches;
     }
-    return WetPaint(normalize(n + turn * tilt * near), up, min(length(tilt) * near, 1.0));
+    return WetPaint(normalize(n + turn * tilt * near), min(length(tilt) * near, 1.0));
 }
 
-// The paint's base `colour` with the film (darker and more saturated) and the wet grime of the lower body at
-// `world`, off the up-facing panels (`up`).
-fn wet_base(colour: vec3<f32>, world: vec3<f32>, up: f32) -> vec3<f32> {
+// The paint's base `colour` at `world` with the film (darker and more saturated).
+fn wet_base(colour: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
     let grey = dot(colour, vec3<f32>(0.2126, 0.7152, 0.0722));
-    var wet = max(mix(vec3<f32>(grey), colour, 1.0 + WET_SAT), vec3<f32>(0.0)) * (1.0 - WET_DARK);
-    let p = car_local(world);
-    let patches = 0.5 + 0.5 * value_noise(p * 6.0);
-    wet = wet * mix(WET_UNDER, 1.0, smoothstep(WET_LOW.x, WET_UNDER_TOP, p.y));
-    wet = mix(wet, frame.car_dirt.rgb, WET_GRIME * (1.0 - smoothstep(WET_LOW.x, WET_LOW.y, p.y)) * (1.0 - up) * patches);
-    return wet;
+    let wet = max(mix(vec3<f32>(grey), colour, 1.0 + WET_SAT), vec3<f32>(0.0)) * (1.0 - WET_DARK);
+    return wet * mix(WET_UNDER, 1.0, smoothstep(WET_LOW, WET_UNDER_TOP, car_local(world).y));
 }
 
 // The car body's own occlusion of the ambient light and the reflections (ours; the car's vertices are posed on the CPU

@@ -79,7 +79,8 @@ node.
 
 Materials are named in `_shaders.ini`; each mesh's face blocks in the `.ini` name a material and one of the
 renderer's classes (`CarPaint`, `CarTextureNoDirt`, `CarTire`, `CarRim`, `CarLight`, `CarGlass`, `CarIntGlass`),
-whose lighting values are in `_shader_settings_clear.ini`.
+whose lighting values are in `_shader_settings_clear.ini`. A car needs no dirt map: the renderer lays dust, mud and snow
+by the car's shape on the outside's (`e_…`) parts.
 
 ## Budgets
 
