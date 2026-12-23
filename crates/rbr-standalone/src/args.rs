@@ -1265,18 +1265,18 @@ mod tests {
             ),
             (format!("{LIVE} --stick-steering 3,5,100 --key-steering 2.5,5"), |a| {
                 let stick = Stick::parse("3,5,100").unwrap();
-                assert_eq!(stick.fade,0.0);
+                assert_eq!(stick.fade, 0.0);
                 assert_eq!(a.steering, Steering { stick: Some(stick), keys: Some(Rates { rise: 2.5, fall: 5.0 }) });
             }),
             (format!("{LIVE} --stick-steering v2,3,5,100,50,50,40"), |a| {
                 assert_eq!(a.steering.stick.unwrap().model, rbr_gameplay::steering::StickModel::Progressive);
             }),
-            (format!("{LIVE} --stick-steering v3,3,5,100,50,50,40"), |a| {
+            (format!("{LIVE} --stick-steering v3,20,20,100,75,50,40"), |a| {
                 assert_eq!(a.steering.stick, Some(Stick::default()));
             }),
             (format!("{LIVE} --stick-steering 20,20,80,55,70,25"), |a| {
                 let stick = Stick {
-                    model:rbr_gameplay::steering::StickModel::Legacy,
+                    model: rbr_gameplay::steering::StickModel::Legacy,
                     rates: Rates { rise: 20.0, fall: 20.0 },
                     curve: 0.8,
                     fade: 0.55,

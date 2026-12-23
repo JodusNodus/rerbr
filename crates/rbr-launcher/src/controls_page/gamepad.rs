@@ -86,6 +86,7 @@ impl Gamepad {
         });
         ui.add_space(8.0);
         let gap = ui.spacing().item_spacing.x;
+        let stacked = ui.available_width() < 2.0 * 324.0 + responsive::GAP;
         ui.spacing_mut().item_spacing.x = responsive::GAP;
         responsive::stacks(ui, 324.0, |ui, group| {
             ui.spacing_mut().item_spacing.x = gap;
@@ -98,6 +99,9 @@ impl Gamepad {
                     advanced(ui, &mut settings.stick);
                 }
                 self.test_input(ui, pad.is_some(), live);
+                if stacked {
+                    ui.add_space(14.0);
+                }
             } else {
                 self.charts(ui, settings, live);
             }
@@ -145,7 +149,7 @@ impl Gamepad {
                 let half = self.response(settings.stick).target(active(settings, 0.5)) * 100.0;
                 kit::hint(
                     ui,
-                    &format!("Half stick gives {half:.1}% lock at {:.0} km/h and {}° slip.", self.speed, self.slip),
+                    &format!("Half stick gives {half:.1}% lock at {:.0} km/h and {} slip.", self.speed, deg(self.slip)),
                 );
                 if settings.stick.curve > 1.0 {
                     kit::hint(ui, "Above 1×, the same soft curve starts at a lower speed.");
@@ -242,9 +246,14 @@ fn percent(rows: &mut Rows, label: &str, value: &mut f32, max: f32, help: &str) 
 
 const RESPONSE_HELP: &str = "Linear follows the stick. Soft centre makes small corrections easier at speed.";
 
+fn deg(v: f32) -> String {
+    let s = format!("{:.1}", v + 0.0);
+    format!("{}°", s.strip_suffix(".0").unwrap_or(&s))
+}
+
 fn response_slider(ui: &mut Ui, curve: &mut f32) {
     ui.horizontal(|ui| {
-        ui.spacing_mut().slider_width = ui.available_width() - 44.0 - 2.0 * ui.spacing().item_spacing.x;
+        ui.spacing_mut().slider_width = (ui.available_width() - 44.0 - 2.0 * ui.spacing().item_spacing.x).max(0.0);
         charts::icon(ui, false);
         ui.visuals_mut().selection.bg_fill = PROGRESS;
         ui.visuals_mut().widgets.inactive.bg_fill = crate::theme::TEXT;
@@ -317,7 +326,7 @@ fn advanced(ui: &mut Ui, stick: &mut Stick) {
         if stick.fade == 0.0 {
             rows.hint("Speed fade is off. The release angle still controls when steering becomes linear.");
         } else {
-            rows.hint(&format!("Full lock and linear steering return at {}° of slip.", stick.slip_angle));
+            rows.hint(&format!("Full lock and linear steering return at {} of slip.", deg(stick.slip_angle)));
         }
     });
 }

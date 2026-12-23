@@ -3,7 +3,7 @@
 use egui::{pos2, vec2, Align, Align2, Layout, Mesh, Painter, Pos2, Rect, RichText, Sense, Shape, Ui};
 use rbr_gameplay::steering::{self, Settings, Stick};
 
-use super::{active, Gamepad};
+use super::{active, deg, Gamepad};
 use crate::kit;
 use crate::theme::{medium, mono, LINE, LINK, PANEL, PROGRESS, TEXT_2, TEXT_SOFT, WARN};
 
@@ -33,7 +33,7 @@ impl Gamepad {
             footer(
                 ui,
                 "Stick travel",
-                &format!("{:.1}% · {:.0} km/h · {}° slip", travel * 100.0, self.speed, self.slip),
+                &format!("{:.1}% · {:.0} km/h · {} slip", travel * 100.0, self.speed, deg(self.slip)),
             );
         });
 
@@ -85,16 +85,16 @@ impl Gamepad {
     fn lock_chart(&mut self, ui: &mut Ui, stick: Stick) {
         ui.horizontal(|ui| {
             let fixed =
-                if self.by_slip { format!("At {:.0} km/h", self.speed) } else { format!("At {}° slip", self.slip) };
+                if self.by_slip { format!("At {:.0} km/h", self.speed) } else { format!("At {} slip", deg(self.slip)) };
             legend(ui, &fixed, false);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 kit::segmented(ui, "lock axis", &mut self.by_slip, &[(true, "Slip"), (false, "Speed")]);
             });
         });
-        let (label, value, max, unit) = if self.by_slip {
-            ("Slip angle", self.slip, 90.0, "°")
+        let (label, value, text, max) = if self.by_slip {
+            ("Slip angle", self.slip, deg(self.slip), 90.0)
         } else {
-            ("Forward speed", self.speed, 350.0, " km/h")
+            ("Forward speed", self.speed, format!("{:.0} km/h", self.speed), 350.0)
         };
         let plot = Plot::new(ui, 120.0, 4, true, |x| format!("{}", x * max));
         plot.curve(|x| {
@@ -102,7 +102,7 @@ impl Gamepad {
             stick.preview(steering::fade_speed_mps(speed), slip).lock
         });
         plot.marker(value / max, self.response(stick).lock);
-        footer(ui, label, &format!("{value}{unit}"));
+        footer(ui, label, &text);
         if let Some(x) = plot.drag {
             if self.by_slip {
                 self.slip = (x * max * 10.0).round() / 10.0;
@@ -234,7 +234,9 @@ impl Plot {
                 .interact(rect.expand(5.0), ui.auto_id_with("plot"), Sense::click_and_drag())
                 .on_hover_cursor(egui::CursorIcon::ResizeHorizontal)
                 .on_hover_text("Drag to change the test input.");
-            r.interact_pointer_pos().map(|p| ((p.x - rect.left()) / rect.width()).clamp(0.0, 1.0))
+            r.interact_pointer_pos()
+                .filter(|_| rect.width() > 0.0)
+                .map(|p| ((p.x - rect.left()) / rect.width()).clamp(0.0, 1.0))
         } else {
             None
         };

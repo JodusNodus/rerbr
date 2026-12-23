@@ -77,12 +77,12 @@ rate's scale. This keeps the time to centre within the configured return time (r
 at 95% fade. Reaching the target or centre, turning further or switching inputs ends that return. A turn
 on the opposite side starts at the current lock's normal rate.
 
-- Defaults are 5% inner and 5% outer deadzone, 3/s turn, 5/s return, 1× response, 50% fade at 180 km/h and
+- Defaults are 5% inner and 5% outer deadzone, 20/s turn, 20/s return (0.05 s each), 1× response, 75% fade at 180 km/h and
   40° release. Keyboard defaults are 2.5/s turn and 5/s return. The launcher displays times across the lock.
 - The existing `[steering]` fields stay valid. Outer deadzone is `100 - stick_saturation` in percent.
   Curve and fade stay in percent on disk and the command line. The file stores km/h and the command uses m/s.
 - The replay header keeps the stepping arguments. New launcher drives use
-  `--stick-steering v3,RISE,FALL,CURVE,FADE,FADE_SPEED_MPS,SLIP_ANGLE` (defaults `v3,3,5,100,50,50,40`).
+  `--stick-steering v3,RISE,FALL,CURVE,FADE,FADE_SPEED_MPS,SLIP_ANGLE` (defaults `v3,20,20,100,75,50,40`).
   The release angle is recorded even at zero fade. Replays with `v2,` still scale the return rate with
   the current lock alone, even when returning from outside it.
 - Three-field commands keep the original NotifyA curve without fade. Unversioned six-field commands apply

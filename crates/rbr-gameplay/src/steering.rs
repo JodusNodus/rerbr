@@ -64,9 +64,9 @@ impl Default for Stick {
     fn default() -> Self {
         Self {
             model: StickModel::BoundedReturn,
-            rates: Rates { rise: 3.0, fall: 5.0 },
+            rates: Rates { rise: 20.0, fall: 20.0 },
             curve: 1.0,
-            fade: 0.5,
+            fade: 0.75,
             fade_speed: fade_speed_mps(DEFAULT_FADE_SPEED_KMH),
             slip_angle: DEFAULT_SLIP_ANGLE,
         }
@@ -83,10 +83,7 @@ impl Stick {
             Some(("v2", rest)) => (StickModel::Progressive, rest),
             _ => (StickModel::Legacy, text),
         };
-        let parts: Vec<f32> = text
-            .split(',')
-            .map(|v| v.trim().parse().ok().filter(|v: &f32| v.is_finite() && *v >= 0.0))
-            .collect::<Option<_>>()?;
+        let parts = parse_numbers(text)?;
         match *parts.as_slice() {
             [rise, fall, curve] if model == StickModel::Legacy => Some(Stick {
                 model,
@@ -116,7 +113,7 @@ impl Stick {
 
     pub fn arg(&self) -> String {
         if self.model == StickModel::Legacy && self.fade == 0.0 {
-            format!("{},{},{}", self.rates.rise, self.rates.fall, self.curve * 100.0)
+            format!("{},{},{}", self.rates.rise, self.rates.fall, percent(self.curve))
         } else {
             format!(
                 "{}{},{},{},{},{},{}",
@@ -127,8 +124,8 @@ impl Stick {
                 },
                 self.rates.rise,
                 self.rates.fall,
-                self.curve * 100.0,
-                self.fade * 100.0,
+                percent(self.curve),
+                percent(self.fade),
                 self.fade_speed,
                 self.slip_angle
             )
@@ -159,18 +156,30 @@ impl Stick {
     /// Cap both speed effects first. Even a small slide then releases some steering at any speed.
     pub(crate) fn response(self, forward: f32, sideways: f32) -> Response {
         let remaining = 1.0 - (sideways / self.slip_angle.to_radians().sin()).min(1.0);
-        let reduction = if self.fade == 0.0 { 0.0 } else { self.fade * (forward / self.fade_speed).min(1.0) };
-        Response { lock: 1.0 - reduction * remaining, bend: (k(forward) * self.curve).min(1.0) * remaining }
+        let reduction = if self.fade == 0.0 { 0.0 } else { self.fade * (forward / self.fade_speed).clamp(0.0, 1.0) };
+        Response { lock: 1.0 - reduction * remaining, bend: (k(forward) * self.curve).clamp(0.0, 1.0) * remaining }
     }
+}
+
+/// Finite numbers of at least 0, comma separated.
+fn parse_numbers(text: &str) -> Option<Vec<f32>> {
+    text.split(',').map(|v| v.trim().parse().ok().filter(|v: &f32| v.is_finite() && *v >= 0.0)).collect()
 }
 
 /// `N` finite numbers of at least 0, comma separated.
 fn numbers<const N: usize>(text: &str) -> Option<[f32; N]> {
-    let values: Vec<f32> = text
-        .split(',')
-        .map(|v| v.trim().parse().ok().filter(|v: &f32| v.is_finite() && *v >= 0.0))
-        .collect::<Option<_>>()?;
-    values.try_into().ok()
+    parse_numbers(text)?.try_into().ok()
+}
+
+/// Express a share as a percentage without binary rounding noise for common tenths/hundredths (e.g. `0.6` -> `60`).
+fn percent(share: f32) -> f32 {
+    let pct = share * 100.0;
+    let rounded = (pct * 100.0).round() / 100.0;
+    if (pct - rounded).abs() <= 1e-4 {
+        rounded
+    } else {
+        pct
+    }
 }
 
 /// Ours in the filter, for the steering channel: the stick's cell and the keys' rates. `None` leaves the grid's.
@@ -341,8 +350,8 @@ impl Settings {
             ("stick_saturation", self.stick_saturation.to_string()),
             ("stick_rise", self.stick.rates.rise.to_string()),
             ("stick_fall", self.stick.rates.fall.to_string()),
-            ("stick_curve", (self.stick.curve * 100.0).to_string()),
-            ("stick_fade", (self.stick.fade * 100.0).to_string()),
+            ("stick_curve", percent(self.stick.curve).to_string()),
+            ("stick_fade", percent(self.stick.fade).to_string()),
             ("stick_fade_speed", fade_speed_kmh(self.stick.fade_speed).to_string()),
             ("stick_slip_angle", self.stick.slip_angle.to_string()),
             ("key_rise", self.keys.rise.to_string()),
@@ -406,12 +415,13 @@ mod tests {
         use crate::filter::{Filter, Grid, Raw};
         use rbr_recording::replay::{header, read_args};
         // Half stick, 300 km/h and 10 degrees slip. The legacy six-field command is still
-        // saturated here, while v2 has already released some of both the curve and the lock.
-        let settings = Settings::default();
-        let [_, v3, _, _] = settings.stepping_args();
-        for (arg, expected) in
-            [("3,5,100", 0.25), ("3,5,100,50,50,40", 0.125), ("v2,3,5,100,50,50,40", 0.20166), (v3.as_str(), 0.20166)]
-        {
+        // saturated here, while v2 and v3 have already released some of both the curve and the lock.
+        for (arg, expected) in [
+            ("3,5,100", 0.25),
+            ("3,5,100,50,50,40", 0.125),
+            ("v2,3,5,100,50,50,40", 0.20166),
+            ("v3,3,5,100,50,50,40", 0.20166),
+        ] {
             let args = vec!["--stick-steering".to_string(), arg.to_string()];
             let saved = read_args(header(&args).as_slice()).unwrap();
             let stick = Stick::parse(&saved[1]).unwrap();
@@ -436,7 +446,7 @@ mod tests {
         settings.stick.fade = 0.0;
         settings.stick.slip_angle = 30.0;
         let [_, arg, _, _] = settings.stepping_args();
-        assert_eq!(arg, "v3,3,5,100,0,50,30");
+        assert_eq!(arg, "v3,20,20,100,0,50,30");
         let stick = Stick::parse(&arg).unwrap();
         assert_eq!(stick, settings.stick);
         assert_eq!(stick.preview(50.0, 0.0).target(0.5), 0.25);
@@ -445,7 +455,7 @@ mod tests {
 
     #[test]
     fn slip_releases_both_capped_speed_effects_even_above_saturation() {
-        let stick = Stick::default();
+        let stick = Stick { fade: 0.5, ..Stick::default() };
         assert_eq!(stick.preview(0.0, 0.0).target(0.5), 0.5);
         assert_eq!(stick.preview(25.0, 0.0).lock, 0.75);
         assert_eq!(stick.preview(50.0, 0.0).target(0.5), 0.125);
@@ -687,7 +697,7 @@ mod tests {
         assert_eq!(Settings::parse(&read.to_text()), read);
         let [_, stick, _, keys] = read.stepping_args();
         assert_eq!((Stick::parse(&stick), Rates::parse(&keys)), (Some(read.stick), Some(read.keys)));
-        assert_eq!(stick, "v3,3,5,150,55,50,25", "180 km/h is 50 m/s on the command line");
+        assert_eq!(stick, "v3,20,20,150,55,50,25", "180 km/h is 50 m/s on the command line");
         assert_eq!(Stick::parse("3,5,100").unwrap().fade, 0.0);
         assert!(Stick::parse("v2,3,5,100").is_none());
         assert!(Stick::parse("v3,3,5,100").is_none());
@@ -696,6 +706,28 @@ mod tests {
         assert_eq!(Stick::parse("3,5,100,99,50,30"), None);
         assert_eq!(Stick::parse("3,5,100,50,50,0"), None);
         assert_eq!(Rates::parse("1,-2"), None);
+    }
+
+    #[test]
+    fn preview_clamps_negative_speed_and_curve_and_percent_avoids_round_trip_noise() {
+        let stick = Stick { curve: -1.0, ..Stick::default() };
+        let neg = stick.preview(-10.0, 0.0);
+        assert_eq!(neg.lock, 1.0);
+        assert_eq!(neg.target(0.5), 0.5);
+        for v in [15, 27, 30, 53, 54, 59, 60] {
+            let share = v as f32 / 100.0;
+            assert_eq!(percent(share).to_string(), v.to_string(), "{v}");
+        }
+        for i in 0..=2000 {
+            let expected = i as f32 / 10.0;
+            let share = expected / 100.0;
+            assert_eq!(percent(share), expected, "{expected}");
+        }
+        assert_eq!(percent(1.0 / 3.0), (1.0_f32 / 3.0) * 100.0);
+        let noisy = Stick { fade: 0.6, curve: 0.59, ..Stick::default() };
+        assert_eq!(noisy.arg(), "v3,20,20,59,60,50,40");
+        assert_eq!(Settings { stick: noisy, ..Settings::default() }.entries()[4].1, "59");
+        assert_eq!(Settings { stick: noisy, ..Settings::default() }.entries()[5].1, "60");
     }
 
     #[test]
