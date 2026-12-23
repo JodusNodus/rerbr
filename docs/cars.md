@@ -22,9 +22,8 @@ vw-golf-ii-gti-16v-gra/
 │       ├── vw-golf-ii-gti-16v-gra_gauges.ini                  dial needles (optional)
 │       ├── textures/                                          DDS files
 │       └── skins/<livery>/                                    liveries (optional)
-└── AudioFMOD/                            engine sound bank (optional)
-    ├── <name>.bank
-    └── <name>.strings.bank
+└── Engine/                               the engine's sound, steady loops (optional)
+    └── <ext|int>_<on|off>_<rpm>.ogg
 ```
 
 - **One name (checked).** The car's id names the folder, the model's folder and the model's files. An id is lowercase
@@ -38,9 +37,13 @@ vw-golf-ii-gti-16v-gra/
 - **Paint and liveries (checked).** The model's own textures are its first paint. Each further livery is
   `skins/<livery>/textures/` with only the textures that differ, each replacing one of the model's by name. The
   launcher offers them by folder name beside "Original". The Golf's own paint is plain red; `heritage` is its livery.
-- **Sound.** One bank with its strings bank. Without one the car plays ReRBR's default engine bank, built from
-  `car.json`'s engine (idle, rev limit, turbo). A built-in car without a bank plays its
-  reference car's bank when the player has it installed (the Golf: RSF's `Golf_mk2_GrpA`), else the default bank.
+- **Sound (checked).** `Engine/` holds seamless loops at steady rpm: `ext` as heard outside or `int` in the car, `on` or
+  `off` the throttle, mono OGG Vorbis at 44.1 kHz, at least two rpm for each of the four.
+  The game crossfades them over the rpm and the throttle and sets the level itself. A built-in car has them; ours are
+  rendered by `scripts/engine-loops`, with no recording in them. A player's car may have an FMOD bank instead,
+  `AudioFMOD/<name>.bank` with `<name>.strings.bank`, which wins over `Engine/`. With neither the car plays ReRBR's
+  default engine bank, picked by `car.json`'s engine (idle, rev limit, turbo). A sound the player imports for the car or
+  names in `AudioFMOD.ini` replaces any of them.
 
 ## car.json
 

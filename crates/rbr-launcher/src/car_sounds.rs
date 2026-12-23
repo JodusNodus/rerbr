@@ -53,7 +53,8 @@ impl Target {
             Physics::Spec(_) => car.vehicle_folder()?,
             Physics::Archive => return None,
         };
-        let bank = car.bank.as_ref().and_then(|b| Some(b.file_stem()?.to_string_lossy().into_owned()));
+        let named = car.bank.as_ref().filter(|b| b.extension().is_some_and(|x| x.eq_ignore_ascii_case("bank")));
+        let bank = named.and_then(|b| Some(b.file_stem()?.to_string_lossy().into_owned()));
         Some(Target {
             key: car.key.clone(),
             title: car.name.clone(),

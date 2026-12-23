@@ -775,6 +775,22 @@ sound for them, and the launcher switch went. `--default-bank` forces it on a ba
 slot 5's retail sound, both for A/B renders; bank cars render byte-identical. Retail cars keep their own sounds
 (content of the install).
 
+## The built-in cars' engine loops (ours, 2026-12-23)
+
+The Golf and the A110 play their own `Engine/` folder (`docs/cars.md` "Sound"), whatever banks are installed (user: "we want to
+ship these sounds as our own so no need for rsf's banks anymore on these 2 cars"); an imported sound or `AudioFMOD.ini` still
+wins. `rbr_sound::loop_bank` lays the folder out as an in-memory bank like the default ones, one event per view, the on and off
+load loops crossfaded over throttle 0.02 to 0.55; `FmodCar::load` takes the folder where it takes a `.bank`, so the launcher,
+the viewer and `rbr-sound --car-bank` need nothing else. No turbo event.
+- 1000 to 8500 rpm every 500, 64 loops and 2.0 MB a car, built by `scripts/engine-loops` (its README has the steps): engine-sim's
+  exhaust pressure from the homologation forms' engine data, then our pipes, induction, valve gear and cabin. Exhaust
+  dimensions, cam timing and compression are guesses.
+- The cabin's 15 values per car are fitted to five real onboards each (measured only, never shipped). Through the mixer, 160 Hz
+  to 5 kHz, the third octaves are 1.1 to 2.4 dB from the real cabins; the default `i4` bank was 14 to 17 dB. The view outside is
+  not fitted.
+- Open: neighbouring loops meet at a random crank phase (a silent loop does not advance in the mixer), which dips the level by up
+  to 6 dB for a moment, as RSF's Golf bank does by 4.6; the fitted cabin noise may double the game's own road and wind sound.
+
 ## Listening page (ours, 2026-12-13, branch `sound/listening-page`)
 
 `scripts/sound-listen.sh` dumps 1.02's `audio.dat` voices and ours to `$RBR_DEV/sound-listen` (`rbr-sound` example `listen`:

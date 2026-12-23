@@ -22,7 +22,7 @@
 //! the engine voice's low rpm and the whine caps from NGP.dll ([`car`], [`exhaust`]), the tyres' second surface, road
 //! list and skid threshold ([`tyre::wheel`]), the max distances NGP's fix of `E30DXSound` +0x74 gives (1.02's sets the
 //! min: `world::DEFAULT_MAX_DISTANCE`), and the damper's and the fire's damage calls the right way round. NGP's FMOD
-//! sound is modelled only for a car with a bank ([`fmod`]).
+//! sound is modelled only for a car with a bank ([`fmod`]); our own cars' engine loops ([`loop_bank`]) play as one.
 //!
 //! [`Player`] puts them together for a live drive; the `rbr-sound` binary renders a recorded drive to a WAV. The
 //! menus' music and service park ambience are [`menu`], with their own mixer and player.
@@ -42,6 +42,7 @@ pub mod exhaust;
 pub mod extras;
 pub mod fmod;
 pub mod impact;
+pub mod loop_bank;
 pub mod menu;
 pub mod mixer;
 mod posted;
