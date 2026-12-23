@@ -568,10 +568,13 @@ After the brakes' reaction, the stance at rest and the body-fixed centre of grav
 | snow 162, 5,4 | 172.1, 4.7 | 171.8, 4.1 |
 | snow 389, 8,6 | 170.3, 8.2 | 170.1, 7.3 |
 | tarmac 179, 6,5 | 622.6, 4.3 | 622.3, 4.3 |
-| tarmac 504, 6,5 | 255.7, 4.9 | stuck at the 4 km hairpin |
+| tarmac 159, 6,5 | 477.4, 4.4 | 477.3, 4.4 |
+| tarmac 504, 5,4 | 275.8, 5.2 | 271.8, 5.1 |
+| tarmac 504, 6,4 | stuck at the 4 km hairpin | stuck there |
+| tarmac 504, 6,5 | 255.7, 4.9 | stuck there |
 
-  At that hairpin both overshoot by 8 m on the same line within 0.5 m (the autopilot's known fault there); the one got off
-  the bank it lands on.
+  At that hairpin both overshoot by 8 m on the same line within 0.5 m (the autopilot's known fault there, not the car's);
+  whether it gets off the bank it lands on is chance.
 
 ## Viscous differential under braking (0.1.16)
 

@@ -1832,6 +1832,8 @@ the table its other data gives, as before.
   gravel variant raised it by the ride a second time (60 mm). Pads and setups after the three:
   [Golf setups](physical-car-validation.md#golf-setups-0129).
 - A rear strut's `static_toe_deg` is on its spin axis (ignored before: only a steered strut has a rod to trim).
+- The installed Assetto Corsa cars, 270 strut axles settled on the pad: camber less the stated, median 0.00 deg, p5 to p95
+  -0.01 to +0.15 (2.6 too negative before).
 
 ## Swing axle (0.1.30)
 
