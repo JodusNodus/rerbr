@@ -508,7 +508,7 @@ mod tests {
         let commands = |default: bool| {
             let mut models = Models::new(&bank, Sky::default(), Vec::new());
             if default {
-                models.fmod = Some(FmodCar::new(&crate::default_bank::bank(&params)).unwrap());
+                models.fmod = Some(crate::default_bank::car(&params).unwrap());
             }
             (0..12).flat_map(|_| models.step(&inputs, &Scene::default())).collect::<Vec<_>>()
         };
@@ -527,7 +527,7 @@ mod tests {
             let mut mixer = mixer(&bank, 44100, 1.0, Volumes::default());
             let mut models = Models::new(&bank, Sky::default(), Vec::new());
             if default {
-                let car = FmodCar::new(&crate::default_bank::bank(&params)).unwrap();
+                let car = crate::default_bank::car(&params).unwrap();
                 mixer.set_fmod(car.loop_waves(), car.waves.clone(), &car.buses);
                 models.fmod = Some(car);
             }
@@ -546,7 +546,7 @@ mod tests {
         assert!(peak > 0.01, "{peak}");
         // And through the player's offline path (the viewer's offline renders).
         let mut player = Player::offline(&data, 0, 44100, 1.0, Sky::default(), true, Volumes::default()).unwrap();
-        player.use_fmod(FmodCar::new(&crate::default_bank::bank(&params)).unwrap());
+        player.use_fmod(crate::default_bank::car(&params).unwrap());
         let mut out = vec![[0.0; 2]; 924];
         for chunk in out.chunks_mut(308) {
             player.step(&inputs);

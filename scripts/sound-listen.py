@@ -51,9 +51,11 @@ SCENES = [
 ]
 ENGINES = [
     ("eng", "1.02 .eng"),
+    ("i3", "ours i3 turbo"),
     ("i4", "ours i4"),
-    ("boxer4", "ours boxer4"),
-    ("i5", "ours i5"),
+    ("i4turbo", "ours i4 turbo"),
+    ("boxer4", "ours boxer4 turbo"),
+    ("i5", "ours i5 turbo"),
     ("i6", "ours i6"),
     ("v8", "ours v8"),
 ]
