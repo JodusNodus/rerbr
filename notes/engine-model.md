@@ -53,7 +53,9 @@ engine (`notes/physical-car.md`, "Alignment after slice 2").
   alpha-N [HPA Alpha-N]). The 911 SC RS (Group B) has Kugelfischer mechanical injection; the road 911 SC, whose
   intake the Group 4 car's page gives, is K-Jetronic, one throttle [tech-racingcars 911] (open).
 - An ECU idle loop from 1987, a fixed idle stop before (inferred: carburettors and mechanical injection).
-- Facts by folder: cylinders (Audi A2 5 [tech-racingcars Audi A2]; 911 SC, SC RS 6 [tech-racingcars 911]; Fiesta
+- Facts by folder: cylinders (Audi A2 5 [tech-racingcars Audi A2]; the other quattros and the 200 5, M1, M3 E36, Stratos,
+  Exige S and 911 GT3 RS 6, Vantage 8, Fiesta Mk VIII R2 3 (known engines, no source read), which moved their engine
+  braking by 1 to 3 % and the 200's torque at 2500 rpm by -4 %; 911 SC, SC RS 6 [tech-racingcars 911]; Fiesta
   Rally3, Rally3 Evo, Rally4, 208 Rally4, GR Yaris Rally2 3 [Fiesta Rally3], [Fiesta Rally4], [208 Rally4],
   [GR Yaris]); Evo IX N4 cable (Group N keeps the series accelerator cable [FIA 254] 6.1; the road Evo VIII and IX
   share cable MN100169 [Evo cable]); Clio III R3 DBW (inferred: the road Clio 3 RS has a motorised throttle

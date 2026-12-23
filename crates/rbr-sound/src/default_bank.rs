@@ -1,13 +1,7 @@
-//! A default engine bank for cars without an FMOD bank (ours): the offline-rendered steady-rpm loops
-//! (`scripts/engine-banks/`), laid out as an in-memory FMOD bank, so a bankless car plays exactly like an FMOD-bank
-//! car (`crate::fmod::FmodCar::new`, `notes/sound.md`).
-//!
-//! The bank holds the picked type's 17 loops as PCM16 samples: an `engine_int` and an `engine_ext` event of one
-//! looping layer per loop (an rpm region each, auto-pitch from the loop's rpm, an equal-power crossfade over the
-//! rpm), on buses that dull and quieten off the throttle; the int bus adds the cabin low-pass (the mixer filters
-//! no FMOD voice for the cabin). The level comes from `fmod`'s trims like any bank (no separate calibration).
-//! The loops carry no turbo, and the bank has no turbo event, so the retail turbo loop and blow-off valve keep
-//! playing: the one turbo source.
+//! A default engine bank for cars without an FMOD bank (ours): offline-rendered steady-rpm loops of the car's kind of
+//! engine (`scripts/engine-loops`), laid out as an in-memory FMOD bank ([`crate::loop_bank`]), so a bankless car plays
+//! exactly like an FMOD-bank car (`notes/sound.md`). The bank has no turbo event, so the retail turbo loop and blow-off
+//! valve keep playing: the one turbo source.
 //!
 //! # Per-car data
 //!
@@ -21,13 +15,11 @@
 //!
 //! Nothing is read from FMOD banks or `audio.dat`.
 
-use std::f32::consts::PI;
-
 use rbr_engine::{class, Car};
-use rbr_formats::{car_pack, fmod, lsp, rsf};
+use rbr_formats::{car_pack, lsp, rsf};
 
-use crate::data::Wave;
-use crate::mixer::FULL_SCALE;
+use crate::fmod::FmodCar;
+use crate::loop_bank;
 
 /// One car's engine, as the car files describe it (sources in the module docs).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -127,16 +119,18 @@ impl EngineParams {
         EngineParams::for_pack(&pack, &folder, group.as_deref(), year)
     }
 
-    /// The default bank for these params (cylinders and the boxer flag; `notes/sound.md`).
-    pub fn bank(&self) -> EngineType {
-        EngineType::of(self.cylinders, self.boxer)
+    /// The kind of engine these params are, for its default bank.
+    pub fn kind(&self) -> EngineType {
+        EngineType::of(self.cylinders, self.boxer, self.turbo)
     }
 }
 
-/// A default engine bank: which rendered loops play for a car.
+/// The kinds of engine with a default bank.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EngineType {
+    I3,
     I4,
+    I4Turbo,
     Boxer4,
     I5,
     I6,
@@ -144,205 +138,61 @@ pub enum EngineType {
 }
 
 impl EngineType {
-    /// The bank for `cylinders` cylinders with the `boxer` flag: the boxer bank for a flat-four, the i5 for five,
-    /// the i6 for six (every 6-cylinder RSF car is a flat-six Porsche, even-firing as an inline-6), the v8 for seven and up (10/12 round to it), the i4
-    /// for the rest (1-4, so 3 cylinders play the i4 bank).
-    pub fn of(cylinders: u32, boxer: bool) -> EngineType {
+    pub const ALL: [EngineType; 7] = [Self::I3, Self::I4, Self::I4Turbo, Self::Boxer4, Self::I5, Self::I6, Self::V8];
+
+    /// The bank for `cylinders` cylinders with the `boxer` flag and a `turbo` or none. The three and the flat four are
+    /// turbos, as the rally cars with one are, and so is the five (Audi's); the six has none (Porsche, BMW). Two
+    /// cylinders and fewer play the four's, ten and twelve the V8's.
+    pub fn of(cylinders: u32, boxer: bool, turbo: bool) -> EngineType {
         match (cylinders, boxer) {
+            (3, _) => EngineType::I3,
             (4, true) => EngineType::Boxer4,
             (5, _) => EngineType::I5,
             (6, _) => EngineType::I6,
             (7..=12, _) => EngineType::V8,
+            _ if turbo => EngineType::I4Turbo,
             _ => EngineType::I4,
         }
     }
-}
 
-/// The loops' rpm, 1000-9000 in 500 rpm steps.
-const RPMS: [f32; N_LOOPS] = {
-    let mut rpms = [0.0; N_LOOPS];
-    let mut i = 0;
-    while i < N_LOOPS {
-        rpms[i] = (1000 + 500 * i) as f32;
-        i += 1;
-    }
-    rpms
-};
-
-/// The loops' rate, Hz (every bank is 44.1 kHz mono).
-pub const RATE: u32 = 44100;
-/// The loops per bank, 1000-9000 rpm in 500 rpm steps.
-const N_LOOPS: usize = 17;
-/// Past the top loop the last one keeps playing, pitched up (no car revs near here).
-const TOP_RPM: f32 = 25_000.0;
-/// The off-throttle bus: the loops through a low-pass at this cutoff, Hz, down this many dB (the Fiesta Rally2
-/// FMOD bank's off-throttle spectra at the same rpm sit about 5 dB under the on-throttle, `notes/sound.md`).
-const OFF_CUTOFF: f32 = 3000.0;
-const OFF_DB: f32 = -5.0;
-/// The int bus's cabin low-pass, Hz (the mixer's cabin cutoff, which filters no FMOD voice itself).
-const CABIN_CUTOFF: f32 = 1000.0;
-
-/// A bank's 17 steady-rpm loops, 1000-9000 rpm in 500 rpm steps (`sounds/engines/<type>/`, OGG Vorbis).
-macro_rules! loops {
-    ($kind:literal) => {
-        loops!($kind; 1000 1500 2000 2500 3000 3500 4000 4500 5000 5500 6000 6500 7000 7500 8000 8500 9000)
-    };
-    ($kind:literal; $($rpm:literal)*) => {
-        [$(include_bytes!(concat!("../sounds/engines/", $kind, "/", stringify!($rpm), ".ogg")) as &[u8]),*]
-    };
-}
-const I4: [&[u8]; N_LOOPS] = loops!("i4");
-const BOXER4: [&[u8]; N_LOOPS] = loops!("boxer4");
-const I5: [&[u8]; N_LOOPS] = loops!("i5");
-const I6: [&[u8]; N_LOOPS] = loops!("i6");
-const V8: [&[u8]; N_LOOPS] = loops!("v8");
-
-/// The default bank for `params`: `params.bank()`'s loops as PCM16 samples, an `engine_int` and an `engine_ext`
-/// event of one looping layer per loop (an rpm region each, auto-pitch from the loop's rpm, an equal-power
-/// crossfade over the rpm), on buses that dull and quieten off the throttle; the int bus adds the cabin low-pass.
-pub fn bank(params: &EngineParams) -> fmod::Bank {
-    bank_of(params.bank())
-}
-
-/// The default bank for `kind`'s loops.
-fn bank_of(kind: EngineType) -> fmod::Bank {
-    let embedded: &[&[u8]; N_LOOPS] = match kind {
-        EngineType::I4 => &I4,
-        EngineType::Boxer4 => &BOXER4,
-        EngineType::I5 => &I5,
-        EngineType::I6 => &I6,
-        EngineType::V8 => &V8,
-    };
-    let mut bytes = Vec::new();
-    let mut samples = Vec::new();
-    for (i, data) in embedded.iter().enumerate() {
-        let wave = Wave::decode_ogg(data).expect("an engine loop is valid OGG Vorbis");
-        // The loops are normalised recordings carrying no DC after this; the mixer voices run in the 16-bit range.
-        let mean = wave.samples.iter().sum::<f32>() / wave.samples.len().max(1) as f32;
-        let start = bytes.len();
-        for s in &wave.samples {
-            let pcm = (s - mean).clamp(-FULL_SCALE, FULL_SCALE - 1.0).round() as i16;
-            bytes.extend_from_slice(&pcm.to_le_bytes());
+    /// Its loops (`sounds/engines/<kind>/`).
+    fn loops(self) -> &'static [(&'static str, &'static [u8])] {
+        match self {
+            EngineType::I3 => loops!("i3t"; 1000 1500 2000 2500 3000 3500 4000 5000 6000 7000 8000),
+            EngineType::I4 => loops!("i4"; 1000 1500 2000 2500 3000 3500 4000 5000 6000 7000 8000 9000),
+            EngineType::I4Turbo => loops!("i4t"; 1000 1500 2000 2500 3000 3500 4000 5000 6000 7000 8000),
+            EngineType::Boxer4 => loops!("boxer4t"; 1000 1500 2000 2500 3000 3500 4000 5000 6000 7000 8000),
+            EngineType::I5 => loops!("i5t"; 1000 1500 2000 2500 3000 3500 4000 5000 6000 7000 8000),
+            EngineType::I6 => loops!("i6"; 1000 1500 2000 2500 3000 3500 4000 5000 6000 7000 8000),
+            EngineType::V8 => loops!("v8"; 1000 1500 2000 2500 3000 3500 4000 5000 6000 7000 8000),
         }
-        samples.push(fmod::Sample {
-            name: format!("{kind:?}/{}", RPMS[i] as u32),
-            rate: RATE,
-            channels: 1,
-            frames: wave.samples.len() as u32,
-            vorbis_crc: None,
-            codec: fmod::PCM16,
-            data: start..bytes.len(),
-        });
-    }
-    // The throttle dulls and quiets on both events' buses; the int bus adds the cabin low-pass.
-    let dull = fmod::Effect {
-        kind: fmod::DSP_LOWPASS_SIMPLE,
-        params: vec![22_000.0],
-        automations: vec![fmod::Automation {
-            param: 1,
-            property: fmod::Property::Effect(0),
-            points: vec![[0.0, OFF_CUTOFF], [1.0, 22_000.0]],
-        }],
-        target: None,
-    };
-    let buses = vec![
-        fmod::Bus {
-            name: "bus:/".into(),
-            parent: None,
-            volume_db: 0.0,
-            automations: Vec::new(),
-            pre: Vec::new(),
-            post: Vec::new(),
-        },
-        fmod::Bus {
-            name: String::new(),
-            parent: Some(0),
-            volume_db: 0.0,
-            automations: vec![fmod::Automation {
-                param: 1,
-                property: fmod::Property::VolumeDb,
-                points: vec![[0.0, OFF_DB], [1.0, 0.0]],
-            }],
-            pre: vec![dull.clone()],
-            post: Vec::new(),
-        },
-        fmod::Bus {
-            name: String::new(),
-            parent: Some(0),
-            volume_db: 0.0,
-            automations: vec![fmod::Automation {
-                param: 1,
-                property: fmod::Property::VolumeDb,
-                points: vec![[0.0, OFF_DB], [1.0, 0.0]],
-            }],
-            pre: vec![
-                dull,
-                fmod::Effect {
-                    kind: fmod::DSP_LOWPASS_SIMPLE,
-                    params: vec![CABIN_CUTOFF],
-                    automations: Vec::new(),
-                    target: None,
-                },
-            ],
-            post: Vec::new(),
-        },
-    ];
-    let layers = |bus: usize| {
-        RPMS.iter()
-            .enumerate()
-            .map(|(i, &r)| {
-                // Each loop owns its neighbours' centres: full level at its own rpm, silent at theirs, equal-power
-                // between (the regions overlap, the gains complement).
-                let lo = if i == 0 { 0.0 } else { RPMS[i - 1] };
-                let hi = if i + 1 == N_LOOPS { TOP_RPM } else { RPMS[i + 1] };
-                fmod::Layer {
-                    samples: vec![i],
-                    regions: vec![fmod::Region { param: 0, start: lo, end: hi }],
-                    auto_pitch: Some(fmod::AutoPitch { param: 0, reference: r, min: 0.0 }),
-                    volume_db: 0.0,
-                    semitones: 0.0,
-                    loop_count: -1,
-                    probability: 100.0,
-                    automations: vec![fmod::Automation {
-                        param: 0,
-                        property: fmod::Property::Gain,
-                        points: xfade(lo, r, hi),
-                    }],
-                    bus: Some(bus),
-                }
-            })
-            .collect()
-    };
-    fmod::Bank {
-        bytes,
-        samples,
-        params: vec![
-            fmod::Param { name: "rpms".into(), min: 0.0, max: TOP_RPM },
-            fmod::Param { name: "throttle".into(), min: 0.0, max: 1.0 },
-        ],
-        events: vec![
-            fmod::Event { name: "event:/engine_ext".into(), layers: layers(1), fluctuation_length: None },
-            fmod::Event { name: "event:/engine_int".into(), layers: layers(2), fluctuation_length: None },
-        ],
-        buses,
     }
 }
 
-/// The equal-power crossfade over `lo..=hi`, full level at `r`: (rpm, gain) points every 100 rpm.
-pub(crate) fn xfade(lo: f32, r: f32, hi: f32) -> Vec<[f32; 2]> {
-    let mut points = Vec::new();
-    let mut x = lo;
-    while x < hi {
-        let g = if x <= r {
-            ((x - lo) / (r - lo).max(1.0) * PI / 2.0).sin()
-        } else {
-            ((x - r) / (hi - r).max(1.0) * PI / 2.0).cos()
-        };
-        points.push([x, g]);
-        x += 100.0;
-    }
-    points.push([hi, 0.0]);
-    points
+/// The loops of `sounds/engines/<kind>/` at each rpm, both views and loads, by name.
+macro_rules! loops {
+    ($kind:literal; $($rpm:literal)*) => {
+        &[$(
+            loops!(@ $kind, "ext_on_", $rpm),
+            loops!(@ $kind, "ext_off_", $rpm),
+            loops!(@ $kind, "int_on_", $rpm),
+            loops!(@ $kind, "int_off_", $rpm),
+        )*]
+    };
+    (@ $kind:literal, $what:literal, $rpm:literal) => {
+        (concat!($what, $rpm), include_bytes!(concat!("../sounds/engines/", $kind, "/", $what, $rpm, ".ogg")))
+    };
+}
+use loops;
+
+/// The default bank for `params` as a car's.
+pub fn car(params: &EngineParams) -> Result<FmodCar, String> {
+    of_kind(params.kind())
+}
+
+/// The default bank of `kind` as a car's.
+pub fn of_kind(kind: EngineType) -> Result<FmodCar, String> {
+    FmodCar::of_loops(&loop_bank::bank(kind.loops())?)
 }
 
 /// The number after the atom `key` in `items` or any sublist, the first found (the `.lsp` readers' shape).
@@ -373,7 +223,7 @@ fn rsf_root(path: &std::path::Path) -> Option<&std::path::Path> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fmod::{self, FmodCar};
+    use crate::fmod;
 
     #[test]
     fn a_spec_car_takes_its_engine_from_the_core() {
@@ -384,7 +234,7 @@ mod tests {
             params,
             EngineParams { cylinders: 4, boxer: false, idle_rpm: 1100.0, max_rpm: 8000.0, turbo: false }
         );
-        assert_eq!(params.bank(), EngineType::I4);
+        assert_eq!(params.kind(), EngineType::I4);
         // A spec without an engine takes the fallbacks.
         let mut spec = rbr_car_spec::car::Car::read(&path).unwrap();
         spec.engine = Default::default();
@@ -397,121 +247,46 @@ mod tests {
     }
 
     #[test]
-    fn banks_cover_the_cylinder_counts() {
-        assert_eq!(EngineType::of(4, false), EngineType::I4);
-        assert_eq!(EngineType::of(4, true), EngineType::Boxer4);
-        assert_eq!(EngineType::of(5, false), EngineType::I5);
-        assert_eq!(EngineType::of(6, false), EngineType::I6);
-        assert_eq!(EngineType::of(8, false), EngineType::V8);
-        // 3 cylinders play the i4 bank, 2/1 the i4, 10/12 the v8.
-        assert_eq!(EngineType::of(3, false), EngineType::I4);
-        assert_eq!(EngineType::of(2, false), EngineType::I4);
-        assert_eq!(EngineType::of(1, false), EngineType::I4);
-        assert_eq!(EngineType::of(10, false), EngineType::V8);
-        assert_eq!(EngineType::of(12, false), EngineType::V8);
-        assert_eq!(params().bank(), EngineType::I4);
-        assert_eq!(EngineParams { boxer: true, ..params() }.bank(), EngineType::Boxer4);
+    fn banks_cover_the_engines() {
+        let of = EngineType::of;
+        assert_eq!((of(4, false, false), of(4, false, true)), (EngineType::I4, EngineType::I4Turbo));
+        assert_eq!((of(3, false, true), of(5, false, true)), (EngineType::I3, EngineType::I5));
+        assert_eq!((of(4, true, true), of(6, false, false)), (EngineType::Boxer4, EngineType::I6));
+        assert_eq!([8, 10, 12].map(|n| of(n, false, false)), [EngineType::V8; 3]);
+        assert_eq!([1, 2].map(|n| of(n, false, false)), [EngineType::I4; 2]);
+        assert_eq!(params().kind(), EngineType::I4Turbo);
     }
 
+    /// Every kind plays both views over its revs like a bank, its loops in step, and leaves the turbo to 1.02's.
     #[test]
-    fn every_bank_builds_its_events_and_loops() {
-        for kind in [EngineType::I4, EngineType::Boxer4, EngineType::I5, EngineType::I6, EngineType::V8] {
-            let bank = super::bank_of(kind);
-            assert_eq!(bank.samples.len(), N_LOOPS, "{kind:?}");
-            for (i, sample) in bank.samples.iter().enumerate() {
-                assert_eq!(sample.rate, RATE, "{kind:?} loop {i}");
-                assert_eq!(sample.codec, rbr_formats::fmod::PCM16);
-                // About 2 s each.
-                assert!((sample.frames as f32 / RATE as f32 - 2.0).abs() < 0.1, "{kind:?} loop {i}");
+    fn every_default_bank_drives_like_a_bank() {
+        std::thread::scope(|scope| {
+            for kind in EngineType::ALL {
+                scope.spawn(move || {
+                    let car = of_kind(kind).unwrap_or_else(|e| panic!("{kind:?}: {e}"));
+                    assert!(!car.slots.iter().any(|s| s.role == fmod::Role::Turbo));
+                    assert!(car.trims().iter().all(|t| t.is_finite() && *t > 0.0), "{kind:?}");
+                    for (l, slot) in car.loop_waves().iter().zip(&car.slots) {
+                        let rpm = slot.layer.auto_pitch.unwrap().reference;
+                        let cycles = l.list[0].samples.len() as f32 / l.list[0].rate as f32 * rpm / 120.0;
+                        assert!((cycles - l.cycles.unwrap()).abs() < 1e-3, "{kind:?} {rpm}: {cycles} engine cycles");
+                    }
+                    for outside in [false, true] {
+                        for rpm in [900.0, 2250.0, 4500.0, 7500.0, 9500.0] {
+                            for throttle in [0.0, 0.3, 1.0] {
+                                let params = fmod::Params { rpm, throttle, distance: 6.0, ..fmod::Params::default() };
+                                let gains = car.engine_at(&params, outside).into_iter().filter_map(|c| match c {
+                                    crate::voice::Command::FmodLoop { gain, .. } => Some(gain),
+                                    _ => None,
+                                });
+                                let sum: f32 = gains.sum();
+                                assert!((0.9..2.1).contains(&sum), "{kind:?} {rpm} {throttle} {outside}: {sum}");
+                            }
+                        }
+                    }
+                });
             }
-            for name in ["event:/engine_int", "event:/engine_ext"] {
-                let event = bank.event(name).unwrap_or_else(|| panic!("{kind:?} has no {name}"));
-                assert_eq!(event.layers.len(), N_LOOPS, "{kind:?} {name}");
-                for layer in &event.layers {
-                    assert_eq!(layer.loop_count, -1, "{kind:?} {name}: loops for ever");
-                    assert_eq!(layer.probability, 100.0);
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn the_regions_cover_the_rev_range_and_alone_means_full_level() {
-        let bank = bank(&params());
-        for event in &bank.events {
-            for (i, layer) in event.layers.iter().enumerate() {
-                assert_eq!(layer.regions.len(), 1);
-                let region = layer.regions[0];
-                assert_eq!(region.param, 0);
-                let lo = if i == 0 { 0.0 } else { RPMS[i - 1] };
-                let hi = if i + 1 == N_LOOPS { TOP_RPM } else { RPMS[i + 1] };
-                assert_eq!((region.start, region.end), (lo, hi));
-                // Below the first and above the top loop the edge loop plays alone, pitched with the rpm.
-                let pitch = |rpm: f32| fmod::play(layer, |k| if k == 0 { Some(rpm) } else { None }).map(|(_, p)| p);
-                let rpm = if i == 0 { 500.0 } else { lo };
-                assert_eq!(pitch(rpm), Some(rpm / RPMS[i]));
-            }
-        }
-    }
-
-    #[test]
-    fn the_crossfade_is_equal_power() {
-        let bank = bank(&params());
-        // At each midpoint the neighbours complement to full level; at each loop the loop plays alone.
-        for event in &bank.events {
-            for rpm in (1000..9000).step_by(100).map(|r| r as f32) {
-                let mut energy = 0.0;
-                for layer in &event.layers {
-                    let gain =
-                        fmod::play(layer, |k| if k == 0 { Some(rpm) } else { Some(1.0) }).map_or(0.0, |(g, _)| g);
-                    energy += gain * gain;
-                }
-                assert!((energy - 1.0).abs() < 0.02, "rpm {rpm}: {energy}");
-            }
-            let alone = |rpm: f32| {
-                event
-                    .layers
-                    .iter()
-                    .map(|layer| {
-                        fmod::play(layer, |k| if k == 0 { Some(rpm) } else { Some(1.0) }).map_or(0.0, |(g, _)| g)
-                    })
-                    .fold(0.0f32, f32::max)
-            };
-            for &rpm in &RPMS {
-                assert!((alone(rpm) - 1.0).abs() < 1e-6, "rpm {rpm}");
-            }
-        }
-    }
-
-    #[test]
-    fn the_default_bank_drives_like_a_bank() {
-        let car = FmodCar::new(&bank(&params())).unwrap();
-        // Both engine events, no turbo event: the retail turbo stays the one turbo source.
-        assert!(car.slots.iter().any(|s| s.role == fmod::Role::Engine(false)));
-        assert!(car.slots.iter().any(|s| s.role == fmod::Role::Engine(true)));
-        assert!(!car.slots.iter().any(|s| s.role == fmod::Role::Turbo));
-        // The trims bring the bank to the loudness targets like any bank.
-        for trim in car.trims() {
-            assert!(trim.is_finite() && trim > 0.0);
-        }
-        // Audible at the loudness operating points, in the car and outside.
-        for outside in [false, true] {
-            for rpm in [2000.0, 3500.0, 5000.0, 6500.0] {
-                for throttle in [0.2, 1.0] {
-                    let params =
-                        fmod::Params { rpm, throttle, distance: 6.0, cone_angle: 0.0, ..fmod::Params::default() };
-                    let commands = car.engine_at(&params, outside);
-                    let gain: f32 = commands
-                        .iter()
-                        .filter_map(|c| match c {
-                            crate::voice::Command::FmodLoop { gain, .. } => Some(*gain),
-                            _ => None,
-                        })
-                        .sum();
-                    assert!(gain > 0.01, "rpm {rpm} throttle {throttle} outside {outside}");
-                }
-            }
-        }
+        });
     }
 
     /// The pack's own data reads through the game's readers: an RSF car and its unpacked folder agree, and the
@@ -534,6 +309,6 @@ mod tests {
         // A Subaru is a boxer (the default bank for it is the boxer4).
         let subaru = EngineParams::for_rsf(root, "Subaru_Impreza_N14_N4_ngp6").unwrap();
         assert!(subaru.boxer);
-        assert_eq!(subaru.bank(), EngineType::Boxer4);
+        assert_eq!(subaru.kind(), EngineType::Boxer4);
     }
 }

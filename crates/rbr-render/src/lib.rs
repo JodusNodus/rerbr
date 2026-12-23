@@ -53,6 +53,7 @@ mod post;
 pub mod present;
 mod profile;
 mod puddles;
+pub mod recovery;
 mod relief;
 pub mod relight;
 pub mod renderer;

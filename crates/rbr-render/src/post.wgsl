@@ -43,7 +43,8 @@ struct Meter {
     inverse: mat4x4<f32>,
     clouds: vec4<f32>,
     to_sun: vec4<f32>,
-    // The view's eye in stage space (only read with the volume, for the march to the frame's depth).
+    // The view's eye in stage space (only read with the volume, for the march to the frame's depth); `w` how dark the
+    // picture is made over a cut, 0 to 1 (`Post::shade`).
     eye: vec4<f32>,
 }
 
@@ -834,7 +835,7 @@ fn fs_composite(v: Out) -> @location(0) vec4<f32> {
     let lift = min(SHADOW_GIVE * max(-dark - SHADOW_FROM, 0.0), SHADOW_MOST) * (1.0 - night);
     let linear = max(lit * exposure.value * exp2(lift - give * max(broad - begin, 0.0)), vec3<f32>(0.0));
     let d = display();
-    let shown = tone_curve(linear, meter.grade.y, d);
+    let shown = tone_curve(linear, meter.grade.y, d) * (1.0 - meter.eye.w);
     if (GRADE) {
         return vec4<f32>(quantised(graded(shown), v.clip.xy), 1.0);
     }

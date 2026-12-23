@@ -144,6 +144,25 @@ pub(crate) struct LoopVoice {
     /// The playlist's entry playing, and the state that picks the next (xorshift).
     pub entry: usize,
     pub pick: u32,
+    /// The engine cycles in the loop, for one that starts where the others' crank stands ([`in_step`]; `None`: at its
+    /// own place).
+    pub cycles: Option<f32>,
+}
+
+/// Puts each of `loops` that starts sounding where the crank stands in the loudest one that sounds already (ours): loops
+/// of whole engine cycles that begin at the same crank angle and play at the same engine speed then cross over in step,
+/// not at whatever phase each was left at, which dips the level as they cancel.
+pub(crate) fn in_step(loops: &mut [(LoopVoice, usize)]) {
+    // The place in a loop, in engine cycles.
+    let at = |v: &LoopVoice| Some(v.pos / v.wave.samples.len() as f64 * f64::from(v.cycles?));
+    let sounding = loops.iter().filter(|(v, _)| v.gain.now >= 1e-5).filter_map(|(v, _)| Some((v.gain.now, at(v)?)));
+    let Some((_, crank)) = sounding.max_by(|a, b| a.0.total_cmp(&b.0)) else { return };
+    for (v, _) in loops.iter_mut().filter(|(v, _)| v.gain.now < 1e-5 && v.gain.target > 0.0) {
+        if let (Some(cycles), Some(old)) = (v.cycles, at(v)) {
+            let n = v.wave.samples.len() as f64;
+            v.pos = (old.floor() + crank.fract()) / f64::from(cycles) * n % n;
+        }
+    }
 }
 
 impl LoopVoice {
@@ -378,6 +397,27 @@ impl OnePole {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A loop of engine cycles that starts takes its place in the turn from the loudest one playing; one that plays, and
+    /// a bank's that has no cycles, stay where they are.
+    #[test]
+    fn a_starting_loop_joins_the_crank() {
+        let voice = |cycles: Option<f32>, samples: usize, pos: f64, now: f32| {
+            let wave = Arc::new(Wave { rate: 44_100, samples: vec![0.0; samples] });
+            (LoopVoice { wave, pos, cycles, gain: Gain { now, target: 1.0 }, ..LoopVoice::default() }, 0)
+        };
+        let mut loops = vec![
+            // 10 cycles of 100 samples, a quarter into its fourth; then a quieter one.
+            voice(Some(10.0), 1000, 325.0, 0.8),
+            voice(Some(10.0), 1000, 390.0, 0.2),
+            // 20 cycles of 80 samples, left half through its sixth.
+            voice(Some(20.0), 1600, 440.0, 0.0),
+            voice(None, 1600, 440.0, 0.0),
+        ];
+        in_step(&mut loops);
+        let at: Vec<f64> = loops.iter().map(|(v, _)| v.pos).collect();
+        assert!(at.iter().zip([325.0, 390.0, 420.0, 440.0]).all(|(a, b)| (a - b).abs() < 1e-6), "{at:?}");
+    }
 
     /// The amplitude of the `freq` Hz component of `x` at `rate`.
     fn level(x: &[f32], rate: f32, freq: f32) -> f32 {

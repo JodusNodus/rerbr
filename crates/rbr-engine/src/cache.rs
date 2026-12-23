@@ -20,7 +20,7 @@ use std::sync::OnceLock;
 /// The calibration's version: raise it whenever `calibrate` or anything it produces changes (the model's constants,
 /// the fields of [`Spec`] or [`Calibration`]), so files of the old version are read as misses and written again.
 /// `the_calibration_is_pinned` fails on such a change.
-pub const CALIBRATION_VERSION: u32 = 1;
+pub const CALIBRATION_VERSION: u32 = 2;
 
 const MAGIC: &[u8; 8] = b"RBRECAL\0";
 
@@ -367,7 +367,7 @@ mod tests {
     fn the_calibration_is_pinned() {
         let turbo = result_hash(&crate::calibrate::calibrate(&samples::turbo()));
         let na = result_hash(&crate::calibrate::calibrate(&samples::na()));
-        assert_eq!((CALIBRATION_VERSION, turbo, na), (1, 13_783_915_452_470_233_042, 2_762_026_201_531_758_774));
+        assert_eq!((CALIBRATION_VERSION, turbo, na), (2, 13_783_915_452_470_233_042, 2_762_026_201_531_758_774));
     }
 
     #[test]

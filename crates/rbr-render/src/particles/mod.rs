@@ -143,6 +143,18 @@ impl Precipitation {
 /// One step's tyre payloads and particle events (`rbr_recording::particles`).
 pub type Step = (Vec<TyreParticles>, Vec<Event>);
 
+/// A wheel that fell on the ground (a recovery's car, ours): the playback frame, the wheel and the point.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Fall {
+    pub frame: usize,
+    pub wheel: usize,
+    pub at: Vec3,
+}
+
+/// A fallen wheel throws its spray for this many frames, as with this mass flow (a spinning tyre's, [`SLIP_MASS`]).
+const FALL_FRAMES: usize = 14;
+const FALL_MASS: f32 = 60.0;
+
 /// A stage's particles for a car.
 pub struct Particles {
     pub sim: Simulation,
@@ -173,6 +185,8 @@ pub struct Particles {
     /// The pools whose life the helicopter's `Activate` cut, and its dust to throw: frame, pool, point, velocity.
     rescue_pools: std::collections::HashSet<usize>,
     smoke: VecDeque<(usize, usize, Vec3, Vec3)>,
+    /// The last wheels that fell ([`Particles::fall`]).
+    falls: Vec<Fall>,
     /// The stage's track emitters (`.dls` table 4).
     track: TrackEmitters,
     /// The wheel spray's dust colour, which also tints the car's dirt ([`Drawn::load`] measures it).
@@ -252,6 +266,7 @@ impl Particles {
             eye: Vec3::ZERO,
             rescue_pools: Default::default(),
             smoke: VecDeque::new(),
+            falls: Vec::new(),
             track,
             dust: wheel_spray::NEUTRAL_DUST,
             wheel_spray,
@@ -352,7 +367,11 @@ impl Particles {
             let previous = i.checked_sub(1).map(|p| &samples[p]);
             self.throw_smoke(i);
             let dt = STEP * playback.periods(i) as f32;
-            let model = playback.model_to_physics(&samples[i]);
+            // A recovery's car is not where the physics' is, whose wheels and knocks throw nothing up then.
+            let (step, model) = match playback.staged() {
+                Some(car) => (Some((self.fallen(i), Vec::new())), playback.model_to_physics(&car)),
+                None => (step, playback.model_to_physics(&samples[i].car)),
+            };
             let spray = self.frame(&samples[i], previous, step, rims, model, eye_now, dt);
             self.spray.record(i, samples[i].step, spray);
         }
@@ -442,6 +461,31 @@ impl Particles {
             look.colors[1][3] = smoke.mid_alpha;
         }
         self.smoke.extend(particles.into_iter().map(|(frame, at, velocity)| (frame, pool, at, velocity)));
+    }
+
+    /// Takes the `falls` of a recovery's car, whose dust [`Particles::follow`] throws.
+    pub fn fall(&mut self, falls: Vec<Fall>) {
+        if !falls.is_empty() {
+            self.falls = falls;
+        }
+    }
+
+    /// The payloads of the wheels that fell just before playback frame `frame`.
+    fn fallen(&self, frame: usize) -> Vec<TyreParticles> {
+        let now = self.falls.iter().filter(|fall| (fall.frame..fall.frame + FALL_FRAMES).contains(&frame));
+        now.map(|fall| {
+            let surface = self.ground.as_ref().and_then(|g| g.below((fall.at + Vec3::Z * 0.3).to_array()));
+            let surface = surface.map_or(0, |hit| hit.surface);
+            TyreParticles {
+                wheel: fall.wheel as u32,
+                edges: [-1.0, 1.0].map(|way| (fall.at + Vec3::X * TYRE_HALF_WIDTH * way).to_array()),
+                mass: FALL_MASS,
+                surfaces: [surface, surface],
+                contact: true,
+                ..TyreParticles::default()
+            }
+        })
+        .collect()
     }
 
     /// The helicopter's dust of playback frame `frame` (the older is dropped).

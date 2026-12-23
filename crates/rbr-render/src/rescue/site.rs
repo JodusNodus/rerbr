@@ -134,14 +134,15 @@ impl Cover {
 
 /// The ground and what stands on it round `centre` (physics axes) within `reach` metres, as one probe: the collision
 /// mesh's triangles and the stage's drawn faces (opaque, solid, near or always drawn; both sides, as their winding is
-/// the draw's, not the collision's), leaving out mesh indices in `skip`. The retail collision mesh reaches a few metres
-/// off the road; the drawn ground reaches the hills.
+/// the draw's, not the collision's), leaving out mesh indices in `skip`; with `cut_out`, the alpha-tested ones too
+/// (foliage and fences, all of each face). The retail collision mesh reaches a few metres off the road; the drawn
+/// ground reaches the hills.
 pub fn local_probe(
     meshes: &[crate::stage::Mesh],
     skip: &[usize],
     collision: Option<&StageProbe>,
-    centre: Vec3,
-    reach: f32,
+    (centre, reach): (Vec3, f32),
+    cut_out: bool,
 ) -> StageProbe {
     let (lo, hi) = (centre - Vec3::new(reach, reach, 1e4), centre + Vec3::new(reach, reach, 1e4));
     let mut triangles = collision.map_or_else(Vec::new, |c| c.triangles_in(lo, hi, usize::MAX));
@@ -157,7 +158,7 @@ pub fn local_probe(
             }
         }
         let drawn = |d: &&crate::stage::Draw| {
-            d.state.alpha_ref.is_none()
+            (cut_out || d.state.alpha_ref.is_none())
                 && !d.state.blend
                 && d.state.depth_write
                 && !matches!(d.lod, crate::stage::Lod::Far | crate::stage::Lod::Close)

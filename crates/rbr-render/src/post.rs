@@ -50,6 +50,8 @@ pub(crate) struct Post {
     sharpen: f32,
     /// An HDR display's headroom over its SDR white ([`Post::set_headroom`]).
     headroom: f32,
+    /// How dark the picture is made over a cut, 0 to 1 ([`Post::set_shade`]).
+    shade: f32,
     /// `RBR_METER_EV`: the scene taken as metered at this EV100 every frame, so that frames differing in part (the
     /// grass on and off) are exposed alike for comparison; 0 (unset) metered.
     fixed_ev: f32,
@@ -125,7 +127,7 @@ struct Meter {
     clouds: [f32; 4],
     to_sun: [f32; 4],
     /// [`Sunlit::eye`]: the view's eye in stage space (only read with the volume, for the march to the frame's
-    /// depth).
+    /// depth); `w`: [`Post::shade`].
     eye: [f32; 4],
 }
 
@@ -410,6 +412,7 @@ impl Post {
             pre_exposure: 1.0,
             sharpen: if sharpen { TAA_SHARPEN } else { 0.0 },
             headroom: 1.0,
+            shade: 0.0,
             fixed_ev: std::env::var("RBR_METER_EV").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0),
             clouds: clouds.clone(),
             grade,
@@ -442,6 +445,11 @@ impl Post {
     /// An HDR display's headroom, the brightest it shows over its SDR white (1: none), which the tone curve peaks at.
     pub(crate) fn set_headroom(&mut self, headroom: f32) {
         self.headroom = headroom;
+    }
+
+    /// How dark the picture is made over a cut (a recovery's fades), 0 to 1.
+    pub(crate) fn set_shade(&mut self, shade: f32) {
+        self.shade = shade;
     }
 
     /// The froxel volume's lit froxels the fogged scene's pass marches: set before [`Post::resize`] when the render
@@ -490,7 +498,7 @@ impl Post {
             inverse: sunlit.inverse.to_cols_array_2d(),
             clouds: sunlit.clouds,
             to_sun: sunlit.to_sun.extend(sunlit.stops).to_array(),
-            eye: sunlit.eye.extend(0.0).to_array(),
+            eye: sunlit.eye.extend(self.shade).to_array(),
         };
         queue.write_buffer(&self.meter_settings, 0, bytemuck::bytes_of(&settings));
         let t = &self.targets;

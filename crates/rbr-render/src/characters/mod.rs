@@ -18,12 +18,11 @@
 //!   animation channels on `track-54_*` name ids no `.lbs` item has).
 //!
 //! Ours, not traced: the seed and the stream position of `LuaRandom` and `rand()` ([`random`]; the game seeds both
-//! with `time(NULL)`); the lighting of the faces; `isStart` is passed as 1. The car-flip spectators are shown whenever
-//! their event places them.
-//! - The scripted events ([`scripted`], `notes/gameplay.md` "Scripted events") run on the same actors: the car-flip spectators
-//!   are hidden until their event places them, and the bird strike's run script moves its bird to the car. Their
-//!   events ([`scripted::Event`]) are for the sound and particle systems ([`Characters::take_events`]). The rescue
-//!   helicopter is ours ([`crate::rescue`]), not the retail scripts'.
+//! with `time(NULL)`); the lighting of the faces; `isStart` is passed as 1.
+//! - The scripted events ([`scripted`], `notes/gameplay.md` "Scripted events") run on the same actors: the crew that puts
+//!   the car back after a call for help ([`crate::recovery`], ours) is hidden until its scene places it, and the bird
+//!   strike's run script moves its bird to the car. Their events ([`scripted::Event`]) are for the sound and particle
+//!   systems ([`Characters::take_events`]). The rescue helicopter is ours ([`crate::rescue`]), not the retail scripts'.
 
 pub mod anim;
 pub mod cells;
@@ -38,6 +37,7 @@ pub mod script;
 pub mod scripted;
 
 use crate::playback::Sample;
+use crate::recovery::{self, body::Rig, Call, Recovery};
 use crate::renderer::{mesh_bounds, Renderer};
 use crate::stage::{Lod, Mesh, Stage, Vertex};
 use crate::stage_probe::StageProbe;
@@ -48,7 +48,7 @@ use rbr_formats::data::Data;
 use rbr_formats::markers::{AnimationTrigger, NamedTrigger, PlainTrigger};
 use rbr_formats::trk::DriveLineRecord;
 use script::{Host, Lua, Value};
-use scripted::{Assist, Event, FlipTimer, HostCall};
+use scripted::{Assist, Event, HostCall};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -76,6 +76,8 @@ struct Actor {
     at_car: Option<HostCall>,
     /// Ours: a figure of our crowd ([`crowd`]), moved by its own behaviour instead of a run script.
     mind: Option<crowd::Mind>,
+    /// Ours: what a recovery's helper ([`Role::Recovery`]) does now.
+    moment: Option<crate::recovery::crew::Moment>,
     /// Ours: whether an eye was within [`crowd::LOD_NEAR`] at the last [`Characters::apply`] (a figure's near meshes
     /// shown, else its far ones; `None` before the first).
     near: Option<bool>,
@@ -143,11 +145,18 @@ pub struct Characters {
     /// The eyes of those views (our crowd's reach, [`crowd::FAR`]).
     eyes: Vec<Vec3>,
     /// The scripted events' state.
-    flip_timer: FlipTimer,
     assist: Option<Assist>,
-    /// The car-flip camera (mode 13) while the spectators run: its eye and look point, stage axes.
-    flip_camera: Option<(Vec3, Vec3)>,
-    /// The stage's collision mesh, for the flip camera's probes: without it the camera stands where its offset puts it.
+    /// The outside assistance called last, while it shows, and its crew's rigs.
+    recovery: Option<Recovery>,
+    rigs: [Option<Rig>; recovery::CREW],
+    /// How far into their reaction clips their hands first come up, seconds.
+    lively: [f32; recovery::CREW],
+    falls: Vec<crate::particles::Fall>,
+    /// [`Options::recovery`].
+    staged: Option<(u32, Option<f32>)>,
+    /// The last frame's step.
+    stepped: u32,
+    /// The stage's collision mesh, for a recovery's ground.
     probe: Option<Arc<StageProbe>>,
     /// The car's windscreen chart and its model-to-body matrix ([`Characters::set_windscreen`]), the 2D effect
     /// system's LCG and its windscreen point (`RandPair`, chart fractions).
@@ -185,8 +194,8 @@ impl Characters {
         Self::load_with(data, name, stage, load::Options::default(), probe)
     }
 
-    /// [`Characters::load`] with load options and the stage's collision mesh (`probe`: our crowd's ground and the flip
-    /// camera's probes).
+    /// [`Characters::load`] with load options and the stage's collision mesh (`probe`: our crowd's ground and a
+    /// recovery's).
     pub fn load_with(
         data: &Data,
         name: &str,
@@ -218,17 +227,14 @@ impl Characters {
             .unwrap_or_default();
         let values: Vec<f32> = driveline.iter().map(|r| r.value).collect();
         // Ours: the hand-placed people are our figures ([`crowd`]); the retail scripts load the rest (animals, props,
-        // set pieces). Without the scripts (no install) nothing but the flip helpers.
+        // set pieces). Without the scripts (no install) nothing but a recovery's crew.
         let mut loaded = retail.unwrap_or_else(|e| {
             eprintln!("characters: no retail items ({e})");
             Loaded::empty()
         });
-        // `E03CarFlipInit`: the flip helpers unless the map is in the exe's list.
-        let flip = !load::no_flip_map(crate::stage::sky_map(name).unwrap_or(0));
         let road: Vec<Vec3> =
             driveline.iter().map(|r| Vec3::new(r.vectors[0].x, r.vectors[0].z, r.vectors[0].y)).collect();
-        let mut minds =
-            crowd::spawn(&mut loaded, data, stage, (probe.as_deref(), &posts, &road), (options.winter, flip));
+        let mut minds = crowd::spawn(&mut loaded, data, stage, (probe.as_deref(), &posts, &road), options.winter);
         let Loaded { models, clips, spawns, runs, report, cells, .. } = loaded;
         let mut lua_runs = HashMap::new();
         for (path, chunk) in &runs {
@@ -261,9 +267,23 @@ impl Characters {
                 active,
                 at_car: None,
                 mind,
+                moment: None,
                 near: None,
             });
         }
+        let rigs: [Option<Rig>; recovery::CREW] = std::array::from_fn(|k| {
+            let spawn = actors.iter().map(|a: &Actor| &a.spawn).find(|spawn| spawn.role == Role::Recovery(k))?;
+            let skeleton = &models[spawn.model].skeleton;
+            Rig::new(skeleton, clips[spawn.clips[crowd::Clip::Rest as usize]].pose(skeleton, 0.0))
+        });
+        let lively = std::array::from_fn(|k| {
+            let spawn = actors.iter().map(|a: &Actor| &a.spawn).find(|spawn| spawn.role == Role::Recovery(k));
+            let (Some(spawn), Some(rig)) = (spawn, rigs[k].as_ref()) else { return 0.0 };
+            let clip = &clips[spawn.clips[crowd::Clip::Cheer as usize]];
+            let mut times = (0..).map(|i| i as f32 * 0.1).take_while(|&t| t < clip.end - clip.start);
+            let up = times.find(|&t| rig.raised(&clip.pose(&models[spawn.model].skeleton, clip.start + t)));
+            (up.unwrap_or(0.0) - 0.3).max(0.0)
+        });
         let characters = Characters {
             models,
             clips,
@@ -284,9 +304,13 @@ impl Characters {
             eyes: Vec::new(),
             applied: 0,
             dump: std::env::var_os("RERBR_CROWD_DUMP").is_some(),
-            flip_timer: FlipTimer::default(),
             assist: None,
-            flip_camera: None,
+            recovery: None,
+            rigs,
+            lively,
+            falls: Vec::new(),
+            staged: options.recovery,
+            stepped: 0,
             probe,
             windscreen: None,
             strike_lcg: random::Lcg::new(options_seed),
@@ -341,6 +365,12 @@ impl Characters {
     /// The node matrices of `actor` at the current time: its clip at the clip's time, else its first clip's start.
     fn pose(&self, actor: &Actor) -> Vec<Mat4> {
         let model = &self.models[actor.spawn.model];
+        if let (Some(moment), Role::Recovery(k)) = (&actor.moment, actor.spawn.role) {
+            if let Some(rig) = &self.rigs[k] {
+                let clip = |clip: crowd::Clip| &self.clips[actor.spawn.clips[clip as usize]];
+                return self.helper_pose(k, &clip, model, rig, moment);
+            }
+        }
         let (clip, t) = match actor.clip {
             Some((k, started)) => {
                 let clip = &self.clips[actor.spawn.clips[k]];
@@ -352,6 +382,50 @@ impl Characters {
             }
         };
         clip.pose(&model.skeleton, t)
+    }
+
+    /// A helper's pose: its idle going into its reaction, the fingers flat on what it holds, bent to its stance; and as
+    /// far as it is on its way its walk and run, an arm in its reaction when it waves.
+    fn helper_pose<'a>(
+        &'a self,
+        k: usize,
+        clip: &dyn Fn(crowd::Clip) -> &'a anim::Clip,
+        model: &load::Model,
+        rig: &Rig,
+        moment: &recovery::crew::Moment,
+    ) -> Vec<Mat4> {
+        use crowd::Clip;
+        let looped = |clip: &anim::Clip, t: f32| clip.start + t.rem_euclid((clip.end - clip.start).max(0.1));
+        let nodes = &model.skeleton.nodes;
+        let posed = |local: &dyn Fn(usize) -> Mat4| {
+            let mut world: Vec<Mat4> = Vec::with_capacity(nodes.len());
+            for (i, node) in nodes.iter().enumerate() {
+                world.push(node.parent.map_or(Mat4::IDENTITY, |p| world[p]) * local(i));
+            }
+            world
+        };
+        let [idle, cheer, rest] = [Clip::Idle, Clip::Cheer, Clip::Rest].map(clip);
+        let now = looped(idle, self.time as f32 + 1.7 * k as f32);
+        let since = self.recovery.as_ref().map_or(0.0, |recovery| recovery.since(self.time) - moment.since);
+        let cheering = looped(cheer, since.max(0.0) + self.lively[k]);
+        let stood = posed(&|i| {
+            let held = rig.finger(i).and_then(|hand| moment.stance.hands[hand]).map_or(0.0, |hold| hold.weight);
+            let local = anim::between(idle.local(i, now), cheer.local(i, cheering), moment.cheer);
+            anim::between(local, rest.local(i, 0.0), held)
+        });
+        let stood = rig.pose(stood, &moment.stance);
+        let gait = &moment.gait;
+        if gait.weight <= 0.0 {
+            return stood;
+        }
+        let [walk, run] = [Clip::Walk, Clip::Run].map(clip);
+        let through = |clip: &anim::Clip| clip.start + gait.turn * (clip.end - clip.start);
+        let walked = posed(&|i| {
+            let local = anim::between(walk.local(i, through(walk)), run.local(i, through(run)), gait.run);
+            let waves = if rig.of_arm(i) { gait.waves } else { 0.0 };
+            anim::between(local, cheer.local(i, cheering), waves)
+        });
+        rig.stride(&stood, &walked, gait.weight, (moment.stance.look, gait.glance))
     }
 
     /// The car's driveline distance and speed along it from a frame: `E12_SampleX` of `CCar+0x17c` and
@@ -394,9 +468,9 @@ impl Characters {
         }
         self.plain_passed = 0;
         self.start_fired = false;
-        self.flip_timer = FlipTimer::default();
         self.assist = None;
-        self.flip_camera = None;
+        self.recovery = None;
+        self.stepped = 0;
         self.events.clear();
         self.car = None;
     }
@@ -420,6 +494,10 @@ impl Characters {
                 self.countdown(left, jumped);
             }
             self.step(end, car);
+            if let Some((_, side)) = self.staged.filter(|&(step, _)| (self.stepped + 1..=sample.step).contains(&step)) {
+                self.recovery = Some(Recovery::new(Call { at: end, over: side.is_some(), side }));
+            }
+            self.stepped = sample.step;
             self.frames += 1;
         }
     }
@@ -434,7 +512,7 @@ impl Characters {
         self.car = car;
         if let Some(car) = car {
             self.fire(car);
-            self.scripted(car, dt);
+            self.recover(car, dt);
         }
         for i in 0..self.actors.len() {
             if self.actors[i].mind.is_some() {
@@ -444,9 +522,7 @@ impl Characters {
             if self.actors[i].at_car.is_some() {
                 self.place_at_car(i);
             }
-            // The flip spectators are only in the impl's +0xcc slots (`E03CarFlipInit`), not in `E02AnimUpdate`'s list:
-            // their run script never runs, and the start's clip plays once and holds.
-            if self.visible(i) && !matches!(self.actors[i].spawn.role, Role::Flip(_)) {
+            if self.visible(i) && self.actors[i].spawn.role == Role::Stage {
                 self.update(i);
             }
         }

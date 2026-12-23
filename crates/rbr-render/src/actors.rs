@@ -8,19 +8,22 @@ use crate::characters::{self, Characters};
 use crate::game_camera;
 use crate::ghost;
 use crate::live::RaceHud;
+use crate::particles::Fall;
 use crate::playback::{Playback, Sample};
+use crate::recovery::Staged;
 use crate::renderer::Renderer;
 use crate::rescue::dust::{Smoke, Thrown};
 use crate::rescue::Helicopter;
 use crate::roadside::Post;
+use crate::sound::{Group, Role};
 use crate::stage::Stage;
 use crate::stage_probe::StageProbe;
 use glam::Mat4;
 use rbr_formats::data::Data;
 use std::sync::Arc;
 
-/// The camera the scripted events force: whether the helicam and the flip camera run, and the lens for
-/// [`crate::views::Shown::lens`] (the helicam over the flip camera).
+/// The camera the scripted events force: whether the helicam and a recovery's camera run, and the lens for
+/// [`crate::views::Shown::lens`] (the helicam over the recovery's).
 pub type Scripted = (bool, bool, Option<Lens>);
 
 /// What the helicopter loads with: the `.trk`'s trees and poles it lands clear of
@@ -116,7 +119,13 @@ impl Actors {
         race: Option<RaceHud>,
     ) -> Vec<Event> {
         let mut events = match &mut self.characters {
-            Some(characters) => step_characters(characters, playback, seconds, race),
+            Some(characters) => {
+                let events = step_characters(characters, playback, seconds, race);
+                if let Some(playback) = playback {
+                    characters.plan_recovery(stage, playback);
+                }
+                events
+            }
             None => Vec::new(),
         };
         if let (Some(rescue), Some(playback)) = (&mut self.rescue, playback) {
@@ -134,13 +143,17 @@ impl Actors {
     }
 
     /// The camera the scripted events force. The helicopter's mode 8 sets no field of view and keeps the last mode's,
-    /// the game's 75 in every mode the player reaches (`game_camera::fov`); the car-flip camera's mode 13 sets the
-    /// same 75.
+    /// the game's 75 in every mode the player reaches (`game_camera::fov`); a recovery's is its own.
     pub fn camera(&self) -> Scripted {
         let fov = game_camera::fov(game_camera::FOV_DEGREES);
         let heli = self.rescue.as_ref().and_then(|r| r.helicam(fov));
-        let flip = self.characters.as_ref().and_then(|c| c.flipcam(fov));
-        (heli.is_some(), flip.is_some(), heli.or(flip))
+        let recovery = self.characters.as_ref().and_then(Characters::recovery_lens);
+        (heli.is_some(), recovery.is_some(), heli.or(recovery))
+    }
+
+    /// The car as a recovery's scene has it ([`Playback::stage_car`]) and how dark its cuts make the picture, 0 to 1.
+    pub fn recovery(&self) -> (Option<Staged>, f32) {
+        self.characters.as_ref().map_or((None, 0.0), |c| (c.recovery_car(), c.recovery_shade()))
     }
 
     /// Poses the characters seen through `views` and places the helicopter.
@@ -161,6 +174,17 @@ impl Actors {
     /// The helicopter's dust thrown since the last call ([`Helicopter::take_smoke`]).
     pub fn take_dust(&mut self) -> Option<(Smoke, Vec<Thrown>)> {
         self.rescue.as_mut().and_then(Helicopter::take_smoke)
+    }
+
+    /// The wheels a recovery's car fell on since the last call.
+    pub fn take_falls(&mut self) -> Vec<Fall> {
+        self.characters.as_mut().map(Characters::take_falls).unwrap_or_default()
+    }
+
+    /// The crew cheering the car it put back, as the sound hears it.
+    pub fn cheering(&self) -> Option<Group> {
+        let at = self.characters.as_ref()?.cheering()?;
+        Some(Group { role: Role::Spectator, at: [at.x, at.z, at.y], count: crate::recovery::CREW as u32 })
     }
 }
 

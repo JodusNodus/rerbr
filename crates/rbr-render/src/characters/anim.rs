@@ -128,16 +128,29 @@ impl Clip {
         Clip { start, end, tracks, unbound }
     }
 
+    /// Node `i`'s matrix on its parent at clip time `t`.
+    pub fn local(&self, i: usize, t: f32) -> Mat4 {
+        self.tracks.get(i).and_then(Option::as_ref).map_or(Mat4::IDENTITY, |track| track.sample(t))
+    }
+
     /// Every node's matrix in the character's frame at clip time `t`, by [`Skeleton::nodes`] index.
     pub fn pose(&self, skeleton: &Skeleton, t: f32) -> Vec<Mat4> {
         let mut world: Vec<Mat4> = Vec::with_capacity(skeleton.nodes.len());
         for (i, node) in skeleton.nodes.iter().enumerate() {
-            let local = self.tracks.get(i).and_then(Option::as_ref).map_or(Mat4::IDENTITY, |track| track.sample(t));
             let parent = node.parent.map_or(Mat4::IDENTITY, |p| world[p]);
-            world.push(parent * local);
+            world.push(parent * self.local(i, t));
         }
         world
     }
+}
+
+/// A node's matrix `t` of the way from `a` to `b` (ours: two clips' poses are too far apart to blend by element).
+pub fn between(a: Mat4, b: Mat4, t: f32) -> Mat4 {
+    if t <= 0.0 || a == b {
+        return a;
+    }
+    let ((s, r, p), (to_s, to_r, to_p)) = (a.to_scale_rotation_translation(), b.to_scale_rotation_translation());
+    Mat4::from_scale_rotation_translation(s.lerp(to_s, t), r.slerp(to_r, t), p.lerp(to_p, t))
 }
 
 /// A character's placement: `CLM_Character` `+0x160 = scale * rotation * translation` (row vectors), from the item's

@@ -405,6 +405,16 @@ fn instance_bus(
     at
 }
 
+/// A slot's loop as the mixer plays it.
+#[derive(Debug, Clone)]
+pub struct LoopWaves {
+    /// Its playlist: its recordings, the first played first.
+    pub list: Vec<Arc<Wave>>,
+    pub bus: Option<usize>,
+    /// The engine cycles in it, when it keeps the crank's phase ([`FmodCar::of_loops`]).
+    pub cycles: Option<f32>,
+}
+
 /// A car's bank, decoded, and what its sound keeps between steps.
 pub struct FmodCar {
     pub slots: Vec<Slot>,
@@ -413,6 +423,8 @@ pub struct FmodCar {
     /// Each slot's recordings, indices into [`FmodCar::waves`].
     pub samples: Vec<Vec<usize>>,
     pub waves: Vec<Arc<Wave>>,
+    /// Its engine loops keep the crank's phase ([`FmodCar::of_loops`]).
+    in_step: bool,
     /// The bank's parameter names.
     params: Vec<String>,
     /// The bank's buses, then the wheel events' own buses for the second to fourth wheel.
@@ -458,12 +470,18 @@ impl FmodCar {
     /// car's own engine loops ([`crate::loop_bank`]).
     pub fn load(path: &Path) -> Result<FmodCar, String> {
         if path.is_dir() {
-            return FmodCar::new(&crate::loop_bank::bank(path)?);
+            return FmodCar::of_loops(&crate::loop_bank::folder(path)?);
         }
         let read = |p: &Path| std::fs::read(p).map_err(|e| format!("{}: {e}", p.display()));
         let strings = path.with_extension("strings.bank");
         let bank = fmod::parse(read(path)?, &read(&strings)?).map_err(|e| format!("{}: {e}", path.display()))?;
         FmodCar::new(&bank)
+    }
+
+    /// A bank of our own loops ([`crate::loop_bank`]): each holds whole engine cycles from the same crank angle, so
+    /// they cross over in step with the crank (`mixer::voices::in_step`).
+    pub fn of_loops(bank: &Bank) -> Result<FmodCar, String> {
+        FmodCar::new(bank).map(|car| FmodCar { in_step: true, ..car })
     }
 
     pub fn new(bank: &Bank) -> Result<FmodCar, String> {
@@ -536,6 +554,7 @@ impl FmodCar {
             slots,
             samples,
             waves,
+            in_step: false,
             turbo_flow: 0.0,
             trims: [1.0; 2],
             volumes: Volumes::default(),
@@ -629,10 +648,17 @@ impl FmodCar {
         trim * group * v.master
     }
 
-    /// Each slot's loop playlist (its recordings, the first played first) and bus, for the mixer.
-    pub fn loop_waves(&self) -> Vec<(Vec<Arc<Wave>>, Option<usize>)> {
-        let list = |s: &[usize]| s.iter().map(|&w| self.waves[w].clone()).collect();
-        self.samples.iter().zip(&self.slots).map(|(s, slot)| (list(s), slot.layer.bus)).collect()
+    /// Each slot's loop, for the mixer.
+    pub fn loop_waves(&self) -> Vec<LoopWaves> {
+        let of = |(s, slot): (&Vec<usize>, &Slot)| {
+            let list: Vec<_> = s.iter().map(|&w| self.waves[w].clone()).collect();
+            let cycles =
+                slot.layer.auto_pitch.filter(|_| self.in_step).zip(list.first()).map(|(pitch, wave)| {
+                    (wave.samples.len() as f32 / wave.rate as f32 * pitch.reference / 120.0).round()
+                });
+            LoopWaves { list, bus: slot.layer.bus, cycles }
+        };
+        self.samples.iter().zip(&self.slots).map(of).collect()
     }
 
     /// Whether `command`, a 1.02 car voice, is one the bank plays instead (the engine always; the turbo when the bank
@@ -781,7 +807,9 @@ impl FmodCar {
                         self.won[k] = wins(&mut self.rng, probability);
                     }
                     self.in_regions[k] = state.is_some();
-                    let (gain, pitch) = state.filter(|_| !paused(role) && self.won[k]).unwrap_or((0.0, 1.0));
+                    // One of ours fades out at the engine's speed, in step with the loop that takes over.
+                    let rest = if self.in_step { level(&slot.layer, at).1 } else { 1.0 };
+                    let (gain, pitch) = state.filter(|_| !paused(role) && self.won[k]).unwrap_or((0.0, rest));
                     out.push(Command::FmodLoop { slot: slot_id, gain: gain * mix, pitch, outside });
                     continue;
                 }
@@ -904,6 +932,7 @@ mod tests {
         FmodCar {
             samples: (0..n).map(|k| vec![k]).collect(),
             waves: (0..n).map(|_| Arc::new(Wave { rate: 48000, samples: vec![0.0; 16] })).collect(),
+            in_step: false,
             slots,
             present,
             params: params.iter().map(|p| p.to_string()).collect(),

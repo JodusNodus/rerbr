@@ -38,42 +38,14 @@ fn events(characters: &mut Characters, drive: &Drive) -> Vec<(u32, Event)> {
 }
 
 #[test]
-fn the_flip_spectators_follow_the_recovery() {
+fn a_call_for_help_starts_a_recovery() {
     let Some((mut characters, drive)) = setup("track-34_E", "drive-rcv-help-corolla-34", Options::default()) else {
         return;
     };
     let events = events(&mut characters, &drive);
-    let flips: Vec<_> =
-        events.iter().filter(|(_, e)| matches!(e, Event::FlipStart(_) | Event::FlipEnd)).copied().collect();
-    // The emit is on the frame that ends at post 1957; the HUD time is the drive's (7 ms a step): 1 s later, 3.5 s on.
-    assert_eq!(flips, [(2099, Event::FlipStart(1)), (2599, Event::FlipEnd)], "{events:?}");
-}
-
-#[test]
-fn the_flip_helpers_push_through_the_flip() {
-    let Some((mut characters, drive)) = setup("track-34_E", "drive-rcv-help-corolla-34", Options::default()) else {
-        return;
-    };
-    // Our three helpers of the flip's group (of five) push from its start to its end, the push clip looping.
-    let flip_clips = |c: &Characters| -> Vec<_> {
-        c.states()
-            .into_iter()
-            .filter(|s| s.load == "ours:flip" && s.clip.is_some())
-            .map(|s| (s.clip, s.started))
-            .collect()
-    };
-    let mut at_start = None;
-    for (end, sample) in drive.frames() {
-        let car = characters.on_line(sample);
-        characters.step(end, car);
-        let started = characters.take_events().contains(&Event::FlipStart(1));
-        match (sample.step, &at_start) {
-            (2099, _) if started => at_start = Some(flip_clips(&characters)),
-            (2099..2599, Some(clips)) => assert_eq!(&flip_clips(&characters), clips, "step {}", sample.step),
-            _ => {}
-        }
-    }
-    assert_eq!(at_start.map(|c| c.len()), Some(3), "three helpers started");
+    let calls: Vec<_> = events.iter().filter(|(_, e)| matches!(e, Event::RecoveryCalled(_))).copied().collect();
+    // The emit is on the frame that ends at post 1957, the car on its side (code 1).
+    assert_eq!(calls, [(1957, Event::RecoveryCalled(1))], "{events:?}");
 }
 
 /// Our rescue helicopter (`rbr_render::rescue`) called at step 700 of `drive-v6-gravel-206-64`: planned on clear
