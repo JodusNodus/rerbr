@@ -576,6 +576,25 @@ After the brakes' reaction, the stance at rest and the body-fixed centre of grav
   At that hairpin both overshoot by 8 m on the same line within 0.5 m (the autopilot's known fault there, not the car's);
   whether it gets off the bank it lands on is chance.
 
+## Golf gravel ride (0.1.30)
+
+The gravel and snow wheels hang 25 mm lower in the body: 44 mm over the tarmac ride at rest (17 before), CG 0.576 m. The gravel
+tyre's radius is 32.5 mm larger, so the wheels stood 12 mm further up in the arches than on tarmac; now 16 / 13 mm lower (front / rear).
+
+| Raised by, mm | 0 | 15 | 25 | 35 |
+|---|---:|---:|---:|---:|
+| Gravel peak lateral g | 0.890 | 0.878 | 0.870 | 0.861 |
+| Gravel threshold stop from 100 km/h, m | 50.0 | 49.9 | 49.9 | 50.2 |
+| Gravel braking in a turn, yaw rate after 1 s, deg/s | 11.8 | 11.7 | 11.6 | 11.5 |
+| Snow threshold stop, m | 59.7 | 59.4 | 59.2 | 59.1 |
+| Snow braking in a turn, deg/s | 5.6 | 6.0 | 6.0 | 6.3 |
+| Stage 180 (5,4) greatest sideslip, deg | 18.1 | 18.5 | 18.9 | 19.9 |
+| Stage 389 (8,6), snow, deg | 7.3 | 7.8 | 8.1 | 8.2 |
+
+- Stages 158, 180, 345 (gravel), 162 and 389 (snow) finish at every height, times within 1 %. The belly stays off the ground on
+  180 and 345 at all four.
+- The top mounts rise with the body: caster 4.26 deg on gravel, 3.79 on snow (4.48, 3.98).
+
 ## Viscous differential under braking (0.1.16)
 
 - A sliding viscous differential transfers the preload impulse plus C Δt times the final speed difference.
