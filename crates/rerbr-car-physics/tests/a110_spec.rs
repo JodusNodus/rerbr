@@ -60,7 +60,7 @@ fn it_stands_as_stated_on_every_surface() {
             let (camber, toe) = camber_toe(&car, w);
             let want = match (w < 2, lift > 0.0) {
                 (true, _) => (-1.5, -0.13),
-                (false, false) => (-3.0, 0.25),
+                (false, false) => (-3.0, 0.35),
                 (false, true) => (-1.5, 0.25),
             };
             assert!((camber - want.0).abs() < 0.1 && (toe - want.1).abs() < 0.02, "{surface} {w}: {camber} {toe}");
