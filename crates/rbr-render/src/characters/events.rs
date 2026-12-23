@@ -73,14 +73,17 @@ impl Characters {
             return;
         }
         let started = std::time::Instant::now();
-        let skip: Vec<usize> = self.actors.iter().flat_map(|actor| &actor.slots).copied().collect();
+        // Not our people, who are looked at by where they stand; the stage's props are in the way.
+        let ours = self.actors.iter().filter(|actor| actor.spawn.load.starts_with("ours:"));
+        let skip: Vec<usize> = ours.flat_map(|actor| &actor.slots).copied().collect();
         let centre = Vec3::new(car.position.x, car.position.z, car.position.y);
         let probe =
             |cut_out| local_probe(&stage.meshes, &skip, self.probe.as_deref(), (centre, recovery::REACH), cut_out);
         let standing = self.actors.iter().filter(|actor| actor.active && actor.spawn.role == Role::Stage);
         let people = standing.map(|actor| actor.placement.w_axis.truncate());
         let people = people.filter(|at| at.distance(car.position) < recovery::REACH).collect();
-        let about = About { ground: probe(false), blocks: probe(true), people };
+        let road = road_near(&self.driveline, car.position);
+        let about = About { ground: probe(false), blocks: probe(true), people, road };
         let probed = started.elapsed();
         recovery.scene = Scene::plan(&recovery.call, &playback.shape(stage), &car.body, &self.rigs, &about);
         recovery.planned = true;
@@ -172,4 +175,18 @@ impl Characters {
         let model = windscreen.at_fraction(glam::Vec2::new(x / windscreen.ratio().max(1e-6), y));
         Some((car.body * *model_to_car).transform_point3(model))
     }
+}
+
+/// The driveline within 30 m of `at`, a point about every eighth of its records' spacing (stage axes).
+fn road_near(records: &[rbr_formats::trk::DriveLineRecord], at: Vec3) -> Vec<Vec3> {
+    let stage = |v: rbr_formats::trk::Vec3| Vec3::new(v.x, v.z, v.y);
+    let near = |v: Vec3| Vec3::new(v.x - at.x, 0.0, v.z - at.z).length() < 30.0;
+    let pairs = records.windows(2).map(|w| [&w[0], &w[1]]);
+    let points = pairs.flat_map(|[a, b]| {
+        let (from, to) = (stage(a.vectors[0]), stage(b.vectors[0]));
+        let long = from.distance(to);
+        let along = [a, b].map(|r| stage(r.vectors[1]).normalize_or_zero() * long);
+        (0..8).map(move |k| super::crew::hermite(from, along[0], to, along[1], k as f32 / 8.0))
+    });
+    points.filter(|&p| near(p)).collect()
 }

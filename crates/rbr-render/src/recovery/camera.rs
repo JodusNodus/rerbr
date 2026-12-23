@@ -49,6 +49,8 @@ const TIMES: [f32; 5] = [0.7, 1.3, 1.9, 2.6, 3.4];
 /// The look follows the car and the people at this step, evened over this many steps to each side, seconds.
 const LOOK: f32 = 0.1;
 const EVENED: usize = 4;
+/// The people are followed this long after the car needs them, seconds.
+const RUNS_OFF: f32 = 0.5;
 /// People this far apart in the picture are told apart, radians, and how much of the score that is.
 const APART: f32 = 0.09;
 const TOLD_APART: f32 = 0.2;
@@ -83,11 +85,12 @@ struct Subject {
 
 impl Camera {
     /// The best place to see the car of `motion` come to stand at `stand` (the body's frame to the stage) with the
-    /// `crew` at it, `side` the side of the car most of them are on; `blocks` is what stands about (stage axes swapped
-    /// to z up, both faces), `others` where people stand and `ground` the height under a point near its height.
+    /// `crew` at it (`all` with whoever is further off: nobody may run into the camera), `side` the side of the car most
+    /// of them are on; `blocks` is what stands about (stage axes swapped to z up, both faces), `others` where people
+    /// stand and `ground` the height under a point near its height.
     pub fn find(
         motion: &Motion,
-        crew: &[&Helper],
+        (crew, all): (&[&Helper], &[&Helper]),
         stand: &Mat4,
         side: f32,
         (blocks, others): (&StageProbe, &[Vec3]),
@@ -96,8 +99,11 @@ impl Camera {
         use rayon::prelude::*;
         let shape = motion.shape();
         let (low, high) = (shape.low, shape.high);
+        // It stays on the car when they run off.
+        let leaves = motion.freed() + RUNS_OFF;
         let subject = |t: f32| {
             let car = *stand * motion.at(t).body;
+            let t = t.min(leaves);
             let ends = [low.y * 0.95, high.y * 0.95].into_iter();
             let body = ends.flat_map(|y| [low.x, high.x].map(|x| Vec3::new(x * 0.8, y, 0.5 * high.z)));
             let body = body.map(|p| car.transform_point3(p)).collect();
@@ -106,6 +112,8 @@ impl Camera {
             Subject { car, people: crew.iter().map(|h| h.chest(t)).collect(), body, low }
         };
         let subjects = TIMES.map(subject);
+        let ran = |k: usize| all.iter().map(move |h| h.stands(k as f32 * LOOK));
+        let ways: Vec<Vec3> = (0..=(END / LOOK) as usize).flat_map(ran).collect();
         let swap = |v: Vec3| Vec3::new(v.x, v.z, v.y);
         let clear = |eye: Vec3, to: Vec3| {
             let (from, way) = (Vec2::new(eye.x, eye.z), Vec2::new(to.x - eye.x, to.z - eye.z));
@@ -178,7 +186,8 @@ impl Camera {
                     let free = [Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z, Vec3::Y]
                         .iter()
                         .all(|&way| blocks.segment(swap(eye), swap(eye + way * 0.45)).is_none())
-                        && others.iter().all(|other| Vec2::new(other.x - eye.x, other.z - eye.z).length() > 1.2);
+                        && others.iter().all(|other| Vec2::new(other.x - eye.x, other.z - eye.z).length() > 1.2)
+                        && ways.iter().all(|at| Vec2::new(at.x - eye.x, at.z - eye.z).length() > 1.0);
                     liked * (seen / of).powi(2) * mix(1.0 - TOLD_APART, 1.0, apart) * if free { 1.0 } else { 0.4 }
                 };
                 let lifted = [score(eyes[0]), 0.97 * score(eyes[1])];

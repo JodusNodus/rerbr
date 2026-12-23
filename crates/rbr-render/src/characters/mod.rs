@@ -149,6 +149,8 @@ pub struct Characters {
     /// The outside assistance called last, while it shows, and its crew's rigs.
     recovery: Option<Recovery>,
     rigs: [Option<Rig>; recovery::CREW],
+    /// How far into their reaction clips their hands first come up, seconds.
+    lively: [f32; recovery::CREW],
     falls: Vec<crate::particles::Fall>,
     /// [`Options::recovery`].
     staged: Option<(u32, Option<f32>)>,
@@ -269,10 +271,18 @@ impl Characters {
                 near: None,
             });
         }
-        let rigs = std::array::from_fn(|k| {
+        let rigs: [Option<Rig>; recovery::CREW] = std::array::from_fn(|k| {
             let spawn = actors.iter().map(|a: &Actor| &a.spawn).find(|spawn| spawn.role == Role::Recovery(k))?;
             let skeleton = &models[spawn.model].skeleton;
             Rig::new(skeleton, clips[spawn.clips[crowd::Clip::Rest as usize]].pose(skeleton, 0.0))
+        });
+        let lively = std::array::from_fn(|k| {
+            let spawn = actors.iter().map(|a: &Actor| &a.spawn).find(|spawn| spawn.role == Role::Recovery(k));
+            let (Some(spawn), Some(rig)) = (spawn, rigs[k].as_ref()) else { return 0.0 };
+            let clip = &clips[spawn.clips[crowd::Clip::Cheer as usize]];
+            let mut times = (0..).map(|i| i as f32 * 0.1).take_while(|&t| t < clip.end - clip.start);
+            let up = times.find(|&t| rig.raised(&clip.pose(&models[spawn.model].skeleton, clip.start + t)));
+            (up.unwrap_or(0.0) - 0.3).max(0.0)
         });
         let characters = Characters {
             models,
@@ -297,6 +307,7 @@ impl Characters {
             assist: None,
             recovery: None,
             rigs,
+            lively,
             falls: Vec::new(),
             staged: options.recovery,
             stepped: 0,
@@ -356,9 +367,8 @@ impl Characters {
         let model = &self.models[actor.spawn.model];
         if let (Some(moment), Role::Recovery(k)) = (&actor.moment, actor.spawn.role) {
             if let Some(rig) = &self.rigs[k] {
-                let clips = [crowd::Clip::Idle, crowd::Clip::Cheer, crowd::Clip::Rest];
-                let clips = clips.map(|clip| &self.clips[actor.spawn.clips[clip as usize]]);
-                return rig.pose(self.helper_clips(k, clips, model, rig, moment), &moment.stance);
+                let clip = |clip: crowd::Clip| &self.clips[actor.spawn.clips[clip as usize]];
+                return self.helper_pose(k, &clip, model, rig, moment);
             }
         }
         let (clip, t) = match actor.clip {
@@ -374,27 +384,48 @@ impl Characters {
         clip.pose(&model.skeleton, t)
     }
 
-    /// The clips' part of a helper's pose: its idle, going into its reaction, the fingers flat on what it holds.
-    fn helper_clips(
-        &self,
+    /// A helper's pose: its idle going into its reaction, the fingers flat on what it holds, bent to its stance; and as
+    /// far as it is on its way its walk and run, an arm in its reaction when it waves.
+    fn helper_pose<'a>(
+        &'a self,
         k: usize,
-        [idle, cheer, rest]: [&anim::Clip; 3],
+        clip: &dyn Fn(crowd::Clip) -> &'a anim::Clip,
         model: &load::Model,
         rig: &Rig,
         moment: &recovery::crew::Moment,
     ) -> Vec<Mat4> {
+        use crowd::Clip;
         let looped = |clip: &anim::Clip, t: f32| clip.start + t.rem_euclid((clip.end - clip.start).max(0.1));
+        let nodes = &model.skeleton.nodes;
+        let posed = |local: &dyn Fn(usize) -> Mat4| {
+            let mut world: Vec<Mat4> = Vec::with_capacity(nodes.len());
+            for (i, node) in nodes.iter().enumerate() {
+                world.push(node.parent.map_or(Mat4::IDENTITY, |p| world[p]) * local(i));
+            }
+            world
+        };
+        let [idle, cheer, rest] = [Clip::Idle, Clip::Cheer, Clip::Rest].map(clip);
         let now = looped(idle, self.time as f32 + 1.7 * k as f32);
         let since = self.recovery.as_ref().map_or(0.0, |recovery| recovery.since(self.time) - moment.since);
-        let cheering = looped(cheer, since.max(0.0));
-        let mut world: Vec<Mat4> = Vec::with_capacity(model.skeleton.nodes.len());
-        for (i, node) in model.skeleton.nodes.iter().enumerate() {
+        let cheering = looped(cheer, since.max(0.0) + self.lively[k]);
+        let stood = posed(&|i| {
             let held = rig.finger(i).and_then(|hand| moment.stance.hands[hand]).map_or(0.0, |hold| hold.weight);
             let local = anim::between(idle.local(i, now), cheer.local(i, cheering), moment.cheer);
-            let local = anim::between(local, rest.local(i, 0.0), held);
-            world.push(node.parent.map_or(Mat4::IDENTITY, |p| world[p]) * local);
+            anim::between(local, rest.local(i, 0.0), held)
+        });
+        let stood = rig.pose(stood, &moment.stance);
+        let gait = &moment.gait;
+        if gait.weight <= 0.0 {
+            return stood;
         }
-        world
+        let [walk, run] = [Clip::Walk, Clip::Run].map(clip);
+        let through = |clip: &anim::Clip| clip.start + gait.turn * (clip.end - clip.start);
+        let walked = posed(&|i| {
+            let local = anim::between(walk.local(i, through(walk)), run.local(i, through(run)), gait.run);
+            let waves = if rig.of_arm(i) { gait.waves } else { 0.0 };
+            anim::between(local, cheer.local(i, cheering), waves)
+        });
+        rig.stride(&stood, &walked, gait.weight, (moment.stance.look, gait.glance))
     }
 
     /// The car's driveline distance and speed along it from a frame: `E12_SampleX` of `CCar+0x17c` and

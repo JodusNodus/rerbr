@@ -8,6 +8,7 @@
 //! [`body::Rig`], seen by [`camera::Camera`]. Everything is planned when the car is placed ([`Scene::plan`]) and read
 //! after that by the time since the call.
 
+pub mod about;
 pub mod body;
 pub mod camera;
 pub mod car;
@@ -15,13 +16,15 @@ pub mod crew;
 
 use crate::camera::Lens;
 use crate::coords::physics_to_stage;
-use crate::stage_probe::StageProbe;
+use about::Standing;
 use body::Rig;
 use camera::Camera;
 use car::{Motion, Shape};
-use crew::{Grip, Helper, Post};
+use crew::{press, vary, Grip, Helper, Manner, Place, Post};
 use glam::{Mat4, Quat, Vec3};
 use rbr_recording::pose::CarPose;
+
+pub use about::About;
 
 /// The people at a recovery.
 pub const CREW: usize = 5;
@@ -43,6 +46,8 @@ const SETTLED: [f32; 2] = [1.4, 2.2];
 /// A scene seen this well is not tried on the car's other side ([`Camera::score`]): righting, where the side the car
 /// lay on is kept if it can be, and pushing.
 const SEEN: [f32; 2] = [0.6, 0.86];
+/// No scene on ground steeper than this: how upright a car stands on it (20 degrees).
+const STEEPEST: f32 = 0.94;
 /// The stage's faces within this many metres of the car are looked at.
 pub const REACH: f32 = 13.0;
 
@@ -55,6 +60,19 @@ pub struct Call {
     pub over: bool,
     /// The side it lay on (1 left, -1 right), when on one.
     pub side: Option<f32>,
+}
+
+impl Call {
+    /// What this call's crew is drawn by: the next one's does it another way.
+    fn seed(&self) -> u32 {
+        (self.at * 1000.0) as u32
+    }
+}
+
+/// Whose [`Manner`] helper `k` has in the recovery of `seed`: the four go round, either way.
+fn manner_of(seed: u32, k: usize) -> usize {
+    let round = if vary(seed, 1) > 0.0 { 1 } else { 3 };
+    (k * round + (vary(seed, 2) * 2.0 + 2.0) as usize) % 4
 }
 
 /// The car as the scene draws it over the physics' ([`crate::playback::Playback::stage_car`]).
@@ -122,35 +140,7 @@ pub struct Scene {
     /// The standing body's frame to the stage.
     stand: Mat4,
     crew: [Option<Helper>; CREW],
-    /// Where they stand after it, clear of the car's way and of the chase camera's.
-    after: [Option<Helper>; CREW],
     camera: Camera,
-}
-
-/// What the plan reads of the stage about the car: its ground, and all that hides things from the camera (z up, both
-/// faces).
-pub struct About {
-    pub ground: StageProbe,
-    pub blocks: StageProbe,
-    /// Where people stand, stage axes.
-    pub people: Vec<Vec3>,
-}
-
-impl About {
-    /// The ground's height under `at` (stage axes), from a step over its height to a step under it.
-    fn height(&self, at: Vec3) -> Option<f32> {
-        let from = Vec3::new(at.x, at.z, at.y + 0.9);
-        self.ground.segment(from, from - Vec3::Z * 2.2).map(|hit| hit.point.z)
-    }
-
-    /// Whether a person can stand at `at`, near the height it has, with nothing solid between it and `car`.
-    fn room(&self, at: Vec3, car: Vec3) -> bool {
-        let swap = |v: Vec3| Vec3::new(v.x, v.z, v.y);
-        self.height(at).is_some_and(|h| {
-            let chest = Vec3::new(at.x, h + 1.0, at.z);
-            (h - at.y).abs() < 0.4 && self.ground.segment(swap(car + Vec3::Y * 0.4), swap(chest)).is_none()
-        })
-    }
 }
 
 /// The body's frame of `shape` standing on the `about`'s ground at `at`, its back to `back` (both stage axes).
@@ -165,7 +155,7 @@ fn standing(shape: &Shape, at: Vec3, back: Vec3, about: &About) -> Option<Mat4> 
     let [a, b, c, d] = under;
     let up = (a - d).cross(b - c).try_normalize()?;
     let up = if up.y < 0.0 { -up } else { up };
-    if up.y < 0.7 {
+    if up.y < STEEPEST {
         return None;
     }
     let left = up.cross(back).normalize();
@@ -179,9 +169,6 @@ fn standing(shape: &Shape, at: Vec3, back: Vec3, about: &About) -> Option<Mat4> 
 fn left_of(push: Vec3) -> Vec3 {
     Vec3::new(-push.y, push.x, 0.0)
 }
-
-/// Half the width between a helper's hands, metres.
-const HANDS: f32 = 0.17;
 
 /// Where the four who right a car lying on its `side` take hold: three along the roof, one at the bonnet.
 fn righting(shape: &Shape, side: f32) -> [Option<Post>; CREW - 1] {
@@ -203,20 +190,21 @@ fn righting(shape: &Shape, side: f32) -> [Option<Post>; CREW - 1] {
     let middle = 0.5 * (front + rear);
     let push = Vec3::X * -side;
     let bonnet = (front - 1.1).max(shape.low.y + 0.45);
-    // Along the car, how low the hands are on its roof as it lies, how late.
-    [(middle, 0.02, 0.0), (middle - 0.6, -0.06, 0.05), (middle + 0.6, 0.07, 0.1), (bonnet, 0.0, 0.07)].map(
-        |(y, lower, late)| {
-            let across = (-0.14 + lower) * side;
-            let hand = |way: f32| above(across, y + left_of(push).y * HANDS * way);
-            Some(Post {
-                grips: [Some(hand(1.0)?), Some(hand(-1.0)?)],
-                push,
-                aside: 0.0,
-                after: Vec3::new((shape.high.x + 1.05 + 1.5 * late) * side, y * 1.08, 0.0),
-                late,
-            })
-        },
-    )
+    // Along the car, how high up the lying roof the hands are off its middle, how far apart, the left one how much
+    // higher.
+    [
+        (middle, 0.0, 0.2, -0.04),
+        (middle - 0.62, 0.3, 0.14, 0.08),
+        (middle + 0.62, 0.13, 0.23, -0.07),
+        (bonnet, 0.1, 0.17, 0.05),
+    ]
+    .map(|(y, high, apart, tilted)| {
+        let hand = |way: f32| {
+            let up = high + tilted * way;
+            [up, 0.14].into_iter().find_map(|up| above(-up * side, y + left_of(push).y * apart * way))
+        };
+        Some(Post { grips: [Some(hand(1.0)?), Some(hand(-1.0)?)], push, aside: 0.0 })
+    })
 }
 
 /// Where the four who push a car take hold: three abreast at its back, one at its `side`'s pillar.
@@ -229,21 +217,20 @@ fn pushing(shape: &Shape, side: f32) -> [Option<Post>; CREW - 1] {
             .touch(Vec3::new(x, shape.high.y + 1.0, z), Vec3::new(x, 0.0, z))
             .filter(|(p, out)| p.y > 0.4 * shape.high.y && out.y > 0.3)
     };
-    let back = |x: f32, late: f32| {
-        let (left, right) = (x + HANDS, x - HANDS);
-        let up = [1.0, 0.94, 0.88, 0.82, 0.76, 0.7, 0.62];
-        let grips = up.iter().find_map(|&up| Some([Some(behind(left, up)?), Some(behind(right, up)?)]))?;
-        let y = grips.iter().flatten().map(|g| g.0.y).fold(f32::MIN, f32::max);
-        Some(Post { grips, push, aside: 0.0, after: Vec3::new(x * 1.25, y + 1.0, 0.0), late })
+    // From how high up the hands try the back for a hold, and how far apart they are.
+    let back = |x: f32, highest: f32, apart: f32| {
+        let (left, right) = (x + apart, x - apart);
+        let up = (0..8).map(|k| highest - 0.06 * k as f32).filter(|&up| up > 0.55);
+        let grips = up.clone().find_map(|up| Some([Some(behind(left, up)?), Some(behind(right, up)?)]))?;
+        Some(Post { grips, push, aside: 0.0 })
     };
     let pillar = || {
         let z = floor + 0.78 * (shape.high.z - floor);
         let grip = shape.touch(Vec3::new(3.0 * side, 0.45, z), Vec3::new(0.0, 0.45, z))?;
         let grips = if side > 0.0 { [None, Some(grip)] } else { [Some(grip), None] };
-        let after = Vec3::new((shape.high.x + 0.85) * side, 1.1, 0.0);
-        Some(Post { grips, push, aside: 0.4 * side, after, late: 0.05 })
+        Some(Post { grips, push, aside: 0.4 * side })
     };
-    [back(0.0, 0.0), back(0.52, 0.06), back(-0.52, 0.1), pillar()]
+    [back(0.0, 0.8, 0.2), back(0.55, 1.0, 0.13), back(-0.55, 0.9, 0.17), pillar()]
 }
 
 impl Scene {
@@ -252,7 +239,7 @@ impl Scene {
     /// help. A car that went over lies on the side it lay on, unless the scene is seen far better on the other.
     pub fn plan(call: &Call, shape: &Shape, car: &Mat4, rigs: &[Option<Rig>; CREW], about: &About) -> Option<Scene> {
         let stand = standing(shape, car.w_axis.truncate(), car.y_axis.truncate(), about)?;
-        let on = |side: f32| Scene::on(call.over, side, shape.clone(), stand, rigs, about);
+        let on = |side: f32| Scene::on(call, side, shape.clone(), stand, rigs, about);
         let side = call.side.unwrap_or(1.0);
         let first = on(side);
         if first.as_ref().is_some_and(|scene| scene.camera.score > SEEN[usize::from(!call.over)]) {
@@ -269,16 +256,18 @@ impl Scene {
 
     /// The scene with the most of the crew on the car's `side`.
     fn on(
-        over: bool,
+        call: &Call,
         side: f32,
         shape: Shape,
         stand: Mat4,
         rigs: &[Option<Rig>; CREW],
         about: &About,
     ) -> Option<Scene> {
+        let over = call.over;
         let on = |p: Vec3| stand.transform_point3(p + Vec3::Z * shape.ground());
         let seat = stand.transform_point3(Vec3::Z * 0.2);
         let wide = shape.high.x;
+        let seed = call.seed();
         let places = [1.0, 1.7].into_iter().flat_map(|a| [-1.3, 0.0, 1.3].map(|y| (wide + a, y)));
         let room = places.filter(|&(a, y)| about.room(on(Vec3::new(a * side, y, 0.0)), seat)).count();
         let posts = if over { righting(&shape, side) } else { pushing(&shape, side) };
@@ -290,10 +279,9 @@ impl Scene {
             let place = |d: f32| {
                 let behind = stand.transform_point3(Vec3::Y * d);
                 let place = standing(&shape, behind, stand.y_axis.truncate(), about)?;
-                let swap = |v: Vec3| Vec3::new(v.x, v.z, v.y);
                 let bumper = stand.transform_point3(Vec3::new(0.0, d + shape.high.y + 0.3, 0.3));
                 let level = place.z_axis.truncate().dot(stand.z_axis.truncate()) > 0.97;
-                (level && about.ground.segment(swap(seat), swap(bumper)).is_none()).then(|| own * place)
+                (level && about.free(seat, bumper)).then(|| own * place)
             };
             let places: Vec<Option<Mat4>> = (0..50).map(|k| place(k as f32 * 0.1)).collect();
             Motion::pushed(shape, |d| places.get((d * 10.0).round() as usize).copied().flatten())
@@ -302,41 +290,58 @@ impl Scene {
         let ground = |p: Vec3| about.height(p);
         let on = |p: Vec3| stand.transform_point3(p + Vec3::Z * shape.ground());
         let grounded = |p: Vec3| about.height(on(p)).map(|h| Vec3::new(on(p).x, h, on(p).z));
-        let mut crew: [Option<Helper>; CREW] = std::array::from_fn(|k| {
-            let rig = rigs[k].as_ref()?;
-            let post = posts.get(k)?.as_ref()?;
-            Some(Helper::holding(rig, post, &motion, &stand, &ground))
-        });
-        let holders: Vec<&Helper> = crew.iter().flatten().collect();
-        if holders.is_empty() {
+        let standing = Standing { frame: stand, low: shape.low, high: shape.high };
+        // Nobody goes to where another did.
+        let taken = std::cell::RefCell::new(Vec::new());
+        let aside = |seed: u32| {
+            let taken = &taken;
+            move |from: Vec3| {
+                let at = about.aside(from, &standing, &taken.borrow(), seed)?;
+                taken.borrow_mut().push(at);
+                Some(at)
+            }
+        };
+        let open = |from: Vec3, to: Vec3| about.run(from, to).is_some();
+        // They watch it go up the road.
+        let face = on(Vec3::Y * -3.0);
+        let mut crew: [Option<Helper>; CREW] = Default::default();
+        for (k, post) in posts.iter().enumerate() {
+            let (Some(post), Some(rig)) = (post, &rigs[k]) else { continue };
+            let manner = Manner::of(seed, manner_of(seed, k));
+            let aside = &mut aside(manner.seed);
+            let press = &|t: f32, at: Vec3| press(&crew, t, at);
+            let mut place = Place { ground: &ground, open: &open, aside, press, face };
+            crew[k] = Some(Helper::holding(rig, post, &manner, &motion, &stand, &mut place));
+        }
+        let holders = crew.iter().flatten().count();
+        if holders == 0 {
             return None;
         }
-        let mut camera = Camera::find(&motion, &holders, &stand, side, (&about.blocks, &about.people), &ground);
-        // Short of room to stand the crew is in the bushes, or worse.
-        camera.score *= room as f32 / 6.0;
         // A marshal warns who comes up the road behind, or waves the pushed car on.
         let marshal = if over {
             grounded(Vec3::new(1.7 * side, 8.0, 0.0)).zip(Some(on(Vec3::Y * 40.0)))
         } else {
             grounded(Vec3::new(-2.2 * side, -7.0, 0.0)).zip(Some(seat))
         };
-        crew[CREW - 1] =
-            rigs[CREW - 1].as_ref().zip(marshal).map(|(rig, (at, toward))| Helper::waving(rig, at, toward));
-        let nose = on(Vec3::Y * -2.2);
-        let after = std::array::from_fn(|k| {
-            let helper = crew[k].as_ref()?;
-            let rig = rigs[k].as_ref()?;
-            if k == CREW - 1 {
-                return Some(helper.clone());
-            }
-            let here = helper.stands();
-            // Beside the car, on the side with room, not behind it.
-            let own = stand.inverse().transform_point3(here);
-            let beside = Vec3::new((wide + 1.0 + 0.25 * (k % 2) as f32) * side, [0.2, 0.9, 1.6, -0.6][k], 0.0);
-            let at = if own.x * side > wide + 0.7 { Some(here) } else { grounded(beside) }?;
-            about.room(at, seat).then(|| Helper::cheering(rig, at, nose))
+        crew[CREW - 1] = rigs[CREW - 1].as_ref().zip(marshal).map(|(rig, (at, toward))| {
+            let manner = Manner::of(seed, CREW - 1);
+            let aside = &mut aside(manner.seed);
+            let press = &|t: f32, at: Vec3| press(&crew, t, at);
+            let mut place = Place { ground: &ground, open: &open, aside, press, face };
+            Helper::waving(rig, at, toward, motion.freed() + 0.15, &manner, &mut place)
         });
-        Some(Scene { motion, stand, crew, after, camera })
+        let everyone: Vec<&Helper> = crew.iter().flatten().collect();
+        let mut camera = Camera::find(
+            &motion,
+            (&everyone[..holders], &everyone),
+            &stand,
+            side,
+            (&about.blocks, &about.people),
+            &ground,
+        );
+        // Short of room to stand the crew is in the bushes, or worse.
+        camera.score *= room as f32 / 6.0;
+        Some(Scene { motion, stand, crew, camera })
     }
 
     /// Where the car stands, stage axes.
@@ -397,13 +402,13 @@ impl Scene {
 
     /// Helper `k` at `t` with the physics' car at `actual`; `None` when it is not there, or where that car now is.
     pub fn helper(&self, k: usize, t: f32, actual: &Mat4) -> Option<crew::Moment> {
+        let helper = self.crew[k].as_ref()?;
         if t < END {
             let (body, _) = self.body(t, actual);
-            return Some(self.crew[k].as_ref()?.at(t, &body));
+            return Some(helper.at(t, &body));
         }
-        let helper = self.after[k].as_ref()?;
         let shape = self.motion.shape();
-        let own = actual.inverse().transform_point3(helper.stands());
+        let own = actual.inverse().transform_point3(helper.stands(t));
         let clear = own.x.abs() > shape.high.x + 0.25 || own.y > shape.high.y + 0.25 || own.y < shape.low.y - 0.25;
         clear.then(|| helper.at(t, actual))
     }
@@ -416,16 +421,9 @@ impl Scene {
 
 #[cfg(test)]
 mod tests {
+    use super::about::tests::plain as about;
     use super::*;
-
-    /// Level ground at height 0, 40 m about the origin.
-    fn about() -> About {
-        let c = |x: f32, y: f32| Vec3::new(x, y, 0.0);
-        let floor =
-            [[c(-40.0, -40.0), c(40.0, 40.0), c(40.0, -40.0)], [c(-40.0, -40.0), c(-40.0, 40.0), c(40.0, 40.0)]];
-        let probe = || StageProbe::from_triangles(&floor);
-        About { ground: probe(), blocks: probe(), people: Vec::new() }
-    }
+    use crate::stage_probe::StageProbe;
 
     fn scene(over: bool, side: Option<f32>) -> (Scene, Mat4) {
         let rigs = std::array::from_fn(|_| Some(body::tests::figure()));
@@ -494,7 +492,12 @@ mod tests {
         let last = Vec3::new(3.0, -4.0, 0.5);
         assert!((1.0..3.5).contains(&at(0.6).distance(last)), "{}", at(0.6));
         assert!(at(3.0).distance(last) < 0.01, "{}", at(3.0));
-        // The people stay until the car drives into where they stand.
+        // Nobody is left in the car's way when its controls come back; they stay by the road until it drives into them.
+        let own = car.inverse();
+        for k in 0..CREW {
+            let at = own * scene.helper(k, 4.2, &car).expect("by the road").placement.w_axis;
+            assert!(at.x.abs() > 2.2 || at.y > 3.0, "{k} is still at {at}");
+        }
         let stands = scene.helper(3, END + 1.0, &car).expect("by the road").placement.w_axis;
         let mut over = car;
         over.w_axis = stands;

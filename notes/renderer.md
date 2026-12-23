@@ -1911,20 +1911,27 @@ wheels (code 1) or push it on (codes 2, 3), seen by a bystander's hand-held came
 player's view at 3.95 s, before the controls are (4 s). Presentation only: the physics' car stands at its place
 throughout; `Playback::stage_car` draws the car where the scene has it (`Staged`: pose, wheel travel, wheel roll) and
 the particles leave the physics car's wheels out meanwhile.
-- All of it is planned once, when the car is placed (`Characters::plan_recovery`, 10-75 ms, in the dark), and read by
+- All of it is planned once, when the car is placed (`Characters::plan_recovery`, 10-80 ms, in the dark), and read by
   the time since the call, so a replay or a seek shows the same scene. No place for it (no ground for four wheels,
   nobody can hold the car): no scene, the player's view comes back at 1.35 s.
 - The car (`recovery::car`): its shape is its own drawn outside, dented as it is. Righted, it lies where its outline is
   lowest, is rocked, heaved to its balance (where its centre of gravity is highest), falls about the tyres' edge under
   gravity and settles on springs, 2.2-2.5 s after the call; pushed, it rolls 2-3 m along the road to its place.
-- The people (`recovery::crew`, `body`): five figures (`crowd::CREW`), four at the car, a marshal who warns the
-  road behind. Hands on points of the car's surface, steps planned under the hips, two-bone IK over each figure's
-  idle; then they let go, step back and play their reaction clip. They stay by the road 14 s, or until the car is
-  70 m away or where they stand.
+- The people (`recovery::crew`, `body`): five figures (`crowd::CREW`, each stage its own), four at the car, a marshal
+  who warns the road behind. Hands on points of the car's surface, steps planned under the hips, two-bone IK over each
+  figure's idle. No two do it alike: a `Manner` each (low and hard, a shoulder first, one who runs up for the last
+  heave, one careful), with lags, sways and holds of their own, dealt and varied by the call's time. They keep out of
+  the falling car's section where they stand (`Motion::stands_out`; letting go sooner where they cannot reach over it).
+- They run off (`recovery::about`): once the car stands (0-0.45 s after, each in its own time) they turn and run at
+  2.4-3.9 m/s, the walk and run clips by the ground covered, to a free place each: 4.6 m off the driveline and the car's lane
+  or, along a fence or a bank, back behind the car; by a way clear of solid things, cut-out ones (0.75 and 1.15 m up),
+  bystanders and each other, never across the car's nose or in the player's view behind it. They are off the car's way
+  by the time the controls are back, turn round and cheer until 14 s, or until the car is 70 m away or where they stand.
 - The camera (`recovery::camera`): ten places round the car at three distances, scored by what each sees of the people
   and the car past the stage's faces (cut-out ones too), other people and the car itself; the lens fits them. The car
   lies on the side it lay on unless the scene is seen far better on the other (a bank, bushes).
 - Sound: the landing plays the springs' hardest thud and a body impact, the crew adds its spectators' bed while it cheers.
+- No scene on ground steeper than 20 degrees (the physics places the car on the road).
 - `viewer --recovery-at STEP,left|right|stuck` plays it anywhere in a drive. Checked on eight 1.02 stages and eight
   RSF and DiRT Rally ones (gravel, tarmac, snow, night), and the recorded calls `drive-rcv-help-corolla-34` (1957)
   and `drive-rcv-stuck-206-64` (2700).

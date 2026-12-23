@@ -26,8 +26,9 @@ pub(super) enum Clip {
     /// Its reaction: a cheer, a wave, clapping, or a photographer's picture.
     Cheer = 1,
     Walk = 2,
+    Run = 3,
     /// Its body at rest, unmoving.
-    Rest = 3,
+    Rest = 4,
 }
 
 /// One placed figure (stage axes, y up).
@@ -135,8 +136,9 @@ pub(super) fn spawn(
     let mut cast = Cast::new(winter);
     let mut assets = Assets::new(data, stage);
     for (n, kind) in CREW.iter().enumerate() {
-        let Some((model, clips)) = cast.figure(*kind, 3 * n + 1, &mut loaded.models, &mut loaded.clips, &mut assets)
-        else {
+        // Each stage its own crew, no two alike (4 apart, of 6 marshals and 12 or 18 spectators).
+        let pick = road.len() + 4 * CREW[..n].iter().filter(|other| *other == kind).count();
+        let Some((model, clips)) = cast.figure(*kind, pick, &mut loaded.models, &mut loaded.clips, &mut assets) else {
             continue;
         };
         loaded.spawns.push(Spawn {

@@ -90,12 +90,12 @@ static CLIPS: [&[u8]; 2] =
 
 /// The hips' bone, the one bone whose clip moves it (the others only turn).
 const HIPS: &str = "Bip01 Pelvis";
-/// Samples per second of a baked clip (as stored), and of the walk.
+/// Samples per second of a baked clip (as stored), and of the walk and run.
 const RATE: f32 = 15.0;
 const WALK_RATE: f32 = 30.0;
-/// The walk each figure is given after its idle and its reaction (a cheer, a wave, a photo), in
+/// The walk and the run each figure is given after its idle and its reaction (a cheer, a wave, a photo), in
 /// [`super::crowd::Clip`] order; its rest comes last.
-const WALK: &str = "walk_neutral_01";
+const PACES: [&str; 2] = ["walk_neutral_01", "run_neutral_01"];
 
 /// A figure read: its tree, rest and model index.
 pub(super) struct Glb {
@@ -196,14 +196,14 @@ impl Cast {
             }
         }
         let set = self.sets[set].as_ref()?;
-        let mut baked: Vec<usize> = [figure.idle, figure.react, WALK]
+        let mut baked: Vec<usize> = [figure.idle, figure.react, PACES[0], PACES[1]]
             .iter()
             .map(|name| {
                 let animation = set.animations.iter().find(|a| a.name == *name);
                 if animation.is_none() {
                     eprintln!("crowd: {}: no clip {name}", figure.name);
                 }
-                clips.push(bake(&glb, set, animation, if *name == WALK { WALK_RATE } else { RATE }));
+                clips.push(bake(&glb, set, animation, if PACES.contains(name) { WALK_RATE } else { RATE }));
                 clips.len() - 1
             })
             .collect();
@@ -546,7 +546,7 @@ mod tests {
             assert!(meshes.iter().any(|m| m.ends_with("_lod")), "{}: no far LOD {meshes:?}", figure.name);
             assert!(meshes.iter().any(|m| !m.ends_with("_lod")), "{}: no near mesh", figure.name);
             let set = &sets[usize::from(figure.female)];
-            for name in [figure.idle, figure.react, WALK] {
+            for name in [figure.idle, figure.react, PACES[0], PACES[1]] {
                 let animation = set.animations.iter().find(|a| a.name == name);
                 let animation = animation.unwrap_or_else(|| panic!("{}: no clip {name}", figure.name));
                 for (node, channels) in animation.nodes.iter().enumerate() {

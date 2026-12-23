@@ -3,7 +3,7 @@
 //! it looks at. Pure: a pose from a pose, in the figure's frame (it faces -z, y up, its left at +x; the root mirrors
 //! the figure into stage axes, so every turn here is laid over the nodes' matrices, never read back from them).
 
-use crate::characters::anim::Skeleton;
+use crate::characters::anim::{between, Skeleton};
 use glam::{Mat4, Quat, Vec3};
 use std::ops::Range;
 
@@ -57,6 +57,7 @@ struct Limb([usize; 3]);
 /// The figure's joints and its measures at rest.
 #[derive(Debug, Clone)]
 pub struct Rig {
+    parents: Vec<Option<usize>>,
     /// Each node's last descendant's index, plus one (the tree is in depth-first order).
     ends: Vec<usize>,
     rest: Vec<Mat4>,
@@ -115,6 +116,7 @@ impl Rig {
             f.cross(s).dot(inward).signum()
         });
         Some(Rig {
+            parents: skeleton.nodes.iter().map(|node| node.parent).collect(),
             ends,
             pelvis: find("Pelvis")?,
             spine: [find("Spine")?, find("Spine1")?, find("Spine2")?],
@@ -200,7 +202,7 @@ impl Rig {
         for k in 0..2 {
             self.leg(w, k, stance.feet[k]);
         }
-        self.look(w, stance.look, stance.lean);
+        self.look(w, stance.look, stance.lean, 1.0);
         for k in 0..2 {
             if let Some(hold) = stance.hands[k].filter(|hold| hold.weight > 0.0) {
                 self.arm_to(w, k, hold);
@@ -260,13 +262,39 @@ impl Rig {
         }
     }
 
-    /// Turns the head to look at `to`: with the trunk leant by `lean` it first comes back up with the neck.
-    fn look(&self, world: &mut [Mat4], to: Vec3, lean: f32) {
+    /// The pose `weight` of the way from the `stood` one to the `walked` one, joint by joint (nodes' matrices in the
+    /// figure's frame), the head then turned `glance` of the way to look at `to`.
+    pub fn stride(&self, stood: &[Mat4], walked: &[Mat4], weight: f32, (to, glance): (Vec3, f32)) -> Vec<Mat4> {
+        let mut world: Vec<Mat4> = Vec::with_capacity(stood.len());
+        for (i, parent) in self.parents.iter().enumerate() {
+            let local = |pose: &[Mat4]| parent.map_or(pose[i], |p| pose[p].inverse() * pose[i]);
+            let local = between(local(stood), local(walked), weight);
+            world.push(parent.map_or(local, |p| world[p] * local));
+        }
+        if glance > 0.0 {
+            self.look(&mut world, to, 0.0, glance * weight);
+        }
+        world
+    }
+
+    /// Whether `node` is of an arm.
+    pub fn of_arm(&self, node: usize) -> bool {
+        self.arms.iter().any(|arm| self.below(arm.0[0]).contains(&node))
+    }
+
+    /// Whether a hand is up at the chest or over it in the pose `world`.
+    pub fn raised(&self, world: &[Mat4]) -> bool {
+        self.arms.iter().any(|arm| at(&world[arm.0[2]]).y > self.hip() * 1.22)
+    }
+
+    /// Turns the head `share` of the way to look at `to`: with the trunk leant by `lean` it first comes back up with
+    /// the neck.
+    fn look(&self, world: &mut [Mat4], to: Vec3, lean: f32, share: f32) {
         let pivot = at(&world[self.head]);
         let leant = Quat::from_axis_angle(LEAN, lean) * AHEAD;
         let turn = Quat::from_rotation_arc(leant, (to - pivot).normalize_or(AHEAD));
         let (axis, angle) = turn.to_axis_angle();
-        let turn = Quat::from_axis_angle(axis, angle.min(HEAD_TURN));
+        let turn = Quat::from_axis_angle(axis, angle.min(HEAD_TURN) * share);
         self.turn(world, self.head, about(pivot, turn), &[]);
     }
 

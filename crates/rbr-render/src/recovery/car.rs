@@ -6,6 +6,7 @@
 
 use crate::stage_probe::ray_triangle_t;
 use glam::{Mat4, Quat, Vec2, Vec3};
+use rayon::prelude::*;
 use std::sync::Arc;
 
 const GRAVITY: f32 = 9.81;
@@ -48,16 +49,24 @@ impl Faces {
         Faces { triangles, boxes }
     }
 
+    /// The chunks with their boxes, side by side (each query walks them all).
+    fn chunks(&self) -> impl ParallelIterator<Item = (&[[Vec3; 3]], &(Vec3, Vec3))> {
+        self.triangles.par_chunks(CHUNK).zip(&self.boxes).with_min_len(512)
+    }
+
     /// The first face, from either side, between `from` and `to`: the point and the normal toward `from`.
     fn segment(&self, from: Vec3, to: Vec3) -> Option<(Vec3, Vec3)> {
         let way = to - from;
-        let near = |&(_, &(lo, hi)): &(&[[Vec3; 3]], &(Vec3, Vec3))| crosses(from, to, lo - 1e-3, hi + 1e-3);
-        let chunks = self.triangles.chunks(CHUNK).zip(&self.boxes).filter(near);
-        let hits = chunks.flat_map(|(chunk, _)| chunk).filter_map(|&[a, b, c]| {
+        let hit = |&[a, b, c]: &[Vec3; 3]| {
             let t = ray_triangle_t(from, way, a, b, c).or_else(|| ray_triangle_t(from, way, a, c, b))?;
             (0.0..=1.0).contains(&t).then_some((t, (b - a).cross(c - a)))
-        });
-        let (t, normal) = hits.min_by(|a, b| a.0.total_cmp(&b.0))?;
+        };
+        let hits: Vec<(f32, Vec3)> = self
+            .chunks()
+            .filter(|(_, (lo, hi))| crosses(from, to, *lo - 1e-3, *hi + 1e-3))
+            .flat_map_iter(|(chunk, _)| chunk.iter().filter_map(hit))
+            .collect();
+        let (t, normal) = hits.into_iter().min_by(|a, b| a.0.total_cmp(&b.0))?;
         let normal = normal.normalize_or_zero();
         Some((from + way * t, if normal.dot(way) > 0.0 { -normal } else { normal }))
     }
@@ -97,6 +106,26 @@ impl Shape {
     /// Where a hand coming from `from` toward `to` meets the outside, and the way out of it there.
     pub fn touch(&self, from: Vec3, to: Vec3) -> Option<(Vec3, Vec3)> {
         self.faces.segment(from, to)
+    }
+
+    /// The outline of the car's `half` to each side of `y` along it, as [`Shape::outline`].
+    pub fn slice(&self, y: f32, half: f32) -> Vec<Vec2> {
+        let (from, to) = (y - half, y + half);
+        let cut = |p: Vec3, q: Vec3| {
+            let edge = p.y.clamp(from, to);
+            let at = if edge == p.y { p } else { p.lerp(q, (edge - p.y) / (q.y - p.y)) };
+            Vec2::new(at.x, at.z)
+        };
+        // Of each face's edges what lies in between.
+        let points: Vec<Vec2> = self
+            .faces
+            .chunks()
+            .filter(|(_, (lo, hi))| hi.y > from && lo.y < to)
+            .flat_map_iter(|(chunk, _)| chunk.iter().flat_map(|&[a, b, c]| [[a, b], [b, c], [c, a]]))
+            .filter(|[a, b]| a.y.max(b.y) > from && a.y.min(b.y) < to)
+            .flat_map_iter(|[a, b]| [cut(a, b), cut(b, a)])
+            .collect();
+        outline(points.into_iter(), self.low.x, self.high.x)
     }
 
     /// The outline's lowest height with the car leant by `angle` toward side `side`.
@@ -349,6 +378,31 @@ impl Motion {
         }
     }
 
+    /// When it needs nobody near it any more: landed, or rolling on by itself.
+    pub fn freed(&self) -> f32 {
+        self.landed().unwrap_or(self.let_go() + 0.15)
+    }
+
+    /// How far to its side the leaning car's `slice` ([`Shape::slice`]) stands out over the ground at `t`, up to `high`,
+    /// from the standing body's middle; `None` for a pushed one.
+    pub fn stands_out(&self, slice: &[Vec2], t: f32, high: f32) -> Option<f32> {
+        let side = self.side()?;
+        let body = self.at(t).body;
+        let floor = self.shape.ground();
+        let leant: Vec<Vec2> = slice
+            .iter()
+            .map(|p| body.transform_point3(Vec3::new(p.x, 0.0, p.y)))
+            .map(|p| Vec2::new(p.x * side, p.z - floor))
+            .collect();
+        let edges = leant.iter().zip(leant.iter().cycle().skip(1));
+        // Of each edge what is under `high`.
+        let under = edges.filter(|(a, b)| a.y.min(b.y) < high).flat_map(|(a, b)| {
+            let cut = |p: Vec2, q: Vec2| if p.y <= high { p } else { q + (p - q) * ((high - q.y) / (p.y - q.y)) };
+            [cut(*a, *b).x, cut(*b, *a).x]
+        });
+        under.max_by(f32::total_cmp)
+    }
+
     /// How hard it is pushed at `t`, 0 to 1.
     pub fn effort(&self, t: f32) -> f32 {
         let swell = |span: [f32; 2]| (std::f32::consts::PI * through(span, t)).sin().max(0.0).sqrt();
@@ -461,6 +515,18 @@ pub(super) mod tests {
             let point = |p: &Vec2| body.transform_point3(Vec3::new(p.x, 0.0, p.y)).z;
             self.outline.iter().map(point).fold(f32::MAX, f32::min)
         }
+    }
+
+    #[test]
+    fn a_leaning_car_stands_out_over_its_side() {
+        let motion = Motion::righted(car(), 1.0);
+        let slice = |y: f32| motion.shape().slice(y, 0.3);
+        let at = |y: f32, t: f32| motion.stands_out(&slice(y), t, 1.0).unwrap();
+        // Lying flat on its side, 0.85 m from its middle, as far out as its bonnet (0.85 m) and its roof (1.4 m) are
+        // high; standing, its side.
+        assert!((at(-1.5, 0.0) - 1.7).abs() < 0.03, "{}", at(-1.5, 0.0));
+        assert!((at(0.4, 0.0) - 2.25).abs() < 0.03, "{}", at(0.4, 0.0));
+        assert!((at(-1.5, 6.0) - 0.85).abs() < 0.03, "{}", at(-1.5, 6.0));
     }
 
     #[test]
