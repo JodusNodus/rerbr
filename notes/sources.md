@@ -33,7 +33,7 @@ Sources list offers no retail voice; `audio.dat` stays for the other sounds.
   and preserve the working version on failure. Support repair and removal. Track managed versions
   under `<player>/official/` separately from personal imports, setups and liveries. Preserve source
   precedence and avoid duplicate cars when migrating the stamped built-in Golf.
-- Today the launcher still embeds the Golf (`rbr-launcher/build.rs`, `builtin_cars.rs`). Replace that
+- Today the launcher still embeds the Golf and the A110 (`rerbr-builtin-cars`, `builtin_cars.rs`). Replace that
   path only after the starter installer and offline flow work. Playground development continues first.
 
 ## State (branch `launcher/sources`, 2026-12-03)

@@ -27,6 +27,7 @@ rbr-school = { path = "../rbr-school" }
 rbr-session = { path = "../rbr-session" }
 rbr-recording = { path = "../rbr-recording" }
 rbr-sound = { path = "../rbr-sound" }
+rerbr-builtin-cars = { path = "../rerbr-builtin-cars" }
 rerbr-tyre-model = { path = "../rerbr-tyre-model" }
 egui = { version = "0.37", features = ["monochrome_emoji_fonts"] }  # 0.33 had these fonts (text and symbols such as ⚠) by default
 egui-wgpu = { version = "0.37", default-features = false, features = ["winit"] }
@@ -55,10 +56,8 @@ sevenz-rust2 = { version = "0.24", default-features = false, features = ["compre
 lzma-rust2 = { version = "0.23", default-features = false, features = ["std", "encoder"] }
 
 [build-dependencies]
-# The built-in co-driver pack, zipped from rbr-sound's sources (stored, the OGGs are already compressed), and the
-# built-in cars (deflated, with their versions hashed).
-zip = { version = "9.0.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
-sha2 = "0.10"
+# The built-in co-driver pack, zipped from rbr-sound's sources (stored, the OGGs are already compressed).
+zip = { version = "9.0.1", default-features = false }
 
 [target.'cfg(windows)'.build-dependencies]
 winresource = { version = "0.1", default-features = false }
