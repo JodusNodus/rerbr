@@ -50,7 +50,8 @@ pub(crate) fn uniform(atmosphere: &Atmosphere, ground: Option<&Ground>, eye: Vec
     let ours = matches!(atmosphere.fog, Some(Fog::Light | Fog::Heavy));
     let Some(base) = ground.filter(|_| ours || !atmosphere.night).and_then(|g| g.base(eye)) else { return [0.0; 4] };
     let (visibility, scale_height) = mist(atmosphere);
-    [3.0 / visibility, scale_height, base, (-((eye.y - base) / scale_height).max(0.0)).exp()]
+    let density = if is_volume(atmosphere) { 1.0 } else { crate::air_diag::read().density };
+    [3.0 / visibility * density, scale_height, base, (-((eye.y - base) / scale_height).max(0.0)).exp()]
 }
 
 /// Whether the mist is the whole fog (`fogged` in `shader.wgsl` leaves the linear fog and the clear sky's haze out, and
@@ -103,7 +104,7 @@ fn mist(a: &Atmosphere) -> (f32, f32) {
     };
     let day = if section.contains("hazy") { DAY_HAZE.0 * HAZY } else { DAY_HAZE.0 };
     // Blended in density (the inverse of the visibility) and in scale height.
-    let density = (1.0 - dawn) / day + dawn / MIST.0;
+    let density = ((1.0 - dawn) / day * crate::air_diag::read().dayhaze + dawn / MIST.0).max(1e-9);
     (1.0 / density, DAY_HAZE.1 + (MIST.1 - DAY_HAZE.1) * dawn)
 }
 

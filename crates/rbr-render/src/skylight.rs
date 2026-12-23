@@ -219,6 +219,8 @@ pub(crate) struct SkyUniform {
     night_sky: [f32; 4],
     /// The stage's sun tint (`Atmosphere::sun_tint`), `w` 1 when it has one.
     sun_tint: [f32; 4],
+    /// Temporary (`air_diag`): the aerial path's scattering, extinction and forward scales.
+    diag: [f32; 4],
 }
 
 impl SkyUniform {
@@ -238,6 +240,7 @@ impl SkyUniform {
             && [self.shape[0], self.shape[1], self.shape[3], self.level[1]]
                 == [other.shape[0], other.shape[1], other.shape[3], other.level[1]]
             && near(self.moon[1], other.moon[1], 0.005)
+            && (self.diag, self.level[3]) == (other.diag, other.level[3])
     }
 }
 
@@ -289,7 +292,12 @@ pub(crate) fn air_extinction(atmosphere: &Atmosphere) -> [[f32; 4]; 2] {
     sky_uniform(atmosphere).map_or([[0.0; 4]; 2], |s| {
         let mean = |c: [f32; 4]| (c[0] + c[1] + c[2]) / 3.0;
         [
-            [mean(s.rayleigh), s.mie[0] * (1.0 + MIE_ABSORPTION), mean(s.haze), s.ground[3]],
+            [
+                mean(s.rayleigh) * s.diag[1],
+                s.mie[0] * (1.0 + MIE_ABSORPTION) * s.diag[1],
+                mean(s.haze) * s.diag[1],
+                s.ground[3],
+            ],
             [s.rayleigh[3], s.mie[3], s.haze[3], 0.0],
         ]
     })
@@ -316,13 +324,18 @@ pub(crate) fn sky_uniform(atmosphere: &Atmosphere) -> Option<SkyUniform> {
     } else {
         atmosphere.climate.air()
     };
-    let aerosol = air.aerosol;
+    let diag = crate::air_diag::read();
+    let clear = air.reach == atmosphere.climate.air().reach;
+    let over = |own: f32, set: f32| if clear && set > 0.0 { set } else { own };
+    let aerosol = over(air.aerosol, diag.aerosol);
     // The ground haze: what it hides at the air's reach along the ground, or under the row's fog (unless ours is off)
     // at its visibility (`FogEnd`).
     let fogged = atmosphere.use_fog && atmosphere.fog != Some(crate::atmosphere::Fog::Off);
-    let (reach, hue) = if fogged { ((atmosphere.fog_end * 0.001).max(0.05), FOG_HUE) } else { (air.reach, air.hue) };
+    let (reach, hue) = if fogged { ((atmosphere.fog_end * 0.001).max(0.05), FOG_HUE) } else { (over(air.reach, diag.reach), air.hue) };
     let haze_height = air.height;
-    let along = (-(1.0 - FOG_COVER).ln() / reach).clamp(0.0, 8.0);
+    let others = aerosol / AEROSOL_HEIGHT * (1.0 + MIE_ABSORPTION) * (-EYE_HEIGHT / AEROSOL_HEIGHT).exp()
+        + luminance(Vec3::from_slice(&RAYLEIGH[..3])) * (-EYE_HEIGHT / RAYLEIGH[3]).exp();
+    let along = (-(1.0 - FOG_COVER).ln() / reach - others * diag.whole).clamp(0.0, 8.0);
     let hue = hue.max(Vec3::splat(1e-3)).powf(2.2);
     let haze = hue / luminance(hue) * along * (EYE_HEIGHT / haze_height).exp();
     let albedo = if snowy(atmosphere) {
@@ -334,6 +347,7 @@ pub(crate) fn sky_uniform(atmosphere: &Atmosphere) -> Option<SkyUniform> {
     };
     let (moon, night_sky) = moon_light(atmosphere);
     let [grey, share] = shade_settings(atmosphere, elevation);
+    let share = if diag.ambient > 0.0 { diag.ambient } else { share };
     Some(SkyUniform {
         to_sun: to_sun.extend(0.0).to_array(),
         rayleigh: RAYLEIGH,
@@ -353,6 +367,7 @@ pub(crate) fn sky_uniform(atmosphere: &Atmosphere) -> Option<SkyUniform> {
             .to_array(),
         night_sky: night_sky.extend(0.0).to_array(),
         sun_tint: atmosphere.sun_tint.map_or([0.0; 4], |t| t.extend(1.0).to_array()),
+        diag: [diag.density * diag.scatter, diag.density * diag.extinction, diag.forward, 0.0],
     })
 }
 

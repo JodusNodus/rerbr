@@ -352,6 +352,9 @@ fn shot(target: &mut Target, command: &Value) -> Result<Value, String> {
             }
         })
         .map_err(|e| format!("{e:?}"))?;
+    if command["light"].as_bool().unwrap_or(false) {
+        renderer.light().map_err(|e| format!("{e:?}"))?.write(&path).map_err(|e| e.to_string())?;
+    }
     // The window's next frame starts from its own camera again.
     if !keep {
         renderer.reset_history();

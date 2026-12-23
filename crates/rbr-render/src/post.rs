@@ -477,6 +477,7 @@ impl Post {
         self.metered = Some(time);
         self.pre_exposure = conditions.pre_exposure;
         let snap = !(0.0..=JUMP).contains(&step);
+        let diag = crate::air_diag::read();
         let settings = Meter {
             step: step.max(0.0),
             snap: f32::from(u8::from(snap)),
@@ -486,11 +487,11 @@ impl Post {
             saturation: conditions.saturation,
             sharpen: self.sharpen,
             headroom: self.headroom,
-            fixed: [self.fixed_ev, car_depth, sunlit.cloud, sunlit.sun_height],
+            fixed: [if diag.ev != 0.0 { diag.ev } else { self.fixed_ev }, car_depth, sunlit.cloud, sunlit.sun_height],
             inverse: sunlit.inverse.to_cols_array_2d(),
             clouds: sunlit.clouds,
             to_sun: sunlit.to_sun.extend(sunlit.stops).to_array(),
-            eye: sunlit.eye.extend(0.0).to_array(),
+            eye: sunlit.eye.extend(diag.glare).to_array(),
         };
         queue.write_buffer(&self.meter_settings, 0, bytemuck::bytes_of(&settings));
         let t = &self.targets;

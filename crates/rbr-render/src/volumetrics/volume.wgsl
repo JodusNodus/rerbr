@@ -363,7 +363,7 @@ fn cs_light(@builtin(global_invocation_id) id: vec3<u32>) {
     // it is the height fog's; else the fitted uniform (`v.haze.rgb`), which already carries the
     // mist's share while the lobe scatters the whole horizon's light. The dust's scatter rides its extinction, as its transmittance does: raw
     // density is not per metre.
-    let lobe = v.sun.w * seen * SUN_SHARE * sun_phase;
+    let lobe = v.sun.w * seen * SUN_SHARE * sun_phase * v.eye.w;
     var base: vec3<f32>;
     if (v.mist_sky < 0.99) {
         base = haze_aerial(ray, max(depth, AERIAL_MIN), v.sun.w * (1.0 - seen));
@@ -373,6 +373,10 @@ fn cs_light(@builtin(global_invocation_id) id: vec3<u32>) {
     // The shares were set on the display colour (`display_gain` in `shader.wgsl`): the mist keeps the colour it showed.
     let share = mix(1.0, v.mist_sky, mist);
     var table_sky = base * pow(share + lobe, 2.2);
+    if (v.prev_eye.w > 0.5 && v.mist_sky < 0.99) {
+        let over = clamp(1.0 - table / max(fog_air, 1e-9), 0.0, 1.0);
+        table_sky = base * mix(1.0, pow(v.mist_sky + lobe, 2.2), over);
+    }
     if (v.mist_sky == 1.0 && v.haze.w > 0.5) {
         table_sky = fog_light(table_sky, v.haze.rgb, v.fog, -v.sun.y);
     }
