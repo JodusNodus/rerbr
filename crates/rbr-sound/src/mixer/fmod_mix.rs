@@ -9,7 +9,7 @@ use rbr_formats::fmod::Bus;
 use super::dsp::{Chain, Stage};
 use super::voices::{balance, Gain, LoopVoice};
 use super::FULL_SCALE;
-use crate::fmod::{FmodCar, Params};
+use crate::fmod::{FmodCar, LoopWaves, Params};
 use crate::voice::Command;
 
 /// How long a bus keeps running after its input stops, seconds (ours: a reverb's tail, a filter's state; what it
@@ -200,7 +200,7 @@ pub(crate) fn fmod_loudness(car: &FmodCar, outside: bool, trim: f32) -> f32 {
                 for command in car.engine_at(&params, outside) {
                     match command {
                         Command::FmodLoop { slot, gain, pitch, .. } if gain > 0.0 => {
-                            let (list, bus) = &waves[usize::from(slot)];
+                            let LoopWaves { list, bus, .. } = &waves[usize::from(slot)];
                             let gain = Gain { now: gain * trim, target: gain * trim };
                             let voice = LoopVoice { pitch, gain, ..LoopVoice::playlist(list.clone(), slot.into()) };
                             voices.push((voice, bus.unwrap_or(tree.master)));
