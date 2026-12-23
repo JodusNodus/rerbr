@@ -629,6 +629,7 @@ pub fn fill_ngp(car: &mut Car, peers: &[Peer]) -> Result<FillReport, String> {
             None => out.provenance.remove(&key),
         };
     }
+    crate::geometry::place_hardpoints(&mut out)?;
     out.source = Some(Source::Guess);
     out.group = source.group.clone();
     out.year = source.year;

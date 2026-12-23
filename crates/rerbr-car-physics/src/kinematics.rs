@@ -1,8 +1,9 @@
 //! A corner's kinematics: where the wheel is for an element travel and a rack travel, `(q, s) -> (wheel centre, spin
 //! axis, J = d(centre)/dq, steering axis)`, in the car's ISO frame. `q` is the element's compression from the init pose
 //! (m, positive shortening the strut), `s` the rack's travel from centre in the direction that steers right (m, front
-//! corners only). The table is built once from the core's geometry ([`Kinematics::strut`] for a MacPherson strut, else
-//! [`Kinematics::straight`]); the car's step reads it only ([`Kinematics::at`]).
+//! corners only). The table is built once from the core's geometry ([`Kinematics::strut`] for a MacPherson strut,
+//! [`Kinematics::wishbone`] for a double wishbone, [`Kinematics::twist_beam`], else [`Kinematics::straight`]); the car's
+//! step reads it only ([`Kinematics::at`]).
 //!
 //! The strut is solved from its points as a linkage, not from any simulator's pose functions: the lower arm turns about
 //! its pivot axis, the knuckle carries the lower ball joint, the strut's slide axis (the line through the top mount
@@ -11,6 +12,11 @@
 //! joint), which places the arm; the knuckle then turns the joint-to-top direction into place and rotates about it
 //! until the tie rod closes from the rack. Each closure picks the root nearest the neighbouring pose, swept outward from
 //! the init pose, so the table follows one assembly branch.
+//!
+//! The double wishbone is solved the same way from its points at rest: the lower arm's angle places the lower ball joint,
+//! the upper arm meets it at the knuckle's fixed distance between the two joints, and the knuckle turns about the line
+//! through them until the tie rod closes. Its element works on the lower arm: `q` is the wheel centre's rise with the
+//! rack centred and fixes the arm's angle, so steering at a held element lifts or drops the wheel as the kingpin leans.
 //!
 //! Interpolation: cubic Hermite in `q` from each node's centre and `J` (so the `J` read is the exact derivative of the
 //! centre read), linear in `s`; the axes linearly, renormalised.
@@ -54,6 +60,8 @@ pub enum Source {
     Straight,
     /// A trailing arm turning about its pivot axis, on a twist-beam axle ([`Kinematics::twist_beam`]).
     TwistBeam,
+    /// Two arms from the axle's hardpoints ([`Kinematics::wishbone`]).
+    Wishbone,
 }
 
 /// A corner's kinematics table.
@@ -73,23 +81,30 @@ pub struct Kinematics {
     /// A twist-beam corner's roll steer: the axle's yaw (rad) per metre its own element travel exceeds the other
     /// wheel's. Its table's second argument is then the other wheel's travel, not a rack.
     roll_steer: Option<f64>,
-    /// What a strut table was built from, to build it again with a part moved ([`Kinematics::damaged`]).
+    /// What a linkage's table was built from, to build it again with a part moved ([`Kinematics::damaged`]).
     recipe: Option<Recipe>,
 }
 
-/// The arguments a strut table was built with: its points as given, the travel range and rack it was tabulated over,
+/// A linkage's points as given.
+#[derive(Clone, Copy, Debug)]
+enum Points {
+    Strut(StrutPoints),
+    Wishbone(WishbonePoints),
+}
+
+/// The arguments a linkage's table was built with: its points as given, the travel range and rack it was tabulated over,
 /// and the travel scale applied after ([`Kinematics::with_travel_scale`]).
 #[derive(Clone, Copy, Debug)]
 struct Recipe {
-    points: StrutPoints,
+    points: Points,
     q_range: (f32, f32),
     rack_full: f32,
     steered: bool,
     scale: Option<f64>,
 }
 
-/// What damage did to a strut's parts, in metres: the top mount's move on the body (ISO frame) and the tie rod's
-/// shortening ([`Kinematics::damaged`]).
+/// What damage did to a corner's parts, in metres: the top mount's move on the body (ISO frame) and the tie rod's
+/// shortening ([`Kinematics::damaged`], which says what a double wishbone's top mount is).
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub struct StrutDamage {
     pub top_mount_move: [f64; 3],
@@ -102,6 +117,12 @@ const Q_STEP: f64 = 0.004;
 const RACK_NODES: usize = 8;
 /// The central difference's half step for `J`, m.
 const J_STEP: f64 = 1e-5;
+/// How high a strut's top mount stands over its lower ball joint, m (0.5 to 0.7 on the installed cars): the height the
+/// game's top mount damage is stated at ([`Kinematics::damaged`]).
+const TOP_MOUNT_HEIGHT: f64 = 0.6;
+/// The steepest path of a double wishbone's wheel (m of path per m of travel) that is a pose of the axle and not its
+/// arms or its tie rod nearly in line, where the path's slope grows without end just before the linkage binds.
+const STEEPEST_PATH: f64 = 1.6;
 
 /// A MacPherson strut corner's points at its init pose (ISO car frame), and its body points.
 #[derive(Clone, Copy, Debug)]
@@ -123,6 +144,26 @@ pub struct StrutPoints {
     pub spin_axis: DVec3,
     /// The tie rod's length change from the one the points make, m (the static toe's adjustment).
     pub rod_trim: f64,
+}
+
+/// A double wishbone corner's points at rest (ISO car frame): the static ride height, the rack centred.
+#[derive(Clone, Copy, Debug)]
+pub struct WishbonePoints {
+    /// Each arm's two pivots on the body and its ball joint on the knuckle.
+    pub lower_pivots: [DVec3; 2],
+    pub lower_joint: DVec3,
+    pub upper_pivots: [DVec3; 2],
+    pub upper_joint: DVec3,
+    /// The rack end (the tie rod's inner joint; on the body where the axle is not steered), the rack's direction and the
+    /// tie rod's outer joint on the knuckle.
+    pub rack_end: DVec3,
+    pub rack_axis: DVec3,
+    pub rod_outer: DVec3,
+    /// The wheel centre and its spin axis (unit, out of the car).
+    pub centre: DVec3,
+    pub spin_axis: DVec3,
+    /// The wheel centre's rise from these points to where the table's travel is 0, m (negative: hanging lower).
+    pub init_rise: f64,
 }
 
 /// A front strut's steering axis as published figures (no hardpoints): caster, kingpin inclination and scrub radius at
@@ -182,25 +223,70 @@ fn closest_root(a: f64, b: f64, k: f64, near: f64) -> Option<f64> {
     Some(if (x1 - near).abs() <= (x2 - near).abs() { x1 } else { x2 })
 }
 
-/// A solved strut pose and the two angles it was found at (the arm's, the knuckle's turn about its strut line).
+/// The angles a pose was found at, where the next one's roots are looked for: a strut's arm and its knuckle's turn; a
+/// double wishbone's lower and upper arm, its knuckle's turn, and that turn with the rack centred.
+type Angles = [f64; 4];
+
+/// A solved linkage pose.
 #[derive(Clone, Copy, Debug)]
 struct Solved {
     centre: DVec3,
     spin: DVec3,
     steer: DVec3,
     joint: DVec3,
-    arm: f64,
-    turn: f64,
+    angles: Angles,
+}
+
+/// An arm on the body: the pivot axis' point level with its ball joint, its radius and its two in-plane directions (the
+/// joint is at angle 0 where it was given).
+struct Arm {
+    hub: DVec3,
+    radius: f64,
+    u: DVec3,
+    v: DVec3,
+}
+
+impl Arm {
+    /// From a point on the pivot axis, the axis' unit direction and the ball joint.
+    fn new(pivot: DVec3, axis: DVec3, joint: DVec3) -> Result<Arm, String> {
+        let hub = pivot + axis * axis.dot(joint - pivot);
+        let radial = joint - hub;
+        let radius = radial.length();
+        if radius < 0.05 {
+            return Err(format!("the arm is {radius:.3} m long"));
+        }
+        let u = radial / radius;
+        Ok(Arm { hub, radius, u, v: axis.cross(u) })
+    }
+
+    /// The ball joint with the arm at `angle`.
+    fn joint(&self, angle: f64) -> DVec3 {
+        self.hub + (self.u * angle.cos() + self.v * angle.sin()) * self.radius
+    }
+
+    /// The angle nearest `near` that puts the ball joint `distance2` (squared) from `point`.
+    fn meet(&self, point: DVec3, distance2: f64, near: f64) -> Option<f64> {
+        let t = point - self.hub;
+        let k = t.length_squared() + self.radius * self.radius - distance2;
+        closest_root(2.0 * self.radius * t.dot(self.u), 2.0 * self.radius * t.dot(self.v), k, near)
+    }
+}
+
+/// The knuckle's turn about `line` through its lower `joint` that closes the tie rod: `rod` the outer joint from the lower
+/// one before the turn, `rack_end` the inner joint, `length` the rod's.
+fn close_rod(joint: DVec3, line: DVec3, rod: DVec3, rack_end: DVec3, length: f64, near: f64) -> Option<f64> {
+    let along = line * line.dot(rod);
+    let perp = rod - along;
+    let base = joint + along - rack_end;
+    let side = line.cross(perp);
+    let k = length * length - base.length_squared() - perp.length_squared();
+    closest_root(2.0 * base.dot(perp), 2.0 * base.dot(side), k, near)
 }
 
 /// The strut's fixed quantities, derived once from its init points.
 struct Strut {
     p: StrutPoints,
-    /// The arm: the pivot axis' point level with the ball joint, the arm's radius and its two in-plane directions.
-    hub: DVec3,
-    radius: f64,
-    u: DVec3,
-    v: DVec3,
+    arm: Arm,
     /// The top mount's offset from the slide line through the ball joint (in the knuckle, init orientation) and the
     /// strut length at init.
     offset: DVec3,
@@ -211,14 +297,7 @@ struct Strut {
 impl Strut {
     fn new(p: StrutPoints) -> Result<Strut, String> {
         let a = p.arm_axis.normalize();
-        let hub = p.arm_pivot + a * a.dot(p.ball_joint - p.arm_pivot);
-        let radial = p.ball_joint - hub;
-        let radius = radial.length();
-        if radius < 0.05 {
-            return Err(format!("the lower arm is {radius:.3} m long"));
-        }
-        let u = radial / radius;
-        let v = a.cross(u);
+        let arm = Arm::new(p.arm_pivot, a, p.ball_joint)?;
         let z = p.slide_axis.normalize();
         let d = p.top_mount - p.ball_joint;
         let length0 = d.dot(z);
@@ -227,41 +306,116 @@ impl Strut {
         if length0 < 0.1 || rod_length < 0.05 {
             return Err(format!("strut length {length0:.3} m, tie rod {rod_length:.3} m"));
         }
-        Ok(Strut { p: StrutPoints { arm_axis: a, slide_axis: z, ..p }, hub, radius, u, v, offset, length0, rod_length })
+        Ok(Strut { p: StrutPoints { arm_axis: a, slide_axis: z, ..p }, arm, offset, length0, rod_length })
     }
 
     /// The pose at element compression `q` and rack travel `rack` (along the rack's axis), from the angles `near`.
-    fn solve(&self, q: f64, rack: f64, near: (f64, f64)) -> Option<Solved> {
+    fn solve(&self, q: f64, rack: f64, near: Angles) -> Option<Solved> {
         let p = &self.p;
         let length = self.length0 - q;
         // The arm: the ball joint at the distance from the top mount the strut length makes.
-        let reach2 = self.offset.length_squared() + length * length;
-        let t = p.top_mount - self.hub;
-        let k = t.length_squared() + self.radius * self.radius - reach2;
-        let arm = closest_root(2.0 * self.radius * t.dot(self.u), 2.0 * self.radius * t.dot(self.v), k, near.0)?;
-        let joint = self.hub + (self.u * arm.cos() + self.v * arm.sin()) * self.radius;
+        let arm = self.arm.meet(p.top_mount, self.offset.length_squared() + length * length, near[0])?;
+        let joint = self.arm.joint(arm);
         // The knuckle: its joint-to-top vector (in the init orientation) swung onto the actual one, then turned about
         // that line until the tie rod closes.
         let w = (self.offset + p.slide_axis * length).normalize();
         let line = (p.top_mount - joint).normalize();
         let place = |x: DVec3| swing(x, w, line);
-        let rod = place(p.rod_outer - p.ball_joint);
         let rack_end = p.rack_end + p.rack_axis * rack;
-        let along = line * line.dot(rod);
-        let perp = rod - along;
-        let base = joint + along - rack_end;
-        let side = line.cross(perp);
-        let k = self.rod_length * self.rod_length - base.length_squared() - perp.length_squared();
-        let turn = closest_root(2.0 * base.dot(perp), 2.0 * base.dot(side), k, near.1)?;
+        let turn = close_rod(joint, line, place(p.rod_outer - p.ball_joint), rack_end, self.rod_length, near[1])?;
         let knuckle = |x: DVec3| rotate(place(x), line, turn);
         Some(Solved {
             centre: joint + knuckle(p.centre - p.ball_joint),
             spin: knuckle(p.spin_axis).normalize(),
             steer: line,
             joint,
-            arm,
-            turn,
+            angles: [arm, turn, 0.0, 0.0],
         })
+    }
+}
+
+/// The double wishbone's fixed quantities, derived once from its points at rest.
+struct Wishbone {
+    p: WishbonePoints,
+    lower: Arm,
+    upper: Arm,
+    /// The knuckle: the distance between its two ball joints and their direction at rest.
+    height: f64,
+    line0: DVec3,
+    rod_length: f64,
+}
+
+impl Wishbone {
+    fn new(p: WishbonePoints) -> Result<Wishbone, String> {
+        let arm = |name: &str, [a, b]: [DVec3; 2], joint: DVec3| {
+            let axis = (a - b).try_normalize().ok_or(format!("the {name} arm's pivots are one point"))?;
+            Arm::new(b, axis, joint).map_err(|e| format!("{name}: {e}"))
+        };
+        let knuckle = p.upper_joint - p.lower_joint;
+        let rod_length = (p.rod_outer - p.rack_end).length();
+        if knuckle.z < 0.02 || rod_length < 0.05 {
+            return Err(format!("the upper ball joint is {:.3} m up, tie rod {rod_length:.3} m", knuckle.z));
+        }
+        Ok(Wishbone {
+            lower: arm("lower", p.lower_pivots, p.lower_joint)?,
+            upper: arm("upper", p.upper_pivots, p.upper_joint)?,
+            height: knuckle.length(),
+            line0: knuckle.normalize(),
+            rod_length,
+            p,
+        })
+    }
+
+    /// The pose with the lower arm at `arm`, from the upper arm's angle and the knuckle's turn `near`.
+    fn pose(&self, arm: f64, rack: f64, near: (f64, f64)) -> Option<Solved> {
+        let p = &self.p;
+        let joint = self.lower.joint(arm);
+        let upper = self.upper.meet(joint, self.height * self.height, near.0)?;
+        let line = (self.upper.joint(upper) - joint).normalize();
+        let place = |x: DVec3| swing(x, self.line0, line);
+        let rack_end = p.rack_end + p.rack_axis * rack;
+        let turn = close_rod(joint, line, place(p.rod_outer - p.lower_joint), rack_end, self.rod_length, near.1)?;
+        let knuckle = |x: DVec3| rotate(place(x), line, turn);
+        Some(Solved {
+            centre: joint + knuckle(p.centre - p.lower_joint),
+            spin: knuckle(p.spin_axis).normalize(),
+            steer: line,
+            joint,
+            angles: [arm, upper, turn, turn],
+        })
+    }
+
+    /// The pose at travel `q` and rack travel `rack`: the lower arm's angle is the one that puts the wheel centre `q` over
+    /// the init height with the rack centred (Newton's method from `near`).
+    fn solve(&self, q: f64, rack: f64, near: Angles) -> Option<Solved> {
+        let height = self.p.centre.z + self.p.init_rise + q;
+        let mut arm = near[0];
+        let mut centred = self.pose(arm, 0.0, (near[1], near[3]))?;
+        for _ in 0..30 {
+            let miss = centred.centre.z - height;
+            if miss.abs() < 1e-13 {
+                break;
+            }
+            let [_, upper, turn, _] = centred.angles;
+            let z = |arm: f64| self.pose(arm, 0.0, (upper, turn)).map(|s| s.centre.z);
+            let slope = (z(arm + 1e-6)? - z(arm - 1e-6)?) / 2e-6;
+            arm -= miss / slope;
+            centred = self.pose(arm, 0.0, (upper, turn))?;
+        }
+        if (centred.centre.z - height).abs() > 1e-10 {
+            return None;
+        }
+        let [_, upper, turn, _] = centred.angles;
+        let mut solved = self.pose(arm, rack, (upper, near[2]))?;
+        solved.angles[3] = turn;
+        Some(solved)
+    }
+
+    /// The travel and the pose with the wheel at its rest height and the rack centred, where the table starts: every
+    /// axle closes there over its whole rack, which some do not hanging at travel 0.
+    fn rest(&self) -> Result<(f64, Solved), String> {
+        let start = -self.p.init_rise;
+        Ok((start, self.solve(start, 0.0, [0.0; 4]).ok_or("the arms do not close at rest")?))
     }
 }
 
@@ -457,48 +611,75 @@ impl Kinematics {
         steered: bool,
     ) -> Result<Kinematics, String> {
         let strut = Strut::new(points)?;
-        let init = strut.solve(0.0, 0.0, (0.0, 0.0)).ok_or("the linkage does not close at init")?;
+        let init = strut.solve(0.0, 0.0, [0.0; 4]).ok_or("the linkage does not close at init")?;
         let miss = (init.centre - points.centre).length();
         // A trimmed rod turns the knuckle about its steering axis, the centre swinging with it (a toe's fraction of the
         // scrub: sub-millimetre); only an untrimmed linkage must close on the stated pose.
         if miss > if points.rod_trim == 0.0 { 1e-6 } else { 5e-3 } {
             return Err(format!("the linkage misses the init wheel centre by {miss:.2e} m"));
         }
-        let recipe = Recipe { points, q_range, rack_full, steered, scale: None };
-        Self::tabulate(&strut, init, q_range, rack_full, steered, recipe, false)
+        let recipe = Recipe { points: Points::Strut(points), q_range, rack_full, steered, scale: None };
+        Self::tabulate(&|q, s, near| strut.solve(q, s, near), (0.0, init), recipe, false)
     }
 
-    /// This strut's table built again with its parts as damage left them: the top mount moved on the body and the tie rod
+    /// The double wishbone from its points at rest. The table's travel is the wheel centre's rise with the rack centred
+    /// (`J`'s vertical part is 1 there): a source with an element of its own scales it ([`Kinematics::with_travel_scale`]).
+    pub fn wishbone(
+        points: WishbonePoints,
+        q_range: (f32, f32),
+        rack_full: f32,
+        steered: bool,
+    ) -> Result<Kinematics, String> {
+        let wishbone = Wishbone::new(points)?;
+        let recipe = Recipe { points: Points::Wishbone(points), q_range, rack_full, steered, scale: None };
+        Self::tabulate(&|q, s, near| wishbone.solve(q, s, near), wishbone.rest()?, recipe, false)
+    }
+
+    /// This linkage's table built again with its parts as damage left them: the top mount moved on the body and the tie rod
     /// shortened, the knuckle's own geometry (its strut offset and free length, the rod's length) as it was built. The
-    /// table of a strut that has no damage is the one built first; a table that is not a strut's, or that no longer
+    /// table of a linkage that has no damage is the one built first; a table without a linkage, or one that no longer
     /// closes with the parts moved, is an error. The change is from the undamaged parts, whatever damage the table has now.
+    ///
+    /// A double wishbone has no top mount: its spring's and its upper arm's mounts stand on the same part of the body. That
+    /// part's rise lifts the wheel in the body as the raised spring does; its lean moves the upper arm's pivots by their
+    /// share of a strut's height ([`TOP_MOUNT_HEIGHT`]), so the wheel tilts as a strut's would.
     pub fn damaged(&self, damage: &StrutDamage) -> Result<Kinematics, String> {
-        let recipe = self.recipe.ok_or("only a strut with its points has parts to damage")?;
-        let mut strut = Strut::new(recipe.points)?;
-        strut.p.top_mount += DVec3::from_array(damage.top_mount_move);
-        strut.rod_length -= damage.rod_shorter;
-        let init = strut.solve(0.0, 0.0, (0.0, 0.0)).ok_or("the damaged linkage does not close at init")?;
-        let table = Self::tabulate(&strut, init, recipe.q_range, recipe.rack_full, recipe.steered, recipe, true)?;
+        let recipe = self.recipe.ok_or("only a strut or a double wishbone with its points has parts to damage")?;
+        let moved = DVec3::from_array(damage.top_mount_move);
+        let table = match recipe.points {
+            Points::Strut(points) => {
+                let mut strut = Strut::new(points)?;
+                strut.p.top_mount += moved;
+                strut.rod_length -= damage.rod_shorter;
+                let init = strut.solve(0.0, 0.0, [0.0; 4]).ok_or("the damaged linkage does not close at init")?;
+                Self::tabulate(&|q, s, near| strut.solve(q, s, near), (0.0, init), recipe, true)?
+            }
+            Points::Wishbone(points) => {
+                let mut wishbone = Wishbone::new(points)?;
+                wishbone.p.init_rise += moved.z;
+                wishbone.upper.hub += moved.with_z(0.0) * (wishbone.height / TOP_MOUNT_HEIGHT);
+                wishbone.rod_length -= damage.rod_shorter;
+                Self::tabulate(&|q, s, near| wishbone.solve(q, s, near), wishbone.rest()?, recipe, true)?
+            }
+        };
         Ok(match recipe.scale {
             Some(scale) => table.with_travel_scale(scale),
             None => table,
         })
     }
 
-    /// The table over the travel range and the rack from the strut's init solution.
+    /// The table over the travel range and the rack, swept from the linkage's pose at the travel `start`.
     fn tabulate(
-        strut: &Strut,
-        init: Solved,
-        q_range: (f32, f32),
-        rack_full: f32,
-        steered: bool,
+        linkage: &dyn Fn(f64, f64, Angles) -> Option<Solved>,
+        (start, init): (f64, Solved),
         recipe: Recipe,
         lenient: bool,
     ) -> Result<Kinematics, String> {
+        let Recipe { q_range, rack_full, steered, .. } = recipe;
         // The rack's sign that steers right: a small rack travel turning the wheel's front to the right.
         let mut sign = 1.0;
         if steered {
-            let moved = strut.solve(0.0, 1e-3, (init.arm, init.turn)).ok_or("the rack does not move the linkage")?;
+            let moved = linkage(start, 1e-3, init.angles).ok_or("the rack does not move the linkage")?;
             // Rightward steer turns the spin axis clockwise from above: its z cross product is negative.
             let turn = init.spin.cross(moved.spin).z;
             if turn.abs() < 1e-9 {
@@ -508,24 +689,28 @@ impl Kinematics {
                 sign = -1.0;
             }
         }
+        let steepest = match recipe.points {
+            Points::Strut(_) => f64::INFINITY,
+            Points::Wishbone(_) => STEEPEST_PATH,
+        };
         let (q0, dq, nq) = grid(q_range);
         let (s0, ds, ns) = rack_grid(rack_full, steered);
-        let iq0 = (-q0 / dq).round() as usize;
+        let iq0 = (((start - q0) / dq).round() as usize).min(nq - 1);
         let mut nodes = vec![None; nq * ns];
         let mut extrapolated = 0;
         let is0 = ns / 2;
-        // Sweep outward from the init pose: along the rack at q = 0, then along q from each rack node.
-        let mut along_rack = vec![(init.arm, init.turn); ns];
+        // Sweep outward from that pose: along the rack at its travel, then along q from each rack node.
+        let mut along_rack = vec![init.angles; ns];
         // The rack nodes the linkage reaches (a damaged one may not reach the rack's ends: the tie rod binds there and the
         // wheel stays where it stopped).
         let mut reach = (0usize, ns - 1);
         for dir in [1isize, -1] {
-            let mut near = (init.arm, init.turn);
+            let mut near = init.angles;
             let mut is = is0 as isize;
             while is >= 0 && (is as usize) < ns {
                 let s = (s0 + ds * is as f64) * sign;
-                let at_zero = q0 + dq * iq0 as f64;
-                let Some(solved) = strut.solve(at_zero, s, near) else {
+                let at_start = q0 + dq * iq0 as f64;
+                let Some(solved) = linkage(at_start, s, near) else {
                     if !lenient {
                         return Err("the linkage does not close across the rack".into());
                     }
@@ -535,7 +720,7 @@ impl Kinematics {
                     }
                     break;
                 };
-                near = (solved.arm, solved.turn);
+                near = solved.angles;
                 along_rack[is as usize] = near;
                 is += dir;
             }
@@ -549,15 +734,15 @@ impl Kinematics {
                 while iq >= 0 && (iq as usize) < nq {
                     let q = q0 + dq * iq as f64;
                     let solve = |near| {
-                        let solved = strut.solve(q, s, near)?;
-                        let near = (solved.arm, solved.turn);
-                        let up = strut.solve(q + J_STEP, s, near)?;
-                        let down = strut.solve(q - J_STEP, s, near)?;
-                        Some((solved, (up.centre - down.centre) / (2.0 * J_STEP)))
+                        let solved = linkage(q, s, near)?;
+                        let up = linkage(q + J_STEP, s, solved.angles)?;
+                        let down = linkage(q - J_STEP, s, solved.angles)?;
+                        let j = (up.centre - down.centre) / (2.0 * J_STEP);
+                        (j.length() <= steepest).then_some((solved, j))
                     };
                     let node = match solve(near) {
                         Some((solved, j)) => {
-                            near = (solved.arm, solved.turn);
+                            near = solved.angles;
                             Node {
                                 centre: solved.centre,
                                 j,
@@ -594,7 +779,10 @@ impl Kinematics {
         }
         let nodes = nodes.into_iter().map(|n| n.expect("every node solved")).collect();
         Ok(Kinematics {
-            source: Source::Strut,
+            source: match recipe.points {
+                Points::Strut(_) => Source::Strut,
+                Points::Wishbone(_) => Source::Wishbone,
+            },
             q0,
             dq,
             nq,
@@ -606,6 +794,11 @@ impl Kinematics {
             roll_steer: None,
             recipe: Some(recipe),
         })
+    }
+
+    /// The first and last travel of the table: past them a pose is the end's.
+    pub fn travel(&self) -> [f32; 2] {
+        [self.q0 as f32, (self.q0 + self.dq * (self.nq - 1) as f64) as f32]
     }
 
     /// The pose at element compression `q` and rightward rack travel `rack` (clamped to the table). A twist-beam

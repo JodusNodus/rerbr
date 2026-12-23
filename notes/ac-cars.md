@@ -490,7 +490,8 @@ differs only by the `CylinderVolume_NGP` hole, and every pre-existing core value
 ## Open
 
 - Hinge geometry: built and wired ("Suspension geometry"). Open: rears whose pivots are not along the car (the R2's torsion
-  beam, the E30), DWB camber curves a strut cannot follow, live axles, the slow launches above.
+  beam, the E30) and DWB camber curves a strut cannot follow (NGP only: Physical runs a DWB on its own arms,
+  `physical-car.md` "Double wishbone"), live axles, the slow launches above.
 - Differentials (AC power/coast/preload against NGP's 11-point maps; an AWD2 centre coupling is a clamped lock, not
   the coupling: AC's torque is `clamp(ramp x (rear - front mean wheel speed), +-max)`, we write `CENTRE_MAX_TORQUE` as
   preload and never read the ramp or `ctrl_awd2.ini`, and no NGP centre type is linear in the speed difference; the

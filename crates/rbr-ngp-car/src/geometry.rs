@@ -23,7 +23,7 @@
 
 use crate::linkage::{solve, Rest};
 use crate::lsp_patch::Lsp;
-use rbr_car_spec::car::Car;
+use rbr_car_spec::car::{Car, Source};
 use rbr_car_spec::parts::SuspensionKind;
 use rbr_car_spec::Point;
 
@@ -353,6 +353,49 @@ pub fn rest_travel(g: &WheelGeometry, setup: &Lsp, damper: &str, load: f64) -> R
         }
     }
     Err(format!("{damper}: no rest travel under {load:.0} N"))
+}
+
+/// States where the hardpoints of each double wishbone axle are in the car's frame
+/// ([`rbr_car_spec::parts::AxleGeometry::hardpoints_origin`]), for a car with a pack that does not say. The fill rests every
+/// axle, fitted or kept from the reference, at [`Params::static_travel`]: the pack's wheel centre there is the
+/// hardpoints' own. Their wheels are straight at rest, so an axle with no static toe of its own gets that one.
+pub fn place_hardpoints(car: &mut Car) -> Result<(), String> {
+    let unplaced = |car: &Car, a: usize| {
+        let g = &car.axle_geometry[a];
+        g.kind == Some(SuspensionKind::DoubleWishbone)
+            && g.hardpoints.is_some_and(|h| h.upper.is_some())
+            && g.hardpoints_origin.is_none()
+    };
+    if !car.namespaces.contains_key(crate::NAMESPACE) || !(0..2).any(|a| unplaced(car, a)) {
+        return Ok(());
+    }
+    let files = crate::export(car)?;
+    let lsp = |name: &str| {
+        let file = files.iter().find(|f| f.name.eq_ignore_ascii_case(name)).ok_or(format!("the pack has no {name}"))?;
+        Ok::<_, String>(Lsp::new(String::from_utf8_lossy(&file.bytes).into_owned()))
+    };
+    let (tarmac, setup, opts) = (lsp("tarmac.lsp")?, lsp("setups/d_tarmac.lsp")?, lsp("r_tarmac.lsp")?);
+    for (a, name) in ["front", "rear"].into_iter().enumerate() {
+        let radius = car.tyres[a].radius.or(car.tyre_radius);
+        let (Some(track), Some(radius), Some(wheelbase)) = (car.axle_geometry[a].track, radius, car.wheelbase) else {
+            continue;
+        };
+        if !unplaced(car, a) {
+            continue;
+        }
+        let wheel = from_pack(&tarmac, &setup, &opts, 2 * a)?;
+        let [left, back, up] = pose(&wheel, Params::default().static_travel, 0.0).wheel_centre;
+        let axle_x = if a == 0 { wheelbase } else { 0.0 };
+        car.axle_geometry[a].hardpoints_origin = Some([-back - axle_x, left - track / 2.0, up - radius]);
+        let rule = "the pack's wheel centre at the travel the fill rests it at, less the hardpoints'";
+        car.provenance.insert(format!("axle_geometry.{name}.hardpoints_origin"), Source::Derived(rule.into()));
+        if car.axles[a].static_toe_deg.is_none() {
+            car.axles[a].static_toe_deg = Some(0.0);
+            let rule = "the hardpoints' wheels are straight at rest";
+            car.provenance.insert(format!("axles.{name}.static_toe_deg"), Source::Derived(rule.into()));
+        }
+    }
+    Ok(())
 }
 
 /// The two wheels (left, right) of one axle. `rear` puts the axle at `y = 0` (the front at `-wheelbase`).
