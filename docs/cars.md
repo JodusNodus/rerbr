@@ -68,6 +68,11 @@ a wheel's node stands at its hub. Front faces are counter-clockwise about their 
 | Collision body (**checked**) | `c_e_body` | the car's contact with the world and its damage zones |
 | Parts that come off (**checked**) | nodes `e_door_l`, `e_door_r`, `e_bonnet`, `e_exhaust`, `e_bumper_f`, `e_bumper_b`, `e_wing` and their bodies `c_e_…` | damage |
 
+The crew sit upright on their nodes, their hips 19 cm above; the driver slides up to 12 cm towards the wheel. In a low
+car a seat node turned back about its x axis (more than 2 degrees) is a reclined seat: the figure leans back by that
+angle about the hips, looking ahead, the legs rising by a third of it, and the driver stays where the node puts him.
+Place the node so that his hands reach the wheel (0.56 m from the shoulder to the wrist) and the helmets clear the roof.
+
 Collision bodies are convex and closed, with at most 30 vertices and 56 faces each (**checked**; the physics' grid
 holds no more), faces wound inwards. `c_e_body` carries the damage zone map. A part's body is centred on its own
 node.
