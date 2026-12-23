@@ -98,7 +98,7 @@ outside its range. Failed runs keep their traces and console logs under `target/
 `./dev ngp-gate [PACK]` runs the fixed Golf controls at one physics period per frame on the
 0.38 verification straight, smooth gravel, washboard and jumps. It uses ReRBR's Golf model, the
 VW Golf II GTI 16V GrpA pack (revision 25; unpacked or its zip, by default the zip in `$RBR_RSF/rsfdata/cars`) and `RBR_NGP_PHYSICS` from NGP 7.4.778.
-It boots with an empty game-data folder and resolves Playground from the generator. The stage and
+It boots with an empty game-data folder on the prepared courses ([playground.md](playground.md)). The stage and
 car fixture hashes and the checkpoints are in `data/playground-ngp.json`. The checkpoints cover every
 recorded car and wheel digest, grouped in 512-frame blocks so a failure names the first differing block.
 
