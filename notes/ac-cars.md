@@ -36,8 +36,12 @@ the tyres from NGP and the brush, import none).
   geometry (the "kept" path, "Suspension geometry"). 33 cars: 16 `AXLE` rears, 14 `COSMIC` fronts, 3 `ML` rears.
 - `power.lut` is torque (N·m) by rpm. A turbo's boost is `MAX_BOOST x (rpm / REFERENCE_RPM)^GAMMA` capped at
   `MAX_BOOST`, and torque `x (1 + boost)` (`AcCar::wot_torque`; AC's lag is not modelled).
-- `INERTIA` is a box `[width, height, length]`, `I = m/12 (a^2 + b^2)`: pitch and yaw within 3 % of NGP's Fiesta R2
-  for the AC mod of the same car, roll 34 % under.
+- AC's mass properties are its body's, the mass without the hubs: `CG_LOCATION` of the wheelbase ahead of the rear axle,
+  `BASEY` under the wheel centres (negative: over them), `INERTIA` a box `[width, height, length]` about it, `I = m/12
+  (a^2 + b^2)`. The core states the whole car's, so the hubs are added at the wheel centres (`spec.rs` `whole_body`).
+  Read as the whole car's, the physical car took the hubs off twice and light cars diverged at rest. Over 432 cars the
+  body's centre is 0.46 m up (median; 0.27-0.74), and the static springs hold the wheels within 1 mm (median) of the
+  design pose `BASEY` is stated at.
 
 ## Conversion by donor (`convert`)
 
@@ -488,7 +492,8 @@ differs only by the `CylinderVolume_NGP` hole, and every pre-existing core value
 ## Open
 
 - Hinge geometry: built and wired ("Suspension geometry"). Open: rears whose pivots are not along the car (the R2's torsion
-  beam, the E30), DWB camber curves a strut cannot follow, live axles, the slow launches above.
+  beam, the E30) and DWB camber curves a strut cannot follow (NGP only: Physical runs a DWB on its own arms,
+  `physical-car.md` "Double wishbone"), live axles, the slow launches above.
 - Differentials (AC power/coast/preload against NGP's 11-point maps; an AWD2 centre coupling is a clamped lock, not
   the coupling: AC's torque is `clamp(ramp x (rear - front mean wheel speed), +-max)`, we write `CENTRE_MAX_TORQUE` as
   preload and never read the ramp or `ctrl_awd2.ini`, and no NGP centre type is linear in the speed difference; the

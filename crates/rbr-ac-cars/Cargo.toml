@@ -15,6 +15,10 @@ rbr-image = { path = "../rbr-image" }
 rbr-btb = { path = "../rbr-btb" }
 serde_json = "1"
 
+[dev-dependencies]
+# The install test builds the physical car from every converted car.
+rerbr-car-physics = { path = "../rerbr-car-physics" }
+
 [lib]
 name = "rbr_ac_cars"
 path = "src/lib.rs"

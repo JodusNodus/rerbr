@@ -4,7 +4,7 @@
 //! radians. What a source holds as a plain number is a field here; what it holds as a fit or an encoding is a derived
 //! view (`Source::Derived` in the car's provenance) that models can read: [`InitPose`], [`Diff::kind`].
 use crate::car::Curve;
-use crate::{Hardpoints, Point};
+use crate::{Hardpoints, Point, UpperArm};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -39,6 +39,10 @@ pub struct AxleGeometry {
     pub track: Option<f64>,
     /// The left wheel's hardpoints at rest (`None` for a kind whose linkage is not recorded).
     pub hardpoints: Option<Hardpoints>,
+    /// Where the hardpoints' origin (on the ground under the rear axle, the car at rest) is in the car's frame, the one
+    /// [`Suspension`]'s points are in: a hardpoint plus this is the car's (mirrored in `y` for the right wheel).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hardpoints_origin: Option<Point>,
     /// A twist-beam axle: the beam's torsional stiffness (the torque per radian of the two arms' angle difference),
     /// N m/rad. The beam alone, a separate bar's rate is `axles[].anti_roll_bar`.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -60,6 +64,15 @@ pub struct AxleGeometry {
     /// car, positive with the axis meeting the ground inboard of the patch.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub scrub_radius: Option<f64>,
+}
+
+impl AxleGeometry {
+    /// The double wishbone a model can build the axle from: its hardpoints, the upper arm among them, and their origin in
+    /// the car's frame. `None` for another kind, or one that does not state them all.
+    pub fn wishbone(&self) -> Option<(&Hardpoints, &UpperArm, Point)> {
+        let points = self.hardpoints.as_ref().filter(|_| self.kind == Some(SuspensionKind::DoubleWishbone))?;
+        Some((points, points.upper.as_ref()?, self.hardpoints_origin?))
+    }
 }
 
 /// One wheel's suspension geometry.

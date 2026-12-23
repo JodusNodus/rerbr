@@ -2631,6 +2631,7 @@ dependencies = [
  "rbr-formats",
  "rbr-image",
  "rbr-ngp-car",
+ "rerbr-car-physics",
  "serde_json",
 ]
 
