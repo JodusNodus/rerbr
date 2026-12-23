@@ -94,6 +94,42 @@ Fiesta Rally2, `damage_probe::matrix`, speed at which the engine dies (probe ste
 On stages (542 hits, RSF 504 and 345, `sweep`) the engine dies in 2 % of the hits that change the speed by 6-9 m/s (19 %
 before), 49 % at 12-15 (64 %), 94 % from 18.
 
+## Wheels against rocks and kerbs (since 0.1.28)
+
+- **Finder** (`rerbr_contacts::wheel`): the wheel as a cylinder against the fixed scenery's hulls and the ground's steep
+  faces. What stands over the wheel's ground by 2 cm meets the tread or one of the wheel's faces, whichever the wheel came
+  past last, and keeps that kind while it touches. Props (movable objects) are left to the body.
+- **Force** (`rerbr_car_physics::obstacle`, each hub substep): the tyre's own vertical curve and damping along the push,
+  friction 0.6 (G), moments on the hub and the spin included. The existing rules read it: mount, rod and hub from the
+  loads, a cut from the closing speed.
+- **Arm**: carries 32 N per kg of car across the car (40 kN on 1250 kg, G: tie rods measure 26-36 kN, a landing puts
+  40 kN through a strut). Past it the wheel goes back in the body, up to 0.15 m (G).
+- **Damage**: the game's control arm word (`0x3C10 + 0x38 w`, wheel part 2, which no game rule writes) grows by the give
+  over 0.12 m (G) at Realistic, 1/1.4 and 1/5 of it at Reduced and Safe. One hit can take at most 0.25 at Safe and 0.88 at
+  Reduced. Bent, the ball joint sits up to 0.06 m back and 0.02 m in (G). At 1 the arm is broken: the wheel folds (front
+  out 0.25 rad, top in 0.2 rad, G), its driveshaft is gone and it rubs in the arch with 500 N m (G).
+
+Fiesta Rally2, `damage_probe::obstacles`, the left front's arm (Safe / Reduced / Realistic), one hit, straight on:
+
+| Object | 20 km/h | 40 | 60 | 120 |
+| --- | --- | --- | --- | --- |
+| Kerb 5 cm | whole | whole | whole | whole |
+| Rock or kerb 10 cm | whole | whole, cut from Reduced | whole, cut from Reduced | whole, cut from Reduced |
+| Rock or kerb 15 cm | whole, cut at Realistic | 0.08 / 0.25 / 0.31 | 0.25 / 0.84 / broken | 0.25 / 0.88 / broken |
+| Rock 20 cm | 0.05 / 0.15 / 0.20 | 0.25 / 0.88 / broken | 0.25 / 0.88 / broken | 0.25 / 0.88 / broken |
+
+- 10 km/h does nothing to an arm; a 20 cm kerb meets the bumper first. Sideways into a 10 or 15 cm kerb: nothing at 10 km/h;
+  from 20 km/h rods bend fully at Realistic and arms by 0.2-0.5; the far wheels' arms break at 15 cm and 40 km/h.
+- What it does (`effects`): 0.3 gives 3 degrees of toe-in, a broken front arm -11 degrees of camber. On half throttle from
+  3 m/s for 5 s: 17.7 m/s whole, 14.3 with either left arm broken. The C2 (front drive) does not move with a broken front arm.
+- On stages (530 hits into objects, RSF 504 and 345, 30-100 km/h, `sweep`, Realistic) 2-13 % of the hits bend an arm and
+  0-5 % break one, by stage and speed. Drives that hit nothing are byte-identical with and without the wheels' obstacles (19 of 21 stages).
+- Every installed car's linkage (102) closes with all arms, mounts and rods fully damaged (`every_installed_car_bent`).
+- Cost: about 10 us a step, 0.3 ms at most when the faces near the wheels are fetched (every 2 m or more); a step that
+  bends an arm rebuilds its table, 1 ms.
+- Limits: one bend direction whatever the push; a wheel never leaves the car; no spring or damper damage; the strut's top
+  mount reaches its full wear on a 15 cm edge at 20 km/h (phase 4's load rule, not retuned for these loads).
+
 ## Phase 1: built
 
 `crates/rerbr-car-damage` (pure; state, tables, rules, zones, impact, all against the port: `tests/port.rs` runs the state
@@ -183,7 +219,7 @@ physical autopilot trace on RSF 504, 2000 steps, is byte-identical before and af
 | Starter (`0x3A94`) | ready 0: the starter turns nothing (`starter.rs`) | no restart after a stall | rule from the port |
 | Brake circuit (`0x3A98`) | released = front axle and word 0: pressure 0 (`brake.rs` `brake_step`) | front brake torque 0 | rule from the port |
 
-Left without effect (reported, not invented): control arm (wheel part 2, `+0xC`, no reader in the port), damper fade pair
+The control arm (wheel part 2, `+0xC`) has no reader in the port; ours is "Wheels against rocks and kerbs" above. Left without effect (reported, not invented): damper fade pair
 (part 0), brake caliper (wheel part 7, `0x3A34`, no functor writes it), engine gate and electrics (`0x3B20`, `0x3C00`; the gate stops the engine in phase 3), radiator,
 water pump, oil (phase 3, built below), head gasket, tyres (phase 4/5). Hub, steering rod and top-mount up words are raised in NGP by wheel loads, not by impact
 functors; phase 1 raises only the top mount's side word, so these acted only from carried NGP damage until phase 4's load rules.

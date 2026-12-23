@@ -581,13 +581,12 @@ mod tests {
                 for _ in 0..200 {
                     car.step(1.0 / 720.0, CarControl::default(), &mut WallPlane::new(None));
                 }
-                (car.damage().unwrap().effects().control_arm, car.car.wheels()[0].spin, car.pose().position)
+                car.damage().unwrap().effects().control_arm
             };
         let [off, safe, real] = [0, 1, 3].map(run);
-        assert_eq!(off.0, [0.0; 4]);
-        assert!(safe.0[0] > 0.05 && safe.0[0] < 0.5, "{:?}", safe.0);
-        assert_eq!((real.0[0], real.0[1]), (1.0, 0.0), "{:?}", real.0);
-        assert!(real.1.abs() < 0.1 && safe.1 > 10.0, "the broken wheel is jammed: {} against {}", real.1, safe.1);
+        assert_eq!(off, [0.0; 4]);
+        assert!(safe[0] > 0.05 && safe[0] < 0.5, "{safe:?}");
+        assert_eq!((real[0], real[1]), (1.0, 0.0), "{real:?}");
     }
 
     /// The wall's clamp on the physical car: queried at the whole car's centre of gravity, its spokes from the

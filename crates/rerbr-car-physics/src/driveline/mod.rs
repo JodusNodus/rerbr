@@ -80,8 +80,8 @@ pub struct Driveline {
 pub struct DriveFx {
     /// A driveshaft is gone: its wheel is off the drive (wheels `[LF, RF, LR, RR]`).
     pub shaft_gone: [bool; 4],
-    /// A wheel is jammed in its arch and holds like a locked brake.
-    pub jammed: [bool; 4],
+    /// A folded wheel rubs in its arch (`solve::ARCH_RUB`).
+    pub rubs: [bool; 4],
     /// A differential is open whatever it was built as, unless it was built locked (centre, front, rear).
     pub diff_open: [bool; 3],
     /// The clutch's capacity as a fraction of the built one.
@@ -97,7 +97,7 @@ pub struct DriveFx {
 impl DriveFx {
     pub const NONE: DriveFx = DriveFx {
         shaft_gone: [false; 4],
-        jammed: [false; 4],
+        rubs: [false; 4],
         diff_open: [false; 3],
         clutch: 1.0,
         gearbox_limit: f32::INFINITY,

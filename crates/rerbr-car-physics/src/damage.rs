@@ -37,7 +37,7 @@ pub struct Effects {
     /// Each wheel's steering rod, 0 to 1 of [`STEERING_ROD_SHORTENING`] shorter.
     pub steering_rod: [f32; 4],
     /// Each wheel's control arm, 0 (whole) to 1 (broken): the ball joint moves back and in by [`CONTROL_ARM_BEND`]; at 1 the
-    /// wheel folds ([`FOLD`]) and jams in its arch.
+    /// wheel folds ([`FOLD`]), rubs in its arch and is off the drive.
     pub control_arm: [f32; 4],
     /// Each wheel's hub, -1 to 1: the axle wobbles by [`WOBBLE_TILT`] times twice this (to one).
     pub hub: [f32; 4],
@@ -101,7 +101,7 @@ impl Effects {
     pub(crate) fn drive(&self) -> DriveFx {
         DriveFx {
             shaft_gone: std::array::from_fn(|i| self.driveshaft_gone[i] || self.broken_arm()[i]),
-            jammed: self.broken_arm(),
+            rubs: self.broken_arm(),
             diff_open: self.diff_open,
             clutch: self.clutch.clamp(0.0, 1.0),
             gearbox_limit: if self.gearbox >= 1.0 { f32::INFINITY } else { GEARBOX_BAND * self.gearbox.max(0.0) },

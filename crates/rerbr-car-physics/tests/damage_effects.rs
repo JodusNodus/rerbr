@@ -129,7 +129,7 @@ fn a_steering_rod_hit_toes_its_wheel() {
 }
 
 #[test]
-fn a_bent_control_arm_sets_its_wheel_back_and_a_broken_one_folds_and_jams_it() {
+fn a_bent_control_arm_sets_its_wheel_back_and_a_broken_one_folds_it_and_rubs() {
     let mut car = golf();
     let at = |car: &Car, w: usize| car.kinematics(w).at(0.0, 0.0);
     let (whole, other) = (at(&car, 0), at(&car, 1));
@@ -149,12 +149,17 @@ fn a_bent_control_arm_sets_its_wheel_back_and_a_broken_one_folds_and_jams_it() {
     eprintln!("arm bent: camber {bent_camber:.1}, toe-in {bent_toe:.1}; broken: {camber:.1}, {toe:.1}");
     assert!(toe < bent_toe - 10.0 && camber < bent_camber - 8.0);
     fx.control_arm[0] = 1.0;
-    // Its wheel stands while the car slides it along; the others turn.
+    // Its wheel rubs in the arch and slows the rolling car.
     let mut car = rolling(golf(), 10.0, 0);
-    car.set_damage_effects(fx).unwrap();
-    run(&mut car, 0.3, FREE);
-    let s = spins(&car);
-    assert!(s[0].abs() < 0.1 && s[1..].iter().all(|&w| w > 15.0), "{s:?}");
+    let mut lost = |fx: Effects| {
+        car.set_damage_effects(fx).unwrap();
+        let before = car.pose().speed();
+        run(&mut car, 0.5, FREE);
+        before - car.pose().speed()
+    };
+    let (whole_lost, broken_lost) = (lost(Effects::NONE), lost(fx));
+    eprintln!("half a second from 10 m/s: whole {whole_lost:.2} m/s lost, broken {broken_lost:.2}");
+    assert!(broken_lost > whole_lost + 0.3 && broken_lost < 2.0);
     car.set_damage_effects(Effects::NONE).unwrap();
     assert_eq!(at(&car, 0), whole);
 }

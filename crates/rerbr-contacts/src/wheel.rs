@@ -121,13 +121,16 @@ impl Frame<'_> {
         }
     }
 
-    /// How long the wheel has been past `meeting`'s side of the obstacle, s (negative: until it is): the obstacle was met
-    /// through the side it came past last.
+    /// How long the wheel has been past `meeting`'s side of the obstacle, s: the obstacle was met through the side it came
+    /// past last. A gap counts as just touched: how fast the wheel moves there tells which side is next (the gap's own time
+    /// does not: a wheel driving at a kerb never closes the gap to its face).
     fn since(&self, (depth, push, _): &Meeting) -> f32 {
         // At the first touch both depths are next to nothing: this much of each leaves the choice to the speeds, m.
         const TOUCH: f32 = 0.002;
+        // Slower than this the wheel stands there, m/s: the shallower side is the one it is at.
+        const STILL: f32 = 0.1;
         let closing = -push.dot(Vec3::from_array(self.wheel.velocity));
-        (depth + TOUCH) / closing.max(1e-3)
+        (depth.max(0.0) + TOUCH) / closing.max(STILL)
     }
 
     /// Against the tread: the solid cut to the tyre's width, seen along the axle, and the line on it nearest the axle.
@@ -387,5 +390,28 @@ mod tests {
             only(against(&wheel(0.0, 0.0, 0.0), 0.007, &[], &[], &post)),
             WheelObstacle::Side { outer: true, .. }
         ));
+    }
+
+    #[test]
+    fn a_kerb_ahead_of_a_cambered_wheel_is_the_tread_s_from_the_first_step_it_is_in_reach() {
+        let kerb = block([-1.0, -5.0, -0.5], [1.0, -0.5, 0.1]);
+        // The wheel comes up to the kerb's edge a hair at a time: its lean takes the edge out of the prism at its inner face.
+        for k in 0..400 {
+            let mut w = wheel(0.0, -0.2 - 0.0002 * k as f32, 32.4);
+            w.axle = Vec3::new(1.0, 0.004, 0.08).normalize().to_array();
+            let found = against(&w, 1.0 / 720.0, &[], &[], &kerb);
+            assert!(found.iter().all(|(_, o)| matches!(o, WheelObstacle::Tread(_))), "{k}: {found:?}");
+        }
+    }
+
+    #[test]
+    fn a_wheel_drifting_off_a_post_beside_it_grazes_it_with_its_face() {
+        let post = block([0.0, -0.1, -0.5], [0.3, 0.1, 3.0]);
+        for (away, down) in [(0.4, 0.04), (0.0, 0.0), (-0.02, 0.3)] {
+            let mut w = wheel(-HALF + 0.0005, 0.03, 0.0);
+            w.velocity = [-away, 0.0, -down];
+            let found = only(against(&w, 1.0 / 720.0, &[], &[], &post));
+            assert!(matches!(found, WheelObstacle::Side { outer: true, .. }), "{away} {down}: {found:?}");
+        }
     }
 }

@@ -14,7 +14,8 @@ impulse, and nothing on the suspension can fail. Head-on hits come out about rig
 
 ## Findings
 
-As of 0.1.26. Findings 3, 4, 6 and 8's doors are fixed in 0.1.28 (`physical-damage.md` "Crush").
+As of 0.1.26. Fixed in 0.1.28: findings 3, 4, 6 and 8's doors (`physical-damage.md` "Crush"), 1, 2, 7's break and 8's
+control arm ("Wheels against rocks and kerbs").
 
 1. **Wheels do not touch objects.** `suspension::cast` rays meet the ground only and the contact hull is the body. A
    0.10 or 0.15 m rock in the front wheel's path: no contact at any speed 5-100 km/h. 0.20 m: a dead stop at 40 km/h,
@@ -58,8 +59,8 @@ As of 0.1.26. Findings 3, 4, 6 and 8's doors are fixed in 0.1.28 (`physical-dama
 
 Keep: the heat model, leak and rim running, seeded draws, the frontal thresholds.
 
-Items 2, 3 and 5 leave the game's own damage rules: decided 2026-12-23 (`physical-damage.md` "Decisions"). Item 3 and the
-doors are built; 1 and 2 are next.
+Items 2, 3 and 5 leave the game's own damage rules: decided 2026-12-23 (`physical-damage.md` "Decisions"). Items 1, 2, 3
+and the doors are built; 4, 5 and the rest of 6 are open.
 
 ## Limits
 

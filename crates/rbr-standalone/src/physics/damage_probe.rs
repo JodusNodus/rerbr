@@ -593,6 +593,10 @@ fn effects() {
             cases.push(("LF mount up 1", with(&|e| e.top_mount[0][0] = 1.0)));
             cases.push(("LF rod 1", with(&|e| e.steering_rod[0] = 1.0)));
             cases.push(("LF rod .3", with(&|e| e.steering_rod[0] = 0.3)));
+            cases.push(("LF arm .3", with(&|e| e.control_arm[0] = 0.3)));
+            cases.push(("LF arm .99", with(&|e| e.control_arm[0] = 0.99)));
+            cases.push(("LF arm broken", with(&|e| e.control_arm[0] = 1.0)));
+            cases.push(("LR arm broken", with(&|e| e.control_arm[2] = 1.0)));
             cases.push(("LR rod 1", with(&|e| e.steering_rod[2] = 1.0)));
             cases.push(("LR mount side 1", with(&|e| e.top_mount[2][1] = 1.0)));
             cases.push(("LF hub 1", with(&|e| e.hub[0] = -1.0)));
@@ -639,6 +643,27 @@ fn effects() {
                         ax.join("")
                     );
                 }
+                // On half throttle in first from 3 m/s for 5 s, steered to hold the way it starts.
+                p.place_at(CarPose { velocity: [0.0, -3.0, 0.0], ..rest }, 0.0, None);
+                for k in 0..(5.0 / DT) as usize {
+                    let select = if k == 0 { 0x04 } else { 0 };
+                    let f = p.pose().rotate([0.0, -1.0, 0.0]);
+                    let away = CarControl {
+                        flags: select,
+                        gear: Some(1),
+                        throttle: 0.5,
+                        steering: (3.0 * f[0].atan2(-f[1])).clamp(-1.0, 1.0),
+                        ..CarControl::default()
+                    };
+                    p.car.step(DT, &away, &mut pad);
+                }
+                let q = p.pose();
+                let f = q.rotate([0.0, -1.0, 0.0]);
+                line += &format!(
+                    " | away: {:.1} m/s after 5 s, heading {:+.0} deg",
+                    q.speed(),
+                    f[0].atan2(-f[1]).to_degrees()
+                );
                 println!("{line}");
             }
         });
