@@ -4,7 +4,7 @@
 
 use rbr_car_spec::car::Car as SpecCar;
 use rerbr_car_contract::CarPhysics;
-use rerbr_car_physics::support::{accelerate, settle, FlatPlane};
+use rerbr_car_physics::support::{accelerate, settle, settle_rolled, FlatPlane};
 use rerbr_car_physics::BuildOptions;
 
 fn spec() -> SpecCar {
@@ -89,11 +89,21 @@ fn the_rear_is_a_twist_beam_with_the_beam_as_its_roll_bar() {
     }
 }
 
-/// The wheel's toe in degrees, positive toe-in, from its spin axis at rest.
-fn toe_in_deg(car: &rerbr_car_physics::car::Car, w: usize) -> f64 {
-    let s = car.kinematics(w).at(0.0, 0.0).spin_axis;
-    // Toe-in turns both wheels' spin axes toward +x (the front of the wheel toward the car).
-    f64::from(s.x).atan2(f64::from(s.y.abs())).to_degrees()
+/// The wheels' camber (negative with the top leaning in) and toe-in in the body, degrees, with the car at rest on its
+/// springs.
+fn stance(spec: &SpecCar, surface: Option<&str>) -> [(f64, f64); 4] {
+    let options = surface.map_or_else(BuildOptions::default, |s| BuildOptions {
+        variant: spec.variant_for(s).map(str::to_owned),
+        setup: spec.default_setup_for(s).map(str::to_owned),
+        ..BuildOptions::default()
+    });
+    let mut car = rerbr_car_physics::build_with(spec, options).expect("builds");
+    settle_rolled(&mut car, &mut FlatPlane, 6.0, 6);
+    std::array::from_fn(|w| {
+        let s = car.corner_pose(w).spin_axis.as_dvec3();
+        // Toe-in turns both wheels' spin axes toward +x (the front of the wheel toward the car).
+        (-s.z.asin().to_degrees(), s.x.atan2(s.y.abs()).to_degrees())
+    })
 }
 
 #[test]
@@ -122,43 +132,41 @@ fn the_front_steering_axis_follows_the_published_figures() {
     assert_eq!(car.kinematics(2).at(0.0, 0.0).steer_axis, glam::Vec3::Z);
 }
 
+/// The static camber and toe are the wheels' with the car standing on its springs, on the strut and the beam, whatever the
+/// linkage does to them on the way down from the hanging pose the spec's points are given at: the car's own on every
+/// surface, and stated values away from them.
 #[test]
-fn the_axles_static_toe_turns_the_spin_axis() {
-    let mut spec = spec();
-    spec.axles[0].static_toe_deg = Some(0.2);
-    spec.axles[1].static_toe_deg = Some(0.1);
-    let car = rerbr_car_physics::build(&spec).expect("builds");
-    for w in 0..4 {
-        let want = if w < 2 { 0.2 } else { 0.1 };
-        let got = toe_in_deg(&car, w);
-        // The rear beam's own arc adds its tiny init toe (0.08 deg at most).
-        assert!((got - want).abs() < if w < 2 { 1e-4 } else { 0.1 }, "wheel {w}: toe {got}, set {want}");
+fn the_axles_static_camber_and_toe_are_the_wheels_at_rest() {
+    let near = |got: (f64, f64), axle: &rbr_car_spec::car::AxleSetup, what: &str| {
+        let (camber, toe) = (axle.static_camber_deg.unwrap(), axle.static_toe_deg.unwrap());
+        eprintln!("{what}: camber {:.3} of {camber}, toe-in {:.3} of {toe}", got.0, got.1);
+        assert!((got.0 - camber).abs() < 0.05, "{what}: camber {}, stated {camber}", got.0);
+        assert!((got.1 - toe).abs() < 0.02, "{what}: toe-in {}, stated {toe}", got.1);
+    };
+    for surface in ["tarmac", "gravel", "snow"] {
+        let car = spec().resolve(spec().variant_for(surface), spec().default_setup_for(surface)).expect("resolves");
+        for (w, got) in stance(&spec(), Some(surface)).into_iter().enumerate() {
+            near(got, &car.axles[w / 2], &format!("{surface} wheel {w}"));
+        }
     }
-    // Without the field the wheels keep the pose's own toe (the front's is zero).
-    spec.axles[0].static_toe_deg = None;
-    let car = rerbr_car_physics::build(&spec).expect("builds");
-    assert!(toe_in_deg(&car, 0).abs() < 1e-4 && toe_in_deg(&car, 1).abs() < 1e-4);
+    let mut set = spec();
+    for (axle, camber, toe) in [(0, -0.5, 0.2), (1, -3.0, 0.1)] {
+        set.axles[axle].static_camber_deg = Some(camber);
+        set.axles[axle].static_toe_deg = Some(toe);
+    }
+    for (w, got) in stance(&set, None).into_iter().enumerate() {
+        near(got, &set.axles[w / 2], &format!("set wheel {w}"));
+    }
 }
 
-fn camber_deg(car: &rerbr_car_physics::Car, w: usize) -> f64 {
-    -f64::from(car.kinematics(w).at(0.0, 0.0).spin_axis.z).asin().to_degrees()
-}
-
+/// A kit's parts and ride height leave the body's points where they are, its centre of gravity with them (body-fixed in
+/// the spec): the car stands higher on gravel by its wheels alone.
 #[test]
-fn the_axles_static_camber_tilts_the_spin_axis_on_a_strut_and_a_beam_both_sides() {
-    let mut spec = spec();
-    // Front strut and rear beam, away from the Golf's own -2.0 and -1.5 (negative: the top leans in).
-    spec.axles[0].static_camber_deg = Some(-0.5);
-    spec.axles[1].static_camber_deg = Some(-3.0);
-    spec.axles[0].static_toe_deg = Some(0.2);
-    let car = rerbr_car_physics::build(&spec).expect("builds");
-    for w in 0..4 {
-        let want = if w < 2 { -0.5 } else { -3.0 };
-        let got = camber_deg(&car, w);
-        assert!((got - want).abs() < 0.05, "wheel {w}: camber {got}, set {want}");
-    }
-    // The toe still holds with the tilt under it.
-    assert!((toe_in_deg(&car, 0) - 0.2).abs() < 1e-3 && (toe_in_deg(&car, 1) - 0.2).abs() < 1e-3);
+fn the_kits_keep_the_centre_of_gravity_in_the_body() {
+    let spec = spec();
+    let cg = |surface: &str| spec.resolve(spec.variant_for(surface), None).expect("resolves").cg.unwrap();
+    assert_eq!(cg("gravel"), cg("tarmac"));
+    assert_eq!(cg("snow"), cg("tarmac"));
 }
 
 #[test]

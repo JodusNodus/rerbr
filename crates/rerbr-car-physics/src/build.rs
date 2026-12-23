@@ -6,7 +6,7 @@ use crate::aero::Aero;
 use crate::car::Car;
 use crate::defaults;
 use crate::driveline::Driveline;
-use crate::kinematics::{ArmPoints, BeamPoints, Kinematics, SteerAxis, StrutPoints, WishbonePoints};
+use crate::kinematics::{ArmPoints, BeamPoints, Kinematics, Source, SteerAxis, StrutPoints, WishbonePoints};
 use crate::suspension::Corner;
 use crate::BuildOptions;
 use glam::{DQuat, DVec3, Vec3};
@@ -125,78 +125,80 @@ pub fn build_core(spec: &SpecCar, options: BuildOptions, loose: bool) -> Result<
         // to the wheel (`motion_ratio_at_init`), which for an NGP pack is the linkage's own (the centre's rise per
         // metre of strut travel, within the derivation's 10 mm difference) and for AC's rates at the wheel is 1.
         let stated = spec.suspension[i].motion_ratio_at_init.filter(|r| *r > 0.2 && *r < 3.0);
-        // The axle's static toe (per wheel, toe-in positive) on the spin axis, over the toe the pose already has: for
-        // the tables with no strut hardpoints (twist-beam and straight); a strut's linkage closes on its own pose.
-        let toe_in = spec.axles[i / 2].static_toe_deg.map_or(0.0, |t| t.to_radians() - pose.toe);
-        // The axle's static camber, over the camber the pose has: the spin axis tilted in the knuckle about the
-        // wheel's forward axis (an eccentric camber bolt; NGP's `WheelAxisInclination`), on every table. The pose's
-        // camber is `-asin(spin.z)`, positive with the top out, as the setup's.
-        let tilt = spec.axles[i / 2].static_camber_deg.map_or(0.0, |c| pose.camber - c.to_radians());
-        let spin = if tilt == 0.0 { spin } else { DQuat::from_rotation_x(tilt * spin.y.signum()) * spin };
-        let spin_toed =
-            if toe_in == 0.0 { spin } else { DQuat::from_rotation_z(if is_left(i) { -toe_in } else { toe_in }) * spin };
-        // A double wishbone's camber and toe are the axle's at rest, in its own points; its travel is the wheel's rise.
-        let wishbone = wishbone_points(spec, i, centre).and_then(|p| {
-            let ratio = f64::from(motion_ratio);
-            let range = ((f64::from(q_range.0) * ratio) as f32, (f64::from(q_range.1) * ratio) as f32);
-            Some(Kinematics::wishbone(p, range, rack_full, front).ok()?.with_travel_scale(1.0 / ratio))
-        });
-        let beam = beam_points(spec, i, centre, spin_toed).and_then(|p| {
-            let kin = Kinematics::twist_beam(p, q_range, i % 2 == 0).ok()?;
-            let Some(ratio) = stated else { return Some(kin) };
-            let scale = f64::from(kin.at(0.0, 0.0).j.z) / ratio;
-            let range = ((f64::from(q_range.0) / scale) as f32, (f64::from(q_range.1) / scale) as f32);
-            Some(Kinematics::twist_beam(p, range, i % 2 == 0).ok()?.with_travel_scale(scale))
-        });
-        let half_axle = half_axle_points(spec, i, centre, spin_toed).and_then(|p| {
-            let kin = Kinematics::swing_axle(p, q_range).ok()?;
-            let Some(ratio) = stated else { return Some(kin) };
-            let scale = f64::from(kin.at(0.0, 0.0).j.z) / ratio;
-            let range = ((f64::from(q_range.0) / scale) as f32, (f64::from(q_range.1) / scale) as f32);
-            Some(Kinematics::swing_axle(p, range).ok()?.with_travel_scale(scale))
-        });
-        let kin = wishbone
-            .or(beam)
-            .or(half_axle)
-            .or_else(|| {
-                strut_points(spec, i, centre, spin).and_then(|mut p| {
-                    let mut kin = Kinematics::strut(p, q_range, rack_full, front).ok()?;
-                    // A steered strut's static toe is the tie rod's length: trimmed until the wheel's heading at
-                    // the centred rack is the toe (found from the heading's change per metre of trim).
-                    let want = spec.axles[i / 2].static_toe_deg.map_or(pose.toe, f64::to_radians);
-                    if front && (want - pose.toe).abs() > 1e-9 {
-                        let toe = |k: &Kinematics| {
-                            let s = k.at(0.0, 0.0).spin_axis;
-                            f64::from(s.x).atan2(f64::from(s.y.abs()))
-                        };
-                        let probe =
-                            Kinematics::strut(StrutPoints { rod_trim: 1e-3, ..p }, q_range, rack_full, front).ok()?;
-                        let per_metre = (toe(&probe) - toe(&kin)) / 1e-3;
-                        if per_metre.abs() > 1e-6 {
-                            for _ in 0..3 {
-                                p.rod_trim += (want - toe(&kin)) / per_metre;
-                                kin = Kinematics::strut(p, q_range, rack_full, front).ok()?;
+        // The corner's table with the wheel leaned in by `tilt` and toed in by `toe_in` (rad) from the pose's own: the spin
+        // axis tilted in the knuckle about the wheel's forward axis (an eccentric camber bolt; NGP's
+        // `WheelAxisInclination`), and turned on it or, on a steered strut, by the tie rod's length.
+        let table = |tilt: f64, toe_in: f64| {
+            let spin = if tilt == 0.0 { spin } else { DQuat::from_rotation_x(tilt * spin.y.signum()) * spin };
+            let spin_toed = if toe_in == 0.0 {
+                spin
+            } else {
+                DQuat::from_rotation_z(if is_left(i) { -toe_in } else { toe_in }) * spin
+            };
+            // A double wishbone's camber and toe are the axle's at rest, in its own points; its travel is the wheel's rise.
+            let wishbone = wishbone_points(spec, i, centre).and_then(|p| {
+                let ratio = f64::from(motion_ratio);
+                let range = ((f64::from(q_range.0) * ratio) as f32, (f64::from(q_range.1) * ratio) as f32);
+                Some(Kinematics::wishbone(p, range, rack_full, front).ok()?.with_travel_scale(1.0 / ratio))
+            });
+            let beam = beam_points(spec, i, centre, spin_toed).and_then(|p| {
+                let kin = Kinematics::twist_beam(p, q_range, i % 2 == 0).ok()?;
+                let Some(ratio) = stated else { return Some(kin) };
+                let scale = f64::from(kin.at(0.0, 0.0).j.z) / ratio;
+                let range = ((f64::from(q_range.0) / scale) as f32, (f64::from(q_range.1) / scale) as f32);
+                Some(Kinematics::twist_beam(p, range, i % 2 == 0).ok()?.with_travel_scale(scale))
+            });
+            let half_axle = half_axle_points(spec, i, centre, spin_toed).and_then(|p| {
+                let kin = Kinematics::swing_axle(p, q_range).ok()?;
+                let Some(ratio) = stated else { return Some(kin) };
+                let scale = f64::from(kin.at(0.0, 0.0).j.z) / ratio;
+                let range = ((f64::from(q_range.0) / scale) as f32, (f64::from(q_range.1) / scale) as f32);
+                Some(Kinematics::swing_axle(p, range).ok()?.with_travel_scale(scale))
+            });
+            wishbone
+                .or(beam)
+                .or(half_axle)
+                .or_else(|| {
+                    strut_points(spec, i, centre, spin).and_then(|mut p| {
+                        let mut kin = Kinematics::strut(p, q_range, rack_full, front).ok()?;
+                        // Trimmed until the wheel's heading at the centred rack is the toe (found from the heading's
+                        // change per metre of trim).
+                        if front && toe_in.abs() > 1e-9 {
+                            let toe = |k: &Kinematics| {
+                                let s = k.at(0.0, 0.0).spin_axis;
+                                f64::from(s.x).atan2(f64::from(s.y.abs()))
+                            };
+                            let probe =
+                                Kinematics::strut(StrutPoints { rod_trim: 1e-3, ..p }, q_range, rack_full, front)
+                                    .ok()?;
+                            let per_metre = (toe(&probe) - toe(&kin)) / 1e-3;
+                            if per_metre.abs() > 1e-6 {
+                                for _ in 0..3 {
+                                    p.rod_trim += (pose.toe + toe_in - toe(&kin)) / per_metre;
+                                    kin = Kinematics::strut(p, q_range, rack_full, front).ok()?;
+                                }
                             }
                         }
-                    }
-                    let Some(ratio) = stated else { return Some(kin) };
-                    let scale = f64::from(kin.at(0.0, 0.0).j.z) / ratio;
-                    let range = ((f64::from(q_range.0) / scale) as f32, (f64::from(q_range.1) / scale) as f32);
-                    Some(Kinematics::strut(p, range, rack_full, front).ok()?.with_travel_scale(scale))
+                        let Some(ratio) = stated else { return Some(kin) };
+                        let scale = f64::from(kin.at(0.0, 0.0).j.z) / ratio;
+                        let range = ((f64::from(q_range.0) / scale) as f32, (f64::from(q_range.1) / scale) as f32);
+                        Some(Kinematics::strut(p, range, rack_full, front).ok()?.with_travel_scale(scale))
+                    })
                 })
-            })
-            .unwrap_or_else(|| {
-                Kinematics::straight(
-                    centre.as_vec3(),
-                    spin_toed.as_vec3(),
-                    motion_ratio,
-                    q_range,
-                    rack_full,
-                    steering_arm,
-                    front,
-                    steer_axis(spec),
-                )
-            });
+                .unwrap_or_else(|| {
+                    Kinematics::straight(
+                        centre.as_vec3(),
+                        spin_toed.as_vec3(),
+                        motion_ratio,
+                        q_range,
+                        rack_full,
+                        steering_arm,
+                        front,
+                        steer_axis(spec),
+                    )
+                })
+        };
+        let kin = table(0.0, 0.0);
         // The core's rates are along the element; a fallback is stated at the wheel, so it takes the element's rate
         // that gives it there: `wheel × MR²`, MR the wheel's rise per metre of element travel at init.
         let mr = kin.at(0.0, 0.0).j.z;
@@ -205,7 +207,7 @@ pub fn build_core(spec: &SpecCar, options: BuildOptions, loose: bool) -> Result<
             at_wheel(corner.spring_rate, if loose { defaults::SPRING_RATE } else { defaults::SPRING_RATE_TARMAC });
         let bump_damping = at_wheel(corner.bump_damping, defaults::BUMP_DAMPING);
         let rebound_damping = at_wheel(corner.rebound_damping, defaults::REBOUND_DAMPING);
-        corners.push(Corner {
+        let mut corner = Corner {
             kin,
             side: if i % 2 == 0 { 1.0 } else { -1.0 },
             front,
@@ -236,7 +238,22 @@ pub fn build_core(spec: &SpecCar, options: BuildOptions, loose: bool) -> Result<
                 .map(|v| v as f32)
                 .unwrap_or_else(|| defaults::wheel_spin_inertia(radius))
                 .max(0.05),
-        });
+        };
+        // The axle's static camber and toe are the wheels' with the car at rest, and the pose hangs: found at the travel the
+        // springs carry the car at (a pose's camber is `-asin(spin.z)`, positive with the top out, as the setup's; toe is
+        // per wheel, toe-in positive). A double wishbone's points are at rest already.
+        let (camber, toe) = (spec.axles[i / 2].static_camber_deg, spec.axles[i / 2].static_toe_deg);
+        if corner.kin.source != Source::Wishbone && (camber.is_some() || toe.is_some()) {
+            let q = corner.rest_travel(sprung_weight(spec, i, mass, unsprung));
+            let (mut tilt, mut toe_in) = (0.0, 0.0);
+            for _ in 0..3 {
+                let s = corner.kin.at(q, if corner.kin.is_twist_beam() { q } else { 0.0 }).spin_axis.as_dvec3();
+                tilt += camber.map_or(0.0, |c| -s.z.asin() - c.to_radians());
+                toe_in += toe.map_or(0.0, |t| t.to_radians() - s.x.atan2(s.y.abs()));
+                corner.kin = table(tilt, toe_in);
+            }
+        }
+        corners.push(corner);
     }
     let corners: [Corner; 4] = corners.try_into().expect("four corners built");
 
@@ -300,6 +317,16 @@ pub fn build_core(spec: &SpecCar, options: BuildOptions, loose: bool) -> Result<
         handbrake_rear,
         engine_model,
     ))
+}
+
+/// The weight the spring of corner `i` carries with the car level at rest, N: its half of the axle's share by the centre of
+/// gravity, less its hub.
+fn sprung_weight(spec: &SpecCar, i: usize, mass: f32, unsprung: f32) -> f32 {
+    let hub = |w: usize| spec.suspension[w].at_init.as_ref().map_or(0.0, |p| p.hub[0]);
+    let (front, rear) = ((hub(0) + hub(1)) / 2.0, (hub(2) + hub(3)) / 2.0);
+    let front_share = spec.cg.map_or(0.5, |cg| (cg[0] - rear) / (front - rear)) as f32;
+    let share = if i < 2 { front_share } else { 1.0 - front_share };
+    (0.5 * share * mass - unsprung).max(0.0) * defaults::GRAVITY
 }
 
 /// Whether corner `i` is a left wheel (`[LF, RF, LR, RR]`).

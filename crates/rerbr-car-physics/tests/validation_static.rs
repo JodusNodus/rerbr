@@ -126,19 +126,19 @@ fn s2_braking_load_transfer_and_pitch_gradient() {
     assert!((l[2] + l[3] - want_r).abs() < 0.02 * transfer, "rear {} against {want_r}", l[2] + l[3]);
     let pitch = attitude(&car).0 - pitch0;
     // The body's drop at each axle: the element's compression over the wheel's path plus the tyre's deflection. The
-    // element carries `Fn j_z + Ft j_x` (virtual work through the wheel's path): the rear trailing arm moves the wheel
-    // forward as it rises (`j_x`), so the braking force on the wheel (taken as `a/g` of its load, the tyres equally
-    // used) unloads the spring: the textbook anti-lift of a trailing arm (Gillespie 14, Reimpell). The front strut
-    // moves straight up and has none.
+    // element carries `Fn j_z + Ft j_x` (virtual work through the wheel's path): the braking force on the wheel (taken as
+    // `a/g` of its load, the tyres equally used) acts at the contact point, and the brake holds the wheel to its knuckle, so
+    // the point swings with the knuckle's whole turn: back as a trailing arm rises, which holds the tail down, the textbook
+    // anti-lift (Gillespie 14, Reimpell), and by the strut's change of caster at the front.
     let spec = golf_resolved();
     let static_load = [0.3118, 0.3118, 0.1882, 0.1882].map(|s| s * w);
     let drop = |i: usize| {
         let q = car.wheels()[i].pose.strut_travel;
         let other = if i < 2 { 0.0 } else { car.wheels()[i ^ 1].pose.strut_travel };
         let j = car.kinematics(i).at(q, other).j;
-        // The braking force acts at the contact point, which the knuckle's turn (caster change, the arm's swing)
-        // moves differently from the wheel centre.
-        let jx = f64::from(contact_jacobian(&car, i, q, other, 0.2885).x);
+        let pose = car.kinematics(i).at(q, other);
+        let held = (pose.spin_axis * pose.spin_turn).cross(glam::Vec3::new(0.0, 0.0, -0.2885));
+        let jx = f64::from(contact_jacobian(&car, i, q, other, 0.2885).x + held.x);
         let jz = f64::from(j.z);
         let dfn = if i < 2 { 0.5 * transfer } else { -0.5 * transfer };
         let ft = decel / G * (static_load[i] + dfn);

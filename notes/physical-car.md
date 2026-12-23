@@ -1820,11 +1820,8 @@ static camber of its own. NGP has no such linkage: a filled pack keeps the refer
   an A110. The hub's push from the tyre was kept to at least half of the wheel's load, which cut this from 1.15 g:
   2 mm of lift at -3 deg of rest camber, 6 mm at 0 deg (the step steer's sideslip 28 deg for 15). The limit is now zero
   (`suspension.rs path_ratio`). The Golf's lowest is 0.79 of the load, so it is unchanged.
-- Open, on every outboard-braked car: the caliper's torque does not turn the knuckle, so there is no anti-dive or
-  anti-lift from it (`ac-physics-chassis-review.md` issue 8). Golf at a 0.5 pedal, with the torque put on its rear arms in a
-  scratch run: nose-down 0.81 -> 0.58 deg, rear wheels' drop 18.8 -> 8.9 mm, loads unchanged.
-- Open, on a strut or a beam: `static_camber_deg` is laid on the hanging pose. The Golf states -1.75 and -1.5 deg and
-  rests at -2.54 and -2.24. A double wishbone rests at its figure.
+- The caliper sits on the half axle's casing, so its torque works through the casing's turn about the axle
+  ([braked wheels](#braked-wheels-and-the-stance-at-rest-0128)); the shaft's drive torque reacts at the final drive, on the body.
 
 ## Real wheels (`physics/wheel-mass`)
 
