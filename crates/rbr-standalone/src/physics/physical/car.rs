@@ -195,6 +195,18 @@ impl Physical {
         hermite_point_f32(&self.line, index as i32, t)
     }
 
+    /// The stage's solids replaced, for the damage probe.
+    #[cfg(test)]
+    pub fn set_objects(&mut self, objects: StageObjects) {
+        self.contacts = Some(Contacts::new(objects));
+    }
+
+    /// The last step's impulses on the body (world point, N s), for the damage probe.
+    #[cfg(test)]
+    pub fn impulses(&self) -> &[([f32; 3], [f32; 3])] {
+        self.contacts.as_ref().map_or(&[], |c| &c.impulses)
+    }
+
     /// The last step's contacts themselves, for the tests' traces.
     #[cfg(test)]
     pub fn found(&self) -> &[rerbr_contacts::Contact] {
