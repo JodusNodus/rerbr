@@ -4,7 +4,9 @@
 //!
 //! - **Seat.** Each figure's rest pose is seated, its origin at the car `.sgc`'s `D_driver_use` / `D_codriver_use`
 //!   (the 1.02 crew's seats), in the car model's axes. The driver slides (up to [`SLIDE`]) towards where the car's
-//!   wheel puts his hands, as the 1.02 driver was moved onto the wheel.
+//!   wheel puts his hands, as the 1.02 driver was moved onto the wheel. A node turned back about its x axis is a
+//!   reclined seat (ours, for low cars): the figure leans back with it from the hips, his head level ([`recline`]),
+//!   and the driver sits where the node says, without the slide.
 //! - **Steering.** The car's `i_steeringwheel` turns by the steering times the lock ([`Crew::wheel_turn`]); the
 //!   driver's hands hold the car's rim (its plane and radius measured from the wheel mesh, [`Rim`]) as the figure was
 //!   posed on a nominal wheel ([`WHEEL_CENTRE`]), a little higher ([`GRIP_RAISE`]), carried round with the car's
@@ -61,6 +63,10 @@ const GRIP_RAISE: f32 = 0.14;
 pub const GRIP_LIMIT: f32 = 0.87;
 /// How far the driver slides from his seat node towards the car's wheel at most, m.
 pub const SLIDE: f32 = 0.12;
+/// A seat node turned back by less than this is upright, radians (2 degrees; the 1.02 and RSF cars' are within 0.6).
+const UPRIGHT: f32 = 0.035;
+/// The share of a reclined seat's angle the legs rise by: the hips are nearer the floor and the feet stay on it.
+const LEGS_RISE: f32 = 0.35;
 /// Vertices skinned per parallel task.
 const CHUNK: usize = 512;
 /// Seconds per recorded substep.
@@ -101,6 +107,8 @@ struct Bones {
     /// `(node, from, to)`: the five nodes the shake leans (as the 1.02 `B_spine01`, `B_spine02`, `B_head`, both upper
     /// arms), each by the direction from `from` to `to` at rest.
     leaning: [(usize, usize, usize); 5],
+    hips: usize,
+    thighs: [usize; 2],
     neck: usize,
     head: usize,
     /// Left, right.
@@ -136,6 +144,8 @@ impl Bones {
                 (left.upper, left.upper, left.lower),
                 (right.upper, right.upper, right.lower),
             ],
+            hips: node("Bip01 Pelvis")?,
+            thighs: [node("Bip01 L Thigh")?, node("Bip01 R Thigh")?],
             neck,
             head,
             arms: [left, right],
@@ -148,6 +158,8 @@ struct Person {
     model: usize,
     /// Figure space to car model space: the seat (and the driver's slide).
     placement: Mat4,
+    /// How far his seat leans back, radians; 0 upright.
+    reclined: f32,
     bones: Bones,
     parents: Vec<Option<usize>>,
     /// Every node at rest, figure space.
@@ -377,7 +389,7 @@ impl Crew {
     /// meshes: adding sorts the stage). Call [`Crew::locate`] once every mesh is in.
     pub fn load(data: &Data, car: &str, stage: &mut Stage) -> Result<Crew, String> {
         let (nodes, rim) = car_nodes(data, car)?;
-        let seat = |name: &str| nodes.get(name).map(|m| m.w_axis.truncate()).ok_or_else(|| format!("{car}: no {name}"));
+        let seat = |name: &str| nodes.get(name).copied().ok_or_else(|| format!("{car}: no {name}"));
         let seats = [seat("D_driver_use")?, seat("D_codriver_use")?];
         let wheel = nodes.get("i_steeringwheel").copied();
         let mut assets = Assets::new(data, stage);
@@ -432,14 +444,19 @@ impl Crew {
             people.push(Person {
                 skin_of,
                 model: glb.model,
-                placement: Mat4::from_translation(seat),
+                placement: Mat4::from_translation(seat.w_axis.truncate()),
+                reclined: leans_back(seat),
                 bones,
                 parents,
                 rest,
                 parts,
             });
         }
+        // The rig reads the hands as they were posed, upright.
         let rig = rig(&mut people[0], &nodes, wheel, rim);
+        for person in &mut people {
+            recline(&person.parents, &mut person.rest, &person.bones, person.reclined);
+        }
         let mut crew = Crew {
             models,
             people,
@@ -911,6 +928,32 @@ pub fn lean(dir: Vec3, shake: Vec3) -> Quat {
     Quat::from_rotation_arc(from, to)
 }
 
+/// How far the seat node `seat` leans back (its up towards the car's back, +z), radians; 0 within [`UPRIGHT`].
+fn leans_back(seat: Mat4) -> f32 {
+    let angle = seat.y_axis.z.atan2(seat.y_axis.y);
+    if angle > UPRIGHT {
+        angle
+    } else {
+        0.0
+    }
+}
+
+/// Leans the seated figure `rest` back by `angle` about his hips: the legs rise by [`LEGS_RISE`] of it, the neck and
+/// the head bend forward by as much as he leans, so he looks ahead.
+fn recline(parents: &[Option<usize>], rest: &mut [Mat4], bones: &Bones, angle: f32) {
+    if angle == 0.0 {
+        return;
+    }
+    let hips = rest[bones.hips].w_axis.truncate();
+    let back = Mat4::from_translation(hips) * Mat4::from_rotation_x(angle) * Mat4::from_translation(-hips);
+    rest.iter_mut().for_each(|node| *node = back * *node);
+    for thigh in bones.thighs {
+        turn_about(parents, rest, thigh, Quat::from_rotation_x(angle * (LEGS_RISE - 1.0)));
+    }
+    turn_about(parents, rest, bones.neck, Quat::from_rotation_x(angle * -0.35));
+    turn_about(parents, rest, bones.head, Quat::from_rotation_x(angle * -0.65));
+}
+
 /// Turns node `node` by `q` about its own place, its descendants with it.
 fn turn_about(parents: &[Option<usize>], world: &mut [Mat4], node: usize, q: Quat) {
     let at = world[node].w_axis.truncate();
@@ -967,9 +1010,9 @@ fn rig(driver: &mut Person, nodes: &HashMap<String, Mat4>, wheel: Option<Mat4>, 
     };
     let hands = [0, 1].map(|k| on_car(k, GRIP_RAISE));
     // His hands where the car's wheel puts them at the pose's grip, against where they are at rest: he slides part of
-    // the way.
+    // the way. In a reclined seat he sits where the node says and his arms make up the gap.
     let gap = (0..2).map(|k| at(&on_car(k, 0.0)) - at(&driver.rest[driver.bones.arms[k].hand])).sum::<Vec3>() / 2.0;
-    let slide = (gap * Vec3::new(0.5, 0.8, 0.8)).clamp_length_max(SLIDE);
+    let slide = (gap * Vec3::new(0.5, 0.8, 0.8)).clamp_length_max(if driver.reclined > 0.0 { 0.0 } else { SLIDE });
     driver.placement = Mat4::from_translation(seat + slide);
     let shift = Mat4::from_translation(-slide);
     let in_figure = |name: &str| nodes.get(name).map(|m| at(m) - seat - slide);
@@ -1180,6 +1223,43 @@ mod tests {
         seen.sort();
         seen.dedup();
         assert!(seen.len() >= 6, "{seen:?}");
+    }
+
+    /// A figure of single joints: hips, spine, neck, head, and a thigh with its foot each side.
+    #[test]
+    fn a_reclined_seat_lowers_the_head_and_keeps_it_level_the_hips_in_place() {
+        let at = [
+            [0.0, 0.2, 0.0],
+            [0.0, 0.3, 0.0],
+            [0.0, 0.8, 0.0],
+            [0.0, 0.9, 0.0],
+            [0.1, 0.2, 0.0],
+            [0.1, 0.1, -0.7],
+            [-0.1, 0.2, 0.0],
+            [-0.1, 0.1, -0.7],
+        ];
+        let parents = [None, Some(0), Some(1), Some(2), Some(1), Some(4), Some(1), Some(6)];
+        let upright: Vec<Mat4> = at.iter().map(|&p| Mat4::from_translation(Vec3::from(p))).collect();
+        let arm = Arm { upper: 1, lower: 1, hand: 1, upper_length: 0.0, lower_length: 0.0 };
+        let bones = Bones { leaning: [(1, 1, 2); 5], hips: 0, thighs: [4, 6], neck: 2, head: 3, arms: [arm; 2] };
+        let place = |rest: &[Mat4], k: usize| rest[k].w_axis.truncate();
+
+        let mut rest = upright.clone();
+        recline(&parents, &mut rest, &bones, leans_back(Mat4::from_rotation_x(0.01)));
+        assert_eq!(rest, upright, "a node within 2 degrees is upright");
+
+        let angle = leans_back(Mat4::from_translation(Vec3::new(0.3, 0.1, -1.2)) * Mat4::from_rotation_x(0.5));
+        assert!((angle - 0.5).abs() < 1e-5, "{angle}");
+        recline(&parents, &mut rest, &bones, angle);
+        assert!((place(&rest, 0) - place(&upright, 0)).length() < 1e-5, "the hips stay");
+        let neck = Vec3::new(0.0, 0.2 + 0.6 * angle.cos(), 0.6 * angle.sin());
+        assert!((place(&rest, 2) - neck).length() < 1e-5, "the back leans: {}", place(&rest, 2));
+        assert!((rest[3].transform_vector3(Vec3::NEG_Z) - Vec3::NEG_Z).length() < 1e-5, "the head is level");
+        assert!(place(&rest, 3).y < 0.85, "lower: {}", place(&rest, 3));
+        for foot in [5, 7] {
+            let rise = place(&rest, foot).y - 0.1;
+            assert!((0.05..0.15).contains(&rise), "the feet rise by {rise}");
+        }
     }
 
     #[test]
