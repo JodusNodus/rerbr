@@ -85,6 +85,7 @@ same paths.
 | `crates/rbr-engine` | Engine models (ours): the `realistic` model the physical car drives and its calibration from a car's data, the `curve` model (`notes/engine-model.md`) |
 | `crates/rbr-ffb` | Force-feedback models (ours, no NGP state): the road's texture and the physical car's tyre torque; `rbr-standalone`'s `ngp_ffb` feeds NGP's car into them |
 | `crates/rbr-counters` | Work counts for measuring the step and the frame: retired instructions, cycles, allocations |
+| `crates/rerbr-builtin-cars` | The built-in cars' archive the launcher carries, built from `data/cars/`; a crate of its own because the launcher's optimised build copied it per codegen unit |
 | `crates/rerbr-water` | The water map (ours, pure): wetness and standing water per road spot from the `.col`, `.trk` and the weather; road material families |
 | `crates/rerbr-tyre-model` | The tyre models' physics (ours): `brush`, `loose`, `thermal`, `bore`, `tuning` over their own inputs, no `rbr-physics` |
 | `crates/rbr-gameplay` | Gameplay loop: input to car control, tick, stage events, timing, race flow |
