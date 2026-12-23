@@ -128,6 +128,16 @@ const SUPPLY_DRY: f32 = 0.15;
 pub const DRY_FRICTION: f32 = 0.15;
 const DRY_SECONDS: f32 = 60.0;
 
+// ---- The oil pressure gauge (all G: the shape of a gear pump feeding bearings through a relief valve, the numbers a
+// road-based rally engine's rule of thumb, 1 to 1.5 bar at a hot idle and 10 psi per 1000 rpm on the way up)
+/// The pressure the pump makes against the bearings per rad/s of the crank at [`OIL_REFERENCE`], bar: 1.5 per 1000 rpm.
+const PUMP_PRESSURE: f32 = 1.5 * 60.0 / (1000.0 * std::f32::consts::TAU);
+/// The relief valve's pressure, bar: a hot engine reaches it a little over 3000 rpm.
+const RELIEF_PRESSURE: f32 = 4.7;
+/// The oil's temperature the pump's pressure is given at, K (95 °C), and the kelvins that thin or thicken it e-fold.
+const OIL_REFERENCE: f32 = 368.15;
+const OIL_THINNING: f32 = 50.0;
+
 /// The cooling parts' state as the damage gives it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Cooling {
@@ -269,6 +279,14 @@ impl EngineHeat {
     /// The supply the bearings see, 0..1: the lower of the oil pressure the damage left and the sump's level.
     pub fn oil_supply(&self) -> f32 {
         self.cooling.oil_pressure.min(self.oil_level)
+    }
+
+    /// The oil pressure the gauge shows at the crank's speed, rad/s, bar: the pump's, rising with the speed and falling
+    /// as the oil thins, up to the relief valve's, times what is left of the supply. A read only: nothing of the car
+    /// follows it (the bearings follow [`EngineHeat::oil_supply`]).
+    pub fn oil_pressure(&self, engine_speed: f32) -> f32 {
+        let viscosity = ((OIL_REFERENCE - self.oil) / OIL_THINNING).exp();
+        (PUMP_PRESSURE * engine_speed.max(0.0) * viscosity).min(RELIEF_PRESSURE) * self.oil_supply()
     }
 
     /// How starved the bearings are, 0 fed to 1 dry.
@@ -536,6 +554,30 @@ mod tests {
             h.oil()
         };
         assert!(steady(1.0) > steady(0.0) + 5.0);
+    }
+
+    #[test]
+    fn the_oil_pressure_follows_the_crank_the_oil_and_the_supply() {
+        let rpm = |rpm: f32| rpm * std::f32::consts::TAU / 60.0;
+        let mut h = new();
+        h.oil = OIL_REFERENCE;
+        assert_eq!(h.oil_pressure(0.0), 0.0, "a stopped engine");
+        let idle = h.oil_pressure(rpm(900.0));
+        assert!((1.0..1.5).contains(&idle), "a hot idle: {idle}");
+        assert!(h.oil_pressure(rpm(2000.0)) > 2.0 * idle);
+        assert!(h.oil_pressure(rpm(3000.0)) > 4.4);
+        // The relief valve holds it from there.
+        assert_eq!(h.oil_pressure(rpm(3500.0)), RELIEF_PRESSURE);
+        assert_eq!(h.oil_pressure(rpm(8000.0)), RELIEF_PRESSURE);
+        // Hotter oil is thinner; cold oil opens the relief valve at idle.
+        h.oil = OIL_REFERENCE + 30.0;
+        let hot = h.oil_pressure(rpm(900.0));
+        assert!(hot > 0.5 && hot < 0.7 * idle, "{hot}");
+        h.oil = 288.15;
+        assert_eq!(h.oil_pressure(rpm(900.0)), RELIEF_PRESSURE);
+        // A leaking system loses its share at any speed.
+        h.set_cooling(Cooling { oil_pressure: 0.4, ..Cooling::WHOLE });
+        assert_eq!(h.oil_pressure(rpm(6000.0)), 0.4 * RELIEF_PRESSURE);
     }
 
     #[test]

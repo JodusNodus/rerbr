@@ -351,6 +351,7 @@ pub fn dash(
         false_starts,
         clock,
         stack,
+        oil: state.oil,
     }
 }
 

@@ -25,6 +25,9 @@
 //! f32 clock       the start clock's time of day, s after midnight (`rbr_gameplay::weather::start_clock`; NaN: none)
 //! u32 stack       the pace stack's key count (`rbr_gameplay::markers::pace_stack`), then for each: u32 tag,
 //!                 u32 word1, f32 distance, f32 x, y, z (the key's driveline point, physics frame; NaN: none)
+//! optional after the tail (a reader takes its absence as a car that has no oil values, NGP's):
+//! f32 oil         the oil's temperature, degrees C
+//! f32 pressure    the oil's pressure, bar over the air
 //! ```
 //!
 //! Ours: the game's HUD reads the signals, not a record.
@@ -73,6 +76,16 @@ pub struct Dash {
     pub clock: Option<f32>,
     /// The pace stack's keys: the symbol key behind the car, when there is one, then the next ones.
     pub stack: Vec<StackKey>,
+    pub oil: Option<Oil>,
+}
+
+/// The engine oil as a gauge reads it; NGP's car has none.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Oil {
+    /// Degrees C.
+    pub temperature: f32,
+    /// Bar over the air.
+    pub pressure: f32,
 }
 
 /// A key of the pace stack.
@@ -110,13 +123,16 @@ impl Dash {
             words.push(list.len() as u32);
             words.extend(list.iter().map(|f| f.to_bits()));
         }
-        if self.clock.is_some() || !self.stack.is_empty() {
+        if self.clock.is_some() || !self.stack.is_empty() || self.oil.is_some() {
             words.push(value(self.clock).to_bits());
             words.push(self.stack.len() as u32);
             for key in &self.stack {
                 let [x, y, z] = key.position.unwrap_or([f32::NAN; 3]);
                 words.extend([key.tag, key.word1, key.distance.to_bits(), x.to_bits(), y.to_bits(), z.to_bits()]);
             }
+        }
+        if let Some(oil) = self.oil {
+            words.extend([oil.temperature.to_bits(), oil.pressure.to_bits()]);
         }
         words.iter().flat_map(|w| w.to_le_bytes()).collect()
     }
@@ -136,7 +152,7 @@ impl Dash {
             Some(floats.iter().map(|w| f32::from_bits(*w)).collect::<Vec<_>>())
         };
         let (splits, callouts) = (list()?, list()?);
-        let (mut clock, mut stack) = (None, Vec::new());
+        let (mut clock, mut stack, mut oil) = (None, Vec::new(), None);
         if at != words.len() {
             clock = option(f32::from_bits(*words.get(at)?));
             let count = *words.get(at + 1)? as usize;
@@ -154,6 +170,10 @@ impl Dash {
                 })
                 .collect();
             at += 2 + count * STACK_WORDS;
+            if let [temperature, pressure] = words[at..] {
+                oil = Some(Oil { temperature: f32::from_bits(temperature), pressure: f32::from_bits(pressure) });
+                at += 2;
+            }
         }
         if at != words.len() {
             return None;
@@ -177,13 +197,14 @@ impl Dash {
             false_starts: (flags >> FALSE_STARTS_SHIFT) as u8,
             clock,
             stack,
+            oil,
         })
     }
 }
 
 /// The dash's inputs (DSH1) after the step: the driveline parameter, the
 /// car's motion for the wrong-way test, the water, brake, engine, battery,
-/// boost and running words.
+/// boost and running words, and the oil's where the physics has it.
 pub struct DashState {
     pub parameter: f32,
     pub motion: crate::pose::CarMotion,
@@ -193,6 +214,7 @@ pub struct DashState {
     pub battery: f32,
     pub boost: f32,
     pub engine_runs: bool,
+    pub oil: Option<Oil>,
 }
 
 #[cfg(test)]
@@ -219,17 +241,28 @@ mod tests {
             false_starts: 2,
             clock: None,
             stack: Vec::new(),
+            oil: None,
         };
         let bytes = dash.to_bytes();
         assert_eq!(bytes.len(), HEAD_BYTES + 4 + 8 + 4 + 4);
         assert_eq!(Dash::from_bytes(&bytes), Some(dash.clone()));
         assert_eq!(Dash::from_bytes(&bytes[..bytes.len() - 4]), None);
         let key = StackKey { tag: 3, word1: 0, distance: 1400.0, position: Some([1.0, 2.0, 3.0]) };
-        let tailed = Dash { clock: Some(29_700.0), stack: vec![key, StackKey { position: None, ..key }], ..dash };
+        let tailed =
+            Dash { clock: Some(29_700.0), stack: vec![key, StackKey { position: None, ..key }], ..dash.clone() };
         let bytes = tailed.to_bytes();
         assert_eq!(bytes.len(), HEAD_BYTES + 4 + 8 + 4 + 4 + 8 + 2 * 24);
-        assert_eq!(Dash::from_bytes(&bytes), Some(tailed));
+        assert_eq!(Dash::from_bytes(&bytes), Some(tailed.clone()));
         assert_eq!(Dash::from_bytes(&bytes[..bytes.len() - 4]), None);
+        // The oil after the tail: eight bytes more, with the stack or with no clock and no stack at all.
+        let oil = Some(Oil { temperature: 96.5, pressure: 4.7 });
+        for (oiled, tail) in [(Dash { oil, ..tailed }, 8 + 2 * 24), (Dash { oil, ..dash }, 8)] {
+            let bytes = oiled.to_bytes();
+            assert_eq!(bytes.len(), HEAD_BYTES + 4 + 8 + 4 + 4 + tail + 8);
+            assert_eq!(Dash::from_bytes(&bytes), Some(oiled.clone()));
+            assert_eq!(Dash::from_bytes(&bytes[..bytes.len() - 4]), None);
+            assert_eq!(Dash::from_bytes(&bytes[..bytes.len() - 8]), Some(Dash { oil: None, ..oiled }));
+        }
         let empty = Dash::default();
         assert_eq!(Dash::from_bytes(&empty.to_bytes()).unwrap().distance, None);
     }

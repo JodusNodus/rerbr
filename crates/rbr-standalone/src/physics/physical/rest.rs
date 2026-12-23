@@ -4,11 +4,14 @@
 
 use rbr_recording::sound::NgpSound;
 
-/// The sensor block's scale and the brake count a healthy car reports: the dash's battery lamp reads the scale times
-/// [`rbr_recording::sound::BATTERY_SCALE`] and the brake lamp the count (`Sample9800`); ours has no battery or brake
-/// to fail, so a healthy car's.
-pub(super) const SENSOR_SCALE: f32 = 1.0;
+/// The brake count a healthy car reports, which the dash's brake lamp reads (`Sample9800`): ours has no brake to fail.
 pub(super) const SENSOR_BRAKES: u32 = 1;
+/// The electrical system's voltage while the engine charges it, with the engine stopped and while the starter turns it
+/// (ours: a healthy 12 V system's usual values). Ours has no battery that drains, so none of them reaches the battery
+/// lamp's 10 V (`rbr_render::hud::model::LAMPS`) or the co-driver's call at 6 V.
+const VOLTS_CHARGING: f32 = 13.8;
+const VOLTS_STOPPED: f32 = 12.4;
+const VOLTS_CRANKING: f32 = 10.5;
 /// The engine voice's cylinder flags (`p[8..12]`): every cylinder fires (a flag at 0 misfires). The word NGP's engine
 /// writes is the integer 1.
 pub(super) const CYLINDER_FIRES: u32 = 1;
@@ -17,6 +20,17 @@ pub(super) const CYLINDER_FIRES: u32 = 1;
 const DEFAULT_SENSITIVITY: f32 = 100.0;
 /// `rad/s` per rpm (`0.1047..`), as NGP's engine init applies it to the idle speed.
 const RPM: f32 = 0.104_719_76;
+
+/// The voltage at the crank's speed, rad/s; the engine charges from the speed it catches at.
+pub(super) fn volts(engine_speed: f32, cranking: bool) -> f32 {
+    if cranking {
+        VOLTS_CRANKING
+    } else if engine_speed >= rerbr_car_physics::defaults::CRANKING_SPEED {
+        VOLTS_CHARGING
+    } else {
+        VOLTS_STOPPED
+    }
+}
 
 /// The car's frame words for a race.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -67,7 +81,14 @@ impl Default for Rest {
 
 #[cfg(test)]
 mod tests {
-    use super::Rest;
+    use super::{volts, Rest};
+
+    /// A healthy car charges, rests or cranks, and never lights the battery lamp (under 10 V).
+    #[test]
+    fn the_voltage_follows_the_engine_and_the_starter() {
+        assert_eq!([(90.0, false), (0.0, false), (15.0, true)].map(|(w, c)| volts(w, c)), [13.8, 12.4, 10.5]);
+        assert_eq!(volts(5.0, false), 12.4, "turned by nothing but its own run-down it charges nothing");
+    }
 
     /// A car with no `ngp` namespace (a spec of our own) gets the curve's sensitivity and its core's torque and idle.
     #[test]
