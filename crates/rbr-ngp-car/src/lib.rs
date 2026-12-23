@@ -1572,14 +1572,45 @@ pub fn key_value(car: &Car, key: &str) -> Option<f64> {
 /// other an NGP figure (times the factor, as the import now gives). The derived views the old version lacked (the
 /// knuckle points, the ratio at the wheel centre, and the hub offset, which the old namespace keeps as its own
 /// text) come from the pack's import. Every other car reads as [`Car::from_json`] reads it. A double wishbone axle filled
-/// before its hardpoints were placed in the car's frame gets them placed ([`geometry::place_hardpoints`]).
+/// before its hardpoints were placed in the car's frame gets them placed ([`geometry::place_hardpoints`]), and a garage range
+/// kept in NGP's name whose value has a core field since is that field's ([`rename_ranges`]).
 pub fn upgrade(text: &str) -> Result<Car, String> {
     let (mut car, ngp_rates) = Car::from_json_keeping_strut_rates(text)?;
+    rename_ranges(&mut car);
     if ngp_rates {
         convert_old_rates(&mut car)?;
     }
     geometry::place_hardpoints(&mut car)?;
     Ok(car)
+}
+
+/// The garage ranges a car keeps in NGP's names (`ngp:TyreOptionsLF.Pressure`) for a value that got its core field after
+/// the car was written, under that field, where the pack's holes and the setup page look for them. The figures stay: a
+/// range is stored in the unit its key converts to, with a field or without. A range the field already has wins.
+fn rename_ranges(car: &mut Car) {
+    let kinds = diff_kinds(car);
+    let renamed = |name: &str| {
+        let (group, stem) = name.strip_prefix("ngp:")?.split_once('.')?;
+        Some(slots::param_field(group, stem, &kinds).0).filter(|field| field != name)
+    };
+    for (name, range) in std::mem::take(&mut car.setup) {
+        match renamed(&name) {
+            Some(field) => drop(car.setup.entry(field).or_insert(range)),
+            None => drop(car.setup.insert(name, range)),
+        }
+    }
+    for variant in car.variants.values_mut() {
+        for (path, value) in std::mem::take(&mut variant.patch) {
+            let field = path
+                .strip_prefix("setup.")
+                .and_then(|p| p.rsplit_once('.'))
+                .and_then(|(name, part)| Some(format!("setup.{}.{part}", renamed(name)?)));
+            match field {
+                Some(field) => drop(variant.patch.entry(field).or_insert(value)),
+                None => drop(variant.patch.insert(path, value)),
+            }
+        }
+    }
 }
 
 /// [`upgrade`]'s conversion of a version 4 or older car's strut rates.

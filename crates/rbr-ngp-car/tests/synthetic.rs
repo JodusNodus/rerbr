@@ -276,6 +276,26 @@ fn a_tyre_s_running_pressure_maps_per_wheel_with_the_surface_s_setup_and_range()
     assert!(get(&back, "setups/d_gravel.lsp").contains("Pressure 220000"));
     assert_eq!(import("t", &back).unwrap().car, car);
     assert_eq!(import("t", &export(&done.car).unwrap()).unwrap().car, done.car);
+    // A car written before the pressure had its field keeps the range in NGP's name, on a variant too: it reads as the
+    // field's, and the pack's holes for it fill.
+    let mut now = done.car.clone();
+    let patch = |name: &str| (format!("setup.{name}.max"), serde_json::json!(300_000.0));
+    now.variants.get_mut("gravel").unwrap().patch.extend([patch("corners.RR.tyre_pressure")]);
+    let mut old = now.clone();
+    let gravel = &mut old.variants.get_mut("gravel").unwrap().patch;
+    gravel.remove("setup.corners.RR.tyre_pressure.max").unwrap();
+    gravel.extend([patch("ngp:TyreOptionsRB.Pressure")]);
+    for (w, block) in [("LF", "LF"), ("RF", "RF"), ("LR", "LB"), ("RR", "RB")] {
+        let range = old.setup.remove(&format!("corners.{w}.tyre_pressure")).unwrap();
+        old.setup.insert(format!("ngp:TyreOptions{block}.Pressure"), range);
+    }
+    // A field's own range wins over the old name's.
+    let lock = |max| rbr_car_spec::parts::SetupParam { max: Some(max), ..Default::default() };
+    now.setup.insert("steering.steering_wheel_lock_rad".into(), lock(9.0));
+    old.setup.insert("steering.steering_wheel_lock_rad".into(), lock(9.0));
+    old.setup.insert("ngp:CarOptions.MaxSteeringLockRange".into(), lock(7.0));
+    assert!(export(&old).is_err());
+    assert_eq!(rbr_ngp_car::upgrade(&old.to_json()).unwrap(), now);
     // A pack without the keys leaves the fields absent.
     assert_eq!(pressures(&import("t", &pack("1.0", "0.12")).unwrap().car), [None; 4]);
 }
