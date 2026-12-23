@@ -239,23 +239,19 @@ pub struct Probe {
 }
 
 impl Probe {
-    /// The normal load for the element force `element` (N along the element): virtual work through `J` with the
-    /// contact's whole force, `(N n + F_t) . J_c = element` (`J_c` the contact point's path, `n . J_c = n . J`). The tyre's in-plane force scales with its load, so it
-    /// enters per newton of load, `F_t = N t` with `t` (`traction`, world) from the wheel's last step:
-    /// `N = element / ((n + t) . J_c)`. Taking `t` rather than the last step's force keeps the load's own response
-    /// in the step (a lagged force turns a step-to-step load wobble into a growing one). The denominator is kept
-    /// to at least half of `n . J`, where the in-plane force would carry most of the element's.
-    pub fn normal_load(&self, element: f32, traction: Vec3) -> f32 {
+    /// The normal load that holds the element force `element` (N along the element) with no force in the ground's plane:
+    /// virtual work through `J`, `N n . J = element`.
+    pub fn normal_load(&self, element: f32) -> f32 {
         let nj = self.normal.dot(self.j_world);
         if nj <= 1e-3 {
             return 0.0;
         }
-        element / self.path_ratio(traction)
+        element / nj
     }
 
-    /// The contact force's work per metre of travel per newton of normal load, `(n + t) . J_c` (kept to at least half of
-    /// `n . J`): the element force over it is the normal load of the linkage, and the load times it the element force
-    /// the hub's tyre force asks of the travel.
+    /// The contact force's work per metre of travel per newton of normal load, `(n + t) . J_c` (`J_c` the contact point's
+    /// path, `n . J_c = n . J`; `t` the tyre's in-plane force per newton of load): the load times it is the element
+    /// force the hub's tyre force asks of the travel.
     pub fn path_ratio(&self, traction: Vec3) -> f32 {
         path_ratio(self.normal, self.j_world, self.j_contact, traction)
     }
@@ -268,10 +264,11 @@ pub(crate) fn contact_path(pose: &Pose, rotation: Mat3, j: Vec3, normal: Vec3, l
     j + turn.cross(-normal * loaded_radius)
 }
 
-/// See [`Probe::path_ratio`]. The projection limit applies to both directions of the load calculation.
+/// See [`Probe::path_ratio`]. Never under zero: `traction` is the last step's, which a load falling away can leave many
+/// times the tyre's grip. A swing axle's outer wheel at 1.2 g is near 0.4 (its joint is high for its half axle's
+/// length), and that is the jacking: a limit above it holds the car down.
 pub(crate) fn path_ratio(normal: Vec3, j: Vec3, j_contact: Vec3, traction: Vec3) -> f32 {
-    let nj = normal.dot(j);
-    (nj + traction.dot(j_contact)).max(0.5 * nj)
+    (normal.dot(j) + traction.dot(j_contact)).max(0.0)
 }
 
 /// Cast corner's ray for the ground under it, from a little above the most compressed centre down the body's vertical,
@@ -406,7 +403,34 @@ pub fn solve_travel(
 
 #[cfg(test)]
 mod tests {
-    use super::{anti_roll_bar_forces, two_slope};
+    use super::{anti_roll_bar_forces, contact_path, path_ratio, two_slope};
+    use crate::kinematics::{ArmPoints, Kinematics};
+    use glam::{DVec3, Mat3, Vec3};
+
+    /// A half axle `length` long whose joint stands `height` over the ground lifts the car by `height / length` of its
+    /// outer wheel's side force, however near that comes to the wheel's load.
+    #[test]
+    fn a_swing_axle_jacks_by_its_joints_height_over_its_length_up_to_the_grip_of_the_tyre() {
+        let (height, length, radius) = (0.29, 0.58, 0.29);
+        let k = Kinematics::swing_axle(
+            ArmPoints {
+                pivot: DVec3::new(0.0, 0.1, height),
+                axis: DVec3::X,
+                centre: DVec3::new(0.0, 0.1 + length, radius),
+                spin_axis: DVec3::Y,
+            },
+            (-0.05, 0.05),
+        )
+        .unwrap();
+        let pose = k.at(0.0, 0.0);
+        let path = contact_path(&pose, Mat3::IDENTITY, pose.j, Vec3::Z, radius as f32);
+        for mu in [0.4f32, 0.8, 1.0, 1.2, 1.5] {
+            let want = pose.j.z * (1.0 - mu * (height / length) as f32);
+            let got = path_ratio(Vec3::Z, pose.j, path, -mu * Vec3::Y);
+            assert!((got - want).abs() < 1e-3, "side force {mu} of the load: {got}, by the joint's height {want}");
+        }
+        assert_eq!(path_ratio(Vec3::Z, pose.j, path, -5.0 * Vec3::Y), 0.0);
+    }
 
     #[test]
     fn the_damper_curve_is_continuous_at_the_knee_and_monotone() {
