@@ -3,9 +3,9 @@
 
 use rbr_car_spec::car::Car as SpecCar;
 use rbr_car_spec::parts::DiffKind;
-use rerbr_car_contract::{CarControl, CarPhysics};
+use rerbr_car_contract::{CarControl, CarPhysics, WheelObstacle};
 use rerbr_car_physics::support::{placed_pose, FlatPlane};
-use rerbr_car_physics::{Car, Effects};
+use rerbr_car_physics::{catalogue, BuildOptions, Car, Effects};
 
 mod common;
 mod validation_support;
@@ -126,6 +126,75 @@ fn a_steering_rod_hit_toes_its_wheel() {
     assert!(steer(&car) * steer(&golf()) > 0.0);
     car.set_damage_effects(Effects::NONE).unwrap();
     assert_eq!(toe_in_deg(&car, 0), toe0);
+}
+
+#[test]
+fn a_bent_control_arm_sets_its_wheel_back_and_a_broken_one_folds_it_and_rubs() {
+    let mut car = golf();
+    let at = |car: &Car, w: usize| car.kinematics(w).at(0.0, 0.0);
+    let (whole, other) = (at(&car, 0), at(&car, 1));
+    let mut fx = Effects::NONE;
+    fx.control_arm[0] = 0.5;
+    car.set_damage_effects(fx).expect("the strut builds with its arm bent");
+    let back = whole.centre.x - at(&car, 0).centre.x;
+    eprintln!("arm 0.5: {back:.3} m back, camber {:.1}, toe-in {:.1}", camber_deg(&car, 0), toe_in_deg(&car, 0));
+    assert!(back > 0.015 && back < 0.045, "{back} m back");
+    assert_eq!(at(&car, 1), other);
+    fx.control_arm[0] = 1.0;
+    car.set_damage_effects(fx).unwrap();
+    let (camber, toe) = (camber_deg(&car, 0), toe_in_deg(&car, 0));
+    fx.control_arm[0] = 0.999;
+    car.set_damage_effects(fx).unwrap();
+    let (bent_camber, bent_toe) = (camber_deg(&car, 0), toe_in_deg(&car, 0));
+    eprintln!("arm bent: camber {bent_camber:.1}, toe-in {bent_toe:.1}; broken: {camber:.1}, {toe:.1}");
+    assert!(toe < bent_toe - 10.0 && camber < bent_camber - 8.0);
+    fx.control_arm[0] = 1.0;
+    // Its wheel rubs in the arch and slows the rolling car.
+    let mut car = rolling(golf(), 10.0, 0);
+    let mut lost = |fx: Effects| {
+        car.set_damage_effects(fx).unwrap();
+        let before = car.pose().speed();
+        run(&mut car, 0.5, FREE);
+        before - car.pose().speed()
+    };
+    let (whole_lost, broken_lost) = (lost(Effects::NONE), lost(fx));
+    eprintln!("half a second from 10 m/s: whole {whole_lost:.2} m/s lost, broken {broken_lost:.2}");
+    assert!(broken_lost > whole_lost + 0.3 && broken_lost < 2.0);
+    car.set_damage_effects(Effects::NONE).unwrap();
+    assert_eq!(at(&car, 0), whole);
+}
+
+#[test]
+fn an_edge_lifts_the_wheel_it_meets_and_bends_the_arm_only_past_its_strength() {
+    // A step across the left front's way at 5 cm (the ground itself stays flat: the wheel comes down past it).
+    let hit = |ms: f32, height: f32| {
+        // The catalogue's tyre on its rim, as the game's cars have.
+        let tyres = catalogue::boxes(&catalogue::sized(&validation_support::golf_spec(), 0, "tarmac", None).unwrap());
+        let mut car = rolling(validation_support::golf_with(BuildOptions { tyres, ..Default::default() }), ms, 0);
+        let start = car.wheel_discs()[0];
+        let y = start.centre[1] - 0.5;
+        let edge = |x: f32, z: f32| [x, y, z];
+        let (a, b) = (start.centre[0], start.centre[0] + 0.01);
+        let (mut bend, mut lift, mut pull) = (0.0f32, 0.0f32, 0.0f32);
+        let v0 = car.pose().speed();
+        for _ in 0..(1.0 / ms / DT) as usize {
+            car.set_wheel_obstacles([(0, WheelObstacle::Tread([edge(a, 0.0), edge(b, height)]))]);
+            let before = car.pose().speed();
+            car.step(DT, &FREE, &mut FlatPlane);
+            pull = pull.max((before - car.pose().speed()) / DT * car.body().mass);
+            bend += car.arm_bend()[0];
+            lift = lift.max(car.wheel_discs()[0].centre[2] - start.centre[2]);
+        }
+        eprintln!(
+            "{ms} m/s over {height} m: lift {lift:.3} bend {bend:.3} lost {:.2} pull {pull:.0} N",
+            v0 - car.pose().speed()
+        );
+        (bend, lift, v0 - car.pose().speed())
+    };
+    let (bend, lift, lost) = hit(4.0, 0.05);
+    assert!(bend == 0.0 && lift > 0.02 && lost > 0.05 && lost < 1.0, "{bend} {lift} {lost}");
+    let (bend, lift, lost) = hit(15.0, 0.18);
+    assert!(bend > 0.05 && lift > 0.05 && lost > 0.5, "{bend} {lift} {lost}");
 }
 
 #[test]

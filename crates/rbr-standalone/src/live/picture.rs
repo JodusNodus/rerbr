@@ -180,7 +180,8 @@ impl Picture {
     /// index, the sound (the engine's turbo words from the model), the gearbox and shift points, the FMOD block, the
     /// healthy sensors, no hub offsets (our wheel anchors are the tyres' centres), the tyres' temperatures and wear (TYR1,
     /// [`crate::physics::physical::Physical::tyres`]), the dents and carried words of the car's own damage (a healthy car's
-    /// without any), no detached part (none detaches) and both doors attached at their rest angle.
+    /// without any), no detached part (none detaches) and both doors at the angle they swing to
+    /// ([`crate::physics::physical::Physical::doors`]).
     pub fn physical(car: &crate::physics::physical::Physical, rooted: bool, race: RaceHud, splits: &Splits) -> Self {
         use rerbr_car_contract::CarPhysics;
         let data = CarData::physical(car);
@@ -200,7 +201,6 @@ impl Picture {
         };
         let mut carried_record = Vec::new();
         records::write_record(&mut carried_record, damage::CDM1, &carried.to_bytes());
-        let doors: Vec<_> = (0..2).map(|part| detach::DoorAngle { part, angle: detach::DOOR_REST_ANGLE }).collect();
         Self {
             body: car.frame_bytes(),
             hud: data.hud(race).to_bytes(),
@@ -208,7 +208,7 @@ impl Picture {
             tyres: particles::record(&[]),
             events: particles::events_record(&[]),
             detached: detach::to_bytes(&[]),
-            doors: detach::door_angles_to_bytes(&doors),
+            doors: detach::door_angles_to_bytes(&car.doors()),
             splits: splits.to_bytes(),
             steering: car.steering(),
             scenery: car.prop_poses(),

@@ -9,6 +9,7 @@ use rerbr_car_contract::{CarPhysics, CarPose, WheelRead, WorldQuery};
 use rerbr_car_physics::aids::{Aids, Settings};
 
 use super::damage::Damage;
+use super::doors::Doors;
 use super::payload::{car_damage, Gearing};
 use super::place::{lane_test, on_ground};
 use super::rest::Rest;
@@ -57,6 +58,8 @@ pub struct Physical {
     /// The damage the body's impacts do ([`Damage`]), once [`Physical::with_damage`] gave the car its rules, and what
     /// the damaged parts do to the car's physics ([`Damage::effects`], [`Physical::apply_damage_effects`]).
     damage: Option<Damage>,
+    /// The side doors, loose once the damage broke their latch.
+    doors: Doors,
     /// Seconds the starter's word stays up after the starter last turned the engine ([`STARTER_WORD_HOLD`]).
     pub(super) starter_word: f32,
     /// The outside assistance (the call for help, the fall rescue) the game's step runs ([`super::game::PhysicalStep`]).
@@ -96,6 +99,7 @@ impl Physical {
             contacts: None,
             impacts: Vec::new(),
             damage: None,
+            doors: Doors::default(),
             starter_word: 0.0,
             rescue: Rescue::default(),
             character_hit: false,
@@ -162,13 +166,13 @@ impl Physical {
         }
     }
 
-    /// A hit the contacts did not make (impulses at world points, as [`Contacts::impulses`]), for the tests: the damage's
+    /// A hit the contacts did not make (as [`Contacts::crushes`]), for the tests: the damage's
     /// rules on it and the parts' effects after.
     #[cfg(test)]
-    pub fn strike(&mut self, impulses: &[([f32; 3], [f32; 3])]) {
+    pub fn strike(&mut self, crushes: &[rerbr_contacts::Crush]) {
         let pose = self.car.pose();
         if let Some(damage) = self.damage.as_mut() {
-            damage.step(&pose, impulses);
+            damage.step(&pose, crushes);
         }
         self.apply_damage_effects();
     }
@@ -193,6 +197,18 @@ impl Physical {
     pub fn road_point(&self) -> [f32; 3] {
         let (index, t) = (self.hint.max(0.0).trunc(), self.hint.max(0.0).fract());
         hermite_point_f32(&self.line, index as i32, t)
+    }
+
+    /// The stage's solids replaced, for the damage probe.
+    #[cfg(test)]
+    pub fn set_objects(&mut self, objects: StageObjects) {
+        self.contacts = Some(Contacts::new(objects));
+    }
+
+    /// The last step's impulses on the body (world point, N s), for the damage probe.
+    #[cfg(test)]
+    pub fn impulses(&self) -> &[([f32; 3], [f32; 3])] {
+        self.contacts.as_ref().map_or(&[], |c| &c.impulses)
     }
 
     /// The last step's contacts themselves, for the tests' traces.
@@ -249,6 +265,7 @@ impl Physical {
     /// `settle`'s world at its step as at the start; the props stay where they are (an outside assistance).
     pub fn place_at(&mut self, pose: CarPose, hint: f32, settle: Option<(&mut dyn WorldQuery, f32)>) {
         self.car.place(pose);
+        self.doors = Doors::default();
         if let Some(contacts) = self.contacts.as_mut() {
             contacts.car_placed();
         }
@@ -261,7 +278,7 @@ impl Physical {
                 if k == steps / 2 || k == 3 * steps / 4 {
                     self.car.relax_tyres();
                 }
-                self.car.step(dt, &hold, world);
+                self.step_car(dt, &hold, world);
                 if let Some(contacts) = self.contacts.as_mut() {
                     contacts.step(dt, &mut self.car, world);
                 }
@@ -270,6 +287,14 @@ impl Physical {
         self.hint = self.line.progress(self.pose().position, hint);
         self.control = CarControl::default();
         self.aids.reset();
+    }
+
+    /// The car's own step, with what stands against its wheels.
+    fn step_car(&mut self, dt: f32, control: &CarControl, world: &mut dyn WorldQuery) {
+        if let Some(contacts) = self.contacts.as_mut() {
+            contacts.wheels(dt, &mut self.car, world);
+        }
+        self.car.step(dt, control, world);
     }
 
     /// Steps the car under the game's `control` (NGP's gear numbers) for `dt` against `world`; the progress after.
@@ -281,7 +306,8 @@ impl Physical {
                 self.car.kill_engine();
             }
         }
-        self.car.step(dt, &self.control, world);
+        let control = self.control;
+        self.step_car(dt, &control, world);
         if self.car.engine_heat().failure().is_some() {
             if let Some(damage) = self.damage.as_mut() {
                 damage.kill_engine();
@@ -294,8 +320,8 @@ impl Physical {
             let hit = contacts.step(dt, &mut self.car, world);
             self.character_hit |= hit.character_hit;
             let (pose, mass) = (self.car.pose(), self.car.body().mass);
-            let strike = self.damage.as_mut().and_then(|d| d.step(&pose, &contacts.impulses));
-            if !contacts.impulses.is_empty() {
+            let strike = self.damage.as_mut().and_then(|d| d.step(&pose, &contacts.crushes));
+            if !contacts.crushes.is_empty() {
                 self.apply_damage_effects();
             }
             // A picture takes them; a headless run never does, so the list stops at a record's worth.
@@ -305,7 +331,7 @@ impl Physical {
         }
         // The wheels' loads wear the top mounts, rods and hubs, as the game's wheel step does every step.
         if let Some(damage) = self.damage.as_mut() {
-            let changed = damage.wheel_loads(&self.car.wheel_loads(), dt);
+            let changed = damage.wheel_loads(&self.car.wheel_loads(), dt) | damage.arms(self.car.arm_bend());
             // The rim's pinch cuts a tyre, or not, by the level; the tyres' air is the part words.
             for (w, cut) in damage.punctures(self.car.tyre_pinch(), self.car.tyre_leaking()).into_iter().enumerate() {
                 if let Some(pinch) = cut {
@@ -328,6 +354,13 @@ impl Physical {
             self.car.apply_impulse(origin.to_world(body.cg), impulse);
         }
         self.hint = self.line.progress(self.pose().position, self.hint);
+        let latched = self.damage.as_ref().map_or([true; 2], Damage::doors_latched);
+        self.doors.step(dt, &self.pose(), latched);
+    }
+
+    /// The side doors' hinge angles, for the picture.
+    pub fn doors(&self) -> [rbr_recording::detach::DoorAngle; 2] {
+        self.doors.angles()
     }
 
     /// The game's `control` before a step through the outside assistance: a call for help asks to stop first or
@@ -453,6 +486,7 @@ mod tests {
     use rbr_world::drive_line::DriveLinePoint;
     use rbr_world::stage::typed::LineEntry;
     use rerbr_car_contract::{BrakeWallHit, CarPhysics, GroundHit, SurfaceRead, WorldQuery};
+    use rerbr_car_physics::catalogue;
     use std::cell::Cell;
 
     /// The committed Golf spec (`data/cars/vw-golf-ii-gti-16v-gra`): built on our car, its unsprung hubs stand
@@ -510,6 +544,49 @@ mod tests {
     fn physical(spec: &SpecCar, start: CarPose) -> Physical {
         let car = rerbr_car_physics::build(spec).expect("the Golf builds");
         Physical::new(car, spec, drive_line(), start, None)
+    }
+
+    /// A low rock in the left front's way at 60 km/h: it stands against the wheel (the body passes over it), and the arm it
+    /// bends is the level's: broken at Realistic, bent at Safe, whole at Off, on the same way.
+    #[test]
+    fn a_rock_bends_the_arm_of_the_wheel_that_meets_it_by_the_level() {
+        let spec = golf();
+        let height = rerbr_car_physics::build(&spec).expect("the Golf builds").origin_height_at_init();
+        let start =
+            CarPose { position: [0.0, 0.0, height], orientation: [0.0, 0.0, 0.0, 1.0], velocity: [0.0, -16.7, 0.0] };
+        let run =
+            |level: u32| {
+                // The catalogue's tyre on its rim, as the game's cars have.
+                let tyres = catalogue::boxes(&catalogue::sized(&spec, 0, "tarmac", None).expect("a tyre"));
+                let options = rerbr_car_physics::BuildOptions { tyres, ..Default::default() };
+                let car = rerbr_car_physics::build_with(&spec, options).expect("the Golf builds");
+                let mut car = Physical::new(car, &spec, drive_line(), start, None);
+                let [x, y, _] = car.car.wheels()[0].pose.centre();
+                let rock: Vec<[f32; 3]> = (0..8)
+                    .map(|k| {
+                        let side = |bit: u32, low: f32, high: f32| if k >> bit & 1 == 0 { low } else { high };
+                        [side(0, x - 0.2, x + 0.2), side(1, y - 2.4, y - 2.0), side(2, -0.2, 0.18)]
+                    })
+                    .collect();
+                let rock = [rerbr_contacts::Placement {
+                    key: 0,
+                    vertices: &rock,
+                    orientation: [0.0, 0.0, 0.0, 1.0],
+                    position: [0.0; 3],
+                }];
+                let fixed = std::sync::Arc::new(rerbr_contacts::Scenery::of(rock));
+                car = car.with_contacts(StageObjects { fixed, ..StageObjects::default() }, None).with_damage(
+                    Damage::new(level, None, 1000.0, super::super::damage::Zones::Octants { centre: [0.0; 3] }),
+                );
+                for _ in 0..200 {
+                    car.step(1.0 / 720.0, CarControl::default(), &mut WallPlane::new(None));
+                }
+                car.damage().unwrap().effects().control_arm
+            };
+        let [off, safe, real] = [0, 1, 3].map(run);
+        assert_eq!(off, [0.0; 4]);
+        assert!(safe[0] > 0.05 && safe[0] < 0.5, "{safe:?}");
+        assert_eq!((real[0], real[1]), (1.0, 0.0), "{real:?}");
     }
 
     /// The wall's clamp on the physical car: queried at the whole car's centre of gravity, its spokes from the

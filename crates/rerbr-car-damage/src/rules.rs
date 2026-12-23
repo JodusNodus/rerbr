@@ -147,26 +147,31 @@ impl Run<'_> {
         raised
     }
 
+    /// One entry of `ApplyFunctors`.
+    fn apply(&mut self, entry: &Entry, scale: f32, best: &mut f32) {
+        let (seed, draw) = next_draw(self.state.u32(at::SEED));
+        self.state.set_u32(at::SEED, seed);
+        let result = self.run(entry, functor_value(draw, scale));
+        if result != 0 && entry.rate >= *best {
+            self.out.part = result;
+            self.out.tag = entry.tag;
+            *best = entry.rate;
+        }
+    }
+
     /// `ApplyFunctors`: each entry of table `index` steps the seed, runs with the drawn value; a result that is not 0
     /// with a weight at least the best's becomes the hit.
     fn apply_functors(&mut self, index: u8, scale: f32, best: &mut f32) {
         for entry in tables::functor_table(index) {
-            let (seed, draw) = next_draw(self.state.u32(at::SEED));
-            self.state.set_u32(at::SEED, seed);
-            let value = functor_value(draw, scale);
-            let result = self.run(entry, value);
-            if result != 0 && entry.rate >= *best {
-                self.out.part = result;
-                self.out.tag = entry.tag;
-                *best = entry.rate;
-            }
+            self.apply(entry, scale, best);
         }
     }
 
-    /// `EngineGate`: at the top level, with the engine's share of the impact above the limit and the gate word set,
-    /// clears the gate, the starter and the electrics, sets the fire word and draws for the fire.
-    fn engine_gate(&mut self, a: f32, b: f32) {
-        if !(self.level() >= 3 && a > b && self.state.u32(at::ENGINE_GATE) != 0) {
+    /// `EngineGate`: from the level `from_level` up (the game's: the top one), with the engine's share of the impact
+    /// above the limit and the gate word set, clears the gate, the starter and the electrics, sets the fire word and
+    /// draws for the fire.
+    fn engine_gate(&mut self, a: f32, b: f32, from_level: i32) {
+        if !(self.level() >= from_level && a > b && self.state.u32(at::ENGINE_GATE) != 0) {
             return;
         }
         self.state.set_u32(at::ENGINE_GATE, 0);
@@ -398,6 +403,67 @@ pub fn collision(state: &mut DamageState, tuning: Tuning, hit: Hit) -> Outcome {
     slot1(state, tuning, hit, hit.force)
 }
 
+/// How a hit of ours reaches a part of the body: its functor table and zone, the zone's dent (1: the one the car's model
+/// has), and the impulse of the pole hit that crushes the body as deep there, 0 where the part only folded.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Blow {
+    pub table: u8,
+    pub zone: u8,
+    pub dent: f32,
+    pub force: f32,
+}
+
+/// The level from which our car's engine can die of a hit: the lighter levels' strength only makes it take more.
+const ENGINE_FROM_LEVEL: i32 = 2;
+/// The shift actuator's threshold on our car, for the game's 3000: it sits with the gearbox, behind the radiator and the
+/// engine, about 0.35 m of crush from the bumper on a 1250 kg car (G).
+const ACTUATOR_THRESHOLD: f32 = 7500.0;
+
+/// A step's `blows` on our car (`notes/physical-damage.md` "Crush"), by the game's part tables but not its sums: a part
+/// several zones reach takes the one that goes deepest past its threshold, once, so the damage does not depend on how
+/// many points of the body met the object. The zones take their dents at every level, the parts from Safe up.
+pub fn crush(state: &mut DamageState, tuning: Tuning, blows: &[Blow]) -> Outcome {
+    let damage = blows.iter().map(|b| b.force).fold(0.0, f32::max);
+    let mut run = Run { state, tuning, out: Outcome { damage, ..Outcome::default() } };
+    let mut raised = false;
+    for b in blows.iter().filter(|b| zone_index(b.zone.into())) {
+        raised |= run.raise(b.zone.into(), b.dent);
+    }
+    let threshold = run.state.f32(at::THRESHOLD);
+    if threshold > 0.0 {
+        // Each part's entry and impact, the one that wears it most.
+        let mut parts: Vec<(Entry, f32)> = Vec::new();
+        let mut engine = 0.0f32;
+        for b in blows.iter().filter(|b| b.force > 0.0) {
+            let zone = tables::zone(b.zone);
+            engine = engine.max(zone.engine_share * threshold * b.force);
+            let links = zone.functors.iter().map(|&(table, factor)| (table, tables::factor(factor)));
+            for (table, factor) in std::iter::once((b.table, 1.0)).chain(links) {
+                for &(mut entry) in tables::functor_table(table) {
+                    if entry.kind == Kind::Speech {
+                        entry.threshold = ACTUATOR_THRESHOLD;
+                    }
+                    let a = factor * threshold * b.force;
+                    let past = |e: &Entry, a: f32| (a - tuning.factor * e.threshold) * e.rate;
+                    match parts.iter_mut().find(|(e, _)| e.kind == entry.kind && e.tag == entry.tag) {
+                        Some(part) if past(&entry, a) > past(&part.0, part.1) => *part = (entry, a),
+                        Some(_) => {}
+                        None => parts.push((entry, a)),
+                    }
+                }
+            }
+        }
+        let mut best = 0.0f32;
+        for (entry, a) in parts {
+            run.apply(&entry, a, &mut best);
+        }
+        run.engine_gate(engine, tuning.engine_gate_limit(), ENGINE_FROM_LEVEL);
+    }
+    run.out.raised = raised;
+    run.out.emit = raised || damage > tuning.emit_impact();
+    run.out
+}
+
 fn slot1(state: &mut DamageState, tuning: Tuning, hit: Hit, dmg: f32) -> Outcome {
     let mut run = Run { state, tuning, out: Outcome { damage: dmg, ..Outcome::default() } };
     let mut raised = false;
@@ -418,9 +484,50 @@ fn slot1(state: &mut DamageState, tuning: Tuning, hit: Hit, dmg: f32) -> Outcome
             }
         }
         let share = zone.engine_share * scaled;
-        run.engine_gate(share, tuning.engine_gate_limit());
+        run.engine_gate(share, tuning.engine_gate_limit(), 3);
     }
     run.out.raised = raised;
     run.out.emit = raised || dmg > tuning.emit_impact();
     run.out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::state::Level;
+
+    /// The nose's middle zone met at `force` N s.
+    fn nose(force: f32) -> Blow {
+        Blow { table: 8, zone: 8, dent: 0.5, force }
+    }
+
+    fn hit(level: Level, blows: &[Blow]) -> DamageState {
+        let mut state = DamageState::new(level, 1);
+        crush(&mut state, Tuning::V102, blows);
+        state
+    }
+
+    /// The number of points that touch, and what only folded, change no part.
+    #[test]
+    fn a_part_takes_the_deepest_blow_once() {
+        let one = hit(Level::Realistic, &[nose(5000.0)]);
+        let folded = Blow { force: 0.0, ..nose(0.0) };
+        for blows in [&[nose(5000.0); 4][..], &[nose(5000.0), nose(2000.0), folded]] {
+            assert_eq!(hit(Level::Realistic, blows), one);
+        }
+        assert!(one.radiator_damage() > 0.3);
+    }
+
+    /// None, harder than real, real: the same hit wears less at each lighter level, and the engine can die at Reduced
+    /// too, of a harder hit.
+    #[test]
+    fn the_levels_go_from_dents_alone_to_real() {
+        let levels = [Level::Off, Level::Safe, Level::Reduced, Level::Realistic];
+        let worn = levels.map(|l| hit(l, &[nose(3500.0)]).radiator_damage());
+        assert!(worn[0] == 0.0 && worn[1] == 0.0 && worn[2] > 0.0 && worn[3] > worn[2], "{worn:?}");
+        assert!(levels.iter().all(|&l| hit(l, &[nose(3500.0)]).dent(8) == 0.5));
+        let alive = |force: f32| levels.map(|l| hit(l, &[nose(force)]).engine_alive());
+        assert_eq!(alive(13000.0), [true, true, true, false]);
+        assert_eq!(alive(18000.0), [true, true, false, false]);
+    }
 }

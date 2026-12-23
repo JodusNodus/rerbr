@@ -21,7 +21,7 @@ const TRAVEL_HIGH_MARGIN: f32 = 0.02;
 /// virtual-work load (`element / n . J`) such a face asks for an unbounded force (RSF 504's 4.0 km hairpin: a rear
 /// wheel's ray met a vertical face, n . J 0.021, a 6.2 MN load and a 26 m/s kick in one 7 ms step). The wheel hangs
 /// instead; the body's contacts meet the face.
-const MIN_GROUND_COS: f32 = 0.5;
+pub const MIN_GROUND_COS: f32 = 0.5;
 /// The droop strap's rate along the element, N/m: stiff against the hub's mass (about 24 Hz on 45 kg, resolved by the
 /// hub's substeps) and soft against a body's shocks (20 kN at the 20 mm margin). Guess.
 const STRAP_RATE: f32 = 1.0e6;
