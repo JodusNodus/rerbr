@@ -454,8 +454,12 @@ pub struct FmodCar {
 }
 
 impl FmodCar {
-    /// The bank at `path` (`AudioFMOD/<name>.bank`, its strings bank beside it), its recordings decoded.
+    /// The bank at `path` (`AudioFMOD/<name>.bank`, its strings bank beside it), its recordings decoded; a folder is a
+    /// car's own engine loops ([`crate::loop_bank`]).
     pub fn load(path: &Path) -> Result<FmodCar, String> {
+        if path.is_dir() {
+            return FmodCar::new(&crate::loop_bank::bank(path)?);
+        }
         let read = |p: &Path| std::fs::read(p).map_err(|e| format!("{}: {e}", p.display()));
         let strings = path.with_extension("strings.bank");
         let bank = fmod::parse(read(path)?, &read(&strings)?).map_err(|e| format!("{}: {e}", path.display()))?;

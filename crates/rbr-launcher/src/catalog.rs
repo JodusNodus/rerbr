@@ -201,8 +201,7 @@ pub struct Sound {
 /// ([`crate::car_sounds`]), else what the player's `AudioFMOD.ini` says (`cars/AudioFMOD/AudioFMOD.ini`; NGP's file,
 /// `rbr_formats::fmod_ini`): its `[Car05]`, the slot every pack car races in, names a bank that
 /// plays in place of the car's own, found in `AudioFMOD/` of `cars/`, else of the game folder `game`, and it sets the
-/// volumes (none when it changes none), an imported sound's too. A built-in car without a bank plays its reference car's
-/// ([`crate::builtin_cars::reference_bank`]) when installed in the same folders. An archive car has no FMOD sound.
+/// volumes (none when it changes none), an imported sound's too. An archive car has no FMOD sound.
 /// The problem is a bank the file names that is in neither (the car's own plays), or the one its entry names that is not installed (the default bank plays).
 pub fn with_player_sound(car: Car, home: &Path, game: &Path) -> Sound {
     if matches!(car.physics, Physics::Archive) {
@@ -231,12 +230,7 @@ pub fn with_player_sound(car: Car, home: &Path, game: &Path) -> Sound {
     if let Some(bank) = crate::car_sounds::imported(home, &car.key) {
         return Sound { car: Car { bank: Some(bank), ..car }, volumes, problem: None };
     }
-    // A built-in car without a bank of its own plays its reference car's, when the player has it.
-    let reference = || {
-        let id = car.vehicle_folder()?.file_name()?.to_str()?;
-        installed(crate::builtin_cars::reference_bank(id)?)
-    };
-    let bank = found.or_else(|| car.bank.clone()).or_else(reference);
+    let bank = found.or_else(|| car.bank.clone());
     Sound { car: Car { bank, ..car }, volumes, problem }
 }
 
@@ -337,7 +331,8 @@ fn sorted_files(dir: &Path) -> Vec<PathBuf> {
 }
 
 /// The spec car of the folder `folder` (`<player>/vehicles/<id>/`): `car.json` beside its one model
-/// (`Cars/<model>/<file>.sgc`) and its one sound bank (`AudioFMOD/<bank>.bank`), raced in slot 5. A folder
+/// (`Cars/<model>/<file>.sgc`) and its sound, one bank (`AudioFMOD/<bank>.bank`) or its engine loops (`Engine/`,
+/// `rbr_sound::loop_bank`), raced in slot 5. A folder
 /// without a readable `car.json`, more than one model or bank, or no model and no retail stand-in (D3,
 /// `no_retail`) lists as unavailable with the reason, like a broken stage. A spec with no `ngp` namespace lists
 /// ([`Car::no_ngp`]): the physical car drives it, NGP's physics refuse it ([`crate::physics::PhysicsProfile::refusal`]). Its
@@ -415,7 +410,7 @@ fn spec_car(folder: &Path, retail: &[cars::CarEntry], no_retail: bool) -> Car {
         })
         .collect();
     let (bank, bank_problem) = match banks.len() {
-        0 => (None, None),
+        0 => (Some(folder.join("Engine")).filter(|p| p.is_dir()), None),
         1 => (Some(banks[0].clone()), None),
         _ => (None, Some("more than one sound bank in AudioFMOD/: a spec car folder holds one".to_owned())),
     };
@@ -1313,6 +1308,9 @@ mod tests {
         std::fs::create_dir_all(&bare).unwrap();
         write_spec(&bare, "Bare Spec", false);
         model(&bare, "bare", "bare");
+        // One with engine loops of its own.
+        let folder_engine = bare.join("Engine");
+        std::fs::create_dir_all(&folder_engine).unwrap();
         // One with two banks.
         let loud = vehicles.join("Loud");
         std::fs::create_dir_all(loud.join("AudioFMOD")).unwrap();
@@ -1352,6 +1350,7 @@ mod tests {
         // A spec with no `ngp` namespace lists as available, marked as having no NGP data (the physical car drives it).
         let bare = by_name("Bare Spec");
         assert_eq!((bare.unavailable(), bare.no_ngp), (None, true));
+        assert_eq!(bare.bank, Some(folder_engine), "its own loops are its sound");
         assert!(!car.no_ngp);
         // A rescan replaces them (a removed folder goes), and set_community_cars keeps them.
         std::fs::remove_dir_all(&loud).unwrap();
@@ -1426,29 +1425,23 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// A built-in car without a bank plays its reference car's when the player has it (in the cars folder, else the
-    /// game's); a bank of its own or the ini's comes first, and without it the default bank stays.
+    /// A built-in car plays its own engine loops whatever banks are installed; only a bank the player asks for replaces
+    /// them.
     #[test]
-    fn a_builtin_car_plays_its_reference_banks() {
-        let dir = crate::test_dir("catalog-reference-bank");
+    fn a_builtin_car_plays_its_own_loops() {
+        let dir = crate::test_dir("catalog-own-loops");
         let (cars, game) = (dir.join("cars"), dir.join("game"));
-        let golf =
-            Car { physics: Physics::Spec(dir.join("vehicles/vw-golf-ii-gti-16v-gra/car.json")), ..Car::default() };
-        let other = Car { physics: Physics::Spec(dir.join("vehicles/other/car.json")), ..Car::default() };
-        let bank = |car: &Car| with_player_sound(car.clone(), &dir, &game).car.bank;
-        assert_eq!(bank(&golf), None, "no bank installed: the default bank");
-        std::fs::create_dir_all(game.join("AudioFMOD")).unwrap();
-        std::fs::write(game.join("AudioFMOD/golf_mk2_grpa.bank"), b"bank").unwrap();
-        assert_eq!(bank(&golf), Some(game.join("AudioFMOD/golf_mk2_grpa.bank")));
-        assert_eq!(bank(&other), None, "only a car with a reference");
-        let own = dir.join("vehicles/vw-golf-ii-gti-16v-gra/AudioFMOD/own.bank");
-        assert_eq!(bank(&Car { bank: Some(own.clone()), ..golf.clone() }), Some(own));
-        std::fs::create_dir_all(cars.join("AudioFMOD")).unwrap();
-        std::fs::write(cars.join("AudioFMOD/Golf_mk2_GrpA.bank"), b"bank").unwrap();
-        assert_eq!(bank(&golf), Some(cars.join("AudioFMOD/Golf_mk2_GrpA.bank")), "the player's folder first");
-        std::fs::write(cars.join("AudioFMOD/Other.bank"), b"bank").unwrap();
-        std::fs::write(cars.join("AudioFMOD/AudioFMOD.ini"), "[Car05]\nbankName=Other\n").unwrap();
-        assert_eq!(bank(&golf), Some(cars.join("AudioFMOD/Other.bank")), "the ini's bank before the reference's");
+        let folder = dir.join("vehicles/vw-golf-ii-gti-16v-gra");
+        let own = folder.join("Engine");
+        let golf = Car { physics: Physics::Spec(folder.join("car.json")), bank: Some(own.clone()), ..Car::default() };
+        let bank = || with_player_sound(golf.clone(), &dir, &game).car.bank;
+        for root in [&cars, &game] {
+            std::fs::create_dir_all(root.join("AudioFMOD")).unwrap();
+            std::fs::write(root.join("AudioFMOD/Golf_mk2_GrpA.bank"), b"bank").unwrap();
+        }
+        assert_eq!(bank(), Some(own));
+        std::fs::write(cars.join("AudioFMOD/AudioFMOD.ini"), "[Car05]\nbankName=Golf_mk2_GrpA\n").unwrap();
+        assert_eq!(bank(), Some(cars.join("AudioFMOD/Golf_mk2_GrpA.bank")), "the player's choice");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
