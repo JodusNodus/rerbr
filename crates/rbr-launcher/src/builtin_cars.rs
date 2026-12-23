@@ -257,6 +257,7 @@ mod tests {
             assert!(spec.namespaces.is_empty(), "{id}: {:?}", spec.namespaces.keys());
             assert!(!spec.name.trim().is_empty() && spec.group.is_some() && spec.year.is_some(), "{id}");
             assert!(spec.driveline.layout.is_some(), "{id}: no drive layout");
+            assert!(crate::catalog::spec_gearbox(&spec.driveline).is_some(), "{id}: no gearbox kind and engagement");
             // Provenance and licence.
             assert!(car.join("sources.md").is_file(), "{id}: no sources.md");
             let about = std::fs::read_to_string(car.join("MODEL.md")).unwrap();

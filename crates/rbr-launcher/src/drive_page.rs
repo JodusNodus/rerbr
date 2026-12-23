@@ -405,9 +405,15 @@ impl Form {
         }
     }
 
-    /// The advanced H-shifter's gearbox of the car, kept for the car.
+    /// The advanced H-shifter's gearbox of the car: its spec's where that states one, else the player's, kept for the car.
     fn gearbox_row(&mut self, rows: &mut Rows) {
-        let Some(car) = self.car().map(|c| c.name.clone()) else { return };
+        let Some((car, stated)) = self.car().map(|c| (c.name.clone(), c.gearbox)) else { return };
+        if let Some(gearbox) = stated {
+            labelled(rows, "Gearbox", "The gearbox this car has, from its specification", |ui| {
+                ui.label(gearbox_label(gearbox))
+            });
+            return;
+        }
         let tip = "The car's gearbox for the advanced H-shifter, kept for this car. Sequential: the gear up and down \
                    actions, with the game's gearbox aids. H-pattern: the shifter's gears need the clutch or matched \
                    revs, without Clutch Help and the automatic gearbox; dog gears go in without the clutch within a \

@@ -6,8 +6,10 @@ use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
+use rbr_car_spec::car::{GearEngagement, GearboxKind};
 use rbr_formats::{car_pack, cars, fmod_ini, rbz, rsf, stage_files};
 use rbr_gameplay::weather::{self, Preset, Season, Weather};
+use rbr_input::shifter::{CarBox, Engagement};
 
 use crate::car_packs::{self, StoredModel};
 
@@ -101,6 +103,8 @@ pub struct Car {
     /// A spec car whose `car.json` has no `ngp` namespace: it has no NGP data, so only the physical car
     /// ([`crate::physics::PhysicsProfile::Physical`]) drives it.
     pub no_ngp: bool,
+    /// The gearbox its `car.json` states ([`spec_gearbox`]); without one the player picks it on the Drive page.
+    pub gearbox: Option<CarBox>,
 }
 
 impl Default for Car {
@@ -121,6 +125,7 @@ impl Default for Car {
             added: false,
             found_in: Vec::new(),
             no_ngp: false,
+            gearbox: None,
         }
     }
 }
@@ -305,6 +310,7 @@ fn rsf_cars(install: &Path, root: &Path) -> Result<Vec<Car>, String> {
                 added: false,
                 found_in: Vec::new(),
                 no_ngp: false,
+                gearbox: None,
             }
         })
         .collect())
@@ -334,6 +340,19 @@ fn sorted_files(dir: &Path) -> Vec<PathBuf> {
         .unwrap_or_default();
     files.sort();
     files
+}
+
+/// The gearbox a spec states whole: a sequential one, or an H-pattern one with how its gears go in (an Assetto Corsa
+/// import knows the pattern alone).
+pub(crate) fn spec_gearbox(driveline: &rbr_car_spec::car::Driveline) -> Option<CarBox> {
+    let engagement = driveline.gear_engagement.map(|e| match e {
+        GearEngagement::Synchro => Engagement::Synchro,
+        GearEngagement::Dog => Engagement::Dog,
+    });
+    match driveline.gearbox_kind? {
+        GearboxKind::HPattern => engagement.map(|engagement| CarBox { engagement, sequential: false }),
+        GearboxKind::SequentialManual | GearboxKind::SequentialPaddle => Some(crate::settings::SEQUENTIAL),
+    }
 }
 
 /// The spec car of the folder `folder` (`<player>/vehicles/<id>/`): `car.json` beside its one model
@@ -371,7 +390,8 @@ fn spec_car(folder: &Path, retail: &[cars::CarEntry], no_retail: bool) -> Car {
         .to_owned()
     });
     let no_ngp = !spec.namespaces.contains_key("ngp");
-    let car = Car { name, group: spec.group.clone(), year: spec.year, drive_train, no_ngp, ..base };
+    let gearbox = spec_gearbox(&spec.driveline);
+    let car = Car { name, group: spec.group.clone(), year: spec.year, drive_train, no_ngp, gearbox, ..base };
     // Exactly one model: `Cars/<model>/<file>.sgc`.
     let mut models: Vec<(String, String)> = Vec::new();
     if let Ok(entries) = std::fs::read_dir(folder.join("Cars")) {
@@ -475,6 +495,7 @@ fn added_car(cars: &Path, retail: &[cars::CarEntry], no_retail: bool, stored: &c
         added: true,
         found_in: vec![crate::sources::PLAYER.to_owned()],
         no_ngp: false,
+        gearbox: None,
     }
 }
 
@@ -1270,6 +1291,22 @@ mod tests {
         assert_eq!(spec.setup_keys(), ["spec-evo"]);
         assert_eq!(spec_key("Evo_NGP7"), "spec-evongp7");
         assert_ne!(spec_key("Evo_NGP7"), pack_key("Evo_NGP7"));
+    }
+
+    /// A sequential box or an H-pattern with its engagement is the car's; a pattern alone leaves the pick to the player.
+    #[test]
+    fn a_spec_s_gearbox_is_the_car_s_when_it_is_stated_whole() {
+        let of = |kind, engagement| {
+            let driveline =
+                rbr_car_spec::car::Driveline { gearbox_kind: kind, gear_engagement: engagement, ..Default::default() };
+            spec_gearbox(&driveline).map(CarBox::arg)
+        };
+        assert_eq!(of(Some(GearboxKind::HPattern), Some(GearEngagement::Synchro)), Some("synchro"));
+        assert_eq!(of(Some(GearboxKind::HPattern), Some(GearEngagement::Dog)), Some("dog"));
+        assert_eq!(of(Some(GearboxKind::SequentialPaddle), None), Some("sequential"));
+        assert_eq!(of(Some(GearboxKind::SequentialManual), Some(GearEngagement::Dog)), Some("sequential"));
+        assert_eq!(of(Some(GearboxKind::HPattern), None), None);
+        assert_eq!(of(None, None), None);
     }
 
     /// The spec cars of `vehicles/<id>/`: one folder per car, listed from its `car.json` with its one model

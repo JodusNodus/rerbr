@@ -46,7 +46,8 @@ vw-golf-ii-gti-16v-gra/
 
 The car description of `rbr-car-spec` (`notes/car-model.md`): `name`, `group`, `year`, the physics core (mass,
 inertia, engine, driveline, suspension, tyres, brakes, aero, setups) and `lights`. **Checked:** it reads, and `name`,
-`group`, `year` and the drive layout are set.
+`group`, `year`, the drive layout and the gearbox are set: `driveline.gearbox_kind`, and for an `h_pattern` box
+`driveline.gear_engagement` (`synchro` or `dog`). The advanced H-shifter uses that gearbox; the player does not pick one.
 
 A car we ship holds the core alone, no simulator namespace (**checked**). NGP's physics needs an `ngp` namespace;
 the launcher fills it on the player's machine from the NGP packs the player has, keeping the core.
