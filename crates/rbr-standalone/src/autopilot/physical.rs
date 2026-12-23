@@ -430,10 +430,11 @@ pub fn drive_physical(
         let fx = d.effects();
         let most = |words: &mut dyn Iterator<Item = f32>| words.fold(0.0f32, |m, w| m.max(w.abs()));
         eprintln!(
-            "physical: the wheel words at the end, the most of the four wheels: top mount {:.3} up / {:.3} side, steering rod {:.3}, hub {:.3}",
+            "physical: the wheel words at the end, the most of the four wheels: top mount {:.3} up / {:.3} side, steering rod {:.3}, control arm {:.3}, hub {:.3}",
             most(&mut fx.top_mount.iter().map(|w| w[0])),
             most(&mut fx.top_mount.iter().map(|w| w[1])),
             most(&mut fx.steering_rod.iter().copied()),
+            most(&mut fx.control_arm.iter().copied()),
             most(&mut fx.hub.iter().copied())
         );
     }

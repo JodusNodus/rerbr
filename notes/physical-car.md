@@ -249,7 +249,7 @@ the same file (nothing is special-cased). The field's times are the pace model's
 `--physics physical --live` takes `--saves`/`--profile`, `--replay-out` and `--replay` (not the headless autopilot's
 saves, `--frames-out`, championships). The launcher's `keeps_records()` is gone: a physical
 drive writes `--save-replay`, `--saves`, `--best-ghost`/`--save-ghost` and logs its time as any physics, under
-`PhysicsId::current("physical")` (0.1.27 since [double wishbones run on their own arms](#double-wishbone-0127), 0.1.26 since [the collision hull stands at the model's origin](physical-car-validation.md#hull-ride-height-0126), 0.1.25 since [NGP's diff locks are converted at import](physical-car-validation.md#ngp-locks-at-import-0125), 0.1.24 since the [quattros' gravel lock](physical-car-validation.md#quattro-gravel-lock-0124), 0.1.23 since [each surface's own wheel pose](physical-car-validation.md#wheel-pose-per-surface-0123), 0.1.20 since [matching imported packs by physics](physical-car-validation.md#gvrc-gravel-comparison-0120), 0.1.19 since the [Physical gravel defaults](physical-car-validation.md#physical-gravel-defaults-0119), 0.1.18 since the [pack wheel and engine input changes](physical-car-validation.md#ngp-pack-defaults-0118), 0.1.17 since the stage-coordinate precision fix, 0.1.16 since gravel displacement and the implicit viscous differential, 0.1.15 since the Golf gravel and tarmac setups, 0.1.14 since the ground seam correction, 0.1.13 since low-speed rolling heat follows the applied torque, 0.1.12 the hub, brake work and gravel changes, 0.1.11 the wheel spin reaction and brake wall frame fixes, 0.1.10 the coupled driveline and chassis integration changes below, 0.1.9 the wheel, driveline and collision fixes; 0.1.8 the road roughness removed (the car moves as at 0.1.6), 2026-12-19; 0.1.7 the road's roughness under the stage mesh; 0.1.6 the Golf's rally top mount, 2026-12-18; 0.1.5 the boot without NGP, the start at the stage's StartLocation, 2026-12-18; 0.1.4 the kinetic grip on hard surfaces; 0.1.3 the ground query's true tree bounds and edge rays and the wheel-load damage rules, 2026-12-18; 0.1.2 damage phases 2-3 and the prop manifold; its line `physical@0.1.0` holds records, times and ghosts, a replay runs only on
+`PhysicsId::current("physical")` (0.1.30 since [swing axles](#swing-axle-0130) and their jacking, 0.1.29 since [the brakes turn their knuckles and the static camber stands at rest](#braked-wheels-and-the-stance-at-rest-0129), 0.1.28 since [a hit's size is its crush](physical-damage.md#crush-how-big-a-hit-is-since-0128-replaces-phase-1s-impulse-per-point) and [wheels meet rocks and kerbs](physical-damage.md#wheels-against-rocks-and-kerbs-since-0128), 0.1.27 since [double wishbones run on their own arms](#double-wishbone-0127), 0.1.26 since [the collision hull stands at the model's origin](physical-car-validation.md#hull-ride-height-0126), 0.1.25 since [NGP's diff locks are converted at import](physical-car-validation.md#ngp-locks-at-import-0125), 0.1.24 since the [quattros' gravel lock](physical-car-validation.md#quattro-gravel-lock-0124), 0.1.23 since [each surface's own wheel pose](physical-car-validation.md#wheel-pose-per-surface-0123), 0.1.20 since [matching imported packs by physics](physical-car-validation.md#gvrc-gravel-comparison-0120), 0.1.19 since the [Physical gravel defaults](physical-car-validation.md#physical-gravel-defaults-0119), 0.1.18 since the [pack wheel and engine input changes](physical-car-validation.md#ngp-pack-defaults-0118), 0.1.17 since the stage-coordinate precision fix, 0.1.16 since gravel displacement and the implicit viscous differential, 0.1.15 since the Golf gravel and tarmac setups, 0.1.14 since the ground seam correction, 0.1.13 since low-speed rolling heat follows the applied torque, 0.1.12 the hub, brake work and gravel changes, 0.1.11 the wheel spin reaction and brake wall frame fixes, 0.1.10 the coupled driveline and chassis integration changes below, 0.1.9 the wheel, driveline and collision fixes; 0.1.8 the road roughness removed (the car moves as at 0.1.6), 2026-12-19; 0.1.7 the road's roughness under the stage mesh; 0.1.6 the Golf's rally top mount, 2026-12-18; 0.1.5 the boot without NGP, the start at the stage's StartLocation, 2026-12-18; 0.1.4 the kinetic grip on hard surfaces; 0.1.3 the ground query's true tree bounds and edge rays and the wheel-load damage rules, 2026-12-18; 0.1.2 damage phases 2-3 and the prop manifold; its line `physical@0.1.0` holds records, times and ghosts, a replay runs only on
 its exact version). The frame digest of a physical drive is `Physical::digest` (NGP's parked car never changes). A replay
 rebuilds the car from the header's `--car-pack` or `--car-spec` and from its own `.rrp.setup` copy of the drive's setup file
 (any kind of file: `keep_setup` copies bytes; the loader `race::setup_root` reads it), runs the drive's frames and compares
@@ -1802,14 +1802,38 @@ the table its other data gives, as before.
 - Converted AC cars also got their centre of gravity's height (it stood on the ground since `796dc065b`) and the hubs
   beside the body's inertia (`ac-cars.md`): the settled centre is within 5 mm (median) of AC's. 5 of the 431 cars
   diverge at rest, 20 before.
-- Open: AC cars on a strut settle about 2.6 deg more negative and 100 mm narrower than AC states (the static camber is
-  laid on the hanging pose). 41 of 581 wishbone axles keep the reference pack's helper spring, which softens AC's wheel
+- Open: 41 of 581 wishbone axles keep the reference pack's helper spring, which softens AC's wheel
   rate (Escort Mk II rear 16 kN/m for 39).
 - Version 2 files (AC cars added before 2026-12-11) read again: a garage range under an NGP name whose value has a core
   field since moves to it (`rename_ranges`). They have no free lengths or bump stops, and a kept axle at the reference's
   wheelbase, so they ride on fallbacks: add such a car again.
 
-## Swing axle
+## Braked wheels and the stance at rest (0.1.29)
+
+- Outboard brakes: the caliper's torque works on the suspension through its knuckle's turn about the axle with travel
+  (`Pose::spin_turn`, rad per m, from the linkage's own table; 0 on the straight path). `driveline/state/solve.rs` gives the
+  torque each brake took, `advance_hubs` adds `T spin_turn` to the hub's push. With the tyre's force through the contact
+  point's path this is the wheel held to its knuckle. Drive torque reacts at the final drive, on the body, as before.
+- Check (`validation_static.rs` S2): 0.5 g with the wheels held pitches the Golf 0.301 deg, the textbook 0.330 (0.538 without the
+  knuckles' turn). At a 0.5 pedal from 108 km/h the nose dips 0.59 deg (0.81 before), the tail rises 9.7 mm (19), loads unchanged.
+- `static_camber_deg` and `static_toe_deg` are the wheels' with the car at rest, as the spec defines them. They were laid on
+  the hanging pose, which the linkage then changed on the way down. `build.rs` solves both at `Corner::rest_travel`
+  (springs and bump rubber under the corner's weight). A double wishbone's points are at rest already. A car that states
+  neither (an NGP pack) keeps its pose.
+
+| Golf at rest, front / rear | stated | stood before | stands now |
+| --- | --- | --- | --- |
+| tarmac camber, deg | -1.75 / -1.50 | -2.54 / -2.24 | -1.75 / -1.50 |
+| tarmac toe-in, deg | 0.00 / 0.30 | -0.14 / 0.38 | 0.00 / 0.30 |
+| gravel camber, deg | -1.25 / -0.80 | -2.40 / -1.97 | -1.25 / -0.80 |
+| gravel toe-in, deg | 0.07 / 0.45 | -0.13 / 0.56 | 0.07 / 0.45 |
+
+- A variant changes where the wheels hang, not where the body's points are: its centre of gravity is the body's. The Golf's
+  gravel variant raised it by the ride a second time (60 mm). Pads and setups after the three:
+  [Golf setups](physical-car-validation.md#golf-setups-0129).
+- A rear strut's `static_toe_deg` is on its spin axis (ignored before: only a steered strut has a rod to trim).
+
+## Swing axle (0.1.30)
 
 An axle whose core has `kind` swing axle and `suspension[w].lower_arm_pivot` and `lower_arm_axis` turns each wheel with its
 half axle about that line (`Kinematics::swing_axle`, `Source::SwingAxle`): through the joint at the final drive and the
@@ -1821,7 +1845,7 @@ static camber of its own. NGP has no such linkage: a filled pack keeps the refer
   2 mm of lift at -3 deg of rest camber, 6 mm at 0 deg (the step steer's sideslip 28 deg for 15). The limit is now zero
   (`suspension.rs path_ratio`). The Golf's lowest is 0.79 of the load, so it is unchanged.
 - The caliper sits on the half axle's casing, so its torque works through the casing's turn about the axle
-  ([braked wheels](#braked-wheels-and-the-stance-at-rest-0128)); the shaft's drive torque reacts at the final drive, on the body.
+  ([braked wheels](#braked-wheels-and-the-stance-at-rest-0129)); the shaft's drive torque reacts at the final drive, on the body.
 
 ## Real wheels (`physics/wheel-mass`)
 

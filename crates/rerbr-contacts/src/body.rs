@@ -285,6 +285,28 @@ impl BodyShape {
         self.origin + self.axes * self.template.samples[k]
     }
 
+    /// How squarely the face `p` (world, on the surface) lies on meets an object that pushes along `n` (1 head-on, 0
+    /// edge-on), taking the squarest of an edge's faces, and `p` moved a little onto that face, off its edges.
+    pub(crate) fn facing(&self, p: Vec3, n: Vec3) -> (f32, Vec3) {
+        const ON: f32 = 0.02;
+        const INWARDS: f32 = 0.05;
+        let (l, against) = (self.local(p), -(self.axes.transpose() * n));
+        let hull = &self.template.hull;
+        let on = |q: Vec3, (m, d): (Vec3, f32), within: f32| (m.dot(q) - d).abs() < within;
+        let Some(&face) = hull
+            .planes
+            .iter()
+            .filter(|&&plane| on(l, plane, ON))
+            .max_by(|a, b| a.0.dot(against).total_cmp(&b.0.dot(against)))
+        else {
+            // Inside the body: an object's corner that entered it.
+            return (1.0, p);
+        };
+        let corners: Vec<Vec3> = hull.vertices.iter().copied().filter(|&v| on(v, face, 1e-3)).collect();
+        let middle = corners.iter().sum::<Vec3>() / corners.len().max(1) as f32;
+        (face.0.dot(against), p + self.axes * ((middle - l) * INWARDS))
+    }
+
     fn local(&self, p: Vec3) -> Vec3 {
         self.axes.transpose() * (p - self.origin)
     }

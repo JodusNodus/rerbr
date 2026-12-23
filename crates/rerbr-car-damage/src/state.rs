@@ -42,6 +42,8 @@ pub mod at {
     /// The wheels' damage records (0x38 each): the top mount's side deflection is at +4.
     pub const WHEEL_RECORD: u32 = 0x3C04;
     pub const TOP_MOUNT_SIDE: u32 = 0x3C08;
+    /// The wheels' control arms (at +0xC of the records; ours alone writes them).
+    pub const CONTROL_ARM: u32 = 0x3C10;
     /// The hinged bodies' lock and break words (0xC each, 4), the mounted bodies' state words (4 each).
     pub const HINGED_LOCK: u32 = 0x3D84;
     pub const HINGED_BODY: u32 = 0x3D88;

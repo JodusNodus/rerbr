@@ -116,6 +116,34 @@ pub struct GroundHit {
     pub water_depth: Option<f32>,
 }
 
+/// A wheel as the finder of what stands against it sees it, world: the tyre as a cylinder about its axle.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WheelDisc {
+    pub centre: [f32; 3],
+    /// The axle's unit direction, out of the car.
+    pub axle: [f32; 3],
+    pub velocity: [f32; 3],
+    pub radius: f32,
+    pub half_width: f32,
+    /// The ground under the wheel at the last step, the point and the unit normal, where there was any.
+    pub ground: Option<([f32; 3], [f32; 3])>,
+}
+
+/// Something that stands against a wheel beside the ground under it (a rock, a kerb's edge, a post), world.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum WheelObstacle {
+    /// Against the tread: the line on it nearest the axle, within the tyre's width.
+    Tread([[f32; 3]; 2]),
+    /// Against the wheel's outer or inner face: its point furthest past that face.
+    Side { at: [f32; 3], outer: bool },
+}
+
+impl WheelObstacle {
+    /// How far an obstacle has to stand over the ground under the wheel to count, m: less is the road's own roughness,
+    /// and the top of a kerb the wheel already stands on.
+    pub const STANDS: f32 = 0.02;
+}
+
 /// What the stage's brake wall (the invisible boundary, the `.col` wall quadtree) holds at the car's position: the
 /// values NGP's car step reads from its raycast and the velocity clamp's two limits. The wall acts on the car's
 /// centre of gravity; its response is the clamp `rbr_physics`' `E46Impulse::Impulse640` runs.

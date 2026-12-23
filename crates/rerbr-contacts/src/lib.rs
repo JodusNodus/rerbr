@@ -16,12 +16,15 @@
 //!   the penetration worked off in time, not in steps, by a [`Push`] on the pose alone (split impulse), not by
 //!   velocity.
 //!
+//! - [`crush`](fn@crush): how deep the step's impulses crush the body, over the part of it the object reaches.
+//! - [`wheel::against`]: what stands against a wheel beside its ground, for the car's own step to push it by.
 //! - [`Props`] (`props`): the movable props as bodies of their own, stepped with the car's contacts in one solve.
 //!
 //! Material values: `notes/vehicle-dynamics-evidence.md` (source ids there); the solver's own settings are labelled
 //! as such.
 
 mod body;
+mod crush;
 mod find;
 #[cfg(test)]
 mod fixtures;
@@ -29,7 +32,9 @@ mod manifold;
 mod props;
 mod scenery;
 mod solve;
+pub mod wheel;
 pub use body::{BodyShape, BodyTemplate, SAMPLE_SPACING};
+pub use crush::{crush, Crush, Objects, POLE_STIFFNESS, SPRINGBACK};
 pub use find::{find, find_held, ground_friction, ground_frictions, held, query_bounds, Contact, Held, Source};
 pub use props::{PropObject, PropPose, Props, PropsStats};
 pub use scenery::{Hull, Placement, Scenery};

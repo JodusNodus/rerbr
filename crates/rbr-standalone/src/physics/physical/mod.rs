@@ -22,6 +22,7 @@
 mod build;
 mod car;
 mod damage;
+mod doors;
 mod ffb;
 mod game;
 mod payload;

@@ -31,7 +31,7 @@ Hsu & Gerdes (affine trail); ISO 4138 (steady circle), ISO 7401 (step steer). Th
 | --- | --- | --- | --- | --- |
 | S1 | Static axle loads `W b/L`, `W a/L` (the tyres' patches let go as `Car::settle` does: a car dropped keeps ~900 N of scrub in a front patch, 0.5 % of the axle load) | 6975 / 4209 N | 6974 / 4211 N | matches (0.03 %) |
 | S2 | Braking 0.5 g: load transfer `m_s a h_s/L` (the sprung body pushed, the hubs not) | 1025 N | 1033 N (front 8016 against 8000) | matches (0.2 % of the axle load) |
-| S2 | Pitch gradient (ride rates in series with the tyre, the contact point's `j_x`) | 0.88 deg/g | 0.89 deg/g | matches (+1 %) |
+| S2 | Pitch at 0.5 g, the wheels held by the brakes (ride rates in series with the tyre, the contact point's `j_x` with the wheel held to its knuckle; 0.1.29) | 0.330 deg | 0.301 deg | −9 %. Before 0.1.29 the brakes did not turn the knuckles: 0.54 for 0.54 |
 | S3 | Roll gradient `(m_s a (h_s-h_rc) + sum K_a M_geo,a / K_t,a)/(K_f+K_r-W_s (h_s-h_rc))`: roll axis through the two roll centres, the body's mass and CG, the tyres in series, and each axle's geometric transfer deflecting its tyres (`M_geo = m_s a share rc`, `K_t = k_t t^2/2`) | 1.83 deg/g | 1.87 deg/g | matches (+2.4 %, the Golf's stated 250 kN/m tyre). The earlier +7 % (+10.5 % on 250 kN/m) was the tyre term missing from the theory |
 | S3 | Lateral transfer per wheel: the elastic share `K_a (phi - M_geo/K_t)` plus the geometric share `M_geo` over the track (front/rear) | 662 / 433 N | 686 / 438 N | matches (+3.6 %, +1.2 %) |
 | R1 | Heave and pitch frequencies (sprung body and quarter-car hubs, dampers at 0.1) | 2.283 / 2.633 Hz | 2.297 / 2.568 Hz | +0.6 %, −2.5 % |
@@ -225,6 +225,8 @@ The Golf's three defaults, `default-tarmac`, `default-gravel`, `default-snow` (`
 Wheel-off steps (all four wheels, one stage) are within noise: 345 at 5,4 5637 -> 5697 (8,6: 5732 stuck at 12.3 km -> 9294 to the finish), tarmac unchanged (179: 1156 / 2461). No droop-stop hit in any whole-stage run of gravel 345/158, snow 389/162 or tarmac; 615 8,6 rolled runs only. The two snow rows that got worse (162 8,6 and 615 5,4) are the rolling runs named above: 615 5,4 is a roll in 3 of 5 setups tried (+10, +20 mm and the platform variants) and survives in the others, 162 at 8,6 rolled with +20 mm and not with 0, +10 or +30 mm.
 
 **Figures** (`handling_probe SPEC figures`, pad runs; Golf running mass, CG as the car rests):
+
+The gravel columns are of a centre of gravity 60 mm too high (corrected in [0.1.29](#golf-setups-0129)).
 
 | | tarmac | gravel before | gravel / snow after |
 | --- | --- | --- | --- |
@@ -534,6 +536,42 @@ Autopilot at `--plan 6,5`, first 72000 steps per stage, one pass each. On gravel
 Peak absolute sideslip fell from 3.54/9.89/3.11° to 3.05/9.80/3.01°. Mean absolute steering torque at
 0.3–0.6 lateral g rose 6/7/5% (100-sample moving averages of g and torque). On tarmac 179/504 it rose
 5/4%, peak sideslip 4.43/2.93° to 4.09/2.94°. These are short sections, with no established stage time gain.
+
+## Golf setups (0.1.29)
+
+After the brakes' reaction, the stance at rest and the body-fixed centre of gravity
+([what changed](physical-car.md#braked-wheels-and-the-stance-at-rest-0129)). Pads as in 0.1.15; before is 0.1.27.
+
+| Metric | Tarmac before | after | Gravel before | after | Snow before | after |
+|---|---:|---:|---:|---:|---:|---:|
+| Peak lateral g | 1.17 | 1.17 | 0.876 | 0.890 | 0.70 | 0.70 |
+| Threshold stop from 100 km/h, m | 39.6 | 37.6 | 51.9 | 50.0 | 59.4 | 59.7 |
+| Full pedal from 100 km/h, m | 41.4 | 41.3 | 46.7 | 46.6 | 57.3 | 57.2 |
+| Lift, yaw rate after 1 s, deg/s | 3.47 | 3.83 | 3.25 | 3.00 | 1.88 | 1.81 |
+| Braking in a turn, yaw rate after 1 s, deg/s | -8.1 | -7.6 | 7.7 | 11.9 | 4.6 | 4.4 |
+| Braking in a turn, sideslip gained, deg | -0.95 | -0.96 | 5.7 | 6.9 | 5.5 | 5.3 |
+
+- Setups: snow's front brake share 0.78 -> 0.77, the ideal at its 0.67 g with the lower centre of gravity (0.76 stops in 59.0 m and
+  turns in 5.9 deg/s). Tarmac and gravel keep theirs.
+- Gravel turns in more under brakes because the centre of gravity came down 60 mm (the old physics does it with the new spec:
+  12.2 deg/s). Of the brake share, rear toe, rear camber and front bar only the share moves it (0.83: 10.1 deg/s, 52.9 m),
+  against the shorter stop, so 0.79 stays.
+- The raised centre of gravity tipped the gravel car over on a hard plane at a tarmac's grip, braking in a turn from 80 km/h at 0.3
+  lock (73 deg of roll; 5 deg now). At rest 0.546 m high (0.609), static stability factor 1.32 (1.19).
+- Whole RSF stages on the autopilot, time s and greatest sideslip deg over 10 m/s, before (0.1.27) and after:
+
+| Stage, plan | before | after |
+|---|---|---|
+| gravel 158, 8,6 | 437.8, 9.0 | 441.0, 7.4 |
+| gravel 180, 6,5 | 624.7, spun | 616.8, 32 |
+| gravel 345, 8,6 | 1415, 9.2 | 1427, 9.1 (belly on the ground 1 step before, 0 now) |
+| snow 162, 5,4 | 172.1, 4.7 | 171.8, 4.1 |
+| snow 389, 8,6 | 170.3, 8.2 | 170.1, 7.3 |
+| tarmac 179, 6,5 | 622.6, 4.3 | 622.3, 4.3 |
+| tarmac 504, 6,5 | 255.7, 4.9 | stuck at the 4 km hairpin |
+
+  At that hairpin both overshoot by 8 m on the same line within 0.5 m (the autopilot's known fault there); the one got off
+  the bank it lands on.
 
 ## Viscous differential under braking (0.1.16)
 
