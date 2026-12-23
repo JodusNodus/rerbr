@@ -14,7 +14,9 @@ import voice
 
 RATE = 44100
 USE = np.flatnonzero((BANDS > 150) & (BANDS < 5200))
-STATES = [(on, rpm) for on in (True, False) for rpm in (4000, 5000, 6000, 7000)]
+# The speeds each engine is compared at.
+SPEEDS = {"i3t": (4000, 5000, 6000), "i4": (5000, 6000, 7000, 8000), "v8": (3000, 4000, 5000, 6000)}
+STATES = []
 NAMES = list(voice.VALUES)
 SOURCES, CLIPS, CAR = [], [], None
 
@@ -64,9 +66,10 @@ def loss(x):
 def main():
     global CAR
     CAR = sys.argv[1]
+    STATES.extend((on, rpm) for on in (True, False) for rpm in SPEEDS.get(CAR, (4000, 5000, 6000, 7000)))
     CLIPS.extend(json.load(open(p))["at"] for p in sys.argv[3:])
     for on, rpm in STATES:
-        raw = raw_loop(sys.argv[2], on, rpm)
+        raw = raw_loop(sys.argv[2], CAR, on, rpm)
         SOURCES.append(voice.sources(CAR, on, rpm, raw[: int(round(round(rpm / 240) * 120 / rpm * RATE))]))
     start = time.time()
     # From the last fit when there is one.
@@ -89,6 +92,8 @@ def main():
         print(f"  {'on ' if on else 'off'} {rpm}: worst {g[np.abs(g).argmax()]:+.0f} at {BANDS[USE][np.abs(g).argmax()]:.0f} Hz, typical {np.abs(g).mean():.1f} dB")
     print("  ", {k: round(x, 4) for k, x in v.items()})
     print("   at its limit:", [n for n, u in zip(NAMES, best.x) if u < 0.03 or u > 0.97])
+    # Read again: another engine's fit may have written since.
+    voices = json.load(open(saved))
     voices[CAR] = {k: round(x, 4) for k, x in v.items()}
     with open(saved, "w") as f:
         json.dump(voices, f, indent=1)

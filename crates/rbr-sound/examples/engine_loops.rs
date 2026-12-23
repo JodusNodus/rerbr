@@ -1,15 +1,15 @@
 //! Renders engine sounds over one drive through the game's mixer, level-matched, to choose between them by ear:
 //! `engine_loops OUT_DIR TRACE.csv NAME=SOURCE...`, writing `OUT_DIR/NAME-{inside,outside}.wav`.
 //!
-//! `TRACE.csv` has `t,rpm,throttle` rows (`scripts/engine-loops/trace.py`). A SOURCE is `default` (the default
-//! four-cylinder bank), an FMOD `.bank`, or a car's `Engine/` folder (`rbr_sound::loop_bank`).
+//! `TRACE.csv` has `t,rpm,throttle` rows (`scripts/engine-loops/trace.py`). A SOURCE is a default bank's kind (`I3`,
+//! `I4`, `I4Turbo`, `Boxer4`, `I5`, `I6`, `V8`), an FMOD `.bank`, or a folder of loops (`rbr_sound::loop_bank`).
 
 use std::path::Path;
 
 use rbr_formats::data::Data;
 use rbr_recording::sound::Inputs;
 use rbr_sound::data::CarBank;
-use rbr_sound::default_bank::{self, EngineParams};
+use rbr_sound::default_bank::{self, EngineType};
 use rbr_sound::fmod::FmodCar;
 use rbr_sound::mixer::Mixer;
 use rbr_sound::{Models, Scene, Sky};
@@ -17,12 +17,9 @@ use rbr_sound::{Models, Scene, Sky};
 const RATE: u32 = 44100;
 
 fn car(source: &str) -> Result<FmodCar, String> {
-    let path = Path::new(source);
-    if source == "default" {
-        let i4 = EngineParams { cylinders: 4, boxer: false, idle_rpm: 1100.0, max_rpm: 8000.0, turbo: false };
-        FmodCar::new(&default_bank::bank(&i4))
-    } else {
-        FmodCar::load(path)
+    match EngineType::ALL.into_iter().find(|kind| format!("{kind:?}") == source) {
+        Some(kind) => default_bank::of_kind(kind),
+        None => FmodCar::load(Path::new(source)),
     }
 }
 

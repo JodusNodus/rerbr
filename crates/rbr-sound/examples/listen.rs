@@ -15,7 +15,7 @@ use std::path::Path;
 use rbr_formats::data::Data;
 use rbr_recording::sound::Inputs;
 use rbr_sound::data::{CarBank, Wave};
-use rbr_sound::default_bank::{self, EngineParams};
+use rbr_sound::default_bank::{self, EngineType};
 use rbr_sound::fmod::FmodCar;
 use rbr_sound::mixer::Mixer;
 use rbr_sound::{Models, Scene, Sky};
@@ -204,7 +204,6 @@ fn main() -> Result<(), String> {
 
     // The engine: the install's `.eng` and each default bank, over the same two scenes, inside and outside.
     let scenes: [(&str, Run, f32); 2] = [("sweep", sweep, 14.0), ("lift", lift, 6.0)];
-    let banks = [("i4", 4, false), ("boxer4", 4, true), ("i5", 5, false), ("i6", 6, false), ("v8", 8, false)];
     for (view, inside) in [("inside", true), ("outside", false)] {
         for (scene, run, seconds) in scenes {
             let mut engine = |name: &str, fmod: Option<FmodCar>, bank: &CarBank, side: &str| -> Result<(), String> {
@@ -213,9 +212,9 @@ fn main() -> Result<(), String> {
                 writeln!(manifest, "Engine\t{name}\t{name}\t{side}\t{view}-{scene}\t{file}").map_err(|e| e.to_string())
             };
             engine("eng", None, &retail, "retail")?;
-            for (name, cylinders, boxer) in banks {
-                let params = EngineParams { cylinders, boxer, idle_rpm: 1000.0, max_rpm: 8000.0, turbo: false };
-                engine(name, Some(FmodCar::new(&default_bank::bank(&params))?), &ours, "ours")?;
+            for kind in EngineType::ALL {
+                let name = format!("{kind:?}").to_lowercase();
+                engine(&name, Some(default_bank::of_kind(kind)?), &ours, "ours")?;
             }
         }
     }

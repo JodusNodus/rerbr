@@ -758,22 +758,27 @@ differences (`rbr_formats::fmod`; R2 Ford Fiesta 2020 and Hdt Wdt Toyota Yaris W
 - Not checked: by ear; level against other cars (`LOUDNESS` trims it: 1.04/1.65 in-car/outside for the R2); the turbo
   one-shots and the Yaris `gear` events; the groups' faders.
 
-## Default engine banks (loop banks on the FMOD path, ours)
+## Default engine banks (loop banks on the FMOD path, ours, redone 2026-12-23)
 
-Steady-rpm loops rendered offline with DasEtwas/enginesound @ `e5fcca5` (MIT, `scripts/engine-banks/render.py`,
-configs `scripts/engine-banks/*.esc` derived from its examples: i4/i5 verbatim, boxer4 with unequal-length
-headers, i6/v8 even-fire derivations) replace the rejected synthesis, laid out as an in-memory FMOD bank
-(`rbr_sound::default_bank::bank`, `FmodCar::new`): an `engine_int`/`engine_ext` event of one looping layer per loop
-(rpm region each, auto-pitch from the loop's rpm, equal-power crossfade over rpm), on buses that dull (3 kHz,
--5 dB, from the Fiesta Rally2 bank's on/off-throttle spectra at the same rpm) and quieten off the throttle; the int
-bus adds the 1 kHz cabin low-pass. Five banks (i4, boxer4, i5, i6, v8; 1000-9000 rpm every 500, 2.0 s seamless,
-44.1 kHz mono, each loop -16 dBFS RMS, OGG q4, 1.82 MB), picked by cylinders plus a Subaru boxer flag from
-`rbr_engine::class` (3-cyl to the i4, 10/12 to the v8). The level comes from `fmod`'s trims like any bank. The bank
-has no turbo event, so the retail turbo loop and blow-off valve keep playing: the one turbo source. Every pack, spec or
-RSF car without a bank plays it, install or not (a spec car's params come from its core: `EngineParams::for_spec`, `engine.idle_rpm`, `rev_limit_rpm`, `turbo`, and the name, group and year for `classify`): approved by ear (user, 2026-12-02), it replaced slot 5's retail
-sound for them, and the launcher switch went. `--default-bank` forces it on a bank car and `rbr-sound --no-fmod` plays
-slot 5's retail sound, both for A/B renders; bank cars render byte-identical. Retail cars keep their own sounds
-(content of the install).
+Every pack, spec or RSF car without a bank plays loops of its kind of engine, install or not. Seven kinds
+(`rbr_sound::default_bank::EngineType`): turbo three, race four, turbo four, turbo flat four, turbo five, race six,
+crossplane V8, picked by the cylinders and the boxer flag of `rbr_engine::class` and the car's turbo (a spec car's from its core:
+`EngineParams::for_spec`). They are built and played as the built-in cars' loops are (below), from typical engines of each
+kind, all guessed: 1000 to 8000 rpm (the race four 9000), every 500 to 4000 and every 1000 above, 1.92 s, OGG q5,
+6.6 MB in all. No turbo event, so 1.02's turbo loop and blow-off valve keep playing: the one turbo source; the simulated
+compressor's whistle is filtered out. Retail cars keep their own sounds (content of the install). `--default-bank` forces the
+default bank on a bank car and `rbr-sound --no-fmod` plays slot 5's retail sound, both for A/B renders.
+- They replace the enginesound banks approved by ear on 2026-12-02 (user, 2026-12-23: "yes do them all"; not yet heard by the
+  user). Those led with order 2.5 for a four and 1 for a V8, one bank for turbo and not, on load and off.
+- The cabin's values are fitted to three to seven real onboards a kind (measured only, never shipped): the third octaves of a load and
+  speed are 1.4 to 4.1 dB from the real cabins, 1.9 to 3.0 on average a kind; most near 200 Hz, where the clips' revs wander and the
+  loops' do not. The firing order leads in every kind, the orders between it 11 dB or more down (real cars 10 to 24; in
+  the old four, boxer and V8 they led). Over a slow sweep in the car the level ripples 0.7 to 0.9 dB rms. A V8's sides share a pipe: apart, order 1
+  came level with the firing's.
+- The cylinder counts of twelve RSF cars that were fours by default are facts in `class.rs` now (Audi quattros, BMW M1 and M3 E36,
+  Stratos, Exige S, 911 GT3 RS, Vantage, Fiesta Mk VIII R2). The engine model's geometry reads them too.
+- Not told apart: the two-strokes (Trabant, Wartburg) and the two-cylinder Fiat 126 play the four; the Fiesta R2 the turbo four, as
+  NGP's data has it.
 
 ## The built-in cars' engine loops (ours, 2026-12-23)
 
@@ -788,8 +793,13 @@ the viewer and `rbr-sound --car-bank` need nothing else. No turbo event.
 - The cabin's 15 values per car are fitted to five real onboards each (measured only, never shipped). Through the mixer, 160 Hz
   to 5 kHz, the third octaves are 1.1 to 2.4 dB from the real cabins; the default `i4` bank was 14 to 17 dB. The view outside is
   not fitted.
-- Open: neighbouring loops meet at a random crank phase (a silent loop does not advance in the mixer), which dips the level by up
-  to 6 dB for a moment, as RSF's Golf bank does by 4.6; the fitted cabin noise may double the game's own road and wind sound.
+- Loops cross over in step: each holds whole engine cycles from the crank angle its neighbours start at (`build.py` `aligned`),
+  and the mixer starts a silent one where the crank stands in the loudest playing (`mixer::voices::in_step`, our loops only; RSF
+  banks render as before). At random phases they cancelled by up to 6 dB; over a slow sweep in the car the level's ripple went
+  from 1.74 to 0.86 dB rms on the Golf and from 1.00 to 0.85 on the A110.
+- `Wave::decode_ogg` cuts a stream to its real length: lewton trims the last packet only and left up to 448 samples of the encoder's
+  filler at a loop's end, a faint gap once a loop.
+- Open: the fitted cabin noise may double the game's own road and wind sound.
 
 ## Listening page (ours, 2026-12-13, branch `sound/listening-page`)
 
