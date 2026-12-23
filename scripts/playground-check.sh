@@ -59,7 +59,7 @@ else
     courses=(verification)
     runs=("verification 20 mixed")
 fi
-# The stages build side by side (the generator builds once; the others wait on cargo's lock), then the drives.
+# The stages unpack once (the first takes the lock), then the drives side by side.
 pids=()
 for course in "${courses[@]}"; do
     scripts/playground-stage.sh "$course" > "$out/$course.stage" &

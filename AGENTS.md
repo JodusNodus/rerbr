@@ -30,6 +30,7 @@ same paths.
 | Assetto Corsa tracks converted to BTB stages (experimental) | `notes/assetto.md` |
 | DiRT Rally stages converted to BTB stages (experimental) | `notes/dirt-rally.md` |
 | Real-world stages from LiDAR, orthophotos and OSM (the track maker): its own repository, rerbr-tracks, on the BTB writer | rerbr-tracks' `notes/track-maker.md` |
+| Playground (ours): the four prepared courses the driving checks use and refreshing them; the stage itself is rerbr-tracks' | `notes/playground.md` |
 | Assetto Corsa cars converted to NGP packs (experimental, proof of concept) | `notes/ac-cars.md` |
 | AC and NGP subsystems researched for our own physics (research; the route is `notes/physical-car.md`): integration, driveline, suspension | `notes/ac-physics-integration.md`, `notes/ac-physics-driveline.md`, `notes/ac-physics-suspension.md` |
 | Powertrain, brakes, aero and tyre of the physical car against rustyAC's AC 1.16 (research): per subsystem verdicts, ranked issues | `notes/ac-physics-powertrain-review.md` |
@@ -83,7 +84,6 @@ same paths.
 | `crates/rerbr-car-tests` | The closeness tests (ours): pad manoeuvres, straight-line schedules, ported metrics, noise floor and report over the contract; run as `rbr-standalone --car-tests` (`notes/physical-car.md`) |
 | `crates/rbr-engine` | Engine models (ours): the `realistic` model the physical car drives and its calibration from a car's data, the `curve` model (`notes/engine-model.md`) |
 | `crates/rbr-ffb` | Force-feedback models (ours, no NGP state): the road's texture and the physical car's tyre torque; `rbr-standalone`'s `ngp_ffb` feeds NGP's car into them |
-| `crates/rerbr-playground` | Playground (ours): the generated mixed-surface practice and verification stage, built as a BTB stage |
 | `crates/rbr-counters` | Work counts for measuring the step and the frame: retired instructions, cycles, allocations |
 | `crates/rerbr-water` | The water map (ours, pure): wetness and standing water per road spot from the `.col`, `.trk` and the weather; road material families |
 | `crates/rerbr-tyre-model` | The tyre models' physics (ours): `brush`, `loose`, `thermal`, `bore`, `tuning` over their own inputs, no `rbr-physics` |
