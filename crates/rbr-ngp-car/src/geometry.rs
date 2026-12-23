@@ -356,9 +356,11 @@ pub fn rest_travel(g: &WheelGeometry, setup: &Lsp, damper: &str, load: f64) -> R
 }
 
 /// States where the hardpoints of each double wishbone axle are in the car's frame
-/// ([`rbr_car_spec::parts::AxleGeometry::hardpoints_origin`]), for a car with a pack that does not say. The fill rests every
-/// axle, fitted or kept from the reference, at [`Params::static_travel`]: the pack's wheel centre there is the
-/// hardpoints' own. Their wheels are straight at rest, so an axle with no static toe of its own gets that one.
+/// ([`rbr_car_spec::parts::AxleGeometry::hardpoints_origin`]), for a car with a pack that does not say. Both frames stand
+/// on the rear axle's centre line, so only the height is the pack's: the fill rests every axle, fitted or kept from its
+/// reference, at [`Params::static_travel`], where the pack's wheel centre is at the height of the hardpoints'. (A kept axle
+/// may have the reference's track and place.) The hardpoints' wheels are straight at rest, so an axle with no static toe
+/// of its own gets that one.
 pub fn place_hardpoints(car: &mut Car) -> Result<(), String> {
     let unplaced = |car: &Car, a: usize| {
         let g = &car.axle_geometry[a];
@@ -376,18 +378,11 @@ pub fn place_hardpoints(car: &mut Car) -> Result<(), String> {
     };
     let (tarmac, setup, opts) = (lsp("tarmac.lsp")?, lsp("setups/d_tarmac.lsp")?, lsp("r_tarmac.lsp")?);
     for (a, name) in ["front", "rear"].into_iter().enumerate() {
-        let radius = car.tyres[a].radius.or(car.tyre_radius);
-        let (Some(track), Some(radius), Some(wheelbase)) = (car.axle_geometry[a].track, radius, car.wheelbase) else {
-            continue;
-        };
-        if !unplaced(car, a) {
-            continue;
-        }
+        let Some(radius) = car.tyres[a].radius.or(car.tyre_radius).filter(|_| unplaced(car, a)) else { continue };
         let wheel = from_pack(&tarmac, &setup, &opts, 2 * a)?;
-        let [left, back, up] = pose(&wheel, Params::default().static_travel, 0.0).wheel_centre;
-        let axle_x = if a == 0 { wheelbase } else { 0.0 };
-        car.axle_geometry[a].hardpoints_origin = Some([-back - axle_x, left - track / 2.0, up - radius]);
-        let rule = "the pack's wheel centre at the travel the fill rests it at, less the hardpoints'";
+        let [_, _, up] = pose(&wheel, Params::default().static_travel, 0.0).wheel_centre;
+        car.axle_geometry[a].hardpoints_origin = Some([0.0, 0.0, up - radius]);
+        let rule = "the height of the pack's wheel centre at the travel the fill rests it at, less the hardpoints'";
         car.provenance.insert(format!("axle_geometry.{name}.hardpoints_origin"), Source::Derived(rule.into()));
         if car.axles[a].static_toe_deg.is_none() {
             car.axles[a].static_toe_deg = Some(0.0);

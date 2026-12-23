@@ -1794,13 +1794,20 @@ the table its other data gives, as before.
 - Damage: the top mount's rise lifts the wheel in the body, its lean moves the upper arm's pivots by the knuckle's height
   over `TOP_MOUNT_HEIGHT` (0.6 m, chosen) so the camber change is a strut's; the rod shortens as a strut's.
 - AC install, 431 cars: 585 of 589 double wishbone axles on their arms (`rbr-ac-cars/tests/install.rs`). The 4 others are
-  R32/R34 Skylines whose tie rods bind between 79 % and 92 % of the stated rack travel. Settled on a plane (144 cars,
-  centre of gravity set 0.6 m up), median (p5..p95) against AC's static figures: camber +0.11 (-0.12..+0.53) deg, was
-  -2.11 (-3.64..-0.70) on the fitted strut; track 0 (-4..+11) mm, was -109 (-141..-78).
+  R32/R34 Skylines whose tie rods bind between 79 % and 92 % of the stated rack travel. Settled on a plane, median
+  (p5..p95) against AC's static figures: camber +0.13 (-0.04..+0.60) deg, was -2.11 (-3.64..-0.70) on the fitted strut;
+  track 0 (-3..+2) mm, was -109 (-141..-78).
+- `hardpoints_origin` is on the car's centre line and the rear axle; only its height is the pack's (`place_hardpoints`).
 - NGP packs (102) and the Golf: every table bit-identical to 0.1.26.
-- Open: AC cars on a strut settle about 2.9 deg more negative and 110 mm narrower than AC states (the static camber is
-  laid on the hanging pose); a converted AC car's centre of gravity stands on the ground, since the importer leaves its
-  height 0 and the fill reads it as a height over the ground (`796dc065b`). 10 of the 431 cars still diverge at rest.
+- Converted AC cars also got their centre of gravity's height (it stood on the ground since `796dc065b`) and the hubs
+  beside the body's inertia (`ac-cars.md`): the settled centre is within 5 mm (median) of AC's. 5 of the 431 cars
+  diverge at rest, 20 before.
+- Open: AC cars on a strut settle about 2.6 deg more negative and 100 mm narrower than AC states (the static camber is
+  laid on the hanging pose). 41 of 581 wishbone axles keep the reference pack's helper spring, which softens AC's wheel
+  rate (Escort Mk II rear 16 kN/m for 39).
+- Version 2 files (AC cars added before 2026-12-11) read again: a garage range under an NGP name whose value has a core
+  field since moves to it (`rename_ranges`). They have no free lengths or bump stops, and a kept axle at the reference's
+  wheelbase, so they ride on fallbacks: add such a car again.
 
 ## Real wheels (`physics/wheel-mass`)
 
