@@ -622,9 +622,8 @@ impl Form {
         if self.drive_physics() == PhysicsProfile::Physical {
             if let Ok((_, weather)) = self.selection() {
                 let stage = self.drive_temperatures(&weather, None);
-                let tip =
-                    "The air at the tyres, brakes and radiator. Auto is the stage's: its place, season, hour and \
-                           clouds. The sun heats the road over it";
+                let tip = "The air at the tyres, brakes and radiator. Auto: the stage's own, by its place, season, \
+                           hour and clouds. The sun heats the road over it";
                 labelled(rows, "Air temperature", tip, |ui| {
                     combo(ui, "air", DROPDOWN, &mut self.air, &AIRS, |air| match (air, stage) {
                         (Some(air), _) => format!("{air} °C"),
@@ -633,7 +632,7 @@ impl Form {
                     });
                 });
                 if let Some([_, road]) = self.drive_temperatures(&weather, self.air) {
-                    rows.hint(&format!("road {road} °C"));
+                    rows.hint(&format!("Road {road} °C"));
                 }
             }
         }
