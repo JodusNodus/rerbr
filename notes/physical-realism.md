@@ -160,7 +160,7 @@ Of the 111 bounded tyre readings Physical has 72 in range and NGP 36. The rig ro
 | Berm onset `BERM_FROM` | 0.8 braking slip | No intermediate data; Wong Fig. 1.18 as support | guess |
 | Displacement force | density 1300 kg/m³, compliance 1.5e-7 m/Pa, cap 8 m/s | The cap chosen from pad ramp and slide levels (0.1.16) | set to match |
 | Base levels by load | `data/tyres/rally-gravel-*.json` | NGP's free-rolling peak on a unit surface, swept and rounded | NGP-fit |
-| Hard against soft type | alike on dry gravel when new; −4 and −1.6 % per unit wetness; the soft wears 1.5 times as fast | Direction: Toyota at Rally Mexico 2017 and buying guides. No source gives a size | size guessed; over the owner's 2026-12-16 one, to confirm |
+| Hard against soft type | alike on dry gravel when new; −4 and −1.6 % per unit wetness; the soft wears 1.5 times as fast | Direction: Toyota at Rally Mexico 2017 and buying guides. No source gives a size | owner decision 2026-12-24, sizes guessed |
 
 **Score:**
 
@@ -402,7 +402,7 @@ Places where the model departs from a source or from NGP on purpose. Each should
 | A locked gravel wheel gives almost no turning force | Force lies along the slide; locked-to-free ratio in the measured band | 0.1.20, confirmed 0.1.21 |
 | No berm on snow | Trailers measure locked at or below peak | 2026-11-14 |
 | Tread temperature does not act on gravel or snow force | The shear plane is in the soil | 0.1.21 |
-| Soft gravel tyre loses on dry gravel by its wear, not by a fixed 2.4 % | Direction sourced, size not | Owner's 2026-12-16 loss, replaced 2026-12-24 (to confirm) |
+| Soft gravel tyre loses on dry gravel by its wear, not by a fixed 2.4 % | Direction sourced, size not | Owner, 2026-12-24 |
 | Damp gravel grips as dry | Sprinkled gravel measures at or above dry | Owner, 2026-11-09 |
 | Side force holds high past the peak on tarmac | No rolling-tyre data shows a locked wheel's fall | Owner, 2026-11-08 and 11-10 |
 | Dry and wet tarmac tyres have separate wet-speed losses; two dry ones, soft and medium, differ by working window and wear; no hard one | The WRC allows two dry compounds; the makers publish windows, no grip or wear | Owner, 2026-12-13, 12-23 |

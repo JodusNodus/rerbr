@@ -125,7 +125,7 @@ not in `rbr-tyre`.
    `fz0 = fz0_ref (V/V_ref)^0.8`, then `Cα(fz0) = c_α · fz0`, `k_z = 4.3 · 2 fz0 / h`, `a0 = fz0 / (2 w f p)`, `c_y = Cα(fz0) / (1.5 R)`.
 2. Gravel is two types, `rally-gravel-hard` (kind 3) and `rally-gravel-soft` (4, 5), the same tread; the compound differs
    by design wetness (0 / 0.6) and a −0.04 wet slope: hard is 2.4 % ahead on dry gravel, soft 1.6-2.4 % on damp and wet,
-   crossing at wetness 0.3. Changed with the wear in 0.1.33, for the owner to confirm: alike on dry gravel when new, the soft ahead
+   crossing at wetness 0.3. Changed with the wear in 0.1.33 (owner, 2026-12-24): alike on dry gravel when new, the soft ahead
    in the wet, and its faster wear costs it the dry ("Tyre wear" below). The temperature window is ("Tyre temperature" below), where soft's window is 20-60 °C and hard's 50-100 °C.
 3. Tarmac `rally-tarmac-dry` (0, 1), `rally-tarmac-wet` (2); `rally-snow` (6), studded on the ice under snow stages (`notes/physical-car.md` "Snow").
 4. Pressure is a type value (220 / 200 / 220 / 220 / 230 kPa, G; gravel inside the real hot range and at the NGP packs' median, snow a studded tyre's hot pressure): the reference at which the type's data hold. A running pressure moves the built tyre (`Type::build_at`, "Pressure" below); the spec's per-wheel `tyre_pressure` and the setup's keys feed it.
@@ -392,8 +392,8 @@ stays at its depth for the heat capacities.
   45 % worn, a tenth worn out. The shape stands for a tyre that holds and then goes off. The published evidence is of road and semi-slick
   tyres, whose dry grip rises a little as they wear (`notes/physical-damage.md` "Phase 5", 3), so the brush's own dry and stiffness terms
   stay a new tread's. Its wet term does follow the wear (`EvalInput::groove_remaining`): nil in a film under half worn, more in standing water.
-- **Gravel soft against hard**: the soft's 2.4 % less on dry gravel stood for wear (a team's "too soft" in the dry), so it is gone (over the
-  2026-12-16 decision, for the owner to confirm): new, they grip alike in the dry and the soft is 1.2 / 2.4 % ahead at wetness 0.5 / 1 (`data/tyres/SOURCES.md`).
+- **Gravel soft against hard**: the soft's 2.4 % less on dry gravel stood for wear (a team's "too soft" in the dry), so it is gone (owner,
+  2026-12-24, over the 2026-12-16 decision): new, they grip alike in the dry and the soft is 1.2 / 2.4 % ahead at wetness 0.5 / 1 (`data/tyres/SOURCES.md`).
 - **Carried** between a championship's stages until a service, which fits new tyres (`notes/physical-damage.md` "Phase 5", 4).
 
 Fiesta Rally2, stages driven on the wear the one before left (0.1.33), % worn front / rear at the end:
