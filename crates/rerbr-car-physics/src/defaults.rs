@@ -208,9 +208,15 @@ pub const AWD_LOSS: f32 = 0.17;
 /// Tread width, m, where a car's core states no tyre width (the fitted wheel's tread; a rally tyre's
 /// 180-205 mm). Guess.
 pub const TYRE_WIDTH: f32 = 0.20;
+/// How a viscous coupling's torque rises with the speed difference, `T ~ dw^this`, where the core rates it
+/// (`viscous_torque`): the silicone thins as it shears. A BMW 325iX centre coupling on a lathe from 30 to 220 rpm: 0.35
+/// after 2.5 s to 0.6 fresh (`r3vlimited-2020-bmw-325ix-viscous-coupler-bench`).
+pub const VISCOUS_EXPONENT: f64 = 0.5;
+/// The speed difference couplings are rated at, 100 rpm, rad/s.
+pub const VISCOUS_RATED_SPEED: f64 = 100.0 * std::f64::consts::TAU / 60.0;
 /// Viscous diff coefficient per unit of (power lock x peak engine torque), s: the coupling torque is
-/// `lock_power x peak_torque x this x (speed difference)`, N·m·s/rad of speed difference. The core has no
-/// viscous coefficient (a pack states only the lock fraction; NGP scales its viscous lock by the engine's
+/// `lock_power x peak_torque x this x (speed difference)`, N·m·s/rad of speed difference. For a core
+/// without `viscous_torque` (a pack states only the lock fraction; NGP scales its viscous lock by the engine's
 /// peak torque). Guess, tuned only as one global figure against the viscous-centre cars' launches.
 pub const VISCOUS_TIME_S: f32 = 3.0;
 /// The plane's friction levels (the test-support world; dry tarmac fine clean, the levels NGP's stage

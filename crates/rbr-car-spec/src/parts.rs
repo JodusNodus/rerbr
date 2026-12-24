@@ -27,6 +27,10 @@ pub enum SuspensionKind {
     /// final drive and the radius arm's mount on the body (`Suspension::lower_arm_pivot` and `lower_arm_axis`). The camber
     /// is the half axle's lean, so the ride height sets it (`at_init`), not `Axle::static_camber_deg`.
     SwingAxle,
+    /// A semi-trailing arm: each wheel is fixed to one arm, which turns about the line through its two bushes on the body
+    /// (`Suspension::lower_arm_pivot` and `lower_arm_axis`), askew to the car. The hub sits on it at `Axle::static_camber_deg`
+    /// and `static_toe_deg`; both change with travel as the line's direction has it.
+    SemiTrailingArm,
     /// Anything else (multi-link, a source's own rigid-body linkage).
     Other,
 }
@@ -197,6 +201,10 @@ pub struct Diff {
     pub lock_power: Option<f64>,
     /// Its lock under braking (coast), 0 to 1, as [`Diff::lock_power`].
     pub lock_coast: Option<f64>,
+    /// A viscous coupling's torque at 100 rpm between the shafts it joins, N·m, as couplings are rated. A centre coupling's
+    /// shafts drive the axles' final drives. Absent: from `lock_power` and the engine's peak torque.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub viscous_torque: Option<f64>,
     /// For a mapped diff: its lock fraction (0 to 1) against the throttle pedal position (0 to 1), as the
     /// base setup has it (a surface's own map is a setup patch over it).
     #[serde(default)]

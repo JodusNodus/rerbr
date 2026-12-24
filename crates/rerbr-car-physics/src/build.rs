@@ -167,17 +167,17 @@ pub fn build_core(spec: &SpecCar, options: BuildOptions, loose: bool) -> Result<
                 let range = ((f64::from(q_range.0) / scale) as f32, (f64::from(q_range.1) / scale) as f32);
                 Some(made(Kinematics::twist_beam(p, range, i % 2 == 0))?.with_travel_scale(scale))
             });
-            let half_axle = half_axle_points(spec, i, centre, spin_toed).and_then(|p| {
-                let kin = made(Kinematics::swing_axle(p, q_range))?;
+            let arm = arm_points(spec, i, centre, spin_toed).and_then(|(p, turned)| {
+                let kin = made(turned(p, q_range))?;
                 let Some(ratio) = stated else { return Some(kin) };
                 let scale = f64::from(kin.at(0.0, 0.0).j.z) / ratio;
                 let range = ((f64::from(q_range.0) / scale) as f32, (f64::from(q_range.1) / scale) as f32);
-                Some(made(Kinematics::swing_axle(p, range))?.with_travel_scale(scale))
+                Some(made(turned(p, range))?.with_travel_scale(scale))
             });
             wishbone
                 .or(live)
                 .or(beam)
-                .or(half_axle)
+                .or(arm)
                 .or_else(|| {
                     // A steered strut's toe is its tie rod's, trimmed below; a fixed one's is on its spin axis.
                     strut_points(spec, i, centre, if front { spin } else { spin_toed }).and_then(|mut p| {
@@ -355,6 +355,7 @@ fn unlike_stated(spec: &SpecCar, i: usize, runs: Source, refused: Option<String>
         SuspensionKind::DoubleWishbone => (Some(Source::Wishbone), "a double wishbone"),
         SuspensionKind::TwistBeam => (Some(Source::TwistBeam), "a twist beam"),
         SuspensionKind::SwingAxle => (Some(Source::SwingAxle), "a swing axle"),
+        SuspensionKind::SemiTrailingArm => (Some(Source::SemiTrailingArm), "a semi-trailing arm"),
         SuspensionKind::LiveAxle if i < 2 => (None, "a live axle"),
         SuspensionKind::LiveAxle => (Some(Source::LiveAxle), "a live axle"),
         SuspensionKind::Other => (None, "a linkage of another kind"),
@@ -373,6 +374,7 @@ fn unlike_stated(spec: &SpecCar, i: usize, runs: Source, refused: Option<String>
         Source::Wishbone => "on double wishbones",
         Source::TwistBeam => "on a twist beam",
         Source::SwingAxle => "on swing axles",
+        Source::SemiTrailingArm => "on semi-trailing arms",
         Source::LiveAxle => "with a live axle",
         Source::Straight => "straight up and down",
     };
@@ -508,19 +510,20 @@ fn beam_points(spec: &SpecCar, i: usize, centre: DVec3, spin: DVec3) -> Option<B
     })
 }
 
-/// A swing axle's half axle from the core: the axis it turns about (`lower_arm_pivot`, `lower_arm_axis`). `None` for a corner
-/// of another kind, or without them.
-fn half_axle_points(spec: &SpecCar, i: usize, centre: DVec3, spin: DVec3) -> Option<ArmPoints> {
+/// What makes the table of a wheel on one arm.
+type Turned = fn(ArmPoints, (f32, f32)) -> Result<Kinematics, String>;
+
+/// A swing axle's half axle or a semi-trailing arm from the core: the axis it turns about (`lower_arm_pivot`,
+/// `lower_arm_axis`), and what makes its table. `None` for a corner of another kind, or without them.
+fn arm_points(spec: &SpecCar, i: usize, centre: DVec3, spin: DVec3) -> Option<(ArmPoints, Turned)> {
     let s = &spec.suspension[i];
-    if s.kind? != SuspensionKind::SwingAxle {
-        return None;
-    }
-    Some(ArmPoints {
-        pivot: DVec3::from_array(s.lower_arm_pivot?),
-        axis: DVec3::from_array(s.lower_arm_axis?),
-        centre,
-        spin_axis: spin,
-    })
+    let turned: Turned = match s.kind? {
+        SuspensionKind::SwingAxle => Kinematics::swing_axle,
+        SuspensionKind::SemiTrailingArm => Kinematics::semi_trailing_arm,
+        _ => return None,
+    };
+    let (pivot, axis) = (DVec3::from_array(s.lower_arm_pivot?), DVec3::from_array(s.lower_arm_axis?));
+    Some((ArmPoints { pivot, axis, centre, spin_axis: spin }, turned))
 }
 
 /// The stated disc radius, else the pad centre at 83% of the outer radius.
