@@ -84,18 +84,20 @@ def raster(obj, mat_index, size, attrs):
 
 
 def dilate(img, mask, n=8):
-    img, mask = img.copy(), mask.copy()
+    """`img` grown `n` texels out of its `mask`, each new texel the mean of its neighbours in it."""
+    h, w, k = img.shape
+    flat, inside = img.reshape(-1, k).copy(), mask.copy()
     for _ in range(n):
-        acc = np.zeros_like(img)
-        cnt = np.zeros(mask.shape)
-        for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-            m = np.roll(mask, (dy, dx), axis=(0, 1))
-            acc += np.roll(img, (dy, dx), axis=(0, 1)) * m[..., None]
-            cnt += m
-        grow = (~mask) & (cnt > 0)
-        img[grow] = acc[grow] / cnt[grow][:, None]
-        mask |= grow
-    return img
+        around = [np.roll(inside, by, axis=(0, 1)) for by in ((1, 0), (-1, 0), (0, 1), (0, -1))]
+        y, x = np.nonzero(~inside & np.logical_or.reduce(around))
+        total, count = np.zeros((len(y), k)), np.zeros((len(y), 1))
+        for on, (dy, dx) in zip(around, ((1, 0), (-1, 0), (0, 1), (0, -1))):
+            here = on[y, x][:, None]
+            total += flat[(y - dy) % h * w + (x - dx) % w] * here
+            count += here
+        flat[y * w + x] = total / count
+        inside[y, x] = True
+    return flat.reshape(h, w, k)
 
 
 def save_jpeg(name, rgb, quality=88):

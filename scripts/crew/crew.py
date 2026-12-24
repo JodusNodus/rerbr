@@ -3,18 +3,20 @@
     blender -b --factory-startup --python crew.py -- ROLE OUT.glb [--preview DIR]
 
 ROLE: driver or codriver. Environment: ROCKETBOX, a Rocketbox clone's `Assets` folder (the avatars' FBX and colour TGA,
-the clips' FBX); CREW_WORK, a scratch folder (the painted textures).
+the clips' FBX); HANDS, Blender Studio's `human_base_meshes_bundle.blend`; CREW_WORK, a scratch folder (the painted
+textures).
 
-Both are the body of Construction_Male_05 (a work jacket and trousers) repainted as a race suit with gloves and
+Both are the body of Construction_Male_05 (a work jacket and trousers) smoothed and repainted as a race suit with
 boots, a balaclava painted over the head (the face left); the co-driver has the head of Male_Adult_05. Built on it:
-the suit's closed collar (the jacket's flaps go), the gloves' cuffs, our open-face helmet with its intercom boom and
-chin strap, a HANS with tethers, a six-point harness, and in the co-driver's hands a ring-bound pacenote book. The
-small parts share one texture (`Kit`), so a figure has four materials: `ROLE_suit` and `ROLE_helmet` (the renderer
-turns their navy and orange into the team's colours), `ROLE_face` and `ROLE_kit`; three meshes: body, helmet, book.
+the gloves and the sleeves (`arms.py`; the avatar's arms go), the suit's closed collar (the jacket's flaps go), our
+open-face helmet with its intercom boom and chin strap, a HANS with tethers, a six-point harness, and in the
+co-driver's hands a ring-bound pacenote book. The small parts share one texture (`Kit`), so a figure has five
+materials: `ROLE_suit`, `ROLE_arms_suit` and `ROLE_helmet` (the renderer turns their navy and orange into the team's
+colours), `ROLE_face` and `ROLE_kit`; three meshes: body, helmet, book.
 
 Sat from Rocketbox's `m_sit_chair_breathe_01`, the legs and arms placed by IK on a nominal car (the driver's hands on
-the rim, the co-driver's holding the book), the fingers curled for the rim; the seated pose is the rest pose of the
-exported skin (no clip): the renderer turns the head, the spine and the arms from there (`characters::incar`). The
+the rim, the co-driver's holding the book); the seated pose is the rest pose of the exported skin (no clip): the
+renderer turns the head, the spine and the arms from there (`characters::incar`). The
 book is on the co-driver's left hand, its loose top page on the bone `Page`, which turns about the rings.
 
 Space (Blender, metres): the seat point (the car's `D_driver_use`/`D_codriver_use`) at the origin, the figure
@@ -28,9 +30,11 @@ from mathutils.kdtree import KDTree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from shared import *
+import arms
 
 argv = sys.argv[sys.argv.index("--") + 1:]
 RB = os.environ["ROCKETBOX"]
+HANDS = os.environ["HANDS"]
 
 BODY = "Professions/Construction_Male_05"
 HEADS = {"driver": None, "codriver": "Adults/Male_Adult_05"}
@@ -42,20 +46,22 @@ HIP = Vector((0.0, 0.045, 0.185))
 # grip angle above the horizontal, and its plane leant back from vertical (top away from the driver).
 WHEEL = Vector((0.0, -0.40, 0.70))
 RIM = 0.18
+TUBE = 0.0145
 GRIP = math.radians(15)
 WHEEL_LEAN = math.radians(20)
 # Feet on the floor ahead (pedals).
 FEET = 0.64
-# The co-driver's book's lower middle, ahead of the chest.
-BOOK = Vector((0.0, -0.22, 0.43))
+# The co-driver's book before his chest: its middle, how far it tips towards his eyes, and its pages' width, height and
+# thickness.
+BOOK = Vector((0.0, -0.293, 0.477))
+BOOK_LEAN = math.radians(27.75)
+BOOK_SIZE = np.array([0.15, 0.21, 0.009])
 # Colours (sRGB 0..1), beside `shared`'s.
-GLOVE_PANEL = np.array([0.24, 0.245, 0.255])
 BOOT = np.array([0.05, 0.05, 0.055])
 SOLE = np.array([0.22, 0.22, 0.22])
 BALACLAVA = np.array([0.80, 0.80, 0.78])
 SIZE = {"body": 2048, "head": 1024}
 SLEEVE_BULK = 0.012
-GLOVE_SCALE = 1.12
 
 
 def clear():
@@ -146,37 +152,21 @@ def relief(src, size):
 LEG, SLEEVE = 0.139, 0.143
 COLLAR_UV = (0.335, 0.665, 0.915, 0.992)
 COLLAR_FOOT = 0.52  # how far up it the yoke ends and the stand collar begins
-GAUNTLET_UV = (0.40, 0.60, 0.02, 0.14)
 
 
 def paint_body(rig, body, src, mat_index, role):
-    """The race suit, gloves and boots, painted over the jacket's own light and shade: stripes straight in the
-    islands, the hands by where they are on the hand."""
+    """The race suit and boots, painted over the jacket's own light and shade: stripes straight in the islands. (Its
+    sleeves go but for the shoulders, and its hands: `arms.py`.)"""
     size = SIZE["body"]
     texel = 1 / size
     bones = rig.data.bones
-    hands = {b.name for b in bones if " Hand" in b.name or "Finger" in b.name}
     feet = {b.name for b in bones if "Foot" in b.name or "Toe" in b.name}
     me = body.data
     co = np.array([v.co for v in me.vertices])
-    w = np.stack([group_weights(body, s) for s in (hands, feet)], axis=1)
-    # In the hand's own frame: along the fingers from the wrist, towards the thumb, out of the back.
-    local = np.zeros((len(co), 3))
-    for side in "LR":
-        at = lambda n: np.array(bones[f"Bip01 {side} {n}"].head_local)
-        wrist, knuckle = at("Hand"), at("Finger2")
-        along = (knuckle - wrist) / np.linalg.norm(knuckle - wrist)
-        thumb = at("Finger1") - at("Finger4")
-        thumb -= along * (thumb @ along)
-        thumb /= np.linalg.norm(thumb)
-        back = np.cross(thumb, along) * (1 if side == "L" else -1)
-        mine = np.sign(co[:, 0]) == (1 if side == "L" else -1)
-        d = co[mine] - wrist
-        local[mine] = np.stack([d @ along, d @ thumb, d @ back], axis=1)
-    attrs, mask = raster(body, mat_index, size, np.concatenate([co, w, local], axis=1).astype(np.float32))
+    on_foot = group_weights(body, feet)[:, None]
+    attrs, mask = raster(body, mat_index, size, np.concatenate([co, on_foot], axis=1).astype(np.float32))
     orig = image_array(tex_path(src, "body"), size)
-    P, hand, foot, L = attrs[..., :3], attrs[..., 3], attrs[..., 4], attrs[..., 5:]
-    x, z = P[..., 0], P[..., 2]
+    x, z, foot = attrs[..., 0], attrs[..., 2], attrs[..., 3]
     u, v = grid(size, size)
     out = np.zeros((size, size, 3)) + NAVY
     s = np.abs(u - 0.5)  # from the sheet's middle: the front and back halves, and the limbs, are mirrored about it
@@ -207,12 +197,10 @@ def paint_body(rig, body, src, mat_index, role):
     edge = 0.104 + 0.014 * np.cos((v - 0.74) * 15)
     lay(out, ORANGE, np.minimum(s - edge, back), texel)
     lay(out, WHITE, np.minimum(s - edge - line * 1.6, back), texel)
-    # The team's name: across the shoulders, on the sleeves and down the thighs, a small one on the chest.
+    # The team's name: across the shoulders and down the thighs, a small one on the chest.
     write(out, u, v, "RERBR", (0.5, 0.84), 0.028, WHITE, texel)
     write(out, -v, u, "RERBR", (-0.775, LEG), 0.024, NAVY, texel)
     write(out, v, -u, "RERBR", (0.775, LEG - 1), 0.024, NAVY, texel)
-    for c in (SLEEVE, 1 - SLEEVE):
-        write(out, u, v, "RERBR", (c, 0.475), 0.018, NAVY, texel)
     # The waist's elastic at the back, ribbed.
     ribs = 0.62 + 0.16 * np.sin(u * size * 0.8)
     lay(out, NAVY * 0.8, np.minimum(0.016 - np.abs(v - 0.655), back), texel)
@@ -223,44 +211,21 @@ def paint_body(rig, body, src, mat_index, role):
     lay(out, NAVY * 0.72, np.minimum(0.016 - ax, trunk), 0.001)
     lay(out, KNIT * 1.6, np.minimum(0.0022 - ax, trunk), 0.001)
     lay(out, NAVY * 1.5, np.minimum(0.0006 - np.abs(ax - 0.013), trunk), 0.0008)
-    # The knit cuffs.
-    lay(out, KNIT, np.minimum(0.222 - v, sleeve), texel)
-    # Gloves (metres): dark, on the back a lighter panel piped in a team colour.
-    al, th, bk = (L[..., k] for k in range(3))
-    glove = np.where(hand >= 0.5, 0.0, -1.0) + 1e-3
-    m = 0.0012
-    lay(out, GLOVE, glove, 1e-3)
-    on_back = np.minimum(glove, bk - 0.006)
-    panel = np.minimum(0.034 - np.abs(th + 0.004), np.minimum(al - 0.022, 0.082 - al))
-    lay(out, ORANGE * 0.9, np.minimum(on_back, panel), m)
-    lay(out, GLOVE_PANEL, np.minimum(on_back, panel - 0.003), m)
     boot = np.maximum(foot - 0.5, np.where(leg | (v > 0.27), -1.0, 0.13 - z)) + 1e-3
     lay(out, BOOT, boot, 1e-3)
     lay(out, SOLE, np.minimum(boot, 0.022 - z), 0.002)
-    # The jacket's folds and seams; the hands' skin only faintly (its creases and nails read as chips on a glove).
+    # The jacket's folds and seams.
     d = detail(orig) * relief(src, size)
-    d = np.where(hand >= 0.5, 1 + (detail(orig, 0.5) - 1) * 0.35, d)
     rgb = out * d[..., None]
     collar_paint(rgb, u, v)
-    gauntlet_paint(rgb, u, v)
-    for u0, u1, v0, v1 in (COLLAR_UV, GAUNTLET_UV):
-        mask |= (np.abs(u - (u0 + u1) / 2) < (u1 - u0) / 2 + 0.004) & (v > v0 - 0.004) & (v < v1 + 0.004)
+    u0, u1, v0, v1 = COLLAR_UV
+    mask |= (np.abs(u - (u0 + u1) / 2) < (u1 - u0) / 2 + 0.004) & (v > v0 - 0.004) & (v < v1 + 0.004)
     return save_jpeg(f"{role}_suit", dilate(rgb, mask), 88)
 
 
 def bulk(rig, body):
-    """A race suit's sleeves are fuller than a work jacket's and gloves bigger than hands: the sleeves out by up to
-    SLEEVE_BULK along their normals (the cockpit sees the forearms from the shoulder: slim, they read as tubes), the
-    gloves scaled by GLOVE_SCALE about each wrist."""
-    bones = rig.data.bones
-    sleeves = group_weights(body, {b.name for b in bones if "UpperArm" in b.name or "Forearm" in b.name})
-    for side in "LR":
-        names = {b.name for b in bones if b.name.startswith(f"Bip01 {side} ") and (" Hand" in b.name or "Finger" in b.name)}
-        glove = group_weights(body, names)
-        wrist = bones[f"Bip01 {side} Hand"].head_local
-        for v, w in zip(body.data.vertices, glove):
-            if w > 0:
-                v.co = v.co.lerp(wrist + (v.co - wrist) * GLOVE_SCALE, min(w, 1.0))
+    """A race suit is fuller at the shoulders than a work jacket: out by up to SLEEVE_BULK along the normals."""
+    sleeves = group_weights(body, {b.name for b in rig.data.bones if "UpperArm" in b.name or "Forearm" in b.name})
     for v, w in zip(body.data.vertices, sleeves):
         if w > 0:
             v.co += v.normal * SLEEVE_BULK * min(w, 1.0)
@@ -374,7 +339,7 @@ class Kit:
         img[y0:y1, x0:x1] = PLAIN["back"]
 
 
-# ---------------------------------------------------------------- the suit's collar and the gloves' gauntlets
+# ---------------------------------------------------------------- the suit's collar
 
 def drop_faces(body, boxes):
     """Deletes the suit's faces whose UV islands are in `boxes` (u0, u1, v0, v1)."""
@@ -411,17 +376,6 @@ def collar_paint(rgb, u, v):
     tab = np.minimum(np.minimum(s - 0.455, 0.575 - s) * 5, np.minimum(t - up - 0.07, 0.93 - t))
     lay(out, NAVY, tab, 0.02)
     lay(out, NAVY * 2.2, 0.012 - np.abs(tab - 0.05), 0.02)
-    rgb[y0:y1, x0:x1] = out
-
-
-def gauntlet_paint(rgb, u, v):
-    """The gauntlets' place: the glove's black, the wrist strap's stitching, a team colour's hem."""
-    u0, u1, v0, v1 = GAUNTLET_UV
-    x0, x1, y0, y1 = (round(t * len(rgb)) for t in (u0 - 0.004, u1 + 0.004, v0 - 0.004, v1 + 0.004))
-    s, t = (u[y0:y1, x0:x1] - u0) / (u1 - u0), (v[y0:y1, x0:x1] - v0) / (v1 - v0)
-    out = np.zeros((*s.shape, 3)) + GLOVE
-    lay(out, GLOVE * 1.7, 0.008 - np.abs(np.abs(t - 0.60) - 0.12), 0.010)
-    lay(out, ORANGE * 0.9, 0.040 - np.abs(t - 0.13), 0.02)
     rgb[y0:y1, x0:x1] = out
 
 
@@ -490,76 +444,35 @@ def outward(obj, inside):
         obj.data.flip_normals()
 
 
-def gauntlets(rig, body, suit):
-    """The gloves' cuffs over the sleeves' ends: a sleeve round each wrist, on the forearm and into the hand."""
-    out = []
-    cols = 28
-    stations = (-0.066, -0.060, -0.048, -0.036, -0.024, -0.012, 0.0, 0.009, 0.0095)
-    lift = (0.0035, 0.0060, 0.0052, 0.0045, 0.0040, 0.0035, 0.0030, 0.0025, -0.004)   # the last row turns in: the rim
-    share = (0, 0, 0, 0, 0.05, 0.2, 0.5, 0.7, 0.7)   # the hand's part of each row, the rest the forearm's
-    for side in "LR":
-        # Its own arm alone: the co-driver's hands rest against his thighs.
-        on_arm = group_weights(body, set(subtree(rig, f"Bip01 {side} Forearm"))) > 0.5
-        tree = surface([body], lambda o, p: all(on_arm[v] for v in p.vertices))
-        wrist = rig.data.bones[f"Bip01 {side} Hand"].head_local
-        elbow = rig.data.bones[f"Bip01 {side} Forearm"].head_local
-        knuckle = rig.data.bones[f"Bip01 {side} Finger2"].head_local
-        axis = (wrist - elbow).normalized()
-        a = axis.orthogonal().normalized()
-        b = axis.cross(a)
-        spokes = [a * math.cos(2 * math.pi * i / cols) + b * math.sin(2 * math.pi * i / cols) for i in range(cols)]
-        # Past the wrist it follows the hand's own line.
-        middle = [wrist + (axis * t if t < 0 else (knuckle - wrist).normalized() * t) for t in stations]
-        r = filled([[outermost(tree, m, d, 0.10) for d in spokes] for m in middle])
-        r = np.minimum(r, np.median(r, axis=1, keepdims=True) * 1.6)
-        # Over the widest of each point's neighbours, so no fold between two of them comes through.
-        wide = np.max([np.roll(r, k, 1) for k in (-1, 0, 1)], axis=0)
-        r = np.maximum(blurred(wide, 3), r)
-        rows = [[m + d * (q + l) for d, q in zip(spokes, row)] for m, row, l in zip(middle, r, lift)]
-        u0, u1, v0, v1 = GAUNTLET_UV
-        uvs = [[(u0 + (u1 - u0) * i / cols, v0 + (v1 - v0) * (t - stations[0]) / (stations[-1] - stations[0]))
-                for i in range(cols + 1)] for t in stations]
-        bm, layer = mesh()
-        sheet(bm, layer, rows, uvs, closed=True)
-        obj = new_object(f"gauntlet_{side}", bm, suit)
-        outward(obj, wrist)
-        bind(obj, rig, [{f"Bip01 {side} Forearm": 1 - h, f"Bip01 {side} Hand": h} for h in share for _ in range(cols)])
-        out.append(obj)
-    return out
-
-
-def round_hands(body):
-    """The hands subdivided once, curled as they are: the avatar's fingers are four-sided and fold at sharp corners, and
-    the cockpit sees them from close by."""
+def rounded(body):
+    """The suit and the boots subdivided once: the avatar's knees, shoulders and folds are facets from close by."""
     bpy.ops.object.select_all(action="DESELECT")
     body.select_set(True)
     bpy.context.view_layer.objects.active = body
     bpy.context.tool_settings.mesh_select_mode = (False, False, True)
-    layer = body.data.uv_layers.active.data
     suit = {i for i, m in enumerate(body.data.materials) if part_of(m) == "suit"}
-    for p in body.data.polygons:  # by the hands' islands
-        mid = sum((layer[l].uv for l in p.loop_indices), Vector((0, 0))) / len(p.loop_indices)
-        p.select = p.material_index in suit and mid.y < 0.145 and abs(mid.x - 0.5) > 0.275
+    for p in body.data.polygons:
+        p.select = p.material_index in suit
     bpy.ops.object.mode_set(mode="EDIT")
     bpy.ops.mesh.separate(type="SELECTED")
     bpy.ops.object.mode_set(mode="OBJECT")
-    hands = next(o for o in bpy.context.selected_objects if o is not body)
-    bpy.context.view_layer.objects.active = hands
-    while hands.modifiers:
-        hands.modifiers.remove(hands.modifiers[0])
+    cloth = next(o for o in bpy.context.selected_objects if o is not body)
+    bpy.context.view_layer.objects.active = cloth
+    while cloth.modifiers:
+        cloth.modifiers.remove(cloth.modifiers[0])
     bpy.ops.object.mode_set(mode="EDIT")
     bpy.ops.mesh.select_all(action="SELECT")
-    bpy.ops.mesh.tris_convert_to_quads(face_threshold=math.radians(60), shape_threshold=math.radians(60), uvs=True)
+    bpy.ops.mesh.tris_convert_to_quads(face_threshold=math.radians(50), shape_threshold=math.radians(60), uvs=True)
     bpy.ops.object.mode_set(mode="OBJECT")
     # The avatar's own normals would keep the facets.
     bpy.ops.mesh.customdata_custom_splitnormals_clear()
     for name in ("sharp_edge", "sharp_face"):
-        if name in hands.data.attributes:
-            hands.data.attributes.remove(hands.data.attributes[name])
-    mod = hands.modifiers.new("round", "SUBSURF")
+        if name in cloth.data.attributes:
+            cloth.data.attributes.remove(cloth.data.attributes[name])
+    mod = cloth.modifiers.new("round", "SUBSURF")
     mod.levels = 1
     bpy.ops.object.modifier_apply(modifier=mod.name)
-    for p in hands.data.polygons:
+    for p in cloth.data.polygons:
         p.use_smooth = True
     body.select_set(True)
     bpy.context.view_layer.objects.active = body
@@ -1105,25 +1018,6 @@ def aim_hand(rig, side, fingers, palm):
     turn_bone(rig, f"Bip01 {side} Hand", axis, math.degrees(angle))
 
 
-def curl(rig, side, amount, thumb=0.6):
-    """Closes the fingers by `amount` degrees a joint (the thumb by `thumb` of it), each about the hand's
-    across axis, towards the palm."""
-    f, palm = hand_frame(rig, side)
-    across = f.cross(palm).normalized()
-    for k in range(1, 5):
-        for seg in ("", "1", "2"):
-            name = f"Bip01 {side} Finger{k}{seg}"
-            if name in rig.pose.bones:
-                turn_bone(rig, name, across, amount * (0.8 if seg == "" else 1.0))
-    for seg in ("", "1", "2"):
-        name = f"Bip01 {side} Finger0{seg}"
-        if name in rig.pose.bones:
-            turn_bone(rig, name, across, amount * thumb * 0.6)
-    # Check the sign: the tip must come nearer the palm side.
-    tip = world(rig, f"Bip01 {side} Finger22") - world(rig, f"Bip01 {side} Hand")
-    return tip.dot(palm)
-
-
 def sit(rig, role):
     """The seated pose: the chair clip's trunk and legs, reclined into a bucket seat with the hips at HIP, the feet
     on the floor ahead; the driver's hands on the nominal wheel, the co-driver's holding the book."""
@@ -1147,41 +1041,21 @@ def sit(rig, role):
                      Vector((sx * 0.13, -ahead, 0.11)), Vector((sx * 0.25, -0.5, 1.2)))
         print(f"FOOT {side}: {miss * 1000:.0f} mm short")
     if role == "driver":
-        # Each hand round the rim at its grip, as a driver holds it at quarter to three: the palm on the rim's back and
-        # outer side, the back of the hand towards the eye, the fingers closing round its front; the wrist behind.
-        lean = Matrix.Rotation(WHEEL_LEAN, 3, X)
-        up = lean @ Vector((0, 0, 1))
-        fwd = lean @ Vector((0, -1, 0))
-        for side, sx in (("L", 1), ("R", -1)):
-            out = Vector((sx, 0, 0))
-            radial = out * math.cos(GRIP) + up * math.sin(GRIP)
-            tangent = up * math.cos(GRIP) - out * math.sin(GRIP)
-            g = WHEEL + radial * RIM
-            fingers = (radial * 0.7 + fwd * 0.7 + tangent * 0.15).normalized()
-            palm = (fwd * 0.7 - radial * 0.7).normalized()
-            palm = (palm - fingers * palm.dot(fingers)).normalized()
-            # The rim under the middle of the palm (at the knuckles the fingers curled into the ring).
-            wrist = g - palm * 0.025 - fingers * 0.045
-            miss = reach(rig, f"Bip01 {side} UpperArm", f"Bip01 {side} Forearm", f"Bip01 {side} Hand", wrist,
-                         wrist + Vector((sx * 0.8, 0.25, -0.45)))
-            print(f"HAND {side}: {miss * 1000:.0f} mm short")
-            aim_hand(rig, side, fingers, palm)
-            k = curl(rig, side, 78, 0.8)
-            print(f"CURL {side}: tip to palm {k:+.3f}")
+        holds = [arms.on_wheel(side, WHEEL, RIM, TUBE, GRIP, WHEEL_LEAN) for side in "LR"]
         # Eyes down the road a little.
         turn_bone(rig, "Bip01 Head", X, 6)
     else:
         turn_bone(rig, "Bip01 Neck", X, 10)
         turn_bone(rig, "Bip01 Head", X, 14)
-        # The book's sides at the bottom, before the chest, tipped towards the eyes.
-        for side, sx in (("L", 1), ("R", -1)):
-            wrist = BOOK + Vector((sx * 0.115, 0.04, -0.07))
-            miss = reach(rig, f"Bip01 {side} UpperArm", f"Bip01 {side} Forearm", f"Bip01 {side} Hand", wrist,
-                         wrist + Vector((sx * 0.4, 0.4, -0.5)))
-            print(f"HAND {side}: {miss * 1000:.0f} mm short")
-            out = Vector((sx, 0, 0))
-            aim_hand(rig, side, Vector((0, -0.55, 0.8)) - out * 0.35, -out + Vector((0, -0.3, 0.2)))
-            print(f"CURL {side}: tip to palm {curl(rig, side, 30, 0.5):+.3f}")
+        holds = [arms.on_book(side, BOOK, *book_axes(), BOOK_SIZE / 2) for side in "LR"]
+    for hold in holds:
+        side, sx = hold.side, arms.SIDE[hold.side]
+        pole = Vector((sx * 0.30, 0.2, -0.9)) if role == "driver" else Vector((sx * 0.4, 0.4, -0.5))
+        miss = reach(rig, f"Bip01 {side} UpperArm", f"Bip01 {side} Forearm", f"Bip01 {side} Hand", hold.wrist,
+                     hold.wrist + pole)
+        print(f"HAND {side}: {miss * 1000:.0f} mm short")
+        aim_hand(rig, side, *(Vector(axis) for axis in hold.axes[:2]))
+    return holds
 
 
 def apply_rest(rig, meshes):
@@ -1202,26 +1076,17 @@ def apply_rest(rig, meshes):
 
 # ---------------------------------------------------------------- the pacenote book
 
+def book_axes():
+    """The book's way up and out of its page."""
+    c, s = math.cos(BOOK_LEAN), math.sin(BOOK_LEAN)
+    return Vector((0, -c, s)), Vector((0, s, c))
+
+
 def book(rig, role, kit):
     """A ring-bound pacenote book held at the bottom by both hands and tipped towards the eyes: the cover, a stack of
     pages and the rings along the top. It goes with the left hand, so the right can leave it; its top page is loose, on
     the bone `Page` at the rings' middle, which turns about them."""
-    hl = world(rig, "Bip01 L Finger2")
-    hr = world(rig, "Bip01 R Finger2")
-    eye = (world(rig, "Bip01 LEye") + world(rig, "Bip01 REye")) / 2
-    bottom = (hl + hr) / 2 + Vector((0, 0, 0.01))
-    across = (hl - hr)
-    across.z = 0
-    across = across.normalized()
-    to_eye = (eye - bottom).normalized()
-    up = (to_eye.cross(across)).normalized() * -1
-    if up.z < 0:
-        up = -up
-    normal = across.cross(up).normalized()
-    if normal.dot(to_eye) < 0:
-        normal = -normal
-    W, H, stack = 0.15, 0.21, 0.009
-    centre = bottom + up * (H / 2 - 0.035)
+    across, (up, normal), centre, (W, H, stack) = Vector((1, 0, 0)), book_axes(), BOOK, BOOK_SIZE
     # Across as the reader sees it: his right is -x.
     right = across * -1
     at = lambda x, y, h: centre + right * x + up * y + normal * h
@@ -1306,11 +1171,12 @@ def build(role, out, preview_dir):
     shell, on_shell = helmet(rig, body, role, kit)
     yoke, plate, tethers = hans(rig, [body, neck], role, on_shell, kit)
     parts = [neck, yoke, plate, tethers, boom(rig, body, role, on_shell, kit)] + shell
-    sit(rig, role)
+    holds = sit(rig, role)
     apply_rest(rig, [body] + parts)
-    # On the figure as it sits: the fingers' folds rounded, the cuffs over the bent wrists, the belts.
-    round_hands(body)
-    parts += gauntlets(rig, body, suit)
+    # On the figure as it sits: the arms, the suit rounded, the belts.
+    sleeves = arms.dress(rig, body, role, holds, HANDS)
+    rounded(body)
+    parts.append(sleeves)
     parts.append(harness(rig, body, [neck, yoke], role, kit))
     if role == "codriver":
         parts += book(rig, role, kit)
@@ -1360,7 +1226,7 @@ def preview(out_dir, role, rig):
     bpy.context.object.scale = (0.45, 0.08, 0.7)
     bpy.context.object.rotation_euler = (math.radians(-12), 0, 0)
     if role == "driver":
-        bpy.ops.mesh.primitive_torus_add(major_radius=RIM, minor_radius=0.014, location=WHEEL,
+        bpy.ops.mesh.primitive_torus_add(major_radius=RIM, minor_radius=TUBE, location=WHEEL,
                                          rotation=(math.radians(90) - WHEEL_LEAN, 0, 0))
     cam_data = bpy.data.cameras.new("cam")
     cam = bpy.data.objects.new("cam", cam_data)
@@ -1376,7 +1242,10 @@ def preview(out_dir, role, rig):
              "headside": (head + Vector((0.75, 0.05, 0.05)), head + Vector((0, 0, 0.0)), 60),
              "lap": (Vector((0.10, -0.45, 1.05)), Vector((0, -0.10, 0.32)), 40),
              "cockpit": (head + Vector((0, -0.10, 0.09)), Vector((0, -0.55, 0.62)), 20),
-             "hand": (Vector((0.42, 0.0, 0.95)), Vector((0.17, -0.40, 0.70)), 55)}
+             "hand": (Vector((0.42, 0.0, 0.95)), Vector((0.17, -0.40, 0.70)), 55),
+             "shoulder": (Vector((-0.75, 0.55, 1.05)), Vector((-0.18, 0.0, 0.62)), 60),
+             "wheel": (head + Vector((0, -0.10, 0.09)), Vector((0.10, -0.42, 0.68)), 45),
+             "arm": (Vector((1.0, -0.75, 1.0)), Vector((0.2, -0.22, 0.65)), 60)}
     for name, (eye, at, lens) in views.items():
         cam.location = eye
         cam.rotation_euler = (at - eye).to_track_quat("-Z", "Y").to_euler()

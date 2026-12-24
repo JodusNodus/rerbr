@@ -9,9 +9,9 @@ import os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "crowd"))
 import pack  # noqa: E402
 
-COPYRIGHT = ("Microsoft Rocketbox avatars and animation (MIT), Copyright (c) 2020 Microsoft; race suits, collars, gloves, "
-             "balaclavas, helmets, intercom booms, HANS, harnesses, the pacenote book and the seated poses by the ReRBR "
-             "authors")
+COPYRIGHT = ("Microsoft Rocketbox avatars and animation (MIT), Copyright (c) 2020 Microsoft; the gloves' hands from "
+             "Blender Studio's Human Base Meshes (CC0); race suits, sleeves, collars, gloves, balaclavas, helmets, intercom "
+             "booms, HANS, harnesses, the pacenote book and the seated poses by the ReRBR authors")
 
 src, dst = sys.argv[1], sys.argv[2]
 os.makedirs(dst, exist_ok=True)
