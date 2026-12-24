@@ -221,37 +221,17 @@ pub struct Car {
 }
 
 impl Car {
-    /// Gives the car the headlamp type of its `year` (ours, [`lights::Headlamp`]): its retail-coloured
-    /// headlights and the lit headlamp parts' glow. A car of no year or a halogen one is unchanged.
-    pub fn set_headlamp_year(&mut self, year: Option<u32>) {
-        let Some(headlamp) = lights::Headlamp::of_year(year) else {
-            return;
-        };
-        if !lights::apply_headlamp(&mut self.lamp_points, headlamp) {
-            return;
-        }
-        let fronts =
-            self.damage.iter().map(|d| d.lamp.is_some_and(|s| s.kind == lights::Kind::Front && s.lit && !s.glass));
-        for (mesh, _) in self.meshes.iter_mut().zip(fronts).filter(|(_, front)| *front) {
-            for shade in mesh.draws.iter_mut().filter_map(|draw| draw.state.shade.as_mut()) {
-                shade.glow = shade.glow.filter(|glow| glow[3] < 0.0).map(|glow| lights::headlamp_glow(glow, headlamp));
-            }
-        }
-    }
-
-    /// Gives the car the lamps its description states (ours, [`lights::Stated`]): each kind's records and its lit
-    /// parts' glow. A headlamp it does not state is its `year`'s ([`Car::set_headlamp_year`]).
-    pub fn set_lights(&mut self, stated: &[lights::Stated; 4], year: Option<u32>) {
-        if stated[lights::Kind::Front as usize] == lights::Stated::default() {
-            self.set_headlamp_year(year);
-        }
-        lights::apply_stated(&mut self.lamp_points, stated);
+    /// Gives the car's lamps the colours and intensities its description states (ours, [`lights::CarLights`]), its
+    /// headlights of no stated ones those of its `year`: the records and the lit parts' glow.
+    pub fn set_lights(&mut self, stated: &lights::CarLights, year: Option<u32>) {
+        stated.apply(&mut self.lamp_points, year);
         for (mesh, damage) in self.meshes.iter_mut().zip(&self.damage) {
             for shade in mesh.draws.iter_mut().filter_map(|draw| draw.state.shade.as_mut()) {
                 // A lens glows as the lamp it is the lens of (`light_lenses`), any other part as its own lamp.
                 let lens = lights::Kind::from_number(u32::from(shade.glow_kind & !lights::LENS));
-                if let (Some(glow), Some(kind)) = (shade.glow, lens.or(damage.lamp.map(|s| s.kind))) {
-                    shade.glow = Some(lights::stated_glow(glow, kind, stated[kind as usize]));
+                if let (Some(glow), Some(lamp)) = (shade.glow, damage.lamp) {
+                    let lamp = (lens.unwrap_or(lamp.kind), damage.extra.unwrap_or(lamp.lamp));
+                    shade.glow = Some(stated.glow(glow, lamp, &self.lamp_points, year));
                 }
             }
         }
@@ -584,6 +564,7 @@ fn load_set(
             .or_else(|| lights::Switch::of_drawn(part, model_centre(mesh, transform)?, &lamp_points));
         let tags = MeshDamage {
             lamp,
+            extra: lamp.and_then(|lamp| lamp.extra(part, model_centre(mesh, transform)?, &lamp_points)),
             detach: detach_part(&mesh.node.name),
             hinge: swung,
             wheel,
@@ -684,7 +665,8 @@ fn tag_meshes(
     ranks: &[(String, String)],
     placement: Mat4,
 ) -> Vec<(Order, Mesh, MeshDamage)> {
-    let MeshDamage { lamp, detach, hinge: swung, wheel, hub, mirror, window, steering, needle, wiper, .. } = *tags;
+    let MeshDamage { lamp, extra, detach, hinge: swung, wheel, hub, mirror, window, steering, needle, wiper, .. } =
+        *tags;
     // A lit lamp's part's area along the car (its lamp's axis), over all its meshes.
     let along = placement.transform_vector3(Vec3::Z).normalize_or(Vec3::Z);
     let lit_area: f32 = built
@@ -727,6 +709,7 @@ fn tag_meshes(
                 placed,
                 MeshDamage {
                     lamp,
+                    extra,
                     detach,
                     hinge: swung,
                     wheel,

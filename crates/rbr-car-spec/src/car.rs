@@ -565,6 +565,10 @@ pub struct Backlight {
 pub struct Lights {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub headlamp: Option<Lamp>,
+    /// Its extra headlights (driving, fog, a pod's): the model's lamp records past the car's own pair, `Id` 6 and 7.
+    /// Absent, a record's own colour, else as `headlamp`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extra: Option<Lamp>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tail: Option<Lamp>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1909,8 +1913,13 @@ mod tests {
         let mut car = Car::new("t");
         assert!(!car.to_json().contains("\"lights\""), "unlisted lights are not written");
         let headlamp = Lamp { kelvin: Some(3200.0), ..Lamp::default() };
-        let lights =
-            Lights { headlamp: Some(headlamp), dash: Some(Backlight { colour: [0, 255, 0] }), ..Lights::default() };
+        let extra = Lamp { colour: Some([255, 204, 0]), ..Lamp::default() };
+        let lights = Lights {
+            headlamp: Some(headlamp),
+            extra: Some(extra),
+            dash: Some(Backlight { colour: [0, 255, 0] }),
+            ..Lights::default()
+        };
         car.lights = Some(lights);
         let text = car.to_json();
         assert!(!text.contains("\"tail\"") && !text.contains("\"candela\""), "only what is stated is written");

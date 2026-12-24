@@ -339,7 +339,7 @@ fn load_scene<'scope, 'env>(
                             fitted(args),
                         )
                         .map_err(error)?;
-                        car.set_lights(&args.car_lights.lamps, args.car_year);
+                        car.set_lights(&args.car_lights, args.car_year);
                         damage_static(&mut car, args);
                         report_car(&car.at_rest().add_to_stage(&mut stage));
                     }
@@ -369,7 +369,7 @@ fn load_scene<'scope, 'env>(
                             fitted(args),
                         )
                         .map_err(error)?;
-                        car.set_lights(&args.car_lights.lamps, args.car_year);
+                        car.set_lights(&args.car_lights, args.car_year);
                         car.add_inner_glass();
                         let (model, damage) = (car.meshes.clone(), car.damage.clone());
                         let (lamp_points, (lo, hi)) =

@@ -1173,25 +1173,28 @@ swaps the `Predicate = on/off` parts and restarts the flare fade.
 - Ours: each kind's light at a luminous intensity (headlight hot spot 20000 cd, tail 8, brake 100, reverse 150); a lamp
   in its state since the drive's first frame is settled, not fading (2026-10-25). The rear lamps shine in a flat band
   after ECE R7.
-- Ours: the headlamp type by car year (`lights::Headlamp`, 2026-11-15, user's decision): a
-  kind 1 lamp whose record colour is the retail 255, 255, 233 takes xenon at 1998-2009 or LED from 2010, both at
-  35000 cd dipped; halogen before 1998 and no year stay as they were (20000 cd); a record with its own colour keeps
-  both. The retail colour stays the halogen as the eye sees it (it already reads about 6000 K), so the newer types
-  are a tint against 3200 K halogen with partial adaptation (D 0.67): retail * (kelvin(T) / kelvin(3200)) ^ 0.33 per
-  channel, brightest 1: xenon (4300 K) (0.83, 0.91, 1.0), LED (5700 K) (0.68, 0.81, 1.0). Absolute 4300 K made the
-  Focus warmer than halogen cars (first try, dropped). Kelvin is Kim et al.'s Planckian-locus fit to linear sRGB; the
-  lit headlamp parts' glow takes the tint and intensity (`Car::set_headlamp_year`). The year comes from `--car-year`
-  (the launcher's catalog car) or `--rsf-car`; added cars store it in `cars.ini` (`year`, from gvrc's list when added
-  and backfilled from it when the list loads; old files read as no year). Night Gabiria fly-by: Focus 2006 7.7 % RMSE,
-  Fabia RS Rally2 12.9, GR Yaris Rally2 17.6, Escort Mk II (1978) 0.00; the 36 reference shots (no year passed) 34
-  byte-identical, M3 E30 fly-by 0.10, GC8 chase 0.001 (brake discs below).
+- Ours: a lamp's colour (`lights::lamp_colour`, 2026-12-24): its Planckian colour (Kim et al.'s fit, linear sRGB) under
+  partial adaptation (D 0.67), `kelvin(T) ^ 0.33`, brightest channel 1: 2900 K (1, 0.77, 0.52), 3200 K (1, 0.80, 0.58),
+  4300 K (1, 0.89, 0.77), 5700 K (1, 0.96, 0.93). Until then 3200 K was the retail record's own 255, 255, 233 (about
+  6000 K) and the newer types a blue tint against it (2026-11-15), so every halogen lit cold white.
+- Ours: the headlamp type by car year (`lights::Headlamp::of_year`): a kind 1 lamp whose record colour is the retail 255,
+  255, 233 takes halogen (3200 K, 20000 cd) before 1998 and with no year, xenon (4300 K) from 1998, LED (5700 K) from
+  2010, both 35000 cd dipped; a record with its own colour keeps both. The lit headlamp parts' glow follows. The year
+  comes from `--car-year` (the launcher's catalog car) or `--rsf-car`; added cars store it in `cars.ini` (`year`).
+- The lamps' hue through the picture (2026-12-24): the anti-aliasing held the scene at 64 and the glare at 30000 channel
+  by channel, so every lamp's core and halo came out white whatever its colour; both now hold the strongest channel.
+  Rod vision's gain falls with the broad light about a pixel too (`rod_vision`, `around`): by the pixel's own light alone
+  it turned the dim halo and haze about a warm lamp blue. A core past the hue fade keeps `HUE_LEFT` (0.35) of its
+  chroma, so halogen burns cream and selective yellow pale yellow instead of white.
 - Ours: a spec car's stated lamps (`lights::CarLights`, 2026-12-18, user's decision; the car description's optional
   `lights`, `notes/car-model.md`). The viewer reads them from the `--car-spec` file itself (`rbr-render` links
   `rbr-car-spec`; the launcher passes nothing). `headlamp`, `tail`, `brake`, `reverse`: a `colour` (0-255, as a lamp
-  record's) or else a `kelvin` (the headlamp formula above, so 3200 K is the retail colour), and a `candela`; each
-  replaces every record of its kind, its own colour or not, and the kind's intensity, and the lit parts' and lenses'
-  glow follows (`Car::set_lights`, `lights::stated_glow`: a headlight's and a reversing lamp's colour against the
-  retail one, so a filament lamp keeps its texture's hue). A stated headlamp turns the year's guess off; nothing stated is the year's as before.
+  record's) or else a `kelvin` (`lamp_colour`), and a `candela`; each replaces every record of its kind, its own colour
+  or not, and the kind's intensity, and the lit parts' and lenses' glow follows (`Car::set_lights`; a headlight's colour
+  through its texture's only as far as that is yellow: the Focus 2006's red pod covers do not tint its beam's lens).
+  `extra` (2026-12-24): the same for the headlight records past the car's own pair (`Id` 6 and 7: driving, fog, a pod)
+  and the lit parts at their points (`Switch::extra`); absent, a record's own colour, else as `headlamp`. A stated
+  headlamp turns the year's guess off.
   `dash.colour`: the colour the car textures' own `_glow` masks shine in, brightest channel 1 (`Stage::backlight` to
   the mask's `Glow::tint`, sent in `mode.lamp` on faces that are no lit lamp's, `backlit`), less by the texel's
   saturation: it is the light behind the white printing, and a coloured needle or mark keeps its hue (as a plain
