@@ -15,9 +15,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 BASELINE = ROOT / "data/playground-ngp.json"
-GOLF = "vw-golf-ii-gti-16v-gra"
 PACK = "VW_Golf_II_GTI_16V_GrpA_ngp6"
-MODEL = ROOT / f"data/cars/{GOLF}/Cars/{GOLF}/{GOLF}.sgc"
 CHECKPOINT_FRAMES = 512
 FRAME_MAGIC = b"RTF1"
 FRAME = struct.Struct("<32sIIQ")  # rbr_recording::realtime::Logged
@@ -82,7 +80,7 @@ def checkpoints(recorded, inputs):
     }
 
 
-def run(course, stage, physics, pack, directory, expected):
+def run(course, stage, physics, pack, model, directory, expected):
     surface, tyre, throttle_frames = COURSES[course]
     inputs = input_frames(throttle_frames)
     fixture = {
@@ -99,7 +97,7 @@ def run(course, stage, physics, pack, directory, expected):
     input_path.write_bytes(inputs)
     command = [
         ROOT / "target/release/rbr-standalone", *OPTIONS,
-        "--ngp-physics", physics, "--car-pack", pack, "--car-model", MODEL,
+        "--ngp-physics", physics, "--car-pack", pack, "--car-model", model,
         "--surface", surface, "--tyre", str(tyre), "--stage", stage,
         "--data", directory / "empty", "--frames", input_path, "--frames-out", output,
     ]
@@ -141,6 +139,9 @@ def main():
         physics, pack = (Path(path).resolve(strict=True) for path in (physics, pack))
     except OSError as error:
         parser.error(str(error))
+    # The pack is physics only: the checks' car lends it our Golf's model.
+    car = Path(subprocess.check_output([ROOT / "scripts/checks-car.sh"], text=True).strip())
+    model = next((car / "Cars").glob("*/*.sgc"))
     if args.record and args.record.exists():
         parser.error(f"{args.record} already exists")
     cache = ROOT / "target/playground-tests"
@@ -158,7 +159,7 @@ def main():
             parser.error(f"the zip holds no {PACK} folder")
     fixture = {
         "physics_sha256": file_digest(physics),
-        "model_sha256": file_digest(MODEL),
+        "model_sha256": file_digest(model),
         "pack_sha256": {
             file.relative_to(pack).as_posix().lower(): file_digest(file)
             for file in sorted(pack.rglob("*"))
@@ -175,7 +176,7 @@ def main():
         stage = Path(subprocess.check_output(
             [ROOT / "scripts/playground-stage.sh", course], text=True, cwd=ROOT
         ).strip())
-        return run(course, stage, physics, pack, directory, saved["courses"][course] if saved else None)
+        return run(course, stage, physics, pack, model, directory, saved["courses"][course] if saved else None)
 
     try:
         # The courses side by side; the first failure (in course order) is the one reported.

@@ -5,6 +5,10 @@ edition = "2021"
 description = "ReRBR's own car description (experimental, proof of concept): what a car physically is, in SI units, with no physics engine's names"
 license = "GPL-3.0-or-later"
 
+[features]
+# The checks' car (`fixture`), for tests here and in the crates above.
+fixture = []
+
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
