@@ -255,7 +255,9 @@ On screen 41 (46) with direct scan-out, 61 (61) composited; `play.sh` sets `MANG
 `MANGOHUD=1` (set for every program by the user's `environment.d`) the viewer crashed at every exit after a live drive
 (SIGSEGV or `free(): invalid pointer`, 47 cores from 2026-10-31; reproduced 2/2, 0/2 without it): dropping the window's
 wgpu instance unloaded the Vulkan loader, the driver and the layers before the process's exit handlers ran. The window
-keeps its instance to the end (`window.rs`): 4/4 clean exits (2026-11-03).
+keeps its instance to the end (`window.rs`): 4/4 clean exits (2026-11-03). Shots, videos and headless runs set
+`DISABLE_MANGOHUD=1` before the first instance (2026-12-24): their rare `free(): invalid size` at the exit aborted in
+MangoHud's own thread (`mangohud-amdgpu`, 0.8.4) in every core dump, the main thread in its exit handlers.
 
 Uploads (2026-11-02, M3 Pro, `scripts/bench.py` fullscreen, GPU-bound at ~51 ms): the large writes (the car's moving
 parts, grass, drops, particles, marks, motion, dials; ~6.5 MB in ~37 writes a frame) go through `uploads.rs`

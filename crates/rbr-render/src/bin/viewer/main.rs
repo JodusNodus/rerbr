@@ -232,6 +232,11 @@ fn run() -> Result<(), String> {
             args.hud.parts.0[part as usize] = false;
         }
     }
+    // No overlay on what goes to no screen: with `MANGOHUD=1` set for every program, about one in 60 shots ended in
+    // `free(): invalid size`, the layer's own thread still running in its library's exit handlers.
+    if args.screenshot.is_some() || args.video.is_some() || args.headless {
+        std::env::set_var("DISABLE_MANGOHUD", "1");
+    }
     if let Some(dir) = &args.cache {
         rbr_render::foliage::use_cache(dir.clone());
     }
