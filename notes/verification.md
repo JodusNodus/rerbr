@@ -107,6 +107,9 @@ the two gravel runs crossed the washboard's distance window, and the jump run cr
 landed on the flat runout. To record a proposed baseline, add `--record NEW.json` and review the diff
 before replacing the checked-in JSON. That file holds hashes and counts.
 
+A rebuilt Golf model changes every checkpoint, because the car record holds the model's node numbers. Its last
+baseline change was only that: the frame traces of jumps and washboard are byte for byte those of the old model.
+
 ### Original recorded drive
 
 The last original-game comparison matched 84,084 frames of drive2 attempt 5 on retail `track-10_O`

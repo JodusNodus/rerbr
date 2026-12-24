@@ -262,6 +262,9 @@ the engine through the damage state after one.
   has no braking at all, a property of that model's stalled torque, not of this); intake temperature (the engine's input
   air stays 288 K); the heat to the cabin, the turbo's oil and water cooling. The dash's and the sound's water read the
   coolant (°C, `Physical::water`), so the gauge rises and the co-driver calls the heat over 120 °C as under NGP.
+- **Gauges**: the oil's temperature and its pressure (`EngineHeat::oil_pressure`) go to the dash (`Physical::oil`, DSH1).
+  The pressure is a read only: the bearings follow the supply, not it. The voltage is three states (`rest::volts`: 13.8
+  charging, 12.4 stopped, 10.5 cranking), all over the battery lamp's 10 V.
 
 ### Values (D cited, G a labelled guess; none fitted to NGP)
 
@@ -280,13 +283,15 @@ the engine through the damage state after one.
 | ECU derate | from 110 °C, 60 % of the torque lost at 150 °C | G |
 | Failure | coolant 150 °C, oil 180 °C, dry bearings 60 s | G |
 | Starved friction | 15 % of the peak torque at dry | G |
+| Oil pressure (gauge) | 1.5 bar per 1000 rpm at 95 °C, e-folding over 50 K, relief 4.7 bar, times the supply | G (1 to 1.5 bar at a hot 900 rpm idle, 10 psi per 1000 rpm on the way up) |
 
 ### Check
 
 Tests: `heat.rs` (the warm start holds through a stage of 45/85/5 % loads, the thermostat band and the fan, a leaking
 radiator's time to boil and fail (word 0.6), small against large leaks (0.4, 0.9), a bent core (word 0.3) that runs hot without
 leaking, an impact's kill, the dead pump, the dry bearings, the oil cooler, the
-restart); `damage_runs::a_hit_radiator_overheats_the_engine_over_a_drive` (the same neutral rev on the Fiesta: whole it
+oil pressure over speed, temperature and supply, the restart);
+`damage_runs::a_hit_radiator_overheats_the_engine_over_a_drive` (the same neutral rev on the Fiesta: whole it
 holds, a radiator word of 0.9 runs 12 K hotter in 40 s and the engine fails inside 240 s, the damage state not drivable);
 `damage_runs::a_killed_engine_does_not_run_or_start` (the gate word cleared: the Fiesta does not pull away, the starter turns
 nothing, a restart gives the engine back); the telemetry packet's temperature words (`physical_telemetry_packets_carry_the_cars_own_state`).

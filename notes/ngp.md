@@ -599,7 +599,8 @@ module docs; drive observations only:
 `crates/rbr-input/src/shifter.rs` (opt-in; model, thresholds and grind pitch in its docs), per-car gearbox by car
 name (`[gearbox]`, `rbr-launcher/src/settings.rs`), grind sample `Shifter_Error.wav`
 (`rbr-launcher/src/command.rs`). After real gearboxes and iRacing's two-step model (EdRacing's gear shift guide);
-tolerances and rates are tuned, not measured. No RBRControls `CarInfo.ini` lookup (user decision): gvrc's car list
+tolerances and rates are tuned, not measured. A car whose spec states its gearbox (`driveline.gearbox_kind`, for an H-pattern
+box with `gear_engagement`) always has that one, over a saved pick (user, 2026-12-23). No RBRControls `CarInfo.ini` lookup (user decision): gvrc's car list
 and packs carry no gearbox type.
 
 ## Test install and recordings

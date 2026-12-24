@@ -2270,6 +2270,9 @@ fn the_physical_car_drives_live_in_place_of_ngp_s() {
         let water = live.physical().unwrap().water();
         assert!((80.0..110.0).contains(&water), "water {water} °C");
         assert_eq!((dash.water, sound.water), (water, water));
+        // The oil and the charging voltage reach the record too.
+        assert_eq!(dash.oil, Some(live.physical().unwrap().oil()));
+        assert!((dash.battery - 13.8).abs() < 1e-4, "{} V", dash.battery);
         // A call for help while moving asks to stop first (the dash's car problem 4) and changes nothing.
         let help = rbr_gameplay::control::CarControl {
             flags: crate::physics::rescue::FLAG_CALL_FOR_HELP,

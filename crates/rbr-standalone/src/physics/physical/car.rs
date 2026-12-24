@@ -546,6 +546,26 @@ mod tests {
         Physical::new(car, spec, drive_line(), start, None)
     }
 
+    /// The dash's oil and voltage are the car's own, the sound's voltage the same one.
+    #[test]
+    fn the_dash_reads_the_oil_and_the_voltage() {
+        let spec = golf();
+        let height = rerbr_car_physics::build(&spec).expect("the Golf builds").origin_height_at_init();
+        let start = CarPose { position: [0.0, 0.0, height], orientation: [0.0, 0.0, 0.0, 1.0], velocity: [0.0; 3] };
+        let mut car = physical(&spec, start);
+        for _ in 0..200 {
+            car.step(STEP, CarControl::default(), &mut WallPlane::new(None));
+        }
+        let dash = car.dash_state();
+        let oil = dash.oil.expect("our car has oil");
+        assert!(dash.engine_runs && (80.0..100.0).contains(&oil.temperature), "{oil:?}");
+        assert!((1.0..4.7).contains(&oil.pressure), "an idling engine's: {oil:?}");
+        let volts = dash.battery * rbr_recording::sound::BATTERY_SCALE;
+        assert!((volts - 13.8).abs() < 1e-4 && (car.sound().battery - volts).abs() < 1e-4, "{volts}");
+        car.starter_word = STARTER_WORD_HOLD;
+        assert!((car.volts() - 10.5).abs() < 1e-4, "the starter pulls it down");
+    }
+
     /// A low rock in the left front's way at 60 km/h: it stands against the wheel (the body passes over it), and the arm it
     /// bends is the level's: broken at Realistic, bent at Safe, whole at Off, on the same way.
     #[test]

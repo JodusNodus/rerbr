@@ -248,6 +248,7 @@ mod tests {
             assert!(spec.namespaces.is_empty(), "{id}: {:?}", spec.namespaces.keys());
             assert!(!spec.name.trim().is_empty() && spec.group.is_some() && spec.year.is_some(), "{id}");
             assert!(spec.driveline.layout.is_some(), "{id}: no drive layout");
+            assert!(crate::catalog::spec_gearbox(&spec.driveline).is_some(), "{id}: no gearbox kind and engagement");
             // Its engine's sound.
             let engine = car.join("Engine");
             rbr_sound::fmod::FmodCar::load(&engine).unwrap_or_else(|e| panic!("{id}: {e}"));

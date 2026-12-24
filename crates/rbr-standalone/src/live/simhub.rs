@@ -123,7 +123,7 @@ pub fn encode(car: &CarData, packet: &Packet, stage: &Stage, session: &Session) 
     w.f32s([0.0]); // the steering wheel's angle
     w.f32s(wheels.map(|s| celsius(s.tyre.tread_temperature)));
     w.flag(car.dash.engine_runs);
-    w.f32s([0.0, car.dash.water]); // the oil's temperature: NGP's car has none
+    w.f32s([car.dash.oil.map_or(0.0, |oil| oil.temperature), car.dash.water]); // NGP's car has no oil's
     w.f32s([a.surge * G]);
     w.f64s([f64::from(packet.stage.race_time.max(0.0)), f64::from(length)]);
     w.f32s([along, yaw, pitch, roll]);
@@ -147,7 +147,7 @@ pub fn encode(car: &CarData, packet: &Packet, stage: &Stage, session: &Session) 
     w.f32s([0.0; 4]); // the wheels' lock
     w.text(&stage.name, 128);
     w.f64s([0.0, first, split(1).map_or(0.0, |second| second - first)]); // the best time, the sectors
-    w.f32s([0.0]); // the oil's pressure
+    w.f32s([0.0]); // the oil's pressure: the definition does not give its unit
     w.f32s([-1.0; 2]); // the engine's and gearbox's damage
     w.f32s([car.dash.battery * rbr_recording::sound::BATTERY_SCALE]);
     w.f32s(wheels.map(|s| s.tyre.pressure / PA_PER_PSI));
@@ -206,7 +206,7 @@ impl SimHub {
 mod tests {
     use super::*;
     use crate::live::telemetry::{Car, Control, Motion, Suspension, Tyre};
-    use rbr_recording::dash::DashState;
+    use rbr_recording::dash::{DashState, Oil};
     use rbr_recording::gearbox::Gearbox;
     use rbr_recording::pose::CarMotion;
     use rbr_recording::shift::ShiftPoints;
@@ -237,6 +237,7 @@ mod tests {
                 battery: 1.0,
                 boost: 0.0,
                 engine_runs: true,
+                oil: Some(Oil { temperature: 97.0, pressure: 4.5 }),
             },
         }
     }
@@ -281,6 +282,7 @@ mod tests {
         assert_eq!(&b[71..79], b"2\0\0\0\0\0\0\0", "the gear");
         assert_eq!([79, 83, 87, 91].map(|at| f32_at(&b, at)), [0.5, 0.25, 0.75, 1.0], "the pedals");
         assert_eq!((f32_at(&b, 99), b[115], f32_at(&b, 120), f32_at(&b, 124)), (80.0, 1, 85.0, G));
+        assert_eq!(f32_at(&b, 116), 97.0, "the oil's temperature");
         assert_eq!((f64_at(128), f64_at(136), f32_at(&b, 144)), (12.5, 1000.0, 0.5));
         assert_eq!([160, 164, 168, 172].map(|at| f32_at(&b, at)), [10.0, 5.0, 3.0, 0.5 * G], "the rates, the sway");
         assert_eq!(&b[188..197], b"track-11\0");

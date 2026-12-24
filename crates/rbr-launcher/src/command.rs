@@ -845,7 +845,7 @@ impl Form {
             return None;
         }
         if self.bindings.shifter.advanced {
-            let gearbox = self.gearboxes.of(&car.name);
+            let gearbox = self.gearboxes.for_car(car);
             // Clutch help ignores the clutch pedal the advanced H-shifter needs; the lever, not the game, picks the
             // gear. A sequential car keeps them: the viewer leaves its shifter off.
             if !gearbox.sequential {

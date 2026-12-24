@@ -157,9 +157,12 @@ Data in `rbr_formats::rbrhud`, drawing in `rbr_render::dials` (toggle: `dials`);
 ### Needle meshes (ours)
 
 A model's `<model>_gauges.ini` beside its `.sgc` (`rbr_formats::car_gauges`, written by `rbr-dirt-rally`) names its needle
-parts, reading (rpm, km/h, bar over the air), range, pivot, axis and sweep; `rbr_render::needles` turns those interior
-parts each frame (`Playback::set_needle_motion`, model space before the pose), in the drive and the screenshot paths, with
-the same `dials` toggle. A recording without a live process has no rpm: its tach stays at rest.
+parts, reading, range, pivot, axis and sweep (the readings: [docs/cars.md](../docs/cars.md)); `rbr_render::needles` turns
+those interior parts each frame (`Playback::set_needle_motion`, model space before the pose), in the drive and the
+screenshot paths, with the same `dials` toggle. Water, oil, oil pressure and volts ease on the RBRHUD needles' default
+spring (`Needles::ease`), the others follow at once. A recording without a live process has no rpm: its tach stays at rest.
+The needles and the RBRHUD gauges read the same values (`dials::Values`): the oil from DSH1's optional last two words, which
+only our car writes (`rbr_recording::dash::Oil`); without them, 95 °C and 4 bar while the engine runs.
 
 ## Launcher
 
@@ -781,11 +784,12 @@ Form in `rbr-launcher/src/settings.rs`, folder in `rbr-launcher/src/home.rs`.
   not read, sent or saved; the field warns while it holds one.
 - `[telemetry]` `simhub = ADDR:PORT` (the same page; unset off, 127.0.0.1:6778 when switched on): `rbr-standalone
   --simhub`, SimHub's External Sim packet (`live/simhub.rs`: 734 bytes, layout 1.0, issue 18's definition), about
-  100 a second of drive time, 10 while paused, none in a replay. Gear, rpm, shift points, gears, water and battery
-  are `live/car_data.rs`'s, the one read per physics the HUD's HUD2, GBX1, SHF1 and DSH1 records are made from; the
-  rest is NGP's packet's (`Packet`), for NGP's car and ours. The live telemetry tests compare each packet with the
-  HUD's records of its frame. Not sent (0, or -1 for not available): steering wheel angle, oil, damage, slip, lock,
-  lights, wipers, best time; a circuit's lap time is the race time. Not tried in SimHub yet. Its
+  100 a second of drive time, 10 while paused, none in a replay. Gear, rpm, shift points, gears, water, oil
+  temperature (our car's; 0 for NGP's) and battery are `live/car_data.rs`'s, the one read per physics the HUD's HUD2,
+  GBX1, SHF1 and DSH1 records are made from; the rest is NGP's packet's (`Packet`), for NGP's car and ours. The live
+  telemetry tests compare each packet with the HUD's records of its frame. Not sent (0, or -1 for not available):
+  steering wheel angle, oil pressure (the definition gives no unit), damage, slip, lock, lights, wipers, best time; a
+  circuit's lap time is the race time. Not tried in SimHub yet. Its
   definition is `data/simhub/ReRBR.simdef`, rebuilt from the sender SimHub generated for issue 18 (the fields are
   that struct's members in order; `GameSignature` is the CRC32 of the lower-case unique id, which four published
   definitions and ours agree on; `TelemetrySignature` is the generated one). The launcher holds the definition and

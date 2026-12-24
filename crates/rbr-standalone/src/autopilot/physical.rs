@@ -51,10 +51,11 @@ const TRACE_HEADER: &str =
 
 /// The research trace's front wheel columns (`RERBR_TRACE_WHEELS`).
 const WHEEL_HEADER: &str = " fl_fz fl_fy fl_fx fl_sy fl_mz fl_travel fr_fz fr_fy fr_fx fr_sy fr_mz fr_travel \
-     align lateral longitudinal load fl_gz fl_nx fl_ny fr_gz fr_nx fr_ny\n";
+     align lateral longitudinal load fl_gz fl_nx fl_ny fr_gz fr_nx fr_ny rl_fz rl_travel rr_fz rr_travel vz\n";
 
 /// The front wheels' columns after the step: load, lateral and longitudinal force, lateral slip, aligning moment,
-/// strut travel; then the column torque's parts summed over the two wheels.
+/// strut travel; then the column torque's parts summed over the two wheels, the ground under them, the rear wheels'
+/// load and strut travel, and the car's vertical speed (the ride).
 fn front_wheels(car: &Physical) -> String {
     let wheels = car.car.wheels();
     let mut line = String::new();
@@ -72,6 +73,10 @@ fn front_wheels(car: &Physical) -> String {
     for g in &car.car.ground_reads()[..2] {
         let _ = write!(line, " {:.5} {:.5} {:.5}", g[2], g[3], g[4]);
     }
+    for w in &wheels[2..] {
+        let _ = write!(line, " {:.1} {:.5}", w.load, w.pose.strut_travel);
+    }
+    let _ = write!(line, " {:.4}", car.pose().velocity[2]);
     line
 }
 

@@ -12,8 +12,9 @@
 //! sweep = -338.9
 //! ```
 //!
-//! `reading` is `rpm`, `kmh` or `bar` (the turbo's boost). The DiRT Rally converter writes it from the game's
-//! interior files (`rbr-dirt-rally`'s `needles`).
+//! `reading` is `rpm`, `kmh`, `bar` (the turbo's boost over the air), `water` or `oil` (temperatures, degrees C),
+//! `oilbar` (the oil's pressure, bar) or `volts`. The DiRT Rally converter writes it from the game's interior files
+//! (`rbr-dirt-rally`'s `needles`).
 use crate::ini;
 
 /// What a needle shows.
@@ -22,10 +23,22 @@ pub enum Reading {
     Rpm,
     Kmh,
     Bar,
+    Water,
+    Oil,
+    OilBar,
+    Volts,
 }
 
 impl Reading {
-    const NAMES: [(Reading, &'static str); 3] = [(Reading::Rpm, "rpm"), (Reading::Kmh, "kmh"), (Reading::Bar, "bar")];
+    const NAMES: [(Reading, &'static str); 7] = [
+        (Reading::Rpm, "rpm"),
+        (Reading::Kmh, "kmh"),
+        (Reading::Bar, "bar"),
+        (Reading::Water, "water"),
+        (Reading::Oil, "oil"),
+        (Reading::OilBar, "oilbar"),
+        (Reading::Volts, "volts"),
+    ];
 
     fn name(self) -> &'static str {
         Reading::NAMES.iter().find(|(r, _)| *r == self).map_or("", |(_, n)| n)
@@ -77,11 +90,13 @@ pub fn parse(text: &str) -> Result<Vec<Needle>, String> {
                 parts.try_into().map_err(|_| format!("[{}] {key}: want x, y, z", s.name))
             };
             let reading = get("reading")?;
-            let reading = Reading::NAMES
-                .iter()
-                .find(|(_, n)| n.eq_ignore_ascii_case(reading))
-                .map(|(r, _)| *r)
-                .ok_or_else(|| format!("[{}] reading: {reading} is not rpm, kmh or bar", s.name))?;
+            let reading =
+                Reading::NAMES.iter().find(|(_, n)| n.eq_ignore_ascii_case(reading)).map(|(r, _)| *r).ok_or_else(
+                    || {
+                        let names = Reading::NAMES.map(|(_, n)| n).join(", ");
+                        format!("[{}] reading: {reading} is not one of {names}", s.name)
+                    },
+                )?;
             Ok(Needle {
                 node: s.name.clone(),
                 reading,
@@ -134,8 +149,10 @@ mod tests {
 
     #[test]
     fn a_written_file_reads_back() {
-        let needles = vec![tach(), Needle { node: "i_needle_boost".into(), reading: Reading::Bar, ..tach() }];
+        let needles: Vec<Needle> =
+            Reading::NAMES.map(|(reading, name)| Needle { node: format!("i_needle_{name}"), reading, ..tach() }).into();
         assert_eq!(parse(&write(&needles)).unwrap(), needles);
+        assert!(write(&needles).contains("[i_needle_oilbar]\nreading = oilbar\n"));
     }
 
     #[test]
@@ -149,6 +166,9 @@ mod tests {
     #[test]
     fn a_bad_section_says_what_it_lacks() {
         assert_eq!(parse("[i_needle_tach]\nreading = rpm\n").unwrap_err(), "[i_needle_tach]: no from");
-        assert!(parse("[n]\nreading = volts\n").unwrap_err().contains("not rpm, kmh or bar"));
+        assert_eq!(
+            parse("[n]\nreading = fuel\n").unwrap_err(),
+            "[n] reading: fuel is not one of rpm, kmh, bar, water, oil, oilbar, volts"
+        );
     }
 }

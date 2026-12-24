@@ -1073,8 +1073,9 @@ fn shifter_ui(rows: &mut Rows, bindings: &mut Bindings) {
     rows.switch_row("Advanced H-shifter", Some("A gear needs the clutch or matched revs"), &mut shifter.advanced)
         .on_hover_text(
             "With gears 1-6 and reverse bound to the shifter. Off: the gears select at once, as NGP has them. \
-             The Drive page's Gearbox picks each car's: an H-pattern car drives without Clutch Help and the \
-             automatic gearbox, a sequential one (every car until picked) keeps both and shifts as before. The \
+             A car whose specification states its gearbox uses that one; for the others the Drive page's Gearbox \
+             picks it. An H-pattern car drives without Clutch Help and the automatic gearbox, a sequential one \
+             (every car until picked) keeps both and shifts as before. The \
              grind plays RBRControls' Shifter_Error.wav from the RSF folder.",
         );
     if !shifter.advanced {

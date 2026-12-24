@@ -592,6 +592,7 @@ fn load_set(
             window: damage::window_slot(&mesh.node.name),
             steering: mesh.node.name.eq_ignore_ascii_case("i_steeringwheel"),
             needle: needles.iter().position(|n| n.node.eq_ignore_ascii_case(&mesh.node.name)),
+            wiper: crate::glass::WIPERS.iter().any(|w| w.eq_ignore_ascii_case(&mesh.node.name)),
             ..MeshDamage::default()
         };
         groups.extend(tag_meshes(built.meshes, &tags, &mesh.node.name, &faces, &ranks, placement));
@@ -682,7 +683,7 @@ fn tag_meshes(
     ranks: &[(String, String)],
     placement: Mat4,
 ) -> Vec<(Order, Mesh, MeshDamage)> {
-    let MeshDamage { lamp, detach, hinge: swung, wheel, hub, mirror, window, steering, needle, .. } = *tags;
+    let MeshDamage { lamp, detach, hinge: swung, wheel, hub, mirror, window, steering, needle, wiper, .. } = *tags;
     // A lit lamp's part's area along the car (its lamp's axis), over all its meshes.
     let along = placement.transform_vector3(Vec3::Z).normalize_or(Vec3::Z);
     let lit_area: f32 = built
@@ -723,7 +724,19 @@ fn tag_meshes(
             (
                 order,
                 placed,
-                MeshDamage { lamp, detach, hinge: swung, wheel, hub, mirror, window, steering, needle, ..effect },
+                MeshDamage {
+                    lamp,
+                    detach,
+                    hinge: swung,
+                    wheel,
+                    hub,
+                    mirror,
+                    window,
+                    steering,
+                    needle,
+                    wiper,
+                    ..effect
+                },
             )
         })
         .collect()

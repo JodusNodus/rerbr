@@ -397,6 +397,7 @@ the patched car still carries it (an unknown key is refused as before).
 | Field | Unit | Filled by | Absent |
 | --- | --- | --- | --- |
 | `driveline.gearbox_kind` (`h_pattern`, `sequential_manual`, `sequential_paddle`) | - | AC: `SUPPORTS_SHIFTER=1` -> h_pattern, else `[AUTOBLIP] ELECTRONIC=1` -> sequential_paddle (derived); NGP: none (no pack key says it) | phase fallbacks below |
+| `driveline.gear_engagement` (`synchro`, `dog`; 2026-12-23) | - | by hand from the homologation forms (the built-in cars); no importer | the launcher's Gearbox pick, for an H-pattern box |
 | `driveline.shift_time_up`, `shift_time_down` | s, gear out + engage | AC `CHANGE_UP_TIME`/`CHANGE_DN_TIME` (ms; AC's time in neutral) | the phase times |
 | `driveline.clutch_capacity` | N·m | AC `[CLUTCH] MAX_TORQUE` (0 = AC's 450 placeholder: left absent) | 1.6 x peak torque |
 | `steering.road_wheel_lock_rad` | rad, inner wheel | AC `STEER_LOCK / STEER_RATIO` (derived) | 0.08 m steering arm (straight table) |

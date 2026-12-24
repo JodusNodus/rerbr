@@ -6,6 +6,7 @@ use std::io::Write;
 use std::path::Path;
 
 use rbr_recording::CONTROL_BYTES;
+use rerbr_car_contract::CarPhysics;
 
 use crate::live::Live;
 
@@ -21,6 +22,9 @@ pub const HEADER: &str =
 /// velocity along the rolling axis (`R·ω + v`, m/s), the spin (rad/s), the lateral and longitudinal force (N, NGP's
 /// signs), the slip phase (0-1 to the peak, 1-2 past it, 2 sliding) and the sliding model's weight.
 pub const WHEEL_HEADER: &str = "ax ay fz vlat vlong vslip spin flat flong phase wslide";
+/// A wheel's columns of our physical car: [`WHEEL_HEADER`]'s up to the forces in the same signs (`vlat` a magnitude),
+/// then the patch's combined slip (1 where it slides whole) and the strut's travel (m).
+const PHYSICAL_WHEEL_HEADER: &str = "ax ay fz vlat vlong vslip spin flat flong slide travel";
 
 /// An open trace.
 pub struct ReplayTrace {
@@ -36,12 +40,14 @@ impl ReplayTrace {
     pub fn create(path: &Path, probe: Option<crate::tyre_probe::TyreProbe>) -> Result<Self, String> {
         let file =
             std::io::BufWriter::new(std::fs::File::create(path).map_err(|e| format!("{}: {e}", path.display()))?);
-        let mut trace = ReplayTrace { file, path: path.display().to_string(), first: None, probe };
+        Ok(ReplayTrace { file, path: path.display().to_string(), first: None, probe })
+    }
+
+    fn header(&mut self, wheel: &str) -> Result<(), String> {
         let wheels = ["fl", "fr", "rl", "rr"]
-            .map(|w| WHEEL_HEADER.split(' ').map(|c| format!(" {w}_{c}")).collect::<String>())
+            .map(|w| wheel.split(' ').map(|c| format!(" {w}_{c}")).collect::<String>())
             .concat();
-        writeln!(trace.file, "{HEADER}{wheels}").map_err(|e| trace.failed(e))?;
-        Ok(trace)
+        writeln!(self.file, "{HEADER}{wheels}").map_err(|e| self.failed(e))
     }
 
     fn failed(&self, e: std::io::Error) -> String {
@@ -52,33 +58,49 @@ impl ReplayTrace {
     pub fn frame(&mut self, live: &Live, substeps: u32, control: &[u8; CONTROL_BYTES]) -> Result<(), String> {
         let runner = live.runner();
         let word = |i: usize| f32::from_le_bytes(control[4 * i..4 * i + 4].try_into().unwrap());
+        let physical = live.physical();
+        if self.first.is_none() {
+            self.header(if physical.is_some() { PHYSICAL_WHEEL_HEADER } else { WHEEL_HEADER })?;
+        }
+        // Our car's card is the game's: the image's time keeper follows NGP's parked car.
+        let card = match physical {
+            Some(_) => live.game().time_card(),
+            None => rbr_physics::step::read::time_keeper(runner).card,
+        };
         // Typed reads (contract item 1), bit-identical to the frame-bytes parse they replace.
-        let pose = rbr_physics::step::read::car_pose(runner);
-        let wheel_poses = rbr_physics::step::read::wheel_poses(runner);
-        let card = rbr_physics::step::read::time_keeper(runner).card;
+        let (pose, gear, parameter, wheels) = match physical {
+            Some(car) => {
+                // The HUD's gear words: 0 reverse, 1 neutral, 2 first.
+                let gear = (car.car.drive().gear + 1).max(0) as u32;
+                let (reads, sounds) = (car.wheels(), car.car.wheel_sounds());
+                let wheels: String = reads.iter().zip(&sounds).map(|(w, s)| physical_wheel(w, s)).collect();
+                (car.pose(), gear, car.parameter(), wheels)
+            }
+            None => {
+                let scratches = rbr_physics::step::read::replay_scratches(runner);
+                let wheel_poses = rbr_physics::step::read::wheel_poses(runner);
+                let wheels: String = scratches.iter().zip(&wheel_poses).map(|(s, w)| wheel(s, w.axle)).collect();
+                let parameter = rbr_physics::step::read::car_state(runner).driveline_parameter;
+                (rbr_physics::step::read::car_pose(runner), crate::live::hud_gear(runner), parameter, wheels)
+            }
+        };
         let step = live.next_step() - 1;
         let first = *self.first.get_or_insert(step);
         let time = f64::from(step - first) * f64::from(live.step_clock().step);
         let [x, y, z] = pose.position;
         let [qx, qy, qz, qw] = pose.orientation;
         let [vx, vy, vz] = pose.velocity;
-        let mut line = format!(
-            "{step} {time:.4} {} {substeps} {:.4} {:.4} {:.4} {:.4} {:.4} {} {x:.3} {y:.3} {z:.3} {qx:.6} {qy:.6} {qz:.6} \
-             {qw:.6} {vx:.4} {vy:.4} {vz:.4} {:.3} {:.3}",
+        let line = format!(
+            "{step} {time:.4} {} {substeps} {:.4} {:.4} {:.4} {:.4} {:.4} {gear} {x:.3} {y:.3} {z:.3} {qx:.6} {qy:.6} \
+             {qz:.6} {qw:.6} {vx:.4} {vy:.4} {vz:.4} {parameter:.3} {:.3}{wheels}",
             u8::from(card.started),
             word(0),
             word(1),
             word(2),
             word(3),
             word(4),
-            crate::live::hud_gear(runner),
-            rbr_physics::step::read::car_state(runner).driveline_parameter,
             card.last,
         );
-        let scratches = rbr_physics::step::read::replay_scratches(runner);
-        for k in 0..4 {
-            line += &wheel(&scratches[k], wheel_poses[k].axle);
-        }
         writeln!(self.file, "{line}").map_err(|e| self.failed(e))?;
         self.probe.as_mut().map_or(Ok(()), |probe| probe.frame(runner, step, substeps))
     }
@@ -144,5 +166,23 @@ fn wheel(s: &rbr_physics::tyre::layout::Scratch, axle: [f32; 3]) -> String {
         s.longitudinal_force,
         s.slip_phase,
         s.sliding_weight,
+    )
+}
+
+/// A wheel's columns ([`PHYSICAL_WHEEL_HEADER`]) of our physical car.
+fn physical_wheel(w: &rerbr_car_contract::WheelRead, s: &rerbr_car_physics::WheelSound) -> String {
+    format!(
+        " {:.5} {:.5} {:.1} {:.4} {:.4} {:.4} {:.3} {:.1} {:.1} {:.4} {:.5}",
+        w.pose.axle[0],
+        w.pose.axle[1],
+        w.load,
+        s.lateral_speed,
+        -w.contact_forward_speed,
+        w.rim_speed - w.contact_forward_speed,
+        w.spin,
+        w.lateral_force,
+        w.longitudinal_force,
+        s.slide,
+        w.pose.strut_travel,
     )
 }

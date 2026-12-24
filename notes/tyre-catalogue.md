@@ -175,7 +175,7 @@ brush's −0.45 %/K is a passenger tyre's, and normalised to a 100 °C window it
 times; if it is fed later, the types' `c_alpha` stands for 75 °C, MegaRide's R888R fit, so `t_cal` is 348 K there); the carcass hysteresis beyond the rolling resistance (West & Limebeer's fitted deflection term p2 is 0.006, 0, 0.0125 and 0 for their four tyres, so none is added); NGP's air temperature
 and weather (ours: "Stage temperatures" below, with the start's).
 
-### Stage temperatures (0.1.32)
+### Stage temperatures (0.1.33)
 
 `--air-temp`, `--road-temp` and `--tyre-temp` (`boot::Race`; 20, air + 10 and 35 °C unless given) reach the tyres
 (`tread::Params::on_stage`), the brakes and the engine's cooling (`Car::set_air`). The engine's power and the aero keep the
@@ -191,7 +191,7 @@ standard atmosphere; the closeness tests keep 20 °C and tyres at their type's r
   FHWA/TX-02/1710-1 eq. 1; 22 °C at latitude 45 in June), a quarter of it under heavy cloud (Kasten & Czeplak 1980). The road is the
   tread's main heat path. Not in it: the road's heat after sunset, shade, a wet road's evaporation.
 
-### Two dry tarmac tyres (0.1.32)
+### Two dry tarmac tyres (0.1.33)
 
 Soft (`rally-tarmac-soft`, kind 1: Pirelli's RA9, 20-60 °C) and medium (`rally-tarmac-dry`, kind 0: the RA7, 50-90 °C), alike but
 for the window. The WRC allows two dry compounds too (13.2.2). Fiesta Rally2, autopilot plan 10,8, RSF 179, mean grip factor:
