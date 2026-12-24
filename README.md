@@ -170,6 +170,8 @@ captions above credit the car models and the community stages shown.
   program's licence
   ([Golf](data/cars/vw-golf-ii-gti-16v-gra/MODEL.md), [A110](data/cars/alpine-a110-1600s-gr4/MODEL.md); what a ReRBR
   car is on disc: [docs/cars.md](docs/cars.md)).
+- ReRBR's packs (Lancia Rally 037 Evolution Group B, the Playground) are downloads: each shows its licence and credits in
+  the launcher, and carries them.
 - Sounds: recordings by Freesound contributors, CC0 and one CC BY 4.0
   ([`crates/rbr-sound/sounds/CREDITS.md`](crates/rbr-sound/sounds/CREDITS.md)).
 - Built-in co-driver: the voice bm_daniel of [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) by hexgrad,
