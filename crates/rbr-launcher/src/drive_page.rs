@@ -3,7 +3,7 @@
 use egui::{Align, Color32, ComboBox, CornerRadius, Frame, Key, Layout, Margin, RichText, Sense, Stroke, Ui};
 use rbr_gameplay::race_options::{DamageLevel, Skill};
 use rbr_gameplay::weather::{self, Preset, Weather};
-use rbr_input::shifter::{CarBox, Engagement};
+use rbr_input::shifter::{CarBox, Engagement, Shifting};
 use rbr_render::glass::model::Switch;
 
 use crate::browser::{self, STAR};
@@ -387,7 +387,7 @@ impl Form {
         }
         let mut edit = false;
         kit::panel(ui, |rows| {
-            if self.bindings.shifter.advanced {
+            if self.bindings.shifting == Shifting::Realistic {
                 self.gearbox_row(rows);
             }
             self.car_surface_row(rows);
@@ -406,7 +406,7 @@ impl Form {
         }
     }
 
-    /// The advanced H-shifter's gearbox of the car: its spec's where that states one, else the player's, kept for the car.
+    /// Realistic shifting's gearbox of the car: its spec's where that states one, else the player's, kept for the car.
     fn gearbox_row(&mut self, rows: &mut Rows) {
         let Some((car, stated)) = self.car().map(|c| (c.name.clone(), c.gearbox)) else { return };
         if let Some(gearbox) = stated {
@@ -415,13 +415,15 @@ impl Form {
             });
             return;
         }
-        let tip = "The car's gearbox for the advanced H-shifter, kept for this car. Sequential: the gear up and down \
-                   actions, with the game's gearbox aids. H-pattern: the shifter's gears need the clutch or matched \
-                   revs, without Clutch Help and the automatic gearbox; dog gears go in without the clutch within a \
-                   wider range of revs than synchro ones";
+        let tip = "This car does not say its gearbox: pick it here, kept for this car. Sequential: gear up and gear \
+                   down. H-pattern: the lever, with the clutch or matched revs; dog gears go in without the clutch \
+                   within a wider range of revs than synchro ones";
         let mut gearbox = self.gearboxes.of(&car);
         labelled(rows, "Gearbox", tip, |ui| {
-            _ = combo(ui, "gearbox", DROPDOWN, &mut gearbox, &GEARBOXES, gearbox_label)
+            _ = combo(ui, "gearbox", DROPDOWN, &mut gearbox, &GEARBOXES, |g| match g {
+                SEQUENTIAL => "Not known: sequential",
+                g => gearbox_label(g),
+            })
         });
         if gearbox != self.gearboxes.of(&car) {
             self.gearboxes.set(&car, gearbox);

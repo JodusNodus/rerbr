@@ -1,5 +1,5 @@
-//! The advanced H-shifter (opt-in; ours, after how a real gearbox shifts, `notes/ngp.md` "H-shifter"). A shift is two
-//! steps. The engaged gear comes out only with the drivetrain unloaded: the clutch in or the throttle lifted. Then the
+//! How the player shifts ([`Shifting`]), simplified or realistic, and the realistic H-shifter (ours, after how a real
+//! gearbox shifts, `notes/ngp.md` "Shifting"). A shift is two steps. The engaged gear comes out only with the drivetrain unloaded: the clutch in or the throttle lifted. Then the
 //! lever's gear goes in once the gearbox input shaft turns at that gear's speed:
 //! - A synchro's cone clutch brings the free shaft to speed while the clutch is in, a delay that grows with the
 //!   difference. With the clutch out the shaft is the engine, which a synchro cannot pull, so the driver matches the
@@ -10,12 +10,14 @@
 //!   that it grinds. A dog box takes it at once with the clutch in. In a synchro box the free shaft has to spin down
 //!   first: the clutch held in for a second or two (makers' manuals and bulletins ask for 1 to 3 s), or a forward gear.
 //!
-//! The normal mode is NGP's: the direct gear actions select their gear at once (`bindings`).
+//! Simplified is NGP's: the direct gear actions select their gear at once (`bindings`).
 //!
 //! The gear speeds come from the live process's gearbox record (`rbr_recording::gearbox`), the engaged gear from its
 //! HUD record. The lever's gear is the first direct gear action held, as the player bound them. With the lever out of
 //! gear and neutral not bound, the gear comes out when it can (`Bindings::neutral_on_release`).
 
+use crate::bindings::Action;
+use crate::controls::{Controls, GEAR_DOWN, GEAR_UP};
 use rbr_recording::gearbox::Gearbox;
 use std::f32::consts::TAU;
 
@@ -23,7 +25,7 @@ use std::f32::consts::TAU;
 pub const NEUTRAL: u8 = 1;
 const REVERSE: u8 = 0;
 /// The clutch pedal past this counts as pressed.
-pub const DEFAULT_CLUTCH_THRESHOLD: f32 = 0.35;
+const CLUTCH_IN: f32 = 0.35;
 /// With the clutch out, the engaged gear comes out at this throttle or less.
 const LIFT_THROTTLE: f32 = 0.2;
 /// A synchro gear goes in within this of its speed; a clutchless shift further off than `SYNCHRO_GRIND` grinds.
@@ -73,7 +75,7 @@ impl Engagement {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct CarBox {
     pub engagement: Engagement,
-    /// Shifted up and down only, so the advanced H-shifter stays off.
+    /// Shifted up and down only.
     pub sequential: bool,
 }
 
@@ -95,17 +97,72 @@ impl CarBox {
     }
 }
 
-/// The player's H-shifter settings (the `[controls]` section's `h-shifter` and `clutch threshold`).
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Settings {
-    /// The advanced mode; off, the direct gears select at once.
-    pub advanced: bool,
-    pub clutch_threshold: f32,
+/// How the player shifts (the `[controls]` section's `shifting`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Shifting {
+    /// Any gear action in any car: the gear goes in at once, the clutch worked by the game's aid.
+    #[default]
+    Simplified,
+    /// The car's own gearbox and no aids: an H-pattern by the lever, with the clutch or matched revs, a sequential by
+    /// the gear up and down actions.
+    Realistic,
 }
 
-impl Default for Settings {
-    fn default() -> Settings {
-        Settings { advanced: false, clutch_threshold: DEFAULT_CLUTCH_THRESHOLD }
+impl Shifting {
+    pub const ALL: [Shifting; 2] = [Shifting::Simplified, Shifting::Realistic];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Shifting::Simplified => "simplified",
+            Shifting::Realistic => "realistic",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Shifting> {
+        Shifting::ALL.into_iter().find(|s| s.name() == text)
+    }
+
+    /// The gear actions `gearbox` takes. A player without a lever (no direct gear action bound) shifts an H-pattern car
+    /// by the gear up and down actions too, which take the time a driver's shift does.
+    pub fn takes(self, gearbox: CarBox, lever: bool) -> Takes {
+        match self {
+            Shifting::Simplified => Takes::All,
+            Shifting::Realistic if lever && !gearbox.sequential => Takes::Lever,
+            Shifting::Realistic => Takes::UpDown,
+        }
+    }
+}
+
+/// The gear actions a drive takes ([`Shifting::takes`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Takes {
+    #[default]
+    All,
+    /// The direct gear actions, through [`Shifter`].
+    Lever,
+    /// The gear up and down actions.
+    UpDown,
+}
+
+impl Takes {
+    /// Drops the polled gear actions the drive does not take (the lever's go through [`Shifter`] instead).
+    pub fn keep(self, controls: &mut Controls) {
+        if self != Takes::All {
+            (controls.gears_held, controls.gears_bound) = (0, 0);
+        }
+        if self == Takes::Lever {
+            controls.flags &= !(GEAR_UP | GEAR_DOWN);
+        }
+    }
+
+    /// What to tell a player who shifts by `action` when the drive does not take it.
+    pub fn refusal(self, action: Action) -> Option<&'static str> {
+        let up_down = matches!(action, Action::GearUp | Action::GearDown);
+        match self {
+            Takes::Lever if up_down => Some("H-pattern gearbox: shift with the lever"),
+            Takes::UpDown if action.gear().is_some() => Some("Sequential gearbox: shift with gear up and gear down"),
+            _ => None,
+        }
     }
 }
 
@@ -128,7 +185,6 @@ pub struct Inputs {
 #[derive(Debug, Clone, Default)]
 pub struct Shifter {
     pub gearbox: CarBox,
-    pub clutch_threshold: f32,
     pub auto_neutral: bool,
     /// The gearbox input shaft's speed, rad/s: the engine's with the clutch out, the engaged gear's with it in, else
     /// spinning down or brought to speed by a synchro.
@@ -142,8 +198,8 @@ pub struct Shifter {
 }
 
 impl Shifter {
-    pub fn new(gearbox: CarBox, clutch_threshold: f32, auto_neutral: bool) -> Shifter {
-        Shifter { gearbox, clutch_threshold, auto_neutral, ..Shifter::default() }
+    pub fn new(gearbox: CarBox, auto_neutral: bool) -> Shifter {
+        Shifter { gearbox, auto_neutral, ..Shifter::default() }
     }
 
     /// The pitch of the grind (1 = the sample's rate), while the gearbox grinds.
@@ -164,7 +220,7 @@ impl Shifter {
                 inputs.engaged
             }
         };
-        let clutch = inputs.clutch > self.clutch_threshold;
+        let clutch = inputs.clutch > CLUTCH_IN;
         let lever = inputs.lever.or(self.auto_neutral.then_some(NEUTRAL));
         let synchronising = lever.filter(|&g| g > NEUTRAL && self.gearbox.engagement == Engagement::Synchro);
         self.shaft = match (clutch, engaged, synchronising.and_then(|g| gearbox.engine_speed(g))) {
@@ -245,7 +301,7 @@ mod tests {
     }
 
     fn shifter(engagement: Engagement) -> Shifter {
-        Shifter::new(CarBox { engagement, sequential: false }, DEFAULT_CLUTCH_THRESHOLD, true)
+        Shifter::new(CarBox { engagement, sequential: false }, true)
     }
 
     #[test]
@@ -371,6 +427,32 @@ mod tests {
         assert_eq!(s.update(0.0, Inputs { gearbox: None, ..inputs(None, 3, 200.0) }), None);
         assert_eq!(s.update(0.1, Inputs { clutch: 1.0, ..inputs(Some(7), NEUTRAL, 100.0) }), None);
         assert_eq!(s.grind(), None);
+    }
+
+    #[test]
+    fn realistic_shifting_takes_the_gearbox_s_own_actions() {
+        let (h, sequential) = (CarBox::default(), CarBox { sequential: true, ..CarBox::default() });
+        assert_eq!(Shifting::Simplified.takes(sequential, true), Takes::All);
+        assert_eq!(Shifting::Realistic.takes(h, true), Takes::Lever);
+        assert_eq!(Shifting::Realistic.takes(h, false), Takes::UpDown);
+        assert_eq!(Shifting::Realistic.takes(sequential, true), Takes::UpDown);
+        let kept = |takes: Takes| {
+            let mut c = Controls { flags: GEAR_UP | 0x20, gears_held: 4, gears_bound: 0xff, ..Controls::default() };
+            takes.keep(&mut c);
+            (c.flags, c.gears_held, c.gears_bound)
+        };
+        assert_eq!(kept(Takes::All), (GEAR_UP | 0x20, 4, 0xff));
+        assert_eq!(kept(Takes::Lever), (0x20, 0, 0));
+        assert_eq!(kept(Takes::UpDown), (GEAR_UP | 0x20, 0, 0));
+        // Only the actions the drive does not take are refused.
+        let refused =
+            |takes: Takes| [Action::GearUp, Action::Gear1, Action::Camera].map(|a| takes.refusal(a).is_some());
+        assert_eq!(refused(Takes::All), [false; 3]);
+        assert_eq!(refused(Takes::Lever), [true, false, false]);
+        assert_eq!(refused(Takes::UpDown), [false, true, false]);
+        for shifting in Shifting::ALL {
+            assert_eq!(Shifting::parse(shifting.name()), Some(shifting));
+        }
     }
 
     #[test]

@@ -594,10 +594,15 @@ module docs; drive observations only:
   input filter and controller options, `input.ini` `Invert*Axis`, the `.acm`, `RBRControls.ini`,
   `NGPCarMenu.ini` `SplitCombinedThrottleBrakeAxis`, `DeadzoneByTimeMSecGearShift`.
 
-## H-shifter
+## Shifting
 
-`crates/rbr-input/src/shifter.rs` (opt-in; model, thresholds and grind pitch in its docs), per-car gearbox by car
-name (`[gearbox]`, `rbr-launcher/src/settings.rs`), grind sample `Shifter_Error.wav`
+Two modes (user, 2026-12-24; `Shifting` in `crates/rbr-input/src/shifter.rs`, the Controls page, `shifting` in
+`[controls]`). Simplified: NGP's direct gears and gear up/down in any car, with the game's clutch help and gear guard;
+the automatic gears are a switch. Realistic: the car's own gearbox and none of the four aids; the control the gearbox does
+not take is refused with a notice. A file from before reads the advanced H-shifter, or the clutch help off, as realistic.
+
+The realistic H-shifter is in the same file (model, thresholds and grind pitch in its docs), per-car gearbox by car
+name (`[gearbox]`, `rbr-launcher/src/settings/mod.rs`), grind sample `Shifter_Error.wav`
 (`rbr-launcher/src/command.rs`). After real gearboxes and iRacing's two-step model (EdRacing's gear shift guide);
 tolerances and rates are tuned, not measured. Reverse's
 wait in a synchro box (1.5 s from idle) sits in the 1 to 3 s that makers ask for with the clutch in before an unsynchronised

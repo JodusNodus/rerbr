@@ -270,7 +270,7 @@ pub struct Driveline {
     /// (`notes/vehicle-dynamics-evidence.md` "Driveline", `SHIFT_LATENCY` row).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gearbox_kind: Option<GearboxKind>,
-    /// How the gears go in. No effect on the physics: the advanced H-shifter takes it with [`Self::gearbox_kind`].
+    /// How the gears go in. No effect on the physics: realistic shifting takes it with [`Self::gearbox_kind`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gear_engagement: Option<GearEngagement>,
     /// An upshift's and a downshift's time without drive, s: the gear out plus the next gear's engagement

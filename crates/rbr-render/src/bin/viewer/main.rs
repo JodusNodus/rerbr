@@ -90,11 +90,10 @@
 //! first step; no clutch key, no direct gear (an H-shifter's reverse, neutral and gears 1 to 6) and no gamepad inputs. `--bindings <ini>` (before `--live`) reads other keys and gamepad
 //! inputs from the file's `[controls]` section (`rbr_input::bindings`; the launcher passes its
 //! `launcher-settings.ini`), and the wheel's force feedback from its `[ffb]` section (`rbr_input::ffb`; on unless
-//! `enabled = 0`, through the first SDL haptic device with a constant force). With `h-shifter = advanced` in that
-//! section the direct gears need the clutch or matched revs (`rbr_input::shifter`): `--car-gearbox
-//! synchro|dog|sequential` is the car's gearbox (synchro without it), a sequential one leaving it off and the direct
-//! gears unused, so the gear up and down actions shift (the launcher's per-car choice), and `--grind-sound WAV` the
-//! grind it plays (RBRControls' `Shifter_Error.wav`; silent without).
+//! `enabled = 0`, through the first SDL haptic device with a constant force). With `shifting = realistic` in
+//! the `[controls]` section the car is shifted as its gearbox is (`rbr_input::shifter`): `--car-gearbox
+//! synchro|dog|sequential` (synchro without it), an H-pattern by the direct gears, with the clutch or matched revs, a
+//! sequential one by the gear up and down actions, and `--grind-sound WAV` is the grind it plays (RBRControls' `Shifter_Error.wav`; silent without).
 //! With `--screenshot`, the first frame (the image's step) is drawn, or with `--at N` the frame N payloads later (no keys
 //! pressed). From the stage start (`rbr-standalone --live --boot`), the game's start orbit replaces the view until the
 //! go (`rbr_render::views::start_orbit`). The live drive plays the car's sound

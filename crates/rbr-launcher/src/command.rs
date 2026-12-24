@@ -11,9 +11,9 @@ use rbr_formats::rsf::stage_list;
 use rbr_formats::saves::SaveDir;
 use rbr_gameplay::crt::CrtRand;
 use rbr_gameplay::markers::MarkerSettings;
-use rbr_gameplay::race_options::RaceOptions;
+use rbr_gameplay::race_options::{DriverAids, RaceOptions};
 use rbr_gameplay::weather::{self, Draws, Preset, Weather};
-use rbr_input::shifter::CarBox;
+use rbr_input::shifter::{CarBox, Shifting};
 use rbr_render::glass::model::Switch;
 use rbr_render::renderer::{AntiAliasing, CockpitLighting, Detail, Enhance, Reflections};
 use rbr_render::triple::{Curved, Rig};
@@ -487,7 +487,7 @@ pub fn replay_args(home: &Path, stage: &str) -> Vec<String> {
     vec!["--save-replay".to_owned(), path.display().to_string()]
 }
 
-/// The viewer's arguments for the advanced H-shifter: the car's gearbox (`--car-gearbox`) and the grind from
+/// The viewer's arguments for realistic shifting: the car's gearbox (`--car-gearbox`) and the grind from
 /// RBRControls' folder in the game folder `root`, `Shifter_Error.wav` (or the `.wav.sample` RBRControls ships it
 /// as; `--grind-sound`).
 pub fn shifter_args(gearbox: CarBox, root: &Path) -> Vec<String> {
@@ -844,14 +844,10 @@ impl Form {
             self.status = reason.to_owned();
             return None;
         }
-        if self.bindings.shifter.advanced {
-            let gearbox = self.gearboxes.for_car(car);
-            // Clutch help ignores the clutch pedal the advanced H-shifter needs; the lever, not the game, picks the
-            // gear. A sequential car keeps them: the viewer leaves its shifter off.
-            if !gearbox.sequential {
-                (options.aids.clutch_help, options.aids.auto_gears) = (false, false);
-            }
-            viewer_extra.extend(shifter_args(gearbox, Path::new(&self.game_root())));
+        if self.bindings.shifting == Shifting::Realistic {
+            // The driver's own clutch and gears.
+            options.aids = DriverAids { auto_gears: false, gear_guard: false, neutral_lock: false, clutch_help: false };
+            viewer_extra.extend(shifter_args(self.gearboxes.for_car(car), Path::new(&self.game_root())));
         }
         // A circuit session has no pace notes unless the Circuit page asks for them: no voice, no symbols, no stack.
         let notes = !self.catalog.map(stage.map).is_some_and(catalog::Map::free_roam)
@@ -1291,13 +1287,13 @@ mod tests {
             "[launcher]\ncar = Mitsubishi Lancer Evo IX N4\nmap = 54\nweather = bad\nroad_wear = worn\ntyre = 5\n\
              size = 1920x1080\nfov = 72.5\nchase_fov = 80\nvolume = 0.75\ncodriver = off\nhud = off\nunits = mph\nfps = on\n\
              pace_stack = 2\npace_3d = on\nwipers = intermittent\ncallout_distance = 0.5\nmarker_threshold = 12.5\n\
-             damage = realistic\nauto_gears = on\ngear_guard = off\nneutral_lock = on\nclutch_help = off\n\
+             damage = realistic\nauto_gears = on\n\
              ghost = best\nrender_scale = 75\nreflections = off\npresent = immediate\nfullscreen = off\nhdr = on\nhdr_paper_white = 240\nhdr_peak = 1400\nstart_time = dusk\n",
         ),
         (
-            "random weather, advanced shifter",
+            "random weather, realistic shifting",
             "[launcher]\ncar = Mitsubishi Lancer Evo IX N4\nmap = 71\nweather = random\nsize = 1280x720\n\
-             [controls]\nh-shifter = advanced\n",
+             [controls]\nshifting = realistic\n",
         ),
         ("NGP", "[launcher]\ncar = COROLLA\nmap = 33\nngp_physics = {ngp}\nweather = good\n"),
         (
@@ -1964,7 +1960,7 @@ mod tests {
         assert_eq!(Quality::for_device(wgpu::DeviceType::Other), Quality::Low);
     }
 
-    /// The advanced H-shifter takes the car's gearbox and the grind from RBRControls' folder.
+    /// Realistic shifting takes the car's gearbox and the grind from RBRControls' folder.
     #[test]
     fn shifter_args_read_the_grind() {
         let root = crate::test_dir("command-shifter");

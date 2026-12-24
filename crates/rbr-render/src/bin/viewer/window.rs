@@ -24,7 +24,7 @@ use rbr_input::controls::Controls;
 use rbr_input::ffb;
 use rbr_input::gamepads::Gamepads;
 use rbr_input::nav::Nav;
-use rbr_input::shifter::Shifter;
+use rbr_input::shifter::{Shifter, Takes};
 use rbr_input::soft_lock::SoftLock;
 use rbr_render::camera::FreeFly;
 use rbr_render::hud::hud_page::Grab;
@@ -178,7 +178,8 @@ pub struct App {
     lights: Option<rbr_input::wheel_lights::Lights>,
     /// Each action's device input in the last frame, for the gear and restart presses.
     pads: [f32; Action::ALL.len()],
-    /// The advanced H-shifter (`h-shifter = advanced`), in live mode.
+    /// The gear actions the live drive takes, and the shifter of the realistic H-pattern.
+    takes: Takes,
     shifter: Option<Shifter>,
     /// The input thread (live mode).
     feed: Option<Feed>,
@@ -248,7 +249,7 @@ impl App {
         let view = scene.cameras.start_view(args.view);
         let ffb = args.ffb.clone();
         let replay = args.replay.is_some();
-        let shifter = shifter(args, scene.live.is_some() && !replay);
+        let (takes, shifter) = shifter(args, scene.live.is_some() && !replay);
         // Gamepads navigate the menu in live mode only. Opened before the wheel and the input thread: on macOS the
         // thread that first starts SDL's joysticks hears of the devices plugged in (`rbr_input::sdl`).
         let gamepads = scene.live.as_ref().filter(|_| !replay).and_then(|_| match Gamepads::open() {
@@ -337,6 +338,7 @@ impl App {
             wheel,
             lights,
             pads: [0.0; Action::ALL.len()],
+            takes,
             shifter,
             feed,
             replay,

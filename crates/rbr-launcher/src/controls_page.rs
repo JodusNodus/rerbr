@@ -19,11 +19,11 @@ use rbr_formats::car_pack::SLOT;
 use rbr_formats::rsf::settings::{personal, Sources};
 use rbr_formats::saves::action_map::Object;
 use rbr_gameplay::poll::Invert;
-use rbr_gameplay::race_options::DriverAids;
 use rbr_gameplay::steering;
 use rbr_input::bindings::{self, Action, Bindings, Device, PadInput};
 use rbr_input::devices::{values, Joysticks};
 use rbr_input::ffb;
+use rbr_input::shifter::Shifting;
 use rbr_input::soft_lock::SoftLock;
 use rbr_input::wheel_rotation::{self, Wheel};
 use rbr_render::hud::ffb_page::SMOOTHING_HELP;
@@ -620,7 +620,7 @@ impl ControlsPage {
         self.connected().into_iter().map(|(_, name)| name).collect()
     }
 
-    /// The page: the connected devices, the wheel, the shifter, the aids and the force feedback in two columns, the
+    /// The page: the connected devices, the wheel, the shifter and the force feedback in two columns, the
     /// keyboard and "Reset all" under them.
     #[allow(clippy::too_many_arguments)]
     pub fn ui(
@@ -628,7 +628,7 @@ impl ControlsPage {
         ui: &mut Ui,
         bindings: &mut Bindings,
         ffb: &mut ffb::Options,
-        aids: &mut DriverAids,
+        auto_gears: &mut bool,
         head_gasket: &mut i32,
         ffb_cars: &mut ffb::CarSensitivity,
         ffb_load: &ffb::Loads,
@@ -674,16 +674,11 @@ impl ControlsPage {
             _ => {
                 kit::group_label(ui, "Shifter", None);
                 kit::panel(ui, |rows| {
+                    shifting_ui(rows, &mut bindings.shifting, auto_gears);
                     self.pad_rows(rows, bindings, SHIFTER);
-                    shifter_ui(rows, bindings);
                 });
                 ui.add_space(4.0);
                 kit::hint(ui, "With gears bound and Neutral not, letting go of the H-shifter selects neutral.");
-                ui.add_space(14.0);
-                if kit::group_label(ui, "Driver aids", Some("Game defaults")) {
-                    *aids = DriverAids::default();
-                }
-                kit::panel(ui, |rows| aids_ui(rows, aids));
                 ui.add_space(14.0);
                 kit::group_label(ui, "Car", None);
                 kit::panel(ui, |rows| head_gasket_ui(rows, head_gasket));
@@ -1069,24 +1064,23 @@ const LOCK_STOP_HELP: &str = "How the wheel stops at full lock. Wheel stops itse
      own software (often 900°): ReRBR reaches full lock earlier and pushes the wheel back past it. A steering rotation \
      above it, say a car of 1050 on a 900 wheel, reaches full lock at the wheel's end.";
 
-fn shifter_ui(rows: &mut Rows, bindings: &mut Bindings) {
-    let shifter = &mut bindings.shifter;
-    rows.switch_row("Advanced H-shifter", Some("A gear needs the clutch or matched revs"), &mut shifter.advanced)
-        .on_hover_text(
-            "With gears 1-6 and reverse bound to the shifter. Off: the gears select at once, as NGP has them. \
-             A car whose specification states its gearbox uses that one; for the others the Drive page's Gearbox \
-             picks it. An H-pattern car drives without Clutch Help and the automatic gearbox, a sequential one \
-             (every car until picked) keeps both and shifts as before. The \
-             grind plays RBRControls' Shifter_Error.wav from the RSF folder.",
-        );
-    if !shifter.advanced {
-        return;
+/// How the player shifts, and what goes with it: the automatic gears are simplified shifting's.
+fn shifting_ui(rows: &mut Rows, shifting: &mut Shifting, auto_gears: &mut bool) {
+    const MODES: [(Shifting, &str); 2] = [(Shifting::Simplified, "Simplified"), (Shifting::Realistic, "Realistic")];
+    rows.row("Shifting", |ui| kit::segmented(ui, "shifting", shifting, &MODES)).on_hover_text(SHIFTING_HELP);
+    match shifting {
+        Shifting::Simplified => {
+            rows.hint("Every gear goes in at once, by the lever or the buttons. The clutch is worked for you.");
+            rows.switch_row("Automatic gears", None, auto_gears).on_hover_text("Shifts up and down for you");
+        }
+        Shifting::Realistic => rows.hint("The car's own gearbox, H-pattern or sequential. You work the clutch."),
     }
-    rows.row("Clutch threshold", |ui| {
-        ui.add(egui::Slider::new(&mut shifter.clutch_threshold, 0.0..=0.95))
-            .on_hover_text("How far the clutch pedal must be pressed to count as in");
-    });
 }
+
+const SHIFTING_HELP: &str = "Realistic: an H-pattern car shifts by the lever, with the clutch or matched revs, a \
+     sequential one by gear up and gear down. It needs a clutch pedal to pull away. Without a lever, gear up and gear \
+     down shift an H-pattern car too, in the time a driver takes. A car that does not say its gearbox is sequential \
+     until you pick one on the Drive page. The grind plays RBRControls' Shifter_Error.wav from the RSF folder.";
 
 /// NGP's `headGasketDurability` with RSF's "Engine head gasket durability fix" on, as its install has it.
 const HEAD_GASKET_FIX: i32 = 10;
@@ -1094,21 +1088,6 @@ const HEAD_GASKET_FIX: i32 = 10;
 /// What the head gasket fix does.
 const HEAD_GASKET_HELP: &str = "RSF's fix: the head gasket wears 10 times slower, so realistic damage no longer kills \
      the engine unexpectedly. Off is NGP's default.";
-
-/// The game's gearbox aids (its English labels, `bstrings.eng`); "Game defaults" is the group's link. A car with an
-/// H-pattern gearbox under the advanced H-shifter drives without the automatic gearbox and clutch help.
-fn aids_ui(rows: &mut Rows, aids: &mut DriverAids) {
-    const H_PATTERN: &str = "; off for a car whose gearbox is H-pattern under the advanced H-shifter";
-    let list = [
-        ("Automatic gearbox", &mut aids.auto_gears, format!("Shifts up and down for you{H_PATTERN}")),
-        ("Gear Protection", &mut aids.gear_guard, "Stops a shift into a gear that would over-rev".into()),
-        ("Neutral Lock", &mut aids.neutral_lock, "Keeps the gearbox from slipping into neutral".into()),
-        ("Clutch Help", &mut aids.clutch_help, format!("Works the clutch for you when you shift{H_PATTERN}")),
-    ];
-    for (label, value, tip) in list {
-        rows.switch_row(label, None, value).on_hover_text(tip);
-    }
-}
 
 /// The head gasket fix (NGP's `headGasketDurability`, 1 off).
 /// The steering of a gamepad stick and of the keys (`[steering]`, `rbr_gameplay::steering`): the stick's dead zone,
@@ -1196,7 +1175,7 @@ impl crate::Form {
                     ui,
                     &mut self.bindings,
                     &mut self.ffb,
-                    &mut self.options.aids,
+                    &mut self.options.aids.auto_gears,
                     &mut self.head_gasket,
                     &mut self.ffb_cars,
                     &self.ffb_load,

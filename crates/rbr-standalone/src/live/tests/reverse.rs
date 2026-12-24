@@ -1,9 +1,9 @@
 //! Reverse from a standstill in live play, through the viewer's input payload: the clutch in, the gear word 0
 //! selected, the clutch out with throttle. The car must back up (against where first gear takes it), and the gearbox
-//! record the advanced H-shifter reads (GBX1) must offer reverse at rest. And how long that shifter's shifts take.
+//! record the realistic H-shifter reads (GBX1) must offer reverse at rest. And how long that shifter's shifts take.
 
 use super::*;
-use rbr_input::shifter::{CarBox, Engagement, Inputs, Shifter, DEFAULT_CLUTCH_THRESHOLD, NEUTRAL};
+use rbr_input::shifter::{CarBox, Engagement, Inputs, Shifter, NEUTRAL};
 use rbr_recording::gearbox::Gearbox;
 use rbr_recording::input::Input;
 
@@ -32,7 +32,7 @@ fn at_rest(live: &mut Live) -> Seen {
 
 /// From a standstill: the clutch in, gear word `gear` selected, the throttle up, then the clutch out over 2 s. How far
 /// the car went and which way (its displacement), the HUD gear it held and the GBX1 reverse speed at rest. GBX1's drive
-/// speed must carry the direction (the advanced H-shifter lets reverse in while the car rolls backwards).
+/// speed must carry the direction (the realistic H-shifter lets reverse in while the car rolls backwards).
 fn launch(live: &mut Live, gear: u8) -> ([f32; 3], u32, Option<f32>) {
     let idle = Input::default();
     let rest = at_rest(live);
@@ -70,7 +70,7 @@ fn reverse_backs_up(fiesta: Fiesta) {
     });
 }
 
-/// The advanced H-shifter (the launcher's `h-shifter = advanced`, neutral unbound) takes the car from gear word `from`
+/// The realistic H-shifter (`shifting = realistic`, neutral unbound) takes the car from gear word `from`
 /// to `to` at a standstill with the clutch in, as the viewer's frame runs it over the live answer's HUD and GBX1
 /// records. The seconds it took.
 fn advanced(live: &mut Live, engagement: Engagement, from: u8, to: u8) -> Option<f32> {
@@ -83,7 +83,7 @@ fn advanced(live: &mut Live, engagement: Engagement, from: u8, to: u8) -> Option
         }
         assert_eq!(seen.hud.gear, u32::from(from));
     }
-    let mut shifter = Shifter::new(CarBox { engagement, sequential: false }, DEFAULT_CLUTCH_THRESHOLD, true);
+    let mut shifter = Shifter::new(CarBox { engagement, sequential: false }, true);
     let inputs = |seen: &Seen, lever, clutch| Inputs {
         lever,
         engaged: seen.hud.gear as u8,
@@ -146,7 +146,7 @@ fn the_physical_car_backs_up_in_reverse() {
 }
 
 #[test]
-fn the_advanced_shifter_puts_reverse_in_under_ngp() {
+fn the_realistic_shifter_puts_reverse_in_under_ngp() {
     advanced_reverse(Fiesta { ngp: true, ..Fiesta::default() });
 }
 

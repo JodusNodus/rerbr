@@ -261,12 +261,7 @@ impl Form {
         let options = RaceOptions {
             weather: preset,
             damage: settings.damage.unwrap_or_default(),
-            aids: DriverAids {
-                auto_gears: settings.auto_gears.unwrap_or(aids.auto_gears),
-                gear_guard: settings.gear_guard.unwrap_or(aids.gear_guard),
-                neutral_lock: settings.neutral_lock.unwrap_or(aids.neutral_lock),
-                clutch_help: settings.clutch_help.unwrap_or(aids.clutch_help),
-            },
+            aids: DriverAids { auto_gears: settings.auto_gears.unwrap_or(aids.auto_gears), ..aids },
         };
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
         let size = settings.size.unwrap_or(DEFAULT_SIZE);
@@ -578,9 +573,6 @@ impl Form {
             marker_threshold: Some(self.marker.marker_threshold),
             damage: Some(self.options.damage),
             auto_gears: Some(self.options.aids.auto_gears),
-            gear_guard: Some(self.options.aids.gear_guard),
-            neutral_lock: Some(self.options.aids.neutral_lock),
-            clutch_help: Some(self.options.aids.clutch_help),
             ghost: Some(self.ghost.clone()),
             install_folder,
             no_install,

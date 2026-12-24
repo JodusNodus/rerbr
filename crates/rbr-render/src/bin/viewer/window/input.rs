@@ -6,7 +6,7 @@ use rbr_gameplay::pause_menu::{Item, Page};
 use rbr_input::bindings::Action;
 use rbr_input::controls::{self, Controls};
 use rbr_input::nav::Nav;
-use rbr_input::shifter::Shifter;
+use rbr_input::shifter::{Shifter, Takes};
 use rbr_render::hud::camera_page::{CameraPage, Fov};
 use rbr_render::hud::ffb_page::FfbPage;
 use rbr_render::hud::hud_page::HudPage;
@@ -82,8 +82,11 @@ impl App {
         };
         match action {
             // The poll gives the shifts and the direct gear actions (`rbr_input::devices`).
-            Action::GearUp | Action::GearDown => {}
-            a if a.gear().is_some() => {}
+            a if matches!(a, Action::GearUp | Action::GearDown) || a.gear().is_some() => {
+                if let Some(text) = self.takes.refusal(a) {
+                    self.notice = Some((text.to_owned(), Instant::now()));
+                }
+            }
             Action::CallForHelp => self.controls.flags |= controls::CALL_FOR_HELP,
             // The game restarts from its pause page 1 only: a championship stage has no restart.
             Action::Restart if Page::of(rbr_gameplay::flow::FlowMode(process.menu.mode)) == Page::Race => {
@@ -137,7 +140,7 @@ impl App {
                 self.ended = None;
                 self.controls = Controls::default();
                 if let Some(shifter) = &mut self.shifter {
-                    *shifter = Shifter::new(shifter.gearbox, shifter.clutch_threshold, shifter.auto_neutral);
+                    *shifter = Shifter::new(shifter.gearbox, shifter.auto_neutral);
                 }
             }
             Err(e) => eprintln!("viewer: {e}"),
@@ -397,15 +400,16 @@ impl App {
     }
 }
 
-/// The advanced H-shifter of a live drive, when the bindings turn it on and the car's gearbox (`--car-gearbox`) is
-/// not sequential (a synchro box without one).
-pub fn shifter(args: &Args, live: bool) -> Option<Shifter> {
-    let settings = args.bindings.shifter;
-    let gearbox = args.car_gearbox.unwrap_or_default();
-    (live && settings.advanced && !gearbox.sequential).then(|| {
-        eprintln!("viewer: advanced H-shifter, {}", gearbox.arg());
-        Shifter::new(gearbox, settings.clutch_threshold, args.bindings.neutral_on_release())
-    })
+/// The gear actions a live drive takes, by the player's shifting and the car's gearbox (`--car-gearbox`, a synchro box
+/// without it), and the shifter of the realistic H-pattern.
+pub fn shifter(args: &Args, live: bool) -> (Takes, Option<Shifter>) {
+    let (bindings, gearbox) = (&args.bindings, args.car_gearbox.unwrap_or_default());
+    if !live {
+        return (Takes::All, None);
+    }
+    let takes = bindings.shifting.takes(gearbox, bindings.gears_bound() != 0);
+    eprintln!("viewer: {} shifting, {}", bindings.shifting.name(), gearbox.arg());
+    (takes, (takes == Takes::Lever).then(|| Shifter::new(gearbox, bindings.neutral_on_release())))
 }
 
 /// Sends `gear` with the next step (`CDrive::M6840`).

@@ -229,7 +229,7 @@ pub struct Args {
     /// `--replay FILE`: the replay watched (`replay::expand`), its frames in place of the live drive.
     pub replay: Option<PathBuf>,
     pub ghost_weather: rbr_formats::ghost::Weather,
-    /// `--car-gearbox`: the car's gearbox for the advanced H-shifter; `--grind-sound`: its grind.
+    /// `--car-gearbox`: the car's gearbox for realistic shifting; `--grind-sound`: its grind.
     pub car_gearbox: Option<CarBox>,
     pub grind_sound: Option<PathBuf>,
     /// `--car-lock DEG`: the car's lock-to-lock rotation (`rbr_input::wheel_rotation::car_degrees` of its setup), the
