@@ -222,6 +222,7 @@ impl App {
         self.menu = Some(
             PauseMenu::open(
                 process.menu,
+                process.splits.as_ref().is_some_and(|splits| splits.finished),
                 CameraPage::new(self.view, self.scene.cameras.nudges(), self.scene.cameras.cockpit(), fov),
                 ffb,
             )
@@ -257,7 +258,7 @@ impl App {
         match item {
             Item::Resume => {}
             Item::CallForHelp => self.controls.flags |= controls::CALL_FOR_HELP,
-            Item::Retire => self.controls.flags |= controls::RETIRE,
+            Item::Retire | Item::Finish => self.controls.flags |= controls::RETIRE,
             Item::Restart => self.restart_live(),
             Item::Exit | Item::Continue => self.exit = true,
         }
