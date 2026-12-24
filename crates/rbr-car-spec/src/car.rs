@@ -245,6 +245,13 @@ pub struct Driveline {
     pub gearbox_inertia: Option<[f64; 2]>,
     /// The forward gears, first first (a reduction above 1).
     pub gear_ratios: Vec<f64>,
+    /// The sets of forward gears a setup picks among by `gear_set_choice`, where the car has more than one; `gear_ratios`
+    /// is the one it states.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gear_sets: Vec<GearSet>,
+    /// The index in `gear_sets` of the set fitted: [`Car::resolve`] puts its ratios in `gear_ratios`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gear_set_choice: Option<f64>,
     pub reverse_ratio: Option<f64>,
     /// The final drive's ratio, the drop gear's included.
     pub final_drive: Option<f64>,
@@ -278,6 +285,25 @@ pub struct Driveline {
     /// peak torque (`notes/vehicle-dynamics-evidence.md` "Driveline", `CLUTCH_CAPACITY_FACTOR` row).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clutch_capacity: Option<f64>,
+}
+
+/// A set of forward gears by its name on the setup page, first gear first.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct GearSet {
+    pub name: String,
+    pub ratios: Vec<f64>,
+}
+
+impl Driveline {
+    /// Fits the chosen gear set. A choice the car has no set for is an error.
+    fn fit_gear_set(&mut self) -> Result<(), String> {
+        let Some(choice) = self.gear_set_choice else { return Ok(()) };
+        let set = self.gear_sets.iter().enumerate().find(|(i, _)| *i as f64 == choice);
+        let (_, set) =
+            set.ok_or_else(|| format!("driveline.gear_set_choice {choice}: the car has no such gear set"))?;
+        self.gear_ratios = set.ratios.clone();
+        Ok(())
+    }
 }
 
 /// How the driver shifts the gearbox (the actuator, not the gear's engagement, [`GearEngagement`]: the evidence's
@@ -1415,8 +1441,9 @@ impl Car {
     }
 
     /// The plain car: the core with the variant's patch, then the setup's, applied (variants and setups
-    /// emptied in the result). An unknown variant or setup, a setup taken with another variant than its own,
-    /// an unknown patch path, or a patch value that does not fit its field is an error.
+    /// emptied in the result) and the chosen gear set fitted. An unknown variant or setup, a setup taken with
+    /// another variant than its own, an unknown patch path, a patch value that does not fit its field or a gear
+    /// set the car lacks is an error.
     pub fn resolve(&self, variant: Option<&str>, setup: Option<&str>) -> Result<Car, String> {
         let mut variant_name = variant.map(str::to_owned);
         if let Some(name) = setup {
@@ -1459,6 +1486,7 @@ impl Car {
                 }
             }
         }
+        car.driveline.fit_gear_set()?;
         car.variants.clear();
         car.setups.clear();
         Ok(car)
@@ -1716,6 +1744,30 @@ mod tests {
         assert_eq!(car.resolve(Some("gravel"), None).unwrap().suspension[0].top_mounts, vec![[1.0, 2.0, 3.0]]);
         assert!(car.resolve(Some("snow"), None).is_err());
         assert!(car.resolve(Some("gravel"), Some("nope")).is_err());
+    }
+
+    /// A setup's gear set choice fits that set's ratios; without one the car keeps the ratios it states, and an index
+    /// with no set is refused.
+    #[test]
+    fn a_setup_picks_the_car_s_gear_set() {
+        let mut car = Car::new("t");
+        car.driveline.gear_ratios = vec![3.0, 2.0];
+        let text = car.to_json();
+        assert!(!text.contains("gear_set"));
+        let set = |name: &str, ratios: &[f64]| GearSet { name: name.into(), ratios: ratios.to_vec() };
+        car.driveline.gear_sets = vec![set("short", &[3.0, 2.0]), set("long", &[2.5, 1.5, 1.0])];
+        assert_eq!(car.resolve(None, None).unwrap().driveline.gear_ratios, [3.0, 2.0]);
+        let pick = |n: f64| Setup {
+            variant: None,
+            patch: BTreeMap::from([("driveline.gear_set_choice".into(), serde_json::json!(n))]),
+        };
+        car.setups.insert("long".into(), pick(1.0));
+        assert_eq!(car.resolve(None, Some("long")).unwrap().driveline.gear_ratios, [2.5, 1.5, 1.0]);
+        assert_eq!(Car::from_json(&car.to_json()).unwrap(), car);
+        for wrong in [2.0, -1.0, 0.5] {
+            car.setups.insert("wrong".into(), pick(wrong));
+            assert!(car.resolve(None, Some("wrong")).is_err_and(|e| e.contains("gear_set_choice")), "{wrong}");
+        }
     }
 
     #[test]
