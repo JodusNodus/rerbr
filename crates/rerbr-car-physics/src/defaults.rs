@@ -30,6 +30,10 @@ pub const FALLBACK_DROOP_STOP_LENGTH: f32 = 0.32;
 /// sized to lock the rears at speed; the rear service torque alone (1) only just reaches the tyre's grip.
 pub const HANDBRAKE_OVER_REAR_SERVICE: f32 = 3.0;
 
+/// A live axle's springs' spacing over its track where the core states none: leaf springs under the axle tubes or coils
+/// beside them stand inside the wheels (guess).
+pub const SPRING_BASE: f32 = 0.75;
+
 /// Bump-stop rate, N/m along the strut, where the corner gives none.
 pub const FALLBACK_BUMP_STOP_RATE: f32 = 80_000.0;
 /// Motion ratio at init where the core gives no derived view (see [`FALLBACK_BUMP_STOP_LENGTH`]).

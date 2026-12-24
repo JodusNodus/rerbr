@@ -16,7 +16,8 @@ pub enum SuspensionKind {
     Strut,
     /// Two arms per wheel.
     DoubleWishbone,
-    /// A rigid axle across both wheels.
+    /// A rigid axle across both wheels, held by its links (`AxleGeometry::axle_links`) and sprung at two seats on it
+    /// (`AxleGeometry::spring_base`). The final drive is in it, where the axle is driven.
     LiveAxle,
     /// Trailing arms joined by a torsion beam (a twist-beam axle): each arm turns about its pivot axis
     /// (`Suspension::lower_arm_pivot` and `lower_arm_axis`), the beam between them twists in roll
@@ -56,6 +57,16 @@ pub struct AxleGeometry {
     /// the roll steer.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub beam_shear_centre: Option<Point>,
+    /// A live axle: every link that holds it, both sides', at rest, from the origin the hardpoints have
+    /// (`hardpoints_origin`; not mirrored). Four hold it: two lower and two angled upper ones, or three along the car
+    /// and a Panhard rod across it. More are taken as on soft bushes. A leaf spring is a rod from its front eye to its
+    /// seat, with one across the car for its stiffness sideways; a Watt's linkage a very long Panhard rod.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub axle_links: Vec<AxleLink>,
+    /// A live axle: the distance between its two springs' seats, m (the track where the springs stood at the wheels). The
+    /// springs, dampers and stops of `corners` work there.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub spring_base: Option<f64>,
     /// The steering axis at rest, wheels straight (`derive::steering_axis` over the hardpoints; caster 2-6.5°, KPI
     /// 9-15° on road and rally fronts, `notes/vehicle-dynamics-evidence.md`, front axle geometry row). Caster, rad,
     /// positive with the axis's top behind its foot.
@@ -77,6 +88,13 @@ impl AxleGeometry {
         let points = self.hardpoints.as_ref().filter(|_| self.kind == Some(SuspensionKind::DoubleWishbone))?;
         Some((points, points.upper.as_ref()?, self.hardpoints_origin?))
     }
+}
+
+/// One of a live axle's links: a rod between two joints, m.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AxleLink {
+    pub body: Point,
+    pub axle: Point,
 }
 
 /// One wheel's suspension geometry.

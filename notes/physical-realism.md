@@ -277,7 +277,8 @@ cars, no rally figure).
   suspension path. Semi-implicit Euler at the game's step, the hubs in four substeps.
 - A MacPherson strut is solved as a linkage from its points (lower arm, strut slide, tie rod), so camber gain, roll
   centre, bump steer and Ackermann follow from geometry. A car without points gets vertical travel and parallel
-  steer. A twist beam is a trailing-arm pair with a torsional rate in the anti-roll bar.
+  steer. A twist beam is a trailing-arm pair with a torsional rate in the anti-roll bar. A live rear axle is one rigid
+  piece on its links, its two hubs coupled, with the final drive's reaction and the propeller shaft's torque on it.
 - Springs, helper springs, bump and droop stops, two-slope dampers and anti-roll bars from the spec; documented
   fallbacks in `defaults.rs` where a car states none.
 

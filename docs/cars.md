@@ -59,6 +59,10 @@ listed on the launcher's setup lists by its name, read-only, on the surfaces of 
 is a whole patch like a default, so it repeats the default's values. `driveline.gear_sets` names sets of forward gears;
 with more than one the setup page offers them as Gear set (`driveline.gear_set_choice`, an index).
 
+A suspension the physics cannot run as stated (a kind with no model, points missing or that do not close) is not an
+error: the axle runs on another linkage, and the drive's log and the setup page's figures say so ("Not as the car's file
+states"). A car we ship has no such line (**checked**).
+
 A car we ship holds the core alone, no simulator namespace (**checked**). NGP's physics needs an `ngp` namespace;
 the launcher fills it on the player's machine from the NGP packs the player has, keeping the core.
 

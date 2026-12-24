@@ -68,7 +68,8 @@ pub struct AxleFigures {
     pub ride_rate: f32,
     /// The ride frequency, Hz: `sqrt(ride_rate / sprung_mass) / 2 pi`.
     pub ride_frequency: f32,
-    /// The springs' roll stiffness, N·m/rad: `wheel_rate * track^2 / 2`.
+    /// The springs' roll stiffness, N·m/rad: `wheel_rate * track^2 / 2`, on a live axle over the springs' spacing instead of
+    /// the track.
     pub roll_stiffness_springs: f32,
     /// The anti-roll bar's roll stiffness at the wheels, N·m/rad: the bar's wheel rate (the element rate over `J^2`)
     /// times `track^2`; with the twist beam's, where the axle has one.
@@ -125,6 +126,8 @@ pub struct Figures {
     pub ideal_brake_front_share: [f32; 3],
     /// The road speed at the rev limit in each forward gear, km/h, first gear first.
     pub gear_speed_at_limit_kmh: Vec<f32>,
+    /// What of the suspension the car does not run as its spec states ([`Car::unlike_stated`]).
+    pub unlike_stated: Vec<String>,
 }
 
 impl Figures {
@@ -200,6 +203,7 @@ pub fn figures(car: &mut Car) -> Figures {
         brake_front_share: axles[0].brake_torque / brake_total,
         ideal_brake_front_share,
         gear_speed_at_limit_kmh,
+        unlike_stated: car.unlike_stated().to_vec(),
     }
 }
 
@@ -246,7 +250,7 @@ fn axle(car: &Car, a: usize, load: &[f32; 4], poses: &[crate::kinematics::Pose; 
     let tyre_rate = mean(&|i| car.tyre_vertical_stiffness(i, load[i]));
     let ride_rate = wheel_rate * tyre_rate / (wheel_rate + tyre_rate);
     let jz = mean(&|i| poses[i].j.z);
-    let roll_stiffness_springs = 0.5 * wheel_rate * track * track;
+    let roll_stiffness_springs = 0.5 * wheel_rate * (track * car.corner(sides[0]).spring_base).powi(2);
     let roll_stiffness_bar = car.anti_roll_bar(a) / (jz * jz) * track * track;
     AxleFigures {
         track,

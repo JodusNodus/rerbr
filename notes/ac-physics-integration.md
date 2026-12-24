@@ -1,5 +1,8 @@
 # AC cars on ReRBR's own physics: the integration plan (design, not built)
 
+The AC car import (`rbr-ac-cars`, `notes/ac-cars.md`) was removed 2026-12-24 (`status.md`); where this note names either,
+read them at `bb100ad02`.
+
 The umbrella plan for (1) the experimental profile reading ReRBR's car spec (`crates/rbr-car-spec`) instead of an NGP
 pack, subsystem by subsystem, and (2) AC cars reliable enough to ship. The driveline and the suspension are planned in
 `notes/ac-physics-driveline.md` and `notes/ac-physics-suspension.md`; this note defines the frame they plug into and

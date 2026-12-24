@@ -58,18 +58,21 @@ pub fn build(race: &crate::boot::Race, chosen: &RaceCar, engine: &str) -> Result
         let prepared = crate::car_tests::catalogue_tyres(spec, race.tyre, race.surface, setup)?;
         Ok::<_, String>(prepared.on_stage(race))
     };
-    let in_air = |mut car: rerbr_car_physics::Car| {
+    let on_stage = |mut car: rerbr_car_physics::Car| {
+        for note in car.unlike_stated() {
+            eprintln!("rbr-standalone: not as the car's file states: {note}");
+        }
         car.set_air(race.air_temp);
         car
     };
     let Some(setup) = &race.spec_setup else {
         let prepared = tyres(&chosen.spec, None)?;
-        return build_physical_car(&chosen.spec, &prepared, engine, race.surface, None).map(in_air);
+        return build_physical_car(&chosen.spec, &prepared, engine, race.surface, None).map(on_stage);
     };
     let spec =
         rbr_ngp_car::player::with_spec_setup(&chosen.spec, race.surface, setup).map_err(|e| format!("--setup: {e}"))?;
     let prepared = tyres(&spec, Some(rbr_ngp_car::player::PLAYER))?;
-    build_physical_car(&spec, &prepared, engine, race.surface, Some(rbr_ngp_car::player::PLAYER)).map(in_air)
+    build_physical_car(&spec, &prepared, engine, race.surface, Some(rbr_ngp_car::player::PLAYER)).map(on_stage)
 }
 
 /// What [`fit_body_hull`] set: the hull's vertex count, the offset from the model's body frame to ours, and the hull's

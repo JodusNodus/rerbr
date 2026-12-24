@@ -6,7 +6,7 @@ simulator's parameters. Agreed with the user 2026-12-09 as the direction; steps 
 
 Starting point: `crates/rbr-car-spec` v1 (branch `tools/ac-car-poc`, the AC car work): a typed `CarSpec` in SI units and
 ReRBR's frame, JSON, no NGP names; AC cars convert into it and an adapter writes an NGP pack from it
-(`notes/ac-cars.md` "Car spec" on that branch). The design plans that motivated this note
+(`notes/ac-cars.md` "Car spec" at `bb100ad02`; the AC car import was dropped 2026-12-24). The design plans that motivated this note
 (`notes/ac-physics-integration.md`, `notes/ac-physics-driveline.md`, `notes/ac-physics-suspension.md`) are research
 now; our physics' route is [physical-car.md](physical-car.md).
 
@@ -38,7 +38,7 @@ now; our physics' route is [physical-car.md](physical-car.md).
   init is AC's: the pack figures of the 5 installed AC conversions rise x1.02-1.22 (before, NGP ran AC's wheel
   rate as its strut figure). The 5 (copies) upgrade and read back as v5 (`filled_specs_before_version_5_upgrade`,
   `RBR_CAR_SPECS`). `fill` also keeps the import's tyre figures the source lacks (carcass, tread): the export
-  needed them (`rbr-ac-cars` install tests).
+  needed them.
 - Curves are values: a scalar, a 1D or 2D table, each with units (torque against rpm and throttle, lift against ride
   height and pitch).
 - SI units, ISO 8855 frame (x forward, y left, z up), as v1.
@@ -79,15 +79,13 @@ The car is made physical piece by piece; what belongs to one simulator moves int
 | Part | Knows | Does |
 | --- | --- | --- |
 | Core (`rbr-car-spec`) | physics only | the physical car (the sections below) |
-| NGP module (`rbr-ngp-car`) | NGP and the core | (1) NGP pack → core plus `ngp.*`, lossless; (2) core → `ngp.*` for a car without one (today the AC converter's synthesis from peer packs), so any car runs on NGP's faithful physics |
-| AC module (`rbr-ac-cars`) | AC and the core | AC data → core, nothing else: no NGP keys, peers or packs |
+| NGP module (`rbr-ngp-car`) | NGP and the core | (1) NGP pack → core plus `ngp.*`, lossless; (2) core → `ngp.*` for a car without one (the fill from the nearest installed pack, `ngp-fill.md`), so any car runs on NGP's faithful physics |
 | Our physics | the core only | never reads a namespace |
 | NGP's faithful physics | `ngp.*` | bit-exact, as today |
 
-The NGP module is also a physics backend (we run NGP's physics); the AC module is an importer only (AC's models are not
-run, e.g. its tyre model: AC cars use NGP's or the brush tyre). Per subsystem, in this order: the core gets the physical
+The NGP module is also a physics backend (we run NGP's physics). Per subsystem, in this order: the core gets the physical
 description in proper units; the NGP module maps it both ways (NGP keys → core exactly, core → NGP keys when filling a
-car); our model for it reads the core; the AC module maps AC's data onto it. `ngp.*` shrinks to what only NGP's own
+car); our model for it reads the core. `ngp.*` shrinks to what only NGP's own
 models need (their tyre constants, thermal constants, damage hinges, quirks). First piece: move the AC converter's NGP
 synthesis (peer selection, key filling, the pack write) into the NGP module, working from any spec.
 
@@ -201,8 +199,8 @@ ranges included (ranges are variant patches, `setup.<parameter>.<min|max|step>`)
 v2 migration places each old override the same way (a setup field's into `default-<surface>`, else into the variant).
 An installed AC spec carried no strut lengths, so its migration is the bump-stop rate to the corners.
 
-**How an AC car fills the aligned fields** (one line each; `rbr-ac-cars` reads `BUMP_STOP_RATE`, `STRUT_CAR`/
-`STRUT_TYRE` and the diff keys today; the other keys are AC suspension/drivetrain keys `rustyAC` reads):
+**How an AC car fills the aligned fields** (one line each; the importer is gone, 2026-12-24: kept for the
+fields' meaning against AC's keys):
 
 - `spring_free_strut_length`: `|STRUT_CAR − STRUT_TYRE|` at rest + `ROD_LENGTH` (AC's strut spring is zero at base length + rod length).
 - `helper_spring_span`: AC's strut has no series helper spring (`PROGRESSIVE_SPRING_RATE` is a progressive main spring) — absent/0.
@@ -386,7 +384,7 @@ Proof (this branch): the five AC test cars' filled specs drive bit-identical to 
 (stage 504 flat-out, 12000 steps, traces compared); across the 431-car AC survey every namespace differs from the
 pre-fill spec by the `CylinderVolume_NGP` hole alone and every pre-existing core value is unchanged (the new
 fields are populated). The single nearest peer replaces the median of seven everywhere (launcher `add` included;
-`notes/ac-cars.md` has the five cars' pace both ways).
+the five cars' pace both ways: `notes/ac-cars.md` at `bb100ad02`).
 
 ## Optional fields after v5 (`physics/car-spec-fields`, 2026-12-12; no version bump, absent = the old fallback)
 
@@ -403,8 +401,9 @@ the patched car still carries it (an unknown key is refused as before).
 | `steering.road_wheel_lock_rad` | rad, inner wheel | AC `STEER_LOCK / STEER_RATIO` (derived) | 0.08 m steering arm (straight table) |
 | `tyres[a].vertical_stiffness` | N/m | AC tyres.ini `RATE`; NGP `CarcassStiffnessVertical_NGP` (slot, per axle like the carcass keys; no RSF pack states it) | no use yet |
 | `axle_geometry[0].caster`, `kingpin_inclination` | rad | AC: `derive::steering_axis` over the front hardpoints (strut top or upper joint to lower joint) | - |
-| `axle_geometry[a].hardpoints_origin` | m | where the hardpoints' frame stands in the car's, set by `rbr_ngp_car::geometry::place_hardpoints` on a double wishbone (the fill, and every car read); absent: the points are not placed and not driven on | - |
+| `axle_geometry[a].hardpoints_origin` | m | where the hardpoints' frame stands in the car's, set by `rbr_ngp_car::geometry::place_hardpoints` on a double wishbone (the fill, and every car read), by hand for a live axle; absent: the points are not placed and not driven on | - |
 | `axle_geometry[0].scrub_radius` | m, + axis inboard of the patch | as above | - |
+| `axle_geometry[1].axle_links` (`body`, `axle` per link), `spring_base` (2026-12-24) | m, the hardpoints' frame, both sides' links stated; the springs' spacing | by hand; no importer | without links a live axle's wheels move straight up and down; the springs stand 0.75 of the track apart |
 | `lights.headlamp`, `.tail`, `.brake`, `.reverse`: `kelvin`, `colour` (before `kelvin`), `candela` (2026-12-18) | K, 0-255 rgb, cd on the axis | by hand from sources (the Golf's); no importer | the model's lamp records, the view's intensity per kind, a headlamp type by `year` |
 | `lights.dash.colour` (2026-12-18) | 0-255 rgb, hue only | as above | the model's backlight masks' own colour |
 

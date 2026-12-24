@@ -10,7 +10,6 @@ use crate::archive::within;
 use crate::job::{Progress, Report};
 
 pub mod ac;
-pub mod ac_car;
 pub mod btb;
 pub mod car;
 pub mod classic;
@@ -54,8 +53,6 @@ pub struct Known {
     pub cars: Vec<skin::Target>,
     /// The cars a sound can be for.
     pub sounds: Vec<crate::car_sounds::Target>,
-    /// The folders of NGP physics packs an Assetto Corsa car's physics is learnt from (RallySimFans', the added cars').
-    pub packs: Vec<std::path::PathBuf>,
 }
 
 /// What a kind needs to add: the player's folder, what is listed, the progress report and the cancel flag.

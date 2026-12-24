@@ -146,6 +146,10 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
 
 ## Decisions
 
+- 2026-12-24 (user): no Assetto Corsa car import. The converter (`rbr-ac-cars`), its place in the launcher and its site
+  link are deleted; cars for our physics are written in our own format (`docs/cars.md`). AC track import stays. Cars
+  converted before are spec cars in `vehicles/` like any other and keep running. The NGP fill it was measured on stays
+  for the built-in cars (`ngp-fill.md`).
 - 2026-12-22 (user): experimental retired; the ngp-frozen tag runs it. Players keep NGP 7 or Physical: the
   profiles, the hooks in NGP's step, `rbr-tyre` and `rbr-tyre-lab` are deleted, and a retired name is refused
   naming `ngp-frozen`. Retired names stay known in `rbr_recording::physics` (last versions, labelled, never
@@ -173,8 +177,8 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
 
 - 2026-12-09 (user): rustyAC (`~/Projects/rustyAC`, a Rust port of Assetto Corsa 1.16's `acs.exe`) is a reference only:
   read it for what AC does with a car's data, and run its tools beside ours to compare, but port no code from it into
-  ReRBR (its GPL files are translated from Kunos' binary). Its MIT OR Apache-2.0 parts keep their existing use
-  (`rbr-ac-cars`'s `acd` key, credited).
+  ReRBR (its GPL files are translated from Kunos' binary). Its MIT OR Apache-2.0 part we used (the
+  `acd` key) went with the car import (2026-12-24).
 - 2026-12-10 (user): crate names say whose they are. `rbr-` for a crate that implements or reads something of RBR's
   (its formats, its ported code, its data: `rbr-formats`, `rbr-physics`, `rbr-gameplay`, `rbr-recording`,
   `rbr-ngp-car`, the BTB crates, `rbr-school`, `rbr-season`); `rerbr-` for ours (the car spec, tyre, engine, maths,

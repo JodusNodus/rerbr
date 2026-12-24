@@ -2435,21 +2435,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rbr-ac-cars"
-version = "0.1.0"
-dependencies = [
- "rbr-ac-tracks",
- "rbr-btb",
- "rbr-car-model",
- "rbr-car-spec",
- "rbr-formats",
- "rbr-image",
- "rbr-ngp-car",
- "rerbr-car-physics",
- "serde_json",
-]
-
-[[package]]
 name = "rbr-ac-tracks"
 version = "0.1.0"
 dependencies = [
@@ -2591,7 +2576,6 @@ dependencies = [
  "futures-executor",
  "lzma-rust2",
  "rars",
- "rbr-ac-cars",
  "rbr-ac-tracks",
  "rbr-btb",
  "rbr-btb-writer",

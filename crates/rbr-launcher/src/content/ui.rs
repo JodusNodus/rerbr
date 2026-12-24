@@ -57,8 +57,7 @@ impl Form {
         }
         let home = self.here();
         let numbers = self.catalog.maps.iter().chain(&self.catalog.unlisted).map(|m| m.number).collect();
-        let known =
-            Known { numbers, cars: self.skin_targets(), packs: self.pack_folders(), sounds: self.sound_targets() };
+        let known = Known { numbers, cars: self.skin_targets(), sounds: self.sound_targets() };
         self.start_run(move |report, cancel| super::run(&home, &known, &paths, report, cancel));
     }
 
@@ -86,21 +85,6 @@ impl Form {
         self.content.toast = (self.page != Page::Import)
             .then(|| Toast { lines: outcomes.iter().map(|o| (o.ok(), o.line())).collect(), import: true });
         self.content.notice = outcomes;
-    }
-
-    /// The folders of the NGP physics packs listed (RallySimFans' and the added cars'): what an Assetto Corsa car's
-    /// physics is learnt from.
-    fn pack_folders(&self) -> Vec<PathBuf> {
-        let mut folders: Vec<PathBuf> = Vec::new();
-        for car in &self.catalog.cars {
-            if let crate::catalog::Physics::Pack(path) = &car.physics {
-                let folder = path.parent().map(PathBuf::from).unwrap_or_default();
-                if !folders.contains(&folder) {
-                    folders.push(folder);
-                }
-            }
-        }
-        folders
     }
 
     /// The cars a skin can dress, one per key.
@@ -422,8 +406,7 @@ impl Form {
     pub fn supported_ui(&self, ui: &mut egui::Ui) {
         kit::group_label(ui, "What you can add", None);
         kit::panel(ui, |rows| {
-            let ac_cars = super::kind::ac_car::enabled();
-            for (kind, what) in super::SUPPORTED.iter().filter(|(k, _)| ac_cars || *k != "Assetto Corsa cars") {
+            for (kind, what) in super::SUPPORTED {
                 rows.sized(32.0, |ui| {
                     // The kinds in a column of their own, the same width on every row.
                     let (rect, _) = ui.allocate_exact_size(egui::vec2(160.0, 18.0), egui::Sense::hover());

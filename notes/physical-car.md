@@ -249,7 +249,7 @@ the same file (nothing is special-cased). The field's times are the pace model's
 `--physics physical --live` takes `--saves`/`--profile`, `--replay-out` and `--replay` (not the headless autopilot's
 saves, `--frames-out`, championships). The launcher's `keeps_records()` is gone: a physical
 drive writes `--save-replay`, `--saves`, `--best-ghost`/`--save-ghost` and logs its time as any physics, under
-`PhysicsId::current("physical")` (0.1.36 since a restart settles on the start's tyres and rally school starts on 60 °C ones, 0.1.35 since the [Golf's drag](physical-car-validation.md#road-cars-the-golfs-drag-and-circuit-gears-0135), 0.1.34 since [an overheated tread wears faster](tyre-catalogue.md#tyre-wear-2026-12-17-physicstyre-wear), 0.1.33 since [the air, the road and the start have a temperature, dry tarmac a soft tyre](tyre-catalogue.md#stage-temperatures-0133) and [worn tyres lose grip](tyre-catalogue.md#tyre-wear-2026-12-17-physicstyre-wear), 0.1.32 since the [A110's tarmac dampers, brakes and engine inertia](physical-car-validation.md#alpine-a110-tarmac-dampers-and-brakes-0132), 0.1.31 since [swing axles](#swing-axle-0131) and their jacking, 0.1.30 since the [Golf's gravel ride](physical-car-validation.md#golf-gravel-ride-0130), 0.1.29 since [the brakes turn their knuckles and the static camber stands at rest](#braked-wheels-and-the-stance-at-rest-0129), 0.1.28 since [a hit's size is its crush](physical-damage.md#crush-how-big-a-hit-is-since-0128-replaces-phase-1s-impulse-per-point) and [wheels meet rocks and kerbs](physical-damage.md#wheels-against-rocks-and-kerbs-since-0128), 0.1.27 since [double wishbones run on their own arms](#double-wishbone-0127), 0.1.26 since [the collision hull stands at the model's origin](physical-car-validation.md#hull-ride-height-0126), 0.1.25 since [NGP's diff locks are converted at import](physical-car-validation.md#ngp-locks-at-import-0125), 0.1.24 since the [quattros' gravel lock](physical-car-validation.md#quattro-gravel-lock-0124), 0.1.23 since [each surface's own wheel pose](physical-car-validation.md#wheel-pose-per-surface-0123), 0.1.20 since [matching imported packs by physics](physical-car-validation.md#gvrc-gravel-comparison-0120), 0.1.19 since the [Physical gravel defaults](physical-car-validation.md#physical-gravel-defaults-0119), 0.1.18 since the [pack wheel and engine input changes](physical-car-validation.md#ngp-pack-defaults-0118), 0.1.17 since the stage-coordinate precision fix, 0.1.16 since gravel displacement and the implicit viscous differential, 0.1.15 since the Golf gravel and tarmac setups, 0.1.14 since the ground seam correction, 0.1.13 since low-speed rolling heat follows the applied torque, 0.1.12 the hub, brake work and gravel changes, 0.1.11 the wheel spin reaction and brake wall frame fixes, 0.1.10 the coupled driveline and chassis integration changes below, 0.1.9 the wheel, driveline and collision fixes; 0.1.8 the road roughness removed (the car moves as at 0.1.6), 2026-12-19; 0.1.7 the road's roughness under the stage mesh; 0.1.6 the Golf's rally top mount, 2026-12-18; 0.1.5 the boot without NGP, the start at the stage's StartLocation, 2026-12-18; 0.1.4 the kinetic grip on hard surfaces; 0.1.3 the ground query's true tree bounds and edge rays and the wheel-load damage rules, 2026-12-18; 0.1.2 damage phases 2-3 and the prop manifold; its line `physical@0.1.0` holds records, times and ghosts, a replay runs only on
+`PhysicsId::current("physical")` (0.1.37 since a setup states its dampers' fast rates and bump stop packers (`physical-setup.md`) and a rear axle can be a [live one](#live-axle), 0.1.36 since a restart settles on the start's tyres and rally school starts on 60 °C ones, 0.1.35 since the [Golf's drag](physical-car-validation.md#road-cars-the-golfs-drag-and-circuit-gears-0135), 0.1.34 since [an overheated tread wears faster](tyre-catalogue.md#tyre-wear-2026-12-17-physicstyre-wear), 0.1.33 since [the air, the road and the start have a temperature, dry tarmac a soft tyre](tyre-catalogue.md#stage-temperatures-0133) and [worn tyres lose grip](tyre-catalogue.md#tyre-wear-2026-12-17-physicstyre-wear), 0.1.32 since the [A110's tarmac dampers, brakes and engine inertia](physical-car-validation.md#alpine-a110-tarmac-dampers-and-brakes-0132), 0.1.31 since [swing axles](#swing-axle-0131) and their jacking, 0.1.30 since the [Golf's gravel ride](physical-car-validation.md#golf-gravel-ride-0130), 0.1.29 since [the brakes turn their knuckles and the static camber stands at rest](#braked-wheels-and-the-stance-at-rest-0129), 0.1.28 since [a hit's size is its crush](physical-damage.md#crush-how-big-a-hit-is-since-0128-replaces-phase-1s-impulse-per-point) and [wheels meet rocks and kerbs](physical-damage.md#wheels-against-rocks-and-kerbs-since-0128), 0.1.27 since [double wishbones run on their own arms](#double-wishbone-0127), 0.1.26 since [the collision hull stands at the model's origin](physical-car-validation.md#hull-ride-height-0126), 0.1.25 since [NGP's diff locks are converted at import](physical-car-validation.md#ngp-locks-at-import-0125), 0.1.24 since the [quattros' gravel lock](physical-car-validation.md#quattro-gravel-lock-0124), 0.1.23 since [each surface's own wheel pose](physical-car-validation.md#wheel-pose-per-surface-0123), 0.1.20 since [matching imported packs by physics](physical-car-validation.md#gvrc-gravel-comparison-0120), 0.1.19 since the [Physical gravel defaults](physical-car-validation.md#physical-gravel-defaults-0119), 0.1.18 since the [pack wheel and engine input changes](physical-car-validation.md#ngp-pack-defaults-0118), 0.1.17 since the stage-coordinate precision fix, 0.1.16 since gravel displacement and the implicit viscous differential, 0.1.15 since the Golf gravel and tarmac setups, 0.1.14 since the ground seam correction, 0.1.13 since low-speed rolling heat follows the applied torque, 0.1.12 the hub, brake work and gravel changes, 0.1.11 the wheel spin reaction and brake wall frame fixes, 0.1.10 the coupled driveline and chassis integration changes below, 0.1.9 the wheel, driveline and collision fixes; 0.1.8 the road roughness removed (the car moves as at 0.1.6), 2026-12-19; 0.1.7 the road's roughness under the stage mesh; 0.1.6 the Golf's rally top mount, 2026-12-18; 0.1.5 the boot without NGP, the start at the stage's StartLocation, 2026-12-18; 0.1.4 the kinetic grip on hard surfaces; 0.1.3 the ground query's true tree bounds and edge rays and the wheel-load damage rules, 2026-12-18; 0.1.2 damage phases 2-3 and the prop manifold; its line `physical@0.1.0` holds records, times and ghosts, a replay runs only on
 its exact version). The frame digest of a physical drive is `Physical::digest` (NGP's parked car never changes). A replay
 rebuilds the car from the header's `--car-pack` or `--car-spec` and from its own `.rrp.setup` copy of the drive's setup file
 (any kind of file: `keep_setup` copies bytes; the loader `race::setup_root` reads it), runs the drive's frames and compares
@@ -1771,9 +1771,9 @@ clutch round (plain, flat, noise 0; `911_sc_rs` for the 911), before -> after: p
   - At 7 ms the Lada VFTS settles into a step-to-step heave, loads +-1 %. The car before this round
     had it at +-0.01 %. `every_pack_builds_identically_..._and_settles` takes the two-step mean.
 - Not done:
-  - AC strut hardpoints: `rbr-ac-cars` reads them (`car::Axle`) but the car drives on the fill's fitted strut. The
-    hook is `kinematics::StrutPoints`. Double wishbones are done (next section); multilink and the live axle need
-    their own solve.
+  - AC strut hardpoints: a converted car states them (`car::Axle`) but drives on the fill's fitted strut. The
+    hook is `kinematics::StrutPoints`. Double wishbones are done (next section), so is the
+    [live axle](#live-axle); multilink needs its own solve.
   - Wheel mass as a DOF: done, `## Real wheels (physics/wheel-mass)` below.
 
 ## Double wishbone (0.1.27)
@@ -1793,14 +1793,14 @@ the table its other data gives, as before.
   nearly in line), the last pose's path goes straight on, as a strut's does.
 - Damage: the top mount's rise lifts the wheel in the body, its lean moves the upper arm's pivots by the knuckle's height
   over `TOP_MOUNT_HEIGHT` (0.6 m, chosen) so the camber change is a strut's; the rod shortens as a strut's.
-- AC install, 431 cars: 585 of 589 double wishbone axles on their arms (`rbr-ac-cars/tests/install.rs`). The 4 others are
+- AC install, 431 cars: 585 of 589 double wishbone axles on their arms (measured with the AC car converter, removed 2026-12-24). The 4 others are
   R32/R34 Skylines whose tie rods bind between 79 % and 92 % of the stated rack travel. Settled on a plane, median
   (p5..p95) against AC's static figures: camber +0.13 (-0.04..+0.60) deg, was -2.11 (-3.64..-0.70) on the fitted strut;
   track 0 (-3..+2) mm, was -109 (-141..-78).
 - `hardpoints_origin` is on the car's centre line and the rear axle; only its height is the pack's (`place_hardpoints`).
 - NGP packs (102) and the Golf: every table bit-identical to 0.1.26.
 - Converted AC cars also got their centre of gravity's height (it stood on the ground since `796dc065b`) and the hubs
-  beside the body's inertia (`ac-cars.md`): the settled centre is within 5 mm (median) of AC's. 5 of the 431 cars
+  beside the body's inertia: the settled centre is within 5 mm (median) of AC's. 5 of the 431 cars
   diverge at rest, 20 before.
 - Open: 41 of 581 wishbone axles keep the reference pack's helper spring, which softens AC's wheel
   rate (Escort Mk II rear 16 kN/m for 39).
@@ -1848,6 +1848,39 @@ static camber of its own. NGP has no such linkage: a filled pack keeps the refer
   (`suspension.rs path_ratio`). The Golf's lowest is 0.79 of the load, so it is unchanged.
 - The caliper sits on the half axle's casing, so its torque works through the casing's turn about the axle
   ([braked wheels](#braked-wheels-and-the-stance-at-rest-0129)); the shaft's drive torque reacts at the final drive, on the body.
+
+## Live axle
+
+A rear axle whose core has `kind` live axle and its links (`axle_geometry[1].axle_links`, `track`, `hardpoints_origin`) is one
+rigid piece with both wheels (`Kinematics::live_axle`, `Source::LiveAxle`). No installed car states links, so no car drives
+differently by it: the Golf, the A110 and the tests' synthetic car are bit-identical over a mixed drive (2026-12-24).
+
+- Pose: a wheel's travel is its own centre's rise. The two rises set the axle's height and lean; its place along and across
+  the car, its yaw and its pitch are what keeps the links' lengths (least squares, so a five-link's misfit is shared as
+  soft bushes would; over 15 mm of it the links are said to bind and the axle runs straight). Each wheel's table is over both
+  travels, with its path per metre of the other's (`Pose::other`).
+- Step (`car.rs advance_hubs`): every force on a wheel works on both travels, and the two accelerations are solved
+  together. The axle's mass is the two corners' `unsprung_mass`, at the wheels: its roll inertia is a little high for the
+  share that is the housing's.
+- Springs, dampers and stops work at their seats, `spring_base` apart (`suspension::mix`), so the springs' roll stiffness is
+  `k b^2 / 2`. The anti-roll bar's rate is over the wheels' travels.
+- The housing carries the final drive: it takes the drive's reaction on the wheels as it does the calipers', so the links
+  decide the squat; and the propeller shaft's torque (the axle's over the final drive, an engine turning clockwise seen from the
+  front) presses the left wheel down and lifts the right.
+- Against theory (`tests/live_axle.rs`; the synthetic car, rear drive, links along the car 3 m long so their tilt adds
+  nothing):
+
+  | Check | Theory | Ours |
+  | --- | --- | --- |
+  | Roll at 0.25 g, springs 0.8 / 1.2 m apart | 1.18 / 0.94 deg | 1.16 / 0.93 deg |
+  | Rear load transfer there, Panhard rod at 0.30 m | 353 / 441 N | 340 / 425 N |
+  | Right to left by the propeller shaft at 502 N m | 218 N | 215 N |
+  | Squat at 0.53 g, level links / links on the anti-squat line | 18.8 / 0 mm | 18.3 / -1.3 mm |
+
+- With links 0.6 m long the shaft's effect is 10 % and the squat 12 % larger: the drive's force through them tilts with the
+  axle's lean and the car's squat.
+- Not done: a steered (front) live axle, a leaf spring's wind-up and side give, the bushes' own roll stiffness, damage to its
+  links.
 
 ## Real wheels (`physics/wheel-mass`)
 

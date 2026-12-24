@@ -726,7 +726,8 @@ NGP's own assignment of banks to car slots (`rbr_formats::fmod_ini`): `[CarNN]` 
 
 ## Assetto Corsa banks (ours, 2026-12-09)
 
-An AC car added with `rbr-ac-cars add` plays its own `sfx/<car>.bank` (`notes/ac-cars.md`). Read as RSF's, with these
+A spec car converted from AC (the converter is gone since 2026-12-24, its cars still run) plays its own
+`sfx/<car>.bank`. Read as RSF's, with these
 differences (`rbr_formats::fmod`; R2 Ford Fiesta 2020 and Hdt Wdt Toyota Yaris WRC against the RSF 208 R2):
 - Names: no strings bank (its `STDT` is empty); `GUIDs.txt` lists `{guid} event:/cars/<car>/engine_ext` and `bus:/grp_*`,
   the guid in FMOD's byte order (first three groups little-endian: the event ids in the bank match). `fmod::guids`
