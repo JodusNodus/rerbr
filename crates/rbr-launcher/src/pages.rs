@@ -204,8 +204,10 @@ pub enum Fix {
     Settings,
     /// The Settings page with NGP 7.4.778's download asked (`Form::ask_download_ngp`).
     DownloadNgp,
-    /// The Cars page with the Get more cars dialog open on gvrc.de's list.
-    DownloadCars,
+    /// Get more cars, over the Cars page.
+    GetCars,
+    /// Get more stages, over the Stages page.
+    GetStages,
 }
 
 impl Fix {
@@ -213,30 +215,32 @@ impl Fix {
         match self {
             Fix::Settings => "Open Settings",
             Fix::DownloadNgp => "Download NGP 7.4.778",
-            Fix::DownloadCars => "Download cars…",
+            Fix::GetCars => "Get cars…",
+            Fix::GetStages => "Get stages…",
         }
     }
 }
 
-/// What the launcher says without NGP's archive.
-pub const NO_NGP: &str = "NGP 7.4.778 is missing. Download it or select Experimental (Physical) in Settings.";
-/// Which NGP version to use and where it goes, under the Settings page's NGP row.
-pub const NGP_WHY: &str = "The NGP 7 model requires version 7.4.778. The download stays in ReRBR’s folder. \
-                           Experimental (Physical) runs without NGP.";
-/// What the launcher says without a car NGP drives.
-pub const NO_CARS: &str = "No cars yet. Download cars from gvrc.de's NGP car packs on Library > Cars, or \
-                          add a source with community cars (Sources in Settings > General).";
+/// What the launcher says without a car or a stage.
+pub const NO_CARS: &str = "No cars yet.";
+pub const NO_STAGES: &str = "No stages yet.";
 /// What the player sees when the viewer or `rbr-standalone` is missing; the paths go to the log
 /// ([`Form::log_missing_programs`]).
 const INCOMPLETE: &str = "ReRBR is incomplete: its driving window or physics program is missing. Reinstall ReRBR.";
 
 impl Form {
-    /// What the game lacks to drive: NGP's archive ([`NO_NGP`]), or a car NGP drives ([`NO_CARS`]).
-    pub fn no_ngp(&self) -> Option<String> {
-        if self.drive_physics() != crate::physics::PhysicsProfile::Physical && self.ngp_revision.is_none() {
-            return Some(NO_NGP.to_owned());
+    /// What there is not to drive with: a car, a stage, or NGP 7 for a session that asks for it (`--physics ngp`;
+    /// without NGP the saved choice falls back to our own physics, [`Form::drive_physics`]).
+    pub fn lacks(&self) -> Option<Issue> {
+        let ngp = self.drive_physics() == crate::physics::PhysicsProfile::Ngp;
+        if let Some(problem) = self.ngp_problem.as_ref().filter(|_| ngp) {
+            let fix = Some(if self.can_download_ngp() { Fix::DownloadNgp } else { Fix::Settings });
+            return Some(Issue { text: format!("NGP 7 can't drive. {problem}"), fix });
         }
-        self.catalog.cars.is_empty().then(|| NO_CARS.to_owned())
+        if self.catalog.cars.is_empty() {
+            return Some(Issue { text: NO_CARS.into(), fix: Some(Fix::GetCars) });
+        }
+        self.catalog.maps.is_empty().then(|| Issue { text: NO_STAGES.into(), fix: Some(Fix::GetStages) })
     }
 
     /// The viewer and `rbr-standalone`, when missing.
@@ -268,22 +272,13 @@ impl Form {
             })
     }
 
-    /// What the install lacks, on every page's status line: a missing program, NGP's archive or DLL (not for the
-    /// physical car, which drives without NGP), or a car to drive; with the fix when there is one.
+    /// What keeps every drive from starting, on every page's status area: a missing program, or what [`Form::lacks`];
+    /// with the fix when there is one.
     pub fn readiness(&self) -> Option<Issue> {
         if self.missing_programs().next().is_some() {
             return Some(Issue { text: INCOMPLETE.into(), fix: None });
         }
-        // NGP's archive or DLL missing: its download when the game folder takes one.
-        let fix = Some(if self.can_download_ngp() { Fix::DownloadNgp } else { Fix::Settings });
-        let ngp = self.drive_physics() != crate::physics::PhysicsProfile::Physical;
-        if ngp && self.ngp_revision.is_none() {
-            return Some(Issue { text: NO_NGP.into(), fix });
-        }
-        if let Some(text) = self.ngp_dll.problem(&self.data, &self.game_root()).filter(|_| ngp) {
-            return Some(Issue { text, fix });
-        }
-        self.catalog.cars.is_empty().then(|| Issue { text: NO_CARS.into(), fix: Some(Fix::DownloadCars) })
+        self.lacks()
     }
 
     /// The page a fresh start opens on: Settings while something is missing, else Drive.
@@ -320,16 +315,15 @@ impl Form {
                 self.page = Page::Settings;
                 self.ask_download_ngp();
             }
-            Fix::DownloadCars => {
-                self.open_get_more(GetMore::Cars);
-            }
+            Fix::GetCars => self.open_get_more(GetMore::Cars),
+            Fix::GetStages => self.open_get_more(GetMore::Stages),
         }
     }
 
-    /// A game with no cars to drive (just set up from the disc, say) opens the Cars page's gvrc.de list.
+    /// A game with no cars to drive (just set up from the disc, say) opens Get more cars.
     pub fn offer_cars(&mut self) {
-        if self.readiness().is_some_and(|issue| issue.fix == Some(Fix::DownloadCars)) {
-            self.apply(Fix::DownloadCars);
+        if self.readiness().is_some_and(|issue| issue.fix == Some(Fix::GetCars)) {
+            self.apply(Fix::GetCars);
         }
     }
 
@@ -360,6 +354,7 @@ impl Form {
     pub fn ui(&mut self, ctx: &egui::Context) {
         crate::theme::apply(ctx);
         self.poll();
+        self.ngp_problem = self.find_ngp_problem();
         let (bindings, ffb) = (self.bindings.clone(), self.ffb.clone());
         let running = self.child.is_some();
         self.controls.poll(&mut self.bindings, running);
@@ -412,6 +407,7 @@ impl Form {
                 .show(root, |ui| self.page_ui(ui))
         });
         self.get_more_modal(ctx);
+        self.pack_view_modal(ctx);
         self.dirt_modal(ctx);
         self.crash.ui(ctx);
         crate::update::popup(ctx);
@@ -611,6 +607,7 @@ mod tests {
 
     use super::*;
     use crate::graphics_page::WetRoads;
+    use crate::physics::PhysicsProfile;
     use crate::settings::{load, Clouds, Fog, Rain, Settings};
     use crate::{Start, SETTINGS_FILE};
     use rbr_gameplay::race_options::{DamageLevel, Skill};
@@ -689,7 +686,7 @@ mod tests {
         round_trips(crate::physics::PhysicsProfile::Ngp);
     }
 
-    /// The first start opens on Settings while NGP, a car or a program is missing, with the fix for it, and on Drive
+    /// The first start opens on Settings while a car, a stage or a program is missing, with the fix for it, and on Drive
     /// once everything is there (`RBR_DATA`, `RBR_PATCH`, `RBR_NGP_PHYSICS`: the test archive drives retail slots).
     #[test]
     fn the_first_start_opens_on_what_needs_attention() {
@@ -718,20 +715,23 @@ mod tests {
         let retail = format!("{data}/Root/physics.rbz");
         let page = |form: &Form| (form.first_page(), form.readiness().map(|i| (i.text, i.fix)));
         assert_eq!(page(&form(&ngp, true)), (Page::Drive, None));
-        let no_ngp = (Page::Settings, Some((NO_NGP.to_owned(), Some(Fix::Settings))));
-        assert_eq!(page(&form(&retail, true)), no_ngp);
-        // The physical car drives without NGP: no NGP issue (its cars are the pack and spec cars).
-        let mut physical = form(&retail, true);
-        physical.physics = crate::physics::PhysicsProfile::Physical;
-        assert_ne!(physical.no_ngp().as_deref(), Some(NO_NGP));
-        assert!(physical.readiness().is_none_or(|i| i.text != NO_NGP), "{:?}", physical.readiness().map(|i| i.text));
+        // Without NGP our own physics drive, and nothing is missing; the saved choice stays for when NGP is there. A
+        // session that asks for NGP is told.
+        let mut without = form(&retail, true);
+        assert_eq!((without.physics, without.drive_physics()), (PhysicsProfile::Ngp, PhysicsProfile::Physical));
+        assert_eq!(page(&without), (Page::Drive, None));
+        without.session_physics = Some(PhysicsProfile::Ngp);
+        assert_eq!(without.readiness().unwrap().text, "NGP 7 can't drive. Not installed.");
         assert_eq!(page(&form(&ngp, false)), (Page::Settings, Some((INCOMPLETE.to_owned(), None))));
         let mut no_cars = form(&ngp, true);
         no_cars.catalog.cars.clear();
-        assert_eq!(page(&no_cars), (Page::Settings, Some((NO_CARS.to_owned(), Some(Fix::DownloadCars)))));
+        assert_eq!(page(&no_cars), (Page::Settings, Some((NO_CARS.to_owned(), Some(Fix::GetCars)))));
         no_cars.page = Page::Drive;
         no_cars.offer_cars();
         assert_eq!((no_cars.page, no_cars.get_more), (Page::Cars, Some(GetMore::Cars)));
+        let mut no_stages = form(&ngp, true);
+        no_stages.catalog.maps.clear();
+        assert_eq!(page(&no_stages), (Page::Settings, Some((NO_STAGES.to_owned(), Some(Fix::GetStages)))));
         std::fs::remove_dir_all(&here).unwrap();
     }
 }

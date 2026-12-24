@@ -117,6 +117,8 @@ pub struct StageRow {
     /// Added by the player to `<files>/tracks/` and a circuit by its files: set by the Stages page, which has
     /// collections for them.
     pub added: bool,
+    /// Of the added ones, a ReRBR pack's (`official`).
+    pub pack: bool,
     pub circuit: bool,
     /// What the search matches, lower case.
     haystack: String,
@@ -170,6 +172,7 @@ impl StageRow {
             candidate: false,
             folder,
             added: false,
+            pack: false,
             circuit: false,
             haystack,
         }
@@ -252,12 +255,15 @@ pub enum Source {
     RallySimFans,
     RallySimFansBtb,
     Added,
+    /// A ReRBR pack's (`official`).
+    Pack,
     AssettoCorsa,
     DirtRally,
 }
 
 impl Source {
-    const ALL: [Source; 6] = [
+    const ALL: [Source; 7] = [
+        Source::Pack,
         Source::Retail,
         Source::RallySimFans,
         Source::RallySimFansBtb,
@@ -272,6 +278,7 @@ impl Source {
             Source::Retail => "RBR 1.02",
             Source::RallySimFans => "RallySimFans",
             Source::RallySimFansBtb => "RallySimFans · BTB",
+            Source::Pack => crate::official::SOURCE,
             Source::Added => "Added by you",
             Source::AssettoCorsa => "Assetto Corsa import",
             Source::DirtRally => "DiRT Rally import",
@@ -286,6 +293,7 @@ impl Source {
     pub fn of(row: &StageRow) -> Source {
         match (row.retail, row.btb, row.added) {
             (true, ..) => Source::Retail,
+            _ if row.pack => Source::Pack,
             _ if row.import == Some(Import::AssettoCorsa) => Source::AssettoCorsa,
             _ if row.import == Some(Import::DirtRally) => Source::DirtRally,
             (_, _, true) => Source::Added,

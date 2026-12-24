@@ -242,9 +242,9 @@ surface friction, rolling resistance and the brake disc; out by air and road. Gr
 Checks: stage tread on RSF 504 62-75 °C, inside the window. Wet cooling at equilibrium 5.96 K against 5-8 K.
 Holding 1.2 g for ten minutes gives 112 °C, which no stage does and no measurement covers.
 
-**Wear:** worn volume is 1.2e-10 m³/J times friction work (Archard's form after Schallamach and Grosch), 1.8e-10 on the
+**Wear:** worn volume is 0.6e-10 m³/J times friction work (Archard's form after Schallamach and Grosch), 0.9e-10 on the
 soft and wet types (guessed), 30 % less on a wet road and 2 % more per °C of tread over the window (search excerpts' figures).
-The coefficient is set to match Hankook's 13-14 % per WRC gravel stage. Grip falls by a tenth of the square of the
+The coefficient is set so the owner's gravel drives in 4WD cars wear Hankook's 13-14 % per WRC gravel stage. Grip falls by a tenth of the square of the
 share worn (guessed): 0.2 % after such a stage, 2 % after three. Wear carries between a championship's stages until a service.
 
 **Pressure:** MF 6.1's terms on vertical, cornering, longitudinal and carcass stiffness. Peak friction is held

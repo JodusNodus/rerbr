@@ -39,13 +39,13 @@ const STAGE_SITES: [Site; 7] = [
         title: "Richard Burns Rally disc",
         host: "archive.org",
         what: "The retail stages, cars and rally school, from the game's DVD image. Download the .iso, then drop it \
-               on Import or choose it with Import disc image… under Sources in Settings > General.",
+               on Import or choose it with Import disc image… in Settings > General.",
         url: DISC_URL,
     },
     Site {
         title: "RallySimFans",
         host: "rallysimfans.hu",
-        what: "The full set of stages. Install it, then add its folder with Add folder… under Sources in Settings > General.",
+        what: "The full set of stages. Install it, then add its folder with Add folder… in Settings > General.",
         url: RSF_URL,
     },
     Site {
@@ -156,6 +156,14 @@ fn sites_ui(ui: &mut egui::Ui, sites: &[Site]) {
     });
 }
 
+/// The heading of what is not ours, under our own packs, and what to do with it.
+fn community(ui: &mut egui::Ui, about: &str) {
+    ui.add_space(8.0);
+    kit::group_label(ui, "From the community", None);
+    kit::hint(ui, about);
+    ui.add_space(8.0);
+}
+
 impl Form {
     /// Opens the Get more modal over its page (Cars, Stages or Co-drivers).
     pub fn open_get_more(&mut self, what: GetMore) {
@@ -179,15 +187,20 @@ impl Form {
         let result = match what {
             GetMore::Cars => {
                 self.open_car_list();
-                let subtitle = self.cars_subtitle();
+                let about = self.cars_subtitle();
                 let foot = self.cars_footer();
                 let mut action = None;
                 let result = kit::modal(
                     ctx,
                     "get more",
                     what.title(),
-                    Some(&subtitle),
-                    |ui| self.cars_body(ui, &mut import),
+                    None,
+                    |ui| {
+                        kit::group_label(ui, "From ReRBR", None);
+                        self.gallery_ui(ui, crate::official::Kind::Car);
+                        community(ui, &about);
+                        self.cars_body(ui, &mut import);
+                    },
                     |ui| action = crate::gvrc::cars_footer_ui(&foot, ui),
                 );
                 if let Some(action) = action {
@@ -197,21 +210,24 @@ impl Form {
             }
             GetMore::Skins | GetMore::Stages | GetMore::Codrivers => {
                 let (subtitle, sites): (_, &[Site]) = match what {
-                    GetMore::Skins => (SKINS_WHAT, &SKIN_SITES),
-                    GetMore::Stages => (STAGES_WHAT, &STAGE_SITES),
-                    _ => (CODRIVERS_WHAT, &CODRIVER_SITES),
+                    GetMore::Skins => (Some(SKINS_WHAT), &SKIN_SITES),
+                    GetMore::Stages => (None, &STAGE_SITES),
+                    _ => (Some(CODRIVERS_WHAT), &CODRIVER_SITES),
                 };
                 kit::modal(
                     ctx,
                     "get more",
                     what.title(),
-                    Some(subtitle),
+                    subtitle,
                     |ui| {
                         if what == GetMore::Codrivers {
                             self.codriver_catalog_ui(ui);
                             ui.add_space(12.0);
                         }
                         if what == GetMore::Stages {
+                            kit::group_label(ui, "From ReRBR", None);
+                            self.gallery_ui(ui, crate::official::Kind::Stage);
+                            community(ui, STAGES_WHAT);
                             dirt = self.dirt_card_ui(ui);
                             ui.add_space(12.0);
                         }
@@ -234,6 +250,7 @@ impl Form {
         let dirt = dirt && self.open_dirt();
         if close || import || dirt || result.closed() {
             self.get_more = None;
+            self.gallery_closed(what);
             self.codriver_focus.clear();
             if what == GetMore::Cars {
                 self.close_car_list();

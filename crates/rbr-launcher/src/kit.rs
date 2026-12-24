@@ -15,7 +15,7 @@ use crate::theme::{self, *};
 pub const PAGE_LEFT: i8 = 28;
 pub const PAGE_RIGHT: i8 = 20;
 
-fn line(color: Color32) -> Stroke {
+pub fn line(color: Color32) -> Stroke {
     Stroke::new(1.0, color)
 }
 
@@ -416,7 +416,7 @@ pub fn modal(
                         ui.label(RichText::new(subtitle).color(TEXT_2));
                     }
                 });
-                ui.with_layout(Layout::right_to_left(Align::Min), |ui| close = close_button(ui));
+                ui.with_layout(Layout::right_to_left(Align::Min), |ui| close = close_button(ui, "Close (Esc)"));
             });
         });
         let rect = ui.available_rect_before_wrap();
@@ -461,7 +461,7 @@ pub fn toast(ctx: &egui::Context, id: impl egui::AsIdSalt, body: impl FnOnce(&mu
                             ui.spacing_mut().item_spacing.y = 4.0;
                             body(ui);
                         });
-                        ui.with_layout(Layout::right_to_left(Align::Min), |ui| close = close_button(ui));
+                        ui.with_layout(Layout::right_to_left(Align::Min), |ui| close = close_button(ui, "Close (Esc)"));
                     });
                 });
         });
@@ -469,7 +469,7 @@ pub fn toast(ctx: &egui::Context, id: impl egui::AsIdSalt, body: impl FnOnce(&mu
 }
 
 /// The modal's × (painted, since no embedded font has the glyph in this weight); true when clicked.
-fn close_button(ui: &mut Ui) -> bool {
+pub fn close_button(ui: &mut Ui, tip: &str) -> bool {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::click());
     let color = if response.hovered() { Color32::WHITE } else { TEXT_2 };
     if response.hovered() {
@@ -479,7 +479,7 @@ fn close_button(ui: &mut Ui) -> bool {
     let stroke = Stroke::new(1.4, color);
     ui.painter().line_segment([c.left_top(), c.right_bottom()], stroke);
     ui.painter().line_segment([c.right_top(), c.left_bottom()], stroke);
-    response.on_hover_text("Close (Esc)").clicked()
+    response.on_hover_text(tip).clicked()
 }
 
 #[cfg(test)]

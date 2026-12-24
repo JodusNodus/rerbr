@@ -60,18 +60,21 @@ const OTHER: &str = "Other";
 pub enum Source {
     /// A car the game carries itself (`builtin_cars`): its folder in `vehicles/` follows the game's version.
     BuiltIn,
+    /// A ReRBR pack's (`official`).
+    Pack,
     Retail,
     RallySimFans,
     Added,
 }
 
 impl Source {
-    const ALL: [Source; 4] = [Source::BuiltIn, Source::Retail, Source::RallySimFans, Source::Added];
+    const ALL: [Source; 5] = [Source::BuiltIn, Source::Pack, Source::Retail, Source::RallySimFans, Source::Added];
 
     /// The word for the filter bar's dropdown and the inspector's Source.
     pub fn label(self) -> &'static str {
         match self {
             Source::BuiltIn => "Built in",
+            Source::Pack => crate::official::SOURCE,
             Source::Retail => "RBR 1.02",
             Source::RallySimFans => "RallySimFans",
             Source::Added => "Added by you",
@@ -86,6 +89,7 @@ impl Source {
     pub fn of(car: &Car) -> Source {
         match (&car.physics, car.rsf_id) {
             (catalog::Physics::Archive, _) => Source::Retail,
+            _ if car.pack_version.is_some() => Source::Pack,
             (catalog::Physics::Spec(_), _) if crate::builtin_cars::is_builtin(&vehicle_name(car)) => Source::BuiltIn,
             (_, _) if car.added => Source::Added,
             _ => Source::RallySimFans,
@@ -103,6 +107,7 @@ fn vehicle_name(car: &Car) -> String {
 pub fn source(car: &Car) -> String {
     match Source::of(car) {
         Source::BuiltIn => format!("{}, updated with the game", Source::BuiltIn.label()),
+        Source::Pack => format!("{} {}", Source::Pack.label(), car.pack_version.as_deref().unwrap_or_default()),
         Source::Retail => format!("{}, slot {}", Source::Retail.label(), car.slot),
         Source::Added if matches!(car.physics, catalog::Physics::Spec(_)) => {
             format!("{}, car spec in vehicles/{}", Source::Added.label(), vehicle_name(car))
@@ -927,9 +932,7 @@ fn actions(
     ui.add_space(10.0);
     if confirm.as_deref() == Some(pack.as_str()) {
         let text = match &removable {
-            RemovedCar::Spec(_) => {
-                "Remove this car and its files from your vehicles folder? Nothing in the game folder is touched."
-            }
+            RemovedCar::Spec(_) => "Remove this car from your files? Nothing in the game folder is touched.",
             RemovedCar::Pack(_) => {
                 "Remove this car and its model from your files? Nothing in the game folder is touched."
             }
@@ -1054,6 +1057,10 @@ mod tests {
         assert_eq!(Source::of(&own), Source::BuiltIn);
         assert_eq!(source(&own), "Built in, updated with the game");
         assert_eq!(removable(&own), None);
+        // Its pack's is, and says its version.
+        let pack = Car { pack_version: Some("1.2.0".into()), ..own };
+        assert_eq!((Source::of(&pack), source(&pack).as_str()), (Source::Pack, "ReRBR pack 1.2.0"));
+        assert!(removable(&pack).is_some());
         assert_eq!(removable(&spec), Some(RemovedCar::Spec("/h/vehicles/delta".into())));
     }
 

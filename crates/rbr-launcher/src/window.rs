@@ -360,12 +360,13 @@ impl App {
     /// Loads the form from the settings file.
     pub fn load(&mut self, window: &Window, device_type: wgpu::DeviceType) {
         let settings = read_settings(&self.start.settings);
-        // The Add's notice survives the reload that follows an NGP being added.
-        let notice = self.form.as_mut().map(|f| std::mem::take(&mut f.content.notice));
+        // The Add's notice and toast survive the reload that follows an NGP or a pack being added.
+        let kept = |f: &mut Form| (std::mem::take(&mut f.content.notice), f.content.toast.take());
+        let kept = self.form.as_mut().map(kept);
         match load(&self.start, settings) {
             Ok(mut form) => {
                 form.apply_device_default(device_type);
-                form.content.notice = notice.unwrap_or_default();
+                (form.content.notice, form.content.toast) = kept.unwrap_or_default();
                 form.set_monitor(window);
                 form.log_missing_programs();
                 let first = |form: &Form| if self.welcomed { Page::Welcome } else { form.first_page() };

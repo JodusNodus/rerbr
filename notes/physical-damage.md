@@ -412,7 +412,7 @@ tau 20 s), not at the cut; the loose tyre takes the flat factors (G); no random 
 **Built (user decision 2026-12-24, over the 2026-12-18 one to leave wear without effect)**: a worn tread loses grip, the soft compounds
 wear faster, the wear carries between a championship's stages until a service, and the HUD shows it. The law, the sizes and what is a
 guess: `notes/tyre-catalogue.md` "Tyre wear". The audit below stands as the evidence: it found none for a rally tyre's grip against its
-wear, so the grip loss is ours (G). The tables of 1 are at the abrasion of then (1.9e-10 for every type; now 1.2e-10, the soft types 1.8e-10).
+wear, so the grip loss is ours (G). The tables of 1 are at the abrasion of then (1.9e-10 for every type; now 0.6e-10, the soft types 0.9e-10).
 
 **1. What wears, and how fast** (`--physics physical --autopilot`, the 0.5 g plan unless noted, % of the tread's depth over the stage, per 20 km in
 brackets; front left / right, rear left / right; `rbr-standalone` gate build of main 4316f173a; NGP's: its own autopilot over the same stage, the

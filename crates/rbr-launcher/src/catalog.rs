@@ -103,6 +103,8 @@ pub struct Car {
     /// A spec car whose `car.json` has no `ngp` namespace: it has no NGP data, so only the physical car
     /// ([`crate::physics::PhysicsProfile::Physical`]) drives it.
     pub no_ngp: bool,
+    /// Its pack's version, when it is a ReRBR pack's ([`crate::official`]).
+    pub pack_version: Option<String>,
     /// The gearbox its `car.json` states ([`spec_gearbox`]); without one the player picks it on the Drive page.
     pub gearbox: Option<CarBox>,
 }
@@ -125,6 +127,7 @@ impl Default for Car {
             added: false,
             found_in: Vec::new(),
             no_ngp: false,
+            pack_version: None,
             gearbox: None,
         }
     }
@@ -304,6 +307,7 @@ fn rsf_cars(install: &Path, root: &Path) -> Result<Vec<Car>, String> {
                 added: false,
                 found_in: Vec::new(),
                 no_ngp: false,
+                pack_version: None,
                 gearbox: None,
             }
         })
@@ -444,6 +448,24 @@ fn spec_car(folder: &Path, retail: &[cars::CarEntry], no_retail: bool) -> Car {
     Car { model_path, model, bank, ..car }
 }
 
+/// The spec cars in `dir`, by folder name.
+fn spec_cars(dir: &Path, install: &Path) -> Vec<Car> {
+    let (retail, no_retail) = match retail_entries(install) {
+        Ok(retail) => (retail, false),
+        Err(e) => {
+            if install.join("Cars").join("Cars.ini").exists() {
+                eprintln!("launcher: spec cars: {e}");
+            }
+            (Vec::new(), true)
+        }
+    };
+    let mut folders: Vec<PathBuf> = std::fs::read_dir(dir)
+        .map(|entries| entries.filter_map(|e| e.ok()).filter(|e| e.path().is_dir()).map(|e| e.path()).collect())
+        .unwrap_or_default();
+    folders.sort();
+    folders.iter().map(|f| spec_car(f, &retail, no_retail)).collect()
+}
+
 /// Removes the spec car's folder `folder` from `vehicles` (its `car.json`, model and bank with it): only a
 /// folder directly in `vehicles` goes, as a stage folder in `tracks/` does.
 pub fn remove_spec(vehicles: &Path, folder: &Path) -> Result<(), String> {
@@ -490,6 +512,7 @@ fn added_car(cars: &Path, retail: &[cars::CarEntry], no_retail: bool, stored: &c
         added: true,
         found_in: vec![crate::sources::PLAYER.to_owned()],
         no_ngp: false,
+        pack_version: None,
         gearbox: None,
     }
 }
@@ -805,10 +828,10 @@ impl Catalog {
         }
     }
 
-    /// Adds the BTB stages in `dir` (`<dir>/<stage>/`): the player's own, in the player's folder
-    /// ([`rbr_btb::player::TRACKS`]). The player's folder is the first source: a stage a game folder has too is the
-    /// player's, under the number it is listed with.
-    pub fn add_tracks_folder(&mut self, dir: &Path) {
+    /// Adds the BTB stages in `dir` (`<dir>/<stage>/`) as `source`'s, over the ones listed: first the installed packs'
+    /// ([`crate::official`]), then the player's own ([`rbr_btb::player::TRACKS`]). A stage listed already is this
+    /// folder's from here on, under the number it is listed with.
+    pub fn add_tracks_folder(&mut self, dir: &Path, source: &str) {
         let taken = self.taken();
         for map in crate::btb::folder_maps(dir, |n| taken.contains(&n)) {
             let folder_name = |m: &Map| m.btb().and_then(|b| b.folder.file_name()).map(|n| n.to_ascii_lowercase());
@@ -820,10 +843,10 @@ impl Catalog {
                     let name = rbr_btb::stage::stage_name(&folder, number);
                     listed.stages = vec![Stage { name, map: number, letter: rbr_btb::stage::LETTER }];
                     listed.origin = map.origin;
-                    self.found_in.entry(number).or_default().insert(0, crate::sources::PLAYER.to_owned());
+                    self.found_in.entry(number).or_default().insert(0, source.to_owned());
                 }
                 None => {
-                    self.found_in.insert(map.number, vec![crate::sources::PLAYER.to_owned()]);
+                    self.found_in.insert(map.number, vec![source.to_owned()]);
                     self.maps.push(map);
                 }
             }
@@ -873,20 +896,23 @@ impl Catalog {
     /// is never matched against a pack car of the same name: both list.
     pub fn add_vehicles(&mut self, dir: &Path, install: &Path) {
         self.all_cars.retain(|c| !matches!(c.physics, Physics::Spec(_)));
-        let (retail, no_retail) = match retail_entries(install) {
-            Ok(retail) => (retail, false),
-            Err(e) => {
-                if install.join("Cars").join("Cars.ini").exists() {
-                    eprintln!("launcher: spec cars: {e}");
-                }
-                (Vec::new(), true)
+        self.all_cars.extend(spec_cars(dir, install));
+    }
+
+    /// Adds the cars of the installed packs in `dir` ([`crate::official`]), after [`Catalog::add_vehicles`]: a pack's
+    /// car stands for the built-in one of its folder's name, and the player's own car of that name for the pack's.
+    pub fn add_pack_cars(&mut self, dir: &Path, install: &Path) {
+        for car in spec_cars(dir, install) {
+            let version = car.vehicle_folder().and_then(|f| crate::official::Manifest::read(f).ok()).map(|m| m.version);
+            let car = Car { pack_version: version, found_in: vec![crate::official::SOURCE.to_owned()], ..car };
+            let name =
+                |c: &Car| c.vehicle_folder().and_then(|f| f.file_name()).map(|n| n.to_string_lossy().into_owned());
+            match self.all_cars.iter_mut().find(|c| c.key == car.key) {
+                Some(listed) if name(listed).is_some_and(|n| crate::builtin_cars::is_builtin(&n)) => *listed = car,
+                Some(listed) => listed.found_in.push(crate::official::SOURCE.to_owned()),
+                None => self.all_cars.push(car),
             }
-        };
-        let mut folders: Vec<PathBuf> = std::fs::read_dir(dir)
-            .map(|entries| entries.filter_map(|e| e.ok()).filter(|e| e.path().is_dir()).map(|e| e.path()).collect())
-            .unwrap_or_default();
-        folders.sort();
-        self.all_cars.extend(folders.iter().map(|f| spec_car(f, &retail, no_retail)));
+        }
     }
 
     /// Replaces the pack cars by those of RSF's cache in the game folder `dir` (none without one; none, with the

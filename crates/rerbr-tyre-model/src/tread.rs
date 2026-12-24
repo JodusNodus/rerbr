@@ -137,9 +137,10 @@ pub struct Data {
     pub depth: f64,
     /// The abrasion coefficient, m³ of tread rubber worn per J of frictional work in the patch: Archard's law as
     /// Schallamach and Grosch have it for rubber (Heinz & Grosch, Rubber Chem. Technol. 80 (2007) 580, eqs. 1-4, at
-    /// exponent 1). The hard types' is set to match Hankook's WRC figure on gravel, 13 to 14 % of the tread a stage;
-    /// the soft ones' is 1.5 times that, a guess (`data/tyres/SOURCES.md` "Tyre wear"). The surface's abrasivity is not
-    /// in it: the world carries none. It holds up to the window's top; a hotter tread wears faster ([`HOT_WEAR`]).
+    /// exponent 1). The hard types' is set so a person's gravel drives in 4WD rally cars wear Hankook's WRC figure, 13
+    /// to 14 % of the tread a stage; the soft ones' is 1.5 times that, a guess (`data/tyres/SOURCES.md` "Tyre wear").
+    /// The surface's abrasivity is not in it: the world carries none. It holds up to the window's top; a hotter tread
+    /// wears faster ([`HOT_WEAR`]).
     pub abrasion: f64,
 }
 
@@ -374,7 +375,7 @@ mod tests {
         hot_slope: 0.003,
         floor: 0.6,
         depth: 0.008,
-        abrasion: 1.2e-10,
+        abrasion: 0.6e-10,
     };
 
     fn params() -> Params {

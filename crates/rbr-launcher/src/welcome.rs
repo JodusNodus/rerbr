@@ -1,6 +1,6 @@
-//! The first start, three steps in the window's look: where the files go (`data_folder`), where the stages and cars
-//! come from (the first source, `sources`), and what is still needed to drive (Settings' readiness rows, the form's
-//! `Page::Welcome`, without the sidebar). Steps one and two come before there is a form, the third once it has loaded.
+//! The first start, three steps in the window's look: where the files go (`data_folder`), a Richard Burns Rally install
+//! for its stages and cars too, if the player has one (the first source, `sources`), and what is still needed to drive
+//! (Settings' readiness rows, the form's `Page::Welcome`, without the sidebar). Steps one and two come before there is a form, the third once it has loaded.
 
 use std::path::{Path, PathBuf};
 
@@ -15,7 +15,7 @@ use crate::Form;
 
 /// The steps' column at most this wide, centred.
 const WIDTH: f32 = 640.0;
-const STEPS: [&str; 3] = ["Your files", "Your game", "Ready to drive"];
+const STEPS: [&str; 3] = ["Your files", "Richard Burns Rally", "Ready to drive"];
 
 /// Steps one and two: the files' folder, then the first source.
 #[derive(Default)]
@@ -82,9 +82,9 @@ impl Welcome {
         steps(ui, 1);
         heading(
             ui,
-            "Where do your stages and cars come from?",
-            "ReRBR plays Richard Burns Rally's stages and cars with NGP 7's physics. Choose one; you can add more in \
-             Settings later.",
+            "Do you have Richard Burns Rally?",
+            "ReRBR drives without it, with cars, stages and physics of its own. If you have the game or RallySimFans, \
+             add it to drive its stages and cars too. You can also do that later in Settings.",
         );
         let busy = self.sources.busy();
         if let Some(found) = &self.found {
@@ -97,7 +97,7 @@ impl Welcome {
                 });
             });
             ui.add_space(14.0);
-            kit::group_label(ui, "Or choose another", None);
+            kit::group_label(ui, "Or add another", None);
         }
         let sources = &mut self.sources;
         kit::panel(ui, |rows| {
@@ -110,12 +110,6 @@ impl Welcome {
                 });
                 let disc = "An .iso of the retail DVD. What ReRBR needs is copied into your files once.";
                 option(rows, "The game's DVD image", disc, |ui| sources.import_button(ui, player));
-                let none = "Community cars and stages you add yourself, with NGP downloaded for you.";
-                option(rows, "No game", none, |ui| {
-                    if ui.button("Start without RBR").clicked() {
-                        list = Some(List::default());
-                    }
-                });
             });
         });
         ui.add_space(8.0);
@@ -131,9 +125,22 @@ impl Welcome {
             ui.add(egui::Label::new(RichText::new(&self.error).color(WARN)).wrap());
         }
         ui.add_space(24.0);
-        if ui.add_enabled(!busy, egui::Button::new("Back")).clicked() {
-            self.game = false;
-        }
+        ui.horizontal(|ui| {
+            if ui.add_enabled(!busy, egui::Button::new("Back")).clicked() {
+                self.game = false;
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let label = "Continue without it";
+                // The primary choice is the install found, when there is one.
+                let without = match self.found {
+                    Some(_) => ui.add_enabled(!busy, egui::Button::new(label)),
+                    None => ui.add_enabled(!busy, kit::primary_button(label, None)),
+                };
+                if without.clicked() {
+                    list = Some(List::default());
+                }
+            });
+        });
         list
     }
 }
@@ -156,13 +163,16 @@ impl Form {
                 ),
             }
             self.readiness_panel(ui);
+            if let Some(problem) = self.ngp_problem.clone().filter(|_| self.can_download_ngp()) {
+                ui.add_space(14.0);
+                if kit::panel(ui, |rows| crate::physics::ngp_row(rows, &problem, true)) {
+                    self.ask_download_ngp();
+                }
+            }
+            self.ngp_download_ui(ui);
             if let Some(issue) = &incomplete {
                 ui.add_space(8.0);
                 ui.add(egui::Label::new(RichText::new(format!("⚠ {}", issue.text)).color(WARN)).wrap());
-            }
-            if self.catalog.maps.is_empty() {
-                ui.add_space(4.0);
-                kit::hint(ui, "No stages yet: add some on Import once the window has opened.");
             }
             actions(ui, |ui| match ready {
                 true => {
