@@ -2431,7 +2431,9 @@ Lighting, in pieces (each measured on its own before the merge):
   1.17. Exact: 31 replay frames identical to the maps drawn whole; a held cascade now keeps its matrix while a caster moves in it
   (it was fitted anew each time), so the mirrors, which read it behind the car, show other edges of its reach there.
 - Open: the mirrors show a sunlit band with straight edges across a shaded road just behind the car, where the first cascade ends
-  (Theux replay, 72 s; before and after the change above).
+  (Theux replay, 72 s; before and after the change above). `sun_point` picks the cascade by the distance alone: behind the car it
+  takes the first, whose map is fitted to the view ahead, and a point outside its map counts as lit. Not tried: the next
+  cascade there.
 - Cascade blend (2026-12-14, `CASCADE_BLEND` in `shader.wgsl`, `mask_sun`): the main view's mask fades the last 20% of
   each cascade's reach (11.2-14, 36-45, 120-150 m) into the next layer, as the common engines' cascade transition, so the
   first cascade's soft penumbrae and leaf flecks no longer turn into the second's hard texel-filtered edges at a line
