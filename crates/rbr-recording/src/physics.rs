@@ -9,7 +9,7 @@
 //! current and a replay recorded under one is refused (it plays on the `ngp-frozen` build).
 
 /// Every `--physics` profile and its version now: NGP 7's, and our physical car.
-pub const VERSIONS: [(&str, &str); 2] = [("ngp", NGP_VERSION), ("physical", "0.1.36")];
+pub const VERSIONS: [(&str, &str); 2] = [("ngp", NGP_VERSION), ("physical", "0.1.37")];
 
 /// The retired experimental profiles and their last versions (`ngp-frozen`'s build runs them).
 pub const RETIRED_VERSIONS: [(&str, &str); 6] = [

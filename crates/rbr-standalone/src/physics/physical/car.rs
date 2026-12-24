@@ -253,6 +253,8 @@ impl Physical {
             damage.restart();
         }
         self.apply_damage_effects();
+        // The settle is on the start's tyres too: on the last drive's, worn, the car would come to rest elsewhere.
+        self.car.renew_tyres();
         self.apply_tyre_state();
         self.car.restart_engine_heat();
         self.place_at(self.start, self.start_hint, settle);
@@ -544,6 +546,32 @@ mod tests {
     fn physical(spec: &SpecCar, start: CarPose) -> Physical {
         let car = rerbr_car_physics::build(spec).expect("the Golf builds");
         Physical::new(car, spec, drive_line(), start, None)
+    }
+
+    /// A restart after a drive that wore and heated the tyres stands the car as its first start did, to the bit: the
+    /// settle is on the start's tyres.
+    #[test]
+    fn a_restart_on_worn_tyres_stands_as_the_first_start_did() {
+        let spec = golf();
+        let tyres = crate::car_tests::catalogue_tyres(&spec, 0, "tarmac", None).unwrap();
+        let car = super::super::build::build_physical_car(&spec, &tyres, "curve", "tarmac", None).unwrap();
+        let start = CarPose {
+            position: [0.0, 0.0, car.origin_height_at_init()],
+            orientation: [0.0, 0.0, 0.0, 1.0],
+            velocity: [0.0; 3],
+        };
+        let mut world = WallPlane::new(None);
+        let mut car = Physical::new(car, &spec, drive_line(), start, None);
+        car.place(Some((&mut world, STEP)));
+        let first = car.digest();
+        // Thrown sideways and braked, the tyres scrub.
+        car.place_at(CarPose { velocity: [20.0, 0.0, 0.0], ..start }, 0.0, None);
+        for _ in 0..1440 {
+            car.step(STEP, CarControl { brake: 1.0, ..CarControl::default() }, &mut world);
+        }
+        assert!(car.tyres().iter().all(|t| t.wear > 0.0), "{:?}", car.tyres());
+        car.place(Some((&mut world, STEP)));
+        assert_eq!(car.digest(), first);
     }
 
     /// The dash's oil and voltage are the car's own, the sound's voltage the same one.

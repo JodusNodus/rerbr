@@ -98,6 +98,9 @@ pub const ROAD_OVER_AIR: f32 = rerbr_tyre_model::tread::ROAD_OVER_AIR as f32;
 /// What the physical car's tyres start at where nothing is given, °C (user decision 2026-12-23): the WRC's limit, heating
 /// devices above 35 °C are prohibited (2026 WRC Sporting Regulations, art. 13.1.3).
 pub const TYRE_TEMP: f32 = 35.0;
+/// What they start at in a rally school lesson, °C: preheated, as the launcher's 60 °C, so the lessons' times stay as
+/// easy to make as on tyres in their working window (user decision 2026-12-24).
+pub const SCHOOL_TYRE_TEMP: f32 = 60.0;
 
 /// The race the boot loads (lead decision 3a: a typed race configuration its caller fills, from a drive's `.auto` or
 /// the launcher): `IRBRGame::StartGame`'s map, car and tyre, and the settings the game takes from its menus.
