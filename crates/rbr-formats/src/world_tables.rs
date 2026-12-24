@@ -1,6 +1,7 @@
 //! The world values of NGP's `Physics/physics.lsp` with NGP.dll's stage table applied: every material's words, the
-//! scenery solids' definitions, gravity and the time step, and the file's world part as tokens, so the physical car's
-//! world and the stage boot need no `physics.rbz`, no NGP.dll and no retail disc (`world`, the readers).
+//! scenery solids' definitions, gravity and the time step, the road surfaces, and the file's world part as tokens,
+//! so the physical car's world, the stage boot and the sound need no `physics.rbz`, no NGP.dll and no retail disc
+//! (`world`, the readers).
 //!
 //! Small functional game data, committed as a generated table (run `python3 -I -B scripts/gen-world-tables.py
 //! --write` from the repo root to regenerate); do not edit.
@@ -11,6 +12,10 @@ use crate::world::{Material, SolidDef, Tok::{self, *}};
 pub const GRAVITY: [f32; 3] = [0.0, 0.0, -9.81];
 /// The step's longest time step (`MaxTimeStep`), s: 1/720.
 pub const MAX_TIME_STEP: f32 = 0.0013888889;
+
+/// The surfaces (material ids) that are road, sorted: NGP.dll's list (0x10171280). A wheel on any other is off
+/// the road (the sound's rattles).
+pub const ROAD_SURFACES: &[u32] = &[1, 2, 3, 5, 6, 7, 9, 10, 11, 13, 14, 15, 17, 18, 19, 21, 22, 23, 33, 34, 35, 37, 38, 39, 41, 42, 43, 45, 46, 47, 49, 50, 51, 53, 54, 55, 65, 66, 67, 69, 70, 71, 73, 74, 75, 77, 78, 79, 81, 82, 83, 85, 86, 87, 89, 90, 91, 92, 93, 94, 101, 102, 103, 116, 117, 118, 119, 153, 154, 155, 157, 161, 162, 163, 177, 178, 179, 181, 182, 183, 185, 186, 187, 189, 190, 191, 193, 194, 195, 197, 198, 199, 254];
 
 /// The scenery solids' definitions in registry order (`prime_lsp::SCENERY`), as the walk makes them.
 pub const SOLIDS: &[SolidDef] = &[

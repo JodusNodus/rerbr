@@ -485,7 +485,7 @@ mod tests {
                 &WheelSound { tags: [id; 2], ..Default::default() },
                 [0.0; 3],
             );
-            rbr_sound::tyre::wheel(&block, &[id]).filter(|w| w.materials[0].0 == material && w.materials[1].1 == 0.0)
+            rbr_sound::tyre::wheel(&block).filter(|w| w.materials[0].0 == material && w.materials[1].1 == 0.0)
         };
         (1..256).find(|&id| probe(id).is_some()).unwrap()
     }
@@ -499,7 +499,7 @@ mod tests {
         let play = |tag: u32, slide: f32, spin_slip: f32| {
             let block = super::tyre_block(7, &read(4000.0, true), &heard(tag, slide, spin_slip), [1.0, 2.0, 3.0]);
             assert_eq!((block[0], block[0x17], f32::from_bits(block[0xd])), (7, 1, 2.0));
-            rbr_sound::tyre::wheel(&block, &[tag]).unwrap()
+            rbr_sound::tyre::wheel(&block).unwrap()
         };
         for material in [Material::Tarmac, Material::Gravel] {
             let tag = surface(material);
@@ -557,7 +557,7 @@ mod tests {
         let period = |tag: u32, slip: f32| {
             let h = WheelSound { tags: [tag; 2], slip_speed: slip, ground_speed: 20.0, ..Default::default() };
             let block = super::tyre_block(0, &read(4000.0, true), &h, [0.0; 3]);
-            rbr_sound::tyre::wheel(&block, &[tag]).unwrap().grus_frames
+            rbr_sound::tyre::wheel(&block).unwrap().grus_frames
         };
         let gravel = surface(Material::Gravel);
         let (rolling, spinning, sliding) = (period(gravel, 0.1), period(gravel, 3.0), period(gravel, 10.0));
@@ -568,7 +568,7 @@ mod tests {
     #[test]
     fn a_wheel_in_the_air_has_no_contact_and_keeps_its_place() {
         let block = super::tyre_block(3, &read(0.0, false), &heard(1, 2.0, 50.0), [1.0, 2.0, 3.0]);
-        assert!(rbr_sound::tyre::wheel(&block, &[1]).is_none());
+        assert!(rbr_sound::tyre::wheel(&block).is_none());
         assert_eq!((block[0], f32::from_bits(block[0xc])), (3, 1.0));
     }
 

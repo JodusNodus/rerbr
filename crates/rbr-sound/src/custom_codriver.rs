@@ -11,14 +11,15 @@
 //!   only for `adjust` at least 0.01). The start, split, finish and end keys are not called ahead; the finish is called
 //!   once the car has passed it. A setting note holds until the next spoken call unless sticky.
 //! - **What.** A spoken call says its takes (one picked at random, or the note's or the last `SOUND_INDEX` note's
-//!   take), then its first 1.02 modifier bit (`NARROWS`, `LONG`, ...), then a distance: from a `DISTANCE_CALL` note
+//!   take), then its 1.02 modifiers (`NARROWS`, `LONG`, ...), then a distance: from a `DISTANCE_CALL` note
 //!   right after it, the distance from that note to the next call with a link, as the range set's nearest call (30 m
 //!   and up); without one and unless the note is sticky, the gap to the next call, which only gives that call's link
 //!   (`INTO`, `ONTO`) for 10 m and less. A distance between 10 and 30 m says `AND` before the next call.
 //!
 //! A call the voice has no take for is skipped (logged once at load), never filled from another voice.
 //!
-//! Ours: the speed is the car's (`Sound::speed`), not the driveline's dot product (`E12_Sampler::Dot150`); a jump back
+//! Ours: a call says all its modifiers, the plugin the first only (`Note::modifiers`: "narrows, don't cut" lost its
+//! second half); the speed is the car's (`Sound::speed`), not the driveline's dot product (`E12_Sampler::Dot150`); a jump back
 //! of more than 5 m (a reset) calls the notes ahead again; the player's style and range set win over the ones the notes
 //! spell (`PACENOTES_FILE`, `RANGES_FILE`): every style defines the same ids.
 
@@ -414,7 +415,7 @@ impl CustomCoDriver {
         self.step_with_hud(x, speed, || 0).1
     }
 
-    /// A spoken call: the waiting `AND`, the call, its modifier, its distance call.
+    /// A spoken call: the waiting `AND`, the call, its modifiers, its distance call.
     fn spoken(&mut self, k: usize, out: &mut Vec<Command>, hud: &mut Vec<HudCall>, rand: &mut impl FnMut() -> u32) {
         let note = self.notes[k];
         let distance_call = self.distance_call(k);
@@ -427,7 +428,7 @@ impl CustomCoDriver {
             self.say_id(id::AND, self.take.0, out, rand);
         }
         self.say_id(note.id(), note.take().unwrap_or(self.take.0), out, rand);
-        if let Some(name) = note.modifier() {
+        for name in note.modifiers() {
             let say = self.say_named(name).cloned();
             self.say(say.as_ref(), self.take.0, out, rand);
         }
@@ -594,7 +595,7 @@ mod tests {
         Call { name: name.into(), sounds: vec![format!("{name}.ogg")], link: link.map(str::to_owned) }
     }
 
-    /// Calls: 3 MEDIUMLEFT and 8 MEDIUMRIGHT (linked INTO), 16 OVERCREST (no link), INTO, AND, LONG; ranges 30 to 100.
+    /// Calls: 3 MEDIUMLEFT and 8 MEDIUMRIGHT (linked INTO), 16 OVERCREST (no link), INTO, AND, LONG, DONTCUT; ranges 30 to 100.
     /// Each call's sample is its own index in this order.
     fn codriver(notes: &[(u32, u32, f32)]) -> CustomCoDriver {
         let mut calls = Calls::default();
@@ -606,6 +607,7 @@ mod tests {
             (id::INTO, call("INTO", None)),
             (id::AND, call("AND", None)),
             (id::LONG, call("LONG", None)),
+            (id::DONTCUT, call("DONTCUT", None)),
         ]
         .into_iter()
         .enumerate()
@@ -693,6 +695,13 @@ mod tests {
         let mut c = codriver(&[(3, s, 100.0), (8, s | 0x400, 100.1), (id::AND, s, 100.2), (16, s, 105.0)]);
         // The 0x400 flag says LONG after the medium right; AND is a note of its own.
         assert_eq!(said(&mut c, 100.0, 20.0), [0, 1, 5, 4, 2]);
+    }
+
+    #[test]
+    fn a_call_says_all_its_modifiers() {
+        // Medium left, long (0x400), don't cut (0x20).
+        let mut c = codriver(&[(3, 0x420, 100.0)]);
+        assert_eq!(said(&mut c, 100.0, 20.0), [0, 5, 6]);
     }
 
     #[test]

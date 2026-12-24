@@ -96,7 +96,6 @@ impl Impacts {
         let fresh = !touching || power > self.last_power * HARDER;
         if new && power > SCREAM_POWER && inside && self.scream_count > 0 && self.scream_wait == 0 && fresh {
             self.scream_wait = SCREAM_GAP_STEPS;
-            out.push(Command::StopSpeech);
             out.push(Command::Shot { shot: Shot::Scream(rand() as usize % self.scream_count), gain: self.scream_gain });
         }
         if new && ranged && ((self.wait == 0 && !touching) || power > self.last_power * HARDER) {
@@ -166,7 +165,8 @@ mod tests {
         let out = impacts.step(&hit(250.0), 0.0, true, None, || 0);
         assert_eq!(out, [Command::Shot { shot: Shot::Ranged(2), gain: 0.25 }]);
         let out = impacts.step(&hit(9000.0), 0.0, true, None, || 1);
-        assert_eq!(out[..2], [Command::StopSpeech, Command::Shot { shot: Shot::Scream(1), gain: 0.5 }]);
+        assert_eq!(out[0], Command::Shot { shot: Shot::Scream(1), gain: 0.5 });
+        assert!(!out.contains(&Command::StopSpeech), "the pace notes go on");
         // Outside the car no scream; within the gap and not 1.5 times harder, no ranged impact either.
         assert!(impacts.step(&hit(9500.0), 0.0, false, None, || 0).is_empty());
         // Of a step's emits the strongest plays.
