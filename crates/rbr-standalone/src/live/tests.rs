@@ -2200,11 +2200,11 @@ fn the_physical_car_drives_live_in_place_of_ngp_s() {
         let start = car_of(&first);
         // The drive: idle, first gear, full throttle along the start, then a steady left turn on part throttle.
         // Returns the distance, the speed, the mean force and the mean lateral acceleration (speed times yaw rate)
-        // over the turn's last second. The straight throws a 100 kg prop standing on the road 20 m on (handle 40677,
-        // `notes/physical-car.md` "Props"); the turn ends after 1.25 s: held longer (from
-        // about 1.5 s) it leaves the road and meets the stage's scenery (the body's contacts, "Body contacts"), where it
-        // slows under the speed the call for help needs.
-        const STEPS: usize = 4900;
+        // over the turn's last two thirds of a second. The straight throws a 100 kg prop standing on the road 20 m on
+        // (handle 40677, `notes/physical-car.md` "Props"); the turn ends after 0.9 s: held longer (from about 1.05 s, on
+        // tyres that start at 35 °C) it leaves the road and meets the stage's scenery (the body's contacts, "Body
+        // contacts"), where it slows under the speed the call for help needs.
+        const STEPS: usize = 4650;
         fn drive(live: &mut Live, start: [f32; 3], yaw_rate: impl Fn(&Live) -> f32) -> (f32, f32, f32, f32) {
             let go = QuantizedControl { throttle: 255, ..QuantizedControl::default() };
             let first_gear = QuantizedControl { flags: 0x01, ..go };
@@ -2226,7 +2226,7 @@ fn the_physical_car_drives_live_in_place_of_ngp_s() {
                 end = pose::car_pose(&answer[HEADER_BYTES + CONTROL_BYTES..]).unwrap();
                 let words = end.position.iter().chain(&end.orientation).chain(&end.velocity);
                 assert!(words.clone().all(|w| w.is_finite()), "step {k}: {end:?}");
-                if k >= STEPS - 720 {
+                if k >= STEPS - 480 {
                     forces.push(live.wheel_force());
                     lateral.push(end.speed() * yaw_rate(live));
                 }
