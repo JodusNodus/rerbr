@@ -1195,8 +1195,9 @@ swaps the `Predicate = on/off` parts and restarts the flare fade.
   `dash.colour`: the colour the car textures' own `_glow` masks shine in, brightest channel 1 (`Stage::backlight` to
   the mask's `Glow::tint`, sent in `mode.lamp` on faces that are no lit lamp's, `backlit`), less by the texel's
   saturation: it is the light behind the white printing, and a coloured needle or mark keeps its hue (as a plain
-  product the Golf's orange needles and red line went yellow-green). RBRHUD gauge faces, the start board and DiRT
-  cars' lamp masks keep their own.
+  product the Golf's orange needles and red line went yellow-green). A needle on a texture with no mask is lit wholly
+  where its set's dials are (`car::light_needles`, 2026-12-24; the Alpine's, Lancia's and Sierra's plain colours stood
+  black before lit faces). RBRHUD gauge faces, the start board and DiRT cars' lamp masks keep their own.
 - Ours: the lit dials' light on the cabin (2026-12-24, `dial_light` in `cabin.wgsl`): the bake gathers the masks' lit
   printing into small lights 5 cm apart (`bounce::Dial`), each point takes them with one shadow ray each, and the
   vertex holds the sum (`sky_dir`'s high half). `DIAL_SPILL` (0.25) of the brightness shown: binnacle and wheel rim

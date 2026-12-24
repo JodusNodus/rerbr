@@ -56,6 +56,23 @@ impl<'a> Textures<'a> {
         key
     }
 
+    /// Whether the texture at `key` has a glow mask.
+    pub(super) fn glows(&self, key: TextureRef) -> bool {
+        self.loaded.get(&key).is_some_and(|texture| texture.glow.is_some())
+    }
+
+    /// The texture at `key` lit from behind all over (once per texture): a copy whose glow mask is white.
+    pub(super) fn backlit(&mut self, key: TextureRef) -> TextureRef {
+        let Some(texture) = self.loaded.get(&key) else { return key };
+        let name = format!("{} (lit)", texture.request);
+        let mask = dds::rgba8_file(4, 4, &[255, 255, 255, 0].repeat(16));
+        let lit = StageTexture { request: name.clone(), glow: Some(mask), ..texture.clone() };
+        let next = TextureRef { set: TextureSet::Car, index: self.keys.len() as u32 };
+        let key = *self.keys.entry(name).or_insert(next);
+        self.loaded.entry(key).or_insert(lit);
+        key
+    }
+
     /// The colours of the texture at `key` at a low mip ([`Tones`]); `None` where it was not read.
     pub(super) fn tones(&self, key: TextureRef) -> Option<Tones> {
         let Some(Image::Dds(bytes)) = self.loaded.get(&key)?.image.as_ref() else { return None };

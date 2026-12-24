@@ -609,6 +609,7 @@ fn load_set(
         }
     }
     light_lenses(&mut groups, &ranks, &lamp_points, placement);
+    light_needles(&mut groups, &mut textures);
     if let Some(fitted) = fitted {
         for (k, (fit, lit_as)) in fits.iter().enumerate().filter_map(|(k, fit)| Some((k, fit.as_ref()?))) {
             let shade = tyre::shade(&settings, lit_as);
@@ -794,6 +795,26 @@ fn light_lenses(
             shade.glow_kind = switch.kind.number() as u8 | lights::LENS;
         }
         damage.lamp.get_or_insert(switch);
+    }
+}
+
+/// Ours: a needle ([`MeshDamage::needle`]) in a car whose dials are lit from behind (a mesh of its set wears a texture
+/// with a glow mask) is lit as they are: on a texture with no mask of its own, wholly. A model's needles often share a
+/// plain colour with unlit parts, and stood black before their lit faces.
+fn light_needles(groups: &mut [(Order, Mesh, MeshDamage)], textures: &mut Textures) {
+    let worn = |mesh: &Mesh| mesh.draws.iter().filter_map(|draw| draw.state.textures[0]).collect::<Vec<_>>();
+    let lit = |(_, mesh, damage): &(Order, Mesh, MeshDamage)| {
+        damage.needle.is_none() && worn(mesh).into_iter().any(|key| textures.glows(key))
+    };
+    if !groups.iter().any(lit) {
+        return;
+    }
+    for (_, mesh, _) in groups.iter_mut().filter(|(_, _, damage)| damage.needle.is_some()) {
+        for key in mesh.draws.iter_mut().filter_map(|draw| draw.state.textures[0].as_mut()) {
+            if !textures.glows(*key) {
+                *key = textures.backlit(*key);
+            }
+        }
     }
 }
 
