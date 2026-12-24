@@ -24,6 +24,7 @@
 //!   strike's run script moves its bird to the car. Their events ([`scripted::Event`]) are for the sound and particle
 //!   systems ([`Characters::take_events`]). The rescue helicopter is ours ([`crate::rescue`]), not the retail scripts'.
 
+pub mod alive;
 pub mod anim;
 pub mod cells;
 pub mod crew;

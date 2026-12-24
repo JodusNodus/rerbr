@@ -1867,34 +1867,44 @@ Fiesta Rally2, i20 Rally2, i20 WRC 2020 and 2021) is not drawn (`car::BAKED_CREW
 eye saw the driver's helmet from the back (the Fiesta without its `_personal.ini`). Tests: `tests/characters_data.rs`,
 `scripted_data.rs`, `crew_data.rs`.
 Our crew (ours, 2026-12-03, `characters::incar`; replaces the retail figures, no retail branch): two figures built in
-(`assets/crew/`, Rocketbox MIT, 1.2 MB; `scripts/crew/build.sh`, credits beside them), so every car, with or without an
-install, gets them. Race suits, balaclavas, open-face helmets (2880 triangles), intercom booms, HANS; the co-driver
-holds a pacenote book. The seated pose is the skin's rest pose (no clip). Per car, from its `.sgc` nodes: the figures
+(`assets/crew/`, 5.0 MB; `scripts/crew/build.sh`, repeatable to the byte, credits beside them), so every car, with or
+without an install, gets them. Models (2026-12-24): Rocketbox bodies and heads (MIT), the suit subdivided once; gloves on
+Blender Studio's realistic hand (CC0) and sleeves of simulated cloth, 13 % longer than the arm so they fold
+(`scripts/crew/arms.py`); balaclavas, open-face helmets, intercom booms, HANS, six-point harnesses, a ring-bound
+pacenote book whose top page is on a bone of its own. 47k and 48k triangles, 27k of them the arms. The fingers are closed
+joint by joint until each lies on the nominal rim (or the book), the thumb along it: solved in the build, not drawn by
+hand. The seated pose is the skin's rest pose (no clip).
+Per car, from its `.sgc` nodes: the figures
 sit at `D_driver_use`/`D_codriver_use`; the driver slides up to 12 cm towards `i_steeringwheel` (80 % of the gap ahead
 and up, at the pose's grip); his hands hold the car's rim, its plane and radius measured from the `i_steeringwheel` mesh
 (`Rim`: the vertices past 80 % of the farthest from the axis; retail rims 0.16 m, RSF 0.12 to 0.19 m; the Corolla's 5 cm
 nearer the driver than its node, which had put the hands behind the rim, low from the eye), 8 degrees above the pose's
-grip (23 above level), level about the wheel's axis and the car's up (the node's own roll ignored), backs to the eye,
-and turn with it up to 50 degrees, then the rim slides under them (at 100 the top arm hid the dials); elbows down and
-out, two-bone IK on each arm, the arms 8 cm or more from the rim's circle at every turn of a 540-degree wheel in the
-retail cars (`crew_data.rs`); sleeves 12 mm fuller and gloves 1.12 times a hand (slim, the cockpit saw thin tubes). Gear
-and handbrake moves go to `D_hand R_gear`/`R_handbrake` (and their `p` nodes) with 1.02's move ring (`crew::Ring`, our
-timings `Settings::ours`); the hand on the stick's side makes them (the left in a right-hand-drive car: MAZDA_323_BFMR,
-the one of 108 RSF models here). The spine, neck and upper arms lean by the `CSigIncarShake` vectors as 1.02's (`lean`);
-the driver's head turns with the steering (0.22 rad at full lock); the co-driver reads and looks up for about 1.3 s
-every 5 to 9 s (`glance`), his book below the cockpit eye's view. Team colours (`LIVERIES`, `paint`): the suits' and
-helmets' navy and orange are repainted at load in one of eight pairs picked by the car's name (the first as built). Hips
+grip (23 above level), level about the wheel's axis and the car's up (the node's own roll ignored); elbows down, two-bone
+IK on each arm, the arms 8 cm or more from the rim's circle at every turn of a 540-degree wheel in the retail cars
+(`crew_data.rs`). The cockpit draws the driver's arms from the shoulder (from the elbow until 2026-12-24: the Alpine's
+reclined seat showed the cut). Gear and handbrake moves go to `D_hand R_gear`/`R_handbrake` (and their `p` nodes) with
+1.02's move ring (`crew::Ring`, our timings `Settings::ours`), the hand opening on the way and closing on the knob; the
+hand on the stick's side makes them (the left in a right-hand-drive car: MAZDA_323_BFMR, the one of 108 RSF models here).
+Until 2026-12-24 the posed hands lost the figures' mirroring and were drawn inside out (`placed`).
+What they do of themselves (`characters::alive`, 2026-12-24; plain states of the drive's frames, nothing random, so a
+replay repeats them): the trunk and the head sway as damped springs on the car's acceleration, in place of 1.02's
+`CSigIncarShake` lean (1 to 5 cm under NGP, always zero in the physical car, whose crew sat still); the driver looks
+where the car goes and its path bends, eyes first, so into the corner in a slide too; both blink, also while the drive's
+clock stands in the countdown; the hands go with the rim to 50 degrees each way (at 100 the top arm hid the dials), let
+it slide by 0.25 rad and take a new hold, one at a time, the lower first, not with a hand at the stick or the wheel past
+8 rad/s; the co-driver reads, looks up for about 1.3 s every 5 to 9 s, says the calls the pacenotes fire
+(`Live::take_calls`, no voice needed; about as long as a call takes, not lip sync) and turns the page after six.
+Team colours (`LIVERIES`, `paint`): the suits', gloves' and helmets' navy and orange are repainted at load in one of
+eight pairs picked by the car's name (the first as built). Hips
 18.5 cm above the seat node: the helmet at 1.02's head height (0.86 m). A seat node turned back (ours, 2026-12-23,
 `recline`; `docs/cars.md`) leans its figure about the hips, for cars too low for the upright pose (0.93 m from the hips
 to the helmet's top; the Alpine A110's cabin has 0.83 m); no installed car's 496 seat nodes turn by more than 0.6
 degrees, so under 2 is upright and nothing else moved. The arms stay bent in every car (shoulder to
-grip 0.44 to 0.53 m, fiesta_r2 the farthest, reach 0.557 m). Cost (Corolla, release, best of 40 on a loaded machine):
-the skin reuses each part's vertices and box, blends each vertex's bone matrices once, runs on rayon, and is skipped
-when the car, steering and time have not moved; the main thread waits 0.06 to 0.08 ms in the cockpit (8k vertices) and
-0.06 to 0.12 ms outside (13k), against 0.19 and 0.31 ms before; one thread does 0.14 to 0.22 and 0.23 to 0.26 ms; 1.02's
-crew 0.04 ms (since 2026-12-17 skinned on the GPU: "The car's moving parts and the crew on the GPU"). Not culled: from the cockpit eye the co-driver draws no pixel, but his box stays in the view frustum
-(behind the dash and door). Evidence: `/tmp/night/crew/README.md`, `/tmp/crew-polish/` (not kept). 1.02's crew (its
-`.sgc`/`.sga` figures, `LM_Driver.ini`, the stage characters' crew textures) is no longer read.
+grip 0.44 to 0.53 m, fiesta_r2 the farthest, reach 0.557 m). Cost: skinned on the GPU ("The car's moving parts and the
+crew on the GPU"), posed only when something moved; eight cars' crews
+load one after another in 4.0 s (2.8 s before the new arms). Not culled: from the cockpit eye the co-driver draws no
+pixel, but his box stays in the view frustum (behind the dash and door). 1.02's crew (its `.sgc`/`.sga` figures,
+`LM_Driver.ini`, the stage characters' crew textures) is no longer read.
 Our crowd (ours, 2026-12-03; by hand since 2026-12-04, user decision; replaces the retail people, no retail branch):
 our figures stand where the stage's author put people, the `.lbs` `(2,14)` items whose model is a person
 (`load::person`: `spectator`, `media`, `marshal` in the file name, or `male*`: the countdown marshal, the finish
@@ -3333,6 +3343,9 @@ view's 0.9 ms, and the shadow thread 1.2 ms (replay of the same drive, `--perf-l
   just that, the frame after the last skin). Boxes: per bone the rest box of the vertices it weighs, placed by its
   matrix (at most 8 cm over the exact box). Test `the_crew_skinned_on_the_gpu_is_where_the_cpu_skins_it_and_inside_its_box`
   (`RBR_DATA`): the packed vertices skin to the CPU's within 1 mm, inside their box.
+  The pass also zeroes the occlusion, sky direction and bounce the stage's bakes leave in those vertices (2026-12-24): the
+  bakes take the crew for scenery at the stage's origin, and `cabin.wgsl` read their bounce as the cabin's, which drew
+  red, orange and yellow-green patches on the gloves (still there with their texture plain grey, gone with this).
 - 580 replay, 2560x1440, `--video-span 60,80`, mean / p99 ms, main -> after: chase `scene update` 1.76 / 3.68 ->
   0.81 / 1.55 (`car: parts` 0.56 -> 0.12, `car: crew` 0.60 / 1.84 -> 0.14 / 0.19), cockpit 1.60 / 2.49 -> 0.87 / 1.61;
   GPU frame within noise, the skinning pass 0.06 to 0.09 ms. Frames against main: at most a few hundred pixels over 10%

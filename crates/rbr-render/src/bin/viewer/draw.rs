@@ -170,6 +170,9 @@ fn draw_car(scene: &mut Scene, renderer: &mut Renderer, shown: Shown, lead: bool
     if let (Some(playback), Some(crew)) = (&mut scene.playback, &mut scene.crew) {
         let steer =
             scene.live.as_ref().filter(|_| lead).and_then(|live| live.newest_step()).map(|step| step.steering());
+        for (step, seconds) in scene.live.as_mut().map(|live| live.take_calls()).unwrap_or_default() {
+            crew.hear(step, seconds);
+        }
         show_crew(crew, playback, view, steer, renderer);
     }
     span.next("car: parts");
