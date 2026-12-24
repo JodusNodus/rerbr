@@ -181,7 +181,12 @@ impl Form {
         let here = self.here();
         let list = self.sources.clone().unwrap_or_default();
         let mut change = None;
+        // ReRBR drives without one: then nothing is listed as missing.
+        let none = list.sources.is_empty();
         kit::panel(ui, |rows| {
+            if none {
+                return crate::settings_page::note(rows, TEXT_2, OPTIONAL);
+            }
             rows.full(|ui| {
                 ui.vertical(|ui| {
                     ui.horizontal(|ui| {
@@ -195,9 +200,6 @@ impl Form {
             });
             for (at, source) in list.sources.iter().enumerate() {
                 change = row(rows, source, at, &self.catalog, running).or(change.take());
-            }
-            if list.sources.is_empty() {
-                rows.hint("No RBR or RallySimFans install: the stages and cars you add, and no rally school.");
             }
         });
         if let Some(path) = self.sources_ui.confirm.clone() {
@@ -214,7 +216,9 @@ impl Form {
         }
         ui.add_space(4.0);
         let added = self.sources_ui.add_ui(ui, &here, !running);
-        kit::hint(ui, READ_ONLY);
+        if !none {
+            kit::hint(ui, READ_ONLY);
+        }
         let mut list = list;
         match change {
             Some(Change::Up(at)) => list.sources.swap(at - 1, at),
@@ -257,6 +261,9 @@ impl Form {
     }
 }
 
+/// What an install gives, for a player without one.
+const OPTIONAL: &str = "Optional. Add your Richard Burns Rally or RallySimFans install to drive its stages and cars \
+                        too, and the game's rally school. ReRBR only reads it.";
 /// What ReRBR does with the sources, under the list.
 const READ_ONLY: &str = "ReRBR only reads your installs and never writes to them: its settings, saves, downloads and \
                          imported discs go to your files' folder. The first source that has a stage or car gives it.";

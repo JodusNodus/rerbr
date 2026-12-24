@@ -302,6 +302,7 @@ impl Form {
             setup_from: Page::Drive,
             setup_car: None,
             get_more: None,
+            pack_view: None,
             cars_page: Default::default(),
             stages_page: Default::default(),
             setup: SetupPage::new(settings.setups.clone()),
@@ -448,6 +449,7 @@ impl Form {
             ngp_dll: crate::ngp_dll::Choice::new(settings.ngp_dll.clone().unwrap_or_default()),
             // Filled by `list_cars`.
             ngp_revision: None,
+            ngp_problem: None,
             ngp_label: String::new(),
             ngp_cars: Vec::new(),
             marker,

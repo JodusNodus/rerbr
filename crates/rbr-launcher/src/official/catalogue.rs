@@ -1,32 +1,28 @@
-//! The published packs: a signed list at [`URL`], read at the start, naming each pack's archive with its size and
-//! SHA-256. Get more cars and Get more stages show it above the community's ([`Form::packs_card_ui`]). A pack is
-//! downloaded in parts into `<player>/official/.downloads/`, so a download cut short goes on where it stopped, and is
-//! installed as a dropped one is once its hash is right.
-//!
-//! Installed packs with a newer version show on a card in the sidebar, on every page, whose button updates them all
-//! ([`Form::pack_updates_ui`]); nothing is downloaded before the player asks.
+//! The published packs: a signed list at [`URL`], read at the start, naming each pack's archive and pictures with their
+//! SHA-256 (shown by [`super::gallery`]). A pack is downloaded in parts into `<player>/official/.downloads/`, so a
+//! download cut short goes on where it stopped, and is installed as a dropped one is once its hash is right; no pack is
+//! downloaded before the player asks. The pictures are kept there too. The packs the player has had the chance to see
+//! are recorded ([`SEEN`]), so that one published since is new.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
-use std::time::Duration;
 
-use egui::{Align, Color32, Frame, Layout, RichText};
 use sha2::{Digest, Sha256};
 
 use super::{Kind, Manifest};
 use crate::content::kind::pack;
 use crate::content::{Goto, Outcome, Refresh};
+use crate::gvrc;
 use crate::job::{with_path, Counter, Progress, Report};
-use crate::theme::{medium, mono, ACCENT, TEXT, TEXT_2, TEXT_3, WARN};
-use crate::{gvrc, kit, Form};
 
 type Fail = String;
 
-/// The list. `RERBR_CATALOGUE` names another one, for trying it before it is published: it needs our signature too.
-const URL: &str = "https://jodusnodus.github.io/rerbr-content/catalogue.txt";
+/// The list, as committed: the account's GitHub Pages redirect to its owner's own domain. `RERBR_CATALOGUE` names
+/// another one, for trying it before it is published: it needs our signature too.
+const URL: &str = "https://raw.githubusercontent.com/JodusNodus/rerbr-content/main/catalogue.txt";
 /// The Ed25519 keys whose signature the list may have.
 const KEYS: &[[u8; 32]] = &[[
     0xde, 0xcc, 0x1d, 0x18, 0x4f, 0x51, 0x8e, 0xc4, 0x72, 0x92, 0x96, 0xed, 0xe0, 0x8f, 0xef, 0x04, 0xac, 0xc8, 0x25,
@@ -36,22 +32,35 @@ const KEYS: &[[u8; 32]] = &[[
 const PART: u64 = 64 << 20;
 /// The downloads' folder in the packs' folder.
 const DOWNLOADS: &str = ".downloads";
-/// The most packs the sidebar's card names.
-const CARD_LINES: usize = 3;
+/// The ids of the packs the player has had the chance to see, a line each, in the packs' folder.
+const SEEN: &str = ".seen.txt";
+/// The largest picture read.
+const PICTURE_MAX: u64 = 4 << 20;
+
+/// A picture of a pack, 16:9.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Picture {
+    pub url: String,
+    pub sha256: String,
+}
 
 /// A published version of a pack.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
     pub pack: Manifest,
-    url: String,
-    size: u64,
-    sha256: String,
+    pub url: String,
+    pub size: u64,
+    pub sha256: String,
+    /// The first one is its card's.
+    pub pictures: Vec<Picture>,
 }
 
 /// The list as last read: none before the first read ends.
-static LIST: Mutex<Option<Result<Vec<Entry>, Fail>>> = Mutex::new(None);
+pub static LIST: Mutex<Option<Result<Vec<Entry>, Fail>>> = Mutex::new(None);
+/// The ids of the packs published since the player last looked. Locked after [`LIST`].
+pub static NEW: Mutex<Vec<String>> = Mutex::new(Vec::new());
 /// Whether a read is going.
-static READING: AtomicBool = AtomicBool::new(false);
+pub static READING: AtomicBool = AtomicBool::new(false);
 
 /// The newest version of each pack in the list `text` this launcher can use: its first line is the signature of the
 /// rest, in hex, by one of `keys`. A pack made for a newer ReRBR is left out.
@@ -66,13 +75,18 @@ fn parse(text: &str, keys: &[[u8; 32]]) -> Result<Vec<Entry>, Fail> {
         return Err("the pack list's signature is wrong".into());
     }
     let list: serde_json::Value = serde_json::from_str(list).map_err(|e| format!("the pack list: {e}"))?;
+    let url = |value: &serde_json::Value| value["url"].as_str().map(str::to_owned);
+    let hash = |value: &serde_json::Value| {
+        value["sha256"].as_str().filter(|h| h.len() == 64 && unhex(h).is_some()).map(str::to_owned)
+    };
+    let picture = |value: &serde_json::Value| Some(Picture { url: url(value)?, sha256: hash(value)? });
     let entry = |value: &serde_json::Value| {
-        let field = |name: &str| value[name].as_str().map(str::to_owned);
         Some(Entry {
             pack: Manifest::parse(&value.to_string()).ok()?,
-            url: field("url")?,
+            url: url(value)?,
             size: value["size"].as_u64()?,
-            sha256: field("sha256").filter(|h| h.len() == 64 && unhex(h).is_some())?,
+            sha256: hash(value)?,
+            pictures: value["pictures"].as_array().into_iter().flatten().filter_map(picture).collect(),
         })
     };
     let mut newest: Vec<Entry> = Vec::new();
@@ -93,8 +107,9 @@ fn unhex(text: &str) -> Option<Vec<u8>> {
     (!digits.is_empty() && digits.len().is_multiple_of(2)).then(|| digits.chunks(2).map(pair).collect()).flatten()
 }
 
-/// Reads the list on its own thread, unless a read is going; then `done` with it.
-fn read(done: impl FnOnce(&[Entry]) + Send + 'static) {
+/// Reads the list on its own thread, unless a read is going; then drops what is left in `home`'s downloads of files no
+/// longer in it, and finds the new packs.
+pub fn read(home: PathBuf) {
     if READING.swap(true, Ordering::Relaxed) {
         return;
     }
@@ -102,34 +117,92 @@ fn read(done: impl FnOnce(&[Entry]) + Send + 'static) {
         let url = std::env::var("RERBR_CATALOGUE").unwrap_or_else(|_| URL.to_owned());
         let body = gvrc::agent().get(&url).call().and_then(|mut r| r.body_mut().read_to_string());
         let list = body.map_err(|e| format!("Could not read the pack list: {e}")).and_then(|text| parse(&text, KEYS));
-        if let Err(e) = &list {
-            eprintln!("launcher: {e}");
-        }
-        *LIST.lock().unwrap() = Some(list.clone());
+        let new = match &list {
+            Ok(list) => {
+                drop_parts(&home, list);
+                fresh(&home, list)
+            }
+            Err(e) => {
+                eprintln!("launcher: {e}");
+                Vec::new()
+            }
+        };
+        *LIST.lock().unwrap() = Some(list);
+        *NEW.lock().unwrap() = new;
         READING.store(false, Ordering::Relaxed);
-        done(&list.unwrap_or_default());
     });
 }
 
-/// Reads the list at the start, and drops what is left in `home`'s downloads of archives no longer in it.
-pub fn start(home: PathBuf) {
-    read(move |list| drop_parts(&home, list));
+/// The ids in `list` that are not in `home`'s record. Without a record none is new: it starts with them all.
+fn fresh(home: &Path, list: &[Entry]) -> Vec<String> {
+    match fs::read_to_string(home.join(super::DIR).join(SEEN)) {
+        Ok(seen) => {
+            let ids = list.iter().map(|e| &e.pack.id);
+            ids.filter(|id| !seen.lines().any(|s| s == id.as_str())).cloned().collect()
+        }
+        Err(_) => {
+            record(home, list, &[]);
+            Vec::new()
+        }
+    }
 }
 
-/// Removes the downloads of archives no longer in `list`, unless it is empty (it was not read).
+/// Records the packs in `list` as seen, but for the `new` ones.
+fn record(home: &Path, list: &[Entry], new: &[String]) {
+    let dir = home.join(super::DIR);
+    let seen = list.iter().map(|e| &e.pack.id).filter(|id| !new.contains(id));
+    let text: String = seen.map(|id| format!("{id}\n")).collect();
+    let path = dir.join(SEEN);
+    if let Err(e) = fs::create_dir_all(&dir).and_then(|()| fs::write(&path, text)) {
+        eprintln!("launcher: {}: {e}", path.display());
+    }
+}
+
+/// The new packs of `kind` (every new one without) are new no more: the player looked at them or closed the notice.
+pub fn seen(home: &Path, kind: Option<Kind>) {
+    let (list, mut new) = (LIST.lock().unwrap(), NEW.lock().unwrap());
+    let Some(Ok(list)) = &*list else { return };
+    let before = new.len();
+    new.retain(|id| kind.is_some_and(|kind| list.iter().any(|e| e.pack.id == *id && e.pack.kind != kind)));
+    if new.len() < before {
+        record(home, list, &new);
+    }
+}
+
+/// Removes the downloads of archives and pictures no longer in `list`, unless it is empty.
 fn drop_parts(home: &Path, list: &[Entry]) {
     let parts = fs::read_dir(home.join(super::DIR).join(DOWNLOADS)).into_iter().flatten().filter_map(Result::ok);
+    let listed: Vec<&str> =
+        list.iter().flat_map(|e| e.pictures.iter().map(|p| &p.sha256).chain([&e.sha256])).map(String::as_str).collect();
     for path in parts.map(|e| e.path()) {
-        if !list.is_empty() && !list.iter().any(|e| path.file_stem().is_some_and(|s| s == e.sha256.as_str())) {
+        if !list.is_empty() && !listed.iter().any(|hash| path.file_stem().is_some_and(|s| s == *hash)) {
             drop(fs::remove_file(path));
         }
     }
 }
 
 /// The versions in `list` that are newer than the `installed` ones.
-fn updates(list: &[Entry], installed: &[Manifest]) -> Vec<Entry> {
+pub fn updates(list: &[Entry], installed: &[Manifest]) -> Vec<Entry> {
     let newer = |e: &&Entry| installed.iter().any(|m| m.id == e.pack.id && e.pack.newer_than(m));
     list.iter().filter(newer).cloned().collect()
+}
+
+/// The file of `picture`: the copy in `home`'s downloads, else the published one, kept once its hash is right.
+pub fn picture(home: &Path, picture: &Picture) -> Result<Vec<u8>, Fail> {
+    let dir = home.join(super::DIR).join(DOWNLOADS);
+    let path = dir.join(format!("{}.jpg", picture.sha256));
+    let right = |bytes: &Vec<u8>| format!("{:x}", Sha256::digest(bytes)) == picture.sha256;
+    if let Some(bytes) = fs::read(&path).ok().filter(right) {
+        return Ok(bytes);
+    }
+    let response = gvrc::agent().get(&picture.url).call();
+    let bytes = response.and_then(|mut r| r.body_mut().with_config().limit(PICTURE_MAX).read_to_vec());
+    let bytes = bytes.map_err(|e| format!("{}: {e}", picture.url))?;
+    if !right(&bytes) {
+        return Err(format!("{}: not the published picture", picture.url));
+    }
+    fs::create_dir_all(&dir).and_then(|()| fs::write(&path, &bytes)).map_err(with_path(&path))?;
+    Ok(bytes)
 }
 
 /// The whole archive of `entry` in `home`'s downloads, its hash checked.
@@ -196,7 +269,7 @@ fn install(home: &Path, path: &Path, report: Report<'_>, cancel: &AtomicBool) ->
 }
 
 /// Downloads and installs `entry` for the notice.
-fn get(home: &Path, entry: &Entry, report: Report<'_>, cancel: &AtomicBool) -> Outcome {
+pub fn get(home: &Path, entry: &Entry, report: Report<'_>, cancel: &AtomicBool) -> Outcome {
     let name = &entry.pack.name;
     let report: Report<'_> = &|p| report(&Progress { subject: name.clone(), ..p.clone() });
     let done = download(home, entry, report, cancel).and_then(|path| install(home, &path, report, cancel));
@@ -210,183 +283,6 @@ fn get(home: &Path, entry: &Entry, report: Report<'_>, cancel: &AtomicBool) -> O
         }
         Err(e) => Outcome::failed(name, "ReRBR pack", e),
     }
-}
-
-/// `bytes` for a button: `83 MB`, `1.1 GB`.
-fn size_text(bytes: u64) -> String {
-    match bytes {
-        0..1_000_000_000 => format!("{} MB", bytes.div_ceil(1_000_000)),
-        _ => format!("{:.1} GB", bytes as f64 / 1e9),
-    }
-}
-
-/// For `--screenshot`: a fixed list.
-pub fn screenshot() {
-    let entry = |kind, id: &str, name: &str, about: &str, size, credits: &[&str]| Entry {
-        pack: Manifest {
-            id: id.into(),
-            kind,
-            name: name.into(),
-            about: about.into(),
-            version: "1.1.0".into(),
-            folder: id.into(),
-            driving: 1,
-            min_rerbr: "0.1.0".into(),
-            licence: "GPL-3.0-or-later".into(),
-            credits: credits.iter().map(|c| (*c).to_owned()).collect(),
-        },
-        url: String::new(),
-        size,
-        sha256: String::new(),
-    };
-    let golf = "Front-wheel drive, 1987. Tarmac, gravel and snow setups";
-    *LIST.lock().unwrap() = Some(Ok(vec![
-        entry(Kind::Car, "vw-golf-ii-gti-16v-gra", "VW Golf II GTI 16V Group A", golf, 82_998_280, &[]),
-        entry(Kind::Stage, "playground", "Playground", "Free roam on gravel and tarmac", 144_901_504, &["A", "B"]),
-        entry(Kind::Stage, "long", "A long stage", "19 km of tarmac", 1_053_000_000, &["A"]),
-    ]));
-}
-
-impl Form {
-    /// The published packs of `kind`, a row each with what it is, its licence and Download or Update; and the list
-    /// being read or why it was not.
-    pub fn packs_card_ui(&mut self, ui: &mut egui::Ui, kind: Kind) {
-        let list = LIST.lock().unwrap().clone();
-        let entries = match list {
-            None => {
-                ui.horizontal(|ui| {
-                    ui.spinner();
-                    ui.label(RichText::new("Reading ReRBR's own list…").color(TEXT_2));
-                });
-                ui.ctx().request_repaint_after(Duration::from_millis(300));
-                return;
-            }
-            Some(Err(e)) => {
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(RichText::new(format!("⚠ {e}")).color(WARN));
-                    if kit::link(ui, "Try again").clicked() {
-                        *LIST.lock().unwrap() = None;
-                        read(|_| {});
-                    }
-                });
-                return;
-            }
-            Some(Ok(entries)) => entries,
-        };
-        let entries: Vec<Entry> = entries.into_iter().filter(|e| e.pack.kind == kind).collect();
-        if entries.is_empty() {
-            return;
-        }
-        let idle = !self.content.busy() && self.child.is_none();
-        let mut wanted = None;
-        kit::panel(ui, |rows| {
-            for entry in &entries {
-                let here = self.packs.iter().find(|m| m.id == entry.pack.id);
-                rows.full(|ui| {
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let size = size_text(entry.size);
-                        let label = match here {
-                            None => Some(format!("Download · {size}")),
-                            Some(here) if entry.pack.newer_than(here) => Some(format!("Update · {size}")),
-                            Some(_) => None,
-                        };
-                        match label {
-                            Some(label) => {
-                                if ui.add_enabled(idle, egui::Button::new(label)).clicked() {
-                                    wanted = Some(entry.clone());
-                                }
-                            }
-                            None => _ = ui.label(RichText::new("Installed").color(TEXT_2)),
-                        }
-                        ui.with_layout(Layout::top_down(Align::Min), |ui| about(ui, entry, here));
-                    });
-                });
-            }
-        });
-        if let Some(entry) = wanted {
-            self.get_packs(vec![entry]);
-        }
-    }
-
-    /// Downloads and installs `entries` in one run, one after the other, until it is cancelled.
-    fn get_packs(&mut self, entries: Vec<Entry>) {
-        let home = self.here();
-        self.start_run(move |report, cancel| {
-            let going = entries.iter().take_while(|_| !cancel.load(Ordering::Relaxed));
-            going.map(|entry| get(&home, entry, report, cancel)).collect()
-        });
-    }
-
-    /// The sidebar's card while installed packs have newer versions: which, and a button that updates them all. It goes
-    /// while a run is going, whose progress line shows instead.
-    pub fn pack_updates_ui(&mut self, ui: &mut egui::Ui) {
-        // The window wakes to show the card when the read ends.
-        if READING.load(Ordering::Relaxed) {
-            ui.ctx().request_repaint_after(Duration::from_millis(500));
-        }
-        let updates = match &*LIST.lock().unwrap() {
-            Some(Ok(list)) => updates(list, &self.packs),
-            _ => return,
-        };
-        if updates.is_empty() || self.content.busy() {
-            return;
-        }
-        let (title, button) = match updates.len() {
-            1 => ("Update available".to_owned(), "Update"),
-            n => (format!("{n} updates available"), "Update all"),
-        };
-        let size = size_text(updates.iter().map(|e| e.size).sum());
-        let card = Frame::new().fill(ACCENT.gamma_multiply(0.16)).corner_radius(8).inner_margin(10);
-        let clicked = card.show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.spacing_mut().item_spacing.y = 4.0;
-            ui.label(RichText::new(title).family(medium()).color(TEXT));
-            for entry in updates.iter().take(CARD_LINES) {
-                let line =
-                    RichText::new(format!("{} {}", entry.pack.name, entry.pack.version)).size(12.0).color(TEXT_2);
-                ui.add(egui::Label::new(line).wrap());
-            }
-            if updates.len() > CARD_LINES {
-                ui.label(RichText::new(format!("and {} more", updates.len() - CARD_LINES)).size(12.0).color(TEXT_2));
-            }
-            ui.add_space(4.0);
-            let button =
-                egui::Button::new(RichText::new(format!("{button} · {size}")).color(Color32::WHITE)).fill(ACCENT);
-            // Sized by the ui, which centres the label.
-            ui.add_enabled_ui(self.child.is_none(), |ui| ui.add_sized([ui.available_width(), 28.0], button))
-                .inner
-                .on_disabled_hover_text("Close the drive first")
-                .clicked()
-        });
-        if clicked.inner {
-            self.get_packs(updates);
-        }
-    }
-}
-
-/// A row's text: the pack's name and versions, what it is, its licence and, behind it, the credits.
-fn about(ui: &mut egui::Ui, entry: &Entry, here: Option<&Manifest>) {
-    let pack = &entry.pack;
-    let version = match here {
-        Some(here) if here.version != pack.version => format!("{} · you have {}", pack.version, here.version),
-        _ => pack.version.clone(),
-    };
-    ui.spacing_mut().item_spacing.y = 3.0;
-    ui.add_space(10.0);
-    ui.horizontal(|ui| {
-        ui.label(RichText::new(&pack.name).family(medium()).color(TEXT));
-        ui.label(RichText::new(version).font(mono(11.5)).color(TEXT_3));
-    });
-    ui.add(egui::Label::new(RichText::new(&pack.about).size(12.0).color(TEXT_2)).wrap());
-    let licence = match pack.credits.len() {
-        0 => pack.licence.clone(),
-        n => format!("{} · {n} credits", pack.licence),
-    };
-    let licence = ui.label(RichText::new(licence).size(11.5).color(TEXT_3));
-    if !pack.credits.is_empty() {
-        licence.on_hover_text(pack.credits.join("\n"));
-    }
-    ui.add_space(10.0);
 }
 
 #[cfg(test)]
@@ -440,7 +336,7 @@ mod tests {
                 let lines = BufReader::new(stream.try_clone().unwrap()).lines().map_while(Result::ok);
                 let head: Vec<String> = lines.take_while(|l| !l.is_empty()).collect();
                 let range = head.iter().find_map(|l| l.to_lowercase().strip_prefix("range: bytes=").map(str::to_owned));
-                let range = range.unwrap();
+                let range = range.unwrap_or(format!("0-{}", bytes.len() - 1));
                 let (from, to) = range.split_once('-').unwrap();
                 let part = &bytes[from.parse().unwrap()..=to.parse().unwrap()];
                 asked.lock().unwrap().push(range.clone());
@@ -478,6 +374,7 @@ mod tests {
             url: url.clone(),
             size: bytes.len() as u64,
             sha256,
+            pictures: Vec::new(),
         };
         let right = entry(format!("{:x}", Sha256::digest(&bytes)));
         let run = |entry: &Entry| get(&home, entry, &|_| {}, &AtomicBool::new(false));
@@ -517,10 +414,60 @@ mod tests {
         let pack = |id: &str, version: &str| {
             Manifest::parse(&manifest(version, 1).replace("\"yard\"", &format!("\"{id}\""))).unwrap()
         };
-        let entry = |pack| Entry { pack, url: String::new(), size: 1, sha256: String::new() };
+        let entry = |pack| Entry { pack, url: String::new(), size: 1, sha256: String::new(), pictures: Vec::new() };
         let list = [("a", "1.1.0"), ("b", "1.0.0"), ("c", "2.0.0"), ("d", "1.10.0")].map(|(id, v)| entry(pack(id, v)));
         let installed = [("a", "1.0.0"), ("b", "1.0.0"), ("d", "1.9.0")].map(|(id, v)| pack(id, v));
         let found: Vec<_> = updates(&list, &installed).into_iter().map(|e| e.pack.id).collect();
         assert_eq!(found, ["a", "d"]);
+    }
+
+    /// `ids` as listed stages.
+    fn stages(ids: &[&str]) -> Vec<Entry> {
+        let pack =
+            |id: &&str| Manifest::parse(&manifest("1.0.0", 1).replace("\"yard\"", &format!("\"{id}\""))).unwrap();
+        let entry = |pack| Entry { pack, url: String::new(), size: 1, sha256: "ab".repeat(32), pictures: Vec::new() };
+        ids.iter().map(pack).map(entry).collect()
+    }
+
+    #[test]
+    fn a_pack_published_since_the_last_look_is_new_until_it_is_seen() {
+        let home = crate::test_dir("official-new");
+        assert!(fresh(&home, &stages(&["a", "b"])).is_empty(), "the first list is not news");
+        assert!(fresh(&home, &stages(&["a", "b"])).is_empty());
+        let list = stages(&["a", "b", "c", "d"]);
+        assert_eq!(fresh(&home, &list), ["c", "d"]);
+        assert_eq!(fresh(&home, &list), ["c", "d"], "new until it is seen");
+        record(&home, &list, &["d".to_owned()]);
+        assert_eq!(fresh(&home, &list), ["d"]);
+        record(&home, &list, &[]);
+        assert!(fresh(&home, &list).is_empty());
+        fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn a_picture_is_kept_once_its_hash_is_right_and_goes_with_its_pack() {
+        let home = crate::test_dir("official-picture");
+        let bytes = b"a picture".to_vec();
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let url = serve(bytes.clone(), bytes.len(), asked.clone());
+        let hash = format!("{:x}", Sha256::digest(&bytes));
+        // A picture without a right hash is left out, and the pack stays.
+        let mut pack = manifest("1.0.0", 1);
+        let pictures = format!(r#", "pictures": [{{"url": "{url}", "sha256": "{hash}"}}, {{"url": "x"}}]}}"#);
+        pack.replace_range(pack.rfind('}').unwrap().., &pictures);
+        let (text, key) = signed(&[(pack, "https://x/a.zip", 5, "ab".repeat(32))]);
+        let list = parse(&text, &[key]).unwrap();
+        let [listed] = &list[0].pictures[..] else { panic!("{:?}", list[0].pictures) };
+        assert_eq!(picture(&home, listed).unwrap(), bytes);
+        assert_eq!(picture(&home, listed).unwrap(), bytes);
+        assert_eq!(asked.lock().unwrap().len(), 1, "the second time from the copy");
+        let wrong = Picture { sha256: "cd".repeat(32), ..listed.clone() };
+        assert!(picture(&home, &wrong).unwrap_err().contains("not the published picture"));
+        let kept = || fs::read_dir(home.join("official/.downloads")).unwrap().count();
+        drop_parts(&home, &list);
+        assert_eq!(kept(), 1);
+        drop_parts(&home, &stages(&["a"]));
+        assert_eq!(kept(), 0);
+        fs::remove_dir_all(&home).unwrap();
     }
 }

@@ -25,15 +25,22 @@ Direction agreed 2026-12-21, hosting and order 2026-12-24. Steps 1 and 2 are bui
   redistribution rights are checked per pack.
 - **Hosting.** A public GitHub repository, `rerbr-content`. Its git holds the manifests, the licences' texts, the
   catalogue and `publish.py`; the archives are release assets, one release per pack version (`<id>-1.2.0`). GitHub
-  allows under 2 GiB per file, with no limit on a release's size or on bandwidth. The catalogue is a file on the
-  repository's GitHub Pages, not the GitHub API, which limits calls per address. It holds full URLs, so archives can
-  move without a launcher update; only its own address is built in. Fallback: Cloudflare R2 (10 GB free, no
-  egress charge). No Git LFS (quotas), no server of our own.
+  allows under 2 GiB per file, with no limit on a release's size or on bandwidth. The catalogue is read as
+  committed, from `raw.githubusercontent.com`: not the GitHub API, which limits calls per address, nor GitHub Pages,
+  which redirects to the account's own domain. It holds full URLs, so archives can move without a launcher update; only
+  its own address is built in. Fallback: Cloudflare R2 (10 GB free, no egress charge). No Git LFS (quotas), no server of our own.
 - **Catalogue** (`official/catalogue.rs`). `catalogue.txt`: the Ed25519 signature in hex on the first line, then the
   JSON it signs, `{"packs": [...]}`, each entry the manifest's fields with `url`, `size` and `sha256`. A pack may have
   several versions: a launcher takes the newest it can use, so an old launcher keeps the last one made for it. The
   private key is outside every repository; its public half is `KEYS`, a list, so that a new key can be added a release
   before it is used.
+- **Gallery** (`official/gallery.rs`, user 2026-12-24). Our packs are cards with a picture above the community's in Get more
+  cars and stages; a card opens the pack's pictures, licence and credits. The pictures are `pictures/<id>/*.jpg` in
+  `rerbr-content` (1280x720; `publish.py` alone renews them), listed per pack as `pictures: [{url, sha256}]` under the
+  signature, so they change without a new version; the launcher keeps them in `official/.downloads/`. They show only our
+  own content.
+- **New packs.** `official/.seen.txt` has the ids the player had the chance to see. An id not in it is new: a sidebar card
+  with Show and a ×, and New on its card. The first list read starts the record, so nothing is new then.
 - **Updates.** Cars and stages alike: a card in the launcher's sidebar with one button for all of them (2026-12-24,
   instead of updating cars in the background). Only installed packs, in versions this launcher can use, never during a
   drive.
@@ -64,7 +71,7 @@ Steps:
   file. Every listed source is of the RBR family (RBR install, RSF install, imported DVD). Settings › General shows
   the list (each row: found or not, what it gives first, how many of its stages an earlier source gives, Rescan,
   Remove, move up), Add folder… (refused with the reason without `Cars`/`Maps`) and Import disc image…; the first
-  start's page offers the same, the install found in the usual places, and Start without RBR. A change writes the
+  start's page offers the same, the install found in the usual places, and Continue without it. A change writes the
   file and loads the form again. Remove of an imported source asks whether its files go too.
 - Migration: a player folder without `sources.ini` takes its list from `install_folder` (one source, kind by
   `rsfdata/`) or `no_install = on` (empty); neither is the first start. The window writes the file at its first
