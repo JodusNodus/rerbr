@@ -3,6 +3,7 @@
 //! record the advanced H-shifter reads (GBX1) must offer reverse at rest.
 
 use super::*;
+use rbr_input::shifter::{CarBox, Engagement, Inputs, Shifter, DEFAULT_CLUTCH_THRESHOLD};
 use rbr_recording::gearbox::Gearbox;
 use rbr_recording::input::Input;
 
@@ -30,7 +31,8 @@ fn at_rest(live: &mut Live) -> Seen {
 }
 
 /// From a standstill: the clutch in, gear word `gear` selected, the throttle up, then the clutch out over 2 s. How far
-/// the car went and which way (its displacement), the HUD gear it held and the GBX1 reverse speed at rest.
+/// the car went and which way (its displacement), the HUD gear it held and the GBX1 reverse speed at rest. GBX1's drive
+/// speed must carry the direction (the advanced H-shifter lets reverse in while the car rolls backwards).
 fn launch(live: &mut Live, gear: u8) -> ([f32; 3], u32, Option<f32>) {
     let idle = Input::default();
     let rest = at_rest(live);
@@ -46,6 +48,8 @@ fn launch(live: &mut Live, gear: u8) -> ([f32; 3], u32, Option<f32>) {
             engaged = seen.hud.gear;
         }
     }
+    let speed = seen.gearbox.drive_speed;
+    assert!(if gear == 0 { speed < -0.5 } else { speed > 0.5 }, "gear word {gear}: drive speed {speed}");
     (std::array::from_fn(|i| seen.position[i] - start[i]), engaged, reverse_speed)
 }
 
@@ -66,11 +70,10 @@ fn reverse_backs_up(fiesta: Fiesta) {
     });
 }
 
-/// The advanced H-shifter (the launcher's `h-shifter = advanced`, dog box, neutral unbound) puts reverse in, as the
-/// viewer's frame runs it over the live answer's HUD and GBX1 records: from neutral after the shaft has spun down
-/// (about 3 s with the clutch in), and from first at standstill at once. The seconds it took.
-fn advanced(live: &mut Live, from_first: bool) -> Option<f32> {
-    use rbr_input::shifter::{CarBox, Engagement, Inputs, Shifter, DEFAULT_CLUTCH_THRESHOLD};
+/// The advanced H-shifter (the launcher's `h-shifter = advanced`, neutral unbound) puts reverse in at a standstill, as
+/// the viewer's frame runs it over the live answer's HUD and GBX1 records, from neutral or from first. The seconds it
+/// took.
+fn advanced(live: &mut Live, engagement: Engagement, from_first: bool) -> Option<f32> {
     let idle = Input::default();
     let mut seen = at_rest(live);
     if from_first {
@@ -80,8 +83,7 @@ fn advanced(live: &mut Live, from_first: bool) -> Option<f32> {
         }
         assert_eq!(seen.hud.gear, 2);
     }
-    let mut shifter =
-        Shifter::new(CarBox { engagement: Engagement::Dog, sequential: false }, DEFAULT_CLUTCH_THRESHOLD, true);
+    let mut shifter = Shifter::new(CarBox { engagement, sequential: false }, DEFAULT_CLUTCH_THRESHOLD, true);
     let inputs = |seen: &Seen, lever, clutch| Inputs {
         lever,
         engaged: seen.hud.gear as u8,
@@ -108,13 +110,18 @@ fn advanced(live: &mut Live, from_first: bool) -> Option<f32> {
     None
 }
 
+/// A synchro box takes reverse once the shaft has spun down, or at once from first; a dog box at once.
 fn advanced_reverse(fiesta: Fiesta) {
-    with_fiesta_lives(fiesta, 2, None, None, |mut lives| {
-        let from_neutral = advanced(&mut lives[0], false);
-        let from_first = advanced(&mut lives[1], true);
-        eprintln!("reverse in after {from_neutral:?} s from neutral, {from_first:?} s from first");
-        assert!(from_neutral.is_some_and(|s| s < 4.0), "from neutral: {from_neutral:?}");
+    with_fiesta_lives(fiesta, 3, None, None, |mut lives| {
+        let synchro = advanced(&mut lives[0], Engagement::Synchro, false);
+        let from_first = advanced(&mut lives[1], Engagement::Synchro, true);
+        let dog = advanced(&mut lives[2], Engagement::Dog, false);
+        eprintln!(
+            "reverse in after {synchro:?} s in a synchro box, {from_first:?} s from first, {dog:?} s in a dog box"
+        );
+        assert!(synchro.is_some_and(|s| (1.0..3.0).contains(&s)), "synchro: {synchro:?}");
         assert!(from_first.is_some_and(|s| s < 1.0), "from first: {from_first:?}");
+        assert!(dog.is_some_and(|s| s < 0.5), "dog: {dog:?}");
     });
 }
 

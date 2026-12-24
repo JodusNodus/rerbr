@@ -6,8 +6,9 @@
 //!   revs; short of that the blocker ring holds the gear out without a sound, and far off the gearbox grinds.
 //! - A dog box has no synchro: the dogs go in at once with the clutch in, without it within a wide window of revs,
 //!   and grind outside it.
-//! - Reverse has no synchro in either: it needs the car and the shaft stopped (the clutch held in for a moment, or a
-//!   forward gear first) and grinds until then.
+//! - Reverse has no synchro in either. It goes in at walking pace at most, or while the car rolls backwards; short of
+//!   that it grinds. A dog box takes it at once with the clutch in. In a synchro box the free shaft has to spin down
+//!   first: the clutch held in for a second or two (makers' manuals and bulletins ask for 1 to 3 s), or a forward gear.
 //!
 //! The normal mode is NGP's: the direct gear actions select their gear at once (`bindings`).
 //!
@@ -30,12 +31,13 @@ const SYNCHRO_MATCH: f32 = rpm(300.0);
 const SYNCHRO_GRIND: f32 = rpm(1000.0);
 /// How fast a synchro brings the free shaft to speed, rad/s²: 1000 rpm in 0.15 s.
 const SYNCHRO_RATE: f32 = rpm(1000.0 / 0.15);
-/// How fast the free shaft spins down in neutral, rad/s²: from idle to a stop in about 2 s.
-const SPIN_DOWN: f32 = rpm(400.0);
+/// The time constant of the free shaft spinning down in neutral, s: the oil's drag grows with its speed, so reverse
+/// waits 1.5 s from an 1100 rpm idle and 3 s from 3000 rpm.
+const SPIN_DOWN: f32 = 1.5;
 /// A dog gear goes in without the clutch within this of its speed.
 const DOG_MATCH: f32 = rpm(600.0);
-/// Reverse goes in with the shaft and the car turning slower than this between them.
-const REVERSE_MATCH: f32 = rpm(100.0);
+/// Reverse goes in within this of its speed: with the shaft stopped, a car rolling forward at about 3.7 km/h.
+const REVERSE_MATCH: f32 = rpm(400.0);
 /// The longest frame the shaft model takes, s (after a pause).
 const MAX_FRAME: f32 = 0.1;
 /// How long a selected gear counts as engaged before the HUD reports it, s; then it is selected again.
@@ -168,7 +170,7 @@ impl Shifter {
         self.shaft = match (clutch, engaged, synchronising.and_then(|g| gearbox.engine_speed(g))) {
             (false, _, _) => inputs.engine_speed,
             (true, NEUTRAL, Some(target)) => approach(self.shaft, target, SYNCHRO_RATE * dt),
-            (true, NEUTRAL, None) => (self.shaft - SPIN_DOWN * dt).max(0.0),
+            (true, NEUTRAL, None) => self.shaft * (-dt / SPIN_DOWN).exp(),
             (true, gear, _) => gearbox.engine_speed(gear).unwrap_or(0.0),
         };
         // Out of gear with neutral bound, the gear stays in.
@@ -182,9 +184,15 @@ impl Shifter {
         // A gear the car does not have stays out, as `CDrive::M6840` would turn it into neutral.
         let target = gearbox.engine_speed(lever)?;
         let (error, matched, grinds) = if lever == REVERSE {
-            // The shaft turns the other way to reverse while the car rolls forward.
-            let error = self.shaft + target;
-            (error, error <= REVERSE_MATCH, true)
+            // Reverse turns the shaft backwards while the car rolls forward, and the engine's way while it rolls back.
+            let over = self.shaft + target.copysign(gearbox.drive_speed);
+            let matched = match (clutch, self.gearbox.engagement) {
+                (false, _) => over.abs() <= REVERSE_MATCH,
+                // The gears pick up a free shaft slower than them.
+                (true, Engagement::Synchro) => over <= REVERSE_MATCH,
+                (true, Engagement::Dog) => over - self.shaft <= REVERSE_MATCH,
+            };
+            (over.abs(), matched, true)
         } else {
             let error = (self.shaft - target).abs();
             match self.gearbox.engagement {
@@ -294,33 +302,63 @@ mod tests {
         assert!(s.grind().is_some());
     }
 
+    /// The lever in reverse, out of gear, the engine at 1100 rpm and the car rolling at `drive_speed` (reverse turns
+    /// the shaft at three times it).
+    fn reverse(clutch: f32, drive_speed: f32) -> Inputs {
+        let gearbox = Some(Gearbox { drive_speed, ..gearbox() });
+        Inputs { clutch, gearbox, ..inputs(Some(REVERSE), NEUTRAL, rpm(1100.0)) }
+    }
+
+    /// How long the clutch is in until reverse goes in, the shaft at `shaft` rpm to start with; `None` after 10 s.
+    fn reverse_wait(engagement: Engagement, shaft: f32, drive_speed: f32) -> Option<f32> {
+        let mut s = shifter(engagement);
+        s.update(0.0, Inputs { lever: None, engine_speed: rpm(shaft), ..reverse(0.0, drive_speed) });
+        (1..1000).map(|i| i as f32 * 0.01).find(|&t| {
+            let select = s.update(t, reverse(1.0, drive_speed));
+            assert_eq!(select.is_none(), s.grind().is_some());
+            select == Some(REVERSE)
+        })
+    }
+
     #[test]
-    fn reverse_needs_the_car_and_the_shaft_stopped() {
-        let stopped = Gearbox { drive_speed: 0.0, ..gearbox() };
-        let reverse = |clutch| Inputs { clutch, gearbox: Some(stopped), ..inputs(Some(REVERSE), NEUTRAL, 84.0) };
-        let mut s = shifter(Engagement::Synchro);
-        // The clutch out: the shaft is the engine at idle.
-        assert_eq!(s.update(0.0, reverse(0.0)), None);
-        assert!(s.grind().is_some());
-        // The clutch in: it grinds until the shaft spins down below 100 rpm, about 1.75 s.
-        let mut t = 0.0;
-        while s.update(t, reverse(1.0)).is_none() {
-            assert!(s.grind().is_some());
-            t += 0.05;
-        }
-        assert!((1.6..2.0).contains(&t), "{t}");
-        // Rolling, it grinds however long the clutch is in.
-        let mut s = shifter(Engagement::Synchro);
-        let rolling = Inputs { gearbox: Some(Gearbox { drive_speed: 5.0, ..gearbox() }), ..reverse(1.0) };
-        assert!((0..100).all(|i| s.update(i as f32 * 0.05, rolling).is_none()));
+    fn reverse_in_a_synchro_box_waits_for_the_shaft() {
+        let wait = |shaft, drive_speed| reverse_wait(Engagement::Synchro, shaft, drive_speed);
+        assert!((1.4..1.6).contains(&wait(1100.0, 0.0).unwrap()));
+        assert!((2.9..3.2).contains(&wait(3000.0, 0.0).unwrap()));
+        // Rolling forward it takes longer, and faster than walking pace it grinds on.
+        assert!(wait(1100.0, rpm(80.0)).unwrap() > 2.0);
+        assert_eq!(wait(1100.0, rpm(150.0)), None);
+        // Rolling backwards it takes less, however fast.
+        assert!(wait(1100.0, rpm(-80.0)).unwrap() < 1.0);
+        assert!(wait(1100.0, rpm(-1000.0)).unwrap() < 0.05);
         // A forward gear first stops the shaft: then reverse goes in at once.
         let mut s = shifter(Engagement::Synchro);
-        let first = Inputs { lever: Some(2), ..reverse(1.0) };
-        assert_eq!(s.update(0.0, reverse(0.0)), None);
+        let first = Inputs { lever: Some(2), ..reverse(1.0, 0.0) };
+        assert_eq!(s.update(0.0, reverse(0.0, 0.0)), None);
         assert_eq!(s.update(0.05, first), None);
-        assert_eq!(s.update(0.1, first), Some(2));
-        assert_eq!(s.update(0.2, Inputs { engaged: 2, ..reverse(1.0) }), Some(NEUTRAL));
-        assert_eq!(s.update(0.3, reverse(1.0)), Some(REVERSE));
+        assert_eq!(s.update(0.15, first), Some(2));
+        assert_eq!(s.update(0.2, Inputs { engaged: 2, ..reverse(1.0, 0.0) }), Some(NEUTRAL));
+        assert_eq!(s.update(0.3, reverse(1.0, 0.0)), Some(REVERSE));
+    }
+
+    #[test]
+    fn reverse_in_a_dog_box_goes_in_at_walking_pace() {
+        for drive_speed in [0.0, rpm(120.0), rpm(-120.0), rpm(-1000.0)] {
+            assert_eq!(reverse_wait(Engagement::Dog, 3000.0, drive_speed), Some(0.01));
+        }
+        assert_eq!(reverse_wait(Engagement::Dog, 1100.0, rpm(150.0)), None);
+    }
+
+    #[test]
+    fn reverse_without_the_clutch_needs_matched_revs() {
+        for engagement in [Engagement::Synchro, Engagement::Dog] {
+            // At a standstill the idling engine grinds; rolling back at the engine's speed it goes in.
+            let mut s = shifter(engagement);
+            assert_eq!(s.update(0.0, reverse(0.0, 0.0)), None);
+            assert!(s.grind().is_some());
+            assert_eq!(s.update(0.1, reverse(0.0, rpm(-1000.0))), None);
+            assert_eq!(s.update(0.2, reverse(0.0, rpm(-350.0))), Some(REVERSE));
+        }
     }
 
     #[test]
