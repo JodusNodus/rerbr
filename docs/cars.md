@@ -20,6 +20,7 @@ vw-golf-ii-gti-16v-gra/
 │       ├── vw-golf-ii-gti-16v-gra_settings.ini                the lamps' light points
 │       ├── vw-golf-ii-gti-16v-gra_shader_settings_clear.ini   lighting values per material class
 │       ├── vw-golf-ii-gti-16v-gra_gauges.ini                  dial needles (optional)
+│       ├── gauges/                                            a working digital display (optional)
 │       ├── textures/                                          DDS files
 │       └── skins/<livery>/                                    liveries (optional)
 └── Engine/                               the engine's sound, steady loops (optional)
@@ -104,6 +105,10 @@ needle at its `from`. The readings:
 | `volts` | the electrical system, V | 13.8 running, 12.4 stopped, 10.5 on the starter |
 
 There is no fuel reading: the cars carry no fuel. A car on NGP has no oil values and shows 95 °C and 4 bar.
+
+`gauges/` makes a display's digits, bars and lamps work: one variant of an RBRHUD gauge (`rbr_formats::rbrhud` lists its
+elements) with its `config1.ini`, sprite atlas and textures side by side. The config's `texture` is the display's
+file in the model's `textures/`, which shows wherever the gauges are off.
 
 Collision bodies are convex and closed, with at most 30 vertices and 56 faces each (**checked**; the physics' grid
 holds no more), faces wound inwards. `c_e_body` carries the damage zone map. A part's body is centred on its own

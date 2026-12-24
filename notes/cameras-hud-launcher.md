@@ -153,6 +153,8 @@ Data in `rbr_formats::rbrhud`, drawing in `rbr_render::dials` (toggle: `dials`);
 
 - A car copied into ReRBR's own folder has no `Plugins/RBRHUD` beside it: its gauges come from the game install's,
   read in place (`load_dials` in the viewer's `scene.rs`; the M3 E36 GrpA drew none before, 2026-11-01).
+- Ours: a model folder may carry its own gauge, `Cars/<car>/gauges/` as one variant (`rbrhud::OWN`,
+  [docs/cars.md](../docs/cars.md)), for a digital dash. A gauge installed for the car in RBRHUD comes before it.
 
 ### Needle meshes (ours)
 
