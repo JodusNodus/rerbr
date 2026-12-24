@@ -2422,6 +2422,16 @@ Lighting, in pieces (each measured on its own before the merge):
   (shadow thread) 0.49 to 0.26. Layers drawn per frame 1, 1/2, 1/4 to 0.56, 0.29, 0.17 (chase); the first's redraws are
   the swaying chase camera and the crew or car mesh that casts (set on about 1 frame in 6, drawn fresh as before).
   Video frames against before: under 0.008% of pixels more than 10% apart, scattered (compression).
+- Still casters apart (2026-12-24, `sun::Due`, `sun::Onto`, `CascadesDrawn::repaint`): in a cascade that something moves in (a
+  spectator, the tape in the wind) the casters that never moved (`MeshGrid::moves`) are drawn once into a map of their own;
+  on the cascade's turn that map comes back where the moving ones were last drawn (a rectangle each, `fs_still`) and they
+  alone are drawn again. The maps (as large as the cascades: 144 MB on Ultra) are made when the first caster moves. Before, one
+  person by the road drew the whole wood again: the user's drive on Theux 4.6 to 5.1 ms a frame past the crowds, 3.5 to 4 past
+  the tape, 0.2 elsewhere (3440x1440 Ultra). Its replay at the crowd (offscreen clocks): 9.1-9.7 to 1.0-1.6 ms, over 3 s 4.55 to
+  1.17. Exact: 31 replay frames identical to the maps drawn whole; a held cascade now keeps its matrix while a caster moves in it
+  (it was fitted anew each time), so the mirrors, which read it behind the car, show other edges of its reach there.
+- Open: the mirrors show a sunlit band with straight edges across a shaded road just behind the car, where the first cascade ends
+  (Theux replay, 72 s; before and after the change above).
 - Cascade blend (2026-12-14, `CASCADE_BLEND` in `shader.wgsl`, `mask_sun`): the main view's mask fades the last 20% of
   each cascade's reach (11.2-14, 36-45, 120-150 m) into the next layer, as the common engines' cascade transition, so the
   first cascade's soft penumbrae and leaf flecks no longer turn into the second's hard texel-filtered edges at a line
