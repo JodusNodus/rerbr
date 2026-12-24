@@ -4,8 +4,7 @@
 use egui::{Align, Color32, Frame, Id, Layout, Margin, RichText, Sense, Stroke, Ui, Vec2};
 
 use crate::kit;
-use crate::pages::{Choice, Page, Section};
-use crate::physics::PhysicsProfile;
+use crate::pages::{Fix, Page, Section};
 use crate::theme::*;
 use crate::Form;
 
@@ -130,25 +129,19 @@ impl Form {
         });
     }
 
-    /// The status area: the sources, the physics, what the install lacks (with its fix), the status text and
-    /// the update link.
+    /// The status area, empty while all is well: a game folder that is gone, what is missing to drive (with its fix), the
+    /// status text, a newer ReRBR and the packs' notices.
     fn status_ui(&mut self, ui: &mut Ui, open: &mut Option<Page>) {
         let readiness = self.readiness();
         Frame::new().inner_margin(Margin { left: 10, right: 10, top: 10, bottom: 12 }).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = 7.0;
-            // Without a source the content comes from the player's folder, not from an install.
-            let sources = self.sources.as_ref().map_or(0, |list| list.sources.len());
-            if self.no_install {
-                kit::status_dot(ui, GOOD, "No RBR source: cars and stages from your files");
-            } else if self.game_folder_found(ui.ctx()) {
-                kit::status_dot(ui, GOOD, &format!("{sources} source{}", if sources == 1 { "" } else { "s" }));
-            } else {
-                kit::status_dot(ui, ERROR, "First source not found");
-            }
-            let physics = self.drive_physics();
-            if physics != PhysicsProfile::Ngp {
-                kit::status_dot(ui, WARN, physics.label());
+            if !self.no_install && !self.game_folder_found(ui.ctx()) {
+                kit::status_dot(ui, ERROR, "Your Richard Burns Rally folder was not found");
+                if self.page != Page::Settings && ui.button(Fix::Settings.label()).clicked() {
+                    self.apply(Fix::Settings);
+                    *open = None;
+                }
             }
             match &readiness {
                 Some(issue) => {
@@ -168,7 +161,7 @@ impl Form {
             }
             ui.with_layout(Layout::top_down(Align::Min), |ui| {
                 crate::update::link(ui);
-                self.pack_updates_ui(ui);
+                self.pack_notices_ui(ui);
             });
         });
     }

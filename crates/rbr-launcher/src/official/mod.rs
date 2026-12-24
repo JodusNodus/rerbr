@@ -1,7 +1,7 @@
 //! ReRBR's own content packs (`docs/packs.md`): a car's folder (`docs/cars.md`) or a BTB stage's with a manifest
 //! ([`MANIFEST`]) in it. An installed pack is that folder in `<player>/official/`, apart from what the player added
 //! themselves; the manifest in it is the record of its version. The Add installs one (`content::kind::pack`), and
-//! `rerbr --pack` makes the archive to publish, checked by installing it; [`catalogue`] downloads the published ones.
+//! `rerbr --pack` makes the archive to publish, checked by installing it; [`catalogue`] downloads the published ones, which [`gallery`] shows.
 
 use std::fs::{self, File};
 use std::io::{self, Write};
@@ -15,6 +15,7 @@ use crate::content::kind::pack;
 use crate::job::{with_path, Temp};
 
 pub mod catalogue;
+pub mod gallery;
 
 /// The packs' folder in the player's folder: `vehicles/<folder>/` and `tracks/<folder>/`, as the player's own.
 pub const DIR: &str = "official";

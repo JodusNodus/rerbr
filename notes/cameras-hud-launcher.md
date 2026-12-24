@@ -172,6 +172,10 @@ explicit fog keeps it (`drive_page::looks`, 2026-12-21).
 Pages and policy in `crates/rbr-launcher/src/` (`main.rs` doc: command line, weather rules, volumes, co-driver
 sources). Start runs the viewer with `rbr-standalone --live --boot` as child processes (`command.rs`).
 
+- ReRBR stands on its own (user, 2026-12-24): no RBR install and no NGP are normal, never a status or a warning. Without a
+  usable NGP 7.4.778 (`Form::find_ngp_problem`: no archive, or its DLL) the drives run on Experimental (Physical)
+  (`Form::drive_physics`), the saved choice kept for when it is there; only `--physics ngp` is then refused. What blocks a
+  drive (`Form::lacks`) is no car or no stage, with Get cars… or Get stages…. The launch footer names the physics.
 - Settings > General > Physics offers NGP 7 (default) and Experimental (Physical). The launcher saves
   `[launcher] physics = ngp` or `physical`. `Settings::parse` migrates the former switch's `experimental`,
   `experimental-brush` and `experimental-path` to `physical`. Existing recordings retain their original profiles.
@@ -263,13 +267,14 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   RBR Czech installers: Peklo, Pribram (O variant left out) and Sturec added, Manukau refused as encrypted.
 - NGP: only 7.4.778 is read (`notes/ngp.md`). Settings' "Download NGP 7.4.778…" keeps its `NGP.dll` and
   `physics.rbz` in `<files>/NGP 7.4.778/` and writes no game folder, RSF's 7.5.779 or a plain 1.02 alike; the
-  sidebar's status area offers the download from every page, and with both NGP paths unset a kept copy is used
+  Physics panel and the first start's last step offer it as optional, and with both NGP paths unset a kept copy is used
   (`ngp_install::KEPT`; user decision 2026-11-03); `--download-ngp` too. No player path writes an existing game or
   RSF folder (audit 2026-11-03; the DVD import writes only into `<files>/sources/`), and the Sources list says so; with no `HOME`/
   `APPDATA` the player's folder falls back to the launcher's own folder (`home::dir`).
 - First start (user decision 2026-12-05, `welcome.rs`): three steps in the redesign's look, centred, no sidebar:
-  1 Your files (the files' folder with Change…), 2 Your game (the install found as the primary choice, then Add
-  folder, the DVD image, no game; `sources::ui::Panel`'s pieces), 3 Ready to drive (`Page::Welcome` on the form:
+  1 Your files (the files' folder with Change…), 2 Richard Burns Rally, optional (the install found as the primary
+  choice, then Add folder, the DVD image; `sources::ui::Panel`'s pieces; Continue without it), 3 Ready to drive
+  (`Page::Welcome` on the form:
   Settings' `readiness_panel` plus a missing program, which no row covers; Start driving, or Finish later to
   Settings). A saved list that does not load opens on step 2 with why. Get cars… stays on step 3; the cars offer
   and the gamepad's Controls offer wait until it is left. Shots: `first-start*.png`.
@@ -286,8 +291,8 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   move to `/dev/shm` and back, `--screenshot` `data-folder-*.png`.
 - Shell (user decision 2026-11-18, the redesign; `pages.rs`, `sidebar.rs`, `theme.rs`, `kit.rs`): a 220 px sidebar
   in place of the tab rows and the status bar. Drive (Rally, Circuit, Championship, School), Library
-  (Cars and Stages with their counts, Co-drivers, Replays (user, 2026-11-18)), a status area (game folder found, Experimental physics, the
-  readiness issue with its fix button, the status text, the update link), then Import and Settings. Settings' General, Controls and Graphics & sound are a segmented
+  (Cars and Stages with their counts, Co-drivers, Replays (user, 2026-11-18)), a status area, empty while all is well (a game folder that is
+  gone, the readiness issue with its fix button, the status text, the update link, the packs' notices), then Import and Settings. Settings' General, Controls and Graphics & sound are a segmented
   control under the page title; the sidebar item opens the last of them (`Form::last_pages`, indexed by
   `pages::Section`). Car setup is in no group: `Form::open_setup` records the opener (`setup_from`) for its back
   link; the Cars inspector's Setups › Manage… opens it for that car (`Form::open_car_setup`, `setup_car`) without
@@ -333,7 +338,7 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
 - Settings and Co-drivers pages (2026-11-18, the redesign; `settings_page.rs`, `controls_page.rs`, `graphics_page.rs`,
   `codriver_page.rs`): grouped row panels (`kit::panel`, `Rows::row` / `switch_row`), two columns under the Settings
   tabs, each page scrolling (`kit::body`). General: status rows (✔, or ⚠ in the warning colour with its fix button) for
-  the folder, NGP, cars and wheel (named from `ControlsPage::pad_names`); the Experimental group is main's three switches
+  cars, stages and wheel (named from `ControlsPage::pad_names`); the Experimental group is main's three switches
   (force feedback from the tyres, engine, brush tyre), each with its help and "What is this?" link; Advanced
   collapses; the files folder and its Open link are the pinned footer. Controls: every action a row ("Not set" + Bind,
   or the input as a button that rebinds, a live meter, Clear), gears each their own row, aids/head gasket/force

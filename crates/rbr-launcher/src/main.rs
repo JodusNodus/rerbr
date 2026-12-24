@@ -349,7 +349,7 @@ fn run() -> Result<(), String> {
         crash::hook(home.join(home::LOGS));
         update::start();
         if missing.is_none() {
-            official::catalogue::start(home.clone());
+            official::catalogue::read(home.clone());
         }
         // The window opens without a game too, to choose its folder.
         let mut form = match missing {
@@ -385,8 +385,8 @@ fn run() -> Result<(), String> {
             }
         }
         form.log_missing_programs();
-        if let Some(issue) = form.no_ngp() {
-            println!("{issue}");
+        if let Some(issue) = form.lacks() {
+            println!("{}", issue.text);
         }
         for car in &catalog.cars {
             if let Some(reason) = car.unavailable() {
@@ -536,6 +536,8 @@ struct Form {
     setup_car: Option<usize>,
     /// The Get more modal open over the Cars, Stages or Co-drivers page.
     get_more: Option<get_page::GetMore>,
+    /// The pack open in its own view over Get more.
+    pack_view: Option<official::gallery::View>,
     /// Content > Cars and Content > Stages.
     cars_page: cars_page::CarsPage,
     stages_page: stages_page::StagesPage,
@@ -753,6 +755,8 @@ struct Form {
     /// The archive's NGP revision (none: not NGP's), its name (`install::ngp_label`), and the car numbers it has NGP
     /// cars in (`catalog::ngp_cars`).
     ngp_revision: Option<u32>,
+    /// Why NGP 7 can't drive ([`Form::find_ngp_problem`]), as last looked: with one the drives run our own physics.
+    ngp_problem: Option<String>,
     ngp_label: String,
     ngp_cars: Vec<u32>,
     marker: MarkerSettings,
@@ -798,6 +802,7 @@ impl Form {
         let archive = self.ngp_archive();
         self.ngp_revision = install::ngp_revision(Path::new(&archive));
         self.ngp_label = install::ngp_label(self.ngp_revision);
+        self.ngp_problem = self.find_ngp_problem();
         self.ngp_cars = catalog::ngp_cars(Path::new(&archive));
         let name = self.car().map(|c| c.name.clone());
         self.catalog.offer(&self.ngp_cars);
@@ -813,9 +818,18 @@ impl Form {
         self.catalog.cars.get(self.car)
     }
 
-    /// The physics the drives run: the session's `--physics`, else the saved choice.
+    /// The physics the drives run: the session's `--physics`, else the saved choice where NGP 7 can drive, else our own.
     fn drive_physics(&self) -> physics::PhysicsProfile {
-        self.session_physics.unwrap_or(self.physics)
+        let ours = physics::PhysicsProfile::Physical;
+        self.session_physics.unwrap_or(if self.ngp_problem.is_none() { self.physics } else { ours })
+    }
+
+    /// Why NGP 7 can't drive: it is not installed, or what is wrong with its DLL.
+    fn find_ngp_problem(&self) -> Option<String> {
+        match self.ngp_revision {
+            None => Some("Not installed.".into()),
+            Some(_) => self.ngp_dll.problem(&self.data, &self.game_root()),
+        }
     }
 
     /// NGP's `physics.rbz`: the field's, else the first source's with NGP.

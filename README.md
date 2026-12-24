@@ -92,12 +92,13 @@ Development happens mostly on macOS and Linux, so Windows may have more bugs for
      it: press **Done**, then **Open Anyway** in System Settings → Privacy & Security.
    - **Linux** x86_64: `chmod +x` the `.AppImage` and start it. It needs FUSE 2 or 3; without it, add
      `--appimage-extract-and-run`.
-2. **Start it** and add your sources ([below](#your-sources)). The launcher takes it from there.
+2. **Start it.** The launcher takes it from there: **Get cars…** and **Get stages…** download ReRBR's own and list the
+   community's. If you have Richard Burns Rally, add it too ([below](#adding-richard-burns-rally)).
 
-### Your sources
+### Adding Richard Burns Rally
 
-ReRBR's stages and cars come from your sources (Settings › General › Sources), first to last. Where two have the
-same stage or car, the first one's is used:
+ReRBR also plays the stages and cars of your own installs (Settings › General › Richard Burns Rally), first to last.
+Where two have the same stage or car, the first one's is used:
 - **A RallySimFans or other RBR install.** This is the easiest: it has the game, NGP, and the community's cars and
   stages. It is read in place and never written.
 - **The DVD image, and no Windows at all:** the retail stages, cars and rally school come from the game's disc
