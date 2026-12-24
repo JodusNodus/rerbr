@@ -351,8 +351,8 @@ mod tests {
         assert!(less[0] < 0.9 * plain[0] && less[1] < 0.9 * plain[1], "{less:?} against {plain:?}");
     }
 
-    /// The checks' car's core, the Golf's, states no pressure, its default setups do: an edited wheel's built tyre follows its setup's, the
-    /// others keep the default setup's.
+    /// The checks' car's core, the Golf's, states no pressure, its default setups do: an edited wheel's built tyre
+    /// follows its setup's, the others keep the default setup's.
     #[test]
     fn a_golf_pressure_step_sets_the_wheel_s_running_pressure() {
         let Some(spec) = checks_spec() else { return };

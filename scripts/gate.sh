@@ -1,6 +1,7 @@
 #!/bin/bash
-# The physical car's driving gate, on the checks' car (scripts/checks-car.sh) and repository data. --rebaseline also writes the measured values as the baseline
-# data/playground-gate.csv compares them with (after a deliberate change to the car or the courses).
+# The physical car's driving gate, on the checks' car (scripts/checks-car.sh) and repository data. --rebaseline also
+# writes the measured values as the baseline data/playground-gate.csv compares them with (after a deliberate change to
+# the car or the courses).
 set -euo pipefail
 [ -n "${RBR_HEAVY:-}" ] || exec "$(dirname "$0")/heavy.sh" "$0" "$@"
 cd "$(dirname "$0")/.."

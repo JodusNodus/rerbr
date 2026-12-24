@@ -722,7 +722,7 @@ struct Form {
     hdr_peak: u32,
     /// The viewer writes a performance log to the player's `logs` folder (`viewer --perf-log`).
     perf_log: bool,
-    /// The installed ReRBR packs, as of the load.
+    /// The installed ReRBR packs, as of the load or the last car removed.
     packs: Vec<official::Manifest>,
     /// The Custom weather's start time (`viewer --clock`).
     start_time: time_of_day::StartTime,
