@@ -41,6 +41,8 @@ const POSITION: u32 = 0u;
 const UV2: u32 = 8u;
 const NORMAL: u32 = 10u;
 const SPECULAR_Y: u32 = 14u;
+// The occlusion, the sky direction and the bounce's two words.
+const BAKED: vec2<u32> = vec2<u32>(16u, 20u);
 
 fn store(at: u32, v: vec3<f32>) {
     vertices[at] = bitcast<u32>(v.x);
@@ -81,6 +83,10 @@ fn skin(@builtin(global_invocation_id) id: vec3<u32>) {
         store(at + POSITION, (m * vec4<f32>(r.position, 1.0)).xyz);
         let n = (m * vec4<f32>(r.normal, 0.0)).xyz;
         store(at + NORMAL, select(vec3<f32>(0.0), normalize(n), dot(n, n) > 0.0));
+    }
+    // The stage's bakes take the crew for scenery at its origin; `cabin.wgsl` would read them as the cabin's own.
+    for (var k = BAKED.x; k < BAKED.y; k++) {
+        vertices[at + k] = 0u;
     }
     vertices[at + UV2] = bitcast<u32>(params.seen.x);
     vertices[at + UV2 + 1u] = bitcast<u32>(params.seen.y);
