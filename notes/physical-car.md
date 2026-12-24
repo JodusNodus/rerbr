@@ -180,7 +180,7 @@ Ends (Marker = the finish line, Format = the school's own end: the box, the stop
 | 5 | the ride, 4 | the ride, 4 | the ride, 4 |
 | 6 | latch (-248.9, 72.8), 0 | not re-run (spec car absent) | latch at 18.6 s (-249, 73), 0 |
 | 7, 8, 9, 12, 13, 14, 15 | finish, 0 | finish, 0 | finish, 0 |
-| 11 | box, 4 | box, 3 | box, 4 |
+| 11 | box, 4 | box, 3 (0 on tyres from 35 °C, 0.4 s later, 2026-12-24) | box, 4 |
 
 What differs from NGP is the pilot's driving. Lessons 1, 3 and 6 end on both by the bank's trip latch (`latched_a`, set by
 `Checkpoint` on a wall's crossed emit, flags 6): the pilot's car leaves the lesson's lane (lesson 3's: two thin emitting brake
