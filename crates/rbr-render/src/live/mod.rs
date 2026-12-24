@@ -155,6 +155,8 @@ pub struct Live {
     sounds: Vec<Inputs>,
     /// The `CSigCarDamage` emits of the frames that came back, in step order, until [`Live::take_impacts`].
     impacts: Vec<CarDamage>,
+    /// The co-driver's calls ([`Live::take_calls`]).
+    calls: Vec<(u32, f32)>,
     /// Whether the school flow moved since the school speech was taken, and the ids `Trigger` queued since
     /// ([`Live::take_school_speech`]).
     school_stop: bool,
@@ -244,6 +246,7 @@ impl Live {
             events: Vec::new(),
             sounds: Vec::new(),
             impacts: Vec::new(),
+            calls: Vec::new(),
             rescue_called: false,
             clock: StepClock::default(),
             hub: None,
@@ -362,6 +365,12 @@ impl Live {
         std::mem::take(&mut self.impacts)
     }
 
+    /// The calls the co-driver fired since the last call: the step each came with and about how long it takes to say, s
+    /// (the voice may be off or on another thread: his mouth does not wait for it).
+    pub fn take_calls(&mut self) -> Vec<(u32, f32)> {
+        std::mem::take(&mut self.calls)
+    }
+
     /// Whether the school flow moved since the last call (brief -> driving -> ended, or a restart) and the ids
     /// `Trigger` queued since, in order.
     pub fn take_school_speech(&mut self) -> (bool, Vec<u32>) {
@@ -424,6 +433,8 @@ impl Live {
             answer.sound.as_ref().map(|s| s.sound.speed),
         ) {
             for call in driver.step_hud(x, speed) {
+                let seconds = 0.7 + if call.called > 0.0 { 0.5 } else { 0.0 } + if call.link { 0.25 } else { 0.0 };
+                self.calls.push((frame_step(&frame), seconds));
                 let notes = driver.notes();
                 let note = notes[call.note];
                 if let Some(symbol) = crate::hud::pace::custom_symbol_in(notes, call.note) {
@@ -557,6 +568,7 @@ impl Live {
         self.events.clear();
         self.sounds.clear();
         self.impacts.clear();
+        self.calls.clear();
         self.rescue_called = false;
         self.interactive_poses.clear();
         self.hud_model = self.hud_model.fresh();
