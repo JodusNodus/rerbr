@@ -7,7 +7,7 @@ use super::shadows::Casting;
 use crate::gpu_util;
 use crate::sky_occlusion::{self, Tiles, BATCH, SIZE, TILE};
 use crate::stage::Layer;
-use crate::sun::{self, SunShadow};
+use crate::sun::{self, Onto, SunShadow};
 use bytemuck::{cast_slice, Pod, Zeroable};
 use glam::{Mat4, Vec3};
 use wgpu::util::DeviceExt;
@@ -35,7 +35,7 @@ pub(super) fn bake(
         meshes.iter().filter(|m| m.layer != Layer::Sky && !m.car && m.in_car.is_none()).filter_map(|m| m.bounds);
     let Some(tiles) = Tiles::of(receivers).and_then(|t| t.near(driveline)) else { return 0 };
     let maps = SunShadow::with_layers(device, texture_layout, SIZE, BATCH);
-    let casting = Casting { meshes, grid: None, buffers, sun: &maps, queue };
+    let casting = Casting { meshes, grid: None, movers: None, buffers, sun: &maps, queue };
 
     let params = gpu_util::uniform_buffer(device, "sky occlusion", size_of::<Params>());
     let matrices = gpu_util::uniform_buffer(device, "sky occlusion maps", BATCH * size_of::<Mat4>());
@@ -151,7 +151,8 @@ pub(super) fn bake(
             queue.write_buffer(&map_of, 0, cast_slice(&map_cells));
             let mut encoder = device.create_command_encoder(&Default::default());
             for (k, &matrix) in batch_matrices.iter().enumerate().take(batch.len()) {
-                casting.draw_layer_of(&mut encoder, k, matrix, None, drop, |m| !backdrop_run || m.layer == Layer::Sky);
+                let keep = |_: usize, m: &GpuMesh| !backdrop_run || m.layer == Layer::Sky;
+                casting.draw_layer_of(&mut encoder, k, matrix, None, drop, Onto::Map, keep);
             }
             dispatch(&mut encoder.begin_compute_pass(&Default::default()), &accumulate, &accumulate_groups);
             queue.submit([encoder.finish()]);

@@ -33,9 +33,21 @@ pub(super) struct MeshGrid {
     still: Vec<Option<(Vec3, Vec3)>>,
     /// The meshes shown, hidden or given anew since [`MeshGrid::take_touched`] (the sun's held cascades, [`super::shadows::Movers`]).
     touched: Vec<u32>,
+    /// Whether one of those had stood still till then.
+    began: bool,
 }
 
 impl MeshGrid {
+    /// Whether mesh `index` moves (or did once): the sun's still casters' maps do without it ([`crate::sun::Onto`]).
+    pub(super) fn moves(&self, index: usize) -> bool {
+        self.moved.get(index).copied().unwrap_or(false)
+    }
+
+    /// The meshes that move, ascending.
+    pub(super) fn moving(&self) -> impl Iterator<Item = usize> + '_ {
+        self.moved.iter().enumerate().filter_map(|(index, &moved)| moved.then_some(index))
+    }
+
     /// Mesh `index`'s box was given anew: from now on it is looked at by every pass.
     pub(super) fn moved(&mut self, index: usize) {
         self.touch(index);
@@ -50,12 +62,13 @@ impl MeshGrid {
 
     /// Mesh `index` was shown, hidden or given anew.
     pub(super) fn touch(&mut self, index: usize) {
+        self.began |= !self.moves(index);
         self.touched.push(index as u32);
     }
 
-    /// The meshes shown, hidden or given anew since the last call.
-    pub(super) fn take_touched(&mut self) -> Vec<u32> {
-        std::mem::take(&mut self.touched)
+    /// The meshes shown, hidden or given anew since the last call, and whether one of them had stood still till then.
+    pub(super) fn take_touched(&mut self) -> (Vec<u32>, bool) {
+        (std::mem::take(&mut self.touched), std::mem::take(&mut self.began))
     }
 
     /// Makes the grid again over `meshes` if they or the moving ones changed.
@@ -103,6 +116,7 @@ impl MeshGrid {
             always,
             still,
             touched: std::mem::take(&mut self.touched),
+            began: self.began,
         };
     }
 

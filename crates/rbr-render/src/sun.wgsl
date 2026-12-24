@@ -123,3 +123,9 @@ fn vs_coarse(@builtin(vertex_index) index: u32) -> @builtin(position) vec4<f32> 
 fn fs_coarse(@builtin(position) at: vec4<f32>) -> @builtin(frag_depth) f32 {
     return textureLoad(coarse, vec2<i32>(at.xy) / 2, 0);
 }
+
+// The still casters' map laid back texel by texel where the moving ones were drawn (`sun::Still`).
+@fragment
+fn fs_still(@builtin(position) at: vec4<f32>) -> @builtin(frag_depth) f32 {
+    return textureLoad(coarse, vec2<i32>(at.xy), 0);
+}
