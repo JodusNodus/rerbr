@@ -12,7 +12,7 @@ use rerbr_car_contract::{CarPhysics, WheelRead};
 
 use super::car::Physical;
 use super::damage::Strike;
-use super::rest::{CYLINDER_FIRES, SENSOR_BRAKES, SENSOR_SCALE};
+use super::rest::{self, CYLINDER_FIRES, SENSOR_BRAKES};
 use crate::physics::contacts::StepContacts;
 
 /// `CCar` +0x17c, the drive-line parameter the viewer reads from the frame's car block (`playback/drive.rs`).
@@ -200,14 +200,14 @@ impl Physical {
     /// wheels' mean spin and the loads, the clutch's torque at the crank and at the diff. The diff's tooth word
     /// `p[3]` is the final drive's pinion teeth from its ratio ([`Rest`]: the spec has no tooth counts, as for the
     /// gears'). The engine's other words are a healthy engine's (no misfire, every cylinder firing, the turbo's are the
-    /// engine model's, set by the picture), the sensors a healthy car's. The tyre blocks, the dampers
-    /// and the strut velocities are ours too ([`tyre_block`], [`damper_words`]), each wheel's slot and owner id its number.
+    /// engine model's, set by the picture), the battery [`Physical::volts`], the brakes a healthy car's. The tyre
+    /// blocks, the dampers and the strut velocities are ours too ([`tyre_block`], [`damper_words`]), each wheel's slot and owner id its number.
     pub fn sound(&self) -> Sound {
         let drive = self.car.drive();
         let mut sound = Sound {
             speed: self.pose().speed(),
             water: self.water(),
-            battery: SENSOR_SCALE * rbr_recording::sound::BATTERY_SCALE,
+            battery: self.volts(),
             brakes: SENSOR_BRAKES,
             ..Sound::default()
         };
@@ -247,8 +247,24 @@ impl Physical {
         self.car.engine_heat().coolant() - 273.15
     }
 
+    /// The electrical system's voltage the dash and the sound read ([`rest::volts`]), cranking as the sound's starter
+    /// word has it.
+    pub fn volts(&self) -> f32 {
+        rest::volts(self.car.drive().engine_speed, self.starter_word > 0.0)
+    }
+
+    /// The oil's temperature and pressure the dash reads, from the engine heat model.
+    pub fn oil(&self) -> rbr_recording::dash::Oil {
+        let heat = self.car.engine_heat();
+        rbr_recording::dash::Oil {
+            temperature: heat.oil() - 273.15,
+            pressure: heat.oil_pressure(self.car.drive().engine_speed),
+        }
+    }
+
     /// The dash's inputs: the drive-line parameter, the motion, whether the engine runs, the water
-    /// ([`Physical::water`]) and the boost are ours; the sensors (brakes, engine gate, battery) a healthy car's. The boost is the engine model's
+    /// ([`Physical::water`]), the oil, the voltage and the boost are ours; the brakes and the engine gate a healthy
+    /// car's. The boost is the engine model's
     /// charge pressure (Pa) on a turbo car, 0 on another, as NGP's gauge reads; the `curve` model has none (0).
     pub fn dash_state(&self) -> rbr_recording::dash::DashState {
         let pose = self.pose();
@@ -266,9 +282,10 @@ impl Physical {
             water: self.water(),
             brakes: SENSOR_BRAKES,
             engine: 1.0,
-            battery: SENSOR_SCALE,
+            battery: self.volts() / rbr_recording::sound::BATTERY_SCALE,
             boost: if turbo { engine.boost_pressure } else { 0.0 },
             engine_runs: self.car.drive().engine_speed > 0.0,
+            oil: Some(self.oil()),
         }
     }
 

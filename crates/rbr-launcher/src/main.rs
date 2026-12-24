@@ -105,11 +105,11 @@
 //! key for each driving action. Click a binding, then move a wheel axis or press a button, or press a key; Escape cancels.
 //! The launcher opens on it when a gamepad is connected and nothing drives from one yet. They are kept in the same
 //! file's `[controls]` section, saved on every change, and the viewer reads that file (`viewer --bindings`); the
-//! viewer, not the launcher, reads the inputs while driving. The advanced H-shifter
-//! (`rbr_input::shifter`) and the four driver aids are set there too. With it on, the Drive page's Gearbox row picks
-//! each car's gearbox (sequential until picked; `[gearbox]` in the settings file): for an H-pattern one the launcher
-//! turns clutch help and the automatic gearbox off and passes the gearbox and the grind sample from RBRControls'
-//! folder in the game folder (`command::shifter_args`); a sequential car keeps its aids and the shifter stays off.
+//! viewer, not the launcher, reads the inputs while driving. The advanced H-shifter (`rbr_input::shifter`) and the four
+//! driver aids are set there too. With it on, a car has the gearbox its spec states, else the one the Drive page's
+//! Gearbox row picks (sequential until picked; `[gearbox]` in the settings file): for an H-pattern one the launcher
+//! turns clutch help and the automatic gearbox off and passes the gearbox and the grind sample from RBRControls' folder
+//! in the game folder (`command::shifter_args`); a sequential car keeps its aids and the shifter stays off.
 //!
 //! The menu's race options (`rbr_gameplay::race_options`): the Drive page's damage level, which also sets the
 //! outside-assistance penalty, and the Controls page's four driver aids, passed as `rbr-standalone --damage`,

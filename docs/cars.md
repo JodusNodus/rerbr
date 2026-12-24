@@ -36,7 +36,8 @@ vw-golf-ii-gti-16v-gra/
   `cars\<id>\textures\<file>` and each file is there.
 - **Paint and liveries (checked).** The model's own textures are its first paint. Each further livery is
   `skins/<livery>/textures/` with only the textures that differ, each replacing one of the model's by name. The
-  launcher offers them by folder name beside "Original". The Golf's own paint is plain red; `heritage` is its livery.
+  launcher offers them by folder name beside "Original". Our cars' own paint is plain, the Golf's
+  red and the Alpine's blue; each has the livery `heritage`, after its period works car.
 - **Sound (checked).** `Engine/` holds seamless loops at steady rpm: `ext` as heard outside or `int` in the car, `on` or
   `off` the throttle, mono OGG Vorbis at 44.1 kHz, at least two rpm for each of the four. A loop holds a whole number of
   engine cycles (two turns each) and starts at the same crank angle as the others, so they cross over in step.
@@ -50,7 +51,8 @@ vw-golf-ii-gti-16v-gra/
 
 The car description of `rbr-car-spec` (`notes/car-model.md`): `name`, `group`, `year`, the physics core (mass,
 inertia, engine, driveline, suspension, tyres, brakes, aero, setups) and `lights`. **Checked:** it reads, and `name`,
-`group`, `year` and the drive layout are set.
+`group`, `year`, the drive layout and the gearbox are set: `driveline.gearbox_kind`, and for an `h_pattern` box
+`driveline.gear_engagement` (`synchro` or `dog`). The advanced H-shifter uses that gearbox; the player does not pick one.
 
 A car we ship holds the core alone, no simulator namespace (**checked**). NGP's physics needs an `ngp` namespace;
 the launcher fills it on the player's machine from the NGP packs the player has, keeping the core.
@@ -76,6 +78,22 @@ The crew sit upright on their nodes, their hips 19 cm above; the driver slides u
 car a seat node turned back about its x axis (more than 2 degrees) is a reclined seat: the figure leans back by that
 angle about the hips, looking ahead, the legs rising by a third of it, and the driver stays where the node puts him.
 Place the node so that his hands reach the wheel (0.56 m from the shoulder to the wrist) and the helmets clear the roof.
+
+`<id>_gauges.ini` turns the dials' needles: a section per needle mesh, named by its node, with the `reading`, the values
+`from` and `to` at the ends of its `sweep` (degrees, right handed about `axis`), its `pivot` and its `axis`. Model each
+needle at its `from`. The readings:
+
+| `reading` | Shows | On our cars |
+| --- | --- | --- |
+| `rpm` | engine speed, rpm | |
+| `kmh` | speed, km/h | |
+| `bar` | the turbo's boost, bar over the air | 0 without a turbo |
+| `water` | coolant temperature, °C | 88 at the start, about 85 to 105 on a stage, 129 boiling, 150 the engine's end |
+| `oil` | oil temperature, °C | 88 at the start, under about 125 on a stage, 180 the engine's end |
+| `oilbar` | oil pressure, bar | about 1.9 idling at the start, 1.4 idling hot, 4.7 from about 3000 rpm, 0 stopped |
+| `volts` | the electrical system, V | 13.8 running, 12.4 stopped, 10.5 on the starter |
+
+There is no fuel reading: the cars carry no fuel. A car on NGP has no oil values and shows 95 °C and 4 bar.
 
 Collision bodies are convex and closed, with at most 30 vertices and 56 faces each (**checked**; the physics' grid
 holds no more), faces wound inwards. `c_e_body` carries the damage zone map. A part's body is centred on its own

@@ -431,6 +431,7 @@ pub fn dash_state(runner: &Runner) -> DashState {
             battery,
             boost,
             engine_runs,
+            oil: None,
         }
     })
 }

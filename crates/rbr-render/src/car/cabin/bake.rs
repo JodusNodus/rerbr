@@ -35,7 +35,13 @@ const EMPTY: u32 = u32::MAX;
 
 impl Grid {
     /// The cells of `triangles`, or `None` without any.
+    #[cfg(test)]
     fn new(triangles: &[[Vec3; 3]]) -> Option<Grid> {
+        Grid::without(triangles, &[])
+    }
+
+    /// The cells of `triangles` but those `left_out` marks (by their order, none past its end), or `None` without any.
+    fn without(triangles: &[[Vec3; 3]], left_out: &[bool]) -> Option<Grid> {
         let (low, high) = triangles.iter().flatten().fold(None, |bounds: Option<(Vec3, Vec3)>, &p| {
             Some(bounds.map_or((p, p), |(low, high)| (low.min(p), high.max(p))))
         })?;
@@ -43,7 +49,9 @@ impl Grid {
         let size = ((high - low) / VOXEL).ceil().as_ivec3() + 2;
         let mut grid = Grid { low, size, solid: vec![EMPTY; (size.x * size.y * size.z) as usize] };
         for (face, &[a, b, c]) in triangles.iter().enumerate() {
-            grid.fill(a, b, c, face as u32);
+            if !left_out.get(face).copied().unwrap_or(false) {
+                grid.fill(a, b, c, face as u32);
+            }
         }
         Some(grid)
     }
@@ -191,7 +199,14 @@ pub fn bake(
 ) -> Option<SunIn> {
     let shells = exterior.iter().flat_map(|mesh| triangles_of(mesh, shell));
     let triangles: Vec<[Vec3; 3]> = interior.iter().flat_map(opaque_triangles).chain(shells).collect();
-    let grid = Grid::new(&triangles)?;
+    // The wipers park over the glass where the rays off a low dash top start ([`LIFT`]): in the grid they left black
+    // blots on the Alpine A110's.
+    let wipers: Vec<bool> = interior
+        .iter()
+        .enumerate()
+        .flat_map(|(k, mesh)| opaque_triangles(mesh).map(move |_| damage.get(k).is_some_and(|d| d.wiper)))
+        .collect();
+    let grid = Grid::without(&triangles, &wipers)?;
     let points: Vec<(Vec3, Vec3)> = interior
         .iter()
         .flat_map(|m| m.vertices.iter().map(|v| (Vec3::from(v.position), Vec3::from(v.normal))))
@@ -607,6 +622,18 @@ mod tests {
         assert!(near > 0.3 && near < 0.9, "{near}");
         // Facing a wall a hand away from the edge, it sees out the open side.
         assert!(grid.sky(Vec3::new(0.95, 0.25, 0.0), Vec3::X).0 > 0.8);
+    }
+
+    #[test]
+    fn a_wiper_over_the_glass_shades_no_dash() {
+        let at = |x: f32, y: f32, z: f32| Vec3::new(x, y, z);
+        let floor = square(at(-1.0, 0.0, -1.0), at(1.0, 0.0, -1.0), at(1.0, 0.0, 1.0), at(-1.0, 0.0, 1.0));
+        // Where the ray off the floor starts.
+        let wiper = square(at(-0.2, LIFT, -0.02), at(0.2, LIFT, -0.02), at(0.2, LIFT, 0.02), at(-0.2, LIFT, 0.02));
+        let faces = [floor, wiper].concat();
+        assert_eq!(Grid::new(&faces).unwrap().sky(Vec3::ZERO, Vec3::Y).0, 0.0);
+        let left_out: Vec<bool> = (0..faces.len()).map(|k| k >= floor.len()).collect();
+        assert_eq!(Grid::without(&faces, &left_out).unwrap().sky(Vec3::ZERO, Vec3::Y).0, 1.0);
     }
 
     #[test]

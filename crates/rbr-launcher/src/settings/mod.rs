@@ -277,7 +277,8 @@ pub fn udp_address(value: &str) -> Option<&str> {
 }
 
 /// Each car's gearbox for the advanced H-shifter, the Drive page's choice by car name (`<car> = synchro|dog`,
-/// ours). A car without one is sequential, which leaves the shifter off and the gearbox aids on.
+/// ours). A car without one is sequential, which leaves the shifter off and the gearbox aids on. A car whose spec
+/// states its gearbox has that one ([`Gearboxes::for_car`]).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Gearboxes(pub Vec<(String, CarBox)>);
 
@@ -307,6 +308,11 @@ impl Gearboxes {
     /// The gearbox of `car`.
     pub fn of(&self, car: &str) -> CarBox {
         self.0.iter().find(|(c, _)| c == car).map_or(SEQUENTIAL, |(_, b)| *b)
+    }
+
+    /// The gearbox `car` drives with: its spec's, else the player's pick.
+    pub fn for_car(&self, car: &crate::catalog::Car) -> CarBox {
+        car.gearbox.unwrap_or_else(|| self.of(&car.name))
     }
 
     pub fn set(&mut self, car: &str, gearbox: CarBox) {
@@ -1007,6 +1013,11 @@ mod tests {
         let mut gearboxes = settings.gearboxes.clone();
         assert_eq!(gearboxes.of("Skoda Fabia R5"), SEQUENTIAL);
         assert!(!gearboxes.of("Ford Escort Mk II").sequential);
+        // A spec's gearbox wins over a pick saved before it was stated.
+        let escort = crate::catalog::Car { name: "Ford Escort Mk II".into(), ..Default::default() };
+        assert_eq!(gearboxes.for_car(&escort).arg(), "dog");
+        let synchro = Some(CarBox { engagement: Engagement::Synchro, sequential: false });
+        assert_eq!(gearboxes.for_car(&crate::catalog::Car { gearbox: synchro, ..escort }).arg(), "synchro");
         gearboxes.set("Ford Escort Mk II", SEQUENTIAL);
         assert_eq!(gearboxes, Gearboxes::default());
         // A setup is kept per car and surface; the default forgets it.

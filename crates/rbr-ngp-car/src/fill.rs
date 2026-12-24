@@ -759,6 +759,7 @@ fn overlay(out: &mut Car, source: &Car) {
     // No pack key carries these: the source's stand (AC's clutch and whole-shift times; the reference pack's phase
     // times above take the source's shift length).
     out.driveline.gearbox_kind = source.driveline.gearbox_kind;
+    out.driveline.gear_engagement = source.driveline.gear_engagement;
     out.driveline.shift_time_up = source.driveline.shift_time_up;
     out.driveline.shift_time_down = source.driveline.shift_time_down;
     out.driveline.clutch_capacity = source.driveline.clutch_capacity;

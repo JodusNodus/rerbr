@@ -45,7 +45,7 @@ use model::{Glass, Wiper};
 
 /// The windscreen and wiper parts of the interior set, and of the exterior set.
 const WINDSCREEN: &str = "i_window_f";
-const WIPERS: [&str; 2] = ["i_wiper_r", "i_wiper_l"];
+pub(crate) const WIPERS: [&str; 2] = ["i_wiper_r", "i_wiper_l"];
 const EXTERIOR_WINDSCREEN: &str = "e_window_f";
 const EXTERIOR_WIPERS: [&str; 2] = ["e_wiper_r", "e_wiper_l"];
 /// The side windows (ours): the interior part, the exterior one, and the way out (`+x` the car's left).

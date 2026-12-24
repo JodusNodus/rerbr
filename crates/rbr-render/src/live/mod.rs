@@ -83,9 +83,10 @@ pub struct Hud {
     pub camera: Option<Camera>,
     /// The gear ratios and the drive speed (`rbr-standalone`'s GBX1), for the H-shifter's rev-matching.
     pub gearbox: Option<Gearbox>,
-    /// The car's shift points (SHF1) and its battery's voltage (DSH1), for the working dials.
+    /// The car's shift points (SHF1), its battery's voltage and its oil (DSH1), for the working dials.
     pub shift: Option<ShiftPoints>,
     pub volts: Option<f32>,
+    pub oil: Option<rbr_recording::dash::Oil>,
     /// The car's damage by group (`rbr-standalone`'s CDM1), for the HUD's car status.
     pub car: Option<crate::hud::model::CarStatus>,
     /// The tyres' temperatures (`rbr-standalone`'s TYR1), for the HUD's.

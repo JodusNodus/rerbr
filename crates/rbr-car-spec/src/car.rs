@@ -263,6 +263,9 @@ pub struct Driveline {
     /// (`notes/vehicle-dynamics-evidence.md` "Driveline", `SHIFT_LATENCY` row).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gearbox_kind: Option<GearboxKind>,
+    /// How the gears go in. No effect on the physics: the advanced H-shifter takes it with [`Self::gearbox_kind`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gear_engagement: Option<GearEngagement>,
     /// An upshift's and a downshift's time without drive, s: the gear out plus the next gear's engagement
     /// (`gear_disengage_time + gear_engage_time`; the latency before it is `shift_latency`), as a source states a whole
     /// shift (AC's `CHANGE_UP_TIME`/`CHANGE_DN_TIME`). Where stated it sets that direction's length; the split between
@@ -277,8 +280,8 @@ pub struct Driveline {
     pub clutch_capacity: Option<f64>,
 }
 
-/// How the driver shifts the gearbox (the actuator, not the gear's engagement: dog or synchro is not stated, the
-/// evidence's shift times differ by actuator only).
+/// How the driver shifts the gearbox (the actuator, not the gear's engagement, [`GearEngagement`]: the evidence's
+/// shift times differ by actuator only).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum GearboxKind {
@@ -288,6 +291,16 @@ pub enum GearboxKind {
     SequentialManual,
     /// A sequential box by paddles and an actuator: about 0.05 s up, half again down.
     SequentialPaddle,
+}
+
+/// How a gear goes in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GearEngagement {
+    /// Cones bring the gear to speed.
+    Synchro,
+    /// Dogs, no synchronisers.
+    Dog,
 }
 
 /// One wheel's brake.
@@ -1712,6 +1725,7 @@ mod tests {
         let text = car.to_json();
         for key in [
             "gearbox_kind",
+            "gear_engagement",
             "shift_time_up",
             "clutch_capacity",
             "road_wheel_lock_rad",
@@ -1721,6 +1735,7 @@ mod tests {
             assert!(!text.contains(key), "{key}");
         }
         car.driveline.gearbox_kind = Some(GearboxKind::SequentialPaddle);
+        car.driveline.gear_engagement = Some(GearEngagement::Dog);
         car.driveline.shift_time_up = Some(0.04);
         car.driveline.shift_time_down = Some(0.06);
         car.driveline.clutch_capacity = Some(650.0);

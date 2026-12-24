@@ -109,6 +109,9 @@ pub struct MeshDamage {
     pub steering: bool,
     /// The needle (its index in the model's gauges file, `crate::needles`) this mesh is, by its node name.
     pub needle: Option<usize>,
+    /// An interior wiper ([`crate::glass`]), by its node name: outside the glass and moving, so it shades nothing in the
+    /// cabin's bake.
+    pub wiper: bool,
 }
 
 /// A scrape amount as the vertex colour's alpha byte.
