@@ -489,7 +489,7 @@ car's wear leaves in the stage's result (`StageReport::tyre_wear`, `--result-out
 stay on (`ChampionshipPage::next_wear`: no service before the stage). A restart starts from the same wear; a quick rally on new tyres.
 
 Open (phase 5): the front-drive wear rate (the Golf's fronts under the autopilot, 1); a rally tyre's grip against its wear, and one compound's
-wear against another's (none found); choosing to keep worn tyres at a service (a service always fits new ones).
+wear against another's (none found); a worn tyre's puncture risk (left out, owner 2026-12-24); choosing to keep worn tyres at a service (a service always fits new ones).
 
 ## Open
 

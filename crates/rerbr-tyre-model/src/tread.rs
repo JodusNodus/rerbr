@@ -25,6 +25,11 @@ pub const GRIP_FROM_TEMPERATURE: bool = true;
 /// S0301679X25002476, not read whole; G).
 const WET_WEAR_RELIEF: f64 = 0.3;
 
+/// The abrasion a tread over its window's top gains per kelvin: about 2 % per °C of rubber temperature is quoted (an
+/// excerpt of the same paper, not read whole; G). Counted from the window's top because the types' coefficients hold
+/// inside it; the paper also quotes studies with the least wear at a middle temperature.
+const HOT_WEAR: f64 = 0.02;
+
 /// The grip a tread worn out has lost of a new one's ([`wear_grip`]), a guess (G): no source gives a rally tyre's grip
 /// against its wear. A tenth, as the square, so one stage's wear (about 14 %) costs 0.2 %, a loop of three 1.8 %.
 const WEAR_GRIP_LOSS: f64 = 0.10;
@@ -134,7 +139,7 @@ pub struct Data {
     /// Schallamach and Grosch have it for rubber (Heinz & Grosch, Rubber Chem. Technol. 80 (2007) 580, eqs. 1-4, at
     /// exponent 1). The hard types' is set to match Hankook's WRC figure on gravel, 13 to 14 % of the tread a stage;
     /// the soft ones' is 1.5 times that, a guess (`data/tyres/SOURCES.md` "Tyre wear"). The surface's abrasivity is not
-    /// in it: the world carries none.
+    /// in it: the world carries none. It holds up to the window's top; a hotter tread wears faster ([`HOT_WEAR`]).
     pub abrasion: f64,
 }
 
@@ -350,8 +355,9 @@ impl Tread {
             sidewalls: self.budget.sidewalls + sidewalls * x.dt,
         };
         // Abrasion: the volume worn is the compound's coefficient times the frictional work of the patch (all the slip
-        // power, the brush's whole dissipation), less in the wet, spread over the tread band.
-        let abrasion = p.data.abrasion * (1.0 - WET_WEAR_RELIEF * x.wetness.clamp(0.0, 1.0));
+        // power, the brush's whole dissipation), less in the wet, more on a tread over its window, spread over the band.
+        let over = (self.grip_temperature() - p.data.window_c[1]).max(0.0);
+        let abrasion = p.data.abrasion * (1.0 - WET_WEAR_RELIEF * x.wetness.clamp(0.0, 1.0)) * (1.0 + HOT_WEAR * over);
         let worn = (self.worn + abrasion * slip * x.dt / p.tread_area).min(p.data.depth);
         Tread { temps: Temperatures { surface, bulk }, carcass, budget: b, worn }
     }
@@ -572,5 +578,17 @@ mod tests {
         assert!((kept.worn - slide.worn - 0.25 * MEDIUM.depth).abs() < 1e-9, "{} {}", kept.worn, slide.worn);
         let gone = Tread { worn: MEDIUM.depth, ..cold() }.step(&p, &input(1e9, 20.0));
         assert_eq!(gone.report(&p).worn, 1.0);
+    }
+
+    #[test]
+    fn a_tread_over_its_window_wears_faster_and_one_inside_it_as_a_cold_one() {
+        let p = params();
+        let worn = |c: f64| {
+            let k = c + 273.15;
+            let t = Tread { temps: Temperatures { surface: k, bulk: k }, ..cold() };
+            t.step(&p, &input(5_000.0, 20.0)).worn
+        };
+        assert_eq!(worn(20.0), worn(90.0));
+        assert!((worn(100.0) / worn(90.0) - 1.2).abs() < 1e-9, "{}", worn(100.0) / worn(90.0));
     }
 }

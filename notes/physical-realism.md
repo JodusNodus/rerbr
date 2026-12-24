@@ -243,7 +243,7 @@ Checks: stage tread on RSF 504 62-75 °C, inside the window. Wet cooling at equi
 Holding 1.2 g for ten minutes gives 112 °C, which no stage does and no measurement covers.
 
 **Wear:** worn volume is 1.2e-10 m³/J times friction work (Archard's form after Schallamach and Grosch), 1.8e-10 on the
-soft and wet types (guessed), 30 % less on a wet road (a search excerpt's figure).
+soft and wet types (guessed), 30 % less on a wet road and 2 % more per °C of tread over the window (search excerpts' figures).
 The coefficient is set to match Hankook's 13-14 % per WRC gravel stage. Grip falls by a tenth of the square of the
 share worn (guessed): 0.2 % after such a stage, 2 % after three. Wear carries between a championship's stages until a service.
 
@@ -407,7 +407,7 @@ Places where the model departs from a source or from NGP on purpose. Each should
 | Side force holds high past the peak on tarmac | No rolling-tyre data shows a locked wheel's fall | Owner, 2026-11-08 and 11-10 |
 | Dry and wet tarmac tyres have separate wet-speed losses; two dry ones, soft and medium, differ by working window and wear; no hard one | The WRC allows two dry compounds; the makers publish windows, no grip or wear | Owner, 2026-12-13, 12-23 |
 | Peak friction does not move with pressure | Three published sets disagree in sign | 2026-12-17 |
-| Wear costs grip and softs wear 1.5 times as fast, both guessed | No measurement on a rally tyre; without them the harder compounds have no use | Owner, 2026-12-24 |
+| Wear costs grip, softs wear 1.5 times as fast and overheated ones faster still, sizes guessed | No measurement on a rally tyre; without them the harder compounds have no use | Owner, 2026-12-24 |
 | Tyres start at 35 °C, or preheated to 60 °C or at the air's | The WRC's limit is 35 °C | Owner, 2026-12-23 |
 | Half the files' downforce, more than twice their drag | WRC telemetry | Owner, 2026-11-11 |
 | Pack brake torques and bias kept | Group A hardware and bias practice match | 0.1.21 |
