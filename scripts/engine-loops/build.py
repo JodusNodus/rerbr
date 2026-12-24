@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""A built-in car's engine loops: `build.py CAR OUT ESIM_REPO [--jobs N] [--raw-only | --mix-only] [--ship DIR]`.
+"""An engine's loops: `build.py FOLDER OUT ESIM_REPO [--jobs N] [--raw-only | --mix-only] [--ship DIR]`.
 
-Renders the exhaust at each rpm on and off load with engine-sim's exporter (our engine script, our pipes), makes the
-induction noise and the valve gear's, and mixes them as heard outside and in the car: `OUT/{ext,int}_{on,off}_RPM.wav`. `--ship` also
-encodes them into DIR, the car's `Engine/` folder.
+FOLDER has the engine's `engine.toml` and `voice.json` (`engines.py`). Renders the exhaust at each rpm on and off load with engine-sim's
+exporter (our engine script, our pipes), makes the induction noise and the valve gear's, and mixes them as heard outside and in the
+car: `OUT/{ext,int}_{on,off}_RPM.wav`. `--ship` also encodes them into DIR, the car's `Engine/` folder.
 """
-import argparse, glob, json, os, subprocess, warnings
+import argparse, glob, os, subprocess, warnings
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 import numpy as np
 from scipy.io import wavfile
@@ -19,10 +19,10 @@ TURN = 720  # points a cycle the loops are compared at
 def render(car, load, rpm, out, repo):
     d = f"{out}/raw/{load}-{rpm}"
     subprocess.run(
-        [f"{repo}/build/engine-sim-export", "--script", f"{out}/{car}.mr", "--es-dir", f"{repo}/es", "--out", d, "--clips", load,
+        [f"{repo}/build/engine-sim-export", "--script", f"{out}/engine.mr", "--es-dir", f"{repo}/es", "--out", d, "--clips", load,
          "--formats", "wav", "--wav-bits", "16", "--rpm-min", str(rpm), "--rpm-max", str(rpm + 500), "--rpm-step", "500",
-         "--jobs", "1", "--loop-length", str(engines.LOOPS[car]["seconds"] + 0.4),
-         "--settle", "3.0" if "turbo" in engines.CARS[car] else "1.0", "--seed", str(rpm)],
+         "--jobs", "1", "--loop-length", str(car["loops"]["seconds"] + 0.4),
+         "--settle", "3.0" if "turbo" in car["engine"] else "1.0", "--seed", str(rpm)],
         check=True, capture_output=True, text=True)
 
 
@@ -31,7 +31,7 @@ def raw_loop(folder, car, on, rpm):
     load = "onload" if on else "offload"
     base = rpm if (rpm - 1000) % 1000 == 0 else rpm - 500
     x = wavfile.read(glob.glob(f"{folder}/{load}-{base}/*/wav/{load}_{rpm:05d}rpm.wav")[0])[1].astype(float)
-    n, fade = round(engines.LOOPS[car]["seconds"] * RATE), round(0.04 * RATE)
+    n, fade = round(car["loops"]["seconds"] * RATE), round(0.04 * RATE)
     # Past the exporter's own seam, and its end over what comes before its start.
     start = fade
     w = 0.5 - 0.5 * np.cos(np.pi * (np.arange(fade) + 0.5) / fade)
@@ -40,9 +40,9 @@ def raw_loop(folder, car, on, rpm):
     return loop
 
 
-def mix(car, on, rpm, raw, values):
+def mix(car, on, rpm, raw):
     """The loop outside and in the car, level."""
-    return voice.heard(car, on, rpm, voice.sources(car, on, rpm, raw_loop(raw, car, on, rpm)), values)
+    return voice.heard(car, on, rpm, voice.sources(car, on, rpm, raw_loop(raw, car, on, rpm)), car["voice"])
 
 
 def cycle(x, rpm):
@@ -82,7 +82,7 @@ def aligned(loops, rpms):
 def write(car, on, rpm, out, name, x):
     # Louder with the revs, 5 dB a doubling; 6 dB under off load.
     level = 0.11 * (rpm / 4000) ** 0.8 * (1.0 if on else 0.5)
-    x = pipes.wander(x * level, voice.FIXED[car]["wander"], np.random.default_rng(rpm + on))
+    x = pipes.wander(x * level, car["cabin"]["wander"], np.random.default_rng(rpm + on), car["cabin"].get("wander_hz", 0))
     wavfile.write(f"{out}/{name}_{'on' if on else 'off'}_{rpm}.wav", RATE, (np.tanh(x * 1.1) / 1.1 * 32767).astype(np.int16))
 
 
@@ -95,34 +95,35 @@ def ship(wav, folder):
 
 def main():
     a = argparse.ArgumentParser()
-    a.add_argument("car"), a.add_argument("out"), a.add_argument("repo")
+    a.add_argument("folder"), a.add_argument("out"), a.add_argument("repo")
     a.add_argument("--jobs", type=int, default=12), a.add_argument("--mix-only", action="store_true")
-    a.add_argument("--voices", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "voices.json"))
     a.add_argument("--ship"), a.add_argument("--raw-only", action="store_true")
     a = a.parse_args()
-    rpms = list(engines.LOOPS[a.car]["rpms"])
+    car = engines.load(a.folder)
+    rpms = car["loops"]["rpms"]
     os.makedirs(a.out, exist_ok=True)
     if not a.mix_only:
         # A single sample: the exporter gives the pressure in the pipe, and the pipe is ours (`pipes.py`).
         wavfile.write(f"{a.out}/ir.wav", RATE, np.array([32767, 0, 0, 0], dtype=np.int16))
-        open(f"{a.out}/{a.car}.mr", "w").write(engines.script(a.car, f"{a.out}/ir.wav", 0.01))
+        open(f"{a.out}/engine.mr", "w").write(engines.script(car, f"{a.out}/ir.wav", 0.01))
         jobs = [(load, rpm) for load in ("onload", "offload") for rpm in sorted({rpm // 1000 * 1000 for rpm in rpms})]
         with ThreadPoolExecutor(a.jobs) as pool:
-            list(pool.map(lambda j: render(a.car, *j, a.out, a.repo), jobs))
+            list(pool.map(lambda j: render(car, *j, a.out, a.repo), jobs))
     if a.raw_only:
         return
-    values = json.load(open(a.voices))[a.car]
     with ProcessPoolExecutor(a.jobs) as pool:
         states = [(on, rpm) for on in (True, False) for rpm in rpms]
-        heard = list(pool.map(mix, *zip(*[(a.car, on, rpm, f"{a.out}/raw", values) for on, rpm in states])))
+        heard = list(pool.map(mix, *zip(*[(car, on, rpm, f"{a.out}/raw") for on, rpm in states])))
         for i, name in enumerate(("ext", "int")):
             loops = aligned({state: x[i] for state, x in zip(states, heard)}, rpms)
-            list(pool.map(write, *zip(*[(a.car, on, rpm, a.out, name, x) for (on, rpm), x in loops.items()])))
+            list(pool.map(write, *zip(*[(car, on, rpm, a.out, name, x) for (on, rpm), x in loops.items()])))
     if a.ship:
         os.makedirs(a.ship, exist_ok=True)
+        for old in glob.glob(f"{a.ship}/*_*_*.ogg"):
+            os.remove(old)
         with ThreadPoolExecutor(a.jobs) as pool:
             list(pool.map(lambda wav: ship(wav, a.ship), sorted(glob.glob(f"{a.out}/*_*_*.wav"))))
-    print(a.car, "done")
+    print(car["name"], "done")
 
 
 if __name__ == "__main__":

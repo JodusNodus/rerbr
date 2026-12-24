@@ -1,0 +1,56 @@
+# A 1.2 to 1.6 turbo three (Rally3, Rally4, GR Yaris), its manifold in the head. All guessed, as typical of its kind.
+name = "turbo three"
+
+[loops]
+seconds = 1.92
+rpms = [1000, 1500, 2000, 2500, 3000, 3500, 4000, 5000, 6000, 7000, 8000]
+
+[engine]
+bore = 80
+stroke = 86
+rod = 140
+ratio = 10.0
+valves = 2
+inlet = 31
+exhaust = 27
+lift_in = 9.5
+lift_ex = 9.5
+dur_in = 232
+dur_ex = 230
+centre_in = 110
+centre_ex = 110
+crank = 11
+flywheel = 5.5
+plenum = 2.2
+carb = 420
+shared = true
+runner = 12
+order = [1, 2, 3]
+primary = [160, 150, 162]
+level = [1.0, 0.97, 1.02]
+collector = 8
+redline = 9500
+location = "front"
+spread = 0.5
+turbo = [0.2, 130]
+
+[exhaust]
+line = [
+    [0.7, 0.063, 530, 0],
+    [0.3, 0.066, 500, 12],
+    [1.6, 0.063, 480, 0],
+    [0.45, 0.066, 460, 16],
+    [0.3, 0.063, 450, 0],
+]
+
+[intake]
+runner = 0.4
+q = 4
+hiss = 0.35
+box = 600
+valves_open = [-14, 226]
+
+[cabin]
+boom_hz = 115
+ext = 0.12
+wander = 0.0035
