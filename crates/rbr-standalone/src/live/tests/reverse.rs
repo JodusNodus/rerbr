@@ -16,10 +16,10 @@ struct Seen {
 fn step(live: &mut Live, input: Input) -> Seen {
     let answer = live.answer(&input.to_bytes()).unwrap();
     let hud = Hud::read(&mut &answer[FRAME_BYTES..]).unwrap();
-    // The record's tag and its 40-byte length, then its payload (no other record of the answer starts so).
-    let tag = [b"GBX1".as_slice(), &40u32.to_le_bytes()].concat();
+    // The record's tag and its length, then its payload (no other record of the answer starts so).
+    let tag = [b"GBX1".as_slice(), &44u32.to_le_bytes()].concat();
     let at = answer.windows(8).position(|w| w == tag).expect("a GBX1 record");
-    let gearbox = Gearbox::from_payload(&answer[at + 8..at + 48]).unwrap();
+    let gearbox = Gearbox::from_payload(&answer[at + 8..at + 52]).unwrap();
     let pose = pose::car_pose(&answer[HEADER_BYTES + CONTROL_BYTES..]).unwrap();
     Seen { hud, gearbox, position: pose.position }
 }

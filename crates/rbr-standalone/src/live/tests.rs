@@ -760,6 +760,9 @@ fn ngp_control_input_emit_adds_the_direct_gears_with_the_automatic_gearbox_off()
     let state = PollState { car_missing: false, vcu_enabled: 0, gear_in_use: 2 };
     let raw = poll(&input, &state);
     assert_eq!((raw.flags, raw.gear), (0x04, 5));
+    // Ours: the seventh, the ninth action.
+    let raw = poll(&Input { gears_held: 1 << 8, gears_bound: 0x1ff, ..Input::default() }, &state);
+    assert_eq!((raw.flags, raw.gear), (0x04, 9));
     let state = PollState { car_missing: false, vcu_enabled: 1, gear_in_use: 2 };
     assert_eq!(poll(&input, &state).flags, 0);
 }

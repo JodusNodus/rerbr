@@ -154,6 +154,7 @@ pub fn drive_physical(
     let (line, line_values) = stage.line();
     let mut driver = Driver::new(line, line_values.to_vec(), top, None)
         .with_step(step_s)
+        .with_gears(car.top_gear())
         .with_flat_out(flat_out)
         .with_obstacles(&stage.obstacles);
     if let Some(plan) = plan {

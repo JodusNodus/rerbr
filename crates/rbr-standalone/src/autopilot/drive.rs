@@ -34,7 +34,10 @@ impl<'a> Pilot<'a> {
                 .with_step(live.step_clock().step)
                 .with_limit(live.physical().map_or_else(|| rev_limit(live), |p| p.rev_limit_rpm()))
                 .with_obstacles(&stage.obstacles);
-            let driver = if live.physical().is_some() { driver.with_physical_car() } else { driver };
+            let driver = match live.physical() {
+                Some(p) => driver.with_physical_car().with_gears(p.top_gear()),
+                None => driver,
+            };
             let driver = driver.with_hairpins();
             let driver = match stage.period() {
                 Some(period) => driver.with_period(period),

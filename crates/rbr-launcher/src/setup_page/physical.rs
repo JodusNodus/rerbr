@@ -105,6 +105,7 @@ pub fn meta(path: &str) -> Meta {
             let (name, rank) = match *field {
                 "preload_torque" => ("preload", 0),
                 "scale_torque" => ("torque", 1),
+                "viscous_torque" => ("viscous torque at 100 rpm", 1),
                 "lock_power" => ("power lock", 2),
                 "lock_coast" => ("coast lock", 3),
                 _ => return None,

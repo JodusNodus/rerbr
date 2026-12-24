@@ -7,12 +7,12 @@
 //! Elsewhere they come from SDL3's joysticks (`sdl` below; on macOS its HIDAPI, Game Controller and IOKit drivers):
 //! the axes and buttons in its order (unverified on macOS and Windows).
 
-use rbr_gameplay::control::NGP_GEAR_PRESS;
+use rbr_gameplay::control::{GEAR_ACTIONS, NGP_GEAR_ACTIONS, NGP_GEAR_PRESS};
 use rbr_gameplay::poll::{keyboard, Device as PollDevice, Poll, DEFAULT_RANGE};
 use rbr_gameplay::steering;
 use rbr_recording::input::{CELL_AXIS, CELL_BUTTON, CELL_STICK};
 
-use crate::bindings::{dik, Action, Bindings, Device, ACTIONS};
+use crate::bindings::{dik, Action, Binding, Bindings, Device, ACTIONS};
 use crate::controls::Controls;
 use crate::soft_lock::SoftLock;
 use rbr_formats::saves::action_map::Object as Target;
@@ -172,6 +172,8 @@ pub struct Input {
     stick: Option<(usize, usize)>,
     /// The stick's dead zone and saturation, shares of its travel.
     stick_shares: (f32, f32),
+    /// The seventh gear's key (its scan code), where the action is bound: the poll has no slot for it.
+    seventh: Option<Option<u8>>,
 }
 
 /// A soft lock on joystick `joystick`'s axis `axis`, `invert` when the steering inverts it.
@@ -233,6 +235,8 @@ impl Input {
             past_lock: 0.0,
             stick,
             stick_shares: bindings.steering.stick_shares(),
+            seventh: (bindings.get(Action::Gear7) != Binding::default())
+                .then(|| bindings.get(Action::Gear7).key.and_then(dik)),
         }
     }
 
@@ -293,8 +297,15 @@ impl Input {
             raw.channels[0] = steering::stick(raw.channels[0], y, dead_zone, saturation);
             raw.select[0] = u32::from(CELL_STICK);
         }
-        let gears = self.poll.gear_actions();
-        let bits = |test: &dyn Fn(Option<f32>) -> bool| (0..8).filter(|&k| test(gears[k])).fold(0, |b, k| b | 1 << k);
+        let mut gears = [None; GEAR_ACTIONS];
+        gears[..NGP_GEAR_ACTIONS].copy_from_slice(&self.poll.gear_actions());
+        gears[NGP_GEAR_ACTIONS] = self.seventh.map(|key| {
+            let key = key.is_some_and(|k| keys[usize::from(k)] & 0x80 != 0);
+            pads[Action::Gear7 as usize].max(f32::from(u8::from(key)))
+        });
+        let bits = |test: &dyn Fn(Option<f32>) -> bool| {
+            gears.iter().enumerate().filter(|(_, &v)| test(v)).fold(0, |b, (k, _)| b | 1 << k)
+        };
         let [steering, throttle, brake, handbrake, clutch] = raw.channels;
         let cells = raw.select.map(|c| c as u8);
         Controls {

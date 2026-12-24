@@ -1330,6 +1330,8 @@ mod tests {
                 "gear 5 pad = \n",
                 "gear 6 = \n",
                 "gear 6 pad = \n",
+                "gear 7 = \n",
+                "gear 7 pad = \n",
                 "look back = KeyB\n",
                 "look back pad = \n",
                 "camera = KeyC\n",

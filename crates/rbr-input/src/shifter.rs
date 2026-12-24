@@ -218,9 +218,9 @@ fn grind_pitch(error: f32) -> f32 {
 }
 
 /// The gear the lever selects from the direct gear actions held (`held(word)`: whether the action selecting that gear
-/// word is held), the first of first gear up to sixth, then reverse.
+/// word is held), the first of first gear up to seventh, then reverse.
 pub fn lever(held: impl Fn(u8) -> bool) -> Option<u8> {
-    [2, 3, 4, 5, 6, 7, REVERSE].into_iter().find(|&w| held(w))
+    [2, 3, 4, 5, 6, 7, 8, REVERSE].into_iter().find(|&w| held(w))
 }
 
 #[cfg(test)]
@@ -229,7 +229,7 @@ mod tests {
 
     /// A five-speed: reverse, neutral, first to fifth, at a drive speed of 100 (first gear 300 rad/s).
     fn gearbox() -> Gearbox {
-        Gearbox { drive_speed: 100.0, count: 7, ratios: [-3.0, 0.0, 3.0, 2.0, 1.5, 1.2, 1.0, 0.0] }
+        Gearbox { drive_speed: 100.0, count: 7, ratios: [-3.0, 0.0, 3.0, 2.0, 1.5, 1.2, 1.0, 0.0, 0.0] }
     }
 
     fn inputs(lever: Option<u8>, engaged: u8, engine_speed: f32) -> Inputs {

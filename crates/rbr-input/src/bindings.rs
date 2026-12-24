@@ -72,6 +72,8 @@ pub enum Action {
     Gear4,
     Gear5,
     Gear6,
+    /// Ours: NGP binds no seventh gear, so the game's slots have none ([`SLOTS`]).
+    Gear7,
     /// Held: the chase cameras look behind the car (the game chase's look-back swing, which 1.02 binds to nothing;
     /// ours).
     LookBack,
@@ -84,7 +86,7 @@ pub enum Action {
 }
 
 /// How many actions there are.
-pub const ACTIONS: usize = 25;
+pub const ACTIONS: usize = 26;
 
 impl Action {
     pub const ALL: [Action; ACTIONS] = [
@@ -109,6 +111,7 @@ impl Action {
         Action::Gear4,
         Action::Gear5,
         Action::Gear6,
+        Action::Gear7,
         Action::LookBack,
         Action::Camera,
         Action::Pause,
@@ -139,6 +142,7 @@ impl Action {
             Action::Gear4 => "gear 4",
             Action::Gear5 => "gear 5",
             Action::Gear6 => "gear 6",
+            Action::Gear7 => "gear 7",
             Action::LookBack => "look back",
             Action::Camera => "camera",
             Action::Pause => "pause",
@@ -158,6 +162,7 @@ impl Action {
             Action::Gear4 => Some(5),
             Action::Gear5 => Some(6),
             Action::Gear6 => Some(7),
+            Action::Gear7 => Some(8),
             _ => None,
         }
     }
@@ -304,6 +309,7 @@ impl Default for Bindings {
                 key(KeyCode::KeyI),
                 key(KeyCode::KeyL),
                 key(KeyCode::KeyE),
+                Binding::default(),
                 Binding::default(),
                 Binding::default(),
                 Binding::default(),
@@ -497,13 +503,13 @@ impl Bindings {
         Some(index)
     }
 
-    /// Bit `k` set for the direct gear action of gear word `k` (reverse, neutral, first to sixth) when `test` holds.
-    fn gear_bits(&self, test: impl Fn(Action) -> bool) -> u8 {
+    /// Bit `k` set for the direct gear action of gear word `k` (reverse, neutral, first to seventh) when `test` holds.
+    fn gear_bits(&self, test: impl Fn(Action) -> bool) -> u16 {
         Action::ALL.into_iter().filter_map(|a| a.gear().filter(|_| test(a))).fold(0, |bits, g| bits | 1 << g)
     }
 
     /// The direct gear actions bound, as [`crate::controls::Controls::gears_bound`] has them.
-    pub fn gears_bound(&self) -> u8 {
+    pub fn gears_bound(&self) -> u16 {
         self.gear_bits(|a| self.get(a) != Binding::default())
     }
 
@@ -810,7 +816,7 @@ mod tests {
     fn direct_gears() {
         assert_eq!(Action::Reverse.gear(), Some(0));
         assert_eq!(Action::Gear1.gear(), Some(2));
-        assert_eq!(Action::Gear6.gear(), Some(7));
+        assert_eq!((Action::Gear6.gear(), Action::Gear7.gear()), (Some(7), Some(8)));
         assert_eq!(Action::GearUp.gear(), None);
         let mut b = Bindings::default();
         assert!(!b.neutral_on_release());

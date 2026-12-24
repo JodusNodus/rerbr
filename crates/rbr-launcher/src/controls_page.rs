@@ -64,7 +64,7 @@ const WHEEL: [(Action, &str); 5] = [
 ];
 
 /// The shifter rows.
-const SHIFTER: [(Action, &str); 9] = [
+const SHIFTER: [(Action, &str); 10] = [
     (Action::GearUp, "Shift up"),
     (Action::GearDown, "Shift down"),
     (Action::Reverse, "Reverse"),
@@ -74,6 +74,7 @@ const SHIFTER: [(Action, &str); 9] = [
     (Action::Gear4, "4th"),
     (Action::Gear5, "5th"),
     (Action::Gear6, "6th"),
+    (Action::Gear7, "7th"),
 ];
 
 /// How often the joysticks are looked for again while nothing is being set (a wheel plugged in).

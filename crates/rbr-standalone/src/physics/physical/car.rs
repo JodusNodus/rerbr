@@ -474,6 +474,11 @@ impl Physical {
     pub fn rev_limit_rpm(&self) -> f32 {
         self.car.drive().rev_limit * 30.0 / std::f32::consts::PI
     }
+
+    /// How many forward gears the box has.
+    pub fn top_gear(&self) -> i32 {
+        self.car.top_gear()
+    }
 }
 
 /// Ours (G, presentation): how long the sound's starter word stays up after the starter last turned the engine, s. The

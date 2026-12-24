@@ -917,12 +917,12 @@ fn poll(input: &Input, state: &rbr_physics::step::read::PollState) -> Raw {
     let (flags, gear) = if input.gears_bound == 0 || state.car_missing || state.vcu_enabled != 0 {
         (flags, gear)
     } else {
-        let actions = std::array::from_fn(|k| {
+        let actions: [_; rbr_gameplay::control::GEAR_ACTIONS] = std::array::from_fn(|k| {
             let bit = 1 << k;
             (input.gears_bound & bit != 0).then_some(if input.gears_held & bit != 0 { 1.0 } else { 0.0 })
         });
         // The gear in use the last sensor data reported.
-        ngp_direct_gears(flags, gear, actions, state.gear_in_use)
+        ngp_direct_gears(flags, gear, &actions, state.gear_in_use)
     };
     Raw {
         flags,
