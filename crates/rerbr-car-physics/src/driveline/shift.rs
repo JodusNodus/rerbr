@@ -1,6 +1,7 @@
 //! Gear shifts: a request from the control's flags, and the phases a shift runs through (latency, gear out,
 //! engage) with the engine inputs and clutch capacity each passes (see the module doc of [`super`]).
 
+use super::clutch::bite_fraction;
 use super::Driveline;
 use crate::defaults;
 use rerbr_car_contract::CarControl;
@@ -87,7 +88,8 @@ pub(super) struct ShiftStep {
 
 impl Shift {
     /// The shift the control's flags ask for from `gear` (bit 0 up, bit 1 down, bit 2 select `control.gear`), if
-    /// it asks for another gear; its phases are the core's for the direction.
+    /// it asks for another gear; its phases are the core's for the direction. A gear the driver shifts by lever and
+    /// pedals takes none ([`by_hand`]).
     pub fn request(d: &Driveline, gear: i32, control: &CarControl) -> Option<Shift> {
         let want = if control.flags & 0x04 != 0 {
             control.gear.map(|g| g as i32).filter(|g| *g >= -1 && *g <= d.top_gear())
@@ -106,17 +108,14 @@ impl Shift {
         } else {
             ShiftKind::Up
         };
-        // Out of neutral there is no gear to come out, so no gear-out phase runs.
-        let phases = d.shifts[usize::from(kind == ShiftKind::Down)];
-        let out = if kind == ShiftKind::NeutralIn { 0.0 } else { phases.disengage };
-        Some(Shift {
-            target,
-            kind,
-            latency_left: phases.latency,
-            out_left: out,
-            engage_left: phases.engage,
-            engage_total: phases.engage,
-        })
+        // Out of neutral there is no gear to come out, and into it none to engage.
+        let [latency, out, engage] = match d.shifts[usize::from(kind == ShiftKind::Down)] {
+            _ if by_hand(target, control) => [0.0; 3],
+            p if kind == ShiftKind::NeutralIn => [p.latency, 0.0, p.engage],
+            p if target == 0 => [p.latency, p.disengage, 0.0],
+            p => [p.latency, p.disengage, p.engage],
+        };
+        Some(Shift { target, kind, latency_left: latency, out_left: out, engage_left: engage, engage_total: engage })
     }
 
     /// The blip a downshift asks for now: proportional to the error between the target gear's speed at the
@@ -175,9 +174,31 @@ impl Shift {
     }
 }
 
+/// Whether the driver's own hand and foot make the shift, so none of the phases' simulated ones run: a gear selected
+/// directly (the lever) with the clutch pedal in, or taken out with the throttle lifted.
+fn by_hand(target: i32, control: &CarControl) -> bool {
+    let clutch_in = bite_fraction(control.clutch) < defaults::HAND_SHIFT_CLUTCH;
+    let lifted = target == 0 && control.throttle <= defaults::HAND_SHIFT_THROTTLE;
+    control.flags & 0x04 != 0 && (clutch_in || lifted)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_shift_by_lever_and_pedals_is_the_driver_s() {
+        let select = CarControl { flags: 0x04, ..CarControl::default() };
+        // The clutch in: any gear, at any throttle.
+        assert!(by_hand(3, &CarControl { clutch: 1.0, throttle: 1.0, ..select }));
+        assert!(by_hand(0, &CarControl { clutch: 0.35, throttle: 1.0, ..select }));
+        // Without it only out of gear, the throttle lifted.
+        assert!(by_hand(0, &CarControl { throttle: 0.1, ..select }));
+        assert!(!by_hand(0, &CarControl { throttle: 0.5, ..select }));
+        assert!(!by_hand(3, &CarControl { throttle: 0.1, ..select }));
+        // The gear up and down actions keep the simulated shift.
+        assert!(!by_hand(3, &CarControl { clutch: 1.0, flags: 0x01, ..select }));
+    }
 
     #[test]
     fn shift_phases_come_from_the_core_then_the_gearbox_kind() {

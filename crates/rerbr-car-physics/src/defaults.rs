@@ -155,6 +155,10 @@ pub fn shift_phases(kind: Option<GearboxKind>, down: bool) -> [f32; 3] {
         Some(GearboxKind::HPattern) => [0.05, 0.20, 0.15],
     }
 }
+/// A gear the lever selects is the driver's own shift, without the phases above, while the clutch carries less than this
+/// share of its capacity, or, coming out, at this throttle or less (`rbr_input::shifter`'s lift). Ours.
+pub const HAND_SHIFT_CLUTCH: f32 = 0.5;
+pub const HAND_SHIFT_THROTTLE: f32 = 0.2;
 /// Where the core states no wheel spin inertia (`tyres[a].spin_inertia`): `WHEEL_FORM_FACTOR × m × R² +
 /// WHEEL_HUB_INERTIA`, with the tyre and rim mass `m` estimated from the fitted wheel's unloaded radius R as
 /// `WHEEL_ASSEMBLY_MASS × (R / WHEEL_ASSEMBLY_RADIUS)²`. The form factor is a measured 205/60R15 assembly's, 1.048

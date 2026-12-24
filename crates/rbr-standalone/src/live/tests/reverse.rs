@@ -1,9 +1,9 @@
 //! Reverse from a standstill in live play, through the viewer's input payload: the clutch in, the gear word 0
 //! selected, the clutch out with throttle. The car must back up (against where first gear takes it), and the gearbox
-//! record the advanced H-shifter reads (GBX1) must offer reverse at rest.
+//! record the advanced H-shifter reads (GBX1) must offer reverse at rest. And how long that shifter's shifts take.
 
 use super::*;
-use rbr_input::shifter::{CarBox, Engagement, Inputs, Shifter, DEFAULT_CLUTCH_THRESHOLD};
+use rbr_input::shifter::{CarBox, Engagement, Inputs, Shifter, DEFAULT_CLUTCH_THRESHOLD, NEUTRAL};
 use rbr_recording::gearbox::Gearbox;
 use rbr_recording::input::Input;
 
@@ -70,18 +70,18 @@ fn reverse_backs_up(fiesta: Fiesta) {
     });
 }
 
-/// The advanced H-shifter (the launcher's `h-shifter = advanced`, neutral unbound) puts reverse in at a standstill, as
-/// the viewer's frame runs it over the live answer's HUD and GBX1 records, from neutral or from first. The seconds it
-/// took.
-fn advanced(live: &mut Live, engagement: Engagement, from_first: bool) -> Option<f32> {
+/// The advanced H-shifter (the launcher's `h-shifter = advanced`, neutral unbound) takes the car from gear word `from`
+/// to `to` at a standstill with the clutch in, as the viewer's frame runs it over the live answer's HUD and GBX1
+/// records. The seconds it took.
+fn advanced(live: &mut Live, engagement: Engagement, from: u8, to: u8) -> Option<f32> {
     let idle = Input::default();
     let mut seen = at_rest(live);
-    if from_first {
-        step(live, Input { clutch: 1.0, flags: 0x04, gear: 2, ..idle });
+    if from != NEUTRAL {
+        step(live, Input { clutch: 1.0, flags: 0x04, gear: from, ..idle });
         for _ in 0..100 {
             seen = step(live, Input { clutch: 1.0, ..idle });
         }
-        assert_eq!(seen.hud.gear, 2);
+        assert_eq!(seen.hud.gear, u32::from(from));
     }
     let mut shifter = Shifter::new(CarBox { engagement, sequential: false }, DEFAULT_CLUTCH_THRESHOLD, true);
     let inputs = |seen: &Seen, lever, clutch| Inputs {
@@ -97,13 +97,13 @@ fn advanced(live: &mut Live, engagement: Engagement, from_first: bool) -> Option
         shifter.update(-1.0 + k as f32 * rbr_recording::STEP_SECONDS, inputs(&seen, None, 0.0));
         seen = step(live, idle);
     }
-    // The driver presses the clutch and moves the lever to reverse, and waits.
+    // The driver presses the clutch and moves the lever to `to`, and waits.
     for k in 0..1500 {
         let now = k as f32 * rbr_recording::STEP_SECONDS;
-        let select = shifter.update(now, inputs(&seen, Some(0), 1.0));
+        let select = shifter.update(now, inputs(&seen, Some(to), 1.0));
         let control = Input { clutch: 1.0, ..idle };
         seen = step(live, select.map_or(control, |gear| Input { flags: 0x04, gear, ..control }));
-        if seen.hud.gear == 0 {
+        if seen.hud.gear == u32::from(to) {
             return Some(now);
         }
     }
@@ -113,9 +113,9 @@ fn advanced(live: &mut Live, engagement: Engagement, from_first: bool) -> Option
 /// A synchro box takes reverse once the shaft has spun down, or at once from first; a dog box at once.
 fn advanced_reverse(fiesta: Fiesta) {
     with_fiesta_lives(fiesta, 3, None, None, |mut lives| {
-        let synchro = advanced(&mut lives[0], Engagement::Synchro, false);
-        let from_first = advanced(&mut lives[1], Engagement::Synchro, true);
-        let dog = advanced(&mut lives[2], Engagement::Dog, false);
+        let synchro = advanced(&mut lives[0], Engagement::Synchro, NEUTRAL, 0);
+        let from_first = advanced(&mut lives[1], Engagement::Synchro, 2, 0);
+        let dog = advanced(&mut lives[2], Engagement::Dog, NEUTRAL, 0);
         eprintln!(
             "reverse in after {synchro:?} s in a synchro box, {from_first:?} s from first, {dog:?} s in a dog box"
         );
@@ -148,4 +148,14 @@ fn the_physical_car_backs_up_in_reverse() {
 #[test]
 fn the_advanced_shifter_puts_reverse_in_under_ngp() {
     advanced_reverse(Fiesta { ngp: true, ..Fiesta::default() });
+}
+
+/// The driver's own hand and foot time a lever shift: our car adds none of the simulated driver's.
+#[test]
+fn a_lever_shift_takes_the_physical_car_no_time() {
+    with_fiesta_lives(Fiesta::default(), 1, None, None, |mut lives| {
+        let shift = advanced(&mut lives[0], Engagement::Dog, 2, 3);
+        eprintln!("first to second by the lever in {shift:?} s");
+        assert!(shift.is_some_and(|s| s < 0.05), "first to second: {shift:?}");
+    });
 }

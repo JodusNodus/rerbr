@@ -1655,7 +1655,9 @@ to 55% released, full by 85%, smoothstep between; `defaults.rs`). Shifts are pha
 + disengage), the engine falling on its own braking toward the next gear's speed; a downshift blips
 (throttle proportional to the error to the target gear's speed, the sources' blip; no cut); at the
 engage phase the gear engages with the clutch's capacity and the throttle passed to the model ramping
-back together (out of neutral there is no cut phase - the pedal is the disconnection). No flare past
+back together (out of neutral there is no cut phase - the pedal is the disconnection). A gear the lever
+selects with the clutch pedal in, or takes out with the throttle lifted, has no phases: the driver's own hand and foot
+time it (`shift.rs` `by_hand`; before 0.1.38 the simulated H-pattern driver's 0.4 s came on top). No flare past
 the pre-shift speed and no bog under the next gear's speed in the unit test (margins 20/30 rad/s).
 The test drivers (`support::Launch`, `rerbr-car-tests`' straight launches) now launch as a driver does:
 revs held by part throttle at 72% of the limit, the clutch pedal worked to hold them under load with a
