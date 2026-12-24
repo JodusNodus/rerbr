@@ -1,5 +1,8 @@
 # Driveline: AC, NGP and ReRBR's own (design plan, not implemented)
 
+The AC car import (`rbr-ac-cars`, `notes/ac-cars.md`) was removed 2026-12-24 (`status.md`); where this note names either,
+read them at `bb100ad02`.
+
 This plan is for ReRBR's own driveline. It is meant to let converted Assetto Corsa (AC) cars drive as their data says, and NGP's cars to fit the same system.
 
 - Status: a plan only (2026-12-09). Nothing here is implemented. Since 2026-12-10 the route is

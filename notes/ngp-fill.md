@@ -1,0 +1,142 @@
+# Filling a car's NGP namespace
+
+A car spec whose core states what the car physically is, with no `ngp` namespace, gets one from the installed NGP pack
+nearest it (`crates/rbr-ngp-car`): the built-in cars' under NGP physics (`builtin_cars.rs`). The evidence below was
+measured on cars read from an Assetto Corsa install by `rbr-ac-cars`, the converter ReRBR had until 2026-12-24 (removed
+by the user's decision, `status.md`; crate and its full note at `bb100ad02`, `notes/ac-cars.md`). "AC" below is those
+cars' data. Cars added with it before then are ordinary spec cars in `vehicles/` and keep running.
+
+## The fill (`rbr_ngp_car::fill_ngp`, `load_peers`)
+
+Everything NGP-only comes from the single nearest installed pack. Peers are loaded once per process from the folders
+given (`$RBR_RSF/rsfdata/cars`: 42 packs; never written to), and the fill takes the pack nearest the core: its drive layout and gear count (or the nearest
+count: 4 gears take the 5-gear cars, 7 and 8 the 6-gear ones; the gear rows are laid out for the car afterwards), then nearest in log mass and log power. The core's values and the encodings the slot table does not
+own are written into that pack's text, it is imported through the slot table, and the source core is overlaid where
+the import could not claim a value.
+
+`SteeringRackRatio` keeps the reference's sign with its geometry (for a kept front axle a mismatched sign steers
+the wrong way: `lk_nissan_180sx_96` steered the wrong way at 4.6 m/s on a median rack ratio, 41.2 m/s with the
+nearest car's whole). The wheel geometry keys, with the setups' `TopMountSlot`, `SteeringRodLength`,
+`StrutPlatformHeight`, `WheelAxisInclination`, `SpringLength`, come whole from the one reference car, because
+positions mixed from different cars are not a suspension.
+
+- Corpus facts: 42 NGP packs, about 1000 keys; of the keys a majority hold, 157/285 (`common`), 84/163 (surface file),
+  77/201 (`r_`), 138/227 (`setups`) are identical in every pack.
+- Sibling blocks repeat identifiers (four `Wheel` wrappers): peer files are held as block trees (`tree.rs` in
+  `rbr-ngp-car`) and written back in order.
+- Setup wheel keys belong with the wheel blocks: with the geometry from one car and the setup lengths from the median of
+  others the R2 reached 34 m/s instead of 40 (bisect: `common`, `r_` swapped in were harmless; `tarmac.lsp` and `setups/`
+  each cost it).
+- `LightSystem` (18 of 42 packs, all `1`) is written if any peer has it. The original's anti-tamper check against
+  `CarId` is not ported here (`notes/ngp.md`), so `CarId` is a hash of the AC folder's name.
+- Brakes: wheel torque is `mu x pressure x piston area x effective radius` (`engine_driveline::brake`), `mu` the pad's
+  `MidBrakeTempCOF_NGP`; the setup's `MaxBrakePressureFront/Rear` and `MaxHandbrakePressure` are solved from AC's
+  `MAX_TORQUE x FRONT_SHARE / 2` per front wheel (rear: the rest), `HANDBRAKE_TORQUE / 2`, with the baseline's areas and
+  radii. Brake-from-100 km/h, R2: NGP's own 0.99 g (tyre limited), the AC mod's torque 0.63 g (its own figure gives 0.71 g).
+- Centre diff: the reference's centre lock may be 0 with no map to scale, and
+  NGP's viscous or locked centre diff with lock 0 is open: the slipping axle takes the torque. Focus 2001 (Features
+  21847, centre type 5): front wheels at 40 m/s surface speed at 0.7 m/s, rears still, 0-100 18.7 s; with `_00` 0.9 it
+  is 10.5 s (peak 42 -> 52 m/s). The lock now goes in `CenterDiff{Throttle,Brake}_00` when there is no map to scale,
+  and AC's preload counts as `preload / peak torque` on top of the lock (folded into the core's centre lock by
+  the import): Polo and DS3 WRC have lock 0
+  and a 500 N·m preload (a locked diff), both 15.9 / 15.5 s -> 10.4 s.
+- Top mounts: `vecTopMount00..07` and `nTopMountPositions` (`r_*.lsp`) are geometry keys, taken whole from the nearest
+  car like the joints (they were the median of the peers', mixed with one car's joints); a front kept from the
+  baseline shifts them with the wheelbase like the joints. Gr.A E30 (both axles refused): the car drifted off the
+  line with 0.5 steering held and left the road at 28.7 m/s; the baseline's own tarmac.lsp in its place gave 40.3
+  m/s, now 43.4 m/s, 0-100 15.0 -> 13.4 s (NGP E30 12.6 s, 42.4 m/s).
+- Differentials: an axle's `<Axle>DiffThrottle_00` and `Brake_00` (setup `VehicleControlUnit`) take AC's power and coast
+  lock; the centre diff's 11-knot maps keep their shape with AC's lock as the top. Not checked against handling.
+  An `AWD2` front diff is open (`0/0/0` in the spec): AC reads `[AWD2] FRONT_DIFF_*` and never uses them (the fronts
+  are open on a massless carrier). `zl_nissan_skyline_r34` before/after: `FrontDiffThrottle/Brake_00` 0.5/0.03 -> 0/0,
+  stage 504 (12000 steps): 0-100 11.00 -> 10.98 s, peak 46.1 m/s unchanged.
+
+## Suspension geometry (`rbr_ngp_car::geometry`, `linkage`)
+
+The fit reads the core's hardpoints (`axle_geometry`, `ac_rest` over a `Car`); its outputs are NGP strut keys the
+fill writes.
+
+`wheel_geometry(&AcCar)` / `axle_geometry` give every per-wheel key from AC's points, with no donor; `pose` evaluates the
+keys (NGP's refresh in f64, `wheel/refresh.rs`), `linkage::solve` is AC's own linkage as rigid bodies (the reference).
+
+- NGP's wheel is a MacPherson linkage: the lower wishbone swings about `vecJointMount`/`vecJointAxis` with `WishboneLength`;
+  the strut axis is fixed in the knuckle, the top mount (`vecTopMount` of the options' slot, not a wheel key) on the body;
+  the steering rod closes about the strut. AC's `STRUT` is the same linkage, so it converts exactly: 194 of the
+  202 installed strut axles convert, all within 0.5 deg of AC's linkage over +-80 mm (166 within 0.05), the keys reproduce the
+  wheel centre at rest to <1e-9 m (test `a_strut_is_reproduced...`, and `the_r2_front_strut_is_exact`, `AC_ROOT`).
+- Frames. AC point (x, y, z) relative to the wheel centre, x toward the car's centre, y up, z forward -> NGP `_VF`:
+  `x = side (half_track - px)`, `y = axle_y - pz` (rear 0, front `-wheelbase`), `z = ground_z + tyre_radius + py`. Evidence:
+  the R2's AC strut top (0.16, 0.405, -0.053) from the wheel centre is 0.16 inboard, 0.41 up, 5 cm behind; the NGP
+  pack's (0.525, -2.450, 0.720) against its centre (0.79, -2.49, 0.20) is 0.27 inboard, 0.52 up, 4 cm behind; arms' pivots along z (0.325 / -0.04 in the R2) = NGP's `vecJointAxis (0,-1,0)`
+  (all 42 packs). Axles whose pivots are not along the car (the R2 rear, 21 of 784) are refused, as are 3 more (strut axis not upward, upper ball
+  joint not above the lower).
+- The vehicle-frame origin is not the ground: solving the 42 packs' static pose (spring force x motion ratio = wheel
+  load; `SpringLength`, helper spring in series below its span, mass and CoG from `common.lsp`) puts the ground at
+  z -0.03 to -0.2 (front and rear within 1 cm in each pack; R2 -0.123 / -0.124), static travel 0.16-0.20, which is above
+  the bump rubber (0.12): `Params::ground_z -0.12`, `static_travel 0.17`. The pack's CoG z and body parts share that frame.
+- Strut frame (`_SF`): origin at the lower ball joint (the wishbone's tip), `z` along the strut axis (up), `x` from the
+  axis toward the top mount's offset (`StrutDimX` = that offset, the top mount at `(dim_x, 0, dim_z + travel)` from the tip),
+  `y = z x x`. `WheelAxisInclination` turns the axle in the x-z plane (axle `(cos a, 0, sin a)`; camber is `-asin(axle.z)`,
+  toe-out `asin(axle.y)`); `StrutDimZ + StrutPlatformHeight` is the strut's z extent at travel 0 (`physics.md`), the travel
+  is the strut's, and the wheel rises 1.0-1.1 m per m of it (the R2: dz/dt -1.03 to -1.15). The rest travel the code
+  sets (0.67 droop stop + 0.33 bump stop) is only the first pose.
+- Signs, all from the geometry: `WishboneSign = sign((tip - joint) . (axis x radial))` is -1 on the left and +1 on the
+  right in all 42 packs and in every converted strut (`the_right_wheel_is_the_left_mirrored...`); `SteeringSign` is the
+  rod's closing side (corpus: -1 left, +1 right for 34 of 42 rack-behind cars, flipped for the 8 with the rack ahead),
+  taken here as the one that puts the knuckle's x where the points have it. **`SteeringRackRatio` (common.lsp) takes the
+  opposite sign of `steering_gain`** (degrees of wheel angle per metre of rack, left +x): the 8 packs whose rack is ahead of
+  the axle have a negative ratio and a positive gain (A110, E30, Escort, Fiat 131, GC8, N14, Cosworth, DS3 R1), the
+  other 34 the reverse; the converted R2 front (rack 6 cm ahead of the wheel centre in AC's data) steered the wrong way
+  on the circle with the donor's +0.038 and drove with -0.038.
+- Pairs of the same car (front strut, 40 mm of bump / droop, camber change deg; AC | NGP pack): R2 -0.46 / +0.84 | -0.57 /
+  +0.98; Celica ST185 -0.28 / +0.90 | -0.56 / +0.97; Clio Rally3 -0.13 / +0.66 | -0.49 / +0.87; E30 -0.37 / +0.97 | -0.71 /
+  +1.11; Escort Mk II -1.05 / +1.45 | -0.61 / +1.01 (same sign and size, the packs' curves are one template). Static
+  camber and toe come from AC's `STATIC_CAMBER` (R2 -2.20, the pack -2.20 by its slot 3). Track change differs (AC -4 to
+  -9 mm on bump, the packs +1), steering gain agrees in sign for every pair but the R2 (rack position differs between the
+  two authors) and in size within 0.4-0.5 deg/mm.
+- Approximated: a double wishbone (582 of 784 axles; NGP has no upper arm) becomes a strut whose axis, top mount (5
+  parameters, Nelder-Mead from the arms' instant centre) fit AC's rigid-body linkage over +-80 mm for camber, toe, track, the
+  strut travel against the wheel's and the steering gain, the rest pose weighted 25 times; rest camber then set exactly
+  through `WheelAxisInclination`. Measured over the 392 readable cars: largest camber / toe difference over +-80 mm, median
+  0.7 / 0.5 deg, p90 1.6 / 1.3 deg (AC's camber curves are often not monotone, a strut's is); `FitError` carries it.
+  A strut whose ball joint is off the axis out of the lateral plane (axle not in the strut frame's plane) is fitted too.
+- Chosen, not derived: `StrutPlatformHeight 0.025`, one top-mount position (`nTopMountPositions 0`, `TopMountSlot 0`, the
+  options' `vecTopMount00`; `SteeringRodMin/Max` +-0.01 and `WheelAxisInclMin/Max` +-0.15 around the value are the caller's),
+  `DriveAxleMountOffset -0.05`, the axes `vecSteeringAxis (1,0,0)`, `vecStrutHubAxis (1,0,0)`, deform axes and 0.05 maxima
+  (identical in all 42 packs), `vecPosOffset_NGP` 0 (`vecDriveAxleJointPos_VF` is skipped by NGP's parser and nothing reads
+  the drive axle's direction). `HubOffset_NGP` is a `Params` input: the hub point carries it.
+- Wired into the fill: per axle `axle_geometry` with `Params { hub_offset: the pack's tyre `HubOffset_NGP` }`
+  writes the wheel keys of the three surface files, the setups' four keys and `SpringLength` (`spring_free_length` at the
+  AC load over the wheel's rise per travel), the options' `vecTopMount00`, `nTopMountPositions 0`, rod and inclination
+  ranges, and `vecPosOffset_NGP` 0. `SteeringRackRatio` is `-sign(gain) x 360 / (|STEER_RATIO| x |gain|)` (rack travel per
+  steering-wheel turn: the lock's wheel angle over the gain; R2 -0.0587, the NGP R2's 0.038 has a smaller lock angle; AC
+  Yaris's `STEER_RATIO` is negative: use the magnitude, with the sign the wrong way round the car steers into the verge).
+- The physics holds a setup value to the options' range: a rod length or inclination outside `SteeringRodMin/Max` or
+  `WheelAxisInclMin/Max` is clamped. A baseline made from median ranges and one car's setup values (the donor-free
+  rear) drove with 0.3 of steering held on a straight until the ranges were written around the setup's values.
+- An axle the generator refuses (live axle, a linkage that does not close, left and right axle inclinations that differ
+  by more than 0.05 rad or lie beyond 0.4 rad, or any `AXLE`, `ML`, `COSMIC` axle: `axle_geometry` refuses it by type) keeps the baseline's geometry; its inclination is solved for AC's static
+  camber at the default travel, its spring length rebuilt for AC's load and rate there, and the ranges set around it; if
+  the camber does not settle the axle's springs and camber stay the baseline's. A note names each.
+
+## Derived groups (`rbr_car_spec::derive`)
+
+Each constant and its evidence is in the doc comment. Where a car's source is silent:
+
+- Frontal area: the projected silhouette of the best-LOD KN5's exterior meshes (body, glass, tyres; not the cabin, crew or helpers; `model::frontal_area`) on 1 cm cells, so the real area, no fill factor to guess.
+  R2 2.12 m2 (77 % of its bounding box), Yaris 2.48 (78 %); installed NGP cars 1.85-2.29 (R2 2.17). NGP's `DragCoefficient` is `CdA / A`, so the drag force does not depend on `A` (drives with and without it: identical).
+  Written to `FrontArea`. Protected models' positions are plain: their outline counts.
+- Brake discs: outer radius `0.75 x rim radius` (typical fitments 0.72-0.77; the 42 packs' effective radius is 0.63 of the rim radius at the median, 0.54-0.79; this gives 0.61). Mass: the heat of a stop from
+  200 km/h on that axle's share of the braking (the front share of `max_torque`), `share x M v^2 / (4 c dT)` with `dT` 200 K, `c` 450 J/(kg K), held between an 8 mm and a 32 mm ring of cast iron. R2: front 171 mm, 6.8 kg, rear 3.3 kg (NGP R2: 7.3 and 2.7).
+  NGP keys: `BrakeMass` as is, `BrakeRadiusEff` = 0.81 of the outer radius (the middle of a 0.62 ring), `BrakePlateArea` = 0.857 of the ring's two faces (median of 84 installed discs), `BrakeVentArea` = 1.05 of it (61 of 73).
+  The pedal pressures are solved after, with the new radius. The brake torque itself only enters through the front share.
+- Engine: displacement from `ui_car.json` where it states one (a number with cc, cm3 or litre in `specs` or `description`: 30 of 432 cars), else `2 P / (bmep n)` from peak power at its rpm, bmep 12.6 bar naturally aspirated, 25.1 bar turbo (the
+  engine calibration's 200 N m per litre). Against the 30 stated: median ratio 0.92 (turbo 19 cars 0.99, naturally aspirated 11 cars 0.89), 19 of 30 within a third (`examples/displacement_check`), so a guess to 30 % at best. Mass 70 kg per litre
+  (a 1.0 L three-cylinder about 95 kg, a 2.0 L four 140, a 3.0 L six 190, from memory, not checked). NGP: `CylinderVolume_NGP` is a quarter of the displacement on every car (`rbr-engine`), `EngineMass_NGP` its thermal mass, 20.0 kg per litre in all 42 packs (19.5-20.5), so the spec's mass times 20/70.
+  NGP's torque does not come from these keys (the WOT table): the R2's drive with and without the three groups is identical (12.73 s, 15.92 s, 39.2 m/s).
+
+## How much the nearest pack decides
+
+Each car filled from the full corpus, from it without its seven nearest packs, and from every third pack: every key that
+states or derives from the core is identical, 728 (R2) and 569 (Yaris) of about 2600 keys differ. Stage 504 flat out:
+the pace moves by up to 6 % (R2) and 11 % (Yaris). Single launches are about +-1 s.

@@ -31,7 +31,7 @@ same paths.
 | DiRT Rally stages converted to BTB stages (experimental) | `notes/dirt-rally.md` |
 | Real-world stages from LiDAR, orthophotos and OSM (the track maker): its own repository, rerbr-tracks, on the BTB writer | rerbr-tracks' `notes/track-maker.md` |
 | Playground (ours): the four prepared courses the driving checks use and refreshing them; the stage itself is rerbr-tracks' | `notes/playground.md` |
-| Assetto Corsa cars converted to NGP packs (experimental, proof of concept) | `notes/ac-cars.md` |
+| Giving a car without one an NGP namespace from the nearest installed pack: the fill, the strut fit | `notes/ngp-fill.md` |
 | AC and NGP subsystems researched for our own physics (research; the route is `notes/physical-car.md`): integration, driveline, suspension | `notes/ac-physics-integration.md`, `notes/ac-physics-driveline.md`, `notes/ac-physics-suspension.md` |
 | Powertrain, brakes, aero and tyre of the physical car against rustyAC's AC 1.16 (research): per subsystem verdicts, ranked issues | `notes/ac-physics-powertrain-review.md` |
 | Our chassis against rustyAC's (research): body, suspension, hub, steering, contacts, ranked issues | `notes/ac-physics-chassis-review.md` |
@@ -71,8 +71,7 @@ same paths.
 | `crates/rbr-ac-tracks` | Assetto Corsa tracks as BTB stages (experimental): KN5 and AI readers, the import the launcher's Add calls |
 | `crates/rbr-image` | Image decoding (JPEG, PNG, BMP, every DDS layout) and DXT1/DXT5/BC7 encoding with mips, for the renderer and the converters |
 | `crates/rbr-btb-writer` | The BTB stage writing the converters share (experimental): textures, meshes, road, pacenotes, collision checks, stage preparation |
-| `crates/rbr-ac-cars` | Assetto Corsa cars as car specs (experimental, proof of concept): the data reader (`data.acd` in memory) and the AC-to-core import; the NGP fill is `rbr-ngp-car`'s |
-| `crates/rbr-car-model` | The car model writer the car converters share (experimental): pieces, styles, the template's model and ini, the shaders file |
+| `crates/rbr-car-model` | The car model writer our built-in cars' models are made with (`notes/car-model.md`): pieces, styles, the template's model and ini, the shaders file |
 | `crates/rbr-dirt-rally` | DiRT Rally stages as BTB stages (experimental): readers of the player's install (PSSG, binary XML, JPAK collision), kept in this crate, and the import on the shared BTB writer |
 | `crates/rbr-math` | Shared vector, quaternion, matrix and x87-compatible math primitives used by physics, gameplay and rendering |
 | `crates/rbr-physics` | Physics ports (1.02 and NGP), `ports.csv` lists them; the step (the runner) on the ports and the typed state in `src/step` |

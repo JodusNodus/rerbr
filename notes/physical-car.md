@@ -1771,7 +1771,7 @@ clutch round (plain, flat, noise 0; `911_sc_rs` for the 911), before -> after: p
   - At 7 ms the Lada VFTS settles into a step-to-step heave, loads +-1 %. The car before this round
     had it at +-0.01 %. `every_pack_builds_identically_..._and_settles` takes the two-step mean.
 - Not done:
-  - AC strut hardpoints: `rbr-ac-cars` reads them (`car::Axle`) but the car drives on the fill's fitted strut. The
+  - AC strut hardpoints: a converted car states them (`car::Axle`) but drives on the fill's fitted strut. The
     hook is `kinematics::StrutPoints`. Double wishbones are done (next section), so is the
     [live axle](#live-axle); multilink needs its own solve.
   - Wheel mass as a DOF: done, `## Real wheels (physics/wheel-mass)` below.
@@ -1793,14 +1793,14 @@ the table its other data gives, as before.
   nearly in line), the last pose's path goes straight on, as a strut's does.
 - Damage: the top mount's rise lifts the wheel in the body, its lean moves the upper arm's pivots by the knuckle's height
   over `TOP_MOUNT_HEIGHT` (0.6 m, chosen) so the camber change is a strut's; the rod shortens as a strut's.
-- AC install, 431 cars: 585 of 589 double wishbone axles on their arms (`rbr-ac-cars/tests/install.rs`). The 4 others are
+- AC install, 431 cars: 585 of 589 double wishbone axles on their arms (measured with the AC car converter, removed 2026-12-24). The 4 others are
   R32/R34 Skylines whose tie rods bind between 79 % and 92 % of the stated rack travel. Settled on a plane, median
   (p5..p95) against AC's static figures: camber +0.13 (-0.04..+0.60) deg, was -2.11 (-3.64..-0.70) on the fitted strut;
   track 0 (-3..+2) mm, was -109 (-141..-78).
 - `hardpoints_origin` is on the car's centre line and the rear axle; only its height is the pack's (`place_hardpoints`).
 - NGP packs (102) and the Golf: every table bit-identical to 0.1.26.
 - Converted AC cars also got their centre of gravity's height (it stood on the ground since `796dc065b`) and the hubs
-  beside the body's inertia (`ac-cars.md`): the settled centre is within 5 mm (median) of AC's. 5 of the 431 cars
+  beside the body's inertia: the settled centre is within 5 mm (median) of AC's. 5 of the 431 cars
   diverge at rest, 20 before.
 - Open: 41 of 581 wishbone axles keep the reference pack's helper spring, which softens AC's wheel
   rate (Escort Mk II rear 16 kN/m for 39).

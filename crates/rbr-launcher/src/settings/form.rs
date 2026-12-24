@@ -128,8 +128,8 @@ fn labelled_roots(labelled: &[(String, PathBuf)], root: &str) -> Vec<(String, Pa
     roots
 }
 
-/// The folders of the NGP physics packs a car's physics is learnt from (as the content import's `Known::packs`):
-/// the ones holding the catalog's pack cars, and the added cars' own `rsfdata/cars`.
+/// The folders of the NGP physics packs a car's physics is learnt from: the ones holding the catalog's pack cars, and
+/// the added cars' own `rsfdata/cars`.
 fn pack_corpus(catalog: &Catalog, here: &Path) -> Vec<PathBuf> {
     let mut folders: Vec<PathBuf> = Vec::new();
     let packs = catalog.all_cars.iter().filter_map(|car| match &car.physics {
