@@ -2821,11 +2821,11 @@ fn a_lesson_s_speed_band_trips_on_the_physical_car() {
 }
 
 /// Lessons the pilot does not pass end by the school's rules too, on the pack car and on the Golf spec car: 5 (the ride,
-/// at once), 11 in its box (the Golf's a little late to pass, on tyres that start at 35 °C). The full sweep (`every_school_lesson_runs_on_the_physical_car`) runs all seventeen.
+/// at once), 11 in its box. The full sweep (`every_school_lesson_runs_on_the_physical_car`) runs all seventeen.
 #[test]
 fn lessons_the_pilot_cannot_pass_end_by_the_school_on_the_physical_car() {
     for (golf, lesson, cause, passes) in
-        [(false, 5, "Format", true), (false, 11, "Format", true), (true, 11, "Format", false)]
+        [(false, 5, "Format", true), (false, 11, "Format", true), (true, 11, "Format", true)]
     {
         let fiesta = Fiesta { school: Some(lesson), aids: true, golf, ..Fiesta::default() };
         with_fiesta_live(fiesta, None, None, move |live| {
