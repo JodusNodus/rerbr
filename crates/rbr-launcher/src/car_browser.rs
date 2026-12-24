@@ -103,7 +103,7 @@ fn vehicle_name(car: &Car) -> String {
 pub fn source(car: &Car) -> String {
     match Source::of(car) {
         Source::Pack => match car.pack_version.as_deref().unwrap_or_default() {
-            crate::official::COPY_VERSION => format!("{}, the copy of an earlier ReRBR", Source::Pack.label()),
+            crate::official::COPY_VERSION => format!("{}, from an earlier ReRBR", Source::Pack.label()),
             version => format!("{} {version}", Source::Pack.label()),
         },
         Source::Retail => format!("{}, slot {}", Source::Retail.label(), car.slot),
@@ -1052,7 +1052,7 @@ mod tests {
         // A pack's says its version, and the copy an earlier ReRBR left what it is.
         let pack = |version: &str| Car { pack_version: Some(version.into()), ..spec.clone() };
         assert_eq!((Source::of(&pack("1.2.0")), source(&pack("1.2.0")).as_str()), (Source::Pack, "ReRBR pack 1.2.0"));
-        assert_eq!(source(&pack("0")), "ReRBR pack, the copy of an earlier ReRBR");
+        assert_eq!(source(&pack("0")), "ReRBR pack, from an earlier ReRBR");
         assert!(removable(&pack("0")).is_some());
         assert_eq!(removable(&spec), Some(RemovedCar::Spec("/h/vehicles/delta".into())));
     }
