@@ -520,7 +520,7 @@ pub(crate) fn rgba_at_most(image: &Image, largest: u32) -> Option<(usize, usize,
             let file = rbr_formats::dds::parse(bytes).ok()?;
             let levels = file.levels();
             let level = levels.iter().find(|l| l.width.max(l.height) <= largest).or(levels.last())?;
-            let rgba = crate::particles::gpu::decode_blocks(level.width, level.height, file.format, level.data)?;
+            let rgba = rbr_image::dds_level_rgba(file.format, level.data, level.width, level.height);
             Some((level.width as usize, level.height as usize, rgba))
         }
         _ => None,
@@ -532,6 +532,14 @@ mod tests {
     use super::*;
     use crate::stage::{Address, DrawState, Layer, Lod};
     use bytemuck::Zeroable;
+
+    #[test]
+    fn a_bc7_textures_colour_is_read() {
+        let file = rbr_image::encode_bc7(false, 8, 8, [200, 100, 50, 255].repeat(64));
+        let (w, h, rgba) = rgba_at_most(&Image::Dds(file), 4).unwrap();
+        assert_eq!((w, h), (4, 4));
+        assert!(rgba.iter().zip([200u8, 100, 50, 255].iter().cycle()).all(|(a, b)| a.abs_diff(*b) < 6), "{rgba:?}");
+    }
 
     #[test]
     fn a_dark_texture_is_lifted_to_a_dark_plastic_its_light_texels_kept() {

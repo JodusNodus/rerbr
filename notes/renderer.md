@@ -2621,6 +2621,12 @@ sky's share through two clear faces, `(1 - F)^2` over the cosine-weighed hemisph
 former 0.85 was this); the sun's from the blended panes facing it, weighed by area toward it, per measured direction
 (`SunIn::through`; 208 at 19:30 about 0.8). Left heuristic: `CABIN_SHADE`, `CABIN_GAUGE_LEAST`.
 
+The bake's albedos of BC7 textures (2026-12-24, `rgba_at_most` through `rbr_image::dds_level_rgba`): the decoder used
+before reads DXT only, and what it could not read counted as white. All five built-in cars are BC7: their cabins were
+baked with albedo 0.9 throughout and no lifts, while the community's DXT cars had their own. Now alike, their linings
+stand 0.7 (Sierra's visor) to 2 EV (Golf's pillar, Lancia's roof) darker by day than before; their glass's tint is
+measured now too.
+
 Cabin bounce per vertex, one exposure (user's call, 2026-11-25, `car::cabin::bounce`): each vertex's 64 rays
 (`Grid::sky_hits`) note the cabin face they meet on its front (a back hit, a door's outer skin from inside, gives
 nothing: counted, it lit the DiRT Escort's cabin with the skins' outside light); three bounces of the faces' albedo
