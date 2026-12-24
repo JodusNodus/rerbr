@@ -125,7 +125,8 @@ pub fn fill_missing(home: &Path, ids: &[&str], corpus: &[PathBuf]) -> Vec<String
         return Vec::new();
     }
     let (mut peers, _) = fill::load_peers(corpus);
-    peers.retain(|p| !p.name.ends_with(rbr_ac_cars::add::SUFFIX) && !p.name.ends_with(" (DiRT Rally)"));
+    // Packs converted from other games are no NGP car's data.
+    peers.retain(|p| !p.name.ends_with(" (Assetto Corsa)") && !p.name.ends_with(" (DiRT Rally)"));
     if peers.is_empty() {
         return Vec::new();
     }

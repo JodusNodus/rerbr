@@ -1,6 +1,6 @@
 //! Rules that derive spec values a source does not give from values it does, each with its formula and its source.
 //! They are plain functions of SI values, so any converter can use them. The constants are engineering rules of
-//! thumb, not measurements of one car; the notes (`notes/ac-cars.md` "Car spec") give the evidence they were checked
+//! thumb, not measurements of one car; the notes (`notes/ngp-fill.md` "Derived groups") give the evidence they were checked
 //! against.
 
 // ---- Frontal area ----------------------------------------------------------------------------------------------

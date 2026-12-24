@@ -6,7 +6,7 @@
 //! lower arm's two pivots are the hinge axis, `WBTYRE_BOTTOM` the end of the wishbone, `STRUT_CAR`/`STRUT_TYRE` the strut
 //! axis, `WBCAR_STEER`/`WBTYRE_STEER` the steering rod. So a strut car converts exactly: the points at rest are
 //! reproduced to rounding (`pose` at the static travel, tested). Frames and signs, with their evidence, are in
-//! `notes/ac-cars.md`.
+//! `notes/ngp-fill.md`.
 //!
 //! Frames. The input is a core [`Car`]: its hardpoints are in ReRBR's frame (`x` forward from the rear axle, `y` left,
 //! `z` up from the ground; AC's points, relative to the wheel centre with `x` toward the car's centre, `y` up, `z`
