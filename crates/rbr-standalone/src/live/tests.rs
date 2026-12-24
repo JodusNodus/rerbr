@@ -975,6 +975,20 @@ struct Fiesta {
     golf: bool,
 }
 
+/// The Golf of `spec` as the launcher keeps it for NGP: the `ngp` namespace filled from NGP's own Golf among the packs
+/// in `cars`. A file of this process's, skipped without that pack.
+fn filled(spec: &std::path::Path, cars: &std::path::Path) -> Option<PathBuf> {
+    let (peers, _) = rbr_ngp_car::fill::load_peers(&[cars.join("VW_Golf_II_GTI_16V_GrpA_ngp6.zip")]);
+    if peers.is_empty() {
+        eprintln!("NGP's Golf not installed; skipped");
+        return None;
+    }
+    let (car, _) = rbr_ngp_car::fill_keeping_core(&rbr_ngp_car::read_car(spec).unwrap(), &peers).unwrap();
+    let path = std::env::temp_dir().join(format!("filled-car-{}.json", std::process::id()));
+    car.write(&path).unwrap();
+    Some(path)
+}
+
 /// [`with_physical_live`] with `fiesta`'s choices.
 fn with_fiesta_live(
     fiesta: Fiesta,
@@ -1003,16 +1017,20 @@ fn with_fiesta_lives(
     };
     let car = "Ford_Fiesta_Rally2_ngp7";
     let cars = root.join("rsfdata/cars");
-    let golf = if fiesta.golf { checks_car().zip(checks_model()) } else { None };
-    if fiesta.golf && golf.is_none() {
-        return;
-    }
+    let golf = if fiesta.golf {
+        let Some((car, model)) = checks_car().zip(checks_model()) else { return };
+        let spec = car.join("car.json");
+        let Some(spec) = (if fiesta.ngp { filled(&spec, &cars) } else { Some(spec) }) else { return };
+        Some((spec, model))
+    } else {
+        None
+    };
     if golf.is_none() && !cars.join(car).is_dir() && !cars.join(format!("{car}.zip")).is_file() {
         eprintln!("{car} not installed; skipped");
         return;
     }
     let car_args = match &golf {
-        Some((car, model)) => format!("--car-spec {}/car.json --car-model {}", car.display(), model.display()),
+        Some((spec, model)) => format!("--car-spec {} --car-model {}", spec.display(), model.display()),
         None => format!("--rsf-car {car}"),
     };
     let ring = fiesta
@@ -1093,6 +1111,9 @@ fn with_fiesta_lives(
         let _ = std::fs::remove_dir_all(std::env::temp_dir().join(format!("phys-circuit-{}", std::process::id())));
     })
     .unwrap();
+    if let Some((spec, _)) = golf.filter(|_| fiesta.ngp) {
+        let _ = std::fs::remove_file(spec);
+    }
 }
 
 /// The physical car's call for help raises what the viewer's car-flip spectators watch, as NGP's does: the race clock

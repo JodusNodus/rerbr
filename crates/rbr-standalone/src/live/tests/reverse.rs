@@ -30,9 +30,10 @@ fn at_rest(live: &mut Live) -> Seen {
     (0..2600).fold(step(live, Input::default()), |_, _| step(live, Input::default()))
 }
 
-/// From a standstill: the clutch in, gear word `gear` selected, the throttle up, then the clutch out over 2 s. How far
-/// the car went and which way (its displacement), the HUD gear it held and the GBX1 reverse speed at rest. GBX1's drive
-/// speed must carry the direction (the realistic H-shifter lets reverse in while the car rolls backwards).
+/// From a standstill: the clutch in, gear word `gear` selected, full throttle (on half of it the Golf stalls), then the
+/// clutch out over 2 s. How far the car went and which way (its displacement), the HUD gear it held and the GBX1 reverse
+/// speed at rest. GBX1's drive speed must carry the direction (the realistic H-shifter lets reverse in while the car rolls
+/// backwards).
 fn launch(live: &mut Live, gear: u8) -> ([f32; 3], u32, Option<f32>) {
     let idle = Input::default();
     let rest = at_rest(live);
@@ -43,7 +44,7 @@ fn launch(live: &mut Live, gear: u8) -> ([f32; 3], u32, Option<f32>) {
     let mut engaged = 0;
     for k in 0..1000 {
         let clutch = if k < 150 { 1.0 } else { (1.0 - (k - 150) as f32 / 300.0).max(0.0) };
-        seen = step(live, Input { clutch, throttle: if k < 150 { 0.7 } else { 0.5 }, ..idle });
+        seen = step(live, Input { clutch, throttle: 1.0, ..idle });
         if k == 100 {
             engaged = seen.hud.gear;
         }
