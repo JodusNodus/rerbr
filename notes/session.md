@@ -106,7 +106,7 @@ existing types are built beside, not rewritten, since `FlowMode`/timing/ghost ty
   go: the 7 s start countdown, 5040 steps, runs with the drive already on, `StepView::racing` is the race clock's
   `running`, and the laps are timed from it; before it the first lap started with the first step and took the
   countdown), sectors at 316.39 s and 517.55 s, lap 937.4487 s, then `Finished` and the race ended with cause `Format`;
-  the 1.02 ticker's splits (316.98 and 520.30 s, the race clock at its split events) now agree within 3 s with the
+  the 1.02 ticker's splits (316.98 and 520.30 s, the race clock at its split events, an f32 then) now agree within 3 s with the
   sectors, which were 7 s apart before the fix. Two laps (before it, so each 7 s longer): lap 1 944.4474 s and lap 2
   935.3937 s, the seam crossed without a stall or a jump back, `Finished` after the second lap.
 - The viewer's side: the live process writes a `LAP1` record after SCH1 on a circuit session
@@ -129,7 +129,7 @@ existing types are built beside, not rewritten, since `FlowMode`/timing/ghost ty
   circuit session, in the quick-rally flow, never has it; a retire code 1 (an overload, a destroyed car) would still end the
   session retired. The pause menu's Restart restores the session (lap timing, best lap kept) and replays the countdown.
 - A format that times itself gives the result its time: `FormatEnd::FinishedIn(s)` (+ the penalties) is the
-  `EndRace` time, since the HUD's race clock is an f32 that loses seconds over a long session.
+  `EndRace` time (the race clock was an f32 that lost seconds over a long session; an f64 since 2026-12-24).
 - Best laps (`rbr_session::book`, `lap-records.ini` in the save folder, `[<stage id>]` and
   `best.<profile> = <car> <lap> <sector>...`): `Saves::lap` offers each completed lap; a best is written at once
   (not when dry); the next session seeds `LapTiming::seed_best` with it, so the sector gaps and the `best` flag of
