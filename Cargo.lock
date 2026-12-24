@@ -2583,6 +2583,7 @@ dependencies = [
  "rbr-dirt-rally",
  "rbr-formats",
  "rbr-gameplay",
+ "rbr-image",
  "rbr-input",
  "rbr-ngp-car",
  "rbr-recording",

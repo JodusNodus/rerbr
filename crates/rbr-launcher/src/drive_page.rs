@@ -182,6 +182,11 @@ impl Form {
         hint: Option<&str>,
     ) -> bool {
         let mut pressed = false;
+        // The physics it runs on is said here, where a drive starts.
+        let sub = match summary.sub.as_str() {
+            "" => String::new(),
+            sub => format!("{sub} · {}", self.drive_physics().label()),
+        };
         kit::footer(ui, id, |ui| {
             // What blocks the action, with its fix; the last event (`status`) is on the sidebar's status line.
             if let Some(issue) = blocker.as_ref().filter(|_| self.child.is_none() || hint.is_none()) {
@@ -223,7 +228,7 @@ impl Form {
                         }
                         let (text, color) = match &summary.problem {
                             Some(problem) => (problem, WARN),
-                            None => (&summary.sub, TEXT_2),
+                            None => (&sub, TEXT_2),
                         };
                         ui.add(egui::Label::new(RichText::new(text).size(12.0).color(color)).truncate());
                     });
@@ -269,12 +274,7 @@ impl Form {
     /// The summary of the drive: car and stage, then the stage's facts and the conditions.
     fn rally_summary(&self) -> Summary {
         let Some(map) = self.catalog.maps.get(self.map) else {
-            return Summary {
-                title: "No stage yet".into(),
-                sub: String::new(),
-                problem: Some("no stage yet: add one on Library > Stages".into()),
-                hover: None,
-            };
+            return Summary { title: "No stage yet".into(), sub: String::new(), problem: None, hover: None };
         };
         let car = self.car_browser.row(self.car).map(|r| r.title.clone());
         let title = match car {

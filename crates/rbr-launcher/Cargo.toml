@@ -20,6 +20,7 @@ rbr-ngp-car = { path = "../rbr-ngp-car" }
 rerbr-car-physics = { path = "../rerbr-car-physics" }
 rbr-season = { path = "../rbr-season" }
 rbr-gameplay = { path = "../rbr-gameplay" }
+rbr-image = { path = "../rbr-image" }
 rbr-input = { path = "../rbr-input" }
 rbr-render = { path = "../rbr-render" }
 rbr-school = { path = "../rbr-school" }
