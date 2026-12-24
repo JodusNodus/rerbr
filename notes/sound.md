@@ -806,12 +806,12 @@ the viewer and `rbr-sound --car-bank` need nothing else. No turbo event: the Sie
   | dB, in the car / outside | strong orders | low, middle, high | noise 250 Hz to 8 kHz |
   | --- | --- | --- | --- |
   | Golf | 3.5 (2.3) / 3.6 (2.7) | 1.4 (1.2) / 1.5 (1.8) | 2.4 (2.3) / 3.0 (3.5) |
-  | A110 | 3.8 (2.9) / 3.9 (2.2) | 1.3 (1.6) / 1.6 (1.7) | 3.0 (2.4) / 2.6 (2.3) |
+  | A110 | 4.1 (1.9) / 4.3 (2.1) | 1.2 (1.7) / 1.7 (1.6) | 3.2 (2.6) / 2.9 (1.8) |
   | Sierra | 3.7 (2.5) / 2.9 (1.2) | 1.2 (1.6) / 0.9 (0.4) | 3.6 (2.8) / 2.3 (0.9) |
   | 037 | 2.6 (3.1) / 2.5 (2.2) | 1.1 (2.3) / 1.0 (1.6) | 3.1 (3.6) / 3.0 (2.7) |
   | Saxo | 2.8 (2.2) / 3.5 (3.0) | 1.3 (1.4) / 1.9 (1.9) | 2.1 (2.8) / 3.3 (2.8) |
 
-  The first loops of the Golf, the A110 and the Sierra, fitted in the car only, were 4.2 to 6.4, 1.6 to 6.4 and 2.9 to 12 dB off.
+  The first loops of the Golf, the A110 and the Sierra, fitted in the car only, were 4.2 to 6.4, 1.6 to 4.2 and 2.9 to 10 dB off.
 - The 037's blower: lines at 2.073 orders and its multiples stand between the engine's in four cars' recordings: rotors of two lobes at 1.0365 turns
   a crank turn (no source gives the pulleys). The strongest is order 4.15, 20 dB under the whole in the car. It is in the loops.
 - Gear whine is the game's (`car.rs`), so the loops leave out what the recordings have of it: the Saxo's straight-cut gears are there, not here.
@@ -825,7 +825,7 @@ the viewer and `rbr-sound --car-bank` need nothing else. No turbo event: the Sie
   a faint gap once a loop.
 - Loudness over the same kind of drive: -13.2 to -12.2 LUFS in the car, -14.9 to -14.0 outside.
 - Open: the noise in the car is the recordings', road and wind over 250 Hz with it, which the game plays too; under 2500 rpm no recording held an
-  engine long enough, so the voice there is what it is above.
+  engine long enough, so the voice there is what it is above. Not judged by ear.
 
 ## Listening page (ours, 2026-12-13, branch `sound/listening-page`)
 
