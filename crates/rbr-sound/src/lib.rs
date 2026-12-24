@@ -429,6 +429,11 @@ impl Player {
         self.models.fmod = Some(car);
     }
 
+    /// The car's gearbox has synchromesh ([`car::synchro`]): its whine is quiet.
+    pub fn set_synchro(&mut self, synchro: bool) {
+        self.models.car.synchro = synchro;
+    }
+
     /// Calls the notes with a co-driver pack, muted as the co-driver switch is. The
     /// samples are copied before taking the mixer lock; only the swap runs under it.
     pub fn use_codriver(&mut self, mut custom: CustomCoDriver) {

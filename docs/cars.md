@@ -53,6 +53,7 @@ The car description of `rbr-car-spec` (`notes/car-model.md`): `name`, `group`, `
 inertia, engine, driveline, suspension, tyres, brakes, aero, setups) and `lights`. **Checked:** it reads, and `name`,
 `group`, `year`, the drive layout and the gearbox are set: `driveline.gearbox_kind`, and for an `h_pattern` box
 `driveline.gear_engagement` (`synchro` or `dog`). The advanced H-shifter uses that gearbox; the player does not pick one.
+A `synchro` box's gear whine is quiet; any other's is a straight-cut box's.
 
 A setup named `default-<surface>` is what the car drives with there. Any other setup in `setups` (the `Circuit` ones) is
 listed on the launcher's setup lists by its name, read-only, on the surfaces of its variant, on the Physical profile. It

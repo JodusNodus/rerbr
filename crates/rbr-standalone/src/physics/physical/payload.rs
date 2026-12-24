@@ -35,8 +35,7 @@ pub struct Gearing {
     reverse: f32,
     driven: Vec<usize>,
     radii: [f32; 4],
-    /// The sound's tooth counts: each forward gear's and reverse's input pinion, from the nearest whole counts to the
-    /// spec's ratio ([`rbr_ngp_car::fill::teeth`]; the spec has no tooth counts).
+    /// The sound's tooth counts: each forward gear's and reverse's input pinion ([`rest::pinion_teeth`]).
     pinions: Vec<u32>,
     reverse_pinion: u32,
 }
@@ -55,9 +54,8 @@ impl Gearing {
         let radii = std::array::from_fn(|i| {
             spec.tyres[i / 2].radius.map(|r| r as f32).filter(|r| *r > 0.0).unwrap_or(any_radius)
         });
-        let pinion = |ratio: f64| rbr_ngp_car::fill::teeth(ratio).0;
-        let pinions = spec.driveline.gear_ratios.iter().map(|r| pinion(*r)).collect();
-        let reverse_pinion = spec.driveline.reverse_ratio.map_or(0, pinion);
+        let pinions = spec.driveline.gear_ratios.iter().map(|r| rest::pinion_teeth(*r)).collect();
+        let reverse_pinion = spec.driveline.reverse_ratio.map_or(0, rest::pinion_teeth);
         Gearing { forward, reverse, driven, radii, pinions, reverse_pinion }
     }
 
@@ -197,8 +195,7 @@ impl Physical {
     /// Fiesta Rally2 drive under NGP: `p[0]` the engine speed, `p[2]` the driven wheels' spin, `p[6]` the clutch's
     /// torque, `p[7]` that times the total ratio): the gearbox input speed, the gear's pinion teeth, the driven
     /// wheels' mean spin and the loads, the clutch's torque at the crank and at the diff. The diff's tooth word
-    /// `p[3]` is the final drive's pinion teeth from its ratio ([`Rest`]: the spec has no tooth counts, as for the
-    /// gears'). The engine's other words are a healthy engine's (no misfire, every cylinder firing, the turbo's are the
+    /// `p[3]` is the final drive's pinion teeth, from its ratio as the gears' ([`rest::pinion_teeth`]). The engine's other words are a healthy engine's (no misfire, every cylinder firing, the turbo's are the
     /// engine model's, set by the picture), the battery [`Physical::volts`], the brakes a healthy car's. The tyre
     /// blocks, the dampers and the strut velocities are ours too ([`tyre_block`], [`damper_words`]), each wheel's slot and owner id its number.
     pub fn sound(&self) -> Sound {
