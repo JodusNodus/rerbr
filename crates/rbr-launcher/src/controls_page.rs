@@ -675,7 +675,7 @@ impl ControlsPage {
         ui.add_space(8.0);
         responsive::stacks(ui, responsive::PANE, |ui, group| match group {
             0 => {
-                kit::group_label(ui, "Wheel and pedals", None);
+                kit::group_label(ui, "Steering and pedals", None);
                 kit::panel(ui, |rows| {
                     self.pad_rows(rows, bindings, WHEEL);
                     invert_ui(rows, bindings);
@@ -686,9 +686,11 @@ impl ControlsPage {
                 if gamepad::entry(ui, &mut bindings.steering) {
                     self.capture = None;
                     self.gamepad.open = true;
+                    // The player's own values are not left hidden.
+                    self.gamepad.advanced |= bindings.steering.stick.feel().is_none();
                 }
                 ui.add_space(14.0);
-                kit::group_label(ui, "Wheel buttons", None);
+                kit::group_label(ui, "Buttons", None);
                 kit::panel(ui, |rows| self.pad_rows(rows, bindings, BUTTONS));
             }
             _ => {
@@ -755,7 +757,7 @@ impl ControlsPage {
         let steering = action == Action::SteerLeft;
         let capturing = matches!(&self.capture, Some(Capture::Pad(c)) if c.action == action);
         let text = if capturing {
-            Some(if steering { "turn the wheel left…" } else { "move it…" }.to_owned())
+            Some(if steering { "steer left…" } else { "move it…" }.to_owned())
         } else if steering {
             Some(steering_label(bindings, connected)).filter(|t| t != "-")
         } else {

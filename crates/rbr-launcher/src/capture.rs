@@ -95,7 +95,7 @@ pub fn pages(form: &mut Form, dir: &Path, rally_damage: Option<PathBuf>) -> Resu
     form.controls.gamepad.open = true;
     shot(&dir.join("controls-gamepad.png"), |ctx| form.ui(ctx))?;
     form.controls.gamepad.advanced = true;
-    shot_sized(&dir.join("controls-gamepad-advanced.png"), (1280, 1050), |ctx| form.ui(ctx))?;
+    shot_sized(&dir.join("controls-gamepad-advanced.png"), (1280, 1150), |ctx| form.ui(ctx))?;
     form.controls.gamepad = Default::default();
     // The Graphics & sound page whole.
     form.page = Page::Graphics;

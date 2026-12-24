@@ -77,15 +77,17 @@ within the configured return time (rounded to a tick), even at 95% fade. Reachin
 turning further or switching inputs ends that return. A turn on the opposite side starts at the current
 lock's normal rate.
 
-- Defaults are 5% inner and 5% outer deadzone, 20/s turn, 20/s return (0.05 s each), 100% response, 75% fade at
-  180 km/h and 40° release. Keyboard defaults are 2.5/s turn and 5/s return. The launcher displays times across the
-  lock.
+- Three feels set the rates, the fade and its release together (`steering::Feel`): Direct 20 and 20/s (0.05 s each),
+  40% fade; Balanced 6.67 and 10/s (0.15 and 0.10 s), 75%; Smooth 3.03 and 5/s (0.33 and 0.20 s), 75%; all with the
+  fade full at 180 km/h and released at 40°. Other values show as Custom. Not driven on a pad yet: to tune.
+- Defaults are Balanced, 5% inner and 5% outer deadzone and 100% response. Keyboard defaults are 2.5/s turn and 5/s
+  return. The launcher displays times across the lock.
 - The existing `[steering]` fields stay valid. A file without `stick_fade` whose rates are 3 and 5 (alpha.8 to alpha.11
   saved those defaults in every file) takes the new default rates; other rates are kept. Outer deadzone is
   `100 - stick_saturation` in percent. Curve and fade stay in percent on disk and the command line. The file stores
   km/h and the command uses m/s. Response stops at 100%: more only reaches the square below 13 km/h.
 - The replay header keeps the stepping arguments: `--stick-steering RISE,FALL,CURVE,FADE,FADE_SPEED_MPS,SLIP_ANGLE`
-  (defaults `20,20,100,75,50,40`), the release angle even at zero fade. The releases up to alpha.11 wrote
+  (defaults `6.67,10,100,75,50,40`), the release angle even at zero fade. The releases up to alpha.11 wrote
   `RISE,FALL,CURVE`: their replays keep the curve on NotifyA's speed, with no fade (`Stick::legacy`).
 
 ## The curve's fit
@@ -116,7 +118,7 @@ too small and unlike the others: left out).
 
 ## Open
 
-- Tune on a pad: the rates, the dead zone, and whether the curve should go past a square at speed (the fit's power
+- Tune on a pad: the feels' rates and fades, the dead zone, and whether the curve should go past a square at speed (the fit's power
   2.4-3.1 above 24 m/s; `shaped` stops at `x^2`).
 - A gravel hand drive on a wheel for the fit.
 - Wheels in Xbox or XInput mode are not supported: they report `BTN_SOUTH` (or have an SDL gamepad mapping), so their

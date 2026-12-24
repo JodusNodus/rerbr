@@ -3,7 +3,7 @@
 mod charts;
 
 use egui::{Align, DragValue, Layout, RichText, Ui};
-use rbr_gameplay::steering::{self, Settings, Stick};
+use rbr_gameplay::steering::{self, Feel, Settings, Stick};
 
 use super::{meter, seconds_row, RETURN_HELP, TURN_HELP};
 use crate::kit::{self, Rows};
@@ -21,10 +21,10 @@ pub(super) fn entry(ui: &mut Ui, settings: &mut Settings) -> bool {
     let open = kit::panel(ui, |rows| {
         let clicked = rows.row("Stick steering", |ui| ui.button("Configure…").clicked());
         rows.hint(&format!(
-            "{:.0}% inner deadzone · {:.0}% outer deadzone · {:.0}% speed fade",
+            "{} feel · {:.0}% inner deadzone · {:.0}% outer deadzone",
+            feel_text(settings.stick.feel()).0,
             settings.stick_dead_zone,
             100.0 - settings.stick_saturation,
-            settings.stick.fade * 100.0
         ));
         clicked
     });
@@ -42,6 +42,8 @@ pub(super) fn entry(ui: &mut Ui, settings: &mut Settings) -> bool {
 pub(crate) struct Gamepad {
     pub(crate) open: bool,
     pub(crate) advanced: bool,
+    /// The player's own values a feel replaced, to go back to while the launcher runs.
+    custom: Option<Stick>,
     manual: bool,
     travel: f32,
     speed: f32,
@@ -55,6 +57,7 @@ impl Default for Gamepad {
         Self {
             open: false,
             advanced: false,
+            custom: None,
             manual: false,
             travel: 65.0,
             speed: 90.0,
@@ -109,6 +112,20 @@ impl Gamepad {
     }
 
     fn basic(&mut self, rows: &mut Rows, settings: &mut Settings) {
+        self.feel(rows, &mut settings.stick);
+        rows.full(|ui| {
+            ui.vertical(|ui| {
+                ui.add_space(9.0);
+                ui.label(RichText::new("Stick response").color(TEXT_LABEL));
+                response_slider(ui, &mut settings.stick.curve);
+                let half = self.response(settings.stick).target(active(settings, 0.5)) * 100.0;
+                kit::hint(
+                    ui,
+                    &format!("Half stick gives {half:.1}% lock at {:.0} km/h and {} slip.", self.speed, deg(self.slip)),
+                );
+                ui.add_space(10.0);
+            });
+        });
         percent(
             rows,
             "Stick inner deadzone",
@@ -127,24 +144,40 @@ impl Gamepad {
         ) {
             settings.stick_saturation = 100.0 - outer;
         }
-        rows.full(|ui| {
-            ui.vertical(|ui| {
-                ui.add_space(9.0);
-                ui.label(RichText::new("Stick response").color(TEXT_LABEL));
-                response_slider(ui, &mut settings.stick.curve);
-                let half = self.response(settings.stick).target(active(settings, 0.5)) * 100.0;
-                kit::hint(
-                    ui,
-                    &format!("Half stick gives {half:.1}% lock at {:.0} km/h and {} slip.", self.speed, deg(self.slip)),
-                );
-                ui.add_space(10.0);
-            });
-        });
         rows.switch_row(
             "Advanced settings",
             Some("Long turn times and strong speed fade can make slides harder to catch."),
             &mut self.advanced,
         );
+    }
+
+    /// The feel's choice. "Custom" shows while a value is the player's own or one can be brought back.
+    fn feel(&mut self, rows: &mut Rows, stick: &mut Stick) {
+        rows.full(|ui| {
+            ui.vertical(|ui| {
+                ui.add_space(9.0);
+                ui.label(RichText::new("Steering feel").color(TEXT_LABEL));
+                ui.add_space(4.0);
+                let now = stick.feel();
+                let mut chosen = now;
+                let options = [Some(Feel::Direct), Some(Feel::Balanced), Some(Feel::Smooth), None]
+                    .map(|feel| (feel, feel_text(feel).0));
+                let shown = if now.is_none() || self.custom.is_some() { 4 } else { 3 };
+                if kit::segmented(ui, "steering feel", &mut chosen, &options[..shown]).changed() {
+                    if now.is_none() {
+                        self.custom = Some(*stick);
+                    }
+                    *stick = match (chosen, self.custom) {
+                        (Some(feel), _) => stick.with_feel(feel),
+                        (None, Some(custom)) => Stick { curve: stick.curve, ..custom },
+                        (None, None) => *stick,
+                    };
+                }
+                ui.add_space(4.0);
+                kit::hint(ui, feel_text(stick.feel()).1);
+                ui.add_space(10.0);
+            });
+        });
     }
 
     fn test_input(&mut self, ui: &mut Ui, connected: bool, live: Option<f32>) {
@@ -197,6 +230,16 @@ impl Gamepad {
 
     fn response(&self, stick: Stick) -> steering::Response {
         stick.preview(steering::fade_speed_mps(self.speed), self.slip)
+    }
+}
+
+/// A feel's name and what it does; `None` is the player's own values.
+fn feel_text(feel: Option<Feel>) -> (&'static str, &'static str) {
+    match feel {
+        Some(Feel::Direct) => ("Direct", "Follows the stick at once and keeps more lock at speed."),
+        Some(Feel::Balanced) => ("Balanced", "Eases quick stick movements and calms the steering at speed."),
+        Some(Feel::Smooth) => ("Smooth", "Turns the slowest, for the calmest steering."),
+        None => ("Custom", "Your own values, under Advanced settings."),
     }
 }
 
@@ -384,6 +427,26 @@ mod tests {
         frame(&mut page, &mut settings, None, Some(buttons[0]), &ctx);
         assert_eq!(settings.keys.fall, 9.0);
         assert_eq!(settings, Settings { keys: settings.keys, ..Default::default() });
+    }
+
+    #[test]
+    fn a_feel_is_picked_and_the_player_s_own_values_come_back() {
+        let ctx = egui::Context::default();
+        crate::theme::apply(&ctx);
+        let mut page = Gamepad { open: true, ..Default::default() };
+        let mut settings = Settings::default();
+        let out = frame(&mut page, &mut settings, None, None, &ctx);
+        assert!(labels(&out, "Custom").next().is_none());
+        settings.stick.slip_angle = 25.0;
+        settings.stick.curve = 0.5;
+        let own = settings;
+        let out = frame(&mut page, &mut settings, None, None, &ctx);
+        let smooth = labels(&out, "Smooth").next().unwrap();
+        let out = frame(&mut page, &mut settings, None, Some(smooth), &ctx);
+        assert_eq!((settings.stick.feel(), settings.stick.curve), (Some(Feel::Smooth), 0.5));
+        let custom = labels(&out, "Custom").next().unwrap();
+        frame(&mut page, &mut settings, None, Some(custom), &ctx);
+        assert_eq!(settings, own);
     }
 
     #[test]

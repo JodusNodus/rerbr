@@ -35,6 +35,15 @@ impl Gamepad {
                 "Stick travel",
                 &format!("{:.1}% · {:.0} km/h · {} slip", travel * 100.0, self.speed, deg(self.slip)),
             );
+            // Always a line, so that the charts below stay in place while a value is dragged.
+            let speed = self.speed;
+            kit::hint(
+                ui,
+                &match (response.lock * 100.0).round() {
+                    100.0 => format!("Full lock is available at {speed:.0} km/h."),
+                    lock => format!("Speed fade limits lock to {lock:.0}% at {speed:.0} km/h."),
+                },
+            );
         });
 
         ui.add_space(14.0);

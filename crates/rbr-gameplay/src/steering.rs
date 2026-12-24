@@ -52,13 +52,35 @@ pub struct Stick {
     pub slip_angle: f32,
 }
 
+/// The ready-made feels of a stick: its turn and return times, speed fade and slip release together.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Feel {
+    Direct,
+    Balanced,
+    Smooth,
+}
+
+impl Feel {
+    pub const ALL: [Feel; 3] = [Feel::Direct, Feel::Balanced, Feel::Smooth];
+
+    /// The rates (0.05 and 0.05 s, 0.15 and 0.10 s, 0.33 and 0.20 s across the lock) and the fade.
+    fn values(self) -> (Rates, f32) {
+        match self {
+            Feel::Direct => (Rates { rise: 20.0, fall: 20.0 }, 0.4),
+            Feel::Balanced => (Rates { rise: 6.67, fall: 10.0 }, 0.75),
+            Feel::Smooth => (Rates { rise: 3.03, fall: 5.0 }, 0.75),
+        }
+    }
+}
+
 impl Default for Stick {
     fn default() -> Self {
+        let (rates, fade) = Feel::Balanced.values();
         Self {
             legacy: false,
-            rates: Rates { rise: 20.0, fall: 20.0 },
+            rates,
             curve: 1.0,
-            fade: 0.75,
+            fade,
             fade_speed: fade_speed_mps(DEFAULT_FADE_SPEED_KMH),
             slip_angle: DEFAULT_SLIP_ANGLE,
         }
@@ -66,6 +88,17 @@ impl Default for Stick {
 }
 
 impl Stick {
+    /// The stick with `feel`'s values; its curve stays the player's.
+    pub fn with_feel(self, feel: Feel) -> Stick {
+        let (rates, fade) = feel.values();
+        Stick { rates, fade, curve: self.curve, ..Stick::default() }
+    }
+
+    /// The feel the stick has; `None` when a value is the player's own.
+    pub fn feel(&self) -> Option<Feel> {
+        Feel::ALL.into_iter().find(|&feel| self.with_feel(feel) == *self)
+    }
+
     /// `RISE,FALL,CURVE,FADE,FADE_SPEED_MPS,SLIP_ANGLE` (`--stick-steering`), the curve and fade in percent, the fade
     /// speed in m/s, the slip angle in degrees; or an older replay's `RISE,FALL,CURVE` ([`Stick::legacy`]).
     pub fn parse(text: &str) -> Option<Stick> {
@@ -374,7 +407,7 @@ mod tests {
         settings.stick.fade = 0.0;
         settings.stick.slip_angle = 30.0;
         let [_, arg, _, _] = settings.stepping_args();
-        assert_eq!(arg, "20,20,100,0,50,30");
+        assert_eq!(arg, "6.67,10,100,0,50,30");
         let stick = Stick::parse(&arg).unwrap();
         assert_eq!(stick, settings.stick);
         assert_eq!(stick.preview(50.0, 0.0).target(0.5), 0.25);
@@ -617,12 +650,25 @@ mod tests {
         assert_eq!(Settings::parse(&read.to_text()), read);
         let [_, stick, _, keys] = read.stepping_args();
         assert_eq!((Stick::parse(&stick), Rates::parse(&keys)), (Some(read.stick), Some(read.keys)));
-        assert_eq!(stick, "20,20,80,55,50,25", "180 km/h is 50 m/s on the command line");
+        assert_eq!(stick, "6.67,10,80,55,50,25", "180 km/h is 50 m/s on the command line");
         assert_eq!(Stick::parse("3,5,100").unwrap().fade, 0.0);
         assert_eq!(Stick::parse("1,2"), None);
         assert_eq!(Stick::parse("3,5,100,99,50,30"), None);
         assert_eq!(Stick::parse("3,5,100,50,50,0"), None);
         assert_eq!(Rates::parse("1,-2"), None);
+    }
+
+    #[test]
+    fn a_feel_keeps_the_curve_and_comes_back_from_the_file() {
+        assert_eq!(Stick::default().feel(), Some(Feel::Balanced));
+        for feel in Feel::ALL {
+            let stick = Stick { curve: 0.3, slip_angle: 20.0, ..Stick::default() }.with_feel(feel);
+            assert_eq!((stick.curve, stick.feel()), (0.3, Some(feel)));
+            let saved = Settings { stick, ..Settings::default() };
+            assert_eq!(Settings::parse(&saved.to_text()), saved);
+            assert_eq!(Stick::parse(&stick.arg()), Some(stick));
+            assert_eq!(Stick { slip_angle: 20.0, ..stick }.feel(), None);
+        }
     }
 
     #[test]
@@ -649,7 +695,7 @@ mod tests {
             assert_eq!(percent(share), expected, "{expected}");
         }
         let noisy = Stick { fade: 0.6, curve: 0.59, ..Stick::default() };
-        assert_eq!(noisy.arg(), "20,20,59,60,50,40");
+        assert_eq!(noisy.arg(), "6.67,10,59,60,50,40");
         assert_eq!(Settings { stick: noisy, ..Settings::default() }.entries()[4].1, "59");
         assert_eq!(Settings { stick: noisy, ..Settings::default() }.entries()[5].1, "60");
     }

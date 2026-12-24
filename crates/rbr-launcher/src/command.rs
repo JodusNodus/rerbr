@@ -2306,7 +2306,7 @@ mod tests {
             return;
         };
         let args = launch(&mut form);
-        assert_eq!(value(&args, "--stick-steering").as_deref(), Some("20,20,100,55,50,25"));
+        assert_eq!(value(&args, "--stick-steering").as_deref(), Some("6.67,10,100,55,50,25"));
         std::fs::remove_dir_all(here).unwrap();
     }
 

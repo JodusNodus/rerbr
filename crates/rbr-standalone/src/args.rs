@@ -1268,7 +1268,7 @@ mod tests {
                 assert!(stick.legacy);
                 assert_eq!(a.steering, Steering { stick: Some(stick), keys: Some(Rates { rise: 2.5, fall: 5.0 }) });
             }),
-            (format!("{LIVE} --stick-steering 20,20,100,75,50,40"), |a| {
+            (format!("{LIVE} --stick-steering 6.67,10,100,75,50,40"), |a| {
                 assert_eq!(a.steering.stick, Some(Stick::default()));
             }),
             (format!("{LIVE} --frames-out F --start-time 9:36"), |a| {
