@@ -2592,7 +2592,6 @@ dependencies = [
  "rbr-season",
  "rbr-session",
  "rbr-sound",
- "rerbr-builtin-cars",
  "rerbr-car-physics",
  "rerbr-tyre-model",
  "ring",

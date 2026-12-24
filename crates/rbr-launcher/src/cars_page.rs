@@ -59,9 +59,6 @@ impl Form {
                 let result = match &removed {
                     RemovedCar::Pack(pack) => crate::car_packs::remove(&self.cars_dir(), pack),
                     RemovedCar::Spec(folder) if folder.starts_with(&packs) => {
-                        // The built-in car the pack stood for is installed at the load.
-                        self.save();
-                        self.reload = true;
                         crate::catalog::remove_spec(&packs, folder)
                     }
                     RemovedCar::Spec(folder) => crate::catalog::remove_spec(&self.vehicles_dir(), folder),
@@ -70,6 +67,7 @@ impl Form {
                     self.content.toast = Some(crate::content::Toast { lines: vec![(false, e)], import: false });
                 }
                 self.rescan_cars();
+                self.packs = crate::official::installed(&self.here());
             }
             Some(Action::Back) | None => {}
         }

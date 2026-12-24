@@ -134,7 +134,6 @@ mod archive;
 mod browser;
 mod browser_state;
 mod btb;
-mod builtin_cars;
 mod capture;
 mod car_browser;
 mod car_packs;
@@ -163,6 +162,7 @@ mod install;
 mod job;
 mod kit;
 mod ngp_dll;
+mod ngp_fill;
 mod ngp_install;
 mod official;
 mod pages;
@@ -454,7 +454,7 @@ struct Start {
     patch: Option<PathBuf>,
     /// `--physics NAME`: the session's physics over the saved choice (unsaved).
     physics: Option<physics::PhysicsProfile>,
-    /// `--list`, `--command` and `--screenshot`: nothing is installed for the form (the built-in cars).
+    /// `--list`, `--command` and `--screenshot`: nothing is written for the form (`ngp_fill`).
     read_only: bool,
 }
 

@@ -124,6 +124,7 @@ fn action(ui: &mut egui::Ui, entry: &Entry, here: Option<&Manifest>, idle: bool)
 /// The version, and the installed one when it is another.
 fn version(pack: &Manifest, here: Option<&Manifest>) -> String {
     match here {
+        Some(here) if here.version == super::COPY_VERSION => format!("{} · you have an earlier copy", pack.version),
         Some(here) if here.version != pack.version => format!("{} · you have {}", pack.version, here.version),
         _ => pack.version.clone(),
     }
