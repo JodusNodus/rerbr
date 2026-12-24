@@ -34,7 +34,8 @@ const STRAP_RATE: f32 = 1.0e6;
 /// NGP's `spring_damper::step` (`breakpoint + damping * v`) and AC's `Damper::getForce` both state, per direction.
 fn two_slope(slow: f32, fast: f32, knee: f32, v: f32) -> f32 {
     if v > knee {
-        slow * knee + fast * (v - knee)
+        // Equal slopes are the straight damper to the bit.
+        slow * v + (fast - slow) * (v - knee)
     } else {
         slow * v
     }
