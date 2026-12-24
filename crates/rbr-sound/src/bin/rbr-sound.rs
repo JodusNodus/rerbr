@@ -613,6 +613,7 @@ fn render(args: &Args, data: &Data, drive: Drive) -> Result<(), String> {
     let bank = CarBank::load(data, car_index)?;
     let mut models = Models::new(&bank, sky, spheres);
     models.codriver.muted = !args.codriver;
+    models.car.synchro = args.pack_car.spec.as_deref().is_some_and(rbr_sound::car::synchro);
     if let Some(choice) = &args.codriver_mod {
         let callout_time = rbr_gameplay::markers::MarkerSettings::default().callout_distance;
         let mut custom = CustomCoDriver::load(data, &stage, choice, callout_time)?;
