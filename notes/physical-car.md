@@ -696,9 +696,9 @@ Progress, timing and the race flow come from the 1.02 loop as for NGP (`CarState
   poses (`rbr_recording::pose::put_*`), the track word and the brake lamp, HUD2 (gear+1, engine,
   speed), the gearbox and shift points from the spec's ratios (up shifts only), and the dash. The sound
   is the engine and whine words over the parked car's SND1: `p[0]` the engine speed, `p[1]` the gear's pinion teeth
-  (nearest counts to the spec's ratio), `p[2]` the driven wheels' spin, `p[6]`/`p[7]` the clutch's torque at the
-  crank/times the total ratio (what NGP's drive fills them with, read on a Fiesta Rally2 drive); `p[3]`, the diff's
-  teeth, stays the parked car's. Water on the dash and in SND1 is the engine heat model's coolant in °C (`Physical::water`, since
+  (`rest::pinion_teeth`), `p[2]` the driven wheels' spin, `p[6]`/`p[7]` the clutch's torque at the
+  crank/times the total ratio (what NGP's drive fills them with, read on a Fiesta Rally2 drive); `p[3]` the final
+  drive's pinion teeth, from its ratio the same way. Water on the dash and in SND1 is the engine heat model's coolant in °C (`Physical::water`, since
   2026-12-18; the co-driver's "water temperatures high" over 120 °C comes from it). Boost is the engine model's charge pressure on a turbo car (`realistic`; `curve` has none, so 0), and SND1's turbo words follow the model's turbo telemetry.
   The tyre blocks, dampers and strut velocities are ours too (`physical::tyre_block`, `damper_words`; `Car::wheel_sounds`):
   grip word `0.75 psi + 0.5` (the brush's combined slip, 1 sliding whole), normal force, spin slip, ground speed, wheel

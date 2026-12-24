@@ -19,8 +19,10 @@ const PITCH_RANGE: (f32, f32) = (0.125, 4.0);
 const QUIET: f32 = 0.001;
 /// Ours, for a straight-cut dog box: the whine louder than 1.02's (`DOG_BOX`), a coast whine off the throttle while
 /// the gearbox turns (at least [`COAST`] of full load, gone below [`COAST_SPEED`] rad/s of its shaft), and outside
-/// the car at [`OUTSIDE_WHINE`] (1.02 plays it in the car only).
+/// the car at [`OUTSIDE_WHINE`] (1.02 plays it in the car only). A synchromesh box's gears are helical and quiet
+/// (`SYNCHRO`, 11 dB under the dog box; game feel).
 const DOG_BOX: f32 = 1.8;
+const SYNCHRO: f32 = 0.5;
 const COAST: f32 = 0.4;
 const COAST_SPEED: f32 = 20.0;
 const OUTSIDE_WHINE: f32 = 0.35;
@@ -108,6 +110,8 @@ impl Default for Gains {
 #[derive(Debug, Clone, Default)]
 pub struct Car {
     pub gains: Gains,
+    /// The gearbox has synchromesh ([`synchro`]): its whine is quiet.
+    pub synchro: bool,
     /// The last step's turbo flow (`+0x418bc`).
     turbo_flow: f32,
     /// The blow-off valve is armed (`+0x41690`), and it has played since its volume was last at 0.1 or below (ours).
@@ -164,7 +168,8 @@ impl Car {
         };
         self.whine = Some([gear_load, diff_load, gear_pitch, diff_pitch]);
         let quiet = |v: f32| if v < QUIET { 0.0 } else { v };
-        let whine = DOG_BOX * fade * if inside { inside_gain } else { OUTSIDE_WHINE };
+        let gears = if self.synchro { SYNCHRO } else { DOG_BOX };
+        let whine = gears * fade * if inside { inside_gain } else { OUTSIDE_WHINE };
         out.push(Command::Loop {
             voice: Loop::Gearbox,
             gain: quiet(gear_load * self.gains.gearbox) * whine,
@@ -219,6 +224,12 @@ impl Car {
         }
         out
     }
+}
+
+/// Whether the car spec at `path` says its gearbox has synchromesh; a car that does not say keeps the dog box's whine.
+pub fn synchro(path: &std::path::Path) -> bool {
+    use rbr_car_spec::car::{Car, GearEngagement};
+    Car::read(path).is_ok_and(|car| car.driveline.gear_engagement == Some(GearEngagement::Synchro))
 }
 
 /// The turbo's level, 0 to 1: its speed times its boost, scaled.
@@ -295,6 +306,28 @@ mod tests {
         let gain = |car: &mut Car| find(&car.step(&s, true, &NgpSound::default(), true), Loop::Gearbox).0;
         assert!(gain(&mut car) > 0.0);
         assert_eq!((0..50).map(|_| gain(&mut car)).last(), Some(0.0));
+    }
+
+    #[test]
+    fn a_synchro_box_whines_quietly_on_and_off_the_throttle() {
+        let mut car = Car { synchro: true, ..Car::new(Gains::default()) };
+        let mut s = sound();
+        let last = |car: &mut Car, s: &Sound| {
+            let commands = (0..100).map(|_| car.step(s, true, &NgpSound::default(), true)).last().unwrap();
+            [Loop::Gearbox, Loop::Diff].map(|voice| find(&commands, voice).0)
+        };
+        let [gear, diff] = last(&mut car, &s);
+        assert!((gear - 0.5 * 0.35 * SYNCHRO).abs() < 1e-6 && (diff - 0.35 * SYNCHRO).abs() < 1e-6);
+        s.engine[1] = 0f32.to_bits();
+        s.drivetrain[6] = 0f32.to_bits();
+        assert!((last(&mut car, &s)[0] - COAST * 0.35 * SYNCHRO).abs() < 1e-6);
+    }
+
+    #[test]
+    fn the_built_in_cars_say_their_gearbox() {
+        let cars = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/cars");
+        assert!(synchro(&cars.join("alpine-a110-1600s-gr4/car.json")));
+        assert!(!synchro(&cars.join("no-such-car/car.json")));
     }
 
     #[test]
