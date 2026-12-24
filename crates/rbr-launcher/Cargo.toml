@@ -68,3 +68,7 @@ winresource = { version = "0.1", default-features = false }
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", features = ["fs"] }
+
+# The thread's CPU time, for the timing tests.
+[target.'cfg(unix)'.dev-dependencies]
+rustix = { version = "1", features = ["time"] }
