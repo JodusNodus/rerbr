@@ -172,6 +172,7 @@ NIU_OVER_RAILWAY	202	INTO	Over railway
 NIU_DEEPCUT	211		Deep cut
 FULLCUT	212		Full cut
 NA_KEEP_CENTRE	213		Keep centre
+FULL	214		Full
 GO_FULL	215		Go
 FLATOUT	216		Flat
 HANDBRAKE	219		Handbrake
@@ -347,6 +348,7 @@ TIGHTENSVERYLONG	2045		Tightens very long
 TIGHTENSATJUNCTION	2046		Tightens at junction
 TIGHTENSOVERCREST	2047		Tightens over crest
 WALK	2048		Walk
+WALK	383		Walk
 NEAT	2049		Neat
 TIGHTENSTOFLATMINUS	2062		Tightens to six plus
 TIGHTENSTOQUICK	2063		Tightens to five plus

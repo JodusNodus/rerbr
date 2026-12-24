@@ -1,5 +1,5 @@
 //! The draw-ready scene of every BTB folder of an RSF install (`RBR_RSF`) builds, and its textures resolve and read.
-//! Skipped when `RBR_RSF` is unset. See `notes/btb.md` "Drawing".
+//! Skipped when `RBR_RSF` is unset or has no BTB stages. See `notes/btb.md` "Drawing".
 
 use rbr_btb::scene::{self, Scene};
 use rbr_btb::track;
@@ -11,6 +11,10 @@ fn every_btb_folder_builds_a_scene() {
         eprintln!("skipping: RBR_RSF not set");
         return;
     };
+    if !root.join("RX_CONTENT/Tracks").is_dir() {
+        eprintln!("skipping: {}: no RX_CONTENT/Tracks", root.display());
+        return;
+    }
     let tracks = track::scan(&root);
     assert!(!tracks.is_empty());
     for track in tracks {
