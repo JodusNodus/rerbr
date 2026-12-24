@@ -11,6 +11,7 @@ Orts-Escolano, S., Orvalho, V., Trutoiu, L., Wojcik, M., Sanchez-Vives, M. V., B
 (2020). The Rocketbox library and the utility of freely available rigged avatars. Frontiers in Virtual Reality 1:561558.
 
 Converted by ReRBR (`scripts/crew/build.sh`: Blender 5.2, `crew.py`, `pack.py`). Our additions, under the same MIT
-licence: the race suits, gloves and boots painted over the work jacket's own shading, the balaclavas painted over the
-heads, the open-face helmets with their liveries, the intercom booms, the HANS collars and tethers, the pacenote book
-and its page, and the seated driving and reading poses. Nothing in them comes from Richard Burns Rally.
+licence: the race suits, gloves and boots painted over the work jacket's own shading, the suits' collars and the gloves'
+cuffs, the balaclavas painted over the heads, the open-face helmets with their liveries, the intercom booms and chin
+straps, the HANS and tethers, the six-point harnesses, the lettering, the pacenote book and its loose page, and the
+seated driving and reading poses. Nothing in them comes from Richard Burns Rally.
