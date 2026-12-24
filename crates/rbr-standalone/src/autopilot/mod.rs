@@ -1620,8 +1620,9 @@ impl<'a> Driver<'a> {
                 }
                 let g = sense.gear.min(self.top_gear) as usize;
                 // NGP's clutch help opens the clutch below about 100 rad/s even under a light throttle (`notes/ngp.md`,
-                // "Controls under NGP"), so a run of NGP's steps learns only above the downshift speed.
-                let engaged = !self.is_ngp() || sense.engine > SHIFT_DOWN;
+                // "Controls under NGP"), and so does our car's, so both learn only above the downshift speed: the Sierra
+                // learnt 21 rad/s per m/s for first (its ratio 49) as it pulled away from a hairpin, and stayed in it.
+                let engaged = !(self.is_ngp() || self.physical_car) || sense.engine > SHIFT_DOWN;
                 let rolling = sense.wheels.iter().all(|&w| (w - speed).abs() < ROLLING * speed);
                 if self.pulling
                     && engaged
