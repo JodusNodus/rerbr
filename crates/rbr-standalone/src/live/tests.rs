@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use rbr_car_spec::fixture::{checks_car, checks_model};
+use rbr_car_spec::fixture::{checks_model, checks_spec};
 use rbr_formats::{car_pack, rsf};
 use rbr_gameplay::weather::{self, Draws, Preset, Season};
 use rbr_recording::damage::DMG1_BYTES;
@@ -975,16 +975,17 @@ struct Fiesta {
     golf: bool,
 }
 
-/// The Golf of `spec` as the launcher keeps it for NGP: the `ngp` namespace filled from NGP's own Golf among the packs
-/// in `cars`. A file of this process's, skipped without that pack.
-fn filled(spec: &std::path::Path, cars: &std::path::Path) -> Option<PathBuf> {
+/// The Golf `spec` as the launcher keeps it for NGP: the `ngp` namespace filled from NGP's own Golf among the packs in
+/// `cars`. A file of the test's own; skipped without that pack.
+fn filled(spec: rbr_car_spec::car::Car, cars: &std::path::Path) -> Option<PathBuf> {
     let (peers, _) = rbr_ngp_car::fill::load_peers(&[cars.join("VW_Golf_II_GTI_16V_GrpA_ngp6.zip")]);
     if peers.is_empty() {
         eprintln!("NGP's Golf not installed; skipped");
         return None;
     }
-    let (car, _) = rbr_ngp_car::fill_keeping_core(&rbr_ngp_car::read_car(spec).unwrap(), &peers).unwrap();
-    let path = std::env::temp_dir().join(format!("filled-car-{}.json", std::process::id()));
+    let (car, _) = rbr_ngp_car::fill_keeping_core(&spec, &peers).unwrap();
+    let test = std::thread::current().name().unwrap_or_default().replace("::", "-");
+    let path = std::env::temp_dir().join(format!("{test}-{}.json", std::process::id()));
     car.write(&path).unwrap();
     Some(path)
 }
@@ -1018,10 +1019,12 @@ fn with_fiesta_lives(
     let car = "Ford_Fiesta_Rally2_ngp7";
     let cars = root.join("rsfdata/cars");
     let golf = if fiesta.golf {
-        let Some((car, model)) = checks_car().zip(checks_model()) else { return };
-        let spec = car.join("car.json");
-        let Some(spec) = (if fiesta.ngp { filled(&spec, &cars) } else { Some(spec) }) else { return };
-        Some((spec, model))
+        // NGP's world boots under the physical car here too, so it needs the namespace either way.
+        let golf = checks_spec().and_then(|spec| filled(spec, &cars)).zip(checks_model());
+        if golf.is_none() {
+            return;
+        }
+        golf
     } else {
         None
     };
@@ -1111,7 +1114,7 @@ fn with_fiesta_lives(
         let _ = std::fs::remove_dir_all(std::env::temp_dir().join(format!("phys-circuit-{}", std::process::id())));
     })
     .unwrap();
-    if let Some((spec, _)) = golf.filter(|_| fiesta.ngp) {
+    if let Some((spec, _)) = golf {
         let _ = std::fs::remove_file(spec);
     }
 }
