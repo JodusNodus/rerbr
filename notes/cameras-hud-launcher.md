@@ -497,7 +497,9 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   (the free roam stage named so; none: the button is off and says why), good weather, on the spec being edited, and
   leaves the selected stage, car and setup as they are.
   Narrow windows use a section menu and collapsible figures. Both editors use `setup_page/header.rs` for the
-  picker, Save, Save as…, Revert, Reset to default and Delete. The values are the spec's own `setup` ranges, else its namespace's import's (`rbr_ngp_car::import` of `export`), the core paths
+  picker, Save, Save as…, Revert, Reset to default and Delete. A spec's setups beside its `default-<surface>` ones (the
+  built-in cars' `Circuit`) are listed first as built-in and read-only (`Source::Car`), on this page's profile only; the
+  player's setup of the same name takes the place of one. The values are the spec's own `setup` ranges, else its namespace's import's (`rbr_ngp_car::import` of `export`), the core paths
   only (an `ngp:` key is not shown), the value shown the resolved car's (core, surface variant, default setup; an optional
   `tyre_pressure` the car leaves out shows the catalogue type's reference and is saved when edited); a range widens to hold
   the default, a default far outside (past half the range) has no row, a range

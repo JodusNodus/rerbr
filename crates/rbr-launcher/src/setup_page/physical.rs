@@ -37,6 +37,8 @@ pub struct Meta {
     pub decimals: usize,
     /// Where in its group the value sorts: the field's place, then the wheel or axle.
     pub order: (usize, usize),
+    /// What a choice by index shows for each index (the gear sets' names); none shows the number.
+    pub names: Vec<String>,
 }
 
 const WHEEL_LABELS: [&str; 4] = ["front left", "front right", "rear left", "rear right"];
@@ -111,13 +113,14 @@ pub fn meta(path: &str) -> Meta {
         ["steering", "steering_wheel_lock_rad"] => {
             Some(("Steering and gearing", "Steering wheel lock".to_owned(), "°", deg, 0, 0, 0))
         }
-        ["driveline", "final_drive"] => Some(("Steering and gearing", "Final drive ratio".to_owned(), "", n, 3, 1, 0)),
+        ["driveline", "gear_set_choice"] => Some(("Steering and gearing", "Gear set".to_owned(), "", n, 0, 1, 0)),
+        ["driveline", "final_drive"] => Some(("Steering and gearing", "Final drive ratio".to_owned(), "", n, 3, 2, 0)),
         _ => None,
     };
     match known {
         Some((group, label, unit, scale, decimals, rank, index)) => {
             let group_rank = GROUPS.iter().position(|g| *g == group).unwrap_or(GROUPS.len());
-            Meta { group, label, unit, scale, decimals, order: (group_rank * 100 + rank, index) }
+            Meta { group, label, unit, scale, decimals, order: (group_rank * 100 + rank, index), names: Vec::new() }
         }
         None => Meta {
             group: "Other",
@@ -126,6 +129,7 @@ pub fn meta(path: &str) -> Meta {
             scale: 1.0,
             decimals: 3,
             order: (GROUPS.len() * 100, 0),
+            names: Vec::new(),
         },
     }
 }
@@ -189,6 +193,9 @@ impl Row {
 
     /// A value as the page prints it, with its unit.
     pub fn text(&self, si: f64) -> String {
+        if let Some(name) = self.meta.names.get(si as usize) {
+            return name.clone();
+        }
         let unit = if self.meta.unit.is_empty() { String::new() } else { format!(" {}", self.meta.unit) };
         format!("{:.*}{unit}", self.meta.decimals, self.shown(si))
     }
@@ -283,6 +290,7 @@ impl Physical {
         }
         add_axle_figures(&mut rows, &json, &params);
         add_brake_share(&mut rows, &resolved);
+        add_gear_sets(&mut rows, &resolved);
         rows.sort_by(|a, b| a.meta.order.cmp(&b.meta.order).then(a.path.cmp(&b.path)));
         let steering_lock = value(STEERING_LOCK);
         let default = car.setup_over_default(surface, Patch::new());
@@ -292,6 +300,16 @@ impl Physical {
     /// The steering wheel's lock each way in `setup`, rad: its patch's, else the core's.
     pub fn steering_lock(&self, setup: &Setup) -> Option<f64> {
         setup.patch.get(STEERING_LOCK).and_then(Value::as_f64).or(self.steering_lock)
+    }
+
+    /// The names of the setups the car brings for its surface beside the default.
+    pub fn built_in<'a>(&'a self, surface: &'a str) -> impl Iterator<Item = &'a String> {
+        let variant = self.car.variant_for(surface);
+        self.car
+            .setups
+            .iter()
+            .filter(move |(n, s)| !n.starts_with("default-") && s.variant.as_deref() == variant)
+            .map(|(n, _)| n)
     }
 
     /// The row of `path`.
@@ -355,6 +373,16 @@ fn choice_row(path: &str, values: &[f64], default: f64) -> Row {
     let (min, max) = (choices[0], choices[choices.len() - 1]);
     let step = choices.windows(2).map(|w| w[1] - w[0]).fold(f64::INFINITY, f64::min);
     Row { path: path.to_owned(), meta: meta(path), min, max, step, default, choices }
+}
+
+/// The car's gear sets (`driveline.gear_sets`) by name, where it has more than one.
+fn add_gear_sets(rows: &mut Vec<Row>, car: &Car) {
+    let sets = &car.driveline.gear_sets;
+    let Some(fitted) = car.driveline.gear_set_choice.filter(|_| sets.len() > 1) else { return };
+    let indices: Vec<f64> = (0..sets.len()).map(|i| i as f64).collect();
+    let mut row = choice_row("driveline.gear_set_choice", &indices, fitted);
+    row.meta.names = sets.iter().map(|s| s.name.clone()).collect();
+    rows.push(row);
 }
 
 /// The ride height row of the wheel whose platform height range is `platform` (`suspension.<w>.platform_height`): the
@@ -609,7 +637,7 @@ impl Page {
 /// The width of the figures' column.
 const FIGURES: f32 = 290.0;
 
-use super::SetupPage;
+use super::{SetupPage, Source};
 use crate::{kit, theme};
 use egui::{Align, Frame, Layout, Margin, RichText, Ui};
 use rbr_gameplay::setup::SeasonSetup;
@@ -619,6 +647,10 @@ impl SetupPage {
     pub(super) fn read_physical(&self, name: &str) -> Result<Setup, String> {
         let model = self.phys.as_ref().ok_or("no physical page")?.model.as_ref().map_err(Clone::clone)?;
         let profile = self.profiles.iter().find(|p| p.id == name).ok_or(format!("{name}: not found"))?;
+        if profile.source == Source::Car {
+            let setup = model.car.setups.get(&profile.name).ok_or(format!("{name}: the car has none"))?;
+            return Ok(setup.clone());
+        }
         model.read_json(&profile.text()?).map_err(|e| format!("{}: {e}", profile.path.display()))
     }
 
@@ -765,7 +797,8 @@ impl SetupPage {
                                     next = Some(row.value_of_shown(shown));
                                 }
                             } else {
-                                ui.add_sized(egui::vec2(110.0, 22.0), egui::Label::new(row.text(now)));
+                                let width = if row.meta.names.is_empty() { 110.0 } else { 150.0 };
+                                ui.add_sized(egui::vec2(width, 22.0), egui::Label::new(row.text(now)));
                             }
                             if ui.add_enabled(now > row.min, egui::Button::new("−")).clicked() {
                                 next = Some(row.stepped(now, -1));
@@ -930,8 +963,9 @@ pub mod tests {
             }
             for r in &page.rows {
                 assert!(!r.path.contains(':'), "{}", r.path);
-                // The default is in the range as the spec states it: nothing was widened to hold it.
-                if let (Some(min), Some(max)) = (stated[&r.path].min, stated[&r.path].max) {
+                // The default is in the range as the spec states it: nothing was widened to hold it. (The gear sets are
+                // the driveline's own, not a stated range.)
+                if let Some((min, max)) = stated.get(&r.path).and_then(|p| Some((p.min?, p.max?))) {
                     assert!(
                         min <= r.default && r.default <= max,
                         "{surface} {}: {} not in {min}..{max}",
@@ -1094,6 +1128,66 @@ pub mod tests {
         let back = page.read_json(&setup.to_json()).unwrap();
         assert_eq!(back, setup);
         assert!(!page.is_default(&back));
+    }
+
+    /// A built-in car's own setups are listed for their surface before the player's, read-only, and drive with their
+    /// values; the player's setup of the same name takes their place. A gear set shows by name.
+    #[test]
+    fn a_car_s_own_circuit_setup_is_listed_and_driven() {
+        use crate::settings::SetupChoices;
+        let root = crate::test_dir("setup-built-in");
+        let cars = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/cars");
+        for id in ["vw-golf-ii-gti-16v-gra", "alpine-a110-1600s-gr4"] {
+            let here = root.join(id);
+            std::fs::create_dir_all(&here).unwrap();
+            let car = crate::catalog::Car {
+                name: id.into(),
+                physics: crate::catalog::Physics::Spec(cars.join(id).join("car.json")),
+                key: id.into(),
+                ..crate::catalog::Car::default()
+            };
+            let listed = |page: &SetupPage| -> Vec<(String, Source)> {
+                page.profiles.iter().map(|p| (p.label(), p.source)).collect()
+            };
+            let mut page = SetupPage::new(SetupChoices::default());
+            page.select(&here, &here, &car, &here.join("archive.rbz"), "gravel", true);
+            assert_eq!(listed(&page), [], "{id}");
+            assert_eq!(page.saved_names(1), [("Circuit".to_owned(), "Circuit (built-in)".to_owned())]);
+            page.select(&here, &here, &car, &here.join("archive.rbz"), "tarmac", true);
+            assert_eq!(listed(&page), [("Circuit (built-in)".to_owned(), Source::Car)], "{id}");
+            assert_eq!(page.current_file(&here).unwrap(), None, "the default drives until it is picked");
+            page.drive_with(Some("Circuit"));
+            page.open(Some("Circuit"));
+            assert_eq!(page.load_error, None);
+            let sent = page.current_file(&here).unwrap().expect("a setup of its own has a file");
+            let sent = Setup::from_json(&std::fs::read_to_string(sent).unwrap()).unwrap();
+            let model = page.phys.as_ref().unwrap().model.as_ref().unwrap();
+            assert_eq!(sent, model.car.setups["Circuit"]);
+            let moved: Vec<&str> =
+                model.rows.iter().filter(|r| model.differs(&sent, r)).map(|r| r.path.as_str()).collect();
+            assert!(!moved.is_empty() && moved.iter().all(|p| p.starts_with("driveline.")), "{id}: {moved:?}");
+            // Read-only: neither saved over nor deleted, but copied, and the copy of its name is then the one listed.
+            page.save("Circuit", true);
+            page.delete();
+            assert_eq!(listed(&page), [("Circuit (built-in)".to_owned(), Source::Car)], "{id}");
+            page.save("Circuit", false);
+            assert_eq!(page.status, "saved Circuit");
+            assert_eq!(listed(&page), [("Circuit".to_owned(), Source::Own)], "{id}");
+        }
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn the_golf_s_gear_sets_are_a_choice_by_name() {
+        for surface in ["tarmac", "gravel", "snow"] {
+            let page = Physical::new(own_golf(), surface).unwrap();
+            let row = page.row("driveline.gear_set_choice").expect("a gear set row");
+            assert_eq!(row.choices, [0.0, 1.0, 2.0]);
+            let names: Vec<String> = row.choices.iter().map(|c| row.text(*c)).collect();
+            assert_eq!(names, ["5-speed rally", "5-speed road", "6-speed (1988)"]);
+            assert_eq!((row.default, row.stepped(0.0, 1), row.stepped(0.0, -1)), (0.0, 1.0, 0.0));
+        }
+        assert!(Physical::new(small_car(), "tarmac").unwrap().row("driveline.gear_set_choice").is_none());
     }
 
     /// The Physical page of a pack car end to end (`RBR_RSF`, skipped without the Fiesta): a spring step saved as
