@@ -289,7 +289,7 @@ The viewer compares against `misc/times.ini` without `--saves` (`rbr_render::hud
 - The physical car (`--physics physical`, `physical@<version>`) keeps what experimental keeps, under its own line (`physical@0.1.0` for
   every 0.1 release): the stage record and personal best (`--saves`, `physics/physical@0.1.0/`), the times log, ghosts
   (`ghosts/physical@0.1.0/`) and replays. A replay (`--replay-out`) keeps beside it `.rrp.physics` (the exact version, which the
-  replay requires) and `.rrp.setup` (a byte copy of the drive's `--setup` file, of whatever kind; the replay builds its car from
+  replay requires) `.rrp.damage` (its `--damage-in`) and `.rrp.setup` (a byte copy of the drive's `--setup` file, of whatever kind; the replay builds its car from
   this copy, not from the launcher's current setup). A replay runs the drive's frames on a fresh boot and compares each frame's
   digest (the physical car's own, `Physical::digest`: its car and wheel blocks, engine speed and gear), so a changed car, spec file,
   setup, build or install stops it at the first frame that differs. Circuit sessions, school lessons and championship stages run on it (live, since 2026-12-18; `physical-car.md`, "Circuit and

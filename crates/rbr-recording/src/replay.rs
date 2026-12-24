@@ -52,11 +52,22 @@ pub fn setup_path(replay: &Path) -> PathBuf {
     replay.with_extension("rrp.setup")
 }
 
-/// Keeps the drive's `setup` file beside its replay; a drive on the default setup removes an earlier one.
-pub fn keep_setup(replay: &Path, setup: Option<&Path>) -> std::io::Result<()> {
-    let kept = setup_path(replay);
-    match setup {
-        Some(setup) => std::fs::copy(setup, kept).map(|_| ()),
+/// The damage a rally's car started the drive with, kept beside the replay: the header's `--damage-in` names the
+/// rally's one file, which its next stage overwrites. Replays from before have none.
+pub fn damage_path(replay: &Path) -> PathBuf {
+    replay.with_extension("rrp.damage")
+}
+
+/// Every file kept beside a replay.
+pub fn beside(replay: &Path) -> [PathBuf; 4] {
+    [result_path(replay), setup_path(replay), physics_path(replay), damage_path(replay)]
+}
+
+/// Keeps the drive's `file` as `kept` beside its replay ([`setup_path`], [`damage_path`]); a drive without one (the
+/// default setup, a whole car) removes an earlier one.
+pub fn keep(kept: &Path, file: Option<&Path>) -> std::io::Result<()> {
+    match file {
+        Some(file) => std::fs::copy(file, kept).map(|_| ()),
         None => match std::fs::remove_file(kept) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
             _ => Ok(()),
@@ -258,16 +269,17 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let (replay, current) = (dir.join("drive.rrp"), dir.join("setup-current.lsp"));
         // A drive on the default setup has none to keep, and none to remove.
-        keep_setup(&replay, None).unwrap();
+        keep(&setup_path(&replay), None).unwrap();
         std::fs::write(&current, "first").unwrap();
-        keep_setup(&replay, Some(&current)).unwrap();
+        keep(&setup_path(&replay), Some(&current)).unwrap();
         // The next drive overwrites the current setup; the replay's own stays.
         std::fs::write(&current, "second").unwrap();
         assert_eq!(setup_path(&replay), dir.join("drive.rrp.setup"));
+        assert_eq!(damage_path(&replay), dir.join("drive.rrp.damage"));
         assert_eq!(std::fs::read_to_string(setup_path(&replay)).unwrap(), "first");
-        keep_setup(&replay, None).unwrap();
+        keep(&setup_path(&replay), None).unwrap();
         assert!(!setup_path(&replay).exists());
-        assert!(keep_setup(&replay, Some(&dir.join("gone.lsp"))).is_err());
+        assert!(keep(&setup_path(&replay), Some(&dir.join("gone.lsp"))).is_err());
         std::fs::remove_dir_all(dir).unwrap();
     }
 
