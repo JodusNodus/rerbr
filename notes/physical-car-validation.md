@@ -671,7 +671,7 @@ gears in the built-in specs, the plane's friction at 0.7 (Golf) and 0.65 (A110),
 | A110 1600S, 400 m / 1000 m | 15.2 / 28.3-29.6 s | 14.8 / 27.0 s |
 | A110 1600S, top speed | 205-215 | 210 |
 
-- The Golf's Cd is 0.374 (0.34): its drag area of 0.73 m2 is among the hatchbacks' of the EPA coast-downs (0.65-0.74).
+- The Golf's Cd is 0.374 (0.34): its drag area of 0.73 m2 is within the EPA coast-downs' of road cars (0.65-0.84, `physical-realism.md` "Aerodynamics").
 - The rally cars' grip is worth 1.0 s (Golf) and 0.8 s (A110) to 100 km/h, nothing above it.
 - Open: the A110 is 1.3 s or more quick over 1000 m. 40 % more drag leaves 0.7 s of it; the launch and the shifts are the likely rest.
 
