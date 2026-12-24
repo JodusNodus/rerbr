@@ -496,8 +496,8 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   Alignment, Tyres, Brakes, Differentials, Steering and gearing), a row each with −, the number, + and, where it differs, the
   default and ↺. The section list counts differences from the default, with Changes showing just those rows.
   Test drive (both editors, `Form::test_drive`) drives the values as edited, saved or not, on the installed Playground
-  (the free roam stage named so; none: the button is off and says why), good weather, on the spec being edited, and
-  leaves the selected stage, car and setup as they are.
+  (the pack `playground`'s stage, else a free roam stage named so, a local build; none: the button is off and says
+  where to get it), good weather, on the spec being edited, and leaves the selected stage, car and setup as they are.
   Narrow windows use a section menu and collapsible figures. Both editors use `setup_page/header.rs` for the
   picker, Save, Save as…, Revert, Reset to default and Delete. A spec's setups beside its `default-<surface>` ones (the
   built-in cars' `Circuit`) are listed first as built-in and read-only (`Source::Car`), on this page's profile only; the

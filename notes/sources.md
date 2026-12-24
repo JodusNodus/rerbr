@@ -18,7 +18,7 @@ Sources list offers no retail voice; `audio.dat` stays for the other sounds.
 ## Official content packs
 
 Direction agreed 2026-12-21, hosting and order 2026-12-24. Steps 1 and 2 are built;
-[docs/packs.md](../docs/packs.md) defines the packs. Nothing is published yet.
+[docs/packs.md](../docs/packs.md) defines the packs.
 
 - **Contents.** Our own work only: the Golf and Playground first, then other cars, stages and sounds, each a pack with
   its own version. Converted AC and DiRT stages never; community content stays under "Get more". Provenance and
