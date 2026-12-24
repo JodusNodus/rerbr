@@ -1,7 +1,7 @@
 //! The BTB meshes of an RSF install (`RBR_RSF`): every `.x` and `.xform` in
 //! every `RX_CONTENT/Tracks/*/Objects.zip` parses, and every `objectlist.ini`
 //! `file=`/`xform=` name resolves to a zip entry. Skipped when `RBR_RSF` is
-//! unset. Also see `notes/btb.md` "Meshes".
+//! unset or has no BTB stages. Also see `notes/btb.md` "Meshes".
 
 use rbr_btb::{xfile, xform};
 use rbr_formats::rbz;
@@ -35,8 +35,12 @@ fn every_btb_mesh_and_placement_parses_and_objectlists_resolve() {
         eprintln!("skipping: RBR_RSF not set");
         return;
     };
+    if !root.join("RX_CONTENT/Tracks").is_dir() {
+        eprintln!("skipping: {}: no RX_CONTENT/Tracks", root.display());
+        return;
+    }
     let tracks = tracks(&root);
-    assert!(!tracks.is_empty(), "{}: no RX_CONTENT/Tracks", root.display());
+    assert!(!tracks.is_empty());
     let mut n_meshes = 0;
     let mut n_xforms = 0;
     let mut n_placements = 0;

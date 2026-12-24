@@ -32,8 +32,8 @@ use rbr_render::camera::FreeFly;
 use rbr_render::renderer::{self, FrameView, Gpu, Renderer};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{channel, Receiver, Sender};
-use std::time::{Duration, Instant};
+use std::sync::mpsc::{Receiver, Sender};
+use std::time::Instant;
 
 /// A command and where its reply goes (nowhere for the watcher's).
 pub struct Request {
@@ -63,6 +63,7 @@ impl Server {
     pub fn start(socket: &Path, watch: Option<PathBuf>) -> Result<Server, String> {
         use std::io::{BufRead, BufReader, Write};
         use std::os::unix::net::UnixListener;
+        use std::sync::mpsc::channel;
         let _ = std::fs::remove_file(socket);
         let listener = UnixListener::bind(socket).map_err(|e| format!("--serve {}: {e}", socket.display()))?;
         let (send, requests) = channel::<Request>();
@@ -117,12 +118,14 @@ impl Server {
     }
 }
 
+#[cfg(unix)]
 fn failed(error: &str) -> String {
     json!({"ok": false, "error": error}).to_string()
 }
 
 /// The folder's files (names, sizes, times) and the folder's own identity and its parent's entries' times: a swap of
 /// the whole folder changes the identity.
+#[cfg(unix)]
 fn signature(folder: &Path) -> Option<String> {
     use std::os::unix::fs::MetadataExt;
     let meta = std::fs::metadata(folder).ok()?;
@@ -143,7 +146,7 @@ fn watch_folder(folder: &Path, send: &Sender<Request>) {
     let mut seen = loaded.clone();
     let mut still = 0;
     loop {
-        std::thread::sleep(Duration::from_millis(500));
+        std::thread::sleep(std::time::Duration::from_millis(500));
         let now = signature(folder);
         if now == seen {
             still += 1;

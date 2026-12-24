@@ -210,7 +210,8 @@ for the window. The WRC allows two dry compounds too (13.2.2). Fiesta Rally2, au
 So the soft is the tyre of cool roads and cold starts, the medium of hot roads, long stages and preheated tyres. Auto takes the soft
 where start + road is under 90 °C (`command::soft_grips`) and on a damp road. Pirelli's own chart has the RA9 at -5 to 10 °C of air and
 the RA7 at 10 to 20: from a 35 °C start ours favours the soft in warmer air than that. The chart also weighs wear;
-Auto does not (over 60 km at plan 10,8 it costs the soft 0.3 % more grip than the medium on the mean, 0.9 % at the end).
+Auto does not (over 60 km at plan 10,8 it costs the soft 0.3 % more grip than the medium on the mean and 1.0 % at the end at 15 / 33 °C,
+0.5 and 1.4 % at 32 / 54).
 
 **No hard tyre** (RA5, 70-110 °C): with equal peak grip it never wins (tread 87 °C at the most above). Wear does not change that: from
 35 °C on the hottest stage it would lose about 5 % over 9 km warming to 70 (estimated from the medium's 1 % to 50), and wear at two thirds
@@ -385,6 +386,11 @@ stays at its depth for the heat capacities.
   0.84 g; the crews' g-g p95 on gravel is 0.9 g and over, `notes/tyre-evidence.md` "Real stage telemetry (WRC, gravel)"). It was
   1.9e-10 until 0.1.32, matched at the 0.5 g plan, half the crews' cornering. No surface's abrasivity is in it: the world has none.
 - **Compounds**: the soft types and the wet one wear 1.5 times as fast (1.8e-10; G, no figure found).
+- **Heat** (0.1.34, owner 2026-12-24): 2 % more per °C of tread over the window's top (`tread::HOT_WEAR`), so an overheated soft wears
+  out in a loop and the hard types, which stay inside their windows, keep the rate above. About 2 %/°C of rubber temperature is
+  quoted, with other studies' least wear at a middle temperature (search excerpts of the same Tribology International paper; G), hence
+  none below the top. Hankook on Paraguay 2026's softs in heat: "all worn down and there wasn't anything left"
+  (https://sports.yahoo.com/articles/high-tyre-wear-blamed-wrc-235526511.html).
 - **Wet road**: 30 % less at wetness 1 (`tread::WET_WEAR_RELIEF`, G: a search excerpt of Tribology International S0301679X25002476
   quotes it, not read whole; Persson, arXiv 2503.19494: friction lost in a lubricant film wears little). Without it wet gravel wore more than
   dry, by the longer slides.
@@ -396,18 +402,28 @@ stays at its depth for the heat capacities.
   2026-12-24, over the 2026-12-16 decision): new, they grip alike in the dry and the soft is 1.2 / 2.4 % ahead at wetness 0.5 / 1 (`data/tyres/SOURCES.md`).
 - **Carried** between a championship's stages until a service, which fits new tyres (`notes/physical-damage.md` "Phase 5", 4).
 
-Fiesta Rally2, stages driven on the wear the one before left (0.1.33), % worn front / rear at the end:
+Fiesta Rally2, % worn front / rear at the end of each stage, on the wear of the ones before and from 35 °C each time (0.1.33; the dry
+soft rows 0.1.34, the others' treads stay inside their windows):
 
 | Stages | Tyre | After each stage | Per 20 km |
 |---|---|---|---|
-| RSF 345 twice, dry gravel, plan 8,6 | hard | 14 / 11, 29 / 23 | 14.9 / 11.9 |
-| | soft | 22 / 17, 43 / 34 | 22.6 / 17.9 |
+| RSF 345 twice, dry gravel, 15 / 25 °C, plan 8,6 | hard | 14 / 11, 29 / 23 | 14.9 / 11.9 |
+| | soft (tread to 79 °C) | 26 / 17, 51 / 34 | 26.5 / 17.8 |
+| RSF 345 three times, 32 / 54 °C (the second taken as the first) | soft (to 101 °C) | 32 / 20, 64 / 39, 98 / 61 | 33.3 / 20.4 |
+| the same, once | hard (to 101 °C) | 14 / 11 | 15.0 / 11.9 |
 | RSF 345 once, wet gravel, plan 8,6 | hard | 16 / 14 | 17.1 / 15.1 |
 | | soft | 23 / 20 | 24.4 / 20.8 |
 | RSF 179, 504, 179 (23.5 km), tarmac, 32 / 54 °C, plan 10,8 | medium | 5 / 3, 8 / 4, 13 / 7 | 10.9 / 5.9 |
-| | soft | 8 / 4, 11 / 7, 18 / 11 | 15.6 / 9.3 |
+| RSF 179 once, 15 / 33 °C | soft (to 73 °C) | 8 / 4 | 17.5 / 9.1 |
+| RSF 179 once, 32 / 54 °C | soft (to 87 °C) | 9 / 4 | 19.7 / 9.2 |
 
-So over 60 km without a service a front tyre is 45 % worn on the hard gravel type and 68 % on the soft: 2.0 against 4.6 % of its grip.
+So over 60 km without a service a front tyre is 45 % worn on the hard gravel type, 80 % on the soft and on a hot day all of it: 2, 6 and
+10 % of its grip.
+
+Two checks on the rate (2026-12-24): recorded AC EVO driving on tarmac (18 drives, another car and road tyres) does 3.4 MJ of
+frictional work per tyre per 20 km (p10-p90 2.3-4.8) against the autopilot's 2.3, so the base rate may be up to a third high for a person;
+28 tyres per Rally1 car for Sardinia's 320 km (a search excerpt) ask at least 46 km of each, which the hard's rate gives. A person's gravel
+drive of 10 km or more would settle the first.
 
 - **Results to 0.1.32** (1.9e-10 on every type), Fiesta Rally2 on the physical autopilot (`--physics physical`), per tyre front left / right, rear left / right,
   % of the tread worn, and its tread °C at the end; NGP's at its own finish beside it as a cross-check only:

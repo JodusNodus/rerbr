@@ -1,6 +1,7 @@
 //! A co-driver mod of the RSF install (`RBR_RSF`'s `Plugins/Pacenote`, `PaceNote.ini`'s voice) calls a stage: the
 //! MyPacenotes notes of Tanner, driven through at 25 m/s, and the stage's own `.dls` keys (`RBR_DATA`). Skipped
-//! without them.
+//! without them. In the `Numeric.ini` style: the plugin's `Rbr.ini` leaves its corners and distances to 1.02's own voice
+//! ("legacy sound"), which is gone.
 
 use std::path::PathBuf;
 
@@ -39,7 +40,13 @@ fn the_installed_voice_calls_mypacenotes_and_dls_notes() {
         return;
     };
     let notes = pacenotes::my_pacenotes_dir(&root).and_then(|dir| pacenotes::my_pacenotes(&dir, &["Tanner"]));
-    let choice = Choice { plugin, notes: notes.clone(), ..Choice::default() };
+    let choice = Choice {
+        plugin,
+        style: "Numeric.ini".into(),
+        ranges: "Extended.ini".into(),
+        notes: notes.clone(),
+        ..Choice::default()
+    };
     if notes.is_some() {
         let mut custom = CustomCoDriver::load(&data, "track-54_O", &choice, 4.0).unwrap();
         let said = drive(&mut custom, 9000.0);

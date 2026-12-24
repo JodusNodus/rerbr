@@ -1,6 +1,8 @@
 //! Adding the Fiesta R2 of the player's own Assetto Corsa install (`AC_ROOT`) to a temporary spec cars folder, over
 //! the NGP packs of `RBR_RSF` and a temporary added cars folder (the player's list and models linked in, never
-//! written: a template needs one of its models); skipped without them.
+//! written: a template needs one of its models); skipped without them, and on Windows (the links are Unix symlinks).
+#![cfg(unix)]
+
 use rbr_ac_cars::add;
 use std::path::PathBuf;
 
