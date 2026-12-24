@@ -16,8 +16,9 @@ ROCKETBOX=$(cd "$1" && pwd)/Assets
 CREW_WORK=$(mkdir -p "$2" && cd "$2" && pwd)
 export ROCKETBOX CREW_WORK
 mkdir -p "$CREW_WORK"/{glb,prev,log}
+# One thread each: Blender sums vertex normals in thread order, which moves a few vertices by nanometres between builds.
 for role in driver codriver; do
-    blender -b --factory-startup --python "$here/crew.py" -- $role "$CREW_WORK/glb/$role.glb" \
+    blender -b -t 1 --factory-startup --python "$here/crew.py" -- $role "$CREW_WORK/glb/$role.glb" \
         ${PREVIEW:+--preview "$CREW_WORK/prev"} > "$CREW_WORK/log/$role.log" 2>&1 &
 done
 wait
