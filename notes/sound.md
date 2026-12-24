@@ -784,7 +784,7 @@ default bank on a bank car and `rbr-sound --no-fmod` plays slot 5's retail sound
 
 ## The built-in cars' engine loops (ours, 2026-12-23)
 
-The Golf and the A110 play their own `Engine/` folder (`docs/cars.md` "Sound"), whatever banks are installed (user: "we want to
+The Golf, the A110 and the Sierra play their own `Engine/` folder (`docs/cars.md` "Sound"), whatever banks are installed (user: "we want to
 ship these sounds as our own so no need for rsf's banks anymore on these 2 cars"); an imported sound or `AudioFMOD.ini` still
 wins. `rbr_sound::loop_bank` lays the folder out as an in-memory bank like the default ones, one event per view, the on and off
 load loops crossfaded over throttle 0.02 to 0.55; `FmodCar::load` takes the folder where it takes a `.bank`, so the launcher,
@@ -792,7 +792,10 @@ the viewer and `rbr-sound --car-bank` need nothing else. No turbo event.
 - 1000 to 8500 rpm every 500, 64 loops and 2.0 MB a car, built by `scripts/engine-loops` (its README has the steps): engine-sim's
   exhaust pressure from the homologation forms' engine data, then our pipes, induction, valve gear and cabin. Exhaust
   dimensions, cam timing and compression are guesses.
-- The cabin's 15 values per car are fitted to five real onboards each (measured only, never shipped). Through the mixer, 160 Hz
+- The Sierra (2026-12-24): valves, lifts, timing, throttle, crankshaft and flywheel from its form; the cabin fitted to four onboards, two of
+  them works cars, 1.7 to 2.2 dB a load and speed. The turbo is 1.02's voices, as for the default banks. Its manifold pipes were first 60 mm
+  apart, which put order 1 level with the firing's at 6000 rpm; at 20 mm it is 14 dB down (real 7 to 20).
+- The cabin's 15 values are fitted to five real onboards each for the first two (measured only, never shipped). Through the mixer, 160 Hz
   to 5 kHz, the third octaves are 1.1 to 2.4 dB from the real cabins; the default `i4` bank was 14 to 17 dB. The view outside is
   not fitted.
 - Loops cross over in step: each holds whole engine cycles from the crank angle its neighbours start at (`build.py` `aligned`),

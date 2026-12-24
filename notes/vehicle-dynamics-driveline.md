@@ -160,11 +160,11 @@ T2 = T_in/2 + Delta/2. Torque bias ratio (TBR) = T_slow/T_fast at the limit.
   clearance and plate-to-plate friction takes over: the hump, a quasi-rigid lock
   (`mdpi-2021-viscous-coupling`; `en-wikipedia-limited-slip-differential` VLSD section). Full model
   needs an oil-temperature state (heat in from T_v*d_omega, out through the housing). Core: kind
-  viscous but no coefficient; today `viscous_coeff = lock_power * peak_torque * 3.0 s` (a guess in
-  defaults.rs). Add a core viscous coefficient (Nm per rad/s at the diff, at a stated temperature)
-  or plate geometry; a temperature state is a later round. Note NGP's own viscous rule is a sqrt law
-  in slip (`ac-physics-driveline.md` section 3), which fits neither the linear shear nor the hump;
-  for our physics use the linear-plus-hump shape and fit C_v.
+  viscous and `viscous_torque`, the torque at 100 rpm as makers rate them (Subaru's 4, 12 and 20 kgf m), over the
+  difference to the power 0.5: a fresh BMW 325iX coupling on a lathe gave 170 N m at 100 rpm and a power of 0.35 to 0.6
+  (`r3vlimited-2020-bmw-325ix-viscous-coupler-bench`), the silicone thinning with shear. Without it `lock_power *
+  peak_torque * 3.0 s`, linear (a guess in defaults.rs). A temperature state is a later round. Note NGP's own viscous rule is a sqrt law
+  in slip too (`ac-physics-driveline.md` section 3); neither has the hump.
 - Active/hydraulic (WRC 1997-2010 all three diffs, 2011+ centre only, section 4): a wet clutch pack
   whose clamp load is set by hydraulic pressure (5-200 bar in `croft-white-2006-cranfield` App. C,
   controllable per diff), so Delta = clamp(pressure) up to Delta_max regardless of T_in. Control maps

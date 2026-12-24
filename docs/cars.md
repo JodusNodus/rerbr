@@ -37,7 +37,7 @@ vw-golf-ii-gti-16v-gra/
 - **Paint and liveries (checked).** The model's own textures are its first paint. Each further livery is
   `skins/<livery>/textures/` with only the textures that differ, each replacing one of the model's by name. The
   launcher offers them by folder name beside "Original". Our cars' own paint is plain, the Golf's
-  red and the Alpine's blue; each has the livery `heritage`, after its period works car.
+  red, the Alpine's blue and the Sierra's white; each has the livery `heritage`, after its period works car.
 - **Sound (checked).** `Engine/` holds seamless loops at steady rpm: `ext` as heard outside or `int` in the car, `on` or
   `off` the throttle, mono OGG Vorbis at 44.1 kHz, at least two rpm for each of the four. A loop holds a whole number of
   engine cycles (two turns each) and starts at the same crank angle as the others, so they cross over in step.
