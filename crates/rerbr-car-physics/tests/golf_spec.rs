@@ -302,12 +302,15 @@ fn an_axle_that_does_not_run_as_stated_is_named() {
         edit(&mut spec);
         rerbr_car_physics::build(&spec).expect("builds").unlike_stated().to_vec()
     };
-    let live = notes(&|c| {
-        c.axle_geometry[1].kind = Some(SuspensionKind::LiveAxle);
-        c.suspension[2].kind = Some(SuspensionKind::LiveAxle);
-        c.suspension[3].kind = Some(SuspensionKind::LiveAxle);
+    let other = notes(&|c| {
+        c.axle_geometry[1].kind = Some(SuspensionKind::Other);
+        c.suspension[2].kind = Some(SuspensionKind::Other);
+        c.suspension[3].kind = Some(SuspensionKind::Other);
     });
-    assert_eq!(live, ["the rear suspension is a live axle (not modelled): its wheels move straight up and down"]);
+    assert_eq!(
+        other,
+        ["the rear suspension is a linkage of another kind (not modelled): its wheels move straight up and down"]
+    );
     let pointless = notes(&|c| c.suspension[0].lower_arm_pivot = None);
     assert_eq!(
         pointless,

@@ -1772,8 +1772,8 @@ clutch round (plain, flat, noise 0; `911_sc_rs` for the 911), before -> after: p
     had it at +-0.01 %. `every_pack_builds_identically_..._and_settles` takes the two-step mean.
 - Not done:
   - AC strut hardpoints: `rbr-ac-cars` reads them (`car::Axle`) but the car drives on the fill's fitted strut. The
-    hook is `kinematics::StrutPoints`. Double wishbones are done (next section); multilink and the live axle need
-    their own solve.
+    hook is `kinematics::StrutPoints`. Double wishbones are done (next section), so is the
+    [live axle](#live-axle); multilink needs its own solve.
   - Wheel mass as a DOF: done, `## Real wheels (physics/wheel-mass)` below.
 
 ## Double wishbone (0.1.27)
@@ -1848,6 +1848,39 @@ static camber of its own. NGP has no such linkage: a filled pack keeps the refer
   (`suspension.rs path_ratio`). The Golf's lowest is 0.79 of the load, so it is unchanged.
 - The caliper sits on the half axle's casing, so its torque works through the casing's turn about the axle
   ([braked wheels](#braked-wheels-and-the-stance-at-rest-0129)); the shaft's drive torque reacts at the final drive, on the body.
+
+## Live axle
+
+A rear axle whose core has `kind` live axle and its links (`axle_geometry[1].axle_links`, `track`, `hardpoints_origin`) is one
+rigid piece with both wheels (`Kinematics::live_axle`, `Source::LiveAxle`). No installed car states links, so no car drives
+differently by it: the Golf, the A110 and the tests' synthetic car are bit-identical over a mixed drive (2026-12-24).
+
+- Pose: a wheel's travel is its own centre's rise. The two rises set the axle's height and lean; its place along and across
+  the car, its yaw and its pitch are what keeps the links' lengths (least squares, so a five-link's misfit is shared as
+  soft bushes would; over 15 mm of it the links are said to bind and the axle runs straight). Each wheel's table is over both
+  travels, with its path per metre of the other's (`Pose::other`).
+- Step (`car.rs advance_hubs`): every force on a wheel works on both travels, and the two accelerations are solved
+  together. The axle's mass is the two corners' `unsprung_mass`, at the wheels: its roll inertia is a little high for the
+  share that is the housing's.
+- Springs, dampers and stops work at their seats, `spring_base` apart (`suspension::mix`), so the springs' roll stiffness is
+  `k b^2 / 2`. The anti-roll bar's rate is over the wheels' travels.
+- The housing carries the final drive: it takes the drive's reaction on the wheels as it does the calipers', so the links
+  decide the squat; and the propeller shaft's torque (the axle's over the final drive, an engine turning clockwise seen from the
+  front) presses the left wheel down and lifts the right.
+- Against theory (`tests/live_axle.rs`; the synthetic car, rear drive, links along the car 3 m long so their tilt adds
+  nothing):
+
+  | Check | Theory | Ours |
+  | --- | --- | --- |
+  | Roll at 0.25 g, springs 0.8 / 1.2 m apart | 1.18 / 0.94 deg | 1.16 / 0.93 deg |
+  | Rear load transfer there, Panhard rod at 0.30 m | 353 / 441 N | 340 / 425 N |
+  | Right to left by the propeller shaft at 502 N m | 218 N | 215 N |
+  | Squat at 0.53 g, level links / links on the anti-squat line | 18.8 / 0 mm | 18.3 / -1.3 mm |
+
+- With links 0.6 m long the shaft's effect is 10 % and the squat 12 % larger: the drive's force through them tilts with the
+  axle's lean and the car's squat.
+- Not done: a steered (front) live axle, a leaf spring's wind-up and side give, the bushes' own roll stiffness, damage to its
+  links.
 
 ## Real wheels (`physics/wheel-mass`)
 

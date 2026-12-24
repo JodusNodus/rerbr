@@ -6,8 +6,10 @@ use crate::aero::Aero;
 use crate::car::Car;
 use crate::defaults;
 use crate::driveline::Driveline;
-use crate::kinematics::{ArmPoints, BeamPoints, Kinematics, Source, SteerAxis, StrutPoints, WishbonePoints};
-use crate::suspension::Corner;
+use crate::kinematics::{
+    ArmPoints, AxlePoints, BeamPoints, Kinematics, Source, SteerAxis, StrutPoints, WishbonePoints,
+};
+use crate::suspension::{mix, Corner};
 use crate::BuildOptions;
 use glam::{DQuat, DVec3, Vec3};
 use rbr_car_spec::car::Car as SpecCar;
@@ -132,6 +134,12 @@ pub fn build_core(spec: &SpecCar, options: BuildOptions, loose: bool) -> Result<
         // Why the last linkage tried did not make a table, for `unlike_stated`.
         let refused = RefCell::new(None);
         let made = |table: Result<Kinematics, String>| table.map_err(|e| refused.replace(Some(e))).ok();
+        // A live axle's springs stand closer together than its wheels, and not so close that they hold no lean.
+        let axle = &spec.axle_geometry[i / 2];
+        let spring_base = match (axle.spring_base, axle.track) {
+            (Some(base), Some(track)) if base > 0.0 && track > 0.0 => (base / track).clamp(0.3, 1.0) as f32,
+            _ => defaults::SPRING_BASE,
+        };
         // The corner's table with the wheel leaned in by `tilt` and toed in by `toe_in` (rad) from the pose's own: the spin
         // axis tilted in the knuckle about the wheel's forward axis (an eccentric camber bolt; NGP's
         // `WheelAxisInclination`), and turned on it or, on a steered strut, by the tie rod's length.
@@ -148,6 +156,10 @@ pub fn build_core(spec: &SpecCar, options: BuildOptions, loose: bool) -> Result<
                 let range = ((f64::from(q_range.0) * ratio) as f32, (f64::from(q_range.1) * ratio) as f32);
                 Some(made(Kinematics::wishbone(p, range, rack_full, front))?.with_travel_scale(1.0 / ratio))
             });
+            let live = axle_points(spec, i, centre, f64::from(motion_ratio)).and_then(|p| {
+                let spread = |own: f32, other: f32| mix(1.0 / spring_base, own, other);
+                made(Kinematics::live_axle(&p, (spread(q_range.0, q_range.1), spread(q_range.1, q_range.0))))
+            });
             let beam = beam_points(spec, i, centre, spin_toed).and_then(|p| {
                 let kin = made(Kinematics::twist_beam(p, q_range, i % 2 == 0))?;
                 let Some(ratio) = stated else { return Some(kin) };
@@ -163,6 +175,7 @@ pub fn build_core(spec: &SpecCar, options: BuildOptions, loose: bool) -> Result<
                 Some(made(Kinematics::swing_axle(p, range))?.with_travel_scale(scale))
             });
             wishbone
+                .or(live)
                 .or(beam)
                 .or(half_axle)
                 .or_else(|| {
@@ -215,6 +228,7 @@ pub fn build_core(spec: &SpecCar, options: BuildOptions, loose: bool) -> Result<
         let bump_damping = at_wheel(corner.bump_damping, defaults::BUMP_DAMPING);
         let rebound_damping = at_wheel(corner.rebound_damping, defaults::REBOUND_DAMPING);
         let mut corner = Corner {
+            spring_base: if kin.source == Source::LiveAxle { spring_base } else { 1.0 },
             kin,
             side: if i % 2 == 0 { 1.0 } else { -1.0 },
             front,
@@ -248,9 +262,9 @@ pub fn build_core(spec: &SpecCar, options: BuildOptions, loose: bool) -> Result<
         };
         // The axle's static camber and toe are the wheels' with the car at rest, and the pose hangs: found at the travel the
         // springs carry the car at (a pose's camber is `-asin(spin.z)`, positive with the top out, as the setup's; toe is
-        // per wheel, toe-in positive). A double wishbone's points are at rest already.
+        // per wheel, toe-in positive). A double wishbone's and a live axle's points are at rest already.
         let (camber, toe) = (spec.axles[i / 2].static_camber_deg, spec.axles[i / 2].static_toe_deg);
-        if corner.kin.source != Source::Wishbone && (camber.is_some() || toe.is_some()) {
+        if !matches!(corner.kin.source, Source::Wishbone | Source::LiveAxle) && (camber.is_some() || toe.is_some()) {
             let q = corner.rest_travel(sprung_weight(spec, i, mass, unsprung));
             let (mut tilt, mut toe_in) = (0.0, 0.0);
             for _ in 0..3 {
@@ -341,7 +355,8 @@ fn unlike_stated(spec: &SpecCar, i: usize, runs: Source, refused: Option<String>
         SuspensionKind::DoubleWishbone => (Some(Source::Wishbone), "a double wishbone"),
         SuspensionKind::TwistBeam => (Some(Source::TwistBeam), "a twist beam"),
         SuspensionKind::SwingAxle => (Some(Source::SwingAxle), "a swing axle"),
-        SuspensionKind::LiveAxle => (None, "a live axle"),
+        SuspensionKind::LiveAxle if i < 2 => (None, "a live axle"),
+        SuspensionKind::LiveAxle => (Some(Source::LiveAxle), "a live axle"),
         SuspensionKind::Other => (None, "a linkage of another kind"),
     };
     if stated == Some(runs) {
@@ -358,6 +373,7 @@ fn unlike_stated(spec: &SpecCar, i: usize, runs: Source, refused: Option<String>
         Source::Wishbone => "on double wishbones",
         Source::TwistBeam => "on a twist beam",
         Source::SwingAxle => "on swing axles",
+        Source::LiveAxle => "with a live axle",
         Source::Straight => "straight up and down",
     };
     Some(format!("the {axle} suspension is {name} ({why}): its wheels move {runs}"))
@@ -426,10 +442,7 @@ fn wishbone_points(spec: &SpecCar, i: usize, centre: DVec3) -> Option<WishbonePo
         let p = DVec3::from_array(p) + DVec3::from_array(origin);
         DVec3::new(p.x, side * p.y, p.z)
     };
-    let axle_x = if a == 0 { spec.wheelbase? } else { 0.0 };
-    let rest = at([axle_x, geometry.track? / 2.0, spec.tyres[a].radius.or(spec.tyre_radius)?]);
-    let camber = spec.axles[a].static_camber_deg.unwrap_or(0.0).to_radians();
-    let toe_in = spec.axles[a].static_toe_deg.unwrap_or(0.0).to_radians();
+    let (rest, spin_axis) = wheel_at_rest(spec, i, DVec3::from_array(origin))?;
     Some(WishbonePoints {
         lower_pivots: points.lower_pivots.map(at),
         lower_joint: at(points.lower_ball_joint),
@@ -439,9 +452,43 @@ fn wishbone_points(spec: &SpecCar, i: usize, centre: DVec3) -> Option<WishbonePo
         rack_axis: DVec3::Y,
         rod_outer: at(points.track_rod.outer),
         centre: rest,
-        spin_axis: DVec3::new(toe_in.sin() * camber.cos(), side * toe_in.cos() * camber.cos(), -camber.sin()),
+        spin_axis,
         init_rise: centre.z - rest.z,
     })
+}
+
+/// A live axle from the core, as the wheel of corner `i` has it: its links and the wheel at rest with the axle's static
+/// camber and toe, `centre` and `ratio` as [`wishbone_points`]'s and the wheels' rise per metre of element travel. `None`
+/// for another kind, without its links, or in front: its steering is not modelled.
+fn axle_points(spec: &SpecCar, i: usize, centre: DVec3, ratio: f64) -> Option<AxlePoints> {
+    let geometry = &spec.axle_geometry[i / 2];
+    if geometry.kind? != SuspensionKind::LiveAxle || geometry.axle_links.is_empty() || i < 2 {
+        return None;
+    }
+    let origin = DVec3::from_array(geometry.hardpoints_origin?);
+    let at = |p: [f64; 3]| DVec3::from_array(p) + origin;
+    let (rest, spin_axis) = wheel_at_rest(spec, i, origin)?;
+    Some(AxlePoints {
+        links: geometry.axle_links.iter().map(|l| [at(l.body), at(l.axle)]).collect(),
+        centre: rest,
+        spin_axis,
+        init_rise: centre.z - rest.z,
+        ratio,
+    })
+}
+
+/// The wheel of corner `i` with the car at rest, from the axle's track, static camber and toe: its centre and its spin axis
+/// (out of the car). `origin` is the hardpoints'.
+fn wheel_at_rest(spec: &SpecCar, i: usize, origin: DVec3) -> Option<(DVec3, DVec3)> {
+    let (a, side) = (i / 2, if is_left(i) { 1.0 } else { -1.0 });
+    let axle_x = if a == 0 { spec.wheelbase? } else { 0.0 };
+    let half = spec.axle_geometry[a].track? / 2.0;
+    let centre = DVec3::new(axle_x, half, spec.tyres[a].radius.or(spec.tyre_radius)?) + origin;
+    let camber = spec.axles[a].static_camber_deg.unwrap_or(0.0).to_radians();
+    let toe_in = spec.axles[a].static_toe_deg.unwrap_or(0.0).to_radians();
+    let spin = DVec3::new(toe_in.sin() * camber.cos(), toe_in.cos() * camber.cos(), -camber.sin());
+    let mirror = DVec3::new(1.0, side, 1.0);
+    Some((centre * mirror, spin * mirror))
 }
 
 /// A twist-beam corner's points from the core: the trailing arm's pivot axis (`lower_arm_pivot`, `lower_arm_axis`) and

@@ -403,8 +403,9 @@ the patched car still carries it (an unknown key is refused as before).
 | `steering.road_wheel_lock_rad` | rad, inner wheel | AC `STEER_LOCK / STEER_RATIO` (derived) | 0.08 m steering arm (straight table) |
 | `tyres[a].vertical_stiffness` | N/m | AC tyres.ini `RATE`; NGP `CarcassStiffnessVertical_NGP` (slot, per axle like the carcass keys; no RSF pack states it) | no use yet |
 | `axle_geometry[0].caster`, `kingpin_inclination` | rad | AC: `derive::steering_axis` over the front hardpoints (strut top or upper joint to lower joint) | - |
-| `axle_geometry[a].hardpoints_origin` | m | where the hardpoints' frame stands in the car's, set by `rbr_ngp_car::geometry::place_hardpoints` on a double wishbone (the fill, and every car read); absent: the points are not placed and not driven on | - |
+| `axle_geometry[a].hardpoints_origin` | m | where the hardpoints' frame stands in the car's, set by `rbr_ngp_car::geometry::place_hardpoints` on a double wishbone (the fill, and every car read), by hand for a live axle; absent: the points are not placed and not driven on | - |
 | `axle_geometry[0].scrub_radius` | m, + axis inboard of the patch | as above | - |
+| `axle_geometry[1].axle_links` (`body`, `axle` per link), `spring_base` (2026-12-24) | m, the hardpoints' frame, both sides' links stated; the springs' spacing | by hand; no importer | without links a live axle's wheels move straight up and down; the springs stand 0.75 of the track apart |
 | `lights.headlamp`, `.tail`, `.brake`, `.reverse`: `kelvin`, `colour` (before `kelvin`), `candela` (2026-12-18) | K, 0-255 rgb, cd on the axis | by hand from sources (the Golf's); no importer | the model's lamp records, the view's intensity per kind, a headlamp type by `year` |
 | `lights.dash.colour` (2026-12-18) | 0-255 rgb, hue only | as above | the model's backlight masks' own colour |
 
