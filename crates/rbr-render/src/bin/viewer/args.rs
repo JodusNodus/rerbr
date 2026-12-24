@@ -35,7 +35,7 @@ pub struct Args {
     pub car: Option<String>,
     /// `--rsf-car`: an RSF car in slot 5, read in place (`rbr_formats::rsf::select`).
     pub rsf_car: Option<String>,
-    /// `--car-year`, or the `--rsf-car`'s year from RSF's car data: headlamp type, `Car::set_headlamp_year`).
+    /// `--car-year`, or the `--rsf-car`'s year from RSF's car data: headlamp type, `Car::set_lights`).
     pub car_year: Option<u32>,
     /// The `--car-spec`'s lamps, where it states them (`Car::set_lights`, `Stage::backlight`).
     pub car_lights: rbr_render::lights::CarLights,
@@ -1141,6 +1141,7 @@ mod tests {
         assert_eq!(parse("--debug-view cabin-contact").unwrap().enhance.debug_view, DebugView::Contact);
         assert_eq!(parse("--debug-view cabin-light").unwrap().enhance.debug_view, DebugView::Light);
         assert_eq!(parse("--debug-view cabin-albedo").unwrap().enhance.debug_view, DebugView::Albedo);
+        assert_eq!(parse("--debug-view cabin-sun").unwrap().enhance.debug_view, DebugView::Sun);
         for bad in ["--debug-view sky", "--debug-view 1"] {
             let error = match parse(bad) {
                 Ok(_) => panic!("{bad} parsed"),

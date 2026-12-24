@@ -2610,8 +2610,8 @@ now 23 / 29 / 28). The light in (sky share, seen direction, the sun's n.l) is we
 cabin's own exposure below): the body seen through the glass takes in light the cabin does not, and counted it made
 the bounce 1.5 to 2.7 stops too bright (before, under one exposure, it took the M3's roof to 7 of 255 and was left
 out). The day's window light and sky inside take `IBL_TINT` as the outside's ambient does (no visible change).
-The wipers are left out of the bake's grid (2026-12-23, `MeshDamage::wiper`): parked, they filled the cells where a low
-dash top's rays start (`LIFT`), and left black blots on the Alpine A110's.
+The wipers and needles are left out of the bake (2026-12-23, `MeshDamage::wiper`): parked, they left black blots on the
+Alpine A110's dash top.
 Measured (luma, the viewer's `cabin:` line) sky share (was) / albedo / bounce: Escort 0.090 (0.280) / 0.104 / 0.116,
 GC8 0.068 (0.343) / 0.056 / 0.060, Clio Rally3 0.055 (0.361) / 0.084 / 0.092, 131 0.087 (0.222) / 0.152 / 0.179, 208
 0.057 (0.296) / 0.087 / 0.095, Fiesta 0.059 (0.236) / 0.043 / 0.045, Yaris 0.059 (0.198) / 0.467 / 0.877, M3 E30 0.092
@@ -2621,14 +2621,28 @@ sky's share through two clear faces, `(1 - F)^2` over the cosine-weighed hemisph
 former 0.85 was this); the sun's from the blended panes facing it, weighed by area toward it, per measured direction
 (`SunIn::through`; 208 at 19:30 about 0.8). Left heuristic: `CABIN_SHADE`, `CABIN_GAUGE_LEAST`.
 
+Cabin bake (2026-12-24, `car::cabin::{bake, faces, points}`): the rays are traced at the car's opaque triangles (a tree
+of boxes, `Faces`) from points 2 cm apart by position and normal (`Points`, each at the outermost of its vertices: of
+two layers millimetres apart, the one seen), about 2 million a car (`RAYS_IN_ALL`), 24 to 512 a point, more where few
+points lie about it (`Points::crowds`), and every baked term is laid evenly over 5 cm of the same surface
+(`Points::spread`: by distance, off the plane and by the normal). A layer with a face within 3 cm before it for three
+rays in four takes no part in that (`Look::covered`; the Alpine's roof is lined twice). Before, 64 rays a vertex stepped
+through a coarse grid of filled cells: blotches of 0.6 to 0.67 EV on smooth linings (Alpine, Lancia, Golf, Saxo; the
+light's spread between vertices within 10 cm) and 0.8 to 0.93 EV too dark, against 512 traced rays a vertex; with the
+new rays 0.14 to 0.15 EV and even (all with the white albedos below). The pale hard-edged patches are the sun through
+the windows (`--debug-view cabin-sun`) and stay.
+`cabin_open` takes its cone's width from how far apart the open directions lie, not from their share: with side windows
+and the roof between them open, the Saxo's instrument panel mirrored sky behind the roof. Against traced mirrored rays
+its error fell from 0.213 to 0.190 (Saxo) and 0.182 to 0.161 (Sierra); the panel's grey haze that is left is real.
+
 The bake's albedos of BC7 textures (2026-12-24, `rgba_at_most` through `rbr_image::dds_level_rgba`): the decoder used
 before reads DXT only, and what it could not read counted as white. All five built-in cars are BC7: their cabins were
 baked with albedo 0.9 throughout and no lifts, while the community's DXT cars had their own. Now alike, their linings
 stand 0.7 (Sierra's visor) to 2 EV (Golf's pillar, Lancia's roof) darker by day than before; their glass's tint is
 measured now too.
 
-Cabin bounce per vertex, one exposure (user's call, 2026-11-25, `car::cabin::bounce`): each vertex's 64 rays
-(`Grid::sky_hits`) note the cabin face they meet on its front (a back hit, a door's outer skin from inside, gives
+Cabin bounce per vertex, one exposure (user's call, 2026-11-25, `car::cabin::bounce`): each point's rays
+(`Look::hits`) note the cabin face they meet on its front (a back hit, a door's outer skin from inside, gives
 nothing: counted, it lit the DiRT Escort's cabin with the skins' outside light); three bounces of the faces' albedo
 times their sky share, and of their sun as `c0 + c1 . d` over 64 directions past the car, give each vertex its sky
 bounce (rgb, `bounce[1]`) and its sun bounce (`sky_dir`, `bounce[0]`, turned with the car), scaled to the measured mean
@@ -2800,9 +2814,10 @@ its texture gone), a floor in proportion to the texel (the cabin's exposure take
 as harsh). Per-car art (branch `render/car-look-sidecar`: a material sidecar, remodelled parts, a repainted Fiat 131
 texture) gave less than this for one car each.
 
-Cockpit debug view (viewer `--debug-view cabin-sky|cabin-near|cabin-contact|cabin-light`, ours; `renderer::DebugView`):
-the interior set draws one term of its light (`cabin_debug`: the sky share, the near openness, the contact shading, the
-irradiance over the open sky's, half of it mid-grey) as a display grey, past the exposure and the tone curve in
+Cockpit debug view (viewer `--debug-view cabin-sky|cabin-near|cabin-contact|cabin-light|cabin-albedo|cabin-sun`, ours;
+`renderer::DebugView`): the interior set draws one term of its light (`cabin_debug`: the sky share, the near openness,
+the contact shading, the irradiance over the open sky's, half of it mid-grey, the albedo, the sun's patches) as a
+display grey, past the exposure and the tone curve in
 `post.wgsl` (`DEBUG_VIEW`), every other pixel as normal; the frame without it byte-identical.
 
 The car's sun shadow (2026-10-30, `car_shadow`): a penumbra by the sun's disc and the casters' mean distance (3x3

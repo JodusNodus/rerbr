@@ -42,7 +42,8 @@ const CABIN_GAUGE: f32 = 2.0;
 // (`renderer::pipelines::PipelineKey::cabin_set`); past 1 each fragment's `specular.y` says.
 override CABIN_SET: u32 = 2u;
 // What `viewer --debug-view` draws on the cabin's interior-set faces (`cabin_debug`, `renderer::DebugView`):
-// 0 the shaded colour, 1 the sky share, 2 the near openness, 3 the contact shading, 4 the irradiance as a grey.
+// 0 the shaded colour, 1 the sky share, 2 the near openness, 3 the contact shading, 4 the irradiance as a grey, 5 the
+// albedo, 6 the sun.
 // A pipeline override, so that the frame without it is built as before.
 override DEBUG_VIEW: u32 = 0u;
 
@@ -247,8 +248,9 @@ fn cabin_albedo(colour: vec3<f32>, v: VertexOut) -> vec3<f32> {
 
 // One term of the cabin's light (`DEBUG_VIEW`) as a display grey 0..1: the vertex's open sky share (1), its near
 // openness (2), the screen-space contact shading it reads (3), its irradiance (4) as a luminance, mapped so a face
-// lit like open sky reads mid-grey: half of its share of the open sky's light (`frame.day_sky`), or its albedo's
-// luminance (5). `post.wgsl` passes the grey through unexposed and untonemapped, so it reads as drawn.
+// lit like open sky reads mid-grey: half of its share of the open sky's light (`frame.day_sky`), its albedo's
+// luminance (5) or the sun past the glass on it (6). `post.wgsl` passes the grey through unexposed and untonemapped, so
+// it reads as drawn.
 fn cabin_debug(colour: vec3<f32>, v: VertexOut, n: vec3<f32>, shadowed: f32, under_cloud: f32, outside: vec4<f32>) -> f32 {
     if (DEBUG_VIEW == 1u) {
         return clamp(1.0 - v.specular.z, 0.0, 1.0);
@@ -263,7 +265,11 @@ fn cabin_debug(colour: vec3<f32>, v: VertexOut, n: vec3<f32>, shadowed: f32, und
     if (DEBUG_VIEW == 5u) {
         return dot(cabin_albedo(colour, v), luma);
     }
-    let e = cabin_irradiance(v, n, cabin_sun(v, n, shadowed, under_cloud, outside), shadowed, under_cloud, outside);
+    let sun = cabin_sun(v, n, shadowed, under_cloud, outside);
+    if (DEBUG_VIEW == 6u) {
+        return clamp(sun, 0.0, 1.0);
+    }
+    let e = cabin_irradiance(v, n, sun, shadowed, under_cloud, outside);
     return clamp(dot(e, luma) / max(dot(frame.day_sky.rgb, luma), 1e-4) * 0.5, 0.0, 1.0);
 }
 
@@ -439,19 +445,25 @@ fn cabin_seen(v: VertexOut) -> vec3<f32> {
 }
 
 // How much of what lies outside along `dir` a vertex that sees the sky by `seen` with the open share `share` sees: the
-// open directions taken as a cone about `seen`, as wide as the share (a cosine-weighted cone of half angle a holds
-// sin(a)^2 of the hemisphere), with a soft edge.
+// open directions taken as spread over a cone about `seen`, as wide as they lie apart. A cosine-weighted cone whose
+// half angle has the cosine c holds 1 - c^2 of the hemisphere, and the mean of its directions is 2/3 (1 + c + c^2) /
+// (1 + c) long: from 2/3, the whole hemisphere, to 1, a narrow window. Of a cone that holds more than the share (two
+// side windows and the roof between them) only that much is open.
 fn cabin_open(seen: vec3<f32>, share: f32, dir: vec3<f32>) -> f32 {
     let length = length(seen);
     if (length < 1e-4) {
         return 0.0;
     }
-    let edge = sqrt(clamp(1.0 - share, 0.0, 1.0));
-    return smoothstep(edge - CABIN_OPEN_EDGE, edge + CABIN_OPEN_EDGE, dot(dir, seen / length));
+    let q = clamp(1.5 * length / max(share, 1e-4) - 1.0, 0.0, 0.5);
+    let edge = 0.5 * (q + sqrt(q * q + 4.0 * q));
+    let open = min(share / max(1.0 - edge * edge, CABIN_OPEN_LEAST), 1.0);
+    return open * smoothstep(edge - CABIN_OPEN_EDGE, edge + CABIN_OPEN_EDGE, dot(dir, seen / length));
 }
 
 // The soft edge of `cabin_open`'s cone, in the cosine.
 const CABIN_OPEN_EDGE: f32 = 0.15;
+// What the narrowest cone holds of the hemisphere with that edge.
+const CABIN_OPEN_LEAST: f32 = 0.05;
 
 // The light through the windows of a vertex that sees the sky by `seen` with the open share `share` (ours): what lies
 // outside that way (`cabin_outside`), blurred over the cone the open rays span (`CABIN_LEVELS`: the cube's level for

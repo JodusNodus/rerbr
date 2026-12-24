@@ -1,140 +1,94 @@
-//! The cabin light's bake (ours): the voxel grid of the car's opaque faces, the rays each vertex casts into it ([`bake`]),
-//! and how light gets in ([`SunIn`]).
-//!
-//! The car's opaque faces are put into a grid of [`VOXEL`] cells; [`RAYS`] cosine-weighted rays from each vertex step
-//! through it for up to [`REACH`] metres.
+//! The cabin light's bake (ours): what the cabin's surface sees ([`look`]) at points a finger's width apart
+//! ([`Points`]), its rays cast at the car's opaque faces ([`Faces`]), laid evenly over the vertices ([`bake`]); and how
+//! light gets in ([`SunIn`]).
 
+use super::bounce::Bounced;
+use super::faces::Faces;
+use super::points::Points;
 use super::{bounce, with_seen, Mirror, FACING, INTERIOR, MIRROR};
 use crate::damage::MeshDamage;
 use crate::parallel::in_parallel;
 use crate::stage::{Draw, Image, Mesh, StageTexture, TextureRef, Vertex};
-use glam::{IVec3, Vec2, Vec3};
+use glam::{Vec2, Vec3};
 use std::collections::BTreeMap;
 
-/// The grid's cell, metres.
-const VOXEL: f32 = 0.025;
-/// Rays over each vertex's hemisphere.
-pub(super) const RAYS: usize = 64;
-/// How far a ray looks, metres: past the cabin's width, so a ray that has not met the car by then is out of it.
-const REACH: f32 = 2.5;
-/// Where a ray starts, off its own face along the normal, metres (two cells: the face's own cells do not shade it).
-pub(super) const LIFT: f32 = 2.0 * VOXEL;
-/// How far the near occlusion looks, metres ([`Grid::sky`]): the cabin's own faces within it close a face in (the
+/// The fewest and the most rays over a point's hemisphere, and about how many all the points' come to. A point takes
+/// them by how few lie about it to even it out ([`Points::crowds`]): the corners of a plain roof look closely, the
+/// thousands on a cage's padding roughly.
+const RAYS: [f32; 2] = [24.0, 512.0];
+const RAYS_IN_ALL: f32 = 2e6;
+/// How far a ray looks, metres: past the car's length, so a ray that has not met the car by then is out of it.
+const REACH: f32 = 10.0;
+/// Where a ray starts, off its own face along the normal, metres.
+const START: f32 = 0.003;
+/// How far the near occlusion looks, metres ([`Look::near`]): the cabin's own faces within it close a face in (the
 /// binnacle's hood over the dials, the footwells), each by how near it lies.
 const NEAR: f32 = 0.3;
 
-/// The car's opaque faces in cells, each cell the index of a face in it (the triangles' order), [`EMPTY`] for none.
-pub(super) struct Grid {
-    low: Vec3,
-    size: IVec3,
-    solid: Vec<u32>,
+/// How near over a point another layer covers it, metres ([`Look::covered`]).
+const COVER: f32 = 0.03;
+
+/// A face that a ray meets from behind, or that is none of the interior's.
+const NO_FACE: u32 = u32::MAX;
+
+/// What a point of the cabin's surface sees.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(super) struct Look {
+    /// The cosine-weighted share of its hemisphere that is open.
+    pub(super) sky: f32,
+    /// Where that lies: the mean of the rays' directions, each that meets the car counted zero. The mean's length over
+    /// the share says how gathered the open directions are: 2/3 for the whole hemisphere, toward 1 for a narrow window.
+    pub(super) seen: Vec3,
+    /// The near occlusion: the mean over the rays of how much of [`NEAR`] the face each meets leaves, 0 to 1.
+    pub(super) near: f32,
+    /// The faces the rays that do not get out meet, one a ray: a face's index where the ray meets its front,
+    /// [`NO_FACE`] where it meets a face's back (the back of a door's outer skin is not the skin's sunlit side) or none
+    /// of the interior's.
+    pub(super) hits: Vec<u32>,
+    /// How many rays it cast.
+    pub(super) rays: usize,
+    /// Whether it lies under another layer: three in four of its rays meet a face within [`COVER`]. Many models line a
+    /// roof or a door twice (the skin's inside behind the lining), and the hidden layer's dark smudged the one seen
+    /// (the Alpine's roof).
+    pub(super) covered: bool,
 }
 
-/// A cell no face lies in.
-const EMPTY: u32 = u32::MAX;
-
-impl Grid {
-    /// The cells of `triangles`, or `None` without any.
-    #[cfg(test)]
-    fn new(triangles: &[[Vec3; 3]]) -> Option<Grid> {
-        Grid::without(triangles, &[])
+/// What `rays` cosine-weighted rays from `p` over `normal` see past `faces`, turned `turn` of a round about it so that
+/// points side by side look different ways. `normals` are the interior's faces', toward the light.
+fn look(faces: &Faces, (p, normal): (Vec3, Vec3), rays: usize, turn: f32, normals: &[Vec3]) -> Look {
+    let n = normal.normalize_or_zero();
+    if n == Vec3::ZERO {
+        return Look { sky: 1.0, ..Look::default() };
     }
-
-    /// The cells of `triangles` but those `left_out` marks (by their order, none past its end), or `None` without any.
-    fn without(triangles: &[[Vec3; 3]], left_out: &[bool]) -> Option<Grid> {
-        let (low, high) = triangles.iter().flatten().fold(None, |bounds: Option<(Vec3, Vec3)>, &p| {
-            Some(bounds.map_or((p, p), |(low, high)| (low.min(p), high.max(p))))
-        })?;
-        let low = low - Vec3::splat(2.0 * VOXEL);
-        let size = ((high - low) / VOXEL).ceil().as_ivec3() + 2;
-        let mut grid = Grid { low, size, solid: vec![EMPTY; (size.x * size.y * size.z) as usize] };
-        for (face, &[a, b, c]) in triangles.iter().enumerate() {
-            if !left_out.get(face).copied().unwrap_or(false) {
-                grid.fill(a, b, c, face as u32);
+    let (t, b) = n.any_orthonormal_pair();
+    let mut look = Look::default();
+    let mut under = 0;
+    for k in 0..rays {
+        // A spiral over the disc, lifted onto the hemisphere: cosine-weighted.
+        let s = (k as f32 + 0.5) / rays as f32;
+        let (sin, cos) = (k as f32 * 2.399_963 + turn * std::f32::consts::TAU).sin_cos();
+        let dir = (t * cos + b * sin) * s.sqrt() + n * (1.0 - s).sqrt();
+        match faces.hit(p + n * START, dir, REACH) {
+            None => {
+                look.sky += 1.0;
+                look.seen += dir;
             }
-        }
-        Some(grid)
-    }
-
-    fn index(&self, p: Vec3) -> Option<usize> {
-        let cell = ((p - self.low) / VOXEL).floor().as_ivec3();
-        (cell.cmpge(IVec3::ZERO).all() && cell.cmplt(self.size).all())
-            .then(|| (cell.x + self.size.x * (cell.y + self.size.y * cell.z)) as usize)
-    }
-
-    /// Marks the cells of triangle `a b c`, face `face`, sampled at half a cell.
-    fn fill(&mut self, a: Vec3, b: Vec3, c: Vec3, face: u32) {
-        let longest = (b - a).length().max((c - a).length()).max((c - b).length());
-        let steps = (longest / (0.5 * VOXEL)).ceil().max(1.0) as u32;
-        for i in 0..=steps {
-            for j in 0..=steps - i {
-                let p = a + (b - a) * (i as f32 / steps as f32) + (c - a) * (j as f32 / steps as f32);
-                if let Some(k) = self.index(p) {
-                    self.solid[k] = face;
-                }
+            Some((d, face)) => {
+                look.near += (1.0 - d / NEAR).max(0.0);
+                let front = normals.get(face as usize).is_some_and(|m| m.dot(dir) < 0.0);
+                look.hits.push(if front { face } else { NO_FACE });
+                under += usize::from(d < COVER);
             }
         }
     }
-
-    /// Whether a ray from `from` along `dir` leaves the car without meeting a face.
-    pub(super) fn open(&self, from: Vec3, dir: Vec3) -> bool {
-        self.hit(from, dir).is_none()
-    }
-
-    /// How far a ray from `from` along `dir` goes before it meets a face, and the face, `None` if it leaves the car.
-    fn hit(&self, from: Vec3, dir: Vec3) -> Option<(f32, u32)> {
-        let step = 0.5 * VOXEL;
-        let mut t = 0.0;
-        while t < REACH {
-            match self.index(from + dir * t) {
-                Some(k) if self.solid[k] != EMPTY => return Some((t, self.solid[k])),
-                Some(_) => {}
-                None => return None,
-            }
-            t += step;
-        }
-        None
-    }
-
-    /// The cosine-weighted share of the hemisphere over `normal` at `p` that is open, and where it lies: the mean of
-    /// the [`RAYS`] directions, each that meets the car counted zero. The mean's length over the share says how
-    /// gathered the open directions are: 2/3 for the whole hemisphere, toward 1 for a narrow window. Then the near
-    /// occlusion: the mean over the rays of how much of [`NEAR`] the face each meets leaves, 0 to 1.
-    #[cfg(test)]
-    fn sky(&self, p: Vec3, normal: Vec3) -> (f32, Vec3, f32) {
-        let (sky, seen, near, _) = self.sky_hits(p, normal, &[]);
-        (sky, seen, near)
-    }
-
-    /// [`Grid::sky`] and the faces the rays that do not get out meet, one per ray: a face's index where the ray meets
-    /// its front (`normals` by face, toward the ray), [`EMPTY`] where it meets a face's back or one past `normals` (the
-    /// back of a door's outer skin is not the skin's sunlit side).
-    fn sky_hits(&self, p: Vec3, normal: Vec3, normals: &[Vec3]) -> (f32, Vec3, f32, Vec<u32>) {
-        let n = normal.normalize_or_zero();
-        if n == Vec3::ZERO {
-            return (1.0, Vec3::ZERO, 0.0, Vec::new());
-        }
-        let (t, b) = n.any_orthonormal_pair();
-        let from = p + n * LIFT;
-        let (mut open, mut seen, mut near, mut hits) = (0, Vec3::ZERO, 0.0, Vec::new());
-        for k in 0..RAYS {
-            // A spiral over the disc, lifted onto the hemisphere: cosine-weighted.
-            let s = (k as f32 + 0.5) / RAYS as f32;
-            let (r, angle) = (s.sqrt(), k as f32 * 2.399_963);
-            let dir = t * (r * angle.cos()) + b * (r * angle.sin()) + n * (1.0 - s).sqrt();
-            match self.hit(from, dir) {
-                None => {
-                    open += 1;
-                    seen += dir;
-                }
-                Some((d, face)) => {
-                    near += (1.0 - (d + LIFT) / NEAR).max(0.0);
-                    let front = normals.get(face as usize).is_some_and(|m| m.dot(dir) < 0.0);
-                    hits.push(if front { face } else { EMPTY });
-                }
-            }
-        }
-        (open as f32 / RAYS as f32, seen / RAYS as f32, near / RAYS as f32, hits)
+    let share = 1.0 / rays as f32;
+    Look {
+        sky: look.sky * share,
+        seen: look.seen * share,
+        near: look.near * share,
+        hits: look.hits,
+        rays,
+        covered: 4 * under > 3 * rays,
     }
 }
 
@@ -187,10 +141,10 @@ fn triangles_of(mesh: &Mesh, keep: fn(&Draw) -> bool) -> impl Iterator<Item = [V
 
 /// Stores in each vertex of `interior` how much it is shut off from the sky, `1 - sky`, past the opaque faces of
 /// `interior` and the [`shell`] of `exterior` (at the same placement), in `specular[2]`, its near occlusion
-/// ([`Grid::sky`]) in `occlusion`, and marks those of its [`opaque`] draws
-/// [`INTERIOR`] (the glass the outside is seen through stays lit as in the game), and the glass of its mirror parts
-/// (`damage`, per mesh) [`MIRROR`], with where each sees the sky ([`seen`]). Returns how light gets into the cabin
-/// ([`SunIn`]), the interior's faces' colours read from `textures`.
+/// ([`Look::near`]) in `occlusion`, and marks those of its [`opaque`] draws [`INTERIOR`] (the glass the outside is seen
+/// through stays lit as in the game), and the glass of its mirror parts (`damage`, per mesh) [`MIRROR`], with where
+/// each sees the sky ([`seen`](super::seen)). Returns how light gets into the cabin ([`SunIn`]), the interior's faces'
+/// colours read from `textures`.
 pub fn bake(
     interior: &mut [Mesh],
     damage: &[MeshDamage],
@@ -199,27 +153,43 @@ pub fn bake(
 ) -> Option<SunIn> {
     let shells = exterior.iter().flat_map(|mesh| triangles_of(mesh, shell));
     let triangles: Vec<[Vec3; 3]> = interior.iter().flat_map(opaque_triangles).chain(shells).collect();
-    // The wipers park over the glass where the rays off a low dash top start ([`LIFT`]): in the grid they left black
-    // blots on the Alpine A110's.
-    let wipers: Vec<bool> = interior
+    // What moves shades nothing at its rest: the wipers parked over a low dash top, the needles over their dials.
+    let moving: Vec<bool> = interior
         .iter()
         .enumerate()
-        .flat_map(|(k, mesh)| opaque_triangles(mesh).map(move |_| damage.get(k).is_some_and(|d| d.wiper)))
+        .flat_map(|(k, mesh)| {
+            let moves = damage.get(k).is_some_and(|d| d.wiper || d.needle.is_some());
+            opaque_triangles(mesh).map(move |_| moves)
+        })
         .collect();
-    let grid = Grid::without(&triangles, &wipers)?;
-    let points: Vec<(Vec3, Vec3)> = interior
+    let faces = Faces::of(&triangles, &moving)?;
+    let vertices: Vec<(Vec3, Vec3)> = interior
         .iter()
         .flat_map(|m| m.vertices.iter().map(|v| (Vec3::from(v.position), Vec3::from(v.normal))))
         .collect();
+    let points = Points::of(&vertices);
+    let crowds = points.crowds();
+    let each = RAYS_IN_ALL / crowds.iter().map(|crowd| 1.0 / crowd).sum::<f32>();
     let normals = bounce::normals(interior);
-    let baked = in_parallel(&points, |&(p, n)| grid.sky_hits(p, n, &normals));
-    let skies: Vec<(f32, Vec3)> = baked.iter().map(|&(sky, seen, ..)| (sky, seen)).collect();
-    let nears: Vec<f32> = baked.iter().map(|&(_, _, near, _)| near).collect();
-    let hits: Vec<Vec<u32>> = baked.into_iter().map(|(.., hits)| hits).collect();
-    let mut nears = nears.into_iter();
+    let turned: Vec<_> = points.places.iter().zip(crowds).enumerate().collect();
+    let looks = in_parallel(&turned, |&(k, (&place, crowd))| {
+        let rays = (each / crowd).clamp(RAYS[0], RAYS[1]) as usize;
+        look(&faces, place, rays, (k as f32 * 0.618_034).fract(), &normals)
+    });
+    let Bounced { points: bounced, fitted, lifts } = bounce::bake(interior, &points.of_vertex, &looks, textures);
+    let taken: Vec<[f32; 12]> = looks
+        .iter()
+        .zip(&bounced)
+        .map(|(look, (sky, sun))| {
+            let ([sx, sy, sz], [r, g, b], [x, y, z]) = (look.seen.into(), (*sky).into(), sun.c1.into());
+            [look.sky, sx, sy, sz, look.near, r, g, b, sun.c0, x, y, z]
+        })
+        .collect();
+    let shown: Vec<bool> = looks.iter().map(|look| !look.covered).collect();
+    let baked = points.spread(&taken, &shown, &vertices);
+    let skies: Vec<(f32, Vec3)> = baked.iter().map(|v| (v[0], Vec3::new(v[1], v[2], v[3]))).collect();
     let panes: Vec<(Vec3, f32)> = interior.iter().chain(exterior).flat_map(panes).collect();
-    let (bounced, fitted, lifts) = bounce::bake(&grid, interior, &skies, &hits, textures);
-    let sun_in = SunIn::measure(&grid, interior, &skies, &panes, fitted);
+    let sun_in = SunIn::measure(&faces, interior, &skies, &panes, fitted);
     // Each texture's albedo lift on its draws, for `cabin_albedo` (`mode.car.z`).
     for draw in interior.iter_mut().flat_map(|mesh| &mut mesh.draws) {
         let lift = draw.state.textures[0].and_then(|key| lifts.get(&key));
@@ -229,23 +199,20 @@ pub fn bake(
     }
     let lifted: Vec<String> = lifts.values().filter(|&&l| l < 1.0).map(|l| format!("{l:.2}")).collect();
     eprintln!("cabin: {} of {} textures' albedos lifted ({})", lifted.len(), lifts.len(), lifted.join(", "));
-    let mut bounced = bounced.into_iter();
     let mirrors: Vec<Option<Mirror>> = (0..interior.len()).map(|k| damage.get(k).and_then(|d| d.mirror)).collect();
     let glass_parts = mirrors.contains(&Some(Mirror::Glass));
-    let mut skies = skies.into_iter();
+    let mut baked = baked.into_iter();
     for (k, mesh) in interior.iter_mut().enumerate() {
         let Mesh { draws, indices, vertices, .. } = mesh;
         let seen: Vec<Vec3> = vertices
             .iter_mut()
-            .zip(skies.by_ref())
-            .map(|(vertex, (sky, seen))| {
-                let near = nears.next().unwrap_or(0.0);
+            .zip(baked.by_ref())
+            .map(|(vertex, [sky, sx, sy, sz, near, r, g, b, c0, x, y, z])| {
                 vertex.specular[2] = 1.0 - sky;
                 vertex.occlusion = near;
-                if let Some(bounce) = bounced.next() {
-                    *vertex = bounce::packed(*vertex, bounce);
-                }
-                seen
+                let sun = bounce::Linear { c0, c1: Vec3::new(x, y, z) };
+                *vertex = bounce::packed(*vertex, (Vec3::new(r, g, b), sun));
+                Vec3::new(sx, sy, sz)
             })
             .collect();
         for draw in draws.iter().filter(|draw| opaque(draw)) {
@@ -277,7 +244,7 @@ pub fn bake(
 /// sun reaches it past the car's opaque faces, measured at load for [`SUN_DIRECTIONS`] directions over the sphere from
 /// [`SUN_FACES`] of the faces, with the share of the sun the glass lets through from each (its panes weighed by their
 /// area toward the sun, [`pane_through`]; 1 with no glass that way, an open cockpit); the share of the sky each sees
-/// and where it sees it ([`Grid::sky`]). The interior set holds the body seen through the glass too, which takes in
+/// and where it sees it ([`Look`]). The interior set holds the body seen through the glass too, which takes in
 /// light the cabin does not: counted, it took the Clio Rally3's sky share from 0.055 to 0.361.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SunIn {
@@ -388,7 +355,7 @@ impl<'a> Albedos<'a> {
 
 impl SunIn {
     /// The faces' mean sky share and where they see it ([`SunIn`]), `skies` per vertex of `interior` in order
-    /// ([`Grid::sky`]).
+    /// ([`Look`]).
     fn incoming(interior: &[Mesh], skies: &[(f32, Vec3)]) -> (f32, Vec3) {
         let (mut area, mut sky, mut seen) = (0.0, 0.0, Vec3::ZERO);
         let mut first = 0;
@@ -416,7 +383,7 @@ impl SunIn {
     }
 
     fn measure(
-        grid: &Grid,
+        faces: &Faces,
         interior: &[Mesh],
         skies: &[(f32, Vec3)],
         panes: &[(Vec3, f32)],
@@ -425,7 +392,7 @@ impl SunIn {
         let (sky, seen) = SunIn::incoming(interior, skies);
         // The faces inside the cabin by area ([`inside`]): the body seen through the glass takes in light the cabin does
         // not.
-        let mut faces: Vec<(Vec3, Vec3, f32)> = Vec::new();
+        let mut places: Vec<(Vec3, Vec3, f32)> = Vec::new();
         let mut first = 0;
         for mesh in interior {
             let vertex = |i: u32| &mesh.vertices[i as usize];
@@ -434,13 +401,13 @@ impl SunIn {
                     let [a, b, c] = [t[0], t[1], t[2]].map(|i| Vec3::from(vertex(i).position));
                     let normal = t.iter().map(|&i| Vec3::from(vertex(i).normal)).sum::<Vec3>().normalize_or_zero();
                     let share = t.iter().map(|&i| skies[first + i as usize].0).sum::<f32>() / 3.0;
-                    faces.push(((a + b + c) / 3.0, normal, inside(share) * 0.5 * (b - a).cross(c - a).length()));
+                    places.push(((a + b + c) / 3.0, normal, inside(share) * 0.5 * (b - a).cross(c - a).length()));
                 }
             }
             first += mesh.vertices.len();
         }
-        let faces: Vec<_> = faces.iter().step_by(faces.len().div_ceil(SUN_FACES).max(1)).copied().collect();
-        let area: f32 = faces.iter().map(|f| f.2).sum();
+        let places: Vec<_> = places.iter().step_by(places.len().div_ceil(SUN_FACES).max(1)).copied().collect();
+        let area: f32 = places.iter().map(|f| f.2).sum();
         let directions: Vec<Vec3> = (0..SUN_DIRECTIONS)
             .map(|k| {
                 // A Fibonacci spiral over the sphere.
@@ -450,10 +417,10 @@ impl SunIn {
             })
             .collect();
         let lit = in_parallel(&directions, |&l| {
-            let sum: f32 = faces
+            let sum: f32 = places
                 .iter()
                 .filter(|&&(_, n, _)| n.dot(l) > 0.0)
-                .filter(|&&(p, n, _)| grid.open(p + n * LIFT, l))
+                .filter(|&&(p, n, _)| faces.hit(p + n * START, l, REACH).is_none())
                 .map(|&(_, n, a)| a * n.dot(l))
                 .sum();
             if area > 0.0 {
@@ -596,6 +563,12 @@ mod tests {
         [[a, b, c], [a, c, d]]
     }
 
+    /// The sky share, where it lies and the near occlusion at `p` over `normal`.
+    fn sees(faces: &Faces, p: Vec3, normal: Vec3) -> (f32, Vec3, f32) {
+        let look = look(faces, (p, normal), 64, 0.0, &[]);
+        (look.sky, look.seen, look.near)
+    }
+
     #[test]
     fn a_floor_sees_the_sky_and_a_roof_takes_it() {
         let floor = square(
@@ -604,8 +577,8 @@ mod tests {
             Vec3::new(1.0, 0.0, 1.0),
             Vec3::new(-1.0, 0.0, 1.0),
         );
-        let grid = Grid::new(&floor).unwrap();
-        assert_eq!(grid.sky(Vec3::ZERO, Vec3::Y).0, 1.0);
+        let faces = Faces::of(&floor, &[]).unwrap();
+        assert_eq!(sees(&faces, Vec3::ZERO, Vec3::Y).0, 1.0);
         // A roof 0.5 m up over a 2 m square: only the rays low toward the sides get out.
         let roof = square(
             Vec3::new(-1.0, 0.5, -1.0),
@@ -613,8 +586,8 @@ mod tests {
             Vec3::new(1.0, 0.5, 1.0),
             Vec3::new(-1.0, 0.5, 1.0),
         );
-        let grid = Grid::new(&[floor, roof].concat()).unwrap();
-        let (under, _, near) = grid.sky(Vec3::ZERO, Vec3::Y);
+        let faces = Faces::of(&[floor, roof].concat(), &[]).unwrap();
+        let (under, _, near) = sees(&faces, Vec3::ZERO, Vec3::Y);
         assert!(under > 0.05 && under < 0.4, "{under}");
         // The roof lies past the near occlusion's reach overhead; only the rays low toward it meet it within reach.
         assert!(near < 0.05, "{near}");
@@ -625,23 +598,35 @@ mod tests {
             Vec3::new(1.0, 0.1, 1.0),
             Vec3::new(-1.0, 0.1, 1.0),
         );
-        let grid_shelf = Grid::new(&[floor, shelf].concat()).unwrap();
-        let (_, _, near) = grid_shelf.sky(Vec3::ZERO, Vec3::Y);
+        let faces_shelf = Faces::of(&[floor, shelf].concat(), &[]).unwrap();
+        let (_, _, near) = sees(&faces_shelf, Vec3::ZERO, Vec3::Y);
         assert!(near > 0.3 && near < 0.9, "{near}");
         // Facing a wall a hand away from the edge, it sees out the open side.
-        assert!(grid.sky(Vec3::new(0.95, 0.25, 0.0), Vec3::X).0 > 0.8);
+        assert!(sees(&faces, Vec3::new(0.95, 0.25, 0.0), Vec3::X).0 > 0.8);
+    }
+
+    #[test]
+    fn a_layer_under_another_is_covered() {
+        let at = |x: f32, y: f32, z: f32| Vec3::new(x, y, z);
+        let sheet = |y: f32| square(at(-1.0, y, -1.0), at(1.0, y, -1.0), at(1.0, y, 1.0), at(-1.0, y, 1.0));
+        let covered = |over: f32, y: f32| {
+            let faces = Faces::of(&[sheet(0.0), sheet(over)].concat(), &[]).unwrap();
+            look(&faces, (at(0.0, y, 0.0), Vec3::Y), 64, 0.0, &[Vec3::Y; 4]).covered
+        };
+        assert!(covered(0.01, 0.0) && !covered(0.01, 0.01), "the lower of two linings");
+        assert!(!covered(0.02, 0.0), "a slot's floor is in the cabin");
     }
 
     #[test]
     fn a_wiper_over_the_glass_shades_no_dash() {
         let at = |x: f32, y: f32, z: f32| Vec3::new(x, y, z);
         let floor = square(at(-1.0, 0.0, -1.0), at(1.0, 0.0, -1.0), at(1.0, 0.0, 1.0), at(-1.0, 0.0, 1.0));
-        // Where the ray off the floor starts.
-        let wiper = square(at(-0.2, LIFT, -0.02), at(0.2, LIFT, -0.02), at(0.2, LIFT, 0.02), at(-0.2, LIFT, 0.02));
+        // A finger over the floor.
+        let wiper = square(at(-0.2, 0.01, -0.2), at(0.2, 0.01, -0.2), at(0.2, 0.01, 0.2), at(-0.2, 0.01, 0.2));
         let faces = [floor, wiper].concat();
-        assert_eq!(Grid::new(&faces).unwrap().sky(Vec3::ZERO, Vec3::Y).0, 0.0);
+        assert_eq!(sees(&Faces::of(&faces, &[]).unwrap(), Vec3::ZERO, Vec3::Y).0, 0.0);
         let left_out: Vec<bool> = (0..faces.len()).map(|k| k >= floor.len()).collect();
-        assert_eq!(Grid::without(&faces, &left_out).unwrap().sky(Vec3::ZERO, Vec3::Y).0, 1.0);
+        assert_eq!(sees(&Faces::of(&faces, &left_out).unwrap(), Vec3::ZERO, Vec3::Y).0, 1.0);
     }
 
     #[test]
@@ -659,14 +644,14 @@ mod tests {
             Vec3::new(1.0, 0.5, 3.0),
             Vec3::new(-3.0, 0.5, 3.0),
         );
-        let grid = Grid::new(&[floor, roof].concat()).unwrap();
-        let (share, seen, _) = grid.sky(Vec3::new(0.5, 0.0, 0.0), Vec3::Y);
+        let faces = Faces::of(&[floor, roof].concat(), &[]).unwrap();
+        let (share, seen, _) = sees(&faces, Vec3::new(0.5, 0.0, 0.0), Vec3::Y);
         assert!(share > 0.1 && share < 0.6, "{share}");
         assert!(seen.x > 0.5 * seen.length(), "{seen}");
         // Gathered: the mean's length over the share is past the whole hemisphere's 2/3.
         assert!(seen.length() / share > 0.7, "{seen} {share}");
         // Below the floor, facing down: all open, the mean at the whole hemisphere's.
-        let (open, wide, _) = grid.sky(Vec3::new(0.0, -0.1, 0.0), Vec3::NEG_Y);
+        let (open, wide, _) = sees(&faces, Vec3::new(0.0, -0.1, 0.0), Vec3::NEG_Y);
         assert_eq!(open, 1.0);
         assert!((wide.length() - 2.0 / 3.0).abs() < 0.02, "{wide}");
     }
@@ -696,7 +681,7 @@ mod tests {
             Vec3::new(1.0, 0.5, 3.0),
             Vec3::new(-3.0, 0.5, 3.0),
         );
-        let grid = Grid::new(&[floor, roof].concat()).unwrap();
+        let faces = Faces::of(&[floor, roof].concat(), &[]).unwrap();
         let mut mesh = opaque_mesh(&floor, Vec3::Y);
         for v in &mut mesh.vertices {
             v.color = [128, 128, 128, 255];
@@ -704,10 +689,10 @@ mod tests {
         let skies: Vec<(f32, Vec3)> = mesh
             .vertices
             .iter()
-            .map(|v| grid.sky(Vec3::from(v.position), Vec3::from(v.normal)))
+            .map(|v| sees(&faces, Vec3::from(v.position), Vec3::from(v.normal)))
             .map(|(sky, seen, _)| (sky, seen))
             .collect();
-        let sun_in = SunIn::measure(&grid, &[mesh], &skies, &[], Default::default());
+        let sun_in = SunIn::measure(&faces, &[mesh], &skies, &[], Default::default());
         // Seen out the open side only.
         assert!(sun_in.sky > 0.05 && sun_in.sky < 0.6, "{}", sun_in.sky);
         assert!(sun_in.seen.x > 0.0, "{}", sun_in.seen);
@@ -762,8 +747,8 @@ mod tests {
                 corner(true, false, true),
             ),
         ];
-        let grid = Grid::new(&faces.concat()).unwrap();
-        let (sky, seen, _) = grid.sky(Vec3::new(0.0, -0.5, 0.0), Vec3::Y);
+        let faces = Faces::of(&faces.concat(), &[]).unwrap();
+        let (sky, seen, _) = sees(&faces, Vec3::new(0.0, -0.5, 0.0), Vec3::Y);
         assert_eq!((sky, seen), (0.0, Vec3::ZERO));
     }
 }
