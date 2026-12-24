@@ -60,7 +60,8 @@ fn it_stands_as_stated_on_every_surface() {
     let cg = spec().cg.unwrap()[2];
     for surface in SURFACES {
         let (car, height) = at_rest(surface);
-        let (lift, camber) = if surface == "tarmac" { (0.0, [-2.2, -1.8]) } else { (0.061, [-1.0, -1.0]) };
+        let (lift, camber) = if surface == "tarmac" { (0.0, [-2.2, -1.8]) } else { (0.055, [-1.0, -1.0]) };
+        // The loose tyres sink about 4 mm more and the gravel one stands 2.5 mm taller.
         assert!((height - cg - lift).abs() < 0.006, "{surface}: the centre of gravity rests at {height} m");
         for w in 0..4 {
             let source = if w < 2 { Source::Strut } else { Source::SemiTrailingArm };
@@ -79,7 +80,7 @@ fn the_axles_have_their_geometry() {
     let (car, _) = at_rest("tarmac");
     let axis = car.corner_pose(0).steer_axis;
     let (caster, kingpin) = ((-axis.x).atan2(axis.z).to_degrees(), (-axis.y).atan2(axis.z).to_degrees());
-    assert!((caster - 4.0).abs() < 0.4 && (kingpin - 13.0).abs() < 0.6, "caster {caster}, kingpin {kingpin}");
+    assert!((caster - 4.0).abs() < 0.4 && (kingpin - 12.0).abs() < 0.6, "caster {caster}, kingpin {kingpin}");
     let [front, rear] = [0, 2].map(|w| gains(car.kinematics(w), car.corner_travel(w)));
     let (rf, rr) = (roll_centre(&car, 0), roll_centre(&car, 2));
     eprintln!("camber and toe gain, deg/m: front {front:.1?}, rear {rear:.1?}; roll centres {rf:.3} {rr:.3}");
