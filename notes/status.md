@@ -361,4 +361,5 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
 - The reference is the official 1.02 binaries, not the RSF build. Never modify a player's RSF install; runs of the
   original use a separate vanilla 1.02 install.
 - Existing crates over hand-written parsers.
-- Contributors work on a branch or worktree each and merge through `integration/handoff`.
+- Contributors work on a branch or worktree each and merge into the local `main`, the integration branch, once the user
+  approves.

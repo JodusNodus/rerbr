@@ -5,7 +5,7 @@ Renders each built-in car's `data/cars/<id>/Engine/` (`docs/cars.md` "Sound") an
 Development tools: the game plays the loops, it runs none of this.
 
 - `build.py CAR OUT ESIM_REPO --ship DIR` (CAR `golf`, `a110`, or a default bank's `i3t`, `i4`, `i4t`, `boxer4t`, `i5t`, `i6`,
-  `v8`; DIR the folder above): the in-pipe pressure per rpm, on and off
+  `v8`; ESIM_REPO a checkout of the repository named next; DIR the folder above): the in-pipe pressure per rpm, on and off
   load, from `engine-sim-export` (github.com/kadaxo/engine-sim-community-ultimate @ `86d84c3`, MIT; its impulse responses are
   not used), then our wave steepening, jet noise and pipes (`pipes.py`), induction (`intake.py`), valve gear and cabin
   (`voice.py`), each loop turned to its neighbour's crank angle, encoded with ffmpeg. The renders stay in `OUT/raw`:
