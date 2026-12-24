@@ -19,7 +19,7 @@ const TOP_RPM: f32 = 25_000.0;
 /// The throttle over which off load gives way to on: an engine draws nearly all it can well before the pedal's end.
 const ON_LOAD: [f32; 2] = [0.02, 0.55];
 /// The power [`rise`] takes the sine to: 1 for unlike loops, near 2 for alike ones.
-const CROSSING: f32 = 1.25;
+const CROSSING: f32 = 1.5;
 
 /// One loop of the folder.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -71,6 +71,26 @@ fn over_throttle(on: bool) -> Vec<[f32; 2]> {
     (0..=16).map(|k| at(k as f32 / 16.0)).collect()
 }
 
+/// The samples each end of a loop bends over to meet the other.
+const JOIN: usize = 441;
+
+/// Brings a loop's ends together. The codec rounds each for itself, up to a tenth of the loop's level apart, which ticks
+/// once a turn: half the step goes to each side.
+fn join(samples: &mut [f32]) {
+    let last = samples.len() - 1;
+    let over = JOIN.min(samples.len() / 4);
+    if over < 2 {
+        return;
+    }
+    let slope = (samples[1] - samples[0] + samples[last] - samples[last - 1]) / 2.0;
+    let half = (samples[0] - samples[last] - slope) / 2.0;
+    for k in 0..over {
+        let share = half * (1.0 - k as f32 / over as f32);
+        samples[k] -= share;
+        samples[last - k] += share;
+    }
+}
+
 /// The folder's loops as a bank. An `.ogg` not named as a loop is an error, as what [`bank`] refuses is; other files (a
 /// file manager's) are left alone.
 pub fn folder(dir: &Path) -> Result<fmod::Bank, String> {
@@ -105,10 +125,11 @@ pub fn bank(loops: &[(&str, &[u8])]) -> Result<fmod::Bank, String> {
                 return Err(format!("{} {event} loops {} load", set.len(), if on { "on" } else { "off" }));
             }
             for (i, (what, name, file)) in set.iter().enumerate() {
-                let wave = Wave::decode_ogg(file).map_err(|e| format!("{name}: {e}"))?;
+                let mut wave = Wave::decode_ogg(file).map_err(|e| format!("{name}: {e}"))?;
                 if wave.rate != RATE || wave.samples.is_empty() {
                     return Err(format!("{name}: {} samples at {} Hz", wave.samples.len(), wave.rate));
                 }
+                join(&mut wave.samples);
                 let start = bytes.len();
                 for s in &wave.samples {
                     bytes.extend_from_slice(&(s.clamp(-FULL_SCALE, FULL_SCALE - 1.0).round() as i16).to_le_bytes());
@@ -206,6 +227,19 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_loops_ends_meet() {
+        let turns = |k: usize| (k as f32 / 4410.0 * std::f32::consts::TAU * 3.0).sin() * 9000.0;
+        let mut samples: Vec<f32> = (0..4410).map(|k| turns(k) + if k < 2205 { 700.0 } else { 0.0 }).collect();
+        let step = |s: &[f32]| (s[0] - s[s.len() - 1]).abs();
+        assert!(step(&samples) > 700.0);
+        join(&mut samples);
+        // As far apart as any two samples of the sine.
+        assert!(step(&samples) < 40.0, "{}", step(&samples));
+        assert_eq!(samples[1000], turns(1000) + 700.0);
+        join(&mut [1.0]);
     }
 
     #[test]
