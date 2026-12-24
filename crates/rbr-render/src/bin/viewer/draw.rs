@@ -329,16 +329,19 @@ pub fn notice(ctx: &egui::Context, text: &str) {
     hint(ctx, "key notice", at, 260.0, text);
 }
 
-/// A line of `text` on a panel `width` wide, centred `at`.
+/// The controllers `names` are gone: over the pause menu it opened, until they are back.
+pub fn lost_notice(ctx: &egui::Context, names: &str) {
+    let screen = ctx.content_rect();
+    let at = egui::Pos2::new(screen.center().x, screen.min.y + 40.0);
+    hint(ctx, "lost controllers", at, 260.0, &format!("Not connected: {names}"));
+}
+
+/// A line of `text` on a panel centred `at`, `width` wide or as wide as the text needs.
 fn hint(ctx: &egui::Context, id: &str, at: egui::Pos2, width: f32, text: &str) {
-    let panel = egui::Rect::from_center_size(at, egui::Vec2::new(width, 40.0));
     let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique(id)));
+    let colour = egui::Color32::from_rgb(255, 196, 0);
+    let text = painter.layout_no_wrap(text.to_owned(), egui::FontId::proportional(20.0), colour);
+    let panel = egui::Rect::from_center_size(at, egui::Vec2::new(width.max(text.size().x + 40.0), 40.0));
     painter.rect_filled(panel, 8.0, egui::Color32::from_rgba_premultiplied(10, 10, 12, 235));
-    painter.text(
-        panel.center(),
-        egui::Align2::CENTER_CENTER,
-        text,
-        egui::FontId::proportional(20.0),
-        egui::Color32::from_rgb(255, 196, 0),
-    );
+    painter.galley(panel.center() - text.size() / 2.0, text, colour);
 }

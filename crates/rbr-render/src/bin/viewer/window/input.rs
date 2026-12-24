@@ -104,15 +104,28 @@ impl App {
         if self.skip_demo() {
             return true;
         }
-        let up = self.scene.live.as_ref().is_some_and(|live| {
-            let waits =
-                rbr_gameplay::flow::FlowMode(live.menu.mode).start_waits() && !live.menu.driving && !live.menu.over;
-            live.hud_model.view().message_box.is_some() || waits
-        });
+        let up = self.message_up();
         if up {
             self.controls.flags |= controls::ACCEPT_MESSAGE;
         }
         up
+    }
+
+    /// Whether the race waits for a confirm ([`App::accept_message`]).
+    fn message_up(&self) -> bool {
+        self.scene.live.as_ref().is_some_and(|live| {
+            let waits =
+                rbr_gameplay::flow::FlowMode(live.menu.mode).start_waits() && !live.menu.driving && !live.menu.over;
+            live.hud_model.view().message_box.is_some() || waits
+        })
+    }
+
+    /// Pauses the drive when a controller is gone. A replay, the results, a menu and a confirm the race waits for need
+    /// no pause.
+    pub fn pause_for_lost(&mut self) {
+        if !self.replay && self.menu.is_none() && self.results.is_none() && !self.message_up() {
+            self.open_menu();
+        }
     }
 
     /// Starts the stage over in the live process (the stage's start).

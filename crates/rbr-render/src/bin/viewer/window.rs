@@ -192,6 +192,8 @@ pub struct App {
     running: Running,
     /// What a key just set, and when: shown over the HUD for [`NOTICE_SECONDS`].
     notice: Option<(String, Instant)>,
+    /// The controllers that are gone, by name ([`Feed::lost`]).
+    lost: Vec<String>,
     /// Keys currently held.
     held: HashSet<KeyCode>,
     /// Whether the left mouse button is held (mouse look).
@@ -344,6 +346,7 @@ impl App {
             failure: None,
             running,
             notice: None,
+            lost: Vec::new(),
             held: HashSet::new(),
             looking: false,
             pointer: None,
