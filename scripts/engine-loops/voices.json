@@ -151,5 +151,22 @@
   "boom": 1.8937,
   "panel": 1.046,
   "panel_hz": 2196.005
+ },
+ "sierra": {
+  "steep": 0.7177,
+  "lift": 0.6593,
+  "hiss": 2.8536,
+  "hiss_off": 2.9941,
+  "bright": 203.7626,
+  "absorb": 0.3391,
+  "draw": 0.3891,
+  "draw_off": 0.3994,
+  "gear": 0.1083,
+  "gear_off": 0.1104,
+  "shell": 401.8925,
+  "leak": 0.1842,
+  "boom": 0.7026,
+  "panel": 2.4893,
+  "panel_hz": 2185.5905
  }
 }

@@ -1,4 +1,4 @@
-"""The engines as engine-sim scripts: the two built-in cars' from their homologation forms where those say (F), else guesses
+"""The engines as engine-sim scripts: the built-in cars' from their homologation forms where those say (F), else guesses
 (G), and the default banks' as typical rally engines of their kind (all G)."""
 import math
 
@@ -19,6 +19,12 @@ CARS = {
                  lift_in=10.5, lift_ex=10.2, dur_in=258, dur_ex=258, centre_in=106, centre_ex=108, crank=12.5, flywheel=8.0,
                  plenum=0.35, carb=165, shared=False, runner=10, order=(1, 3, 4, 2), primary=(560, 690, 640, 520),
                  level=(1.05, 0.9, 0.95, 1.1), collector=22, redline=9000, location="rear", spread=0.45),
+    # FIA A-5414: bore, stroke, valves 35.25/31.25 mm, lift 8.6 mm, throttle 56 mm, crank 14.585 kg, flywheel 11.04 kg, cast
+    # manifold (F). Boost from CAR's works car, 1.3 to 1.8 bar. Rod, compression 7.5, durations past the road cam's, volumes (G).
+    "sierra": dict(name="Ford Sierra RS Cosworth 4x4 Group A", bore=90.82, stroke=76.95, rod=128.5, ratio=7.5, valves=2, inlet=35.25,
+                   exhaust=31.25, lift_in=8.6, lift_ex=8.6, dur_in=228, dur_ex=228, centre_in=112, centre_ex=112, crank=14.6,
+                   flywheel=11.0, plenum=3.0, carb=385, shared=True, runner=11, order=(1, 3, 4, 2), primary=(288, 276, 272, 292),
+                   level=(1.005, 0.99, 0.985, 1.015), collector=10, redline=9000, location="front", spread=0.55, turbo=(0.28, 140)),
     # A 1.2 to 1.6 turbo three (Rally3, Rally4, GR Yaris), its manifold in the head.
     "i3t": dict(name="turbo three", bore=80, stroke=86, rod=140, ratio=10.0, valves=2, inlet=31, exhaust=27, lift_in=9.5, lift_ex=9.5,
                 dur_in=232, dur_ex=230, centre_in=110, centre_ex=110, crank=11, flywheel=5.5, plenum=2.2, carb=420, shared=True,
@@ -59,7 +65,7 @@ CARS = {
 
 
 # The loops: their length, a whole number of engine cycles at every multiple of 500 rpm, and their rpm.
-LOOPS = {car: dict(seconds=2.88, rpms=range(1000, 8501, 500)) for car in ("golf", "a110")}
+LOOPS = {car: dict(seconds=2.88, rpms=range(1000, 8501, 500)) for car in ("golf", "a110", "sierra")}
 for bank in ("i3t", "i4", "i4t", "boxer4t", "i5t", "i6", "v8"):
     LOOPS[bank] = dict(seconds=1.92, rpms=[1000, 1500, 2000, 2500, 3000, 3500, *range(4000, 9001 if bank == "i4" else 8001, 1000)])
 

@@ -11,6 +11,7 @@ RATE = 44100
 INTAKES = {
     "golf": dict(runner=0.42, q=5, hiss=0.30, box=900, valves_open=(-28, 238)),
     "a110": dict(runner=0.36, q=9, hiss=0.55, box=None, valves_open=(-36, 252)),
+    "sierra": dict(runner=0.38, q=4, hiss=0.35, box=600, valves_open=(-14, 230)),
     # A turbo's inlet is heard through its compressor and the intercooler: dull.
     "i3t": dict(runner=0.40, q=4, hiss=0.35, box=600, valves_open=(-14, 226)),
     "i4": dict(runner=0.30, q=9, hiss=0.55, box=2200, valves_open=(-38, 256)),

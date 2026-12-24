@@ -26,6 +26,7 @@ VALUES = {
 # The cabin's first mode (Hz), the induction heard outside against the exhaust, the speed's wander (rms share).
 FIXED = {
     "golf": dict(boom_hz=115, ext=0.30, wander=0.0035), "a110": dict(boom_hz=135, ext=0.45, wander=0.0045),
+    "sierra": dict(boom_hz=110, ext=0.12, wander=0.0040),
     "i3t": dict(boom_hz=115, ext=0.12, wander=0.0035), "i4": dict(boom_hz=115, ext=0.40, wander=0.0035),
     "i4t": dict(boom_hz=110, ext=0.12, wander=0.0035), "boxer4t": dict(boom_hz=110, ext=0.12, wander=0.0045),
     "i5t": dict(boom_hz=110, ext=0.12, wander=0.0040), "i6": dict(boom_hz=120, ext=0.40, wander=0.0035),

@@ -57,10 +57,11 @@ def steepen(x, seconds):
 
 
 # The collector (or the turbine) to the tail. Lengths and bores are guesses at the class's usual parts (sources.md has none): the Golf's long line under the car
-# with a resonator and a rear box, the A110's one short box behind the engine.
+# with a resonator and a rear box, the A110's one short box behind the engine, the Sierra's wide pipe to one box at the tail.
 LINES = {
     "golf": [(0.9, 0.055, 560, 0), (0.30, 0.056, 520, 12), (1.6, 0.055, 490, 0), (0.40, 0.058, 460, 16), (0.35, 0.055, 450, 0)],
     "a110": [(0.35, 0.052, 580, 0), (0.40, 0.056, 540, 12), (0.35, 0.050, 520, 0)],
+    "sierra": [(0.8, 0.076, 540, 0), (2.2, 0.076, 500, 0), (0.55, 0.080, 470, 14), (0.4, 0.076, 460, 0)],
     # The default banks': a rally car's one or two silencers.
     "i3t": [(0.7, 0.063, 530, 0), (0.30, 0.066, 500, 12), (1.6, 0.063, 480, 0), (0.45, 0.066, 460, 16), (0.3, 0.063, 450, 0)],
     "i4": [(0.8, 0.063, 560, 0), (0.35, 0.065, 520, 12), (1.5, 0.063, 490, 0), (0.45, 0.066, 460, 14), (0.3, 0.063, 450, 0)],
