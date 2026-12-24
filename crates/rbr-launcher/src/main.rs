@@ -164,6 +164,7 @@ mod job;
 mod kit;
 mod ngp_dll;
 mod ngp_install;
+mod official;
 mod pages;
 mod physics;
 mod preview;
@@ -258,6 +259,8 @@ physics.rbz, and their plugins and community content (rsfdata/, Maps/<id>-<name>
   --extract-test-data DISC PATCH OUT
                             write the test data (docs/development.md) to OUT (new or empty) from the disc and the
                             1.02 patch: OUT/retail-install for RBR_DATA and OUT/Main_group for RBR_PATCH, and exit
+  --pack FOLDER MANIFEST OUT
+                            pack the car or BTB stage in FOLDER as OUT/<id>-<version>.zip (docs/packs.md), and exit
   --download-ngp            download NGP 7.4.778 from gvrc.de and keep its NGP.dll and physics.rbz in your files'
                             NGP 7.4.778 folder (no game folder is changed), and exit
   --download-cars [NAME...] download the NGP cars NAME (part of a name from gvrc.de's list) from gvrc.de and add them
@@ -316,6 +319,7 @@ fn run() -> Result<(), String> {
             return Ok(());
         }
         Some("--extract-test-data") => return sources::import::test_data_cli(&args[1..]),
+        Some("--pack") => return official::cli(&args[1..]),
         _ => {}
     }
     let here = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf)).unwrap_or_default();

@@ -39,11 +39,13 @@ sha2 = "0.10"
 sevenz-rust2 = { version = "0.24", default-features = false }
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 lzma-rust2 = { version = "0.23", default-features = false, features = ["std"] }
-# The update check's release list.
+# The packs' manifests.
+serde = { version = "1", features = ["derive"] }
+# The update check's release list too.
 serde_json = "1"
 ureq = { version = "3", default-features = false, features = ["rustls"] }
-# A stage's texture archives are copied entry by entry under new names, without recompressing.
-zip = { version = "9.0.1", default-features = false }
+# A stage's texture archives are copied entry by entry under new names, without recompressing; `--pack` deflates.
+zip = { version = "9.0.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 # RAR archives, read only: no writing, repair, encryption or threads.
 rars = { version = "0.13", default-features = false }
 

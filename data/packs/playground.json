@@ -1,0 +1,25 @@
+{
+  "format": 1,
+  "id": "playground",
+  "kind": "stage",
+  "name": "Playground (rerbr)",
+  "version": "0.41.0",
+  "folder": "Playground (rerbr)",
+  "driving": 1,
+  "min_rerbr": "0.1.0-alpha.11",
+  "licence": "GPL-3.0-or-later",
+  "credits": [
+    "Black poplar (74/105) by PlantCatalog (sketchfab.com/PlantCatalog), CC-BY-4.0, changed by ReRBR",
+    "Five Birch trees pack by LOLIPOP (sketchfab.com/lolipop_1707), CC-BY-4.0, changed by ReRBR",
+    "Larch tree by Georgeous (sketchfab.com/intice184), CC-BY-4.0, changed by ReRBR",
+    "Petiolate oak tree by Georgeous (sketchfab.com/intice184), CC-BY-4.0, changed by ReRBR",
+    "Northern red oak (39/138) by PlantCatalog (sketchfab.com/PlantCatalog), CC-BY-4.0, changed by ReRBR",
+    "Northern red oak (70/138) by PlantCatalog (sketchfab.com/PlantCatalog), CC-BY-4.0, changed by ReRBR",
+    "Northern red oak (84/138) by PlantCatalog (sketchfab.com/PlantCatalog), CC-BY-4.0, changed by ReRBR",
+    "Norway spruce (15/43) by PlantCatalog (sketchfab.com/PlantCatalog), CC-BY-4.0, changed by ReRBR",
+    "Norway spruce (19/43) by PlantCatalog (sketchfab.com/PlantCatalog), CC-BY-4.0, changed by ReRBR",
+    "Norway spruce (20/43) by PlantCatalog (sketchfab.com/PlantCatalog), CC-BY-4.0, changed by ReRBR",
+    "Norway spruce (25/43) by PlantCatalog (sketchfab.com/PlantCatalog), CC-BY-4.0, changed by ReRBR",
+    "Microsoft Rocketbox avatars (github.com/microsoft/Microsoft-Rocketbox), Copyright (c) 2020 Microsoft, MIT, changed by ReRBR"
+  ]
+}

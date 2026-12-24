@@ -3,8 +3,9 @@
 //! whether it is in it, and the result is a notice on every page ([`ui`]) saying whether it worked and where to find
 //! it, or why it did not.
 //!
-//! Where each kind goes (user decision 2026-11-16): BTB stages to `tracks/`; co-drivers and pace notes through
-//! `codriver_packs::import`; NGP car pieces (physics zip, model and sound-bank archives dropped together) as one
+//! Where each kind goes (user decision 2026-11-16): ReRBR's own packs to `official/` (`kind::pack`); BTB stages to
+//! `tracks/`; co-drivers and pace notes through `codriver_packs::import`;
+//! NGP car pieces (physics zip, model and sound-bank archives dropped together) as one
 //! `car_packs::Download`; NGP's package to the kept `NGP 7.4.778/` folder, as the Settings download does; a disc image
 //! is offered for import on the Sources list (`sources::import`); an Assetto Corsa track is converted by `rbr_ac_tracks` into a
 //! stage for each layout in `tracks/` (`kind::ac`); classic-format stages (loose, RSF-shaped or from an NSIS
@@ -35,6 +36,7 @@ pub use ui::{Add, Toast};
 /// The kinds, in priority order: the ones that are all of a source first, the refusals last (asked only when nothing
 /// else was found).
 const KINDS: &[&dyn Kind] = &[
+    &kind::pack::Pack,
     &kind::disc::Disc,
     &kind::ngp::Ngp,
     &kind::btb::Btb,
@@ -48,6 +50,7 @@ const KINDS: &[&dyn Kind] = &[
 
 /// What the Import page says the Add takes, a row for each kind: its name and what it takes. Keep it with [`KINDS`].
 pub const SUPPORTED: &[(&str, &str)] = &[
+    ("ReRBR packs", "ReRBR's own cars and stages, as a .zip or folder: a newer version replaces the one you have"),
     ("Stages", "BTB stages, RallySimFans and classic stages, RBR Czech .exe installers (read, never run)"),
     ("Assetto Corsa tracks", "A track's folder, .zip, .7z or .rar: converted to a stage for each layout"),
     ("Cars", "NGP car packs: the physics .zip with its model and sound-bank .7z, added together"),
@@ -132,6 +135,8 @@ pub enum Refresh {
     Cars,
     Codriver,
     Ngp,
+    /// `official/`: the form is loaded again.
+    Packs,
 }
 
 /// What happened to one item (or one thing in it).

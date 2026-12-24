@@ -45,6 +45,7 @@ same paths.
 | Tyre evidence Physical cites (WRC telemetry, loose-v1, ice, rolling resistance) | `notes/tyre-evidence.md` |
 | Tyre catalogue (ours, design): shared tyre types sized by the car's tyre; the brush's response to size, the size law, the kind mapping | `notes/tyre-catalogue.md` |
 | Car model (ours, design): one car description for NGP, our models, AC-style and future physics | `notes/car-model.md` |
+| ReRBR's own cars and stages as versioned packs (ours): the manifest, installing, making one; the publishing plan | `docs/packs.md`; `notes/sources.md` |
 | A car's folder (ours, the definition): layout, naming, the model's contents, budgets, licence; the built-in cars | `docs/cars.md` |
 | Physical car (ours, design): our car physics from the spec's core, the world–car contract, closeness tests against NGP | `notes/physical-car.md` |
 | Physical car damage (ours, design): the game's damage rules on our car, effects as physical parts, punctures, phases | `notes/physical-damage.md` |

@@ -140,6 +140,7 @@ number in `car.json`.
 | --- | --- | --- |
 | Built-in car, source | `data/cars/<id>/` in the repository | us: `car.json` by hand, `Cars/` as a whole from the model's build |
 | Built-in car, installed | `<player>/vehicles/<id>/` | the launcher, from the copy embedded in it; replaced whenever the game's version of the car changes, so nothing there is the player's to edit |
+| A car from a ReRBR pack ([packs.md](packs.md)) | `<player>/official/vehicles/<id>/` | the launcher, from the pack; it stands for the built-in car of the same id |
 | A player's car | `<player>/vehicles/<id>/` | an import (Assetto Corsa: `ac-…`) or the player |
 
 The Blender files, source textures and converter of a built-in car's model are not in the repository. A new build of

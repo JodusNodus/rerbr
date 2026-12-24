@@ -2595,6 +2595,7 @@ dependencies = [
  "rerbr-car-physics",
  "rerbr-tyre-model",
  "rustix 1.1.5",
+ "serde",
  "serde_json",
  "sevenz-rust2",
  "sha2",

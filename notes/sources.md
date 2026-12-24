@@ -15,26 +15,40 @@ car models, the school's data and, until our sound replaces it, `audio.dat`; the
 (user, 2026-12-03): the retail co-driver voice is dropped (it cannot say every pace note): no pack is imported and the
 Sources list offers no retail voice; `audio.dat` stays for the other sounds.
 
-## Official content packs (agreed direction, 2026-12-21, deferred)
+## Official content packs
 
-- Publish the Golf and Playground first, then additional cars, tracks and sounds as independently
-  versioned archives. Keep the existing [car folder](../docs/cars.md) and BTB layouts. Keep large
-  authoring assets outside the engine repository. Check provenance and redistribution rights per
-  pack and declare any external dependencies, including NGP where required.
-- Start with a local catalogue and installer. Use the same path for local development folders,
-  offline archives and downloads. Publish a signed catalogue and immutable packages through a
-  separate `rerbr-content` GitHub repository’s releases. Record stable ID, kind, version, compatible
-  engine versions, dependencies, preview, licence, URL, size and SHA-256 per package.
-- Ship a small starter manifest with each engine release. On first launch automatically fetch the
-  compatible starter set with progress, skip and retry. A complete offline download bundles those
-  archives alongside the game. Installed content works offline. Offer optional packs in the launcher
-  and update only changed, compatible installed packs in the background, with an opt-out.
-- Verify catalogue signatures and archive hashes, stage and validate each update before activation,
-  and preserve the working version on failure. Support repair and removal. Track managed versions
-  under `<player>/official/` separately from personal imports, setups and liveries. Preserve source
-  precedence and avoid duplicate cars when migrating the stamped built-in Golf.
-- Today the launcher still embeds the Golf and the A110 (`rerbr-builtin-cars`, `builtin_cars.rs`). Replace that
-  path only after the starter installer and offline flow work. Playground development continues first.
+Direction agreed 2026-12-21, hosting and order 2026-12-24. The format, the installer and `rerbr --pack` are built
+(step 1); [docs/packs.md](../docs/packs.md) defines them. Nothing is published yet.
+
+- **Contents.** Our own work only: the Golf and Playground first, then other cars, stages and sounds, each a pack with
+  its own version. Converted AC and DiRT stages never; community content stays under "Get more". Provenance and
+  redistribution rights are checked per pack.
+- **Hosting.** A public GitHub repository, `rerbr-content`. Its git holds the manifests, previews and credits; the
+  archives are release assets, one release per pack version (`golf-1.2.0`). GitHub allows under 2 GiB per file, with no
+  limit on a release's size or on bandwidth. The signed catalogue (per pack: the manifest's fields, URL, size, SHA-256)
+  is a file on the repository's GitHub Pages, not the GitHub API, which limits calls per address. It holds full URLs,
+  so archives can move without a launcher update; only its own address is built in. Fallback: Cloudflare R2 (10 GB free, no
+  egress charge). No Git LFS (quotas), no server of our own.
+- **Updates.** Only installed, compatible packs, with an opt-out, never during a drive. Cars update in the background; a
+  stage says "update, 1 GB" and waits for a click (the Spa stages are 370 MB to 1.05 GB compressed).
+- **Times.** The manifest's `driving` counter says which versions compare. Today it only words the notice; times, ghosts
+  and replays do not carry it yet.
+- **Safety.** The catalogue's signature and each archive's SHA-256 are checked before the install, which already keeps
+  the working version on failure. Installed content works offline.
+- **Models out of git.** New versions of the car models go to packs (571 MB of rerbr's history is car files on
+  2026-12-24); `car.json` stays here, as the gate drives the Golf.
+
+Steps:
+
+1. Done: manifest, `<player>/official/`, the Add's pack kind, `rerbr --pack`, the Golf's and Playground's manifests
+   (`data/packs/`; they move to `rerbr-content`).
+2. The repository, the signed catalogue, a download page in the launcher that shows licences and credits, updates,
+   `driving` in the times. The archives also need their licences' texts (GPL, MIT). The launcher's `gvrc::fetch` needs
+   resume and a longer limit than its 15 minutes: 1 GB in that time takes 1.2 MB/s.
+3. Stop embedding cars (`rerbr-builtin-cars`, `builtin_cars.rs`): a starter set fetched at the first launch with
+   progress, skip and retry, and a full offline download. Until then an installed pack stands for the built-in car.
+4. The Spa stages. Before they are published: the credits (SPW, OpenStreetMap, the CC-BY models), and whether Google's
+   terms allow what was measured or modelled from Street View (rerbr-tracks' `notes/track-maker.md`).
 
 ## State (branch `launcher/sources`, 2026-12-03)
 

@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "id": "vw-golf-ii-gti-16v-gra",
+  "kind": "car",
+  "name": "VW Golf II GTI 16V Group A",
+  "version": "1.0.0",
+  "folder": "vw-golf-ii-gti-16v-gra",
+  "driving": 1,
+  "min_rerbr": "0.1.0-alpha.11",
+  "licence": "GPL-3.0-or-later",
+  "credits": []
+}

@@ -217,6 +217,10 @@ impl Form {
             self.save();
             self.reload = true;
         }
+        if added(Refresh::Packs) {
+            self.save();
+            self.reload = true;
+        }
         let disc = outcomes.iter().find_map(|o| match &o.goto {
             Some(Goto::Disc(disc)) if o.ok() => Some(disc.clone()),
             _ => None,

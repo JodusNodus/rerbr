@@ -1,0 +1,58 @@
+# ReRBR packs
+
+A pack is one of ReRBR's own cars or stages as an archive with a version, kept and updated apart from the game. It is
+an ordinary car folder ([cars.md](cars.md)) or BTB stage folder with one more file in it, `rerbr-pack.json`, the
+manifest. The plan for publishing packs is in [the sources note](../notes/sources.md#official-content-packs).
+
+## Installing one
+
+Drop the pack's `.zip`, or its unpacked folder, on the launcher window, or pick it on the Import page. It is installed
+to `official/vehicles/<folder>/` or `official/tracks/<folder>/` in your files. Another version replaces the installed
+one once it is copied whole and opens; if anything fails, the installed one stays. Dropping the same version again
+repairs it. The Cars and Stages pages remove a pack as they do an added car or stage.
+
+When the same folder name is there twice, the launcher lists it once: your own copy in `vehicles/` or `tracks/` first,
+then the pack's, then the car built into the launcher or the stage in a game folder.
+
+## The manifest
+
+```json
+{
+  "format": 1,
+  "id": "playground",
+  "kind": "stage",
+  "name": "Playground (rerbr)",
+  "version": "0.41.0",
+  "folder": "Playground (rerbr)",
+  "driving": 1,
+  "min_rerbr": "0.1.0-alpha.11",
+  "licence": "GPL-3.0-or-later",
+  "credits": ["Larch tree by Georgeous (sketchfab.com/intice184), CC-BY-4.0, changed by ReRBR"]
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `format` | 1. A launcher refuses a higher number than it knows |
+| `id` | The pack's name for good: lowercase letters, digits and hyphens. A car's is its car id |
+| `kind` | `car` or `stage` |
+| `name`, `version` | What the player sees. A published version never changes: a fix is a new version |
+| `folder` | The installed folder's name. Times, ghosts and setups are kept under it, so it stays the same in every version |
+| `driving` | A counter. Raise it when a version drives differently (the road, its grip, the car's physics), so that times from before are not compared with times after. A change of looks or sound leaves it |
+| `min_rerbr` | The oldest ReRBR that plays it |
+| `licence`, `credits` | The pack's licence, and a line for each work in it whose licence asks for credit; `[]` for none |
+
+All of them are needed; a field a launcher does not know is ignored.
+
+## Making one
+
+The manifests are in `data/packs/<id>.json`.
+
+    rerbr --pack data/cars/vw-golf-ii-gti-16v-gra data/packs/vw-golf-ii-gti-16v-gra.json OUT
+
+writes `OUT/<id>-<version>.zip` and prints its size and SHA-256. It first installs the archive into a temporary folder,
+so a pack the launcher would refuse is not written, and it never writes over a version that is there. The same files
+give the same archive. Hidden files, symbolic links and programs are left out.
+
+For the Playground, `FOLDER` is the BTB folder its generator writes (`target/playground/Kiln_Yard` in rerbr-tracks).
+Take its `version` from that folder's `track.ini`.
