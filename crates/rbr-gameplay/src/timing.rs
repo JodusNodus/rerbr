@@ -20,8 +20,8 @@ const SPEED_START_WINDOW: f32 = -1.5;
 const SPEED_START: f32 = 0.5;
 /// `Update`: the distance under which the car counts as stopped, in metres (0x72d150).
 const STILL_DISTANCE: f32 = 4.0;
-/// `Update` samples the card once per this many steps.
-const SAMPLE_STEPS: u32 = 100;
+/// `Update` samples the card once per this many steps: 0.7 s of the game's 7 ms ones.
+pub const SAMPLE_STEPS: u32 = 100;
 /// The elapsed time before the first step, the double at 0x73f878 (`CState` +0x20 is seeded with it).
 pub const CLOCK_START: f64 = 43185.0;
 
@@ -271,11 +271,16 @@ impl TimeKeeper {
         (Self { card, ..self }, checkpoint)
     }
 
-    /// `Update` (0x4a0320): called every step. Every 100th step while timing, compares the card's distance with
-    /// the last sample and counts the samples in which the car moved less than 4 m. Returns the count, or 0 on
-    /// the other steps and while not timing.
+    /// `Update` (0x4a0320): called every step. Every 100th step while timing, compares the card's distance with the last
+    /// sample and counts the samples in which the car moved less than 4 m. Returns the count, or 0 on the other steps
+    /// and while not timing.
     pub fn update(self, step: u32) -> (Self, u32) {
-        if !self.card.started || !step.is_multiple_of(SAMPLE_STEPS) {
+        self.update_every(step, SAMPLE_STEPS)
+    }
+
+    /// [`Self::update`] with a sample every `every` steps, for a step other than the game's 7 ms.
+    pub fn update_every(self, step: u32, every: u32) -> (Self, u32) {
+        if !self.card.started || !step.is_multiple_of(every) {
             return (self, 0);
         }
         let moved = (self.card.last - self.sampled).abs();

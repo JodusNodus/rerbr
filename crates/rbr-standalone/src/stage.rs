@@ -34,7 +34,7 @@ pub struct StageData {
     /// The `.dls`'s table-7 string block: `Trigger`'s pair codes are the speech digit strings' offsets in it
     /// (`rbr_school::speech`; the pair-code block base 0).
     pub school_strings: Vec<u8>,
-    /// A BTB stage (`--btb`): the jump start is armed whatever the number.
+    /// A BTB stage (`--btb`).
     pub btb: bool,
     /// A circuit's drive line unrolled for the autopilot (which follows an open line): [`AUTOPILOT_LAPS`] laps and the
     /// lap's start once more, with the distances running on. None for an open line.

@@ -427,10 +427,5 @@ fn settle(
 fn new_game(start: Stage, stage: &StageData, dt: f32, settings: MarkerSettings) -> Game {
     let values = stage.track_values.clone();
     let grid = Grid::from_settings(&Ini::default()).without_wheel_fade();
-    let game = Game::new(start, grid, &stage.markers, values, dt, 0.0, settings).with_finish_zone(stage.finish_zone);
-    if stage.btb {
-        game.with_forced_jump_start()
-    } else {
-        game
-    }
+    Game::new(start, grid, &stage.markers, values, dt, 0.0, settings).with_finish_zone(stage.finish_zone)
 }
