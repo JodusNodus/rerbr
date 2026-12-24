@@ -388,7 +388,7 @@ mod tests {
         // A later drive is added, and the log is not built again from the replays.
         let fresh = drive(&dir, 400, &[], &finished());
         let run = Run::from_replay(&fresh, &names(), Some(&PhysicsId::current("ngp").unwrap())).unwrap();
-        append(&home, &names(), &[run.clone()]).unwrap();
+        append(&home, &names(), std::slice::from_ref(&run)).unwrap();
         assert_eq!(load(&home, &names()).len(), 3);
         // The first drive after an upgrade: the others are built from the replays, the new one has its own physics.
         fs::remove_file(home.join(FILE)).unwrap();
