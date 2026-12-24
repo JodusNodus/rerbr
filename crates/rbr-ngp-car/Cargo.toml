@@ -11,6 +11,9 @@ rbr-formats = { path = "../rbr-formats" }
 rbr-physics = { path = "../rbr-physics" }
 serde_json = "1"
 
+[dev-dependencies]
+rbr-car-spec = { path = "../rbr-car-spec", features = ["fixture"] }
+
 [lib]
 name = "rbr_ngp_car"
 path = "src/lib.rs"

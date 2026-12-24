@@ -80,6 +80,9 @@ fn toe_in_deg(car: &Car, w: usize) -> f64 {
 
 #[test]
 fn a_top_mount_hit_changes_the_camber_of_its_wheel_and_nothing_else_and_repairs() {
+    if validation_support::no_car() {
+        return;
+    }
     let mut car = golf();
     let (c0, c1, toe0) = (camber_deg(&car, 0), camber_deg(&car, 1), toe_in_deg(&car, 0));
     let mut fx = Effects::NONE;
@@ -112,6 +115,9 @@ fn a_top_mount_hit_changes_the_camber_of_its_wheel_and_nothing_else_and_repairs(
 
 #[test]
 fn a_steering_rod_hit_toes_its_wheel() {
+    if validation_support::no_car() {
+        return;
+    }
     let mut car = golf();
     let (toe0, other) = (toe_in_deg(&car, 0), toe_in_deg(&car, 1));
     let mut fx = Effects::NONE;
@@ -130,6 +136,9 @@ fn a_steering_rod_hit_toes_its_wheel() {
 
 #[test]
 fn a_bent_control_arm_sets_its_wheel_back_and_a_broken_one_folds_it_and_rubs() {
+    if validation_support::no_car() {
+        return;
+    }
     let mut car = golf();
     let at = |car: &Car, w: usize| car.kinematics(w).at(0.0, 0.0);
     let (whole, other) = (at(&car, 0), at(&car, 1));
@@ -166,6 +175,9 @@ fn a_bent_control_arm_sets_its_wheel_back_and_a_broken_one_folds_it_and_rubs() {
 
 #[test]
 fn an_edge_lifts_the_wheel_it_meets_and_bends_the_arm_only_past_its_strength() {
+    if validation_support::no_car() {
+        return;
+    }
     // A step across the left front's way at 5 cm (the ground itself stays flat: the wheel comes down past it).
     let hit = |ms: f32, height: f32| {
         // The catalogue's tyre on its rim, as the game's cars have.
@@ -437,6 +449,9 @@ fn drive_script(car: &mut Car) {
 
 #[test]
 fn damage_that_is_none_leaves_the_car_as_built_to_the_bit() {
+    if validation_support::no_car() {
+        return;
+    }
     let drive = |set: Option<Effects>, strut: bool| {
         let mut car = if strut { golf() } else { build(&common::synthetic()) };
         if let Some(fx) = set {

@@ -25,3 +25,6 @@ rbr-recording = { path = "../rbr-recording" }
 cpal = "0.15"
 hound = "3.5"
 lewton = "0.10"
+
+[dev-dependencies]
+rbr-car-spec = { path = "../rbr-car-spec", features = ["fixture"] }

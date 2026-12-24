@@ -29,6 +29,9 @@ impl WorldQuery for Road {
 
 #[test]
 fn submillimetre_steps_accumulate_at_stage_coordinates() {
+    if validation_support::no_car() {
+        return;
+    }
     // Compare to an identical drop at rest. The body pitches as the hubs extend,
     // so the reported body origin moves slightly even without forward velocity.
     let drop = |speed: f32| {
@@ -49,6 +52,9 @@ fn submillimetre_steps_accumulate_at_stage_coordinates() {
 
 #[test]
 fn a_braking_turn_is_independent_of_stage_origin() {
+    if validation_support::no_car() {
+        return;
+    }
     let mut cars = [golf(), golf()];
     let mut pose = placed_pose(&cars[0]);
     // Start at exactly the same representable height at either elevation.

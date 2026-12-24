@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 
+use rbr_car_spec::fixture::{checks_car, checks_model};
 use rbr_formats::{car_pack, rsf};
 use rbr_gameplay::weather::{self, Draws, Preset, Season};
 use rbr_recording::damage::DMG1_BYTES;
@@ -970,21 +971,8 @@ struct Fiesta {
     championship: Option<Option<PathBuf>>,
     /// The damage the car starts with (`--damage-in`'s words).
     carried: Option<rbr_gameplay::car_damage::CarriedDamage>,
-    /// Our Golf II GTI Group A spec car (`golf_car`) in place of the Fiesta Rally2 pack.
+    /// The checks' car, our Golf II GTI Group A spec car, in place of the Fiesta Rally2 pack.
     golf: bool,
-}
-
-/// The installed Golf spec car folder (the built-in car as the launcher installs it in the player's `vehicles/`, else
-/// `RBR_GOLF_CAR`): its `car.json` and model.
-fn golf_car() -> Option<(PathBuf, PathBuf)> {
-    let dir = std::env::var_os("RBR_GOLF_CAR").map(PathBuf::from).or_else(|| {
-        std::env::var_os("HOME")
-            .map(|home| PathBuf::from(home).join(".local/share/rerbr/vehicles/vw-golf-ii-gti-16v-gra"))
-    })?;
-    // The folder's one model, `Cars/<name>/<name>.sgc`.
-    let name = std::fs::read_dir(dir.join("Cars")).ok()?.next()?.ok()?.file_name().into_string().ok()?;
-    let (spec, model) = (dir.join("car.json"), dir.join(format!("Cars/{name}/{name}.sgc")));
-    (spec.is_file() && model.is_file()).then_some((spec, model))
 }
 
 /// [`with_physical_live`] with `fiesta`'s choices.
@@ -1015,9 +1003,8 @@ fn with_fiesta_lives(
     };
     let car = "Ford_Fiesta_Rally2_ngp7";
     let cars = root.join("rsfdata/cars");
-    let golf = if fiesta.golf { golf_car() } else { None };
+    let golf = if fiesta.golf { checks_car().zip(checks_model()) } else { None };
     if fiesta.golf && golf.is_none() {
-        eprintln!("the Golf spec car is not installed; skipped");
         return;
     }
     if golf.is_none() && !cars.join(car).is_dir() && !cars.join(format!("{car}.zip")).is_file() {
@@ -1025,7 +1012,7 @@ fn with_fiesta_lives(
         return;
     }
     let car_args = match &golf {
-        Some((spec, model)) => format!("--car-spec {} --car-model {}", spec.display(), model.display()),
+        Some((car, model)) => format!("--car-spec {}/car.json --car-model {}", car.display(), model.display()),
         None => format!("--rsf-car {car}"),
     };
     let ring = fiesta

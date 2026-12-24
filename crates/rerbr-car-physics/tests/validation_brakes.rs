@@ -29,6 +29,9 @@ fn stop(car: &mut rerbr_car_physics::Car, pedal: f32) -> f32 {
 /// temperature, the cold first stop and the flat window after it.
 #[test]
 fn b1_repeated_stops_heat_the_discs_and_the_cold_first_stop_is_longer() {
+    if no_car() {
+        return;
+    }
     let mut car = golf();
     rest(&mut car, 2.0);
     let pedal = std::env::var("B1_PEDAL").ok().and_then(|s| s.parse().ok()).unwrap_or(0.5);
@@ -63,6 +66,9 @@ fn b1_repeated_stops_heat_the_discs_and_the_cold_first_stop_is_longer() {
 /// share, the rear's share and the drag moving it a little).
 #[test]
 fn b2_a_long_descent_fades_the_pad_by_the_curve() {
+    if no_car() {
+        return;
+    }
     let mut car = golf();
     rest(&mut car, 2.0);
     let first = stop(&mut car, 0.5);

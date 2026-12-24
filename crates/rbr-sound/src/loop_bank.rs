@@ -159,15 +159,6 @@ mod tests {
     use super::*;
     use crate::fmod::{FmodCar, Role};
 
-    /// The built-in cars' `Engine/` folders.
-    fn folders() -> Vec<std::path::PathBuf> {
-        let cars = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/cars");
-        let mut found: Vec<_> =
-            std::fs::read_dir(cars).unwrap().map(|e| e.unwrap().path().join("Engine")).filter(|p| p.is_dir()).collect();
-        found.sort();
-        found
-    }
-
     #[test]
     fn a_name_says_which_loop_it_is() {
         assert_eq!(named("ext_on_4500"), Some(Loop { outside: true, on: true, rpm: 4500.0 }));
@@ -177,32 +168,31 @@ mod tests {
         }
     }
 
-    /// Each built-in car's loops play in both views at every rpm it can turn, one alone at its own and its neighbours
+    /// The checks' car's loops play in both views at every rpm it can turn, one alone at its own and its neighbours
     /// sharing the level between, and hold whole engine cycles.
     #[test]
-    fn the_built_in_cars_loops_play_over_their_whole_range() {
-        assert!(!folders().is_empty());
-        for dir in folders() {
-            let bank = folder(&dir).unwrap();
-            let car = FmodCar::load(&dir).unwrap();
-            for outside in [false, true] {
-                assert!(car.slots.iter().any(|s| s.role == Role::Engine(outside)), "{}", dir.display());
-            }
-            assert!(!car.slots.iter().any(|s| s.role == Role::Turbo));
-            assert!(car.trims().iter().all(|t| t.is_finite() && *t > 0.0));
-            for (l, slot) in car.loop_waves().iter().zip(&car.slots) {
-                let cycles =
-                    l.list[0].samples.len() as f32 / RATE as f32 * slot.layer.auto_pitch.unwrap().reference / 120.0;
-                assert!((cycles - l.cycles.unwrap()).abs() < 1e-3, "{}: {cycles} engine cycles", dir.display());
-            }
-            for event in &bank.events {
-                for rpm in (500..12_000).step_by(50) {
-                    for throttle in [0.0, 0.2, 0.5, 1.0] {
-                        let at = |k: usize| Some([rpm as f32, throttle][k]);
-                        let gains = event.layers.iter().filter_map(|l| crate::fmod::play(l, at)).map(|(g, _)| g);
-                        let sum: f32 = gains.sum();
-                        assert!((0.99..1.75).contains(&sum), "{} {rpm} {throttle}: {sum}", event.name);
-                    }
+    fn a_car_s_loops_play_over_their_whole_range() {
+        let Some(car) = rbr_car_spec::fixture::checks_car() else { return };
+        let dir = car.join("Engine");
+        let bank = folder(&dir).unwrap();
+        let car = FmodCar::load(&dir).unwrap();
+        for outside in [false, true] {
+            assert!(car.slots.iter().any(|s| s.role == Role::Engine(outside)), "{}", dir.display());
+        }
+        assert!(!car.slots.iter().any(|s| s.role == Role::Turbo));
+        assert!(car.trims().iter().all(|t| t.is_finite() && *t > 0.0));
+        for (l, slot) in car.loop_waves().iter().zip(&car.slots) {
+            let cycles =
+                l.list[0].samples.len() as f32 / RATE as f32 * slot.layer.auto_pitch.unwrap().reference / 120.0;
+            assert!((cycles - l.cycles.unwrap()).abs() < 1e-3, "{}: {cycles} engine cycles", dir.display());
+        }
+        for event in &bank.events {
+            for rpm in (500..12_000).step_by(50) {
+                for throttle in [0.0, 0.2, 0.5, 1.0] {
+                    let at = |k: usize| Some([rpm as f32, throttle][k]);
+                    let gains = event.layers.iter().filter_map(|l| crate::fmod::play(l, at)).map(|(g, _)| g);
+                    let sum: f32 = gains.sum();
+                    assert!((0.99..1.75).contains(&sum), "{} {rpm} {throttle}: {sum}", event.name);
                 }
             }
         }

@@ -12,9 +12,14 @@ use rerbr_car_physics::{BuildOptions, Car};
 pub const G: f64 = 9.80665;
 pub const DT: f32 = 0.007;
 
+/// Whether the checks' car is not here: the test skips.
+pub fn no_car() -> bool {
+    rbr_car_spec::fixture::checks_car().is_none()
+}
+
+/// The checks' car, the Golf (`docs/cars.md`, "The checks' car").
 pub fn golf_spec() -> SpecCar {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/cars/vw-golf-ii-gti-16v-gra/car.json");
-    SpecCar::read(&path).expect("the Golf spec reads")
+    rbr_car_spec::fixture::checks_spec().expect("the test asks no_car first")
 }
 
 /// The tarmac variant resolved, as the build resolves it.

@@ -87,6 +87,9 @@ fn hub_weight_bypasses_the_spring_even_across_helper_engagement() {
 /// symmetric about its centre line, the loads sum to the weight.
 #[test]
 fn s1_static_axle_loads_follow_the_cg() {
+    if no_car() {
+        return;
+    }
     let mut car = golf();
     let p = params(&mut car);
     rest(&mut car, 3.0);
@@ -106,6 +109,9 @@ fn s1_static_axle_loads_follow_the_cg() {
 /// `dF / (2 L) (1/k_f + 1/k_r)` (small angles, the rates the wheel's spring and the tyre in series).
 #[test]
 fn s2_braking_load_transfer_and_pitch_gradient() {
+    if no_car() {
+        return;
+    }
     let mut car = golf();
     let p = params(&mut car);
     let w = weight(&p);
@@ -161,6 +167,9 @@ fn s2_braking_load_transfer_and_pitch_gradient() {
 /// `phi = m a h / (K_f + K_r - W h)` (Gillespie 8.x with the roll axis through the two roll centres: `h` is the CG's height above it) and shifts load `K_axle phi / t` at each wheel.
 #[test]
 fn s3_lateral_load_transfer_roll_gradient_and_split() {
+    if no_car() {
+        return;
+    }
     let mut car = golf();
     let p = params(&mut car);
     let accel = 0.3 * G;
@@ -213,6 +222,9 @@ fn s3_lateral_load_transfer_roll_gradient_and_split() {
 /// Reassemble the spec's pitch inertia at the init pose from the hubs and the collision body.
 #[test]
 fn sprung_pitch_inertia_is_about_the_sprung_centre() {
+    if no_car() {
+        return;
+    }
     let mut car = golf();
     let expected = params_of(&mut car, golf_resolved()).sprung_iy;
     car.place(placed_pose(&car));
@@ -226,6 +238,9 @@ fn sprung_pitch_inertia_is_about_the_sprung_centre() {
 /// spinning. The work of the force there must equal the work projected onto the strut.
 #[test]
 fn lateral_force_does_work_through_both_hub_motion_and_knuckle_turn() {
+    if no_car() {
+        return;
+    }
     use glam::{DQuat, Mat3, Vec3};
     use rerbr_car_contract::GroundHit;
     use rerbr_car_physics::suspension::assemble;

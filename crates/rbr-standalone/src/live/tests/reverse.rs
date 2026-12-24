@@ -131,11 +131,8 @@ fn a_pack_car_backs_up_in_reverse_under_ngp() {
 }
 
 /// Our Golf, a spec car NGP drives through the fill's pack (its reverse row was written positive: NGP drove forward in
-/// reverse). Ignored: the installed Golf's `car.json` carries the namespace an older fill wrote, so it needs
-/// `RBR_GOLF_CAR` at a folder with the repo's `data/cars/vw-golf-ii-gti-16v-gra/car.json` (no namespace: filled at the
-/// boot) and the installed car's `Cars` beside it.
+/// reverse).
 #[test]
-#[ignore]
 fn a_spec_car_s_reverse_backs_up_under_ngp() {
     reverse_backs_up(Fiesta { ngp: true, golf: true, ..Fiesta::default() });
 }

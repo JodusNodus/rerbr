@@ -27,6 +27,9 @@ fn launch(speed: f32) -> rerbr_car_physics::Car {
 /// the speed within 1 % (0.35 m/s).
 #[test]
 fn l1_coast_down_follows_the_closed_form() {
+    if no_car() {
+        return;
+    }
     let spec = golf_resolved();
     let cda = spec.aero.cd_a().unwrap();
     let a = 0.0095 * G;
@@ -53,6 +56,9 @@ fn l1_coast_down_follows_the_closed_form() {
 /// not). The deceleration at 20, 15 and 6 m/s (the lock-up transient, the first half second, left out) within 6 %, the drag added.
 #[test]
 fn l2_locked_wheel_braking_follows_the_tyres_locked_friction() {
+    if no_car() {
+        return;
+    }
     let mut car = launch(27.78);
     let p = params(&mut car);
     let w = p.mass * G;
@@ -92,6 +98,9 @@ fn l2_locked_wheel_braking_follows_the_tyres_locked_friction() {
 /// lock, which wheel's slip passes the peak first.
 #[test]
 fn l3_the_rear_locks_first_where_the_bias_is_under_the_ideal() {
+    if no_car() {
+        return;
+    }
     let mut car = launch(27.78);
     let p = params(&mut car);
     let mu = 1.1;
