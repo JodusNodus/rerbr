@@ -5,6 +5,8 @@
 # with it). Several worktrees' runs queue on one lock (/tmp/rerbr-heavy.lock) rather than add up.
 #   scripts/heavy.sh COMMAND [ARGS...]
 #   scripts/heavy.sh --status    the run holding the lock and the runs waiting for it
+# Other projects queue on the same lock through a link on the PATH (ln -s <checkout>/scripts/heavy.sh
+# ~/.local/bin/heavy).
 # RBR_HEAVY_MEMORY caps the scope (default 60%, systemd's MemoryMax syntax); swap is capped at 2G so a run fails fast
 # instead of thrashing. RBR_HEAVY_TIMEOUT stops a run after that many minutes (default 40, 0 for none; the sweeps set
 # none) so a run that slowed down or hung frees the queue: TERM to its process group, KILL 30 s later, exit 124.
@@ -32,13 +34,13 @@ if [ "${1:-}" = --status ]; then
     command -v flock >/dev/null || { echo "no flock: runs are not queued"; exit 0; }
     if flock -n "$lock" true 2>/dev/null; then echo "free"; else echo "running: $(held)"; fi
     read -r holder_pid _ 2>/dev/null <"$holder" || holder_pid=
-    for pid in $(pgrep -f '^[^ ]*bash [^ ]*heavy\.sh [^-]' || true); do
+    for pid in $(pgrep -f '^[^ ]*bash ([^ ]*/)?heavy(\.sh)? [^-]' || true); do
         [ "$pid" = "$$" ] || [ "$pid" = "$holder_pid" ] && continue
         echo "waiting: $(readlink "/proc/$pid/cwd" 2>/dev/null): $(tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null)"
     done
     exit 0
 fi
-[ $# -gt 0 ] || { echo "usage: scripts/heavy.sh COMMAND [ARGS...] | --status" >&2; exit 2; }
+[ $# -gt 0 ] || { echo "usage: ${0##*/} COMMAND [ARGS...] | --status" >&2; exit 2; }
 # Without flock the command runs as it is, marked as inside: rust-check.sh, gate.sh and test.sh would else come back here.
 if [ -n "${RBR_HEAVY:-}" ] || ! command -v flock >/dev/null; then
     export RBR_HEAVY=1
@@ -47,7 +49,10 @@ fi
 export RBR_HEAVY=1
 scope=()
 if command -v systemd-run >/dev/null && systemd-run --user --scope --quiet true 2>/dev/null; then
-    scope=(systemd-run --user --scope --quiet -p "MemoryMax=${RBR_HEAVY_MEMORY:-60%}" -p MemorySwapMax=2G --)
+    scope=(systemd-run --user --scope --quiet -p "MemoryMax=${RBR_HEAVY_MEMORY:-60%}" -p MemorySwapMax=2G)
+    # systemd-run would expand $$ and ${NAME} in the command's arguments itself (the option is systemd 254's).
+    if [[ $(systemd-run --help) = *--expand-environment* ]]; then scope+=(--expand-environment=no); fi
+    scope+=(--)
 fi
 # A compile cache server (sccache as cargo's rustc-wrapper, docs/development.md) must not start inside a run: it would
 # live in the run's scope and its memory cap. Start its user service first where there is one.
