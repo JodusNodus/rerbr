@@ -7,9 +7,9 @@ manifest. The plan for publishing packs is in [the sources note](../notes/source
 ## Getting one
 
 Get more cars… and Get more stages… list the published packs with their size, licence and credits. A download cut short
-goes on where it stopped. An installed car's newer version is downloaded in the background and installed at the next
-start; a switch under Get more cars… turns that off. A stage's newer version waits for a click, as it can be 1 GB; the
-sidebar says when there is one. No download starts itself during a drive.
+goes on where it stopped. The launcher reads the list when it starts. When installed packs have a newer version, a card
+in the sidebar names them, on every page, and its button downloads and installs them all. Nothing is downloaded before
+you ask.
 
 ## Installing one
 

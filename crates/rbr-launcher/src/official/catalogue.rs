@@ -3,24 +3,24 @@
 //! downloaded in parts into `<player>/official/.downloads/`, so a download cut short goes on where it stopped, and is
 //! installed as a dropped one is once its hash is right.
 //!
-//! An installed car's newer version is downloaded in the background and installed at the next start
-//! ([`install_waiting`]), unless Settings turns that off; a stage's waits for the player, as it can be 1 GB.
+//! Installed packs with a newer version show on a card in the sidebar, on every page, whose button updates them all
+//! ([`Form::pack_updates_ui`]); nothing is downloaded before the player asks.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
+use std::time::Duration;
 
-use egui::{Align, Layout, RichText};
+use egui::{Align, Color32, Frame, Layout, RichText};
 use sha2::{Digest, Sha256};
 
 use super::{Kind, Manifest};
 use crate::content::kind::pack;
 use crate::content::{Goto, Outcome, Refresh};
-use crate::get_page::GetMore;
-use crate::job::{with_path, Counter, Report};
-use crate::theme::{medium, mono, TEXT, TEXT_2, TEXT_3, WARN};
+use crate::job::{with_path, Counter, Progress, Report};
+use crate::theme::{medium, mono, ACCENT, TEXT, TEXT_2, TEXT_3, WARN};
 use crate::{gvrc, kit, Form};
 
 type Fail = String;
@@ -36,6 +36,8 @@ const KEYS: &[[u8; 32]] = &[[
 const PART: u64 = 64 << 20;
 /// The downloads' folder in the packs' folder.
 const DOWNLOADS: &str = ".downloads";
+/// The most packs the sidebar's card names.
+const CARD_LINES: usize = 3;
 
 /// A published version of a pack.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -50,10 +52,6 @@ pub struct Entry {
 static LIST: Mutex<Option<Result<Vec<Entry>, Fail>>> = Mutex::new(None);
 /// Whether a read is going.
 static READING: AtomicBool = AtomicBool::new(false);
-/// Stops the background download ([`stop_background`]); it goes on at the next start.
-static STOP: AtomicBool = AtomicBool::new(false);
-/// Held by the download that runs: the background's and the player's may want the same archive.
-static DOWNLOADING: Mutex<()> = Mutex::new(());
 
 /// The newest version of each pack in the list `text` this launcher can use: its first line is the signature of the
 /// rest, in hex, by one of `keys`. A pack made for a newer ReRBR is left out.
@@ -113,52 +111,37 @@ fn read(done: impl FnOnce(&[Entry]) + Send + 'static) {
     });
 }
 
-/// Reads the list at the start; with `updates` the newer versions of the installed cars in `home` are downloaded after it.
-pub fn start(home: PathBuf, updates: bool) {
-    read(move |list| {
-        drop_parts(&home, list);
-        let installed = super::installed(&home);
-        let cars = list.iter().filter(|e| e.pack.kind == Kind::Car && updates && update(e, &installed).is_some());
-        for entry in cars {
-            match download(&home, entry, &|_| {}, &STOP) {
-                Ok(_) => eprintln!("launcher: {} {} installs at the next start", entry.pack.name, entry.pack.version),
-                Err(e) => return eprintln!("launcher: {}: {e}", entry.pack.name),
-            }
-        }
-    });
+/// Reads the list at the start, and drops what is left in `home`'s downloads of archives no longer in it.
+pub fn start(home: PathBuf) {
+    read(move |list| drop_parts(&home, list));
 }
 
-/// Removes the parts of archives no longer in `list`, unless it is empty (it was not read).
+/// Removes the downloads of archives no longer in `list`, unless it is empty (it was not read).
 fn drop_parts(home: &Path, list: &[Entry]) {
     let parts = fs::read_dir(home.join(super::DIR).join(DOWNLOADS)).into_iter().flatten().filter_map(Result::ok);
-    for path in parts.map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "part")) {
+    for path in parts.map(|e| e.path()) {
         if !list.is_empty() && !list.iter().any(|e| path.file_stem().is_some_and(|s| s == e.sha256.as_str())) {
             drop(fs::remove_file(path));
         }
     }
 }
 
-/// Stops the background download: a drive has the machine to itself.
-pub fn stop_background() {
-    STOP.store(true, Ordering::Relaxed);
-}
-
-/// The installed version `entry` is newer than.
-fn update<'a>(entry: &Entry, installed: &'a [Manifest]) -> Option<&'a Manifest> {
-    installed.iter().find(|m| m.id == entry.pack.id && entry.pack.newer_than(m))
+/// The versions in `list` that are newer than the `installed` ones.
+fn updates(list: &[Entry], installed: &[Manifest]) -> Vec<Entry> {
+    let newer = |e: &&Entry| installed.iter().any(|m| m.id == e.pack.id && e.pack.newer_than(m));
+    list.iter().filter(newer).cloned().collect()
 }
 
 /// The whole archive of `entry` in `home`'s downloads, its hash checked.
 fn download(home: &Path, entry: &Entry, report: Report<'_>, cancel: &AtomicBool) -> Result<PathBuf, Fail> {
-    let _one = DOWNLOADING.lock().unwrap_or_else(|e| e.into_inner());
     let dir = home.join(super::DIR).join(DOWNLOADS);
-    let path = dir.join(format!("{}-{}.zip", entry.pack.id, entry.pack.version));
+    // Named by the hash: a part of another archive is never gone on with.
+    let path = dir.join(format!("{}.zip", entry.sha256));
     if path.exists() {
         return Ok(path);
     }
     fs::create_dir_all(&dir).map_err(with_path(&dir))?;
-    // Named by the hash: a part of another archive is never gone on with.
-    let part = dir.join(format!("{}.part", entry.sha256));
+    let part = path.with_extension("part");
     let mut file = OpenOptions::new().create(true).append(true).open(&part).map_err(with_path(&part))?;
     let have = file.metadata().map_err(with_path(&part))?.len();
     let mut count = Counter { step: "Downloading", done: have, total: entry.size, report, cancel };
@@ -212,33 +195,10 @@ fn install(home: &Path, path: &Path, report: Report<'_>, cancel: &AtomicBool) ->
     done
 }
 
-/// Installs the archives the background download left, before the lists are read; the lines to log. One that is no
-/// longer an update (its pack was removed, or updated by hand) is dropped.
-pub fn install_waiting(home: &Path) -> Vec<String> {
-    let entries = fs::read_dir(home.join(super::DIR).join(DOWNLOADS)).into_iter().flatten().filter_map(Result::ok);
-    let archives = entries.map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "zip"));
-    let installed = super::installed(home);
-    let one = |path: PathBuf| {
-        let name = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
-        let updates = |m: &Manifest| {
-            let version = name.strip_prefix(&m.id).and_then(|rest| rest.strip_prefix('-'));
-            version.and_then(crate::update::key).is_some_and(|new| Some(new) > crate::update::key(&m.version))
-        };
-        if !installed.iter().any(updates) {
-            return fs::remove_file(&path).err().map(|e| format!("{}: {e}", path.display()));
-        }
-        Some(match install(home, &path, &|_| {}, &AtomicBool::new(false)) {
-            Ok(done) => format!("installed {} {}", done.now.name, done.now.version),
-            Err(e) => format!("{name}: {e}"),
-        })
-    };
-    archives.filter_map(one).collect()
-}
-
 /// Downloads and installs `entry` for the notice.
 fn get(home: &Path, entry: &Entry, report: Report<'_>, cancel: &AtomicBool) -> Outcome {
     let name = &entry.pack.name;
-    stop_background();
+    let report: Report<'_> = &|p| report(&Progress { subject: name.clone(), ..p.clone() });
     let done = download(home, entry, report, cancel).and_then(|path| install(home, &path, report, cancel));
     match done {
         Ok(done) => {
@@ -298,7 +258,7 @@ impl Form {
                     ui.spinner();
                     ui.label(RichText::new("Reading ReRBR's own list…").color(TEXT_2));
                 });
-                ui.ctx().request_repaint_after(std::time::Duration::from_millis(300));
+                ui.ctx().request_repaint_after(Duration::from_millis(300));
                 return;
             }
             Some(Err(e)) => {
@@ -343,37 +303,63 @@ impl Form {
                 });
             }
         });
-        if kind == Kind::Car {
-            let before = self.pack_updates;
-            ui.add_space(6.0);
-            kit::panel(ui, |rows| {
-                let hint = "Downloaded in the background, installed at the next start";
-                rows.switch_row("Update installed ReRBR cars", Some(hint), &mut self.pack_updates);
-            });
-            if self.pack_updates != before {
-                self.save();
-            }
-        }
         if let Some(entry) = wanted {
-            let home = self.here();
-            self.start_run(move |report, cancel| vec![get(&home, &entry, report, cancel)]);
+            self.get_packs(vec![entry]);
         }
     }
 
-    /// The sidebar's line when an installed stage has a newer version: it opens Get more stages.
-    pub fn pack_updates_link(&mut self, ui: &mut egui::Ui) {
-        let text = {
-            let list = LIST.lock().unwrap();
-            let Some(Ok(entries)) = &*list else { return };
-            let mut stages = entries.iter().filter(|e| e.pack.kind == Kind::Stage && update(e, &self.packs).is_some());
-            match (stages.next(), stages.count()) {
-                (None, _) => return,
-                (Some(one), 0) => format!("{} {} is out", one.pack.name, one.pack.version),
-                (Some(_), more) => format!("{} stages have updates", more + 1),
-            }
+    /// Downloads and installs `entries` in one run, one after the other, until it is cancelled.
+    fn get_packs(&mut self, entries: Vec<Entry>) {
+        let home = self.here();
+        self.start_run(move |report, cancel| {
+            let going = entries.iter().take_while(|_| !cancel.load(Ordering::Relaxed));
+            going.map(|entry| get(&home, entry, report, cancel)).collect()
+        });
+    }
+
+    /// The sidebar's card while installed packs have newer versions: which, and a button that updates them all. It goes
+    /// while a run is going, whose progress line shows instead.
+    pub fn pack_updates_ui(&mut self, ui: &mut egui::Ui) {
+        // The window wakes to show the card when the read ends.
+        if READING.load(Ordering::Relaxed) {
+            ui.ctx().request_repaint_after(Duration::from_millis(500));
+        }
+        let updates = match &*LIST.lock().unwrap() {
+            Some(Ok(list)) => updates(list, &self.packs),
+            _ => return,
         };
-        if ui.link(text).clicked() {
-            self.open_get_more(GetMore::Stages);
+        if updates.is_empty() || self.content.busy() {
+            return;
+        }
+        let (title, button) = match updates.len() {
+            1 => ("Update available".to_owned(), "Update"),
+            n => (format!("{n} updates available"), "Update all"),
+        };
+        let size = size_text(updates.iter().map(|e| e.size).sum());
+        let card = Frame::new().fill(ACCENT.gamma_multiply(0.16)).corner_radius(8).inner_margin(10);
+        let clicked = card.show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 4.0;
+            ui.label(RichText::new(title).family(medium()).color(TEXT));
+            for entry in updates.iter().take(CARD_LINES) {
+                let line =
+                    RichText::new(format!("{} {}", entry.pack.name, entry.pack.version)).size(12.0).color(TEXT_2);
+                ui.add(egui::Label::new(line).wrap());
+            }
+            if updates.len() > CARD_LINES {
+                ui.label(RichText::new(format!("and {} more", updates.len() - CARD_LINES)).size(12.0).color(TEXT_2));
+            }
+            ui.add_space(4.0);
+            let button =
+                egui::Button::new(RichText::new(format!("{button} · {size}")).color(Color32::WHITE)).fill(ACCENT);
+            // Sized by the ui, which centres the label.
+            ui.add_enabled_ui(self.child.is_none(), |ui| ui.add_sized([ui.available_width(), 28.0], button))
+                .inner
+                .on_disabled_hover_text("Close the drive first")
+                .clicked()
+        });
+        if clicked.inner {
+            self.get_packs(updates);
         }
     }
 }
@@ -412,7 +398,6 @@ mod tests {
     use super::*;
     use crate::content::kind::btb::tests::{synthetic_stage, write};
     use crate::official::tests::manifest;
-    use crate::official::MANIFEST;
 
     /// A list of `packs` (manifest, url, size, sha256) signed by a key of its own, with that key.
     fn signed(packs: &[(String, &str, u64, String)]) -> (String, [u8; 32]) {
@@ -507,6 +492,20 @@ mod tests {
         assert_eq!(fs::read_dir(&downloads).unwrap().count(), 0, "nothing kept once installed");
         // The packs' lists do not take the downloads' folder for a pack.
         assert_eq!(crate::official::installed(&home).len(), 1);
+        // One that is no pack goes too, or every try would find it again.
+        let other = b"not a zip".to_vec();
+        let none = Entry { size: 9, sha256: format!("{:x}", Sha256::digest(&other)), ..right.clone() };
+        write(&downloads.join(format!("{}.zip", none.sha256)), &other);
+        assert!(!run(&none).ok());
+        assert_eq!(fs::read_dir(&downloads).unwrap().count(), 0);
+        // What is left of an archive no longer listed goes at the start; an empty list drops nothing.
+        write(&downloads.join("old.part"), &other);
+        write(&downloads.join(format!("{}.part", right.sha256)), &other);
+        drop_parts(&home, &[]);
+        assert_eq!(fs::read_dir(&downloads).unwrap().count(), 2);
+        drop_parts(&home, std::slice::from_ref(&right));
+        assert_eq!(fs::read_dir(&downloads).unwrap().count(), 1);
+        drop_parts(&home, std::slice::from_ref(&none));
         let wrong = run(&entry("ab".repeat(32)));
         assert!(wrong.line().contains("not the published file"), "{}", wrong.line());
         assert_eq!(fs::read_dir(&downloads).unwrap().count(), 0);
@@ -514,29 +513,14 @@ mod tests {
     }
 
     #[test]
-    fn a_waiting_update_installs_only_over_an_older_version() {
-        let dir = crate::test_dir("official-waiting");
-        let home = dir.join("home");
-        let waiting = home.join("official/.downloads/yard-1.1.0.zip");
-        let bytes = yard(&dir, "1.1.0");
-        // The pack is not installed (any more): dropped.
-        write(&waiting, &bytes);
-        assert_eq!(install_waiting(&home), Vec::<String>::new());
-        assert!(!waiting.exists() && crate::official::installed(&home).is_empty());
-        let version = |version: &str| {
-            write(&home.join("official/tracks/Yard").join(MANIFEST), manifest(version, 1).as_bytes());
-            write(&waiting, &bytes);
-            let said = install_waiting(&home);
-            assert!(!waiting.exists());
-            (said, crate::official::installed(&home)[0].version.clone())
+    fn the_updates_are_the_installed_packs_with_a_newer_version() {
+        let pack = |id: &str, version: &str| {
+            Manifest::parse(&manifest(version, 1).replace("\"yard\"", &format!("\"{id}\""))).unwrap()
         };
-        assert_eq!(version("1.0.0"), (vec!["installed The Yard 1.1.0".to_owned()], "1.1.0".to_owned()));
-        assert_eq!(version("1.2.0"), (vec![], "1.2.0".to_owned()));
-        // One that is no pack goes too, or every start would try it again.
-        write(&home.join("official/tracks/Yard").join(MANIFEST), manifest("1.0.0", 1).as_bytes());
-        write(&waiting, b"not a zip");
-        assert!(install_waiting(&home)[0].starts_with("yard-1.1.0: "));
-        assert!(!waiting.exists());
-        fs::remove_dir_all(&dir).unwrap();
+        let entry = |pack| Entry { pack, url: String::new(), size: 1, sha256: String::new() };
+        let list = [("a", "1.1.0"), ("b", "1.0.0"), ("c", "2.0.0"), ("d", "1.10.0")].map(|(id, v)| entry(pack(id, v)));
+        let installed = [("a", "1.0.0"), ("b", "1.0.0"), ("d", "1.9.0")].map(|(id, v)| pack(id, v));
+        let found: Vec<_> = updates(&list, &installed).into_iter().map(|e| e.pack.id).collect();
+        assert_eq!(found, ["a", "d"]);
     }
 }

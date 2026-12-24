@@ -34,8 +34,9 @@ Direction agreed 2026-12-21, hosting and order 2026-12-24. Steps 1 and 2 are bui
   several versions: a launcher takes the newest it can use, so an old launcher keeps the last one made for it. The
   private key is outside every repository; its public half is `KEYS`, a list, so that a new key can be added a release
   before it is used.
-- **Updates.** Only installed, compatible packs, with an opt-out, never during a drive. Cars update in the background; a
-  stage says "update, 1 GB" and waits for a click (the Spa stages are 370 MB to 1.05 GB compressed).
+- **Updates.** Cars and stages alike: a card in the launcher's sidebar with one button for all of them (2026-12-24,
+  instead of updating cars in the background). Only installed packs, in versions this launcher can use, never during a
+  drive.
 - **Times.** The manifest's `driving` counter says which versions compare. Today it only words the notice; times, ghosts
   and replays do not carry it yet.
 - **Safety.** The catalogue's signature and each archive's SHA-256 are checked before the install, which already keeps
