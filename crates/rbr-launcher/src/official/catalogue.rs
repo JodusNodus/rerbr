@@ -201,9 +201,10 @@ fn download(home: &Path, entry: &Entry, report: Report<'_>, cancel: &AtomicBool)
 
 /// Installs the downloaded archive `path` into `home`; it goes whether it installs or not.
 fn install(home: &Path, path: &Path, report: Report<'_>, cancel: &AtomicBool) -> Result<pack::Installed, Fail> {
-    let source = crate::content::source::open(path)?;
-    let dir = pack::folders(&*source).into_iter().next().ok_or("no pack in the download")?;
-    let done = pack::install(&*source, &dir, home, report, cancel);
+    let done = crate::content::source::open(path).and_then(|source| {
+        let dir = pack::folders(&*source).into_iter().next().ok_or("no pack in the download")?;
+        pack::install(&*source, &dir, home, report, cancel)
+    });
     // A cancelled one is kept for the next try.
     if !cancel.load(Ordering::Relaxed) {
         fs::remove_file(path).map_err(with_path(path))?;
@@ -477,7 +478,7 @@ mod tests {
             &(0..200_000u32).flat_map(|n| n.wrapping_mul(2_654_435_761).to_le_bytes()).collect::<Vec<_>>(),
         );
         write(&about, manifest(version, 1).as_bytes());
-        fs::read(crate::official::pack_folder(&stage, &about, &dir.join("out")).unwrap()).unwrap()
+        fs::read(crate::official::pack_folder(&stage, &about, &[], &dir.join("out")).unwrap()).unwrap()
     }
 
     #[test]
@@ -531,6 +532,11 @@ mod tests {
         };
         assert_eq!(version("1.0.0"), (vec!["installed The Yard 1.1.0".to_owned()], "1.1.0".to_owned()));
         assert_eq!(version("1.2.0"), (vec![], "1.2.0".to_owned()));
+        // One that is no pack goes too, or every start would try it again.
+        write(&home.join("official/tracks/Yard").join(MANIFEST), manifest("1.0.0", 1).as_bytes());
+        write(&waiting, b"not a zip");
+        assert!(install_waiting(&home)[0].starts_with("yard-1.1.0: "));
+        assert!(!waiting.exists());
         fs::remove_dir_all(&dir).unwrap();
     }
 }

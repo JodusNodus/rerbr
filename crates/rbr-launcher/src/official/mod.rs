@@ -112,21 +112,22 @@ pub fn installed(home: &Path) -> Vec<Manifest> {
     folders.filter_map(|e| Manifest::read(&e.path()).ok()).collect()
 }
 
-/// `rerbr --pack FOLDER MANIFEST OUT`.
+/// `rerbr --pack FOLDER MANIFEST OUT [TEXT…]`.
 pub fn cli(args: &[String]) -> Result<(), Fail> {
-    let [folder, manifest, out] = args else {
-        return Err("usage: rerbr --pack FOLDER MANIFEST OUT".into());
+    let [folder, manifest, out, texts @ ..] = args else {
+        return Err("usage: rerbr --pack FOLDER MANIFEST OUT [TEXT…]".into());
     };
-    let path = pack_folder(Path::new(folder), Path::new(manifest), Path::new(out))?;
+    let path = pack_folder(Path::new(folder), Path::new(manifest), texts, Path::new(out))?;
     let mut hash = Sha256::new();
     let size = File::open(&path).and_then(|mut f| io::copy(&mut f, &mut hash)).map_err(with_path(&path))?;
     println!("{}\nsize   {size}\nsha256 {:x}", path.display(), hash.finalize());
     Ok(())
 }
 
-/// Packs the car or stage in `folder` with the manifest file `manifest` as `<out>/<id>-<version>.zip`, once a trial
-/// install of the archive has worked. A version packed already is never written over.
-fn pack_folder(folder: &Path, manifest: &Path, out: &Path) -> Result<PathBuf, Fail> {
+/// Packs the car or stage in `folder` with the manifest file `manifest` and its licences' `texts` (files) as
+/// `<out>/<id>-<version>.zip`, once a trial install of the archive has worked. A version packed already is never
+/// written over.
+fn pack_folder(folder: &Path, manifest: &Path, texts: &[String], out: &Path) -> Result<PathBuf, Fail> {
     let text = fs::read_to_string(manifest).map_err(with_path(manifest))?;
     let about = Manifest::parse(&text)?;
     let name = format!("{}-{}.zip", about.id, about.version);
@@ -137,7 +138,7 @@ fn pack_folder(folder: &Path, manifest: &Path, out: &Path) -> Result<PathBuf, Fa
     fs::create_dir_all(out).map_err(with_path(out))?;
     let temp = Temp::create(out, "packing")?;
     let staged = temp.0.join(&name);
-    write_zip(folder, &about.folder, &text, &staged).map_err(with_path(&staged))?;
+    write_zip(folder, &about.folder, &text, texts, &staged).map_err(with_path(&staged))?;
     let source = crate::content::source::open(&staged)?;
     let top = [about.folder.clone()];
     pack::install(&*source, &top, &temp.0.join("trial"), &|_| {}, &AtomicBool::new(false))?;
@@ -145,15 +146,19 @@ fn pack_folder(folder: &Path, manifest: &Path, out: &Path) -> Result<PathBuf, Fa
     Ok(path)
 }
 
-/// Writes the files of `folder` and the manifest `text` under `<top>/` into the zip `to`: the same files give the
-/// same bytes. Hidden files and programs are left out.
-fn write_zip(folder: &Path, top: &str, text: &str, to: &Path) -> io::Result<()> {
+/// Writes the files of `folder`, the manifest `text` and the `licences` (files, into `licences/`) under `<top>/` into
+/// the zip `to`: the same files give the same bytes. Hidden files and programs are left out.
+fn write_zip(folder: &Path, top: &str, text: &str, licences: &[String], to: &Path) -> io::Result<()> {
     let mut zip = zip::ZipWriter::new(io::BufWriter::new(File::create(to)?));
     let options = zip::write::SimpleFileOptions::default()
         .compression_method(zip::CompressionMethod::Deflated)
         .unix_permissions(0o644);
     zip.start_file(format!("{top}/{MANIFEST}"), options)?;
     zip.write_all(text.as_bytes())?;
+    for path in licences.iter().map(Path::new) {
+        zip.start_file(format!("{top}/licences/{}", path.file_name().unwrap_or_default().to_string_lossy()), options)?;
+        io::copy(&mut File::open(path)?, &mut zip)?;
+    }
     for (rel, path) in crate::codriver_packs::walk(folder) {
         if rel == MANIFEST || rel.split('/').any(|part| part.starts_with('.')) || crate::content::kind::program(&rel) {
             continue;
@@ -196,20 +201,6 @@ pub mod tests {
         assert!(why("\"credits\": []", "\"credit\": []").contains("credits"));
     }
 
-    /// The manifests kept in `data/packs/` read, each named by its id.
-    #[test]
-    fn our_manifests_read() {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/packs");
-        let mut found = 0;
-        for path in fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()) {
-            let about =
-                Manifest::parse(&fs::read_to_string(&path).unwrap()).unwrap_or_else(|e| panic!("{path:?}: {e}"));
-            assert_eq!(path.file_stem().unwrap().to_str(), Some(about.id.as_str()));
-            found += 1;
-        }
-        assert!(found > 0);
-    }
-
     #[test]
     fn a_packed_folder_is_the_same_each_time_and_never_written_over() {
         let dir = crate::test_dir("official-pack");
@@ -217,20 +208,23 @@ pub mod tests {
         synthetic_stage(&stage, "The Yard");
         write(&stage.join(".notes"), b"mine");
         write(&about, manifest("1.0.0", 1).as_bytes());
-        let first = pack_folder(&stage, &about, &dir.join("a")).unwrap();
+        write(&dir.join("GPL.txt"), b"the licence");
+        let texts = [dir.join("GPL.txt").display().to_string()];
+        let first = pack_folder(&stage, &about, &texts, &dir.join("a")).unwrap();
         assert_eq!(first, dir.join("a/yard-1.0.0.zip"));
-        let second = pack_folder(&stage, &about, &dir.join("b")).unwrap();
+        let second = pack_folder(&stage, &about, &texts, &dir.join("b")).unwrap();
         assert_eq!(fs::read(&first).unwrap(), fs::read(second).unwrap());
         let names = crate::content::source::names(&*crate::content::source::open(&first).unwrap());
         assert!(names.contains(&format!("Yard/{MANIFEST}")) && names.contains(&"Yard/sub/keep.txt".to_owned()));
+        assert!(names.contains(&"Yard/licences/GPL.txt".to_owned()), "{names:?}");
         assert!(
             !names.iter().any(|n| n.ends_with(".exe") || n.ends_with(".dll") || n.ends_with(".notes")),
             "{names:?}"
         );
-        assert!(pack_folder(&stage, &about, &dir.join("a")).unwrap_err().contains("raise the version"));
+        assert!(pack_folder(&stage, &about, &texts, &dir.join("a")).unwrap_err().contains("raise the version"));
         // A folder that does not install is not packed.
         fs::remove_file(stage.join("Textures.ZIP")).unwrap();
-        assert!(pack_folder(&stage, &about, &dir.join("c")).unwrap_err().starts_with("not a BTB stage"));
+        assert!(pack_folder(&stage, &about, &texts, &dir.join("c")).unwrap_err().starts_with("not a BTB stage"));
         assert_eq!(fs::read_dir(dir.join("c")).unwrap().count(), 0);
         fs::remove_dir_all(&dir).unwrap();
     }

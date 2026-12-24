@@ -4,6 +4,13 @@ A pack is one of ReRBR's own cars or stages as an archive with a version, kept a
 an ordinary car folder ([cars.md](cars.md)) or BTB stage folder with one more file in it, `rerbr-pack.json`, the
 manifest. The plan for publishing packs is in [the sources note](../notes/sources.md#official-content-packs).
 
+## Getting one
+
+Get more cars… and Get more stages… list the published packs with their size, licence and credits. A download cut short
+goes on where it stopped. An installed car's newer version is downloaded in the background and installed at the next
+start; a switch under Get more cars… turns that off. A stage's newer version waits for a click, as it can be 1 GB; the
+sidebar says when there is one. No download starts itself during a drive.
+
 ## Installing one
 
 Drop the pack's `.zip`, or its unpacked folder, on the launcher window, or pick it on the Import page. It is installed
@@ -47,13 +54,15 @@ All of them are needed; a field a launcher does not know is ignored.
 
 ## Making one
 
-The manifests are in `data/packs/<id>.json`.
+The manifests, the licences' texts and the published list are in
+[rerbr-content](https://github.com/JodusNodus/rerbr-content), whose `publish.py` runs this:
 
-    rerbr --pack data/cars/vw-golf-ii-gti-16v-gra data/packs/vw-golf-ii-gti-16v-gra.json OUT
+    rerbr --pack FOLDER MANIFEST OUT [TEXT…]
 
-writes `OUT/<id>-<version>.zip` and prints its size and SHA-256. It first installs the archive into a temporary folder,
+It writes `OUT/<id>-<version>.zip`, with each licence's `TEXT` in the pack's `licences/`, and prints its size and
+SHA-256. It first installs the archive into a temporary folder,
 so a pack the launcher would refuse is not written, and it never writes over a version that is there. The same files
 give the same archive. Hidden files, symbolic links and programs are left out.
 
-For the Playground, `FOLDER` is the BTB folder its generator writes (`target/playground/Kiln_Yard` in rerbr-tracks).
-Take its `version` from that folder's `track.ini`.
+For a car, `FOLDER` is its folder in `data/cars/`. For the Playground it is the BTB folder its generator writes
+(`target/playground/Kiln_Yard` in rerbr-tracks); take its `version` from that folder's `track.ini`.

@@ -17,18 +17,23 @@ Sources list offers no retail voice; `audio.dat` stays for the other sounds.
 
 ## Official content packs
 
-Direction agreed 2026-12-21, hosting and order 2026-12-24. The format, the installer and `rerbr --pack` are built
-(step 1); [docs/packs.md](../docs/packs.md) defines them. Nothing is published yet.
+Direction agreed 2026-12-21, hosting and order 2026-12-24. Steps 1 and 2 are built;
+[docs/packs.md](../docs/packs.md) defines the packs. Nothing is published yet.
 
 - **Contents.** Our own work only: the Golf and Playground first, then other cars, stages and sounds, each a pack with
   its own version. Converted AC and DiRT stages never; community content stays under "Get more". Provenance and
   redistribution rights are checked per pack.
-- **Hosting.** A public GitHub repository, `rerbr-content`. Its git holds the manifests, previews and credits; the
-  archives are release assets, one release per pack version (`golf-1.2.0`). GitHub allows under 2 GiB per file, with no
-  limit on a release's size or on bandwidth. The signed catalogue (per pack: the manifest's fields, URL, size, SHA-256)
-  is a file on the repository's GitHub Pages, not the GitHub API, which limits calls per address. It holds full URLs,
-  so archives can move without a launcher update; only its own address is built in. Fallback: Cloudflare R2 (10 GB free, no
+- **Hosting.** A public GitHub repository, `rerbr-content`. Its git holds the manifests, the licences' texts, the
+  catalogue and `publish.py`; the archives are release assets, one release per pack version (`<id>-1.2.0`). GitHub
+  allows under 2 GiB per file, with no limit on a release's size or on bandwidth. The catalogue is a file on the
+  repository's GitHub Pages, not the GitHub API, which limits calls per address. It holds full URLs, so archives can
+  move without a launcher update; only its own address is built in. Fallback: Cloudflare R2 (10 GB free, no
   egress charge). No Git LFS (quotas), no server of our own.
+- **Catalogue** (`official/catalogue.rs`). `catalogue.txt`: the Ed25519 signature in hex on the first line, then the
+  JSON it signs, `{"packs": [...]}`, each entry the manifest's fields with `url`, `size` and `sha256`. A pack may have
+  several versions: a launcher takes the newest it can use, so an old launcher keeps the last one made for it. The
+  private key is outside every repository; its public half is `KEYS`, a list, so that a new key can be added a release
+  before it is used.
 - **Updates.** Only installed, compatible packs, with an opt-out, never during a drive. Cars update in the background; a
   stage says "update, 1 GB" and waits for a click (the Spa stages are 370 MB to 1.05 GB compressed).
 - **Times.** The manifest's `driving` counter says which versions compare. Today it only words the notice; times, ghosts
@@ -40,11 +45,10 @@ Direction agreed 2026-12-21, hosting and order 2026-12-24. The format, the insta
 
 Steps:
 
-1. Done: manifest, `<player>/official/`, the Add's pack kind, `rerbr --pack`, the Golf's and Playground's manifests
-   (`data/packs/`; they move to `rerbr-content`).
-2. The repository, the signed catalogue, a download page in the launcher that shows licences and credits, updates,
-   `driving` in the times. The archives also need their licences' texts (GPL, MIT). The launcher's `gvrc::fetch` needs
-   resume and a longer limit than its 15 minutes: 1 GB in that time takes 1.2 MB/s.
+1. Done: manifest, `<player>/official/`, the Add's pack kind, `rerbr --pack`, the Golf's and Playground's manifests.
+2. Done but for publishing: the repository, the signed catalogue, the packs in Get more cars and stages with licences and
+   credits, updates, the licences' texts in the archives. Open: `driving` in the times, needed before the first version
+   that raises it (times without it count as 1).
 3. Stop embedding cars (`rerbr-builtin-cars`, `builtin_cars.rs`): a starter set fetched at the first launch with
    progress, skip and retry, and a full offline download. Until then an installed pack stands for the built-in car.
 4. The Spa stages. Before they are published: the credits (SPW, OpenStreetMap, the CC-BY models), and whether Google's

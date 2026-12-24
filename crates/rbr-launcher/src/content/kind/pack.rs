@@ -221,10 +221,11 @@ mod tests {
         let dir = crate::test_dir("content-pack-car");
         let (pack, home) = (dir.join("drop"), dir.join("home"));
         let id = "vw-golf-ii-gti-16v-gra";
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data");
-        let golf = fs::read(root.join("cars").join(id).join("car.json")).unwrap();
+        let cars = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/cars");
+        let golf = fs::read(cars.join(id).join("car.json")).unwrap();
         write(&pack.join("car.json"), &golf);
-        fs::copy(root.join("packs").join(format!("{id}.json")), pack.join(MANIFEST)).unwrap();
+        let about = manifest("1.0.0", 1).replace("\"stage\"", "\"car\"").replace("\"yard\"", &format!("\"{id}\""));
+        write(&pack.join(MANIFEST), about.replace("\"Yard\"", &format!("\"{id}\"")).as_bytes());
         assert!(add(&pack, &home, false).unwrap_err().starts_with("the car can't start"));
         assert!(!home.join("official/vehicles").exists());
         write(&pack.join(format!("Cars/{id}/{id}.sgc")), b"model");

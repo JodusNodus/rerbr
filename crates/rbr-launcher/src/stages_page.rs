@@ -104,7 +104,8 @@ impl Form {
     /// Every stage: its details, the stages added and their removal.
     pub fn stages_page(&mut self, ui: &mut egui::Ui) {
         self.stages_page.browser.start_page(self.map);
-        let added = (0..self.catalog.maps.len()).filter(|&i| self.added_to(i).is_some()).count();
+        let packs = self.pack_stages();
+        let added = (0..self.catalog.maps.len()).filter(|&i| self.added_to(i).is_some_and(|dir| dir != packs)).count();
         self.stages_page.browser.heading = format!("{} stages · {added} added by you", self.catalog.maps.len());
         let physics_saves = self.physics_saves();
         let profile = self.championship.profile.clone();
