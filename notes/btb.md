@@ -375,8 +375,9 @@ Evidence: the reverse-engineering report of `rbr_rx.dll` (Q2). Code: `rbr_btb::s
   placements in the world (`placed::crowns`, binding 22: RSF trees are cards of 8 to 30 vertices whose crowns form only
   across objects), and its own baked ambient: every placement is expanded into packs of its own for the sky occlusion
   and bounce bakes, read back into 16 bytes a placed vertex (binding 21, `placed::Ambient`) and dropped. Exact within
-  2 M placed vertices (`EXACT_VERTICES`, 32 MB, the smallest models first); past that a placement takes one probe
-  (the middle of its box, facing up) and its model's own crowns (DiRT Rally Finland route_0: 199 of 367 models exact,
+  2 M placed vertices (`EXACT_VERTICES`, 32 MB, the smallest models first); past that a placement takes the mean of
+  two probes (the middle of its box and over it at its top, facing up; the middle alone until 24 Dec 2026: every tree past
+  the limit, trunk and all, was as dark as its innermost leaves, most of a track maker stage's) and its model's own crowns (DiRT Rally Finland route_0: 199 of 367 models exact,
   2.1 M records). `sunlit` and `stage_lamps` take the instanced groups too (golden hour flipped 6.78 to 18.23 h
   without). Not taken: the bounce's surface draw (trees send no light down), `relight::fit` (Stoccareddo II's strength
   0.547 to 0.476, RMSE 0.00 on the shot), grass occluders (excluded by eligibility).

@@ -11,14 +11,11 @@ use std::sync::atomic::AtomicBool;
 
 use rbr_btb::track;
 
-use super::{wanted, Ctx, Found, Item, Kind};
+use super::{wanted, Ctx, Found, Item, Kind, PROGRAMS};
 use crate::archive::{safe_folder, within};
 use crate::content::source::{Entry, Source};
 use crate::content::{stem, Goto, Outcome, Refresh};
 use crate::job::{Counter, Report, Temp};
-
-/// File endings that are never copied.
-const SKIPPED: [&str; 9] = ["exe", "dll", "msi", "bat", "cmd", "com", "scr", "sh", "so"];
 
 /// A BTB stage's files, by name (ignoring case).
 const STAGE_FILES: [&str; 4] = ["track.ini", "objectlist.ini", "objects.zip", "textures.zip"];
@@ -112,7 +109,7 @@ pub fn add_stage(
     if taken(tracks, &name) {
         return Err("already added".into());
     }
-    let wanted = wanted(src, dir, &SKIPPED);
+    let wanted = wanted(src, dir, &PROGRAMS);
     let pairs: Vec<(Vec<String>, Vec<String>)> =
         wanted.iter().map(|e| (e.path.clone(), e.path[dir.len()..].to_vec())).collect();
     fs::create_dir_all(tracks).map_err(|e| format!("{}: {e}", tracks.display()))?;
@@ -122,17 +119,7 @@ pub fn add_stage(
     let mut count = Counter { step: "Adding BTB stage", done: 0, total, report, cancel };
     count.add(0)?;
     src.extract(&pairs, &staged, &mut |n| count.add(n))?;
-    fs::create_dir_all(&staged).map_err(|e| format!("{}: {e}", staged.display()))?;
-    if !track::is_track_folder(&staged) {
-        return Err(
-            "not a BTB stage: track.ini, objectlist.ini, Objects.zip and Textures.zip were not all there".into()
-        );
-    }
-    let shown = match track::scan_dir(&temp.0).into_iter().next() {
-        Some(Ok(track)) => Some(track.info.name.trim().to_owned()).filter(|n| !n.is_empty()).unwrap_or(track.name),
-        Some(Err((_, e))) => return Err(format!("the stage doesn't open: {e}")),
-        None => return Err("the stage doesn't open".into()),
-    };
+    let shown = opens(&temp.0, &staged)?;
     let dest = tracks.join(&name);
     // The name could have been taken since: never over an existing stage.
     if dest.exists() {
@@ -140,6 +127,21 @@ pub fn add_stage(
     }
     fs::rename(&staged, &dest).map_err(|e| format!("{}: {e}", dest.display()))?;
     Ok(Added { folder: name, name: shown })
+}
+
+/// The name of the stage copied to `staged`, the only one in `dir`, once it is whole and opens.
+pub(super) fn opens(dir: &Path, staged: &Path) -> Result<String, Fail> {
+    fs::create_dir_all(staged).map_err(|e| format!("{}: {e}", staged.display()))?;
+    if !track::is_track_folder(staged) {
+        return Err(
+            "not a BTB stage: track.ini, objectlist.ini, Objects.zip and Textures.zip were not all there".into()
+        );
+    }
+    match track::scan_dir(dir).into_iter().next() {
+        Some(Ok(track)) => Ok(Some(track.info.name.trim().to_owned()).filter(|n| !n.is_empty()).unwrap_or(track.name)),
+        Some(Err((_, e))) => Err(format!("the stage doesn't open: {e}")),
+        None => Err("the stage doesn't open".into()),
+    }
 }
 
 #[cfg(test)]

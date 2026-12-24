@@ -1,9 +1,9 @@
 # ReRBR cars
 
 A car in ReRBR is one folder: a description of the car (`car.json`), one 3D model, and optionally an engine sound
-and liveries. This page defines that folder. It holds for the cars ReRBR ships (the built-in cars) and for cars a
-player adds. `rbr-launcher`'s test `the_built_in_cars_follow_the_car_definition` checks every built-in car against
-the rules marked **checked**.
+and liveries. This page defines that folder. It holds for the cars ReRBR ships, built in or as a pack, and for cars a
+player adds. `rbr-launcher`'s test `the_built_in_cars_follow_the_car_definition` checks every car with a model in
+`data/cars/` against the rules marked **checked**.
 
 ## The folder
 
@@ -36,12 +36,12 @@ vw-golf-ii-gti-16v-gra/
   `cars\<id>\textures\<file>` and each file is there.
 - **Paint and liveries (checked).** The model's own textures are its first paint. Each further livery is
   `skins/<livery>/textures/` with only the textures that differ, each replacing one of the model's by name. The
-  launcher offers them by folder name beside "Original". Our cars' own paint is plain, the Golf's
+  launcher offers them by folder name beside "Original". Our cars' own paint is plain, the Golf's and the Lancia's
   red, the Alpine's blue and the Sierra's white; each has the livery `heritage`, after its period works car.
 - **Sound (checked).** `Engine/` holds seamless loops at steady rpm: `ext` as heard outside or `int` in the car, `on` or
   `off` the throttle, mono OGG Vorbis at 44.1 kHz, at least two rpm for each of the four. A loop holds a whole number of
   engine cycles (two turns each) and starts at the same crank angle as the others, so they cross over in step.
-  The game crossfades them over the rpm and the throttle and sets the level itself. A built-in car has them; ours are
+  The game crossfades them over the rpm and the throttle and sets the level itself. The Golf's and the Alpine's are
   rendered by `scripts/engine-loops`, with no recording in them. A player's car may have an FMOD bank instead,
   `AudioFMOD/<name>.bank` with `<name>.strings.bank`, which wins over `Engine/`. With neither the car plays ReRBR's
   default engine bank, picked by `car.json`'s engine (idle, rev limit, turbo). A sound the player imports for the car or
@@ -53,6 +53,7 @@ The car description of `rbr-car-spec` (`notes/car-model.md`): `name`, `group`, `
 inertia, engine, driveline, suspension, tyres, brakes, aero, setups) and `lights`. **Checked:** it reads, and `name`,
 `group`, `year`, the drive layout and the gearbox are set: `driveline.gearbox_kind`, and for an `h_pattern` box
 `driveline.gear_engagement` (`synchro` or `dog`). Realistic shifting uses that gearbox; the player does not pick one.
+A `synchro` box's gear whine is quiet; any other's is a straight-cut box's.
 
 A setup named `default-<surface>` is what the car drives with there. Any other setup in `setups` (the `Circuit` ones) is
 listed on the launcher's setup lists by its name, read-only, on the surfaces of its variant, on the Physical profile. It
@@ -140,16 +141,24 @@ number in `car.json`.
 | --- | --- | --- |
 | Built-in car, source | `data/cars/<id>/` in the repository | us: `car.json` by hand, `Cars/` as a whole from the model's build |
 | Built-in car, installed | `<player>/vehicles/<id>/` | the launcher, from the copy embedded in it; replaced whenever the game's version of the car changes, so nothing there is the player's to edit |
+| A pack's car, source (the Lancia) | `data/cars/<id>/` in the repository, without `Cars/` | us; its model is in the pack alone |
+| A car from a ReRBR pack ([packs.md](packs.md)) | `<player>/official/vehicles/<id>/` | the launcher, from the pack; it stands for the built-in car of the same id |
 | A player's car | `<player>/vehicles/<id>/` | an import (Assetto Corsa: `ac-…`) or the player |
 
-The Blender files, source textures and converter of a built-in car's model are not in the repository. A new build of
-the model replaces `Cars/<id>/` as a whole. Models are large (the Golf's adds about 45 MB to the repository's
+The Blender files, source textures and converter of a built-in car's model are in our repository rerbr-cars, whose
+`./car build ID` makes the finished car, `./car put ID` replaces the model here and `./car pack ID` makes its pack
+([packs.md](packs.md)). `car.json`, `sources.md`, `MODEL.md` and `Engine/` are kept here alone. A new build of the model replaces `Cars/<id>/` as a whole. Models are large (the Golf's adds about 45 MB to the repository's
 history each time it changes), so commit one at a milestone, not at every iteration.
 
-## Adding a built-in car
+## Adding a car
 
-1. `data/cars/<id>/car.json` and `sources.md`.
-2. `data/cars/<id>/Cars/<id>/` from the model's build, and `MODEL.md`.
-3. `scripts/test.sh -p rbr-launcher -- builtin_cars`.
+A new car comes as a pack. Its model never goes into git here: it would stay in the repository's history and make the
+launcher larger for everyone. No code changes.
 
-No code changes: the launcher's build embeds every `data/cars/<id>/` that has a `Cars/` folder.
+1. Here, on a branch: `data/cars/<id>/car.json`, `sources.md` and `MODEL.md`, `Engine/` if it has its own sound, and a test
+   of its physics as `crates/rerbr-car-physics/tests/lancia_037_spec.rs`.
+2. In rerbr-cars: the model, then `./car build <id>` and `./car put <id> WORKTREE`, the worktree of that branch.
+3. `scripts/test.sh -p rbr-launcher -- builtin_cars` there checks it as a built-in car, since the build embeds every
+   `data/cars/<id>/` that has a `Cars/` folder; without an `Engine/` of its own the car plays the default bank. Then
+   remove `Cars/`, which git ignores.
+4. `./car pack <id>`, and its pictures in rerbr-content (its `AGENTS.md`).

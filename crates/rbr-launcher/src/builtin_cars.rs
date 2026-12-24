@@ -15,6 +15,7 @@ use rbr_ngp_car::fill::{self, Peer};
 use rerbr_builtin_cars::archive as embedded_archive;
 
 use crate::catalog::VEHICLES;
+use crate::official;
 
 /// The reference pack a built-in car's `ngp` namespace is filled from when the player has it, by car id: the pack
 /// the car's own physics was tuned on (`scripts/build-golf-car.sh` forces the same). Without it, the nearest pack.
@@ -101,12 +102,18 @@ pub fn sync(home: &Path, archive: &[u8], cars: &[(String, String)]) -> Vec<Strin
 }
 
 /// The built-in cars brought to this binary's versions ([`sync`] with the embedded archive), then their `ngp`
-/// namespaces filled where missing from the NGP packs in `corpus` ([`fill_missing`]). The errors.
+/// namespaces filled where missing from the NGP packs in `corpus` ([`fill_missing`]), and the installed packs' cars'
+/// too. A built-in car whose pack is installed ([`official`]) is left alone: the pack's is listed. The errors.
 pub fn update(home: &Path, corpus: &[PathBuf]) -> Vec<String> {
-    let cars = embedded();
+    let packs = official::Kind::Car.dir(home);
+    let mut cars = embedded();
+    cars.retain(|(id, _)| !packs.join(id).is_dir());
     let mut errors = sync(home, embedded_archive(), &cars);
-    let ids: Vec<&str> = cars.iter().map(|(id, _)| id.as_str()).collect();
-    errors.extend(fill_missing(home, &ids, corpus));
+    let ids: Vec<String> = cars.into_iter().map(|(id, _)| id).collect();
+    errors.extend(fill_missing(&home.join(VEHICLES), &ids, corpus));
+    let folders = std::fs::read_dir(&packs).into_iter().flatten().filter_map(Result::ok);
+    let ids: Vec<String> = folders.map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+    errors.extend(fill_missing(&packs, &ids, corpus));
     errors
 }
 
@@ -116,11 +123,10 @@ fn lacks_ngp(vehicles: &Path, id: &str) -> bool {
         .is_ok_and(|c| !c.namespaces.contains_key(rbr_ngp_car::NAMESPACE))
 }
 
-/// Fills the `ngp` namespace of each installed car of `ids` that lacks one, from the NGP packs in `corpus` (the
-/// peers are loaded only when a car needs it; none, nothing changes). The errors, one per car.
-pub fn fill_missing(home: &Path, ids: &[&str], corpus: &[PathBuf]) -> Vec<String> {
-    let vehicles = home.join(VEHICLES);
-    let needing: Vec<&str> = ids.iter().copied().filter(|id| lacks_ngp(&vehicles, id)).collect();
+/// Fills the `ngp` namespace of each car of `ids` in the folder `vehicles` that lacks one, from the NGP packs in
+/// `corpus` (the peers are loaded only when a car needs it; none, nothing changes). The errors, one per car.
+pub fn fill_missing(vehicles: &Path, ids: &[String], corpus: &[PathBuf]) -> Vec<String> {
+    let needing: Vec<&String> = ids.iter().filter(|id| lacks_ngp(vehicles, id)).collect();
     if needing.is_empty() {
         return Vec::new();
     }
@@ -130,7 +136,7 @@ pub fn fill_missing(home: &Path, ids: &[&str], corpus: &[PathBuf]) -> Vec<String
     if peers.is_empty() {
         return Vec::new();
     }
-    needing.iter().filter_map(|id| fill_installed(&vehicles, id, &peers).err().map(|e| format!("{id}: {e}"))).collect()
+    needing.iter().filter_map(|id| fill_installed(vehicles, id, &peers).err().map(|e| format!("{id}: {e}"))).collect()
 }
 
 /// Fills the installed car `id`'s `car.json` from `peers`: its reference pack when they hold it, else the nearest,
@@ -250,9 +256,11 @@ mod tests {
             assert!(!spec.name.trim().is_empty() && spec.group.is_some() && spec.year.is_some(), "{id}");
             assert!(spec.driveline.layout.is_some(), "{id}: no drive layout");
             assert!(crate::catalog::spec_gearbox(&spec.driveline).is_some(), "{id}: no gearbox kind and engagement");
-            // Its engine's sound.
+            // Its engine's sound, its own or the default bank's.
             let engine = car.join("Engine");
-            rbr_sound::fmod::FmodCar::load(&engine).unwrap_or_else(|e| panic!("{id}: {e}"));
+            if engine.exists() {
+                rbr_sound::fmod::FmodCar::load(&engine).unwrap_or_else(|e| panic!("{id}: {e}"));
+            }
             // Provenance and licence.
             assert!(car.join("sources.md").is_file(), "{id}: no sources.md");
             let about = std::fs::read_to_string(car.join("MODEL.md")).unwrap();
@@ -433,7 +441,7 @@ mod tests {
         let path = home.join(VEHICLES).join(id).join("car.json");
         let before = rbr_ngp_car::read_car(&path).unwrap();
         assert!(before.namespaces.is_empty());
-        assert_eq!(fill_missing(&home, &[id], &corpus), Vec::<String>::new());
+        assert_eq!(fill_missing(&home.join(VEHICLES), &[id.into()], &corpus), Vec::<String>::new());
         let after = rbr_ngp_car::read_car(&path).unwrap();
         // Packs there (the Golf's own or the nearest): the fill happened; none: the file stayed.
         let (peers, _) = fill::load_peers(&corpus);
@@ -448,7 +456,7 @@ mod tests {
         // The model beside it is untouched, and it lists as a car with physics now.
         assert!(home.join(VEHICLES).join(id).join("Cars/golf/golf.sgc").is_file());
         let bytes = std::fs::read(&path).unwrap();
-        assert_eq!(fill_missing(&home, &[id], &corpus), Vec::<String>::new());
+        assert_eq!(fill_missing(&home.join(VEHICLES), &[id.into()], &corpus), Vec::<String>::new());
         assert_eq!(std::fs::read(&path).unwrap(), bytes);
         let mut catalog = Catalog::default();
         catalog.add_vehicles(&home.join(VEHICLES), Path::new("/nonexistent"));
@@ -465,7 +473,7 @@ mod tests {
         install(&home, &zip, "golf", "1").unwrap();
         let path = home.join(VEHICLES).join("golf/car.json");
         let bytes = std::fs::read(&path).unwrap();
-        assert!(fill_missing(&home, &["golf"], &[home.join("no-packs")]).is_empty());
+        assert!(fill_missing(&home.join(VEHICLES), &["golf".into()], &[home.join("no-packs")]).is_empty());
         assert_eq!(std::fs::read(&path).unwrap(), bytes);
         std::fs::remove_dir_all(&home).unwrap();
     }

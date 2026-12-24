@@ -29,6 +29,8 @@ const FFB_PAGE: &str = "docs/force-feedback.md";
 const PHYSICAL_HELP: &str = "ReRBR simulates the tyres, suspension, drivetrain and damage of every car. \
                              Times, ghosts, replays and championships are kept separately from NGP.";
 const NGP_HELP: &str = "Original NGP 7.4.778 physics. Requires NGP data for the car.";
+/// What NGP 7 is, for a player without it.
+const NGP_WHAT: &str = "Another car model: Richard Burns Rally's physics mod, version 7.4.778.";
 
 impl PhysicsProfile {
     /// `rbr-standalone`'s arguments for it on `car`: none for NGP 7's, so its command lines stay as they were; else
@@ -131,34 +133,47 @@ impl Choice for PhysicsProfile {
     }
 }
 
-/// Keep the saved choice separate from an explicit session override.
+/// NGP 7's row while it can't drive: what it is, the `problem`, and its download when it can be had (`offered`). Whether
+/// that was pressed.
+pub fn ngp_row(rows: &mut kit::Rows, problem: &str, offered: bool) -> bool {
+    rows.full(|ui| {
+        kit::label_over(ui, "NGP 7 (optional)", &format!("{NGP_WHAT} {problem}"), crate::theme::TEXT_3, 170.0);
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            offered && ui.button("Download NGP 7…").clicked()
+        })
+        .inner
+    })
+}
+
+/// The Physics group: the car model, a choice once NGP 7 can drive (no `ngp_problem`), else our own with [`ngp_row`].
+/// Whether NGP's download was asked for. The saved choice stays separate from an explicit `session` override.
 pub fn settings_section(
     ui: &mut Ui,
     physics: &mut PhysicsProfile,
     session: Option<PhysicsProfile>,
-    ffb: &mut rbr_input::ffb::Options,
-) {
+    ngp_problem: Option<&str>,
+    offered: bool,
+) -> bool {
     if kit::group_label(ui, "Physics", Some("Compare models")) {
         crate::crash::open(format!("{DOCS}{PHYSICS_PAGE}").as_ref());
     }
-    kit::panel(ui, |rows| {
-        rows.row("Car model", |ui| {
-            kit::segmented(
-                ui,
-                "physics",
-                physics,
-                &[(PhysicsProfile::Ngp, "NGP 7"), (PhysicsProfile::Physical, PhysicsProfile::Physical.label())],
-            );
+    let ours = PhysicsProfile::Physical;
+    let download = kit::panel(ui, |rows| {
+        rows.row("Car model", |ui| match ngp_problem {
+            None => _ = kit::segmented(ui, "physics", physics, &[(PhysicsProfile::Ngp, "NGP 7"), (ours, ours.label())]),
+            Some(_) => _ = ui.label(ours.label()),
         });
-        match *physics {
-            PhysicsProfile::Ngp => rows.hint(NGP_HELP),
-            PhysicsProfile::Physical => rows.hint(PHYSICAL_HELP),
-        }
+        rows.hint(if ngp_problem.is_none() && *physics == PhysicsProfile::Ngp { NGP_HELP } else { PHYSICAL_HELP });
+        ngp_problem.is_some_and(|problem| ngp_row(rows, problem, offered))
     });
     if let Some(session) = session {
         kit::status_dot(ui, WARN, &format!("Session override — {} (--physics {})", session.label(), session.name()));
     }
-    ui.add_space(12.0);
+    download
+}
+
+/// The force feedback's experiments.
+pub fn ffb_section(ui: &mut Ui, ffb: &mut rbr_input::ffb::Options) {
     kit::group_label(ui, "Experimental force feedback", None);
     kit::panel(ui, |rows| {
         experiment(rows, "Force feedback", "From the tyres", &mut ffb.tyres, FFB_HELP, FFB_PAGE);

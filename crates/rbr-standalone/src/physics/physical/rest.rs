@@ -20,6 +20,16 @@ pub(super) const CYLINDER_FIRES: u32 = 1;
 const DEFAULT_SENSITIVITY: f32 = 100.0;
 /// `rad/s` per rpm (`0.1047..`), as NGP's engine init applies it to the idle speed.
 const RPM: f32 = 0.104_719_76;
+/// The teeth of a gear and its pinion together. A gearbox's pairs share their shafts' distance, so their sums are near
+/// one value: 49 in the median of 118 NGP packs, 46 to 49 in each of the gears 1 to 5.
+const PAIR_TEETH: f64 = 49.0;
+
+/// The pinion teeth the sound's whine takes for a gear or final drive of `ratio` (the spec has no tooth counts). They
+/// rise evenly as the ratios fall; the nearest fraction to each ratio alone (`rbr_ngp_car::fill::teeth`) gave the
+/// A110 13, 10, 11, 25 and 29, the whine an octave up from 3rd to 4th.
+pub(super) fn pinion_teeth(ratio: f64) -> u32 {
+    (PAIR_TEETH / (1.0 + ratio.abs())).round() as u32
+}
 
 /// The voltage at the crank's speed, rad/s; the engine charges from the speed it catches at.
 pub(super) fn volts(engine_speed: f32, cranking: bool) -> f32 {
@@ -67,7 +77,7 @@ impl Rest {
             surface: index,
             sensitivity: rbr_world::ffb_curve::sensitivity(base, index, percent),
             sound: NgpSound { gear_load_cap: cap, diff_load_cap: cap * 10.0, min_rpm: misfire / RPM, idle_rpm: idle },
-            diff_teeth: spec.driveline.final_drive.map_or(0, |ratio| rbr_ngp_car::fill::teeth(ratio).0),
+            diff_teeth: spec.driveline.final_drive.map_or(0, pinion_teeth),
         }
     }
 }
@@ -81,7 +91,14 @@ impl Default for Rest {
 
 #[cfg(test)]
 mod tests {
-    use super::{volts, Rest};
+    use super::{pinion_teeth, volts, Rest};
+
+    /// The A110's gears: pinions near the packs' 12, 15, 17, 21 and 23, none a jump from the last.
+    #[test]
+    fn the_pinions_rise_evenly_through_the_gears() {
+        assert_eq!([3.615, 2.5, 1.909, 1.48, 1.138].map(pinion_teeth), [11, 14, 17, 20, 23]);
+        assert_eq!(pinion_teeth(-3.077), 12, "reverse, whichever sign");
+    }
 
     /// A healthy car charges, rests or cranks, and never lights the battery lamp (under 10 V).
     #[test]

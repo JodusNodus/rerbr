@@ -52,6 +52,10 @@ Every source is faithful except the divergences documented as ours in each modul
 Mechanics in `engine.rs` (inputs, bank, slew, crossfade, grains, `MixScale`, output filter), reflections in
 `reflections.rs`, whine/turbo/blow-off in `car.rs`.
 
+- Gear and diff whine (`car.rs`; levels are game feel): the dog box's boost plays unless the spec says `gear_engagement: synchro`
+  (then 0.5 against 1.8, 11 dB down). The physical car's pinion teeth come from pairs of 49 (`physical::rest::pinion_teeth`; the
+  median of 118 NGP packs). The nearest fraction to each ratio alone jumped between gears: the A110's whine went from 630 Hz in
+  3rd to 1313 Hz in 4th, 7 dB over the engine there; now 973 and 1050 Hz, 6 and 3 dB under it (a replay, in the car).
 - All 8 cars use `subaru.eng`; four of the other `.eng` files cannot load in 1.02 (not in code).
 - Output is `E30Engine::Vf08` (0x4cebc0; in-car filter at 0x4ced95, `mixer::INSIDE_CUTOFF`): in the car the 400 Hz low-pass at gain 2 (`InsideCutFrequency` is not read); outside the dry block plus its low-passed self above 2500 rpm.
 - Roadside reflections (ours, realism; tuning is game feel): with a stage loaded the two reflection taps follow the

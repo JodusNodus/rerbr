@@ -371,6 +371,9 @@ fn start_sound(
                 // The distance the standalone's markers call at (the launcher's setting).
                 rbr_render::sound::use_codriver(player, data, stage, choice, args::callout_time(live));
             }
+            if let (Some(player), Some(spec)) = (&mut player, &args.pack_car.spec) {
+                player.set_synchro(rbr_sound::car::synchro(spec));
+            }
             let volumes = args.pack_car.volumes.unwrap_or_default();
             if let (Some(player), Some(mut car)) = (&mut player, default_bank) {
                 car.set_volumes(volumes);

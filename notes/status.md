@@ -9,8 +9,8 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
 
 - **Physics:** the default NGP 7.4.778 profile runs the [Rust step](../crates/rbr-physics/src/step) against recorded
   drives. `crates/rbr-physics/ports.csv` lists the ports. The port is frozen (2026-12-22 decision below).
-- **Physical car:** Settings > General > Physics offers NGP 7 by default and [Experimental (Physical)](physical-car.md)
-  for every car (retail slots from NGP's archive). The NGP-based experimental profiles were retired 2026-12-22
+- **Physical car:** Settings > General > Physics offers NGP 7 by default and [Experimental (Physical)](physical-car.md),
+  the only one without NGP (2026-12-24), for every car (retail slots from NGP's archive). The NGP-based experimental profiles were retired 2026-12-22
   (the `ngp-frozen` build runs them); `--physics` takes `ngp` or `physical` only.
 - **Load path:** 1.02 data words are built in (`rbr_formats::exe_data`). NGP reads `physics.rbz` and tables from the
   verified NGP 7.4.778 DLL. `rbr-standalone --boot` requires `--ngp-physics` except with `--physics physical`.

@@ -9,6 +9,7 @@ use rbr_gameplay::weather::{Draws, Preset};
 use rbr_session::LapBook;
 
 use crate::get_page::GetMore;
+use crate::official;
 use crate::pages::Page;
 use crate::stage_browser::{self, Action, StageBrowser, StageRow};
 use crate::Form;
@@ -73,12 +74,17 @@ fn remove_added(tracks: &Path, folder: &Path) -> Result<(), String> {
 }
 
 impl Form {
-    /// Whether map `index` is a stage added to `<files>/tracks/`.
-    fn is_added(&self, index: usize) -> bool {
-        let tracks = self.here().join(rbr_btb::player::TRACKS);
-        let folder =
-            self.catalog.maps.get(index).and_then(|m| m.community().map(|s| &s.folder).or(m.btb().map(|b| &b.folder)));
-        folder.is_some_and(|f| f.starts_with(tracks))
+    /// The folder the player's stage at `index` is in: `<files>/tracks/` or the packs' (`official`). None for another
+    /// source's stage.
+    fn added_to(&self, index: usize) -> Option<PathBuf> {
+        let map = self.catalog.maps.get(index)?;
+        let folder = map.community().map(|s| &s.folder).or(map.btb().map(|b| &b.folder))?;
+        [self.here().join(rbr_btb::player::TRACKS), self.pack_stages()].into_iter().find(|dir| folder.starts_with(dir))
+    }
+
+    /// The installed stage packs' folder.
+    fn pack_stages(&self) -> PathBuf {
+        official::Kind::Stage.dir(&self.here())
     }
 
     /// Lists every map for the Stages page: the circuits too, each with its reason not to start.
@@ -86,7 +92,8 @@ impl Form {
         let rows = (self.catalog.maps.iter().enumerate())
             .map(|(i, map)| {
                 let mut row = StageRow::new(i, map, self.catalog.availability(&self.season, map).err());
-                row.added = self.is_added(i);
+                let dir = self.added_to(i);
+                (row.added, row.pack) = (dir.is_some(), dir == Some(self.pack_stages()));
                 row.circuit = self.is_timed_circuit(i);
                 row
             })
@@ -97,7 +104,8 @@ impl Form {
     /// Every stage: its details, the stages added and their removal.
     pub fn stages_page(&mut self, ui: &mut egui::Ui) {
         self.stages_page.browser.start_page(self.map);
-        let added = (0..self.catalog.maps.len()).filter(|&i| self.is_added(i)).count();
+        let packs = self.pack_stages();
+        let added = (0..self.catalog.maps.len()).filter(|&i| self.added_to(i).is_some_and(|dir| dir != packs)).count();
         self.stages_page.browser.heading = format!("{} stages · {added} added by you", self.catalog.maps.len());
         let physics_saves = self.physics_saves();
         let profile = self.championship.profile.clone();
@@ -156,16 +164,15 @@ impl Form {
         }
     }
 
-    /// Removes the added stage at `index` of the catalog: its folder in `<files>/tracks/`, then the catalog and the
+    /// Removes the added stage at `index` of the catalog: its folder in `<files>/`, then the catalog and the
     /// lists without it. Its records and ghosts stay.
     fn remove_stage(&mut self, index: usize) {
-        let Some(folder) = (self.is_added(index))
-            .then(|| self.catalog.maps[index].clone())
-            .and_then(|m| m.community().map(|s| s.folder.clone()).or(m.btb().map(|b| b.folder.clone())))
-        else {
+        let Some(dir) = self.added_to(index) else { return };
+        let map = &self.catalog.maps[index];
+        let Some(folder) = map.community().map(|s| s.folder.clone()).or(map.btb().map(|b| b.folder.clone())) else {
             return;
         };
-        if let Err(e) = remove_added(&self.here().join(rbr_btb::player::TRACKS), &folder) {
+        if let Err(e) = remove_added(&dir, &folder) {
             self.status = e;
             return;
         }
@@ -175,6 +182,12 @@ impl Form {
             .retain(|m| m.community().is_none_or(|s| s.folder != folder) && m.btb().is_none_or(|b| b.folder != folder));
         self.map = self.catalog.maps.iter().position(|m| m.number == selected).unwrap_or(0);
         self.list_maps();
+        self.packs = official::installed(&self.here());
+        // The pack's stage the player's own copy stood for is listed again.
+        if folder.file_name().is_some_and(|name| self.pack_stages().join(name).is_dir()) {
+            self.save();
+            self.reload = true;
+        }
     }
 }
 

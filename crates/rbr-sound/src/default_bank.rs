@@ -235,6 +235,9 @@ mod tests {
             EngineParams { cylinders: 4, boxer: false, idle_rpm: 1100.0, max_rpm: 8000.0, turbo: false }
         );
         assert_eq!(params.kind(), EngineType::I4);
+        // The 037 has no loops of its own: its compressor is no turbo, so it plays the race four's.
+        let lancia = path.with_file_name("").join("../lancia-rally-037-grb/car.json");
+        assert_eq!(EngineParams::for_spec_file(&lancia).unwrap().kind(), EngineType::I4);
         // A spec without an engine takes the fallbacks.
         let mut spec = rbr_car_spec::car::Car::read(&path).unwrap();
         spec.engine = Default::default();

@@ -686,6 +686,7 @@ impl Form {
         let root = self.game_root();
         self.catalog.set_community_cars(&self.paths.data, &root, &self.cars_dir());
         self.catalog.add_vehicles(&self.vehicles_dir(), &self.paths.data);
+        self.catalog.add_pack_cars(&crate::official::Kind::Car.dir(&self.here()), &self.paths.data);
         self.list_cars();
         self.adding =
             Adding { job: self.adding.job.take(), status: self.adding.status.take(), ..Adding::new(&self.cars_dir()) };

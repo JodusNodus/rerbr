@@ -222,11 +222,11 @@ fn newer(current: &str, body: &str) -> Option<Release> {
     Some(Release { tag: tag.to_owned(), notes: release["body"].as_str().unwrap_or_default().replace("\r\n", "\n") })
 }
 
-type Key<'a> = (Vec<u64>, bool, Vec<(bool, u64, &'a str)>);
+pub(crate) type Key<'a> = (Vec<u64>, bool, Vec<(bool, u64, &'a str)>);
 
 /// A version's order: the numbers, then a release above its pre-releases, then the pre-release's parts (a number
 /// below a word, as in semver).
-fn key(version: &str) -> Option<Key<'_>> {
+pub(crate) fn key(version: &str) -> Option<Key<'_>> {
     let (core, pre) = version.split_once('-').map_or((version, None), |(c, p)| (c, Some(p)));
     let numbers = core.split('.').map(|n| n.parse().ok()).collect::<Option<Vec<u64>>>()?;
     let parts =

@@ -22,7 +22,7 @@ use crate::screen_page::{
     TRIPLE_DIAGONAL_DEFAULT, TRIPLE_DISTANCE_DEFAULT,
 };
 use crate::setup_page::SetupPage;
-use crate::{install, preview, Form, Paths, Start};
+use crate::{install, official, preview, Form, Paths, Start};
 
 use super::weather::WeatherChoice;
 use super::{pick_car, Settings, DEFAULT_SIZE};
@@ -87,7 +87,8 @@ pub fn load(start: &Start, mut settings: Settings) -> Result<Form, String> {
     catalog.hide_unlisted();
     let root = paths.game_root();
     catalog.set_community_stages(&labelled_roots(&labelled, &root));
-    catalog.add_tracks_folder(&here.join(rbr_btb::player::TRACKS));
+    catalog.add_tracks_folder(&official::Kind::Stage.dir(here), official::SOURCE);
+    catalog.add_tracks_folder(&here.join(rbr_btb::player::TRACKS), crate::sources::PLAYER);
     catalog.add_classic_stages(&here.join(rbr_btb::player::TRACKS));
     catalog.set_community_cars(&paths.data, &root, &here.join(crate::car_packs::DIR));
     // The built-in cars are brought to this binary's versions (and their NGP physics filled) before the scan of
@@ -97,8 +98,10 @@ pub fn load(start: &Start, mut settings: Settings) -> Result<Form, String> {
         errors.iter().for_each(|e| eprintln!("launcher: built-in cars: {e}"));
     }
     catalog.add_vehicles(&here.join(crate::catalog::VEHICLES), &paths.data);
+    catalog.add_pack_cars(&official::Kind::Car.dir(here), &paths.data);
     move_renamed_keys(&mut settings, &catalog.renamed);
     catalog.offer(&catalog::ngp_cars(Path::new(&or_folder(settings.ngp_physics.as_deref(), &folder.ngp_physics))));
+    let packs = official::installed(here);
     let data = Data::new(&paths.data, paths.patch.clone()).with_layers(paths.layers.clone());
     let season = Season::load();
     // Without an install the form loads with an empty catalog (no maps, no cars): Start stays blocked by the
@@ -111,6 +114,7 @@ pub fn load(start: &Start, mut settings: Settings) -> Result<Form, String> {
     let mut form = Form::new(catalog, &settings, paths, data, season, folder);
     form.sources = sources;
     form.no_install = no_install;
+    form.packs = packs;
     Ok(Form { session_physics: start.physics, ..form })
 }
 
@@ -293,6 +297,7 @@ impl Form {
             setup_from: Page::Drive,
             setup_car: None,
             get_more: None,
+            pack_view: None,
             cars_page: Default::default(),
             stages_page: Default::default(),
             setup: SetupPage::new(settings.setups.clone()),
@@ -418,6 +423,7 @@ impl Form {
             hdr_paper_white: settings.hdr_paper_white.unwrap_or(0),
             hdr_peak: settings.hdr_peak.unwrap_or(0),
             perf_log: settings.perf_log.unwrap_or(false),
+            packs: Vec::new(),
             start_time: settings.start_time.unwrap_or_default(),
             wipers: settings.wipers.unwrap_or_default(),
             circuit: crate::circuit_page::CircuitPage::from_settings(
@@ -438,6 +444,7 @@ impl Form {
             ngp_dll: crate::ngp_dll::Choice::new(settings.ngp_dll.clone().unwrap_or_default()),
             // Filled by `list_cars`.
             ngp_revision: None,
+            ngp_problem: None,
             ngp_label: String::new(),
             ngp_cars: Vec::new(),
             marker,
