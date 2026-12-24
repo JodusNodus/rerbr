@@ -26,6 +26,14 @@ const CAR_ASSIST_COUNTDOWN: usize = 0x15e4;
 const CAR_ASSIST_FLIPPED: usize = 0x9f0;
 const CAR_ASSIST_OVERRIDE: usize = 0x1670;
 
+/// `CCar` +0x1450, the driver's seat spring's host: its torso's and its head's offsets, which the crew leans by and the
+/// in-car views shake by (`playback/drive.rs`).
+const CAR_SEAT_TORSO: usize = 0x1450 + 0x90;
+pub(super) const CAR_SEAT_HEAD: usize = 0x1450 + 0x70;
+/// The gear-change word while a gear goes in: between the click's threshold (0.001) and the one a bank with its own gear
+/// sound sets (1, `rbr_sound::fmod`), as NGP's 0.45 to 1.
+const GEAR_WORD: f32 = 0.5;
+
 /// The spec's gearing the reads need beside the contract: the total ratios (gear × final drive) of the forward
 /// gears and of reverse, the driven wheels and the wheels' radii (the engine speed the gear gives, the gearbox
 /// record).
@@ -126,7 +134,7 @@ pub(super) fn tyre_views(reports: &[Option<rerbr_tyre_model::tread::Report>; 4])
 
 impl Physical {
     /// The frame's car and wheel blocks (FRM1's body after the header and control): the pose, the drive-line
-    /// parameter and the brake at the offsets the viewer reads, the rest zero.
+    /// parameter, the brake and the driver in the seat at the offsets the viewer reads, the rest zero.
     pub fn frame_bytes(&self) -> Vec<u8> {
         let mut body = vec![0; CAR_BYTES + WHEELS * WHEEL_BYTES];
         pose::put_car_pose(&mut body[..CAR_BYTES], &self.pose());
@@ -136,6 +144,11 @@ impl Physical {
         body[CAR_ASSIST_COUNTDOWN..CAR_ASSIST_COUNTDOWN + 4].copy_from_slice(&countdown.to_le_bytes());
         body[CAR_ASSIST_FLIPPED..CAR_ASSIST_FLIPPED + 4].copy_from_slice(&u32::from(flipped).to_le_bytes());
         body[CAR_ASSIST_OVERRIDE..CAR_ASSIST_OVERRIDE + 4].copy_from_slice(&held.to_le_bytes());
+        for (at, offset) in [(CAR_SEAT_TORSO, self.seat.torso()), (CAR_SEAT_HEAD, self.seat.head())] {
+            for (word, v) in body[at..at + 12].chunks_exact_mut(4).zip(offset) {
+                word.copy_from_slice(&v.to_le_bytes());
+            }
+        }
         for (k, wheel) in self.wheels().iter().enumerate() {
             let at = CAR_BYTES + k * WHEEL_BYTES;
             pose::put_wheel_pose(&mut body[at..at + WHEEL_BYTES], &wheel.pose);
@@ -195,7 +208,8 @@ impl Physical {
     /// Fiesta Rally2 drive under NGP: `p[0]` the engine speed, `p[2]` the driven wheels' spin, `p[6]` the clutch's
     /// torque, `p[7]` that times the total ratio): the gearbox input speed, the gear's pinion teeth, the driven
     /// wheels' mean spin and the loads, the clutch's torque at the crank and at the diff. The diff's tooth word
-    /// `p[3]` is the final drive's pinion teeth, from its ratio as the gears' ([`rest::pinion_teeth`]). The engine's other words are a healthy engine's (no misfire, every cylinder firing, the turbo's are the
+    /// `p[3]` is the final drive's pinion teeth, from its ratio as the gears' ([`rest::pinion_teeth`]), and `p[8]` the
+    /// gear change's, up for a moment as the gear goes in (the click). The engine's other words are a healthy engine's (no misfire, every cylinder firing, the turbo's are the
     /// engine model's, set by the picture), the battery [`Physical::volts`], the brakes a healthy car's. The tyre
     /// blocks, the dampers and the strut velocities are ours too ([`tyre_block`], [`damper_words`]), each wheel's slot and owner id its number.
     pub fn sound(&self) -> Sound {
@@ -217,6 +231,7 @@ impl Physical {
         sound.drivetrain[2] = self.gearing.drive_speed(&self.car.wheels()).to_bits();
         sound.drivetrain[6] = clutch.abs().to_bits();
         sound.drivetrain[7] = (clutch * self.gearing.total(drive.gear)).abs().to_bits();
+        sound.drivetrain[8] = if self.gear_word > 0.0 { GEAR_WORD } else { 0.0 }.to_bits();
         // The starter word NGP's drive writes (`speed_factor`, 1 as a crank begins on a full battery, falling as it drains):
         // ours has no battery, so 1 while the starter turns the engine and a moment after ([`STARTER_WORD_HOLD`]); the
         // ignition sound reads its rise from 0.

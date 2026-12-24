@@ -13,6 +13,7 @@ use super::doors::Doors;
 use super::payload::{car_damage, Gearing};
 use super::place::{lane_test, on_ground};
 use super::rest::Rest;
+use super::seat::Seat;
 use crate::physics::contacts::{Contacts, StageObjects, StepContacts};
 use crate::physics::rescue::Rescue;
 use crate::physics::walls::Walls;
@@ -62,6 +63,10 @@ pub struct Physical {
     doors: Doors,
     /// Seconds the starter's word stays up after the starter last turned the engine ([`STARTER_WORD_HOLD`]).
     pub(super) starter_word: f32,
+    /// Seconds the gear-change word stays up after a gear went in or out ([`GEAR_WORD_HOLD`]).
+    pub(super) gear_word: f32,
+    /// The driver in the seat, for the picture.
+    pub(super) seat: Seat,
     /// The outside assistance (the call for help, the fall rescue) the game's step runs ([`super::game::PhysicalStep`]).
     pub(super) rescue: Rescue,
     /// A script character's box was reached since the game's step took it ([`Physical::take_character_hit`]).
@@ -101,6 +106,8 @@ impl Physical {
             damage: None,
             doors: Doors::default(),
             starter_word: 0.0,
+            gear_word: 0.0,
+            seat: Seat::default(),
             rescue: Rescue::default(),
             character_hit: false,
             walls: Walls::default(),
@@ -289,6 +296,8 @@ impl Physical {
         self.hint = self.line.progress(self.pose().position, hint);
         self.control = CarControl::default();
         self.aids.reset();
+        self.gear_word = 0.0;
+        self.seat = Seat::default();
     }
 
     /// The car's own step, with what stands against its wheels.
@@ -308,7 +317,7 @@ impl Physical {
                 self.car.kill_engine();
             }
         }
-        let control = self.control;
+        let (control, gear) = (self.control, self.car.drive().gear);
         self.step_car(dt, &control, world);
         if self.car.engine_heat().failure().is_some() {
             if let Some(damage) = self.damage.as_mut() {
@@ -317,6 +326,7 @@ impl Physical {
         }
         self.starter_word =
             if self.car.drive().cranking { STARTER_WORD_HOLD } else { (self.starter_word - dt).max(0.0) };
+        self.gear_word = if self.car.drive().gear != gear { GEAR_WORD_HOLD } else { (self.gear_word - dt).max(0.0) };
         self.fold_texture(dt, world);
         if let Some(contacts) = self.contacts.as_mut() {
             let hit = contacts.step(dt, &mut self.car, world);
@@ -358,6 +368,7 @@ impl Physical {
         self.hint = self.line.progress(self.pose().position, self.hint);
         let latched = self.damage.as_ref().map_or([true; 2], Damage::doors_latched);
         self.doors.step(dt, &self.pose(), latched);
+        self.seat.step(dt, &self.pose());
     }
 
     /// The side doors' hinge angles, for the picture.
@@ -481,6 +492,10 @@ impl Physical {
 /// the word once), so the word would be missed.
 const STARTER_WORD_HOLD: f32 = 0.1;
 
+/// Ours (G, presentation): how long the sound's gear-change word stays up after the gear changed, s: long enough for the
+/// next picture to read it (a step is shorter than a picture), gone before the next shift, whose click is its rise.
+const GEAR_WORD_HOLD: f32 = 0.03;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -572,6 +587,37 @@ mod tests {
         assert!(car.tyres().iter().all(|t| t.wear > 0.0), "{:?}", car.tyres());
         car.place(Some((&mut world, STEP)));
         assert_eq!(car.digest(), first);
+    }
+
+    /// A shift raises the sound's gear-change word for a moment, and braking moves the driver's head forward in the frame's
+    /// seat words; a placement leaves neither.
+    #[test]
+    fn a_shift_clicks_once_and_braking_moves_the_driver() {
+        let spec = golf();
+        let height = rerbr_car_physics::build(&spec).expect("the Golf builds").origin_height_at_init();
+        let start = CarPose { position: [0.0, 0.0, height], orientation: [0.0, 0.0, 0.0, 1.0], velocity: [0.0; 3] };
+        let mut car = physical(&spec, start);
+        let mut world = WallPlane::new(None);
+        let dt = 1.0 / 720.0;
+        let click = |car: &Physical| f32::from_bits(car.sound().drivetrain[8]);
+        let head = |car: &Physical| {
+            rbr_recording::read_f32(&car.frame_bytes(), super::super::payload::CAR_SEAT_HEAD + 4).unwrap()
+        };
+        let mut rises = 0;
+        for k in 0..720 {
+            let was = click(&car);
+            // Up into first, NGP's flag for one step.
+            let flags = u32::from(k == 100);
+            car.step(dt, CarControl { flags, clutch: 1.0, ..CarControl::default() }, &mut world);
+            rises += u32::from(was == 0.0 && click(&car) > 0.0);
+        }
+        assert_eq!((car.car.drive().gear, rises, click(&car)), (1, 1, 0.0));
+        car.place_at(CarPose { velocity: [0.0, -20.0, 0.0], ..start }, 0.0, None);
+        assert_eq!((click(&car), head(&car)), (0.0, 0.0));
+        for _ in 0..720 {
+            car.step(dt, CarControl { brake: 1.0, clutch: 1.0, ..CarControl::default() }, &mut world);
+        }
+        assert!((-0.05..-0.002).contains(&head(&car)), "{}", head(&car));
     }
 
     /// The dash's oil and voltage are the car's own, the sound's voltage the same one.
