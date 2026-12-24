@@ -25,8 +25,9 @@ use crate::{gvrc, kit, Form};
 
 type Fail = String;
 
-/// The list. `RERBR_CATALOGUE` names another one, for trying it before it is published: it needs our signature too.
-const URL: &str = "https://jodusnodus.github.io/rerbr-content/catalogue.txt";
+/// The list, as committed: the account's GitHub Pages redirect to its owner's own domain. `RERBR_CATALOGUE` names
+/// another one, for trying it before it is published: it needs our signature too.
+const URL: &str = "https://raw.githubusercontent.com/JodusNodus/rerbr-content/main/catalogue.txt";
 /// The Ed25519 keys whose signature the list may have.
 const KEYS: &[[u8; 32]] = &[[
     0xde, 0xcc, 0x1d, 0x18, 0x4f, 0x51, 0x8e, 0xc4, 0x72, 0x92, 0x96, 0xed, 0xe0, 0x8f, 0xef, 0x04, 0xac, 0xc8, 0x25,

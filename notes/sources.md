@@ -25,10 +25,10 @@ Direction agreed 2026-12-21, hosting and order 2026-12-24. Steps 1 and 2 are bui
   redistribution rights are checked per pack.
 - **Hosting.** A public GitHub repository, `rerbr-content`. Its git holds the manifests, the licences' texts, the
   catalogue and `publish.py`; the archives are release assets, one release per pack version (`<id>-1.2.0`). GitHub
-  allows under 2 GiB per file, with no limit on a release's size or on bandwidth. The catalogue is a file on the
-  repository's GitHub Pages, not the GitHub API, which limits calls per address. It holds full URLs, so archives can
-  move without a launcher update; only its own address is built in. Fallback: Cloudflare R2 (10 GB free, no
-  egress charge). No Git LFS (quotas), no server of our own.
+  allows under 2 GiB per file, with no limit on a release's size or on bandwidth. The catalogue is read as
+  committed, from `raw.githubusercontent.com`: not the GitHub API, which limits calls per address, nor GitHub Pages,
+  which redirects to the account's own domain. It holds full URLs, so archives can move without a launcher update; only
+  its own address is built in. Fallback: Cloudflare R2 (10 GB free, no egress charge). No Git LFS (quotas), no server of our own.
 - **Catalogue** (`official/catalogue.rs`). `catalogue.txt`: the Ed25519 signature in hex on the first line, then the
   JSON it signs, `{"packs": [...]}`, each entry the manifest's fields with `url`, `size` and `sha256`. A pack may have
   several versions: a launcher takes the newest it can use, so an old launcher keeps the last one made for it. The
