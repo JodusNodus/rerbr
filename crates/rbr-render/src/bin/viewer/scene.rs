@@ -811,7 +811,7 @@ fn load_dials(root: &Path, install: &Path, car: &str, stage: &mut Stage) -> Opti
         eprintln!("dials: config not drawn: {skip:?}");
     }
     if dials.is_some() {
-        eprintln!("dials: RBRHUD gauges of {car} drawn");
+        eprintln!("dials: gauges of {car} drawn");
     }
     dials
 }
