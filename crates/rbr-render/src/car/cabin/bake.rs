@@ -20,7 +20,7 @@ const RAYS_IN_ALL: f32 = 2e6;
 /// How far a ray looks, metres: past the car's length, so a ray that has not met the car by then is out of it.
 const REACH: f32 = 10.0;
 /// Where a ray starts, off its own face along the normal, metres.
-const START: f32 = 0.003;
+pub(super) const START: f32 = 0.003;
 /// How far the near occlusion looks, metres ([`Look::near`]): the cabin's own faces within it close a face in (the
 /// binnacle's hood over the dials, the footwells), each by how near it lies.
 const NEAR: f32 = 0.3;
@@ -176,20 +176,26 @@ pub fn bake(
         let rays = (each / crowd).clamp(RAYS[0], RAYS[1]) as usize;
         look(&faces, place, rays, (k as f32 * 0.618_034).fract(), &normals)
     });
-    let Bounced { points: bounced, fitted, lifts } = bounce::bake(interior, &points.of_vertex, &looks, textures);
-    let taken: Vec<[f32; 12]> = looks
+    let Bounced { points: bounced, dials, fitted, lifts } = bounce::bake(interior, &points.of_vertex, &looks, textures);
+    let dials = in_parallel(&points.places, |&place| dials.iter().map(|dial| dial.on(place, &faces)).sum::<Vec3>());
+    // The dials' light as one colour for the car and its share at each point.
+    let luma = |c: Vec3| c.dot(Vec3::new(0.2126, 0.7152, 0.0722));
+    let dash = dials.iter().sum::<Vec3>();
+    let dash = dash / dash.max_element().max(1e-9);
+    let taken: Vec<[f32; 13]> = looks
         .iter()
         .zip(&bounced)
-        .map(|(look, (sky, sun))| {
+        .zip(&dials)
+        .map(|((look, (sky, sun)), &dial)| {
             let ([sx, sy, sz], [r, g, b], [x, y, z]) = (look.seen.into(), (*sky).into(), sun.c1.into());
-            [look.sky, sx, sy, sz, look.near, r, g, b, sun.c0, x, y, z]
+            [look.sky, sx, sy, sz, look.near, r, g, b, sun.c0, x, y, z, luma(dial) / luma(dash).max(1e-9)]
         })
         .collect();
     let shown: Vec<bool> = looks.iter().map(|look| !look.covered).collect();
     let baked = points.spread(&taken, &shown, &vertices);
     let skies: Vec<(f32, Vec3)> = baked.iter().map(|v| (v[0], Vec3::new(v[1], v[2], v[3]))).collect();
     let panes: Vec<(Vec3, f32)> = interior.iter().chain(exterior).flat_map(panes).collect();
-    let sun_in = SunIn::measure(&faces, interior, &skies, &panes, fitted);
+    let sun_in = SunIn { dash, ..SunIn::measure(&faces, interior, &skies, &panes, fitted) };
     // Each texture's albedo lift on its draws, for `cabin_albedo` (`mode.car.z`).
     for draw in interior.iter_mut().flat_map(|mesh| &mut mesh.draws) {
         let lift = draw.state.textures[0].and_then(|key| lifts.get(&key));
@@ -207,11 +213,11 @@ pub fn bake(
         let seen: Vec<Vec3> = vertices
             .iter_mut()
             .zip(baked.by_ref())
-            .map(|(vertex, [sky, sx, sy, sz, near, r, g, b, c0, x, y, z])| {
+            .map(|(vertex, [sky, sx, sy, sz, near, r, g, b, c0, x, y, z, dial])| {
                 vertex.specular[2] = 1.0 - sky;
                 vertex.occlusion = near;
                 let sun = bounce::Linear { c0, c1: Vec3::new(x, y, z) };
-                *vertex = bounce::packed(*vertex, (Vec3::new(r, g, b), sun));
+                *vertex = bounce::packed(*vertex, (Vec3::new(r, g, b), sun), dial);
                 Vec3::new(sx, sy, sz)
             })
             .collect();
@@ -257,6 +263,8 @@ pub struct SunIn {
     /// The faces' mean sun as the bounce's bake fitted it ([`bounce`]), by which the vertices' sun bounce is
     /// scaled to the measured mean ([`SunIn::bounce_scale`]).
     fitted: bounce::Linear,
+    /// The colour of the light the lit dials give the cabin about them, brightest channel 1; black without any.
+    pub dash: Vec3,
 }
 
 /// The most [`SunIn::bounce_scale`] gives.
@@ -443,7 +451,7 @@ impl SunIn {
                 }
             })
             .collect();
-        SunIn { directions, lit, through, sky, seen, fitted }
+        SunIn { directions, lit, through, sky, seen, fitted, dash: Vec3::ZERO }
     }
 
     /// The cabin's mean sun with the sun toward `to_sun` (model space): the measured directions near it, weighed.
@@ -615,6 +623,30 @@ mod tests {
         };
         assert!(covered(0.01, 0.0) && !covered(0.01, 0.01), "the lower of two linings");
         assert!(!covered(0.02, 0.0), "a slot's floor is in the cabin");
+    }
+
+    #[test]
+    fn a_lit_dial_lights_what_faces_it() {
+        let at = |x: f32, y: f32, z: f32| Vec3::new(x, y, z);
+        let dial = |k: f32| square(at(-k, 0.0, -k), at(k, 0.0, -k), at(k, 0.0, k), at(-k, 0.0, k));
+        let (panel, hood) = (dial(0.05), dial(0.05).map(|t| t.map(|p| p + 0.3 * Vec3::Y)));
+        let image = |rgba: [u8; 4]| rbr_formats::dds::rgba8_file(4, 4, &rgba.repeat(16));
+        let key = TextureRef { set: crate::stage::TextureSet::Car, index: 0 };
+        let lit = |glow: Option<Vec<u8>>| {
+            let texture = StageTexture { request: String::new(), image: Some(Image::Dds(image([255; 4]))), glow };
+            let mut dials = opaque_mesh(&panel, Vec3::Y);
+            dials.draws[0].state.textures[0] = Some(key);
+            let mut interior = [dials, opaque_mesh(&hood, Vec3::NEG_Y)];
+            let sun_in = bake(&mut interior, &[], &[], &BTreeMap::from([(key, texture)])).unwrap();
+            let share = |mesh: &Mesh| mesh.vertices[0].sky_dir >> 16;
+            (share(&interior[0]), share(&interior[1]), sun_in.dash)
+        };
+        let (panel, hood, dash) = lit(Some(image([0, 255, 0, 0])));
+        assert_eq!((panel, dash), (0, Vec3::Y), "a green dial, which sees none itself");
+        // The square of the root: 0.01 m2 a good 0.3 m over it.
+        let share = (hood as f32 / 65535.0).powi(2);
+        assert!((0.025..0.035).contains(&share), "{share}");
+        assert_eq!(lit(None), (0, 0, Vec3::ZERO), "without a mask");
     }
 
     #[test]

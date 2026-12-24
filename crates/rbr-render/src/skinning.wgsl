@@ -35,12 +35,13 @@ struct Rest {
 @group(0) @binding(3) var<storage, read_write> vertices: array<u32>;
 @group(0) @binding(4) var<storage, read_write> previous: array<f32>;
 
-// `stage::Vertex` in words: its size, and where its position, `uv2`, normal and `specular.y` are.
+// `stage::Vertex` in words: its size, and where its position, `uv2`, normal, `specular.y` and `sky_dir` are.
 const STRIDE: u32 = 22u;
 const POSITION: u32 = 0u;
 const UV2: u32 = 8u;
 const NORMAL: u32 = 10u;
 const SPECULAR_Y: u32 = 14u;
+const SKY_DIR: u32 = 17u;
 
 fn store(at: u32, v: vec3<f32>) {
     vertices[at] = bitcast<u32>(v.x);
@@ -86,4 +87,6 @@ fn skin(@builtin(global_invocation_id) id: vec3<u32>) {
     vertices[at + UV2 + 1u] = bitcast<u32>(params.seen.y);
     let y = bitcast<f32>(vertices[at + SPECULAR_Y]);
     vertices[at + SPECULAR_Y] = bitcast<u32>(floor(y) + params.seen.z);
+    // No light of the lit dials (`cabin_dials`): the stage's sky pass left its direction there.
+    vertices[at + SKY_DIR] &= 0xffffu;
 }

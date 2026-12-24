@@ -117,9 +117,9 @@ struct Frame {
     // body is, 0 to 1 (`dirt::Look::body`).
     car_wheels: vec4<f32>,
     car_soil: vec4<f32>,
-    // How light gets into the cabin (`car::cabin::SunIn`): rgb its faces' light bounced back against what comes in, w
-    // their mean sky share; and where they see it, stage space, w the share of the sun the glass lets in
-    // (`cabin_day_lit`).
+    // How light gets into the cabin (`car::cabin::SunIn`): x the scale of the baked sun bounce, y the colour of the lit
+    // dials' light (`dial_light`), z unused, w the faces' mean sky share; and where they see it, stage space, w the
+    // share of the sun the glass lets in (`cabin_day_lit`).
     cabin: vec4<f32>,
     cabin_seen: vec4<f32>,
     // The stage's lamps (`stage_lamps.rs`, `street_sum` in `night.wgsl`, ours): their colour times how lit they are
@@ -407,7 +407,7 @@ struct VertexOut {
     @location(5) normal: vec3<f32>,
     @location(6) specular: vec3<f32>,
     // The mean direction the vertex sees the sky in, as its octahedral pair (`sky_direction`; none at 0, 0), and z how
-    // little of the sky it sees.
+    // little of the sky it sees; a cabin vertex's xy are the sun's bounce and the lit dials' light there.
     @location(7) sky: vec3<f32>,
     // The light it gets off the stage per unit of the sun's and of the sky's (`bounce_light`); a cabin vertex's
     // `bounce_sun` is the stage's shade about the car (`cabin_shade`).
@@ -654,11 +654,12 @@ fn vertex(input: VertexIn) -> VertexOut {
     // not the car's): the same few points for every vertex, so not per pixel.
     if (lit_class() == 1u && v.specular.y >= CABIN_INTERIOR && in_car()) {
         out.bounce_sun = cabin_shade(cabin_seen(out));
-        // The cabin's bounce baked per vertex (`cabin_bounce`): the sky's in `bounce_sky`, the sun's toward it in `sky.x`.
+        // The cabin's bounce baked per vertex (`cabin_bounce`): the sky's in `bounce_sky`, the sun's toward it in
+        // `sky.x`; the lit dials' light in `sky.y`.
         if (CABIN) {
             let bounce = cabin_bounce(input);
             out.bounce_sky = bounce.rgb;
-            out.sky = vec3<f32>(bounce.a, 0.0, v.occlusion);
+            out.sky = vec3<f32>(bounce.a, cabin_dials(input), v.occlusion);
         }
     } else if (lit_class() == 1u) {
         // The car's faces carry where they are on it, at rest, for the body's dirt (`body_dirt`): a part that moves on

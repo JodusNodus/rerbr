@@ -1197,6 +1197,10 @@ swaps the `Predicate = on/off` parts and restarts the flare fade.
   saturation: it is the light behind the white printing, and a coloured needle or mark keeps its hue (as a plain
   product the Golf's orange needles and red line went yellow-green). RBRHUD gauge faces, the start board and DiRT
   cars' lamp masks keep their own.
+- Ours: the lit dials' light on the cabin (2026-12-24, `dial_light` in `cabin.wgsl`): the bake gathers the masks' lit
+  printing into small lights 5 cm apart (`bounce::Dial`), each point takes them with one shadow ray each, and the
+  vertex holds the sum (`sky_dir`'s high half). `DIAL_SPILL` (0.25) of the brightness shown: binnacle and wheel rim
+  faintly lit, the road's view unchanged. The crew and its hands take none (their vertices hold the stage's sky there).
 - Ours: a `brakedisc` part's lit state (`e_brakedisc_*_lit`, on the `brake_lb` box) is the hot disc, not a lamp: it
   keeps its texture and gets no lamp glow (2026-11-15). It had glowed white at 5000-27000 cd/m2 on all four wheels
   of the Celica TA64, Fabia RS Rally2, i20 WRC, GR Yaris Rally2, Porsche 911 SC RS, Delta HF 4WD, Focus 2006 and

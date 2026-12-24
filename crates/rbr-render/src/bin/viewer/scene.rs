@@ -844,8 +844,10 @@ fn add_interior(
     let mut interior = car::load(data, car_name, car::placement_at(None), car::Set::Interior, lit)
         .map_err(|e| e.to_string())?
         .after_textures_of(stage);
-    let sun_in = car::cabin::bake(&mut interior.meshes, &interior.damage, exterior, &interior.textures);
-    if let Some(sun_in) = &sun_in {
+    let mut sun_in = car::cabin::bake(&mut interior.meshes, &interior.damage, exterior, &interior.textures);
+    if let Some(sun_in) = &mut sun_in {
+        // The instruments' own light colour, where the car states one.
+        sun_in.dash *= stage.backlight.map_or(glam::Vec3::ONE, glam::Vec3::from);
         eprintln!("cabin: mean sky share {:.3}", sun_in.sky);
     }
     let tints = glass::Tints::measure(&interior.meshes, &interior.damage, &interior.textures);
