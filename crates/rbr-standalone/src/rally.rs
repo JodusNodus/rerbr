@@ -24,9 +24,15 @@ pub fn drivable(runner: &rbr_physics::step::runner::Runner) -> bool {
 }
 
 /// The end of the stage: the damage the car carries ([`read::carried_damage`], or the physical car's), whether it can
-/// drive ([`drivable`]) and the race's `end`.
-pub fn stage_out(damage: CarriedDamage, drivable: bool, end: StageEnd, false_start: bool) -> StageOut {
-    StageOut { damage, result: StageReport { end, drivable, false_start } }
+/// drive ([`drivable`]), the physical car's tyre wear and the race's `end`.
+pub fn stage_out(
+    damage: CarriedDamage,
+    drivable: bool,
+    tyre_wear: [f32; 4],
+    end: StageEnd,
+    false_start: bool,
+) -> StageOut {
+    StageOut { damage, result: StageReport { end, drivable, false_start, tyre_wear } }
 }
 
 /// Reads a carried-damage file.

@@ -13,6 +13,7 @@ use super::view::*;
 use super::*;
 use crate::kit;
 use crate::pages::WARN as WARN_COLOR;
+use crate::physics::PhysicsProfile;
 use crate::theme::*;
 
 /// Below this body width the step and the standings stack, each full width, instead of standing side by
@@ -240,7 +241,9 @@ impl ChampionshipPage {
         let next = event.rallies.get(rally)?.stages.get(stage)?;
         let kind = surface_kind(next.stage.surface);
         let choosing = self.choice_before(rally, stage);
-        let tyre = self.next_tyre();
+        // The tyres by the drive's physics: the physical car's names, without the ones it runs as another.
+        let physics = PhysicsProfile::from_flag(&env.physics.profile).unwrap_or_default();
+        let tyre = physics.tyre_kind(self.next_tyre());
         let road = road_line(event, rally, stage);
         let rivals = (stage > 0).then(|| rivals_line(event, rally)).flatten();
         let title = format!("SS{} · {}", stage + 1, next.stage.name);
@@ -252,6 +255,10 @@ impl ChampionshipPage {
             clock_hm(next.clock),
             time_word(next.clock)
         );
+        let facts = match self.temperatures {
+            Some([air, road]) => format!("{facts} · air {air} °C, road {road} °C"),
+            None => facts,
+        };
         kit::panel(ui, |rows| {
             rows.full(|ui| {
                 ui.vertical(|ui| {
@@ -271,16 +278,22 @@ impl ChampionshipPage {
                 if choosing {
                     ComboBox::from_id_salt("championship-tyre")
                         .width(200.0)
-                        .selected_text(crate::catalog::tyre_label(tyre))
+                        .selected_text(physics.tyre_label(tyre))
                         .show_ui(ui, |ui| {
-                            for &t in rbr_season::rally::tyre_choices(kind) {
-                                if ui.selectable_label(t == tyre, crate::catalog::tyre_label(t)).clicked() {
+                            let own = |t: &&u32| physics.tyre_kind(**t) == **t;
+                            for &t in rbr_season::rally::tyre_choices(kind).iter().filter(own) {
+                                if ui.selectable_label(t == tyre, physics.tyre_label(t)).clicked() {
                                     self.tyre = Some(t);
                                 }
                             }
                         });
                 } else {
-                    let text = format!("{}, kept: no service before", crate::catalog::tyre_label(tyre));
+                    let mut text = format!("{}, kept: no service before", physics.tyre_label(tyre));
+                    let [lf, rf, lr, rr] = self.next_wear().map(|w| 100.0 * w);
+                    if lf + rf + lr + rr > 0.0 {
+                        let (front, rear) = (0.5 * (lf + rf), 0.5 * (lr + rr));
+                        text.push_str(&format!(" · worn {front:.0} % front, {rear:.0} % rear"));
+                    }
                     ui.label(RichText::new(text).color(TEXT_2));
                 }
             });

@@ -21,7 +21,7 @@
   "surface_static": 1.15,
   "surface_kinetic": 0.95,
   "thin_film_loss": 0.0037,
-  "design_wetness": 0.6,
+  "design_wetness": 0.0,
   "class_friction": [
    1.0,
    1.0,
@@ -31,12 +31,12 @@
    1.0
   ],
   "class_wet_slope": [
-   -0.04,
-   -0.04,
-   -0.04,
+   -0.016,
+   -0.016,
+   -0.016,
    0.0,
-   -0.04,
-   -0.04
+   -0.016,
+   -0.016
   ]
  },
  "loose": {
@@ -78,6 +78,7 @@
   "cold_slope": 0.005,
   "hot_slope": 0.003,
   "floor": 0.6,
-  "depth": 0.01
+  "depth": 0.01,
+  "abrasion": 1.8e-10
  }
 }

@@ -447,6 +447,7 @@ fn cal_input(cal: &Calibration, v: f64, alpha: f64) -> EvalInput {
         radius: 1.0,
         bulk_temp: cal.t_cal,
         tread_remaining: cal.d_cal,
+        groove_remaining: 1.0,
         pressure: 0.0,
         pressure_factor: cal.pf_cal,
         wetness: cal.w_cal,

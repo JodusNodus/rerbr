@@ -381,7 +381,7 @@ pub fn drive_physical(
     }
     // Each tyre's state at the end of the run (the finish, or the step limit): the tread worn is the share of its depth
     // and the distance's share of 20 km is the Sardinia stage the abrasion coefficient is set to
-    // (`rerbr_tyre_model::tread::ABRASION`).
+    // (`rerbr_tyre_model::tread::Data::abrasion`).
     let driven = samples.last().map_or(0.0, |s| s.dist - samples.first().map_or(0.0, |f| f.dist));
     for (name, r) in ["front left", "front right", "rear left", "rear right"].iter().zip(car.car.tread_reports()) {
         if let Some(r) = r {

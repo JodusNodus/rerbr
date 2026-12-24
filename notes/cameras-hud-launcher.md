@@ -328,9 +328,10 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   2026-11-18). Rally: Car (card, Gearbox,
   Setup with Edit…), Stage (card, Ghost, Car damage; no favourites' chips under the cards, user 2026-11-18), Conditions (Weather Stage's own / Custom, Sky look with Adjust…, Time of day with the sun arc, then Road and
   tyres). Circuit: Session (Length, Pace notes, Damage) and Conditions with Road and tyres folded into one row; the best lap
-  panel keeps sectors and car. Tyre warmers (2026-12-23, under Tyres; the physical car's, hidden on NGP and on the snow
-  tyre; `tyre_warmers`, on by default) is Rally's and Circuit's: a championship, a lesson and the setup page's test drive
-  start warmed. School: both courses in one list (grades as pips, double-click drives), the lesson's brief,
+  panel keeps sectors and car. On the physical car (2026-12-23): Air temperature (`air_temp`; Auto is the
+  stage's, `air.rs`, with the road's under it), the tyres by compound (`PhysicsProfile::tyre_label`) and Tyre warmers (`tyre_start`: Cold, 35 °C
+  by default, 60 °C; not on the snow tyre), Rally's and Circuit's. A championship's stage card shows its air and road and picks its
+  tyre by them (`tyre-catalogue.md` "Stage temperatures"). School: both courses in one list (grades as pips, double-click drives), the lesson's brief,
   cone guide, times and Car on the right. The browsers still draw in the old padding (`Form::browser_frame`).
 - Settings and Co-drivers pages (2026-11-18, the redesign; `settings_page.rs`, `controls_page.rs`, `graphics_page.rs`,
   `codriver_page.rs`): grouped row panels (`kit::panel`, `Rows::row` / `switch_row`), two columns under the Settings
@@ -646,7 +647,7 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   page (`rally_page`) is gone from the launcher, and its saves in `SavedGames/pf<profile>.rbr` and the settings'
   `championship_*` keys and `[season]` section are no longer read (the files are left alone; the settings file drops the
   keys at its next save). The tab opens on the preset cards (Quick rally, Rally weekend, Short championship, Season; no Random, user 2026-11-18; the builder sets rallies, legs and stages), Continue first when
-  `SavedGames/championship-<profile>.txt` exists (carried damage in `.dmg`, the service's late penalty and the tyre in `.ini`:
+  `SavedGames/championship-<profile>.txt` exists (carried damage in `.dmg`, the service's late penalty, the tyre and its wear in `.ini`:
   `Event` keeps neither). A preset opens the builder (car through the car browser, `Target::Championship`, defaulting to the
   Drive page's; class = the car's group, only that class's cars fill the field, Field cars leaving models out; length, surface, time of day,
   weather, damage, skill level, team, difficulty Gentle/Club/National/Pro, adaptive, field, seed) beside a live summary

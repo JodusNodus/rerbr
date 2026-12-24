@@ -110,9 +110,8 @@ impl Gearing {
 /// HUD shows what the grip reads, not our 0.5 mm skin's slide spikes and cooling (30 to 150 °C over a stage, not what
 /// NGP's sector surface does, which stays within a few kelvin of its tread). `grip` is our factor of that temperature
 /// (NGP's is its `RubMyFct`), `optimum` the middle of the compound's window (NGP's is the temperature of its best
-/// `RubMyFct` entry). `wear` is 0: our tread's wear acts on nothing (`notes/physical-damage.md` "Phase 5": no grip
-/// effect and no carry, a decision for now), so the HUD shows none rather than a figure the tyre does not feel (NGP's is
-/// the mean of its eight sectors' 0 to 1). The carcass is not in the record, as NGP's is not. A tyre without a temperature is zeros, as NGP's wheel
+/// `RubMyFct` entry). `wear` is the share of the tread's depth worn off (NGP's is the mean of its eight sectors' 0 to 1);
+/// `grip` leaves its effect out, as NGP's does. The carcass is not in the record, as NGP's is not. A tyre without a temperature is zeros, as NGP's wheel
 /// not built.
 pub(super) fn tyre_views(reports: &[Option<rerbr_tyre_model::tread::Report>; 4]) -> [rbr_recording::tyre::Tyre; 4] {
     let kelvin = |celsius: f64| (celsius + 273.15) as f32;
@@ -122,7 +121,7 @@ pub(super) fn tyre_views(reports: &[Option<rerbr_tyre_model::tread::Report>; 4])
             tread: kelvin(r.tread),
             grip: r.grip as f32,
             optimum: kelvin(r.optimum),
-            wear: 0.0,
+            wear: r.worn as f32,
         })
     })
 }
@@ -418,7 +417,7 @@ mod tests {
     use rerbr_car_physics::WheelSound;
 
     #[test]
-    fn the_hud_reads_our_tyres_temperatures_and_no_wear() {
+    fn the_hud_reads_our_tyres_temperatures_and_wear() {
         use rerbr_tyre_model::tread::Report;
         let report = |surface: f64, tread: f64, worn: f64| Report {
             budget: Default::default(),
@@ -430,10 +429,10 @@ mod tests {
             optimum: 70.0,
         };
         let views = super::tyre_views(&[Some(report(95.0, 65.0, 0.02)), None, Some(report(30.0, 31.0, 0.0)), None]);
-        // K, as NGP's record, both the tread's (what the grip reads), no wear (it acts on nothing), a wheel with no
-        // temperature zeros.
+        // K, as NGP's record, both the tread's (what the grip reads), the tread's wear, a wheel with no temperature
+        // zeros.
         assert!((views[0].surface - 338.15).abs() < 1e-3 && (views[0].tread - 338.15).abs() < 1e-3);
-        assert_eq!((views[0].grip, views[0].wear, views[0].optimum), (0.97, 0.0, 343.15));
+        assert_eq!((views[0].grip, views[0].wear, views[0].optimum), (0.97, 0.02, 343.15));
         assert_eq!(views[1], rbr_recording::tyre::Tyre::default());
         // Warmer reads differently: it follows the tyre.
         assert!(views[0].tread > views[2].tread && views[2].wear == 0.0);

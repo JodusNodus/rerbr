@@ -24,7 +24,7 @@ use crate::catalog::{self, Car, Stage, TyreChoice};
 use crate::ghosts;
 use crate::graphics_page::{Graphics, Grass, HudChoice, WetRoads};
 use crate::screen_page::Screens;
-use crate::settings::{clock_text, wetness_name, Clouds, Fog, Rain};
+use crate::settings::{clock_text, wetness_name, Clouds, Fog, Rain, TyreStart};
 use crate::times::Road;
 use crate::{pages::Choice, Form};
 
@@ -34,6 +34,23 @@ const TYRES_TRAIL_MM: &str = "25";
 
 /// The weight of the ground's texture added to the force from the tyres (`rbr-standalone --ffb-surface`).
 const SURFACE_WEIGHT: &str = "1";
+
+/// Whether the physical car's soft tarmac tyre (20-60 °C) grips better than its medium one (50-90 °C) over a stage on a
+/// road of `road` started at `start`, °C. From the Fiesta Rally2 under the autopilot at a person's pace on RSF 179 (5 km
+/// and 9 km): the medium wins from (60, 33) up, they are level at (35, 54), the soft wins at (60, 15) and (35, 47)
+/// (`notes/tyre-catalogue.md` "Two dry tarmac tyres").
+pub fn soft_grips(start: i32, road: i32) -> bool {
+    start + road < 90
+}
+
+/// `rbr-standalone`'s air, road and tyre temperatures for the physical car; none where the stage gives none.
+pub fn temperature_args(temperatures: Option<[i32; 2]>, start: TyreStart) -> Vec<String> {
+    let Some([air, road]) = temperatures else { return Vec::new() };
+    [("--air-temp", air), ("--road-temp", road), ("--tyre-temp", start.celsius(air))]
+        .into_iter()
+        .flat_map(|(flag, celsius)| [flag.to_owned(), celsius.to_string()])
+        .collect()
+}
 
 /// The viewer's `--clock` arguments for a start time, none for the stage's own light.
 pub fn clock_args(start: Option<u32>) -> Vec<String> {
@@ -564,12 +581,47 @@ impl Form {
         }
     }
 
+    /// The air's and the road's temperature on `weather`'s stage at `minutes` past midnight, °C: `chosen` where the
+    /// player set the air's, else the estimate (`air`), under the sky's `clouds` where the Custom weather gives them.
+    pub(crate) fn temperatures(
+        &self,
+        weather: &Weather,
+        minutes: u32,
+        clouds: Option<Clouds>,
+        chosen: Option<i32>,
+    ) -> Option<[i32; 2]> {
+        let map = self.catalog.map(weather.map)?;
+        let (site, snow) = (crate::time_of_day::site(map), map.surface() == 2);
+        // A damp or wet road's sky is heavy cloud, as the season row's third cover is.
+        let clouded = weather.wetness > 0 || clouds.map_or(weather.cloud == 3, |clouds| clouds == Clouds::Heavy);
+        let air = chosen.unwrap_or_else(|| crate::air::temperature(site, minutes, clouded, snow));
+        Some([air, air + crate::air::road_over_air(site, minutes, clouded, snow)])
+    }
+
+    /// The quick race's air and road temperatures, °C, in `weather`: at the Custom weather's time of day, else the
+    /// season's start clock.
+    pub(crate) fn drive_temperatures(&self, weather: &Weather, chosen: Option<i32>) -> Option<[i32; 2]> {
+        let site = self.catalog.map(weather.map).map(crate::time_of_day::site);
+        let custom = site.filter(|_| self.custom()).and_then(|site| self.start_time.minutes(site));
+        let minutes = custom.or_else(|| weather::start_clock(weather.cloud_letter).map(|s| (s / 60.0) as u32));
+        self.temperatures(weather, minutes.unwrap_or(12 * 60), self.clouds, chosen)
+    }
+
     /// The tyre the drive runs: the choice, Auto the game's for the surface and the road's wetness, as the drive's
-    /// physics runs it (`PhysicsProfile::tyre_kind`).
+    /// physics runs it (`PhysicsProfile::tyre_kind`). The physical car's Auto on dry tarmac takes the soft tyre where the
+    /// road and the start leave the medium under its window ([`soft_grips`]).
     pub fn tyre_id(&self, weather: &Weather) -> Result<u32, String> {
+        let physical = self.drive_physics() == crate::physics::PhysicsProfile::Physical;
         let tyre = match self.tyre {
-            TyreChoice::Auto => weather::tyre_kind(self.car_surface(), weather.wetness)
-                .ok_or("the map surface and wetness have no tyre mapping")?,
+            TyreChoice::Auto => match weather::tyre_kind(self.car_surface(), weather.wetness)
+                .ok_or("the map surface and wetness have no tyre mapping")?
+            {
+                0 if physical => {
+                    let temperatures = self.drive_temperatures(weather, self.air);
+                    u32::from(temperatures.is_some_and(|[air, road]| soft_grips(self.tyre_start.celsius(air), road)))
+                }
+                tyre => tyre,
+            },
             TyreChoice::Fixed(id) if id <= 6 => id,
             TyreChoice::Fixed(id) => return Err(format!("tyre {id}: expected 0 through 6")),
         };
@@ -624,8 +676,8 @@ impl Form {
         );
         let viewer_extra = [viewer_extra, sky_fog].concat();
         extra.extend(wetness_args);
-        if !self.tyre_warmers && self.drive_physics() == crate::physics::PhysicsProfile::Physical {
-            extra.extend(["--tyre-warmers".to_owned(), "off".to_owned()]);
+        if self.drive_physics() == crate::physics::PhysicsProfile::Physical {
+            extra.extend(temperature_args(self.drive_temperatures(&weather, self.air), self.tyre_start));
         }
         let options = RaceOptions { weather: preset, ..self.options };
         // A circuit is a session of laps (or free practice).
@@ -1927,6 +1979,20 @@ mod tests {
         std::fs::remove_dir_all(&root).unwrap();
     }
 
+    /// The soft tarmac tyre where the road and the start are cool, the medium where they are hot; what the standalone is
+    /// told follows the start, never under the air's.
+    #[test]
+    fn the_soft_tyre_and_the_flags_follow_the_temperatures() {
+        let picks = [(60, 33), (60, 54), (60, 15), (35, 47), (0, 15)].map(|(start, road)| soft_grips(start, road));
+        assert_eq!(picks, [false, false, true, true, true]);
+        let args = |air, start| temperature_args(Some([air, air + 12]), start).join(" ");
+        assert_eq!(args(14, TyreStart::Cold), "--air-temp 14 --road-temp 26 --tyre-temp 14");
+        assert_eq!(args(14, TyreStart::Heated), "--air-temp 14 --road-temp 26 --tyre-temp 35");
+        assert_eq!(args(14, TyreStart::Preheated), "--air-temp 14 --road-temp 26 --tyre-temp 60");
+        assert_eq!(args(38, TyreStart::Heated), "--air-temp 38 --road-temp 50 --tyre-temp 38");
+        assert!(temperature_args(None, TyreStart::Heated).is_empty());
+    }
+
     /// The Time of day reaches a quick race's viewer (which gives the start board its clock), and not a championship stage (`launch_args`,
     /// for a plain championship stage), which keeps the stage's own light and the season's start clock.
     #[test]
@@ -2107,12 +2173,15 @@ mod tests {
             let args = launch(&mut form);
             assert_eq!(value(standalone_part(&args), "--ffb-surface"), None, "{args:?}");
             form.ffb.surface = true;
-            // The tyres start warm unless the Drive page's warmers are off.
-            assert_eq!(value(standalone, "--tyre-warmers"), None, "{args:?}");
-            form.tyre_warmers = false;
-            let cold = launch(&mut form);
-            assert_eq!(value(standalone_part(&cold), "--tyre-warmers").as_deref(), Some("off"), "{cold:?}");
-            form.tyre_warmers = true;
+            // The air is the stage's unless it is chosen, the road follows the sun over it, and the tyres start at 35 °C
+            // unless the Drive page says else.
+            let number = |args: &[String], flag| value(standalone_part(args), flag).unwrap().parse::<i32>().unwrap();
+            let temps = |args: &[String]| ["--air-temp", "--road-temp", "--tyre-temp"].map(|flag| number(args, flag));
+            let [air, road, start] = temps(&args);
+            assert!(road >= air && start == 35, "{args:?}");
+            (form.air, form.tyre_start) = (Some(-5), TyreStart::Cold);
+            assert_eq!(temps(&launch(&mut form)), [-5, road - air - 5, -5]);
+            (form.air, form.tyre_start) = (None, TyreStart::default());
             assert!(value(standalone, "--car-pack").is_some_and(|p| p.contains("Ford_Fiesta_Rally2_ngp7")));
             // The UDP telemetry reaches it (the packet is filled from its own state).
             assert_eq!(value(standalone, "--telemetry-udp").as_deref(), Some("127.0.0.1:6776"), "{args:?}");

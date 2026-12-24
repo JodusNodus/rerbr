@@ -160,7 +160,7 @@ Of the 111 bounded tyre readings Physical has 72 in range and NGP 36. The rig ro
 | Berm onset `BERM_FROM` | 0.8 braking slip | No intermediate data; Wong Fig. 1.18 as support | guess |
 | Displacement force | density 1300 kg/m³, compliance 1.5e-7 m/Pa, cap 8 m/s | The cap chosen from pad ramp and slide levels (0.1.16) | set to match |
 | Base levels by load | `data/tyres/rally-gravel-*.json` | NGP's free-rolling peak on a unit surface, swept and rounded | NGP-fit |
-| Hard against soft type | design wetness 0 and 0.6, ±4 % per unit wetness | Direction: Toyota at Rally Mexico 2017 and buying guides. No source gives a size | owner decision 2026-12-16, size guessed |
+| Hard against soft type | alike on dry gravel when new; −4 and −1.6 % per unit wetness; the soft wears 1.5 times as fast | Direction: Toyota at Rally Mexico 2017 and buying guides. No source gives a size | owner decision 2026-12-24, sizes guessed |
 
 **Score:**
 
@@ -219,7 +219,7 @@ on stage 615 were the autopilot's steering on a banked road, not the tyre (0.1.1
 
 ## Tyre catalogue, temperature, wear, pressure
 
-**Catalogue** (`catalogue.rs`, `data/tyres/*.json`): five types (tarmac dry and wet, gravel hard and soft, snow)
+**Catalogue** (`catalogue.rs`, `data/tyres/*.json`): six types (tarmac medium, soft and wet, gravel hard and soft, snow)
 that grip the same on every car, sized by the car's stated tyre. Load capacity follows annulus volume to the power
 0.8 (ETRTO), vertical stiffness `4.3 × rated load / section height` (three MF sets: 4.2-4.5). Full table with grades
 in `data/tyres/SOURCES.md`.
@@ -236,14 +236,16 @@ surface friction, rolling resistance and the brake disc; out by air and road. Gr
 | Road conduction, tread to carcass | 12 kW/m²K over 0.55 of the patch; 218 W/m²K | West & Limebeer Table 2 and thesis fits | measured (race tyre fits) |
 | Wet cooling | × (1 + 0.8 wetness) | Ejsmont 2015: tyres 6-7 K cooler on a wet road | set to match |
 | Brake disc heat into the carcass | 0.4 of the disc's radiation | Pirelli's hot pressure rise, 1.6 to 2.0-2.3 bar | set to match |
-| Start | preheated to the type's reference; the air's 20 °C without warmers (the player's choice) | Pirelli's tables: "preheated or used cold" | measured practice |
+| Start | 35 °C; 60 °C or the air's by the player's choice | WRC 2026 Sporting Regulations 13.1.3: no heating above 35 °C | rule |
 | Heat on gravel and snow | friction heat × rubber share; rolling heat × hysteresis share (0.0095 / 0.018) | Soil shear strength has no rubber-temperature term (Janosi; Wong ch. 2) | inferred, 0.1.21 |
 
 Checks: stage tread on RSF 504 62-75 °C, inside the window. Wet cooling at equilibrium 5.96 K against 5-8 K.
 Holding 1.2 g for ten minutes gives 112 °C, which no stage does and no measurement covers.
 
-**Wear:** worn volume is `ABRASION` 1.9e-10 m³/J times friction work (Archard's form after Schallamach and Grosch).
-The coefficient is set to match Hankook's 13-14 % per WRC gravel stage. Wear is shown and does not change grip.
+**Wear:** worn volume is 1.2e-10 m³/J times friction work (Archard's form after Schallamach and Grosch), 1.8e-10 on the
+soft and wet types (guessed), 30 % less on a wet road (a search excerpt's figure).
+The coefficient is set to match Hankook's 13-14 % per WRC gravel stage. Grip falls by a tenth of the square of the
+share worn (guessed): 0.2 % after such a stage, 2 % after three. Wear carries between a championship's stages until a service.
 
 **Pressure:** MF 6.1's terms on vertical, cornering, longitudinal and carcass stiffness. Peak friction is held
 because the three published sets disagree in sign. No gas law: pressure does not rise with temperature.
@@ -400,13 +402,13 @@ Places where the model departs from a source or from NGP on purpose. Each should
 | A locked gravel wheel gives almost no turning force | Force lies along the slide; locked-to-free ratio in the measured band | 0.1.20, confirmed 0.1.21 |
 | No berm on snow | Trailers measure locked at or below peak | 2026-11-14 |
 | Tread temperature does not act on gravel or snow force | The shear plane is in the soil | 0.1.21 |
-| Soft gravel tyre loses 2.4 % on dry gravel | Direction sourced, size not | Owner, 2026-12-16 |
+| Soft gravel tyre loses on dry gravel by its wear, not by a fixed 2.4 % | Direction sourced, size not | Owner, 2026-12-24 |
 | Damp gravel grips as dry | Sprinkled gravel measures at or above dry | Owner, 2026-11-09 |
 | Side force holds high past the peak on tarmac | No rolling-tyre data shows a locked wheel's fall | Owner, 2026-11-08 and 11-10 |
-| Dry and wet tarmac tyres have separate wet-speed losses; no damp tarmac tyre | Rallies run two tarmac tyres, the only two with data | Owner, 2026-12-13 |
+| Dry and wet tarmac tyres have separate wet-speed losses; two dry ones, soft and medium, differ by working window and wear; no hard one | The WRC allows two dry compounds; the makers publish windows, no grip or wear | Owner, 2026-12-13, 12-23 |
 | Peak friction does not move with pressure | Three published sets disagree in sign | 2026-12-17 |
-| Wear does not change grip | No measurement of grip against wear on a rally tyre | 2026-12-17 |
-| Tyres start preheated to their reference, or at the air's temperature with the warmers off | Makers run them preheated or cold | Owner, 2026-12-17, 12-23 |
+| Wear costs grip and softs wear 1.5 times as fast, both guessed | No measurement on a rally tyre; without them the harder compounds have no use | Owner, 2026-12-24 |
+| Tyres start at 35 °C, or preheated to 60 °C or at the air's | The WRC's limit is 35 °C | Owner, 2026-12-23 |
 | Half the files' downforce, more than twice their drag | WRC telemetry | Owner, 2026-11-11 |
 | Pack brake torques and bias kept | Group A hardware and bias practice match | 0.1.21 |
 | Tyre is not part of the car; one catalogue for all cars | Tyres grip the same whatever car they are on | Owner, 2026-12-10, 12-16 |

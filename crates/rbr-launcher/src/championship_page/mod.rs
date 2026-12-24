@@ -33,10 +33,11 @@ use rbr_recording::physics::PhysicsId;
 use rbr_season::config::{Damage, EventConfig, Length, Preset, StageRef, Surface};
 use rbr_season::event::{Conditions, Event, ItineraryStage, PlayerResult, Turn};
 use rbr_season::pace;
-use rbr_season::rally::{tyre_choices, StageReport};
+use rbr_season::rally::{self, tyre_choices, StageReport};
 use rbr_season::service::{ParkState, ServiceKind, ServicePark};
 
 use crate::catalog::Car;
+use crate::settings::TyreStart;
 
 pub(crate) mod common;
 pub mod fixture;
@@ -114,6 +115,8 @@ pub struct Run {
     pub penalty: f32,
     /// The tyre on the car.
     pub tyre: u32,
+    /// The shares of its treads worn off (LF, RF, LR, RR), the physical car's; the next service's tyres are new.
+    pub tyre_wear: [f32; 4],
 }
 
 /// The 1.02 AI's tables the field runs on: `ai.ini` and `aidrv.ini`.
@@ -146,6 +149,8 @@ pub struct ChampionshipPage {
     rand: CrtRand,
     /// The tyre and setup picked for the next stage.
     tyre: Option<u32>,
+    /// The next stage's air and road temperatures, °C, on the physical car (`Form::championship_temperatures`).
+    temperatures: Option<[i32; 2]>,
     setup: SeasonSetup,
     /// A stage is being driven.
     driving: bool,
@@ -187,6 +192,7 @@ impl ChampionshipPage {
             strings: Some(rbr_formats::strings::english()),
             rand: CrtRand(1),
             tyre: None,
+            temperatures: None,
             setup: SeasonSetup::Current,
             driving: false,
             practice: false,
@@ -237,7 +243,8 @@ impl ChampionshipPage {
     /// `--screenshot`: `play` under way, unsaved.
     pub fn screenshot_event(&mut self, event: Event) {
         let tyre = 3;
-        self.run = Some(Run { event, damage: None, penalty: 0.0, tyre });
+        let tyre_wear = [0.17, 0.17, 0.13, 0.13];
+        self.run = Some(Run { event, damage: None, penalty: 0.0, tyre, tyre_wear });
         (self.view, self.park, self.tyre, self.driving, self.shown) = (View::Running, None, None, false, None);
     }
 
@@ -314,7 +321,7 @@ impl ChampionshipPage {
                 event.physics = physics;
                 // Each model as quick as its physics, within the class.
                 event.set_car_factors(&car_pace::factors(&cache, class, &field, cars, archive));
-                self.run_on(Run { event, damage: None, penalty: 0.0, tyre: 3 });
+                self.run_on(Run { event, damage: None, penalty: 0.0, tyre: 3, tyre_wear: [0.0; 4] });
                 self.save(here, profile);
             }
             Err(e) => self.status = format!("The championship cannot be built: {e}"),
@@ -345,10 +352,12 @@ impl ChampionshipPage {
                 let damage = std::fs::read(&dmg).ok().and_then(|b| CarriedDamage::from_bytes(&b));
                 let state = std::fs::read_to_string(&state).unwrap_or_default();
                 let value = |key: &str| {
-                    state.lines().find_map(|l| l.strip_prefix(key)?.trim_start().strip_prefix('=')?.trim().parse().ok())
+                    state.lines().find_map(|l| Some(l.strip_prefix(key)?.trim_start().strip_prefix('=')?.trim()))
                 };
-                let (penalty, tyre) = (value("penalty").unwrap_or(0.0), value("tyre").map_or(3, |t: f32| t as u32));
-                self.run_on(Run { event, damage, penalty, tyre });
+                let penalty = value("penalty").and_then(|v| v.parse().ok()).unwrap_or(0.0);
+                let tyre = value("tyre").and_then(|v| v.parse().ok()).unwrap_or(3);
+                let tyre_wear = value("wear").map_or([0.0; 4], rally::tyre_wear);
+                self.run_on(Run { event, damage, penalty, tyre, tyre_wear });
             }
             Err(e) => self.status = format!("The saved championship does not read: {e}"),
         }
@@ -365,7 +374,9 @@ impl ChampionshipPage {
                 Some(damage) => std::fs::write(&dmg, damage.to_bytes())?,
                 None => _ = std::fs::remove_file(&dmg),
             }
-            std::fs::write(&state, format!("penalty = {}\ntyre = {}\n", run.penalty, run.tyre))
+            let [lf, rf, lr, rr] = run.tyre_wear;
+            let (penalty, tyre) = (run.penalty, run.tyre);
+            std::fs::write(&state, format!("penalty = {penalty}\ntyre = {tyre}\nwear = {lf},{rf},{lr},{rr}\n"))
         };
         if let Err(e) = write() {
             self.status = format!("{}: {e}", save.display());
@@ -394,6 +405,12 @@ impl ChampionshipPage {
         stage == 0 || run.event.rallies[rally].stages.get(stage - 1).is_some_and(|s| s.service_after.is_some())
     }
 
+    /// The wear the next stage starts its tyres with: the car's, none where they are fitted new ([`Self::choice_before`]).
+    pub fn next_wear(&self) -> [f32; 4] {
+        let kept = self.next_stage().is_some_and(|(rally, stage, _)| !self.choice_before(rally, stage));
+        self.run.as_ref().filter(|_| kept).map_or([0.0; 4], |r| r.tyre_wear)
+    }
+
     /// The tyre the next stage runs on: the pick (the road's by default) when it can change, else the car's.
     pub fn next_tyre(&self) -> u32 {
         let Some((rally, stage, next)) = self.next_stage() else { return 3 };
@@ -404,6 +421,9 @@ impl ChampionshipPage {
         let kind = surface_kind(next.stage.surface);
         let choices = tyre_choices(kind);
         let road = rbr_gameplay::weather::tyre_kind(kind, wetness(next.conditions).1);
+        // The physical car's dry tarmac tyre by the temperatures, as the Drive page's Auto picks it.
+        let soft = |[air, road]: [i32; 2]| crate::command::soft_grips(TyreStart::default().celsius(air), road);
+        let road = if road == Some(0) && self.temperatures.is_some_and(soft) { Some(1) } else { road };
         self.tyre.or(road).filter(|t| choices.contains(t)).unwrap_or(choices[0])
     }
 
@@ -440,6 +460,11 @@ impl ChampionshipPage {
         if let Some(damage) = &run.damage {
             std::fs::write(&carried, damage.to_bytes()).map_err(|e| format!("{}: {e}", carried.display()))?;
             args.extend(["--damage-in".to_owned(), path(&carried)]);
+        }
+        // NGP's tyre wear is in the damage: the physical car alone reports one.
+        let wear = self.next_wear();
+        if wear != [0.0; 4] {
+            args.extend(["--tyre-wear".to_owned(), wear.map(|w| w.to_string()).join(",")]);
         }
         args.extend(["--damage-out".to_owned(), path(&out), "--result-out".to_owned(), path(&result)]);
         args.extend(["--start-time".to_owned(), clock_hm(next.clock)]);
@@ -489,15 +514,15 @@ impl ChampionshipPage {
         if self.next_stage().is_none() {
             return;
         }
-        let tyre = self.next_tyre();
+        let (tyre, wear) = (self.next_tyre(), self.next_wear());
         let Some(run) = self.run.as_mut() else { return };
         let (_, out, result) = Self::stage_files(here);
         let left = StageEnd { cause: EndCause::Left, end_race: EndRace { time: 0.0, splits: [0.0; 2], retired: true } };
-        let report = std::fs::read_to_string(&result)
-            .map_or(StageReport { end: left, drivable: true, false_start: false }, |t| StageReport::parse(&t));
+        let left = StageReport { end: left, drivable: true, false_start: false, tyre_wear: wear };
+        let report = std::fs::read_to_string(&result).map_or(left, |t| StageReport::parse(&t));
         let damage = std::fs::read(&out).ok().and_then(|b| CarriedDamage::from_bytes(&b));
         run.damage = damage.or(run.damage.take());
-        run.tyre = tyre;
+        (run.tyre, run.tyre_wear) = (tyre, report.tyre_wear);
         let race = report.end.end_race;
         let player =
             PlayerResult { time: race.time, penalties: run.penalty, retired: race.retired || !report.drivable };

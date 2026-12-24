@@ -14,9 +14,10 @@ use rbr_season::event::{Conditions, Turn};
 use super::view::Env;
 use super::{wetness, Request, StageStart};
 use crate::catalog::{self, TyreChoice};
-use crate::command::clock_args;
+use crate::command::{clock_args, temperature_args};
 use crate::pages::Issue;
 use crate::settings::wetness_name;
+use crate::settings::TyreStart;
 use crate::{car_browser, Form};
 
 impl Form {
@@ -92,6 +93,11 @@ impl Form {
             std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64),
         );
         let archive = self.ngp_archive();
+        let next = self.championship.next_stage().map(|(_, _, s)| (s.stage.key.parse(), s.conditions, s.clock));
+        self.championship.temperatures = match next {
+            Some((Ok(map), conditions, clock)) => self.championship_temperatures(map, conditions, clock),
+            _ => None,
+        };
         let env = Env {
             here: &here,
             profile: &mut profile,
@@ -120,6 +126,14 @@ impl Form {
             }
             None => {}
         }
+    }
+
+    /// The physical car's air and road temperatures on a championship's stage, °C, by the itinerary's road and clock; none
+    /// on NGP.
+    fn championship_temperatures(&self, map: u32, conditions: Conditions, clock: f32) -> Option<[i32; 2]> {
+        let physical = self.drive_physics() == crate::physics::PhysicsProfile::Physical;
+        let (_, weather, _) = physical.then(|| self.championship_weather(map, conditions).ok())??;
+        self.temperatures(&weather, minutes(clock), None, None)
     }
 
     /// Why a championship stage does not start on the drive's physics: the season under way started on another line,
@@ -190,7 +204,8 @@ impl Form {
                 if off {
                     extra.extend(["--wetness".to_owned(), wetness_name(weather.wetness).to_owned()]);
                 }
-                let minutes = (clock * 60.0).round() as u32 % (24 * 60);
+                let temperatures = self.championship_temperatures(map, conditions, clock);
+                extra.extend(temperature_args(temperatures, TyreStart::default()));
                 let damage = match damage {
                     Damage::Off => DamageLevel::Off,
                     Damage::Reduced => DamageLevel::Reduced,
@@ -198,7 +213,7 @@ impl Form {
                 };
                 let options = RaceOptions { weather: Preset::Random, damage, ..self.options };
                 let chosen = std::mem::replace(&mut self.tyre, TyreChoice::Fixed(tyre));
-                if let Some(args) = self.launch_args(stage, options, weather, extra, clock_args(Some(minutes))) {
+                if let Some(args) = self.launch_args(stage, options, weather, extra, clock_args(Some(minutes(clock)))) {
                     self.spawn(args);
                 }
                 self.tyre = chosen;
@@ -209,6 +224,11 @@ impl Form {
             self.championship.abort_stage_start();
         }
     }
+}
+
+/// The itinerary's `clock`, hours, as minutes past midnight.
+fn minutes(clock: f32) -> u32 {
+    (clock * 60.0).round() as u32 % (24 * 60)
 }
 
 /// Why a championship stage does not start with the experimental physics.

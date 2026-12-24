@@ -1155,7 +1155,7 @@ hook already freezes its thermal model on soil, "much of the power goes into the
   2026-12-16) is grade G in magnitude — direction sourced (Toyota Mexico 2017: soft chosen for forecast rain,
   "too soft" dry; general guidance soft for cold/wet/loamy, hard for hot/dry/abrasive), no source gives a
   magnitude (`data/tyres/SOURCES.md`). It does not contradict the window evidence: it is a wetness-centred
-  compound offset, separate from temperature. Kept as decided; it is part of why the hard type reads higher on
+  compound offset, separate from temperature. Kept until 0.1.33, whose wear took its place; it is part of why the hard type reads higher on
   the dry pad ramp (0.906/0.920 in the gravel-grip study) even with temperature out of it.
 ## Trail braking on gravel, chassis side (0.1.21)
 

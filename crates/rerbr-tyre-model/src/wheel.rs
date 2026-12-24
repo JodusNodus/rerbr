@@ -743,6 +743,16 @@ impl Tyre for Brush {
         // `brush::low_mu_stiffness_factor`) on the type's own stiffness; not on soil (snow and gravel are the loose
         // tyre's, and keep a tarmac tyre's stiffness there as before).
         let low_mu = if x.surface.soil_depth > 0.0 { 1.0 } else { brush::low_mu_stiffness_factor(surf_static) };
+        // The tread's temperature and its wear act on the grip; the wear on soil too, where the temperature does not.
+        let (warmth, worn) = match &self.thermal {
+            Some((p, t)) => {
+                let warm = tread::GRIP_FROM_TEMPERATURE;
+                let warmth = if warm { tread::grip_factor(&p.data, t.grip_temperature()) } else { 1.0 };
+                (warmth, t.worn_share(p))
+            }
+            None => (1.0, 0.0),
+        };
+        let wear = tread::wear_grip(worn);
         let e = EvalInput {
             fz,
             half_length: brush::trail_half_length(self.compound.half_length * width_scale, fz, cal.fz0),
@@ -751,18 +761,15 @@ impl Tyre for Brush {
             spin: f64::from(x.spin),
             radius: f64::from(x.radius),
             bulk_temp: cal.t_cal,
-            // A new tread's, whatever the wear: wear is tracked and reported, not fed back to the grip
-            // (`notes/physical-damage.md` "Phase 5").
+            // A new tread's, whatever the wear: the brush's dry wear terms are a road tyre's ([`tread::wear_grip`]).
             tread_remaining: 1.0,
+            groove_remaining: 1.0 - worn,
             pressure: 0.0,
             pressure_factor: low_mu,
             wetness: f64::from(x.surface.wetness),
             water_depth: x.surface.water_depth.map(f64::from),
             hydroplaning: true,
-            temp_grip: match &self.thermal {
-                Some((p, t)) if tread::GRIP_FROM_TEMPERATURE => tread::grip_factor(&p.data, t.grip_temperature()),
-                _ => 1.0,
-            },
+            temp_grip: warmth * wear,
             surf_static,
             surf_kinetic,
         };
@@ -790,7 +797,8 @@ impl Tyre for Brush {
                 rubber_share = (1.0 - gravel - snow).clamp(0.0, 1.0);
                 // The loose tyre's own calibration point (NGP's levels on a unit surface at its temperature); its
                 // temperature grip reads only the rubber share.
-                let e = EvalInput { bulk_temp: l.cal.t_cal, temp_grip: 1.0 + (e.temp_grip - 1.0) * rubber_share, ..e };
+                let e =
+                    EvalInput { bulk_temp: l.cal.t_cal, temp_grip: (1.0 + (warmth - 1.0) * rubber_share) * wear, ..e };
                 loose::physical(&e, l, gravel, snow, f64::from(s.soil_depth))
             }
             _ => brush::eval(&e, &cal.with_camber(f64::from(x.camber_sin), self.compound.camber_mu)),
@@ -1074,7 +1082,7 @@ mod tests {
         let built = ty.build(&ty.reference_size());
         let params = built.thermal.unwrap();
         let mut warm = Brush::new(built.compound).with_thermal(params);
-        let mut cold = Brush::new(built.compound).with_thermal(params.unwarmed());
+        let mut cold = Brush::new(built.compound).with_thermal(params.on_stage(20.0, 20.0, 30.0));
         let mut plain = Brush::new(built.compound);
         // 8° of slip at 15 m/s for a second, past the peak: the preheated tyre is the plain brush, the cold one (30 K
         // under the window at 0.5 %/K) about 15 % short.
@@ -1090,13 +1098,13 @@ mod tests {
         assert_eq!(f_warm.left, f_plain.left);
         let ratio = f_cold.left / f_plain.left;
         assert!(tread::GRIP_FROM_TEMPERATURE && (0.8..0.9).contains(&ratio), "{ratio} {:?}", cold.tread_report());
-        // A restart puts the tyre back at its own start: the air's temperature without warmers.
+        // A restart puts the tyre back at its own start.
         cold.renew();
         assert!((cold.tread_report().unwrap().tread - 20.0).abs() < 1e-9, "{:?}", cold.tread_report());
     }
 
     #[test]
-    fn a_tyre_wears_when_it_slides_not_when_it_rolls_and_a_new_one_starts_unworn() {
+    fn a_tyre_wears_when_it_slides_not_when_it_rolls_and_loses_grip_as_it_wears() {
         let ty = crate::catalogue::for_kind(0);
         let built = ty.build(&ty.reference_size());
         let new = Brush::new(built.compound).with_thermal(built.thermal.unwrap());
@@ -1111,11 +1119,19 @@ mod tests {
         let worn = |t: &Brush| t.tread_report().unwrap().worn;
         assert!(worn(&rolls) < 1e-9 && worn(&slides) > 10.0 * worn(&rolls), "{} {}", worn(&rolls), worn(&slides));
         let hot = slides.tread_report().unwrap();
-        // Worn tread does not change the force (the wear is not fed back), and a new tyre brings it back unworn and at
-        // the stage-start state (the preheated 75 °C, no heat budget run).
-        let (mut a, mut b) = (new.clone(), new.clone());
-        b.thermal.as_mut().unwrap().1.worn = 0.004;
-        assert_eq!(a.contact(&sliding_x).left, b.contact(&sliding_x).left);
+        // Sliding whole, a half worn tread has a fortieth less grip, less still in standing water; on gravel too.
+        let grip = |x: &Input, worn: f64| {
+            let start =
+                |p: tread::Params| Brush::with_loose(built.compound, crate::loose::tests::loose()).with_thermal(p);
+            f64::from(settle(&mut start(built.thermal.unwrap().worn(worn)), x, 60).left)
+        };
+        let slide = rolling(25.0, 0.5);
+        let wet = Input { surface: Surface { wetness: 1.0, water_depth: Some(4e-3), ..slide.surface }, ..slide };
+        let kept = |x: &Input| grip(x, 0.5) / grip(x, 0.0);
+        assert!((kept(&slide) - 0.975).abs() < 1e-3, "{}", kept(&slide));
+        assert!(kept(&wet) < 0.97, "{}", kept(&wet));
+        assert!((0.97..0.985).contains(&kept(&on_gravel(slide))), "{}", kept(&on_gravel(slide)));
+        // A new tyre brings it back as the stage starts it (75 °C here, no heat budget run).
         slides.renew();
         let fresh = slides.tread_report().unwrap();
         assert_eq!(fresh.worn, 0.0);
@@ -1350,6 +1366,7 @@ mod tests {
             radius: 0.315,
             bulk_temp: loose.cal.t_cal,
             tread_remaining: 1.0,
+            groove_remaining: 1.0,
             pressure: 0.0,
             pressure_factor: 1.0,
             wetness: 0.0,

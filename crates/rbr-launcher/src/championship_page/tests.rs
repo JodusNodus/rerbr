@@ -80,8 +80,11 @@ fn drive(page: &mut ChampionshipPage, here: &Path, time: f32, damage: Option<&Ca
     let start = page.stage_start(here).unwrap();
     let (_, out, result) = ChampionshipPage::stage_files(here);
     let race = EndRace { time, splits: [time / 3.0, time * 2.0 / 3.0], retired: false };
-    let report =
-        StageReport { end: StageEnd { cause: EndCause::Finish, end_race: race }, drivable: true, false_start: false };
+    let end = StageEnd { cause: EndCause::Finish, end_race: race };
+    // The stage wears the front tyres by an eighth, the rears by half that.
+    let worn = start.args.iter().position(|a| a == "--tyre-wear").map(|i| rally::tyre_wear(&start.args[i + 1]));
+    let tyre_wear = std::array::from_fn(|w| worn.unwrap_or_default()[w] + [0.125, 0.125, 0.0625, 0.0625][w]);
+    let report = StageReport { end, drivable: true, false_start: false, tyre_wear };
     std::fs::write(&result, report.to_text()).unwrap();
     if let Some(damage) = damage {
         std::fs::write(&out, damage.to_bytes()).unwrap();
@@ -112,12 +115,19 @@ fn a_rally_runs_its_turns_with_service_damage_and_the_late_penalty() {
     // The fixture's Professional skill is the game's Professional.
     assert_eq!(flag("--championship"), Some("professional"));
     assert_eq!(turn(&page), Turn::Stage { rally: 0, stage: 1 });
-    drive(&mut page, &here, 305.0, None);
+    // SS2 keeps SS1's tyres, on what they are worn to; Continue reads the wear back.
+    let wear = |args: &[String]| args.iter().position(|a| a == "--tyre-wear").map(|i| args[i + 1].clone());
+    assert_eq!(wear(&start.args), None);
+    let start = drive(&mut page, &here, 305.0, None);
+    assert_eq!(wear(&start.args).as_deref(), Some("0.125,0.125,0.0625,0.0625"));
+    let mut again = ChampionshipPage::new();
+    again.continue_event(&here, "tester", &[]);
+    assert_eq!(again.next_wear(), [0.25, 0.25, 0.125, 0.125]);
     // SS3 leaves damage and a service follows.
     let mut damage = CarriedDamage::default();
     damage.service_refresh();
     let start = drive(&mut page, &here, 310.0, Some(&damage));
-    assert!(start.args.iter().any(|a| a == "service"));
+    assert!(start.args.iter().any(|a| a == "service") && wear(&start.args).is_some());
     assert_eq!(turn(&page), Turn::Service { rally: 0, stage: 2, minutes: 20 });
     assert!(dmg.is_file());
     page.service_done(&here, "tester", 20.0, damage.clone());
@@ -126,6 +136,7 @@ fn a_rally_runs_its_turns_with_service_damage_and_the_late_penalty() {
     // SS4 takes the damage in and the penalty into its result.
     let start = drive(&mut page, &here, 320.0, None);
     assert!(start.args.iter().any(|a| a == "--damage-in"));
+    assert_eq!(wear(&start.args), None, "the service fits new tyres");
     let event = &page.run.as_ref().unwrap().event;
     assert_eq!(event.results[0][3].0.unwrap().penalties, 20.0);
     assert_eq!(page.run.as_ref().unwrap().penalty, 0.0);

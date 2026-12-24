@@ -56,11 +56,11 @@ impl Profile {
         self.car == CarKind::Physical
     }
 
-    /// The tyre a run on it loads for the game's tyre `kind`: our physical car's catalogue has a dry and a wet
-    /// tarmac tyre and no damp one, so NGP's damp tarmac tyre (1) is the dry one (0).
+    /// The tyre a run on it loads for the game's tyre `kind`: our physical car's catalogue has two gravel tyres, a hard
+    /// and a soft one, so NGP's wet gravel tyre (5) is the damp one (4). Its tarmac tyre 1 is the soft compound.
     pub fn tyre_kind(self, kind: u32) -> u32 {
         match (self.is_physical(), kind) {
-            (true, 1) => 0,
+            (true, 5) => 4,
             _ => kind,
         }
     }
@@ -102,8 +102,8 @@ mod tests {
     }
 
     #[test]
-    fn the_physical_car_runs_the_dry_tarmac_tyre_for_the_damp_one() {
-        assert_eq!((0..=6).map(|kind| Profile::PHYSICAL.tyre_kind(kind)).collect::<Vec<_>>(), [0, 0, 2, 3, 4, 5, 6]);
+    fn the_physical_car_has_one_soft_gravel_tyre() {
+        assert_eq!((0..=6).map(|kind| Profile::PHYSICAL.tyre_kind(kind)).collect::<Vec<_>>(), [0, 1, 2, 3, 4, 4, 6]);
         assert_eq!((0..=6).map(|kind| Profile::NGP.tyre_kind(kind)).collect::<Vec<_>>(), [0, 1, 2, 3, 4, 5, 6]);
     }
 }
