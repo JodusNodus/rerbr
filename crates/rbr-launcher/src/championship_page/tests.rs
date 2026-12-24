@@ -1,4 +1,5 @@
 use super::*;
+use rbr_formats::data::Data;
 use rbr_season::config::{Daylight, Skill, StagePool, Surfaces, Weather};
 
 fn config() -> EventConfig {

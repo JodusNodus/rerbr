@@ -22,7 +22,6 @@
 use std::path::{Path, PathBuf};
 
 use rbr_formats::ai_ini::{Master, Roster};
-use rbr_formats::data::Data;
 use rbr_formats::saves::{is_file_name_part, SaveDir};
 use rbr_formats::strings::Strings;
 use rbr_gameplay::car_damage::{CarriedDamage, Rules};
