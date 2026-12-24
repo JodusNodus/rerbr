@@ -252,7 +252,7 @@ pub(super) fn stage(parameter: f32, game: &Game, frame: &Frame) -> Stage {
     Stage {
         index: frame.map as i32,
         progress: parameter,
-        race_time: game.race_clock().time,
+        race_time: game.race_clock().time as f32,
         drive_line_location: distance.unwrap_or(0.0),
         distance_to_end: to_end.unwrap_or(0.0),
     }

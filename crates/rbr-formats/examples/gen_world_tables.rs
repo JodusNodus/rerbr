@@ -237,6 +237,11 @@ fn main() -> R<()> {
         .unwrap();
     writeln!(o, "/// The step's longest time step (`MaxTimeStep`), s: 1/720.").unwrap();
     writeln!(o, "pub const MAX_TIME_STEP: f32 = {};\n", lit(time_step)).unwrap();
+    o.push_str("/// The surfaces (material ids) that are road, sorted: NGP.dll's list (0x10171280). A wheel on any other is off\n");
+    o.push_str("/// the road (the sound's rattles).\n");
+    let mut roads = tables.road_surfaces.clone();
+    roads.sort_unstable();
+    writeln!(o, "pub const ROAD_SURFACES: &[u32] = &{roads:?};\n").unwrap();
     o.push_str(
         "/// The scenery solids' definitions in registry order (`prime_lsp::SCENERY`), as the walk makes them.\n",
     );
@@ -383,8 +388,9 @@ fn emit(out: &mut String, node: &Node) {
 }
 
 const HEADER: &str = "//! The world values of NGP's `Physics/physics.lsp` with NGP.dll's stage table applied: every material's words, the\n\
-//! scenery solids' definitions, gravity and the time step, and the file's world part as tokens, so the physical car's\n\
-//! world and the stage boot need no `physics.rbz`, no NGP.dll and no retail disc (`world`, the readers).\n\
+//! scenery solids' definitions, gravity and the time step, the road surfaces, and the file's world part as tokens,\n\
+//! so the physical car's world, the stage boot and the sound need no `physics.rbz`, no NGP.dll and no retail disc\n\
+//! (`world`, the readers).\n\
 //!\n\
 //! Small functional game data, committed as a generated table (run `python3 -I -B scripts/gen-world-tables.py\n\
 //! --write` from the repo root to regenerate); do not edit.\n\

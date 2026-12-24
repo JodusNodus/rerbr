@@ -17,6 +17,9 @@ written. Two layers, by who may change the file (notes/standalone.md):
   install-first.
 - Embedded-only `Strings/bstrings.eng` (whole; what `strings` reads): retail
   1.0's. The 1.02 patch's (RSF's) only adds or recases keys we never show.
+- Built-in fallback `Physics/s_i2003/repair.ini` (whole, slot 5's; seven of the
+  eight retail cars have the same file): the service park's repair tree for a car
+  with none of its own when there is no NGP archive to read one from.
 - Embedded-only BTB template: `Maps/track-41_M.fnc` (whole; a BTB `prepare`
   copies it). It hashes identical between the vanilla retail and the RSF
   installs, like the other embedded-only files.
@@ -53,6 +56,8 @@ ONLY = [
     "Misc/ai/ai.ini",
     "Misc/ai/aidrv.ini",
 ]
+
+REPAIR = "Physics/s_i2003/repair.ini"
 
 HEADER_SECTIONS = re.compile(rb"^\[(?P<name>[^\]\r\n]+)\]")
 
@@ -121,6 +126,9 @@ def main():
         OUT["Maps/track-41_M.fnc"] = f.read()
     with open(os.path.join(args.data, "Cars", "Cars.ini"), "rb") as f:
         OUT["Cars/Cars.ini"] = car05(f.read())
+
+    physics = zipfile.ZipFile(os.path.join(args.data, "Root", "physics.rbz"))
+    OUT[REPAIR] = physics.read(REPAIR)
 
     strings = zipfile.ZipFile(os.path.join(args.data, "Root", "strings.rbz"))
     OUT["Strings/bstrings.eng"] = strings.read("Strings/bstrings.eng")

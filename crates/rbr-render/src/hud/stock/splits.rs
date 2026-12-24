@@ -112,7 +112,11 @@ fn finish_panel(painter: &Painter, screen: Rect, record: &Splits) {
 
 /// The rows [`standing_lines`] draws.
 fn standing_rows(standing: Option<&Standing>) -> usize {
-    standing.map_or(0, |s| 1 + usize::from(s.personal.is_some()) + usize::from(s.verdict != Verdict::None))
+    standing.map_or(0, |s| {
+        usize::from(s.record.time.is_finite())
+            + usize::from(s.personal.is_some())
+            + usize::from(s.verdict != Verdict::None)
+    })
 }
 
 /// The result page's message and the stage record and the personal best; the position after them.
@@ -126,10 +130,13 @@ fn standing_lines(painter: &Painter, mut at: Pos2, standing: &Standing) -> Pos2 
         painter.text(at, Align2::LEFT_TOP, message, FontId::proportional(14.0), AHEAD);
         at.y += ROW;
     }
+    // A stage nobody has a record on has an infinite one.
     let record = &standing.record;
-    let line = format!("stage record  {}  {}", time_label(f64::from(record.time)), record.holder);
-    painter.text(at, Align2::LEFT_TOP, line, FontId::proportional(13.0), DIM);
-    at.y += ROW;
+    if record.time.is_finite() {
+        let line = format!("stage record  {}  {}", time_label(f64::from(record.time)), record.holder);
+        painter.text(at, Align2::LEFT_TOP, line, FontId::proportional(13.0), DIM);
+        at.y += ROW;
+    }
     if let Some(best) = &standing.personal {
         let line = format!("personal best  {}", time_label(f64::from(best.time)));
         painter.text(at, Align2::LEFT_TOP, line, FontId::proportional(13.0), DIM);

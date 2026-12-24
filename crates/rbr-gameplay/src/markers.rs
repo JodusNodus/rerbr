@@ -106,11 +106,6 @@ pub struct StartLineContext {
     pub menu_host_result: i32,
     /// `CApplication` state at +0x728.
     pub application_state: u32,
-    /// The race-host vtable slot 0x13 result (`CPC_TrackLoaderDaemon::Vf4C` 0x467930: the map `InitDemo` started,
-    /// e.g. 54 for Tanner); read only when the menu host is nonzero and the state is not 10.
-    pub race_host_result: u32,
-    /// Ours: the jump start is armed whatever the map number (a BTB stage; the original's BTB stage is map 41).
-    pub jump_start_forced: bool,
     /// `E59Host90::M00565470()` result.
     pub event_state: i32,
 }
@@ -120,9 +115,10 @@ pub struct StartLineContext {
 pub struct StartLineEffects {
     /// The warning log is emitted when the line is crossed in application state 10.
     pub warn_in_start_scene: bool,
-    /// The jump start, `E62GameMenu::M579430` (0x579430), taken when `race_host_result % 10 < 8`. Not in state 10: after
-    /// the warning the asm jumps past the race host and the jump start (0x478627 `jmp 0x47864d`), so a car standing past
-    /// the start line has the key fired by the start scene, with no penalty.
+    /// The jump start, `E62GameMenu::M579430` (0x579430). Not in state 10: after the warning the asm jumps past the
+    /// race host and the jump start (0x478627 `jmp 0x47864d`), so a car standing past the start line has the key fired
+    /// by the start scene, with no penalty. Ours: on every stage; the game leaves out the maps whose number ends in 8
+    /// or 9 (its service and school maps), which a community stage's number may do.
     pub jump_start: bool,
     /// The host's result 1 clears `DAT_0165fc68 + 0x144`.
     pub clear_menu_flag: bool,
@@ -137,9 +133,7 @@ impl StartLineContext {
         let menu_host_active = self.game_host_result == 0 && self.menu_host_result != 0;
         StartLineEffects {
             warn_in_start_scene: menu_host_active && self.application_state == 10,
-            jump_start: menu_host_active
-                && self.application_state != 10
-                && (self.jump_start_forced || self.race_host_result % 10 < 8),
+            jump_start: menu_host_active && self.application_state != 10,
             clear_menu_flag: self.game_host_result == 1,
             activate_ghost_camera: self.event_state == 7,
             clear_ghost_flag: self.event_state == 7,
@@ -496,14 +490,8 @@ mod tests {
     #[test]
     fn start_line_effects_follow_the_host_results() {
         let mut f = input(11.0);
-        f.start_line = StartLineContext {
-            game_host_result: 0,
-            menu_host_result: 1,
-            application_state: 10,
-            race_host_result: 17,
-            jump_start_forced: false,
-            event_state: 7,
-        };
+        f.start_line =
+            StartLineContext { game_host_result: 0, menu_host_result: 1, application_state: 10, event_state: 7 };
         let (_, events) = ticker(&[key(TAG_START, 0, 10.0)]).tick(f);
         assert_eq!(
             events,
@@ -515,21 +503,8 @@ mod tests {
                 clear_ghost_flag: true,
             })]
         );
-        let jump = |application_state, race_host_result| {
-            let start_line = StartLineContext { application_state, race_host_result, ..f.start_line };
-            match ticker(&[key(TAG_START, 0, 10.0)]).tick(TickInput { start_line, ..f }).1.as_slice() {
-                [MarkerEvent::StartLine(effects)] => effects.jump_start,
-                other => panic!("{other:?}"),
-            }
-        };
-        assert_eq!([jump(1, 54), jump(1, 17), jump(1, 18), jump(1, 39)], [true, true, false, false]);
-        let forced = StartLineContext {
-            application_state: 1,
-            race_host_result: 1_000_008,
-            jump_start_forced: true,
-            ..f.start_line
-        };
-        match ticker(&[key(TAG_START, 0, 10.0)]).tick(TickInput { start_line: forced, ..f }).1.as_slice() {
+        let driving = StartLineContext { application_state: 1, ..f.start_line };
+        match ticker(&[key(TAG_START, 0, 10.0)]).tick(TickInput { start_line: driving, ..f }).1.as_slice() {
             [MarkerEvent::StartLine(effects)] => assert!(effects.jump_start),
             other => panic!("{other:?}"),
         }

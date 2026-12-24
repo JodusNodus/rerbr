@@ -142,7 +142,7 @@ impl Models {
         let g = bank.gains;
         Models {
             car: Car::new(g),
-            tyres: Tyres::new(g.tyre, g.offroad, bank.grus.len(), bank.road_surfaces.clone()),
+            tyres: Tyres::new(g.tyre, g.offroad, bank.grus.len()),
             verges: Verges::default(),
             impacts: Impacts::new(g.ranged, g.scream, bank.ranged.len(), bank.screams.len()),
             suspension: Suspension::new(

@@ -1,9 +1,10 @@
 # Agent guide
 
 ReRBR is a Rust reimplementation of Richard Burns Rally 1.02 with NGP 7 physics: a standalone program, no original
-code running, that plays the 1.02 stages, the NGP cars and the modded stages with physics and gameplay bit-exact
-against recordings of the original. The original game is the oracle. Rendering, sound, the HUD and the launcher are
-new; UI, menus and the 1.02 renderer are not carried over.
+code running, that plays the 1.02 stages, the NGP cars and the modded stages. The NGP physics is bit-exact against
+recordings of the original and frozen; gameplay began as the original's and changes where we name it
+(`notes/status.md`, 2026-12-24). Rendering, sound, the HUD and the launcher are new; UI, menus and the 1.02 renderer
+are not carried over.
 
 ## Start here
 

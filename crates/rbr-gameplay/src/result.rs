@@ -46,7 +46,7 @@ pub fn stage_result(card: &TimeCard, splits: &[f32], clock: RaceClock, penalties
     StageResult {
         outcome: if finished { Outcome::Finished } else { Outcome::Running },
         cause: None,
-        time: finished.then_some(clock.time),
+        time: finished.then_some(clock.time as f32),
         penalties,
         splits: (0..card.splits().len()).map(|i| splits.get(i).copied()).collect(),
     }
@@ -55,13 +55,12 @@ pub fn stage_result(card: &TimeCard, splits: &[f32], clock: RaceClock, penalties
 /// The stage result once the race flow has ended the race (`flow::StageEnd`): `Finished` when the end was not a
 /// retire, with the end's race time (the clock, stopped at the finish); `Retired` otherwise.
 pub fn ended(end: &StageEnd, card: &TimeCard, splits: &[f32], penalties: f32) -> StageResult {
-    let clock = RaceClock { time: end.end_race.time, ..RaceClock::default() };
     let outcome = if end.finished() { Outcome::Finished } else { Outcome::Retired };
     StageResult {
         outcome,
         cause: Some(end.cause),
-        time: (outcome == Outcome::Finished).then_some(clock.time),
-        ..stage_result(card, splits, clock, penalties)
+        time: (outcome == Outcome::Finished).then_some(end.end_race.time),
+        ..stage_result(card, splits, RaceClock::default(), penalties)
     }
 }
 

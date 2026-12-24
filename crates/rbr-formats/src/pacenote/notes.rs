@@ -82,21 +82,22 @@ pub const NAMED: [(&str, u32); 19] = [
 
 /// `flag` bits of the 1.02 modifiers the converters set ([`MODIFIERS`]).
 pub const FLAG_TIGHTENS: u32 = 0x4;
+pub const FLAG_DONT_CUT: u32 = 0x20;
+pub const FLAG_CUT: u32 = 0x40;
+pub const FLAG_TIGHTENS_BAD: u32 = 0x80;
 pub const FLAG_LONG: u32 = 0x400;
 
-/// The 1.02 modifier bits of `flag` and the call each says (`CPaceNoteHandler`'s flag map in the plugin: 0x10, 0x800
-/// and 0x1000 name none). The first set bit in this order is said.
-pub const MODIFIERS: [(u32, &str); 11] = [
+/// The 1.02 modifier bits of `flag` and the call each says (`CPaceNoteHandler`'s flag map in the plugin, without its
+/// 0x10, 0x800 and 0x1000, which name none), in the order they are said: the plugin's, but `LONG` first (ours: "left four
+/// long, tightens").
+pub const MODIFIERS: [(u32, &str); 8] = [
+    (FLAG_LONG, "LONG"),
     (0x1, "NARROWS"),
     (0x2, "WIDEOUT"),
     (FLAG_TIGHTENS, "TIGHTENS"),
-    (0x10, ""),
-    (0x20, "DONTCUT"),
-    (0x40, "CUT"),
-    (0x80, "TIGHTENSBAD"),
-    (FLAG_LONG, "LONG"),
-    (0x800, ""),
-    (0x1000, ""),
+    (FLAG_DONT_CUT, "DONTCUT"),
+    (FLAG_CUT, "CUT"),
+    (FLAG_TIGHTENS_BAD, "TIGHTENSBAD"),
     (0x2000, "MAYBE"),
 ];
 
@@ -138,9 +139,15 @@ impl Note {
         self.flags & STICKY != 0
     }
 
-    /// The 1.02 modifier the note's flags say, if any ([`MODIFIERS`]).
-    pub fn modifier(&self) -> Option<&'static str> {
-        MODIFIERS.iter().find(|(bit, _)| self.flags & bit != 0).map(|&(_, name)| name).filter(|n| !n.is_empty())
+    /// The 1.02 modifiers the note's flags say, in [`MODIFIERS`]' order. Ours: every one is said, where the plugin says
+    /// the first set bit only (and nothing when that bit names no call). Of two that contradict each other the more
+    /// cautious one, as the HUD's marks: `DONTCUT` over `CUT`, `TIGHTENSBAD` over `TIGHTENS`.
+    pub fn modifiers(&self) -> impl Iterator<Item = &'static str> {
+        let has = |bit: u32| self.flags & bit != 0;
+        let dropped =
+            (if has(FLAG_DONT_CUT) { FLAG_CUT } else { 0 }) | (if has(FLAG_TIGHTENS_BAD) { FLAG_TIGHTENS } else { 0 });
+        let said = self.flags & !dropped;
+        MODIFIERS.iter().filter(move |(bit, _)| said & bit != 0).map(|&(_, name)| name)
     }
 }
 
@@ -330,11 +337,16 @@ mod tests {
     fn takes_and_modifiers() {
         let take = Note { kind: 3, flags: HAS_TAKE | 2 << 16 | 0x400, distance: 0.0 };
         assert_eq!(take.take(), Some(2));
-        assert_eq!(take.modifier(), Some("LONG"));
+        assert_eq!(take.modifiers().collect::<Vec<_>>(), ["LONG"]);
         let index = Note { kind: 0x0003_0fef, flags: HAS_TAKE, distance: 0.0 };
         assert_eq!(index.take(), Some(3));
-        // 0x10 comes first and says nothing.
-        assert_eq!(Note { kind: 3, flags: 0x30, distance: 0.0 }.modifier(), None);
+        let modifiers = |flags| Note { kind: 3, flags, distance: 0.0 }.modifiers().collect::<Vec<_>>();
+        assert_eq!(modifiers(0x21), ["NARROWS", "DONTCUT"]);
+        // 0x10 says nothing, and silences no other.
+        assert_eq!(modifiers(0x30), ["DONTCUT"]);
+        assert_eq!(modifiers(0x64), ["TIGHTENS", "DONTCUT"]);
+        assert_eq!(modifiers(0x484), ["LONG", "TIGHTENSBAD"]);
+        assert!(modifiers(0).is_empty());
         assert_eq!(Note { kind: 3, flags: 0, distance: 0.0 }.take(), None);
     }
 

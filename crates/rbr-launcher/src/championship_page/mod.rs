@@ -22,7 +22,6 @@
 use std::path::{Path, PathBuf};
 
 use rbr_formats::ai_ini::{Master, Roster};
-use rbr_formats::data::Data;
 use rbr_formats::saves::{is_file_name_part, SaveDir};
 use rbr_formats::strings::Strings;
 use rbr_gameplay::car_damage::{CarriedDamage, Rules};
@@ -564,25 +563,22 @@ impl ChampionshipPage {
     }
 
     /// Opens the park for the service up next, `minutes` long, on the car's repair tree.
-    pub fn open_park(&mut self, data: &Data, car: &Car, ngp: Option<&Path>, minutes: u32) {
-        let (parts, mut rules) = common::repair_tree(data, car, ngp);
+    pub fn open_park(&mut self, car: &Car, ngp: &Path, minutes: u32) {
+        let (parts, problem) = common::repair_tree(car, ngp);
+        if let Some(problem) = problem {
+            self.status = format!("The car's repair list does not read ({problem}); the standard one is used.");
+        }
         // Our physical car's service also mends a worn-out gearbox's factor ([`Rules::Physical`]).
-        if rules == Rules::Ngp && self.run.as_ref().is_some_and(|r| r.event.physics.profile == "physical") {
-            rules = Rules::Physical;
+        let physical = self.run.as_ref().is_some_and(|r| r.event.physics.profile == "physical");
+        let rules = if physical { Rules::Physical } else { Rules::Ngp };
+        let damage = self.run.as_ref().and_then(|r| r.damage.clone()).unwrap_or_default();
+        let kind = if minutes >= 40 { ServiceKind::Long } else { ServiceKind::Short };
+        let crew = self.run.as_ref().map_or_else(Default::default, |r| r.event.crew());
+        let mut park = ServicePark::open(kind, &parts, crew, rules, &mut self.rand, damage);
+        if park.state == ParkState::Choosing {
+            park.time_left = minutes as f32 * 60.0;
         }
-        match parts {
-            Ok(parts) => {
-                let damage = self.run.as_ref().and_then(|r| r.damage.clone()).unwrap_or_default();
-                let kind = if minutes >= 40 { ServiceKind::Long } else { ServiceKind::Short };
-                let crew = self.run.as_ref().map_or_else(Default::default, |r| r.event.crew());
-                let mut park = ServicePark::open(kind, &parts, crew, rules, &mut self.rand, damage);
-                if park.state == ParkState::Choosing {
-                    park.time_left = minutes as f32 * 60.0;
-                }
-                self.park = Some(park);
-            }
-            Err(e) => self.status = format!("repairs: {e}"),
-        }
+        self.park = Some(park);
     }
 
     /// The championship is at a service (the park's sound plays).

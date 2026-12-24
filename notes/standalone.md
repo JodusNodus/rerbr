@@ -29,6 +29,8 @@ Two layers, by who may change the file. Embedded-only, read only from the compil
 `Misc/prime.lsp` (the existing table; the boot always uses it), `Misc/nice_w.ini`, `bad_w.ini`, `track_w.ini`,
 `times.ini`, `Misc/ai/ai.ini`, `aidrv.ini` (all complete), `Strings/bstrings.eng` and
 `Maps/track-41_M.fnc` (a BTB `prepare` copies it: 2 fence groups, 24 posts, drawn and physical as under RSF).
+`Physics/s_i2003/repair.ini` (2026-12-24; the same file in seven of the eight retail cars) is the service park's
+repair tree for a car with none of its own and no NGP archive to read one from (`service::built_in_repair_parts`).
 These hash identical between the vanilla retail and the RSF installs; the generator also compares them against
 `RBR_RSF` in check mode. Install-first, with the embedded copy as fallback through `Data`'s bytes API:
 `Cars/Cars.ini` (`Data::read`) and `track-41_M.ini` (a prepared BTB stage's `.ini` is never read, so `prepare`

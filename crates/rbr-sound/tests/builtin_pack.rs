@@ -64,7 +64,7 @@ fn builtin_pack_loads_with_ladder_and_distances() {
     assert_eq!(file(26), "flat_left.ogg");
     assert_eq!(file(0xffa), "cut.ogg");
     assert_eq!(file(0xffc), "long.ogg");
-    for name in rbr_formats::pacenote::notes::MODIFIERS.iter().map(|m| m.1).filter(|n| !n.is_empty()) {
+    for name in rbr_formats::pacenote::notes::MODIFIERS.iter().map(|m| m.1) {
         assert!(calls.by_name(name).is_some(), "modifier {name} has no call");
     }
     for link in ["AND", "INTO", "ONTO"] {
