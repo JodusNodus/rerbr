@@ -5,7 +5,7 @@ FOLDER's `voice.json`. RAW is `build.py`'s, the clips `measure.py`'s.
 Every clip counts at every 1000 rpm on and off load: its half orders' lines against all of them together (the strong ones most), and
 the noise between them per octave and its three zones against its whole. Far-off values count little more than near ones, so ours goes among the
 clips rather than to one of them, and what a single microphone does is left out."""
-import argparse, json, os
+import argparse, json, os, re
 os.environ.setdefault("OMP_NUM_THREADS", "1")
 from concurrent.futures import ProcessPoolExecutor
 import numpy as np
@@ -146,29 +146,18 @@ def main():
     a.add_argument("--inside", nargs="+", required=True), a.add_argument("--outside", nargs="+", required=True)
     a = a.parse_args()
     car = engines.load(a.folder)
-    clips = {"inside": [json.load(open(p)) for p in a.inside], "outside": [json.load(open(p)) for p in a.outside]}
-    fit = Fit(car, a.raw, clips, a.jobs)
-    global run
-    run = fit.run
-    import multiprocessing
-    with ProcessPoolExecutor(a.jobs, mp_context=multiprocessing.get_context("fork")) as pool:
-        tries = list(pool.map(call, [(s, l) for s in (0.3, 0.6, 1.0) for l in (0.25, 0.5, 0.85)]))
+    fit = Fit(car, a.raw, {view: [json.load(open(p)) for p in getattr(a, view)] for view in VIEWS}, a.jobs)
+    with ProcessPoolExecutor(a.jobs) as pool:
+        tries = list(pool.map(fit.run, [(steep, lift) for steep in (0.3, 0.6, 1.0) for lift in (0.25, 0.5, 0.85)]))
     cost, x = min(tries, key=lambda t: t[0])
-    v = fit.values(x)
+    whole = lambda d: {k: whole(q) if isinstance(q, dict) else np.round(q, 1 if np.max(np.abs(q)) > 1.5 else 3).tolist() for k, q in d.items()}
+    v = whole(fit.values(x))
     print(car["name"], f"{cost:.1f} of", *(f"{t[0]:.1f}" for t in tries))
-    keep = lambda d: {k: keep(q) if isinstance(q, dict) else np.round(q, 1 if np.max(np.abs(q)) > 1.5 else 3).tolist() for k, q in d.items()}
-    v = keep(v)
-    for view in VIEWS:
-        print(f"  {view}:", *(f"{s} {v[view][s]}" for s in ("uneven", *SOURCES)), "\n    colour", *v[view]["colour"])
-    print(f"  steep {v['steep']} lift {v['lift']}")
     with open(os.path.join(a.folder, "voice.json"), "w") as f:
         # A list on its line.
-        text = json.dumps(v, indent=1)
-        f.write(__import__("re").sub(r"\[[^\[\]{}]*\]", lambda m: " ".join(m[0].split()), text) + "\n")
-
-
-def call(start):
-    return run(start)
+        text = re.sub(r"\[[^\[\]]*\]", lambda m: " ".join(m[0].split()), json.dumps(v, indent=1)) + "\n"
+        f.write(text)
+    print(text)
 
 
 if __name__ == "__main__":
