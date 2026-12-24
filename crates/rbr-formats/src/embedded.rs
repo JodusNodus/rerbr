@@ -40,6 +40,7 @@ mod tests {
             "Misc/nice_w.ini",
             "Misc/times.ini",
             "Misc/track_w.ini",
+            "Physics/s_i2003/repair.ini",
             "Strings/bstrings.eng",
         ] {
             assert!(file(name).is_some(), "{name} is not in base/");

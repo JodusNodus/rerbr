@@ -6,9 +6,8 @@ use std::path::Path;
 use crate::kit::Rows;
 use crate::theme::TEXT_LABEL;
 use egui::{Align, Color32, Layout, RichText, Ui};
-use rbr_formats::data::Data;
 use rbr_formats::strings::Strings;
-use rbr_gameplay::car_damage::{CarriedDamage, Rules};
+use rbr_gameplay::car_damage::CarriedDamage;
 use rbr_season::service::{self, ParkState, ServicePark};
 
 use crate::catalog::Car;
@@ -95,20 +94,15 @@ pub(crate) fn text_of(strings: Option<&Strings>, key: &str) -> String {
     strings.and_then(|s| s.get(key)).unwrap_or(key).to_owned()
 }
 
-/// The car's repair tree and rules ((`ChampionshipPage::open_park`)): under NGP (`ngp`: its `physics.rbz`) an RSF car's own
-/// `repair.ini`, else the archive's slot tree, with NGP's rules; without NGP the retail one with 1.02's.
-pub(crate) fn repair_tree(
-    data: &Data,
-    car: &Car,
-    ngp: Option<&Path>,
-) -> (Result<Vec<rbr_formats::repair::Part>, String>, Rules) {
-    match ngp {
-        Some(archive) => {
-            let own =
-                car.pack().and_then(|path| service::repair_parts_of(&rbr_formats::car_pack::Pack::open(path).ok()?));
-            (own.unwrap_or_else(|| service::repair_parts_in(archive, car.slot as usize)), Rules::Ngp)
-        }
-        None => (service::repair_parts(data, car.slot as usize), Rules::V102),
+/// The car's repair tree (`ChampionshipPage::open_park`): its pack's own `repair.ini`, else its slot's in NGP's
+/// `physics.rbz` (`ngp`) where there is one, else the built-in one. A file that does not read gives the built-in tree and
+/// the problem: a service always opens its park, whose button is the way on.
+pub(crate) fn repair_tree(car: &Car, ngp: &Path) -> (Vec<rbr_formats::repair::Part>, Option<String>) {
+    let own = car.pack().and_then(|path| service::repair_parts_of(&rbr_formats::car_pack::Pack::open(path).ok()?));
+    match own.or_else(|| ngp.is_file().then(|| service::repair_parts_in(ngp, car.slot as usize))) {
+        Some(Ok(parts)) => (parts, None),
+        Some(Err(problem)) => (service::built_in_repair_parts(), Some(problem)),
+        None => (service::built_in_repair_parts(), None),
     }
 }
 
