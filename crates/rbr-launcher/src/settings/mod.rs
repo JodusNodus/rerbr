@@ -218,6 +218,8 @@ pub struct Settings {
     pub hdr_peak: Option<u32>,
     /// The viewer writes a performance log (`viewer --perf-log`, in the player's `logs` folder).
     pub perf_log: Option<bool>,
+    /// Whether installed ReRBR cars update by themselves (`official::catalogue`).
+    pub pack_updates: Option<bool>,
     /// The Custom weather's start time (`viewer --clock`).
     pub start_time: Option<StartTime>,
     pub callout_distance: Option<f32>,
@@ -623,6 +625,7 @@ impl Settings {
             hdr_paper_white: launcher.number("hdr_paper_white").filter(|v| HDR_PAPER_WHITES.contains(v)),
             hdr_peak: launcher.number("hdr_peak").filter(|v| HDR_PEAKS.contains(v)),
             perf_log: launcher.on_off("perf_log"),
+            pack_updates: launcher.on_off("pack_updates"),
             start_time: launcher.parsed("start_time", StartTime::parse),
             callout_distance: launcher.number("callout_distance"),
             marker_threshold: launcher.number("marker_threshold"),
@@ -759,6 +762,7 @@ impl Settings {
             ("hdr_peak", text(self.hdr_peak)),
             ("start_time", self.start_time.map(StartTime::to_text)),
             ("perf_log", on_off_text(self.perf_log)),
+            ("pack_updates", on_off_text(self.pack_updates)),
             ("grass", choice(self.grass)),
             ("windscreen", on_off_text(self.windscreen)),
             ("motion_blur", on_off_text(self.motion_blur)),
@@ -900,6 +904,7 @@ mod tests {
             hdr_paper_white: Some(240),
             hdr_peak: Some(0),
             perf_log: Some(true),
+            pack_updates: Some(false),
             start_time: Some(StartTime::Baked),
             callout_distance: Some(0.5),
             marker_threshold: Some(12.5),
@@ -1078,7 +1083,7 @@ mod tests {
         assert!(text.contains("hud = off\nunits = mph\nfps = on\npace_stack = 2\npace_card = card\npace_card_scale = 150\nwipers = intermittent\n"));
         assert!(text.contains("wipers = intermittent\ndials = off\nhud_hide = progress,car\n"), "{text}");
         assert!(
-            text.contains("perf_log = on\ngrass = dense\nwindscreen = off\nmotion_blur = on\nroad_relief = off\n"),
+            text.contains("perf_log = on\npack_updates = off\ngrass = dense\nwindscreen = off\nmotion_blur = on\nroad_relief = off\n"),
             "{text}"
         );
         // The soft car shadow, the tyre marks, the cockpit light and our lighting are always on: their keys are no
@@ -1278,6 +1283,7 @@ mod tests {
                 "hdr_peak = 0\n",
                 "start_time = baked\n",
                 "perf_log = on\n",
+                "pack_updates = off\n",
                 "grass = dense\n",
                 "windscreen = off\n",
                 "motion_blur = on\n",

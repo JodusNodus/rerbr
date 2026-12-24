@@ -187,7 +187,11 @@ impl Form {
                     "get more",
                     what.title(),
                     Some(&subtitle),
-                    |ui| self.cars_body(ui, &mut import),
+                    |ui| {
+                        self.packs_card_ui(ui, crate::official::Kind::Car);
+                        ui.add_space(12.0);
+                        self.cars_body(ui, &mut import);
+                    },
                     |ui| action = crate::gvrc::cars_footer_ui(&foot, ui),
                 );
                 if let Some(action) = action {
@@ -212,6 +216,8 @@ impl Form {
                             ui.add_space(12.0);
                         }
                         if what == GetMore::Stages {
+                            self.packs_card_ui(ui, crate::official::Kind::Stage);
+                            ui.add_space(12.0);
                             dirt = self.dirt_card_ui(ui);
                             ui.add_space(12.0);
                         }

@@ -287,6 +287,9 @@ impl Form {
             None => {}
         }
         self.poll_adding();
+        if self.child.is_some() {
+            crate::official::catalogue::stop_background();
+        }
         let import_running = self.content.job.as_ref().filter(|_| self.page != Page::Import);
         let cars_running = self.adding_running().filter(|_| self.get_more != Some(crate::get_page::GetMore::Cars));
         if self.content.job.is_some() || cars_running.is_some() {

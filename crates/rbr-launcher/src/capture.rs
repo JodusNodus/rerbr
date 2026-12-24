@@ -114,6 +114,7 @@ pub fn pages(form: &mut Form, dir: &Path, rally_damage: Option<PathBuf>) -> Resu
     // Settings with the NGP download's confirmation, and Get more with gvrc.de's car list open (from a fixed list).
     form.page = Page::Settings;
     form.downloads.screenshot();
+    crate::official::catalogue::screenshot();
     shot(&dir.join("settings-downloads.png"), |ctx| form.ui(ctx))?;
     form.open_get_more(crate::get_page::GetMore::Cars);
     shot_sized(&dir.join("get-more-cars.png"), (1280, 1000), |ctx| form.ui(ctx))?;

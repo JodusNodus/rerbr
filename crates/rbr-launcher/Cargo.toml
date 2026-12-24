@@ -41,6 +41,8 @@ flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 lzma-rust2 = { version = "0.23", default-features = false, features = ["std"] }
 # The packs' manifests.
 serde = { version = "1", features = ["derive"] }
+# The pack list's signature; `ureq`'s TLS has it already.
+ring = "0.17"
 # The update check's release list too.
 serde_json = "1"
 ureq = { version = "3", default-features = false, features = ["rustls"] }

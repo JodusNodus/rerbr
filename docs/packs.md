@@ -22,6 +22,7 @@ then the pack's, then the car built into the launcher or the stage in a game fol
   "id": "playground",
   "kind": "stage",
   "name": "Playground (rerbr)",
+  "about": "Free roam on gravel and tarmac",
   "version": "0.41.0",
   "folder": "Playground (rerbr)",
   "driving": 1,
@@ -36,7 +37,7 @@ then the pack's, then the car built into the launcher or the stage in a game fol
 | `format` | 1. A launcher refuses a higher number than it knows |
 | `id` | The pack's name for good: lowercase letters, digits and hyphens. A car's is its car id |
 | `kind` | `car` or `stage` |
-| `name`, `version` | What the player sees. A published version never changes: a fix is a new version |
+| `name`, `about`, `version` | What the player sees, `about` in one line. A published version never changes: a fix is a new version |
 | `folder` | The installed folder's name. Times, ghosts and setups are kept under it, so it stays the same in every version |
 | `driving` | A counter. Raise it when a version drives differently (the road, its grip, the car's physics), so that times from before are not compared with times after. A change of looks or sound leaves it |
 | `min_rerbr` | The oldest ReRBR that plays it |

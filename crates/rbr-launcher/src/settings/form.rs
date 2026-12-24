@@ -101,6 +101,7 @@ pub fn load(start: &Start, mut settings: Settings) -> Result<Form, String> {
     catalog.add_pack_cars(&official::Kind::Car.dir(here), &paths.data);
     move_renamed_keys(&mut settings, &catalog.renamed);
     catalog.offer(&catalog::ngp_cars(Path::new(&or_folder(settings.ngp_physics.as_deref(), &folder.ngp_physics))));
+    let packs = official::installed(here);
     let data = Data::new(&paths.data, paths.patch.clone()).with_layers(paths.layers.clone());
     let season = Season::load();
     // Without an install the form loads with an empty catalog (no maps, no cars): Start stays blocked by the
@@ -113,6 +114,7 @@ pub fn load(start: &Start, mut settings: Settings) -> Result<Form, String> {
     let mut form = Form::new(catalog, &settings, paths, data, season, folder);
     form.sources = sources;
     form.no_install = no_install;
+    form.packs = packs;
     Ok(Form { session_physics: start.physics, ..form })
 }
 
@@ -425,6 +427,8 @@ impl Form {
             hdr_paper_white: settings.hdr_paper_white.unwrap_or(0),
             hdr_peak: settings.hdr_peak.unwrap_or(0),
             perf_log: settings.perf_log.unwrap_or(false),
+            pack_updates: settings.pack_updates.unwrap_or(true),
+            packs: Vec::new(),
             start_time: settings.start_time.unwrap_or_default(),
             wipers: settings.wipers.unwrap_or_default(),
             circuit: crate::circuit_page::CircuitPage::from_settings(
@@ -574,6 +578,7 @@ impl Form {
             hdr_paper_white: Some(self.hdr_paper_white),
             hdr_peak: Some(self.hdr_peak),
             perf_log: Some(self.perf_log),
+            pack_updates: Some(self.pack_updates),
             start_time: Some(self.start_time),
             wipers: Some(self.wipers),
             callout_distance: Some(self.marker.callout_distance),

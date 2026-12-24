@@ -181,6 +181,7 @@ impl Form {
             .retain(|m| m.community().is_none_or(|s| s.folder != folder) && m.btb().is_none_or(|b| b.folder != folder));
         self.map = self.catalog.maps.iter().position(|m| m.number == selected).unwrap_or(0);
         self.list_maps();
+        self.packs = official::installed(&self.here());
         // The pack's stage the player's own copy stood for is listed again.
         if folder.file_name().is_some_and(|name| self.pack_stages().join(name).is_dir()) {
             self.save();

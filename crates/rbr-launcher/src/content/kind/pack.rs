@@ -26,8 +26,7 @@ pub struct Installed {
 
 impl Kind for Pack {
     fn detect(&self, src: &dyn Source) -> Option<Found> {
-        let manifests = src.entries().iter().filter(|e| e.file_lower() == MANIFEST);
-        let at: Vec<Vec<String>> = manifests.map(|e| e.path[..e.path.len() - 1].to_vec()).collect();
+        let at = folders(src);
         (!at.is_empty()).then(|| Found { at, only: true, ..Found::new("ReRBR pack") })
     }
 
@@ -48,8 +47,14 @@ impl Kind for Pack {
     }
 }
 
+/// The folders of `src` with a pack's manifest in them.
+pub fn folders(src: &dyn Source) -> Vec<Vec<String>> {
+    let manifests = src.entries().iter().filter(|e| e.file_lower() == MANIFEST);
+    manifests.map(|e| e.path[..e.path.len() - 1].to_vec()).collect()
+}
+
 /// What the notice says of an installed pack.
-fn said(done: &Installed, home: &Path) -> String {
+pub fn said(done: &Installed, home: &Path) -> String {
     let Manifest { name, version, folder, kind, driving, .. } = &done.now;
     let (page, own) = match kind {
         official::Kind::Car => ("Cars", rbr_btb::player::VEHICLES),

@@ -2594,6 +2594,7 @@ dependencies = [
  "rerbr-builtin-cars",
  "rerbr-car-physics",
  "rerbr-tyre-model",
+ "ring",
  "rustix 1.1.5",
  "serde",
  "serde_json",

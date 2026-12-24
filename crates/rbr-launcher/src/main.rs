@@ -348,6 +348,11 @@ fn run() -> Result<(), String> {
         // A panic of the window's is shown at the next start (`crash`).
         crash::hook(home.join(home::LOGS));
         update::start();
+        if missing.is_none() {
+            let waiting = official::catalogue::install_waiting(&home);
+            waiting.iter().for_each(|line| eprintln!("launcher: ReRBR packs: {line}"));
+            official::catalogue::start(home.clone(), settings.pack_updates.unwrap_or(true));
+        }
         // The window opens without a game too, to choose its folder.
         let mut form = match missing {
             Some(_) => None,
@@ -717,6 +722,9 @@ struct Form {
     hdr_peak: u32,
     /// The viewer writes a performance log to the player's `logs` folder (`viewer --perf-log`).
     perf_log: bool,
+    pack_updates: bool,
+    /// The installed ReRBR packs, as of the load.
+    packs: Vec<official::Manifest>,
     /// The Custom weather's start time (`viewer --clock`).
     start_time: time_of_day::StartTime,
     /// The wiper switch at the start (`viewer --wipers`).

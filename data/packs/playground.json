@@ -3,6 +3,7 @@
   "id": "playground",
   "kind": "stage",
   "name": "Playground (rerbr)",
+  "about": "Free roam on gravel and tarmac",
   "version": "0.41.0",
   "folder": "Playground (rerbr)",
   "driving": 1,

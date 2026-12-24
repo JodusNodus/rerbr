@@ -166,7 +166,10 @@ impl Form {
                 }
                 None => {}
             }
-            ui.with_layout(Layout::top_down(Align::Min), crate::update::link);
+            ui.with_layout(Layout::top_down(Align::Min), |ui| {
+                crate::update::link(ui);
+                self.pack_updates_link(ui);
+            });
         });
     }
 

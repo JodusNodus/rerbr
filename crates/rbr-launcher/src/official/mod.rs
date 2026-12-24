@@ -1,7 +1,7 @@
 //! ReRBR's own content packs (`docs/packs.md`): a car's folder (`docs/cars.md`) or a BTB stage's with a manifest
 //! ([`MANIFEST`]) in it. An installed pack is that folder in `<player>/official/`, apart from what the player added
 //! themselves; the manifest in it is the record of its version. The Add installs one (`content::kind::pack`), and
-//! `rerbr --pack` makes the archive to publish, checked by installing it.
+//! `rerbr --pack` makes the archive to publish, checked by installing it; [`catalogue`] downloads the published ones.
 
 use std::fs::{self, File};
 use std::io::{self, Write};
@@ -13,6 +13,8 @@ use sha2::{Digest, Sha256};
 
 use crate::content::kind::pack;
 use crate::job::{with_path, Temp};
+
+pub mod catalogue;
 
 /// The packs' folder in the player's folder: `vehicles/<folder>/` and `tracks/<folder>/`, as the player's own.
 pub const DIR: &str = "official";
@@ -48,6 +50,8 @@ pub struct Manifest {
     pub id: String,
     pub kind: Kind,
     pub name: String,
+    /// What it is, in a line.
+    pub about: String,
     pub version: String,
     /// The installed folder's name, which times, setups and ghosts are kept under: the same in every version.
     pub folder: String,
@@ -74,6 +78,7 @@ impl Manifest {
         let bad = [
             ("id", !manifest.id.split('-').all(word)),
             ("name", manifest.name.trim().is_empty()),
+            ("about", manifest.about.trim().is_empty()),
             ("version", version(&manifest.version).is_none() || manifest.version.contains(['/', '\\'])),
             ("folder", crate::archive::safe_folder(&manifest.folder).as_ref() != Some(&manifest.folder)),
             ("min_rerbr", version(&manifest.min_rerbr).is_none()),
@@ -88,11 +93,23 @@ impl Manifest {
         Ok(manifest)
     }
 
+    /// Whether this version is above `other`'s.
+    pub fn newer_than(&self, other: &Manifest) -> bool {
+        crate::update::key(&self.version) > crate::update::key(&other.version)
+    }
+
     /// The manifest of the pack in `folder`.
     pub fn read(folder: &Path) -> Result<Manifest, Fail> {
         let path = folder.join(MANIFEST);
         Manifest::parse(&fs::read_to_string(&path).map_err(with_path(&path))?)
     }
+}
+
+/// The manifests of the packs installed in `home`.
+pub fn installed(home: &Path) -> Vec<Manifest> {
+    let dirs = [Kind::Car, Kind::Stage].map(|kind| fs::read_dir(kind.dir(home)));
+    let folders = dirs.into_iter().flatten().flatten().filter_map(Result::ok);
+    folders.filter_map(|e| Manifest::read(&e.path()).ok()).collect()
 }
 
 /// `rerbr --pack FOLDER MANIFEST OUT`.
@@ -155,7 +172,7 @@ pub mod tests {
     /// A manifest's text for the stage folder `Yard`.
     pub fn manifest(version: &str, driving: u32) -> String {
         format!(
-            r#"{{"format": 1, "id": "yard", "kind": "stage", "name": "The Yard", "version": "{version}", "folder": "Yard",
+            r#"{{"format": 1, "id": "yard", "kind": "stage", "name": "The Yard", "about": "A yard", "version": "{version}", "folder": "Yard",
             "driving": {driving}, "min_rerbr": "0.1.0-alpha.1", "licence": "GPL-3.0-or-later", "credits": []}}"#
         )
     }
