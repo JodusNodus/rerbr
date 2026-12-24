@@ -46,7 +46,7 @@ WHEEL_LEAN = math.radians(20)
 # Feet on the floor ahead (pedals).
 FEET = 0.64
 # The co-driver's book's lower middle, ahead of the chest.
-BOOK = Vector((0.0, -0.19, 0.32))
+BOOK = Vector((0.0, -0.22, 0.43))
 # Colours (sRGB 0..1).
 NAVY = np.array([0.075, 0.105, 0.22])
 WHITE = np.array([0.86, 0.87, 0.88])
@@ -790,12 +790,14 @@ def outward(obj, inside):
 def gauntlets(rig, body, suit):
     """The gloves' cuffs over the sleeves' ends: a sleeve round each wrist, on the forearm and into the hand."""
     out = []
-    tree = surface([body])
     cols = 28
     stations = (-0.066, -0.060, -0.048, -0.036, -0.024, -0.012, 0.0, 0.009, 0.0095)
     lift = (0.0035, 0.0060, 0.0052, 0.0045, 0.0040, 0.0035, 0.0030, 0.0025, -0.004)   # the last row turns in: the rim
     share = (0, 0, 0, 0, 0.05, 0.2, 0.5, 0.7, 0.7)   # the hand's part of each row, the rest the forearm's
     for side in "LR":
+        # Its own arm alone: the co-driver's hands rest against his thighs.
+        on_arm = group_weights(body, set(subtree(rig, f"Bip01 {side} Forearm"))) > 0.5
+        tree = surface([body], lambda o, p: all(on_arm[v] for v in p.vertices))
         wrist = rig.data.bones[f"Bip01 {side} Hand"].head_local
         elbow = rig.data.bones[f"Bip01 {side} Forearm"].head_local
         knuckle = rig.data.bones[f"Bip01 {side} Finger2"].head_local
