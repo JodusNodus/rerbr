@@ -166,13 +166,8 @@ captions above credit the car models and the community stages shown.
 - [openRBRVR](https://github.com/Detegr/openRBRVR) by Detegr.
 
 **Sounds, voice and models we ship.** Each keeps its own licence. The full credits are in the files linked here.
-- Built-in cars (VW Golf II GTI 16V Group A, Alpine A110 1600S Group 4, Ford Sierra RS Cosworth 4x4 Group A): our own models and engine sounds, under this
-  program's licence
-  ([Golf](data/cars/vw-golf-ii-gti-16v-gra/MODEL.md), [A110](data/cars/alpine-a110-1600s-gr4/MODEL.md),
-  [Sierra](data/cars/ford-sierra-rs-cosworth-4x4-gra/MODEL.md); what a ReRBR
-  car is on disc: [docs/cars.md](docs/cars.md)).
-- ReRBR's packs (Lancia Rally 037 Evolution Group B, the Playground) are downloads: each shows its licence and credits in
-  the launcher, and carries them.
+- ReRBR's own cars and stages are downloads ([docs/packs.md](docs/packs.md)): each shows its licence and credits in the
+  launcher, and carries them. What such a car is on disc: [docs/cars.md](docs/cars.md).
 - Sounds: recordings by Freesound contributors, CC0 and one CC BY 4.0
   ([`crates/rbr-sound/sounds/CREDITS.md`](crates/rbr-sound/sounds/CREDITS.md)).
 - Built-in co-driver: the voice bm_daniel of [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) by hexgrad,

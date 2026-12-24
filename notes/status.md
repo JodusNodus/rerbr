@@ -146,10 +146,12 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
 
 ## Decisions
 
+- 2026-12-24 (user): this repository holds no car. Their numbers, sound and models are rerbr-cars'; players get them as signed
+  packs, none is built in; the checks here drive the published Golf (`docs/cars.md` "The checks' car").
 - 2026-12-24 (user): no Assetto Corsa car import. The converter (`rbr-ac-cars`), its place in the launcher and its site
   link are deleted; cars for our physics are written in our own format (`docs/cars.md`). AC track import stays. Cars
   converted before are spec cars in `vehicles/` like any other and keep running. The NGP fill it was measured on stays
-  for the built-in cars (`ngp-fill.md`).
+  for our own cars (`ngp-fill.md`).
 - 2026-12-22 (user): experimental retired; the ngp-frozen tag runs it. Players keep NGP 7 or Physical: the
   profiles, the hooks in NGP's step, `rbr-tyre` and `rbr-tyre-lab` are deleted, and a retired name is refused
   naming `ngp-frozen`. Retired names stay known in `rbr_recording::physics` (last versions, labelled, never

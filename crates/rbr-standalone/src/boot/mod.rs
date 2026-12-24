@@ -181,7 +181,7 @@ pub struct CarSource {
 
 impl Race {
     /// Whether the car's physics has its model's origin: a pack's and a retail car's do, as the game draws and collides
-    /// the model there. A car of our own spec has the spec's (the built-in Golf's is 11 cm lower than its model's).
+    /// the model there. A car of our own spec has the spec's (our Golf's is 11 cm lower than its model's).
     pub fn at_model_origin(&self) -> bool {
         self.car_source.as_ref().is_none_or(|source| source.pack.is_some())
     }

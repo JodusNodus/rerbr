@@ -82,7 +82,7 @@ mass. Existing brush constants (`N_MU_*`, `M_CY`, `CORNERING_OVER_NGP`) were fit
 takes only the values that have a source and re-states the rest as G, with the `CORNERING_OVER_NGP` 1.3 dropped for the
 published Cα/Fz (open question 6).
 
-Home: `data/tyres/<type>.json` with `data/tyres/SOURCES.md`, as `data/cars/` has its sources file; our own values, no NGP
+Home: `data/tyres/<type>.json` with `data/tyres/SOURCES.md`, as rerbr-cars' `cars/` has its sources file; our own values, no NGP
 numbers. Loader and size law in `rerbr-tyre-model` (`catalogue.rs`: pure, `Type` + `Size` → compound and loose tyre),
 not in `rbr-tyre`.
 
