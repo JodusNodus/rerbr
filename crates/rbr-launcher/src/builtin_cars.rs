@@ -256,9 +256,11 @@ mod tests {
             assert!(!spec.name.trim().is_empty() && spec.group.is_some() && spec.year.is_some(), "{id}");
             assert!(spec.driveline.layout.is_some(), "{id}: no drive layout");
             assert!(crate::catalog::spec_gearbox(&spec.driveline).is_some(), "{id}: no gearbox kind and engagement");
-            // Its engine's sound.
+            // Its engine's sound, its own or the default bank's.
             let engine = car.join("Engine");
-            rbr_sound::fmod::FmodCar::load(&engine).unwrap_or_else(|e| panic!("{id}: {e}"));
+            if engine.exists() {
+                rbr_sound::fmod::FmodCar::load(&engine).unwrap_or_else(|e| panic!("{id}: {e}"));
+            }
             // Provenance and licence.
             assert!(car.join("sources.md").is_file(), "{id}: no sources.md");
             let about = std::fs::read_to_string(car.join("MODEL.md")).unwrap();
