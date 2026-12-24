@@ -748,8 +748,7 @@ impl Session {
     /// Writes `change` of the file as it is now.
     fn write(&self, change: impl FnOnce(&str) -> String) {
         let Some(path) = &self.path else { return };
-        let file = std::fs::read_to_string(path).unwrap_or_default();
-        if let Err(e) = std::fs::write(path, change(&file)) {
+        if let Err(e) = rbr_formats::saves::edit_text(path, change) {
             eprintln!("viewer: {}: {e}", path.display());
         }
     }

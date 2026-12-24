@@ -22,7 +22,7 @@
 use std::path::{Path, PathBuf};
 
 use rbr_formats::ai_ini::{Master, Roster};
-use rbr_formats::saves::{is_file_name_part, SaveDir};
+use rbr_formats::saves::{is_file_name_part, write_atomic, SaveDir};
 use rbr_formats::strings::Strings;
 use rbr_gameplay::car_damage::{CarriedDamage, Rules};
 use rbr_gameplay::crt::CrtRand;
@@ -368,14 +368,15 @@ impl ChampionshipPage {
         let (save, dmg, state) = Self::files(here, profile);
         let write = || -> std::io::Result<()> {
             std::fs::create_dir_all(save.parent().unwrap_or(here))?;
-            std::fs::write(&save, run.event.save())?;
+            write_atomic(&save, run.event.save().as_bytes())?;
             match &run.damage {
-                Some(damage) => std::fs::write(&dmg, damage.to_bytes())?,
+                Some(damage) => write_atomic(&dmg, &damage.to_bytes())?,
                 None => _ = std::fs::remove_file(&dmg),
             }
             let [lf, rf, lr, rr] = run.tyre_wear;
             let (penalty, tyre) = (run.penalty, run.tyre);
-            std::fs::write(&state, format!("penalty = {penalty}\ntyre = {tyre}\nwear = {lf},{rf},{lr},{rr}\n"))
+            let text = format!("penalty = {penalty}\ntyre = {tyre}\nwear = {lf},{rf},{lr},{rr}\n");
+            write_atomic(&state, text.as_bytes())
         };
         if let Err(e) = write() {
             self.status = format!("{}: {e}", save.display());
@@ -458,7 +459,7 @@ impl ChampionshipPage {
         .map(str::to_owned)
         .to_vec();
         if let Some(damage) = &run.damage {
-            std::fs::write(&carried, damage.to_bytes()).map_err(|e| format!("{}: {e}", carried.display()))?;
+            write_atomic(&carried, &damage.to_bytes()).map_err(|e| format!("{}: {e}", carried.display()))?;
             args.extend(["--damage-in".to_owned(), path(&carried)]);
         }
         // NGP's tyre wear is in the damage: the physical car alone reports one.

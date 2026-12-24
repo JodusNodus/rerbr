@@ -33,7 +33,7 @@ use std::path::{Path, PathBuf};
 
 use charts::DIFF;
 use egui::{vec2, Align, ComboBox, Frame, Layout, Margin, RichText, Ui};
-use rbr_formats::saves::{is_file_name_part, setup_slots, DIR as SAVES};
+use rbr_formats::saves::{is_file_name_part, setup_slots, write_atomic, DIR as SAVES};
 use rbr_gameplay::setup::{Area, Bounds, CarSetup, SeasonSetup, Setup, Spec, CAR_FOLDERS};
 
 use crate::catalog::{self, Car};
@@ -641,7 +641,7 @@ impl SetupPage {
             return Ok(None);
         }
         let path = here.join("setup-current.lsp");
-        std::fs::write(&path, self.setup.to_text()).map_err(|e| format!("{}: {e}", path.display()))?;
+        write_atomic(&path, self.setup.to_text().as_bytes()).map_err(|e| format!("{}: {e}", path.display()))?;
         Ok(Some(path))
     }
 
@@ -721,12 +721,10 @@ impl SetupPage {
         };
         let written = path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|_| {
             use std::io::Write;
-            std::fs::OpenOptions::new()
-                .write(true)
-                .truncate(overwrite)
-                .create_new(!overwrite)
-                .open(&path)?
-                .write_all(text.as_bytes())
+            if overwrite {
+                return write_atomic(&path, text.as_bytes());
+            }
+            std::fs::File::create_new(&path)?.write_all(text.as_bytes())
         });
         if let Err(e) = written {
             self.status = format!("{}: {e}", path.display());

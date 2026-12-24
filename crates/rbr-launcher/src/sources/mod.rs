@@ -165,7 +165,8 @@ impl List {
     /// Writes the list to the player's folder `player`.
     pub fn write(&self, player: &Path) -> Result<(), String> {
         let path = player.join(FILE);
-        std::fs::write(&path, self.to_text()).map_err(|e| format!("{}: {e}", path.display()))
+        rbr_formats::saves::write_atomic(&path, self.to_text().as_bytes())
+            .map_err(|e| format!("{}: {e}", path.display()))
     }
 
     /// The game folders in list order: the sources whose folder is there, or the first one when none is (it then

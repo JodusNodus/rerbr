@@ -919,10 +919,12 @@ impl Form {
 
     /// Changes the settings file's `[camera]` section by `change`, the rest of the file kept.
     fn edit_camera(&self, change: impl FnOnce(&mut camera_prefs::CameraPrefs)) -> Result<(), String> {
-        let file = std::fs::read_to_string(&self.paths.settings).unwrap_or_default();
-        let mut prefs = camera_prefs::CameraPrefs::parse(&file);
-        change(&mut prefs);
-        std::fs::write(&self.paths.settings, prefs.replace_in(&file))
+        let edit = |file: &str| {
+            let mut prefs = camera_prefs::CameraPrefs::parse(file);
+            change(&mut prefs);
+            prefs.replace_in(file)
+        };
+        rbr_formats::saves::edit_text(&self.paths.settings, edit)
             .map_err(|e| format!("{}: {e}", self.paths.settings.display()))
     }
 }

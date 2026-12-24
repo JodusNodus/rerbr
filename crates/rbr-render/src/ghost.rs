@@ -134,7 +134,7 @@ pub fn write(path: &Path, map: u32, car: u16, weather: Weather, stream: Stream) 
     } else {
         Ghost { map, car, reserved: [0xff; 12], stream, after: Vec::new() }.write()
     };
-    std::fs::write(path, bytes).map_err(|e| format!("{}: {e}", path.display()))
+    rbr_formats::saves::write_atomic(path, &bytes).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 /// The race time of a drive frame: its step counter less the load's settle steps, in the drive's steps (`clock`:

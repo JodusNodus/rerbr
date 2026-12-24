@@ -208,9 +208,7 @@ pub fn write(home: &Path, runs: &[Run]) -> io::Result<()> {
         text.push_str(&run.line());
         text.push('\n');
     }
-    let temp = home.join(format!("{FILE}.tmp"));
-    fs::write(&temp, text)?;
-    fs::rename(temp, home.join(FILE))
+    rbr_formats::saves::write_atomic(&home.join(FILE), text.as_bytes())
 }
 
 /// Builds the log from every replay in `replays/` (under the physics of before the versions), oldest first, leaving
