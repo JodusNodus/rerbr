@@ -188,7 +188,7 @@ pub struct App {
     /// The live drive whose last stage result is saved when the window closes.
     save_replay: Option<PathBuf>,
     /// A failed replay closes the window and reports failure to the launcher.
-    replay_failure: Option<String>,
+    failure: Option<String>,
     running: Running,
     /// What a key just set, and when: shown over the HUD for [`NOTICE_SECONDS`].
     notice: Option<(String, Instant)>,
@@ -341,7 +341,7 @@ impl App {
             feed,
             replay,
             save_replay: args.save_replay.clone().filter(|_| !replay),
-            replay_failure: None,
+            failure: None,
             running,
             notice: None,
             held: HashSet::new(),

@@ -106,6 +106,10 @@ byte again).
 - Ours (user decision, 2026-12-24): the stage record and personal best are written at the finish line
   (`Live::finish_line`), so a restart or a closed window in the 20 s before the race's end keeps them
   (`the_records_are_written_at_the_finish_line`); a race that ends without that line still offers them at its end.
+- Ours: past the finish line the drive is a finish whatever ends it (`EndCause::Finish`); the pause menu's Retire reads
+  Finish stage there.
+- Ours: a physics error ends the live process with an error, and the viewer with it (`live/realtime.rs`
+  `still_stepping`), so the launcher shows the drive's log.
 - Ours (user decision, 2026-11-04): no time limit. The game retires the race at 1800 s (`0x746828`), which cut off
   long community stages; a ghost records to 4.5 h (its 24-bit stamps), not the game's 0x4b000-byte buffer (about
   1024 s). A retired race still offers 1800 s (`record::RETIRED_TIME`).

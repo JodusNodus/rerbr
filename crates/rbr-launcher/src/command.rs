@@ -1082,8 +1082,11 @@ impl Form {
         self.upscaler_cache_tick();
         let replay = self.replays.job.is_some();
         if let Some(child) = &mut self.child {
+            let mut failed = false;
             match child.try_wait() {
                 Ok(Some(status)) => {
+                    // Stop is the player's own end of the drive.
+                    failed = !status.success() && !self.crash.stopped;
                     let problem = self.sound_problem.take().map(|p| format!("; sound: {p}")).unwrap_or_default();
                     self.status = format!("viewer exited ({status}){problem}");
                     self.crash.finished(status);
@@ -1092,6 +1095,7 @@ impl Form {
                 }
                 Ok(None) => {}
                 Err(e) => {
+                    failed = true;
                     self.status = format!("viewer: {e}");
                     self.replays.finished(false);
                     self.child = None;
@@ -1114,7 +1118,7 @@ impl Form {
                 self.ffb.smoothing = saved.ffb.smoothing;
                 (self.ffb.tyres, self.ffb.surface) = (saved.ffb.tyres, saved.ffb.surface);
                 if !replay {
-                    self.championship.stage_closed(&self.here(), &self.championship.profile.clone());
+                    self.championship.stage_closed(&self.here(), &self.championship.profile.clone(), failed);
                     self.controls.read_last_drive(&self.logs_dir());
                 }
                 self.times_drive_closed();

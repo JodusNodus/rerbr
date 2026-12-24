@@ -149,6 +149,7 @@ pub fn serve_realtime<'a>(
             payload = own;
         }
         let answer = live.answer(&payload)?;
+        still_stepping(live)?;
         let answering = Answering::new(live);
         logged(log, live, payload, 1, live.next_step() - live.start)?;
         write(output, &answer).map_err(|e| e.to_string())?;
@@ -220,6 +221,7 @@ pub fn serve_realtime<'a>(
                 payload = own;
             }
             let (_, substeps) = live.run(&payload, periods, false)?;
+            still_stepping(&live)?;
             logged(&mut log, &live, payload, periods, substeps)?;
             stats.frames += 1;
             stats.steps += u64::from(substeps);
@@ -237,6 +239,15 @@ pub fn serve_realtime<'a>(
     eprintln!("rbr-standalone: {}", stats.summary(step));
     let end = lock.lock().unwrap().end.take();
     end.unwrap_or(Ok(())).map(|()| (live, stats.long))
+}
+
+/// An error once a step stopped the drive: its reason is in the log just before. The process ends with it, so the viewer
+/// closes and the launcher shows the log, rather than a car that stands still for no reason the player can see.
+fn still_stepping(live: &Live) -> Result<(), String> {
+    match live.stopped() {
+        true => Err("the drive stopped on a physics error".to_owned()),
+        false => Ok(()),
+    }
 }
 
 /// The fraction of a 7 ms answer period that counts as whole: the steps' f64 sum misses 7 ms by an ulp.

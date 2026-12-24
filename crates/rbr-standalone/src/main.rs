@@ -296,6 +296,7 @@ fn live(args: &Args, data: &Data, race: &boot::Race, stage: &StageData) -> ExitC
         if let Some(next) = args.rally_next {
             live.set_rally_next(next);
         }
+        live.set_rally_files(rally::Files { damage: args.damage_out.clone(), result: args.result_out.clone() });
         // NGP sends no telemetry while a replay plays.
         if let (Some(to), None) = (args.telemetry_udp, &args.replay) {
             live.set_telemetry(live::Telemetry::open(to).map_err(|e| format!("--telemetry-udp {to}: {e}"))?);
@@ -357,11 +358,7 @@ fn live(args: &Args, data: &Data, race: &boot::Race, stage: &StageData) -> ExitC
             live::serve_realtime(live, std::io::stdin(), std::io::stdout(), pilot, log)?.0
         };
         // The stage's end when the viewer closes: the rally's files (ours).
-        rally::write(
-            &live.stage_out(live.game().end_now(), live.game().race_clock().jumped),
-            args.damage_out.as_deref(),
-            args.result_out.as_deref(),
-        )
+        live.report()
     });
     match r {
         Ok(()) => ExitCode::SUCCESS,

@@ -160,7 +160,7 @@ impl ApplicationHandler for Viewer {
 
     fn exiting(&mut self, event_loop: &ActiveEventLoop) {
         if let Phase::Running(app) = &mut self.phase {
-            self.failed = app.replay_failure.take();
+            self.failed = app.failure.take();
             app.exiting(event_loop);
         }
     }

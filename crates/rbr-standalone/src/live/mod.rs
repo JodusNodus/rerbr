@@ -191,6 +191,8 @@ pub struct Live<'a> {
     boot_now: f64,
     /// What follows a championship stage (`set_rally_next`): its end page's choice and text.
     rally_next: RallyNext,
+    /// The rally's files ([`Live::report`]).
+    rally_files: rally::Files,
     /// NGP's UDP telemetry (`--telemetry-udp`): a packet after each driving frame.
     telemetry: Option<Telemetry>,
     /// SimHub's packet (`--simhub`).
@@ -568,6 +570,27 @@ impl<'a> Live<'a> {
         rally::stage_out(self.carried_damage(), self.drivable(), wear, end, false_start)
     }
 
+    /// The rally's files the stage writes as it goes ([`rally::Files`]).
+    pub fn set_rally_files(&mut self, files: rally::Files) {
+        self.rally_files = files;
+    }
+
+    /// Writes the rally's files as the stage stands: nothing before the go, the stage is still to drive then.
+    pub fn report(&self) -> Result<(), String> {
+        if matches!(self.game.stage().state(), State::Setup | State::Load | State::Countdown) {
+            return Ok(());
+        }
+        let out = self.stage_out(self.game.end_now(), self.game.race_clock().jumped);
+        rally::write(&out, self.rally_files.damage.as_deref(), self.rally_files.result.as_deref())
+    }
+
+    /// [`Live::report`] during the drive: written again when the viewer closes, so an error is only said.
+    fn report_so_far(&self) {
+        if let Err(e) = self.report() {
+            eprintln!("rbr-standalone: {e}");
+        }
+    }
+
     /// The physical car's picture before anything drove (the countdown repeats it), as [`Live::first_picture`] is
     /// NGP's.
     fn first_physical_picture(&self) -> Picture {
@@ -755,6 +778,7 @@ impl<'a> Live<'a> {
                     self.start + self.answered,
                     self.waited
                 );
+                self.report_so_far();
             }
             return Ok(0);
         }

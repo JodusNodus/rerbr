@@ -211,10 +211,9 @@ impl App {
                 }
                 Err(e) => {
                     eprintln!("viewer: {e}");
-                    if self.replay {
-                        self.replay_failure = Some(e);
-                        self.exit = true;
-                    }
+                    // Nothing goes on without the live process: the exit's error is what the launcher shows.
+                    self.failure = Some(e);
+                    self.exit = true;
                     live_failed = true;
                 }
             }
