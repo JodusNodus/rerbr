@@ -15,7 +15,8 @@
 //! The viewer writes the header (`viewer --save-replay`), the stepping process appends the log
 //! (`rbr-standalone --replay-out`), and `rbr-standalone --replay` runs the frames of the last start.
 
-use std::io::{Cursor, Read};
+use std::fs::File;
+use std::io::{BufReader, Cursor, Read, Write};
 use std::path::{Path, PathBuf};
 
 use crate::physics::PhysicsId;
@@ -73,6 +74,52 @@ pub fn keep(kept: &Path, file: Option<&Path>) -> std::io::Result<()> {
             _ => Ok(()),
         },
     }
+}
+
+/// A replay's start in its name, and the rest of it: the launcher names one `<stamp>-<stage>.rrp`, epoch nanoseconds
+/// (seconds in older files); another name has no stamp.
+fn name_parts(replay: &Path) -> (Option<u64>, &str) {
+    let stem = replay.file_stem().and_then(|s| s.to_str()).unwrap_or_default();
+    match stem.split_once('-').map(|(stamp, stage)| (stamp.parse(), stage)) {
+        Some((Ok(stamp), stage)) => (Some(stamp), stage),
+        _ => (None, stem),
+    }
+}
+
+/// The replay beside `replay` of the same drive's run that starts at `seconds` (unix).
+pub fn next_path(replay: &Path, seconds: u32) -> PathBuf {
+    replay.with_file_name(format!("{}-{}.rrp", u64::from(seconds) * 1_000_000_000, name_parts(replay).1))
+}
+
+/// Starts the replay of the run after the finished one in `replay` ([`next_path`]): the same header and files kept
+/// beside it, no result yet. The finished run stays whole, with its own result.
+pub fn start_next(replay: &Path, seconds: u32) -> std::io::Result<PathBuf> {
+    let next = next_path(replay, seconds);
+    let args = read_args(BufReader::new(File::open(replay)?)).map_err(invalid)?;
+    let mut file = File::create_new(&next)?;
+    let written = file.write_all(&header(&args)).and_then(|()| {
+        [setup_path, damage_path, physics_path].iter().try_for_each(|path| {
+            let kept = path(replay);
+            keep(&path(&next), kept.exists().then_some(&*kept))
+        })
+    });
+    written.inspect_err(|_| _ = std::fs::remove_file(&next)).map(|()| next)
+}
+
+/// The replays of the drive that started with `first`, in order: it and those [`start_next`] made after it.
+pub fn of_drive(first: &Path) -> Vec<PathBuf> {
+    let (Some(start), stage) = name_parts(first) else { return vec![first.to_owned()] };
+    let beside = first.parent().and_then(|dir| std::fs::read_dir(dir).ok()).into_iter().flatten().flatten();
+    let mut runs: Vec<(u64, PathBuf)> = beside
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|e| e == "rrp"))
+        .filter_map(|path| match name_parts(&path) {
+            (Some(stamp), of) if stamp >= start && of == stage => Some((stamp, path)),
+            _ => None,
+        })
+        .collect();
+    runs.sort();
+    runs.into_iter().map(|(_, path)| path).collect()
 }
 
 /// The two argument lists stored in an RRP1 header. The first `--live` introduces
@@ -260,6 +307,32 @@ mod tests {
         }
         std::fs::write(result_path(&path), b"SPL1\xff\xff\xff\xff").unwrap();
         assert_eq!(read_result(&path).unwrap_err().kind(), std::io::ErrorKind::InvalidData);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_run_after_a_finished_one_has_its_own_replay() {
+        let dir = std::env::temp_dir().join(format!("rerbr-replay-next-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let first = dir.join("1793268612123456789-track_54_E.rrp");
+        let args = ["--title".to_owned(), "Torsby".to_owned()];
+        std::fs::write(&first, [&header(&args)[..], &LOG_MAGIC, &Logged::RESTART.to_bytes()].concat()).unwrap();
+        std::fs::write(setup_path(&first), "setup").unwrap();
+        save_result(&first, &Splits { finished: true, race_time: 300.0, ..Default::default() }).unwrap();
+        let next = start_next(&first, 1_793_269_000).unwrap();
+        assert_eq!(next, dir.join("1793269000000000000-track_54_E.rrp"));
+        assert_eq!(std::fs::read(&next).unwrap(), header(&args), "the header alone");
+        assert_eq!(std::fs::read_to_string(setup_path(&next)).unwrap(), "setup");
+        assert!(!result_path(&next).exists() && !damage_path(&next).exists());
+        assert!(start_next(&first, 1_793_269_000).is_err(), "a replay there is never written over");
+        assert!(next.exists());
+        // The drive's replays: not an earlier one, another stage's, or the files beside them.
+        for other in ["1793268000000000000-track_54_E.rrp", "1793269500000000000-track_71_E.rrp", "mine.rrp"] {
+            std::fs::write(dir.join(other), header(&args)).unwrap();
+        }
+        assert_eq!(of_drive(&first), [first.clone(), next.clone()]);
+        assert_eq!(of_drive(&next), [next]);
+        assert_eq!(of_drive(&dir.join("mine.rrp")), [dir.join("mine.rrp")]);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

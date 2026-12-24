@@ -403,13 +403,7 @@ impl ApplicationHandler for App {
     fn exiting(&mut self, _: &ActiveEventLoop) {
         // The drive's end for the automatic force-feedback sensitivity.
         self.scene.ffb.finish();
-        if let (Some(path), Some(splits)) =
-            (&self.save_replay, self.scene.live.as_ref().and_then(|live| live.splits.as_ref()))
-        {
-            if let Err(e) = rbr_recording::replay::save_result(path, splits) {
-                eprintln!("viewer: replay result: {e}");
-            }
-        }
+        self.save_result();
         if let Some(latency) = self.latency.take() {
             eprintln!("viewer: {}", latency.summary());
         }

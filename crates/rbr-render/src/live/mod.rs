@@ -551,10 +551,11 @@ impl Live {
     }
 
     /// Starts the stage over in the running process (RESTART) and returns its first frame again. The answers and
-    /// records of the old run still on their way are dropped, and the HUD starts over.
-    pub fn restart(&mut self) -> Result<Vec<u8>, String> {
+    /// records of the old run still on their way are dropped, and the HUD starts over. `next` is the start of the
+    /// replay the new run goes into, 0 for the same one (`rbr_recording::replay::start_next`).
+    pub fn restart(&mut self, next: u32) -> Result<Vec<u8>, String> {
         let first = self.first_step.filter(|_| !self.lockstep).ok_or("a restart needs a real-time process")?;
-        self.sender().message(RESTART, 0, &Controls::default())?;
+        self.sender().message(RESTART, next, &Controls::default())?;
         let until = Instant::now() + RESTART_WAIT;
         let answer = loop {
             let left = until.saturating_duration_since(Instant::now());

@@ -306,7 +306,7 @@ impl Session {
             gap: None,
         };
         if !options.live {
-            let session = Session { best: None, ..session };
+            let mut session = Session { best: None, ..session };
             session.finish(drive);
             return Ok(Session { save: None, ..session });
         }
@@ -359,9 +359,8 @@ impl Session {
         }
     }
 
-    /// Writes the ghost of `drive` to the `--save-ghost` file, if there is one, and to the `--best-ghost` file when
-    /// the drive finished and beats the stored one.
-    pub fn finish(&self, drive: &Playback) {
+    /// Writes the ghost of `drive` to the `--save-ghost` file, if there is one, and [`Session::keep_best`].
+    pub fn finish(&mut self, drive: &Playback) {
         let (map, car) = self.key;
         if let Some(path) = &self.save {
             let stream = record(drive.samples(), drive.step_clock(), None, model_root(drive), &self.penalties);
@@ -371,7 +370,14 @@ impl Session {
                 Err(e) => eprintln!("ghost: {e}"),
             }
         }
-        let Some((path, stored)) = &self.best else {
+        self.keep_best(drive);
+    }
+
+    /// Writes the ghost of `drive` to the `--best-ghost` file when the drive finished and beats the stored one, which
+    /// a later run (after a restart) then has to beat. The ghost car raced stays the one loaded.
+    pub fn keep_best(&mut self, drive: &Playback) {
+        let (map, car) = self.key;
+        let Some((path, stored)) = &mut self.best else {
             return;
         };
         let (samples, clock, root) = (drive.samples(), drive.step_clock(), model_root(drive));
@@ -390,7 +396,11 @@ impl Session {
             path.parent().map_or(Ok(()), std::fs::create_dir_all).map_err(|e| format!("{}: {e}", path.display()));
         match made.and_then(|()| write(path, map, car, self.weather, stream)) {
             Ok(()) => {
-                eprintln!("ghost: {time:.2} s is the new best ghost (its clock ends at {end:.2} s), {}", path.display())
+                eprintln!(
+                    "ghost: {time:.2} s is the new best ghost (its clock ends at {end:.2} s), {}",
+                    path.display()
+                );
+                *stored = Some(Best { map, time: end });
             }
             Err(e) => eprintln!("ghost: {e}"),
         }

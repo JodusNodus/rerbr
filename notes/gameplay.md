@@ -284,7 +284,7 @@ The viewer compares against `misc/times.ini` without `--saves` (`rbr_render::hud
 
 - Times log (ours, `rbr-launcher/src/times/`): `<player folder>/times.tsv`, `# ReRBR times 1` then one tab-separated line per finished
   stage run (recorded, stage, stage name, car key, car name, class, road, physics id `profile@version`, time and penalties in s,
-  splits, replay file); laps and school drives are left out. Appended when a live drive exits, under the physics it stepped; first
+  splits, replay file); laps and school drives are left out. Appended when a live drive exits, under the physics it stepped, each of its finished runs (`replay::of_drive`); first
   built from `replays/` (physics `unversioned` for ReRBR profiles, `ngp@7.4.778` for NGP). The game's saves are untouched.
 - The physical car (`--physics physical`, `physical@<version>`) keeps what experimental keeps, under its own line (`physical@0.1.0` for
   every 0.1 release): the stage record and personal best (`--saves`, `physics/physical@0.1.0/`), the times log, ghosts

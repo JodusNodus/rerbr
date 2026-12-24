@@ -500,11 +500,11 @@ impl App {
     }
 
     /// Writes the live drive's ghost (`--save-ghost`); a replay saves none.
-    pub(super) fn finish_ghost(&self) {
+    pub(super) fn finish_ghost(&mut self) {
         if self.replay {
             return;
         }
-        if let (Some(ghost), Some(playback)) = (&self.scene.ghost, &self.scene.playback) {
+        if let (Some(ghost), Some(playback)) = (&mut self.scene.ghost, &self.scene.playback) {
             ghost.finish(playback);
         }
     }

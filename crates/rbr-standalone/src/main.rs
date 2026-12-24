@@ -355,7 +355,8 @@ fn live(args: &Args, data: &Data, race: &boot::Race, stage: &StageData) -> ExitC
                 }
                 None => None,
             };
-            live::serve_realtime(live, std::io::stdin(), std::io::stdout(), pilot, log)?.0
+            let replay = args.replay_out.clone();
+            live::serve_realtime(live, std::io::stdin(), std::io::stdout(), pilot, log, replay)?.0
         };
         // The stage's end when the viewer closes: the rally's files (ours).
         live.report()
