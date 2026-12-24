@@ -47,6 +47,7 @@ same paths.
 | Car model (ours, design): one car description for NGP, our models, AC-style and future physics | `notes/car-model.md` |
 | ReRBR's own cars and stages as versioned packs (ours): the manifest, installing, making one; the publishing plan | `docs/packs.md`; `notes/sources.md` |
 | A car's folder (ours, the definition): layout, naming, the model's contents, budgets, licence; the built-in cars | `docs/cars.md` |
+| Our cars' models (Blender, textures, the converter, `./car build`): their own repository, rerbr-cars | rerbr-cars' `README.md` |
 | Physical car (ours, design): our car physics from the spec's core, the world–car contract, closeness tests against NGP | `notes/physical-car.md` |
 | Physical car damage (ours, design): the game's damage rules on our car, effects as physical parts, punctures, phases | `notes/physical-damage.md` |
 | Physical car damage reviewed (research): measured crashes, kerbs and rocks against real-world evidence, ranked improvements | `notes/physical-damage-review.md` |

@@ -50,8 +50,10 @@ Steps:
 2. Done but for publishing: the repository, the signed catalogue, the packs in Get more cars and stages with licences and
    credits, updates, the licences' texts in the archives. Open: `driving` in the times, needed before the first version
    that raises it (times without it count as 1).
+   The cars' models are made in rerbr-cars (2026-12-24), whose `./car pack` hands a finished car to `rerbr-content`.
 3. Stop embedding cars (`rerbr-builtin-cars`, `builtin_cars.rs`): a starter set fetched at the first launch with
-   progress, skip and retry, and a full offline download. Until then an installed pack stands for the built-in car.
+   progress, skip and retry, and a full offline download. Until then an installed pack stands for the built-in car. The cars' `car.json`, sources
+   and engine loops then move to rerbr-cars; the Golf's stay here too, as the gate's.
 4. The Spa stages. Before they are published: the credits (SPW, OpenStreetMap, the CC-BY models), and whether Google's
    terms allow what was measured or modelled from Street View (rerbr-tracks' `notes/track-maker.md`).
 

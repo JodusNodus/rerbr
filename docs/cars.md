@@ -144,8 +144,9 @@ number in `car.json`.
 | A car from a ReRBR pack ([packs.md](packs.md)) | `<player>/official/vehicles/<id>/` | the launcher, from the pack; it stands for the built-in car of the same id |
 | A player's car | `<player>/vehicles/<id>/` | an import (Assetto Corsa: `ac-…`) or the player |
 
-The Blender files, source textures and converter of a built-in car's model are not in the repository. A new build of
-the model replaces `Cars/<id>/` as a whole. Models are large (the Golf's adds about 45 MB to the repository's
+The Blender files, source textures and converter of a built-in car's model are in our repository rerbr-cars, whose
+`./car build ID` makes the finished car, `./car put ID` replaces the model here and `./car pack ID` makes its pack
+([packs.md](packs.md)). `car.json`, `sources.md`, `MODEL.md` and `Engine/` are kept here alone. A new build of the model replaces `Cars/<id>/` as a whole. Models are large (the Golf's adds about 45 MB to the repository's
 history each time it changes), so commit one at a milestone, not at every iteration.
 
 ## Adding a built-in car
