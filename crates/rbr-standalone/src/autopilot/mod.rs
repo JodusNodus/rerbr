@@ -1663,7 +1663,10 @@ impl<'a> Driver<'a> {
                         && self.launch_peak > 0.0
                         && step >= self.launch_peak_at + self.steps((PEAK_TIME / STEP_SECONDS) as u32));
                 let launch = !ngp || speed > BOG_SPEED || peaked;
-                let up = if self.flat_out { UP_LIMIT * self.limit } else { SHIFT_UP.min(UP_LIMIT * self.limit) };
+                // A limit run of our car uses the engine's own range: `SHIFT_UP` left the Super 1600's 9000 rpm unused.
+                let own = self.physical_car && self.antilock.is_some();
+                let up = if self.flat_out || own { UP_LIMIT * self.limit } else { SHIFT_UP.min(UP_LIMIT * self.limit) };
+                let down = if own { SHIFT_DOWN * up / SHIFT_UP } else { SHIFT_DOWN };
                 // Flat out on an NGP car with the torque curve: the slip controller replaces the traction cap below,
                 // and the thrust crossover the rev-point shift (`start`).
                 let start = self.flat_out && ngp && self.start.is_some();
@@ -1704,7 +1707,7 @@ impl<'a> Driver<'a> {
                     } else if (sense.gear < FIRST && launch) || self.wants_up(sense, speed, up, start, spinning) {
                         flags = self.shift(step, SHIFT_GAP, 0x01);
                     } else if sense.gear > FIRST
-                        && (sense.engine < SHIFT_DOWN
+                        && (sense.engine < down
                             || (self.free() && self.pulling && sense.engine < LUG_ENGINE && speed < LUG_SPEED))
                     {
                         flags = self.shift(step, SHIFT_GAP, 0x02);
