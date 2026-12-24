@@ -288,7 +288,12 @@ impl ChampionshipPage {
                             }
                         });
                 } else {
-                    let text = format!("{}, kept: no service before", physics.tyre_label(tyre));
+                    let mut text = format!("{}, kept: no service before", physics.tyre_label(tyre));
+                    let [lf, rf, lr, rr] = self.next_wear().map(|w| 100.0 * w);
+                    if lf + rf + lr + rr > 0.0 {
+                        let (front, rear) = (0.5 * (lf + rf), 0.5 * (lr + rr));
+                        text.push_str(&format!(" · worn {front:.0} % front, {rear:.0} % rear"));
+                    }
                     ui.label(RichText::new(text).color(TEXT_2));
                 }
             });

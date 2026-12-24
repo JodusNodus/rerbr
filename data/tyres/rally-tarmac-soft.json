@@ -47,6 +47,7 @@
   "cold_slope": 0.005,
   "hot_slope": 0.003,
   "floor": 0.6,
-  "depth": 0.008
+  "depth": 0.008,
+  "abrasion": 1.8e-10
  }
 }

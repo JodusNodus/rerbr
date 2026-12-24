@@ -581,6 +581,9 @@ pub struct EvalInput {
     /// and NGP's stiffness factor at it (StfFct); surface wetness 0..1 (NGP WaterFactor).
     pub bulk_temp: f64,
     pub tread_remaining: f64,
+    /// The groove depth left to drain water with, 1 new ([`wet_speed_factor`]): apart from `tread_remaining`, whose dry
+    /// terms are a road tyre's.
+    pub groove_remaining: f64,
     pub pressure: f64,
     pub pressure_factor: f64,
     pub wetness: f64,
@@ -658,8 +661,8 @@ pub fn eval_slip(x: &EvalInput, sx: f64, sy: f64, vr: f64, cal: &Calibration) ->
     let v = (x.vx * x.vx + x.vy * x.vy).sqrt();
     let wet = match (x.hydroplaning, x.water_depth) {
         (false, _) => 1.0,
-        (true, None) => wet_speed_factor(x.wetness, v, x.tread_remaining, cal.thin_film_loss),
-        (true, Some(h)) => wet_speed_factor_at(x.wetness, v, x.tread_remaining, cal.thin_film_loss, h),
+        (true, None) => wet_speed_factor(x.wetness, v, x.groove_remaining, cal.thin_film_loss),
+        (true, Some(h)) => wet_speed_factor_at(x.wetness, v, x.groove_remaining, cal.thin_film_loss, h),
     };
     let mu_x = mu_axis(
         cal.mu_xs,
@@ -939,6 +942,7 @@ mod tests {
             radius: 0.3,
             bulk_temp: 300.0,
             tread_remaining: 1.0,
+            groove_remaining: 1.0,
             pressure: 200000.0,
             pressure_factor: 1.0,
             wetness: 0.0,

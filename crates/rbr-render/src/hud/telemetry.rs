@@ -47,7 +47,7 @@ pub struct TyreView {
     pub celsius: f32,
     /// How far its temperature costs grip: -1 cold to 0 at its best to 1 hot.
     pub heat: f32,
-    /// The tread worn, percent (the mean of its sectors; a stage wears about 1 %, `notes/physical-realism.md`).
+    /// The tread worn, percent (NGP's is the mean of its sectors).
     pub worn: f32,
 }
 

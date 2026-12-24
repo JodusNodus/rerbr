@@ -402,14 +402,12 @@ Clean drives end with every word under 0.05 (the Fiesta's one rod step on 345: 0
 **Open (phase 4)**: the load rules are on (above); our top mount on RSF 345 is 0.49 against NGP's 0.30 on its first 4.6 km (NGP's 615 not measured); the load rules' signs against an NGP drive; the `dt / GAME_STEP` repeat is exact for a load held, not for a spike one step long; the sound's puncture burst plays when the part's level reaches lost (a few seconds after the cut at
 tau 20 s), not at the cut; the loose tyre takes the flat factors (G); no random cuts (decision).
 
-## Phase 5: tyre wear on grip (audit, nothing built)
+## Phase 5: tyre wear on grip (audit 2026-12-18; built 2026-12-24, 0.1.33)
 
-**Verdict**: the physical tyre tracks and reports its wear (`tread::Tread::worn`, the HUD's wear) and the grip does not follow it. The published
-evidence for a grip effect is a summer road tyre's rig table and two semi-slick or slick notes, none a rally tyre, none on loose ground, and
-the one effect with a direct physical basis (hydroplaning against tread depth) is nil at the wear a stage gives. `GRIP_FROM_WEAR` is removed
-(`wheel.rs` passes a new tread to the brush); to put the brush's wear terms back, feed `1 - worn_share` to `EvalInput::tread_remaining` there.
-**Decided for now (2026-12-18): wear is not carried between stages and the HUD shows none**, because a tyre's wear does nothing
-to grip today; the options for carrying it are kept in 4 below. TYR1's wear is 0 on the physical car (`payload.rs` `tyre_views`).
+**Built (user decision 2026-12-24, over the 2026-12-18 one to leave wear without effect)**: a worn tread loses grip, the soft compounds
+wear faster, the wear carries between a championship's stages until a service, and the HUD shows it. The law, the sizes and what is a
+guess: `notes/tyre-catalogue.md` "Tyre wear". The audit below stands as the evidence: it found none for a rally tyre's grip against its
+wear, so the grip loss is ours (G). The tables of 1 are at the abrasion of then (1.9e-10 for every type; now 1.2e-10, the soft types 1.8e-10).
 
 **1. What wears, and how fast** (`--physics physical --autopilot`, the 0.5 g plan unless noted, % of the tread's depth over the stage, per 20 km in
 brackets; front left / right, rear left / right; `rbr-standalone` gate build of main 4316f173a; NGP's: its own autopilot over the same stage, the
@@ -445,10 +443,10 @@ and first gear at the gravel final drive (200 N m x 2.727 x 4.2 x 0.92 / 0.33 m)
 static load carries at a gravel μ of 0.55 to 0.65, so it spins whenever the plan lets it accelerate (it gains a mean 0.36 g while spinning, 4 kN on 1140 kg:
 the grip limit, not the engine's). The Fiesta's four-wheel drive shares the same torque and keeps the slip under 0.3 98 % of the
 throttle time. A driver would short-shift and feather the throttle; no autopilot here does. So the abrasion law gives what the work says, and the
-coefficient (set on the Fiesta, 3 % spin) is not shown wrong by it: front-drive wear under a person's throttle is not measured. It matters only if wear
-ever carries or feeds grip.
+coefficient (set on the Fiesta, 3 % spin) is not shown wrong by it: front-drive wear under a person's throttle is not measured. Since 0.1.33 it
+costs a front-drive car grip (open, below).
 
-**2. What grip depends on wear in our tyre today**: nothing (the brush gets `tread_remaining` 1.0). The brush's own terms, which the removed switch
+**2. What grip depended on wear in our tyre at the audit**: nothing (the brush gets `tread_remaining` 1.0). The brush's own terms, which the removed switch
 turned on, are three, all one table's fits (`brush.rs`): the slip stiffnesses × 2.6 / (d + 1.6), the dry peak and sliding friction × (1 + 0.167 (1 - d) (1 - W))
 and the wet partial hydroplaning against new (`wet_loss`). All three read the one tread-left value `d` (1 new): the removed switch was not an extra
 `1 - worn` factor on top, it was `d` itself, so there was nothing to double inside the brush: the dry gain fades with wetness as the wet loss takes over.
@@ -479,21 +477,16 @@ modelled, `wet_loss` is relative to the same tyre new, `wet_speed_factor` has no
 NGP's wear (cosmetic scale, `WearFtr` the opposite sign) and our brush's terms (the passenger tyre's) disagree in sign and both are small at a
 stage's wear; neither is evidence of a rally tyre. The brush's tuning and the catalogue's values are untouched.
 
-**4. Wear between stages: not carried, and why.** NGP's tyre wear is the damage handler's eight floats per tyre at `+0x3D04` (`attach.rs`: the
-tyre's eight sector wears are that table, mean = the part's level, 4 above 0.8); they are what a stage hands the next, and the service's refresh clears
-them (the tyres and wheels take no time in the repair tree, so a service always gives new tyres). Phase 4 uses the same eight floats for the
-puncture's deflation, all eight equal. One mean cannot hold both a worn tread and a leak, so carrying the physical car's wear needs a decision:
-(a) put the wear in the eight words and the deflation elsewhere (a physical-car tail in the damage file), (b) keep a puncture in them and carry the
-wear in a tail, (c) carry only the larger of the two. And carrying changes what a player sees at a scale the game never had: ours wears 13 to 77 % a
-gravel stage where NGP's wear is a quarter of a percent, so the part's level (0.2 steps of the mean) would rise to "lost" (above 0.8) after 6 gravel
-stages on the Fiesta, about one on the Golf's fronts. Tyre wear at that scale is a product decision (HUD wear, a tyre row in the service, tyre allocation), not a
-detail; with the grip effect off it has no physics. A quick rally or a restart starts on new tyres, as now.
+**4. Wear between stages** goes beside the damage, not in it. NGP's tyre wear is the damage handler's eight floats per tyre at `+0x3D04`,
+which the service's refresh clears; phase 4 uses the same floats for a puncture's deflation, and one mean cannot hold both. So the physical
+car's wear leaves in the stage's result (`StageReport::tyre_wear`, `--result-out`) and enters by a flag (`--tyre-wear LF,RF,LR,RR`,
+`boot::Race::tyre_wear`), which a replay's header keeps. The launcher holds it in the championship's state file and passes it where the tyres
+stay on (`ChampionshipPage::next_wear`: no service before the stage). A restart starts from the same wear; a quick rally on new tyres.
 
-Open (phase 5): the front-drive wear rate (the Golf's fronts) and the abrasion coefficient's single-car set; a rally tyre's wear-to-grip data (none
-found; a measured moulded rally or gravel tyre's stage times or friction against tread depth would start it); carrying the wear (above); whether the
-HUD should show the wear of a tyre that does nothing.
+Open (phase 5): the front-drive wear rate (the Golf's fronts under the autopilot, 1); a rally tyre's grip against its wear, and one compound's
+wear against another's (none found); choosing to keep worn tyres at a service (a service always fits new ones).
 
 ## Open
 
-- Phase 5: the audit above (nothing built); also the hub's inclination angle and the live-wheel torque rule after a lost shaft. Phase 4's open items are at the end of its section.
+- Phase 5's open items are at its end; also the hub's inclination angle and the live-wheel torque rule after a lost shaft. Phase 4's open items are at the end of its section.
 - Backlog: a dead engine in neutral under the `curve` engine has no braking (the model's stalled torque is 0).

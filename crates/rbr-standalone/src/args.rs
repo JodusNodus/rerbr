@@ -169,6 +169,8 @@ pub struct Args {
     pub air_temp: Option<f32>,
     pub road_temp: Option<f32>,
     pub tyre_temp: Option<f32>,
+    /// `--tyre-wear LF,RF,LR,RR` (with `--physics physical`): `boot::Race::tyre_wear`.
+    pub tyre_wear: Option<[f32; 4]>,
     /// `--head-gasket-durability N`: NGP's `headGasketDurability` (`boot::Race::head_gasket_durability`).
     pub head_gasket_durability: Option<i32>,
     /// `--manoeuvre KIND,KMH,AMP[,EXTRA]` (with `--autopilot --boot` on a pad stage): a handling manoeuvre, open loop
@@ -267,6 +269,12 @@ fn celsius(flag: &str, value: &str) -> Result<f32, String> {
     }
 }
 
+/// `LF,RF,LR,RR`, a share of 0 to 1 for each wheel.
+fn shares(value: &str) -> Option<[f32; 4]> {
+    let shares: Vec<f32> = value.split(',').map(|s| s.trim().parse().ok()).collect::<Option<_>>()?;
+    <[f32; 4]>::try_from(shares).ok().filter(|s| s.iter().all(|x| (0.0..=1.0).contains(x)))
+}
+
 /// A pedal or slip ratio: over 0, at most 1.
 fn fraction(flag: &str, value: &str) -> Result<f32, String> {
     let x: f32 = parsed(flag, value)?;
@@ -292,7 +300,7 @@ pub const USAGE: &str = "usage: rbr-standalone --recording X --stage NAME --boot
        WEATHER: [--weather 0|1|2] [--tyre N] [--wear new|normal|worn] [--wetness dry|damp|wet] [--surface gravel|tarmac|snow] [--btb MAP] [--season-row N] [--rand-seed N] [--setup FILE (NGP: an NGP setup .lsp; physical: its own setup .json)]
        NGP (required with --boot unless --physics physical): --ngp-physics FILE [--rsf-car ID|PACK | --car-pack DIR|--car-spec FILE.json --car-model PATH [--car-bank PATH] [--car-key KEY]] [--ffb-sensitivity G,T,S] [--head-gasket-durability N]
        --physics ngp|physical: NGP 7's physics (the default), or `physical` (our physical car built from the chosen pack car's spec core, on the booted stage's world: headless --autopilot, where OUT is the trace text, not a playback, or --live on any stage with the force from its tyres about their steering lines, --ffb-tyres MM only switching the texture's option on (MM is read and ignored)), on live, replayed, autopilot and headless runs (no effect without NGP); the retired experimental profiles are refused, naming the ngp-frozen build [--car-group NAME] [--car-year N] (the car's, over the RSF install's) [--engine-cache DIR (the realistic engine's calibrations kept there, one file of about 3 KB per car and setup, so a car's later starts skip its up to 2 s calibration; none by default)]; physical keeps its own records per version, apart from NGP's (--saves; a replay only compares)
-       OPTIONS (with --boot): [--damage off|safe|reduced|realistic] [--auto-gears on|off] [--gear-guard on|off] [--neutral-lock on|off] [--clutch-help on|off] [--air-temp C (physical: the air's temperature, 20 by default)] [--road-temp C (physical: the road's, 10 over the air's by default)] [--tyre-temp C (physical: what the tyres start at, 35 by default, never under the air's)] [--championship rookie|professional|champion [--championship-damage off|safe|reduced|realistic] [--championship-false-starts N]]
+       OPTIONS (with --boot): [--damage off|safe|reduced|realistic] [--auto-gears on|off] [--gear-guard on|off] [--neutral-lock on|off] [--clutch-help on|off] [--air-temp C (physical: the air's temperature, 20 by default)] [--road-temp C (physical: the road's, 10 over the air's by default)] [--tyre-temp C (physical: what the tyres start at, 35 by default, never under the air's)] [--tyre-wear LF,RF,LR,RR (physical: the shares of the treads worn off at the start, 0 by default)] [--championship rookie|professional|champion [--championship-damage off|safe|reduced|realistic] [--championship-false-starts N]]
        a circuit session (with --boot, a stage whose drive line is closed): --laps N|open
        a rally school lesson (with --boot): --school 0-16 (its map's stage unless --stage names it; the lesson's tyre; car 5 with the lesson's setup, or --car/--rsf-car/--car-pack with its own)
        rbr-standalone --autopilot OUT --boot [--car N] [WEATHER] --stage NAME [--steps N] [--top-speed M/S] [--aim X,Y[,COAST]] [--flat-out [--drive-slip K (the start holds wheel slip K; with --clutch-help off by the clutch off the line)]] [--brake-from M/S [--brake-pedal P | --brake-slip K | --brake-abs K] [--brake-hold S] [--brake-declutch (with --clutch-help off)] [--brake-throttle T]] [--circle X,Y,R [--circle-ramp RATE] [--circle-past T]] [--plan LAT,BRAKE (the speed plan's m/s²)] [--speed-zone FROM,TO,SPEED (m of driveline held at SPEED m/s whatever its curves; may repeat)] [--race LAT,BRAKE,SLIP (race driving at the car's m/s² and braking slip)] [--manoeuvre KIND,KMH,AMP[,EXTRA] (on a pad stage, a handling manoeuvre: open loop, or catch, a slide a driver with reaction time EXTRA s recovers)] [--trace-speed FILE [--trace-wheels]] [--steer-breakdown FILE] [--tyre-probe FILE [--tyre-probe-every N]] [--tyre-image FILE [--tyre-image-step N]] [--data DIR]
@@ -424,6 +432,10 @@ pub(crate) fn parse(
             "--air-temp" => args.air_temp = Some(celsius(&flag, &value)?),
             "--road-temp" => args.road_temp = Some(celsius(&flag, &value)?),
             "--tyre-temp" => args.tyre_temp = Some(celsius(&flag, &value)?),
+            "--tyre-wear" => {
+                args.tyre_wear =
+                    Some(shares(&value).ok_or(format!("--tyre-wear {value}: four shares of 0 to 1, LF,RF,LR,RR"))?)
+            }
             "--wear" => {
                 args.wear = Some(
                     ["new", "normal", "worn"]
@@ -733,6 +745,9 @@ pub(crate) fn parse(
         if given.is_some() && !args.physics.is_physical() {
             return Err(format!("{flag} needs --physics physical (NGP's tyres have their own temperatures)"));
         }
+    }
+    if args.tyre_wear.is_some() && !args.physics.is_physical() {
+        return Err("--tyre-wear needs --physics physical (NGP's tyre wear is in its damage)".into());
     }
     if args.pilot.is_some() && !args.live {
         return Err("--pilot needs --live".into());
@@ -1162,6 +1177,9 @@ mod tests {
             (format!("{LIVE} --physics physical --air-temp -4.5 --road-temp 3 --tyre-temp 60"), |a| {
                 assert_eq!((a.air_temp, a.road_temp, a.tyre_temp), (Some(-4.5), Some(3.0), Some(60.0)));
             }),
+            (format!("{LIVE} --physics physical --tyre-wear 0.4,0.38,0.2,0"), |a| {
+                assert_eq!(a.tyre_wear, Some([0.4, 0.38, 0.2, 0.0]));
+            }),
             (format!("{LIVE} --callout-distance 150 --marker-threshold 0.5"), |a| {
                 assert_eq!(a.marker_settings.callout_distance, 150.0);
                 assert_eq!(a.marker_settings.marker_threshold, 0.5);
@@ -1351,6 +1369,14 @@ mod tests {
                 "--tyre-temp needs --physics physical (NGP's tyres have their own temperatures)",
             ),
             (format!("{LIVE} --physics physical --air-temp 300"), "--air-temp 300: -50 to 100 degrees C"),
+            (
+                format!("{LIVE} --tyre-wear 0,0,0,0"),
+                "--tyre-wear needs --physics physical (NGP's tyre wear is in its damage)",
+            ),
+            (
+                format!("{LIVE} --physics physical --tyre-wear 0.4,1.2,0,0"),
+                "--tyre-wear 0.4,1.2,0,0: four shares of 0 to 1, LF,RF,LR,RR",
+            ),
             (format!("{BOOT} --ffb-sensitivity 90,80"), "--ffb-sensitivity 90,80: three percentages, G,T,S"),
             (format!("{BOOT} --head-gasket-durability x"), "--head-gasket-durability x: an integer"),
             (

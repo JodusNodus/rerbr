@@ -256,22 +256,23 @@ mod tests {
         rbr_ngp_car::read_car(&cars.join("vw-golf-ii-gti-16v-gra/car.json")).unwrap()
     }
 
-    /// The car starts, and restarts, on tyres at the race's tyre temperature, 35 °C unless given, and never colder than
-    /// its air.
+    /// The car starts, and restarts, on tyres at the race's tyre temperature, 35 °C unless given and never colder than
+    /// its air, as worn as the race says.
     #[test]
-    fn the_race_sets_the_tyres_start_temperature() {
+    fn the_race_sets_the_tyres_start_temperature_and_wear() {
         use rbr_gameplay::weather::Weather;
         let weather =
             Weather { map: 54, row: None, letter: 0, cloud: 0, cloud_letter: 0, preset: 0, wetness: 0, wear: 0 };
         let race = crate::boot::Race::quick_race(54, 5, 0, weather, Default::default());
         let race = crate::boot::Race { surface: "tarmac", ..race };
         let preheated = crate::boot::Race { tyre_temp: 60.0, ..race.clone() };
-        let hot_day = crate::boot::Race { air_temp: 38.0, ..race.clone() };
+        let hot_day = crate::boot::Race { air_temp: 38.0, tyre_wear: [0.5, 0.25, 0.125, 0.0], ..race.clone() };
         for (race, want) in [(race, 35.0), (preheated, 60.0), (hot_day, 38.0)] {
             let mut car = build(&race, &RaceCar { spec: golf() }, "curve").unwrap();
             for _ in 0..2 {
-                for tread in car.tread_reports() {
+                for (tread, worn) in car.tread_reports().into_iter().zip(race.tyre_wear) {
                     assert!((tread.unwrap().tread - want).abs() < 1e-9, "{tread:?}, not {want}");
+                    assert_eq!(tread.unwrap().worn, f64::from(worn));
                 }
                 car.renew_tyres();
             }

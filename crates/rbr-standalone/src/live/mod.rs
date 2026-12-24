@@ -564,7 +564,8 @@ impl<'a> Live<'a> {
 
     /// The stage's end as the rally takes it ([`rally::stage_out`] on this car).
     pub fn stage_out(&self, end: rbr_gameplay::flow::StageEnd, false_start: bool) -> rally::StageOut {
-        rally::stage_out(self.carried_damage(), self.drivable(), end, false_start)
+        let wear = self.physical.as_ref().map_or([0.0; 4], |car| car.tyres().map(|t| t.wear));
+        rally::stage_out(self.carried_damage(), self.drivable(), wear, end, false_start)
     }
 
     /// The physical car's picture before anything drove (the countdown repeats it), as [`Live::first_picture`] is
