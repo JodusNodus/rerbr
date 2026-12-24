@@ -239,3 +239,37 @@ fn the_hub_follows_the_tyre_deflection_at_the_load_with_the_bar() {
         assert!((hub - stands).abs() < 1e-3, "wheel {i}: hub {hub} m, the tyre at {} N stands {stands} m", w.load);
     }
 }
+
+/// The car's Circuit setup is its tarmac default with longer gears and nothing else, so a change to the default is
+/// carried over by hand; it runs out of revs well past the default's top speed.
+#[test]
+fn the_circuit_setup_is_the_tarmac_default_on_long_gears() {
+    let spec = spec();
+    let (default, circuit) = (&spec.setups["default-tarmac"], &spec.setups["Circuit"]);
+    assert_eq!(circuit.variant, default.variant);
+    let mut plain = circuit.patch.clone();
+    plain.retain(|path, _| !["driveline.gear_set_choice", "driveline.final_drive"].contains(&path.as_str()));
+    assert_eq!(plain, default.patch);
+    let limit = |setup: &str| {
+        let options =
+            BuildOptions { variant: Some("tarmac".into()), setup: Some(setup.into()), ..BuildOptions::default() };
+        let mut car = rerbr_car_physics::build_with(&spec, options).expect("builds");
+        *rerbr_car_physics::figures::figures(&mut car).gear_speed_at_limit_kmh.last().unwrap()
+    };
+    let (short, long) = (limit("default-tarmac"), limit("Circuit"));
+    eprintln!("top gear at the limiter: default {short:.0} km/h, Circuit {long:.0} km/h");
+    assert!(long > 1.1 * short, "{short} {long}");
+}
+
+/// The ratios the car states are its first gear set's, and every set builds.
+#[test]
+fn the_gear_sets_build() {
+    let mut spec = spec();
+    let sets = spec.driveline.gear_sets.clone();
+    assert_eq!((spec.driveline.gear_set_choice, &spec.driveline.gear_ratios), (Some(0.0), &sets[0].ratios));
+    for (i, set) in sets.iter().enumerate() {
+        spec.driveline.gear_set_choice = Some(i as f64);
+        let car = rerbr_car_physics::build(&spec).expect("builds");
+        assert_eq!(car.top_gear() as usize, set.ratios.len(), "{}", set.name);
+    }
+}

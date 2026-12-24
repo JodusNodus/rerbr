@@ -54,6 +54,11 @@ inertia, engine, driveline, suspension, tyres, brakes, aero, setups) and `lights
 `group`, `year`, the drive layout and the gearbox are set: `driveline.gearbox_kind`, and for an `h_pattern` box
 `driveline.gear_engagement` (`synchro` or `dog`). The advanced H-shifter uses that gearbox; the player does not pick one.
 
+A setup named `default-<surface>` is what the car drives with there. Any other setup in `setups` (the `Circuit` ones) is
+listed on the launcher's setup lists by its name, read-only, on the surfaces of its variant, on the Physical profile. It
+is a whole patch like a default, so it repeats the default's values. `driveline.gear_sets` names sets of forward gears;
+with more than one the setup page offers them as Gear set (`driveline.gear_set_choice`, an index).
+
 A car we ship holds the core alone, no simulator namespace (**checked**). NGP's physics needs an `ngp` namespace;
 the launcher fills it on the player's machine from the NGP packs the player has, keeping the core.
 
