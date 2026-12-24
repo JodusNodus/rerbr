@@ -368,7 +368,7 @@ pack layout in `rbr_formats::pacenote`.
   preview gives the same 47 calls and byte-identical WAV as the source pack (local copied-pack review, 2026-10-22).
 - Built-in pack (2026-12-01, user decisions): Kokoro-82M's (Apache-2.0) voice bm_daniel, rendered offline by
   `scripts/codriver-tts/build_pack.py` from `scripts/codriver-tts/calls.tsv` (Pacenote call name, id, link, phrase:
-  every id the Pacenote plugin's English styles define but `LINE_CHANGE`, `NIU_HAE` and `NIU_HANG`, 526 calls,
+  every id the Pacenote plugin's English styles define but `LINE_CHANGE`, `NIU_HAE` and `NIU_HANG`, 528 calls,
   corners in the Descriptive convention with each grade its own word, hairpin and
   one to six and flat, the 90 as "two"; every 1.02 modifier; and/into/onto as links; distances 30-200 in tens, 250
   to 500 in fifties, then hundreds to 1000). A normal pack in the format `custom_codriver` reads; the launcher's
@@ -384,7 +384,8 @@ pack layout in `rbr_formats::pacenote`.
   or near ("brake"/"break", "bale"/"bail", "at" heard as "and"/"a", "black eyes", "one 30"); not checked by ear.
   The countdown's one to three and the eight damage calls are the same voice (`EXTRAS`, no ini entry), and
   `CoDriverBank::builtin` plays them install or not (2026-12-02, the plan's Direction). Tanner drives 132 calls,
-  Bareyo 163; every English plugin id has a call (`tests/builtin_pack.rs`, `RBR_RSF`). Over the 185 note files
+  Bareyo 163; every English plugin id has a call (`tests/builtin_pack.rs`, `RBR_RSF`; plugin 2.0 has `FULL` at 214 and
+  `WALK` at 383, not 2048: both ids are in the table). Over the 185 note files
   installed here (19177 spoken notes) only ids no installed style defines stay silent: 762 notes in 14 files, 13
   of them Estonian stages using 1103-1917 (not in code). A re-render gives the same audio for every clip but four,
   where the Whisper check picks another take (`bumps`, `care`, `one_thousand`, `to_three_plus`); the committed

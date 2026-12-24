@@ -198,7 +198,8 @@ dependents. When the change touches `rbr-physics` or a crate it builds on, `rust
 or says it skipped it when `dev.env` sets no `RBR_NGP_PHYSICS` or `RBR_RSF`.
 
 `rust-check.sh`, `gate.sh` and `test.sh` queue machine-wide on `scripts/heavy.sh`'s lock, one run at a time in a
-memory-capped scope; `scripts/heavy.sh --status` shows the run holding it and the runs waiting.
+memory-capped scope; `scripts/heavy.sh --status` shows the run holding it and the runs waiting. Link it as `heavy` on
+your PATH to queue other projects' heavy runs on the same lock.
 
 Every worktree has its own `target/`, so a new worktree's first check builds every dependency again. A shared compile
 cache avoids that: install `sccache`, set `rustc-wrapper` to it in `~/.cargo/config.toml` (`[build]`), and run its
