@@ -6,7 +6,7 @@
 //!
 //! ```text
 //! u8  tag[4]    INPUT: the newest input; PAUSE: the clock stops (the pause menu); RESUME: it goes on from now;
-//!               RESTART: the stage starts over in process (the payload and sequence number are ignored);
+//!               RESTART: the stage starts over in process, the sequence number its next replay's start or 0;
 //!               FORCE: the wheel's force model from the next frame on, in the sequence number's bits
 //! u32 seq       the input's number (the viewer's count), which the steps that take it echo
 //! u8  payload[0x20]
@@ -27,7 +27,8 @@ use crate::{word, CONTROL_BYTES};
 pub const INPUT: [u8; 4] = *b"RTI1";
 pub const PAUSE: [u8; 4] = *b"RTP1";
 pub const RESUME: [u8; 4] = *b"RTR1";
-/// RESTART: the stage starts over in process (the payload and sequence number are ignored).
+/// RESTART: the stage starts over in process, the payload ignored. The sequence number is 0, or the start (unix
+/// seconds) of the replay the run after a finished one goes into (`crate::replay::start_next`).
 pub const RESTART: [u8; 4] = *b"RTS1";
 /// FORCE (the pause menu's Force feedback page): the wheel's force model from the next frame on, in the sequence
 /// number's bits, the payload ignored: [`FORCE_TYRES`] the force from the front tyres in place of NGP's, with

@@ -863,7 +863,7 @@ fn a_realtime_ngp_drive_steps_once_a_frame_and_replays_through_frames() {
         let file = Box::new(std::fs::File::create(&log).unwrap());
         let mut out = Vec::new();
         let sink = StepCounter { out: &mut out, progress: Arc::clone(&progress) };
-        let (live, long) = serve_realtime(live, reader, sink, None, Some(file)).unwrap();
+        let (live, long) = serve_realtime(live, reader, sink, None, Some(file), None).unwrap();
         feeder.join().unwrap();
         // The first answer, then step records and answers.
         let (mut rest, mut steps, mut answers, mut answered) = (&out[..], Vec::new(), 0, 0);

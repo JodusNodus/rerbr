@@ -214,6 +214,14 @@ impl Device {
         }
     }
 
+    /// Every axis and button as before the first poll: at rest, the axes settling. Ours, for a device that is gone, whose
+    /// last values the game keeps.
+    pub fn release(&mut self) {
+        for e in &mut self.entries {
+            (e.value, e.prev, e.moves) = (0.0, 0.0, -1);
+        }
+    }
+
     /// `SInputDeviceImpl::Poll`'s update after a successful `GetDeviceState`; `rate` is `Tic`'s argument.
     pub fn update(&mut self, state: &[u8], rate: f32) {
         for e in &mut self.entries {
@@ -500,6 +508,20 @@ mod tests {
         assert_eq!(p.tic().channels[1], 0.0, "inverted, at rest");
         p.devices[0].update(&state(0, 65535, 0), 0.0);
         assert_eq!(p.tic().channels[1], 1.0, "pressed");
+    }
+
+    #[test]
+    fn a_released_device_s_controls_are_at_rest() {
+        let mut p = poll(&[(Z, THROTTLE as u32), (X, STEERING as u32), (BUTTON0, HANDBRAKE as u32)]);
+        for invert in [false, true] {
+            p.invert = Invert { throttle: invert, steering: invert, ..Invert::default() };
+            p.devices[0].update(&state(60000, 20000, 0x80), 0.0);
+            (0..2).for_each(|axis| p.devices[0].settle(axis));
+            let [steering, throttle, _, handbrake, _] = p.tic().channels;
+            assert!(steering != 0.0 && throttle > 0.0 && handbrake == 1.0);
+            p.devices[0].release();
+            assert_eq!(p.tic().channels, [0.0; CHANNELS]);
+        }
     }
 
     #[test]

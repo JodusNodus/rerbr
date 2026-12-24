@@ -3,7 +3,7 @@
 //! flow's end (`Game::end_now`), and the files the launcher passes between stages (ours: `--damage-in`,
 //! `--damage-out`, `--result-out`).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use rbr_gameplay::car_damage::CarriedDamage;
 use rbr_gameplay::flow::StageEnd;
@@ -33,6 +33,15 @@ pub fn stage_out(
     false_start: bool,
 ) -> StageOut {
     StageOut { damage, result: StageReport { end, drivable, false_start, tyre_wear } }
+}
+
+/// The files a live stage writes (`--damage-out`, `--result-out`), as it goes: the result from the go on, a stage left,
+/// so its absence says that the stage never started and a drive that breaks off leaves that much; both files at the
+/// finish line, at the race's end and when the viewer closes.
+#[derive(Debug, Clone, Default)]
+pub struct Files {
+    pub damage: Option<PathBuf>,
+    pub result: Option<PathBuf>,
 }
 
 /// Reads a carried-damage file.

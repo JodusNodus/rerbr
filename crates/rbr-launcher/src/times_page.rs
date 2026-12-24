@@ -287,7 +287,7 @@ impl Form {
         let (job, names, ctx) = (Arc::new(Mutex::new(None)), log::Names::of(&self.catalog), ctx.clone());
         self.times.building = Some((home.clone(), job.clone()));
         std::thread::spawn(move || {
-            let runs = log::backfill(&home, &names, None).unwrap_or_default();
+            let runs = log::backfill(&home, &names, &[]).unwrap_or_default();
             *job.lock().unwrap_or_else(|e| e.into_inner()) = Some(runs);
             ctx.request_repaint();
         });
@@ -300,17 +300,21 @@ impl Form {
         self.times.pending = replay.map(|path| (path, physics.id()));
     }
 
-    /// The viewer's exit: logs the drive's run when it finished.
+    /// The viewer's exit: logs the drive's finished runs, each in its own replay (`replay::of_drive`).
     pub(crate) fn times_drive_closed(&mut self) {
         let Some((path, physics)) = self.times.pending.take().filter(|_| self.times.building.is_none()) else {
             return;
         };
         let names = log::Names::of(&self.catalog);
-        let Some(run) = Run::from_replay(&path, &names, Some(&physics)) else { return };
+        let runs = rbr_recording::replay::of_drive(&path);
+        let runs: Vec<Run> = runs.iter().filter_map(|p| Run::from_replay(p, &names, Some(&physics))).collect();
+        if runs.is_empty() {
+            return;
+        }
         let home = self.here();
-        match log::append(&home, &names, &run) {
+        match log::append(&home, &names, &runs) {
             // Read again when the page is next used if the log was just built from the replays.
-            Ok(()) if self.times.loaded.as_ref() == Some(&home) => self.times.runs.push(run),
+            Ok(()) if self.times.loaded.as_ref() == Some(&home) => self.times.runs.extend(runs),
             Ok(()) => {}
             Err(e) => self.status = format!("Cannot save the time: {e}"),
         }

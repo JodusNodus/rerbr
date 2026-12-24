@@ -23,7 +23,8 @@
 //!
 //! Ours: no `OPTIONS` item (the launcher holds the settings) and no multiplayer item; the menu also opens outside the
 //! driving state (the start orbit, the end page), where only Resume, Restart and the exit of page 1 are offered, and
-//! after a championship stage's end `Continue` (back to the launcher, which goes on with the rally).
+//! after a championship stage's end `Continue` (back to the launcher, which goes on with the rally). Past the finish
+//! line, while the car still rolls, `Finish stage` stands in the retire's place and asks nothing.
 
 use crate::flow::FlowMode;
 
@@ -59,30 +60,34 @@ pub enum Item {
     Retire,
     /// `EXIT2MM`: leaves the race with no result.
     Exit,
+    /// Ours, past the finish line in the retire's place: the stage ends now, finished.
+    Finish,
     /// Ours, after the race's end in a championship: back to the launcher, which goes on with the rally.
     Continue,
 }
 
 impl Item {
-    /// The text key in `bstrings`.
+    /// The text key in `bstrings` (`FINISH_STAGE` is ours).
     pub fn key(self) -> &'static str {
         match self {
             Item::Resume => "RESUME",
             Item::CallForHelp => "HELPCALL",
             Item::Restart => "RESTART",
             Item::Retire => "RETIRE",
+            Item::Finish => "FINISH_STAGE",
             Item::Exit => "EXIT2MM",
             Item::Continue => "CONTINUE",
         }
     }
 
-    /// The confirm box the item asks before it acts, by its text key, in `mode`; `None` acts at once.
-    pub fn confirm(self, mode: FlowMode, over: bool) -> Option<&'static str> {
+    /// The confirm box the item asks before it acts, by its text key, in `mode`; `None` acts at once. `done`: the race is
+    /// over or its finish line passed, so leaving loses nothing.
+    pub fn confirm(self, mode: FlowMode, done: bool) -> Option<&'static str> {
         match self {
             Item::Restart => Some("MSG_RESTART"),
             Item::Retire if Page::of(mode) == Page::Rally => Some("MSG_RET_RALLY"),
             Item::Retire => Some("MSG_RET_STAGE"),
-            Item::Exit if !over => Some("MSG_CONFIRM_EXIT"),
+            Item::Exit if !done => Some("MSG_CONFIRM_EXIT"),
             _ => None,
         }
     }
@@ -97,6 +102,8 @@ pub struct MenuState {
     pub driving: bool,
     /// `0x56a620` holds (`Game::help_offered`).
     pub help: bool,
+    /// The finish line was passed.
+    pub finished: bool,
     /// The race is over (its end page).
     pub over: bool,
 }
@@ -113,7 +120,8 @@ pub fn items(state: MenuState) -> Vec<(Item, bool)> {
     }
     if state.driving {
         // 0x56a6c0 on page 1 (mode 1 only); page 2 always.
-        out.push((Item::Retire, page == Page::Rally || state.mode == FlowMode::QUICK_RALLY));
+        let item = if state.finished { Item::Finish } else { Item::Retire };
+        out.push((item, page == Page::Rally || state.mode == FlowMode::QUICK_RALLY));
     }
     match (page, state.over) {
         (Page::Race, _) => out.push((Item::Exit, true)),
@@ -144,7 +152,7 @@ mod tests {
 
     #[test]
     fn a_quick_rally_offers_restart_retire_and_exit() {
-        let racing = MenuState { mode: FlowMode::QUICK_RALLY, driving: true, help: true, over: false };
+        let racing = MenuState { mode: FlowMode::QUICK_RALLY, driving: true, help: true, finished: false, over: false };
         assert_eq!(
             items(racing),
             [
@@ -167,7 +175,8 @@ mod tests {
 
     #[test]
     fn a_championship_has_no_restart_and_no_exit_while_racing() {
-        let racing = MenuState { mode: FlowMode::CHAMPIONSHIP, driving: true, help: true, over: false };
+        let racing =
+            MenuState { mode: FlowMode::CHAMPIONSHIP, driving: true, help: true, finished: false, over: false };
         assert_eq!(items(racing), [(Item::Resume, true), (Item::CallForHelp, true), (Item::Retire, true)]);
         assert_eq!(Item::Retire.confirm(FlowMode::CHAMPIONSHIP, false), Some("MSG_RET_RALLY"));
         let over = MenuState { driving: false, help: false, over: true, ..racing };
@@ -178,8 +187,20 @@ mod tests {
 
     #[test]
     fn outside_the_driving_state_there_is_no_help_and_no_retire() {
-        let start = MenuState { mode: FlowMode::QUICK_RALLY, driving: false, help: true, over: false };
+        let start = MenuState { mode: FlowMode::QUICK_RALLY, driving: false, help: true, finished: false, over: false };
         assert_eq!(shown(start), [Item::Resume, Item::Restart, Item::Exit]);
+        assert_eq!(Item::Exit.confirm(FlowMode::QUICK_RALLY, true), None);
+    }
+
+    #[test]
+    fn past_the_finish_line_the_stage_is_finished_not_retired_from() {
+        let rolling =
+            MenuState { mode: FlowMode::CHAMPIONSHIP, driving: true, help: false, finished: true, over: false };
+        assert_eq!(shown(rolling), [Item::Resume, Item::Finish]);
+        assert_eq!(Item::Finish.confirm(FlowMode::CHAMPIONSHIP, true), None);
+        let quick = MenuState { mode: FlowMode::QUICK_RALLY, ..rolling };
+        assert_eq!(shown(quick), [Item::Resume, Item::Restart, Item::Finish, Item::Exit]);
+        // The record and the time are kept at the line: the exit has nothing to warn of.
         assert_eq!(Item::Exit.confirm(FlowMode::QUICK_RALLY, true), None);
     }
 }

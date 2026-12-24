@@ -1,4 +1,5 @@
-//! NGP key names and offsets come from the player's DLL (`crate::ngp`); stock reader information stays here.
+//! NGP key names and offsets come from the player's DLL once it is loaded (`crate::ngp::load`), before that the stock
+//! ones apply; stock reader information stays here.
 
 use crate::lsp_keys::{Class, KeyInfo, ReaderKind, KEYS, PARENTS};
 

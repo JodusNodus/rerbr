@@ -216,7 +216,8 @@ pub struct EndRace {
 /// What ended the race.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EndCause {
-    /// The finish timer ran out, [`FINISH_DELAY`] after the finish line (modes 1-5 and 8).
+    /// The finish timer ran out, [`FINISH_DELAY`] after the finish line (modes 1-5 and 8), or the player cut it short from
+    /// the pause menu.
     Finish,
     /// A marker's own `CSigEndRace`: the end of the stage (0x18), or the finish line outside modes 1-5 and 8 (0x16).
     Marker,
@@ -449,9 +450,11 @@ impl RaceFlow {
 
     /// The player confirms the pause menu's retire: the box's callback (0x56e8a0 in the quick rally, 0x56e820 in the
     /// championship) emits `CSigEndRace` with 1 with the race clock `clock`. `None` when the race is over or a box is
-    /// up.
+    /// up. Ours: past the finish line there is nothing to retire from, and it ends the finish's wait at once
+    /// ([`EndCause::Finish`]).
     pub fn retire_from_menu(&mut self, clock: &RaceClock) -> Option<StageEnd> {
-        (self.end.is_none() && self.message.is_none()).then(|| self.end_race(EndCause::Retired, clock, true))
+        let cause = if self.finish.is_some() { EndCause::Finish } else { EndCause::Retired };
+        (self.end.is_none() && self.message.is_none()).then(|| self.end_race(cause, clock, true))
     }
 
     /// The finish zone's `CSigEndRace` with 0 ([`FinishZone::check`]), with the race clock `clock` and the splits.
@@ -545,7 +548,10 @@ impl RaceFlow {
         events.message = Some(message);
     }
 
+    /// Ends the race. Ours: a finish line passed is a finish, whatever ends the race after it (the game retired a car
+    /// whose player chose the menu's retire, or went off the stage, while it waited for the end).
     fn end_race(&mut self, cause: EndCause, clock: &RaceClock, retired: bool) -> StageEnd {
+        let retired = retired && self.finish.is_none();
         let end = StageEnd {
             cause,
             end_race: EndRace { time: clock.time as f32, splits: [self.splits[0], self.splits[1]], retired },
@@ -773,6 +779,27 @@ mod tests {
         assert_eq!(end.end_race.time, 100.0);
         assert!(matches!(flow.phase(driving()), Phase::Over(e) if e == end));
         assert_eq!(flow.frame(frame(clock(100.0), &[], &[])), FlowEvents::default());
+    }
+
+    /// Ours: past the finish line the menu ends the wait, and nothing makes the finish a retire.
+    #[test]
+    fn a_finish_line_passed_stays_a_finish() {
+        let finished = || {
+            let mut flow = RaceFlow::new(AssistSettings::QUICK_RACE);
+            flow.frame(frame(clock(100.0), &[MarkerEvent::FinishMenu], &[]));
+            flow
+        };
+        let end = finished().retire_from_menu(&clock(100.0)).unwrap();
+        assert_eq!((end.cause, end.finished(), end.end_race.time), (EndCause::Finish, true, 100.0));
+        // Off the stage after the line: its box still ends the race, with the time.
+        let mut flow = finished();
+        flow.frame(frame(clock(100.0), &[], &[4]));
+        run_to_message(&mut flow, 100.0, 1000).expect("off stage");
+        let end = flow.acknowledge(&clock(100.0)).unwrap();
+        assert_eq!((end.cause, end.finished()), (EndCause::Offstage, true));
+        // Before the line it is the retire.
+        let end = RaceFlow::new(AssistSettings::QUICK_RACE).retire_from_menu(&clock(50.0)).unwrap();
+        assert_eq!((end.cause, end.finished()), (EndCause::Retired, false));
     }
 
     #[test]

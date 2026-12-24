@@ -87,7 +87,8 @@ stage table (materials, gravity, MaxTimeStep).
    car. Start pose: the `.lbs` StartLocation, our car's own settle. Test
    `a_stage_without_a_car_answers_as_the_boot_with_one`: 1599 of 1600 rays hit, equal in every field with the NGP boot's
    world, the 6199 scenery objects and every surface tag's values equal. The car-less boot walks the embedded world
-   trees (`prime_lsp::nodes`, `world::nodes`) and loads no NGP data: nothing of NGP's archive or DLL. Start pose against the NGP boot's settled car (Fiesta,
+   trees (`prime_lsp::nodes`, `world::nodes`) and loads no NGP data: nothing of NGP's archive or DLL (the key lookup
+   takes NGP's names only once NGP's car loaded its DLL, `ngp::current`; the gate drives next to an unsupported one). Start pose against the NGP boot's settled car (Fiesta,
    trace step 0): 504 x -0.05 m, z -0.08 m, yaw +0.004 rad; 345 z -0.01 m; 615 z -0.01 m, yaw -0.0003 rad. The autopilot's
    drives diverge from there (a drive is chaotic): finish at 37589 to 37255 steps (504), 238258 to 238262 (345); 615
    (123704 steps before) rolled over at step 111866 and ended stuck at 112517.

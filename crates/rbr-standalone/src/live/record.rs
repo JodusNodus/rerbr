@@ -86,6 +86,7 @@ impl<'a> Live<'a> {
     pub(super) fn race_end(&mut self, step: u32, end: &StageEnd) {
         let page = self.end_page(end);
         eprintln!("step {step}: the race ended: {:?}, {:?}, end page {:#x}", end.cause, end.end_race, page.value());
+        self.report_so_far();
         if let Some(school) = &self.school {
             // `EvalFilters` on the HUD's time and the car's damage; a lesson's drive keeps no stage record.
             let damage = self.carried_damage();
@@ -113,6 +114,7 @@ impl<'a> Live<'a> {
     /// ([`rbr_gameplay::flow::FINISH_DELAY`]) and the player may restart or close before that. Ours; the game offers
     /// them at the race's end. A lesson and a circuit session keep no stage record.
     pub(super) fn finish_line(&mut self, step: u32) {
+        self.report_so_far();
         if self.school.is_none() && self.laps.is_none() {
             let end = self.game.end_now().end_race;
             self.offer_times(step, [end.splits[0], end.splits[1], end.time]);

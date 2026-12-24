@@ -1376,6 +1376,8 @@ mod tests {
             eprintln!("skipping: RBR_DATA or RBR_NGP_PHYSICS not set");
             return;
         };
+        // The walk alone, without the boot that loads NGP's key names.
+        rbr_formats::ngp::load(&data).unwrap();
         let archive = std::path::PathBuf::from(archive);
         let packs: Vec<car_pack::Pack> = std::env::var_os("RBR_RSF")
             .map(|rsf| std::path::PathBuf::from(rsf).join("rsfdata/cars"))

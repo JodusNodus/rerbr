@@ -17,7 +17,8 @@
 //! ([`lsp_keys_ngp`], `notes/ngp.md` "Load path") and allowing
 //! the DLL's material records (see `notes/ngp.md` "NGP .lsp keys").
 
-use rbr_formats::{lsp, lsp_keys, lsp_keys_ngp};
+use rbr_formats::data::Data;
+use rbr_formats::{lsp, lsp_keys, lsp_keys_ngp, ngp};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
@@ -512,6 +513,7 @@ fn all_ngp_lsp_keys_resolve_or_are_ngp() {
         eprintln!("skipping: RBR_NGP not set");
         return;
     };
+    let tables = ngp::load(&Data::from_env().unwrap_or_else(|| Data::new("", None))).expect("NGP tables");
     let ngp = Path::new(&ngp_dir);
     let mut files: Vec<(String, String)> = Vec::new();
     let zip_path = ngp.join("7.4.778/physics.rbz");
@@ -589,13 +591,7 @@ fn all_ngp_lsp_keys_resolve_or_are_ngp() {
             flag_names: BTreeSet::new(),
             seen: BTreeSet::new(),
             extra_surfaces: Some(
-                rbr_formats::ngp::current()
-                    .expect("NGP tables")
-                    .keys
-                    .iter()
-                    .filter(|k| k.class == Class::MaterialManager)
-                    .map(|k| k.name.clone())
-                    .collect(),
+                tables.keys.iter().filter(|k| k.class == Class::MaterialManager).map(|k| k.name.clone()).collect(),
             ),
             ngp: true,
             renamed: BTreeSet::new(),
