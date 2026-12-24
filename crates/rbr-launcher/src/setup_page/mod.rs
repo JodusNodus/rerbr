@@ -87,12 +87,14 @@ fn pack_spec(path: &Path) -> Result<rbr_car_spec::car::Car, String> {
 /// The setups' surfaces by the map's surface (`catalog::Map::surface`), as the files name them.
 pub const SURFACES: [&str; 3] = ["gravel", "tarmac", "snow"];
 
-/// Where a saved setup is from. Ours are saved and deleted here; the others are only read: ours from earlier versions
+/// Where a listed setup is from. Ours are saved and deleted here; the others are only read: the ones the car itself brings
+/// (a spec's setups beside its defaults, on the Physical page; they have no file), ours from earlier versions
 /// (see [`Folders`]), the game's save slots, and the RSF install's (its players' `SavedGames/<pack>/` and the ones it
 /// ships in `rsfdata/setups/<pack>/`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {
     Own,
+    Car,
     Earlier,
     Slot,
     Rsf,
@@ -104,6 +106,7 @@ impl Source {
     pub fn tag(self) -> &'static str {
         match self {
             Source::Own => "",
+            Source::Car => "built-in",
             Source::Earlier => "earlier",
             Source::Slot => "game slot",
             Source::Rsf => "RSF",
@@ -421,7 +424,7 @@ impl SetupPage {
         let torques = ["CenterDiffMaxTorque", "CenterDiffMaxTorque", "FrontDiffMaxTorque", "RearDiffMaxTorque"];
         let fitted = |key: &str| values::find(&self.fields, key).is_some_and(|i| self.fields[i].range.max > 0.0);
         self.map = torques.iter().position(|k| fitted(k)).unwrap_or(0);
-        self.profiles = self.folders.scan(surface);
+        self.profiles = self.listed(surface);
         self.status.clear();
         self.drive_chosen();
         let chosen = self.chosen().map(str::to_owned);
@@ -512,10 +515,28 @@ impl SetupPage {
         self.profiles.iter().find(|p| p.id == name).ok_or(format!("{name}: not found"))?.text()
     }
 
-    /// The names of the car's saved setups on the map surface `surface` (`catalog::Map::surface`).
+    /// The setups listed for a stage on `surface`: the car's own on the Physical page, then the saved ones
+    /// ([`Folders::scan`]). A saved one takes the place of the car's of its name.
+    fn listed(&self, surface: &str) -> Vec<Profile> {
+        let saved = self.folders.scan(surface);
+        let model = self.phys.as_ref().and_then(|page| page.model.as_ref().ok());
+        let built_in = model.into_iter().flat_map(|m| m.built_in(surface)).map(|name| Profile {
+            name: name.clone(),
+            away: None,
+            id: name.clone(),
+            source: Source::Car,
+            path: PathBuf::new(),
+        });
+        let mut all: Vec<Profile> =
+            built_in.filter(|p| !saved.iter().any(|s| s.id.eq_ignore_ascii_case(&p.id))).collect();
+        all.extend(saved);
+        all
+    }
+
+    /// The names of the car's setups on the map surface `surface` (`catalog::Map::surface`).
     pub fn saved_names(&self, surface: u32) -> Vec<(String, String)> {
         let surface = SURFACES.get(surface as usize).copied().unwrap_or(SURFACES[0]);
-        self.folders.scan(surface).into_iter().map(|p| (p.id.clone(), p.label())).collect()
+        self.listed(surface).into_iter().map(|p| (p.id.clone(), p.label())).collect()
     }
 
     /// Makes the values Start drives with the chosen setup's (the default when it is gone).
@@ -576,7 +597,7 @@ impl SetupPage {
     pub fn prepare_start(&mut self) -> Result<(), String> {
         let warned = self.load_error.is_some();
         if warned {
-            self.profiles = self.folders.scan(self.surface());
+            self.profiles = self.listed(self.surface());
         }
         self.drive_chosen();
         if let Some(e) = self.load_error.as_ref().filter(|_| !warned) {
@@ -711,7 +732,7 @@ impl SetupPage {
             self.status = format!("{}: {e}", path.display());
             return;
         }
-        self.profiles = self.folders.scan(self.surface());
+        self.profiles = self.listed(self.surface());
         self.drive_with(Some(name));
         if self.load_error.is_none() {
             self.open(Some(name));
@@ -732,7 +753,7 @@ impl SetupPage {
             self.status = format!("{}: {e}", profile.path.display());
             return;
         }
-        self.profiles = self.folders.scan(self.surface());
+        self.profiles = self.listed(self.surface());
         if self.chosen() == Some(profile.id.as_str()) {
             self.drive_with(None);
         }
@@ -1112,7 +1133,7 @@ mod tests {
             assert!(page.car.is_err());
             let phys = page.phys.as_ref().unwrap();
             let model = phys.model.as_ref().unwrap_or_else(|e| panic!("{surface}: {e}"));
-            assert_eq!(model.rows.len(), 31, "{surface}: {}", model.rows.len());
+            assert_eq!(model.rows.len(), 32, "{surface}: {}", model.rows.len());
             assert!(page.steering_lock().is_some_and(|turns| turns > 1.5), "{surface}");
             assert_eq!(page.current_file(&here), Ok(None), "{surface}");
             // A step on a spring is a setup file with that path.

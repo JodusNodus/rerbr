@@ -23,7 +23,7 @@ fn launch(speed: f32) -> rerbr_car_physics::Car {
 
 /// L1: coast-down in neutral from 35 m/s: the speed after 15 s and 40 s against the closed form
 /// `v(t) = sqrt(a/b) tan(atan(v0 sqrt(b/a)) - t sqrt(ab))`, `a = C_rr g`, `b = rho C_d A / (2 m)`. Model's own inputs:
-/// `C_rr` 0.0095 (the tyre's tarmac value), rho 1.225 (`defaults::AIR_DENSITY`), `C_d A` 0.34 x 1.95 from the spec;
+/// `C_rr` 0.0095 (the tyre's tarmac value), rho 1.225 (`defaults::AIR_DENSITY`), `C_d A` from the spec;
 /// the speed within 1 % (0.35 m/s).
 #[test]
 fn l1_coast_down_follows_the_closed_form() {

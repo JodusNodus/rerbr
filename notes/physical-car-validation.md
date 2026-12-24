@@ -658,6 +658,35 @@ falls as a measured 1.6 on two Webers does, 146 hp at 7600 (155), sources in the
 - A standing start: 400 m 13.47 s (13.45), 1000 m 25.29 s (25.26). Idle to 7000 rpm unloaded takes about 0.55 s (0.40).
 - In the drives 73 % of the upshifts were made on the limiter, which cuts from 7400 rpm, half at 7500 and all at 7600.
 
+## Road cars, the Golf's drag and circuit gears (0.1.34)
+
+No published time of either built-in rally car was found, so the model ran the road cars: their published engine, weight and
+gears in the built-in specs, the plane's friction at 0.7 (Golf) and 0.65 (A110), realistic engine.
+
+| Road car | Published | Model |
+|---|---:|---:|
+| Golf 16V (139 PS, 1130 kg), 0-100 km/h | 8.2 s (Auto Zeitung 1/87), 8.0-8.9 in others | 8.2 s |
+| Golf 16V, top speed | 206 (Auto Zeitung), 208 (maker) | 214, with 10 % more drag 208 |
+| A110 1600S (125 PS, 865 kg), 80-120 km/h in 3rd / 4th / 5th | 4.5 / 6.4 / 9.1 s (`automotocollection-2010`) | 4.4 / 6.2 / 8.8 s |
+| A110 1600S, 400 m / 1000 m | 15.2 / 28.3-29.6 s | 14.8 / 27.0 s |
+| A110 1600S, top speed | 205-215 | 210 |
+
+- The Golf's Cd is 0.374 (0.34): its drag area of 0.73 m2 is among the hatchbacks' of the EPA coast-downs (0.65-0.74).
+- The rally cars' grip is worth 1.0 s (Golf) and 0.8 s (A110) to 100 km/h, nothing above it.
+- Open: the A110 is 1.3 s or more quick over 1000 m. 40 % more drag leaves 0.7 s of it; the launch and the shifts are the likely rest.
+
+The `Circuit` setups are the tarmac default on long gears. A flying lap of the Nordschleife on the autopilot at two
+`--plan`s, s against the default, and the top speed at 10,9 (the plan holds the corners under the cars' limits: only about 70 s
+of the lap are over 150 km/h):
+
+| Golf | 8,8 | 10,9 | km/h | A110 | 8,8 | 10,9 | km/h |
+|---|---:|---:|---:|---|---:|---:|---:|
+| 5-speed rally, 3.667 (default) | 780.8 | 728.0 | 190 | 3.778 (default) | 771.8 | 722.4 | 187 |
+| 5-speed rally, 3.272 | -1.5 | | | 3.364 | -2.4 | -2.1 | 208 |
+| **5-speed road, 3.667** | -4.7 | -4.9 | 206 | **3.091** | -3.4 | -3.0 | 223 |
+| 6-speed (1988), 3.667 | -3.7 | -3.0 | 216 | | | | |
+| 6-speed (1988), 3.389 | -0.7 | | | | | | |
+
 ## Viscous differential under braking (0.1.16)
 
 - A sliding viscous differential transfers the preload impulse plus C Δt times the final speed difference.

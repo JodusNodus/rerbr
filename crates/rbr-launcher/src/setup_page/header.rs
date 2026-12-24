@@ -101,7 +101,7 @@ impl SetupPage {
             let warning = format!("Using the {} default. {e}", self.surface());
             ui.horizontal_wrapped(|ui| {
                 if ui.button("Retry").clicked() {
-                    self.profiles = self.folders.scan(self.surface());
+                    self.profiles = self.listed(self.surface());
                     self.drive_chosen();
                 }
                 ui.colored_label(WARN, warning);
@@ -258,7 +258,11 @@ impl SetupPage {
                     last = Some(p.away);
                 }
                 let item = ui.selectable_label(chosen == Some(&p.id), p.label());
-                if item.on_hover_text(p.path.display().to_string()).clicked() {
+                let from = match p.source {
+                    Source::Car => "Comes with the car".to_owned(),
+                    _ => p.path.display().to_string(),
+                };
+                if item.on_hover_text(from).clicked() {
                     pick = Some(Some(p.id.clone()));
                 }
             }
