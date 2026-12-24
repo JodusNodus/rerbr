@@ -80,7 +80,13 @@ Mechanics in `markers.rs` and `timing.rs` (keys, `CTimeKeeper`, `Record`, f32 cl
 ## Race clock and start
 
 Mechanics in `race_clock.rs` (countdown, go, jump start, penalties, outside assistance, HELPCALL). Check:
-`tests/race_clock_peek.rs` (three peeked assist drives, bit for bit).
+`tests/race_clock_peek.rs` (three peeked assist drives, bit for bit on the time as an f32).
+
+- Ours (user decision, 2026-12-24): the clock sums in `f64`. The game's f32 gains or loses with the step and the size
+  of the time: at 1/720 s steps +0.4 s at 5 min, +3.6 s at 10, +6.9 s at 15 and -18 s at 30
+  (`the_clock_keeps_time_over_a_long_stage`). Times from before are not converted: they read that much long or short.
+  The start board's clock had the same fault and stood still at noon (steps of 1/720 s are lost at 43200 s).
+- Ours (same decision): the jump start is judged on every stage. The game skips it on stage numbers ending in 8 and 9.
 
 ## Race end
 
@@ -97,6 +103,9 @@ byte again).
   it after 945 s). NGP replaces both calls (0x47f4c3, 0x47f4ce) with a growing buffer. Unreached by any recording:
   unverified.
 - Ours: a race left early (`RaceFlow::end_now`) ends with cause `Left`.
+- Ours (user decision, 2026-12-24): the stage record and personal best are written at the finish line
+  (`Live::finish_line`), so a restart or a closed window in the 20 s before the race's end keeps them
+  (`the_records_are_written_at_the_finish_line`); a race that ends without that line still offers them at its end.
 - Ours (user decision, 2026-11-04): no time limit. The game retires the race at 1800 s (`0x746828`), which cut off
   long community stages; a ghost records to 4.5 h (its 24-bit stamps), not the game's 0x4b000-byte buffer (about
   1024 s). A retired race still offers 1800 s (`record::RETIRED_TIME`).
@@ -210,7 +219,8 @@ yet: the oracle run is open.
   lessons 4 and 16 leave the damage out.
 - Awards (case 8): a fail keeps the results; a pass gives every earlier lesson without a result the same grade and
   raises the lesson's own (profile +0x424, `Profile::school`); the ride (lesson 5) gives 4. A school drive writes
-  no stage records (inferred).
+  no stage records (inferred). Each physics keeps its own results, in its records' folder (`Saves::school`), and the
+  School page shows the chosen physics' (ours, 2026-12-24; before, Physical's were not written).
 - Demonstration and ride (`rse%d.arp`, `ghosts.rbz`) play viewer-side (`rbr_render::school_demo`): a timed
   lesson's demonstration draws the player's car at the replay's pose from the chase camera until the replay ends or
   Enter skips it, then the brief; lesson 5's ride plays from the in-car camera and sends the brief's confirm at its
@@ -281,4 +291,7 @@ The viewer compares against `misc/times.ini` without `--saves` (`rbr_render::hud
   setup, build or install stops it at the first frame that differs. Circuit sessions, school lessons and championship stages run on it (live, since 2026-12-18; `physical-car.md`, "Circuit and
   school", "Championship"): they read the physical car's sample, never NGP's parked car, and the lesson drives the player's pack car with
   its own setup.
+- Ours (user decision, 2026-12-24): a stage nobody has a record on has none (`record::NO_TIMES`): its first finish is the
+  record and its splits show no difference. The game's row for such a stage is 5:00, 10:00 and 20:00, which every
+  community stage was compared with, its own record too.
 - The submit rule is not checked against the original.

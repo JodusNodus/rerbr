@@ -1,4 +1,5 @@
 use super::*;
+use rbr_formats::data::Data;
 use rbr_season::config::{Daylight, Skill, StagePool, Surfaces, Weather};
 
 fn config() -> EventConfig {
@@ -91,6 +92,21 @@ fn drive(page: &mut ChampionshipPage, here: &Path, time: f32, damage: Option<&Ca
     }
     page.stage_closed(here, "tester");
     start
+}
+
+/// A service opens its park for every car: a spec car with no repair list of its own and no NGP archive gets the built-in
+/// one, and a pack's list that does not read is named and passed over. Its button is the only way on.
+#[test]
+fn a_service_opens_its_park_without_the_car_s_or_ngp_s_files() {
+    let here = crate::test_dir("park-without-files");
+    let mut page = page(&here);
+    let missing = here.join("physics.rbz");
+    page.open_park(&car("golf", "GrA"), &missing, 20);
+    let park = page.park.as_ref().expect("the park is open");
+    assert_eq!((park.tree.len(), page.status.as_str()), (76, ""));
+    std::fs::write(&missing, "not an archive").unwrap();
+    page.open_park(&car("golf", "GrA"), &missing, 20);
+    assert!(page.park.is_some() && page.status.contains("the standard one is used"), "{}", page.status);
 }
 
 #[test]

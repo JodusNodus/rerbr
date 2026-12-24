@@ -16,6 +16,7 @@
 //! - `payload`: everything presentation needs, made from the contract's reads in the record formats (the frame's car
 //!   and wheel blocks, HUD, gearbox, shift points, FMOD block, sound words, dash, damage emits); nothing is written
 //!   into NGP's image;
+//! - `seat`: the driver's torso and head as the car throws them about, for the in-car views and the crew;
 //! - `game`: [`PhysicalStep`], the gameplay loop's `PhysicsStep` over [`Physical`], one car step per game step at
 //!   the game's step.
 
@@ -28,6 +29,7 @@ mod game;
 mod payload;
 mod place;
 mod rest;
+mod seat;
 
 #[cfg(test)]
 pub use build::fit_body_hull;

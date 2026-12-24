@@ -294,8 +294,6 @@ pub struct CarBank {
     /// Ours: the extras' recordings (`crate::extras`), the cues' sounds. The install's bank has them all (replaced for
     /// everyone, [`CarBank::replace_perfect`]); its pure 1.02 form has none, which leaves the cues off.
     pub extras: Vec<(crate::extras::Extra, Wave)>,
-    /// NGP's road membership table, read from the player's plugin.
-    pub road_surfaces: Vec<u32>,
     pub engine: Arc<eng::Engine>,
     pub transmission: Wave,
     pub turbo: Wave,
@@ -438,15 +436,14 @@ impl CarBank {
     pub fn load_with(data: &Data, car: u32, ours: bool) -> Result<CarBank, String> {
         if data.audio_dat().is_none() {
             eprintln!("sound: no Root/audio.dat: our embedded sounds play the retail voices");
-            return Self::without_audio_dat(data);
+            return Self::without_audio_dat();
         }
         let retail = Self::install_only(data, car)?;
         if !ours {
-            return Ok(retail.replace_perfect(Self::without_audio_dat(data)?));
+            return Ok(retail.replace_perfect(Self::without_audio_dat()?));
         }
         eprintln!("sound: our set (RERBR_OUR_SOUNDS)");
         Ok(CarBank {
-            road_surfaces: retail.road_surfaces,
             engine: retail.engine,
             car: retail.car,
             gains: retail.gains,
@@ -454,7 +451,7 @@ impl CarBank {
             scripted_gains: retail.scripted_gains,
             effect_gains: retail.effect_gains,
             distances: retail.distances,
-            ..Self::without_audio_dat(data)?
+            ..Self::without_audio_dat()?
         })
     }
 
@@ -463,7 +460,7 @@ impl CarBank {
     pub fn install_only(data: &Data, car: u32) -> Result<CarBank, String> {
         let path = data.audio_dat().ok_or("no Root/audio.dat")?;
         let dat = AudioDat::open(&path)?;
-        CarBank::from_dat(&dat, car, amps(data)?, rbr_formats::ngp::load(data)?.road_surfaces.clone())
+        CarBank::from_dat(&dat, car, amps(data)?)
     }
 
     /// The install's bank with the voices labelled perfect on the listening page (`scripts/sound-listen.sh`,
@@ -494,8 +491,7 @@ impl CarBank {
     }
 
     /// The bank of our embedded sounds (see [`load`]).
-    fn without_audio_dat(data: &Data) -> Result<CarBank, String> {
-        let road_surfaces = rbr_formats::ngp::load(data).map(|n| n.road_surfaces.clone()).unwrap_or_default();
+    fn without_audio_dat() -> Result<CarBank, String> {
         let embedded = |bytes: &[u8]| Wave::decode(bytes);
         let all = |files: &[&[u8]]| files.iter().map(|b| Wave::decode(b)).collect::<Result<Vec<_>, _>>();
         // The 1.02 wiper timer path (`effects::Effects` without a glass model) reads the bank's wiper
@@ -504,7 +500,6 @@ impl CarBank {
         motor.samples.truncate(motor.rate as usize * 2 / 5);
         Ok(CarBank {
             extras: crate::extras::bank()?,
-            road_surfaces,
             engine: Arc::new(eng::Engine {
                 version: 0x100,
                 banks: Vec::new(),
@@ -562,7 +557,7 @@ impl CarBank {
         })
     }
 
-    pub fn from_dat(dat: &AudioDat, car: u32, a: Amps, road_surfaces: Vec<u32>) -> Result<CarBank, String> {
+    pub fn from_dat(dat: &AudioDat, car: u32, a: Amps) -> Result<CarBank, String> {
         let cars = dat.ini("Audio\\Cars\\Cars.ini")?;
         // A car slot the audio `Cars.ini` does not list (a modded `Cars/Cars.ini` with more than eight) takes car 0's
         // sound (ours).
@@ -638,7 +633,6 @@ impl CarBank {
         };
         Ok(CarBank {
             extras: Vec::new(),
-            road_surfaces,
             engine,
             transmission: wave("CAR::TRANSMISSION", "Transmission")?,
             turbo: wave("CAR::OTHER", "Turbo")?,
@@ -721,8 +715,7 @@ mod tests {
     /// The disc-less bank's tyre/contact voices are all filled and non-silent (phase 4b).
     #[test]
     fn the_discless_bank_fills_every_contact_voice() {
-        let Some(data) = rbr_formats::data::Data::from_env() else { return };
-        let bank = CarBank::without_audio_dat(&data).expect("disc-less bank");
+        let bank = CarBank::without_audio_dat().expect("disc-less bank");
         let rms_db =
             |w: &Wave| 10.0 * ((w.samples.iter().map(|s| s * s).sum::<f32>() / w.samples.len() as f32).log10());
         for (m, pair) in bank.surfaces.iter().enumerate() {

@@ -146,6 +146,14 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
 
 ## Decisions
 
+- 2026-12-24 (user): gameplay is no longer held bit-exact to the original: a rule of the game's that is wrong for our
+  play is changed, named in its area's note, and pinned by our own test. The NGP port stays frozen and exact
+  (`ngp-gate`); a drive under the original's gameplay plays on `ngp-frozen`. Closes the open end of the 2026-12-08
+  entry below. First changes, for both physics unless said: the race clock keeps time (`f64`), records are written at the
+  finish line, a stage without a record compares with nothing (not 5:00, 10:00 and 20:00), the jump start is judged
+  on every stage ([gameplay.md](gameplay.md)); a crash keeps the queued pace notes and a call says all its
+  modifiers ([sound.md](sound.md)); Physical's wall check counts 0.7 s samples, its school results are kept, its
+  gear changes click and its driver moves in the seat ([physical-car.md](physical-car.md)).
 - 2026-12-24 (user): no Assetto Corsa car import. The converter (`rbr-ac-cars`), its place in the launcher and its site
   link are deleted; cars for our physics are written in our own format (`docs/cars.md`). AC track import stays. Cars
   converted before are spec cars in `vehicles/` like any other and keep running. The NGP fill it was measured on stays
@@ -267,7 +275,7 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
   0.1.0) and the tyre alone (`ngp-brush`) stay hidden dev profiles (2026-12-10, user: the hub's own force path joined `experimental`, 0.3.0, `experimental-path` an alias; `ngp-path` is it alone, [physics.md](physics.md), "Force path"). Its stage records, personal bests and circuit laps
   are kept per line in `SavedGames/physics/<id>/` beside its times and ghosts (2026-12-11 below) (`rbr_standalone::saves`,
   `SaveDir::physics`), the player's input filter still read from the profile file; a replay's finish only compares.
-  Championships and school verdicts stay NGP's only (not decided to change). Old 0.1.0 `experimental` replays re-run with
+  Championships and school verdicts stay NGP's only (school results are kept per line since 2026-12-24). Old 0.1.0 `experimental` replays re-run with
   the tyre now and drift ([cameras-hud-launcher.md](cameras-hud-launcher.md), "Settings page, Physics").
 - 2026-12-08 (user): NGP is the only physics path. The physics is built as one codebase, 1.02's functions with
   NGP's changes in place, not as 1.02 with NGP beside it: code that only runs on a 1.02 image without NGP (the

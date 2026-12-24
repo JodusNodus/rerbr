@@ -82,7 +82,7 @@ impl<'a> Live<'a> {
     }
 
     /// The race's end: the log, and a finished race's times offered to the stage record and the personal best
-    /// (`M00567330`, with `--saves`).
+    /// (`M00567330`, with `--saves`) where the finish line has not ([`Self::finish_line`]).
     pub(super) fn race_end(&mut self, step: u32, end: &StageEnd) {
         let page = self.end_page(end);
         eprintln!("step {step}: the race ended: {:?}, {:?}, end page {:#x}", end.cause, end.end_race, page.value());
@@ -104,8 +104,24 @@ impl<'a> Live<'a> {
             // A circuit session keeps its best lap (`collect_lap_events`), not a stage record: its time is a number of laps.
             return;
         }
-        let Some(saves) = self.saves.as_mut().filter(|s| end.finished() && !s.written()) else { return };
-        let times = [end.end_race.splits[0], end.end_race.splits[1], end.end_race.time];
+        if end.finished() {
+            self.offer_times(step, [end.end_race.splits[0], end.end_race.splits[1], end.end_race.time]);
+        }
+    }
+
+    /// The finish line: the race's times are offered to the records there, since the race itself ends up to 20 s later
+    /// ([`rbr_gameplay::flow::FINISH_DELAY`]) and the player may restart or close before that. Ours; the game offers
+    /// them at the race's end. A lesson and a circuit session keep no stage record.
+    pub(super) fn finish_line(&mut self, step: u32) {
+        if self.school.is_none() && self.laps.is_none() {
+            let end = self.game.end_now().end_race;
+            self.offer_times(step, [end.splits[0], end.splits[1], end.time]);
+        }
+    }
+
+    /// Offers the splits and the race time to the stage record and the personal best, once a race.
+    fn offer_times(&mut self, step: u32, times: [f32; 3]) {
+        let Some(saves) = self.saves.as_mut().filter(|s| !s.written()) else { return };
         match saves.finish(times) {
             Ok(update) => {
                 let standing = saves.standing();
@@ -160,7 +176,7 @@ impl<'a> Live<'a> {
         let stop = self.school_state != Some(state);
         self.school_state = Some(state);
         let verdict = self.school_verdict.unwrap_or(school::NO_VERDICT);
-        let time = self.game.race_clock().time;
+        let time = self.game.race_clock().time as f32;
         let reasons = if state == school::STATE_ENDED && verdict == 0 {
             school
                 .failure_reasons(time)
@@ -244,7 +260,7 @@ impl<'a> Live<'a> {
             signals,
             pace,
             self.game.assist_settings().false_start_warning(jumped),
-            self.time_of_day,
+            self.time_of_day.map(|t| t as f32),
         );
         if self.game.free_roam() {
             dash.wrong_way = false;

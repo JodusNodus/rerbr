@@ -67,7 +67,7 @@ impl Form {
             Some(minutes) if self.championship.park.is_none() && self.championship.view == super::View::Running => {
                 let car = self.car().cloned().unwrap_or_default();
                 let archive = self.ngp_archive();
-                self.championship.open_park(&self.data, &car, Some(Path::new(&archive)), minutes);
+                self.championship.open_park(&car, Path::new(&archive), minutes);
             }
             None => self.championship.park = None,
             _ => {}

@@ -72,6 +72,9 @@ fn all_778_tables_match_the_oracle_verified_data() {
         format!("{:x}", Sha256::digest(&roads)),
         "0d716eca9db4e9067420090712dd8996b5cc14f84c551ecf7803f17bea3c8783"
     );
+    let mut sorted = tables.road_surfaces.clone();
+    sorted.sort_unstable();
+    assert_eq!(sorted, rbr_formats::world_tables::ROAD_SURFACES, "the generated table");
     assert!(tables.road_surfaces.contains(&254));
     assert!(!tables.road_surfaces.contains(&72));
 }

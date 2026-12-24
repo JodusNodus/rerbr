@@ -48,7 +48,7 @@ fn seen(record: &Record, probes: &[Probe]) -> RaceClock {
         countdown: peeked_f32(record, probes, "hud_cd"),
         start_fired: peeked_u32(record, probes, "hud_anim") != 0,
         running: peeked_u32(record, probes, "hud_gate") == 0,
-        time: peeked_f32(record, probes, "hud_clock"),
+        time: f64::from(peeked_f32(record, probes, "hud_clock")),
         assist_timer: peeked_f32(record, probes, "hud_t"),
         fade: peeked_f32(record, probes, "hud_fade"),
         code: peeked_u32(record, probes, "hud_code"),
@@ -56,14 +56,14 @@ fn seen(record: &Record, probes: &[Probe]) -> RaceClock {
     }
 }
 
-/// Bit-for-bit equality of every field.
+/// Bit-for-bit equality of every field, the race time as the f32 the HUD shows (ours is an f64).
 fn same(a: RaceClock, b: RaceClock) -> bool {
     let bits = |c: RaceClock| {
         (
             c.countdown.to_bits(),
             c.start_fired,
             c.running,
-            c.time.to_bits(),
+            (c.time as f32).to_bits(),
             c.assist_timer.to_bits(),
             c.fade.to_bits(),
             c.code,

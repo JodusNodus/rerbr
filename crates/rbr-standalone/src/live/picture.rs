@@ -67,7 +67,7 @@ pub fn split_record(game: &Game, stage: &StageData, saves: Option<&Saves>) -> Sp
     let card = game.time_card();
     // The stage record's row before the race (equal to times.ini's until a record is set), else times.ini's.
     let reference = saves
-        .map(|s| s.reference())
+        .and_then(|s| s.reference())
         .map(|[first, second, finish]| StageTimes { stage: stage.number, splits: [first, second], finish })
         .or(stage.reference);
     let reference = reference.as_ref();
@@ -77,7 +77,7 @@ pub fn split_record(game: &Game, stage: &StageData, saves: Option<&Saves>) -> Sp
         retired: result.outcome == Outcome::Retired,
         // The card's clock stops at the finish, as `TimeCard::elapsed` does.
         elapsed: (card.finish_time.unwrap_or(game.elapsed()) - card.origin) as f32,
-        race_time: game.race_clock().time,
+        race_time: game.race_clock().time as f32,
         penalties: result.penalties,
         reference_finish: reference.map(|r| r.finish),
         splits: result
@@ -410,7 +410,7 @@ pub fn last_per_wheel(payloads: Vec<[u8; PAYLOAD_BYTES]>) -> Vec<[u8; PAYLOAD_BY
 /// The race clock as the HUD record carries it.
 pub fn race_hud(clock: RaceClock, penalties: f32) -> RaceHud {
     RaceHud {
-        time: clock.time,
+        time: clock.time as f32,
         countdown: clock.countdown,
         penalties,
         running: clock.running,

@@ -464,7 +464,7 @@ impl RaceFlow {
     /// when the race is over or a box is up.
     pub fn format_end(&mut self, clock: &RaceClock, retired: bool, time: Option<f32>) -> Option<StageEnd> {
         (self.end.is_none() && self.message.is_none()).then(|| {
-            let clock = RaceClock { time: time.unwrap_or(clock.time), ..*clock };
+            let clock = RaceClock { time: time.map_or(clock.time, f64::from), ..*clock };
             self.end_race(EndCause::Format, &clock, retired)
         })
     }
@@ -481,7 +481,7 @@ impl RaceFlow {
         self.end.unwrap_or(StageEnd {
             cause: EndCause::Left,
             end_race: EndRace {
-                time: clock.time,
+                time: clock.time as f32,
                 splits: [self.splits[0], self.splits[1]],
                 retired: self.finish.is_none(),
             },
@@ -548,7 +548,7 @@ impl RaceFlow {
     fn end_race(&mut self, cause: EndCause, clock: &RaceClock, retired: bool) -> StageEnd {
         let end = StageEnd {
             cause,
-            end_race: EndRace { time: clock.time, splits: [self.splits[0], self.splits[1]], retired },
+            end_race: EndRace { time: clock.time as f32, splits: [self.splits[0], self.splits[1]], retired },
         };
         self.end = Some(end);
         end
@@ -653,7 +653,7 @@ mod tests {
         FlowFrame {
             dt: DT,
             state: State::Driving,
-            clock_at_markers: clock.time,
+            clock_at_markers: clock.time as f32,
             clock,
             markers,
             retires,
@@ -662,7 +662,7 @@ mod tests {
     }
 
     fn clock(time: f32) -> RaceClock {
-        RaceClock { time, running: true, ..RaceClock::default() }
+        RaceClock { time: f64::from(time), running: true, ..RaceClock::default() }
     }
 
     /// Runs empty frames until the flow ends, at most `limit`; the frame count and the end.

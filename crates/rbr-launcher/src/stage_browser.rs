@@ -1153,7 +1153,7 @@ mod tests {
     use crate::catalog::Stage;
     use egui::{Key, Modifiers};
     use rbr_formats::rsf;
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     const COUNTRIES: [&str; 8] = ["FI", "CZ", "FR", "PL", "SK", "ES", "GB", "DE"];
 
@@ -1546,6 +1546,24 @@ mod tests {
         assert_eq!(restored.sort, Sort::Newest);
     }
 
+    /// What `work` gives and the time it took this thread: its CPU time where the system tells it, so its waits on a
+    /// busy machine do not count.
+    fn timed<T>(work: impl FnOnce() -> T) -> (T, Duration) {
+        #[cfg(unix)]
+        let now = || {
+            let time = rustix::time::clock_gettime(rustix::time::ClockId::ThreadCPUTime);
+            Duration::new(time.tv_sec as u64, time.tv_nsec as u32)
+        };
+        #[cfg(not(unix))]
+        let now = {
+            let start = std::time::Instant::now();
+            move || start.elapsed()
+        };
+        let start = now();
+        let made = work();
+        (made, now() - start)
+    }
+
     /// Draws the browser open in a window-sized frame, without a GPU; the time it took.
     fn frame(ctx: &egui::Context, browser: &mut StageBrowser, maps: &[Map], previews: &mut Previews) -> Duration {
         let input = egui::RawInput {
@@ -1553,19 +1571,25 @@ mod tests {
             ..Default::default()
         };
         let facts = |_: &StageRow| vec![("Weather", "dry".to_owned())];
-        let start = Instant::now();
-        ctx.run_pass(input, |ctx| {
-            ctx.root_ui(|root| {
-                egui::CentralPanel::default().show(root, |ui| {
-                    let env =
-                        Env { maps, favourites: &[105, 110], recent: &[120], previews: &mut *previews, facts: &facts };
-                    browser.ui(ui, env)
-                })
-            });
+        timed(|| {
+            ctx.run_pass(input, |ctx| {
+                ctx.root_ui(|root| {
+                    egui::CentralPanel::default().show(root, |ui| {
+                        let env = Env {
+                            maps,
+                            favourites: &[105, 110],
+                            recent: &[120],
+                            previews: &mut *previews,
+                            facts: &facts,
+                        };
+                        browser.ui(ui, env)
+                    })
+                });
+            })
+            .textures_delta
+            .clear()
         })
-        .textures_delta
-        .clear();
-        start.elapsed()
+        .1
     }
 
     #[test]
@@ -1593,16 +1617,15 @@ mod tests {
     }
 
     /// The scale of a full RallySimFans install, and more: 500 stages open, list and filter within a frame. The
-    /// fastest of a few runs is timed, so a busy CI runner's stall does not fail it and a slowdown still does.
+    /// fastest of a few runs is timed, in CPU time ([`timed`]), so a busy machine does not fail it and a slowdown still does.
     #[test]
     fn a_big_catalog_opens_and_filters_at_once() {
         let maps: Vec<Map> = (0..500).map(rsf_map).collect();
         let (mut built, mut slowest) = (Duration::MAX, Duration::MAX);
         let mut browser = StageBrowser::default();
         for _ in 0..3 {
-            let start = Instant::now();
-            let rows = rows_of(&maps);
-            built = built.min(start.elapsed());
+            let (rows, took) = timed(|| rows_of(&maps));
+            built = built.min(took);
             browser = StageBrowser::default();
             browser.set_rows(rows);
             let mut previews = Previews::new(rbr_formats::data::Data::new("/nonexistent", None));
