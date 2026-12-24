@@ -69,5 +69,6 @@ SHA-256. It first installs the archive into a temporary folder,
 so a pack the launcher would refuse is not written, and it never writes over a version that is there. The same files
 give the same archive. Hidden files, symbolic links and programs are left out.
 
-For a car, `FOLDER` is its folder in `data/cars/`. For the Playground it is the BTB folder its generator writes
-(`target/playground/Kiln_Yard` in rerbr-tracks); take its `version` from that folder's `track.ini`.
+For a car, `FOLDER` is the finished car, which rerbr-cars' `./car pack ID` passes. For the Playground it is the BTB
+folder its generator writes (`target/playground/Kiln_Yard` in rerbr-tracks); its `version` is the one in that folder's
+`track.ini` and a patch number.

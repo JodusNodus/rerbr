@@ -17,6 +17,20 @@ facts and rules with their evidence in one line, no run logs or narratives. Path
 rbr-recomp, the frozen C++98 reconstruction of the 1.02 binaries, which keeps every note as of the split under the
 same paths.
 
+## The repositories
+
+Each thing is changed in one place. The checkouts are side by side in `~/Projects`; each has its own `AGENTS.md`.
+
+| Repository | What is made there |
+| --- | --- |
+| rerbr (this one) | The game, its physics, renderer and launcher; the cars' numbers and engine sounds (`data/cars/<id>`: `car.json`, `sources.md`, `MODEL.md`, `Engine/`) |
+| rerbr-cars (private) | The cars' models, textures and liveries, and the converter. `data/cars/<id>/Cars` here is its output: never edited here, and in git only for the Golf and the Alpine |
+| rerbr-tracks (private) | The stages: the Playground and the Spa rally |
+| rerbr-content (**public**) | Nothing is made there: the finished cars and stages as packs, their pictures and the signed list the launcher reads |
+
+A car goes rerbr-cars → `./car pack` (into rerbr-content) → published; `./car put` lends rerbr its model for the checks. A stage goes
+rerbr-tracks → `publish.py` in rerbr-content → published. Publishing is always the user's call.
+
 ## Notes
 
 | Area | Note |

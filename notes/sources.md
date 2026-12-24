@@ -48,14 +48,17 @@ Direction agreed 2026-12-21, hosting and order 2026-12-24. Steps 1 and 2 are bui
   and replays do not carry it yet.
 - **Safety.** The catalogue's signature and each archive's SHA-256 are checked before the install, which already keeps
   the working version on failure. Installed content works offline.
-- **Models out of git.** New versions of the car models go to packs (571 MB of rerbr's history is car files on
-  2026-12-24); `car.json` stays here, as the gate drives the Golf.
+- **Models out of git.** A new car's model comes with its pack and is never committed here (`docs/cars.md` "Adding a car";
+  the Lancia is the first): 571 MB of rerbr's history is car files on 2026-12-24. The Golf's and the Alpine's stay until
+  step 3, as the launcher still carries them, and are put in at milestones; `car.json` stays here, as the gate drives the
+  Golf.
 
 Steps:
 
 1. Done: manifest, `<player>/official/`, the Add's pack kind, `rerbr --pack`, the Golf's and Playground's manifests.
-2. Done but for publishing: the repository, the signed catalogue, the packs in Get more cars and stages with licences and
-   credits, updates, the licences' texts in the archives. Open: `driving` in the times, needed before the first version
+2. Done and published (2026-12-24: the Golf 1.0.0, the Playground 0.41.0): the repository, the signed catalogue, the packs in
+   Get more cars and stages with licences and credits, updates, the gallery, the licences' texts in the archives. No
+   launcher release reads it yet. Open: `driving` in the times, needed before the first version
    that raises it (times without it count as 1).
    The cars' models are made in rerbr-cars (2026-12-24), whose `./car pack` hands a finished car to `rerbr-content`.
 3. Stop embedding cars (`rerbr-builtin-cars`, `builtin_cars.rs`): a starter set fetched at the first launch with
