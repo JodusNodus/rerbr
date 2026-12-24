@@ -132,6 +132,9 @@ impl Panel {
             );
             return;
         };
+        for note in &edited.unlike_stated {
+            ui.label(RichText::new(format!("Not as the car's file states: {note}")).color(theme::WARN));
+        }
         stance(ui, default, edited);
         ui.label(RichText::new("default, then edited").size(11.0).color(theme::TEXT_2));
         egui::Grid::new("setup-figures").num_columns(3).spacing([10.0, 2.0]).show(ui, |ui| {

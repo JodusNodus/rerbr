@@ -24,6 +24,7 @@ fn at_rest(surface: &str) -> (Car, f64) {
         ..BuildOptions::default()
     };
     let mut car = rerbr_car_physics::build_with(&spec, options).unwrap_or_else(|e| panic!("{surface}: {e}"));
+    assert!(car.unlike_stated().is_empty(), "{surface}: {:?}", car.unlike_stated());
     let rest = settle_rolled(&mut car, &mut FlatPlane, 6.0, 6);
     assert!(rest.finite && (rest.load_sum / (car.total_mass() * 9.80665) - 1.0).abs() < 0.01, "{surface}");
     (car, f64::from(rest.cg_height))

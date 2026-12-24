@@ -11,6 +11,8 @@ use crate::suspension::Corner;
 use crate::BuildOptions;
 use glam::{DQuat, DVec3, Vec3};
 use rbr_car_spec::car::Car as SpecCar;
+use rbr_car_spec::parts::SuspensionKind;
+use std::cell::RefCell;
 
 fn plain(v: Option<f64>, default: f32) -> f32 {
     v.map(|x| x as f32).unwrap_or(default)
@@ -62,6 +64,7 @@ pub fn build_core(spec: &SpecCar, options: BuildOptions, loose: bool) -> Result<
         .unwrap_or(defaults::STEERING_ARM);
 
     let mut corners = Vec::with_capacity(4);
+    let mut unlike = Vec::new();
     for i in 0..4 {
         let pose = spec.suspension[i]
             .at_init
@@ -93,7 +96,8 @@ pub fn build_core(spec: &SpecCar, options: BuildOptions, loose: bool) -> Result<
         let strut_length_rest = platform_height + 0.67 * droop_len + 0.33 * bump_len;
         let spring_zero_rel_rest =
             (len64(corner.spring_free_strut_length, strut_length_rest) - strut_length_rest) as f32;
-        let bump_stop_rel_rest = (bump_len - strut_length_rest) as f32;
+        let packers = corner.bump_stop_packers.unwrap_or(0.0).max(0.0);
+        let bump_stop_rel_rest = (bump_len + packers - strut_length_rest) as f32;
         let droop_stop_rel_rest = (droop_len - strut_length_rest) as f32;
         let helper_span = plain(corner.helper_spring_span, 0.0);
         let helper_rate = plain(corner.helper_spring_rate, 0.0);
@@ -125,6 +129,9 @@ pub fn build_core(spec: &SpecCar, options: BuildOptions, loose: bool) -> Result<
         // to the wheel (`motion_ratio_at_init`), which for an NGP pack is the linkage's own (the centre's rise per
         // metre of strut travel, within the derivation's 10 mm difference) and for AC's rates at the wheel is 1.
         let stated = spec.suspension[i].motion_ratio_at_init.filter(|r| *r > 0.2 && *r < 3.0);
+        // Why the last linkage tried did not make a table, for `unlike_stated`.
+        let refused = RefCell::new(None);
+        let made = |table: Result<Kinematics, String>| table.map_err(|e| refused.replace(Some(e))).ok();
         // The corner's table with the wheel leaned in by `tilt` and toed in by `toe_in` (rad) from the pose's own: the spin
         // axis tilted in the knuckle about the wheel's forward axis (an eccentric camber bolt; NGP's
         // `WheelAxisInclination`), and turned on it or, on a steered strut, by the tie rod's length.
@@ -139,21 +146,21 @@ pub fn build_core(spec: &SpecCar, options: BuildOptions, loose: bool) -> Result<
             let wishbone = wishbone_points(spec, i, centre).and_then(|p| {
                 let ratio = f64::from(motion_ratio);
                 let range = ((f64::from(q_range.0) * ratio) as f32, (f64::from(q_range.1) * ratio) as f32);
-                Some(Kinematics::wishbone(p, range, rack_full, front).ok()?.with_travel_scale(1.0 / ratio))
+                Some(made(Kinematics::wishbone(p, range, rack_full, front))?.with_travel_scale(1.0 / ratio))
             });
             let beam = beam_points(spec, i, centre, spin_toed).and_then(|p| {
-                let kin = Kinematics::twist_beam(p, q_range, i % 2 == 0).ok()?;
+                let kin = made(Kinematics::twist_beam(p, q_range, i % 2 == 0))?;
                 let Some(ratio) = stated else { return Some(kin) };
                 let scale = f64::from(kin.at(0.0, 0.0).j.z) / ratio;
                 let range = ((f64::from(q_range.0) / scale) as f32, (f64::from(q_range.1) / scale) as f32);
-                Some(Kinematics::twist_beam(p, range, i % 2 == 0).ok()?.with_travel_scale(scale))
+                Some(made(Kinematics::twist_beam(p, range, i % 2 == 0))?.with_travel_scale(scale))
             });
             let half_axle = half_axle_points(spec, i, centre, spin_toed).and_then(|p| {
-                let kin = Kinematics::swing_axle(p, q_range).ok()?;
+                let kin = made(Kinematics::swing_axle(p, q_range))?;
                 let Some(ratio) = stated else { return Some(kin) };
                 let scale = f64::from(kin.at(0.0, 0.0).j.z) / ratio;
                 let range = ((f64::from(q_range.0) / scale) as f32, (f64::from(q_range.1) / scale) as f32);
-                Some(Kinematics::swing_axle(p, range).ok()?.with_travel_scale(scale))
+                Some(made(Kinematics::swing_axle(p, range))?.with_travel_scale(scale))
             });
             wishbone
                 .or(beam)
@@ -161,7 +168,7 @@ pub fn build_core(spec: &SpecCar, options: BuildOptions, loose: bool) -> Result<
                 .or_else(|| {
                     // A steered strut's toe is its tie rod's, trimmed below; a fixed one's is on its spin axis.
                     strut_points(spec, i, centre, if front { spin } else { spin_toed }).and_then(|mut p| {
-                        let mut kin = Kinematics::strut(p, q_range, rack_full, front).ok()?;
+                        let mut kin = made(Kinematics::strut(p, q_range, rack_full, front))?;
                         // Trimmed until the wheel's heading at the centred rack is the toe (found from the heading's
                         // change per metre of trim).
                         if front && toe_in.abs() > 1e-9 {
@@ -169,21 +176,20 @@ pub fn build_core(spec: &SpecCar, options: BuildOptions, loose: bool) -> Result<
                                 let s = k.at(0.0, 0.0).spin_axis;
                                 f64::from(s.x).atan2(f64::from(s.y.abs()))
                             };
-                            let probe =
-                                Kinematics::strut(StrutPoints { rod_trim: 1e-3, ..p }, q_range, rack_full, front)
-                                    .ok()?;
+                            let trimmed = StrutPoints { rod_trim: 1e-3, ..p };
+                            let probe = made(Kinematics::strut(trimmed, q_range, rack_full, front))?;
                             let per_metre = (toe(&probe) - toe(&kin)) / 1e-3;
                             if per_metre.abs() > 1e-6 {
                                 for _ in 0..3 {
                                     p.rod_trim += (pose.toe + toe_in - toe(&kin)) / per_metre;
-                                    kin = Kinematics::strut(p, q_range, rack_full, front).ok()?;
+                                    kin = made(Kinematics::strut(p, q_range, rack_full, front))?;
                                 }
                             }
                         }
                         let Some(ratio) = stated else { return Some(kin) };
                         let scale = f64::from(kin.at(0.0, 0.0).j.z) / ratio;
                         let range = ((f64::from(q_range.0) / scale) as f32, (f64::from(q_range.1) / scale) as f32);
-                        Some(Kinematics::strut(p, range, rack_full, front).ok()?.with_travel_scale(scale))
+                        Some(made(Kinematics::strut(p, range, rack_full, front))?.with_travel_scale(scale))
                     })
                 })
                 .unwrap_or_else(|| {
@@ -254,6 +260,11 @@ pub fn build_core(spec: &SpecCar, options: BuildOptions, loose: bool) -> Result<
                 corner.kin = table(tilt, toe_in);
             }
         }
+        if let Some(note) = unlike_stated(spec, i, corner.kin.source, refused.take()) {
+            if !unlike.contains(&note) {
+                unlike.push(note);
+            }
+        }
         corners.push(corner);
     }
     let corners: [Corner; 4] = corners.try_into().expect("four corners built");
@@ -303,7 +314,7 @@ pub fn build_core(spec: &SpecCar, options: BuildOptions, loose: bool) -> Result<
         }
         Err(e) => return Err(e),
     };
-    Ok(Car::from_parts(
+    let mut car = Car::from_parts(
         spec.name.clone(),
         mass,
         [inertia[0] as f32, inertia[1] as f32, inertia[2] as f32],
@@ -317,7 +328,39 @@ pub fn build_core(spec: &SpecCar, options: BuildOptions, loose: bool) -> Result<
         rack_per_turn,
         handbrake_rear,
         engine_model,
-    ))
+    );
+    car.unlike_stated = unlike;
+    Ok(car)
+}
+
+/// Where the axle of corner `i` runs on another linkage than the one the core states (its `axle_geometry`'s kind, else
+/// the corner's own), a sentence that says so, with `refused` the reason its points gave.
+fn unlike_stated(spec: &SpecCar, i: usize, runs: Source, refused: Option<String>) -> Option<String> {
+    let (stated, name) = match spec.axle_geometry[i / 2].kind.or(spec.suspension[i].kind)? {
+        SuspensionKind::Strut => (Some(Source::Strut), "a strut"),
+        SuspensionKind::DoubleWishbone => (Some(Source::Wishbone), "a double wishbone"),
+        SuspensionKind::TwistBeam => (Some(Source::TwistBeam), "a twist beam"),
+        SuspensionKind::SwingAxle => (Some(Source::SwingAxle), "a swing axle"),
+        SuspensionKind::LiveAxle => (None, "a live axle"),
+        SuspensionKind::Other => (None, "a linkage of another kind"),
+    };
+    if stated == Some(runs) {
+        return None;
+    }
+    let why = match (stated, refused) {
+        (None, _) => "not modelled".to_owned(),
+        (_, Some(why)) => why,
+        (_, None) => "not all its points are stated".to_owned(),
+    };
+    let axle = ["front", "rear"][i / 2];
+    let runs = match runs {
+        Source::Strut => "on struts",
+        Source::Wishbone => "on double wishbones",
+        Source::TwistBeam => "on a twist beam",
+        Source::SwingAxle => "on swing axles",
+        Source::Straight => "straight up and down",
+    };
+    Some(format!("the {axle} suspension is {name} ({why}): its wheels move {runs}"))
 }
 
 /// The weight the spring of corner `i` carries with the car level at rest, N: its half of the axle's share by the centre of
@@ -351,7 +394,7 @@ fn steer_axis(spec: &SpecCar) -> Option<SteerAxis> {
 /// centre and spin axis given. `None` for a corner the core does not describe as a strut that far.
 fn strut_points(spec: &SpecCar, i: usize, centre: DVec3, spin: DVec3) -> Option<StrutPoints> {
     let s = &spec.suspension[i];
-    if s.kind.is_some_and(|k| k != rbr_car_spec::parts::SuspensionKind::Strut) {
+    if s.kind.is_some_and(|k| k != SuspensionKind::Strut) {
         return None;
     }
     let pose = s.at_init.as_ref()?;
@@ -405,7 +448,7 @@ fn wishbone_points(spec: &SpecCar, i: usize, centre: DVec3) -> Option<WishbonePo
 /// the axle's shear-centre line. `None` for a corner the core does not describe as a twist-beam arm that far.
 fn beam_points(spec: &SpecCar, i: usize, centre: DVec3, spin: DVec3) -> Option<BeamPoints> {
     let s = &spec.suspension[i];
-    if s.kind? != rbr_car_spec::parts::SuspensionKind::TwistBeam {
+    if s.kind? != SuspensionKind::TwistBeam {
         return None;
     }
     let v = |p: [f64; 3]| DVec3::from_array(p);
@@ -422,7 +465,7 @@ fn beam_points(spec: &SpecCar, i: usize, centre: DVec3, spin: DVec3) -> Option<B
 /// of another kind, or without them.
 fn half_axle_points(spec: &SpecCar, i: usize, centre: DVec3, spin: DVec3) -> Option<ArmPoints> {
     let s = &spec.suspension[i];
-    if s.kind? != rbr_car_spec::parts::SuspensionKind::SwingAxle {
+    if s.kind? != SuspensionKind::SwingAxle {
         return None;
     }
     Some(ArmPoints {

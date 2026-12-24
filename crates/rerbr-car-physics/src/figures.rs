@@ -125,6 +125,8 @@ pub struct Figures {
     pub ideal_brake_front_share: [f32; 3],
     /// The road speed at the rev limit in each forward gear, km/h, first gear first.
     pub gear_speed_at_limit_kmh: Vec<f32>,
+    /// What of the suspension the car does not run as its spec states ([`Car::unlike_stated`]).
+    pub unlike_stated: Vec<String>,
 }
 
 impl Figures {
@@ -200,6 +202,7 @@ pub fn figures(car: &mut Car) -> Figures {
         brake_front_share: axles[0].brake_torque / brake_total,
         ideal_brake_front_share,
         gear_speed_at_limit_kmh,
+        unlike_stated: car.unlike_stated().to_vec(),
     }
 }
 

@@ -497,6 +497,10 @@ pub struct Corner {
     /// The strut length at which the bump stop first touches, m along the strut (from its foot).
     #[serde(default)]
     pub bump_stop_length: Option<f64>,
+    /// Spacers under the bump stop, m along the strut: it touches this much sooner (at `bump_stop_length` plus this), the
+    /// ride height as it was. `bump_stop_length` itself is part of the rest length the pose at init stands for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bump_stop_packers: Option<f64>,
     /// The strut length at full extension, where the droop stop engages, m along the strut (from its foot).
     #[serde(default)]
     pub droop_stop_length: Option<f64>,

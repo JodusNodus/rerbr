@@ -172,6 +172,8 @@ pub struct StrutRead {
 /// Our physical car, built from a spec's core.
 pub struct Car {
     spec_name: String,
+    /// The axles that run on another linkage than the spec states, a sentence each ([`Car::unlike_stated`]).
+    pub(crate) unlike_stated: Vec<String>,
     /// The car's whole mass, kg (its weight; the body itself is `sprung_mass`).
     mass: f32,
     /// Moments of inertia about the centre of gravity, `[roll, pitch, yaw]` (ISO axes).
@@ -326,6 +328,12 @@ impl Car {
     /// A corner's built parameters (for tests and reports).
     pub fn corner(&self, corner: usize) -> &crate::suspension::Corner {
         &self.corners[corner]
+    }
+
+    /// What of the spec's suspension the car does not run as stated, a sentence per axle: a kind with no model, or points
+    /// that do not make the linkage. Empty for a car that runs as its spec says.
+    pub fn unlike_stated(&self) -> &[String] {
+        &self.unlike_stated
     }
 
     /// A corner's kinematics (for tests and reports).
@@ -628,6 +636,7 @@ impl Car {
         let peak_power = driveline.peak_power();
         let mut car = Car {
             spec_name,
+            unlike_stated: Vec::new(),
             mass,
             inertia,
             cg_iso,

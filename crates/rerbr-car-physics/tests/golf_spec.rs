@@ -3,6 +3,7 @@
 //! spec states. No NGP data is involved.
 
 use rbr_car_spec::car::Car as SpecCar;
+use rbr_car_spec::parts::SuspensionKind;
 use rerbr_car_contract::CarPhysics;
 use rerbr_car_physics::support::{accelerate, settle, settle_rolled, FlatPlane};
 use rerbr_car_physics::BuildOptions;
@@ -23,6 +24,7 @@ fn all_surface_defaults_resolve_and_build() {
         assert_eq!(resolved.driveline.layout, Some(rbr_car_spec::Layout::Fwd));
         let options = BuildOptions { variant: Some(variant), setup: Some(setup.to_owned()), ..BuildOptions::default() };
         let mut car = rerbr_car_physics::build_with(&spec, options).unwrap_or_else(|e| panic!("{surface}: {e}"));
+        assert!(car.unlike_stated().is_empty(), "{surface}: {:?}", car.unlike_stated());
         for front in 0..2 {
             let axis = car.kinematics(front).at(0.0, 0.0).steer_axis;
             let angle = (-axis.x).atan2(axis.z).to_degrees();
@@ -272,4 +274,45 @@ fn the_gear_sets_build() {
         let car = rerbr_car_physics::build(&spec).expect("builds");
         assert_eq!(car.top_gear() as usize, set.ratios.len(), "{}", set.name);
     }
+}
+
+/// Packers bring the bump rubber on sooner, by their height through the motion ratio, and leave the ride height alone.
+#[test]
+fn bump_stop_packers_take_travel_and_not_ride_height() {
+    let mut spec = spec();
+    let read =
+        |spec: &SpecCar| rerbr_car_physics::figures::figures(&mut rerbr_car_physics::build(spec).expect("builds"));
+    let plain = read(&spec);
+    for corner in &mut spec.corners {
+        corner.bump_stop_packers = Some(0.02);
+    }
+    let packed = read(&spec);
+    assert_eq!((packed.cg_height, packed.static_load), (plain.cg_height, plain.static_load));
+    for (w, ratio) in [(0, 1.08), (2, 1.18)] {
+        let taken = plain.wheels[w].bump_travel - packed.wheels[w].bump_travel;
+        assert!((taken - 0.02 * ratio).abs() < 0.002, "wheel {w}: {taken} m");
+    }
+}
+
+/// An axle of a kind the car has no model for, or without its points, drives on another linkage and says so.
+#[test]
+fn an_axle_that_does_not_run_as_stated_is_named() {
+    let notes = |edit: &dyn Fn(&mut SpecCar)| {
+        let mut spec = spec();
+        edit(&mut spec);
+        rerbr_car_physics::build(&spec).expect("builds").unlike_stated().to_vec()
+    };
+    let live = notes(&|c| {
+        c.axle_geometry[1].kind = Some(SuspensionKind::LiveAxle);
+        c.suspension[2].kind = Some(SuspensionKind::LiveAxle);
+        c.suspension[3].kind = Some(SuspensionKind::LiveAxle);
+    });
+    assert_eq!(live, ["the rear suspension is a live axle (not modelled): its wheels move straight up and down"]);
+    let pointless = notes(&|c| c.suspension[0].lower_arm_pivot = None);
+    assert_eq!(
+        pointless,
+        ["the front suspension is a strut (not all its points are stated): its wheels move straight up and down"]
+    );
+    let no_rod = notes(&|c| c.suspension[0].rack_end = c.suspension[0].at_init.as_ref().unwrap().tie_rod_outer);
+    assert!(no_rod.len() == 1 && no_rod[0].contains("tie rod 0.000 m"), "{no_rod:?}");
 }

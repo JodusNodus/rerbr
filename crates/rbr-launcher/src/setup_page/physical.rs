@@ -64,6 +64,8 @@ pub fn meta(path: &str) -> Meta {
                 "spring_rate" => ("Springs", "Spring rate", "N/mm", s, 1, 0),
                 "helper_spring_rate" => ("Springs", "Helper spring rate", "N/mm", s, 1, 1),
                 "helper_spring_span" => ("Springs", "Helper spring span", "mm", mm, 1, 2),
+                "bump_stop_rate" => ("Springs", "Bump stop rate", "N/mm", s, 1, 3),
+                "bump_stop_packers" => ("Springs", "Bump stop packers", "mm", mm, 0, 4),
                 "bump_damping" => ("Dampers", "Bump", "N s/mm", s, 2, 0),
                 "rebound_damping" => ("Dampers", "Rebound", "N s/mm", s, 2, 1),
                 "fast_bump_damping" => ("Dampers", "Fast bump", "N s/mm", s, 2, 2),
@@ -1001,7 +1003,12 @@ pub mod tests {
                 "brakes.front_share",
                 "driveline.diffs.front.preload_torque",
                 "driveline.diffs.front.lock_power",
+                "driveline.diffs.front.lock_coast",
                 "driveline.final_drive",
+                "corners.LF.fast_bump_damping",
+                "corners.RR.fast_rebound_damping",
+                "corners.LF.bump_stop_rate",
+                "corners.RR.bump_stop_packers",
             ] {
                 assert!(page.row(path).is_some(), "{surface}: no {path}");
             }
