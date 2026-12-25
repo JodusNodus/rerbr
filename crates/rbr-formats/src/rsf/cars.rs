@@ -361,6 +361,8 @@ pub fn night_options(model: &Path) -> NightPick {
         groups.entry(option.name.to_lowercase()).or_default().push(option);
     }
     for (group, options) in &groups {
+        // Some cars call their headlights' group `Lights` (as [`headlights_on`]).
+        let headlights = group.contains("head") || group == "lights";
         // The on candidates: the `on` states, else the folders claiming `on` of an on/off group.
         let mut candidates: Vec<&ModelOption> = options.iter().filter(|o| has_word(&o.state, "on")).collect();
         if candidates.is_empty() {
@@ -385,7 +387,7 @@ pub fn night_options(model: &Path) -> NightPick {
             .filter(|o| o.state.to_lowercase().contains("all") || has_word(&o.state, "full"))
             .collect();
         let bare: Vec<&&ModelOption> = candidates.iter().filter(|o| o.state.to_lowercase() == "on").collect();
-        let high: Vec<&&ModelOption> = if group.contains("head") && all.is_empty() && bare.is_empty() {
+        let high: Vec<&&ModelOption> = if headlights && all.is_empty() && bare.is_empty() {
             candidates
                 .iter()
                 .filter(|o| option_folder(o).to_lowercase().contains("high") || o.state.to_lowercase().contains("high"))
@@ -395,7 +397,7 @@ pub fn night_options(model: &Path) -> NightPick {
         };
         let narrowest = [&all, &bare, &high].into_iter().find(|set| !set.is_empty());
         let chosen = narrowest.map_or(candidates[0], |set| *set[0]);
-        let list = if group.contains("head") { &mut pick.headlights } else { &mut pick.extras };
+        let list = if headlights { &mut pick.headlights } else { &mut pick.extras };
         list.push(chosen.dir.clone());
     }
     pick.extras.sort();
@@ -940,6 +942,20 @@ mod tests {
             .map(|p| p.file_name().unwrap().to_str().unwrap().to_owned())
             .collect();
         assert_eq!(names, ["headlights_on", "africalights_on_83", "extralights_all_on_inner"]);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_lights_group_is_the_headlights() {
+        let files = [
+            ("carparts/lights_on/metadata.ini", "[rsf_info]\r\nname=Lights\r\nstate=Full\r\n"),
+            ("carparts/lights_off/metadata.ini", "[rsf_info]\r\nname=Lights\r\nstate=Off\r\n"),
+            ("carparts/extralights_on/metadata.ini", "[rsf_info]\r\nname=Extralights\r\nstate=On\r\n"),
+        ];
+        let root = model_tree("lights", &files);
+        let pick = night_options(&root);
+        assert_eq!(pick.headlights, [root.join("carparts/lights_on")]);
+        assert_eq!(pick.extras, [root.join("carparts/extralights_on")]);
         std::fs::remove_dir_all(&root).unwrap();
     }
 

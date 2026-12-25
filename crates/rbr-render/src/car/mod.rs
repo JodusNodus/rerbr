@@ -42,6 +42,7 @@ use std::path::{Path, PathBuf};
 pub mod cabin;
 mod files;
 pub mod finish;
+mod lamp_parts;
 mod meshes;
 mod parts;
 mod shading;
@@ -49,6 +50,7 @@ pub mod tyre;
 mod wheels;
 
 use files::{folder, read_bytes, read_ini, resolve, Textures};
+pub use lamp_parts::{LampParts, LightPod};
 use meshes::{build_meshes, crack_overlays, in_draw_order};
 pub(crate) use parts::wheel_of;
 use parts::{brake_disc_of, detach_part, ghost_part_for, hinge_side, interior_part_for, part_for};
@@ -266,11 +268,11 @@ pub enum Set {
 /// (the install, with the 1.02 patch over it when set), the meshes of `set`, with its model-space positions mapped by
 /// `placement`.
 ///
-/// With `lit` the car-parts light options are on (headlights, extra lights and pods), the way RSF's picker takes them
-/// over the model, in memory: for a stage the lamps light (dusk and night). A vetoed car, or one with no night option,
-/// loads as unlit. The ghost set ignores `lit`.
-pub fn load(data: &Data, name: &str, placement: Mat4, set: Set, lit: bool) -> Result<Car, Error> {
-    load_fitted(data, name, placement, set, lit, None)
+/// `lamps` are the car-parts light options mounted (headlights, extra lights and pods), the way RSF's picker takes them
+/// over the model, in memory; `true` is all of them, for a stage the lamps light (dusk and night). A vetoed car, or one
+/// with no night option, loads as installed. The ghost set ignores `lamps`.
+pub fn load(data: &Data, name: &str, placement: Mat4, set: Set, lamps: impl Into<LampParts>) -> Result<Car, Error> {
+    load_fitted(data, name, placement, set, lamps, None)
 }
 
 /// [`load`] with the tyres `fitted` (ours, [`tyre`]): the exterior set draws the model's wheels of the tyre's class
@@ -282,13 +284,14 @@ pub fn load_fitted(
     name: &str,
     placement: Mat4,
     set: Set,
-    lit: bool,
+    lamps: impl Into<LampParts>,
     fitted: Option<tyre::Fitted>,
 ) -> Result<Car, Error> {
+    let lamps = lamps.into();
     match set {
-        Set::Exterior => load_set(data, name, placement, part_for, set, lit, fitted),
-        Set::Interior => load_set(data, name, placement, interior_part_for, set, lit, None),
-        Set::Ghost => load_set(data, name, placement, ghost_part_for, set, false, None),
+        Set::Exterior => load_set(data, name, placement, part_for, set, lamps, fitted),
+        Set::Interior => load_set(data, name, placement, interior_part_for, set, lamps, None),
+        Set::Ghost => load_set(data, name, placement, ghost_part_for, set, LampParts::Installed, None),
     }
 }
 
@@ -309,10 +312,13 @@ struct NightApplied {
 }
 
 /// The model's car-parts night options over its `.ini` and `_settings.ini` (see [`rsf::night_options`]),
-/// in memory: the headlights' option, then each extra. Option-less models, and unreadable or disagreeing
+/// in memory: the headlights' option, then with `extras` each extra. Option-less models, and unreadable or disagreeing
 /// options, keep the installed files.
-fn night_overlays(model: &Path, parts: Vec<Section>, settings: Vec<Section>) -> NightApplied {
-    let pick = rsf::night_options(model);
+fn night_overlays(model: &Path, parts: Vec<Section>, settings: Vec<Section>, extras: bool) -> NightApplied {
+    let mut pick = rsf::night_options(model);
+    if !extras {
+        pick.extras.clear();
+    }
     if !pick.options().is_empty() {
         let files = |dirs: &[PathBuf]| -> Result<Vec<rsf::OptionFiles>, String> {
             dirs.iter().map(|dir| rsf::read_option_files(dir)).collect()
@@ -344,7 +350,7 @@ fn option_name(dir: &Path) -> String {
 struct Source {
     model: Vec<sgc::Element>,
     needles: Vec<rbr_formats::car_gauges::Needle>,
-    /// The part sections, with the night options over them when lit.
+    /// The part sections, with the light options mounted over them.
     parts: Vec<Section>,
     /// The material sections (`<car>_shaders.ini`).
     shaders: Vec<Section>,
@@ -354,7 +360,7 @@ struct Source {
     classes: BTreeSet<String>,
     /// The lamps' records and points (the exterior set only).
     lamp_points: Vec<LampPoint>,
-    /// What the night options did, when lit: the options applied, the groups skipped and the veto.
+    /// What the light options did, when any are mounted: the options applied, the groups skipped and the veto.
     night: Option<(Vec<String>, Vec<String>, Option<String>)>,
 }
 
@@ -387,7 +393,7 @@ fn share_parts(set: Set, model: &mut [sgc::Element], sections: &mut [Section]) {
 }
 
 /// Reads car `name`'s model and the files the meshes of `set` are built from.
-fn read_source(data: &Data, name: &str, set: Set, lit: bool) -> Result<Source, Error> {
+fn read_source(data: &Data, name: &str, set: Set, lamps: LampParts) -> Result<Source, Error> {
     let entry = entry(data, name)?;
     let exterior = set == Set::Exterior;
 
@@ -396,17 +402,17 @@ fn read_source(data: &Data, name: &str, set: Set, lit: bool) -> Result<Source, E
     let needles = crate::needles::of_model(&model_path);
     let parts = read_ini(data, &entry.ini_file)?;
     let settings_file = entry.ini_file.replace(".ini", "_settings.ini");
-    // When lit the options' files stand in for the model's, in memory (the exterior and the interior
+    // The mounted options' files stand in for the model's, in memory (the exterior and the interior
     // sets alike), before any mesh is built: visibility, lamp switches and points all use the merged
-    // files. By day only the headlights' colour and points come from the "lights on" option.
-    let (mut parts, lit_settings, night) = match (lit, model_path.parent()) {
-        (true, Some(model)) => {
+    // files. With none only the headlights' colour and points come from the "lights on" option.
+    let (mut parts, lit_settings, night) = match model_path.parent().filter(|_| lamps != LampParts::Installed) {
+        Some(model) => {
             let settings = if exterior { read_ini(data, &settings_file)? } else { Vec::new() };
-            let applied = night_overlays(model, parts, settings);
+            let applied = night_overlays(model, parts, settings, lamps == LampParts::All);
             let report = (applied.applied, applied.skipped, applied.veto);
             (applied.parts, Some(applied.settings), Some(report))
         }
-        _ => (parts, None, None),
+        None => (parts, None, None),
     };
     share_parts(set, &mut model, &mut parts);
     let shaders = read_ini(data, &entry.shader_file)?;
@@ -436,11 +442,11 @@ fn load_set(
     placement: Mat4,
     part: for<'a> fn(&str, &'a [Section], &str) -> Result<&'a Section, Skip>,
     set: Set,
-    lit: bool,
+    lamps: LampParts,
     fitted: Option<tyre::Fitted>,
 ) -> Result<Car, Error> {
     let Source { model, needles, parts, shaders, settings, classes, lamp_points, night } =
-        read_source(data, name, set, lit)?;
+        read_source(data, name, set, lamps)?;
 
     let chained = sgc::chained_worlds(&model);
     // The fitted tyre's wheels, where the model has the four with their parts; else its tarmac ones.

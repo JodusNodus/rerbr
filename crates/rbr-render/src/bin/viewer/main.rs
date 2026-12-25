@@ -141,6 +141,8 @@
 //! `--no-dials` leaves its painted dials. The gauge mode key (End by default, `[controls] gauge mode`) turns the pages
 //! of its digital dash, and `--gauge-mode N` starts on page N. `--hide-wheel` leaves the steering wheel out of the
 //! cockpit (the interior parts the crew's steering turns, by the car's `i_steeringwheel`).
+//! `--light-pod auto|on|off` (default auto) is when the car wears its lamp pod and extra lamps: on a stage the lamps light
+//! (sun below 6 degrees), always or never. By day the headlight key lights them as at night.
 //!
 //! The tyre spray dirties the car's paint (`rbr_render::dirt`) and spatters mud on the windscreen; the wipers, inside
 //! and out, follow `--wipers off|intermittent|continuous|auto` (default auto: by the weather and the mud) and the wiper

@@ -251,9 +251,15 @@ fn load_scene<'scope, 'env>(
     match (&args.stage, &args.car) {
         (None, Some(name)) => {
             progress(Step::Car);
-            let mut car =
-                car::load_fitted(data, name, car::placement_at(None), car::Set::Exterior, false, fitted(args))
-                    .map_err(error)?;
+            let mut car = car::load_fitted(
+                data,
+                name,
+                car::placement_at(None),
+                car::Set::Exterior,
+                args.light_pod.parts(false),
+                fitted(args),
+            )
+            .map_err(error)?;
             car.add_inner_glass();
             damage_static(&mut car, args);
             let car = car.at_rest();
@@ -335,7 +341,7 @@ fn load_scene<'scope, 'env>(
                             car_name,
                             car::placement_at(stage.start),
                             car::Set::Exterior,
-                            lit(&day_clock),
+                            args.light_pod.parts(lit(&day_clock)),
                             fitted(args),
                         )
                         .map_err(error)?;
@@ -365,7 +371,7 @@ fn load_scene<'scope, 'env>(
                             car_name,
                             car::placement_at(None),
                             car::Set::Exterior,
-                            lit(&day_clock),
+                            args.light_pod.parts(lit(&day_clock)),
                             fitted(args),
                         )
                         .map_err(error)?;
@@ -377,7 +383,7 @@ fn load_scene<'scope, 'env>(
                         report_car(&car.add_to_stage(&mut stage));
                         // Both sets are in the stage before the playback looks up their meshes: adding sorts it.
                         let (mut interior, mut interior_damage, sun_in, window_tints) =
-                            add_interior(data, car_name, &mut stage, &model, lit(&day_clock))?;
+                            add_interior(data, car_name, &mut stage, &model, args.light_pod.parts(lit(&day_clock)))?;
                         (cabin_sun, tints) = (sun_in, window_tints);
                         car::follow_dents(&interior, &mut interior_damage, &model, &damage);
                         let rsf = args
@@ -839,9 +845,9 @@ fn add_interior(
     car_name: &str,
     stage: &mut Stage,
     exterior: &[Mesh],
-    lit: bool,
+    lamps: car::LampParts,
 ) -> Result<Interior, String> {
-    let mut interior = car::load(data, car_name, car::placement_at(None), car::Set::Interior, lit)
+    let mut interior = car::load(data, car_name, car::placement_at(None), car::Set::Interior, lamps)
         .map_err(|e| e.to_string())?
         .after_textures_of(stage);
     let mut sun_in = car::cabin::bake(&mut interior.meshes, &interior.damage, exterior, &interior.textures);

@@ -204,6 +204,8 @@ pub struct Args {
     pub gauge_mode: u32,
     /// `--hide-wheel`: the cockpit's steering wheel is not drawn.
     pub hide_wheel: bool,
+    /// `--light-pod`: when the car wears its lamp pod and extra lamps.
+    pub light_pod: rbr_render::car::LightPod,
     /// `--chart camera|up`: a colour chart in the view, facing the eye or lying flat (`rbr_render::grade_chart`).
     pub chart: Option<rbr_render::grade_chart::Facing>,
     /// `--light`: a screenshot also writes the light it showed, cd/m2, and the eye's adaptation
@@ -377,6 +379,7 @@ impl Default for Args {
             dials: true,
             gauge_mode: 1,
             hide_wheel: false,
+            light_pod: rbr_render::car::LightPod::default(),
             chart: None,
             light: false,
             roadside: true,
@@ -420,7 +423,7 @@ pub const USAGE: &str = "usage: RBR_DATA=<install> [RBR_PATCH=<patch>] viewer [S
   look:       --weather dry|damp|wet  --wear new|normal|worn  --sky ROW  --fog off|light|heavy  --wipers off|intermittent|continuous|auto
               --clouds clear|partly|light|heavy  --ambient SHARE  --precipitation none|light|moderate|heavy
               --present mailbox|fifo|immediate  --max-fps N  --pacing on|off  --hdr  --hdr-paper-white NITS  --hdr-peak NITS
-              --enhance LIST  --mirrors on|off  --reflection-rate 1|2|3|off  --reflection-res 50|75|100  --anti-aliasing taa|off  --reflections high|medium|low|off  --detail low|high|ultra  --cockpit-lighting low|high  --render-scale S  --textures DIR  --upscale-textures DIR  --cache DIR  --no-particles  --no-fences  --no-dials  --gauge-mode N  --hide-wheel
+              --enhance LIST  --mirrors on|off  --reflection-rate 1|2|3|off  --reflection-res 50|75|100  --anti-aliasing taa|off  --reflections high|medium|low|off  --detail low|high|ultra  --cockpit-lighting low|high  --render-scale S  --textures DIR  --upscale-textures DIR  --cache DIR  --no-particles  --no-fences  --no-dials  --gauge-mode N  --hide-wheel  --light-pod auto|on|off
               --clock HH:MM  --sun best|golden|midday|dusk|night  --no-relight
   sound, HUD: --no-sound  --no-roadside  --volume V  --volumes E,C,F,T  --no-codriver  --default-bank  --no-hud  --mph  --fps
               --codriver-mod DIR  --codriver-voice NAME  --codriver-style FILE  --codriver-ranges FILE  --pacenotes FILE
@@ -481,6 +484,11 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
             "--no-fences" => a.fences = false,
             "--no-dials" => a.dials = false,
             "--hide-wheel" => a.hide_wheel = true,
+            "--light-pod" => {
+                let value = args.next().ok_or("--light-pod needs auto, on or off")?;
+                a.light_pod =
+                    rbr_render::car::LightPod::parse(&value).ok_or(format!("--light-pod {value}: auto, on or off"))?;
+            }
             "--chart" => {
                 let value = args.next().ok_or("--chart needs camera or up")?;
                 let facing = rbr_render::grade_chart::Facing::parse(&value);
@@ -1098,6 +1106,7 @@ mod tests {
             assert_eq!(args.enhance.detail.name(), value("--detail").unwrap(), "{name}");
             let cockpit = value("--cockpit-lighting").unwrap_or("high");
             assert_eq!(args.enhance.cockpit_lighting.name(), cockpit, "{name}");
+            assert_eq!(args.light_pod.name(), value("--light-pod").unwrap_or("auto"), "{name}");
             assert_eq!(args.fullscreen, given("--fullscreen").is_some(), "{name}");
             assert_eq!(args.hud.show, given("--no-hud").is_none(), "{name}");
             assert_eq!(args.codriver, given("--no-codriver").is_none(), "{name}");
@@ -1371,6 +1380,14 @@ mod tests {
         assert_eq!(of("track-54_E"), Ok(CockpitLighting::High));
         assert_eq!(of("--cockpit-lighting low"), Ok(CockpitLighting::Low));
         assert!(of("--cockpit-lighting off").is_err() && of("--cockpit-lighting").is_err());
+    }
+
+    #[test]
+    fn the_light_pod_goes_by_the_light_unless_told() {
+        let of = |line: &str| parse(line).map(|a| a.light_pod.name());
+        assert_eq!(of("track-54_E"), Ok("auto"));
+        assert_eq!(of("--light-pod on"), Ok("on"));
+        assert!(of("--light-pod dusk").is_err() && of("--light-pod").is_err());
     }
 
     #[test]
