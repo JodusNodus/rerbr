@@ -50,8 +50,7 @@ fn rear() -> Hardpoints {
     )
 }
 
-/// A semi-trailing arm as Assetto Corsa states one: both arms on the same two pivots, the rod between them. No strut
-/// stands for it (the importer keeps its reference's axle).
+/// A semi-trailing arm as Assetto Corsa states one: both arms on the same two pivots, the rod between them.
 fn semi_trailing() -> Hardpoints {
     let pivots = [[0.32, 0.50, 0.30], [0.25, 0.20, 0.30]];
     axle(

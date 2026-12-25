@@ -3,7 +3,7 @@
 A car spec whose core states what the car physically is, with no `ngp` namespace, gets one from the installed NGP pack
 nearest it (`crates/rbr-ngp-car`): our own cars' under NGP physics (`rbr-launcher`'s `ngp_fill.rs`). The evidence below was
 measured on cars read from an Assetto Corsa install by `rbr-ac-cars`, the converter ReRBR had until 2026-12-24 (removed
-by the user's decision, `status.md`; crate and its full note at `bb100ad02`, `notes/ac-cars.md`). "AC" below is those
+by the user's decision, `status.md`; crate and its full note at `02b0c491a`, `notes/ac-cars.md`). "AC" below is those
 cars' data. Cars added with it before then are ordinary spec cars in `vehicles/` and keep running.
 
 ## The fill (`rbr_ngp_car::fill_ngp`, `load_peers`)
@@ -53,29 +53,44 @@ positions mixed from different cars are not a suspension.
 
 ## Suspension geometry (`rbr_ngp_car::geometry`, `linkage`)
 
-The fit reads the core's hardpoints (`axle_geometry`, `ac_rest` over a `Car`); its outputs are NGP strut keys the
-fill writes.
+`axle_geometry` gives an axle's NGP strut keys from the core, with no donor; `pose` evaluates the keys (NGP's refresh in
+f64, `wheel/refresh.rs`), `linkage::solve` is the car's own linkage as rigid bodies (the reference).
 
-`wheel_geometry(&AcCar)` / `axle_geometry` give every per-wheel key from AC's points, with no donor; `pose` evaluates the
-keys (NGP's refresh in f64, `wheel/refresh.rs`), `linkage::solve` is AC's own linkage as rigid bodies (the reference).
-
-- NGP's wheel is a MacPherson linkage: the lower wishbone swings about `vecJointMount`/`vecJointAxis` with `WishboneLength`;
-  the strut axis is fixed in the knuckle, the top mount (`vecTopMount` of the options' slot, not a wheel key) on the body;
-  the steering rod closes about the strut. AC's `STRUT` is the same linkage, so it converts exactly: 194 of the
-  202 installed strut axles convert, all within 0.5 deg of AC's linkage over +-80 mm (166 within 0.05), the keys reproduce the
-  wheel centre at rest to <1e-9 m (test `a_strut_is_reproduced...`, and `the_r2_front_strut_is_exact`, `AC_ROOT`).
+- NGP's wheel is a MacPherson linkage: the lower wishbone swings about `vecJointMount`/`vecJointAxis` (any line) with
+  `WishboneLength`; the strut axis is fixed in the knuckle, the top mount (`vecTopMount` of the options' slot, not a wheel
+  key) on the body; the steering rod closes about the strut. They are only numbers to NGP, so the points may fall
+  anywhere, below the road too.
+- What the strut must do: NGP loads it with the tyre's force along the slide axis, not through the wheel's path
+  (`physics.md` "Force path"), so the slide axis' lean sets jacking and roll and has to be the contact patch's own path.
+  `strut_for` puts the top mount at the ground on the steering line (unsteered: under the patch), the axis along that
+  point's path, the tip further down the line and the wishbone across the tip's path. `corner` then trims the two
+  lengths and the rod's inner end for camber, toe, track and steering gain over +-80 mm, and over +-150 mm at a tenth of the
+  weight (without it toe went 13 to 46 deg off deep in the bump stop, and short wishbones stopped reaching). The right
+  wheel is the left's mirror.
+- Every axle kind our cars have is fitted: struts, double wishbones, and a wheel on one arm (swing axle, semi-trailing and
+  trailing arm, twist beam) from the arm's own hinge. A real strut is not copied: its slide axis is not its patch's path.
+  Over +-40 mm camber is within 0.35 deg and toe within 0.35 (the Alpine's gravel front 0.7); the fill's notes give each
+  axle's figures over +-80 mm.
+- Rest. Each surface's axle stands where its springs carry the car (`rest_height`, the physical car's own equilibrium), so
+  the gravel ride height reaches NGP. Rolling at 80 km/h the CG is within 2 to 3 mm of Physical's (Alpine, Sierra, 037); at a
+  standstill it reads up to 22 mm high (Alpine), the tyres' scrub holding the leaning struts up.
+- Against Physical (`--car-tests`, both pads, 64 metrics a pad, five cars): in band 182 to 199 of 320 on tarmac, 119 to 142 on
+  gravel. Roll at 0.8 g was 18 to 67 % too high on tarmac, now within 3 %.
+- Open: the donor's tyre has up to 28 % less side force than Physical's at 4 to 8 % slip, front and rear alike. The old
+  geometry hid it behind understeer on the Alpine (gradient 0.29, now 0.13, Physical's 0.09): NGP's Alpine now spins
+  where a step asks for 1.2 g (its peak is 1.16, Physical's 1.27) and turns in too far on a lift.
 - Frames. AC point (x, y, z) relative to the wheel centre, x toward the car's centre, y up, z forward -> NGP `_VF`:
   `x = side (half_track - px)`, `y = axle_y - pz` (rear 0, front `-wheelbase`), `z = ground_z + tyre_radius + py`. Evidence:
   the R2's AC strut top (0.16, 0.405, -0.053) from the wheel centre is 0.16 inboard, 0.41 up, 5 cm behind; the NGP
   pack's (0.525, -2.450, 0.720) against its centre (0.79, -2.49, 0.20) is 0.27 inboard, 0.52 up, 4 cm behind; arms' pivots along z (0.325 / -0.04 in the R2) = NGP's `vecJointAxis (0,-1,0)`
-  (all 42 packs). Axles whose pivots are not along the car (the R2 rear, 21 of 784) are refused, as are 3 more (strut axis not upward, upper ball
-  joint not above the lower).
+  (all 42 packs). A strut axis that is not upward and an upper ball joint that is not above the lower are refused.
 - The vehicle-frame origin is not the ground: solving the 42 packs' static pose (spring force x motion ratio = wheel
   load; `SpringLength`, helper spring in series below its span, mass and CoG from `common.lsp`) puts the ground at
   z -0.03 to -0.2 (front and rear within 1 cm in each pack; R2 -0.123 / -0.124), static travel 0.16-0.20, which is above
   the bump rubber (0.12): `Params::ground_z -0.12`, `static_travel 0.17`. The pack's CoG z and body parts share that frame.
-- Strut frame (`_SF`): origin at the lower ball joint (the wishbone's tip), `z` along the strut axis (up), `x` from the
-  axis toward the top mount's offset (`StrutDimX` = that offset, the top mount at `(dim_x, 0, dim_z + travel)` from the tip),
+- Strut frame (`_SF`): origin at the lower ball joint (the wishbone's tip), `z` along the strut axis (up), `x` across it
+  toward the wheel, as in the packs (`StrutDimX` is the top mount's offset, negative inboard: the top mount is at
+  `(dim_x, 0, dim_z + travel)` from the tip),
   `y = z x x`. `WheelAxisInclination` turns the axle in the x-z plane (axle `(cos a, 0, sin a)`; camber is `-asin(axle.z)`,
   toe-out `asin(axle.y)`); `StrutDimZ + StrutPlatformHeight` is the strut's z extent at travel 0 (`physics.md`), the travel
   is the strut's, and the wheel rises 1.0-1.1 m per m of it (the R2: dz/dt -1.03 to -1.15). The rest travel the code
@@ -94,12 +109,6 @@ keys (NGP's refresh in f64, `wheel/refresh.rs`), `linkage::solve` is AC's own li
   camber and toe come from AC's `STATIC_CAMBER` (R2 -2.20, the pack -2.20 by its slot 3). Track change differs (AC -4 to
   -9 mm on bump, the packs +1), steering gain agrees in sign for every pair but the R2 (rack position differs between the
   two authors) and in size within 0.4-0.5 deg/mm.
-- Approximated: a double wishbone (582 of 784 axles; NGP has no upper arm) becomes a strut whose axis, top mount (5
-  parameters, Nelder-Mead from the arms' instant centre) fit AC's rigid-body linkage over +-80 mm for camber, toe, track, the
-  strut travel against the wheel's and the steering gain, the rest pose weighted 25 times; rest camber then set exactly
-  through `WheelAxisInclination`. Measured over the 392 readable cars: largest camber / toe difference over +-80 mm, median
-  0.7 / 0.5 deg, p90 1.6 / 1.3 deg (AC's camber curves are often not monotone, a strut's is); `FitError` carries it.
-  A strut whose ball joint is off the axis out of the lateral plane (axle not in the strut frame's plane) is fitted too.
 - Chosen, not derived: `StrutPlatformHeight 0.025`, one top-mount position (`nTopMountPositions 0`, `TopMountSlot 0`, the
   options' `vecTopMount00`; `SteeringRodMin/Max` +-0.01 and `WheelAxisInclMin/Max` +-0.15 around the value are the caller's),
   `DriveAxleMountOffset -0.05`, the axes `vecSteeringAxis (1,0,0)`, `vecStrutHubAxis (1,0,0)`, deform axes and 0.05 maxima
@@ -107,15 +116,14 @@ keys (NGP's refresh in f64, `wheel/refresh.rs`), `linkage::solve` is AC's own li
   the drive axle's direction). `HubOffset_NGP` is a `Params` input: the hub point carries it.
 - Wired into the fill: per axle `axle_geometry` with `Params { hub_offset: the pack's tyre `HubOffset_NGP` }`
   writes the wheel keys of the three surface files, the setups' four keys and `SpringLength` (`spring_free_length` at the
-  AC load over the wheel's rise per travel), the options' `vecTopMount00`, `nTopMountPositions 0`, rod and inclination
+  load's part along the slide axis), the options' `vecTopMount00`, `nTopMountPositions 0`, rod and inclination
   ranges, and `vecPosOffset_NGP` 0. `SteeringRackRatio` is `-sign(gain) x 360 / (|STEER_RATIO| x |gain|)` (rack travel per
   steering-wheel turn: the lock's wheel angle over the gain; R2 -0.0587, the NGP R2's 0.038 has a smaller lock angle; AC
   Yaris's `STEER_RATIO` is negative: use the magnitude, with the sign the wrong way round the car steers into the verge).
 - The physics holds a setup value to the options' range: a rod length or inclination outside `SteeringRodMin/Max` or
   `WheelAxisInclMin/Max` is clamped. A baseline made from median ranges and one car's setup values (the donor-free
   rear) drove with 0.3 of steering held on a straight until the ranges were written around the setup's values.
-- An axle the generator refuses (live axle, a linkage that does not close, left and right axle inclinations that differ
-  by more than 0.05 rad or lie beyond 0.4 rad, or any `AXLE`, `ML`, `COSMIC` axle: `axle_geometry` refuses it by type) keeps the baseline's geometry; its inclination is solved for AC's static
+- An axle the generator refuses (live axle, a linkage that does not close, a wheel axle inclination beyond 0.6 rad) keeps the baseline's geometry; its inclination is solved for AC's static
   camber at the default travel, its spring length rebuilt for AC's load and rate there, and the ranges set around it; if
   the camber does not settle the axle's springs and camber stay the baseline's. A note names each.
 

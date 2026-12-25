@@ -9,7 +9,9 @@
 //! core's hardpoints.
 
 use crate::gears;
-use crate::geometry::{axle_geometry, from_pack, pose, spring_free_length, steering_gain, Params, WheelGeometry, V3};
+use crate::geometry::{
+    axle_geometry, from_pack, pose, rest_height, spring_free_length, steering_gain, Params, WheelGeometry, V3,
+};
 use crate::lsp_patch::Lsp;
 use crate::slots;
 use crate::tree::Block;
@@ -540,9 +542,11 @@ pub fn fill_ngp(car: &mut Car, peers: &[Peer]) -> Result<FillReport, String> {
     let ours = |f: &str| stated.iter().any(|s| s == f);
     // The two fills of one source car: the first gives the strut geometry, the second writes the rates so. The factors
     // are those of `want` where the pack has them, else of the first surface that does.
-    let filled = |src: &Car, want: Option<&str>| -> Result<PackEdit, String> {
+    let filled = |stated: &Car, want: Option<&str>| -> Result<PackEdit, String> {
+        let heights = [rest_height(stated, false), rest_height(stated, true)];
+        let src = &at_the_wheel(crate::beam_as_bar(stated));
         let mut first = fresh();
-        apply(src, &mut first)?;
+        apply(src, heights, &mut first)?;
         let first = pack_files(first);
         let (factors, ratios) = (crate::strut_rates::factors(&first), crate::strut_rates::motion_ratios(&first));
         let mut on_strut = src.clone();
@@ -556,19 +560,19 @@ pub fn fill_ngp(car: &mut Car, peers: &[Peer]) -> Result<FillReport, String> {
             crate::strut_rates::convert_fields(&mut on_strut, &pack_figure, true, &ours)?;
         }
         let mut pack = fresh();
-        apply(&on_strut, &mut pack)?;
+        apply(&on_strut, heights, &mut pack)?;
         Ok(pack)
     };
     // A car with variants or setups drives each surface as its own car (its variant with its default setup): each
     // surface's three files come from a fill of that car, the common file and the rest from the first surface's.
     let mut pack = if car.variants.is_empty() && car.setups.is_empty() {
-        filled(&source, None)?
+        filled(car, None)?
     } else {
         let mut whole: Option<PackEdit> = None;
         for s in crate::SURFACES {
             let resolved =
                 car.resolve(car.variant_for(s), car.default_setup_for(s)).map_err(|e| format!("{s}: {e}"))?;
-            let part = filled(&at_the_wheel(crate::beam_as_bar(&resolved)), Some(s))?;
+            let part = filled(&resolved, Some(s))?;
             match &mut whole {
                 None => whole = Some(part),
                 Some(whole) => {
@@ -1073,7 +1077,7 @@ fn mark(car: &mut Car, source: &Car, report: &FillReport) {
     }
 }
 
-fn apply(car: &Car, pack: &mut PackEdit) -> Result<(), String> {
+fn apply(car: &Car, heights: [Option<f64>; 2], pack: &mut PackEdit) -> Result<(), String> {
     let gears = car.driveline.gear_ratios.len();
     let limiter = car.engine.rev_limit_rpm.ok_or("no rev limit in the core")?;
     let (rpm, shape, peak) = torque_table(car)?;
@@ -1175,17 +1179,17 @@ fn apply(car: &Car, pack: &mut PackEdit) -> Result<(), String> {
     let params = Params { hub_offset, ..Params::default() };
     let mut axles: [Option<[WheelGeometry; 2]>; 2] = [None, None];
     for (i, name) in ["front", "rear"].into_iter().enumerate() {
-        let sane = |g: [WheelGeometry; 2]| {
-            let [l, r] = &g;
-            let (a, b) = (l.wheel_axis_inclination, r.wheel_axis_inclination);
-            if (a - b).abs() > 0.05 || a.abs().max(b.abs()) > 0.4 {
-                Err(format!("the wheels' axle inclinations ({a:+.3}, {b:+.3} rad) are not a mirrored pair in range"))
-            } else {
-                Ok(g)
-            }
+        let sane = |g: [WheelGeometry; 2]| match g[0].wheel_axis_inclination {
+            a if a.abs() > 0.6 => Err(format!("the wheels' axle inclination ({a:+.3} rad) is out of range")),
+            _ => Ok(g),
         };
-        match axle_geometry(car, i == 1, &params).and_then(sane) {
+        match axle_geometry(car, i == 1, &params, heights[i]).and_then(sane) {
             Ok(g) => {
+                let fit = g[0].fit;
+                pack.report.notes.push(format!(
+                    "{name} suspension as a strut: over 80 mm either way camber within {:.2} deg, toe {:.2} deg, track {:.1} mm",
+                    fit.camber_deg, fit.toe_deg, fit.track_mm
+                ));
                 axles[i] = Some(g);
                 pack.report.fitted[i] = true;
             }
@@ -1715,10 +1719,8 @@ fn apply(car: &Car, pack: &mut PackEdit) -> Result<(), String> {
                 if let Some(pair) = &axles[a] {
                     let g = &pair[i % 2];
                     let share = if front { front_weight } else { 1.0 - front_weight };
-                    let dz = (pose(g, g.static_travel + 1e-4, 0.0).wheel_centre[2]
-                        - pose(g, g.static_travel - 1e-4, 0.0).wheel_centre[2])
-                        / 2e-4;
-                    let force = mass * 9.81 * share / 2.0 / -dz;
+                    // The strut carries the load's part along its slide axis (`strut_rates`).
+                    let force = mass * 9.81 * share / 2.0 * pose(g, g.static_travel, 0.0).knuckle[2][2];
                     // The spring's free length uses the reference's helper spring.
                     let helper_min = e.get_f64(&[damper], "HelperSpringMinLength")?;
                     e.num_ref(

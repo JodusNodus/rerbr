@@ -1,7 +1,7 @@
 # Suspension model (ours, design plan; experimental, not started)
 
 The AC car import (`rbr-ac-cars`, `notes/ac-cars.md`) was removed 2026-12-24 (`status.md`); where this note names either,
-read them at `bb100ad02`.
+read them at `02b0c491a`.
 
 A plan for ReRBR's own suspension: Assetto Corsa cars (strut, double wishbone, multilink, live axle, COSMIC) drive
 on their own linkage instead of an NGP strut fitted to it, and NGP's cars fit the same system. The faithful path stays
