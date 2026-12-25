@@ -83,7 +83,7 @@ pub struct Contacts {
     /// The car's shape (its hull, else its box), built at the first step.
     template: Option<Arc<BodyTemplate>>,
     prev: Option<BodyShape>,
-    /// The normals the body's sample points were pushed along at the last step: each keeps its side.
+    /// The side each of the body's sample points was met at, which it keeps.
     held: rerbr_contacts::Held,
     /// The hits the body is still giving to.
     give: Give,
@@ -204,7 +204,7 @@ impl Contacts {
             let props = self.props.near(low, high);
             rerbr_contacts::find_held(&now, self.prev.as_ref(), &self.held, &self.ground, &self.scenery, &props)
         };
-        self.held = rerbr_contacts::held(&contacts);
+        self.held = rerbr_contacts::held(&contacts, &self.held);
         rerbr_contacts::ground_frictions(&mut contacts, world);
         #[cfg(test)]
         {

@@ -73,8 +73,8 @@ impl Give {
     }
 
     /// Takes what the solve made of `contacts`: `giving`, the speed each was met at where it pushed its most. Then the
-    /// impulses to tell of: the rigid solve's (`rigid`; the contact's index and its impulse) less what was told of it before
-    /// (`pushed`, the step's own, is that much less to come).
+    /// impulses to tell of: the rigid solve's (`rigid`; the contact's index and its impulse) less what was told before and is
+    /// still to come (`pushed`, the step's own, is that much less).
     pub fn told(
         &mut self,
         contacts: &[Contact],
@@ -90,10 +90,14 @@ impl Give {
                 self.met[k] = met;
             }
         }
-        let size = |rows: &[(usize, Vec3)]| rows.iter().map(|&(k, j)| j.dot(contacts[k].normal)).sum::<f32>();
-        let whole = size(rigid);
-        let fresh = if whole > 0.0 { ((whole - self.left) / whole).clamp(0.0, 1.0) } else { 0.0 };
-        self.left = if giving.iter().any(Option::is_some) { (whole - size(pushed)).max(0.0) } else { 0.0 };
+        // What the hit does to the car, not the sum of its points' pushes: a rigid body held from two sides (a pole in the
+        // wheel arch) is pushed many times its own momentum by each, against the other.
+        let net = |rows: &[(usize, Vec3)]| rows.iter().map(|r| r.1).sum::<Vec3>().length();
+        let sum: f32 = rigid.iter().map(|&(k, j)| j.dot(contacts[k].normal)).sum();
+        let whole = net(rigid).min(sum);
+        let fresh = if sum > 0.0 { (whole - self.left).max(0.0) / sum } else { 0.0 };
+        self.left =
+            if giving.iter().any(Option::is_some) { (self.left.max(whole) - net(pushed)).max(0.0) } else { 0.0 };
         rigid.iter().map(|&(k, j)| (k, j * fresh)).filter(|(_, j)| *j != Vec3::ZERO).collect()
     }
 }
@@ -152,7 +156,7 @@ mod tests {
         for _ in 0..(seconds / dt) as usize {
             let now = hull_at(&template, body.cg);
             let mut contacts = find_held(&now, prev.as_ref(), &keep, ground, scenery, &[]);
-            keep = held(&contacts);
+            keep = held(&contacts, &keep);
             let hull = |s| match s {
                 Source::Hull(k) => Some((scenery.hull(k), 0.0)),
                 _ => None,
@@ -206,6 +210,31 @@ mod tests {
                 assert!(body.v.x <= 0.0 && body.cg.x < 1.6, "{speed} m/s, {thick} m: {:?}", body.cg);
                 let step = speed / 720.0;
                 assert!(deepest < ROOM.min(THIN * thick) + step + 0.01, "{speed} m/s, {thick} m: {deepest} m");
+            }
+        }
+    }
+
+    /// Into a pole narrower than the body's sample points are apart, some of them pass its middle: none is pushed out at
+    /// its back, and the points held against each other from its two sides are not told of as so many hits.
+    #[test]
+    fn a_pole_pushes_the_car_back_and_is_told_as_one_hit() {
+        for speed in [5.0, 10.0, 20.0] {
+            for aside in [0.0, 0.1, 0.3, 0.6] {
+                let v: Vec<[f32; 3]> = (0..12)
+                    .map(|k| (k as f32 * std::f32::consts::TAU / 12.0).sin_cos())
+                    .flat_map(|(s, c)| [-0.5, 3.0].map(|z| [2.5 + 0.15 * c, aside + 0.15 * s, z]))
+                    .collect();
+                let pole = Scenery::of([Placement {
+                    key: 1,
+                    vertices: &v,
+                    orientation: [0.0, 0.0, 0.0, 1.0],
+                    position: [0.0; 3],
+                }]);
+                let start = car(Vec3::new(0.0, 0.0, 1.0), Vec3::X * speed);
+                let (body, _, _, told) = drive(start, &[], &pole, 1.0 / 720.0, 0.5);
+                let whole = start.v.length() / start.inv_mass;
+                assert!(body.v.x <= 0.0, "{speed} m/s, {aside} m aside: on at {}", body.v);
+                assert!(told > 0.8 * whole && told < 1.5 * whole, "{speed} m/s, {aside} m aside: {told} of {whole}");
             }
         }
     }
