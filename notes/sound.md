@@ -20,6 +20,22 @@ modelled only for cars that have one (`fmod`). The pipeline never writes physics
 - Offline replay video uses `Player::offline` at 44100 Hz, sharing the live player's bank, custom co-driver and FMOD
   setup; `Player::render` fills stereo samples without an audio device, clocked by the replay's answered periods.
 
+## Output (ours, 2026-12-25)
+
+`device.rs`, on cpal: the system's default output at its own rate (48 kHz before 44.1).
+
+- **Linux:** two blocks of 512 frames are queued, and the callback's thread is a realtime one (`SCHED_RR` 10). Where the
+  system gives no realtime priority (`ulimit -r` under 10) the blocks are 1024. The callback raises its own thread, since
+  PipeWire's ALSA plugin sets the one that opens the stream back. Raising its nice level instead did not stop the dropouts.
+- **macOS, Windows:** the device's own block (not run there; it type-checks for Windows).
+- **Delay**, from a command to the sink's monitor (PipeWire 1.6, a null sink, 35 clicks each): 37 ms (32-43), 73 with
+  1024. cpal 0.15's default, until now: 122 (101-142), in blocks of 43 ms.
+- **Dropouts:** none in 15 s with 4, 10 and 20 busy loops on the stream's two cores, nor in a Playground drive with 24 on
+  its eight. The drive's mix takes 5 % of a core.
+- **cpal 0.18 or newer is needed for short blocks:** 0.15 never recovers when its thread wakes after the queue ran dry; it
+  repeats `POLLERR` and stays silent.
+- The log says the rate and the block (`audio: 48000 Hz, 512 frames a block`) and counts dropouts (at the 1st, 2nd, 4th, ...).
+
 ## Faithful and ours
 
 Every source is faithful except the divergences documented as ours in each module (`mixer/mod.rs` lists the mixer's;
