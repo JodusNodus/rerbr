@@ -802,7 +802,7 @@ ship these sounds as our own so no need for rsf's banks anymore on these 2 cars"
 wins. `rbr_sound::loop_bank` lays the folder out as an in-memory bank like the default ones, one event per view, the on and off
 load loops crossfaded over throttle 0.02 to 0.55; `FmodCar::load` takes the folder where it takes a `.bank`, so the launcher,
 the viewer and `rbr-sound --car-bank` need nothing else. No turbo event: the Sierra's turbo is 1.02's voices.
-- Made in rerbr-cars: `cars/<id>/engine/` (`engine.toml`, `voice.json`), `./car sound <id>`, `cars/<id>/Engine/`, by `scripts/engine-loops`
+- Made in rerbr-cars: `cars/<id>/sound/` (`engine.toml`, `voice.json`), `./car sound <id>`, `cars/<id>/Engine/`, by `scripts/engine-loops`
   (its README has the steps): engine-sim's exhaust pressure from the homologation forms' engine data, then our pipes, induction, valve gear
   and what the air and the body do. Each car's `sources.md` says what is guessed and lists its recordings. 1000 rpm to the limiter every 500, 2 MB
   a car.
