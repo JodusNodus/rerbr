@@ -78,12 +78,15 @@ a wheel's node stands at its hub. Front faces are counter-clockwise about their 
 | Root node | `parent` | everything hangs from it |
 | Wheels (**checked**) | `e_wheel_tarmac_lf`, `_rf`, `_lb`, `_rb`; `e_wheel_gravel_*` and `e_wheel_snow_*` for their own sets | drawn wheels and the wheels' places; without gravel or snow sets the tarmac set stands in |
 | Outside | `e_body…`, `e_window_*`, `e_mirrorglass_*`, `e_wiper_*`, `e_light_*_lit` | chase and outside cameras |
-| Cabin | the same pieces as `i_…`, with `i_steeringwheel`, `i_needle_kmh`, `i_needle_rpm`, `i_window_f` | in-car cameras, the dials, the wipers' sweep |
+| Cabin | `i_internal…` and the outside's other pieces as `i_…`, with `i_steeringwheel`, `i_needle_kmh`, `i_needle_rpm`, `i_window_f` | in-car cameras, the dials, the wipers' sweep |
 | Crew | nodes `D_driver_use`, `D_codriver_use`; `D_hand R_gear`, `D_hand R_handbrake` (each with a ` p` node for the moved pose) | the seated crew and the driver's hands |
 | Cameras (**checked**) | `[Cam_internal]` (`Pos`, `Target`, `Near`, `FOV`), `[Cam_bonnet]` in the model's `.ini` | the cockpit and bonnet views |
 | Points | `[Point_exhaust1]`, `[Point_engine]` in the model's `.ini` | exhaust smoke and flames, engine damage smoke |
 | Collision body (**checked**) | `c_e_body` | the car's contact with the world and its damage zones |
 | Parts that come off (**checked**) | nodes `e_door_l`, `e_door_r`, `e_bonnet`, `e_exhaust`, `e_bumper_f`, `e_bumper_b`, `e_wing` and their bodies `c_e_…` | damage |
+
+A model holds its body and its cabin once. The in-car cameras draw `e_body…` when there is no `i_body…`, the outside
+cameras `i_internal…` when there is no `e_internal…`, and the ghost car is `e_body…` when there is no `ghost_…`.
 
 The crew sit upright on their nodes, their hips 19 cm above; the driver slides up to 12 cm towards the wheel. In a low
 car a seat node turned back about its x axis (more than 2 degrees) is a reclined seat: the figure leans back by that

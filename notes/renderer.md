@@ -967,6 +967,12 @@ probably fit the wrong hour.
 - State per `SShaderMaterial::SetupRenderState`, order wheels, opaque, transparent (`car/shading.rs`): an opacity
   channel means blend, test `> 0`, no depth write; `CarPlastic` writes depth, two-sided; `CarIntGlass` two-sided,
   and opaque without one (the 911 GT3 RS (2010) RGT's inner door panels, the only installed pack with that, 2026-11-01).
+- Ours: a set whose own body or cabin is missing takes the other set's, renamed in memory (`car::share_parts`,
+  2026-12-25): inside `e_body` for `i_body`, outside `i_internal` for `e_internal`, the ghost `e_body` for `ghost_*`.
+  Our cars' models hold each once (half the meshes' megabytes; pictures of the five equal to the pixel, the ghost's too);
+  an older ReRBR draws such a model without them, so its pack needs `min_rerbr`. All RSF and retail models have their own
+  parts; 22 converted ones (DiRT, AC) had no ghost and now have one. The lamp pod and the steering wheels stay doubled:
+  sharing them saves 0.7 to 1.7 MB a car and would change 12 installed cars.
 - Not drawn (`car/`, `CHH_Car::Render`): `ghost_*`, `texture_*`, `Plane_*`, switched parts not in their state,
   the wheels and spare wheels of the tyre classes not fitted (Tyres, below), `k_` and `d_` parts; the interior `i_*` only in the cockpit, the bonnet view draws the
   exterior (user). `--hide-wheel` drops the interior parts the steering turns (one mesh on the 911 SC Grp4 and the
@@ -1290,7 +1296,7 @@ swaps the `Predicate = on/off` parts and restarts the flare fade.
   exposure from 1.5 stops (halos, day highlights down). The road under the beam at 1 to 5 lux against ~50x dimmer
   moonlight is physical.
 - Ours: a stage the lamps light (sun below +6 degrees, `relight::LAMPS_FROM`, dusk included) loads the car with
-  its car-parts light options on (`car::load` with `lit`, 2026-11-05, user: automatic, no picker UI): the headlights'
+  its car-parts light options on (`car::load` with `LampParts`, 2026-11-05): the headlights'
   on-option, then each extra-lights/pod on-option merged over the model's `.ini`/`_settings.ini` in memory
   before any mesh is built, so visibility, lamp switches and points all use the merged files
   (`rsf::night_options`, `rsf::merge_night_options`; `notes/formats.md` "RSF cars"). By day, and for the six
@@ -1298,6 +1304,10 @@ swaps the `Predicate = on/off` parts and restarts the flare fade.
   user: "just take whatever"; six cars kept their installed parts: the quattros, Volvo 242, Celica ST185, TA64, 208
   Rally4), not yet seen on them. An
   extra only renumbering the headlights' pods (Fiesta Rally3 `extralights_on`) is left out.
+- Ours: when the pod is worn is the player's (`--light-pod`, `car::LightPod`, 2026-12-25): `auto` as above; `on` by day
+  too, its lamps out until the headlight key (`Headlights::at_start` keeps to the stage's light); `off` the headlights'
+  option alone at night. `off` takes nothing off the model: lamps it has without an option stay, covered or unlit (the
+  Audi quattro A2's, the Alpine's lower pair).
 - Ours: a car with no kind 1 record that ever lights (a community car installed with headlights off: none, or all
   `Active = false` without their switch box, as 19 installed cars incl. the Escort Mk II, 2026-10-30) gets a beam per
   `Point_light_lf`/`rf` for the night light, in the colour of its "on" option's headlight record

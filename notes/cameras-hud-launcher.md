@@ -472,6 +472,9 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   `Zasada_Rally3`; no real Skins Center archive yet (links are Mega/Drive, not fetchable here).
   The cars added from gvrc.de keep their model in the files folder's `Cars/<model>/`; of 99 only one has a `skins/`
   folder (a stray `.rar`, no skin folder), so they offer imported skins only.
+- Lamp pod (`car_skins.rs`, 2026-12-25): a row under Skin, At dusk, Always or Never, for a car whose model has an
+  extra-lights option (`rsf::night_options`). One choice for all cars (`light_pod = auto|on|off`), to the viewer as
+  `--light-pod` when not `auto`. The turntable shows the model as installed.
 - Setups (`setup_page`, 2026-12-21). Rally, Circuit and Cars → Manage use the selected car spec. The stage's
   spec choice is shared between physics models. The named setup is remembered per car, spec and model
   (`[setup]` for NGP, `[setup_physical]` for Physical, `<surface> <car> = <name>`). Each model lists only its own setups (user decision 2026-12-22): Physical ours in `.json`,
