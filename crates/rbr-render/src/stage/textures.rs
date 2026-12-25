@@ -175,21 +175,7 @@ impl Stage {
             };
             textures.insert(texture, StageTexture { request, image, glow: None });
         }
-        if self
-            .meshes
-            .iter()
-            .flat_map(|mesh| &mesh.draws)
-            .any(|draw| draw.state.textures.contains(&Some(TextureRef::water_stand_in())))
-        {
-            textures.insert(
-                TextureRef::water_stand_in(),
-                StageTexture {
-                    request: "WATER_STAND_IN (stand-in; not the game's texture)".to_owned(),
-                    image: Some(Image::Solid(WATER_STAND_IN)),
-                    glow: None,
-                },
-            );
-        }
+        fill_water(&self.meshes, &mut textures);
         self.textures = textures;
         if self.start_board().is_some() {
             let textures = maps.parent().map(|install| install.join("Textures"));
@@ -235,6 +221,15 @@ impl Stage {
             }
         }
         replaced
+    }
+}
+
+/// The flowing water's stand-in texture, where one of `meshes` draws it.
+pub(super) fn fill_water(meshes: &[Mesh], textures: &mut BTreeMap<TextureRef, StageTexture>) {
+    let water = TextureRef::water_stand_in();
+    if meshes.iter().flat_map(|mesh| &mesh.draws).any(|draw| draw.state.textures.contains(&Some(water))) {
+        let request = "WATER_STAND_IN (stand-in; not the game's texture)".to_owned();
+        textures.insert(water, StageTexture { request, image: Some(Image::Solid(WATER_STAND_IN)), glow: None });
     }
 }
 
