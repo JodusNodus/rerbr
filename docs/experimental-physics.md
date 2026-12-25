@@ -1,27 +1,137 @@
-# Choosing a physics model
+# ReRBR's own physics and NGP 7
 
-Open **Settings > General > Physics** and choose a car model. Without NGP 7.4.778 there is nothing to choose: every car
-drives on **Experimental (Physical)**, and the same panel downloads NGP. A choice of NGP 7 is kept and applies once NGP
-is there. The line above Start names the physics a drive runs on.
+ReRBR has two car models. **NGP 7** is the physics mod RallySimFans players know, reproduced bit for bit.
+**Experimental (Physical)** is ReRBR's own. This page explains why we make our own, what you will notice when you drive
+it, and which parts are still guesses.
 
-| Model | Cars | How it drives |
+You choose in **Settings > General > Physics**. The line above Start names the physics a drive runs on.
+
+| | NGP 7 | Experimental (Physical) |
 | --- | --- | --- |
-| **NGP 7** (default where NGP is installed) | Retail slots with NGP data, pack cars and spec cars with NGP data | ReRBR reproduces NGP 7.4.778. This requires the NGP archive and DLL. |
-| **Experimental (Physical)** | Pack cars and spec cars, including cars without NGP data, and retail slots with NGP data | ReRBR uses its own suspension, drivetrain, [tyres](tyre-model.md) and damage simulation. It runs without the NGP DLL, and without the NGP archive except for retail slot cars. |
+| Needs | NGP 7.4.778, which the launcher can download | Nothing extra, except for the original game's own cars, which need NGP's archive |
+| Cars | Every car with NGP data. ReRBR's own cars get theirs filled in from the NGP car packs you have | Every car |
+| Changes | Finished. It stays as it is | Often |
 
-Both choices support rallies, circuits, school and championships. Each keeps separate times, records, ghosts
-and championships. Replays use the physics version they were recorded with. See the [physical car design](../notes/physical-car.md)
-and [validation results](../notes/physical-car-validation.md) for what we've tested.
+NGP 7 is the default once it is installed. Pick it for the handling you know from RBR. Without it, every car drives on
+Experimental (Physical).
 
-If you had the experimental switch on, the launcher now selects **Experimental (Physical)**. Your previous
-results remain under **ReRBR on NGP**. New Physical results appear under **ReRBR experimental**.
+## Why we make our own
 
-## The retired experimental profiles
+**NGP 7 has to stay NGP 7.** Ours is checked against recordings of the original. If we changed how its tyres slide or
+gave its engines turbo lag, it would stop being NGP, and your times on it would mean something else. New ideas need a
+car model of their own.
 
-The older NGP-based experimental profiles (`experimental`, `experimental-engine`, `ngp-brush`, `ngp-path`,
-the two `-full` paths and their aliases) were retired on 2026-12-22. The launcher offers NGP 7 and the
-physical car only, and `rerbr --physics <name>` refuses a retired name. Those profiles put our engine model,
-brush tyre, aero and hub force path into NGP's car; that build is kept as the `ngp-frozen` tag, and replays
-recorded under them play back there. Their times and records stay listed and labelled under their own
-versions. The engine model those profiles used is the physical car's engine now: see
-[notes/engine-model.md](../notes/engine-model.md).
+**It runs without RBR or NGP.** ReRBR's own cars bring everything our physics needs, so you can install ReRBR, download
+a car and a stage, and drive.
+
+**We can say where the numbers come from.** Each value in it has a source in our notes, or a label that says it is a
+guess. When a better measurement turns up, we can put it in and test what it changes.
+
+## What you will notice
+
+The tyre figures below are for one tyre on a Ford Fiesta Rally2, at 4 kN of load, on physics version 0.1.41.
+
+### Gravel and snow
+
+On gravel a tyre gets its grip by shearing the loose layer under it. Our side force climbs as the car slides and then
+stays there. On firm gravel the tyre has 90 % of its side grip at 9° of slip, and at 40° it has lost none. NGP's tyre has
+90 % at 7.5° and has lost 9 % by 40°. On deep, loose gravel ours needs about 18°. Expect bigger slip angles, and
+grip that doesn't drop away when you go past them.
+
+A locked wheel pushes up a pile of gravel in front of it and brakes harder than a rolling one, by 5 % on firm gravel and
+18 % on the deepest. In NGP it brakes less. A locked front wheel still won't steer, so ease off the pedal to turn in.
+
+Snow holds its grip in a slide the same way, without the pile in front of a locked wheel.
+
+### Tarmac
+
+Lock a wheel at speed and it costs you more. At 32 km/h a locked tyre keeps 80 % of its best braking force, and at
+100 km/h 67 %. NGP's keeps 78 % at any speed.
+
+Tarmac tyres also need heat. They start cold, or warmed if you choose so, and grip best in the temperature range the tyre
+maker gives. Tyres wear as they slide, soft ones faster, and in a championship the wear stays until the next service.
+
+On a wet road ReRBR works out where the water stands, in ruts, dips and along the edges. The puddles you see are the
+ones you drive through, and at speed a deep one can lift the tyre.
+
+### Engine
+
+NGP scales the car's torque curve with the pedal, and the torque is there at once. In ours the pedal opens a throttle, air
+has to fill the engine, and a turbo has to spin up first. At full throttle and a steady speed both give the same torque
+curve.
+
+![Engine torque after flooring the pedal at a fixed engine speed. The non-turbo engine follows NGP's line almost at once. The turbo engine jumps to about half its torque and builds the rest over about a second.](images/engine-model/tip-in.png)
+
+These are two sample engines, a 1.6 without a turbo and a 1.6 turbo like a Rally2 car's. At 3000 rpm the turbo engine
+takes 0.65 s to reach 90 % of its torque. On cars that had anti-lag, it keeps the turbo spinning while you are off the
+pedal.
+
+Part throttle is stronger. At 3000 rpm and 40 % pedal the same turbo engine gives 315 N·m, where NGP's formula gives 136.
+Off the pedal, turbo engines slow the car about half as hard as NGP's.
+
+### Suspension, brakes and drivetrain
+
+Each wheel moves the way the car's own suspension makes it move, whether that is a strut, a double wishbone, a swing axle,
+a twist beam or a live axle. The camber and toe you get over a bump or in a corner come from where the joints sit.
+
+Brake discs heat up and cool down. Cold pads bite less, and pads fade once the discs pass about 700 °C.
+
+Cars that come from NGP packs get half the downforce their files state and more drag. Four-wheel-drive ones lose 17 % of
+their power on the way to the wheels, where NGP's files say 12 %. All three follow the telemetry of real World Rally Cars.
+
+### Damage
+
+Rocks and kerbs hit the wheels. They kick the steering, and a hard enough hit bends an arm or folds the wheel. A hard
+landing or a square edge can cut a tyre, which goes flat over some seconds until you drive on the rim. NGP has no
+punctures. A split radiator leaks, and the engine overheats if you keep going.
+
+The damage setting decides how much a car takes. Realistic aims at real strength. On Reduced and Safe the same things
+break, but later.
+
+## What it is based on
+
+- **Textbook mechanics.** We compare the car with calculations it should match, such as how much weight moves forward
+  under braking. Weight transfer, pitch, roll and spring frequencies come out within 4 %. Understeer was twice what the
+  simplest calculation gives, and a fuller one brings the difference down to 6 %. We tested this on one car, the Golf II
+  GTI.
+- **Published measurements.** These include skid tests of car tyres on dry and wet roads, tyre tests on loose stone, brake
+  pad charts and coast-down tests.
+- **Rally telemetry.** The speed, acceleration and pedals of the 2017-21 World Rally Cars set how much grip there is on
+  gravel and snow, and the drag, downforce and drivetrain loss above.
+
+We also run NGP through the same tests and look into where the two differ.
+
+## What is still a guess
+
+- We found no published force curve of a rally tyre. The shapes of ours come from road and track tyres, and the main
+  gravel test ran at walking pace.
+- The basic grip of each surface still comes from NGP's table. On gravel and snow we scale it to the telemetry. Cars from
+  NGP packs also bring NGP's weight, suspension, brakes and gearing.
+- On tarmac our tyre holds on past its limit more than most measured tyres do. We chose the forgiving side because no
+  rally tyre has been measured there.
+- How much grip a worn tyre loses, how studs grip on ice, and many of the damage limits are guesses.
+- At part throttle our turbo engine makes more torque than the road engines we could compare it with.
+- The air is as dense on a mountain stage as at sea level.
+
+Do you know of measurements of a rally tyre or a rally car? Please
+[tell us](https://github.com/JodusNodus/rerbr/issues/new/choose). It is the biggest gap we have.
+
+## Times, replays and setups
+
+Both models work in rallies, circuits, rally school and championships. Each keeps its own times, records, ghosts,
+championships and setups. Times on ours are listed as **ReRBR experimental** with the version. Updates within 0.1 keep
+them, and 0.2 will start a new list.
+
+A replay drives the stage again from your inputs, so it plays only on the exact physics version it was recorded on. Ours
+changes often, so its replays stop playing sooner than NGP's.
+
+Until December 2026 ReRBR also had experimental profiles that put our engine and tyres into NGP's car. They are retired.
+Their times are still listed, most of them as **ReRBR on NGP**, and their replays play on the build tagged `ngp-frozen`.
+If you had that switch on, the launcher now selects Experimental (Physical).
+
+## Read more
+
+- [ReRBR's tyre model](tyre-model.md) and [force feedback](force-feedback.md)
+- [Physical car against reality](../notes/physical-realism.md): each part with its evidence, its scores and its gaps
+- [Validation results](../notes/physical-car-validation.md) and the [design](../notes/physical-car.md)
+- [Engine model](../notes/engine-model.md), [damage](../notes/physical-damage.md) and [water](../notes/water.md)
