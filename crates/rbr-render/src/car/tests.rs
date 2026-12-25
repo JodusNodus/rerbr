@@ -287,6 +287,65 @@ fn skip_reasons_follow_name_and_part() {
     assert!(part_for("e_body", &parts, SURFACE).is_ok());
 }
 
+/// The names of the meshes `names` and of their sections once [`share_parts`] gave `set` its part.
+fn shared(set: Set, names: &[&str]) -> Vec<String> {
+    let zero = sgc::Transform {
+        scale: [0.0; 3],
+        axis: [0.0; 3],
+        angle: 0.0,
+        translation: [0.0; 3],
+        axis2: [0.0; 3],
+        angle2: 0.0,
+    };
+    let mut model: Vec<sgc::Element> = names
+        .iter()
+        .map(|name| {
+            sgc::Element::Mesh(sgc::Mesh {
+                node: sgc::Node { name: (*name).to_owned(), id: 1, parent: -1, transform: zero, world: [[0.0; 4]; 3] },
+                damageable: false,
+                centre: [0.0; 3],
+                half_extent: [0.0; 3],
+                stream_flags: 0,
+                vertices: Vec::new(),
+                uvs: Vec::new(),
+                aux: Vec::new(),
+                triangles: Vec::new(),
+                faces: Vec::new(),
+                morph_targets: Vec::new(),
+                morph_lists: Vec::new(),
+            })
+        })
+        .collect();
+    let mut sections: Vec<Section> =
+        names.iter().map(|name| Section { name: (*name).to_owned(), entries: Vec::new() }).collect();
+    share_parts(set, &mut model, &mut sections);
+    let meshes: Vec<String> = model
+        .into_iter()
+        .filter_map(|element| match element {
+            sgc::Element::Mesh(mesh) => Some(mesh.node.name),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(meshes, sections.into_iter().map(|section| section.name).collect::<Vec<_>>());
+    meshes
+}
+
+#[test]
+fn a_set_draws_the_part_a_model_holds_once() {
+    let once = ["e_body", "e_body2", "i_internal", "i_internal2", "i_window_f"];
+    let interior = ["i_body", "i_body2", "i_internal", "i_internal2", "i_window_f"];
+    assert_eq!(shared(Set::Interior, &once), interior);
+    let exterior = ["e_body", "e_body2", "e_internal", "e_internal2", "i_window_f"];
+    assert_eq!(shared(Set::Exterior, &once), exterior);
+    let ghost = ["ghost_external", "ghost_external2", "i_internal", "i_internal2", "i_window_f"];
+    assert_eq!(shared(Set::Ghost, &once), ghost);
+    // A model with parts of its own, whatever they are called after the prefix.
+    let own = ["ghost_body", "e_body", "i_body_tukor", "i_internal", "e_internal_low"];
+    for set in [Set::Interior, Set::Exterior, Set::Ghost] {
+        assert_eq!(shared(set, &own), own, "{set:?}");
+    }
+}
+
 #[test]
 fn a_personal_camera_looking_out_the_side_is_not_taken() {
     let section = |pos: &str, target: &str| {

@@ -58,7 +58,8 @@ pub use wheels::{wheel_at_rest, wheel_places, WheelPlaces};
 /// Vertex colour of every car vertex: white, as the model has none, so the texture is drawn as it is. The alpha is the
 /// scrape amount ([`crate::damage`]), 0 until the car is damaged.
 const UNDAMAGED: [u8; 4] = [255, 255, 255, 0];
-/// Name prefix of the ghost parts, which only the ghost car uses ([`Set::Ghost`]).
+/// Name prefix of the ghost parts, which only the ghost car uses ([`Set::Ghost`]; its body without one,
+/// [`share_parts`]).
 const GHOST_PREFIX: &str = "ghost_";
 /// Name prefix of the overlay layers (dirt and scrape maps, milestone 5).
 const OVERLAY_PREFIX: &str = "texture_";
@@ -285,9 +286,9 @@ pub fn load_fitted(
     fitted: Option<tyre::Fitted>,
 ) -> Result<Car, Error> {
     match set {
-        Set::Exterior => load_set(data, name, placement, part_for, true, lit, fitted),
-        Set::Interior => load_set(data, name, placement, interior_part_for, false, lit, None),
-        Set::Ghost => load_set(data, name, placement, ghost_part_for, false, false, None),
+        Set::Exterior => load_set(data, name, placement, part_for, set, lit, fitted),
+        Set::Interior => load_set(data, name, placement, interior_part_for, set, lit, None),
+        Set::Ghost => load_set(data, name, placement, ghost_part_for, set, false, None),
     }
 }
 
@@ -357,19 +358,48 @@ struct Source {
     night: Option<(Vec<String>, Vec<String>, Option<String>)>,
 }
 
-/// Reads car `name`'s model and the files its meshes are built from.
-fn read_source(data: &Data, name: &str, exterior: bool, lit: bool) -> Result<Source, Error> {
+/// Ours: gives `set` the part a model leaves out because another of its parts holds the same faces (`docs/cars.md` "The
+/// model"), by renaming that part's meshes and sections: the interior set's body is the exterior's, the exterior's
+/// cabin the interior's, the ghost the exterior's body. A set draws no part of another's prefix, so it loses nothing.
+/// A model with the part of its own keeps it.
+fn share_parts(set: Set, model: &mut [sgc::Element], sections: &mut [Section]) {
+    let (own, from, to) = match set {
+        Set::Exterior => ("e_internal", "i_internal", "e_internal"),
+        Set::Interior => ("i_body", "e_body", "i_body"),
+        Set::Ghost => (GHOST_PREFIX, "e_body", "ghost_external"),
+    };
+    let mut names: Vec<&mut String> = model
+        .iter_mut()
+        .filter_map(|element| match element {
+            sgc::Element::Mesh(mesh) => Some(&mut mesh.node.name),
+            _ => None,
+        })
+        .collect();
+    if names.iter().any(|name| name.starts_with(own)) {
+        return;
+    }
+    names.extend(sections.iter_mut().map(|section| &mut section.name));
+    for name in names {
+        if let Some(rest) = name.strip_prefix(from) {
+            *name = format!("{to}{rest}");
+        }
+    }
+}
+
+/// Reads car `name`'s model and the files the meshes of `set` are built from.
+fn read_source(data: &Data, name: &str, set: Set, lit: bool) -> Result<Source, Error> {
     let entry = entry(data, name)?;
+    let exterior = set == Set::Exterior;
 
     let model_path = resolve(data, &entry.file_name)?;
-    let model = sgc::parse(&read_bytes(&model_path)?).map_err(Error::Sgc)?;
+    let mut model = sgc::parse(&read_bytes(&model_path)?).map_err(Error::Sgc)?;
     let needles = crate::needles::of_model(&model_path);
     let parts = read_ini(data, &entry.ini_file)?;
     let settings_file = entry.ini_file.replace(".ini", "_settings.ini");
     // When lit the options' files stand in for the model's, in memory (the exterior and the interior
     // sets alike), before any mesh is built: visibility, lamp switches and points all use the merged
     // files. By day only the headlights' colour and points come from the "lights on" option.
-    let (parts, lit_settings, night) = match (lit, model_path.parent()) {
+    let (mut parts, lit_settings, night) = match (lit, model_path.parent()) {
         (true, Some(model)) => {
             let settings = if exterior { read_ini(data, &settings_file)? } else { Vec::new() };
             let applied = night_overlays(model, parts, settings);
@@ -378,6 +408,7 @@ fn read_source(data: &Data, name: &str, exterior: bool, lit: bool) -> Result<Sou
         }
         _ => (parts, None, None),
     };
+    share_parts(set, &mut model, &mut parts);
     let shaders = read_ini(data, &entry.shader_file)?;
     let settings = read_ini(data, &format!("{}_clear.ini", entry.shader_settings))?;
     let classes: BTreeSet<String> = settings.iter().map(|s| s.name.clone()).collect();
@@ -404,12 +435,12 @@ fn load_set(
     name: &str,
     placement: Mat4,
     part: for<'a> fn(&str, &'a [Section], &str) -> Result<&'a Section, Skip>,
-    exterior: bool,
+    set: Set,
     lit: bool,
     fitted: Option<tyre::Fitted>,
 ) -> Result<Car, Error> {
     let Source { model, needles, parts, shaders, settings, classes, lamp_points, night } =
-        read_source(data, name, exterior, lit)?;
+        read_source(data, name, set, lit)?;
 
     let chained = sgc::chained_worlds(&model);
     // The fitted tyre's wheels, where the model has the four with their parts; else its tarmac ones.
@@ -467,7 +498,7 @@ fn load_set(
     // place (`tyre::shell`).
     let mut cuts: HashMap<i32, Vec<bool>> = HashMap::new();
     let mut fits: [Option<(tyre::shell::Fit, &str)>; 4] = [None; 4];
-    if fitted.is_some_and(|fitted| fitted.ours) && exterior {
+    if fitted.is_some_and(|fitted| fitted.ours) && set == Set::Exterior {
         for (k, fit) in fits.iter_mut().enumerate() {
             let wheel: Vec<(&sgc::Mesh, Mat4, &Section)> = model
                 .iter()
