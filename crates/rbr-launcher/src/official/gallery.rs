@@ -19,7 +19,7 @@ use crate::gvrc;
 use crate::job::{Progress, Report};
 use crate::kit::{self, line};
 use crate::pages::Page;
-use crate::theme::{medium, mono, white, ACCENT, INPUT, LINE_MODAL, MODAL, PANEL, TEXT, TEXT_2, TEXT_3, WARN};
+use crate::theme::{medium, mono, white, ACCENT, BUTTON, INPUT, LINE_MODAL, MODAL, PANEL, TEXT, TEXT_2, TEXT_3, WARN};
 use crate::Form;
 
 /// The most packs a sidebar card names.
@@ -114,16 +114,20 @@ fn clipped(ui: &mut egui::Ui, text: &str, lines: usize) {
     ui.add(egui::Label::new(job));
 }
 
-/// Download or Update with the size, or that it is installed. Whether it was pressed.
+/// Download or Update with the size, or that it is installed. Whether it was pressed. One that needs a newer ReRBR has
+/// Update ReRBR instead.
 fn action(ui: &mut egui::Ui, entry: &Entry, here: Option<&Manifest>, idle: bool) -> bool {
-    let what = match here {
-        None => "Download",
-        Some(here) if entry.pack.newer_than(here) => "Update",
-        Some(_) => {
-            ui.label(RichText::new("✔ Installed").size(12.0).color(TEXT_2));
-            return false;
+    if here.is_some_and(|here| !entry.pack.newer_than(here)) {
+        ui.label(RichText::new("✔ Installed").size(12.0).color(TEXT_2));
+        return false;
+    }
+    if entry.pack.needs().is_some() {
+        if ui.button("Update ReRBR").clicked() {
+            crate::update::show();
         }
-    };
+        return false;
+    }
+    let what = if here.is_some() { "Update" } else { "Download" };
     ui.add_enabled(idle, egui::Button::new(format!("{what} · {}", size_text(entry.size)))).clicked()
 }
 
@@ -142,6 +146,14 @@ enum Pressed {
     Get,
 }
 
+/// `text` on `fill` at the top left of a card's picture `rect`.
+fn badge(ui: &egui::Ui, rect: Rect, text: &str, fill: Color32) {
+    let text = ui.painter().layout_no_wrap(text.to_owned(), egui::FontId::new(11.5, medium()), Color32::WHITE);
+    let badge = Rect::from_min_size(rect.min + Vec2::splat(10.0), Vec2::new(text.size().x + 18.0, 20.0));
+    ui.painter().rect_filled(badge, 5, fill);
+    ui.painter().galley(badge.center() - text.size() / 2.0, text, Color32::WHITE);
+}
+
 /// The tick of a card to pick, at the top right of its picture `rect`.
 fn tick(ui: &egui::Ui, rect: Rect, on: bool) {
     let c = rect.right_top() + Vec2::new(-22.0, 22.0);
@@ -154,7 +166,8 @@ fn tick(ui: &egui::Ui, rect: Rect, on: bool) {
 }
 
 /// A pack's card in `rect`: its first picture, name, version and what it is, and Download or Update. One to pick has its
-/// tick and size instead; a click anywhere on it picks it, but for Pictures.
+/// tick and size instead; a click anywhere on it picks it, but for Pictures. One that needs a newer ReRBR is dimmed and
+/// says so.
 fn card(
     ui: &mut egui::Ui,
     home: PathBuf,
@@ -167,27 +180,31 @@ fn card(
     let picture = Rect::from_min_size(rect.min, Vec2::new(rect.width(), (rect.width() * 9.0 / 16.0).round()));
     let open = ui.interact(rect, ui.scope_id().with(("pack card", &pack.id)), Sense::click());
     let open = open.on_hover_cursor(egui::CursorIcon::PointingHand);
-    let picked = look.picked.filter(|_| here.is_none());
+    let needs = pack.needs();
+    let picked = look.picked.filter(|_| here.is_none() && needs.is_none());
     if open.clicked() {
         pressed = Some(if picked.is_some() { Pressed::Get } else { Pressed::Open });
     }
     let edge = if open.hovered() || picked == Some(true) { ACCENT } else { LINE_MODAL };
     ui.painter().rect(rect, 8, PANEL, line(edge), egui::StrokeKind::Inside);
     let inside = Rect::from_min_max(picture.min + Vec2::splat(1.0), picture.max - Vec2::new(1.0, 0.0));
-    paint(ui, home, entry.pictures.first(), false, inside, CornerRadius { nw: 7, ne: 7, sw: 0, se: 0 });
+    let corners = CornerRadius { nw: 7, ne: 7, sw: 0, se: 0 };
+    paint(ui, home, entry.pictures.first(), false, inside, corners);
+    if let Some(version) = needs {
+        ui.painter().rect_filled(inside, corners, Color32::from_black_alpha(150));
+        badge(ui, picture, &format!("Needs ReRBR {version}"), BUTTON);
+    }
     if let Some(on) = picked {
         tick(ui, picture, on);
     }
     if look.new {
-        let badge = Rect::from_min_size(picture.min + Vec2::splat(10.0), Vec2::new(40.0, 20.0));
-        ui.painter().rect_filled(badge, 5, ACCENT);
-        let font = egui::FontId::new(11.5, medium());
-        ui.painter().text(badge.center(), egui::Align2::CENTER_CENTER, "New", font, Color32::WHITE);
+        badge(ui, picture, "New", ACCENT);
     }
     let text = Rect::from_min_max(picture.left_bottom(), rect.max).shrink2(Vec2::new(12.0, 10.0));
     ui.scope_builder(egui::UiBuilder::new().max_rect(text), |ui| {
         ui.spacing_mut().item_spacing.y = 3.0;
-        ui.add(egui::Label::new(RichText::new(&pack.name).family(medium()).color(TEXT)).truncate().selectable(false));
+        let color = if needs.is_some() { TEXT_2 } else { TEXT };
+        ui.add(egui::Label::new(RichText::new(&pack.name).family(medium()).color(color)).truncate().selectable(false));
         clipped(ui, &pack.about, 2);
         ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
             ui.horizontal(|ui| {
@@ -237,10 +254,13 @@ pub fn screenshot() {
         pictures: Vec::new(),
     };
     let golf = "Front-wheel drive, 1987. Tarmac, gravel and snow setups";
+    let mut later = entry(Kind::Car, "later", "A car for a newer ReRBR", "Rear-wheel drive, 1983", 86_000_000, &[]);
+    later.pack.min_rerbr = "99.0.0".into();
     *LIST.lock().unwrap() = Some(Ok(vec![
         entry(Kind::Car, "vw-golf-ii-gti-16v-gra", "VW Golf II GTI 16V Group A", golf, 82_998_280, &[]),
         entry(Kind::Stage, "playground", "Playground", "Free roam on gravel and tarmac", 144_901_504, &["A", "B"]),
         entry(Kind::Stage, "long", "A long stage", "19 km of tarmac", 1_053_000_000, &["A"]),
+        later,
     ]));
     *NEW.lock().unwrap() = vec!["long".into()];
 }
@@ -273,11 +293,11 @@ impl Form {
         }
     }
 
-    /// The published packs of `kind` as cards, the new ones first.
+    /// The published packs of `kind` as cards, the new ones first, those that need a newer ReRBR last.
     pub fn gallery_ui(&mut self, ui: &mut egui::Ui, kind: Kind) {
         let Some(mut entries) = self.listed(ui) else { return };
         entries.retain(|e| e.pack.kind == kind);
-        entries.sort_by_key(|e| !self.is_new(e));
+        entries.sort_by_key(|e| (e.pack.needs().is_some(), !self.is_new(e)));
         match self.cards_ui(ui, &entries, None) {
             Some((Pressed::Open, entry)) => self.pack_view = Some(View { id: entry.pack.id.clone(), at: 0 }),
             Some((Pressed::Get, entry)) => self.get_packs(vec![entry.clone()]),
@@ -286,10 +306,10 @@ impl Form {
     }
 
     /// The first start's cards: every published pack to pick from, those it picks itself first, the cars before the
-    /// stages.
+    /// stages, those that need a newer ReRBR last.
     pub fn pick_packs_ui(&mut self, ui: &mut egui::Ui) {
         let Some(mut entries) = self.listed(ui) else { return };
-        entries.sort_by_key(|e| (!catalogue::starter(&e.pack), e.pack.kind == Kind::Stage));
+        entries.sort_by_key(|e| (e.pack.needs().is_some(), !catalogue::starter(&e.pack), e.pack.kind == Kind::Stage));
         let picked = self.picked_packs();
         match self.cards_ui(ui, &entries, Some(&picked)) {
             Some((Pressed::Open, entry)) => self.pack_view = Some(View { id: entry.pack.id.clone(), at: 0 }),
@@ -367,7 +387,8 @@ impl Form {
         let (pack, count) = (&entry.pack, entry.pictures.len());
         let here = self.packs.iter().find(|m| m.id == id);
         let idle = !self.content.busy() && self.child.is_none();
-        let pick = (self.page == Page::Pick && here.is_none()).then(|| self.picked_packs().contains(&entry));
+        let pick = (self.page == Page::Pick && here.is_none() && pack.needs().is_none())
+            .then(|| self.picked_packs().contains(&entry));
         let (mut close, mut wanted, mut step) = (false, false, 0);
         ctx.input_mut(|i| {
             step += i32::from(i.consume_key(Modifiers::NONE, Key::ArrowRight));
