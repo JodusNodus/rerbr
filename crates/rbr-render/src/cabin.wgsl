@@ -148,11 +148,22 @@ const CABIN_SKY_THROUGH: f32 = 0.848;
 // The contact shading's share on the bounce: the bounce comes off the faces nearby, so they hide less of it.
 const CABIN_NEAR_BOUNCE: f32 = 0.5;
 
-// The sun's sheen on the cabin's faces (ours, 2026-11-11): a rough plastic's highlight (`sun_lobe` at
-// `CABIN_HIGHLIGHT.x`), so that a dash, a wheel rim or a sleeve in the sun reads as sunlit; a dark cabin's diffuse
-// light alone (albedo about 0.04) moved a sunlit dash a few steps of 255. At most `CABIN_HIGHLIGHT.y`: the lobe's
-// grazing Fresnel lit the dash white, which had the highlight left out before.
-const CABIN_HIGHLIGHT: vec2<f32> = vec2<f32>(0.5, 0.035);
+// The sun's sheen on the cabin's faces without a finish (ours, 2026-11-11): a rough plastic's highlight (`sun_lobe` at
+// `CABIN_HIGHLIGHT.x`), at most `CABIN_HIGHLIGHT.y`. 0.035 of it until 2026-12-25, as much as a black gives back, when
+// the cabin's albedos were a fifth of real ones and a sunlit dash moved a few steps of 255 without it.
+const CABIN_HIGHLIGHT: vec2<f32> = vec2<f32>(0.5, 0.006);
+// What of a face's albedo its surface mirrors (ours, 2026-12-25), about a dielectric's over the hemisphere: the lifted
+// albedos (`cabin_albedo`) are all a plastic gives back, of which a black's 0.04 is half this. The sky's light comes
+// from all about and gives it back all about; the sun's goes the mirror's way (the sheen, the finish's lobe), and the
+// rest of the face shows what the body under the surface scatters (`cabin_matt`). With the whole of it and the sheen on
+// top a black dash's end in the sun was lighter than the road, where a real one shows about a third of the road's light
+// (albedos 0.04 and 0.15 to 0.2, the dash square to a sun 26 degrees up).
+const CABIN_SURFACE: f32 = 0.04;
+
+// The part of `albedo` the sun gets back from under the surface: half of a black's 0.04, a white's 0.95.
+fn cabin_matt(albedo: vec3<f32>) -> vec3<f32> {
+    return albedo * albedo / (albedo + CABIN_SURFACE);
+}
 
 fn cabin_day_lit(colour: vec3<f32>, v: VertexOut, n: vec3<f32>, view: vec3<f32>, shadowed: f32, under_cloud: f32, outside: vec4<f32>, gloss: f32, fibre: vec3<f32>) -> vec3<f32> {
     let ndl = cabin_sun(v, n, shadowed, under_cloud, outside);
@@ -168,10 +179,12 @@ fn cabin_day_lit(colour: vec3<f32>, v: VertexOut, n: vec3<f32>, view: vec3<f32>,
     }
     around = mix(around, vec3<f32>(dot(around, vec3<f32>(0.2126, 0.7152, 0.0722))), CABIN_NEUTRAL);
     around += dial_light(v);
-    var albedo = cabin_albedo(colour, v);
+    let albedo = cabin_albedo(colour, v);
+    var matt = albedo;
     var sheen = vec3<f32>(0.0);
     var inward = vec3<f32>(0.0);
     if (v.specular.y < CABIN_GAUGE) {
+        matt = cabin_matt(albedo);
         if (ndl > 0.0 && finished()) {
             // The sun past the shadows alone: the lobes take their own angles.
             let weight = select(CABIN_PHONG, EXTERIOR_PHONG, exterior_finish());
@@ -214,7 +227,7 @@ fn cabin_day_lit(colour: vec3<f32>, v: VertexOut, n: vec3<f32>, view: vec3<f32>,
             cover = sky_lit * dark * clear * upper * (0.007 + 0.014 * shade);
         }
     }
-    return pow((albedo + inward) * around + (albedo * ndl + sheen) * sun + cover, vec3<f32>(1.0 / 2.2));
+    return pow((albedo + inward) * around + (matt * ndl + sheen) * sun + cover, vec3<f32>(1.0 / 2.2));
 }
 
 // The window's and the bounce light's colour, `CABIN_NEUTRAL` of it taken out (ours, 2026-11-12): in shade the sky's
