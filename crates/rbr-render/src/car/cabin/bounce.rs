@@ -9,8 +9,8 @@
 //!
 //! The lit dials light the cabin about them at night ([`Dial`]; the binnacle, the hands).
 
-use super::bake::{albedo_lift, calibrated, inside, opaque, rgba_at_most, Albedos, Look, START};
-use super::faces::Faces;
+use super::bake::{albedo_lift, calibrated, inside, opaque, rgba_at_most, Albedos, Look};
+use super::faces::{Faces, START};
 use crate::parallel::in_parallel;
 use crate::stage::{Draw, Image, Mesh, StageTexture, TextureRef, Vertex};
 use glam::{Mat4, Vec2, Vec3};

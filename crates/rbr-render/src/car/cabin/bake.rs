@@ -3,7 +3,7 @@
 //! light gets in ([`SunIn`]).
 
 use super::bounce::Bounced;
-use super::faces::Faces;
+use super::faces::{Faces, NO_FACE};
 use super::points::Points;
 use super::{bounce, with_seen, Mirror, FACING, INTERIOR, MIRROR};
 use crate::damage::MeshDamage;
@@ -19,17 +19,12 @@ const RAYS: [f32; 2] = [24.0, 512.0];
 const RAYS_IN_ALL: f32 = 2e6;
 /// How far a ray looks, metres: past the car's length, so a ray that has not met the car by then is out of it.
 const REACH: f32 = 10.0;
-/// Where a ray starts, off its own face along the normal, metres.
-pub(super) const START: f32 = 0.003;
 /// How far the near occlusion looks, metres ([`Look::near`]): the cabin's own faces within it close a face in (the
 /// binnacle's hood over the dials, the footwells), each by how near it lies.
 const NEAR: f32 = 0.3;
 
 /// How near over a point another layer covers it, metres ([`Look::covered`]).
 const COVER: f32 = 0.03;
-
-/// A face that a ray meets from behind, or that is none of the interior's.
-const NO_FACE: u32 = u32::MAX;
 
 /// What a point of the cabin's surface sees.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -49,7 +44,7 @@ pub(super) struct Look {
     pub(super) rays: usize,
     /// Whether it lies under another layer: three in four of its rays meet a face within [`COVER`]. Many models line a
     /// roof or a door twice (the skin's inside behind the lining), and the hidden layer's dark smudged the one seen
-    /// (the Alpine's roof).
+    /// (the Alpine's roof). Such a point sees what its largest face does where that comes out ([`largest_faces`]).
     pub(super) covered: bool,
 }
 
@@ -68,7 +63,7 @@ fn look(faces: &Faces, (p, normal): (Vec3, Vec3), rays: usize, turn: f32, normal
         let s = (k as f32 + 0.5) / rays as f32;
         let (sin, cos) = (k as f32 * 2.399_963 + turn * std::f32::consts::TAU).sin_cos();
         let dir = (t * cos + b * sin) * s.sqrt() + n * (1.0 - s).sqrt();
-        match faces.hit(p + n * START, dir, REACH) {
+        match faces.seen_from((p, n), dir, REACH) {
             None => {
                 look.sky += 1.0;
                 look.seen += dir;
@@ -139,6 +134,28 @@ fn triangles_of(mesh: &Mesh, keep: fn(&Draw) -> bool) -> impl Iterator<Item = [V
     })
 }
 
+/// The corners of the largest of `interior`'s opaque faces at each of `points`, its own place without any.
+fn largest_faces(interior: &[Mesh], points: &Points) -> Vec<[Vec3; 3]> {
+    let mut faces: Vec<(f32, [Vec3; 3])> = points.places.iter().map(|&(place, _)| (0.0, [place; 3])).collect();
+    let mut first = 0;
+    for mesh in interior {
+        for draw in mesh.draws.iter().filter(|draw| opaque(draw)) {
+            for t in mesh.indices[draw.indices.clone()].chunks_exact(3) {
+                let [a, b, c] = [t[0], t[1], t[2]].map(|i| Vec3::from(mesh.vertices[i as usize].position));
+                let size = (b - a).cross(c - a).length_squared();
+                for &i in t {
+                    let largest = &mut faces[points.of_vertex[first + i as usize] as usize];
+                    if size > largest.0 {
+                        *largest = (size, [a, b, c]);
+                    }
+                }
+            }
+        }
+        first += mesh.vertices.len();
+    }
+    faces.into_iter().map(|(_, corners)| corners).collect()
+}
+
 /// Stores in each vertex of `interior` how much it is shut off from the sky, `1 - sky`, past the opaque faces of
 /// `interior` and the [`shell`] of `exterior` (at the same placement), in `specular[2]`, its near occlusion
 /// ([`Look::near`]) in `occlusion`, and marks those of its [`opaque`] draws [`INTERIOR`] (the glass the outside is seen
@@ -151,8 +168,8 @@ pub fn bake(
     exterior: &[Mesh],
     textures: &BTreeMap<TextureRef, StageTexture>,
 ) -> Option<SunIn> {
-    let shells = exterior.iter().flat_map(|mesh| triangles_of(mesh, shell));
-    let triangles: Vec<[Vec3; 3]> = interior.iter().flat_map(opaque_triangles).chain(shells).collect();
+    let shell: Vec<[Vec3; 3]> = exterior.iter().flat_map(|mesh| triangles_of(mesh, shell)).collect();
+    let triangles: Vec<[Vec3; 3]> = interior.iter().flat_map(opaque_triangles).collect();
     // What moves shades nothing at its rest: the wipers parked over a low dash top, the needles over their dials.
     let moving: Vec<bool> = interior
         .iter()
@@ -162,7 +179,7 @@ pub fn bake(
             opaque_triangles(mesh).map(move |_| moves)
         })
         .collect();
-    let faces = Faces::of(&triangles, &moving)?;
+    let faces = Faces::of(&triangles, &moving)?.in_shell(Faces::of(&shell, &[]));
     let vertices: Vec<(Vec3, Vec3)> = interior
         .iter()
         .flat_map(|m| m.vertices.iter().map(|v| (Vec3::from(v.position), Vec3::from(v.normal))))
@@ -172,9 +189,19 @@ pub fn bake(
     let each = RAYS_IN_ALL / crowds.iter().map(|crowd| 1.0 / crowd).sum::<f32>();
     let normals = bounce::normals(interior);
     let turned: Vec<_> = points.places.iter().zip(crowds).enumerate().collect();
-    let looks = in_parallel(&turned, |&(k, (&place, crowd))| {
+    let largest = largest_faces(interior, &points);
+    let looks = in_parallel(&turned, |&(k, (&(place, normal), crowd))| {
         let rays = (each / crowd).clamp(RAYS[0], RAYS[1]) as usize;
-        look(&faces, place, rays, (k as f32 * 0.618_034).fract(), &normals)
+        let from = |place, rays| look(&faces, (place, normal), rays, (k as f32 * 0.618_034).fract(), &normals);
+        let own = from(place, rays);
+        if !own.covered {
+            return own;
+        }
+        // Its face may come out from under what covers it here: a horn button whose rim lies in the wheel's hub.
+        let [a, b, c] = largest[k];
+        let mut inner = [(a + b + c) / 3.0, (a + b) / 2.0, (b + c) / 2.0, (c + a) / 2.0].into_iter();
+        let open = inner.find(|&place| !from(place, RAYS[0] as usize).covered);
+        open.map_or(own, |place| Look { covered: true, ..from(place, rays) })
     });
     let Bounced { points: bounced, dials, fitted, lifts } = bounce::bake(interior, &points.of_vertex, &looks, textures);
     let dials = in_parallel(&points.places, |&place| dials.iter().map(|dial| dial.on(place, &faces)).sum::<Vec3>());
@@ -428,7 +455,7 @@ impl SunIn {
             let sum: f32 = places
                 .iter()
                 .filter(|&&(_, n, _)| n.dot(l) > 0.0)
-                .filter(|&&(p, n, _)| faces.hit(p + n * START, l, REACH).is_none())
+                .filter(|&&(p, n, _)| faces.seen_from((p, n), l, REACH).is_none())
                 .map(|&(_, n, a)| a * n.dot(l))
                 .sum();
             if area > 0.0 {
@@ -623,6 +650,33 @@ mod tests {
         };
         assert!(covered(0.01, 0.0) && !covered(0.01, 0.01), "the lower of two linings");
         assert!(!covered(0.02, 0.0), "a slot's floor is in the cabin");
+    }
+
+    #[test]
+    fn a_face_with_its_corners_under_a_frame_takes_its_middles_light() {
+        let at = |x: f32, y: f32, z: f32| Vec3::new(x, y, z);
+        let sheet = |[a, b]: [f32; 2], z: f32, y: f32| square(at(a, y, -z), at(b, y, -z), at(b, y, z), at(a, y, z));
+        // A button 10 cm square, 4 cm at two sides of it under a frame 1 cm over it.
+        let button = opaque_mesh(&sheet([-0.05, 0.05], 0.05, 0.0), Vec3::Y);
+        let frame = [sheet([-0.2, -0.01], 0.2, 0.01), sheet([0.01, 0.2], 0.2, 0.01)].concat();
+        let mut interior = [button, opaque_mesh(&frame, Vec3::Y)];
+        bake(&mut interior, &[], &[], &BTreeMap::new()).unwrap();
+        let shut = |mesh: &Mesh| mesh.vertices.iter().map(|v| v.specular[2]).fold(0.0, f32::max);
+        assert!((0.1..0.6).contains(&shut(&interior[0])), "{}", shut(&interior[0]));
+        assert!(shut(&interior[1]) < 0.01, "{}", shut(&interior[1]));
+    }
+
+    #[test]
+    fn the_shells_copy_of_a_face_does_not_shut_it_off() {
+        let at = |x: f32, y: f32, z: f32| Vec3::new(x, y, z);
+        let sheet = |y: f32| square(at(-1.0, y, -1.0), at(1.0, y, -1.0), at(1.0, y, 1.0), at(-1.0, y, 1.0));
+        let seen = |y: f32| {
+            let faces = Faces::of(&sheet(0.0), &[]).unwrap().in_shell(Faces::of(&sheet(y), &[]));
+            look(&faces, (Vec3::ZERO, Vec3::Y), 64, 0.0, &[Vec3::Y; 2])
+        };
+        assert_eq!(seen(0.03).sky, 1.0);
+        let roof = seen(0.1);
+        assert!(roof.sky < 0.1 && roof.hits.iter().all(|&hit| hit == NO_FACE), "{roof:?}");
     }
 
     #[test]

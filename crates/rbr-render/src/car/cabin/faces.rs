@@ -10,6 +10,14 @@ const BINS: usize = 16;
 /// The triangles from which a box's halves are built side by side.
 const SIDE_BY_SIDE: usize = 4096;
 
+/// Where a ray starts, off its own face along the normal, metres, and where it starts to count the shell: the exterior
+/// models hold a copy of what is seen through the glass, some of it painted as the shell is, a finger's width over the
+/// cabin's own (the Impreza GC8's steering wheel).
+pub(super) const START: f32 = 0.003;
+const SHELL_START: f32 = 0.05;
+/// None of the cabin's faces: the shell.
+pub(super) const NO_FACE: u32 = u32::MAX;
+
 struct Triangle {
     corner: Vec3A,
     edges: [Vec3A; 2],
@@ -24,10 +32,11 @@ struct Node {
     next: u32,
 }
 
-/// The faces and their tree, its first box around all.
+/// The faces and their tree, its first box around all, and the car's shell about them.
 pub(super) struct Faces {
     nodes: Vec<Node>,
     triangles: Vec<Triangle>,
+    shell: Option<Box<Faces>>,
 }
 
 impl Faces {
@@ -42,7 +51,19 @@ impl Faces {
             .map(|(k, [a, b, c])| Triangle { corner: a, edges: [b - a, c - a], face: k as u32 })
             .collect();
         let nodes = if triangles.is_empty() { return None } else { build(&mut triangles, 0) };
-        Some(Faces { nodes, triangles })
+        Some(Faces { nodes, triangles, shell: None })
+    }
+
+    /// The faces within the exterior's `shell`.
+    pub(super) fn in_shell(self, shell: Option<Faces>) -> Faces {
+        Faces { shell: shell.map(Box::new), ..self }
+    }
+
+    /// What a ray along `dir` from a face at `p` of normal `n` meets within `reach` ([`Faces::hit`]), or how far the
+    /// shell is ([`NO_FACE`]).
+    pub(super) fn seen_from(&self, (p, n): (Vec3, Vec3), dir: Vec3, reach: f32) -> Option<(f32, u32)> {
+        let shell = || self.shell.as_ref()?.hit(p + n * SHELL_START, dir, reach);
+        self.hit(p + n * START, dir, reach).or_else(|| shell().map(|(d, _)| (d + SHELL_START, NO_FACE)))
     }
 
     /// The nearest face a ray from `from` along `dir` meets within `reach`, either side: how far and which.
