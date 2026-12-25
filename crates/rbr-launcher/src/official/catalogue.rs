@@ -62,8 +62,8 @@ pub static NEW: Mutex<Vec<String>> = Mutex::new(Vec::new());
 /// Whether a read is going.
 pub static READING: AtomicBool = AtomicBool::new(false);
 
-/// The newest version of each pack in the list `text` this launcher can use: its first line is the signature of the
-/// rest, in hex, by one of `keys`. A pack made for a newer ReRBR is left out.
+/// The newest version of each pack in the list `text` that this ReRBR plays, or the newest of all when it plays none
+/// ([`Manifest::needs`]). Its first line is the signature of the rest, in hex, by one of `keys`.
 fn parse(text: &str, keys: &[[u8; 32]]) -> Result<Vec<Entry>, Fail> {
     let (signature, list) = text.split_once('\n').ok_or("the pack list is empty")?;
     let signature = unhex(signature.trim()).ok_or("the pack list has no signature")?;
@@ -92,8 +92,16 @@ fn parse(text: &str, keys: &[[u8; 32]]) -> Result<Vec<Entry>, Fail> {
     let mut newest: Vec<Entry> = Vec::new();
     for entry in list["packs"].as_array().ok_or("the pack list has no packs")?.iter().filter_map(entry) {
         match newest.iter_mut().find(|e| e.pack.id == entry.pack.id) {
-            Some(listed) if entry.pack.newer_than(&listed.pack) => *listed = entry,
-            Some(_) => {}
+            Some(listed) => {
+                let better = match (listed.pack.needs(), entry.pack.needs()) {
+                    (Some(_), None) => true,
+                    (None, Some(_)) => false,
+                    _ => entry.pack.newer_than(&listed.pack),
+                };
+                if better {
+                    *listed = entry;
+                }
+            }
             None => newest.push(entry),
         }
     }
@@ -133,11 +141,12 @@ pub fn read(home: PathBuf) {
     });
 }
 
-/// The ids in `list` that are not in `home`'s record. Without a record none is new: it starts with them all.
+/// The ids in `list` that are not in `home`'s record. Without a record none is new: it starts with them all. A pack that
+/// needs a newer ReRBR is neither: it is new to the player once theirs plays it.
 fn fresh(home: &Path, list: &[Entry]) -> Vec<String> {
     match fs::read_to_string(home.join(super::DIR).join(SEEN)) {
         Ok(seen) => {
-            let ids = list.iter().map(|e| &e.pack.id);
+            let ids = list.iter().filter(|e| e.pack.needs().is_none()).map(|e| &e.pack.id);
             ids.filter(|id| !seen.lines().any(|s| s == id.as_str())).cloned().collect()
         }
         Err(_) => {
@@ -150,7 +159,8 @@ fn fresh(home: &Path, list: &[Entry]) -> Vec<String> {
 /// Records the packs in `list` as seen, but for the `new` ones.
 fn record(home: &Path, list: &[Entry], new: &[String]) {
     let dir = home.join(super::DIR);
-    let seen = list.iter().map(|e| &e.pack.id).filter(|id| !new.contains(id));
+    let usable = list.iter().filter(|e| e.pack.needs().is_none());
+    let seen = usable.map(|e| &e.pack.id).filter(|id| !new.contains(id));
     let text: String = seen.map(|id| format!("{id}\n")).collect();
     let path = dir.join(SEEN);
     if let Err(e) = fs::create_dir_all(&dir).and_then(|()| fs::write(&path, text)) {
@@ -181,18 +191,18 @@ fn drop_parts(home: &Path, list: &[Entry]) {
     }
 }
 
-/// The versions in `list` that are newer than the `installed` ones.
+/// The versions in `list` that are newer than the `installed` ones and that this ReRBR plays.
 pub fn updates(list: &[Entry], installed: &[Manifest]) -> Vec<Entry> {
     let newer = |e: &&Entry| installed.iter().any(|m| m.id == e.pack.id && e.pack.newer_than(m));
-    list.iter().filter(newer).cloned().collect()
+    list.iter().filter(newer).filter(|e| e.pack.needs().is_none()).cloned().collect()
 }
 
 /// The stage the first start picks for the player.
 const FIRST_STAGE: &str = "playground";
 
-/// Whether the first start picks `pack` for the player: every car, and a stage to drive them on.
+/// Whether the first start picks `pack` for the player: every car this ReRBR plays, and a stage to drive them on.
 pub fn starter(pack: &Manifest) -> bool {
-    pack.kind == Kind::Car || pack.id == FIRST_STAGE
+    pack.needs().is_none() && (pack.kind == Kind::Car || pack.id == FIRST_STAGE)
 }
 
 /// The file of `picture`: the copy in `home`'s downloads, else the published one, kept once its hash is right.
@@ -322,13 +332,35 @@ mod tests {
     #[test]
     fn the_newest_usable_version_is_listed_from_a_list_we_signed() {
         let pack = |version: &str| (manifest(version, 1), "https://x/a.zip", 5, "ab".repeat(32));
-        let mut newer = pack("3.0.0");
-        newer.0 = newer.0.replace("0.1.0-alpha.1", "99.0.0");
+        let newer = |version: &str| {
+            let mut pack = pack(version);
+            pack.0 = pack.0.replace("0.1.0-alpha.1", "99.0.0");
+            pack
+        };
+        let other = |pack: (String, _, _, _)| (pack.0.replace("\"yard\"", "\"other\""), pack.1, pack.2, pack.3);
         let mut hash = pack("4.0.0");
         hash.3 = "../../x".into();
-        let (text, key) = signed(&[pack("1.9.0"), pack("1.10.0"), newer, hash, pack("1.2.0")]);
+        let (first, second) = (other(newer("1.0.0")), other(newer("2.0.0")));
+        let (text, key) = signed(&[
+            newer("2.0.0"),
+            pack("1.9.0"),
+            pack("1.10.0"),
+            newer("3.0.0"),
+            hash,
+            first,
+            pack("1.2.0"),
+            second,
+        ]);
         let list = parse(&text, &[[0; 32], key]).unwrap();
-        assert_eq!(list.iter().map(|e| e.pack.version.as_str()).collect::<Vec<_>>(), ["1.10.0"]);
+        let listed: Vec<_> = list.iter().map(|e| (&*e.pack.id, &*e.pack.version, e.pack.needs())).collect();
+        assert_eq!(listed, [("yard", "1.10.0", None), ("other", "2.0.0", Some("99.0.0"))]);
+        // One this ReRBR does not play is no update, no news and not picked for the player.
+        let blocked = &list[1..];
+        assert!(updates(blocked, &[Manifest { version: "1.0.0".into(), ..blocked[0].pack.clone() }]).is_empty());
+        assert!(!starter(&Manifest { kind: Kind::Car, ..blocked[0].pack.clone() }));
+        let home = crate::test_dir("official-needs");
+        assert!(fresh(&home, &[]).is_empty() && fresh(&home, blocked).is_empty());
+        fs::remove_dir_all(&home).unwrap();
         assert!(parse(&text, KEYS).unwrap_err().contains("signature is wrong"));
         assert!(parse(&text.replace("1.10.0", "1.11.0"), &[key]).unwrap_err().contains("signature is wrong"));
         assert!(parse("<html>\n</html>", &[key]).unwrap_err().contains("no signature"));

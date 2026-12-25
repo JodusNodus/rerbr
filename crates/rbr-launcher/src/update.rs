@@ -13,8 +13,8 @@ use crate::theme::{semibold, TEXT, TEXT_2};
 
 /// The published releases, newest first (drafts are not listed).
 const RELEASES: &str = "https://api.github.com/repos/JodusNodus/rerbr/releases?per_page=20";
-/// A release's page, before its tag.
-const PAGE: &str = "https://github.com/JodusNodus/rerbr/releases/tag/";
+/// The releases' page; a release's is `tag/` and its tag below it.
+const PAGE: &str = "https://github.com/JodusNodus/rerbr/releases/";
 
 /// A newer release: its tag and its notes (GitHub's Markdown).
 #[derive(Debug, PartialEq)]
@@ -51,6 +51,14 @@ pub fn link(ui: &mut Ui) {
     }
 }
 
+/// Shows the newer release: its popup, or the releases' page when the check has found none.
+pub fn show() {
+    match NEWER.get() {
+        Some(_) => OPEN.store(true, Ordering::Relaxed),
+        None => crate::crash::open(PAGE.as_ref()),
+    }
+}
+
 /// The popup with the newer release's notes and its download link, while it is open.
 pub fn popup(ctx: &egui::Context) {
     let Some(release) = NEWER.get() else {
@@ -63,7 +71,7 @@ pub fn popup(ctx: &egui::Context) {
     if !OPEN.load(Ordering::Relaxed) {
         return;
     }
-    let url = format!("{PAGE}{}", release.tag);
+    let url = format!("{PAGE}tag/{}", release.tag);
     let mut close = false;
     let subtitle = format!("You have {}", env!("CARGO_PKG_VERSION"));
     let result = kit::modal(
