@@ -540,6 +540,8 @@ struct Form {
     get_more: Option<get_page::GetMore>,
     /// The pack open in its own view over Get more.
     pack_view: Option<official::gallery::View>,
+    /// The packs picked on the first start's step three, by id; none before the player changes what it starts with.
+    picked_packs: Option<Vec<String>>,
     /// Content > Cars and Content > Stages.
     cars_page: cars_page::CarsPage,
     stages_page: stages_page::StagesPage,

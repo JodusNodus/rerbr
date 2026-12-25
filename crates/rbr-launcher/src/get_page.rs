@@ -169,7 +169,7 @@ impl Form {
     pub fn open_get_more(&mut self, what: GetMore) {
         // Over the first start's last step, it stays.
         self.page = match what {
-            _ if self.page == Page::Welcome => Page::Welcome,
+            _ if self.page.first_start() => self.page,
             GetMore::Cars | GetMore::Skins => Page::Cars,
             GetMore::Stages => Page::Stages,
             GetMore::Codrivers => Page::Codrivers,
@@ -199,7 +199,14 @@ impl Form {
                         kit::group_label(ui, "From ReRBR", None);
                         self.gallery_ui(ui, crate::official::Kind::Car);
                         community(ui, &about);
-                        self.cars_body(ui, &mut import);
+                        self.cars_body(ui);
+                        ui.add_space(8.0);
+                        kit::hint(
+                            ui,
+                            "ReRBR downloads each car's physics, model and sounds into your cars folder; the game \
+                             folder isn't changed. Have the files already?",
+                        );
+                        import = kit::link(ui, "Import them").clicked();
                     },
                     |ui| action = crate::gvrc::cars_footer_ui(&foot, ui),
                 );

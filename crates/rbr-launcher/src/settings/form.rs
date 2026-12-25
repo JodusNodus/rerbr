@@ -299,6 +299,7 @@ impl Form {
             setup_car: None,
             get_more: None,
             pack_view: None,
+            picked_packs: None,
             cars_page: Default::default(),
             stages_page: Default::default(),
             setup: SetupPage::new(settings.setups.clone()),

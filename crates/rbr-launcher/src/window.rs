@@ -339,8 +339,10 @@ impl App {
                     data_folder::Step::Reload => self.load(&gfx.window, gfx.device_type),
                     data_folder::Step::Stay => {}
                 }
-                // A new install folder: the form is loaded again (once the viewer has closed).
-                if self.form.as_ref().is_some_and(|f| f.reload && f.child.is_none()) {
+                // A new install folder: the form is loaded again (once the viewer has closed and a car download, which
+                // goes with the form, has ended).
+                let idle = |f: &Form| f.child.is_none() && f.adding_running().is_none();
+                if self.form.as_ref().is_some_and(|f| f.reload && idle(f)) {
                     self.load(&gfx.window, gfx.device_type);
                 }
                 if delay.is_zero() {
@@ -360,24 +362,26 @@ impl App {
     /// Loads the form from the settings file.
     pub fn load(&mut self, window: &Window, device_type: wgpu::DeviceType) {
         let settings = read_settings(&self.start.settings);
-        // The Add's notice and toast survive the reload that follows an NGP or a pack being added.
-        let kept = |f: &mut Form| (std::mem::take(&mut f.content.notice), f.content.toast.take());
+        // The Add's notice and toast, and the first start's picks, survive the reload that follows an NGP or a pack being
+        // added.
+        let kept =
+            |f: &mut Form| (std::mem::take(&mut f.content.notice), f.content.toast.take(), f.picked_packs.take());
         let kept = self.form.as_mut().map(kept);
         match load(&self.start, settings) {
             Ok(mut form) => {
                 form.apply_device_default(device_type);
-                (form.content.notice, form.content.toast) = kept.unwrap_or_default();
+                (form.content.notice, form.content.toast, form.picked_packs) = kept.unwrap_or_default();
                 form.set_monitor(window);
                 form.log_missing_programs();
-                let first = |form: &Form| if self.welcomed { Page::Welcome } else { form.first_page() };
+                let first = |form: &Form| if self.welcomed { Page::Pick } else { form.first_page() };
                 form.page = self.form.as_ref().map_or_else(|| first(&form), |f| f.page);
                 self.welcomed = false;
                 // The rally school is retail-only: a saved School page gives way disc-less.
                 if form.no_install && form.page == Page::School {
                     form.page = form.first_page();
                 }
-                // The first start's last step has its own Get cars….
-                if form.page != Page::Welcome {
+                // The first start offers them itself.
+                if !form.page.first_start() {
                     form.offer_cars();
                 }
                 self.form = Some(form);

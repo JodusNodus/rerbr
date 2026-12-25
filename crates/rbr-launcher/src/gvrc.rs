@@ -278,11 +278,15 @@ fn sizes_of(cars: &[Entry], cancel: &AtomicBool) -> HashMap<String, u64> {
     sizes.into_inner().unwrap()
 }
 
-/// The download size of `cars` as shown (`1.5 GB`), `None` unless every download's size is known.
-fn size_text(cars: &[Entry], sizes: Option<&HashMap<String, u64>>) -> Option<String> {
+/// The download size of `cars` in bytes, `None` unless every download's size is known.
+fn bytes_of(cars: &[Entry], sizes: Option<&HashMap<String, u64>>) -> Option<u64> {
     let sizes = sizes?;
-    let each: Option<Vec<u64>> = links(cars).iter().map(|u| sizes.get(*u).copied().filter(|&n| n > 0)).collect();
-    match each.map(|n| n.iter().sum::<u64>() >> 20)? {
+    links(cars).iter().map(|u| sizes.get(*u).copied().filter(|&n| n > 0)).sum()
+}
+
+/// [`bytes_of`] as shown (`1.5 GB`).
+fn size_text(cars: &[Entry], sizes: Option<&HashMap<String, u64>>) -> Option<String> {
+    match bytes_of(cars, sizes)? >> 20 {
         mb if mb >= 1024 => Some(format!("{:.1} GB", mb as f64 / 1024.0)),
         mb => Some(format!("{} MB", mb.max(1))),
     }
@@ -552,6 +556,17 @@ impl Form {
         }
     }
 
+    /// The cars ticked in the list and their size, when it is known.
+    pub fn picked_cars(&self) -> (Vec<Entry>, Option<u64>) {
+        let cars = self.cars_footer().wanted;
+        let size = bytes_of(&cars, self.downloads.sizes.as_ref());
+        (cars, size)
+    }
+
+    pub fn clear_picked_cars(&mut self) {
+        self.downloads.picked.clear();
+    }
+
     /// Does what the footer asked.
     pub fn apply_cars_action(&mut self, action: CarsAction) {
         match action {
@@ -564,9 +579,9 @@ impl Form {
         }
     }
 
-    /// The Get more cars modal's body: the list loading or its error, the progress and result of a download, and the
-    /// search, class and the table of the cars not added. `import` is set when its Import link is clicked.
-    pub fn cars_body(&mut self, ui: &mut egui::Ui, import: &mut bool) {
+    /// gvrc.de's list: that it is loading or its error, the progress and result of a download, and the search, class
+    /// and the table of the cars not added.
+    pub fn cars_body(&mut self, ui: &mut egui::Ui) {
         if self.downloads.list.is_none() && self.downloads.list_job.is_none() {
             self.downloads.list_job = Some(list_job());
         }
@@ -639,13 +654,6 @@ impl Form {
                 });
                 ui.add_space(10.0);
                 cars_table(ui, &shown, picked, sizes.as_ref());
-                ui.add_space(8.0);
-                kit::hint(
-                    ui,
-                    "ReRBR downloads each car's physics, model and sounds into your cars folder; the game folder \
-                     isn't changed. Have the files already?",
-                );
-                *import = kit::link(ui, "Import them").clicked();
             }
         }
         if reload {
@@ -697,7 +705,7 @@ pub fn cars_footer_ui(foot: &CarsFooter, ui: &mut egui::Ui) -> Option<CarsAction
     ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
         ui.spacing_mut().item_spacing.x = 12.0;
         let mut text = format!("{n} selected");
-        if let Some(size) = &foot.size {
+        if let Some(size) = foot.size.as_ref().filter(|_| n > 0) {
             text += &format!(" · {size}");
         }
         ui.label(egui::RichText::new(text).color(TEXT_2));
@@ -725,7 +733,8 @@ fn columns(width: f32) -> [f32; 5] {
     [40.0, width * 0.46, width * 0.61, width * 0.70, width * 0.88]
 }
 
-/// The table: a header, then a row per car in a scroll area of its own. Ticked rows are tinted.
+/// The table: a header, then a row per car; its page scrolls, as a scroll area in another one gets little height. Ticked
+/// rows are tinted.
 fn cars_table(ui: &mut egui::Ui, shown: &[&Entry], picked: &mut HashSet<String>, sizes: Option<&HashMap<String, u64>>) {
     let width = ui.available_width();
     let cols = columns(width);
@@ -742,7 +751,7 @@ fn cars_table(ui: &mut egui::Ui, shown: &[&Entry], picked: &mut HashSet<String>,
         let font = egui::FontId::new(11.5, medium());
         painter.text(at(x), align, text, font, TEXT_3);
     }
-    egui::ScrollArea::vertical().id_salt("gvrc cars").max_height(300.0).auto_shrink([false, true]).show(ui, |ui| {
+    ui.scope(|ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
         for car in shown {
             let on = picked.contains(&car.physics);
@@ -754,11 +763,11 @@ fn cars_table(ui: &mut egui::Ui, shown: &[&Entry], picked: &mut HashSet<String>,
                 };
             }
         }
-        if shown.is_empty() {
-            ui.add_space(8.0);
-            ui.label(egui::RichText::new("No cars match.").color(TEXT_2));
-        }
     });
+    if shown.is_empty() {
+        ui.add_space(8.0);
+        ui.label(egui::RichText::new("No cars match.").color(TEXT_2));
+    }
 }
 
 /// One car's row (32 px): tick box, name, class, year, drive and size.

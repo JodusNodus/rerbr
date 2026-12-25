@@ -187,13 +187,12 @@ pub fn updates(list: &[Entry], installed: &[Manifest]) -> Vec<Entry> {
     list.iter().filter(newer).cloned().collect()
 }
 
-/// The packs the first start offers, in this order: a car, and a stage to drive it on.
-const STARTER: [&str; 2] = ["vw-golf-ii-gti-16v-gra", "playground"];
+/// The stage the first start picks for the player.
+const FIRST_STAGE: &str = "playground";
 
-/// The [`STARTER`] packs in `list` of which there is no version among the `installed` ones.
-pub fn starter(list: &[Entry], installed: &[Manifest]) -> Vec<Entry> {
-    let wanted = STARTER.iter().filter(|id| !installed.iter().any(|m| m.id == **id));
-    wanted.filter_map(|id| list.iter().find(|e| e.pack.id == *id)).cloned().collect()
+/// Whether the first start picks `pack` for the player: every car, and a stage to drive them on.
+pub fn starter(pack: &Manifest) -> bool {
+    pack.kind == Kind::Car || pack.id == FIRST_STAGE
 }
 
 /// The file of `picture`: the copy in `home`'s downloads, else the published one, kept once its hash is right.
@@ -439,13 +438,11 @@ mod tests {
     }
 
     #[test]
-    fn the_starter_set_is_the_car_then_the_stage_that_are_not_here() {
-        let ids = |packs: &[Entry]| packs.iter().map(|e| e.pack.id.clone()).collect::<Vec<_>>();
-        let list = stages(&["other", STARTER[1], STARTER[0]]);
-        assert_eq!(ids(&starter(&list, &[])), STARTER);
-        let car = list[2].pack.clone();
-        assert_eq!(ids(&starter(&list, std::slice::from_ref(&car))), [STARTER[1]]);
-        assert!(starter(&list[..1], &[]).is_empty(), "not published");
+    fn the_first_start_picks_every_car_and_one_stage() {
+        let mut list = stages(&["other", FIRST_STAGE, "car"]);
+        list[2].pack.kind = Kind::Car;
+        let picked: Vec<bool> = list.iter().map(|e| starter(&e.pack)).collect();
+        assert_eq!(picked, [false, true, true]);
     }
 
     #[test]

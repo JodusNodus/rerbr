@@ -80,10 +80,13 @@ impl Form {
         self.content.job = Some(Job::start(move |report, cancel| Ok(work(report, cancel))));
     }
 
-    /// Makes `outcomes` the last import; on any page but Import, a toast says them too.
+    /// Makes `outcomes` the last import; on any page but Import, a toast says them too. The first start's steps show what
+    /// was added themselves: there it says only what was not, and has no link away.
     fn show_import(&mut self, outcomes: Vec<Outcome>) {
-        self.content.toast = (self.page != Page::Import)
-            .then(|| Toast { lines: outcomes.iter().map(|o| (o.ok(), o.line())).collect(), import: true });
+        let first = self.page.first_start();
+        let lines: Vec<_> = outcomes.iter().filter(|o| !(first && o.ok())).map(|o| (o.ok(), o.line())).collect();
+        self.content.toast =
+            (self.page != Page::Import && !lines.is_empty()).then_some(Toast { lines, import: !first });
         self.content.notice = outcomes;
     }
 
