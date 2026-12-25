@@ -17,8 +17,9 @@ struct Frame {
     // `Superbowl_Scale` for the backdrop, else 1).
     fog_range: vec4<f32>,
     // x 1 when the sky's draw lays the volumetric clouds' image over the sky (`cloud_volume_over`, the main view), 2
-    // their dome (`cloud_dome_over`, the reflections and mirrors); y 1 for the probes, whose sky shows no sun's disc
-    // (`sky`); z the textures' mip bias when the temporal anti-aliasing upscales the frame (`Renderer::upscale_bias`);
+    // their dome (`cloud_dome_over`, the reflections and mirrors); y 1 for the cubes the car mirrors, whose sky shows no
+    // stars (`starry`), 2 for the probes, whose sky shows neither those nor the sun's and moon's discs (`sky`); z the
+    // textures' mip bias when the temporal anti-aliasing upscales the frame (`Renderer::upscale_bias`);
     // w for the backdrop, how near the eye it is drawn at the least (`BACKDROP_NEAR`), else 0.
     haze: vec4<f32>,
     zenith: vec4<f32>,
@@ -3503,7 +3504,7 @@ fn sky(dir: vec3<f32>, ground: f32) -> vec3<f32> {
         var glow = 0.9 * pow(toward, 3000.0) + 0.3 * pow(toward, 200.0);
         // Not in the probes: of their few texels one or none held it, and their blurred levels were its light, with a
         // hard edge, on the cabin's faces and metals that the sun itself does not reach.
-        var disc = select(sun_disc(mu), 0.0, frame.haze.y != 0.0);
+        var disc = select(sun_disc(mu), 0.0, frame.haze.y > 1.0);
         let shown = capped(PI * frame.day_sun.rgb / SUN_SOLID_ANGLE);
         // The sun's true elevation: no disc once it has set, and the light is the moon's.
         if (frame.skylight.y < -0.005) {
