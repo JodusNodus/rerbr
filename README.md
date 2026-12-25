@@ -93,7 +93,7 @@ Development happens mostly on macOS and Linux, so Windows may have more bugs for
 1. **Download** your system's file from the newest [release](https://github.com/JodusNodus/rerbr/releases).
    Nothing else needs installing, and none of it is signed:
    - **Windows** 10 or later, x86_64: extract the `.zip` and start `rerbr.exe`. At "Windows protected your PC",
-     press **More info**, then **Run anyway**.
+     press **More info**, then **Run anyway**. When a newer version is out, ReRBR offers to install it itself.
    - **macOS** 11 or later, Apple silicon: drag ReRBR from the `.dmg` to Applications. The first time macOS blocks
      it: press **Done**, then **Open Anyway** in System Settings → Privacy & Security.
    - **Linux** x86_64: `chmod +x` the `.AppImage` and start it. It needs FUSE 2 or 3; without it, add

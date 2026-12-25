@@ -23,8 +23,8 @@ type Fail = String;
 /// The list, as committed: the account's GitHub Pages redirect to its owner's own domain. `RERBR_CATALOGUE` names
 /// another one, for trying it before it is published: it needs our signature too.
 const URL: &str = "https://raw.githubusercontent.com/JodusNodus/rerbr-content/main/catalogue.txt";
-/// The Ed25519 keys whose signature the list may have.
-const KEYS: &[[u8; 32]] = &[[
+/// The Ed25519 keys whose signature the list may have, and a release's `update.txt` (`update::install`).
+pub const KEYS: &[[u8; 32]] = &[[
     0xde, 0xcc, 0x1d, 0x18, 0x4f, 0x51, 0x8e, 0xc4, 0x72, 0x92, 0x96, 0xed, 0xe0, 0x8f, 0xef, 0x04, 0xac, 0xc8, 0x25,
     0xe9, 0xe1, 0xb0, 0xae, 0x82, 0x47, 0x2e, 0x83, 0x41, 0x04, 0x1a, 0x6b, 0xc8,
 ]];
@@ -65,20 +65,8 @@ pub static READING: AtomicBool = AtomicBool::new(false);
 /// The newest version of each pack in the list `text` this launcher can use: its first line is the signature of the
 /// rest, in hex, by one of `keys`. A pack made for a newer ReRBR is left out.
 fn parse(text: &str, keys: &[[u8; 32]]) -> Result<Vec<Entry>, Fail> {
-    let (signature, list) = text.split_once('\n').ok_or("the pack list is empty")?;
-    let signature = unhex(signature.trim()).ok_or("the pack list has no signature")?;
-    let signed = |key: &[u8; 32]| {
-        let key = ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, key);
-        key.verify(list.as_bytes(), &signature).is_ok()
-    };
-    if !keys.iter().any(signed) {
-        return Err("the pack list's signature is wrong".into());
-    }
-    let list: serde_json::Value = serde_json::from_str(list).map_err(|e| format!("the pack list: {e}"))?;
+    let list = signed_json(text, keys).map_err(|e| format!("the pack list {e}"))?;
     let url = |value: &serde_json::Value| value["url"].as_str().map(str::to_owned);
-    let hash = |value: &serde_json::Value| {
-        value["sha256"].as_str().filter(|h| h.len() == 64 && unhex(h).is_some()).map(str::to_owned)
-    };
     let picture = |value: &serde_json::Value| Some(Picture { url: url(value)?, sha256: hash(value)? });
     let entry = |value: &serde_json::Value| {
         Some(Entry {
@@ -99,6 +87,25 @@ fn parse(text: &str, keys: &[[u8; 32]]) -> Result<Vec<Entry>, Fail> {
     }
     newest.sort_by_key(|e| e.pack.name.to_lowercase());
     Ok(newest)
+}
+
+/// The JSON of `text`, whose first line is the signature of the rest, in hex, by one of `keys`.
+pub fn signed_json(text: &str, keys: &[[u8; 32]]) -> Result<serde_json::Value, Fail> {
+    let (signature, json) = text.split_once('\n').ok_or("is empty")?;
+    let signature = unhex(signature.trim()).ok_or("has no signature")?;
+    let signed = |key: &[u8; 32]| {
+        let key = ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, key);
+        key.verify(json.as_bytes(), &signature).is_ok()
+    };
+    if !keys.iter().any(signed) {
+        return Err("has a wrong signature".into());
+    }
+    serde_json::from_str(json).map_err(|e| format!("is no JSON: {e}"))
+}
+
+/// The SHA-256 in `value`.
+pub fn hash(value: &serde_json::Value) -> Option<String> {
+    value["sha256"].as_str().filter(|h| h.len() == 64 && unhex(h).is_some()).map(str::to_owned)
 }
 
 fn unhex(text: &str) -> Option<Vec<u8>> {
@@ -213,32 +220,39 @@ pub fn picture(home: &Path, picture: &Picture) -> Result<Vec<u8>, Fail> {
     Ok(bytes)
 }
 
-/// The whole archive of `entry` in `home`'s downloads, its hash checked.
-fn download(home: &Path, entry: &Entry, report: Report<'_>, cancel: &AtomicBool) -> Result<PathBuf, Fail> {
-    let dir = home.join(super::DIR).join(DOWNLOADS);
+/// The whole archive at `url`, of `size` bytes, in the folder `dir`, its hash checked. One cut short goes on where it
+/// stopped.
+pub fn download(
+    dir: &Path,
+    url: &str,
+    size: u64,
+    sha256: &str,
+    report: Report<'_>,
+    cancel: &AtomicBool,
+) -> Result<PathBuf, Fail> {
     // Named by the hash: a part of another archive is never gone on with.
-    let path = dir.join(format!("{}.zip", entry.sha256));
+    let path = dir.join(format!("{sha256}.zip"));
     if path.exists() {
         return Ok(path);
     }
-    fs::create_dir_all(&dir).map_err(with_path(&dir))?;
+    fs::create_dir_all(dir).map_err(with_path(dir))?;
     let part = path.with_extension("part");
     let mut file = OpenOptions::new().create(true).append(true).open(&part).map_err(with_path(&part))?;
     let have = file.metadata().map_err(with_path(&part))?.len();
-    let mut count = Counter { step: "Downloading", done: have, total: entry.size, report, cancel };
+    let mut count = Counter { step: "Downloading", done: have, total: size, report, cancel };
     count.add(0)?;
     let agent = gvrc::agent();
-    while count.done < entry.size {
-        let range = format!("bytes={}-{}", count.done, (count.done + PART).min(entry.size) - 1);
+    while count.done < size {
+        let range = format!("bytes={}-{}", count.done, (count.done + PART).min(size) - 1);
         let error = |e: &dyn std::fmt::Display| format!("the download stopped: {e}. Start it again to go on");
-        let mut response = agent.get(&entry.url).header("Range", range).call().map_err(|e| error(&e))?;
+        let mut response = agent.get(url).header("Range", range).call().map_err(|e| error(&e))?;
         // A server that gives no parts sends the whole archive.
         if response.status() != 206 {
             file.set_len(0).map_err(with_path(&part))?;
             count.done = 0;
         }
         let before = count.done;
-        let mut body = response.body_mut().as_reader().take(entry.size - count.done);
+        let mut body = response.body_mut().as_reader().take(size - count.done);
         let mut buffer = vec![0; 64 << 10];
         loop {
             let n = body.read(&mut buffer).map_err(|e| error(&e))?;
@@ -255,7 +269,7 @@ fn download(home: &Path, entry: &Entry, report: Report<'_>, cancel: &AtomicBool)
     drop(file);
     let mut hash = Sha256::new();
     File::open(&part).and_then(|mut f| io::copy(&mut f, &mut hash)).map_err(with_path(&part))?;
-    if format!("{:x}", hash.finalize()) != entry.sha256 {
+    if format!("{:x}", hash.finalize()) != sha256 {
         fs::remove_file(&part).map_err(with_path(&part))?;
         return Err("the download is not the published file; it was removed".into());
     }
@@ -280,7 +294,9 @@ fn install(home: &Path, path: &Path, report: Report<'_>, cancel: &AtomicBool) ->
 pub fn get(home: &Path, entry: &Entry, report: Report<'_>, cancel: &AtomicBool) -> Outcome {
     let name = &entry.pack.name;
     let report: Report<'_> = &|p| report(&Progress { subject: name.clone(), ..p.clone() });
-    let done = download(home, entry, report, cancel).and_then(|path| install(home, &path, report, cancel));
+    let dir = home.join(super::DIR).join(DOWNLOADS);
+    let path = download(&dir, &entry.url, entry.size, &entry.sha256, report, cancel);
+    let done = path.and_then(|path| install(home, &path, report, cancel));
     match done {
         Ok(done) => {
             let goto = match done.now.kind {
@@ -329,8 +345,8 @@ mod tests {
         let (text, key) = signed(&[pack("1.9.0"), pack("1.10.0"), newer, hash, pack("1.2.0")]);
         let list = parse(&text, &[[0; 32], key]).unwrap();
         assert_eq!(list.iter().map(|e| e.pack.version.as_str()).collect::<Vec<_>>(), ["1.10.0"]);
-        assert!(parse(&text, KEYS).unwrap_err().contains("signature is wrong"));
-        assert!(parse(&text.replace("1.10.0", "1.11.0"), &[key]).unwrap_err().contains("signature is wrong"));
+        assert!(parse(&text, KEYS).unwrap_err().contains("has a wrong signature"));
+        assert!(parse(&text.replace("1.10.0", "1.11.0"), &[key]).unwrap_err().contains("has a wrong signature"));
         assert!(parse("<html>\n</html>", &[key]).unwrap_err().contains("no signature"));
     }
 

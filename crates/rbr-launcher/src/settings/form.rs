@@ -453,6 +453,7 @@ impl Form {
             marker,
             child: None,
             crash: Default::default(),
+            update: Default::default(),
             status: String::new(),
             sound_problem: None,
             bindings: settings.bindings.clone(),
