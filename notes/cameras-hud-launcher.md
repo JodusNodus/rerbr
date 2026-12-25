@@ -528,8 +528,8 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   spec's setup param may list discrete `values` (`SetupParam.values`, filled by `rbr-ngp-car` from the rows
   `FinalDriveOptionsMin..Max` x `DropGearOptionsMin..Max` select, per surface where the options file differs): the page shows
   it as a choice (−/+ step through the list, the car's own value among them, a set within 0.5 % of it standing for it (G); one
-  set is no row): the final drive (90 of the 102 RSF packs offer 2 to 3 sets; the Fiesta Rally2 one, so no row; the Golf's
-  are its own 3.667, 4.410 and 5.331, the reference pack's drop rows, so shorter sets than its own). A spec with no list has
+  set is no row): the final drive (90 of the 102 RSF packs offer 2 to 3 sets; the Fiesta Rally2 one, so no row; our
+  cars' lists are their own, and NGP's page offers two or three of them, `ngp-fill.md`). A spec with no list has
   no final drive row. `meta` is the table that names a path (group, label, unit, scale):
   springs and bars N/mm, dampers N s/mm, ride heights mm, camber and toe degrees, pressures kPa, brake pressure bar, a front
   brake share %, diffs N m and %, steering wheel lock degrees; an unknown path shows raw in SI. Left and right are separate.

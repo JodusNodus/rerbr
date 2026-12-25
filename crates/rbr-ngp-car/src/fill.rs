@@ -410,28 +410,33 @@ fn write_shift_tables(e: &mut Edit, ratios: &[f64], limiter: f64) -> Result<(), 
     Ok(())
 }
 
-/// `r_<surface>.lsp`: the gear rows (`ratios`: reverse, then the gears), the final drive and the drop gear in the slots of `layout`.
+/// `r_<surface>.lsp`: the gear rows (`ratios`: reverse, then the gears), the final drive and the drop gears in the slots of
+/// `layout`.
 /// Reverse is a negative row in NGP (the packs' `GearList01Gear -32`): the car drives backwards by it, so it is written
 /// negative whichever sign `ratios[0]` has (the core holds its magnitude).
-fn write_gear_rows(e: &mut Edit, ratios: &[f64], final_drive: f64, layout: &gears::Layout) -> Result<(), String> {
-    e.num(&["DriveOptions"], "Gears", layout.rows as f64)?;
+fn write_gear_rows(e: &mut Edit, ratios: &[f64], layout: &gears::Layout) -> Result<(), String> {
+    let mut row = |slot: usize, pinion: i32, gear: i32| {
+        e.set(&["DriveOptions"], &format!("GearList{slot:02}Pinion"), &pinion.to_string())?;
+        e.set(&["DriveOptions"], &format!("GearList{slot:02}Gear"), &gear.to_string())
+    };
     for (i, ratio) in ratios.iter().copied().enumerate() {
         // Slot 1 reverse, slot 2 neutral, slots 3.. the gears.
         let slot = if i == 0 { 1 } else { i + 2 };
         let (p, g) = teeth(if i == 0 { -ratio.abs() } else { ratio });
-        e.set(&["DriveOptions"], &format!("GearList{slot:02}Pinion"), &p.to_string())?;
-        e.set(&["DriveOptions"], &format!("GearList{slot:02}Gear"), &g.to_string())?;
+        row(slot, p as i32, g)?;
     }
     // The final drive is two rows in series: the final drive's (gear / pinion), here 1:1, and the drop gear's (pinion /
     // gear), which carries all of it.
-    let (p, g) = teeth(final_drive);
-    for (what, slot, pinion, gear) in
-        [("FinalDrive", layout.final_id, 25, 25), ("DropGear", layout.drop_id, g, p as i32)]
-    {
-        e.set(&["DriveOptions"], &format!("GearList{slot:02}Pinion"), &pinion.to_string())?;
-        e.set(&["DriveOptions"], &format!("GearList{slot:02}Gear"), &gear.to_string())?;
-        e.num(&["DriveOptions"], &format!("{what}OptionsMin"), slot as f64)?;
-        e.num(&["DriveOptions"], &format!("{what}OptionsMax"), slot as f64)?;
+    row(layout.final_id as usize, 25, 25)?;
+    for &(slot, final_drive) in &layout.drops {
+        let (p, g) = teeth(final_drive);
+        row(slot as usize, g, p as i32)?;
+    }
+    let drops = [layout.final_id + 1, layout.final_id + layout.drops.len() as u32];
+    e.num(&["DriveOptions"], "Gears", layout.rows as f64)?;
+    for (what, [first, last]) in [("FinalDrive", [layout.final_id; 2]), ("DropGear", drops)] {
+        e.num(&["DriveOptions"], &format!("{what}OptionsMin"), f64::from(first))?;
+        e.num(&["DriveOptions"], &format!("{what}OptionsMax"), f64::from(last))?;
     }
     Ok(())
 }
@@ -1502,14 +1507,15 @@ fn apply(car: &Car, stances: [Option<Stance>; 2], pack: &mut PackEdit) -> Result
                 })
             })
         };
-        let gear_layout = gears::layout(gears)?;
+        let final_drive = car.driveline.final_drive.ok_or("no final drive in the core")?;
+        let choices = car.setup.get("driveline.final_drive").and_then(|p| p.values.as_deref()).unwrap_or_default();
+        let gear_layout = gears::layout(gears, final_drive, choices)?;
         if s == "tarmac" {
             pack.report.notes.push(format!(
                 "{gears} gears in rows 3 to {}; final drive in slot {}, drop gear in slot {}",
                 gear_layout.rows, gear_layout.final_id, gear_layout.drop_id
             ));
         }
-        let final_drive = car.driveline.final_drive.ok_or("no final drive in the core")?;
         pack.edit(&format!("r_{s}.lsp"), |e| {
             if let Some(cg_y) = cg_y {
                 let [_, _, z] = e.vec3(&["CarOptions"], "vecCenterOfGravity")?;
@@ -1603,7 +1609,7 @@ fn apply(car: &Car, stances: [Option<Stance>; 2], pack: &mut PackEdit) -> Result
             let ratios: Vec<f64> = std::iter::once(car.driveline.reverse_ratio.unwrap_or(0.0))
                 .chain(car.driveline.gear_ratios.iter().copied())
                 .collect();
-            write_gear_rows(e, &ratios, final_drive, &gear_layout)?;
+            write_gear_rows(e, &ratios, &gear_layout)?;
             Ok(())
         })?;
 
@@ -1759,8 +1765,8 @@ mod adapter_tests {
         for gears in 4..=8usize {
             let [mut r, mut d, mut c] = synthetic(5, 11);
             let ratios: Vec<f64> = std::iter::once(-3.3).chain((0..gears).map(|i| 3.6 - 0.4 * i as f64)).collect();
-            let layout = gears::layout(gears).unwrap();
-            write_gear_rows(&mut r, &ratios, 4.1, &layout).unwrap();
+            let layout = gears::layout(gears, 4.1, &[]).unwrap();
+            write_gear_rows(&mut r, &ratios, &layout).unwrap();
             write_gear_ids(&mut d, &layout).unwrap();
             write_shift_tables(&mut c, &ratios[1..], 7000.0).unwrap();
             let get = |e: &Edit, path: &[&str], k: &str| e.get_f64(path, k).unwrap();
@@ -1799,9 +1805,9 @@ mod adapter_tests {
     #[test]
     fn reverse_is_a_negative_row_from_the_core_s_magnitude() {
         let [mut r, ..] = synthetic(5, 11);
-        let layout = gears::layout(5).unwrap();
+        let layout = gears::layout(5, 4.1, &[]).unwrap();
         // The core holds reverse's magnitude (`driveline.reverse_ratio`): NGP's row must still drive backwards.
-        write_gear_rows(&mut r, &[3.3, 3.6, 2.5, 1.8, 1.3, 1.0], 4.1, &layout).unwrap();
+        write_gear_rows(&mut r, &[3.3, 3.6, 2.5, 1.8, 1.3, 1.0], &layout).unwrap();
         let o = ["DriveOptions"];
         let (pinion, gear) = (r.get_f64(&o, "GearList01Pinion").unwrap(), r.get_f64(&o, "GearList01Gear").unwrap());
         assert!(gear < 0.0 && ((gear / pinion).abs() / 3.3 - 1.0).abs() < 0.02, "reverse row {gear} / {pinion}");

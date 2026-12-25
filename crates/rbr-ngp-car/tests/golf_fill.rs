@@ -116,6 +116,19 @@ fn each_surface_is_filled_with_its_own_car_and_its_ranges_hold_the_defaults() {
         let reverse = get(&format!("r_{s}.lsp"), "DriveOptions", "GearList01Gear");
         assert!(reverse < 0.0, "{s}: reverse row {reverse}");
     }
+    // The drop gears to choose among are the car's own final drives, the one it drives on among them.
+    for s in ["tarmac", "gravel", "snow"] {
+        let own = stated.resolve(stated.variant_for(s), stated.default_setup_for(s)).unwrap();
+        let list = own.setup["driveline.final_drive"].values.as_ref().unwrap();
+        let option = |key: &str| get(&format!("r_{s}.lsp"), "DriveOptions", key);
+        let ratio = |id: u32| option(&format!("GearList{id:02}Pinion")) / option(&format!("GearList{id:02}Gear"));
+        let near = |a: f64, b: f64| (a / b - 1.0).abs() < 0.003;
+        let ids = option("DropGearOptionsMin") as u32..=option("DropGearOptionsMax") as u32;
+        assert_eq!(ids.clone().count(), 3, "{s}");
+        assert!(ids.clone().all(|id| list.iter().any(|&f| near(ratio(id), f))), "{s}: {list:?}");
+        let id = get(&format!("setups/d_{s}.lsp"), "Drive", "DropGearId") as u32;
+        assert!(ids.contains(&id) && near(ratio(id), own.driveline.final_drive.unwrap()), "{s}: {}", ratio(id));
+    }
     // Each surface's running pressures are the spec's own (its default setups state them), so the page shows what the
     // car runs.
     let pressure = |s: &str, tyre: &str| get(&format!("setups/d_{s}.lsp"), tyre, "Pressure");
