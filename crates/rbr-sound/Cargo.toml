@@ -22,9 +22,12 @@ rbr-engine = { path = "../rbr-engine" }
 rbr-formats = { path = "../rbr-formats" }
 rbr-gameplay = { path = "../rbr-gameplay" }
 rbr-recording = { path = "../rbr-recording" }
-cpal = "0.15"
+cpal = "0.18"
 hound = "3.5"
 lewton = "0.10"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
 
 [dev-dependencies]
 rbr-car-spec = { path = "../rbr-car-spec", features = ["fixture"] }
