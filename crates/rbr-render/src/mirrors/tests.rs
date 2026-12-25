@@ -112,9 +112,14 @@ fn mirrors_are_set_for_the_driver() {
     // The door mirror shows what lies behind, a little outward (the flank at its inner edge) and below the horizon.
     let out = shown(door, EYE);
     assert!(out.z > 0.995 && (0.0..0.08).contains(&out.x) && (-0.03..0.0).contains(&out.y), "{out}");
-    // The centre one straight back, down through the rear window.
+    // The centre one straight back, down through the rear window, the horizon half way up its upper half; a tall glass
+    // no further down than [`CENTRE_DOWN`].
     let out = shown(centre, EYE);
-    assert!(out.x.abs() < 1e-5 && (out.y + CENTRE_DOWN.sin()).abs() < 1e-5 && out.z > 0.99, "{out}");
+    let half = (0.03 / centre.centre.distance(EYE)).atan();
+    assert!(out.x.abs() < 1e-5 && (out.y + (0.5 * half).sin()).abs() < 5e-4 && out.z > 0.99, "{out} {half}");
+    let mut tall = Glass { half: Vec2::new(0.1, 0.06), ..centre.clone() };
+    tall.aim(EYE);
+    assert!((shown(&tall, EYE).y + CENTRE_DOWN.sin()).abs() < 1e-5);
     // A seat moved sets them anew; the glass on the car's right looks out to the right.
     let mut right = Glass { centre: door.centre * Vec3::new(-1.0, 1.0, 1.0), ..door.clone() };
     right.aim(EYE + Vec3::new(0.1, 0.05, 0.1));

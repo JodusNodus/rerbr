@@ -2958,7 +2958,8 @@ cap at `MOST` (`mirrors::view`; 100 % is the size before). Without them, `--deta
   showed only the car): the image is reflected across the plane through the glass's centre that sends the cockpit
   eye's line back along the car, not across the glass as modelled. A door mirror's line goes outward by 0.75 of the
   glass's half width as the eye sees it and down by 0.3 of its half height (the flank at the inner edge, the horizon
-  above the middle); the centre one straight back, 2 degrees down. Set at load and again when the seat is nudged
+  above the middle); the centre one straight back, 2 degrees down but at most half its half height (the horizon was
+  off the A110's 5 cm glass, which spans 1.5 degrees either way). Set at load and again when the seat is nudged
   (`camera_prefs::Session::apply`). The glass samples the image where it lies on screen (the view before the
   reflection), and the image starts 3 cm plus the glass's reach before the plane (its housing left out).
   As modelled (99 added packs, 50 RSF and retail, 235 door mirrors): 52 showed only the car, 98 looked over 15 degrees
