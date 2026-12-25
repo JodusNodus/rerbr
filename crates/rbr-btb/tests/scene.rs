@@ -87,6 +87,7 @@ fn rerbr_effect_reads_every_input_on_the_diffuse_uv_set() {
         light: [1.0; 2],
         bump_uv: false,
         sheen: None,
+        water: None,
         grass: scene::Grass::None,
         layers: None,
     };

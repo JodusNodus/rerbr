@@ -423,6 +423,11 @@ Evidence: the reverse-engineering report of `rbr_rx.dll` (Q2). Code: `rbr_btb::s
   decision 2026-12-17: installed imports keep their look unimported; a new writer gives its strength). The retail roads' rough dielectric (sky reflection, GGX sun) on the
   bumped normal, drawn where the collision surface under the vertex is tarmac (`Vertex::wet`, `puddles::mark_roads`), in
   place of the highlight there. Needs the own light; the viewer marks the roads for it without the grass.
+- `ReRbrWater=<u>,<v>` (ReRBR's own; decimal points): the mesh is drawn as the original stages' flowing water
+  (`scene::Material::water`, `water_flowing` in `water.wgsl`, with its reflections), in place of the section's textures, which
+  a ReRBR without the key draws. The pair is UV set 0's scroll in coordinates a second (`0.0,0.0` still water); UV set 2's u
+  is 0 at the shore, where the water fades out, and 1 in open water. Draw only: what a wheel meets is the collision
+  surface under it (157, `Water_Surface`, splashes). The Playground's river and pool use it.
 - `ReRbrLayerDiffuse`, `ReRbrLayerMask` (file names), `ReRbrLayerDetail=a,b,c,d` (four names), `ReRbrLayerScale=` (eight numbers, the
   `(u, v)` multiplier of each detail, decimal points), `ReRbrLayerMagic=` and, for details in world space,
   `ReRbrLayerWorld=ox,oz` (ReRBR's own, with `ReRbrEffect`; `scene::Layers`, `stage::Layers`, `layered` in `shader.wgsl`): an Assetto Corsa
