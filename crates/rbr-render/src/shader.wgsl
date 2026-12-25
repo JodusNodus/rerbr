@@ -1339,7 +1339,18 @@ fn rim_layer(metal: f32, nr: vec3<f32>, view: vec3<f32>, mirrored: vec3<f32>, co
 // A lit draw's colour (`lit_class` 1 to 4: the car's paint, glass, lit lamps and cracks, the characters), with
 // `under_cloud` of the sun taken by a cloud. Never water nor a sky face, with no specular map, and no
 // lamps' light on it (`lamp_sum` is the stage's).
+// The drawn triangle's own normal, toward the eye, which the smooth `normal` leaves: a plane's depth (`near / w`) is
+// linear over the screen. The derivatives of `world` lose a near face's millimetres.
+fn flat_normal(v: VertexOut) -> vec3<f32> {
+    let m = transpose(frame.view_projection);
+    let off = v.world - frame.eye.xyz;
+    let ndc = vec2<f32>(dot(m[0].xyz, off), dot(m[1].xyz, off)) / dot(m[3].xyz, off);
+    let step = vec2<f32>(dpdx(v.clip.z) / dpdx(ndc.x), dpdy(v.clip.z) / dpdy(ndc.y));
+    return -normalize(m[0].xyz * step.x + m[1].xyz * step.y + m[3].xyz * (v.clip.z - dot(step, ndc)));
+}
+
 fn shade_car(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
+    let flat = flat_normal(v);
     let first = textureSampleBias(texture0, texture_sampler, v.uv0, texture_bias());
     if (PERF_SHADE == 1.0) {
         var a = first.a;
@@ -1377,8 +1388,8 @@ fn shade_car(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
     var shadowed = 0.0;
     if (lit_class() == 4u || dot(n, -frame.sun.xyz) > 0.0) {
         let cabin = cabin_set(v);
-        let face = select(vec3<f32>(0.0), normalize(v.normal) * select(-1.0, 1.0, front), cabin);
-        shadowed = car_shadow_of(v.world, face, !(CABIN_LOW && in_car() && cabin));
+        let face = normalize(v.normal) * select(-1.0, 1.0, front);
+        shadowed = car_shadow_of(v.world, face, select(flat, face, cabin), cabin, !(CABIN_LOW && in_car() && cabin));
     }
     let view = normalize(frame.eye.xyz - v.world);
     // A window's crack (ours): its normal from the crack texture's alpha, and the facets' glint in the sun.
@@ -3222,7 +3233,7 @@ fn vs_shadow(v: VertexIn) -> @builtin(position) vec4<f32> {
 // map's far side (the ground beyond the car) compare at its far plane, so they are shadowed wherever the car is in the
 // map.
 fn car_shadow(world: vec3<f32>) -> f32 {
-    return car_shadow_of(world, vec3<f32>(0.0), true);
+    return car_shadow_of(world, vec3<f32>(0.0), vec3<f32>(0.0), false, true);
 }
 
 // How far before a face the car's shadow map must hold a caster to shade it, as shares of the map's range (some 6 m):
@@ -3231,10 +3242,12 @@ fn car_shadow(world: vec3<f32>) -> f32 {
 // grazes keeps the 12 mm). At 12 mm the sun and the moon lit the linings through the roof and the pillars, which lie that
 // near them.
 const CAR_SHADOW_BIAS: vec2<f32> = vec2<f32>(0.002, 0.00017);
+// The most of it that goes on top on the paint, 80 mm: with more, a face the sun grazes loses its neighbours' shadow.
+const CAR_SHADOW_APART: f32 = 0.014;
 
 // `car_shadow` on a cabin's `face` (its normal toward the eye; zero for any other surface); or past the range's answer
 // one filtered compare (not `soft`; `CABIN_LOW`'s interior set).
-fn car_shadow_of(world: vec3<f32>, face: vec3<f32>, soft: bool) -> f32 {
+fn car_shadow_of(world: vec3<f32>, face: vec3<f32>, flat: vec3<f32>, cabin: bool, soft: bool) -> f32 {
     if (frame.shadow.y == 0.0) {
         return 0.0;
     }
@@ -3256,10 +3269,19 @@ fn car_shadow_of(world: vec3<f32>, face: vec3<f32>, soft: bool) -> f32 {
         let across = vec3<f32>(frame.shadow_matrix[0].x, frame.shadow_matrix[1].x, frame.shadow_matrix[2].x);
         let deep = vec3<f32>(frame.shadow_matrix[0].z, frame.shadow_matrix[1].z, frame.shadow_matrix[2].z);
         let facing = -dot(face, normalize(deep));
-        let follow = smoothstep(0.1, 0.5, facing);
-        let m = (frame.shadow_matrix * vec4<f32>(face, 0.0)).xy;
-        slope = follow * vec2<f32>(2.0, -2.0) * m * length(deep) / (dot(across, across) * max(facing, 0.1));
-        bias = min(mix(bias, CAR_SHADOW_BIAS.y, follow) + (abs(slope.x) + abs(slope.y)) / size.x, bias);
+        let least = select(0.05, 0.1, cabin);
+        let follow = smoothstep(select(0.0, 0.1, cabin), select(0.05, 0.5, cabin), facing);
+        let turn = vec2<f32>(2.0, -2.0) * length(deep) / dot(across, across);
+        slope = follow * turn * (frame.shadow_matrix * vec4<f32>(face, 0.0)).xy / max(facing, least);
+        let texel = (abs(slope.x) + abs(slope.y)) / size.x;
+        // On the paint, by as much more as the drawn triangle's own slope leaves the smooth one over the filter.
+        let own = turn * (frame.shadow_matrix * vec4<f32>(flat, 0.0)).xy / max(-dot(flat, normalize(deep)), least);
+        let apart = abs(own - slope);
+        bias = select(
+            bias + min(texel + (apart.x + apart.y) * reach, CAR_SHADOW_APART),
+            min(mix(bias, CAR_SHADOW_BIAS.y, follow) + texel, bias),
+            cabin,
+        );
     }
     let reference = min(p.z, 1.0) - bias;
     // Where every tap's texels lie behind the reference, or all in front of it, the filter's answer is known.

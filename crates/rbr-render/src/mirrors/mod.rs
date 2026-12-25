@@ -97,12 +97,16 @@ pub struct Glass {
 /// down by [`DOWN`] of its half height, the horizon above the middle.
 const FLANK: f32 = 0.25;
 const DOWN: f32 = 0.3;
-/// The centre mirror's line runs straight back, this far down, radians: through the rear window from under the roof.
+/// The centre mirror's line runs straight back, this far down, radians: through the rear window from under the roof;
+/// at most [`CENTRE_SHARE`] of the glass's half height as the eye sees it, so that a small or far glass keeps the
+/// horizon (the Alpine A110's reaches 1.5 degrees up and down).
 const CENTRE_DOWN: f32 = 0.035;
+const CENTRE_SHARE: f32 = 0.5;
 
 impl Glass {
     /// Sets the mirror for the driver's `eye` (model space), as a driver does: [`Glass::aimed`] is the normal that
-    /// sends the eye's line to the glass's centre back along the car ([`FLANK`], [`DOWN`], [`CENTRE_DOWN`]).
+    /// sends the eye's line to the glass's centre back along the car ([`FLANK`], [`DOWN`], [`CENTRE_DOWN`],
+    /// [`CENTRE_SHARE`]).
     pub fn aim(&mut self, eye: Vec3) {
         let to = self.centre - eye;
         let (seen, distance) = (to.normalize_or_zero(), to.length().max(1e-3));
@@ -110,7 +114,7 @@ impl Glass {
         let across = |axis: Vec3, half: f32| (axis.reject_from_normalized(seen).length() * half / distance).atan();
         let (yaw, pitch) = match self.kind {
             Kind::Side => ((1.0 - FLANK) * across(self.axes[0], self.half.x), DOWN * across(self.axes[1], self.half.y)),
-            Kind::Centre => (0.0, CENTRE_DOWN),
+            Kind::Centre => (0.0, CENTRE_DOWN.min(CENTRE_SHARE * across(self.axes[1], self.half.y))),
         };
         let out = Vec3::new(self.centre.x.signum() * yaw.sin() * pitch.cos(), -pitch.sin(), yaw.cos() * pitch.cos());
         self.aimed = (out - seen).normalize_or(self.normal);

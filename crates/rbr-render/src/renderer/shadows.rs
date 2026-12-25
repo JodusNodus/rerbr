@@ -29,12 +29,12 @@ pub(super) fn shadow_size(detail: super::Detail) -> u32 {
     }
 }
 /// The share of the car's map's side each layer, the sun's and the contact shadow's, is drawn into (its top-left
-/// corner, the rest left clear), so that the views seen from outside draw a quarter of the texels: there the sun's
-/// layer shows only in the shadow on the ground, and the contact layer, blurred over 8 cm steps, in none. The in-car
-/// view keeps the sun's layer whole: the sun through the windows on the pillars and the dash shows its texels (at half
-/// a pillar's foot and the dash's corner lit where the whole map shades them; 580 chase frames, 0.01% of pixels apart).
-pub(super) fn drawn_share(outside_view: bool) -> [f32; 2] {
-    [if outside_view { 0.5 } else { 1.0 }, 0.5]
+/// corner, the rest left clear). The contact layer, blurred over 8 cm steps, shows its texels in no view. The sun's
+/// shows them on the pillars and the dash in the cockpit, and from outside where the sun grazes a panel (6 mm texels
+/// drew the shadow's edge in 9 cm steps), so only [`Detail::Low`](super::Detail::Low) draws it at half from outside.
+pub(super) fn drawn_share(detail: super::Detail, outside_view: bool) -> [f32; 2] {
+    let coarse = outside_view && detail == super::Detail::Low;
+    [if coarse { 0.5 } else { 1.0 }, 0.5]
 }
 
 const SHADOW_MARGIN: f32 = 0.5;
@@ -86,7 +86,7 @@ impl Renderer {
             Mat4::from_translation(Vec3::new(share - 1.0, 1.0 - share, 0.0))
                 * Mat4::from_scale(Vec3::new(share, share, 1.0))
         };
-        let [sun_share, ground_share] = drawn_share(self.outside_view);
+        let [sun_share, ground_share] = drawn_share(self.enhance.detail, self.outside_view);
         Some([
             corner(sun_share) * along(sun, up, 2.0 * radius),
             corner(ground_share) * along(Vec3::NEG_Y, Vec3::Z, 2.0 * radius + GROUND_REACH[1]),
