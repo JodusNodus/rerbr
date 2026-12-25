@@ -18,7 +18,7 @@ use rbr_render::hud::stock::Stock;
 use rbr_render::hud::{self as hud_overlay, Overlay};
 use rbr_render::perf_log;
 use rbr_render::playback::ChaseLook;
-use rbr_render::renderer::{self, FrameView, Gpu, Renderer};
+use rbr_render::renderer::{self, FrameStats, FrameView, Gpu, Renderer};
 use rbr_render::triple::Screens;
 use rbr_render::views::Shown;
 use std::error::Error;
@@ -289,18 +289,9 @@ fn time_frames(
     }
     let mean = start.elapsed().as_secs_f64() * 1000.0 / f64::from(frames);
     // As a window draws them: submitted back to back into one target, nothing read back.
-    let target = gpu.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("timed frames"),
-        size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-        view_formats: &[],
-    });
-    let view = target.create_view(&Default::default());
-    let (drawn, encoding) = draw_only(gpu, renderer, &view, size, (view_projection, sky_view_projection), frames)?;
+    let view = timed_target(&gpu.device, format, size);
+    let (drawn, encoding) =
+        draw_only((&gpu.device, &gpu.queue), renderer, &view, size, (view_projection, sky_view_projection), frames)?;
     // The CPU's share alone: each frame recorded and encoded with the GPU idle, so that no wait for it counts.
     let mut idle = Duration::ZERO;
     let mut counts = Counts::default();
@@ -343,10 +334,51 @@ fn time_frames(
     Ok(())
 }
 
+/// Milliseconds a frame, each GPU stage's, and the frame's counts.
+pub type Timed = (f64, Vec<(&'static str, f64)>, FrameStats);
+
+/// The camera's frame timed (`serve`'s `time`): `frames` submitted back to back as a window draws them, the
+/// milliseconds each took, then as many each profiled: the stages' medians and the last frame's counts.
+pub fn time_view(
+    renderer: &mut Renderer,
+    format: wgpu::TextureFormat,
+    size: (u32, u32),
+    view: (Mat4, Mat4),
+    frames: u32,
+) -> Result<Timed, Box<dyn Error>> {
+    let (device, queue) = renderer.gpu_pair();
+    let (device, queue) = (device.clone(), queue.clone());
+    let target = timed_target(&device, format, size);
+    // The first frames stream the grass in and settle the histories.
+    draw_only((&device, &queue), renderer, &target, size, view, frames)?;
+    let (drawn, _) = draw_only((&device, &queue), renderer, &target, size, view, frames)?;
+    renderer.enable_profiling();
+    let mut stats = FrameStats::default();
+    for _ in 0..frames {
+        stats = renderer.render_offscreen(size, view.0, view.1)?.0;
+    }
+    Ok((drawn, renderer.end_profiling(), stats))
+}
+
+/// A target for timed frames, never read back.
+fn timed_target(device: &wgpu::Device, format: wgpu::TextureFormat, (width, height): (u32, u32)) -> wgpu::TextureView {
+    let target = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("timed frames"),
+        size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        view_formats: &[],
+    });
+    target.create_view(&Default::default())
+}
+
 /// `frames` frames submitted back to back into `view` as a window draws them, nothing read back: the milliseconds each
 /// took and the share of it spent recording and encoding. Feeds the performance log when it is on.
 fn draw_only(
-    gpu: &Gpu,
+    (device, queue): (&wgpu::Device, &wgpu::Queue),
     renderer: &mut Renderer,
     view: &wgpu::TextureView,
     size: (u32, u32),
@@ -359,16 +391,16 @@ fn draw_only(
         perf_log::frame();
         let encode = Instant::now();
         let mut span = perf_log::span("render");
-        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        let mut encoder = device.create_command_encoder(&Default::default());
         renderer.render(&mut encoder, view, size, view_projection, sky_view_projection);
         let commands = encoder.finish();
         encoding += encode.elapsed();
         span.next("submit");
-        gpu.queue.submit([commands]);
+        queue.submit([commands]);
         span.next("GPU timing readback");
         renderer.end_frame();
     }
-    gpu.device.poll(wgpu::PollType::wait_indefinitely())?;
+    device.poll(wgpu::PollType::wait_indefinitely())?;
     let ms = |time: Duration| time.as_secs_f64() * 1000.0 / f64::from(frames);
     Ok((ms(start.elapsed()), ms(encoding)))
 }

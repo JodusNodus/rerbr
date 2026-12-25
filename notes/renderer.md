@@ -3191,6 +3191,18 @@ fewer slices), stage shading registers.
 
 ### GPU survey (2026-12-16)
 
+A stage timed at fixed cameras (2026-12-25; the viewer's serve command `time`: a view drawn 60 times with the GPU's
+stages; 1440p, heavy cloud, dense grass, no car or mirrors). Mean of nine views of the Playground 6.78 to 5.51 ms, of seven
+of Helette (580) 5.04 to 4.79, of four of Theux 5.27 to 4.64 and of DiRT Rally's Greece 5.32 to 4.97; an AC stage without
+these layers and grass unchanged to the byte. What gave it:
+- The ground's layers (`layered`) read only the materials with weight at the pixel (the same picture), their wide second read at
+  one mip: 0.2 to 0.3 ms.
+- An atlas's grass is thinned by the angle it is looked across at (`SKIM`) and stands as one card facing the eye past 45 to
+  75 m (`LONE`): an open field asked for 1.1 million cards, over the buffer's 1,048,576, and hid the ground with twenty
+  deep; 0.7 ms on the Playground. A card keeps its size (user decision 2026-12-02), the thinned ones fade by rank.
+- The relief's rays read the height at one mip (`relief_height`), not along a grazing road's long footprint at each of the
+  12 steps: 0.2 ms everywhere, the same stones in a 1:1 crop.
+
 Where the GPU's frame goes, 16 scenes at 4K Ultra with the grass (RX 9060 XT, radv), each a reference shot drawn
 offscreen back to back with the log on (`render-shots.py --size 3840x2160 --jobs 1 --args "--frames 600 --perf-log
 DIR"`), the steady seconds' means (the log's first second and its summary tables mix in the frames read back). One run

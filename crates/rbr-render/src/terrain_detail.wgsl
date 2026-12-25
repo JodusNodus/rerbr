@@ -248,6 +248,19 @@ fn relief_tile(q: vec2<f32>, layer: i32, gx: vec2<f32>, gy: vec2<f32>) -> vec3<f
     return vec3<f32>(-n * flip / sqrt(max(1.0 - dot(n, n), 0.05)), t.z);
 }
 
+// The tile's height alone at `q` tiles, for the rays' steps: at one mip `level` (`relief_level`), where the tile's own read
+// goes along a grazing road's long footprint, up to 16 reads for each of a dozen steps.
+fn relief_height(q: vec2<f32>, layer: i32, level: f32) -> f32 {
+    let m = 2.0 * fract(0.5 * q);
+    return textureSampleLevel(relief_tiles, texture_sampler, 1.0 - abs(1.0 - m), layer, level).z;
+}
+
+// The mip whose texel covers as much ground as the pixel, for `q`'s screen gradients.
+fn relief_level(gx: vec2<f32>, gy: vec2<f32>) -> f32 {
+    let size = f32(textureDimensions(relief_tiles).x);
+    return max(0.5 * log2(max(abs(gx.x * gy.y - gx.y * gy.x) * size * size, 1e-9)), 0.0);
+}
+
 struct Relief {
     // The normals the lamps and the sun light.
     normal: vec3<f32>,
@@ -331,15 +344,16 @@ fn relief(v: VertexOut, surface: vec3<f32>) -> Relief {
         let gy = down / side;
         let depth = RELIEF_DEPTH[layer] / side;
         let shifting = 1.0 - smoothstep(RELIEF_SHIFT.x, RELIEF_SHIFT.y, far);
+        let level = relief_level(gx, gy);
         var q = q0;
         if (shifting > 0.0) {
             // Down the view's ray from the face (height 1) to the tile's floor.
             let view = normalize(frame.eye.xyz - v.world);
             let along = -view.xz / max(view.y, 0.2) * depth * shifting;
-            var before = vec2<f32>(1.0, relief_tile(q0, layer, gx, gy).z);
+            var before = vec2<f32>(1.0, relief_height(q0, layer, level));
             for (var i = 1; i <= RELIEF_STEPS; i++) {
                 let ray = 1.0 - f32(i) / f32(RELIEF_STEPS);
-                let height = relief_tile(q0 + along * (1.0 - ray), layer, gx, gy).z;
+                let height = relief_height(q0 + along * (1.0 - ray), layer, level);
                 if (height >= ray) {
                     let over = before.x - before.y;
                     let under = height - ray;
@@ -359,7 +373,7 @@ fn relief(v: VertexOut, surface: vec3<f32>) -> Relief {
             var over = 0.0;
             for (var i = 1; i <= RELIEF_SHADE_STEPS; i++) {
                 let t = f32(i) / f32(RELIEF_SHADE_STEPS);
-                over = max(over, (relief_tile(q + reach * t, layer, gx, gy).z - mix(tile.z, 1.0, t)) / t);
+                over = max(over, (relief_height(q + reach * t, layer, level) - mix(tile.z, 1.0, t)) / t);
             }
             out.sun = 1.0 - share * high * shifting * clamp(RELIEF_SHADE * over, 0.0, 1.0);
         }

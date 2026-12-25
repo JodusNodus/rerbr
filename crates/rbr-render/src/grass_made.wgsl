@@ -59,6 +59,12 @@ struct Counter {
 @group(0) @binding(6) var<storage, read_write> counter: Counter;
 
 const PI: f32 = 3.14159265;
+// Where a clump goes from two crossed cards to one that faces the eye, metres from it.
+const LONE: vec2<f32> = vec2<f32>(45.0, 75.0);
+// An atlas's tufts cover the ground several times over, and a look across the field meets them again and again: from a
+// car's height some fifty deep at 15 m, a hundred at 30 m, where twenty hide the ground. So the field thins with the
+// angle it is looked across at: `SKIM.x` of its clumps times the angle's sine to the ground, at least `SKIM.y`.
+const SKIM: vec2<f32> = vec2<f32>(10.0, 0.1);
 const LAWN: u32 = 0u;
 const MEADOW: u32 = 1u;
 const DRY: u32 = 2u;
@@ -260,6 +266,11 @@ fn candidate(tile: Tile, base: u32, offset: vec2<u32>, seed: u32, i: u32) {
     let p = w.w >> 24u;
     let profile = profiles[select(0u, p, p < arrayLength(&profiles))];
     let atlas = converted && (profile.atlas & 1u) != 0u;
+    // The rank a card keeps is the share's, so the fade by rank (`grass_dithered`) goes by it.
+    let shown = select(1.0, clamp(SKIM.x * dot(n, cull.eye.xyz - at) / d, SKIM.y, 1.0), atlas);
+    if (keep >= GROW_MARGIN * density(d) * shown) {
+        return;
+    }
     // A cover map's cells keep its class where the others keep their patch's dryness (only our blades' kinds use it).
     let sort = select(CLASS_DEFAULT, (w.w >> 16u) & 255u, (profile.atlas & 2u) != 0u);
     let kind = kind_of(pick, tall, dry);
@@ -292,20 +303,27 @@ fn candidate(tile: Tile, base: u32, offset: vec2<u32>, seed: u32, i: u32) {
     let lean_angle = lean_turn * 2.0 * PI;
     let leaning = vec2<f32>(cos(lean_angle), sin(lean_angle)) * lean * LEAN * first.height;
     let angle = turn * PI;
-    let across = vec2<f32>(cos(angle), sin(angle)) * first.width * 0.5;
-    let slot = atomicAdd(&counter.count, 2u);
+    // From somewhere in `LONE` on, by the clump, one card square to the eye in place of the two crossed: as wide as
+    // they look together, for half the work. Most of an open field's cards stand out there, a few pixels wide.
+    let lone = d > mix(LONE.x, LONE.y, fract(pick * 61.0));
+    let across = select(vec2<f32>(cos(angle), sin(angle)), normalize(vec2<f32>(cull.eye.z - at.z, at.x - cull.eye.x)), lone)
+        * first.width * 0.5;
+    let slot = atomicAdd(&counter.count, select(2u, 1u, lone));
     if (slot >= cull.info.y) {
         return;
     }
     let hue = w.z & 0xffffffu;
     let fx = select(0u, 1u, converted);
     cards[slot] = GrassCard(at, first.height, across, pack2x16float(leaning), pack2x16snorm(n_xz),
-        hue | select(fx, first.piece + 1u, first.piece != 0u) << 24u, pack2x16float(vec2<f32>(bright, keep)), pack2x16unorm(first.rect.xy),
+        hue | select(fx, first.piece + 1u, first.piece != 0u) << 24u, pack2x16float(vec2<f32>(bright, keep / shown)), pack2x16unorm(first.rect.xy),
         pack2x16unorm(first.rect.zw), bitcast<f32>(l.x), l.y, l.zw);
+    if (lone || slot + 1u >= cull.info.y) {
+        return;
+    }
     // The other card across it, a little shorter, with another picture of its kind.
     let crossed = normalize(vec2<f32>(-across.y, across.x)) * other.width * 0.5;
     cards[slot + 1u] = GrassCard(at, other.height * 0.85, crossed, pack2x16float(leaning), pack2x16snorm(n_xz),
-        hue | select(fx, other.piece + 1u, other.piece != 0u) << 24u, pack2x16float(vec2<f32>(bright, keep)), pack2x16unorm(other.rect.xy),
+        hue | select(fx, other.piece + 1u, other.piece != 0u) << 24u, pack2x16float(vec2<f32>(bright, keep / shown)), pack2x16unorm(other.rect.xy),
         pack2x16unorm(other.rect.zw), bitcast<f32>(l.x), l.y, l.zw);
 }
 
