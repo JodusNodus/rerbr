@@ -427,10 +427,9 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   the cylinders, `notes/sound.md`). Favourites, recent picks and
   `[launcher] car=` are by name, so two library cars of one name (a pack car and its spec) are ambiguous there.
 - Our own cars are packs (`official/`, `docs/packs.md`); the launcher holds none. A pack's `car.json` is our core alone, so on
-  the form's load a car that ReRBR installed and that has no `ngp` namespace is filled (`ngp_fill.rs`, peers loaded only then)
-  from the NGP packs the catalog lists plus `<player>/cars/rsfdata/cars` (the AC and DiRT Rally imports dropped), keeping the
-  core as `ngp-car fill --keep-core` does (`rbr_ngp_car::fill_keeping_core`), from the car's reference pack when installed
-  (`REFERENCE_PACKS`: the Golf's `VW Golf II GTI 16V GrpA`) else the nearest; with no packs the file stays and the car lists with
+  the form's load a car that ReRBR installed and that has no `ngp` namespace gets its `ngp.json` laid over the nearest
+  (`ngp_fill.rs`, `notes/ngp-fill.md`; packs loaded only then) of the NGP packs the catalog lists plus `<player>/cars/rsfdata/cars` (the
+  AC and DiRT Rally imports dropped), the core kept; without the file or with no packs it stays as it is and the car lists with
   the missing namespace's reason. `--list`, `--command` and `--screenshot` (`Start::read_only`) fill nothing.
 - Copies of the cars earlier versions had built in: `vehicles/<id>/` with a `builtin-version` file (`official::COPY_STAMP`). They
   drive as they are, as version 0 of the pack of that id, so the catalogue's pack is an update; the first load with that pack
@@ -529,8 +528,8 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   spec's setup param may list discrete `values` (`SetupParam.values`, filled by `rbr-ngp-car` from the rows
   `FinalDriveOptionsMin..Max` x `DropGearOptionsMin..Max` select, per surface where the options file differs): the page shows
   it as a choice (−/+ step through the list, the car's own value among them, a set within 0.5 % of it standing for it (G); one
-  set is no row): the final drive (90 of the 102 RSF packs offer 2 to 3 sets; the Fiesta Rally2 one, so no row; the Golf's
-  are its own 3.667, 4.410 and 5.331, the reference pack's drop rows, so shorter sets than its own). A spec with no list has
+  set is no row): the final drive (90 of the 102 RSF packs offer 2 to 3 sets; the Fiesta Rally2 one, so no row; our
+  cars' lists are their own, and NGP's page offers two or three of them, `ngp-fill.md`). A spec with no list has
   no final drive row. `meta` is the table that names a path (group, label, unit, scale):
   springs and bars N/mm, dampers N s/mm, ride heights mm, camber and toe degrees, pressures kPa, brake pressure bar, a front
   brake share %, diffs N m and %, steering wheel lock degrees; an unknown path shows raw in SI. Left and right are separate.

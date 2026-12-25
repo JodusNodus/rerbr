@@ -154,6 +154,8 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
   on every stage ([gameplay.md](gameplay.md)); a crash keeps the queued pace notes and a call says all its
   modifiers ([sound.md](sound.md)); Physical's wall check counts 0.7 s samples, its school results are kept, its
   gear changes click and its driver moves in the seat ([physical-car.md](physical-car.md)).
+- 2026-12-25 (user): what our cars are on NGP is made with the car, not worked out here: rerbr-cars puts their own NGP values in
+  the pack (`ngp.json`, no other car's data), the launcher lays them over an NGP car the player has (`ngp-fill.md`).
 - 2026-12-24 (user): this repository holds no car. Their numbers, sound and models are rerbr-cars'; players get them as signed
   packs, none is built in; the checks here drive the published Golf (`docs/cars.md` "The checks' car").
 - 2026-12-24 (user): no Assetto Corsa car import. The converter (`rbr-ac-cars`), its place in the launcher and its site

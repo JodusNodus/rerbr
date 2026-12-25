@@ -13,11 +13,13 @@
 
 pub mod coverage;
 mod derive;
+mod figures;
 pub mod fill;
 pub mod gears;
 pub mod geometry;
 pub mod linkage;
 pub mod lsp_patch;
+pub mod own;
 pub mod player;
 pub mod scan;
 pub mod slots;
