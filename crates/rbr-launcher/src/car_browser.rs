@@ -862,6 +862,7 @@ fn facts(
     let mut setups = false;
     kit::panel(ui, |rows| {
         skins.rows(rows, car);
+        skins.pod_row(rows, car);
         crate::car_sounds::row(rows, skins.home(), car);
         if page {
             rows.row("Setups", |ui| {

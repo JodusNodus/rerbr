@@ -7,13 +7,15 @@
 //! (`skins/<car key>/<skin>/`) and, for a community car with its own model, the ones in the model's `skins` folder
 //! (RSF's). Choosing one is ours and saved per car key (`car_skins` in the settings); RSF's `.rsfconfig` selection
 //! (`car_pack::selected_skin`) stays the default until one is chosen, and is never written. A car whose model has a
-//! `stock` skin calls its own textures Heritage (`paints`).
+//! `stock` skin calls its own textures Heritage (`paints`). Under the skin, when the cars wear their lamp pods: one
+//! choice for all of them ([`Skins::pod_row`]).
 
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use rbr_formats::{car_pack, cars};
+use rbr_formats::{car_pack, cars, rsf};
+use rbr_render::car::LightPod;
 
 use crate::archive;
 use crate::catalog::{Car, Physics};
@@ -21,7 +23,7 @@ use crate::content::source::{self, Source};
 use crate::job::with_path;
 use crate::job::{self, Counter, Job, Report, Temp};
 use crate::kit;
-use crate::pages::{combo, GOOD, WARN};
+use crate::pages::{combo, Choice, GOOD, WARN};
 
 /// The folder in the player's folder with the imported skins, `skins/<car key>/<skin>/`.
 pub const DIR: &str = "skins";
@@ -130,6 +132,25 @@ pub fn choice(home: &Path, car: &Car, chosen: Option<&str>) -> Option<car_pack::
     }
 }
 
+impl Choice for LightPod {
+    const ALL: &[Self] = &LightPod::ALL;
+    fn name(self) -> &'static str {
+        LightPod::name(self)
+    }
+    fn label(self) -> &'static str {
+        match self {
+            LightPod::Auto => "At dusk",
+            LightPod::On => "Always",
+            LightPod::Off => "Never",
+        }
+    }
+}
+
+/// Whether `car`'s model has lamps to mount: an option of extra lamps or a pod with its lamps on (`rsf::night_options`).
+fn has_pod(car: &Car) -> bool {
+    car.model_path.as_deref().and_then(Path::parent).is_some_and(|model| !rsf::night_options(model).extras.is_empty())
+}
+
 /// The skins the player chose, the player's folder they are imported into, and the import running or its result.
 #[derive(Default)]
 pub struct Skins {
@@ -137,6 +158,10 @@ pub struct Skins {
     home: PathBuf,
     /// The skin chosen for each car by its key (`ORIGINAL` is the model's own textures).
     pub chosen: BTreeMap<String, String>,
+    /// When the cars wear their lamp pods (`viewer --light-pod`).
+    pub light_pod: LightPod,
+    /// The car the row was last asked for, by its key, and whether it has a pod.
+    pod: Option<(String, bool)>,
     /// The import running: the car it is for and its skins' names.
     job: Option<(String, Job<Vec<String>>)>,
     status: Option<Result<String, String>>,
@@ -145,6 +170,10 @@ pub struct Skins {
 impl Skins {
     pub fn new(home: PathBuf, chosen: BTreeMap<String, String>) -> Skins {
         Skins { home, chosen, ..Skins::default() }
+    }
+
+    pub fn with_light_pod(self, light_pod: LightPod) -> Skins {
+        Skins { light_pod, ..self }
     }
 
     /// The player's folder.
@@ -200,6 +229,19 @@ impl Skins {
             Some(Err(text)) => rows
                 .full(|ui| _ = ui.add(egui::Label::new(egui::RichText::new(format!("⚠ {text}")).color(WARN)).wrap())),
             None => {}
+        }
+    }
+
+    /// The Lamp pod row, for a car that has one.
+    pub fn pod_row(&mut self, rows: &mut kit::Rows, car: &Car) {
+        if self.pod.as_ref().is_none_or(|(key, _)| *key != car.key) {
+            self.pod = Some((car.key.clone(), has_pod(car)));
+        }
+        if self.pod.as_ref().is_some_and(|(_, has)| *has) {
+            let options = LightPod::ALL.map(|pod| (pod, pod.label()));
+            let tip = "The pod and extra lamps of every car that has them. The headlight key switches them.";
+            rows.row("Lamp pod", |ui| kit::segmented(ui, "light-pod", &mut self.light_pod, &options))
+                .on_hover_text(tip);
         }
     }
 
@@ -454,6 +496,25 @@ mod tests {
         fs::write(root.join("Cars/x/.rsfconfig"), "[skin]\nfolder=Blue\n").unwrap();
         assert_eq!(shown(None), ("Default".into(), "Default, Original textures, Blue, stock".into()));
         fs::remove_dir_all(&home).unwrap();
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_car_has_a_lamp_pod_when_its_model_has_an_option_that_mounts_lamps() {
+        let root = crate::test_dir("skin-pod");
+        let car = Car { model_path: Some(root.join("x.sgc")), ..Car::default() };
+        let option = |folder: &str, name: &str, state: &str| {
+            let dir = root.join("carparts").join(folder);
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("metadata.ini"), format!("[rsf_info]\nname={name}\nstate={state}\n")).unwrap();
+        };
+        option("headlights_on", "Headlights", "On");
+        assert!(!has_pod(&car));
+        option("extralights_no", "Extralights", "Not mounted");
+        assert!(!has_pod(&car));
+        option("extralights_on", "Extralights", "Mounted, on");
+        assert!(has_pod(&car));
+        assert!(!has_pod(&Car::default()));
         fs::remove_dir_all(&root).unwrap();
     }
 

@@ -84,6 +84,8 @@ pub struct Settings {
     /// The skin chosen for each car, by its key (`car_skins = pack-evo:Red|IMPREZA03:none`; `none` is the model's own
     /// textures), as [`crate::car_skins`].
     pub car_skins: std::collections::BTreeMap<String, String>,
+    /// When the cars wear their lamp pods (`viewer --light-pod`).
+    pub light_pod: Option<rbr_render::car::LightPod>,
     pub stage_browser: crate::browser_state::State,
     pub car_browser: crate::browser_state::State,
     pub weather: Option<WeatherChoice>,
@@ -498,6 +500,7 @@ impl Settings {
             favourite_cars: launcher.names("favourite_cars"),
             favourite_maps: launcher.ids("favourite_maps"),
             car_skins: crate::car_skins::parse(launcher.names("car_skins")),
+            light_pod: launcher.choice("light_pod"),
             stage_browser: crate::browser_state::State::read(&sections, "stage_browser"),
             car_browser: crate::browser_state::State::read(&sections, "car_browser"),
             weather: launcher.parsed("weather", WeatherChoice::parse),
@@ -664,6 +667,7 @@ impl Settings {
             ("favourite_cars", joined_names(&self.favourite_cars)),
             ("favourite_maps", joined_ids(&self.favourite_maps)),
             ("car_skins", crate::car_skins::join(&self.car_skins)),
+            ("light_pod", choice(self.light_pod)),
             ("weather", self.weather.as_ref().map(WeatherChoice::to_text)),
             ("wetness", self.wetness.map(wetness_name).map(str::to_owned)),
             ("fog", choice(self.fog)),
@@ -823,6 +827,7 @@ mod tests {
             favourite_cars: vec!["XSARA".into(), "Mitsubishi Lancer Evo IX N4".into()],
             favourite_maps: vec![129, 54, 300],
             car_skins: [("IMPREZA03".to_owned(), "none".to_owned()), ("pack-evo".to_owned(), "Red".to_owned())].into(),
+            light_pod: Some(rbr_render::car::LightPod::On),
             stage_browser: Default::default(),
             car_browser: Default::default(),
             weather: Some(WeatherChoice::Preset(Preset::Bad)),
@@ -1188,6 +1193,7 @@ mod tests {
                 "favourite_cars = XSARA|Mitsubishi Lancer Evo IX N4\n",
                 "favourite_maps = 129,54,300\n",
                 "car_skins = IMPREZA03:none|pack-evo:Red\n",
+                "light_pod = on\n",
                 "weather = bad\n",
                 "wetness = wet\n",
                 "fog = heavy\n",

@@ -14,6 +14,7 @@ use rbr_gameplay::markers::MarkerSettings;
 use rbr_gameplay::race_options::{DriverAids, RaceOptions};
 use rbr_gameplay::weather::{self, Draws, Preset, Weather};
 use rbr_input::shifter::{CarBox, Shifting};
+use rbr_render::car::LightPod;
 use rbr_render::glass::model::Switch;
 use rbr_render::renderer::{AntiAliasing, CockpitLighting, Detail, Enhance, Reflections};
 use rbr_render::triple::{Curved, Rig};
@@ -969,6 +970,10 @@ impl Form {
         if cockpit != CockpitLighting::default() {
             args.extend(["--cockpit-lighting".into(), cockpit.name().to_owned()]);
         }
+        let pod = self.skins.light_pod;
+        if pod != LightPod::default() {
+            args.extend(["--light-pod".into(), pod.name().to_owned()]);
+        }
         args.extend(["--present".into(), self.present.name().to_owned()]);
         if self.max_fps > 0 {
             args.extend(["--max-fps".into(), self.max_fps.to_string()]);
@@ -1291,7 +1296,7 @@ mod tests {
             "[launcher]\ncar = Mitsubishi Lancer Evo IX N4\nmap = 54\nweather = bad\nroad_wear = worn\ntyre = 5\n\
              size = 1920x1080\nfov = 72.5\nchase_fov = 80\nvolume = 0.75\ncodriver = off\nhud = off\nunits = mph\nfps = on\n\
              pace_stack = 2\npace_3d = on\nwipers = intermittent\ncallout_distance = 0.5\nmarker_threshold = 12.5\n\
-             damage = realistic\nauto_gears = on\n\
+             damage = realistic\nauto_gears = on\nlight_pod = on\n\
              ghost = best\nrender_scale = 75\nreflections = off\npresent = immediate\nfullscreen = off\nhdr = on\nhdr_paper_white = 240\nhdr_peak = 1400\nstart_time = dusk\n",
         ),
         (

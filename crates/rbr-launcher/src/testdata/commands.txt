@@ -254,6 +254,8 @@ grass,relief,wet,windscreen
 0.75
 --detail
 ultra
+--light-pod
+on
 --present
 immediate
 --mirrors
