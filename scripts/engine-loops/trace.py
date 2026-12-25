@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""A drive to listen to: `trace.py CAR.json OUT.csv` writes `t,rpm,throttle` at 200 Hz: idle, a blip, up through the gears
-flat out, braking down with blips, a corner on part throttle, second gear to the limiter, a long lift, idle."""
+"""A drive to listen to: `trace.py CAR.json OUT.csv [--sweep]` writes `t,rpm,throttle` at 200 Hz: idle, a blip, up through the
+gears flat out, braking down with blips, a corner on part throttle, second gear to the limiter, a long lift, idle. `--sweep`, for
+`measure.py`: up to the limiter flat out in 40 s and down off the throttle in 15, twice."""
 import json, math, sys
 
 car = json.load(open(sys.argv[1]))
@@ -54,6 +55,22 @@ def shift(to, blip):
     hold(0.16 if not blip else 0.24, 0.55 if blip else 0.0, target=target, brake=6500 if blip else 0, rate=30)
 
 
+def write():
+    with open(sys.argv[2], "w") as f:
+        f.write("t,rpm,throttle\n" + "".join(f"{a:.3f},{b:.1f},{c:.3f}\n" for a, b, c in rows))
+    print(f"{rows[-1][0]:.1f} s, up to {max(r[1] for r in rows):.0f} rpm")
+
+
+def sweep():
+    for seconds, a, b, throttle in ((40, 1500, limit, 1.0), (15, limit, 1500, 0.0)) * 2:
+        n = int(seconds / DT)
+        rows.extend((len(rows) * DT, a + (b - a) * i / n, throttle) for i in range(n))
+
+
+if "--sweep" in sys.argv:
+    sweep()
+    write()
+    sys.exit()
 hold(2.0, 0.0, target=idle)
 hold(0.35, 0.7, target=5200, rate=20), hold(1.3, 0.0, target=idle, rate=20)
 for g in range(4):
@@ -72,6 +89,4 @@ hold(0.7, 1.0)
 shift(2, False)
 hold(3.0, 1.0), hold(5.0, 0.0), hold(1.2, 0.4), hold(1.5, 1.0), hold(1.5, 0.0, brake=5000)
 hold(2.0, 0.0, target=idle, brake=4000)
-with open(sys.argv[2], "w") as f:
-    f.write("t,rpm,throttle\n" + "".join(f"{a:.3f},{b:.1f},{c:.3f}\n" for a, b, c in rows))
-print(f"{t:.1f} s, up to {max(r[1] for r in rows):.0f} rpm")
+write()

@@ -1,0 +1,53 @@
+# A race six, three cylinders a pipe (Porsche's flat six, BMW's straight one). All guessed, as typical of its kind.
+name = "race six"
+
+[loops]
+seconds = 1.92
+rpms = [1000, 1500, 2000, 2500, 3000, 3500, 4000, 5000, 6000, 7000, 8000]
+
+[engine]
+bore = 92
+stroke = 74
+rod = 128
+ratio = 10.8
+valves = 1
+inlet = 47
+exhaust = 40
+lift_in = 11.5
+lift_ex = 10.5
+dur_in = 256
+dur_ex = 250
+centre_in = 106
+centre_ex = 108
+crank = 14
+flywheel = 5
+plenum = 0.5
+carb = 200
+shared = false
+runner = 9
+order = [1, 6, 2, 4, 3, 5]
+pipe = [0, 0, 0, 1, 1, 1]
+primary = [632, 622, 640, 636, 618, 628]
+level = [1.015, 1.0, 1.01, 0.995, 0.985, 0.995]
+collector = 16
+redline = 9500
+location = "rear"
+spread = 0.5
+
+[exhaust]
+line = [
+    [0.4, 0.06, 580, 0],
+    [0.45, 0.066, 540, 12],
+    [0.4, 0.06, 520, 0],
+]
+
+[intake]
+runner = 0.3
+q = 8
+hiss = 0.5
+valves_open = [-32, 252]
+
+[cabin]
+boom_hz = 120
+ext = 0.4
+wander = 0.0035

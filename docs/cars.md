@@ -42,7 +42,7 @@ vw-golf-ii-gti-16v-gra/
 - **Sound (checked).** `Engine/` holds seamless loops at steady rpm: `ext` as heard outside or `int` in the car, `on` or
   `off` the throttle, mono OGG Vorbis at 44.1 kHz, at least two rpm for each of the four. A loop holds a whole number of
   engine cycles (two turns each) and starts at the same crank angle as the others, so they cross over in step.
-  The game crossfades them over the rpm and the throttle and sets the level itself. The Golf's and the Alpine's are
+  The game crossfades them over the rpm and the throttle and sets the level itself. Our cars' are
   rendered by `scripts/engine-loops`, with no recording in them. A player's car may have an FMOD bank instead,
   `AudioFMOD/<name>.bank` with `<name>.strings.bank`, which wins over `Engine/`. With neither the car plays ReRBR's
   default engine bank, picked by `car.json`'s engine (idle, rev limit, turbo). A sound the player imports for the car or

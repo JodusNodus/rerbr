@@ -1,0 +1,55 @@
+# A two-litre race four, a throat a cylinder (Super 2000, kit cars, R3, Super 1600). All guessed, as typical of its kind.
+name = "race four"
+
+[loops]
+seconds = 1.92
+rpms = [1000, 1500, 2000, 2500, 3000, 3500, 4000, 5000, 6000, 7000, 8000, 9000]
+
+[engine]
+bore = 86
+stroke = 86
+rod = 145
+ratio = 12.5
+valves = 2
+inlet = 34
+exhaust = 29.5
+lift_in = 11.5
+lift_ex = 11
+dur_in = 262
+dur_ex = 258
+centre_in = 104
+centre_ex = 106
+crank = 12
+flywheel = 4
+plenum = 0.6
+carb = 230
+shared = false
+runner = 9
+order = [1, 3, 4, 2]
+primary = [572, 586, 580, 566]
+level = [1.0, 0.98, 0.99, 1.02]
+collector = 20
+redline = 9500
+location = "front"
+spread = 0.45
+
+[exhaust]
+line = [
+    [0.8, 0.063, 560, 0],
+    [0.35, 0.065, 520, 12],
+    [1.5, 0.063, 490, 0],
+    [0.45, 0.066, 460, 14],
+    [0.3, 0.063, 450, 0],
+]
+
+[intake]
+runner = 0.3
+q = 9
+hiss = 0.55
+box = 2200
+valves_open = [-38, 256]
+
+[cabin]
+boom_hz = 115
+ext = 0.4
+wander = 0.0035
