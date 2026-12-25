@@ -79,7 +79,7 @@ The car is made physical piece by piece; what belongs to one simulator moves int
 | Part | Knows | Does |
 | --- | --- | --- |
 | Core (`rbr-car-spec`) | physics only | the physical car (the sections below) |
-| NGP module (`rbr-ngp-car`) | NGP and the core | (1) NGP pack → core plus `ngp.*`, lossless; (2) core → `ngp.*` for a car without one (the fill from the nearest installed pack, `ngp-fill.md`), so any car runs on NGP's faithful physics |
+| NGP module (`rbr-ngp-car`) | NGP and the core | (1) NGP pack → core plus `ngp.*`, lossless; (2) core → NGP values for a car of ours, laid over an installed pack (`ngp-fill.md`) |
 | Our physics | the core only | never reads a namespace |
 | NGP's faithful physics | `ngp.*` | bit-exact, as today |
 
@@ -423,21 +423,11 @@ the patched car still carries it (an unknown key is refused as before).
 
 ## Our own car on the three physics (`physics/golf-three-modes`)
 
-One spec drives NGP and the physical car: the Golf (rerbr-cars' `cars/vw-golf-ii-gti-16v-gra`). Its folder as a spec car is our core (the
-twist-beam rear stays) with an `ngp` namespace whose holes are all filled (`ngp-car fill SPEC OUT --reference NAME --keep-core`;
-`--reference` forces the base pack where the nearest by drive, gears, mass and power is another car: for the Golf, Renault 5 GT Turbo
-comes first, NGP's own Golf is forced). A core with a twist-beam rear cannot be the pack's holes' source: the pack's rear geometry (hub,
-strut, cg height) holds NGP's own figures, which a filled core would put in place of ours. The fill:
-- gives NGP our values where it has the slot: mass, inertia, the torque table (x the base's `MaxTorque` ratio), gears and final drive
-  (tooth counts, so ratios to 0.2 %), springs, dampers, bump stops and the rear roll bar at the same wheel rate (`at_the_wheel` divides a
-  source's element rates by its own motion ratio squared; an AC car's is 1), the beam as NGP's roll bar (`beam_as_bar`);
-- keeps the base pack's linkage shape, moved as a whole where the core states the place (axles the fit refuses; none of our cars' any more, `ngp-fill.md` "Suspension geometry"): the front along the car so the **hubs at rest** (the keys' rest pose, not the joint keys' y distance, which is 2.53 on NGP's Golf against hubs 2.477 apart) stand the core's wheelbase apart, and each wheel across to the core's track (body points and top mounts shifted together; `vecPosOffset_NGP` is not read by NGP). The CG key's z is the core's ground-referenced height less where the ground is at the CG's place: the ground under a kept axle is its rest hub less the loaded tyre radius (radius less load over vertical stiffness), so the key is written (0.3177 for the Golf's 0.47 m, NGP's own 0.28); without a tyre stiffness in the core it stays the base's; NGP's tyre stands 2 to 3 mm higher than load over stiffness, so the settled CG is 4 mm over ours. Settled at rest on the pad (`ct` rest, NGP's side): wheelbase 2.4750 (was 2.4199), track 1.4271/1.4220 (was 1.5067/1.4942), CG 0.4718 m (was 0.4344; ours 0.4677). Pitch stays 0.40 deg against the physical car's 0.075: NGP's kept axles rest at one strut travel (0.17 m), which leaves its front hub 22 mm lower than the rear's in the frame, where ours level out from the stop gaps Static toe: the core has no static toe value (its `at_init` toe is 0 by construction), so NGP's own (front 0.12 deg, rear 0.70 deg per wheel in the Golf) stays: a spec gap, not invented. The base pack's remaining keeps: thermal and wear data, bump stop lengths, clutch and
-  shift times, brake pads, tyre grip, lights.
-`frozen_namespace` renders the namespace once and the folder's `car.json` keeps it as plain text.
-
-The published pack is that core with our own model (`docs/cars.md`); the launcher fills the `ngp` namespace from the player's packs
-(`notes/ngp-fill.md`). `scripts/build-golf-car.sh OUT_DIR [LIBRARY]` fills the checks' car the same way without the launcher. No
-sound bank: a spec car without one plays the default bank of its core's engine.
+One spec drives NGP and the physical car: `car.json` is our core alone, and the car's `ngp.json` its values on NGP, made from that core
+(`notes/ngp-fill.md`): masses, torque, gears (tooth counts, so ratios to 0.2 %), the axles as fitted struts, springs, dampers and bars at the
+same wheel rate (`at_the_wheel`), a twist beam as NGP's roll bar (`beam_as_bar`). The launcher lays them over a pack of the player's as plain
+text (`frozen_namespace`'s form), the core kept. `scripts/build-golf-car.sh OUT_DIR [LIBRARY]` fills the checks' car without them.
+No sound bank: a spec car without one plays the default bank of its core's engine.
 - The model is built in rerbr-cars through `rbr-car-model`. Nothing of another car's model is in it: the collision bodies (a
   convex hull of 30 corners and 56 faces around the pressed panels, its zone map a square per face holding
   `rerbr_car_damage::zones::octant`'s zone; boxes for the tear-off parts), the crew's and hands' nodes, the node table, the

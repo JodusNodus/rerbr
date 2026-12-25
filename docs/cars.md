@@ -10,6 +10,7 @@ marked **checked** and what else we ask of a car of ours.
 ```
 vw-golf-ii-gti-16v-gra/
 ├── car.json                              the car: name, class, physics, lamps
+├── ngp.json                              its values on NGP's physics (optional)
 ├── sources.md                            where car.json's numbers come from
 ├── MODEL.md                              where the model comes from, and its licence
 ├── Cars/
@@ -65,8 +66,13 @@ A suspension the physics cannot run as stated (a kind with no model, points miss
 error: the axle runs on another linkage, and the drive's log and the setup page's figures say so ("Not as the car's file
 states"). A car of ours has no such line (**checked**).
 
-A car of ours holds the core alone, no simulator namespace (**checked**). NGP's physics needs an `ngp` namespace;
-the launcher fills it on the player's machine from the NGP packs the player has, keeping the core.
+A car of ours holds the core alone, no simulator namespace (**checked**).
+
+## ngp.json
+
+The car's values on NGP's physics (**checked**: it reads), made with the car (`rbr_ngp_car::own`, `notes/ngp-fill.md`): all of them our
+own, none another car's. They are not a whole NGP car. The launcher lays them over an NGP car the player has, into the installed
+`car.json`'s `ngp` namespace, keeping the core. A car without the file drives on our own physics only.
 
 ## The model
 
