@@ -6,7 +6,8 @@
 //! settings (`rbr_formats::data::Data::with_skin`). A car's skins are the ones imported into the player's folder
 //! (`skins/<car key>/<skin>/`) and, for a community car with its own model, the ones in the model's `skins` folder
 //! (RSF's). Choosing one is ours and saved per car key (`car_skins` in the settings); RSF's `.rsfconfig` selection
-//! (`car_pack::selected_skin`) stays the default until one is chosen, and is never written.
+//! (`car_pack::selected_skin`) stays the default until one is chosen, and is never written. A car whose model has a
+//! `stock` skin calls its own textures Heritage (`paints`).
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -26,6 +27,9 @@ use crate::pages::{combo, GOOD, WARN};
 pub const DIR: &str = "skins";
 /// The choice that draws the model's own textures.
 pub const ORIGINAL: &str = "none";
+/// The skin that is the maker's plain colour, in the model of a car whose own textures are its heritage paint
+/// (`docs/cars.md`).
+const STOCK: &str = "stock";
 
 type Fail = String;
 
@@ -95,6 +99,28 @@ pub fn installed(home: &Path, car: &Car) -> Vec<Skin> {
     skins
 }
 
+/// Whether the model's own textures are a heritage paint: its `skins` hold [`STOCK`]. Not where RSF selects a skin.
+fn heritage(car: &Car) -> bool {
+    let Some(skins) = model_skins(car) else { return false };
+    let selected = |root: PathBuf| car_pack::selected_skin(&root, &model_folder(car)?);
+    skins_in(&skins).iter().any(|s| s.name.eq_ignore_ascii_case(STOCK))
+        && car.model_path.as_deref().and_then(|path| car_pack::root_of(path).ok()).and_then(selected).is_none()
+}
+
+/// What the Skin row offers for `car` with `skins` installed: each choice as saved, and its name.
+fn paints(car: &Car, skins: &[Skin]) -> Vec<(Option<String>, String)> {
+    let heritage = heritage(car);
+    let mut paints = match car.physics {
+        _ if heritage => vec![(None, "Heritage")],
+        Physics::Archive => vec![(None, "Original")],
+        Physics::Pack(_) | Physics::Spec(_) => vec![(None, "Default"), (Some(ORIGINAL), "Original textures")],
+    };
+    let is_stock = |s: &&Skin| heritage && s.name.eq_ignore_ascii_case(STOCK);
+    paints.extend(skins.iter().filter(is_stock).map(|s| (Some(s.name.as_str()), "Stock")));
+    paints.extend(skins.iter().filter(|s| !is_stock(s)).map(|s| (Some(s.name.as_str()), s.name.as_str())));
+    paints.into_iter().map(|(choice, name)| (choice.map(str::to_owned), name.to_owned())).collect()
+}
+
 /// The skin `chosen` (a saved choice) is for `car`, as the viewer's `--car-skin`: none when nothing is chosen or the
 /// chosen skin is gone, which leaves RSF's selection.
 pub fn choice(home: &Path, car: &Car, chosen: Option<&str>) -> Option<car_pack::Skin> {
@@ -131,25 +157,21 @@ impl Skins {
         choice(&self.home, car, self.chosen.get(&car.key).map(String::as_str))
     }
 
+    /// The choice saved for `car` when it is among `options`. One that is gone is the first, as are the original
+    /// textures of a car whose first choice they are.
+    fn offered(&self, car: &Car, options: &[Option<String>]) -> Option<String> {
+        self.chosen.get(&car.key).filter(|name| options.iter().flatten().any(|o| o == *name)).cloned()
+    }
+
     /// The skin rows of the car browser's facts panel: the skin of `car` with an Import button for a skin archive, and
     /// the import's progress or result. Nothing for a car without its own model.
     pub fn rows(&mut self, rows: &mut kit::Rows, car: &Car) {
         if !dressable(car) {
             return;
         }
-        let skins = installed(&self.home, car);
-        let community = matches!(car.physics, Physics::Pack(_) | Physics::Spec(_));
-        let mut picked =
-            self.chosen.get(&car.key).filter(|n| *n == ORIGINAL || skins.iter().any(|s| &s.name == *n)).cloned();
-        let mut options: Vec<Option<String>> = vec![None];
-        options.extend(community.then(|| Some(ORIGINAL.to_owned())));
-        options.extend(skins.iter().map(|s| Some(s.name.clone())));
-        let label = |name: Option<String>| match name.as_deref() {
-            None if community => "Default".to_owned(),
-            None => "Original".to_owned(),
-            Some(ORIGINAL) => "Original textures".to_owned(),
-            Some(name) => name.to_owned(),
-        };
+        let (options, names): (Vec<_>, Vec<_>) = paints(car, &installed(&self.home, car)).into_iter().unzip();
+        let mut picked = self.offered(car, &options);
+        let label = |value| options.iter().position(|o| *o == value).map(|k| names[k].clone()).unwrap_or_default();
         rows.row("Skin", |ui| {
             let idle = self.job.is_none();
             let import = ui.add_enabled(idle, egui::Button::new("Import…"));
@@ -391,6 +413,46 @@ mod tests {
         let skins = installed(&home, &car);
         assert_eq!(skins.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["Blue", "Red"]);
         assert_eq!(skins[1].dir, home.join(DIR).join("pack-x").join("Red"));
+        fs::remove_dir_all(&home).unwrap();
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_car_with_a_stock_skin_wears_heritage_paint_of_its_own() {
+        let home = crate::test_dir("skin-paints");
+        let root = crate::test_dir("skin-paints-root");
+        let skins = root.join("Cars/x/skins");
+        fs::create_dir_all(skins.join("Blue")).unwrap();
+        let car = Car {
+            key: "x".into(),
+            physics: Physics::Spec(PathBuf::from("/car.json")),
+            model: Ok(car_pack::Model { entry: car_pack::model_entry("x", "x"), fallback: None }),
+            model_path: Some(root.join("Cars/x/x.sgc")),
+            ..Car::default()
+        };
+        // What the row shows for each saved choice, and all it offers.
+        let shown = |saved: Option<&str>| {
+            let chosen = saved.map(|s| ("x".to_owned(), s.to_owned())).into_iter().collect();
+            let (options, names): (Vec<_>, Vec<_>) = paints(&car, &installed(&home, &car)).into_iter().unzip();
+            let picked = Skins::new(home.clone(), chosen).offered(&car, &options);
+            (names[options.iter().position(|o| *o == picked).unwrap()].clone(), names.join(", "))
+        };
+        let offered = "Default, Original textures, Blue";
+        assert_eq!(shown(None), ("Default".into(), offered.into()));
+        assert_eq!(shown(Some(ORIGINAL)), ("Original textures".into(), offered.into()));
+        assert_eq!(shown(Some("Blue")), ("Blue".into(), offered.into()));
+
+        fs::create_dir_all(skins.join("stock")).unwrap();
+        let offered = "Heritage, Stock, Blue";
+        assert_eq!(shown(None), ("Heritage".into(), offered.into()));
+        assert_eq!(shown(Some(ORIGINAL)), ("Heritage".into(), offered.into()));
+        // The skin earlier models had their heritage paint in.
+        assert_eq!(shown(Some("heritage")), ("Heritage".into(), offered.into()));
+        assert_eq!(shown(Some("stock")), ("Stock".into(), offered.into()));
+        assert_eq!(shown(Some("Blue")), ("Blue".into(), offered.into()));
+
+        fs::write(root.join("Cars/x/.rsfconfig"), "[skin]\nfolder=Blue\n").unwrap();
+        assert_eq!(shown(None), ("Default".into(), "Default, Original textures, Blue, stock".into()));
         fs::remove_dir_all(&home).unwrap();
         fs::remove_dir_all(&root).unwrap();
     }

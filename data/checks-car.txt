@@ -1,0 +1,6 @@
+# The car rerbr's own tests and gates drive: a published pack, fetched by scripts/checks-car.sh (docs/cars.md, "The
+# checks' car").
+id=vw-golf-ii-gti-16v-gra
+version=1.0.0
+url=https://github.com/JodusNodus/rerbr-content/releases/download/vw-golf-ii-gti-16v-gra-1.0.0/vw-golf-ii-gti-16v-gra-1.0.0.zip
+sha256=3def17a307c5874d9fb5caa22185e0495bf85c05e7252c3eb7367822148e5b19

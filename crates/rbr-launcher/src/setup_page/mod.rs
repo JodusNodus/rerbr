@@ -960,6 +960,7 @@ fn valid_name(name: &str) -> Result<&str, String> {
 
 #[cfg(test)]
 mod tests {
+    use super::physical::tests::small_car;
     use super::*;
 
     fn write(path: PathBuf) {
@@ -1089,12 +1090,6 @@ mod tests {
         }
     }
 
-    /// Our Golf's `car.json` (`data/cars`), as the repository has it: no `ngp` namespace.
-    fn golf() -> rbr_car_spec::car::Car {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/cars/vw-golf-ii-gti-16v-gra/car.json");
-        rbr_ngp_car::read_car(&path).unwrap()
-    }
-
     /// A spec car without an `ngp` namespace has no defaults and ranges to edit and says why; Start is refused with it,
     /// as a pack car with unreadable files is.
     #[test]
@@ -1103,7 +1098,7 @@ mod tests {
         let here = root.join("here");
         let at = root.join("vehicles/golf/car.json");
         std::fs::create_dir_all(at.parent().unwrap()).unwrap();
-        golf().write(&at).unwrap();
+        small_car().write(&at).unwrap();
         let car = spec_car(&at);
         let mut page = SetupPage::new(SetupChoices::default());
         page.select(&here, &root.join("rsf"), &car, &root.join("archive.rbz"), "gravel", false);
@@ -1112,7 +1107,7 @@ mod tests {
         std::fs::remove_dir_all(&root).unwrap();
     }
 
-    /// The same Golf on the Physical page needs no NGP data: its values are the spec's own, its defaults and ranges load
+    /// The same car on the Physical page needs no NGP data: its values are the spec's own, its defaults and ranges load
     /// on every surface, the setup Start drives with is the default (no file) and an edit goes to `--setup` as JSON.
     #[test]
     fn a_spec_car_without_the_namespace_has_a_physical_page() {
@@ -1121,7 +1116,9 @@ mod tests {
         let at = root.join("vehicles/golf/car.json");
         std::fs::create_dir_all(at.parent().unwrap()).unwrap();
         std::fs::create_dir_all(&here).unwrap();
-        golf().write(&at).unwrap();
+        let mut spec = small_car();
+        spec.steering.steering_wheel_lock_rad = Some(12.0);
+        spec.write(&at).unwrap();
         let car = Car { no_ngp: true, ..spec_car(&at) };
         let mut page = SetupPage::new(SetupChoices::default());
         for surface in SURFACES {
@@ -1131,7 +1128,7 @@ mod tests {
             assert!(page.car.is_err());
             let phys = page.phys.as_ref().unwrap();
             let model = phys.model.as_ref().unwrap_or_else(|e| panic!("{surface}: {e}"));
-            assert_eq!(model.rows.len(), 49, "{surface}: {}", model.rows.len());
+            assert!(!model.rows.is_empty(), "{surface}");
             assert!(page.steering_lock().is_some_and(|turns| turns > 1.5), "{surface}");
             assert_eq!(page.current_file(&here), Ok(None), "{surface}");
             // A step on a spring is a setup file with that path.
@@ -1142,7 +1139,7 @@ mod tests {
         std::fs::remove_dir_all(&root).unwrap();
     }
 
-    /// A spec car filled from an installed pack (`RBR_RSF`, skipped without it) gets its defaults and ranges from the
+    /// The checks' car filled from an installed pack (`RBR_RSF`, skipped without either) gets its defaults and ranges from the
     /// namespace on every surface, as a pack car does; an edited setup goes to `--setup` as `setup-current.lsp`, a saved
     /// one as its file, the default as none.
     #[test]
@@ -1157,7 +1154,7 @@ mod tests {
         let here = root.join("here");
         let at = root.join("vehicles/golf/car.json");
         std::fs::create_dir_all(at.parent().unwrap()).unwrap();
-        let mut golf = golf();
+        let Some(mut golf) = rbr_car_spec::fixture::checks_spec() else { return };
         rbr_ngp_car::fill::fill_ngp(&mut golf, &peers).unwrap();
         golf.write(&at).unwrap();
         std::fs::create_dir_all(&here).unwrap();
@@ -1264,7 +1261,7 @@ mod tests {
         let here = root.join("here");
         let at = root.join("vehicles/golf/car.json");
         std::fs::create_dir_all(at.parent().unwrap()).unwrap();
-        golf().write(&at).unwrap();
+        small_car().write(&at).unwrap();
         let car = spec_car(&at);
         let select = |page: &mut SetupPage, surface| {
             page.select(&here, &root, &car, &root.join("archive.rbz"), surface, true);

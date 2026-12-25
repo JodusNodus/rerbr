@@ -58,9 +58,7 @@ const OTHER: &str = "Other";
 /// words cannot drift. The inspector adds the detail (the slot, the RSF number) after it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {
-    /// A car the game carries itself (`builtin_cars`): its folder in `vehicles/` follows the game's version.
-    BuiltIn,
-    /// A ReRBR pack's (`official`).
+    /// A ReRBR pack's, or the copy of it an earlier ReRBR left (`official`).
     Pack,
     Retail,
     RallySimFans,
@@ -68,12 +66,11 @@ pub enum Source {
 }
 
 impl Source {
-    const ALL: [Source; 5] = [Source::BuiltIn, Source::Pack, Source::Retail, Source::RallySimFans, Source::Added];
+    const ALL: [Source; 4] = [Source::Pack, Source::Retail, Source::RallySimFans, Source::Added];
 
     /// The word for the filter bar's dropdown and the inspector's Source.
     pub fn label(self) -> &'static str {
         match self {
-            Source::BuiltIn => "Built in",
             Source::Pack => crate::official::SOURCE,
             Source::Retail => "RBR 1.02",
             Source::RallySimFans => "RallySimFans",
@@ -90,7 +87,6 @@ impl Source {
         match (&car.physics, car.rsf_id) {
             (catalog::Physics::Archive, _) => Source::Retail,
             _ if car.pack_version.is_some() => Source::Pack,
-            (catalog::Physics::Spec(_), _) if crate::builtin_cars::is_builtin(&vehicle_name(car)) => Source::BuiltIn,
             (_, _) if car.added => Source::Added,
             _ => Source::RallySimFans,
         }
@@ -106,8 +102,10 @@ fn vehicle_name(car: &Car) -> String {
 /// [`catalog::pack_key`]), listed twice.
 pub fn source(car: &Car) -> String {
     match Source::of(car) {
-        Source::BuiltIn => format!("{}, updated with the game", Source::BuiltIn.label()),
-        Source::Pack => format!("{} {}", Source::Pack.label(), car.pack_version.as_deref().unwrap_or_default()),
+        Source::Pack => match car.pack_version.as_deref().unwrap_or_default() {
+            crate::official::COPY_VERSION => format!("{}, from an earlier ReRBR", Source::Pack.label()),
+            version => format!("{} {version}", Source::Pack.label()),
+        },
         Source::Retail => format!("{}, slot {}", Source::Retail.label(), car.slot),
         Source::Added if matches!(car.physics, catalog::Physics::Spec(_)) => {
             format!("{}, car spec in vehicles/{}", Source::Added.label(), vehicle_name(car))
@@ -834,11 +832,10 @@ fn files_folder(car: &Car, root: &str) -> Option<PathBuf> {
     }
 }
 
-/// What removing `car` from the player's files takes, when it is a car of the player's own (an added pack car
-/// or a spec car; not a built-in car, which the next start would install again): the Cars page only.
+/// What removing `car` from the player's files takes, when it is one of them (an added pack car, a spec car or a
+/// ReRBR pack's): the Cars page only.
 fn removable(car: &Car) -> Option<RemovedCar> {
     match &car.physics {
-        _ if Source::of(car) == Source::BuiltIn => None,
         catalog::Physics::Pack(path) if car.added => {
             path.file_name().map(|n| RemovedCar::Pack(n.to_string_lossy().into_owned()))
         }
@@ -1052,15 +1049,11 @@ mod tests {
         assert_eq!(source(&spec), "Added by you, car spec in vehicles/delta");
         let row = CarRow::new(0, &spec);
         assert_eq!((row.kind, row.added, row.startable()), (Source::Added, true, false));
-        // A built-in car (its folder's name) is its own source, and not the player's to remove.
-        let own = car(catalog::Physics::Spec("/h/vehicles/vw-golf-ii-gti-16v-gra/car.json".into()), None, true);
-        assert_eq!(Source::of(&own), Source::BuiltIn);
-        assert_eq!(source(&own), "Built in, updated with the game");
-        assert_eq!(removable(&own), None);
-        // Its pack's is, and says its version.
-        let pack = Car { pack_version: Some("1.2.0".into()), ..own };
-        assert_eq!((Source::of(&pack), source(&pack).as_str()), (Source::Pack, "ReRBR pack 1.2.0"));
-        assert!(removable(&pack).is_some());
+        // A pack's says its version, and the copy an earlier ReRBR left what it is.
+        let pack = |version: &str| Car { pack_version: Some(version.into()), ..spec.clone() };
+        assert_eq!((Source::of(&pack("1.2.0")), source(&pack("1.2.0")).as_str()), (Source::Pack, "ReRBR pack 1.2.0"));
+        assert_eq!(source(&pack("0")), "ReRBR pack, from an earlier ReRBR");
+        assert!(removable(&pack("0")).is_some());
         assert_eq!(removable(&spec), Some(RemovedCar::Spec("/h/vehicles/delta".into())));
     }
 

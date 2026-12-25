@@ -187,6 +187,15 @@ pub fn updates(list: &[Entry], installed: &[Manifest]) -> Vec<Entry> {
     list.iter().filter(newer).cloned().collect()
 }
 
+/// The packs the first start offers, in this order: a car, and a stage to drive it on.
+const STARTER: [&str; 2] = ["vw-golf-ii-gti-16v-gra", "playground"];
+
+/// The [`STARTER`] packs in `list` of which there is no version among the `installed` ones.
+pub fn starter(list: &[Entry], installed: &[Manifest]) -> Vec<Entry> {
+    let wanted = STARTER.iter().filter(|id| !installed.iter().any(|m| m.id == **id));
+    wanted.filter_map(|id| list.iter().find(|e| e.pack.id == *id)).cloned().collect()
+}
+
 /// The file of `picture`: the copy in `home`'s downloads, else the published one, kept once its hash is right.
 pub fn picture(home: &Path, picture: &Picture) -> Result<Vec<u8>, Fail> {
     let dir = home.join(super::DIR).join(DOWNLOADS);
@@ -427,6 +436,16 @@ mod tests {
             |id: &&str| Manifest::parse(&manifest("1.0.0", 1).replace("\"yard\"", &format!("\"{id}\""))).unwrap();
         let entry = |pack| Entry { pack, url: String::new(), size: 1, sha256: "ab".repeat(32), pictures: Vec::new() };
         ids.iter().map(pack).map(entry).collect()
+    }
+
+    #[test]
+    fn the_starter_set_is_the_car_then_the_stage_that_are_not_here() {
+        let ids = |packs: &[Entry]| packs.iter().map(|e| e.pack.id.clone()).collect::<Vec<_>>();
+        let list = stages(&["other", STARTER[1], STARTER[0]]);
+        assert_eq!(ids(&starter(&list, &[])), STARTER);
+        let car = list[2].pack.clone();
+        assert_eq!(ids(&starter(&list, std::slice::from_ref(&car))), [STARTER[1]]);
+        assert!(starter(&list[..1], &[]).is_empty(), "not published");
     }
 
     #[test]

@@ -6,7 +6,8 @@ manifest. The plan for publishing packs is in [the sources note](../notes/source
 
 ## Getting one
 
-Get more cars… and Get more stages… show the published packs as cards with a picture and their size. Click a card for all
+The launcher holds no car or stage of its own. Its first start offers a Golf and the Playground in one download, which you
+can skip. Get more cars… and Get more stages… show the published packs as cards with a picture and their size. Click a card for all
 its pictures, its licence and credits. A download cut short goes on where it stopped. No pack is downloaded before you
 ask.
 
@@ -24,7 +25,11 @@ one once it is copied whole and opens; if anything fails, the installed one stay
 repairs it. The Cars and Stages pages remove a pack as they do an added car or stage.
 
 When the same folder name is there twice, the launcher lists it once: your own copy in `vehicles/` or `tracks/` first,
-then the pack's, then the car built into the launcher or the stage in a game folder.
+then the pack's, then the stage in a game folder.
+
+Earlier versions of ReRBR had cars built in and kept a copy of each in `vehicles/`, with a `builtin-version` file. Such a
+copy keeps driving as it is and counts as version 0 of the pack of its name: the launcher offers that pack as an update, and
+removes the copy once the pack is installed.
 
 ## The manifest
 

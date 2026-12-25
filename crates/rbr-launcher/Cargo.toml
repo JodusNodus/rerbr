@@ -27,7 +27,6 @@ rbr-school = { path = "../rbr-school" }
 rbr-session = { path = "../rbr-session" }
 rbr-recording = { path = "../rbr-recording" }
 rbr-sound = { path = "../rbr-sound" }
-rerbr-builtin-cars = { path = "../rerbr-builtin-cars" }
 rerbr-tyre-model = { path = "../rerbr-tyre-model" }
 egui = { version = "0.37", features = ["monochrome_emoji_fonts"] }  # 0.33 had these fonts (text and symbols such as ⚠) by default
 egui-wgpu = { version = "0.37", default-features = false, features = ["winit"] }
@@ -53,6 +52,7 @@ zip = { version = "9.0.1", default-features = false, features = ["deflate-flate2
 rars = { version = "0.13", default-features = false }
 
 [dev-dependencies]
+rbr-car-spec = { path = "../rbr-car-spec", features = ["fixture"] }
 rbr-formats = { path = "../rbr-formats", features = ["fixture"] }
 rars = { version = "0.13", default-features = false, features = ["write"] }
 rbr-ac-tracks = { path = "../rbr-ac-tracks", features = ["fixture"] }

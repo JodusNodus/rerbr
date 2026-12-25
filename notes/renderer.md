@@ -1055,7 +1055,7 @@ probably fit the wrong hour.
   `-vecCenterOfGravity` as the original draws it (`CCar::Vf28x`, the golden ghost save; HUB1's `root`), and each wheel at
   its tyre centre's height. Fitted to the models' tarmac nodes before, 8 of 9 RSF cars sampled on gravel sat 12-57 mm too
   low over their wheels (Fiesta WRC 2014 57, Impreza N14 46, Escort Mk II 31); the models' gravel nodes are mostly at the
-  tarmac height, so they do not give it. Recordings and cars of our own spec (the built-in Golf, AC imports: their physics' origin
+  tarmac height, so they do not give it. Recordings and cars of our own spec (our Golf, AC imports: their physics' origin
   is not the model's, the Golf's 11 cm lower) carry no root and keep the node fit. Particles and tyre marks take the
   physics. The physical car's collision hull follows the same rule (`physical::fit_body_hull`).
 - Wheel rest places (2026-11-11, `car/wheels.rs`, `tests/wheel_data.rs`): 10 of 108 installed models stack their
@@ -2755,7 +2755,7 @@ exponent and vary the reflection mip with the gloss texel. The baked window dire
 a broad highlight on satin surfaces and grazing sheen on fibres, even without an environment map. Smooth lacquer
 gets a soft approximation of the binnacle reflected in the cover, in car space, attenuated over bright ink. The
 Golf carries the dial curvature in the face normals because its print atlas has no matching normal map. Luceram
-6308 at 08:30, 14:30 and 22:30, 65 degrees, checked against the previous built-in Golf. The heater scales now keep
+6308 at 08:30, 14:30 and 22:30, 65 degrees, checked against the previous Golf. The heater scales now keep
 their dark backing under the green symbols. The Yaris cockpit also checked visually with the same replay inputs.
 
 Exposure in the cockpit (until 2026-11-25, now one exposure, above; user's call, 2026-10-31; was one exposure, the cabin metered at 1/2 of the outside, before that

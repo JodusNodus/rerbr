@@ -164,8 +164,8 @@ Tests (`live::tests`, with `RBR_DATA`, `RBR_PATCH`, `RBR_RSF`, `RBR_NGP_PHYSICS`
 end rule); the args and launcher refusal tests.
 
 School sweep (2026-12-18, `every_school_lesson_runs_on_the_physical_car`, `#[ignore]`, one line a lesson and car; `RBR_SWEEP_LESSONS`,
-`RBR_SWEEP_NGP=1` and `RBR_SWEEP_STEPS` narrow it; the Golf is the installed built-in `vw-golf-ii-gti-16v-gra` folder, else
-`RBR_GOLF_CAR`): all 17 lessons on the Fiesta Rally2 pack and on the Golf spec car boot with the physical car, take the brief
+`RBR_SWEEP_NGP=1` and `RBR_SWEEP_STEPS` narrow it; the Golf is the checks' car,
+`docs/cars.md`): all 17 lessons on the Fiesta Rally2 pack and on the Golf spec car boot with the physical car, take the brief
 and its confirm, drive on the lesson's own stage and end by the school's rules (the box, the finish marker, a latch) with a
 verdict; none stopped the physical drive, panicked, stuck under the stage or ran on past the 150 000 steps (the longest, 4 and
 16 on 2.5 km, 98 000 to 105 000). The pilot is lesson-aware but no lesson driver, so most end in a failed verdict, as on NGP.
@@ -527,7 +527,7 @@ The physical car is built from the same pack's spec core by one `build_physical_
 `physics/physical/build.rs` (`build_with` with the pairing's tyres and engine). `--out DIR` (default
 `/tmp/rerbr-car-tests`) writes `car-tests.csv` (a `pairing` column) and `car-tests.md` (the bar and the
 subsystem ranking per pairing); `--ct-cars`, `--ct-tests`, `--ct-world stage|flat`, `--ct-noise N`,
-`--ct-tyre` and `--ct-engine` narrow a run; `--ct-spec FILE` builds the physical car from that spec file (ours, with `--ct-cars` naming the NGP pack to compare against; `data/cars/vw-golf-ii-gti-16v-gra`, built from public sources only). `NgpCar::place` stays unimplemented: no boot, pad-start or restart path places the car at an
+`--ct-tyre` and `--ct-engine` narrow a run; `--ct-spec FILE` builds the physical car from that spec file (ours, with `--ct-cars` naming the NGP pack to compare against; rerbr-cars' `cars/vw-golf-ii-gti-16v-gra`, built from public sources only). `NgpCar::place` stays unimplemented: no boot, pad-start or restart path places the car at an
 arbitrary pose (the snapshot restart is bit-exact to the pad start only), so the noise floor's start-pose
 perturbation is omitted and the steering perturbation (one payload step, alternating sign, first 0.1 s of the
 run/motion) stands alone: 8 runs per test on the first car of each layout (Alpine A110 RWD, Audi quattro A2
@@ -620,8 +620,7 @@ Physical page edits the paths (`notes/cameras-hud-launcher.md`). Tests: `rbr-ngp
 
 ### Setup ranges of a car with no NGP data (`golf-ship-physical`, 2026-12-18)
 
-A spec car with no `ngp` namespace (our Golf as `data/cars/vw-golf-ii-gti-16v-gra/car.json` has it; `scripts/build-golf-car.sh --no-ngp OUT` builds
-its folder) gets its Physical page from the spec's own `setup` table: `Physical::new` takes the import of a namespace only where there is one, and
+A spec car with no `ngp` namespace (our Golf as published) gets its Physical page from the spec's own `setup` table: `Physical::new` takes the import of a namespace only where there is one, and
 the spec's ranges win path by path. The Golf states all 29 rows (springs, the four dampers' bump and rebound, the front bar, the spring free length
 (ride height) per variant, camber, toe, pressures, the front share, the front diff's preload and power lock, the final drives), every range **S**, from
 the hardware and the library's parts catalogues, none from a pack (`sources.md` "Setup ranges", the table with the reasoning; test
@@ -635,7 +634,7 @@ What the physical car reads of the namespace: nothing of the core (`rerbr_car_ph
 `MaxTorque_NGP` (NSD1's gear and diff load caps, 1.3 and 13 times it; the core's peak torque without: 217 against 200 on the RSF-filled Golf). Nothing
 else on the physical path reads it (`rbr_ngp_car::key_value` has the one caller). Headless (`--physics physical
 --autopilot`, the Golf, the installed model): RSF 504 38102 steps (266.7 s) and retail 54_E 41985 steps (293.9 s), the trace text byte-identical for
-the filled folder, the same folder with its namespace removed and the spec as the repository has it. Test `golf_spec::a_namespace_changes_nothing_of_the_built_car`.
+the filled folder, the same folder with its namespace removed and the spec as published. Test: rerbr-cars' `golf_spec::a_namespace_changes_nothing_of_the_built_car`.
 
 Where a pack's default setup lands in the core (the import's mapping, Fiesta Rally2; `rerbr-car-physics` reads all
 those fields):
@@ -934,7 +933,7 @@ gravel stiffness above).
 Golf clarity (`phys-golf-ffb`, 2026-12-19): the user finds our Golf "less clear in the tyres" than the reference (RSF Golf pack,
 experimental + `--ffb-tyres`). Measured, nothing changed. Method: `--ct-tests ffb --ct-spec` (pad ramp100, sine1, step15, tarmac and
 gravel; torque x `FFB_LEVEL` 1.15), the autopilot on RSF 504 and 345 at 720 Hz with `RERBR_TRACE_WHEELS=1` (physical, `--car-spec`
-`data/cars/vw-golf-ii-gti-16v-gra/car.json` with sensitivity 115 as the installed car has it) against the reference's `--steer-breakdown`
+rerbr-cars' `cars/vw-golf-ii-gti-16v-gra/car.json` with sensitivity 115 as the installed car has it) against the reference's `--steer-breakdown`
 `levers`, force at the user's percentages (ours 280 / 140, the pack 280 / 180), and the new `scripts/ffb-compare.py DIR --stage
 --clarity REF` (0.3-10 Hz above 8 m/s: R2 of the column torque on the front axle's lateral force Fy, on Fy / Fz, parts' shares of the
 torque's variance, longitudinal part by band). Variants are copies of the car file with `top_mounts[1]` x moved (tan caster x 0.5 m
@@ -1607,9 +1606,9 @@ twist-beam measurement (`notes/vehicle-dynamics-suspension.md` does not cover th
   step's for the probe, the current for the pose); a strut or straight table reads a rack there.
 - Tests (`kinematics.rs`): arc about the pivot (radius and rise), parallel bump gives no roll steer and mirrored sides, roll gives one axle
   yaw from both wheels and flips with the roll, vanishes at the centres' height and flips across it, single-wheel bump equals the same
-  difference as a roll and is linear, J against a finite difference; `tests/golf_spec.rs` builds the Golf's rear as a twist beam.
+  difference as a roll and is linear, J against a finite difference; rerbr-cars' `golf_spec.rs` builds the Golf's rear as a twist beam.
 - Not modelled: the bushes' plan-view angle, the beam's camber change in single-wheel bump beyond the arc's, compliance.
-- Golf II values (`data/cars/vw-golf-ii-gti-16v-gra/sources.md`): the rear has no separate bar, the beam carries the old rear roll guess
+- Golf II values (rerbr-cars' `cars/vw-golf-ii-gti-16v-gra/sources.md`): the rear has no separate bar, the beam carries the old rear roll guess
   (20 kN m/rad, G); the gravel variant no longer has its own rear bar (a beam does not change with the surface).
 
 ## Published-figure front axle and static toe (`physics/golf-setup-defaults`)
@@ -1628,7 +1627,7 @@ twist-beam measurement (`notes/vehicle-dynamics-suspension.md` does not cover th
 - NGP side (`rbr-ngp-car` fill): a kept axle's steering-rod length is solved for the core's static toe beside the
   inclination for the camber (toe has no other key in a kept linkage; caster has no key, NGP's steering axis is its
   linkage's). Surfaces share the tarmac solve (gravel's own camber/toe patch values are not carried, as before for camber).
-- Golf defaults and their sources: `data/cars/vw-golf-ii-gti-16v-gra/sources.md` (camber, toe, caster, KPI, scrub rows).
+- Golf defaults and their sources: rerbr-cars' `cars/vw-golf-ii-gti-16v-gra/sources.md` (camber, toe, caster, KPI, scrub rows).
 
 ## Fidelity round: per-surface body values, anti-roll bars (`physics/car-variant-body`)
 
@@ -1865,7 +1864,7 @@ line along the arm's bushes instead of through the final drive. The sweep of the
 in bump. Static camber and toe are the axle's own (`axles[1]`), turned in at rest. The final drive stands on the body, so the shafts'
 torque reacts there; the caliper's turns the arm.
 
-- Checked against the arc in closed form (`kinematics.rs`, 0 to 25 deg of sweep) and on the Sierra (`tests/sierra_spec.rs`): 0.39 deg of
+- Checked against the arc in closed form (`kinematics.rs`, 0 to 25 deg of sweep) and on the Sierra (rerbr-cars' `sierra_spec.rs`): 0.39 deg of
   camber a centimetre, roll centre 131 mm. NGP has no such linkage: a filled pack keeps the reference pack's rear.
 - Not done: the bushes' give (toe under braking and side force).
 
@@ -2266,7 +2265,7 @@ before and after compare. Snow since `physics/snow` ("Snow" below).
   1.02 → 1.23), circle peak g 1.009 → 1.065, steer09 1.013 → 1.127, step-low yaw gain 1.046 → 0.984, step-high 1.007 → 0.933,
   step-high overshoot 0.88 → 1.33, lift dr1 0.79 → 0.48. The braking jump is the default compound's kinetic level (1.04
   on the pad, `brush-ngp` 0.84: `notes/tyre-catalogue.md` "Open"), carried unchanged.
-- Golf (`data/cars/vw-golf-ii-gti-16v-gra`, `--ct-spec`, 64 metrics): experimental 35 → 29, plain 25 → 20; stop 41.9 → 34.0 m
+- Golf (rerbr-cars' `cars/vw-golf-ii-gti-16v-gra`, `--ct-spec`, 64 metrics): experimental 35 → 29, plain 25 → 20; stop 41.9 → 34.0 m
   (NGP 43.3), peak g 1.181 → 1.204 (1.19), step-low yaw gain 213 → 202 (168), overshoot 2.0 → 4.0 % (2.4).
 - `pad-gravel` (plain, flat, 4 cars Alpine, Audi, C2, Golf pack; accel, brake, circle, step): 36 → 39/128 (brake100 ours/NGP
   decel 0.85 → 1.03, circle peak g 0.945 → 0.987).

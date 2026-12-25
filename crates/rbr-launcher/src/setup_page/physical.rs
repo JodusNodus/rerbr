@@ -831,6 +831,7 @@ impl SetupPage {
 pub mod tests {
     use super::super::Source;
     use super::*;
+    use rbr_car_spec::fixture::{checks_car, checks_spec};
 
     /// A synthetic car with two corners' springs and a damper range, enough for the page's logic.
     pub fn small_car() -> Car {
@@ -869,9 +870,8 @@ pub mod tests {
         pack("Ford_Fiesta_Rally2_ngp7.zip")
     }
 
-    /// Our Golf (`data/cars`) with the namespace filled from the RSF install's Golf pack, its core kept (as the build
-    /// tests' `golf()`, `ngp-car fill --keep-core`);
-    /// `None` (skipped) without the install.
+    /// The checks' car, our Golf, with the namespace filled from the RSF install's Golf pack, its core kept (as
+    /// `ngp-car fill --keep-core`); `None` (skipped) without either.
     pub fn golf() -> Option<Car> {
         let rsf = std::path::PathBuf::from(std::env::var_os("RBR_RSF")?);
         let (mut peers, _) = rbr_ngp_car::fill::load_peers(&rbr_ngp_car::fill::default_dirs(Some(&rsf)));
@@ -879,11 +879,9 @@ pub mod tests {
         if peers.is_empty() {
             return None;
         }
-        let path =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/cars/vw-golf-ii-gti-16v-gra/car.json");
-        let mut filled = rbr_ngp_car::read_car(&path).ok()?;
+        let mut car = checks_spec()?;
+        let mut filled = car.clone();
         rbr_ngp_car::fill::fill_ngp(&mut filled, &peers).ok()?;
-        let mut car = rbr_ngp_car::read_car(&path).ok()?;
         car.namespaces.insert(rbr_ngp_car::NAMESPACE.to_owned(), rbr_ngp_car::frozen_namespace(&filled).ok()?);
         Some(car)
     }
@@ -944,21 +942,12 @@ pub mod tests {
         assert_eq!(drive.default, 3.667);
     }
 
-    /// Our Golf as the repository has it (`data/cars`): no `ngp` namespace, so every range on its page is the spec's own.
-    pub fn own_golf() -> Car {
-        let path =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/cars/vw-golf-ii-gti-16v-gra/car.json");
-        let car = rbr_ngp_car::read_car(&path).unwrap();
-        assert!(!car.namespaces.contains_key(rbr_ngp_car::NAMESPACE));
-        car
-    }
-
-    /// The Golf with no NGP data lists every group from its own `setup` ranges on every surface, each range holding that
+    /// The checks' car, our Golf with no NGP data, lists every group from its own `setup` ranges on every surface, each range holding that
     /// surface's default (the default tarmac, gravel and snow setups), one step stays inside it and a saved setup
     /// reads back.
     #[test]
     fn the_golf_without_ngp_data_lists_its_own_ranges_on_every_surface() {
-        let car = own_golf();
+        let Some(car) = checks_spec() else { return };
         for surface in ["tarmac", "gravel", "snow"] {
             let page = Physical::new(car.clone(), surface).unwrap();
             let stated = car.resolve(car.variant_for(surface), car.default_setup_for(surface)).unwrap().setup;
@@ -1139,57 +1128,53 @@ pub mod tests {
         assert!(!page.is_default(&back));
     }
 
-    /// A built-in car's own setups are listed for their surface before the player's, read-only, and drive with their
+    /// A car's own setups are listed for their surface before the player's, read-only, and drive with their
     /// values; the player's setup of the same name takes their place. A gear set shows by name.
     #[test]
     fn a_car_s_own_circuit_setup_is_listed_and_driven() {
         use crate::settings::SetupChoices;
-        let root = crate::test_dir("setup-built-in");
-        let cars = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/cars");
-        for id in ["vw-golf-ii-gti-16v-gra", "alpine-a110-1600s-gr4"] {
-            let here = root.join(id);
-            std::fs::create_dir_all(&here).unwrap();
-            let car = crate::catalog::Car {
-                name: id.into(),
-                physics: crate::catalog::Physics::Spec(cars.join(id).join("car.json")),
-                key: id.into(),
-                ..crate::catalog::Car::default()
-            };
-            let listed = |page: &SetupPage| -> Vec<(String, Source)> {
-                page.profiles.iter().map(|p| (p.label(), p.source)).collect()
-            };
-            let mut page = SetupPage::new(SetupChoices::default());
-            page.select(&here, &here, &car, &here.join("archive.rbz"), "gravel", true);
-            assert_eq!(listed(&page), [], "{id}");
-            assert_eq!(page.saved_names(1), [("Circuit".to_owned(), "Circuit (built-in)".to_owned())]);
-            page.select(&here, &here, &car, &here.join("archive.rbz"), "tarmac", true);
-            assert_eq!(listed(&page), [("Circuit (built-in)".to_owned(), Source::Car)], "{id}");
-            assert_eq!(page.current_file(&here).unwrap(), None, "the default drives until it is picked");
-            page.drive_with(Some("Circuit"));
-            page.open(Some("Circuit"));
-            assert_eq!(page.load_error, None);
-            let sent = page.current_file(&here).unwrap().expect("a setup of its own has a file");
-            let sent = Setup::from_json(&std::fs::read_to_string(sent).unwrap()).unwrap();
-            let model = page.phys.as_ref().unwrap().model.as_ref().unwrap();
-            assert_eq!(sent, model.car.setups["Circuit"]);
-            let moved: Vec<&str> =
-                model.rows.iter().filter(|r| model.differs(&sent, r)).map(|r| r.path.as_str()).collect();
-            assert!(!moved.is_empty() && moved.iter().all(|p| p.starts_with("driveline.")), "{id}: {moved:?}");
-            // Read-only: neither saved over nor deleted, but copied, and the copy of its name is then the one listed.
-            page.save("Circuit", true);
-            page.delete();
-            assert_eq!(listed(&page), [("Circuit (built-in)".to_owned(), Source::Car)], "{id}");
-            page.save("Circuit", false);
-            assert_eq!(page.status, "saved Circuit");
-            assert_eq!(listed(&page), [("Circuit".to_owned(), Source::Own)], "{id}");
-        }
-        std::fs::remove_dir_all(&root).unwrap();
+        let Some(folder) = checks_car() else { return };
+        let here = crate::test_dir("setup-car-s-own");
+        let car = crate::catalog::Car {
+            name: "Golf".into(),
+            physics: crate::catalog::Physics::Spec(folder.join("car.json")),
+            key: "Golf".into(),
+            ..crate::catalog::Car::default()
+        };
+        let listed = |page: &SetupPage| -> Vec<(String, Source)> {
+            page.profiles.iter().map(|p| (p.label(), p.source)).collect()
+        };
+        let mut page = SetupPage::new(SetupChoices::default());
+        page.select(&here, &here, &car, &here.join("archive.rbz"), "gravel", true);
+        assert_eq!(listed(&page), []);
+        assert_eq!(page.saved_names(1), [("Circuit".to_owned(), "Circuit (built-in)".to_owned())]);
+        page.select(&here, &here, &car, &here.join("archive.rbz"), "tarmac", true);
+        assert_eq!(listed(&page), [("Circuit (built-in)".to_owned(), Source::Car)]);
+        assert_eq!(page.current_file(&here).unwrap(), None, "the default drives until it is picked");
+        page.drive_with(Some("Circuit"));
+        page.open(Some("Circuit"));
+        assert_eq!(page.load_error, None);
+        let sent = page.current_file(&here).unwrap().expect("a setup of its own has a file");
+        let sent = Setup::from_json(&std::fs::read_to_string(sent).unwrap()).unwrap();
+        let model = page.phys.as_ref().unwrap().model.as_ref().unwrap();
+        assert_eq!(sent, model.car.setups["Circuit"]);
+        let moved: Vec<&str> = model.rows.iter().filter(|r| model.differs(&sent, r)).map(|r| r.path.as_str()).collect();
+        assert!(!moved.is_empty() && moved.iter().all(|p| p.starts_with("driveline.")), "{moved:?}");
+        // Read-only: neither saved over nor deleted, but copied, and the copy of its name is then the one listed.
+        page.save("Circuit", true);
+        page.delete();
+        assert_eq!(listed(&page), [("Circuit (built-in)".to_owned(), Source::Car)]);
+        page.save("Circuit", false);
+        assert_eq!(page.status, "saved Circuit");
+        assert_eq!(listed(&page), [("Circuit".to_owned(), Source::Own)]);
+        std::fs::remove_dir_all(&here).unwrap();
     }
 
     #[test]
     fn the_golf_s_gear_sets_are_a_choice_by_name() {
+        let Some(car) = checks_spec() else { return };
         for surface in ["tarmac", "gravel", "snow"] {
-            let page = Physical::new(own_golf(), surface).unwrap();
+            let page = Physical::new(car.clone(), surface).unwrap();
             let row = page.row("driveline.gear_set_choice").expect("a gear set row");
             assert_eq!(row.choices, [0.0, 1.0, 2.0]);
             let names: Vec<String> = row.choices.iter().map(|c| row.text(*c)).collect();

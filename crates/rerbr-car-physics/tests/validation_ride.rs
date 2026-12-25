@@ -186,6 +186,9 @@ fn measure(scale: f64, dt: f32) -> Modes {
 /// so the same car on a tenth of the damping.
 #[test]
 fn r1_heave_and_pitch_frequencies() {
+    if no_car() {
+        return;
+    }
     let (got, theory) = measure(0.1, DT);
     for (n, ((f, _), (f_th, _, shape))) in got.iter().zip(theory).enumerate() {
         eprintln!("R1 mode {n}: {f:.3} Hz, theory {f_th:.3} Hz (shape {shape:.3} rad/m)");
@@ -200,6 +203,9 @@ fn r1_heave_and_pitch_frequencies() {
 /// nearly off, bound numerical damping in both modes at the 7 ms step.
 #[test]
 fn r2_heave_and_pitch_damping_ratios() {
+    if no_car() {
+        return;
+    }
     let (got, theory) = measure(0.1, 0.00175);
     for (n, ((_, z), (_, z_th, _))) in got.iter().zip(&theory).enumerate() {
         eprintln!("R2 mode {n} at 1.75 ms: zeta {z:.4}, theory {z_th:.4} ({:+.1} %)", 100.0 * (z / z_th - 1.0));
@@ -222,6 +228,9 @@ fn r2_heave_and_pitch_damping_ratios() {
 /// one is given here: a bump knee at 0.1 m/s and a rebound knee at 0.15 m/s.
 #[test]
 fn d1_damper_dyno_follows_the_two_slope_curve() {
+    if no_car() {
+        return;
+    }
     let mut spec = golf_resolved();
     let c = &mut spec.corners[0];
     c.fast_bump_damping = Some(3000.0);

@@ -776,7 +776,7 @@ differences (`rbr_formats::fmod`; R2 Ford Fiesta 2020 and Hdt Wdt Toyota Yaris W
 Every pack, spec or RSF car without a bank plays loops of its kind of engine, install or not. Seven kinds
 (`rbr_sound::default_bank::EngineType`): turbo three, race four, turbo four, turbo flat four, turbo five, race six,
 crossplane V8, picked by the cylinders and the boxer flag of `rbr_engine::class` and the car's turbo (a spec car's from its core:
-`EngineParams::for_spec`). They are built and played as the built-in cars' loops are (below), from typical engines of each
+`EngineParams::for_spec`). They are built and played as our cars' loops are (below), from typical engines of each
 kind, all guessed: 1000 to 8000 rpm (the race four 9000), every 500 to 4000 and every 1000 above, 1.92 s, OGG q5,
 6.6 MB in all. No turbo event, so 1.02's turbo loop and blow-off valve keep playing: the one turbo source; the simulated
 compressor's whistle is filtered out. Retail cars keep their own sounds (content of the install). `--default-bank` forces the

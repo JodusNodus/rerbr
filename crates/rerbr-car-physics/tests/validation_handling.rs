@@ -72,6 +72,9 @@ fn bicycle_delta(p: &Params, speed: f64, r: f64) -> (f64, f64, f64) {
 /// camber change with roll are the rest).
 #[test]
 fn h1_steady_state_circle_and_understeer_gradient() {
+    if no_car() {
+        return;
+    }
     let mut car = golf();
     let p = params(&mut car);
     for (speed, steer) in [(16.0f32, 0.06f32), (22.0, 0.033), (28.0, 0.021)] {
@@ -343,6 +346,9 @@ fn comparison() -> Comparison {
 /// bicycle's. The steady gain itself is H3's, and the rows it prints there are this test's ledger.
 #[test]
 fn h2_step_steer_yaw_response() {
+    if no_car() {
+        return;
+    }
     let c = comparison();
     let (g_ss, r_ss) = (*c.got.last().unwrap(), *c.want.last().unwrap());
     eprintln!(
@@ -404,6 +410,9 @@ fn h2_step_steer_yaw_response() {
 #[test]
 #[ignore = "the nominal 25 m/s bicycle overpredicts yaw gain during a coasting step"]
 fn h3_nominal_speed_reference() {
+    if no_car() {
+        return;
+    }
     let c = comparison();
     let (got, want) = (*c.got.last().unwrap(), c.rows[0].1);
     assert!((got / want - 1.0).abs() < 0.10, "yaw rate {got} against {want}");
@@ -412,6 +421,9 @@ fn h3_nominal_speed_reference() {
 /// H3 uses an independent straight coast, predicted roll steer and the steady tyre curves.
 #[test]
 fn h3_step_steer_steady_yaw_gain() {
+    if no_car() {
+        return;
+    }
     let c = comparison();
     let (got, want) = (*c.got.last().unwrap(), *c.want.last().unwrap());
     assert!((got / want - 1.0).abs() < 0.10, "yaw rate {got} against {want}");

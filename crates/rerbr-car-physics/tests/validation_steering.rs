@@ -25,6 +25,9 @@ fn share(car: &mut rerbr_car_physics::Car, rack: f32) -> (f64, f64, f64) {
 /// K1a (the fallback's geometry): with no strut points both front wheels turn by the same angle, parallel steer.
 #[test]
 fn k1a_a_front_without_hardpoints_is_parallel_steer() {
+    if no_car() {
+        return;
+    }
     let mut spec = golf_resolved();
     for s in &mut spec.suspension[..2] {
         s.lower_arm_pivot = None;
@@ -47,6 +50,9 @@ fn k1a_a_front_without_hardpoints_is_parallel_steer() {
 /// K1b (a real Golf's): at least 30 % Ackermann at about 15 degrees of road-wheel steer.
 #[test]
 fn k1b_a_road_cars_front_has_ackermann() {
+    if no_car() {
+        return;
+    }
     let (s, inner, outer) = share(&mut golf(), 0.03);
     eprintln!(
         "K1b inner {:.2} deg, outer {:.2} deg, Ackermann {:.0} %",

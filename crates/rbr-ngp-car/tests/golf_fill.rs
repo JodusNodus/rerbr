@@ -1,11 +1,12 @@
-//! Our Golf (`data/cars/vw-golf-ii-gti-16v-gra`) filled into NGP's own Golf pack (`RBR_RSF`'s `rsfdata/cars`, skipped
-//! without it): the kept axles stand where the spec says, rested as the fill rests them.
+//! The checks' car, our Golf (`docs/cars.md`), filled into NGP's own Golf pack (`RBR_RSF`'s `rsfdata/cars`; skipped
+//! without either): the kept axles stand where the spec says, rested as the fill rests them.
 
+use rbr_car_spec::fixture::checks_spec;
+use rbr_ngp_car::export;
 use rbr_ngp_car::fill::{default_dirs, fill_ngp, load_peers};
 use rbr_ngp_car::geometry::{from_pack, pose, Params};
 use rbr_ngp_car::lsp_patch::Lsp;
-use rbr_ngp_car::{export, read_car};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 #[test]
 fn the_kept_axles_stand_the_specs_wheelbase_and_track_apart_at_rest() {
@@ -15,8 +16,7 @@ fn the_kept_axles_stand_the_specs_wheelbase_and_track_apart_at_rest() {
     if peers.is_empty() {
         return;
     }
-    let spec = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/cars/vw-golf-ii-gti-16v-gra/car.json");
-    let mut car = read_car(&spec).unwrap();
+    let Some(mut car) = checks_spec() else { return };
     let (wheelbase, tracks) =
         (car.wheelbase.unwrap(), [car.axle_geometry[0].track.unwrap(), car.axle_geometry[1].track.unwrap()]);
     fill_ngp(&mut car, &peers).unwrap();
@@ -43,8 +43,7 @@ fn the_kept_axles_rest_at_the_specs_camber_and_toe() {
     if peers.is_empty() {
         return;
     }
-    let spec = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/cars/vw-golf-ii-gti-16v-gra/car.json");
-    let mut car = read_car(&spec).unwrap();
+    let Some(mut car) = checks_spec() else { return };
     // A front toe the baseline does not have, so the solve has to move the rod.
     car.axles[0].static_toe_deg = Some(0.15);
     let want = [(-2.0, 0.15), (-2.0, 0.15), (-1.5, 0.10), (-1.5, 0.10)];
@@ -73,8 +72,7 @@ fn each_surface_is_filled_with_its_own_car_and_its_ranges_hold_the_defaults() {
     if peers.is_empty() {
         return;
     }
-    let spec = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/cars/vw-golf-ii-gti-16v-gra/car.json");
-    let mut car = read_car(&spec).unwrap();
+    let Some(mut car) = checks_spec() else { return };
     let (tarmac_spring, gravel_spring) = (
         car.resolve(Some("tarmac"), car.default_setup_for("tarmac")).unwrap().corners[0].spring_rate.unwrap(),
         car.resolve(Some("gravel"), car.default_setup_for("gravel")).unwrap().corners[0].spring_rate.unwrap(),

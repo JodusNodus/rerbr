@@ -30,9 +30,10 @@ fn at_rest(live: &mut Live) -> Seen {
     (0..2600).fold(step(live, Input::default()), |_, _| step(live, Input::default()))
 }
 
-/// From a standstill: the clutch in, gear word `gear` selected, the throttle up, then the clutch out over 2 s. How far
-/// the car went and which way (its displacement), the HUD gear it held and the GBX1 reverse speed at rest. GBX1's drive
-/// speed must carry the direction (the realistic H-shifter lets reverse in while the car rolls backwards).
+/// From a standstill: the clutch in, gear word `gear` selected, full throttle (on half of it the Golf stalls), then the
+/// clutch out over 2 s. How far the car went and which way (its displacement), the HUD gear it held and the GBX1 reverse
+/// speed at rest. GBX1's drive speed must carry the direction (the realistic H-shifter lets reverse in while the car rolls
+/// backwards).
 fn launch(live: &mut Live, gear: u8) -> ([f32; 3], u32, Option<f32>) {
     let idle = Input::default();
     let rest = at_rest(live);
@@ -43,7 +44,7 @@ fn launch(live: &mut Live, gear: u8) -> ([f32; 3], u32, Option<f32>) {
     let mut engaged = 0;
     for k in 0..1000 {
         let clutch = if k < 150 { 1.0 } else { (1.0 - (k - 150) as f32 / 300.0).max(0.0) };
-        seen = step(live, Input { clutch, throttle: if k < 150 { 0.7 } else { 0.5 }, ..idle });
+        seen = step(live, Input { clutch, throttle: 1.0, ..idle });
         if k == 100 {
             engaged = seen.hud.gear;
         }
@@ -131,11 +132,8 @@ fn a_pack_car_backs_up_in_reverse_under_ngp() {
 }
 
 /// Our Golf, a spec car NGP drives through the fill's pack (its reverse row was written positive: NGP drove forward in
-/// reverse). Ignored: the installed Golf's `car.json` carries the namespace an older fill wrote, so it needs
-/// `RBR_GOLF_CAR` at a folder with the repo's `data/cars/vw-golf-ii-gti-16v-gra/car.json` (no namespace: filled at the
-/// boot) and the installed car's `Cars` beside it.
+/// reverse).
 #[test]
-#[ignore]
 fn a_spec_car_s_reverse_backs_up_under_ngp() {
     reverse_backs_up(Fiesta { ngp: true, golf: true, ..Fiesta::default() });
 }

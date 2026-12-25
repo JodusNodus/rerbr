@@ -124,6 +124,7 @@ fn action(ui: &mut egui::Ui, entry: &Entry, here: Option<&Manifest>, idle: bool)
 /// The version, and the installed one when it is another.
 fn version(pack: &Manifest, here: Option<&Manifest>) -> String {
     match here {
+        Some(here) if here.version == super::COPY_VERSION => format!("{} · you have an earlier copy", pack.version),
         Some(here) if here.version != pack.version => format!("{} · you have {}", pack.version, here.version),
         _ => pack.version.clone(),
     }
@@ -216,18 +217,17 @@ pub fn screenshot() {
 }
 
 impl Form {
-    /// The published packs of `kind` as cards, two beside each other, the new ones first; or the list being read, or
-    /// why it was not.
-    pub fn gallery_ui(&mut self, ui: &mut egui::Ui, kind: Kind) {
+    /// The published packs; without them, that the list is being read, or why it was not and Try again.
+    fn listed(&self, ui: &mut egui::Ui) -> Option<Vec<Entry>> {
         let list = LIST.lock().unwrap().clone();
-        let entries = match list {
+        match list {
             None => {
                 ui.horizontal(|ui| {
                     ui.spinner();
                     ui.label(RichText::new("Reading ReRBR's own list…").color(TEXT_2));
                 });
                 ui.ctx().request_repaint_after(Duration::from_millis(300));
-                return;
+                None
             }
             Some(Err(e)) => {
                 ui.horizontal_wrapped(|ui| {
@@ -238,10 +238,51 @@ impl Form {
                         catalogue::read(self.here());
                     }
                 });
-                return;
+                None
             }
-            Some(Ok(entries)) => entries,
+            Some(Ok(entries)) => Some(entries),
+        }
+    }
+
+    /// The first start's offer: the starter set ([`catalogue::starter`]) in one download, while part of it is not here;
+    /// `primary` when it is what the player needs next.
+    pub fn starter_ui(&mut self, ui: &mut egui::Ui, primary: bool) {
+        // Without a list the page still says what there is to get.
+        let missing = match self.listed(ui) {
+            Some(list) => catalogue::starter(&list, &self.packs),
+            None => return ui.add_space(20.0),
         };
+        if missing.is_empty() {
+            return;
+        }
+        let idle = !self.content.busy() && self.child.is_none();
+        let what = if missing.len() > 1 { "Download both" } else { "Download" };
+        let label = format!("{what} · {}", size_text(missing.iter().map(|e| e.size).sum()));
+        let mut wanted = false;
+        kit::panel(ui, |rows| {
+            for (k, entry) in missing.iter().enumerate() {
+                rows.full(|ui| {
+                    kit::label_over(ui, &entry.pack.name, &entry.pack.about, TEXT_2, 230.0);
+                    if k == 0 {
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            wanted = match primary {
+                                true => ui.add_enabled(idle, kit::primary_button(&label, None)).clicked(),
+                                false => ui.add_enabled(idle, egui::Button::new(&label)).clicked(),
+                            };
+                        });
+                    }
+                });
+            }
+        });
+        ui.add_space(20.0);
+        if wanted {
+            self.get_packs(missing);
+        }
+    }
+
+    /// The published packs of `kind` as cards, two beside each other, the new ones first.
+    pub fn gallery_ui(&mut self, ui: &mut egui::Ui, kind: Kind) {
+        let Some(entries) = self.listed(ui) else { return };
         let new = NEW.lock().unwrap().clone();
         let is_new = |e: &Entry| new.contains(&e.pack.id) && !self.packs.iter().any(|m| m.id == e.pack.id);
         let mut entries: Vec<Entry> = entries.into_iter().filter(|e| e.pack.kind == kind).collect();

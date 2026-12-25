@@ -34,6 +34,7 @@ rerbr-tyre-model = { path = "../rerbr-tyre-model" }
 rerbr-water = { path = "../rerbr-water" }
 
 [dev-dependencies]
+rbr-car-spec = { path = "../rbr-car-spec", features = ["fixture"] }
 # The realistic H-shifter runs over the records a live answer carries (`live::tests::reverse`).
 rbr-input = { path = "../rbr-input" }
 # The sound model hears the records the physical car builds (`physics::physical` tests).

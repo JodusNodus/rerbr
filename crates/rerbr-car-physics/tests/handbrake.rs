@@ -60,11 +60,17 @@ fn pull(name: &str, mut car: Car, in_gear: bool) -> f32 {
 
 #[test]
 fn the_golf_handbrake_locks_the_rears_out_of_gear() {
+    if no_car() {
+        return;
+    }
     assert!(pull("Golf", golf(), false) > 0.3);
 }
 
 #[test]
 fn the_golf_handbrake_locks_the_rears_in_gear() {
+    if no_car() {
+        return;
+    }
     assert!(pull("Golf", golf(), true) > 0.3);
 }
 

@@ -26,6 +26,12 @@ pub const SOURCE: &str = "ReRBR pack";
 /// The newest manifest format this launcher reads.
 const FORMAT: u64 = 1;
 
+/// The file in a car's folder in `vehicles/` that says an earlier ReRBR put it there: it kept its own cars so, before
+/// they were packs. A player's own folder has none.
+const COPY_STAMP: &str = "builtin-version";
+/// The version such a copy counts as, of the pack of its name.
+pub const COPY_VERSION: &str = "0";
+
 type Fail = String;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -106,11 +112,53 @@ impl Manifest {
     }
 }
 
-/// The manifests of the packs installed in `home`.
+/// The manifests of the packs installed in `home`, and one of version [`COPY_VERSION`] for each of the [`copies`]
+/// without its pack: a published pack is an update of it.
 pub fn installed(home: &Path) -> Vec<Manifest> {
     let dirs = [Kind::Car, Kind::Stage].map(|kind| fs::read_dir(kind.dir(home)));
     let folders = dirs.into_iter().flatten().flatten().filter_map(Result::ok);
-    folders.filter_map(|e| Manifest::read(&e.path()).ok()).collect()
+    let mut packs: Vec<Manifest> = folders.filter_map(|e| Manifest::read(&e.path()).ok()).collect();
+    for copy in copies(home) {
+        let id = copy.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        if !packs.iter().any(|m| m.id == id) {
+            packs.push(Manifest {
+                name: id.clone(),
+                folder: id.clone(),
+                id,
+                kind: Kind::Car,
+                version: COPY_VERSION.to_owned(),
+                about: String::new(),
+                driving: 0,
+                min_rerbr: String::new(),
+                licence: String::new(),
+                credits: Vec::new(),
+            });
+        }
+    }
+    packs
+}
+
+/// Whether the car in `folder` is a copy an earlier ReRBR left ([`COPY_STAMP`]).
+pub fn is_copy(folder: &Path) -> bool {
+    folder.join(COPY_STAMP).is_file()
+}
+
+/// The folders of those copies in `home`. The player goes on driving them as they are.
+pub fn copies(home: &Path) -> impl Iterator<Item = PathBuf> {
+    let folders = fs::read_dir(home.join(rbr_btb::player::VEHICLES)).into_iter().flatten().filter_map(Result::ok);
+    folders.map(|e| e.path()).filter(|folder| is_copy(folder))
+}
+
+/// Removes the copies in `home` whose pack is installed: it has their name and their setups.
+pub fn drop_replaced_copies(home: &Path) {
+    let packs = Kind::Car.dir(home);
+    for copy in copies(home) {
+        if copy.file_name().is_some_and(|name| Manifest::read(&packs.join(name)).is_ok()) {
+            if let Err(e) = fs::remove_dir_all(&copy) {
+                eprintln!("launcher: {}: {e}", copy.display());
+            }
+        }
+    }
 }
 
 /// `rerbr --pack FOLDER MANIFEST OUT [TEXT…]`.
