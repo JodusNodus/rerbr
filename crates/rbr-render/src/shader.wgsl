@@ -812,16 +812,34 @@ fn height_weights(weights: vec4<f32>, heights: vec4<f32>, band: f32) -> vec4<f32
     return shown / max(dot(shown, vec4<f32>(1.0)), 1e-4);
 }
 
+// The four layers' weights by the chain mix(mix(mix(L1, L2, r), L3, g), L4, b): they sum to 1 (a linear sum with the first
+// layer taking the rest passed 1 where r + g did, and Hafren's roads, G the skid layer, went near white).
+fn layer_chain(r: f32, g: f32, b: f32) -> vec4<f32> {
+    return vec4<f32>((1.0 - r) * (1.0 - g) * (1.0 - b), r * (1.0 - g) * (1.0 - b), g * (1.0 - b), b);
+}
+
 fn layered(v: VertexOut) -> vec3<f32> {
     let diffuse = textureSampleBias(layer_diffuse, texture_sampler, v.uv0, texture_bias()).rgb;
     let world = mode.layer.x < 1.5;
     let at = select(select(v.uv0, v.uv1, layer_uv()), vec2<f32>(v.world.x, -v.world.z), world);
     let ddx = dpdx(at) * exp2(texture_bias());
     let ddy = dpdy(at) * exp2(texture_bias());
+    // DiRT Rally's road weighs its layers by their heights (`ReRbrLayerBlend`): it reads them all first.
+    let blended = layer_uv() && mode.layer.z > 0.5 && !layer_height();
+    var weights: vec4<f32>;
+    if (layer_uv()) {
+        weights = layer_chain(v.specular.x, v.specular.y, v.specular.z);
+    } else {
+        weights = textureSampleBias(layer_mask, texture_sampler, v.uv0, texture_bias());
+    }
+    // A material without weight here is not read: it adds nothing (most of a road or a meadow is one or two of the four).
     var texels: array<vec4<f32>, 4>;
     // Each material's mean colour (its smallest mip), for the tint (`layer_height`).
     var means: array<vec3<f32>, 4>;
     for (var i = 0u; i < 4u; i++) {
+        if (weights[i] <= 0.0 && !blended) {
+            continue;
+        }
         let scale = select(mode.layer_scale[i / 2u].xy, mode.layer_scale[i / 2u].zw, (i & 1u) == 1u);
         let off = select(mode.layer_offset[i / 2u].xy, mode.layer_offset[i / 2u].zw, (i & 1u) == 1u);
         var uv = at * scale;
@@ -838,51 +856,40 @@ fn layered(v: VertexOut) -> vec3<f32> {
             // A second read of each material at `LAYER_WIDE` times its tile (offset off the first's lattice) breaks its
             // repeats: its ratio to the material's mean shades the first by `LAYER_WIDE_SHARE`, and its height joins in.
             let wide = uv * LAYER_WIDE + vec2<f32>(0.37, 0.61);
+            // It is soft: one mip by the footprint's area is enough for it, where the first takes the long footprint's reads.
             let gx = ddx * scale * LAYER_WIDE;
             let gy = ddy * scale * LAYER_WIDE;
+            let area = 0.5 * log2(max(abs(gx.x * gy.y - gx.y * gy.x), 1e-12));
             var far: vec4<f32>;
             switch (i) {
                 case 0u: {
                     means[i] = textureSampleLevel(layer_detail0, texture_sampler, uv, 16.0).rgb;
-                    far = textureSampleGrad(layer_detail0, texture_sampler, wide, gx, gy);
+                    far = textureSampleLevel(layer_detail0, texture_sampler, wide, area + log2(f32(textureDimensions(layer_detail0).x)));
                 }
                 case 1u: {
                     means[i] = textureSampleLevel(layer_detail1, texture_sampler, uv, 16.0).rgb;
-                    far = textureSampleGrad(layer_detail1, texture_sampler, wide, gx, gy);
+                    far = textureSampleLevel(layer_detail1, texture_sampler, wide, area + log2(f32(textureDimensions(layer_detail1).x)));
                 }
                 case 2u: {
                     means[i] = textureSampleLevel(layer_detail2, texture_sampler, uv, 16.0).rgb;
-                    far = textureSampleGrad(layer_detail2, texture_sampler, wide, gx, gy);
+                    far = textureSampleLevel(layer_detail2, texture_sampler, wide, area + log2(f32(textureDimensions(layer_detail2).x)));
                 }
                 default: {
                     means[i] = textureSampleLevel(layer_detail3, texture_sampler, uv, 16.0).rgb;
-                    far = textureSampleGrad(layer_detail3, texture_sampler, wide, gx, gy);
+                    far = textureSampleLevel(layer_detail3, texture_sampler, wide, area + log2(f32(textureDimensions(layer_detail3).x)));
                 }
             }
             let shade = mix(vec3<f32>(1.0), far.rgb / max(means[i], vec3<f32>(0.02)), LAYER_WIDE_SHARE);
             texels[i] = vec4<f32>(texels[i].rgb * shade, mix(texels[i].a, far.a, LAYER_WIDE_SHARE));
         }
     }
-    var weights: vec4<f32>;
-    if (layer_uv()) {
-        // The chain mix(mix(mix(L1, L2, R), L3, G), L4, B): the weights sum to 1 (a linear sum with the first layer taking the
-        // rest passed 1 where R + G did, and Hafren's roads, G the skid layer, went near white).
-        var r = v.specular.x;
-        var g = v.specular.y;
-        let b = v.specular.z;
-        if (mode.layer.z > 0.5 && !layer_height()) {
-            // DiRT Rally's road (`ReRbrLayerBlend`): the height maps in the alpha of the second and third layers roughen R and
-            // G: the second layer wins where its height clears `1 - R`, over a band of `DetailBlendScale`, the third is
-            // `h3 * G`.
-            let a = saturate(1.0 - r);
-            let span = saturate(a + mode.layer.w) - a;
-            let t = select(0.0, saturate((texels[1].a - a) / span), span > 0.0);
-            r = t * t * (3.0 - 2.0 * t);
-            g = texels[2].a * g;
-        }
-        weights = vec4<f32>((1.0 - r) * (1.0 - g) * (1.0 - b), r * (1.0 - g) * (1.0 - b), g * (1.0 - b), b);
-    } else {
-        weights = textureSampleBias(layer_mask, texture_sampler, v.uv0, texture_bias());
+    if (blended) {
+        // The height maps in the alpha of the second and third layers roughen R and G: the second layer wins where its
+        // height clears `1 - R`, over a band of `DetailBlendScale`, the third is `h3 * G`.
+        let a = saturate(1.0 - v.specular.x);
+        let span = saturate(a + mode.layer.w) - a;
+        let t = select(0.0, saturate((texels[1].a - a) / span), span > 0.0);
+        weights = layer_chain(t * t * (3.0 - 2.0 * t), texels[2].a * v.specular.y, v.specular.z);
     }
     if (layer_height()) {
         // The materials by height, coloured by themselves: the diffuse (the photo) only tints them by its ratio to what the
@@ -932,6 +939,9 @@ fn far_field(colour: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
     let d = distance(world, frame.eye.xyz);
     let green = smoothstep(FIELD_GREEN.x, FIELD_GREEN.y, (colour.g - max(colour.r, colour.b)) / max(colour.g, 1e-3));
     let bare = select(1.0, smoothstep(FIELD_FAR_AT.x, FIELD_FAR_AT.y, d), frame.grass.x > 0.0);
+    if (green * bare <= 0.0) {
+        return colour;
+    }
     let plan = world * vec3<f32>(1.0, 0.0, 1.0);
     let lush = 0.6 * value_noise(plan / FIELD_PATCH_METRES.x) + 0.4 * value_noise(plan / FIELD_PATCH_METRES.y);
     let fine = 0.6 * value_noise(plan / FIELD_MOTTLE_METRES.x) + 0.4 * value_noise(plan / FIELD_MOTTLE_METRES.y);

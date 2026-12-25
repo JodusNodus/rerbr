@@ -11,6 +11,8 @@
 //! {"cmd":"shot","path":"/abs/x.rgb","settle":0,"keep":true}          the frame's raw RGB rows, uncompressed, as the
 //!                                                                    next frame of a moving camera (fast)
 //! {"cmd":"reload"}  {"cmd":"load","stage":"/abs/track-1_M"}          the stage again from disk, or another one
+//! {"cmd":"time","frames":60,"size":[2560,1440]}                      the camera's frame timed: ms drawn, the GPU's
+//!                                                                    stages, the draws and triangles
 //! {"cmd":"state"}  {"cmd":"quit"}
 //! ```
 //!
@@ -26,7 +28,7 @@ use crate::draw::start_camera;
 use crate::edit::Editor;
 use crate::line::{self, Line};
 use crate::scene::{self, Scene};
-use crate::screenshot::SIZE;
+use crate::screenshot::{self, SIZE};
 use rbr_formats::data::Data;
 use rbr_render::camera::FreeFly;
 use rbr_render::renderer::{self, FrameView, Gpu, Renderer};
@@ -240,6 +242,7 @@ pub fn handle(target: &mut Target, state: &mut State, command: &Value) -> Done {
         "goto" => goto(target, state, command),
         "camera" => camera(target, command),
         "shot" => shot(target, command),
+        "time" => time(target, command),
         "map" => edit::map_cmd(target, command),
         "objects" => edit::objects_cmd(target, command),
         "where" => edit::where_cmd(target, command),
@@ -314,11 +317,7 @@ fn camera(target: &mut Target, command: &Value) -> Result<Value, String> {
 fn shot(target: &mut Target, command: &Value) -> Result<Value, String> {
     let path = PathBuf::from(command["path"].as_str().ok_or("shot needs \"path\"")?);
     let settle = number(command, "settle").map_or(1, |n| n.clamp(0.0, 600.0) as u32);
-    let size = match command["size"].as_array().map(|a| a.iter().filter_map(Value::as_u64).collect::<Vec<_>>()) {
-        Some(v) if v.len() == 2 && v.iter().all(|&n| (16..=8192).contains(&n)) => (v[0] as u32, v[1] as u32),
-        Some(_) => return Err("size needs [width, height]".to_owned()),
-        None => target.size,
-    };
+    let size = frame_size(target, command)?;
     let started = Instant::now();
     let renderer = &mut *target.renderer;
     // `"keep": true` is one frame of a moving camera (a caller asking frame after frame along a path): the histories,
@@ -367,6 +366,30 @@ fn shot(target: &mut Target, command: &Value) -> Result<Value, String> {
         write_png(&path, size, &pixels, target.format)?;
     }
     Ok(json!({"ok": true, "path": path, "size": [size.0, size.1], "ms": started.elapsed().as_secs_f64() * 1000.0}))
+}
+
+/// The frame's size a command asks for (`"size":[width, height]`), else the host's.
+fn frame_size(target: &Target, command: &Value) -> Result<(u32, u32), String> {
+    match command["size"].as_array().map(|a| a.iter().filter_map(Value::as_u64).collect::<Vec<_>>()) {
+        Some(v) if v.len() == 2 && v.iter().all(|&n| (16..=8192).contains(&n)) => Ok((v[0] as u32, v[1] as u32)),
+        Some(_) => Err("size needs [width, height]".to_owned()),
+        None => Ok(target.size),
+    }
+}
+
+/// The camera's frame timed ([`screenshot::time_view`]).
+fn time(target: &mut Target, command: &Value) -> Result<Value, String> {
+    let frames = number(command, "frames").map_or(60, |n| n.clamp(1.0, 600.0) as u32);
+    let size = frame_size(target, command)?;
+    let view = target.camera.lens(*target.fov).views(None, size.0 as f32 / size.1 as f32)[0];
+    let renderer = &mut *target.renderer;
+    renderer.restart_frames();
+    let (drawn, stages, stats) =
+        screenshot::time_view(renderer, target.format, size, view, frames).map_err(|e| e.to_string())?;
+    renderer.reset_history();
+    let stages: serde_json::Map<_, _> = stages.into_iter().map(|(stage, ms)| (stage.to_owned(), json!(ms))).collect();
+    let counts = json!({"meshes": stats.meshes_drawn, "draws": stats.draws, "triangles": stats.triangles});
+    Ok(json!({"ok": true, "ms": drawn, "stages": stages, "counts": counts}))
 }
 
 fn describe(target: &Target, state: &State) -> Value {

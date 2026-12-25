@@ -328,6 +328,11 @@ impl Renderer {
         self.profiler = Some(Profiler::new(&self.device, &self.queue, false));
     }
 
+    /// Ends [`Renderer::enable_profiling`]: its medians ([`Renderer::profile`]), and frames run unprofiled again.
+    pub fn end_profiling(&mut self) -> Vec<(&'static str, f64)> {
+        self.profiler.take().as_ref().map_or_else(Vec::new, Profiler::medians)
+    }
+
     /// Starts feeding the performance log ([`crate::perf_log`]) the stages' CPU times and the passes' GPU times, which
     /// [`Renderer::end_frame`] reads back; whether the GPU's are timed here.
     pub fn enable_perf_log(&mut self) -> bool {
