@@ -1,17 +1,25 @@
 //! Stage-result actions and pointer coordinates in the HUD's screen.
 
-use super::App;
+use super::{App, Feed, PADDLES_WAIT};
 use egui::{Pos2, Rect, Vec2};
 use rbr_input::nav::Nav;
 use rbr_render::hud::results::ResultsMenu;
 use rbr_render::hud::REFERENCE_HEIGHT;
+use std::time::Instant;
 use winit::keyboard::KeyCode;
 
 impl App {
     pub fn sync_results(&mut self) {
         if self.results.is_none() && self.menu.is_none() {
-            self.results = self.scene.live.as_ref().and_then(|process| ResultsMenu::open(process.menu));
+            let wheel = self.feed.as_ref().is_some_and(Feed::wheel_menu);
+            self.results = self
+                .scene
+                .live
+                .as_ref()
+                .and_then(|process| ResultsMenu::open(process.menu))
+                .map(|menu| menu.with_wheel(wheel));
             if self.results.is_some() {
+                self.paddles_from = Instant::now() + PADDLES_WAIT;
                 self.looking = false;
                 // The end page steps the car no more: its last sound would play on.
                 self.pause_outputs(true);

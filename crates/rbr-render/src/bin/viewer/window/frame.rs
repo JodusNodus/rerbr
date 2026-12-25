@@ -130,15 +130,16 @@ impl App {
         let dt = (now - self.last_frame).as_secs_f32().min(MAX_FRAME_SECONDS);
         self.last_frame = now;
         span.next("input");
-        if let Some(gamepads) = &mut self.gamepads {
-            let navs = gamepads.poll(now);
-            if self.menu.is_some() {
-                navs.into_iter().for_each(|nav| self.menu_nav(nav));
-            } else if self.results.is_some() {
-                navs.into_iter().for_each(|nav| self.results_nav(nav));
-            } else if navs.contains(&Nav::Select) {
-                self.accept_message();
-            }
+        let pads = self.gamepads.as_mut().map(|gamepads| gamepads.poll(now)).unwrap_or_default();
+        let wheel = self.feed.as_ref().map(Feed::menu).unwrap_or_default();
+        let paddles = (self.menu.is_some() || self.results.is_some()) && now >= self.paddles_from;
+        let navs = self.nav_held.moves(pads, wheel, paddles, now);
+        if self.menu.is_some() {
+            navs.into_iter().for_each(|nav| self.menu_nav(nav));
+        } else if self.results.is_some() {
+            navs.into_iter().for_each(|nav| self.results_nav(nav));
+        } else if navs.contains(&Nav::Select) {
+            self.accept_message();
         }
         // The devices' presses, as the input thread last polled them.
         let polled = self.feed.as_ref().map(Feed::polled);
@@ -156,6 +157,9 @@ impl App {
         self.lost = lost;
         if !self.replay {
             self.sync_results();
+        }
+        if let Some(feed) = &self.feed {
+            feed.set_menu_open(self.menu.is_some() || self.results.is_some());
         }
         self.ffb_frame(dt);
         if self.menu.is_none() {

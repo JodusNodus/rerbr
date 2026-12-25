@@ -134,7 +134,7 @@ pub struct WheelDisc {
 pub enum WheelObstacle {
     /// Against the tread: the line on it nearest the axle, within the tyre's width.
     Tread([[f32; 3]; 2]),
-    /// Against the wheel's outer or inner face: its point furthest past that face.
+    /// Against the wheel's outer or inner face: as far past that face as its furthest point, at the middle of what is past.
     Side { at: [f32; 3], outer: bool },
 }
 
@@ -142,6 +142,16 @@ impl WheelObstacle {
     /// How far an obstacle has to stand over the ground under the wheel to count, m: less is the road's own roughness,
     /// and the top of a kerb the wheel already stands on.
     pub const STANDS: f32 = 0.02;
+
+    /// The part `t` 0 to 1 of a line across a tread of `radius` that is inside it: `from`, the line's start from the axle,
+    /// and `along`, its way, both seen along the axle.
+    pub fn pressed(from: [f32; 2], along: [f32; 2], radius: f32) -> [f32; 2] {
+        let dot = |p: [f32; 2], q: [f32; 2]| p[0] * q[0] + p[1] * q[1];
+        // A line along the axle is a point here: all of it is inside, or none.
+        let (a, b, c) = (dot(along, along).max(1e-9), dot(from, along), dot(from, from) - radius * radius);
+        let half = (b * b - a * c).max(0.0).sqrt();
+        [-b - half, -b + half].map(|t| (t / a).clamp(0.0, 1.0))
+    }
 }
 
 /// What the stage's brake wall (the invisible boundary, the `.col` wall quadtree) holds at the car's position: the

@@ -383,8 +383,12 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   second and opens everything again in the same context when it shows up (`Input::find_missing`).
 - The menus' gamepad (`rbr_input::gamepads`, 2026-11-12): SDL3's gamepads on every platform in place of gilrs: the
   d-pad, South and East of each, polled once a frame (18 µs on Linux), a held d-pad repeating after 400 ms every
-  80 ms (a uinput pad: Down at the press and again from 400 ms, Select and Back once a press). A wheel SDL has no
-  gamepad mapping for moves nothing.
+  80 ms (a uinput pad: Down at the press and again from 400 ms, Select and Back once a press).
+- The menus from the wheel (`Input::menu`, `nav::Held`, 2026-12-25): the d-pad of any device that is no gamepad, gear up
+  selects and gear down goes back, whatever they are bound to; the menus' second hint line says so when both are bound and
+  there is a d-pad. A paddle held into a menu selects nothing, one pressed in it changes no gear, and for 1 s after a menu that
+  came up by itself (results, a lost device) they do nothing. A d-pad that reports as buttons moves nothing. Tried in the
+  viewer with a uinput wheel and an Xbox 360 pad.
 - Update check (`update.rs`, 2026-11-05): one request at the window's start to the GitHub releases API (published
   releases only; `release.yml` makes drafts), the highest `v*` tag above `CARGO_PKG_VERSION` (semver order). Its
   release notes open in a popup once per start (2026-12-11), drawn from a small Markdown subset (headings,

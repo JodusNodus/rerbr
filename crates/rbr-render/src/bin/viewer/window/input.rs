@@ -1,6 +1,6 @@
 //! The keys, gamepad presses and the pause menu.
 
-use super::App;
+use super::{App, Feed, PADDLES_WAIT};
 use crate::args::Args;
 use rbr_gameplay::pause_menu::{Item, Page};
 use rbr_input::bindings::Action;
@@ -128,6 +128,7 @@ impl App {
     pub fn pause_for_lost(&mut self) {
         if !self.replay && self.menu.is_none() && self.results.is_none() && !self.message_up() {
             self.open_menu();
+            self.paddles_from = Instant::now() + PADDLES_WAIT;
         }
     }
 
@@ -279,7 +280,8 @@ impl App {
                 CameraPage::new(self.view, self.scene.cameras.nudges(), self.scene.cameras.cockpit(), fov),
                 ffb,
             )
-            .with_hud(HudPage::new(self.scene.hud.parts, self.scene.hud.layout)),
+            .with_hud(HudPage::new(self.scene.hud.parts, self.scene.hud.layout))
+            .with_wheel(self.feed.as_ref().is_some_and(Feed::wheel_menu)),
         );
         process.pause();
         self.pause_outputs(true);
