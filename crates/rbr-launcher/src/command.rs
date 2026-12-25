@@ -36,6 +36,9 @@ const TYRES_TRAIL_MM: &str = "25";
 /// The weight of the ground's texture added to the force from the tyres (`rbr-standalone --ffb-surface`).
 const SURFACE_WEIGHT: &str = "1";
 
+/// The id of the Playground's pack ([`crate::official`]).
+const PLAYGROUND: &str = "playground";
+
 /// Whether the physical car's soft tarmac tyre (20-60 °C) grips better than its medium one (50-90 °C) over a stage on a
 /// road of `road` started at `start`, °C. From the Fiesta Rally2 under the autopilot at a person's pace on RSF 179 (5 km
 /// and 9 km): the medium wins from (60, 33) up, they are level at (35, 54), the soft wins at (60, 15) and (35, 47)
@@ -735,17 +738,22 @@ impl Form {
         )
     }
 
-    /// The Playground, the free roam stage a setup is tested on, where it is installed and can start.
+    /// The Playground, the free roam stage a setup is tested on, where it is installed and can start: the pack's
+    /// ([`PLAYGROUND`], or the player's own copy listed for it), else a stage named so, as a local build is.
     fn playground(&self) -> Option<&catalog::Map> {
-        self.catalog
-            .maps
-            .iter()
-            .find(|m| m.free_roam() && m.problem().is_none() && m.name().to_lowercase().contains("playground"))
+        let pack = self.packs.iter().find(|p| p.id == PLAYGROUND);
+        let from_pack = |m: &catalog::Map| {
+            let folder = m.btb().and_then(|b| b.folder.file_name());
+            pack.zip(folder).is_some_and(|(pack, folder)| folder.eq_ignore_ascii_case(&pack.folder))
+        };
+        let maps = || self.catalog.maps.iter().filter(|m| m.free_roam() && m.problem().is_none());
+        maps().find(|m| from_pack(m)).or_else(|| maps().find(|m| m.name().to_lowercase().contains("playground")))
     }
 
     /// Why the Car setup page's Test drive cannot start.
     pub(crate) fn test_drive_blocker(&self) -> Option<String> {
-        let none = || "Add the Playground stage to Library > Stages to test a setup on it.".to_owned();
+        let none =
+            || "Download the Playground on Library > Stages with Get more stages… to test a setup on it.".to_owned();
         self.launch_blocker().map(|issue| issue.text).or_else(|| self.playground().is_none().then(none))
     }
 
@@ -1238,9 +1246,42 @@ mod tests {
         std::fs::remove_dir_all(here).unwrap();
     }
 
+    /// The test drive's stage is the pack's, whatever a stage calls itself; the player's own copy in its place; without the
+    /// pack a local build by its name; and with none the button says where to get it.
+    #[test]
+    fn the_playground_is_the_packs_stage_else_a_local_build() {
+        use crate::official::{Kind, MANIFEST};
+        let home = crate::test_dir("playground-pack");
+        let stage = |folder: &Path, title: &str| {
+            crate::content::kind::btb::tests::synthetic_stage(folder, title);
+            let track = format!("[INFO]\nname={title}\ncircuit=1\nfree_roam=1\n");
+            std::fs::write(folder.join("track.ini"), track).unwrap();
+        };
+        let found = || {
+            let settings = Settings { no_install: Some(true), ..Settings::default() };
+            let form =
+                load(&Start { read_only: true, ..start(home.join(SETTINGS_FILE), None, None) }, settings).unwrap();
+            form.playground().map(|m| m.btb().unwrap().folder.clone())
+        };
+        assert_eq!(found(), None);
+        let local = home.join("tracks/A playground of mine");
+        stage(&local, "Playground build");
+        assert_eq!(found(), Some(local));
+        let pack = Kind::Stage.dir(&home).join("Yard");
+        stage(&pack, "The Yard");
+        std::fs::write(
+            pack.join(MANIFEST),
+            crate::official::tests::manifest("1.0.0", 1).replace("yard\"", "playground\""),
+        )
+        .unwrap();
+        assert_eq!(found(), Some(pack));
+        let own = home.join("tracks/Yard");
+        stage(&own, "The Yard");
+        assert_eq!(found(), Some(own));
+    }
+
     /// Test drive takes the edited values without saving them, on the spec being edited, and leaves what Start drives.
-    /// The Playground is a player's own stage: with none the button says so. `RBR_PLAYGROUND_TRACK` (its track
-    /// folder) runs the launch itself.
+    /// With no Playground installed there is none. `RBR_PLAYGROUND_TRACK` (its track folder) runs the launch itself.
     #[test]
     fn a_test_drive_takes_the_edited_setup_to_the_playground() {
         use crate::pages::Page;
