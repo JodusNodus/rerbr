@@ -51,7 +51,7 @@ const TRACE_HEADER: &str =
 
 /// The research trace's front wheel columns (`RERBR_TRACE_WHEELS`).
 const WHEEL_HEADER: &str = " fl_fz fl_fy fl_fx fl_sy fl_mz fl_travel fr_fz fr_fy fr_fx fr_sy fr_mz fr_travel \
-     align lateral longitudinal load fl_gz fl_nx fl_ny fr_gz fr_nx fr_ny rl_fz rl_travel rr_fz rr_travel vz\n";
+     align lateral longitudinal load struck fl_gz fl_nx fl_ny fr_gz fr_nx fr_ny rl_fz rl_travel rr_fz rr_travel vz\n";
 
 /// The front wheels' columns after the step: load, lateral and longitudinal force, lateral slip, aligning moment,
 /// strut travel; then the column torque's parts summed over the two wheels, the ground under them, the rear wheels'

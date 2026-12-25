@@ -98,10 +98,15 @@ before), 49 % at 12-15 (64 %), 94 % from 18.
 
 - **Finder** (`rerbr_contacts::wheel`): the wheel as a cylinder against the fixed scenery's hulls and the ground's steep
   faces. What stands over the wheel's ground by 2 cm meets the tread or one of the wheel's faces, whichever the wheel came
-  past last, and keeps that kind while it touches. Props (movable objects) are left to the body.
+  past last, and keeps that kind while it touches. Props (movable objects) are left to the body. It is met in the middle of
+  what the tread or the face presses, by depth (since 0.1.41; one end of it before, which turned the wheel the wrong way
+  and bent hubs on a square hit).
 - **Force** (`rerbr_car_physics::obstacle`, each hub substep): the tyre's own vertical curve and damping along the push,
   friction 0.6 (G), moments on the hub and the spin included. The existing rules read it: mount, rod and hub from the
   loads, a cut from the closing speed.
+- **Steering** (since 0.1.41): the push's moment about a front wheel's steering line goes to the column with the tyre's
+  (`Car::steering`, on the ground or in the air), so the wheel kicks to the struck side. The left front on a kerb,
+  `damage_probe::obstacles`: 5 cm at 40 km/h 107 N m for 18 ms, 10 cm at 60 km/h 476; the wheel gives what its strength allows.
 - **Arm**: carries 32 N per kg of car across the car (40 kN on 1250 kg, G: tie rods measure 26-36 kN, a landing puts
   40 kN through a strut). Past it the wheel goes back in the body, up to 0.15 m (G).
 - **Damage**: the game's control arm word (`0x3C10 + 0x38 w`, wheel part 2, which no game rule writes) grows by the give

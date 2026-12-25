@@ -210,6 +210,40 @@ fn an_edge_lifts_the_wheel_it_meets_and_bends_the_arm_only_past_its_strength() {
 }
 
 #[test]
+fn an_edge_against_a_front_wheel_kicks_the_steering_to_its_side_while_it_touches() {
+    if validation_support::no_car() {
+        return;
+    }
+    // A 5 cm edge across one wheel's way at 4 m/s: the most it turns the steering wheel each way, N m at the rim.
+    let kick = |wheel: usize| {
+        let mut car = rolling(golf(), 4.0, 0);
+        let y = car.wheel_discs()[wheel].centre[1] - 0.5;
+        let (mut left, mut right) = (0.0f32, 0.0f32);
+        for _ in 0..(1.0 / 4.0 / DT) as usize {
+            let x = car.wheel_discs()[wheel].centre[0];
+            car.set_wheel_obstacles([(wheel, WheelObstacle::Tread([[x - 0.09, y, 0.05], [x + 0.09, y, 0.05]]))]);
+            car.step(DT, &FREE, &mut FlatPlane);
+            let parts = car.steer_parts();
+            assert_eq!(car.steering().steering_torque, parts.into_iter().flatten().sum::<f32>());
+            let push = parts.iter().map(|p| p[4]).sum::<f32>() / std::f32::consts::TAU;
+            (left, right) = (left.min(push), right.max(push));
+        }
+        // Past the edge nothing pushes.
+        run(&mut car, DT, FREE);
+        assert_eq!(car.steer_parts().map(|p| p[4]), [0.0; 2]);
+        eprintln!("wheel {wheel}: {left:.1} to {right:.1} N m");
+        (left, right)
+    };
+    let (left, right) = (kick(0), kick(1));
+    assert!(left.0 < -5.0 && left.1 < 0.5 * -left.0, "{left:?}");
+    assert!(
+        (left.0 + right.1).abs() < 0.05 * right.1 && (left.1 + right.0).abs() < 0.05 * right.1,
+        "{left:?} {right:?}"
+    );
+    assert_eq!(kick(2), (0.0, 0.0), "a rear wheel does not steer");
+}
+
+#[test]
 fn a_bent_trailing_arm_sets_its_wheel_back_and_out_and_the_car_drifts() {
     if validation_support::no_car() {
         return;

@@ -103,8 +103,8 @@ struct WheelState {
     /// Column torque per newton of normal load at the patch, including the linkage.
     steer_load_gain: f32,
     /// Column contributions in FFB units (2π times N·m at the rim), positive right:
-    /// aligning moment, lateral force, longitudinal force and normal load.
-    steer_parts: [f32; 4],
+    /// aligning moment, lateral force, longitudinal force, normal load and the obstacles' push.
+    steer_parts: [f32; 5],
     /// The ground ray's hit this step, world (research read, [`Car::ground_reads`]): the point and the normal.
     ground: [f32; 6],
     /// The tyre's lateral force (positive leftward) and the contact's forward speed, for the reads.
@@ -248,9 +248,9 @@ impl Car {
     }
 
     /// The column torque's parts per front wheel (research tooling), in [`CarPhysics::steering`]'s units: the tyre's
-    /// aligning moment, its lateral force's lever, its longitudinal force's lever and the load's lever. They add up
-    /// to the steering torque.
-    pub fn steer_parts(&self) -> [[f32; 4]; 2] {
+    /// aligning moment, its lateral force's lever, its longitudinal force's lever, the load's lever and the push of what
+    /// stands against the wheel. They add up to the steering torque.
+    pub fn steer_parts(&self) -> [[f32; 5]; 2] {
         std::array::from_fn(|i| self.wheels[i].steer_parts)
     }
 
@@ -1146,6 +1146,22 @@ impl CarPhysics for Car {
             };
             self.wheels[i].pinch = steps[i].pinch;
             self.wheels[i].rim = RimRead::default();
+            // The steering line and what a moment about it turns the column by. A leftward moment opposes rightward rack
+            // motion. Rack travel per turn retains the FFB convention of 2π times the torque at the rim.
+            let line = r * probe.pose.steer_axis;
+            let steer_gain = if i < 2 {
+                -self.rack_per_turn * self.corners[i].kin.steer_gain_at_travel(probe.travel, rack)
+            } else {
+                0.0
+            };
+            // Work relative to the steering line. Adding the world position first loses
+            // millimetres of trail and scrub several kilometres from the stage origin.
+            let hub = r * (probe.pose.centre - probe.pose.steer_point);
+            // An obstacle's push reaches the knuckle at the hub, on the ground or not; what turns the wheel on its bearing
+            // does not.
+            let Struck { force, on_hub, .. } = steps[i].struck;
+            let on_knuckle = on_hub - axle * axle.dot(on_hub);
+            let struck = steer_gain * line.dot((hub + r * self.wheels[i].give).cross(force) + on_knuckle);
             if !probe.on_ground {
                 self.tyres[i].airborne(dt, self.wheels[i].spin, self.corners[i].radius);
                 self.wheels[i].surface = None;
@@ -1153,7 +1169,7 @@ impl CarPhysics for Car {
                 self.wheels[i].lat_slip = 0.0;
                 self.wheels[i].moment_up = 0.0;
                 self.wheels[i].steer_load_gain = 0.0;
-                self.wheels[i].steer_parts = [0.0; 4];
+                self.wheels[i].steer_parts = [0.0, 0.0, 0.0, 0.0, struck];
                 self.wheels[i].left = 0.0;
                 self.wheels[i].forward = 0.0;
                 self.wheels[i].v_forward = 0.0;
@@ -1224,24 +1240,18 @@ impl CarPhysics for Car {
                 // The ground's force at the patch and its aligning moment, about the steering line: the lateral and
                 // longitudinal forces at their trail and scrub levers, the load at the caster/KPI lever.
                 const ROLLING_SPEED: f32 = 1.0;
-                let line = r * probe.pose.steer_axis;
-                // Work relative to the steering line. Adding the world position first loses
-                // millimetres of trail and scrub several kilometres from the stage origin.
-                let centre = r * (probe.pose.centre - probe.pose.steer_point);
                 let radius = self.wheels[i].loaded_radius;
-                let patch = steer_patch(centre, spin_world, n, radius, centre - n * radius);
-                // A leftward moment opposes rightward rack motion. Rack travel per turn
-                // retains the FFB convention of 2π times the torque at the rim.
-                let gain = -self.rack_per_turn * self.corners[i].kin.steer_gain_at_travel(probe.travel, rack);
-                let lever = |dir: Vec3| gain * moment_about_line(line, Vec3::ZERO, patch, dir);
+                let patch = steer_patch(hub, spin_world, n, radius, hub - n * radius);
+                let lever = |dir: Vec3| steer_gain * moment_about_line(line, Vec3::ZERO, patch, dir);
                 let fade = (v_fwd / ROLLING_SPEED).abs().min(1.0);
                 let load_gain = lever(n);
                 self.wheels[i].steer_load_gain = load_gain;
                 self.wheels[i].steer_parts = [
-                    fade * gain * line.dot(n) * contact_force.moment_up,
+                    fade * steer_gain * line.dot(n) * contact_force.moment_up,
                     fade * lever(left_w) * contact_force.left,
                     fade * lever(fwd_w) * contact_force.forward,
                     load_gain * tyre_load,
+                    struck,
                 ];
             }
             self.wheels[i].left = contact_force.left;

@@ -145,13 +145,23 @@ impl Frame<'_> {
                 }
             }
         }
-        // The nearest point of the points' hull to the axle is on the line between two of them.
+        // The nearest point of the points' hull to the axle is on the line between two of them; of the lines that share it
+        // (an edge along the axle, or one that ends there), the one the tread presses most of.
+        let width = |a: Vec3, b: Vec3, d: f32| {
+            const JUST_IN: f32 = 0.005;
+            let radius = self.wheel.radius.max(d.sqrt()) + JUST_IN;
+            let [start, end] = WheelObstacle::pressed([a.y, a.z], [b.y - a.y, b.z - a.z], radius);
+            (b.x - a.x).abs() * (end - start)
+        };
         let mut best: Option<(f32, Vec3, [Vec3; 2])> = None;
         for (k, &a) in cut.iter().enumerate() {
             for &b in &cut[k..] {
                 let near = nearest(a.with_x(0.0), b.with_x(0.0));
                 let d = near.length_squared();
-                if best.is_none_or(|(e, ..)| d < e) {
+                let better = best.is_none_or(|(e, _, [p, q])| {
+                    d < e * (1.0 - 1e-5) || d <= e * (1.0 + 1e-5) && width(a, b, d) > width(p, q, e)
+                });
+                if better {
                     best = Some((d, near, [a, b]));
                 }
             }
@@ -172,8 +182,9 @@ impl Frame<'_> {
         Some((self.wheel.radius - distance, push, WheelObstacle::Tread(line.map(|p| self.world(p).to_array()))))
     }
 
-    /// Against a face: the solid cut to the tread's circle (an eight-sided prism around it) and its furthest point past
-    /// the nearer face.
+    /// Against a face: the solid cut to the tread's circle (an eight-sided prism around it), as far past the nearer face as
+    /// its furthest point and at the middle of what is past it (a kerb along the wheel meets the whole length of it, not
+    /// one end).
     fn side(&self, solid: &Hull, points: &[Vec3]) -> Option<Meeting> {
         const SIDES: usize = 8;
         let turn = std::f32::consts::TAU / SIDES as f32;
@@ -209,10 +220,18 @@ impl Frame<'_> {
         let high = ends.iter().copied().max_by(|a, b| a.x.total_cmp(&b.x))?;
         let half = self.wheel.half_width;
         let (outer, inner) = (half - low.x, high.x + half);
+        let middle = |furthest: Vec3, past: &dyn Fn(Vec3) -> f32| {
+            let (sum, weight) = ends.iter().fold((Vec3::ZERO, 0.0), |(sum, weight), &p| {
+                let w = past(p).max(0.0);
+                (sum + p * w, weight + w)
+            });
+            let at = if weight > 0.0 { (sum / weight).with_x(furthest.x) } else { furthest };
+            self.world(at).to_array()
+        };
         Some(if outer < inner {
-            (outer, -self.axes[0], WheelObstacle::Side { at: self.world(low).to_array(), outer: true })
+            (outer, -self.axes[0], WheelObstacle::Side { at: middle(low, &|p| half - p.x), outer: true })
         } else {
-            (inner, self.axes[0], WheelObstacle::Side { at: self.world(high).to_array(), outer: false })
+            (inner, self.axes[0], WheelObstacle::Side { at: middle(high, &|p| p.x + half), outer: false })
         })
     }
 }
@@ -296,6 +315,16 @@ mod tests {
         let w = wheel(0.0, -0.3, 0.0);
         let WheelObstacle::Tread(line) = only(against(&w, 0.007, &[], &[], &kerb)) else { panic!("the tread") };
         assert!((met(&w, line) - Vec3::new(0.0, -0.5, 0.1)).length() < 1e-4, "{line:?}");
+        // The whole width of it, square on or turned a little.
+        for turn in [0.0f32, 0.02, -0.02] {
+            let turned = WheelDisc { axle: [turn.cos(), turn.sin(), 0.0], ..w };
+            let WheelObstacle::Tread(line) = only(against(&turned, 0.007, &[], &[], &kerb)) else {
+                panic!("the tread")
+            };
+            let mut ends = line.map(|p| p[0]);
+            ends.sort_by(f32::total_cmp);
+            assert!((ends[0] + HALF).abs() < 5e-3 && (ends[1] - HALF).abs() < 5e-3, "{turn}: {line:?}");
+        }
         // Coming at speed it is reported a step early.
         assert_eq!(against(&wheel(0.0, -0.2, 20.0), 0.007, &[], &[], &kerb).len(), 1);
         // On top, the kerb is the ground under the wheel.
@@ -312,6 +341,8 @@ mod tests {
             panic!("a face")
         };
         assert!(outer && (at[0] - 0.08).abs() < 1e-4 && at[2] <= 0.12 + 1e-4, "{at:?}");
+        // Along its whole length: in the middle, not at the wheel's front or back.
+        assert!(at[1].abs() < 1e-3, "{at:?}");
         // On the other side it is the inner face's.
         let kerb = block([-1.0, -5.0, -0.5], [-0.08, 5.0, 0.12]);
         assert!(matches!(
