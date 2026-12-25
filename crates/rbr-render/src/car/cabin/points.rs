@@ -93,13 +93,18 @@ impl Points {
         }
     }
 
-    /// How many points lie about each, itself and the others by their weights: as many looks as [`Points::spread`]
-    /// evens out there.
-    pub(super) fn crowds(&self) -> Vec<f32> {
+    /// How many points lie about each, itself and the others by their weights, as many looks as [`Points::spread`]
+    /// evens out there, and the mean of their `value`; those without one left out.
+    pub(super) fn crowds(&self, value: impl Fn(usize) -> Option<f32> + Sync) -> Vec<(f32, f32)> {
         in_parallel(&self.places, |&place| {
-            let mut crowd = 0.0;
-            self.about(place, |_, w| crowd += w);
-            crowd.max(1.0)
+            let (mut crowd, mut sum) = (0.0, 0.0);
+            self.about(place, |k, w| {
+                if let Some(value) = value(k) {
+                    crowd += w;
+                    sum += w * value;
+                }
+            });
+            (f32::max(crowd, 1.0), sum / f32::max(crowd, 1e-6))
         })
     }
 

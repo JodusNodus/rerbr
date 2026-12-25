@@ -12,11 +12,16 @@ use crate::stage::{Draw, Image, Mesh, StageTexture, TextureRef, Vertex};
 use glam::{Vec2, Vec3};
 use std::collections::BTreeMap;
 
-/// The fewest and the most rays over a point's hemisphere, and about how many all the points' come to. A point takes
-/// them by how few lie about it to even it out ([`Points::crowds`]): the corners of a plain roof look closely, the
-/// thousands on a cage's padding roughly.
-const RAYS: [f32; 2] = [24.0, 512.0];
-const RAYS_IN_ALL: f32 = 2e6;
+/// The rays over a point's hemisphere at first; then about how many more all the points' come to and the most a point
+/// takes of them, by how uneven its light still is ([`uneven`]) and how few points lie about it to even it out
+/// ([`Points::crowds`]): a dark roof looks closely, the thousands of points on a cage's padding roughly. With as many
+/// for every surface (until 2026-12-25) a handful found the windows from the Alpine's headlining, which the rain's light
+/// showed in blotches.
+const RAYS: usize = 24;
+const RAYS_AGAIN: f32 = 1.5e6;
+const RAYS_MOST: f32 = 1024.0;
+/// The light a cabin's face takes off the others, about, as a share of the open sky's.
+const BOUNCED: f32 = 0.02;
 /// How far a ray looks, metres: past the car's length, so a ray that has not met the car by then is out of it.
 const REACH: f32 = 10.0;
 /// How far the near occlusion looks, metres ([`Look::near`]): the cabin's own faces within it close a face in (the
@@ -46,6 +51,25 @@ pub(super) struct Look {
     /// roof or a door twice (the skin's inside behind the lining), and the hidden layer's dark smudged the one seen
     /// (the Alpine's roof). Such a point sees what its largest face does where that comes out ([`largest_faces`]).
     pub(super) covered: bool,
+}
+
+impl Look {
+    /// Takes in what `more` rays from the same place saw.
+    fn join(&mut self, more: Option<Look>) {
+        let Some(more) = more else { return };
+        let share = more.rays as f32 / (self.rays + more.rays) as f32;
+        self.sky += (more.sky - self.sky) * share;
+        self.seen += (more.seen - self.seen) * share;
+        self.near += (more.near - self.near) * share;
+        self.hits.extend(more.hits);
+        self.rays += more.rays;
+    }
+}
+
+/// How uneven a ray's sample of the sky leaves the light of a surface that sees `sky` of it, squared: the spread of an
+/// open or shut ray over the light the surface has. A face that sees none has only the bounce.
+fn uneven(sky: f32) -> f32 {
+    sky * (1.0 - sky) / (sky + BOUNCED).powi(2)
 }
 
 /// What `rays` cosine-weighted rays from `p` over `normal` see past `faces`, turned `turn` of a round about it so that
@@ -185,24 +209,37 @@ pub fn bake(
         .flat_map(|m| m.vertices.iter().map(|v| (Vec3::from(v.position), Vec3::from(v.normal))))
         .collect();
     let points = Points::of(&vertices);
-    let crowds = points.crowds();
-    let each = RAYS_IN_ALL / crowds.iter().map(|crowd| 1.0 / crowd).sum::<f32>();
     let normals = bounce::normals(interior);
-    let turned: Vec<_> = points.places.iter().zip(crowds).enumerate().collect();
     let largest = largest_faces(interior, &points);
-    let looks = in_parallel(&turned, |&(k, (&(place, normal), crowd))| {
-        let rays = (each / crowd).clamp(RAYS[0], RAYS[1]) as usize;
-        let from = |place, rays| look(&faces, (place, normal), rays, (k as f32 * 0.618_034).fract(), &normals);
-        let own = from(place, rays);
+    let numbers: Vec<usize> = (0..points.places.len()).collect();
+    let see = |k: usize, place: Vec3, rays: usize, turn: f32| {
+        look(&faces, (place, points.places[k].1), rays, (k as f32 * 0.618_034 + turn).fract(), &normals)
+    };
+    let mut looks = in_parallel(&numbers, |&k| {
+        let from = |place| see(k, place, RAYS, 0.0);
+        let own = from(points.places[k].0);
         if !own.covered {
             return own;
         }
         // Its face may come out from under what covers it here: a horn button whose rim lies in the wheel's hub.
         let [a, b, c] = largest[k];
-        let mut inner = [(a + b + c) / 3.0, (a + b) / 2.0, (b + c) / 2.0, (c + a) / 2.0].into_iter();
-        let open = inner.find(|&place| !from(place, RAYS[0] as usize).covered);
-        open.map_or(own, |place| Look { covered: true, ..from(place, rays) })
+        let mut inner = [(a + b + c) / 3.0, (a + b) / 2.0, (b + c) / 2.0, (c + a) / 2.0].into_iter().map(from);
+        inner.find(|look| !look.covered).map_or(own, |open| Look { covered: true, ..open })
     });
+    let about = points.crowds(|k| (!looks[k].covered).then_some(looks[k].sky));
+    let needs: Vec<f32> = looks
+        .iter()
+        .zip(about)
+        .map(|(look, (crowd, sky))| if look.covered { 0.0 } else { uneven(sky) / crowd })
+        .collect();
+    let each = RAYS_AGAIN / needs.iter().sum::<f32>().max(1e-9);
+    let more = in_parallel(&numbers, |&k| {
+        let rays = (needs[k] * each).min(RAYS_MOST) as usize;
+        (rays > 0).then(|| see(k, points.places[k].0, rays, 0.5))
+    });
+    for (look, more) in looks.iter_mut().zip(more) {
+        look.join(more);
+    }
     let Bounced { points: bounced, dials, fitted, lifts } = bounce::bake(interior, &points.of_vertex, &looks, textures);
     let dials = in_parallel(&points.places, |&place| dials.iter().map(|dial| dial.on(place, &faces)).sum::<Vec3>());
     // The dials' light as one colour for the car and its share at each point.
