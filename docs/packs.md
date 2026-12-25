@@ -13,6 +13,10 @@ picture and their size. Click a card for all its pictures, its licence and credi
 it stopped. No pack is downloaded before you ask. A pack that needs a newer ReRBR than yours is dimmed, says which one,
 and has Update ReRBR in place of Download; while an older version of it still plays, you get that one.
 
+A player who had ReRBR from before there were packs sees the same page once, when the launcher first reads the list; the
+car that version had built in is ticked as an update. Not now goes on without them, and the sidebar's card below keeps
+naming them.
+
 The launcher reads the list when it starts. The sidebar then has a card, on every page:
 
 - when installed packs have a newer version, with a button that downloads and installs them all;
