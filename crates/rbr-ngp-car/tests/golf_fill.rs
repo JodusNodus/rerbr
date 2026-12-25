@@ -4,7 +4,7 @@
 use rbr_car_spec::fixture::checks_spec;
 use rbr_ngp_car::export;
 use rbr_ngp_car::fill::{default_dirs, fill_ngp, load_peers};
-use rbr_ngp_car::geometry::{from_pack, pose, rest_height, Params};
+use rbr_ngp_car::geometry::{from_pack, pose, stance, Params};
 use rbr_ngp_car::lsp_patch::Lsp;
 use std::path::PathBuf;
 
@@ -12,7 +12,7 @@ use std::path::PathBuf;
 fn the_axles_stand_the_specs_wheelbase_and_track_apart_at_rest() {
     let Some(rsf) = std::env::var_os("RBR_RSF").map(PathBuf::from) else { return };
     let (mut peers, _) = load_peers(&default_dirs(Some(&rsf)));
-    peers.retain(|p| p.name == "VW Golf II GTI 16V GrpA");
+    peers.retain(|p| p.name.replace('_', " ").starts_with("VW Golf II GTI 16V GrpA"));
     if peers.is_empty() {
         return;
     }
@@ -40,7 +40,7 @@ fn the_axles_stand_the_specs_wheelbase_and_track_apart_at_rest() {
 fn the_axles_rest_at_the_specs_camber_and_toe() {
     let Some(rsf) = std::env::var_os("RBR_RSF").map(PathBuf::from) else { return };
     let (mut peers, _) = load_peers(&default_dirs(Some(&rsf)));
-    peers.retain(|p| p.name == "VW Golf II GTI 16V GrpA");
+    peers.retain(|p| p.name.replace('_', " ").starts_with("VW Golf II GTI 16V GrpA"));
     if peers.is_empty() {
         return;
     }
@@ -70,7 +70,7 @@ fn pack_text(files: &[rbr_ngp_car::PackFile], name: &str) -> Lsp {
 fn each_surface_is_filled_with_its_own_car_and_its_ranges_hold_the_defaults() {
     let Some(rsf) = std::env::var_os("RBR_RSF").map(PathBuf::from) else { return };
     let (mut peers, _) = load_peers(&default_dirs(Some(&rsf)));
-    peers.retain(|p| p.name == "VW Golf II GTI 16V GrpA");
+    peers.retain(|p| p.name.replace('_', " ").starts_with("VW Golf II GTI 16V GrpA"));
     if peers.is_empty() {
         return;
     }
@@ -80,8 +80,8 @@ fn each_surface_is_filled_with_its_own_car_and_its_ranges_hold_the_defaults() {
         car.resolve(Some("gravel"), car.default_setup_for("gravel")).unwrap().corners[0].spring_rate.unwrap(),
     );
     assert!(tarmac_spring != gravel_spring);
-    // A gravel front rebound far past the reference's range (10000): its range must reach it, tarmac's must not.
-    car.setups.get_mut("default-gravel").unwrap().patch.insert("corners.LF.rebound_damping".into(), 15000.0.into());
+    // A gravel front rebound far past our range (15000): its range must reach it, tarmac's must not.
+    car.setups.get_mut("default-gravel").unwrap().patch.insert("corners.LF.rebound_damping".into(), 40000.0.into());
     let stated = car.clone();
     fill_ngp(&mut car, &peers).unwrap();
     let files = export(&car).unwrap();
@@ -96,7 +96,7 @@ fn each_surface_is_filled_with_its_own_car_and_its_ranges_hold_the_defaults() {
     assert!((spring("snow") / spring("gravel") - 1.0).abs() < 0.02, "snow spring {}", spring("snow"));
     let rebound = |s: &str| get(&format!("setups/d_{s}.lsp"), "SpringDamperLF", "DampingRebound");
     let range_end = |s: &str| get(&format!("r_{s}.lsp"), "SpringDamperOptionsLF", "DampReboundMax");
-    assert!(rebound("gravel") > 10000.0, "gravel rebound {}", rebound("gravel"));
+    assert!(rebound("gravel") > 15000.0, "gravel rebound {}", rebound("gravel"));
     for s in ["tarmac", "gravel", "snow"] {
         assert!(range_end(s) >= rebound(s), "{s}: range end {} under the default {}", range_end(s), rebound(s));
     }
@@ -108,7 +108,7 @@ fn each_surface_is_filled_with_its_own_car_and_its_ranges_hold_the_defaults() {
         pose(&g.unwrap(), Params::default().static_travel, 0.0).wheel_centre[2] - Params::default().ground_z
     };
     for (s, axle) in [("tarmac", 0), ("tarmac", 1), ("gravel", 0), ("gravel", 1)] {
-        let own = rest_height(&stated.resolve(Some(s), stated.default_setup_for(s)).unwrap(), axle == 1).unwrap();
+        let own = stance(&stated.resolve(Some(s), stated.default_setup_for(s)).unwrap(), axle == 1).unwrap().height;
         assert!((height(s, axle) - own).abs() < 1e-3, "{s} axle {axle}: {} against {own}", height(s, axle));
     }
     // Reverse is a negative row: NGP drives backwards by it.

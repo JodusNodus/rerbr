@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Writes the checks' car (scripts/checks-car.sh), our VW Golf II GTI 16V Group A, as the launcher keeps it for NGP: the
+# Writes the checks' car (scripts/checks-car.sh), our VW Golf II GTI 16V Group A, for NGP: the
 # `ngp` namespace filled from NGP's own Golf pack, its core kept (`ngp-car fill --reference --keep-core`). Without
 # the namespace it is the checks' car as it is, which the physical car drives.
 #
