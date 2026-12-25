@@ -153,13 +153,10 @@ pub fn load(data: &Data) -> Result<&'static Tables> {
     Ok(TABLES.get().expect("NGP tables installed"))
 }
 
-/// The installed schema, or an explicitly configured test dataset's. Retail-only parser tests need no DLL.
+/// The tables this process loaded ([`load`]), which only NGP's car does: nothing here looks for a DLL, so a stage
+/// without that car does not depend on the one that lies in the game folder.
 pub fn current() -> Option<&'static Tables> {
-    TABLES.get().or_else(|| {
-        let data = Data::from_env().unwrap_or_else(|| Data::new("", None));
-        path(&data)?;
-        Some(load(&data).expect("configured NGP.dll"))
-    })
+    TABLES.get()
 }
 
 fn string(image: &pe::Image, address: u32) -> Result<String> {

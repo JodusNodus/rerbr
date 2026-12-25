@@ -16,7 +16,9 @@ id=vw-golf-ii-gti-16v-gra
 car=data/cars/$id
 mkdir -p target/playground-tests
 out=$(mktemp -d "$PWD/target/playground-tests/golf-XXXXXX")
-mkdir "$out/empty"
+# The game folder: nothing in it but an NGP.dll of no supported version, which the physical car must not read.
+mkdir -p "$out/empty/Plugins"
+echo unsupported > "$out/empty/Plugins/NGP.dll"
 report_failure() {
     local status=$?
     if ((status != 0)); then
@@ -34,7 +36,7 @@ await() {
 
 # drive COURSE SPEED LABEL: one autopilot run, its output in LABEL.log and LABEL.trace.
 drive() {
-    target/release/rbr-standalone --boot --btb 41 --surface gravel --stage "$(<"$out/$1.stage")" \
+    RBR_DATA="$out/empty" target/release/rbr-standalone --boot --btb 41 --surface gravel --stage "$(<"$out/$1.stage")" \
         --data "$out/empty" --physics physical --car-spec "$car/car.json" --car-model "$car/Cars/$id/$id.sgc" \
         --steps 50000 --top-speed "$2" --autopilot "$out/$3.trace" > "$out/$3.log" 2>&1
 }

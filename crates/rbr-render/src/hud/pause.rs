@@ -50,7 +50,8 @@ pub enum Outcome {
 #[derive(Debug, Clone, PartialEq)]
 pub struct PauseMenu {
     mode: FlowMode,
-    over: bool,
+    /// The race is over or its finish line passed ([`Item::confirm`]).
+    done: bool,
     items: Vec<(Entry, bool)>,
     selected: usize,
     /// The item asking, and whether its box has Yes selected.
@@ -63,11 +64,11 @@ pub struct PauseMenu {
 }
 
 impl PauseMenu {
-    /// The menu as the race stands (the last MNU1), its Camera page starting from `camera`, and a Force feedback page
-    /// starting from `ffb` when there is one.
-    pub fn open(record: Record, camera: CameraPage, ffb: Option<FfbPage>) -> PauseMenu {
-        let state =
-            MenuState { mode: FlowMode(record.mode), driving: record.driving, help: record.help, over: record.over };
+    /// The menu as the race stands (the last MNU1, and whether the finish line was passed), its Camera page starting from
+    /// `camera`, and a Force feedback page starting from `ffb` when there is one.
+    pub fn open(record: Record, finished: bool, camera: CameraPage, ffb: Option<FfbPage>) -> PauseMenu {
+        let Record { mode, driving, help, over } = record;
+        let state = MenuState { mode: FlowMode(mode), driving, help, finished, over };
         let mut items: Vec<_> =
             pause_menu::items(state).into_iter().map(|(item, on)| (Entry::Game(item), on)).collect();
         items.insert(1, (Entry::Camera, true));
@@ -76,7 +77,8 @@ impl PauseMenu {
             items.insert(3, (Entry::ForceFeedback, true));
         }
         let hud = HudPage::new(Default::default(), Default::default());
-        PauseMenu { mode: state.mode, over: state.over, items, selected: 0, confirm: None, camera, hud, ffb, on: None }
+        let done = over || finished;
+        PauseMenu { mode: state.mode, done, items, selected: 0, confirm: None, camera, hud, ffb, on: None }
     }
 
     /// This menu with its HUD page starting from `hud`.
@@ -139,7 +141,7 @@ impl PauseMenu {
             Nav::Back => return Some(Outcome::Chosen(Item::Resume)),
             Nav::Select => match self.items[self.selected].0 {
                 entry @ (Entry::Camera | Entry::Hud | Entry::ForceFeedback) => self.on = Some(entry),
-                Entry::Game(item) => match item.confirm(self.mode, self.over) {
+                Entry::Game(item) => match item.confirm(self.mode, self.done) {
                     Some(_) => self.confirm = Some((item, true)),
                     None => return Some(Outcome::Chosen(item)),
                 },
@@ -160,6 +162,7 @@ pub fn text(key: &str) -> &'static str {
         "EXIT2MM" => "Exit To Main Menu",
         "CONTINUE" => "Continue",
         // Ours: not in the table.
+        "FINISH_STAGE" => "Finish stage",
         "CAMERA" => "Camera",
         "HUD" => "HUD",
         "FORCE_FEEDBACK" => "Force feedback",
@@ -195,7 +198,7 @@ pub fn paint(ctx: &egui::Context, hud: &dyn super::Hud, menu: &PauseMenu) {
     let screen = ctx.content_rect();
     painter.rect_filled(screen, 0.0, PAUSE);
     if let Some((item, yes)) = menu.confirm {
-        confirm(&painter, screen, text(item.confirm(menu.mode, menu.over).unwrap_or_default()), yes);
+        confirm(&painter, screen, text(item.confirm(menu.mode, menu.done).unwrap_or_default()), yes);
         return;
     }
     let rows = menu.items.len() as f32;
@@ -256,6 +259,7 @@ mod tests {
     fn open(record: Record) -> PauseMenu {
         PauseMenu::open(
             record,
+            false,
             CameraPage::new(CarView::Cockpit, Default::default(), Default::default(), Default::default()),
             None,
         )
@@ -337,7 +341,7 @@ mod tests {
         let record = Record { mode: 1, driving: true, help: true, over: false };
         let page = FfbPage::new(1, 250, false, 250);
         let camera = CameraPage::new(CarView::Cockpit, Default::default(), Default::default(), Default::default());
-        let mut menu = PauseMenu::open(record, camera, Some(page));
+        let mut menu = PauseMenu::open(record, false, camera, Some(page));
         assert_eq!(menu.items[3], (Entry::ForceFeedback, true));
         menu.nav(Nav::Down);
         menu.nav(Nav::Down);

@@ -85,6 +85,8 @@ the layer only reads drivelines and hands the launcher times, standings and save
   first day's last two stages at dusk/night), changeable weather per leg, ~20 min mid-leg services and 45 min overnight
   after each leg but the last. Points use the modern 25-18-15-12-10-8-6-4-2-1 top-10 scale per rally; seasons sum
   rally points. Adaptive moves every entrant's skill by at most 0.003 a stage toward the player finishing 2nd-4th.
+  A stage closed before its go, or broken off by an error before its finish line, is not a retire: it is still to drive
+  (no `--result-out` file, or `Left` from a viewer that failed; `ChampionshipPage::stage_closed`).
   A retired player ends the rally (`restart` off): the field's remaining stages are simulated, the turn goes to RallyOver,
   no points. Super Rally (`EventConfig.restart`, on in every preset), as the WRC runs it (2005 regulations on: restart
   at the next leg; current penalty 10 min, after 5 and 7): a crew that retires restarts at the next leg, after the

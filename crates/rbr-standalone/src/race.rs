@@ -188,21 +188,26 @@ pub fn race(args: &Args, data: Data, stage: &StageData, car: u32) -> Result<(Dat
     }
     // A replay runs on the setup its drive kept beside it (`replay::setup_path`): `--setup`'s file is the launcher's
     // current setup, which a later drive overwrote. Replays from before the drives kept theirs have `--setup`'s only.
-    let kept = args.replay.as_deref().map(rbr_recording::replay::setup_path).filter(|kept| kept.exists());
+    use rbr_recording::replay::{damage_path, keep, keep_physics, setup_path};
+    let kept = args.replay.as_deref().map(setup_path).filter(|kept| kept.exists());
     let (setup, spec_setup) = match kept.as_deref().or(args.setup.as_deref()) {
         Some(path) => read_setup(path, args.physics.is_physical())?,
         None => (None, None),
     };
     if let Some(replay) = &args.replay_out {
-        if let Err(e) = rbr_recording::replay::keep_setup(replay, args.setup.as_deref()) {
-            eprintln!("rbr-standalone: {}: {e}; the replay keeps no setup", replay.display());
-        }
-        let kept = physics.as_ref().map(|id| rbr_recording::replay::keep_physics(replay, id));
-        if let Some(Err(e)) = kept {
-            eprintln!("rbr-standalone: {}: {e}; the replay keeps no physics", replay.display());
+        for (what, kept) in [
+            ("setup", keep(&setup_path(replay), args.setup.as_deref())),
+            ("damage", keep(&damage_path(replay), args.damage_in.as_deref())),
+            ("physics", physics.as_ref().map_or(Ok(()), |id| keep_physics(replay, id))),
+        ] {
+            if let Err(e) = kept {
+                eprintln!("rbr-standalone: {}: {e}; the replay keeps no {what}", replay.display());
+            }
         }
     }
-    let carried = args.damage_in.as_deref().map(rally::read_damage).transpose()?;
+    // The damage a replay's drive started with likewise.
+    let kept = args.replay.as_deref().map(damage_path).filter(|kept| kept.exists());
+    let carried = kept.as_deref().or(args.damage_in.as_deref()).map(rally::read_damage).transpose()?;
     // The harness's `.auto` fifth and sixth words set 0x1660850 and 0x1660814 before `StartGame`.
     let damage = args.damage.or_else(|| recording.and_then(|r| recorded_word(r, 4)).map(DamageLevel::from_word));
     let auto_gears = args.auto_gears.or_else(|| recording.and_then(|r| recorded_word(r, 5)).map(|w| w != 0));

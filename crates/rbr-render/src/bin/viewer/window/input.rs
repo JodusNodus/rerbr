@@ -14,7 +14,8 @@ use rbr_render::hud::pause::{Outcome, PauseMenu};
 use rbr_render::live::Live;
 use rbr_render::playback::{ChaseLook, Drive};
 use std::collections::HashSet;
-use std::time::Instant;
+use std::path::PathBuf;
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use winit::event_loop::ActiveEventLoop;
 use winit::keyboard::KeyCode;
 
@@ -103,15 +104,28 @@ impl App {
         if self.skip_demo() {
             return true;
         }
-        let up = self.scene.live.as_ref().is_some_and(|live| {
-            let waits =
-                rbr_gameplay::flow::FlowMode(live.menu.mode).start_waits() && !live.menu.driving && !live.menu.over;
-            live.hud_model.view().message_box.is_some() || waits
-        });
+        let up = self.message_up();
         if up {
             self.controls.flags |= controls::ACCEPT_MESSAGE;
         }
         up
+    }
+
+    /// Whether the race waits for a confirm ([`App::accept_message`]).
+    fn message_up(&self) -> bool {
+        self.scene.live.as_ref().is_some_and(|live| {
+            let waits =
+                rbr_gameplay::flow::FlowMode(live.menu.mode).start_waits() && !live.menu.driving && !live.menu.over;
+            live.hud_model.view().message_box.is_some() || waits
+        })
+    }
+
+    /// Pauses the drive when a controller is gone. A replay, the results, a menu and a confirm the race waits for need
+    /// no pause.
+    pub fn pause_for_lost(&mut self) {
+        if !self.replay && self.menu.is_none() && self.results.is_none() && !self.message_up() {
+            self.open_menu();
+        }
     }
 
     /// Starts the stage over in the live process (the stage's start).
@@ -120,11 +134,15 @@ impl App {
         self.demo = None;
         // The drive so far ends: its samples go into the car's reference.
         self.scene.ffb.finish();
+        let next = self.keep_finished_run();
         let (Some(process), Some(playback)) = (&mut self.scene.live, &mut self.scene.playback) else {
             return;
         };
-        match restart(process) {
+        match restart(process, next.as_ref().map_or(0, |&(start, _)| start)) {
             Ok(drive) => {
+                if let Some((_, replay)) = next {
+                    self.save_replay = Some(replay);
+                }
                 playback.reset(drive);
                 self.running.renderer.reset_history();
                 if let Some(sound) = &mut self.sound {
@@ -141,6 +159,38 @@ impl App {
                 }
             }
             Err(e) => eprintln!("viewer: {e}"),
+        }
+    }
+
+    /// Before a restart, keeps a finished run as closing the window does: the best ghost, and its result beside its
+    /// replay. The new run gets a replay of its own, returned with its start (unix seconds); none when the run had not
+    /// finished, whose replay starts over.
+    fn keep_finished_run(&mut self) -> Option<(u32, PathBuf)> {
+        let splits = self.scene.live.as_ref()?.splits.as_ref()?;
+        if self.replay || !splits.finished || splits.retired {
+            return None;
+        }
+        if let (Some(ghost), Some(playback)) = (&mut self.scene.ghost, &self.scene.playback) {
+            ghost.keep_best(playback);
+        }
+        self.save_result();
+        let start = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as u32);
+        match rbr_recording::replay::start_next(self.save_replay.as_ref()?, start) {
+            Ok(replay) => Some((start, replay)),
+            Err(e) => {
+                eprintln!("viewer: the next run's replay: {e}; it goes into this one's");
+                None
+            }
+        }
+    }
+
+    /// Keeps the stage's result beside the drive's replay.
+    pub fn save_result(&self) {
+        let splits = self.scene.live.as_ref().and_then(|live| live.splits.as_ref());
+        if let (Some(path), Some(splits)) = (&self.save_replay, splits) {
+            if let Err(e) = rbr_recording::replay::save_result(path, splits) {
+                eprintln!("viewer: replay result: {e}");
+            }
         }
     }
 
@@ -222,6 +272,7 @@ impl App {
         self.menu = Some(
             PauseMenu::open(
                 process.menu,
+                process.splits.as_ref().is_some_and(|splits| splits.finished),
                 CameraPage::new(self.view, self.scene.cameras.nudges(), self.scene.cameras.cockpit(), fov),
                 ffb,
             )
@@ -257,7 +308,7 @@ impl App {
         match item {
             Item::Resume => {}
             Item::CallForHelp => self.controls.flags |= controls::CALL_FOR_HELP,
-            Item::Retire => self.controls.flags |= controls::RETIRE,
+            Item::Retire | Item::Finish => self.controls.flags |= controls::RETIRE,
             Item::Restart => self.restart_live(),
             Item::Exit | Item::Continue => self.exit = true,
         }
@@ -426,7 +477,7 @@ pub fn movement(held: &HashSet<KeyCode>) -> rbr_render::camera::Movement {
 
 /// The live process started over, with its first frame (a replay's too: `Live::restart` serves its first frame
 /// again).
-fn restart(process: &mut Live) -> Result<Drive, String> {
-    let first = process.restart()?;
+fn restart(process: &mut Live, next: u32) -> Result<Drive, String> {
+    let first = process.restart(next)?;
     Drive::parse_with(&first, process.clock)
 }

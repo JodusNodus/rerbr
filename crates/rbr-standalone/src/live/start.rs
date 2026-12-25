@@ -315,6 +315,7 @@ impl<'a> Live<'a> {
             school_state: None,
             saves: None,
             rally_next: RallyNext::default(),
+            rally_files: Default::default(),
             telemetry: None,
             simhub: None,
             ffb_tyres: None,

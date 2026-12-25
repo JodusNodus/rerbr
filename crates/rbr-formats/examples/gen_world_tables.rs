@@ -10,6 +10,7 @@
 //! the bit-fields are the file's, with the stage table's gravity and time step. The script fails when the file or the
 //! table holds anything else than these shapes.
 
+use rbr_formats::data::Data;
 use rbr_formats::lsp::{self, Node};
 use rbr_formats::lsp_keys::{Class, ReaderKind};
 use rbr_formats::lsp_keys_ngp::{ngp_key_info, ngp_key_offset};
@@ -103,7 +104,7 @@ fn main() -> R<()> {
     let [Node::List(root)] = outer.as_slice() else { return Err("physics.lsp: no root group".into()) };
     // The key tables are NGP's: the stage's materials are named by the DLL's surface table.
     std::env::set_var("RBR_NGP_DLL", dll);
-    let tables = ngp::parse(&std::fs::read(dll).map_err(|e| format!("{dll}: {e}"))?)?;
+    let tables = ngp::load(&Data::new("", None))?;
 
     // The root group: `"PhysicsEngine"` then keys and their values, the definition manager's group, the solver's and
     // the material manager's.

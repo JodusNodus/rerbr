@@ -49,6 +49,8 @@ struct State {
     /// The last poll: each action's device input and the controls.
     pads: [f32; ACTIONS],
     polled: Controls,
+    /// The devices that stopped answering, by name.
+    lost: Vec<String>,
     /// Each send (when, the input's number, its steering), for `RBR_LATENCY`.
     sends: Option<Vec<(Instant, u32, f32)>>,
 }
@@ -93,6 +95,11 @@ impl Feed {
     pub fn polled(&self) -> ([f32; ACTIONS], Controls) {
         let state = self.shared.lock().unwrap();
         (state.pads, state.polled)
+    }
+
+    /// The bound devices that stopped answering and are not back yet, by name.
+    pub fn lost(&self) -> Vec<String> {
+        self.shared.lock().unwrap().lost.clone()
     }
 
     /// The sends since the last call.
@@ -163,7 +170,7 @@ fn run(
         }
         {
             let mut state = shared.lock().unwrap();
-            (state.pads, state.polled) = (pads, controls);
+            (state.pads, state.polled, state.lost) = (pads, controls, input.lost());
             if let (Some(sends), Some(send)) = (state.sends.as_mut(), send) {
                 sends.push(send);
             }

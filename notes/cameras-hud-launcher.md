@@ -623,10 +623,14 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   full history kept; `viewer --replay FILE [ARGS...]` watches it again). The file holds the viewer arguments that
   drove and the stepping process's frame log (`rbr_recording::replay`); watching runs the drive's frames again
   from its last start, so a replay needs the same install, setup and profile, else it stops with a digest error.
+  A finished run is a replay of its own: a restart after the finish goes on in a new one of the same name with its own
+  start (`replay::start_next`, made by the viewer and named to the stepping process in RESTART's number), and keeps the
+  best ghost and the result first (`keep_finished_run`); a restart before the finish starts the same replay over.
   The setup is kept beside the replay (`.rrp.setup`, copied by `rbr-standalone --replay-out` from its `--setup`,
   read by `--replay` in its place): the header's `--setup` is the launcher's `setup-current.lsp`, which the next
   drive overwrites, so five of seven drives of 2026-11-15 differed at frame 0 until their setups were rebuilt.
-  Replays from before have no copy and run on `--setup`'s file. The physics is kept beside it too (`.rrp.physics`,
+  Replays from before have no copy and run on `--setup`'s file. A rally car's starting damage is kept likewise
+  (`.rrp.damage`, from `--damage-in`, whose file the next stage overwrites). The physics is kept beside it too (`.rrp.physics`,
   `profile@version`, written by `--replay-out`): `--replay` refuses another version, a patch included, and the
   Replays and Times pages disable Watch and Export for it. Replays from before have none and count as their
   profile's from before versioning (`replay::drove`): NGP's play, ReRBR ones do not (2026-12-11, user).

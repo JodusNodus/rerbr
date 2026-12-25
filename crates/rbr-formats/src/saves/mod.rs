@@ -44,14 +44,24 @@ impl Kind {
 /// The directory every kind here lives in, relative to the game's directory.
 pub const DIR: &str = "SavedGames";
 
-/// Writes `bytes` to `path` atomically: `<file name>.tmp` in the same directory, then renamed over the target, so
-/// a failed write leaves the old file.
+/// Writes `bytes` to `path` atomically: `<file name>.<process>.tmp` in the same directory, then renamed over the
+/// target, so a failed write leaves the old file. The launcher and the viewer write the same settings file, hence the
+/// process in the name. A link's file is replaced, not the link.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let path = fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
     let mut tmp = path.as_os_str().to_owned();
-    tmp.push(".tmp");
-    fs::write(&tmp, bytes)?;
-    fs::rename(&tmp, path)?;
-    Ok(())
+    tmp.push(format!(".{}.tmp", std::process::id()));
+    fs::write(&tmp, bytes).and_then(|()| fs::rename(&tmp, &path)).inspect_err(|_| _ = fs::remove_file(&tmp))
+}
+
+/// Changes the text file `path` through [`write_atomic`]; a missing one reads as empty, a byte that is not text as a
+/// replacement character. One that cannot be read is left alone: a change of nothing would lose the rest of it.
+pub fn edit_text(path: &Path, change: impl FnOnce(&str) -> String) -> io::Result<()> {
+    let bytes = match fs::read(path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Vec::new(),
+        bytes => bytes?,
+    };
+    write_atomic(path, change(&String::from_utf8_lossy(&bytes)).as_bytes())
 }
 
 /// Whether `name` can sit inside a save file name: not empty, no control characters, no path separators and none of
@@ -385,13 +395,40 @@ mod tests {
         let results = results::Results { records: vec![] };
         dir.save_results(&results).unwrap();
         assert_eq!(dir.load_results().unwrap(), results);
-        assert!(!dir.path.join("pfresult.rst.tmp").exists(), "no temporary file is left");
+        assert_eq!(fs::read_dir(&dir.path).unwrap().count(), 1, "no temporary file is left");
         fs::write(dir.path.join("pfann.rbr"), b"").unwrap();
         fs::write(dir.path.join("other.rbr"), b"").unwrap();
         assert_eq!(dir.profiles().unwrap(), vec!["ann".to_owned()]);
         assert!(matches!(dir.load_profile("ann"), Err(Error::Size { len: 0, .. })));
         assert!(matches!(dir.load_profile("bob"), Err(Error::Io { kind: io::ErrorKind::NotFound, .. })));
         fs::remove_dir_all(&game).unwrap();
+    }
+
+    #[test]
+    fn a_text_file_is_changed_whole_or_not_at_all() {
+        let dir = std::env::temp_dir().join(format!("rbr-saves-edit-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("launcher.ini");
+        edit_text(&path, |text| format!("{text}a")).unwrap();
+        edit_text(&path, |text| format!("{text}b")).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"ab");
+        // A stray byte does not cost the rest of the file.
+        fs::write(&path, b"a = 1\n\xff\nb = 2\n").unwrap();
+        edit_text(&path, |text| format!("{text}c = 3\n")).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "a = 1\n\u{fffd}\nb = 2\nc = 3\n");
+        // One that does not read, and a write that fails: a folder.
+        fs::create_dir(dir.join("folder")).unwrap();
+        assert!(edit_text(&dir.join("folder"), |_| unreachable!()).is_err());
+        assert!(write_atomic(&dir.join("folder"), b"x").is_err());
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&path, dir.join("link")).unwrap();
+            write_atomic(&dir.join("link"), b"through").unwrap();
+            assert!(dir.join("link").is_symlink());
+            assert_eq!(fs::read(&path).unwrap(), b"through");
+        }
+        assert!(fs::read_dir(&dir).unwrap().all(|e| !e.unwrap().file_name().to_string_lossy().ends_with(".tmp")));
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
