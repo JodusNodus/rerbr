@@ -337,5 +337,17 @@ artifacts only.
   release, its licences beside it) goes in next to the programs: wgpu compiles the shaders with it in place of FXC
   ([renderer.md](../notes/renderer.md#decisions)). The zip is unsigned; the README says how to get past SmartScreen.
 
+**Updates.** The launcher tells players about a newer release. On Windows its popup installs it too, when the release has
+an `update.txt`: the zip's name, size and SHA-256 under our signature. Without one, and on macOS and Linux, the popup
+opens the release's page. So, once the draft has its packages and before publishing it:
+
+```sh
+scripts/sign-release.sh v0.1.0-alpha.12   # downloads the draft's zip, writes dist/update.txt, prints the upload command
+```
+
+To try an update before publishing, start an older package on Windows with `RERBR_RELEASES` set to the address of a
+list of your own: `[{"tag_name": "v…", "body": "…", "assets": [{"name": "…", "browser_download_url": "…"}]}]`, with the
+draft's zip and its `update.txt` as assets.
+
 The icons are in `scripts/packaging/`. The player's files go to the platform's data folder
 (`crates/rbr-launcher/src/home.rs`, [README](../README.md#your-files)), since an app bundle is read-only.

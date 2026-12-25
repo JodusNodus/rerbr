@@ -152,6 +152,13 @@ pub fn pages(form: &mut Form, dir: &Path, rally_damage: Option<PathBuf>) -> Resu
         form.content.toast = None;
         form.content.notice.clear();
     }
+    // The newer release's popup.
+    for (name, mut updater) in crate::update::Updater::screenshots() {
+        shot(&dir.join(format!("{name}.png")), |ctx| {
+            form.ui(ctx);
+            updater.screenshot(ctx);
+        })?;
+    }
     // The Drive page with the car list open on the selection.
     form.page = Page::Drive;
     if let Some(map) = map_opt.as_ref() {

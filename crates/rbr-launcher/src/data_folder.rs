@@ -221,8 +221,12 @@ pub fn missing(home: &Path) -> Option<PathBuf> {
 /// Starts the launcher again with its arguments (the AppImage's file on Linux, not its mounted copy).
 pub fn restart() -> Result<(), String> {
     let appimage = std::env::var_os("APPIMAGE").filter(|_| cfg!(target_os = "linux")).map(PathBuf::from);
-    let program = appimage.or_else(|| std::env::current_exe().ok()).ok_or("no program to start")?;
-    std::process::Command::new(&program)
+    start(&appimage.or_else(|| std::env::current_exe().ok()).ok_or("no program to start")?)
+}
+
+/// Starts the launcher `program` with this one's arguments.
+pub fn start(program: &Path) -> Result<(), String> {
+    std::process::Command::new(program)
         .args(std::env::args_os().skip(1))
         .spawn()
         .map(drop)

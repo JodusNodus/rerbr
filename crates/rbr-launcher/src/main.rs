@@ -349,7 +349,7 @@ fn run() -> Result<(), String> {
     if !list && !command && screenshot.is_none() {
         // A panic of the window's is shown at the next start (`crash`).
         crash::hook(home.join(home::LOGS));
-        update::start();
+        update::start(&here);
         if missing.is_none() {
             official::catalogue::read(home.clone());
         }
@@ -767,6 +767,8 @@ struct Form {
     child: Option<Child>,
     /// The viewer's log, and the report of a run that failed.
     crash: crash::Watch,
+    /// The newer release's popup and its install.
+    update: update::Updater,
     status: String,
     /// Why the car started plays another sound than asked for ([`catalog::with_player_sound`]), until the viewer exits.
     sound_problem: Option<String>,

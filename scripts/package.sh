@@ -193,6 +193,8 @@ windows() {
     export RUSTFLAGS="${RUSTFLAGS:-} -C target-feature=+crt-static"
     CMAKE_TOOLCHAIN_FILE_x86_64_pc_windows_msvc=$(cygpath -m "$root/scripts/packaging/windows-static-crt.cmake")
     export CMAKE_TOOLCHAIN_FILE_x86_64_pc_windows_msvc
+    # The launcher may replace its own folder's files with a newer release's (crates/rbr-launcher/src/update/install.rs).
+    export RERBR_PACKAGE=1
     build
     local folder=$dist/ReRBR zip=ReRBR-$version-windows-x86_64.zip
     rm -rf "$folder" "$dist/$zip"

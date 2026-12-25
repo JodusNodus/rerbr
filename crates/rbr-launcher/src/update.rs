@@ -1,41 +1,71 @@
 //! A newer release on GitHub: checked once at the start, on its own thread. When there is one its notes open in a
 //! popup, once per start, with a link to its page; the sidebar's status area keeps a link that opens the popup
-//! again. Nothing is downloaded; a failed check shows nothing.
+//! again. On Windows its button installs the release and starts it ([`install`]), when the release is signed and the
+//! launcher's folder can be written to; else it opens the page. Nothing is downloaded before the player asks; a failed
+//! check shows nothing.
 
+mod install;
+
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 use std::time::Duration;
 
 use egui::{RichText, Ui};
 
+use crate::job::{Job, Progress};
 use crate::kit;
-use crate::theme::{semibold, TEXT, TEXT_2};
+use crate::official::gallery::size_text;
+use crate::theme::{semibold, TEXT, TEXT_2, WARN};
 
-/// The published releases, newest first (drafts are not listed).
+/// The published releases, newest first (drafts are not listed). `RERBR_RELEASES` names another list, for trying a
+/// release before it is published: its `update.txt` needs our signature too.
 const RELEASES: &str = "https://api.github.com/repos/JodusNodus/rerbr/releases?per_page=20";
 /// The releases' page; a release's is `tag/` and its tag below it.
 const PAGE: &str = "https://github.com/JodusNodus/rerbr/releases/";
 
-/// A newer release: its tag and its notes (GitHub's Markdown).
+/// A newer release: its tag, its notes (GitHub's Markdown) and its files, by name with their addresses.
 #[derive(Debug, PartialEq)]
 struct Release {
     tag: String,
     notes: String,
+    assets: Vec<(String, String)>,
+}
+
+impl Release {
+    /// The address of the file `name`.
+    fn asset(&self, name: &str) -> Option<&str> {
+        self.assets.iter().find(|(n, _)| n == name).map(|(_, url)| url.as_str())
+    }
 }
 
 /// The newer release, once the check found one.
 static NEWER: OnceLock<Release> = OnceLock::new();
+/// The folder to install it in and its package, when it can be. Set before [`NEWER`].
+static PACKAGE: OnceLock<(PathBuf, install::Package)> = OnceLock::new();
 /// Whether the check has ended, found or not.
 static CHECKED: AtomicBool = AtomicBool::new(false);
 /// Whether the popup shows; it opens on its own the first time the check finds a release.
 static OPEN: AtomicBool = AtomicBool::new(true);
 
-/// Starts the check.
-pub fn start() {
+/// Ends the last run's update in the programs' folder `here`, then starts the check.
+pub fn start(here: &Path) {
+    install::finish(here);
     std::thread::spawn(|| {
-        let body = crate::gvrc::agent().get(RELEASES).call().and_then(|mut r| r.body_mut().read_to_string());
+        let url = std::env::var("RERBR_RELEASES").unwrap_or_else(|_| RELEASES.to_owned());
+        let body = crate::gvrc::agent().get(&url).call().and_then(|mut r| r.body_mut().read_to_string());
         match body {
-            Ok(body) => _ = newer(env!("CARGO_PKG_VERSION"), &body).map(|release| NEWER.set(release)),
+            Ok(body) => {
+                if let Some(release) = newer(env!("CARGO_PKG_VERSION"), &body) {
+                    if let Some(folder) = install::folder() {
+                        match install::package(&release) {
+                            Ok(package) => _ = PACKAGE.set((folder, package)),
+                            Err(e) => eprintln!("launcher: update check: {e}"),
+                        }
+                    }
+                    let _ = NEWER.set(release);
+                }
+            }
             Err(e) => eprintln!("launcher: update check: {e}"),
         }
         CHECKED.store(true, Ordering::Relaxed);
@@ -59,37 +89,122 @@ pub fn show() {
     }
 }
 
-/// The popup with the newer release's notes and its download link, while it is open.
-pub fn popup(ctx: &egui::Context) {
-    let Some(release) = NEWER.get() else {
-        // The window wakes to show the popup when the check ends.
-        if !CHECKED.load(Ordering::Relaxed) {
-            ctx.request_repaint_after(Duration::from_millis(500));
-        }
-        return;
-    };
-    if !OPEN.load(Ordering::Relaxed) {
-        return;
-    }
-    let url = format!("{PAGE}tag/{}", release.tag);
-    let mut close = false;
-    let subtitle = format!("You have {}", env!("CARGO_PKG_VERSION"));
-    let result = kit::modal(
-        ctx,
-        "update",
-        &format!("ReRBR {} is out", release.tag),
-        Some(&subtitle),
-        |ui| markdown(ui, &release.notes),
-        |ui| {
-            if ui.add(kit::primary_button("Download", None)).on_hover_text(&url).clicked() {
-                crate::crash::open(url.as_ref());
-                close = true;
+/// The popup, and the install its button starts.
+#[derive(Default)]
+pub struct Updater {
+    job: Option<Job<PathBuf>>,
+    /// Why the last try failed.
+    problem: Option<String>,
+    /// The new launcher, once it is in its place: the window closes and starts it.
+    pub installed: Option<PathBuf>,
+}
+
+impl Updater {
+    /// The popup with the newer release's notes and its button, while it is open. `idle`: nothing runs that the restart
+    /// would end.
+    pub fn popup(&mut self, ctx: &egui::Context, idle: bool) {
+        let Some(release) = NEWER.get() else {
+            // The window wakes to show the popup when the check ends.
+            if !CHECKED.load(Ordering::Relaxed) {
+                ctx.request_repaint_after(Duration::from_millis(500));
             }
-            close |= ui.button("Later").clicked();
-        },
-    );
-    if close || result.closed() {
-        OPEN.store(false, Ordering::Relaxed);
+            return;
+        };
+        if let Some(result) = self.job.as_mut().and_then(Job::result) {
+            self.job = None;
+            match result {
+                Ok(launcher) => self.installed = Some(launcher),
+                Err(e) => self.problem = Some(e).filter(|e| e != "cancelled"),
+            }
+        }
+        if OPEN.load(Ordering::Relaxed) {
+            self.modal(ctx, release, PACKAGE.get(), idle);
+        }
+    }
+
+    /// The popups `--screenshot` draws, by name: an update offered, on its way and failed.
+    pub fn screenshots() -> [(&'static str, Updater); 3] {
+        let job = Job::start(|report, cancel| {
+            report(&Progress { step: "Downloading", done: 72 << 20, total: 158 << 20, ..Progress::default() });
+            while !cancel.load(Ordering::Relaxed) {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err("cancelled".into())
+        });
+        let problem = "the download stopped: timeout: global. Start it again to go on".to_owned();
+        [
+            ("update", Updater::default()),
+            ("update-running", Updater { job: Some(job), ..Updater::default() }),
+            ("update-failed", Updater { problem: Some(problem), ..Updater::default() }),
+        ]
+    }
+
+    /// The popup with a fixed release, for `--screenshot`.
+    pub fn screenshot(&mut self, ctx: &egui::Context) {
+        let notes =
+            "The twelfth alpha.\n\n## New\n\n- **Cars and stages.** ReRBR's own are downloads now.\n- **Updates.** \
+                     ReRBR installs a new version itself, on Windows.\n";
+        let release = Release { tag: "v0.1.0-alpha.99".into(), notes: notes.into(), assets: Vec::new() };
+        self.modal(ctx, &release, Some(&(PathBuf::new(), install::Package::example())), true);
+    }
+
+    fn modal(
+        &mut self,
+        ctx: &egui::Context,
+        release: &Release,
+        package: Option<&(PathBuf, install::Package)>,
+        idle: bool,
+    ) {
+        let url = format!("{PAGE}tag/{}", release.tag);
+        let (mut close, mut start) = (false, None);
+        let subtitle = format!("You have {}", env!("CARGO_PKG_VERSION"));
+        let result = kit::modal(
+            ctx,
+            "update",
+            &format!("ReRBR {} is out", release.tag),
+            Some(&subtitle),
+            |ui| {
+                if let Some(problem) = &self.problem {
+                    let problem = format!("⚠ The update failed: {problem}.");
+                    ui.add(egui::Label::new(RichText::new(problem).color(WARN)).wrap());
+                }
+                markdown(ui, &release.notes);
+            },
+            |ui| {
+                if let Some(job) = &self.job {
+                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| job.progress_ui(ui));
+                    return;
+                }
+                if let Some(package) = package {
+                    let label = format!("Update and restart · {}", size_text(package.1.size));
+                    let button = ui.add_enabled(idle, kit::primary_button(&label, None));
+                    if button.on_disabled_hover_text("Once the drive is closed and nothing is being added").clicked() {
+                        start = Some(package.clone());
+                    }
+                }
+                // Without a package, or when it failed.
+                let page = |ui: &mut Ui| match package {
+                    None => ui.add(kit::primary_button("Download", None)),
+                    Some(_) => ui.button("Download"),
+                };
+                if (package.is_none() || self.problem.is_some()) && page(ui).on_hover_text(&url).clicked() {
+                    crate::crash::open(url.as_ref());
+                    close = true;
+                }
+                close |= ui.button("Later").clicked();
+            },
+        );
+        if let Some((folder, package)) = start {
+            self.problem = None;
+            self.job = Some(Job::start(move |report, cancel| install::install(&folder, &package, report, cancel)));
+        }
+        if close || result.closed() {
+            // Its download goes on from there the next time.
+            if let Some(job) = &self.job {
+                job.cancel.store(true, Ordering::Relaxed);
+            }
+            OPEN.store(false, Ordering::Relaxed);
+        }
     }
 }
 
@@ -227,7 +342,13 @@ fn newer(current: &str, body: &str) -> Option<Release> {
         .filter_map(|(tag, r)| Some((key(tag.strip_prefix('v')?)?, tag, r)))
         .filter(|(k, _, _)| *k > current)
         .max_by(|a, b| a.0.cmp(&b.0))?;
-    Some(Release { tag: tag.to_owned(), notes: release["body"].as_str().unwrap_or_default().replace("\r\n", "\n") })
+    let asset =
+        |a: &serde_json::Value| Some((a["name"].as_str()?.to_owned(), a["browser_download_url"].as_str()?.to_owned()));
+    Some(Release {
+        tag: tag.to_owned(),
+        notes: release["body"].as_str().unwrap_or_default().replace("\r\n", "\n"),
+        assets: release["assets"].as_array().into_iter().flatten().filter_map(asset).collect(),
+    })
 }
 
 pub(crate) type Key<'a> = (Vec<u64>, bool, Vec<(bool, u64, &'a str)>);
@@ -247,7 +368,9 @@ mod tests {
     use super::*;
 
     fn body(tags: &[&str]) -> String {
-        let releases = tags.iter().map(|t| serde_json::json!({ "tag_name": t, "body": format!("notes of {t}") }));
+        let asset = serde_json::json!({ "name": "a.zip", "browser_download_url": "https://x/a.zip" });
+        let release = |t| serde_json::json!({ "tag_name": t, "body": format!("notes of {t}"), "assets": [asset] });
+        let releases = tags.iter().map(release);
         serde_json::Value::from_iter(releases).to_string()
     }
 
@@ -259,7 +382,8 @@ mod tests {
     fn the_highest_newer_v_tag_is_offered_with_its_notes() {
         let releases = body(&["test-data-v9", "v0.1.0-alpha.10", "v0.1.0-alpha.9", "v0.1.0-alpha.3"]);
         let release = newer("0.1.0-alpha.3", &releases).unwrap();
-        assert_eq!(release, Release { tag: "v0.1.0-alpha.10".into(), notes: "notes of v0.1.0-alpha.10".into() });
+        assert_eq!((&*release.tag, &*release.notes), ("v0.1.0-alpha.10", "notes of v0.1.0-alpha.10"));
+        assert_eq!((release.asset("a.zip"), release.asset("b.zip")), (Some("https://x/a.zip"), None));
         assert_eq!(tag(newer("0.1.0-alpha.10", &releases)), None);
         assert_eq!(tag(newer("0.1.0-alpha.11", &releases)), None);
     }

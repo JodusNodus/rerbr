@@ -339,6 +339,17 @@ impl App {
                     data_folder::Step::Reload => self.load(&gfx.window, gfx.device_type),
                     data_folder::Step::Stay => {}
                 }
+                // An update is in its place: the new launcher takes over.
+                if let Some(form) = &self.form {
+                    if let Some(launcher) = &form.update.installed {
+                        form.save();
+                        if let Err(e) = data_folder::start(launcher) {
+                            eprintln!("launcher: {e}");
+                        }
+                        event_loop.exit();
+                        return;
+                    }
+                }
                 // A new install folder: the form is loaded again (once the viewer has closed and a car download, which
                 // goes with the form, has ended).
                 let idle = |f: &Form| f.child.is_none() && f.adding_running().is_none();

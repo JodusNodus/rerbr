@@ -419,7 +419,8 @@ impl Form {
         self.pack_view_modal(ctx);
         self.dirt_modal(ctx);
         self.crash.ui(ctx);
-        crate::update::popup(ctx);
+        let idle = self.can_add_cars();
+        self.update.popup(ctx, idle);
         self.content_drop(ctx);
         // A dropdown's item picked with Enter or Space: egui closes dropdowns only on a mouse click. The focus goes
         // back to the dropdown (the last control focused outside one).
