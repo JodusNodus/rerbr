@@ -219,8 +219,13 @@ impl App {
     pub fn new(start: Start, mut form: Option<Form>) -> App {
         if let Some(form) = &mut form {
             form.log_missing_programs();
-            form.page = form.first_page();
-            form.offer_cars();
+            // A player from before there were packs is shown them, once.
+            if crate::official::catalogue::unseen(&App::player(&start)) {
+                form.page = Page::News;
+            } else {
+                form.page = form.first_page();
+                form.offer_cars();
+            }
         }
         let list = List::load(&App::player(&start), &read_settings(&start.settings));
         // A saved list that does not load says why; at the first start, the usual install places' first with NGP.

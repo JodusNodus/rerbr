@@ -18,7 +18,6 @@ use crate::get_page::GetMore;
 use crate::gvrc;
 use crate::job::{Progress, Report};
 use crate::kit::{self, line};
-use crate::pages::Page;
 use crate::theme::{medium, mono, white, ACCENT, BUTTON, INPUT, LINE_MODAL, MODAL, PANEL, TEXT, TEXT_2, TEXT_3, WARN};
 use crate::Form;
 
@@ -114,6 +113,11 @@ fn clipped(ui: &mut egui::Ui, text: &str, lines: usize) {
     ui.add(egui::Label::new(job));
 }
 
+/// Whether `entry` can be downloaded: this ReRBR plays it, and the installed version is older, if there is one.
+fn gettable(entry: &Entry, here: Option<&Manifest>) -> bool {
+    entry.pack.needs().is_none() && here.is_none_or(|here| entry.pack.newer_than(here))
+}
+
 /// Download or Update with the size, or that it is installed. Whether it was pressed. One that needs a newer ReRBR has
 /// Update ReRBR instead.
 fn action(ui: &mut egui::Ui, entry: &Entry, here: Option<&Manifest>, idle: bool) -> bool {
@@ -181,7 +185,7 @@ fn card(
     let open = ui.interact(rect, ui.scope_id().with(("pack card", &pack.id)), Sense::click());
     let open = open.on_hover_cursor(egui::CursorIcon::PointingHand);
     let needs = pack.needs();
-    let picked = look.picked.filter(|_| here.is_none() && needs.is_none());
+    let picked = look.picked.filter(|_| gettable(entry, here));
     if open.clicked() {
         pressed = Some(if picked.is_some() { Pressed::Get } else { Pressed::Open });
     }
@@ -208,10 +212,11 @@ fn card(
         clipped(ui, &pack.about, 2);
         ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
             ui.horizontal(|ui| {
-                let left = match (picked, pack.kind) {
-                    (None, _) => version(pack, here),
-                    (_, Kind::Car) => format!("Car · {}", size_text(entry.size)),
-                    (_, Kind::Stage) => format!("Stage · {}", size_text(entry.size)),
+                let left = match (picked, here, pack.kind) {
+                    (None, ..) => version(pack, here),
+                    (_, Some(_), _) => format!("Update · {}", size_text(entry.size)),
+                    (_, _, Kind::Car) => format!("Car · {}", size_text(entry.size)),
+                    (_, _, Kind::Stage) => format!("Stage · {}", size_text(entry.size)),
                 };
                 ui.add(egui::Label::new(RichText::new(left).font(mono(11.5)).color(TEXT_3)).truncate());
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| match picked {
@@ -318,11 +323,12 @@ impl Form {
         }
     }
 
-    /// The packs picked on the first start: until the player changes it, the [`catalogue::starter`] ones not here.
+    /// The packs picked ([`Page::picks`]): until the player changes it, the [`catalogue::starter`] ones not here, or here in
+    /// an older version.
     pub fn picked_packs(&self) -> Vec<Entry> {
         let picked = |e: &&Entry| match &self.picked_packs {
             Some(ids) => ids.contains(&e.pack.id),
-            None => catalogue::starter(&e.pack) && !self.packs.iter().any(|m| m.id == e.pack.id),
+            None => catalogue::starter(&e.pack) && gettable(e, self.packs.iter().find(|m| m.id == e.pack.id)),
         };
         match &*LIST.lock().unwrap() {
             Some(Ok(list)) => list.iter().filter(picked).cloned().collect(),
@@ -366,7 +372,8 @@ impl Form {
                     let rect = Rect::from_min_size(row.min + Vec2::new(k as f32 * (width + GAP), 0.0), size);
                     let here = self.packs.iter().find(|m| m.id == entry.pack.id);
                     let picked = picked.map(|p| p.contains(entry));
-                    let look = Look { new: self.is_new(entry), idle, picked };
+                    // Where they are picked all are offered as new.
+                    let look = Look { new: picked.is_none() && self.is_new(entry), idle, picked };
                     pressed = card(ui, self.here(), rect, entry, here, look).map(|p| (p, entry)).or(pressed);
                 }
             }
@@ -387,8 +394,7 @@ impl Form {
         let (pack, count) = (&entry.pack, entry.pictures.len());
         let here = self.packs.iter().find(|m| m.id == id);
         let idle = !self.content.busy() && self.child.is_none();
-        let pick = (self.page == Page::Pick && here.is_none() && pack.needs().is_none())
-            .then(|| self.picked_packs().contains(&entry));
+        let pick = (self.page.picks() && gettable(&entry, here)).then(|| self.picked_packs().contains(&entry));
         let (mut close, mut wanted, mut step) = (false, false, 0);
         ctx.input_mut(|i| {
             step += i32::from(i.consume_key(Modifiers::NONE, Key::ArrowRight));
@@ -553,7 +559,8 @@ impl Form {
         }
     }
 
-    /// The `new` packs, with Show and a ×; only a title when the update card is `under` it, for a low window's sake.
+    /// The `new` packs, with Show and a ×; without their names when the update card is above it (`under`), for a low
+    /// window's sake.
     fn new_card(&mut self, ui: &mut egui::Ui, new: &[Entry], under: bool) {
         let of = |kind| new.iter().any(|e| e.pack.kind == kind);
         let (title, what) = match (of(Kind::Car), of(Kind::Stage)) {
@@ -571,13 +578,11 @@ impl Form {
                 ui.label(RichText::new(title).family(medium()).color(TEXT));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     close = kit::close_button(ui, "Dismiss");
-                    if under {
-                        show = kit::link(ui, "Show").clicked();
-                        ui.add_space(6.0);
-                    }
                 });
             });
-            if !under {
+            if under {
+                show = kit::link(ui, "Show").clicked();
+            } else {
                 names(ui, new.iter().map(|e| e.pack.name.clone()));
                 ui.add_space(4.0);
                 show = ui.add_sized([ui.available_width(), 28.0], egui::Button::new("Show")).clicked();

@@ -256,6 +256,8 @@ pub fn pages(form: &mut Form, dir: &Path, rally_damage: Option<PathBuf>) -> Resu
     // The first start's last two steps, as they open after the first two.
     form.page = Page::Pick;
     shot(&dir.join("first-start-pick.png"), |ctx| form.ui(ctx))?;
+    form.page = Page::News;
+    shot(&dir.join("packs-news.png"), |ctx| form.ui(ctx))?;
     form.page = Page::Welcome;
     shot(&dir.join("first-start-ready.png"), |ctx| form.ui(ctx))?;
     crate::data_folder::screenshots(dir, &form.here())

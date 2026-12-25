@@ -148,18 +148,23 @@ pub fn read(home: PathBuf) {
     });
 }
 
-/// The ids in `list` that are not in `home`'s record. Without a record none is new: it starts with them all. A pack that
-/// needs a newer ReRBR is neither: it is new to the player once theirs plays it.
+/// The ids in `list` that are not in `home`'s record. A pack that needs a newer ReRBR is not among them: it is new to the
+/// player once theirs plays it.
 fn fresh(home: &Path, list: &[Entry]) -> Vec<String> {
-    match fs::read_to_string(home.join(super::DIR).join(SEEN)) {
-        Ok(seen) => {
-            let ids = list.iter().filter(|e| e.pack.needs().is_none()).map(|e| &e.pack.id);
-            ids.filter(|id| !seen.lines().any(|s| s == id.as_str())).cloned().collect()
-        }
-        Err(_) => {
-            record(home, list, &[]);
-            Vec::new()
-        }
+    let seen = fs::read_to_string(home.join(super::DIR).join(SEEN)).unwrap_or_default();
+    let ids = list.iter().filter(|e| e.pack.needs().is_none()).map(|e| &e.pack.id);
+    ids.filter(|id| !seen.lines().any(|s| s == id.as_str())).cloned().collect()
+}
+
+/// Whether the player of `home` was never shown the packs: there is no record.
+pub fn unseen(home: &Path) -> bool {
+    !home.join(super::DIR).join(SEEN).exists()
+}
+
+/// The player was shown the packs and put them off: there is a record, and the new ones stay new.
+pub fn put_off(home: &Path) {
+    if let Some(Ok(list)) = &*LIST.lock().unwrap() {
+        record(home, list, &NEW.lock().unwrap());
     }
 }
 
@@ -181,7 +186,7 @@ pub fn seen(home: &Path, kind: Option<Kind>) {
     let Some(Ok(list)) = &*list else { return };
     let before = new.len();
     new.retain(|id| kind.is_some_and(|kind| list.iter().any(|e| e.pack.id == *id && e.pack.kind != kind)));
-    if new.len() < before {
+    if new.len() < before || unseen(home) {
         record(home, list, &new);
     }
 }
@@ -374,9 +379,8 @@ mod tests {
         let blocked = &list[1..];
         assert!(updates(blocked, &[Manifest { version: "1.0.0".into(), ..blocked[0].pack.clone() }]).is_empty());
         assert!(!starter(&Manifest { kind: Kind::Car, ..blocked[0].pack.clone() }));
-        let home = crate::test_dir("official-needs");
-        assert!(fresh(&home, &[]).is_empty() && fresh(&home, blocked).is_empty());
-        fs::remove_dir_all(&home).unwrap();
+        let home = std::path::PathBuf::from("none");
+        assert!(fresh(&home, blocked).is_empty());
         assert!(parse(&text, KEYS).unwrap_err().contains("has a wrong signature"));
         assert!(parse(&text.replace("1.10.0", "1.11.0"), &[key]).unwrap_err().contains("has a wrong signature"));
         assert!(parse("<html>\n</html>", &[key]).unwrap_err().contains("no signature"));
@@ -496,9 +500,11 @@ mod tests {
     #[test]
     fn a_pack_published_since_the_last_look_is_new_until_it_is_seen() {
         let home = crate::test_dir("official-new");
-        assert!(fresh(&home, &stages(&["a", "b"])).is_empty(), "the first list is not news");
-        assert!(fresh(&home, &stages(&["a", "b"])).is_empty());
         let list = stages(&["a", "b", "c", "d"]);
+        assert!(unseen(&home));
+        assert_eq!(fresh(&home, &list), ["a", "b", "c", "d"], "all of them to a player who never saw any");
+        record(&home, &list, &["c".to_owned(), "d".to_owned()]);
+        assert!(!unseen(&home));
         assert_eq!(fresh(&home, &list), ["c", "d"]);
         assert_eq!(fresh(&home, &list), ["c", "d"], "new until it is seen");
         record(&home, &list, &["d".to_owned()]);

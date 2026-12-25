@@ -93,14 +93,21 @@ pub enum Page {
     Settings,
     /// The first start's step three (`welcome`): the published packs and gvrc.de's cars to pick from.
     Pick,
+    /// The same choice for a player from before there were packs, once ([`Form::news_page`]).
+    News,
     /// The first start's last step (`welcome`): what is still needed to drive.
     Welcome,
 }
 
 impl Page {
-    /// Whether it is one of the first start's steps, which have no sidebar and are in no group.
+    /// Whether it is one of the first start's steps, or like them: no sidebar, in no group.
     pub fn first_start(self) -> bool {
-        matches!(self, Page::Pick | Page::Welcome)
+        self.picks() || self == Page::Welcome
+    }
+
+    /// Whether packs are picked on it, to download together.
+    pub fn picks(self) -> bool {
+        matches!(self, Page::Pick | Page::News)
     }
 }
 
@@ -395,7 +402,7 @@ impl Form {
         let old_notes = self.notes_inputs();
         let browsers_open = (self.stage_browser.open, self.car_browser.open, self.circuit_browser.open);
         let old_circuit = (self.circuit.map, self.circuit.laps);
-        let readiness = self.readiness();
+        let (readiness, page) = (self.readiness(), self.page);
         let nav = if self.page.first_start() { None } else { self.nav_ui(ctx) };
         if let Some(page) = nav {
             if page == Page::Replays {
@@ -437,8 +444,8 @@ impl Form {
             Some(r) => _ = ctx.data_mut(|d| d.insert_temp(outside, r.id)),
             None => {}
         }
-        // A page changed what the status line shows: drawn again with it.
-        if self.readiness() != readiness {
+        // Another page, or one that changed what the status line shows: drawn again with it.
+        if self.page != page || self.readiness() != readiness {
             ctx.request_repaint();
         }
         if old_codriver.3 != self.codriver_pack {
@@ -535,6 +542,7 @@ impl Form {
             Page::Codrivers => self.codrivers_page(ui),
             Page::Import => self.import_page(ui),
             Page::Pick => self.pick_page(ui),
+            Page::News => self.news_page(ui),
             Page::Welcome => self.welcome_page(ui),
             Page::Settings | Page::Controls | Page::Graphics => {
                 if let Some(page) = self.settings_header(ui) {
