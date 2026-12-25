@@ -38,17 +38,23 @@ pub fn note(rows: &mut Rows, color: egui::Color32, text: &str) {
     });
 }
 
-/// A status row: `label`, ✔ or a warning, `what` beside it, and `actions` right-aligned (added right to left).
+/// A status row: `label`, ✔ or a warning (a dash while it is not known: `ok` none), `what` beside it, and `actions`
+/// right-aligned (added right to left).
 fn status_row(
     rows: &mut Rows,
     label: &str,
-    ok: bool,
+    ok: Option<bool>,
     what: impl FnOnce(&mut egui::Ui),
     actions: impl FnOnce(&mut egui::Ui),
 ) {
     rows.full(|ui| {
         label_cell(ui, LABEL, label);
-        ui.label(RichText::new(if ok { "✔" } else { "⚠" }).color(if ok { GOOD } else { WARN }));
+        let (mark, color) = match ok {
+            Some(true) => ("✔", GOOD),
+            Some(false) => ("⚠", WARN),
+            None => ("—", TEXT_3),
+        };
+        ui.label(RichText::new(mark).color(color));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             actions(ui);
             ui.with_layout(Layout::left_to_right(Align::Center), what);
@@ -109,7 +115,8 @@ impl Form {
                 status_row(
                     rows,
                     label,
-                    n > 0,
+                    // A download or an import may be bringing them.
+                    (n > 0 || !self.content.busy()).then_some(n > 0),
                     |ui| _ = ui.label(text),
                     |ui| {
                         if ui.button(format!("Get {}…", label.to_lowercase())).clicked() {
@@ -121,7 +128,7 @@ impl Form {
             status_row(
                 rows,
                 "Wheel",
-                !pads || set_up,
+                Some(!pads || set_up),
                 |ui| {
                     ui.add(
                         egui::Label::new(match (pads, set_up) {

@@ -6,7 +6,7 @@
 use std::path::PathBuf;
 
 use super::{Ctx, Found, Item, Kind};
-use crate::car_packs::{self, strip_end, Download, BANKS, MODEL, PHYSICS};
+use crate::car_packs::{self, strip_end, Added, Download, BANKS, MODEL, PHYSICS};
 use crate::car_sounds;
 use crate::content::source::{Entry, Source};
 use crate::content::{stem, Goto, Outcome, Refresh};
@@ -69,27 +69,28 @@ impl Kind for Car {
         }
         ctx.step("Adding cars");
         let added = car_packs::add_downloads(&ctx.home.join(car_packs::DIR), &downloads, ctx.report, ctx.cancel);
-        let outcomes = match added {
-            Ok(added) => added
-                .into_iter()
-                .map(|a| match a.result {
-                    Ok((car, model)) => {
-                        let place = match model {
-                            Some(_) => "it's in the car picker",
-                            None => "it's in the car picker, drawn with a stand-in model until its model is added",
-                        };
-                        Outcome::added(&a.download, "NGP car", &car, place, Goto::Cars)
-                    }
-                    Err(e) => Outcome::failed(&a.download, "NGP car", e),
-                })
-                .collect(),
-            Err(e) => {
-                downloads.iter().map(|d| Outcome::failed(&name(&d.physics), "NGP car", e.clone())).collect::<Vec<_>>()
-            }
-        };
-        out.extend(outcomes.into_iter().map(|o| o.refreshing(Refresh::Cars)));
+        out.extend(outcomes(added, downloads.iter().map(|d| name(&d.physics))));
         out
     }
+}
+
+/// What became of the cars `names`, for the notice.
+pub fn outcomes(added: Result<Vec<Added>, String>, names: impl Iterator<Item = String>) -> Vec<Outcome> {
+    let outcome = |a: Added| match a.result {
+        Ok((car, model)) => {
+            let place = match model {
+                Some(_) => "it's in the car picker",
+                None => "it's in the car picker, drawn with a stand-in model until its model is added",
+            };
+            Outcome::added(&a.download, "NGP car", &car, place, Goto::Cars)
+        }
+        Err(e) => Outcome::failed(&a.download, "NGP car", e),
+    };
+    let outcomes: Vec<Outcome> = match added {
+        Ok(added) => added.into_iter().map(outcome).collect(),
+        Err(e) => names.map(|name| Outcome::failed(&name, "NGP car", e.clone())).collect(),
+    };
+    outcomes.into_iter().map(|o| o.refreshing(Refresh::Cars)).collect()
 }
 
 /// The physics zips of `physics` with the model and the sound banks that go with each, by name; the model and banks

@@ -59,9 +59,10 @@ Steps:
    launcher release reads it yet. Open: `driving` in the times, needed before the first version
    that raises it (times without it count as 1).
    The cars are made in rerbr-cars (2026-12-24), whose `./car pack` hands a finished car to `rerbr-content`.
-3. Done (2026-12-24): no built-in cars. The first start offers a starter set (the Golf and the Playground) with progress, skip
-   and retry; the copies earlier versions left are version 0 of their packs (`notes/cameras-hud-launcher.md`). Open: a full
-   offline download, and packs of the other cars earlier versions had built in.
+3. Done (2026-12-24): no built-in cars. The first start's step three (`Page::Pick`, 2026-12-25) shows ours as cards,
+   every car and the Playground ticked (user decision), and gvrc.de's cars as a list; what is picked comes in one run,
+   with skip and retry; the copies earlier versions left are version 0 of their packs (`notes/cameras-hud-launcher.md`).
+   Open: a full offline download, and packs of the other cars earlier versions had built in.
 4. The Spa stages. Before they are published: the credits (SPW, OpenStreetMap, the CC-BY models), and whether Google's
    terms allow what was measured or modelled from Street View (rerbr-tracks' `notes/track-maker.md`).
 

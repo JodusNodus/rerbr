@@ -625,9 +625,9 @@ impl Adding {
 }
 
 impl Form {
-    /// Whether cars can be added now: not while adding or driving.
+    /// Whether cars can be added now: not while adding (an import may add cars too) or driving.
     pub fn can_add_cars(&self) -> bool {
-        self.adding.job.is_none() && self.child.is_none()
+        self.adding.job.is_none() && !self.content.busy() && self.child.is_none()
     }
 
     /// The running job, for its progress line.

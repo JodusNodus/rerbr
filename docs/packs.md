@@ -6,10 +6,11 @@ manifest. The plan for publishing packs is in [the sources note](../notes/source
 
 ## Getting one
 
-The launcher holds no car or stage of its own. Its first start offers a Golf and the Playground in one download, which you
-can skip. Get more cars… and Get more stages… show the published packs as cards with a picture and their size. Click a card for all
-its pictures, its licence and credits. A download cut short goes on where it stopped. No pack is downloaded before you
-ask.
+The launcher holds no car or stage of its own. Its first start shows the published packs as cards, with every car and
+the Playground ticked, and gvrc.de's NGP cars as a list under them. Tick or untick what you like, and get it all in one
+download while you finish, or skip it. Get more cars… and Get more stages… show the published packs as cards with a
+picture and their size. Click a card for all its pictures, its licence and credits. A download cut short goes on where
+it stopped. No pack is downloaded before you ask.
 
 The launcher reads the list when it starts. The sidebar then has a card, on every page:
 
