@@ -151,7 +151,8 @@ wipers).
 ## Tyres and surfaces
 
 Mechanics in `tyre.rs` (loops, rumble, gravel hits, rattles, software path, low-pass; the exe's surface table from
-`rbr_formats::exe_data`); NGP's road list in `rbr_formats::ngp`.
+`rbr_formats::exe_data`); NGP's road list built in (`rbr_formats::world_tables::ROAD_SURFACES`, 2026-12-24: read from
+the player's NGP.dll, a retail install without it had no sound and a disc-less one rattled on every road).
 
 - In the car the road noise already follows speed and surface: the level's speed term `min(speed * 0.05 + slip *
   0.1, 1)` (full by 72 km/h) on the surface's own loops (gravel, tarmac, snow; table pitch, cabin low-pass), and the
@@ -322,6 +323,8 @@ Mechanics in `impact.rs` (the step's strongest emit, ranged set, scream).
   0.36 s). 1.02 plays one for each emit over 8000, which in retail are rare; ours is the same unless two come inside a
   contact or a second. The physical car's emits were 100-1000x NGP's scale (`notes/physical-car.md`, sound words), so
   every step of a crash screamed, up to 15 grunts stacked in one crash (crash sweep, RSF 504, Fiesta Rally2).
+  It no longer stops the co-driver (user decision, 2026-12-24): 1.02 empties the speech queue for it, which lost the
+  notes already called for the next corners.
   The sound's steps are 7 ms periods in the live loop whatever the physics step (`GAP_STEPS`, `HOLD_STEPS` count
   those, not 1/720 s ones). Evidence: `crash_sound` in `crash_runs.rs` (ignored; `CRASH_STAGE`, `CRASH_HIT`,
   `CRASH_CSV`) and `examples/crash.rs` (the emits through `Impacts` and the mixer to a WAV).
@@ -358,6 +361,10 @@ Mechanics in `codriver.rs` (damage calls, countdown), in the built-in voice; the
 Mechanics in `custom_codriver.rs` (window, spoken call, sticky rules, preview in `preview.rs`, HUD integration);
 pack layout in `rbr_formats::pacenote`.
 
+- A call says all its 1.02 modifiers, "long" first, then in the plugin's order (`Note::modifiers`; ours, user decision,
+  2026-12-24): the plugin says the first set bit only, and nothing when that bit names no call, so "long, tightens" lost
+  its "long" (91 notes on 44 of the 86 retail stages carry two, 87 of them that pair).
+  Of two that contradict the cautious one is said (`DONTCUT`, `TIGHTENSBAD`), as the HUD marks them.
 - Test install (2026-10-26): all 17 styles and both range sets load the same packages, so the voice decides the words
   (`Janne Laahanen EnNu A`: Descriptive ids on numbered takes, `six_left` for EASYLEFT); the launcher hides the style
   and range rows when the sets say the same (data observation, not in code).

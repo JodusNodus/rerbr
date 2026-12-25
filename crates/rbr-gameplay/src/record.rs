@@ -32,8 +32,9 @@ use rbr_formats::saves::results::{ResultRecord, Results, RECORDS};
 use rbr_formats::saves::{write_atomic, SaveDir};
 use rbr_formats::times::StageTimes;
 
-/// What `M5653c0` gives for a stage the table does not have: the splits and the finish time.
-pub const MISSING_TIMES: [f32; 3] = [300.0, 600.0, 1200.0];
+/// The times of a stage nobody has a record on: any finish beats them, and nothing is compared with them. Ours; the
+/// game's (`M5653c0`) are 300, 600 and 1200 s, which a community stage's first finish could miss.
+pub const NO_TIMES: [f32; 3] = [f32::INFINITY; 3];
 /// The finish time a retired race offers (`0x44e10000`).
 pub const RETIRED_TIME: f32 = 1800.0;
 /// The holder of the retail table's rows (the times.ini times).
@@ -73,7 +74,7 @@ pub fn stage_row(table: &Results, stage: u32) -> ResultRecord {
     table.records.iter().take(RECORDS).find(|r| r.id == stage).copied().unwrap_or(ResultRecord {
         id: stage,
         w04: 0,
-        times: MISSING_TIMES,
+        times: NO_TIMES,
         name: [0; 32],
     })
 }
@@ -219,12 +220,12 @@ impl Community {
         out
     }
 
-    /// The stage's record row: the stored one, else the game's row for a stage it does not have ([`MISSING_TIMES`]).
+    /// The stage's record row: the stored one, else one without times ([`NO_TIMES`]).
     pub fn row(&self, stage: u32) -> ResultRecord {
         self.stages.get(&stage).and_then(|s| s.record).unwrap_or(ResultRecord {
             id: stage,
             w04: 0,
-            times: MISSING_TIMES,
+            times: NO_TIMES,
             name: [0; 32],
         })
     }
@@ -407,7 +408,10 @@ mod tests {
         let times = [StageTimes { stage: 54, splits: [60.0, 120.0], finish: 185.0 }];
         let mut book = Book::load(&saves, "Ann", &times).unwrap();
         assert!(!book.has_row(101));
-        assert_eq!(book.standing(101).0.times, MISSING_TIMES);
+        assert_eq!(book.standing(101).0.times, NO_TIMES);
+        // The first finish is the record, however long the stage.
+        let long = Finish { stage: 102, car: 2, times: [700.0, 1400.0, 2100.0] };
+        assert!(book.clone().submit(&long).record);
         let finish = Finish { stage: 101, car: 2, times: [70.0, 140.0, 250.5] };
         let update = book.submit(&finish);
         assert_eq!(update, Update { personal: true, record: true });
@@ -440,9 +444,9 @@ mod tests {
     }
 
     #[test]
-    fn a_stage_the_table_lacks_has_the_default_row() {
+    fn a_stage_the_table_lacks_has_a_row_without_times() {
         let row = stage_row(&table(), 3);
-        assert_eq!((row.id, row.w04, row.times), (3, 0, MISSING_TIMES));
+        assert_eq!((row.id, row.w04, row.times), (3, 0, NO_TIMES));
         assert_eq!(stage_row(&table(), 54).times, [57.0, 119.0, 185.0]);
     }
 

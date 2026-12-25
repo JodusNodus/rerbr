@@ -40,7 +40,8 @@ pub fn screenshot(scene: &mut Scene, args: &Args, path: &Path) -> Result<(), Box
             let fov = Fov { views: fov, chase: args.chase_fov };
             let camera = CameraPage::new(view, scene.cameras.nudges(), scene.cameras.cockpit(), fov);
             let hud = HudPage::new(scene.hud.parts, scene.hud.layout);
-            let mut menu = PauseMenu::open(live.menu, camera, ffb).with_hud(hud);
+            let finished = live.splits.as_ref().is_some_and(|splits| splits.finished);
+            let mut menu = PauseMenu::open(live.menu, finished, camera, ffb).with_hud(hud);
             if moves.iter().any(|&nav| matches!(menu.nav(nav), Some(Outcome::Chosen(_)))) {
                 return Err("--pause-menu: the moves close the menu".into());
             }

@@ -16,7 +16,9 @@
 //! (`timing::TimeCard`) runs on the physics clock and never sees the penalty.
 //!
 //! Pure: the host gives the frame's `dt`, the code of an outside-assistance emit and the penalty settings; the functions
-//! return the next value and what the original emits. The arithmetic is the assembly's (SSE, f32).
+//! return the next value and what the original emits. The arithmetic is the assembly's (SSE, f32), but for the race
+//! time, which is an f64 here (ours): the game's f32 takes a frame's `dt` at a time, and at a frame a physics step
+//! (1/720 s) each add rounds by up to a hundredth of it, so a stage of 10 minutes read 3.6 s too long.
 
 // The comparisons follow the asm's, so a NaN takes the original's branch: `!(a > b)` is not `a <= b`.
 #![allow(clippy::neg_cmp_op_on_partial_ord)]
@@ -136,8 +138,8 @@ pub struct RaceClock {
     pub start_fired: bool,
     /// The clock runs (+0x144 is 0).
     pub running: bool,
-    /// The race time (+0x140), with the penalties.
-    pub time: f32,
+    /// The race time (+0x140), with the penalties; f64 (ours, the module comment).
+    pub time: f64,
     /// The time since the last outside-assistance signal (+0x270).
     pub assist_timer: f32,
     /// The fade over the assistance (+0x274, presentation).
@@ -181,9 +183,8 @@ impl RaceClock {
         !settings.school() && self.counting_down()
     }
 
-    /// `M579430` (0x579430), the jump start: the clock takes the countdown's rest and the penalty (two f32 adds, the
-    /// second on the x87 and rounded once), the countdown is 0 and `start_animation2` counts as fired. Once per race;
-    /// returns the penalty when it is taken. In a rally the penalty grows with the player's false starts
+    /// `M579430` (0x579430), the jump start: the clock takes the countdown's rest and the penalty, the countdown is 0 and
+    /// `start_animation2` counts as fired. Once per race; returns the penalty when it is taken. In a rally the penalty grows with the player's false starts
     /// ([`AssistSettings::jump_start_penalty`]); the season counts the jump from the stage's result.
     pub fn jump_start(self, settings: AssistSettings) -> (Self, Option<f32>) {
         if self.jumped {
@@ -191,7 +192,7 @@ impl RaceClock {
         }
         let penalty = settings.jump_start_penalty();
         let clock = Self {
-            time: (self.time + self.countdown) + penalty,
+            time: self.time + f64::from(self.countdown + penalty),
             countdown: 0.0,
             start_fired: true,
             jumped: true,
@@ -214,7 +215,7 @@ impl RaceClock {
     /// original also needs the rescue helicopter idle and a timer at `*0x166e378` +0x844 at or below 0; neither is
     /// modelled (neither runs before the menu's rescue).
     pub fn help_offered(self) -> bool {
-        !self.assistance_window() && self.time >= HELP_FROM
+        !self.assistance_window() && self.time >= f64::from(HELP_FROM)
     }
 
     /// One frame of the HUD in the driving state: `M576710` (0x576710) then `M573d90` (0x573d90), both with the frame's
@@ -243,7 +244,7 @@ impl RaceClock {
             events.spectators = Some((self.code, false));
             if self.running {
                 let penalty = settings.penalty();
-                next.time = self.time + penalty;
+                next.time = self.time + f64::from(penalty);
                 events.penalty = Some(penalty);
             }
         }
@@ -278,7 +279,7 @@ impl RaceClock {
             }
         }
         if next.running {
-            next.time += dt;
+            next.time += f64::from(dt);
         }
         next
     }
@@ -308,13 +309,25 @@ mod tests {
             let (next, events) = clock.tick(DT, QUICK);
             if events.go {
                 go_at = Some(frame);
-                assert_eq!(next.time, DT, "the go's frame adds its whole dt");
+                assert_eq!(next.time, f64::from(DT), "the go's frame adds its whole dt");
             }
             clock = next;
         }
         let go_at = go_at.expect("the go");
         assert!(clock.countdown < 0.0 && clock.running && clock.start_fired);
         assert!((999..=1001).contains(&go_at), "7 s of 7 ms frames: {go_at}");
+    }
+
+    /// Half an hour of frames of one physics step: the clock reads the time that passed (the game's f32 sum reads
+    /// 17.9 s short there, and 3.6 s long at 10 minutes).
+    #[test]
+    fn the_clock_keeps_time_over_a_long_stage() {
+        let step = 1.0f32 / 720.0;
+        let mut clock = RaceClock { running: true, countdown: -1.0, start_fired: true, ..RaceClock::default() };
+        for _ in 0..30 * 60 * 720 {
+            clock = clock.tick(step, QUICK).0;
+        }
+        assert!((clock.time - 1800.0).abs() < 1e-3, "{}", clock.time);
     }
 
     #[test]
@@ -408,12 +421,12 @@ mod tests {
         assert!(clock.counting_down());
         let (clock, penalty) = clock.jump_start(QUICK);
         assert_eq!(penalty, Some(10.0));
-        assert_eq!((clock.time, clock.countdown), (5.943 + 10.0, 0.0));
+        assert_eq!((clock.time as f32, clock.countdown), (5.943 + 10.0, 0.0));
         assert_eq!(clock.jump_start(QUICK), (clock, None));
         let (clock, events) = clock.tick(DT, QUICK);
         assert!(events.go && clock.running);
         assert_eq!(clock.countdown, -DT);
-        assert_eq!(clock.time, 5.943 + 10.0 + DT);
+        assert_eq!(clock.time as f32, 5.943 + 10.0 + DT);
     }
 
     #[test]

@@ -16,7 +16,7 @@ use crate::perf_log;
 use crate::post::SCENE_FORMAT;
 use crate::profile::Profiler;
 use crate::stage::Layer;
-use crate::sun;
+use crate::sun::{self, Due};
 use crate::visibility::CELL_REACH;
 use glam::{Mat4, Vec3};
 
@@ -126,15 +126,23 @@ impl Renderer {
         // no longer serves the eye ([`sun::FarDrawn::kept`]); until then the frame reads them through the matrix they
         // were drawn with.
         let mut far = None;
-        let mut due = [true; 3];
+        let mut due = [Due::Whole; 3];
+        let mut repaint: [Vec<sun::Texels>; 3] = Default::default();
         if let (Some(cascades), Some((_, slices))) = (&mut self.cascades, &made) {
-            let touched = self.mesh_grid.take_touched();
+            let (touched, began) = self.mesh_grid.take_touched();
             let moved = self.movers.moved(&self.meshes, touched);
             let touched = |matrix: Mat4| {
                 let frustum = crate::camera::Frustum::from_view_projection(matrix);
                 moved.iter().any(|&(centre, half)| frustum.intersects_box(centre, half))
             };
-            due = self.cascades_drawn.due(cascades, slices, light, quality, touched);
+            due = self.cascades_drawn.due(cascades, slices, light, quality, touched, began);
+            for (i, due) in due.into_iter().enumerate() {
+                let Due::Moving { still } = due else { continue };
+                self.sun.keep_still(&self.device, quality);
+                let moving =
+                    self.mesh_grid.moving().filter_map(|slot| super::shadows::cast_box(self.meshes.get(slot)?));
+                repaint[i] = self.cascades_drawn.repaint(i, still, quality.drawn(i), moving);
+            }
             match self.far_drawn.filter(|drawn| drawn.kept(eye, light, quality)) {
                 Some(drawn) => (cascades.far, cascades.far_texel) = (drawn.matrix, drawn.texel),
                 None => {
@@ -171,13 +179,14 @@ impl Renderer {
             })
             .flatten();
         let drop = sun::backdrop_drop(self.shadow_light());
-        let layers = Layers { cascades: self.cascades, due, far, lamp: self.lamp_matrix, world, eye, drop };
+        let layers = Layers { cascades: self.cascades, due, repaint, far, lamp: self.lamp_matrix, world, eye, drop };
         let blocking = profiler.as_ref().is_some_and(Profiler::blocking);
         let stats = std::thread::scope(|scope| {
             let casting = || {
                 first.then(|| Casting {
                     meshes: &self.meshes,
                     grid: self.mesh_grid.ready(self.meshes.len()).then_some(&self.mesh_grid),
+                    movers: Some(&self.mesh_grid),
                     buffers: &self.buffers,
                     sun: &self.sun,
                     queue: &self.queue,

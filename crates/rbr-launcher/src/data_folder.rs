@@ -189,7 +189,7 @@ fn follow_file(path: &Path, from: &Path, to: &Path) -> Result<(), String> {
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
         Err(e) => return Err(format!("{}: {e}", path.display())),
     };
-    fs::write(path, follow(&text, from, to)).map_err(with_path(path))
+    rbr_formats::saves::write_atomic(path, follow(&text, from, to).as_bytes()).map_err(with_path(path))
 }
 
 /// `text`'s `key = value` lines whose value is a path in `from`, in `to` instead.

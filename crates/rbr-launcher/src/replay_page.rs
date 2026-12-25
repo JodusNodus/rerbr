@@ -195,9 +195,9 @@ impl Replays {
     }
 }
 
-/// Removes a replay and the files kept beside it (its result, setup and physics); exported videos are not touched.
+/// Removes a replay and the files kept beside it; exported videos are not touched.
 fn delete_files(path: &Path) -> std::io::Result<()> {
-    for file in [path.to_path_buf(), replay::result_path(path), replay::setup_path(path), replay::physics_path(path)] {
+    for file in std::iter::once(path.to_path_buf()).chain(replay::beside(path)) {
         match fs::remove_file(file) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
             _ => {}
@@ -776,7 +776,7 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         fs::create_dir_all(home.join("videos")).unwrap();
         fs::write(home.join("videos/a.mp4"), b"v").unwrap();
-        for name in ["1-a.rrp", "1-a.rrp.splits", "1-a.rrp.setup", "2-b.rrp"] {
+        for name in ["1-a.rrp", "1-a.rrp.splits", "1-a.rrp.setup", "1-a.rrp.damage", "2-b.rrp"] {
             fs::write(dir.join(name), b"x").unwrap();
         }
         let mut browser = Replays::default();

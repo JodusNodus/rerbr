@@ -184,6 +184,9 @@ captions above credit the car models and the community stages shown.
 - Crowd, marshals and photographers: [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox) avatars
   and animations, Copyright (c) 2020 Microsoft, MIT
   ([`crates/rbr-render/assets/crowd/CREDITS.md`](crates/rbr-render/assets/crowd/CREDITS.md)).
+- Driver and co-driver: Microsoft Rocketbox bodies (as above), their gloves on the hand of Blender Studio's
+  [Human Base Meshes](https://www.blender.org/download/demo-files/), CC0
+  ([`crates/rbr-render/assets/crew/CREDITS.md`](crates/rbr-render/assets/crew/CREDITS.md)).
 
 ## License
 

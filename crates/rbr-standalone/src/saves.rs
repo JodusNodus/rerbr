@@ -57,7 +57,7 @@ impl Saves {
         };
         let dir = if physics.is_ngp() { home.clone() } else { home.physics(&physics.line().text()) };
         let book = Book::load(&dir, &profile, times)?;
-        let before = record::stage_row(&book.table, stage);
+        let before = book.standing(stage).0;
         let laps = LapBook::load(&dir.path).map_err(|e| format!("{}: {e}", rbr_session::book::FILE))?;
         Ok(Self { dir, home, profile, book, laps, stage, car, before, result: None, dry: false })
     }
@@ -95,9 +95,9 @@ impl Saves {
         Ok(kept)
     }
 
-    /// The splits' and the finish's reference times, from the record before the race.
-    pub fn reference(&self) -> [f32; 3] {
-        self.before.times
+    /// The splits' and the finish's reference times, from the record before the race, if the stage had one.
+    pub fn reference(&self) -> Option<[f32; 3]> {
+        (self.before.times != record::NO_TIMES).then_some(self.before.times)
     }
 
     /// The race has been written to the files.
@@ -110,7 +110,7 @@ impl Saves {
     pub fn rearm(&mut self) {
         self.result = None;
         self.book.community_submitted = false;
-        self.before = record::stage_row(&self.book.table, self.stage);
+        self.before = self.book.standing(self.stage).0;
     }
 
     /// Offers the finished stage to the files: the personal best and the record, and writes what changed. Once.
@@ -124,8 +124,8 @@ impl Saves {
         Ok(update)
     }
 
-    /// A rally school lesson's verdict into the profile's school results (`lesson::award`), written unless dry or a
-    /// physics other than NGP's (the lessons are NGP's): the results after it.
+    /// A rally school lesson's verdict into the profile's school results (`lesson::award`), written unless dry, each
+    /// physics' in its own folder as the records: the results after it.
     pub fn school(&mut self, lesson: Lesson, verdict: u32) -> Result<[u32; 17], String> {
         let file = self.book.file.as_mut().ok_or("no profile file")?;
         let at = (file.profiles.current as usize).min(file.profiles.list.len().saturating_sub(1));
@@ -133,7 +133,7 @@ impl Saves {
         let results = lesson::award(entry.school, lesson, verdict);
         if results != entry.school {
             entry.school = results;
-            if !self.dry && self.dir.path == self.home.path {
+            if !self.dry {
                 self.dir.save_profile(&self.profile, file).map_err(|e| format!("pf{}.rbr: {e}", self.profile))?;
             }
         }
@@ -175,16 +175,33 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         let times = vec![StageTimes { stage: 11, splits: [60.0, 120.0], finish: 185.0 }];
         let mut saves = Saves::open(&dir, &ngp(), Some("Ann"), &times, 11, 0).unwrap();
-        assert_eq!(saves.reference(), [60.0, 120.0, 185.0]);
+        assert_eq!(saves.reference(), Some([60.0, 120.0, 185.0]));
         saves.finish([50.0, 100.0, 150.0]).unwrap();
         assert!(saves.written());
         assert!(dir.join("pfresult.rst").is_file());
         saves.rearm();
         assert!(!saves.written());
-        assert_eq!(saves.reference(), [50.0, 100.0, 150.0]);
+        assert_eq!(saves.reference(), Some([50.0, 100.0, 150.0]));
         // Without the re-arm the second finish would be dropped (`race_end` checks `written`).
         saves.finish([51.0, 101.0, 151.0]).unwrap();
         assert!(saves.written());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A community stage's splits are compared with its own record, and with nothing before it has one.
+    #[test]
+    fn a_community_stage_is_compared_with_its_own_record() {
+        let dir = std::env::temp_dir().join(format!("rbr-saves-community-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut saves = Saves::open(&dir, &ngp(), Some("Ann"), &[], 508, 5).unwrap();
+        assert_eq!(saves.reference(), None);
+        saves.finish([500.0, 900.0, 1300.0]).unwrap();
+        assert_eq!(saves.standing().verdict, Verdict::StageRecord);
+        assert_eq!(saves.reference(), None, "the race is compared with what stood before it");
+        saves.rearm();
+        assert_eq!(saves.reference(), Some([500.0, 900.0, 1300.0]));
+        let again = Saves::open(&dir, &ngp(), Some("Ann"), &[], 508, 5).unwrap();
+        assert_eq!(again.reference(), Some([500.0, 900.0, 1300.0]));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -217,12 +234,28 @@ mod tests {
         assert!(folder.join("pfresult.rst").is_file() && folder.join("pfAnn.rbr").is_file());
         assert!(!dir.join("pfresult.rst").exists() && !dir.join("pfAnn.rbr").exists(), "NGP's files are untouched");
         // Its record stands on its next open and under a patch; NGP's and another line's start from the stage's own.
-        assert_eq!(open(&id("experimental@0.2.0")).reference(), [50.0, 100.0, 150.0]);
-        assert_eq!(open(&id("experimental@0.2.3")).reference(), [50.0, 100.0, 150.0]);
-        assert_eq!(open(&id("experimental@0.3.0")).reference(), [60.0, 120.0, 185.0]);
-        assert_eq!(open(&ngp()).reference(), [60.0, 120.0, 185.0]);
+        assert_eq!(open(&id("experimental@0.2.0")).reference(), Some([50.0, 100.0, 150.0]));
+        assert_eq!(open(&id("experimental@0.2.3")).reference(), Some([50.0, 100.0, 150.0]));
+        assert_eq!(open(&id("experimental@0.3.0")).reference(), Some([60.0, 120.0, 185.0]));
+        assert_eq!(open(&ngp()).reference(), Some([60.0, 120.0, 185.0]));
         assert_eq!(open(&id("experimental@0.2.0")).best_lap().map(|b| b.lap), Some(90.0));
         assert!(open(&ngp()).best_lap().is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A lesson's result is kept for the physics it was driven on: another's own is untouched.
+    #[test]
+    fn a_lesson_s_result_is_kept_per_physics() {
+        let dir = std::env::temp_dir().join(format!("rbr-saves-school-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let open = |physics: &PhysicsId| Saves::open(&dir, physics, Some("Ann"), &[], 81, 5).unwrap();
+        let lesson = Lesson::new(2).unwrap();
+        let physical = PhysicsId::parse("physical@0.1.0").unwrap();
+        assert_eq!(open(&physical).school(lesson, 3).unwrap()[2], 3);
+        assert!(dir.join("physics/physical@0.1.0/pfAnn.rbr").is_file() && !dir.join("pfAnn.rbr").exists());
+        // The next drive starts from it (a worse pass keeps it), NGP's from nothing.
+        assert_eq!(open(&physical).school(lesson, 1).unwrap()[2], 3);
+        assert_eq!(open(&ngp()).dry().school(lesson, 1).unwrap()[2], 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

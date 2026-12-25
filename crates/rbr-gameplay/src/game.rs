@@ -212,8 +212,6 @@ pub struct Game {
     start_camera: Option<StartCamera>,
     /// The stage's finish zone.
     finish_zone: FinishZone,
-    /// The jump start is armed whatever the stage's number ([`Game::with_forced_jump_start`]).
-    jump_start_forced: bool,
     free_roam: bool,
     /// Ours: the fall off the world's latch ([`crate::fall`]).
     fall_rescue: FallRescue,
@@ -254,7 +252,6 @@ impl Game {
             pending_flags: 0,
             start_camera: None,
             finish_zone: FinishZone::load(None),
-            jump_start_forced: false,
             free_roam: false,
             fall_rescue: FallRescue::default(),
             stuck_steps: 0,
@@ -276,12 +273,6 @@ impl Game {
 
     pub fn free_roam(&self) -> bool {
         self.free_roam
-    }
-
-    /// Arms the jump start whatever the stage's number (ours: a BTB stage; the original plays it as map 41, which is
-    /// armed, and `race_host_result % 10 < 8` of its own number would arm only most of them).
-    pub fn with_forced_jump_start(self) -> Self {
-        Self { jump_start_forced: true, ..self }
     }
 
     /// The go from the camera's start orbit (`crate::camera_go`) instead of the host's [`FrameInput::camera_go`]: the
@@ -608,8 +599,6 @@ impl Game {
                 marker_input.start_line.game_host_result = self.assist_settings.school() as i32;
                 marker_input.start_line.menu_host_result = self.race_clock.counting_down() as i32;
                 marker_input.start_line.application_state = marker_state.value();
-                marker_input.start_line.race_host_result = self.stage.track();
-                marker_input.start_line.jump_start_forced = self.jump_start_forced;
                 marker_input.finish_to_menu = FlowMode(self.assist_settings.mode).finish_to_menu();
                 let ticker = std::mem::replace(&mut self.markers, MarkerTicker::from_keys(Vec::new()));
                 let (next, events) = ticker.tick(marker_input);
@@ -626,7 +615,7 @@ impl Game {
         if self.stage.state() != State::Driving {
             return None;
         }
-        let ended = rules.frame(dt, self.race_clock.time)?;
+        let ended = rules.frame(dt, self.race_clock.time as f32)?;
         let time = match ended {
             FormatEnd::FinishedIn(time) => Some(time + self.penalties),
             FormatEnd::Finished | FormatEnd::Retired => None,
@@ -653,7 +642,7 @@ impl Game {
         let mut clock_events = ClockEvents::default();
         let mut flow_events = FlowEvents { end, ..FlowEvents::default() };
         if self.stage.state() == State::Driving {
-            let clock_at_markers = self.race_clock.time;
+            let clock_at_markers = self.race_clock.time as f32;
             let settings = self.assist_settings;
             for event in marker_events {
                 match event {
@@ -789,7 +778,8 @@ impl Game {
         let Some(contact) = self.last_sample.and_then(|sample| sample.wall_contact) else { return };
         self.stuck_steps = self.stuck_steps.wrapping_add(1);
         let gate_open = crate::flow::assistance_gate(self.assist_settings);
-        let (keeper, stuck) = stuck::wall_stuck(self.timekeeper, self.stuck_steps, event.elapsed, contact, gate_open);
+        let (keeper, stuck) =
+            stuck::wall_stuck(self.timekeeper, self.stuck_steps, self.max_time_step, event.elapsed, contact, gate_open);
         self.timekeeper = keeper;
         match stuck {
             Some(Stuck::Retire(code)) => event.retire = Some(code),
@@ -944,7 +934,10 @@ mod tests {
         let events = game.frame(now, FrameInput { retire: true, ..FrameInput::default() }, &mut Still);
         assert!(events.substeps.is_empty());
         let end = events.flow.end.expect("the retire ends the race");
-        assert_eq!((end.cause, end.finished(), end.end_race.time), (crate::flow::EndCause::Retired, false, clock.time));
+        assert_eq!(
+            (end.cause, end.finished(), end.end_race.time),
+            (crate::flow::EndCause::Retired, false, clock.time as f32)
+        );
         assert_eq!(game.stage().state(), State::Ended);
         now += f64::from(dt);
         assert_eq!(game.frame(now, FrameInput { retire: true, ..FrameInput::default() }, &mut Still).flow.end, None);

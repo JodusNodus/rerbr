@@ -29,7 +29,7 @@ impl ResultsMenu {
         if !record.over {
             return None;
         }
-        let state = MenuState { mode: FlowMode(record.mode), driving: false, help: false, over: true };
+        let state = MenuState { mode: FlowMode(record.mode), driving: false, help: false, finished: true, over: true };
         let items = pause_menu::items(state)
             .into_iter()
             .filter_map(|(item, enabled)| {

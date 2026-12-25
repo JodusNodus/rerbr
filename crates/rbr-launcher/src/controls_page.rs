@@ -18,6 +18,7 @@ use egui::{Align, ComboBox, DragValue, Layout, RichText, Ui};
 use rbr_formats::car_pack::SLOT;
 use rbr_formats::rsf::settings::{personal, Sources};
 use rbr_formats::saves::action_map::Object;
+use rbr_formats::saves::edit_text;
 use rbr_gameplay::poll::Invert;
 use rbr_gameplay::steering;
 use rbr_input::bindings::{self, Action, Bindings, Device, PadInput};
@@ -127,9 +128,7 @@ fn ffb_ui(rows: &mut Rows, ffb: &mut ffb::Options, settings: &Path, read_only: b
 
 /// Writes `key` (the strength, the smoothing) into the settings file's `[ffb]`, the rest of the file kept.
 fn write_ffb(settings: &Path, key: &str, value: &str) {
-    let file = std::fs::read_to_string(settings).unwrap_or_default();
-    let text = rbr_formats::ini::set_value(&file, "ffb", key, value);
-    if let Err(e) = std::fs::write(settings, text) {
+    if let Err(e) = edit_text(settings, |file| rbr_formats::ini::set_value(file, "ffb", key, value)) {
         eprintln!("launcher: {}: {e}", settings.display());
     }
 }
@@ -262,8 +261,7 @@ fn car_display(key: &str, cars: &[Car]) -> String {
 
 /// Writes `cars` into the settings file's `[ffb_cars]` section, the rest of the file kept.
 fn write_ffb_cars(settings: &Path, cars: &ffb::CarSensitivity) {
-    let file = std::fs::read_to_string(settings).unwrap_or_default();
-    if let Err(e) = std::fs::write(settings, cars.replace_in(&file)) {
+    if let Err(e) = edit_text(settings, |file| cars.replace_in(file)) {
         eprintln!("launcher: {}: {e}", settings.display());
     }
 }

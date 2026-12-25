@@ -38,7 +38,7 @@ fn the_crew_sits_in_every_retail_car_and_its_wheel_is_found() {
         // The cockpit's driver is his arms alone: some of his faces, the co-driver whole.
         let [whole, codriver] = crew.triangles([Drawn::Whole; 2]);
         let [arms, same] = crew.triangles([Drawn::Arms, Drawn::Whole]);
-        assert!(arms > 100 && arms < whole / 2, "{name}: {arms} of the driver's {whole} triangles are his arms");
+        assert!(arms > 100 && arms < whole, "{name}: {arms} of the driver's {whole} triangles are his arms");
         assert_eq!((same, crew.triangles([Drawn::Hidden; 2])), (codriver, [0, 0]));
         // Every 1.02 car is left-hand drive: the right hand changes gear.
         assert_eq!(crew.stick_hand(), 1, "{name}");

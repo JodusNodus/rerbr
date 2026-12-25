@@ -9,7 +9,8 @@ ReRBR is a Rust rally simulator. It reads an existing RBR or RSF install in plac
 you add. No original code runs. The 1.02 data words are built in (`rbr_formats::exe_data`). The default NGP
 profile reads the player's NGP 7.4.778 tables from `NGP.dll` and physics data from `physics.rbz`.
 
-The NGP simulation and gameplay must match recordings of the original bit for bit. ReRBR's own
+The NGP simulation must match recordings of the original bit for bit. Gameplay began as the original's and
+differs where [gameplay.md](../notes/gameplay.md) says so. ReRBR's own
 [physical car](../notes/physical-car.md) is in preview. The renderer, sound, HUD, cameras and launcher are
 ours. See the [Rust plan](../notes/rust-plan.md) for scope and milestones.
 

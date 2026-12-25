@@ -170,6 +170,9 @@ fn draw_car(scene: &mut Scene, renderer: &mut Renderer, shown: Shown, lead: bool
     if let (Some(playback), Some(crew)) = (&mut scene.playback, &mut scene.crew) {
         let steer =
             scene.live.as_ref().filter(|_| lead).and_then(|live| live.newest_step()).map(|step| step.steering());
+        for (step, seconds) in scene.live.as_mut().map(|live| live.take_calls()).unwrap_or_default() {
+            crew.hear(step, seconds);
+        }
         show_crew(crew, playback, view, steer, renderer);
     }
     span.next("car: parts");
@@ -316,26 +319,30 @@ fn draw_demo(scene: &mut Scene, renderer: &mut Renderer, ride: bool, car: &rbr_r
 pub fn demo_hint(ctx: &egui::Context, ride: bool) {
     let text = if ride { "Ride with Richard Burns · Enter or A: skip" } else { "Demonstration · Enter or A: skip" };
     let at = egui::Pos2::new(ctx.content_rect().center().x, ctx.content_rect().min.y + 96.0);
-    hint(ctx, "school demo", at, if ride { 430.0 } else { 340.0 }, text);
+    hint(ctx, egui::Order::Foreground, at, if ride { 430.0 } else { 340.0 }, text);
 }
 
 /// What a key just set (the wipers' switch), between the HUD's messages and the false-start warning.
 pub fn notice(ctx: &egui::Context, text: &str) {
     let screen = ctx.content_rect();
     let at = egui::Pos2::new(screen.center().x, screen.min.y + screen.height() * 0.7);
-    hint(ctx, "key notice", at, 260.0, text);
+    hint(ctx, egui::Order::Foreground, at, 260.0, text);
 }
 
-/// A line of `text` on a panel `width` wide, centred `at`.
-fn hint(ctx: &egui::Context, id: &str, at: egui::Pos2, width: f32, text: &str) {
-    let panel = egui::Rect::from_center_size(at, egui::Vec2::new(width, 40.0));
-    let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique(id)));
+/// The controllers `names` are gone: over the pause menu it opened and its veil, until they are back.
+pub fn lost_notice(ctx: &egui::Context, names: &str) {
+    let screen = ctx.content_rect();
+    let at = egui::Pos2::new(screen.center().x, screen.min.y + 40.0);
+    hint(ctx, egui::Order::Tooltip, at, 260.0, &format!("Not connected: {names}"));
+}
+
+/// A line of `text` on a panel centred `at`, `width` wide or as wide as the text needs, in the layers of `order` (the
+/// menus are in `Foreground`).
+fn hint(ctx: &egui::Context, order: egui::Order, at: egui::Pos2, width: f32, text: &str) {
+    let painter = ctx.layer_painter(egui::LayerId::new(order, egui::Id::unique("hint")));
+    let colour = egui::Color32::from_rgb(255, 196, 0);
+    let text = painter.layout_no_wrap(text.to_owned(), egui::FontId::proportional(20.0), colour);
+    let panel = egui::Rect::from_center_size(at, egui::Vec2::new(width.max(text.size().x + 40.0), 40.0));
     painter.rect_filled(panel, 8.0, egui::Color32::from_rgba_premultiplied(10, 10, 12, 235));
-    painter.text(
-        panel.center(),
-        egui::Align2::CENTER_CENTER,
-        text,
-        egui::FontId::proportional(20.0),
-        egui::Color32::from_rgb(255, 196, 0),
-    );
+    painter.galley(panel.center() - text.size() / 2.0, text, colour);
 }

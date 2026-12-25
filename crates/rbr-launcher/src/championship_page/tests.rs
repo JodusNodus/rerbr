@@ -1,4 +1,6 @@
 use super::*;
+use rbr_formats::data::Data;
+use rbr_gameplay::flow::{EndRace, StageEnd};
 use rbr_season::config::{Daylight, Skill, StagePool, Surfaces, Weather};
 
 fn config() -> EventConfig {
@@ -89,8 +91,31 @@ fn drive(page: &mut ChampionshipPage, here: &Path, time: f32, damage: Option<&Ca
     if let Some(damage) = damage {
         std::fs::write(&out, damage.to_bytes()).unwrap();
     }
-    page.stage_closed(here, "tester");
+    page.stage_closed(here, "tester", false);
     start
+}
+
+/// The next stage's result as it stands from the go to the finish line: a stage left.
+fn leave(here: &Path) {
+    let race = EndRace { time: 12.0, splits: [0.0; 2], retired: true };
+    let end = StageEnd { cause: EndCause::Left, end_race: race };
+    let report = StageReport { end, drivable: true, false_start: false, tyre_wear: [0.0; 4] };
+    std::fs::write(ChampionshipPage::stage_files(here).2, report.to_text()).unwrap();
+}
+
+/// A service opens its park for every car: a spec car with no repair list of its own and no NGP archive gets the built-in
+/// one, and a pack's list that does not read is named and passed over. Its button is the only way on.
+#[test]
+fn a_service_opens_its_park_without_the_car_s_or_ngp_s_files() {
+    let here = crate::test_dir("park-without-files");
+    let mut page = page(&here);
+    let missing = here.join("physics.rbz");
+    page.open_park(&car("golf", "GrA"), &missing, 20);
+    let park = page.park.as_ref().expect("the park is open");
+    assert_eq!((park.tree.len(), page.status.as_str()), (76, ""));
+    std::fs::write(&missing, "not an archive").unwrap();
+    page.open_park(&car("golf", "GrA"), &missing, 20);
+    assert!(page.park.is_some() && page.status.contains("the standard one is used"), "{}", page.status);
 }
 
 #[test]
@@ -142,7 +167,8 @@ fn a_rally_runs_its_turns_with_service_damage_and_the_late_penalty() {
     assert_eq!(page.run.as_ref().unwrap().penalty, 0.0);
     // A stage left before the finish retires: the rally is over, its standings' player line has no total.
     page.stage_start(&here).unwrap();
-    page.stage_closed(&here, "tester");
+    leave(&here);
+    page.stage_closed(&here, "tester", false);
     assert_eq!(turn(&page), Turn::RallyOver { rally: 0 });
     let lines = page.run.as_ref().unwrap().event.rally_standings(0);
     assert_eq!(lines.iter().find(|l| l.entrant.is_none()).unwrap().total, None);
@@ -173,7 +199,8 @@ fn a_retired_car_is_rebuilt_overnight_and_restarts_the_next_leg() {
     page.stage_start(&here).unwrap();
     let (_, out, _) = ChampionshipPage::stage_files(&here);
     std::fs::write(&out, damage.to_bytes()).unwrap();
-    page.stage_closed(&here, "tester");
+    leave(&here);
+    page.stage_closed(&here, "tester", false);
     let run = page.run.as_ref().unwrap();
     assert_eq!(run.event.turn, Turn::Service { rally: 0, stage: 3, minutes: 45 });
     assert!(run.damage.is_none(), "rebuilt");
@@ -213,7 +240,7 @@ fn a_trial_between_rallies_is_practice_that_is_not_recorded() {
     assert_eq!(stage.map.to_string(), event.rallies[1].stages[0].stage.key);
     assert!(stage.args.is_empty(), "no championship flags, no files");
     // Its end changes nothing: the turn stays, nothing is recorded.
-    page.stage_closed(&here, "tester");
+    page.stage_closed(&here, "tester", false);
     assert_eq!(page.run.as_ref().unwrap().event.turn, Turn::RallyOver { rally: 0 });
     assert!(page.run.as_ref().unwrap().event.results[0].iter().all(|(player, _)| player.is_none()));
     assert_eq!(page.trial(true).unwrap().map, YARD);
@@ -236,8 +263,42 @@ fn a_stage_that_never_starts_changes_nothing() {
     page.turn_done(&here, "tester");
     page.stage_start(&here).unwrap();
     page.abort_stage_start();
-    page.stage_closed(&here, "tester");
+    page.stage_closed(&here, "tester", false);
     assert_eq!(page.run.as_ref().unwrap().event.turn, Turn::Stage { rally: 0, stage: 0 });
+    std::fs::remove_dir_all(&here).unwrap();
+}
+
+/// Only the player's own end of a drive retires: a stage that never got to the go, and one a crash broke off, are still
+/// to drive; a finish counts even when the viewer crashed after it.
+#[test]
+fn an_error_or_a_stage_left_before_its_go_retires_nobody() {
+    let here = crate::test_dir("championship-broken-off");
+    let mut page = page(&here);
+    page.turn_done(&here, "tester");
+    let first = Turn::Stage { rally: 0, stage: 0 };
+    // Closed while it loaded, and a load that failed: no result.
+    for failed in [false, true] {
+        page.stage_start(&here).unwrap();
+        page.stage_closed(&here, "tester", failed);
+        assert_eq!(page.run.as_ref().unwrap().event.turn, first);
+        assert!(page.status.ends_with("it is still to drive."), "{}", page.status);
+    }
+    // A crash on the stage.
+    page.stage_start(&here).unwrap();
+    assert!(page.status.is_empty(), "the start clears what was said");
+    leave(&here);
+    page.stage_closed(&here, "tester", true);
+    assert_eq!(page.run.as_ref().unwrap().event.turn, first);
+    // One past the finish line.
+    page.stage_start(&here).unwrap();
+    let race = EndRace { time: 300.0, splits: [100.0, 200.0], retired: false };
+    let end = StageEnd { cause: EndCause::Left, end_race: race };
+    let report = StageReport { end, drivable: true, false_start: false, tyre_wear: [0.0; 4] };
+    std::fs::write(ChampionshipPage::stage_files(&here).2, report.to_text()).unwrap();
+    page.stage_closed(&here, "tester", true);
+    let event = &page.run.as_ref().unwrap().event;
+    assert_eq!(event.turn, Turn::Stage { rally: 0, stage: 1 });
+    assert_eq!(event.results[0][0].0.unwrap().time, 300.0);
     std::fs::remove_dir_all(&here).unwrap();
 }
 

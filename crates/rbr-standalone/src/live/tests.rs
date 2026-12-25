@@ -275,6 +275,42 @@ fn an_ngp_engine_stalled_in_gear_restarts_on_the_held_ignition() {
     });
 }
 
+/// The records are written at the finish line, not 20 s later at the race's end: a restart or a closed window in
+/// between keeps them, and the race's end does not offer them again.
+#[test]
+fn the_records_are_written_at_the_finish_line() {
+    quick_race(|data, _, race| {
+        let mut stage = stage_data(data, "track-11_O", 5).unwrap();
+        let start = stage.markers.start().unwrap();
+        for key in stage.markers.keys.iter_mut().filter(|k| k.tag == rbr_formats::markers::TAG_FINISH) {
+            key.distance = start + 30.0;
+        }
+        let mut live = Live::boot(data, "track-11_O", &race, &stage, MarkerSettings::default(), true).unwrap();
+        live.pace(f64::from(rbr_recording::STEP_SECONDS));
+        let dir = std::env::temp_dir().join(format!("rbr-finish-saves-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        live.set_saves(stage.saves(&dir, crate::profile::Profile::NGP, Some("Ann")).unwrap());
+        let over = |live: &Live| live.game.flow().end().is_some();
+        let mut pilot = crate::autopilot::Pilot::new("autopilot", &stage, &live).unwrap();
+        let mut last: Option<Vec<u8>> = None;
+        for _ in 0..5000 {
+            let payload = pilot.payload(&live, last.as_deref()).unwrap();
+            last = Some(live.answer(&payload).unwrap());
+            if live.saves.as_ref().unwrap().written() {
+                break;
+            }
+        }
+        assert!(!over(&live), "the race still runs at the finish line");
+        let time = live.game.race_clock().time as f32;
+        assert!(live.saves.as_ref().unwrap().written() && time > 1.0, "no finish: {time} s");
+        assert_eq!(live.saves.as_ref().unwrap().standing().record.time, time);
+        assert!(dir.join("pfresult.rst").is_file() && dir.join("pfAnn.rbr").is_file());
+        live.restart();
+        assert_eq!(live.saves.as_ref().unwrap().standing().record.time, time);
+        std::fs::remove_dir_all(&dir).unwrap();
+    });
+}
+
 /// The pause menu's record and retire (`rbr_gameplay::pause_menu`): a quick race offers the call for help from 2 s
 /// of race time, and a payload with `RETIRE` ends the race retired on its frame, with no step, on page 0x12.
 #[test]
@@ -304,7 +340,7 @@ fn the_pause_menu_s_retire_ends_the_race_without_a_step() {
         let end = live.game.flow().end().expect("the race ended");
         assert_eq!(
             (end.cause, end.finished(), end.end_race.time),
-            (rbr_gameplay::flow::EndCause::Retired, false, time)
+            (rbr_gameplay::flow::EndCause::Retired, false, time as f32)
         );
         assert_eq!(live.end_page(&end), EndPage::QuickRetired);
     });
@@ -830,7 +866,7 @@ fn a_realtime_ngp_drive_steps_once_a_frame_and_replays_through_frames() {
         let file = Box::new(std::fs::File::create(&log).unwrap());
         let mut out = Vec::new();
         let sink = StepCounter { out: &mut out, progress: Arc::clone(&progress) };
-        let (live, long) = serve_realtime(live, reader, sink, None, Some(file)).unwrap();
+        let (live, long) = serve_realtime(live, reader, sink, None, Some(file), None).unwrap();
         feeder.join().unwrap();
         // The first answer, then step records and answers.
         let (mut rest, mut steps, mut answers, mut answered) = (&out[..], Vec::new(), 0, 0);

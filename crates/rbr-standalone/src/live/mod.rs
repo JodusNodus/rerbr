@@ -180,9 +180,9 @@ pub struct Live<'a> {
     /// The player's stage record and personal best (`--saves`).
     saves: Option<Saves>,
     /// The start clock's time of day, s after midnight (`set_start_clock`).
-    time_of_day: Option<f32>,
+    time_of_day: Option<f64>,
     /// The start clock's time of day at the stage's start: [`Live::restart`] restores it.
-    initial_time_of_day: Option<f32>,
+    initial_time_of_day: Option<f64>,
     /// The memory at the stage start, after the load settle: an in-process restart writes it back.
     initial: rbr_physics::step::runner::RunSnapshot,
     /// The settled game at the stage start: an in-process restart plays it again.
@@ -191,6 +191,8 @@ pub struct Live<'a> {
     boot_now: f64,
     /// What follows a championship stage (`set_rally_next`): its end page's choice and text.
     rally_next: RallyNext,
+    /// The rally's files ([`Live::report`]).
+    rally_files: rally::Files,
     /// NGP's UDP telemetry (`--telemetry-udp`): a packet after each driving frame.
     telemetry: Option<Telemetry>,
     /// SimHub's packet (`--simhub`).
@@ -494,8 +496,8 @@ impl<'a> Live<'a> {
     /// The start clock's time of day at the stage's start, s after midnight (`rbr_gameplay::weather::start_clock`); each
     /// frame adds its time, and [`Live::restart`] restores the start's.
     pub fn set_start_clock(&mut self, seconds: f32) {
-        self.time_of_day = Some(seconds);
-        self.initial_time_of_day = Some(seconds);
+        self.time_of_day = Some(f64::from(seconds));
+        self.initial_time_of_day = self.time_of_day;
     }
 
     /// `--physics physical`: `car` (built from `spec`) steps in place of NGP's car from here on, placed at the boot's
@@ -566,6 +568,27 @@ impl<'a> Live<'a> {
     pub fn stage_out(&self, end: rbr_gameplay::flow::StageEnd, false_start: bool) -> rally::StageOut {
         let wear = self.physical.as_ref().map_or([0.0; 4], |car| car.tyres().map(|t| t.wear));
         rally::stage_out(self.carried_damage(), self.drivable(), wear, end, false_start)
+    }
+
+    /// The rally's files the stage writes as it goes ([`rally::Files`]).
+    pub fn set_rally_files(&mut self, files: rally::Files) {
+        self.rally_files = files;
+    }
+
+    /// Writes the rally's files as the stage stands: nothing before the go, the stage is still to drive then.
+    pub fn report(&self) -> Result<(), String> {
+        if matches!(self.game.stage().state(), State::Setup | State::Load | State::Countdown) {
+            return Ok(());
+        }
+        let out = self.stage_out(self.game.end_now(), self.game.race_clock().jumped);
+        rally::write(&out, self.rally_files.damage.as_deref(), self.rally_files.result.as_deref())
+    }
+
+    /// [`Live::report`] during the drive: written again when the viewer closes, so an error is only said.
+    fn report_so_far(&self) {
+        if let Err(e) = self.report() {
+            eprintln!("rbr-standalone: {e}");
+        }
     }
 
     /// The physical car's picture before anything drove (the countdown repeats it), as [`Live::first_picture`] is
@@ -744,7 +767,7 @@ impl<'a> Live<'a> {
         .map_err(|e| self.stop_text(e.as_ref(), runs))?;
         self.pending.tyre_max = tyre_max;
         self.collect_lap_events();
-        self.time_of_day = self.time_of_day.map(|t| t + seconds as f32);
+        self.time_of_day = self.time_of_day.map(|t| t + seconds);
         if events.substeps.is_empty() && events.tick_state == State::Countdown {
             self.waited += 1;
             // The start board's clock runs during the start orbit.
@@ -755,6 +778,7 @@ impl<'a> Live<'a> {
                     self.start + self.answered,
                     self.waited
                 );
+                self.report_so_far();
             }
             return Ok(0);
         }
@@ -787,7 +811,8 @@ impl<'a> Live<'a> {
             }
         }
         if events.flow.finish_line {
-            eprintln!("step {step}: the finish line, race time {} s", events.race_clock.time);
+            eprintln!("step {step}: the finish line, race time {} s", events.race_clock.time as f32);
+            self.finish_line(step);
         }
         if events.flow.helicopter_called {
             eprintln!("step {step}: the rescue helicopter is called");
@@ -800,7 +825,7 @@ impl<'a> Live<'a> {
         }
         if let Some(penalty) = events.clock_events.penalty {
             self.penalties += penalty;
-            eprintln!("step {step}: penalty {penalty} s, race time {} s", events.race_clock.time);
+            eprintln!("step {step}: penalty {penalty} s, race time {} s", events.race_clock.time as f32);
         }
         let pending = &mut self.pending;
         pending.substeps += substeps;

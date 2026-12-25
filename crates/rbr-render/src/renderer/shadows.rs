@@ -7,7 +7,7 @@ use super::{Renderer, DEPTH_FORMAT};
 use crate::camera::Frustum;
 use crate::gpu_util;
 use crate::stage::{Layer, Lod};
-use crate::sun::{self, Cascades, SunShadow};
+use crate::sun::{self, Cascades, Due, Onto, SunShadow};
 use glam::camera::lh::{proj::directx, view};
 use glam::{Mat4, Vec2, Vec3, Vec4};
 
@@ -151,6 +151,8 @@ pub(super) struct Casting<'a> {
     pub(super) meshes: &'a [GpuMesh],
     /// The still meshes by place, when made over `meshes` ([`MeshGrid::ready`]): a layer looks at those near it.
     pub(super) grid: Option<&'a MeshGrid>,
+    /// Which meshes move ([`MeshGrid::moves`]), for the cascades.
+    pub(super) movers: Option<&'a MeshGrid>,
     pub(super) buffers: &'a [MeshBuffers],
     pub(super) sun: &'a SunShadow,
     pub(super) queue: &'a wgpu::Queue,
@@ -160,7 +162,10 @@ pub(super) struct Casting<'a> {
 pub(super) struct Layers {
     /// The cascades ([`Renderer::cascades`]), and which of them are drawn ([`crate::sun::CascadesDrawn`]).
     pub(super) cascades: Option<Cascades>,
-    pub(super) due: [bool; 3],
+    pub(super) due: [Due; 3],
+    /// Where each that has its moving casters alone drawn gets the still ones' map back first
+    /// ([`crate::sun::CascadesDrawn::repaint`]).
+    pub(super) repaint: [Vec<crate::sun::Texels>; 3],
     /// The far layer, when it is due ([`crate::sun::FarDrawn`]).
     pub(super) far: Option<Mat4>,
     /// The headlights' map.
@@ -185,20 +190,37 @@ impl Casting<'_> {
         mut around: impl FnMut(&mut wgpu::CommandEncoder, &'static str, bool),
     ) {
         const CASCADES: [&str; 3] = ["sun cascade 1", "sun cascade 2", "sun cascade 3"];
-        let &Layers { cascades, due, far, lamp, world, eye, drop } = layers;
-        let mut drawn = Vec::new();
-        if let Some(cascades) = cascades {
-            let matrices = cascades.matrices.into_iter().enumerate().filter(|&(i, _)| due[i]);
-            drawn.extend(matrices.map(|(i, m)| (CASCADES[i], i, m, Some(eye), drop)));
+        let &Layers { cascades, due, ref repaint, far, lamp, world, eye, drop } = layers;
+        for (i, matrix) in cascades.into_iter().flat_map(|cascades| cascades.matrices).enumerate() {
+            if due[i] == Due::Held {
+                continue;
+            }
+            around(encoder, CASCADES[i], true);
+            // A mesh may stay out of the near cascades ([`GpuMesh::sun_cascades`]); every other layer takes it.
+            let mut draw = |onto, keep: &dyn Fn(usize) -> bool| {
+                let keep = |slot: usize, mesh: &GpuMesh| mesh.sun_cascades && keep(slot);
+                self.draw_layer_of(encoder, i, matrix, Some(eye), drop, onto, keep);
+            };
+            let moves = |slot: usize| self.movers.is_some_and(|movers| movers.moves(slot));
+            match due[i] {
+                Due::Held => {}
+                Due::Whole => draw(Onto::Map, &|_| true),
+                Due::Moving { still } => {
+                    if still {
+                        draw(Onto::Still, &|slot| !moves(slot));
+                    }
+                    draw(Onto::Over(&repaint[i]), &moves);
+                }
+            }
+            around(encoder, CASCADES[i], false);
         }
+        let mut drawn = Vec::new();
         drawn.extend(far.map(|m| ("sun far layer", crate::sun::FAR, m, Some(eye), drop)));
         drawn.extend(lamp.map(|m| ("lamp shadow", crate::sun::LAMP, m, Some(eye), Vec3::ZERO)));
         drawn.extend(world.map(|m| ("sun world layer", crate::sun::WORLD, m, None, drop)));
         for (label, index, matrix, eye, drop) in drawn {
             around(encoder, label, true);
-            // A mesh may stay out of the near cascades ([`GpuMesh::sun_cascades`]); every other layer takes it.
-            let near = index < crate::sun::FAR;
-            self.draw_layer_of(encoder, index, matrix, eye, drop, |mesh| !near || mesh.sun_cascades);
+            self.draw_layer(encoder, index, matrix, eye, drop);
             around(encoder, label, false);
         }
     }
@@ -214,10 +236,11 @@ impl Casting<'_> {
         eye: Option<Vec3>,
         drop: Vec3,
     ) {
-        self.draw_layer_of(encoder, index, matrix, eye, drop, |_| true);
+        self.draw_layer_of(encoder, index, matrix, eye, drop, Onto::Map, |_, _| true);
     }
 
-    /// [`Casting::draw_layer`] over the meshes `keep` names alone.
+    /// [`Casting::draw_layer`] over the meshes (slot and mesh) `keep` names alone, `onto` what is there.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn draw_layer_of(
         &self,
         encoder: &mut wgpu::CommandEncoder,
@@ -225,7 +248,8 @@ impl Casting<'_> {
         matrix: Mat4,
         eye: Option<Vec3>,
         drop: Vec3,
-        keep: impl Fn(&GpuMesh) -> bool,
+        onto: Onto,
+        keep: impl Fn(usize, &GpuMesh) -> bool,
     ) {
         let frustum = Frustum::from_view_projection(matrix);
         let mut casters = Vec::new();
@@ -234,11 +258,11 @@ impl Casting<'_> {
             let (low, high) = ground_box(matrix);
             grid.near(low, high)
         });
-        let meshes: Box<dyn Iterator<Item = &GpuMesh>> = match &near {
-            Some(near) => Box::new(near.iter().map(|&i| &self.meshes[i as usize])),
-            None => Box::new(self.meshes.iter()),
+        let meshes: Box<dyn Iterator<Item = (usize, &GpuMesh)>> = match &near {
+            Some(near) => Box::new(near.iter().map(|&i| (i as usize, &self.meshes[i as usize]))),
+            None => Box::new(self.meshes.iter().enumerate()),
         };
-        for mesh in meshes.filter(|mesh| casts(mesh) && keep(mesh)) {
+        for (_, mesh) in meshes.filter(|&(slot, mesh)| casts(mesh) && keep(slot, mesh)) {
             if mesh.bounds.is_some_and(|(centre, half)| !frustum.intersects_box(centre, half)) {
                 continue;
             }
@@ -271,7 +295,7 @@ impl Casting<'_> {
                 })
             })
         });
-        self.sun.draw_cascade(self.queue, encoder, index, matrix, drop, |pass, pipelines| {
+        self.sun.draw_cascade(self.queue, encoder, index, matrix, drop, onto, |pass, pipelines| {
             let mut bound = Bound::new(self.buffers);
             // Which pipeline is set (instanced, cut-out), and whether an uncut draw's group is bound.
             let (mut set, mut uncut_bound) = (None, false);
@@ -295,6 +319,12 @@ impl Casting<'_> {
 /// Whether `mesh` is one the sun's maps may draw.
 fn casts(mesh: &GpuMesh) -> bool {
     mesh.visible && mesh.in_car.is_none() && !mesh.sky_dome
+}
+
+/// The box of `mesh` where it casts into the sun's near cascades, if it does.
+pub(super) fn cast_box(mesh: &GpuMesh) -> Option<(Vec3, Vec3)> {
+    let near = casts(mesh) && mesh.sun_cascades && mesh.draws.iter().any(|draw| casting(mesh, draw));
+    mesh.bounds.filter(|_| near)
 }
 
 /// Whether `draw` of `mesh` casts into the sun's maps where its level of detail shows: those that write depth (or, the

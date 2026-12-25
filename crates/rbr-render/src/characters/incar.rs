@@ -10,17 +10,15 @@
 //! - **Steering.** The car's `i_steeringwheel` turns by the steering times the lock ([`Crew::wheel_turn`]); the
 //!   driver's hands hold the car's rim (its plane and radius measured from the wheel mesh, [`Rim`]) as the figure was
 //!   posed on a nominal wheel ([`WHEEL_CENTRE`]), a little higher ([`GRIP_RAISE`]), carried round with the car's
-//!   wheel up to [`GRIP_LIMIT`] (past it the rim slides under them), the arms by two-bone IK ([`crew::solve`]) with
-//!   the elbows bending as at rest.
+//!   wheel and taking new holds past [`super::alive::GRIP_LIMIT`] ([`Hands`]), the arms by two-bone IK
+//!   ([`crew::solve`]) with the elbows bending as at rest.
 //! - **Moves.** Gear changes and the handbrake from the frames' control words through the 1.02 move ring
 //!   ([`crew::Ring`]): the hand on the stick's side leaves the wheel along a Hermite curve to the car's `D_hand R_gear`,
 //!   `_gear p`, `_handbrake`, `_handbrake p` nodes and back, turning palm down; cars without the nodes change gear at
-//!   the wheel.
-//! - **Shake.** The frame's `CSigIncarShake` vectors (`Sample::shake`) lean the spine, the head and the upper arms as
-//!   the 1.02 driver's ([`lean`]); ours: the co-driver leans with them too.
+//!   the wheel. A hand off the rim opens ([`Bones::open_hand`]).
+//! - **Alive.** Ours ([`Alive`]): both sway with the car ([`lean`]), look about, blink; the co-driver reads his book,
+//!   looks up at the road now and then, says the calls ([`Crew::hear`]) and turns the page.
 //! - **Colours.** Ours: the suits and helmets in the car's team colours, one of [`LIVERIES`] by its name ([`paint`]).
-//! - **Head.** Ours: the driver looks a little into the turn; the co-driver reads his book and looks up at the road
-//!   now and then ([`glance`]).
 //!
 //! Inputs: the frame's control payload (`Sample::control`): word 4 the steering, word 2 the handbrake, word 5 bits 0
 //! and 1 a gear change; while the start hold `CCar+0x1670` is positive the driver ignores them, as in the game.
@@ -29,6 +27,7 @@
 //! as his arms alone ([`Drawn::Arms`], the eye being in his head) and the co-driver whole, both in the cabin's light,
 //! each as the player's camera choices say (`crate::camera_prefs`).
 
+use super::alive::{blink, smooth, Alive, Hands};
 use super::anim::Skeleton;
 use super::crew::{self, Entry, Move, Ring, Settings};
 use super::figures;
@@ -58,9 +57,22 @@ const GRIP_DEGREES: f32 = 15.0;
 /// How far up the rim from the pose's grip the hands hold every car's wheel, radians (ours: at the pose's grip the
 /// cockpit eye saw the hands at the bottom of the view, below the dials).
 const GRIP_RAISE: f32 = 0.14;
-/// How far round the hands go with the wheel each way, radians (50 degrees); past it the rim slides under them. At
-/// 100 the top arm crossed the wheel's face and hid the dials from the cockpit eye.
-pub const GRIP_LIMIT: f32 = 0.87;
+/// How far off the rim, towards him, a hand is that takes a new hold, m.
+const HAND_OFF: f32 = 0.035;
+/// How far each finger joint opens from its curl round the rim, radians, the driver's and the co-driver's.
+const FINGERS_OPEN: [f32; 2] = [0.75, 0.3];
+/// How far the hand on the gear or handbrake lever is open.
+const KNOB_OPEN: f32 = 0.25;
+/// The upper and the lower lids' way to a closed eye, about the eyeball, radians.
+const LIDS: [f32; 2] = [-0.5, 0.12];
+/// The jaw's turn at the widest a word opens it, radians.
+const JAW: f32 = 0.11;
+/// The co-driver's eyes down on his book from where his head points, radians, and his lids with them.
+const READING: (f32, f32) = (0.3, 0.35);
+/// The share of his forearm's swing his hand turns by as it carries the page.
+const WRIST_FOLLOWS: f32 = 0.75;
+/// The corner of the loose page the co-driver turns it by, from its binding, figure space (`crew.py` `book`), m.
+const PAGE_CORNER: Vec3 = Vec3::new(-0.055, -0.067, 0.178);
 /// How far the driver slides from his seat node towards the car's wheel at most, m.
 pub const SLIDE: f32 = 0.12;
 /// A seat node turned back by less than this is upright, radians (2 degrees; the 1.02 and RSF cars' are within 0.6).
@@ -75,8 +87,6 @@ const SUBSTEP: f32 = rbr_recording::STEP_SECONDS;
 /// space (up through the windscreen).
 const CABIN_SKY: f32 = 0.12;
 const CABIN_SEEN: Vec3 = Vec3::new(0.0, 0.5, -0.86);
-/// The driver's look into the turn at full lock, radians (ours).
-const LOOK: f32 = 0.22;
 
 /// A skin's bone matrices and the placement of its unskinned vertices ([`super::anim::skin_vertex`]).
 type Palette = (Vec<Mat4>, Mat4);
@@ -87,7 +97,7 @@ pub enum Drawn {
     #[default]
     Hidden,
     Whole,
-    /// From the elbows to the fingers.
+    /// From the shoulders to the fingers.
     Arms,
 }
 
@@ -104,15 +114,35 @@ struct Arm {
 /// The nodes the pose moves.
 #[derive(Debug, Clone, Copy)]
 struct Bones {
-    /// `(node, from, to)`: the five nodes the shake leans (as the 1.02 `B_spine01`, `B_spine02`, `B_head`, both upper
-    /// arms), each by the direction from `from` to `to` at rest.
-    leaning: [(usize, usize, usize); 5],
+    /// `(node, from, to)`: the nodes that lean, both of the trunk and the head, each by the direction from `from` to
+    /// `to` at rest.
+    leaning: [(usize, usize, usize); 3],
     hips: usize,
     thighs: [usize; 2],
     neck: usize,
     head: usize,
     /// Left, right.
     arms: [Arm; 2],
+    fingers: [Fingers; 2],
+    face: Face,
+    /// The co-driver's loose page: its node, and in that node's frame its hinge and the corner it is turned by.
+    page: Option<(usize, Vec3, Vec3)>,
+}
+
+/// A hand's finger joints (not the thumb's), from the hand out.
+#[derive(Debug, Clone, Copy, Default)]
+struct Fingers {
+    joints: [usize; 12],
+    /// The axis they close about, the hand node's frame.
+    axis: Vec3,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+struct Face {
+    eyes: [usize; 2],
+    /// By eye the upper and the lower.
+    lids: [[usize; 2]; 2],
+    jaw: usize,
 }
 
 impl Bones {
@@ -133,23 +163,57 @@ impl Bones {
                 lower_length: at(lower).distance(at(hand)),
             })
         };
-        let [left, right] = [arm("L")?, arm("R")?];
+        let arms = [arm("L")?, arm("R")?];
+        let parents: Vec<Option<usize>> = skeleton.nodes.iter().map(|n| n.parent).collect();
+        let fingers = |k: usize| -> Result<Fingers, String> {
+            let mut joints = [0; 12];
+            for (n, joint) in joints.iter_mut().enumerate() {
+                let (finger, segment) = (n / 3 + 1, ["", "1", "2"][n % 3]);
+                *joint = node(&format!("Bip01 {} Finger{finger}{segment}", ["L", "R"][k]))?;
+            }
+            let Arm { lower, hand, .. } = arms[k];
+            let along = (at(hand) - at(lower)).normalize_or(Vec3::NEG_Z);
+            let palm = palm_of(&parents, rest, hand).unwrap_or(Vec3::NEG_Y);
+            Ok(Fingers {
+                joints,
+                axis: rest[hand].inverse().transform_vector3(along.cross(palm)).normalize_or(Vec3::X),
+            })
+        };
+        let lids = |side: &str| -> Result<[usize; 2], String> {
+            Ok([node(&format!("Bip01 {side}EyeBlinkTop"))?, node(&format!("Bip01 {side}EyeBlinkBottom"))?])
+        };
+        let page = skeleton.find("Page").map(|page| {
+            let local = rest[page].inverse();
+            (page, local.transform_vector3(Vec3::X), local.transform_vector3(PAGE_CORNER))
+        });
         let (spine1, spine2, neck, head) =
             (node("Bip01 Spine1")?, node("Bip01 Spine2")?, node("Bip01 Neck")?, node("Bip01 Head")?);
         Ok(Bones {
-            leaning: [
-                (spine1, spine1, spine2),
-                (spine2, spine2, neck),
-                (head, neck, head),
-                (left.upper, left.upper, left.lower),
-                (right.upper, right.upper, right.lower),
-            ],
+            leaning: [(spine1, spine1, spine2), (spine2, spine2, neck), (head, neck, head)],
             hips: node("Bip01 Pelvis")?,
             thighs: [node("Bip01 L Thigh")?, node("Bip01 R Thigh")?],
             neck,
             head,
-            arms: [left, right],
+            fingers: [fingers(0)?, fingers(1)?],
+            face: Face {
+                eyes: [node("Bip01 LEye")?, node("Bip01 REye")?],
+                lids: [lids("L")?, lids("R")?],
+                jaw: node("Bip01 MJaw")?,
+            },
+            page,
+            arms,
         })
+    }
+
+    /// Opens hand `k`'s fingers by `angle` a joint from their curl at rest.
+    fn open_hand(&self, parents: &[Option<usize>], world: &mut [Mat4], k: usize, angle: f32) {
+        if angle <= 0.0 {
+            return;
+        }
+        let axis = world[self.arms[k].hand].transform_vector3(self.fingers[k].axis).normalize_or(Vec3::X);
+        for joint in self.fingers[k].joints {
+            turn_about(parents, world, joint, Quat::from_axis_angle(axis, -angle));
+        }
     }
 }
 
@@ -343,6 +407,8 @@ struct Rig {
     stick_arm: usize,
     /// That hand's turn from its wheel grip to palm down on a knob, figure space.
     knob: Quat,
+    /// The hand a positive turn of the wheel takes down.
+    sinks: usize,
 }
 
 /// The crew in the car.
@@ -354,8 +420,8 @@ pub struct Crew {
     /// `i_steeringwheel`'s model-space matrix.
     wheel: Option<Mat4>,
     steer: f32,
-    /// The driver's `CSigIncarShake` vectors now.
-    shake: [Vec3; 5],
+    hands: Hands,
+    alive: Alive,
     /// What is drawn of the driver and of the co-driver; `None` before the first [`Crew::apply`].
     shown: [Option<Drawn>; 2],
     /// What the last [`Crew::apply`] drew: the car's placement, the steering, the time and what was shown.
@@ -411,10 +477,10 @@ impl Crew {
             let rest = glb.rest_world();
             let bones = Bones::find(&glb.skeleton, &rest).map_err(|e| format!("{label}: {e}"))?;
             let parents: Vec<Option<usize>> = glb.skeleton.nodes.iter().map(|n| n.parent).collect();
-            // The arms' nodes: the forearms and what hangs from them (a parent comes before its children).
+            // The arms' nodes: from the shoulder out (a parent comes before its children).
             let mut arms = vec![false; parents.len()];
             for node in 0..parents.len() {
-                arms[node] = bones.arms.iter().any(|arm| arm.lower == node) || parents[node].is_some_and(|p| arms[p]);
+                arms[node] = bones.arms.iter().any(|arm| arm.upper == node) || parents[node].is_some_and(|p| arms[p]);
             }
             let mut parts = Vec::new();
             for (k, mesh) in models[glb.model].meshes.iter().enumerate() {
@@ -464,7 +530,8 @@ impl Crew {
             rig,
             wheel,
             steer: 0.0,
-            shake: [Vec3::ZERO; 5],
+            hands: Hands::default(),
+            alive: Alive::default(),
             shown: [None; 2],
             applied: None,
             time: 0.0,
@@ -508,7 +575,8 @@ impl Crew {
     /// Starts over at the first frame.
     pub fn reset(&mut self) {
         self.ring = Ring::new(self.has_stick());
-        self.shake = [Vec3::ZERO; 5];
+        self.hands = Hands::default();
+        self.alive = Alive::default();
         self.time = 0.0;
         self.frames = 0;
         self.steer = 0.0;
@@ -535,7 +603,7 @@ impl Crew {
     pub fn reach(&self) -> ([(f32, f32); 2], f32) {
         let person = &self.people[0];
         let at = |m: &Mat4| m.w_axis.truncate();
-        let hands = self.grips(0.0);
+        let hands = self.grips(0.0).map(|(hand, _)| hand);
         let r = [0, 1].map(|k| {
             let arm = person.bones.arms[k];
             let shoulder = at(&person.rest[arm.upper]);
@@ -584,9 +652,11 @@ impl Crew {
         }
     }
 
-    /// One frame ending at `end` seconds.
+    /// One frame ending at `end` seconds. The drive's clock stands still in the countdown's frames: they pass as a
+    /// substep each, so the crew wait for the go alive.
     pub fn step(&mut self, end: f64, sample: &Sample) {
-        let dt = ((end - self.time) as f32).max(SUBSTEP);
+        let moved = end > self.time;
+        let dt = if moved { (end - self.time) as f32 } else { SUBSTEP };
         self.time = end;
         if sample.hold <= 0.0 {
             let [_, _, handbrake, _, steer, ..] = sample.control;
@@ -595,7 +665,15 @@ impl Crew {
             self.ring.on_control(handbrake, flags & 3 != 0);
         }
         self.ring.advance(dt, |m| self.rig.settings.length(m));
-        self.shake = sample.shake;
+        let away = self.ring.playing().filter(|(entry, _)| entry.mv != Move::WheelGear).map(|_| self.rig.stick_arm);
+        let wheel = crew::wheel_angle(self.steer, self.rig.settings.max_steer);
+        self.hands.step(wheel, dt, away, self.rig.sinks);
+        self.alive.step(dt, moved, sample.step, &sample.car);
+    }
+
+    /// The co-driver says a call that fired at step `step` and takes `seconds`. Before the frames that show it.
+    pub fn hear(&mut self, step: u32, seconds: f32) {
+        self.alive.hear(step, seconds);
     }
 
     /// Turns the wheel `degrees` lock to lock, as the player's wheel does, in place of the default.
@@ -625,7 +703,7 @@ impl Crew {
     /// space by `body`, and hides the rest.
     pub fn apply(&mut self, renderer: &mut Renderer, body: Mat4, shown: [Drawn; 2]) {
         // Nothing to do when nothing has moved (a paused or still frame).
-        let now = (body, self.steer, self.time, shown);
+        let now = (body, self.steer, self.alive.clock, shown);
         if self.applied == Some(now) {
             return;
         }
@@ -753,55 +831,100 @@ impl Crew {
             .collect()
     }
 
-    /// The driver's hands on the car's wheel turned by `angle` (clamped to [`GRIP_LIMIT`]), figure space.
-    fn grips(&self, angle: f32) -> [Mat4; 2] {
-        let turn = self.rig.wheel_axis
-            * Mat4::from_rotation_z(angle.clamp(-GRIP_LIMIT, GRIP_LIMIT))
-            * self.rig.wheel_axis.inverse();
-        self.rig.grips.map(|grip| turn * grip)
+    /// The driver's hands with the car's wheel turned by `angle`, figure space, and how far off the rim each is.
+    fn grips(&self, angle: f32) -> [(Mat4, f32); 2] {
+        let rig = &self.rig;
+        [0, 1].map(|k| {
+            let (round, off) = self.hands.at(k, angle);
+            let turn = rig.wheel_axis * Mat4::from_rotation_z(round) * rig.wheel_axis.inverse();
+            (Mat4::from_translation(rig.rim.1 * HAND_OFF * off) * turn * rig.grips[k], off)
+        })
     }
 
-    /// Person `i`'s node matrices now, figure space: the rest, the shake's lean, the head, the hands and the arm IK.
+    /// Person `i`'s node matrices now, figure space: the rest, the lean, the head and the face, the hands and the arm IK.
     fn pose(&self, i: usize) -> Vec<Mat4> {
         let person = &self.people[i];
-        let bones = person.bones;
+        let (bones, parents) = (&person.bones, &person.parents);
         let mut world = person.rest.clone();
-        for (&(node, from, to), &by) in bones.leaning.iter().zip(&self.shake) {
+        let (torso, head) = (self.alive.torso(), self.alive.head());
+        for (&(node, from, to), by) in bones.leaning.iter().zip([torso, torso, head]) {
             let dir = person.rest[to].w_axis.truncate() - person.rest[from].w_axis.truncate();
-            let turned = lean(dir, by);
-            turn_about(&person.parents, &mut world, node, turned);
+            turn_about(parents, &mut world, node, lean(dir, by));
         }
         if i == 1 {
-            let up = glance(self.time);
-            turn_about(&person.parents, &mut world, bones.neck, Quat::from_rotation_x(up * 0.35));
-            turn_about(&person.parents, &mut world, bones.head, Quat::from_rotation_x(up * 0.65));
+            let up = self.alive.glance();
+            turn_about(parents, &mut world, bones.neck, Quat::from_rotation_x(up * 0.35));
+            turn_about(parents, &mut world, bones.head, Quat::from_rotation_x(up * 0.65));
+            // Down on the lines, along them and back.
+            let down = 1.0 - up;
+            let eyes = Quat::from_rotation_x(-READING.0 * down)
+                * Quat::from_rotation_y(0.12 * down * (self.alive.clock * 2.3).sin() as f32);
+            let lids = blink(self.alive.clock, i).max(READING.1 * down);
+            self.face(person, &mut world, eyes, lids, self.alive.mouth());
+            self.turn_page(person, &mut world);
             return world;
         }
-        let look = LOOK * self.steer.clamp(-1.0, 1.0);
-        turn_about(&person.parents, &mut world, bones.head, Quat::from_rotation_y(look));
-        let angle = crew::wheel_angle(self.steer, self.rig.settings.max_steer);
-        let mut hands = self.grips(angle);
+        let (look, eyes) = self.alive.look();
+        turn_about(parents, &mut world, bones.neck, Quat::from_rotation_y(look * 0.35));
+        turn_about(parents, &mut world, bones.head, Quat::from_rotation_y(look * 0.65));
+        self.face(person, &mut world, Quat::from_rotation_y(eyes), blink(self.alive.clock, i), 0.0);
+        let mut hands = self.grips(crew::wheel_angle(self.steer, self.rig.settings.max_steer));
         if let Some((entry, t)) = self.ring.playing() {
             let k = self.rig.stick_arm;
-            if let Some(hand) = self.moving_hand(entry, t, hands[k]) {
-                hands[k] = hand;
+            match self.moving_hand(entry, t, hands[k].0) {
+                Some(hand) => hands[k] = hand,
+                // A paddle or a button on the wheel: the fingers leave the rim for it.
+                None => hands[k].1 = hands[k].1.max(0.6 * smooth(t)),
             }
         }
-        for (arm, hand) in bones.arms.iter().zip(hands) {
+        for (k, (hand, open)) in hands.into_iter().enumerate() {
+            let arm = &bones.arms[k];
             let pole = world[arm.lower].w_axis.truncate();
-            reach(&person.parents, &mut world, arm, hand, pole);
+            reach(parents, &mut world, arm, hand, pole);
+            bones.open_hand(parents, &mut world, k, open * FINGERS_OPEN[i]);
         }
         world
     }
 
-    /// The stick hand during `entry` at curve parameter `t`, from `grip` (its place on the wheel now).
-    fn moving_hand(&self, entry: Entry, t: f32, grip: Mat4) -> Option<Mat4> {
+    /// The eyes turned by `eyes` from where the head points, the lids `closed` and the mouth `open` (0 to 1).
+    fn face(&self, person: &Person, world: &mut [Mat4], eyes: Quat, closed: f32, open: f32) {
+        let (head, face, parents) = (person.bones.head, person.bones.face, &person.parents);
+        let turned = Quat::from_mat4(&(world[head] * person.rest[head].inverse()));
+        let in_head = |q: Quat| turned * q * turned.inverse();
+        for (eye, lids) in face.eyes.into_iter().zip(face.lids) {
+            let centre = world[eye].w_axis.truncate();
+            turn_about(parents, world, eye, in_head(eyes));
+            for (lid, way) in lids.into_iter().zip(LIDS) {
+                turn_round(parents, world, lid, centre, in_head(Quat::from_rotation_x(way * closed)));
+            }
+        }
+        turn_about(parents, world, face.jaw, in_head(Quat::from_rotation_x(-JAW * open)));
+    }
+
+    /// The co-driver's page turning ([`Alive::page`]): the page over its binding, his right hand at its corner.
+    fn turn_page(&self, person: &Person, world: &mut [Mat4]) {
+        let (Some((node, hinge, corner)), Some(page)) = (person.bones.page, self.alive.page()) else { return };
+        let (binding, parents, arm) = (world[node].w_axis.truncate(), &person.parents, &person.bones.arms[1]);
+        let axis = world[node].transform_vector3(hinge).normalize_or(Vec3::X);
+        let corner = world[node].transform_vector3(corner);
+        turn_round(parents, world, node, binding, Quat::from_axis_angle(axis, -page.angle));
+        let carried = (Quat::from_axis_angle(axis, -page.hand) * corner - corner) * page.holding;
+        let pole = world[arm.lower].w_axis.truncate();
+        let hand = Mat4::from_translation(carried) * world[arm.hand];
+        let forearm = world[arm.lower].inverse();
+        reach(parents, world, arm, hand, pole);
+        // The hand swings with the forearm, or the wrist would bend further than one does.
+        let swung = Quat::from_mat4(&(world[arm.lower] * forearm)).normalize();
+        turn_about(parents, world, arm.hand, Quat::IDENTITY.slerp(swung, WRIST_FOLLOWS));
+        let let_go = (page.holding * std::f32::consts::PI).sin();
+        person.bones.open_hand(parents, world, 1, let_go * FINGERS_OPEN[1]);
+    }
+
+    /// The stick hand during `entry` at curve parameter `t`, from `grip` (its place on the wheel now), and how far it
+    /// is open.
+    fn moving_hand(&self, entry: Entry, t: f32, grip: Mat4) -> Option<(Mat4, f32)> {
         let spots = self.rig.spots;
         let wheel = grip.w_axis.truncate();
-        let knob_turn = |w: f32| {
-            let (_, rotation, _) = grip.to_scale_rotation_translation();
-            Quat::slerp(rotation, self.rig.knob * rotation, w)
-        };
         // Leaving the wheel the hand draws back towards the body before it goes; onto a knob it comes from above.
         let off_wheel = Vec3::new(0.0, -0.05, 0.25);
         let onto = Vec3::new(0.0, -0.20, 0.0);
@@ -828,8 +951,11 @@ impl Crew {
             }
             Move::WheelGear => return None,
         };
-        let at = crew::hermite(from, m0, to, m1, t);
-        Some(Mat4::from_rotation_translation(knob_turn(w0 + (w1 - w0) * t), at))
+        let t = smooth(t);
+        let on_knob = w0 + (w1 - w0) * t;
+        let travelling = if from.distance(to) > 0.12 { (t * std::f32::consts::PI).sin() } else { 0.0 };
+        let turn = Mat4::from_quat(Quat::IDENTITY.slerp(self.rig.knob, on_knob));
+        Some((placed(turn * grip, crew::hermite(from, m0, to, m1, t)), travelling.max(KNOB_OPEN * on_knob)))
     }
 }
 
@@ -898,24 +1024,7 @@ pub fn paint((main, accent): ([u8; 3], [u8; 3]), rgba: &mut [u8]) {
     }
 }
 
-/// The co-driver's look up from the book, 0 (reading) to 1 (at the road): up for about 1.3 s in every 5 to 9 s, as a
-/// smooth bump (ours; seeded by nothing, the same every run).
-pub fn glance(time: f64) -> f32 {
-    const CYCLE: [f64; 4] = [6.1, 8.7, 5.2, 7.4];
-    let total: f64 = CYCLE.iter().sum();
-    let mut t = time.rem_euclid(total);
-    let mut k = 0;
-    while t >= CYCLE[k] {
-        t -= CYCLE[k];
-        k += 1;
-    }
-    let up = if k % 2 == 1 { 1.8 } else { 1.2 };
-    let (start, rise) = (CYCLE[k] - up - 0.6, 0.35);
-    let s = ((t - start) / rise).min((start + up - t) / rise).clamp(0.0, 1.0);
-    (s * s * (3.0 - 2.0 * s)) as f32
-}
-
-/// The turn that leans a bone pointing along `dir` by the shake vector `shake` as the 1.02 driver's (`Unk23000`): the
+/// The turn that leans a bone pointing along `dir` by the vector `shake` as 1.02 leant its driver (`Unk23000`): the
 /// body frame's `(x, z, y)`, each term clamped to [`crew::SHAKE_LIMIT`], added to the unit direction.
 pub fn lean(dir: Vec3, shake: Vec3) -> Quat {
     let shake =
@@ -956,9 +1065,20 @@ fn recline(parents: &[Option<usize>], rest: &mut [Mat4], bones: &Bones, angle: f
 
 /// Turns node `node` by `q` about its own place, its descendants with it.
 fn turn_about(parents: &[Option<usize>], world: &mut [Mat4], node: usize, q: Quat) {
-    let at = world[node].w_axis.truncate();
-    let turned = Mat4::from_translation(at) * Mat4::from_quat(q) * Mat4::from_translation(-at) * world[node];
-    crew::edit(parents, world, &[(node, turned)]);
+    turn_round(parents, world, node, world[node].w_axis.truncate(), q);
+}
+
+/// [`turn_about`] about the point `centre`.
+fn turn_round(parents: &[Option<usize>], world: &mut [Mat4], node: usize, centre: Vec3, q: Quat) {
+    let turn = Mat4::from_translation(centre) * Mat4::from_quat(q) * Mat4::from_translation(-centre);
+    crew::edit(parents, world, &[(node, turn * world[node])]);
+}
+
+/// The node matrix `m` put at `at`, turned as it is. (A figure's matrices are mirrored, [`figures`]: rebuilt from
+/// their rotation alone they turn the mesh inside out.)
+fn placed(mut m: Mat4, at: Vec3) -> Mat4 {
+    m.w_axis = at.extend(1.0);
+    m
 }
 
 /// Puts the arm's hand at `hand` (place and turn): the elbow by [`crew::solve`] bending towards `pole` (a target out
@@ -977,9 +1097,7 @@ fn reach(parents: &[Option<usize>], world: &mut [Mat4], arm: &Arm, hand: Mat4, p
     let q =
         Quat::from_rotation_arc((at(world, arm.hand) - e).normalize_or_zero(), (shoulder + to - e).normalize_or_zero());
     turn_about(parents, world, arm.lower, q);
-    let (_, rotation, _) = hand.to_scale_rotation_translation();
-    let placed = Mat4::from_rotation_translation(rotation, shoulder + to);
-    crew::edit(parents, world, &[(arm.hand, placed)]);
+    crew::edit(parents, world, &[(arm.hand, placed(hand, shoulder + to))]);
 }
 
 /// The driver's rig from the car's nodes (`nodes`, model space), wheel and rim ([`Rim`]): his slide onto the wheel
@@ -1029,30 +1147,35 @@ fn rig(driver: &mut Person, nodes: &HashMap<String, Mat4>, wheel: Option<Mat4>, 
     // The knob's turn: the palm (the side the curled fingers close on) down, the fingers ahead.
     let arm = driver.bones.arms[stick_arm];
     let hand = at(&driver.rest[arm.hand]);
-    let palm = palm_of(driver, arm.hand).unwrap_or(Vec3::NEG_Y);
+    let palm = palm_of(&driver.parents, &driver.rest, arm.hand).unwrap_or(Vec3::NEG_Y);
     let fingers = (at(&driver.rest[arm.lower]) - hand).normalize_or(Vec3::Z) * -1.0;
     let down = Quat::from_rotation_arc(palm, Vec3::NEG_Y);
     let f = down * fingers;
     let ahead = Quat::from_rotation_arc(Vec3::new(f.x, 0.0, f.z).normalize_or(Vec3::NEG_Z), Vec3::NEG_Z);
+    let grips = hands.map(|hand| shift * hand);
+    let wheel_axis = Mat4::from_translation(-seat - slide) * wheel.unwrap_or(Mat4::from_translation(seat) * nominal);
+    let turned = wheel_axis * Mat4::from_rotation_z(0.1) * wheel_axis.inverse();
+    let drop = grips.map(|grip| at(&grip).y - at(&(turned * grip)).y);
     Rig {
         settings: Settings::ours(),
-        grips: hands.map(|hand| shift * hand),
+        grips,
         rim: (at(&car_wheel) - slide, car_wheel.z_axis.truncate(), radius),
-        wheel_axis: Mat4::from_translation(-seat - slide) * wheel.unwrap_or(Mat4::from_translation(seat) * nominal),
+        wheel_axis,
         spots,
         stick_arm,
         knob: ahead * down,
+        sinks: usize::from(drop[1] > drop[0]),
     }
 }
 
 /// The palm's direction of the hand node `hand` at rest: from the hand towards its fingers' last joints, across the
 /// fingers' line (the fingers are curled round the rim).
-fn palm_of(person: &Person, hand: usize) -> Option<Vec3> {
-    let at = |i: usize| person.rest[i].w_axis.truncate();
-    let children: Vec<usize> = (0..person.parents.len()).filter(|&i| person.parents[i] == Some(hand)).collect();
+fn palm_of(parents: &[Option<usize>], rest: &[Mat4], hand: usize) -> Option<Vec3> {
+    let at = |i: usize| rest[i].w_axis.truncate();
+    let children: Vec<usize> = (0..parents.len()).filter(|&i| parents[i] == Some(hand)).collect();
     let base = at(hand);
-    let tips: Vec<Vec3> = (0..person.parents.len())
-        .filter(|&i| person.parents[i].is_some_and(|p| person.parents[p].is_some_and(|q| children.contains(&q))))
+    let tips: Vec<Vec3> = (0..parents.len())
+        .filter(|&i| parents[i].is_some_and(|p| parents[p].is_some_and(|q| children.contains(&q))))
         .map(at)
         .collect();
     let roots: Vec<Vec3> = children.iter().map(|&i| at(i)).collect();
@@ -1197,12 +1320,16 @@ mod tests {
         }
     }
 
+    /// `RBR_DATA`: every node of the posed driver is his at rest turned and moved, never mirrored: a mirrored hand shows
+    /// its inside.
     #[test]
-    fn the_codriver_reads_most_of_the_time_and_looks_up_now_and_then() {
-        let samples: Vec<f32> = (0..2740).map(|k| glance(k as f64 * 0.01)).collect();
-        let up = samples.iter().filter(|&&s| s > 0.5).count() as f32 / samples.len() as f32;
-        assert!((0.12..0.35).contains(&up), "{up}");
-        assert!(samples.windows(2).all(|w| (w[0] - w[1]).abs() < 0.1), "smooth");
+    fn the_drivers_hands_are_not_turned_inside_out() {
+        let Some(data) = Data::from_env() else { return };
+        let mut stage = crate::stage::load(&data.install().join("Maps"), "track-54_E", Default::default()).unwrap();
+        let crew = Crew::load(&data, "COROLLA", &mut stage).expect("crew");
+        for (rest, posed) in crew.people[0].rest.iter().zip(crew.pose(0)) {
+            assert!((rest.determinant() - posed.determinant()).abs() < 1e-3, "{rest} {posed}");
+        }
     }
 
     #[test]
@@ -1241,7 +1368,17 @@ mod tests {
         let parents = [None, Some(0), Some(1), Some(2), Some(1), Some(4), Some(1), Some(6)];
         let upright: Vec<Mat4> = at.iter().map(|&p| Mat4::from_translation(Vec3::from(p))).collect();
         let arm = Arm { upper: 1, lower: 1, hand: 1, upper_length: 0.0, lower_length: 0.0 };
-        let bones = Bones { leaning: [(1, 1, 2); 5], hips: 0, thighs: [4, 6], neck: 2, head: 3, arms: [arm; 2] };
+        let bones = Bones {
+            leaning: [(1, 1, 2); 3],
+            hips: 0,
+            thighs: [4, 6],
+            neck: 2,
+            head: 3,
+            arms: [arm; 2],
+            fingers: Default::default(),
+            face: Face::default(),
+            page: None,
+        };
         let place = |rest: &[Mat4], k: usize| rest[k].w_axis.truncate();
 
         let mut rest = upright.clone();

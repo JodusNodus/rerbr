@@ -1,7 +1,8 @@
 //! The world's definitions from the generated tables alone: `prime.lsp`'s and `physics.lsp`'s embedded trees
 //! (`rbr_formats::prime_lsp::nodes`, `rbr_formats::world::nodes`) walked on a new physics definition, with no game
 //! file. The material manager's words, the scenery solids' definitions, the time step and the gravity then are the
-//! tables' (`rbr_formats::world_tables`), as the stage boot would find them with no `physics.rbz`.
+//! tables' (`rbr_formats::world_tables`), as the stage boot would find them with no `physics.rbz`. An `NGP.dll` that
+//! is there, whichever it is, is not read.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -53,6 +54,8 @@ const ENTRY: u32 = 0x160;
 
 #[test]
 fn the_embedded_trees_walk_to_the_tables_words() {
+    // A DLL that cannot be read: this file, the only test in its process.
+    std::env::set_var("RBR_NGP_DLL", file!());
     let mut files = Files(Rc::new(Cell::new(0x1000_0000)));
     let mut records = Records::default();
     let mut registry = load::Registry::default();
@@ -67,9 +70,7 @@ fn the_embedded_trees_walk_to_the_tables_words() {
     let (mut named, mut ngp_only) = (0, 0);
     for (tag, m) in world::MATERIALS.iter().enumerate() {
         let entry = def + MANAGER + FIRST_ENTRY + tag as u32 * ENTRY;
-        // An NGP-only surface is walked where the NGP.dll key table is installed (`RBR_NGP_DLL`), else skipped.
-        let stock = rbr_formats::lsp_keys::key_offset(Class::MaterialManager, m.name).is_some();
-        let m = &if stock || records.u32(entry + 0x158) != 0 {
+        let m = &if rbr_formats::lsp_keys::key_offset(Class::MaterialManager, m.name).is_some() {
             *m
         } else {
             ngp_only += usize::from(!m.name.is_empty());

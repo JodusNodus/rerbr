@@ -31,7 +31,7 @@ use crate::catalog::Car;
 
 /// The settings file's settings (the defaults without one).
 pub fn read_settings(path: &Path) -> Settings {
-    std::fs::read_to_string(path).map(|t| Settings::parse(&t)).unwrap_or_default()
+    std::fs::read(path).map(|t| Settings::parse(&String::from_utf8_lossy(&t))).unwrap_or_default()
 }
 
 /// The form for the game of `settings`: its sources (`sources.ini`, or the list `install_folder` gives), or
@@ -604,7 +604,7 @@ impl Form {
             telemetry_udp: super::udp_address(&self.telemetry_udp).map(str::to_owned),
             simhub: super::udp_address(&self.simhub).map(str::to_owned),
         };
-        std::fs::write(&self.paths.settings, settings.to_text())
+        rbr_formats::saves::edit_text(&self.paths.settings, |_| settings.to_text())
             .map_err(|e| eprintln!("launcher: {}: {e}", self.paths.settings.display()))
             .is_ok()
     }

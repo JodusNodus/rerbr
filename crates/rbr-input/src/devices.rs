@@ -20,8 +20,8 @@ use rbr_formats::saves::action_map::Object as Target;
 /// The joysticks: each opened one, its state as last read, and whether its last read failed.
 pub struct Joysticks {
     list: Vec<(Device, imp::Joystick)>,
-    /// Per joystick: the read failed (unplugged); the state stays the last one read, as the game keeps a device's
-    /// entries when `GetDeviceState` fails, until [`Joysticks::reopen`] finds it again.
+    /// Per joystick: the read failed (unplugged); the state stays the last one read until [`Joysticks::reopen`] finds
+    /// it again.
     pub lost: Vec<bool>,
     context: imp::Context,
 }
@@ -247,8 +247,8 @@ impl Input {
 
     /// The joysticks open and not answering, by name.
     pub fn lost(&self) -> Vec<String> {
-        let names = self.names();
-        names.into_iter().zip(&self.joysticks.lost).filter(|(_, lost)| **lost).map(|(n, _)| n).collect()
+        let lost = (0..self.joysticks.len()).filter(|&k| self.joysticks.lost[k]);
+        lost.map(|k| self.joysticks.name(k).to_owned()).collect()
     }
 
     /// The joysticks open, by name.
@@ -265,8 +265,14 @@ impl Input {
         self.joysticks.read();
         self.poll.devices[0].update(keys, 0.0);
         for k in 0..self.joysticks.len() {
-            // A lost device keeps its entries: `Poll` skips the update on a failed `GetDeviceState`.
-            if !self.joysticks.lost[k] {
+            if self.joysticks.lost[k] {
+                // Its controls are let go (ours): the game skips the update on a failed `GetDeviceState`, which holds the
+                // throttle and the steering where they were.
+                self.poll.devices[k + 1].release();
+                if self.lock.is_some_and(|l| l.joystick == k) {
+                    self.past_lock = 0.0;
+                }
+            } else {
                 match self.lock.filter(|l| l.joystick == k) {
                     Some(lock) => {
                         let mut state = self.joysticks.state(k).to_vec();
@@ -285,6 +291,9 @@ impl Input {
         }
         *pads = [0.0; ACTIONS];
         for &(a, d, e) in &self.pads {
+            if d > 0 && self.joysticks.lost[d - 1] {
+                continue;
+            }
             let entry = &self.poll.devices[d].entries[e];
             let v = entry.value();
             pads[a as usize] = if entry.is_axis() { (v + 1.0) * 0.5 } else { v };
@@ -335,21 +344,10 @@ impl Input {
         true
     }
 
-    /// Opens the lost joysticks again if they are back (the keepalive's).
+    /// Opens the lost joysticks again if they are back (the keepalive's). Such a device is a fresh one to the game, as
+    /// [`Input::controls`] left it: its axes settle again.
     pub fn reopen(&mut self) {
-        let lost = self.joysticks.lost.clone();
         self.joysticks.reopen();
-        // A device opened again is a fresh one to the game: its axes settle again.
-        for (k, was) in lost.iter().enumerate() {
-            if *was && !self.joysticks.lost[k] {
-                let (axes, buttons) = self.joysticks.objects(k);
-                let fresh =
-                    PollDevice::new([0; 16], &rbr_gameplay::poll::wine::objects(axes, buttons), |_| DEFAULT_RANGE);
-                if fresh.entries.len() == self.poll.devices[k + 1].entries.len() {
-                    self.poll.devices[k + 1] = fresh;
-                }
-            }
-        }
     }
 }
 

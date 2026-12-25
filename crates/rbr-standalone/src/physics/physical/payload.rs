@@ -26,6 +26,14 @@ const CAR_ASSIST_COUNTDOWN: usize = 0x15e4;
 const CAR_ASSIST_FLIPPED: usize = 0x9f0;
 const CAR_ASSIST_OVERRIDE: usize = 0x1670;
 
+/// `CCar` +0x1450, the driver's seat spring's host: its torso's and its head's offsets, which the crew leans by and the
+/// in-car views shake by (`playback/drive.rs`).
+const CAR_SEAT_TORSO: usize = 0x1450 + 0x90;
+pub(super) const CAR_SEAT_HEAD: usize = 0x1450 + 0x70;
+/// The gear-change word while a gear goes in: between the click's threshold (0.001) and the one a bank with its own gear
+/// sound sets (1, `rbr_sound::fmod`), as NGP's 0.45 to 1.
+const GEAR_WORD: f32 = 0.5;
+
 /// The spec's gearing the reads need beside the contract: the total ratios (gear × final drive) of the forward
 /// gears and of reverse, the driven wheels and the wheels' radii (the engine speed the gear gives, the gearbox
 /// record).
@@ -126,7 +134,7 @@ pub(super) fn tyre_views(reports: &[Option<rerbr_tyre_model::tread::Report>; 4])
 
 impl Physical {
     /// The frame's car and wheel blocks (FRM1's body after the header and control): the pose, the drive-line
-    /// parameter and the brake at the offsets the viewer reads, the rest zero.
+    /// parameter, the brake and the driver in the seat at the offsets the viewer reads, the rest zero.
     pub fn frame_bytes(&self) -> Vec<u8> {
         let mut body = vec![0; CAR_BYTES + WHEELS * WHEEL_BYTES];
         pose::put_car_pose(&mut body[..CAR_BYTES], &self.pose());
@@ -136,6 +144,11 @@ impl Physical {
         body[CAR_ASSIST_COUNTDOWN..CAR_ASSIST_COUNTDOWN + 4].copy_from_slice(&countdown.to_le_bytes());
         body[CAR_ASSIST_FLIPPED..CAR_ASSIST_FLIPPED + 4].copy_from_slice(&u32::from(flipped).to_le_bytes());
         body[CAR_ASSIST_OVERRIDE..CAR_ASSIST_OVERRIDE + 4].copy_from_slice(&held.to_le_bytes());
+        for (at, offset) in [(CAR_SEAT_TORSO, self.seat.torso()), (CAR_SEAT_HEAD, self.seat.head())] {
+            for (word, v) in body[at..at + 12].chunks_exact_mut(4).zip(offset) {
+                word.copy_from_slice(&v.to_le_bytes());
+            }
+        }
         for (k, wheel) in self.wheels().iter().enumerate() {
             let at = CAR_BYTES + k * WHEEL_BYTES;
             pose::put_wheel_pose(&mut body[at..at + WHEEL_BYTES], &wheel.pose);
@@ -195,7 +208,8 @@ impl Physical {
     /// Fiesta Rally2 drive under NGP: `p[0]` the engine speed, `p[2]` the driven wheels' spin, `p[6]` the clutch's
     /// torque, `p[7]` that times the total ratio): the gearbox input speed, the gear's pinion teeth, the driven
     /// wheels' mean spin and the loads, the clutch's torque at the crank and at the diff. The diff's tooth word
-    /// `p[3]` is the final drive's pinion teeth, from its ratio as the gears' ([`rest::pinion_teeth`]). The engine's other words are a healthy engine's (no misfire, every cylinder firing, the turbo's are the
+    /// `p[3]` is the final drive's pinion teeth, from its ratio as the gears' ([`rest::pinion_teeth`]), and `p[8]` the
+    /// gear change's, up for a moment as the gear goes in (the click). The engine's other words are a healthy engine's (no misfire, every cylinder firing, the turbo's are the
     /// engine model's, set by the picture), the battery [`Physical::volts`], the brakes a healthy car's. The tyre
     /// blocks, the dampers and the strut velocities are ours too ([`tyre_block`], [`damper_words`]), each wheel's slot and owner id its number.
     pub fn sound(&self) -> Sound {
@@ -217,6 +231,7 @@ impl Physical {
         sound.drivetrain[2] = self.gearing.drive_speed(&self.car.wheels()).to_bits();
         sound.drivetrain[6] = clutch.abs().to_bits();
         sound.drivetrain[7] = (clutch * self.gearing.total(drive.gear)).abs().to_bits();
+        sound.drivetrain[8] = if self.gear_word > 0.0 { GEAR_WORD } else { 0.0 }.to_bits();
         // The starter word NGP's drive writes (`speed_factor`, 1 as a crank begins on a full battery, falling as it drains):
         // ours has no battery, so 1 while the starter turns the engine and a moment after ([`STARTER_WORD_HOLD`]); the
         // ignition sound reads its rise from 0.
@@ -485,7 +500,7 @@ mod tests {
                 &WheelSound { tags: [id; 2], ..Default::default() },
                 [0.0; 3],
             );
-            rbr_sound::tyre::wheel(&block, &[id]).filter(|w| w.materials[0].0 == material && w.materials[1].1 == 0.0)
+            rbr_sound::tyre::wheel(&block).filter(|w| w.materials[0].0 == material && w.materials[1].1 == 0.0)
         };
         (1..256).find(|&id| probe(id).is_some()).unwrap()
     }
@@ -499,7 +514,7 @@ mod tests {
         let play = |tag: u32, slide: f32, spin_slip: f32| {
             let block = super::tyre_block(7, &read(4000.0, true), &heard(tag, slide, spin_slip), [1.0, 2.0, 3.0]);
             assert_eq!((block[0], block[0x17], f32::from_bits(block[0xd])), (7, 1, 2.0));
-            rbr_sound::tyre::wheel(&block, &[tag]).unwrap()
+            rbr_sound::tyre::wheel(&block).unwrap()
         };
         for material in [Material::Tarmac, Material::Gravel] {
             let tag = surface(material);
@@ -557,7 +572,7 @@ mod tests {
         let period = |tag: u32, slip: f32| {
             let h = WheelSound { tags: [tag; 2], slip_speed: slip, ground_speed: 20.0, ..Default::default() };
             let block = super::tyre_block(0, &read(4000.0, true), &h, [0.0; 3]);
-            rbr_sound::tyre::wheel(&block, &[tag]).unwrap().grus_frames
+            rbr_sound::tyre::wheel(&block).unwrap().grus_frames
         };
         let gravel = surface(Material::Gravel);
         let (rolling, spinning, sliding) = (period(gravel, 0.1), period(gravel, 3.0), period(gravel, 10.0));
@@ -568,7 +583,7 @@ mod tests {
     #[test]
     fn a_wheel_in_the_air_has_no_contact_and_keeps_its_place() {
         let block = super::tyre_block(3, &read(0.0, false), &heard(1, 2.0, 50.0), [1.0, 2.0, 3.0]);
-        assert!(rbr_sound::tyre::wheel(&block, &[1]).is_none());
+        assert!(rbr_sound::tyre::wheel(&block).is_none());
         assert_eq!((block[0], f32::from_bits(block[0xc])), (3, 1.0));
     }
 

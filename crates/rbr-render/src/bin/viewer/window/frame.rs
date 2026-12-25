@@ -148,6 +148,12 @@ impl App {
                 self.press(action);
             }
         }
+        let lost = self.feed.as_ref().map(Feed::lost).unwrap_or_default();
+        if lost.len() > self.lost.len() {
+            eprintln!("viewer: not answering: {}", lost.join(", "));
+            self.pause_for_lost();
+        }
+        self.lost = lost;
         if !self.replay {
             self.sync_results();
         }
@@ -211,10 +217,9 @@ impl App {
                 }
                 Err(e) => {
                     eprintln!("viewer: {e}");
-                    if self.replay {
-                        self.replay_failure = Some(e);
-                        self.exit = true;
-                    }
+                    // Nothing goes on without the live process: the exit's error is what the launcher shows.
+                    self.failure = Some(e);
+                    self.exit = true;
                     live_failed = true;
                 }
             }
@@ -436,7 +441,8 @@ impl App {
                 }
                 readout
             });
-        if readout.is_some() || self.menu.is_some() || self.results.is_some() || demo_ride.is_some() {
+        let shown = readout.is_some() || self.menu.is_some() || self.results.is_some() || demo_ride.is_some();
+        if shown || !self.lost.is_empty() {
             // Spanned, the HUD and the menus go on the centre screen, or a curved panel's middle.
             running.overlay.set_region(running.hud_region());
             let (gpu, menu) = (&running.gpu, &self.menu);
@@ -451,6 +457,9 @@ impl App {
                 self.results.iter().for_each(|m| result_actions::paint(ctx, m));
                 if let Some(ride) = demo_ride {
                     demo_hint(ctx, ride);
+                }
+                if !self.lost.is_empty() {
+                    draw::lost_notice(ctx, &self.lost.join(", "));
                 }
             });
         }
@@ -501,11 +510,11 @@ impl App {
     }
 
     /// Writes the live drive's ghost (`--save-ghost`); a replay saves none.
-    pub(super) fn finish_ghost(&self) {
+    pub(super) fn finish_ghost(&mut self) {
         if self.replay {
             return;
         }
-        if let (Some(ghost), Some(playback)) = (&self.scene.ghost, &self.scene.playback) {
+        if let (Some(ghost), Some(playback)) = (&mut self.scene.ghost, &self.scene.playback) {
             ghost.finish(playback);
         }
     }

@@ -174,6 +174,9 @@ unquantized channels, mapped flags, a gear select only when it differs from the 
 - Input: NGP does not patch the filter (0x48c500); under RSF the grid is the built-in one or the profile's (see
   `notes/gameplay.md`, Input filter). With `threaded` the poll runs on NGP's input thread at `inputRate` (1000 Hz,
   `0x1003c650`); ours on its input thread at the bindings' rate.
+- A controller that stops answering (ours): the game holds its last values; ours lets its controls go
+  (`poll::Device::release`), pauses the drive and names it until it is back (`App::pause_for_lost`). Its force does not
+  come back with it: the force thread opens the wheel once a drive (`ffb::run`).
 - Unconfirmed without an NGP live recording: the direct gear action value (the binding's +0x30 raw value vs the
   viewer's pad value), the gear in use as the last sensor data's rather than the current step's, the threaded
   poll's timing, and the profile grid's effect on the payload.

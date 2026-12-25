@@ -632,7 +632,8 @@ impl Page {
         let model = self.model.as_ref().map_err(Clone::clone)?;
         let Some(setup) = self.drive.as_ref().filter(|s| !model.is_default(s)) else { return Ok(None) };
         let path = here.join("setup-current.json");
-        std::fs::write(&path, setup.to_json()).map_err(|e| format!("{}: {e}", path.display()))?;
+        rbr_formats::saves::write_atomic(&path, setup.to_json().as_bytes())
+            .map_err(|e| format!("{}: {e}", path.display()))?;
         Ok(Some(path))
     }
 }
