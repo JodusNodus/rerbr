@@ -45,7 +45,8 @@ fn gtao_offset(p: vec2<i32>, depth: f32) -> vec3<f32> {
     return w.xyz / w.w;
 }
 
-// What a pixel step along `axis` is from the offset `at` (`depth_step`'s rule: the shorter of ahead and behind).
+// What a pixel step along `axis` is from the offset `at` (the shorter of ahead and behind, so that a silhouette's far
+// side does not tilt the face).
 fn gtao_step(at: vec3<f32>, p: vec2<i32>, axis: vec2<i32>) -> vec3<f32> {
     let last = vec2<i32>(textureDimensions(scene_depth)) - 1;
     let after = clamp(p + axis, vec2<i32>(0), last);
@@ -86,7 +87,7 @@ fn fs_gtao(v: SkyOut) -> @location(0) vec4<f32> {
     // The face's normal from the depth (as `contact_light`), toward the eye, in offsets from the eye.
     let here = gtao_offset(p, depth);
     var normal = cross(gtao_step(here, p, vec2<i32>(0, 1)), gtao_step(here, p, vec2<i32>(1, 0)));
-    normal = select(vec3<f32>(0.0, 1.0, 0.0), normalize(normal), dot(normal, normal) > 1e-12);
+    normal = select(vec3<f32>(0.0, 1.0, 0.0), normalize(normal), dot(normal, normal) > NO_NORMAL);
     let to_eye = normalize(-here);
     normal *= select(-1.0, 1.0, dot(normal, to_eye) >= 0.0);
     // What a pixel step right and down is in the world at this depth.

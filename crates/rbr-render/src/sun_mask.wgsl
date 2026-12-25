@@ -87,6 +87,8 @@ const CONTACT_STEPS: i32 = 3;
 const CONTACT_STRENGTH: f32 = 1.5;
 // The angle over the face below which a neighbour hides nothing (against the depth's flat steps).
 const CONTACT_BIAS: f32 = 0.1;
+// The squared length of two pixel steps' product under which they span no face (steps of 0.03 mm).
+const NO_NORMAL: f32 = 1e-18;
 
 fn contact_light(p: vec2<i32>, world: vec3<f32>, radius: f32, strength: f32) -> f32 {
     let size = vec2<f32>(textureDimensions(scene_depth));
@@ -100,9 +102,10 @@ fn contact_light(p: vec2<i32>, world: vec3<f32>, radius: f32, strength: f32) -> 
     let reach = min(pixels, 64.0);
     // The face's own normal from the depth: the draws' (up on the crowds' and boards' cards, the crowns' on foliage)
     // would have a face hide itself.
-    var n = cross(depth_step(world, p, vec2<i32>(0, 1)), depth_step(world, p, vec2<i32>(1, 0)));
-    n = select(vec3<f32>(0.0, 1.0, 0.0), normalize(n), dot(n, n) > 1e-12);
-    n *= select(-1.0, 1.0, dot(n, frame.eye.xyz - world) >= 0.0);
+    let here = gtao_offset(p, textureLoad(scene_depth, p, 0));
+    var n = cross(gtao_step(here, p, vec2<i32>(0, 1)), gtao_step(here, p, vec2<i32>(1, 0)));
+    n = select(vec3<f32>(0.0, 1.0, 0.0), normalize(n), dot(n, n) > NO_NORMAL);
+    n *= select(-1.0, 1.0, dot(n, here) <= 0.0);
     var hidden = 0.0;
     for (var d = 0; d < CONTACT_DIRECTIONS; d++) {
         let angle = (f32(d) + 0.5) * 6.2831853 / f32(CONTACT_DIRECTIONS);
@@ -115,7 +118,7 @@ fn contact_light(p: vec2<i32>, world: vec3<f32>, radius: f32, strength: f32) -> 
             if (depth == 0.0) {
                 continue;
             }
-            let h = mask_world(q, depth) - world;
+            let h = gtao_offset(q, depth) - here;
             let d2 = dot(h, h);
             let r2 = radius * radius;
             if (d2 < r2 && d2 > 1e-6) {
@@ -176,15 +179,4 @@ fn soft_filter(uv: vec2<f32>, layer: i32, depth: f32) -> f32 {
         }
     }
     return lit / f32(taps * taps);
-}
-
-// Along `axis` from the pixel `p` at `world`, the nearer of the two neighbours' steps, so that a silhouette's far side
-// does not tilt the face.
-fn depth_step(world: vec3<f32>, p: vec2<i32>, axis: vec2<i32>) -> vec3<f32> {
-    let last = vec2<i32>(textureDimensions(scene_depth)) - 1;
-    let after = clamp(p + axis, vec2<i32>(0), last);
-    let before = clamp(p - axis, vec2<i32>(0), last);
-    let ahead = mask_world(after, textureLoad(scene_depth, after, 0)) - world;
-    let behind = world - mask_world(before, textureLoad(scene_depth, before, 0));
-    return select(behind, ahead, dot(ahead, ahead) < dot(behind, behind));
 }
