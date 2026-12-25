@@ -86,7 +86,7 @@ pub struct MeshDamage {
     pub crack: Option<Crack>,
     /// A lamp's part: drawn only in its lamp's state ([`crate::lights::Switch`]).
     pub lamp: Option<Switch>,
-    /// The extra headlight a part lit with the car's own pair shows ([`Switch::extra`]).
+    /// The headlight a part lit with other lamps shows ([`Switch::extra`]).
     pub extra: Option<u32>,
     /// The detachable part this mesh is, by its node name (`rbr_recording::detach::PARTS`).
     pub detach: Option<u32>,

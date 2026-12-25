@@ -271,16 +271,23 @@ impl Switch {
         Switch::of_name(&part.name).map(|named| Switch { steady: true, ..named }).or_else(placed)
     }
 
-    /// The extra headlight ([`EXTRA`]) that a lit part switched with the car's own pair shows (ours), such as a pod's
-    /// lenses: the one whose point lies nearest its `centre`, within [`PART_NEAR`], where its name is no lamp's.
+    /// The headlight that a lit part switched with other lamps shows (ours), such as a pod's lenses: an extra one
+    /// ([`EXTRA`]) with the car's own pair, any with a tail lamp (the Focus WRC 2006's, Xsara WRC 2006's and Escort
+    /// Cosworth Group A's pods glowed red). The one whose point lies nearest its `centre`, within [`PART_NEAR`], where
+    /// its name is no lamp's.
     pub fn extra(&self, part: &Section, centre: Vec3, points: &[LampPoint]) -> Option<u32> {
-        if self.kind != Kind::Front || !self.lit || self.glass || Switch::of_name(&part.name).is_some() {
+        let least = match self.kind {
+            Kind::Front => EXTRA,
+            Kind::Tail => 0,
+            _ => return None,
+        };
+        if !self.lit || self.glass || Switch::of_name(&part.name).is_some() {
             return None;
         }
         let distance = |point: &LampPoint| point.position.distance(centre);
         let near = points.iter().filter(|p| p.light.kind == Kind::Front && distance(p) <= PART_NEAR);
         let nearest = near.min_by(|a, b| distance(a).total_cmp(&distance(b)))?;
-        Some(nearest.light.lamp).filter(|lamp| *lamp >= EXTRA)
+        Some(nearest.light.lamp).filter(|lamp| *lamp >= least)
     }
 
     /// A lit part of the lamp's light (ours; `mode.lamp`, `lamp_shown` in `shader.wgsl`): the colour it glows in, its
@@ -1196,13 +1203,14 @@ mod tests {
         assert_eq!(drawn("e_lightpod_lit", Vec3::new(0.3, 0.4, -2.0)), None, "too far from every point");
         assert_eq!(drawn("e_lightpod", Vec3::new(0.3, 0.8, -2.0)), None, "not a lit part");
         // A part lit with the car's own headlamp, by the pod's point: the pod's, unless its name says the headlamp's.
-        let extra = |name, centre| {
-            let own = Switch { kind: Kind::Front, lamp: 0, lit: true, glass: false, steady: false };
+        let extra = |kind, name, centre| {
+            let own = Switch { kind, lamp: 0, lit: true, glass: false, steady: false };
             own.extra(car_parts::section(&parts, name).unwrap(), centre, &points)
         };
-        assert_eq!(extra("e_lightpod_lit", Vec3::new(0.3, 0.6, -2.1)), Some(2));
-        assert_eq!(extra("e_lightpod_lit", Vec3::new(0.3, 0.4, -2.0)), None);
-        assert_eq!(extra("e_light_lf_lit", Vec3::new(0.3, 0.6, -2.1)), None);
+        assert_eq!(extra(Kind::Front, "e_lightpod_lit", Vec3::new(0.3, 0.6, -2.1)), Some(2));
+        assert_eq!(extra(Kind::Tail, "e_lightpod_lit", Vec3::new(0.3, 0.6, -2.1)), Some(2), "a tail lamp's box");
+        assert_eq!(extra(Kind::Front, "e_lightpod_lit", Vec3::new(0.3, 0.4, -2.0)), None);
+        assert_eq!(extra(Kind::Front, "e_light_lf_lit", Vec3::new(0.3, 0.6, -2.1)), None);
         assert_eq!(drawn("e_light_lf_lit", Vec3::ZERO), None, "hidden until switched");
         assert_eq!(drawn("e_light_m_lit", Vec3::new(0.3, 0.8, -2.0)), None, "its box switches it");
         let dark = Inputs { game: Some(Lamps::default()), ..Inputs::default() };

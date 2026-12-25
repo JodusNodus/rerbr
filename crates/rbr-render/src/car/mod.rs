@@ -230,7 +230,8 @@ impl Car {
                 // A lens glows as the lamp it is the lens of (`light_lenses`), any other part as its own lamp.
                 let lens = lights::Kind::from_number(u32::from(shade.glow_kind & !lights::LENS));
                 if let (Some(glow), Some(lamp)) = (shade.glow, damage.lamp) {
-                    let lamp = (lens.unwrap_or(lamp.kind), damage.extra.unwrap_or(lamp.lamp));
+                    let own = damage.extra.map_or((lamp.kind, lamp.lamp), |extra| (lights::Kind::Front, extra));
+                    let lamp = (lens.unwrap_or(own.0), own.1);
                     shade.glow = Some(stated.glow(glow, lamp, &self.lamp_points, year));
                 }
             }
@@ -687,7 +688,8 @@ fn tag_meshes(
             let glows = !(lamp_faces && body_faces) || lights::lamp_class(&ranks[order.1].0);
             if let Some(switch) = lamp.filter(|switch| switch.lit && !switch.glass && glows && !disc) {
                 for shade in placed.draws.iter_mut().filter_map(|draw| draw.state.shade.as_mut()) {
-                    shade.glow = Some(switch.glow(lit_area));
+                    let kind = extra.map_or(switch.kind, |_| lights::Kind::Front);
+                    shade.glow = Some(lights::Switch { kind, ..switch }.glow(lit_area));
                     shade.glow_kind = if switch.steady { switch.kind.number() as u8 } else { 0 };
                 }
             }
