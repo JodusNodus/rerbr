@@ -221,37 +221,18 @@ pub struct Car {
 }
 
 impl Car {
-    /// Gives the car the headlamp type of its `year` (ours, [`lights::Headlamp`]): its retail-coloured
-    /// headlights and the lit headlamp parts' glow. A car of no year or a halogen one is unchanged.
-    pub fn set_headlamp_year(&mut self, year: Option<u32>) {
-        let Some(headlamp) = lights::Headlamp::of_year(year) else {
-            return;
-        };
-        if !lights::apply_headlamp(&mut self.lamp_points, headlamp) {
-            return;
-        }
-        let fronts =
-            self.damage.iter().map(|d| d.lamp.is_some_and(|s| s.kind == lights::Kind::Front && s.lit && !s.glass));
-        for (mesh, _) in self.meshes.iter_mut().zip(fronts).filter(|(_, front)| *front) {
-            for shade in mesh.draws.iter_mut().filter_map(|draw| draw.state.shade.as_mut()) {
-                shade.glow = shade.glow.filter(|glow| glow[3] < 0.0).map(|glow| lights::headlamp_glow(glow, headlamp));
-            }
-        }
-    }
-
-    /// Gives the car the lamps its description states (ours, [`lights::Stated`]): each kind's records and its lit
-    /// parts' glow. A headlamp it does not state is its `year`'s ([`Car::set_headlamp_year`]).
-    pub fn set_lights(&mut self, stated: &[lights::Stated; 4], year: Option<u32>) {
-        if stated[lights::Kind::Front as usize] == lights::Stated::default() {
-            self.set_headlamp_year(year);
-        }
-        lights::apply_stated(&mut self.lamp_points, stated);
+    /// Gives the car's lamps the colours and intensities its description states (ours, [`lights::CarLights`]), its
+    /// headlights of no stated ones those of its `year`: the records and the lit parts' glow.
+    pub fn set_lights(&mut self, stated: &lights::CarLights, year: Option<u32>) {
+        stated.apply(&mut self.lamp_points, year);
         for (mesh, damage) in self.meshes.iter_mut().zip(&self.damage) {
             for shade in mesh.draws.iter_mut().filter_map(|draw| draw.state.shade.as_mut()) {
                 // A lens glows as the lamp it is the lens of (`light_lenses`), any other part as its own lamp.
                 let lens = lights::Kind::from_number(u32::from(shade.glow_kind & !lights::LENS));
-                if let (Some(glow), Some(kind)) = (shade.glow, lens.or(damage.lamp.map(|s| s.kind))) {
-                    shade.glow = Some(lights::stated_glow(glow, kind, stated[kind as usize]));
+                if let (Some(glow), Some(lamp)) = (shade.glow, damage.lamp) {
+                    let own = damage.extra.map_or((lamp.kind, lamp.lamp), |extra| (lights::Kind::Front, extra));
+                    let lamp = (lens.unwrap_or(own.0), own.1);
+                    shade.glow = Some(stated.glow(glow, lamp, &self.lamp_points, year));
                 }
             }
         }
@@ -584,6 +565,7 @@ fn load_set(
             .or_else(|| lights::Switch::of_drawn(part, model_centre(mesh, transform)?, &lamp_points));
         let tags = MeshDamage {
             lamp,
+            extra: lamp.and_then(|lamp| lamp.extra(part, model_centre(mesh, transform)?, &lamp_points)),
             detach: detach_part(&mesh.node.name),
             hinge: swung,
             wheel,
@@ -609,6 +591,7 @@ fn load_set(
         }
     }
     light_lenses(&mut groups, &ranks, &lamp_points, placement);
+    light_needles(&mut groups, &mut textures);
     if let Some(fitted) = fitted {
         for (k, (fit, lit_as)) in fits.iter().enumerate().filter_map(|(k, fit)| Some((k, fit.as_ref()?))) {
             let shade = tyre::shade(&settings, lit_as);
@@ -683,7 +666,8 @@ fn tag_meshes(
     ranks: &[(String, String)],
     placement: Mat4,
 ) -> Vec<(Order, Mesh, MeshDamage)> {
-    let MeshDamage { lamp, detach, hinge: swung, wheel, hub, mirror, window, steering, needle, wiper, .. } = *tags;
+    let MeshDamage { lamp, extra, detach, hinge: swung, wheel, hub, mirror, window, steering, needle, wiper, .. } =
+        *tags;
     // A lit lamp's part's area along the car (its lamp's axis), over all its meshes.
     let along = placement.transform_vector3(Vec3::Z).normalize_or(Vec3::Z);
     let lit_area: f32 = built
@@ -704,7 +688,8 @@ fn tag_meshes(
             let glows = !(lamp_faces && body_faces) || lights::lamp_class(&ranks[order.1].0);
             if let Some(switch) = lamp.filter(|switch| switch.lit && !switch.glass && glows && !disc) {
                 for shade in placed.draws.iter_mut().filter_map(|draw| draw.state.shade.as_mut()) {
-                    shade.glow = Some(switch.glow(lit_area));
+                    let kind = extra.map_or(switch.kind, |_| lights::Kind::Front);
+                    shade.glow = Some(lights::Switch { kind, ..switch }.glow(lit_area));
                     shade.glow_kind = if switch.steady { switch.kind.number() as u8 } else { 0 };
                 }
             }
@@ -726,6 +711,7 @@ fn tag_meshes(
                 placed,
                 MeshDamage {
                     lamp,
+                    extra,
                     detach,
                     hinge: swung,
                     wheel,
@@ -794,6 +780,26 @@ fn light_lenses(
             shade.glow_kind = switch.kind.number() as u8 | lights::LENS;
         }
         damage.lamp.get_or_insert(switch);
+    }
+}
+
+/// Ours: a needle ([`MeshDamage::needle`]) in a car whose dials are lit from behind (a mesh of its set wears a texture
+/// with a glow mask) is lit as they are: on a texture with no mask of its own, wholly. A model's needles often share a
+/// plain colour with unlit parts, and stood black before their lit faces.
+fn light_needles(groups: &mut [(Order, Mesh, MeshDamage)], textures: &mut Textures) {
+    let worn = |mesh: &Mesh| mesh.draws.iter().filter_map(|draw| draw.state.textures[0]).collect::<Vec<_>>();
+    let lit = |(_, mesh, damage): &(Order, Mesh, MeshDamage)| {
+        damage.needle.is_none() && worn(mesh).into_iter().any(|key| textures.glows(key))
+    };
+    if !groups.iter().any(lit) {
+        return;
+    }
+    for (_, mesh, _) in groups.iter_mut().filter(|(_, _, damage)| damage.needle.is_some()) {
+        for key in mesh.draws.iter_mut().filter_map(|draw| draw.state.textures[0].as_mut()) {
+            if !textures.glows(*key) {
+                *key = textures.backlit(*key);
+            }
+        }
     }
 }
 

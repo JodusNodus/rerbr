@@ -356,3 +356,44 @@ fn a_car_texture_takes_the_glow_mask_beside_it() {
     assert_eq!(loaded[&keys[1]].glow, None);
     assert_eq!(loaded[&keys[2]].glow, None);
 }
+
+#[test]
+fn a_needle_is_lit_with_its_dials() {
+    let install = std::env::temp_dir().join(format!("rerbr-needles-{}", std::process::id()));
+    let folder = install.join("Cars").join("x").join("textures");
+    std::fs::create_dir_all(&folder).unwrap();
+    for (file, at) in [("dial.dds", 1), ("dial_glow.dds", 2), ("plain.dds", 3)] {
+        std::fs::write(folder.join(file), rbr_formats::dds::rgba8_file(4, 4, &[at; 64])).unwrap();
+    }
+    let data = Data::new(&install, None);
+    let mesh = |key| Mesh {
+        layer: Layer::Solid,
+        bounds: None,
+        cell: None,
+        vertices: Vec::new(),
+        indices: Vec::new(),
+        draws: vec![Draw {
+            indices: 0..0,
+            state: draw_state(Some(key), None, None, Pass::Opaque, None),
+            lod: Lod::Always,
+        }],
+        sun_cascades: true,
+    };
+    let needle = MeshDamage { needle: Some(0), ..MeshDamage::default() };
+    let worn = |dials: &str| {
+        let mut textures = files::Textures::new(&data);
+        let [dial, plain] = [dials, "plain.dds"].map(|file| textures.key(&format!("Cars\\x\\textures\\{file}")));
+        let mut groups = [(dial, MeshDamage::default()), (plain, MeshDamage::default()), (plain, needle.clone())]
+            .map(|(key, damage)| ((List::Opaque, 0), mesh(key), damage));
+        light_needles(&mut groups, &mut textures);
+        let keys = groups.map(|(_, mesh, _)| mesh.draws[0].state.textures[0].unwrap());
+        assert_eq!(keys[..2], [dial, plain], "only the needle changes");
+        let loaded = textures.finish(&mut CarReport::default());
+        assert_eq!(loaded[&keys[2]].image, loaded[&plain].image, "it keeps its colour");
+        loaded[&keys[2]].glow.clone()
+    };
+    let (lit, dark) = (worn("dial.dds"), worn("plain.dds"));
+    std::fs::remove_dir_all(&install).unwrap();
+    assert!(lit.is_some(), "beside a lit dial");
+    assert_eq!(dark, None, "in a car whose dials are not");
+}

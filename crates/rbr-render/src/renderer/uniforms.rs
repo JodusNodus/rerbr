@@ -11,7 +11,7 @@ use crate::lights::Lamp;
 use crate::stage::Layer;
 use crate::sun::{self, Cascades};
 use bytemuck::{bytes_of, Pod, Zeroable};
-use glam::Mat4;
+use glam::{Mat4, Vec3};
 
 /// The shader mode uniform (`Mode` in `shader.wgsl`).
 #[derive(Debug, Clone, Copy, Pod, Zeroable)]
@@ -93,7 +93,7 @@ pub(super) struct FrameUniform {
     fog_range: [f32; 4],
     /// `x` 1 when the sky's draw lays the volumetric clouds' image over it, 2 their dome; `z` the textures' mip bias
     /// ([`Renderer::upscale_bias`]); `w` for the backdrop, how near the eye it is drawn at the least, metres
-    /// ([`BACKDROP_NEAR`]), else 0; `y` unused.
+    /// ([`BACKDROP_NEAR`]), else 0; `y` 1 for the probes, whose sky shows no sun's disc.
     haze: [f32; 4],
     zenith: [f32; 4],
     /// The direction the sunlight travels, and `w` 1 to draw the sun's glow in the sky.
@@ -201,9 +201,10 @@ pub(super) struct FrameUniform {
     car_wheels: [f32; 4],
     car_soil: [f32; 4],
     /// How light gets into the cabin ([`SunIn`](crate::car::cabin::SunIn)): `x` the scale of the baked sun bounce
-    /// ([`SunIn::bounce_scale`](crate::car::cabin::SunIn::bounce_scale)), `w` the faces' mean sky share; and
-    /// where they see it, stage space, `w` the share of the sun the glass lets in
-    /// ([`SunIn::through`](crate::car::cabin::SunIn::through)). 0 without the cabin light.
+    /// ([`SunIn::bounce_scale`](crate::car::cabin::SunIn::bounce_scale)), `y` the colour of the lit dials' light
+    /// ([`SunIn::dash`](crate::car::cabin::SunIn::dash)) as a whole number, 8 bits a channel, red the highest, `z`
+    /// unused, `w` the faces' mean sky share; and where they see it, stage space, `w` the share of the sun the glass
+    /// lets in ([`SunIn::through`](crate::car::cabin::SunIn::through)). 0 without the cabin light.
     cabin: [f32; 4],
     cabin_seen: [f32; 4],
     /// The stage's lamps nearest the eye ([`Renderer::street_lamps`]): their colour times how lit they are and `w` the
@@ -398,7 +399,9 @@ impl Renderer {
         let cabin = (self.cabin_sun.as_ref().zip(self.car_body)).map_or(([0.0; 4], [0.0; 4]), |(sun_in, body)| {
             let through = sun_in.through(body.inverse().transform_vector3(-a.sun_direction));
             let bounce = sun_in.bounce_scale(body.inverse().transform_vector3(-a.sun_direction));
-            ([bounce, 0.0, 0.0, sun_in.sky], body.transform_vector3(sun_in.seen).extend(through).to_array())
+            let [r, g, b] = (sun_in.dash.clamp(Vec3::ZERO, Vec3::ONE) * 255.0).round().to_array();
+            let dash = 65536.0 * r + 256.0 * g + b;
+            ([bounce, dash, 0.0, sun_in.sky], body.transform_vector3(sun_in.seen).extend(through).to_array())
         });
         // The backdrop's depth in the physically based sky's haze is scaled as the game's scattering scales it.
         let depth_scale = a.superbowl_scale.clamp(0.0, 1.0);
@@ -440,7 +443,7 @@ impl Renderer {
                 fog_range: [0.0, 0.0, 0.0, depth],
                 haze: [
                     if index == 1 { cloud_image } else { 0.0 },
-                    0.0,
+                    f32::from(u8::from(view == View::Probe)),
                     self.upscale_bias(view),
                     if index == 2 { BACKDROP_NEAR } else { 0.0 },
                 ],

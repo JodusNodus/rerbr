@@ -406,7 +406,7 @@ the patched car still carries it (an unknown key is refused as before).
 | `suspension[w].lower_arm_pivot`, `lower_arm_axis` on a `semi_trailing_arm` (0.1.40) | m, unit vector: a bush and the line through both | by hand; no importer | the wheels move straight up and down |
 | `driveline.diffs.<diff>.viscous_torque` (0.1.40) | N·m at 100 rpm between the shafts the diff joins | by hand; no importer | `lock_power` x peak torque x 3 s, linear |
 | `axle_geometry[1].axle_links` (`body`, `axle` per link), `spring_base` (2026-12-24) | m, the hardpoints' frame, both sides' links stated; the springs' spacing | by hand; no importer | without links a live axle's wheels move straight up and down; the springs stand 0.75 of the track apart |
-| `lights.headlamp`, `.tail`, `.brake`, `.reverse`: `kelvin`, `colour` (before `kelvin`), `candela` (2026-12-18) | K, 0-255 rgb, cd on the axis | by hand from sources (the Golf's); no importer | the model's lamp records, the view's intensity per kind, a headlamp type by `year` |
+| `lights.headlamp`, `.extra` (headlight records `Id` 6 and 7, 2026-12-24), `.tail`, `.brake`, `.reverse`: `kelvin`, `colour` (before `kelvin`), `candela` (2026-12-18) | K, 0-255 rgb, cd on the axis | by hand from sources (the Golf's); no importer | the model's lamp records, the view's intensity per kind, a headlamp type by `year` |
 | `lights.dash.colour` (2026-12-18) | 0-255 rgb, hue only | as above | the model's backlight masks' own colour |
 
 - Shift phases (`rerbr-car-physics` `driveline::ShiftPhases::from_core`): each stated phase time (`shift_latency`,

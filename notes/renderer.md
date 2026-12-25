@@ -255,7 +255,9 @@ On screen 41 (46) with direct scan-out, 61 (61) composited; `play.sh` sets `MANG
 `MANGOHUD=1` (set for every program by the user's `environment.d`) the viewer crashed at every exit after a live drive
 (SIGSEGV or `free(): invalid pointer`, 47 cores from 2026-10-31; reproduced 2/2, 0/2 without it): dropping the window's
 wgpu instance unloaded the Vulkan loader, the driver and the layers before the process's exit handlers ran. The window
-keeps its instance to the end (`window.rs`): 4/4 clean exits (2026-11-03).
+keeps its instance to the end (`window.rs`): 4/4 clean exits (2026-11-03). Shots, videos and headless runs set
+`DISABLE_MANGOHUD=1` before the first instance (2026-12-24): their rare `free(): invalid size` at the exit aborted in
+MangoHud's own thread (`mangohud-amdgpu`, 0.8.4) in every core dump, the main thread in its exit handlers.
 
 Uploads (2026-11-02, M3 Pro, `scripts/bench.py` fullscreen, GPU-bound at ~51 ms): the large writes (the car's moving
 parts, grass, drops, particles, marks, motion, dials; ~6.5 MB in ~37 writes a frame) go through `uploads.rs`
@@ -1171,30 +1173,39 @@ swaps the `Predicate = on/off` parts and restarts the flare fade.
 - Ours: each kind's light at a luminous intensity (headlight hot spot 20000 cd, tail 8, brake 100, reverse 150); a lamp
   in its state since the drive's first frame is settled, not fading (2026-10-25). The rear lamps shine in a flat band
   after ECE R7.
-- Ours: the headlamp type by car year (`lights::Headlamp`, 2026-11-15, user's decision): a
-  kind 1 lamp whose record colour is the retail 255, 255, 233 takes xenon at 1998-2009 or LED from 2010, both at
-  35000 cd dipped; halogen before 1998 and no year stay as they were (20000 cd); a record with its own colour keeps
-  both. The retail colour stays the halogen as the eye sees it (it already reads about 6000 K), so the newer types
-  are a tint against 3200 K halogen with partial adaptation (D 0.67): retail * (kelvin(T) / kelvin(3200)) ^ 0.33 per
-  channel, brightest 1: xenon (4300 K) (0.83, 0.91, 1.0), LED (5700 K) (0.68, 0.81, 1.0). Absolute 4300 K made the
-  Focus warmer than halogen cars (first try, dropped). Kelvin is Kim et al.'s Planckian-locus fit to linear sRGB; the
-  lit headlamp parts' glow takes the tint and intensity (`Car::set_headlamp_year`). The year comes from `--car-year`
-  (the launcher's catalog car) or `--rsf-car`; added cars store it in `cars.ini` (`year`, from gvrc's list when added
-  and backfilled from it when the list loads; old files read as no year). Night Gabiria fly-by: Focus 2006 7.7 % RMSE,
-  Fabia RS Rally2 12.9, GR Yaris Rally2 17.6, Escort Mk II (1978) 0.00; the 36 reference shots (no year passed) 34
-  byte-identical, M3 E30 fly-by 0.10, GC8 chase 0.001 (brake discs below).
+- Ours: a lamp's colour (`lights::lamp_colour`, 2026-12-24): its Planckian colour (Kim et al.'s fit, linear sRGB) under
+  partial adaptation (D 0.67), `kelvin(T) ^ 0.33`, brightest channel 1: 2900 K (1, 0.77, 0.52), 3200 K (1, 0.80, 0.58),
+  4300 K (1, 0.89, 0.77), 5700 K (1, 0.96, 0.93). Until then 3200 K was the retail record's own 255, 255, 233 (about
+  6000 K) and the newer types a blue tint against it (2026-11-15), so every halogen lit cold white.
+- Ours: the headlamp type by car year (`lights::Headlamp::of_year`): a kind 1 lamp whose record colour is the retail 255,
+  255, 233 takes halogen (3200 K, 20000 cd) before 1998 and with no year, xenon (4300 K) from 1998, LED (5700 K) from
+  2010, both 35000 cd dipped; a record with its own colour keeps both. The lit headlamp parts' glow follows. The year
+  comes from `--car-year` (the launcher's catalog car) or `--rsf-car`; added cars store it in `cars.ini` (`year`).
+- The lamps' hue through the picture (2026-12-24): the anti-aliasing held the scene at 64 and the glare at 30000 channel
+  by channel, so every lamp's core and halo came out white whatever its colour; both now hold the strongest channel.
+  Rod vision's gain falls with the broad light about a pixel too (`rod_vision`, `around`): by the pixel's own light alone
+  it turned the dim halo and haze about a warm lamp blue. A core past the hue fade keeps `HUE_LEFT` (0.35) of its
+  chroma, so halogen burns cream and selective yellow pale yellow instead of white.
 - Ours: a spec car's stated lamps (`lights::CarLights`, 2026-12-18, user's decision; the car description's optional
   `lights`, `notes/car-model.md`). The viewer reads them from the `--car-spec` file itself (`rbr-render` links
   `rbr-car-spec`; the launcher passes nothing). `headlamp`, `tail`, `brake`, `reverse`: a `colour` (0-255, as a lamp
-  record's) or else a `kelvin` (the headlamp formula above, so 3200 K is the retail colour), and a `candela`; each
-  replaces every record of its kind, its own colour or not, and the kind's intensity, and the lit parts' and lenses'
-  glow follows (`Car::set_lights`, `lights::stated_glow`: a headlight's and a reversing lamp's colour against the
-  retail one, so a filament lamp keeps its texture's hue). A stated headlamp turns the year's guess off; nothing stated is the year's as before.
+  record's) or else a `kelvin` (`lamp_colour`), and a `candela`; each replaces every record of its kind, its own colour
+  or not, and the kind's intensity, and the lit parts' and lenses' glow follows (`Car::set_lights`; a headlight's colour
+  through its texture's only as far as that is yellow: the Focus 2006's red pod covers do not tint its beam's lens).
+  `extra` (2026-12-24): the same for the headlight records past the car's own pair (`Id` 6 and 7: driving, fog, a pod)
+  and the lit parts at their points (`Switch::extra`); absent, a record's own colour, else as `headlamp`. A stated
+  headlamp turns the year's guess off. A lit part at a headlight's point that a tail lamp's box switches shines as that
+  headlight (the pods of the Focus WRC 2006, Xsara WRC 2006 and Escort Cosworth Group A, of 120 cars: red before).
   `dash.colour`: the colour the car textures' own `_glow` masks shine in, brightest channel 1 (`Stage::backlight` to
   the mask's `Glow::tint`, sent in `mode.lamp` on faces that are no lit lamp's, `backlit`), less by the texel's
   saturation: it is the light behind the white printing, and a coloured needle or mark keeps its hue (as a plain
-  product the Golf's orange needles and red line went yellow-green). RBRHUD gauge faces, the start board and DiRT
-  cars' lamp masks keep their own.
+  product the Golf's orange needles and red line went yellow-green). A needle on a texture with no mask is lit wholly
+  where its set's dials are (`car::light_needles`, 2026-12-24; the Alpine's, Lancia's and Sierra's plain colours stood
+  black before lit faces). RBRHUD gauge faces, the start board and DiRT cars' lamp masks keep their own.
+- Ours: the lit dials' light on the cabin (2026-12-24, `dial_light` in `cabin.wgsl`): the bake gathers the masks' lit
+  printing into small lights 5 cm apart (`bounce::Dial`), each point takes them with one shadow ray each, and the
+  vertex holds the sum (`sky_dir`'s high half). `DIAL_SPILL` (0.25) of the brightness shown: binnacle and wheel rim
+  faintly lit, the road's view unchanged. The crew and its hands take none (their vertices hold the stage's sky there).
 - Ours: a `brakedisc` part's lit state (`e_brakedisc_*_lit`, on the `brake_lb` box) is the hot disc, not a lamp: it
   keeps its texture and gets no lamp glow (2026-11-15). It had glowed white at 5000-27000 cd/m2 on all four wheels
   of the Celica TA64, Fabia RS Rally2, i20 WRC, GR Yaris Rally2, Porsche 911 SC RS, Delta HF 4WD, Focus 2006 and
@@ -2630,8 +2641,8 @@ now 23 / 29 / 28). The light in (sky share, seen direction, the sun's n.l) is we
 cabin's own exposure below): the body seen through the glass takes in light the cabin does not, and counted it made
 the bounce 1.5 to 2.7 stops too bright (before, under one exposure, it took the M3's roof to 7 of 255 and was left
 out). The day's window light and sky inside take `IBL_TINT` as the outside's ambient does (no visible change).
-The wipers are left out of the bake's grid (2026-12-23, `MeshDamage::wiper`): parked, they filled the cells where a low
-dash top's rays start (`LIFT`), and left black blots on the Alpine A110's.
+The wipers and needles are left out of the bake (2026-12-23, `MeshDamage::wiper`): parked, they left black blots on the
+Alpine A110's dash top.
 Measured (luma, the viewer's `cabin:` line) sky share (was) / albedo / bounce: Escort 0.090 (0.280) / 0.104 / 0.116,
 GC8 0.068 (0.343) / 0.056 / 0.060, Clio Rally3 0.055 (0.361) / 0.084 / 0.092, 131 0.087 (0.222) / 0.152 / 0.179, 208
 0.057 (0.296) / 0.087 / 0.095, Fiesta 0.059 (0.236) / 0.043 / 0.045, Yaris 0.059 (0.198) / 0.467 / 0.877, M3 E30 0.092
@@ -2641,8 +2652,43 @@ sky's share through two clear faces, `(1 - F)^2` over the cosine-weighed hemisph
 former 0.85 was this); the sun's from the blended panes facing it, weighed by area toward it, per measured direction
 (`SunIn::through`; 208 at 19:30 about 0.8). Left heuristic: `CABIN_SHADE`, `CABIN_GAUGE_LEAST`.
 
-Cabin bounce per vertex, one exposure (user's call, 2026-11-25, `car::cabin::bounce`): each vertex's 64 rays
-(`Grid::sky_hits`) note the cabin face they meet on its front (a back hit, a door's outer skin from inside, gives
+Cabin bake (2026-12-24, `car::cabin::{bake, faces, points}`): the rays are traced at the car's opaque triangles (a tree
+of boxes, `Faces`) from points 2 cm apart by position and normal (`Points`, each at the outermost of its vertices: of
+two layers millimetres apart, the one seen), about 2 million a car (`RAYS_IN_ALL`), 24 to 512 a point, more where few
+points lie about it (`Points::crowds`), and every baked term is laid evenly over 5 cm of the same surface
+(`Points::spread`: by distance, off the plane and by the normal). A point with a face within 3 cm before it for three
+rays in four takes no part in that (`Look::covered`; the Alpine's roof is lined twice) and sees what its largest face
+does where that comes out (`largest_faces`, a panel's edge under a frame). The exterior's shell counts from 5 cm off a
+face on (`Faces::seen_from`): the exterior models hold painted copies of what is seen through the glass (the Impreza
+GC8's steering wheel, 2.9 cm over its horn button). Before, 64 rays a vertex stepped through a coarse grid of filled
+cells: blotches of 0.6 to 0.67 EV on smooth linings (Alpine, Lancia, Golf, Saxo; the light's spread between vertices
+within 10 cm) and 0.8 to 0.93 EV too dark, against 512 traced rays a vertex; with the new rays 0.14 to 0.15 EV and even
+(all with the white albedos below). Over all 125 installed and built-in cars, the sky share at the faces' middles
+against 256 traced rays: mean error 0.059 to 0.051, faces under a quarter of their light 10.1 to 2.9 % of the area, over
+four times it 6.3 to 9.5 % (large faces with a corner in the open; seen in no picture of the worst six). The load is
+no longer (ms, old to new: Alpine 1387 to 861, Lancia 1605 to 858, Golf 1049 to 904, Saxo 1407 to 1045, Sierra 1569 to
+1037, Clio Rally3 931 to 602, Escort 266 to 274; 50 and 90 more on the lightest, M3 E30 129 to 175, DiRT_ers 127 to
+219).
+The pale hard-edged patches on the linings are the sun through the windows (`--debug-view cabin-sun`) and stay.
+`cabin_open` takes its cone's width from how far apart the open directions lie, not from their share: with side windows
+and the roof between them open, the Saxo's instrument panel mirrored sky behind the roof. A finish that sees partly out
+mirrors that softly, and a plastic or lacquer faintly (`finish_mirror`, `CABIN_MIRRORED`): sharp, a bright spot outside
+stood hard-edged on the Saxo's instruments and in sparks along the Lancia's cage. Metals keep the open share whole.
+
+The cabin's surroundings hold no sun (2026-12-25): the probes' sky is drawn without the sun's disc (`frame.haze.y`,
+`sky`), and an interior finish mirrors them (`cabin_outside`), not the paint's cube. The disc at its real luminance
+(30000) fell on one of the cube's texels or none; at the blurred levels the cabin reads it lit a face up to
+`CABIN_DAY_RANGE`'s end, with a hard edge, where the sun itself (`cabin_sun`) does not reach: pale patches on the
+Sierra's front cage bar (13 to 1 along it), its and the Saxo's metals burnt white.
+
+The bake's albedos of BC7 textures (2026-12-24, `rgba_at_most` through `rbr_image::dds_level_rgba`): the decoder used
+before reads DXT only, and what it could not read counted as white. All five built-in cars and most textures of the 17
+DiRT Rally imports are BC7: their cabins were baked with albedo 0.9 throughout and no lifts, while the DXT cars had
+their own. Now alike, linings stand 0.7 (Sierra's visor) to 2 EV (Golf's pillar, Lancia's roof) darker by day than
+before, the DiRT 131's cage padding 1.6; their glass's tint is measured now too.
+
+Cabin bounce per vertex, one exposure (user's call, 2026-11-25, `car::cabin::bounce`): each point's rays
+(`Look::hits`) note the cabin face they meet on its front (a back hit, a door's outer skin from inside, gives
 nothing: counted, it lit the DiRT Escort's cabin with the skins' outside light); three bounces of the faces' albedo
 times their sky share, and of their sun as `c0 + c1 . d` over 64 directions past the car, give each vertex its sky
 bounce (rgb, `bounce[1]`) and its sun bounce (`sky_dir`, `bounce[0]`, turned with the car), scaled to the measured mean
@@ -2814,9 +2860,10 @@ its texture gone), a floor in proportion to the texel (the cabin's exposure take
 as harsh). Per-car art (branch `render/car-look-sidecar`: a material sidecar, remodelled parts, a repainted Fiat 131
 texture) gave less than this for one car each.
 
-Cockpit debug view (viewer `--debug-view cabin-sky|cabin-near|cabin-contact|cabin-light`, ours; `renderer::DebugView`):
-the interior set draws one term of its light (`cabin_debug`: the sky share, the near openness, the contact shading, the
-irradiance over the open sky's, half of it mid-grey) as a display grey, past the exposure and the tone curve in
+Cockpit debug view (viewer `--debug-view cabin-sky|cabin-near|cabin-contact|cabin-light|cabin-albedo|cabin-sun`, ours;
+`renderer::DebugView`): the interior set draws one term of its light (`cabin_debug`: the sky share, the near openness,
+the contact shading, the irradiance over the open sky's, half of it mid-grey, the albedo, the sun's patches) as a
+display grey, past the exposure and the tone curve in
 `post.wgsl` (`DEBUG_VIEW`), every other pixel as normal; the frame without it byte-identical.
 
 The car's sun shadow (2026-10-30, `car_shadow`): a penumbra by the sun's disc and the casters' mean distance (3x3

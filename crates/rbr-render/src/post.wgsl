@@ -234,6 +234,9 @@ const DESATURATE: f32 = 0.2;
 override TONE_HUE: bool = true;
 const HUE_BLEND: vec2<f32> = vec2<f32>(1.0, 2.0);
 const HUE_FADE: vec2<f32> = vec2<f32>(4.0, 32.0);
+// What is left of the chroma past `HUE_FADE.y` (2026-12-24): a lit lamp's core shows its hue faintly, a halogen's
+// cream, a selective yellow's pale yellow, where all of them were one white.
+const HUE_LEFT: f32 = 0.35;
 // An SDR display's white is GT7's 250 cd/m2 paper white, `GT7_PEAK` of its frame buffer units (1 for `GT7_UNIT`
 // cd/m2): the intensities below are in those units.
 const GT7_PEAK: f32 = 2.5;
@@ -352,7 +355,8 @@ fn hue_held(x: vec3<f32>, mapped: vec3<f32>, d: Display) -> vec3<f32> {
     let grey = ictcp(uchimura(vec3<f32>(luminance(x)), d.headroom)).x;
     let own = ictcp(mapped).x;
     let intensity = grey + (own - grey) * chroma;
-    return in_gamut(from_ictcp(vec3<f32>(intensity, wanted.yz * chroma)), max(mapped.r, max(mapped.g, mapped.b)));
+    let kept = wanted.yz * max(chroma, HUE_LEFT);
+    return in_gamut(from_ictcp(vec3<f32>(intensity, kept)), max(mapped.r, max(mapped.g, mapped.b)));
 }
 
 // The mapped light `rgb` as shown: the vibrance, the sRGB coding, the saturation about the luma, within the display.
@@ -441,8 +445,8 @@ fn glare_filter(uv: vec2<f32>, first: bool) -> vec4<f32> {
     return e * 0.125 + (a + c + g + i) * 0.03125 + (b + d + f + h) * 0.0625 + (j + k + l + m) * 0.125;
 }
 
-// A tap of the glare chain: from the frame (`first`), exposed (held under `CHAIN_CAP`), and its luminance (held under
-// `BROAD_OVER_WHITE`); from a level, as it is.
+// A tap of the glare chain: from the frame (`first`), exposed (its strongest channel held under `CHAIN_CAP`), and its
+// luminance (held under `BROAD_OVER_WHITE`); from a level, as it is.
 fn glare_tap(uv: vec2<f32>, offset: vec2<f32>, first: bool) -> vec4<f32> {
     let texel = 1.0 / vec2<f32>(textureDimensions(source));
     let s = textureSampleLevel(source, linear_sampler, uv + offset * texel, 0.0);
@@ -462,7 +466,9 @@ fn glare_tap(uv: vec2<f32>, offset: vec2<f32>, first: bool) -> vec4<f32> {
             broad *= 1.0 - smoothstep(CAR_SUN.x, CAR_SUN.y, meter.to_sun.y);
         }
     }
-    return vec4<f32>(clamp(s.rgb, vec3<f32>(0.0), vec3<f32>(CHAIN_CAP)) * exposure.value, broad);
+    let light = clamp(s.rgb, vec3<f32>(0.0), vec3<f32>(65504.0));
+    let held = min(1.0, CHAIN_CAP / max(max(light.r, max(light.g, light.b)), 1e-6));
+    return vec4<f32>(light * held * exposure.value, broad);
 }
 
 // The glare chain's first level: in `rgb` the exposed light weighted by the level's glare (`glare_weight`; exposed, so
@@ -556,10 +562,13 @@ fn cs_histogram(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_inv
 
 var<workgroup> counts: array<u32, BINS>;
 
-// The light `c` (cd/m2) with the rods' signal added (`LMSR`).
-fn rod_vision(c: vec3<f32>) -> vec3<f32> {
+// The light `c` (cd/m2) with the rods' signal added (`LMSR`), its gain falling with the light there or, where more, the
+// light `around` it: the rods beside a lamp are bleached with those it falls on. Their gain by the pixel's own light
+// alone turned the dim halo and haze about a warm lamp blue.
+fn rod_vision(c: vec3<f32>, around: f32) -> vec3<f32> {
     let q = max(c * ROD_RETINA, vec3<f32>(0.0)) * LMSR;
-    let gain = inverseSqrt(1.0 + 0.33 / CONE_MAX * (q.xyz + ROD_INPUT * q.w));
+    let field = max(max(c, vec3<f32>(around)) * ROD_RETINA, vec3<f32>(0.0)) * LMSR;
+    let gain = inverseSqrt(1.0 + 0.33 / CONE_MAX * (field.xyz + ROD_INPUT * field.w));
     return c + ROD_STRENGTH * ROD_SHIFT * (gain * q.w) / ROD_RETINA;
 }
 
@@ -635,7 +644,7 @@ fn cs_meter(@builtin(local_invocation_index) index: u32) {
         meter_exposure.adapting = exp2(mix(log2(meter_exposure.adapting), log2(held), eased));
     }
     let adapting = max(meter_exposure.adapting, 1e-6);
-    meter_exposure.white = luminance(rod_vision(vec3<f32>(adapting))) / adapting;
+    meter_exposure.white = luminance(rod_vision(vec3<f32>(adapting), adapting)) / adapting;
     let n = aperture_at(meter_exposure.adapting);
     var spread = vec3<f32>(0.0);
     for (var level = 1u; level <= u32(LEVELS); level++) {
@@ -821,7 +830,7 @@ fn fs_composite(v: Out) -> @location(0) vec4<f32> {
     // Rod vision (`rod_vision`) on the light in cd/m2, over what it adds to white at the adapting luminance: the
     // exposure meters the cones' light, the rods shift the hues and the light between colours.
     let pre = max(meter.pre_exposure, 1e-12);
-    lit = rod_vision(lit / pre) * pre / exposure.white;
+    lit = rod_vision(lit / pre, bloomed.a / LEVELS / pre) * pre / exposure.white;
     // Local exposure (`LOCAL_FROM`).
     let own = luminance(lit) * exposure.value * exp2(LOCAL_OWN);
     let broad = log2(max(min(bloomed.a / LEVELS * exposure.value, own), 1e-9) / KEY);

@@ -17,9 +17,9 @@ struct Frame {
     // `Superbowl_Scale` for the backdrop, else 1).
     fog_range: vec4<f32>,
     // x 1 when the sky's draw lays the volumetric clouds' image over the sky (`cloud_volume_over`, the main view), 2
-    // their dome (`cloud_dome_over`, the reflections and mirrors); y unused; z the textures' mip bias when the
-    // temporal anti-aliasing upscales the frame (`Renderer::upscale_bias`); w for the backdrop, how near the eye it is
-    // drawn at the least (`BACKDROP_NEAR`), else 0.
+    // their dome (`cloud_dome_over`, the reflections and mirrors); y 1 for the probes, whose sky shows no sun's disc
+    // (`sky`); z the textures' mip bias when the temporal anti-aliasing upscales the frame (`Renderer::upscale_bias`);
+    // w for the backdrop, how near the eye it is drawn at the least (`BACKDROP_NEAR`), else 0.
     haze: vec4<f32>,
     zenith: vec4<f32>,
     // The direction the sunlight travels; w = 1 to draw the sun's glow.
@@ -117,9 +117,9 @@ struct Frame {
     // body is, 0 to 1 (`dirt::Look::body`).
     car_wheels: vec4<f32>,
     car_soil: vec4<f32>,
-    // How light gets into the cabin (`car::cabin::SunIn`): rgb its faces' light bounced back against what comes in, w
-    // their mean sky share; and where they see it, stage space, w the share of the sun the glass lets in
-    // (`cabin_day_lit`).
+    // How light gets into the cabin (`car::cabin::SunIn`): x the scale of the baked sun bounce, y the colour of the lit
+    // dials' light (`dial_light`), z unused, w the faces' mean sky share; and where they see it, stage space, w the
+    // share of the sun the glass lets in (`cabin_day_lit`).
     cabin: vec4<f32>,
     cabin_seen: vec4<f32>,
     // The stage's lamps (`stage_lamps.rs`, `street_sum` in `night.wgsl`, ours): their colour times how lit they are
@@ -407,7 +407,7 @@ struct VertexOut {
     @location(5) normal: vec3<f32>,
     @location(6) specular: vec3<f32>,
     // The mean direction the vertex sees the sky in, as its octahedral pair (`sky_direction`; none at 0, 0), and z how
-    // little of the sky it sees.
+    // little of the sky it sees; a cabin vertex's xy are the sun's bounce and the lit dials' light there.
     @location(7) sky: vec3<f32>,
     // The light it gets off the stage per unit of the sun's and of the sky's (`bounce_light`); a cabin vertex's
     // `bounce_sun` is the stage's shade about the car (`cabin_shade`).
@@ -654,11 +654,12 @@ fn vertex(input: VertexIn) -> VertexOut {
     // not the car's): the same few points for every vertex, so not per pixel.
     if (lit_class() == 1u && v.specular.y >= CABIN_INTERIOR && in_car()) {
         out.bounce_sun = cabin_shade(cabin_seen(out));
-        // The cabin's bounce baked per vertex (`cabin_bounce`): the sky's in `bounce_sky`, the sun's toward it in `sky.x`.
+        // The cabin's bounce baked per vertex (`cabin_bounce`): the sky's in `bounce_sky`, the sun's toward it in
+        // `sky.x`; the lit dials' light in `sky.y`.
         if (CABIN) {
             let bounce = cabin_bounce(input);
             out.bounce_sky = bounce.rgb;
-            out.sky = vec3<f32>(bounce.a, 0.0, v.occlusion);
+            out.sky = vec3<f32>(bounce.a, cabin_dials(input), v.occlusion);
         }
     } else if (lit_class() == 1u) {
         // The car's faces carry where they are on it, at rest, for the body's dirt (`body_dirt`): a part that moves on
@@ -3500,7 +3501,9 @@ fn sky(dir: vec3<f32>, ground: f32) -> vec3<f32> {
         // around it, as a camera sees the sun.
         let toward = max(mu, 0.0);
         var glow = 0.9 * pow(toward, 3000.0) + 0.3 * pow(toward, 200.0);
-        var disc = sun_disc(mu);
+        // Not in the probes: of their few texels one or none held it, and their blurred levels were its light, with a
+        // hard edge, on the cabin's faces and metals that the sun itself does not reach.
+        var disc = select(sun_disc(mu), 0.0, frame.haze.y != 0.0);
         let shown = capped(PI * frame.day_sun.rgb / SUN_SOLID_ANGLE);
         // The sun's true elevation: no disc once it has set, and the light is the moon's.
         if (frame.skylight.y < -0.005) {
@@ -3563,9 +3566,9 @@ fn sun_disc(mu: f32) -> f32 {
 
 // A lit lamp part's light, renderer units: its luminance on the axis (`mode.lamp.w`, cd/m2, negative for a
 // headlight's, `lights::Switch::glow`) as seen from the eye along `to_eye`, in the lamp's colour (`mode.lamp`, the
-// part's texture's where white) at the texel's brightness (its strongest channel). A part the game always draws
-// (`mode.glow.w`, its lamp's kind number, `lights::Switch::steady`, plus `lights::LENS` for a lamp's lens) takes the
-// nearest lit lamp of that kind, and is dark without one.
+// part's texture's where white, a headlight's toward a yellow texture's) at the texel's brightness (its strongest
+// channel). A part the game always draws (`mode.glow.w`, its lamp's kind number, `lights::Switch::steady`, plus
+// `lights::LENS` for a lamp's lens) takes the nearest lit lamp of that kind, and is dark without one.
 fn lamp_shown(texel: vec3<f32>, world: vec3<f32>, to_eye: vec3<f32>) -> vec3<f32> {
     let headlight = mode.lamp.w < 0.0;
     let lens = mode.glow.w > 8.0;
@@ -3585,7 +3588,14 @@ fn lamp_shown(texel: vec3<f32>, world: vec3<f32>, to_eye: vec3<f32>) -> vec3<f32
         let share = select(signal(lamp, to_eye), beam(lamp, to_eye), headlight);
         seen = max(share / max(dot(to_eye, lamp.forward.xyz), LAMP_FACING), LAMP_SIDE);
     }
-    let hue = select(texel, mode.lamp.rgb, any(mode.lamp.rgb != vec3<f32>(1.0)));
+    // A headlight shines in its lamp's hue, or by how yellow its texture is in that: a yellow glass or bulb. No other
+    // colour is a headlight's own (the Focus WRC 2006's lit pod wears its red covers' texture).
+    let bright = max(texel.r, max(texel.g, texel.b));
+    let yellow = clamp((min(texel.r, texel.g) - texel.b) / max(bright, 1e-4), 0.0, 1.0);
+    var hue = select(mode.lamp.rgb, texel, all(mode.lamp.rgb == vec3<f32>(1.0)));
+    if (headlight) {
+        hue = mix(mode.lamp.rgb, texel / max(bright, 1e-4), yellow);
+    }
     return shining(hue, texel, abs(mode.lamp.w) * seen);
 }
 

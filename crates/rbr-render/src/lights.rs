@@ -271,13 +271,33 @@ impl Switch {
         Switch::of_name(&part.name).map(|named| Switch { steady: true, ..named }).or_else(placed)
     }
 
+    /// The headlight that a lit part switched with other lamps shows (ours), such as a pod's lenses: an extra one
+    /// ([`EXTRA`]) with the car's own pair, any with a tail lamp (the Focus WRC 2006's, Xsara WRC 2006's and Escort
+    /// Cosworth Group A's pods glowed red). The one whose point lies nearest its `centre`, within [`PART_NEAR`], where
+    /// its name is no lamp's.
+    pub fn extra(&self, part: &Section, centre: Vec3, points: &[LampPoint]) -> Option<u32> {
+        let least = match self.kind {
+            Kind::Front => EXTRA,
+            Kind::Tail => 0,
+            _ => return None,
+        };
+        if !self.lit || self.glass || Switch::of_name(&part.name).is_some() {
+            return None;
+        }
+        let distance = |point: &LampPoint| point.position.distance(centre);
+        let near = points.iter().filter(|p| p.light.kind == Kind::Front && distance(p) <= PART_NEAR);
+        let nearest = near.min_by(|a, b| distance(a).total_cmp(&distance(b)))?;
+        Some(nearest.light.lamp).filter(|lamp| *lamp >= least)
+    }
+
     /// A lit part of the lamp's light (ours; `mode.lamp`, `lamp_shown` in `shader.wgsl`): the colour it glows in, its
-    /// texture's but a tail or brake lamp's red ([`LAMP_RED`]), and its luminance on the lamp's axis, cd/m2: the
-    /// kind's intensity ([`CANDELA`]) over the part's `area` seen along the axis (m2, [`projected_area`], held within
-    /// [`LIT_AREA`]), so that the part shines as its cast light. The luminance is negative for a headlight's
-    /// (`lamp_shown` takes a beam's pattern for it, a rear lamp's for the others). The rear lamps' textures are no
-    /// guide: the GC8's brake parts are white reflectors, and the pale red lit textures of the Escort Mk II, Fiesta
-    /// Rally3, 306 Maxi, 911 SC RS, Impreza N14 and Celica ST185 shone white at the lamps' luminance (2026-11-19).
+    /// texture's but a tail or brake lamp's red ([`LAMP_RED`]; a headlight's its lamp's, [`CarLights::glow`]), and its
+    /// luminance on the lamp's axis, cd/m2: the kind's intensity ([`CANDELA`]) over the part's `area` seen along the
+    /// axis (m2, [`projected_area`], held within [`LIT_AREA`]), so that the part shines as its cast light. The
+    /// luminance is negative for a headlight's (`lamp_shown` takes a beam's pattern for it, a rear lamp's for the
+    /// others). The rear lamps' textures are no guide: the GC8's brake parts are white reflectors, and the pale red
+    /// lit textures of the Escort Mk II, Fiesta Rally3, 306 Maxi, 911 SC RS, Impreza N14 and Celica ST185 shone white
+    /// at the lamps' luminance (2026-11-19).
     pub fn glow(&self, area: f32) -> [f32; 4] {
         let [r, g, b] = match self.kind {
             Kind::Tail | Kind::Brake => LAMP_RED,
@@ -589,45 +609,32 @@ pub struct Lamp {
 /// (R7: tail 4 to 17, stop 60 to 185; R23: reversing 80 to 300).
 const CANDELA: [f32; 4] = [20000.0, 8.0, 100.0, 150.0];
 
-/// A headlamp type by car year (ours). The retail record's colour ([`RETAIL_HEADLIGHT`]) stays
-/// the halogen lamp as the eye sees it (it already reads as a white of about 6000 K); the newer types are a tint
-/// against halogen, a black body's colour over a halogen's 3200 K to the power `1 - ADAPTATION` (the eye adapts
-/// partly to the lamp's colour), so xenon reads cooler than halogen and LED cooler still.
+/// A headlamp type (ours): its colour ([`lamp_colour`]) and how strong it is.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Headlamp {
-    /// The colour against halogen's, per channel, brightest channel 1.
-    pub tint: [f32; 3],
+    /// The colour, brightest channel 1.
+    pub colour: [f32; 3],
     /// The dipped beam's hot spot, cd.
     pub candela: f32,
 }
 
-/// How far the eye adapts to a lamp's colour: that share of the colour difference from halogen is not seen.
+/// How far the eye adapts to a lamp's colour beside the moonlight and the other lamps: that share of its difference
+/// from the display's white is not seen.
 const ADAPTATION: f32 = 0.67;
 /// The hot spot of xenon and LED dipped beams, cd: ECE R98 allows up to 140000, and typical ones are well over
 /// halogen's 20000.
 const MODERN_CANDELA: f32 = 35000.0;
 
 impl Headlamp {
-    /// A lamp of `kelvin` colour temperature at [`MODERN_CANDELA`].
-    fn of_kelvin(t: f32) -> Headlamp {
-        let (lamp, halogen) = (kelvin(t), kelvin(3200.0));
-        let tint = [0, 1, 2].map(|i| (lamp[i] / halogen[i]).powf(1.0 - ADAPTATION));
-        Headlamp { tint: normalised(tint), candela: MODERN_CANDELA }
-    }
-
-    /// The type a car of `year` has: xenon (HID) from 1998 (4300 K), LED from 2010 (5700 K); `None` for halogen
-    /// (before 1998) and for no year.
-    pub fn of_year(year: Option<u32>) -> Option<Headlamp> {
-        match year? {
-            ..1998 => None,
-            1998..2010 => Some(Headlamp::of_kelvin(4300.0)),
-            _ => Some(Headlamp::of_kelvin(5700.0)),
-        }
-    }
-
-    /// The colour of a retail-coloured headlight of this type.
-    fn colour(&self) -> [f32; 3] {
-        normalised([0, 1, 2].map(|i| RETAIL_HEADLIGHT[i] * self.tint[i]))
+    /// The type a car of `year` has: halogen (3200 K) before 1998 and for no year, xenon (HID, 4300 K) from 1998, LED
+    /// (5700 K) from 2010.
+    pub fn of_year(year: Option<u32>) -> Headlamp {
+        let (kelvin, candela) = match year {
+            None | Some(..1998) => (3200.0, CANDELA[0]),
+            Some(1998..2010) => (4300.0, MODERN_CANDELA),
+            Some(_) => (5700.0, MODERN_CANDELA),
+        };
+        Headlamp { colour: lamp_colour(kelvin), candela }
     }
 }
 
@@ -640,13 +647,18 @@ pub struct Stated {
     pub candela: Option<f32>,
 }
 
-/// A car's stated lamps by kind ([`Kind`] as the index), and the colour of its instruments' backlight (the brightest
-/// channel 1; `stage::Stage::backlight`).
+/// A car's stated lamps by kind ([`Kind`] as the index), its extra headlights', and the colour of its instruments'
+/// backlight (the brightest channel 1; `stage::Stage::backlight`).
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct CarLights {
     pub lamps: [Stated; 4],
+    /// The headlights past the car's own pair ([`EXTRA`]): its driving and fog lamps.
+    pub extra: Stated,
     pub dash: Option<[f32; 3]>,
 }
+
+/// The first lamp of the headlights' kind that is not one of the car's own pair but an extra lamp (`Id` 6 and 7).
+const EXTRA: u32 = 2;
 
 impl CarLights {
     /// A car description's lamps. A colour goes before a temperature; a black colour and an intensity of nothing
@@ -655,43 +667,73 @@ impl CarLights {
         let colour = |c: [u8; 3]| (c != [0; 3]).then(|| c.map(|v| f32::from(v) / 255.0));
         let lamp = |lamp: Option<rbr_car_spec::car::Lamp>| {
             lamp.map_or(Stated::default(), |l| Stated {
-                colour: l.colour.and_then(colour).or(l.kelvin.map(|k| headlight_of_kelvin(k as f32))),
+                colour: l.colour.and_then(colour).or(l.kelvin.map(|k| lamp_colour(k as f32))),
                 candela: l.candela.map(|cd| cd as f32).filter(|cd| *cd > 0.0),
             })
         };
         CarLights {
             lamps: [lights.headlamp, lights.tail, lights.brake, lights.reverse].map(lamp),
+            extra: lamp(lights.extra),
             dash: lights.dash.and_then(|dash| colour(dash.colour)).map(normalised),
         }
     }
-}
 
-/// The colour a headlight record has for a lamp of `kelvin` ([`Headlamp`]: [`RETAIL_HEADLIGHT`] at halogen's 3200 K).
-pub fn headlight_of_kelvin(kelvin: f32) -> [f32; 3] {
-    Headlamp::of_kelvin(kelvin.clamp(1667.0, 25000.0)).colour()
-}
+    /// The colour and the intensity headlight `lamp` shines with: what is stated of it, else its record's `own` colour,
+    /// else the type of the car's `year` ([`Headlamp`]), which a stated headlamp turns off. The retail colour is every
+    /// record's default and says nothing. The headlamps' statement goes for the extra lamps too, but after their
+    /// records' own colour: a car's yellow driving lamps stay yellow.
+    fn headlight(&self, lamp: u32, own: [f32; 3], year: Option<u32>) -> ([f32; 3], f32) {
+        let pair = self.lamps[Kind::Front as usize];
+        let own = (own != RETAIL_HEADLIGHT).then_some(own);
+        let typed = Headlamp::of_year(year.filter(|_| pair == Stated::default() && own.is_none()));
+        let (colour, candela) = match lamp {
+            ..EXTRA => (pair.colour.or(own), pair.candela),
+            _ => (self.extra.colour.or(own).or(pair.colour), self.extra.candela.or(pair.candela)),
+        };
+        (colour.unwrap_or(typed.colour), candela.unwrap_or(typed.candela))
+    }
 
-/// Gives each lamp of `points` what `stated` states of its kind: every record of the kind, its own colour or not.
-pub fn apply_stated(points: &mut [LampPoint], stated: &[Stated; 4]) {
-    for light in points.iter_mut().map(|p| &mut p.light) {
-        let lamp = stated[light.kind as usize];
-        (light.colour, light.candela) = (lamp.colour.unwrap_or(light.colour), lamp.candela.unwrap_or(light.candela));
+    /// Gives each lamp of `points` its colour and intensity: a headlight's ([`CarLights::headlight`]), the others' as
+    /// stated of their kind, whatever colour the record has.
+    pub fn apply(&self, points: &mut [LampPoint], year: Option<u32>) {
+        for light in points.iter_mut().map(|p| &mut p.light) {
+            let stated = self.lamps[light.kind as usize];
+            (light.colour, light.candela) = match light.kind {
+                Kind::Front => self.headlight(light.lamp, light.colour, year),
+                _ => (stated.colour.unwrap_or(light.colour), stated.candela.unwrap_or(light.candela)),
+            };
+        }
+    }
+
+    /// A lit part's `glow` ([`Switch::glow`]) for lamp `lamp` of `kind`, so that the lens and its cast light agree: a
+    /// headlight's in the colour and at the intensity of its record in `points` (after [`CarLights::apply`]), a part
+    /// of no record's as such a one's would be; the others' as stated.
+    pub fn glow(
+        &self,
+        [r, g, b, luminance]: [f32; 4],
+        (kind, lamp): (Kind, u32),
+        points: &[LampPoint],
+        year: Option<u32>,
+    ) -> [f32; 4] {
+        let stated = self.lamps[kind as usize];
+        let (colour, candela) = match kind {
+            Kind::Front => points
+                .iter()
+                .map(|p| &p.light)
+                .find(|light| (light.kind, light.lamp) == (kind, lamp))
+                .map_or_else(|| self.headlight(lamp, RETAIL_HEADLIGHT, year), |light| (light.colour, light.candela)),
+            _ => (stated.colour.unwrap_or([r, g, b]), stated.candela.unwrap_or(CANDELA[kind as usize])),
+        };
+        let [r, g, b] = normalised(colour);
+        [r, g, b, luminance * candela / CANDELA[kind as usize]]
     }
 }
 
-/// A lit part's `glow` ([`Switch::glow`]) for a lamp of `kind` as `stated`, so that the lens and its cast light agree:
-/// the stated colour, a headlight's and a reversing lamp's against the filament lamp their textures show
-/// ([`RETAIL_HEADLIGHT`], so such a lamp's stays the texture's hue), and the luminance by the stated intensity over
-/// the kind's.
-pub fn stated_glow([r, g, b, luminance]: [f32; 4], kind: Kind, stated: Stated) -> [f32; 4] {
-    let [r, g, b] = match stated.colour {
-        Some(colour) if matches!(kind, Kind::Front | Kind::Reverse) => {
-            normalised([0, 1, 2].map(|i| colour[i] / RETAIL_HEADLIGHT[i]))
-        }
-        Some(colour) => normalised(colour),
-        None => [r, g, b],
-    };
-    [r, g, b, luminance * stated.candela.map_or(1.0, |candela| candela / CANDELA[kind as usize])]
+/// The colour a lamp of `kelvin` is shown in, brightest channel 1: a black body's, less the share of its difference
+/// from the display's white (daylight, 6500 K) that the eye adapts to ([`ADAPTATION`]). A halogen lamp (3200 K) is a
+/// warm white, a tungsten one (2900 K) warmer, xenon (4300 K) and LED (5700 K) whiter.
+pub fn lamp_colour(t: f32) -> [f32; 3] {
+    normalised(kelvin(t.clamp(1667.0, 25000.0)).map(|c| c.max(0.0).powf(1.0 - ADAPTATION)))
 }
 
 /// `colour` with its brightest channel 1.
@@ -722,26 +764,6 @@ const fn kelvin(t: f32) -> [f32; 3] {
     let top = if r > g { r } else { g };
     let top = if top > b { top } else { b };
     [r / top, g / top, b / top]
-}
-
-/// Gives the headlights of `points` whose record is the retail colour (an unchanged default) `headlamp`'s colour and
-/// intensity; a record with its own colour keeps both. Whether any changed.
-pub fn apply_headlamp(points: &mut [LampPoint], headlamp: Headlamp) -> bool {
-    let mut changed = false;
-    for light in points.iter_mut().map(|p| &mut p.light).filter(|l| l.kind == Kind::Front) {
-        if light.colour == RETAIL_HEADLIGHT {
-            (light.colour, light.candela) = (headlamp.colour(), headlamp.candela);
-            changed = true;
-        }
-    }
-    changed
-}
-
-/// A lit headlamp part's `glow` ([`Switch::glow`], luminance negative) in `headlamp`'s tint and intensity, so that the
-/// lens and its beam agree.
-pub fn headlamp_glow([r, g, b, luminance]: [f32; 4], headlamp: Headlamp) -> [f32; 4] {
-    let [hr, hg, hb] = headlamp.tint;
-    [r * hr, g * hg, b * hb, luminance * headlamp.candela / CANDELA[0]]
 }
 
 /// The range a lit part's area along its lamp's axis is held in, m2 ([`Switch::glow`]): a lamp's lens is a few
@@ -921,40 +943,66 @@ mod tests {
         assert_eq!(brake.glow(0.0)[3], 100.0 / LIT_AREA[0]);
     }
 
+    fn point(kind: Kind, lamp: u32, colour: [f32; 3]) -> LampPoint {
+        let light = Light {
+            kind,
+            lamp,
+            part: String::new(),
+            fade_in: 0.0,
+            fade_out: 0.0,
+            colour,
+            candela: CANDELA[kind as usize],
+            fixed: None,
+        };
+        LampPoint { light, position: Vec3::ZERO, normal: Vec3::Z }
+    }
+
+    fn lights_of(points: &[LampPoint]) -> Vec<([f32; 3], f32)> {
+        points.iter().map(|p| (p.light.colour, p.light.candela)).collect()
+    }
+
     #[test]
     fn stated_lamps_replace_the_records_and_the_glow() {
-        let point = |kind, colour| LampPoint {
-            light: Light {
-                kind,
-                lamp: 0,
-                part: String::new(),
-                fade_in: 0.0,
-                fade_out: 0.0,
-                colour,
-                candela: CANDELA[kind as usize],
-                fixed: None,
-            },
-            position: Vec3::ZERO,
-            normal: Vec3::Z,
-        };
-        let amber = [1.0, 0.5, 0.0];
-        let mut stated = [Stated::default(); 4];
-        stated[Kind::Front as usize] = Stated { colour: Some(headlight_of_kelvin(3200.0)), candela: Some(15000.0) };
-        stated[Kind::Tail as usize] = Stated { colour: Some(amber), candela: None };
-        let mut points =
-            vec![point(Kind::Front, [0.2, 0.4, 1.0]), point(Kind::Tail, LAMP_RED), point(Kind::Brake, LAMP_RED)];
-        apply_stated(&mut points, &stated);
-        // A halogen is the retail record's colour; a record with its own colour takes the stated one too.
-        assert_eq!((points[0].light.colour, points[0].light.candela), (RETAIL_HEADLIGHT, 15000.0));
-        assert_eq!((points[1].light.colour, points[1].light.candela), (amber, CANDELA[1]));
-        assert_eq!((points[2].light.colour, points[2].light.candela), (LAMP_RED, CANDELA[2]));
-        // The halogen's lens keeps its texture's hue (white), dimmer by the intensity; the tail's turns amber.
+        let (amber, halogen) = ([1.0, 0.5, 0.0], lamp_colour(3200.0));
+        let mut stated = CarLights::default();
+        stated.lamps[Kind::Front as usize] = Stated { colour: Some(halogen), candela: Some(15000.0) };
+        stated.lamps[Kind::Tail as usize] = Stated { colour: Some(amber), candela: None };
+        stated.lamps[Kind::Reverse as usize] = Stated { colour: None, candela: Some(75.0) };
+        let mut points = vec![
+            point(Kind::Front, 0, [0.2, 0.4, 1.0]),
+            point(Kind::Tail, 0, LAMP_RED),
+            point(Kind::Brake, 0, LAMP_RED),
+        ];
+        stated.apply(&mut points, Some(2015));
+        // A record with its own colour takes the stated one too, and the year says nothing beside it.
+        assert_eq!(lights_of(&points), [(halogen, 15000.0), (amber, CANDELA[1]), (LAMP_RED, CANDELA[2])]);
+        // The lens is as its lamp, colour and intensity.
+        let glow = |glow, kind| stated.glow(glow, (kind, 0), &points, None);
         let front = Switch { kind: Kind::Front, lamp: 0, lit: true, glass: false, steady: false }.glow(0.01);
-        assert_eq!(stated_glow(front, Kind::Front, stated[0]), [1.0, 1.0, 1.0, front[3] * 0.75]);
-        assert_eq!(stated_glow([1.0, 0.0, 0.0, 800.0], Kind::Tail, stated[1]), [1.0, 0.5, 0.0, 800.0]);
-        assert_eq!(stated_glow([1.0, 0.0, 0.0, 800.0], Kind::Brake, stated[2]), [1.0, 0.0, 0.0, 800.0]);
-        let reverse = Stated { colour: Some(RETAIL_HEADLIGHT), candela: Some(75.0) };
-        assert_eq!(stated_glow([1.0, 1.0, 1.0, 900.0], Kind::Reverse, reverse), [1.0, 1.0, 1.0, 450.0]);
+        assert_eq!(glow(front, Kind::Front), [halogen[0], halogen[1], halogen[2], front[3] * 0.75]);
+        assert_eq!(glow([1.0, 0.0, 0.0, 800.0], Kind::Tail), [1.0, 0.5, 0.0, 800.0]);
+        assert_eq!(glow([1.0, 0.0, 0.0, 800.0], Kind::Brake), [1.0, 0.0, 0.0, 800.0]);
+        assert_eq!(glow([1.0, 1.0, 1.0, 900.0], Kind::Reverse), [1.0, 1.0, 1.0, 450.0]);
+    }
+
+    #[test]
+    fn extra_headlights_keep_their_records_colour_or_take_their_own_statement() {
+        let (yellow, halogen) = ([1.0, 0.8, 0.1], lamp_colour(3200.0));
+        let mut stated = CarLights::default();
+        stated.lamps[0] = Stated { colour: Some(halogen), candela: Some(15000.0) };
+        let lamps = || {
+            vec![point(Kind::Front, 0, yellow), point(Kind::Front, 2, yellow), point(Kind::Front, 3, RETAIL_HEADLIGHT)]
+        };
+        let mut points = lamps();
+        stated.apply(&mut points, None);
+        assert_eq!(lights_of(&points), [(halogen, 15000.0), (yellow, 15000.0), (halogen, 15000.0)]);
+        assert_eq!(stated.glow([1.0, 1.0, 1.0, -1e6], (Kind::Front, 2), &points, None)[..3], yellow);
+
+        stated.extra = Stated { colour: Some([1.0, 0.9, 0.3]), candela: Some(40000.0) };
+        let mut points = lamps();
+        stated.apply(&mut points, None);
+        assert_eq!(lights_of(&points)[1..], [([1.0, 0.9, 0.3], 40000.0); 2]);
+        assert_eq!(points[0].light.colour, halogen);
     }
 
     #[test]
@@ -965,25 +1013,34 @@ mod tests {
             tail: Some(Lamp { kelvin: Some(3200.0), colour: Some([255, 0, 0]), candela: Some(0.0) }),
             brake: Some(Lamp { kelvin: None, colour: Some([0, 0, 0]), candela: None }),
             reverse: None,
+            extra: Some(Lamp { kelvin: None, colour: Some([255, 204, 51]), candela: None }),
             dash: Some(Backlight { colour: [51, 204, 102] }),
         };
         let stated = CarLights::of(&lights);
-        assert_eq!(stated.lamps[0], Stated { colour: Some(RETAIL_HEADLIGHT), candela: Some(15000.0) });
+        assert_eq!(stated.lamps[0], Stated { colour: Some(lamp_colour(3200.0)), candela: Some(15000.0) });
         assert_eq!(stated.lamps[1], Stated { colour: Some([1.0, 0.0, 0.0]), candela: None });
         assert_eq!(stated.lamps[2..], [Stated::default(); 2]);
+        assert_eq!(stated.extra, Stated { colour: Some([1.0, 0.8, 0.2]), candela: None });
         assert_eq!(stated.dash, Some([0.25, 1.0, 0.5]));
         assert_eq!(CarLights::of(&Lights::default()), CarLights::default());
     }
 
     #[test]
     fn headlamp_type_follows_the_year() {
-        let (xenon, led) = (Headlamp::of_kelvin(4300.0), Headlamp::of_kelvin(5700.0));
-        assert_eq!(Headlamp::of_year(None), None);
-        assert_eq!(Headlamp::of_year(Some(1997)), None);
-        assert_eq!(Headlamp::of_year(Some(1998)), Some(xenon));
-        assert_eq!(Headlamp::of_year(Some(2009)), Some(xenon));
-        assert_eq!(Headlamp::of_year(Some(2010)), Some(led));
-        assert_eq!(xenon.candela, 35000.0);
+        let of = |year| {
+            let Headlamp { colour, candela } = Headlamp::of_year(year);
+            (colour, candela)
+        };
+        let [halogen, xenon, led] = [3200.0, 4300.0, 5700.0].map(lamp_colour);
+        for (year, expected) in [
+            (None, (halogen, 20000.0)),
+            (Some(1997), (halogen, 20000.0)),
+            (Some(1998), (xenon, 35000.0)),
+            (Some(2009), (xenon, 35000.0)),
+            (Some(2010), (led, 35000.0)),
+        ] {
+            assert_eq!(of(year), expected, "{year:?}");
+        }
     }
 
     #[test]
@@ -998,48 +1055,32 @@ mod tests {
     }
 
     #[test]
-    fn newer_headlamps_are_cooler_than_the_retail_halogen() {
-        // The retail colour is yellower in blue than red; each step cools it, the blue gaining on the red.
-        let ratio = |c: [f32; 3]| c[2] / c[0];
-        let halogen = ratio(RETAIL_HEADLIGHT);
-        let xenon = Headlamp::of_kelvin(4300.0);
-        let led = Headlamp::of_kelvin(5700.0);
-        assert!(ratio(xenon.colour()) > halogen, "{:?}", xenon.colour());
-        assert!(ratio(led.colour()) > ratio(xenon.colour()), "{:?}", led.colour());
-        for c in [xenon.colour(), led.colour()] {
-            assert_eq!(c.into_iter().fold(0.0, f32::max), 1.0);
-        }
-        // Partial adaptation: nowhere near the black body's own colour (4300 K is 0.45 in blue).
-        assert!(xenon.colour()[2] / xenon.colour()[0] > 0.9);
+    fn a_hotter_lamp_is_whiter() {
+        let shown = [2900.0, 3200.0, 4300.0, 5700.0].map(lamp_colour);
+        assert!(shown.iter().all(|c| c[0] == 1.0 && c[1] < 1.0 && c[2] < c[1]), "each warm: {shown:?}");
+        assert!(shown.windows(2).all(|c| c[0][1] < c[1][1] && c[0][2] < c[1][2]), "{shown:?}");
+        // A halogen is a warm white on the display (sRGB 255, 230, 200), nowhere near the black body's own orange.
+        assert!((shown[1][1] - 0.80).abs() < 0.03 && (shown[1][2] - 0.58).abs() < 0.03, "{:?}", shown[1]);
+        assert!(shown[3][2] > 0.9, "{:?}", shown[3]);
     }
 
     #[test]
     fn only_retail_coloured_headlights_take_the_type() {
-        let point = |kind, colour| LampPoint {
-            light: Light {
-                kind,
-                lamp: 0,
-                part: String::new(),
-                fade_in: 1.0,
-                fade_out: 1.0,
-                colour,
-                candela: CANDELA[kind as usize],
-                fixed: None,
-            },
-            position: Vec3::ZERO,
-            normal: Vec3::Z,
-        };
-        let mut points = [
-            point(Kind::Front, RETAIL_HEADLIGHT),
-            point(Kind::Front, [1.0, 0.8, 0.2]),
-            point(Kind::Tail, RETAIL_HEADLIGHT),
+        let own = [1.0, 1.0, 100.0 / 255.0];
+        let mut points = vec![
+            point(Kind::Front, 0, RETAIL_HEADLIGHT),
+            point(Kind::Front, 1, own),
+            point(Kind::Tail, 0, RETAIL_HEADLIGHT),
         ];
-        let led = Headlamp::of_kelvin(5700.0);
-        assert!(apply_headlamp(&mut points, led));
-        assert_eq!((points[0].light.colour, points[0].light.candela), (led.colour(), 35000.0));
-        assert_eq!((points[1].light.colour, points[1].light.candela), ([1.0, 0.8, 0.2], 20000.0));
-        assert_eq!((points[2].light.colour, points[2].light.candela), (RETAIL_HEADLIGHT, 8.0));
-        assert!(!apply_headlamp(&mut points[1..2], led));
+        let unstated = CarLights::default();
+        unstated.apply(&mut points, Some(2003));
+        assert_eq!(lights_of(&points), [(lamp_colour(4300.0), 35000.0), (own, 20000.0), (RETAIL_HEADLIGHT, 8.0)]);
+        // The lens of each is as its beam; a lit part of no record as one of the car's.
+        let glow = |lamp| unstated.glow([1.0, 1.0, 1.0, -1e6], (Kind::Front, lamp), &points, Some(2003));
+        let [r, g, b] = lamp_colour(4300.0);
+        assert_eq!(glow(0), [r, g, b, -1.75e6]);
+        assert_eq!(glow(1), [1.0, 1.0, own[2], -1e6]);
+        assert_eq!(glow(2), glow(0));
     }
 
     #[test]
@@ -1161,6 +1202,15 @@ mod tests {
         assert_eq!(drawn("e_lightpod_lit", Vec3::new(0.3, 0.6, -2.1)), Some(pod), "by the nearest point");
         assert_eq!(drawn("e_lightpod_lit", Vec3::new(0.3, 0.4, -2.0)), None, "too far from every point");
         assert_eq!(drawn("e_lightpod", Vec3::new(0.3, 0.8, -2.0)), None, "not a lit part");
+        // A part lit with the car's own headlamp, by the pod's point: the pod's, unless its name says the headlamp's.
+        let extra = |kind, name, centre| {
+            let own = Switch { kind, lamp: 0, lit: true, glass: false, steady: false };
+            own.extra(car_parts::section(&parts, name).unwrap(), centre, &points)
+        };
+        assert_eq!(extra(Kind::Front, "e_lightpod_lit", Vec3::new(0.3, 0.6, -2.1)), Some(2));
+        assert_eq!(extra(Kind::Tail, "e_lightpod_lit", Vec3::new(0.3, 0.6, -2.1)), Some(2), "a tail lamp's box");
+        assert_eq!(extra(Kind::Front, "e_lightpod_lit", Vec3::new(0.3, 0.4, -2.0)), None);
+        assert_eq!(extra(Kind::Front, "e_light_lf_lit", Vec3::new(0.3, 0.6, -2.1)), None);
         assert_eq!(drawn("e_light_lf_lit", Vec3::ZERO), None, "hidden until switched");
         assert_eq!(drawn("e_light_m_lit", Vec3::new(0.3, 0.8, -2.0)), None, "its box switches it");
         let dark = Inputs { game: Some(Lamps::default()), ..Inputs::default() };

@@ -18,12 +18,14 @@
 //! II's `i_mirror_*`). Here it mirrors the surroundings (`cabin_mirror` in `cabin.wgsl`), as the interior's opaque faces
 //! of the glass class do (the BMW M3 E30's `i_body_tukor`).
 //!
-//! The grid and the bake are in [`bake`], the light the faces bounce onto each other in [`bounce`], the dial faces in
-//! [`gauges`].
+//! The bake is in [`bake`], its ray tracing in [`faces`], the points it looks from in [`points`], the light the faces
+//! bounce onto each other in [`bounce`], the dial faces in [`gauges`].
 
 mod bake;
 mod bounce;
+mod faces;
 mod gauges;
+mod points;
 
 pub(crate) use bake::pane_through;
 pub(crate) use bake::rgba_at_most;
