@@ -32,7 +32,7 @@ pub use mud::Mud;
 
 use std::collections::BTreeMap;
 
-use glam::{Mat3, Vec2, Vec3};
+use glam::{DMat3, DVec3, Mat3, Vec2, Vec3};
 use rbr_formats::data::Data;
 use rbr_formats::sgc;
 
@@ -239,8 +239,7 @@ impl Windscreen {
         for i in 0..=8 {
             for j in 0..=8 {
                 let r = wiper.reach[0] + (wiper.reach[1] - wiper.reach[0]) * i as f32 / 8.0;
-                let angle = wiper.park + wiper.turn * wiper.sweep * j as f32 / 8.0;
-                let at = wiper.pivot + Vec2::from_angle(angle) * r;
+                let at = wiper.at(r, wiper.sweep * j as f32 / 8.0);
                 let Some(h) = self.height(at) else { continue };
                 let row = Vec3::new(1.0, at.x, at.y);
                 normal += Mat3::from_cols(row * row.x, row * row.y, row * row.z);
@@ -290,28 +289,135 @@ fn weights(p: Vec2, a: Vec2, b: Vec2, c: Vec2) -> Option<[f32; 3]> {
     Some([1.0 - v - w, v, w])
 }
 
-/// A wiper from its mesh's model-space vertices: the pivot is the vertex group at the end of the parked wiper that
-/// sits lower on the glass (the arm's hub below the glass), the blade the vertices beyond a third of the far reach. It
-/// sweeps `sweep` radians up from its park.
-pub fn wiper_of(glass: &Windscreen, vertices: &[Vec3], sweep: f32) -> Option<Wiper> {
-    let points: Vec<Vec2> = vertices.iter().map(|&p| glass.chart(p)).collect();
-    let (lo, hi) = points.iter().fold((f32::MAX, f32::MIN), |(lo, hi), p| (lo.min(p.x), hi.max(p.x)));
-    let end = |x: f32| {
-        let near: Vec<Vec2> = points.iter().copied().filter(|p| (p.x - x).abs() < 0.04).collect();
-        near.iter().copied().sum::<Vec2>() / near.len().max(1) as f32
+/// How near a wiper's end its node must stand to be its spindle, metres: of the retail and RSF cars' 438 wipers every
+/// node does (at most 8 cm off); a car of ours has its nodes at the car's origin.
+const SPINDLE_NEAR: f32 = 0.12;
+/// How far from a wiper's end its vertices are the end's, metres.
+const WIPER_END: f32 = 0.04;
+/// The lengths [`rubber`] parts a wiper in, and how much above the lowest vertex of its length one is the blade's edge
+/// still, metres.
+const RUBBER_LENGTHS: f32 = 24.0;
+const RUBBER_DEEP: f32 = 0.003;
+/// How far the blade's edge may lie off its curve, metres.
+const RUBBER_OFF: f32 = 0.012;
+/// The least a wiper's face covers, square metres: the smaller are specks, which some models scatter off the wiper.
+const SPECK: f32 = 1e-7;
+
+/// A wiper's vertices in the chart, each with its height over the glass, metres.
+type Laid = [(Vec2, f32)];
+
+/// A wiper from its mesh's model-space vertices and its node's place: it turns about its [`spindle`], and wipes along
+/// its rubber's edge, which passes the spindle by. It sweeps `sweep` radians up from its park.
+pub fn wiper_of(glass: &Windscreen, vertices: &[Vec3], node: Vec3, sweep: f32) -> Option<Wiper> {
+    let laid = vertices.iter().map(|&p| {
+        let at = glass.chart(p);
+        (at, (p - glass.point(at, 0.0)).dot(glass.axes[2]))
+    });
+    let laid: Vec<(Vec2, f32)> = laid.collect();
+    let pivot = spindle(&laid, glass.chart(node))?;
+    let (edge, far) = rubber(&laid, pivot);
+    let blade: Vec<Vec2> = edge.iter().copied().filter(|p| p.length() > far / 3.0).collect();
+    let first = Curve::through(&blade)?;
+    let fit: Vec<Vec2> = blade.iter().copied().filter(|&p| first.off(p) < RUBBER_OFF).collect();
+    let curve = Curve::through(&fit).unwrap_or(first);
+    // The rubber begins where the edge leaves its curve for the arm's.
+    let on = |p: &&Vec2| p.length() > far / 2.0 || curve.off(**p) < RUBBER_OFF;
+    let near = edge.iter().rev().take_while(on).last()?.length();
+    let Curve { park, offset, bend } = curve;
+    let turn = if blade.last()?.x >= 0.0 { 1.0 } else { -1.0 };
+    Some(Wiper { pivot, reach: [near, far], park, offset, bend, turn, sweep })
+}
+
+/// Where a parked wiper turns: its node's place when that is at one of its ends, or else the end most of three signs
+/// tell: it lies lower on the glass, it is thicker (the hub), and the rubber's line passes it by, where it ends at the
+/// tip. Where the nodes tell, the three find 416 of 438 and the lower end alone 392.
+fn spindle(laid: &Laid, node: Vec2) -> Option<Vec2> {
+    let farthest = |from: Vec2| laid.iter().map(|p| p.0).max_by(|a, b| a.distance(from).total_cmp(&b.distance(from)));
+    let a = farthest(laid.first()?.0)?;
+    let b = farthest(a)?;
+    let signs = |end: Vec2| {
+        let near = || laid.iter().filter(|p| p.0.distance(end) < WIPER_END);
+        let (low, high) = near().fold((f32::MAX, f32::MIN), |(low, high), p| (low.min(p.1), high.max(p.1)));
+        let at = middle(near().map(|p| p.0));
+        let (edge, far) = rubber(laid, at);
+        let inner: Vec<Vec2> = edge.into_iter().filter(|p| (0.25..0.75).contains(&(p.length() / far))).collect();
+        (at, [-at.y, high - low, Curve::line(&inner).map_or(0.0, |line| line.offset.abs())])
     };
-    let (a, b) = (end(lo), end(hi));
-    let pivot = if a.y <= b.y { a } else { b };
-    let far = points.iter().map(|p| p.distance(pivot)).fold(0.0, f32::max);
-    let blade: Vec<Vec2> = points.iter().copied().filter(|p| p.distance(pivot) > far / 3.0).collect();
-    if blade.is_empty() {
-        return None;
+    let ((a, of_a), (b, of_b)) = (signs(a), signs(b));
+    if a.distance(node).min(b.distance(node)) < SPINDLE_NEAR {
+        return Some(node);
     }
-    let near = blade.iter().map(|p| p.distance(pivot)).fold(f32::MAX, f32::min);
-    let direction = blade.iter().copied().sum::<Vec2>() / blade.len() as f32 - pivot;
-    let park = direction.y.atan2(direction.x);
-    let turn = if direction.x >= 0.0 { 1.0 } else { -1.0 };
-    Some(Wiper { pivot, reach: [near, far], park, turn, sweep })
+    let votes = of_a.iter().zip(of_b).filter(|&(a, b)| *a > b).count();
+    Some(if votes > 1 { a } else { b })
+}
+
+/// The wiper's edge on the glass from `pivot` out, relative to it: the mean of the lowest vertices of each length of
+/// it; and the farthest vertex's distance.
+fn rubber(laid: &Laid, pivot: Vec2) -> (Vec<Vec2>, f32) {
+    let far = laid.iter().map(|p| p.0.distance(pivot)).fold(0.0, f32::max);
+    let mut lengths = vec![Vec::new(); RUBBER_LENGTHS as usize + 1];
+    for p in laid {
+        lengths[(p.0.distance(pivot) / far.max(1e-3) * RUBBER_LENGTHS) as usize].push(*p);
+    }
+    let edge = lengths.iter().filter(|of| !of.is_empty()).map(|of| {
+        let lowest = of.iter().map(|p| p.1).fold(f32::MAX, f32::min);
+        middle(of.iter().filter(|p| p.1 < lowest + RUBBER_DEEP).map(|p| p.0)) - pivot
+    });
+    (edge.collect(), far)
+}
+
+/// A blade's edge in the chart, from its pivot: at the angle `park + offset / r + bend r`, `r` metres off (a straight
+/// blade that passes the pivot `offset` to the left, and what the flat chart of a curved glass bends it).
+#[derive(Debug, Clone, Copy)]
+struct Curve {
+    park: f32,
+    offset: f32,
+    bend: f32,
+}
+
+impl Curve {
+    /// The straight line that best fits `points`; `None` without points.
+    fn line(points: &[Vec2]) -> Option<Curve> {
+        let mean = middle(points.iter().copied());
+        let (even, odd) = points
+            .iter()
+            .map(|&p| p - mean)
+            .fold((0.0, 0.0), |(even, odd), d| (even + d.x * d.x - d.y * d.y, odd + 2.0 * d.x * d.y));
+        let along = Vec2::from_angle(0.5 * f32::atan2(odd, even));
+        let along = if along.dot(mean) < 0.0 { -along } else { along };
+        (!points.is_empty()).then_some(Curve { park: along.to_angle(), offset: along.perp_dot(mean), bend: 0.0 })
+    }
+
+    /// The curve that best fits `points`, least squares across it; the line where they do not tell one.
+    fn through(points: &[Vec2]) -> Option<Curve> {
+        let line = Curve::line(points)?;
+        let along = Vec2::from_angle(line.park);
+        let (mut normal, mut sums) = (DMat3::ZERO, DVec3::ZERO);
+        for p in points {
+            let r = p.length();
+            let row = Vec3::new(r, 1.0, r * r).as_dvec3();
+            normal += DMat3::from_cols(row * row.x, row * row.y, row * row.z);
+            sums += row * f64::from(along.angle_to(*p) * r);
+        }
+        if normal.determinant().abs() < 1e-9 {
+            return Some(line);
+        }
+        let [turned, offset, bend] = (normal.inverse() * sums).as_vec3().to_array();
+        Some(Curve { park: line.park + turned, offset, bend })
+    }
+
+    /// How far `p` lies off the curve.
+    fn off(&self, p: Vec2) -> f32 {
+        let r = p.length();
+        let here = Vec2::from_angle(self.park + self.offset / r.max(1e-3) + self.bend * r);
+        here.angle_to(p).abs() * r
+    }
+}
+
+/// The mean of `points`, zero without any.
+fn middle(points: impl Iterator<Item = Vec2>) -> Vec2 {
+    let (sum, count) = points.fold((Vec2::ZERO, 0), |(sum, n), p| (sum + p, n + 1));
+    sum / count.max(1) as f32
 }
 
 /// A car's glass: the windscreen's chart and each wiper with its mesh's box centre (model space), for the interior set,
@@ -344,13 +450,13 @@ impl CarGlass {
                     let matrix = coords::part_to_car(world, m.node.transform.words());
                     let vertices: Vec<Vec3> =
                         m.vertices.iter().map(|v| matrix.transform_point3(Vec3::from(v.position))).collect();
-                    Some((vertices, m.triangles.clone()))
+                    Some((vertices, m.triangles.clone(), coords::affine(world).w_axis.truncate()))
                 }
                 _ => None,
             })
         };
         let triangles = |part: &str| {
-            let (vertices, triangles) = placed(part)?;
+            let (vertices, triangles, _) = placed(part)?;
             let triangles: Vec<[Vec3; 3]> = triangles
                 .iter()
                 .filter_map(|t| {
@@ -361,15 +467,18 @@ impl CarGlass {
             Some(triangles)
         };
         let set = |glass: &str, wipers: [&str; 2]| {
-            let triangles = triangles(glass).ok_or(format!("{name}: no {glass}"))?;
-            let windscreen = Windscreen::new(&triangles).ok_or(format!("{name}: {glass} has no area"))?;
+            let pane = triangles(glass).ok_or(format!("{name}: no {glass}"))?;
+            let windscreen = Windscreen::new(&pane).ok_or(format!("{name}: {glass} has no area"))?;
             let wipers = wipers
                 .iter()
                 .zip(SWEEPS)
                 .filter_map(|(part, sweep)| {
-                    let (vertices, _) = placed(part)?;
+                    let (vertices, _, node) = placed(part)?;
+                    let faces = triangles(part)?;
+                    let seen = faces.into_iter().filter(|[a, b, c]| (b - a).cross(c - a).length() * 0.5 > SPECK);
+                    let corners: Vec<Vec3> = seen.flatten().collect();
                     let (lo, hi) = vertices.iter().fold((Vec3::MAX, Vec3::MIN), |(lo, hi), &p| (lo.min(p), hi.max(p)));
-                    Some((wiper_of(&windscreen, &vertices, sweep)?, (lo + hi) * 0.5))
+                    Some((wiper_of(&windscreen, &corners, node, sweep)?, (lo + hi) * 0.5))
                 })
                 .collect();
             Ok::<_, String>((windscreen, wipers))
@@ -542,17 +651,38 @@ mod tests {
         assert!(w.axes[2].x > 0.9, "out, to the left");
     }
 
+    /// A parked wiper's vertices and the ends of its rubber, in the chart: a hub 4 cm high at `hub`, an arm over the glass
+    /// to the middle of a blade 40 cm long up to `tip`, which passes the hub `beside` it on the left.
+    fn parked(w: &Windscreen, hub: Vec2, tip: Vec2, beside: f32) -> (Vec<Vec3>, [Vec2; 2]) {
+        let straight = tip - hub;
+        let along = Vec2::from_angle(straight.to_angle() - (beside / straight.length()).asin());
+        let heel = tip - along * 0.4;
+        let on = |from: Vec2, to: Vec2, k: usize| from.lerp(to, k as f32 / 20.0);
+        let hub_round = (0..8).map(|k| (hub + Vec2::from_angle(k as f32 * 0.785) * 0.015, 0.04 * (k % 2) as f32));
+        let arm = (0..=20).map(|k| (on(hub, heel.lerp(tip, 0.5), k), 0.03));
+        let blade = (0..=20).flat_map(|k| [(on(heel, tip, k), 0.0), (on(heel, tip, k), 0.012)]);
+        let vertices = hub_round.chain(arm).chain(blade).map(|(at, lift)| w.point(at, lift)).collect();
+        (vertices, [heel, tip])
+    }
+
     #[test]
-    fn a_wiper_parked_along_the_bottom_pivots_at_its_low_end() {
+    fn a_wiper_turns_about_its_spindle_and_wipes_along_its_rubber() {
         let w = flat();
-        // A hub 2 cm lower at the left (model +x), an arm, and a blade out to the right.
-        let base = |x: f32, drop: f32| Vec3::new(x, 0.74 - drop, -2.12 - drop);
-        let mut vertices = vec![base(0.15, 0.02), base(0.14, 0.02), base(0.16, 0.02)];
-        vertices.extend((0..20).map(|i| base(-0.2 - i as f32 * 0.025, 0.0)));
-        let wiper = wiper_of(&w, &vertices, SWEEPS[1]).unwrap();
-        assert!((wiper.pivot.x + 0.15).abs() < 0.01, "{:?}", wiper.pivot);
-        assert!(wiper.park.abs() < 0.1 && wiper.turn == 1.0);
-        assert!(wiper.reach[0] > 0.3 && wiper.reach[1] > 0.8);
+        // The tip above the hub, and below it, as a curved windscreen's sides lie higher in the chart.
+        for tip in [Vec2::new(0.42, -0.22), Vec2::new(0.42, -0.36)] {
+            let hub = Vec2::new(-0.15, -0.3);
+            let (vertices, rubber) = parked(&w, hub, tip, 0.05);
+            // Its node there, or at the car's origin.
+            for node in [w.point(hub, -0.02), Vec3::ZERO] {
+                let wiper = wiper_of(&w, &vertices, node, SWEEPS[1]).unwrap();
+                assert!(wiper.pivot.distance(hub) < 0.01, "{:?}", wiper.pivot);
+                assert!(wiper.turn == 1.0);
+                for (at, reach) in rubber.into_iter().zip(wiper.reach) {
+                    let r = at.distance(hub);
+                    assert!(wiper.at(r, 0.0).distance(at) < 0.005 && (r - reach).abs() < 0.03, "{wiper:?}, {at}");
+                }
+            }
+        }
     }
 
     #[test]
@@ -562,7 +692,7 @@ mod tests {
         let (a, c, b) = (Vec3::new(0.7, 0.72, -2.01), Vec3::new(0.0, 0.72, -2.13), Vec3::new(-0.7, 0.72, -2.01));
         let w = Windscreen::new(&[[c, a, a + up], [c, a + up, c + up], [b, c, c + up], [b, c + up, b + up]]).unwrap();
         let pivot = Vec2::new(0.15, w.bounds[0].y + 0.05);
-        let wiper = Wiper { pivot, reach: [0.05, 0.4], park: 0.0, turn: 1.0, sweep: 0.5 };
+        let wiper = Wiper { pivot, reach: [0.05, 0.4], park: 0.0, offset: 0.0, bend: 0.0, turn: 1.0, sweep: 0.5 };
         let right = (c - b).cross(up).normalize();
         let axis = w.turning_axis(&wiper);
         assert!(axis.dot(right).abs() > 0.9999, "the right half's normal, {axis} {right}");
