@@ -142,10 +142,18 @@ def check_stage(command, shot):
 
 
 def check_car(command, shot):
+    """The launcher can silently select another car when the one asked for is missing or does not load."""
     norm = lambda s: ''.join(c for c in s.lower() if c.isalnum()).replace('group', 'grp')
-    used = Path(command[command.index('--rsf-car') + 1]).name if '--rsf-car' in command else ''
-    asked = norm(shot['car'])
-    if not (asked in norm(used) or norm(used).removesuffix('ngp6').removesuffix('ngp7') in asked):
+    value = lambda flag: Path(command[command.index(flag) + 1]) if flag in command else None
+    asked, spec, pack = norm(shot['car']), value('--car-spec'), value('--car-pack')
+    if spec:
+        used = json.loads(spec.read_text())['name']
+        same = norm(used) == asked
+    else:
+        used = pack.name.removesuffix('.zip') if pack else ''
+        name = re.sub(r'ngp\d$', '', norm(used))
+        same = bool(name) and (asked in name or name in asked)
+    if not same:
         sys.exit(f"{shot['name']}: asked for {shot['car']!r}, the launcher chose {used!r} (the car is not installed?)")
 
 
