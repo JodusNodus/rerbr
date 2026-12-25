@@ -84,6 +84,8 @@ pub struct Settings {
     /// The skin chosen for each car, by its key (`car_skins = pack-evo:Red|IMPREZA03:none`; `none` is the model's own
     /// textures), as [`crate::car_skins`].
     pub car_skins: std::collections::BTreeMap<String, String>,
+    /// When the cars wear their lamp pods (`viewer --light-pod`).
+    pub light_pod: Option<rbr_render::car::LightPod>,
     pub stage_browser: crate::browser_state::State,
     pub car_browser: crate::browser_state::State,
     pub weather: Option<WeatherChoice>,
@@ -225,9 +227,6 @@ pub struct Settings {
     /// The Drive page's race options (`rbr_gameplay::race_options`).
     pub damage: Option<DamageLevel>,
     pub auto_gears: Option<bool>,
-    pub gear_guard: Option<bool>,
-    pub neutral_lock: Option<bool>,
-    pub clutch_help: Option<bool>,
     /// The quick race's ghost (`off`, `best` or a `GhostCars` file name).
     pub ghost: Option<GhostChoice>,
     /// The RBR install folder (`crate::install`).
@@ -255,7 +254,7 @@ pub struct Settings {
     /// The viewer's camera choices (`[camera]`, `rbr_render::camera_prefs`): the viewer writes them, the launcher
     /// carries them over and resets a car's.
     pub camera: CameraPrefs,
-    /// Each car's gearbox for the advanced H-shifter (`[gearbox]`).
+    /// Each car's gearbox for realistic shifting (`[gearbox]`).
     pub gearboxes: Gearboxes,
     /// The setup each car drives with on each surface (`[setup]`).
     pub setups: SetupChoices,
@@ -280,8 +279,8 @@ pub fn udp_address(value: &str) -> Option<&str> {
     (!host.is_empty() && port.parse::<u16>().is_ok()).then_some(value)
 }
 
-/// Each car's gearbox for the advanced H-shifter, the Drive page's choice by car name (`<car> = synchro|dog`,
-/// ours). A car without one is sequential, which leaves the shifter off and the gearbox aids on. A car whose spec
+/// Each car's gearbox for realistic shifting, the Drive page's choice by car name (`<car> = synchro|dog`, ours). A car
+/// without one is sequential. A car whose spec
 /// states its gearbox has that one ([`Gearboxes::for_car`]).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Gearboxes(pub Vec<(String, CarBox)>);
@@ -501,6 +500,7 @@ impl Settings {
             favourite_cars: launcher.names("favourite_cars"),
             favourite_maps: launcher.ids("favourite_maps"),
             car_skins: crate::car_skins::parse(launcher.names("car_skins")),
+            light_pod: launcher.choice("light_pod"),
             stage_browser: crate::browser_state::State::read(&sections, "stage_browser"),
             car_browser: crate::browser_state::State::read(&sections, "car_browser"),
             weather: launcher.parsed("weather", WeatherChoice::parse),
@@ -628,9 +628,6 @@ impl Settings {
             marker_threshold: launcher.number("marker_threshold"),
             damage: launcher.choice("damage"),
             auto_gears: launcher.on_off("auto_gears"),
-            gear_guard: launcher.on_off("gear_guard"),
-            neutral_lock: launcher.on_off("neutral_lock"),
-            clutch_help: launcher.on_off("clutch_help"),
             ghost: launcher.get("ghost").map(|v| GhostChoice::parse(&v)),
             install_folder: launcher.word("install_folder"),
             no_install: launcher.on_off("no_install"),
@@ -670,6 +667,7 @@ impl Settings {
             ("favourite_cars", joined_names(&self.favourite_cars)),
             ("favourite_maps", joined_ids(&self.favourite_maps)),
             ("car_skins", crate::car_skins::join(&self.car_skins)),
+            ("light_pod", choice(self.light_pod)),
             ("weather", self.weather.as_ref().map(WeatherChoice::to_text)),
             ("wetness", self.wetness.map(wetness_name).map(str::to_owned)),
             ("fog", choice(self.fog)),
@@ -715,9 +713,6 @@ impl Settings {
             ("marker_threshold", text(self.marker_threshold)),
             ("damage", choice(self.damage)),
             ("auto_gears", on_off_text(self.auto_gears)),
-            ("gear_guard", on_off_text(self.gear_guard)),
-            ("neutral_lock", on_off_text(self.neutral_lock)),
-            ("clutch_help", on_off_text(self.clutch_help)),
             ("ghost", self.ghost.as_ref().map(GhostChoice::to_text)),
             ("install_folder", self.install_folder.clone()),
             ("no_install", on_off_text(self.no_install)),
@@ -832,6 +827,7 @@ mod tests {
             favourite_cars: vec!["XSARA".into(), "Mitsubishi Lancer Evo IX N4".into()],
             favourite_maps: vec![129, 54, 300],
             car_skins: [("IMPREZA03".to_owned(), "none".to_owned()), ("pack-evo".to_owned(), "Red".to_owned())].into(),
+            light_pod: Some(rbr_render::car::LightPod::On),
             stage_browser: Default::default(),
             car_browser: Default::default(),
             weather: Some(WeatherChoice::Preset(Preset::Bad)),
@@ -905,9 +901,6 @@ mod tests {
             marker_threshold: Some(12.5),
             damage: Some(DamageLevel::Realistic),
             auto_gears: Some(true),
-            gear_guard: Some(false),
-            neutral_lock: Some(true),
-            clutch_help: Some(false),
             ghost: Some(GhostChoice::File("me_54.ghc".into())),
             install_folder: Some("/games/Richard Burns Rally".into()),
             no_install: None,
@@ -1142,7 +1135,7 @@ mod tests {
             Settings::parse("[launcher]\nanti_aliasing = off\n").to_text().matches("anti_aliasing = off").count(),
             1
         );
-        assert!(text.contains("damage = realistic\nauto_gears = on\ngear_guard = off\n"));
+        assert!(text.contains("damage = realistic\nauto_gears = on\n"));
         assert_eq!(
             Settings::parse("[launcher]\nweather = random\n").weather,
             Some(WeatherChoice::Preset(Preset::Random))
@@ -1174,7 +1167,7 @@ mod tests {
         assert!(GhostChoice::File("gone_54.ghc".into())
             .viewer_args(Path::new("/l"), &best, &Default::default())
             .is_empty());
-        assert_eq!(Settings::parse("[launcher]\ndamage = hard\nclutch_help = yes\n"), Settings::default());
+        assert_eq!(Settings::parse("[launcher]\ndamage = hard\nauto_gears = yes\n"), Settings::default());
         // The old 1.02 season's keys are no longer read.
         assert_eq!(
             Settings::parse("[launcher]\nchampionship_skill = champion\nchampionship_team = 5\n"),
@@ -1200,6 +1193,7 @@ mod tests {
                 "favourite_cars = XSARA|Mitsubishi Lancer Evo IX N4\n",
                 "favourite_maps = 129,54,300\n",
                 "car_skins = IMPREZA03:none|pack-evo:Red\n",
+                "light_pod = on\n",
                 "weather = bad\n",
                 "wetness = wet\n",
                 "fog = heavy\n",
@@ -1238,9 +1232,6 @@ mod tests {
                 "marker_threshold = 12.5\n",
                 "damage = realistic\n",
                 "auto_gears = on\n",
-                "gear_guard = off\n",
-                "neutral_lock = on\n",
-                "clutch_help = off\n",
                 "ghost = me_54.ghc\n",
                 "install_folder = /games/Richard Burns Rally\n",
                 "ngp_physics = /games/rbr-ngp/physics.rbz\n",
@@ -1284,8 +1275,7 @@ mod tests {
                 "road_relief = off\n",
                 "\n",
                 "[controls]\n",
-                "h-shifter = normal\n",
-                "clutch threshold = 0.35\n",
+                "shifting = simplified\n",
                 "invert axes = \n",
                 "input rate = 500\n",
                 "throttle = ArrowUp\n",
@@ -1330,6 +1320,8 @@ mod tests {
                 "gear 5 pad = \n",
                 "gear 6 = \n",
                 "gear 6 pad = \n",
+                "gear 7 = \n",
+                "gear 7 pad = \n",
                 "look back = KeyB\n",
                 "look back pad = \n",
                 "camera = KeyC\n",

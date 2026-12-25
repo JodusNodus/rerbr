@@ -776,7 +776,7 @@ differences (`rbr_formats::fmod`; R2 Ford Fiesta 2020 and Hdt Wdt Toyota Yaris W
 Every pack, spec or RSF car without a bank plays loops of its kind of engine, install or not. Seven kinds
 (`rbr_sound::default_bank::EngineType`): turbo three, race four, turbo four, turbo flat four, turbo five, race six,
 crossplane V8, picked by the cylinders and the boxer flag of `rbr_engine::class` and the car's turbo (a spec car's from its core:
-`EngineParams::for_spec`). They are built and played as the built-in cars' loops are (below), from typical engines of each
+`EngineParams::for_spec`). They are built and played as our cars' loops are (below), from typical engines of each
 kind, all guessed: 1000 to 8000 rpm (the race four 9000), every 500 to 4000 and every 1000 above, 1.92 s, OGG q5,
 6.6 MB in all. No turbo event, so 1.02's turbo loop and blow-off valve keep playing: the one turbo source; the simulated
 compressor's whistle is filtered out. Retail cars keep their own sounds (content of the install). `--default-bank` forces the
@@ -786,33 +786,53 @@ default bank on a bank car and `rbr-sound --no-fmod` plays slot 5's retail sound
 - The cabin's values are fitted to three to seven real onboards a kind (measured only, never shipped): the third octaves of a load and
   speed are 1.4 to 4.1 dB from the real cabins, 1.9 to 3.0 on average a kind; most near 200 Hz, where the clips' revs wander and the
   loops' do not. The firing order leads in every kind, the orders between it 11 dB or more down (real cars 10 to 24; in
-  the old four, boxer and V8 they led). Over a slow sweep in the car the level ripples 0.7 to 0.9 dB rms. A V8's sides share a pipe: apart, order 1
+  the old four, boxer and V8 they led). Over a slow sweep the level ripples 0.3 to 0.6 dB rms. A V8's sides share a pipe: apart, order 1
   came level with the firing's.
 - The cylinder counts of twelve RSF cars that were fours by default are facts in `class.rs` now (Audi quattros, BMW M1 and M3 E36,
   Stratos, Exige S, 911 GT3 RS, Vantage, Fiesta Mk VIII R2). The engine model's geometry reads them too.
+- Their definitions are `scripts/engine-loops/banks/<kind>/`; rendering them again gives the shipped files byte for byte. Their voices are of the
+  earlier fit (in the car only, by third octaves); fitting one again takes clips from outside too and gives it the cars' form.
 - Not told apart: the two-strokes (Trabant, Wartburg) and the two-cylinder Fiat 126 play the four; the Fiesta R2 the turbo four, as
   NGP's data has it.
 
-## The built-in cars' engine loops (ours, 2026-12-23)
+## Our cars' engine loops (ours, 2026-12-24)
 
-The Golf and the A110 play their own `Engine/` folder (`docs/cars.md` "Sound"), whatever banks are installed (user: "we want to
+Our five cars play their own `Engine/` folder (`docs/cars.md` "Sound"), whatever banks are installed (user: "we want to
 ship these sounds as our own so no need for rsf's banks anymore on these 2 cars"); an imported sound or `AudioFMOD.ini` still
 wins. `rbr_sound::loop_bank` lays the folder out as an in-memory bank like the default ones, one event per view, the on and off
 load loops crossfaded over throttle 0.02 to 0.55; `FmodCar::load` takes the folder where it takes a `.bank`, so the launcher,
-the viewer and `rbr-sound --car-bank` need nothing else. No turbo event.
-- 1000 to 8500 rpm every 500, 64 loops and 2.0 MB a car, built by `scripts/engine-loops` (its README has the steps): engine-sim's
-  exhaust pressure from the homologation forms' engine data, then our pipes, induction, valve gear and cabin. Exhaust
-  dimensions, cam timing and compression are guesses.
-- The cabin's 15 values per car are fitted to five real onboards each (measured only, never shipped). Through the mixer, 160 Hz
-  to 5 kHz, the third octaves are 1.1 to 2.4 dB from the real cabins; the default `i4` bank was 14 to 17 dB. The view outside is
-  not fitted.
+the viewer and `rbr-sound --car-bank` need nothing else. No turbo event: the Sierra's turbo is 1.02's voices.
+- Made in rerbr-cars: `cars/<id>/sound/` (`engine.toml`, `voice.json`), `./car sound <id>`, `cars/<id>/Engine/`, by `scripts/engine-loops`
+  (its README has the steps): engine-sim's exhaust pressure from the homologation forms' engine data, then our pipes, induction, valve gear
+  and what the air and the body do. Each car's `sources.md` says what is guessed and lists its recordings. 1000 rpm to the limiter every 500, 2 MB
+  a car.
+- The voice is fitted to 3 to 7 onboards and 2 to 6 clips from outside a car (measured only, never shipped), and judged by the same reading of the
+  loops played by the mixer (`measure.py`): lines at the half orders, noise between them, three zones, per 1000 rpm, on and off load. Mean gap to
+  the clips' median, in brackets the clips' own:
+
+  | dB, in the car / outside | strong orders | low, middle, high | noise 250 Hz to 8 kHz |
+  | --- | --- | --- | --- |
+  | Golf | 3.5 (2.3) / 3.6 (2.7) | 1.4 (1.2) / 1.5 (1.8) | 2.4 (2.3) / 3.0 (3.5) |
+  | A110 | 4.1 (1.9) / 4.3 (2.1) | 1.2 (1.7) / 1.7 (1.6) | 3.2 (2.6) / 2.9 (1.8) |
+  | Sierra | 3.7 (2.5) / 2.9 (1.2) | 1.2 (1.6) / 0.9 (0.4) | 3.6 (2.8) / 2.3 (0.9) |
+  | 037 | 2.6 (3.1) / 2.5 (2.2) | 1.1 (2.3) / 1.0 (1.6) | 3.1 (3.6) / 3.0 (2.7) |
+  | Saxo | 2.8 (2.2) / 3.5 (3.0) | 1.3 (1.4) / 1.9 (1.9) | 2.1 (2.8) / 3.3 (2.8) |
+
+  The first loops of the Golf, the A110 and the Sierra, fitted in the car only, were 4.2 to 6.4, 1.6 to 4.2 and 2.9 to 10 dB off.
+- The 037's blower: lines at 2.073 orders and its multiples stand between the engine's in four cars' recordings: rotors of two lobes at 1.0365 turns
+  a crank turn (no source gives the pulleys). The strongest is order 4.15, 20 dB under the whole in the car. It is in the loops.
+- Gear whine is the game's (`car.rs`), so the loops leave out what the recordings have of it: the Saxo's straight-cut gears are there, not here.
 - Loops cross over in step: each holds whole engine cycles from the crank angle its neighbours start at (`build.py` `aligned`),
   and the mixer starts a silent one where the crank stands in the loudest playing (`mixer::voices::in_step`, our loops only; RSF
-  banks render as before). At random phases they cancelled by up to 6 dB; over a slow sweep in the car the level's ripple went
-  from 1.74 to 0.86 dB rms on the Golf and from 1.00 to 0.85 on the A110.
-- `Wave::decode_ogg` cuts a stream to its real length: lewton trims the last packet only and left up to 448 samples of the encoder's
-  filler at a loop's end, a faint gap once a loop.
-- Open: the fitted cabin noise may double the game's own road and wind sound.
+  banks render as before). A loop's own wander is kept over 3 Hz (`wander_hz`): with the slower part a loop strayed 19 degrees rms of
+  the crank at 7000 rpm (5 now), and two neighbours dipped by up to 2.3 dB between them. With `loop_bank`'s `CROSSING` at 1.5 the level's
+  ripple over a slow sweep is 0.1 to 0.4 dB rms (0.3 to 0.8 before); the default banks' stayed 0.3 to 0.6.
+- A loop's ends: the codec rounds each for itself, a step only 19 dB under the loop at worst, so `loop_bank::join` spreads it over 10 ms.
+  `Wave::decode_ogg` cuts a stream to its real length: lewton trims the last packet only and left up to 448 samples of the encoder's filler,
+  a faint gap once a loop.
+- Loudness over the same kind of drive: -13.2 to -12.2 LUFS in the car, -14.9 to -14.0 outside.
+- Open: the noise in the car is the recordings', road and wind over 250 Hz with it, which the game plays too; under 2500 rpm no recording held an
+  engine long enough, so the voice there is what it is above. Not judged by ear.
 
 ## Listening page (ours, 2026-12-13, branch `sound/listening-page`)
 

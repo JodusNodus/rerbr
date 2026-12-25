@@ -44,6 +44,9 @@ fn momenta(car: &Car) -> (Vec3, Vec3) {
 
 #[test]
 fn braking_transfers_the_lost_wheel_momentum_to_the_body() {
+    if validation_support::no_car() {
+        return;
+    }
     for dt in [DT, 1. / 720.] {
         let mut coast = rolling(dt);
         let mut brake = rolling(dt);
@@ -69,6 +72,9 @@ fn braking_transfers_the_lost_wheel_momentum_to_the_body() {
 
 #[test]
 fn accelerating_the_driven_wheels_raises_the_nose_in_flight() {
+    if validation_support::no_car() {
+        return;
+    }
     for dt in [DT, 1. / 720.] {
         let mut car = golf();
         car.place(placed_pose(&car));
@@ -90,6 +96,9 @@ fn accelerating_the_driven_wheels_raises_the_nose_in_flight() {
 
 #[test]
 fn steering_in_flight_transfers_the_change_in_spin_direction() {
+    if validation_support::no_car() {
+        return;
+    }
     let mut straight = rolling(DT);
     let mut turning = rolling(DT);
     // Let both suspensions reach full droop before swinging the front axles.
@@ -143,6 +152,9 @@ fn flight_velocity(roll: f32, delta: Vec3, dt: f32) -> Vec3 {
 
 #[test]
 fn the_hubs_share_an_impulse_at_any_roll_angle() {
+    if validation_support::no_car() {
+        return;
+    }
     // Subtract a coasting twin so gravity cancels. Allow for drag on the falling
     // car's side and the one-step lag in the carrier acceleration.
     for dt in [DT, DT * 0.5] {
@@ -158,6 +170,9 @@ fn the_hubs_share_an_impulse_at_any_roll_angle() {
 
 #[test]
 fn stopping_a_free_rear_wheel_heats_the_disc_by_its_kinetic_energy() {
+    if validation_support::no_car() {
+        return;
+    }
     for brake in [0.5, 1.0] {
         let mut car = golf();
         let mut start = placed_pose(&car);
@@ -184,6 +199,9 @@ fn stopping_a_free_rear_wheel_heats_the_disc_by_its_kinetic_energy() {
 
 #[test]
 fn rolling_braking_transfers_weight_to_the_front() {
+    if validation_support::no_car() {
+        return;
+    }
     // Compare steady braking with coasting. Differencing removes the static
     // load split and most of the aero. Losing wheel spin also pitches the nose down.
     for dt in [DT, 1. / 720.] {
@@ -220,6 +238,9 @@ fn rolling_braking_transfers_weight_to_the_front() {
 
 #[test]
 fn settling_a_fresh_car_does_not_launch_it_from_below_the_road() {
+    if validation_support::no_car() {
+        return;
+    }
     for dt in [DT, 1. / 720.] {
         let mut car = golf();
         let height = car.origin_height_at_init();

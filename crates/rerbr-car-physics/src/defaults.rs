@@ -155,6 +155,10 @@ pub fn shift_phases(kind: Option<GearboxKind>, down: bool) -> [f32; 3] {
         Some(GearboxKind::HPattern) => [0.05, 0.20, 0.15],
     }
 }
+/// A gear the lever selects is the driver's own shift, without the phases above, while the clutch carries less than this
+/// share of its capacity, or, coming out, at this throttle or less (`rbr_input::shifter`'s lift). Ours.
+pub const HAND_SHIFT_CLUTCH: f32 = 0.5;
+pub const HAND_SHIFT_THROTTLE: f32 = 0.2;
 /// Where the core states no wheel spin inertia (`tyres[a].spin_inertia`): `WHEEL_FORM_FACTOR × m × R² +
 /// WHEEL_HUB_INERTIA`, with the tyre and rim mass `m` estimated from the fitted wheel's unloaded radius R as
 /// `WHEEL_ASSEMBLY_MASS × (R / WHEEL_ASSEMBLY_RADIUS)²`. The form factor is a measured 205/60R15 assembly's, 1.048
@@ -208,9 +212,15 @@ pub const AWD_LOSS: f32 = 0.17;
 /// Tread width, m, where a car's core states no tyre width (the fitted wheel's tread; a rally tyre's
 /// 180-205 mm). Guess.
 pub const TYRE_WIDTH: f32 = 0.20;
+/// How a viscous coupling's torque rises with the speed difference, `T ~ dw^this`, where the core rates it
+/// (`viscous_torque`): the silicone thins as it shears. A BMW 325iX centre coupling on a lathe from 30 to 220 rpm: 0.35
+/// after 2.5 s to 0.6 fresh (`r3vlimited-2020-bmw-325ix-viscous-coupler-bench`).
+pub const VISCOUS_EXPONENT: f64 = 0.5;
+/// The speed difference couplings are rated at, 100 rpm, rad/s.
+pub const VISCOUS_RATED_SPEED: f64 = 100.0 * std::f64::consts::TAU / 60.0;
 /// Viscous diff coefficient per unit of (power lock x peak engine torque), s: the coupling torque is
-/// `lock_power x peak_torque x this x (speed difference)`, N·m·s/rad of speed difference. The core has no
-/// viscous coefficient (a pack states only the lock fraction; NGP scales its viscous lock by the engine's
+/// `lock_power x peak_torque x this x (speed difference)`, N·m·s/rad of speed difference. For a core
+/// without `viscous_torque` (a pack states only the lock fraction; NGP scales its viscous lock by the engine's
 /// peak torque). Guess, tuned only as one global figure against the viscous-centre cars' launches.
 pub const VISCOUS_TIME_S: f32 = 3.0;
 /// The plane's friction levels (the test-support world; dry tarmac fine clean, the levels NGP's stage

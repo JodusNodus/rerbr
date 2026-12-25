@@ -18,7 +18,8 @@
 //!                0x80 the player accepts the race's message box, `ACCEPT_MESSAGE`, 0x08 the player confirmed the pause
 //!                menu's retire, `RETIRE`),
 //!                8..17 the filter's cell per channel (+0x2c..+0x3c), 2 bits each in the order steering, throttle,
-//!                brake, handbrake, clutch (0 an axis, 3 a digital button), 24 the aux bit (+0x04 bit 0, IGNITION)
+//!                brake, handbrake, clutch (0 an axis, 3 a digital button), 24 the aux bit (+0x04 bit 0, IGNITION),
+//!                25 and 26 the seventh gear's direct action held and bound (ours)
 //! u32 gear       0..7 the gear `select` selects (+0x28): 0 reverse, 1 neutral, 2 first, ...; 8..15 the payload
 //!                periods the frame stands for (ours, `Input::frames`; 0 is 1); 16..23 the direct gear actions
 //!                (reverse, neutral, first to sixth) held, 24..31 those bound (NGP's poll reads them,
@@ -42,6 +43,9 @@ pub const CELL_AXIS: u8 = 0;
 pub const CELL_STICK: u8 = 1;
 pub const CELL_BUTTON: u8 = 3;
 const AUX_BIT: u32 = 1 << 24;
+/// The ninth direct gear action's bits in `bits`: `gear` has room for eight.
+const SEVENTH_HELD: u32 = 1 << 25;
+const SEVENTH_BOUND: u32 = 1 << 26;
 
 /// One device poll.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -61,9 +65,9 @@ pub struct Input {
     /// (`CPC_Application::Vf0c` 0x44a3d0, `rbr_gameplay::tick`). 0 and 1 are one period.
     pub frames: u8,
     /// The direct gear actions held past NGP's press (`rbr_gameplay::control::NGP_GEAR_PRESS`), bit `k` for action
-    /// `k` (reverse, neutral, first to sixth), and those bound.
-    pub gears_held: u8,
-    pub gears_bound: u8,
+    /// `k` (reverse, neutral, first to seventh), and those bound.
+    pub gears_held: u16,
+    pub gears_bound: u16,
 }
 
 /// What a 32-byte live payload holds.
@@ -78,12 +82,18 @@ pub enum Payload {
 impl Input {
     pub fn to_bytes(&self) -> [u8; CONTROL_BYTES] {
         let cells = self.cells.iter().enumerate().fold(0, |acc, (i, &c)| acc | u32::from(c & 3) << (8 + 2 * i));
-        let bits = u32::from(self.flags) | cells | if self.aux { AUX_BIT } else { 0 };
+        let on = |set: bool, bit: u32| if set { bit } else { 0 };
+        let seventh = |gears: u16| gears & 1 << 8 != 0;
+        let bits = u32::from(self.flags)
+            | cells
+            | on(self.aux, AUX_BIT)
+            | on(seventh(self.gears_held), SEVENTH_HELD)
+            | on(seventh(self.gears_bound), SEVENTH_BOUND);
         let floats = [self.throttle, self.brake, self.handbrake, self.clutch, self.steering].map(f32::to_bits);
         let gear = u32::from(self.gear)
             | u32::from(self.frames) << 8
-            | u32::from(self.gears_held) << 16
-            | u32::from(self.gears_bound) << 24;
+            | u32::from(self.gears_held as u8) << 16
+            | u32::from(self.gears_bound as u8) << 24;
         let words = [floats[0], floats[1], floats[2], floats[3], floats[4], bits, gear, INPUT_MAGIC];
         let mut out = [0; CONTROL_BYTES];
         for (chunk, word) in out.chunks_exact_mut(4).zip(words) {
@@ -110,7 +120,7 @@ impl Payload {
             0 | 1 => Ok(Payload::Recorded(words)),
             INPUT_MAGIC => {
                 let bits = words[5];
-                if bits & !(0xff | 0x3_ff00 | AUX_BIT) != 0 {
+                if bits & !(0xff | 0x3_ff00 | AUX_BIT | SEVENTH_HELD | SEVENTH_BOUND) != 0 {
                     return Err(format!("an input payload with bits {bits:#x} and gear {}", words[6]));
                 }
                 let f = |i: usize| f32::from_bits(words[i]);
@@ -125,8 +135,8 @@ impl Payload {
                     aux: bits & AUX_BIT != 0,
                     gear: words[6] as u8,
                     frames: (words[6] >> 8) as u8,
-                    gears_held: (words[6] >> 16) as u8,
-                    gears_bound: (words[6] >> 24) as u8,
+                    gears_held: (words[6] >> 16 & 0xff) as u16 | u16::from(bits & SEVENTH_HELD != 0) << 8,
+                    gears_bound: (words[6] >> 24) as u16 | u16::from(bits & SEVENTH_BOUND != 0) << 8,
                 }))
             }
             other => Err(format!(
@@ -161,8 +171,8 @@ mod tests {
             aux: true,
             gear: 4,
             frames: 3,
-            gears_held: 0x04,
-            gears_bound: 0xfd,
+            gears_held: 0x104,
+            gears_bound: 0x1fd,
         };
         assert_eq!(Payload::read(&input.to_bytes()), Ok(Payload::Input(input)));
     }

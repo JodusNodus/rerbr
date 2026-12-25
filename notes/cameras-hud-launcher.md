@@ -153,6 +153,8 @@ Data in `rbr_formats::rbrhud`, drawing in `rbr_render::dials` (toggle: `dials`);
 
 - A car copied into ReRBR's own folder has no `Plugins/RBRHUD` beside it: its gauges come from the game install's,
   read in place (`load_dials` in the viewer's `scene.rs`; the M3 E36 GrpA drew none before, 2026-11-01).
+- Ours: a model folder may carry its own gauge, `Cars/<car>/gauges/` as one variant (`rbrhud::OWN`,
+  [docs/cars.md](../docs/cars.md)), for a digital dash. A gauge installed for the car in RBRHUD comes before it.
 
 ### Needle meshes (ours)
 
@@ -276,7 +278,9 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   choice, then Add folder, the DVD image; `sources::ui::Panel`'s pieces; Continue without it), 3 Ready to drive
   (`Page::Welcome` on the form:
   Settings' `readiness_panel` plus a missing program, which no row covers; Start driving, or Finish later to
-  Settings). A saved list that does not load opens on step 2 with why. Get cars… stays on step 3; the cars offer
+  Settings). While there is no car or no stage step 3 leads with the starter set, the Golf and the Playground
+  (`catalogue::STARTER`, `Form::starter_ui`), in one download through the gallery's `get_packs`; a list that cannot be read
+  has Try again. A saved list that does not load opens on step 2 with why. Get cars… stays on step 3; the cars offer
   and the gamepad's Controls offer wait until it is left. Shots: `first-start*.png`.
 - Files' folder moved (issue #11, `data_folder.rs`): Settings' footer and the first start's page have Change… (not
   with `RERBR_HOME`, nor while a drive runs). The platform's folder keeps `location.txt` naming the new one
@@ -409,23 +413,15 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   from its core (`EngineParams::for_spec`: `engine.idle_rpm`, `rev_limit_rpm`, `turbo`, the name, group and year for
   the cylinders, `notes/sound.md`). Favourites, recent picks and
   `[launcher] car=` are by name, so two library cars of one name (a pack car and its spec) are ambiguous there.
-- Built-in cars (ours, `builtin_cars.rs`, the crate `rerbr-builtin-cars`): each `data/cars/<id>/` with a `Cars/` folder in the repository
-  (its `car.json` and everything under `Cars/`, nothing else; the Golf and the A110) is deflated into `builtin-cars.zip` in
-  `OUT_DIR` under `<id>/` and embedded in `rerbr` alone, with a version per car (a hash of its embedded file names and
-  bytes; `builtin-cars.txt`). The folder `vehicles/<id>/` is the game's copy of it and follows the binary: at the
-  form's load, before `add_vehicles` lists `vehicles/`, `builtin_cars::update` installs a car (staged in `.<id>.new`,
-  renamed in, the folder replaced whole) whenever the folder's `builtin-version` file is not this binary's version,
-  so a new build of the game brings its model and core, and a removed folder comes back. No settings key.
-  The archive stays out of the launcher's crate: with two cars (170 MB) its release build passed 18 GB of memory there,
-  1.9 GB with an empty archive.
-  `--list`, `--command` and `--screenshot` (`Start::read_only`) install nothing. The embedded `car.json` is
-  our core alone, so on every load a built-in car whose installed file has no `ngp` namespace is filled
-  (`fill_missing`, peers loaded only then) from the NGP packs the catalog lists plus `<player>/cars/rsfdata/cars`
-  (the AC and DiRT Rally imports dropped), keeping the core as `ngp-car fill --keep-core` does
-  (`rbr_ngp_car::fill_keeping_core`), from the car's reference pack when installed (`REFERENCE_PACKS`: the Golf's
-  `VW Golf II GTI 16V GrpA`) else the nearest; with no packs the file stays and the car lists with the missing
-  namespace's reason. In the car browser it is its own source, "Built in" (`Source::BuiltIn`, by the folder's name),
-  and has no Remove.
+- Our own cars are packs (`official/`, `docs/packs.md`); the launcher holds none. A pack's `car.json` is our core alone, so on
+  the form's load a car that ReRBR installed and that has no `ngp` namespace is filled (`ngp_fill.rs`, peers loaded only then)
+  from the NGP packs the catalog lists plus `<player>/cars/rsfdata/cars` (the AC and DiRT Rally imports dropped), keeping the
+  core as `ngp-car fill --keep-core` does (`rbr_ngp_car::fill_keeping_core`), from the car's reference pack when installed
+  (`REFERENCE_PACKS`: the Golf's `VW Golf II GTI 16V GrpA`) else the nearest; with no packs the file stays and the car lists with
+  the missing namespace's reason. `--list`, `--command` and `--screenshot` (`Start::read_only`) fill nothing.
+- Copies of the cars earlier versions had built in: `vehicles/<id>/` with a `builtin-version` file (`official::COPY_STAMP`). They
+  drive as they are, as version 0 of the pack of that id, so the catalogue's pack is an update; the first load with that pack
+  installed removes the copy (`official::drop_replaced_copies`), never a folder without the file.
 - gvrc.de's list (6.175) gives 102 NGP cars, all 22 classes, ~1.5 GiB; all 102 add with their own model and drive
   headless (20000 steps on track-10_O) from retail data and gvrc's NGP alone, no RSF (2026-11-07). A physics zip's
   pack is the folder holding `common.lsp`; folders beside it are dropped (the Fiesta Rally2 and i20 N Rally2 zips
@@ -461,7 +457,9 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   of files over the model folder's by path (`textures/*.dds`, shader settings: `Data::with_skin(model, dir)`, retail cars
   too). Listed: the player's `skins/<car key>/<skin>/` (imported) and a community car's own `Cars/<model>/skins/*`
   (RSF's, read only); none for a stand-in model. The pick is ours, per car key (`car_skins = key:skin|...`, `none` =
-  the model's own textures); unset leaves RSF's `.rsfconfig` selection (never written) and retail's own textures. It goes
+  the model's own textures); unset leaves RSF's `.rsfconfig` selection (never written) and retail's own textures. A model with
+  `skins/stock/` lists its own textures as "Heritage" and that skin as "Stock" (`docs/cars.md`), others as "Default" and
+  "Original textures". It goes
   to the viewer as `--car-skin DIR|none` (`car_pack::Flags::skin`, wins over `.rsfconfig`; not to `rbr-standalone`) and to
   the turntable preview. Import takes a `.zip`, `.7z` or folder (RBR Skins Center's, RSF's exports; the Add's sources):
   each shallowest folder holding `textures/` becomes a skin, named for the archive (several in one archive: for their
@@ -474,6 +472,9 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   `Zasada_Rally3`; no real Skins Center archive yet (links are Mega/Drive, not fetchable here).
   The cars added from gvrc.de keep their model in the files folder's `Cars/<model>/`; of 99 only one has a `skins/`
   folder (a stray `.rar`, no skin folder), so they offer imported skins only.
+- Lamp pod (`car_skins.rs`, 2026-12-25): a row under Skin, At dusk, Always or Never, for a car whose model has an
+  extra-lights option (`rsf::night_options`). One choice for all cars (`light_pod = auto|on|off`), to the viewer as
+  `--light-pod` when not `auto`. The turntable shows the model as installed.
 - Setups (`setup_page`, 2026-12-21). Rally, Circuit and Cars → Manage use the selected car spec. The stage's
   spec choice is shared between physics models. The named setup is remembered per car, spec and model
   (`[setup]` for NGP, `[setup_physical]` for Physical, `<surface> <car> = <name>`). Each model lists only its own setups (user decision 2026-12-22): Physical ours in `.json`,
@@ -481,7 +482,7 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   over the selected spec.
   Only the editor's own files on this spec allow overwrite and deletion. Save as… creates and selects a copy.
   Drafts stay in memory across switches for the session. Start uses the saved values. A failed read shows
-  the default with a warning (`setup_page::tests`, `settings::tests`). A spec car (`vehicles/<id>/car.json`) has the page too: its defaults and ranges are the files of its `ngp` namespace (`setup_page::spec_setup`, through `rbr_ngp_car::export`), its setups are `setups/<vehicles folder>/`, and `--setup` takes them as a pack car's; a spec car with no namespace (our Golf as the repository has it) has no NGP setup page: its Physical page lists the spec's own `setup` ranges (`setup_page::physical`), and the catalogue lists it with `Car::no_ngp` (listed by `catalog::ngp_offered`), which every profile but the physical car refuses before the start (`PhysicsProfile::refusal`; on the Drive page's blocker, the circuit, school and championship starts alike). Ours, every car: `<files>/setups/<car>/<surface>_<name>.lsp`
+  the default with a warning (`setup_page::tests`, `settings::tests`). A spec car (`vehicles/<id>/car.json`) has the page too: its defaults and ranges are the files of its `ngp` namespace (`setup_page::spec_setup`, through `rbr_ngp_car::export`), its setups are `setups/<vehicles folder>/`, and `--setup` takes them as a pack car's; a spec car with no namespace (our Golf as published) has no NGP setup page: its Physical page lists the spec's own `setup` ranges (`setup_page::physical`), and the catalogue lists it with `Car::no_ngp` (listed by `catalog::ngp_offered`), which every profile but the physical car refuses before the start (`PhysicsProfile::refusal`; on the Drive page's blocker, the circuit, school and championship starts alike). Ours, every car: `<files>/setups/<car>/<surface>_<name>.lsp`
   (`<car>`: the pack's folder name, a retail car's physics folder such as `c_xsara`; user decision 2026-11-04), RSF's
   naming, so a file copies into the install's `SavedGames/<pack>/` as it is. Read only: a pack car's install `SavedGames/<pack>/`
   and `rsfdata/setups/<pack>/` (RSF's `<id>_d_<surface>.lsp` copies of the defaults skipped; RSF install 2026-11-04:
@@ -500,7 +501,7 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   where to get it), good weather, on the spec being edited, and leaves the selected stage, car and setup as they are.
   Narrow windows use a section menu and collapsible figures. Both editors use `setup_page/header.rs` for the
   picker, Save, Save as…, Revert, Reset to default and Delete. A spec's setups beside its `default-<surface>` ones (the
-  built-in cars' `Circuit`) are listed first as built-in and read-only (`Source::Car`), on this page's profile only; the
+  `Circuit` of our cars) are listed first, read-only (`Source::Car`), on this page's profile only; the
   player's setup of the same name takes the place of one. The values are the spec's own `setup` ranges, else its namespace's import's (`rbr_ngp_car::import` of `export`), the core paths
   only (an `ngp:` key is not shown), the value shown the resolved car's (core, surface variant, default setup; an optional
   `tyre_pressure` the car leaves out shows the catalogue type's reference and is saved when edited); a range widens to hold

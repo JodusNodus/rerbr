@@ -1,10 +1,10 @@
 //! The figures of a car at rest (`figures.rs`): each against a hand computation from the same car's parameters, on the
 //! synthetic car (every number from its spec: a plain AWD car with straight struts, `J = 1`, the library's tyre) and
-//! on the Golf II GTI 16V spec's published figures.
+//! on the checks' car, the Golf II GTI 16V (`docs/cars.md`), its published figures.
 
 mod common;
 
-use rbr_car_spec::car::Car as SpecCar;
+use rbr_car_spec::fixture::checks_spec;
 use rerbr_car_physics::figures::{figures, Figures, BRAKE_DECELERATIONS_G};
 
 const G: f32 = 9.80665;
@@ -16,16 +16,11 @@ fn close(got: f32, want: f32, tol: f32, what: &str) {
     );
 }
 
-fn golf_spec() -> SpecCar {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/cars/vw-golf-ii-gti-16v-gra/car.json");
-    SpecCar::read(&path).expect("the Golf spec reads")
-}
-
-fn golf(surface: &str) -> Figures {
-    let spec = golf_spec();
+fn golf(surface: &str) -> Option<Figures> {
+    let spec = checks_spec()?;
     let variant = spec.variant_for(surface).expect("variant").to_owned();
     let options = rerbr_car_physics::BuildOptions { variant: Some(variant), ..Default::default() };
-    figures(&mut rerbr_car_physics::build_with(&spec, options).expect("builds"))
+    Some(figures(&mut rerbr_car_physics::build_with(&spec, options).expect("builds")))
 }
 
 #[test]
@@ -99,7 +94,7 @@ fn the_synthetic_cars_figures_match_the_hand_computation() {
 
 #[test]
 fn the_golf_tarmac_figures_are_the_validated_ones() {
-    let f = golf("tarmac");
+    let Some(f) = golf("tarmac") else { return };
     eprintln!("{f:#?}");
     assert!(f.static_load.iter().all(|l| l.is_finite() && *l > 0.0));
     assert!(f.axles.iter().all(|a| [a.wheel_rate, a.sprung_mass, a.ride_frequency, a.roll_stiffness]
@@ -123,7 +118,7 @@ fn the_golf_tarmac_figures_are_the_validated_ones() {
 
 #[test]
 fn the_golf_gravel_figures_are_finite() {
-    let f = golf("gravel");
+    let Some(f) = golf("gravel") else { return };
     eprintln!("{f:#?}");
     assert!(f.cg_height.is_finite() && f.static_stability_factor.is_finite());
     assert!(f.axles.iter().all(|a| a.ride_frequency.is_finite() && a.ride_frequency > 1.0 && a.ride_frequency < 3.5));
@@ -134,8 +129,9 @@ fn the_golf_gravel_figures_are_finite() {
 /// a degree and leaves the rear's.
 #[test]
 fn the_golf_s_wheels_stand_at_the_stated_camber_and_toe() {
+    let Some(golf) = checks_spec() else { return };
     let build = |camber: f64, toe: f64| {
-        let mut spec = golf_spec();
+        let mut spec = golf.clone();
         spec.axles[0].static_camber_deg = Some(camber);
         spec.axles[0].static_toe_deg = Some(toe);
         let mut car = rerbr_car_physics::build(&spec).expect("builds");

@@ -18,8 +18,11 @@ pub struct BuiltDiff {
     pub throttle_map: Vec<[f32; 2]>,
     pub brake_map: Vec<[f32; 2]>,
     pub speed_map: Vec<[f32; 2]>,
-    /// Viscous coupling coefficient, N·m·s/rad (a documented default scaling, see [`defaults`]).
+    /// Viscous coupling coefficient: its torque, N·m, at 1 rad/s of difference.
     pub viscous_coeff: f32,
+    /// How that torque rises with the difference (`dw^this`): 1 for the documented default scaling (see [`defaults`]),
+    /// [`defaults::VISCOUS_EXPONENT`] for a coupling the core rates.
+    pub viscous_exponent: f64,
 }
 
 fn map_at(map: &[[f32; 2]], x: f32) -> f32 {
@@ -38,7 +41,8 @@ fn map_at(map: &[[f32; 2]], x: f32) -> f32 {
 }
 
 impl BuiltDiff {
-    pub(super) fn build(diff: &SpecDiff, peak_torque: f32) -> BuiltDiff {
+    /// `shaft_ratio`: how much faster than the wheels the shafts it joins turn (a centre's, the final drive).
+    pub(super) fn build(diff: &SpecDiff, peak_torque: f32, shaft_ratio: f32) -> BuiltDiff {
         let on = |v: Option<f64>| v.map_or(0.0, |x| x as f32);
         let preload = on(diff.preload_torque).max(0.0);
         let scale_torque = on(diff.scale_torque).max(0.0);
@@ -55,6 +59,15 @@ impl BuiltDiff {
         let points = |c: Option<&rbr_car_spec::car::Curve>| {
             c.map_or_else(Vec::new, |c| c.points.iter().map(|p| [p[0] as f32, p[1] as f32]).collect())
         };
+        let (viscous_coeff, viscous_exponent) = match diff.viscous_torque.filter(|t| t.is_finite() && *t > 0.0) {
+            // Turned to the wheels: the difference and the torque each once through the ratio.
+            Some(rated) => {
+                let n = defaults::VISCOUS_EXPONENT;
+                let at_wheels = f64::from(shaft_ratio).powf(1.0 + n);
+                ((rated * at_wheels / defaults::VISCOUS_RATED_SPEED.powf(n)) as f32, n)
+            }
+            None => (lock_power * peak_torque * defaults::VISCOUS_TIME_S, 1.0),
+        };
         BuiltDiff {
             kind,
             preload,
@@ -64,7 +77,8 @@ impl BuiltDiff {
             throttle_map: points(diff.lock_throttle.as_ref()),
             brake_map: points(diff.lock_brake.as_ref()),
             speed_map: points(diff.lock_speed.as_ref()),
-            viscous_coeff: lock_power * peak_torque * defaults::VISCOUS_TIME_S,
+            viscous_coeff,
+            viscous_exponent,
         }
     }
 
@@ -100,7 +114,13 @@ impl BuiltDiff {
             }
         };
         let viscous = if self.kind == DiffKind::Viscous { f64::from(self.viscous_coeff) * f64::from(dt) } else { 0.0 };
-        Coupling { floor: f64::from(floor) * f64::from(dt), power: power.into(), coast: coast.into(), viscous }
+        Coupling {
+            floor: f64::from(floor) * f64::from(dt),
+            power: power.into(),
+            coast: coast.into(),
+            viscous,
+            exponent: self.viscous_exponent,
+        }
     }
 }
 
@@ -110,16 +130,21 @@ pub(super) struct Coupling {
     power: f64,
     coast: f64,
     viscous: f64,
+    exponent: f64,
 }
 
 impl Coupling {
     /// Required slip for an impulse j. A friction lock sticks up to its limit.
-    /// A viscous coupling can also carry j beyond preload at Δω = (j − preload) / (C dt).
+    /// A viscous coupling can also carry j beyond preload at Δω^n = (j − preload) / (C dt).
     pub(super) fn slip(self, j: f64) -> f64 {
-        if self.viscous > 0.0 {
-            (j - j.clamp(-self.floor, self.floor)) / self.viscous
+        if self.viscous <= 0.0 {
+            return 0.0;
+        }
+        let sheared = (j - j.clamp(-self.floor, self.floor)) / self.viscous;
+        if self.exponent == 1.0 {
+            sheared
         } else {
-            0.0
+            sheared.abs().powf(1.0 / self.exponent).copysign(sheared)
         }
     }
 
@@ -148,5 +173,30 @@ pub(super) fn fixture(kind: DiffKind, preload: f32, lock: f32) -> BuiltDiff {
         brake_map: Vec::new(),
         speed_map: Vec::new(),
         viscous_coeff: 10.0,
+        viscous_exponent: 1.0,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A coupling the core rates carries its rating at 100 rpm between its shafts and half of it at 25; ahead of the final
+    /// drives, the wheels see the difference divided by the ratio and the torque times it.
+    #[test]
+    fn a_rated_coupling_carries_its_torque_at_100_rpm() {
+        let spec = SpecDiff { kind: Some(DiffKind::Viscous), viscous_torque: Some(200.0), ..SpecDiff::default() };
+        for ratio in [1.0f32, 3.615] {
+            let coupling = BuiltDiff::build(&spec, 400.0, ratio).coupling(0.0, 0.0, 0.0, 0.01);
+            let r = f64::from(ratio);
+            for (torque, rpm) in [(200.0, 100.0), (100.0, 25.0), (-200.0, -100.0)] {
+                let slip = coupling.slip(torque * r * 0.01) * r * 60.0 / std::f64::consts::TAU;
+                assert!((slip - rpm).abs() < 0.01, "{torque} N m at {slip} rpm");
+            }
+        }
+        // Without a rating, the old rule: linear, 3 s of the lock's share of the peak torque.
+        let spec = SpecDiff { kind: Some(DiffKind::Viscous), lock_power: Some(0.5), ..SpecDiff::default() };
+        let coupling = BuiltDiff::build(&spec, 400.0, 3.615).coupling(0.0, 0.0, 0.0, 0.01);
+        assert!((coupling.slip(6.0) - 1.0).abs() < 1e-6 && (coupling.slip(3.0) - 0.5).abs() < 1e-6);
     }
 }

@@ -597,13 +597,23 @@ module docs; drive observations only:
   input filter and controller options, `input.ini` `Invert*Axis`, the `.acm`, `RBRControls.ini`,
   `NGPCarMenu.ini` `SplitCombinedThrottleBrakeAxis`, `DeadzoneByTimeMSecGearShift`.
 
-## H-shifter
+## Shifting
 
-`crates/rbr-input/src/shifter.rs` (opt-in; model, thresholds and grind pitch in its docs), per-car gearbox by car
-name (`[gearbox]`, `rbr-launcher/src/settings.rs`), grind sample `Shifter_Error.wav`
+Two modes (user, 2026-12-24; `Shifting` in `crates/rbr-input/src/shifter.rs`, the Controls page, `shifting` in
+`[controls]`). Simplified: NGP's direct gears and gear up/down in any car, with the game's clutch help and gear guard;
+the automatic gears are a switch. Realistic: the car's own gearbox and none of the four aids; the control the gearbox does
+not take is refused with a notice. A file from before reads the advanced H-shifter, or the clutch help off, as realistic.
+
+The realistic H-shifter is in the same file (model, thresholds and grind pitch in its docs), per-car gearbox by car
+name (`[gearbox]`, `rbr-launcher/src/settings/mod.rs`), grind sample `Shifter_Error.wav`
 (`rbr-launcher/src/command.rs`). After real gearboxes and iRacing's two-step model (EdRacing's gear shift guide);
-tolerances and rates are tuned, not measured. A car whose spec states its gearbox (`driveline.gearbox_kind`, for an H-pattern
-box with `gear_engagement`) always has that one, over a saved pick (user, 2026-12-23). No RBRControls `CarInfo.ini` lookup (user decision): gvrc's car list
+tolerances and rates are tuned, not measured. Reverse's
+wait in a synchro box (1.5 s from idle) sits in the 1 to 3 s that makers ask for with the clutch in before an unsynchronised
+reverse (GM bulletin PI0735A: 1 to 2 s; Mitsubishi's and Ford's manuals: 3 s, seen second-hand); no source was found for
+the 400 rpm it goes in within, nor for a dog box's reverse. A car whose spec states its gearbox (`driveline.gearbox_kind`, for an H-pattern
+box with `gear_engagement`) always has that one, over a saved pick (user, 2026-12-23).
+NGP and the game's binding slots stop at sixth. A seventh gear is ours (`Action::Gear7`, gear word 8, for the Sierra's box): read beside
+the poll, held and bound in bits 25 and 26 of the live input record's sixth word, and taken by our car's direct gears only. No RBRControls `CarInfo.ini` lookup (user decision): gvrc's car list
 and packs carry no gearbox type.
 
 ## Test install and recordings

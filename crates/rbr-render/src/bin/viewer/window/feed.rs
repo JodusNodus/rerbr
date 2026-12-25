@@ -13,6 +13,7 @@ use rbr_input::bindings::{Bindings, ACTIONS};
 use rbr_input::controls::Controls;
 use rbr_input::devices::{keyboard_state, Input};
 use rbr_input::ffb::Wheel;
+use rbr_input::shifter::Takes;
 use rbr_input::soft_lock::SoftLock;
 use rbr_render::live::Sender;
 use std::collections::HashSet;
@@ -43,9 +44,8 @@ struct State {
     flags: u32,
     /// The held keys as the keyboard's device state.
     keys: Option<Box<[u8; 256]>>,
-    /// The advanced H-shifter: no direct gear actions, as its shifter selects (an H-pattern car) or the gear up and down
-    /// actions shift (a sequential one).
-    advanced: bool,
+    /// The gear actions the drive takes.
+    takes: Takes,
     /// The last poll: each action's device input and the controls.
     pads: [f32; ACTIONS],
     polled: Controls,
@@ -82,10 +82,10 @@ impl Feed {
     }
 
     /// The frame's controls: their flags are sent once (and cleared here), the rest stand until the next post.
-    pub fn post(&self, controls: &mut Controls, held: &HashSet<KeyCode>, advanced: bool) {
+    pub fn post(&self, controls: &mut Controls, held: &HashSet<KeyCode>, takes: Takes) {
         let mut state = self.shared.lock().unwrap();
         state.flags |= std::mem::take(&mut controls.flags);
-        (state.base, state.advanced) = (*controls, advanced);
+        (state.base, state.takes) = (*controls, takes);
         if let Some(keys) = state.keys.as_mut() {
             keyboard_state(held, keys);
         }
@@ -141,19 +141,17 @@ fn run(
     let mut pads = [0.0; ACTIONS];
     while !stop.load(Ordering::Relaxed) {
         let start = Instant::now();
-        let (sender, base, advanced) = {
+        let (sender, base, takes) = {
             let mut state = shared.lock().unwrap();
             let flags = std::mem::take(&mut state.flags);
             keys.copy_from_slice(state.keys.as_deref().unwrap_or(&[0; 256]));
-            (state.sender.clone(), Controls { flags, ..state.base }, state.advanced)
+            (state.sender.clone(), Controls { flags, ..state.base }, state.takes)
         };
         let mut controls = input.controls(&keys, base, &mut pads);
         if let Some(wheel) = &wheel {
             wheel.set_past_lock(input.past_lock);
         }
-        if advanced {
-            (controls.gears_held, controls.gears_bound) = (0, 0);
-        }
+        takes.keep(&mut controls);
         let now = Instant::now();
         if let Some(script) = script {
             (controls.steering, controls.keys_steer) = (script.steer(now), false);

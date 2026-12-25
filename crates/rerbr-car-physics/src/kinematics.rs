@@ -3,7 +3,7 @@
 //! (m, positive shortening the strut), `s` the rack's travel from centre in the direction that steers right (m, front
 //! corners only). The table is built once from the core's geometry ([`Kinematics::strut`] for a MacPherson strut,
 //! [`Kinematics::wishbone`] for a double wishbone, [`Kinematics::twist_beam`], [`Kinematics::swing_axle`],
-//! [`Kinematics::live_axle`], else [`Kinematics::straight`]); the car's step reads it only ([`Kinematics::at`]).
+//! [`Kinematics::semi_trailing_arm`], [`Kinematics::live_axle`], else [`Kinematics::straight`]); the car's step reads it only ([`Kinematics::at`]).
 //!
 //! The strut is solved from its points as a linkage, not from any simulator's pose functions: the lower arm turns about
 //! its pivot axis, the knuckle carries the lower ball joint, the strut's slide axis (the line through the top mount
@@ -87,6 +87,8 @@ pub enum Source {
     Wishbone,
     /// A half axle turning about its joint at the final drive ([`Kinematics::swing_axle`]).
     SwingAxle,
+    /// An arm turning about its two bushes on the body ([`Kinematics::semi_trailing_arm`]).
+    SemiTrailingArm,
     /// A rigid axle on its links ([`Kinematics::live_axle`]).
     LiveAxle,
 }
@@ -648,6 +650,14 @@ impl Kinematics {
     pub fn swing_axle(points: ArmPoints, q_range: (f32, f32)) -> Result<Kinematics, String> {
         let points = ArmPoints { axis: points.axis.normalize(), ..points };
         Ok(Kinematics::arc(points, q_range, Source::SwingAxle)?.0)
+    }
+
+    /// A semi-trailing arm: the wheel is fixed to it, and both turn about the line through its two bushes on the body. The
+    /// line's sweep in plan and its fall towards the car's middle set the camber and toe gained per metre of rise and the
+    /// roll centre. Travel as [`Kinematics::twist_beam`]'s.
+    pub fn semi_trailing_arm(points: ArmPoints, q_range: (f32, f32)) -> Result<Kinematics, String> {
+        let points = ArmPoints { axis: points.axis.normalize(), ..points };
+        Ok(Kinematics::arc(points, q_range, Source::SemiTrailingArm)?.0)
     }
 
     /// A live axle: the wheel is fixed to a rigid axle with the other one, and moves as both travel. The table's second
@@ -1498,6 +1508,30 @@ mod tests {
             }
             // Hanging, the wheel's top leans out (the shaft points down); compressed it leans in.
             assert!(k.at(-0.08, 0.0).spin_axis.z < -0.15 && k.at(0.08, 0.0).spin_axis.z > 0.09, "left {left}");
+        }
+    }
+
+    /// A level bush line swept 18 degrees, 0.45 m ahead of the wheel in its plane: the wheel gains the camber of a swing arm
+    /// `0.45 / tan 18` long, keeps its toe at rest and moves with neither the other wheel nor the rack.
+    #[test]
+    fn a_semi_trailing_arm_gains_the_camber_its_sweep_gives() {
+        for left in [true, false] {
+            let m = if left { 1.0 } else { -1.0 };
+            let sweep = 18.0f64.to_radians();
+            let points = ArmPoints {
+                pivot: DVec3::new(0.45 - 0.2 * sweep.tan(), 0.53 * m, 0.30),
+                axis: DVec3::new(sweep.sin(), sweep.cos() * m, 0.0) * 3.0,
+                centre: DVec3::new(0.0, 0.73 * m, 0.30),
+                spin_axis: DVec3::Y * m,
+            };
+            let k = Kinematics::semi_trailing_arm(points, (-0.10, 0.10)).unwrap();
+            assert_eq!((k.source, k.is_twist_beam(), k.reads_other_wheel()), (Source::SemiTrailingArm, false, false));
+            let (low, high) = (k.at(-0.01, 0.0).spin_axis, k.at(0.01, 0.0).spin_axis);
+            let camber = f64::from(high.z - low.z) / 0.02;
+            assert!((camber - sweep.tan() / 0.45).abs() < 0.01, "left {left}: {camber} rad/m");
+            assert!((high.x - low.x).abs() < 1e-4, "left {left}: toe {} {}", low.x, high.x);
+            // Rising, the wheel swings forward over the bushes' height or back: here from level, back off neither way first.
+            assert!(k.at(0.0, 0.0).j.x.abs() < 1e-3 && k.at(0.08, 0.0).centre.x > 0.0, "left {left}");
         }
     }
 

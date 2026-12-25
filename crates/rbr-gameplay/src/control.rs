@@ -164,6 +164,8 @@ pub fn ngp(f: &Filtered, current: Option<u32>) -> CarControl {
 
 /// NGP's direct gear actions (R, N, first to sixth: actions 0xd to 0x14, in that order).
 pub const NGP_GEAR_ACTIONS: usize = 8;
+/// The direct gear actions with ours, the seventh gear's, after NGP's.
+pub const GEAR_ACTIONS: usize = NGP_GEAR_ACTIONS + 1;
 /// A direct gear action's value above this selects its gear (`0x10146ecc`, 0.999).
 pub const NGP_GEAR_PRESS: f32 = 0.999;
 /// The IGNITION action's value above this holds the ignition (`0x10006e50`, `0x101459d0`, 0.99): NGP's poll reads it
@@ -180,7 +182,7 @@ const FIRST_GEAR: u32 = 2;
 ///   byte the gear word plus one); with an action bound but none held and neutral unbound, neutral is selected. Each
 ///   poll selects again; the handler drops a selection of the gear in use ([`ngp`]).
 /// - With one: a gear down in first gear is dropped when neutral is bound.
-pub fn ngp_direct_gears(flags: u32, gear: u8, actions: [Option<f32>; NGP_GEAR_ACTIONS], gear_in_use: u32) -> (u32, u8) {
+pub fn ngp_direct_gears(flags: u32, gear: u8, actions: &[Option<f32>], gear_in_use: u32) -> (u32, u8) {
     let neutral_bound = actions[1].is_some();
     if flags & 0x03 == 0 {
         if let Some(k) = actions.iter().position(|v| v.is_some_and(|v| v > NGP_GEAR_PRESS)) {
@@ -327,29 +329,29 @@ mod tests {
         let mut actions = [Some(0.0); NGP_GEAR_ACTIONS];
         actions[3] = Some(1.0);
         actions[5] = Some(1.0);
-        assert_eq!(ngp_direct_gears(0x20, 0, actions, 1), (0x24, 4), "second gear: word 3, byte 4");
+        assert_eq!(ngp_direct_gears(0x20, 0, &actions, 1), (0x24, 4), "second gear: word 3, byte 4");
         actions[3] = Some(NGP_GEAR_PRESS);
-        assert_eq!(ngp_direct_gears(0, 0, actions, 1), (0x04, 6));
+        assert_eq!(ngp_direct_gears(0, 0, &actions, 1), (0x04, 6));
         actions[0] = Some(1.0);
-        assert_eq!(ngp_direct_gears(0, 0, actions, 1), (0x04, 1), "reverse first");
+        assert_eq!(ngp_direct_gears(0, 0, &actions, 1), (0x04, 1), "reverse first");
         // None held: nothing with neutral bound, neutral without.
         let none = [Some(0.0); NGP_GEAR_ACTIONS];
-        assert_eq!(ngp_direct_gears(0, 7, none, 4), (0, 7));
+        assert_eq!(ngp_direct_gears(0, 7, &none, 4), (0, 7));
         let mut no_neutral = none;
         no_neutral[1] = None;
-        assert_eq!(ngp_direct_gears(0, 7, no_neutral, 4), (0x04, 2));
-        assert_eq!(ngp_direct_gears(0, 7, [None; NGP_GEAR_ACTIONS], 4), (0, 7), "nothing bound");
+        assert_eq!(ngp_direct_gears(0, 7, &no_neutral, 4), (0x04, 2));
+        assert_eq!(ngp_direct_gears(0, 7, &[None; NGP_GEAR_ACTIONS], 4), (0, 7), "nothing bound");
     }
 
     /// `0x1003c4f6`: a sequential shift skips the scan; a gear down from first is dropped with neutral bound.
     #[test]
     fn ngp_direct_gears_keep_sequential_shifts() {
         let held = [Some(1.0); NGP_GEAR_ACTIONS];
-        assert_eq!(ngp_direct_gears(0x01, 0, held, 2), (0x01, 0));
-        assert_eq!(ngp_direct_gears(0x02, 0, held, 2), (0x00, 0));
-        assert_eq!(ngp_direct_gears(0x02, 0, held, 3), (0x02, 0));
+        assert_eq!(ngp_direct_gears(0x01, 0, &held, 2), (0x01, 0));
+        assert_eq!(ngp_direct_gears(0x02, 0, &held, 2), (0x00, 0));
+        assert_eq!(ngp_direct_gears(0x02, 0, &held, 3), (0x02, 0));
         let mut no_neutral = held;
         no_neutral[1] = None;
-        assert_eq!(ngp_direct_gears(0x02, 0, no_neutral, 2), (0x02, 0));
+        assert_eq!(ngp_direct_gears(0x02, 0, &no_neutral, 2), (0x02, 0));
     }
 }

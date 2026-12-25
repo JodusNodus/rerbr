@@ -6,24 +6,12 @@ import engines
 
 RATE = 44100
 
-# runner: metres from valve to mouth; q: the ring's sharpness; hiss: the turbulence's share; box: the airbox's low-pass, Hz
-# (none: open trumpets); mouth: the trumpets' or snorkel's distance apart, metres.
-INTAKES = {
-    "golf": dict(runner=0.42, q=5, hiss=0.30, box=900, valves_open=(-28, 238)),
-    "a110": dict(runner=0.36, q=9, hiss=0.55, box=None, valves_open=(-36, 252)),
-    # A turbo's inlet is heard through its compressor and the intercooler: dull.
-    "i3t": dict(runner=0.40, q=4, hiss=0.35, box=600, valves_open=(-14, 226)),
-    "i4": dict(runner=0.30, q=9, hiss=0.55, box=2200, valves_open=(-38, 256)),
-    "i4t": dict(runner=0.38, q=4, hiss=0.35, box=600, valves_open=(-16, 230)),
-    "boxer4t": dict(runner=0.38, q=4, hiss=0.35, box=600, valves_open=(-14, 230)),
-    "i5t": dict(runner=0.36, q=4, hiss=0.35, box=600, valves_open=(-20, 236)),
-    "i6": dict(runner=0.30, q=8, hiss=0.50, box=None, valves_open=(-32, 252)),
-    "v8": dict(runner=0.34, q=6, hiss=0.40, box=1200, valves_open=(-28, 246)),
-}
+# [intake]: runner: metres from valve to mouth; q: the ring's sharpness; hiss: the turbulence's share; box: the airbox's low-pass, Hz
+# (none: open trumpets; a turbo's inlet is heard through its compressor and the intercooler: dull); valves_open: degrees of the crank.
 
 
 def loop(car, rpm, cycles, seed):
-    c = INTAKES[car]
+    c = car["intake"]
     rng = np.random.default_rng(seed)
     n = int(round(cycles * 120 / rpm * RATE))
     phase = np.arange(n) / n * cycles
@@ -51,7 +39,7 @@ def loop(car, rpm, cycles, seed):
         rough = white() * np.abs(q) ** 1.5 * c["hiss"] * 6
         out += np.fft.irfft(np.fft.rfft(change / 40 + rough / 6) * h, n)
     s = np.fft.rfft(out)
-    if c["box"]:
+    if "box" in c:
         s *= 1 / (1 + (1j * f / c["box"])) ** 2 * (1 + 1.2 / (1 + ((f - 170) / 60) ** 2))
     s *= (f / 60) ** 2 / (1 + (f / 60) ** 2) / (1 + (f / 7000) ** 4)
     return np.fft.irfft(s, n)

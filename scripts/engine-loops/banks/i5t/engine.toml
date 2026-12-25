@@ -1,0 +1,55 @@
+# Audi's turbo five (quattro, Sport quattro, 200). All guessed, as typical of its kind.
+name = "turbo five"
+
+[loops]
+seconds = 1.92
+rpms = [1000, 1500, 2000, 2500, 3000, 3500, 4000, 5000, 6000, 7000, 8000]
+
+[engine]
+bore = 79.5
+stroke = 86.4
+rod = 144
+ratio = 8.2
+valves = 2
+inlet = 32
+exhaust = 28
+lift_in = 10
+lift_ex = 10
+dur_in = 246
+dur_ex = 244
+centre_in = 108
+centre_ex = 108
+crank = 17
+flywheel = 6
+plenum = 3.2
+carb = 560
+shared = true
+runner = 11
+order = [1, 2, 4, 5, 3]
+primary = [365, 350, 340, 350, 368]
+level = [1.02, 0.985, 0.97, 0.99, 1.02]
+collector = 12
+redline = 9500
+location = "front"
+spread = 0.55
+turbo = [0.35, 140]
+
+[exhaust]
+line = [
+    [0.6, 0.076, 540, 0],
+    [1.7, 0.076, 500, 0],
+    [0.45, 0.08, 470, 12],
+    [0.4, 0.076, 460, 0],
+]
+
+[intake]
+runner = 0.36
+q = 4
+hiss = 0.35
+box = 600
+valves_open = [-20, 236]
+
+[cabin]
+boom_hz = 110
+ext = 0.12
+wander = 0.004

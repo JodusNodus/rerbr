@@ -60,6 +60,9 @@ fn hop_theory(ms: f64, mu: f64, kw: f64, c: f64, kt: f64, ct: f64) -> (f64, f64)
 /// decay against the quarter car's, at the game's step and at 2 ms.
 #[test]
 fn w1_wheel_hop_frequency_and_damping() {
+    if no_car() {
+        return;
+    }
     // A twentieth of the stock damping (which is heavy at the wheel: the hop rings out in two cycles).
     let (spec, mut car) = golf_damped(0.05);
     let p = params_of(&mut car, spec.clone());
@@ -120,6 +123,9 @@ fn w1_wheel_hop_frequency_and_damping() {
 /// spring, and come to rest at the ride height and loads of a car that was placed on the plane.
 #[test]
 fn w2_drop_lands_and_settles_at_the_static_ride() {
+    if no_car() {
+        return;
+    }
     let mut rest_car = golf();
     rest(&mut rest_car, 3.0);
     let (z_rest, loads_rest) = (rest_car.pose().position[2], rest_car.wheels().map(|w| f64::from(w.load)));
@@ -163,6 +169,9 @@ fn w2_drop_lands_and_settles_at_the_static_ride() {
 /// loads, the wheel loads peaking under the tyre-and-hub's response (never above 6 times static).
 #[test]
 fn w3_step_up_settles_30mm_higher_at_the_same_loads() {
+    if no_car() {
+        return;
+    }
     let mut car = golf();
     let mut plane = Plane { h: 0.0 };
     car.place(placed_pose(&car));
@@ -188,6 +197,9 @@ fn w3_step_up_settles_30mm_higher_at_the_same_loads() {
 #[test]
 #[ignore = "a timing, run on demand"]
 fn step_cost() {
+    if no_car() {
+        return;
+    }
     let mut car = golf();
     car.place(placed_pose(&car));
     let control = CarControl { throttle: 1.0, ..Default::default() };
@@ -205,6 +217,9 @@ fn step_cost() {
 /// Average front load difference over the same 7 ms of roll, refining the outer step.
 #[test]
 fn wheel_loads_follow_body_roll_within_a_step() {
+    if no_car() {
+        return;
+    }
     fn load_difference(parts: usize) -> f32 {
         let mut car = golf();
         rest(&mut car, 2.0);

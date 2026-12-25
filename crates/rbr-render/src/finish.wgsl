@@ -9,10 +9,14 @@
 // lacquer its `min` alone; a flock's times its fuzz (`finish_fuzz`). It mirrors the surroundings (`paint_surroundings`:
 // the cube drawn at the car, else the probes), white or in the material's colour, sharp (`FINISH_BLUR.x` of the cube's
 // levels) or soft (`.y`), over the lit texel in linear light; in the cabin only where it sees out of the windows
-// (`cabin_open`). The sun's highlight is the Phong lobe `pow(R.L, power)` at the same strength in the Phong colour (in
-// the cabin `CABIN_PHONG` of the sun, as DiRT halves its interior's diffuse sun), with a flock's fuzz lit white and a
-// carbon's fibres' highlight.
+// (`cabin_open`), the less of them the softer. The sun's highlight is the Phong lobe `pow(R.L, power)` at the same
+// strength in the Phong colour (in the cabin `CABIN_PHONG` of the sun, as DiRT halves its interior's diffuse sun), with
+// a flock's fuzz lit white and a carbon's fibres' highlight.
 const FINISH_BLUR: vec2<f32> = vec2<f32>(0.5, 3.5);
+// The open share from which a cabin's face mirrors the outside and to which it does in full (`finish_mirror`).
+const CABIN_MIRRORED: vec2<f32> = vec2<f32>(0.2, 0.8);
+// The reflectance facing the eye from plastics and lacquers to metals.
+const CABIN_METAL: vec2<f32> = vec2<f32>(0.1, 0.4);
 const CABIN_PHONG: f32 = 2.0;
 const EXTERIOR_PHONG: f32 = 0.2;
 // A flock's fibres (`interior_flock.fx`'s noise map, ours a value noise): cells per uv over its `NoiseSize`.
@@ -87,7 +91,23 @@ fn finish_mirror(v: VertexOut, n: vec3<f32>, view: vec3<f32>, gloss: f32, open: 
         let rough = finish_roughness();
         level = clamp(0.65 + 5.0 * rough - 1.15 * (gloss - (1.0 - rough)), 0.65, 5.5);
     }
-    let seen = paint_surroundings(r, level);
+    var share = open;
+    if (!exterior_finish()) {
+        // The windows are known as a cone alone. What a face mirrors that sees partly out is either a window or the
+        // dark cabin: the less it is known to be a window, the softer, and, but on a metal, which shows nothing else,
+        // under `CABIN_MIRRORED` the fainter. Its plain share was a grey haze over the Saxo's instruments, with a
+        // bright spot outside hard-edged in it.
+        level = mix(max(level, CABIN_LEVELS.x), level, open);
+        let metal = smoothstep(CABIN_METAL.x, CABIN_METAL.y, mode.finish[0].y);
+        share *= mix(smoothstep(CABIN_MIRRORED.x, CABIN_MIRRORED.y, open), 1.0, metal);
+    }
+    var seen = vec3<f32>(0.0);
+    if (exterior_finish()) {
+        seen = paint_surroundings(r, level);
+    } else {
+        // The probes', which hold no sun: the cube's lit the Saxo's battery plate white in the roof's shade.
+        seen = ungraded(cabin_outside(r, level, car_cells()));
+    }
     let grey = vec3<f32>(dot(seen, vec3<f32>(0.2126, 0.7152, 0.0722)));
     var mirror = mix(seen, grey, CABIN_NEUTRAL * environment.w) * environment.rgb;
     if (finish_kind() == 4u) {
@@ -95,7 +115,7 @@ fn finish_mirror(v: VertexOut, n: vec3<f32>, view: vec3<f32>, gloss: f32, open: 
         let gate = clamp(POD_GATE * pow(shaded, vec3<f32>(2.2)), vec3<f32>(0.0), vec3<f32>(1.0));
         mirror = mirror * pow(gate, vec3<f32>(1.0 / 2.2));
     }
-    return vec4<f32>(mirror, clamp(finish_strength(v, n, view, gloss) * open, 0.0, 1.0));
+    return vec4<f32>(mirror, clamp(finish_strength(v, n, view, gloss) * share, 0.0, 1.0));
 }
 
 // `shaded` with the finish's reflection over it, in linear light.

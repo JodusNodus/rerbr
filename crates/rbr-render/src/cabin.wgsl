@@ -21,7 +21,11 @@ const CABIN_SUN_SLOPE: f32 = 2.0;
 // A baked cabin vertex's bounce (`car::cabin_bounce::packed`): rgb the sky's per unit of the sky's light through the
 // glass, a the sun's per unit of the sun's through the glass, toward the sun now (its direction term in the car's model
 // space for the parts kept there, instance bit 0, turned with them as `placed` turns the rest; already turned for the
-// others, `cabin::turned`).
+// others, `cabin::turned`). `cabin_dials` its share of the lit dials' light, from the same words.
+fn cabin_dials(v: VertexIn) -> f32 {
+    return pow(f32(v.sky_dir >> 16u) / 65535.0, 2.0);
+}
+
 fn cabin_bounce(v: VertexIn) -> vec4<f32> {
     let q = vec3<u32>(v.bounce.y, v.bounce.y >> 10u, v.bounce.y >> 20u) & vec3<u32>(1023u);
     let root = vec3<f32>(q) / 1023.0;
@@ -42,7 +46,8 @@ const CABIN_GAUGE: f32 = 2.0;
 // (`renderer::pipelines::PipelineKey::cabin_set`); past 1 each fragment's `specular.y` says.
 override CABIN_SET: u32 = 2u;
 // What `viewer --debug-view` draws on the cabin's interior-set faces (`cabin_debug`, `renderer::DebugView`):
-// 0 the shaded colour, 1 the sky share, 2 the near openness, 3 the contact shading, 4 the irradiance as a grey.
+// 0 the shaded colour, 1 the sky share, 2 the near openness, 3 the contact shading, 4 the irradiance as a grey, 5 the
+// albedo, 6 the sun.
 // A pipeline override, so that the frame without it is built as before.
 override DEBUG_VIEW: u32 = 0u;
 
@@ -143,11 +148,22 @@ const CABIN_SKY_THROUGH: f32 = 0.848;
 // The contact shading's share on the bounce: the bounce comes off the faces nearby, so they hide less of it.
 const CABIN_NEAR_BOUNCE: f32 = 0.5;
 
-// The sun's sheen on the cabin's faces (ours, 2026-11-11): a rough plastic's highlight (`sun_lobe` at
-// `CABIN_HIGHLIGHT.x`), so that a dash, a wheel rim or a sleeve in the sun reads as sunlit; a dark cabin's diffuse
-// light alone (albedo about 0.04) moved a sunlit dash a few steps of 255. At most `CABIN_HIGHLIGHT.y`: the lobe's
-// grazing Fresnel lit the dash white, which had the highlight left out before.
-const CABIN_HIGHLIGHT: vec2<f32> = vec2<f32>(0.5, 0.035);
+// The sun's sheen on the cabin's faces without a finish (ours, 2026-11-11): a rough plastic's highlight (`sun_lobe` at
+// `CABIN_HIGHLIGHT.x`), at most `CABIN_HIGHLIGHT.y`. 0.035 of it until 2026-12-25, as much as a black gives back, when
+// the cabin's albedos were a fifth of real ones and a sunlit dash moved a few steps of 255 without it.
+const CABIN_HIGHLIGHT: vec2<f32> = vec2<f32>(0.5, 0.006);
+// What of a face's albedo its surface mirrors (ours, 2026-12-25), about a dielectric's over the hemisphere: the lifted
+// albedos (`cabin_albedo`) are all a plastic gives back, of which a black's 0.04 is half this. The sky's light comes
+// from all about and gives it back all about; the sun's goes the mirror's way (the sheen, the finish's lobe), and the
+// rest of the face shows what the body under the surface scatters (`cabin_matt`). With the whole of it and the sheen on
+// top a black dash's end in the sun was lighter than the road, where a real one shows about a third of the road's light
+// (albedos 0.04 and 0.15 to 0.2, the dash square to a sun 26 degrees up).
+const CABIN_SURFACE: f32 = 0.04;
+
+// The part of `albedo` the sun gets back from under the surface: half of a black's 0.04, a white's 0.95.
+fn cabin_matt(albedo: vec3<f32>) -> vec3<f32> {
+    return albedo * albedo / (albedo + CABIN_SURFACE);
+}
 
 fn cabin_day_lit(colour: vec3<f32>, v: VertexOut, n: vec3<f32>, view: vec3<f32>, shadowed: f32, under_cloud: f32, outside: vec4<f32>, gloss: f32, fibre: vec3<f32>) -> vec3<f32> {
     let ndl = cabin_sun(v, n, shadowed, under_cloud, outside);
@@ -162,10 +178,13 @@ fn cabin_day_lit(colour: vec3<f32>, v: VertexOut, n: vec3<f32>, view: vec3<f32>,
         around += frame.day_sky.rgb * (0.10 * ink);
     }
     around = mix(around, vec3<f32>(dot(around, vec3<f32>(0.2126, 0.7152, 0.0722))), CABIN_NEUTRAL);
-    var albedo = cabin_albedo(colour, v);
+    around += dial_light(v);
+    let albedo = cabin_albedo(colour, v);
+    var matt = albedo;
     var sheen = vec3<f32>(0.0);
     var inward = vec3<f32>(0.0);
     if (v.specular.y < CABIN_GAUGE) {
+        matt = cabin_matt(albedo);
         if (ndl > 0.0 && finished()) {
             // The sun past the shadows alone: the lobes take their own angles.
             let weight = select(CABIN_PHONG, EXTERIOR_PHONG, exterior_finish());
@@ -208,7 +227,7 @@ fn cabin_day_lit(colour: vec3<f32>, v: VertexOut, n: vec3<f32>, view: vec3<f32>,
             cover = sky_lit * dark * clear * upper * (0.007 + 0.014 * shade);
         }
     }
-    return pow((albedo + inward) * around + (albedo * ndl + sheen) * sun + cover, vec3<f32>(1.0 / 2.2));
+    return pow((albedo + inward) * around + (matt * ndl + sheen) * sun + cover, vec3<f32>(1.0 / 2.2));
 }
 
 // The window's and the bounce light's colour, `CABIN_NEUTRAL` of it taken out (ours, 2026-11-12): in shade the sky's
@@ -235,6 +254,19 @@ const CABIN_INWARD: f32 = 0.012;
 // dials' faces at the display's 2.2, as drawn.
 const CABIN_ALBEDO_LEAST: f32 = 0.01;
 
+// The lit dials' light on the cabin about them from dusk (ours): the light of the lit printing on a face, baked per
+// vertex (`car::cabin::bounce::Dial`), at the brightness the dials show (`backlit`) and in their colour
+// (`frame.cabin.y`, 8 bits a channel). The dials are drawn as bright as they read best, more than they give the cabin:
+// `DIAL_SPILL` of it lights the binnacle and the wheel's rim faintly and leaves the road's view alone (2026-12-24).
+const DIAL_SPILL: f32 = 0.25;
+
+fn dial_light(v: VertexOut) -> vec3<f32> {
+    let level = select(frame.dusk.w, 1.0, frame.night.x != 0.0);
+    let bits = u32(frame.cabin.y);
+    let dash = vec3<f32>(vec3<u32>(bits >> 16u, bits >> 8u, bits) & vec3<u32>(255u)) / 255.0;
+    return dash * (DIAL_SPILL * level * v.sky.y * pow(DIAL_LUMINANCE * pre_exposure(), 2.2));
+}
+
 // The albedo a cabin face shades with, from its texel `colour`.
 fn cabin_albedo(colour: vec3<f32>, v: VertexOut) -> vec3<f32> {
     if (v.specular.y >= CABIN_GAUGE) {
@@ -247,8 +279,9 @@ fn cabin_albedo(colour: vec3<f32>, v: VertexOut) -> vec3<f32> {
 
 // One term of the cabin's light (`DEBUG_VIEW`) as a display grey 0..1: the vertex's open sky share (1), its near
 // openness (2), the screen-space contact shading it reads (3), its irradiance (4) as a luminance, mapped so a face
-// lit like open sky reads mid-grey: half of its share of the open sky's light (`frame.day_sky`), or its albedo's
-// luminance (5). `post.wgsl` passes the grey through unexposed and untonemapped, so it reads as drawn.
+// lit like open sky reads mid-grey: half of its share of the open sky's light (`frame.day_sky`), its albedo's
+// luminance (5) or the sun past the glass on it (6). `post.wgsl` passes the grey through unexposed and untonemapped, so
+// it reads as drawn.
 fn cabin_debug(colour: vec3<f32>, v: VertexOut, n: vec3<f32>, shadowed: f32, under_cloud: f32, outside: vec4<f32>) -> f32 {
     if (DEBUG_VIEW == 1u) {
         return clamp(1.0 - v.specular.z, 0.0, 1.0);
@@ -263,7 +296,11 @@ fn cabin_debug(colour: vec3<f32>, v: VertexOut, n: vec3<f32>, shadowed: f32, und
     if (DEBUG_VIEW == 5u) {
         return dot(cabin_albedo(colour, v), luma);
     }
-    let e = cabin_irradiance(v, n, cabin_sun(v, n, shadowed, under_cloud, outside), shadowed, under_cloud, outside);
+    let sun = cabin_sun(v, n, shadowed, under_cloud, outside);
+    if (DEBUG_VIEW == 6u) {
+        return clamp(sun, 0.0, 1.0);
+    }
+    let e = cabin_irradiance(v, n, sun, shadowed, under_cloud, outside);
     return clamp(dot(e, luma) / max(dot(frame.day_sky.rgb, luma), 1e-4) * 0.5, 0.0, 1.0);
 }
 
@@ -329,7 +366,9 @@ fn cabin_irradiance(v: VertexOut, n: vec3<f32>, ndl: f32, shadowed: f32, under_c
         // Only the road ahead gets the cabin's headlight boost. The small red
         // patch behind the car would otherwise flood the cage through the roof.
         let road = lamp_ground(v.world, n, false, 1.0 / CABIN_LAMP_LIGHT);
-        e += CABIN_LAMP_LIGHT * level * sky * lamp_lux(road) * frame.day_sun.w / SKY_PI;
+        // A face turned down has the car's floor and dash under it, not the lit road: only what it sees out that way.
+        let open = mix(1.0, cabin_open(seen, sky, normalize(frame.bounce[0].xyz - v.world)), smoothstep(0.0, 0.5, -n.y));
+        e += CABIN_LAMP_LIGHT * level * sky * open * lamp_lux(road) * frame.day_sun.w / SKY_PI;
     }
     if (mode.fresnel.z != 0.0) {
         let open = frame.day_sky.rgb * open_sky_light(n, n) * outside.rgb + frame.day_sun.rgb * max(dot(n, to_sun), 0.0) * (1.0 - shadowed) * outside.a * cloud;
@@ -439,19 +478,25 @@ fn cabin_seen(v: VertexOut) -> vec3<f32> {
 }
 
 // How much of what lies outside along `dir` a vertex that sees the sky by `seen` with the open share `share` sees: the
-// open directions taken as a cone about `seen`, as wide as the share (a cosine-weighted cone of half angle a holds
-// sin(a)^2 of the hemisphere), with a soft edge.
+// open directions taken as spread over a cone about `seen`, as wide as they lie apart. A cosine-weighted cone whose
+// half angle has the cosine c holds 1 - c^2 of the hemisphere, and the mean of its directions is 2/3 (1 + c + c^2) /
+// (1 + c) long: from 2/3, the whole hemisphere, to 1, a narrow window. Of a cone that holds more than the share (two
+// side windows and the roof between them) only that much is open.
 fn cabin_open(seen: vec3<f32>, share: f32, dir: vec3<f32>) -> f32 {
     let length = length(seen);
     if (length < 1e-4) {
         return 0.0;
     }
-    let edge = sqrt(clamp(1.0 - share, 0.0, 1.0));
-    return smoothstep(edge - CABIN_OPEN_EDGE, edge + CABIN_OPEN_EDGE, dot(dir, seen / length));
+    let q = clamp(1.5 * length / max(share, 1e-4) - 1.0, 0.0, 0.5);
+    let edge = 0.5 * (q + sqrt(q * q + 4.0 * q));
+    let open = min(share / max(1.0 - edge * edge, CABIN_OPEN_LEAST), 1.0);
+    return open * smoothstep(edge - CABIN_OPEN_EDGE, edge + CABIN_OPEN_EDGE, dot(dir, seen / length));
 }
 
 // The soft edge of `cabin_open`'s cone, in the cosine.
 const CABIN_OPEN_EDGE: f32 = 0.15;
+// What the narrowest cone holds of the hemisphere with that edge.
+const CABIN_OPEN_LEAST: f32 = 0.05;
 
 // The light through the windows of a vertex that sees the sky by `seen` with the open share `share` (ours): what lies
 // outside that way (`cabin_outside`), blurred over the cone the open rays span (`CABIN_LEVELS`: the cube's level for

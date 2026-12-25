@@ -17,7 +17,7 @@ Sources list offers no retail voice; `audio.dat` stays for the other sounds.
 
 ## Official content packs
 
-Direction agreed 2026-12-21, hosting and order 2026-12-24. Steps 1 and 2 are built;
+Direction agreed 2026-12-21, hosting and order 2026-12-24. Steps 1 to 3 are built;
 [docs/packs.md](../docs/packs.md) defines the packs.
 
 - **Contents.** Our own work only: the Golf and Playground first, then other cars, stages and sounds, each a pack with
@@ -48,19 +48,20 @@ Direction agreed 2026-12-21, hosting and order 2026-12-24. Steps 1 and 2 are bui
   and replays do not carry it yet.
 - **Safety.** The catalogue's signature and each archive's SHA-256 are checked before the install, which already keeps
   the working version on failure. Installed content works offline.
-- **Models out of git.** New versions of the car models go to packs (571 MB of rerbr's history is car files on
-  2026-12-24); `car.json` stays here, as the gate drives the Golf.
+- **No car in git here** (user, 2026-12-24). A car's numbers, sound and model are rerbr-cars'; the checks here drive the
+  published Golf (`docs/cars.md` "The checks' car"). 571 MB of rerbr's history was car files on 2026-12-24.
 
 Steps:
 
 1. Done: manifest, `<player>/official/`, the Add's pack kind, `rerbr --pack`, the Golf's and Playground's manifests.
-2. Done but for publishing: the repository, the signed catalogue, the packs in Get more cars and stages with licences and
-   credits, updates, the licences' texts in the archives. Open: `driving` in the times, needed before the first version
+2. Done and published (2026-12-24: the Golf 1.0.0, the Playground 0.41.0): the repository, the signed catalogue, the packs in
+   Get more cars and stages with licences and credits, updates, the gallery, the licences' texts in the archives. No
+   launcher release reads it yet. Open: `driving` in the times, needed before the first version
    that raises it (times without it count as 1).
-   The cars' models are made in rerbr-cars (2026-12-24), whose `./car pack` hands a finished car to `rerbr-content`.
-3. Stop embedding cars (`rerbr-builtin-cars`, `builtin_cars.rs`): a starter set fetched at the first launch with
-   progress, skip and retry, and a full offline download. Until then an installed pack stands for the built-in car. The cars' `car.json`, sources
-   and engine loops then move to rerbr-cars; the Golf's stay here too, as the gate's.
+   The cars are made in rerbr-cars (2026-12-24), whose `./car pack` hands a finished car to `rerbr-content`.
+3. Done (2026-12-24): no built-in cars. The first start offers a starter set (the Golf and the Playground) with progress, skip
+   and retry; the copies earlier versions left are version 0 of their packs (`notes/cameras-hud-launcher.md`). Open: a full
+   offline download, and packs of the other cars earlier versions had built in.
 4. The Spa stages. Before they are published: the credits (SPW, OpenStreetMap, the CC-BY models), and whether Google's
    terms allow what was measured or modelled from Street View (rerbr-tracks' `notes/track-maker.md`).
 

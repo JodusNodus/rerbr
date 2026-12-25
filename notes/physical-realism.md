@@ -277,7 +277,8 @@ cars, no rally figure).
   suspension path. Semi-implicit Euler at the game's step, the hubs in four substeps.
 - A MacPherson strut is solved as a linkage from its points (lower arm, strut slide, tie rod), so camber gain, roll
   centre, bump steer and Ackermann follow from geometry. A car without points gets vertical travel and parallel
-  steer. A twist beam is a trailing-arm pair with a torsional rate in the anti-roll bar. A live rear axle is one rigid
+  steer. A swing axle and a semi-trailing arm turn about the line of their joints. A twist beam is a trailing-arm
+  pair with a torsional rate in the anti-roll bar. A live rear axle is one rigid
   piece on its links, its two hubs coupled, with the final drive's reaction and the propeller shaft's torque on it.
 - Springs, helper springs, bump and droop stops, two-slope dampers and anti-roll bars from the spec; documented
   fallbacks in `defaults.rs` where a car states none.
@@ -357,7 +358,8 @@ locked, torque-biasing with preload and power and coast shares, viscous, mapped 
 | Value | Used | Evidence | Kind |
 | --- | --- | --- | --- |
 | Clutch capacity | 1.6 × peak torque | AP twin cerametallic rally clutch 636 N·m on a 420 N·m Rally2 engine, 1.5 × | measured (catalogue) |
-| Viscous coupling | 3 s × lock × peak torque | VW Syncro coupling 400 N·m at 10 rpm (about 380 N·m·s/rad); real units are degressive with slip | measured at one speed |
+| Viscous coupling, rated (`viscous_torque`, the Sierra) | its torque at 100 rpm × √(slip / 100 rpm) | BMW 325iX coupling on a lathe: 170 N·m at 100 rpm, power 0.35 to 0.6 | measured (owner's bench); the Sierra's rating a guess |
+| Viscous coupling, unrated | 3 s × lock × peak torque | VW Syncro coupling 400 N·m at 10 rpm (about 380 N·m·s/rad); real units are degressive with slip | measured at one speed |
 | Plate differential | max(preload, lock × input / 2) | A measured touring car: 350 N·m + 0.55 × input | proxy |
 | Efficiency fallback | 0.94 FWD, 0.92 RWD, 0.89 AWD | Gearbox bench 92.5-97.5 %, hypoid 93.5-97.5 % | measured components |
 | AWD loss for NGP-sourced cars | 17 % | The 2017-21 World Rally Cars lose 17-20 % from their stated 380 PS (WRC telemetry) | owner decision 2026-11-11 |

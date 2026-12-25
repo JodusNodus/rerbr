@@ -164,8 +164,8 @@ Tests (`live::tests`, with `RBR_DATA`, `RBR_PATCH`, `RBR_RSF`, `RBR_NGP_PHYSICS`
 end rule); the args and launcher refusal tests.
 
 School sweep (2026-12-18, `every_school_lesson_runs_on_the_physical_car`, `#[ignore]`, one line a lesson and car; `RBR_SWEEP_LESSONS`,
-`RBR_SWEEP_NGP=1` and `RBR_SWEEP_STEPS` narrow it; the Golf is the installed built-in `vw-golf-ii-gti-16v-gra` folder, else
-`RBR_GOLF_CAR`): all 17 lessons on the Fiesta Rally2 pack and on the Golf spec car boot with the physical car, take the brief
+`RBR_SWEEP_NGP=1` and `RBR_SWEEP_STEPS` narrow it; the Golf is the checks' car,
+`docs/cars.md`): all 17 lessons on the Fiesta Rally2 pack and on the Golf spec car boot with the physical car, take the brief
 and its confirm, drive on the lesson's own stage and end by the school's rules (the box, the finish marker, a latch) with a
 verdict; none stopped the physical drive, panicked, stuck under the stage or ran on past the 150 000 steps (the longest, 4 and
 16 on 2.5 km, 98 000 to 105 000). The pilot is lesson-aware but no lesson driver, so most end in a failed verdict, as on NGP.
@@ -250,7 +250,7 @@ the same file (nothing is special-cased). The field's times are the pace model's
 `--physics physical --live` takes `--saves`/`--profile`, `--replay-out` and `--replay` (not the headless autopilot's
 saves, `--frames-out`, championships). The launcher's `keeps_records()` is gone: a physical
 drive writes `--save-replay`, `--saves`, `--best-ghost`/`--save-ghost` and logs its time as any physics, under
-`PhysicsId::current("physical")` (0.1.39 since the [wall check](#brake-walls-phys-brake-walls-2026-12-17) counts 0.7 s samples, 0.1.38 since [tyres wear half as fast](tyre-catalogue.md#tyre-wear-2026-12-17-physicstyre-wear), 0.1.37 since a setup states its dampers' fast rates and bump stop packers (`physical-setup.md`) and a rear axle can be a [live one](#live-axle), 0.1.36 since a restart settles on the start's tyres and rally school starts on 60 °C ones, 0.1.35 since the [Golf's drag](physical-car-validation.md#road-cars-the-golfs-drag-and-circuit-gears-0135), 0.1.34 since [an overheated tread wears faster](tyre-catalogue.md#tyre-wear-2026-12-17-physicstyre-wear), 0.1.33 since [the air, the road and the start have a temperature, dry tarmac a soft tyre](tyre-catalogue.md#stage-temperatures-0133) and [worn tyres lose grip](tyre-catalogue.md#tyre-wear-2026-12-17-physicstyre-wear), 0.1.32 since the [A110's tarmac dampers, brakes and engine inertia](physical-car-validation.md#alpine-a110-tarmac-dampers-and-brakes-0132), 0.1.31 since [swing axles](#swing-axle-0131) and their jacking, 0.1.30 since the [Golf's gravel ride](physical-car-validation.md#golf-gravel-ride-0130), 0.1.29 since [the brakes turn their knuckles and the static camber stands at rest](#braked-wheels-and-the-stance-at-rest-0129), 0.1.28 since [a hit's size is its crush](physical-damage.md#crush-how-big-a-hit-is-since-0128-replaces-phase-1s-impulse-per-point) and [wheels meet rocks and kerbs](physical-damage.md#wheels-against-rocks-and-kerbs-since-0128), 0.1.27 since [double wishbones run on their own arms](#double-wishbone-0127), 0.1.26 since [the collision hull stands at the model's origin](physical-car-validation.md#hull-ride-height-0126), 0.1.25 since [NGP's diff locks are converted at import](physical-car-validation.md#ngp-locks-at-import-0125), 0.1.24 since the [quattros' gravel lock](physical-car-validation.md#quattro-gravel-lock-0124), 0.1.23 since [each surface's own wheel pose](physical-car-validation.md#wheel-pose-per-surface-0123), 0.1.20 since [matching imported packs by physics](physical-car-validation.md#gvrc-gravel-comparison-0120), 0.1.19 since the [Physical gravel defaults](physical-car-validation.md#physical-gravel-defaults-0119), 0.1.18 since the [pack wheel and engine input changes](physical-car-validation.md#ngp-pack-defaults-0118), 0.1.17 since the stage-coordinate precision fix, 0.1.16 since gravel displacement and the implicit viscous differential, 0.1.15 since the Golf gravel and tarmac setups, 0.1.14 since the ground seam correction, 0.1.13 since low-speed rolling heat follows the applied torque, 0.1.12 the hub, brake work and gravel changes, 0.1.11 the wheel spin reaction and brake wall frame fixes, 0.1.10 the coupled driveline and chassis integration changes below, 0.1.9 the wheel, driveline and collision fixes; 0.1.8 the road roughness removed (the car moves as at 0.1.6), 2026-12-19; 0.1.7 the road's roughness under the stage mesh; 0.1.6 the Golf's rally top mount, 2026-12-18; 0.1.5 the boot without NGP, the start at the stage's StartLocation, 2026-12-18; 0.1.4 the kinetic grip on hard surfaces; 0.1.3 the ground query's true tree bounds and edge rays and the wheel-load damage rules, 2026-12-18; 0.1.2 damage phases 2-3 and the prop manifold; its line `physical@0.1.0` holds records, times and ghosts, a replay runs only on
+`PhysicsId::current("physical")` (0.1.40 since the Sierra's [semi-trailing arms](#semi-trailing-arm-0140) and rated viscous couplings, 0.1.39 since the [wall check](#brake-walls-phys-brake-walls-2026-12-17) counts 0.7 s samples, 0.1.38 since [tyres wear half as fast](tyre-catalogue.md#tyre-wear-2026-12-17-physicstyre-wear), 0.1.37 since a setup states its dampers' fast rates and bump stop packers (`physical-setup.md`) and a rear axle can be a [live one](#live-axle), 0.1.36 since a restart settles on the start's tyres and rally school starts on 60 °C ones, 0.1.35 since the [Golf's drag](physical-car-validation.md#road-cars-the-golfs-drag-and-circuit-gears-0135), 0.1.34 since [an overheated tread wears faster](tyre-catalogue.md#tyre-wear-2026-12-17-physicstyre-wear), 0.1.33 since [the air, the road and the start have a temperature, dry tarmac a soft tyre](tyre-catalogue.md#stage-temperatures-0133) and [worn tyres lose grip](tyre-catalogue.md#tyre-wear-2026-12-17-physicstyre-wear), 0.1.32 since the [A110's tarmac dampers, brakes and engine inertia](physical-car-validation.md#alpine-a110-tarmac-dampers-and-brakes-0132), 0.1.31 since [swing axles](#swing-axle-0131) and their jacking, 0.1.30 since the [Golf's gravel ride](physical-car-validation.md#golf-gravel-ride-0130), 0.1.29 since [the brakes turn their knuckles and the static camber stands at rest](#braked-wheels-and-the-stance-at-rest-0129), 0.1.28 since [a hit's size is its crush](physical-damage.md#crush-how-big-a-hit-is-since-0128-replaces-phase-1s-impulse-per-point) and [wheels meet rocks and kerbs](physical-damage.md#wheels-against-rocks-and-kerbs-since-0128), 0.1.27 since [double wishbones run on their own arms](#double-wishbone-0127), 0.1.26 since [the collision hull stands at the model's origin](physical-car-validation.md#hull-ride-height-0126), 0.1.25 since [NGP's diff locks are converted at import](physical-car-validation.md#ngp-locks-at-import-0125), 0.1.24 since the [quattros' gravel lock](physical-car-validation.md#quattro-gravel-lock-0124), 0.1.23 since [each surface's own wheel pose](physical-car-validation.md#wheel-pose-per-surface-0123), 0.1.20 since [matching imported packs by physics](physical-car-validation.md#gvrc-gravel-comparison-0120), 0.1.19 since the [Physical gravel defaults](physical-car-validation.md#physical-gravel-defaults-0119), 0.1.18 since the [pack wheel and engine input changes](physical-car-validation.md#ngp-pack-defaults-0118), 0.1.17 since the stage-coordinate precision fix, 0.1.16 since gravel displacement and the implicit viscous differential, 0.1.15 since the Golf gravel and tarmac setups, 0.1.14 since the ground seam correction, 0.1.13 since low-speed rolling heat follows the applied torque, 0.1.12 the hub, brake work and gravel changes, 0.1.11 the wheel spin reaction and brake wall frame fixes, 0.1.10 the coupled driveline and chassis integration changes below, 0.1.9 the wheel, driveline and collision fixes; 0.1.8 the road roughness removed (the car moves as at 0.1.6), 2026-12-19; 0.1.7 the road's roughness under the stage mesh; 0.1.6 the Golf's rally top mount, 2026-12-18; 0.1.5 the boot without NGP, the start at the stage's StartLocation, 2026-12-18; 0.1.4 the kinetic grip on hard surfaces; 0.1.3 the ground query's true tree bounds and edge rays and the wheel-load damage rules, 2026-12-18; 0.1.2 damage phases 2-3 and the prop manifold; its line `physical@0.1.0` holds records, times and ghosts, a replay runs only on
 its exact version). The frame digest of a physical drive is `Physical::digest` (NGP's parked car never changes). A replay
 rebuilds the car from the header's `--car-pack` or `--car-spec` and from its own `.rrp.setup` copy of the drive's setup file
 (any kind of file: `keep_setup` copies bytes; the loader `race::setup_root` reads it), runs the drive's frames and compares
@@ -527,7 +527,7 @@ The physical car is built from the same pack's spec core by one `build_physical_
 `physics/physical/build.rs` (`build_with` with the pairing's tyres and engine). `--out DIR` (default
 `/tmp/rerbr-car-tests`) writes `car-tests.csv` (a `pairing` column) and `car-tests.md` (the bar and the
 subsystem ranking per pairing); `--ct-cars`, `--ct-tests`, `--ct-world stage|flat`, `--ct-noise N`,
-`--ct-tyre` and `--ct-engine` narrow a run; `--ct-spec FILE` builds the physical car from that spec file (ours, with `--ct-cars` naming the NGP pack to compare against; `data/cars/vw-golf-ii-gti-16v-gra`, built from public sources only). `NgpCar::place` stays unimplemented: no boot, pad-start or restart path places the car at an
+`--ct-tyre` and `--ct-engine` narrow a run; `--ct-spec FILE` builds the physical car from that spec file (ours, with `--ct-cars` naming the NGP pack to compare against; rerbr-cars' `cars/vw-golf-ii-gti-16v-gra`, built from public sources only). `NgpCar::place` stays unimplemented: no boot, pad-start or restart path places the car at an
 arbitrary pose (the snapshot restart is bit-exact to the pad start only), so the noise floor's start-pose
 perturbation is omitted and the steering perturbation (one payload step, alternating sign, first 0.1 s of the
 run/motion) stands alone: 8 runs per test on the first car of each layout (Alpine A110 RWD, Audi quattro A2
@@ -620,8 +620,7 @@ Physical page edits the paths (`notes/cameras-hud-launcher.md`). Tests: `rbr-ngp
 
 ### Setup ranges of a car with no NGP data (`golf-ship-physical`, 2026-12-18)
 
-A spec car with no `ngp` namespace (our Golf as `data/cars/vw-golf-ii-gti-16v-gra/car.json` has it; `scripts/build-golf-car.sh --no-ngp OUT` builds
-its folder) gets its Physical page from the spec's own `setup` table: `Physical::new` takes the import of a namespace only where there is one, and
+A spec car with no `ngp` namespace (our Golf as published) gets its Physical page from the spec's own `setup` table: `Physical::new` takes the import of a namespace only where there is one, and
 the spec's ranges win path by path. The Golf states all 29 rows (springs, the four dampers' bump and rebound, the front bar, the spring free length
 (ride height) per variant, camber, toe, pressures, the front share, the front diff's preload and power lock, the final drives), every range **S**, from
 the hardware and the library's parts catalogues, none from a pack (`sources.md` "Setup ranges", the table with the reasoning; test
@@ -635,7 +634,7 @@ What the physical car reads of the namespace: nothing of the core (`rerbr_car_ph
 `MaxTorque_NGP` (NSD1's gear and diff load caps, 1.3 and 13 times it; the core's peak torque without: 217 against 200 on the RSF-filled Golf). Nothing
 else on the physical path reads it (`rbr_ngp_car::key_value` has the one caller). Headless (`--physics physical
 --autopilot`, the Golf, the installed model): RSF 504 38102 steps (266.7 s) and retail 54_E 41985 steps (293.9 s), the trace text byte-identical for
-the filled folder, the same folder with its namespace removed and the spec as the repository has it. Test `golf_spec::a_namespace_changes_nothing_of_the_built_car`.
+the filled folder, the same folder with its namespace removed and the spec as published. Test: rerbr-cars' `golf_spec::a_namespace_changes_nothing_of_the_built_car`.
 
 Where a pack's default setup lands in the core (the import's mapping, Fiesta Rally2; `rerbr-car-physics` reads all
 those fields):
@@ -934,7 +933,7 @@ gravel stiffness above).
 Golf clarity (`phys-golf-ffb`, 2026-12-19): the user finds our Golf "less clear in the tyres" than the reference (RSF Golf pack,
 experimental + `--ffb-tyres`). Measured, nothing changed. Method: `--ct-tests ffb --ct-spec` (pad ramp100, sine1, step15, tarmac and
 gravel; torque x `FFB_LEVEL` 1.15), the autopilot on RSF 504 and 345 at 720 Hz with `RERBR_TRACE_WHEELS=1` (physical, `--car-spec`
-`data/cars/vw-golf-ii-gti-16v-gra/car.json` with sensitivity 115 as the installed car has it) against the reference's `--steer-breakdown`
+rerbr-cars' `cars/vw-golf-ii-gti-16v-gra/car.json` with sensitivity 115 as the installed car has it) against the reference's `--steer-breakdown`
 `levers`, force at the user's percentages (ours 280 / 140, the pack 280 / 180), and the new `scripts/ffb-compare.py DIR --stage
 --clarity REF` (0.3-10 Hz above 8 m/s: R2 of the column torque on the front axle's lateral force Fy, on Fy / Fz, parts' shares of the
 torque's variance, longitudinal part by band). Variants are copies of the car file with `top_mounts[1]` x moved (tan caster x 0.5 m
@@ -1607,9 +1606,9 @@ twist-beam measurement (`notes/vehicle-dynamics-suspension.md` does not cover th
   step's for the probe, the current for the pose); a strut or straight table reads a rack there.
 - Tests (`kinematics.rs`): arc about the pivot (radius and rise), parallel bump gives no roll steer and mirrored sides, roll gives one axle
   yaw from both wheels and flips with the roll, vanishes at the centres' height and flips across it, single-wheel bump equals the same
-  difference as a roll and is linear, J against a finite difference; `tests/golf_spec.rs` builds the Golf's rear as a twist beam.
+  difference as a roll and is linear, J against a finite difference; rerbr-cars' `golf_spec.rs` builds the Golf's rear as a twist beam.
 - Not modelled: the bushes' plan-view angle, the beam's camber change in single-wheel bump beyond the arc's, compliance.
-- Golf II values (`data/cars/vw-golf-ii-gti-16v-gra/sources.md`): the rear has no separate bar, the beam carries the old rear roll guess
+- Golf II values (rerbr-cars' `cars/vw-golf-ii-gti-16v-gra/sources.md`): the rear has no separate bar, the beam carries the old rear roll guess
   (20 kN m/rad, G); the gravel variant no longer has its own rear bar (a beam does not change with the surface).
 
 ## Published-figure front axle and static toe (`physics/golf-setup-defaults`)
@@ -1628,7 +1627,7 @@ twist-beam measurement (`notes/vehicle-dynamics-suspension.md` does not cover th
 - NGP side (`rbr-ngp-car` fill): a kept axle's steering-rod length is solved for the core's static toe beside the
   inclination for the camber (toe has no other key in a kept linkage; caster has no key, NGP's steering axis is its
   linkage's). Surfaces share the tarmac solve (gravel's own camber/toe patch values are not carried, as before for camber).
-- Golf defaults and their sources: `data/cars/vw-golf-ii-gti-16v-gra/sources.md` (camber, toe, caster, KPI, scrub rows).
+- Golf defaults and their sources: rerbr-cars' `cars/vw-golf-ii-gti-16v-gra/sources.md` (camber, toe, caster, KPI, scrub rows).
 
 ## Fidelity round: per-surface body values, anti-roll bars (`physics/car-variant-body`)
 
@@ -1661,7 +1660,9 @@ to 55% released, full by 85%, smoothstep between; `defaults.rs`). Shifts are pha
 + disengage), the engine falling on its own braking toward the next gear's speed; a downshift blips
 (throttle proportional to the error to the target gear's speed, the sources' blip; no cut); at the
 engage phase the gear engages with the clutch's capacity and the throttle passed to the model ramping
-back together (out of neutral there is no cut phase - the pedal is the disconnection). No flare past
+back together (out of neutral there is no cut phase - the pedal is the disconnection). A gear the lever
+selects with the clutch pedal in, or takes out with the throttle lifted, has no phases: the driver's own hand and foot
+time it (`shift.rs` `by_hand`; before 0.1.39 the simulated H-pattern driver's 0.4 s came on top). No flare past
 the pre-shift speed and no bog under the next gear's speed in the unit test (margins 20/30 rad/s).
 The test drivers (`support::Launch`, `rerbr-car-tests`' straight launches) now launch as a driver does:
 revs held by part throttle at 72% of the limit, the clutch pedal worked to hold them under load with a
@@ -1854,6 +1855,18 @@ static camber of its own. NGP has no such linkage: a filled pack keeps the refer
   (`suspension.rs path_ratio`). The Golf's lowest is 0.79 of the load, so it is unchanged.
 - The caliper sits on the half axle's casing, so its torque works through the casing's turn about the axle
   ([braked wheels](#braked-wheels-and-the-stance-at-rest-0129)); the shaft's drive torque reacts at the final drive, on the body.
+
+## Semi-trailing arm (0.1.40)
+
+An axle whose core has `kind` semi-trailing arm and `suspension[w].lower_arm_pivot` and `lower_arm_axis` turns each wheel with its arm
+about the line through the arm's two bushes (`Kinematics::semi_trailing_arm`, `Source::SemiTrailingArm`): the swing axle's arc with the
+line along the arm's bushes instead of through the final drive. The sweep of the line in plan sets the camber and toe the wheel gains
+in bump. Static camber and toe are the axle's own (`axles[1]`), turned in at rest. The final drive stands on the body, so the shafts'
+torque reacts there; the caliper's turns the arm.
+
+- Checked against the arc in closed form (`kinematics.rs`, 0 to 25 deg of sweep) and on the Sierra (rerbr-cars' `sierra_spec.rs`): 0.39 deg of
+  camber a centimetre, roll centre 131 mm. NGP has no such linkage: a filled pack keeps the reference pack's rear.
+- Not done: the bushes' give (toe under braking and side force).
 
 ## Live axle
 
@@ -2252,7 +2265,7 @@ before and after compare. Snow since `physics/snow` ("Snow" below).
   1.02 → 1.23), circle peak g 1.009 → 1.065, steer09 1.013 → 1.127, step-low yaw gain 1.046 → 0.984, step-high 1.007 → 0.933,
   step-high overshoot 0.88 → 1.33, lift dr1 0.79 → 0.48. The braking jump is the default compound's kinetic level (1.04
   on the pad, `brush-ngp` 0.84: `notes/tyre-catalogue.md` "Open"), carried unchanged.
-- Golf (`data/cars/vw-golf-ii-gti-16v-gra`, `--ct-spec`, 64 metrics): experimental 35 → 29, plain 25 → 20; stop 41.9 → 34.0 m
+- Golf (rerbr-cars' `cars/vw-golf-ii-gti-16v-gra`, `--ct-spec`, 64 metrics): experimental 35 → 29, plain 25 → 20; stop 41.9 → 34.0 m
   (NGP 43.3), peak g 1.181 → 1.204 (1.19), step-low yaw gain 213 → 202 (168), overshoot 2.0 → 4.0 % (2.4).
 - `pad-gravel` (plain, flat, 4 cars Alpine, Audi, C2, Golf pack; accel, brake, circle, step): 36 → 39/128 (brake100 ours/NGP
   decel 0.85 → 1.03, circle peak g 0.945 → 0.987).
@@ -2532,7 +2545,8 @@ locks nothing; locked is rigid (the impulse that equalises its outputs' speeds t
 is a slipping clutch between its outputs of `max(preload, x/2 x |carrier torque|)` (a bias ratio
 `(1+x)/(1-x)`, x its power or coast share; NGP floors the transfer at the preload); viscous couples in
 proportion to its end-of-step speed difference above the preload, solved with the brakes and clutch (coefficient `lock_power x peak torque x` a documented default in
-`defaults.rs`, the core has no viscous key); mapped locks up to its preload torque (`*DiffMaxTorque`) times
+`defaults.rs`). A diff that states `viscous_torque`, its torque at 100 rpm between the shafts it joins, follows the square root of the
+difference instead (0.1.40; the centre's shafts turn at the final drive times the wheels); mapped locks up to its preload torque (`*DiffMaxTorque`) times
 the largest of its throttle, brake and speed map values. Every coupling passes torque from the faster
 output to the slower, never past equal that step (`driveline`'s unit test). Left-foot centre maps stay in
 `ngp.*` (the VCU round). The centre diff's handbrake release is in the core (`driveline.diffs.centre.handbrake_release`, a setup value from `CenterDiffHandbrakeRelease`, 1 or 0.5 in the installed packs; absent: never): the centre coupling is off from that pull, as NGP's VCU zeroes the centre lock (`vcu/locks.rs`), so an AWD car's rears lock on the handbrake (Lancer Evo II; with it coupled they dragged the fronts).

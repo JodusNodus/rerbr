@@ -32,7 +32,9 @@ Tests that need game data or recordings skip when their environment variables ar
 
 ### Test data
 
-The default Rust checks and driving gate use repository data. For compatibility checks, copy
+The default Rust checks and driving gate use repository data and one published car, [the checks' car](cars.md#the-checks-car):
+`scripts/checks-car.sh` fetches it once (`scripts/test.sh` and the gates run it), and `RERBR_CHECKS_CAR=FOLDER` names
+another car folder in its place. Without it the tests that need a car skip. For compatibility checks, copy
 `dev.env.example` to `dev.env` and fill in what you have. Worktrees read the main checkout's copy.
 `scripts/compat-check.sh` names the unset variables whose tests skip.
 
@@ -135,7 +137,7 @@ physics lives: [physics-map.md](physics-map.md).
 | [`rbr-btb-writer`](../crates/rbr-btb-writer) | the BTB stage writing the converters share: textures, meshes, road, pacenotes, trees (cards and instanced models), collision checks, preparation | [btb.md](../notes/btb.md) |
 | [`rbr-standalone`](../crates/rbr-standalone) | the physics process: `--live` steps the car for the viewer, `--boot` checks a recording | [physics.md](../notes/physics.md) |
 | [`rbr-engine`](../crates/rbr-engine) | engine models in place of NGP's torque formula: the first part of ReRBR experimental physics (built on NGP 7), opt-in (`--physics experimental`, with the tyre; `experimental-engine` without) | [engine-model.md](../notes/engine-model.md) |
-| [`rbr-tyre`](../crates/rbr-tyre) | tyre models in place of NGP's sliding model of the contact patch, in ReRBR experimental physics (`--physics experimental`) | [tyre-evidence.md](../notes/tyre-evidence.md) |
+| [`rerbr-tyre-model`](../crates/rerbr-tyre-model) | the tyre models' physics of the physical car (`--physics physical`) | [tyre-evidence.md](../notes/tyre-evidence.md) |
 | [`rbr-math`](../crates/rbr-math) | shared vector, quaternion, matrix and x87-compatible math primitives used by physics, gameplay and rendering | [physics.md](../notes/physics.md) |
 | [`rbr-physics`](../crates/rbr-physics) | NGP 7.4.778 physics and the world, including the [step](../crates/rbr-physics/src/step) | [physics.md](../notes/physics.md), [ngp.md](../notes/ngp.md) |
 | [`rerbr-car-physics`](../crates/rerbr-car-physics) | the physical car (`--physics physical`) on the [world–car contract](../crates/rerbr-car-contract) | [physical-car.md](../notes/physical-car.md) |
@@ -144,7 +146,7 @@ physics lives: [physics-map.md](physics-map.md).
 
 | Path | What |
 | --- | --- |
-| `scripts/` | `rust-check.sh`, `gate.sh`, `test.sh`, `heavy.sh`, `fetch-test-data.sh`, `launcher.sh`, `render-shots.py`, `weather-sheet.py`, `grade-chart.py`, `bench.py`, `school-sweep.sh`, `stage-sweep.sh`, `package.sh`, generators of Rust tables (`gen-*.py`), NGP tools |
+| `scripts/` | `rust-check.sh`, `gate.sh`, `test.sh`, `heavy.sh`, `checks-car.sh`, `fetch-test-data.sh`, `launcher.sh`, `render-shots.py`, `weather-sheet.py`, `grade-chart.py`, `bench.py`, `school-sweep.sh`, `stage-sweep.sh`, `package.sh`, generators of Rust tables (`gen-*.py`), NGP tools |
 | `harness/` | Physical's scorecards, pad and grip tests, telemetry, FFB and recording packaging ([README](../harness/README.md)) |
 | `data/` | test data hashes and file lists, the reference shot list, generator inputs |
 | `docs/` | this guide, the install guide, the car folder's definition (`cars.md`), the reference shots and clips |
@@ -207,7 +209,7 @@ server as a user service (`SCCACHE_START_SERVER=1`, `SCCACHE_NO_DAEMON=1`, `SCCA
 spawns it: `scripts/heavy.sh` starts `sccache.service` before taking its lock, since a server spawned inside a run
 would live in the run's memory-capped scope. Optional; without it nothing changes.
 
-CI (`.github/workflows/ci.yml`) runs fmt, clippy and the tests on macOS, Ubuntu and Windows, and on macOS (arm64) the
+CI (`.github/workflows/ci.yml`) runs fmt, clippy and the tests with the checks' car on macOS, Ubuntu and Windows, and on macOS (arm64) the
 published recordings as well. The retail files are not published, so CI skips the tests that need them; run those
 locally.
 
@@ -218,7 +220,7 @@ Some changes need more:
 | renderer, HUD, cameras, launcher | before and after captures (`viewer --screenshot`, `rerbr --screenshot DIR`); for the renderer the [reference shots](#reference-shots) |
 | sound | a short audio render |
 | a file format | a test that parses every retail file it covers |
-| Driving and stage changes | `scripts/gate.sh` checks the built-in Golf on Playground with the limits in `data/playground-gate.csv` and checks two mixed-loop traces for equality. It prints each metric that moved from its baseline in the same file; `--rebaseline` writes the measured values there after a deliberate change. |
+| Driving and stage changes | `scripts/gate.sh` checks the checks' car, a Golf, on Playground with the limits in `data/playground-gate.csv` and checks two mixed-loop traces for equality. It prints each metric that moved from its baseline in the same file; `--rebaseline` writes the measured values there after a deliberate change. |
 | NGP port, its world or its step | `./dev ngp-gate [PACK]` replays the fixed Golf controls and compares the state with the Playground baseline. |
 
 ## Physics changes

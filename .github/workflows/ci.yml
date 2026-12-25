@@ -1,4 +1,5 @@
 # fmt, clippy and the tests without game data, on macOS, Ubuntu and Windows. Tests that need data skip (docs/development.md).
+# The checks' car, a published pack (scripts/checks-car.sh), is fetched for the tests and the gate.
 # On macOS the tests also run against the published recordings (scripts/fetch-test-data.sh); the tests that need the
 # retail files still skip.
 name: CI
@@ -37,6 +38,8 @@ jobs:
       - if: matrix.test-data
         shell: bash
         run: scripts/fetch-test-data.sh "$RUNNER_TEMP/test-data" | sed 's/^export //' >> "$GITHUB_ENV"
+      - shell: bash
+        run: scripts/checks-car.sh
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets ${{ matrix.features }} -- -D warnings
       - run: cargo test --workspace ${{ matrix.features }}

@@ -136,7 +136,10 @@ const NEUTRAL: u32 = 1;
 const LUG_ENGINE: f32 = 600.0;
 const LUG_SPEED: f32 = 12.0;
 const FIRST: u32 = 2;
+/// The top gear the driver shifts to in a car with fewer: sixth ([`Driver::top_gear`]).
 const TOP_GEAR: u32 = 7;
+/// The gear words of a car with seven gears.
+const GEAR_WORDS: usize = rbr_recording::gearbox::GEARS;
 /// Steps driven on (braking) after the finish.
 const AFTER_FINISH: u32 = 300;
 /// The car counts as stuck, once it has moved faster than `MOVING` (m/s), while under `STUCK_SPEED` before the finish
@@ -579,7 +582,9 @@ pub struct Driver<'a> {
     /// The run is stuck for good: why.
     pub gave_up: Option<String>,
     /// Per gear: the lowest engine speed per m/s seen.
-    ratio: [f32; TOP_GEAR as usize + 1],
+    ratio: [f32; GEAR_WORDS],
+    /// The highest gear it shifts to: [`TOP_GEAR`], or the seventh in a car that has it.
+    top_gear: u32,
     /// The last control had throttle and no brake.
     pulling: bool,
     /// Physics steps per 1.02 step: the step counts here are 1.02's (7 ms), and NGP steps 1/720 s (5 per 7 ms).
@@ -937,7 +942,8 @@ impl<'a> Driver<'a> {
             wide: 0,
             progress: (0, f32::NEG_INFINITY),
             gave_up: None,
-            ratio: [f32::INFINITY; TOP_GEAR as usize + 1],
+            ratio: [f32::INFINITY; GEAR_WORDS],
+            top_gear: TOP_GEAR,
             pulling: false,
             per: 1,
             physical_car: false,
@@ -1174,6 +1180,11 @@ impl<'a> Driver<'a> {
         Self { physical_car: true, ..self }
     }
 
+    /// The driver of a car with `gears` forward gears: a seventh is shifted to where the car has one.
+    pub fn with_gears(self, gears: i32) -> Self {
+        Self { top_gear: TOP_GEAR.max(gears as u32 + 1).min(GEAR_WORDS as u32 - 1), ..self }
+    }
+
     /// The driver holding full throttle without braking (`--flat-out`, pace measurement) or not.
     pub fn with_flat_out(self, flat_out: bool) -> Self {
         Self { flat_out, ..self }
@@ -1294,7 +1305,7 @@ impl<'a> Driver<'a> {
     /// speed wins or the engine is at the rev limit less `start::LIMIT_MARGIN` (`start::shift_up`);
     /// else past the rev point `up` without wheelspin.
     fn wants_up(&self, sense: &Sense, speed: f32, up: f32, start: bool, spinning: bool) -> bool {
-        if sense.gear < FIRST || sense.gear >= TOP_GEAR {
+        if sense.gear < FIRST || sense.gear >= self.top_gear {
             return false;
         }
         if !start {
@@ -1326,7 +1337,7 @@ impl<'a> Driver<'a> {
     }
 
     fn gear_for(&self, speed: f32) -> u32 {
-        (FIRST..=TOP_GEAR)
+        (FIRST..=self.top_gear)
             .rev()
             .find(|&g| self.ratio[g as usize].is_finite() && self.ratio[g as usize] * speed > SHIFT_DOWN)
             .unwrap_or(FIRST)
@@ -1607,10 +1618,11 @@ impl<'a> Driver<'a> {
                         *held = 1.0;
                     }
                 }
-                let g = sense.gear.min(TOP_GEAR) as usize;
+                let g = sense.gear.min(self.top_gear) as usize;
                 // NGP's clutch help opens the clutch below about 100 rad/s even under a light throttle (`notes/ngp.md`,
-                // "Controls under NGP"), so a run of NGP's steps learns only above the downshift speed.
-                let engaged = !self.is_ngp() || sense.engine > SHIFT_DOWN;
+                // "Controls under NGP"), and so does our car's, so both learn only above the downshift speed: the Sierra
+                // learnt 21 rad/s per m/s for first (its ratio 49) as it pulled away from a hairpin, and stayed in it.
+                let engaged = !(self.is_ngp() || self.physical_car) || sense.engine > SHIFT_DOWN;
                 let rolling = sense.wheels.iter().all(|&w| (w - speed).abs() < ROLLING * speed);
                 if self.pulling
                     && engaged
@@ -1651,14 +1663,17 @@ impl<'a> Driver<'a> {
                         && self.launch_peak > 0.0
                         && step >= self.launch_peak_at + self.steps((PEAK_TIME / STEP_SECONDS) as u32));
                 let launch = !ngp || speed > BOG_SPEED || peaked;
-                let up = if self.flat_out { UP_LIMIT * self.limit } else { SHIFT_UP.min(UP_LIMIT * self.limit) };
+                // A limit run of our car uses the engine's own range: `SHIFT_UP` left the Super 1600's 9000 rpm unused.
+                let own = self.physical_car && self.antilock.is_some();
+                let up = if self.flat_out || own { UP_LIMIT * self.limit } else { SHIFT_UP.min(UP_LIMIT * self.limit) };
+                let down = if own { SHIFT_DOWN * up / SHIFT_UP } else { SHIFT_DOWN };
                 // Flat out on an NGP car with the torque curve: the slip controller replaces the traction cap below,
                 // and the thrust crossover the rev-point shift (`start`).
                 let start = self.flat_out && ngp && self.start.is_some();
                 if start && !self.start_logged {
                     self.start_logged = true;
                     let curve = self.start.as_ref().expect("logged with the curve");
-                    let points = start::shift_points(&curve.knots, &curve.ratios, FIRST, TOP_GEAR, self.limit);
+                    let points = start::shift_points(&curve.knots, &curve.ratios, FIRST, self.top_gear, self.limit);
                     let points = points
                         .iter()
                         .map(|&(g, rpm)| format!("{}>{g} {rpm:.0} rpm", g - 1))
@@ -1692,7 +1707,7 @@ impl<'a> Driver<'a> {
                     } else if (sense.gear < FIRST && launch) || self.wants_up(sense, speed, up, start, spinning) {
                         flags = self.shift(step, SHIFT_GAP, 0x01);
                     } else if sense.gear > FIRST
-                        && (sense.engine < SHIFT_DOWN
+                        && (sense.engine < down
                             || (self.free() && self.pulling && sense.engine < LUG_ENGINE && speed < LUG_SPEED))
                     {
                         flags = self.shift(step, SHIFT_GAP, 0x02);

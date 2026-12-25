@@ -18,6 +18,20 @@ facts and rules with their evidence in one line, no run logs or narratives. Path
 rbr-recomp, the frozen C++98 reconstruction of the 1.02 binaries, which keeps every note as of the split under the
 same paths.
 
+## The repositories
+
+Each thing is changed in one place. The checkouts are side by side in `~/Projects`; each has its own `AGENTS.md`.
+
+| Repository | What is made there |
+| --- | --- |
+| rerbr (this one) | The game, its physics, renderer and launcher. It holds no car |
+| rerbr-cars (private) | The cars, whole: their numbers and the tests of them, engine sounds, models, textures and liveries, the converter and the checker |
+| rerbr-tracks (private) | The stages: the Playground and the Spa rally |
+| rerbr-content (**public**) | Nothing is made there: the finished cars and stages as packs, their pictures and the signed list the launcher reads |
+
+A car goes rerbr-cars → `./car pack` (into rerbr-content) → published; the checks here drive a published one (`docs/cars.md`, "The checks' car"). A stage goes
+rerbr-tracks → `publish.py` in rerbr-content → published. Publishing is always the user's call.
+
 ## Notes
 
 | Area | Note |
@@ -47,8 +61,8 @@ same paths.
 | Tyre catalogue (ours, design): shared tyre types sized by the car's tyre; the brush's response to size, the size law, the kind mapping | `notes/tyre-catalogue.md` |
 | Car model (ours, design): one car description for NGP, our models, AC-style and future physics | `notes/car-model.md` |
 | ReRBR's own cars and stages as versioned packs (ours): the manifest, installing, making one; the publishing plan | `docs/packs.md`; `notes/sources.md` |
-| A car's folder (ours, the definition): layout, naming, the model's contents, budgets, licence; the built-in cars | `docs/cars.md` |
-| Our cars' models (Blender, textures, the converter, `./car build`): their own repository, rerbr-cars | rerbr-cars' `README.md` |
+| A car's folder (ours, the definition): layout, naming, the model's contents, budgets, licence; the checks' car | `docs/cars.md` |
+| Our cars (numbers, sound, Blender models, textures, the converter, `./car build`): their own repository, rerbr-cars | rerbr-cars' `README.md` |
 | Physical car (ours, design): our car physics from the spec's core, the world–car contract, closeness tests against NGP | `notes/physical-car.md` |
 | Physical car damage (ours, design): the game's damage rules on our car, effects as physical parts, punctures, phases | `notes/physical-damage.md` |
 | Physical car damage reviewed (research): measured crashes, kerbs and rocks against real-world evidence, ranked improvements | `notes/physical-damage-review.md` |
@@ -74,7 +88,7 @@ same paths.
 | `crates/rbr-ac-tracks` | Assetto Corsa tracks as BTB stages (experimental): KN5 and AI readers, the import the launcher's Add calls |
 | `crates/rbr-image` | Image decoding (JPEG, PNG, BMP, every DDS layout) and DXT1/DXT5/BC7 encoding with mips, for the renderer and the converters |
 | `crates/rbr-btb-writer` | The BTB stage writing the converters share (experimental): textures, meshes, road, pacenotes, collision checks, stage preparation |
-| `crates/rbr-car-model` | The car model writer our built-in cars' models are made with (`notes/car-model.md`): pieces, styles, the template's model and ini, the shaders file |
+| `crates/rbr-car-model` | The car model writer our cars' models are made with (`notes/car-model.md`): pieces, styles, the template's model and ini, the shaders file |
 | `crates/rbr-dirt-rally` | DiRT Rally stages as BTB stages (experimental): readers of the player's install (PSSG, binary XML, JPAK collision), kept in this crate, and the import on the shared BTB writer |
 | `crates/rbr-math` | Shared vector, quaternion, matrix and x87-compatible math primitives used by physics, gameplay and rendering |
 | `crates/rbr-physics` | Physics ports (1.02 and NGP), `ports.csv` lists them; the step (the runner) on the ports and the typed state in `src/step` |
@@ -87,7 +101,6 @@ same paths.
 | `crates/rbr-engine` | Engine models (ours): the `realistic` model the physical car drives and its calibration from a car's data, the `curve` model (`notes/engine-model.md`) |
 | `crates/rbr-ffb` | Force-feedback models (ours, no NGP state): the road's texture and the physical car's tyre torque; `rbr-standalone`'s `ngp_ffb` feeds NGP's car into them |
 | `crates/rbr-counters` | Work counts for measuring the step and the frame: retired instructions, cycles, allocations |
-| `crates/rerbr-builtin-cars` | The built-in cars' archive the launcher carries, built from `data/cars/`; a crate of its own because the launcher's optimised build copied it per codegen unit |
 | `crates/rerbr-water` | The water map (ours, pure): wetness and standing water per road spot from the `.col`, `.trk` and the weather; road material families |
 | `crates/rerbr-tyre-model` | The tyre models' physics (ours): `brush`, `loose`, `thermal`, `bore`, `tuning` over their own inputs, no `rbr-physics` |
 | `crates/rbr-gameplay` | Gameplay loop: input to car control, tick, stage events, timing, race flow |
@@ -106,7 +119,7 @@ same paths.
 | `RBR_RECORDINGS` | Recorded drives (`drive-*.bin`, RSF sessions); not in git, published set via `scripts/fetch-test-data.sh` |
 | `original/` | Original binaries and game data (gitignored, `SHA256SUMS` only) |
 | `data/` | Test data hashes and file lists, generator inputs |
-| `scripts/` | `rust-check.sh`, `gate.sh` (Playground and the built-in Golf), `ngp-playground-check.sh` (the NGP Golf on Playground), `compat-check.sh` (Rust tests with installed data), `test.sh` (a crate's tests, binaries side by side), `heavy.sh` (the machine-wide queue), `dev-env.sh` (the `dev.env` folders), `render-shots.py` (reference shots, `data/shots.json`), `weather-sheet.py` (local weather reference), `grade-chart.py` (the `viewer --chart` ColorChecker read against its own colours), `bench.py` (worst-case frame rate), `sound-listen.sh` (1.02's sounds against ours on a local page), `school-sweep.sh` (every lesson headless), `stage-sweep.sh` (every RSF stage headless), generators of Rust tables, NGP tools |
+| `scripts/` | `rust-check.sh`, `gate.sh` (the checks' car on Playground), `checks-car.sh` (fetches that car), `ngp-playground-check.sh` (the NGP Golf on Playground), `compat-check.sh` (Rust tests with installed data), `test.sh` (a crate's tests, binaries side by side), `heavy.sh` (the machine-wide queue), `dev-env.sh` (the `dev.env` folders), `render-shots.py` (reference shots, `data/shots.json`), `weather-sheet.py` (local weather reference), `grade-chart.py` (the `viewer --chart` ColorChecker read against its own colours), `bench.py` (worst-case frame rate), `sound-listen.sh` (1.02's sounds against ours on a local page), `school-sweep.sh` (every lesson headless), `stage-sweep.sh` (every RSF stage headless), generators of Rust tables, NGP tools |
 
 Treat `original/`, `build/` and the recordings as local data. Do not commit their contents.
 
@@ -126,8 +139,7 @@ Treat `original/`, `build/` and the recordings as local data. Do not commit thei
 - Never commit game files: no binaries, data, community content or anything extracted from them. The exceptions are
   generated tables of small functional game data (`exe_data.rs`, `lsp_tables.rs`, `prime_lsp.rs`), which let the game
   run on the retail disc's files alone; assets (textures, models, animations, sounds, speech, binaries) are never
-  committed, except our own: built-in cars' models live under `data/cars/<id>/Cars` (`docs/cars.md`; our other own
-  assets under `crates/*/assets`).
+  committed, except our own under `crates/*/assets`. A car's are never here: they are rerbr-cars'.
 
 ## Git hygiene
 

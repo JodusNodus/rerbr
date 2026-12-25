@@ -188,20 +188,19 @@ fn push(pos: vec2<f32>) -> vec3<f32> {
     for (var i = 0; i < 2; i++) {
         let w = step.wipers[i * 2];
         let s = step.wipers[i * 2 + 1];
-        if (s.z == 0.0) {
-            continue;
-        }
         let d = pos - w.xy;
         let r = length(d);
-        if (r < w.z || r > w.w) {
+        if (r == 0.0 || r < w.z || r > w.w) {
             continue;
         }
-        let a = atan2(d.y, d.x) - s.x;
+        // `model::Wiper::parked`.
+        let blade = s.x + s.w / max(r, 1e-3) + s.z * r;
+        let a = atan2(d.y, d.x) - blade;
         let share = (a - TAU * round(a / TAU)) * sign(s.y) / max(abs(s.y), 1e-3);
         let pad = BLADE_PAD / (r * abs(s.y));
         if (share >= min(p0, p1) - pad && share <= max(p0, p1) + pad) {
             let edge = p1 + sign(p1 - p0) * pad * 1.05;
-            let angle = s.x + edge * s.y;
+            let angle = blade + edge * s.y;
             return vec3<f32>(w.xy + r * vec2<f32>(cos(angle), sin(angle)), 1.0);
         }
     }

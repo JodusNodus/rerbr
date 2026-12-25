@@ -214,6 +214,7 @@ pub(crate) fn build_physical_car(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rbr_car_spec::fixture::checks_spec;
     use rbr_ngp_car::player::{with_spec_setup, PLAYER};
 
     const CAR: &str = "Ford_Fiesta_Rally2_ngp7";
@@ -253,17 +254,12 @@ mod tests {
         crate::car_spec::from_pack(&rbr_formats::car_pack::Pack::open(&path).ok()?).ok()
     }
 
-    /// Our Golf (`data/cars`).
-    fn golf() -> rbr_car_spec::car::Car {
-        let cars = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/cars");
-        rbr_ngp_car::read_car(&cars.join("vw-golf-ii-gti-16v-gra/car.json")).unwrap()
-    }
-
     /// The car starts, and restarts, on tyres at the race's tyre temperature, 35 °C unless given and never colder than
     /// its air, as worn as the race says.
     #[test]
     fn the_race_sets_the_tyres_start_temperature_and_wear() {
         use rbr_gameplay::weather::Weather;
+        let Some(spec) = checks_spec() else { return };
         let weather =
             Weather { map: 54, row: None, letter: 0, cloud: 0, cloud_letter: 0, preset: 0, wetness: 0, wear: 0 };
         let race = crate::boot::Race::quick_race(54, 5, 0, weather, Default::default());
@@ -271,7 +267,7 @@ mod tests {
         let preheated = crate::boot::Race { tyre_temp: 60.0, ..race.clone() };
         let hot_day = crate::boot::Race { air_temp: 38.0, tyre_wear: [0.5, 0.25, 0.125, 0.0], ..race.clone() };
         for (race, want) in [(race, 35.0), (preheated, 60.0), (hot_day, 38.0)] {
-            let mut car = build(&race, &RaceCar { spec: golf() }, "curve").unwrap();
+            let mut car = build(&race, &RaceCar { spec: spec.clone() }, "curve").unwrap();
             for _ in 0..2 {
                 for (tread, worn) in car.tread_reports().into_iter().zip(race.tyre_wear) {
                     assert!((tread.unwrap().tread - want).abs() < 1e-9, "{tread:?}, not {want}");
@@ -321,7 +317,7 @@ mod tests {
     /// a setup with no edits builds the default car.
     #[test]
     fn a_changed_setup_builds_a_car_that_reads_it() {
-        for spec in fiesta().into_iter().chain([golf()]) {
+        for spec in fiesta().into_iter().chain(checks_spec()) {
             let (own, plain, same) = (resolved(&spec), built(&spec), built(&with(&spec, &[])));
             assert_eq!(same.corner(0).spring_rate, plain.corner(0).spring_rate);
             assert_eq!(same.gear_ratio(1), plain.gear_ratio(1));
@@ -355,11 +351,11 @@ mod tests {
         assert!(less[0] < 0.9 * plain[0] && less[1] < 0.9 * plain[1], "{less:?} against {plain:?}");
     }
 
-    /// The Golf's core states no pressure, its default setups do: an edited wheel's built tyre follows its setup's, the
-    /// others keep the default setup's.
+    /// The checks' car's core, the Golf's, states no pressure, its default setups do: an edited wheel's built tyre
+    /// follows its setup's, the others keep the default setup's.
     #[test]
     fn a_golf_pressure_step_sets_the_wheel_s_running_pressure() {
-        let spec = golf();
+        let Some(spec) = checks_spec() else { return };
         assert_eq!(spec.corners[0].tyre_pressure, None);
         let pressure = resolved(&spec).corners[0].tyre_pressure.unwrap();
         let tyres =

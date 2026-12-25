@@ -68,8 +68,8 @@ pub fn said(done: &Installed, home: &Path) -> String {
     if done.before.as_ref().is_some_and(|b| b.driving != *driving) {
         text += ". It drives differently: your earlier times were set on the other version";
     }
-    let built_in = *kind == official::Kind::Car && crate::builtin_cars::is_builtin(folder);
-    if !built_in && home.join(own).join(folder).exists() {
+    let own_copy = home.join(own).join(folder);
+    if own_copy.exists() && !official::is_copy(&own_copy) {
         text += &format!(". Your own copy in {own} is used until you remove it");
     }
     text
@@ -215,37 +215,64 @@ mod tests {
         fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// The Golf's pack stands for the built-in Golf while it is installed; a car without its model is refused.
+    /// The copy an earlier ReRBR left in `vehicles/` is version 0 of its pack: driven as it is and listed once, updated
+    /// by the published pack, and removed at the load after that is installed. The player's own folders stay.
     #[test]
-    fn a_car_pack_is_listed_once_over_the_built_in_car() {
+    fn a_car_pack_takes_the_place_of_an_earlier_versions_copy() {
         let dir = crate::test_dir("content-pack-car");
         let (pack, home) = (dir.join("drop"), dir.join("home"));
-        let id = "vw-golf-ii-gti-16v-gra";
-        let cars = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/cars");
-        let golf = fs::read(cars.join(id).join("car.json")).unwrap();
-        write(&pack.join("car.json"), &golf);
-        let about = manifest("1.0.0", 1).replace("\"stage\"", "\"car\"").replace("\"yard\"", &format!("\"{id}\""));
-        write(&pack.join(MANIFEST), about.replace("\"Yard\"", &format!("\"{id}\"")).as_bytes());
+        let car = rbr_car_spec::car::Car::new("One").to_json();
+        write(&pack.join("car.json"), car.as_bytes());
+        let about =
+            manifest("1.0.0", 1).replace("stage", "car").replace("\"yard\"", "\"one\"").replace("Yard\"", "one\"");
+        write(&pack.join(MANIFEST), about.as_bytes());
         assert!(add(&pack, &home, false).unwrap_err().starts_with("the car can't start"));
         assert!(!home.join("official/vehicles").exists());
-        write(&pack.join(format!("Cars/{id}/{id}.sgc")), b"model");
-        let done = add(&pack, &home, false).unwrap();
-        let folder = home.join("official/vehicles").join(id);
-        assert!(!said(&done, &home).contains("Your own copy"));
+        write(&pack.join("Cars/one/one.sgc"), b"model");
 
-        // The built-in Golf is not written while its pack is installed, and one left from before is not listed.
-        write(&home.join("vehicles").join(id).join("car.json"), &golf);
-        write(&home.join("vehicles/mine/car.json"), &golf);
-        assert_eq!(crate::builtin_cars::update(&home, &[]), Vec::<String>::new());
-        assert!(!home.join("vehicles").join(id).join("Cars").exists());
-        let mut catalog = Catalog::default();
-        catalog.add_vehicles(&home.join("vehicles"), &home);
-        catalog.add_pack_cars(&official::Kind::Car.dir(&home), &home);
-        let mut cars: Vec<_> =
-            catalog.all_cars.iter().map(|c| (c.vehicle_folder().unwrap(), &c.pack_version)).collect();
-        cars.retain(|(f, _)| f.ends_with(id) || f.ends_with("mine"));
-        assert_eq!(cars.len(), 2, "{cars:?}");
-        assert!(cars.contains(&(folder.as_path(), &Some(done.now.version.clone()))), "{cars:?}");
+        let vehicles = home.join("vehicles");
+        for folder in ["one", "two", "mine"] {
+            write(&vehicles.join(folder).join("car.json"), car.as_bytes());
+            write(&vehicles.join(folder).join(format!("Cars/{folder}/{folder}.sgc")), b"model");
+        }
+        for copy in ["one", "two"] {
+            write(&vehicles.join(copy).join("builtin-version"), b"0123456789abcdef");
+        }
+        let listed = || {
+            let mut catalog = Catalog::default();
+            catalog.add_vehicles(&vehicles, &home);
+            catalog.add_pack_cars(&official::Kind::Car.dir(&home), &home);
+            assert!(catalog.all_cars.iter().all(|c| c.unavailable().is_none()));
+            let mut cars: Vec<_> = catalog.all_cars.iter().map(|c| (c.key.clone(), c.pack_version.clone())).collect();
+            cars.sort();
+            cars
+        };
+        let car = |folder: &str, version: Option<&str>| (crate::catalog::spec_key(folder), version.map(str::to_owned));
+        let versions = || {
+            let mut packs: Vec<_> = official::installed(&home).into_iter().map(|m| (m.id, m.version)).collect();
+            packs.sort();
+            packs
+        };
+        let packs = |one: &str| [("one".to_owned(), one.to_owned()), ("two".to_owned(), "0".to_owned())];
+        assert_eq!(listed(), [car("mine", None), car("one", Some("0")), car("two", Some("0"))]);
+        assert_eq!(versions(), packs("0"));
+        assert!(official::Manifest::parse(&about).unwrap().newer_than(&official::installed(&home)[0]));
+        official::drop_replaced_copies(&home);
+        assert_eq!(fs::read_dir(&vehicles).unwrap().count(), 3, "no pack is installed");
+
+        let done = add(&pack, &home, false).unwrap();
+        assert!(!said(&done, &home).contains("Your own copy"));
+        for _ in 0..2 {
+            assert_eq!(listed(), [car("mine", None), car("one", Some("1.0.0")), car("two", Some("0"))]);
+            assert_eq!(versions(), packs("1.0.0"));
+            official::drop_replaced_copies(&home);
+            assert!(!vehicles.join("one").exists() && vehicles.join("two").exists() && vehicles.join("mine").exists());
+        }
+        // The player's own car of the pack's name is listed for it, and stays.
+        write(&vehicles.join("one/car.json"), b"{}");
+        assert!(said(&done, &home).contains("Your own copy in vehicles"));
+        official::drop_replaced_copies(&home);
+        assert!(vehicles.join("one/car.json").is_file());
         fs::remove_dir_all(&dir).unwrap();
     }
 }

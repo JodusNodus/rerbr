@@ -227,22 +227,17 @@ mod tests {
 
     #[test]
     fn a_spec_car_takes_its_engine_from_the_core() {
-        let path =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/cars/vw-golf-ii-gti-16v-gra/car.json");
-        let params = EngineParams::for_spec_file(&path).unwrap();
+        let mut spec = rbr_car_spec::car::Car::new("t");
+        // A spec without an engine takes the fallbacks.
+        let bare = EngineParams::for_spec(&spec);
+        assert_eq!((bare.idle_rpm, bare.max_rpm, bare.turbo), (1000.0, 7500.0, false));
+        (spec.engine.idle_rpm, spec.engine.rev_limit_rpm) = (Some(1100.0), Some(8000.0));
+        let params = EngineParams::for_spec(&spec);
         assert_eq!(
             params,
             EngineParams { cylinders: 4, boxer: false, idle_rpm: 1100.0, max_rpm: 8000.0, turbo: false }
         );
         assert_eq!(params.kind(), EngineType::I4);
-        // The 037 has no loops of its own: its compressor is no turbo, so it plays the race four's.
-        let lancia = path.with_file_name("").join("../lancia-rally-037-grb/car.json");
-        assert_eq!(EngineParams::for_spec_file(&lancia).unwrap().kind(), EngineType::I4);
-        // A spec without an engine takes the fallbacks.
-        let mut spec = rbr_car_spec::car::Car::read(&path).unwrap();
-        spec.engine = Default::default();
-        let bare = EngineParams::for_spec(&spec);
-        assert_eq!((bare.idle_rpm, bare.max_rpm, bare.turbo), (1000.0, 7500.0, false));
     }
 
     fn params() -> EngineParams {

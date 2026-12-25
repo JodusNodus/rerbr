@@ -485,6 +485,11 @@ impl Physical {
     pub fn rev_limit_rpm(&self) -> f32 {
         self.car.drive().rev_limit * 30.0 / std::f32::consts::PI
     }
+
+    /// How many forward gears the box has.
+    pub fn top_gear(&self) -> i32 {
+        self.car.top_gear()
+    }
 }
 
 /// Ours (G, presentation): how long the sound's starter word stays up after the starter last turned the engine, s. The
@@ -500,19 +505,12 @@ const GEAR_WORD_HOLD: f32 = 0.03;
 mod tests {
     use super::*;
     use rbr_car_spec::car::Car as SpecCar;
+    use rbr_car_spec::fixture::checks_spec;
     use rbr_world::drive_line::DriveLinePoint;
     use rbr_world::stage::typed::LineEntry;
     use rerbr_car_contract::{BrakeWallHit, CarPhysics, GroundHit, SurfaceRead, WorldQuery};
     use rerbr_car_physics::catalogue;
     use std::cell::Cell;
-
-    /// The committed Golf spec (`data/cars/vw-golf-ii-gti-16v-gra`): built on our car, its unsprung hubs stand
-    /// off its centre of gravity, so its sprung and whole centres differ.
-    fn golf() -> SpecCar {
-        let path =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/cars/vw-golf-ii-gti-16v-gra/car.json");
-        SpecCar::read(&path).expect("the Golf spec reads")
-    }
 
     /// The flat plane with (or without) a brake wall, recording the wall query and the spokes' centre.
     struct WallPlane {
@@ -567,7 +565,7 @@ mod tests {
     /// settle is on the start's tyres.
     #[test]
     fn a_restart_on_worn_tyres_stands_as_the_first_start_did() {
-        let spec = golf();
+        let Some(spec) = checks_spec() else { return };
         let tyres = crate::car_tests::catalogue_tyres(&spec, 0, "tarmac", None).unwrap();
         let car = super::super::build::build_physical_car(&spec, &tyres, "curve", "tarmac", None).unwrap();
         let start = CarPose {
@@ -593,7 +591,7 @@ mod tests {
     /// seat words; a placement leaves neither.
     #[test]
     fn a_shift_clicks_once_and_braking_moves_the_driver() {
-        let spec = golf();
+        let Some(spec) = checks_spec() else { return };
         let height = rerbr_car_physics::build(&spec).expect("the Golf builds").origin_height_at_init();
         let start = CarPose { position: [0.0, 0.0, height], orientation: [0.0, 0.0, 0.0, 1.0], velocity: [0.0; 3] };
         let mut car = physical(&spec, start);
@@ -623,7 +621,7 @@ mod tests {
     /// The dash's oil and voltage are the car's own, the sound's voltage the same one.
     #[test]
     fn the_dash_reads_the_oil_and_the_voltage() {
-        let spec = golf();
+        let Some(spec) = checks_spec() else { return };
         let height = rerbr_car_physics::build(&spec).expect("the Golf builds").origin_height_at_init();
         let start = CarPose { position: [0.0, 0.0, height], orientation: [0.0, 0.0, 0.0, 1.0], velocity: [0.0; 3] };
         let mut car = physical(&spec, start);
@@ -644,7 +642,7 @@ mod tests {
     /// bends is the level's: broken at Realistic, bent at Safe, whole at Off, on the same way.
     #[test]
     fn a_rock_bends_the_arm_of_the_wheel_that_meets_it_by_the_level() {
-        let spec = golf();
+        let Some(spec) = checks_spec() else { return };
         let height = rerbr_car_physics::build(&spec).expect("the Golf builds").origin_height_at_init();
         let start =
             CarPose { position: [0.0, 0.0, height], orientation: [0.0, 0.0, 0.0, 1.0], velocity: [0.0, -16.7, 0.0] };
@@ -685,10 +683,11 @@ mod tests {
 
     /// The wall's clamp on the physical car: queried at the whole car's centre of gravity, its spokes from the
     /// body origin, and its impulse applied at the sprung centre, so the whole centre's velocity into the wall
-    /// is taken out and no torque is added (the twin without the wall steps identically otherwise).
+    /// is taken out and no torque is added (the twin without the wall steps identically otherwise). On the checks' car: its
+    /// hubs stand off its centre of gravity, so its sprung and whole centres differ.
     #[test]
     fn the_wall_impulse_clamps_the_whole_centre_without_torque() {
-        let spec = golf();
+        let Some(spec) = checks_spec() else { return };
         let probe = rerbr_car_physics::build(&spec).expect("the Golf builds");
         let (whole, sprung) = (probe.body().cg, probe.collision_body().cg);
         assert!(

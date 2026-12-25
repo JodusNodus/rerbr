@@ -1,7 +1,7 @@
 # Physical car: validation against textbook mechanics
 
 Does our physical car (`crates/rerbr-car-physics`, with the tyre of `rerbr-tyre-model`) behave like a real car's
-mechanics? Each experiment drives the Golf II GTI 16V Group A spec (`data/cars/vw-golf-ii-gti-16v-gra`, tarmac
+mechanics? Each experiment drives the Golf II GTI 16V Group A spec (rerbr-cars' `cars/vw-golf-ii-gti-16v-gra`, tarmac
 variant, default tyres) on the flat plane and compares a result with a closed form from the literature, computed
 from the spec and the tyre's own curves, never from NGP. Tests: `crates/rerbr-car-physics/tests/validation_*.rs`
 (shared inputs in `tests/validation_support`); run `cargo test -p rerbr-car-physics --test validation_static` etc.
@@ -9,7 +9,7 @@ Findings are `#[ignore]` with the reason on the test (`--include-ignored` runs t
 
 Each experiment has two expectations where they differ: **A**, the theory with the model's own geometry (does the
 code do what its geometry says?), and **B**, with a real Golf's (does it behave like the real car?). The Golf spec
-now has sourced strut points and angled beam bush axes (`data/cars/vw-golf-ii-gti-16v-gra/sources.md`, "Suspension
+now has sourced strut points and angled beam bush axes (rerbr-cars' `cars/vw-golf-ii-gti-16v-gra/sources.md`, "Suspension
 geometry"; grade G, held to the published caster, lock angles and class ranges): the front is a `Strut` table (roll
 centre 112 mm, camber gain -0.030 deg/mm, bump steer ~0, 38 % Ackermann at 16 deg), the rear a trailing-arm twist beam
 (roll centre 99 mm). Before them the front was a `Straight` table (vertical travel, no camber gain, roll centre at the
@@ -69,7 +69,7 @@ Hsu & Gerdes (affine trail); ISO 4138 (steady circle), ISO 7401 (step steer). Th
 4. **Wheel hop is there (W1)**, the hub's mode at 14.6 Hz front with the Golf's stated 250 kN/m tyre (a real car's 10-15 Hz;
    19 Hz at the 500 kN/m default), as the quarter car's, in frequency and damping.
 5. The Golf's points are grade G, so camber, toe and caster change cannot be checked against its real values, only
-   against the class: `tests/golf_geometry.rs` keeps roll centre, camber gain, bump steer, lock angles and roll steer
+   against the class: rerbr-cars' `golf_geometry.rs` keeps roll centre, camber gain, bump steer, lock angles and roll steer
    in their ranges. Camber gain -0.030 deg/mm is the upper end of MacPherson fronts (it follows the roll centre and the
    12.4 deg axis).
 6. Aids and drivelines not covered here: open/LSD split, clutch lock-up (the Golf's front diff is torque-biasing).
@@ -90,7 +90,7 @@ Hsu & Gerdes (affine trail); ISO 4138 (steady circle), ISO 7401 (step steer). Th
 ## Golf inertia and CG height (2026-12-16)
 
 The Golf's yaw inertia came from a box formula (1332 kg m2 running, graded D) and its CG height from a guess (0.47 m
-empty). Both moved onto measured cars, `data/cars/vw-golf-ii-gti-16v-gra/sources.md` rows `inertia` and `cg[2]`:
+empty). Both moved onto measured cars, rerbr-cars' `cars/vw-golf-ii-gti-16v-gra/sources.md` rows `inertia` and `cg[2]`:
 
 - Inertia: Allen 2003's regression on 407 NHTSA cars (`allen-2003-passenger-vehicle-inertia-estimation`: wheelbase,
   track, roof height, weight) at 2.475 m, 1.427 m, 1.405 m, 960 kg gives empty [335, 1423, 1520] kg m2 (box formula
@@ -108,7 +108,7 @@ empty). Both moved onto measured cars, `data/cars/vw-golf-ii-gti-16v-gra/sources
 
 ## Golf handling, rear stepping out and tipping (`physics/golf-handling`, 2026-12-17)
 
-Tool: `crates/rerbr-car-physics/examples/handling_probe.rs` (the closeness manoeuvres on the flat tarmac plane at the pad's friction, catalogue tyre, plus a tilt table) and the headless physical autopilot with `--plan LAT,BRAKE` (m/s²; the default plan is 5, 4, a person at the limit is about 10, 8) which now also prints per-wheel tread temperature and grip, wheel-off steps by wheel and lateral g, the body's greatest tilt and the touches. Golf = `data/cars/vw-golf-ii-gti-16v-gra`, hull on.
+Tool: `crates/rerbr-car-physics/examples/handling_probe.rs` (the closeness manoeuvres on the flat tarmac plane at the pad's friction, catalogue tyre, plus a tilt table) and the headless physical autopilot with `--plan LAT,BRAKE` (m/s²; the default plan is 5, 4, a person at the limit is about 10, 8) which now also prints per-wheel tread temperature and grip, wheel-off steps by wheel and lateral g, the body's greatest tilt and the touches. Golf = rerbr-cars' `cars/vw-golf-ii-gti-16v-gra`, hull on.
 
 **Rear steps out.**
 - Not the tyre temperature on tarmac: RSF 504 at plan 5,4 / 10,8 the tread runs fronts 65-76 / 68-79 °C, rears 55-75 / 62-75 (window 50-90): factor 1.000 everywhere. At a gentle pace on long stages the rears cool under the window: RSF 159 (49 °C, factor 0.996), RSF 179 at plan 5,4 (44-45 °C, 0.972 at the lowest, fronts 1.000), RSF 225 1.000: a FWD rear does little work, so the rear alone loses up to 2.7 % at the coolest point of an 11 minute stage. On gravel (soft type, window 20-60, reference 60) the fronts run 59-90 °C and lose 7-9 % (0.91-0.93), the rears 43-60 °C keep 1.000: that leans to understeer, not oversteer.
@@ -119,13 +119,13 @@ Tool: `crates/rerbr-car-physics/examples/handling_probe.rs` (the closeness manoe
 
 **Tips over.**
 - Rollover on flat ground is not reached by the tyres: static stability factor `track / (2 h)` = 1.427 / (2 x 0.531) = 1.34 (gravel 1.21 at h 0.590); a tilt table (`handling_probe SPEC tilt DEG 3.0`, friction x3 so it tips rather than slides) tips the tarmac Golf between 50 and 52 deg (1.23 g: the rigid 53.3 deg less 2 deg of roll and tyre deflection), the gravel variant between 46 and 48 deg (1.07 g). The peak grip on tarmac is 1.17-1.19 g, 4 % under the tipping point; gravel peak 0.85 g. Ramp steer to full lock at 60-120 km/h: roll 2.5-2.6 deg, no wheel off the ground but the inner rear (64-218 N); J-turn at 100-150 km/h full lock 2.9 deg roll, peak 1.25-1.33 g (origin, includes yaw acceleration) with the inner rear unloaded; sine dwell at 100-150 km/h spins before it rolls (3 deg). The NHTSA 1978-84 VW Rabbit / Jetta SSF is 1.28 / 1.21 (`nhtsa-ssf-trends-809868`): the spec Golf is not tippier than the road car it is built from. The RSF model's own track is 1.546 m (SSF 1.46 on the same CG) against the spec's 1.427 / 1.422 (techracingcars digest): the hull is the model's (1.72 m wide, 4 cm outside the spec's tyre faces, model wheels 6 cm further out per side).
-- Geometry review (2026-12-17, `data/cars/vw-golf-ii-gti-16v-gra/sources.md` "Group A build"): no Group A track, offset or ride height of the Golf II exists in the library or on the open web (the form lists none, the digest prints road figures; the Golf Rallye G60 homologation special has 1.435 / 1.437). Appendix J 1987 Art. 255 5.4 bounds it: wheels free under the bodywork, body width 1676 / 1680 mm at the axles (form items 204), so the track is at most 1.466 / 1.470 m with the 210 mm tyre; set to 1.446 / 1.450 (tyre face 10 mm inside the body; was the road car's 1.427 / 1.422, G), the hubs only (scrub radius 5 -> 14.5 mm, roll inertia 357 -> 366 kg m2 through Allen's Tw^1.94). The CG height stays 0.531 / 0.590 m: cage +25 kg at 0.85 m (+8 mm), stripped trim (+4), ballast on the cockpit floor to the 960 kg minimum (-17) net -5 mm, all G. Tilt table (0.25 deg steps, friction x3): tarmac tips at 51.75 deg (1.257-1.268 g) -> 52.25 deg (1.280-1.292 g); gravel 47.5 deg (1.082-1.091 g) -> 48.0 deg (1.101-1.111 g); tyre peak 1.17-1.19 g tarmac, 0.85 g gravel, so the margin goes from 7 % to 9 % on tarmac: the evidence moves it by 2 %, not more. A CG 0.03 m higher would tip at 1.19-1.20 g (tarmac). Ramp steer 60-120 km/h: roll 2.97 -> 2.88 deg at 120 km/h, inner rear unloaded 165-180 steps (was 177-188); J-turn at 150 km/h roll 2.94 -> 2.85 deg. On the hard plane the gravel variant rolls over (88 deg) in the 100 and 120 km/h ramp steers before and after: its gravel tyre holds 1.7-1.9 g there (the plane is tarmac friction), which is not gravel's 0.85 g.
+- Geometry review (2026-12-17, rerbr-cars' `cars/vw-golf-ii-gti-16v-gra/sources.md` "Group A build"): no Group A track, offset or ride height of the Golf II exists in the library or on the open web (the form lists none, the digest prints road figures; the Golf Rallye G60 homologation special has 1.435 / 1.437). Appendix J 1987 Art. 255 5.4 bounds it: wheels free under the bodywork, body width 1676 / 1680 mm at the axles (form items 204), so the track is at most 1.466 / 1.470 m with the 210 mm tyre; set to 1.446 / 1.450 (tyre face 10 mm inside the body; was the road car's 1.427 / 1.422, G), the hubs only (scrub radius 5 -> 14.5 mm, roll inertia 357 -> 366 kg m2 through Allen's Tw^1.94). The CG height stays 0.531 / 0.590 m: cage +25 kg at 0.85 m (+8 mm), stripped trim (+4), ballast on the cockpit floor to the 960 kg minimum (-17) net -5 mm, all G. Tilt table (0.25 deg steps, friction x3): tarmac tips at 51.75 deg (1.257-1.268 g) -> 52.25 deg (1.280-1.292 g); gravel 47.5 deg (1.082-1.091 g) -> 48.0 deg (1.101-1.111 g); tyre peak 1.17-1.19 g tarmac, 0.85 g gravel, so the margin goes from 7 % to 9 % on tarmac: the evidence moves it by 2 %, not more. A CG 0.03 m higher would tip at 1.19-1.20 g (tarmac). Ramp steer 60-120 km/h: roll 2.97 -> 2.88 deg at 120 km/h, inner rear unloaded 165-180 steps (was 177-188); J-turn at 150 km/h roll 2.94 -> 2.85 deg. On the hard plane the gravel variant rolls over (88 deg) in the 100 and 120 km/h ramp steers before and after: its gravel tyre holds 1.7-1.9 g there (the plane is tarmac friction), which is not gravel's 0.85 g.
 - Hull against the box (same autopilot, RSF 504 and 345, Golf): the box gives the same run: 504 plan 5,4 hull 1764 touch steps, tilt 13.2 deg, 747 wheel-off steps; box 958, 13.1 deg, 613; plan 10,8 hull stuck at the hairpin (3998 m) after 5903 touches, box finishes; 345 plan 8,6 stuck (hull: at 12304 m, wheels hopping over a crest at 4 m/s, the belly resting on it) with both. The Golf's body touches the stage far more than the Fiesta Rally2's on the same stage and plan (504 plan 5,4: 1764 against 6 steps; 345 plan 8,6 4729 against 29), with the box too: lower and shorter-sprung (hull bottom 0.18 m at the nose, 0.27 at the tail over the ground; the Fiesta 0.23-0.26) and a lower tarmac ride (bump gaps 50 / 55 mm). Not a bug in the hull; open: whether the Golf's tarmac and gravel bump gaps (G) are too small for stages.
 - On RSF 504 at plan 12,8 the Golf crashes into the bank at 1650 m (18.6 to 9 m/s in 6 steps, an 11 kN s hull impulse) and rolls to 55 deg; at plan 10,8 it gets beached with all four wheels off the ground at 28 deg at the hairpin (3998 m), which the Fiesta passes with 16 deg. No tip over from tyre force alone in any run.
 
 ## Step-steer yaw overshoot, Golf and Fiesta (2026-12-18)
 
-Question: does the physical car overshoot its yaw rate more than NGP in a step steer at speed? Closeness `step` (ISO 7401: ramp 0.15 s, then held), pad-tarmac, flat, catalogue tyre, plain pairing, noise 0, Golf (`data/cars/vw-golf-ii-gti-16v-gra`) and Fiesta Rally2 (pack car); overshoot = (peak - steady) / steady of the yaw rate, steady over 3-4 s. `step-low` is the steer at 0.4 g, `step-high` the steer at 0.9 of the ramp's peak g (steady g 1.03-1.08 ours, 1.01-1.15 NGP).
+Question: does the physical car overshoot its yaw rate more than NGP in a step steer at speed? Closeness `step` (ISO 7401: ramp 0.15 s, then held), pad-tarmac, flat, catalogue tyre, plain pairing, noise 0, Golf (rerbr-cars' `cars/vw-golf-ii-gti-16v-gra`) and Fiesta Rally2 (pack car); overshoot = (peak - steady) / steady of the yaw rate, steady over 3-4 s. `step-low` is the steer at 0.4 g, `step-high` the steer at 0.9 of the ramp's peak g (steady g 1.03-1.08 ours, 1.01-1.15 NGP).
 
 | Overshoot, % | 80 | 100 | 120 | 140 km/h |
 | --- | --- | --- | --- | --- |
@@ -196,7 +196,7 @@ Isolation on the Golf (spec variants run side by side, the steer re-derived per 
 
 ## Golf surface setups (`physics/golf-surface-setups`, 2026-12-18)
 
-The Golf's three defaults, `default-tarmac`, `default-gravel`, `default-snow` (`data/cars/vw-golf-ii-gti-16v-gra`, rows in `sources.md` "Surface setups"). Method: `rbr-standalone --autopilot --boot --rsf-stage ID --car-spec (ngp-car fill --keep-core) --physics physical --plan LAT,BRAKE` over whole stages (tarmac 504, 179, 159, 189, 191, 164; gravel 345, 158, 180, 181, 128; snow 162, 389, 531, 615), the pads through `--car-tests --stage pad-X --ct-spec --ct-pairing plain --ct-tyre catalogue --ct-noise 0`. The committed autopilot prints no stop hits and does not say what the body touched, so the runs used a local, uncommitted instrument (per-wheel steps on the bump and droop stop, the contact's source: stage ground, scenery hull or prop, touch steps per 100 m; `Contacts.found` made non-test); the numbers below come from it. A stage at the limit is chaotic: a 10 mm or a spring change flips which stage jams, so sums over many runs decide, not one run.
+The Golf's three defaults, `default-tarmac`, `default-gravel`, `default-snow` (rerbr-cars' `cars/vw-golf-ii-gti-16v-gra`, rows in `sources.md` "Surface setups"). Method: `rbr-standalone --autopilot --boot --rsf-stage ID --car-spec (ngp-car fill --keep-core) --physics physical --plan LAT,BRAKE` over whole stages (tarmac 504, 179, 159, 189, 191, 164; gravel 345, 158, 180, 181, 128; snow 162, 389, 531, 615), the pads through `--car-tests --stage pad-X --ct-spec --ct-pairing plain --ct-tyre catalogue --ct-noise 0`. The committed autopilot prints no stop hits and does not say what the body touched, so the runs used a local, uncommitted instrument (per-wheel steps on the bump and droop stop, the contact's source: stage ground, scenery hull or prop, touch steps per 100 m; `Contacts.found` made non-test); the numbers below come from it. A stage at the limit is chaotic: a 10 mm or a spring change flips which stage jams, so sums over many runs decide, not one run.
 
 **Findings.**
 - The Golf's tarmac "touches" are not the ground: RSF 504 plan 5,4 1908 touch steps = 1806 on a prop at the start line (the nose drags it for 100 m; +10 / +20 mm ride: 564 / 461 prop steps) + 102 more; ground-face steps 0. At plans 7,5 and 8,6 the 504 run ends stuck at the 4 km hairpin on hull (scenery) contacts at mid body height after the overshoot (the autopilot overshoots this hairpin in every car; the Fiesta Rally2 passes it at 10,8 where the Golf did not). 179, 159, 189, 191 at 5,4 to 8,6: 0 to 17 ground steps. RSF 164 at 7,5 beaches on a ground slope at 1913 m for the Golf (4724 steps) and the Fiesta alike (3074). Bump stops on tarmac: 0-92 steps per stage on 504, 179, 159, 189, 130-200 on RSF 191 (a bumpy tarmac stage, 0.3 % of its steps); droop stop never. So the stop gaps (G) are not what scrapes it.
@@ -295,7 +295,7 @@ No published 100-0 km/h or launch figure was found for a Group A or Rally4 car o
 
 - With the driver fixed, the layout split is gone: ours leads by 10-20 % to 60 km/h, 5-12 % to 100 km/h and 1-4 % over 400 m, in every layout. Swapping the tyre moves nothing (0-1 %); our curve engine takes 2-4 % off the lead; and with NGP on our brush and engine (`experimental`) the RWD lead is 5 %, so the remainder is bare NGP's own tyre and engine (its sliding tyre spins the driven wheels 40-55 % in first, 208 trace: slip 0.45-0.54 at 0.3-1.0 s; ours 0.41 held by the guard). The experimental pairing's AWD (1.06) and FWD (0.83) split is a different comparison and not read here.
 - Traction limit, ours: a RWD car on the pad (μ_x 1.28, rear share 0.5-0.6 at rest) can launch at `μ g b / (1 - μ h/L)`: M3 E30 0.85 g, 911 SC RS 1.07 g; ours averages 0.84 g (M3, 16.7 m/s in 2.02 s) and 0.91 g (911): at the limit, held there by the slip guard and the clutch; NGP 0.66 g and 0.63 g (old driver), 0.66 and 0.74 g after the fix. The AWD cars (Fiesta 0.86 g, Impreza 0.87 g) use 0.67 of the grip's 1.28 g: clutch- and torque-limited, not traction-limited. The Escort Mk II's NGP launch still stalls with clutch help on (the 0.24).
-- Evidence: Sport quattro 3.1 s (Audi): ours 3.05, NGP 3.38 (1259 kg pack); Polo R WRC 3.9 s (VW, 1200 kg; pack 1401 kg): ours 4.12, NGP 4.33; 911 SC RS 5.0 s (Barth, 960 kg; pack 1160 kg): ours 3.98, NGP 4.53. Ours is within 2-6 % of the AWD claims at 200 kg more mass and NGP is 9-11 % over; for the 911 neither fits (ours 20 % under, NGP 9 %), and the claim is a secondary read of a road-tyre test, with 960 kg, against our 1.28 grip level: the RWD figure does not separate them. For Golf II the spec car (`data/cars/vw-golf-ii-gti-16v-gra`, closeness `--ct-spec`) gives 0-60 3.12 s (NGP 3.07), 0-100 6.64 (6.17), 400 m 14.69 (14.37), against the road car's 8.0-8.5 s (139 PS) for a Group A car of more power and less mass: no figure.
+- Evidence: Sport quattro 3.1 s (Audi): ours 3.05, NGP 3.38 (1259 kg pack); Polo R WRC 3.9 s (VW, 1200 kg; pack 1401 kg): ours 4.12, NGP 4.33; 911 SC RS 5.0 s (Barth, 960 kg; pack 1160 kg): ours 3.98, NGP 4.53. Ours is within 2-6 % of the AWD claims at 200 kg more mass and NGP is 9-11 % over; for the 911 neither fits (ours 20 % under, NGP 9 %), and the claim is a secondary read of a road-tyre test, with 960 kg, against our 1.28 grip level: the RWD figure does not separate them. For Golf II the spec car (rerbr-cars' `cars/vw-golf-ii-gti-16v-gra`, closeness `--ct-spec`) gives 0-60 3.12 s (NGP 3.07), 0-100 6.64 (6.17), 400 m 14.69 (14.37), against the road car's 8.0-8.5 s (139 PS) for a Group A car of more power and less mass: no figure.
 - Verdict, launch: **no defect in the car; the sweep's difference was the test driver**. What is left (10-20 % to 60 km/h, falling to 1-4 % at 400 m) is the launch phase: ours holds the clutch at the slip guard's 20 % and runs at the grip's limit; bare NGP's spinning tyre does not, and no published figure for a rally car's launch separates them (the AWD claims favour ours slightly, the one RWD claim NGP). It is a launch-control quality, not a mechanic: a real car without launch control or clutch aid lands between the two.
 
 **Golf spec car, brakes:** 100-0 locked 34.5 m (NGP pack 38.7, 0.89: the same as the packs), threshold 41.6 m against NGP's 33.6 (bias 0.78 locks the rear early, `Golf handling` above): the Golf's known bias gap, not new.
@@ -517,8 +517,8 @@ Same pad, inputs and cars as above. Local controls, traces and report at `~/rerb
 
 ## Physical 0.1.15 Golf setups
 
-Built-in Golf, 720 Hz, catalogue tyres, realistic engine, dry pads (`--ct-spec`, `--ct-world flat`, `--ct-tests
-brake,circle,step,lift,brake-turn,roll` and `ffb`). The [setup choices](../data/cars/vw-golf-ii-gti-16v-gra/sources.md)
+Our Golf, 720 Hz, catalogue tyres, realistic engine, dry pads (`--ct-spec`, `--ct-world flat`, `--ct-tests
+brake,circle,step,lift,brake-turn,roll` and `ffb`). The setup choices (rerbr-cars' `cars/vw-golf-ii-gti-16v-gra/sources.md`)
 change the defaults from 0.1.14. Snow is unchanged.
 
 | Metric | Gravel before | Gravel after | Tarmac before | Tarmac after |
@@ -597,7 +597,7 @@ tyre's radius is 32.5 mm larger, so the wheels stood 12 mm further up in the arc
 
 ## Alpine A110 setups (0.1.31)
 
-The built-in A110 (`data/cars/alpine-a110-1600s-gr4/`, sources in its `sources.md`) on the closeness pads, 720 Hz, realistic engine.
+Our A110 (rerbr-cars' `cars/alpine-a110-1600s-gr4/`, sources in its `sources.md`) on the closeness pads, 720 Hz, realistic engine.
 
 | Metric | Tarmac | Gravel | Snow |
 |---|---:|---:|---:|
@@ -1344,6 +1344,6 @@ Flat pads, 720 Hz, 80 km/h steering ramp, catalogue tyres unless stated; local d
 - The collision hull was put on the car by the mean of the settled wheel centres less the model's wheel nodes, which are at
   one ride height on every surface. A pack's physics has its model's origin, so the right height offset is 0. Before, on 14
   packs: gravel -108 to +12 mm (12 of 14 too low; Fiesta WRC 2014 -75, Impreza N14 -60, C2 S1600 +12), tarmac -72 to +48 mm.
-  Now 0. Cars of our own spec (the built-in Golf, AC imports) have another origin and keep the fit (Golf +110 / +122 mm).
+  Now 0. Cars of our own spec (our Golf, AC imports) have another origin and keep the fit (Golf +110 / +122 mm).
 - Autopilot, 60,000 steps at up to 32 m/s on RSF 621 and 345, four packs, before / after: steps with the body on the stage
   9 / 0 (Impreza N14, 621, 17 mm deep), 3 / 0 (i20 WRC 2020, 621, 5 mm), 0 / 0 on the other six drives.

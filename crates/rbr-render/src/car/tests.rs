@@ -287,6 +287,65 @@ fn skip_reasons_follow_name_and_part() {
     assert!(part_for("e_body", &parts, SURFACE).is_ok());
 }
 
+/// The names of the meshes `names` and of their sections once [`share_parts`] gave `set` its part.
+fn shared(set: Set, names: &[&str]) -> Vec<String> {
+    let zero = sgc::Transform {
+        scale: [0.0; 3],
+        axis: [0.0; 3],
+        angle: 0.0,
+        translation: [0.0; 3],
+        axis2: [0.0; 3],
+        angle2: 0.0,
+    };
+    let mut model: Vec<sgc::Element> = names
+        .iter()
+        .map(|name| {
+            sgc::Element::Mesh(sgc::Mesh {
+                node: sgc::Node { name: (*name).to_owned(), id: 1, parent: -1, transform: zero, world: [[0.0; 4]; 3] },
+                damageable: false,
+                centre: [0.0; 3],
+                half_extent: [0.0; 3],
+                stream_flags: 0,
+                vertices: Vec::new(),
+                uvs: Vec::new(),
+                aux: Vec::new(),
+                triangles: Vec::new(),
+                faces: Vec::new(),
+                morph_targets: Vec::new(),
+                morph_lists: Vec::new(),
+            })
+        })
+        .collect();
+    let mut sections: Vec<Section> =
+        names.iter().map(|name| Section { name: (*name).to_owned(), entries: Vec::new() }).collect();
+    share_parts(set, &mut model, &mut sections);
+    let meshes: Vec<String> = model
+        .into_iter()
+        .filter_map(|element| match element {
+            sgc::Element::Mesh(mesh) => Some(mesh.node.name),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(meshes, sections.into_iter().map(|section| section.name).collect::<Vec<_>>());
+    meshes
+}
+
+#[test]
+fn a_set_draws_the_part_a_model_holds_once() {
+    let once = ["e_body", "e_body2", "i_internal", "i_internal2", "i_window_f"];
+    let interior = ["i_body", "i_body2", "i_internal", "i_internal2", "i_window_f"];
+    assert_eq!(shared(Set::Interior, &once), interior);
+    let exterior = ["e_body", "e_body2", "e_internal", "e_internal2", "i_window_f"];
+    assert_eq!(shared(Set::Exterior, &once), exterior);
+    let ghost = ["ghost_external", "ghost_external2", "i_internal", "i_internal2", "i_window_f"];
+    assert_eq!(shared(Set::Ghost, &once), ghost);
+    // A model with parts of its own, whatever they are called after the prefix.
+    let own = ["ghost_body", "e_body", "i_body_tukor", "i_internal", "e_internal_low"];
+    for set in [Set::Interior, Set::Exterior, Set::Ghost] {
+        assert_eq!(shared(set, &own), own, "{set:?}");
+    }
+}
+
 #[test]
 fn a_personal_camera_looking_out_the_side_is_not_taken() {
     let section = |pos: &str, target: &str| {
@@ -355,4 +414,45 @@ fn a_car_texture_takes_the_glow_mask_beside_it() {
     assert_eq!(loaded[&keys[0]].glow.as_deref(), Some(dds(2).as_slice()));
     assert_eq!(loaded[&keys[1]].glow, None);
     assert_eq!(loaded[&keys[2]].glow, None);
+}
+
+#[test]
+fn a_needle_is_lit_with_its_dials() {
+    let install = std::env::temp_dir().join(format!("rerbr-needles-{}", std::process::id()));
+    let folder = install.join("Cars").join("x").join("textures");
+    std::fs::create_dir_all(&folder).unwrap();
+    for (file, at) in [("dial.dds", 1), ("dial_glow.dds", 2), ("plain.dds", 3)] {
+        std::fs::write(folder.join(file), rbr_formats::dds::rgba8_file(4, 4, &[at; 64])).unwrap();
+    }
+    let data = Data::new(&install, None);
+    let mesh = |key| Mesh {
+        layer: Layer::Solid,
+        bounds: None,
+        cell: None,
+        vertices: Vec::new(),
+        indices: Vec::new(),
+        draws: vec![Draw {
+            indices: 0..0,
+            state: draw_state(Some(key), None, None, Pass::Opaque, None),
+            lod: Lod::Always,
+        }],
+        sun_cascades: true,
+    };
+    let needle = MeshDamage { needle: Some(0), ..MeshDamage::default() };
+    let worn = |dials: &str| {
+        let mut textures = files::Textures::new(&data);
+        let [dial, plain] = [dials, "plain.dds"].map(|file| textures.key(&format!("Cars\\x\\textures\\{file}")));
+        let mut groups = [(dial, MeshDamage::default()), (plain, MeshDamage::default()), (plain, needle.clone())]
+            .map(|(key, damage)| ((List::Opaque, 0), mesh(key), damage));
+        light_needles(&mut groups, &mut textures);
+        let keys = groups.map(|(_, mesh, _)| mesh.draws[0].state.textures[0].unwrap());
+        assert_eq!(keys[..2], [dial, plain], "only the needle changes");
+        let loaded = textures.finish(&mut CarReport::default());
+        assert_eq!(loaded[&keys[2]].image, loaded[&plain].image, "it keeps its colour");
+        loaded[&keys[2]].glow.clone()
+    };
+    let (lit, dark) = (worn("dial.dds"), worn("plain.dds"));
+    std::fs::remove_dir_all(&install).unwrap();
+    assert!(lit.is_some(), "beside a lit dial");
+    assert_eq!(dark, None, "in a car whose dials are not");
 }

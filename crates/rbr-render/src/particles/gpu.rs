@@ -8,7 +8,6 @@ use std::collections::HashMap;
 
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3};
-use rbr_formats::dds;
 
 use super::compute::Compute;
 use super::sim::{Facing, Work};
@@ -56,73 +55,6 @@ impl Sprites {
     pub fn is_empty(&self) -> bool {
         self.layers.is_empty()
     }
-}
-
-/// Decodes BC1 or BC2 blocks into RGBA rows (BC3 through `texpresso`; plain RGBA as it is).
-pub(crate) fn decode_blocks(width: u32, height: u32, format: dds::Format, data: &[u8]) -> Option<Vec<u8>> {
-    let (w, h) = (width as usize, height as usize);
-    if format == dds::Format::Rgba8 {
-        return Some(data.to_vec());
-    }
-    if format == dds::Format::Bc7 {
-        return None;
-    }
-    if format == dds::Format::Dxt5 {
-        let mut rgba = vec![0u8; w * h * 4];
-        texpresso::Format::Bc3.decompress(data, w, h, &mut rgba);
-        return Some(rgba);
-    }
-    let blocks_x = w.div_ceil(4).max(1);
-    let block_len = format.block_len();
-    let mut out = vec![0u8; w * h * 4];
-    for (b, block) in data.chunks_exact(block_len).enumerate() {
-        let (bx, by) = (b % blocks_x, b / blocks_x);
-        if by * 4 >= h.max(1) {
-            break;
-        }
-        let (alpha, colour) = match format {
-            dds::Format::Dxt3 => (Some(&block[..8]), &block[8..]),
-            dds::Format::Dxt1 | dds::Format::Dxt5 | dds::Format::Rgba8 | dds::Format::Bc7 => (None, block),
-        };
-        let c0 = u16::from_le_bytes([colour[0], colour[1]]);
-        let c1 = u16::from_le_bytes([colour[2], colour[3]]);
-        let rgb = |c: u16| {
-            let r = ((c >> 11) & 31) as f32 * 255.0 / 31.0;
-            let g = ((c >> 5) & 63) as f32 * 255.0 / 63.0;
-            let b = (c & 31) as f32 * 255.0 / 31.0;
-            [r, g, b]
-        };
-        let (a, z) = (rgb(c0), rgb(c1));
-        let mix = |p: f32| -> [f32; 3] { std::array::from_fn(|i| a[i] + (z[i] - a[i]) * p) };
-        let four = c0 > c1 || alpha.is_some();
-        let palette: [[f32; 4]; 4] = if four {
-            let [m, n] = [mix(1.0 / 3.0), mix(2.0 / 3.0)];
-            [[a[0], a[1], a[2], 255.0], [z[0], z[1], z[2], 255.0], [m[0], m[1], m[2], 255.0], [n[0], n[1], n[2], 255.0]]
-        } else {
-            let m = mix(0.5);
-            [[a[0], a[1], a[2], 255.0], [z[0], z[1], z[2], 255.0], [m[0], m[1], m[2], 255.0], [0.0; 4]]
-        };
-        let bits = u32::from_le_bytes([colour[4], colour[5], colour[6], colour[7]]);
-        for py in 0..4 {
-            for px in 0..4 {
-                let (x, y) = (bx * 4 + px, by * 4 + py);
-                if x >= w || y >= h {
-                    continue;
-                }
-                let i = py * 4 + px;
-                let mut texel = palette[((bits >> (2 * i)) & 3) as usize];
-                if let Some(alpha) = alpha {
-                    let nibble = (alpha[i / 2] >> (4 * (i % 2))) & 0xf;
-                    texel[3] = f32::from(nibble) * 17.0;
-                }
-                let at = (y * w + x) * 4;
-                for k in 0..4 {
-                    out[at + k] = texel[k].round() as u8;
-                }
-            }
-        }
-    }
-    Some(out)
 }
 
 /// The next mip level of a square RGBA layer (2x2 box, alpha-weighted colour).
@@ -422,17 +354,6 @@ impl Pass {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn dxt3_blocks_decode_alpha_and_endpoints() {
-        // One 4x4 block: alpha nibbles 0..15, colour 0 white, colour 1 black, every index 0 (white).
-        let mut block = Vec::new();
-        block.extend((0..8u8).map(|i| (2 * i) | ((2 * i + 1) << 4)));
-        block.extend([0xff, 0xff, 0x00, 0x00, 0, 0, 0, 0]);
-        let rgba = decode_blocks(4, 4, dds::Format::Dxt3, &block).unwrap();
-        assert_eq!(&rgba[..4], &[255, 255, 255, 0]);
-        assert_eq!(&rgba[60..], &[255, 255, 255, 255]);
-    }
 
     #[test]
     fn halving_keeps_a_flat_sprite_flat() {

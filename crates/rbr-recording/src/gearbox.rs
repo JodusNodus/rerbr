@@ -3,12 +3,12 @@
 //!
 //! ```text
 //! u32 tag          'GBX1'
-//! u32 length       40
+//! u32 length       44
 //! f32 drive_speed  the engine speed per unit of gear ratio the wheels give (rad/s): the drive state's +0x384 times
 //!                  the definition's +0xa54, the term `CDrive::M5A10` (0x505a10) compares the engine speed over the
 //!                  gear's ratio with
 //! u32 count        the gear count (`NumberOfGears`, the definition's +0x654), reverse and neutral included
-//! f32 ratios[8]    each gear's ratio (the definition's gear bands, +0x694 + 0x50 * gear): 0 reverse, 1 neutral,
+//! f32 ratios[9]    each gear's ratio (the definition's gear bands, +0x694 + 0x50 * gear): 0 reverse, 1 neutral,
 //!                  2 first gear, ...
 //! ```
 //!
@@ -23,7 +23,7 @@ use crate::{sized, word};
 /// The tag.
 pub const GBX1: [u8; 4] = *b"GBX1";
 /// The ratios the record holds.
-pub const GEARS: usize = 8;
+pub const GEARS: usize = 9;
 const PAYLOAD_BYTES: usize = 8 + 4 * GEARS;
 
 /// One gearbox record.
@@ -67,7 +67,7 @@ mod tests {
 
     #[test]
     fn a_record_round_trips() {
-        let record = Gearbox { drive_speed: 42.5, count: 7, ratios: [-3.5, 0.0, 3.2, 2.1, 1.5, 1.2, 1.0, 0.0] };
+        let record = Gearbox { drive_speed: 42.5, count: 7, ratios: [-3.5, 0.0, 3.2, 2.1, 1.5, 1.2, 1.0, 0.0, 0.0] };
         let mut out = record.to_bytes();
         out.extend_from_slice(b"SCN1");
         let records = crate::live::read_records(&mut &out[..]).unwrap();

@@ -1,7 +1,7 @@
 # Filling a car's NGP namespace
 
 A car spec whose core states what the car physically is, with no `ngp` namespace, gets one from the installed NGP pack
-nearest it (`crates/rbr-ngp-car`): the built-in cars' under NGP physics (`builtin_cars.rs`). The evidence below was
+nearest it (`crates/rbr-ngp-car`): our own cars' under NGP physics (`rbr-launcher`'s `ngp_fill.rs`). The evidence below was
 measured on cars read from an Assetto Corsa install by `rbr-ac-cars`, the converter ReRBR had until 2026-12-24 (removed
 by the user's decision, `status.md`; crate and its full note at `bb100ad02`, `notes/ac-cars.md`). "AC" below is those
 cars' data. Cars added with it before then are ordinary spec cars in `vehicles/` and keep running.

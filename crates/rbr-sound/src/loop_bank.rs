@@ -19,7 +19,7 @@ const TOP_RPM: f32 = 25_000.0;
 /// The throttle over which off load gives way to on: an engine draws nearly all it can well before the pedal's end.
 const ON_LOAD: [f32; 2] = [0.02, 0.55];
 /// The power [`rise`] takes the sine to: 1 for unlike loops, near 2 for alike ones.
-const CROSSING: f32 = 1.25;
+const CROSSING: f32 = 1.5;
 
 /// One loop of the folder.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -71,6 +71,26 @@ fn over_throttle(on: bool) -> Vec<[f32; 2]> {
     (0..=16).map(|k| at(k as f32 / 16.0)).collect()
 }
 
+/// The samples each end of a loop bends over to meet the other.
+const JOIN: usize = 441;
+
+/// Brings a loop's ends together. The codec rounds each for itself, up to a tenth of the loop's level apart, which ticks
+/// once a turn: half the step goes to each side.
+fn join(samples: &mut [f32]) {
+    let last = samples.len() - 1;
+    let over = JOIN.min(samples.len() / 4);
+    if over < 2 {
+        return;
+    }
+    let slope = (samples[1] - samples[0] + samples[last] - samples[last - 1]) / 2.0;
+    let half = (samples[0] - samples[last] - slope) / 2.0;
+    for k in 0..over {
+        let share = half * (1.0 - k as f32 / over as f32);
+        samples[k] -= share;
+        samples[last - k] += share;
+    }
+}
+
 /// The folder's loops as a bank. An `.ogg` not named as a loop is an error, as what [`bank`] refuses is; other files (a
 /// file manager's) are left alone.
 pub fn folder(dir: &Path) -> Result<fmod::Bank, String> {
@@ -105,10 +125,11 @@ pub fn bank(loops: &[(&str, &[u8])]) -> Result<fmod::Bank, String> {
                 return Err(format!("{} {event} loops {} load", set.len(), if on { "on" } else { "off" }));
             }
             for (i, (what, name, file)) in set.iter().enumerate() {
-                let wave = Wave::decode_ogg(file).map_err(|e| format!("{name}: {e}"))?;
+                let mut wave = Wave::decode_ogg(file).map_err(|e| format!("{name}: {e}"))?;
                 if wave.rate != RATE || wave.samples.is_empty() {
                     return Err(format!("{name}: {} samples at {} Hz", wave.samples.len(), wave.rate));
                 }
+                join(&mut wave.samples);
                 let start = bytes.len();
                 for s in &wave.samples {
                     bytes.extend_from_slice(&(s.clamp(-FULL_SCALE, FULL_SCALE - 1.0).round() as i16).to_le_bytes());
@@ -159,15 +180,6 @@ mod tests {
     use super::*;
     use crate::fmod::{FmodCar, Role};
 
-    /// The built-in cars' `Engine/` folders.
-    fn folders() -> Vec<std::path::PathBuf> {
-        let cars = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/cars");
-        let mut found: Vec<_> =
-            std::fs::read_dir(cars).unwrap().map(|e| e.unwrap().path().join("Engine")).filter(|p| p.is_dir()).collect();
-        found.sort();
-        found
-    }
-
     #[test]
     fn a_name_says_which_loop_it_is() {
         assert_eq!(named("ext_on_4500"), Some(Loop { outside: true, on: true, rpm: 4500.0 }));
@@ -177,35 +189,47 @@ mod tests {
         }
     }
 
-    /// Each built-in car's loops play in both views at every rpm it can turn, one alone at its own and its neighbours
+    /// The checks' car's loops play in both views at every rpm it can turn, one alone at its own and its neighbours
     /// sharing the level between, and hold whole engine cycles.
     #[test]
-    fn the_built_in_cars_loops_play_over_their_whole_range() {
-        assert!(!folders().is_empty());
-        for dir in folders() {
-            let bank = folder(&dir).unwrap();
-            let car = FmodCar::load(&dir).unwrap();
-            for outside in [false, true] {
-                assert!(car.slots.iter().any(|s| s.role == Role::Engine(outside)), "{}", dir.display());
-            }
-            assert!(!car.slots.iter().any(|s| s.role == Role::Turbo));
-            assert!(car.trims().iter().all(|t| t.is_finite() && *t > 0.0));
-            for (l, slot) in car.loop_waves().iter().zip(&car.slots) {
-                let cycles =
-                    l.list[0].samples.len() as f32 / RATE as f32 * slot.layer.auto_pitch.unwrap().reference / 120.0;
-                assert!((cycles - l.cycles.unwrap()).abs() < 1e-3, "{}: {cycles} engine cycles", dir.display());
-            }
-            for event in &bank.events {
-                for rpm in (500..12_000).step_by(50) {
-                    for throttle in [0.0, 0.2, 0.5, 1.0] {
-                        let at = |k: usize| Some([rpm as f32, throttle][k]);
-                        let gains = event.layers.iter().filter_map(|l| crate::fmod::play(l, at)).map(|(g, _)| g);
-                        let sum: f32 = gains.sum();
-                        assert!((0.99..1.75).contains(&sum), "{} {rpm} {throttle}: {sum}", event.name);
-                    }
+    fn a_car_s_loops_play_over_their_whole_range() {
+        let Some(car) = rbr_car_spec::fixture::checks_car() else { return };
+        let dir = car.join("Engine");
+        let bank = folder(&dir).unwrap();
+        let car = FmodCar::load(&dir).unwrap();
+        for outside in [false, true] {
+            assert!(car.slots.iter().any(|s| s.role == Role::Engine(outside)), "{}", dir.display());
+        }
+        assert!(!car.slots.iter().any(|s| s.role == Role::Turbo));
+        assert!(car.trims().iter().all(|t| t.is_finite() && *t > 0.0));
+        for (l, slot) in car.loop_waves().iter().zip(&car.slots) {
+            let cycles =
+                l.list[0].samples.len() as f32 / RATE as f32 * slot.layer.auto_pitch.unwrap().reference / 120.0;
+            assert!((cycles - l.cycles.unwrap()).abs() < 1e-3, "{}: {cycles} engine cycles", dir.display());
+        }
+        for event in &bank.events {
+            for rpm in (500..12_000).step_by(50) {
+                for throttle in [0.0, 0.2, 0.5, 1.0] {
+                    let at = |k: usize| Some([rpm as f32, throttle][k]);
+                    let gains = event.layers.iter().filter_map(|l| crate::fmod::play(l, at)).map(|(g, _)| g);
+                    let sum: f32 = gains.sum();
+                    assert!((0.99..1.75).contains(&sum), "{} {rpm} {throttle}: {sum}", event.name);
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_loops_ends_meet() {
+        let turns = |k: usize| (k as f32 / 4410.0 * std::f32::consts::TAU * 3.0).sin() * 9000.0;
+        let mut samples: Vec<f32> = (0..4410).map(|k| turns(k) + if k < 2205 { 700.0 } else { 0.0 }).collect();
+        let step = |s: &[f32]| (s[0] - s[s.len() - 1]).abs();
+        assert!(step(&samples) > 700.0);
+        join(&mut samples);
+        // As far apart as any two samples of the sine.
+        assert!(step(&samples) < 40.0, "{}", step(&samples));
+        assert_eq!(samples[1000], turns(1000) + 700.0);
+        join(&mut [1.0]);
     }
 
     #[test]

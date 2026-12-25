@@ -27,13 +27,13 @@
 //! and their device input. `input rate` is the poll's rate, Hz (NGP's `inputRate`).
 //!
 //! The direct gear actions (an H-shifter, as NGP has them) select their gear when pressed. With a gear bound and
-//! neutral not, releasing every gear selects neutral ([`Bindings::neutral_on_release`]). `h-shifter = advanced` makes
-//! a gear need the clutch or matched revs instead (`crate::shifter`), with `clutch threshold = 0..1`; the car's
-//! gearbox is the viewer's `--car-gearbox`.
+//! neutral not, releasing every gear selects neutral ([`Bindings::neutral_on_release`]). `shifting =
+//! realistic` takes the car's own gearbox (the viewer's `--car-gearbox`) instead, where a lever's gear needs the clutch or
+//! matched revs (`crate::shifter`).
 
 use winit::keyboard::KeyCode;
 
-use crate::shifter;
+use crate::shifter::Shifting;
 use rbr_formats::saves::action_map::{ActionMap, Object as Target};
 use rbr_gameplay::poll::{self, Invert};
 use rbr_gameplay::steering;
@@ -72,6 +72,8 @@ pub enum Action {
     Gear4,
     Gear5,
     Gear6,
+    /// Ours: NGP binds no seventh gear, so the game's slots have none ([`SLOTS`]).
+    Gear7,
     /// Held: the chase cameras look behind the car (the game chase's look-back swing, which 1.02 binds to nothing;
     /// ours).
     LookBack,
@@ -84,7 +86,7 @@ pub enum Action {
 }
 
 /// How many actions there are.
-pub const ACTIONS: usize = 25;
+pub const ACTIONS: usize = 26;
 
 impl Action {
     pub const ALL: [Action; ACTIONS] = [
@@ -109,6 +111,7 @@ impl Action {
         Action::Gear4,
         Action::Gear5,
         Action::Gear6,
+        Action::Gear7,
         Action::LookBack,
         Action::Camera,
         Action::Pause,
@@ -139,6 +142,7 @@ impl Action {
             Action::Gear4 => "gear 4",
             Action::Gear5 => "gear 5",
             Action::Gear6 => "gear 6",
+            Action::Gear7 => "gear 7",
             Action::LookBack => "look back",
             Action::Camera => "camera",
             Action::Pause => "pause",
@@ -158,6 +162,7 @@ impl Action {
             Action::Gear4 => Some(5),
             Action::Gear5 => Some(6),
             Action::Gear6 => Some(7),
+            Action::Gear7 => Some(8),
             _ => None,
         }
     }
@@ -276,7 +281,7 @@ pub const INPUT_RATE: u32 = 1000;
 pub struct Bindings {
     /// In [`Action::ALL`] order.
     pub actions: [Binding; ACTIONS],
-    pub shifter: shifter::Settings,
+    pub shifting: Shifting,
     /// The axes `input.ini` would invert.
     pub invert: Invert,
     /// The poll's rate, Hz.
@@ -312,12 +317,13 @@ impl Default for Bindings {
                 Binding::default(),
                 Binding::default(),
                 Binding::default(),
+                Binding::default(),
                 key(KeyCode::KeyB),
                 key(KeyCode::KeyC),
                 key(KeyCode::Escape),
                 key(KeyCode::End),
             ],
-            shifter: shifter::Settings::default(),
+            shifting: Shifting::default(),
             invert: Invert::default(),
             input_rate: INPUT_RATE,
             steering: steering::Settings::default(),
@@ -356,15 +362,16 @@ impl Bindings {
                 binding.pad = PadInput::parse(value);
             }
         }
-        let shifter = &mut out.shifter;
-        match section.get("h-shifter") {
-            Some("advanced") => shifter.advanced = true,
-            Some("normal") => shifter.advanced = false,
-            _ => {}
-        }
-        if let Some(threshold) = section.get("clutch threshold").and_then(|v| v.parse().ok()) {
-            shifter.clutch_threshold = f32::clamp(threshold, 0.0, 0.99);
-        }
+        // A file from before `shifting`: the advanced H-shifter, or the clutch help turned off, is realistic.
+        let was_realistic = || {
+            let clutch_help = sections.iter().find(|s| s.name == "launcher").and_then(|s| s.get("clutch_help"));
+            section.get("h-shifter") == Some("advanced") || clutch_help == Some("off")
+        };
+        out.shifting = match section.get("shifting").and_then(Shifting::parse) {
+            Some(shifting) => shifting,
+            None if was_realistic() => Shifting::Realistic,
+            None => Shifting::default(),
+        };
         if let Some(value) = section.get("invert axes") {
             let names: Vec<&str> = value.split(',').map(str::trim).collect();
             for (flag, name) in invert_flags(&mut out.invert).into_iter().zip(INVERT) {
@@ -378,15 +385,13 @@ impl Bindings {
     }
 
     pub fn to_text(&self) -> String {
-        let shifter = self.shifter;
         let mut invert = self.invert;
         let inverted: Vec<&str> =
             invert_flags(&mut invert).into_iter().zip(INVERT).filter(|(f, _)| **f).map(|(_, n)| n).collect();
         let mut out = format!(
-            "[controls]\nh-shifter = {}\nclutch threshold = {}\n\
+            "[controls]\nshifting = {}\n\
              invert axes = {}\ninput rate = {}\n",
-            if shifter.advanced { "advanced" } else { "normal" },
-            shifter.clutch_threshold,
+            self.shifting.name(),
             inverted.join(", "),
             self.input_rate,
         );
@@ -497,13 +502,13 @@ impl Bindings {
         Some(index)
     }
 
-    /// Bit `k` set for the direct gear action of gear word `k` (reverse, neutral, first to sixth) when `test` holds.
-    fn gear_bits(&self, test: impl Fn(Action) -> bool) -> u8 {
+    /// Bit `k` set for the direct gear action of gear word `k` (reverse, neutral, first to seventh) when `test` holds.
+    fn gear_bits(&self, test: impl Fn(Action) -> bool) -> u16 {
         Action::ALL.into_iter().filter_map(|a| a.gear().filter(|_| test(a))).fold(0, |bits, g| bits | 1 << g)
     }
 
     /// The direct gear actions bound, as [`crate::controls::Controls::gears_bound`] has them.
-    pub fn gears_bound(&self) -> u8 {
+    pub fn gears_bound(&self) -> u16 {
         self.gear_bits(|a| self.get(a) != Binding::default())
     }
 
@@ -701,8 +706,7 @@ mod tests {
 
     #[test]
     fn ini_round_trip() {
-        let shifter = shifter::Settings { advanced: true, clutch_threshold: 0.5 };
-        let mut b = Bindings { shifter, input_rate: 500, ..Default::default() };
+        let mut b = Bindings { shifting: Shifting::Realistic, input_rate: 500, ..Default::default() };
         (b.invert.throttle, b.invert.clutch) = (true, true);
         b.actions[Action::Throttle as usize].pad = pad(G923, Target::Axis(2));
         b.actions[Action::SteerLeft as usize].pad = pad(G923, Target::Axis(0));
@@ -714,10 +718,16 @@ mod tests {
         assert!(text.contains("throttle pad = 046d:c266/0 axis 2\n"), "{text}");
         assert!(text.contains("restart = \n"), "{text}");
         assert!(text.contains("invert axes = throttle, clutch\ninput rate = 500\n"), "{text}");
-        assert!(text.contains("h-shifter = advanced\nclutch threshold = 0.5\n"), "{text}");
+        assert!(text.contains("shifting = realistic\n"), "{text}");
         assert_eq!(Bindings::parse(&text), b);
         // Next to the launcher's own section, in either order.
         assert_eq!(Bindings::parse(&format!("[launcher]\nsize = 800x600\n{text}")), b);
+        // The settings `shifting` replaced.
+        let old = |text: &str| Bindings::parse(text).shifting;
+        assert_eq!(old("[controls]\nh-shifter = advanced\n"), Shifting::Realistic);
+        assert_eq!(old("[launcher]\nclutch_help = off\n[controls]\nh-shifter = normal\n"), Shifting::Realistic);
+        assert_eq!(old("[launcher]\nclutch_help = on\n[controls]\nh-shifter = normal\n"), Shifting::Simplified);
+        assert_eq!(old("[controls]\nshifting = simplified\nh-shifter = advanced\n"), Shifting::Simplified);
         // A line left out keeps its default.
         let partial = Bindings::parse("[controls]\nbrake = KeyB\nthrottle = NoSuchKey\n");
         assert_eq!(partial.get(Action::Brake).key, Some(KeyCode::KeyB));
@@ -810,7 +820,7 @@ mod tests {
     fn direct_gears() {
         assert_eq!(Action::Reverse.gear(), Some(0));
         assert_eq!(Action::Gear1.gear(), Some(2));
-        assert_eq!(Action::Gear6.gear(), Some(7));
+        assert_eq!((Action::Gear6.gear(), Action::Gear7.gear()), (Some(7), Some(8)));
         assert_eq!(Action::GearUp.gear(), None);
         let mut b = Bindings::default();
         assert!(!b.neutral_on_release());

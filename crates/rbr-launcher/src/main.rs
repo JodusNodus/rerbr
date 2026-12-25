@@ -105,14 +105,14 @@
 //! key for each driving action. Click a binding, then move a wheel axis or press a button, or press a key; Escape cancels.
 //! The launcher opens on it when a gamepad is connected and nothing drives from one yet. They are kept in the same
 //! file's `[controls]` section, saved on every change, and the viewer reads that file (`viewer --bindings`); the
-//! viewer, not the launcher, reads the inputs while driving. The advanced H-shifter (`rbr_input::shifter`) and the four
-//! driver aids are set there too. With it on, a car has the gearbox its spec states, else the one the Drive page's
-//! Gearbox row picks (sequential until picked; `[gearbox]` in the settings file): for an H-pattern one the launcher
-//! turns clutch help and the automatic gearbox off and passes the gearbox and the grind sample from RBRControls' folder
-//! in the game folder (`command::shifter_args`); a sequential car keeps its aids and the shifter stays off.
+//! viewer, not the launcher, reads the inputs while driving. How the player shifts (`rbr_input::shifter::Shifting`)
+//! is set there too. Simplified: any gear at once with the game's clutch help, the automatic gears a switch. Realistic:
+//! the gearbox the car's spec states, else the one the Drive page's Gearbox row picks (sequential until picked;
+//! `[gearbox]` in the settings file), with no driver aids; the launcher passes it and the grind sample from
+//! RBRControls' folder in the game folder (`command::shifter_args`).
 //!
 //! The menu's race options (`rbr_gameplay::race_options`): the Drive page's damage level, which also sets the
-//! outside-assistance penalty, and the Controls page's four driver aids, passed as `rbr-standalone --damage`,
+//! outside-assistance penalty, and the driver aids the Controls page's shifting gives, passed as `rbr-standalone --damage`,
 //! `--auto-gears`, `--gear-guard`, `--neutral-lock` and `--clutch-help`.
 //!
 //! The Car setup page edits the car's setup for the map's surface (`setup_page`): the values the game's setup pages edit,
@@ -134,7 +134,6 @@ mod archive;
 mod browser;
 mod browser_state;
 mod btb;
-mod builtin_cars;
 mod capture;
 mod car_browser;
 mod car_packs;
@@ -163,6 +162,7 @@ mod install;
 mod job;
 mod kit;
 mod ngp_dll;
+mod ngp_fill;
 mod ngp_install;
 mod official;
 mod pages;
@@ -456,7 +456,7 @@ struct Start {
     patch: Option<PathBuf>,
     /// `--physics NAME`: the session's physics over the saved choice (unsaved).
     physics: Option<physics::PhysicsProfile>,
-    /// `--list`, `--command` and `--screenshot`: nothing is installed for the form (the built-in cars).
+    /// `--list`, `--command` and `--screenshot`: nothing is written for the form (`ngp_fill`).
     read_only: bool,
 }
 
@@ -565,7 +565,7 @@ struct Form {
     favourite_maps: Vec<u32>,
     /// The skin chosen for each car (`car_skins`), and the skin import running or its result.
     skins: car_skins::Skins,
-    /// Each car's gearbox for the advanced H-shifter (`[gearbox]`).
+    /// Each car's gearbox for realistic shifting (`[gearbox]`).
     gearboxes: Gearboxes,
     /// The Settings page's UDP telemetry field (`[telemetry]`'s `udp`, `rbr-standalone --telemetry-udp`): sent only
     /// when `settings::udp_address` reads it, empty for off.
@@ -724,7 +724,7 @@ struct Form {
     hdr_peak: u32,
     /// The viewer writes a performance log to the player's `logs` folder (`viewer --perf-log`).
     perf_log: bool,
-    /// The installed ReRBR packs, as of the load.
+    /// The installed ReRBR packs, as of the load or the last car removed.
     packs: Vec<official::Manifest>,
     /// The Custom weather's start time (`viewer --clock`).
     start_time: time_of_day::StartTime,

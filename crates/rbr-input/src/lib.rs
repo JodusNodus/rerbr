@@ -3,7 +3,7 @@
 //! ([`ffb`]), rotation ([`wheel_rotation`], [`soft_lock`]) and rev lights ([`wheel_lights`]), and the H-shifter
 //! ([`shifter`]).
 //!
-//! Notes: `notes/steering-input.md`, `notes/ngp.md` "Force feedback" and "H-shifter".
+//! Notes: `notes/steering-input.md`, `notes/ngp.md` "Force feedback" and "Shifting".
 
 pub mod bindings;
 pub mod controls;

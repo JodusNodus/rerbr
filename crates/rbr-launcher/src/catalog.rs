@@ -103,7 +103,7 @@ pub struct Car {
     /// A spec car whose `car.json` has no `ngp` namespace: it has no NGP data, so only the physical car
     /// ([`crate::physics::PhysicsProfile::Physical`]) drives it.
     pub no_ngp: bool,
-    /// Its pack's version, when it is a ReRBR pack's ([`crate::official`]).
+    /// Its pack's version, when it is a ReRBR pack's or an earlier ReRBR's copy of it ([`crate::official`]).
     pub pack_version: Option<String>,
     /// The gearbox its `car.json` states ([`spec_gearbox`]); without one the player picks it on the Drive page.
     pub gearbox: Option<CarBox>,
@@ -893,22 +893,26 @@ impl Catalog {
     /// and bank), replacing the ones listed from there: a rescan sees a folder edited or removed since. A car
     /// with no folder of its own takes the retail stand-in from `install`'s `Cars.ini` as an added pack car
     /// does (D3 without one). No index file: a folder there is listed, readable `car.json` or not. A spec car
-    /// is never matched against a pack car of the same name: both list.
+    /// is never matched against a pack car of the same name: both list. A copy an earlier ReRBR left there
+    /// ([`crate::official::is_copy`]) is its pack's version 0, not the player's own.
     pub fn add_vehicles(&mut self, dir: &Path, install: &Path) {
         self.all_cars.retain(|c| !matches!(c.physics, Physics::Spec(_)));
-        self.all_cars.extend(spec_cars(dir, install));
+        self.all_cars.extend(spec_cars(dir, install).into_iter().map(|car| {
+            match car.vehicle_folder().is_some_and(crate::official::is_copy) {
+                true => Car { pack_version: Some(crate::official::COPY_VERSION.to_owned()), ..car },
+                false => car,
+            }
+        }));
     }
 
     /// Adds the cars of the installed packs in `dir` ([`crate::official`]), after [`Catalog::add_vehicles`]: a pack's
-    /// car stands for the built-in one of its folder's name, and the player's own car of that name for the pack's.
+    /// car stands for an earlier ReRBR's copy of its folder's name, and the player's own car of that name for the pack's.
     pub fn add_pack_cars(&mut self, dir: &Path, install: &Path) {
         for car in spec_cars(dir, install) {
             let version = car.vehicle_folder().and_then(|f| crate::official::Manifest::read(f).ok()).map(|m| m.version);
             let car = Car { pack_version: version, found_in: vec![crate::official::SOURCE.to_owned()], ..car };
-            let name =
-                |c: &Car| c.vehicle_folder().and_then(|f| f.file_name()).map(|n| n.to_string_lossy().into_owned());
             match self.all_cars.iter_mut().find(|c| c.key == car.key) {
-                Some(listed) if name(listed).is_some_and(|n| crate::builtin_cars::is_builtin(&n)) => *listed = car,
+                Some(listed) if listed.pack_version.is_some() => *listed = car,
                 Some(listed) => listed.found_in.push(crate::official::SOURCE.to_owned()),
                 None => self.all_cars.push(car),
             }
@@ -1488,10 +1492,10 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// A built-in car plays its own engine loops whatever banks are installed; only a bank the player asks for replaces
+    /// A spec car plays its own engine loops whatever banks are installed; only a bank the player asks for replaces
     /// them.
     #[test]
-    fn a_builtin_car_plays_its_own_loops() {
+    fn a_spec_car_plays_its_own_loops() {
         let dir = crate::test_dir("catalog-own-loops");
         let (cars, game) = (dir.join("cars"), dir.join("game"));
         let folder = dir.join("vehicles/vw-golf-ii-gti-16v-gra");

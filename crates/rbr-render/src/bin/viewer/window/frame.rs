@@ -179,7 +179,7 @@ impl App {
             // The input thread polls the devices (and `RBR_LATENCY`'s script) over these: the frame gives the flags
             // and the gear it selects.
             if let Some(shifter) = &mut self.shifter {
-                // The advanced H-shifter selects itself: NGP's poll sees no direct gear actions.
+                // The realistic H-shifter selects itself: NGP's poll sees no direct gear actions.
                 let polled = polled.map_or(self.controls, |(_, c)| c);
                 let held = |a: Action| held[a as usize] || self.pads[a as usize] > bindings::PRESS;
                 let action = |word| Action::ALL.into_iter().find(|a| a.gear() == Some(word)).is_some_and(held);
@@ -199,7 +199,7 @@ impl App {
                 }
             }
             if let Some(feed) = &self.feed {
-                feed.post(&mut self.controls, &self.held, self.bindings.shifter.advanced);
+                feed.post(&mut self.controls, &self.held, self.takes);
             }
             span.next("live link");
             let pumped = process.pump();

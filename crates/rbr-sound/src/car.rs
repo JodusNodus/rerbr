@@ -324,10 +324,14 @@ mod tests {
     }
 
     #[test]
-    fn the_built_in_cars_say_their_gearbox() {
-        let cars = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/cars");
-        assert!(synchro(&cars.join("alpine-a110-1600s-gr4/car.json")));
-        assert!(!synchro(&cars.join("no-such-car/car.json")));
+    fn a_spec_says_its_gearbox() {
+        let path = std::env::temp_dir().join(format!("rbr-sound-synchro-{}.json", std::process::id()));
+        let mut spec = rbr_car_spec::car::Car::new("t");
+        spec.driveline.gear_engagement = Some(rbr_car_spec::car::GearEngagement::Synchro);
+        spec.write(&path).unwrap();
+        assert!(synchro(&path));
+        std::fs::remove_file(&path).unwrap();
+        assert!(!synchro(&path));
     }
 
     #[test]

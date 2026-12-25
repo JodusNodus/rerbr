@@ -90,11 +90,10 @@
 //! first step; no clutch key, no direct gear (an H-shifter's reverse, neutral and gears 1 to 6) and no gamepad inputs. `--bindings <ini>` (before `--live`) reads other keys and gamepad
 //! inputs from the file's `[controls]` section (`rbr_input::bindings`; the launcher passes its
 //! `launcher-settings.ini`), and the wheel's force feedback from its `[ffb]` section (`rbr_input::ffb`; on unless
-//! `enabled = 0`, through the first SDL haptic device with a constant force). With `h-shifter = advanced` in that
-//! section the direct gears need the clutch or matched revs (`rbr_input::shifter`): `--car-gearbox
-//! synchro|dog|sequential` is the car's gearbox (synchro without it), a sequential one leaving it off and the direct
-//! gears unused, so the gear up and down actions shift (the launcher's per-car choice), and `--grind-sound WAV` the
-//! grind it plays (RBRControls' `Shifter_Error.wav`; silent without).
+//! `enabled = 0`, through the first SDL haptic device with a constant force). With `shifting = realistic` in
+//! the `[controls]` section the car is shifted as its gearbox is (`rbr_input::shifter`): `--car-gearbox
+//! synchro|dog|sequential` (synchro without it), an H-pattern by the direct gears, with the clutch or matched revs, a
+//! sequential one by the gear up and down actions, and `--grind-sound WAV` is the grind it plays (RBRControls' `Shifter_Error.wav`; silent without).
 //! With `--screenshot`, the first frame (the image's step) is drawn, or with `--at N` the frame N payloads later (no keys
 //! pressed). From the stage start (`rbr-standalone --live --boot`), the game's start orbit replaces the view until the
 //! go (`rbr_render::views::start_orbit`). The live drive plays the car's sound
@@ -142,6 +141,8 @@
 //! `--no-dials` leaves its painted dials. The gauge mode key (End by default, `[controls] gauge mode`) turns the pages
 //! of its digital dash, and `--gauge-mode N` starts on page N. `--hide-wheel` leaves the steering wheel out of the
 //! cockpit (the interior parts the crew's steering turns, by the car's `i_steeringwheel`).
+//! `--light-pod auto|on|off` (default auto) is when the car wears its lamp pod and extra lamps: on a stage the lamps light
+//! (sun below 6 degrees), always or never. By day the headlight key lights them as at night.
 //!
 //! The tyre spray dirties the car's paint (`rbr_render::dirt`) and spatters mud on the windscreen; the wipers, inside
 //! and out, follow `--wipers off|intermittent|continuous|auto` (default auto: by the weather and the mud) and the wiper
@@ -232,6 +233,11 @@ fn run() -> Result<(), String> {
         for part in [Part::Clock, Part::Progress, Part::Pace, Part::Splits] {
             args.hud.parts.0[part as usize] = false;
         }
+    }
+    // No overlay on what goes to no screen: with `MANGOHUD=1` set for every program, about one in 60 shots ended in
+    // `free(): invalid size`, the layer's own thread still running in its library's exit handlers.
+    if args.screenshot.is_some() || args.video.is_some() || args.headless {
+        std::env::set_var("DISABLE_MANGOHUD", "1");
     }
     if let Some(dir) = &args.cache {
         rbr_render::foliage::use_cache(dir.clone());

@@ -91,11 +91,12 @@ pub fn load(start: &Start, mut settings: Settings) -> Result<Form, String> {
     catalog.add_tracks_folder(&here.join(rbr_btb::player::TRACKS), crate::sources::PLAYER);
     catalog.add_classic_stages(&here.join(rbr_btb::player::TRACKS));
     catalog.set_community_cars(&paths.data, &root, &here.join(crate::car_packs::DIR));
-    // The built-in cars are brought to this binary's versions (and their NGP physics filled) before the scan of
-    // `vehicles/` lists them; the read-only starts (`--list`, `--command`, `--screenshot`) write nothing.
+    // Before the scan lists them, the cars ReRBR installed get their NGP physics, and a copy whose pack is installed
+    // goes; the read-only starts (`--list`, `--command`, `--screenshot`) write nothing.
     if !start.read_only {
-        let errors = crate::builtin_cars::update(here, &pack_corpus(&catalog, here));
-        errors.iter().for_each(|e| eprintln!("launcher: built-in cars: {e}"));
+        official::drop_replaced_copies(here);
+        let errors = crate::ngp_fill::update(here, &pack_corpus(&catalog, here));
+        errors.iter().for_each(|e| eprintln!("launcher: NGP physics for a car: {e}"));
     }
     catalog.add_vehicles(&here.join(crate::catalog::VEHICLES), &paths.data);
     catalog.add_pack_cars(&official::Kind::Car.dir(here), &paths.data);
@@ -265,12 +266,7 @@ impl Form {
         let options = RaceOptions {
             weather: preset,
             damage: settings.damage.unwrap_or_default(),
-            aids: DriverAids {
-                auto_gears: settings.auto_gears.unwrap_or(aids.auto_gears),
-                gear_guard: settings.gear_guard.unwrap_or(aids.gear_guard),
-                neutral_lock: settings.neutral_lock.unwrap_or(aids.neutral_lock),
-                clutch_help: settings.clutch_help.unwrap_or(aids.clutch_help),
-            },
+            aids: DriverAids { auto_gears: settings.auto_gears.unwrap_or(aids.auto_gears), ..aids },
         };
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
         let size = settings.size.unwrap_or(DEFAULT_SIZE);
@@ -322,7 +318,8 @@ impl Form {
             recent_maps: settings.recent_maps.clone(),
             favourite_cars: settings.favourite_cars.clone(),
             favourite_maps: settings.favourite_maps.clone(),
-            skins: crate::car_skins::Skins::new(home.clone(), settings.car_skins.clone()),
+            skins: crate::car_skins::Skins::new(home.clone(), settings.car_skins.clone())
+                .with_light_pod(settings.light_pod.unwrap_or_default()),
             options,
             rand: CrtRand::srand(now.as_secs() as u32),
             weather_row,
@@ -509,6 +506,7 @@ impl Form {
             favourite_cars: self.favourite_cars.clone(),
             favourite_maps: self.favourite_maps.clone(),
             car_skins: self.skins.chosen.clone(),
+            light_pod: Some(self.skins.light_pod),
             stage_browser: self.stage_browser.state(),
             car_browser: self.car_browser.state(),
             weather: Some(match &self.weather_row {
@@ -585,9 +583,6 @@ impl Form {
             marker_threshold: Some(self.marker.marker_threshold),
             damage: Some(self.options.damage),
             auto_gears: Some(self.options.aids.auto_gears),
-            gear_guard: Some(self.options.aids.gear_guard),
-            neutral_lock: Some(self.options.aids.neutral_lock),
-            clutch_help: Some(self.options.aids.clutch_help),
             ghost: Some(self.ghost.clone()),
             install_folder,
             no_install,
@@ -734,11 +729,9 @@ mod tests {
         assert!(form.paths.data.is_dir(), "the dedicated game folder is created");
         assert_eq!(form.paths.patch, None);
         assert!(form.catalog.map(777).is_some());
-        // No retail slots disc-less: the built-in cars this load installed (and pack cars, if `RBR_RSF` lends any).
-        let built_in = crate::builtin_cars::embedded();
+        // No retail slots disc-less, and ReRBR brings no car of its own (`RBR_RSF` may lend pack cars).
         let cars = &form.catalog.all_cars;
-        assert!(cars.iter().all(|c| !matches!(c.physics, catalog::Physics::Archive)));
-        assert_eq!(cars.iter().filter(|c| matches!(c.physics, catalog::Physics::Spec(_))).count(), built_in.len());
+        assert!(cars.iter().all(|c| matches!(c.physics, catalog::Physics::Pack(_))));
         // Without the flag the same folder is no game.
         let plain = Settings::default();
         std::fs::write(&settings_file, plain.to_text()).unwrap();

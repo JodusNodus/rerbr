@@ -1,76 +1,36 @@
-"""The engines as engine-sim scripts: the two built-in cars' from their homologation forms where those say (F), else guesses
-(G), and the default banks' as typical rally engines of their kind (all G)."""
-import math
+"""An engine's definition, a folder's `engine.toml` with its `voice.json`, and the engine as an engine-sim script."""
+import json, math, os, tomllib
 
-# order: the cylinders as they fire, evenly spaced. pipe: each cylinder's exhaust, 0 or 1 (none: all one). primary: mm from its
-# valve to the collector; level: how much of it is heard. shared: one plenum, else a throat a cylinder. turbo: the
-# compressor's flow (kg/s) and the boost (kPa over the air's). The cylinders differ by a few hundredths: more puts the
-# orders between the firing's 10 dB over real cars' (the clips `fit.py` reads have them 14 to 24 dB down).
-CARS = {
-    # FIA A-5295: bore, stroke, valves 32/28 mm, lift 9.6/10.2 mm, throttles 35 and 52 mm, crank 12.95 kg,
-    # flywheel 5.05 kg (F). Compression 11.5, rod, durations, manifold (G).
-    "golf": dict(name="Golf II GTI 16V Group A", bore=81.01, stroke=86.4, rod=144, ratio=11.5, valves=2, inlet=32, exhaust=28,
-                 lift_in=9.6, lift_ex=10.2, dur_in=250, dur_ex=248, centre_in=106, centre_ex=108, crank=12.95, flywheel=5.05,
-                 plenum=2.6, carb=480, shared=True, runner=14, order=(1, 3, 4, 2), primary=(420, 455, 440, 405),
-                 level=(1.0, 0.95, 0.97, 1.03), collector=26, redline=9000, location="front", spread=0.6),
-    # Form 624 (and its 807 G sheet): 84 mm stroke, 1596 cc, two Weber 45 DCOE (a throat a cylinder), crank 12.5 kg,
-    # flywheel 8 kg (F). Valves, lifts, durations, compression 11, manifold (G).
-    "a110": dict(name="Alpine A110 1600S Group 4", bore=77.8, stroke=84.0, rod=133, ratio=11.0, valves=1, inlet=42, exhaust=36,
-                 lift_in=10.5, lift_ex=10.2, dur_in=258, dur_ex=258, centre_in=106, centre_ex=108, crank=12.5, flywheel=8.0,
-                 plenum=0.35, carb=165, shared=False, runner=10, order=(1, 3, 4, 2), primary=(560, 690, 640, 520),
-                 level=(1.05, 0.9, 0.95, 1.1), collector=22, redline=9000, location="rear", spread=0.45),
-    # A 1.2 to 1.6 turbo three (Rally3, Rally4, GR Yaris), its manifold in the head.
-    "i3t": dict(name="turbo three", bore=80, stroke=86, rod=140, ratio=10.0, valves=2, inlet=31, exhaust=27, lift_in=9.5, lift_ex=9.5,
-                dur_in=232, dur_ex=230, centre_in=110, centre_ex=110, crank=11, flywheel=5.5, plenum=2.2, carb=420, shared=True,
-                runner=12, order=(1, 2, 3), primary=(160, 150, 162), level=(1.0, 0.97, 1.02), collector=8, redline=9500,
-                location="front", spread=0.5, turbo=(0.20, 130)),
-    # A two-litre race four, a throat a cylinder (Super 2000, kit cars, R3, Super 1600).
-    "i4": dict(name="race four", bore=86, stroke=86, rod=145, ratio=12.5, valves=2, inlet=34, exhaust=29.5, lift_in=11.5, lift_ex=11,
-               dur_in=262, dur_ex=258, centre_in=104, centre_ex=106, crank=12, flywheel=4, plenum=0.6, carb=230, shared=False, runner=9,
-               order=(1, 3, 4, 2), primary=(572, 586, 580, 566), level=(1.0, 0.98, 0.99, 1.02), collector=20, redline=9500,
-               location="front", spread=0.45),
-    # A turbo four (World Rally Cars, R5 and Rally2, Group A).
-    "i4t": dict(name="turbo four", bore=85, stroke=88, rod=144, ratio=9.5, valves=2, inlet=33, exhaust=29, lift_in=10, lift_ex=10,
-                dur_in=238, dur_ex=236, centre_in=110, centre_ex=110, crank=14, flywheel=5, plenum=2.8, carb=520, shared=True, runner=11,
-                order=(1, 3, 4, 2), primary=(305, 290, 288, 308), level=(1.0, 0.975, 0.985, 1.02), collector=10, redline=9500,
-                location="front", spread=0.5, turbo=(0.30, 150)),
-    # Subaru's turbo flat four: one side's pipes cross under the engine, longer than the other's.
-    "boxer4t": dict(name="turbo flat four", bore=92, stroke=75, rod=130.5, ratio=8.8, valves=2, inlet=36, exhaust=31, lift_in=9.8,
-                    lift_ex=9.6, dur_in=236, dur_ex=238, centre_in=112, centre_ex=110, crank=11, flywheel=6, plenum=2.6, carb=520,
-                    shared=True, runner=11, order=(1, 3, 2, 4), primary=(610, 525, 640, 548), level=(0.975, 1.015, 0.97, 1.01),
-                    collector=10, redline=9500, location="front", spread=0.6, turbo=(0.30, 150)),
-    # Audi's turbo five (quattro, Sport quattro, 200).
-    "i5t": dict(name="turbo five", bore=79.5, stroke=86.4, rod=144, ratio=8.2, valves=2, inlet=32, exhaust=28, lift_in=10, lift_ex=10,
-                dur_in=246, dur_ex=244, centre_in=108, centre_ex=108, crank=17, flywheel=6, plenum=3.2, carb=560, shared=True, runner=11,
-                order=(1, 2, 4, 5, 3), primary=(365, 350, 340, 350, 368), level=(1.02, 0.985, 0.97, 0.99, 1.02), collector=12,
-                redline=9500, location="front", spread=0.55, turbo=(0.35, 140)),
-    # A race six, three cylinders a pipe (Porsche's flat six, BMW's straight one).
-    "i6": dict(name="race six", bore=92, stroke=74, rod=128, ratio=10.8, valves=1, inlet=47, exhaust=40, lift_in=11.5, lift_ex=10.5,
-               dur_in=256, dur_ex=250, centre_in=106, centre_ex=108, crank=14, flywheel=5, plenum=0.5, carb=200, shared=False, runner=9,
-               order=(1, 6, 2, 4, 3, 5), pipe=(0, 0, 0, 1, 1, 1), primary=(632, 622, 640, 636, 618, 628),
-               level=(1.015, 1.0, 1.01, 0.995, 0.985, 0.995), collector=16, redline=9500, location="rear", spread=0.5),
-    # A crossplane V8, its two sides' pipes joined (Rover, Ford, Aston Martin): apart, their uneven firing puts order 1 level
-    # with the firing's.
-    "v8": dict(name="crossplane V8", bore=91, stroke=76, rod=145, ratio=10.8, valves=1, inlet=45, exhaust=38, lift_in=11.5, lift_ex=11,
-               dur_in=246, dur_ex=246, centre_in=108, centre_ex=110, crank=22, flywheel=8, plenum=4.5, carb=780, shared=True, runner=10,
-               order=(1, 8, 4, 3, 6, 5, 7, 2), primary=(708, 716, 724, 704, 712, 726, 700, 718),
-               level=(1.02, 0.985, 1.01, 0.975, 1.015, 0.985, 1.0, 0.98), collector=18, redline=9500, location="front", spread=0.6),
-}
+# The definition, for a car from its homologation form where that says (F), else guessed (G):
+# [loops]   their length, a whole number of engine cycles at every one of their rpm.
+# [engine]  order: the cylinders as they fire, evenly spaced. pipe: each cylinder's exhaust, 0 or 1 (none: all one). primary: mm from
+#           its valve to the collector; level: how much of it is heard. shared: one plenum, else a throat a cylinder. turbo: the
+#           compressor's flow (kg/s) and the boost (kPa over the air's). The cylinders differ by a few hundredths: more puts the
+#           orders between the firing's 10 dB over real cars' (the clips `fit.py` reads have them 14 to 24 dB down).
+# [blower]  a Roots blower: ratio: its turns per crank turn; lobes: a rotor's; outside, inside: its harmonics on and off load, dB against
+#           the whole, the first at the rate a rotor's lobes come round (its two rotors' pulses together: the second).
+# [exhaust] from the collector or the turbine to the tail (`pipes.line`). [intake] `intake.py`.
+# [cabin]   wander: how far the speed wavers, rms share; wander_hz: the slowest it does, so that two neighbouring loops stay in step.
+#           The default banks have none, and what their voices take besides: boom_hz: the cabin's first mode; ext: the induction heard
+#           outside against the exhaust.
 
 
-# The loops: their length, a whole number of engine cycles at every multiple of 500 rpm, and their rpm.
-LOOPS = {car: dict(seconds=2.88, rpms=range(1000, 8501, 500)) for car in ("golf", "a110")}
-for bank in ("i3t", "i4", "i4t", "boxer4t", "i5t", "i6", "v8"):
-    LOOPS[bank] = dict(seconds=1.92, rpms=[1000, 1500, 2000, 2500, 3000, 3500, *range(4000, 9001 if bank == "i4" else 8001, 1000)])
+def load(folder):
+    """The folder's engine, and the fitted values where it has them."""
+    with open(os.path.join(folder, "engine.toml"), "rb") as f:
+        car = tomllib.load(f)
+    voice = os.path.join(folder, "voice.json")
+    car["voice"] = json.load(open(voice)) if os.path.exists(voice) else None
+    return car
 
 
 def count(car):
-    return len(CARS[car]["order"])
+    return len(car["engine"]["order"])
 
 
 def places(car):
     """Each cylinder's place in the firing order, by cylinder."""
-    order = CARS[car]["order"]
+    order = car["engine"]["order"]
     return [order.index(i + 1) for i in range(len(order))]
 
 
@@ -86,7 +46,7 @@ def flow_table(count, valve, node):
 
 
 def script(car, response, volume):
-    c, n, at = CARS[car], count(car), places(car)
+    c, n, at = car["engine"], count(car), places(car)
     pipe = c.get("pipe", (0,) * n)
     clearance = math.pi / 4 * c["bore"] ** 2 * c["stroke"] / 1000 / (c["ratio"] - 1)
     cylinders, intakes = [], []
@@ -130,7 +90,7 @@ private node add_flow_sample {{
 public node car_engine {{
     alias output __out: engine;
     wires wires()
-    engine engine(name: "{c['name']}", starter_torque: 200 * units.lb_ft, starter_speed: 900 * units.rpm,
+    engine engine(name: "{car['name']}", starter_torque: 200 * units.lb_ft, starter_speed: 900 * units.rpm,
         redline: {c['redline']} * units.rpm, dyno_max_speed: {c['redline']} * units.rpm, simulation_frequency: 24000,
         hf_gain: 0.0, jitter: 0.1, noise: 0.0, engine_location: "{c['location']}",
         fuel: fuel(max_turbulence_effect: 3.5, burning_efficiency_randomness: {c['spread']}, max_burning_efficiency: 0.88))

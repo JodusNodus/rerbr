@@ -10,7 +10,3 @@ original/retail-1.0/*
 .DS_Store
 __pycache__/
 /dev.env
-# A new car's model comes with its pack, not from here (docs/cars.md); the built-in cars' are in git.
-/data/cars/*/Cars/
-!/data/cars/alpine-a110-1600s-gr4/Cars/
-!/data/cars/vw-golf-ii-gti-16v-gra/Cars/

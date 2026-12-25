@@ -154,14 +154,24 @@ impl Form {
         let incomplete = issue.filter(|_| self.missing_programs().next().is_some());
         column(ui, |ui| {
             steps(ui, 2);
-            match ready {
-                true => heading(ui, "Ready to drive", "Everything is in place. You can change any of it in Settings."),
-                false => heading(
+            // Without a car or a stage: ReRBR's own first ones, in one download.
+            let bare = self.catalog.cars.is_empty() || self.catalog.maps.is_empty();
+            match (ready, bare) {
+                (true, _) => {
+                    heading(ui, "Ready to drive", "Everything is in place. You can change any of it in Settings.")
+                }
+                (false, true) => heading(
+                    ui,
+                    "Get a car and a stage",
+                    "ReRBR has its own, free to download: start with these, or get others below. You can also do this later.",
+                ),
+                (false, false) => heading(
                     ui,
                     "Almost ready",
                     "Each row says what is missing and how to fix it. You can also finish this later in Settings.",
                 ),
             }
+            self.starter_ui(ui, bare);
             self.readiness_panel(ui);
             if let Some(problem) = self.ngp_problem.clone().filter(|_| self.can_download_ngp()) {
                 ui.add_space(14.0);

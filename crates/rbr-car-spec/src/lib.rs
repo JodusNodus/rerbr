@@ -22,6 +22,8 @@ use std::path::Path;
 
 pub mod car;
 pub mod derive;
+#[cfg(feature = "fixture")]
+pub mod fixture;
 pub mod parts;
 
 /// The file format's version. A file with another version is refused.

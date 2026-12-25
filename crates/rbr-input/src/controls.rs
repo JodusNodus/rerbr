@@ -33,10 +33,10 @@ pub struct Controls {
     pub keys_steer: bool,
     /// The ignition is held ([`crate::bindings::Action::Ignition`]): the payload's aux bit.
     pub ignition: bool,
-    /// The direct gear actions held and bound, bit `k` for reverse, neutral, first to sixth
+    /// The direct gear actions held and bound, bit `k` for reverse, neutral, first to seventh
     /// (`rbr_recording::input::Input::gears_held`).
-    pub gears_held: u8,
-    pub gears_bound: u8,
+    pub gears_held: u16,
+    pub gears_bound: u16,
     /// The filter cell per channel when the poll chose them ([`crate::devices::Input`]); else the steering's by
     /// `keys_steer` and the axis cell for the rest.
     pub cells: Option<[u8; 5]>,

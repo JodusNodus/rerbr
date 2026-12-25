@@ -117,6 +117,7 @@ static OPEN_DIFF: BuiltDiff = BuiltDiff {
     brake_map: Vec::new(),
     speed_map: Vec::new(),
     viscous_coeff: 0.0,
+    viscous_exponent: 1.0,
 };
 
 /// The driven-wheel subsets by bit (wheel `i` is bit `i`), as the slices the step sums over.
@@ -238,9 +239,9 @@ impl Driveline {
             layout,
             rear_split,
             diffs: [
-                BuiltDiff::build(&spec.driveline.diffs.centre, peak),
-                BuiltDiff::build(&spec.driveline.diffs.front, peak),
-                BuiltDiff::build(&spec.driveline.diffs.rear, peak),
+                BuiltDiff::build(&spec.driveline.diffs.centre, peak, final_drive),
+                BuiltDiff::build(&spec.driveline.diffs.front, peak, 1.0),
+                BuiltDiff::build(&spec.driveline.diffs.rear, peak, 1.0),
             ],
             centre_release: spec.driveline.diffs.centre.handbrake_release.map(|r| r as f32),
             efficiency: {

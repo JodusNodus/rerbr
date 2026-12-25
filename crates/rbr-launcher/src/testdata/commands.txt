@@ -254,6 +254,8 @@ grass,relief,wet,windscreen
 0.75
 --detail
 ultra
+--light-pod
+on
 --present
 immediate
 --mirrors
@@ -296,11 +298,11 @@ realistic
 --auto-gears
 on
 --gear-guard
-off
---neutral-lock
 on
---clutch-help
+--neutral-lock
 off
+--clutch-help
+on
 --car-pack
 <rsf>/rsfdata/cars/Mitsubishi_Lancer_Evo_IX_N4_ngp6
 --car-model
@@ -319,7 +321,7 @@ player
 3,5,100
 --key-steering
 2.5,5
-== random weather, advanced shifter
+== random weather, realistic shifting
 RBR_DATA=<data>
 RBR_PATCH=<patch>
 RBR_RSF=<rsf>
@@ -417,11 +419,11 @@ safe
 --auto-gears
 off
 --gear-guard
-on
+off
 --neutral-lock
 off
 --clutch-help
-on
+off
 --car-pack
 <rsf>/rsfdata/cars/Mitsubishi_Lancer_Evo_IX_N4_ngp6
 --car-model

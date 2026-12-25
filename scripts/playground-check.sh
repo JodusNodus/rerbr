@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Drive the built-in Golf over Playground using only repository data.
+# Drive the checks' car, the published Golf (scripts/checks-car.sh), over Playground using only repository data.
 # --regression drives every course side by side and checks the traces against data/playground-gate.csv;
 # --rebaseline does the same and, when every metric is within its limits, writes the measured values as the baseline.
 set -euo pipefail
@@ -12,8 +12,8 @@ fi
 source scripts/test-data-env.sh
 unset RERBR_TRACE_WHEELS
 cargo build --quiet --release -p rbr-standalone
-id=vw-golf-ii-gti-16v-gra
-car=data/cars/$id
+car=$(scripts/checks-car.sh)
+model=("$car"/Cars/*/*.sgc)
 mkdir -p target/playground-tests
 out=$(mktemp -d "$PWD/target/playground-tests/golf-XXXXXX")
 # The game folder: nothing in it but an NGP.dll of no supported version, which the physical car must not read.
@@ -37,7 +37,7 @@ await() {
 # drive COURSE SPEED LABEL: one autopilot run, its output in LABEL.log and LABEL.trace.
 drive() {
     RBR_DATA="$out/empty" target/release/rbr-standalone --boot --btb 41 --surface gravel --stage "$(<"$out/$1.stage")" \
-        --data "$out/empty" --physics physical --car-spec "$car/car.json" --car-model "$car/Cars/$id/$id.sgc" \
+        --data "$out/empty" --physics physical --car-spec "$car/car.json" --car-model "${model[0]}" \
         --steps 50000 --top-speed "$2" --autopilot "$out/$3.trace" > "$out/$3.log" 2>&1
 }
 

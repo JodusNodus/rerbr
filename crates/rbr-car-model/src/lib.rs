@@ -1,4 +1,4 @@
-//! The car model writer our built-in cars' models are made with (outside the repository, `notes/car-model.md`): pieces
+//! The car model writer our cars' models are made with (in rerbr-cars, `notes/car-model.md`): pieces
 //! of a mesh with their materials, written over a template car's model and ini (`Cars/<name>/<name>.sgc`, `.ini`,
 //! `_shaders.ini`). The template keeps its collision hulls, helper nodes, points, cameras and shader settings.
 use rbr_formats::sgc;

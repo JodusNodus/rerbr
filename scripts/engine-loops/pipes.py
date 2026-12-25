@@ -37,11 +37,11 @@ def line(f, parts, bright=900, ground=0.5, height=0.3, away=2.5):
     return p * (1 + ground * np.exp(-2j * np.pi * f * late))
 
 
-def wander(x, share, rng):
-    """`x` with its speed never quite steady, seamless: `share` rms, slower than 9 Hz."""
+def wander(x, share, rng, above=0):
+    """`x` with its speed never quite steady, seamless: `share` rms, slower than 9 Hz. `above` some Hz its place never drifts far."""
     n = len(x)
     f = np.fft.rfftfreq(n, 1 / RATE)
-    drift = np.fft.irfft(np.fft.rfft(rng.standard_normal(n)) * ((f > 0) & (f < 9)), n)
+    drift = np.fft.irfft(np.fft.rfft(rng.standard_normal(n)) * ((f > above) & (f < 9)), n)
     late = np.cumsum(drift / np.sqrt(np.mean(drift ** 2)) * share)
     late -= np.linspace(late[0], late[-1], n)
     return np.interp((np.arange(n) + late) % n, np.arange(n + 1), np.append(x, x[0]))
@@ -54,19 +54,3 @@ def steepen(x, seconds):
     # Where each sample arrives; past the shock the later arrival wins, so the front stays single and steep.
     arrive = np.maximum.accumulate(np.concatenate([at - n - seconds * RATE * x, at - seconds * RATE * x, at + n - seconds * RATE * x]))
     return np.interp(at, arrive + 1e-6 * np.arange(3 * n), np.tile(x, 3))
-
-
-# The collector (or the turbine) to the tail. Lengths and bores are guesses at the class's usual parts (sources.md has none): the Golf's long line under the car
-# with a resonator and a rear box, the A110's one short box behind the engine.
-LINES = {
-    "golf": [(0.9, 0.055, 560, 0), (0.30, 0.056, 520, 12), (1.6, 0.055, 490, 0), (0.40, 0.058, 460, 16), (0.35, 0.055, 450, 0)],
-    "a110": [(0.35, 0.052, 580, 0), (0.40, 0.056, 540, 12), (0.35, 0.050, 520, 0)],
-    # The default banks': a rally car's one or two silencers.
-    "i3t": [(0.7, 0.063, 530, 0), (0.30, 0.066, 500, 12), (1.6, 0.063, 480, 0), (0.45, 0.066, 460, 16), (0.3, 0.063, 450, 0)],
-    "i4": [(0.8, 0.063, 560, 0), (0.35, 0.065, 520, 12), (1.5, 0.063, 490, 0), (0.45, 0.066, 460, 14), (0.3, 0.063, 450, 0)],
-    "i4t": [(0.7, 0.076, 540, 0), (1.9, 0.076, 500, 0), (0.55, 0.080, 470, 14), (0.4, 0.076, 460, 0)],
-    "boxer4t": [(0.6, 0.073, 540, 0), (2.1, 0.073, 500, 0), (0.50, 0.078, 470, 14), (0.4, 0.073, 460, 0)],
-    "i5t": [(0.6, 0.076, 540, 0), (1.7, 0.076, 500, 0), (0.45, 0.080, 470, 12), (0.4, 0.076, 460, 0)],
-    "i6": [(0.40, 0.060, 580, 0), (0.45, 0.066, 540, 12), (0.40, 0.060, 520, 0)],
-    "v8": [(1.0, 0.063, 560, 0), (0.45, 0.066, 520, 12), (1.3, 0.063, 490, 0), (0.3, 0.063, 470, 0)],
-}

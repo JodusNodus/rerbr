@@ -86,7 +86,7 @@ A stage load opens the car pack's three `setups/d_*.lsp`, RSF scans every `rsfda
 
 ## Driving gates
 
-`scripts/gate.sh` drives the built-in Golf on Playground without installed data. Two mixed-loop traces must
+`scripts/gate.sh` drives the checks' car, a Golf (`docs/cars.md`), on Playground without installed data. Two mixed-loop traces must
 match byte for byte. The mixed, smooth, washboard and jump courses each require a finish and satisfy the
 measured limits in `data/playground-gate.csv`; the courses build and drive side by side. Each metric that moved
 from its baseline (the file's last column) prints with the change; `scripts/gate.sh --rebaseline` writes the measured

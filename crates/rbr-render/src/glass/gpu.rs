@@ -86,8 +86,8 @@ struct FrameUniform {
 #[derive(Debug, Clone, Copy, PartialEq, Default, Pod, Zeroable)]
 #[repr(C)]
 pub struct Wipers {
-    /// At most two, each two rows: its pivot in the chart (metres) and its reach, then its park angle, its signed
-    /// sweep and 1 (0: no wiper).
+    /// At most two, each two rows: its pivot in the chart (metres) and its reach (zero: no wiper), then its park
+    /// angle, its signed sweep, and its blade's bend and offset (`model::Wiper`).
     pub wipers: [[f32; 4]; 4],
     /// Their last strokes, newest first ([`super::model::Stroke`]): the angle fraction each went from and to, and the
     /// seconds since it began and since it ended (0 while under way); none where from and to are equal.
