@@ -21,6 +21,8 @@ pub struct ResultsMenu {
     selected: usize,
     /// A rally-school lesson's: its restart retries the lesson.
     school: bool,
+    /// A wheel moves through it: the hint says how.
+    wheel: bool,
 }
 
 impl ResultsMenu {
@@ -36,7 +38,12 @@ impl ResultsMenu {
                 (enabled && matches!(item, Item::Restart | Item::Exit | Item::Continue)).then_some(item)
             })
             .collect();
-        Some(Self { items, selected: 0, school: FlowMode(record.mode).school() })
+        Some(Self { items, selected: 0, school: FlowMode(record.mode).school(), wheel: false })
+    }
+
+    /// This menu saying how a wheel moves through it, with one that does.
+    pub fn with_wheel(self, wheel: bool) -> Self {
+        Self { wheel, ..self }
     }
 
     pub fn nav(&mut self, nav: Nav) -> Option<Item> {
@@ -89,13 +96,11 @@ pub fn paint(ctx: &egui::Context, menu: &ResultsMenu) {
     } else {
         "Choose an action with the arrows or D-pad, then Enter or A. Esc returns to the menu."
     };
-    painter.text(
-        Pos2::new(screen.center().x, screen.max.y - 72.0),
-        Align2::CENTER_TOP,
-        hint,
-        FontId::proportional(13.0),
-        DIM,
-    );
+    let wheel = menu.wheel.then_some("Wheel: D-pad choose    Gear up select    Gear down return");
+    for (k, hint) in [hint].into_iter().chain(wheel).enumerate() {
+        let at = Pos2::new(screen.center().x, screen.max.y - 72.0 + 18.0 * k as f32);
+        painter.text(at, Align2::CENTER_TOP, hint, FontId::proportional(13.0), DIM);
+    }
 }
 
 #[cfg(test)]
