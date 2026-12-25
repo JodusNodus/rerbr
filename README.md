@@ -8,6 +8,10 @@ Reimplementation of Richard Burns Rally 1.02 with NGP 7 physics. Not a mod, not 
 
 - **Native on Linux, macOS and Windows.** No Wine, no Proton.
 - **NGP 7 physics.** NGP 7.4.778 from your install, or downloaded by the launcher when you have none.
+- **Experimental physics that go beyond NGP.** ReRBR's own suspension, drivetrain, tyres and damage. You choose them in
+  Settings > General > Physics ([how they compare](docs/experimental-physics.md)).
+- **Our own cars.** An Alpine A110 1600S, Lancia Rally 037, Ford Sierra RS Cosworth 4x4, VW Golf II GTI 16V and Citroën
+  Saxo Super 1600, modelled from scratch. The launcher downloads them, and they drive on the experimental physics.
 - **No install needed.** Your stages and cars come from a list of sources. An RBR or RallySimFans folder is read
   in place and never written. The game's disc image is imported once. With neither, you drive what you add.
 - **The original game around it.** Weather, damage, the service park, the championship and the stage records work
@@ -150,7 +154,9 @@ ReRBR stands on the work of many people. Thank you.
 [gvrc.de](https://gvrc.de/NGP.html) hosts NGP and the NGP car packs.
 
 **RallySimFans.** The team that keeps RBR alive, and every car and stage author whose work players drive. The
-captions above credit the car models and the community stages shown.
+captions above credit the community stages shown. Car models in [docs/shots](docs/shots/README.md) are by Shenshee (Audi
+quattro A2), DMRally74 (Renault Clio Rally3), Ha3aP with a fix by WorkerBee (Ford Escort Mk II), G. Rodriguez &
+D. Antonelli (Ford Fiesta Rally2), Atiwrc (BMW M3 E30) and others.
 
 **Plugins and projects we learned from.**
 - RBRHUD by Towerbrah: the cockpit dials are drawn from its gauge data.
