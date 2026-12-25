@@ -94,10 +94,21 @@ impl Manifest {
         if let Some((field, _)) = bad.iter().find(|(_, bad)| *bad) {
             return Err(format!("{MANIFEST}: a bad {field}"));
         }
-        if version(&manifest.min_rerbr) > version(env!("CARGO_PKG_VERSION")) {
-            return Err(format!("it needs ReRBR {} or newer: update ReRBR first", manifest.min_rerbr));
-        }
         Ok(manifest)
+    }
+
+    /// The ReRBR it needs, when that is newer than this one.
+    pub fn needs(&self) -> Option<&str> {
+        let version = crate::update::key;
+        (version(&self.min_rerbr) > version(env!("CARGO_PKG_VERSION"))).then_some(self.min_rerbr.as_str())
+    }
+
+    /// Itself, when this ReRBR plays it.
+    fn usable(self) -> Result<Manifest, Fail> {
+        match self.needs() {
+            Some(version) => Err(format!("it needs ReRBR {version} or newer: update ReRBR first")),
+            None => Ok(self),
+        }
     }
 
     /// Whether this version is above `other`'s.
@@ -105,10 +116,10 @@ impl Manifest {
         crate::update::key(&self.version) > crate::update::key(&other.version)
     }
 
-    /// The manifest of the pack in `folder`.
+    /// The manifest of the pack in `folder`, when this ReRBR plays it.
     pub fn read(folder: &Path) -> Result<Manifest, Fail> {
         let path = folder.join(MANIFEST);
-        Manifest::parse(&fs::read_to_string(&path).map_err(with_path(&path))?)
+        Manifest::parse(&fs::read_to_string(&path).map_err(with_path(&path))?)?.usable()
     }
 }
 
@@ -178,7 +189,13 @@ pub fn cli(args: &[String]) -> Result<(), Fail> {
 /// written over.
 fn pack_folder(folder: &Path, manifest: &Path, texts: &[String], out: &Path) -> Result<PathBuf, Fail> {
     let text = fs::read_to_string(manifest).map_err(with_path(manifest))?;
-    let about = Manifest::parse(&text)?;
+    let about = Manifest::parse(&text)?.usable()?;
+    // A car is only known to work with the ReRBR it was made with: an older one may lack what it needs.
+    let (version, this) = (crate::update::key, env!("CARGO_PKG_VERSION"));
+    if about.kind == Kind::Car && version(&about.min_rerbr) < version(this) {
+        let (name, min) = (&about.name, &about.min_rerbr);
+        return Err(format!("{name} says it works from ReRBR {min}, but this is {this}: set its min_rerbr to that"));
+    }
     let name = format!("{}-{}.zip", about.id, about.version);
     let path = out.join(&name);
     if path.exists() {
@@ -241,7 +258,9 @@ pub mod tests {
             Manifest::parse(&good.replace(from, to)).unwrap_err()
         };
         assert!(why("\"format\": 1", "\"format\": 2").contains("newer ReRBR"));
-        assert!(why("0.1.0-alpha.1", "99.0.0").contains("needs ReRBR 99.0.0"));
+        let newer = Manifest::parse(&good.replace("0.1.0-alpha.1", "99.0.0")).unwrap();
+        assert_eq!((read.needs(), newer.needs()), (None, Some("99.0.0")));
+        assert!(newer.usable().unwrap_err().contains("needs ReRBR 99.0.0"));
         assert!(why("\"yard\"", "\"../yard\"").ends_with("a bad id"));
         assert!(why("\"Yard\"", "\"../Yard\"").ends_with("a bad folder"));
         assert!(why("1.2.0", "new").ends_with("a bad version"));
@@ -271,7 +290,17 @@ pub mod tests {
             "{names:?}"
         );
         assert!(pack_folder(&stage, &about, &texts, &dir.join("a")).unwrap_err().contains("raise the version"));
+        // A car is packed only for the ReRBR it is packed with.
+        let car = |min: &str| manifest("1.0.0", 1).replace("stage", "car").replace("0.1.0-alpha.1", min);
+        let car = |min: &str| {
+            write(&about, car(min).as_bytes());
+            pack_folder(&stage, &about, &texts, &dir.join("c")).unwrap_err()
+        };
+        assert!(car("0.1.0-alpha.1").contains("set its min_rerbr"));
+        assert!(car("99.0.0").contains("needs ReRBR 99.0.0"));
+        assert!(car(env!("CARGO_PKG_VERSION")).starts_with("the car can't start"));
         // A folder that does not install is not packed.
+        write(&about, manifest("1.0.0", 1).as_bytes());
         fs::remove_file(stage.join("Textures.ZIP")).unwrap();
         assert!(pack_folder(&stage, &about, &texts, &dir.join("c")).unwrap_err().starts_with("not a BTB stage"));
         assert_eq!(fs::read_dir(dir.join("c")).unwrap().count(), 0);

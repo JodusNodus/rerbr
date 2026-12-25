@@ -21,8 +21,8 @@ use crate::theme::{semibold, TEXT, TEXT_2, WARN};
 /// The published releases, newest first (drafts are not listed). `RERBR_RELEASES` names another list, for trying a
 /// release before it is published: its `update.txt` needs our signature too.
 const RELEASES: &str = "https://api.github.com/repos/JodusNodus/rerbr/releases?per_page=20";
-/// A release's page, before its tag.
-const PAGE: &str = "https://github.com/JodusNodus/rerbr/releases/tag/";
+/// The releases' page; a release's is `tag/` and its tag below it.
+const PAGE: &str = "https://github.com/JodusNodus/rerbr/releases/";
 
 /// A newer release: its tag, its notes (GitHub's Markdown) and its files, by name with their addresses.
 #[derive(Debug, PartialEq)]
@@ -78,6 +78,14 @@ pub fn link(ui: &mut Ui) {
         if ui.link(format!("ReRBR {} is out: what's new", release.tag)).clicked() {
             OPEN.store(true, Ordering::Relaxed);
         }
+    }
+}
+
+/// Shows the newer release: its popup, or the releases' page when the check has found none.
+pub fn show() {
+    match NEWER.get() {
+        Some(_) => OPEN.store(true, Ordering::Relaxed),
+        None => crate::crash::open(PAGE.as_ref()),
     }
 }
 
@@ -147,7 +155,7 @@ impl Updater {
         package: Option<&(PathBuf, install::Package)>,
         idle: bool,
     ) {
-        let url = format!("{PAGE}{}", release.tag);
+        let url = format!("{PAGE}tag/{}", release.tag);
         let (mut close, mut start) = (false, None);
         let subtitle = format!("You have {}", env!("CARGO_PKG_VERSION"));
         let result = kit::modal(

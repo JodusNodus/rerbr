@@ -313,7 +313,8 @@ read or written outside the temp dir.
 ## Packaging
 
 `scripts/package.sh` builds the players' download into `dist/` with `cargo build --profile play`. The version is the
-launcher's (`crates/rbr-launcher`). SDL3 is built from source and linked in (`rbr-input` feature `sdl-static`, needs
+launcher's (`crates/rbr-launcher`): raise it on main as soon as a release is out, since a car's pack asks for the version
+it is packed with ([packs.md](packs.md#the-manifest)). SDL3 is built from source and linked in (`rbr-input` feature `sdl-static`, needs
 cmake), so players install nothing else. `.github/workflows/release.yml` runs it on a pushed `v*` tag and attaches
 the packages to a draft release; nightly on main and by hand (Actions, "Run workflow") it keeps them as the run's
 artifacts only.
