@@ -73,6 +73,9 @@ physics to fit.
   effective mass there goes into a structure of stiffness 0.70 MN/m² x (contact width + 0.28 m), D: the barrier tests'
   stiffness per width and the Festiva's pole test (0.35 MN/m on 0.219 m), sources in the module. 0.05 m springs back (D).
   Sides, rear and roof take the front's law (G). The width is what the object and the body share across the push.
+  Since 0.1.42 the body gives to a hit over some 50 ms; the measure stays the rigid hit's, taken once as it begins, so the
+  table below holds. Until the object has gone through the body's give it can reach the wheel: a pole at 20 km/h or a 0.3 m
+  kerb sideways now bends that wheel's rod and arm.
 - **Where**: every body sample the object reaches takes its own depth; a face turned away only dents.
 - **Parts** (`rules::crush`): the game's tables, thresholds read as pole hits (`depth x sqrt(k m)`). A part takes the
   deepest blow that reaches it, once. The shift actuator sits at 0.35 m (G). The engine can die from Reduced up.
