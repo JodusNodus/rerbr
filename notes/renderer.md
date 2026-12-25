@@ -1671,7 +1671,7 @@ behind simulated runners.
 Catch-up in parts (2026-12-03, `sim::SUBMITTED_STEPS`): of a frame's substeps past 120 (the first frame after a seek
 holds `MOST_STEPS`, 1100) the earlier go ahead in submissions of 120 of their own, the last 120 at most stay in the
 frame's encoder. In one submission the 1100 ran 2.4 s
-(dry, no beads) in the first frame of `fog-crequy-yaris-chase` (AC Crequy: its load fills the 16 GB VRAM and leaves
+(dry, no beads) in the first frame of `fog-crequy-saxo-chase` (then with the Yaris; AC Crequy: its load fills the 16 GB VRAM and leaves
 about 1.5 GB of the viewer's buffers in GTT, likely why it is that slow there), past amdgpu's 2 s ring timeout: the GPU reset, then wgpu's "probe frames buffer
 invalid" panic in the probe bake after it (11 of 13 runs). Found with `RBR_PROFILE=wait` marks printed as they
 finished, a `RADV_DEBUG=hang` dump's last pipeline was `sim.wgsl`'s `create`. Frames with 120 or
@@ -3421,8 +3421,8 @@ view's 0.9 ms, and the shadow thread 1.2 ms (replay of the same drive, `--perf-l
 - Replay spans, before -> after: surroundings cube face 1.60 -> 0.39 ms, sun cascades (shadow thread) 1.58 -> 0.74,
   render 8.24 -> 7.42, scene update 2.28 -> 1.82. Live, one 90 s run each: 82.1 -> 94.6 fps (frame mean 12.19 -> 10.58
   ms, median 11.84 -> 9.96). Frames identical (RMSE 0) with the grid on and off: the replay at 9 s cockpit and chase,
-  and the shots `day-621-i20-cockpit`, `golden-532-fiesta-chase`, `day-joux-verte-celica-chase`,
-  `golden-dr2-north-fork-i20-flyby`.
+  and the shots `day-621-i20-cockpit`, `golden-532-fiesta-chase`, `day-joux-verte-037-chase`,
+  `golden-dr2-north-fork-sierra-flyby` (the last two then with the Celica and the i20).
 - Left: the main view's draw encoding (`scene` 2.2 ms) and `finish scene commands` (1.2 ms) grow with the draws;
   recording static draws once (render bundles) or on several threads is the next step, a larger change.
 
