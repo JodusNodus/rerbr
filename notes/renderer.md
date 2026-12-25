@@ -1194,7 +1194,8 @@ swaps the `Predicate = on/off` parts and restarts the flare fade.
   through its texture's only as far as that is yellow: the Focus 2006's red pod covers do not tint its beam's lens).
   `extra` (2026-12-24): the same for the headlight records past the car's own pair (`Id` 6 and 7: driving, fog, a pod)
   and the lit parts at their points (`Switch::extra`); absent, a record's own colour, else as `headlamp`. A stated
-  headlamp turns the year's guess off.
+  headlamp turns the year's guess off. A lit part at a headlight's point that a tail lamp's box switches shines as that
+  headlight (the pods of the Focus WRC 2006, Xsara WRC 2006 and Escort Cosworth Group A, of 120 cars: red before).
   `dash.colour`: the colour the car textures' own `_glow` masks shine in, brightest channel 1 (`Stage::backlight` to
   the mask's `Glow::tint`, sent in `mode.lamp` on faces that are no lit lamp's, `backlit`), less by the texel's
   saturation: it is the light behind the white printing, and a coloured needle or mark keeps its hue (as a plain
@@ -2633,21 +2634,36 @@ Cabin bake (2026-12-24, `car::cabin::{bake, faces, points}`): the rays are trace
 of boxes, `Faces`) from points 2 cm apart by position and normal (`Points`, each at the outermost of its vertices: of
 two layers millimetres apart, the one seen), about 2 million a car (`RAYS_IN_ALL`), 24 to 512 a point, more where few
 points lie about it (`Points::crowds`), and every baked term is laid evenly over 5 cm of the same surface
-(`Points::spread`: by distance, off the plane and by the normal). A layer with a face within 3 cm before it for three
-rays in four takes no part in that (`Look::covered`; the Alpine's roof is lined twice). Before, 64 rays a vertex stepped
-through a coarse grid of filled cells: blotches of 0.6 to 0.67 EV on smooth linings (Alpine, Lancia, Golf, Saxo; the
-light's spread between vertices within 10 cm) and 0.8 to 0.93 EV too dark, against 512 traced rays a vertex; with the
-new rays 0.14 to 0.15 EV and even (all with the white albedos below). The pale hard-edged patches are the sun through
-the windows (`--debug-view cabin-sun`) and stay.
+(`Points::spread`: by distance, off the plane and by the normal). A point with a face within 3 cm before it for three
+rays in four takes no part in that (`Look::covered`; the Alpine's roof is lined twice) and sees what its largest face
+does where that comes out (`largest_faces`, a panel's edge under a frame). The exterior's shell counts from 5 cm off a
+face on (`Faces::seen_from`): the exterior models hold painted copies of what is seen through the glass (the Impreza
+GC8's steering wheel, 2.9 cm over its horn button). Before, 64 rays a vertex stepped through a coarse grid of filled
+cells: blotches of 0.6 to 0.67 EV on smooth linings (Alpine, Lancia, Golf, Saxo; the light's spread between vertices
+within 10 cm) and 0.8 to 0.93 EV too dark, against 512 traced rays a vertex; with the new rays 0.14 to 0.15 EV and even
+(all with the white albedos below). Over all 125 installed and built-in cars, the sky share at the faces' middles
+against 256 traced rays: mean error 0.059 to 0.051, faces under a quarter of their light 10.1 to 2.9 % of the area, over
+four times it 6.3 to 9.5 % (large faces with a corner in the open; seen in no picture of the worst six). The load is
+no longer (ms, old to new: Alpine 1387 to 861, Lancia 1605 to 858, Golf 1049 to 904, Saxo 1407 to 1045, Sierra 1569 to
+1037, Clio Rally3 931 to 602, Escort 266 to 274; 50 and 90 more on the lightest, M3 E30 129 to 175, DiRT_ers 127 to
+219).
+The pale hard-edged patches on the linings are the sun through the windows (`--debug-view cabin-sun`) and stay.
 `cabin_open` takes its cone's width from how far apart the open directions lie, not from their share: with side windows
-and the roof between them open, the Saxo's instrument panel mirrored sky behind the roof. Against traced mirrored rays
-its error fell from 0.213 to 0.190 (Saxo) and 0.182 to 0.161 (Sierra); the panel's grey haze that is left is real.
+and the roof between them open, the Saxo's instrument panel mirrored sky behind the roof. A finish that sees partly out
+mirrors that softly, and a plastic or lacquer faintly (`finish_mirror`, `CABIN_MIRRORED`): sharp, a bright spot outside
+stood hard-edged on the Saxo's instruments and in sparks along the Lancia's cage. Metals keep the open share whole.
+
+The cabin's surroundings hold no sun (2026-12-25): the probes' sky is drawn without the sun's disc (`frame.haze.y`,
+`sky`), and an interior finish mirrors them (`cabin_outside`), not the paint's cube. The disc at its real luminance
+(30000) fell on one of the cube's texels or none; at the blurred levels the cabin reads it lit a face up to
+`CABIN_DAY_RANGE`'s end, with a hard edge, where the sun itself (`cabin_sun`) does not reach: pale patches on the
+Sierra's front cage bar (13 to 1 along it), its and the Saxo's metals burnt white.
 
 The bake's albedos of BC7 textures (2026-12-24, `rgba_at_most` through `rbr_image::dds_level_rgba`): the decoder used
-before reads DXT only, and what it could not read counted as white. All five built-in cars are BC7: their cabins were
-baked with albedo 0.9 throughout and no lifts, while the community's DXT cars had their own. Now alike, their linings
-stand 0.7 (Sierra's visor) to 2 EV (Golf's pillar, Lancia's roof) darker by day than before; their glass's tint is
-measured now too.
+before reads DXT only, and what it could not read counted as white. All five built-in cars and most textures of the 17
+DiRT Rally imports are BC7: their cabins were baked with albedo 0.9 throughout and no lifts, while the DXT cars had
+their own. Now alike, linings stand 0.7 (Sierra's visor) to 2 EV (Golf's pillar, Lancia's roof) darker by day than
+before, the DiRT 131's cage padding 1.6; their glass's tint is measured now too.
 
 Cabin bounce per vertex, one exposure (user's call, 2026-11-25, `car::cabin::bounce`): each point's rays
 (`Look::hits`) note the cabin face they meet on its front (a back hit, a door's outer skin from inside, gives

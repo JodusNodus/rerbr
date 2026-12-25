@@ -101,7 +101,13 @@ fn finish_mirror(v: VertexOut, n: vec3<f32>, view: vec3<f32>, gloss: f32, open: 
         let metal = smoothstep(CABIN_METAL.x, CABIN_METAL.y, mode.finish[0].y);
         share *= mix(smoothstep(CABIN_MIRRORED.x, CABIN_MIRRORED.y, open), 1.0, metal);
     }
-    let seen = paint_surroundings(r, level);
+    var seen = vec3<f32>(0.0);
+    if (exterior_finish()) {
+        seen = paint_surroundings(r, level);
+    } else {
+        // The probes', which hold no sun: the cube's lit the Saxo's battery plate white in the roof's shade.
+        seen = ungraded(cabin_outside(r, level, car_cells()));
+    }
     let grey = vec3<f32>(dot(seen, vec3<f32>(0.2126, 0.7152, 0.0722)));
     var mirror = mix(seen, grey, CABIN_NEUTRAL * environment.w) * environment.rgb;
     if (finish_kind() == 4u) {
