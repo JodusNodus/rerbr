@@ -63,8 +63,9 @@ VIEWS = {
 DROP = {'--fullscreen': 0, '--title': 1, '--ghost-weather': 1, '--present': 1, '--fps': 0,
         '--hud-hide': 1, '--size': 1, '--quit-after': 1, '--save-replay': 1}
 SIZE = '1920x1080'
-# Shots rendered at once: a shot's load and drive are mostly one thread, its peak memory up to 5 GB (580 at 1080p).
-JOBS = 3
+# Shots rendered at once: a shot's load and drive are mostly one thread, its peak memory up to 8 GB (the imported stages
+# at 1080p); three of those at once run into `heavy.sh`'s memory cap on 32 GB.
+JOBS = 2
 
 
 def files_folder(given):
@@ -347,7 +348,7 @@ def main():
     ap.add_argument('--home', help="the player's files folder (default $RERBR_HOME or ~/.local/share/rerbr)")
     ap.add_argument('--size', default=SIZE, help='WIDTHxHEIGHT (3840x2160 for marketing renders)')
     ap.add_argument('--only', nargs='*', default=[], metavar='NAME')
-    ap.add_argument('--jobs', type=int, default=JOBS, help=f'shots rendered at once (default {JOBS}; each takes up to 5 GB)')
+    ap.add_argument('--jobs', type=int, default=JOBS, help=f'shots rendered at once (default {JOBS}; each takes up to 8 GB)')
     ap.add_argument('--list', action='store_true')
     ap.add_argument('--dry', action='store_true', help='print each command instead of running it')
     ap.add_argument('--previews', type=Path, metavar='DIR', help='also write JPEGs of the shots to DIR')
