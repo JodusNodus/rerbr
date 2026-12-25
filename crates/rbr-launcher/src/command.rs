@@ -1277,7 +1277,6 @@ mod tests {
         let own = home.join("tracks/Yard");
         stage(&own, "The Yard");
         assert_eq!(found(), Some(own));
-        std::fs::remove_dir_all(&home).unwrap();
     }
 
     /// Test drive takes the edited values without saving them, on the spec being edited, and leaves what Start drives.
