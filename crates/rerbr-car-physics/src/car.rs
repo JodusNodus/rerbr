@@ -84,6 +84,9 @@ struct WheelState {
     rim: RimRead,
     /// The fastest the wheel closed on the ground since its tyre was last clear of the rim's crushed layer, m/s.
     closing: f32,
+    /// The deepest the rim's layer was squeezed since the wheel was last clear of it, over how deep it goes and still
+    /// springs back ([`rim_bend`]).
+    squeezed: f32,
     /// How far the wheel stands from its place on the arms while they give to an obstacle ([`crate::obstacle`]), ISO car
     /// frame, m; the furthest since it last stood there, and how much further that is than a step ago.
     give: Vec3,
@@ -874,6 +877,7 @@ impl Car {
                     if deflection > 0.0 {
                         let v = self.vel_cg + omega.cross(arm) + j * qd[i] + j_over * qd[o];
                         let vertical = self.tyres[i].vertical_force(deflection, c.radius)
+                            - rim_bend(&*self.tyres[i], &mut self.wheels[i].squeezed, deflection, c.radius)
                             - self.tyre_damping[i] * plane.normal.dot(v);
                         tyre = vertical.max(0.0);
                         // The energy the rim's layer can take is what the wheel brings: its mass at the speed it closed on
@@ -1038,6 +1042,19 @@ impl Car {
             strut_travel: w.travel,
         }
     }
+}
+
+/// The part of a wheel's rim force (N) that does not come back at `deflection` m: squeezed past the energy that cuts the
+/// tyre ([`rerbr_tyre_model::flat::PINCH_ENERGY`]) the rim and what holds it bend, and on the way out only that energy's
+/// share springs back, so a car that lands on its rims is not thrown up again. `squeezed` is the wheel's.
+fn rim_bend(tyre: &dyn Tyre, squeezed: &mut f32, deflection: f32, radius: f32) -> f32 {
+    let now = tyre.pinch(deflection, radius, f32::INFINITY).sqrt();
+    *squeezed = if now > 0.0 { squeezed.max(now) } else { 0.0 };
+    if *squeezed <= 1.0 || now >= *squeezed {
+        return 0.0;
+    }
+    let kept = *squeezed * (now - (*squeezed - 1.0)).max(0.0) / now;
+    tyre.rim_force(deflection, radius) * (1.0 - kept).max(0.0)
 }
 
 impl CarPhysics for Car {
@@ -1607,10 +1624,39 @@ fn tyre_camber_sin(spin: Vec3, n: Vec3, side: f32) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{ground_frame, moment_about_line, steer_patch, tyre_camber_sin};
+    use super::{ground_frame, moment_about_line, rim_bend, steer_patch, tyre_camber_sin};
     use crate::kinematics::{Kinematics, SteerAxis};
     use glam::Vec3;
     use rerbr_tyre_model::wheel::{default_compound, Brush, Input, Surface, Tyre};
+
+    /// A rim squeezed no harder than cuts its tyre springs back whole; one a car lands on takes its full force on the way
+    /// down and gives little of the work back, without a jump in the force.
+    #[test]
+    fn a_rim_bent_by_a_landing_does_not_throw_the_car_back() {
+        let radius = 0.32f32;
+        let tyre = Brush::new(default_compound()).with_flat(0.2286, 220.0);
+        let bottom = (0..1000).map(|k| k as f32 * 1e-4).find(|d| tyre.rim_force(*d, radius) > 0.0).unwrap();
+        let share = |deep: f32| {
+            let (mut squeezed, mut down, mut up, step) = (0.0, 0.0, 0.0, 1e-4);
+            let mut last = 0.0f32;
+            for k in 0..=(2.0 * deep / step) as usize {
+                let way = k as f32 * step;
+                let going_down = way <= deep;
+                let d = bottom + if going_down { way } else { 2.0 * deep - way };
+                let whole = tyre.rim_force(d, radius);
+                let force = whole - rim_bend(&tyre, &mut squeezed, d, radius);
+                assert!(force >= 0.0 && force <= whole && (!going_down || force == whole), "{d}: {force} of {whole}");
+                assert!((force - last).abs() < 0.12 * tyre.rim_force(bottom + deep, radius), "{d}: {last} to {force}");
+                last = force;
+                *(if going_down { &mut down } else { &mut up }) += force * step;
+            }
+            up / down
+        };
+        let limit =
+            (0..1000).map(|k| k as f32 * 1e-4).find(|d| tyre.pinch(bottom + d, radius, f32::INFINITY) > 1.0).unwrap();
+        assert!(share(0.9 * limit) > 0.95, "{}", share(0.9 * limit));
+        assert!(share(5.0 * limit) < 0.25, "{}", share(5.0 * limit));
+    }
 
     /// The settled force on the car (world, ISO: x forward, y left, z up) of a wheel on side `side` rolling straight
     /// ahead at 20 m/s on flat tarmac with camber `camber` rad (negative: the top leaning in).

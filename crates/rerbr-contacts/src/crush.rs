@@ -1,5 +1,5 @@
 //! How deep a hit crushes the body: the step's impulses on it, gathered per hit, as a crush depth over the part of the
-//! body the object reaches. The solver stops the body in one step and gives no depth of its own.
+//! body the object reaches: the whole hit when it begins ([`crate::Give::told`]), however long the body gives to it.
 //!
 //! A hit of normal impulse `J` on the effective mass `m` takes the energy of the closing speed `v = J / (m (1 + e))`,
 //! which a structure of stiffness `k` absorbs over the depth `v sqrt(m / k)`. The stiffness goes with the width `w`
@@ -17,13 +17,13 @@ use crate::BodyShape;
 
 /// The stiffness per metre of contact width, N/m², and the width the edges add, m.
 const STIFFNESS: f32 = 0.70e6;
-const EDGE: f32 = 0.28;
+pub(crate) const EDGE: f32 = 0.28;
 /// The stiffness of the pole tests' hit (0.219 m wide), N/m: the hit the damage's thresholds are stated for.
 pub const POLE_STIFFNESS: f32 = STIFFNESS * (0.219 + EDGE);
 /// The crush that springs back, m: the pole tests' 0.44-0.47 m at the most against 0.39-0.42 m left.
 pub const SPRINGBACK: f32 = 0.05;
 /// Contacts whose normals are within this angle's cosine are one hit (the solver's setting).
-const SAME_HIT_COS: f32 = 0.7;
+pub(crate) const SAME_HIT_COS: f32 = 0.7;
 
 /// A face within this cosine of head-on meets the object; the others only fold (the solver's setting).
 const FACING_COS: f32 = 0.5;
@@ -38,7 +38,7 @@ pub struct Crush {
 }
 
 /// The stiffness of the body over a contact `width` wide, N/m.
-fn stiffness(width: f32) -> f32 {
+pub(crate) fn stiffness(width: f32) -> f32 {
     STIFFNESS * (width + EDGE)
 }
 

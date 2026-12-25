@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use rerbr_car_contract::{CarPhysics, WorldQuery};
 use rerbr_contacts::wheel::{self, Against};
-use rerbr_contacts::{BodyShape, BodyTemplate, Hull, Placement, PropObject, PropPose, Props, Scenery, Source};
+use rerbr_contacts::{BodyShape, BodyTemplate, Give, Hull, Placement, PropObject, PropPose, Props, Scenery, Source};
 
 /// The booted stage's solids as our contacts take them: the fixed scenery (inverse mass 0) as hulls, the props
 /// (inverse mass above 0) as bodies asleep at their boot poses.
@@ -61,7 +61,8 @@ pub struct StepContacts {
     pub deepest: f32,
     /// The total impulse's size, N s.
     pub impulse: f32,
-    /// The largest single contact impulse's size, N s, and where it acted (world): what the sound hears of a hit.
+    /// The largest single contact impulse's size of a hit that began in this step, as a rigid body takes it whole, N s, and
+    /// where it acted (world): what the sound hears of it.
     pub strongest: f32,
     pub strongest_at: [f32; 3],
     /// The props awake after the step and the impulse between the car and them (N s).
@@ -84,6 +85,8 @@ pub struct Contacts {
     prev: Option<BodyShape>,
     /// The normals the body's sample points were pushed along at the last step: each keeps its side.
     held: rerbr_contacts::Held,
+    /// The hits the body is still giving to.
+    give: Give,
     ground: Vec<[[f32; 3]; 3]>,
     /// The ground's faces meeting the box `near_box`, with their unit normals, for the wheels ([`Contacts::wheels`]).
     near: Vec<([[f32; 3]; 3], glam::Vec3)>,
@@ -117,6 +120,7 @@ impl Contacts {
     pub fn car_placed(&mut self) {
         self.prev = None;
         self.held = Vec::new();
+        self.give = Give::default();
         self.against = Default::default();
         self.near_box = None;
         self.touching = false;
@@ -206,28 +210,34 @@ impl Contacts {
         {
             self.found = contacts.clone();
         }
+        let hull = |source| match source {
+            Source::Hull(k) => Some((self.scenery.hull(k), 0.0)),
+            _ => None,
+        };
+        self.give.limit(&mut contacts, &rerbr_contacts::Objects { ground: &self.ground, hull: &hull }, dt);
         let mut solver = rerbr_contacts::Body::of(&body, &pose);
         let before = solver;
-        let (impulses, push) = self.props.step(dt, Some((&mut solver, &contacts)), world, &self.scenery);
-        let mut total = glam::Vec3::ZERO;
-        let (mut strongest, mut strongest_at) = (0.0f32, glam::Vec3::ZERO);
-        let rows: Vec<(usize, glam::Vec3)> = impulses.iter().map(|&(k, _, j)| (k, j)).collect();
+        let solved = self.props.step(dt, Some((&mut solver, &contacts)), world, &self.scenery);
         let hull = |source| match source {
             Source::Hull(k) => Some((self.scenery.hull(k), 0.0)),
             Source::Prop(k) => Some(self.props.hull(k)),
             Source::Ground(_) => None,
         };
         let objects = rerbr_contacts::Objects { ground: &self.ground, hull: &hull };
-        self.crushes = rerbr_contacts::crush(&now, &before, &contacts, &rows, &objects);
+        let told = self.give.told(&contacts, &solved.giving, &solved.rigid, &solved.rows());
+        self.crushes = rerbr_contacts::crush(&now, &before, &contacts, &told, &objects);
+        let (strongest, strongest_at) = told
+            .iter()
+            .map(|&(k, j)| (j.length(), contacts[k].point))
+            .fold((0.0, glam::Vec3::ZERO), |most, hit| if hit.0 > most.0 { hit } else { most });
         self.impulses.clear();
-        for (_, at, j) in impulses {
+        let mut total = glam::Vec3::ZERO;
+        for (_, at, j) in solved.impulses {
             self.impulses.push((at.to_array(), j.to_array()));
-            if j.length() > strongest {
-                (strongest, strongest_at) = (j.length(), at);
-            }
             car.apply_impulse(at.to_array(), j.to_array());
             total += j;
         }
+        let push = solved.push;
         // The depth is worked off in the pose for this step, not in the velocity.
         car.displace((push.v * dt).to_array(), (push.w * dt).to_array());
         // The original's box retires the car in every step of the contact; ours, once for each time it is reached.

@@ -218,4 +218,6 @@ mod damage_probe;
 #[cfg(test)]
 mod damage_runs;
 #[cfg(test)]
+mod roll_runs;
+#[cfg(test)]
 mod world_boot;

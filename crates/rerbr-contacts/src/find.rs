@@ -55,6 +55,10 @@ pub struct Contact {
     /// The body's sample point it is at (its index in the template's samples), for [`held`]; none for the stage's
     /// corners and edges inside the body and for the props' own contacts.
     pub lattice: Option<u32>,
+    /// The most it pushes along the normal in this step, N s: infinite for a rigid one ([`crate::Give::limit`]).
+    pub most: f32,
+    /// The speed it was met at, while the body still gives to that hit, m/s; else 0.
+    pub met: f32,
 }
 
 /// The normal each of the body's sample points was pushed along at the last step (none: not in contact; a point
@@ -100,7 +104,7 @@ impl Contact {
             Source::Ground(_) => ground_friction(2, false),
             Source::Hull(_) | Source::Prop(_) => SCENERY_FRICTION,
         };
-        Contact { point, normal, depth, source, friction, body: None, lattice: None }
+        Contact { point, normal, depth, source, friction, body: None, lattice: None, most: f32::INFINITY, met: 0.0 }
     }
 }
 
@@ -356,7 +360,7 @@ pub(crate) fn inside_hull(hull: &Hull, p: Vec3, held: Option<Vec3>) -> Option<(V
 }
 
 /// Whether `p` (on or near the plane of `a b c`, normal `n`) projects inside the triangle.
-fn in_triangle(p: Vec3, a: Vec3, b: Vec3, c: Vec3, n: Vec3) -> bool {
+pub(crate) fn in_triangle(p: Vec3, a: Vec3, b: Vec3, c: Vec3, n: Vec3) -> bool {
     let side = |u: Vec3, v: Vec3| (v - u).cross(p - u).dot(n);
     let (s0, s1, s2) = (side(a, b), side(b, c), side(c, a));
     (s0 >= 0.0 && s1 >= 0.0 && s2 >= 0.0) || (s0 <= 0.0 && s1 <= 0.0 && s2 <= 0.0)
