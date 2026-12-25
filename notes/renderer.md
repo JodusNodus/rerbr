@@ -1728,6 +1728,13 @@ lenses over the resolved frame; a wet film blurs it. Camera dirt on outside view
   0.2 of 255 on the glass. `--sequence` with `--live` showed the last frame each time (`Playback::step` is relative).
   Open: with `windscreen` the cabin's reflection, now over the water, lifted the dark view about 30 of 255, the
   heavy-rain look's main haze (now drawn at half, below); the blade meshes' frames stand 1 to 5 cm off the glass.
+- Where a wiper turns and wipes (2026-12-25, `wiper_of`, `model::Wiper`): about its node's place when that is within
+  12 cm of one of its ends (all 438 interior wipers of the retail and RSF cars), else (our cars' nodes stand at the
+  car's origin) about the end two of three signs tell (`spindle`: lower on the glass, thicker, off the rubber's line;
+  right on 416 of the 438). The lower end alone, the rule before, took the tip on 46 (both of the Civic FN2's, the left
+  one of the DS3s, C3 and C4 WRC, 207, Fabias and others). The water is wiped along the rubber's edge, at the angle
+  `park + offset / r + bend r` of the chart: along a line out of the pivot the ridge lay beside the blade (Golf, Saxo,
+  Sierra). Faces under 0.1 mm2 are left out (the Sierra's specks).
 - Drops at rest and on the move (ours, 2026-11-01, user: "the drops move around too fast/aggressively"; `flow`, `leave`
   in `model.rs`): drops land 0.7 to 3.5 mm (cubed; 1400/m2/s still, 50 more per m/s), bigger ones only by merging. The
   pin goes as `16 (2 mm / r)^2` m/s² (the edge holds by its width, the pull moves the mass; was `8 (2 mm / r)`): on the
@@ -2664,8 +2671,9 @@ former 0.85 was this); the sun's from the blended panes facing it, weighed by ar
 
 Cabin bake (2026-12-24, `car::cabin::{bake, faces, points}`): the rays are traced at the car's opaque triangles (a tree
 of boxes, `Faces`) from points 2 cm apart by position and normal (`Points`, each at the outermost of its vertices: of
-two layers millimetres apart, the one seen), about 2 million a car (`RAYS_IN_ALL`), 24 to 512 a point, more where few
-points lie about it (`Points::crowds`), and every baked term is laid evenly over 5 cm of the same surface
+two layers millimetres apart, the one seen), 24 a point and then 1.5 million more a car (`RAYS_AGAIN`), at most 1024 a
+point, where the light is still uneven (a dark lining that sees a window by a few rays) and few points lie about it
+(`Points::crowds`), and every baked term is laid evenly over 5 cm of the same surface
 (`Points::spread`: by distance, off the plane and by the normal). A point with a face within 3 cm before it for three
 rays in four takes no part in that (`Look::covered`; the Alpine's roof is lined twice) and sees what its largest face
 does where that comes out (`largest_faces`, a panel's edge under a frame). The exterior's shell counts from 5 cm off a
@@ -2675,8 +2683,10 @@ cells: blotches of 0.6 to 0.67 EV on smooth linings (Alpine, Lancia, Golf, Saxo;
 within 10 cm) and 0.8 to 0.93 EV too dark, against 512 traced rays a vertex; with the new rays 0.14 to 0.15 EV and even
 (all with the white albedos below). Over all 125 installed and built-in cars, the sky share at the faces' middles
 against 256 traced rays: mean error 0.059 to 0.051, faces under a quarter of their light 10.1 to 2.9 % of the area, over
-four times it 6.3 to 9.5 % (large faces with a corner in the open; seen in no picture of the worst six). The load is
-no longer (ms, old to new: Alpine 1387 to 861, Lancia 1605 to 858, Golf 1049 to 904, Saxo 1407 to 1045, Sierra 1569 to
+four times it 6.3 to 9.5 % (large faces with a corner in the open; seen in no picture of the worst six).
+The rays by unevenness (2026-12-25, before by the crowd alone) take the roof linings' error against 40 times the rays
+from 0.21 to 0.15 EV rms (Alpine), 0.50 to 0.41 (Saxo), 0.39 to 0.28 (Sierra), 0.41 to 0.32 (Lancia) and 0.33 to 0.26
+(Golf), for 40 to 240 ms more a load. The load before that was no longer than the grid's (ms, old to new: Alpine 1387 to 861, Lancia 1605 to 858, Golf 1049 to 904, Saxo 1407 to 1045, Sierra 1569 to
 1037, Clio Rally3 931 to 602, Escort 266 to 274; 50 and 90 more on the lightest, M3 E30 129 to 175, DiRT_ers 127 to
 219).
 The pale hard-edged patches on the linings are the sun through the windows (`--debug-view cabin-sun`) and stay.
@@ -2684,6 +2694,9 @@ The pale hard-edged patches on the linings are the sun through the windows (`--d
 and the roof between them open, the Saxo's instrument panel mirrored sky behind the roof. A finish that sees partly out
 mirrors that softly, and a plastic or lacquer faintly (`finish_mirror`, `CABIN_MIRRORED`): sharp, a bright spot outside
 stood hard-edged on the Saxo's instruments and in sparks along the Lancia's cage. Metals keep the open share whole.
+
+The cubes hold no stars, the probes no moon either (2026-12-25, `frame.haze.y` 1 and 2, `starry`, `moon_shown`): a
+cube's texel covers some 40 pixels of the view, a star filled one and stood in the paint and the glass as a white swirl.
 
 The cabin's surroundings hold no sun (2026-12-25): the probes' sky is drawn without the sun's disc (`frame.haze.y`,
 `sky`), and an interior finish mirrors them (`cabin_outside`), not the paint's cube. The disc at its real luminance
@@ -2880,6 +2893,15 @@ The car's sun shadow (2026-10-30, `car_shadow`): a penumbra by the sun's disc an
 search, PCSS as the cascades), taps a texel apart, at most 9 a side and the range's reach. The fixed 4x4 taps 4 cm
 apart over 3 mm texels drew a 1 cm grid of steps where the sun came through the glass (208 binnacle, 19:30). 580 208
 chase RMSE under 1 %; cost not measured.
+On the cabin's faces it counts casters from 1 mm off, not 12 (2026-12-25, `CAR_SHADOW_BIAS`): each tap compares with
+the face's plane there. From 60 to 84 degrees from the sun that fades back to the 12 mm: following a steeper face's
+plane let new light onto the i20's roof edge. Before, the sun and the moon lit what lies within 12 mm of the shell: a
+line above the Alpine's windscreen (418 to 93 cd/m2), streaks on the Sierra's lining. Paint, glass and ground keep the
+12 mm. With the rest of 2026-12-25 +0.03 ms of scene pass (Golf cockpit, 1080p: dry, rain and night).
+
+The headlights' bounce on faces turned down (2026-12-25, `cabin_irradiance`): only what they see of the lit road
+(`cabin_open` toward it). In full, as if no floor or dash lay under them, it showed the Alpine's headlining pale at
+night (0.025 to 0.001 cd/m2; the moon was not it: `cabin-sun` 0 there).
 
 Night cabin (ours, 2026-11-19, `CABIN_LAMP_LIGHT`): the headlights' bounce in the lit cabin (`cabin_irradiance`) is 40 times its physical value, since the physical one left the dash, wheel and doors black (the road's 1 to 5 lux through the glass on albedo 0.05 is about 0.002 cd/m2). 8 times showed outlines only. Night Luceram 131 and Sardian Clio cockpits: the dash, wheel, door card and headliner read as dark shapes; the windscreen's mean brightness 82.0 to 80.6 and 111.2 to 109.1 (the cabin counts at 1/5 in the outside's meter), clipped 3.8 to 3.5 % and 7.0 to 6.8 %; Gabiria day cockpit byte-identical. Not checked: dusk, main beam, light dashes. Raising `CABIN_BOUNCE` (the lighting-off path's) changes nothing here.
 
@@ -2909,6 +2931,13 @@ sun did not show: the Fiesta's dash (albedo 0.04) moved 41 to 52 of 255 between 
 moved 2.3x, and neither `CABIN_SHADE` 0.35 nor a fixed cabin exposure changed that visibly. Not on the dial faces.
 The eight cockpit reference shots rendered (Gabiria 131, 621 i20, Luceram Fiesta, Alpes GC8, 532 Clio, Pirttikulma
 quattro, Peklo GC8, Sardian Clio) are byte-identical: none has the sun on a cabin face.
+At most 0.006 since 2026-12-25, and of a face's albedo `a` the sun gets back `a * a / (a + 0.04)` (`cabin_matt`): the
+lifted albedos hold the surface's 4 %, which mirrors the sun one way (the finish's lobe, the sheen) and is not matt.
+A black (0.04) square to a sun 26 degrees up behind glass gives 0.35 of a real road's (0.17) light: 350 to 450 cd/m2
+beside the Playground's sunny road (1000 to 1300, an albedo of only 0.065 to 0.1). Dash ends in the sun there, cd/m2
+(shown of 255) before and after: Golf (0.054) 1463 (191) to 800 (152), Saxo (0.036) 827 (150) to 415 (106), Sierra
+402 (78) to 179 (51), Lancia (0.018) 391 (83) to 140 (45); the Alpine's door top 568 (105) to 343 (79). Whites in the
+sun lose 5 to 9 % (0 to 10 of 255), a colour of 0.2 up to 17 %, the finishes' lobes and the dials nothing.
 
 ## Mirrors
 

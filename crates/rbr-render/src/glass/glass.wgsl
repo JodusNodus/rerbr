@@ -21,8 +21,8 @@ struct Frame {
     // The way to the sun, w 1 by day; its light on the glass (display level, rgb).
     sun: vec4<f32>,
     sun_light: vec4<f32>,
-    // The windscreen's wipers (`gpu::Wipers`): two rows each, the pivot (chart metres) and reach, then the park angle,
-    // the signed sweep and 1 for a wiper.
+    // The windscreen's wipers (`gpu::Wipers`): two rows each, the pivot (chart metres) and reach (zero: no wiper), then
+    // the park angle, the signed sweep, and the blade's bend and offset (`model::Wiper`).
     wipers: array<vec4<f32>, 4>,
     // Their last strokes, newest first: the angle fraction each went from and to, the seconds since it began and
     // since it ended (0 while under way); none where x == y.
@@ -341,16 +341,21 @@ fn lens(q: vec2<f32>, o: vec2<f32>, look: vec2<f32>, size: f32, centre: vec2<f32
 // layout of their own; a thin smear dries off; ahead of it the water it gathers rides along its edge.
 const NEVER: f32 = 1e6;
 
-// Where chart point `at` lies about wiper `i`: its angle from the park as a share of the sweep, its radius, and 1
-// within the blade's reach (0 off it or without the wiper).
+// The angle of the parked blade's point `r` from the pivot, `s` its wiper's second row (`model::Wiper::parked`).
+fn parked(s: vec4<f32>, r: f32) -> f32 {
+    return s.x + s.w / max(r, 1e-3) + s.z * r;
+}
+
+// Where chart point `at` lies about wiper `i`: the angle of the blade over it from the park as a share of the sweep,
+// its radius, and 1 within the blade's reach (0 off it or without the wiper).
 fn about_wiper(at: vec2<f32>, i: i32) -> vec3<f32> {
     let w = frame.wipers[i * 2];
     let s = frame.wipers[i * 2 + 1];
     let d = at - w.xy;
     let r = length(d);
-    let a = atan2(d.y, d.x) - s.x;
+    let a = atan2(d.y, d.x) - parked(s, r);
     let share = (a - 6.2831853 * round(a / 6.2831853)) * sign(s.y) / max(abs(s.y), 1e-3);
-    return vec3<f32>(share, r, select(0.0, 1.0, s.z != 0.0 && r >= w.z && r <= w.w));
+    return vec3<f32>(share, r, select(0.0, 1.0, r > 0.0 && r >= w.z && r <= w.w));
 }
 
 // When a blade last passed over chart point `at`: the seconds since (`NEVER` when none of the last strokes did), the
@@ -607,14 +612,18 @@ fn ridge(at: vec2<f32>, film: f32) -> Ridge {
         if (w.z == 0.0) {
             continue;
         }
-        let sweep = frame.wipers[i * 2 + 1].y;
+        let row = frame.wipers[i * 2 + 1];
+        let sweep = row.y;
+        // The blade's way here, off the way from the pivot.
+        let slant = atan(row.z * w.y - row.w / max(w.y, 1e-3));
         for (var k = 0; k < 2; k++) {
             let s = frame.strokes[k];
             if (s.x == s.y || s.w > RIDGE_LINGER * 4.0) {
                 continue;
             }
             let way = sign(s.y - s.x);
-            let ahead = (w.x - s.y) * way * abs(sweep) * w.y;
+            // Across the blade, not along its point's arc.
+            let ahead = (w.x - s.y) * way * abs(sweep) * w.y * cos(slant);
             let gathered = film * abs(s.y - s.x) * abs(sweep) * w.y;
             let lumps = value_noise(vec2<f32>(w.y / RIDGE_LUMP, frame.wiping.x - f32(k)), 41u);
             let width = clamp(RIDGE_GROW * sqrt(gathered), RIDGE_WIDTH.x, RIDGE_WIDTH.y) * (0.5 + lumps);
@@ -623,8 +632,8 @@ fn ridge(at: vec2<f32>, film: f32) -> Ridge {
             let left = exp(-s.w / RIDGE_LINGER);
             let amount = smoothstep(0.0003, 0.003, gathered) * left * smoothstep(0.6 * (1.0 - left), 0.6 * (1.0 - left) + 0.15, lumps);
             if (x >= 0.0 && x <= 1.0 && amount > best.amount) {
-                let d = (at - frame.wipers[i * 2].xy) / w.y;
-                best = Ridge(x * 2.0 - 1.0, w.y, width, amount, vec2<f32>(-d.y, d.x) * sign(sweep) * way);
+                let blade = parked(row, w.y) + s.y * sweep + slant;
+                best = Ridge(x * 2.0 - 1.0, w.y, width, amount, vec2<f32>(-sin(blade), cos(blade)) * sign(sweep) * way);
             }
         }
     }
@@ -943,12 +952,12 @@ fn value_noise(p: vec2<f32>, seed: u32) -> f32 {
 fn wiped(at: vec2<f32>, i: i32, soft: f32) -> vec4<f32> {
     let w = frame.wipers[i * 2];
     let s = frame.wipers[i * 2 + 1];
-    if (s.z == 0.0) {
+    if (w.w == 0.0) {
         return vec4<f32>(0.0);
     }
     let d = at - w.xy;
     let r = length(d);
-    let a = atan2(d.y, d.x) - s.x;
+    let a = atan2(d.y, d.x) - parked(s, r);
     let angle = (a - 6.2831853 * round(a / 6.2831853)) * sign(s.y);
     let reach = min(r - w.z, w.w - r);
     let turn = min(angle, abs(s.y) - angle) * r;

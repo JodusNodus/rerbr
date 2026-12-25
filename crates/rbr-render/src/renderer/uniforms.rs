@@ -93,7 +93,8 @@ pub(super) struct FrameUniform {
     fog_range: [f32; 4],
     /// `x` 1 when the sky's draw lays the volumetric clouds' image over it, 2 their dome; `z` the textures' mip bias
     /// ([`Renderer::upscale_bias`]); `w` for the backdrop, how near the eye it is drawn at the least, metres
-    /// ([`BACKDROP_NEAR`]), else 0; `y` 1 for the probes, whose sky shows no sun's disc.
+    /// ([`BACKDROP_NEAR`]), else 0; `y` 1 for the cubes the car mirrors, whose sky shows no stars, 2 for
+    /// the probes, whose sky shows neither those nor the sun's and moon's discs.
     haze: [f32; 4],
     zenith: [f32; 4],
     /// The direction the sunlight travels, and `w` 1 to draw the sun's glow in the sky.
@@ -443,7 +444,11 @@ impl Renderer {
                 fog_range: [0.0, 0.0, 0.0, depth],
                 haze: [
                     if index == 1 { cloud_image } else { 0.0 },
-                    f32::from(u8::from(view == View::Probe)),
+                    match view {
+                        View::Main | View::Mirror { .. } => 0.0,
+                        View::Reflection | View::Surroundings => 1.0,
+                        View::Probe => 2.0,
+                    },
                     self.upscale_bias(view),
                     if index == 2 { BACKDROP_NEAR } else { 0.0 },
                 ],

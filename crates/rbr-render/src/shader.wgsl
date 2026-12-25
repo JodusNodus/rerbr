@@ -17,8 +17,9 @@ struct Frame {
     // `Superbowl_Scale` for the backdrop, else 1).
     fog_range: vec4<f32>,
     // x 1 when the sky's draw lays the volumetric clouds' image over the sky (`cloud_volume_over`, the main view), 2
-    // their dome (`cloud_dome_over`, the reflections and mirrors); y 1 for the probes, whose sky shows no sun's disc
-    // (`sky`); z the textures' mip bias when the temporal anti-aliasing upscales the frame (`Renderer::upscale_bias`);
+    // their dome (`cloud_dome_over`, the reflections and mirrors); y 1 for the cubes the car mirrors, whose sky shows no
+    // stars (`starry`), 2 for the probes, whose sky shows neither those nor the sun's and moon's discs (`sky`); z the
+    // textures' mip bias when the temporal anti-aliasing upscales the frame (`Renderer::upscale_bias`);
     // w for the backdrop, how near the eye it is drawn at the least (`BACKDROP_NEAR`), else 0.
     haze: vec4<f32>,
     zenith: vec4<f32>,
@@ -1375,7 +1376,9 @@ fn shade_car(v: VertexOut, front: bool, under_cloud: f32) -> vec4<f32> {
     // The car's shadow takes only the sun's term (and a crack's glint): faces turned from the sun skip it.
     var shadowed = 0.0;
     if (lit_class() == 4u || dot(n, -frame.sun.xyz) > 0.0) {
-        shadowed = car_shadow_of(v.world, !(CABIN_LOW && in_car() && cabin_set(v)));
+        let cabin = cabin_set(v);
+        let face = select(vec3<f32>(0.0), normalize(v.normal) * select(-1.0, 1.0, front), cabin);
+        shadowed = car_shadow_of(v.world, face, !(CABIN_LOW && in_car() && cabin));
     }
     let view = normalize(frame.eye.xyz - v.world);
     // A window's crack (ours): its normal from the crack texture's alpha, and the facets' glint in the sun.
@@ -3219,11 +3222,19 @@ fn vs_shadow(v: VertexIn) -> @builtin(position) vec4<f32> {
 // map's far side (the ground beyond the car) compare at its far plane, so they are shadowed wherever the car is in the
 // map.
 fn car_shadow(world: vec3<f32>) -> f32 {
-    return car_shadow_of(world, true);
+    return car_shadow_of(world, vec3<f32>(0.0), true);
 }
 
-// `car_shadow`, or past the range's answer one filtered compare (not `soft`; `CABIN_LOW`'s interior set).
-fn car_shadow_of(world: vec3<f32>, soft: bool) -> f32 {
+// How far before a face the car's shadow map must hold a caster to shade it, as shares of the map's range (some 6 m):
+// 12 mm, which hides what the map's texels miss of a face's slope and what the smooth normals turn to the sun past a
+// round thing's edge; and 1 mm on the cabin's faces turned to the sun, whose slope the lookup follows (one that the sun
+// grazes keeps the 12 mm). At 12 mm the sun and the moon lit the linings through the roof and the pillars, which lie that
+// near them.
+const CAR_SHADOW_BIAS: vec2<f32> = vec2<f32>(0.002, 0.00017);
+
+// `car_shadow` on a cabin's `face` (its normal toward the eye; zero for any other surface); or past the range's answer
+// one filtered compare (not `soft`; `CABIN_LOW`'s interior set).
+fn car_shadow_of(world: vec3<f32>, face: vec3<f32>, soft: bool) -> f32 {
     if (frame.shadow.y == 0.0) {
         return 0.0;
     }
@@ -3236,13 +3247,28 @@ fn car_shadow_of(world: vec3<f32>, soft: bool) -> f32 {
     if (outside(uv, frame.shadow_box)) {
         return 0.0;
     }
-    let reference = min(p.z, 1.0) - 0.002;
+    let size = vec2<f32>(textureDimensions(shadow_map));
+    let reach = 1.5 * frame.shadow.z;
+    var bias = CAR_SHADOW_BIAS.x;
+    // The depth a unit of uv along the face's plane, so that each tap compares with the face there.
+    var slope = vec2<f32>(0.0);
+    if (dot(face, face) > 0.0) {
+        let across = vec3<f32>(frame.shadow_matrix[0].x, frame.shadow_matrix[1].x, frame.shadow_matrix[2].x);
+        let deep = vec3<f32>(frame.shadow_matrix[0].z, frame.shadow_matrix[1].z, frame.shadow_matrix[2].z);
+        let facing = -dot(face, normalize(deep));
+        let follow = smoothstep(0.1, 0.5, facing);
+        let m = (frame.shadow_matrix * vec4<f32>(face, 0.0)).xy;
+        slope = follow * vec2<f32>(2.0, -2.0) * m * length(deep) / (dot(across, across) * max(facing, 0.1));
+        bias = min(mix(bias, CAR_SHADOW_BIAS.y, follow) + (abs(slope.x) + abs(slope.y)) / size.x, bias);
+    }
+    let reference = min(p.z, 1.0) - bias;
     // Where every tap's texels lie behind the reference, or all in front of it, the filter's answer is known.
     let range = shadow_range(0, uv);
-    if (reference <= range.x) {
+    let sloped = (abs(slope.x) + abs(slope.y)) * reach;
+    if (reference + sloped <= range.x) {
         return 0.0;
     }
-    if (reference > range.y) {
+    if (reference - sloped > range.y) {
         return 1.0;
     }
     if (!soft) {
@@ -3252,16 +3278,16 @@ fn car_shadow_of(world: vec3<f32>, soft: bool) -> f32 {
     // search over the filter's reach. The map's depth and uv both span its width, so the penumbra's radius in uv is
     // `SUN_RADIUS` times the depth between. At least a texel, at most the reach the range holds; taps a texel apart, at
     // most `CAR_SOFT_TAPS` a side (a fixed 4x4 four centimetres apart showed as steps in the cabin).
-    let size = vec2<f32>(textureDimensions(shadow_map));
-    let reach = 1.5 * frame.shadow.z;
     var sum = 0.0;
     var casters = 0.0;
     for (var row = 0; row < 3; row++) {
         for (var column = 0; column < 3; column++) {
-            let at = uv + (vec2<f32>(f32(column), f32(row)) - 1.0) * reach;
+            let off = (vec2<f32>(f32(column), f32(row)) - 1.0) * reach;
+            let at = uv + off;
             let d = textureLoad(shadow_map, clamp(vec2<i32>(at * size), vec2<i32>(0), vec2<i32>(size) - 1), 0, 0);
-            if (d < reference) {
-                sum += d;
+            let here = reference + dot(slope, off);
+            if (d < here) {
+                sum += d - dot(slope, off);
                 casters += 1.0;
             }
         }
@@ -3273,8 +3299,8 @@ fn car_shadow_of(world: vec3<f32>, soft: bool) -> f32 {
     var sunlit = 0.0;
     for (var row = 0; row < taps; row++) {
         for (var column = 0; column < taps; column++) {
-            let at = uv + (vec2<f32>(f32(column), f32(row)) - half) / half * radius;
-            sunlit += textureSampleCompareLevel(shadow_map, shadow_sampler, at, 0, reference);
+            let off = (vec2<f32>(f32(column), f32(row)) - half) / half * radius;
+            sunlit += textureSampleCompareLevel(shadow_map, shadow_sampler, uv + off, 0, reference + dot(slope, off));
         }
     }
     return 1.0 - sunlit / f32(taps * taps);
@@ -3503,7 +3529,7 @@ fn sky(dir: vec3<f32>, ground: f32) -> vec3<f32> {
         var glow = 0.9 * pow(toward, 3000.0) + 0.3 * pow(toward, 200.0);
         // Not in the probes: of their few texels one or none held it, and their blurred levels were its light, with a
         // hard edge, on the cabin's faces and metals that the sun itself does not reach.
-        var disc = select(sun_disc(mu), 0.0, frame.haze.y != 0.0);
+        var disc = select(sun_disc(mu), 0.0, frame.haze.y > 1.0);
         let shown = capped(PI * frame.day_sun.rgb / SUN_SOLID_ANGLE);
         // The sun's true elevation: no disc once it has set, and the light is the moon's.
         if (frame.skylight.y < -0.005) {

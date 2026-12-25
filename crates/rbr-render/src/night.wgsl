@@ -319,7 +319,8 @@ fn night_sky(dir: vec3<f32>) -> vec3<f32> {
 // `colour` with the stars: one at a hashed spot in some cells of a grid over the directions, fading toward the
 // horizon, twinkling. Each is a point, blurred to `STAR_PIXELS` (its spread, pixels) whatever the view's size (was a
 // disc a third of a cell across, 4 to 6 pixels at 1080p). With the day's light they are `STAR_LUMINANCE` cd/m2 a unit of brightness, added in linear
-// light, so that they come out as the twilight sky darkens.
+// light, so that they come out as the twilight sky darkens. None in a cube (`frame.haze.y`): its texels are some 40 times
+// a pixel of the view, a star filled one, and the paint and the glass showed it as a white swirl.
 const STAR_LUMINANCE: f32 = 4.0;
 const STAR_PIXELS: f32 = 0.6;
 
@@ -329,7 +330,7 @@ fn starry(dir: vec3<f32>, colour: vec3<f32>) -> vec3<f32> {
     let pixel = max(length(dpdx(p)), length(dpdy(p)));
     let cell = floor(p);
     let h = hash(cell);
-    if (h >= STAR_SHARE) {
+    if (h >= STAR_SHARE || frame.haze.y != 0.0) {
         return colour;
     }
     let spot = cell + 0.5 + 0.35 * (vec3<f32>(hash(cell + 17.0), hash(cell + 31.0), hash(cell + 53.0)) - 0.5);
@@ -360,7 +361,7 @@ fn moon_aureole(dir: vec3<f32>, colour: vec3<f32>) -> vec3<f32> {
 const MOON_RADIUS: f32 = 0.0179;
 
 // `colour` with the moon's disc (toward `-frame.sun` once the sun is down), about two degrees across, with darker seas,
-// lit on the side toward the sun (`frame.moon_disc`): the phase.
+// lit on the side toward the sun (`frame.moon_disc`): the phase. Not in the probes (`frame.haze.y` 2), as the sun's.
 fn moon_shown(dir: vec3<f32>, colour: vec3<f32>) -> vec3<f32> {
     let m = -frame.sun.xyz;
     let c = dot(dir, m);
@@ -369,7 +370,7 @@ fn moon_shown(dir: vec3<f32>, colour: vec3<f32>) -> vec3<f32> {
     let q = (dir - m * c) / MOON_RADIUS;
     let n = q - m * sqrt(max(1.0 - dot(q, q), 0.0));
     let disc = edge * smoothstep(-0.03, 0.03, dot(n, frame.moon_disc.xyz));
-    if (disc <= 0.0) {
+    if (disc <= 0.0 || frame.haze.y > 1.0) {
         return colour;
     }
     let seas = 0.8 + 0.2 * value_noise(dir * 3000.0);

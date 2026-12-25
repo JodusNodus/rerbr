@@ -246,7 +246,7 @@ impl Drawn {
         };
         for ((w, _), rows) in self.car.wipers.iter().zip(wipers.wipers.chunks_exact_mut(2)) {
             rows[0] = [w.pivot.x, w.pivot.y, w.reach[0], w.reach[1]];
-            rows[1] = [w.park, w.turn * w.sweep, 1.0, 0.0];
+            rows[1] = [w.park, w.turn * w.sweep, w.bend, w.offset];
         }
         renderer.set_glass(&drops, wipers);
         self.instances = drops;
@@ -334,13 +334,11 @@ impl Drawn {
         // The snow each blade carries, along its edge at its angle.
         let phase = self.glass.phase;
         for (wiper, &load) in self.glass.wipers.iter().zip(&self.glass.blade_snow) {
-            let angle = wiper.park + wiper.turn * wiper.sweep * phase;
-            let along = Vec2::new(angle.cos(), angle.sin());
-            let ahead = Vec2::new(-along.y, along.x) * wiper.turn;
+            let angle = wiper.sweep * phase;
             for k in 0..load as usize {
                 let (a, b) = (hash(k as u32 * 2 + 1), hash(k as u32 * 2 + 2));
                 let r = wiper.reach[0] + (wiper.reach[1] - wiper.reach[0]) * a;
-                let at = wiper.pivot + along * r + ahead * (b - 0.3) * BLADE_DEPTH;
+                let at = wiper.at(r, angle) + wiper.ahead(r, angle) * (b - 0.3) * BLADE_DEPTH;
                 let radius = BLADE_FLAKE[0] + (BLADE_FLAKE[1] - BLADE_FLAKE[0]) * b;
                 drops.push(gpu::Drop {
                     centre: to_stage.transform_point3(place(at, BLADE_LIFT)).to_array(),
