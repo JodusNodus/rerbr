@@ -25,7 +25,8 @@ Decided 2026-12-25 (user): what a car is on NGP is settled where the car is made
   `1 - loss` in all 106 packs). The fill read the ratio as a scale before and gave a car 8 to 14 % too much.
 - The final drives to choose among (the setup page's drop gear) are the car's own: the one it drives on, the longest and the shortest of its
   list (`gears.rs`). A pack has gear slots up to 12, which leaves three to a car of up to six gears and two to seven (the Sierra). The
-  longest is, or comes within 1.5 % overall of, the gearing of the `Circuit` setup, which is Physical's alone, but on the 037 (4.125 for 4.375). NGP's page has no gear sets.
+  longest is the `Circuit` setup's gearing on the Alpine and the Saxo and within 1 % of it overall on the Sierra; the Golf's is 8 % shorter
+  than its `Circuit` (road gears, and NGP's page has no gear sets), the 037's 6 % longer. `Circuit` itself is Physical's alone.
 - NGP holds setup values to the options' ranges, and some packs restate common values per surface: both follow the car's.
 
 Against Physical, 2026-12-25 (rerbr-cars' `./car ngp`; the mean distance over the cornering and braking figures, in their tolerances, at
