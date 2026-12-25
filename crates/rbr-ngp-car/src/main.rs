@@ -1,12 +1,29 @@
 //! `ngp-car coverage PACK...` prints which keys of each pack the core owns; `ngp-car import PACK OUT.json` writes the car;
 //! `ngp-car export CAR.json OUT_DIR` writes the pack back; `ngp-car fill CAR.json OUT.json [--corpus DIR...]` fills a
-//! car that has no `ngp` namespace from the installed packs nearest it (default `$RBR_RSF/rsfdata/cars`).
+//! car that has no `ngp` namespace from the installed packs nearest it (default `$RBR_RSF/rsfdata/cars`);
+//! `ngp-car own CAR.json ngp.json [--grip SURFACE=FRONT,REAR...]` writes the car's own NGP values (`own`) and `ngp-car lay CAR.json ngp.json
+//! OUT.json [--reference NAME]` lays them over an installed pack.
 
 use rbr_ngp_car::{coverage, export, import, read_dir, write_dir};
 use std::path::Path;
 
 fn name(path: &Path) -> String {
     path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+/// The value after `name` in the arguments.
+fn option(args: &[String], name: &str) -> Option<String> {
+    args.windows(2).find(|w| w[0] == name).map(|w| w[1].clone())
+}
+
+/// The folders of installed packs: each `--corpus`, else `$RBR_RSF`'s.
+fn corpus(args: &[String]) -> Vec<std::path::PathBuf> {
+    let dirs: Vec<std::path::PathBuf> =
+        args.windows(2).filter(|w| w[0] == "--corpus").map(|w| w[1].clone().into()).collect();
+    match dirs.is_empty() {
+        true => rbr_ngp_car::fill::default_dirs(std::env::var_os("RBR_RSF").map(std::path::PathBuf::from).as_deref()),
+        false => dirs,
+    }
 }
 
 fn run() -> Result<(), String> {
@@ -71,19 +88,12 @@ fn run() -> Result<(), String> {
         }
         Some("fill") if args.len() >= 3 => {
             let rest = &args[3..];
-            let mut dirs: Vec<std::path::PathBuf> =
-                rest.windows(2).filter(|w| w[0] == "--corpus").map(|w| w[1].clone().into()).collect();
-            if dirs.is_empty() {
-                dirs = rbr_ngp_car::fill::default_dirs(
-                    std::env::var_os("RBR_RSF").map(std::path::PathBuf::from).as_deref(),
-                );
-            }
-            let (mut peers, skipped) = rbr_ngp_car::fill::load_peers(&dirs);
+            let (mut peers, skipped) = rbr_ngp_car::fill::load_peers(&corpus(rest));
             // `--reference NAME`: the one peer whose name is NAME (a car the user picks as the base, not the nearest).
-            if let Some(w) = rest.windows(2).find(|w| w[0] == "--reference") {
-                peers.retain(|p| p.name == w[1]);
+            if let Some(name) = option(rest, "--reference") {
+                peers.retain(|p| p.name == name);
                 if peers.is_empty() {
-                    return Err(format!("no installed pack named {}", w[1]));
+                    return Err(format!("no installed pack named {name}"));
                 }
             }
             for s in &skipped {
@@ -106,11 +116,34 @@ fn run() -> Result<(), String> {
             println!("filled from {} ({} packs skipped)", report.reference, skipped.len());
             Ok(())
         }
+        Some("own") if args.len() >= 3 => {
+            let rest = &args[3..];
+            let car = rbr_ngp_car::read_car(Path::new(&args[1]))?;
+            // `--grip SURFACE=FRONT,REAR`, each surface's.
+            let grip = rest.windows(2).filter(|w| w[0] == "--grip").map(|w| {
+                let (surface, axles) = w[1].split_once('=')?;
+                let (front, rear) = axles.split_once(',')?;
+                Some((surface.to_owned(), [front.parse().ok()?, rear.parse().ok()?]))
+            });
+            let grip = grip.collect::<Option<_>>().ok_or("--grip SURFACE=FRONT,REAR")?;
+            let own = rbr_ngp_car::own::Own::of(&car, &grip, &rbr_ngp_car::fill::load_peers(&corpus(rest)).0)?;
+            let text = serde_json::to_string_pretty(&own).map_err(|e| e.to_string())?;
+            std::fs::write(&args[2], text + "\n").map_err(|e| format!("{}: {e}", args[2]))
+        }
+        Some("lay") if args.len() >= 4 => {
+            let rest = &args[4..];
+            let car = rbr_ngp_car::read_car(Path::new(&args[1]))?;
+            let (mut peers, _) = rbr_ngp_car::fill::load_peers(&corpus(rest));
+            if let Some(name) = option(rest, "--reference") {
+                peers.retain(|p| p.name == name);
+            }
+            rbr_ngp_car::own::Own::read(Path::new(&args[2]))?.lay_over(&car, &peers)?.write(Path::new(&args[3]))
+        }
         Some("export") if args.len() == 3 => {
             let car = rbr_ngp_car::read_car(Path::new(&args[1]))?;
             write_dir(&export(&car)?, Path::new(&args[2]))
         }
-        _ => Err("usage: ngp-car coverage PACK... | import PACK OUT.json | export CAR.json OUT_DIR | fill CAR.json OUT.json [--corpus DIR...] [--reference NAME] [--keep-core] | pose PACK T_LF T_RF T_LR T_RR (the wheels' poses at strut travels, m; `-` for the rest travel)".into()),
+        _ => Err("usage: ngp-car coverage PACK... | import PACK OUT.json | export CAR.json OUT_DIR | fill CAR.json OUT.json [--corpus DIR...] [--reference NAME] [--keep-core] | own CAR.json ngp.json [--grip SURFACE=FRONT,REAR...] | lay CAR.json ngp.json OUT.json [--reference NAME] | pose PACK T_LF T_RF T_LR T_RR (the wheels' poses at strut travels, m; `-` for the rest travel)".into()),
     }
 }
 

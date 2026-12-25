@@ -46,7 +46,7 @@ rerbr-tracks → `publish.py` in rerbr-content → published. Publishing is alwa
 | DiRT Rally stages converted to BTB stages (experimental) | `notes/dirt-rally.md` |
 | Real-world stages from LiDAR, orthophotos and OSM (the track maker): its own repository, rerbr-tracks, on the BTB writer | rerbr-tracks' `notes/track-maker.md` |
 | Playground (ours): the four prepared courses the driving checks use and refreshing them; the stage itself is rerbr-tracks' | `notes/playground.md` |
-| Giving a car without one an NGP namespace from the nearest installed pack: the fill, the strut fit | `notes/ngp-fill.md` |
+| Our cars on NGP: their own NGP values (`ngp.json`), the fill they come from, the strut fit | `notes/ngp-fill.md` |
 | AC and NGP subsystems researched for our own physics (research; the route is `notes/physical-car.md`): integration, driveline, suspension | `notes/ac-physics-integration.md`, `notes/ac-physics-driveline.md`, `notes/ac-physics-suspension.md` |
 | Powertrain, brakes, aero and tyre of the physical car against rustyAC's AC 1.16 (research): per subsystem verdicts, ranked issues | `notes/ac-physics-powertrain-review.md` |
 | Our chassis against rustyAC's (research): body, suspension, hub, steering, contacts, ranked issues | `notes/ac-physics-chassis-review.md` |
@@ -106,7 +106,7 @@ rerbr-tracks → `publish.py` in rerbr-content → published. Publishing is alwa
 | `crates/rbr-gameplay` | Gameplay loop: input to car control, tick, stage events, timing, race flow |
 | `crates/rbr-season` | The championship (ours): built rallies and seasons on any installed stages; the 1.02 AI engine (`ai`), service park, field, tracks, standings, save |
 | `crates/rbr-car-spec` | The car description (ours, design `notes/car-model.md`): v1 for AC cars, v2 with sources, curves, per-surface values and simulator namespaces |
-| `crates/rbr-ngp-car` | NGP packs as car specs and back, lossless (`ngp-car`): the core where a key's meaning is clear, the rest verbatim in `ngp`; and the fill that gives a car without a namespace one from the nearest installed pack |
+| `crates/rbr-ngp-car` | NGP packs as car specs and back, lossless (`ngp-car`): the core where a key's meaning is clear, the rest verbatim in `ngp`; and our cars' own NGP values (`own`), made from their core and laid over an installed pack |
 | `crates/rbr-session` | Sessions (ours): course, format, timing events, lap timing and end rules over the 1.02 loop |
 | `crates/rbr-school` | Rally school: lessons, filter bank, verdict, on `rbr_gameplay::format` |
 | `crates/rbr-standalone` | The physics program (`--boot`, `--live`) |

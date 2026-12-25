@@ -217,23 +217,38 @@ fn map_point(p: Point, side: f64, ground_z: f64) -> V3 {
     [side * p[1], -p[0], ground_z + p[2]]
 }
 
-/// The height (the car's frame) of the axle's wheel centres with the springs carrying the car, as the physical car stands
-/// on them: the pose the wheel hangs at, up by the travel at which its spring carries its load. The rates are the
-/// elements'. `None` where the core does not state them.
-pub fn rest_height(car: &Car, rear: bool) -> Option<f64> {
+/// How the physical car stands on an axle's springs.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Stance {
+    /// The wheel centres' height, the car's frame.
+    pub height: f64,
+    /// The wheel's travel from there up to the bump stop and down to the droop stop, m.
+    pub bump: f64,
+    pub droop: f64,
+}
+
+/// The axle's [`Stance`] with the springs carrying the car: the pose the wheel hangs at, up by the travel at which its
+/// spring carries its load. The rates are the elements'. `None` where the core does not state them.
+pub fn stance(car: &Car, rear: bool) -> Option<Stance> {
     let (c, s) = (&car.corners[2 * usize::from(rear)], &car.suspension[2 * usize::from(rear)]);
     let front_share = car.cg?[0] / car.wheelbase?;
     let share = if rear { 1.0 - front_share } else { front_share };
     let load = 9.81 * (car.mass? * share / 2.0 - c.unsprung_mass?);
     let ratio = s.motion_ratio_at_init?;
     // The pose hangs at the stops' blend the physics starts the strut at (`derive::rest_travel`).
-    let hanging = s.platform_height.unwrap_or(0.0) + 0.67 * c.droop_stop_length? + 0.33 * c.bump_stop_length?;
+    let (bump_stop, droop_stop) = (c.bump_stop_length?, c.droop_stop_length?);
+    let hanging = s.platform_height.unwrap_or(0.0) + 0.67 * droop_stop + 0.33 * bump_stop;
     let travel = load * ratio / c.spring_rate? - (c.spring_free_strut_length? - hanging);
-    Some(s.at_init.as_ref()?.hub[2] + ratio * travel)
+    let length = 0.67 * droop_stop + 0.33 * bump_stop - travel;
+    Some(Stance {
+        height: s.at_init.as_ref()?.hub[2] + ratio * travel,
+        bump: ratio * (length - bump_stop - c.bump_stop_packers.unwrap_or(0.0)),
+        droop: ratio * (droop_stop - length),
+    })
 }
 
 /// The left wheel of an axle at rest in the vehicle frame, whose `ground_z` is the car's height 0. `height` is the wheel
-/// centre's ([`rest_height`]); without one, a tyre radius over the hardpoints' ground.
+/// centre's ([`stance`]); without one, a tyre radius over the hardpoints' ground.
 fn axle_rest(car: &Car, rear: bool, params: &Params, height: Option<f64>) -> Option<Rest> {
     let a = usize::from(rear);
     let geo = &car.axle_geometry[a];
@@ -477,7 +492,7 @@ pub fn place_hardpoints(car: &mut Car) -> Result<(), String> {
 }
 
 /// The two wheels (left, right) of one axle, the right the left's mirror, with the wheel centres `height` over the car's
-/// height 0 at rest ([`rest_height`]). `rear` puts the axle at `y = 0` (the front at `-wheelbase`).
+/// height 0 at rest ([`stance`]). `rear` puts the axle at `y = 0` (the front at `-wheelbase`).
 pub fn axle_geometry(
     car: &Car,
     rear: bool,
