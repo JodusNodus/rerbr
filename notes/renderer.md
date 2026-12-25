@@ -990,8 +990,9 @@ probably fit the wrong hour.
   removed 2026-12-03, user decision; `car_dpshad2.tga` is no longer read).
   Its map is 1024 a side at `--detail low` (2048 otherwise, `shadows::shadow_size`, 2026-12-16): M3 Pro 1080p Low
   0.45-1.1 ms a frame less on 4 scenes, stills RMSE under 0.005 against 2048.
-  Each layer is drawn into a corner of it (`shadows::drawn_share`, 2026-12-17): seen from outside both at half a side,
-  in the cockpit the sun's whole and the contact's at half. 580 replay at Medium 1080p, `car shadow` chase 0.40 to 0.23
+  Each layer is drawn into a corner of it (`shadows::drawn_share`, 2026-12-17): the contact's at half a side, the sun's
+  whole, and at half only seen from outside at `--detail low` (until 2026-12-25 at every detail: its 6 mm texels stepped
+  along a shadow's edge on the paint at 4K). 580 replay at Medium 1080p, `car shadow` chase 0.40 to 0.23
   ms, cockpit 0.45 to 0.37 (low-end proxy, below: chase 1.24 to 0.67); chase frames under 0.01% of pixels 10% apart.
   The cockpit keeps the sun's layer whole: at half the foot of the A-pillar and the dash's corner take the sun where the
   whole map shades them (580 cockpit, user-reviewed sheet).
@@ -2101,6 +2102,9 @@ Positions are rebuilt as offsets from the eye (`gtao_offset`, by `GtaoRun::relat
 made in `f64`, 2026-12-03): rebuilt in world `f32` far out on a stage, a near face's millimetre steps rounded into a grid of
 false occlusion (the bonnet view's paint: visibility 0.6-0.78 in a ~20 px dot grid, cut into the coat's reflection by
 `specular_occlusion`; now smooth and lighter, the grid gone; chase shots RMSE <= 0.0017).
+A pixel step's product under `NO_NORMAL` spans no face and takes an up normal; the limit was 1e-12, which a flat face nearer
+than about 1.2 m at 1080p, 2.3 m at 4K, fell under (2026-12-25, now 1e-18, steps of 0.03 mm): doors at 0.6 visibility, and
+bright stepped creases along the panels' edges. `contact_light` measures from the eye the same way since then.
 The cabin keeps `contact_light` (0.2 m, strength 2.5, in the same pass). A triple screen's views each keep their own
 history and last clip matrix (`GtaoHistory`, parked in `renderer/views.rs` like the TAA's). Evidence: +0.08-0.15 ms at
 1080p, +0.13-0.27 ms at 1440p over the old contact pass (RX 9060 XT); against it, 10 reference shots RMSE 4.4-15 /255,
@@ -2897,7 +2901,10 @@ On the cabin's faces it counts casters from 1 mm off, not 12 (2026-12-25, `CAR_S
 the face's plane there. From 60 to 84 degrees from the sun that fades back to the 12 mm: following a steeper face's
 plane let new light onto the i20's roof edge. Before, the sun and the moon lit what lies within 12 mm of the shell: a
 line above the Alpine's windscreen (418 to 93 cd/m2), streaks on the Sierra's lining. Paint, glass and ground keep the
-12 mm. With the rest of 2026-12-25 +0.03 ms of scene pass (Golf cockpit, 1080p: dry, rain and night).
+12 mm. On the paint each tap follows the smooth normal's plane too (2026-12-25), with a wider margin where the drawn
+triangle's own plane leaves it (`flat_normal`; at most 80 mm, `CAR_SHADOW_APART`): without it a door the sun grazes showed
+stripes a texel wide (Golf, 4K). The triangle's plane alone showed the triangles; a wider margin cut the bumper's shadow.
+With the rest of 2026-12-25 +0.03 ms of scene pass (Golf cockpit, 1080p: dry, rain and night).
 
 The headlights' bounce on faces turned down (2026-12-25, `cabin_irradiance`): only what they see of the lit road
 (`cabin_open` toward it). In full, as if no floor or dash lay under them, it showed the Alpine's headlining pale at

@@ -476,7 +476,12 @@ impl Renderer {
         span(profiler, encoder, "car shadow: depth", t);
         let part = mark(profiler, encoder);
         if let Some(matrices) = shadow_matrices {
-            self.shadow_range.update(&self.queue, encoder, matrices, super::shadows::drawn_share(self.outside_view));
+            self.shadow_range.update(
+                &self.queue,
+                encoder,
+                matrices,
+                super::shadows::drawn_share(self.enhance.detail, self.outside_view),
+            );
         }
         span(profiler, encoder, "car shadow: range", part);
         let part = mark(profiler, encoder);
