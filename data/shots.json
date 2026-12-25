@@ -27,12 +27,15 @@
   "at": 3000
  },
  {
-  "name": "day-luceram-fiesta-cockpit",
+  "name": "day-luceram-alpine-cockpit",
   "stage": 417,
-  "car": "Ford Fiesta Rally2",
+  "car": "Alpine A110 1600S Group 4 (rerbr)",
   "view": "cockpit-clean",
   "clock": "08:30",
-  "at": 6308
+  "at": 6440,
+  "settings": {
+   "physics": "physical"
+  }
  },
  {
   "name": "fog-532-208-flyby",
@@ -47,19 +50,19 @@
   "at": 6311
  },
  {
-  "name": "fog-621-yaris-chase",
+  "name": "fog-621-sierra-chase",
   "stage": 621,
-  "car": "Toyota GR Yaris Rally2",
+  "car": "Ford Sierra RS Cosworth 4x4 Group A (rerbr)",
   "view": "chase",
   "clock": "07:00",
   "settings": {
-   "car_skins": "pack-toyotagryarisrally2:Zenor-Louna-Eesti-2026"
+   "physics": "physical"
   },
   "args": [
    "--fog",
    "light"
   ],
-  "at": 4915
+  "at": 4940
  },
  {
   "name": "fog-alpes-gc8-cockpit",
@@ -91,16 +94,19 @@
   "at": 7422
  },
  {
-  "name": "fog-semetin-escort-chase",
+  "name": "fog-semetin-alpine-chase",
   "stage": 176,
-  "car": "Ford Escort Mk II RS Grp4",
+  "car": "Alpine A110 1600S Group 4 (rerbr)",
   "view": "chase",
   "clock": "07:00",
   "args": [
    "--fog",
    "light"
   ],
-  "at": 5387
+  "at": 5143,
+  "settings": {
+   "physics": "physical"
+  }
  },
  {
   "name": "golden-532-clio-cockpit",
@@ -127,13 +133,14 @@
   "at": 5610
  },
  {
-  "name": "golden-621-yaris-flyby",
+  "name": "golden-621-golf-flyby",
   "stage": 621,
-  "car": "Toyota GR Yaris Rally2",
+  "car": "VW Golf II GTI 16V Group A (rerbr)",
   "view": "flyby",
   "clock": "05:45",
-  "at": 4915,
+  "at": 5366,
   "settings": {
+   "physics": "physical",
    "clouds": "clear"
   }
  },
@@ -146,12 +153,15 @@
   "at": 4021
  },
  {
-  "name": "golden-komarov-clio-chase",
+  "name": "golden-komarov-golf-chase",
   "stage": 413,
-  "car": "Renault Clio Rally3",
+  "car": "VW Golf II GTI 16V Group A (rerbr)",
   "view": "chase",
   "clock": "19:00",
-  "at": 5243
+  "at": 5697,
+  "settings": {
+   "physics": "physical"
+  }
  },
  {
   "name": "golden-odry-gc8-chase",
@@ -162,26 +172,30 @@
   "at": 6104
  },
  {
-  "name": "night-gabiria-fiesta-chase",
+  "name": "night-gabiria-golf-chase",
   "stage": 1162913,
-  "car": "Ford Fiesta Rally2",
+  "car": "VW Golf II GTI 16V Group A (rerbr)",
   "view": "chase",
   "clock": "22:15",
-  "at": 6200
+  "at": 6418,
+  "settings": {
+   "physics": "physical"
+  }
  },
  {
-  "name": "night-luceram-131-cockpit",
+  "name": "night-luceram-037-cockpit",
   "stage": 417,
-  "car": "Fiat 131 Abarth Grp4",
+  "car": "Lancia Rally 037 Evolution Group B (rerbr)",
   "view": "cockpit",
   "settings": {
+   "physics": "physical",
    "weather": "bad",
    "wetness": "wet",
    "clouds": "heavy",
    "precipitation": "heavy"
   },
   "clock": "22:30",
-  "at": 4269
+  "at": 4265
  },
  {
   "name": "night-sardian-clio-cockpit",
@@ -259,14 +273,15 @@
   "at": 4281
  },
  {
-  "name": "snow-peklo-escort-flyby",
+  "name": "snow-peklo-alpine-flyby",
   "stage": 133,
-  "car": "Ford Escort Mk II RS Grp4",
+  "car": "Alpine A110 1600S Group 4 (rerbr)",
   "view": "flyby",
   "settings": {
+   "physics": "physical",
    "weather": "bad"
   },
-  "at": 4980,
+  "at": 5142,
   "clock": "18:30"
  },
  {
@@ -284,11 +299,12 @@
   "at": 6202
  },
  {
-  "name": "rain-falstone-yaris-flyby",
+  "name": "rain-falstone-saxo-flyby",
   "stage": 103,
-  "car": "Toyota GR Yaris Rally2",
+  "car": "Citro\u00ebn Saxo Super 1600 (rerbr)",
   "view": "flyby",
   "settings": {
+   "physics": "physical",
    "weather": "bad",
    "wetness": "wet",
    "clouds": "heavy",
@@ -296,7 +312,7 @@
    "fog": "off"
   },
   "clock": "07:00",
-  "at": 9000,
+  "at": 9325,
   "args": [
    "--fov",
    "60",
@@ -319,16 +335,17 @@
   "at": 5140
  },
  {
-  "name": "golden-pengonpohja-quattro-flyby",
+  "name": "golden-pengonpohja-sierra-flyby",
   "stage": 607,
-  "car": "Audi quattro A2 GrpB",
+  "car": "Ford Sierra RS Cosworth 4x4 Group A (rerbr)",
   "view": "flyby",
   "settings": {
+   "physics": "physical",
    "clouds": "dimpled",
    "wetness": "wet",
    "precipitation": "none"
   },
-  "at": 11448,
+  "at": 10739,
   "args": [
    "--fov",
    "60",
@@ -338,39 +355,47 @@
   "sun": "golden"
  },
  {
-  "name": "day-pirttikulma-quattro-cockpit",
+  "name": "day-pirttikulma-sierra-cockpit",
   "stage": 590,
-  "car": "Audi quattro A2 GrpB",
+  "car": "Ford Sierra RS Cosworth 4x4 Group A (rerbr)",
   "view": "cockpit",
   "settings": {
+   "physics": "physical",
    "clouds": "clear"
   },
   "clock": "17:30",
-  "at": 2238
+  "at": 2252
  },
  {
-  "name": "golden-akina-alpine-chase",
+  "name": "golden-akina-golf-chase",
   "stage": 1290447,
-  "car": "Alpine A110 Rally RGT",
+  "car": "VW Golf II GTI 16V Group A (rerbr)",
   "view": "chase",
   "clock": "19:15",
-  "at": 641
+  "at": 641,
+  "settings": {
+   "physics": "physical"
+  }
  },
  {
-  "name": "golden-nordschleife-m3-flyby",
+  "name": "golden-nordschleife-037-flyby",
   "stage": 1333662,
-  "car": "BMW M3 E30 GrpA",
+  "car": "Lancia Rally 037 Evolution Group B (rerbr)",
   "view": "flyby",
   "clock": "10:00",
-  "at": 10500
+  "at": 10370,
+  "settings": {
+   "physics": "physical"
+  }
  },
  {
   "name": "golden-sa-calobra-alpine-flyby",
   "stage": 1282190,
-  "car": "Alpine A110 Rally RGT",
+  "car": "Alpine A110 1600S Group 4 (rerbr)",
   "view": "flyby",
   "sun": "golden",
   "settings": {
+   "physics": "physical",
    "clouds": "dimpled"
   },
   "args": [
@@ -379,27 +404,31 @@
    "--flyby",
    "-30,-35,25"
   ],
-  "at": 3800
+  "at": 3843
  },
  {
-  "name": "fog-crequy-yaris-chase",
+  "name": "fog-crequy-saxo-chase",
   "stage": 1126035,
-  "car": "Toyota GR Yaris Rally2",
+  "car": "Citro\u00ebn Saxo Super 1600 (rerbr)",
   "view": "chase",
   "clock": "07:30",
   "args": [
    "--fog",
    "light"
   ],
-  "at": 11000
+  "at": 11276,
+  "settings": {
+   "physics": "physical"
+  }
  },
  {
-  "name": "day-joux-verte-celica-chase",
+  "name": "day-joux-verte-037-chase",
   "stage": 1996319,
-  "car": "Toyota Celica 2000GT-FOUR RC (ST185) Group A",
+  "car": "Lancia Rally 037 Evolution Group B (rerbr)",
   "view": "chase",
   "clock": "07:30",
   "settings": {
+   "physics": "physical",
    "clouds": "clear"
   },
   "args": [
@@ -412,7 +441,7 @@
    "--precipitation",
    "none"
   ],
-  "at": 107420
+  "at": 105024
  },
  {
   "name": "golden-dr-ouninpohja-quattro-flyby",
@@ -437,9 +466,9 @@
   "at": 3500
  },
  {
-  "name": "golden-dr-turini2-delta-flyby",
+  "name": "golden-dr-turini2-sierra-flyby",
   "stage": 1803961,
-  "car": "Lancia Delta HF 4WD group A",
+  "car": "Ford Sierra RS Cosworth 4x4 Group A (rerbr)",
   "view": "flyby",
   "sun": "golden",
   "args": [
@@ -448,7 +477,10 @@
    "--flyby",
    "16,4,1.2"
   ],
-  "at": 5000
+  "at": 5008,
+  "settings": {
+   "physics": "physical"
+  }
  },
  {
   "name": "day-dr-ghymno2-escort-flyby",
@@ -489,9 +521,9 @@
   "at": 6000
  },
  {
-  "name": "golden-dr-hafren2-escort-flyby",
+  "name": "golden-dr-hafren2-golf-flyby",
   "stage": 1492452,
-  "car": "Ford Escort Mk II RS Grp4",
+  "car": "VW Golf II GTI 16V Group A (rerbr)",
   "view": "flyby",
   "sun": "golden",
   "args": [
@@ -500,12 +532,15 @@
    "--flyby",
    "16,4,1.2"
   ],
-  "at": 4500
+  "at": 4589,
+  "settings": {
+   "physics": "physical"
+  }
  },
  {
   "name": "golden-dr-turini-epic-hairpin",
   "stage": 1754020,
-  "car": "Hyundai i20 Coupe WRC 2020",
+  "car": "Alpine A110 1600S Group 4 (rerbr)",
   "view": "flyby",
   "sun": "golden",
   "args": [
@@ -514,12 +549,15 @@
    "--flyby",
    "120,0,18"
   ],
-  "at": 21002
+  "at": 21248,
+  "settings": {
+   "physics": "physical"
+  }
  },
  {
   "name": "golden-dr-ghymno2-epic-ledge",
   "stage": 1045453,
-  "car": "Toyota GR Yaris Rally2",
+  "car": "Citro\u00ebn Saxo Super 1600 (rerbr)",
   "view": "flyby",
   "sun": "golden",
   "args": [
@@ -528,12 +566,15 @@
    "--flyby",
    "120,0,18"
   ],
-  "at": 18000
+  "at": 18745,
+  "settings": {
+   "physics": "physical"
+  }
  },
  {
-  "name": "golden-dr2-north-fork-i20-flyby",
+  "name": "golden-dr2-north-fork-sierra-flyby",
   "stage": 1526427,
-  "car": "Hyundai i20 Coupe WRC 2020",
+  "car": "Ford Sierra RS Cosworth 4x4 Group A (rerbr)",
   "view": "flyby",
   "sun": "golden",
   "args": [
@@ -542,12 +583,15 @@
    "--flyby",
    "40,6,4"
   ],
-  "at": 87200
+  "at": 90265,
+  "settings": {
+   "physics": "physical"
+  }
  },
  {
-  "name": "fog-dr2-te-awanga-yaris-flyby",
+  "name": "fog-dr2-te-awanga-saxo-flyby",
   "stage": 1209087,
-  "car": "Toyota GR Yaris Rally2",
+  "car": "Citro\u00ebn Saxo Super 1600 (rerbr)",
   "view": "flyby",
   "args": [
    "--fov",
@@ -557,8 +601,11 @@
    "--fog",
    "light"
   ],
-  "at": 5100,
-  "clock": "07:30"
+  "at": 5289,
+  "clock": "07:30",
+  "settings": {
+   "physics": "physical"
+  }
  },
  {
   "name": "day-dr-hafren2-i20r5-cockpit-clean",

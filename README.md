@@ -24,32 +24,34 @@ Reimplementation of Richard Burns Rally 1.02 with NGP 7 physics. Not a mod, not 
 
 ## Gallery
 
+The cars are ReRBR's own, which the launcher downloads as [packs](docs/packs.md).
+
 | | |
 |---|---|
-| ![An Audi quattro A2 Group B on a wet Pengonpohja in the low evening sun, light through the pines and a puddle by the road, seen from a wide fly-by camera](docs/shots/golden-pengonpohja-quattro-flyby.jpg) | ![The cockpit of an Audi quattro A2 Group B passing a sunlit red barn on Pirttikulma in the afternoon, the road ahead through the windscreen](docs/shots/day-pirttikulma-quattro-cockpit.jpg) |
-| Audi quattro A2 Group B (model by Shenshee), Pengonpohja (stage by Justup & BTBfin) | Audi quattro A2 Group B (model by Shenshee), Pirttikulma (stage by Justup & BTBfin) |
-| ![A Toyota Celica ST185 Group A climbing the hairpins below the chalet on Joux Verte, spruces, spectators and the mountains behind](docs/shots/day-joux-verte-celica-chase.jpg) | ![A blue Toyota GR Yaris Rally2 in light fog on Comb I](docs/shots/fog-621-yaris-chase.jpg) |
-| Toyota Celica 2000GT-FOUR RC (ST185) Group A (model by gonzo_kool & kazuma_NARU), Joux Verte SS7 reversed (Assetto Corsa track by JCRR) | Toyota GR Yaris Rally2 (model by Ha3aP, [livery by Zenor Designs](http://rbrskinscenter.free.fr/shared_link.php?ID=1563)), Comb I (stage by Edd Hartley) |
-| ![A Ford Escort Mk II RS Group 4 on a snowy Peklo Snow](docs/shots/snow-peklo-escort-flyby.jpg) | ![A Ford Fiesta Rally2 lighting up a wooded bend on Gabiria–Legazpi 2004 at night](docs/shots/night-gabiria-fiesta-chase.jpg) |
-| Ford Escort Mk II RS Group 4 (model by Ha3aP, fixed by WorkerBee), Peklo Snow (stage by Miro Kurek) | Ford Fiesta Rally2 (model by G. Rodriguez & D. Antonelli), Gabiria–Legazpi 2004 (Assetto Corsa track by SuperStage) |
-| ![A Toyota GR Yaris Rally2 kicking up dust on a gravel bend between the trees on Comb I](docs/shots/golden-621-yaris-flyby.jpg) | ![A Toyota GR Yaris Rally2 on a wet stretch of Falstone II, with green and white course tape in the foreground](docs/shots/rain-falstone-yaris-flyby.jpg) |
-| Toyota GR Yaris Rally2 (model by Ha3aP), Comb I (stage by Edd Hartley) | Toyota GR Yaris Rally2 (model by Ha3aP), Falstone II, Great Britain |
-| ![The cockpit of a Fiat 131 Abarth Group 4 at night in the rain on Luceram Col Saint Roch, its dials lit red](docs/shots/night-luceram-131-cockpit.jpg) | ![A Renault Clio Rally3 in the low evening sun on Komarov Snow](docs/shots/golden-komarov-clio-chase.jpg) |
-| Fiat 131 Abarth Group 4 (model by DMRally74), Luceram Col Saint Roch (stage by Casgra11) | Renault Clio Rally3 (model by DMRally74), Komarov Snow (stage by Miro Kurek, Myra43 & Napa RBR Cup) |
-| ![The cockpit of a Ford Fiesta Rally2 on Luceram Col Saint Roch in the morning sun, the road ahead seen through the windscreen](docs/shots/day-luceram-fiesta-cockpit.jpg) | ![A Ford Escort Mk II RS Group 4 on a village lane in the morning mist on Semetin 2009](docs/shots/fog-semetin-escort-chase.jpg) |
-| Ford Fiesta Rally2 (model by G. Rodriguez & D. Antonelli), Luceram Col Saint Roch (stage by Casgra11) | Ford Escort Mk II RS Group 4 (model by Ha3aP, fixed by WorkerBee), Semetin 2009 (stage by Vasek Sourek) |
-| ![An Alpine A110 Rally RGT on Akina Uphill at dusk, guardrails, road signs and the forest behind](docs/shots/golden-akina-alpine-chase.jpg) | ![A BMW M3 E30 Group A rounding a sunlit bend on the Nordschleife, with painted asphalt and trees behind](docs/shots/golden-nordschleife-m3-flyby.jpg) |
-| Alpine A110 Rally RGT (model by DMRally74), Akina Uphill (Assetto Corsa track by Project Kaido) | BMW M3 E30 Group A (model by Atiwrc), Nordschleife (Assetto Corsa track) |
-| ![An Alpine A110 Rally RGT on a Sa Calobra hairpin in the low evening sun, long shadows over the rocks and the mountains hazy behind](docs/shots/golden-sa-calobra-alpine-flyby.jpg) | ![A Toyota GR Yaris Rally2 on Crequy in the morning fog, low sun through the trees](docs/shots/fog-crequy-yaris-chase.jpg) |
-| Alpine A110 Rally RGT (model by DMRally74), Sa Calobra (Assetto Corsa track by SuperStage) | Toyota GR Yaris Rally2 (model by Ha3aP), Crequy (Assetto Corsa track by JCRR) |
-| ![A Lancia Delta HF 4WD Group A throwing up snow between the pines on Col de Turini 2](docs/shots/golden-dr-turini2-delta-flyby.jpg) | ![A Ford Escort Mk II RS Group 4 on a gravel road through green hills on Hafren 2](docs/shots/golden-dr-hafren2-escort-flyby.jpg) |
-| Lancia Delta HF 4WD Group A, Col de Turini 2 (DiRT Rally stage) | Ford Escort Mk II RS Group 4, Hafren 2 (DiRT Rally stage) |
-| ![A Toyota GR Yaris Rally2 on a ledge of Ghymno 2 in the golden light](docs/shots/golden-dr-ghymno2-epic-ledge.jpg) | ![A Hyundai i20 Coupe WRC 2020 at a hairpin on Col de Turini 1 in the golden light](docs/shots/golden-dr-turini-epic-hairpin.jpg) |
-| Toyota GR Yaris Rally2, Ghymno 2 (DiRT Rally stage) | Hyundai i20 Coupe WRC 2020, Col de Turini 1 (DiRT Rally stage) |
-| ![A Hyundai i20 Coupe WRC 2020 trailing dust between the fences of a New England farm on North Fork Pass, pines and autumn trees in the golden light](docs/shots/golden-dr2-north-fork-i20-flyby.jpg) | ![A Toyota GR Yaris Rally2 trailing dust round a bend of Te Awanga Forward in the morning mist, ferns and bush in front, a cut bank beside the road and the hills fading into the haze](docs/shots/fog-dr2-te-awanga-yaris-flyby.jpg) |
-| Hyundai i20 Coupe WRC 2020, North Fork Pass (DiRT Rally 2.0 stage) | Toyota GR Yaris Rally2, Te Awanga Forward (DiRT Rally 2.0 stage) |
+| ![A Ford Sierra RS Cosworth 4x4 on a wet Pengonpohja in the low evening sun, light through the pines and a puddle by the road, seen from a wide fly-by camera](docs/shots/golden-pengonpohja-sierra-flyby.jpg) | ![A Lancia Rally 037 rounding a sunlit bend on the Nordschleife, with painted asphalt and trees behind](docs/shots/golden-nordschleife-037-flyby.jpg) |
+| Ford Sierra RS Cosworth 4x4 Group A, Pengonpohja (stage by Justup & BTBfin) | Lancia Rally 037 Evolution Group B, Nordschleife (Assetto Corsa track) |
+| ![A VW Golf II GTI kicking up dust on a gravel bend between the trees on Comb I](docs/shots/golden-621-golf-flyby.jpg) | ![The cockpit of an Alpine A110 on Luceram Col Saint Roch in the morning sun, the road ahead seen through the windscreen](docs/shots/day-luceram-alpine-cockpit.jpg) |
+| VW Golf II GTI 16V Group A, Comb I (stage by Edd Hartley) | Alpine A110 1600S Group 4, Luceram Col Saint Roch (stage by Casgra11) |
+| ![An Alpine A110 with its six yellow lamps lit in the fog on a snowy Peklo Snow](docs/shots/snow-peklo-alpine-flyby.jpg) | ![A red Citroën Saxo Super 1600 on a wet stretch of Falstone II, with green and white course tape in the foreground](docs/shots/rain-falstone-saxo-flyby.jpg) |
+| Alpine A110 1600S Group 4, Peklo Snow (stage by Miro Kurek) | Citroën Saxo Super 1600, Falstone II, Great Britain |
+| ![A Lancia Rally 037 climbing the hairpins below the chalet on Joux Verte, spruces, spectators and the mountains behind](docs/shots/day-joux-verte-037-chase.jpg) | ![The cockpit of a Ford Sierra RS Cosworth 4x4 passing a sunlit red barn on Pirttikulma in the afternoon, the road ahead through the windscreen](docs/shots/day-pirttikulma-sierra-cockpit.jpg) |
+| Lancia Rally 037 Evolution Group B, Joux Verte SS7 reversed (Assetto Corsa track by JCRR) | Ford Sierra RS Cosworth 4x4 Group A, Pirttikulma (stage by Justup & BTBfin) |
+| ![A VW Golf II GTI lighting up a wooded bend on Gabiria–Legazpi 2004 at night](docs/shots/night-gabiria-golf-chase.jpg) | ![A Citroën Saxo Super 1600 on Crequy in the morning fog, low sun through the trees](docs/shots/fog-crequy-saxo-chase.jpg) |
+| VW Golf II GTI 16V Group A, Gabiria–Legazpi 2004 (Assetto Corsa track by SuperStage) | Citroën Saxo Super 1600, Crequy (Assetto Corsa track by JCRR) |
+| ![An Alpine A110 on a Sa Calobra hairpin in the low evening sun, long shadows over the rocks and the mountains hazy behind](docs/shots/golden-sa-calobra-alpine-flyby.jpg) | ![A Ford Sierra RS Cosworth 4x4 throwing up snow between the pines on Col de Turini 2](docs/shots/golden-dr-turini2-sierra-flyby.jpg) |
+| Alpine A110 1600S Group 4, Sa Calobra (Assetto Corsa track by SuperStage) | Ford Sierra RS Cosworth 4x4 Group A, Col de Turini 2 (DiRT Rally stage) |
+| ![A VW Golf II GTI on a gravel road through green hills on Hafren 2](docs/shots/golden-dr-hafren2-golf-flyby.jpg) | ![The cockpit of a Lancia Rally 037 at night in the rain on Luceram Col Saint Roch, its dials lit orange](docs/shots/night-luceram-037-cockpit.jpg) |
+| VW Golf II GTI 16V Group A, Hafren 2 (DiRT Rally stage) | Lancia Rally 037 Evolution Group B, Luceram Col Saint Roch (stage by Casgra11) |
+| ![A Citroën Saxo Super 1600 trailing dust round a bend of Te Awanga Forward in the morning mist, ferns and bush in front, a cut bank beside the road and the hills fading into the haze](docs/shots/fog-dr2-te-awanga-saxo-flyby.jpg) | ![A Ford Sierra RS Cosworth 4x4 trailing dust between the fences of a New England farm on North Fork Pass, pines and autumn trees in the golden light](docs/shots/golden-dr2-north-fork-sierra-flyby.jpg) |
+| Citroën Saxo Super 1600, Te Awanga Forward (DiRT Rally 2.0 stage) | Ford Sierra RS Cosworth 4x4 Group A, North Fork Pass (DiRT Rally 2.0 stage) |
+| ![An Alpine A110 on a village lane in the morning mist on Semetin 2009](docs/shots/fog-semetin-alpine-chase.jpg) | ![A VW Golf II GTI in the low evening sun on Komarov Snow](docs/shots/golden-komarov-golf-chase.jpg) |
+| Alpine A110 1600S Group 4, Semetin 2009 (stage by Vasek Sourek) | VW Golf II GTI 16V Group A, Komarov Snow (stage by Miro Kurek, Myra43 & Napa RBR Cup) |
+| ![A Citroën Saxo Super 1600 on a ledge of Ghymno 2 in the golden light](docs/shots/golden-dr-ghymno2-epic-ledge.jpg) | ![An Alpine A110 at a hairpin on Col de Turini 1 in the golden light](docs/shots/golden-dr-turini-epic-hairpin.jpg) |
+| Citroën Saxo Super 1600, Ghymno 2 (DiRT Rally stage) | Alpine A110 1600S Group 4, Col de Turini 1 (DiRT Rally stage) |
+| ![A VW Golf II GTI on Akina Uphill at dusk, guardrails, road signs and the forest behind](docs/shots/golden-akina-golf-chase.jpg) | ![A Ford Sierra RS Cosworth 4x4 in light fog on Comb I](docs/shots/fog-621-sierra-chase.jpg) |
+| VW Golf II GTI 16V Group A, Akina Uphill (Assetto Corsa track by Project Kaido) | Ford Sierra RS Cosworth 4x4 Group A, Comb I (stage by Edd Hartley) |
 
-The whole set of 49: [docs/shots](docs/shots/README.md).
+The whole set of 49, community cars among them: [docs/shots](docs/shots/README.md).
 
 ## Goals
 
