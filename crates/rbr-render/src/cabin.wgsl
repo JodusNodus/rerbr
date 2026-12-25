@@ -353,7 +353,9 @@ fn cabin_irradiance(v: VertexOut, n: vec3<f32>, ndl: f32, shadowed: f32, under_c
         // Only the road ahead gets the cabin's headlight boost. The small red
         // patch behind the car would otherwise flood the cage through the roof.
         let road = lamp_ground(v.world, n, false, 1.0 / CABIN_LAMP_LIGHT);
-        e += CABIN_LAMP_LIGHT * level * sky * lamp_lux(road) * frame.day_sun.w / SKY_PI;
+        // A face turned down has the car's floor and dash under it, not the lit road: only what it sees out that way.
+        let open = mix(1.0, cabin_open(seen, sky, normalize(frame.bounce[0].xyz - v.world)), smoothstep(0.0, 0.5, -n.y));
+        e += CABIN_LAMP_LIGHT * level * sky * open * lamp_lux(road) * frame.day_sun.w / SKY_PI;
     }
     if (mode.fresnel.z != 0.0) {
         let open = frame.day_sky.rgb * open_sky_light(n, n) * outside.rgb + frame.day_sun.rgb * max(dot(n, to_sun), 0.0) * (1.0 - shadowed) * outside.a * cloud;
