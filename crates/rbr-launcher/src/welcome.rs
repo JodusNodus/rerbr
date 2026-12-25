@@ -1,6 +1,6 @@
 //! The first start, four steps in the window's look: where the files go (`data_folder`), a Richard Burns Rally install
 //! for its stages and cars too, if the player has one (the first source, `sources`), the cars and stages to download
-//! (`Page::Pick`: the published packs as cards, then gvrc.de's list), and what is still needed to drive (Settings'
+//! (`Page::Pick`: the published packs as cards, then gvrc.de's list; `Page::News` for a player from before them), and what is still needed to drive (Settings'
 //! readiness rows, `Page::Welcome`). Steps one and two come before there is a form, the others once it has loaded.
 
 use std::path::{Path, PathBuf};
@@ -9,6 +9,7 @@ use egui::{Align, Layout, RichText, Ui};
 
 use crate::data_folder::Chooser;
 use crate::kit::{self, Rows};
+use crate::official::catalogue;
 use crate::official::gallery::size_text;
 use crate::pages::Page;
 use crate::sources::{self, List, Source};
@@ -149,9 +150,56 @@ impl Welcome {
 }
 
 impl Form {
-    /// The first start's step three: ReRBR's own cars and stages as cards, gvrc.de's cars as a list under them, and one
-    /// button for what is picked, which downloads while the last step shows.
+    /// The first start's step three ([`Form::picks_ui`]); what is picked downloads while the last step shows.
     pub fn pick_page(&mut self, ui: &mut Ui) {
+        let done = self.picks_ui(ui, "Skip", |ui| {
+            steps(ui, 2);
+            heading(
+                ui,
+                "Pick your cars and stages",
+                "ReRBR's own cars and a stage to drive them on are ticked for you. Change that as you like: you can get \
+                 more, or remove them, at any time.",
+            );
+        });
+        if done.is_some() {
+            catalogue::seen(&self.here(), None);
+            self.page = Page::Welcome;
+        }
+    }
+
+    /// The same for a player from before there were packs, at the start until it is answered once: put off, the sidebar's
+    /// notice goes on naming them. Without a list, or with nothing in it for this player, the launcher opens as always.
+    pub fn news_page(&mut self, ui: &mut Ui) {
+        let nothing = match &*catalogue::LIST.lock().unwrap() {
+            None => false,
+            Some(Err(_)) => true,
+            Some(Ok(_)) => self.picked_packs.is_none(),
+        };
+        if nothing && self.picked_packs().is_empty() {
+            catalogue::seen(&self.here(), None);
+            self.page = self.first_page();
+            self.offer_cars();
+            return ui.ctx().request_repaint();
+        }
+        let done = self.picks_ui(ui, "Not now", |ui| {
+            heading(
+                ui,
+                "New: ReRBR's own cars and stages",
+                "Made for ReRBR and free to download. They are ticked for you: change that as you like, or get them later \
+                 with Get more cars and Get more stages.",
+            );
+        });
+        match done {
+            Some(true) => catalogue::seen(&self.here(), None),
+            Some(false) => catalogue::put_off(&self.here()),
+            None => return,
+        }
+        self.page = self.first_page();
+    }
+
+    /// ReRBR's own cars and stages as cards under `head`, gvrc.de's cars as a list under them, and one button that starts
+    /// the download of what is picked, or `skip`. Whether something was downloaded, once the player goes on.
+    fn picks_ui(&mut self, ui: &mut Ui, skip: &str, head: impl FnOnce(&mut Ui)) -> Option<bool> {
         let (packs, (cars, cars_size)) = (self.picked_packs(), self.picked_cars());
         let count = packs.len() + cars.len();
         let size = cars_size.map(|cars| cars + packs.iter().map(|e| e.size).sum::<u64>());
@@ -163,7 +211,7 @@ impl Form {
                         on = ui.add(kit::primary_button("Continue", None)).clicked();
                     } else {
                         get = ui.add(kit::primary_button("Download and continue", None)).clicked();
-                        on = ui.button("Skip").on_hover_text("Go on without downloading").clicked();
+                        on = ui.button(skip).on_hover_text("Go on without downloading").clicked();
                     }
                     ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                         let text = match (count, size) {
@@ -178,13 +226,7 @@ impl Form {
             });
         });
         column(ui, PICK_WIDTH, |ui| {
-            steps(ui, 2);
-            heading(
-                ui,
-                "Pick your cars and stages",
-                "ReRBR's own cars and a stage to drive them on are ticked for you. Change that as you like: you can get \
-                 more, or remove them, at any time.",
-            );
+            head(ui);
             kit::group_label(ui, "From ReRBR", None);
             self.pick_packs_ui(ui);
             ui.add_space(12.0);
@@ -199,9 +241,7 @@ impl Form {
         if get {
             self.get_picked();
         }
-        if get || on {
-            self.page = Page::Welcome;
-        }
+        (get || on).then_some(get)
     }
 
     /// The first start's last step: what is still needed to drive, then on to Drive (or Settings, to finish later).
