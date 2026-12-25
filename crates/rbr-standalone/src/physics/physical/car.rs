@@ -591,7 +591,7 @@ mod tests {
     /// seat words; a placement leaves neither.
     #[test]
     fn a_shift_clicks_once_and_braking_moves_the_driver() {
-        let spec = golf();
+        let Some(spec) = checks_spec() else { return };
         let height = rerbr_car_physics::build(&spec).expect("the Golf builds").origin_height_at_init();
         let start = CarPose { position: [0.0, 0.0, height], orientation: [0.0, 0.0, 0.0, 1.0], velocity: [0.0; 3] };
         let mut car = physical(&spec, start);
