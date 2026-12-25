@@ -140,6 +140,10 @@ pub struct Material {
     /// and sun highlight at this roughness, `[roughness, strength]`: the strength the share of the way from the diffuse
     /// to it, [`LEGACY_SHEEN_STRENGTH`] where the key has none. Only with `ReRbrEffect`.
     pub sheen: Option<[f32; 2]>,
+    /// ReRBR's `ReRbrWater=<u>,<v>`: the mesh is flowing water, the original stages' (`water_flowing` in `water.wgsl`)
+    /// whatever the section's textures are, which an older ReRBR draws. The scroll of UV set 0, coordinates a second; UV
+    /// set 2's u is 0 at the shore and 1 in open water ([`Mesh::uvs`]). Zeros are still water.
+    pub water: Option<[f32; 2]>,
     /// ReRBR's `ReRbrGrass`: what the stage's grass ([`Scene::grass`]) does on this material (converted stages).
     pub grass: Grass,
     /// ReRBR's `ReRbrLayer*` keys: the material is a multilayer sum the renderer works out per pixel. Only with
@@ -563,6 +567,10 @@ fn material(m: &track::Material, textures: &Textures) -> Material {
         light,
         bump_uv: own.is_some() && m.entry("ReRbrBumpUv").and_then(track::decimal_float) == Some(1.0),
         sheen: own.and_then(|_| m.entry("ReRbrSheen")).and_then(sheen),
+        water: match m.entry("ReRbrWater").map(track::decimal_floats).as_deref() {
+            Some(&[u, v]) if u.is_finite() && v.is_finite() => Some([u as f32, v as f32]),
+            _ => None,
+        },
         grass: match m.entry("ReRbrGrass") {
             Some("1") => Grass::Grows(m.entry("ReRbrGrassProfile").and_then(|p| p.trim().parse().ok()).unwrap_or(0)),
             Some("hide") => Grass::Hides,
@@ -799,6 +807,25 @@ mod tests {
         assert_eq!(light(&[]), [1.0; 2]);
         assert_eq!(light(&[("ReRbrLight", "0.5,1.5")]), [0.5, 1.5]);
         assert_eq!(light(&[("ReRbrLight", "0.5")]), [1.0; 2]);
+    }
+
+    #[test]
+    fn a_material_is_water_by_its_scroll() {
+        let read = |value: &str| {
+            let section = track::Material {
+                name: "brook".into(),
+                effect: Some("BTB_Diffuse".into()),
+                technique: Some("Transparent".into()),
+                ambient: Vec::new(),
+                specular_power: None,
+                specular_color: Vec::new(),
+                entries: vec![("ReRbrWater".into(), value.into())],
+            };
+            material(&section, &Textures(Default::default())).water
+        };
+        assert_eq!(read("0.16,-0.5"), Some([0.16, -0.5]));
+        assert_eq!(read("0.0,0.0"), Some([0.0; 2]));
+        assert_eq!((read("1.0"), read("still")), (None, None));
     }
 
     #[test]

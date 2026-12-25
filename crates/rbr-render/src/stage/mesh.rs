@@ -772,6 +772,26 @@ pub(super) fn face_mesh(item: &lbs::SkyItem, report: &mut LoadReport) -> Mesh {
     buffer_mesh(&item.buffers, sky_fields(item.flags), Layer::Sky, state, report)
 }
 
+/// The flowing water's draw ([`water_mesh`], and a BTB stage's `ReRbrWater`).
+pub(super) fn water_state() -> DrawState {
+    DrawState {
+        textures: [Some(TextureRef::water_stand_in()), None],
+        address: [Address::Wrap; 2],
+        second_texture: false,
+        alpha_ref: Some(0),
+        mip_bias: false,
+        ground: false,
+        grass: None,
+        cull_back: true,
+        blend: true,
+        depth_test: true,
+        depth_write: true,
+        shade: None,
+        specular: None,
+        surface: None,
+    }
+}
+
 /// Water vertex declarations 29/30 (`ShaderManager.cpp`, `g_vsDecls[35]` / `[89]`) put position at
 /// byte 0, D3DCOLOR at 24, and TEXCOORD0 at 28. The flat texture supplies the stand-in colour and alpha.
 /// The declaration strides are 48 and 56 bytes. Only the flowing water reads the rest (`water_flowing` in
@@ -834,26 +854,7 @@ pub(super) fn water_mesh(item: &lbs::SurfaceItem<'_>, report: &mut LoadReport) -
     let draws = if indices.is_empty() {
         Vec::new()
     } else {
-        vec![Draw {
-            indices: 0..indices.len(),
-            state: DrawState {
-                textures: [Some(TextureRef::water_stand_in()), None],
-                address: [Address::Wrap; 2],
-                second_texture: false,
-                alpha_ref: Some(0),
-                mip_bias: false,
-                ground: false,
-                grass: None,
-                cull_back: true,
-                blend: true,
-                depth_test: true,
-                depth_write: true,
-                shade: None,
-                specular: None,
-                surface: None,
-            },
-            lod: Lod::Always,
-        }]
+        vec![Draw { indices: 0..indices.len(), state: water_state(), lod: Lod::Always }]
     };
     Mesh { layer: Layer::Blended, bounds: None, cell: None, vertices, indices, draws, sun_cascades: true }
 }
