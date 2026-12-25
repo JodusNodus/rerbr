@@ -130,7 +130,7 @@ by the car's shape on the outside's (`e_…`) parts.
   density for all, only a quarter of the used space was on what the Golf's driver sees. Weighted by distance and
   view, its steering wheel got 2.5 times and its dashboard 1.6 times the pixels per mm on the same sheet, and the trim and the
   wheels (one layout for all five) fit 2048 at the sharpness they had at 4096.
-- **Folder size (checked):** 100 to 200 MB for a car of ours, liveries included, the meshes at most 48 MB. A livery is
+- **Folder size (checked):** 100 to 200 MB for a car of ours, liveries included, the meshes at most 36 MB. A livery is
   about 24 MB when only the paint is its own, with a small sheet for the trim it colours, and 45 MB with the whole trim.
 - **Triangles:** no limit set. The Golf's frame rate has not been measured.
 
