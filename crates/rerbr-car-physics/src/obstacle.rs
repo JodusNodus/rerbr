@@ -17,6 +17,7 @@ pub const GIVE_RETURN: f32 = 1.0;
 const FRICTION: f32 = 0.6;
 
 /// Where a wheel presses on an obstacle: the point, the direction it pushes the wheel and the tyre's deflection there.
+/// Along the axle an edge's point is the pressure's middle ([`middle`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Press {
     pub point: Vec3,
@@ -43,7 +44,9 @@ pub(crate) fn press(obstacle: &WheelObstacle, centre: Vec3, axle: Vec3, radius: 
             let t = (-from.dot(along) / along.length_squared().max(1e-9)).clamp(0.0, 1.0);
             let near = from + along * t;
             let distance = near.length();
-            (a.lerp(b, t), -near.try_normalize()?, radius - distance)
+            let point = a.lerp(b, t);
+            let spread = a.lerp(b, middle(from, along, axle, radius)) - point;
+            (point + axle * axle.dot(spread), -near.try_normalize()?, radius - distance)
         }
         WheelObstacle::Side { at, outer } => {
             let at = Vec3::from_array(at);
@@ -52,6 +55,25 @@ pub(crate) fn press(obstacle: &WheelObstacle, centre: Vec3, axle: Vec3, radius: 
         }
     };
     (deflection > 0.0).then_some(Press { point, normal, deflection })
+}
+
+/// Where along the edge `from + along t` (`t` 0 to 1, across the axle, from it) the push of a tread of `radius` has its
+/// middle: the mean of the part inside the tread by its depth. An edge along the axle presses the whole width alike,
+/// where no point of it is nearer the axle than another.
+fn middle(from: Vec3, along: Vec3, axle: Vec3, radius: f32) -> f32 {
+    let u = axle.any_orthonormal_vector();
+    let seen = |v: Vec3| [u.dot(v), axle.cross(u).dot(v)];
+    let [start, end] = WheelObstacle::pressed(seen(from), seen(along), radius);
+    let mid = 0.5 * (start + end);
+    let depth = |t: f32| (radius - (from + along * t).length()).max(0.0);
+    // Simpson's rule for the depth and its moment.
+    let [first, most, last] = [depth(start), 4.0 * depth(mid), depth(end)];
+    let whole = first + most + last;
+    if whole > 0.0 {
+        (start * first + mid * most + end * last) / whole
+    } else {
+        mid
+    }
 }
 
 /// The friction (N) on a wheel pressed with `force` whose surface slides over the obstacle at `slip` (m/s): against the
@@ -85,6 +107,22 @@ mod tests {
         let side = WheelObstacle::Side { at: [0.07, 0.0, -0.3], outer: true };
         let p = press(&side, Vec3::ZERO, Vec3::X, 0.32, 0.1).unwrap();
         assert!((p.deflection - 0.03).abs() < 1e-6 && p.normal == -Vec3::X);
+    }
+
+    #[test]
+    fn an_edge_along_the_axle_presses_in_its_middle_whichever_way_it_runs() {
+        let at = |a: f32, b: f32, tilt: f32| {
+            let line = WheelObstacle::Tread([[a, tilt * a, -0.3], [b, tilt * b, -0.3]]);
+            press(&line, Vec3::ZERO, Vec3::X, 0.32, 0.1).unwrap().point.x
+        };
+        assert!(at(-0.1, 0.1, 0.0).abs() < 1e-5 && at(0.1, -0.1, 0.0).abs() < 1e-5);
+        // Half under the tread: the middle of that half. Leaning a little: a little off the middle, no jump.
+        assert!((at(0.0, 0.1, 0.0) - 0.05).abs() < 1e-5);
+        assert!(at(-0.1, 0.1, 0.01).abs() < 0.01);
+        // Its corner alone in the tread: near the corner.
+        let corner = WheelObstacle::Tread([[0.02, 0.0, -0.31], [0.1, 0.0, -0.4]]);
+        let x = press(&corner, Vec3::ZERO, Vec3::X, 0.32, 0.1).unwrap().point.x;
+        assert!(x > 0.02 && x < 0.025, "{x}");
     }
 
     #[test]

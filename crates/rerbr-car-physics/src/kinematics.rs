@@ -122,6 +122,18 @@ pub struct Kinematics {
 enum Points {
     Strut(StrutPoints),
     Wishbone(WishbonePoints),
+    /// A wheel on one arm (its axis unit), and which kind of axle the arm is.
+    Arm(ArmPoints, Source),
+}
+
+impl Points {
+    fn source(&self) -> Source {
+        match *self {
+            Points::Strut(_) => Source::Strut,
+            Points::Wishbone(_) => Source::Wishbone,
+            Points::Arm(_, source) => source,
+        }
+    }
 }
 
 /// The arguments a linkage's table was built with: its points as given, the travel range and rack it was tabulated over,
@@ -136,7 +148,8 @@ struct Recipe {
 }
 
 /// What damage did to a corner's parts, m: the top mount's move on the body (ISO frame), the tie rod's shortening and
-/// the lower arm's bend, with the wheel's fold once that broke ([`Kinematics::damaged`], which says what a double wishbone's top mount is).
+/// the lower arm's bend, with the wheel's fold once that broke ([`Kinematics::damaged`], which says what these are on an
+/// axle without a strut).
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub struct StrutDamage {
     pub top_mount_move: [f64; 3],
@@ -629,7 +642,7 @@ impl Kinematics {
     pub fn twist_beam(points: BeamPoints, q_range: (f32, f32), left: bool) -> Result<Kinematics, String> {
         let axis = if points.arm_axis.y < 0.0 { -points.arm_axis } else { points.arm_axis }.normalize();
         let arm = ArmPoints { pivot: points.arm_pivot, axis, centre: points.centre, spin_axis: points.spin_axis };
-        let (arc, turn) = Kinematics::arc(arm, q_range, Source::TwistBeam)?;
+        let (arc, turn) = Kinematics::arc(arm, q_range, Source::TwistBeam, 0.0)?;
         // The end sections' shift along the car for the arms' angle difference `dtheta = turn * (w_left - w_right)`: the
         // left end turns by +dtheta/2 about the shear-centre line, the right end by -dtheta/2 (taken on the left wheel's
         // points, the right is their mirror).
@@ -649,7 +662,7 @@ impl Kinematics {
     /// [`Kinematics::twist_beam`]'s.
     pub fn swing_axle(points: ArmPoints, q_range: (f32, f32)) -> Result<Kinematics, String> {
         let points = ArmPoints { axis: points.axis.normalize(), ..points };
-        Ok(Kinematics::arc(points, q_range, Source::SwingAxle)?.0)
+        Ok(Kinematics::arc(points, q_range, Source::SwingAxle, 0.0)?.0)
     }
 
     /// A semi-trailing arm: the wheel is fixed to it, and both turn about the line through its two bushes on the body. The
@@ -657,7 +670,7 @@ impl Kinematics {
     /// roll centre. Travel as [`Kinematics::twist_beam`]'s.
     pub fn semi_trailing_arm(points: ArmPoints, q_range: (f32, f32)) -> Result<Kinematics, String> {
         let points = ArmPoints { axis: points.axis.normalize(), ..points };
-        Ok(Kinematics::arc(points, q_range, Source::SemiTrailingArm)?.0)
+        Ok(Kinematics::arc(points, q_range, Source::SemiTrailingArm, 0.0)?.0)
     }
 
     /// A live axle: the wheel is fixed to a rigid axle with the other one, and moves as both travel. The table's second
@@ -717,9 +730,9 @@ impl Kinematics {
         })
     }
 
-    /// The table of a wheel on one arm (its axis unit): centre and spin axis turn about the pivot axis, the wheel's rise fixing the angle.
-    /// With it the arm's turn per metre of rise at init, rad.
-    fn arc(points: ArmPoints, q_range: (f32, f32), source: Source) -> Result<(Kinematics, f64), String> {
+    /// The table of a wheel on one arm (its axis unit): centre and spin axis turn about the pivot axis, the wheel's rise
+    /// fixing the angle; at travel 0 the wheel stands `raised` over its points, m. With it the arm's turn per metre of rise at init, rad.
+    fn arc(points: ArmPoints, q_range: (f32, f32), source: Source, raised: f64) -> Result<(Kinematics, f64), String> {
         let axis = points.axis;
         let d = points.centre - points.pivot;
         let reach = (d - axis * axis.dot(d)).length();
@@ -730,7 +743,7 @@ impl Kinematics {
         let a = d.z - axis.z * axis.dot(d);
         let b = axis.cross(d).z;
         let place = |w: f64, near: f64| -> Option<(f64, DVec3)> {
-            let theta = closest_root(a, b, w + a, near)?;
+            let theta = closest_root(a, b, w + raised + a, near)?;
             Some((theta, points.pivot + rotate(d, axis, theta)))
         };
         let (q0, dq, nq) = grid(q_range);
@@ -788,7 +801,13 @@ impl Kinematics {
             extrapolated,
             roll_steer: None,
             other: Vec::new(),
-            recipe: None,
+            recipe: Some(Recipe {
+                points: Points::Arm(points, source),
+                q_range,
+                rack_full: 0.0,
+                steered: false,
+                scale: None,
+            }),
         };
         Ok((table, turn))
     }
@@ -834,8 +853,13 @@ impl Kinematics {
     /// A double wishbone has no top mount: its spring's and its upper arm's mounts stand on the same part of the body. That
     /// part's rise lifts the wheel in the body as the raised spring does; its lean moves the upper arm's pivots by their
     /// share of a strut's height ([`TOP_MOUNT_HEIGHT`]), so the wheel tilts as a strut's would.
+    ///
+    /// A wheel on one arm (a twist beam's, a swing axle's, a semi-trailing one) is fixed to it: where the arm's end is bent
+    /// to, the wheel turns with it, toeing out as it is pushed back. The arm has no tie rod: the side load that would shorten
+    /// one bends the arm in by as much. Its spring stands on the body: the mount's rise lifts the wheel, its lean moves nothing.
     pub fn damaged(&self, damage: &StrutDamage) -> Result<Kinematics, String> {
-        let recipe = self.recipe.ok_or("only a strut or a double wishbone with its points has parts to damage")?;
+        let recipe =
+            self.recipe.ok_or("a live axle or a wheel without its suspension's points has no parts to damage")?;
         let moved = DVec3::from_array(damage.top_mount_move);
         let bent = DVec3::from_array(damage.ball_joint_move);
         let mut table = match recipe.points {
@@ -855,14 +879,23 @@ impl Kinematics {
                 wishbone.rod_length -= damage.rod_shorter;
                 Self::tabulate(&|q, s, near| wishbone.solve(q, s, near), wishbone.rest()?, recipe, true)?
             }
+            Points::Arm(points, source) => {
+                let inboard = DVec3::NEG_Y * points.centre.y.signum() * damage.rod_shorter;
+                let centre = points.centre + bent + inboard;
+                let (was, now) = (points.centre - points.pivot, centre - points.pivot);
+                let spin_axis = swing(points.spin_axis, was.normalize(), now.normalize());
+                Self::arc(ArmPoints { centre, spin_axis, ..points }, recipe.q_range, source, moved.z)?.0
+            }
         };
         if damage.fold != [0.0; 2] {
             table.fold(damage.fold);
         }
-        Ok(match recipe.scale {
+        let table = match recipe.scale {
             Some(scale) => table.with_travel_scale(scale),
             None => table,
-        })
+        };
+        // The beam between a twist-beam axle's arms still steers it as it did.
+        Ok(Kinematics { roll_steer: self.roll_steer, ..table })
     }
 
     /// Every pose's wheel turned on its knuckle by `front_out` and `top_in`, rad.
@@ -896,8 +929,8 @@ impl Kinematics {
             }
         }
         let steepest = match recipe.points {
-            Points::Strut(_) => f64::INFINITY,
             Points::Wishbone(_) => STEEPEST_PATH,
+            _ => f64::INFINITY,
         };
         let (q0, dq, nq) = grid(q_range);
         let (s0, ds, ns) = rack_grid(rack_full, steered);
@@ -987,10 +1020,7 @@ impl Kinematics {
         }
         let nodes = nodes.into_iter().map(|n| n.expect("every node solved")).collect();
         Ok(Kinematics {
-            source: match recipe.points {
-                Points::Strut(_) => Source::Strut,
-                Points::Wishbone(_) => Source::Wishbone,
-            },
+            source: recipe.points.source(),
             q0,
             dq,
             nq,
@@ -1532,6 +1562,56 @@ mod tests {
             assert!((high.x - low.x).abs() < 1e-4, "left {left}: toe {} {}", low.x, high.x);
             // Rising, the wheel swings forward over the bushes' height or back: here from level, back off neither way first.
             assert!(k.at(0.0, 0.0).j.x.abs() < 1e-3 && k.at(0.08, 0.0).centre.x > 0.0, "left {left}");
+        }
+    }
+
+    /// Degrees the wheel's front stands out, and its top.
+    fn leans(k: &Kinematics) -> [f64; 2] {
+        let s = k.at(0.0, 0.0).spin_axis.as_dvec3();
+        [-s.x.atan2(s.y.abs()), -s.z.asin()].map(f64::to_degrees)
+    }
+
+    #[test]
+    fn an_arm_bent_back_takes_its_wheel_with_it_on_every_one_arm_axle() {
+        for left in [true, false] {
+            let m = if left { 1.0 } else { -1.0 };
+            let trailing = ArmPoints {
+                pivot: DVec3::new(0.45, 0.53 * m, 0.30),
+                axis: DVec3::new(0.3, m, 0.0),
+                centre: DVec3::new(0.0, 0.73 * m, 0.30),
+                spin_axis: DVec3::Y * m,
+            };
+            let range = (-0.08, 0.08);
+            for whole in [
+                beam(left, 0.22),
+                Kinematics::swing_axle(half_axle(left), range).unwrap(),
+                Kinematics::semi_trailing_arm(trailing, range).unwrap().with_travel_scale(0.8),
+            ] {
+                let bend = StrutDamage { ball_joint_move: [-0.06, -0.02 * m, 0.0], ..StrutDamage::default() };
+                let bent = whole.damaged(&bend).unwrap();
+                assert_eq!((bent.source, bent.travel()), (whole.source, whole.travel()));
+                let moved = (bent.at(0.0, 0.0).centre - whole.at(0.0, 0.0).centre).as_dvec3();
+                assert!((moved - DVec3::new(-0.06, -0.02 * m, 0.0)).length() < 1e-5, "{:?} {moved}", whole.source);
+                let out = leans(&bent)[0] - leans(&whole)[0];
+                assert!(out > 2.0 && out < 9.0, "{:?} left {left}: {out} deg out", whole.source);
+                // A side load bends it in, a little.
+                let side = whole.damaged(&StrutDamage { rod_shorter: 0.015, ..StrutDamage::default() }).unwrap();
+                let moved = (side.at(0.0, 0.0).centre - whole.at(0.0, 0.0).centre).as_dvec3();
+                assert!((moved - DVec3::NEG_Y * 0.015 * m).length() < 1e-5, "{:?} {moved}", whole.source);
+                // The spring's mount up: the wheel stands higher on the same path, its lean moves nothing.
+                let mount = StrutDamage { top_mount_move: [0.0, -0.05 * m, 0.03], ..StrutDamage::default() };
+                let up = whole.damaged(&mount).unwrap();
+                let (rise, j) = (up.at(0.0, 0.0).centre.z - whole.at(0.0, 0.0).centre.z, whole.at(0.0, 0.0).j.z);
+                assert!((rise - 0.03).abs() < 1e-4, "{:?} {rise}", whole.source);
+                let there = whole.at(0.03 / j, 0.03 / j);
+                assert!((up.at(0.0, 0.0).centre - there.centre).length() < 1e-4, "{:?}", whole.source);
+                // Broken, it folds out and in at the top as the others do.
+                let broken = whole.damaged(&StrutDamage { fold: [0.25, 0.2], ..bend }).unwrap();
+                let [front, top] = [0, 1].map(|k| leans(&broken)[k] - leans(&bent)[k]);
+                assert!(front > 10.0 && top < -8.0, "{:?}: {front} {top}", whole.source);
+                // Nothing moved is the table as built.
+                assert_eq!(whole.damaged(&StrutDamage::default()).unwrap().at(0.02, 0.01), whole.at(0.02, 0.01));
+            }
         }
     }
 

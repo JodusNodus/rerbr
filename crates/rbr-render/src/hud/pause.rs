@@ -1,6 +1,6 @@
 //! The live drive's pause menu over the paused game (`rbr_gameplay::pause_menu`): the game's items for the mode and
-//! the moment (the live process's MNU1 record), moved through with the keys or the gamepad, and the game's confirm box
-//! before an item that ends or leaves the race. The texts are 1.02's English string table's (`bstrings.eng`); the
+//! the moment (the live process's MNU1 record), moved through with the keys, the gamepad or the wheel, and the game's
+//! confirm box before an item that ends or leaves the race. The texts are 1.02's English string table's (`bstrings.eng`); the
 //! panels' look is ours, as the rest of the HUD's. Ours too: the Camera item after Resume, which opens the Camera
 //! page ([`super::camera_page`]), the HUD item after it ([`super::hud_page`]), and with the wheel's force feedback
 //! on, the Force feedback item after that ([`super::ffb_page`]).
@@ -61,6 +61,8 @@ pub struct PauseMenu {
     ffb: Option<FfbPage>,
     /// The page open, of the Camera, HUD and Force feedback ones.
     on: Option<Entry>,
+    /// A wheel moves through it: the hint says how.
+    wheel: bool,
 }
 
 impl PauseMenu {
@@ -78,12 +80,28 @@ impl PauseMenu {
         }
         let hud = HudPage::new(Default::default(), Default::default());
         let done = over || finished;
-        PauseMenu { mode: state.mode, done, items, selected: 0, confirm: None, camera, hud, ffb, on: None }
+        PauseMenu {
+            mode: state.mode,
+            done,
+            items,
+            selected: 0,
+            confirm: None,
+            camera,
+            hud,
+            ffb,
+            on: None,
+            wheel: false,
+        }
     }
 
     /// This menu with its HUD page starting from `hud`.
     pub fn with_hud(self, hud: HudPage) -> PauseMenu {
         PauseMenu { hud, ..self }
+    }
+
+    /// This menu saying how a wheel moves through it, with one that does.
+    pub fn with_wheel(self, wheel: bool) -> PauseMenu {
+        PauseMenu { wheel, ..self }
     }
 
     /// The HUD page while it is open.
@@ -222,14 +240,11 @@ pub fn paint(ctx: &egui::Context, hud: &dyn super::Hud, menu: &PauseMenu) {
         painter.text(row.center(), Align2::CENTER_CENTER, text(key), FontId::proportional(20.0), colour);
         at.y += ROW;
     }
-    let hint = Pos2::new(panel.center().x, panel.max.y + 10.0);
-    painter.text(
-        hint,
-        Align2::CENTER_TOP,
-        "Up/Down choose    Enter select    Esc resume",
-        FontId::proportional(13.0),
-        HINT,
-    );
+    let wheel = menu.wheel.then_some("Wheel: D-pad choose    Gear up select    Gear down resume");
+    for (k, hint) in ["Up/Down choose    Enter select    Esc resume"].into_iter().chain(wheel).enumerate() {
+        let at = Pos2::new(panel.center().x, panel.max.y + 10.0 + 18.0 * k as f32);
+        painter.text(at, Align2::CENTER_TOP, hint, FontId::proportional(13.0), HINT);
+    }
 }
 
 /// The confirm box: the question, wrapped, and Yes and No.

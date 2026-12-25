@@ -487,6 +487,8 @@ fn obstacles() {
                         let (mut give, mut body, mut rise) = (0.0f32, 0usize, 0.0f32);
                         let mut slowest = 0.0f64;
                         let (mut pull, mut speed) = (0.0f32, p.pose().speed());
+                        // The most the push turns the steering wheel each way, N m at the rim, and for how long it is felt.
+                        let (mut kick, mut felt) = ([0.0f32; 2], 0usize);
                         let (start, height) = (speed, p.pose().position[2]);
                         for _ in 0..(((6.0 / v).clamp(0.6, 2.5)) / DT) as usize {
                             let begun = std::time::Instant::now();
@@ -494,6 +496,9 @@ fn obstacles() {
                             slowest = slowest.max(begun.elapsed().as_secs_f64() * 1e3);
                             give += p.car.arm_bend()[0];
                             body += usize::from(!p.impulses().is_empty());
+                            let push = p.car.steer_parts().iter().map(|w| w[4]).sum::<f32>() / std::f32::consts::TAU;
+                            kick = [kick[0].min(push), kick[1].max(push)];
+                            felt += usize::from(push.abs() > 1.0);
                             rise = rise.max(p.pose().position[2] - height);
                             let now = p.pose().speed();
                             pull = pull.max((speed - now) / DT / 9.81);
@@ -503,8 +508,8 @@ fn obstacles() {
                         let s = p.damage().unwrap().state().clone();
                         let peaks = p.damage().unwrap().peaks();
                         println!(
-                            "{name} {kmh:>3.0} L{level}: {slowest:.1} ms v {start:.1}->{speed:.1} pull {pull:.0} g give {:.0} mm rise {:.0} mm body {body} pinch {:.1} cuts {} camber {:+.1} toe-out {:+.1} | {} {}",
-                            give * 1e3, rise * 1e3, peaks.pinch, peaks.punctures,
+                            "{name} {kmh:>3.0} L{level}: {slowest:.1} ms v {start:.1}->{speed:.1} pull {pull:.0} g give {:.0} mm rise {:.0} mm body {body} kick {:.0}..{:.0} N m {:.0} ms pinch {:.1} cuts {} camber {:+.1} toe-out {:+.1} | {} {}",
+                            give * 1e3, rise * 1e3, kick[0], kick[1], felt as f32 * DT * 1e3, peaks.pinch, peaks.punctures,
                             -axle.z.asin().to_degrees(), (axle.y / axle.x).atan().to_degrees(),
                             if s.drivable() { "" } else { "OUT" }, words(&s)
                         );

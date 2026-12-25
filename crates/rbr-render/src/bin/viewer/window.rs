@@ -23,7 +23,7 @@ use rbr_input::bindings::{Action, Bindings};
 use rbr_input::controls::Controls;
 use rbr_input::ffb;
 use rbr_input::gamepads::Gamepads;
-use rbr_input::nav::Nav;
+use rbr_input::nav::{self, Nav};
 use rbr_input::shifter::{Shifter, Takes};
 use rbr_input::soft_lock::SoftLock;
 use rbr_render::camera::FreeFly;
@@ -146,6 +146,8 @@ impl Running {
     }
 }
 
+/// How long the wheel's gear paddles do nothing in a menu that came up by itself: the driver may still be shifting.
+const PADDLES_WAIT: Duration = Duration::from_secs(1);
 /// How long a key's notice shows.
 const NOTICE_SECONDS: f32 = 2.0;
 
@@ -170,8 +172,12 @@ pub struct App {
     controls: Controls,
     /// The live mode's keys and device inputs (`--bindings`).
     bindings: Bindings,
-    /// The gamepads, for the pause menu's navigation.
+    /// The gamepads, for the menus' navigation, and what they and the wheel ([`Feed::menu`]) hold down.
     gamepads: Option<Gamepads>,
+    nav_held: nav::Held,
+    /// When the wheel's gear paddles select and go back in the menu: at once in one the driver opened, and
+    /// [`PADDLES_WAIT`] into one that came up by itself.
+    paddles_from: Instant,
     /// The wheel's force feedback (live mode), which the live process's step records set as they come.
     wheel: Option<Arc<ffb::Wheel>>,
     /// The wheel's rev lights (live mode, `[ffb] rev_lights`), set each frame.
@@ -337,6 +343,8 @@ impl App {
             controls: Controls::default(),
             bindings: args.bindings.clone(),
             gamepads,
+            nav_held: nav::Held::default(),
+            paddles_from: Instant::now(),
             wheel,
             lights,
             pads: [0.0; Action::ALL.len()],

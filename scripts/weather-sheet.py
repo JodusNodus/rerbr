@@ -5,7 +5,7 @@ launcher offers, as one sheet per moment (rows the clouds, columns the rain).
     scripts/weather-sheet.py [--out DIR] [--doc DIR] [--sun MOMENT...] [--jobs N] [--missing] [--no-render]
                              [--home DIR] [--dry]
 
-The view is the Joux Verte reference shot's (`day-joux-verte-celica-chase` in data/shots.json, its stage and car)
+The view is the Joux Verte reference shot's (`day-joux-verte-037-chase` in data/shots.json, its stage and car)
 from 6 m higher, pitched 6 degrees up at 70 degrees of field of view, so that the clouds fill the upper half. Each
 picture is a `render-shots.py` shot (the launcher's command, every enhancement on, the autopilot driving; the car still
 at the start, out of the view), with the launcher's clouds, precipitation and start time set and the road dry. Writes
@@ -23,7 +23,7 @@ spec = importlib.util.spec_from_file_location('render_shots', ROOT / 'scripts/re
 shots = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(shots)
 
-BASE = 'day-joux-verte-celica-chase'
+BASE = 'day-joux-verte-037-chase'
 # The drive's frame: the car still at the start, out of the view, and the clouds settled.
 AT = 3000
 ARGS = ['--camera', '1226.6,125.0,94.8,23.0,6,-75.3', '--fov', '70', '--sky', '41M_crisp_partcloud']
@@ -43,7 +43,7 @@ def matrix(base, suns):
             for rain, _ in RAIN:
                 s = {k: copy.deepcopy(base[k]) for k in ('stage', 'car')}
                 s.update(name=f'{sun}-{clouds}-{rain}', view='chase', at=AT, sun=sun, args=list(ARGS),
-                         settings={'clouds': clouds, 'precipitation': rain, 'start_time': sun})
+                         settings={**base['settings'], 'clouds': clouds, 'precipitation': rain, 'start_time': sun})
                 out.append(s)
     return out
 

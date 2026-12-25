@@ -168,6 +168,19 @@ pub(super) fn load(maps: &Path, name: &str, selection: Selection) -> Result<Stag
             if material.effect.sky || mesh.indices.is_empty() {
                 return None;
             }
+            if let Some(scroll) = material.water {
+                return Some(Plan {
+                    draws: vec![(Layer::Blended, super::mesh::water_state())],
+                    lerp: false,
+                    up: false,
+                    uv_lerp: None,
+                    uv_bump: None,
+                    uv_specular: None,
+                    layer_uv: false,
+                    hides: None,
+                    water: Some(scroll),
+                });
+            }
             let lerp = material.effect.vert_lerp && material.second.is_some() && !mesh.blend.is_empty();
             // A multilayer material drawn per pixel (`ReRbrLayer*`) keeps the bake of the sum as its first texture, which
             // the grass and the ground detail read.
@@ -251,6 +264,7 @@ pub(super) fn load(maps: &Path, name: &str, selection: Selection) -> Result<Stag
                 uv_specular,
                 layer_uv,
                 hides,
+                water: None,
             })
         })
         .collect();
@@ -447,6 +461,7 @@ pub(super) fn load_textures(stage: &mut Stage) -> Result<(), Error> {
         }
         stage.textures.insert(texture, StageTexture { request: file, image, glow: None });
     }
+    super::textures::fill_water(&stage.meshes, &mut stage.textures);
     stage.report.missing_textures = missing;
     rbr_btb::phases::mark("textures: Textures.zip read + decode");
     Ok(())
@@ -468,6 +483,8 @@ struct Plan {
     layer_uv: bool,
     /// The grass grows nowhere under the mesh ([`GrassOccluder`]): `Some(texture)` under its opaque texels alone.
     hides: Option<Option<TextureRef>>,
+    /// Water, and its scroll (`scene::Material::water`).
+    water: Option<[f32; 2]>,
 }
 
 /// Whether the placements of `object` are drawn as instances ([`placed`]), by `instancing`: when it asks
@@ -488,6 +505,13 @@ fn vertex(mesh: &scene::Mesh, plan: &Plan, i: usize, position: [f32; 3], normal:
     let uv = |set: Option<usize>, i: usize| {
         set.and_then(|s| mesh.uvs.get(s)).and_then(|uvs| uvs.get(i)).copied().unwrap_or([0.0; 2])
     };
+    if let Some(scroll) = plan.water {
+        // As a retail water vertex (`mesh::water_mesh`): the grey that leaves the light as it is, and the banks' alpha,
+        // whole at 0.4 (`flowing_normal`).
+        let open = uv(Some(2), i)[0].clamp(0.0, 1.0) * 0.4;
+        let color = [128, 128, 128, (open * 255.0).round() as u8];
+        return Vertex { position, color, uv0: uv(Some(0), i), uv2: scroll, normal, ..bytemuck::Zeroable::zeroed() };
+    }
     let weight = if plan.lerp { mesh.blend.get(i).copied().unwrap_or(0.0).clamp(0.0, 1.0) } else { 1.0 };
     let weights = |i: usize| {
         let [r, g] = uv(Some(2), i);
@@ -768,6 +792,7 @@ mod tests {
             layer_uv: false,
             uv_specular: Some(1),
             hides: None,
+            water: None,
         }
     }
 
