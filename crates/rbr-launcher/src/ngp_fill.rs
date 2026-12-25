@@ -1,31 +1,29 @@
-//! NGP physics for the cars ReRBR installed: a pack's `car.json` is our core alone, so a car without an `ngp` namespace
-//! is filled from the NGP packs the player has (`notes/ngp-fill.md`), once, on the form's load ([`update`]). The
-//! player's own cars in `vehicles/` are left as they are.
+//! NGP physics for the cars ReRBR installed: a pack's `car.json` is our core alone and its `ngp.json` the car's own NGP
+//! values (`rbr_ngp_car::own`), which are laid over one of the NGP packs the player has (`notes/ngp-fill.md`), once, on
+//! the form's load ([`update`]). The player's own cars in `vehicles/` are left as they are.
 
 use std::path::{Path, PathBuf};
 
 use rbr_ngp_car::fill::{self, Peer};
+use rbr_ngp_car::own::{Own, FILE};
 
 use crate::official;
 
-/// The reference pack a car's `ngp` namespace is filled from when the player has it, by the car's folder: the pack the
-/// car's own physics was tuned on (`scripts/build-golf-car.sh` forces the same). Without it, the nearest pack.
-const REFERENCE_PACKS: &[(&str, &str)] = &[("vw-golf-ii-gti-16v-gra", "VW Golf II GTI 16V GrpA")];
-
-/// Fills the cars ReRBR installed in `home` that lack an `ngp` namespace (the packs' and [`official::copies`]) from the
-/// NGP packs in `corpus`. The errors, one per car.
+/// Gives the cars ReRBR installed in `home` that lack an `ngp` namespace (the packs' and [`official::copies`]) theirs,
+/// over the NGP packs in `corpus`. The errors, one per car.
 pub fn update(home: &Path, corpus: &[PathBuf]) -> Vec<String> {
     let packs = std::fs::read_dir(official::Kind::Car.dir(home)).into_iter().flatten().filter_map(Result::ok);
     fill_missing(packs.map(|e| e.path()).chain(official::copies(home)), corpus)
 }
 
-/// Whether the car in `folder` has a `car.json` without an `ngp` namespace (one that does not read does not).
+/// Whether the car in `folder` states its NGP values but has no `ngp` namespace yet (one that does not read does not).
 fn lacks_ngp(folder: &Path) -> bool {
-    rbr_ngp_car::read_car(&folder.join("car.json")).is_ok_and(|c| !c.namespaces.contains_key(rbr_ngp_car::NAMESPACE))
+    folder.join(FILE).is_file()
+        && rbr_ngp_car::read_car(&folder.join("car.json"))
+            .is_ok_and(|c| !c.namespaces.contains_key(rbr_ngp_car::NAMESPACE))
 }
 
-/// Fills the `ngp` namespace of each car of `folders` that lacks one, from the NGP packs in `corpus` (the peers are
-/// loaded only when a car needs it; none, nothing changes). The errors, one per car.
+/// [`update`] for the cars in `folders` (the packs are loaded only when a car needs one; none, nothing changes).
 fn fill_missing(folders: impl Iterator<Item = PathBuf>, corpus: &[PathBuf]) -> Vec<String> {
     let needing: Vec<PathBuf> = folders.filter(|folder| lacks_ngp(folder)).collect();
     if needing.is_empty() {
@@ -41,19 +39,12 @@ fn fill_missing(folders: impl Iterator<Item = PathBuf>, corpus: &[PathBuf]) -> V
     needing.iter().filter_map(failed).collect()
 }
 
-/// Fills the `car.json` in `folder` from `peers`: its reference pack when they hold it, else the nearest, the car's
-/// own core kept exactly (`rbr_ngp_car::fill_keeping_core`).
+/// Lays the `ngp.json` in `folder` over a pack of `peers` into its `car.json`, the core kept exactly.
 fn fill_car(folder: &Path, peers: &[Peer]) -> Result<(), String> {
     let path = folder.join("car.json");
-    let car = rbr_ngp_car::read_car(&path)?;
-    let reference = REFERENCE_PACKS.iter().find(|(name, _)| folder.ends_with(name)).map(|(_, pack)| *pack);
-    let chosen = reference.and_then(|name| peers.iter().position(|p| p.name == name));
-    let (kept, _) = match chosen {
-        Some(at) => rbr_ngp_car::fill_keeping_core(&car, std::slice::from_ref(&peers[at])),
-        None => rbr_ngp_car::fill_keeping_core(&car, peers),
-    }?;
+    let car = Own::read(&folder.join(FILE))?.lay_over(&rbr_ngp_car::read_car(&path)?, peers)?;
     let staged = path.with_file_name("car.json.new");
-    kept.write(&staged)?;
+    car.write(&staged)?;
     std::fs::rename(&staged, &path).map_err(|e| format!("{}: {e}", path.display()))
 }
 
@@ -63,30 +54,31 @@ mod tests {
     use crate::catalog::{Catalog, VEHICLES};
     use crate::content::kind::btb::tests::write;
 
-    /// The checks' car's core filled from RSF's packs (`RBR_RSF`; skipped without either): the file keeps the core
-    /// exactly and gains the `ngp` namespace; a second fill changes nothing, and the player's own car stays.
+    /// The checks' car's core with its NGP values over RSF's packs (`RBR_RSF`; skipped without either): the file keeps the
+    /// core exactly and gains the `ngp` namespace; a second update changes nothing, and the player's own car stays.
     #[test]
     fn the_fill_keeps_the_core_and_adds_ngp() {
         let Some(rsf) = std::env::var_os("RBR_RSF").map(PathBuf::from) else { return };
         let Some(before) = rbr_car_spec::fixture::checks_spec() else { return };
         let corpus = fill::default_dirs(Some(&rsf));
+        let (peers, _) = fill::load_peers(&corpus);
+        if peers.is_empty() {
+            return;
+        }
+        let own_values = serde_json::to_vec(&Own::of(&before, &Default::default(), &peers).unwrap()).unwrap();
         let home = crate::test_dir("ngp-fill");
-        let id = REFERENCE_PACKS[0].0;
+        let id = "vw-golf-ii-gti-16v-gra";
         let (folder, own) = (home.join(VEHICLES).join(id), home.join(VEHICLES).join("mine"));
         for folder in [&folder, &own] {
             write(&folder.join("Cars/golf/golf.sgc"), b"model");
             before.write(&folder.join("car.json")).unwrap();
+            write(&folder.join(FILE), &own_values);
         }
         write(&folder.join("builtin-version"), b"1");
         assert_eq!(update(&home, &corpus), Vec::<String>::new());
         let read = |folder: &Path| rbr_ngp_car::read_car(&folder.join("car.json")).unwrap();
         assert!(read(&own).namespaces.is_empty());
         let mut after = read(&folder);
-        // Packs there (the Golf's own or the nearest): the fill happened; none: the file stayed.
-        if fill::load_peers(&corpus).0.is_empty() {
-            assert!(after.namespaces.is_empty());
-            return;
-        }
         assert!(after.namespaces.contains_key(rbr_ngp_car::NAMESPACE));
         after.namespaces.clear();
         assert_eq!(after, before, "the core stays exactly");
@@ -107,6 +99,7 @@ mod tests {
         let path = official::Kind::Car.dir(&home).join("t/car.json");
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         rbr_car_spec::car::Car::new("t").write(&path).unwrap();
+        write(&path.with_file_name(FILE), br#"{"format": 1, "files": {}}"#);
         let bytes = std::fs::read(&path).unwrap();
         assert!(update(&home, &[home.join("no-packs")]).is_empty());
         assert_eq!(std::fs::read(&path).unwrap(), bytes);
