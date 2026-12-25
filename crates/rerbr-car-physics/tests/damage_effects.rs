@@ -210,6 +210,39 @@ fn an_edge_lifts_the_wheel_it_meets_and_bends_the_arm_only_past_its_strength() {
 }
 
 #[test]
+fn a_bent_trailing_arm_sets_its_wheel_back_and_out_and_the_car_drifts() {
+    if validation_support::no_car() {
+        return;
+    }
+    let mut car = golf();
+    let at = |car: &Car, w: usize| car.kinematics(w).at(0.0, 0.0);
+    let (whole, other, toe) = (at(&car, 2), at(&car, 3), toe_in_deg(&car, 2));
+    let mut fx = Effects::NONE;
+    fx.control_arm[2] = 0.99;
+    car.set_damage_effects(fx).expect("the twist beam's arm bends");
+    let (back, out) = (whole.centre.x - at(&car, 2).centre.x, toe - toe_in_deg(&car, 2));
+    eprintln!("arm bent: {back:.3} m back, {out:.1} deg out");
+    assert!((back - 0.06).abs() < 0.002 && out > 2.0 && out < 10.0, "{back} m, {out} deg");
+    assert_eq!(at(&car, 3), other);
+    // Rolling free, the wheel turned out pulls the rear, and so the car, round.
+    let drift = |fx: Effects| {
+        let mut car = rolling(golf(), 15.0, 0);
+        car.set_damage_effects(fx).unwrap();
+        run(&mut car, 1.5, FREE);
+        car.pose().position[0]
+    };
+    let (straight, bent) = (drift(Effects::NONE), drift(fx));
+    eprintln!("1.5 s from 15 m/s: {straight:.2} m across whole, {bent:.2} bent");
+    assert!(straight.abs() < 0.1 && bent.abs() > 0.5, "{straight} {bent}");
+    fx.control_arm[2] = 1.0;
+    fx.top_mount[2] = [1.0; 2];
+    fx.steering_rod[2] = 1.0;
+    car.set_damage_effects(fx).expect("with everything damaged it still builds");
+    car.set_damage_effects(Effects::NONE).unwrap();
+    assert_eq!(at(&car, 2), whole);
+}
+
+#[test]
 fn a_part_with_no_points_to_move_reports_it_and_the_rest_still_applies() {
     // The synthetic car's corners are straight tables: no strut to rebuild.
     let mut car = build(&common::synthetic());

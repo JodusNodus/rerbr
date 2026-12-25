@@ -108,6 +108,9 @@ before), 49 % at 12-15 (64 %), 94 % from 18.
   over 0.12 m (G) at Realistic, 1/1.4 and 1/5 of it at Reduced and Safe. One hit can take at most 0.25 at Safe and 0.88 at
   Reduced. Bent, the ball joint sits up to 0.06 m back and 0.02 m in (G). At 1 the arm is broken: the wheel folds (front
   out 0.25 rad, top in 0.2 rad, G), its driveshaft is gone and it rubs in the arch with 500 N m (G).
+- **One-arm rear axles** (twist beam, swing axle, semi-trailing arm; since 0.1.41): the arm is the link, so its wheel turns
+  with the bend. Bent whole: 5.9 cm back and 4.7-7.1 degrees of toe-out (Sierra, Golf, Alpine, Saxo), and the car drifts
+  2.0-4.3 m in 1.5 s from 15 m/s (`damage_effects.rs`, `a_bent_trailing_arm_...`). A live axle does not bend (no car of ours has one).
 
 Fiesta Rally2, `damage_probe::obstacles`, the left front's arm (Safe / Reduced / Realistic), one hit, straight on:
 
@@ -223,7 +226,8 @@ The control arm (wheel part 2, `+0xC`) has no reader in the port; ours is "Wheel
 (part 0), brake caliper (wheel part 7, `0x3A34`, no functor writes it), engine gate and electrics (`0x3B20`, `0x3C00`; the gate stops the engine in phase 3), radiator,
 water pump, oil (phase 3, built below), head gasket, tyres (phase 4/5). Hub, steering rod and top-mount up words are raised in NGP by wheel loads, not by impact
 functors; phase 1 raises only the top mount's side word, so these acted only from carried NGP damage until phase 4's load rules.
-A twist-beam or straight-table car has no strut recipe: top mount and rod effects are refused with a message, the rest applies.
+A one-arm rear axle takes the rod's word as its arm bent inboard by as much and the mount's up word as the wheel sitting higher; the
+mount's side word moves nothing (since 0.1.41). A live axle or a straight table is refused with a message, the rest applies.
 
 Checks: one unit test per effect in `rerbr-car-physics/tests/damage_effects.rs` and `damage.rs`; glue tests in `physical/damage.rs`
 (words → effects, Level Off none, carried damage gives the same effects); `damage_runs::a_hard_front_left_hit_...` (Fiesta Rally2 on

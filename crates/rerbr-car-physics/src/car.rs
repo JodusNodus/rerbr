@@ -576,9 +576,9 @@ impl Car {
 
     /// The damaged parts' effects on the car's physics, from here on ([`Effects`]): struts rebuilt with the top mounts moved and
     /// the rods shortened, the drive's, the brakes' and the starter's changes, the hubs' wobble. Setting what is set is
-    /// nothing; setting [`Effects::NONE`] gives the car back as built. A strut that cannot be built with its parts moved
-    /// (no points to move: a twist beam, a straight table; or a linkage that no longer closes) keeps its table, and the
-    /// error names it; everything else is applied.
+    /// nothing; setting [`Effects::NONE`] gives the car back as built. A suspension that cannot be built with its parts
+    /// moved (no points to move: a live axle, a straight table; or a linkage that no longer closes) keeps its table, and
+    /// the error names it; everything else is applied.
     pub fn set_damage_effects(&mut self, fx: Effects) -> Result<(), String> {
         if fx == self.effects {
             return Ok(());
