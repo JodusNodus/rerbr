@@ -152,6 +152,13 @@ pub fn pages(form: &mut Form, dir: &Path, rally_damage: Option<PathBuf>) -> Resu
         form.content.toast = None;
         form.content.notice.clear();
     }
+    // The newer release's popup.
+    for (name, mut updater) in crate::update::Updater::screenshots() {
+        shot(&dir.join(format!("{name}.png")), |ctx| {
+            form.ui(ctx);
+            updater.screenshot(ctx);
+        })?;
+    }
     // The Drive page with the car list open on the selection.
     form.page = Page::Drive;
     if let Some(map) = map_opt.as_ref() {
@@ -246,7 +253,9 @@ pub fn pages(form: &mut Form, dir: &Path, rally_damage: Option<PathBuf>) -> Resu
     }
     // The Championship tab: the presets, the builder and an event's turns (with the damage file's car in its service).
     crate::championship_page::shots(form, dir, rally_damage.as_deref())?;
-    // The first start's last step, as it opens after the first two.
+    // The first start's last two steps, as they open after the first two.
+    form.page = Page::Pick;
+    shot(&dir.join("first-start-pick.png"), |ctx| form.ui(ctx))?;
     form.page = Page::Welcome;
     shot(&dir.join("first-start-ready.png"), |ctx| form.ui(ctx))?;
     crate::data_folder::screenshots(dir, &form.here())

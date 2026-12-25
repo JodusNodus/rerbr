@@ -313,7 +313,8 @@ read or written outside the temp dir.
 ## Packaging
 
 `scripts/package.sh` builds the players' download into `dist/` with `cargo build --profile play`. The version is the
-launcher's (`crates/rbr-launcher`). SDL3 is built from source and linked in (`rbr-input` feature `sdl-static`, needs
+launcher's (`crates/rbr-launcher`): raise it on main as soon as a release is out, since a car's pack asks for the version
+it is packed with ([packs.md](packs.md#the-manifest)). SDL3 is built from source and linked in (`rbr-input` feature `sdl-static`, needs
 cmake), so players install nothing else. `.github/workflows/release.yml` runs it on a pushed `v*` tag and attaches
 the packages to a draft release; nightly on main and by hand (Actions, "Run workflow") it keeps them as the run's
 artifacts only.
@@ -335,6 +336,18 @@ artifacts only.
   runtime is linked in, so players need no Visual C++ redistributable. Microsoft's DXC (`dxcompiler.dll`, pinned
   release, its licences beside it) goes in next to the programs: wgpu compiles the shaders with it in place of FXC
   ([renderer.md](../notes/renderer.md#decisions)). The zip is unsigned; the README says how to get past SmartScreen.
+
+**Updates.** The launcher tells players about a newer release. On Windows its popup installs it too, when the release has
+an `update.txt`: the zip's name, size and SHA-256 under our signature. Without one, and on macOS and Linux, the popup
+opens the release's page. So, once the draft has its packages and before publishing it:
+
+```sh
+scripts/sign-release.sh v0.1.0-alpha.12   # downloads the draft's zip, writes dist/update.txt, prints the upload command
+```
+
+To try an update before publishing, start an older package on Windows with `RERBR_RELEASES` set to the address of a
+list of your own: `[{"tag_name": "v…", "body": "…", "assets": [{"name": "…", "browser_download_url": "…"}]}]`, with the
+draft's zip and its `update.txt` as assets.
 
 The icons are in `scripts/packaging/`. The player's files go to the platform's data folder
 (`crates/rbr-launcher/src/home.rs`, [README](../README.md#your-files)), since an app bundle is read-only.

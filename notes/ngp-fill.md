@@ -3,7 +3,7 @@
 A car of ours states what it physically is (`car.json`, our core); NGP's physics reads an NGP pack. `crates/rbr-ngp-car` makes
 one from the other. The evidence below was
 measured on cars read from an Assetto Corsa install by `rbr-ac-cars`, the converter ReRBR had until 2026-12-24 (removed
-by the user's decision, `status.md`; crate and its full note at `bb100ad02`, `notes/ac-cars.md`). "AC" below is those
+by the user's decision, `status.md`; crate and its full note at `02b0c491a`, `notes/ac-cars.md`). "AC" below is those
 cars' data. Cars added with it before then are ordinary spec cars in `vehicles/` and keep running.
 
 ## The car's own values (`rbr_ngp_car::own`, `ngp.json`)

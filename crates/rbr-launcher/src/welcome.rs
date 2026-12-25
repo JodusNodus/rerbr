@@ -1,6 +1,7 @@
-//! The first start, three steps in the window's look: where the files go (`data_folder`), a Richard Burns Rally install
-//! for its stages and cars too, if the player has one (the first source, `sources`), and what is still needed to drive
-//! (Settings' readiness rows, the form's `Page::Welcome`, without the sidebar). Steps one and two come before there is a form, the third once it has loaded.
+//! The first start, four steps in the window's look: where the files go (`data_folder`), a Richard Burns Rally install
+//! for its stages and cars too, if the player has one (the first source, `sources`), the cars and stages to download
+//! (`Page::Pick`: the published packs as cards, then gvrc.de's list), and what is still needed to drive (Settings'
+//! readiness rows, `Page::Welcome`). Steps one and two come before there is a form, the others once it has loaded.
 
 use std::path::{Path, PathBuf};
 
@@ -8,14 +9,16 @@ use egui::{Align, Layout, RichText, Ui};
 
 use crate::data_folder::Chooser;
 use crate::kit::{self, Rows};
+use crate::official::gallery::size_text;
 use crate::pages::Page;
 use crate::sources::{self, List, Source};
 use crate::theme::{self, GOOD, PAGE, TEXT, TEXT_2, TEXT_3, WARN};
 use crate::Form;
 
-/// The steps' column at most this wide, centred.
+/// The steps' column at most this wide, centred; the cards' step's.
 const WIDTH: f32 = 640.0;
-const STEPS: [&str; 3] = ["Your files", "Richard Burns Rally", "Ready to drive"];
+const PICK_WIDTH: f32 = 920.0;
+const STEPS: [&str; 4] = ["Your files", "Richard Burns Rally", "Cars and stages", "Ready to drive"];
 
 /// Steps one and two: the files' folder, then the first source.
 #[derive(Default)]
@@ -146,32 +149,86 @@ impl Welcome {
 }
 
 impl Form {
+    /// The first start's step three: ReRBR's own cars and stages as cards, gvrc.de's cars as a list under them, and one
+    /// button for what is picked, which downloads while the last step shows.
+    pub fn pick_page(&mut self, ui: &mut Ui) {
+        let (packs, (cars, cars_size)) = (self.picked_packs(), self.picked_cars());
+        let count = packs.len() + cars.len();
+        let size = cars_size.map(|cars| cars + packs.iter().map(|e| e.size).sum::<u64>());
+        let (mut get, mut on, mut clear) = (false, false, false);
+        kit::footer(ui, "pick footer", |ui| {
+            centred(ui, PICK_WIDTH, |ui| {
+                right_to_left(ui, |ui| {
+                    if count == 0 {
+                        on = ui.add(kit::primary_button("Continue", None)).clicked();
+                    } else {
+                        get = ui.add(kit::primary_button("Download and continue", None)).clicked();
+                        on = ui.button("Skip").on_hover_text("Go on without downloading").clicked();
+                    }
+                    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                        let text = match (count, size) {
+                            (0, _) => "Nothing picked".to_owned(),
+                            (n, Some(size)) => format!("{n} picked · {}", size_text(size)),
+                            (n, None) => format!("{n} picked"),
+                        };
+                        ui.label(RichText::new(text).color(TEXT_2));
+                        clear = count > 0 && kit::link(ui, "Clear").clicked();
+                    });
+                });
+            });
+        });
+        column(ui, PICK_WIDTH, |ui| {
+            steps(ui, 2);
+            heading(
+                ui,
+                "Pick your cars and stages",
+                "ReRBR's own cars and a stage to drive them on are ticked for you. Change that as you like: you can get \
+                 more, or remove them, at any time.",
+            );
+            kit::group_label(ui, "From ReRBR", None);
+            self.pick_packs_ui(ui);
+            ui.add_space(12.0);
+            kit::group_label(ui, "From the community", None);
+            kit::hint(ui, "Cars made for Richard Burns Rally's NGP mod, from gvrc.de. They come without pictures.");
+            ui.add_space(8.0);
+            self.cars_body(ui);
+        });
+        if clear {
+            self.clear_picked();
+        }
+        if get {
+            self.get_picked();
+        }
+        if get || on {
+            self.page = Page::Welcome;
+        }
+    }
+
     /// The first start's last step: what is still needed to drive, then on to Drive (or Settings, to finish later).
     pub fn welcome_page(&mut self, ui: &mut Ui) {
         let issue = self.readiness();
         let ready = issue.is_none();
+        let getting = self.content.busy();
         // The rows don't cover a missing program: said under them.
         let incomplete = issue.filter(|_| self.missing_programs().next().is_some());
-        column(ui, |ui| {
-            steps(ui, 2);
-            // Without a car or a stage: ReRBR's own first ones, in one download.
+        column(ui, WIDTH, |ui| {
+            steps(ui, 3);
             let bare = self.catalog.cars.is_empty() || self.catalog.maps.is_empty();
-            match (ready, bare) {
-                (true, _) => {
-                    heading(ui, "Ready to drive", "Everything is in place. You can change any of it in Settings.")
+            let (title, about) = match (ready, getting) {
+                (true, _) => ("Ready to drive", "You can start now, and change any of this later in Settings."),
+                (false, true) => {
+                    ("Almost ready", "What you picked is downloading. You can start driving as soon as it is in.")
                 }
-                (false, true) => heading(
-                    ui,
-                    "Get a car and a stage",
-                    "ReRBR has its own, free to download: start with these, or get others below. You can also do this later.",
+                (false, false) if bare => (
+                    "You need a car and a stage",
+                    "Go back to pick some, or get them here. You can also do this later.",
                 ),
-                (false, false) => heading(
-                    ui,
+                (false, false) => (
                     "Almost ready",
                     "Each row says what is missing and how to fix it. You can also finish this later in Settings.",
                 ),
-            }
-            self.starter_ui(ui, bare);
+            };
+            heading(ui, title, about);
             self.readiness_panel(ui);
             if let Some(problem) = self.ngp_problem.clone().filter(|_| self.can_download_ngp()) {
                 ui.add_space(14.0);
@@ -184,17 +241,19 @@ impl Form {
                 ui.add_space(8.0);
                 ui.add(egui::Label::new(RichText::new(format!("⚠ {}", issue.text)).color(WARN)).wrap());
             }
-            actions(ui, |ui| match ready {
-                true => {
-                    if ui.add(kit::primary_button("Start driving", None)).clicked() {
-                        self.page = Page::Drive;
-                    }
+            actions(ui, |ui| {
+                let start = |ui: &mut Ui| ui.add_enabled(ready, kit::primary_button("Start driving", None)).clicked();
+                if (ready || getting) && start(ui) {
+                    self.page = Page::Drive;
                 }
-                false => {
-                    if ui.button("Finish later").clicked() {
-                        self.page = Page::Settings;
-                    }
+                if !ready && ui.button("Finish later").clicked() {
+                    self.page = Page::Settings;
                 }
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    if !getting && ui.button("Back").clicked() {
+                        self.page = Page::Pick;
+                    }
+                });
             });
         });
     }
@@ -204,27 +263,28 @@ impl Form {
 pub fn page(ctx: &egui::Context, content: impl FnOnce(&mut Ui)) {
     theme::apply(ctx);
     let frame = egui::Frame::new().fill(PAGE);
-    ctx.root_ui(|root| _ = egui::CentralPanel::default().frame(frame).show(root, |ui| column(ui, content)));
+    ctx.root_ui(|root| _ = egui::CentralPanel::default().frame(frame).show(root, |ui| column(ui, WIDTH, content)));
 }
 
-/// `content` in a centred column at most [`WIDTH`] wide, scrolling.
-fn column(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
+/// `content` in a centred column at most `width` wide, scrolling.
+fn column(ui: &mut Ui, width: f32, content: impl FnOnce(&mut Ui)) {
     egui::ScrollArea::vertical().id_salt("welcome").auto_shrink([false, false]).show(ui, |ui| {
-        let width = (ui.available_width() - 48.0).min(WIDTH);
-        let side = ((ui.available_width() - width) / 2.0).max(0.0);
         ui.add_space(48.0);
-        ui.horizontal(|ui| {
-            ui.add_space(side);
-            ui.vertical(|ui| {
-                ui.set_width(width);
-                content(ui);
-            });
-        });
+        centred(ui, width, content);
         ui.add_space(24.0);
     });
 }
 
-/// The three steps, the ones done ticked and step `at` lit.
+/// `content` in the middle of the window, at most `width` wide.
+fn centred(ui: &mut Ui, width: f32, content: impl FnOnce(&mut Ui)) {
+    let (window, space) = (ui.ctx().content_rect(), ui.available_rect_before_wrap());
+    let width = (window.width() - 96.0).min(width);
+    let min = egui::pos2(window.center().x - width / 2.0, space.top());
+    let rect = egui::Rect::from_min_size(min, egui::vec2(width, space.height()));
+    ui.scope_builder(egui::UiBuilder::new().max_rect(rect), content);
+}
+
+/// The steps, the ones done ticked and step `at` lit.
 fn steps(ui: &mut Ui, at: usize) {
     ui.horizontal(|ui| {
         for (i, name) in STEPS.iter().enumerate() {
@@ -261,5 +321,9 @@ fn option(rows: &mut Rows, label: &str, about: &str, button: impl FnOnce(&mut Ui
 /// The step's buttons, right-aligned under it (added right to left).
 pub fn actions(ui: &mut Ui, buttons: impl FnOnce(&mut Ui)) {
     ui.add_space(24.0);
-    ui.horizontal(|ui| ui.with_layout(Layout::right_to_left(Align::Center), buttons));
+    right_to_left(ui, buttons);
+}
+
+fn right_to_left(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
+    ui.horizontal(|ui| ui.with_layout(Layout::right_to_left(Align::Center), content));
 }

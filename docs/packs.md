@@ -6,10 +6,12 @@ manifest. The plan for publishing packs is in [the sources note](../notes/source
 
 ## Getting one
 
-The launcher holds no car or stage of its own. Its first start offers a Golf and the Playground in one download, which you
-can skip. Get more cars… and Get more stages… show the published packs as cards with a picture and their size. Click a card for all
-its pictures, its licence and credits. A download cut short goes on where it stopped. No pack is downloaded before you
-ask.
+The launcher holds no car or stage of its own. Its first start shows the published packs as cards, with every car and
+the Playground ticked, and gvrc.de's NGP cars as a list under them. Tick or untick what you like, and get it all in one
+download while you finish, or skip it. Get more cars… and Get more stages… show the published packs as cards with a
+picture and their size. Click a card for all its pictures, its licence and credits. A download cut short goes on where
+it stopped. No pack is downloaded before you ask. A pack that needs a newer ReRBR than yours is dimmed, says which one,
+and has Update ReRBR in place of Download; while an older version of it still plays, you get that one.
 
 The launcher reads the list when it starts. The sidebar then has a card, on every page:
 
@@ -43,7 +45,7 @@ removes the copy once the pack is installed.
   "version": "0.41.0",
   "folder": "Playground (rerbr)",
   "driving": 1,
-  "min_rerbr": "0.1.0-alpha.11",
+  "min_rerbr": "0.1.0-alpha.12",
   "licence": "GPL-3.0-or-later",
   "credits": ["Larch tree by Georgeous (sketchfab.com/intice184), CC-BY-4.0, changed by ReRBR"]
 }
@@ -57,7 +59,7 @@ removes the copy once the pack is installed.
 | `name`, `about`, `version` | What the player sees, `about` in one line. A published version never changes: a fix is a new version. The pictures are not the pack's: they are in the published list |
 | `folder` | The installed folder's name. Times, ghosts and setups are kept under it, so it stays the same in every version |
 | `driving` | A counter. Raise it when a version drives differently (the road, its grip, the car's physics), so that times from before are not compared with times after. A change of looks or sound leaves it |
-| `min_rerbr` | The oldest ReRBR that plays it |
+| `min_rerbr` | The oldest ReRBR that plays it. A car's is the one it is packed with: `rerbr --pack` takes no other |
 | `licence`, `credits` | The pack's licence, and a line for each work in it whose licence asks for credit; `[]` for none |
 
 All of them are needed; a field a launcher does not know is ignored.

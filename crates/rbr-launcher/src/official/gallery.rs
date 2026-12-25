@@ -1,5 +1,6 @@
-//! The published packs as the player sees them: the cards of Get more cars and Get more stages, a pack's own view with
-//! its pictures, and the sidebar's notices of updates and of packs published since the player last looked.
+//! The published packs as the player sees them: the cards of Get more cars and Get more stages, and of the first start,
+//! where they are picked; a pack's own view with its pictures; and the sidebar's notices of updates and of packs
+//! published since the player last looked.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -12,14 +13,19 @@ use egui::{Align, Color32, CornerRadius, Frame, Key, Layout, Margin, Modifiers, 
 
 use super::catalogue::{self, Entry, Picture, LIST, NEW, READING};
 use super::{Kind, Manifest};
+use crate::content::{kind::car, Outcome};
 use crate::get_page::GetMore;
+use crate::gvrc;
+use crate::job::{Progress, Report};
 use crate::kit::{self, line};
-use crate::theme::{medium, mono, ACCENT, INPUT, LINE_MODAL, MODAL, PANEL, TEXT, TEXT_2, TEXT_3, WARN};
+use crate::pages::Page;
+use crate::theme::{medium, mono, white, ACCENT, BUTTON, INPUT, LINE_MODAL, MODAL, PANEL, TEXT, TEXT_2, TEXT_3, WARN};
 use crate::Form;
 
 /// The most packs a sidebar card names.
 const CARD_LINES: usize = 3;
-/// The gap between the gallery's cards, and the height of a card's text.
+/// The least width of a gallery's card, the gap between them and the height of a card's text.
+const CARD: f32 = 270.0;
 const GAP: f32 = 12.0;
 const CARD_TEXT: f32 = 112.0;
 
@@ -94,7 +100,7 @@ fn paint(ui: &egui::Ui, home: PathBuf, picture: Option<&Picture>, whole: bool, r
 }
 
 /// `bytes` for a button: `83 MB`, `1.1 GB`.
-fn size_text(bytes: u64) -> String {
+pub fn size_text(bytes: u64) -> String {
     match bytes {
         0..1_000_000_000 => format!("{} MB", bytes.div_ceil(1_000_000)),
         _ => format!("{:.1} GB", bytes as f64 / 1e9),
@@ -108,16 +114,20 @@ fn clipped(ui: &mut egui::Ui, text: &str, lines: usize) {
     ui.add(egui::Label::new(job));
 }
 
-/// Download or Update with the size, or that it is installed. Whether it was pressed.
+/// Download or Update with the size, or that it is installed. Whether it was pressed. One that needs a newer ReRBR has
+/// Update ReRBR instead.
 fn action(ui: &mut egui::Ui, entry: &Entry, here: Option<&Manifest>, idle: bool) -> bool {
-    let what = match here {
-        None => "Download",
-        Some(here) if entry.pack.newer_than(here) => "Update",
-        Some(_) => {
-            ui.label(RichText::new("✔ Installed").size(12.0).color(TEXT_2));
-            return false;
+    if here.is_some_and(|here| !entry.pack.newer_than(here)) {
+        ui.label(RichText::new("✔ Installed").size(12.0).color(TEXT_2));
+        return false;
+    }
+    if entry.pack.needs().is_some() {
+        if ui.button("Update ReRBR").clicked() {
+            crate::update::show();
         }
-    };
+        return false;
+    }
+    let what = if here.is_some() { "Update" } else { "Download" };
     ui.add_enabled(idle, egui::Button::new(format!("{what} · {}", size_text(entry.size)))).clicked()
 }
 
@@ -130,13 +140,34 @@ fn version(pack: &Manifest, here: Option<&Manifest>) -> String {
     }
 }
 
-/// What was pressed on a card.
+/// What was pressed on a card: its view, or Download, Update or the pick.
 enum Pressed {
     Open,
     Get,
 }
 
-/// A pack's card in `rect`: its first picture, name, version and what it is, and Download or Update.
+/// `text` on `fill` at the top left of a card's picture `rect`.
+fn badge(ui: &egui::Ui, rect: Rect, text: &str, fill: Color32) {
+    let text = ui.painter().layout_no_wrap(text.to_owned(), egui::FontId::new(11.5, medium()), Color32::WHITE);
+    let badge = Rect::from_min_size(rect.min + Vec2::splat(10.0), Vec2::new(text.size().x + 18.0, 20.0));
+    ui.painter().rect_filled(badge, 5, fill);
+    ui.painter().galley(badge.center() - text.size() / 2.0, text, Color32::WHITE);
+}
+
+/// The tick of a card to pick, at the top right of its picture `rect`.
+fn tick(ui: &egui::Ui, rect: Rect, on: bool) {
+    let c = rect.right_top() + Vec2::new(-22.0, 22.0);
+    let (fill, edge) = if on { (ACCENT, Color32::WHITE) } else { (Color32::from_black_alpha(110), white(170)) };
+    ui.painter().circle(c, 11.0, fill, (1.5, edge));
+    if on {
+        let points = vec![c + Vec2::new(-4.5, 0.0), c + Vec2::new(-1.0, 3.5), c + Vec2::new(5.0, -3.5)];
+        ui.painter().add(egui::Shape::line(points, egui::Stroke::new(2.0, Color32::WHITE)));
+    }
+}
+
+/// A pack's card in `rect`: its first picture, name, version and what it is, and Download or Update. One to pick has its
+/// tick and size instead; a click anywhere on it picks it, but for Pictures. One that needs a newer ReRBR is dimmed and
+/// says so.
 fn card(
     ui: &mut egui::Ui,
     home: PathBuf,
@@ -149,31 +180,44 @@ fn card(
     let picture = Rect::from_min_size(rect.min, Vec2::new(rect.width(), (rect.width() * 9.0 / 16.0).round()));
     let open = ui.interact(rect, ui.scope_id().with(("pack card", &pack.id)), Sense::click());
     let open = open.on_hover_cursor(egui::CursorIcon::PointingHand);
+    let needs = pack.needs();
+    let picked = look.picked.filter(|_| here.is_none() && needs.is_none());
     if open.clicked() {
-        pressed = Some(Pressed::Open);
+        pressed = Some(if picked.is_some() { Pressed::Get } else { Pressed::Open });
     }
-    let edge = if open.hovered() { ACCENT } else { LINE_MODAL };
+    let edge = if open.hovered() || picked == Some(true) { ACCENT } else { LINE_MODAL };
     ui.painter().rect(rect, 8, PANEL, line(edge), egui::StrokeKind::Inside);
     let inside = Rect::from_min_max(picture.min + Vec2::splat(1.0), picture.max - Vec2::new(1.0, 0.0));
-    paint(ui, home, entry.pictures.first(), false, inside, CornerRadius { nw: 7, ne: 7, sw: 0, se: 0 });
+    let corners = CornerRadius { nw: 7, ne: 7, sw: 0, se: 0 };
+    paint(ui, home, entry.pictures.first(), false, inside, corners);
+    if let Some(version) = needs {
+        ui.painter().rect_filled(inside, corners, Color32::from_black_alpha(150));
+        badge(ui, picture, &format!("Needs ReRBR {version}"), BUTTON);
+    }
+    if let Some(on) = picked {
+        tick(ui, picture, on);
+    }
     if look.new {
-        let badge = Rect::from_min_size(picture.min + Vec2::splat(10.0), Vec2::new(40.0, 20.0));
-        ui.painter().rect_filled(badge, 5, ACCENT);
-        let font = egui::FontId::new(11.5, medium());
-        ui.painter().text(badge.center(), egui::Align2::CENTER_CENTER, "New", font, Color32::WHITE);
+        badge(ui, picture, "New", ACCENT);
     }
     let text = Rect::from_min_max(picture.left_bottom(), rect.max).shrink2(Vec2::new(12.0, 10.0));
     ui.scope_builder(egui::UiBuilder::new().max_rect(text), |ui| {
         ui.spacing_mut().item_spacing.y = 3.0;
-        ui.add(egui::Label::new(RichText::new(&pack.name).family(medium()).color(TEXT)).truncate().selectable(false));
+        let color = if needs.is_some() { TEXT_2 } else { TEXT };
+        ui.add(egui::Label::new(RichText::new(&pack.name).family(medium()).color(color)).truncate().selectable(false));
         clipped(ui, &pack.about, 2);
         ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
             ui.horizontal(|ui| {
-                ui.add(egui::Label::new(RichText::new(version(pack, here)).font(mono(11.5)).color(TEXT_3)).truncate());
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if action(ui, entry, here, look.idle) {
-                        pressed = Some(Pressed::Get);
-                    }
+                let left = match (picked, pack.kind) {
+                    (None, _) => version(pack, here),
+                    (_, Kind::Car) => format!("Car · {}", size_text(entry.size)),
+                    (_, Kind::Stage) => format!("Stage · {}", size_text(entry.size)),
+                };
+                ui.add(egui::Label::new(RichText::new(left).font(mono(11.5)).color(TEXT_3)).truncate());
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| match picked {
+                    Some(_) if kit::link(ui, "Pictures").clicked() => pressed = Some(Pressed::Open),
+                    None if action(ui, entry, here, look.idle) => pressed = Some(Pressed::Get),
+                    _ => {}
                 });
             });
         });
@@ -185,6 +229,8 @@ fn card(
 struct Look {
     new: bool,
     idle: bool,
+    /// For picking: whether it is picked.
+    picked: Option<bool>,
 }
 
 /// For `--screenshot`: a fixed list, its long stage new.
@@ -208,10 +254,13 @@ pub fn screenshot() {
         pictures: Vec::new(),
     };
     let golf = "Front-wheel drive, 1987. Tarmac, gravel and snow setups";
+    let mut later = entry(Kind::Car, "later", "A car for a newer ReRBR", "Rear-wheel drive, 1983", 86_000_000, &[]);
+    later.pack.min_rerbr = "99.0.0".into();
     *LIST.lock().unwrap() = Some(Ok(vec![
         entry(Kind::Car, "vw-golf-ii-gti-16v-gra", "VW Golf II GTI 16V Group A", golf, 82_998_280, &[]),
         entry(Kind::Stage, "playground", "Playground", "Free roam on gravel and tarmac", 144_901_504, &["A", "B"]),
         entry(Kind::Stage, "long", "A long stage", "19 km of tarmac", 1_053_000_000, &["A"]),
+        later,
     ]));
     *NEW.lock().unwrap() = vec!["long".into()];
 }
@@ -244,74 +293,86 @@ impl Form {
         }
     }
 
-    /// The first start's offer: the starter set ([`catalogue::starter`]) in one download, while part of it is not here;
-    /// `primary` when it is what the player needs next.
-    pub fn starter_ui(&mut self, ui: &mut egui::Ui, primary: bool) {
-        // Without a list the page still says what there is to get.
-        let missing = match self.listed(ui) {
-            Some(list) => catalogue::starter(&list, &self.packs),
-            None => return ui.add_space(20.0),
-        };
-        if missing.is_empty() {
-            return;
-        }
-        let idle = !self.content.busy() && self.child.is_none();
-        let what = if missing.len() > 1 { "Download both" } else { "Download" };
-        let label = format!("{what} · {}", size_text(missing.iter().map(|e| e.size).sum()));
-        let mut wanted = false;
-        kit::panel(ui, |rows| {
-            for (k, entry) in missing.iter().enumerate() {
-                rows.full(|ui| {
-                    kit::label_over(ui, &entry.pack.name, &entry.pack.about, TEXT_2, 230.0);
-                    if k == 0 {
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            wanted = match primary {
-                                true => ui.add_enabled(idle, kit::primary_button(&label, None)).clicked(),
-                                false => ui.add_enabled(idle, egui::Button::new(&label)).clicked(),
-                            };
-                        });
-                    }
-                });
-            }
-        });
-        ui.add_space(20.0);
-        if wanted {
-            self.get_packs(missing);
+    /// The published packs of `kind` as cards, the new ones first, those that need a newer ReRBR last.
+    pub fn gallery_ui(&mut self, ui: &mut egui::Ui, kind: Kind) {
+        let Some(mut entries) = self.listed(ui) else { return };
+        entries.retain(|e| e.pack.kind == kind);
+        entries.sort_by_key(|e| (e.pack.needs().is_some(), !self.is_new(e)));
+        match self.cards_ui(ui, &entries, None) {
+            Some((Pressed::Open, entry)) => self.pack_view = Some(View { id: entry.pack.id.clone(), at: 0 }),
+            Some((Pressed::Get, entry)) => self.get_packs(vec![entry.clone()]),
+            None => {}
         }
     }
 
-    /// The published packs of `kind` as cards, two beside each other, the new ones first.
-    pub fn gallery_ui(&mut self, ui: &mut egui::Ui, kind: Kind) {
-        let Some(entries) = self.listed(ui) else { return };
-        let new = NEW.lock().unwrap().clone();
-        let is_new = |e: &Entry| new.contains(&e.pack.id) && !self.packs.iter().any(|m| m.id == e.pack.id);
-        let mut entries: Vec<Entry> = entries.into_iter().filter(|e| e.pack.kind == kind).collect();
-        if entries.is_empty() {
-            return;
+    /// The first start's cards: every published pack to pick from, those it picks itself first, the cars before the
+    /// stages, those that need a newer ReRBR last.
+    pub fn pick_packs_ui(&mut self, ui: &mut egui::Ui) {
+        let Some(mut entries) = self.listed(ui) else { return };
+        entries.sort_by_key(|e| (e.pack.needs().is_some(), !catalogue::starter(&e.pack), e.pack.kind == Kind::Stage));
+        let picked = self.picked_packs();
+        match self.cards_ui(ui, &entries, Some(&picked)) {
+            Some((Pressed::Open, entry)) => self.pack_view = Some(View { id: entry.pack.id.clone(), at: 0 }),
+            Some((Pressed::Get, entry)) => self.pick_pack(&entry.pack.id),
+            None => {}
         }
-        entries.sort_by_key(|e| !is_new(e));
+    }
+
+    /// The packs picked on the first start: until the player changes it, the [`catalogue::starter`] ones not here.
+    pub fn picked_packs(&self) -> Vec<Entry> {
+        let picked = |e: &&Entry| match &self.picked_packs {
+            Some(ids) => ids.contains(&e.pack.id),
+            None => catalogue::starter(&e.pack) && !self.packs.iter().any(|m| m.id == e.pack.id),
+        };
+        match &*LIST.lock().unwrap() {
+            Some(Ok(list)) => list.iter().filter(picked).cloned().collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Picks the pack `id`, or drops it when it is picked.
+    fn pick_pack(&mut self, id: &str) {
+        let mut ids: Vec<String> = self.picked_packs().into_iter().map(|e| e.pack.id).collect();
+        match ids.iter().position(|i| i == id) {
+            Some(at) => _ = ids.remove(at),
+            None => ids.push(id.to_owned()),
+        }
+        self.picked_packs = Some(ids);
+    }
+
+    fn is_new(&self, entry: &Entry) -> bool {
+        let id = &entry.pack.id;
+        NEW.lock().unwrap().contains(id) && !self.packs.iter().any(|m| m.id == *id)
+    }
+
+    /// `entries` as cards, as many beside each other as fit; with `picked`, to pick instead of to download. The one
+    /// pressed.
+    fn cards_ui<'a>(
+        &self,
+        ui: &mut egui::Ui,
+        entries: &'a [Entry],
+        picked: Option<&[Entry]>,
+    ) -> Option<(Pressed, &'a Entry)> {
         let idle = !self.content.busy() && self.child.is_none();
-        let width = ((ui.available_width() - GAP) / 2.0).floor();
+        let across = ((ui.available_width() + GAP) / (CARD + GAP)).floor().max(1.0);
+        let width = ((ui.available_width() + GAP) / across - GAP).floor();
         let size = Vec2::new(width, (width * 9.0 / 16.0).round() + CARD_TEXT);
         let mut pressed = None;
-        for pair in entries.chunks(2) {
+        for cards in entries.chunks(across as usize) {
             let (row, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), size.y), Sense::hover());
             // A picture is read once its card is scrolled to.
             if ui.is_rect_visible(row) {
-                for (k, entry) in pair.iter().enumerate() {
+                for (k, entry) in cards.iter().enumerate() {
                     let rect = Rect::from_min_size(row.min + Vec2::new(k as f32 * (width + GAP), 0.0), size);
                     let here = self.packs.iter().find(|m| m.id == entry.pack.id);
-                    let look = Look { new: is_new(entry), idle };
-                    pressed = card(ui, self.here(), rect, entry, here, look).map(|p| (p, entry.clone())).or(pressed);
+                    let picked = picked.map(|p| p.contains(entry));
+                    let look = Look { new: self.is_new(entry), idle, picked };
+                    pressed = card(ui, self.here(), rect, entry, here, look).map(|p| (p, entry)).or(pressed);
                 }
             }
             ui.add_space(GAP);
         }
-        match pressed {
-            Some((Pressed::Open, entry)) => self.pack_view = Some(View { id: entry.pack.id, at: 0 }),
-            Some((Pressed::Get, entry)) => self.get_packs(vec![entry]),
-            None => {}
-        }
+        pressed
     }
 
     /// A pack's own view over the gallery, when open: its pictures one at a time, large, what it is, its licence and
@@ -326,6 +387,8 @@ impl Form {
         let (pack, count) = (&entry.pack, entry.pictures.len());
         let here = self.packs.iter().find(|m| m.id == id);
         let idle = !self.content.busy() && self.child.is_none();
+        let pick = (self.page == Page::Pick && here.is_none() && pack.needs().is_none())
+            .then(|| self.picked_packs().contains(&entry));
         let (mut close, mut wanted, mut step) = (false, false, 0);
         ctx.input_mut(|i| {
             step += i32::from(i.consume_key(Modifiers::NONE, Key::ArrowRight));
@@ -358,7 +421,11 @@ impl Form {
                     ui.label(RichText::new(version(pack, here)).font(mono(11.5)).color(TEXT_3));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         close = ui.button("Close").clicked();
-                        wanted = action(ui, &entry, here, idle);
+                        wanted = match pick {
+                            Some(true) => ui.button("✔ Picked").clicked(),
+                            Some(false) => ui.button("Pick").clicked(),
+                            None => action(ui, &entry, here, idle),
+                        };
                     });
                 });
                 ui.add_space(4.0);
@@ -374,23 +441,53 @@ impl Form {
                 }
             });
         });
-        if close || wanted || response.should_close() {
+        if close || (wanted && pick.is_none()) || response.should_close() {
             PICTURES.lock().unwrap().retain(|(_, whole), _| !whole);
         } else {
             at = (at as i32 + step).rem_euclid(count.max(1) as i32) as usize;
             self.pack_view = Some(View { id, at });
         }
-        if wanted {
-            self.get_packs(vec![entry]);
+        match pick {
+            _ if !wanted => {}
+            Some(_) => self.pick_pack(&entry.pack.id),
+            None => self.get_packs(vec![entry]),
         }
     }
 
     /// Downloads and installs `entries` in one run, one after the other, until it is cancelled.
     fn get_packs(&mut self, entries: Vec<Entry>) {
-        let home = self.here();
+        self.get_all(entries, Vec::new());
+    }
+
+    /// Downloads what is picked on the first start, the packs and gvrc.de's cars.
+    pub fn get_picked(&mut self) {
+        let (packs, (cars, _)) = (self.picked_packs(), self.picked_cars());
+        self.clear_picked();
+        self.get_all(packs, cars);
+    }
+
+    pub fn clear_picked(&mut self) {
+        self.picked_packs = Some(Vec::new());
+        self.clear_picked_cars();
+    }
+
+    /// Downloads and installs `packs`, then gvrc.de's `cars`, in one run, until it is cancelled.
+    fn get_all(&mut self, packs: Vec<Entry>, cars: Vec<gvrc::Entry>) {
+        let (home, cars_dir) = (self.here(), self.cars_dir());
         self.start_run(move |report, cancel| {
-            let going = entries.iter().take_while(|_| !cancel.load(Ordering::Relaxed));
-            going.map(|entry| catalogue::get(&home, entry, report, cancel)).collect()
+            let all = packs.len() + cars.len();
+            let get = |(k, entry): (usize, &Entry)| {
+                let nth = if all > 1 { format!(" ({} of {all})", k + 1) } else { String::new() };
+                let report: Report<'_> = &|p| report(&Progress { subject: format!("{}{nth}", p.subject), ..p.clone() });
+                catalogue::get(&home, entry, report, cancel)
+            };
+            let going = |_: &(usize, &Entry)| !cancel.load(Ordering::Relaxed);
+            let mut done: Vec<Outcome> = packs.iter().enumerate().take_while(going).map(get).collect();
+            if !cars.is_empty() && !cancel.load(Ordering::Relaxed) {
+                let added = gvrc::download_cars(&cars_dir, &cars, report, cancel);
+                done.extend(car::outcomes(added, cars.iter().map(|c| c.name.clone())));
+            }
+            done
         });
     }
 
@@ -467,7 +564,7 @@ impl Form {
             _ => ("New stages", GetMore::Stages),
         };
         let (mut show, mut close) = (false, false);
-        Frame::new().fill(crate::theme::white(10)).corner_radius(8).inner_margin(10).show(ui, |ui| {
+        Frame::new().fill(white(10)).corner_radius(8).inner_margin(10).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = 4.0;
             ui.horizontal(|ui| {
