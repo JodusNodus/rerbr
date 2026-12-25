@@ -63,8 +63,9 @@ VIEWS = {
 DROP = {'--fullscreen': 0, '--title': 1, '--ghost-weather': 1, '--present': 1, '--fps': 0,
         '--hud-hide': 1, '--size': 1, '--quit-after': 1, '--save-replay': 1}
 SIZE = '1920x1080'
-# Shots rendered at once: a shot's load and drive are mostly one thread, its peak memory up to 5 GB (580 at 1080p).
-JOBS = 3
+# Shots rendered at once: a shot's load and drive are mostly one thread, its peak memory up to 8 GB (the imported stages
+# at 1080p); three of those at once run into `heavy.sh`'s memory cap on 32 GB.
+JOBS = 2
 
 
 def files_folder(given):
@@ -142,10 +143,18 @@ def check_stage(command, shot):
 
 
 def check_car(command, shot):
+    """The launcher can silently select another car when the one asked for is missing or does not load."""
     norm = lambda s: ''.join(c for c in s.lower() if c.isalnum()).replace('group', 'grp')
-    used = Path(command[command.index('--rsf-car') + 1]).name if '--rsf-car' in command else ''
-    asked = norm(shot['car'])
-    if not (asked in norm(used) or norm(used).removesuffix('ngp6').removesuffix('ngp7') in asked):
+    value = lambda flag: Path(command[command.index(flag) + 1]) if flag in command else None
+    asked, spec, pack = norm(shot['car']), value('--car-spec'), value('--car-pack')
+    if spec:
+        used = json.loads(spec.read_text())['name']
+        same = norm(used) == asked
+    else:
+        used = pack.name.removesuffix('.zip') if pack else ''
+        name = re.sub(r'ngp\d$', '', norm(used))
+        same = bool(name) and (asked in name or name in asked)
+    if not same:
         sys.exit(f"{shot['name']}: asked for {shot['car']!r}, the launcher chose {used!r} (the car is not installed?)")
 
 
@@ -339,7 +348,7 @@ def main():
     ap.add_argument('--home', help="the player's files folder (default $RERBR_HOME or ~/.local/share/rerbr)")
     ap.add_argument('--size', default=SIZE, help='WIDTHxHEIGHT (3840x2160 for marketing renders)')
     ap.add_argument('--only', nargs='*', default=[], metavar='NAME')
-    ap.add_argument('--jobs', type=int, default=JOBS, help=f'shots rendered at once (default {JOBS}; each takes up to 5 GB)')
+    ap.add_argument('--jobs', type=int, default=JOBS, help=f'shots rendered at once (default {JOBS}; each takes up to 8 GB)')
     ap.add_argument('--list', action='store_true')
     ap.add_argument('--dry', action='store_true', help='print each command instead of running it')
     ap.add_argument('--previews', type=Path, metavar='DIR', help='also write JPEGs of the shots to DIR')
