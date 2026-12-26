@@ -68,8 +68,9 @@ Every source is faithful except the divergences documented as ours in each modul
 Mechanics in `engine.rs` (inputs, bank, slew, crossfade, grains, `MixScale`, output filter), reflections in
 `reflections.rs`, whine/turbo/blow-off in `car.rs`.
 
-- Gear and diff whine (`car.rs`; levels are game feel): the dog box's boost plays unless the spec says `gear_engagement: synchro`
-  (then 0.5 against 1.8, 11 dB down). The physical car's pinion teeth come from pairs of 49 (`physical::rest::pinion_teeth`; the
+- Gear and diff whine (`car.rs`; levels are game feel): at 1.02's level, or half that when the spec says `gear_engagement: synchro`
+  (6 dB down). Until 2026-12-26 a dog box's was 1.8 times it, level with our cars' engines in the car (-21 to -23 dBA); an RSF bank's own
+  transmission lies 6 to 16 dB under its engine. Now 4 to 5 dB under. The physical car's pinion teeth come from pairs of 49 (`physical::rest::pinion_teeth`; the
   median of 118 NGP packs). The nearest fraction to each ratio alone jumped between gears: the A110's whine went from 630 Hz in
   3rd to 1313 Hz in 4th, 7 dB over the engine there; now 973 and 1050 Hz, 6 and 3 dB under it (a replay, in the car).
 - All 8 cars use `subaru.eng`; four of the other `.eng` files cannot load in 1.02 (not in code).
@@ -680,6 +681,14 @@ layout in `rbr_formats::fmod`. Cars without a bank use slot 5's retail sound (Im
 come from the retail `audio.dat` (`audio.dat.disabled` in RSF installs).
 
 - NGP's FMOD output sits 6.8 dB (car) and 8.8 dB (outside) above ours (not in code).
+- One loudness for every bank (2026-12-26; user: the Alpine sounded much quieter than the rest, all cars should be in one range). The trims
+  matched plain RMS at 2000 to 6500 rpm, which takes a low note for as loud as a high one: by the A-weighting the banks lay from -23 to -13 dB in
+  the car, the A110 and the Golf at the quiet end. `fmod_loudness` weights as the ear now (`Ear`) and plays 3500 to 8000 rpm, where stages are
+  driven (against ten drives' real level: 1.0 dB off by standard deviation, 1.7 before). The targets keep the RSF banks' median where it was.
+  By Zwicker's loudness (ISO 532-1; one trace, in the car) RMS says nothing of how loud a bank is (r 0.14), the A-weighting does (0.79). Our six
+  cars' engines went from 81.1 to 87.8 phon to 83.3 to 86.3. Whole mixes in the cockpit, the user's drives on RSF 299 (A110, 037, Sierra,
+  Saxo): 89.2 to 92.9 phon before, 89.7 to 91.7 with the whine's change above; the Sierra's drive with eleven RSF banks 89.3 to 91.6. Not judged by ear.
+- `rbr-sound --replay X --car-bank Y` plays one drive with another car's sound: how those were compared.
 - Checked: gvrc's C2 S1600 bank loads (not in code).
 - Checked: all 63 banks on this machine (57 RSF, 6 gvrc) carry `event:/wheel` with 2-4 layers over `brake`
   and `wheel_speed` (2026-11-04); its four instances play with per-wheel speeds and brake from FMB1, the car
@@ -846,7 +855,7 @@ the viewer and `rbr-sound --car-bank` need nothing else. No turbo event: the Sie
 - A loop's ends: the codec rounds each for itself, a step only 19 dB under the loop at worst, so `loop_bank::join` spreads it over 10 ms.
   `Wave::decode_ogg` cuts a stream to its real length: lewton trims the last packet only and left up to 448 samples of the encoder's filler,
   a faint gap once a loop.
-- Loudness over the same kind of drive: -13.2 to -12.2 LUFS in the car, -14.9 to -14.0 outside.
+- Loudness: brought to the banks' own by `fmod_loudness` ("FMOD cars"), so the loops' files need no level of their own.
 - Open: the noise in the car is the recordings', road and wind over 250 Hz with it, which the game plays too; under 2500 rpm no recording held an
   engine long enough, so the voice there is what it is above. Not judged by ear.
 

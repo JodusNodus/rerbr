@@ -10,8 +10,8 @@
 //!        [--codriver-mod DIR [--codriver-voice V] [--codriver-style S] [--codriver-ranges R] [--pacenotes FILE]]
 //!
 //! `--replay` renders a saved replay (`.rrp`) instead: its own stepping command runs it back to back, so it needs
-//! the build, install and setup that drove it and takes no `--ngp-physics`; the car's bank is the replay's, the
-//! weather is taken as dry and the sirens are left out.
+//! the build, install and setup that drove it and takes no `--ngp-physics`; the car's bank is the replay's or, to
+//! hear one drive with another car's sound, `--car-bank`'s; the weather is taken as dry and the sirens are left out.
 //! The car, weather and tyre are the recording's `.auto` (`map car weather tyre`); the weather preset gives the
 //! season row's rain, cloud and stage (the default `--stage`) as the standalone picks it (no `--season-row`). The WAV is stereo. `--camera` is where
 //! the listener is (ours): `inside` the car (`--inside` is the same), `chase` 6 m behind and 2 m above it (the
@@ -193,7 +193,10 @@ fn parse(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
     if args.rsf_car.is_some() || args.pack_car.pack.is_some() || args.pack_car.spec.is_some() {
         args.car = Some(rbr_formats::car_pack::SLOT.to_string());
     }
-    args.pack_car.check(args.rsf_car.is_some())?;
+    // A replay names its car, so `--car-bank` stands alone beside it.
+    if args.replay.is_none() {
+        args.pack_car.check(args.rsf_car.is_some())?;
+    }
     args.codriver_mod = choice.resolve();
     Ok(args)
 }
@@ -574,7 +577,7 @@ fn read_verge(path: &Path) -> Result<HashMap<usize, Vec<rbr_sound::verge::Touch>
 }
 
 /// A replay's drive: its own stepping command (the viewer arguments after `--live`) run back to back, the car
-/// its `--car` or the pack car's slot, its pack flags taken into `pack_car` (the FMOD bank). The weather is dry
+/// its `--car` or the pack car's slot, its pack flags taken into `pack_car` (whose own bank wins). The weather is dry
 /// and the sirens are left out.
 fn replay_drive(
     replay: &Path,
@@ -586,12 +589,14 @@ fn replay_drive(
     let drive = rbr_recording::replay::DriveArgs::split(&viewer).command.ok_or("the replay has no --live command")?;
     let [program, live @ ..] = drive else { return Err("the replay's --live command is empty".into()) };
     let mut car_index = rbr_formats::car_pack::SLOT;
+    let asked = pack_car.bank.clone();
     for pair in live.windows(2) {
         if pair[0] == "--car" {
             car_index = pair[1].parse().map_err(|e| format!("the replay's car {}: {e}", pair[1]))?;
         }
         pack_car.take(&pair[0], &pair[1]);
     }
+    pack_car.bank = asked.or(pack_car.bank.take());
     // A replay driven from a build that is gone (a removed worktree) steps with `--standalone` instead.
     let program = if Path::new(program).exists() {
         PathBuf::from(program)

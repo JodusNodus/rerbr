@@ -7,7 +7,7 @@
 use rbr_formats::fmod::Bus;
 
 use super::dsp::{Chain, Stage};
-use super::voices::{balance, Gain, LoopVoice};
+use super::voices::{balance, Gain, LoopVoice, OnePole};
 use super::FULL_SCALE;
 use crate::fmod::{FmodCar, LoopWaves, Params};
 use crate::voice::Command;
@@ -177,14 +177,32 @@ const LOUDNESS_RATE: u32 = 24000;
 const SETTLE_S: f32 = 0.1;
 const MEASURE_S: f32 = 0.15;
 /// The operating points [`fmod_loudness`] plays: rpm, throttle, and outside the camera's angle from behind, 6 m away.
-const RPMS: [f32; 4] = [2000.0, 3500.0, 5000.0, 6500.0];
+const RPMS: [f32; 4] = [3500.0, 5000.0, 6500.0, 8000.0];
 const THROTTLES: [f32; 2] = [0.2, 1.0];
 const ANGLES: [f32; 3] = [0.0, 90.0, 180.0];
 const DISTANCE: f32 = 6.0;
 
-/// `car`'s engine event's level in the car or outside with its voices at `trim` (ours): the RMS, full scale 1, of
-/// the event played through the bank's tree at each of [`RPMS`], [`THROTTLES`] and outside [`ANGLES`], the points'
-/// energies averaged. The tree's compressors make it more than proportional to `trim`.
+/// How loud the ear takes a sound for (ours): the A-weighting (IEC 61672), 1 at 1 kHz, 16 dB down at 125 Hz. Its
+/// high-passes alone: its two low-passes, 3 dB down each at 12.2 kHz, are over what an engine has.
+struct Ear([OnePole; 4]);
+
+impl Ear {
+    const CUTOFFS: [f32; 4] = [20.6, 20.6, 107.7, 737.9];
+    /// Brings 1 kHz back to 1.
+    const GAIN: f32 = 1.25;
+
+    fn new(rate: u32) -> Ear {
+        Ear(Ear::CUTOFFS.map(|cutoff| OnePole::new(rate, cutoff)))
+    }
+
+    fn run(&mut self, x: f32) -> f32 {
+        self.0.iter_mut().fold(x * Ear::GAIN, |x, low| x - low.run(x))
+    }
+}
+
+/// `car`'s engine event's loudness in the car or outside with its voices at `trim` (ours): the RMS, full scale 1, as
+/// the [`Ear`] takes it, of the event played through the bank's tree at each of [`RPMS`], [`THROTTLES`] and outside
+/// [`ANGLES`], the points' energies averaged. The tree's compressors make it more than proportional to `trim`.
 pub(crate) fn fmod_loudness(car: &FmodCar, outside: bool, trim: f32) -> f32 {
     let angles: &[f32] = if outside { &ANGLES } else { &[0.0] };
     let distance = if outside { DISTANCE } else { 0.0 };
@@ -225,6 +243,7 @@ pub(crate) fn fmod_loudness(car: &FmodCar, outside: bool, trim: f32) -> f32 {
                 }
                 let (mut sum, mut done) = (0.0f64, 0);
                 let mut out = vec![[0.0; 2]; 512];
+                let mut ear = Ear::new(LOUDNESS_RATE);
                 while done < settle + measure {
                     out.fill([0.0; 2]);
                     for (voice, bus) in &mut voices {
@@ -234,8 +253,9 @@ pub(crate) fn fmod_loudness(car: &FmodCar, outside: bool, trim: f32) -> f32 {
                     }
                     tree.render(&mut out, 1.0, 1.0);
                     for frame in &out {
+                        let heard = f64::from(ear.run(frame[0]));
                         if done >= settle && done < settle + measure {
-                            sum += f64::from(frame[0]).powi(2);
+                            sum += heard.powi(2);
                         }
                         done += 1;
                     }
@@ -254,6 +274,20 @@ mod tests {
 
     fn bus(name: &str, parent: Option<usize>, volume_db: f32, post: Vec<Effect>) -> Bus {
         Bus { name: name.to_owned(), parent, volume_db, automations: Vec::new(), pre: Vec::new(), post }
+    }
+
+    #[test]
+    fn the_ear_takes_a_low_note_for_quieter_than_its_level() {
+        let heard = |hz: f32| {
+            let mut ear = Ear::new(LOUDNESS_RATE);
+            let tone = |k: u32| (k as f32 / LOUDNESS_RATE as f32 * hz * std::f32::consts::TAU).sin();
+            let sum: f32 = (0..LOUDNESS_RATE).map(|k| ear.run(tone(k)).powi(2)).sum();
+            10.0 * (sum * 2.0 / LOUDNESS_RATE as f32).log10()
+        };
+        // The A-weighting's table.
+        for (hz, db) in [(63.0, -26.2), (125.0, -16.1), (250.0, -8.6), (1000.0, 0.0), (2000.0, 1.2)] {
+            assert!((heard(hz) - db).abs() < 0.5, "{hz} Hz: {} dB, {db} in the table", heard(hz));
+        }
     }
 
     #[test]
