@@ -363,7 +363,7 @@ locked, torque-biasing with preload and power and coast shares, viscous, mapped 
 | Plate differential | max(preload, lock × input / 2) | A measured touring car: 350 N·m + 0.55 × input | proxy |
 | Efficiency fallback | 0.94 FWD, 0.92 RWD, 0.89 AWD | Gearbox bench 92.5-97.5 %, hypoid 93.5-97.5 % | measured components |
 | Where the gears' loss falls | on the side the power comes from, by the sign of torque × speed | mechanics; a car rolling back on a slipping clutch loses on the way to the engine | derived |
-| What a dead engine in gear holds | friction at rest + one cylinder's compression from half stroke (Golf 79 N·m) | derived from the geometry; no measurement of a warm engine found | guess (low) |
+| What a dead engine in gear holds | friction at rest + one cylinder's compression from half stroke (Golf 77 N·m) | derived from the geometry; no measurement of a warm engine found | guess (low) |
 | AWD loss for NGP-sourced cars | 17 % | The 2017-21 World Rally Cars lose 17-20 % from their stated 380 PS (WRC telemetry) | owner decision 2026-11-11 |
 | Shift times | 0.05 / 0.08 / 0.12 s, or by gearbox kind | Geartronics, MoTeC, bench papers | measured (paddle), low for manual |
 

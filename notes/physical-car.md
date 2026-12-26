@@ -1171,8 +1171,9 @@ Fixes, each with its tests:
   throttle (a side effect) and a crawling car dragged it up on an open one (no change to `rbr-engine`).
   `tests/stall.rs`. Since 0.1.47 the wheels also turn a dead engine backwards (its speed was held at 0, so the clutch
   slipped at full capacity against it: clutch up, 30 km/h backwards in second the Golf braked at 0.6 g on nearly locked
-  wheels, now 0.07 g as forwards), and at rest it holds the car: in first on 20 % the Golf and the 037 stand, on 35 %
-  they roll. Readers get 0 for a backwards engine.
+  wheels, now 0.07 g as forwards), and at rest it holds the car: with the brakes
+  eased off in first the Golf stands on 25 %, the 037 on 30 %, the 205 on 20 %, nose up or down, and 5 % more turns the
+  Golf's and the 205's over (so can dropping the pedal at once, the car's jerk on its tyres). Readers get 0 for a backwards engine.
 - Driver aids in `rerbr_car_physics::aids` (a control layer in front of the car; the car's physics is the same with
   them off, and the closeness tests and the headless drives step the bare car): clutch help (open at idle, takes up with the
   engine from idle to its peak-torque speed, locks once the gearbox input has caught up and holds the engine over idle,
