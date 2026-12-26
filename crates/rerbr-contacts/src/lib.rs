@@ -25,6 +25,8 @@
 //! Material values: `notes/vehicle-dynamics-evidence.md` (source ids there); the solver's own settings are labelled
 //! as such.
 
+use glam::{DMat3, DQuat, Mat3};
+
 mod body;
 mod crush;
 mod find;
@@ -48,6 +50,16 @@ pub use solve::{push_speed, restitution, solve, Body, Push};
 /// 0.3-0.4 (`tn:warner-1983-sae830612`); bark and rock are not measured there, so the upper end stands for them, a
 /// guess.
 pub const SCENERY_FRICTION: f32 = 0.4;
+
+/// A pose's orientation, normalised in `DQuat`: plain arithmetic on every system, where glam's `Quat` rounds one way on
+/// x86 and another on ARM.
+fn rotation(orientation: [f32; 4]) -> DQuat {
+    DQuat::from_array(orientation.map(f64::from)).normalize()
+}
+
+fn matrix(q: DQuat) -> Mat3 {
+    DMat3::from_quat(q).as_mat3()
+}
 
 /// The box's query margin, m.
 const MARGIN: f32 = 0.1;

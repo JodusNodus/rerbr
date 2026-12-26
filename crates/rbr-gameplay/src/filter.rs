@@ -199,7 +199,7 @@ pub fn speed_scale(v: f32, amount: f32, fade_speed: f32) -> f32 {
 
 /// `sin(1.0471976f)` of `NotifyA` (`__CIsin`, 60 degrees): the x87 result rounded to f32.
 fn sin_60() -> f32 {
-    (std::f32::consts::FRAC_PI_3 as f64).sin() as f32
+    libm::sin(std::f32::consts::FRAC_PI_3 as f64) as f32
 }
 
 /// `E16Filter::NotifyA` (0x48aa10): the speed fade input `m_36c` from `CSigCarToCarInputFilter`'s payload: `speed`

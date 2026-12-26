@@ -55,12 +55,12 @@ impl LimitHold {
     /// lock, positive into the counter-clockwise circle); `armed` once the car has settled onto the circle. Returns
     /// the cap on the inward steering, and whether it was set by this step.
     pub(super) fn observe(&mut self, velocity: [f32; 3], inward: f32, dt: f32, armed: bool) -> (Option<f32>, bool) {
-        let speed = velocity[0].hypot(velocity[1]);
+        let speed = libm::hypotf(velocity[0], velocity[1]);
         if speed < MOVING {
             self.heading = None;
             return (self.cap, false);
         }
-        let heading = velocity[1].atan2(velocity[0]);
+        let heading = libm::atan2f(velocity[1], velocity[0]);
         let Some(before) = self.heading.replace(heading) else {
             return (self.cap, false);
         };

@@ -42,7 +42,7 @@ pub fn face(tri: &[[f32; 3]; 3]) -> Option<Hull> {
 pub fn against(wheel: &WheelDisc, dt: f32, held: &[Against], faces: &[Hull], scenery: &Scenery) -> Vec<Against> {
     let centre = Vec3::from_array(wheel.centre);
     let reach = Vec3::from_array(wheel.velocity).length() * dt + 0.01;
-    let far = Vec3::splat(wheel.radius.hypot(wheel.half_width) + reach);
+    let far = Vec3::splat(libm::hypotf(wheel.radius, wheel.half_width) + reach);
     let (low, high) = (centre - far, centre + far);
     let frame = Frame::of(wheel);
     let grounds = faces
@@ -189,9 +189,9 @@ impl Frame<'_> {
         const SIDES: usize = 8;
         let turn = std::f32::consts::TAU / SIDES as f32;
         let flat = self.wheel.radius;
-        let corner = flat / (0.5 * turn).cos();
+        let corner = flat / libm::cosf(0.5 * turn);
         let walls: [Vec3; SIDES] = std::array::from_fn(|k| {
-            let (s, c) = (turn * k as f32).sin_cos();
+            let (s, c) = libm::sincosf(turn * k as f32);
             Vec3::new(0.0, c, s)
         });
         // The extremes are at the solid's corners in the prism, where its edges leave the prism, and where the prism's edges
@@ -204,7 +204,7 @@ impl Frame<'_> {
         }
         let reach = self.wheel.half_width * 4.0;
         for k in 0..SIDES {
-            let (s, c) = (turn * (k as f32 + 0.5)).sin_cos();
+            let (s, c) = libm::sincosf(turn * (k as f32 + 0.5));
             let from = Vec3::new(-reach, corner * c, corner * s);
             let along = Vec3::X * (2.0 * reach);
             let planes = solid

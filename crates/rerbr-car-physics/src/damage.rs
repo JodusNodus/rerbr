@@ -128,7 +128,7 @@ pub(crate) fn wobbled(spin: Vec3, hub: f32, roll: f32) -> Vec3 {
     // Two unit directions across the axle: the one level with the ground and the one that is up-ish.
     let level = Vec3::Z.cross(spin).normalize_or_zero();
     let up = spin.cross(level);
-    (spin + (level * roll.cos() + up * roll.sin()) * tilt).normalize()
+    (spin + (level * libm::cosf(roll) + up * libm::sinf(roll)) * tilt).normalize()
 }
 
 #[cfg(test)]

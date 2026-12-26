@@ -81,7 +81,7 @@ pub fn roughness(classes: [u32; 2], blend: f32, soil: f32) -> f32 {
 
 /// The `k`th component's spatial band, cycles/m: the `COMPONENTS` bands tile [`N_LO`]-[`N_HI`] in log space.
 fn band(k: usize) -> (f32, f32) {
-    let edge = |e: usize| N_LO * (N_HI / N_LO).powf(e as f32 / COMPONENTS as f32);
+    let edge = |e: usize| N_LO * libm::powf(N_HI / N_LO, e as f32 / COMPONENTS as f32);
     (edge(k), edge(k + 1))
 }
 
@@ -104,7 +104,7 @@ pub fn elevation(g0: f32, s: f64, wheel: usize) -> f32 {
         // The band's variance under G_d(n) = g0 (n/N0)^-2: g0 N0^2 (1/lo - 1/hi); the sine's amplitude is its root
         // times root two.
         let amplitude = (2.0 * f64::from(g0) * f64::from(N0 * N0) * (1.0 / f64::from(lo) - 1.0 / f64::from(hi))).sqrt();
-        z += amplitude * (std::f64::consts::TAU * f64::from(n) * s + phase(k, wheel)).sin();
+        z += amplitude * libm::sin(std::f64::consts::TAU * f64::from(n) * s + phase(k, wheel));
     }
     z as f32
 }
@@ -186,7 +186,7 @@ impl Texture {
         s.distance += f64::from(car.forward_speed) * f64::from(dt);
         let texture = s.mesh.step(input.mesh, mesh_low, mesh_high)
             + s.grain.step((input.synthetic)(s.distance), grain_low, grain_high);
-        s.value = limit * (texture / limit).tanh();
+        s.value = limit * libm::tanhf(texture / limit);
         self.state.set(s);
     }
 

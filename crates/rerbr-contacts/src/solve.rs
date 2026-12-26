@@ -2,10 +2,11 @@
 //! closing speed and Coulomb friction, and a second pass that works the depth off as a push on the pose alone (split
 //! impulse: Catto's pseudo-velocities), so the velocities carry only the collision's impulses.
 
-use glam::{Mat3, Quat, Vec2, Vec3};
+use glam::{Mat3, Vec2, Vec3};
 use rerbr_car_contract::{BodyRead, CarPose};
 
 use crate::find::Contact;
+use crate::{matrix, rotation};
 
 /// Restitution below this closing speed is 0 (m/s): resting and grazing contacts do not bounce. The solver's
 /// setting, not a measurement.
@@ -59,7 +60,7 @@ pub struct Body {
 impl Body {
     /// The body `body` at `pose` (the contract's reads).
     pub fn of(body: &BodyRead, pose: &CarPose) -> Body {
-        let r = Mat3::from_quat(Quat::from_array(pose.orientation).normalize());
+        let r = matrix(rotation(pose.orientation));
         // The contract's inertia is about the forward (body -y), left (body x) and up (body z) axes.
         let [roll, pitch, yaw] = body.inertia;
         let inv_body = Mat3::from_diagonal(Vec3::new(1.0 / pitch, 1.0 / roll, 1.0 / yaw));

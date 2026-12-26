@@ -134,7 +134,7 @@ impl Flat {
         if self.tau <= 0.0 || self.kpa <= 0.0 {
             return false;
         }
-        self.kpa *= (-dt / self.tau).exp();
+        self.kpa *= libm::exp(-dt / self.tau);
         if self.kpa < 1e-3 * self.built_kpa {
             self.kpa = 0.0;
         }

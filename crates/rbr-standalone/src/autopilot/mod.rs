@@ -398,7 +398,7 @@ pub(crate) fn distance(values: &[f32], u: f32) -> f32 {
 
 /// Signed horizontal angle from `from` to `to` (z-up), positive counter-clockwise.
 fn angle(from: [f32; 3], to: [f32; 3]) -> f32 {
-    (from[0] * to[1] - from[1] * to[0]).atan2(from[0] * to[0] + from[1] * to[1])
+    libm::atan2f(from[0] * to[1] - from[1] * to[0], from[0] * to[0] + from[1] * to[1])
 }
 
 fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
@@ -408,7 +408,7 @@ fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
 /// How far the car leans to its right: its up axis's component along its horizontal right.
 fn lean(pose: &CarPose) -> f32 {
     let (forward, up) = (pose.forward(), pose.rotate([0.0, 0.0, 1.0]));
-    let length = forward[0].hypot(forward[1]);
+    let length = libm::hypotf(forward[0], forward[1]);
     (up[0] * forward[1] - up[1] * forward[0]) / length
 }
 
@@ -1057,10 +1057,10 @@ impl<'a> Driver<'a> {
             .filter_map(|o| {
                 let n = o.footprint.len() as f32;
                 let c = o.footprint.iter().fold([0.0; 2], |c, v| [c[0] + v[0] / n, c[1] + v[1] / n]);
-                let off = |p: [f32; 3]| (p[0] - c[0]).hypot(p[1] - c[1]);
+                let off = |p: [f32; 3]| libm::hypotf(p[0] - c[0], p[1] - c[1]);
                 let &(u, p) = samples.iter().min_by(|a, b| off(a.1).total_cmp(&off(b.1)))?;
                 let ahead = sub(point(self.track, u + 0.01), p);
-                let length = ahead[0].hypot(ahead[1]);
+                let length = libm::hypotf(ahead[0], ahead[1]);
                 let (t, at) = ([ahead[0] / length, ahead[1] / length], distance(&self.values, u));
                 let span = |f: &dyn Fn([f32; 2]) -> f32| {
                     let values = o.footprint.iter().map(|v| f([v[0] - p[0], v[1] - p[1]]));
@@ -1104,7 +1104,7 @@ impl<'a> Driver<'a> {
         let at = self.aim?.at;
         let to = sub([at[0], at[1], pose.position[2]], pose.position);
         let ahead = angle(pose.forward(), to).abs() < std::f32::consts::FRAC_PI_2;
-        (to[0].hypot(to[1]) < AIM_RANGE && ahead).then_some([at[0], at[1], pose.position[2]])
+        (libm::hypotf(to[0], to[1]) < AIM_RANGE && ahead).then_some([at[0], at[1], pose.position[2]])
     }
 
     /// The curve limit `s` metres ahead of `at`: the speed that holds `lateral` (m/s²) there, uncapped by braking.
@@ -1291,7 +1291,7 @@ impl<'a> Driver<'a> {
         let dx = pose.position[0] - circle.center[0];
         let dy = pose.position[1] - circle.center[1];
         let ahead = (LOOK_BASE + LOOK_TIME * speed) / circle.radius;
-        let (s, c) = (dy.atan2(dx) + ahead).sin_cos();
+        let (s, c) = libm::sincosf(libm::atan2f(dy, dx) + ahead);
         [circle.center[0] + circle.radius * c, circle.center[1] + circle.radius * s, pose.position[2]]
     }
 
@@ -1480,7 +1480,7 @@ impl<'a> Driver<'a> {
                     return p;
                 }
                 let ahead = sub(point(self.track, u + 0.01), p);
-                let length = ahead[0].hypot(ahead[1]);
+                let length = libm::hypotf(ahead[0], ahead[1]);
                 [p[0] - swerve * ahead[1] / length, p[1] + swerve * ahead[0] / length, p[2]]
             })
         };
@@ -1525,7 +1525,7 @@ impl<'a> Driver<'a> {
                 let off = sub(sense.pose.position, point(self.track, sense.parameter));
                 let err = match &self.race {
                     Some(line) => race::off_line(line, at, sense.pose.position),
-                    None => (off[0].hypot(off[1]) - swerve.abs()).abs(),
+                    None => (libm::hypotf(off[0], off[1]) - swerve.abs()).abs(),
                 };
                 // Race: the plan's speed `ANTICIPATE` s ahead; full lock is the race steering's.
                 let (ahead, lock, track_err) = match &self.race {
@@ -1810,8 +1810,9 @@ impl<'a> Driver<'a> {
         if let (Some((held, t)), Some(circle)) = (&mut self.past, self.circle) {
             // `--circle-past`: from the first time the car runs `PAST_WIDE` m wide, its throttle with no brake and no
             // gear change; the steering stays the pursuit's.
-            let wide = (sense.pose.position[0] - circle.center[0]).hypot(sense.pose.position[1] - circle.center[1])
-                - circle.radius;
+            let wide =
+                libm::hypotf(sense.pose.position[0] - circle.center[0], sense.pose.position[1] - circle.center[1])
+                    - circle.radius;
             if *t >= 0.0 {
                 *t += rbr_recording::STEP_SECONDS / self.per.max(1) as f32;
             } else if wide > PAST_WIDE && self.circle_t > PAST_SETTLE {

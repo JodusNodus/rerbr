@@ -2395,6 +2395,7 @@ dependencies = [
 name = "rbr-car-spec"
 version = "0.1.0"
 dependencies = [
+ "libm",
  "serde",
  "serde_json",
 ]
@@ -2432,6 +2433,9 @@ dependencies = [
 [[package]]
 name = "rbr-ffb"
 version = "0.1.0"
+dependencies = [
+ "libm",
+]
 
 [[package]]
 name = "rbr-formats"
@@ -2447,6 +2451,7 @@ dependencies = [
 name = "rbr-gameplay"
 version = "0.1.0"
 dependencies = [
+ "libm",
  "rbr-formats",
  "rbr-math",
  "rbr-recording",
@@ -2532,6 +2537,7 @@ dependencies = [
 name = "rbr-ngp-car"
 version = "0.1.0"
 dependencies = [
+ "libm",
  "rbr-car-spec",
  "rbr-formats",
  "rbr-physics",
@@ -2665,6 +2671,7 @@ name = "rbr-standalone"
 version = "0.1.0"
 dependencies = [
  "glam",
+ "libm",
  "rbr-btb",
  "rbr-car-spec",
  "rbr-counters",
@@ -2695,6 +2702,7 @@ dependencies = [
 name = "rbr-world"
 version = "0.1.0"
 dependencies = [
+ "libm",
  "memmap2",
  "rbr-formats",
  "rbr-math",
@@ -2751,6 +2759,9 @@ checksum = "19b30a45b0cd0bcca8037f3d0dc3421eaf95327a17cad11964fb8179b4fc4832"
 [[package]]
 name = "rerbr-car-contract"
 version = "0.1.0"
+dependencies = [
+ "libm",
+]
 
 [[package]]
 name = "rerbr-car-damage"
@@ -2765,6 +2776,7 @@ name = "rerbr-car-physics"
 version = "0.1.0"
 dependencies = [
  "glam",
+ "libm",
  "rbr-car-spec",
  "rbr-engine",
  "rbr-formats",
@@ -2786,6 +2798,7 @@ name = "rerbr-contacts"
 version = "0.1.0"
 dependencies = [
  "glam",
+ "libm",
  "rerbr-car-contract",
 ]
 
@@ -2802,6 +2815,7 @@ dependencies = [
 name = "rerbr-water"
 version = "0.1.0"
 dependencies = [
+ "libm",
  "png",
  "rbr-formats",
 ]

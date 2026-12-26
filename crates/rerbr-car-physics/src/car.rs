@@ -14,7 +14,8 @@ use crate::driveline::{DriveState, Driveline};
 use crate::kinematics::{Kinematics, Source, StrutDamage};
 use crate::obstacle;
 use crate::suspension::{self, mix, Corner, Probe};
-use glam::{DVec3, Mat3, Quat, Vec3};
+use crate::turn;
+use glam::{DMat3, DQuat, DVec3, Mat3, Vec3};
 use rbr_car_spec::Layout;
 use rerbr_car_contract::{
     BodyRead, CarControl, CarPhysics, CarPose, CollisionBox, DriveRead, GroundHit, SteerRead, WheelDisc, WheelObstacle,
@@ -210,7 +211,7 @@ pub struct Car {
     pos_cg: DVec3,
     vel_cg: Vec3,
     /// Orientation quaternion, ISO car frame to world.
-    quat: Quat,
+    quat: DQuat,
     /// Angular velocity, ISO car-frame components, rad/s.
     ang_vel: Vec3,
     rack: f32,
@@ -666,7 +667,7 @@ impl Car {
             handbrake_rear,
             pos_cg: DVec3::ZERO,
             vel_cg: Vec3::ZERO,
-            quat: Quat::IDENTITY,
+            quat: DQuat::IDENTITY,
             ang_vel: Vec3::ZERO,
             rack: 0.0,
             shape_iso: (Vec3::ZERO, Vec3::ZERO),
@@ -750,7 +751,7 @@ impl Car {
     }
 
     fn rotation(&self) -> Mat3 {
-        Mat3::from_quat(self.quat)
+        matrix(self.quat)
     }
 
     /// The body-frame (contract) map as a matrix: ISO vector to contract-body components.
@@ -840,7 +841,7 @@ impl Car {
             let elapsed = s as f32 * h;
             let drift = self.vel_cg * elapsed;
             // Keep the plane gap and its rate on the same rigid motion through the substeps.
-            let rotation = if s == 0 { *r } else { Mat3::from_quat(Quat::from_scaled_axis(omega * elapsed)) * *r };
+            let rotation = if s == 0 { *r } else { matrix(turn::by((omega * elapsed).as_dvec3())) * *r };
             let mut bars = [0.0f32; 4];
             for (axle, &rate) in self.anti_roll_bars.iter().enumerate() {
                 if rate > 0.0 {
@@ -1028,14 +1029,14 @@ impl Car {
         let left = pose.spin_axis * c.side;
         let fwd = left.cross(Vec3::Z).normalize_or_zero();
         let up = fwd.cross(left);
-        let (sr, cr) = w.roll.sin_cos();
+        let (sr, cr) = libm::sincosf(w.roll);
         let fwd_r = fwd * cr - up * sr;
         let up_r = fwd * sr + up * cr;
         let to_body = crate::support::iso_to_body;
         let m = Mat3::from_cols(to_body(fwd_r), to_body(left), to_body(up_r));
         WheelPose {
             anchor: to_body(pose.centre + w.give).to_array(),
-            orientation: Quat::from_mat3(&m).to_array(),
+            orientation: orientation(&m),
             axle: to_body(pose.spin_axis).to_array(),
             hub_offset: 0.0,
             roll: w.roll,
@@ -1278,7 +1279,7 @@ impl CarPhysics for Car {
                 tags: hit.surface_tags,
                 blend: b,
                 slide: contact_force.slide,
-                ground_speed: v_fwd.hypot(v_left),
+                ground_speed: libm::hypotf(v_fwd, v_left),
                 spin_slip: (self.wheels[i].spin - v_fwd / self.rolling_radius(i)).abs(),
                 slip_speed: (self.wheels[i].spin * self.rolling_radius(i) - v_fwd).abs(),
                 lateral_speed: v_left.abs(),
@@ -1439,8 +1440,7 @@ impl CarPhysics for Car {
         let omega_world_new = r * (self.ang_vel - alpha * (dt * lag));
         let angle = omega_world_new.length() * dt;
         if angle > 1e-12 {
-            let dq = Quat::from_axis_angle(omega_world_new / omega_world_new.length(), angle);
-            self.quat = (dq * self.quat).normalize();
+            self.quat = (turn::by((omega_world_new * dt).as_dvec3()) * self.quat).normalize();
         }
         self.vel_last = self.vel_cg;
         self.ang_last = self.ang_vel;
@@ -1448,9 +1448,9 @@ impl CarPhysics for Car {
 
     fn place(&mut self, pose: CarPose) {
         // Contract pose to the internal ISO frame: R_sim = R_pose · M (see the module docs).
-        let r_pose = Mat3::from_quat(Quat::from_array(pose.orientation).normalize());
+        let r_pose = matrix(DQuat::from_array(pose.orientation.map(f64::from)).normalize());
         let r_sim = r_pose * Self::iso_matrix();
-        self.quat = Quat::from_mat3(&r_sim);
+        self.quat = DQuat::from_mat3(&r_sim.as_dmat3());
         let r = self.rotation();
         self.pos_cg = Vec3::from_array(pose.position).as_dvec3() + (r * self.cg_iso).as_dvec3();
         self.vel_cg = Vec3::from_array(pose.velocity);
@@ -1476,11 +1476,7 @@ impl CarPhysics for Car {
         // Velocity of the body origin: the centre-of-gravity velocity less the rotation's share.
         let velocity = self.vel_cg + omega_world.cross(-(r * self.cg_iso));
         let r_pose = r * Self::iso_matrix().transpose();
-        CarPose {
-            position: origin.to_array(),
-            orientation: Quat::from_mat3(&r_pose).to_array(),
-            velocity: velocity.to_array(),
-        }
+        CarPose { position: origin.to_array(), orientation: orientation(&r_pose), velocity: velocity.to_array() }
     }
 
     fn brake_work(&self) -> Option<[f32; 4]> {
@@ -1563,8 +1559,17 @@ impl CarPhysics for Car {
             return;
         }
         self.pos_cg += shift.as_dvec3();
-        self.quat = (Quat::from_scaled_axis(turn) * self.quat).normalize();
+        self.quat = (turn::by(turn.as_dvec3()) * self.quat).normalize();
     }
+}
+
+fn matrix(q: DQuat) -> Mat3 {
+    DMat3::from_quat(q).as_mat3()
+}
+
+/// The contract's quaternion of the rotation `r`.
+fn orientation(r: &Mat3) -> [f32; 4] {
+    DQuat::from_mat3(&r.as_dmat3()).to_array().map(|x| x as f32)
 }
 
 /// The body's collision box from the wheels at init (ISO frame, the spec origin): fore and aft past the tyres by

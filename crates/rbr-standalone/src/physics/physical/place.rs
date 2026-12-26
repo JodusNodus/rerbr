@@ -70,7 +70,7 @@ pub(super) fn on_ground(
     centre: [f32; 3],
     forward: [f32; 3],
 ) -> Option<CarPose> {
-    use glam::{Mat3, Quat, Vec3};
+    use glam::{DQuat, Mat3, Vec3};
     let down = |p: Vec3| world.ground([p.x, p.y, p.z + 10.0], [0.0, 0.0, -1.0], 20.0);
     let hit = down(Vec3::from_array(centre))?;
     let frame = |n: Vec3| {
@@ -78,27 +78,28 @@ pub(super) fn on_ground(
         let f = Vec3::from_array(forward);
         let f = (f - n * f.dot(n)).try_normalize()?;
         let (y, z) = (-f, n);
-        Some((n, Quat::from_mat3(&Mat3::from_cols(y.cross(z), y, z))))
+        Some((n, Mat3::from_cols(y.cross(z), y, z)))
     };
-    let (n, q) = frame(Vec3::from_array(hit.normal).normalize_or(Vec3::Z))?;
+    let (n, r) = frame(Vec3::from_array(hit.normal).normalize_or(Vec3::Z))?;
     let at = Vec3::from_array(hit.point);
     let under: Option<Vec<Vec3>> = car
         .wheels()
         .iter()
-        .map(|w| down(at + q * Vec3::from_array(w.pose.centre())).map(|h| Vec3::from_array(h.point)))
+        .map(|w| down(at + r * Vec3::from_array(w.pose.centre())).map(|h| Vec3::from_array(h.point)))
         .collect();
-    let (n, q, at) = match under.and_then(|g| plane(&g)) {
+    let (n, r, at) = match under.and_then(|g| plane(&g)) {
         Some((m, fitted)) => {
-            let (n, q) = frame(fitted)?;
+            let (n, r) = frame(fitted)?;
             // The fitted plane's point under the centre.
             let d = Vec3::new(at.x - m.x, at.y - m.y, 0.0);
-            (n, q, Vec3::new(at.x, at.y, m.z - (fitted.x * d.x + fitted.y * d.y) / fitted.z))
+            (n, r, Vec3::new(at.x, at.y, m.z - (fitted.x * d.x + fitted.y * d.y) / fitted.z))
         }
-        None => (n, q, at),
+        None => (n, r, at),
     };
-    let cg = q * Vec3::from_array(car.body().cg);
+    let cg = r * Vec3::from_array(car.body().cg);
     let origin = at + n * car.origin_height_at_init() - Vec3::new(cg.x, cg.y, 0.0);
-    Some(CarPose { position: origin.to_array(), orientation: q.to_array(), velocity: [0.0; 3] })
+    let orientation = DQuat::from_mat3(&r.as_dmat3()).to_array().map(|x| x as f32);
+    Some(CarPose { position: origin.to_array(), orientation, velocity: [0.0; 3] })
 }
 
 /// The least-squares plane `z = m.z + a (x - m.x) + b (y - m.y)` through `points` (their mean `m`) as `m` and its

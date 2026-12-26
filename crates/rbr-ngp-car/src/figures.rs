@@ -74,7 +74,7 @@ fn diffs(car: &Car, layout: Layout) -> [(&'static str, Option<&Diff>); 3] {
 /// A viscous coupling's NGP lock for its rated torque: NGP's coupling makes `2 x MaxTorque_NGP x lock x sqrt(dw)` at the
 /// wheels' speeds, the core rates it at the propeller shaft's.
 fn viscous_lock(torque: f64, final_drive: f64, peak_torque: f64) -> f64 {
-    (torque * final_drive.powf(1.5) / VISCOUS_RATED_SPEED.sqrt() / (2.0 * peak_torque)).min(1.0)
+    (torque * libm::pow(final_drive, 1.5) / VISCOUS_RATED_SPEED.sqrt() / (2.0 * peak_torque)).min(1.0)
 }
 
 fn put_all(e: &mut Edit, path: &[&str], values: &[(&str, f64)]) -> Result<(), String> {

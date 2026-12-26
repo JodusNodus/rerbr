@@ -11,7 +11,7 @@ pub fn curve(torque: f32, muted: bool, sensitivity: f32) -> f32 {
         return 0.0;
     }
     let exponent = torque.abs() * (100.0 / sensitivity);
-    let p = f64::from(0.975f32).powf(f64::from(exponent)) as f32;
+    let p = libm::pow(f64::from(0.975f32), f64::from(exponent)) as f32;
     sign(torque) as f32 * (1.0 - p)
 }
 

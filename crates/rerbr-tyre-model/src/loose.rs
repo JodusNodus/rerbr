@@ -324,11 +324,11 @@ pub fn class_share(classes: [u32; 2], blend: f32, class: u32) -> f64 {
 /// scales at this load ([`physical`]: tan [`gravel_alpha0_deg`] over `shear_stiffness`, scaled to the brush's load laws
 /// from the calibration load); `mu` the friction along `s`. Both axes take it as their secant (-F_i/s_i).
 fn shear_at_scales(fz: f64, mu: f64, sx: f64, sy: f64, s0x: f64, s0y: f64) -> f64 {
-    let s_abs = sx.hypot(sy);
+    let s_abs = libm::hypot(sx, sy);
     if s_abs <= 0.0 {
         return 0.0;
     }
-    mu * fz * -libm::expm1(-(sx / s0x).hypot(sy / s0y)) / s_abs
+    mu * fz * -libm::expm1(-libm::hypot(sx / s0x, sy / s0y)) / s_abs
 }
 
 /// The steady loose-surface tyre (see the module): the brush's patch at NGP's levels times the grip, plus the berm.
@@ -405,18 +405,18 @@ fn evaluate(x: &EvalInput, c: &Loose, gravel: f64, snow: f64, depth: f64) -> Eva
             let t = ((driving_slip(vsx, x.vx, vr) - SPIN_FROM) / (1.0 - SPIN_FROM)).clamp(0.0, 1.0);
             let k = 1.0 - (1.0 - f) * t * t * (3.0 - 2.0 * t) * gravel;
             if k < 1.0 {
-                let before = out.fx.hypot(out.fy);
+                let before = libm::hypot(out.fx, out.fy);
                 out.kx *= k;
                 out.fx = -out.kx * sx;
                 if before > 0.0 {
-                    out.mu *= out.fx.hypot(out.fy) / before;
+                    out.mu *= libm::hypot(out.fx, out.fy) / before;
                 }
             }
         }
     }
     // The berm: from BERM_FROM, or the braking slip of the longitudinal full slide (|sx| = 3 mu_x Fz / Cx) if later, to
     // lock.
-    let s_abs = sx.hypot(sy);
+    let s_abs = libm::hypot(sx, sy);
     let full = 3.0 * mu_x * x.fz / cx;
     let start = (full / (1.0 + full)).max(BERM_FROM);
     let b = braking_slip(vsx, x.vx);

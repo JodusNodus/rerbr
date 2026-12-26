@@ -343,9 +343,9 @@ fn slerp(a: [f32; 4], b: [f32; 4], t: f32) -> [f32; 4] {
         s = -1.0;
     }
     let (fa, fb) = if dot < SLERP_LINEAR {
-        let angle = f64::from(dot).acos();
-        let sin = angle.sin();
-        (((1.0 - f64::from(t)) * angle).sin() / sin, (f64::from(t) * angle).sin() / sin * f64::from(s))
+        let angle = libm::acos(f64::from(dot));
+        let sin = libm::sin(angle);
+        (libm::sin((1.0 - f64::from(t)) * angle) / sin, libm::sin(f64::from(t) * angle) / sin * f64::from(s))
     } else {
         (f64::from(1.0 - t), f64::from(s * t))
     };

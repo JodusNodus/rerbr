@@ -21,6 +21,7 @@
 //! Interpolation: cubic Hermite in `q` from each node's centre and `J` (so the `J` read is the exact derivative of the
 //! centre read), linear in `s`; the axes linearly, renormalised.
 
+use crate::turn::about;
 use glam::{DMat3, DMat4, DVec3, DVec4, Vec3};
 
 /// One read of the table.
@@ -275,12 +276,12 @@ impl AxlePoints {
     /// and its pitch are what the links' lengths ask, in the least squares where there are more than four.
     fn place(&self, own: f64, other: f64) -> Result<(DMat3, DVec3, f64), String> {
         let (half, rest) = (self.centre.y, self.centre.with_y(0.0));
-        let lean = ((own - other) / (2.0 * half)).clamp(-1.0, 1.0).asin();
+        let lean = libm::asin(((own - other) / (2.0 * half)).clamp(-1.0, 1.0));
         let height = rest.z + 0.5 * (own + other);
         // Along, across, yaw, pitch.
         let mut at = DVec4::ZERO;
         for _ in 0..50 {
-            let turn = DMat3::from_rotation_z(at.z) * DMat3::from_rotation_x(lean) * DMat3::from_rotation_y(at.w);
+            let turn = DMat3::from_quat(about(DVec3::Z, at.z) * about(DVec3::X, lean) * about(DVec3::Y, at.w));
             let middle = DVec3::new(rest.x + at.x, at.y, height);
             let (mut normal, mut slope, mut worst) = (DMat4::ZERO, DVec4::ZERO, 0.0f64);
             for &[body, axle] in &self.links {
@@ -314,7 +315,7 @@ impl AxlePoints {
 
 /// A rotation by `angle` about the unit `axis`, applied to `v` (Rodrigues).
 fn rotate(v: DVec3, axis: DVec3, angle: f64) -> DVec3 {
-    let (s, c) = angle.sin_cos();
+    let (s, c) = libm::sincos(angle);
     v * c + axis.cross(v) * s + axis * axis.dot(v) * (1.0 - c)
 }
 
@@ -325,17 +326,17 @@ fn swing(v: DVec3, a: DVec3, b: DVec3) -> DVec3 {
     if s < 1e-15 {
         return v;
     }
-    rotate(v, axis / s, s.atan2(a.dot(b)))
+    rotate(v, axis / s, libm::atan2(s, a.dot(b)))
 }
 
 /// The angles `x` with `a cos x + b sin x = k`, the one nearest `near`; `None` when there is none.
 fn closest_root(a: f64, b: f64, k: f64, near: f64) -> Option<f64> {
-    let r = a.hypot(b);
+    let r = libm::hypot(a, b);
     if r < 1e-15 || k.abs() > r {
         return None;
     }
-    let base = b.atan2(a);
-    let spread = (k / r).acos();
+    let base = libm::atan2(b, a);
+    let spread = libm::acos(k / r);
     let wrap = |x: f64| {
         let d = (x - near + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI;
         near + d
@@ -384,7 +385,7 @@ impl Arm {
 
     /// The ball joint with the arm at `angle`.
     fn joint(&self, angle: f64) -> DVec3 {
-        self.hub + (self.u * angle.cos() + self.v * angle.sin()) * self.radius
+        self.hub + (self.u * libm::cos(angle) + self.v * libm::sin(angle)) * self.radius
     }
 
     /// The angle nearest `near` that puts the ball joint `distance2` (squared) from `point`.
@@ -570,12 +571,12 @@ impl Kinematics {
         let (dir, foot) = match axis.filter(|_| steered) {
             Some(a) => {
                 let side = if centre.y >= 0.0 { 1.0 } else { -1.0 };
-                let dir = DVec3::new(-a.caster.tan(), -side * a.kingpin.tan(), 1.0).normalize();
+                let dir = DVec3::new(-libm::tan(a.caster), -side * libm::tan(a.kingpin), 1.0).normalize();
                 // The contact patch: the wheel's lowest point under the centre, the loaded radius being the centre's
                 // height; the line meets the ground a trail ahead of it and a scrub radius inboard.
                 let v = up - spin0 * up.dot(spin0);
                 let contact = centre - v * (centre.z / v.z);
-                let foot = DVec3::new(contact.x + centre.z * a.caster.tan(), contact.y - side * a.scrub, 0.0);
+                let foot = DVec3::new(contact.x + centre.z * libm::tan(a.caster), contact.y - side * a.scrub, 0.0);
                 (dir, foot)
             }
             None => (up, centre),
@@ -1139,7 +1140,7 @@ impl Kinematics {
     pub fn steer_angle(&self, rack: f32) -> f32 {
         let heading = |rack: f32| {
             let s = self.at(0.0, rack).spin_axis;
-            s.y.atan2(s.x)
+            libm::atan2f(s.y, s.x)
         };
         let d = heading(rack) - heading(0.0);
         (d + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI

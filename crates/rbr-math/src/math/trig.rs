@@ -424,7 +424,8 @@ pub fn one_minus_x87_cos_f64(angle: f32) -> f64 {
         return 1.0 - c.to_f64();
     }
     let units = i128::from(c.significand) * if c.sign_exponent >> 15 != 0 { -1 } else { 1 };
-    ((1i128 << shift) - units) as f64 * (-f64::from(shift)).exp2()
+    // 2^-shift from its bits: exact, where a system's `exp2` need not be.
+    ((1i128 << shift) - units) as f64 * f64::from_bits(((1023 - shift) as u64) << 52)
 }
 
 /// `1 - cos(angle)` as the game stores it. The cosine leaves the extended result in the x87 register (64-bit

@@ -6,6 +6,7 @@ description = "Water on the stage's roads (ours): where it stands and how wet ea
 license = "GPL-3.0-or-later"
 
 [dependencies]
+libm = "0.2.16"
 rbr-formats = { path = "../rbr-formats" }
 
 [dev-dependencies]

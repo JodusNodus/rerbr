@@ -1,6 +1,8 @@
 //! The fixed scenery as convex hulls: a hull's planes, vertices and edges, and the placed objects found by 2D cells.
 
-use glam::{Quat, Vec3};
+use glam::{Mat3, Vec3};
+
+use crate::{matrix, rotation};
 
 /// The scenery's lookup cells, m.
 const CELL: f32 = 8.0;
@@ -48,10 +50,10 @@ impl Hull {
 }
 
 impl Hull {
-    /// The hull turned by `q` and moved to `at`.
-    pub fn moved(&self, q: Quat, at: Vec3) -> Hull {
-        let vertices: Vec<Vec3> = self.vertices.iter().map(|&v| at + q * v).collect();
-        let planes = self.planes.iter().map(|&(n, d)| (q * n, d + (q * n).dot(at))).collect();
+    /// The hull turned by `r` and moved to `at`.
+    pub fn moved(&self, r: &Mat3, at: Vec3) -> Hull {
+        let vertices: Vec<Vec3> = self.vertices.iter().map(|&v| at + *r * v).collect();
+        let planes = self.planes.iter().map(|&(n, d)| (*r * n, d + (*r * n).dot(at))).collect();
         let low = vertices.iter().copied().fold(Vec3::splat(f32::MAX), Vec3::min);
         let high = vertices.iter().copied().fold(Vec3::splat(f32::MIN), Vec3::max);
         Hull { planes, vertices, edges: self.edges.clone(), low, high }
@@ -125,7 +127,7 @@ impl Scenery {
                 .entry(o.key)
                 .or_insert_with(|| Hull::of(&o.vertices.iter().map(|v| Vec3::from_array(*v)).collect::<Vec<_>>()));
             let Some(hull) = hull.as_ref() else { continue };
-            let hull = hull.moved(Quat::from_array(o.orientation).normalize(), Vec3::from_array(o.position));
+            let hull = hull.moved(&matrix(rotation(o.orientation)), Vec3::from_array(o.position));
             let k = scenery.hulls.len() as u32;
             let (lo, hi) = (cell(hull.low), cell(hull.high));
             for x in lo.0..=hi.0 {
@@ -182,6 +184,7 @@ mod tests {
     use crate::fixtures::cube;
     use crate::BodyShape;
     use glam::Mat3;
+    use glam::Quat;
 
     #[test]
     fn a_cube_s_hull_has_six_planes_and_twelve_edges() {

@@ -10,6 +10,7 @@ name = "rbr-standalone"
 path = "src/main.rs"
 
 [dependencies]
+libm = "0.2.16"
 rbr-btb = { path = "../rbr-btb" }
 rbr-car-spec = { path = "../rbr-car-spec" }
 rbr-ngp-car = { path = "../rbr-ngp-car" }

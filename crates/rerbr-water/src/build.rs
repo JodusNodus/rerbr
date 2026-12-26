@@ -320,7 +320,7 @@ impl Corridor {
             let t = ((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / (d[0] * d[0] + d[1] * d[1]).max(1e-6);
             let t = t.clamp(0.0, 1.0);
             let at = [a[0] + t * d[0], a[1] + t * d[1], a[2] + t * (b[2] - a[2])];
-            (p[0] - at[0]).hypot(p[1] - at[1]) < CORRIDOR[0] && (p[2] - at[2]).abs() < CORRIDOR[1]
+            libm::hypotf(p[0] - at[0], p[1] - at[1]) < CORRIDOR[0] && (p[2] - at[2]).abs() < CORRIDOR[1]
         })
     }
 
@@ -723,7 +723,7 @@ fn shelter(road: &Road, trees: &[([f32; 3], f32)]) -> Vec<f32> {
                         let (at, reach) = trees[i as usize];
                         let d2 = (at[0] - x).powi(2) + (at[1] - y).powi(2);
                         if at[2] > z - CROWN_BELOW && d2 < (2.0 * reach).min(SHELTER_GRID).powi(2) {
-                            open *= 1.0 - CROWN_COVER * (-d2 / (reach * reach)).exp();
+                            open *= 1.0 - CROWN_COVER * libm::expf(-d2 / (reach * reach));
                         }
                     }
                 }
@@ -735,8 +735,8 @@ fn shelter(road: &Road, trees: &[([f32; 3], f32)]) -> Vec<f32> {
 
 /// How much of the routed rain passes each cell ([`COLLECT`]), smoothed twice so the flow's streaks read as ground.
 fn collecting(road: &Road, length: &[f32]) -> Vec<f32> {
-    let (from, to) = (COLLECT[0].ln(), COLLECT[1].ln());
-    let share: Vec<f32> = length.iter().map(|l| smoothstep(from, to, l.max(1e-3).ln())).collect();
+    let (from, to) = (libm::logf(COLLECT[0]), libm::logf(COLLECT[1]));
+    let share: Vec<f32> = length.iter().map(|l| smoothstep(from, to, libm::logf(l.max(1e-3)))).collect();
     smooth(road, &smooth(road, &share))
 }
 
@@ -770,7 +770,7 @@ const FLOW_OVER: [f32; 2] = [1.0, 0.5];
 /// about 3 mm.
 fn flow_depth(n: f32, length: f32, rain_mm_h: f32, slope: f32) -> f32 {
     let q = length * rain_mm_h * 1e-3 / 3600.0;
-    (n * q / slope.max(MIN_SLOPE).sqrt()).powf(0.6)
+    libm::powf(n * q / slope.max(MIN_SLOPE).sqrt(), 0.6)
 }
 
 /// The film above the texture's tops, m, by Gallaway et al.'s water film depth (TTI research report 138-5, 1979):
@@ -784,7 +784,7 @@ fn gallaway(texture: f32, length: f32, rain_mm_h: f32, slope: f32) -> f32 {
     let l = length * 3.2808;
     let i = rain_mm_h / 25.4;
     let s = slope.max(MIN_SLOPE);
-    let wfd = 3.38e-3 * t.powf(0.11) * l.powf(0.43) * i.powf(0.59) * s.powf(-0.42) - t;
+    let wfd = 3.38e-3 * libm::powf(t, 0.11) * libm::powf(l, 0.43) * libm::powf(i, 0.59) * libm::powf(s, -0.42) - t;
     (wfd * 0.0254).clamp(0.0, FILM_MAX)
 }
 
@@ -800,7 +800,7 @@ fn relief(road: &Road, raster: &Raster, noise: Noise, wear: Wear) -> (Vec<f32>, 
         let e = road.edge[r];
         let along = 0.35 + 0.65 * smoothstep(0.3, 0.7, noise.value(x, y, 20.0, SALT_RUT));
         let wander = TRACK_WANDER * (2.0 * noise.value(x, y, TRACK_WANDER_SCALE, SALT_RUT + 16) - 1.0);
-        let profile = TRACKS.iter().map(|c| (-((e - c - wander) / TRACK_WIDTH).powi(2)).exp()).fold(0.0, f32::max);
+        let profile = TRACKS.iter().map(|c| libm::expf(-((e - c - wander) / TRACK_WIDTH).powi(2))).fold(0.0, f32::max);
         let tracks = profile * along;
         let hollow =
             smoothstep(RUT_HOLLOW_FROM[0], RUT_HOLLOW_FROM[1], noise.value(x, y, RUT_HOLLOW_SCALE, SALT_HOLLOW));
@@ -850,7 +850,7 @@ fn pothole(road: &Road, raster: &Raster, noise: Noise, wear: Wear, loose: bool, 
             let centre = [((gx + dx) as f32 + h(1)) * POTHOLE_GRID, ((gy + dy) as f32 + h(2)) * POTHOLE_GRID];
             let radius = POTHOLE_RADIUS[k][0] + (POTHOLE_RADIUS[k][1] - POTHOLE_RADIUS[k][0]) * h(3);
             let stretch = 1.0 + 0.6 * h(4);
-            let (sin, cos) = (std::f32::consts::PI * h(5)).sin_cos();
+            let (sin, cos) = libm::sincosf(std::f32::consts::PI * h(5));
             let depth = POTHOLE_DEPTH[k][0] + (POTHOLE_DEPTH[k][1] - POTHOLE_DEPTH[k][0]) * h(6);
             let (px, py) = (x - centre[0], y - centre[1]);
             let (u, v) = (px * cos + py * sin, -px * sin + py * cos);
@@ -860,7 +860,7 @@ fn pothole(road: &Road, raster: &Raster, noise: Noise, wear: Wear, loose: bool, 
             }
             let ragged = rho * (1.0 + 0.2 * (2.0 * noise.value(x, y, 0.35, SALT_RAGGED) - 1.0));
             if ragged < 1.0 && road_at(road, raster, centre) {
-                deepest = deepest.max(depth * (1.0 - ragged * ragged).powf(1.5));
+                deepest = deepest.max(depth * libm::powf(1.0 - ragged * ragged, 1.5));
             }
         }
     }
@@ -940,7 +940,7 @@ impl Flood {
             (false, true) => (self.level[r] - self.level[minus as usize]) / CELL,
             (false, false) => 0.0,
         };
-        grad(at(0), at(1)).hypot(grad(at(2), at(3)))
+        libm::hypotf(grad(at(0), at(1)), grad(at(2), at(3)))
     }
 
     /// Each cell's drainage length, m: the area draining through it over a cell's width, the rain routed over the
@@ -961,7 +961,7 @@ impl Flood {
                 }
                 let drop = self.level[r] - self.level[j as usize];
                 if drop > 0.0 {
-                    weights[k] = (drop / (DIST[k] * CELL)).powf(FLOW_EXP);
+                    weights[k] = libm::powf(drop / (DIST[k] * CELL), FLOW_EXP);
                     sum += weights[k];
                 }
             }

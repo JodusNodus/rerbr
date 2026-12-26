@@ -10,8 +10,9 @@ use crate::kinematics::{
     ArmPoints, AxlePoints, BeamPoints, Kinematics, Source, SteerAxis, StrutPoints, WishbonePoints,
 };
 use crate::suspension::{mix, Corner};
+use crate::turn::about;
 use crate::BuildOptions;
-use glam::{DQuat, DVec3, Vec3};
+use glam::{DVec3, Vec3};
 use rbr_car_spec::car::Car as SpecCar;
 use rbr_car_spec::parts::SuspensionKind;
 use std::cell::RefCell;
@@ -144,12 +145,9 @@ pub fn build_core(spec: &SpecCar, options: BuildOptions, loose: bool) -> Result<
         // axis tilted in the knuckle about the wheel's forward axis (an eccentric camber bolt; NGP's
         // `WheelAxisInclination`), and turned on it or, on a steered strut, by the tie rod's length.
         let table = |tilt: f64, toe_in: f64| {
-            let spin = if tilt == 0.0 { spin } else { DQuat::from_rotation_x(tilt * spin.y.signum()) * spin };
-            let spin_toed = if toe_in == 0.0 {
-                spin
-            } else {
-                DQuat::from_rotation_z(if is_left(i) { -toe_in } else { toe_in }) * spin
-            };
+            let spin = if tilt == 0.0 { spin } else { about(DVec3::X, tilt * spin.y.signum()) * spin };
+            let spin_toed =
+                if toe_in == 0.0 { spin } else { about(DVec3::Z, if is_left(i) { -toe_in } else { toe_in }) * spin };
             // A double wishbone's camber and toe are the axle's at rest, in its own points; its travel is the wheel's rise.
             let wishbone = wishbone_points(spec, i, centre).and_then(|p| {
                 let ratio = f64::from(motion_ratio);
@@ -187,7 +185,7 @@ pub fn build_core(spec: &SpecCar, options: BuildOptions, loose: bool) -> Result<
                         if front && toe_in.abs() > 1e-9 {
                             let toe = |k: &Kinematics| {
                                 let s = k.at(0.0, 0.0).spin_axis;
-                                f64::from(s.x).atan2(f64::from(s.y.abs()))
+                                libm::atan2(f64::from(s.x), f64::from(s.y.abs()))
                             };
                             let trimmed = StrutPoints { rod_trim: 1e-3, ..p };
                             let probe = made(Kinematics::strut(trimmed, q_range, rack_full, front))?;
@@ -269,8 +267,8 @@ pub fn build_core(spec: &SpecCar, options: BuildOptions, loose: bool) -> Result<
             let (mut tilt, mut toe_in) = (0.0, 0.0);
             for _ in 0..3 {
                 let s = corner.kin.at(q, if corner.kin.is_twist_beam() { q } else { 0.0 }).spin_axis.as_dvec3();
-                tilt += camber.map_or(0.0, |c| -s.z.asin() - c.to_radians());
-                toe_in += toe.map_or(0.0, |t| t.to_radians() - s.x.atan2(s.y.abs()));
+                tilt += camber.map_or(0.0, |c| -libm::asin(s.z) - c.to_radians());
+                toe_in += toe.map_or(0.0, |t| t.to_radians() - libm::atan2(s.x, s.y.abs()));
                 corner.kin = table(tilt, toe_in);
             }
         }
@@ -488,7 +486,8 @@ fn wheel_at_rest(spec: &SpecCar, i: usize, origin: DVec3) -> Option<(DVec3, DVec
     let centre = DVec3::new(axle_x, half, spec.tyres[a].radius.or(spec.tyre_radius)?) + origin;
     let camber = spec.axles[a].static_camber_deg.unwrap_or(0.0).to_radians();
     let toe_in = spec.axles[a].static_toe_deg.unwrap_or(0.0).to_radians();
-    let spin = DVec3::new(toe_in.sin() * camber.cos(), toe_in.cos() * camber.cos(), -camber.sin());
+    let spin =
+        DVec3::new(libm::sin(toe_in) * libm::cos(camber), libm::cos(toe_in) * libm::cos(camber), -libm::sin(camber));
     let mirror = DVec3::new(1.0, side, 1.0);
     Some((centre * mirror, spin * mirror))
 }

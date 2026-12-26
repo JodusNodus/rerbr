@@ -6,6 +6,7 @@ description = "NGP car packs as car specs and back: the core where a key has a c
 license = "GPL-3.0-or-later"
 
 [dependencies]
+libm = "0.2.16"
 rbr-car-spec = { path = "../rbr-car-spec" }
 rbr-formats = { path = "../rbr-formats" }
 rbr-physics = { path = "../rbr-physics" }

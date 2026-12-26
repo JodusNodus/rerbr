@@ -107,7 +107,7 @@ impl Disc {
     pub fn convection(&self, speed: f32) -> f32 {
         let d = 2.0 * self.radius;
         let re = speed.abs() * d / AIR_NU;
-        (0.04 * AIR_K / d * re.powf(0.8)).max(H_NATURAL)
+        (0.04 * AIR_K / d * libm::powf(re, 0.8)).max(H_NATURAL)
     }
 
     /// One step of `dt`: the disc takes the brake's work `torque · |omega|` and gives its heat to the air at

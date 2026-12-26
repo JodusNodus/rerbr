@@ -35,7 +35,7 @@ pub struct Layout {
 /// The final drives offered in `room` slots, ascending: the car's `own`, the longest and the shortest of its `choices`,
 /// then those nearest its own.
 fn offered(own: f64, choices: &[f64], room: usize) -> Vec<f64> {
-    let away = |c: &f64| (c / own).ln().abs();
+    let away = |c: &f64| libm::log(c / own).abs();
     let mut others: Vec<f64> = choices.iter().copied().filter(|c| away(c) > 0.005).collect();
     others.sort_by(f64::total_cmp);
     let ends = [others.first().copied(), others.last().copied()];

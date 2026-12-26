@@ -6,5 +6,6 @@ description = "Body contacts (ours): a car's box against triangles and convex hu
 license = "GPL-3.0-or-later"
 
 [dependencies]
+libm = "0.2.16"
 glam = "0.33"
 rerbr-car-contract = { path = "../rerbr-car-contract" }

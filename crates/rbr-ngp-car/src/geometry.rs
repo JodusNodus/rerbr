@@ -123,12 +123,12 @@ pub struct Pose {
 impl Pose {
     /// Camber in degrees, negative with the top leaning in.
     pub fn camber_deg(&self) -> f64 {
-        -self.axle[2].asin().to_degrees()
+        -libm::asin(self.axle[2]).to_degrees()
     }
 
     /// Toe in degrees, positive toe-out (the wheel's front points away from the car).
     pub fn toe_out_deg(&self) -> f64 {
-        self.axle[1].asin().to_degrees()
+        libm::asin(self.axle[1]).to_degrees()
     }
 }
 
@@ -151,7 +151,7 @@ pub fn pose(g: &WheelGeometry, travel: f64, rack: f64) -> Pose {
     let r = len(radial);
     let radial_dir = mul(radial, 1.0 / r);
     let dim_z = g.strut_dim_z + g.strut_platform_height + travel;
-    let s = g.strut_dim_x.hypot(dim_z);
+    let s = libm::hypot(g.strut_dim_x, dim_z);
     let l = g.wishbone_length;
     let (c, sn) = clamped((l * l + r * r - (s * s - along * along)) / (2.0 * l * r));
     let tangent = cross(ax, radial_dir);
@@ -191,7 +191,7 @@ pub fn pose(g: &WheelGeometry, travel: f64, rack: f64) -> Pose {
     let hub = at(g.strut_hub_point);
     // The axle at the knuckle's inclination, in its x-z plane.
     let a = g.wheel_axis_inclination;
-    let axle = add(mul(x_axis, a.cos()), mul(z_axis, a.sin()));
+    let axle = add(mul(x_axis, libm::cos(a)), mul(z_axis, libm::sin(a)));
     Pose { tip, wheel_centre: sub(hub, mul(axle, g.hub_offset)), axle, knuckle: [x_axis, y_axis, z_axis] }
 }
 
@@ -324,7 +324,7 @@ const ARM_ROD_MOUNT: V3 = [-0.075, 0.15, -0.11];
 fn static_axle(car: &Car, a: usize) -> V3 {
     let camber = car.axles[a].static_camber_deg.unwrap_or(0.0).to_radians();
     let toe_in = car.axles[a].static_toe_deg.unwrap_or(0.0).to_radians();
-    [toe_in.cos() * camber.cos(), -toe_in.sin() * camber.cos(), -camber.sin()]
+    [libm::cos(toe_in) * libm::cos(camber), -libm::sin(toe_in) * libm::cos(camber), -libm::sin(camber)]
 }
 
 /// An axle's hardpoints (the wheel a tyre radius over their ground, its axle the static camber's and toe's).
@@ -540,7 +540,7 @@ fn truth_gain(rest: &Rest, side: f64) -> Option<f64> {
     let yaw = |dx: f64| {
         let mut r = rest.clone();
         r.rack_end[0] += dx;
-        solve(&r, 0.0).map(|(_, w)| w[1].asin().to_degrees() * side)
+        solve(&r, 0.0).map(|(_, w)| libm::asin(w[1]).to_degrees() * side)
     };
     Some((yaw(0.001)? - yaw(-0.001)?) / 0.002)
 }
@@ -572,8 +572,8 @@ pub fn fit_error(g: &WheelGeometry, rest: &Rest) -> FitError {
     for (c, w) in truth(rest, &FIT_BUMPS) {
         let (t, p) = pose_at_height(g, c[2]);
         e.travel_mm = e.travel_mm.max(1000.0 * (g.static_travel - t - (c[2] - rest.wheel_centre[2])).abs());
-        e.camber_deg = e.camber_deg.max((p.camber_deg() - -w[2].asin().to_degrees()).abs());
-        e.toe_deg = e.toe_deg.max((p.toe_out_deg() - w[1].asin().to_degrees()).abs());
+        e.camber_deg = e.camber_deg.max((p.camber_deg() - -libm::asin(w[2]).to_degrees()).abs());
+        e.toe_deg = e.toe_deg.max((p.toe_out_deg() - libm::asin(w[1]).to_degrees()).abs());
         e.track_mm = e.track_mm.max(1000.0 * (p.wheel_centre[0].abs() - c[0].abs()).abs());
     }
     if let Some(t) = truth_gain(rest, g.side) {
@@ -664,7 +664,7 @@ fn build(rest: &Rest, side: f64, params: &Params, strut: &Strut) -> Result<Wheel
         top_mount_slot: 0,
         steering_rod_length: len(sub(rest.rod_outer, rest.rack_end)),
         strut_platform_height: params.platform_height,
-        wheel_axis_inclination: axle_in_sf[2].atan2(axle_in_sf[0]),
+        wheel_axis_inclination: libm::atan2(axle_in_sf[2], axle_in_sf[0]),
         top_mount,
         hub_offset: params.hub_offset,
         static_travel: params.static_travel,
@@ -783,9 +783,9 @@ fn corner(rest: &Rest, steered: bool, params: &Params) -> Result<[WheelGeometry;
         let bumps = want.iter().map(|(centre, axle)| {
             let (t, p) = pose_at_height(&g, centre[2]);
             let rise = centre[2] - rest.wheel_centre[2];
-            let camber = p.camber_deg() + axle[2].asin().to_degrees();
+            let camber = p.camber_deg() + libm::asin(axle[2]).to_degrees();
             // Toe is slip angle: it counts double, track and travel a degree per 5 mm.
-            let toe = 2.0 * (p.toe_out_deg() - axle[1].asin().to_degrees());
+            let toe = 2.0 * (p.toe_out_deg() - libm::asin(axle[1]).to_degrees());
             let track = 200.0 * (p.wheel_centre[0] - centre[0]);
             let travel = 200.0 * ((g.static_travel - t) * strut_rise(&g) - rise);
             // The wheel spends its time near rest, next to none at the travel's ends.

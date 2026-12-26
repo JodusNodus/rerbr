@@ -337,7 +337,7 @@ fn signed_angle(u: [f32; 3], a: [f32; 3], n: [f32; 3]) -> f32 {
     let (u, a, n) = (u.map(f64::from), a.map(f64::from), n.map(f64::from));
     let cross = [u[1] * a[2] - u[2] * a[1], u[2] * a[0] - u[0] * a[2], u[0] * a[1] - u[1] * a[0]];
     let dot = |p: [f64; 3], q: [f64; 3]| p[0] * q[0] + p[1] * q[1] + p[2] * q[2];
-    let angle = dot(cross, cross).sqrt().atan2(dot(u, a));
+    let angle = libm::atan2(dot(cross, cross).sqrt(), dot(u, a));
     (if dot(cross, n) < 0.0 { -angle } else { angle }) as f32
 }
 
