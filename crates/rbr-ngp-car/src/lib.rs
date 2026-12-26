@@ -1662,22 +1662,33 @@ pub fn read_car(path: &Path) -> Result<Car, String> {
     upgrade(&text).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// The car with a twist-beam axle's beam written as the roll bar NGP's pack has (it has no beam): the beam's torsional
-/// stiffness at the wheels, `K_t / track^2 x MR^2` as the physical car reads it (`rerbr-car-physics`' `build.rs`, `MR` the
-/// spec's motion ratio at init), added to a separate bar's rate. The core itself keeps the beam and the bar apart.
+/// The car with what its rear axle has and NGP's wheels, each on its own spring, have not, written as the roll bar NGP's
+/// pack has, added to a separate bar's rate; the core itself keeps them apart. `MR` is the spec's motion ratio at init.
+/// - A twist beam: its torsional stiffness at the wheels, `K_t / track^2 x MR^2` as the physical car reads it
+///   (`rerbr-car-physics`' `build.rs`).
+/// - A live axle's springs: closer together than the wheels they hold less against roll than as much spring at the wheels,
+///   so the bar is less by `k (1 - (spring base / track)^2) / 2`, and may come out under 0.
 pub fn beam_as_bar(car: &Car) -> Car {
+    use rbr_car_spec::parts::SuspensionKind::{LiveAxle, TwistBeam};
     let mut out = car.clone();
     for a in 0..2 {
         let g = &car.axle_geometry[a];
-        if let (Some(rbr_car_spec::parts::SuspensionKind::TwistBeam), Some(k), Some(track)) =
-            (g.kind, g.beam_torsional_stiffness, g.track)
-        {
-            let ratios: Vec<f64> =
-                car.suspension[2 * a..2 * a + 2].iter().filter_map(|s| s.motion_ratio_at_init).collect();
-            let mr = if ratios.is_empty() { 1.0 } else { ratios.iter().sum::<f64>() / ratios.len() as f64 };
-            out.axles[a].anti_roll_bar =
-                Some(car.axles[a].anti_roll_bar.unwrap_or(0.0) + k / (track * track) * mr * mr);
-        }
+        let of_both = |values: [Option<f64>; 2]| {
+            let known: Vec<f64> = values.into_iter().flatten().collect();
+            (!known.is_empty()).then(|| known.iter().sum::<f64>() / known.len() as f64)
+        };
+        let bar = match (g.kind, g.beam_torsional_stiffness, g.spring_base, g.track) {
+            (Some(TwistBeam), Some(k), _, Some(track)) => {
+                let mr = of_both([2 * a, 2 * a + 1].map(|i| car.suspension[i].motion_ratio_at_init)).unwrap_or(1.0);
+                k / (track * track) * mr * mr
+            }
+            (Some(LiveAxle), _, Some(base), Some(track)) => {
+                let Some(k) = of_both([2 * a, 2 * a + 1].map(|i| car.corners[i].spring_rate)) else { continue };
+                -0.5 * k * (1.0 - (base / track).powi(2))
+            }
+            _ => continue,
+        };
+        out.axles[a].anti_roll_bar = Some(car.axles[a].anti_roll_bar.unwrap_or(0.0) + bar);
     }
     out
 }
