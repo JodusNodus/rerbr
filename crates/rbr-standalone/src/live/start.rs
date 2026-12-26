@@ -376,20 +376,10 @@ impl<'a> Live<'a> {
         if self.playback.runner.world().is_none() {
             self.last = Self::first_picture(&self.playback, &self.game, self.rooted, self.stage, &self.detach);
         }
-        if self.physical.is_some() {
+        if let (Some(car), Some(handle)) = (self.physical.as_mut(), &self.world_handle) {
             // Our car back at the start, settled again (its own state is not in the restored memory).
-            let snapshot;
-            let handle = match &self.world_handle {
-                Some(handle) => handle,
-                None => {
-                    snapshot = self.playback.runner.world_handle();
-                    &snapshot
-                }
-            };
             let mut world = rbr_world::StageWorld::new(handle);
-            if let Some(car) = self.physical.as_mut() {
-                car.place(Some((&mut world, self.clock.step)));
-            }
+            car.place(Some((&mut world, self.clock.step)));
             self.last = self.first_physical_picture();
         }
         if let Some(telemetry) = self.telemetry.as_mut() {

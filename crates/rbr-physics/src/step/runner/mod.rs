@@ -127,9 +127,6 @@ pub struct Runner {
     held: RefCell<Option<Typed>>,
     /// The stage of a boot without a car, in the typed state's place for the world's queries ([`Runner::set_world`]).
     world: Option<World>,
-    /// The probe tree's subtree bounds (`TreeBounds`), built by the first ground query and kept for the stage: the tree
-    /// is static, and the query contexts ([`rbr_world::StageWorld`], one per frame in a live drive) share it.
-    ground_bounds: RefCell<Option<Arc<crate::collision::mesh::TreeBounds>>>,
     /// Whether the held state changed since it was last lowered (a step or a run between steps on it).
     stale: Cell<bool>,
     /// The stage's water map (`rerbr_water`, `notes/water.md`): the stage world's queries (the physical car) take
@@ -178,7 +175,6 @@ impl Runner {
             app_state: Cell::new(None),
             held: RefCell::default(),
             world: None,
-            ground_bounds: RefCell::default(),
             stale: Cell::new(false),
             water: RefCell::new(None),
         }
@@ -216,17 +212,8 @@ impl Runner {
     pub fn set_typed(&mut self, typed: Typed) {
         if self.singletons.get().is_none() {
             self.hand_over(&typed);
-            self.ground_bounds.take();
         }
         self.hold(typed);
-    }
-
-    /// The stage's probe tree bounds, `build`t on the first call (a restart keeps them: the stage's tree is the same).
-    pub fn ground_bounds(
-        &self,
-        build: impl FnOnce() -> crate::collision::mesh::TreeBounds,
-    ) -> Arc<crate::collision::mesh::TreeBounds> {
-        self.ground_bounds.borrow_mut().get_or_insert_with(|| Arc::new(build())).clone()
     }
 
     /// The boot's handover: the pointer globals ([`crate::exe_view::Singletons`]) and the application state as the
