@@ -1229,7 +1229,8 @@ mod tests {
         let standalone = standalone_part(&args);
         assert_eq!(value(standalone, "--surface").as_deref(), Some("gravel"));
         assert_eq!(standalone.iter().filter(|s| *s == "--surface").count(), 1);
-        assert_eq!(value(standalone, "--tyre").as_deref(), Some("3"));
+        // Auto's gravel tyre, the soft one on a road too cool for the hard one.
+        assert_eq!(value(standalone, "--tyre").as_deref(), Some("4"));
         form.tyre = TyreChoice::Fixed(2);
         assert_eq!(value(standalone_part(&launch(&mut form)), "--tyre").as_deref(), Some("2"));
         form.open_setup();
