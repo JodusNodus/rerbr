@@ -1,0 +1,237 @@
+tyre,material,metric,low,likely,high,kind,basis
+rally-tarmac-dry,37,side,1.15,1.35,1.55,proxy,semi-slick stops; WRC apex g
+rally-tarmac-dry,37,brake,1.15,1.35,1.55,proxy,semi-slick stops; WRC apex g
+rally-tarmac-dry,65,side,1.15,1.35,1.55,proxy,semi-slick stops; WRC apex g
+rally-tarmac-dry,65,brake,1.15,1.35,1.55,proxy,semi-slick stops; WRC apex g
+rally-tarmac-dry,69,side,1.15,1.35,1.55,proxy,semi-slick stops; WRC apex g
+rally-tarmac-dry,69,brake,1.15,1.35,1.55,proxy,semi-slick stops; WRC apex g
+rally-tarmac-soft,37,side,1.15,1.35,1.55,proxy,semi-slick stops; WRC apex g
+rally-tarmac-soft,37,brake,1.15,1.35,1.55,proxy,semi-slick stops; WRC apex g
+rally-tarmac-soft,65,side,1.15,1.35,1.55,proxy,semi-slick stops; WRC apex g
+rally-tarmac-soft,65,brake,1.15,1.35,1.55,proxy,semi-slick stops; WRC apex g
+rally-tarmac-soft,69,side,1.15,1.35,1.55,proxy,semi-slick stops; WRC apex g
+rally-tarmac-soft,69,brake,1.15,1.35,1.55,proxy,semi-slick stops; WRC apex g
+rally-tarmac-dry,38,side,0.90,1.05,1.25,proxy,road tyres damp over dry
+rally-tarmac-dry,38,brake,0.90,1.05,1.25,proxy,road tyres damp over dry
+rally-tarmac-soft,38,side,0.90,1.05,1.25,proxy,road tyres damp over dry
+rally-tarmac-soft,38,brake,0.90,1.05,1.25,proxy,road tyres damp over dry
+rally-tarmac-dry,39,side,0.70,0.95,1.15,proxy,semi-slicks on a watered track; WRC in rain
+rally-tarmac-dry,39,brake,0.70,0.95,1.15,proxy,semi-slicks on a watered track; WRC in rain
+rally-tarmac-dry,71,side,0.70,0.95,1.15,proxy,semi-slicks on a watered track; WRC in rain
+rally-tarmac-dry,71,brake,0.70,0.95,1.15,proxy,semi-slicks on a watered track; WRC in rain
+rally-tarmac-soft,39,side,0.70,0.95,1.15,proxy,semi-slicks on a watered track; WRC in rain
+rally-tarmac-soft,39,brake,0.70,0.95,1.15,proxy,semi-slicks on a watered track; WRC in rain
+rally-tarmac-soft,71,side,0.70,0.95,1.15,proxy,semi-slicks on a watered track; WRC in rain
+rally-tarmac-soft,71,brake,0.70,0.95,1.15,proxy,semi-slicks on a watered track; WRC in rain
+rally-tarmac-wet,37,side,1.00,1.20,1.35,proxy,one same-car test (2008)
+rally-tarmac-wet,37,brake,1.00,1.20,1.35,proxy,one same-car test (2008)
+rally-tarmac-wet,69,side,1.00,1.20,1.35,proxy,one same-car test (2008)
+rally-tarmac-wet,69,brake,1.00,1.20,1.35,proxy,one same-car test (2008)
+rally-tarmac-wet,38,side,0.95,1.10,1.25,inferred,between its dry and wet
+rally-tarmac-wet,38,brake,0.95,1.10,1.25,inferred,between its dry and wet
+rally-tarmac-wet,39,side,0.85,1.05,1.20,proxy,WRC full wets; same-car test
+rally-tarmac-wet,39,brake,0.85,1.05,1.20,proxy,WRC full wets; same-car test
+rally-tarmac-wet,71,side,0.85,1.05,1.20,proxy,WRC full wets; same-car test
+rally-tarmac-wet,71,brake,0.85,1.05,1.20,proxy,WRC full wets; same-car test
+rally-gravel-hard,37,side,0.90,1.07,1.25,inferred,WRC gravel tyres on dry asphalt; Espana 2018-19
+rally-gravel-hard,37,brake,0.90,1.07,1.25,inferred,WRC gravel tyres on dry asphalt; Espana 2018-19
+rally-gravel-hard,69,side,0.90,1.07,1.25,inferred,WRC gravel tyres on dry asphalt; Espana 2018-19
+rally-gravel-hard,69,brake,0.90,1.07,1.25,inferred,WRC gravel tyres on dry asphalt; Espana 2018-19
+rally-gravel-soft,37,side,0.90,1.07,1.25,inferred,WRC gravel tyres on dry asphalt; Espana 2018-19
+rally-gravel-soft,37,brake,0.90,1.07,1.25,inferred,WRC gravel tyres on dry asphalt; Espana 2018-19
+rally-gravel-soft,69,side,0.90,1.07,1.25,inferred,WRC gravel tyres on dry asphalt; Espana 2018-19
+rally-gravel-soft,69,brake,0.90,1.07,1.25,inferred,WRC gravel tyres on dry asphalt; Espana 2018-19
+rally-gravel-hard,39,side,0.65,0.80,0.95,proxy,all-terrain and winter tyres
+rally-gravel-hard,39,brake,0.65,0.80,0.95,proxy,all-terrain and winter tyres
+rally-gravel-hard,71,side,0.65,0.80,0.95,proxy,all-terrain and winter tyres
+rally-gravel-hard,71,brake,0.65,0.80,0.95,proxy,all-terrain and winter tyres
+rally-gravel-soft,39,side,0.65,0.80,0.95,proxy,all-terrain and winter tyres
+rally-gravel-soft,39,brake,0.65,0.80,0.95,proxy,all-terrain and winter tyres
+rally-gravel-soft,71,side,0.65,0.80,0.95,proxy,all-terrain and winter tyres
+rally-gravel-soft,71,brake,0.65,0.80,0.95,proxy,all-terrain and winter tyres
+rally-snow,37,side,0.75,0.92,1.10,proxy,road studs
+rally-snow,37,brake,0.75,0.92,1.10,proxy,road studs
+rally-snow,69,side,0.75,0.92,1.10,proxy,road studs
+rally-snow,69,brake,0.75,0.92,1.10,proxy,road studs
+rally-snow,39,side,0.65,0.80,0.90,proxy,road studs
+rally-snow,39,brake,0.65,0.80,0.90,proxy,road studs
+rally-snow,71,side,0.65,0.80,0.90,proxy,road studs
+rally-snow,71,brake,0.65,0.80,0.90,proxy,road studs
+rally-gravel-hard,17,side,0.85,0.98,1.10,inferred,WRC telemetry; all-terrain tyres
+rally-gravel-hard,21,side,0.85,0.98,1.10,inferred,WRC telemetry; all-terrain tyres
+rally-gravel-hard,49,side,0.85,0.98,1.10,inferred,WRC telemetry; all-terrain tyres
+rally-gravel-soft,17,side,0.85,0.98,1.10,inferred,WRC telemetry; all-terrain tyres
+rally-gravel-soft,21,side,0.85,0.98,1.10,inferred,WRC telemetry; all-terrain tyres
+rally-gravel-soft,49,side,0.85,0.98,1.10,inferred,WRC telemetry; all-terrain tyres
+rally-gravel-hard,17,brake,0.75,0.90,1.00,inferred,WRC Finland braking sits at our level
+rally-gravel-hard,21,brake,0.75,0.90,1.00,inferred,WRC Finland braking sits at our level
+rally-gravel-hard,49,brake,0.75,0.90,1.00,inferred,WRC Finland braking sits at our level
+rally-gravel-soft,17,brake,0.75,0.90,1.00,inferred,WRC Finland braking sits at our level
+rally-gravel-soft,21,brake,0.75,0.90,1.00,inferred,WRC Finland braking sits at our level
+rally-gravel-soft,49,brake,0.75,0.90,1.00,inferred,WRC Finland braking sits at our level
+rally-gravel-hard,33,side,0.60,0.75,0.90,proxy,deep stone beds
+rally-gravel-soft,33,side,0.60,0.75,0.90,proxy,deep stone beds
+rally-gravel-hard,33,locked,0.75,0.88,1.00,proxy,locked stops on 5 cm of crushed stone
+rally-gravel-soft,33,locked,0.75,0.88,1.00,proxy,locked stops on 5 cm of crushed stone
+rally-gravel-hard,19,side,0.65,0.83,0.98,proxy,wet over dry
+rally-gravel-hard,35,side,0.65,0.83,0.98,proxy,wet over dry
+rally-gravel-soft,19,side,0.65,0.83,0.98,proxy,wet over dry
+rally-gravel-soft,35,side,0.65,0.83,0.98,proxy,wet over dry
+rally-gravel-hard,19,brake,0.55,0.75,0.90,proxy,wet over dry
+rally-gravel-hard,35,brake,0.55,0.75,0.90,proxy,wet over dry
+rally-gravel-soft,19,brake,0.55,0.75,0.90,proxy,wet over dry
+rally-gravel-soft,35,brake,0.55,0.75,0.90,proxy,wet over dry
+rally-tarmac-dry,17,side,0.65,0.80,0.92,inferred,road or smooth over blocky tyres 0.94-0.98; no tarmac rally tyre
+rally-tarmac-dry,49,side,0.65,0.80,0.92,inferred,road or smooth over blocky tyres 0.94-0.98; no tarmac rally tyre
+rally-tarmac-soft,17,side,0.65,0.80,0.92,inferred,road or smooth over blocky tyres 0.94-0.98; no tarmac rally tyre
+rally-tarmac-soft,49,side,0.65,0.80,0.92,inferred,road or smooth over blocky tyres 0.94-0.98; no tarmac rally tyre
+rally-tarmac-wet,17,side,0.65,0.80,0.92,inferred,road or smooth over blocky tyres 0.94-0.98; no tarmac rally tyre
+rally-tarmac-wet,49,side,0.65,0.80,0.92,inferred,road or smooth over blocky tyres 0.94-0.98; no tarmac rally tyre
+rally-gravel-hard,133,side,0.80,0.95,1.10,proxy,packed earth stops; all-terrain tyres
+rally-gravel-soft,133,side,0.80,0.95,1.10,proxy,packed earth stops; all-terrain tyres
+rally-gravel-hard,133,brake,0.75,0.90,1.05,proxy,packed earth stops; all-terrain tyres
+rally-gravel-soft,133,brake,0.75,0.90,1.05,proxy,packed earth stops; all-terrain tyres
+rally-gravel-hard,149,side,0.45,0.60,0.75,proxy,loose soil
+rally-gravel-hard,149,brake,0.45,0.60,0.75,proxy,loose soil
+rally-gravel-soft,149,side,0.45,0.60,0.75,proxy,loose soil
+rally-gravel-soft,149,brake,0.45,0.60,0.75,proxy,loose soil
+rally-gravel-hard,135,side,0.35,0.55,0.70,proxy,wet earth on a firm base
+rally-gravel-hard,135,brake,0.35,0.55,0.70,proxy,wet earth on a firm base
+rally-gravel-hard,151,side,0.35,0.55,0.70,proxy,wet earth on a firm base
+rally-gravel-hard,151,brake,0.35,0.55,0.70,proxy,wet earth on a firm base
+rally-gravel-soft,135,side,0.35,0.55,0.70,proxy,wet earth on a firm base
+rally-gravel-soft,135,brake,0.35,0.55,0.70,proxy,wet earth on a firm base
+rally-gravel-soft,151,side,0.35,0.55,0.70,proxy,wet earth on a firm base
+rally-gravel-soft,151,brake,0.35,0.55,0.70,proxy,wet earth on a firm base
+rally-tarmac-dry,135,side,0.10,0.20,0.35,proxy,smooth over treaded on wet clay 0.20-0.25
+rally-tarmac-dry,135,brake,0.10,0.20,0.35,proxy,smooth over treaded on wet clay 0.20-0.25
+rally-tarmac-dry,151,side,0.10,0.20,0.35,proxy,smooth over treaded on wet clay 0.20-0.25
+rally-tarmac-dry,151,brake,0.10,0.20,0.35,proxy,smooth over treaded on wet clay 0.20-0.25
+rally-tarmac-soft,135,side,0.10,0.20,0.35,proxy,smooth over treaded on wet clay 0.20-0.25
+rally-tarmac-soft,135,brake,0.10,0.20,0.35,proxy,smooth over treaded on wet clay 0.20-0.25
+rally-tarmac-soft,151,side,0.10,0.20,0.35,proxy,smooth over treaded on wet clay 0.20-0.25
+rally-tarmac-soft,151,brake,0.10,0.20,0.35,proxy,smooth over treaded on wet clay 0.20-0.25
+rally-tarmac-wet,135,side,0.20,0.35,0.50,inferred,between the near slick and the blocky tyre
+rally-tarmac-wet,135,brake,0.20,0.35,0.50,inferred,between the near slick and the blocky tyre
+rally-tarmac-wet,151,side,0.20,0.35,0.50,inferred,between the near slick and the blocky tyre
+rally-tarmac-wet,151,brake,0.20,0.35,0.50,inferred,between the near slick and the blocky tyre
+rally-gravel-hard,97,side,0.50,0.60,0.75,proxy,road tyres on dry grass; tread ratio
+rally-gravel-hard,97,brake,0.50,0.60,0.75,proxy,road tyres on dry grass; tread ratio
+rally-gravel-hard,105,side,0.50,0.60,0.75,proxy,road tyres on dry grass; tread ratio
+rally-gravel-hard,105,brake,0.50,0.60,0.75,proxy,road tyres on dry grass; tread ratio
+rally-gravel-soft,97,side,0.50,0.60,0.75,proxy,road tyres on dry grass; tread ratio
+rally-gravel-soft,97,brake,0.50,0.60,0.75,proxy,road tyres on dry grass; tread ratio
+rally-gravel-soft,105,side,0.50,0.60,0.75,proxy,road tyres on dry grass; tread ratio
+rally-gravel-soft,105,brake,0.50,0.60,0.75,proxy,road tyres on dry grass; tread ratio
+rally-snow,97,side,0.50,0.60,0.75,proxy,road tyres on dry grass; tread ratio
+rally-snow,97,brake,0.50,0.60,0.75,proxy,road tyres on dry grass; tread ratio
+rally-snow,105,side,0.50,0.60,0.75,proxy,road tyres on dry grass; tread ratio
+rally-snow,105,brake,0.50,0.60,0.75,proxy,road tyres on dry grass; tread ratio
+rally-gravel-hard,106,side,0.40,0.50,0.62,proxy,between dry and wet
+rally-gravel-hard,106,brake,0.40,0.50,0.62,proxy,between dry and wet
+rally-gravel-soft,106,side,0.40,0.50,0.62,proxy,between dry and wet
+rally-gravel-soft,106,brake,0.40,0.50,0.62,proxy,between dry and wet
+rally-snow,106,side,0.40,0.50,0.62,proxy,between dry and wet
+rally-snow,106,brake,0.40,0.50,0.62,proxy,between dry and wet
+rally-gravel-hard,99,side,0.28,0.38,0.50,proxy,road tyres on wet grass; tread ratio
+rally-gravel-hard,99,brake,0.28,0.38,0.50,proxy,road tyres on wet grass; tread ratio
+rally-gravel-hard,99,locked,0.18,0.27,0.38,proxy,wet peak times locked over peak 0.6-0.8
+rally-gravel-hard,115,side,0.28,0.38,0.50,proxy,road tyres on wet grass; tread ratio
+rally-gravel-hard,115,brake,0.28,0.38,0.50,proxy,road tyres on wet grass; tread ratio
+rally-gravel-hard,115,locked,0.18,0.27,0.38,proxy,wet peak times locked over peak 0.6-0.8
+rally-gravel-soft,99,side,0.28,0.38,0.50,proxy,road tyres on wet grass; tread ratio
+rally-gravel-soft,99,brake,0.28,0.38,0.50,proxy,road tyres on wet grass; tread ratio
+rally-gravel-soft,99,locked,0.18,0.27,0.38,proxy,wet peak times locked over peak 0.6-0.8
+rally-gravel-soft,115,side,0.28,0.38,0.50,proxy,road tyres on wet grass; tread ratio
+rally-gravel-soft,115,brake,0.28,0.38,0.50,proxy,road tyres on wet grass; tread ratio
+rally-gravel-soft,115,locked,0.18,0.27,0.38,proxy,wet peak times locked over peak 0.6-0.8
+rally-snow,99,side,0.28,0.38,0.50,proxy,road tyres on wet grass; tread ratio
+rally-snow,99,brake,0.28,0.38,0.50,proxy,road tyres on wet grass; tread ratio
+rally-snow,99,locked,0.18,0.27,0.38,proxy,wet peak times locked over peak 0.6-0.8
+rally-snow,115,side,0.28,0.38,0.50,proxy,road tyres on wet grass; tread ratio
+rally-snow,115,brake,0.28,0.38,0.50,proxy,road tyres on wet grass; tread ratio
+rally-snow,115,locked,0.18,0.27,0.38,proxy,wet peak times locked over peak 0.6-0.8
+rally-tarmac-dry,97,side,0.40,0.50,0.62,proxy,road tyres on dry grass; tread ratio
+rally-tarmac-dry,97,brake,0.40,0.50,0.62,proxy,road tyres on dry grass; tread ratio
+rally-tarmac-dry,105,side,0.40,0.50,0.62,proxy,road tyres on dry grass; tread ratio
+rally-tarmac-dry,105,brake,0.40,0.50,0.62,proxy,road tyres on dry grass; tread ratio
+rally-tarmac-soft,97,side,0.40,0.50,0.62,proxy,road tyres on dry grass; tread ratio
+rally-tarmac-soft,97,brake,0.40,0.50,0.62,proxy,road tyres on dry grass; tread ratio
+rally-tarmac-soft,105,side,0.40,0.50,0.62,proxy,road tyres on dry grass; tread ratio
+rally-tarmac-soft,105,brake,0.40,0.50,0.62,proxy,road tyres on dry grass; tread ratio
+rally-tarmac-wet,97,side,0.40,0.50,0.62,proxy,road tyres on dry grass; tread ratio
+rally-tarmac-wet,97,brake,0.40,0.50,0.62,proxy,road tyres on dry grass; tread ratio
+rally-tarmac-wet,105,side,0.40,0.50,0.62,proxy,road tyres on dry grass; tread ratio
+rally-tarmac-wet,105,brake,0.40,0.50,0.62,proxy,road tyres on dry grass; tread ratio
+rally-tarmac-dry,106,side,0.25,0.35,0.48,proxy,between dry and wet
+rally-tarmac-dry,106,brake,0.25,0.35,0.48,proxy,between dry and wet
+rally-tarmac-soft,106,side,0.25,0.35,0.48,proxy,between dry and wet
+rally-tarmac-soft,106,brake,0.25,0.35,0.48,proxy,between dry and wet
+rally-tarmac-dry,99,side,0.12,0.18,0.27,proxy,smooth over treaded on flooded clay
+rally-tarmac-dry,99,brake,0.12,0.18,0.27,proxy,smooth over treaded on flooded clay
+rally-tarmac-dry,115,side,0.12,0.18,0.27,proxy,smooth over treaded on flooded clay
+rally-tarmac-dry,115,brake,0.12,0.18,0.27,proxy,smooth over treaded on flooded clay
+rally-tarmac-soft,99,side,0.12,0.18,0.27,proxy,smooth over treaded on flooded clay
+rally-tarmac-soft,99,brake,0.12,0.18,0.27,proxy,smooth over treaded on flooded clay
+rally-tarmac-soft,115,side,0.12,0.18,0.27,proxy,smooth over treaded on flooded clay
+rally-tarmac-soft,115,brake,0.12,0.18,0.27,proxy,smooth over treaded on flooded clay
+rally-tarmac-wet,99,side,0.20,0.28,0.38,proxy,a road tyre on wet grass
+rally-tarmac-wet,99,brake,0.20,0.28,0.38,proxy,a road tyre on wet grass
+rally-tarmac-wet,115,side,0.20,0.28,0.38,proxy,a road tyre on wet grass
+rally-tarmac-wet,115,brake,0.20,0.28,0.38,proxy,a road tyre on wet grass
+rally-gravel-hard,129,side,0.50,0.65,0.85,proxy,dry soil verge
+rally-gravel-hard,129,brake,0.50,0.65,0.85,proxy,dry soil verge
+rally-gravel-soft,129,side,0.50,0.65,0.85,proxy,dry soil verge
+rally-gravel-soft,129,brake,0.50,0.65,0.85,proxy,dry soil verge
+rally-gravel-hard,130,side,0.30,0.42,0.60,proxy,wet soil
+rally-gravel-hard,130,brake,0.30,0.42,0.60,proxy,wet soil
+rally-gravel-soft,130,side,0.30,0.42,0.60,proxy,wet soil
+rally-gravel-soft,130,brake,0.30,0.42,0.60,proxy,wet soil
+rally-tarmac-dry,129,side,0.45,0.55,0.70,proxy,dry soil verge
+rally-tarmac-dry,129,brake,0.45,0.55,0.70,proxy,dry soil verge
+rally-tarmac-soft,129,side,0.45,0.55,0.70,proxy,dry soil verge
+rally-tarmac-soft,129,brake,0.45,0.55,0.70,proxy,dry soil verge
+rally-tarmac-wet,129,side,0.45,0.55,0.70,proxy,dry soil verge
+rally-tarmac-wet,129,brake,0.45,0.55,0.70,proxy,dry soil verge
+rally-tarmac-dry,130,side,0.10,0.20,0.35,proxy,wet soil
+rally-tarmac-dry,130,brake,0.10,0.20,0.35,proxy,wet soil
+rally-tarmac-soft,130,side,0.10,0.20,0.35,proxy,wet soil
+rally-tarmac-soft,130,brake,0.10,0.20,0.35,proxy,wet soil
+rally-tarmac-wet,130,side,0.20,0.31,0.47,inferred,between the near slick and the blocky tyre
+rally-tarmac-wet,130,brake,0.20,0.31,0.47,inferred,between the near slick and the blocky tyre
+rally-tarmac-dry,101,side,0.15,0.24,0.32,proxy,summer over winter tyres 0.40-0.63
+rally-tarmac-dry,101,brake,0.15,0.24,0.32,proxy,summer over winter tyres 0.40-0.63
+rally-tarmac-dry,117,side,0.15,0.24,0.32,proxy,summer over winter tyres 0.40-0.63
+rally-tarmac-dry,117,brake,0.15,0.24,0.32,proxy,summer over winter tyres 0.40-0.63
+rally-tarmac-soft,101,side,0.15,0.24,0.32,proxy,summer over winter tyres 0.40-0.63
+rally-tarmac-soft,101,brake,0.15,0.24,0.32,proxy,summer over winter tyres 0.40-0.63
+rally-tarmac-soft,117,side,0.15,0.24,0.32,proxy,summer over winter tyres 0.40-0.63
+rally-tarmac-soft,117,brake,0.15,0.24,0.32,proxy,summer over winter tyres 0.40-0.63
+rally-tarmac-wet,101,side,0.15,0.24,0.32,proxy,summer over winter tyres 0.40-0.63
+rally-tarmac-wet,101,brake,0.15,0.24,0.32,proxy,summer over winter tyres 0.40-0.63
+rally-tarmac-wet,117,side,0.15,0.24,0.32,proxy,summer over winter tyres 0.40-0.63
+rally-tarmac-wet,117,brake,0.15,0.24,0.32,proxy,summer over winter tyres 0.40-0.63
+rally-gravel-hard,101,side,0.22,0.30,0.40,proxy,30 truck tyres on packed snow
+rally-gravel-hard,101,brake,0.22,0.30,0.40,proxy,30 truck tyres on packed snow
+rally-gravel-hard,117,side,0.22,0.30,0.40,proxy,30 truck tyres on packed snow
+rally-gravel-hard,117,brake,0.22,0.30,0.40,proxy,30 truck tyres on packed snow
+rally-gravel-soft,101,side,0.22,0.30,0.40,proxy,30 truck tyres on packed snow
+rally-gravel-soft,101,brake,0.22,0.30,0.40,proxy,30 truck tyres on packed snow
+rally-gravel-soft,117,side,0.22,0.30,0.40,proxy,30 truck tyres on packed snow
+rally-gravel-soft,117,brake,0.22,0.30,0.40,proxy,30 truck tyres on packed snow
+rally-snow,101,side,0.69,0.77,0.85,inferred,WRC Arctic telemetry; stage times
+rally-snow,117,side,0.69,0.77,0.85,inferred,WRC Arctic telemetry; stage times
+rally-snow,103,side,0.40,0.58,0.75,proxy,packed level times 0.70
+rally-snow,103,brake,0.40,0.58,0.75,proxy,packed level times 0.70
+rally-snow,116,side,0.45,0.65,0.95,inferred,per stud; lap ratio; no measurement
+rally-snow,116,brake,0.45,0.65,0.95,inferred,per stud; lap ratio; no measurement
+rally-tarmac-dry,116,side,0.05,0.12,0.16,measured,summer tyres on smooth ice
+rally-tarmac-dry,116,brake,0.05,0.12,0.16,measured,summer tyres on smooth ice
+rally-tarmac-soft,116,side,0.05,0.12,0.16,measured,summer tyres on smooth ice
+rally-tarmac-soft,116,brake,0.05,0.12,0.16,measured,summer tyres on smooth ice
+rally-tarmac-wet,116,side,0.05,0.12,0.16,measured,summer tyres on smooth ice
+rally-tarmac-wet,116,brake,0.05,0.12,0.16,measured,summer tyres on smooth ice
+rally-gravel-hard,116,side,0.05,0.12,0.16,measured,summer tyres on smooth ice
+rally-gravel-hard,116,brake,0.05,0.12,0.16,measured,summer tyres on smooth ice
+rally-gravel-soft,116,side,0.05,0.12,0.16,measured,summer tyres on smooth ice
+rally-gravel-soft,116,brake,0.05,0.12,0.16,measured,summer tyres on smooth ice

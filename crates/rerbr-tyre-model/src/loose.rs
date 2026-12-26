@@ -58,7 +58,8 @@
 //! - The berm on gravel by the loose layer's depth ([`gravel_berm`]): the measured layers are 5 cm of graded gravel,
 //!   NGP's gravels 9-30 mm, and a thin layer on a firm bed leaves less to heap up. Linear from none to PLOUGH at
 //!   [`BERM_DEPTH`]: 1.09 at 15 mm, where Finland 2021's braking past 50 % wheel slip is 1.07-1.14 of its force at
-//!   22-32 % (0.72-0.89 against 0.67-0.78 g; note, "Straight braking"). Other soils keep PLOUGH.
+//!   22-32 % (0.72-0.89 against 0.67-0.78 g; note, "Straight braking"). Earth builds a small one ([`EARTH_PLOUGH`]) and grass
+//!   none: a locked tyre loses there ([`GRASS_PLOUGH`]).
 //!
 //! Ours: the smoothstep and its start at a braking slip of 0.8, no berm when driving, PLOUGH the published cars'
 //! 1.25-1.30, the berm linear in gravel's depth (two points: the 5 cm cars and Finland's road) and independent of
@@ -81,10 +82,60 @@ pub const BERM_DEPTH: f64 = 0.05;
 pub fn gravel_berm(depth: f64) -> f64 {
     (depth / BERM_DEPTH).clamp(0.0, 1.0)
 }
-/// The berm's rise at lock over the level, by the soil's shares: the `gravel` share's by its `depth` ([`gravel_berm`]),
-/// the `snow` share's ([`SNOW_PLOUGH`]), the rest's [`PLOUGH`]; each its own, so a blend is linear in them.
-fn berm_rise(gravel: f64, snow: f64, depth: f64) -> f64 {
-    (PLOUGH - 1.0) * (1.0 + (gravel_berm(depth) - 1.0) * gravel) + (SNOW_PLOUGH - PLOUGH) * snow
+/// A locked tyre's force over its level on earth (dirt, rough ground): a small wedge. A locked car tyre on dry dirt
+/// holds its force or still gains on it towards lock (Cabrera et al. 2018, Fig. 7c); no stop compares ABS with locked
+/// wheels on earth, 1.0-1.1 is `notes/tyre-realism.md`'s reading.
+pub const EARTH_PLOUGH: f64 = 1.05;
+
+/// The same on grass, dry and wet: the blades lubricate a sliding tyre, so it loses where gravel gains. NHTSA (SAE
+/// 1999-01-1287) stops on very wet grass with locked wheels at 0.70 of ABS, on dry grass at about its force; over the
+/// tyre's peak 0.8-0.9 dry and 0.6-0.8 wet (`notes/tyre-realism.md`).
+pub const GRASS_PLOUGH: [f64; 2] = [0.9, 0.7];
+
+/// What the wheel stands on: the shares of the patch's soil by kind (the rest is rough ground), its depth (m).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Soil {
+    pub gravel: f64,
+    pub snow: f64,
+    pub dirt: f64,
+    pub grass: f64,
+    pub depth: f64,
+}
+
+impl Soil {
+    /// The soil of a hit's two material classes, the second weighted `blend`, `depth` m deep.
+    pub fn new(classes: [u32; 2], blend: f32, depth: f64) -> Soil {
+        let share = |class| class_share(classes, blend, class);
+        Soil {
+            gravel: share(GRAVEL_CLASS),
+            snow: share(SNOW_CLASS),
+            dirt: share(DIRT_CLASS),
+            grass: share(GRASS_CLASS),
+            depth,
+        }
+    }
+}
+
+/// The locked tyre's rise over the level (below 0 a fall), by the soil's shares: the gravel share's by its depth
+/// ([`gravel_berm`]), snow's ([`SNOW_PLOUGH`]), grass's by the wetness `w` ([`GRASS_PLOUGH`]), the rest's
+/// [`EARTH_PLOUGH`]; each its own, so a blend is linear in them.
+fn berm_rise(soil: &Soil, w: f64) -> f64 {
+    let grass = GRASS_PLOUGH[0] + (GRASS_PLOUGH[1] - GRASS_PLOUGH[0]) * w.clamp(0.0, 1.0);
+    (PLOUGH - 1.0) * gravel_berm(soil.depth) * soil.gravel
+        + (SNOW_PLOUGH - 1.0) * soil.snow
+        + (grass - 1.0) * soil.grass
+        + (EARTH_PLOUGH - 1.0) * (1.0 - soil.gravel - soil.snow - soil.grass).max(0.0)
+}
+
+/// The factor on dirt's and snow's level at the layer's depth, linear between the two depths (m) and held past them.
+/// Dirt: packed earth holds near gravel's level and loose earth about two thirds of it (0.80-1.10 against 0.45-0.75;
+/// `notes/tyre-realism.md`), where NGP's Dirt_Soft (20 mm) is 0.90 of its Dirt_Hard (9 mm). Snow: the crews' levels
+/// are packed snow's, and tyres lose about a third on loose snow; NGP's deep snow (30 mm) is 0.96-0.98 of its shallow.
+pub const DIRT_DEPTH_LEVEL: [(f64, f64); 2] = [(0.009, 1.0), (0.020, 0.80)];
+pub const SNOW_DEPTH_LEVEL: [(f64, f64); 2] = [(0.013, 1.0), (0.030, 0.92)];
+
+fn depth_level([(d0, l0), (d1, l1)]: [(f64, f64); 2], depth: f64) -> f64 {
+    l0 + (l1 - l0) * ((depth - d0) / (d1 - d0)).clamp(0.0, 1.0)
 }
 /// The braking slip the berm starts to grow from (ours: near lock, where the tread stops rolling over the material).
 pub const BERM_FROM: f64 = 0.8;
@@ -232,14 +283,15 @@ pub const GRAVEL_LATERAL: f64 = 1.10;
 /// NGP's loosest gravel, and the level there over NGP's ([`gravel_depth_level`]).
 pub const GRAVEL_FIRM_DEPTH: f64 = 0.015;
 pub const GRAVEL_LOOSE_DEPTH: f64 = 0.030;
-pub const GRAVEL_LOOSE_LEVEL: f64 = 0.96;
+pub const GRAVEL_LOOSE_LEVEL: f64 = 0.88;
 
 /// Gravel's level over NGP's at the loose layer's `depth` (m), both axes: 1 to [`GRAVEL_FIRM_DEPTH`], linear to
 /// [`GRAVEL_LOOSE_LEVEL`] at [`GRAVEL_LOOSE_DEPTH`]. Under NGP's own values the i20 Coupe WRC brakes and corners 6 %
 /// lower on its loosest gravel than on the firm one (static friction 0.8925 to 0.865, and the slower rise); the six
 /// dry gravel rallies' saturated braking falls 5 to 14 % from Finland's (Estonia, Portugal, Sardegna, Acropolis,
-/// Safari). With this the loosest gravel is 10 % under the firm one, a user decision (2026-11-11): no more, to keep
-/// the stages near their authors' design. Ours: that a deeper loose layer is the lower road.
+/// Safari). At 0.96 (a user decision, 2026-11-11) the loosest gravel was 10 % under the firm one; at 0.88 it is 15 %,
+/// the far end of those rallies, and inside the 0.60-0.90 of a gravel tyre cornering on a deep loose layer, whose likely
+/// value is 0.75 (`notes/tyre-realism.md`, 2026-12-26). Ours: that a deeper loose layer is the lower road.
 pub fn gravel_depth_level(depth: f64) -> f64 {
     let t = ((depth - GRAVEL_FIRM_DEPTH) / (GRAVEL_LOOSE_DEPTH - GRAVEL_FIRM_DEPTH)).clamp(0.0, 1.0);
     1.0 + (GRAVEL_LOOSE_LEVEL - 1.0) * t
@@ -312,6 +364,10 @@ pub const GRAVEL_CLASS: u32 = 1;
 /// NGP's surface class of its snow materials (SnowOnGravel/SnowOnIce 101-103, 117-119, snowwalls).
 pub const SNOW_CLASS: u32 = 3;
 
+/// NGP's surface class of its dirt and rock materials (`Dirt_*`, `Rock_Small`), and of its grass (ice on hard ground).
+pub const DIRT_CLASS: u32 = 4;
+pub const GRASS_CLASS: u32 = 5;
+
 /// The share of surface class `class` in the wheel's blend of two materials of `classes`, the second weighted `blend`.
 pub fn class_share(classes: [u32; 2], blend: f32, class: u32) -> f64 {
     let is = |c: u32| if c == class { 1.0 } else { 0.0 };
@@ -332,16 +388,12 @@ fn shear_at_scales(fz: f64, mu: f64, sx: f64, sy: f64, s0x: f64, s0y: f64) -> f6
 }
 
 /// The steady loose-surface tyre (see the module): the brush's patch at NGP's levels times the grip, plus the berm.
-/// `gravel` is the share of the soil under the patch that takes gravel's shear law at the loose layer's
-/// `depth` (m); the rest takes the brush's. `snow` is the share at snow's levels ([`SNOW_LONGITUDINAL`],
-/// [`SNOW_LATERAL`]) whose berm is [`SNOW_PLOUGH`]; the rest's is [`PLOUGH`], on the gravel share times
-/// [`gravel_berm`]. `mu` is the directional friction including the berm (the force's limit).
+/// The soil's gravel share takes gravel's shear law at the loose layer's depth; the rest takes the brush's. The snow
+/// share is at snow's levels ([`SNOW_LONGITUDINAL`], [`SNOW_LATERAL`]). A locked wheel's rise or fall is each share's
+/// own ([`berm_rise`]). `mu` is the directional friction including it (the force's limit).
 /// The physical car's loose tyre: the gravel slopes follow the brush load laws.
-pub(crate) fn physical(x: &EvalInput, c: &Loose, gravel: f64, snow: f64, depth: f64) -> EvalOutput {
-    evaluate(x, c, gravel, snow, depth)
-}
-
-fn evaluate(x: &EvalInput, c: &Loose, gravel: f64, snow: f64, depth: f64) -> EvalOutput {
+pub(crate) fn physical(x: &EvalInput, c: &Loose, soil: &Soil) -> EvalOutput {
+    let &Soil { gravel, snow, dirt, depth, .. } = soil;
     let (vsx, vsy, vr) = brush::slip_velocities(x);
     let (sx, sy) = (vsx / vr, vsy / vr);
     let cal = &c.cal;
@@ -352,7 +404,10 @@ fn evaluate(x: &EvalInput, c: &Loose, gravel: f64, snow: f64, depth: f64) -> Eva
     let grip = (x.surf_static / cal.surf_s_cal)
         * (x.temp_grip / cal.temp_grip_cal)
         * gravel_damp_level(x.wetness, gravel)
-        * (1.0 + (gravel_depth_level(depth) - 1.0) * share);
+        * (1.0
+            + (gravel_depth_level(depth) - 1.0) * share
+            + (depth_level(DIRT_DEPTH_LEVEL, depth) - 1.0) * dirt
+            + (depth_level(SNOW_DEPTH_LEVEL, depth) - 1.0) * snow);
     let snow = snow.clamp(0.0, 1.0);
     let (mu_y, mu_x) = (
         ly * grip * (1.0 + (GRAVEL_LATERAL - 1.0) * share + (SNOW_LATERAL - 1.0) * snow),
@@ -421,8 +476,8 @@ fn evaluate(x: &EvalInput, c: &Loose, gravel: f64, snow: f64, depth: f64) -> Eva
     let start = (full / (1.0 + full)).max(BERM_FROM);
     let b = braking_slip(vsx, x.vx);
     let t = if start < 1.0 { ((b - start) / (1.0 - start)).clamp(0.0, 1.0) } else { 0.0 };
-    let berm = berm_rise(share, snow, depth) * t * t * (3.0 - 2.0 * t);
-    if berm > 0.0 && s_abs > 0.0 {
+    let berm = berm_rise(soil, x.wetness) * t * t * (3.0 - 2.0 * t);
+    if berm != 0.0 && s_abs > 0.0 {
         let per_s = berm * out.mu * x.fz / s_abs;
         out.kx += per_s;
         out.ky += per_s;
@@ -462,6 +517,11 @@ fn cal_input(cal: &Calibration, v: f64, alpha: f64) -> EvalInput {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    /// A layer of `depth` m with these shares of gravel and snow, the rest neither.
+    pub(crate) fn soil(gravel: f64, snow: f64, depth: f64) -> Soil {
+        Soil { gravel, snow, depth, ..Soil::default() }
+    }
 
     /// A loose tyre with round numbers (not NGP's): peaks 0.9 / 0.85 at 2 kN, 0.85 / 0.84 at 4 kN, 0.8 / 0.83 at 6 kN,
     /// cornering stiffness 9 per rad of load at 4 kN.
@@ -514,7 +574,7 @@ pub(crate) mod tests {
             surf_kinetic: grip,
             ..cal_input(&c.cal, v, a)
         };
-        physical(&x, c, gravel, 0.0, DEEP)
+        physical(&x, c, &soil(gravel, 0.0, DEEP))
     }
 
     #[test]
@@ -591,7 +651,7 @@ pub(crate) mod tests {
                 wetness: w,
                 ..cal_input(&c.cal, 15.0, r)
             };
-            physical(&x, &c, 1.0, 0.0, DEEP).fy.abs() / peak
+            physical(&x, &c, &soil(1.0, 0.0, DEEP)).fy.abs() / peak
         };
         // Coutermarsh & Shoop's wet gravel over its maximum at 2.5/5/10/15° (Fig. 15): 0.23/0.40/0.65/0.79.
         for (a, wet) in [(2.5, 0.23), (5.0, 0.40), (10.0, 0.65), (15.0, 0.79)] {
@@ -615,12 +675,12 @@ pub(crate) mod tests {
         let c = loose();
         let side = |depth: f64, g: f64| {
             let x = EvalInput { vx: 0.0, vy: 15.0, spin: 0.0, radius: 0.3, ..cal_input(&c.cal, 15.0, 0.0) };
-            physical(&x, &c, g, 0.0, depth).fy.abs() / 4000.0
+            physical(&x, &c, &soil(g, 0.0, depth)).fy.abs() / 4000.0
         };
         let brake = |depth: f64, g: f64| {
             let x =
                 EvalInput { vx: -15.0, vy: 0.0, spin: 0.25 * 15.0 / 0.3, radius: 0.3, ..cal_input(&c.cal, 15.0, 0.0) };
-            physical(&x, &c, g, 0.0, depth).fx.abs() / 4000.0
+            physical(&x, &c, &soil(g, 0.0, depth)).fx.abs() / 4000.0
         };
         assert!((side(0.015, 1.0) / side(0.015, 0.0) - GRAVEL_LATERAL).abs() < 1e-3);
         assert!((side(0.03, 1.0) / side(0.03, 0.0) - GRAVEL_LATERAL * GRAVEL_LOOSE_LEVEL).abs() < 1e-3);
@@ -643,7 +703,7 @@ pub(crate) mod tests {
         let locked = |w: f64, mu: f64, gravel: f64| {
             let x =
                 EvalInput { spin: 0.0, wetness: w, surf_static: mu, surf_kinetic: mu, ..cal_input(&c.cal, 15.0, 0.0) };
-            physical(&x, &c, gravel, 1.0 - gravel, DEEP).fx
+            physical(&x, &c, &soil(gravel, 1.0 - gravel, DEEP)).fx
         };
         assert!((locked(0.25, 0.925, 1.0) / locked(0.0, 1.0, 1.0) - 1.0).abs() < 1e-12);
         assert_eq!(locked(0.25, 0.925, 0.0), locked(0.0, 0.925, 0.0));
@@ -679,7 +739,8 @@ pub(crate) mod tests {
             }
         };
         let fy = |a: f64, depth: f64| {
-            physical(&x(a), &c, 1.0, 0.0, depth).fy.abs() / (0.85 * GRAVEL_LATERAL * gravel_depth_level(depth) * 4000.0)
+            physical(&x(a), &c, &soil(1.0, 0.0, depth)).fy.abs()
+                / (0.85 * GRAVEL_LATERAL * gravel_depth_level(depth) * 4000.0)
         };
         assert!(fy(5.0, 0.009) > fy(5.0, 0.0175) && fy(5.0, 0.0175) > fy(5.0, DEEP));
         assert!(fy(40.0, 0.009) > 0.999 && fy(40.0, DEEP) > 0.999);
@@ -708,7 +769,7 @@ pub(crate) mod tests {
         // the brush load law, Fz^M_CY between loads.
         let slope = |fz: f64| {
             let x = input(fz, 0.5);
-            physical(&x, &c, 1.0, 0.0, DEEP).fy.abs() / 0.5f64.to_radians()
+            physical(&x, &c, &soil(1.0, 0.0, DEEP)).fy.abs() / 0.5f64.to_radians()
         };
         let ratio = slope(6000.0) / slope(2000.0);
         let want = libm::pow(3.0, M_CY);
@@ -729,7 +790,7 @@ pub(crate) mod tests {
                 assert!(f - last < 0.025 * peak, "{v} {k}");
                 last = f;
             }
-            assert!((fx(-1.0) / peak - PLOUGH).abs() < 1e-9, "{v}");
+            assert!((fx(-1.0) / peak - EARTH_PLOUGH).abs() < 1e-9, "{v}");
             // Flat at the peak from the full slide to BERM_FROM.
             assert!((fx(-0.5) / peak - 1.0).abs() < 1e-9 && (fx(-BERM_FROM) / peak - 1.0).abs() < 1e-9, "{v}");
             // Driving: flat at the peak, no berm.
@@ -743,17 +804,18 @@ pub(crate) mod tests {
         let c = loose();
         let locked = |snow: f64| {
             let x = EvalInput { spin: 0.0, surf_static: 0.9, surf_kinetic: 0.9, ..cal_input(&c.cal, 15.0, 0.0) };
-            physical(&x, &c, 0.0, snow, 0.0).fx / (0.84 * 0.9 * 4000.0)
+            physical(&x, &c, &soil(0.0, snow, 0.0)).fx / (0.84 * 0.9 * 4000.0)
         };
         assert!((locked(1.0) - SNOW_PLOUGH * SNOW_LONGITUDINAL).abs() < 1e-9);
-        let half = (PLOUGH + SNOW_PLOUGH) / 2.0 * (1.0 + SNOW_LONGITUDINAL) / 2.0;
+        let half = (EARTH_PLOUGH + SNOW_PLOUGH) / 2.0 * (1.0 + SNOW_LONGITUDINAL) / 2.0;
         assert!((locked(0.5) - half).abs() < 1e-9);
-        assert!((locked(0.0) - PLOUGH).abs() < 1e-9);
+        assert!((locked(0.0) - EARTH_PLOUGH).abs() < 1e-9);
         // A blend of gravel and snow takes each share's rise: linear in the shares.
-        let (g, sn) = (berm_rise(1.0, 0.0, 0.015), berm_rise(0.0, 1.0, 0.015));
+        let rise = |gravel: f64, snow: f64| berm_rise(&soil(gravel, snow, 0.015), 0.0);
+        let (g, sn) = (rise(1.0, 0.0), rise(0.0, 1.0));
         assert!((g - (PLOUGH - 1.0) * gravel_berm(0.015)).abs() < 1e-12 && (sn - (SNOW_PLOUGH - 1.0)).abs() < 1e-12);
-        assert!((berm_rise(0.5, 0.5, 0.015) - (g + sn) / 2.0).abs() < 1e-12);
-        assert!((berm_rise(0.25, 0.25, 0.015) - (g + sn + 2.0 * (PLOUGH - 1.0)) / 4.0).abs() < 1e-12);
+        assert!((rise(0.5, 0.5) - (g + sn) / 2.0).abs() < 1e-12);
+        assert!((rise(0.25, 0.25) - (g + sn + 2.0 * (EARTH_PLOUGH - 1.0)) / 4.0).abs() < 1e-12);
     }
 
     #[test]
@@ -762,7 +824,7 @@ pub(crate) mod tests {
         let at = |kappa: f64, alpha: f64, snow: f64, surf: f64| {
             let free = cal_input(&c.cal, 15.0, alpha);
             let x = EvalInput { spin: (1.0 - kappa) * free.spin, surf_static: surf, ..free };
-            physical(&x, &c, 0.0, snow, 0.0)
+            physical(&x, &c, &soil(0.0, snow, 0.0))
         };
         // The slip stiffness at no slip is the one patch's; the force at 10 % of braking slip is not.
         assert!((at(1e-6, 0.0, 1.0, 1.0).kx / at(1e-6, 0.0, 0.0, 1.0).kx - 1.0).abs() < 1e-4);
@@ -784,7 +846,7 @@ pub(crate) mod tests {
         // Both slides whole (the held snow's patch too) and short of the berm: the force is the level along the wheel.
         let at = |spin_over_v: f64, snow: f64| {
             let free = cal_input(&c.cal, 15.0, 0.0);
-            physical(&EvalInput { spin: spin_over_v * free.spin, ..free }, &c, 0.0, snow, 0.0).fx.abs()
+            physical(&EvalInput { spin: spin_over_v * free.spin, ..free }, &c, &soil(0.0, snow, 0.0)).fx.abs()
         };
         let ratio = |snow: f64| at(2.0, snow) / at(0.5, snow);
         assert!((ratio(1.0) - SNOW_DRIVING).abs() < 1e-9, "{}", ratio(1.0));
@@ -797,16 +859,41 @@ pub(crate) mod tests {
         let c = loose();
         let side = |snow: f64| {
             let x = EvalInput { vx: 0.0, vy: 15.0, spin: 0.0, radius: 0.3, ..cal_input(&c.cal, 15.0, 0.0) };
-            physical(&x, &c, 0.0, snow, 0.013).fy.abs()
+            physical(&x, &c, &soil(0.0, snow, 0.013)).fy.abs()
         };
         let brake = |snow: f64| {
             let x =
                 EvalInput { vx: -15.0, vy: 0.0, spin: 0.5 * 15.0 / 0.3, radius: 0.3, ..cal_input(&c.cal, 15.0, 0.0) };
-            physical(&x, &c, 0.0, snow, 0.013).fx.abs()
+            physical(&x, &c, &soil(0.0, snow, 0.013)).fx.abs()
         };
         assert!((side(1.0) / side(0.0) - SNOW_LATERAL).abs() < 1e-9);
         assert!((side(0.5) / side(0.0) - (1.0 + SNOW_LATERAL) / 2.0).abs() < 1e-9);
         assert!((brake(1.0) / brake(0.0) - SNOW_LONGITUDINAL).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_locked_wheel_loses_on_grass_and_more_on_wet_grass() {
+        let c = loose();
+        let brake = |kappa: f64, w: f64| {
+            let free = cal_input(&c.cal, 15.0, 0.0);
+            let x = EvalInput { spin: (1.0 - kappa) * free.spin, wetness: w, ..free };
+            physical(&x, &c, &Soil::new([GRASS_CLASS; 2], 0.0, 0.02)).fx
+        };
+        for (w, kept) in [(0.0, 0.9), (0.5, 0.8), (1.0, 0.7)] {
+            assert!((brake(1.0, w) / brake(0.5, w) - kept).abs() < 1e-9, "{w}");
+        }
+    }
+
+    #[test]
+    fn loose_dirt_and_deep_snow_hold_less_than_packed() {
+        let c = loose();
+        let side = |class: u32, depth: f64| {
+            let x = EvalInput { vx: 0.0, vy: 15.0, spin: 0.0, radius: 0.3, ..cal_input(&c.cal, 15.0, 0.0) };
+            physical(&x, &c, &Soil::new([class; 2], 0.0, depth)).fy.abs()
+        };
+        assert!((side(DIRT_CLASS, 0.02) / side(DIRT_CLASS, 0.009) - 0.80).abs() < 1e-9);
+        assert!((side(SNOW_CLASS, 0.03) / side(SNOW_CLASS, 0.013) - 0.92).abs() < 1e-9);
+        assert_eq!(side(0, 0.03), side(0, 0.009));
     }
 
     #[test]
@@ -815,12 +902,12 @@ pub(crate) mod tests {
         let locked = |gravel: f64, depth: f64| {
             let x = EvalInput { spin: 0.0, surf_static: 1.0, surf_kinetic: 1.0, ..cal_input(&c.cal, 15.0, 0.0) };
             let level = GRAVEL_LONGITUDINAL * gravel_depth_level(depth);
-            physical(&x, &c, gravel, 0.0, depth).fx / (0.84 * 4000.0 * (1.0 + (level - 1.0) * gravel))
+            physical(&x, &c, &soil(gravel, 0.0, depth)).fx / (0.84 * 4000.0 * (1.0 + (level - 1.0) * gravel))
         };
         assert!((locked(1.0, 0.015) - 1.09).abs() < 1e-9);
         assert!((locked(1.0, BERM_DEPTH) - PLOUGH).abs() < 1e-9 && (locked(1.0, 0.08) - PLOUGH).abs() < 1e-9);
-        assert!((locked(0.0, 0.015) - PLOUGH).abs() < 1e-9);
-        assert!((locked(0.5, 0.015) - (1.09 + PLOUGH) / 2.0).abs() < 1e-9);
+        assert!((locked(0.0, 0.015) - EARTH_PLOUGH).abs() < 1e-9);
+        assert!((locked(0.5, 0.015) - (1.09 + EARTH_PLOUGH) / 2.0).abs() < 1e-9);
     }
 
     #[test]
@@ -831,13 +918,13 @@ pub(crate) mod tests {
             let locked = on(&c, 4000.0, 15.0, a, -1.0, 1.0, gravel);
             let free = on(&c, 4000.0, 15.0, a, 0.0, 1.0, gravel);
             assert!(locked.fy.abs() < free.fy.abs(), "{a}");
-            // PLOUGH mu sin(alpha), mu along the sliding velocity between the axes' peaks.
+            // The locked level times sin(alpha), mu along the sliding velocity between the axes' peaks.
             let share = locked.fy.abs() / locked.fx.hypot(locked.fy);
             assert!((share - a.to_radians().sin()).abs() < 1e-9, "{a}");
             assert!((locked.fx.hypot(locked.fy) / (locked.mu * 4000.0) - 1.0).abs() < 1e-9, "{a}");
         }
         let ratio = at(&c, 4000.0, 15.0, 35.0, -1.0, 1.0).fy.abs() / peak;
-        assert!((0.7..0.78).contains(&ratio), "{ratio}");
+        assert!((ratio - EARTH_PLOUGH * 35f64.to_radians().sin()).abs() < 0.01, "{ratio}");
     }
 
     #[test]
@@ -845,8 +932,8 @@ pub(crate) mod tests {
         let c = loose();
         // Locked, the berm fades out over the last V_MIN of speed; stopped, nothing.
         let locked = |v: f64| at(&c, 4000.0, v, 0.0, -1.0, 1.0).fx / (0.84 * 4000.0);
-        assert!((locked(0.5) - PLOUGH).abs() < 1e-9);
-        assert!(locked(0.45) < PLOUGH && locked(0.45) > 1.0);
+        assert!((locked(0.5) - EARTH_PLOUGH).abs() < 1e-9);
+        assert!(locked(0.45) < EARTH_PLOUGH && locked(0.45) > 1.0);
         assert_eq!(locked(0.25), 1.0);
         assert!(locked(0.01) < 0.3 && locked(0.01) > 0.0);
         let stopped = at(&c, 4000.0, 0.0, 0.0, 0.0, 1.0);

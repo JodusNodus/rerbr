@@ -66,8 +66,8 @@ pub struct BrushData {
     pub surface_kinetic: f64,
     pub thin_film_loss: f64,
     pub design_wetness: f64,
-    pub class_friction: [f64; 6],
-    pub class_wet_slope: [f64; 6],
+    pub class_friction: [f64; 7],
+    pub class_wet_slope: [f64; 7],
 }
 
 /// The loose tyre's data: NGP-class peak friction over the load as a share of `fz0`.
@@ -272,7 +272,7 @@ mod tests {
             assert!(t.kinds.contains(&kind), "{kind}");
             let b = t.build(&t.reference_size());
             assert!((b.compound.calibration.fz0 - t.reference_load).abs() < 1e-9);
-            assert_eq!(b.loose.is_some(), t.name.contains("gravel") || t.name.contains("snow"));
+            assert!(b.loose.is_some(), "{}", t.name);
         }
         assert_eq!(for_kind(1).name, "rally-tarmac-soft");
         assert_eq!(for_kind(3).name, "rally-gravel-hard");
