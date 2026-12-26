@@ -230,9 +230,22 @@ pub struct Engine {
     /// stays in the namespace, packed with bits that are not this engine's meaning).
     #[serde(default)]
     pub turbo: Option<bool>,
+    /// What holds the idle, where it is known; absent, the engine model takes it from the car's year.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub idle_control: Option<IdleControl>,
     /// Engine mass, kg.
     #[serde(default)]
     pub mass: Option<f64>,
+}
+
+/// What holds an engine's idle.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IdleControl {
+    /// A control unit's idle air and spark.
+    Ecu,
+    /// A fixed throttle stop: carburettors, mechanical injection.
+    Stop,
 }
 
 /// The gearbox, final drive and what the engine's power loses on the way.
@@ -1571,6 +1584,7 @@ impl Car {
                 inlet_area: None,
                 torque_cut: None,
                 turbo: None,
+                idle_control: None,
                 mass: v1.engine.mass,
             },
             driveline: Driveline {

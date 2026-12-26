@@ -39,7 +39,7 @@ fn main() {
         let (Some(group), Some(year)) = (parts.next(), parts.next().and_then(|y| y.parse().ok())) else {
             panic!("{q}: class:GROUP:YEAR");
         };
-        let car = Car { folder: String::new(), group: Some(group.to_owned()), year: Some(year) };
+        let car = Car { group: Some(group.to_owned()), year: Some(year), ..Car::default() };
         let mm = class::classify(&car, true).restrictor.map_or(0.0, |d| d * 1000.0);
         println!("{q}:restrictor_mm {mm}");
     }

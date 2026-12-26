@@ -57,6 +57,8 @@ pub struct Car {
     pub group: Option<String>,
     /// The car's year (`cars_data.json` `year`).
     pub year: Option<u32>,
+    /// What holds its idle, where the car's own data say; else [`class::classify`]'s rule.
+    pub idle: Option<class::Idle>,
 }
 
 /// One physics step's inputs, as NGP's engine wrapper reads them while the engine runs.

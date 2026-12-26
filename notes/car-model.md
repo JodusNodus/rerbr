@@ -173,6 +173,7 @@ entered the core; it stays verbatim in `ngp.*`):
 | `steering.steering_wheel_lock_rad`, `rack_travel_per_turn` | `MaxSteeringLock` (also the default setups'), `SteeringRackRatio` | turns x 2π (rad, one side); as is (m per turn) |
 | `engine.torque` (rpm, N·m, 16 knots) | `Tq_NN_RPM_NGP`, `Tq_NN_NGP` x `MaxTorque_NGP` (r_) | shape x peak; back: peak = largest knot (claimed only if the shape peaks at 1) |
 | `engine.idle_rpm`, `rev_limit_rpm`, `inertia` | `IdleRPM_NGP` (r_), `RPMLimit`, `EngineInertia` | as is |
+| `engine.idle_control` (`ecu`, `stop`) | none | ours: what holds the idle, where the car's year (an ECU from 1987) says it wrong: the K-Jetronic Golf |
 | `engine.displacement` | `CylinderVolume_NGP` (common, `Engine`) | x4 / /4 (`Conv::Quarter`, exact in binary) |
 | `driveline.efficiency`, `gearbox_inertia` | `DriveTrainLoss_NGP` (r_), `GearBoxInertiaIn/Out` | 1 - x/100; as is |
 | `brakes.pad_friction` | `MidBrakeTempCOF_NGP` | as is (the pad's friction at working temperature, as the AC adapter used it) |

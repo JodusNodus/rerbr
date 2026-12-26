@@ -512,7 +512,14 @@ mod tests {
         }
 
         fn surface(&self, tag: u32) -> SurfaceRead {
-            SurfaceRead { class: tag, friction_static: 1.0, friction_kinetic: 1.0, wetness: 0.0 }
+            SurfaceRead {
+                class: tag,
+                friction_static: 1.0,
+                friction_kinetic: 1.0,
+                wetness: 0.0,
+                soil_depth: 0.0,
+                resistance: 0.0,
+            }
         }
 
         fn ground_triangles(&self, _: [f32; 3], _: [f32; 3], out: &mut Vec<[[f32; 3]; 3]>) {

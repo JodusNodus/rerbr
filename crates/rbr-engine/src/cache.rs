@@ -193,7 +193,7 @@ variants!(Actuation { Cable = 0, Dbw = 1 });
 variants!(Intake { Single = 0, PerCylinder = 1 });
 variants!(Idle { Ecu = 0, Stop = 1 });
 
-record!(Car { folder, group, year });
+record!(Car { folder, group, year, idle });
 record!(Params {
     torque_knots,
     max_torque,
