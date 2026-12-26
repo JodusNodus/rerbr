@@ -926,7 +926,8 @@ impl Car {
                         let over = (at.deflection - carried).max(0.0);
                         self.wheels[i].give = obstacle::yielded(self.wheels[i].give, push_body, over);
                     }
-                    if matches!(obstacle, WheelObstacle::Tread(_))
+                    // Pushed more across the axle than along it, the tyre is crushed as on the road.
+                    if at.normal.dot(axle).abs() < std::f32::consts::FRAC_1_SQRT_2
                         && self.tyres[i].pinch(at.deflection, c.radius, f32::INFINITY) > 0.0
                     {
                         crushed = true;

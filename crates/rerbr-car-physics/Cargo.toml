@@ -20,6 +20,8 @@ rbr-ngp-car = { path = "../rbr-ngp-car" }
 rbr-formats = { path = "../rbr-formats" }
 # The handling probe example runs the closeness tests' manoeuvres on the car.
 rerbr-car-tests = { path = "../rerbr-car-tests" }
+# What stands against a wheel, found as the host does.
+rerbr-contacts = { path = "../rerbr-contacts" }
 
 [lib]
 name = "rerbr_car_physics"

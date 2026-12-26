@@ -4,7 +4,9 @@
 //!
 //! The obstacle meets the tread (the point of it nearest the axle, within the tyre's width) or one of the wheel's faces
 //! (its point furthest past the face, within the tread's circle), whichever the wheel's way took it past last. A contact
-//! keeps its kind while it lasts, so a kerb the wheel climbs is not turned into a push along the axle on the way.
+//! keeps its kind while it lasts, so a kerb the wheel climbs is not turned into a push along the axle on the way. A flat
+//! face the wheel's shoulder runs into at an angle (a wall it brushes) pushes it off along the face's own normal, where
+//! that is the shorter way out: the tread's way out of a wall alongside is back and up.
 
 use glam::Vec3;
 use rerbr_car_contract::{WheelDisc, WheelObstacle};
@@ -14,6 +16,10 @@ use crate::Source;
 
 /// Two obstacles that push a wheel within this angle's cosine of each other are one: the deeper (a wall's two triangles).
 const SAME_PUSH: f32 = 0.7;
+/// A flat face turned less than this (the sine) from the tread is the tread's to meet: some 10 degrees.
+const SHOULDER: f32 = 0.17;
+/// A push within this angle's cosine of the axle is the wheel's own face's: some 3 degrees.
+const ALONGSIDE: f32 = 0.9986;
 
 /// One obstacle and what it is part of.
 pub type Against = (Source, WheelObstacle);
@@ -52,17 +58,32 @@ pub fn against(wheel: &WheelDisc, dt: f32, held: &[Against], faces: &[Hull], sce
         .filter(|f| f.planes[0].0.dot(centre) > f.planes[0].1)
         .map(|f| (Source::Ground(0), f));
     let hulls = scenery.near(low, high).into_iter().map(|(k, h)| (Source::Hull(k), h));
-    let mut found: Vec<(f32, Vec3, Against)> = grounds
+    let mut found: Vec<(f32, Vec3, &Hull, Against)> = grounds
         .chain(hulls)
         .filter_map(|(source, solid)| {
             let was = held.iter().find(|(s, _)| *s == source).map(|(_, o)| o);
-            let (depth, push, obstacle) = frame.meet(solid, was)?;
-            (depth > -reach).then_some((depth, push, (source, obstacle)))
+            let (depth, push, obstacle) = frame.meet(solid, was, reach)?;
+            (depth > -reach).then_some((depth, push, solid, (source, obstacle)))
         })
         .collect();
+    // What lies behind a face the wheel is pushed off is met by that push already (the wall's next triangle or panel).
+    let walls: Vec<(Vec3, f32)> = found
+        .iter()
+        .filter_map(|&(_, _, _, (_, o))| match o {
+            WheelObstacle::Face { at, normal, .. } => {
+                let n = Vec3::from_array(normal);
+                Some((n, n.dot(Vec3::from_array(at)) + 0.01))
+            }
+            _ => None,
+        })
+        .collect();
+    found.retain(|&(_, _, solid, (_, o))| {
+        matches!(o, WheelObstacle::Face { .. })
+            || !walls.iter().any(|&(n, d)| solid.vertices.iter().all(|v| n.dot(*v) <= d))
+    });
     found.sort_by(|a, b| b.0.total_cmp(&a.0));
     let mut out: Vec<(Vec3, Against)> = Vec::new();
-    for (_, push, against) in found {
+    for (_, push, _, against) in found {
         if out.iter().all(|(p, _)| p.dot(push) < SAME_PUSH) {
             out.push((push, against));
         }
@@ -103,22 +124,35 @@ impl Frame<'_> {
             .is_none_or(|(at, n)| Vec3::from_array(n).dot(p - Vec3::from_array(at)) > WheelObstacle::STANDS)
     }
 
-    /// How `solid` meets the wheel; `held` is how it met it at the last step.
-    fn meet(&self, solid: &Hull, held: Option<&WheelObstacle>) -> Option<Meeting> {
+    /// How `solid` meets the wheel, or will within `reach`; `held` is how it met it at the last step.
+    fn meet(&self, solid: &Hull, held: Option<&WheelObstacle>, reach: f32) -> Option<Meeting> {
         let points: Vec<Vec3> = solid.vertices.iter().map(|&v| self.local(v)).collect();
         let tread = self.tread(solid, &points);
         let side = self.side(solid, &points);
-        match (tread, side) {
+        let kept =
+            |c: &Meeting| c.0 > 0.0 && held.is_some_and(|h| std::mem::discriminant(h) == std::mem::discriminant(&c.2));
+        let edge = match (tread, side) {
             (Some(t), Some(s)) => {
-                let kept = |c: &Meeting| {
-                    c.0 > 0.0 && held.is_some_and(|h| std::mem::discriminant(h) == std::mem::discriminant(&c.2))
-                };
                 // The prism the faces are cut to is around the tread's circle: past it and clear of the tread is a gap.
                 let clear = t.0 <= 0.0 && s.0 > 0.0;
                 Some(if clear || kept(&t) || !kept(&s) && self.since(&t) <= self.since(&s) { t } else { s })
             }
             (t, s) => t.or(s),
+        }?;
+        if edge.0 <= -reach {
+            return None;
         }
+        let Some(face) = self.face(solid, reach, edge.0.abs()) else { return Some(edge) };
+        // The face is a shorter way out than the edge's, or a nearer gap.
+        let shorter = |share: f32| face.0 * edge.0 >= 0.0 && face.0.abs() < share * edge.0.abs();
+        let takes = match edge.2 {
+            WheelObstacle::Side { .. } => shorter(1.0) && face.1.dot(edge.1) < ALONGSIDE,
+            // An obstacle the tread ran into keeps it, but for one the wheel would slip off to the side: the tread's way out
+            // of a wall alongside is many times the wall's.
+            _ if kept(&edge) => shorter(0.5),
+            _ => shorter(1.0) && (kept(&face) || shorter(0.5) || self.since(&face) <= 2.0 * self.since(&edge)),
+        };
+        Some(if takes { face } else { edge })
     }
 
     /// How long the wheel has been past `meeting`'s side of the obstacle, s: the obstacle was met through the side it came
@@ -234,6 +268,85 @@ impl Frame<'_> {
             (inner, self.axes[0], WheelObstacle::Side { at: middle(high, &|p| p.x + half), outer: false })
         })
     }
+
+    /// Against a flat face of the solid turned to the wheel: the wheel's own nearer face (its rim is the shoulder) cut to
+    /// the solid, as far as its deepest point has to go along the normal to leave it. Of several faces the shortest way,
+    /// where it is shorter than `least`.
+    fn face(&self, solid: &Hull, reach: f32, mut least: f32) -> Option<Meeting> {
+        const RIM: usize = 16;
+        let (axle, radius) = (self.axes[0], self.wheel.radius);
+        // About the wheel's centre, world axes.
+        let planes: Vec<(Vec3, f32)> = solid.planes.iter().map(|&(n, d)| (n, d - n.dot(self.centre))).collect();
+        let ground = self.wheel.ground.map(|(at, n)| {
+            let n = Vec3::from_array(n);
+            (-n, n.dot(self.centre - Vec3::from_array(at)) - WheelObstacle::STANDS)
+        });
+        let turns: [(f32, f32); RIM] =
+            std::array::from_fn(|r| libm::sincosf(std::f32::consts::TAU / RIM as f32 * r as f32));
+        let (mut shape, mut spare) = (Vec::with_capacity(2 * RIM), Vec::with_capacity(2 * RIM));
+        let mut best = None;
+        'faces: for (k, &(n, d)) in planes.iter().enumerate() {
+            let lean = n.dot(axle);
+            if d >= 0.0 || lean.abs() < SHOULDER {
+                continue;
+            }
+            let near = -axle * (self.wheel.half_width * lean.signum());
+            let down = (axle * lean - n).try_normalize().unwrap_or(self.axes[1]);
+            let across = axle.cross(down);
+            // Moved up to the solid by the reach, so that one not touched yet is found at its gap.
+            shape.clear();
+            shape.extend(turns.iter().map(|&(s, c)| near + (down * c + across * s) * radius - n * reach));
+            // The solid's far side does not count: a triangle has no thickness.
+            let sides =
+                planes.iter().enumerate().filter(|&(j, (m, _))| j != k && m.dot(n) > -0.5).map(|(_, side)| side);
+            for &(m, d) in ground.iter().chain(sides) {
+                clip(&mut shape, &mut spare, m, d);
+            }
+            let out = |p: Vec3| {
+                let way = |&(m, d): &(Vec3, f32)| (m.dot(n) > 1e-3).then(|| (d - m.dot(p)) / m.dot(n));
+                planes.iter().filter_map(way).fold(f32::MAX, f32::min) - reach
+            };
+            let mut depth = -reach;
+            for &p in &shape {
+                depth = depth.max(out(p));
+                if depth >= least {
+                    continue 'faces;
+                }
+            }
+            if depth <= -reach {
+                continue;
+            }
+            least = depth;
+            let (sum, weight) = shape.iter().fold((Vec3::ZERO, 0.0), |(sum, weight), &p| {
+                // Not touching yet, the point that will first.
+                let w = if depth > 0.0 { out(p).max(0.0) } else { f32::from(u8::from(out(p) >= depth)) };
+                (sum + p * w, weight + w)
+            });
+            let middle = sum / weight;
+            let at = self.centre + middle + n * (d - n.dot(middle));
+            best = Some((depth, n, WheelObstacle::Face { at: at.to_array(), normal: n.to_array(), reach: depth - d }));
+        }
+        best
+    }
+}
+
+/// Cuts the convex polygon `shape` to `n . p <= d`; `spare` is scratch.
+fn clip(shape: &mut Vec<Vec3>, spare: &mut Vec<Vec3>, n: Vec3, d: f32) {
+    if shape.iter().all(|p| n.dot(*p) <= d) {
+        return;
+    }
+    spare.clear();
+    for (k, &p) in shape.iter().enumerate() {
+        let q = shape[(k + 1) % shape.len()];
+        let (past, next) = (n.dot(p) - d, n.dot(q) - d);
+        if past <= 0.0 {
+            spare.push(p);
+        }
+        if past * next < 0.0 {
+            spare.push(p.lerp(q, past / (past - next)));
+        }
+    }
+    std::mem::swap(shape, spare);
 }
 
 /// The point of the segment `a..b` nearest the origin.
@@ -444,5 +557,68 @@ mod tests {
             let found = only(against(&w, 1.0 / 720.0, &[], &[], &post));
             assert!(matches!(found, WheelObstacle::Side { outer: true, .. }), "{away} {down}: {found:?}");
         }
+    }
+
+    /// The wall `x = 0` from the ground to `high`, facing the wheel (-x), as the ground mesh's two triangles.
+    fn wall(high: f32) -> Vec<Hull> {
+        let (near, far) = ([0.0, 5.0, 0.0], [0.0, -5.0, 0.0]);
+        let up = |p: [f32; 3]| [p[0], p[1], high];
+        [[near, up(far), far], [near, up(near), up(far)]].map(|t| face(&t).unwrap()).to_vec()
+    }
+
+    /// A wheel heading `deg` into the wall at `v` whose shoulder is `deep` past it.
+    fn heading(deg: f32, deep: f32, v: f32) -> WheelDisc {
+        let (s, c) = deg.to_radians().sin_cos();
+        let mut w = wheel(deep - HALF * c - RADIUS * s, 0.0, 0.0);
+        (w.axle, w.velocity) = ([c, s, 0.0], [v * s, -v * c, 0.0]);
+        w
+    }
+
+    #[test]
+    fn a_wall_met_at_an_angle_pushes_the_wheel_straight_off_it() {
+        let faces = wall(1.0);
+        assert!(faces.iter().all(|f| (f.planes[0].0 + Vec3::X).length() < 1e-6));
+        let solid = block([0.0, -5.0, -0.5], [1.0, 5.0, 1.0]);
+        for deg in [4.0f32, 8.0, 15.0, 30.0, 45.0, 60.0] {
+            for (faces, scenery) in [(&faces[..], &Scenery::default()), (&[][..], &solid)] {
+                let mut held = Vec::new();
+                for deep in [-0.0004, 0.001, 0.01, 0.03] {
+                    let w = heading(deg, deep, 8.0);
+                    held = against(&w, 1.0 / 720.0, &held, faces, scenery);
+                    let WheelObstacle::Face { at, normal, reach } = only(held.clone()) else {
+                        panic!("{deg} {deep}: {held:?}")
+                    };
+                    let (at, normal) = (Vec3::from_array(at), Vec3::from_array(normal));
+                    assert!((normal + Vec3::X).length() < 1e-5 && at.x.abs() < 1e-5, "{deg} {deep}: {at} {normal}");
+                    let found = reach - normal.dot(Vec3::from_array(w.centre) - at);
+                    assert!((found - deep).abs() < 1e-4, "{deg} {deep}: {found}");
+                    // Pressed at the front of the wheel, about its hub's height.
+                    assert!(at.y < 0.0 && (at.z - RADIUS).abs() < 0.1, "{deg} {deep}: {at}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_wall_alongside_is_not_kept_by_the_tread_that_met_it_first() {
+        let tread = [(Source::Ground(0), WheelObstacle::Tread([[0.0; 3]; 2]))];
+        let found = against(&heading(5.0, 0.01, 8.0), 1.0 / 720.0, &tread, &wall(1.0), &Scenery::default());
+        assert!(matches!(only(found.clone()), WheelObstacle::Face { .. }), "{found:?}");
+        // Nearly straight on, the wall is the tread's.
+        let found = against(&heading(85.0, 0.01, 8.0), 1.0 / 720.0, &[], &wall(1.0), &Scenery::default());
+        assert!(matches!(only(found.clone()), WheelObstacle::Tread(_)), "{found:?}");
+    }
+
+    #[test]
+    fn a_kerb_met_at_an_angle_presses_what_stands_below_its_top() {
+        // The shoulder reaches less far forward at the kerb's height than at the hub's.
+        let (deg, high) = (8.0f32, 0.1f32);
+        let w = heading(deg, 0.02, 8.0);
+        let found = only(against(&w, 1.0 / 720.0, &[], &wall(high), &Scenery::default()));
+        let WheelObstacle::Face { at, normal, reach } = found else { panic!("{found:?}") };
+        let depth = reach - Vec3::from_array(normal).dot(Vec3::from_array(w.centre) - Vec3::from_array(at));
+        let forward = (RADIUS * RADIUS - (RADIUS - high).powi(2)).sqrt();
+        let expected = 0.02 - (RADIUS - forward) * deg.to_radians().sin();
+        assert!((depth - expected).abs() < 1.5e-3 && at[2] < high, "{depth} {expected} {at:?}");
     }
 }

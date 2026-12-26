@@ -104,6 +104,12 @@ before), 49 % at 12-15 (64 %), 94 % from 18.
   past last, and keeps that kind while it touches. Props (movable objects) are left to the body. It is met in the middle of
   what the tread or the face presses, by depth (since 0.1.41; one end of it before, which turned the wheel the wrong way
   and bent hubs on a square hit).
+- **A flat face met at an angle** (a wall it brushes, since 0.1.46): the wheel's shoulder against the face, pushed off along the
+  face's own normal where that is the shorter way out (nearly straight on it stays the tread's, a kerb at up to about 35
+  degrees is the face's). Before, the tread's way out was taken, back and up: at 8 m/s and 4 degrees the wheel climbed the
+  wall, the car lost 2.3 m/s and rolled over. Now 0.8 m/s and no roll (the body alone 0.65); 20 m/s at 12 degrees 3.0 m/s
+  and 2 degrees (7.5 and over; the body alone 2.6). The body still catches on a wall panel that stands 1 cm proud of the
+  last (`rerbr_contacts`, not the wheels).
 - **Force** (`rerbr_car_physics::obstacle`, each hub substep): the tyre's own vertical curve and damping along the push,
   friction 0.6 (G), moments on the hub and the spin included. The existing rules read it: mount, rod and hub from the
   loads, a cut from the closing speed.
