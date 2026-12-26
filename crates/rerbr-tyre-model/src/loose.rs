@@ -174,8 +174,6 @@ impl Levels {
 pub struct Loose {
     pub cal: Calibration,
     pub levels: Levels,
-    /// The factor on gravel's shear law's stiffness ([`shear`]): 1, or the tuning's ([`crate::tuning::Tuning`]).
-    pub shear_stiffness: f64,
 }
 
 /// The braking slip, 0 to 1: the share of the contact point's longitudinal speed the patch slides along it (1 locked
@@ -367,6 +365,14 @@ pub const SNOW_CLASS: u32 = 3;
 pub const DIRT_CLASS: u32 = 4;
 pub const GRASS_CLASS: u32 = 5;
 
+/// NGP's surface class of its ice (material 116, hard); its soil materials of the class are grass.
+pub const ICE_CLASS: u32 = 5;
+
+/// NGP's surface classes of a hard, sealed or paved road: 2 tarmac (concrete reads as it) and 4 rock (cobbles, setts). The
+/// others (0 the fallback material, 1 gravel, 3 snow, 5 ice and grass) are loose or slick: a locked wheel builds a wedge of
+/// material in front of it there.
+pub const HARD_CLASSES: [u32; 2] = [2, 4];
+
 /// The share of surface class `class` in the wheel's blend of two materials of `classes`, the second weighted `blend`.
 pub fn class_share(classes: [u32; 2], blend: f32, class: u32) -> f64 {
     let is = |c: u32| if c == class { 1.0 } else { 0.0 };
@@ -376,7 +382,7 @@ pub fn class_share(classes: [u32; 2], blend: f32, class: u32) -> f64 {
 
 /// The secant slip stiffness, N per unit slip, of gravel's shear law (Janosi-Hanamoto's form): the force μ Fz (1 -
 /// exp(-u)) along the theoretical slip `s`, u = |(sx/s0x, sy/s0y)| with `s0x`, `s0y` the axes' shear displacement
-/// scales at this load ([`physical`]: tan [`gravel_alpha0_deg`] over `shear_stiffness`, scaled to the brush's load laws
+/// scales at this load ([`physical`]: tan [`gravel_alpha0_deg`], scaled to the brush's load laws
 /// from the calibration load); `mu` the friction along `s`. Both axes take it as their secant (-F_i/s_i).
 fn shear_at_scales(fz: f64, mu: f64, sx: f64, sy: f64, s0x: f64, s0y: f64) -> f64 {
     let s_abs = libm::hypot(sx, sy);
@@ -445,7 +451,7 @@ pub(crate) fn physical(x: &EvalInput, c: &Loose, soil: &Soil) -> EvalOutput {
                     1.0
                 }
             };
-            let s0 = libm::tan(alpha.to_radians()) / c.shear_stiffness;
+            let s0 = libm::tan(alpha.to_radians());
             let s0y = s0 * scaled(M_CY);
             let s0x = s0 * (mu_x / (KX_OVER_KY * mu_y)) * scaled(M_CX);
             shear_at_scales(x.fz, out.mu, sx, sy, s0x, s0y)
@@ -533,6 +539,7 @@ pub(crate) mod tests {
             mu_yk: 0.5,
             mu_xs: 1.0,
             mu_xk: 0.5,
+            slide_slip: 0.2,
             t_cal: 350.0,
             d_cal: 1.0,
             pf_cal: 1.0,
@@ -547,7 +554,7 @@ pub(crate) mod tests {
             lateral: vec![0.9, 0.85, 0.8],
             longitudinal: vec![0.85, 0.84, 0.83],
         };
-        Loose { cal, levels, shear_stiffness: 1.0 }
+        Loose { cal, levels }
     }
 
     /// At load `fz`, speed `v`, slip angle `alpha` (deg) and slip ratio `kappa` (-1 locked), on a surface of grip

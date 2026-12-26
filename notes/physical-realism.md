@@ -67,8 +67,9 @@ all-terrain tyre, so the rig rows test the model's shape and the rally telemetry
 
 - A steady brush with Pacejka's theoretical slips: an adhering part and a sliding part, force along the slip vector,
   a friction ellipse for combined slip.
-- Friction falls with sliding speed by a Stribeck curve times Burckhardt's speed factor. A rolling tyre above
-  16.7 m/s keeps its slip curve's shape; only the locked wheel keeps the full fall with speed.
+- Friction falls from its static to its sliding level, times Burckhardt's speed factor: braking by the sliding speed (a
+  Stribeck curve), sideways by the slip (the angle), so side grip does not change with speed. Both axes slide on one
+  friction. A rolling tyre above 16.7 m/s keeps its slip curve's shape; only the locked wheel keeps the full fall.
 - Stiffness and peak friction follow load by power laws. Camber adds thrust as an equivalent slip and costs peak
   friction by MF 6.1's term.
 - Rill's first-order carcass dynamics give the relaxation, exact to standstill. A bore-torque model (`bore.rs`)
@@ -85,8 +86,8 @@ all-terrain tyre, so the rig rows test the model's shape and the rally telemetry
 | Longitudinal over cornering stiffness | 1.4, ×1.1 on hard surfaces | MF and TMeasy sets 1.62 and 1.15; the 1.1 from the braking peak's slip (band floor κ 0.08) | proxy |
 | Peak force load exponents `N_MU_Y`, `N_MU_X` | 0.87, 0.93 | Goodyear sweep; partly fitted to NGP's load tables | proxy, NGP-fit |
 | Stribeck curve `V_S`, exponent, Coulomb ratio, decay | 7 m/s, 3, 0.8, 0.008 | Fitted to TRL PPR496: locked over peak 0.73-0.82, 0.66-0.76, 0.59-0.67 at 32, 64, 100 km/h | set to match |
-| Lateral share of the fall `LATERAL_FALL` | 0.65 | TRR 621 (1.0 of peak at 30°), Persson 0.97 at 25°, road MF sets 0.73-0.83 | owner decision 2026-11-08 |
-| Lateral Stribeck exponent | 1.25 | A racing radial loses 3-12 % at 10.5° (SAE 2006-01-3607); ours takes the least fall | owner decision 2026-11-10 |
+| Lateral fall by slip `slide_slip` | 0.2 (Classic 0.3) | Rolling tyres past the peak (`tyre-evidence.md` "The fall past the side peak"); no speed effect (SAE 760029) | set to match, owner decision 2026-12-26 |
+| Lateral fall on wet, `WET_SLIDE_SLIP`, `WET_LEAD_LOSS` | 1.5, 0.4 | 0.97 of the wet peak at 20° (SAE 2006-01-0559), 0.955 at 21° (Beauregard & McNall), 0.87 at 32° (TRR 621) | set to match |
 | Carcass stiffness and damping | 450 kN/m; 1000 and 425 N·s/m | MF-Swift sets 288-382 kN/m, measured 163-234; Rill's passenger values | proxy, range 350-550 ours |
 | Lateral relaxation | carcass `Cα / (1.5 R)` | Bench 0.3-0.9 m; ours 0.48 m | proxy |
 | Camber thrust over cornering stiffness | 0.05 | MF 6.1 example 0.047-0.052; brush theory 0.031-0.055 | proxy (one set) |
@@ -102,14 +103,14 @@ all-terrain tyre, so the rig rows test the model's shape and the rally telemetry
 | Row | Physical | NGP | Band | Kind |
 | --- | --- | --- | --- | --- |
 | Cornering stiffness load exponent | 0.651 | 0.359 | 0.56-0.91 | proxy |
-| Peak slip angle | 8.0° | 9.5° | 5.6-8.5° | inferred |
+| Peak slip angle | 7.2° | 9.5° | 5.6-8.5° | inferred |
 | Relaxation length | 0.48 m | 0.12 m | 0.3-0.9 m | measured |
 | Slide direction at 2°, 5°, 8° | 0.116, 0.292, 0.469 | 0.169, 0.415, 0.653 | 0.10-0.13, 0.25-0.31, 0.42-0.48 | measured |
 | Side force kept at 5° and half peak braking | 0.94 | 0.83 | 0.86-0.92 | measured |
 | Locked over peak, dry, 32 / 64 / 100 km/h | 0.796, 0.728, 0.673 | 0.780 at all | 0.73-0.82, 0.66-0.76, 0.59-0.67 | measured |
 | Locked over peak, wet, 64 / 100 km/h | 0.560, 0.507 | 0.780 | 0.52-0.57, 0.49-0.52 | measured |
-| Side force at 10.5° over peak | 0.99 | 0.997 | 0.88-0.97 | measured |
-| Side force at 30° over peak | 0.923 | 0.865 | 0.73-0.90 | proxy |
+| Side force at 10.5° over peak | 0.949 | 0.997 | 0.88-0.97 | measured |
+| Side force at 30° over peak | 0.808 | 0.865 | 0.73-0.90 | proxy |
 | Damp over dry peak | 0.821 | 0.908 | 0.70-0.85 | proxy |
 | Pneumatic trail load exponent | 0.37 | 0.59 | 0.90-1.05 | model |
 | 100-0 km/h at threshold slip (Fiesta) | 29.4 m (0.1.44) | 30.3 m | 36.3-41.7 m (road tyres) | proxy |
@@ -119,8 +120,6 @@ Of the 111 bounded tyre readings Physical has 72 in range and NGP 36. The rig ro
 
 **Out of band and why:**
 
-- Side force past the peak holds too high (0.99 at 10.5°, 0.92 at 30°). This follows the two owner decisions above,
-  taken because no rolling-tyre measurement shows the locked wheel's fall and a rally tyre's fall is unmeasured.
 - Side force under moderate braking at 5° is 0.94 against 0.86-0.92, and the largest braking force in a turn is
   0.01-0.04 over its bands. Not investigated.
 - The aligning moment's trail grows with load at 0.37 against 0.9-1.05. `M_TRAIL` 0.35 is the exponent of trail over

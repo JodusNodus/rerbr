@@ -1983,6 +1983,31 @@ traces byte-identical). Runs and scripts outside the repository. ngp / experimen
   in-gear lifts (WRC telemetry, engine braking included) read 0.06-0.12 g at 60-100 km/h against our declutched
   0.047 g at 94 km/h on tarmac: consistent once engine braking is added back.
 
+## The fall past the side peak
+
+What a rolling tyre keeps of its side peak, dry tarmac (2026-12-26, the owner: "whatever is realistic"). It replaces the
+decisions of 2026-11-08 and 2026-11-10, taken when no rolling tyre's fall had been read.
+
+| Source | Tyre | Over the peak |
+| --- | --- | --- |
+| Kasprzak, Lewis & Milliken, SAE 2006-01-3607 Figs 15-18 | racing radial, belt | 0.88-0.97 at 10.5° |
+| Richardson | racing slick | 0.89-0.94 at 14° |
+| Salaani, Heydinger & Grygier, SAE 2006-01-0559 Fig 14 (vector curves read exactly) | road radial shaved to 3.2 mm, Calspan belt, 48 km/h, 2.0 / 4.1 / 6.1 kN | 0.71 / 0.75 / 0.87 at 10°, 0.67 / 0.68 / 0.79 at 20° |
+| Croft-White 2006 Figs 4.29-4.30 | WRC car's rear, 3 kN static, driven | 0.71-0.83 at 26-32° (0.63 in the text); with its drive about 0.80-0.85 in all |
+| WRC crews, España 2021, whole car | current rally tyre | 0.90 at 20-30° of sideslip, 0.80-0.83 at 30-40° |
+| MF road sets, full slide; Nowlan | road; racing | 0.73-0.83; 0.80-0.90 |
+| TRL PPR496 | road, locked at the same sliding speed | 0.73-0.82 |
+| Against: Bergman, TRR 621; Persson 2011 | 1970s bias tyre; a model | 1.0 at 30°; 0.97 at 25° |
+
+- Ours, 4 kN and 15 m/s: 0.949 at 10.5°, 0.89 at 14°, 0.84 at 20°, 0.81 at 30°, 0.76 at 90° (a locked wheel's); it was 0.992, 0.978,
+  0.955, 0.925, 0.865. The peak's height is unchanged at 1.36 (published 1.15-1.55, likely 1.35) and its angle 7.2° (8.5°).
+- The fall follows the slip, not the sliding speed: side force past 4° does not change over 10-121 km/h (SAE 760029).
+- Wet, a rolling tyre keeps more: 0.97 at 20° (Salaani Fig 15), 0.955 at 21° (Beauregard & McNall 1973), 0.87 at 32° and the locked
+  wheel's 0.67 at 90° (Bergman). Ours 0.92, 0.86 at 30°, 0.61.
+- Six cars on the pad thrown 30-45° sideways at 25 m/s hold 0.81-0.86 of their ramp's best (0.85-0.97 before); the ramp's peak moves
+  at most 1.7 %, the locked stop not at all.
+- Open: ice keeps 0.91 at 20° against 0.59-0.86 (0.98 before).
+
 ## No damp tarmac tyre
 
 - No damp tarmac tyre (2026-12-13, a user decision, every profile with the brush): tarmac has a dry and a wet tyre,

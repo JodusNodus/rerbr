@@ -150,7 +150,7 @@ Isolation on the Golf (spec variants run side by side, the steer re-derived per 
 | CG 0.10 m forward / 0.09 m back | 8.7 / 14.4 / 20.3 / 26.9; 9.1 / 17.8 / 25.4 / 39.5 | 2.8 / 6.2 / 11.5 / 14.7; 3.6 / 7.4 / 12.9 / 15.6 |
 | step 3.4 / 1.39 / 0.69 ms (game 7 ms) | 9.0 / 16.4 / 24.0 / 33.7; 9.1 / 16.6 / 24.3 / 34.1; 9.2 / 16.7 / 24.5 / 34.3 | 3.5 / 7.3 / 13.0 / 16.1; 3.7 / 7.6 / 13.4 / 16.4; 3.8 / 7.7 / 13.5 / 16.5 |
 | tyre slip stiffness x1.3 / x0.85 / x0.7 | 5.4 / 10.9 / 17.2 / 24.3; 10.7 / 19.2 / 26.6 / 39.1; 13.2 / 23.7 / 30.8 / 46.8 | 1.7 / 4.2 / 8.3 / 11.9; 4.3 / 8.7 / 15.1 / 18.4; 5.7 / 11.3 / 17.5 / 22.6 |
-| tyre fall past the peak off / x2 (`LATERAL_FALL` 0 / 1.3) | 8.7 / 15.7 / 22.7 / 32.9; 8.6 / 15.8 / 23.0 / 33.0 | unchanged |
+| tyre fall past the peak off / x2 (the law before 0.1.47) | 8.7 / 15.7 / 22.7 / 32.9; 8.6 / 15.8 / 23.0 / 33.0 | unchanged |
 
 - No car parameter moves the step-high overshoot by more than 20 % of itself (the extremes: CG back +6.6 points and CG forward -6.0 at 140 km/h, yaw inertia x0.8 +2.6), so no inertia, damper, roll bar, CG or aero value is the cause. The step is not either: the game's 7 ms is 0.6-1.4 points *under* the converged 0.69 ms value (the numerical damping of Finding 1), the other way from the gap. The carcass's relaxation length matters by under 2 points.
 - The fall past the peak is not the cause: with it off (or 1.3x) the overshoot and the ramp's peak g and steering (1.178 g at 0.224, against 1.169 at 0.217) are the same. At these operating points the tyre never gets to its sliding branch; the axle runs at 6-7 deg front, 4-5 deg rear, on the rounded top of the curve, with the inner wheels (850 / 450 N of 3490 / 2103 static) near zero load.

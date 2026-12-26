@@ -146,11 +146,11 @@ pub trait Tyre {
     }
     /// The kinetic level the car hands this tyre on a surface of `class` (the two blended tags', at `blend`) whose one grip
     /// is `friction_static`: the grip in the tyre's own kinetic over static on a hard class
-    /// ([`crate::tuning::HARD_CLASSES`]), the grip whole on every loose one, where a locked wheel's wedge of material
+    /// ([`loose::HARD_CLASSES`]), the grip whole on every loose one, where a locked wheel's wedge of material
     /// holds the sliding level up to the static one (locked stops as short as or shorter than threshold stops: Macnabb
     /// et al., ESV 98-S2-W-36, locked 10-38 % over ABS on gravel). `notes/physical-car-validation.md` "Braking and launch".
     fn kinetic_level(&self, class: [u32; 2], blend: f32, friction_static: f32) -> f32 {
-        let ratio = |c: u32| if crate::tuning::HARD_CLASSES.contains(&c) { self.kinetic_over_static() } else { 1.0 };
+        let ratio = |c: u32| if loose::HARD_CLASSES.contains(&c) { self.kinetic_over_static() } else { 1.0 };
         let (a, b) = (ratio(class[0]), ratio(class[1]));
         friction_static * (a + (b - a) * blend.clamp(0.0, 1.0))
     }
@@ -376,7 +376,7 @@ impl BrushCompound {
     /// the classes).
     pub fn rolling_coefficient(&self, surface: &Surface, speed: f32) -> f32 {
         let of = |class: u32| {
-            let index = if class == crate::tuning::ICE_CLASS && surface.soil_depth > 0.0 {
+            let index = if class == loose::ICE_CLASS && surface.soil_depth > 0.0 {
                 GRASS
             } else if (class as usize) < GRASS {
                 class as usize
@@ -423,6 +423,7 @@ pub fn default_compound() -> BrushCompound {
         mu_yk: 0.95,
         mu_xs: 1.15,
         mu_xk: 0.95,
+        slide_slip: 0.2,
         t_cal: 300.0,
         d_cal: 1.0,
         pf_cal: 1.0,
@@ -742,7 +743,7 @@ impl Tyre for Brush {
         // A studded tyre on bare ice (the ice class on hard ground): the studs' level in place of the ice's, its kinetic
         // in the type's own proportion (`notes/tyre-evidence.md` "Ice", the experimental tyre's rule).
         if self.compound.is_studded() && x.surface.soil_depth <= 0.0 {
-            let ice = loose::class_share(x.surface.class, x.surface.blend, crate::tuning::ICE_CLASS);
+            let ice = loose::class_share(x.surface.class, x.surface.blend, loose::ICE_CLASS);
             let studs = (brush::STUDDED_ICE - brush::BARE_ICE) * ice;
             surf_static += studs;
             surf_kinetic += studs * cal.surf_k_cal / cal.surf_s_cal;

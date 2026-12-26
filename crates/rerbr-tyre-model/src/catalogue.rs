@@ -62,6 +62,8 @@ pub struct BrushData {
     pub mu_yk: f64,
     pub mu_xs: f64,
     pub mu_xk: f64,
+    /// [`Calibration::slide_slip`].
+    pub slide_slip: f64,
     pub surface_static: f64,
     pub surface_kinetic: f64,
     pub thin_film_loss: f64,
@@ -187,6 +189,7 @@ impl Type {
             mu_yk: b.mu_yk,
             mu_xs: b.mu_xs,
             mu_xk: b.mu_xk,
+            slide_slip: b.slide_slip,
             t_cal: 300.0,
             d_cal: 1.0,
             pf_cal: 1.0,
@@ -230,7 +233,6 @@ impl Type {
                     lateral: l.lateral.clone(),
                     longitudinal: l.longitudinal.clone(),
                 },
-                shear_stiffness: 1.0,
             }
         });
         let thermal = self.thermal.map(|d| tread::Params::new(d, size.radius, rim, tread));

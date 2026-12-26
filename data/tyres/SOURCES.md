@@ -47,10 +47,11 @@ Every type states its curves at its **reference size** and **reference load** (`
 | Field | Value | Unit | Source / derivation | Grade |
 |---|---|---|---|---|
 | `c_alpha` | 24.5 dry tarmac types, 22.9 others | per rad | Cα/Fz between the car-mounted slick's front axle 30-32 and the radial rows; the rally tyre's 22.9 (`notes/tyre-evidence.md`); Cy0 91.6 kN/rad at 4 kN. Not 1.3 times NGP's slope's 17.6; was 21.25 (the old default) | G (bracketed by published rows, no measured rally tyre) |
-| `mu_ys`, `mu_xs` | 1.25 dry tarmac types, 1.20 wet, 1.15 others | | set with the class factors so the grip at the wheel fits its published range (`notes/tyre-realism.md`, 0.1.44); 1.15 is the old default compound's, factor 1 on the world's dry tarmac | proxy (semi-slick stops, WRC apex g); 1.15 G (NGP-fit) |
-| `mu_yk`, `mu_xk` | 0.826 of static (1.0326, 0.9913, 0.95) | | the old default compound's proportion | G (NGP-fit) |
+| `mu_xs`; `mu_ys` | 1.25; 1.345 dry tarmac types, 1.20; 1.282 wet, 1.15; 1.211 gravel, 1.15; 1.196 snow | | set with the class factors so the grip at the wheel fits its published range (`notes/tyre-realism.md`, 0.1.44); 1.15 is the old default compound's, factor 1 on the world's dry tarmac. `mu_ys` was `mu_xs` until 0.1.47; raised so the side peak stays where it was under `slide_slip`'s fall | proxy (semi-slick stops, WRC apex g); 1.15 G (NGP-fit) |
+| `mu_yk`, `mu_xk` | 0.826 of `mu_xs` (1.0326, 0.9913, 0.95) | | the old default compound's proportion | G (NGP-fit) |
 | `surface_static`, `surface_kinetic` | 1.15 / 0.95 | | the world's dry-tarmac levels the set is normalised to | G (NGP-fit) |
-| Stribeck/speed/lateral-fall constants | `brush.rs` (`V_S`, `LATERAL_FALL`, ...) | | unchanged | as in `notes/tyre-evidence.md` |
+| `slide_slip` | 0.2 | sin α | rolling tyres past the peak, `notes/tyre-evidence.md` "The fall past the side peak" | proxy (no measured rally tyre in full; a WRC rear in the band) |
+| Stribeck, speed and wet-slide constants | `brush.rs` (`V_S`, `WET_SLIDE_SLIP`, ...) | | unchanged | as in `notes/tyre-evidence.md` |
 | reference load | 4000 | N | the old default's `fz0`; at the reference size | G |
 
 ## Per type
@@ -73,7 +74,8 @@ Each is a Pro type (`rally-tarmac-dry`, `rally-tarmac-wet`, `rally-gravel-hard`,
 | Field | Value | Source / derivation | Grade |
 |---|---|---|---|
 | `mu_ys`, `mu_xs`, and the loose levels | × 0.85 tarmac, 0.90 wet, 0.90 gravel, 0.95 snow | tarmac: semi-slicks' 100-0 stops 1.11 g in 2005 (AUTO BILD TEST & TUNING, five tyres) against 1.30 in 2026 (Auto Bild, five tyres on a BMW M2), 0.85 on different cars; 1.20 in 2018 on an M2. Gravel, wet and snow: the user's estimate, smaller where the tread's blocks and studs do the work | proxy (tarmac), G |
-| `mu_yk`, `mu_xk` | 0.864 of static (Pro 0.826) | a gentler loss past the peak | G |
+| `mu_yk`, `mu_xk` | 0.864 of `mu_xs` (Pro 0.826) | a gentler loss past the peak | G |
+| `slide_slip` | 0.3 (Pro 0.2) | a later, gentler fall: bias tyres hold their peak to about 30° (Bergman, TRR 621) | G |
 | `c_alpha`, brush and loose | × 0.78 (19.1, 17.9; 8.0, 8.5) | a cross-ply's typical 0.12 per degree over a radial's 0.16 is 0.75 (typical values quoted in FME Transactions 41/1, `https://www.mas.bg.ac.rs/_media/istrazivanje/fme/vol41/1/08_gvorotovic.pdf`; only an extract read); rally tyres turned radial in the period. The carcass stiffness follows it (the size law) | proxy |
 | `thermal.window_c`, `reference_c` | [35, 80], 60 °C on tarmac and gravel; the wet type's as Pro | one compound for cool and warm roads, full grip from the stage's 35 °C start | G |
 

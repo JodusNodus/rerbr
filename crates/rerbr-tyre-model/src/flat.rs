@@ -181,7 +181,7 @@ pub fn leak_time_constant(ratio: f64) -> f64 {
 /// The rim's friction on `surface`: [`RIM_FRICTION`] by the two classes' blend, less the wet loss.
 pub fn rim_friction(surface: &Surface) -> f64 {
     let of = |class: u32| {
-        if class == crate::tuning::ICE_CLASS && surface.soil_depth > 0.0 {
+        if class == crate::loose::ICE_CLASS && surface.soil_depth > 0.0 {
             RIM_FRICTION[6]
         } else {
             RIM_FRICTION.get(class as usize).filter(|_| class <= 5).copied().unwrap_or(RIM_FRICTION[0])

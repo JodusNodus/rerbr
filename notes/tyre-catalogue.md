@@ -472,12 +472,15 @@ and on a hot day all of it: 2, 6 and 10 % of its grip (estimated from both table
 
 ## Sliding level (2026-12-20)
 
-- Formula (`brush.rs` `mu_axis`, `friction_at`): μ(v_s) = [μ_k·kr + (μ_s·sr − μ_k·kr)·exp(−(v_s/7)^e)]·exp(−0.008 v_s)
+- Formula (`brush.rs` `mu_axis`, `friction_at`): μ = [μ_k·kr + (μ_s·sr − μ_k·kr)·s]·exp(−0.008 v_s)
   · (Fz/Fz0)^(n−1), with sr = surface static / `surface_static`, kr = surface kinetic / `surface_kinetic` (times the
-  class factor, 1.0 on tarmac), e 3 (longitudinal) or 1.25 (lateral). A locked wheel slides at v_s = vehicle speed
-  (longitudinal e 3). The lateral full slide is μ_y(0) − 0.65 (μ_y(0) − μ_y(v_s)). A rolling tyre above 16.7 m/s takes
+  class factor, 1.0 on tarmac). The static share s is exp(−(v_s/7)³) braking and, since 0.1.47,
+  exp(−(sin α / `slide_slip`)²) sideways (`lateral_static_share`; wet 2.5 times the slip and 0.6 of the lead). `slide_slip`
+  is 0.2, 0.3 on the Classic set. A locked wheel slides at v_s = vehicle speed; a rolling tyre above 16.7 m/s takes
   v_s scaled by 16.7 / v_r. The constants 7 m/s, 3, 0.8 (μ_C/μ_S) and 0.008 are fitted to TRL PPR496 in the brush, not
   to the catalogue.
+- `mu_ys` is above `mu_xs` (0.1.47) so the fall, which starts under the peak, leaves the dry side peak where it was;
+  `mu_yk` equals `mu_xk`, so a tyre slid sideways grips as a locked one.
 - Physical 0.1.16 uses `Tyre::kinetic_level` on hard ground. On pad tag 37 the tyre gets
   1.30 × 0.95 / 1.15 = 1.074 kinetic. The old diagnostic fed it the material's raw 1.04.
   `cargo test -p rerbr-tyre-model --test sliding_level -- --ignored --nocapture` measures the reference
@@ -485,9 +488,9 @@ and on a hot day all of it: 2, 6 and 10 % of its grip (estimated from both table
 - At 32 / 64 / 100 km/h the pad's locked μ_x is 1.027 / 0.932 / 0.860. Locked over peak is
   0.797 / 0.729 / 0.674 vs [TRL PPR496](https://www.trl.co.uk/publications/ppr496) dry road-tyre
   bands 0.73–0.82 / 0.66–0.76 / 0.59–0.67. The last is just above the band. At 15 m/s, lateral
-  force over peak at 10.5° and 30° rolling is 0.992 and 0.924, sideways locked 0.864.
-- Dry Fiesta probe (track 85, wheel 1, step 8000, static 1.290), physical reference size / NGP /
-  experimental. At 30° rolling and 15 m/s the ratios are 0.924 / 0.865 / 0.843. At 60 km/h
+  force over peak at 10.5° and 30° rolling is 0.949 and 0.808, sideways locked 0.760.
+- Dry Fiesta probe (0.1.16, track 85, wheel 1, step 8000, static 1.290), physical reference size / NGP /
+  experimental. At 60 km/h
   and 4.8 kN, 6 / 1 / 9 of the ten `tarmac-brake-in-turn-*` and `tarmac-slide-direction-*` bands
   in `data/tyre-targets.csv` hold (5 / 1 / 9 at the scorecard's 15 m/s). At 5° and half peak
   straight braking the tyres retain 94 / 83 / 91% of their lateral force vs 89 ± 3% measured.
