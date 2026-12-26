@@ -107,7 +107,8 @@ pub struct Telemetry {
     pub blow_off: f32,
     /// The air's pressure at the car, Pa (the step's [`Inputs::pressure`]); 0 before the first step.
     pub air_pressure: f32,
-    /// The fuel's energy flow, W (fuel flow x lower heating value; 0 under a cut and for a model without fuel).
+    /// The injected fuel's energy flow, W (fuel flow x lower heating value; 0 under a fuel cut and for a model without
+    /// fuel). Of it the share [`Telemetry::cut`] does not fire in the cylinders.
     pub fuel_power: f32,
 }
 

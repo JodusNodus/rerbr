@@ -345,14 +345,17 @@ impl DriveState {
         Crank { speed: self.engine_speed, drag }
     }
 
-    /// The heat of this step's engine: the fuel's energy flow the model gives (a model with no fuel accounting, as the
-    /// curve engine, which reports no air pressure either, is its brake power at [`heat::BRAKE_EFFICIENCY`]), the net
-    /// crank power, the car's speed.
+    /// The heat of this step's engine: the energy flow of the fuel that fires in the cylinders (what a cut leaves unburnt
+    /// takes its energy out with the exhaust; a model with no fuel accounting, as the curve engine, which reports no air
+    /// pressure either, is its brake power at [`heat::BRAKE_EFFICIENCY`]), the net crank power, the car's speed.
     fn step_heat(&mut self, cx: &Step, engine_torque: f32) {
         let power = engine_torque * self.engine_speed;
         let model = self.engine.telemetry();
-        let fuel_power =
-            if model.air_pressure > 0.0 { model.fuel_power } else { power.max(0.0) / heat::BRAKE_EFFICIENCY };
+        let fuel_power = if model.air_pressure > 0.0 {
+            model.fuel_power * (1.0 - model.cut)
+        } else {
+            power.max(0.0) / heat::BRAKE_EFFICIENCY
+        };
         self.heat.step(&heat::Inputs {
             dt: cx.dt,
             fuel_power: if self.running { fuel_power } else { 0.0 },
@@ -422,6 +425,27 @@ mod tests {
         s.gear = gear;
         s.engine_speed = engine_speed;
         s
+    }
+
+    /// The engine alone in neutral on a steady pedal, on the `realistic` model.
+    fn free_engine(d: &Driveline) -> DriveState {
+        let mut s = DriveState::new(rbr_engine::model("realistic", &d.engine_params).unwrap().unwrap(), d.peak_power());
+        s.engine_speed = d.idle_rad_s;
+        s
+    }
+
+    #[test]
+    fn an_engine_held_on_its_limiter_is_heated_by_the_fuel_it_burns() {
+        // Flat out in neutral the limiter leaves most of the fuel unburnt: a minute of it standing still keeps the
+        // coolant under its boiling point and the engine at full torque.
+        let d = test_driveline();
+        let mut s = free_engine(&d);
+        let mut spins = [0.0f32; 4];
+        for _ in 0..(60.0 * 720.0) as usize {
+            step_drive(&mut s, &d, 1.0 / 720.0, &CarControl { throttle: 1.0, ..CarControl::default() }, &mut spins);
+        }
+        assert!(s.engine_speed > 0.9 * d.rev_limit_rad_s, "not on the limiter: {} rad/s", s.engine_speed);
+        assert!(s.heat.coolant() < 378.0 && s.heat.derate() > 0.99, "coolant {} K", s.heat.coolant());
     }
 
     fn step_drive(s: &mut DriveState, d: &Driveline, dt: f32, c: &CarControl, spins: &mut [f32; 4]) -> f32 {

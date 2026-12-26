@@ -261,8 +261,9 @@ the engine through the damage state after one.
   radiator is a crossflow core by effectiveness-NTU at the air's flow (the car's speed through a duct, or the fan), behind
   the thermostat's opening; a leak drains the coolant (orifice flow under the system's pressure), the level takes the
   core's circulation and the lump's capacity with it, a boil holds the coolant at its boiling point and boils it away.
-  The engine model's fuel energy flow is the input (`rbr_engine::Telemetry::fuel_power`, fuel flow x LHV; a model with no
-  fuel accounting, the `curve` engine, is its brake power over an efficiency).
+  The engine model's fuel energy flow is the input, the share that fires (`rbr_engine::Telemetry::fuel_power`, fuel flow
+  x LHV, less its `cut`: on the limiter in neutral about a fifth burns, and the coolant holds the fan's 100 °C; a model
+  with no fuel accounting, the `curve` engine, is its brake power over an efficiency).
 - **Start**: both lumps at the thermostat's rating, 361 K (88 °C; NGP's engine runs 358-363 K); the radiator is shut at
   that temperature, so a stage starts at its operating point and rises only as the fan and ram air let it.
 - **Reads**: the oil's temperature is the realistic engine's `engine_temperature` (was `T_OIL_REF`, 363 K); the ECU
