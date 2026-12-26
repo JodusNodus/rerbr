@@ -16,9 +16,9 @@
 //!   During a shift the driveline's own phases open the clutch whatever the pedal is, so the aid adds nothing there.
 //! - **Automatic gears.** The aid asks for first from neutral at a standstill, for the next gear at the car's race
 //!   shift point and for the one below when the engine falls under a speed it pulls poorly at and the car is slow enough
-//!   for that gear (locked wheels stop the engine, not the car); it implies the clutch help (a car with no gear pedal has
-//!   no clutch pedal either). A gear key the player presses goes through and keeps
-//!   the aid quiet for [`REQUEST_DWELL`]. It leaves neutral-to-reverse, reverse and the top gear alone.
+//!   for that gear (locked wheels stop the engine, not the car); it implies the clutch help (a car with no gear pedal
+//!   has no clutch pedal either). A gear key the player presses goes through and keeps the aid quiet for
+//!   [`REQUEST_DWELL`]. It leaves neutral-to-reverse, reverse and the top gear alone.
 
 use rerbr_car_contract::{CarControl, CarPhysics, DriveRead};
 

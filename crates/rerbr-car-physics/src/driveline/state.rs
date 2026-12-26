@@ -304,9 +304,9 @@ impl DriveState {
     }
 
     /// The engine: the chosen model's net crank torque, without the clutch's reaction yet (the clutch
-    /// impulse takes it), and the crank it leaves the clutch. The model's inputs are this step's plain facts: the throttle and
-    /// shift state the phases decided, the air the car's torque curve is stated in, no damage or extra friction,
-    /// and stalled only at a standstill (the plain flag).
+    /// impulse takes it), and the crank it leaves the clutch. The model's inputs are this step's plain facts: the
+    /// throttle and shift state the phases decided, the air the car's torque curve is stated in, no damage or extra
+    /// friction, and stalled only at a standstill (the plain flag).
     fn step_engine(&mut self, cx: &Step, shift: &ShiftInputs, cranking: bool) -> Crank {
         let (d, dt) = (cx.d, cx.dt);
         let running = self.running;
@@ -454,7 +454,7 @@ mod tests {
         // is the net torque.
         let mut d = test_driveline();
         d.engine_inertia = 100.0;
-        for (omega, share) in d.engine_params.torque_knots[2..4].to_vec() {
+        for (omega, share) in d.engine_params.torque_knots[2..4].iter().copied() {
             let mut s = free_engine(&d);
             let mut run = |seconds: f32| {
                 s.engine_speed = omega;
