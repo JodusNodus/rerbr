@@ -6,6 +6,7 @@ description = "Our physical car (experimental): built from the car spec's core o
 license = "GPL-3.0-or-later"
 
 [dependencies]
+libm = "0.2.16"
 rerbr-car-contract = { path = "../rerbr-car-contract" }
 rbr-car-spec = { path = "../rbr-car-spec" }
 rerbr-tyre-model = { path = "../rerbr-tyre-model" }

@@ -48,7 +48,7 @@ impl Doors {
             let (angle, rate) = self.swing[door];
             let outward = if door == 0 { pull[0] } else { -pull[0] };
             // A uniform panel about its edge: inertia m l² / 3, the pull and the air at its middle.
-            let (sin, cos) = angle.sin_cos();
+            let (sin, cos) = libm::sincosf(angle);
             let air = 0.5 * AIR * AREA * speed * speed.abs() * sin / MASS;
             let turn = 1.5 / LENGTH * (outward * cos - pull[1] * sin - air);
             let rate = (rate + turn * dt) / (1.0 + FRICTION * dt);

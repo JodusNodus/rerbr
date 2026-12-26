@@ -169,7 +169,11 @@ fn row<C: CarPhysics>(out: &mut String, car: &C, before: &mut Option<[f32; 3]>, 
     *before = Some(pose.velocity);
     let f = pose.forward();
     let [vx, vy, _] = pose.velocity;
-    let beta = if vx.hypot(vy) < 0.5 { 0.0 } else { (f[0] * vy - f[1] * vx).atan2(f[0] * vx + f[1] * vy).to_degrees() };
+    let beta = if libm::hypotf(vx, vy) < 0.5 {
+        0.0
+    } else {
+        libm::atan2f(f[0] * vy - f[1] * vx, f[0] * vx + f[1] * vy).to_degrees()
+    };
     let wheels = car.wheels();
     let opt = |x: Option<f32>| x.map_or(String::new(), |x| format!("{x:.4}"));
     let _ = writeln!(
@@ -245,13 +249,13 @@ fn drive<C: CarPhysics>(
         let pose = car.pose();
         let f = pose.forward();
         let [vx, vy, _] = pose.velocity;
-        let beta = if pose.speed() > 3.0 && vx.hypot(vy) > 0.5 {
-            (f[0] * vy - f[1] * vx).atan2(f[0] * vx + f[1] * vy).abs()
+        let beta = if pose.speed() > 3.0 && libm::hypotf(vx, vy) > 0.5 {
+            libm::atan2f(f[0] * vy - f[1] * vx, f[0] * vx + f[1] * vy).abs()
         } else {
             0.0
         };
         spun = if beta > 60.0f32.to_radians() { spun + f64::from(dt) } else { 0.0 };
-        let off = (pose.position[0] - start[0]).hypot(pose.position[1] - start[1]);
+        let off = libm::hypotf(pose.position[0] - start[0], pose.position[1] - start[1]);
         if spun > 1.0 || off > 1200.0 {
             break;
         }
@@ -265,8 +269,11 @@ fn rest<C: CarPhysics>(car: &mut C, world: &mut dyn WorldQuery, dt: f32, after: 
     let mut before = None;
     for k in 0..(f64::from(REST_RUN) / f64::from(dt)) as usize {
         let t = k as f32 * dt;
-        let wave =
-            if t < REST_STILL { 0.0 } else { REST_AMP * (std::f32::consts::TAU * REST_HZ * (t - REST_STILL)).sin() };
+        let wave = if t < REST_STILL {
+            0.0
+        } else {
+            REST_AMP * libm::sinf(std::f32::consts::TAU * REST_HZ * (t - REST_STILL))
+        };
         let control = CarControl { brake: 1.0, steering: -wave, ..Default::default() };
         car.step(dt, &control, world);
         after(car, &mut out, &control, t, f64::from(t), &mut before);
@@ -286,7 +293,7 @@ fn ngp_after<'a>(
         let scratches = rbr_physics::step::read::replay_scratches(runner);
         let alpha = std::array::from_fn(|k| {
             let [lat, long, _] = scratches[k].contact_velocity;
-            lat.atan2(long.abs()).abs()
+            libm::atan2f(lat, long.abs()).abs()
         });
         let sens = rbr_physics::step::read::ffb_inputs(runner).max_torque;
         let r = Row {
@@ -314,7 +321,7 @@ fn physical_after<'a>(
     move |car, out, control, since, t, before| {
         let torque = car.steering().steering_torque;
         let wheels = car.wheels();
-        let alpha = std::array::from_fn(|k| wheels[k].lateral_slip.atan().abs());
+        let alpha = std::array::from_fn(|k| libm::atanf(wheels[k].lateral_slip).abs());
         let r = Row {
             t,
             since,

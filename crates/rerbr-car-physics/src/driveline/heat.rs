@@ -285,7 +285,7 @@ impl EngineHeat {
     /// as the oil thins, up to the relief valve's, times what is left of the supply. A read only: nothing of the car
     /// follows it (the bearings follow [`EngineHeat::oil_supply`]).
     pub fn oil_pressure(&self, engine_speed: f32) -> f32 {
-        let viscosity = ((OIL_REFERENCE - self.oil) / OIL_THINNING).exp();
+        let viscosity = libm::expf((OIL_REFERENCE - self.oil) / OIL_THINNING);
         (PUMP_PRESSURE * engine_speed.max(0.0) * viscosity).min(RELIEF_PRESSURE) * self.oil_supply()
     }
 
@@ -309,8 +309,8 @@ impl EngineHeat {
         let fan = ramp(self.coolant, T_FAN, T_FAN + FAN_BAND) * FAN_SPEED;
         let face = (RAM_RATIO * speed.max(0.0)).max(fan);
         let (flow, reference) = (self.air_flow(face), self.air_flow(DESIGN_FACE_SPEED));
-        let ntu = DESIGN_NTU * (flow / reference).powf(UA_FLOW_EXPONENT - 1.0) * (1.0 - self.cooling.radiator);
-        let effectiveness = 1.0 - (-ntu).exp();
+        let ntu = DESIGN_NTU * libm::powf(flow / reference, UA_FLOW_EXPONENT - 1.0) * (1.0 - self.cooling.radiator);
+        let effectiveness = 1.0 - libm::expf(-ntu);
         let circulation = ramp(self.coolant_level, LEVEL_DRY, LEVEL_FULL);
         opening * circulation * effectiveness * flow * (self.coolant - air).max(0.0)
     }
@@ -323,7 +323,7 @@ impl EngineHeat {
     /// The oil cooler's heat to the air, W (the conductance follows the air's flow to the 0.6).
     fn oil_cooler(&self, speed: f32, air: f32) -> f32 {
         let face = (RAM_RATIO * speed.max(0.0)).max(0.3);
-        let g = OIL_COOLER_CONDUCTANCE * self.p.kw() * (face / DESIGN_FACE_SPEED).powf(UA_FLOW_EXPONENT);
+        let g = OIL_COOLER_CONDUCTANCE * self.p.kw() * libm::powf(face / DESIGN_FACE_SPEED, UA_FLOW_EXPONENT);
         ramp(self.oil, OIL_OPEN, OIL_FULL) * g * (1.0 - self.cooling.oil_cooler) * (self.oil - air).max(0.0)
     }
 

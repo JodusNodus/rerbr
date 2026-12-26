@@ -218,10 +218,10 @@ fn wheel(car: &Car, i: usize, pose: &crate::kinematics::Pose) -> WheelFigures {
     let at_road = pose.steer_point - axis * ((height + pose.steer_point.dot(up)) / axis.dot(up));
     let (corner, q, jz) = (car.corner(i), car.corner_travel(i), pose.j.z);
     WheelFigures {
-        camber: -spin.dot(up).clamp(-1.0, 1.0).asin(),
-        toe_in: spin.dot(forward).atan2(spin.dot(out)),
-        caster: (-axis.dot(forward)).atan2(axis.dot(up)),
-        kingpin: (-axis.dot(out)).atan2(axis.dot(up)),
+        camber: -libm::asinf(spin.dot(up).clamp(-1.0, 1.0)),
+        toe_in: libm::atan2f(spin.dot(forward), spin.dot(out)),
+        caster: libm::atan2f(-axis.dot(forward), axis.dot(up)),
+        kingpin: libm::atan2f(-axis.dot(out), axis.dot(up)),
         trail: (at_road - pose.centre).dot(forward),
         bump_travel: ((-corner.bump_stop_rel_rest - q) * jz).max(0.0),
         droop_travel: ((q + corner.droop_stop_rel_rest) * jz).max(0.0),

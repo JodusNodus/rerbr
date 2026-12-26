@@ -53,8 +53,8 @@ pub struct Stage {
 fn attitude(q: [f32; 4]) -> [f32; 3] {
     let (ahead, right, up) =
         (to_world(q, [0.0, -1.0, 0.0]), to_world(q, [-1.0, 0.0, 0.0]), to_world(q, [0.0, 0.0, 1.0]));
-    let yaw = ahead[0].atan2(ahead[1]).to_degrees().rem_euclid(360.0);
-    [yaw, -ahead[2].clamp(-1.0, 1.0).asin().to_degrees(), (-right[2]).atan2(up[2]).to_degrees()]
+    let yaw = libm::atan2f(ahead[0], ahead[1]).to_degrees().rem_euclid(360.0);
+    [yaw, -libm::asinf(ahead[2].clamp(-1.0, 1.0)).to_degrees(), libm::atan2f(-right[2], up[2]).to_degrees()]
 }
 
 struct Writer(Vec<u8>);

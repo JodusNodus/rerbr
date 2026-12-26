@@ -28,7 +28,7 @@ fn rotate(r: V3, v: V3) -> V3 {
         ];
     }
     let k = [r[0] / th, r[1] / th, r[2] / th];
-    let (s, c) = th.sin_cos();
+    let (s, c) = libm::sincos(th);
     let kv = cross(k, v);
     let kd = dot(k, v) * (1.0 - c);
     [v[0] * c + kv[0] * s + k[0] * kd, v[1] * c + kv[1] * s + k[1] * kd, v[2] * c + kv[2] * s + k[2] * kd]
@@ -98,12 +98,12 @@ fn on_the_arm(rest: &Rest, dz: f64) -> Option<Motion> {
     let d = sub(rest.wheel_centre, a);
     // The centre's height over the hinge: `level cos t + rise sin t = reach cos(t - phase)`.
     let (level, rise) = (d[2] - axis[2] * dot(d, axis), cross(axis, d)[2]);
-    let (reach, phase) = (level.hypot(rise), rise.atan2(level));
+    let (reach, phase) = (libm::hypot(level, rise), libm::atan2(rise, level));
     let height = (level + dz) / reach;
     if height.is_nan() || height.abs() > 1.0 {
         return None;
     }
-    let turn = axis.map(|x| x * (phase - height.acos().copysign(phase)));
+    let turn = axis.map(|x| x * (phase - libm::acos(height).copysign(phase)));
     let centre = rotate(turn, d);
     Some(Motion { from: rest.wheel_centre, to: [a[0] + centre[0], a[1] + centre[1], a[2] + centre[2]], turn })
 }

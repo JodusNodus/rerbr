@@ -114,7 +114,7 @@ use rbr_formats::car_pack;
 use rbr_formats::data::Data;
 use rbr_gameplay::control::QuantizedControl;
 use rbr_gameplay::weather::{self, Season};
-use rbr_recording::replay::Replay;
+use rbr_recording::replay::{keep_fingerprint, kept_fingerprint, Replay};
 
 use args::{Args, USAGE};
 use physics::{payload, physical, run_guarded};
@@ -131,6 +131,7 @@ mod car_spec;
 mod car_tests;
 mod colliders;
 mod events_out;
+mod fingerprint;
 mod handles;
 mod headless;
 mod live;
@@ -241,6 +242,23 @@ fn run() -> ExitCode {
 
 /// `--live`: serves the viewer's protocol from the boot (`live/`), then writes the rally's files.
 fn live(args: &Args, data: &Data, race: &boot::Race, stage: &StageData) -> ExitCode {
+    // The files the drive runs on: kept beside the replay it records, compared with those of the one it plays.
+    let files = || fingerprint::of(data, &args.stage, race, args.pack_car.spec.as_deref(), !args.physics.is_physical());
+    if let Some(replay) = &args.replay_out {
+        if let Err(e) = files().and_then(|f| keep_fingerprint(replay, &f).map_err(|e| e.to_string())) {
+            eprintln!("rbr-standalone: {}: {e}; the replay keeps no fingerprint", replay.display());
+        }
+    }
+    let changed = args.replay.as_deref().and_then(kept_fingerprint).and_then(|drove| match files() {
+        Ok(now) => fingerprint::changed(&drove, &now),
+        Err(e) => {
+            eprintln!("rbr-standalone: {e}; the replay's files are not compared");
+            None
+        }
+    });
+    if let Some(files) = changed {
+        eprintln!("rbr-standalone: {files} have changed since the replay was driven");
+    }
     let r = run_guarded("the live run", || {
         // Our physical car builds from a spec: a retail slot car's is its physics folder's in NGP's archive.
         let chosen = match args.physics.is_physical() {
@@ -314,7 +332,11 @@ fn live(args: &Args, data: &Data, race: &boot::Race, stage: &StageData) -> ExitC
                 None => None,
             };
             let (_, line) =
-                live::serve_replay(live, &replay.frames, std::io::stdin(), output, args.replay_pace, trace.as_mut())?;
+                live::serve_replay(live, &replay.frames, std::io::stdin(), output, args.replay_pace, trace.as_mut())
+                    .map_err(|e| match changed {
+                        Some(files) => format!("{e}; {files} have changed since the replay was driven"),
+                        None => e,
+                    })?;
             trace.map(replay_trace::ReplayTrace::finish).transpose()?;
             eprintln!("rbr-standalone: --replay: {line}");
             return Ok(());

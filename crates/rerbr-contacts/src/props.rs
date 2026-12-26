@@ -8,14 +8,14 @@
 
 use std::collections::HashMap;
 
-use glam::{Mat3, Quat, Vec3, Vec4};
+use glam::{DQuat, Mat3, Vec3};
 use rerbr_car_contract::WorldQuery;
 
 use crate::find::{faces, ground_contact, ground_frictions, Contact, Source, SHALLOW};
 use crate::manifold::manifold;
 use crate::scenery::{cell, Hull, Placement, Scenery};
 use crate::solve::{solve_pairs, Body, Pair, Push, Solved};
-use crate::MARGIN;
+use crate::{matrix, rotation, MARGIN};
 
 /// Gravity, m/s² (standard).
 const GRAVITY: f32 = 9.80665;
@@ -56,9 +56,9 @@ struct Prop {
     inv_mass: f32,
     inv_inertia: Vec3,
     sleep: [f32; 3],
-    boot: (Vec3, Quat),
+    boot: (Vec3, DQuat),
     position: Vec3,
-    orientation: Quat,
+    orientation: DQuat,
     v: Vec3,
     w: Vec3,
     /// Its hull in the world now, and its vertices at the last step (for the crossings).
@@ -146,8 +146,8 @@ impl Props {
                 let s = size * size;
                 Vec3::new(s.y + s.z, s.x + s.z, s.x + s.y).map(|i| 12.0 / (m * i.max(1e-4)))
             };
-            let at = (Vec3::from_array(p.position), Quat::from_array(p.orientation).normalize());
-            let hull = local.moved(at.1, at.0);
+            let at = (Vec3::from_array(p.position), rotation(p.orientation));
+            let hull = local.moved(&matrix(at.1), at.0);
             let k = props.props.len() as u32;
             props.props.push(Prop {
                 handle: o.handle,
@@ -190,7 +190,7 @@ impl Props {
         for k in 0..self.props.len() {
             let p = &mut self.props[k];
             (p.position, p.orientation) = p.boot;
-            p.hull = self.shapes[p.shape].moved(p.orientation, p.position);
+            p.hull = self.shapes[p.shape].moved(&matrix(p.orientation), p.position);
             p.prev = p.hull.vertices.clone();
             (p.v, p.w, p.timer) = (Vec3::ZERO, Vec3::ZERO, 0.0);
             (p.awake, p.lost, p.moved) = (false, false, false);
@@ -215,7 +215,7 @@ impl Props {
             }
             let p = &mut self.props[k as usize];
             (p.position, p.orientation) = p.boot;
-            p.hull = self.shapes[p.shape].moved(p.orientation, p.position);
+            p.hull = self.shapes[p.shape].moved(&matrix(p.orientation), p.position);
             p.prev = p.hull.vertices.clone();
             (p.v, p.w, p.timer) = (Vec3::ZERO, Vec3::ZERO, 0.0);
             (p.awake, p.lost, p.moved) = (false, false, false);
@@ -229,7 +229,7 @@ impl Props {
         self.props.iter().filter(|p| p.moved).map(|p| PropPose {
             handle: p.handle,
             position: p.position.to_array(),
-            orientation: p.orientation.to_array(),
+            orientation: p.orientation.to_array().map(|x| x as f32),
         })
     }
 
@@ -299,7 +299,7 @@ impl Props {
 
     fn body(&self, k: usize) -> Body {
         let p = &self.props[k];
-        let r = Mat3::from_quat(p.orientation);
+        let r = matrix(p.orientation);
         Body {
             v: p.v,
             w: p.w,
@@ -460,10 +460,10 @@ impl Props {
             // The push moves the pose for this step only; the velocities carry none of it.
             let push = push[p.slot];
             p.position += (p.v + push.v) * dt;
-            let spin = Quat::from_vec4(((p.w + push.w) * (0.5 * dt)).extend(0.0)) * p.orientation;
-            p.orientation = Quat::from_vec4(Vec4::from(p.orientation) + Vec4::from(spin)).normalize();
+            let spin = DQuat::from_vec4(((p.w + push.w) * (0.5 * dt)).as_dvec3().extend(0.0)) * p.orientation;
+            p.orientation = (p.orientation + spin).normalize();
             p.prev = std::mem::take(&mut p.hull.vertices);
-            p.hull = self.shapes[p.shape].moved(p.orientation, p.position);
+            p.hull = self.shapes[p.shape].moved(&matrix(p.orientation), p.position);
             p.moved = true;
             let [delay, linear, angular] = p.sleep;
             if p.v.length() >= linear || p.w.length() >= angular {
@@ -491,6 +491,7 @@ impl Props {
 mod tests {
     use super::*;
     use crate::BodyShape;
+    use glam::Quat;
     use rerbr_car_contract::{GroundHit, SurfaceRead};
 
     /// Flat tarmac at z = `0`, as faces and rays.
@@ -550,7 +551,7 @@ mod tests {
             .iter()
             .map(|p| {
                 let i = Vec3::ONE / p.inv_inertia;
-                let wl = p.orientation.inverse() * p.w;
+                let wl = matrix(p.orientation).transpose() * p.w;
                 0.5 * p.v.length_squared() / p.inv_mass
                     + 0.5 * (i * wl * wl).element_sum()
                     + GRAVITY * p.position.z / p.inv_mass
@@ -631,7 +632,7 @@ mod tests {
                 }
                 let [low, high] = [0, 1].map(|k| &props.props[k]);
                 let slid = (high.position - Vec3::new(3.0, 0.0, high.position.z)).length();
-                let tilt = (high.orientation * Vec3::Z).dot(Vec3::Z).clamp(-1.0, 1.0).acos().to_degrees();
+                let tilt = (matrix(high.orientation) * Vec3::Z).dot(Vec3::Z).clamp(-1.0, 1.0).acos().to_degrees();
                 let ok = props.awake.is_empty()
                     && slid < 0.01
                     && (high.position.z - 0.9).abs() < 0.03
@@ -683,7 +684,7 @@ mod tests {
             props.wake(k as u32);
             let p = &mut props.props[k];
             p.position = to;
-            p.hull = props.shapes[p.shape].moved(p.orientation, to);
+            p.hull = props.shapes[p.shape].moved(&matrix(p.orientation), to);
             p.moved = true;
         }
         assert_eq!(props.clear(Vec3::new(-3.0, -3.0, -1.0), Vec3::new(3.0, 3.0, 2.0)), 1, "only the moved one in it");

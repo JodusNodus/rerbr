@@ -253,7 +253,7 @@ impl Line {
         let mut length = vec![0.0f32; dense.len()];
         for k in 1..dense.len() {
             let (a, b) = (point(track, dense[k - 1]), point(track, dense[k]));
-            length[k] = length[k - 1] + (b[0] - a[0]).hypot(b[1] - a[1]);
+            length[k] = length[k - 1] + libm::hypotf(b[0] - a[0], b[1] - a[1]);
         }
         let n = (length.last().copied().unwrap_or(0.0) / STEP).floor() as usize + 1;
         let us: Vec<f32> = (0..n)
@@ -270,7 +270,7 @@ impl Line {
             .map(|i| {
                 let (a, b) = (centre[i.saturating_sub(1)], centre[(i + 1).min(n - 1)]);
                 let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
-                let l = dx.hypot(dy).max(1e-6);
+                let l = libm::hypotf(dx, dy).max(1e-6);
                 [-dy / l, dx / l]
             })
             .collect();
@@ -327,13 +327,13 @@ impl Line {
     /// The line's heading (rad) at driveline distance `s`.
     fn heading_at(&self, s: f32) -> f32 {
         let (p, q) = (self.point(s - 1.0), self.point(s + 1.0));
-        (q[1] - p[1]).atan2(q[0] - p[0])
+        libm::atan2f(q[1] - p[1], q[0] - p[0])
     }
 
     /// How far left of the line the car at `at` is (m, negative right) at driveline distance `s`.
     fn left_of(&self, s: f32, at: [f32; 3]) -> f32 {
         let (h, c) = (self.heading_at(s), self.point(s));
-        h.cos() * (at[1] - c[1]) - h.sin() * (at[0] - c[0])
+        libm::cosf(h) * (at[1] - c[1]) - libm::sinf(h) * (at[0] - c[0])
     }
 
     /// A loose surface (gravel, snow): its best braking slip is over `LOOSE_SLIP`. A tyre whose force peaks at a large
@@ -362,7 +362,7 @@ impl Line {
         let mut offset: Vec<f32> = self.offset.iter().map(|o| o.abs()).collect();
         let (mut length, mut time) = (0.0, 0.0);
         for (i, w) in self.points.windows(2).enumerate() {
-            let d = (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]);
+            let d = libm::hypotf(w[1][0] - w[0][0], w[1][1] - w[0][1]);
             length += d;
             time += d / (0.5 * (self.speed[i] + self.speed[i + 1])).max(1.0);
         }
@@ -427,8 +427,8 @@ fn least_bend(centre: &[[f32; 3]], left: &[[f32; 2]], lo: &[f32], hi: &[f32]) ->
 /// leaves the braking whole: its speed is the test's, not the plan's share of the grip.
 fn plan(points: &[[f32; 3]], at: &[f32], limits: Limits, top: f32, zones: &[SpeedZone]) -> (Vec<f32>, Vec<f32>) {
     let n = points.len();
-    let length = |a: [f32; 3], b: [f32; 3]| (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-3);
-    let heading = |a: [f32; 3], b: [f32; 3]| (b[1] - a[1]).atan2(b[0] - a[0]);
+    let length = |a: [f32; 3], b: [f32; 3]| libm::hypotf(b[0] - a[0], b[1] - a[1]).max(1e-3);
+    let heading = |a: [f32; 3], b: [f32; 3]| libm::atan2f(b[1] - a[1], b[0] - a[0]);
     let mut curvature = vec![0.0f32; n];
     for i in 1..n.saturating_sub(1) {
         let (a, b, c) = (points[i - 1], points[i], points[i + 1]);
@@ -460,7 +460,7 @@ fn plan(points: &[[f32; 3]], at: &[f32], limits: Limits, top: f32, zones: &[Spee
 /// How far the car is from the line (m), horizontally, at driveline distance `s`.
 pub fn off_line(line: &Line, s: f32, at: [f32; 3]) -> f32 {
     let p = line.point(s);
-    (at[0] - p[0]).hypot(at[1] - p[1])
+    libm::hypotf(at[0] - p[0], at[1] - p[1])
 }
 
 /// The race pedals (throttle, brake) for `gap`, the plan's speed less the car's (m/s), at sideslip `beta` (rad): full
@@ -522,8 +522,8 @@ const DRIFT: f32 = 0.15;
 impl Tracker {
     fn steer(&mut self, line: &Line, s: f32, pose: &CarPose, dt: f32) -> f32 {
         let [vx, vy, _] = pose.velocity;
-        let v = vx.hypot(vy).max(1.0);
-        let course = vy.atan2(vx);
+        let v = libm::hypotf(vx, vy).max(1.0);
+        let course = libm::atan2f(vy, vx);
         let wrap = |a: f32| (a + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
         if let Some(last) = self.course {
             self.turn += (wrap(course - last) / (v * dt) - self.turn) * (dt / TURN_TAU).min(1.0);
@@ -555,10 +555,10 @@ impl Tracker {
 pub fn sideslip(pose: &CarPose) -> f32 {
     let f = pose.forward();
     let [vx, vy, _] = pose.velocity;
-    if vx.hypot(vy) < 0.5 {
+    if libm::hypotf(vx, vy) < 0.5 {
         return 0.0;
     }
-    (f[0] * vy - f[1] * vx).atan2(f[0] * vx + f[1] * vy)
+    libm::atan2f(f[0] * vy - f[1] * vx, f[0] * vx + f[1] * vy)
 }
 
 #[cfg(test)]

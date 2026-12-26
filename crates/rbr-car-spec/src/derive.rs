@@ -166,8 +166,8 @@ pub fn steering_axis(h: &crate::Hardpoints, contact: crate::Point) -> Option<Ste
     }
     let ground_y = bottom[1] + d[1] * (contact[2] - bottom[2]) / d[2];
     Some(SteeringAxis {
-        caster: (-d[0]).atan2(d[2]),
-        kingpin_inclination: (-d[1]).atan2(d[2]),
+        caster: libm::atan2(-d[0], d[2]),
+        kingpin_inclination: libm::atan2(-d[1], d[2]),
         scrub_radius: contact[1] - ground_y,
     })
 }

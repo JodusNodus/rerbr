@@ -6,3 +6,4 @@ description = "The world-car contract (ours): the plain values a car and the wor
 license = "GPL-3.0-or-later"
 
 [dependencies]
+libm = "0.2.16"

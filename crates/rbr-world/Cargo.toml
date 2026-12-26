@@ -17,6 +17,7 @@ exe-reads = []
 image-survey = []
 
 [dependencies]
+libm = "0.2.16"
 rbr-formats = { path = "../rbr-formats" }
 rbr-math = { path = "../rbr-math" }
 rbr-recording = { path = "../rbr-recording" }

@@ -146,7 +146,7 @@ physics lives: [physics-map.md](physics-map.md).
 
 | Path | What |
 | --- | --- |
-| `scripts/` | `rust-check.sh`, `gate.sh`, `test.sh`, `heavy.sh`, `checks-car.sh`, `fetch-test-data.sh`, `launcher.sh`, `render-shots.py`, `weather-sheet.py`, `grade-chart.py`, `bench.py`, `school-sweep.sh`, `stage-sweep.sh`, `package.sh`, generators of Rust tables (`gen-*.py`), NGP tools |
+| `scripts/` | `rust-check.sh`, `gate.sh`, `same-drive.sh`, `test.sh`, `heavy.sh`, `checks-car.sh`, `fetch-test-data.sh`, `launcher.sh`, `render-shots.py`, `weather-sheet.py`, `grade-chart.py`, `bench.py`, `school-sweep.sh`, `stage-sweep.sh`, `package.sh`, generators of Rust tables (`gen-*.py`), NGP tools |
 | `harness/` | Physical's scorecards, pad and grip tests, telemetry, FFB and recording packaging ([README](../harness/README.md)) |
 | `data/` | test data hashes and file lists, the reference shot list, generator inputs |
 | `docs/` | this guide, the install guide, the car folder's definition (`cars.md`), the reference shots and clips |
@@ -169,6 +169,11 @@ physics lives: [physics-map.md](physics-map.md).
   the players' records and times, a minor or major raise starts them afresh. A replay plays only on its exact version
   (kept beside it, `.rrp.physics`). The retired experimental profiles' versions stay in the same table as
   known-but-never-current entries, so their times still list and label; their replays play on `ngp-frozen`.
+- Physical steps a drive to the same bits on every system. Its code takes `sin`, `powf`, `hypot` and the like from the
+  `libm` crate, never from the floats' own methods (the system's library answers those, and the last digit differs), and
+  turns with `DQuat`, never glam's `f32` `Quat` (its SIMD differs by processor). `rbr-standalone`'s test
+  `same_everywhere` names a line that breaks this; `scripts/same-drive.sh` checks the drives. NGP's port still uses the
+  system's maths, so its replays are only sure on the system that drove them.
 - File readers go in `rbr-formats`, one module per format, with a test over every retail file they cover.
 - Physics code names physical quantities; addresses and the original's names stay in `layout` code, the bindings and
   the CSVs ([rbr-physics README](../crates/rbr-physics/README.md#code-style)).
@@ -210,7 +215,8 @@ spawns it: `scripts/heavy.sh` starts `sccache.service` before taking its lock, s
 would live in the run's memory-capped scope. Optional; without it nothing changes.
 
 CI (`.github/workflows/ci.yml`) runs fmt, clippy and the tests with the checks' car on macOS, Ubuntu and Windows, and on macOS (arm64) the
-published recordings as well. The retail files are not published, so CI skips the tests that need them; run those
+published recordings as well. Ubuntu then records six Playground drives (`scripts/same-drive.sh record FOLDER`) and
+macOS and Windows replay them (`replay FOLDER`), failing at the first frame that differs. The retail files are not published, so CI skips the tests that need them; run those
 locally.
 
 Some changes need more:

@@ -220,7 +220,7 @@ pub fn drive_physical(
         }
         let at_dist = distance(&driver.values, sense.parameter);
         let off_pt = sub(pose.position, point(driver.track, sense.parameter));
-        let off = off_pt[0].hypot(off_pt[1]);
+        let off = libm::hypotf(off_pt[0], off_pt[1]);
         samples.push(StageSample { step: k, t: elapsed - COUNTDOWN, dist: at_dist, speed: pose.speed(), off });
         let (glong, glat) = before.map_or((0.0, 0.0), |v| specific_force(&pose, v, step_s));
         before = Some(pose.velocity);
@@ -272,7 +272,7 @@ pub fn drive_physical(
             break;
         }
         let wheels = car.car.wheels();
-        let tilt = pose.rotate([0.0, 0.0, 1.0])[2].clamp(-1.0, 1.0).acos().to_degrees();
+        let tilt = libm::acosf(pose.rotate([0.0, 0.0, 1.0])[2].clamp(-1.0, 1.0)).to_degrees();
         if tilt > tilt_max {
             (tilt_max, tilt_step) = (tilt, k);
         }

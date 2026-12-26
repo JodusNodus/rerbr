@@ -72,7 +72,7 @@ impl CarPose {
     /// the car slides). `None` below [`MOVING_SPEED`].
     pub fn heading(&self) -> Option<f32> {
         let [x, y, _] = self.velocity;
-        (self.speed() >= MOVING_SPEED).then(|| y.atan2(x))
+        (self.speed() >= MOVING_SPEED).then(|| libm::atan2f(y, x))
     }
 }
 

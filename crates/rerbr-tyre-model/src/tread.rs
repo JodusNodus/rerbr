@@ -98,7 +98,7 @@ const TREAD_TAN_DELTA: f64 = 0.25;
 /// `R = exp(-π tan δ)` (a lightly damped body's energy over a half cycle; the rebound test is the tread's other
 /// rolling-resistance indicator): 0.54 at [`TREAD_TAN_DELTA`].
 pub fn deformation_loss() -> f64 {
-    1.0 - (-std::f64::consts::PI * TREAD_TAN_DELTA).exp()
+    1.0 - libm::exp(-std::f64::consts::PI * TREAD_TAN_DELTA)
 }
 
 /// The heat the tread keeps of the patch's slip power `slip` (W): [`deformation_loss`] of the tread blocks' elastic

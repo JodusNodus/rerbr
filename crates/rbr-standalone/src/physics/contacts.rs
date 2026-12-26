@@ -154,11 +154,11 @@ impl Contacts {
     /// steep to be ground) and hands it to the car for its step of `dt`, the next. The props are left to the body.
     pub fn wheels(&mut self, dt: f32, car: &mut rerbr_car_physics::Car, world: &dyn WorldQuery) {
         let discs = car.wheel_discs();
-        let up = glam::Quat::from_array(car.pose().orientation) * glam::Vec3::Z;
+        let up = glam::Vec3::from(car.pose().rotate([0.0, 0.0, 1.0]));
         let (mut low, mut high) = (glam::Vec3::MAX, glam::Vec3::MIN);
         for d in &discs {
             let (at, v) = (glam::Vec3::from_array(d.centre), glam::Vec3::from_array(d.velocity));
-            let far = glam::Vec3::splat(d.radius.hypot(d.half_width) + v.length() * dt);
+            let far = glam::Vec3::splat(libm::hypotf(d.radius, d.half_width) + v.length() * dt);
             (low, high) = (low.min(at - far), high.max(at + far));
         }
         if !self.near_box.is_some_and(|(l, h)| l.cmple(low).all() && h.cmpge(high).all()) {

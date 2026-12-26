@@ -63,8 +63,8 @@ impl BuiltDiff {
             // Turned to the wheels: the difference and the torque each once through the ratio.
             Some(rated) => {
                 let n = defaults::VISCOUS_EXPONENT;
-                let at_wheels = f64::from(shaft_ratio).powf(1.0 + n);
-                ((rated * at_wheels / defaults::VISCOUS_RATED_SPEED.powf(n)) as f32, n)
+                let at_wheels = libm::pow(f64::from(shaft_ratio), 1.0 + n);
+                ((rated * at_wheels / libm::pow(defaults::VISCOUS_RATED_SPEED, n)) as f32, n)
             }
             None => (lock_power * peak_torque * defaults::VISCOUS_TIME_S, 1.0),
         };
@@ -144,7 +144,7 @@ impl Coupling {
         if self.exponent == 1.0 {
             sheared
         } else {
-            sheared.abs().powf(1.0 / self.exponent).copysign(sheared)
+            libm::pow(sheared.abs(), 1.0 / self.exponent).copysign(sheared)
         }
     }
 

@@ -114,7 +114,7 @@ impl SteerLog {
                     };
                     let s = &wheel.scratch;
                     let [lat, long, _] = s.contact_velocity;
-                    let alpha = lat.atan2(long.abs()).to_degrees();
+                    let alpha = libm::atan2f(lat, long.abs()).to_degrees();
                     write!(out, ",{alpha:.3},{:.1},{:.1},{:.3}", s.lateral_force, s.normal_force, s.sliding_weight)?;
                     let kappa = s.long_slip_velocity / long.abs().max(1.0);
                     let trail = s.pneumatic_trail;

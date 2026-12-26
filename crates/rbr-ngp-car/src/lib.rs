@@ -65,10 +65,9 @@ pub fn read_dir(dir: &Path) -> Result<Vec<PackFile>, String> {
     Ok(out)
 }
 
-/// A retail slot car as a spec: the files of its physics folder `dir` (`Physics/s_i2003/`, the exe's table) in NGP's
-/// `physics.rbz` at `archive` (separators and case as the archive stores them), imported as a pack's
-/// ([`import`]): the physical car loads a retail slot car through it.
-pub fn import_retail(archive: &Path, dir: &str) -> Result<rbr_car_spec::car::Car, String> {
+/// The files of a retail slot car's physics folder `dir` (`Physics/s_i2003/`, the exe's table) in NGP's `physics.rbz` at
+/// `archive`, named inside the folder (separators and case as the archive stores them), in name order.
+pub fn retail_files(archive: &Path, dir: &str) -> Result<Vec<PackFile>, String> {
     use std::io::Read;
     let mut zip = rbr_formats::rbz::open(archive).map_err(|e| format!("{}: {e}", archive.display()))?;
     let prefix = dir.replace('\\', "/").to_ascii_lowercase();
@@ -91,7 +90,15 @@ pub fn import_retail(archive: &Path, dir: &str) -> Result<rbr_car_spec::car::Car
         return Err(format!("{}: no files under {dir}", archive.display()));
     }
     files.sort_by(|a, b| a.name.cmp(&b.name));
-    let name = prefix.trim_end_matches('/').rsplit('/').next().unwrap_or(&prefix).to_owned();
+    Ok(files)
+}
+
+/// A retail slot car as a spec: its files ([`retail_files`]) imported as a pack's ([`import`]): the physical car loads a
+/// retail slot car through it.
+pub fn import_retail(archive: &Path, dir: &str) -> Result<rbr_car_spec::car::Car, String> {
+    let files = retail_files(archive, dir)?;
+    let folder = dir.replace('\\', "/").to_ascii_lowercase();
+    let name = folder.trim_end_matches('/').rsplit('/').next().unwrap_or(&folder).to_owned();
     Ok(import(&name, &files).map_err(|e| format!("{}/{dir}: {e}", archive.display()))?.car)
 }
 

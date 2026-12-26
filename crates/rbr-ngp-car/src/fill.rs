@@ -142,9 +142,10 @@ pub fn nearest_to<'a>(corpus: &'a [Peer], want: &Want, count: usize) -> Result<V
         return Err(format!("no installed NGP car with {drive:?} drive"));
     };
     let mut v: Vec<&Peer> = same_drive.into_iter().filter(|p| p.gear_slots.abs_diff(slots) == gap).collect();
-    let (lm, lp) = (want.mass.ln(), want.power.max(1.0).ln());
-    let dist =
-        |p: &Peer| ((p.specs.mass as f64).ln() - lm).powi(2) + ((p.specs.power as f64).max(1.0).ln() - lp).powi(2);
+    let (lm, lp) = (libm::log(want.mass), libm::log(want.power.max(1.0)));
+    let dist = |p: &Peer| {
+        (libm::log(p.specs.mass as f64) - lm).powi(2) + (libm::log((p.specs.power as f64).max(1.0)) - lp).powi(2)
+    };
     v.sort_by(|a, b| dist(a).total_cmp(&dist(b)));
     v.truncate(count);
     Ok(v)

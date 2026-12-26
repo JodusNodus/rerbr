@@ -204,7 +204,7 @@ fn ring(hull: &Hull, n: Vec3, d: f32) -> Vec<Vec3> {
     let u = (on[0] - centre).normalize_or_zero();
     let w = n.cross(u);
     on.sort_by(|p, q| {
-        let angle = |v: &Vec3| (*v - centre).dot(w).atan2((*v - centre).dot(u));
+        let angle = |v: &Vec3| libm::atan2f((*v - centre).dot(w), (*v - centre).dot(u));
         angle(p).total_cmp(&angle(q))
     });
     on
@@ -249,10 +249,10 @@ fn closest(p0: Vec3, p1: Vec3, q0: Vec3, q1: Vec3) -> (Vec3, Vec3) {
 mod tests {
     use super::*;
     use crate::fixtures::cube;
-    use glam::Quat;
+    use glam::{Mat3, Quat};
 
     fn block(at: Vec3, q: Quat) -> Hull {
-        Hull::of(&cube(Vec3::ZERO, 0.3)).unwrap().moved(q, at)
+        Hull::of(&cube(Vec3::ZERO, 0.3)).unwrap().moved(&Mat3::from_quat(q), at)
     }
 
     /// Two aligned crates overlapping by half a width: the contact is the overlap's four corners, 5 mm deep, pushing the

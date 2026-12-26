@@ -6,3 +6,4 @@ description = "Force-feedback models (ours) with no NGP state: the road texture 
 license = "GPL-3.0-or-later"
 
 [dependencies]
+libm = "0.2.16"

@@ -6,12 +6,12 @@
 
 use std::sync::Arc;
 
-use glam::{DVec3, Mat3, Quat, Vec3};
+use glam::{DVec3, Mat3, Vec3};
 use rerbr_car_contract::{BodyRead, CarPose, CollisionBox};
 
 use crate::find::lattice;
 use crate::scenery::Hull;
-use crate::MARGIN;
+use crate::{matrix, rotation, MARGIN};
 
 /// The spacing of the sample points along a hull's edges and over its faces, m (a guess, G): finer than the box
 /// lattice's (a half extent, 0.6 to 2 m), so that a face resting across a ridge of the ground, or a bumper's lip on a
@@ -264,7 +264,7 @@ impl BodyShape {
         BodyShape {
             template: template.clone(),
             origin: Vec3::from_array(pose.position),
-            axes: Mat3::from_quat(Quat::from_array(pose.orientation).normalize()),
+            axes: matrix(rotation(pose.orientation)),
         }
     }
 
@@ -313,8 +313,7 @@ impl BodyShape {
 
     /// The shape as a hull in the world: its planes, vertices and edges moved, and its bounds.
     pub(crate) fn hull(&self) -> Hull {
-        let q = Quat::from_mat3(&self.axes);
-        self.template.hull.moved(q, self.origin)
+        self.template.hull.moved(&self.axes, self.origin)
     }
 
     /// Its world bounds with the query margin.
@@ -405,6 +404,7 @@ impl BodyShape {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use glam::Quat;
 
     /// A box's 8 corners.
     fn corners(half: Vec3) -> Vec<[f32; 3]> {

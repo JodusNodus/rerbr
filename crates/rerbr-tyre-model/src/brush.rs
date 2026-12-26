@@ -884,8 +884,8 @@ pub fn step_dynamic(
     };
     let fx = axis(&mut st.ux, steady.kx, steady.sx, k_x, DAMPING_X);
     let fy = axis(&mut st.uy, steady.ky, steady.sy, k_y, DAMPING_Y);
-    let elastic = (k_x * st.ux).hypot(k_y * st.uy);
-    let steady_force = steady.fx.hypot(steady.fy);
+    let elastic = libm::hypot(k_x * st.ux, k_y * st.uy);
+    let steady_force = libm::hypot(steady.fx, steady.fy);
     if elastic > limit && steady_force > 0.0 {
         // Sliding at the limit: the carcass holds the steady force's direction (the friction's, against the sliding
         // velocity). Scaling the deflections alone would keep the direction their integration took, weighted by the
@@ -899,7 +899,7 @@ pub fn step_dynamic(
         st.ux *= limit / elastic;
         st.uy *= limit / elastic;
     }
-    let f = fx.hypot(fy);
+    let f = libm::hypot(fx, fy);
     if f > limit && f > 0.0 {
         (fx * limit / f, fy * limit / f)
     } else {
