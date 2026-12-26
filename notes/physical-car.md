@@ -1178,7 +1178,9 @@ Fixes, each with its tests:
   engine from idle to its peak-torque speed, locks once the gearbox input has caught up and holds the engine over idle,
   takes up at most in 0.2 s and opens at once; the player's pedal still presses over it) and automatic gears (first from
   neutral at a standstill; up at the car's race shift point; down under 0.6 of the peak-torque speed, held under 0.9
-  of where the upshift below lands the engine; 0.5 s between requests; a gear key of the player goes through and keeps
+  of where the upshift below lands the engine, and only into a gear the road's speed would not shift straight up again
+  (0.1.47: a lock-up let the engine fall to idle and the box fell to first at 96 km/h, 110 % of the Golf's limit);
+  0.5 s between requests; a gear key of the player goes through and keeps
   the aid quiet for 0.5 s; reverse is the player's; automatic gears imply the clutch help). Every number is the car's
   own (idle, peak-torque speed, shift points, ratios) or a labelled guess. A stalled engine stays dead under the aid
   until the ignition (the starter, "Crashes and the outside assistance"). During a shift the driveline's own phases open the clutch whatever

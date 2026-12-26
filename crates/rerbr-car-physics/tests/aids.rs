@@ -2,7 +2,7 @@
 //! the clutch help and the automatic gears are a control layer ([`rerbr_car_physics::aids`]); the stall and its restart
 //! are the driveline's ([`rerbr_car_physics::driveline::DriveState`]).
 
-use rerbr_car_contract::{CarControl, CarPhysics};
+use rerbr_car_contract::{CarControl, CarPhysics, GroundHit, SurfaceRead, WorldQuery};
 use rerbr_car_physics::aids::{Aids, Settings};
 use rerbr_car_physics::support::FlatPlane;
 use rerbr_car_physics::Car;
@@ -214,6 +214,45 @@ fn a_gear_key_the_player_presses_goes_through_the_automatic_gears(engine: &str) 
     assert_eq!(rig.gear(), -1, "reverse, not first again");
 }
 
+/// The flat plane at half its grip, where the brakes lock every wheel.
+struct Slippery;
+
+impl WorldQuery for Slippery {
+    fn ground(&self, from: [f32; 3], dir: [f32; 3], len: f32) -> Option<GroundHit> {
+        FlatPlane.ground(from, dir, len)
+    }
+
+    fn surface(&self, tag: u32) -> SurfaceRead {
+        let s = FlatPlane.surface(tag);
+        SurfaceRead { friction_static: 0.5 * s.friction_static, friction_kinetic: 0.5 * s.friction_kinetic, ..s }
+    }
+}
+
+fn wheels_that_lock_at_speed_keep_the_automatic_gears_in_a_gear_the_road_takes(engine: &str) {
+    let mut rig = Rig::new(engine, Settings { clutch_help: true, auto_gears: true });
+    while rig.kmh() < 130.0 {
+        rig.step(CarControl { throttle: 1.0, ..zero() });
+        assert!(rig.time < 40.0, "{} km/h", rig.kmh());
+    }
+    // The wheels locked for a second and let go: at no moment is a gear in that the road would turn past the limit.
+    let limit = rig.car.drive().rev_limit;
+    let mut locked = false;
+    for k in 0..(2.0 / DT) as usize {
+        let control = if k as f32 * DT < 1.0 { HOLD } else { CarControl { throttle: 1.0, ..zero() } };
+        let control = rig.aids.control(DT, control, &rig.car);
+        rig.car.step(DT, &control, &mut Slippery);
+        locked |= rig.car.wheels().iter().all(|w| w.rim_speed.abs() < 1.0);
+        let turned = rig.car.gearbox_input_at(rig.gear(), rig.car.pose().speed());
+        assert!(
+            turned < limit,
+            "gear {} at {} km/h turns the engine at {turned}, limit {limit}",
+            rig.gear(),
+            rig.kmh()
+        );
+    }
+    assert!(locked, "the wheels never locked");
+}
+
 /// Every test below on each engine model: the aids and the stall rule are the driveline's, whatever the engine.
 macro_rules! on_both_engines {
     ($($name:ident),* $(,)?) => {
@@ -239,5 +278,6 @@ on_both_engines!(
     the_players_clutch_pedal_still_presses_over_the_aid,
     the_automatic_gears_launch_from_neutral_and_shift_themselves_through_the_gears,
     the_automatic_gears_downshift_to_first_in_a_stop_and_pull_away_again,
-    a_gear_key_the_player_presses_goes_through_the_automatic_gears
+    a_gear_key_the_player_presses_goes_through_the_automatic_gears,
+    wheels_that_lock_at_speed_keep_the_automatic_gears_in_a_gear_the_road_takes
 );

@@ -311,6 +311,12 @@ impl Car {
         self.driveline.shaft_speed(&spins) * self.driveline.ratio(self.drive_state.gear)
     }
 
+    /// Gearbox input speed in `gear`, rad/s, with the wheels rolling free at `speed` m/s.
+    pub fn gearbox_input_at(&self, gear: i32, speed: f32) -> f32 {
+        let spins = std::array::from_fn(|i| speed / self.rolling_radius(i));
+        self.driveline.shaft_speed(&spins) * self.driveline.ratio(gear)
+    }
+
     /// Lets the tyres' contact patches go (their states as at placement), as rolling the car a little would: a
     /// car lowered onto its wheels keeps the scrub of its wheels' track change as side force, which holds it up.
     pub fn relax_tyres(&mut self) {
