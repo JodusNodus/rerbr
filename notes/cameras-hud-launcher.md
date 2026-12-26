@@ -191,6 +191,8 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   one file per physics id, car class and road, `<player folder>/ghosts/<physics id>/<class>/<road>/Best_<map>.ghc`
   (`ghosts::best_ghost`), passed as `--best-ghost` for every physics. The old `GhostCars/Best_<map>.ghc` is no longer
   written; it lists as "Best (before classes)".
+- A ReRBR pack's car about to drive on NGP gets a word under its card on the Rally and Circuit pages: it is made for our own physics, with Try
+  it, which makes that the saved choice (`PhysicsProfile::suggests_ours`; user, 2026-12-26).
 - Experimental (Physical) drives [our physical car](physical-car.md). The command is the quick race's with `--physics physical` (and the car's
   group/year), the player's `--auto-gears` and `--clutch-help`, `--ffb-tyres 25` only with From the tyres on, the Car
   setup page's `--setup`; times, records, ghosts and replays are kept on its own line, labelled "ReRBR experimental
