@@ -421,9 +421,12 @@ impl ChampionshipPage {
         let kind = surface_kind(next.stage.surface);
         let choices = tyre_choices(kind);
         let road = rbr_gameplay::weather::tyre_kind(kind, wetness(next.conditions).1);
-        // The physical car's dry tarmac tyre by the temperatures, as the Drive page's Auto picks it.
-        let soft = |[air, road]: [i32; 2]| crate::command::soft_grips(TyreStart::default().celsius(air), road);
-        let road = if road == Some(0) && self.temperatures.is_some_and(soft) { Some(1) } else { road };
+        // The physical car's by the temperatures, as the Drive page's Auto picks it.
+        let road = road.map(|tyre| {
+            self.temperatures.map_or(tyre, |[air, road]| {
+                crate::command::tyre_by_temperature(tyre, TyreStart::default().celsius(air), road)
+            })
+        });
         self.tyre.or(road).filter(|t| choices.contains(t)).unwrap_or(choices[0])
     }
 

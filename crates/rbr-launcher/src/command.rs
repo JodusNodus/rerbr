@@ -39,12 +39,22 @@ const SURFACE_WEIGHT: &str = "1";
 /// The id of the Playground's pack ([`crate::official`]).
 const PLAYGROUND: &str = "playground";
 
-/// Whether the physical car's soft tarmac tyre (20-60 °C) grips better than its medium one (50-90 °C) over a stage on a
-/// road of `road` started at `start`, °C. From the Fiesta Rally2 under the autopilot at a person's pace on RSF 179 (5 km
+/// Whether the physical car's soft tyre (20-60 °C) grips better than its medium tarmac (50-90 °C) or hard gravel one
+/// (50-100 °C) over a stage on a road of `road` started at `start`, °C. From the Fiesta Rally2 under the autopilot at a person's pace on RSF 179 (5 km
 /// and 9 km): the medium wins from (60, 33) up, they are level at (35, 54), the soft wins at (60, 15) and (35, 47)
-/// (`notes/tyre-catalogue.md` "Two dry tarmac tyres").
-pub fn soft_grips(start: i32, road: i32) -> bool {
+/// (`notes/tyre-catalogue.md` "Two dry tarmac tyres"); gravel the same ("Auto on dry gravel").
+fn soft_grips(start: i32, road: i32) -> bool {
     start + road < 90
+}
+
+/// The physical car's Auto tyre for the game's `tyre`: on a dry road (0 tarmac, 3 gravel) the soft one next to it where
+/// [`soft_grips`].
+pub fn tyre_by_temperature(tyre: u32, start: i32, road: i32) -> u32 {
+    if matches!(tyre, 0 | 3) && soft_grips(start, road) {
+        tyre + 1
+    } else {
+        tyre
+    }
 }
 
 /// `rbr-standalone`'s air, road and tyre temperatures for the physical car; none where the stage gives none.
@@ -612,18 +622,17 @@ impl Form {
     }
 
     /// The tyre the drive runs: the choice, Auto the game's for the surface and the road's wetness, as the drive's
-    /// physics runs it (`PhysicsProfile::tyre_kind`). The physical car's Auto on dry tarmac takes the soft tyre where the
-    /// road and the start leave the medium under its window ([`soft_grips`]).
+    /// physics runs it (`PhysicsProfile::tyre_kind`). The physical car's Auto on a dry road takes the soft tyre where the
+    /// road and the start leave the other under its window ([`tyre_by_temperature`]).
     pub fn tyre_id(&self, weather: &Weather) -> Result<u32, String> {
         let physical = self.drive_physics() == crate::physics::PhysicsProfile::Physical;
         let tyre = match self.tyre {
             TyreChoice::Auto => match weather::tyre_kind(self.car_surface(), weather.wetness)
                 .ok_or("the map surface and wetness have no tyre mapping")?
             {
-                0 if physical => {
-                    let temperatures = self.drive_temperatures(weather, self.air);
-                    u32::from(temperatures.is_some_and(|[air, road]| soft_grips(self.tyre_start.celsius(air), road)))
-                }
+                tyre if physical => self
+                    .drive_temperatures(weather, self.air)
+                    .map_or(tyre, |[air, road]| tyre_by_temperature(tyre, self.tyre_start.celsius(air), road)),
                 tyre => tyre,
             },
             TyreChoice::Fixed(id) if id <= 6 => id,
@@ -2025,12 +2034,15 @@ mod tests {
         std::fs::remove_dir_all(&root).unwrap();
     }
 
-    /// The soft tarmac tyre where the road and the start are cool, the medium where they are hot; what the standalone is
+    /// The soft tyre where the road and the start are cool, the medium or hard where they are hot; what the standalone is
     /// told follows the start, never under the air's.
     #[test]
     fn the_soft_tyre_and_the_flags_follow_the_temperatures() {
         let picks = [(60, 33), (60, 54), (60, 15), (35, 47), (0, 15)].map(|(start, road)| soft_grips(start, road));
         assert_eq!(picks, [false, false, true, true, true]);
+        // Medium to soft and hard to soft on a cool dry road only; damp, wet and snow tyres stay.
+        assert_eq!([0, 1, 2, 3, 4, 5, 6].map(|tyre| tyre_by_temperature(tyre, 35, 33)), [1, 1, 2, 4, 4, 5, 6]);
+        assert_eq!([0, 3].map(|tyre| tyre_by_temperature(tyre, 35, 55)), [0, 3]);
         let args = |air, start| temperature_args(Some([air, air + 12]), start).join(" ");
         assert_eq!(args(14, TyreStart::Cold), "--air-temp 14 --road-temp 26 --tyre-temp 14");
         assert_eq!(args(14, TyreStart::Heated), "--air-temp 14 --road-temp 26 --tyre-temp 35");

@@ -213,6 +213,11 @@ the RA7 at 10 to 20: from a 35 °C start ours favours the soft in warmer air tha
 Auto does not (over 60 km at a person's twice plan 10,8's work it costs the soft 0.3 % more grip than the medium on the mean and 1.0 % at the
 end at 15 / 33 °C, 0.5 and 1.4 % at 32 / 54).
 
+**Auto on dry gravel** (0.1.44): the same limit takes the soft (kind 4) in place of the hard (3), which works from 50 °C.
+Fiesta Rally2, autopilot plan 9,7, RSF 158 from 35 °C, hard's mean grip factor with the soft's at 1.000: 0.984 at 5 / 15 °C of
+air / road, 0.975 at 15 / 33 (the first 14 600 steps: both stick there), 0.995 at 32 / 54. RSF 524's hard reads
+0.993-1.000. The soft's 1.5 times the wear costs under 0.1 % over a stage (about 2 % worn on 524).
+
 **No hard tyre** (RA5, 70-110 °C): with equal peak grip it never wins (tread 87 °C at the most above). Wear does not change that: from
 35 °C on the hottest stage it would lose about 5 % over 9 km warming to 70 (estimated from the medium's 1 % to 50), and wear at two thirds
 of the medium's would give back under 0.5 % at the end of a 60 km loop.
