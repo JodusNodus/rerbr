@@ -337,7 +337,7 @@ impl Frame<'_> {
 }
 
 /// Cuts the convex polygon `shape` to `n . p <= d`; `spare` is scratch.
-fn clip(shape: &mut Vec<Vec3>, spare: &mut Vec<Vec3>, n: Vec3, d: f32) {
+pub(crate) fn clip(shape: &mut Vec<Vec3>, spare: &mut Vec<Vec3>, n: Vec3, d: f32) {
     if shape.iter().all(|p| n.dot(*p) <= d) {
         return;
     }
@@ -356,7 +356,7 @@ fn clip(shape: &mut Vec<Vec3>, spare: &mut Vec<Vec3>, n: Vec3, d: f32) {
 }
 
 /// The point of the segment `a..b` nearest the origin.
-fn nearest(a: Vec3, b: Vec3) -> Vec3 {
+pub(crate) fn nearest(a: Vec3, b: Vec3) -> Vec3 {
     let d = b - a;
     let l = d.length_squared();
     if l < 1e-12 {

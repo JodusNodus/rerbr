@@ -20,6 +20,7 @@
 //!
 //! - [`crush`](fn@crush): how deep the step's impulses crush the body, over the part of it the object reaches.
 //! - [`wheel::against`]: what stands against a wheel beside its ground, for the car's own step to push it by.
+//! - [`slope::under`]: what a wheel touches of the ground where that is not one plane, a bank's or a sloped kerb's edges.
 //! - [`Props`] (`props`): the movable props as bodies of their own, stepped with the car's contacts in one solve.
 //!
 //! Material values: `notes/vehicle-dynamics-evidence.md` (source ids there); the solver's own settings are labelled
@@ -36,6 +37,7 @@ mod give;
 mod manifold;
 mod props;
 mod scenery;
+pub mod slope;
 mod solve;
 pub mod wheel;
 pub use body::{BodyShape, BodyTemplate, SAMPLE_SPACING};

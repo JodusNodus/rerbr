@@ -2393,6 +2393,8 @@ x -937 y -1393) at 7 ms and 1/720 s alike. Cause, two things on our side of the 
   NGP's own `node_walk` is untouched (`gate.sh --quick` PASS). Widening the box instead (0.1, 0.4, 1 m) shrank the strip
   (14, 6, 0 cells) and was the way the cause was found; exact bounds equal the 1000 m box (same peaks, 0 misses) with no
   constant.
+- **Ground that is not one plane under a wheel** (a bank's foot and crest): `rerbr_contacts::slope`, since 0.1.47
+  (`notes/physical-damage.md`, "Wheels against rocks and kerbs").
 - **A wheel whose centre ray finds no face takes its tyre's edge rays' contact** (`suspension::cast`). NGP casts three
   rays from the hub and the two carcass edges (the hub moved along the axle by half the carcass width) and, with no
   centre hit, takes the mean of the two edges' contacts (one where one hits) (`ground_probe`). Ours takes the hub centre

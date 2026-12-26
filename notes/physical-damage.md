@@ -113,6 +113,15 @@ before), 49 % at 12-15 (64 %), 94 % from 18.
   pushes the wheel up and its edge no longer pushes back. By the way back to the edge (up to 1.6 m) a sideways slide over
   a slab 2 m wide or more ended with over 105 % of its energy at 79 of 720 speeds, and the car was thrown past the slab's
   middle. Now at none, at three step sizes, and no slide over 5-15 cm slabs rolls the car over (up to 175 degrees before).
+- **Sloped kerbs and banks** (`rerbr_contacts::slope`, since 0.1.47): a face of up to 60 degrees is ground, and the ground
+  under a wheel was the one plane under its hub, so at the foot of a bank the wheel was suddenly centimetres deep in it, and past
+  a crest the bank's plane still pushed. Where faces near the wheel turn 15 degrees or more (G) from that plane, the tyre is a
+  ball of its radius against the faces: it touches a bank at R tan(a/2) before the foot and rolls over the crest's edge. The
+  part under the hub takes the plane's place (grip and load as before); the others push as obstacles do. 10 cm at 8 m/s, most
+  force on the Golf: 44 / 47 / 47 / 48 / 48 kN at 30 / 45 / 59 / 61 / 90 degrees (59 / 80 / 103 / 48 / 48 before). Up and down
+  5-15 cm at 10-90 degrees, 3-30 m/s, three step sizes: no run over the start's energy (114 of 792 before, by up to 4.4 kJ).
+  Ground that turns less is unchanged to the bit; the autopilot's drives on RSF 504 and 345 take the same time, the rod's
+  highest load 0.61 to 0.37 and 0.89 to 0.55 of its threshold (Fiesta Rally2). Cost: 0.2 us a wheel where nothing turns, 0.4-1.3 us more where it does.
 - **Force** (`rerbr_car_physics::obstacle`, each hub substep): the tyre's own vertical curve and damping along the push
   (it stops rising at half the tyre's radius: 63 kN a wheel on the Golf, 1.7 times the arms' strength, after they gave),
   friction 0.6 (G), moments on the hub and the spin included. The existing rules read it: mount, rod and hub from the
