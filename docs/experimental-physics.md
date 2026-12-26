@@ -56,8 +56,8 @@ ones you drive through, and at speed a deep one can lift the tyre.
 
 ### Pro and Classic tyres
 
-**Tyre set** on the Rally page picks which tyres the car runs, on Experimental (Physical) only. The launcher remembers the
-pick for each car, and a car starts on Pro.
+**Tyre set** on the Rally page picks which tyres the car runs, on Experimental (Physical) only. ReRBR's own cars of the 1970s
+and 80s start on Classic and every other car on Pro. The launcher remembers your pick for each car.
 
 - **Pro** is today's rally tyres, with a soft and a harder compound for tarmac and for gravel.
 - **Classic** is like the tyres of the 1970s and 80s, one compound for each surface. It has about 15 % less grip on tarmac, 10 %
@@ -67,7 +67,8 @@ pick for each car, and a car starts on Pro.
 The Fiesta needs 33.9 m to stop from 100 km/h on tarmac with Classic tyres and 29.4 m with Pro.
 
 We found no published grip test of a period rally tyre, so the Classic levels are estimates. Each set has its own times,
-records, ghosts and championships. A championship keeps the set it started on, and rally school always uses Pro.
+records, ghosts and championships. A championship keeps the set it started on, and rally school always uses Pro. The rivals in a
+championship do not get slower on Classic, so it is harder there.
 
 ### Engine
 

@@ -633,6 +633,7 @@ pub fn fill_ngp(car: &mut Car, peers: &[Peer]) -> Result<FillReport, String> {
     out.source = Some(Source::Guess);
     out.group = source.group.clone();
     out.year = source.year;
+    out.tyre_set = source.tyre_set;
     let mut report = report;
     report.reference = peer.name.clone();
     *car = out;

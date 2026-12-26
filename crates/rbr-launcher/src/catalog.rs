@@ -12,6 +12,7 @@ use rbr_gameplay::weather::{self, Preset, Season, Weather};
 use rbr_input::shifter::{CarBox, Engagement};
 
 use crate::car_packs::{self, StoredModel};
+use crate::settings::TyreSet;
 
 /// Each car number's folder in `physics.rbz` (the exe's table at 0x7c18d4).
 pub(crate) const PHYSICS_DIRS: [&str; 8] =
@@ -107,6 +108,8 @@ pub struct Car {
     pub pack_version: Option<String>,
     /// The gearbox its `car.json` states ([`spec_gearbox`]); without one the player picks it on the Drive page.
     pub gearbox: Option<CarBox>,
+    /// The physical car's tyres until the player picks others (`crate::settings::CarTyres`): its `car.json`'s, else Pro.
+    pub tyre_set: TyreSet,
 }
 
 impl Default for Car {
@@ -129,6 +132,7 @@ impl Default for Car {
             no_ngp: false,
             pack_version: None,
             gearbox: None,
+            tyre_set: TyreSet::Pro,
         }
     }
 }
@@ -309,6 +313,7 @@ fn rsf_cars(install: &Path, root: &Path) -> Result<Vec<Car>, String> {
                 no_ngp: false,
                 pack_version: None,
                 gearbox: None,
+                tyre_set: TyreSet::Pro,
             }
         })
         .collect())
@@ -390,7 +395,12 @@ fn spec_car(folder: &Path, retail: &[cars::CarEntry], no_retail: bool) -> Car {
     });
     let no_ngp = !spec.namespaces.contains_key("ngp");
     let gearbox = spec_gearbox(&spec.driveline);
-    let car = Car { name, group: spec.group.clone(), year: spec.year, drive_train, no_ngp, gearbox, ..base };
+    let tyre_set = match spec.tyre_set {
+        Some(rbr_car_spec::car::TyreSet::Classic) => TyreSet::Classic,
+        Some(rbr_car_spec::car::TyreSet::Pro) | None => TyreSet::Pro,
+    };
+    let (group, year) = (spec.group.clone(), spec.year);
+    let car = Car { name, group, year, drive_train, no_ngp, gearbox, tyre_set, ..base };
     // Exactly one model: `Cars/<model>/<file>.sgc`.
     let mut models: Vec<(String, String)> = Vec::new();
     if let Ok(entries) = std::fs::read_dir(folder.join("Cars")) {
@@ -514,6 +524,7 @@ fn added_car(cars: &Path, retail: &[cars::CarEntry], no_retail: bool, stored: &c
         no_ngp: false,
         pack_version: None,
         gearbox: None,
+        tyre_set: TyreSet::Pro,
     }
 }
 
@@ -1347,6 +1358,7 @@ mod tests {
             spec.group = Some("Rally 2".into());
             spec.year = Some(2019);
             spec.driveline.layout = Some(rbr_car_spec::Layout::Fwd);
+            spec.tyre_set = (!ngp).then_some(rbr_car_spec::car::TyreSet::Classic);
             if ngp {
                 spec.namespaces.insert("ngp".into(), rbr_car_spec::car::Namespace { files: vec![] });
             }
@@ -1419,6 +1431,7 @@ mod tests {
         assert_eq!((bare.unavailable(), bare.no_ngp), (None, true));
         assert_eq!(bare.bank, Some(folder_engine), "its own loops are its sound");
         assert!(!car.no_ngp);
+        assert_eq!([car.tyre_set, bare.tyre_set], [TyreSet::Pro, TyreSet::Classic]);
         // A rescan replaces them (a removed folder goes), and set_community_cars keeps them.
         std::fs::remove_dir_all(&loud).unwrap();
         catalog.set_community_cars(&install, " ", &dir.join("cars"));

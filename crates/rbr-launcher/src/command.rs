@@ -2326,13 +2326,13 @@ mod tests {
         for (set, profile, kind) in [(TyreSet::Pro, "physical", "1"), (TyreSet::Classic, "physical-classic", "0")] {
             let Some((here, mut form)) = real_form("command-tyre-set", text, false) else { return };
             assert_eq!(form.drive_physics(), PhysicsProfile::Physical, "Pro until another is picked");
-            let key = form.car().unwrap().key.clone();
-            form.car_tyres.pick(&key, set);
+            let car = form.car().unwrap().clone();
+            form.car_tyres.pick(&car, set);
             // Kept in the settings file, for that car only.
             form.read_only = false;
             assert!(form.save());
             form.read_only = true;
-            assert_eq!(read_settings(&form.paths.settings).car_tyres.of(&key), set);
+            assert_eq!(read_settings(&form.paths.settings).car_tyres.of(&car), set);
             let picked = form.car;
             form.car = usize::from(picked == 0);
             assert_eq!(form.drive_physics(), PhysicsProfile::Physical, "another car");

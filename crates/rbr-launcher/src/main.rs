@@ -567,7 +567,7 @@ struct Form {
     favourite_maps: Vec<u32>,
     /// The skin chosen for each car (`car_skins`), and the skin import running or its result.
     skins: car_skins::Skins,
-    /// The tyre set picked for each car (`classic_cars`).
+    /// The tyre set picked for each car (`classic_cars`, `pro_cars`).
     car_tyres: settings::CarTyres,
     /// Each car's gearbox for realistic shifting (`[gearbox]`).
     gearboxes: Gearboxes,
@@ -834,7 +834,7 @@ impl Form {
         let set = match (self.page, season) {
             (pages::Page::School, _) => settings::TyreSet::Pro,
             (pages::Page::Championship, Some(season)) => physics::PhysicsProfile::season_tyres(season),
-            _ => self.car().map_or_else(Default::default, |car| self.car_tyres.of(&car.key)),
+            _ => self.car().map_or_else(Default::default, |car| self.car_tyres.of(car)),
         };
         self.session_physics.unwrap_or(if self.ngp_problem.is_none() { self.physics } else { ours }).with_tyres(set)
     }
