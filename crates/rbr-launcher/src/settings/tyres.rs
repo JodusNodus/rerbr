@@ -1,6 +1,25 @@
-//! What the physical car's tyres start a drive at.
+//! The physical car's tyres: the set they are of, and what they start a drive at.
 
 use crate::pages::Choice;
+
+/// The physical car's set of tyres (`tyre_set` in the settings).
+pub use rerbr_tyre_model::catalogue::Set as TyreSet;
+
+impl Choice for TyreSet {
+    const ALL: &[Self] = &[Self::Pro, Self::Classic];
+    fn name(self) -> &'static str {
+        match self {
+            Self::Pro => "pro",
+            Self::Classic => "classic",
+        }
+    }
+    fn label(self) -> &'static str {
+        match self {
+            Self::Pro => "Pro",
+            Self::Classic => "Classic",
+        }
+    }
+}
 
 /// The tyres' temperature at the start (`tyre_start` in the settings).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

@@ -597,6 +597,7 @@ struct Form {
     stage_wears: std::cell::RefCell<std::collections::HashMap<String, Vec<u32>>>,
     tyre: TyreChoice,
     /// What the physical car's tyres start at (`rbr-standalone --tyre-temp`).
+    tyre_set: settings::TyreSet,
     tyre_start: settings::TyreStart,
     /// The air's temperature chosen for the physical car, °C (`rbr-standalone --air-temp`); none is the stage's own
     /// ([`Form::air_temp`]).
@@ -824,10 +825,17 @@ impl Form {
         self.catalog.cars.get(self.car)
     }
 
-    /// The physics the drives run: the session's `--physics`, else the saved choice where NGP 7 can drive, else our own.
+    /// The physics the drives run: the session's `--physics`, else the saved choice where NGP 7 can drive, else our own;
+    /// on the tyre set picked. A lesson's verdict is for the Pro tyres, and a season keeps the set it started on.
     fn drive_physics(&self) -> physics::PhysicsProfile {
         let ours = physics::PhysicsProfile::Physical;
-        self.session_physics.unwrap_or(if self.ngp_problem.is_none() { self.physics } else { ours })
+        let season = self.championship.run.as_ref().map(|r| &r.event.physics);
+        let set = match (self.page, season) {
+            (pages::Page::School, _) => settings::TyreSet::Pro,
+            (pages::Page::Championship, Some(season)) => physics::PhysicsProfile::season_tyres(season),
+            _ => self.tyre_set,
+        };
+        self.session_physics.unwrap_or(if self.ngp_problem.is_none() { self.physics } else { ours }).with_tyres(set)
     }
 
     /// Why NGP 7 can't drive: it is not installed, or what is wrong with its DLL.
@@ -917,7 +925,7 @@ impl Form {
         let archive = self.ngp_archive();
         let root = PathBuf::from(self.game_root());
         if let Some(car) = self.catalog.cars.get(index) {
-            let physical = self.drive_physics() == physics::PhysicsProfile::Physical;
+            let physical = self.drive_physics().is_physical();
             self.setup.select(&here, &root, car, Path::new(&archive), surface, physical);
         }
     }

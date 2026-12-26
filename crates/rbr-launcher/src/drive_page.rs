@@ -14,7 +14,7 @@ use crate::kit::{self, Rows};
 use crate::pages::{combo, Choice, Issue};
 use crate::physics::PhysicsProfile;
 use crate::responsive;
-use crate::settings::{Clouds, Fog, Rain, TyreStart, CLOUDS, FOGS, RAINS, SEQUENTIAL};
+use crate::settings::{Clouds, Fog, Rain, TyreSet, TyreStart, CLOUDS, FOGS, RAINS, SEQUENTIAL};
 use crate::stage_browser::{self, Action, StageRow};
 use crate::theme::{self, ERROR, LINE, PANEL, TEXT, TEXT_2, TEXT_3, TEXT_LABEL, WARN};
 use crate::time_of_day::{self, StartTime};
@@ -489,8 +489,12 @@ impl Form {
             Ok((_, weather)) => {
                 let wear = catalog::WEARS[weather.wear.min(2) as usize];
                 let tyre = match self.tyre {
-                    TyreChoice::Auto => "Auto".to_owned(),
-                    TyreChoice::Fixed(t) => self.drive_physics().tyre_label(t).to_owned(),
+                    TyreChoice::Auto => "Auto",
+                    TyreChoice::Fixed(t) => self.drive_physics().tyre_label(t),
+                };
+                let tyre = match self.drive_physics().tyres() {
+                    TyreSet::Pro => tyre.to_owned(),
+                    TyreSet::Classic => format!("Classic · {tyre}"),
                 };
                 sentence(&format!("{} · {} · {tyre}", weather.mat_words().1, sentence(wear)))
             }
@@ -627,7 +631,7 @@ impl Form {
         }
 
         // The physical car's air: the stage's own estimate, or one set by hand.
-        if self.drive_physics() == PhysicsProfile::Physical {
+        if self.drive_physics().is_physical() {
             if let Ok((_, weather)) = self.selection() {
                 let stage = self.drive_temperatures(&weather, None);
                 let tip = "The air at the tyres, brakes and radiator. Auto: the stage's own, by its place, season, \
@@ -707,12 +711,20 @@ impl Form {
             }
         }
 
+        if self.drive_physics().is_physical() {
+            let sets = TyreSet::ALL.iter().map(|&set| (set, set.label())).collect::<Vec<_>>();
+            labelled(rows, "Tyre set", TYRE_SET_HELP, |ui| {
+                _ = kit::segmented(ui, "tyre set", &mut self.tyre_set, &sets);
+            });
+        }
         let default_tyre = self.selection().ok().and_then(|(_, weather)| self.tyre_id(&weather).ok());
-        // The tyres the drive's physics has (`PhysicsProfile::tyre_kind`): the physical car has one soft gravel tyre.
+        // The tyres the drive's physics has (`PhysicsProfile::tyre_kind`): the physical car those of its set.
         let physics = self.drive_physics();
         let offered = |tyre: &TyreChoice| !matches!(tyre, TyreChoice::Fixed(kind) if physics.tyre_kind(*kind) != *kind);
         let tyres: Vec<TyreChoice> = TYRES.into_iter().filter(offered).collect();
-        let tip = if physics == PhysicsProfile::Physical {
+        let tip = if physics == PhysicsProfile::PhysicalClassic {
+            "Auto picks by the surface and the road's wetness. The tarmac and gravel tyres work at 35 to 80 °C"
+        } else if physics.is_physical() {
             "Auto picks by the surface, the road's wetness and the temperatures. Tarmac soft works at 20 to 60 °C: \
              cool roads and tyres that start cold. Tarmac medium works at 50 to 90 °C: hot roads, long stages and \
              preheated tyres; the soft one overheats there"
@@ -728,7 +740,7 @@ impl Form {
         });
         // The physical car's tyres that have a temperature: all but the snow tyre.
         let has_heat = |tyre| rerbr_tyre_model::catalogue::for_kind(tyre).thermal.is_some();
-        if physics == PhysicsProfile::Physical && default_tyre.is_some_and(has_heat) {
+        if physics.is_physical() && default_tyre.is_some_and(has_heat) {
             let tip = "What the tyres start at. Cold: no warmers, the air's temperature. 35 °C: the most the WRC \
                        allows. 60 °C: fully preheated. Below its working temperature a tarmac tyre loses 0.5 % of \
                        its grip per degree; on gravel it hardly differs";
@@ -971,6 +983,11 @@ pub(crate) const AIRS: [Option<i32>; 11] =
     [None, Some(-10), Some(-5), Some(0), Some(5), Some(10), Some(15), Some(20), Some(25), Some(30), Some(35)];
 
 /// The Tyre row's choices: the game's tyre, or one of 0 through 6.
+/// What the tyre sets are (the physical car's).
+pub(crate) const TYRE_SET_HELP: &str = "Pro: today's rally tyres. Classic: like the 1970s' and 80s', with less grip \
+     (about 15 % on tarmac, 10 % on gravel and 5 % on snow), a slower turn-in and a gentler slide. Times, ghosts and \
+     records are kept apart";
+
 const TYRES: [TyreChoice; 8] = [
     TyreChoice::Auto,
     TyreChoice::Fixed(0),

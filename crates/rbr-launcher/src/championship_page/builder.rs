@@ -10,7 +10,8 @@ use super::common::{panel_frame, row, BAD};
 use super::view::*;
 use super::*;
 use crate::kit;
-use crate::pages::combo;
+use crate::pages::{combo, Choice};
+use crate::settings::TyreSet;
 use crate::theme::*;
 
 /// The preset the setup opens on.
@@ -209,7 +210,14 @@ impl ChampionshipPage {
             self.open_builder(preset, env.cars, env.default_car, env.seed);
         }
         if let Some(stages) = stages.filter(|_| start) {
-            self.start_event(env.here, env.profile, env.cars, &stages, env.archive, env.physics.clone());
+            self.start_event(
+                env.here,
+                env.profile,
+                env.cars,
+                &stages,
+                env.archive,
+                env.physics.with_tyres(env.tyre_set.get()).season_physics(),
+            );
         }
         request
     }
@@ -223,8 +231,8 @@ impl ChampionshipPage {
         let refusal = saved
             .as_ref()
             .ok()
-            .filter(|s| s.physics.line() != env.physics)
-            .map(|s| launch::other_line(&s.physics, &env.physics));
+            .filter(|s| s.physics.line() != env.physics.on_season(&s.physics))
+            .map(|s| launch::other_line(&s.physics, &env.physics.on_season(&s.physics)));
         panel_frame().inner_margin(Margin::symmetric(14, 10)).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
@@ -309,6 +317,14 @@ impl ChampionshipPage {
                     Surfaces::Mixed => "Mixed, by rally",
                 });
             });
+            if env.physics.is_physical() {
+                row(rows, "Tyre set", crate::drive_page::TYRE_SET_HELP, |ui| {
+                    let mut set = env.tyre_set.get();
+                    combo(ui, "championship-tyre-set", width, &mut set, TyreSet::ALL, TyreSet::label);
+                    env.tyre_set.set(set);
+                });
+                rows.hint("The whole championship is driven on it.");
+            }
             row(rows, "Time of day", "", |ui| {
                 let all = [Daylight::Day, Daylight::Realistic, Daylight::Night];
                 combo(ui, "championship-daylight", width, &mut config.daylight, &all, |d| match d {

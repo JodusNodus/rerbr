@@ -416,7 +416,7 @@ fn a_car_listed_twice_is_one_model_of_the_field() {
 #[test]
 fn a_season_keeps_the_physics_line_it_started_on() {
     use super::view::Env;
-    use crate::physics::PhysicsProfile::{Ngp, Physical};
+    use crate::physics::PhysicsProfile::{Ngp, Physical, PhysicalClassic};
     let here = crate::test_dir("championship-physics-line");
     let cars = [car("rsf-1", "Rally2")];
     let start = |profile: &str, physics| {
@@ -453,7 +453,8 @@ fn a_season_keeps_the_physics_line_it_started_on() {
             saved: &|_| Vec::new(),
             blocker: None,
             ngp_only: !drive.keeps_championship(),
-            physics: drive.season_physics(),
+            physics: drive,
+            tyre_set: &std::cell::Cell::new(Default::default()),
             seed: 0,
             archive: Path::new(""),
             renamed: &[],
@@ -461,6 +462,11 @@ fn a_season_keeps_the_physics_line_it_started_on() {
         env.refusal(season)
     };
     assert_eq!((refusal(Ngp, &ngp), refusal(Physical, &physical)), (None, None));
+    // A season keeps its own tyres, whatever set is picked now.
+    let classic = PhysicalClassic.season_physics();
+    assert_ne!(classic, physical);
+    assert_eq!((refusal(PhysicalClassic, &physical), refusal(Physical, &classic)), (None, None));
+    assert!(refusal(Ngp, &classic).is_some_and(|r| r.contains("Classic tyres")));
     assert!(refusal(Physical, &ngp).is_some_and(|r| r.contains("NGP 7.4.778") && r.contains("ReRBR experimental 0.1")));
     assert!(refusal(Ngp, &physical).is_some_and(|r| r.contains("ReRBR experimental 0.1") && r.contains("NGP 7.4.778")));
     profile.clear();

@@ -1166,7 +1166,7 @@ impl crate::Form {
         let settings = self.paths.settings.clone();
         let (read_only, car) = (self.read_only, self.car);
         let car_lock = self.setup.steering_lock().map(wheel_rotation::car_degrees);
-        let physical = self.drive_physics() == crate::physics::PhysicsProfile::Physical;
+        let physical = self.drive_physics().is_physical();
         egui::ScrollArea::vertical().id_salt("controls").auto_shrink([false, false]).show(ui, |ui| {
             kit::body(ui, |ui| {
                 self.controls.ui(

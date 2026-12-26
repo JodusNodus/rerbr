@@ -580,7 +580,7 @@ impl ChampionshipPage {
             self.status = format!("The car's repair list does not read ({problem}); the standard one is used.");
         }
         // Our physical car's service also mends a worn-out gearbox's factor ([`Rules::Physical`]).
-        let physical = self.run.as_ref().is_some_and(|r| r.event.physics.profile == "physical");
+        let physical = self.run.as_ref().is_some_and(|r| rbr_recording::physics::is_physical(&r.event.physics.profile));
         let rules = if physical { Rules::Physical } else { Rules::Ngp };
         let damage = self.run.as_ref().and_then(|r| r.damage.clone()).unwrap_or_default();
         let kind = if minutes >= 40 { ServiceKind::Long } else { ServiceKind::Short };

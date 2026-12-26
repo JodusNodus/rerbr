@@ -41,7 +41,7 @@ mod weather;
 
 pub use form::{load, or_folder, read_settings};
 pub use rbr_render::atmosphere::{Clouds, Fog, Rain};
-pub use tyres::TyreStart;
+pub use tyres::{TyreSet, TyreStart};
 pub use weather::{parse_wetness, wetness_name, WeatherChoice, CLOUDS, FOGS, RAINS};
 
 const DEFAULT_SIZE: (u32, u32) = (1280, 720);
@@ -103,6 +103,8 @@ pub struct Settings {
     /// Tarmac maps driven with the gravel car in Rally or Circuit.
     pub gravel_setup_maps: Vec<u32>,
     pub tyre: Option<TyreChoice>,
+    /// The physical car's set of tyres.
+    pub tyre_set: Option<TyreSet>,
     /// What the physical car's tyres start at (`rbr-standalone --tyre-temp`).
     pub tyre_start: Option<TyreStart>,
     /// The physical car's air temperature, °C (`rbr-standalone --air-temp`); none takes the stage's.
@@ -520,6 +522,7 @@ impl Settings {
                     v.parse::<u32>().ok().filter(|n| *n <= 6).map(TyreChoice::Fixed)
                 }
             }),
+            tyre_set: launcher.choice("tyre_set"),
             tyre_start: launcher.choice("tyre_start"),
             air: launcher
                 .parsed("air_temp", |v| v.parse().ok().filter(|t| crate::drive_page::AIRS.contains(&Some(*t)))),
@@ -682,6 +685,7 @@ impl Settings {
                     TyreChoice::Fixed(n) => n.to_string(),
                 }),
             ),
+            ("tyre_set", choice(self.tyre_set)),
             ("tyre_start", choice(self.tyre_start)),
             ("air_temp", text(self.air)),
             ("size", self.size.map(|(w, h)| format!("{w}x{h}"))),
@@ -838,6 +842,7 @@ mod tests {
             wear: Some(2),
             gravel_setup_maps: vec![41, 1627076],
             tyre: Some(TyreChoice::Fixed(5)),
+            tyre_set: Some(TyreSet::Classic),
             tyre_start: Some(TyreStart::Preheated),
             air: Some(-5),
             size: Some((1920, 1080)),
@@ -1202,6 +1207,7 @@ mod tests {
                 "gravel_setup_maps = 41,1627076\n",
                 "road_wear = worn\n",
                 "tyre = 5\n",
+                "tyre_set = classic\n",
                 "tyre_start = preheated\n",
                 "air_temp = -5\n",
                 "size = 1920x1080\n",
