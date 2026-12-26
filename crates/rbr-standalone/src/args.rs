@@ -1308,7 +1308,7 @@ mod tests {
             (format!("{LIVE} --ffb-tyres 25 --ffb-surface 4"), "--ffb-surface 4: a weight, 0 to 3"),
             (
                 format!("{LIVE} --physics fast"),
-                "--physics fast: one of ngp, physical",
+                "--physics fast: one of ngp, physical, physical-classic",
             ),
             (
                 format!("{LIVE} --physics experimental"),
