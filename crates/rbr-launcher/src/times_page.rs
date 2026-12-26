@@ -296,8 +296,9 @@ impl Form {
     /// A drive's start, with its arguments: its replay and the physics it steps, to log at its exit.
     pub(crate) fn times_drive_started(&mut self, args: &[String]) {
         let replay = args.windows(2).find(|pair| pair[0] == "--save-replay").map(|pair| PathBuf::from(&pair[1]));
-        let physics = self.drive_physics();
-        self.times.pending = replay.map(|path| (path, physics.id()));
+        // The physics the drive was started on, by its arguments.
+        let named = args.windows(2).rev().find(|pair| pair[0] == "--physics").map_or("ngp", |pair| pair[1].as_str());
+        self.times.pending = replay.zip(PhysicsId::current(named));
     }
 
     /// The viewer's exit: logs the drive's finished runs, each in its own replay (`replay::of_drive`).

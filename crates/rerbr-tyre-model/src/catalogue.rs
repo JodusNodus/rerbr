@@ -79,11 +79,23 @@ pub struct LooseData {
     pub longitudinal: Vec<f64>,
 }
 
+/// A set of tyres, one of which a car runs whole: today's rally tyres, or the 1970s' and 80s' (`notes/tyre-catalogue.md`
+/// "The Classic set").
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Set {
+    #[default]
+    Pro,
+    Classic,
+}
+
 /// One tyre type of the catalogue.
 #[derive(Clone, Debug, Deserialize)]
 pub struct Type {
     pub name: String,
-    /// The game's tyre kinds this type takes.
+    #[serde(default)]
+    pub set: Set,
+    /// The game's tyre kinds this type takes in its set, its own first.
     pub kinds: Vec<u32>,
     pub reference: Reference,
     /// `fz0` at the reference size, N.
@@ -233,13 +245,17 @@ impl Type {
     }
 }
 
-const FILES: [&str; 6] = [
+const FILES: [&str; 10] = [
     include_str!("../../../data/tyres/rally-tarmac-dry.json"),
     include_str!("../../../data/tyres/rally-tarmac-soft.json"),
     include_str!("../../../data/tyres/rally-tarmac-wet.json"),
     include_str!("../../../data/tyres/rally-gravel-hard.json"),
     include_str!("../../../data/tyres/rally-gravel-soft.json"),
     include_str!("../../../data/tyres/rally-snow.json"),
+    include_str!("../../../data/tyres/classic-tarmac.json"),
+    include_str!("../../../data/tyres/classic-wet.json"),
+    include_str!("../../../data/tyres/classic-gravel.json"),
+    include_str!("../../../data/tyres/classic-snow.json"),
 ];
 
 /// Every type of the catalogue.
@@ -255,10 +271,22 @@ pub fn by_name(name: &str) -> Option<&'static Type> {
     types().iter().find(|t| t.name == name)
 }
 
-/// The type the game's tyre kind runs (0 tarmac dry, 1 tarmac soft, 2 wet, 3 gravel hard, 4 and 5 gravel soft, 6 snow;
-/// a kind past 6 takes the dry tarmac tyre).
+/// The type the game's tyre kind runs in the Pro set ([`of`]).
 pub fn for_kind(kind: u32) -> &'static Type {
-    types().iter().find(|t| t.kinds.contains(&kind)).unwrap_or(&types()[0])
+    of(Set::Pro, kind)
+}
+
+/// The type `set` runs for the game's tyre kind: Pro 0 tarmac dry, 1 tarmac soft, 2 wet, 3 gravel hard, 4 and 5 gravel
+/// soft, 6 snow; Classic has one compound a surface (0 and 1, 2, 3 to 5, 6). A kind past 6 takes the set's dry tarmac
+/// tyre.
+pub fn of(set: Set, kind: u32) -> &'static Type {
+    let mut own = types().iter().filter(|t| t.set == set);
+    own.clone().find(|t| t.kinds.contains(&kind)).or_else(|| own.next()).expect("every set has a type")
+}
+
+/// The kind of the tyre `set` runs for `kind`: the type's own first ([`of`]), so kinds that run one tyre are one choice.
+pub fn own_kind(set: Set, kind: u32) -> u32 {
+    of(set, kind).kinds[0]
 }
 
 #[cfg(test)]
@@ -267,9 +295,9 @@ mod tests {
 
     #[test]
     fn every_kind_has_a_type_and_the_reference_size_keeps_the_reference_load() {
-        for kind in 0..=6 {
-            let t = for_kind(kind);
-            assert!(t.kinds.contains(&kind), "{kind}");
+        for (set, kind) in [Set::Pro, Set::Classic].into_iter().flat_map(|set| (0..=6).map(move |kind| (set, kind))) {
+            let t = of(set, kind);
+            assert!(t.set == set && t.kinds.contains(&kind), "{kind}");
             let b = t.build(&t.reference_size());
             assert!((b.compound.calibration.fz0 - t.reference_load).abs() < 1e-9);
             assert!(b.loose.is_some(), "{}", t.name);
@@ -277,6 +305,8 @@ mod tests {
         assert_eq!(for_kind(1).name, "rally-tarmac-soft");
         assert_eq!(for_kind(3).name, "rally-gravel-hard");
         assert_eq!(for_kind(5).name, "rally-gravel-soft");
+        assert_eq!((0..=7).map(|kind| own_kind(Set::Pro, kind)).collect::<Vec<_>>(), [0, 1, 2, 3, 4, 4, 6, 0]);
+        assert_eq!((0..=7).map(|kind| own_kind(Set::Classic, kind)).collect::<Vec<_>>(), [0, 0, 2, 3, 3, 3, 6, 0]);
     }
 
     #[test]
@@ -299,7 +329,7 @@ mod tests {
     fn every_type_but_snow_states_the_makers_window_and_builds_its_thermal_parameters() {
         for t in types() {
             let b = t.build(&t.reference_size());
-            assert_eq!(b.thermal.is_some(), t.name != "rally-snow", "{}", t.name);
+            assert_eq!(b.thermal.is_some(), !t.kinds.contains(&6), "{}", t.name);
         }
         let window = |n: &str| by_name(n).unwrap().thermal.unwrap().window_c;
         assert_eq!(window("rally-tarmac-dry"), [50.0, 90.0]);

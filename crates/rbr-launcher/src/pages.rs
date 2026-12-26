@@ -505,7 +505,7 @@ impl Form {
             self.precipitation,
             self.wear,
             self.tyre,
-            (self.tyre_start, self.air, self.skins.light_pod),
+            (self.car_tyres.clone(), self.tyre_start, self.air, self.skins.light_pod),
             self.gravel_setup_maps.clone(),
         )
     }

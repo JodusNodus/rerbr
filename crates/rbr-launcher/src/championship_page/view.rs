@@ -1,6 +1,7 @@
 //! The Championship tab's drawing: what it draws with ([`Env`]), the helpers its screens share, and which screen it
 //! is on: the entry and the builder (`builder`), or the championship under way (`running`, with `cards`).
 
+use std::cell::RefCell;
 use std::path::Path;
 
 use egui::Ui;
@@ -10,6 +11,8 @@ use rbr_season::field::AiResult;
 
 use super::*;
 use crate::pages::Issue;
+use crate::physics::PhysicsProfile;
+use crate::settings::CarTyres;
 
 /// What the page draws with.
 pub struct Env<'a> {
@@ -28,9 +31,11 @@ pub struct Env<'a> {
     pub blocker: Option<&'a Issue>,
     /// Whether the drive runs on physics a championship is not kept for (`PhysicsProfile::keeps_championship`).
     pub ngp_only: bool,
-    /// The physics line a season started now is stamped with and the only one it continues on
-    /// (`PhysicsProfile::season_physics`).
-    pub physics: PhysicsId,
+    /// The physics a season started now is stamped with (`PhysicsProfile::season_physics`) and continues on, a season
+    /// under way on its own tyres (`PhysicsProfile::on_season`).
+    pub physics: PhysicsProfile,
+    /// The tyre set picked for each car: a new season's is its car's.
+    pub car_tyres: &'a RefCell<CarTyres>,
     /// A new builder's seed.
     pub seed: u32,
     /// NGP's `physics.rbz`: the archive cars' physics, for the field's pace.
@@ -43,8 +48,9 @@ impl Env<'_> {
     /// Why a season stamped `season` is not continued or driven on the drive's physics now: its line is another's (a
     /// season is stepped on the line it started on only, never silently switched), or the physics keeps no championship.
     pub fn refusal(&self, season: &PhysicsId) -> Option<String> {
-        if season.line() != self.physics {
-            return Some(super::launch::other_line(season, &self.physics));
+        let drive = self.physics.on_season(season);
+        if season.line() != drive {
+            return Some(super::launch::other_line(season, &drive));
         }
         self.ngp_only.then(|| super::launch::NO_CHAMPIONSHIP.to_owned())
     }

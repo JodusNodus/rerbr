@@ -567,6 +567,8 @@ struct Form {
     favourite_maps: Vec<u32>,
     /// The skin chosen for each car (`car_skins`), and the skin import running or its result.
     skins: car_skins::Skins,
+    /// The tyre set picked for each car (`classic_cars`).
+    car_tyres: settings::CarTyres,
     /// Each car's gearbox for realistic shifting (`[gearbox]`).
     gearboxes: Gearboxes,
     /// The Settings page's UDP telemetry field (`[telemetry]`'s `udp`, `rbr-standalone --telemetry-udp`): sent only
@@ -824,10 +826,17 @@ impl Form {
         self.catalog.cars.get(self.car)
     }
 
-    /// The physics the drives run: the session's `--physics`, else the saved choice where NGP 7 can drive, else our own.
+    /// The physics the drives run: the session's `--physics`, else the saved choice where NGP 7 can drive, else our own;
+    /// on the car's tyre set. A lesson's verdict is for the Pro tyres, and a season keeps the set it started on.
     fn drive_physics(&self) -> physics::PhysicsProfile {
         let ours = physics::PhysicsProfile::Physical;
-        self.session_physics.unwrap_or(if self.ngp_problem.is_none() { self.physics } else { ours })
+        let season = self.championship.run.as_ref().map(|r| &r.event.physics);
+        let set = match (self.page, season) {
+            (pages::Page::School, _) => settings::TyreSet::Pro,
+            (pages::Page::Championship, Some(season)) => physics::PhysicsProfile::season_tyres(season),
+            _ => self.car().map_or_else(Default::default, |car| self.car_tyres.of(&car.key)),
+        };
+        self.session_physics.unwrap_or(if self.ngp_problem.is_none() { self.physics } else { ours }).with_tyres(set)
     }
 
     /// Why NGP 7 can't drive: it is not installed, or what is wrong with its DLL.
@@ -917,7 +926,7 @@ impl Form {
         let archive = self.ngp_archive();
         let root = PathBuf::from(self.game_root());
         if let Some(car) = self.catalog.cars.get(index) {
-            let physical = self.drive_physics() == physics::PhysicsProfile::Physical;
+            let physical = self.drive_physics().is_physical();
             self.setup.select(&here, &root, car, Path::new(&archive), surface, physical);
         }
     }

@@ -321,6 +321,7 @@ impl Form {
             favourite_maps: settings.favourite_maps.clone(),
             skins: crate::car_skins::Skins::new(home.clone(), settings.car_skins.clone())
                 .with_light_pod(settings.light_pod.unwrap_or_default()),
+            car_tyres: settings.car_tyres.clone(),
             options,
             rand: CrtRand::srand(now.as_secs() as u32),
             weather_row,
@@ -508,6 +509,7 @@ impl Form {
             favourite_cars: self.favourite_cars.clone(),
             favourite_maps: self.favourite_maps.clone(),
             car_skins: self.skins.chosen.clone(),
+            car_tyres: self.car_tyres.clone(),
             light_pod: Some(self.skins.light_pod),
             stage_browser: self.stage_browser.state(),
             car_browser: self.car_browser.state(),

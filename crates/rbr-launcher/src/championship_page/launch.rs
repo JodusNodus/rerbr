@@ -1,6 +1,7 @@
 //! The championship in the launcher: the Championship tab's page (`Form::championship_page`) and a stage's launch
 //! (`Form::start_championship_stage`), the way the Drive page starts any stage, on the itinerary's road and clock.
 
+use std::cell::RefCell;
 use std::path::Path;
 
 use rbr_formats::saves::SaveDir;
@@ -98,6 +99,7 @@ impl Form {
             Some((Ok(map), conditions, clock)) => self.championship_temperatures(map, conditions, clock),
             _ => None,
         };
+        let car_tyres = RefCell::new(self.car_tyres.clone());
         let env = Env {
             here: &here,
             profile: &mut profile,
@@ -107,13 +109,15 @@ impl Form {
             saved: &saved,
             blocker: blocker.as_ref(),
             ngp_only: !self.drive_physics().keeps_championship(),
-            physics: self.drive_physics().season_physics(),
+            physics: self.drive_physics(),
+            car_tyres: &car_tyres,
             seed,
             archive: Path::new(&archive),
             renamed: &self.catalog.renamed,
         };
         let request = self.championship.ui(ui, env);
         self.championship.profile = profile;
+        self.car_tyres = car_tyres.into_inner();
         match request {
             Some(Request::Launch(start)) => self.start_championship_stage(start),
             Some(Request::Setup) => self.open_setup(),
@@ -131,7 +135,7 @@ impl Form {
     /// The physical car's air and road temperatures on a championship's stage, °C, by the itinerary's road and clock; none
     /// on NGP.
     fn championship_temperatures(&self, map: u32, conditions: Conditions, clock: f32) -> Option<[i32; 2]> {
-        let physical = self.drive_physics() == crate::physics::PhysicsProfile::Physical;
+        let physical = self.drive_physics().is_physical();
         let (_, weather, _) = physical.then(|| self.championship_weather(map, conditions).ok())??;
         self.temperatures(&weather, minutes(clock), None, None)
     }
@@ -141,8 +145,8 @@ impl Form {
     fn stage_refusal(&self) -> Option<String> {
         let drive = self.drive_physics();
         let season = self.championship.run.as_ref().map(|r| &r.event.physics);
-        match season.filter(|s| s.line() != drive.season_physics()) {
-            Some(season) => Some(other_line(season, &drive.season_physics())),
+        match season.filter(|s| s.line() != drive.on_season(s)) {
+            Some(season) => Some(other_line(season, &drive.on_season(season))),
             None => (!drive.keeps_championship()).then(|| NO_CHAMPIONSHIP.to_owned()),
         }
     }

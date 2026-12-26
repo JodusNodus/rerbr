@@ -2,7 +2,7 @@
 //! and model, or each pack directory in the RSF survey, runs the pad manoeuvres twice —
 //! bare NGP through [`NgpCar`](crate::physics::ngp_car::NgpCar) on the booted pad, and our physical car
 //! built from the same pack's spec core — our car runs only our own engine and tyre models. The one
-//! pairing is `plain`: our car on our brush (`--ct-tyre catalogue|brush-default`, default `catalogue`,
+//! pairing is `plain`: our car on our brush (`--ct-tyre catalogue|classic|brush-default`, default `catalogue`,
 //! the catalogue's type sized by the spec) against bare NGP, our engine `--ct-engine
 //! curve|realistic` (default `curve`). The report's headline bar is that pairing's.
 //! (`rerbr-car-tests`) compares them metric by metric against the noise floor and the note's bands.
@@ -403,7 +403,7 @@ pub(crate) fn catalogue_tyres(
     Ok(Prepared::Catalogue(Box::new(rerbr_car_physics::catalogue::sized(spec, kind, surface, setup)?)))
 }
 
-/// One car's tyres under `choice` (`catalogue|brush-default`), on NGP's tyre `kind` (the race's tyre,
+/// One car's tyres under `choice` (`catalogue`, the Pro set, `classic` or `brush-default`), on NGP's tyre `kind` (the race's tyre,
 /// `boot::Race::tyre`: the compound the run picks, as NGP's car would run it; 0 the dry tarmac tyre on the pads).
 pub(crate) fn prepare_tyres(
     spec: &rbr_car_spec::car::Car,
@@ -414,7 +414,13 @@ pub(crate) fn prepare_tyres(
     match choice {
         "brush-default" => Ok(Prepared::Default),
         "catalogue" => catalogue_tyres(spec, kind, surface_file.trim_end_matches(".lsp"), None),
-        other => Err(format!("--ct-tyre {other}: catalogue or brush-default")),
+        "classic" => {
+            use rerbr_tyre_model::catalogue::{of, Set};
+            let surface = surface_file.trim_end_matches(".lsp");
+            let sized = rerbr_car_physics::catalogue::sized_on(spec, of(Set::Classic, kind), surface, None)?;
+            Ok(Prepared::Catalogue(Box::new(sized)))
+        }
+        other => Err(format!("--ct-tyre {other}: catalogue, classic or brush-default")),
     }
 }
 

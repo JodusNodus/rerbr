@@ -1,0 +1,88 @@
+{
+ "name": "classic-gravel",
+ "set": "classic",
+ "kinds": [
+  3,
+  4,
+  5
+ ],
+ "reference": {
+  "width": 0.205,
+  "radius": 0.33,
+  "rim_radius": 0.1905,
+  "tread_ratio": 0.85
+ },
+ "reference_load": 4000.0,
+ "pressure_kpa": 220,
+ "brush": {
+  "c_alpha": 17.9,
+  "mu_ys": 1.035,
+  "mu_yk": 0.8942,
+  "mu_xs": 1.035,
+  "mu_xk": 0.8942,
+  "surface_static": 1.15,
+  "surface_kinetic": 0.95,
+  "thin_film_loss": 0.0037,
+  "design_wetness": 0.0,
+  "class_friction": [
+   1.03,
+   1.0,
+   0.86,
+   0.43,
+   1.12,
+   1.35,
+   0.97
+  ],
+  "class_wet_slope": [
+   -0.21,
+   -0.04,
+   -0.08,
+   0.0,
+   -0.1,
+   0.0,
+   -0.23
+  ]
+ },
+ "loose": {
+  "c_alpha": 8.0,
+  "x": [
+   0.5,
+   0.75,
+   1.0,
+   1.25,
+   1.5,
+   2.25,
+   5.0
+  ],
+  "lateral": [
+   0.943,
+   0.905,
+   0.877,
+   0.849,
+   0.818,
+   0.722,
+   0.356
+  ],
+  "longitudinal": [
+   0.937,
+   0.905,
+   0.902,
+   0.9,
+   0.897,
+   0.895,
+   0.892
+  ]
+ },
+ "thermal": {
+  "window_c": [
+   35,
+   80
+  ],
+  "reference_c": 60,
+  "cold_slope": 0.005,
+  "hot_slope": 0.003,
+  "floor": 0.6,
+  "depth": 0.01,
+  "abrasion": 6e-11
+ }
+}

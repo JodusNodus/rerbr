@@ -1017,7 +1017,7 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
     let live = a.live.as_deref().unwrap_or_default();
     let given = |flag: &str| live.iter().any(|a| a == flag);
     (a.ffb.tyres, a.ffb.surface) = (given("--ffb-tyres"), given("--ffb-surface"));
-    a.ffb.physical = live.windows(2).any(|w| w[0] == "--physics" && w[1] == "physical");
+    a.ffb.physical = live.windows(2).any(|w| w[0] == "--physics" && rbr_recording::physics::is_physical(&w[1]));
     // Without the flags the reflections update and draw as the detail does.
     let (rate, scale) = match detail {
         Detail::Low | Detail::High => (Rate::default(), ReflectionScale::default()),

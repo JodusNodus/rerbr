@@ -41,7 +41,7 @@ mod weather;
 
 pub use form::{load, or_folder, read_settings};
 pub use rbr_render::atmosphere::{Clouds, Fog, Rain};
-pub use tyres::TyreStart;
+pub use tyres::{CarTyres, TyreSet, TyreStart};
 pub use weather::{parse_wetness, wetness_name, WeatherChoice, CLOUDS, FOGS, RAINS};
 
 const DEFAULT_SIZE: (u32, u32) = (1280, 720);
@@ -84,6 +84,8 @@ pub struct Settings {
     /// The skin chosen for each car, by its key (`car_skins = pack-evo:Red|IMPREZA03:none`; `none` is the model's own
     /// textures), as [`crate::car_skins`].
     pub car_skins: std::collections::BTreeMap<String, String>,
+    /// The physical car's tyre set for each car, by its key.
+    pub car_tyres: CarTyres,
     /// When the cars wear their lamp pods (`viewer --light-pod`).
     pub light_pod: Option<rbr_render::car::LightPod>,
     pub stage_browser: crate::browser_state::State,
@@ -500,6 +502,7 @@ impl Settings {
             favourite_cars: launcher.names("favourite_cars"),
             favourite_maps: launcher.ids("favourite_maps"),
             car_skins: crate::car_skins::parse(launcher.names("car_skins")),
+            car_tyres: CarTyres(launcher.names("classic_cars").into_iter().collect()),
             light_pod: launcher.choice("light_pod"),
             stage_browser: crate::browser_state::State::read(&sections, "stage_browser"),
             car_browser: crate::browser_state::State::read(&sections, "car_browser"),
@@ -667,6 +670,7 @@ impl Settings {
             ("favourite_cars", joined_names(&self.favourite_cars)),
             ("favourite_maps", joined_ids(&self.favourite_maps)),
             ("car_skins", crate::car_skins::join(&self.car_skins)),
+            ("classic_cars", joined_names(&self.car_tyres.0.iter().cloned().collect::<Vec<_>>())),
             ("light_pod", choice(self.light_pod)),
             ("weather", self.weather.as_ref().map(WeatherChoice::to_text)),
             ("wetness", self.wetness.map(wetness_name).map(str::to_owned)),
@@ -827,6 +831,7 @@ mod tests {
             favourite_cars: vec!["XSARA".into(), "Mitsubishi Lancer Evo IX N4".into()],
             favourite_maps: vec![129, 54, 300],
             car_skins: [("IMPREZA03".to_owned(), "none".to_owned()), ("pack-evo".to_owned(), "Red".to_owned())].into(),
+            car_tyres: CarTyres(["IMPREZA03".to_owned(), "pack-evo".to_owned()].into()),
             light_pod: Some(rbr_render::car::LightPod::On),
             stage_browser: Default::default(),
             car_browser: Default::default(),
@@ -1029,7 +1034,7 @@ mod tests {
         setups.set("XSARA", "tarmac", None);
         assert_eq!(setups, Picks::default());
         assert_eq!(Settings::parse(&text), settings);
-        assert!(text.contains("map = 54\ncircuit = 1654149\ncircuit_laps = 3\ncircuit_notes = on\nrecent_cars = COROLLA|Mitsubishi Lancer Evo IX N4\nrecent_maps = 54,129\nfavourite_cars = XSARA|Mitsubishi Lancer Evo IX N4\nfavourite_maps = 129,54,300\ncar_skins = IMPREZA03:none|pack-evo:Red\n"));
+        assert!(text.contains("map = 54\ncircuit = 1654149\ncircuit_laps = 3\ncircuit_notes = on\nrecent_cars = COROLLA|Mitsubishi Lancer Evo IX N4\nrecent_maps = 54,129\nfavourite_cars = XSARA|Mitsubishi Lancer Evo IX N4\nfavourite_maps = 129,54,300\ncar_skins = IMPREZA03:none|pack-evo:Red\nclassic_cars = IMPREZA03|pack-evo\n"));
         assert!(text.contains("fov = 72.5\nchase_fov = 80\nvolume = 0.75\n"), "the game chase's camera page is gone");
         // Any other word is a season row's section, not a preset.
         assert_eq!(Settings::parse("[launcher]\nweather = dry\n").weather, Some(WeatherChoice::Row("dry".into())));
@@ -1193,6 +1198,7 @@ mod tests {
                 "favourite_cars = XSARA|Mitsubishi Lancer Evo IX N4\n",
                 "favourite_maps = 129,54,300\n",
                 "car_skins = IMPREZA03:none|pack-evo:Red\n",
+                "classic_cars = IMPREZA03|pack-evo\n",
                 "light_pod = on\n",
                 "weather = bad\n",
                 "wetness = wet\n",

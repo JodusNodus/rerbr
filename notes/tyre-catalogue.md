@@ -495,6 +495,37 @@ and on a hot day all of it: 2, 6 and 10 % of its grip (estimated from both table
   The ratios constrain the shape, with no direct rally calibration. See
   [the car comparison](physical-car-validation.md#dry-tyre-force-direction-under-braking-0116).
 
+## The Classic set (2026-12-26)
+
+A second set of tyres beside today's (Pro), like the rally tyres of the 1970s and 80s, for any car (`Type::set`, `catalogue::of`).
+Each is its Pro tyre with less grip, softer and gentler past the peak; one compound a surface, so kinds 0 and 1, and 3 to 5, run one tyre.
+
+| Type | Kinds | Grip over the Pro tyre's | Peak side grip |
+| --- | --- | --- | --- |
+| `classic-tarmac` | 0, 1 | 0.85 | 1.16 dry, 0.85 wet |
+| `classic-wet` | 2 | 0.90 | 0.99 wet |
+| `classic-gravel` | 3, 4, 5 | 0.90 | 0.89 firm, 0.87 deepest, 0.73 wet |
+| `classic-snow` (rally studs) | 6 | 0.95 | 0.70 packed snow, 0.72 ice |
+
+- The levels are the owner's (2026-12-26). **No period rally tyre has a published grip test.** Dry tarmac rests on two
+  semi-slick tests on different cars, 1.11 g (2005) against 1.30 (2026); the rest are estimates. Values and grades:
+  `data/tyres/SOURCES.md` "The Classic set".
+- Check: `the_classic_tyres_hold_their_share_of_the_pro_ones` (`rerbr-car-physics`, `tyre_ranges.rs`).
+- A profile of its own (`--physics physical-classic`, `PHYSICAL_CLASSIC`) on the physical car's version, so records, ghosts, times,
+  replays and championships are kept apart with nothing else to tell them. The launcher's Tyre set picks it for the car, Pro until picked
+  (`classic_cars`, owner 2026-12-26); a season keeps the set it started on, and the school always drives Pro. Championship rivals' pace takes no account of it.
+
+Pads, warm tyres, Pro → Classic (`--car-tests --ct-tyre catalogue|classic`):
+
+| Fiesta Rally2 | Tarmac | Gravel | Snow |
+| --- | --- | --- | --- |
+| Threshold stop from 100 km/h | 29.4 → 33.9 m | 46.9 → 51.8 m | 56.8 → 60.8 m |
+| Steering ramp peak | 1.27 → 1.10 g | 0.83 → 0.76 g | 0.66 → 0.63 g |
+| Body slip at the peak | 2.3 → 3.0° | 3.2 → 3.9° | 5.0 → 6.7° |
+
+The cars that tip over on Pro's tarmac ramp stay flat: Escort Mk II Grp4 1.07 g, Trabant P 800 RS 1.05, Wartburg 353 1.05,
+and none lifts both inside wheels (nor does the Lada VFTS, 1.05, which does on Pro).
+
 ## Slip stiffness and relaxation (2026-12-16)
 
 The catalogue's turn-in values come from published data, not from NGP (`crates/rerbr-tyre-model/tests/slip_stiffness.rs` prints them).

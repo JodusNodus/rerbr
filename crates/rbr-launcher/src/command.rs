@@ -625,7 +625,7 @@ impl Form {
     /// physics runs it (`PhysicsProfile::tyre_kind`). The physical car's Auto on a dry road takes the soft tyre where the
     /// road and the start leave the other under its window ([`tyre_by_temperature`]).
     pub fn tyre_id(&self, weather: &Weather) -> Result<u32, String> {
-        let physical = self.drive_physics() == crate::physics::PhysicsProfile::Physical;
+        let physical = self.drive_physics().is_physical();
         let tyre = match self.tyre {
             TyreChoice::Auto => match weather::tyre_kind(self.car_surface(), weather.wetness)
                 .ok_or("the map surface and wetness have no tyre mapping")?
@@ -689,7 +689,7 @@ impl Form {
         );
         let viewer_extra = [viewer_extra, sky_fog].concat();
         extra.extend(wetness_args);
-        if self.drive_physics() == crate::physics::PhysicsProfile::Physical {
+        if self.drive_physics().is_physical() {
             extra.extend(temperature_args(self.drive_temperatures(&weather, self.air), self.tyre_start));
         }
         let options = RaceOptions { weather: preset, ..self.options };
@@ -719,7 +719,7 @@ impl Form {
     ) -> Option<Vec<String>> {
         let (stage, extra) = self.btb_launch(stage, extra)?;
         // Our physical car boots the stage alone: it needs neither NGP's DLL nor its archive.
-        let physical = self.drive_physics() == crate::physics::PhysicsProfile::Physical;
+        let physical = self.drive_physics().is_physical();
         if let Some(problem) = self.ngp_dll.problem(&self.data, &self.game_root()).filter(|_| !physical) {
             self.status = problem;
             return None;
@@ -958,7 +958,7 @@ impl Form {
         if self.ffb.tyres {
             args.extend(["--ffb-tyres".to_owned(), TYRES_TRAIL_MM.to_owned()]);
         }
-        if self.ffb.surface && (self.ffb.tyres || physics == crate::physics::PhysicsProfile::Physical) {
+        if self.ffb.surface && (self.ffb.tyres || physics.is_physical()) {
             args.extend(["--ffb-surface".to_owned(), SURFACE_WEIGHT.to_owned()]);
         }
         // The stick's and the keys' steering (ours, `rbr_gameplay::steering`): flags, so a replay steps with them.
@@ -1152,7 +1152,7 @@ mod tests {
     use crate::catalog::Catalog;
     use crate::graphics_page::{Quality, DEFAULT_GRAPHICS};
     use crate::physics::PhysicsProfile;
-    use crate::settings::{load, Settings, SEQUENTIAL};
+    use crate::settings::{load, read_settings, Settings, TyreSet, SEQUENTIAL};
     use crate::{install, test_start as start, Paths, Start, SETTINGS_FILE};
     use rbr_formats::data::Data;
     use rbr_gameplay::race_options::{DamageLevel, DriverAids};
@@ -1229,7 +1229,8 @@ mod tests {
         let standalone = standalone_part(&args);
         assert_eq!(value(standalone, "--surface").as_deref(), Some("gravel"));
         assert_eq!(standalone.iter().filter(|s| *s == "--surface").count(), 1);
-        assert_eq!(value(standalone, "--tyre").as_deref(), Some("3"));
+        // Auto's gravel tyre, the soft one on a road too cool for the hard one.
+        assert_eq!(value(standalone, "--tyre").as_deref(), Some("4"));
         form.tyre = TyreChoice::Fixed(2);
         assert_eq!(value(standalone_part(&launch(&mut form)), "--tyre").as_deref(), Some("2"));
         form.open_setup();
@@ -2311,6 +2312,49 @@ mod tests {
                 value(standalone_part(&args), "--setup").is_some_and(|p| p.ends_with("setup-current.json")),
                 "{args:?}"
             );
+            std::fs::remove_dir_all(&here).unwrap();
+        }
+    }
+
+    /// The Classic tyres, picked for a car, are a profile of their own to `rbr-standalone`, with its own ghosts; Pro and
+    /// Classic have their own kinds. Another car stays on Pro. The school drives the Pro tyres, and a season under way the ones it started on.
+    #[test]
+    fn the_tyre_set_picks_the_profile_but_not_the_school_s_or_a_season_s() {
+        use crate::championship_page::fixture;
+        use crate::pages::Page;
+        let text = "[launcher]\ncar = Ford Fiesta Rally2\nmap = 54\nghost = best\nphysics = physical\ntyre = 1\n";
+        for (set, profile, kind) in [(TyreSet::Pro, "physical", "1"), (TyreSet::Classic, "physical-classic", "0")] {
+            let Some((here, mut form)) = real_form("command-tyre-set", text, false) else { return };
+            assert_eq!(form.drive_physics(), PhysicsProfile::Physical, "Pro until another is picked");
+            let key = form.car().unwrap().key.clone();
+            form.car_tyres.pick(&key, set);
+            // Kept in the settings file, for that car only.
+            form.read_only = false;
+            assert!(form.save());
+            form.read_only = true;
+            assert_eq!(read_settings(&form.paths.settings).car_tyres.of(&key), set);
+            let picked = form.car;
+            form.car = usize::from(picked == 0);
+            assert_eq!(form.drive_physics(), PhysicsProfile::Physical, "another car");
+            form.car = picked;
+            let args = launch(&mut form);
+            let standalone = standalone_part(&args);
+            assert_eq!(value(standalone, "--physics").as_deref(), Some(profile), "{args:?}");
+            assert_eq!(value(standalone, "--tyre").as_deref(), Some(kind), "{args:?}");
+            let ghosts = format!("ghosts/{profile}@0.1.0/");
+            assert!(args.iter().any(|a| a.contains(&ghosts)), "{args:?}");
+            form.page = Page::School;
+            assert_eq!(form.drive_physics(), PhysicsProfile::Physical);
+            form.page = Page::Championship;
+            assert_eq!(form.drive_physics().name(), profile, "a new season's");
+            for season in [PhysicsProfile::Physical, PhysicsProfile::PhysicalClassic] {
+                let mut event = fixture::fixture_event();
+                event.physics = season.season_physics();
+                form.championship.screenshot_event(event);
+                assert_eq!(form.drive_physics(), season);
+                let args = launch(&mut form);
+                assert_eq!(value(standalone_part(&args), "--physics").as_deref(), Some(season.name()), "{args:?}");
+            }
             std::fs::remove_dir_all(&here).unwrap();
         }
     }

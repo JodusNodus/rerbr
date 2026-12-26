@@ -13,7 +13,6 @@ use super::view::*;
 use super::*;
 use crate::kit;
 use crate::pages::WARN as WARN_COLOR;
-use crate::physics::PhysicsProfile;
 use crate::theme::*;
 
 /// Below this body width the step and the standings stack, each full width, instead of standing side by
@@ -242,7 +241,7 @@ impl ChampionshipPage {
         let kind = surface_kind(next.stage.surface);
         let choosing = self.choice_before(rally, stage);
         // The tyres by the drive's physics: the physical car's names, without the ones it runs as another.
-        let physics = PhysicsProfile::from_flag(&env.physics.profile).unwrap_or_default();
+        let physics = env.physics;
         let tyre = physics.tyre_kind(self.next_tyre());
         let road = road_line(event, rally, stage);
         let rivals = (stage > 0).then(|| rivals_line(event, rally)).flatten();

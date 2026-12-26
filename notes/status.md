@@ -154,6 +154,9 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
   on every stage ([gameplay.md](gameplay.md)); a crash keeps the queued pace notes and a call says all its
   modifiers ([sound.md](sound.md)); Physical's wall check counts 0.7 s samples, its school results are kept, its
   gear changes click and its driver moves in the seat ([physical-car.md](physical-car.md)).
+- 2026-12-26 (user): two sets of tyres on Physical, Pro (today's) and Classic (like the 1970s' and 80s': 15 % less grip on tarmac, 10 % on
+  gravel and in the wet, 5 % on snow), for any car, picked per car and Pro until then, each with its own records and championships: `--physics physical-classic`
+  ([tyre-catalogue.md](tyre-catalogue.md) "The Classic set").
 - 2026-12-26 (user): every tyre on every ground sits at the middle of a believable range or a bit above it, from
   published data: ranges, our place and the gaps in [tyre-realism.md](tyre-realism.md) (Physical 0.1.44).
 - 2026-12-25 (user): what our cars are on NGP is made with the car, not worked out here: rerbr-cars puts their own NGP values in

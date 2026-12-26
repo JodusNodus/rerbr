@@ -50,13 +50,14 @@ pub fn drivable(race: &crate::boot::Race, _chosen: &RaceCar) -> Result<(), &'sta
 }
 
 /// Builds the physical car for `race` (its surface's variant, and the player's setup over its default setup where the
-/// race has one) on the catalogue's type for the race's tyre kind, sized per axle by the spec (a pack's tread width
+/// race has one) on the type its tyre set has for the race's tyre kind, sized per axle by the spec (a pack's tread width
 /// gives the section; what is not stated is the reference size's), in the race's air, on its road and started at its tyre
 /// temperature, the profile's `engine` model.
 pub fn build(race: &crate::boot::Race, chosen: &RaceCar, engine: &str) -> Result<rerbr_car_physics::Car, String> {
     let tyres = |spec: &rbr_car_spec::car::Car, setup: Option<&str>| {
-        let prepared = crate::car_tests::catalogue_tyres(spec, race.tyre, race.surface, setup)?;
-        Ok::<_, String>(prepared.on_stage(race))
+        let ty = rerbr_tyre_model::catalogue::of(race.tyre_set, race.tyre);
+        let sized = rerbr_car_physics::catalogue::sized_on(spec, ty, race.surface, setup)?;
+        Ok::<_, String>(Prepared::Catalogue(Box::new(sized)).on_stage(race))
     };
     let on_stage = |mut car: rerbr_car_physics::Car| {
         for note in car.unlike_stated() {

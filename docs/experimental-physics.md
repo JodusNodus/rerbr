@@ -54,6 +54,21 @@ maker gives. Tyres wear as they slide, soft ones faster, and in a championship t
 On a wet road ReRBR works out where the water stands, in ruts, dips and along the edges. The puddles you see are the
 ones you drive through, and at speed a deep one can lift the tyre.
 
+### Pro and Classic tyres
+
+**Tyre set** on the Rally page picks which tyres the car runs, on Experimental (Physical) only. The launcher remembers the
+pick for each car, and a car starts on Pro.
+
+- **Pro** is today's rally tyres, with a soft and a harder compound for tarmac and for gravel.
+- **Classic** is like the tyres of the 1970s and 80s, one compound for each surface. It has about 15 % less grip on tarmac, 10 %
+  less on gravel and in the wet, and 5 % less on snow. The car turns in slower and slides at bigger angles, and the grip fades more
+  gently past the limit. It suits older cars best, but any car can run it.
+
+The Fiesta needs 33.9 m to stop from 100 km/h on tarmac with Classic tyres and 29.4 m with Pro.
+
+We found no published grip test of a period rally tyre, so the Classic levels are estimates. Each set has its own times,
+records, ghosts and championships. A championship keeps the set it started on, and rally school always uses Pro.
+
 ### Engine
 
 NGP scales the car's torque curve with the pedal, and the torque is there at once. In ours the pedal opens a throttle, air

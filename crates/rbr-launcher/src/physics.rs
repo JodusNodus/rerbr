@@ -7,6 +7,7 @@ use egui::Ui;
 use crate::catalog::Car;
 use crate::kit;
 use crate::pages::Choice;
+use crate::settings::TyreSet;
 use crate::theme::WARN;
 
 /// The physics every drive runs (`[launcher] physics`): the Settings page's car model.
@@ -19,6 +20,10 @@ pub enum PhysicsProfile {
     /// (`notes/physical-car.md` "Live drive"): every car (a retail slot car's spec from NGP's archive), the player's clutch help and automatic gears;
     /// times, records, ghosts and replays kept per version.
     Physical,
+    /// The physical car on the Classic tyres ([`TyreSet`]): a profile of its own to `rbr-standalone`, so its times,
+    /// records, ghosts, replays and championships are apart. Not a choice in Settings: the tyre set's
+    /// ([`PhysicsProfile::with_tyres`]).
+    PhysicalClassic,
 }
 
 /// Where each experimental switch is explained.
@@ -35,6 +40,41 @@ const SUGGESTION: &str =
 const NGP_WHAT: &str = "Another car model: Richard Burns Rally's physics mod, version 7.4.778.";
 
 impl PhysicsProfile {
+    /// Whether it is our physical car, on either set of tyres.
+    pub fn is_physical(self) -> bool {
+        self != PhysicsProfile::Ngp
+    }
+
+    /// The physical car's set of tyres.
+    pub fn tyres(self) -> TyreSet {
+        match self {
+            PhysicsProfile::PhysicalClassic => TyreSet::Classic,
+            _ => TyreSet::Pro,
+        }
+    }
+
+    /// It on the tyres of `set`; NGP has its own.
+    pub fn with_tyres(self, set: TyreSet) -> Self {
+        match (self, set) {
+            (PhysicsProfile::Ngp, _) => self,
+            (_, TyreSet::Pro) => PhysicsProfile::Physical,
+            (_, TyreSet::Classic) => PhysicsProfile::PhysicalClassic,
+        }
+    }
+
+    /// The set of tyres a season stamped `season` is driven on.
+    pub fn season_tyres(season: &rbr_recording::physics::PhysicsId) -> TyreSet {
+        match season.profile.as_str() {
+            rbr_recording::physics::PHYSICAL_CLASSIC => TyreSet::Classic,
+            _ => TyreSet::Pro,
+        }
+    }
+
+    /// The physics line it drives a season stamped `season` on: its own, on the season's tyres.
+    pub fn on_season(self, season: &rbr_recording::physics::PhysicsId) -> rbr_recording::physics::PhysicsId {
+        self.with_tyres(Self::season_tyres(season)).season_physics()
+    }
+
     /// `rbr-standalone`'s arguments for it on `car`: none for NGP 7's, so its command lines stay as they were; else
     /// the profile and the car's group and year where the catalog has them.
     pub fn args(self, car: &Car) -> Vec<String> {
@@ -46,20 +86,21 @@ impl PhysicsProfile {
         ["--physics".to_owned(), self.name().to_owned()].into_iter().chain(group).chain(year).collect()
     }
 
-    /// Whether a run on it keeps championship results: both keep them, the physical car under its own line
+    /// Whether a run on it keeps championship results: all keep them, the physical car under its own line
     /// ([`PhysicsProfile::season_physics`]). Times, stage records, personal bests and ghosts are kept per
     /// version (`rbr_recording::physics`).
     pub fn keeps_championship(self) -> bool {
-        matches!(self, PhysicsProfile::Ngp | PhysicsProfile::Physical)
+        matches!(self, PhysicsProfile::Ngp | PhysicsProfile::Physical | PhysicsProfile::PhysicalClassic)
     }
 
     /// The physics line a season started on this profile runs on (`rbr_season::event::Event::physics`): the physical
     /// car's line for it, NGP's for every other profile (the others keep no season of their own, so a season built on
     /// them is NGP's).
     pub fn season_physics(self) -> rbr_recording::physics::PhysicsId {
-        match self {
-            PhysicsProfile::Physical => self.id().line(),
-            _ => rbr_season::event::ngp_physics(),
+        if self.is_physical() {
+            self.id().line()
+        } else {
+            rbr_season::event::ngp_physics()
         }
     }
 
@@ -70,12 +111,13 @@ impl PhysicsProfile {
     }
 
     /// The tyre a drive on it runs for the game's tyre `kind`, as `rbr-standalone`'s `Profile::tyre_kind`: the
-    /// physical car's catalogue has two gravel tyres, a hard and a soft one, so the wet gravel tyre (5) is the damp one
-    /// (4).
+    /// physical car's by its set (Pro has a hard and a soft gravel tyre, so the wet one (5) is the damp one (4); Classic
+    /// has one compound a surface).
     pub fn tyre_kind(self, kind: u32) -> u32 {
-        match (self, kind) {
-            (PhysicsProfile::Physical, 5) => 4,
-            _ => kind,
+        if self.is_physical() {
+            rerbr_tyre_model::catalogue::own_kind(self.tyres(), kind)
+        } else {
+            kind
         }
     }
 
@@ -86,6 +128,8 @@ impl PhysicsProfile {
             (PhysicsProfile::Physical, 1) => "Tarmac soft",
             (PhysicsProfile::Physical, 3) => "Gravel hard",
             (PhysicsProfile::Physical, 4) => "Gravel soft",
+            (PhysicsProfile::PhysicalClassic, 0) => "Tarmac",
+            (PhysicsProfile::PhysicalClassic, 3) => "Gravel",
             (_, kind) => crate::catalog::tyre_label(kind),
         }
     }
@@ -94,7 +138,7 @@ impl PhysicsProfile {
     /// circuit, school and championship): every profile but the physical car needs the car's NGP data, which a spec
     /// car with no `ngp` namespace has none of.
     pub fn refusal(self, car: &Car) -> Option<&'static str> {
-        (self != PhysicsProfile::Physical && car.no_ngp)
+        (!self.is_physical() && car.no_ngp)
             .then_some("This car has no NGP data. Choose Experimental (Physical) in Settings.")
     }
 
@@ -107,7 +151,7 @@ impl PhysicsProfile {
     /// and the physical car on a retail slot car, whose physics folder is in the archive (the catalog offers a slot
     /// only where the archive has it).
     pub fn reads_ngp_archive(self, car: &Car) -> bool {
-        self != PhysicsProfile::Physical || matches!(car.physics, crate::catalog::Physics::Archive)
+        !self.is_physical() || matches!(car.physics, crate::catalog::Physics::Archive)
     }
 
     /// `rerbr --physics NAME`'s profile: `ngp` or `physical` only (a retired name is refused by the caller,
@@ -130,12 +174,14 @@ impl Choice for PhysicsProfile {
         match self {
             PhysicsProfile::Ngp => "ngp",
             PhysicsProfile::Physical => "physical",
+            PhysicsProfile::PhysicalClassic => "physical-classic",
         }
     }
     fn label(self) -> &'static str {
         match self {
             PhysicsProfile::Ngp => "NGP 7 (original)",
             PhysicsProfile::Physical => "Experimental (Physical)",
+            PhysicsProfile::PhysicalClassic => "Experimental (Physical), Classic tyres",
         }
     }
 }
@@ -239,6 +285,7 @@ mod tests {
     use super::PhysicsProfile;
     use crate::catalog::Car;
     use crate::pages::Choice;
+    use crate::settings::TyreSet;
 
     /// Session overrides keep the profile names used by the standalone; a saved retired name reads as physical.
     #[test]
@@ -250,6 +297,16 @@ mod tests {
             assert_eq!(profile.id().profile, profile.name());
             assert_eq!([0, 1, 2, 3, 4, 6].map(|kind| profile.tyre_kind(kind)), [0, 1, 2, 3, 4, 6]);
         }
+        // The Classic tyres are the physical car's alone, and a profile only the tyre set picks.
+        let classic = PhysicsProfile::Physical.with_tyres(TyreSet::Classic);
+        assert_eq!((classic, classic.tyres()), (PhysicsProfile::PhysicalClassic, TyreSet::Classic));
+        assert_eq!(classic.with_tyres(TyreSet::Pro), PhysicsProfile::Physical);
+        assert_eq!(PhysicsProfile::Ngp.with_tyres(TyreSet::Classic), PhysicsProfile::Ngp);
+        assert_eq!(PhysicsProfile::from_flag(classic.name()), None);
+        assert_eq!(classic.args(&Car::default()), ["--physics", "physical-classic"].map(String::from));
+        assert_eq!([0, 1, 2, 3, 4, 5, 6].map(|kind| classic.tyre_kind(kind)), [0, 0, 2, 3, 3, 3, 6]);
+        assert_eq!([0, 2, 3, 6].map(|kind| classic.tyre_label(kind)), ["Tarmac", "Tarmac wet", "Gravel", "Snow"]);
+        assert_ne!(classic.id().line(), PhysicsProfile::Physical.id().line());
         // The catalogue has one soft gravel tyre, and names its tyres by compound.
         assert_eq!(PhysicsProfile::Physical.tyre_kind(5), 4);
         assert_eq!(PhysicsProfile::Ngp.tyre_kind(5), 5);
