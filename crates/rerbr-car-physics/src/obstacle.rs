@@ -32,6 +32,9 @@ pub(crate) fn about(obstacle: WheelObstacle, origin: glam::DVec3) -> WheelObstac
         WheelObstacle::Tread(line) => WheelObstacle::Tread(line.map(shift)),
         WheelObstacle::Side { at, outer } => WheelObstacle::Side { at: shift(at), outer },
         WheelObstacle::Face { at, normal, reach } => WheelObstacle::Face { at: shift(at), normal, reach },
+        WheelObstacle::Ground { at, normal, reach, under } => {
+            WheelObstacle::Ground { at: shift(at), normal, reach, under }
+        }
     }
 }
 
@@ -54,7 +57,7 @@ pub(crate) fn press(obstacle: &WheelObstacle, centre: Vec3, axle: Vec3, radius: 
             let out = if outer { axle } else { -axle };
             (at, -out, half_width - out.dot(at - centre))
         }
-        WheelObstacle::Face { at, normal, reach } => {
+        WheelObstacle::Face { at, normal, reach } | WheelObstacle::Ground { at, normal, reach, .. } => {
             let (at, normal) = (Vec3::from_array(at), Vec3::from_array(normal));
             (at, normal, reach - normal.dot(centre - at))
         }

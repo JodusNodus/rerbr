@@ -262,6 +262,12 @@ impl Frame<'_> {
             let at = if weight > 0.0 { (sum / weight).with_x(furthest.x) } else { furthest };
             self.world(at).to_array()
         };
+        // Further in than the wheel is wide, the solid's edge is past it: the wheel is on the solid, whose top meets the
+        // tread. By the way back to that edge a wheel sliding across a wide slab was pushed ever harder, and thrown on past
+        // the middle.
+        if outer.min(inner) > 2.0 * half {
+            return None;
+        }
         Some(if outer < inner {
             (outer, -self.axes[0], WheelObstacle::Side { at: middle(low, &|p| half - p.x), outer: true })
         } else {
@@ -331,7 +337,7 @@ impl Frame<'_> {
 }
 
 /// Cuts the convex polygon `shape` to `n . p <= d`; `spare` is scratch.
-fn clip(shape: &mut Vec<Vec3>, spare: &mut Vec<Vec3>, n: Vec3, d: f32) {
+pub(crate) fn clip(shape: &mut Vec<Vec3>, spare: &mut Vec<Vec3>, n: Vec3, d: f32) {
     if shape.iter().all(|p| n.dot(*p) <= d) {
         return;
     }
@@ -350,7 +356,7 @@ fn clip(shape: &mut Vec<Vec3>, spare: &mut Vec<Vec3>, n: Vec3, d: f32) {
 }
 
 /// The point of the segment `a..b` nearest the origin.
-fn nearest(a: Vec3, b: Vec3) -> Vec3 {
+pub(crate) fn nearest(a: Vec3, b: Vec3) -> Vec3 {
     let d = b - a;
     let l = d.length_squared();
     if l < 1e-12 {
@@ -361,7 +367,7 @@ fn nearest(a: Vec3, b: Vec3) -> Vec3 {
 }
 
 /// The part `t0..t1` of `from + along t`, `t` in 0..1, behind every plane.
-fn within(from: Vec3, along: Vec3, planes: impl Iterator<Item = (Vec3, f32)>) -> Option<(f32, f32)> {
+pub(crate) fn within(from: Vec3, along: Vec3, planes: impl Iterator<Item = (Vec3, f32)>) -> Option<(f32, f32)> {
     let (mut t0, mut t1) = (0.0f32, 1.0f32);
     for (n, d) in planes {
         let (start, rate) = (n.dot(from) - d, n.dot(along));
@@ -465,6 +471,30 @@ mod tests {
         // Clear of the wheel, nothing.
         let kerb = block([0.12, -5.0, -0.5], [1.0, 5.0, 0.12]);
         assert!(against(&wheel(0.0, 0.0, 0.0), 0.007, &[], &[], &kerb).is_empty());
+    }
+
+    /// Sliding sideways onto a wide low slab, the wheel is pushed back by its edge until that has gone under the whole wheel,
+    /// then up by its top, all the way across.
+    #[test]
+    fn a_wheel_that_slid_onto_a_wide_slab_is_pushed_up_by_it_not_back_to_its_edge() {
+        let slab = block([0.0, -5.0, -0.5], [4.0, 5.0, 0.1]);
+        let (mut held, mut aside) = (Vec::new(), 0.0f32);
+        for step in 0..400 {
+            let deep = 0.01 * step as f32;
+            let mut w = wheel(deep - HALF, 0.0, 0.0);
+            w.velocity = [7.2, 0.0, 0.0];
+            held = against(&w, 1.0 / 720.0, &held, &[], &slab);
+            match only(held.clone()) {
+                WheelObstacle::Side { outer: true, .. } => aside = deep,
+                WheelObstacle::Tread(line) => {
+                    let near = line.map(Vec3::from_array);
+                    assert!(near.iter().all(|p| (p.z - 0.1).abs() < 1e-4), "{deep} m on: {line:?}");
+                }
+                WheelObstacle::Face { normal, .. } => assert!(normal[2] > 0.99, "{deep} m on: {normal:?}"),
+                other => panic!("{deep} m on: {other:?}"),
+            }
+        }
+        assert!(aside > 0.05 && aside < 2.0 * HALF + 0.011, "pushed back to {aside} m on");
     }
 
     #[test]

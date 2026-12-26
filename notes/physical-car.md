@@ -1269,7 +1269,10 @@ The clutch input is the game's action as for NGP: unbound it rests at 0 (up), an
     under 0.25 m deep with no other face in front between, or having crossed it since the last step; the nearest
     face per point, the side it was met at first: past 3 cm deep a point keeps that side, else one beside a pole goes
     round it face by face and is pushed out at its back, since 0.1.42) and against the hulls (inside every
-    plane, or having crossed one since the last step);
+    plane, or having crossed one since the last step). A point that came in round an edge the body reaches past by 5 cm
+    or less (G) is pushed off along that side (`slide_off`, since 0.1.47): 2 m wall panels standing 1-3 cm proud of each
+    other cost what a flush wall does (20 m/s at 6 degrees 1.5-1.7 m/s; 9-17 before, the panel's end stopped the
+    car). From 8 cm the end stops it, 5 cm is between;
   - the faces' and hulls' vertices, and their edges clipped to the shape, inside the shape, pushed out through the
     shape's nearest plane. Ground edges project this direction perpendicular to the edge. For ground edges and
     vertices every incident triangle must lie behind the contact plane, so interior seams cannot catch the nose
@@ -2390,6 +2393,8 @@ x -937 y -1393) at 7 ms and 1/720 s alike. Cause, two things on our side of the 
   NGP's own `node_walk` is untouched (`gate.sh --quick` PASS). Widening the box instead (0.1, 0.4, 1 m) shrank the strip
   (14, 6, 0 cells) and was the way the cause was found; exact bounds equal the 1000 m box (same peaks, 0 misses) with no
   constant.
+- **Ground that is not one plane under a wheel** (a bank's foot and crest): `rerbr_contacts::slope`, since 0.1.47
+  (`notes/physical-damage.md`, "Wheels against rocks and kerbs").
 - **A wheel whose centre ray finds no face takes its tyre's edge rays' contact** (`suspension::cast`). NGP casts three
   rays from the hub and the two carcass edges (the hub moved along the axle by half the carcass width) and, with no
   centre hit, takes the mean of the two edges' contacts (one where one hits) (`ground_probe`). Ours takes the hub centre

@@ -8,9 +8,11 @@
 
 use std::sync::Arc;
 
-use rerbr_car_contract::{CarPhysics, WorldQuery};
+use rerbr_car_contract::{CarPhysics, WheelObstacle, WorldQuery};
 use rerbr_contacts::wheel::{self, Against};
-use rerbr_contacts::{BodyShape, BodyTemplate, Give, Hull, Placement, PropObject, PropPose, Props, Scenery, Source};
+use rerbr_contacts::{
+    slope, BodyShape, BodyTemplate, Give, Hull, Placement, PropObject, PropPose, Props, Scenery, Source,
+};
 
 /// The booted stage's solids as our contacts take them: the fixed scenery (inverse mass 0) as hulls, the props
 /// (inverse mass above 0) as bodies asleep at their boot poses.
@@ -88,8 +90,8 @@ pub struct Contacts {
     /// The hits the body is still giving to.
     give: Give,
     ground: Vec<[[f32; 3]; 3]>,
-    /// The ground's faces meeting the box `near_box`, with their unit normals, for the wheels ([`Contacts::wheels`]).
-    near: Vec<([[f32; 3]; 3], glam::Vec3)>,
+    /// The ground's faces meeting the box `near_box`, for the wheels ([`Contacts::wheels`]).
+    near: Vec<slope::Face>,
     near_box: Option<(glam::Vec3, glam::Vec3)>,
     /// What stood against each wheel at the last step ([`Contacts::wheels`]).
     against: [Vec<Against>; 4],
@@ -158,32 +160,34 @@ impl Contacts {
         let (mut low, mut high) = (glam::Vec3::MAX, glam::Vec3::MIN);
         for d in &discs {
             let (at, v) = (glam::Vec3::from_array(d.centre), glam::Vec3::from_array(d.velocity));
-            let far = glam::Vec3::splat(libm::hypotf(d.radius, d.half_width) + v.length() * dt);
+            let far = glam::Vec3::splat(slope::FAR * (libm::hypotf(d.radius, d.half_width) + v.length() * dt));
             (low, high) = (low.min(at - far), high.max(at + far));
         }
         if !self.near_box.is_some_and(|(l, h)| l.cmple(low).all() && h.cmpge(high).all()) {
             let far = glam::Vec3::splat(NEAR);
             (low, high) = (low - far, high + far);
             world.ground_triangles(low.to_array(), high.to_array(), &mut self.ground);
-            let normal = |t: &[[f32; 3]; 3]| {
-                let [a, b, c] = t.map(glam::Vec3::from_array);
-                (c - a).cross(b - a).try_normalize()
-            };
             self.near.clear();
-            self.near.extend(self.ground.iter().filter_map(|t| Some((*t, normal(t)?))));
+            self.near.extend(self.ground.iter().filter_map(slope::Face::of));
             self.near_box = Some((low, high));
         }
-        let steep: Vec<Hull> = self
-            .near
-            .iter()
-            .filter(|(_, n)| n.dot(up) < rerbr_car_physics::suspension::MIN_GROUND_COS)
-            .filter_map(|(t, _)| wheel::face(t))
-            .collect();
+        let (ground, steep): (Vec<&slope::Face>, Vec<&slope::Face>) =
+            self.near.iter().partition(|f| f.normal.dot(up) >= rerbr_car_physics::suspension::MIN_GROUND_COS);
+        let steep: Vec<Hull> = steep.iter().filter_map(|f| wheel::face(&f.corners.map(|v| v.to_array()))).collect();
         for (disc, held) in discs.iter().zip(&mut self.against) {
             *held = wheel::against(disc, dt, held, &steep, &self.scenery);
         }
+        // Where the ground under a wheel is not one plane, the parts of it the tread is on.
+        let parts = discs.iter().enumerate().filter(|(_, d)| slope::broken(d, dt, ground.iter().copied()));
+        let parts: Vec<(usize, WheelObstacle)> = parts
+            .filter_map(|(i, d)| Some((i, d, car.ground_under(i, world)?)))
+            .flat_map(|(i, d, hit)| {
+                let plane = (glam::Vec3::from_array(hit.point), glam::Vec3::from_array(hit.normal).normalize());
+                slope::under(d, dt, plane, ground.iter().copied()).into_iter().map(move |o| (i, o))
+            })
+            .collect();
         let all = self.against.iter().enumerate().flat_map(|(i, w)| w.iter().map(move |&(_, o)| (i, o)));
-        car.set_wheel_obstacles(all);
+        car.set_wheel_obstacles(all.chain(parts));
     }
 
     /// Finds `car`'s contacts with `world`'s ground, the scenery and the props after its step of `dt`, steps the

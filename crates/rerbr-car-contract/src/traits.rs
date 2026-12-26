@@ -140,6 +140,10 @@ pub enum WheelObstacle {
     /// past it, the face's unit normal towards the wheel, and how far the shoulder there reaches from the wheel's centre
     /// towards the face, m.
     Face { at: [f32; 3], normal: [f32; 3], reach: f32 },
+    /// The tread on a part of the ground that is not one plane there: the point, the unit normal towards the wheel, and how
+    /// far the tyre reaches from its centre against it, m. `under` takes the place of the plane under the hub (that plane
+    /// itself, or the edge the ground there ends at); the others are faces in front of it, a bank or a kerb's slope.
+    Ground { at: [f32; 3], normal: [f32; 3], reach: f32, under: bool },
 }
 
 impl WheelObstacle {

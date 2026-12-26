@@ -519,6 +519,14 @@ impl Car {
         self.obstacles.extend(obstacles);
     }
 
+    /// The ground under wheel `wheel` as its next step will find it, for the world to look at what else it touches there
+    /// ([`WheelObstacle::Ground`]).
+    pub fn ground_under(&self, wheel: usize, world: &dyn WorldQuery) -> Option<GroundHit> {
+        let c = &self.corners[wheel];
+        let arg = self.kin_arg(wheel, self.rack, |j| self.wheels[j].travel);
+        suspension::cast(c, &self.rotation(), self.pos_cg, self.cg_iso, arg, world, c.radius)
+    }
+
     /// How much further each wheel's arms gave to an obstacle in the last step, m.
     pub fn arm_bend(&self) -> [f32; 4] {
         std::array::from_fn(|i| self.wheels[i].bent)
@@ -909,7 +917,8 @@ impl Car {
                         continue;
                     };
                     // The top of a kerb the wheel stands on by now is its ground.
-                    if planes[i].is_some_and(|g| g.normal.dot(at.point - g.point) < WheelObstacle::STANDS) {
+                    let slope = matches!(obstacle, WheelObstacle::Ground { .. });
+                    if !slope && planes[i].is_some_and(|g| g.normal.dot(at.point - g.point) < WheelObstacle::STANDS) {
                         continue;
                     }
                     touched = true;
@@ -1087,6 +1096,20 @@ impl CarPhysics for Car {
             let arg = self.kin_arg(i, rack, |j| kin_travels[j]);
             suspension::cast(&self.corners[i], &r, self.pos_cg, self.cg_iso, arg, world, self.corners[i].radius)
         });
+        let mut obstacles = std::mem::take(&mut self.obstacles);
+        for (_, o) in &mut obstacles {
+            *o = obstacle::about(*o, self.pos_cg);
+        }
+        // The tread's own place on the ground under the hub, where that is not one plane.
+        let edges: [Option<Plane>; 4] = std::array::from_fn(|i| {
+            obstacles.iter().find_map(|&(w, o)| match o {
+                WheelObstacle::Ground { at, normal, under: true, .. } if w == i => {
+                    Some(Plane { point: Vec3::from_array(at), normal: Vec3::from_array(normal) })
+                }
+                _ => None,
+            })
+        });
+        obstacles.retain(|(_, o)| !matches!(o, WheelObstacle::Ground { under: true, .. }));
         // Keep the ground report in stage coordinates. For the entire suspension solve
         // use world axes with the opening sprung centre as origin. This keeps small
         // changes of penetration and moment arms independent of distance down the stage.
@@ -1100,15 +1123,14 @@ impl CarPhysics for Car {
             self.wheels[i].ground = [x, y, z, normal.x, normal.y, normal.z];
             let point = (Vec3::from_array(hit.point).as_dvec3() - self.pos_cg).as_vec3();
             hit.point = point.to_array();
-            Some(Plane { point, normal })
+            Some(edges[i].map_or(Plane { point, normal }, |edge| {
+                (hit.point, hit.normal) = (edge.point.to_array(), edge.normal.to_array());
+                edge
+            }))
         });
         if self.hub_fresh {
             self.hub_fresh = false;
             self.place_hubs(&r, rack, &hits);
-        }
-        let mut obstacles = std::mem::take(&mut self.obstacles);
-        for (_, o) in &mut obstacles {
-            *o = obstacle::about(*o, self.pos_cg);
         }
         let steps = self.advance_hubs(dt, &r, rack, &planes, &obstacles);
         self.obstacles = obstacles;
