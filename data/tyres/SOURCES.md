@@ -42,7 +42,7 @@ Every type states its curves at its **reference size** and **reference load** (`
 
 `rerbr-tyre-model` `camber.rs`, `BrushCompound::camber_mu` = [PDY3, PDX3]: MF 6.1's peak frictions `μ_y ∝ 1 - PDY3 γ²`, `μ_x ∝ 1 - PDX3 γ²` (γ the tyre's inclination to the road in rad, held to 10°, the factor to ≥ 0.5; static and kinetic levels alike; the loose tyre on soil is left alone). **G (one set)**: the MF 6.1 example (`mf61-example/source.tir`, 255/55R20) PDY3 2.4957, PDX3 0.94173 (-0.7 % μ_y, -0.26 % μ_x at 3°). Cross-check: TNO 205/60R15 and Continental 225/50R18 state both 0; the MF 5.2 truck example (`mf52-example`) -7.088 and -8.768 in the book's older form `1 + P γ²` (Pacejka, eq. 4.E23 as extracted in `pacejka-book`: the same direction, 1.9 % and 2.4 % at 3°, three to nine times the 6.1 example's). The 6.1 form's sign and the formula itself are from the Delft-Tyre MF 6.1 manual, not in the local library (the library's 6.1 .tir files state only the parameters), consistent with the example's positive values. The NGP-facing tyre (`rbr-tyre`) has 0 for both.
 
-## Values common to the six types (brush on hard ground)
+## Values common to the six Pro types (brush on hard ground)
 
 | Field | Value | Unit | Source / derivation | Grade |
 |---|---|---|---|---|
@@ -65,6 +65,17 @@ Every type states its curves at its **reference size** and **reference load** (`
 | `rally-snow` | 6 | as gravel | 230 kPa G (studded hot pressure, below) | 0.0037 | 0 | [1.0, 0.95, 0.75, 1.0, 1.08, 1.0, 0.97]; slopes [−0.21, 0, 0, 0, −0.1, 0, −0.23]; studded (snow over tarmac) |
 
 Notes: seven class factors, in order undefined / rough, gravel, tarmac, snow, dirt / rock, ice, grass (class 5 on soil). Since 0.1.44 factors and slopes are set so each combination sits inside its published range (`notes/tyre-realism.md`, `data/tyre-ranges.csv`; kinds there); the gravel types' tarmac 0.86 and the snow type's 0.75 and 0.95 kept their NGP-fitted values, which already sat there. The wet slope's sign and size are bounded from below by Veith's rough-road data (`notes/tyre-evidence.md`, "No damp tarmac tyre"). The tarmac pressures (220 dry, 200 wet) are the MF 6.1 example's nominal order; the gravel and snow references are below. The `reference_load` and the tread ratio are guesses (no rated load or hot pressure of a rally tyre found). The snow type carries the snow loose levels (`notes/tyre-evidence.md`, "Real stage telemetry (WRC, snow)"); ice stages (material 116) take the studded level.
+
+## The Classic set (user decision 2026-12-26; `classic-*.json`)
+
+Each is a Pro type (`rally-tarmac-dry`, `rally-tarmac-wet`, `rally-gravel-hard`, `rally-snow`) with these changes; everything else is the Pro type's.
+
+| Field | Value | Source / derivation | Grade |
+|---|---|---|---|
+| `mu_ys`, `mu_xs`, and the loose levels | × 0.85 tarmac, 0.90 wet, 0.90 gravel, 0.95 snow | tarmac: semi-slicks' 100-0 stops 1.11 g in 2005 (AUTO BILD TEST & TUNING, five tyres) against 1.30 in 2026 (Auto Bild, five tyres on a BMW M2), 0.85 on different cars; 1.20 in 2018 on an M2. Gravel, wet and snow: the user's estimate, smaller where the tread's blocks and studs do the work | proxy (tarmac), G |
+| `mu_yk`, `mu_xk` | 0.864 of static (Pro 0.826) | a gentler loss past the peak | G |
+| `c_alpha`, brush and loose | × 0.78 (19.1, 17.9; 8.0, 8.5) | a cross-ply's typical 0.12 per degree over a radial's 0.16 is 0.75 (typical values quoted in FME Transactions 41/1, `https://www.mas.bg.ac.rs/_media/istrazivanje/fme/vol41/1/08_gvorotovic.pdf`; only an extract read); rally tyres turned radial in the period. The carcass stiffness follows it (the size law) | proxy |
+| `thermal.window_c`, `reference_c` | [35, 80], 60 °C on tarmac and gravel; the wet type's as Pro | one compound for cool and warm roads, full grip from the stage's 35 °C start | G |
 
 ## Loose-v1 (every type; the tarmac types carry the gravel table since 0.1.44)
 

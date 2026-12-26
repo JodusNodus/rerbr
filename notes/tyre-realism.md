@@ -84,7 +84,7 @@ Fiesta Rally2 on flat pads, before → after:
   at 0.1.44, as both inside wheels lift: Escort Mk II Grp4 (1.27 g), Trabant P 800 RS (1.27), Wartburg 353 (1.18); the
   Lada VFTS lifts them and stays up. The median car peaks at 1.25 g (was 1.15). On RSF 504 (plan 10,8) the Trabant and
   Wartburg finish and lean no further than before (14°, 13°), and the Escort gets stuck on both. Kept: a current rally
-  tyre on a narrow, tall car; a period tyre type or the packs' heights would be the cure, not the tyre's level.
+  tyre on a narrow, tall car. On the Classic set none of the four lifts both inside wheels (`tyre-catalogue.md` "The Classic set").
 
 ## Not covered
 
