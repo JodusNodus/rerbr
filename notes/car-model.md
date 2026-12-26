@@ -415,6 +415,8 @@ the patched car still carries it (an unknown key is refused as before).
   0.05/0.08/0.12); a stated whole-shift time then scales gear out and engage to its length.
 - Fill: the source's kind, shift times, clutch and lock carry over (no pack key); a vertical stiffness is written to
   the pack only where the reference states the key, else NGP keeps its preset's.
+- `tyre_set` (`pro` or `classic`, 2026-12-26) is identity like `year`: the launcher's tyre set for the car until the player picks another, Pro when
+  absent. The physics runs the set it is given (`tyre-catalogue.md` "The Classic set").
 - Lights are identity like `year`: no physics reads them; the viewer does, from the spec file (`notes/renderer.md` "Lights").
 - Not added: the clutch bite window (nothing fills it; the bite shape stays `defaults`), dog/synchro (no evidence
   splits by it), an NGP road-wheel lock (the pack's linkage gives it: inner 0.394-0.593 rad over the 42 packs, the
