@@ -2,30 +2,34 @@
 //! closing speed and Coulomb friction, and a second pass that works the depth off as a push on the pose alone (split
 //! impulse: Catto's pseudo-velocities), so the velocities carry only the collision's impulses.
 
-use glam::{Mat3, Quat, Vec3};
+use glam::{Mat3, Quat, Vec2, Vec3};
 use rerbr_car_contract::{BodyRead, CarPose};
 
 use crate::find::Contact;
 
 /// Restitution below this closing speed is 0 (m/s): resting and grazing contacts do not bounce. The solver's
-/// setting, not a measurement (the measured fit starts at 1 m/s).
+/// setting, not a measurement.
 const BOUNCE_SPEED: f32 = 0.5;
-/// The floor of [`restitution`] at high closing speed: rigid-barrier tests at 47-57 km/h give 0.11-0.19, NHTSA
-/// car-to-car 0.09-0.16 (`rose-2006-restitution-crush-analysis`, `arxiv-2006-car-collision-restitution`).
-const RESTITUTION_FLOOR: f32 = 0.12;
+/// The coefficient of restitution by closing speed (m/s): a car's body against a barrier, a pole or misaligned against another
+/// car (`monson-1997-planar-restitution-thesis`: 0.22 at 4.4, 0.17 at 11, 0.12 at 18, 0.075 at 21;
+/// `ircobi-2023-low-speed-restitution`: 0.17 misaligned), not the bumper-to-bumper fits, which bounce twice as much.
+const RESTITUTION: [(f32, f32); 3] = [(5.0, 0.2), (13.0, 0.15), (21.0, 0.08)];
 
-/// The coefficient of restitution at closing speed `v` (m/s, along the normal): the bumper-test fit
-/// `0.5992 exp(-0.2508 v + 0.01934 v^2 - 0.001279 v^3)` (0.47 at 1 m/s, 0.24 at 5, 0.15 at 8;
-/// `cipriani-2002-low-speed-collinear-impact`, `brach-2003-low-speed-front-rear-impacts`), floored at
-/// [`RESTITUTION_FLOOR`] and held there past 8 m/s, where the cubic turns; 0 under [`BOUNCE_SPEED`]. The same curve
-/// for the ground, rocks, trees and barriers (the evidence note's choice).
+/// The coefficient of restitution at closing speed `v` (m/s, along the normal): [`RESTITUTION`]'s points joined, its ends
+/// held; 0 under [`BOUNCE_SPEED`]. The same curve for the ground, rocks, trees and barriers.
 pub fn restitution(v: f32) -> f32 {
     if v < BOUNCE_SPEED {
         return 0.0;
     }
-    let v = v.min(8.0);
-    let e = 0.5992 * (-0.2508 * v + 0.01934 * v * v - 0.001279 * v * v * v).exp();
-    e.max(RESTITUTION_FLOOR)
+    let [(slow, first), .., (fast, last)] = RESTITUTION;
+    if v <= slow {
+        return first;
+    }
+    let between = RESTITUTION.windows(2).find(|w| v <= w[1].0);
+    between.map_or(if v >= fast { last } else { first }, |w| {
+        let ((v0, e0), (v1, e1)) = (w[0], w[1]);
+        e0 + (e1 - e0) * (v - v0) / (v1 - v0)
+    })
 }
 
 /// Penetration left alone (m), the time over which the rest is worked off (s), and the fastest it is pushed out
@@ -103,25 +107,56 @@ pub(crate) struct Pair {
     pub(crate) c: Contact,
 }
 
+/// What a solve made of its rows.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Solved {
+    /// Each pushing row's index, its point and its total impulse on its `a` (its `b` took the opposite).
+    pub(crate) impulses: Vec<(usize, Vec3, Vec3)>,
+    /// Each row's: the speed it was met at while the body gives there, until it has come back from it.
+    pub(crate) giving: Vec<Option<f32>>,
+    /// Each body's [`Push`].
+    pub(crate) push: Vec<Push>,
+}
+
 /// The impulses (point, impulse; world) that resolve `contacts` on `body`, which is left with the velocities they
 /// give it, and the [`Push`] that works the depth off in time, not in steps, so the result does not depend on the step.
 pub fn solve(body: &mut Body, contacts: &[Contact]) -> (Vec<(Vec3, Vec3)>, Push) {
     let mut bodies = [*body];
-    let pairs: Vec<Pair> = contacts.iter().map(|&c| Pair { a: 0, b: None, c }).collect();
-    let (impulses, push) = solve_pairs(&mut bodies, &pairs);
+    let solved = solve_pairs(&mut bodies, &alone(contacts), false);
     *body = bodies[0];
-    (impulses.into_iter().map(|(_, p, j)| (p, j)).collect(), push[0])
+    (solved.impulses.into_iter().map(|(_, p, j)| (p, j)).collect(), solved.push[0])
 }
 
-/// Sequential impulses over `bodies` and the contact `pairs` between them: a non-negative normal impulse on the
-/// relative velocity, restitution by the closing speed, Coulomb friction; then a pass over the depths on pseudo-velocities
-/// that start at rest and are not left in the bodies. Each pair's total impulse on its `a` (its `b` took the
-/// opposite), with the pair's index, and each body's [`Push`].
-pub(crate) fn solve_pairs(bodies: &mut [Body], pairs: &[Pair]) -> (Vec<(usize, Vec3, Vec3)>, Vec<Push>) {
+fn alone(contacts: &[Contact]) -> Vec<Pair> {
+    contacts.iter().map(|&c| Pair { a: 0, b: None, c }).collect()
+}
+
+/// [`solve`] with what [`crate::Give::told`] takes of it.
+#[cfg(test)]
+pub(crate) fn solve_giving(body: &mut Body, contacts: &[Contact]) -> crate::CarSolve {
+    let (mut bodies, mut stiff) = ([*body], [*body]);
+    let solved = solve_pairs(&mut bodies, &alone(contacts), false);
+    let rigid = solve_pairs(&mut stiff, &alone(contacts), true);
+    *body = bodies[0];
+    crate::CarSolve {
+        impulses: solved.impulses,
+        rigid: rigid.impulses.iter().map(|&(k, _, j)| (k, j)).collect(),
+        giving: solved.giving,
+        push: solved.push[0],
+    }
+}
+
+/// Sequential impulses over `bodies` and the contact `pairs` between them: a normal impulse from 0 to the row's most (any,
+/// when `rigid`) on the relative velocity, restitution by the speed it was met at, Coulomb friction against the slide; then a
+/// pass over the depths of the rows that do not give any more, on pseudo-velocities that start at rest and are not left in
+/// the bodies.
+pub(crate) fn solve_pairs(bodies: &mut [Body], pairs: &[Pair], rigid: bool) -> Solved {
     struct Row {
         p: Pair,
         t: [Vec3; 2],
         k: [f32; 3],
+        met: f32,
+        most: f32,
         target: f32,
         j: [f32; 3],
     }
@@ -133,7 +168,10 @@ pub(crate) fn solve_pairs(bodies: &mut [Body], pairs: &[Pair]) -> (Vec<(usize, V
         .iter()
         .map(|&p| {
             let c = p.c;
-            let t0 = c.normal.any_orthonormal_vector();
+            let v = relative(bodies, &p);
+            // One axis along the slide, so the result does not hang on the world's.
+            let slide = v - c.normal * v.dot(c.normal);
+            let t0 = if slide.length() > 1e-3 { slide.normalize() } else { c.normal.any_orthonormal_vector() };
             let t = [t0, c.normal.cross(t0)];
             let other = p.b.map_or(Body::FIXED, |b| bodies[b]);
             let k = [c.normal, t[0], t[1]].map(|d| {
@@ -144,9 +182,9 @@ pub(crate) fn solve_pairs(bodies: &mut [Body], pairs: &[Pair]) -> (Vec<(usize, V
                     0.0
                 }
             });
-            let approach = relative(bodies, &p).dot(c.normal);
-            let bounce = -restitution(-approach) * approach;
-            Row { p, t, k, target: bounce, j: [0.0; 3] }
+            let met = c.met.max(-v.dot(c.normal)).max(0.0);
+            let most = if rigid { f32::INFINITY } else { c.most };
+            Row { p, t, k, met, most, target: restitution(met) * met, j: [0.0; 3] }
         })
         .collect();
     let apply = |bodies: &mut [Body], p: &Pair, j: Vec3| {
@@ -159,18 +197,17 @@ pub(crate) fn solve_pairs(bodies: &mut [Body], pairs: &[Pair]) -> (Vec<(usize, V
         for row in &mut rows {
             let n = row.p.c.normal;
             let vn = relative(bodies, &row.p).dot(n);
-            let total = (row.j[0] + row.k[0] * (row.target - vn)).max(0.0);
+            let total = (row.j[0] + row.k[0] * (row.target - vn)).clamp(0.0, row.most);
             let dj = total - row.j[0];
             row.j[0] = total;
             apply(bodies, &row.p, n * dj);
-            let limit = row.p.c.friction * row.j[0];
-            for a in 0..2 {
-                let vt = relative(bodies, &row.p).dot(row.t[a]);
-                let total = (row.j[1 + a] - row.k[1 + a] * vt).clamp(-limit, limit);
-                let dj = total - row.j[1 + a];
-                row.j[1 + a] = total;
-                apply(bodies, &row.p, row.t[a] * dj);
-            }
+            // The friction's size is limited, not its share along either axis.
+            let v = relative(bodies, &row.p);
+            let want = Vec2::new(row.j[1] - row.k[1] * v.dot(row.t[0]), row.j[2] - row.k[2] * v.dot(row.t[1]));
+            let total = want.clamp_length_max(row.p.c.friction * row.j[0]);
+            let dj = total - Vec2::new(row.j[1], row.j[2]);
+            (row.j[1], row.j[2]) = (total.x, total.y);
+            apply(bodies, &row.p, row.t[0] * dj.x + row.t[1] * dj.y);
         }
     }
     let impulses = rows
@@ -179,7 +216,16 @@ pub(crate) fn solve_pairs(bodies: &mut [Body], pairs: &[Pair]) -> (Vec<(usize, V
         .map(|(i, r)| (i, r.p.c.point, r.p.c.normal * r.j[0] + r.t[0] * r.j[1] + r.t[1] * r.j[2]))
         .filter(|(_, _, j)| j.length_squared() > 0.0)
         .collect();
-    (impulses, push_pass(bodies, &rows.iter().map(|r| (r.p, r.k[0])).collect::<Vec<_>>()))
+    let limited = |r: &Row| r.j[0] >= r.most;
+    let giving = rows
+        .iter()
+        .map(|r| {
+            let short = r.p.c.met > 0.0 && relative(bodies, &r.p).dot(r.p.c.normal) < 0.95 * r.target;
+            (limited(r) || short).then_some(r.met)
+        })
+        .collect();
+    let settled: Vec<(Pair, f32)> = rows.iter().filter(|r| !limited(r)).map(|r| (r.p, r.k[0])).collect();
+    Solved { impulses, push: push_pass(bodies, &settled), giving }
 }
 
 /// The split impulse: the bodies' pseudo-velocities that open each row with depth past the slop at its
@@ -326,13 +372,30 @@ mod tests {
     }
 
     #[test]
-    fn restitution_follows_the_bumper_fit_and_its_floor() {
+    fn restitution_is_a_body_s_against_a_barrier() {
         assert_eq!(restitution(0.3), 0.0);
-        for (v, e) in [(1.0, 0.47), (2.0, 0.39), (5.0, 0.24), (8.0, 0.15)] {
-            assert!((restitution(v) - e).abs() < 0.01, "{v}: {}", restitution(v));
+        for (v, e) in [(1.0, 0.2), (4.4, 0.218), (11.1, 0.166), (13.0, 0.15), (18.0, 0.117), (21.4, 0.075)] {
+            assert!((restitution(v) - e).abs() < 0.02, "{v}: {}", restitution(v));
         }
-        assert_eq!(restitution(30.0), restitution(8.0));
-        assert!(restitution(30.0) >= RESTITUTION_FLOOR);
+        assert_eq!(restitution(60.0), restitution(21.0));
+    }
+
+    /// The friction on a sliding body is against its slide, whichever way that is, and no more than the coefficient has.
+    #[test]
+    fn friction_opposes_the_slide_and_keeps_to_its_size_whichever_way_the_body_goes() {
+        for k in 0..16 {
+            let way = Vec3::new((k as f32 * 0.4).cos(), (k as f32 * 0.4).sin(), 0.0);
+            let cg = Vec3::new(0.0, 0.0, 0.5);
+            let inv_inertia = Mat3::from_diagonal(Vec3::splat(1.0 / 2000.0));
+            let mut body =
+                Body { v: way * 10.0 - Vec3::Z * 3.0, w: Vec3::ZERO, inv_mass: 1.0 / 1200.0, inv_inertia, cg };
+            let c = Contact::new(Vec3::ZERO, Vec3::Z, 0.0, Source::Ground(0));
+            let (impulses, _) = solve(&mut body, &[c]);
+            let j = impulses[0].1;
+            let across = j.with_z(0.0);
+            assert!((across.length() / j.z - c.friction).abs() < 1e-3, "{k}: {j}");
+            assert!(across.normalize().dot(way) < -0.9999, "{k}: {j}");
+        }
     }
 
     /// A body falling flat onto the ground at 3 m/s: after the solve its contact points leave at `e(3)` times the

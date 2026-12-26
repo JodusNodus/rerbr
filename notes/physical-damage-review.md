@@ -53,7 +53,8 @@ control arm ("Wheels against rocks and kerbs").
 2. Suspension with a yield and a break: more bend past the limit, then a loose or jammed wheel.
 3. Severity from the hit's total over its area, dents from crush depth. Small, removes findings 3 and 6.
 4. A crushing contact, 0.35-0.4 MN/m on a pole, about 1.2 on a flat front (G beyond the tests' 34 km/h;
-   `vehicle-dynamics-evidence.md` row 68). Needs its own tests against tunnelling and rest.
+   `vehicle-dynamics-evidence.md` row 68). **In since 0.1.42** to 0.2 m deep, rigid past it (`physical-car.md`, "Body
+   contacts"): a harder hit still ends in a step.
 5. Rear and side consequences: a bent rear axle (independent and twist-beam ones bend since 0.1.41) or shell, a crash severity that can end the stage.
 6. Connect finding 8: doors and panels first, then control arm, damper, hoses, aero.
 

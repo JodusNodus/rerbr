@@ -15,6 +15,8 @@
 //!   closing speed ([`restitution`]), Coulomb friction per contact ([`ground_friction`], [`SCENERY_FRICTION`]), and
 //!   the penetration worked off in time, not in steps, by a [`Push`] on the pose alone (split impulse), not by
 //!   velocity.
+//! - [`Give`]: the most a contact pushes in a step, by what the body carries where it is hit, and each hit whole and once
+//!   for what wears and sounds.
 //!
 //! - [`crush`](fn@crush): how deep the step's impulses crush the body, over the part of it the object reaches.
 //! - [`wheel::against`]: what stands against a wheel beside its ground, for the car's own step to push it by.
@@ -28,6 +30,7 @@ mod crush;
 mod find;
 #[cfg(test)]
 mod fixtures;
+mod give;
 mod manifold;
 mod props;
 mod scenery;
@@ -36,7 +39,8 @@ pub mod wheel;
 pub use body::{BodyShape, BodyTemplate, SAMPLE_SPACING};
 pub use crush::{crush, Crush, Objects, POLE_STIFFNESS, SPRINGBACK};
 pub use find::{find, find_held, ground_friction, ground_frictions, held, query_bounds, Contact, Held, Source};
-pub use props::{PropObject, PropPose, Props, PropsStats};
+pub use give::Give;
+pub use props::{CarSolve, PropObject, PropPose, Props, PropsStats};
 pub use scenery::{Hull, Placement, Scenery};
 pub use solve::{push_speed, restitution, solve, Body, Push};
 

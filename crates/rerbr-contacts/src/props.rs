@@ -14,7 +14,7 @@ use rerbr_car_contract::WorldQuery;
 use crate::find::{faces, ground_contact, ground_frictions, Contact, Source, SHALLOW};
 use crate::manifold::manifold;
 use crate::scenery::{cell, Hull, Placement, Scenery};
-use crate::solve::{solve_pairs, Body, Pair, Push};
+use crate::solve::{solve_pairs, Body, Pair, Push, Solved};
 use crate::MARGIN;
 
 /// Gravity, m/s² (standard).
@@ -95,6 +95,26 @@ pub struct Props {
     awake: Vec<u32>,
     pub last: PropsStats,
     ground: Vec<[[f32; 3]; 3]>,
+}
+
+/// What a step's solve made of the car's contacts.
+#[derive(Clone, Debug, Default)]
+pub struct CarSolve {
+    /// The contact's index, its point (world) and the impulse the car takes there, N s.
+    pub impulses: Vec<(usize, Vec3, Vec3)>,
+    /// The impulses a body that does not give would take (the contact's index and its impulse, N s).
+    pub rigid: Vec<(usize, Vec3)>,
+    /// Each contact's: the speed it was met at where the body gives to it still, m/s.
+    pub giving: Vec<Option<f32>>,
+    /// The push that works the depth off.
+    pub push: Push,
+}
+
+impl CarSolve {
+    /// The impulses with their contacts alone.
+    pub fn rows(&self) -> Vec<(usize, Vec3)> {
+        self.impulses.iter().map(|&(k, _, j)| (k, j)).collect()
+    }
 }
 
 impl Props {
@@ -302,7 +322,7 @@ impl Props {
         car: Option<(&mut Body, &[Contact])>,
         world: &dyn WorldQuery,
         scenery: &Scenery,
-    ) -> (Vec<(usize, Vec3, Vec3)>, Push) {
+    ) -> CarSolve {
         let (car, car_contacts) = match car {
             Some((body, contacts)) => (Some(body), contacts),
             None => (None, &[][..]),
@@ -358,7 +378,8 @@ impl Props {
             pairs.push(Pair { a: 0, b, c });
         }
         // The car's rows last: with no prop awake, the car's solve is the one it had alone.
-        let (impulses, push) = solve_pairs(&mut bodies, &pairs);
+        let start = bodies.clone();
+        let Solved { impulses, giving, push } = solve_pairs(&mut bodies, &pairs, false);
         let mut car_out = Vec::new();
         let mut car_impulse = Vec3::ZERO;
         for (row, at, j) in impulses {
@@ -378,7 +399,15 @@ impl Props {
             car_impulse: car_impulse.length(),
         };
         self.integrate(dt, &bodies, &push, &pairs);
-        (car_out, push[0])
+        let giving = giving[first_prop_pair..].to_vec();
+        // The hit as a rigid body takes it, for what wears and sounds: the same where the body does not give.
+        let rigid = if giving.iter().any(Option::is_some) {
+            let whole = solve_pairs(&mut start.clone(), &pairs, true).impulses;
+            whole.into_iter().filter(|r| r.0 >= first_prop_pair).map(|(k, _, j)| (k - first_prop_pair, j)).collect()
+        } else {
+            car_out.iter().map(|&(k, _, j)| (k, j)).collect()
+        };
+        CarSolve { impulses: car_out, rigid, giving, push: push[0] }
     }
 
     /// The contacts of the awake prop `k`: its vertices against the ground faces and the fixed hulls, and both ways
@@ -699,7 +728,7 @@ mod tests {
                     + 0.5 * props.props[0].v.length_squared() / props.props[0].inv_mass
             };
             let ke0 = ke(&car, &props);
-            let (impulses, _) = props.step(dt, Some((&mut car, &contacts)), &Plane, &Scenery::default());
+            let impulses = props.step(dt, Some((&mut car, &contacts)), &Plane, &Scenery::default()).impulses;
             if !contacts.is_empty() {
                 touched += 1;
                 let total: Vec3 = impulses.iter().map(|(_, _, j)| *j).sum();
