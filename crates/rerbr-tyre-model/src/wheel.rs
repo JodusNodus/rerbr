@@ -28,7 +28,7 @@ use crate::loose::{self, Loose};
 use crate::tread;
 
 /// Rolling resistance coefficient per material class (NGP's class indices: 0 the fallback material, 1 gravel, 2
-/// tarmac, 3 snow, 4 rock, 5 ice on a hard surface), and at [`GRASS_ROLLING`] grass (class 5 on soil, told from ice by
+/// tarmac, 3 snow, 4 rock, 5 ice on a hard surface), and at [`GRASS`] grass (class 5 on soil, told from ice by
 /// the soil depth), for [`Force::rolling_moment`]. Tarmac 0.0095: a soft rally tread, the EU label's class D
 /// (0.0091-0.0105, a Yokohama A052 semi-slick; rally tyres are exempt from labelling; `eu-2020-740-tyre-labelling-regulation`,
 /// `mytyres-yokohama-a052-eu-label`), where class A's 0.0065 bound is a road tyre's; measured passenger tyres on
@@ -53,8 +53,8 @@ pub const ROLLING_RESISTANCE: [f32; 7] = [0.0095, 0.018, 0.0095, 0.015, 0.02, 0.
 /// and grass: no source for a speed term, 0 (their coefficient is measured at 10-17 m/s).
 pub const ROLLING_SPEED: [f32; 7] = [5.184e-7, 0.0, 5.184e-7, 0.0, 0.0, 5.184e-7, 0.0];
 
-/// The index in [`ROLLING_RESISTANCE`] of grass: NGP's class 5 on soil (on a hard surface the class is ice).
-pub const GRASS_ROLLING: usize = 6;
+/// The index of grass in the per-class tables: NGP's class 5 on soil (on a hard surface the class is ice).
+pub const GRASS: usize = 6;
 
 /// The surface under the wheel as the world gives it: the materials' classes and blend, the world's
 /// friction levels (already the world's own, wetness included), the wetness and any soil depth. Decision 3
@@ -344,11 +344,12 @@ pub struct BrushCompound {
     pub rolling_speed: [f32; 7],
     /// Vertical behaviour under load.
     pub vertical: Vertical,
-    /// Friction factor per material class (by NGP's class indices), at the compound's design wetness.
-    pub class_friction: [f64; 6],
+    /// Friction factor per material class (by NGP's class indices, class 5 being ice, and at [`GRASS`] grass), at the
+    /// compound's design wetness.
+    pub class_friction: [f64; 7],
     /// Wet slope per class: the factor at wetness `w` is `class_friction[c] + class_wet_slope[c] *
     /// |design_wetness - w|` (NGP's form).
-    pub class_wet_slope: [f64; 6],
+    pub class_wet_slope: [f64; 7],
     /// The wetness the compound is designed for.
     pub design_wetness: f64,
     /// The peak frictions' camber terms, `[PDY3, PDX3]` of MF 6.1's `1 - P γ²` ([`brush::camber_mu_factor`]); 0 for
@@ -357,10 +358,12 @@ pub struct BrushCompound {
 }
 
 impl BrushCompound {
-    /// The compound's friction factor for material `class` at wetness `wetness` (1 past the table).
-    pub fn class_factor(&self, class: u32, wetness: f64) -> f64 {
-        match self.class_friction.get(class as usize) {
-            Some(&base) => base + self.class_wet_slope[class as usize] * (self.design_wetness - wetness).abs(),
+    /// The compound's friction factor for material `class` on soil or hard ground at wetness `wetness` (1 past the
+    /// classes).
+    pub fn class_factor(&self, class: u32, soil: bool, wetness: f64) -> f64 {
+        let index = if class == loose::GRASS_CLASS && soil { GRASS } else { class as usize };
+        match self.class_friction.get(index).filter(|_| (class as usize) < GRASS) {
+            Some(&base) => base + self.class_wet_slope[index] * (self.design_wetness - wetness).abs(),
             None => 1.0,
         }
     }
@@ -370,8 +373,8 @@ impl BrushCompound {
     pub fn rolling_coefficient(&self, surface: &Surface, speed: f32) -> f32 {
         let of = |class: u32| {
             let index = if class == crate::tuning::ICE_CLASS && surface.soil_depth > 0.0 {
-                GRASS_ROLLING
-            } else if (class as usize) < GRASS_ROLLING {
+                GRASS
+            } else if (class as usize) < GRASS {
                 class as usize
             } else {
                 brush::TARMAC_CLASS as usize
@@ -392,8 +395,9 @@ impl BrushCompound {
     pub fn blended_factor(&self, surface: &Surface) -> f64 {
         let b = f64::from(surface.blend.clamp(0.0, 1.0));
         let w = f64::from(surface.wetness);
-        let a = self.class_factor(surface.class[0], w);
-        let c = self.class_factor(surface.class[1], w);
+        let soil = surface.soil_depth > 0.0;
+        let a = self.class_factor(surface.class[0], soil, w);
+        let c = self.class_factor(surface.class[1], soil, w);
         a + (c - a) * b
     }
 }
@@ -432,8 +436,8 @@ pub fn default_compound() -> BrushCompound {
         rolling_resistance: ROLLING_RESISTANCE,
         rolling_speed: ROLLING_SPEED,
         vertical: Vertical::spring(500_000.0),
-        class_friction: [1.0; 6],
-        class_wet_slope: [0.0; 6],
+        class_friction: [1.0; 7],
+        class_wet_slope: [0.0; 7],
         design_wetness: 0.0,
         camber_mu: [0.0; 2],
     }
@@ -782,7 +786,8 @@ impl Tyre for Brush {
         let steady = match &self.loose {
             Some(l) if soil => {
                 let s = &x.surface;
-                let gravel = loose::class_share(s.class, s.blend, loose::GRAVEL_CLASS);
+                let ground = loose::Soil::new(s.class, s.blend, f64::from(s.soil_depth));
+                let (gravel, snow) = (ground.gravel, ground.snow);
                 if gravel > 0.0 {
                     soil_left = gravel
                         * gravel_drag(
@@ -793,13 +798,12 @@ impl Tyre for Brush {
                             f64::from(x.v_left),
                         );
                 }
-                let snow = loose::class_share(s.class, s.blend, loose::SNOW_CLASS);
                 rubber_share = (1.0 - gravel - snow).clamp(0.0, 1.0);
                 // The loose tyre's own calibration point (NGP's levels on a unit surface at its temperature); its
                 // temperature grip reads only the rubber share.
                 let e =
                     EvalInput { bulk_temp: l.cal.t_cal, temp_grip: (1.0 + (warmth - 1.0) * rubber_share) * wear, ..e };
-                loose::physical(&e, l, gravel, snow, f64::from(s.soil_depth))
+                loose::physical(&e, l, &ground)
             }
             _ => brush::eval(&e, &cal.with_camber(f64::from(x.camber_sin), self.compound.camber_mu)),
         };
@@ -958,8 +962,8 @@ mod tests {
         assert!((0..6).all(|kind| !built(kind).compound.is_studded()));
         let (studded, _) = ice_sweep(6);
         let (tarmac, _) = ice_sweep(0);
-        assert!((0.75..0.95).contains(&studded), "{studded}");
-        assert!((0.08..0.11).contains(&tarmac), "{tarmac}");
+        assert!((0.70..0.80).contains(&studded), "{studded}");
+        assert!((0.11..0.14).contains(&tarmac), "{tarmac}");
     }
 
     #[test]
@@ -1291,13 +1295,12 @@ mod tests {
     fn the_compound_scales_the_world_friction_by_its_class() {
         let x = rolling(15.0, 20f32.to_radians());
         let mut plain = Brush::new(default_compound());
-        let mut halved =
-            Brush::new(BrushCompound { class_friction: [0.5, 0.5, 0.5, 0.5, 0.5, 0.5], ..default_compound() });
+        let mut halved = Brush::new(BrushCompound { class_friction: [0.5; 7], ..default_compound() });
         let (a, b) = (settle(&mut plain, &x, 300), settle(&mut halved, &x, 300));
         // Sliding whole, the force follows the friction level.
         assert!((b.left / a.left - 0.5).abs() < 0.03, "{} {}", a.left, b.left);
         // A class past the table takes no factor.
-        assert_eq!(default_compound().class_factor(9, 0.0), 1.0);
+        assert_eq!(default_compound().class_factor(9, false, 0.0), 1.0);
     }
 
     #[test]
@@ -1376,7 +1379,7 @@ mod tests {
             surf_static: 0.9,
             surf_kinetic: 0.9,
         };
-        let want = loose::physical(&e, &loose, 1.0, 0.0, 0.015);
+        let want = loose::physical(&e, &loose, &loose::tests::soil(1.0, 0.0, 0.015));
         let drag = gravel_drag(4000.0, 0.14, f64::from(x.width), 0.015, f64::from(x.v_left));
         assert!(((f64::from(got.left) - drag) / want.fy - 1.0).abs() < 1e-3, "{got:?} {want:?}");
         // Without a loose calibration the brush runs on soil, at another force.

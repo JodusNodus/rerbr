@@ -154,6 +154,8 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
   on every stage ([gameplay.md](gameplay.md)); a crash keeps the queued pace notes and a call says all its
   modifiers ([sound.md](sound.md)); Physical's wall check counts 0.7 s samples, its school results are kept, its
   gear changes click and its driver moves in the seat ([physical-car.md](physical-car.md)).
+- 2026-12-26 (user): every tyre on every ground sits at the middle of a believable range or a bit above it, from
+  published data: ranges, our place and the gaps in [tyre-realism.md](tyre-realism.md) (Physical 0.1.44).
 - 2026-12-25 (user): what our cars are on NGP is made with the car, not worked out here: rerbr-cars puts their own NGP values in
   the pack (`ngp.json`, no other car's data), the launcher lays them over an NGP car the player has (`ngp-fill.md`).
 - 2026-12-24 (user): this repository holds no car. Their numbers, sound and models are rerbr-cars'; players get them as signed

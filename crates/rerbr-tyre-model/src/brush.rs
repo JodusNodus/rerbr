@@ -514,11 +514,13 @@ pub const TARMAC_CLASS: u32 = 2;
 /// The static friction of bare ice (material 116), which NGP gives every tyre (0.10 times a class factor of 0.95-1):
 /// a road tyre without studs measures 0.09-0.12 at 0 °C, so the tarmac and gravel tyres keep it.
 pub const BARE_ICE: f64 = 0.10;
-/// A studded tyre's static friction on bare ice (guess): the snow tyre's own level on the stages' snow (0.85). No
-/// measurement of a rally stud is open; a WRC engineer and drivers put the studded tyre on ice at or above a gravel
-/// tyre on gravel (5.5-7 mm protrusion, 18-20 studs in contact), and road studs of 1.1-1.8 mm measure 0.21-0.30
-/// (`notes/tyre-evidence.md`, "Ice").
-pub const STUDDED_ICE: f64 = 0.85;
+/// A studded rally tyre's static friction on bare ice, inferred at 0.45-0.95, likely 0.65 (`notes/tyre-realism.md`).
+/// No measurement of a rally stud is open. Per stud: a road stud holds 90-100 N sliding on wet ice (VTI meddelande
+/// 966), so 20-25 studs under 4 kN give 0.45-0.62 with nothing for the longer stud. By lap time: one rally car on
+/// smooth ice was 33.1 s on 7 mm studs and 51.0 s on road studs, at least 2.4 times their 0.22-0.30. Set above the
+/// likely value because a WRC engineer puts its cornering and braking there over a gravel tyre's on gravel (0.85 before,
+/// the tyre's level on packed snow).
+pub const STUDDED_ICE: f64 = 0.77;
 
 /// Dry-wear gain on friction: 1 + 0.167 (1 - d), fading with wetness (times
 /// (1 - W)): worn tread grips more when dry (+10% peak mu at 60% worn, Singh
