@@ -75,6 +75,10 @@ impl Model for Realistic {
         self.last.torque as f32
     }
 
+    fn breakaway(&self) -> f32 {
+        self.spec.geometry.breakaway() as f32
+    }
+
     fn restart(&mut self) {
         self.state = State::new();
         self.last = Out::default();

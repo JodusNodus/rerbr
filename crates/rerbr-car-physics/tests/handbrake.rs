@@ -74,6 +74,27 @@ fn the_golf_handbrake_locks_the_rears_in_gear() {
     assert!(pull("Golf", golf(), true) > 0.3);
 }
 
+/// A light pull slows the car as much whatever a setup does to the pedal's balance: the lever has its own cylinder.
+#[test]
+fn the_brake_balance_does_not_move_the_handbrake() {
+    if no_car() {
+        return;
+    }
+    let lost = |front_share: f64| {
+        let mut spec = golf_spec();
+        let setup = spec.setups.get_mut("default-tarmac").expect("the car has one");
+        setup.patch.insert("brakes.front_share".into(), front_share.into());
+        let mut car = rerbr_car_physics::build(&spec).expect("builds");
+        rolling(&mut car, false);
+        let before = car.pose().speed();
+        run(&mut car, 1.0, CarControl { handbrake: 0.1, ..Default::default() });
+        before - car.pose().speed()
+    };
+    let (rear, front) = (lost(0.6), lost(0.9));
+    eprintln!("speed lost in 1 s: {rear:.3} m/s at 60 % front, {front:.3} at 90 %");
+    assert!(rear > 0.5 && (rear - front).abs() < 0.01 * rear, "{rear} and {front} m/s");
+}
+
 /// The installed packs by folder name.
 fn pack(name: &str) -> Option<SpecCar> {
     let mut roots = Vec::new();

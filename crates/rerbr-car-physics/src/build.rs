@@ -13,7 +13,7 @@ use crate::suspension::{mix, Corner};
 use crate::turn::about;
 use crate::BuildOptions;
 use glam::{DVec3, Vec3};
-use rbr_car_spec::car::Car as SpecCar;
+use rbr_car_spec::car::{Brakes, Car as SpecCar};
 use rbr_car_spec::parts::SuspensionKind;
 use std::cell::RefCell;
 
@@ -29,6 +29,24 @@ fn fast_rate(fast: Option<f64>, slow: f32) -> f32 {
 /// A damper's knee speed: the core's where above zero (NGP's zero break speed is no fast stage), else none.
 fn knee(threshold: Option<f64>) -> f32 {
     threshold.map(|x| x as f32).filter(|x| *x > 0.0).unwrap_or(f32::INFINITY)
+}
+
+/// The most service brake torque of wheel `i`, N·m: its own parts' where the core states them, else its half of the axle's
+/// share of the stated total.
+fn brake_max_torque(brakes: &Brakes, i: usize) -> Option<f64> {
+    brakes.max_torque(i).or_else(|| {
+        let total = brakes.total_torque?;
+        let front_share = brakes.front_share.unwrap_or(0.65);
+        let axle = if i < 2 { total * front_share } else { total * (1.0 - front_share) };
+        Some(axle / 2.0)
+    })
+}
+
+/// The handbrake's rear-axle torque for a car that states none, N·m (G): a multiple of the rear service brakes' at full
+/// pedal ([`defaults::HANDBRAKE_OVER_REAR_SERVICE`]).
+pub fn handbrake_torque(brakes: &Brakes) -> Option<f64> {
+    let rear = brake_max_torque(brakes, 2)? + brake_max_torque(brakes, 3)?;
+    Some(f64::from(defaults::HANDBRAKE_OVER_REAR_SERVICE) * rear)
 }
 
 /// `loose`: the variant is built for a loose surface (gravel, snow), which picks the surface's fallbacks at the
@@ -115,14 +133,8 @@ pub fn build_core(spec: &SpecCar, options: BuildOptions, loose: bool) -> Result<
             .unwrap_or(defaults::FALLBACK_MOTION_RATIO);
         let unsprung =
             corner.unsprung_mass.map(|m| m as f32).unwrap_or(defaults::UNSPRUNG_MASS).max(defaults::MIN_UNSPRUNG_MASS);
-        let brake_max_torque = spec.brakes.max_torque(i).map(|t| t as f32).or_else(|| {
-            // A source that states only the total: split it by the front share.
-            let total = spec.brakes.total_torque?;
-            let front_share = spec.brakes.front_share.unwrap_or(0.65);
-            let axle = if front { total * front_share } else { total * (1.0 - front_share) };
-            Some((axle / 2.0) as f32)
-        });
-        let brake_max_torque = brake_max_torque.ok_or("brakes: no per-wheel torque in the core")?;
+        let brake_max_torque =
+            brake_max_torque(&spec.brakes, i).ok_or("brakes: no per-wheel torque in the core")? as f32;
         // The wheel centre at init: the hub point the pose states, moved along the spin axis by the wheel's offset.
         let spin = DVec3::from_array(pose.spin_axis).normalize();
         let hub_offset = spec.tyres[i / 2].hub_offset.unwrap_or(0.0);
@@ -281,12 +293,12 @@ pub fn build_core(spec: &SpecCar, options: BuildOptions, loose: bool) -> Result<
     }
     let corners: [Corner; 4] = corners.try_into().expect("four corners built");
 
-    // The handbrake's rear-axle torque: the core's where it states one, else (G) a multiple of the rear service
-    // brakes' total at full pedal ([`defaults::HANDBRAKE_OVER_REAR_SERVICE`]).
-    let handbrake_rear =
-        spec.brakes.handbrake_torque.map(|t| t as f32).unwrap_or(
-            defaults::HANDBRAKE_OVER_REAR_SERVICE * (corners[2].brake_max_torque + corners[3].brake_max_torque),
-        );
+    // The handbrake's rear-axle torque: the core's where it states one (`crate::build_with` puts the car's own there).
+    let handbrake_rear = spec
+        .brakes
+        .handbrake_torque
+        .or_else(|| handbrake_torque(&spec.brakes))
+        .ok_or("brakes: no rear torque in the core to size the handbrake on")? as f32;
 
     // The anti-roll bars: the core's rate per axle (N per metre of element-travel difference along the strut).
     // Where the core states none, the surface's roll stiffness as a rate at the wheel pair, `K_φ / t²` over the

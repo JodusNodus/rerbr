@@ -1169,13 +1169,19 @@ Fixes, each with its tests:
   braking), under any throttle; it starts again on the ignition or by a push start ("Crashes and the outside
   assistance"). Before, the `curve` model's idle valve lifted a dead engine on a shut
   throttle (a side effect) and a crawling car dragged it up on an open one (no change to `rbr-engine`).
-  `tests/stall.rs`.
+  `tests/stall.rs`. Since 0.1.47 the wheels also turn a dead engine backwards (its speed was held at 0, so the clutch
+  slipped at full capacity against it: clutch up, 30 km/h backwards in second the Golf braked at 0.6 g on nearly locked
+  wheels, now 0.07 g as forwards), and at rest it holds the car: with the brakes
+  eased off in first the Golf stands on 25 %, the 037 on 30 %, the 205 on 20 %, nose up or down, and 5 % more turns the
+  Golf's and the 205's over (so can dropping the pedal at once, the car's jerk on its tyres). Readers get 0 for a backwards engine.
 - Driver aids in `rerbr_car_physics::aids` (a control layer in front of the car; the car's physics is the same with
   them off, and the closeness tests and the headless drives step the bare car): clutch help (open at idle, takes up with the
   engine from idle to its peak-torque speed, locks once the gearbox input has caught up and holds the engine over idle,
   takes up at most in 0.2 s and opens at once; the player's pedal still presses over it) and automatic gears (first from
   neutral at a standstill; up at the car's race shift point; down under 0.6 of the peak-torque speed, held under 0.9
-  of where the upshift below lands the engine; 0.5 s between requests; a gear key of the player goes through and keeps
+  of where the upshift below lands the engine, and only into a gear the road's speed would not shift straight up again
+  (0.1.47: a lock-up let the engine fall to idle and the box fell to first at 96 km/h, 110 % of the Golf's limit);
+  0.5 s between requests; a gear key of the player goes through and keeps
   the aid quiet for 0.5 s; reverse is the player's; automatic gears imply the clutch help). Every number is the car's
   own (idle, peak-torque speed, shift points, ratios) or a labelled guess. A stalled engine stays dead under the aid
   until the ignition (the starter, "Crashes and the outside assistance"). During a shift the driveline's own phases open the clutch whatever
@@ -2590,7 +2596,7 @@ difference instead (0.1.40; the centre's shafts turn at the final drive times th
 the largest of its throttle, brake and speed map values. Every coupling passes torque from the faster
 output to the slower, never past equal that step (`driveline`'s unit test). Left-foot centre maps stay in
 `ngp.*` (the VCU round). The centre diff's handbrake release is in the core (`driveline.diffs.centre.handbrake_release`, a setup value from `CenterDiffHandbrakeRelease`, 1 or 0.5 in the installed packs; absent: never): the centre coupling is off from that pull, as NGP's VCU zeroes the centre lock (`vcu/locks.rs`), so an AWD car's rears lock on the handbrake (Lancer Evo II; with it coupled they dragged the fronts).
-Handbrake torque: a pack's import derives it (pad friction x `MaxHandbrakePressure` x the tarmac setup's `HandbrakePercentage_NGP` x rear piston area x radius, as NGP adds it to the rear pedal pressure; a gravel or snow setup's smaller percentage is not in it); a core without one gets 3x the rear service torque (G: the 8 installed packs set 2.2-3.8x, `defaults::HANDBRAKE_OVER_REAR_SERVICE`). At 1x the rears sit at the tyre's grip peak and never lock (`tests/handbrake.rs`). The straight-line test driver holds the start heading
+Handbrake torque: a pack's import derives it (pad friction x `MaxHandbrakePressure` x the tarmac setup's `HandbrakePercentage_NGP` x rear piston area x radius, as NGP adds it to the rear pedal pressure; a gravel or snow setup's smaller percentage is not in it); a core without one gets 3x the rear service torque at its own balance, before the setup's (G: the 8 installed packs set 2.2-3.8x, `defaults::HANDBRAKE_OVER_REAR_SERVICE`). At 1x the rears sit at the tyre's grip peak and never lock (`tests/handbrake.rs`). The straight-line test driver holds the start heading
 (`support::hold_straight`): without it the 911 SC RS, in 50 % rear wheelspin with its rear diff locking,
 yawed into a spin no driver would leave uncorrected.
 

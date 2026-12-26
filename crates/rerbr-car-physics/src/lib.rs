@@ -73,7 +73,13 @@ pub fn build_with(car: &rbr_car_spec::car::Car, options: BuildOptions) -> Result
         let on = |s: &str| v.surfaces.iter().any(|x| x == s);
         (on("gravel") || on("snow")) && !on("tarmac")
     });
-    let resolved = car.resolve(variant.as_deref(), setup.as_deref())?;
+    let mut resolved = car.resolve(variant.as_deref(), setup.as_deref())?;
+    // A balance bar shares out the pedal's force only, so a handbrake the car does not state is sized on its own balance,
+    // before the setup's.
+    if resolved.brakes.handbrake_torque.is_none() {
+        let own = car.resolve(variant.as_deref(), None)?;
+        resolved.brakes.handbrake_torque = build::handbrake_torque(&own.brakes);
+    }
     let car = rbr_car_spec::car::Car { namespaces: Default::default(), ..resolved };
     build::build_core(&car, options, loose)
 }

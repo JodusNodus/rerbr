@@ -91,6 +91,8 @@ engine (`notes/physical-car.md`, "Alignment after slice 2").
 
 ## Air path (`gas.rs`, `engine.rs`)
 
+- The physical car feeds the calibration's reference air (`P_REF` 101325 Pa, `T_REF` 293.15 K), so a car makes the curve
+  its spec states (within 0.1 % on the cars off boost); at ISA's 288.15 K every car made 1.8 % over it. No weather yet.
 - Orifice flow with Ψ choked below (2/(γ+1))^(γ/(γ−1)) = 0.528 at γ 1.4 (generic; [NASA] gives the choked flow,
   [Andersson] the Ψ); Ψ linear from Π 0.98 to 1 (inferred:
   a finite slope near equal pressures).
@@ -227,6 +229,11 @@ engine (`notes/physical-car.md`, "Alignment after slice 2").
   same fade, as NGP applies it (`direction * friction_torque`, rbr-physics `engine_driveline/engine_output.rs`). Unsigned, a stalled
   engine dragged backwards in gear ran away to the −1e4 N·m clamp and drove the car backwards under full brake
   (found by the creep measurement; `the_1_02_friction_opposes_the_motion`).
+- Backwards (Physical 0.1.47): the engine never fires; it pumps and rubs as a stalled one does forwards at that speed,
+  against the motion, and its turbo stands. At rest a dead one holds up to its breakaway torque
+  (`Geometry::breakaway`: the friction at the lowest speed and one cylinder closed at half stroke pushed over its
+  compression, derived; no measured holding torque of a warm engine found): Golf 77 N·m, 037 86, 205 52. The driveline lets it
+  go over 5 rad/s (`BREAKAWAY_SPEED`, guess). The gas does not leak away, so a held car does not creep.
 
 ## ECU (`ecu.rs`)
 

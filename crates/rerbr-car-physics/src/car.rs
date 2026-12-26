@@ -313,6 +313,12 @@ impl Car {
         self.driveline.shaft_speed(&spins) * self.driveline.ratio(self.drive_state.gear)
     }
 
+    /// Gearbox input speed in `gear`, rad/s, with the wheels rolling free at `speed` m/s.
+    pub fn gearbox_input_at(&self, gear: i32, speed: f32) -> f32 {
+        let spins = std::array::from_fn(|i| speed / self.rolling_radius(i));
+        self.driveline.shaft_speed(&spins) * self.driveline.ratio(gear)
+    }
+
     /// Lets the tyres' contact patches go (their states as at placement), as rolling the car a little would: a
     /// car lowered onto its wheels keeps the scrub of its wheels' track change as side force, which holds it up.
     pub fn relax_tyres(&mut self) {
@@ -410,7 +416,8 @@ impl Car {
     }
 
     /// The stage's air temperature, °C, at the brakes and the engine's cooling (the tyres have their own, given at their
-    /// build: `rerbr_tyre_model::tread::Params::on_stage`). The engine's power and the aero keep the standard atmosphere.
+    /// build: `rerbr_tyre_model::tread::Params::on_stage`). The engine's power keeps its curve's air, the aero the
+    /// standard atmosphere.
     pub fn set_air(&mut self, air_c: f32) {
         self.air_c = air_c;
         self.drive_state.set_air(air_c + 273.15);
@@ -1547,7 +1554,8 @@ impl CarPhysics for Car {
     fn drive(&self) -> DriveRead {
         DriveRead {
             gear: self.drive_state.gear,
-            engine_speed: self.drive_state.engine_speed,
+            // An engine the wheels turn backwards is a stopped one to every reader.
+            engine_speed: self.drive_state.engine_speed.max(0.0),
             clutch: self.drive_state.clutch_engagement,
             rev_limit: self.driveline.rev_limit_rad_s,
             throttle: self.drive_state.throttle,

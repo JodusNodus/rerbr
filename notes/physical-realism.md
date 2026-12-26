@@ -335,7 +335,7 @@ radiation; pad friction follows a curve of disc temperature. Brakes, clutch and 
 | Disc cooling | Limpert's correlation, vanes ×2 | Limpert: vanes give 50-60 % of the total | proxy |
 | Locked wheel on hard classes | kinetic level in the tyre's own ratio (0.826) | Locked over ABS stop 1.10-1.14 measured | measured |
 | Locked wheel on loose classes | the whole grip, plus the berm | Macnabb, NHTSA: locked beats ABS by 10-42 % on gravel | measured (road cars) |
-| Handbrake | 3 × the rear service torque where the car states none | Median of eight NGP packs (2.2-3.8); no lock pressure published | guess, NGP-derived |
+| Handbrake | 3 × the rear service torque at the car's own balance (a setup's does not move it) where the car states none | Median of eight NGP packs (2.2-3.8); no lock pressure published | guess, NGP-derived |
 
 Checks: threshold stops agree with NGP within 1-3 % and sit between road and semi-slick tests. The first of ten
 repeated stops is 5 % longer than the last (cold pads), as the pad curve predicts. Stage discs run 124-576 °C on RSF 504
@@ -367,6 +367,8 @@ locked, torque-biasing with preload and power and coast shares, viscous, mapped 
 | Viscous coupling, unrated | 3 s × lock × peak torque | VW Syncro coupling 400 N·m at 10 rpm (about 380 N·m·s/rad); real units are degressive with slip | measured at one speed |
 | Plate differential | max(preload, lock × input / 2) | A measured touring car: 350 N·m + 0.55 × input | proxy |
 | Efficiency fallback | 0.94 FWD, 0.92 RWD, 0.89 AWD | Gearbox bench 92.5-97.5 %, hypoid 93.5-97.5 % | measured components |
+| Where the gears' loss falls | on the side the power comes from, by the sign of torque × speed | mechanics; a car rolling back on a slipping clutch loses on the way to the engine | derived |
+| What a dead engine in gear holds | friction at rest + one cylinder's compression from half stroke (Golf 77 N·m) | derived from the geometry; no measurement of a warm engine found | guess (low) |
 | AWD loss for NGP-sourced cars | 17 % | The 2017-21 World Rally Cars lose 17-20 % from their stated 380 PS (WRC telemetry) | owner decision 2026-11-11 |
 | Shift times | 0.05 / 0.08 / 0.12 s, or by gearbox kind | Geartronics, MoTeC, bench papers | measured (paddle), low for manual |
 
