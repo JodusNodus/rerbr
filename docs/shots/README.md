@@ -111,11 +111,11 @@ Subaru Impreza GC8 555 GrpA, Odry (RSF 462), chase view, 16:30
 
 ![golden-odry-gc8-chase](golden-odry-gc8-chase.jpg)
 
-### golden-pengonpohja-sierra-flyby
+### golden-pengonpohja-205-flyby
 
-Ford Sierra RS Cosworth 4x4 Group A (rerbr), Pengonpohja (RSF 607), flyby view, golden
+Peugeot 205 Turbo 16 Evolution 2 Group B (rerbr), Pengonpohja (RSF 607), flyby view, golden
 
-![golden-pengonpohja-sierra-flyby](golden-pengonpohja-sierra-flyby.jpg)
+![golden-pengonpohja-205-flyby](golden-pengonpohja-205-flyby.jpg)
 
 ### golden-akina-golf-chase
 
