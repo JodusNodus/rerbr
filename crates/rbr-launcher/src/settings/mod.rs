@@ -84,7 +84,7 @@ pub struct Settings {
     /// The skin chosen for each car, by its key (`car_skins = pack-evo:Red|IMPREZA03:none`; `none` is the model's own
     /// textures), as [`crate::car_skins`].
     pub car_skins: std::collections::BTreeMap<String, String>,
-    /// The physical car's tyre set for each car, by its key.
+    /// The physical car's tyre set picked for each car, by its key.
     pub car_tyres: CarTyres,
     /// When the cars wear their lamp pods (`viewer --light-pod`).
     pub light_pod: Option<rbr_render::car::LightPod>,
@@ -502,7 +502,10 @@ impl Settings {
             favourite_cars: launcher.names("favourite_cars"),
             favourite_maps: launcher.ids("favourite_maps"),
             car_skins: crate::car_skins::parse(launcher.names("car_skins")),
-            car_tyres: CarTyres(launcher.names("classic_cars").into_iter().collect()),
+            car_tyres: CarTyres::new([
+                (TyreSet::Classic, launcher.names("classic_cars")),
+                (TyreSet::Pro, launcher.names("pro_cars")),
+            ]),
             light_pod: launcher.choice("light_pod"),
             stage_browser: crate::browser_state::State::read(&sections, "stage_browser"),
             car_browser: crate::browser_state::State::read(&sections, "car_browser"),
@@ -670,7 +673,8 @@ impl Settings {
             ("favourite_cars", joined_names(&self.favourite_cars)),
             ("favourite_maps", joined_ids(&self.favourite_maps)),
             ("car_skins", crate::car_skins::join(&self.car_skins)),
-            ("classic_cars", joined_names(&self.car_tyres.0.iter().cloned().collect::<Vec<_>>())),
+            ("classic_cars", joined_names(&self.car_tyres.on(TyreSet::Classic))),
+            ("pro_cars", joined_names(&self.car_tyres.on(TyreSet::Pro))),
             ("light_pod", choice(self.light_pod)),
             ("weather", self.weather.as_ref().map(WeatherChoice::to_text)),
             ("wetness", self.wetness.map(wetness_name).map(str::to_owned)),
@@ -831,7 +835,10 @@ mod tests {
             favourite_cars: vec!["XSARA".into(), "Mitsubishi Lancer Evo IX N4".into()],
             favourite_maps: vec![129, 54, 300],
             car_skins: [("IMPREZA03".to_owned(), "none".to_owned()), ("pack-evo".to_owned(), "Red".to_owned())].into(),
-            car_tyres: CarTyres(["IMPREZA03".to_owned(), "pack-evo".to_owned()].into()),
+            car_tyres: CarTyres::new([
+                (TyreSet::Classic, vec!["IMPREZA03".to_owned(), "pack-evo".to_owned()]),
+                (TyreSet::Pro, vec!["spec-alpine".to_owned()]),
+            ]),
             light_pod: Some(rbr_render::car::LightPod::On),
             stage_browser: Default::default(),
             car_browser: Default::default(),
@@ -1199,6 +1206,7 @@ mod tests {
                 "favourite_maps = 129,54,300\n",
                 "car_skins = IMPREZA03:none|pack-evo:Red\n",
                 "classic_cars = IMPREZA03|pack-evo\n",
+                "pro_cars = spec-alpine\n",
                 "light_pod = on\n",
                 "weather = bad\n",
                 "wetness = wet\n",

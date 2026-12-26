@@ -512,8 +512,12 @@ Each is its Pro tyre with less grip, softer and gentler past the peak; one compo
   `data/tyres/SOURCES.md` "The Classic set".
 - Check: `the_classic_tyres_hold_their_share_of_the_pro_ones` (`rerbr-car-physics`, `tyre_ranges.rs`).
 - A profile of its own (`--physics physical-classic`, `PHYSICAL_CLASSIC`) on the physical car's version, so records, ghosts, times,
-  replays and championships are kept apart with nothing else to tell them. The launcher's Tyre set picks it for the car, Pro until picked
-  (`classic_cars`, owner 2026-12-26); a season keeps the set it started on, and the school always drives Pro. Championship rivals' pace takes no account of it.
+  replays and championships are kept apart with nothing else to tell them. The launcher's Tyre set picks it for the car and keeps
+  a pick that differs from the car's own (`classic_cars`, `pro_cars`); a season keeps the set it started on, and the school always drives Pro. Championship rivals' pace takes no account of it.
+
+- **A car's own set** (owner, 2026-12-26) is `car.json`'s `tyre_set`, Pro without one: the period's tyres for an old car, by hand, not by its
+  year (the Volvo 242 of the Volvo Original Cup is an 80s car whose class runs today). Classic: the Alpine A110, Lancia 037, Peugeot
+  205 T16 E2 and Golf II GTI 16V. Every installed car is on Pro.
 
 Pads, warm tyres, Pro → Classic (`--car-tests --ct-tyre catalogue|classic`):
 

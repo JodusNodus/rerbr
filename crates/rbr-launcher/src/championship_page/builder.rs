@@ -210,7 +210,7 @@ impl ChampionshipPage {
             self.open_builder(preset, env.cars, env.default_car, env.seed);
         }
         if let Some(stages) = stages.filter(|_| start) {
-            let tyres = env.cars.get(car).map_or_else(TyreSet::default, |car| env.car_tyres.borrow().of(&car.key));
+            let tyres = env.cars.get(car).map_or_else(TyreSet::default, |car| env.car_tyres.borrow().of(car));
             let physics = env.physics.with_tyres(tyres).season_physics();
             self.start_event(env.here, env.profile, env.cars, &stages, env.archive, physics);
         }
@@ -315,12 +315,12 @@ impl ChampionshipPage {
             if env.physics.is_physical() {
                 if let Some(car) = env.cars.get(car) {
                     row(rows, "Tyre set", crate::drive_page::TYRE_SET_HELP, |ui| {
-                        let mut set = env.car_tyres.borrow().of(&car.key);
+                        let mut set = env.car_tyres.borrow().of(car);
                         combo(ui, "championship-tyre-set", width, &mut set, TyreSet::ALL, TyreSet::label);
-                        env.car_tyres.borrow_mut().pick(&car.key, set);
+                        env.car_tyres.borrow_mut().pick(car, set);
                     });
                 }
-                rows.hint("The whole championship is driven on it.");
+                rows.hint("The whole championship is driven on it. The rivals' pace does not change with it, so Classic is harder.");
             }
             row(rows, "Time of day", "", |ui| {
                 let all = [Daylight::Day, Daylight::Realistic, Daylight::Night];

@@ -552,6 +552,16 @@ pub struct Lamp {
     pub candela: Option<f64>,
 }
 
+/// A set of tyres a car can be driven on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TyreSet {
+    /// Today's rally tyres.
+    Pro,
+    /// Like the 1970s' and 80s'.
+    Classic,
+}
+
 /// The instruments' backlight.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Backlight {
@@ -590,6 +600,10 @@ pub struct Car {
     /// Its model year, when listed: identity (it picks a headlamp type in the view), not physics.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub year: Option<u32>,
+    /// The tyres it is offered on until the player picks others (Pro when absent): identity, not physics, which runs
+    /// the set it is given.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tyre_set: Option<TyreSet>,
     /// Its lamps, where a source states them: identity (the view's lamp colours and intensities), not physics.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lights: Option<Lights>,
@@ -1906,6 +1920,16 @@ mod tests {
         // A file without them (every spec written before) still reads.
         let bare = Car::from_json(&Car::new("t").to_json()).unwrap();
         assert_eq!((bare.group, bare.year), (None, None));
+    }
+
+    #[test]
+    fn the_tyre_set_is_optional_identity() {
+        let mut car = Car::new("t");
+        assert!(!car.to_json().contains("tyre_set"), "an unstated set is not written");
+        car.tyre_set = Some(TyreSet::Classic);
+        let text = car.to_json();
+        assert!(text.contains("\"tyre_set\": \"classic\""), "{text}");
+        assert_eq!(Car::from_json(&text).unwrap(), car);
     }
 
     #[test]

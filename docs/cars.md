@@ -57,6 +57,9 @@ inertia, engine, driveline, suspension, tyres, brakes, aero, setups) and `lights
 `driveline.gear_engagement` (`synchro` or `dog`). Realistic shifting uses that gearbox; the player does not pick one.
 A `synchro` box's gear whine is quiet; any other's is a straight-cut box's.
 
+`tyre_set` is the tyres the car starts on in the launcher, `pro` (the default) or `classic`. State `classic` for a car whose
+class ran on the rally tyres of the 1970s and 80s. The player can pick the other set.
+
 A setup named `default-<surface>` is what the car drives with there. Any other setup in `setups` (the `Circuit` ones) is
 listed on the launcher's setup lists by its name, read-only, on the surfaces of its variant, on the Physical profile. It
 is a whole patch like a default, so it repeats the default's values. `driveline.gear_sets` names sets of forward gears;
