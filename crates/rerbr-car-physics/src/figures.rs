@@ -180,13 +180,13 @@ pub fn figures(car: &mut Car) -> Figures {
     let brake_total = axles[0].brake_torque + axles[1].brake_torque;
     let ideal_brake_front_share = BRAKE_DECELERATIONS_G.map(|a| front_weight_share + a * rest.cg_height / wheelbase);
 
-    // The driven wheels' mean unloaded radius (the radius the wheel speed is read at).
+    // The driven wheels' mean rolling radius.
     let driven: &[usize] = match car.layout() {
         Layout::Fwd => &[0, 1],
         Layout::Rwd => &[2, 3],
         Layout::Awd => &[0, 1, 2, 3],
     };
-    let radius = driven.iter().map(|&i| car.corner(i).radius).sum::<f32>() / driven.len() as f32;
+    let radius = driven.iter().map(|&i| car.rolling_radius(i)).sum::<f32>() / driven.len() as f32;
     let rev_limit = car.drive().rev_limit;
     let gear_speed_at_limit_kmh =
         (1..=car.top_gear()).map(|g| rev_limit / car.gear_ratio(g).abs() * radius * 3.6).collect();

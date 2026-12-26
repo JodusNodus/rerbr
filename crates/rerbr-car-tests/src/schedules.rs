@@ -804,7 +804,14 @@ mod tests {
             None
         }
         fn surface(&self, tag: u32) -> SurfaceRead {
-            SurfaceRead { class: tag, friction_static: 1.0, friction_kinetic: 1.0, wetness: 0.0 }
+            SurfaceRead {
+                class: tag,
+                friction_static: 1.0,
+                friction_kinetic: 1.0,
+                wetness: 0.0,
+                soil_depth: 0.0,
+                resistance: 0.0,
+            }
         }
     }
 

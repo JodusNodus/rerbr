@@ -193,6 +193,10 @@ pub struct SurfaceRead {
     pub friction_kinetic: f32,
     /// Wetness, 0 dry to 1 wet.
     pub wetness: f32,
+    /// The material's own soil depth, m (0 on hard ground).
+    pub soil_depth: f32,
+    /// What the material's depth costs a rolling wheel past its class, per newton of load (a snowbank's).
+    pub resistance: f32,
 }
 
 /// A car the world steps. `step` is one physics step at the game's step (`dt` 0.007 s retail); a car may

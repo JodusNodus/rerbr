@@ -15,7 +15,7 @@ use crate::brush::{self, Calibration};
 use crate::loose::{Levels, Loose};
 use crate::pressure::Factors;
 use crate::tread;
-use crate::wheel::{BrushCompound, Vertical, ROLLING_RESISTANCE, ROLLING_SPEED};
+use crate::wheel::{rolling_pressure, BrushCompound, Vertical, ROLLING_RESISTANCE, ROLLING_SPEED};
 use serde::Deserialize;
 use std::sync::OnceLock;
 
@@ -211,6 +211,8 @@ impl Type {
             half_length_width: 0.0,
             rolling_resistance: ROLLING_RESISTANCE,
             rolling_speed: ROLLING_SPEED,
+            rolling_pressure: rolling_pressure(self.pressure_kpa, f.pressure_kpa),
+            dpi: f.dpi,
             vertical: Vertical::spring(stiffness),
             class_friction: b.class_friction,
             class_wet_slope: b.class_wet_slope,

@@ -118,6 +118,8 @@ struct WheelState {
     v_forward: f32,
     /// The tyre's loaded radius from its last step, m (the unloaded radius at placement).
     loaded_radius: f32,
+    /// The wheel's axle at its last step, car frame (none at placement): how fast the knuckle turns.
+    axle: Option<Vec3>,
     /// The tyre's in-plane force per newton of load from its last step, world (the jacking term of the normal load).
     traction: Vec3,
     /// What the sound hears of the wheel ([`WheelSound`]), from its last step.
@@ -480,8 +482,7 @@ impl Car {
         std::array::from_fn(|i| self.wheels[i].loads)
     }
 
-    /// The radius wheel `i` rolls on, m: the corner's outer radius while its tyre is whole, the rim's with the crushed
-    /// layer under it as the air goes ([`Tyre::rolling_radius`]).
+    /// The radius wheel `i` rolls on, m ([`Tyre::rolling_radius`]).
     pub fn rolling_radius(&self, i: usize) -> f32 {
         self.tyres[i].rolling_radius(self.corners[i].radius)
     }
@@ -1184,6 +1185,7 @@ impl CarPhysics for Car {
             if !probe.on_ground {
                 self.tyres[i].airborne(dt, self.wheels[i].spin, self.corners[i].radius);
                 self.wheels[i].surface = None;
+                self.wheels[i].axle = None;
                 self.wheels[i].long_slip = 0.0;
                 self.wheels[i].lat_slip = 0.0;
                 self.wheels[i].moment_up = 0.0;
@@ -1232,6 +1234,17 @@ impl CarPhysics for Car {
             let v_fwd = v_contact.dot(fwd_w);
             let v_left = v_contact.dot(left_w);
             let camber_sin = tyre_camber_sin(spin_world, n, self.corners[i].side);
+            // The wheel's turn on the ground: the car's and its knuckle's.
+            let knuckle = self.wheels[i].axle.map_or(0.0, |was| (r * was).cross(spin_world).dot(n) / dt);
+            self.wheels[i].axle = Some(probe.pose.spin_axis);
+            let v_car = r.transpose() * self.vel_cg;
+            let water_met = crate::wake::water_met(
+                probe.pose.centre - self.cg_iso,
+                probes[i ^ 2].pose.centre - self.cg_iso,
+                self.corners[i].width,
+                v_car.truncate(),
+                self.ang_vel.z,
+            );
             let contact_force = self.tyres[i].contact(&TyreInput {
                 dt,
                 load: tyre_load,
@@ -1241,6 +1254,7 @@ impl CarPhysics for Car {
                 radius: self.corners[i].radius,
                 width: self.corners[i].width,
                 camber_sin,
+                turn: omega_world.dot(n) + knuckle,
                 surface: Surface {
                     class: [s0.class, s1.class],
                     blend: b,
@@ -1248,7 +1262,9 @@ impl CarPhysics for Car {
                     friction_kinetic: self.tyres[i].kinetic_level([s0.class, s1.class], b, surf_static),
                     wetness,
                     soil_depth: hit.soil_depth,
-                    water_depth: hit.water_depth,
+                    water_depth: hit.water_depth.map(|h| h * water_met),
+                    hard: [s0.soil_depth <= 0.0 && s1.soil_depth > 0.0, s1.soil_depth <= 0.0 && s0.soil_depth > 0.0],
+                    resistance: s0.resistance + (s1.resistance - s0.resistance) * b,
                 },
             });
             contacts[i] = contact_force;
@@ -1269,7 +1285,7 @@ impl CarPhysics for Car {
                     fade * steer_gain * line.dot(n) * contact_force.moment_up,
                     fade * lever(left_w) * contact_force.left,
                     fade * (lever(fwd_w) * contact_force.forward
-                        + steer_gain * moment_about_line(line, Vec3::ZERO, hub, fwd_w) * contact_force.water_drag),
+                        + steer_gain * moment_about_line(line, Vec3::ZERO, hub, fwd_w) * contact_force.front_drag),
                     load_gain * tyre_load,
                     struck,
                 ];
@@ -1384,9 +1400,9 @@ impl CarPhysics for Car {
             let f = fwd_w * contacts[i].forward + left_w * contacts[i].left + n * steps[i].tyre;
             let contact = probes[i].centre_world - n * self.wheels[i].loaded_radius;
             let arm = probes[i].centre_world;
-            let water = fwd_w * contacts[i].water_drag;
-            force += f + water + steps[i].struck.force;
-            torque += contact.cross(f) + arm.cross(water) + steps[i].struck.moment;
+            let ahead = fwd_w * contacts[i].front_drag;
+            force += f + ahead + steps[i].struck.force;
+            torque += contact.cross(f) + arm.cross(ahead) + steps[i].struck.moment;
             // Relative velocity endpoints include the hard travel stops. Transport
             // the mean velocity with the carrier, using the same rigid acceleration
             // as advance_hubs. No axis is assumed to be world vertical.
@@ -1683,6 +1699,7 @@ mod tests {
             radius: 0.315,
             width: 0.2,
             camber_sin: tyre_camber_sin(spin, n, side),
+            turn: 0.0,
             surface: Surface {
                 class: [2, 2],
                 blend: 0.0,
@@ -1691,6 +1708,8 @@ mod tests {
                 wetness: 0.0,
                 soil_depth: 0.0,
                 water_depth: None,
+                hard: [false; 2],
+                resistance: 0.0,
             },
         };
         let f = (0..300).map(|_| tyre.contact(&input)).last().unwrap();

@@ -98,9 +98,12 @@ Build (per cell, in order):
   in 20 mm (Golf, wet tyres) full braking slowed the car less than coasting (0.29 g against 0.33) and a wheel in a deep
   puddle stopped. Now 0.56 and 0.29 g. Past the hydroplaning speed (90 km/h, `V_TOTAL`) the force falls as 1/v, the tyre
   riding up on the water (NASA TN D-2056 figs. 16-17, NLR-TP-2001-204, AMC 25.1591 fig. 1): 0.94 kN at 20 mm, 0.2 m and
-  90 km/h, 0.59 at 144. Not modelled: a rear wheel in its front wheel's track meets a tenth of the water (NASA TN D-1376),
-  so straight through a deep puddle the car is slowed up to twice too much; a planing wheel spinning down; deep water's loss
-  of grip on gravel and snow (`loose::physical` reads the wetness, not the depth).
+  90 km/h, 0.59 at 144.
+- A wheel in the track of the one ahead meets a tenth of the depth (`rerbr-car-physics` `wake.rs`, 0.1.47), for the drag and the
+  grip: with one wheel behind the other the front one displaced "most, if not all" of the water and the pair dragged under half of
+  two in their own paths (NASA, NTRS 19660021919). A car sliding out of its front tracks meets it whole.
+- Gravel and snow: water deeper than the tread lifts the tyre as on tarmac (`partial_lift`, 0.1.47): in 20 mm a gravel tyre keeps
+  its grip at 30 km/h and under 0.8 of it at 100. Not modelled: a planing wheel spinning down.
 - Version raised: physical 0.1.22.
 
 ## The renderer

@@ -2,7 +2,7 @@
 //! (`data/tyre-ranges.csv`, `notes/tyre-realism.md`): each stays inside its range. The table:
 //! `cargo test -p rerbr-car-physics --test tyre_ranges -- --nocapture`.
 use rerbr_tyre_model::catalogue::{by_name, of, Set};
-use rerbr_tyre_model::wheel::{Brush, Input, Surface, Tyre};
+use rerbr_tyre_model::wheel::{Brush, Input, Surface, Tyre, ROLLING_OVER_FREE};
 
 const LOAD: f32 = 4000.0;
 const SPEED: f32 = 60.0 / 3.6;
@@ -38,10 +38,11 @@ fn peaks(name: &str, tag: u32) -> Peaks {
             load: LOAD,
             v_forward: SPEED * cos,
             v_left: SPEED * sin,
-            spin: (1.0 + kappa) * SPEED * cos / radius,
+            spin: (1.0 + kappa) * SPEED * cos / (radius * ROLLING_OVER_FREE as f32),
             radius,
             width: size.tread_width.unwrap() as f32,
             camber_sin: 0.0,
+            turn: 0.0,
             surface,
         };
         for _ in 0..719 {

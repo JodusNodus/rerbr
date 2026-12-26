@@ -77,7 +77,14 @@ impl WorldQuery for Terrain {
     }
 
     fn surface(&self, tag: u32) -> SurfaceRead {
-        SurfaceRead { class: tag, friction_static: 1.0, friction_kinetic: 0.8, wetness: 0.0 }
+        SurfaceRead {
+            class: tag,
+            friction_static: 1.0,
+            friction_kinetic: 0.8,
+            wetness: 0.0,
+            soil_depth: 0.0,
+            resistance: 0.0,
+        }
     }
 
     fn ground_triangles(&self, low: [f32; 3], high: [f32; 3], out: &mut Vec<[[f32; 3]; 3]>) {

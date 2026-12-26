@@ -1855,7 +1855,14 @@ impl rerbr_car_contract::WorldQuery for NoWorld {
         None
     }
     fn surface(&self, _tag: u32) -> rerbr_car_contract::SurfaceRead {
-        rerbr_car_contract::SurfaceRead { class: 0, friction_static: 0.0, friction_kinetic: 0.0, wetness: 0.0 }
+        rerbr_car_contract::SurfaceRead {
+            class: 0,
+            friction_static: 0.0,
+            friction_kinetic: 0.0,
+            wetness: 0.0,
+            soil_depth: 0.0,
+            resistance: 0.0,
+        }
     }
 }
 

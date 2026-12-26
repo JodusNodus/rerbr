@@ -72,8 +72,13 @@ all-terrain tyre, so the rig rows test the model's shape and the rally telemetry
   friction. A rolling tyre above 16.7 m/s keeps its slip curve's shape; only the locked wheel keeps the full fall.
 - Stiffness and peak friction follow load by power laws. Camber adds thrust as an equivalent slip and costs peak
   friction by MF 6.1's term.
-- Rill's first-order carcass dynamics give the relaxation, exact to standstill. A bore-torque model (`bore.rs`)
-  gives the parking and turn-slip moment.
+- Rill's first-order carcass dynamics give the relaxation, exact to standstill. A bore-torque model (`bore.rs`,
+  connected in 0.1.47) gives the parking and turn-slip moment: about 250 N·m a front wheel steered on the spot (Golf),
+  3-30 rolling. It turns the car; the force feedback fades it out under 1 m/s with the tyre's other forces.
+- The aligning moment turns over in reverse. The tyre rolls on 0.971 of its unloaded radius (ETRTO's rolling circumference,
+  3.05 of the diameter), so the gearing is 3 % shorter than until 0.1.46.
+- Between tarmac and a loose surface each carries its share of the load on its own law (until 0.1.46 a trace of gravel made
+  the whole tyre a gravel one). Loose earth and grass shear in the soil, so the tread's temperature does not act there.
 - Wet: a thin-film loss with speed from 60 km/h, partial hydroplaning by tread depth, and a damp level.
 
 **Constants and their evidence:**
@@ -112,7 +117,7 @@ all-terrain tyre, so the rig rows test the model's shape and the rally telemetry
 | Side force at 10.5° over peak | 0.949 | 0.997 | 0.88-0.97 | measured |
 | Side force at 30° over peak | 0.808 | 0.865 | 0.73-0.90 | proxy |
 | Damp over dry peak | 0.821 | 0.908 | 0.70-0.85 | proxy |
-| Pneumatic trail load exponent | 0.37 | 0.59 | 0.90-1.05 | model |
+| Pneumatic trail load exponent | 0.95 | 0.59 | 0.90-1.05 | model |
 | 100-0 km/h at threshold slip (Fiesta) | 29.4 m (0.1.44) | 30.3 m | 36.3-41.7 m (road tyres) | proxy |
 
 Of the 111 bounded tyre readings Physical has 72 in range and NGP 36. The rig rows partly informed the calibration
@@ -122,8 +127,6 @@ Of the 111 bounded tyre readings Physical has 72 in range and NGP 36. The rig ro
 
 - Side force under moderate braking at 5° is 0.94 against 0.86-0.92, and the largest braking force in a turn is
   0.01-0.04 over its bands. Not investigated.
-- The aligning moment's trail grows with load at 0.37 against 0.9-1.05. `M_TRAIL` 0.35 is the exponent of trail over
-  half length, and the row measures trail itself. The model rows are fitted curves, not measurements. Open.
 - The threshold stop is shorter than the road-tyre band because the band is road tyres. Semi-slicks stop in
   28.8-31.0 m (Auto Bild, BMW M2 CS), which brackets ours.
 
@@ -260,6 +263,9 @@ A moment on the wheel, `coefficient × load × radius`, by surface class, plus a
 | Snow | 0.015 | Packed-snow band 0.010-0.030 | guess inside a band |
 | Rock, grass | 0.02, 0.05 | HDM-4 cobbles 2 × paved; Pytka 2019 grass 0.05-0.07 | proxy, low confidence |
 | Speed term, hard classes | +0.0013 at 50 m/s | Bosch radial fit, Wong eq. 1.1 | measured fit |
+| Snowbank (`Snowwall`, its bottom) | +0.15 | CRREL 95-7: 0.174 in 37.5 cm of snow, 0.05-0.08 in 18-22 cm | guess between measurements |
+| Pressure | (p/p0)^-0.4 | MF 6.1's QSY8 | model |
+| Flat tyre | 0.06 | Cars coasting on one flat front tyre, 0.03-0.07 g (SAE 2017-01-1427) | guess inside a band |
 
 Score (Fiesta coast from 100 km/h, free fit of `a + b v²`): tarmac 0.0094 in 0.007-0.0135, gravel 0.0176 in
 0.015-0.025. The coast must be fitted free: holding the pack's drag charges the corrected wing drag to the tyre

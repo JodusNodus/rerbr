@@ -49,7 +49,14 @@ impl WorldQuery for Pad {
         })
     }
     fn surface(&self, _tag: u32) -> SurfaceRead {
-        SurfaceRead { class: 2, friction_static: 1.0, friction_kinetic: 0.8, wetness: 0.0 }
+        SurfaceRead {
+            class: 2,
+            friction_static: 1.0,
+            friction_kinetic: 0.8,
+            wetness: 0.0,
+            soil_depth: 0.0,
+            resistance: 0.0,
+        }
     }
     fn ground_triangles(&self, low: [f32; 3], high: [f32; 3], out: &mut Vec<[[f32; 3]; 3]>) {
         out.clear();

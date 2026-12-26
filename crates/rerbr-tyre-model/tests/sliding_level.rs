@@ -2,7 +2,7 @@
 //! notes/tyre-catalogue.md. Run with --nocapture to see the absolute levels and the post-peak ratios.
 
 use rerbr_tyre_model::catalogue;
-use rerbr_tyre_model::wheel::{Brush, Force, Input, Surface, Tyre};
+use rerbr_tyre_model::wheel::{Brush, Force, Input, Surface, Tyre, ROLLING_OVER_FREE};
 
 const PAD: f32 = 1.30; // Tag 37, dry.
 
@@ -23,10 +23,11 @@ fn settled_on(grip: f32, wetness: f32, load: f32, speed: f32, degrees: f32, brak
         load,
         v_forward: speed * c,
         v_left: speed * s,
-        spin: speed * c * (1.0 - brake) / radius,
+        spin: speed * c * (1.0 - brake) / (radius * ROLLING_OVER_FREE as f32),
         radius,
         width: size.tread_width.unwrap() as f32,
         camber_sin: 0.0,
+        turn: 0.0,
         surface: Surface {
             class,
             blend: 0.0,
@@ -36,6 +37,8 @@ fn settled_on(grip: f32, wetness: f32, load: f32, speed: f32, degrees: f32, brak
             wetness,
             soil_depth: 0.0,
             water_depth: None,
+            hard: [false; 2],
+            resistance: 0.0,
         },
     };
     (0..1440).map(|_| brush.contact(&x)).last().unwrap()

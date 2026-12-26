@@ -89,7 +89,8 @@ fn weight_centring_case(name: &str, car: &mut Car, spec: &rbr_car_spec::car::Car
     for (k, sign) in [1.0f32, -1.0].into_iter().enumerate() {
         stand_steered(car, sign * rack);
         let theory = weight_centring(car, per_turn, sign * rack);
-        got[k] = car.steering().steering_torque;
+        // The load's own part: the tyres twisted on the spot pull at the column too as the car creeps.
+        got[k] = car.steer_parts().iter().map(|p| p[3]).sum();
         eprintln!("{name}: wheel 90 deg {}: torque {:.4}, virtual work {theory:.4}", ["right", "left"][k], got[k]);
         assert!((got[k] - theory).abs() <= 0.06 * theory.abs() + 1e-3, "{name}: {} against {theory}", got[k]);
         // Centring: a right lock needs the wheel pulled back left, a negative torque (positive acts to steer right).

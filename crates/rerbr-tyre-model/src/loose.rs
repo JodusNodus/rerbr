@@ -66,6 +66,7 @@
 //! speed (no speed trend in the locked-wheel data, 40-80 km/h).
 
 use crate::brush::{self, Calibration, EvalInput, EvalOutput, KX_OVER_KY, M_CX, M_CY, V_MIN};
+use crate::wheel::Surface;
 
 /// The braking force of a locked tyre over its free rolling peak on loose surfaces (NHTSA: 1.25 laden, 1.30 light).
 pub const PLOUGH: f64 = 1.3;
@@ -103,6 +104,17 @@ pub struct Soil {
 }
 
 impl Soil {
+    /// The soil under a wheel: its share of a blend with hard ground alone, at its own depth there.
+    pub fn under(s: &Surface) -> Soil {
+        let hard = s.hard_share();
+        let depth = f64::from(s.soil_depth) / (1.0 - hard).max(1e-6);
+        match s.hard {
+            [true, false] => Soil::new([s.class[1]; 2], 0.0, depth),
+            [false, true] => Soil::new([s.class[0]; 2], 0.0, depth),
+            _ => Soil::new(s.class, s.blend, depth),
+        }
+    }
+
     /// The soil of a hit's two material classes, the second weighted `blend`, `depth` m deep.
     pub fn new(classes: [u32; 2], blend: f32, depth: f64) -> Soil {
         let share = |class| class_share(classes, blend, class);

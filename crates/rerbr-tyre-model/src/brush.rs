@@ -69,17 +69,25 @@ pub const N_MU_X: f64 = 0.93;
 /// with their a ∝ Fz^0.6 the trail grows ∝ Fz^0.93-1.01. The mean (ours).
 pub const M_TRAIL: f64 = 0.35;
 
-/// The half length the aligning moment takes at the load `fz`, from the contact patch's half length `half_length`
+/// Load exponent of the contact patch's half length, a ∝ Fz^0.6: the sets' of [`M_TRAIL`], whose exponent is over it.
+pub const M_HALF_LENGTH: f64 = 0.6;
+
+/// The contact patch's half length at the load `fz`, from its `half_length` at the calibration load `fz0`.
+pub fn half_length_at(half_length: f64, fz: f64, fz0: f64) -> f64 {
+    half_length * libm::pow(fz / fz0, M_HALF_LENGTH)
+}
+
+/// The half length the aligning moment takes at the load `fz`, from the contact patch's half length `half_length` there
 /// and the calibration load `fz0`: the patch's, times (Fz/Fz0)^[`M_TRAIL`], so the trail is a/3 at Fz0.
 pub fn trail_half_length(half_length: f64, fz: f64, fz0: f64) -> f64 {
     half_length * libm::pow(fz / fz0, M_TRAIL)
 }
 
-/// The trail's share at the contact point's longitudinal speed `vx`, m/s: none at rest, whole from [`V_MIN`], linear
-/// between (ours). A tyre that does not roll has no pneumatic trail, and the game gives the trail's torque the sign
-/// of `vx`, which a car rocking on its carcass at rest flips.
-pub fn trail_rolling_share(vx: f64) -> f64 {
-    (vx.abs() / V_MIN).min(1.0)
+/// The trail's share, and its side, at the rolling speed `vr`, m/s (negative backwards): the side force acts behind the
+/// patch's centre along the way the tread runs, so the moment turns over in reverse; none at rest, whole from
+/// [`V_MIN`], linear between (ours).
+pub fn trail_rolling_share(vr: f64) -> f64 {
+    (vr / V_MIN).clamp(-1.0, 1.0)
 }
 /// The friction curve against sliding speed: the generalised Stribeck curve mu_C + (mu_S - mu_C) exp(-(Vs /
 /// V_S)^STRIBECK_EXP) (Olsson, Astrom, Canudas de Wit, Gafvert & Lischinsky, "Friction models and friction
@@ -774,6 +782,24 @@ pub fn patch(fz: f64, half_length: f64, cx: f64, cy: f64, mu_x: f64, mu_y: f64, 
     };
     let trail = if fy != 0.0 { -mz / fy } else { 0.0 };
     EvalOutput { fx, fy, mz, trail, psi, mu, sx, sy, kx, ky }
+}
+
+/// Two tyres' steady outputs at one slip side by side, the share `w` of the load on `b`.
+pub fn side_by_side(a: &EvalOutput, b: &EvalOutput, w: f64) -> EvalOutput {
+    let mix = |x: f64, y: f64| x + (y - x) * w;
+    let (fy, mz) = (mix(a.fy, b.fy), mix(a.mz, b.mz));
+    EvalOutput {
+        fx: mix(a.fx, b.fx),
+        fy,
+        mz,
+        trail: if fy != 0.0 { -mz / fy } else { 0.0 },
+        psi: mix(a.psi, b.psi),
+        mu: mix(a.mu, b.mu),
+        sx: a.sx,
+        sy: a.sy,
+        kx: mix(a.kx, b.kx),
+        ky: mix(a.ky, b.ky),
+    }
 }
 
 /// Relaxation lengths, m: sigma_y = Cy(Fz)/k_y with NGP's carcass lateral

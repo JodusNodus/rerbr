@@ -49,8 +49,9 @@ fn a_whole_car_reports_no_pinch_and_no_leak_and_a_cut_tyre_sinks_to_its_rim() {
     run(&mut car, 60.0);
     let flat = car.tyre_deflation();
     assert!(flat[0] > 0.97 && flat[1..] == [0.0; 3], "{flat:?}");
-    // Its corner stands lower on a smaller rolling radius, the car is on its wheels and still.
-    assert!(car.rolling_radius(0) < whole_radius - 0.03, "{} {}", car.rolling_radius(0), whole_radius);
+    // Its corner stands lower (the wheel still rolls the belt's length), the car is on its wheels and still.
+    let share = car.rolling_radius(0) / whole_radius;
+    assert!(share < 0.985 && share > 0.975, "{share}");
     assert_eq!(car.rolling_radius(1), car.rolling_radius(1).max(whole_radius - 1e-6));
     let tilt = car.pose().rotate([0.0, 0.0, 1.0])[2].acos().to_degrees();
     assert!(tilt > 0.3 && tilt < 8.0 && height(&car) < whole_height + 0.01, "tilt {tilt}");

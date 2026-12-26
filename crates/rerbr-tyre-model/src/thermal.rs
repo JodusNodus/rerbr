@@ -17,14 +17,18 @@ pub const RUBBER_CONDUCTIVITY: f64 = 0.25;
 pub const AIR_CONDUCTIVITY: f64 = 0.0257;
 pub const AIR_VISCOSITY: f64 = 1.51e-5;
 
+/// A standing tyre's cooling in still air, W/(m²·K): natural convection, 1.32 (ΔT/D)^0.25 = 4 on a 0.6 m cylinder 60 K over
+/// the air (Holman, Heat Transfer), and radiation, 4 ε σ T³ = 6 at 320 K.
+pub const STILL_AIR: f64 = 10.0;
+
 /// The tread's forced convection coefficient at the speed `v` (m/s), W/(m²·K): Nu = 0.0239 Re^0.805 over the length
 /// 1/(1/D + 1/W) of the tyre's outer diameter D and tread width W (West & Limebeer, VSD 2022, eq. 10; the same form in
 /// Farroni et al.'s thermoRIDE, Appl. Sci. 2020, eq. 13). The Fiesta Rally2's tyre: 44 / 75 / 104 at 10 / 20 / 30 m/s
-/// (NGP's sectors 45 from 10 m/s on).
+/// (NGP's sectors 45 from 10 m/s on). Never under [`STILL_AIR`].
 pub fn convection(v: f64, diameter: f64, width: f64) -> f64 {
     let length = 1.0 / (1.0 / diameter + 1.0 / width);
     let re = v.abs() * length / AIR_VISCOSITY;
-    AIR_CONDUCTIVITY / length * 0.0239 * libm::pow(re, 0.805)
+    (AIR_CONDUCTIVITY / length * 0.0239 * libm::pow(re, 0.805)).max(STILL_AIR)
 }
 
 /// One wheel's temperatures, K.
