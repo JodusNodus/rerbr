@@ -109,7 +109,12 @@ before), 49 % at 12-15 (64 %), 94 % from 18.
   degrees is the face's). Before, the tread's way out was taken, back and up: at 8 m/s and 4 degrees the wheel climbed the
   wall, the car lost 2.3 m/s and rolled over. Now 0.8 m/s and no roll (the body alone 0.65); 20 m/s at 12 degrees 3.0 m/s
   and 2 degrees (7.5 and over; the body alone 2.6).
-- **Force** (`rerbr_car_physics::obstacle`, each hub substep): the tyre's own vertical curve and damping along the push,
+- **A wheel slid onto a wide solid** (since 0.1.47): once the solid's edge is further in than the wheel is wide, its top
+  pushes the wheel up and its edge no longer pushes back. By the way back to the edge (up to 1.6 m) a sideways slide over
+  a slab 2 m wide or more ended with over 105 % of its energy at 79 of 720 speeds, and the car was thrown past the slab's
+  middle. Now at none, at three step sizes, and no slide over 5-15 cm slabs rolls the car over (up to 175 degrees before).
+- **Force** (`rerbr_car_physics::obstacle`, each hub substep): the tyre's own vertical curve and damping along the push
+  (it stops rising at half the tyre's radius: 63 kN a wheel on the Golf, 1.7 times the arms' strength, after they gave),
   friction 0.6 (G), moments on the hub and the spin included. The existing rules read it: mount, rod and hub from the
   loads, a cut from the closing speed.
 - **Steering** (since 0.1.41): the push's moment about a front wheel's steering line goes to the column with the tyre's
