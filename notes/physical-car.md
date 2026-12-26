@@ -1275,6 +1275,8 @@ The clutch input is the game's action as for NGP: unbound it rests at 0 (up), an
   - Rolls (`physics::roll_runs`, `--ignored`, Fiesta Rally2 tripped at 20 m/s, 12 headings, 0.1.41 → 0.1.42): drag 0.52 →
     0.39 g on gravel, 0.46 → 0.44 on tarmac (real rollovers 0.44, 0.33-0.57); the most spin one step adds 391 → 68 and 369 →
     64 deg/s; the hardest 50 ms 17 → 12 and 13 → 12 g. The peak spin (560-740 deg/s) is over the 400 or so of real ones.
+  - Crash sweep, 0.1.41 → 0.1.42 (422 hits): 3 → 3 "not rescued" after the placement, and one false "sunk" (`tree-212`, 504: the
+    car stands at a gate under a roof with no underside, as before). On its wheels after 340 → 356.
   - Coulomb friction (the sliding value) on the ground comes from the material class under each face (a ray
     from the world): tarmac 0.4, gravel 0.55, grass on soil 0.5, snow 0.2. Ice 0.1, rock and the fallback are
     guesses. Scenery takes 0.4 (concrete's 0.3-0.4; bark and rock are guesses). Sources:
