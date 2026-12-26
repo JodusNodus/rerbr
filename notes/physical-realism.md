@@ -154,7 +154,7 @@ Of the 111 bounded tyre readings Physical has 72 in range and NGP 36. The rig ro
 | No fall past saturation | | Croft-White (Cranfield 2006), WRC car: 0.96-1.06 at 28-32°, saturation 9-22° | measured (the only stage-speed bound) |
 | Lateral level `GRAVEL_LATERAL` | 1.10 × the base level | WRC Finland 2021 slides hold 0.97 g at 60-100 km/h and 1.01 g at 100-160 | owner decision 2026-11-12 |
 | Longitudinal level `GRAVEL_LONGITUDINAL` | 0.9 × the base level | Finland saturated braking; 0.85 fits the tyre force, 0.9 the car with the real cars' extra drag | owner decision 2026-11-11 |
-| Depth level `GRAVEL_LOOSE_LEVEL` | 1 to 15 mm, 0.88 at 30 mm (0.96 until 0.1.44) | Six gravel rallies brake 5-14 % under Finland; deep stone beds ([tyre-realism.md](tyre-realism.md)) | inferred |
+| Depth level `GRAVEL_LOOSE_LEVEL` | 1 to 15 mm, 0.96 at 30 mm | Five gravel rallies brake 5-14 % under Finland | owner decision 2026-11-11 |
 | Damp level `GRAVEL_DAMP_LEVEL` | damp gravel at the dry level | Moyer 1933: sprinkled gravel locked 1.06-1.18 of dry | owner decision 2026-11-09 |
 | Locked over peak `PLOUGH` | 1.3 | NHTSA DOT HS 808 875: locked over ABS 1.12-1.42 per car on gravel; Macnabb ESV 98 | measured (road cars) |
 | Berm onset `BERM_FROM` | 0.8 braking slip | No intermediate data; Wong Fig. 1.18 as support | guess |

@@ -22,7 +22,7 @@ Peak side grip, ours (range). Soft types equal their medium or hard one within 0
 | Tarmac, damp | 1.10 (0.90-1.25) | 1.03 (0.95-1.25) | | |
 | Tarmac, wet | 1.00 (0.70-1.15) | 1.10 (0.85-1.20) | 0.84 (0.65-0.95) | 0.81 (0.65-0.90) |
 | Gravel, thin layer, dry | 0.85 (0.65-0.92) | 0.85 (0.65-0.92) | 0.99 (0.85-1.10) | |
-| Gravel, deepest, dry | | | 0.88 (0.60-0.90) | |
+| Gravel, deepest, dry | | | 0.96 (0.77-1.00) | |
 | Gravel, thin layer, wet | | | 0.82 (0.65-0.98) | |
 | Packed earth, dry | | | 0.92 (0.80-1.10) | |
 | Packed earth, wet | 0.24 (0.10-0.35) | 0.35 (0.20-0.50) | 0.63 (0.35-0.70) | |
@@ -40,6 +40,7 @@ Ice: studs 0.77 static (inferred 0.45-0.95, likely 0.65); unstudded tyres near 0
 | Gravel tyre on dry tarmac | 0.79-0.82 of tarmac tyres (España 2018-19 telemetry) | inferred |
 | Wet tarmac | WRC full wets 0.87-0.92 of the dry passes (España 2018); semi-slicks 0.54-0.66 of their own dry stops | measured on cars; proxy |
 | Gravel, snow | WRC Finland 2021 and Arctic 2021; levels unchanged | inferred |
+| Deep gravel | WRC saturated braking on Estonia, Portugal, Sardegna, Acropolis and Safari 5-14 % under Finland. Road and all-terrain tyres on loose stone read 0.55-0.77: not a rally tyre's level, so not used | inferred |
 | Snow without studs | Summer over winter tyres 0.40-0.63 | proxy |
 | Studs on ice | 90-100 N a road stud (VTI 966) × 20-25 studs; one car's laps 33.1 s on 7 mm studs, 51.0 s on road studs | inferred |
 | Grass | NHTSA SAE 1999-01-1287, very wet: ABS 0.27, locked 0.19; Cenek 2005; DeLeys 1986 | proxy |
@@ -52,8 +53,8 @@ Ice: studs 0.77 static (inferred 0.45-0.95, likely 0.65); unstudded tyres near 0
 - Gravel and snow tyres: less on wet grass and wet earth; gravel tyres less on snow (class factor 0.60 → 0.43).
 - A locked wheel gains 5 % on earth (was gravel's 30 %) and loses 10 % on dry, 30 % on wet grass.
 - Loose dirt 0.80 of packed; deep snow 0.92 of packed.
-- Three owner decisions were overridden for this: `GRAVEL_LOOSE_LEVEL` 0.96 → 0.88 (2026-11-11), `STUDDED_ICE`
-  0.85 → 0.77 (2026-11-10), and a tarmac type having no loose tyre (2026-12-16).
+- Two owner decisions were overridden for this: `STUDDED_ICE` 0.85 → 0.77 (2026-11-10), and a tarmac type having no
+  loose tyre (2026-12-16).
 
 Fiesta Rally2 on flat pads, before → after:
 
@@ -68,7 +69,8 @@ Fiesta Rally2 on flat pads, before → after:
 ## Not at the middle, and why
 
 - Gravel braking 0.81 against a likely 0.90: `GRAVEL_LONGITUDINAL`, the owner's fit to Finland's braking.
-- Deepest gravel: dry cornering 0.88 at the top of its range, wet braking 0.56 at the bottom. One depth law serves both.
+- Deepest gravel: dry cornering 0.96 against a likely 0.89, wet braking 0.61 against 0.75. One depth law serves both.
+- Loose dirt's and deep snow's fall against packed is a ratio from road tyres; a blocky rally tyre may lose less.
 - Rain tyre on a damp road 1.03 against a likely 1.10 (inferred, one same-car test).
 - Damp over wet on the dry type is 1.10; the rig scorecard's band is 1.00-1.06. That band is new road tyres; a tyre
   with little tread loses more to standing water, so the wet level stays by the semi-slick stops.
