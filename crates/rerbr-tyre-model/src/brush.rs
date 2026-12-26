@@ -464,22 +464,26 @@ pub fn wet_speed_factor_at(w: f64, v: f64, d: f64, loss: f64, h: f64) -> f64 {
 
 /// Water's density, kg/m^3.
 const WATER_DENSITY: f64 = 1000.0;
-/// The displacement drag coefficient of a tyre in standing water (ESDU 83042, via van Es, NLR-TP-2001-242: C_D 0.75
-/// on the tyre's frontal area in the water).
+/// The displacement drag coefficient of a tyre in standing water on its frontal area in the water, below its
+/// hydroplaning speed (0.75: EASA NPA 14/2004, AMC 25.1591 7.1.2, aircraft tyres).
 pub const DISPLACEMENT_DRAG: f64 = 0.75;
 /// The depths over which standing water starts to drag, m: below the first the patch squeezes a film out rather than
 /// pushing water ahead (the drag is whole from the second).
 pub const DRAG_FROM: [f64; 2] = [0.5e-3, 1.5e-3];
 
 /// The drag of standing water `h` deep (above the texture's tops, m) on a tyre `width` wide, m, rolling at `speed`,
-/// m/s: 1/2 rho C_D b h v^2, faded in over [`DRAG_FROM`]. N, never negative. At 20 mm, 0.2 m and 100 km/h about 1.2 kN.
+/// m/s: 1/2 rho C_D b h v^2, faded in over [`DRAG_FROM`]. N, never negative. It is most at the hydroplaning speed
+/// ([`V_TOTAL`]) and falls as 1/v past it, where the tyre rides up on the water and pushes less of it (a peak near that
+/// speed in NASA TN D-2056 figs. 16-17; C_D as 1/v^3 past it, NLR-TP-2001-204, by its flight tests; AMC 25.1591 has 0.58
+/// of it at 1.2 times the speed, as this). At 20 mm and 0.2 m 0.94 kN at 90 km/h, 0.59 at 144.
 pub fn water_drag(h: f64, width: f64, speed: f64) -> f64 {
     if h <= DRAG_FROM[0] || width <= 0.0 {
         return 0.0;
     }
     let t = ((h - DRAG_FROM[0]) / (DRAG_FROM[1] - DRAG_FROM[0])).clamp(0.0, 1.0);
     let fade = t * t * (3.0 - 2.0 * t);
-    0.5 * WATER_DENSITY * DISPLACEMENT_DRAG * width * h * fade * speed * speed
+    let planing = (V_TOTAL / speed.max(V_TOTAL)).powi(3);
+    0.5 * WATER_DENSITY * DISPLACEMENT_DRAG * planing * width * h * fade * speed * speed
 }
 
 /// The wetness of NGP's damp tarmac (`WaterFactor` 0.25), where [`DAMP_LOSS`] is whole.
@@ -1615,8 +1619,10 @@ mod tests {
 
     #[test]
     fn standing_water_drags_as_the_displaced_water_s_momentum() {
-        let drag = water_drag(0.02, 0.2, 100.0 / 3.6);
-        assert!((drag - 1157.4).abs() < 1.0, "{drag}");
+        let drag = |speed: f64| water_drag(0.02, 0.2, speed);
+        assert!((drag(20.0) - 600.0).abs() < 1.0, "{}", drag(20.0));
+        // Planing, the tyre pushes less water the faster it goes: half the force at twice the speed.
+        assert!((drag(2.0 * V_TOTAL) / drag(V_TOTAL) - 0.5).abs() < 1e-9 && drag(V_TOTAL) > drag(24.0));
         assert_eq!(water_drag(0.4e-3, 0.2, 30.0), 0.0, "a film drags nothing");
         assert!(water_drag(1.0e-3, 0.2, 30.0) < water_drag(1.5e-3, 0.2, 30.0) * 1.0e-3 / 1.5e-3);
     }

@@ -5,7 +5,7 @@
 mod validation_support;
 use validation_support::*;
 
-use rerbr_car_contract::{CarControl, CarPhysics};
+use rerbr_car_contract::{CarControl, CarPhysics, GroundHit, SurfaceRead, WorldQuery};
 use rerbr_car_physics::support::{placed_pose, FlatPlane};
 
 fn launch(speed: f32) -> rerbr_car_physics::Car {
@@ -19,6 +19,60 @@ fn launch(speed: f32) -> rerbr_car_physics::Car {
         car.step(DT, &CarControl::default(), &mut FlatPlane);
     }
     car
+}
+
+/// The plane under standing water this deep, m.
+struct Puddle(f32);
+
+impl WorldQuery for Puddle {
+    fn ground(&self, from: [f32; 3], dir: [f32; 3], len: f32) -> Option<GroundHit> {
+        let hit = FlatPlane.ground(from, dir, len)?;
+        Some(GroundHit { wetness: 1.0, water_depth: Some(self.0), ..hit })
+    }
+    fn surface(&self, tag: u32) -> SurfaceRead {
+        SurfaceRead { wetness: 1.0, ..FlatPlane.surface(tag) }
+    }
+}
+
+/// Standing water slows the car by its displacement drag on each wheel, whatever the brakes do, and turns no wheel: over a
+/// tenth of a second in 20 mm against the bare film, coasting and with the wheels locked.
+#[test]
+fn standing_water_slows_the_car_by_its_drag_coasting_and_braking() {
+    if no_car() {
+        return;
+    }
+    let lost = |speed: f32, depth: f32, brake: f32| {
+        let mut car = launch(speed);
+        let mut world = Puddle(depth);
+        let control = CarControl { brake, clutch: 1.0, ..Default::default() };
+        // The brakes lock the wheels first.
+        for _ in 0..(0.3 / DT) as usize {
+            car.step(DT, &control, &mut Puddle(0.0));
+        }
+        let before = car.pose().speed();
+        let steps = (0.1 / DT) as usize;
+        for _ in 0..steps {
+            car.step(DT, &control, &mut world);
+        }
+        let v = f64::from(before + car.pose().speed()) * 0.5;
+        let kept = car.wheels()[0].rim_speed / car.pose().speed();
+        (f64::from(before - car.pose().speed()) / (steps as f64 * f64::from(DT)), v, kept)
+    };
+    let mass = golf_resolved().mass.unwrap();
+    let car = golf();
+    let drag = |v: f64| {
+        (0..4).map(|i| rerbr_tyre_model::brush::water_drag(0.02, f64::from(car.corner(i).width), v)).sum::<f64>() / mass
+    };
+    for speed in [16.0, 24.0, 36.0] {
+        let (film, _, _) = lost(speed, 0.0, 0.0);
+        let (deep, v, rolls) = lost(speed, 0.02, 0.0);
+        eprintln!("{v:.1} m/s: coasting {film:.2} -> {deep:.2} m/s^2, the drag {:.2}, rim {rolls:.3}", drag(v));
+        assert!((deep - film - drag(v)).abs() < 0.05 * drag(v), "{v}: {deep} - {film} against {}", drag(v));
+        assert!((rolls - 1.0).abs() < 0.02, "the water stops no wheel: {rolls}");
+        let (braked, v, rolls) = lost(speed, 0.02, 1.0);
+        eprintln!("{v:.1} m/s: locked {braked:.2} m/s^2, rim {rolls:.3}");
+        assert!(rolls < 0.01 && braked > drag(v) + 1.0, "{v}: {braked} against the drag's {}", drag(v));
+    }
 }
 
 /// L1: coast-down in neutral from 35 m/s: the speed after 15 s and 40 s against the closed form
