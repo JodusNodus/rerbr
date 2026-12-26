@@ -102,6 +102,25 @@ fn the_loose_tyre_keeps_its_slip_stiffnesses_and_levels() {
 }
 
 #[test]
+fn a_heavier_load_always_holds_more_on_loose_ground() {
+    // The soil's shear strength rises with the load on it: the grip per load falls, the force does not.
+    for t in catalogue::types().iter().filter(|t| t.loose.is_some()) {
+        let levels = t.build(&t.reference_size()).loose.unwrap().levels;
+        let rated = levels.load[levels.load.len() - 1] / 5.0;
+        let mut last = (0.0, 0.0);
+        for k in 1..=60 {
+            let load = f64::from(k) * 0.1 * rated;
+            let (side, along) = levels.at(load);
+            assert!(side * load > last.0 && along * load > last.1, "{} at {load} N: {side} {along}", t.name);
+            last = (side * load, along * load);
+        }
+        // Past 1.5 times the reference load at the exponent the table has up to there.
+        let slope = |a: f64, b: f64| (levels.at(b * rated).0 / levels.at(a * rated).0).ln() / (b / a).ln();
+        near(slope(1.5, 5.0), slope(0.5, 1.5), 0.005, t.name.as_str());
+    }
+}
+
+#[test]
 fn any_pressure_is_safe_and_held_to_a_sane_range() {
     let t = tarmac();
     let size = t.reference_size();

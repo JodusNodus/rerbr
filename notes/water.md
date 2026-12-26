@@ -92,9 +92,15 @@ Build (per cell, in order):
   0.21/0.31/0.52. Deep water is the fit carried past its 0.2-1.5 mm films: a
   new tyre keeps 0.88 / 0.69 at 100 km/h in 10 / 20 mm, one worn to 1.6 mm 0.34 at 80 km/h in 10 mm (ADAC: worn
   tyres aquaplane from 60-70 km/h in 8 mm).
-- Standing water's displacement drag 1/2 rho C_D b h v^2 (C_D 0.75, ESDU 83042 via NLR-TP-2001-242), b the tread width,
-  faded in over 0.5-1.5 mm: 1.16 kN at 20 mm, 0.2 m, 100 km/h. A moment on the wheel, as the rolling resistance (a
-  patch force on a free wheel gives no net drag), not heat in the tyre.
+- Standing water's displacement drag 1/2 rho C_D b h v^2 (C_D 0.75, EASA NPA 14/2004, AMC 25.1591 7.1.2), b the tread
+  width, faded in over 0.5-1.5 mm. Since 0.1.46 it pushes the car at the wheel's centre (`Force::water_drag`): pressure on a
+  round tyre turns no wheel. Before, it was a moment on the wheel, a brake that took no more than the patch's grip: at 40 m/s
+  in 20 mm (Golf, wet tyres) full braking slowed the car less than coasting (0.29 g against 0.33) and a wheel in a deep
+  puddle stopped. Now 0.56 and 0.29 g. Past the hydroplaning speed (90 km/h, `V_TOTAL`) the force falls as 1/v, the tyre
+  riding up on the water (NASA TN D-2056 figs. 16-17, NLR-TP-2001-204, AMC 25.1591 fig. 1): 0.94 kN at 20 mm, 0.2 m and
+  90 km/h, 0.59 at 144. Not modelled: a rear wheel in its front wheel's track meets a tenth of the water (NASA TN D-1376),
+  so straight through a deep puddle the car is slowed up to twice too much; a planing wheel spinning down; deep water's loss
+  of grip on gravel and snow (`loose::physical` reads the wetness, not the depth).
 - Version raised: physical 0.1.22.
 
 ## The renderer

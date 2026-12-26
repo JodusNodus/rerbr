@@ -926,7 +926,8 @@ impl Car {
                         let over = (at.deflection - carried).max(0.0);
                         self.wheels[i].give = obstacle::yielded(self.wheels[i].give, push_body, over);
                     }
-                    if matches!(obstacle, WheelObstacle::Tread(_))
+                    // Pushed more across the axle than along it, the tyre is crushed as on the road.
+                    if at.normal.dot(axle).abs() < std::f32::consts::FRAC_1_SQRT_2
                         && self.tyres[i].pinch(at.deflection, c.radius, f32::INFINITY) > 0.0
                     {
                         crushed = true;
@@ -1267,7 +1268,8 @@ impl CarPhysics for Car {
                 self.wheels[i].steer_parts = [
                     fade * steer_gain * line.dot(n) * contact_force.moment_up,
                     fade * lever(left_w) * contact_force.left,
-                    fade * lever(fwd_w) * contact_force.forward,
+                    fade * (lever(fwd_w) * contact_force.forward
+                        + steer_gain * moment_about_line(line, Vec3::ZERO, hub, fwd_w) * contact_force.water_drag),
                     load_gain * tyre_load,
                     struck,
                 ];
@@ -1381,9 +1383,10 @@ impl CarPhysics for Car {
             let (fwd_w, left_w) = frames[i];
             let f = fwd_w * contacts[i].forward + left_w * contacts[i].left + n * steps[i].tyre;
             let contact = probes[i].centre_world - n * self.wheels[i].loaded_radius;
-            force += f + steps[i].struck.force;
-            torque += contact.cross(f) + steps[i].struck.moment;
             let arm = probes[i].centre_world;
+            let water = fwd_w * contacts[i].water_drag;
+            force += f + water + steps[i].struck.force;
+            torque += contact.cross(f) + arm.cross(water) + steps[i].struck.moment;
             // Relative velocity endpoints include the hard travel stops. Transport
             // the mean velocity with the carrier, using the same rigid acceleration
             // as advance_hubs. No axis is assumed to be world vertical.

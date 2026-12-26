@@ -424,7 +424,9 @@ Physical runs no NGP code, but these numbers came from NGP and no published repl
   material table. The tyre levels sit on top of it; since 0.1.44 they are set so the grip at the wheel fits published
   ranges ([tyre-realism.md](tyre-realism.md)).
 - The loose base levels against load in `data/tyres/rally-gravel-*.json` and `rally-snow.json` are NGP's
-  free-rolling peaks. The gravel and snow levels above are multipliers on them.
+  free-rolling peaks up to 1.5 times the reference load; past it the side level goes on at the table's own load exponent
+  (0.87, a guess, since 0.1.46: NGP's fell until 12 kN held more to the side than 16). The gravel and snow levels above
+  are multipliers on them.
 - The peak-force load exponents 0.87 and 0.93, and the tyre types' factors per surface class, were partly fitted
   to NGP's tables.
 - Cars from NGP packs take mass, inertia, geometry, springs, dampers, brakes, ratios and differentials from the pack.

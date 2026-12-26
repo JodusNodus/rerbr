@@ -210,6 +210,48 @@ fn an_edge_lifts_the_wheel_it_meets_and_bends_the_arm_only_past_its_strength() {
 }
 
 #[test]
+fn a_wheel_brushing_a_wall_slides_along_it_and_does_not_climb() {
+    if validation_support::no_car() {
+        return;
+    }
+    // The wall's plane, 1 m high, turned `deg` into the way of the left front wheel; nothing else of the car meets it.
+    for (ms, deg) in [(8.0f32, 4.0f32), (16.0, 8.0), (20.0, 12.0)] {
+        let mut car = rolling(golf(), ms, 0);
+        let start = car.wheel_discs()[0];
+        let (s, c) = deg.to_radians().sin_cos();
+        let (along, off) = ([-s, -c], [-c, s]);
+        let ahead = [start.centre[0] + 0.2, start.centre[1]];
+        let at = |d: f32, z: f32| [ahead[0] + along[0] * d, ahead[1] + along[1] * d, z];
+        let tris = [[at(-5.0, 0.0), at(60.0, 1.0), at(60.0, 0.0)], [at(-5.0, 0.0), at(-5.0, 1.0), at(60.0, 1.0)]];
+        let wall: Vec<_> = tris.iter().map(|t| rerbr_contacts::wheel::face(t).unwrap()).collect();
+        let speed = |car: &Car| {
+            let v = car.pose().velocity;
+            (v[0] * along[0] + v[1] * along[1], v[0] * off[0] + v[1] * off[1])
+        };
+        let (before, mut held, mut touched) = (speed(&car), [const { Vec::new() }; 4], 0);
+        let (mut tilt, mut lift) = (1.0f32, 0.0f32);
+        for _ in 0..(1.0 / DT) as usize {
+            for (disc, held) in car.wheel_discs().iter().zip(&mut held) {
+                *held = rerbr_contacts::wheel::against(disc, DT, held, &wall, &Default::default());
+            }
+            touched += usize::from(!held[0].is_empty());
+            car.set_wheel_obstacles(held.iter().enumerate().flat_map(|(i, w)| w.iter().map(move |&(_, o)| (i, o))));
+            car.step(DT, &FREE, &mut FlatPlane);
+            tilt = tilt.min(car.pose().rotate([0.0, 0.0, 1.0])[2]);
+            lift = lift.max(car.wheel_discs()[0].centre[2] - start.centre[2]);
+        }
+        let (after, lean) = (speed(&car), tilt.min(1.0).acos().to_degrees());
+        eprintln!(
+            "{ms} m/s at {deg} deg: {before:?} -> {after:?}, touched {touched} steps, lean {lean:.1}, lift {lift:.3}"
+        );
+        assert!(before.1 < 0.0 && after.1.abs() < 0.1, "{ms} {deg}: {before:?} {after:?}");
+        assert!(lean < 5.0 && lift < 0.07, "{ms} {deg}: lean {lean} lift {lift}");
+        // It takes its friction, on the hit and on the front wheels steering into it, not the car's way.
+        assert!(before.0 - after.0 < 1.5 - 1.2 * before.1, "{ms} {deg}: {before:?} {after:?}");
+    }
+}
+
+#[test]
 fn an_edge_against_a_front_wheel_kicks_the_steering_to_its_side_while_it_touches() {
     if validation_support::no_car() {
         return;

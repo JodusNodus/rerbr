@@ -31,6 +31,7 @@ pub(crate) fn about(obstacle: WheelObstacle, origin: glam::DVec3) -> WheelObstac
     match obstacle {
         WheelObstacle::Tread(line) => WheelObstacle::Tread(line.map(shift)),
         WheelObstacle::Side { at, outer } => WheelObstacle::Side { at: shift(at), outer },
+        WheelObstacle::Face { at, normal, reach } => WheelObstacle::Face { at: shift(at), normal, reach },
     }
 }
 
@@ -52,6 +53,10 @@ pub(crate) fn press(obstacle: &WheelObstacle, centre: Vec3, axle: Vec3, radius: 
             let at = Vec3::from_array(at);
             let out = if outer { axle } else { -axle };
             (at, -out, half_width - out.dot(at - centre))
+        }
+        WheelObstacle::Face { at, normal, reach } => {
+            let (at, normal) = (Vec3::from_array(at), Vec3::from_array(normal));
+            (at, normal, reach - normal.dot(centre - at))
         }
     };
     (deflection > 0.0).then_some(Press { point, normal, deflection })
@@ -107,6 +112,11 @@ mod tests {
         let side = WheelObstacle::Side { at: [0.07, 0.0, -0.3], outer: true };
         let p = press(&side, Vec3::ZERO, Vec3::X, 0.32, 0.1).unwrap();
         assert!((p.deflection - 0.03).abs() < 1e-6 && p.normal == -Vec3::X);
+        let normal = Vec3::new(-0.8, 0.6, 0.0);
+        let wall = WheelObstacle::Face { at: [0.1, -0.2, 0.1], normal: normal.to_array(), reach: 0.25 };
+        let p = press(&wall, Vec3::ZERO, Vec3::X, 0.32, 0.1).unwrap();
+        assert!((p.deflection - 0.05).abs() < 1e-6 && p.normal == normal);
+        assert!(press(&wall, normal * 0.06, Vec3::X, 0.32, 0.1).is_none());
     }
 
     #[test]

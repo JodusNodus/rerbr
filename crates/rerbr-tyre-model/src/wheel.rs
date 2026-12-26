@@ -111,6 +111,10 @@ pub struct Force {
     /// so it opposes a forward roll): `-coefficient × load × radius`, smoothed to zero at standstill.
     /// The car adds it to the wheel's spin torque; it is not part of `forward`.
     pub rolling_moment: f32,
+    /// Standing water's push on the tyre's front along the rolling direction, N (negative rolling forward). It acts on
+    /// the car at the wheel's centre: pressure on a round tyre turns no wheel, so it is no part of `forward` nor of the
+    /// spin, and a braked, locked or planing wheel drags as a rolling one.
+    pub water_drag: f32,
     /// Theoretical longitudinal slip (positive driving) and lateral slip (positive sliding left).
     pub long_slip: f32,
     pub lat_slip: f32,
@@ -839,13 +843,8 @@ impl Tyre for Brush {
         let rolling = self.compound.rolling_coefficient(&x.surface, spin_speed);
         let spin_sign = spin_speed / (spin_speed * spin_speed + 0.25).sqrt();
         let rolling_moment = -rolling * x.load * x.radius * spin_sign;
-        // Standing water's drag (`brush::water_drag`), as a moment on the wheel as the rolling resistance's: a rolling
-        // wheel's patch then carries it to the car. Not heat in the tyre (the water takes it).
-        let drag = x
-            .surface
-            .water_depth
-            .map_or(0.0, |h| brush::water_drag(f64::from(h), f64::from(x.width), f64::from(x.v_forward.abs())) as f32);
-        let rolling_with_drag = rolling_moment - drag * x.radius * spin_sign;
+        let water = |h: f32| brush::water_drag(f64::from(h), f64::from(x.width), f64::from(x.v_forward.abs())) as f32;
+        let water_drag = -x.surface.water_depth.map_or(0.0, water) * x.v_forward.signum();
         if let Some((p, t)) = &mut self.thermal {
             // The patch's slip power (the force held times the slip velocity, each axis), the tread blocks' elastic
             // cycle at the slip stiffnesses the steady patch took, and the rolling resistance's power heat the tyre;
@@ -897,7 +896,8 @@ impl Tyre for Brush {
         Force {
             forward,
             left: left + soil_left as f32,
-            rolling_moment: rolling_with_drag,
+            rolling_moment,
+            water_drag,
             moment_up: (-steady.trail * f64::from(left)) as f32,
             long_slip: steady.sx as f32,
             lat_slip: steady.sy as f32,
@@ -1143,19 +1143,22 @@ mod tests {
     }
 
     #[test]
-    fn standing_water_drags_the_wheel_as_a_moment_and_a_film_does_not() {
-        let at = |depth: Option<f32>| {
+    fn standing_water_pushes_the_wheel_back_whatever_its_spin_and_a_film_does_not() {
+        let at_spin = |depth: Option<f32>, spin: f32| {
             let mut x = rolling(25.0, 0.0);
+            x.spin *= spin;
             x.surface.wetness = 1.0;
             x.surface.water_depth = depth;
             settle(&mut Brush::new(default_compound()), &x, 300)
         };
+        let at = |depth| at_spin(depth, 1.0);
         let (dry_map, film, puddle) = (at(None), at(Some(0.3e-3)), at(Some(0.02)));
-        assert_eq!(film.rolling_moment, dry_map.rolling_moment, "a film under the texture's drain drags nothing");
-        let drag = brush::water_drag(0.02, 0.2, 25.0) as f32 * 0.315;
-        let spin = 25.0 / (25.0f32 * 25.0 + 0.25).sqrt();
-        assert!((dry_map.rolling_moment - puddle.rolling_moment - drag * spin).abs() < 1e-2, "{puddle:?} {drag}");
-        assert!(puddle.forward.abs() < 0.01, "the drag is the wheel's, not a patch force: {puddle:?}");
+        assert_eq!((film.water_drag, dry_map.water_drag), (0.0, 0.0), "a film under the texture's drain drags nothing");
+        let drag = brush::water_drag(0.02, 0.2, 25.0) as f32;
+        assert!(drag > 900.0 && puddle.water_drag == -drag, "{puddle:?} {drag}");
+        assert_eq!(at_spin(Some(0.02), 0.0).water_drag, -drag, "a locked wheel's as a rolling one's");
+        // Neither the patch nor the spin carries it.
+        assert!(puddle.forward.abs() < 0.01 && puddle.rolling_moment == dry_map.rolling_moment, "{puddle:?}");
     }
 
     #[test]

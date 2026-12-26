@@ -136,6 +136,10 @@ pub enum WheelObstacle {
     Tread([[f32; 3]; 2]),
     /// Against the wheel's outer or inner face: as far past that face as its furthest point, at the middle of what is past.
     Side { at: [f32; 3], outer: bool },
+    /// The wheel's shoulder against a flat face of it (a wall met at an angle): a point on the face at the middle of what is
+    /// past it, the face's unit normal towards the wheel, and how far the shoulder there reaches from the wheel's centre
+    /// towards the face, m.
+    Face { at: [f32; 3], normal: [f32; 3], reach: f32 },
 }
 
 impl WheelObstacle {
