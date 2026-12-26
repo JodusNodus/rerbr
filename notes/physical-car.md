@@ -1269,7 +1269,10 @@ The clutch input is the game's action as for NGP: unbound it rests at 0 (up), an
     under 0.25 m deep with no other face in front between, or having crossed it since the last step; the nearest
     face per point, the side it was met at first: past 3 cm deep a point keeps that side, else one beside a pole goes
     round it face by face and is pushed out at its back, since 0.1.42) and against the hulls (inside every
-    plane, or having crossed one since the last step);
+    plane, or having crossed one since the last step). A point that came in round an edge the body reaches past by 5 cm
+    or less (G) is pushed off along that side (`slide_off`, since 0.1.47): 2 m wall panels standing 1-3 cm proud of each
+    other cost what a flush wall does (20 m/s at 6 degrees 1.5-1.7 m/s; 9-17 before, the panel's end stopped the
+    car). From 8 cm the end stops it, 5 cm is between;
   - the faces' and hulls' vertices, and their edges clipped to the shape, inside the shape, pushed out through the
     shape's nearest plane. Ground edges project this direction perpendicular to the edge. For ground edges and
     vertices every incident triangle must lie behind the contact plane, so interior seams cannot catch the nose

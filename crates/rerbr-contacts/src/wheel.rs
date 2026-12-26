@@ -361,7 +361,7 @@ fn nearest(a: Vec3, b: Vec3) -> Vec3 {
 }
 
 /// The part `t0..t1` of `from + along t`, `t` in 0..1, behind every plane.
-fn within(from: Vec3, along: Vec3, planes: impl Iterator<Item = (Vec3, f32)>) -> Option<(f32, f32)> {
+pub(crate) fn within(from: Vec3, along: Vec3, planes: impl Iterator<Item = (Vec3, f32)>) -> Option<(f32, f32)> {
     let (mut t0, mut t1) = (0.0f32, 1.0f32);
     for (n, d) in planes {
         let (start, rate) = (n.dot(from) - d, n.dot(along));
