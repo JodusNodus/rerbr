@@ -159,7 +159,7 @@ lap times are the profile's per physics line: a circuit's best lap and, since 20
 (`Saves::school`) are kept under `physical@version`; the School page shows the chosen physics' results.
 Tests (`live::tests`, with `RBR_DATA`, `RBR_PATCH`, `RBR_RSF`, `RBR_NGP_PHYSICS`; the Fiesta Rally2 pack):
 `a_school_lesson_runs_on_the_physical_car_to_its_verdict` (lessons 0 and 2 on the live pilot to the lesson's end),
-`lessons_the_pilot_cannot_pass_end_by_the_school_on_the_physical_car` (lessons 5 and 11 on the pack and the Golf), `a_lesson_s_lane_walls_latch_on_the_physical_car` (lessons 1, 3, 6), `a_lesson_s_speed_band_trips_on_the_physical_car`,
+`lessons_end_by_the_school_whatever_the_verdict_on_the_physical_car` (lessons 5 and 11 on the pack and the Golf), `a_lesson_s_lane_walls_latch_on_the_physical_car` (lessons 1, 3, 6), `a_lesson_s_speed_band_trips_on_the_physical_car`,
 `a_circuit_session_completes_laps_on_the_physical_car` (a 628 m ring built on the tarmac pad, two laps with times and the
 end rule); the args and launcher refusal tests.
 
@@ -181,7 +181,7 @@ Ends (Marker = the finish line, Format = the school's own end: the box, the stop
 | 5 | the ride, 4 | the ride, 4 | the ride, 4 |
 | 6 | latch (-248.9, 72.8), 0 | not re-run (spec car absent) | latch at 18.6 s (-249, 73), 0 |
 | 7, 8, 9, 12, 13, 14, 15 | finish, 0 | finish, 0 | finish, 0 |
-| 11 | box, 4 | box, 3 (0 on tyres from 35 °C, 0.4 s later: lessons start on 60 °C, 0.1.36, `boot::SCHOOL_TYRE_TEMP`) | box, 4 |
+| 11 | box, 4 (8.26 s) | box, 0 since 0.1.44: 10.41 s, 10.00 passes (9.84 s before). The lesson's tyre is the dry tarmac one and its first 110 m are gravel, where that tyre now drives at 0.69 of its load (0.77 before); the braking is on tarmac | box, 4 |
 
 What differs from NGP is the pilot's driving. Lessons 1, 3 and 6 end on both by the bank's trip latch (`latched_a`, set by
 `Checkpoint` on a wall's crossed emit, flags 6): the pilot's car leaves the lesson's lane (lesson 3's: two thin emitting brake
