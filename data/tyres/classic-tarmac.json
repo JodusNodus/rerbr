@@ -1,0 +1,87 @@
+{
+ "name": "classic-tarmac",
+ "set": "classic",
+ "kinds": [
+  0,
+  1
+ ],
+ "reference": {
+  "width": 0.235,
+  "radius": 0.3226,
+  "rim_radius": 0.2286,
+  "tread_ratio": 0.85
+ },
+ "reference_load": 4000.0,
+ "pressure_kpa": 220,
+ "brush": {
+  "c_alpha": 19.1,
+  "mu_ys": 1.0625,
+  "mu_yk": 0.918,
+  "mu_xs": 1.0625,
+  "mu_xk": 0.918,
+  "surface_static": 1.15,
+  "surface_kinetic": 0.95,
+  "thin_film_loss": 0.005,
+  "design_wetness": 0.0,
+  "class_friction": [
+   0.88,
+   0.85,
+   1.0,
+   0.36,
+   1.05,
+   1.2,
+   0.8
+  ],
+  "class_wet_slope": [
+   -0.47,
+   -0.1,
+   -0.14,
+   0.0,
+   -0.66,
+   0.0,
+   -0.41
+  ]
+ },
+ "loose": {
+  "c_alpha": 8.0,
+  "x": [
+   0.5,
+   0.75,
+   1.0,
+   1.25,
+   1.5,
+   2.25,
+   5.0
+  ],
+  "lateral": [
+   0.891,
+   0.855,
+   0.829,
+   0.802,
+   0.773,
+   0.682,
+   0.336
+  ],
+  "longitudinal": [
+   0.885,
+   0.855,
+   0.852,
+   0.85,
+   0.847,
+   0.846,
+   0.842
+  ]
+ },
+ "thermal": {
+  "window_c": [
+   35,
+   80
+  ],
+  "reference_c": 60,
+  "cold_slope": 0.005,
+  "hot_slope": 0.003,
+  "floor": 0.6,
+  "depth": 0.008,
+  "abrasion": 6e-11
+ }
+}

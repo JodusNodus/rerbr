@@ -8,8 +8,20 @@
 //! last versions stay known ([`RETIRED_VERSIONS`]) so times pages still list and label their runs, but no retired id is
 //! current and a replay recorded under one is refused (it plays on the `ngp-frozen` build).
 
-/// Every `--physics` profile and its version now: NGP 7's, and our physical car.
-pub const VERSIONS: [(&str, &str); 2] = [("ngp", NGP_VERSION), ("physical", "0.1.44")];
+/// Every `--physics` profile and its version now: NGP 7's, and our physical car on its Pro and on its Classic tyres.
+pub const VERSIONS: [(&str, &str); 3] =
+    [("ngp", NGP_VERSION), (PHYSICAL, PHYSICAL_VERSION), (PHYSICAL_CLASSIC, PHYSICAL_VERSION)];
+
+/// Our physical car, on today's rally tyres, and the same car on the Classic ones: a profile of its own, so its records,
+/// ghosts, times and championships are kept apart.
+pub const PHYSICAL: &str = "physical";
+pub const PHYSICAL_CLASSIC: &str = "physical-classic";
+const PHYSICAL_VERSION: &str = "0.1.44";
+
+/// Whether `profile` steps our physical car, on either set of tyres.
+pub fn is_physical(profile: &str) -> bool {
+    matches!(profile, PHYSICAL | PHYSICAL_CLASSIC)
+}
 
 /// The retired experimental profiles and their last versions (`ngp-frozen`'s build runs them).
 pub const RETIRED_VERSIONS: [(&str, &str); 6] = [
@@ -159,7 +171,8 @@ impl PhysicsId {
             "ngp-path" => format!("NGP {NGP_VERSION} with ReRBR hub force path {version}"),
             "experimental-path-full" => format!("ReRBR with full hub force path {version}"),
             "ngp-path-full" => format!("NGP {NGP_VERSION} with ReRBR full hub force path {version}"),
-            "physical" => format!("ReRBR experimental {version}"),
+            PHYSICAL => format!("ReRBR experimental {version}"),
+            PHYSICAL_CLASSIC => format!("ReRBR experimental {version}, Classic tyres"),
             other => format!("{other} {version}"),
         }
     }
@@ -177,6 +190,11 @@ mod tests {
             assert_eq!(PhysicsId::parse(&id.text()), Some(id.clone()));
         }
         assert_eq!(PhysicsId::current("brush"), None);
+        // The Classic tyres are the physical car's, on a line of their own.
+        let [pro, classic] = [PHYSICAL, PHYSICAL_CLASSIC].map(|profile| PhysicsId::current(profile).unwrap());
+        assert!(is_physical(&pro.profile) && is_physical(&classic.profile) && !is_physical("ngp"));
+        assert!(pro.version == classic.version && pro.line() != classic.line());
+        assert_eq!(classic.line_label(), "ReRBR experimental 0.1, Classic tyres");
         // A retired profile is known at its last version but never current.
         for (profile, version) in RETIRED_VERSIONS {
             assert_eq!(PhysicsId::current(profile), None);

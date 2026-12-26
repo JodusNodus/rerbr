@@ -196,7 +196,7 @@ pub struct Args {
     pub ct_world: Option<String>,
     /// `--ct-noise N`: perturbed NGP runs per test for the noise floor (default 8; 0 none).
     pub ct_noise: Option<u32>,
-    /// `--ct-tyre catalogue|brush-default`: our car's tyre (default `catalogue`).
+    /// `--ct-tyre catalogue|classic|brush-default`: our car's tyre (default `catalogue`).
     pub ct_tyre: Option<String>,
     /// `--ct-engine curve|realistic`: our car's engine model (default `curve`).
     pub ct_engine: Option<String>,
@@ -231,7 +231,7 @@ pub struct Args {
     /// `--ffb-settings ENABLED,STRENGTH,INVERSE,DEAD_ZONE,THRESHOLD` (with `--trace-out`): the player's settings the
     /// trace's magnitude takes (`rbr_gameplay::ffb::Settings`; default on, 1, normal, no dead zone).
     pub ffb_settings: rbr_gameplay::ffb::Settings,
-    /// `--physics ngp|physical`: the physics profile (`profile`); `ngp`, the default, steps NGP 7's as it is,
+    /// `--physics ngp|physical|physical-classic`: the physics profile (`profile`); `ngp`, the default, steps NGP 7's as it is,
     /// `physical` our physical car. The retired experimental profiles are refused, naming the `ngp-frozen` build.
     pub physics: Profile,
     /// `--car-group NAME` and `--car-year N`: the car's group and year for the engine model (`rbr_engine::Car`), over
@@ -299,7 +299,7 @@ pub const USAGE: &str = "usage: rbr-standalone --recording X --stage NAME --boot
        rbr-standalone --live --stage NAME --boot [WEATHER] [--car N] [--data DIR] [--callout-distance F] [--marker-threshold F]
        WEATHER: [--weather 0|1|2] [--tyre N] [--wear new|normal|worn] [--wetness dry|damp|wet] [--surface gravel|tarmac|snow] [--btb MAP] [--season-row N] [--rand-seed N] [--setup FILE (NGP: an NGP setup .lsp; physical: its own setup .json)]
        NGP (required with --boot unless --physics physical): --ngp-physics FILE [--rsf-car ID|PACK | --car-pack DIR|--car-spec FILE.json --car-model PATH [--car-bank PATH] [--car-key KEY]] [--ffb-sensitivity G,T,S] [--head-gasket-durability N]
-       --physics ngp|physical: NGP 7's physics (the default), or `physical` (our physical car built from the chosen pack car's spec core, on the booted stage's world: headless --autopilot, where OUT is the trace text, not a playback, or --live on any stage with the force from its tyres about their steering lines, --ffb-tyres MM only switching the texture's option on (MM is read and ignored)), on live, replayed, autopilot and headless runs (no effect without NGP); the retired experimental profiles are refused, naming the ngp-frozen build [--car-group NAME] [--car-year N] (the car's, over the RSF install's) [--engine-cache DIR (the realistic engine's calibrations kept there, one file of about 3 KB per car and setup, so a car's later starts skip its up to 2 s calibration; none by default)]; physical keeps its own records per version, apart from NGP's (--saves; a replay only compares)
+       --physics ngp|physical|physical-classic: NGP 7's physics (the default), or `physical` (`physical-classic`: on the Classic tyres; our physical car built from the chosen pack car's spec core, on the booted stage's world: headless --autopilot, where OUT is the trace text, not a playback, or --live on any stage with the force from its tyres about their steering lines, --ffb-tyres MM only switching the texture's option on (MM is read and ignored)), on live, replayed, autopilot and headless runs (no effect without NGP); the retired experimental profiles are refused, naming the ngp-frozen build [--car-group NAME] [--car-year N] (the car's, over the RSF install's) [--engine-cache DIR (the realistic engine's calibrations kept there, one file of about 3 KB per car and setup, so a car's later starts skip its up to 2 s calibration; none by default)]; physical keeps its own records per version, apart from NGP's (--saves; a replay only compares)
        OPTIONS (with --boot): [--damage off|safe|reduced|realistic] [--auto-gears on|off] [--gear-guard on|off] [--neutral-lock on|off] [--clutch-help on|off] [--air-temp C (physical: the air's temperature, 20 by default)] [--road-temp C (physical: the road's, 10 over the air's by default)] [--tyre-temp C (physical: what the tyres start at, 35 by default, 60 in a school lesson, never under the air's)] [--tyre-wear LF,RF,LR,RR (physical: the shares of the treads worn off at the start, 0 by default)] [--championship rookie|professional|champion [--championship-damage off|safe|reduced|realistic] [--championship-false-starts N]]
        a circuit session (with --boot, a stage whose drive line is closed): --laps N|open
        a rally school lesson (with --boot): --school 0-16 (its map's stage unless --stage names it; the lesson's tyre; car 5 with the lesson's setup, or --car/--rsf-car/--car-pack with its own)
@@ -516,8 +516,8 @@ pub(crate) fn parse(
             }
             "--ct-noise" => args.ct_noise = Some(parsed("--ct-noise", &value)?),
             "--ct-tyre" => {
-                if !["catalogue", "brush-default"].contains(&value.as_str()) {
-                    return Err(format!("--ct-tyre {value}: catalogue or brush-default"));
+                if !["catalogue", "classic", "brush-default"].contains(&value.as_str()) {
+                    return Err(format!("--ct-tyre {value}: catalogue, classic or brush-default"));
                 }
                 args.ct_tyre = Some(value);
             }
@@ -1009,6 +1009,9 @@ mod tests {
             }),
             (LIVE.into(), |a| assert!(a.keeps_records())),
             (format!("{BOOT} --physics physical"), |a| assert!(a.physics.is_physical())),
+            (format!("{LIVE} --physics physical-classic"), |a| {
+                assert!(a.physics.is_physical() && a.physics != Profile::PHYSICAL && a.keeps_records())
+            }),
             (format!("{LIVE} --physics ngp"), |a| assert!(a.keeps_records())),
             (format!("{LIVE} --physics physical"), |a| assert!(a.keeps_records())),
             (format!("{LIVE} --replay F"), |a| assert!(!a.keeps_records())),

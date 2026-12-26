@@ -162,6 +162,8 @@ pub struct Race {
     /// Whether the boot builds the stage's water map (`rerbr_water`, `notes/water.md`): ours, for the physical car,
     /// which reads it. A dry road builds none.
     pub water_map: bool,
+    /// The physical car's set of tyres, `tyre` a kind of it (`Profile::tyres`).
+    pub tyre_set: rerbr_tyre_model::catalogue::Set,
 }
 
 /// An added car: its pack, its spec and the tyres it runs on. The walk reads the pack's own files; the physical car
@@ -215,6 +217,7 @@ impl Race {
             head_gasket_durability: 1,
             keep_tyre_image: false,
             water_map: false,
+            tyre_set: Default::default(),
         }
     }
 

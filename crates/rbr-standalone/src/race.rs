@@ -232,6 +232,7 @@ pub fn race(args: &Args, data: Data, stage: &StageData, car: u32) -> Result<(Dat
         surface,
         laps: args.laps,
         water_map: args.physics.is_physical(),
+        tyre_set: args.physics.tyres,
         air_temp,
         road_temp: args.road_temp.unwrap_or(air_temp + boot::ROAD_OVER_AIR),
         tyre_temp: args.tyre_temp.unwrap_or(match args.lesson {
