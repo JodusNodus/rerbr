@@ -20,8 +20,9 @@ pub struct DriveState {
     /// The clutch's transmitted crank torque this step, N·m (positive engine-to-wheels), for the read.
     pub clutch_torque: f32,
     /// The engine fires. It stops when the clutch drags it under [`defaults::STALL_SPEED_FRACTION`] of idle, and
-    /// starts again only on the player's ignition (the starter: [`DriveState::step`]); no restart without it. A
-    /// dead engine passes no drive and no idle hold, only its own braking (`DriveState::step`).
+    /// starts again when it is turned over: by the player's ignition (the starter: [`DriveState::step`]) or by the
+    /// wheels, over [`defaults::PUSH_START_FRACTION`] of idle. A dead engine passes no drive and no idle hold, only
+    /// its own braking (`DriveState::step`).
     pub running: bool,
     /// The starter turned a dead engine over this step, for the read.
     pub cranking: bool,
@@ -234,6 +235,9 @@ impl DriveState {
         self.brake_torque = result.brake_torque;
         if !gearing.free && self.gear != 0 && self.engine_speed < d.idle_rad_s * defaults::STALL_SPEED_FRACTION {
             self.running = false;
+        } else if !dead && self.engine_speed > d.idle_rad_s * defaults::PUSH_START_FRACTION {
+            // Only the wheels turn a dead engine this fast (the starter's catch is slower): a push start.
+            self.running = true;
         }
         result.spins
     }

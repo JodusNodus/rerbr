@@ -11,8 +11,8 @@
 //!   its peak-torque speed (a launch slips the clutch while the engine climbs to where it pulls), and locks once the
 //!   gearbox input turns nearly as fast as the crank and fast enough to carry it over idle. It opens again as the
 //!   wheels slow under idle. The player's own pedal still presses over it (the larger pedal wins), so a driver who
-//!   has a clutch can still declutch; the aid never releases what the player holds in. A stalled engine restarts at
-//!   once under the aid: the clutch it opens frees the engine, which is what ends a stall ([`crate::driveline`]).
+//!   has a clutch can still declutch; the aid never releases what the player holds in. A stalled engine stays
+//!   stalled under the aid until the ignition or a push start ([`crate::driveline`]).
 //!   During a shift the driveline's own phases open the clutch whatever the pedal is, so the aid adds nothing there.
 //! - **Automatic gears.** The aid asks for first from neutral at a standstill, for the next gear at the car's race
 //!   shift point and for the one below when the engine falls under a speed it pulls poorly at; it implies the clutch

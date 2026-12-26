@@ -39,7 +39,7 @@ versioning), not by moving NGP's code or swapping our subsystems into NGP's step
 What the physical car lacks today (2026-12-17; circuit and school since 2026-12-18, "Circuit and school" below; UDP
 telemetry since 2026-12-18): damage's effects (phase 1 keeps the game's damage state, `notes/physical-damage.md`; no
 mechanical effects, punctures or parts yet; the championship since 2026-12-18, "Championship" below), NGP's
-stand-still messages and overload retire, push starts. Measured on 3-4 cars only.
+stand-still messages and overload retire. Measured on 3-4 cars only.
 
 Order of work:
 
@@ -1166,8 +1166,8 @@ not the difference: the pedals, deadzones and filters are `Game`'s for both. Fin
 Fixes, each with its tests:
 - The stall is a rule of the driveline (`DriveState::running`, `defaults::STALL_SPEED_FRACTION` 0.4 of idle, guess):
   the clutch dragging the engine under it kills it; a dead engine passes no drive and no idle hold (only its own
-  braking), under any throttle; it starts again when free of the wheels (neutral, or the clutch's capacity nil: the
-  pedal pressed, or the aid's open clutch). Before, the `curve` model's idle valve lifted a dead engine on a shut
+  braking), under any throttle; it starts again on the ignition or by a push start ("Crashes and the outside
+  assistance"). Before, the `curve` model's idle valve lifted a dead engine on a shut
   throttle (a side effect) and a crawling car dragged it up on an open one (no change to `rbr-engine`).
   `tests/stall.rs`.
 - Driver aids in `rerbr_car_physics::aids` (a control layer in front of the car; the car's physics is the same with
@@ -1543,11 +1543,15 @@ The clutch input is the game's action as for NGP: unbound it rests at 0 (up), an
   the ignition). Evidence: `tests/stall.rs` (dead without the ignition, tap under 0.5 s starts nothing, the hold starts
   and idles it on both engine models, no crank past 2.5 s until pressed again, a running engine undisturbed) and the
   live test (stalled stop, clutch pressed alone stays dead, ignition starts it, drives off). Not ported: NGP's
-  stand-still messages and overload retire (`check_retire`; its wall-contact branch is, "Brake walls" below); a push
-  start (the wheels turning a dead engine never fire it).
+  stand-still messages and overload retire (`check_retire`; its wall-contact branch is, "Brake walls" below).
   The live test had been skipped on installs with zipped packs (it looked for a folder): it runs again, launches and
   drives off with a slipped clutch (the bare car stalls under a dump at idle), and no longer asserts the prop on the
   straight is thrown (the car passes 20 m without moving it on RSF 504's data here; open).
+- Push start (0.1.45): the wheels turning a dead engine over half of idle (`defaults::PUSH_START_FRACTION`, G; NGP's
+  engine gives torque again over the same half, `wrapper_stall_speed`) start it, unless the heat or the damage killed it.
+  Without it, a driver on their own clutch lost the engine for good after a pull on the handbrake with the clutch up:
+  the 911 SC RS in fourth at 60 km/h is under the stall in 0.15 s, and stayed dead at 2080 rpm once the wheels rolled
+  again. Stalled in fourth (7.8 km/h), it now starts in second. Evidence: `tests/stall.rs`.
 - Tests: `rerbr-contacts` `a_thin_ground_wall_does_not_pull_the_box_through_it`,
   `clearing_an_area_puts_back_the_props_moved_into_it`; `physics::rescue` (stop first, hold and placement, code 1);
   `live::tests::the_physical_car_drives_live_in_place_of_ngp_s` (a call while moving, the crash, the stalled stop, the
