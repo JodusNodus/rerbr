@@ -163,7 +163,7 @@ pub struct Input {
     pads: Vec<(Action, usize, usize)>,
     /// The bound devices not open, why.
     pub missing: Vec<String>,
-    /// The soft lock on the steering axis, if any, and the poll's place for it.
+    /// The soft lock on a wheel axis only. A stick always uses its own full travel.
     lock: Option<Lock>,
     /// How far past full lock the last poll found the wheel, degrees, signed as the steering ([`SoftLock::past`]).
     pub past_lock: f32,
@@ -181,6 +181,13 @@ struct Lock {
     joystick: usize,
     axis: usize,
     invert: bool,
+}
+
+impl Lock {
+    fn for_axis(soft: SoftLock, joystick: usize, axis: u32, invert: bool, sticks: &[[u32; 2]]) -> Option<Self> {
+        // The launcher can keep a wheel's rotation settings when the player binds a gamepad.
+        partner(sticks, axis).is_none().then_some(Self { soft, joystick, axis: axis as usize, invert })
+    }
 }
 
 impl Input {
@@ -216,7 +223,7 @@ impl Input {
         let lock = soft.zip(bindings.steering_axis()).and_then(|(soft, pad)| {
             let Target::Axis(axis) = pad.object else { return None };
             let joystick = (0..joysticks.len()).position(|k| joysticks.device(k) == pad.device)?;
-            Some(Lock { soft, joystick, axis: axis as usize, invert: bindings.invert.steering })
+            Lock::for_axis(soft, joystick, axis, bindings.invert.steering, joysticks.list[joystick].1.sticks())
         });
         let stick = bindings.steering_axis().and_then(|p| {
             let Target::Axis(axis) = p.object else { return None };
@@ -819,6 +826,16 @@ mod sdl {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_bound_stick_ignores_the_wheels_soft_lock() {
+        let soft = SoftLock::new(Some(540), Some(900)).unwrap();
+        for axis in 0..4 {
+            let lock = Lock::for_axis(soft, 0, axis, true, &[[0, 1], [2, 3]]);
+            assert!(lock.is_none(), "stick axis {axis}");
+        }
+        assert!(Lock::for_axis(soft, 0, 0, true, &[]).is_some());
+    }
 
     #[test]
     fn the_soft_lock_reaches_full_lock_early_and_tells_how_far_past() {

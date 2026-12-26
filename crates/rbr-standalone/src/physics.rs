@@ -44,6 +44,7 @@ impl CarState {
             driveline_parameter: self.driveline_parameter,
             notify_a_speed: self.notify_a_speed,
             notify_a_vector: None,
+            stick_lateral_speed: None,
             marker: TickInput {
                 dot150: driveline::dot150(track, self.driveline_parameter, self.velocity).unwrap_or_default(),
                 finish_to_menu: true,

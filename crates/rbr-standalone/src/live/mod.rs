@@ -387,7 +387,8 @@ impl<'a> Live<'a> {
         match saves.filter() {
             Some(filter) => {
                 if let Some(grid) = Grid::from_profile(&filter) {
-                    self.game.set_filter_grid(grid);
+                    self.game.set_filter_grid(grid.clone());
+                    self.initial_game.set_filter_grid(grid);
                 }
             }
             None => saves.set_new_filter(Grid::loaded(&Ini::default()).without_wheel_fade().to_profile()),

@@ -674,6 +674,16 @@ fn live_restart_answers_each_frame_again() {
         assert_eq!(live.saves.as_ref().unwrap().standing().record.time, record);
         live.saves.as_mut().unwrap().finish([11.0, 21.0, 31.0]).unwrap();
         assert!(live.saves.as_ref().unwrap().written());
+        // A profile's own grid outlives a restart: here the game's, whose wheel fades by 35 m/s, unlike the start's.
+        let wheel_fades = |live: &Live| format!("{:?}", live.game).contains("fade_speed: 35.0");
+        assert!(!wheel_fades(&live));
+        let mut saves = stage.saves(&dir, crate::profile::Profile::NGP, Some("Ben")).unwrap();
+        saves.set_new_filter(Grid::loaded(&Ini::default()).to_profile());
+        saves.finish([12.0, 22.0, 32.0]).unwrap();
+        live.set_saves(stage.saves(&dir, crate::profile::Profile::NGP, Some("Ben")).unwrap());
+        assert!(wheel_fades(&live));
+        live.restart();
+        assert!(wheel_fades(&live));
         std::fs::remove_dir_all(&dir).unwrap();
     });
 }

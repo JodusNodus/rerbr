@@ -324,6 +324,11 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   feedback as switch rows. Graphics & sound: Display, Camera and HUD on the left, Quality and Sound on the right.
   Co-drivers: voice (grouped by source) with Preview, Call ahead with −/+ (0.25 s) beside the 0.05–15 s drag value,
   the notes summary, installed packs with Remove, and the Get more modal link.
+- Controls → Gamepad → Configure… opens stick steering (`controls_page/gamepad.rs`, `notes/steering-input.md`).
+  The response plot shades both deadzones and follows the bound stick or a draggable manual input. Forward speed
+  and slip are simulated. Steering feel picks Direct, Balanced or Smooth; Custom shows for the player's own values.
+  Advanced settings (open from the start on Custom) add turn and return times, speed fade, the shared slip release
+  angle and the available-lock chart. Leaving Controls closes the page. Only the steering settings are saved. Gamepad and Keyboard steering reset separately.
 - Keyboard (2026-11-03, groups 2026-11-18): Ctrl+1..3 (Cmd on macOS) open the Drive, Library and Settings groups at
   the page each was left on, Ctrl+Tab / Ctrl+Page Down the group's next page, with Shift or Ctrl+Page Up the one
   before (`Page::shortcut`; nothing from Import or Car setup); Tab, Shift+Tab and the arrows move egui's focus, Enter or Space

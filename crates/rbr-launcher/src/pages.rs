@@ -402,7 +402,8 @@ impl Form {
         }
         // Over the page, on every page: the Add's progress and result.
         self.content_notice(ctx);
-        // The browsers are a page's body: leaving the page closes them.
+        // The browsers and the gamepad's page are a page's body: leaving the page closes them.
+        self.controls.gamepad.open &= self.page == Page::Controls;
         self.stage_browser.open &= self.shows(self.stage_browser.target);
         self.circuit_browser.open &= self.page == Page::Circuit;
         self.car_browser.open &= self.shows(self.car_browser.target);
