@@ -647,6 +647,12 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   `profile@version`, written by `--replay-out`): `--replay` refuses another version, a patch included, and the
   Replays and Times pages disable Watch and Export for it. Replays from before have none and count as their
   profile's from before versioning (`replay::drove`): NGP's play, ReRBR ones do not (2026-12-11, user).
+  What the drive's stage and car files held is kept as well (`.rrp.fingerprint`, a `stage` and a `car` SHA-256;
+  `rbr-standalone`'s `fingerprint`): the stage's six files the physics reads (`col`, `dls`, `fnc`, `lbs`, `mat`, `trk`); the car's
+  `car.json`, its pack's `.lsp` files or its slot's folder in `physics.rbz`, with its `.sgc` model, and for NGP the archive's
+  `physics.lsp` and `tyres.lsp`. Folders and file names do not count, nor pictures and sounds. A replay on other files is played
+  all the same, since a model or a comment can change without the drive changing, but when a frame differs the error names
+  the files that changed. Costs 0.13 s of the start on the largest stage installed (183 MB).
   While watching there is no device input, pause menu or ghost saving: P or Space pauses, R starts over, the
   camera key cycles the views, V resets the mouse look, Esc closes. A replay screenshot (`--screenshot PNG
   --at N`) draws the Nth answer headless, the way a live screenshot draws the Nth payload: the replay

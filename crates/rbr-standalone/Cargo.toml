@@ -33,6 +33,8 @@ rerbr-car-physics = { path = "../rerbr-car-physics" }
 rerbr-car-tests = { path = "../rerbr-car-tests" }
 rerbr-tyre-model = { path = "../rerbr-tyre-model" }
 rerbr-water = { path = "../rerbr-water" }
+# The fingerprint of a drive's stage and car files (`fingerprint`).
+sha2 = "0.10"
 
 [dev-dependencies]
 rbr-car-spec = { path = "../rbr-car-spec", features = ["fixture"] }

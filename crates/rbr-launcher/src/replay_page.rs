@@ -776,7 +776,7 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         fs::create_dir_all(home.join("videos")).unwrap();
         fs::write(home.join("videos/a.mp4"), b"v").unwrap();
-        for name in ["1-a.rrp", "1-a.rrp.splits", "1-a.rrp.setup", "1-a.rrp.damage", "2-b.rrp"] {
+        for name in ["1-a.rrp", "1-a.rrp.splits", "1-a.rrp.setup", "1-a.rrp.damage", "1-a.rrp.fingerprint", "2-b.rrp"] {
             fs::write(dir.join(name), b"x").unwrap();
         }
         let mut browser = Replays::default();

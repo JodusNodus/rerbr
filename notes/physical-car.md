@@ -255,7 +255,7 @@ its exact version). The frame digest of a physical drive is `Physical::digest` (
 rebuilds the car from the header's `--car-pack` or `--car-spec` and from its own `.rrp.setup` copy of the drive's setup file
 (any kind of file: `keep_setup` copies bytes; the loader `race::setup_root` reads it), runs the drive's frames and compares
 each frame's digest: a changed pack, spec or setup differs at the first frame it moves the car and stops the replay with an
-error, as a changed pack does for NGP. Test `live::tests::a_physical_drive_replays_bit_for_bit_on_a_fresh_boot_and_after_a_restart`
+error, as a changed pack does for NGP, which names the stage's or the car's files when those changed (`.rrp.fingerprint`). Test `live::tests::a_physical_drive_replays_bit_for_bit_on_a_fresh_boot_and_after_a_restart`
 (Fiesta Rally2, RSF 504, 10 000 steps of launch, swerves, lift and braking): a fresh boot and a restarted one give every
 frame's substeps and digest and the final pose to the bit; a changed input is found at its frame. It found that a restart
 left the brake discs hot (`Physical::place` now restarts them at `START_C`: `Car::restart_discs`), which made a restarted car brake differently.

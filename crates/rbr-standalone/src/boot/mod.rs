@@ -381,6 +381,16 @@ fn car_model(data: &Data, race: &Race) -> Result<String, String> {
         .ok_or(format!("Cars.ini: no [Car{:02}]", race.car))
 }
 
+/// The bytes of the car's model file ([`car_model`]).
+pub(crate) fn car_model_bytes(data: &Data, race: &Race) -> Result<Vec<u8>, String> {
+    read(data, &car_model(data, race)?)
+}
+
+/// The files of NGP's `physics.rbz` that are no car's own and every car reads: the shared physics and its tyres.
+pub(crate) fn shared_physics_files(race: &Race) -> [String; 2] {
+    ["Physics/physics.lsp".into(), format!("Physics/{}/tyres.lsp", tyre_brand(race))]
+}
+
 /// The physics folder of the retail slot `car` in NGP's `physics.rbz` (`Physics/s_i2003/`, the exe's table).
 pub(crate) fn retail_dir(car: u32) -> Result<String, String> {
     if car > 7 {
@@ -611,6 +621,11 @@ fn archive_root(data: &Data, race: &Race, archive: &str, name: &str) -> Result<V
     if name == "Misc/prime.lsp" {
         return Ok(load::root(&rbr_formats::prime_lsp::nodes()).ok_or(format!("{name}: no root group"))?.to_vec());
     }
+    root_items(name, &archive_bytes(data, race, archive, name)?)
+}
+
+/// The bytes of the file `name` in the game's `archive` ([`Race::archive`]).
+pub(crate) fn archive_bytes(data: &Data, race: &Race, archive: &str, name: &str) -> Result<Vec<u8>, String> {
     let path = race.archive(data, archive)?;
     let mut zip = rbz::open(&path).map_err(|e| format!("{archive}: {e}"))?;
     let mut bytes = Vec::new();
@@ -618,7 +633,7 @@ fn archive_root(data: &Data, race: &Race, archive: &str, name: &str) -> Result<V
         .map_err(|e| format!("{archive}/{name}: {e}"))?
         .read_to_end(&mut bytes)
         .map_err(|e| format!("{archive}/{name}: {e}"))?;
-    root_items(name, &bytes)
+    Ok(bytes)
 }
 
 /// The car placement `part` at `at` (its handle, the registry index `index`, the damage handler `hook`), as the car

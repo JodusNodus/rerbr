@@ -2696,6 +2696,7 @@ dependencies = [
  "rerbr-tyre-model",
  "rerbr-water",
  "serde_json",
+ "sha2",
 ]
 
 [[package]]

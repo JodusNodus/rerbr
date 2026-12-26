@@ -1,7 +1,8 @@
 //! A replay (ours): a live drive kept to watch again. The physics is not stored but run again from the drive's
-//! frames, which replay it bit for bit (`crate::realtime`), so a replay plays only on the build, install and setup
-//! that drove it; each frame's digest tells where it does not. The setup and the physics' version are kept beside the
-//! replay ([`setup_path`], [`physics_path`]). All values little-endian:
+//! frames, which replay it bit for bit (`crate::realtime`), so a replay plays only on the physics, install and setup
+//! that drove it; each frame's digest tells where it does not. The setup, the physics' version and the fingerprint of the
+//! stage's and the car's files are kept beside the replay ([`setup_path`], [`physics_path`], [`fingerprint_path`]). All
+//! values little-endian:
 //!
 //! ```text
 //! u8  magic[4]   RRP1
@@ -60,8 +61,8 @@ pub fn damage_path(replay: &Path) -> PathBuf {
 }
 
 /// Every file kept beside a replay.
-pub fn beside(replay: &Path) -> [PathBuf; 4] {
-    [result_path(replay), setup_path(replay), physics_path(replay), damage_path(replay)]
+pub fn beside(replay: &Path) -> [PathBuf; 5] {
+    [result_path(replay), setup_path(replay), physics_path(replay), damage_path(replay), fingerprint_path(replay)]
 }
 
 /// Keeps the drive's `file` as `kept` beside its replay ([`setup_path`], [`damage_path`]); a drive without one (the
@@ -98,7 +99,7 @@ pub fn start_next(replay: &Path, seconds: u32) -> std::io::Result<PathBuf> {
     let args = read_args(BufReader::new(File::open(replay)?)).map_err(invalid)?;
     let mut file = File::create_new(&next)?;
     let written = file.write_all(&header(&args)).and_then(|()| {
-        [setup_path, damage_path, physics_path].iter().try_for_each(|path| {
+        [setup_path, damage_path, physics_path, fingerprint_path].iter().try_for_each(|path| {
             let kept = path(replay);
             keep(&path(&next), kept.exists().then_some(&*kept))
         })
@@ -170,6 +171,31 @@ pub fn drove(replay: &Path, args: &[String]) -> Option<PhysicsId> {
         let profile = command.windows(2).rev().find(|w| w[0] == "--physics").map_or("ngp", |w| w[1].as_str());
         PhysicsId::unversioned(profile)
     })
+}
+
+/// What the stage's and the car's files held that a drive ran on: a SHA-256 of each as hex, the same wherever the files
+/// are installed. A stepped-again drive needs the same ones.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Fingerprint {
+    pub stage: String,
+    pub car: String,
+}
+
+/// The drive's [`Fingerprint`], kept beside the replay. Replays from before have none.
+pub fn fingerprint_path(replay: &Path) -> PathBuf {
+    replay.with_extension("rrp.fingerprint")
+}
+
+/// Keeps `fingerprint` beside the replay: a `stage` and a `car` line.
+pub fn keep_fingerprint(replay: &Path, fingerprint: &Fingerprint) -> std::io::Result<()> {
+    std::fs::write(fingerprint_path(replay), format!("stage {}\ncar {}\n", fingerprint.stage, fingerprint.car))
+}
+
+/// The fingerprint kept beside the replay; `None` when none reads.
+pub fn kept_fingerprint(replay: &Path) -> Option<Fingerprint> {
+    let text = std::fs::read_to_string(fingerprint_path(replay)).ok()?;
+    let of = |name: &str| text.lines().find_map(|l| l.strip_prefix(name)?.strip_prefix(' ')).map(str::to_owned);
+    Some(Fingerprint { stage: of("stage")?, car: of("car")? })
 }
 
 /// Reads only the viewer arguments, leaving `input` at the frame log. Bounds the header before allocating,
@@ -376,6 +402,25 @@ mod tests {
         assert_eq!(drove(&replay, &args(&["--physics", "ngp"])), Some(id));
         std::fs::write(physics_path(&replay), "junk").unwrap();
         assert_eq!(kept_physics(&replay), None);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_drive_keeps_its_fingerprint_beside_the_replay() {
+        let dir = std::env::temp_dir().join(format!("rerbr-replay-fingerprint-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let replay = dir.join("1793268612000000000-track_54_E.rrp");
+        assert_eq!(kept_fingerprint(&replay), None);
+        let fingerprint = Fingerprint { stage: "ab12".into(), car: "cd34".into() };
+        keep_fingerprint(&replay, &fingerprint).unwrap();
+        assert_eq!(kept_fingerprint(&replay), Some(fingerprint.clone()));
+        // The next run of the drive is on the same files.
+        std::fs::write(&replay, header(&[])).unwrap();
+        let next = start_next(&replay, 1793269000).unwrap();
+        assert_eq!(kept_fingerprint(&next), Some(fingerprint));
+        assert!(beside(&replay).contains(&fingerprint_path(&replay)));
+        std::fs::write(fingerprint_path(&replay), "stage ab12\n").unwrap();
+        assert_eq!(kept_fingerprint(&replay), None);
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
