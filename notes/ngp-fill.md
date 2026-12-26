@@ -104,9 +104,13 @@ f64, `wheel/refresh.rs`), `linkage::solve` is the car's own linkage as rigid bod
   weight (without it toe went 13 to 46 deg off deep in the bump stop, and short wishbones stopped reaching). The right
   wheel is the left's mirror.
 - Every axle kind our cars have is fitted: struts, double wishbones, and a wheel on one arm (swing axle, semi-trailing and
-  trailing arm, twist beam) from the arm's own hinge. A real strut is not copied: its slide axis is not its patch's path.
+  trailing arm, twist beam) from the arm's own hinge, a live axle's from the hinge its links give a wheel going up alone. A real strut is not copied: its slide axis is not its patch's path.
   Over +-40 mm camber is within 0.35 deg and toe within 0.35 (the Alpine's gravel front 0.7); the fill's notes give each
   axle's figures over +-80 mm.
+- A live axle (the Volvo 242). NGP's wheels move each on their own, so they cannot have both the axle's upright wheels in
+  bump and its lean in roll. The wheel going up alone is between the two: on the pads 1.12 g against our 1.14, lift 6.1
+  deg/s against 5.7. The wheel as the car rolls, a swing axle's motion, tipped the car over on tarmac (hard step). The springs
+  stand closer together than the wheels: the rear bar is less by what they lose in roll (`beam_as_bar`), here under 0.
 - Rest. Each surface's axle stands where its springs carry the car (`stance`, the physical car's own equilibrium), so
   the gravel ride height reaches NGP, with the bump and droop stops where the core's wheel has its travel. Rolling at 80 km/h the CG is within 2 to 3 mm of Physical's (Alpine, Sierra, 037); at a
   standstill it reads up to 22 mm high (Alpine), the tyres' scrub holding the leaning struts up.
@@ -154,7 +158,7 @@ f64, `wheel/refresh.rs`), `linkage::solve` is the car's own linkage as rigid bod
 - The physics holds a setup value to the options' range: a rod length or inclination outside `SteeringRodMin/Max` or
   `WheelAxisInclMin/Max` is clamped. A baseline made from median ranges and one car's setup values (the donor-free
   rear) drove with 0.3 of steering held on a straight until the ranges were written around the setup's values.
-- An axle the generator refuses (live axle, a linkage that does not close, a wheel axle inclination beyond 0.6 rad) keeps the baseline's geometry; its inclination is solved for AC's static
+- An axle the generator refuses (a linkage that does not close, a wheel axle inclination beyond 0.6 rad) keeps the baseline's geometry; its inclination is solved for AC's static
   camber at the default travel, its spring length rebuilt for AC's load and rate there, and the ranges set around it; if
   the camber does not settle the axle's springs and camber stay the baseline's. A note names each.
 

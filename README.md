@@ -10,8 +10,9 @@ Reimplementation of Richard Burns Rally 1.02 with NGP 7 physics. Not a mod, not 
 - **NGP 7 physics.** NGP 7.4.778 from your install, or downloaded by the launcher when you have none.
 - **Experimental physics that go beyond NGP.** ReRBR's own suspension, drivetrain, tyres and damage. You choose them in
   Settings > General > Physics ([how they compare](docs/experimental-physics.md)).
-- **Our own cars.** An Alpine A110 1600S, Lancia Rally 037, Ford Sierra RS Cosworth 4x4, VW Golf II GTI 16V and Citroën
-  Saxo Super 1600, modelled from scratch. The launcher downloads them, and they drive on the experimental physics.
+- **Our own cars.** An Alpine A110 1600S, Lancia Rally 037, Peugeot 205 Turbo 16, Ford Sierra RS Cosworth 4x4, VW
+  Golf II GTI 16V and Citroën Saxo Super 1600, modelled from scratch. The launcher downloads them, and they drive on
+  the experimental physics.
 - **No install needed.** Your stages and cars come from a list of sources. An RBR or RallySimFans folder is read
   in place and never written. The game's disc image is imported once. With neither, you drive what you add.
 - **The original game around it.** Weather, damage, the service park, the championship and the stage records work
@@ -32,8 +33,8 @@ The cars are ReRBR's own, which the launcher downloads as [packs](docs/packs.md)
 
 | | |
 |---|---|
-| ![A Ford Sierra RS Cosworth 4x4 on a wet Pengonpohja in the low evening sun, light through the pines and a puddle by the road, seen from a wide fly-by camera](docs/shots/golden-pengonpohja-sierra-flyby.jpg) | ![A Lancia Rally 037 rounding a sunlit bend on the Nordschleife, with painted asphalt and trees behind](docs/shots/golden-nordschleife-037-flyby.jpg) |
-| Ford Sierra RS Cosworth 4x4 Group A, Pengonpohja (stage by Justup & BTBfin) | Lancia Rally 037 Evolution Group B, Nordschleife (Assetto Corsa track) |
+| ![A white Peugeot 205 Turbo 16 trailing dust on a wet Pengonpohja in the low evening sun, light through the pines and puddles by the road, seen from a wide fly-by camera](docs/shots/golden-pengonpohja-205-flyby.jpg) | ![A Lancia Rally 037 rounding a sunlit bend on the Nordschleife, with painted asphalt and trees behind](docs/shots/golden-nordschleife-037-flyby.jpg) |
+| Peugeot 205 Turbo 16 Evolution 2 Group B, Pengonpohja (stage by Justup & BTBfin) | Lancia Rally 037 Evolution Group B, Nordschleife (Assetto Corsa track) |
 | ![A VW Golf II GTI kicking up dust on a gravel bend between the trees on Comb I](docs/shots/golden-621-golf-flyby.jpg) | ![The cockpit of an Alpine A110 on Luceram Col Saint Roch in the morning sun, the road ahead seen through the windscreen](docs/shots/day-luceram-alpine-cockpit.jpg) |
 | VW Golf II GTI 16V Group A, Comb I (stage by Edd Hartley) | Alpine A110 1600S Group 4, Luceram Col Saint Roch (stage by Casgra11) |
 | ![An Alpine A110 with its six yellow lamps lit in the fog on a snowy Peklo Snow](docs/shots/snow-peklo-alpine-flyby.jpg) | ![A red Citroën Saxo Super 1600 on a wet stretch of Falstone II, with green and white course tape in the foreground](docs/shots/rain-falstone-saxo-flyby.jpg) |

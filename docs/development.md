@@ -250,7 +250,7 @@ every note as of the split under the same paths. Paths under `src/`, `symbols/` 
 ## Reference shots
 
 `scripts/render-shots.py` renders the 49 shots of `data/shots.json` at 1080p with every enhancement on. They are the
-README pictures and the reference for graphics changes. The README's 22 show ReRBR's own five cars, driven by the
+README pictures and the reference for graphics changes. The README's 22 show ReRBR's own six cars, driven by the
 Physical car (`"physics": "physical"` in the shot's settings); the others show community cars under NGP. The script
 needs release builds of `rerbr`, `viewer` and `rbr-standalone`, an install with NGP, the stages and cars the shots
 name (ours as [packs](packs.md)), and the upscaler for the same textures. Its docstring lists the options.

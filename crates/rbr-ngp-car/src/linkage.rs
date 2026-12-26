@@ -108,6 +108,28 @@ fn on_the_arm(rest: &Rest, dz: f64) -> Option<Motion> {
     Some(Motion { from: rest.wheel_centre, to: [a[0] + centre[0], a[1] + centre[1], a[2] + centre[2]], turn })
 }
 
+/// The solution of the linear equations `rows`, each its coefficients and then its right side (Gaussian elimination with
+/// pivoting). `None` where they do not fix it.
+pub(crate) fn eliminate<const N: usize, const M: usize>(rows: &mut [[f64; M]; N]) -> Option<[f64; N]> {
+    for c in 0..N {
+        let p = (c..N).max_by(|&a, &b| rows[a][c].abs().total_cmp(&rows[b][c].abs()))?;
+        if rows[p][c].abs() < 1e-12 {
+            return None;
+        }
+        rows.swap(c, p);
+        for r in 0..N {
+            if r != c {
+                let k = rows[r][c] / rows[c][c];
+                let pivot_row = rows[c];
+                for (x, p) in rows[r].iter_mut().zip(pivot_row).skip(c) {
+                    *x -= k * p;
+                }
+            }
+        }
+    }
+    Some(std::array::from_fn(|c| rows[c][N] / rows[c][c]))
+}
+
 /// The upright's motion from rest to the wheel centre `dz` above its rest height, `None` if the solve fails.
 fn motion(rest: &Rest, dz: f64) -> Option<Motion> {
     if rest.upper.is_none() && rest.strut.is_none() {
@@ -167,25 +189,9 @@ fn motion(rest: &Rest, dz: f64) -> Option<Motion> {
         for r in 0..6 {
             j[r][6] = -f[r];
         }
-        // Gaussian elimination with pivoting.
-        for c in 0..6 {
-            let p = (c..6).max_by(|&a, &b| j[a][c].abs().total_cmp(&j[b][c].abs()))?;
-            if j[p][c].abs() < 1e-12 {
-                return None;
-            }
-            j.swap(c, p);
-            for r in 0..6 {
-                if r != c {
-                    let k = j[r][c] / j[c][c];
-                    let pivot_row = j[c];
-                    for (x, p) in j[r].iter_mut().zip(pivot_row).skip(c) {
-                        *x -= k * p;
-                    }
-                }
-            }
-        }
-        for c in 0..6 {
-            q[c] += j[c][6] / j[c][c];
+        let step = eliminate(&mut j)?;
+        for (q, d) in q.iter_mut().zip(step) {
+            *q += d;
         }
     }
     if !resid(&q).iter().all(|x| x.abs() < 1e-9) {
