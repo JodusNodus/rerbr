@@ -104,6 +104,10 @@ pub const CLUTCH_BITE_END: f32 = 0.85;
 /// a clutch dumped on held or heavy wheels kills it before it reaches a standstill. Guess (low: no measured stall
 /// speed for a rally engine; the car's core has no field for it).
 pub const STALL_SPEED_FRACTION: f32 = 0.4;
+/// The wheels turning a dead engine over this share of its idle speed start it (a push start): well over the speeds a
+/// petrol engine fires at (150-250 rpm, [`CRANKING_SPEED`]), and over [`STALL_SPEED_FRACTION`] so it does not die again
+/// at once. NGP's engine gives its torque again over the same half of idle (its `wrapper_stall_speed`). Guess.
+pub const PUSH_START_FRACTION: f32 = 0.5;
 /// The starter turns a dead engine over, on the player's ignition, until it reaches this speed, rad/s (250 rpm: D, a
 /// starter spins a petrol engine at 150-250 rpm, `rbr_engine::ecu::FIRE_RPM`'s source `turboford` in
 /// `notes/engine-model.md`), and the engine's own idle control takes it from there (NGP's starter takes the engine
