@@ -1,0 +1,91 @@
+# Tyre grip against reality (ours)
+
+Where Physical's grip sits against published data, for every tyre on every ground it meets. The aim (owner,
+2026-12-26): each combination at the middle of a believable range, or a bit above.
+
+- Ranges: `data/tyre-ranges.csv`, 236 rows over 119 combinations (tyre, material, `side` / `brake` / `locked`, low,
+  likely, high, kind, basis). At one wheel: 4 kN, 60 km/h, a new tyre at its working temperature.
+- Check: `crates/rerbr-car-physics/tests/tyre_ranges.rs` runs each row through the real wheel and fails outside its
+  range. The table, in seconds: `cargo test -p rerbr-car-physics --test tyre_ranges -- --nocapture`.
+- Evidence: 381 readings with links in `~/rerbr-dev/references/sources/grip-ranges-2026-12/`, sources in the
+  `INDEX-grip-*.md` beside it. WRC telemetry: [tyre-evidence.md](tyre-evidence.md).
+- **No rally tyre has a published rig test on any ground.** Almost every range is inferred from WRC telemetry or
+  taken from road, semi-slick, off-road and truck tyres.
+
+## Where each tyre sits (0.1.44)
+
+Peak side grip, ours (range). Soft types equal their medium or hard one within 0.02.
+
+| Ground | Tarmac dry | Tarmac wet | Gravel | Snow, studded |
+| --- | --- | --- | --- | --- |
+| Tarmac, dry | 1.36 (1.15-1.55) | 1.21 (1.00-1.35) | 1.08 (0.90-1.25) | 0.95 (0.75-1.10) |
+| Tarmac, damp | 1.10 (0.90-1.25) | 1.03 (0.95-1.25) | | |
+| Tarmac, wet | 1.00 (0.70-1.15) | 1.10 (0.85-1.20) | 0.84 (0.65-0.95) | 0.81 (0.65-0.90) |
+| Gravel, thin layer, dry | 0.85 (0.65-0.92) | 0.85 (0.65-0.92) | 0.99 (0.85-1.10) | |
+| Gravel, deepest, dry | | | 0.88 (0.60-0.90) | |
+| Gravel, thin layer, wet | | | 0.82 (0.65-0.98) | |
+| Packed earth, dry | | | 0.92 (0.80-1.10) | |
+| Packed earth, wet | 0.24 (0.10-0.35) | 0.35 (0.20-0.50) | 0.63 (0.35-0.70) | |
+| Grass, dry | 0.53 (0.40-0.62) | 0.51 (0.40-0.62) | 0.64 (0.50-0.75) | 0.64 (0.50-0.75) |
+| Grass, wet | 0.21 (0.12-0.27) | 0.27 (0.20-0.38) | 0.40 (0.28-0.50) | 0.40 (0.28-0.50) |
+| Packed snow | 0.27 (0.15-0.32) | 0.28 (0.15-0.32) | 0.32 (0.22-0.40) | 0.74 (0.69-0.85) |
+
+Ice: studs 0.77 static (inferred 0.45-0.95, likely 0.65); unstudded tyres near 0.12 (road tyres 0.09-0.17).
+
+## Strongest evidence
+
+| Ground | Evidence | Kind |
+| --- | --- | --- |
+| Dry tarmac | Semi-slick stops, mean 1.27-1.37 g (Auto Bild 2026); WRC apex g p90 1.49 España, 1.40 Corsica, 1.17 Ypres, downforce included | proxy; measured on cars |
+| Gravel tyre on dry tarmac | 0.79-0.82 of tarmac tyres (España 2018-19 telemetry) | inferred |
+| Wet tarmac | WRC full wets 0.87-0.92 of the dry passes (España 2018); semi-slicks 0.54-0.66 of their own dry stops | measured on cars; proxy |
+| Gravel, snow | WRC Finland 2021 and Arctic 2021; levels unchanged | inferred |
+| Snow without studs | Summer over winter tyres 0.40-0.63 | proxy |
+| Studs on ice | 90-100 N a road stud (VTI 966) × 20-25 studs; one car's laps 33.1 s on 7 mm studs, 51.0 s on road studs | inferred |
+| Grass | NHTSA SAE 1999-01-1287, very wet: ABS 0.27, locked 0.19; Cenek 2005; DeLeys 1986 | proxy |
+| Wet clay | Smooth over treaded tyre 0.20-0.25 (WES 3-703) | proxy |
+
+## What 0.1.44 changed
+
+- Dry tarmac types: 1.15 → 1.25 static, stiffness 22.9 → 24.5 /rad; the wet type 1.15 → 1.20. Tarmac tyres' grip on snow, grass and wet earth falls to a
+  smooth tyre's, and on loose ground they now run the gravel tyre's soil law.
+- Gravel and snow tyres: less on wet grass and wet earth; gravel tyres less on snow (class factor 0.60 → 0.43).
+- A locked wheel gains 5 % on earth (was gravel's 30 %) and loses 10 % on dry, 30 % on wet grass.
+- Loose dirt 0.80 of packed; deep snow 0.92 of packed.
+- Three owner decisions were overridden for this: `GRAVEL_LOOSE_LEVEL` 0.96 → 0.88 (2026-11-11), `STUDDED_ICE`
+  0.85 → 0.77 (2026-11-10), and a tarmac type having no loose tyre (2026-12-16).
+
+Fiesta Rally2 on flat pads, before → after:
+
+| Pad | Before | After | Reference |
+| --- | --- | --- | --- |
+| Tarmac, threshold stop from 100 km/h | 31.6 m | 29.4 m | semi-slicks 28.8-31.0; NGP 30.3 |
+| Tarmac, steering ramp peak | 1.18 g | 1.27 g | Rally2 1.0-1.2 on narrow roads, 1.3-1.4 on wide (inferred); NGP 1.25 |
+| Gravel, ramp peak / threshold stop | 0.83 g / 46.9 m | the same | |
+| Snow, ramp peak / threshold stop | 0.66 g / 56.8 m | the same | |
+| Dry grass, full pedal from 100 km/h | 45.9 m | 64.4 m | NGP 69.5 |
+
+## Not at the middle, and why
+
+- Gravel braking 0.81 against a likely 0.90: `GRAVEL_LONGITUDINAL`, the owner's fit to Finland's braking.
+- Deepest gravel: dry cornering 0.88 at the top of its range, wet braking 0.56 at the bottom. One depth law serves both.
+- Rain tyre on a damp road 1.03 against a likely 1.10 (inferred, one same-car test).
+- Damp over wet on the dry type is 1.10; the rig scorecard's band is 1.00-1.06. That band is new road tyres; a tyre
+  with little tread loses more to standing water, so the wet level stays by the semi-slick stops.
+
+## Whole-car findings
+
+- The ramp's low peak on gravel is the car's balance, not the tyre: at the peak the outer front holds 0.98 of its load
+  and the outer rear 0.75 at 5° of slip. Sideways slides of 30-45° read 0.92-0.98 g (0.1.16). Open: the same ramp read
+  0.908 g at 0.1.21.
+- Tipping over on grip alone, flat dry tarmac, 80 km/h steering ramp, all 102 installed RSF cars: none at 0.1.43, three
+  at 0.1.44, as both inside wheels lift: Escort Mk II Grp4 (1.27 g), Trabant P 800 RS (1.27), Wartburg 353 (1.18); the
+  Lada VFTS lifts them and stays up. The median car peaks at 1.25 g (was 1.15). On RSF 504 (plan 10,8) the Trabant and
+  Wartburg finish and lean no further than before (14°, 13°), and the Escort gets stuck on both. Kept: a current rally
+  tyre on a narrow, tall car; a period tyre type or the packs' heights would be the cure, not the tyre's level.
+
+## Not covered
+
+- Tarmac "Sprinkled" and "Covered" materials hold 0.95-0.98 of clean; real loose layers on tarmac read 0.35-0.60. Left,
+  since a stage may use them for its whole road: a stage survey and the owner's decision come first.
+- Snow tyre on gravel (no evidence found); small rock (shares dirt's class).

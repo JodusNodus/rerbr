@@ -47,11 +47,11 @@ all-terrain tyre, so the rig rows test the model's shape and the rally telemetry
 | Subsystem | State | Main evidence | Largest open item |
 | --- | --- | --- | --- |
 | Tyre on tarmac, force shape | 13 of 19 selected rig measurements in band (NGP 2) | TRL PPR496, MF sets, SAE 2020-01-0896 | Side force holds too high past the peak; aligning moment's load law |
-| Tyre on tarmac, level | Threshold stop 31.5 m, between road and semi-slick tests | Auto Bild tyre tests | Level is NGP's material table; no rally tyre measured |
+| Tyre on tarmac, level | Threshold stop 29.4 m, inside semi-slicks' 28.8-31.0 m (0.1.44) | Auto Bild tyre tests; [tyre-realism.md](tyre-realism.md) | No rally tyre measured |
 | Tyre on gravel, shape | Load exponent and saturation in band; below the pea-stone curve by design | Coutermarsh & Shoop, Krueger, Croft-White | No rally-tyre gravel curve at stage speed |
 | Tyre on gravel, level | Car 0.89-0.91 g against 0.93-1.15 g inferred | WRC Finland telemetry, stage times | Level set on the Experimental chassis, not re-derived on Physical |
 | Snow | Level set 1-10 % over Arctic crews' braking | WRC Arctic 2021 telemetry | No Physical-specific check against the crews |
-| Ice | Bare-ice rows out of band (level 0.10 kept) | Road-tyre ice rigs | Studded level 0.85 is a guess |
+| Ice | Bare-ice rows out of band (level 0.10 kept) | Road-tyre ice rigs | Studded level 0.77 is inferred ([tyre-realism.md](tyre-realism.md)) |
 | Tyre heat | Stage tread 62-75 °C in the maker's 50-90 °C window | Pirelli windows, West & Limebeer, Ejsmont | Heat split between rubber and gravel unmeasured |
 | Rolling resistance | Coast 0.0094 tarmac, 0.0176 gravel, both in band | CRREL coast-down, Bosch, HDM-4 | No speed term on loose ground; snow value a guess |
 | Statics, ride, load transfer | Within 0.03-3.6 % of theory | Gillespie, Milliken | Tested on one car (the Golf) |
@@ -79,7 +79,7 @@ all-terrain tyre, so the rig rows test the model's shape and the rally telemetry
 
 | Constant | Value | Evidence | Kind |
 | --- | --- | --- | --- |
-| Cornering stiffness per load `c_alpha` | 22.9 /rad | Between a car-mounted slick's 30-32 and road radials; Toyo R888R 21.9-22.3 (MegaRide with Calspan 2024) | proxy |
+| Cornering stiffness per load `c_alpha` | dry tarmac types 24.5 /rad, others 22.9 | Between a car-mounted slick's 30-32 and road radials; Toyo R888R 21.9-22.3 (MegaRide with Calspan 2024) | proxy |
 | Load exponent of cornering stiffness `M_CY` | 0.6 | Goodyear load sweep (arXiv 2305.18422); its two sets give 0.47 and 0.69 | proxy |
 | Load exponent of longitudinal stiffness `M_CX` | 1.2 | Mean of two MF sets' 1.31 and 1.08; brush theory gives 1 | proxy |
 | Longitudinal over cornering stiffness | 1.4, ×1.1 on hard surfaces | MF and TMeasy sets 1.62 and 1.15; the 1.1 from the braking peak's slip (band floor κ 0.08) | proxy |
@@ -112,7 +112,7 @@ all-terrain tyre, so the rig rows test the model's shape and the rally telemetry
 | Side force at 30° over peak | 0.923 | 0.865 | 0.73-0.90 | proxy |
 | Damp over dry peak | 0.821 | 0.908 | 0.70-0.85 | proxy |
 | Pneumatic trail load exponent | 0.37 | 0.59 | 0.90-1.05 | model |
-| 100-0 km/h at threshold slip (Fiesta) | 31.5 m | 30.3 m | 36.3-41.7 m (road tyres) | proxy |
+| 100-0 km/h at threshold slip (Fiesta) | 29.4 m (0.1.44) | 30.3 m | 36.3-41.7 m (road tyres) | proxy |
 
 Of the 111 bounded tyre readings Physical has 72 in range and NGP 36. The rig rows partly informed the calibration
 (the TRL rows are fitted), so they are checks, not a ranking.
@@ -154,7 +154,7 @@ Of the 111 bounded tyre readings Physical has 72 in range and NGP 36. The rig ro
 | No fall past saturation | | Croft-White (Cranfield 2006), WRC car: 0.96-1.06 at 28-32°, saturation 9-22° | measured (the only stage-speed bound) |
 | Lateral level `GRAVEL_LATERAL` | 1.10 × the base level | WRC Finland 2021 slides hold 0.97 g at 60-100 km/h and 1.01 g at 100-160 | owner decision 2026-11-12 |
 | Longitudinal level `GRAVEL_LONGITUDINAL` | 0.9 × the base level | Finland saturated braking; 0.85 fits the tyre force, 0.9 the car with the real cars' extra drag | owner decision 2026-11-11 |
-| Depth level | 1 to 15 mm, 0.96 at 30 mm | Six gravel rallies brake 5-14 % under Finland | owner decision 2026-11-11 |
+| Depth level `GRAVEL_LOOSE_LEVEL` | 1 to 15 mm, 0.88 at 30 mm (0.96 until 0.1.44) | Six gravel rallies brake 5-14 % under Finland; deep stone beds ([tyre-realism.md](tyre-realism.md)) | inferred |
 | Damp level `GRAVEL_DAMP_LEVEL` | damp gravel at the dry level | Moyer 1933: sprinkled gravel locked 1.06-1.18 of dry | owner decision 2026-11-09 |
 | Locked over peak `PLOUGH` | 1.3 | NHTSA DOT HS 808 875: locked over ABS 1.12-1.42 per car on gravel; Macnabb ESV 98 | measured (road cars) |
 | Berm onset `BERM_FROM` | 0.8 braking slip | No intermediate data; Wong Fig. 1.18 as support | guess |
@@ -207,7 +207,7 @@ falling below friction 0.55. A studded tyre takes its own level on ice.
 | Held part of the curve | 0.40 of level, 0.14 of stiffness | VTI BV12 Nordic tyre brush fit (Baliga & Hiregoudar, Chalmers MSc 2018) | measured (road winter tyre) |
 | No berm on snow | locked equals level | Trailer tests: locked 0.93-1.00 of peak (VTI; Hjort AVEC'24) | measured |
 | Bare ice | 0.10 | Road tyres without studs 0.09-0.12 at 0 °C | measured |
-| Studded tyre on ice | 0.85 | Road studs of 1.1-1.8 mm measure 0.21-0.30; rally studs protrude 5.5-7 mm; no measurement | guess, owner decision 2026-11-10 |
+| Studded tyre on ice | 0.77 (0.85 until 0.1.44) | Road studs of 1.1-1.8 mm measure 0.21-0.30; per stud and by lap time a rally tyre's 0.45-0.95 ([tyre-realism.md](tyre-realism.md)) | inferred |
 
 Score: 13 of 14 bounded snow rows in band (the braking peak slip reads 0.26 against 0.28-0.50). Bare-ice rows miss on
 level
@@ -421,7 +421,8 @@ Places where the model departs from a source or from NGP on purpose. Each should
 Physical runs no NGP code, but these numbers came from NGP and no published replacement was found:
 
 - The world's friction per material (static 1.30 and kinetic 1.04 on dry tarmac, and every other surface) is NGP's
-  material table. The tyre levels are normalised to it, so the absolute tarmac grip is NGP's.
+  material table. The tyre levels sit on top of it; since 0.1.44 they are set so the grip at the wheel fits published
+  ranges ([tyre-realism.md](tyre-realism.md)).
 - The loose base levels against load in `data/tyres/rally-gravel-*.json` and `rally-snow.json` are NGP's
   free-rolling peaks. The gravel and snow levels above are multipliers on them.
 - The peak-force load exponents 0.87 and 0.93, and the tyre types' factors per surface class, were partly fitted

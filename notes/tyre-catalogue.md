@@ -135,7 +135,7 @@ not in `rbr-tyre`.
    calibration) are carried unchanged and graded G (NGP-fit) in `SOURCES.md`; `CORNERING_OVER_NGP` does not enter (the
    types take the default compound's `c_α` 21.25). The only intended behaviour change is the size law, plus what the
    types state (dry and wet tarmac thin-film loss and class factors; a tarmac type has no loose tyre, so soil on a tarmac
-   stage runs the flat brush).
+   stage runs the flat brush; since 0.1.44 it has the gravel types' loose tyre, `notes/tyre-realism.md`).
 8. `BrushCompound.half_length_width` (0 for catalogue tyres): the input width no longer rescales the half length (the
    old scaling went the wrong way, a wider patch longer at a fixed load).
 9. A `--car-spec` car now drives gravel (`physical::drivable`): the catalogue covers it.

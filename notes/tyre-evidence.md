@@ -36,7 +36,7 @@ summarised in [physical-realism.md](physical-realism.md); method and per-rally n
 - By tyre (2026-11-10, a user decision): ice is class 5 with grass, and NGP gives 116 the same 0.10 on every tyre
   (class factor 0.95 tarmac, 1.0 gravel and snow: probe `tyre_classes`), studs or not. The unstudded tyres keep it
   (road tyres at 0 °C 0.09-0.12). The brush gives the studded tyre (`Wheel::is_studded`, kind 6: the only one better
-  on snow than on tarmac) `brush::STUDDED_ICE` 0.85 on the hard ice share, its own level on snow (guess: rally studs
+  on snow than on tarmac) `brush::STUDDED_ICE` 0.85 (0.77 since 0.1.44, [tyre-realism.md](tyre-realism.md)) on the hard ice share, its own level on snow (guess: rally studs
   "at or above a gravel tyre on gravel", no μ open; road studs 0.21-0.30 are the floor). Iced pad, Fiesta Rally2 ramp
   steer at 40 km/h: tarmac tyre 0.082 g ngp / 0.095 brush, snow tyre 0.091 / 0.767. Not covered: 116 blended into
   snow soil (563 Toivonvaara damp-new, the soil path, where class 5 is also grass). Snow needs no such split: NGP's
@@ -777,7 +777,7 @@ Research (2026-11-08); raw files outside the repository, derived figures per dri
   `--tyre-tuning gravel=F` multiplies on top, and the figures above this item are at NGP's level). Along the wheel 0.9
   of NGP's and sideways NGP's on firm gravel (1.06 of it since the drives of the evening, "Gravel's sideways level"
   below); both fall with the loose layer's depth, 1 to 15 mm and linear to 0.96 at
-  30 mm. The 0.9: Finland, the grippiest of the six dry gravel rallies, is the ceiling, on the material of RSF 524 Hassi
+  30 mm (0.88 since 0.1.44, [tyre-realism.md](tyre-realism.md)). The 0.9: Finland, the grippiest of the six dry gravel rallies, is the ceiling, on the material of RSF 524 Hassi
   (49, 15 mm, 99 % of its driveline by `surface_across`). With the profiles' aero the i20 Coupe WRC 2020 on pad-49
   brakes at κ 0.3 with 0.99 / 0.90 / 0.84 / 0.79 g over 160-130 / 130-100 / 100-70 / 70-40 km/h, where Finland's cars
   (their saturated tyre force with a drag of 1.74 m²) give 1.02 / 0.92 / 0.78 / under 0.72, and its start's 10 to 50 m
