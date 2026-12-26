@@ -66,10 +66,10 @@ use crate::world::Scene;
 pub const MIX: f32 = 1.0;
 /// The engine loudness every bank is brought to, in the car and outside ([`crate::mixer::fmod_loudness`]; ours), and
 /// the most a bank is raised or lowered (30 dB). The 57 RSF banks measure -36 to -1 dB in the car and -31 to +1 dB
-/// outside (the Fiesta Rally2's -28 dB, the 208 R2's +1 dB), so one car could be all engine and the next all tyres.
-/// The targets put a bank's engine where the retail engine is on the same drive (tanner under NGP, the Fiesta Rally3
-/// with and without its bank: -16.4 dB in the car, -17.9 dB on the chase camera), as against the tyres and effects.
-const LOUDNESS: [f32; 2] = [0.255, 0.293];
+/// outside by plain RMS (the Fiesta Rally2's -28 dB, the 208 R2's +1 dB), so one car could be all engine and the next
+/// all tyres. The targets are the RSF banks' median when they were matched by RMS to the retail engine on the same
+/// drive (tanner under NGP); by the ear's weighting those lay 10 dB apart in the car (`notes/sound.md`).
+const LOUDNESS: [f32; 2] = [0.151, 0.216];
 const MAX_TRIM: f32 = 32.0;
 /// rad/s to rpm.
 const RPM_PER_RAD_S: f32 = 9.549_296;

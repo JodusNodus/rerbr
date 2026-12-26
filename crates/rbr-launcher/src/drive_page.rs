@@ -12,7 +12,7 @@ use crate::catalog::{self, TyreChoice};
 use crate::ghosts::{self, GhostChoice};
 use crate::kit::{self, Rows};
 use crate::pages::{combo, Choice, Issue};
-use crate::physics::PhysicsProfile;
+use crate::physics::{self, PhysicsProfile};
 use crate::responsive;
 use crate::settings::{Clouds, Fog, Rain, TyreSet, TyreStart, CLOUDS, FOGS, RAINS, SEQUENTIAL};
 use crate::stage_browser::{self, Action, StageRow};
@@ -332,6 +332,11 @@ impl Form {
         });
         if open {
             self.car_browser.open_on(target, self.car, &self.favourite_cars, None);
+        }
+        let suggested = self.car().is_some_and(|car| self.drive_physics().suggests_ours(car));
+        if suggested && physics::suggestion(ui) {
+            // The choice is the player's from here on, over a `--physics` session.
+            (self.physics, self.session_physics) = (PhysicsProfile::Physical, None);
         }
     }
 

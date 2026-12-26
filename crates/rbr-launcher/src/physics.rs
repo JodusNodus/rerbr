@@ -34,6 +34,8 @@ const FFB_PAGE: &str = "docs/force-feedback.md";
 const PHYSICAL_HELP: &str = "ReRBR simulates the tyres, suspension, drivetrain and damage of every car. \
                              Times, ghosts, replays and championships are kept separately from NGP.";
 const NGP_HELP: &str = "Original NGP 7.4.778 physics. Requires NGP data for the car.";
+const SUGGESTION: &str =
+    "This car is built for Experimental (Physical), not NGP. Give it a try! You can switch back in Settings.";
 /// What NGP 7 is, for a player without it.
 const NGP_WHAT: &str = "Another car model: Richard Burns Rally's physics mod, version 7.4.778.";
 
@@ -140,6 +142,11 @@ impl PhysicsProfile {
             .then_some("This car has no NGP data. Choose Experimental (Physical) in Settings.")
     }
 
+    /// Whether to tell the player that `car` is made for our own physics: a ReRBR pack's car about to drive on NGP.
+    pub fn suggests_ours(self, car: &Car) -> bool {
+        self == PhysicsProfile::Ngp && car.pack_version.is_some()
+    }
+
     /// Whether a drive of `car` on it reads NGP's `physics.rbz` (`--ngp-physics`): every profile but the physical car,
     /// and the physical car on a retail slot car, whose physics folder is in the archive (the catalog offers a slot
     /// only where the archive has it).
@@ -188,6 +195,20 @@ pub fn ngp_row(rows: &mut kit::Rows, problem: &str, offered: bool) -> bool {
             offered && ui.button("Download NGP 7…").clicked()
         })
         .inner
+    })
+}
+
+/// The Drive page's word on a ReRBR car about to drive on NGP ([`PhysicsProfile::suggests_ours`]). Whether to switch
+/// to our own physics.
+pub fn suggestion(ui: &mut Ui) -> bool {
+    kit::panel(ui, |rows| {
+        rows.full(|ui| {
+            kit::label_over(ui, "Made for our own physics", SUGGESTION, crate::theme::TEXT_3, 80.0);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.button("Try it").on_hover_text(PHYSICAL_HELP).clicked()
+            })
+            .inner
+        })
     })
 }
 
@@ -307,6 +328,10 @@ mod tests {
             assert_eq!(PhysicsProfile::parse(name), Some(PhysicsProfile::Physical), "{name}");
         }
         let car = Car { group: Some("Rally 2".into()), year: Some(2019), ..Car::default() };
+        // Our packs' cars are made for the physical car, wherever they are driven on NGP.
+        let ours = Car { pack_version: Some("1.0.0".into()), ..car.clone() };
+        let suggested = PhysicsProfile::ALL.iter().map(|p| [p.suggests_ours(&car), p.suggests_ours(&ours)]);
+        assert_eq!(suggested.collect::<Vec<_>>(), [[false, true], [false, false]]);
         let args = ["--physics", "physical", "--car-group", "Rally 2", "--car-year", "2019"];
         assert_eq!(PhysicsProfile::Physical.args(&car), args.map(String::from));
     }
