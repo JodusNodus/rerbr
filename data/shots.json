@@ -335,9 +335,9 @@
   "at": 5140
  },
  {
-  "name": "golden-pengonpohja-sierra-flyby",
+  "name": "golden-pengonpohja-205-flyby",
   "stage": 607,
-  "car": "Ford Sierra RS Cosworth 4x4 Group A (rerbr)",
+  "car": "Peugeot 205 Turbo 16 Evolution 2 Group B (rerbr)",
   "view": "flyby",
   "settings": {
    "physics": "physical",
@@ -345,7 +345,7 @@
    "wetness": "wet",
    "precipitation": "none"
   },
-  "at": 10739,
+  "at": 10709,
   "args": [
    "--fov",
    "60",
