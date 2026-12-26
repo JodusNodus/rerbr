@@ -23,8 +23,8 @@ pub const AIR_TEMPERATURE: f32 = 288.15;
 /// ratio is 1. These are never used for a car whose core gives the values (every NGP import does).
 pub const FALLBACK_BUMP_STOP_LENGTH: f32 = 0.14;
 pub const FALLBACK_DROOP_STOP_LENGTH: f32 = 0.32;
-/// The handbrake's rear-axle torque over the rear service brakes' at a full pedal, where the core states none (G): the
-/// 8 installed NGP packs set `MaxHandbrakePressure x HandbrakePercentage_NGP` over the rear's `MaxBrakePressure` at 2.2
+/// The handbrake's rear-axle torque over the rear service brakes' at a full pedal, both on the car's own balance and not a setup's
+/// (the lever has its own cylinder), where the core states none (G): the 8 installed NGP packs set `MaxHandbrakePressure x HandbrakePercentage_NGP` over the rear's `MaxBrakePressure` at 2.2
 /// to 3.8 (Peugeot 208 Rally4 2.22, Alpine A110 2.35, Porsche 911 SC RS 2.43, Escort Cosworth 2.80, Fiesta Rally2 3.28,
 /// quattro A2 3.38, Lancer Evo II 3.41, C2 S1600 3.79), median 3.0. A rally hydraulic handbrake has its own calipers
 /// sized to lock the rears at speed; the rear service torque alone (1) only just reaches the tyre's grip.

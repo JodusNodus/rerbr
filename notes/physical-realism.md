@@ -330,7 +330,7 @@ radiation; pad friction follows a curve of disc temperature. Brakes, clutch and 
 | Disc cooling | Limpert's correlation, vanes ×2 | Limpert: vanes give 50-60 % of the total | proxy |
 | Locked wheel on hard classes | kinetic level in the tyre's own ratio (0.826) | Locked over ABS stop 1.10-1.14 measured | measured |
 | Locked wheel on loose classes | the whole grip, plus the berm | Macnabb, NHTSA: locked beats ABS by 10-42 % on gravel | measured (road cars) |
-| Handbrake | 3 × the rear service torque where the car states none | Median of eight NGP packs (2.2-3.8); no lock pressure published | guess, NGP-derived |
+| Handbrake | 3 × the rear service torque at the car's own balance (a setup's does not move it) where the car states none | Median of eight NGP packs (2.2-3.8); no lock pressure published | guess, NGP-derived |
 
 Checks: threshold stops agree with NGP within 1-3 % and sit between road and semi-slick tests. The first of ten
 repeated stops is 5 % longer than the last (cold pads), as the pad curve predicts. Stage discs run 124-576 °C on RSF 504
