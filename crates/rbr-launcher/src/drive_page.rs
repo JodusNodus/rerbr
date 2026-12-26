@@ -718,9 +718,11 @@ impl Form {
 
         if self.drive_physics().is_physical() {
             let sets = TyreSet::ALL.iter().map(|&set| (set, set.label())).collect::<Vec<_>>();
-            labelled(rows, "Tyre set", TYRE_SET_HELP, |ui| {
-                _ = kit::segmented(ui, "tyre set", &mut self.tyre_set, &sets);
-            });
+            if let Some(key) = self.car().map(|car| car.key.clone()) {
+                let mut set = self.car_tyres.of(&key);
+                labelled(rows, "Tyre set", TYRE_SET_HELP, |ui| _ = kit::segmented(ui, "tyre set", &mut set, &sets));
+                self.car_tyres.pick(&key, set);
+            }
         }
         let default_tyre = self.selection().ok().and_then(|(_, weather)| self.tyre_id(&weather).ok());
         // The tyres the drive's physics has (`PhysicsProfile::tyre_kind`): the physical car those of its set.

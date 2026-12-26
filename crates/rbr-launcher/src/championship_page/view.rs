@@ -1,7 +1,7 @@
 //! The Championship tab's drawing: what it draws with ([`Env`]), the helpers its screens share, and which screen it
 //! is on: the entry and the builder (`builder`), or the championship under way (`running`, with `cards`).
 
-use std::cell::Cell;
+use std::cell::RefCell;
 use std::path::Path;
 
 use egui::Ui;
@@ -12,7 +12,7 @@ use rbr_season::field::AiResult;
 use super::*;
 use crate::pages::Issue;
 use crate::physics::PhysicsProfile;
-use crate::settings::TyreSet;
+use crate::settings::CarTyres;
 
 /// What the page draws with.
 pub struct Env<'a> {
@@ -34,8 +34,8 @@ pub struct Env<'a> {
     /// The physics a season started now is stamped with (`PhysicsProfile::season_physics`) and continues on, a season
     /// under way on its own tyres (`PhysicsProfile::on_season`).
     pub physics: PhysicsProfile,
-    /// The tyre set picked, a new season's.
-    pub tyre_set: &'a Cell<TyreSet>,
+    /// The tyre set picked for each car: a new season's is its car's.
+    pub car_tyres: &'a RefCell<CarTyres>,
     /// A new builder's seed.
     pub seed: u32,
     /// NGP's `physics.rbz`: the archive cars' physics, for the field's pace.

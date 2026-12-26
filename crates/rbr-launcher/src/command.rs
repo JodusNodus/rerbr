@@ -1152,7 +1152,7 @@ mod tests {
     use crate::catalog::Catalog;
     use crate::graphics_page::{Quality, DEFAULT_GRAPHICS};
     use crate::physics::PhysicsProfile;
-    use crate::settings::{load, Settings, SEQUENTIAL};
+    use crate::settings::{load, read_settings, Settings, TyreSet, SEQUENTIAL};
     use crate::{install, test_start as start, Paths, Start, SETTINGS_FILE};
     use rbr_formats::data::Data;
     use rbr_gameplay::race_options::{DamageLevel, DriverAids};
@@ -2316,18 +2316,27 @@ mod tests {
         }
     }
 
-    /// The Classic tyres are a profile of their own to `rbr-standalone`, with its own ghosts; Pro and Classic have their own
-    /// kinds. The school drives the Pro tyres, and a season under way the ones it started on.
+    /// The Classic tyres, picked for a car, are a profile of their own to `rbr-standalone`, with its own ghosts; Pro and
+    /// Classic have their own kinds. Another car stays on Pro. The school drives the Pro tyres, and a season under way the ones it started on.
     #[test]
     fn the_tyre_set_picks_the_profile_but_not_the_school_s_or_a_season_s() {
         use crate::championship_page::fixture;
         use crate::pages::Page;
         let text = "[launcher]\ncar = Ford Fiesta Rally2\nmap = 54\nghost = best\nphysics = physical\ntyre = 1\n";
-        for (set, profile, kind) in [("pro", "physical", "1"), ("classic", "physical-classic", "0")] {
-            let Some((here, mut form)) = real_form("command-tyre-set", &format!("{text}tyre_set = {set}\n"), false)
-            else {
-                return;
-            };
+        for (set, profile, kind) in [(TyreSet::Pro, "physical", "1"), (TyreSet::Classic, "physical-classic", "0")] {
+            let Some((here, mut form)) = real_form("command-tyre-set", text, false) else { return };
+            assert_eq!(form.drive_physics(), PhysicsProfile::Physical, "Pro until another is picked");
+            let key = form.car().unwrap().key.clone();
+            form.car_tyres.pick(&key, set);
+            // Kept in the settings file, for that car only.
+            form.read_only = false;
+            assert!(form.save());
+            form.read_only = true;
+            assert_eq!(read_settings(&form.paths.settings).car_tyres.of(&key), set);
+            let picked = form.car;
+            form.car = usize::from(picked == 0);
+            assert_eq!(form.drive_physics(), PhysicsProfile::Physical, "another car");
+            form.car = picked;
             let args = launch(&mut form);
             let standalone = standalone_part(&args);
             assert_eq!(value(standalone, "--physics").as_deref(), Some(profile), "{args:?}");

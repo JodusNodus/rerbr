@@ -1,7 +1,7 @@
 //! The championship in the launcher: the Championship tab's page (`Form::championship_page`) and a stage's launch
 //! (`Form::start_championship_stage`), the way the Drive page starts any stage, on the itinerary's road and clock.
 
-use std::cell::Cell;
+use std::cell::RefCell;
 use std::path::Path;
 
 use rbr_formats::saves::SaveDir;
@@ -99,7 +99,7 @@ impl Form {
             Some((Ok(map), conditions, clock)) => self.championship_temperatures(map, conditions, clock),
             _ => None,
         };
-        let tyre_set = Cell::new(self.tyre_set);
+        let car_tyres = RefCell::new(self.car_tyres.clone());
         let env = Env {
             here: &here,
             profile: &mut profile,
@@ -110,14 +110,14 @@ impl Form {
             blocker: blocker.as_ref(),
             ngp_only: !self.drive_physics().keeps_championship(),
             physics: self.drive_physics(),
-            tyre_set: &tyre_set,
+            car_tyres: &car_tyres,
             seed,
             archive: Path::new(&archive),
             renamed: &self.catalog.renamed,
         };
         let request = self.championship.ui(ui, env);
         self.championship.profile = profile;
-        self.tyre_set = tyre_set.get();
+        self.car_tyres = car_tyres.into_inner();
         match request {
             Some(Request::Launch(start)) => self.start_championship_stage(start),
             Some(Request::Setup) => self.open_setup(),

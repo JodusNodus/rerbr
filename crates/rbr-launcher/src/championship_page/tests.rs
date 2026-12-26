@@ -454,7 +454,7 @@ fn a_season_keeps_the_physics_line_it_started_on() {
             blocker: None,
             ngp_only: !drive.keeps_championship(),
             physics: drive,
-            tyre_set: &std::cell::Cell::new(Default::default()),
+            car_tyres: &Default::default(),
             seed: 0,
             archive: Path::new(""),
             renamed: &[],

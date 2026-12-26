@@ -56,7 +56,8 @@ ones you drive through, and at speed a deep one can lift the tyre.
 
 ### Pro and Classic tyres
 
-**Tyre set** on the Rally page picks which tyres the car runs, on Experimental (Physical) only.
+**Tyre set** on the Rally page picks which tyres the car runs, on Experimental (Physical) only. The launcher remembers the
+pick for each car, and a car starts on Pro.
 
 - **Pro** is today's rally tyres, with a soft and a harder compound for tarmac and for gravel.
 - **Classic** is like the tyres of the 1970s and 80s, one compound for each surface. It has about 15 % less grip on tarmac, 10 %

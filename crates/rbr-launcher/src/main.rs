@@ -567,6 +567,8 @@ struct Form {
     favourite_maps: Vec<u32>,
     /// The skin chosen for each car (`car_skins`), and the skin import running or its result.
     skins: car_skins::Skins,
+    /// The tyre set picked for each car (`classic_cars`).
+    car_tyres: settings::CarTyres,
     /// Each car's gearbox for realistic shifting (`[gearbox]`).
     gearboxes: Gearboxes,
     /// The Settings page's UDP telemetry field (`[telemetry]`'s `udp`, `rbr-standalone --telemetry-udp`): sent only
@@ -597,7 +599,6 @@ struct Form {
     stage_wears: std::cell::RefCell<std::collections::HashMap<String, Vec<u32>>>,
     tyre: TyreChoice,
     /// What the physical car's tyres start at (`rbr-standalone --tyre-temp`).
-    tyre_set: settings::TyreSet,
     tyre_start: settings::TyreStart,
     /// The air's temperature chosen for the physical car, °C (`rbr-standalone --air-temp`); none is the stage's own
     /// ([`Form::air_temp`]).
@@ -826,14 +827,14 @@ impl Form {
     }
 
     /// The physics the drives run: the session's `--physics`, else the saved choice where NGP 7 can drive, else our own;
-    /// on the tyre set picked. A lesson's verdict is for the Pro tyres, and a season keeps the set it started on.
+    /// on the car's tyre set. A lesson's verdict is for the Pro tyres, and a season keeps the set it started on.
     fn drive_physics(&self) -> physics::PhysicsProfile {
         let ours = physics::PhysicsProfile::Physical;
         let season = self.championship.run.as_ref().map(|r| &r.event.physics);
         let set = match (self.page, season) {
             (pages::Page::School, _) => settings::TyreSet::Pro,
             (pages::Page::Championship, Some(season)) => physics::PhysicsProfile::season_tyres(season),
-            _ => self.tyre_set,
+            _ => self.car().map_or_else(Default::default, |car| self.car_tyres.of(&car.key)),
         };
         self.session_physics.unwrap_or(if self.ngp_problem.is_none() { self.physics } else { ours }).with_tyres(set)
     }
