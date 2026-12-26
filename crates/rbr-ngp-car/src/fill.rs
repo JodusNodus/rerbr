@@ -1147,8 +1147,8 @@ fn apply(car: &Car, stances: [Option<Stance>; 2], pack: &mut PackEdit) -> Result
             ));
         }
     }
-    // The suspension from the core's hardpoints. An axle the generator refuses (a live axle, a linkage with no
-    // strut equivalent) keeps the baseline's, with a note.
+    // The suspension from the core's hardpoints. An axle the generator refuses (a linkage with no strut
+    // equivalent) keeps the baseline's, with a note.
     let hub_offset =
         pack.lsp("tarmac.lsp")?.get(&["CAR_WHEEL_LF", "Tyre"], "HubOffset_NGP")?.trim().parse().unwrap_or(-0.045);
     let params = Params { hub_offset, ..Params::default() };
@@ -1938,5 +1938,19 @@ mod rate_tests {
         assert_eq!(c.axles[1].anti_roll_bar, None, "the core is not changed");
         c.axles[1].anti_roll_bar = Some(5000.0);
         assert!((crate::beam_as_bar(&c).axles[1].anti_roll_bar.unwrap() - bar - 5000.0).abs() < 1e-6);
+    }
+
+    /// Springs at 0.7 of a live axle's track hold 0.49 of what they would at the wheels against roll: the bar makes up for
+    /// NGP's springs, which stand at the wheels.
+    #[test]
+    fn a_live_axles_springs_take_from_the_roll_bar() {
+        let mut c = car(Some(1.0));
+        c.axle_geometry[1].kind = Some(SuspensionKind::LiveAxle);
+        c.axle_geometry[1].track = Some(1.4);
+        c.axle_geometry[1].spring_base = Some(0.98);
+        c.axles[1].anti_roll_bar = Some(5000.0);
+        // Rolling, one wheel up and the other down by 1: the springs' force at a wheel and twice the bar's.
+        let bar = crate::beam_as_bar(&c).axles[1].anti_roll_bar.unwrap();
+        assert!((90000.0 + 2.0 * bar - (90000.0 * 0.49 + 2.0 * 5000.0)).abs() < 1e-6);
     }
 }

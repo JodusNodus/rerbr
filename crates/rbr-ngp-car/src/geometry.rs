@@ -14,7 +14,7 @@
 //! ground at -0.03 to -0.2 m: [`Params::ground_z`]). The strut frame (`_SF`) is the knuckle's: its origin is the
 //! wishbone's tip, `z` along the slide axis (up), `x` across it toward the wheel, `y = z x x`.
 
-use crate::linkage::{moved, solve, Rest};
+use crate::linkage::{eliminate, moved, solve, Rest};
 use crate::lsp_patch::Lsp;
 use rbr_car_spec::car::{Car, Source};
 use rbr_car_spec::parts::SuspensionKind;
@@ -260,6 +260,7 @@ fn axle_rest(car: &Car, rear: bool, params: &Params, height: Option<f64>) -> Opt
         SuspensionKind::TwistBeam | SuspensionKind::SwingAxle | SuspensionKind::SemiTrailingArm => {
             arm_pose(car, a, params)?
         }
+        SuspensionKind::LiveAxle => live_axle_pose(car, a, params, height)?,
         _ => return None,
     };
     let mut rest = moved(&posed, height.or_else(on_radius)? + params.ground_z - posed.wheel_centre[2])?;
@@ -314,6 +315,54 @@ fn arm_pose(car: &Car, a: usize, params: &Params) -> Option<Rest> {
         rod_length: 0.0,
         wheel_centre,
         axle: map_point(init.spin_axis, 1.0, 0.0),
+    })
+}
+
+/// A live axle's wheel as one on an arm of its own: the hinge it turns about as it goes up alone on the axle's links, the
+/// other wheel staying where it is, at the wheel centre's `height`. NGP's wheels each move on their own, so this is half
+/// of the axle's lean and roll centre as the car rolls. All of them, a swing axle's, have NGP's tyre force lift the car:
+/// the Volvo 242 tipped over on tarmac.
+fn live_axle_pose(car: &Car, a: usize, params: &Params, height: Option<f64>) -> Option<Rest> {
+    let geo = &car.axle_geometry[a];
+    let ground_z = params.ground_z + geo.hardpoints_origin?[2];
+    let half = geo.track? / 2.0;
+    let radius = car.tyres[a].radius.or(car.tyre_radius)?;
+    let axle_x = if a == 1 { 0.0 } else { car.wheelbase? };
+    let at_rest = map_point([axle_x, half, radius], 1.0, ground_z);
+    let wheel_centre = [at_rest[0], at_rest[1], height.map_or(at_rest[2], |h| h + params.ground_z)];
+    let up = [0.0, 0.0, wheel_centre[2] - at_rest[2]];
+    let middle = [0.0, wheel_centre[1], wheel_centre[2]];
+    // Per metre this wheel rises: the middle's rise and the lean, then what the links' lengths ask of the middle's way
+    // across and along the car, the pitch and the yaw, in the least squares.
+    let (rise, lean) = (0.5, -0.5 / half);
+    let mut rows = [[0.0; 5]; 4];
+    for link in &geo.axle_links {
+        let joint = add(map_point(link.axle, 1.0, ground_z), up);
+        let (along, arm) = (unit(sub(joint, map_point(link.body, 1.0, ground_z))), sub(joint, middle));
+        // The rod's stretch as the axle turns about each axis.
+        let turned = cross(arm, along);
+        let free = [along[0], along[1], turned[0], turned[2]];
+        for (row, x) in rows.iter_mut().zip(free) {
+            for (cell, y) in row.iter_mut().zip(free) {
+                *cell += x * y;
+            }
+            row[4] -= x * (along[2] * rise + turned[1] * lean);
+        }
+    }
+    let [across, back, pitch, yaw] = eliminate(&mut rows)?;
+    let turn = [pitch, lean, yaw];
+    let way = add([across, back, rise], cross(turn, sub(wheel_centre, middle)));
+    let pivot = add(wheel_centre, mul(cross(turn, way), 1.0 / dot(turn, turn)));
+    Some(Rest {
+        lower_pivots: [pivot, add(pivot, turn)],
+        lower_joint: wheel_centre,
+        upper: None,
+        strut: None,
+        rack_end: wheel_centre,
+        rod_outer: wheel_centre,
+        rod_length: 0.0,
+        wheel_centre,
+        axle: static_axle(car, a),
     })
 }
 
@@ -973,6 +1022,36 @@ mod tests {
         let [left_slide, right_slide] = [&g, &right].map(|g| pose(g, g.static_travel, 0.0).knuckle[2]);
         assert!((left_slide[0] / left_slide[2] + arm[1] / arm[0]).abs() < 0.03, "{left_slide:?}");
         assert!((left_slide[0] + right_slide[0]).abs() < 1e-9);
+    }
+
+    /// Level arms along the car and a level Panhard rod: the axle leans about the rod's height, a wheel going up alone by
+    /// its rise over the track, and neither steers nor pitches.
+    #[test]
+    fn a_live_axles_wheel_goes_up_as_it_does_alone() {
+        use rbr_car_spec::parts::AxleLink;
+        let link = |body, axle| AxleLink { body, axle };
+        let mut car = Car::new("t");
+        car.tyre_radius = Some(0.3);
+        car.axle_geometry[1].kind = Some(SuspensionKind::LiveAxle);
+        car.axle_geometry[1].track = Some(1.4);
+        car.axle_geometry[1].hardpoints_origin = Some([0.0; 3]);
+        car.axle_geometry[1].axle_links = vec![
+            link([0.6, 0.5, 0.25], [0.0, 0.5, 0.25]),
+            link([0.6, -0.5, 0.25], [0.0, -0.5, 0.25]),
+            link([0.4, 0.4, 0.45], [0.0, 0.4, 0.45]),
+            link([0.4, -0.4, 0.45], [0.0, -0.4, 0.45]),
+            link([-0.1, 0.5, 0.35], [-0.1, -0.5, 0.35]),
+        ];
+        let params = Params::default();
+        let rest = axle_rest(&car, true, &params, None).unwrap();
+        let patch = [0.7, 0.0, params.ground_z];
+        let (up, down) = (solve(&rest, 0.001).unwrap(), solve(&rest, -0.001).unwrap());
+        let across = (carried(&rest, up, patch)[0] - carried(&rest, down, patch)[0]) / 0.002;
+        let lean = (down.1[2] - up.1[2]) / 0.002;
+        assert!((lean.abs() - 1.0 / 1.4).abs() < 1e-4 && (across - 0.35 / 1.4).abs() < 1e-4, "{lean} {across}");
+        assert!((up.1[1] - down.1[1]).abs() < 1e-9 && (up.0[1] - down.0[1]).abs() < 1e-9);
+        let [camber, toe, track] = near_rest(&corner(&rest, false, &params).unwrap()[0], &rest);
+        assert!(camber < 0.25 && toe < 0.1 && track < 2.0, "{camber} {toe} {track}");
     }
 
     #[test]
