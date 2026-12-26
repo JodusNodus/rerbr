@@ -64,7 +64,7 @@ pub struct Car {
 pub struct Inputs {
     /// The step, s (1/720).
     pub dt: f32,
-    /// The crank's angular speed, rad/s.
+    /// The crank's angular speed, rad/s; negative turned backwards, which no engine fires at.
     pub speed: f32,
     /// The wheels' rim speeds (|ωR|), m/s; the start mode's signal.
     pub wheels: [f32; 4],
@@ -116,6 +116,10 @@ pub trait Model: Send {
     /// This step's net crank torque, N·m, positive driving the crank: indicated torque less friction and pumping,
     /// what the drivetrain takes whole (NGP's own formula goes through its wrapper's /1.05).
     fn torque(&mut self, input: &Inputs) -> f32;
+
+    /// The most torque the engine holds against while it stands dead, N·m: what turns it over, its friction at rest and
+    /// a cylinder's compression.
+    fn breakaway(&self) -> f32;
 
     /// Back to a new model's state, keeping what it built for the car: the stage's restart.
     fn restart(&mut self);

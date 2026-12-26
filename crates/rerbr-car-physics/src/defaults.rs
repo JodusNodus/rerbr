@@ -120,6 +120,10 @@ pub const STARTER_TORQUE_FRACTION: f32 = 0.4;
 /// 0.5 s to 2.5 s from the ignition last clear; a longer hold must be let go and pressed again).
 pub const STARTER_HOLD_FROM: f32 = 0.5;
 pub const STARTER_HOLD_TO: f32 = 2.5;
+/// A dead engine holds the car up to its breakaway torque ([`rbr_engine::Model::breakaway`]) at rest, falling to its
+/// turning friction at this speed, rad/s (about 50 rpm, where `realistic`'s friction has faded in): past it a piston is
+/// over its compression, which gives back on the way down what it took on the way up. Guess.
+pub const BREAKAWAY_SPEED: f32 = 5.0;
 /// Karnopp stick band, rad/s of slip at the crank: inside it the clutch sticks when the torque needed to
 /// hold the slip there (over this step, against the other torques) is under capacity, and slides at
 /// capacity otherwise. A few rad/s is numerically free at our steps (`notes/vehicle-dynamics-driveline.md`

@@ -1509,7 +1509,8 @@ impl CarPhysics for Car {
     fn drive(&self) -> DriveRead {
         DriveRead {
             gear: self.drive_state.gear,
-            engine_speed: self.drive_state.engine_speed,
+            // An engine the wheels turn backwards is a stopped one to every reader.
+            engine_speed: self.drive_state.engine_speed.max(0.0),
             clutch: self.drive_state.clutch_engagement,
             rev_limit: self.driveline.rev_limit_rad_s,
             throttle: self.drive_state.throttle,

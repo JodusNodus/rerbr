@@ -506,3 +506,31 @@ fn a_second_engine_of_the_same_params_has_the_first_calibration() {
     let other = Realistic::new(&Params { max_torque: p.max_torque * 1.1, ..p });
     assert_ne!(format!("{:?}", first.spec()), format!("{:?}", other.spec()));
 }
+
+/// Turned backwards an engine does not fire: it takes the torque a stalled one takes forwards at that speed, against the
+/// motion, whatever the pedal; and its turbo stands. At rest it holds more than its friction, less than a starter turns.
+#[test]
+fn a_backwards_engine_only_resists_and_stands_against_its_compression() {
+    for (name, p, m) in models() {
+        let settle = |speed: f64, pedal: f64, stalled: bool| {
+            let mut m = m.clone();
+            m.restart();
+            let x = Inputs { stalled, ..inputs(speed, pedal, [100.0; 4], 100.0) };
+            let torque = (0..720).map(|_| m.torque(&x)).last().unwrap();
+            (torque, m.telemetry())
+        };
+        for speed in [20.0, 100.0, 300.0] {
+            let (ahead, _) = settle(speed, 0.0, true);
+            let (back, seen) = settle(-speed, 0.0, false);
+            assert!(ahead < 0.0 && (back + ahead).abs() < 0.1 * back, "{name} at {speed}: {ahead} against {back}");
+            assert!(
+                seen.fuel_power == 0.0 && seen.turbo_speed < 500.0,
+                "{name}: it burns or boosts backwards: {seen:?}"
+            );
+            assert!(settle(-speed, 1.0, false).0 > 0.0, "{name}: a backwards engine fires");
+        }
+        let (rubbing, _) = settle(20.0, 0.0, true);
+        let holds = m.breakaway();
+        assert!(holds > -1.5 * rubbing && holds < 0.5 * p.max_torque, "{name}: holds {holds}, turning {rubbing}");
+    }
+}

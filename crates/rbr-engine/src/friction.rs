@@ -42,6 +42,13 @@ impl Geometry {
         self.v_d / (4.0 * PI)
     }
 
+    /// The most torque the engine holds against at rest, N·m: its friction at the lowest speed and one cylinder at half
+    /// stroke, where a stopped four comes to rest, filled at the ambient pressure and pushed over its compression
+    /// ([`HOLD_PRESSURE`]).
+    pub fn breakaway(&self) -> f64 {
+        self.per_pa() * self.fmep(0.0, 1.0, 1.0) + HOLD_PRESSURE * self.r_c * self.v_d / self.cylinders
+    }
+
     /// Sandoval–Heywood FMEP, Pa, at `rpm` (at least 300, where the 1 + 500/N boundary terms stop growing), the
     /// viscosity scale `phi` and the intake over ambient pressure `p_ratio` (ring gas loading). Terms (SAE
     /// 2003-01-0725 App. B, eq. 6–14; ring tension and roughness ratios 1): crankshaft, reciprocating, ring gas
@@ -94,6 +101,12 @@ impl Geometry {
 /// The valves' flow loss constant, Pa·s²/m² (3.0e-3 kPa·s²/m², SAE 2003-01-0725 App. B; Patton's 4.12e-3 came from
 /// diesels, and SI motoring tests allowed 3e-3, SAE 890836 p. 10).
 const VALVE_LOSS: f64 = 3.0;
+
+/// The highest crank torque of a cylinder closed at half stroke at 1 atm and pushed up to its top, over its swept volume
+/// and compression ratio, Pa: the gas at an index of 1.25 on the crank's lever (rod 1.75 strokes) peaks 22-26° before the
+/// top at 0.92, 1.10 and 1.38 bar for ratios of 7, 8.5 and 11 (derived; no measured holding torque of a warm engine
+/// found). The gas leaks away over seconds and lets a real car creep; none does here.
+const HOLD_PRESSURE: f64 = 1.28e4;
 
 #[cfg(test)]
 mod tests {
