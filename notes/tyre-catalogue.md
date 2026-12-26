@@ -135,7 +135,7 @@ not in `rbr-tyre`.
    calibration) are carried unchanged and graded G (NGP-fit) in `SOURCES.md`; `CORNERING_OVER_NGP` does not enter (the
    types take the default compound's `c_α` 21.25). The only intended behaviour change is the size law, plus what the
    types state (dry and wet tarmac thin-film loss and class factors; a tarmac type has no loose tyre, so soil on a tarmac
-   stage runs the flat brush).
+   stage runs the flat brush; since 0.1.44 it has the gravel types' loose tyre, `notes/tyre-realism.md`).
 8. `BrushCompound.half_length_width` (0 for catalogue tyres): the input width no longer rescales the half length (the
    old scaling went the wrong way, a wider patch longer at a fixed load).
 9. A `--car-spec` car now drives gravel (`physical::drivable`): the catalogue covers it.
@@ -212,6 +212,11 @@ where start + road is under 90 °C (`command::soft_grips`) and on a damp road. P
 the RA7 at 10 to 20: from a 35 °C start ours favours the soft in warmer air than that. The chart also weighs wear;
 Auto does not (over 60 km at a person's twice plan 10,8's work it costs the soft 0.3 % more grip than the medium on the mean and 1.0 % at the
 end at 15 / 33 °C, 0.5 and 1.4 % at 32 / 54).
+
+**Auto on dry gravel** (0.1.44): the same limit takes the soft (kind 4) in place of the hard (3), which works from 50 °C.
+Fiesta Rally2, autopilot plan 9,7, RSF 158 from 35 °C, hard's mean grip factor with the soft's at 1.000: 0.984 at 5 / 15 °C of
+air / road, 0.975 at 15 / 33 (the first 14 600 steps: both stick there), 0.995 at 32 / 54. RSF 524's hard reads
+0.993-1.000. The soft's 1.5 times the wear costs under 0.1 % over a stage (about 2 % worn on 524).
 
 **No hard tyre** (RA5, 70-110 °C): with equal peak grip it never wins (tread 87 °C at the most above). Wear does not change that: from
 35 °C on the hottest stage it would lose about 5 % over 9 km warming to 70 (estimated from the medium's 1 % to 50), and wear at two thirds

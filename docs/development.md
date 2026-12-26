@@ -137,7 +137,7 @@ physics lives: [physics-map.md](physics-map.md).
 | [`rbr-btb-writer`](../crates/rbr-btb-writer) | the BTB stage writing the converters share: textures, meshes, road, pacenotes, trees (cards and instanced models), collision checks, preparation | [btb.md](../notes/btb.md) |
 | [`rbr-standalone`](../crates/rbr-standalone) | the physics process: `--live` steps the car for the viewer, `--boot` checks a recording | [physics.md](../notes/physics.md) |
 | [`rbr-engine`](../crates/rbr-engine) | engine models in place of NGP's torque formula: the first part of ReRBR experimental physics (built on NGP 7), opt-in (`--physics experimental`, with the tyre; `experimental-engine` without) | [engine-model.md](../notes/engine-model.md) |
-| [`rerbr-tyre-model`](../crates/rerbr-tyre-model) | the tyre models' physics of the physical car (`--physics physical`) | [tyre-evidence.md](../notes/tyre-evidence.md) |
+| [`rerbr-tyre-model`](../crates/rerbr-tyre-model) | the tyre models' physics of the physical car (`--physics physical`) | [tyre-evidence.md](../notes/tyre-evidence.md), [tyre-realism.md](../notes/tyre-realism.md) |
 | [`rbr-math`](../crates/rbr-math) | shared vector, quaternion, matrix and x87-compatible math primitives used by physics, gameplay and rendering | [physics.md](../notes/physics.md) |
 | [`rbr-physics`](../crates/rbr-physics) | NGP 7.4.778 physics and the world, including the [step](../crates/rbr-physics/src/step) | [physics.md](../notes/physics.md), [ngp.md](../notes/ngp.md) |
 | [`rerbr-car-physics`](../crates/rerbr-car-physics) | the physical car (`--physics physical`) on the [world–car contract](../crates/rerbr-car-contract) | [physical-car.md](../notes/physical-car.md) |
