@@ -91,6 +91,8 @@ engine (`notes/physical-car.md`, "Alignment after slice 2").
 
 ## Air path (`gas.rs`, `engine.rs`)
 
+- The physical car feeds the calibration's reference air (`P_REF` 101325 Pa, `T_REF` 293.15 K), so a car makes the curve
+  its spec states (within 0.1 % on the cars off boost); at ISA's 288.15 K every car made 1.8 % over it. No weather yet.
 - Orifice flow with Ψ choked below (2/(γ+1))^(γ/(γ−1)) = 0.528 at γ 1.4 (generic; [NASA] gives the choked flow,
   [Andersson] the Ψ); Ψ linear from Π 0.98 to 1 (inferred:
   a finite slope near equal pressures).

@@ -414,7 +414,7 @@ impl Car {
     }
 
     /// The stage's air temperature, °C, at the brakes and the engine's cooling (the tyres have their own, given at their
-    /// build: `rerbr_tyre_model::tread::Params::on_stage`). The engine's power and the aero keep the standard atmosphere.
+    /// build: `rerbr_tyre_model::tread::Params::on_stage`). The engine's power keeps its curve's air, the aero the standard atmosphere.
     pub fn set_air(&mut self, air_c: f32) {
         self.air_c = air_c;
         self.drive_state.set_air(air_c + 273.15);

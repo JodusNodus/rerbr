@@ -305,7 +305,7 @@ impl DriveState {
 
     /// The engine: the chosen model's net crank torque, without the clutch's reaction yet (the clutch
     /// impulse takes it), and the crank it leaves the clutch. The model's inputs are this step's plain facts: the throttle and
-    /// shift state the phases decided, a standard atmosphere, no damage or extra friction,
+    /// shift state the phases decided, the air the car's torque curve is stated in, no damage or extra friction,
     /// and stalled only at a standstill (the plain flag).
     fn step_engine(&mut self, cx: &Step, shift: &ShiftInputs, cranking: bool) -> Crank {
         let (d, dt) = (cx.d, cx.dt);
@@ -319,8 +319,8 @@ impl DriveState {
             shift_cut: shift.cut,
             // The overheated engine's derate, the starved crank's friction and the oil's temperature ([`heat`]).
             damage: self.heat.derate(),
-            pressure: defaults::AIR_PRESSURE,
-            temperature: defaults::AIR_TEMPERATURE,
+            pressure: rbr_engine::gas::P_REF as f32,
+            temperature: rbr_engine::gas::T_REF as f32,
             friction: self.heat.starved_friction(d.peak_torque),
             stalled: !running,
             engine_temperature: self.heat.oil(),
@@ -446,6 +446,28 @@ mod tests {
         }
         assert!(s.engine_speed > 0.9 * d.rev_limit_rad_s, "not on the limiter: {} rad/s", s.engine_speed);
         assert!(s.heat.coolant() < 378.0 && s.heat.derate() > 0.99, "coolant {} K", s.heat.coolant());
+    }
+
+    #[test]
+    fn a_car_makes_the_torque_curve_its_spec_states() {
+        // Flat out on a flywheel so heavy that it stays about at a knot of the curve: what it gains in a quarter second
+        // is the net torque.
+        let mut d = test_driveline();
+        d.engine_inertia = 100.0;
+        for (omega, share) in d.engine_params.torque_knots[2..4].to_vec() {
+            let mut s = free_engine(&d);
+            let mut run = |seconds: f32| {
+                s.engine_speed = omega;
+                for _ in 0..(seconds * 720.0) as usize {
+                    let c = CarControl { throttle: 1.0, ..CarControl::default() };
+                    step_drive(&mut s, &d, 1.0 / 720.0, &c, &mut [0.0; 4]);
+                }
+                (s.engine_speed - omega) * d.engine_inertia / seconds
+            };
+            run(1.0);
+            let (torque, stated) = (run(0.25), share * d.peak_torque);
+            assert!((torque / stated - 1.0).abs() < 0.005, "{torque} N m at {omega} rad/s, the spec states {stated}");
+        }
     }
 
     fn step_drive(s: &mut DriveState, d: &Driveline, dt: f32, c: &CarControl, spins: &mut [f32; 4]) -> f32 {

@@ -279,7 +279,7 @@ the engine through the damage state after one.
   again until a restart.
 - **Not modelled**: the engine seizing (it stops as a dead engine does; with the `curve` engine a dead engine in neutral
   has no braking at all, a property of that model's stalled torque, not of this); intake temperature (the engine's input
-  air stays 288 K); the heat to the cabin, the turbo's oil and water cooling. The dash's and the sound's water read the
+  air stays its curve's, 293 K); the heat to the cabin, the turbo's oil and water cooling. The dash's and the sound's water read the
   coolant (°C, `Physical::water`), so the gauge rises and the co-driver calls the heat over 120 °C as under NGP.
 - **Gauges**: the oil's temperature and its pressure (`EngineHeat::oil_pressure`) go to the dash (`Physical::oil`, DSH1).
   The pressure is a read only: the bearings follow the supply, not it. The voltage is three states (`rest::volts`: 13.8
