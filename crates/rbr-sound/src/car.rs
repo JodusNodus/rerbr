@@ -17,11 +17,10 @@ const DIFF_PITCH: f32 = 0.001_349_527_6;
 const PITCH_RANGE: (f32, f32) = (0.125, 4.0);
 /// Whine volumes below this are silent.
 const QUIET: f32 = 0.001;
-/// Ours, for a straight-cut dog box: the whine louder than 1.02's (`DOG_BOX`), a coast whine off the throttle while
-/// the gearbox turns (at least [`COAST`] of full load, gone below [`COAST_SPEED`] rad/s of its shaft), and outside
-/// the car at [`OUTSIDE_WHINE`] (1.02 plays it in the car only). A synchromesh box's gears are helical and quiet
-/// (`SYNCHRO`, 11 dB under the dog box; game feel).
-const DOG_BOX: f32 = 1.8;
+/// Ours: a coast whine off the throttle while the gearbox turns (at least [`COAST`] of full load, gone below
+/// [`COAST_SPEED`] rad/s of its shaft), and outside the car at [`OUTSIDE_WHINE`] (1.02 plays it in the car only). A
+/// straight-cut dog box whines at 1.02's level, 4 to 5 dB under the engine in our cars; a synchromesh box's gears are
+/// helical and quiet (`SYNCHRO`, 6 dB under the dog box; game feel).
 const SYNCHRO: f32 = 0.5;
 const COAST: f32 = 0.4;
 const COAST_SPEED: f32 = 20.0;
@@ -168,7 +167,7 @@ impl Car {
         };
         self.whine = Some([gear_load, diff_load, gear_pitch, diff_pitch]);
         let quiet = |v: f32| if v < QUIET { 0.0 } else { v };
-        let gears = if self.synchro { SYNCHRO } else { DOG_BOX };
+        let gears = if self.synchro { SYNCHRO } else { 1.0 };
         let whine = gears * fade * if inside { inside_gain } else { OUTSIDE_WHINE };
         out.push(Command::Loop {
             voice: Loop::Gearbox,
@@ -285,12 +284,12 @@ mod tests {
         let commands = car.step(&sound(), true, &NgpSound::default(), true);
         let (gain, pitch) = find(&commands, Loop::Gearbox);
         assert!((pitch - 30.0 * 200.0 * INV_TAU * GEAR_PITCH).abs() < 1e-6);
-        assert!((gain - 0.5 * 0.35 * DOG_BOX).abs() < 1e-6);
+        assert!((gain - 0.5 * 0.35).abs() < 1e-6);
         let (gain, pitch) = find(&commands, Loop::Diff);
         assert!((pitch - 10.0 * 100.0 * INV_TAU * DIFF_PITCH).abs() < 1e-6);
-        assert!((gain - 0.35 * DOG_BOX).abs() < 1e-6);
+        assert!((gain - 0.35).abs() < 1e-6);
         let outside = car.step(&sound(), false, &NgpSound::default(), true);
-        assert!((find(&outside, Loop::Gearbox).0 - 0.5 * 0.35 * DOG_BOX * OUTSIDE_WHINE).abs() < 1e-6);
+        assert!((find(&outside, Loop::Gearbox).0 - 0.5 * 0.35 * OUTSIDE_WHINE).abs() < 1e-6);
     }
 
     #[test]
@@ -300,7 +299,7 @@ mod tests {
         s.engine[1] = 0f32.to_bits();
         s.drivetrain[6] = 0f32.to_bits();
         let commands = (0..11).map(|_| car.step(&s, true, &NgpSound::default(), true)).last().unwrap();
-        assert!((find(&commands, Loop::Gearbox).0 - COAST * 0.35 * DOG_BOX).abs() < 1e-6);
+        assert!((find(&commands, Loop::Gearbox).0 - COAST * 0.35).abs() < 1e-6);
         // Stopped, it fades out through the smoothing.
         s.drivetrain[0] = 0f32.to_bits();
         let gain = |car: &mut Car| find(&car.step(&s, true, &NgpSound::default(), true), Loop::Gearbox).0;
@@ -340,8 +339,8 @@ mod tests {
         let ngp = NgpSound { gear_load_cap: 1200.0, diff_load_cap: 12000.0, min_rpm: 3000.0, idle_rpm: 0.0 };
         let commands = (0..11).map(|_| car.step(&sound(), true, &ngp, true)).last().unwrap();
         // Loads 300 of 1200 and 9000 of 12000.
-        assert!((find(&commands, Loop::Gearbox).0 - 0.25 * 0.35 * DOG_BOX).abs() < 1e-6);
-        assert!((find(&commands, Loop::Diff).0 - 0.75 * 0.35 * DOG_BOX).abs() < 1e-6);
+        assert!((find(&commands, Loop::Gearbox).0 - 0.25 * 0.35).abs() < 1e-6);
+        assert!((find(&commands, Loop::Diff).0 - 0.75 * 0.35).abs() < 1e-6);
         // 300 rad/s is 2865 rpm, below the low rpm of 3000.
         assert!(commands.iter().any(|c| matches!(c, Command::Engine(e) if e.stopped && e.target_rpm == 3000)));
     }
