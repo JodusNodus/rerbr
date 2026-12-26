@@ -2,6 +2,7 @@
 # The checks' car, a published pack (scripts/checks-car.sh), is fetched for the tests and the gate.
 # On macOS the tests also run against the published recordings (scripts/fetch-test-data.sh); the tests that need the
 # retail files still skip.
+# Ubuntu then hands the drives it recorded to macOS and Windows, which must step them to the same bits.
 name: CI
 on: [push, pull_request]
 
@@ -45,3 +46,31 @@ jobs:
       - run: cargo test --workspace ${{ matrix.features }}
       - if: runner.os == 'Linux'
         run: scripts/gate.sh
+      - if: runner.os == 'Linux'
+        run: scripts/same-drive.sh record target/same-drive
+      - if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: same-drive
+          path: target/same-drive
+          retention-days: 7
+
+  same-drive:
+    needs: rust
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.97.1
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/download-artifact@v4
+        with:
+          name: same-drive
+          path: target/same-drive
+      - shell: bash
+        run: scripts/same-drive.sh replay target/same-drive

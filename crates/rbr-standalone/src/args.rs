@@ -715,7 +715,6 @@ pub(crate) fn parse(
         }
         for (flag, present) in [
             ("--recording", args.recording.is_some()),
-            ("--frames-out", args.frames_out.is_some()),
             // The headless drive writes no records; the live one does.
             ("--saves", args.saves.is_some() && !args.live),
             // A lesson and a circuit session run on the live drive (the headless autopilot's trace has no rally flow).
@@ -1033,6 +1032,9 @@ mod tests {
             // Our physical car boots the stage alone: no NGP archive.
             ("--live --boot --stage track-54_E --data D --rsf-car P --physics physical".into(), |a| {
                 assert!(a.physics.is_physical() && a.ngp_physics.is_none())
+            }),
+            (format!("{LIVE} --physics physical --frames F --frames-out G"), |a| {
+                assert_eq!(a.frames_out, Some(PathBuf::from("G")));
             }),
             (format!("{LIVE} --physics physical --replay F"), |a| {
                 assert!(a.physics.is_physical() && !a.keeps_records() && a.replay.is_some())
