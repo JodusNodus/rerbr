@@ -4,10 +4,11 @@
 use std::f32::consts::TAU;
 
 use super::{FULL_SCALE, HEADROOM};
+use crate::cabin::RAISED;
 
 /// A level in the mix, dB under full scale, as a voice's RMS or peak.
 pub(super) fn level(db: f32) -> f32 {
-    10f32.powf(db / 20.0) * FULL_SCALE / HEADROOM
+    10f32.powf((db + RAISED) / 20.0) * FULL_SCALE / HEADROOM
 }
 
 /// Added to what rings, far under hearing, so it never decays into denormal numbers, which are slow.

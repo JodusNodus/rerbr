@@ -39,7 +39,7 @@ const SHARP: f32 = 4.0;
 const UNEVEN: f32 = 0.15;
 const MOST_FIRES: usize = 12;
 
-/// `wave`, a loop of `cycles` whole engine cycles at a throttle `on` or off, as the cabin has it, at its own level.
+/// `wave`, a loop of `cycles` whole engine cycles at a throttle `on` or off, as the cabin has it, [`super::RAISED`] over its own level.
 pub(crate) fn clear(wave: &Wave, cycles: usize, on: bool) -> Arc<Wave> {
     let x = &wave.samples;
     let period = x.len() as f64 / cycles as f64;
@@ -75,7 +75,7 @@ pub(crate) fn clear(wave: &Wave, cycles: usize, on: bool) -> Arc<Wave> {
         let missing = (want.powi(2) - (has * gain).powi(2)).max(0.0).sqrt();
         add(pulses, missing / quiet(rms(pulses)));
     }
-    let level = whole / rms(&out).max(1e-3);
+    let level = whole / rms(&out).max(1e-3) * 10f32.powf(super::RAISED / 20.0);
     Arc::new(Wave { rate: wave.rate, samples: out.iter().map(|s| s * level).collect() })
 }
 
@@ -209,7 +209,7 @@ mod tests {
         let wave = loop_of(1.0);
         let out = clear(&wave, 20, true);
         assert_eq!(out.samples.len(), wave.samples.len());
-        assert!((rms(&out.samples) / rms(&wave.samples) - 1.0).abs() < 1e-3);
+        assert!((20.0 * (rms(&out.samples) / rms(&wave.samples)).log10() - super::super::RAISED).abs() < 0.01);
         // What repeats from cycle to cycle and what does not, from 1.4 to 2.8 kHz.
         let shares = |w: &Wave| {
             let band = &bands(&w.samples, w.rate)[5];

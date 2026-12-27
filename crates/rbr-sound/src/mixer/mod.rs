@@ -1229,13 +1229,13 @@ impl Mixer {
         if let Some(cuts) = &mut self.cuts {
             cuts.run(&mut layer);
         }
+        if let Some(open) = &mut self.open {
+            open.air(1, &mut layer);
+        }
         if let Some(stage) = &mut stage {
             // The bank's mix is mono: both sides are the same.
             stage.input(Source::Engine, play[5], len).iter_mut().zip(&layer).for_each(|(s, l)| *s += l[0]);
             layer.fill([0.0; 2]);
-        }
-        if let Some(open) = &mut self.open {
-            open.air(1, &mut layer);
         }
         keep(&mut layer, out, play[5]);
         if let Some(open) = self.open.as_mut().filter(|_| play[7]) {

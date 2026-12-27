@@ -13,6 +13,10 @@ use crate::extras::Extra;
 use crate::tyre;
 use crate::voice::{Command, Loop, Material, Shot, WheelLoop};
 
+/// The engine and what the mixer makes itself are raised by this, dB: without the noise they leave out the car was 1 to 2 dB
+/// quieter than the game's.
+pub(crate) const RAISED: f32 = 1.5;
+
 /// A pair of gears in mesh.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Mesh {
