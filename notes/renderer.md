@@ -747,6 +747,9 @@ white wall; other frames byte-identical, 2026-10-27). The sky gradient, doubled 
   Gabiria, golden 532, night Sardian under 0.0007; rain Falstone 0.0066 (the haze under the horizon, same fix as 1).
   With fog off at night the headlights still light the volume's air (`BEAM_AIR`, 40 m), but the clear base air is
   too thin to show it: the old beams pass's glow in clear air is gone by design.
+- The volume's lit map is its own history, so a number that is not finite stays and the filtering spreads it: the view
+  outside went black within seconds of night driving (#38, 2026-12-27; `beam` divided by 0 on the exact cut-off, about
+  one froxel in 250 frames at 256x120). `beam` is held off 0, and `kept` in `volume.wgsl` stores only finite numbers.
 - The backdrop's sky occlusion is weighed against its own meshes alone, not the strip it continues under (with the
   strip as cover its vertices went near black, 41M raised camera, 2026-10-27; `renderer/occlusion.rs`). The strip's
   own occlusion is unchanged; load +0.0 to 0.1 s (Semetin 0.2 to 0.3 s).
