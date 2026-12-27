@@ -79,6 +79,8 @@ all-terrain tyre, so the rig rows test the model's shape and the rally telemetry
   3.05 of the diameter), so the gearing is 3 % shorter than until 0.1.46.
 - Between tarmac and a loose surface each carries its share of the load on its own law (until 0.1.46 a trace of gravel made
   the whole tyre a gravel one). Loose earth and grass shear in the soil, so the tread's temperature does not act there.
+- The ground under a wheel is the stage's mesh and NGP's bumps of its material, a sine along each axis, 0.5-5 mm at
+  0.35-0.8 m (since 0.1.48). NGP's values, no measured road; the load they add is a third to two thirds of NGP's.
 - Wet: a thin-film loss with speed from 60 km/h, partial hydroplaning by tread depth, and a damp level.
 
 **Constants and their evidence:**
