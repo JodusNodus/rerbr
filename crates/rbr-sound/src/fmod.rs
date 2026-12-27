@@ -424,7 +424,7 @@ pub struct FmodCar {
     pub samples: Vec<Vec<usize>>,
     pub waves: Vec<Arc<Wave>>,
     /// Its engine loops keep the crank's phase ([`FmodCar::of_loops`]).
-    in_step: bool,
+    pub(crate) in_step: bool,
     /// The bank's parameter names.
     params: Vec<String>,
     /// The bank's buses, then the wheel events' own buses for the second to fourth wheel.

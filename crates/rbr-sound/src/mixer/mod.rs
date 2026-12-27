@@ -35,6 +35,7 @@ use crate::voice::{Command, Loop, Material, Repeat, Shot, Speech, WheelLoop};
 use crate::world::{distance_gain, DEFAULT_MAX_DISTANCE};
 
 mod cabin;
+mod cuts;
 mod dsp;
 mod fmod_mix;
 mod limiter;
@@ -45,6 +46,7 @@ mod struck;
 pub(crate) mod voices;
 
 use cabin::{Cabin, Knock};
+use cuts::Cuts;
 pub(crate) use fmod_mix::fmod_loudness;
 use fmod_mix::Tree;
 use limiter::Limiter;
@@ -415,6 +417,8 @@ pub struct Mixer {
     cabin: Option<Box<Cabin>>,
     /// The car in the open air, while it is heard from outside with the rally cabin's sound on.
     open: Option<Box<Open>>,
+    /// The engine's dropped firings, with the rally cabin's sound on.
+    cuts: Option<Cuts>,
     /// Gain move per sample, and the tyre loops' ([`TYRE_TIME`]).
     k: f32,
     tyre_k: f32,
@@ -570,6 +574,7 @@ impl Mixer {
             stage: None,
             cabin: None,
             open: None,
+            cuts: None,
             k: 1.0 - (-1.0 / (GAIN_TIME * rate as f32)).exp(),
             tyre_k: 1.0 - (-1.0 / (TYRE_TIME * rate as f32)).exp(),
             scratch: Vec::new(),
@@ -782,6 +787,7 @@ impl Mixer {
                 }
                 Command::Cabin(step) => {
                     let volumes = [self.volumes.engine, self.volumes.tyres];
+                    self.cuts.get_or_insert_with(|| Cuts::new(self.rate)).aim(step.firing);
                     let cabin = self.cabin.get_or_insert_with(|| Box::new(Cabin::new(self.rate)));
                     cabin.step(self.inside.then_some(step), volumes);
                     if self.inside {
@@ -1220,6 +1226,9 @@ impl Mixer {
             self.fmod_tree.pan = 0.0;
         }
         self.fmod_tree.render(&mut layer, k, FULL_SCALE);
+        if let Some(cuts) = &mut self.cuts {
+            cuts.run(&mut layer);
+        }
         if let Some(stage) = &mut stage {
             // The bank's mix is mono: both sides are the same.
             stage.input(Source::Engine, play[5], len).iter_mut().zip(&layer).for_each(|(s, l)| *s += l[0]);

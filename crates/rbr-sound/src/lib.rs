@@ -131,6 +131,8 @@ pub struct Models {
     pub cues: Option<Cues>,
     /// The car sounds as a rally cabin (ours, experimental, [`cabin`]).
     pub cabin: bool,
+    /// The car's engine by its spec, whose limiter the rally cabin's sound has; `None` without one.
+    pub engine: Option<default_bank::EngineParams>,
     /// The frame's context ([`Models::set_context`]).
     context: Context,
     /// The random numbers the models pick with (ours; the original uses the CRT `rand()`).
@@ -170,6 +172,7 @@ impl Models {
             fmod: None,
             cues: (!bank.extras.is_empty()).then(Cues::default),
             cabin: false,
+            engine: None,
             context: Context::default(),
             rng: Rng::new(0x51d2),
             frame: 0.0,
@@ -266,7 +269,9 @@ impl Models {
             if inside {
                 out.iter_mut().for_each(cabin::mute);
             }
-            out.push(Command::Cabin(cabin::Step::new(sound, ngp, self.car.synchro)));
+            // Our loops alone: another's bank has its own limiter.
+            let engine = self.engine.as_ref().filter(|_| self.fmod.as_ref().is_some_and(|f| f.in_step));
+            out.push(Command::Cabin(cabin::Step::new(sound, ngp, self.car.synchro, engine)));
         }
         out
     }
@@ -460,6 +465,11 @@ impl Player {
     /// [`Player::use_fmod`], whose engine it clears.
     pub fn set_cabin(&mut self, cabin: bool) {
         self.models.cabin = cabin;
+    }
+
+    /// The car's engine by its spec, for its limiter ([`cabin`]).
+    pub fn set_engine(&mut self, engine: Option<default_bank::EngineParams>) {
+        self.models.engine = engine;
     }
 
     /// The car's gearbox has synchromesh ([`car::synchro`]): its whine is quiet.

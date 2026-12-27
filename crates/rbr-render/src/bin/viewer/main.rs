@@ -386,6 +386,7 @@ fn start_sound(
             }
             if let (Some(player), Some(spec)) = (&mut player, &args.pack_car.spec) {
                 player.set_synchro(rbr_sound::car::synchro(spec));
+                player.set_engine(rbr_sound::default_bank::EngineParams::for_spec_file(spec).ok());
             }
             let volumes = args.pack_car.volumes.unwrap_or_default();
             if let (Some(player), Some(mut car)) = (&mut player, default_bank) {

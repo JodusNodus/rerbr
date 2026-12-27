@@ -95,6 +95,10 @@ cars' road and wind too; the tyre loops added it again, as loud as the engine fr
 - The body takes a step's push over the step's 7 ms: all at once it buzzed at 143 Hz and every multiple of it.
 - Fixed resonances do not work here: stones on 32 fixed modes, and a room of four short delay lines, both left standing whistles at 2 to
   6 kHz that no recording has.
+- The limiter (`mixer/cuts.rs`): our engine model drops single firings over the last 200 rpm (`rbr_engine::ecu::LIMITER_RANGE`) and at
+  0.6 of the limit on a turbo car's launch, while the loops held a steady note (the Sierra's start: 3 s of it). The same share of
+  firings is now taken out of our loops (at most 0.75), by the rule, not the model's own count; another's bank has its own limiter.
+  No recording holds a limiter long enough to measure (11 cabins).
 - From outside (`mixer/open.rs`): 1.02 plays the engine at full level out to 40 m and nothing of the tyres past it, so a car hardly comes
   or goes. Past 7 m (the chase camera, which keeps its level) every part of the car falls by distance^0.8, the air takes the top off
   (4 kHz at 100 m), and thrown stones land where the car was, 0.45 s later on average. In 13 spectators' clips

@@ -5,8 +5,10 @@
 
 pub(crate) mod engine;
 
+use rbr_engine::ecu;
 use rbr_recording::sound::{NgpSound, Sound};
 
+use crate::default_bank::EngineParams;
 use crate::extras::Extra;
 use crate::tyre;
 use crate::voice::{Command, Loop, Material, Shot, WheelLoop};
@@ -34,9 +36,36 @@ pub struct Wheel {
     pub strut: f32,
 }
 
+/// The engine's firings, a second, and the share of them its control unit drops.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Firing {
+    pub hz: f32,
+    pub cut: f32,
+}
+
+/// Standing, a launch control holds a turbo car's engine at a share of its limit under this speed, m/s.
+const LAUNCH_SPEED: f32 = ecu::START_BODY as f32;
+/// The throttle under which nothing fires that a limiter could drop.
+const FIRES: f32 = 0.05;
+
+impl Firing {
+    /// The `sound`'s engine by its control unit's rule (`rbr_engine::ecu`): from none to all of the firings over the last
+    /// [`ecu::LIMITER_RANGE`] rpm under the limit.
+    fn new(sound: &Sound, engine: &EngineParams) -> Firing {
+        let rpm = sound.engine_f32(0) * 60.0 / std::f32::consts::TAU;
+        let cut = |limit: f32| ((rpm - limit) / ecu::LIMITER_RANGE as f32 + 1.0).clamp(0.0, 1.0);
+        let start = engine.max_rpm * ecu::START_RPM as f32;
+        let standing = engine.turbo && sound.speed.abs() < LAUNCH_SPEED && rpm < start + ecu::LIMITER_FUEL as f32;
+        let cut = if standing { cut(start) } else { cut(engine.max_rpm) };
+        let fires = sound.engine_f32(1) > FIRES;
+        Firing { hz: rpm / 120.0 * engine.cylinders as f32, cut: if fires { cut } else { 0.0 } }
+    }
+}
+
 /// What the cabin's sound takes from a step.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Step {
+    pub firing: Firing,
     /// The car's speed, m/s.
     pub speed: f32,
     /// The gearbox and the final drive.
@@ -50,7 +79,8 @@ const COAST: f32 = 0.35;
 const SYNCHRO: f32 = 0.3;
 
 impl Step {
-    pub fn new(sound: &Sound, ngp: &NgpSound, synchro: bool) -> Step {
+    /// From a car with synchromesh or without, whose `engine` plays our loops (`None`: another's sound).
+    pub fn new(sound: &Sound, ngp: &NgpSound, synchro: bool, engine: Option<&EngineParams>) -> Step {
         let d = |i: usize| sound.drivetrain_f32(i);
         let gears = if synchro { SYNCHRO } else { 1.0 };
         let coast = COAST * (1.0 - sound.engine_f32(1).clamp(0.0, 1.0));
@@ -59,6 +89,7 @@ impl Step {
             Mesh { teeth_hz: shaft_hz * teeth as f32, shaft_hz, load: (load / cap).clamp(coast, 1.0) * gears }
         };
         Step {
+            firing: engine.map(|e| Firing::new(sound, e)).unwrap_or_default(),
             speed: sound.speed.abs(),
             meshes: [
                 mesh(d(0), sound.drivetrain[1], d(6), ngp.gear_load_cap),
@@ -107,14 +138,31 @@ mod tests {
         sound.drivetrain[1] = 20;
         sound.drivetrain[6] = 300f32.to_bits();
         let ngp = NgpSound { gear_load_cap: 600.0, diff_load_cap: 6000.0, ..NgpSound::default() };
-        let [gears, diff] = Step::new(&sound, &ngp, false).meshes;
+        let [gears, diff] = Step::new(&sound, &ngp, false, None).meshes;
         assert!((gears.teeth_hz - 2000.0).abs() < 0.1 && (gears.shaft_hz - 100.0).abs() < 0.01);
         assert_eq!((gears.load, diff.load), (0.5, 0.0));
-        assert_eq!(Step::new(&sound, &ngp, true).meshes[0].load, 0.5 * SYNCHRO);
+        assert_eq!(Step::new(&sound, &ngp, true, None).meshes[0].load, 0.5 * SYNCHRO);
         // Off the throttle the teeth's other side.
         sound.engine[1] = 0f32.to_bits();
         sound.drivetrain[6] = 0f32.to_bits();
-        assert_eq!(Step::new(&sound, &ngp, false).meshes[0].load, COAST);
+        assert_eq!(Step::new(&sound, &ngp, false, None).meshes[0].load, COAST);
+    }
+
+    #[test]
+    fn a_limiter_drops_firings_over_its_last_200_rpm() {
+        let engine = EngineParams { cylinders: 4, boxer: false, idle_rpm: 1000.0, max_rpm: 7600.0, turbo: true };
+        let cut = |rpm: f32, throttle: f32, speed: f32| {
+            let mut sound = Sound { speed, ..Sound::default() };
+            sound.engine[0] = (rpm * std::f32::consts::TAU / 60.0).to_bits();
+            sound.engine[1] = throttle.to_bits();
+            Firing::new(&sound, &engine)
+        };
+        assert!((cut(7500.0, 1.0, 30.0).cut - 0.5).abs() < 1e-3);
+        assert_eq!((cut(7300.0, 1.0, 30.0).cut, cut(7600.0, 0.0, 30.0).cut), (0.0, 0.0));
+        assert!((cut(7500.0, 1.0, 30.0).hz - 250.0).abs() < 0.01);
+        // On the line the launch control holds it at six tenths of the limit; free of it, it revs on.
+        assert!((cut(4500.0, 1.0, 0.0).cut - 0.7).abs() < 1e-3);
+        assert_eq!((cut(4500.0, 1.0, 5.0).cut, cut(6000.0, 1.0, 0.0).cut), (0.0, 0.0));
     }
 
     #[test]
