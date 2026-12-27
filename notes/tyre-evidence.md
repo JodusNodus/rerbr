@@ -1986,6 +1986,8 @@ traces byte-identical). Runs and scripts outside the repository. ngp / experimen
 - Snowbanks (0.1.47): `Snowwall` and `Snowwall_Bottom` (62, 88) cost a wheel 0.15 of its load over road snow's 0.015
   (`rbr-world` `SNOWBANK_RESISTANCE`): a leading tyre in 37.5 cm of snow 0.174, 0.05-0.08 in 18-22 cm (CRREL 95-7, Table 3); NGP
   about 0.28. The six retail snow stages' wheel tracks lie 0.6-9 % on them along the drive line, 25-39 % at 2 m off it.
+- The rolling radius, 3.05/2π of the diameter, against a car: a works Sierra 4x4 did about 135 mph at 7500 rpm in seventh (Motor Sport, May
+  1991); on it ours does 134.0, on the free radius 138.0.
 - The resistance holds to 0.1 m/s (0.5 until 0.1.46), so a car no longer creeps at 0.3 m/s on a slope that should hold it.
 
 ## The fall past the side peak
