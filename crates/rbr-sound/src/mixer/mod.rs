@@ -1257,6 +1257,7 @@ impl Mixer {
             echoes.add(&self.scratch, rate, false, far, rpm, [false; 2], Some(roadside), out, || ECHO);
         }
         if let Some(open) = &mut self.open {
+            open.bare(&mut layer);
             open.air(1, &mut layer);
         }
         if let Some(stage) = &mut stage {

@@ -116,6 +116,8 @@ cars' road and wind too; the tyre loops added it again, as loud as the engine fr
   (4 kHz at 100 m), and thrown stones land where the car was, 0.45 s later on average. In 13 spectators' clips
   (`~/rerbr-dev/references/trackside`, `passby.py`) a pass is 11 to 19 dB down 2 s before and after it, 14 to 21 at 3 s; the trackside
   camera on four drives had 0 to 6 passes in 70 s that rise 5 dB, now 11 or 12, 8 to 13 dB down at 2 s.
+- Outside the engine gets its top back (`Open::bare`), as the loops are brought to a cabin's: in ten spectators' clips (`tone.py`) a passing
+  car has -15 -18 -25 dB of the whole at 2, 4, 8 kHz, ours had -16 -22 -28, now -15 -19 -24; 250 Hz to 1 kHz agree within 2 dB.
 - Cost: the mixer from 12-16 to 23-28 ms a second of audio. With positional sound the wheels and gears play from their places.
 
 ## Faithful and ours

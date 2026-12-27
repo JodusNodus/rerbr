@@ -13,6 +13,10 @@ pub(super) const NEAR: f32 = 7.0;
 const FALL: f32 = 0.8;
 /// The air's low-pass is this many Hz, over the distance in m.
 const AIR: f32 = 4.0e5;
+/// Outside no body stands between the engine and the ear: what it has over [`BARE_FROM`] Hz is raised by this much of itself, as our
+/// loops have a cabin's top.
+const BARE: f32 = 1.0;
+const BARE_FROM: f32 = 3500.0;
 
 pub(super) fn gain(distance: f32) -> f32 {
     (NEAR / distance.max(NEAR)).powf(FALL)
@@ -51,6 +55,8 @@ pub(super) struct Open {
     ground: [Struck; 2],
     /// The air's filter for the tyres and for the engine.
     air: [[f32; 2]; 2],
+    /// The engine under [`BARE_FROM`].
+    bare: [f32; 2],
 }
 
 impl Open {
@@ -65,6 +71,7 @@ impl Open {
             noise: Noise(0x4d2a_91c3),
             ground: [0x1b56_c4e9, 0x68e3_1da4].map(|seed| Struck::new(rate, &GROUND, seed)),
             air: Default::default(),
+            bare: [0.0; 2],
         }
     }
 
@@ -77,6 +84,17 @@ impl Open {
         let more = step.wheels.iter().map(thrown).sum::<f32>() * STEP;
         self.stones += more;
         self.loud += more * gain(distance) * volume;
+    }
+
+    /// Gives the engine's `layer` the top a cabin keeps from it.
+    pub(super) fn bare(&mut self, layer: &mut [[f32; 2]]) {
+        let k = 1.0 - (-std::f32::consts::TAU * BARE_FROM / self.rate).exp();
+        for frame in layer {
+            for (low, s) in self.bare.iter_mut().zip(frame) {
+                *low += (*s - *low) * k;
+                *s += (*s - *low) * BARE;
+            }
+        }
     }
 
     /// Takes the top off a layer of the car (0 the tyres, 1 the engine).
@@ -148,6 +166,18 @@ mod tests {
         power(&mut open, 5.0);
         assert!(power(&mut open, 0.3) < near / 100.0);
         assert!(power(&mut thrown_at(200.0), 0.3) < near / 20.0);
+    }
+
+    #[test]
+    fn outside_the_engine_has_its_top() {
+        let raised = |hz: f32| {
+            let mut layer: Vec<[f32; 2]> =
+                (0..4410).map(|i| [(i as f32 * std::f32::consts::TAU * hz / RATE as f32).sin(); 2]).collect();
+            Open::new(RATE).bare(&mut layer);
+            10.0 * (layer[441..].iter().map(|f| f[0].powi(2)).sum::<f32>() / 3969.0 * 2.0).log10()
+        };
+        let [low, middle, top] = [500.0, 4000.0, 8000.0].map(raised);
+        assert!(low < 0.5 && (3.0..5.0).contains(&middle) && (4.0..6.1).contains(&top), "{low} {middle} {top}");
     }
 
     #[test]
