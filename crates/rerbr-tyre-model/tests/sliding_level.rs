@@ -30,11 +30,10 @@ fn settled_on(grip: f32, wetness: f32, load: f32, speed: f32, degrees: f32, brak
         surface: Surface {
             class: [2, 2],
             blend: 0.0,
-            friction: grip,
-            wetness,
-            soil_depth: 0.0,
+            friction: [grip; 2],
+            wetness: [wetness; 2],
+            soil_depth: [0.0; 2],
             water_depth: None,
-            hard: [false; 2],
             resistance: 0.0,
         },
     };

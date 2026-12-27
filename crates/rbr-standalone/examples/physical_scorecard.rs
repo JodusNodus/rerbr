@@ -82,7 +82,7 @@ impl Rig {
             let mut w = self.fresh();
             self.speed = speed;
             let mut x = self.input(&*w, 4000., deg, 0., 0.);
-            x.surface.wetness = water;
+            x.surface.wetness = [water; 2];
             for _ in 0..720 * seconds {
                 w.contact(&x);
             }
@@ -180,9 +180,9 @@ fn main() -> Result<(), String> {
     let tyres = catalogue::sized(&spec, kind, surface, None)?;
     let road = Surface {
         class: [m.class; 2],
-        soil_depth: depth.unwrap_or(m.soil_thickness()),
-        friction: m.friction_static(),
-        wetness,
+        soil_depth: [depth.unwrap_or(m.soil_thickness()); 2],
+        friction: [m.friction_static(); 2],
+        wetness: [wetness; 2],
         ..Default::default()
     };
     let pressure = tyres[0].pressure_kpa;
@@ -200,7 +200,7 @@ fn main() -> Result<(), String> {
     let tq = Rig { tyres: raised, ..t };
     println!(
         "# physical {name} kind {kind} pressure_kpa {pressure} speed {speed} tag {tag} soil {} water {wetness}",
-        road.soil_depth
+        road.soil_depth[0]
     );
     metrics::measure(t, tq, speed, wetness);
     Ok(())

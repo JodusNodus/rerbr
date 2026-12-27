@@ -61,10 +61,9 @@ on soil, NGP's sweep against it).
   1.3 times the free rolling peak (on gravel `gravel_berm`'s share of the rise, the layer's depth over 5 cm: 1.05 at 9
   mm, 1.09 at 15 mm, 1.18 at 30 mm), against the sliding velocity (with the friction); between the full slide and 0.8 it
   stays at the peak. The braking slip takes the speed floored at 0.5 m/s, so the berm fades out at standstill. No berm
-  when driving. On snow (surface class 3, by its share in the blend, `loose::class_share`) none (`SNOW_PLOUGH` 1.0,
-  "Snow's berm on the rally roads" in [Real stage telemetry (WRC, snow)](#real-stage-telemetry-wrc-snow)); in a blend
-  each share takes its own rise (`loose::berm_rise`, linear in the shares since 2026-11-14: before, gravel's depth
-  factor also scaled the snow share's, 0.104 for 0.055 at half snow, half 15 mm gravel). The force along the wheel on
+  when driving. On snow (surface class 3) none (`SNOW_PLOUGH` 1.0,
+  "Snow's berm on the rally roads" in [Real stage telemetry (WRC, snow)](#real-stage-telemetry-wrc-snow)); on two
+  materials at once each has its own rise. The force along the wheel on
   snow builds in two stages
   (`loose::SNOW_HELD_LEVEL`, "Snow's shape along the wheel" in [Real stage telemetry (WRC,
   snow)](#real-stage-telemetry-wrc-snow)).
@@ -487,8 +486,8 @@ loose layer (labels as above):
   probe (4 kN, 15 m/s): α90 / C_α/Fz dry 8.0° / 11.2, 10.25° / 9.1 (15 mm), 11.0° / 8.4, 13.25° / 7.2 (22.5 mm),
   14.25° / 6.6; wet (WaterFactor 1) 12.0° / 7.8, 15.25° / 6.2, 16.75° / 5.8, 19.75° / 4.8, 21.0° / 4.5; ngp 7.5° / 9.1
   on every depth. Caveat: Croft-White's ~12° is a wet road, ~8° dry by our weak wet/dry ratio, so a dry gravel
-  road's α90 is 8-12° and the anchors inside that span are ours. A gravel edge blended with grass (30 mm) takes the
-  blend's thickness: a softer verge.
+  road's α90 is 8-12° and the anchors inside that span are ours. A gravel edge blended with grass keeps
+  its own thickness (since 0.1.53).
 - Depth shares along the driveline (lab `surface_across DATA STAGE driveline`, every 2 m, the blend's weights, `.mat`
   new dry; the driveline gives RSF 345 40/60 % shallow/deep, 14.1 mm against the autopilot line's 37/63 %, 14.3 mm),
   shallow 9-15 / deep 17.5-22.5 / deeper 25-30 mm of the gravel: retail 24 gravel stages (133 km) 33 / 48 / 19 %

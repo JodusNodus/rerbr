@@ -152,11 +152,10 @@ fn input(load: f32, radius: f32, alpha_deg: f32, kappa: f32) -> Input {
         surface: Surface {
             class: [2, 2],
             blend: 0.0,
-            friction: 1.15,
-            wetness: 0.0,
-            soil_depth: 0.0,
+            friction: [1.15; 2],
+            wetness: [0.0; 2],
+            soil_depth: [0.0; 2],
             water_depth: None,
-            hard: [false; 2],
             resistance: 0.0,
         },
     }

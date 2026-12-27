@@ -106,11 +106,15 @@ Fiesta Rally2 on flat pads, before → after:
 
 ## Where two grounds meet
 
-Open, for the owner. A hit's two materials give one blended friction, which every ground's row then scales by, so a tyre is
-overrated on a mix of a ground that suits it and one that does not: half ice, half packed snow, the dry tarmac tyre brakes with
-more than on the snow alone. Each half on its own friction and row, as the two halves of a kerb, would mend it. At half and
-half that changes: a tarmac tyre on a wet grass verge +13 % braking, on a dry one +9 %; a gravel tyre half on tarmac −6 %
-sideways; studs between tarmac and snow −6 %, between snow and ice −1 to −3 %; gravel to grass, dirt or rough ground 1 %.
+A wheel on two materials is two tyres side by side (`Brush::contact`, since 0.1.53), each with its share of the load and
+its own ground's friction, grip row, wetness, soil depth and force law. No tyre straddling an edge has been measured: that
+the shares add is ours. So a mix never holds more or less than its two grounds do alone
+(`on_two_grounds_at_once_a_tyre_is_between_what_it_is_on_each`: every type, every pair).
+
+Before, one blended friction scaled both rows, which put a tenth of the mixes over the better ground or under the worse one.
+At half and half, sliding at 8° or braking at 15 % slip, the change is: a tarmac tyre on a grass verge +5 to +13 %, a gravel
+tyre half on tarmac −1 to −3 %, gravel to dirt or grass +1 to +4 %, studs between snow and ice +1 to +2 % (locked +9 %),
+a tarmac tyre between ice and snow or soil up to −52 %. On one material nothing changed.
 
 ## Not covered
 

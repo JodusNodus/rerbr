@@ -254,11 +254,10 @@ pub fn plane_surface() -> Surface {
     Surface {
         class: [rerbr_car_physics::defaults::PLANE_TAG; 2],
         blend: 0.0,
-        friction: rerbr_car_physics::defaults::PLANE_FRICTION_STATIC,
-        wetness: 0.0,
-        soil_depth: 0.0,
+        friction: [rerbr_car_physics::defaults::PLANE_FRICTION_STATIC; 2],
+        wetness: [0.0; 2],
+        soil_depth: [0.0; 2],
         water_depth: None,
-        hard: [false; 2],
         resistance: 0.0,
     }
 }

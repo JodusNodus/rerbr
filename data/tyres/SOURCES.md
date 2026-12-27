@@ -69,7 +69,7 @@ One row a ground, dry and wet where the ground is both, and every number is the 
 | `ice` | 116 | road tyres without studs 0.09-0.12; studs 0.77: 90-100 N a road stud (VTI 966) times 20-25, one car's lap times, and a WRC engineer who puts it over a gravel tyre's on gravel | inferred |
 
 - `studded`: the ice row is the studs' for the most part, so an ice of another friction adds only what it gives the rubber.
-- Where two materials meet, the rows go by their shares, at the hit's one blended friction. That overrates a tyre where one ground suits it and the other does not (open, `notes/tyre-realism.md`).
+- Where two materials meet, each has its own row and friction for its share of the load (`notes/tyre-realism.md` "Where two grounds meet").
 - On hard ground a row is where the friction law starts; the peak a sweep reads is a few per cent under it (`tests/tyre_ranges.rs` prints the peaks).
 - Until 0.1.49 the same levels were a base friction times a factor per NGP class times corrections in `loose.rs` (`GRAVEL_LATERAL` 1.10, `GRAVEL_LONGITUDINAL` 0.9, `SNOW_LATERAL` 0.878, `SNOW_LONGITUDINAL` 0.782, `SNOW_DRIVING` 0.85, `PLOUGH` 1.3); the rows are their product, so older notes name those.
 
