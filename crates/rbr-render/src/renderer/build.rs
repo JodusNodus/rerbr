@@ -175,18 +175,9 @@ impl Renderer {
         let mut dial_targets = BTreeMap::new();
         let mut dial_bases: Vec<(&str, &[u8], wgpu::TextureView)> = Vec::new();
         let mut glows = BTreeMap::new();
-        // `RERBR_NO_TERRAIN_DETAIL` leaves the terrain detail out (A/B timing; `terrain_detail`). Its windows over the
-        // machine's threads: one after another they took 0.5 s of the load on 580.
+        // `RERBR_NO_TERRAIN_DETAIL` leaves the terrain detail out (A/B timing; `terrain_detail`).
         let detail = if std::env::var_os("RERBR_NO_TERRAIN_DETAIL").is_none() {
-            let dds: Vec<_> = (stage.textures.iter())
-                .filter_map(|(&key, texture)| match texture.image.as_ref()? {
-                    Image::Dds(bytes) => Some((key, bytes)),
-                    _ => None,
-                })
-                .collect();
-            let windows =
-                in_parallel(&dds, |&(key, bytes)| Some((key, terrain_detail::window(&dds::parse(bytes).ok()?)?)));
-            windows.into_iter().flatten().collect()
+            terrain_detail::windows(stage)
         } else {
             BTreeMap::new()
         };
