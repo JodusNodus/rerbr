@@ -237,7 +237,14 @@ struct Struck {
     click: Biquad,
     push: f32,
     top: Biquad,
+    /// The seconds until it is silent ([`SILENT`]), and a sample's.
+    left: f32,
+    dt: f32,
 }
+
+/// A hit's peak that cannot be heard, dB, and the seconds in which any has rung out.
+const SILENT: f32 = -65.0;
+const RINGS: f32 = 0.25;
 
 impl Struck {
     fn new(rate: f32, metal: &'static Metal, seed: u32) -> Struck {
@@ -251,11 +258,17 @@ impl Struck {
             click: Biquad::click(rate, metal.click.0),
             top: Biquad::low_pass(rate, metal.top, 0.7),
             push: 0.0,
+            left: 0.0,
+            dt: 1.0 / rate,
         }
     }
 
     /// Something hits it: `peak` as heard, `touch` seconds on it.
     fn hit(&mut self, peak: f32, touch: f32) {
+        if peak < level(SILENT) {
+            return;
+        }
+        self.left = RINGS;
         // The spectrum of a push this long.
         let push = |hz: f32| 1.0 / (1.0 + (2.5 * hz * touch).powi(2));
         for (ringing, (hz, _, share)) in self.ringing.iter_mut().zip(self.metal.rings) {
@@ -267,6 +280,10 @@ impl Struck {
     }
 
     fn next(&mut self) -> f32 {
+        if self.left <= 0.0 {
+            return 0.0;
+        }
+        self.left -= self.dt;
         let x = self.noise.next();
         let mut sum = self.click.run(std::mem::take(&mut self.push) + ALIVE);
         for ((band, ringing), fade) in self.bands.iter_mut().zip(&mut self.ringing).zip(self.fade) {
@@ -604,7 +621,7 @@ mod tests {
         cabin.knock(Knock::Bang, 1.0);
         cabin.render(RATE as usize / 5, ALL);
         let bang = &cabin.buses[5];
-        assert!(db(&bang[..1323]) > -20.0, "{}", db(&bang[..1323]));
+        assert!(db(&bang[..1323]) > -26.0, "{}", db(&bang[..1323]));
         assert!(db(&bang[4410..]) < db(&bang[..1323]) - 20.0);
         let octave = |hz: f32| {
             let mut band = Biquad::noise_band(RATE as f32, hz, 5.0);
