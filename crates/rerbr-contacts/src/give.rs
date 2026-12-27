@@ -239,6 +239,44 @@ mod tests {
         }
     }
 
+    /// A square trunk of the ground mesh, 0.31 m a side with a corner to the car, as the Playground's stand, wound to look
+    /// outwards or inwards.
+    fn trunk([x, y]: [f32; 2], outwards: bool) -> Vec<[[f32; 3]; 3]> {
+        let ring = [[x - 0.22, y], [x, y - 0.22], [x + 0.22, y], [x, y + 0.22]];
+        (0..4)
+            .flat_map(|k| {
+                let at = |k: usize, z: f32| [ring[k % 4][0], ring[k % 4][1], z];
+                let [a, b, c, d] = [at(k, -0.5), at(k + 1, -0.5), at(k + 1, 3.0), at(k, 3.0)];
+                [[a, c, b], [a, d, c]]
+            })
+            .map(|[a, b, c]| if outwards { [a, b, c] } else { [a, c, b] })
+            .collect()
+    }
+
+    #[test]
+    fn a_trunk_of_the_ground_mesh_stops_what_hits_it_and_leaves_what_passes_it() {
+        let at = Vec3::new(0.0, 0.0, 1.0);
+        for speed in [3.0, 10.0, 20.0] {
+            for aside in [0.0, 0.1, 0.3, 0.6] {
+                let ground = trunk([aside, 3.0], true);
+                let start = car(at, Vec3::Y * speed);
+                let (body, ..) = drive(start, &ground, &Scenery::default(), 1.0 / 720.0, 1.0);
+                // Its front met the bark at 0.8 m and gives 0.4 m to an edge; it may rest there, hooked by a corner it cannot turn.
+                assert!(body.v.y < 0.2 && body.cg.y < 1.25, "{speed} m/s, {aside} m aside: {} {}", body.cg, body.v);
+            }
+            // Its side is 0.9 m of the middle: it passes 2 to 24 cm clear of the bark. The bark is not to draw it in, whichever
+            // way it is wound (it did from 25 cm where wound inwards: the car hung in the tree).
+            for clear in [0.02, 0.1, 0.24] {
+                for outwards in [true, false] {
+                    let ground = trunk([0.9 + 0.22 + clear, 3.0], outwards);
+                    let (body, ..) = drive(car(at, Vec3::Y * speed), &ground, &Scenery::default(), 1.0 / 720.0, 1.5);
+                    assert_eq!(body.v, Vec3::Y * speed, "{clear} m clear, outwards {outwards}");
+                    assert_eq!(body.cg.x, 0.0, "{clear} m clear, outwards {outwards}");
+                }
+            }
+        }
+    }
+
     /// A wall of 2 m panels along y, every other one standing `step` proud of the rest, whose front is `aside` of the
     /// middle: as hulls, or as faces of the ground.
     fn panels(aside: f32, step: f32, mesh: bool) -> (Scenery, Vec<[[f32; 3]; 3]>) {

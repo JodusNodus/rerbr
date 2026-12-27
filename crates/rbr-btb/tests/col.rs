@@ -45,7 +45,7 @@ fn built_cols_equal_the_plugin_caches() {
         let built = if track.name == "Kutemajarvi 1994" {
             col::build_with(track, rbr_btb::D3dx::Wine)
         } else {
-            col::build(track)
+            col::build_with(track, rbr_btb::D3dx::Windows)
         };
         if let (Ok(got), Some(dir)) = (&built, std::env::var_os("COL_DUMP")) {
             std::fs::write(PathBuf::from(dir).join(format!("{}.col", track.name)), got).unwrap();
