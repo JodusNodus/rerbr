@@ -11,6 +11,7 @@
  },
  "reference_load": 4000.0,
  "pressure_kpa": 230,
+ "rolling_over_free": 0.957,
  "brush": {
   "c_alpha": 22.9,
   "mu_ys": 1.196,
@@ -26,7 +27,7 @@
    1.0,
    0.95,
    0.75,
-   1.0,
+   1.2,
    1.08,
    1.0,
    0.97

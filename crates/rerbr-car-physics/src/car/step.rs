@@ -321,7 +321,6 @@ impl Car {
         let struck = gain * line.dot((centre + *r * self.wheels[i].give).cross(force) + on_knuckle);
         let w = &mut self.wheels[i];
         if !probe.on_ground {
-            w.steer_load_gain = 0.0;
             w.steer_parts = [0.0, 0.0, 0.0, 0.0, struck];
             return;
         }
@@ -332,13 +331,12 @@ impl Car {
         let patch = steer_patch(centre, axle, n, radius, centre - n * radius);
         let lever = |dir: Vec3| gain * moment_about_line(line, Vec3::ZERO, patch, dir);
         let fade = (w.v_forward / ROLLING_SPEED).abs().min(1.0);
-        w.steer_load_gain = lever(n);
         w.steer_parts = [
             fade * gain * line.dot(n) * tyre.moment_up,
             fade * lever(contact.left) * tyre.left,
             fade * (lever(contact.forward) * tyre.forward
                 + gain * moment_about_line(line, Vec3::ZERO, centre, contact.forward) * tyre.front_drag),
-            w.steer_load_gain * hub.tyre,
+            lever(n) * hub.tyre,
             struck,
         ];
     }

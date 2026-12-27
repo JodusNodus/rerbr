@@ -267,11 +267,6 @@ fn steering_keeps_its_levers_far_from_the_origin() {
         }
         car.displace([distance, distance, 0.0], [0.0; 3]);
         car.step(DT, &CarControl { steering: 0.18, ..Default::default() }, &mut FlatPlane);
-        let wheels = car.wheels();
-        for (i, gain) in car.steer_load_gains().into_iter().enumerate() {
-            assert_ne!(gain, 0.0);
-            assert_eq!(gain * wheels[i].load, car.steer_parts()[i][3]);
-        }
         car.steering().steering_torque
     };
     let near = corner(0.0);

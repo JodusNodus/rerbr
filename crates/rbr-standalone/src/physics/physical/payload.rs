@@ -49,7 +49,8 @@ pub struct Gearing {
 }
 
 impl Gearing {
-    pub fn of(spec: &rbr_car_spec::car::Car) -> Gearing {
+    /// `radii`: the radii the wheels roll on, m.
+    pub fn of(spec: &rbr_car_spec::car::Car, radii: [f32; 4]) -> Gearing {
         let final_drive = spec.driveline.final_drive.unwrap_or(1.0) as f32;
         let forward = spec.driveline.gear_ratios.iter().map(|r| *r as f32 * final_drive).collect();
         let reverse = spec.driveline.reverse_ratio.unwrap_or(0.0).abs() as f32 * final_drive;
@@ -58,11 +59,6 @@ impl Gearing {
             rbr_car_spec::Layout::Rwd => vec![2, 3],
             rbr_car_spec::Layout::Awd => vec![0, 1, 2, 3],
         };
-        let any_radius = spec.tyre_radius.unwrap_or(0.3) as f32;
-        let radii = std::array::from_fn(|i| {
-            let free = spec.tyres[i / 2].radius.map(|r| r as f32).filter(|r| *r > 0.0).unwrap_or(any_radius);
-            free * rerbr_tyre_model::wheel::ROLLING_OVER_FREE as f32
-        });
         let pinions = spec.driveline.gear_ratios.iter().map(|r| rest::pinion_teeth(*r)).collect();
         let reverse_pinion = spec.driveline.reverse_ratio.map_or(0, rest::pinion_teeth);
         Gearing { forward, reverse, driven, radii, pinions, reverse_pinion }

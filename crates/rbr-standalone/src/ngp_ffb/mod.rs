@@ -6,12 +6,12 @@ pub mod steer_parts;
 
 use std::cell::Cell;
 
-use rbr_ffb::surface_ffb::{self, CarInputs, Step, Texture};
+use rbr_ffb::surface_ffb::Texture;
 use rbr_physics::step::read;
 use rbr_physics::step::runner::Runner;
 use rbr_physics::wheel::layout::SteerTorque;
 
-use steer_parts::{parts, steps, vertical_lever};
+use steer_parts::{parts, steps};
 
 /// The steering torque from the front tyres with the mechanical trail `trail` (m), in the units of the car's
 /// filtered torque. Same value as before ([`read::tyre_torque`]): the
@@ -75,36 +75,11 @@ pub fn force(runner: &Runner, torque: f32) -> f32 {
     read::ffb_force(runner, torque)
 }
 
-/// What the texture reads of NGP's car: its sensitivity and forward speed.
-fn car_inputs(i: &read::FfbInputs) -> CarInputs {
-    CarInputs { max_torque: i.max_torque, forward_speed: i.forward_speed }
-}
-
 /// Folds into `texture` the adds `torques` kept since the last call, each step of `dt` s, on the car in `runner`.
 pub fn fold_texture(texture: &Texture, runner: &Runner, torques: &[SteerTorque], dt: f32) {
     let inputs = read::ffb_inputs(runner);
-    let (rack, car) = (inputs.rack_ratio, car_inputs(&inputs));
     for step in steps(torques) {
         let sum: f64 = step.iter().filter_map(parts).map(|p| p.longitudinal + p.vertical).sum();
-        let synthetic = |s: f64| step.iter().filter_map(|torque| synthetic_wheel(runner, torque, s)).sum::<f64>();
-        texture.step(Step { mesh: rack * sum as f32, synthetic: &|s| rack * synthetic(s) as f32 }, car, dt);
+        texture.step(inputs.rack_ratio * sum as f32, inputs.max_torque, dt);
     }
-}
-
-/// The synthetic profile's torque add for one steered wheel's `torque` at travelled distance `s`: the elevation at
-/// the wheel's roughness ([`read::synthetic_inputs`]) through the tyre's vertical stiffness (bounded by its load),
-/// through the same lever the physics vertical part uses (the steering axis's inclination) -- the two front wheels'
-/// difference is the net torque. None for a wheel off the ground, or without a stiffness or a load to work on.
-fn synthetic_wheel(runner: &Runner, torque: &SteerTorque, s: f64) -> Option<f64> {
-    if !torque.on_ground {
-        return None;
-    }
-    let lever = vertical_lever(torque)?;
-    let (stiffness, load, classes, blend, soil) = read::synthetic_inputs(runner, torque.wheel)?;
-    if stiffness.is_nan() || load.is_nan() || stiffness <= 0.0 || load <= 0.0 {
-        return None;
-    }
-    let g0 = surface_ffb::roughness(classes, blend, soil);
-    let change = surface_ffb::force_change(stiffness, surface_ffb::elevation(g0, s, torque.wheel as usize), load);
-    Some(lever * f64::from(change))
 }

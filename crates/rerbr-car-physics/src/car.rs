@@ -107,8 +107,6 @@ struct WheelState {
     on_ground: bool,
     /// Aligning moment about body up, front wheels (the steering read sums them).
     moment_up: f32,
-    /// Column torque per newton of normal load at the patch, including the linkage.
-    steer_load_gain: f32,
     /// Column contributions in FFB units (2π times N·m at the rim), positive right:
     /// aligning moment, lateral force, longitudinal force, normal load and the obstacles' push.
     steer_parts: [f32; 5],
@@ -278,12 +276,6 @@ impl Car {
     /// stands against the wheel. They add up to the steering torque.
     pub fn steer_parts(&self) -> [[f32; 5]; 2] {
         std::array::from_fn(|i| self.wheels[i].steer_parts)
-    }
-
-    /// The front wheels' column torque per newton of extra normal force at the patch,
-    /// for the road texture. Zero for a wheel off the ground.
-    pub fn steer_load_gains(&self) -> [f32; 2] {
-        std::array::from_fn(|i| self.wheels[i].steer_load_gain)
     }
 
     /// Each wheel's ground ray hit of the last step, world: point and normal (research tooling), 0 with no hit.

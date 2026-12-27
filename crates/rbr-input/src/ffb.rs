@@ -72,8 +72,8 @@ pub struct Options {
     /// force is always the line, whatever this says ([`Options::physical`]).
     pub tyres: bool,
     /// The ground's texture under the front tyres added to the force from the tyres (the launcher's Settings >
-    /// Experimental; `rbr-standalone --ffb-surface`, a trial); nothing without [`Options::tyres`] on NGP's drives,
-    /// on the physical car's alone.
+    /// Experimental; `rbr-standalone --ffb-surface`, a trial); nothing without [`Options::tyres`], and nothing on
+    /// the physical car.
     pub surface: bool,
     /// This drive is the physical car's (`--physics physical`; the viewer reads it from the live command, never the
     /// settings file): its force is always the tyres', a straight line ([`Model::linearity`]), and
@@ -187,7 +187,7 @@ impl Options {
 
 /// The wheel's force model (the launcher's Settings > Experimental, the pause menu's Force feedback page): NGP's
 /// force, or the front tyres' (`rbr-standalone --ffb-tyres`, each car's own levers) and the road's texture
-/// (`--ffb-surface`), that only with the tyres' (on the physical car, which has no other force, alone).
+/// (`--ffb-surface`), that only with the tyres' and not on the physical car, whose force has the road's bumps.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Model {
     pub tyres: bool,

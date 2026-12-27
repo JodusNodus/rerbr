@@ -2,11 +2,10 @@
 //! brush ([`crate::wheel::Brush`]) carries once it is given a rim ([`crate::wheel::Brush::with_flat`]); a tyre without
 //! one is the tyre as it was, bit for bit.
 //!
-//! **The rim.** The section height `h` is the outer radius less the rim's. The tyre's wall can be squeezed to a crushed
-//! layer between the rim's edge and the ground (the tread, the belt and the plies under the flange): `BOTTOM_MARGIN` of
-//! `h` (G: DOT 139's plunger test stops "when the plunger bottoms out against the rim", `gent-walter-2006` ch. 17; a
-//! low-profile tyre's crushed layer is 20-25 mm, a quarter of a 94 mm section). Past that deflection `d_b = (1 - margin) h`
-//! the crushed layer takes the load as a spring of [`RIM_OVER_TYRE`] times the tyre's own vertical stiffness (G: a
+//! **The rim.** The section height `h` is the outer radius less the rim's at the bead seat. The rim's edge stands
+//! [`FLANGE`] above the seat, and the tyre's wall can be squeezed to a crushed layer between it and the ground (the
+//! tread, the belt and the folded wall), [`CRUSHED_LAYER`]. Past that deflection `d_b = h - flange - layer` the crushed
+//! layer takes the load as a spring of [`RIM_OVER_TYRE`] times the tyre's own vertical stiffness (G: a
 //! confined rubber layer 20-25 mm thick under a flange line of about 0.1 m by 0.02 m at 20 MPa is 1.7 MN/m, 5 times a
 //! rally tyre's 0.37 MN/m). The wheel goes on rolling the length of the tyre's belt, which hardly stretches: its rolling
 //! radius falls by [`ROLLING_LOSS`] only, whatever its hub's height.
@@ -27,8 +26,12 @@ use crate::loose::Loose;
 use crate::pressure::Factors;
 use crate::wheel::{rolling_pressure, BrushCompound, Surface};
 
-/// The share of the section height the crushed layer keeps at the bottom of the rim's squeeze (G).
-pub const BOTTOM_MARGIN: f64 = 0.25;
+/// The height of a rim's flange over its bead seat, m ("rims have a constant flange height of 17.5mm", `gent-walter-2006`
+/// ch. 5).
+pub const FLANGE: f64 = 0.0175;
+/// The thickness of the crushed layer under the flange, m: a rallycross 225/640 D17 on a plate meets its rim at 57-62 mm
+/// of its 104 mm section (`kth-2015-rallycross-jump-simulation` Fig. 3, read off the plot), which leaves 25-30 mm.
+pub const CRUSHED_LAYER: f64 = 0.0275;
 /// The rolling radius a tyre loses with all its air: 0.9 % for 46 % of the pressure, 260 to 140 kPa, a passenger car's
 /// tyre ("The measurement of dynamic radii for passenger car tyre", fig. 3, IOP Conf. Ser. 252, 2017), carried on in a line.
 pub const ROLLING_LOSS: f64 = 0.02;
@@ -82,7 +85,7 @@ impl Flat {
 
     /// The deflection at which the rim's edge takes the load, m.
     pub fn bottom(&self, radius: f64) -> f64 {
-        (1.0 - BOTTOM_MARGIN) * self.section(radius)
+        (self.section(radius) - FLANGE - CRUSHED_LAYER).max(MIN_SECTION)
     }
 
     pub fn rim_stiffness(&self) -> f64 {
@@ -203,11 +206,13 @@ mod tests {
     }
 
     #[test]
-    fn the_rim_takes_the_load_at_three_quarters_of_the_section_and_the_pinch_grows_with_the_crush() {
+    fn the_rim_meets_the_ground_where_a_measured_one_does_and_the_pinch_grows_with_the_crush() {
         let f = flat();
-        let (radius, h) = (0.3226, 0.094);
-        assert!((f.bottom(radius) - 0.75 * h).abs() < 1e-12);
-        assert_eq!((f.rim_force(0.05, radius), f.pinch(0.05, radius, f64::INFINITY)), (0.0, 0.0));
+        let radius = 0.3226;
+        // The rallycross 225/640 D17 on a plate: 57-62 mm.
+        let bottom = Flat::new(0.2159, 160.0, 160.0, 270_000.0).bottom(0.320);
+        assert!((0.057..0.062).contains(&bottom), "{bottom}");
+        assert_eq!((f.rim_force(0.045, radius), f.pinch(0.045, radius, f64::INFINITY)), (0.0, 0.0));
         let (a, b) = (
             f.pinch(f.bottom(radius) + 0.01, radius, f64::INFINITY),
             f.pinch(f.bottom(radius) + 0.02, radius, f64::INFINITY),
