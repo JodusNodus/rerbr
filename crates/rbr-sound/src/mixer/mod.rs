@@ -299,6 +299,12 @@ pub fn speech_slot(queue: impl IntoIterator<Item = u32>, pri: u32) -> usize {
 const NOTE_PRIORITY: u32 = 0;
 const DAMAGE_PRIORITY: u32 = 2;
 
+/// How loud a wall beside the car sends a bank's engine back in the rally cabin's sound, as a gain on it: 11 dB down, for the
+/// 6 m of way there and back that the engine's own sound to the driver has not. Heard as from [`ECHO_FROM`] m, which lets it
+/// through up to 2 kHz: 1.02's 750 Hz in the car leave nothing of the swish.
+const ECHO: f32 = 0.28;
+const ECHO_FROM: f32 = 8.0;
+
 /// The mixer's layers, for [`Mixer::solo`]: the engine stream, its reflections, the named loops (whine, turbo,
 /// wind, siren, helicopter, cooler, grind), the tyre surface loops, the rumble and wetness, an FMOD bank's mix, the
 /// rain, the one-shots and the speech.
@@ -423,6 +429,8 @@ pub struct Mixer {
     open: Option<Box<Open>>,
     /// The engine's dropped firings, with the rally cabin's sound on.
     cuts: Option<Cuts>,
+    /// A bank's engine off the roadside, with the rally cabin's sound on: 1.02's own reflections hear 1.02's engine only.
+    echoes: Option<Reflections>,
     /// Gain move per sample, and the tyre loops' ([`TYRE_TIME`]).
     k: f32,
     tyre_k: f32,
@@ -580,6 +588,7 @@ impl Mixer {
             cabin: None,
             open: None,
             cuts: None,
+            echoes: None,
             k: 1.0 - (-1.0 / (GAIN_TIME * rate as f32)).exp(),
             tyre_k: 1.0 - (-1.0 / (TYRE_TIME * rate as f32)).exp(),
             scratch: Vec::new(),
@@ -798,6 +807,7 @@ impl Mixer {
                 Command::Cabin(step) => {
                     let volumes = [self.volumes.engine, self.volumes.tyres];
                     self.cuts.get_or_insert_with(|| Cuts::new(self.rate)).aim(step.firing);
+                    self.echoes.get_or_insert_with(Reflections::default);
                     let cabin = self.cabin.get_or_insert_with(|| Box::new(Cabin::new(self.rate)));
                     cabin.step(self.inside.then_some(step), volumes);
                     if self.inside {
@@ -1239,6 +1249,13 @@ impl Mixer {
         if let Some(cuts) = &mut self.cuts {
             cuts.run(&mut layer);
         }
+        if let (Some(echoes), Some(roadside)) = (self.echoes.as_mut().filter(|_| play[1]), &self.roadside) {
+            // The bank's mix is mono. Its engine's speed is not known here: the echo is a share of its level.
+            self.scratch.clear();
+            self.scratch.extend(layer.iter().map(|frame| frame[0]));
+            let (far, rpm) = (self.car_distance.max(ECHO_FROM), u32::MAX);
+            echoes.add(&self.scratch, rate, false, far, rpm, [false; 2], Some(roadside), out, || ECHO);
+        }
         if let Some(open) = &mut self.open {
             open.air(1, &mut layer);
         }
@@ -1407,6 +1424,43 @@ mod tests {
             retail.apply(&[Command::Inside(true), play(Extra::CabinWind), play(Extra::Thunder)]);
             assert!(retail.extra_loops.is_empty() && retail.extra_playing.is_empty());
         }
+    }
+
+    /// With the rally cabin's sound a wall on the left sends a bank's engine back on the left; open ground does not.
+    #[test]
+    fn a_wall_sends_the_banks_engine_back() {
+        use crate::reflections::{Roadside, Side};
+        let Some(data) = rbr_formats::data::Data::from_env() else { return };
+        let bank = CarBank::load_with(&data, 0, true).unwrap();
+        let samples = (0..44_100).map(|i| 8000.0 * (i as f32 * std::f32::consts::TAU / 100.0).sin()).collect();
+        let engine = LoopWaves { list: vec![Arc::new(Wave { rate: 44_100, samples })], bus: Some(0), cycles: None };
+        let (name, automations, pre, post) = <(String, Vec<_>, Vec<_>, Vec<_>)>::default();
+        let master = Bus { name, parent: None, volume_db: 0.0, automations, pre, post };
+        let heard = |layer: usize, rally: bool, size: f32| {
+            let mut mixer = Mixer::new(&bank, 44_100, 1.0);
+            mixer.solo = Some(layer);
+            mixer.set_fmod(vec![engine.clone()], Vec::new(), std::slice::from_ref(&master));
+            let wall = Side { distance: 3.0, size, hardness: 1.0 };
+            let roadside = Roadside { sides: [wall, Side::default()], ..Roadside::default() };
+            mixer.apply(&[
+                Command::Inside(true),
+                Command::FmodLoop { slot: 0, gain: 1.0, pitch: 1.0, outside: false },
+                Command::Roadside(Some(roadside)),
+            ]);
+            if rally {
+                mixer.apply(&[Command::Cabin(crate::cabin::Step::default())]);
+            }
+            let mut out = vec![[0.0; 2]; 44_100];
+            mixer.render(&mut out);
+            [0, 1].map(|side| (out[22_050..].iter().map(|f| f[side].powi(2)).sum::<f32>() / 22_050.0).sqrt())
+        };
+        let layer = |name: &str| LAYERS.iter().position(|l| *l == name).unwrap();
+        let [engine, _] = heard(layer("fmod"), true, 1.0);
+        let [left, right] = heard(layer("reflections"), true, 1.0);
+        let down = 20.0 * (left / engine).log10();
+        assert!((-13.0..-10.0).contains(&down) && right == 0.0, "{down} {right}");
+        assert_eq!(heard(layer("reflections"), true, 0.0), [0.0; 2]);
+        assert_eq!(heard(layer("reflections"), false, 1.0), [0.0; 2]);
     }
 
     /// Our set's stones play in the car and the retail ones outside; the rattle has a voice in our set only.

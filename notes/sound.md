@@ -102,11 +102,15 @@ cars' road and wind too; the tyre loops added it again, as loud as the engine fr
 - The engine and what is synthesised are raised by 1.5 dB (`cabin::RAISED`), as four drives came out 1.0 to 2.2 LU under the game's sound.
 - Off the throttle our loops are raised 3 dB more (`cabin/engine.rs` `OVERRUN`, not the idle): 24 clips lose 0.5 dB in the 0.3 s after the
   driver lifts to brake (`lifts.py`, only where the engine's lines are clear), our four drives lost 3, now 1. Not all the way, as a camera that
-  levels its gain may hide some of it. The four are now 0.1 to 0.6 LU under the game's sound.
+  levels its gain may hide some of it. The four are now 0 to 0.5 LU under the game's sound.
 - The limiter (`mixer/cuts.rs`): our engine model drops single firings over the last 200 rpm (`rbr_engine::ecu::LIMITER_RANGE`) and at
   0.6 of the limit on a turbo car's launch, while the loops held a steady note (the Sierra's start: 3 s of it). The same share of
   firings is now taken out of our loops (at most 0.75), by the rule, not the model's own count; another's bank has its own limiter.
   No recording holds a limiter long enough to measure (11 cabins).
+- The roadside sends our cars' engine back (`mixer/mod.rs` `ECHO`): the reflections of "Engine" below hear 1.02's engine only, which is silent
+  with a bank, so a wall did nothing to them. The same probe and taps, a wall within 5 m 11 dB under the engine and heard up to 2 kHz: beside
+  Luceram's rock the echo is 12 to 17 dB under it, on Puy du Lac's open road 28 and less, on the wall's side. The level is reckoned from the
+  6 m there and back; no recording tells what was beside the road.
 - From outside (`mixer/open.rs`): 1.02 plays the engine at full level out to 40 m and nothing of the tyres past it, so a car hardly comes
   or goes. Past 7 m (the chase camera, which keeps its level) every part of the car falls by distance^0.8, the air takes the top off
   (4 kHz at 100 m), and thrown stones land where the car was, 0.45 s later on average. In 13 spectators' clips
