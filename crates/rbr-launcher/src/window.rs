@@ -438,6 +438,11 @@ impl ApplicationHandler for App {
         }
     }
 
+    /// The window goes while the event loop's Wayland connection is open: egui's clipboard thread uses it as it ends.
+    fn exiting(&mut self, _: &ActiveEventLoop) {
+        self.gfx = None;
+    }
+
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
         // Out of `self` while it draws, so that the pages can load the form.
         let Some(mut gfx) = self.gfx.take() else {

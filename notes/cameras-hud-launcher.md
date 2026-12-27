@@ -178,6 +178,8 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   usable NGP 7.4.778 (`Form::find_ngp_problem`: no archive, or its DLL) the drives run on Experimental (Physical)
   (`Form::drive_physics`), the saved choice kept for when it is there; only `--physics ngp` is then refused. What blocks a
   drive (`Form::lacks`) is no car or no stage, with Get cars… or Get stages…. The launch footer names the physics.
+- The window's state goes in `App::exiting`, not after `run_app`: egui's clipboard thread uses the event loop's Wayland
+  connection as it ends, and closing the launcher crashed (#39, 2026-12-27; 3 of 3 closes under sway, none since).
 - Settings > General > Physics offers NGP 7 (default) and Experimental (Physical). The launcher saves
   `[launcher] physics = ngp` or `physical`. `Settings::parse` migrates the former switch's `experimental`,
   `experimental-brush` and `experimental-path` to `physical`. Existing recordings retain their original profiles.
