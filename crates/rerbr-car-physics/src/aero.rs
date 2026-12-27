@@ -49,14 +49,7 @@ impl Aero {
 /// centre point (ISO-frame points relative the centre of gravity, supplied by the caller). `v_forward` is
 /// the car's speed along its forward axis and `v_left` along its left axis, m/s; `r` rotates ISO to world. Returns (force, torque) at the
 /// centre of gravity, world.
-pub fn forces(
-    aero: &Aero,
-    v_forward: f32,
-    v_left: f32,
-    r: &Mat3,
-    _pos_cg: Vec3,
-    axle_points_iso: [Vec3; 2],
-) -> (Vec3, Vec3) {
+pub fn forces(aero: &Aero, v_forward: f32, v_left: f32, r: &Mat3, axle_points_iso: [Vec3; 2]) -> (Vec3, Vec3) {
     let fwd_world = *r * Vec3::X;
     let down_world = *r * (-Vec3::Z);
     let drag = -0.5 * defaults::AIR_DENSITY * aero.cd_a * v_forward * v_forward.abs();
@@ -92,11 +85,11 @@ mod tests {
         let a = Aero::build(&car(Source::Ac)).with_body(4.0, 1.4);
         let r = Mat3::IDENTITY;
         let pts = [Vec3::ZERO; 2];
-        let (f, _) = forces(&a, 30.0, 0.0, &r, Vec3::ZERO, pts);
+        let (f, _) = forces(&a, 30.0, 0.0, &r, pts);
         assert_eq!(f.x, -0.5 * defaults::AIR_DENSITY * a.cd_a * 900.0);
         assert_eq!(f.y, 0.0);
         // Sliding sideways at 20 m/s to the left: a drag to the right of 1.1 x 0.75 x 4 x 1.4 = 4.62 m² at q.
-        let (f, _) = forces(&a, 0.0, 20.0, &r, Vec3::ZERO, pts);
+        let (f, _) = forces(&a, 0.0, 20.0, &r, pts);
         assert!((a.side_cd_a - 4.62).abs() < 1e-4);
         assert!((f.y + 0.5 * 1.225 * 4.62 * 400.0).abs() < 0.5 && f.x == 0.0, "{f:?}");
     }
