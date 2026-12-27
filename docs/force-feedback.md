@@ -55,9 +55,8 @@ steering axis, which the force from the tyres leaves out. They are added at 5-30
 hitting a rock kicks the wheel without slamming it to full force. ReRBR's own physical car already carries the bumps in
 its steering force, so it has no such switch.
 
-Gravel and grass are about three times as rough as tarmac and snow, so the texture also tells you when a front wheel
-leaves the tarmac or drops onto the verge, where it has about half the grip. It does nothing unless "From the tyres" is
-on. If the wheel's smoothing setting is high, it smooths the texture away too.
+NGP's gravel is two to five times as rough as its tarmac, so the two feel apart. The switch does nothing unless "From the
+tyres" is on. If the wheel's smoothing setting is high, it smooths the texture away too.
 
 ## Why AC EVO's shape fits
 

@@ -10,7 +10,6 @@ them. Reports and readings: `~/rerbr-dev/references/hunt-2026-12/<area>/`; sourc
 | --- | --- | --- |
 | Gravel braking force against slip, Finland 2022 at 3-6 / 6-10 / 10-15 % | 0.49 / 0.61 / 0.68 g | 0.45 / 0.60 / 0.72 g (three cars, RSF 524) |
 | Its shape past that | no peak, no fall to 65 % of slip (ten gravel rallies) | none (loose-v1) |
-| Studs on snow, saturated | 0.70-0.74 g at 60-100 km/h, downforce included (Sweden 2022-23) | 0.61-0.67 of the load by depth |
 | Tarmac braking at 3-6 % of slip | 0.92-1.06 g (Catalunya 2022) | 0.95 g (three cars, RSF 504) |
 | Tyre's vertical stiffness | two rallycross tyres on a plate (KTH 2015) | 9 % under to 2 % over |
 | CG height, cars on their gravel setups | 0.51-0.54 m (208 R2, Starlet, Favorit) | the packs' 0.47-0.55 |
@@ -29,6 +28,12 @@ The packs' springs are 10-36 % off their makers' base sheets either way, inside 
   paces with two cars: none cut at the slow pace before or after, 3 against 6 over the six runs.
 - One rolling radius for every tyre: now by type (`data/tyres/SOURCES.md`). Gravel gearing is 1.4 % shorter, tarmac 0.8 %
   longer.
+- Studded tyres on snow had the middle of the measured range; since 0.1.49 its upper end, 9 % more (`notes/tyre-realism.md`).
+- The force feedback's own road texture (ISO 8608) is gone: Physical's wheels ride NGP's bumps since 0.1.48, so it counted the
+  ground twice, an IRI of 13 by itself on gravel where a graded to used road has 4 to 8 (`docs/force-feedback.md`).
+- Our cars (rerbr-cars, their `sources.md`): the 205 T16 stands on Peugeot's 1984 sheet (camber, toe, caster, bump steer,
+  pressures), the Saxo's differential has Citroën's ramps (no lock on the overrun but the preload), the Golf's dampers are
+  Bilstein's rated ones.
 
 ## Tried or read, and left
 
@@ -42,27 +47,18 @@ The packs' springs are 10-36 % off their makers' base sheets either way, inside 
 
 ## Open, for the owner
 
-1. **The road's texture in the force feedback counts the ground twice on Physical.** Since 0.1.48 the wheels ride NGP's bumps;
-   `rbr-ffb`'s texture adds 3-4 mm rms more on gravel (`class_roughness` 512e-6, rising with depth), an IRI of 13 by itself
-   and 19 with Hassi's bumps. 100-190e-6 is a graded to used road.
-2. **Studs on ice, 0.77.** VTI's road stud law put on a rally stud gives 0.47-0.78 by three routes, the middle 0.63; low
+1. **Studs on ice, 0.77.** VTI's road stud law put on a rally stud gives 0.47-0.78 by three routes, the middle 0.63; low
    confidence.
-3. **Road position.** Rally1 times 2022-26 (8300, places 8 and later as the base): on gravel the first car loses 1.0 % of the
+2. **Road position.** Rally1 times 2022-26 (8300, places 8 and later as the base): on gravel the first car loses 1.0 % of the
    time, the second 0.8, the third 0.6, the seventh none; Sweden's second pass 1.9 % for the first; on tarmac the first
    passes gain 0.6 %. Ours has none in the driving.
-4. **NGP's bumps are one wave each** (0.35-1 m). A road of the same roughness has about half of that height within an octave of
+3. **NGP's bumps are one wave each** (0.35-1 m). A road of the same roughness has about half of that height within an octave of
    one length and the rest spread over the others.
-5. **Our cars** (rerbr-cars):
-   - 205 T16: Peugeot's 1984 sheet (`pts-1984-205-t16-technical`, evolution 1) has camber -2.33 / -2.5° on tarmac and
-     -1.5 / -1.5 on gravel (ours -2.2 / -1.6 and -1.0 / -0.8), caster 2.5° (ours 6), toe-in 2.5 mm front and 3.5 rear in
-     total. Our 50 mm between tarmac and gravel ride is the sheet's.
-   - Saxo S1600: Citroën's C2 S1600 differential has a 90° coast ramp, so no lock but the preload when the throttle closes
-     (ours 0.15-0.20), and 30° of power ramp on tarmac, 40 on gravel. Our springs and 80 N·m are its makers'.
-   - Golf II: Bilstein's rally dampers make 0.9 kN in bump and 2.3 in rebound at 0.52 m/s, ours on gravel 2.0 and 2.8 front.
+4. **Our cars** (rerbr-cars):
    - Lancia 037: Pininfarina's tunnel, a prototype with a wheel on its roof: Cx 0.558, lift 0.244 front and 0.109 rear. Ours
      has no lift; for the Evolution's spoiler there is no figure.
    - Playground's washboard is 25 mm at 2 m; measured corrugation is 17 mm (mean) at 0.8-0.9 m (Paige-Green 1989).
-6. Smaller terms with one source each: peak side grip against camber (`PDY3` 2.5, slicks' 3.4-3.8), 2 % less peak per 10 % of
+5. Smaller terms with one source each: peak side grip against camber (`PDY3` 2.5, slicks' 3.4-3.8), 2 % less peak per 10 % of
    pressure over the best, 0.3-0.65 bar gained over a stage, water clearing by groove depth (8 mm for every tyre).
 
 ## Held now, unused
