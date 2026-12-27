@@ -227,7 +227,8 @@ pub struct Stage {
     /// `Textures\start_clock_digits.dds` when a draw shows the start board's clock face ([`crate::start_board`]),
     /// from [`Stage::load_textures`].
     pub start_digits: Option<Vec<u8>>,
-    /// The off-road ground is snow's ([`crate::puddles::mark_ground`]); the grass field leaves it bare.
+    /// The off-road ground is snow's ([`crate::puddles::snow_ground`]), from [`Stage::mark_surfaces`] or
+    /// [`Stage::find_snow`]; the grass field leaves it bare.
     pub snow_ground: bool,
     /// Each road texture's relief strength ([`crate::puddles::relief_grains`]; `Enhance::relief`), from
     /// [`Stage::mark_surfaces`]; empty before.
@@ -730,13 +731,25 @@ impl Stage {
         let Some(marking) = marking(self.collision.as_ref(), maps, &self.name, self.selection) else { return };
         let triangles = crate::puddles::ground_triangles(&self.meshes, &marking, self.roads.as_ref());
         self.relief_grains = crate::puddles::relief_grains(&triangles);
+        self.snow_ground = crate::puddles::snow_ground(&triangles);
         if self.selection.weather == Weather::Dry {
             crate::puddles::mark_roads(&mut self.meshes, &triangles, self.roads.is_none());
             mark_sheen(&mut self.meshes, self.roads.as_ref());
         }
         if grass {
-            self.snow_ground = crate::puddles::mark_ground(&mut self.meshes, &triangles);
+            crate::puddles::mark_ground(&mut self.meshes, &triangles);
         }
+    }
+
+    /// Decides [`Stage::snow_ground`] alone, marking nothing: for a stage whose surfaces nothing else needs marked and
+    /// whose folder does not say it is snow.
+    pub fn find_snow(&mut self, maps: &Path) {
+        if self.collision.is_none() {
+            self.collision = collision(maps, &self.name, self.selection);
+        }
+        let Some(marking) = marking(self.collision.as_ref(), maps, &self.name, self.selection) else { return };
+        let triangles = crate::puddles::ground_triangles(&self.meshes, &marking, self.roads.as_ref());
+        self.snow_ground = crate::puddles::snow_ground(&triangles);
     }
 
     /// Whether a draw has a BTB road sheen ([`Surface::sheen`]), which needs the roads marked ([`Stage::mark_surfaces`]).

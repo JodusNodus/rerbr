@@ -2181,7 +2181,9 @@ sun-dried meadows (Gabiria's hillside, Bareyo's fields). A ground point is now g
 
 Scanned surfaces removed (user decision 2026-11-02): `asphalt`, `gravel`, `snow` and `ground` (Poly Haven scans over
 the roads, snow and off-road ground; launcher "Surfaces") did not look right on every stage. The road and ground marks
-stay for the grass field (`Stage::mark_surfaces`).
+stay for the grass field (`Stage::mark_surfaces`). Whether the ground is snow
+(`Stage::snow_ground`: the snow light, the crowd's winter clothes) is decided without the grass too since 2026-12-27
+(`Stage::find_snow`, where the stage's folder does not say it is snow).
 
 Lighting, in pieces (each measured on its own before the merge):
 
