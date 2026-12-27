@@ -91,7 +91,12 @@ pub fn pages(form: &mut Form, dir: &Path, rally_damage: Option<PathBuf>) -> Resu
     }
     // The Controls page whole, its force feedback per car included.
     form.page = Page::Controls;
-    shot_sized(&dir.join("controls-whole.png"), (1280, 1500), |ctx| form.ui(ctx))?;
+    shot_sized(&dir.join("controls-whole.png"), (1280, 1650), |ctx| form.ui(ctx))?;
+    form.controls.gamepad.open = true;
+    shot(&dir.join("controls-gamepad.png"), |ctx| form.ui(ctx))?;
+    form.controls.gamepad.advanced = true;
+    shot_sized(&dir.join("controls-gamepad-advanced.png"), (1280, 1150), |ctx| form.ui(ctx))?;
+    form.controls.gamepad = Default::default();
     // The Graphics & sound page whole.
     form.page = Page::Graphics;
     shot_sized(&dir.join("graphics-whole.png"), (1280, 1500), |ctx| form.ui(ctx))?;
