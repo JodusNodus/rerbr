@@ -1608,9 +1608,9 @@ mod tests {
     #[test]
     fn a_pinch_needs_the_crushed_layer_and_a_carried_deflation_starts_low() {
         let mut t = rimmed();
-        let h = 0.315 - 0.2286;
-        assert_eq!(t.pinch((0.75 * h) as f32 - 0.001, 0.315, f32::INFINITY), 0.0);
-        assert!(t.pinch((0.75 * h) as f32 + 0.02, 0.315, f32::INFINITY) > 1.0);
+        let bottom = (0.315 - 0.2286 - crate::flat::FLANGE - crate::flat::CRUSHED_LAYER) as f32;
+        assert_eq!(t.pinch(bottom - 0.001, 0.315, f32::INFINITY), 0.0);
+        assert!(t.pinch(bottom + 0.02, 0.315, f32::INFINITY) > 1.0);
         t.set_deflation(0.6);
         assert!((t.deflation() - 0.6).abs() < 1e-6);
         t.tick(0.007);

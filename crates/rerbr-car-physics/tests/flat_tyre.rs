@@ -80,9 +80,9 @@ fn a_flat_tyre_under_a_heavy_corner_runs_on_its_rim() {
         assert!(car.tyre_deflation()[0] > 0.97);
         (car.rim_reads(), car.wheels()[0].load)
     };
-    let (light, _) = rim(1200.0);
-    assert_eq!(light[0].load, 0.0, "a 1.2 t car's flat corner sags on its sidewall");
-    let (heavy, wheel_load) = rim(3200.0);
+    let (light, _) = rim(700.0);
+    assert_eq!(light[0].load, 0.0, "a 0.7 t car's flat corner sags on its sidewall");
+    let (heavy, wheel_load) = rim(1200.0);
     assert!(heavy[0].load > 0.0 && heavy[0].load <= wheel_load, "{} of {wheel_load}", heavy[0].load);
     assert!(heavy[0].point[2].abs() < 0.05, "the contact is on the ground: {:?}", heavy[0].point);
     assert!(heavy[1..].iter().all(|r| r.load == 0.0), "the whole tyres' rims carry nothing: {heavy:?}");
