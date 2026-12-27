@@ -220,7 +220,9 @@ rally-gravel-soft,101,brake,0.22,0.30,0.40,proxy,30 truck tyres on packed snow
 rally-gravel-soft,117,side,0.22,0.30,0.40,proxy,30 truck tyres on packed snow
 rally-gravel-soft,117,brake,0.22,0.30,0.40,proxy,30 truck tyres on packed snow
 rally-snow,101,side,0.69,0.85,0.98,inferred,WRC Sweden 2022-23 by corner; Arctic 2021
+rally-snow,101,brake,0.66,0.80,0.92,inferred,WRC Sweden 2022-23 saturated braking
 rally-snow,117,side,0.69,0.85,0.98,inferred,WRC Sweden 2022-23 by corner; Arctic 2021
+rally-snow,117,brake,0.66,0.80,0.92,inferred,WRC Sweden 2022-23 saturated braking
 rally-snow,103,side,0.40,0.60,0.86,proxy,packed level times 0.70
 rally-snow,103,brake,0.40,0.60,0.86,proxy,packed level times 0.70
 rally-snow,116,side,0.45,0.65,0.95,inferred,per stud; lap ratio; no measurement

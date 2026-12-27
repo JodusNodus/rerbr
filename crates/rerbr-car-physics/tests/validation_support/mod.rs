@@ -254,10 +254,7 @@ pub fn plane_surface() -> Surface {
     Surface {
         class: [rerbr_car_physics::defaults::PLANE_TAG; 2],
         blend: 0.0,
-        friction_static: rerbr_car_physics::defaults::PLANE_FRICTION_STATIC,
-        // The car passes the static level as both, in the tyre's own kinetic over static (car.rs `step`: the brush's own
-        // sliding friction is fitted to locked-wheel data); `tyre_steady` applies the tyre's ratio.
-        friction_kinetic: rerbr_car_physics::defaults::PLANE_FRICTION_STATIC,
+        friction: rerbr_car_physics::defaults::PLANE_FRICTION_STATIC,
         wetness: 0.0,
         soil_depth: 0.0,
         water_depth: None,
@@ -285,10 +282,7 @@ pub fn tyre_steady(speed: f32, load: f32, alpha: f32, kappa: f32) -> (f32, f32, 
             width: 0.21,
             camber_sin: 0.0,
             turn: 0.0,
-            surface: Surface {
-                friction_kinetic: plane_surface().friction_static * tyre.kinetic_over_static(),
-                ..plane_surface()
-            },
+            surface: plane_surface(),
         };
         f = tyre.contact(&x);
     }

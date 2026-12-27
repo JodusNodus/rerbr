@@ -81,7 +81,7 @@ all-terrain tyre, so the rig rows test the model's shape and the rally telemetry
 - Between tarmac and a loose surface each carries its share of the load on its own law (until 0.1.46 a trace of gravel made
   the whole tyre a gravel one). Loose earth and grass shear in the soil, so the tread's temperature does not act there.
 - The ground under a wheel is the stage's mesh and bumps under 2 m long, spread over the lengths as measured roads' are and
-  averaged over the tyre's patch, with their slope (0.1.51). How rough each material is against the others is NGP's; the
+  averaged over the tyre's patch, with their slope (0.1.52). How rough each material is against the others is NGP's; the
   gravels are IRI 4 to 13. No rally road's roughness is measured ([physical-car.md](physical-car.md) "The ground's bumps").
 - Wet: a thin-film loss with speed from 60 km/h, partial hydroplaning by tread depth, and a damp level.
 
@@ -145,7 +145,7 @@ Of the 111 bounded tyre readings Physical has 75 in range and NGP 36. The rig ro
 - The shear displacement scales with load, so the small-slip slope follows `Fz^0.6` laterally while the level at
   every load stays the same (Physical 0.1.12; Experimental keeps a fixed displacement).
 - The displacement grows with layer depth (3.4°, 4.8°, 6.3° at 9, 17.5, 25 mm) and with wetness (9.7° deep and wet).
-- A locked or nearly locked wheel builds a berm: from 0.8 braking slip the force rises to `PLOUGH` 1.3 times the
+- A locked or nearly locked wheel builds a berm: from 0.8 braking slip the force rises to 1.3 times the
   level at 50 mm depth, in proportion to depth. No berm under drive.
 - A separate soil-displacement side force (`gravel_drag`, `−ρ A v|v|`, capped at 8 m/s) acts at the patch centre.
 - Since 0.1.21 the slip work on a gravel or snow share does not heat the tread, and tread temperature does not scale
@@ -160,11 +160,11 @@ Of the 111 bounded tyre readings Physical has 75 in range and NGP 36. The rig ro
 | Load exponent of the slope | 0.6 | Krueger, Auburn MSc 2007, Fig. 3.32: about 0.65 on loose limestone, band 0.47-0.81 | measured |
 | Longitudinal load exponent on gravel | 1.2 (the tarmac value) | None | guess |
 | No fall past saturation | | Croft-White (Cranfield 2006), WRC car: 0.96-1.06 at 28-32°, saturation 9-22° | measured (the only stage-speed bound) |
-| Lateral level `GRAVEL_LATERAL` | 1.10 × the base level | WRC Finland 2021 slides hold 0.97 g at 60-100 km/h and 1.01 g at 100-160 | owner decision 2026-11-12 |
-| Longitudinal level `GRAVEL_LONGITUDINAL` | 0.9 × the base level | Finland saturated braking; 0.85 fits the tyre force, 0.9 the car with the real cars' extra drag | owner decision 2026-11-11 |
-| Depth level `GRAVEL_LOOSE_LEVEL` | 1 to 15 mm, 0.96 at 30 mm | Five gravel rallies brake 5-14 % under Finland | owner decision 2026-11-11 |
+| Level sideways (`grip.gravel`) | 0.96 dry (1.10 × NGP's) | WRC Finland 2021 slides hold 0.97 g at 60-100 km/h and 1.01 g at 100-160 | owner decision 2026-11-12 |
+| Level braking (`grip.gravel`) | 0.80 dry (0.9 × NGP's) | Finland saturated braking; 0.85 fits the tyre force, 0.9 the car with the real cars' extra drag | owner decision 2026-11-11 |
+| Depth level `GRAVEL_DEPTH_LEVEL` | 1 to 15 mm, 0.96 at 30 mm | Five gravel rallies brake 5-14 % under Finland | owner decision 2026-11-11 |
 | Damp level `GRAVEL_DAMP_LEVEL` | damp gravel at the dry level | Moyer 1933: sprinkled gravel locked 1.06-1.18 of dry | owner decision 2026-11-09 |
-| Locked over peak `PLOUGH` | 1.3 | NHTSA DOT HS 808 875: locked over ABS 1.12-1.42 per car on gravel; Macnabb ESV 98 | measured (road cars) |
+| Locked over braking (`grip.gravel`) | 1.09 at 15 mm, 1.3 at 50 mm | NHTSA DOT HS 808 875: locked over ABS 1.12-1.42 per car on gravel; Macnabb ESV 98 | measured (road cars) |
 | Berm onset `BERM_FROM` | 0.8 braking slip | No intermediate data; Wong Fig. 1.18 as support | guess |
 | Displacement force | density 1300 kg/m³, compliance 1.5e-7 m/Pa, cap 8 m/s | The cap chosen from pad ramp and slide levels (0.1.16) | set to match |
 | Base levels by load | `data/tyres/rally-gravel-*.json` | NGP's free-rolling peak on a unit surface, swept and rounded | NGP-fit |
@@ -209,9 +209,9 @@ falling below friction 0.55. A studded tyre takes its own level on ice.
 
 | Constant | Value | Evidence | Kind |
 | --- | --- | --- | --- |
-| `SNOW_LONGITUDINAL` | 0.782 × base | Arctic Rally Finland 2021, saturated braking 0.92 / 0.79-0.82 / 0.73 / 0.67 g over 160-130 / 130-100 / 100-70 / 70-40 km/h; set 5 % over at most, then ×1.02 and ×1.05 after hand drives | owner decision 2026-11-13 |
-| `SNOW_LATERAL` | 0.878 × base | The same cars hold 0.82 g and 0.84 g in slides at 60-100 and 100-160 km/h; same chain | owner decision 2026-11-13 |
-| `SNOW_DRIVING` | 0.85 of braking | Crews' starts over braking 0.83 (Arctic), 0.82 (Sweden 2018) | inferred |
+| Level braking (`grip.snow`) | 0.81 studded (0.782 × NGP's × 1.2) | Arctic Rally Finland 2021, saturated braking 0.92 / 0.79-0.82 / 0.73 / 0.67 g over 160-130 / 130-100 / 100-70 / 70-40 km/h; set 5 % over at most, then ×1.02 and ×1.05 after hand drives | owner decision 2026-11-13 |
+| Level sideways (`grip.snow`) | 0.88 studded (0.878 × NGP's × 1.2) | The same cars hold 0.82 g and 0.84 g in slides at 60-100 and 100-160 km/h; same chain | owner decision 2026-11-13 |
+| Level driving (`grip.snow`) | 0.85 of braking | Crews' starts over braking 0.83 (Arctic), 0.82 (Sweden 2018) | inferred |
 | Held part of the curve | 0.40 of level, 0.14 of stiffness | VTI BV12 Nordic tyre brush fit (Baliga & Hiregoudar, Chalmers MSc 2018) | measured (road winter tyre) |
 | No berm on snow | locked equals level | Trailer tests: locked 0.93-1.00 of peak (VTI; Hjort AVEC'24) | measured |
 | Bare ice | 0.10 | Road tyres without studs 0.09-0.12 at 0 °C | measured |

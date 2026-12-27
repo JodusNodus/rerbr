@@ -6,6 +6,7 @@ pub mod brush;
 pub mod camber;
 pub mod catalogue;
 pub mod flat;
+pub mod grip;
 pub mod loose;
 pub mod pressure;
 pub mod thermal;

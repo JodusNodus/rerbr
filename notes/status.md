@@ -146,7 +146,7 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
 
 ## Decisions
 
-- 2026-12-27 (user): Physical's wheels ride our own bumps, a real road's spread of lengths, always, with no switch (0.1.51).
+- 2026-12-27 (user): Physical's wheels ride our own bumps, a real road's spread of lengths, always, with no switch (0.1.52).
   Each surface is as rough against the others as NGP has it, the gravels at 0.6 of its height. Replaces the same day's
   choice of NGP's own bumps (0.1.48) ([physical-car.md](physical-car.md) "The ground's bumps").
 - 2026-12-24 (user): gameplay is no longer held bit-exact to the original: a rule of the game's that is wrong for our

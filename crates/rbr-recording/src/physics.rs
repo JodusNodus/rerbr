@@ -16,7 +16,7 @@ pub const VERSIONS: [(&str, &str); 3] =
 /// ghosts, times and championships are kept apart.
 pub const PHYSICAL: &str = "physical";
 pub const PHYSICAL_CLASSIC: &str = "physical-classic";
-const PHYSICAL_VERSION: &str = "0.1.51";
+const PHYSICAL_VERSION: &str = "0.1.52";
 
 /// Whether `profile` steps our physical car, on either set of tyres.
 pub fn is_physical(profile: &str) -> bool {

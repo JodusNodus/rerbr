@@ -22,8 +22,7 @@ fn input(compound: BrushCompound, load: f32, width: f32, radius: f32, alpha_deg:
         surface: Surface {
             class: [2, 2],
             blend: 0.0,
-            friction_static: 1.15,
-            friction_kinetic: 0.95,
+            friction: 1.15,
             wetness: 0.0,
             soil_depth: 0.0,
             water_depth: None,
