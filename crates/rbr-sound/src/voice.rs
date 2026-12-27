@@ -139,8 +139,11 @@ pub enum Command {
     ShotAt { shot: Shot, gain: f32, pan: f32 },
     /// A one-shot at pitch `pitch` (1 = the recorded rate), at the car.
     Effect { shot: Shot, gain: f32, pitch: f32, repeat: Repeat },
-    /// A gravel hit, squeak, bottoming or driveshaft clunk at pitch `pitch`, `distance` m from the listener (at its wheel).
-    Hit { shot: Shot, gain: f32, pitch: f32, distance: f32 },
+    /// A gravel hit, squeak, bottoming or driveshaft clunk at pitch `pitch`, `distance` m from the listener (at its
+    /// wheel, `wheel`).
+    Hit { shot: Shot, gain: f32, pitch: f32, distance: f32, wheel: u8 },
+    /// Plays a one-shot once, as [`Command::Shot`], made at wheel `wheel`.
+    WheelShot { shot: Shot, gain: f32, wheel: u8 },
     /// A hit as [`Command::Hit`] on side `pan` (-1 left to 1 right) in place of the car's (ours, `crate::verge`).
     HitAt { shot: Shot, gain: f32, pitch: f32, distance: f32, pan: f32 },
     /// A wheel's rumble or wetness loop.
@@ -163,6 +166,8 @@ pub enum Command {
     /// take their `SOUNDDEF` distance gain from it, and the engine's outside low-pass its cutoff. `car_doppler` is the
     /// pitch factor their motion gives them (1 from inside the car; ours).
     Listener { car_distance: f32, car_pan: f32, car_doppler: f32 },
+    /// Ours: where the car's sounds come from, for the mixer's stage (`crate::places`); the plain mix leaves it.
+    Places(crate::places::Places),
     /// A loop's side (-1 left to 1 right).
     Pan { voice: Loop, pan: f32 },
     /// The rain stream's gain (0 stops it) and the precipitation amount (50 light, 100 heavy).

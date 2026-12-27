@@ -6,6 +6,7 @@ use std::f32::consts::PI;
 use std::sync::Arc;
 
 use crate::data::Wave;
+use crate::places::Source;
 use crate::voice::Material;
 
 /// The interpolation's taps per output sample and its table's phases (fractions of a sample).
@@ -241,6 +242,8 @@ pub(crate) struct Playing {
     pub pos: f64,
     pub gain: f32,
     pub pan: f32,
+    /// Where on the car it plays, for the [`super::stage`]; `None` plays on side `pan` there too.
+    pub source: Option<Source>,
     /// One of the ranged impacts (they are capped, [`MAX_RANGED`](super::MAX_RANGED)).
     pub ranged: bool,
     /// The playback rate (1 = the recorded rate).
@@ -273,6 +276,7 @@ impl Playing {
             pos: 0.0,
             gain,
             pan: 0.0,
+            source: None,
             ranged: false,
             pitch: 1.0,
             family: None,
@@ -357,8 +361,17 @@ impl WheelTyres {
     }
 
     pub(crate) fn add(&mut self, out: &mut [[f32; 2]], rate: u32, k: f32) {
+        self.each(|v| v.add(out, rate, k));
+    }
+
+    /// Adds them to the mono `out` (a place's bus, [`super::stage`]).
+    pub(crate) fn add_mono(&mut self, out: &mut [f32], rate: u32, k: f32) {
+        self.each(|v| v.add_mono(out, rate, k, 1.0));
+    }
+
+    fn each(&mut self, mut add: impl FnMut(&mut LoopVoice)) {
         self.voices.retain_mut(|(_, v)| {
-            v.add(out, rate, k);
+            add(v);
             v.audible()
         });
     }

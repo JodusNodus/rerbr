@@ -409,7 +409,7 @@ impl Tyres {
                     let shot = Shot::Grus(pick() as usize % self.grus_count_samples);
                     let distance = distance(block, listener);
                     let gain = self.gain * (n.min(GRUS_DENSE) as f32 / GRUS_DENSE as f32).sqrt();
-                    out.push(Command::Hit { shot, gain, pitch, distance });
+                    out.push(Command::Hit { shot, gain, pitch, distance, wheel: k as u8 });
                 }
             }
         }

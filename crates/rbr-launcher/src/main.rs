@@ -37,7 +37,8 @@
 //! the view last chosen and each car's camera nudges in the settings file's `[camera]` section (`viewer --cameras`,
 //! `rbr_render::camera_prefs`); the launcher carries that section over when it writes the file, and the Cameras row's
 //! "Reset this car's cameras" drops the selected car's nudges. The sound volume
-//! (`viewer --volume`) is linear, 0 to 4, default 1 (the game's). The Co-driver dropdown turns the pace notes off
+//! (`viewer --volume`) is linear, 0 to 4, default 1 (the game's); Positional sound (`viewer --spatial`, experimental, off by
+//! default) plays the car's sounds from their places on it, in drives and in replays. The Co-driver dropdown turns the pace notes off
 //! (`viewer --no-codriver`); the sound's rain is the viewer's, by the row's section (`--sky`). The co-driver voice,
 //! call style, distance calls and stage notes come from a co-driver pack copied into the player's folder
 //! (`codriver_packs`: `codrivers/` and `notes/`, `launcher --import-codriver SRC`) or from the RallySimFans
@@ -207,6 +208,7 @@ use rbr_input::bindings::Bindings;
 use rbr_render::glass::model::Switch;
 use rbr_render::renderer::AntiAliasing;
 use rbr_sound::menu::MenuPlayer;
+use rbr_sound::mixer::Listening;
 use school_page::SchoolPage;
 use settings::{load, or_folder, read_settings, Gearboxes};
 use setup_page::SetupPage;
@@ -620,6 +622,8 @@ struct Form {
     codriver_volume: f32,
     effects_volume: f32,
     tyres_volume: f32,
+    /// The car's sounds at their places on it, for speakers or headphones (`viewer --spatial`, experimental).
+    spatial_sound: Option<Listening>,
     /// The co-driver calls the pace notes.
     codriver: bool,
     /// The co-driver mod: the active Pacenote plugin (the chosen local pack, else the game folder's; none

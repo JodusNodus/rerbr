@@ -127,6 +127,10 @@ fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
+fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+}
+
 fn length(a: [f32; 3]) -> f32 {
     dot(a, a).sqrt()
 }
@@ -134,14 +138,17 @@ fn length(a: [f32; 3]) -> f32 {
 /// The camera and the car at one step.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Scene {
-    /// The camera's position and its right, physics frame.
+    /// The camera's position, its right and its up, physics frame.
     pub listener: [f32; 3],
     pub right: [f32; 3],
+    pub up: [f32; 3],
     /// The camera's velocity (m/s), for the Doppler shift; [`crate::Models`] fills it from the camera's motion.
     pub listener_velocity: [f32; 3],
     /// The car's position and velocity (m/s).
     pub car: [f32; 3],
     pub velocity: [f32; 3],
+    /// The car's right, up and forward (`crate::places`).
+    pub body: [[f32; 3]; 3],
     /// The camera is in the car (`g_8d5338[0x41bb]`).
     pub inside: bool,
     /// A replay is playing (app state 8 and `E19IsState2`): the birds and the far wind play then. Rust has no
@@ -160,15 +167,27 @@ impl Default for Scene {
         Scene {
             listener: [0.0; 3],
             right: [1.0, 0.0, 0.0],
+            up: [0.0, 0.0, 1.0],
             listener_velocity: [0.0; 3],
             car: [0.0; 3],
             velocity: [0.0; 3],
+            body: [[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]],
             inside: true,
             replay: false,
             camera: 0,
             tracking: true,
             roadside: None,
         }
+    }
+}
+
+impl Scene {
+    /// The camera's right, up and forward, unit and square: its right held, and its up as near as that lets it.
+    pub fn ear(&self) -> [[f32; 3]; 3] {
+        let unit = |v: [f32; 3]| v.map(|x| x / length(v).max(1e-6));
+        let right = unit(self.right);
+        let forward = unit(cross(self.up, right));
+        [right, cross(right, forward), forward]
     }
 }
 
