@@ -1,4 +1,4 @@
-use super::frames::{model_to_body, WHEEL_ROLL_AXIS};
+use super::frames::{model_to_body, wheel_turn, WHEEL_ROLL_AXIS};
 use super::*;
 use crate::coords::physics_to_stage;
 use crate::damage::{self, Cracks};
@@ -6,6 +6,7 @@ use crate::game_camera::Follow;
 use crate::views::{CarView, Mount, Mounts};
 use glam::{Mat4, Vec3};
 use rbr_recording::detach;
+use rbr_recording::pose::WheelPose;
 use rbr_recording::WHEELS;
 
 #[test]
@@ -104,6 +105,46 @@ fn a_wheel_roll_turns_the_top_forward() {
     let eps = 1e-3;
     let top = Mat4::from_axis_angle(WHEEL_ROLL_AXIS, eps).transform_point3(Vec3::Y);
     assert!(top.z < 0.0, "{top:?}");
+}
+
+/// A wheel with `axle` (made a unit vector) and `hub_offset`.
+fn wheel(axle: Vec3, hub_offset: f32) -> WheelPose {
+    let axle = axle.normalize_or_zero().to_array();
+    WheelPose { anchor: [0.0; 3], orientation: [0.0; 4], axle, hub_offset, roll: 0.0, strut_travel: 0.0 }
+}
+
+#[test]
+fn a_wheel_turns_as_its_axle_does() {
+    // Steering right (the body's right is -X, its front -Y): the left axle swings forward, the right one back, as an
+    // NGP drive records them, and both wheels' fronts turn right.
+    for axle in [Vec3::new(1.0, -0.36, 0.0), Vec3::new(-1.0, 0.36, 0.0)] {
+        let (turn, _) = wheel_turn(&wheel(axle, 0.0)).unwrap();
+        let front = turn * model_to_body().transform_vector3(Vec3::NEG_Z);
+        assert!(front.x < -0.3 && front.y < -0.9 && front.z.abs() < 1e-6, "{axle}: {front}");
+    }
+    // An axle whose outer end is raised (negative camber) leans the wheel's top into the car, on both sides.
+    for side in [1.0, -1.0] {
+        let (turn, _) = wheel_turn(&wheel(Vec3::new(side, 0.0, 0.05), 0.0)).unwrap();
+        let top = turn * model_to_body().transform_vector3(Vec3::Y);
+        assert!(top.x * side < -0.04 && top.z > 0.99, "{side}: {top}");
+    }
+}
+
+#[test]
+fn a_straight_or_unbuilt_wheel_is_not_turned() {
+    for side in [Vec3::X, Vec3::NEG_X] {
+        let (turn, swing) = wheel_turn(&wheel(side, 0.045)).unwrap();
+        assert!(turn.angle_between(glam::Quat::IDENTITY) < 1e-4 && swing.length() < 1e-6, "{side}: {turn} {swing}");
+    }
+    assert_eq!(wheel_turn(&wheel(Vec3::ZERO, 0.045)), None);
+}
+
+#[test]
+fn a_turned_wheel_keeps_its_tyre_centre() {
+    let straight = Vec3::from(wheel(Vec3::X, -0.045).centre());
+    let steered = wheel(Vec3::new(1.0, -0.4, 0.05), -0.045);
+    let (_, swing) = wheel_turn(&steered).unwrap();
+    assert!((straight + swing).abs_diff_eq(Vec3::from(steered.centre()), 1e-6));
 }
 
 #[test]

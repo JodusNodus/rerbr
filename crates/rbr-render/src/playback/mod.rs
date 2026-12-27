@@ -11,7 +11,8 @@
 //!
 //! The car's rigid offset to the model is the mean over the four wheels of their tyre centre (`WheelPose::centre`, the
 //! car-frame hub moved by the tyre's `HubOffset`) less `model_to_body(node)`, so the body meshes sit where the wheels
-//! are. Each wheel sits at its model node at rest and moves from there as its physics anchor moves (travel, camber):
+//! are. Each wheel sits at its model node at rest and moves from there as its physics anchor moves (travel), turned as
+//! its physics axle is (steering, toe, camber; [`frames::wheel_turn`]):
 //! NGP's track and wheelbase differ from the models' by up to 14 cm (issue #26: the 208 Rally4's tyres 4-5 cm out of
 //! their arches, the Escort Mk II's 11-14 cm in), so the model's arches, not the physics, set where a wheel is drawn.
 //! The roll turns each wheel about the model's lateral axis, so that a positive roll rolls the top of the
@@ -44,7 +45,7 @@ mod lead;
 pub use drive::{Drive, Sample, CAMERA_SHAKE};
 pub(crate) use frames::model_path;
 pub use frames::{car_to_stage, root_to_stage};
-use frames::{model_to_body, physics_pose, tyre_nodes, WHEEL_ROLL_AXIS};
+use frames::{model_to_body, physics_pose, tyre_nodes, wheel_turn, WHEEL_ROLL_AXIS};
 
 /// The fallback chase before the game's has followed a frame, and the viewer's chase view at the start: the eye is
 /// this far behind and above the body, and it looks at the body's middle. Ours.
@@ -832,12 +833,12 @@ impl Playback {
                 || turned.is_some()
                 || swung.is_some()
                 || part.motion != Mat4::IDENTITY;
-            // A wheel's hub: its place before its roll.
+            // A wheel's hub: its place and turn before its roll.
             let hub = part.wheel.map(|(k, _)| {
-                physics_to_stage()
-                    * physics_pose(&car)
-                    * Mat4::from_translation(Vec3::from(sample.wheels[k].anchor) + self.wheel_shift[k])
-                    * model_to_body()
+                let wheel = &sample.wheels[k];
+                let (turn, swing) = wheel_turn(wheel).unwrap_or_default();
+                let place = Vec3::from(wheel.anchor) + self.wheel_shift[k] + swing;
+                physics_to_stage() * physics_pose(&car) * Mat4::from_rotation_translation(turn, place) * model_to_body()
             });
             let matrix = own.then(|| match (part.wheel, hub) {
                 (Some((k, centre)), Some(hub)) => {

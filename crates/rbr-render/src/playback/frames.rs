@@ -4,7 +4,7 @@ use crate::coords::physics_to_stage;
 use glam::{Mat4, Quat, Vec3, Vec4};
 use rbr_formats::data::Data;
 use rbr_formats::sgc;
-use rbr_recording::pose::CarPose;
+use rbr_recording::pose::{CarPose, WheelPose};
 use rbr_recording::WHEELS;
 use std::fs;
 use std::path::PathBuf;
@@ -35,6 +35,15 @@ pub(super) fn physics_pose(car: &CarPose) -> Mat4 {
         Quat::from_xyzw(car.orientation[0], car.orientation[1], car.orientation[2], car.orientation[3]),
         Vec3::from(car.position),
     )
+}
+
+/// What `wheel`'s axle does to it, in the physics body frame: its turn (steering, toe and camber), from the axle a
+/// model's wheel is made with, straight out of the car, to the physics' own; and how far that swings the tyre's centre
+/// about the anchor, by its `HubOffset` ([`WheelPose::centre`]). None for a wheel not built, whose axle is zero.
+pub(super) fn wheel_turn(wheel: &WheelPose) -> Option<(Quat, Vec3)> {
+    let axle = Vec3::from(wheel.axle).try_normalize()?;
+    let straight = Vec3::X * axle.x.signum();
+    Some((Quat::from_rotation_arc(straight, axle), wheel.hub_offset * (axle - straight)))
 }
 
 /// The wheels' rest places in the model, wheels 0 to 3 ([`crate::car::WheelPlaces::rest`]): where the loaded car's

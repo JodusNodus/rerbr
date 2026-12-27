@@ -964,7 +964,8 @@ probably fit the wrong hour.
   whole map shades them (580 cockpit, user-reviewed sheet).
   Tried and dropped (2026-12-16): a 1024 texture cap at Low (foliage and road visibly softer, Pine Ridge) and holding
   the sun's cascades until the slice leaves them (gains only on a still view; characters' shadows go stale).
-- Playback: body and the drawn wheels from the recorded poses; steering is not recorded.
+- Playback: body and the drawn wheels from the recorded poses, each wheel turned as its recorded axle is (steering, toe,
+  camber; `playback::frames::wheel_turn`, issue #26).
 - Tyres (ours, 2026-12-18, `car/tyre/`, `car::load_fitted`, `tests/tyre_data.rs`): the car draws the wheel set of the
   fitted tyre's class (`e_wheel_<tarmac|gravel|snow>_<side>`; the tarmac set where a model lacks the class's four) and,
   on it, rubber made for the tyre's kind (the game's 0 to 6) in place of the model's. The viewer takes the tyre from
