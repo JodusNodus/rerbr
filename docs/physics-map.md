@@ -138,8 +138,8 @@ goes in experimental physics (below).
 The recorded drives are the only oracle: there is no per-call check against the original, so a branch no recorded
 drive reaches is not checked ([verification.md](../notes/verification.md)). A new recording is the way to cover one.
 
-Experimental physics, which may differ from NGP, goes outside `rbr-physics`: engine models in `crates/rbr-engine`,
-tyre models in `crates/rbr-tyre`, hooked in through the runner's `rbr_step::models::Models` (one setter per system),
-and chosen by `--physics` profiles
-(`crates/rbr-standalone/src/profile.rs`). With no model set the code is NGP's. See
-[experimental-physics.md](experimental-physics.md) and [tyre-evidence.md](tyre-evidence.md).
+Experimental physics, which may differ from NGP, is a car of its own outside `rbr-physics`: `crates/rerbr-car-physics`,
+with its engine in `crates/rbr-engine` and its tyres in `crates/rerbr-tyre-model`. It holds no NGP code, and a
+`--physics` profile (`crates/rbr-standalone/src/profile.rs`) picks it. See
+[experimental-physics.md](experimental-physics.md), [physical-car.md](../notes/physical-car.md) and
+[tyre-evidence.md](../notes/tyre-evidence.md).
