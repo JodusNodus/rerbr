@@ -377,7 +377,7 @@ spec rim size) runs as before (bit for bit) until it is cut:
 | Value | Number | Basis |
 | --- | --- | --- |
 | Section height `h` | `R - r_rim` | spec |
-| Crushed layer bottoms at | `(1 - 0.25) h` | G: DOT 139's plunger test stops when the plunger bottoms on the rim (`gent-walter-2006` ch. 17); a low profile tyre's tread, belts and plies under the flange are 20-25 mm |
+| Crushed layer bottoms at | `h - 45 mm`: the flange's 17.5 mm and a 27.5 mm layer (`0.75 h` until 2026-12-27, which left the flange out: 78 mm where the measured tyre has 57-62) | Rim flanges stand 17.5 mm over the bead seat (`gent-walter-2006` ch. 5). A rallycross 225/640 D17 on a plate, 140-160 kPa, meets its rim at 57-62 mm of its 104 mm section (`kth-2015-rallycross-jump-simulation` Fig. 3, read off the plot; the plate narrower than the tyre). No gravel tyre measured |
 | Layer stiffness | 5 x the tyre's vertical stiffness (about 1.8 MN/m) | G: confined rubber 20-25 mm thick under a 0.1 x 0.02 m flange line at 20 MPa |
 | Cutting energy | 220 J (1950 in lb) in the layer, `E = K (d - d_b)^2 / 2` | D: DOT 139's least plunger energy (1950-5200 in lb, `gent-walter-2006`); taking the least is G (a rim edge cuts harder than a plunger) |
 | Energy the wheel brings | `m_unsprung x (fastest closing speed on the ground since the layer's first touch)^2 / 2`; the pinch is the less of it and `E` | G, from a drive: without this a plane that jumps (a ground ledge on 345, a bank on 615) puts the layer 100-180 mm deep in one step with no closing speed (v_n 1.4 m/s at 255 kN) and cut 2-4 tyres per gravel run; the cap makes a cut need a closing speed of 3.5 m/s (the unsprung 35 kg), as a drop of 0.6 m |
@@ -398,8 +398,8 @@ the tyres whole. Sparks (built, below) and the rim's sound beyond the burst cue 
 hub substeps (`Tyre::rim_force`, summed only while the layer is squeezed, so a whole tyre costs nothing; capped at the wheel's normal load), 0 for a whole tyre and a wheel in the air; the contact point and its velocity over the ground
 (world, z up) come with it. The live picture sends one PEV1 event per wheel whose rim carries load (the physical car's PTC1 stays empty, so the viewer's dust and marks keep coming from the poses; NGP never emits kind 7). The renderer
 throws sparks from the contact while it carries load on tarmac (`wheel_spray::ground` kind Tarmac; none on gravel, dirt, snow, grass, water), at `900/s x min(load / 2 kN, 1) x smoothstep(1..20 m/s)` (G: a mean grind of 0.8 kN and the
-3.6 kN peak of a flat-front Fiesta Rally2 on RSF 504, autopilot, 25 % of 10500 steps on the rim), 0.3 of the contact's velocity plus 3 m/s backwards along the ground. Evidence: `flat_tyre.rs` (a flat tyre under a 3.2 t car's corner
-carries load, a 1.2 t car's sags on its sidewall and carries none: the rim touches only where the corner's weight beats the flat tyre's sidewall, about 2.5-3 kN here, so a flat Fiesta sparks in corners and braking, not on a straight),
+3.6 kN peak of a flat-front Fiesta Rally2 on RSF 504, autopilot, 25 % of 10500 steps on the rim), 0.3 of the contact's velocity plus 3 m/s backwards along the ground. Evidence: `flat_tyre.rs` (a flat tyre under a 1.2 t car's corner, 2.5 kN,
+puts a fifth of it on the rim, a 0.7 t car's sags on its sidewall and puts none; until the rim's flange was counted, 2026-12-27, the rim touched from about 2.5-3 kN),
 `payload.rs` (a whole tyre makes no event), `particles/car.rs` (tarmac yes; gravel, grass, snow, water and a whole tyre none; load and speed set the rate; the sparks trail the wheel).
 
 Checks: `rerbr-tyre-model` flat tests (whole tyre bit-equal, soft, radius, rim force, pinch needs the layer, energy cap, carried); `rerbr-car-physics/tests/flat_tyre.rs` (a cut tyre leaks to 98 % in 70 s, its corner sits lower, the car stays);

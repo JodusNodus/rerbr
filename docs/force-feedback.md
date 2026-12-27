@@ -6,7 +6,7 @@ Experimental "Force feedback: From the tyres" switch builds the force the way As
 what the wheel feels. The car drives the same, and records, ghosts and championship results are kept.
 
 You can also switch while driving: the pause menu's Force feedback page has Force (NGP 7 or From the tyres) and, with
-From the tyres, Road texture. The change starts when you resume, so you can compare them on the
+From the tyres on an NGP car, Road texture. The change starts when you resume, so you can compare them on the
 same corner, and it is kept for the next drive.
 
 ## What it does
@@ -44,23 +44,19 @@ lever's force, at full lock in a hairpin about half. The front's lightening at t
 physical car (the development preview) takes the force about each front wheel's real steering line: the tyres' sideways
 force at the car's own caster trail, the braking and drive force at its scrub radius, and the weight's centring from
 caster and kingpin inclination, so it pulls under braking on uneven grip and centres at a standstill. A car with little
-caster (the Golf, 1.5°) is lighter than with the old fixed 25 mm; the sensitivity, strength, smoothing and road texture work
-for it as for NGP's.
+caster (the Golf, 1.5°) is lighter than with the old fixed 25 mm; the sensitivity, strength and smoothing work for it
+as for NGP's.
 
 ## Road texture (a trial)
 
 The "Force feedback: Road texture" switch adds the bumps the front wheels ride over to the force from the tyres. They
 come from the physics: NGP's own steering torque has them, in the wheels' braking, drive and vertical forces about the
-steering axis, which the force from the tyres leaves out. A finer grain is added for what the physics mesh is too
-coarse to carry: it follows measured road roughness, so tarmac and snow hum finely while gravel and grass rattle, and
-its pitch rises with speed. The physics' bumps are added at 5-30 Hz, the finer grain up to 150 Hz, so there is no
-steady pull, and it is capped, so hitting a rock kicks the wheel without slamming it to full force. How much of the
-finest grain you feel depends on the wheel: direct-drive wheels pass it, belt and gear wheels soften it. ReRBR's own
-physical car already carries the bumps in its steering force, so it adds only the finer grain.
+steering axis, which the force from the tyres leaves out. They are added at 5-30 Hz, so there is no steady pull, and capped, so
+hitting a rock kicks the wheel without slamming it to full force. ReRBR's own physical car already carries the bumps in
+its steering force, so it has no such switch.
 
-Gravel and grass are about three times as rough as tarmac and snow, so the texture also tells you when a front wheel
-leaves the tarmac or drops onto the verge, where it has about half the grip. It does nothing unless "From the tyres" is
-on. If the wheel's smoothing setting is high, it smooths the texture away too.
+NGP's gravel is two to five times as rough as its tarmac, so the two feel apart. The switch does nothing unless "From the
+tyres" is on. If the wheel's smoothing setting is high, it smooths the texture away too.
 
 ## Why AC EVO's shape fits
 

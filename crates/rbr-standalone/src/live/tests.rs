@@ -1145,7 +1145,6 @@ fn with_fiesta_lives(
                     live.set_physical_car(
                         built,
                         &chosen.spec,
-                        None,
                         crate::physics::physical::aids(&race),
                         crate::physics::physical::Rest::of(&chosen.spec, race.surface, race.ffb_sensitivity),
                     );
@@ -1965,10 +1964,9 @@ fn the_ngp_car_wrapper_steps_identically_to_the_direct_path() {
 
 /// The wheel settings reach the physical car's force as NGP's: the player's strength, inverse and off scale the force
 /// the step record carries (`rbr_gameplay::ffb::magnitude`; the sensitivity and linearity reshape it in
-/// `rbr_input::ffb`), and the pause menu's FORCE turns the road's texture on and off (`--ffb-surface`), on gravel
-/// (RSF 101).
+/// `rbr_input::ffb`), and the pause menu's FORCE leaves it as it is, on gravel (RSF 101).
 #[test]
-fn the_physical_car_s_force_takes_the_wheel_settings_and_the_road_texture() {
+fn the_physical_car_s_force_takes_the_wheel_settings() {
     let (Some(_), Some(root), Some(ngp)) = (
         Data::from_env().filter(|d| d.patch().is_some()),
         std::env::var_os("RBR_RSF").map(PathBuf::from),
@@ -2001,22 +1999,20 @@ fn the_physical_car_s_force_takes_the_wheel_settings_and_the_road_texture() {
         live.set_physical_car(
             built,
             &chosen.spec,
-            None,
             crate::physics::physical::aids(&race),
             crate::physics::physical::Rest::of(&chosen.spec, race.surface, race.ffb_sensitivity),
         );
         let go = QuantizedControl { throttle: 255, ..QuantizedControl::default() };
         let left = QuantizedControl { throttle: 140, steering: -40, ..QuantizedControl::default() };
         let first_gear = QuantizedControl { flags: 0x01, ..go };
-        // Drives `steps` of `q`, returning the force's peak and the texture torque's peak.
+        // Drives `steps` of `q`, returning the force's peak.
         let drive = |live: &mut Live, q: &QuantizedControl, steps: usize| {
-            let (mut force, mut texture) = (0.0f32, 0.0f32);
+            let mut force = 0.0f32;
             for _ in 0..steps {
                 live.answer(&payload(&q.car_control(), 0)).unwrap();
                 force = force.max(live.wheel_force().abs());
-                texture = texture.max(live.physical().unwrap().texture_torque().abs());
             }
-            (force, texture)
+            force
         };
         for _ in 0..700 {
             live.answer(&payload(&QuantizedControl::default().car_control(), 0)).unwrap();
@@ -2029,18 +2025,12 @@ fn the_physical_car_s_force_takes_the_wheel_settings_and_the_road_texture() {
         assert!(rbr_recording::ffb::Steering::from_payload(force).unwrap().surface.is_some());
         live.answer(&payload(&first_gear.car_control(), 0)).unwrap();
         drive(&mut live, &go, 2200);
-        // The menu's FORCE: the texture follows its surface bit, the tyres' force stays either way.
-        live.set_ffb_model(rbr_recording::realtime::FORCE_TYRES);
-        let (_, none) = drive(&mut live, &go, 720);
-        assert_eq!(none, 0.0, "no texture without the surface bit");
-        live.set_ffb_model(rbr_recording::realtime::FORCE_TYRES | rbr_recording::realtime::FORCE_SURFACE);
-        let (_, textured) = drive(&mut live, &go, 720);
-        eprintln!("texture: peak torque {textured:.2}");
-        assert!(textured > 0.1, "the road's texture gave no force: {textured}");
-        live.set_ffb_model(0);
-        assert_eq!(drive(&mut live, &go, 10).1, 0.0, "the surface bit off drops it");
+        // The menu's FORCE changes nothing on it.
+        let before = live.wheel_force();
+        live.set_ffb_model(rbr_recording::realtime::FORCE_SURFACE);
+        assert_eq!(live.wheel_force(), before);
         // A turn's force, then the player's settings on it.
-        let (force, _) = drive(&mut live, &left, 360);
+        let force = drive(&mut live, &left, 360);
         assert!(force > 0.05, "a turn gives the wheel a force: {force}");
         let turned = live.wheel_force();
         use rbr_gameplay::ffb::{magnitude, Settings};
@@ -2094,7 +2084,6 @@ fn physical_telemetry_packets_carry_the_cars_own_state() {
         live.set_physical_car(
             built,
             &chosen.spec,
-            None,
             crate::physics::physical::aids(&race),
             crate::physics::physical::Rest::of(&chosen.spec, race.surface, race.ffb_sensitivity),
         );
@@ -2237,7 +2226,7 @@ fn the_physical_car_drives_live_in_place_of_ngp_s() {
         let chosen = crate::physics::physical::race_car(&race, None).unwrap();
         let built =
             crate::physics::physical::build(&race, &chosen, crate::profile::Profile::PHYSICAL.engine).unwrap();
-        live.set_physical_car(built, &chosen.spec, None, crate::physics::physical::aids(&race), crate::physics::physical::Rest::of(&chosen.spec, race.surface, race.ffb_sensitivity));
+        live.set_physical_car(built, &chosen.spec, crate::physics::physical::aids(&race), crate::physics::physical::Rest::of(&chosen.spec, race.surface, race.ffb_sensitivity));
         // The frame's car is at its centre of gravity, as NGP's is: the start puts it where NGP's stood, and the
         // wheels where NGP's tyre centres are (within 7 mm since the hub offset and the strut's kinematics).
         let ours = live.physical().unwrap().wheels();
