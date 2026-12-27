@@ -81,7 +81,7 @@ all-terrain tyre, so the rig rows test the model's shape and the rally telemetry
 - Between tarmac and a loose surface each carries its share of the load on its own law (until 0.1.46 a trace of gravel made
   the whole tyre a gravel one). Loose earth and grass shear in the soil, so the tread's temperature does not act there.
 - The ground under a wheel is the stage's mesh and bumps under 2 m long, spread over the lengths as measured roads' are and
-  averaged over the tyre's patch, with their slope (0.1.50). How rough each material is against the others is NGP's; the
+  averaged over the tyre's patch, with their slope (0.1.51). How rough each material is against the others is NGP's; the
   gravels are IRI 4 to 13. No rally road's roughness is measured ([physical-car.md](physical-car.md) "The ground's bumps").
 - Wet: a thin-film loss with speed from 60 km/h, partial hydroplaning by tread depth, and a damp level.
 
