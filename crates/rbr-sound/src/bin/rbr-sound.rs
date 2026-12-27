@@ -516,8 +516,11 @@ fn log_line(inputs: &Inputs, commands: &[Command], fmod: Option<&rbr_sound::fmod
         }
     }
     cells.extend([wheel.to_string(), trans.to_string(), engine.to_string(), gear.join(" "), backfire.join(" ")]);
-    // SND1's throttle and misfire words.
-    cells.extend([1, 4].map(|i| inputs.sound.engine_f32(i).to_string()));
+    // SND1's throttle and misfire words, the speed, and the struts' velocities and last bump-stop hits.
+    let sound = &inputs.sound;
+    cells.extend([sound.engine_f32(1), sound.engine_f32(4), sound.speed].map(|v| v.to_string()));
+    cells.extend(sound.strut_velocity.map(|v| v.to_string()));
+    cells.extend(sound.dampers.map(|d| f32::from_bits(d[2]).to_string()));
     cells.join(",")
 }
 
@@ -742,7 +745,8 @@ fn render(args: &Args, data: &Data, drive: Drive) -> Result<(), String> {
             writeln!(
                 file,
                 "step,rpm,load,gearbox_gain,gearbox_pitch,diff_gain,diff_pitch,turbo_gain,turbo_pitch,wind_gain,wind_pitch,\
-                 siren_gain,siren_pitch,tyres,rumble,wetness,surface,shots,fmod_wheel,fmod_trans,fmod_engine,fmod_gear,fmod_backfire,throttle,misfire"
+                 siren_gain,siren_pitch,tyres,rumble,wetness,surface,shots,fmod_wheel,fmod_trans,fmod_engine,fmod_gear,fmod_backfire,throttle,misfire,\
+                 speed,strut_0,strut_1,strut_2,strut_3,bump_0,bump_1,bump_2,bump_3"
             )
             .map_err(|e| e.to_string())?;
             Some(std::io::BufWriter::new(file))

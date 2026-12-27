@@ -182,6 +182,19 @@ const CASING: Metal = Metal {
     click: (1200.0, 1.0),
     top: TOP,
 };
+/// The suspension and the floor as a wheel is thrown up: in the recorded cabins a big knock is loudest from 500 Hz to
+/// 1 kHz (what their microphones lose under 120 Hz, [`BODY`] adds).
+const UNDERBODY: Metal = Metal {
+    rings: [(190.0, 0.05, 0.45), (400.0, 0.05, 1.0), (800.0, 0.04, 0.85), (1600.0, 0.028, 0.5), (3200.0, 0.016, 0.25)],
+    q: 1.1,
+    click: (900.0, 0.5),
+    top: TOP,
+};
+/// Its peak, dB, at a strut's change of [`JOLT`] m/s in a step; smaller ones fall off by [`JOLTS`] and are soon silent.
+const KNOCKS: f32 = -7.0;
+const JOLT: f32 = 0.5;
+const JOLTS: f32 = 2.2;
+
 /// A hit on something by the mixer's one-shots ([`Cabin::knock`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Knock {
@@ -195,7 +208,7 @@ const BANG: f32 = -8.0;
 const BANG_SPREAD: f32 = 0.45;
 const GEAR: f32 = -17.0;
 /// A gear's shunt through the body, as a strut's change, m/s.
-const SHUNT: f32 = 0.35;
+const SHUNT: f32 = 0.08;
 
 /// Hits a second at one wheel on loose ground at [`ROAD_SPEED`], from the smallest that count up; a slide throws more
 /// ([`THROWN`] for each m/s), snow a few of its ice.
@@ -321,6 +334,7 @@ struct Corner {
     plate: Struck,
     noise: Noise,
     body: [Biquad; BODY.len()],
+    underbody: Struck,
     /// Hits a second now, samples to the next, and the strut's last velocity and the push waiting.
     rate: f32,
     wait: f32,
@@ -373,6 +387,7 @@ impl Cabin {
                 let q = std::f32::consts::PI * hz * ring * 2.0 / std::f32::consts::LN_10;
                 Biquad::noise_band(rate, hz, q)
             }),
+            underbody: Struck::new(rate, &UNDERBODY, 0x3ade_68b1 + 1213 * k),
             noise: Noise(0x2c1b_3c6d + 5077 * k),
             rate: 0.0,
             wait: 0.0,
@@ -461,7 +476,9 @@ impl Corner {
         }
         let thrown = (speed / ROAD_SPEED) * (1.0 + THROWN * slide);
         self.rate = STONES * thrown.min(3.0) * (loose + ICE * snow);
-        self.push += (strut - self.strut).clamp(-THUMP_MOST, THUMP_MOST);
+        let jolt = (strut - self.strut).clamp(-THUMP_MOST, THUMP_MOST);
+        self.push += jolt;
+        self.underbody.hit(level(KNOCKS) * (jolt.abs() / JOLT).powf(JOLTS), TOUCH[1]);
         self.strut = strut;
     }
 
@@ -478,8 +495,8 @@ impl Corner {
             self.plate.hit(level(STONE) * size, touch);
         }
         let push = std::mem::take(&mut self.push) * level(THUMP) * rate.sqrt() * 0.1 + ALIVE;
-        let body = self.body.iter_mut().zip(BODY).map(|(b, (_, _, share))| b.run(push) * share).sum();
-        [road, body, self.plate.next()]
+        let body: f32 = self.body.iter_mut().zip(BODY).map(|(b, (_, _, share))| b.run(push) * share).sum();
+        [road, body + self.underbody.next(), self.plate.next()]
     }
 }
 
@@ -596,5 +613,16 @@ mod tests {
         let bus = &cabin.buses[0];
         assert!(db(&bus[..4410]) > -40.0, "{}", db(&bus[..4410]));
         assert!(db(&bus[RATE as usize / 2..]) < db(&bus[..4410]) - 40.0);
+    }
+
+    /// A strut's small moves on a smooth road do not knock, a jolt does.
+    #[test]
+    fn only_a_jolt_knocks_under_the_floor() {
+        let knock = |strut: f32| {
+            let mut corner = Cabin::new(RATE).corners[0].clone();
+            corner.aim(&Wheel { strut, ..Wheel::default() });
+            db(&(0..2205).map(|_| corner.underbody.next()).collect::<Vec<_>>())
+        };
+        assert!(knock(0.05) < -50.0 && knock(0.6) > -20.0, "{} {}", knock(0.05), knock(0.6));
     }
 }
