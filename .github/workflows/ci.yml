@@ -47,13 +47,14 @@ jobs:
       - run: cargo test --workspace --no-fail-fast ${{ matrix.features }}
       - if: runner.os == 'Linux'
         run: scripts/gate.sh
+      # Outside target/, which the cache brings back with an earlier run's drives.
       - if: runner.os == 'Linux'
-        run: scripts/same-drive.sh record target/same-drive
+        run: scripts/same-drive.sh record same-drive
       - if: runner.os == 'Linux'
         uses: actions/upload-artifact@v4
         with:
           name: same-drive
-          path: target/same-drive
+          path: same-drive
           retention-days: 7
 
   same-drive:
@@ -74,6 +75,6 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: same-drive
-          path: target/same-drive
+          path: same-drive
       - shell: bash
-        run: scripts/same-drive.sh replay target/same-drive
+        run: scripts/same-drive.sh replay same-drive
