@@ -41,7 +41,7 @@ impl DriveShafts {
                 if period < *timer && self.count > 0 {
                     *timer = 0.0;
                     let shot = Shot::DriveShaft(rand() as usize % self.count);
-                    out.push(Command::Hit { shot, gain: self.gain, pitch: 1.0, distance: wheels[k] });
+                    out.push(Command::Hit { shot, gain: self.gain, pitch: 1.0, distance: wheels[k], wheel: k as u8 });
                 }
             }
         }
@@ -65,7 +65,7 @@ mod tests {
         assert_eq!(at, [18, 37, 56, 75, 94, 113]);
         assert_eq!(
             shafts.frame(&sound, [2.0; 4], 1.0, || 27),
-            [Command::Hit { shot: Shot::DriveShaft(1), gain: 0.5, pitch: 1.0, distance: 2.0 }]
+            [Command::Hit { shot: Shot::DriveShaft(1), gain: 0.5, pitch: 1.0, distance: 2.0, wheel: 0 }]
         );
     }
 }

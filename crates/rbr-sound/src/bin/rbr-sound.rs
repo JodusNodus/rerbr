@@ -3,7 +3,7 @@
 //! HUD's countdown through the models and the mixer, one physics step (7 ms) of samples per step. At the end it
 //! prints each one-shot kind's made and refused requests under the sound limit (`rbr_sound::mixer::SOUND_LIMIT`).
 //!
-//! Usage: rbr-sound (--recording X | --replay RRP) [--stage NAME] --out WAV [--seconds S] [--camera inside|chase|trackside]
+//! Usage: rbr-sound (--recording X | --replay RRP) [--stage NAME] --out WAV [--seconds S] [--camera inside|driver|chase|trackside] [--spatial speakers|headphones]
 //!        [--no-codriver] [--verge CSV] [--volume V] [--volumes E,C,F,T] [--standalone PATH] [--log CSV] [--from S] [--events CSV] [--poses CSV] [--roadside CSV] [--car N]
 //!        --ngp-physics FILE [--rsf-car ID|PACK [--no-fmod] | --car-pack DIR|--car-spec FILE --car-model PATH [--car-bank PATH] [--car-volumes ...] [--car-key KEY]] [--solo LAYER] [--default-bank]
 //!        [--btb SKY --stage PATH [--surface NAME]]
@@ -15,7 +15,7 @@
 //! The car, weather and tyre are the recording's `.auto` (`map car weather tyre`); the weather preset gives the
 //! season row's rain, cloud and stage (the default `--stage`) as the standalone picks it (no `--season-row`). The WAV is stereo. `--camera` is where
 //! the listener is (ours): `inside` the car (`--inside` is the same), `chase` 6 m behind and 2 m above it (the
-//! default), or `trackside`, standing for the replay's TV cameras: a camera 8 m beside the road 50 m ahead of the
+//! default), `driver` the driver's eye (left of the car's middle), or `trackside`, standing for the replay's TV cameras: a camera 8 m beside the road 50 m ahead of the
 //! car, moved on once the car is 70 m past it, which plays the replay's birds, far wind and the `.dls` siren
 //! spheres. `--no-codriver` turns the pace notes off. `--volumes` gives the player's volume options for the engine, the co-driver,
 //! the effects and the tyres (`rbr_sound::mixer::Volumes`; default 1 each). `--log` writes each step's voice commands as CSV (step, rpm after the slew, load, then the gain and pitch
@@ -55,7 +55,7 @@ use rbr_recording::sound::Inputs;
 use rbr_recording::{Frames, CONTROL_BYTES, HEADER_BYTES, WHEELS, WHEEL_BYTES};
 use rbr_sound::custom_codriver::{Choice, CustomCoDriver};
 use rbr_sound::data::CarBank;
-use rbr_sound::mixer::Mixer;
+use rbr_sound::mixer::{Listening, Mixer};
 use rbr_sound::reflections::{Roadside, Side};
 use rbr_sound::voice::{Command, Loop, WheelLoop};
 use rbr_sound::{Events, Models, Scene, Sky, Sphere};
@@ -108,6 +108,8 @@ struct Args {
     /// always does), for A/B renders.
     default_bank: bool,
     solo: Option<usize>,
+    /// `--spatial`: the car's sounds at their places on it, for speakers or headphones (`rbr_sound::mixer::Listening`).
+    spatial: Option<Listening>,
     volumes: rbr_sound::mixer::Volumes,
     codriver_mod: Option<Choice>,
     poses: Option<PathBuf>,
@@ -140,12 +142,18 @@ fn parse(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
             "--camera" => {
                 args.camera = match value()?.as_str() {
                     "inside" => Camera::Inside,
+                    "driver" => Camera::Driver,
                     "chase" => Camera::Chase,
                     "trackside" => Camera::Trackside { at: None, id: 0 },
-                    other => return Err(format!("--camera {other}: inside, chase or trackside")),
+                    other => return Err(format!("--camera {other}: inside, driver, chase or trackside")),
                 }
             }
             "--no-codriver" => args.codriver = false,
+            "--spatial" => {
+                let v = value()?;
+                args.spatial =
+                    Some(Listening::parse(&v).ok_or_else(|| format!("--spatial {v}: speakers or headphones"))?);
+            }
             "--verge" => args.verge = Some(PathBuf::from(value()?)),
             "--log" => args.log = Some(PathBuf::from(value()?)),
             "--events" => args.events = Some(PathBuf::from(value()?)),
@@ -311,6 +319,8 @@ fn spheres(data: &Data, stage: &str) -> Result<Vec<Sphere>, String> {
 #[derive(Debug, Clone, Copy, Default)]
 enum Camera {
     Inside,
+    /// The driver's eye, moving with the car ([`DRIVER`]).
+    Driver,
     #[default]
     Chase,
     /// The trackside camera's position and id.
@@ -321,6 +331,9 @@ enum Camera {
 }
 
 const UP: [f32; 3] = [0.0, 0.0, 1.0];
+/// The driver's eye in the car's frame, m right, up and forward of its centre of mass (a left-hand drive car's, about
+/// where the retail `Cam_internal`s put it).
+const DRIVER: [f32; 3] = [-0.35, 0.55, -0.3];
 const TRACKSIDE_AHEAD: f32 = 50.0;
 const TRACKSIDE_SIDE: f32 = 8.0;
 const TRACKSIDE_PAST: f32 = 70.0;
@@ -336,13 +349,23 @@ fn right_of(forward: [f32; 3]) -> [f32; 3] {
     [r[0] / n, r[1] / n, 0.0]
 }
 
+/// The car's right, up and forward (`rbr_recording::pose`: it drives along its -y, z up).
+fn body(pose: &CarPose) -> [[f32; 3]; 3] {
+    [[-1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]].map(|axis| pose.rotate(axis))
+}
+
 impl Camera {
     /// The scene for the car at `pose`, moving the trackside camera on when the car has passed it.
     fn scene(&mut self, pose: &CarPose) -> Scene {
         let forward = pose.forward();
-        let base = Scene { car: pose.position, velocity: pose.velocity, ..Scene::default() };
+        let base = Scene { car: pose.position, velocity: pose.velocity, body: body(pose), ..Scene::default() };
         match self {
             Camera::Inside => Scene { listener: pose.position, right: right_of(forward), ..base },
+            Camera::Driver => {
+                let [right, up, ahead] = base.body;
+                let eye = add(add(add(pose.position, right, DRIVER[0]), up, DRIVER[1]), ahead, DRIVER[2]);
+                Scene { listener: eye, right, up, ..base }
+            }
             Camera::Chase => Scene {
                 listener: add(add(pose.position, forward, -6.0), UP, 2.0),
                 right: right_of(forward),
@@ -450,7 +473,7 @@ fn log_line(inputs: &Inputs, commands: &[Command], fmod: Option<&rbr_sound::fmod
     let shots: Vec<String> = commands
         .iter()
         .filter_map(|c| match c {
-            Command::Shot { shot, gain } => Some(format!("{shot:?}:{gain}")),
+            Command::Shot { shot, gain } | Command::WheelShot { shot, gain, .. } => Some(format!("{shot:?}:{gain}")),
             Command::Effect { shot, gain, pitch, .. }
             | Command::Hit { shot, gain, pitch, .. }
             | Command::HitAt { shot, gain, pitch, .. } => Some(format!("{shot:?}:{gain}@{pitch}")),
@@ -631,6 +654,7 @@ fn render(args: &Args, data: &Data, drive: Drive) -> Result<(), String> {
     let mut mixer = Mixer::new(&bank, RATE, args.volume);
     mixer.solo = args.solo;
     mixer.volumes = args.volumes;
+    mixer.listen(args.spatial);
     if let Some(custom) = &models.custom {
         mixer.set_voice(custom.samples());
     }
@@ -935,7 +959,11 @@ mod tests {
             ("--recording R", "--out is required"),
             ("--recording R --out O", "--ngp-physics is required (ReRBR steps NGP physics only)"),
             ("--recording R --out O --ngp-physics N --warp x", "unknown argument --warp"),
-            ("--recording R --out O --ngp-physics N --camera warp", "--camera warp: inside, chase or trackside"),
+            (
+                "--recording R --out O --ngp-physics N --camera warp",
+                "--camera warp: inside, driver, chase or trackside",
+            ),
+            ("--recording R --spatial loud", "--spatial loud: speakers or headphones"),
             ("--recording R --out O --ngp-physics N --volumes 1,1,1", "--volumes 1,1,1: engine,codriver,effects,tyres"),
             (
                 "--recording R --out O --ngp-physics N --solo warp",
