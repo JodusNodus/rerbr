@@ -782,6 +782,13 @@ impl Form {
                 ];
                 kit::segmented(ui, "spatial sound", &mut self.spatial_sound, &choices).on_hover_text(tip);
             });
+            let tip =
+                "The car as recorded rally cabins sound: the engine's notes clear of the hiss, gears that whine by \
+                       their teeth, single stones under the floor. In the car only. Off: the game's sounds";
+            row_tip(rows, "Rally cabin sound (experimental)", tip, |ui| {
+                kit::segmented(ui, "cabin sound", &mut self.cabin_sound, &[(false, "Off"), (true, "On")])
+                    .on_hover_text(tip);
+            });
         });
         ui.add_space(4.0);
         kit::hint(ui, "1 is the game's volume. Volume goes up to 4, each group up to 2.");

@@ -124,6 +124,8 @@ pub struct Settings {
     pub tyres_volume: Option<f32>,
     /// The car's sounds at their places on it (`viewer --spatial`, experimental); none is off.
     pub spatial_sound: Option<Listening>,
+    /// The car sounds as a rally cabin (`viewer --cabin-sound`, experimental); none is off.
+    pub cabin_sound: Option<bool>,
     /// The co-driver calls the pace notes (`viewer --no-codriver` when off).
     pub codriver: Option<bool>,
     /// The co-driver pack's voice (none: the pack's) and its call style
@@ -541,6 +543,7 @@ impl Settings {
             effects_volume: launcher.ranged("effects_volume", 0.0..=MAX_GROUP_VOLUME),
             tyres_volume: launcher.ranged("tyres_volume", 0.0..=MAX_GROUP_VOLUME),
             spatial_sound: launcher.parsed("spatial_sound", Listening::parse),
+            cabin_sound: launcher.on_off("cabin_sound"),
             codriver: launcher.on_off("codriver"),
             codriver_voice: voice.filter(|_| !retail),
             codriver_style: launcher.word("codriver_style"),
@@ -705,6 +708,7 @@ impl Settings {
             ("effects_volume", text(self.effects_volume)),
             ("tyres_volume", text(self.tyres_volume)),
             ("spatial_sound", self.spatial_sound.map(|l| l.name().to_owned())),
+            ("cabin_sound", on_off_text(self.cabin_sound)),
             ("codriver", on_off_text(self.codriver)),
             ("codriver_voice", self.codriver_voice.clone()),
             ("codriver_style", self.codriver_style.clone()),
@@ -866,6 +870,7 @@ mod tests {
             effects_volume: Some(0.0),
             tyres_volume: Some(2.0),
             spatial_sound: Some(Listening::Headphones),
+            cabin_sound: Some(true),
             codriver: Some(false),
             codriver_voice: Some("Janne Laahanen EnNu A".into()),
             codriver_style: Some("Numeric.ini".into()),
@@ -1234,6 +1239,7 @@ mod tests {
                 "effects_volume = 0\n",
                 "tyres_volume = 2\n",
                 "spatial_sound = headphones\n",
+                "cabin_sound = on\n",
                 "codriver = off\n",
                 "codriver_voice = Janne Laahanen EnNu A\n",
                 "codriver_style = Numeric.ini\n",

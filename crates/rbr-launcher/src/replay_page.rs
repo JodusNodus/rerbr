@@ -300,15 +300,17 @@ fn conditions(args: &[String]) -> (String, Option<String>) {
 }
 
 /// Viewer options precede its saved live command, so replay expansion can override presentation settings.
-/// The positional sound is the launcher's choice now, not the drive's: off is said too.
+/// The positional and the rally cabin sound are the launcher's choice now, not the drive's: off is said too.
 fn viewer_args(
     path: &Path,
     view: &str,
     spatial: Option<Listening>,
+    cabin: bool,
     video: Option<(&Path, (u32, u32), u32)>,
 ) -> Vec<String> {
     let mut args = vec!["--replay".into(), path.display().to_string(), "--view".into(), view.into()];
     args.extend(["--spatial".into(), spatial.map_or("off", Listening::name).into()]);
+    args.extend(["--cabin-sound".into(), if cabin { "on" } else { "off" }.into()]);
     if let Some((out, (width, height), fps)) = video {
         args.extend([
             "--video".into(),
@@ -663,6 +665,7 @@ impl Form {
                 &path,
                 self.replays.view,
                 self.spatial_sound,
+                self.cabin_sound,
                 video.as_deref().map(|p| (p, self.replays.size, self.replays.fps)),
             );
             let mut command = self.viewer_command(&args);
@@ -688,12 +691,12 @@ impl Form {
 mod tests {
     use super::*;
 
-    /// A replay plays with the positional sound chosen now: off overrides the drive's too.
+    /// A replay plays with the positional and cabin sound chosen now: off overrides the drive's too.
     #[test]
     fn a_replay_is_told_the_positional_sound() {
-        let spatial = |choice| viewer_args(Path::new("drive.rrp"), "cockpit", choice, None)[4..].join(" ");
-        assert_eq!(spatial(None), "--spatial off");
-        assert_eq!(spatial(Some(Listening::Headphones)), "--spatial headphones");
+        let sound = |choice, cabin| viewer_args(Path::new("drive.rrp"), "cockpit", choice, cabin, None)[4..].join(" ");
+        assert_eq!(sound(None, false), "--spatial off --cabin-sound off");
+        assert_eq!(sound(Some(Listening::Headphones), true), "--spatial headphones --cabin-sound on");
     }
 
     #[test]

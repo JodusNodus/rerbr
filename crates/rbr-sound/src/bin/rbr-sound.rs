@@ -3,7 +3,7 @@
 //! HUD's countdown through the models and the mixer, one physics step (7 ms) of samples per step. At the end it
 //! prints each one-shot kind's made and refused requests under the sound limit (`rbr_sound::mixer::SOUND_LIMIT`).
 //!
-//! Usage: rbr-sound (--recording X | --replay RRP) [--stage NAME] --out WAV [--seconds S] [--camera inside|driver|chase|trackside] [--spatial speakers|headphones]
+//! Usage: rbr-sound (--recording X | --replay RRP) [--stage NAME] --out WAV [--seconds S] [--camera inside|driver|chase|trackside] [--spatial speakers|headphones] [--cabin]
 //!        [--no-codriver] [--verge CSV] [--volume V] [--volumes E,C,F,T] [--standalone PATH] [--log CSV] [--from S] [--events CSV] [--poses CSV] [--roadside CSV] [--car N]
 //!        --ngp-physics FILE [--rsf-car ID|PACK [--no-fmod] | --car-pack DIR|--car-spec FILE --car-model PATH [--car-bank PATH] [--car-volumes ...] [--car-key KEY]] [--solo LAYER] [--default-bank]
 //!        [--btb SKY --stage PATH [--surface NAME]]
@@ -110,6 +110,8 @@ struct Args {
     solo: Option<usize>,
     /// `--spatial`: the car's sounds at their places on it, for speakers or headphones (`rbr_sound::mixer::Listening`).
     spatial: Option<Listening>,
+    /// `--cabin`: the car as a rally cabin sounds (`rbr_sound::cabin`).
+    cabin: bool,
     volumes: rbr_sound::mixer::Volumes,
     codriver_mod: Option<Choice>,
     poses: Option<PathBuf>,
@@ -149,6 +151,7 @@ fn parse(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
                 }
             }
             "--no-codriver" => args.codriver = false,
+            "--cabin" => args.cabin = true,
             "--spatial" => {
                 let v = value()?;
                 args.spatial =
@@ -641,6 +644,7 @@ fn render(args: &Args, data: &Data, drive: Drive) -> Result<(), String> {
     let bank = CarBank::load(data, car_index)?;
     let mut models = Models::new(&bank, sky, spheres);
     models.codriver.muted = !args.codriver;
+    models.cabin = args.cabin;
     models.car.synchro = args.pack_car.spec.as_deref().is_some_and(rbr_sound::car::synchro);
     if let Some(choice) = &args.codriver_mod {
         let callout_time = rbr_gameplay::markers::MarkerSettings::default().callout_distance;
@@ -675,6 +679,9 @@ fn render(args: &Args, data: &Data, drive: Drive) -> Result<(), String> {
     if let Some(path) = bank {
         let mut fmod = rbr_sound::fmod::FmodCar::load(&path)?;
         fmod.set_volumes(args.pack_car.volumes.unwrap_or_default());
+        if args.cabin {
+            fmod.clear_engine();
+        }
         eprintln!("rbr-sound: {} ({} slots, {} recordings)", path.display(), fmod.slots.len(), fmod.waves.len());
         mixer.set_fmod(fmod.loop_waves(), fmod.waves.clone(), &fmod.buses);
         models.fmod = Some(fmod);
@@ -689,6 +696,9 @@ fn render(args: &Args, data: &Data, drive: Drive) -> Result<(), String> {
             Ok(params) => match rbr_sound::default_bank::car(&params) {
                 Ok(mut car) => {
                     car.set_volumes(args.pack_car.volumes.unwrap_or_default());
+                    if args.cabin {
+                        car.clear_engine();
+                    }
                     eprintln!("rbr-sound: default engine bank ({params:?})");
                     mixer.set_fmod(car.loop_waves(), car.waves.clone(), &car.buses);
                     models.fmod = Some(car);
@@ -853,7 +863,8 @@ fn render(args: &Args, data: &Data, drive: Drive) -> Result<(), String> {
         }
     }
     wav.finalize().map_err(|e| e.to_string())?;
-    drop(stdin);
+    // Both ends of it: a replay goes on writing until nobody reads.
+    drop((stdin, reader));
     let status = child.wait().map_err(|e| e.to_string())?;
     eprintln!("rbr-sound: {answered} steps, peak {peak:.3}, {} ({status})", args.out.display());
     for (kind, [made, refused]) in mixer.tally() {

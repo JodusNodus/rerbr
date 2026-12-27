@@ -27,6 +27,7 @@
 //! [`Player`] puts them together for a live drive; the `rbr-sound` binary renders a recorded drive to a WAV. The
 //! menus' music and service park ambience are [`menu`], with their own mixer and player.
 
+pub mod cabin;
 pub mod car;
 pub mod codriver;
 pub mod context;
@@ -128,6 +129,8 @@ pub struct Models {
     /// The extras' cues (ours, [`cues`]); `None` without their recordings (`CarBank::install_only`, the pure 1.02 bank), so
     /// nothing of them is commanded.
     pub cues: Option<Cues>,
+    /// The car sounds as a rally cabin (ours, experimental, [`cabin`]).
+    pub cabin: bool,
     /// The frame's context ([`Models::set_context`]).
     context: Context,
     /// The random numbers the models pick with (ours; the original uses the CRT `rand()`).
@@ -166,6 +169,7 @@ impl Models {
             effects: Effects::new(bank.effect_gains, bank.dog_rings.len()),
             fmod: None,
             cues: (!bank.extras.is_empty()).then(Cues::default),
+            cabin: false,
             context: Context::default(),
             rng: Rng::new(0x51d2),
             frame: 0.0,
@@ -257,6 +261,12 @@ impl Models {
             // HUD's countdown has not started.
             let sent = !inputs.countdown.is_some_and(|c| c >= rbr_gameplay::race_clock::COUNTDOWN);
             out.extend(fmod.step(inputs, scene, stopped, sent));
+        }
+        if self.cabin {
+            if inside {
+                out.iter_mut().for_each(cabin::mute);
+            }
+            out.push(Command::Cabin(inside.then(|| cabin::Step::new(sound, ngp, self.car.synchro))));
         }
         out
     }
@@ -429,7 +439,10 @@ impl Player {
     /// Plays the car's FMOD bank (`fmod`) instead of its 1.02 engine, turbo and transmission voices. The loop
     /// waves are cloned and the mixing tree is built before taking the mixer lock; only the swap runs under it,
     /// and the old bank drops after it is released, so the audio callback never waits on the work.
-    pub fn use_fmod(&mut self, car: FmodCar) {
+    pub fn use_fmod(&mut self, mut car: FmodCar) {
+        if self.models.cabin {
+            car.clear_engine();
+        }
         let rate = self.mixer.lock().map(|fed| fed.mixer.rate()).unwrap_or(44100);
         let prepared = Mixer::prepare_fmod(car.loop_waves(), car.waves.clone(), &car.buses, rate);
         self.swap(prepared, Mixer::swap_fmod);
@@ -441,6 +454,12 @@ impl Player {
     pub fn listen(&mut self, listening: Option<Listening>) {
         let rate = self.mixer.lock().map(|fed| fed.mixer.rate()).unwrap_or(44100);
         self.swap(listening.map(|l| Stage::new(l, rate)), Mixer::swap_stage);
+    }
+
+    /// Plays the car as a rally cabin sounds ([`cabin`], experimental), or as the samples do. Before
+    /// [`Player::use_fmod`], whose engine it clears.
+    pub fn set_cabin(&mut self, cabin: bool) {
+        self.models.cabin = cabin;
     }
 
     /// The car's gearbox has synchromesh ([`car::synchro`]): its whine is quiet.

@@ -102,7 +102,8 @@
 //! it off, `--no-roadside` keeps the engine's reflections at 1.02's fixed delays instead of the roadside's
 //! (`rbr_render::roadside`), `--volume V` (0 to 4, default 1) scales it, `--volumes E,C,F,T` (each 0 to 2, default 1) the engine,
 //! co-driver, effects and tyre groups (`rbr_sound::mixer::Volumes`), `--spatial speakers|headphones` (experimental, off without)
-//! plays the car's sounds each from its place on it (`rbr_sound::mixer::Listening`), `--rain none|light|heavy` sets the rain (the season row's
+//! plays the car's sounds each from its place on it (`rbr_sound::mixer::Listening`), `--cabin-sound on` (experimental, off
+//! without) plays the car as a rally cabin sounds (`rbr_sound::cabin`), `--rain none|light|heavy` sets the rain (the season row's
 //! weather; the launcher passes it) and `--no-codriver` turns the pace notes off. `--codriver-mod DIR` (a Pacenote
 //! plugin folder, with `--codriver-voice`, `--codriver-style`, `--codriver-ranges` and `--pacenotes FILE`) calls them
 //! with that co-driver, else the built-in pack does (`rbr_sound::custom_codriver`), and the HUD shows its fired calls
@@ -375,6 +376,7 @@ fn start_sound(
                 rbr_render::sound::start(data, car, args.volume, sky, args.codriver, args.volumes, offline);
             if let Some(player) = &mut player {
                 player.listen(args.spatial);
+                player.set_cabin(args.cabin_sound);
             }
             if let (Some(player), Some(choice), Some(stage), Some(live)) =
                 (&mut player, &args.codriver_mod, &args.stage, &args.live)

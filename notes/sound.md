@@ -56,6 +56,38 @@ launcher's choice now, not the drive's. Not judged by ear.
 - What 1.02 has: DirectSound 3D positions, and with `UseEAX` one fixed EAX reverb on top. Height in the videos comes from OpenAL
   Soft's head filters.
 
+## Rally cabin (ours, experimental, 2026-12-27)
+
+Off unless the launcher's Graphics & sound page sets Rally cabin sound (`cabin_sound`, `viewer --cabin-sound on`; `rbr-sound --cabin`);
+off, the mix is byte-identical (ten drives). In the car only; a replay plays with the launcher's choice now. Not judged by ear.
+
+What it is measured against: 73 onboards (gravel, tarmac, snow; Rally1 to historics; cabin, helmet and broadcast microphones), kept
+and measured in `~/rerbr-dev/references/onboards` (`corpus.tsv`, `scan.py`, `compare.py`, `orders.py`, `stones.py`), never shipped.
+Their co-driver's words are left out of the numbers. A camera levels its own gain and rolls off over 8 kHz, so levels over time and
+the top octave are not copied.
+
+| On tarmac, median of 25 cabins (quartiles) | Real | Before | Now |
+| --- | --- | --- | --- |
+| Standing tone at 500 Hz, 1 kHz, share of the octave | 46 % (37-55), 24 % (15-35) | 15 %, 6 % | 47 %, 27 % |
+| Noise under the engine's lines on load at 250, 500, 1k, 2k, 4k Hz, dB under the whole | -17 -18 -18 -23 -29 | -10 -9 -10 -16 -22 | -18 -16 -17 -22 -28 |
+| 5.7-11 kHz, dB under the whole | -43 (-50 to -37) | -26 | -40 |
+
+The "before" and "now" are the 037 on Luceram. What was wrong: our engine loops were fitted to whole onboards, so they hold those
+cars' road and wind too; the tyre loops added it again, as loud as the engine from 400 to 1600 Hz; a squeal at 1.8 kHz never stopped.
+
+- `cabin/engine.rs`: each of our loops (a car's `Engine/`, the default banks; not an imported FMOD bank) is split into what repeats
+  every engine cycle and the rest, and each octave of the two brought to its level in 15 cabins, on and off load. Upper harmonics the
+  loop lacks come from its own firing pulses, sharpened. Done as the car loads, under 1 s; the files are not touched.
+- `mixer/cabin.rs`: synthesised from the step. Gears: tones at the teeth that meet a second, with the shaft's sideband, by load. Road and
+  air: noise in four bands by ground, speed and slide. Stones: single hits at random, by speed, slide and loose ground, few big ones
+  among many small (ten times rarer for 10 dB louder; a clear gravel cabin has 7 to 20 a second 6 dB over its floor, ours 8 to 10),
+  each a click and noise that dies in 5 to 22 ms. Body: a strut's jolts on five modes from 41 to 176 Hz.
+- These stand for 1.02's whine, tyre loops, rumble, wheel stones and wind, which `cabin::mute` turns off; the squeal stays at a tenth.
+  Pops, the blow-off and gear changes come through a 900 Hz low-pass.
+- Fixed resonances do not work here: stones on 32 fixed modes, and a room of four short delay lines, both left standing whistles at 2 to
+  6 kHz that no recording has.
+- Cost: the mixer from 12-16 to 23-28 ms a second of audio. With positional sound the wheels and gears play from their places.
+
 ## Faithful and ours
 
 Every source is faithful except the divergences documented as ours in each module (`mixer/mod.rs` lists the mixer's;
