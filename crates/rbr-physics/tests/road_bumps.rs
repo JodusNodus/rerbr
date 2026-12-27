@@ -1,4 +1,4 @@
-//! The bumps our car's wheels may ride (`rbr_world::handle::road_bump`) are NGP's: the sines its wheel adds to the
+//! The bumps our car's wheels ride (`rbr_world::handle::road_bump`) are NGP's: the sines its wheel adds to the
 //! ground (`rbr_physics::wheel::tag_blend`), on every material pair at places over a stage.
 
 use rbr_formats::world::material;
