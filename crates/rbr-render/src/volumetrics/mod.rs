@@ -202,7 +202,10 @@ impl Volume {
                     sample_count: 1,
                     dimension: wgpu::TextureDimension::D3,
                     format: rgba,
-                    usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING,
+                    // The tests read the froxels back.
+                    usage: wgpu::TextureUsages::STORAGE_BINDING
+                        | wgpu::TextureUsages::TEXTURE_BINDING
+                        | if cfg!(test) { wgpu::TextureUsages::COPY_SRC } else { wgpu::TextureUsages::empty() },
                     view_formats: &[],
                 })
                 .create_view(&Default::default())
@@ -437,4 +440,80 @@ fn history_projects_into_the_previous_view_and_alternates_slots() {
     history.previous = None;
     assert!(history.advance(view, eye).is_none());
     assert_eq!(history.current(), 0);
+}
+
+/// A frame of numbers that are not finite leaves none in the froxels, nor in the history the next frames take (one
+/// froxel's NaN spread over the whole night view, issue 38). Skips without a GPU.
+#[test]
+fn a_broken_frame_does_not_stay_in_the_history() {
+    let Ok(gpu) = crate::renderer::request_gpu(&crate::renderer::instance(), None) else {
+        eprintln!("skipped: no GPU");
+        return;
+    };
+    let map = |format, layers, dimension| {
+        let size = wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: layers };
+        let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("empty map"),
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        texture.create_view(&wgpu::TextureViewDescriptor { dimension: Some(dimension), ..Default::default() })
+    };
+    let sun = map(wgpu::TextureFormat::Depth32Float, 5, wgpu::TextureViewDimension::D2Array);
+    let clouds = map(wgpu::TextureFormat::Rgba16Float, 1, wgpu::TextureViewDimension::D2);
+    let sky = crate::skylight::SkyLight::new(&gpu.device);
+    // 96 froxels across: the readback's rows need no padding.
+    let size = (1152, 648);
+    let mut volume = Volume::new(&gpu.device, size, false, &sun, &clouds, &sky);
+    volume.bind(&gpu.device, size);
+    let view = crate::camera::FreeFly::looking_along(Vec3::ZERO, Vec3::Z).view_projection(1.0, 16.0 / 9.0);
+    for (frame, ambient) in [f32::NAN, f32::INFINITY, 1e-3].into_iter().enumerate() {
+        let params = Params {
+            sun_direction: Vec3::NEG_Y,
+            sun_strength: 0.0,
+            ambient: Vec3::splat(ambient),
+            haze_table: 0.0,
+            height_fog: [1e-3, 100.0, 0.0, 1.0],
+            air: [[0.0; 4]; 2],
+            splits: [f32::INFINITY; 3],
+            far_reach: f32::INFINITY,
+            matrices: [Mat4::IDENTITY; 4],
+            shade: 0.0,
+            mist_sky: 1.0,
+            clouds: [0.0; 4],
+            lamps: Default::default(),
+            lamp_matrix: Mat4::ZERO,
+            street_light: [0.0; 4],
+            street: [[0.0; 4]; 2 * crate::renderer::MAX_STREET],
+        };
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        volume.draw(&gpu.queue, &mut encoder, view, frame as f32 / 60.0, &params);
+        let lit = volume.lit()[volume.current()].texture();
+        let (row, extent) = (lit.width() * 8, lit.size());
+        let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("froxels"),
+            size: u64::from(row * extent.height * extent.depth_or_array_layers),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let layout =
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: Some(extent.height) };
+        encoder.copy_texture_to_buffer(
+            lit.as_image_copy(),
+            wgpu::TexelCopyBufferInfo { buffer: &buffer, layout },
+            extent,
+        );
+        gpu.queue.submit([encoder.finish()]);
+        buffer.slice(..).map_async(wgpu::MapMode::Read, |r| r.unwrap());
+        gpu.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        let bytes = buffer.slice(..).get_mapped_range().unwrap();
+        // A half float's exponent is all ones for an infinity or a NaN.
+        let broken = bytes.chunks_exact(2).filter(|h| h[1] & 0x7c == 0x7c).count();
+        assert_eq!(broken, 0, "frame {frame}, ambient {ambient}");
+    }
 }
