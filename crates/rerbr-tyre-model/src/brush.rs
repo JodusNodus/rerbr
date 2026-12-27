@@ -293,9 +293,7 @@ pub fn stiffness_at(fz: f64, tb: f64, d: f64, pf: f64, c0: f64, m: f64, cal: &Ca
 /// one stiffer: no fall over the tarmac range), 16 on wet basalt (mu 0.27), 6.25 on ice (mu 0.078), 0.58 and 0.23 of
 /// asphalt's, which a knee 0.55 with an exponent 0.76 passes through; his summer tyre keeps 0.09 on ice (mu 0.077),
 /// an exponent 1.2 with that knee. The exponent is 1 (ours, between the two tyres): below the knee the peak slip
-/// stays the knee's, so ice (NGP's 0.10) peaks near 4°, as measured (4-5°: TR0713; SAE 2010-01-0374 Fig 8). The knee
-/// is set on NGP's cornering slope: the brush's stiffness over NGP's fades out above it
-/// ([`low_mu_slip_stiffness`]). Snow is soil: loose-v1 (`crate::loose`), not this factor.
+/// stays the knee's, so ice (NGP's 0.10) peaks near 4°, as measured (4-5°: TR0713; SAE 2010-01-0374 Fig 8). Snow is soil: loose-v1 (`crate::loose`), not this factor.
 pub const LOW_MU_KNEE: f64 = 0.55;
 pub const LOW_MU_EXPONENT: f64 = 1.0;
 
@@ -306,23 +304,6 @@ pub fn low_mu_stiffness_factor(mu: f64) -> f64 {
         libm::pow(mu / LOW_MU_KNEE, LOW_MU_EXPONENT)
     } else {
         1.0
-    }
-}
-
-/// A slip stiffness at the calibration point (cornering, N/rad, or longitudinal, N) on a hard surface of static
-/// friction `mu` (NGP's grip), for the brush's `c0` and `c0_ngp` of NGP's own cornering slope, to be taken
-/// with [`low_mu_stiffness_factor`]. On low friction the stiffness over NGP's goes: the product is
-/// min(`c0`, `c0_ngp` mu / [`LOW_MU_KNEE`]) at the exponent 1,
-/// `c0` down to the knee times `c0` / `c0_ngp` (about 0.75: the brush's stiffnesses are 1.35-1.4 times NGP's slope's
-/// for 1.3 times the slope), and below the knee what it was on NGP's slope (Svendenius's fall, above), so ice keeps
-/// its peak slips.
-pub fn low_mu_slip_stiffness(mu: f64, c0: f64, c0_ngp: f64) -> f64 {
-    if mu > LOW_MU_KNEE {
-        c0.min(c0_ngp * libm::pow(mu / LOW_MU_KNEE, LOW_MU_EXPONENT))
-    } else if mu > 0.0 {
-        c0_ngp.min(c0)
-    } else {
-        c0
     }
 }
 
@@ -802,19 +783,6 @@ pub fn side_by_side(a: &EvalOutput, b: &EvalOutput, w: f64) -> EvalOutput {
     }
 }
 
-/// Relaxation lengths, m: sigma_y = Cy(Fz)/k_y with NGP's carcass lateral
-/// stiffness k_y (times the pressure factor), sigma_x = Cx(Fz)/k_x with k_x
-/// the longitudinal carcass ([`carcass_x`]): the stretched string's sigma =
-/// C/k (Pacejka, ch. 5). No speed term: the one measured (0.021 s times V,
-/// Vera et al., Sensors 22:6380, 2022) is a passenger tyre's with its
-/// excitation frequency mixed in, and puts a rally tyre above Pacejka's 0.12-
-/// 0.45 m (0.6 m at 20 m/s); MF-Swift has none either (TNO, 2013). These are
-/// the lengths at zero slip without the carcass damping, whose V d/k
-/// [`step_dynamic`] adds (Rill's first-order dynamics).
-pub fn sigma_lengths(cy_fz: f64, cx_fz: f64, k_y: f64, k_x: f64) -> (f64, f64) {
-    (cy_fz / k_y, cx_fz / k_x)
-}
-
 /// Carcass damping against the deflection's rate, N/(m/s), longitudinal and lateral: Rill's passenger-tyre values,
 /// d_x 500 and 1500 N/(m/s) with c_x 160 and 180 kN/m, d_y 250 and 600 N/(m/s) with c_y 180 and 160 kN/m (Vehicle
 /// Dynamics, lecture notes, Hochschule Regensburg 2009, Figs. 4.3, 4.4, 3.45; Wheel Dynamics, DINAME 2007); the
@@ -830,65 +798,6 @@ pub const DAMPING_Y: f64 = 425.0;
 /// 0.2 m at 4 kN. It replaces MF 6.1's sigma_x/R0 (1.44 at Fz0), which halved c_x: that ratio goes with the set's
 /// Kx of 222 kN at Fz0 (Kx/Fz 32.9 at 6.75 kN), more than twice ours at 4 kN.
 pub const CARCASS_X: f64 = 450_000.0;
-
-/// The carcass stiffnesses against the inflation pressure, as powers of NGP's stiffness factor `pf` (StfFct, which
-/// moves the slip stiffnesses and NGP's own carcass alike): the carcass stiffens faster than the slip stiffness
-/// laterally and slower longitudinally. Per +0.5 bar c_y +9.5 % (op het Veld, MSc TU/e 2008, Flatplank, measured) and
-/// +13-16 % (MF 6.1's PCFY3 at 2.6-2.0 bar), c_x +3.5 % and +4.2-4.4 % (PCFX3); NGP's factor (one table for every
-/// tyre, 0.9 at 1.5 bar to 1.1 at 3 bar) rises 6.9 % from 2.0 bar, so the means, +12 % and +3.9 %, are its powers 1.7
-/// and 0.6. So the lateral relaxation length C_y/c_y shortens with pressure, as both sources' does (-12 % and -21 to
-/// -26 %), though less: their cornering stiffness falls with pressure at 4 kN, NGP's rises (the data disagree there).
-pub const CARCASS_Y_PRESSURE: f64 = 1.7;
-pub const CARCASS_X_PRESSURE: f64 = 0.6;
-
-/// The slip stiffnesses Cy, Cx against the inflation pressure on a hard surface, as a power of NGP's stiffness factor
-/// `sf`, which rises 6.9 % per +0.5 bar from 2.0 bar: NGP's Cα rises with it (+5.3 %), the sources' falls or is flat.
-/// Cα per +0.5 bar at 4 kN: MF 6.1 -11 to -14 % (2.0-2.6 bar), op het Veld (MSc TU/e 2008) -4 %, Goodyear (arXiv
-/// 2305.18422, Fig 9) -18 %, an A005 slick +5.7 % (Richardson 2017): the mean -7.2 % is sf^-1.1. Brush theory has both
-/// slip stiffnesses ∝ the footprint's a² ∝ 1/p, so Cx takes the same power (MF 6.1's Kx alone falls faster, -15 %).
-pub const SLIP_PRESSURE: f64 = -1.1;
-/// The load [`SLIP_PRESSURE`] holds at (the sources' 4 kN), and the load at which the fall has faded to nothing: Cα
-/// per 33 → 41 psi is -19.5 / -12 / -3.6 / +4.0 % at 67 / 100 / 133 / 167 % of Goodyear's nominal load (Fig 9, fig
-/// ±2), a line through zero at about 150 %, here of the 20/65-18 tarmac rally tyre's 430 kg (Michelin), taken for
-/// every tyre (guess). Over it the stiffness rises with pressure (Goodyear, and a racing radial at 8 kN, SAE
-/// 2006-01-3607): held at no change, a rally tyre's rise unmeasured.
-pub const SLIP_PRESSURE_LOAD: f64 = 4000.0;
-pub const SLIP_PRESSURE_ZERO_LOAD: f64 = 6300.0;
-/// The pressure at which the slip stiffnesses keep NGP's level (the tuned 1.3 times its slope): the probe's 2.0 bar,
-/// where the scorecard's pressure rows start (ours).
-pub const REFERENCE_PRESSURE: f64 = 200_000.0;
-
-/// NGP's stiffness factor at [`REFERENCE_PRESSURE`] from the type's table (1 when it has none).
-pub fn reference_stiffness_factor(axis: &[f32], factor: &[f32]) -> f64 {
-    let n = axis.len().min(factor.len());
-    let p = REFERENCE_PRESSURE as f32;
-    match (0..n.saturating_sub(1)).find(|&k| p <= axis[k + 1]) {
-        _ if n == 0 => 1.0,
-        _ if p <= axis[0] => f64::from(factor[0]),
-        Some(k) => f64::from(factor[k] + (factor[k + 1] - factor[k]) * (p - axis[k]) / (axis[k + 1] - axis[k])),
-        None => f64::from(factor[n - 1]),
-    }
-}
-
-/// NGP's stiffness factor `sf` made the factor the hard-surface slip stiffnesses take ([`SLIP_PRESSURE`]): `sf_ref` times
-/// (sf/sf_ref)^SLIP_PRESSURE, so they keep NGP's level at the reference pressure and move with the sources' slope,
-/// which fades with the load `fz` to nothing at [`SLIP_PRESSURE_ZERO_LOAD`].
-pub fn slip_pressure_factor(sf_ref: f64, sf: f64, fz: f64) -> f64 {
-    let share = ((SLIP_PRESSURE_ZERO_LOAD - fz) / (SLIP_PRESSURE_ZERO_LOAD - SLIP_PRESSURE_LOAD)).max(0.0);
-    sf_ref * libm::pow(sf / sf_ref, SLIP_PRESSURE * share)
-}
-
-/// The longitudinal carcass stiffness, N/m, at the pressure factor `pf`: [`CARCASS_X`] times its pressure power
-/// ([`CARCASS_X_PRESSURE`]). No load term.
-pub fn carcass_x(cal: &Calibration, pf: f64) -> f64 {
-    CARCASS_X * libm::pow(pf / cal.pf_cal, CARCASS_X_PRESSURE)
-}
-
-/// The lateral carcass stiffness, N/m, at the pressure factor `pf`, from NGP's `k_y` at it (which moves with `pf`):
-/// moved to its pressure power ([`CARCASS_Y_PRESSURE`]).
-pub fn carcass_y(cal: &Calibration, k_y: f64, pf: f64) -> f64 {
-    k_y * libm::pow(pf / cal.pf_cal, CARCASS_Y_PRESSURE - 1.0)
-}
 
 /// The transient state: the carcass deflections along the slips, m (Rill's x_e, y_e). The force they hold is
 /// c u + d u' per axis.
@@ -1016,21 +925,6 @@ mod tests {
         assert!(ice > 0.09 && ice < 0.23, "{ice}");
         assert!((low_mu_stiffness_factor(0.275) - 0.5).abs() < 1e-12);
         assert!(low_mu_stiffness_factor(0.5) < 1.0 && low_mu_stiffness_factor(0.5) > low_mu_stiffness_factor(0.1));
-    }
-
-    #[test]
-    fn the_stiffness_over_ngp_s_goes_down_to_the_knee() {
-        let (cy0, ngp) = (1.3e5, 1e5);
-        let at = |mu: f64| low_mu_slip_stiffness(mu, cy0, ngp) * low_mu_stiffness_factor(mu);
-        for mu in [0.0, -1.0, 0.72, 1.105] {
-            assert_eq!(at(mu), cy0, "{mu}");
-        }
-        // NGP's slope's on ice, and continuous through both corners.
-        for mu in [0.078, 0.3, LOW_MU_KNEE] {
-            assert!((at(mu) / (ngp * low_mu_stiffness_factor(mu)) - 1.0).abs() < 1e-12, "{mu}");
-        }
-        assert!((at(LOW_MU_KNEE * 1.3) / cy0 - 1.0).abs() < 1e-12);
-        assert!((at(0.6) / (ngp * 0.6 / LOW_MU_KNEE) - 1.0).abs() < 1e-12);
     }
 
     #[test]
@@ -1444,45 +1338,6 @@ mod tests {
         assert!(((fx * fx + fy * fy).sqrt() / 5000.0 - 1.0).abs() < 1e-12, "{fx} {fy}");
     }
 
-    #[test]
-    fn the_lateral_relaxation_length_shortens_with_pressure() {
-        // NGP's factor +6.9 % (2.0 to 2.5 bar): c_y +12 %, c_x +3.9 %, both unchanged at the calibration pressure.
-        let (cal, pf) = (synth_cal(), 1.0667);
-        assert_eq!((carcass_x(&cal, 1.0), carcass_y(&cal, 150e3, 1.0)), (CARCASS_X, 150e3));
-        let (cy, cx) = (carcass_y(&cal, 150e3 * pf, pf) / 150e3, carcass_x(&cal, pf) / CARCASS_X);
-        assert!((cy - 1.116).abs() < 0.002 && (cx - 1.0396).abs() < 0.001, "{cy} {cx}");
-        // sigma_y = C_y/c_y: the slip stiffness moves with the factor, the carcass faster.
-        assert!(pf / cy < 0.96);
-    }
-
-    #[test]
-    fn the_slip_stiffnesses_fall_with_pressure_on_a_hard_surface() {
-        // NGP's factor +6.9 % (2.0 to 2.5 bar): Cy and Cx -7.2 %, the sources' mean, NGP's level at the reference.
-        let (cal, x, pf) = (synth_cal(), synth_input(), 1.069);
-        assert_eq!(slip_pressure_factor(0.97, 0.97, 4000.0), 0.97);
-        let at = |sf: f64| {
-            stiffness_at(x.fz, x.bulk_temp, x.tread_remaining, slip_pressure_factor(0.97, sf, 4000.0), 1.0, M_CY, &cal)
-        };
-        let r = at(0.97 * pf) / at(0.97);
-        assert!((r - 0.928).abs() < 0.002, "{r}");
-        // The fall by load: steeper under 4 kN, none from 6.3 kN (Goodyear's line through zero at 150 %).
-        let by_load = |fz: f64| slip_pressure_factor(0.97, 0.97 * pf, fz) / 0.97;
-        assert!((by_load(2000.0) - 0.872).abs() < 0.002, "{}", by_load(2000.0));
-        assert_eq!((by_load(6300.0), by_load(8000.0)), (1.0, 1.0));
-        // sigma_y = C_y/c_y then shortens 17 % (op het Veld -12 %, MF 6.1 -21 to -26 %).
-        let sigma = r / (carcass_y(&cal, 150e3 * pf, pf) / 150e3);
-        assert!((sigma - 0.83).abs() < 0.01, "{sigma}");
-        // The factor at 2.0 bar from the table, between its entries.
-        let f = reference_stiffness_factor(&[150e3, 250e3, 300e3], &[0.9, 1.0, 1.1]);
-        assert!((f - 0.95).abs() < 1e-6, "{f}");
-        assert_eq!(reference_stiffness_factor(&[], &[]), 1.0);
-    }
-
-    /// The synthetic tyre's longitudinal carcass stiffness.
-    fn c_x() -> f64 {
-        carcass_x(&synth_cal(), 1.0)
-    }
-
     /// The steady brush at car speed `v` (m/s) and wheel surface speed `wr` (m/s), radius 0.3 m, straight ahead.
     fn rolling(v: f64, wr: f64) -> EvalOutput {
         let mut x = synth_input();
@@ -1496,7 +1351,7 @@ mod tests {
         // Small slip: sigma_x = (Cx + V d_x)/c_x, C/c = Cx/CARCASS_X at the nominal load at any low speed (NGP's
         // torsional stiffness, a tenth below 10 m/s, made it ten times longer there).
         let dt = 1.0 / 720.0;
-        let c = c_x();
+        let c = CARCASS_X;
         for v in [1.0, 3.0, 8.0] {
             let steady = rolling(v, v * 1.002);
             let mut st = TransState::default();
@@ -1519,17 +1374,17 @@ mod tests {
         let mut st = TransState::default();
         let sliding = rolling(0.2, 0.0);
         for _ in 0..(720 / 100) {
-            step_dynamic(&mut st, &sliding, 0.0, c_x(), 400000.0, 1e9, dt);
+            step_dynamic(&mut st, &sliding, 0.0, CARCASS_X, 400000.0, 1e9, dt);
         }
         assert!((st.ux / (-0.2 * 7.0 * dt) - 1.0).abs() < 0.01, "ux {}", st.ux);
         let held = st.ux;
         let stopped = rolling(0.0, 0.0);
         let mut f = (0.0, 0.0);
         for _ in 0..7200 {
-            f = step_dynamic(&mut st, &stopped, 0.0, c_x(), 400000.0, 1e9, dt);
+            f = step_dynamic(&mut st, &stopped, 0.0, CARCASS_X, 400000.0, 1e9, dt);
         }
         assert_eq!(st.ux, held);
-        assert!((f.0 / (-c_x() * held) - 1.0).abs() < 1e-12, "{f:?}");
+        assert!((f.0 / (-CARCASS_X * held) - 1.0).abs() < 1e-12, "{f:?}");
     }
 
     #[test]
@@ -1540,9 +1395,9 @@ mod tests {
         let sliding = rolling(3.0, 0.0);
         let limit = sliding.mu * 4000.0;
         for _ in 0..720 {
-            step_dynamic(&mut st, &sliding, 0.0, c_x(), 400000.0, limit, dt);
+            step_dynamic(&mut st, &sliding, 0.0, CARCASS_X, 400000.0, limit, dt);
         }
-        assert!((st.ux.abs() * c_x() / limit - 1.0).abs() < 1e-9, "ux {}", st.ux);
+        assert!((st.ux.abs() * CARCASS_X / limit - 1.0).abs() < 1e-9, "ux {}", st.ux);
     }
 
     #[test]
@@ -1558,7 +1413,7 @@ mod tests {
             let mut slip = Vec::new();
             for _ in 0..1440 {
                 let steady = rolling(v, w * r);
-                let (fx, _) = step_dynamic(&mut st, &steady, w * r, c_x(), 400000.0, steady.mu * 4000.0, dt);
+                let (fx, _) = step_dynamic(&mut st, &steady, w * r, CARCASS_X, 400000.0, steady.mu * 4000.0, dt);
                 w += dt * (torque + r * fx) / inertia;
                 slip.push(w * r - v);
             }

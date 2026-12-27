@@ -26,7 +26,7 @@ mod shift;
 mod state;
 
 pub use crate::brakes::wheel_brake_torque;
-pub use clutch::{clutch, pedal_for_fraction, ClutchOut};
+pub use clutch::pedal_for_fraction;
 pub use diff::BuiltDiff;
 pub use shift::ShiftPhases;
 pub use state::DriveState;

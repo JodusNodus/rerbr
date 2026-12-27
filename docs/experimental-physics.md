@@ -43,6 +43,9 @@ A locked wheel pushes up a pile of gravel in front of it and brakes harder than 
 
 Snow holds its grip in a slide the same way, without the pile in front of a locked wheel.
 
+The wheels ride NGP's small bumps of each surface, up to about 5 mm high on coarse gravel and 1 mm on tarmac. You feel them
+as a fine shake in the car and the wheel.
+
 ### Tarmac
 
 Lock a wheel at speed and it costs you more. At 32 km/h a locked tyre keeps 80 % of its best braking force, and at
@@ -121,13 +124,16 @@ We also run NGP through the same tests and look into where the two differ.
 
 - We found no published force curve of a rally tyre. The shapes of ours come from road and track tyres, and the main
   gravel test ran at walking pace.
+- The small bumps of each surface are NGP's, the same regular waves all along a stage. We have no measurement of a rally
+  road that fine.
 - The basic grip of each surface still comes from NGP's table. On gravel and snow we scale it to the telemetry. Cars from
   NGP packs also bring NGP's weight, suspension, brakes and gearing.
 - On tarmac our tyre holds on past its limit more than most measured tyres do. We chose the forgiving side because no
   rally tyre has been measured there.
 - How much grip a worn tyre loses, how studs grip on ice, and many of the damage limits are guesses.
 - At part throttle our turbo engine makes more torque than the road engines we could compare it with.
-- The air is as dense on a mountain stage as at sea level.
+- The air thins as a stage climbs, and the engine and the drag with it. The game's stages don't say how high they really
+  are, so we count from each stage's own zero.
 
 Do you know of measurements of a rally tyre or a rally car? Please
 [tell us](https://github.com/JodusNodus/rerbr/issues/new/choose). It is the biggest gap we have.

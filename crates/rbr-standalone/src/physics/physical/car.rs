@@ -305,7 +305,15 @@ impl Physical {
         if let Some(contacts) = self.contacts.as_mut() {
             contacts.wheels(dt, &mut self.car, world);
         }
+        let whole = self.car.resets().none();
         self.car.step(dt, control, world);
+        let resets = self.car.resets();
+        if whole && !resets.none() {
+            eprintln!(
+                "rbr-standalone: the physical car lost a hub's or a tyre's state (not a finite number) and put it back, \
+                 which is a bug; the drive goes on: {resets:?}"
+            );
+        }
     }
 
     /// Steps the car under the game's `control` (NGP's gear numbers) for `dt` against `world`; the progress after.
