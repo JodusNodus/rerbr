@@ -967,12 +967,12 @@ impl Form {
             ]);
         }
         // The physical car's force is always its tyres', a straight line at the wheel, with or without the switch (the
-        // viewer reads `--physics physical`; the standalone takes the trail it suggests without `--ffb-tyres`); its road
-        // texture follows its own switch alone. NGP's needs the tyres' switch for both.
+        // viewer reads `--physics physical`; the standalone takes the trail it suggests without `--ffb-tyres`), the road's
+        // bumps in it. The road texture is NGP's, with the tyres' switch.
         if self.ffb.tyres {
             args.extend(["--ffb-tyres".to_owned(), TYRES_TRAIL_MM.to_owned()]);
         }
-        if self.ffb.surface && (self.ffb.tyres || physics.is_physical()) {
+        if self.ffb.surface && self.ffb.tyres && !physics.is_physical() {
             args.extend(["--ffb-surface".to_owned(), SURFACE_WEIGHT.to_owned()]);
         }
         // The stick's and the keys' steering (ours, `rbr_gameplay::steering`): flags, so a replay steps with them.
@@ -2189,8 +2189,7 @@ mod tests {
 
     /// The physical car's preview builds a command `rbr-standalone --physics physical --live` takes: the profile, the
     /// player's aids, the Drive page's setup and the tyres' force (its trail when the switch is on, else the standalone's; a
-    /// line at the wheel either way) and the road's texture on its own switch,
-    /// with the saves, the profile, the replay, the ghosts and the UDP telemetry as every physics, without what it refuses (the
+    /// line at the wheel either way), without the road's texture, with the saves, the profile, the replay, the ghosts and the UDP telemetry as every physics, without what it refuses (the
     /// force trials); a retail slot car drives on it with NGP's archive, which holds its physics folder.
     #[test]
     fn the_physical_car_starts_with_a_command_the_standalone_takes() {
@@ -2242,12 +2241,7 @@ mod tests {
             // The player's automatic gears reach the physical car, whose aids act in front of it.
             assert_eq!(value(standalone, "--auto-gears").as_deref(), Some("on"), "{args:?}");
             assert_eq!(value(standalone, "--ffb-tyres"), tyres.then(|| TYRES_TRAIL_MM.to_owned()), "{args:?}");
-            // The road's texture follows its own switch, not the tyres' (the force is a line at the wheel either way).
-            assert_eq!(value(standalone, "--ffb-surface").as_deref(), Some(SURFACE_WEIGHT), "{args:?}");
-            form.ffb.surface = false;
-            let args = launch(&mut form);
-            assert_eq!(value(standalone_part(&args), "--ffb-surface"), None, "{args:?}");
-            form.ffb.surface = true;
+            assert_eq!(value(standalone, "--ffb-surface"), None, "{args:?}");
             // The air is the stage's unless it is chosen, the road follows the sun over it, and the tyres start at 35 °C
             // unless the Drive page says else.
             let number = |args: &[String], flag| value(standalone_part(args), flag).unwrap().parse::<i32>().unwrap();

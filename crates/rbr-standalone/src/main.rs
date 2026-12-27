@@ -285,7 +285,7 @@ fn live(args: &Args, data: &Data, race: &boot::Race, stage: &StageData) -> ExitC
             );
             let damage = physical::race_damage(data, race, &car, fit);
             let rest = physical::Rest::of(&chosen.spec, race.surface, race.ffb_sensitivity);
-            live.set_physical_car(car, &chosen.spec, args.ffb_surface, physical::aids(race), rest);
+            live.set_physical_car(car, &chosen.spec, physical::aids(race), rest);
             live.set_physical_damage(damage);
             eprintln!("rbr-standalone: our physical car ({}) on the stage, no NGP car", chosen.spec.name);
         } else {

@@ -48,8 +48,6 @@ pub struct Physical {
     pub(super) ffb_sensitivity: Option<f32>,
     /// The frame words the race and the car fix ([`Rest`]).
     pub(super) rest: Rest,
-    /// The road's texture (`--ffb-surface`), folded a step at a time ([`Physical::set_texture`]).
-    pub(super) texture: Option<rbr_ffb::surface_ffb::Texture>,
     /// The control the last step took (the brake lamps, the FMOD block's brake).
     pub(super) control: CarControl,
     /// The body's contacts with the stage (contract item 5), once [`Physical::with_contacts`] gave the scenery.
@@ -90,16 +88,16 @@ impl Physical {
     ) -> Physical {
         let body = car.body();
         let start_hint = line.progress(start.at_point(body.cg, [0.0; 3]).position, 0.0);
+        let radii = std::array::from_fn(|i| car.rolling_radius(i));
         let mut physical = Physical {
             car,
             line,
             hint: start_hint,
             start,
             start_hint,
-            gearing: Gearing::of(spec),
+            gearing: Gearing::of(spec, radii),
             ffb_sensitivity: None,
             rest: Rest::default(),
-            texture: None,
             control: CarControl::default(),
             contacts: None,
             impacts: Vec::new(),
@@ -250,9 +248,6 @@ impl Physical {
         }
         self.rescue = Rescue::default();
         self.walls = Walls::default();
-        if let Some(texture) = &self.texture {
-            texture.reset();
-        }
         // The discs at the start's heat as the build made them, whatever the last drive heated.
         self.car.restart_discs();
         // The damage as the stage started it, and the car's parts with it, before the settle.
@@ -335,7 +330,6 @@ impl Physical {
         self.starter_word =
             if self.car.drive().cranking { STARTER_WORD_HOLD } else { (self.starter_word - dt).max(0.0) };
         self.gear_word = if self.car.drive().gear != gear { GEAR_WORD_HOLD } else { (self.gear_word - dt).max(0.0) };
-        self.fold_texture(dt, world);
         if let Some(contacts) = self.contacts.as_mut() {
             let hit = contacts.step(dt, &mut self.car, world);
             self.character_hit |= hit.character_hit;

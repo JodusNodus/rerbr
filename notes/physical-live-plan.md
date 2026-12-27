@@ -135,10 +135,8 @@ Today `Live::wheel_force` (live/mod.rs:440) returns NGP's filtered torque force
   contact one effective radius under the hub about the steering axis, lever clamped ±100 mm),
   plus `read::caster_inputs` (effective radius, contact long. velocity) and rack ratio.
 - **Surface trial** (`--ffb-surface W`, surface_ffb.rs `Texture::fold`): the same adds split by
-  `steer_parts::parts` (longitudinal+vertical about the steering axis, 5–30 Hz) plus a
-  synthetic ISO-8608 grain (5–150 Hz) from `read::synthetic_inputs` (vertical stiffness, normal
-  load, two surface classes+blend, soil depth) and `read::ffb_inputs` (rack ratio, sensitivity,
-  forward speed); soft limit 0.3·S.
+  `steer_parts::parts` (longitudinal+vertical about the steering axis, 5–30 Hz) with
+  `read::ffb_inputs` (rack ratio, sensitivity); soft limit 0.3·S.
 - **Shaping (both paths):** `tyre_ffb::force` → `read::ffb_force` → `ffb_curve::curve`
   (`sign(T)·(1−0.975^(|T|·100/S))`, S = car sensitivity after the `--ffb-sensitivity`
   percentage; 0 while muted/override — read/ffb.rs:88, car_body/ffb_curve.rs:13). Viewer:
