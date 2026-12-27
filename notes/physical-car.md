@@ -885,6 +885,10 @@ Ways the physical force is worse than the reference, cause, proposal (proposals 
    physical torque: peak 45 -> 60 (benchmark 101), end/peak -0.33 -> +0.07 (benchmark +0.31), negative share 72 % -> 0;
    handling set (`--car-tests`, Golf, 64 metrics): every metric within 1.5 % except yaw gain +1.3 %; one metric
    (`circle dgdt` 0.101 -> 0.103, NGP 0.092) crosses its tolerance. Physical 0.1.6.
+   Refuted 2026-12-27: the four published sets (TNO 205/60R15, Continental 225/50R18, the MF 6.1 and 5.2 examples; pure side
+   slip, 3 and 5 kN) have 0.38-0.76 of their 1 deg trail at 4 deg, cross zero at 7-13 deg and go negative past it. Ours is 0
+   from 10 deg; NGP's Golf keeps 20 mm at 8 and 6 mm at 12-16 deg on tarmac, more than any of them. The wheel going light in
+   a slide is the tyre's: at 12 deg of front slip our Golf holds 0.34 of its peak torque, NGP's 0.62.
    (G) A small positive pneumatic trail kept past the brush's sliding point in `rerbr-tyre-model` brush `aligning`
    (the outside wheel needs about 25 mm at lock to hold its sum; Hsu 2009's road tyre has 23 mm at the peak; a cited
    figure for its value past the peak is still needed): a tyre-side change, not made here. The kingpin inclination
@@ -914,10 +918,14 @@ Ways the physical force is worse than the reference, cause, proposal (proposals 
    secant under 2 m/s): tarmac lag 28 -> 25 ms, gravel 49 -> 46, closeness tests (pad-tarmac 36/64, pad-gravel 25/64)
    unchanged, but the Golf's steady-circle test (`h1_steady_state_circle_and_understeer_gradient`) fell from a_y 0.26 g to
    0.21 g at the same steering, with the same steady tyre force (Cα identical): not explained, so not adopted.
+   Re-measured 2026-12-27 (0.1.48, catalogue tyre, 720 Hz): against the torque NGP itself sends, ours lags 20 / 22 ms against
+   23 / 20 (Golf / Fiesta, tarmac, 1 Hz), 53 / 51 against 45 / 51 on gravel, and at 2 Hz 4-8 ms more. Only NGP's torque rebuilt
+   from the tyres (`--ffb-tyres`) is earlier, by 3-13 ms at 1 Hz and 14-20 at 2 Hz.
 5. Above 10 Hz: about 0.7x the reference on stage, 0.03-0.1x in pad sines. Cause: road detail reaches the force only
    through the loads; the sub-mesh texture is the `--ffb-surface` bit, off at the user's settings. A road roughness in
    the ground was tried in 0.1.7 and removed in 0.1.8 (felt artificial; "Force feedback detail"). NGP has it from its
-   materials' bumps, since 0.1.48 ("NGP's bumps" there).
+   materials' bumps, and ours since 0.1.48 ("NGP's bumps" there): the column torque at 10-30 Hz is now 0.67 / 0.82 of
+   NGP's own on RSF 504 and 0.65 / 0.61 on 345 (Fiesta Rally2 / Golf), 1.3-3.1x the one rebuilt from NGP's tyres.
 6. Big steps and circles on Golf ours (step40 rms 0.02-0.11 against 0.41; circle 0.12 against 0.52): the cause of 1.
 
 Richer than the reference: weight centring at standstill (0.11-0.23 of the force at full lock; the reference has none,
@@ -1108,7 +1116,13 @@ The front left's load on Playground's smooth course, autopilot, 720 Hz, rms N in
 | ours without them | 1 / 2 / 1 | 0 / 0 / 0 |
 | ours with them | 218 / 291 / 218 | 212 / 277 / 210 |
 
-Ours carries a third to two thirds of NGP's (not scaled to match it). The four courses finish in the same number of steps
+Why ours is lower (2026-12-27, the load on the 0.8 m wave from 7 to 27 Hz, the smooth course's 1.5 mm fine gravel): part is
+the car, our published Golf against NGP's. On NGP's own Golf ours carries 0.66-0.89 of NGP's load on the gravel set,
+0.79-1.08 on tarmac's. The rest is the tyre's vertical rate, fitted with one corner on a wave (the fit reads our Golf's
+stated 190 N/mm as 190): NGP's 290 / 330 N/mm on gravel / tarmac, ours 220 / 310 on the same car. Measured road tyres are
+190-260 (`vehicle-dynamics-evidence.md` "Tyre vertical stiffness"), so ours stays. All of NGP's load noise at a steady
+speed there is the bumps'; its tyre adds none. On stages the same cars' front load at 10-30 Hz is 0.93 / 0.96 of NGP's on
+RSF 504 and 0.71 / 0.84 on 345 (Fiesta Rally2 / Golf), at 30-71 Hz 0.95 / 1.10 and 0.56 / 0.41. The four courses finish in the same number of steps
 within 4, a wheel leaves the ground at speed on 647 of the verification course's steps against 491. Open: the feel, which
 the user judges by driving.
 
