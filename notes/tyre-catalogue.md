@@ -473,7 +473,7 @@ and on a hot day all of it: 2, 6 and 10 % of its grip (estimated from both table
 ## Sliding level (2026-12-20)
 
 - Formula (`brush.rs` `mu_axis`, `friction_at`): μ = [μ_k·kr + (μ_s·sr − μ_k·kr)·s]·exp(−0.008 v_s)
-  · (Fz/Fz0)^(n−1), with sr = kr = 1 since 0.1.50: μ_s and μ_k are the grip row's `side` or `brake` and its `locked`, at the
+  · (Fz/Fz0)^(n−1), with sr = kr = 1 since 0.1.51: μ_s and μ_k are the grip row's `side` or `brake` and its `locked`, at the
   material's friction. The static share s is exp(−(v_s/7)³) braking and, since 0.1.47,
   exp(−(sin α / `slide_slip`)²) sideways (`lateral_static_share`; wet 2.5 times the slip and 0.6 of the lead). `slide_slip`
   is 0.2, 0.3 on the Classic set. A locked wheel slides at v_s = vehicle speed; a rolling tyre above 16.7 m/s takes

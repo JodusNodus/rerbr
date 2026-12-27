@@ -1,6 +1,7 @@
 //! The classic collision file (`CACHE/col.col`) of a BTB stage, built from its `CollisionModel=0` objects the way
 //! `rbr_rx.dll` does (`ColSplit` 0x10022c10, `.\col.cpp`). Rules and evidence: `notes/btb.md` "Collision".
 
+use crate::inside_out::turned;
 use crate::track::Track;
 use crate::D3dx;
 use crate::{scene, xfile, xform};
@@ -460,16 +461,26 @@ fn gather(track: &Track, d3dx: D3dx) -> Result<Vec<Face>, String> {
     Ok(faces)
 }
 
-/// The stage's `col.col` as the plugin writes it on Windows.
+/// The stage's `col.col` as the game loads it: the plugin's on Windows, with the solids wound inside out turned round
+/// ([`crate::inside_out`]).
 pub fn build(track: &Track) -> Result<Vec<u8>, String> {
-    build_with(track, D3dx::Windows)
+    let mut faces = gather(track, D3dx::Windows)?;
+    for k in turned(&faces.iter().map(|f| f.pos).collect::<Vec<_>>()) {
+        let face = &mut faces[k as usize];
+        face.pos.swap(1, 2);
+        face.uv.swap(1, 2);
+    }
+    from_faces(&faces, shares(track)?)
 }
 
-/// The stage's `col.col` under the given D3DX. A converted stage (one with `CollisionOnly` objects) shares corners
-/// in its full cells ([`cell`]); any other stage's file equals the plugin's.
+/// The stage's `col.col` as the plugin writes it under the given D3DX. A converted stage (one with `CollisionOnly`
+/// objects) shares corners in its full cells ([`cell`]); any other stage's file equals the plugin's.
 pub fn build_with(track: &Track, d3dx: D3dx) -> Result<Vec<u8>, String> {
-    let share = track.objects()?.iter().any(|o| o.collision_only);
-    from_faces(&gather(track, d3dx)?, share)
+    from_faces(&gather(track, d3dx)?, shares(track)?)
+}
+
+fn shares(track: &Track) -> Result<bool, String> {
+    Ok(track.objects()?.iter().any(|o| o.collision_only))
 }
 
 /// The `col.col` of the gathered faces.

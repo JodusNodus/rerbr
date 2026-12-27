@@ -4,7 +4,7 @@ The evidence Physical's tyre cites, moved here from `tyre-model.md` when the NGP
 profiles were retired (2026-12-22); the rest of that research note went with them. Results are
 summarised in [physical-realism.md](physical-realism.md); method and per-rally numbers are below.
 
-Since 0.1.50 a tyre's levels are the rows of its grip table ([SOURCES.md](../data/tyres/SOURCES.md) "Grip"). The constants named
+Since 0.1.51 a tyre's levels are the rows of its grip table ([SOURCES.md](../data/tyres/SOURCES.md) "Grip"). The constants named
 below went into them: `GRAVEL_LATERAL`, `GRAVEL_LONGITUDINAL`, `SNOW_LATERAL`, `SNOW_LONGITUDINAL`, `SNOW_DRIVING`, `PLOUGH`,
 `SNOW_PLOUGH`, `STUDDED_ICE`. The depth and damp laws are in `grip.rs`.
 
