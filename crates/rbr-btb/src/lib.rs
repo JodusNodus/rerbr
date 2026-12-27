@@ -20,6 +20,7 @@ pub mod circuit;
 pub mod classic;
 pub mod col;
 pub mod ids;
+mod inside_out;
 pub mod ksh;
 pub mod pad;
 pub mod people;
