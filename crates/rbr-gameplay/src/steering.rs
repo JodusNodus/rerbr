@@ -154,12 +154,12 @@ impl Response {
 impl Stick {
     /// For the launcher, with forward speed in m/s and the simulated slip angle in degrees.
     pub fn preview(self, forward: f32, slip: f32) -> Response {
-        self.response(forward, slip.to_radians().sin().abs())
+        self.response(forward, libm::sinf(slip.to_radians()).abs())
     }
 
     /// Cap both speed effects first. Even a small slide then releases some steering at any speed.
     pub(crate) fn response(self, forward: f32, sideways: f32) -> Response {
-        let remaining = 1.0 - (sideways / self.slip_angle.to_radians().sin()).min(1.0);
+        let remaining = 1.0 - (sideways / libm::sinf(self.slip_angle.to_radians())).min(1.0);
         let reduction = if self.fade == 0.0 { 0.0 } else { self.fade * (forward / self.fade_speed).clamp(0.0, 1.0) };
         Response { lock: 1.0 - reduction * remaining, bend: (k(forward) * self.curve).clamp(0.0, 1.0) * remaining }
     }
