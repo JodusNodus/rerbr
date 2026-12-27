@@ -60,9 +60,10 @@ fn standing_water_slows_the_car_by_its_drag_coasting_and_braking() {
     };
     let mass = golf_resolved().mass.unwrap();
     let car = golf();
-    let drag = |v: f64| {
-        (0..4).map(|i| rerbr_tyre_model::brush::water_drag(0.02, f64::from(car.corner(i).width), v)).sum::<f64>() / mass
-    };
+    // The rear wheels run in the front ones' track, a tenth of the water left in it.
+    let on =
+        |i: usize, depth: f64, v: f64| rerbr_tyre_model::brush::water_drag(depth, f64::from(car.corner(i).width), v);
+    let drag = |v: f64| (0..4).map(|i| on(i, if i < 2 { 0.02 } else { 0.002 }, v)).sum::<f64>() / mass;
     for speed in [16.0, 24.0, 36.0] {
         let (film, _, _) = lost(speed, 0.0, 0.0);
         let (deep, v, rolls) = lost(speed, 0.02, 0.0);

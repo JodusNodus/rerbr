@@ -118,6 +118,8 @@ struct WheelState {
     v_forward: f32,
     /// The tyre's loaded radius from its last step, m (the unloaded radius at placement).
     loaded_radius: f32,
+    /// The wheel's axle at its last step, car frame (none at placement): how fast the knuckle turns.
+    axle: Option<Vec3>,
     /// The tyre's in-plane force per newton of load from its last step, world (the jacking term of the normal load).
     traction: Vec3,
     /// What the sound hears of the wheel ([`WheelSound`]), from its last step.
@@ -311,6 +313,12 @@ impl Car {
         self.driveline.shaft_speed(&spins) * self.driveline.ratio(self.drive_state.gear)
     }
 
+    /// Gearbox input speed in `gear`, rad/s, with the wheels rolling free at `speed` m/s.
+    pub fn gearbox_input_at(&self, gear: i32, speed: f32) -> f32 {
+        let spins = std::array::from_fn(|i| speed / self.rolling_radius(i));
+        self.driveline.shaft_speed(&spins) * self.driveline.ratio(gear)
+    }
+
     /// Lets the tyres' contact patches go (their states as at placement), as rolling the car a little would: a
     /// car lowered onto its wheels keeps the scrub of its wheels' track change as side force, which holds it up.
     pub fn relax_tyres(&mut self) {
@@ -408,7 +416,8 @@ impl Car {
     }
 
     /// The stage's air temperature, °C, at the brakes and the engine's cooling (the tyres have their own, given at their
-    /// build: `rerbr_tyre_model::tread::Params::on_stage`). The engine's power and the aero keep the standard atmosphere.
+    /// build: `rerbr_tyre_model::tread::Params::on_stage`). The engine's power keeps its curve's air, the aero the
+    /// standard atmosphere.
     pub fn set_air(&mut self, air_c: f32) {
         self.air_c = air_c;
         self.drive_state.set_air(air_c + 273.15);
@@ -480,8 +489,7 @@ impl Car {
         std::array::from_fn(|i| self.wheels[i].loads)
     }
 
-    /// The radius wheel `i` rolls on, m: the corner's outer radius while its tyre is whole, the rim's with the crushed
-    /// layer under it as the air goes ([`Tyre::rolling_radius`]).
+    /// The radius wheel `i` rolls on, m ([`Tyre::rolling_radius`]).
     pub fn rolling_radius(&self, i: usize) -> f32 {
         self.tyres[i].rolling_radius(self.corners[i].radius)
     }
@@ -516,6 +524,14 @@ impl Car {
     pub fn set_wheel_obstacles(&mut self, obstacles: impl IntoIterator<Item = (usize, WheelObstacle)>) {
         self.obstacles.clear();
         self.obstacles.extend(obstacles);
+    }
+
+    /// The ground under wheel `wheel` as its next step will find it, for the world to look at what else it touches there
+    /// ([`WheelObstacle::Ground`]).
+    pub fn ground_under(&self, wheel: usize, world: &dyn WorldQuery) -> Option<GroundHit> {
+        let c = &self.corners[wheel];
+        let arg = self.kin_arg(wheel, self.rack, |j| self.wheels[j].travel);
+        suspension::cast(c, &self.rotation(), self.pos_cg, self.cg_iso, arg, world, c.radius)
     }
 
     /// How much further each wheel's arms gave to an obstacle in the last step, m.
@@ -908,7 +924,8 @@ impl Car {
                         continue;
                     };
                     // The top of a kerb the wheel stands on by now is its ground.
-                    if planes[i].is_some_and(|g| g.normal.dot(at.point - g.point) < WheelObstacle::STANDS) {
+                    let slope = matches!(obstacle, WheelObstacle::Ground { .. });
+                    if !slope && planes[i].is_some_and(|g| g.normal.dot(at.point - g.point) < WheelObstacle::STANDS) {
                         continue;
                     }
                     touched = true;
@@ -1086,6 +1103,20 @@ impl CarPhysics for Car {
             let arg = self.kin_arg(i, rack, |j| kin_travels[j]);
             suspension::cast(&self.corners[i], &r, self.pos_cg, self.cg_iso, arg, world, self.corners[i].radius)
         });
+        let mut obstacles = std::mem::take(&mut self.obstacles);
+        for (_, o) in &mut obstacles {
+            *o = obstacle::about(*o, self.pos_cg);
+        }
+        // The tread's own place on the ground under the hub, where that is not one plane.
+        let edges: [Option<Plane>; 4] = std::array::from_fn(|i| {
+            obstacles.iter().find_map(|&(w, o)| match o {
+                WheelObstacle::Ground { at, normal, under: true, .. } if w == i => {
+                    Some(Plane { point: Vec3::from_array(at), normal: Vec3::from_array(normal) })
+                }
+                _ => None,
+            })
+        });
+        obstacles.retain(|(_, o)| !matches!(o, WheelObstacle::Ground { under: true, .. }));
         // Keep the ground report in stage coordinates. For the entire suspension solve
         // use world axes with the opening sprung centre as origin. This keeps small
         // changes of penetration and moment arms independent of distance down the stage.
@@ -1099,15 +1130,14 @@ impl CarPhysics for Car {
             self.wheels[i].ground = [x, y, z, normal.x, normal.y, normal.z];
             let point = (Vec3::from_array(hit.point).as_dvec3() - self.pos_cg).as_vec3();
             hit.point = point.to_array();
-            Some(Plane { point, normal })
+            Some(edges[i].map_or(Plane { point, normal }, |edge| {
+                (hit.point, hit.normal) = (edge.point.to_array(), edge.normal.to_array());
+                edge
+            }))
         });
         if self.hub_fresh {
             self.hub_fresh = false;
             self.place_hubs(&r, rack, &hits);
-        }
-        let mut obstacles = std::mem::take(&mut self.obstacles);
-        for (_, o) in &mut obstacles {
-            *o = obstacle::about(*o, self.pos_cg);
         }
         let steps = self.advance_hubs(dt, &r, rack, &planes, &obstacles);
         self.obstacles = obstacles;
@@ -1184,6 +1214,7 @@ impl CarPhysics for Car {
             if !probe.on_ground {
                 self.tyres[i].airborne(dt, self.wheels[i].spin, self.corners[i].radius);
                 self.wheels[i].surface = None;
+                self.wheels[i].axle = None;
                 self.wheels[i].long_slip = 0.0;
                 self.wheels[i].lat_slip = 0.0;
                 self.wheels[i].moment_up = 0.0;
@@ -1232,6 +1263,17 @@ impl CarPhysics for Car {
             let v_fwd = v_contact.dot(fwd_w);
             let v_left = v_contact.dot(left_w);
             let camber_sin = tyre_camber_sin(spin_world, n, self.corners[i].side);
+            // The wheel's turn on the ground: the car's and its knuckle's.
+            let knuckle = self.wheels[i].axle.map_or(0.0, |was| (r * was).cross(spin_world).dot(n) / dt);
+            self.wheels[i].axle = Some(probe.pose.spin_axis);
+            let v_car = r.transpose() * self.vel_cg;
+            let water_met = crate::wake::water_met(
+                probe.pose.centre - self.cg_iso,
+                probes[i ^ 2].pose.centre - self.cg_iso,
+                self.corners[i].width,
+                v_car.truncate(),
+                self.ang_vel.z,
+            );
             let contact_force = self.tyres[i].contact(&TyreInput {
                 dt,
                 load: tyre_load,
@@ -1241,6 +1283,7 @@ impl CarPhysics for Car {
                 radius: self.corners[i].radius,
                 width: self.corners[i].width,
                 camber_sin,
+                turn: omega_world.dot(n) + knuckle,
                 surface: Surface {
                     class: [s0.class, s1.class],
                     blend: b,
@@ -1248,7 +1291,9 @@ impl CarPhysics for Car {
                     friction_kinetic: self.tyres[i].kinetic_level([s0.class, s1.class], b, surf_static),
                     wetness,
                     soil_depth: hit.soil_depth,
-                    water_depth: hit.water_depth,
+                    water_depth: hit.water_depth.map(|h| h * water_met),
+                    hard: [s0.soil_depth <= 0.0 && s1.soil_depth > 0.0, s1.soil_depth <= 0.0 && s0.soil_depth > 0.0],
+                    resistance: s0.resistance + (s1.resistance - s0.resistance) * b,
                 },
             });
             contacts[i] = contact_force;
@@ -1269,7 +1314,7 @@ impl CarPhysics for Car {
                     fade * steer_gain * line.dot(n) * contact_force.moment_up,
                     fade * lever(left_w) * contact_force.left,
                     fade * (lever(fwd_w) * contact_force.forward
-                        + steer_gain * moment_about_line(line, Vec3::ZERO, hub, fwd_w) * contact_force.water_drag),
+                        + steer_gain * moment_about_line(line, Vec3::ZERO, hub, fwd_w) * contact_force.front_drag),
                     load_gain * tyre_load,
                     struck,
                 ];
@@ -1384,9 +1429,9 @@ impl CarPhysics for Car {
             let f = fwd_w * contacts[i].forward + left_w * contacts[i].left + n * steps[i].tyre;
             let contact = probes[i].centre_world - n * self.wheels[i].loaded_radius;
             let arm = probes[i].centre_world;
-            let water = fwd_w * contacts[i].water_drag;
-            force += f + water + steps[i].struck.force;
-            torque += contact.cross(f) + arm.cross(water) + steps[i].struck.moment;
+            let ahead = fwd_w * contacts[i].front_drag;
+            force += f + ahead + steps[i].struck.force;
+            torque += contact.cross(f) + arm.cross(ahead) + steps[i].struck.moment;
             // Relative velocity endpoints include the hard travel stops. Transport
             // the mean velocity with the carrier, using the same rigid acceleration
             // as advance_hubs. No axis is assumed to be world vertical.
@@ -1509,7 +1554,8 @@ impl CarPhysics for Car {
     fn drive(&self) -> DriveRead {
         DriveRead {
             gear: self.drive_state.gear,
-            engine_speed: self.drive_state.engine_speed,
+            // An engine the wheels turn backwards is a stopped one to every reader.
+            engine_speed: self.drive_state.engine_speed.max(0.0),
             clutch: self.drive_state.clutch_engagement,
             rev_limit: self.driveline.rev_limit_rad_s,
             throttle: self.drive_state.throttle,
@@ -1683,6 +1729,7 @@ mod tests {
             radius: 0.315,
             width: 0.2,
             camber_sin: tyre_camber_sin(spin, n, side),
+            turn: 0.0,
             surface: Surface {
                 class: [2, 2],
                 blend: 0.0,
@@ -1691,6 +1738,8 @@ mod tests {
                 wetness: 0.0,
                 soil_depth: 0.0,
                 water_depth: None,
+                hard: [false; 2],
+                resistance: 0.0,
             },
         };
         let f = (0..300).map(|_| tyre.contact(&input)).last().unwrap();

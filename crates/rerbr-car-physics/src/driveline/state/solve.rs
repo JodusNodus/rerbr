@@ -13,8 +13,17 @@ use crate::driveline::diff::Coupling;
 /// car limps on; on a loose surface or with little load on it the wheel stands).
 const ARCH_RUB: f32 = 500.0;
 
+/// The crank before the clutch takes its impulse: the speed its engine leaves it at, rad/s, and the torque that only
+/// resists its turning, N·m (a dead engine's: [`super::DriveState::step`]), which holds it where it stands.
+#[derive(Clone, Copy)]
+pub(super) struct Crank {
+    pub speed: f32,
+    pub drag: f32,
+}
+
 pub(super) struct Solution {
     pub spins: [f32; 4],
+    /// The crank's speed, rad/s, negative where the wheels turn it backwards.
     pub engine: f32,
     pub torque: f32,
     /// The work the brakes dissipated this step, J per wheel.
@@ -245,11 +254,49 @@ impl Step<'_> {
         wheels
     }
 
-    pub(super) fn solve(&self, ratio: f32, engine_pred: f32, shift: f32) -> Solution {
+    /// The wheels under the clutch's impulse `j` through the gears, and the speed they turn the gearbox input at. The
+    /// gears lose torque on the side the power comes from: the wheels get the share `efficiency` of the crank's while
+    /// `j` drives the input the way it turns, and 1/`efficiency` of it where the wheels turn the input against it (the
+    /// overrun, a car rolling back on a slipping clutch). Between the two the gears' friction holds the input still.
+    fn geared(&self, wheels: &Wheels, ratio: f64, efficiency: f64, j: f64) -> (f64, ([f64; 4], [Brake; 4])) {
+        let at = |shaft: f64| {
+            let out = wheels.solve(shaft, self.path.rear);
+            (ratio * self.path.speed(out.0), out)
+        };
+        let (driving, driven) = (j * ratio * efficiency, j * ratio / efficiency);
+        let opening = ratio * self.path.speed(self.spins.map(f64::from));
+        // The side the opening speed says, first: it nearly always holds.
+        if j * opening < 0.0 {
+            let back = at(driven);
+            if j * back.0 <= 0.0 {
+                return back;
+            }
+        }
+        let forth = at(driving);
+        if j * forth.0 >= 0.0 {
+            return forth;
+        }
+        let back = at(driven);
+        if j * back.0 <= 0.0 {
+            return back;
+        }
+        constrain((driven - driving).abs(), |x| {
+            let held = at(driving + x * ratio.signum());
+            (-held.0, held)
+        })
+        .1
+    }
+
+    pub(super) fn solve(&self, ratio: f32, crank: Crank, shift: f32) -> Solution {
         let d = self.d;
         let wheels = self.wheels();
-        let engine = f64::from(engine_pred);
         let inv_engine = 1.0 / f64::from(d.engine_inertia);
+        let (free, drag) = (f64::from(crank.speed), f64::from(crank.drag) * f64::from(self.dt) * inv_engine);
+        // The crank after the clutch's impulse: its drag takes what speed is left, up to its own impulse.
+        let engine = |j: f64| {
+            let speed = free - j * inv_engine;
+            speed - speed.clamp(-drag, drag)
+        };
         let ratio = f64::from(ratio);
         let efficiency = f64::from(d.efficiency);
         // A lost axle reduces the available torque. Normalise both the speed
@@ -262,14 +309,12 @@ impl Step<'_> {
                 * f64::from(self.dt)
         };
         let (j, (spins, brakes)) = constrain(capacity, |j| {
-            let shaft = if j < 0.0 { j * ratio / efficiency } else { j * ratio * efficiency };
-            let (w, brakes) = wheels.solve(shaft, self.path.rear);
-            let input = ratio * self.path.speed(w);
-            (engine - j * inv_engine - input, (w, brakes))
+            let (input, out) = self.geared(&wheels, ratio, efficiency, j);
+            (engine(j) - input, out)
         });
         Solution {
             spins: spins.map(|x| x as f32),
-            engine: (engine - j * inv_engine).max(0.0) as f32,
+            engine: engine(j) as f32,
             torque: (j / f64::from(self.dt)) as f32,
             brake_work: brakes.map(|b| b.work.max(0.0) as f32),
             brake_torque: brakes.map(|b| (b.impulse / f64::from(self.dt)) as f32),

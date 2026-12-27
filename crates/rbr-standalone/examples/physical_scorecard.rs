@@ -43,6 +43,7 @@ impl Rig {
             radius: self.radius,
             width: self.width,
             camber_sin,
+            turn: 0.0,
             surface: self.surface,
         }
     }

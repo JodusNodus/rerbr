@@ -37,6 +37,8 @@ impl WorldQuery for FlatPlane {
             friction_static: defaults::PLANE_FRICTION_STATIC,
             friction_kinetic: defaults::PLANE_FRICTION_KINETIC,
             wetness: 0.0,
+            soil_depth: 0.0,
+            resistance: 0.0,
         }
     }
 }

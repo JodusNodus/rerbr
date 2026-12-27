@@ -52,7 +52,8 @@ engine (`notes/physical-car.md`, "Alignment after slice 2").
   engines of those classes ran twin-choke carburettors, mechanical-injection slides or ITBs, which tuners run on
   alpha-N [HPA Alpha-N]). The 911 SC RS (Group B) has Kugelfischer mechanical injection; the road 911 SC, whose
   intake the Group 4 car's page gives, is K-Jetronic, one throttle [tech-racingcars 911] (open).
-- An ECU idle loop from 1987, a fixed idle stop before (inferred: carburettors and mechanical injection).
+- An ECU idle loop from 1987, a fixed idle stop before (inferred: carburettors and mechanical injection); a car's own data
+  (`engine.idle_control`) go before the rule.
 - Facts by folder: cylinders (Audi A2 5 [tech-racingcars Audi A2]; the other quattros and the 200 5, M1, M3 E36, Stratos,
   Exige S and 911 GT3 RS 6, Vantage 8, Fiesta Mk VIII R2 3 (known engines, no source read), which moved their engine
   braking by 1 to 3 % and the 200's torque at 2500 rpm by -4 %; 911 SC, SC RS 6 [tech-racingcars 911]; Fiesta
@@ -91,6 +92,8 @@ engine (`notes/physical-car.md`, "Alignment after slice 2").
 
 ## Air path (`gas.rs`, `engine.rs`)
 
+- The physical car feeds the calibration's reference air (`P_REF` 101325 Pa, `T_REF` 293.15 K), so a car makes the curve
+  its spec states (within 0.1 % on the cars off boost); at ISA's 288.15 K every car made 1.8 % over it. No weather yet.
 - Orifice flow with Ψ choked below (2/(γ+1))^(γ/(γ−1)) = 0.528 at γ 1.4 (generic; [NASA] gives the choked flow,
   [Andersson] the Ψ); Ψ linear from Π 0.98 to 1 (inferred:
   a finite slope near equal pressures).
@@ -227,6 +230,11 @@ engine (`notes/physical-car.md`, "Alignment after slice 2").
   same fade, as NGP applies it (`direction * friction_torque`, rbr-physics `engine_driveline/engine_output.rs`). Unsigned, a stalled
   engine dragged backwards in gear ran away to the −1e4 N·m clamp and drove the car backwards under full brake
   (found by the creep measurement; `the_1_02_friction_opposes_the_motion`).
+- Backwards (Physical 0.1.47): the engine never fires; it pumps and rubs as a stalled one does forwards at that speed,
+  against the motion, and its turbo stands. At rest a dead one holds up to its breakaway torque
+  (`Geometry::breakaway`: the friction at the lowest speed and one cylinder closed at half stroke pushed over its
+  compression, derived; no measured holding torque of a warm engine found): Golf 77 N·m, 037 86, 205 52. The driveline lets it
+  go over 5 rad/s (`BREAKAWAY_SPEED`, guess). The gas does not leak away, so a held car does not creep.
 
 ## ECU (`ecu.rs`)
 

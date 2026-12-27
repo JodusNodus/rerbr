@@ -1,11 +1,13 @@
 //! What damaged parts do to the physical car (`notes/physical-damage.md`, phase 2): each [`Effects`] field changes the car as
 //! the part's damage should, and no effects leave it as built, to the bit.
 
+use glam::Vec3;
 use rbr_car_spec::car::Car as SpecCar;
 use rbr_car_spec::parts::DiffKind;
-use rerbr_car_contract::{CarControl, CarPhysics, WheelObstacle};
+use rerbr_car_contract::{CarControl, CarPhysics, GroundHit, SurfaceRead, WheelObstacle, WorldQuery};
 use rerbr_car_physics::support::{placed_pose, FlatPlane};
-use rerbr_car_physics::{catalogue, BuildOptions, Car, Effects};
+use rerbr_car_physics::{catalogue, suspension, BuildOptions, Car, Effects};
+use rerbr_contacts::slope;
 
 mod common;
 mod validation_support;
@@ -248,6 +250,106 @@ fn a_wheel_brushing_a_wall_slides_along_it_and_does_not_climb() {
         assert!(lean < 5.0 && lift < 0.07, "{ms} {deg}: lean {lean} lift {lift}");
         // It takes its friction, on the hit and on the front wheels steering into it, not the car's way.
         assert!(before.0 - after.0 < 1.5 - 1.2 * before.1, "{ms} {deg}: {before:?} {after:?}");
+    }
+}
+
+/// Level ground with a kerb across the way whose face leans: from `y` on it goes to the height `h` at `deg`, up or down.
+struct SlopedKerb {
+    faces: Vec<slope::Face>,
+}
+
+impl SlopedKerb {
+    fn new(y: f32, deg: f32, h: f32) -> SlopedKerb {
+        let line = [(500.0, 0.0), (y, 0.0), (y - h.abs() / deg.to_radians().tan(), h), (-500.0, h)];
+        let at = |x: f32, (y, z): (f32, f32)| [x, y, z];
+        let quads = line.windows(2).map(|w| [at(-9.0, w[0]), at(9.0, w[0]), at(9.0, w[1]), at(-9.0, w[1])]);
+        let tris = quads.flat_map(|[a, b, c, d]| [[a, b, c], [a, c, d]]);
+        SlopedKerb { faces: tris.filter_map(|t| slope::Face::of(&t)).collect() }
+    }
+}
+
+impl WorldQuery for SlopedKerb {
+    fn ground(&self, from: [f32; 3], dir: [f32; 3], len: f32) -> Option<GroundHit> {
+        let (from, dir) = (Vec3::from_array(from), Vec3::from_array(dir));
+        let hits = self.faces.iter().filter_map(|f| {
+            let t = f.normal.dot(f.corners[0] - from) / f.normal.dot(dir);
+            let (at, y) = (from + dir * t, f.corners.map(|c| c.y));
+            let on = at.y <= y.into_iter().fold(f32::MIN, f32::max) && at.y >= y.into_iter().fold(f32::MAX, f32::min);
+            (on && (0.0..=len).contains(&t) && f.normal.dot(dir) < 0.0).then_some((t, at, f.normal))
+        });
+        let (_, at, normal) = hits.min_by(|a, b| a.0.total_cmp(&b.0))?;
+        let flat = FlatPlane.ground([0.0, 0.0, 1.0], [0.0, 0.0, -1.0], 2.0)?;
+        Some(GroundHit { point: at.to_array(), normal: normal.to_array(), ..flat })
+    }
+
+    fn surface(&self, tag: u32) -> SurfaceRead {
+        FlatPlane.surface(tag)
+    }
+}
+
+#[test]
+fn a_sloped_kerb_hits_no_harder_than_an_upright_one_and_gives_the_car_no_energy() {
+    if validation_support::no_car() {
+        return;
+    }
+    // The front wheels over it, coasting: the most the car is pushed by, kN, and the most energy it has over the start's, kJ.
+    let over = |ms: f32, deg: f32, h: f32| {
+        let mut car = rolling(golf(), ms, 0);
+        let front = car.wheel_discs()[0];
+        let mut world = SlopedKerb::new(front.centre[1] - 0.5, deg, h);
+        let ground = |f: &slope::Face, car: &Car| {
+            f.normal.dot(Vec3::from_array(car.pose().rotate([0.0, 0.0, 1.0]))) >= suspension::MIN_GROUND_COS
+        };
+        // The body's and the hubs' momentum, and their energy with the wheels' spin.
+        let motion = |car: &Car| {
+            let (pose, body) = (car.pose(), car.body().mass);
+            let v = Vec3::from_array(pose.velocity);
+            let mut sum = (v * body, body * (0.5 * v.length_squared() + 9.81 * pose.position[2]));
+            for (i, disc) in car.wheel_discs().iter().enumerate() {
+                let (c, v) = (car.corner(i), Vec3::from_array(disc.velocity));
+                sum.0 += v * c.unsprung_mass;
+                sum.1 += c.unsprung_mass * (0.5 * v.length_squared() + 9.81 * disc.centre[2]);
+                sum.1 += 0.5 * c.wheel_inertia * car.wheels()[i].spin.powi(2);
+            }
+            sum
+        };
+        let (mut before, start) = motion(&car);
+        let (mut peak, mut gain, mut held) = (0.0f32, 0.0f32, [const { Vec::new() }; 4]);
+        for _ in 0..(1.6 / ms / DT) as usize {
+            let (flat, steep): (Vec<&slope::Face>, Vec<&slope::Face>) =
+                world.faces.iter().partition(|f| ground(f, &car));
+            let steep: Vec<_> =
+                steep.iter().filter_map(|f| rerbr_contacts::wheel::face(&f.corners.map(|c| c.to_array()))).collect();
+            let mut found = Vec::new();
+            for (i, disc) in car.wheel_discs().iter().enumerate() {
+                held[i] = rerbr_contacts::wheel::against(disc, DT, &held[i], &steep, &Default::default());
+                found.extend(held[i].iter().map(|&(_, o)| (i, o)));
+                if slope::broken(disc, DT, flat.iter().copied()) {
+                    let Some(hit) = car.ground_under(i, &world) else { continue };
+                    let plane = (Vec3::from_array(hit.point), Vec3::from_array(hit.normal));
+                    let parts = slope::under(disc, DT, plane, flat.iter().copied());
+                    found.extend(parts.into_iter().map(|o| (i, o)));
+                }
+            }
+            car.set_wheel_obstacles(found);
+            car.step(DT, &FREE, &mut world);
+            let (now, energy) = motion(&car);
+            peak = peak.max((now - before).length() / DT / 1e3);
+            gain = gain.max((energy - start) / 1e3);
+            before = now;
+        }
+        eprintln!("{ms} m/s, {deg} deg, {h} m: {peak:.1} kN, {gain:.2} kJ");
+        (peak, gain)
+    };
+    let upright = over(8.0, 89.0, 0.1).0;
+    let mut last = 0.0;
+    for deg in [20.0, 30.0, 45.0, 55.0, 59.0, 61.0] {
+        let peak = over(8.0, deg, 0.1).0;
+        assert!(peak > last - 1.0 && peak < 1.05 * upright, "{deg}: {peak} kN after {last}, upright {upright}");
+        last = peak;
+    }
+    for deg in [30.0, 45.0, 59.0] {
+        assert!(over(3.0, deg, -0.1).1 < 0.3, "{deg} down");
     }
 }
 

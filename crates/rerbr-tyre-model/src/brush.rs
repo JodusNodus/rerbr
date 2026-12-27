@@ -69,17 +69,25 @@ pub const N_MU_X: f64 = 0.93;
 /// with their a ∝ Fz^0.6 the trail grows ∝ Fz^0.93-1.01. The mean (ours).
 pub const M_TRAIL: f64 = 0.35;
 
-/// The half length the aligning moment takes at the load `fz`, from the contact patch's half length `half_length`
+/// Load exponent of the contact patch's half length, a ∝ Fz^0.6: the sets' of [`M_TRAIL`], whose exponent is over it.
+pub const M_HALF_LENGTH: f64 = 0.6;
+
+/// The contact patch's half length at the load `fz`, from its `half_length` at the calibration load `fz0`.
+pub fn half_length_at(half_length: f64, fz: f64, fz0: f64) -> f64 {
+    half_length * libm::pow(fz / fz0, M_HALF_LENGTH)
+}
+
+/// The half length the aligning moment takes at the load `fz`, from the contact patch's half length `half_length` there
 /// and the calibration load `fz0`: the patch's, times (Fz/Fz0)^[`M_TRAIL`], so the trail is a/3 at Fz0.
 pub fn trail_half_length(half_length: f64, fz: f64, fz0: f64) -> f64 {
     half_length * libm::pow(fz / fz0, M_TRAIL)
 }
 
-/// The trail's share at the contact point's longitudinal speed `vx`, m/s: none at rest, whole from [`V_MIN`], linear
-/// between (ours). A tyre that does not roll has no pneumatic trail, and the game gives the trail's torque the sign
-/// of `vx`, which a car rocking on its carcass at rest flips.
-pub fn trail_rolling_share(vx: f64) -> f64 {
-    (vx.abs() / V_MIN).min(1.0)
+/// The trail's share, and its side, at the rolling speed `vr`, m/s (negative backwards): the side force acts behind the
+/// patch's centre along the way the tread runs, so the moment turns over in reverse; none at rest, whole from
+/// [`V_MIN`], linear between (ours).
+pub fn trail_rolling_share(vr: f64) -> f64 {
+    (vr / V_MIN).clamp(-1.0, 1.0)
 }
 /// The friction curve against sliding speed: the generalised Stribeck curve mu_C + (mu_S - mu_C) exp(-(Vs /
 /// V_S)^STRIBECK_EXP) (Olsson, Astrom, Canudas de Wit, Gafvert & Lischinsky, "Friction models and friction
@@ -118,26 +126,36 @@ pub fn friction_sliding_speed(vs: f64, vr: f64) -> f64 {
     }
 }
 
-/// The share of the friction's fall with sliding speed ([`friction_at`], with the wet Coulomb loss) the lateral axis
-/// takes; the longitudinal axis takes it whole, so a locked wheel braking straight keeps the TRL fit. Past the peak a
-/// rolling tyre's side force falls less than the locked wheel's braking friction: TRR 621 (1976, Calspan flat belt,
-/// bias-belted, dry, 48 km/h) about 1.0 of the peak at 30° and 0.94 at 90°; Persson (J. Phys. Condens. Matter 23,
-/// 2011, a model with flash temperature) 0.97 at 25°; NGP 0.865 at 30°; the road MF sets' full slide 0.73-0.83. With
-/// the whole fall the brush gave 0.833 at 30° (4 kN, 15 m/s); this share gave 0.886 (a user decision, 2026-11-08).
-/// The level at 30° is now the slide grip's, solved per wheel ([`crate::tuning::SLIDE_GRIP_MODEL`]); this share
-/// shapes the fall with sliding speed on the way there.
-pub const LATERAL_FALL: f64 = 0.65;
-/// The lateral axis's Stribeck exponent, in place of [`STRIBECK_EXP`] (the locked wheel's, which holds the braked
-/// peak): the fall sets in sooner past the peak and ends at the same slide grip. Fitted to 3 % under the peak at
-/// 10.5° (4 kN, 15 m/s; 1.2 % with the locked wheel's 3), the least fall of a racing radial's 3-12 % there, which
-/// peaks at 4.5-6° (SAE 2006-01-3607, Figs 15-18); a rally tyre's is unmeasured and taken as no sharper (a user
-/// decision, 2026-11-10). The side force at 30° stays (1.064 Fz at 4 kN); the peak is 1 % lower, nearer NGP's.
-pub const LATERAL_STRIBECK_EXP: f64 = 1.25;
+/// How much further a tyre slips before it loses its static friction's lead sideways ([`Calibration::slide_slip`]) on a
+/// fully wet road, and the share of that lead water takes from the start ([`lateral_static_share`]). One radial on
+/// Calspan's belt keeps 0.75 of its side peak at 20° dry and 0.97 wet, its peak 0.71 of the dry one (Salaani et al., SAE
+/// 2006-01-0559, Figs 14-15: water cools the sliding rubber); 0.955 at 21° and 0.87 at 32° on two other tyres (Beauregard
+/// & McNall 1973; Bergman, TRR 621). Ours 0.93 and 0.86. The second holds the wet peak where WRC's rain drives set it
+/// ([`THIN_FILM_LOSS`]).
+pub const WET_SLIDE_SLIP: f64 = 1.5;
+pub const WET_LEAD_LOSS: f64 = 0.4;
+/// The lowest speed, m/s, the lateral transition follows the slip at (SAE 760029's 10 km/h): under it the sliding speed
+/// itself counts, so a tyre creeping on a parked car keeps its static friction.
+pub const SLIDE_SLIP_V_MIN: f64 = 2.8;
 
-/// The friction at sliding speed `vs`, m/s, between its level at rest `mu_s` and its Coulomb level `mu_k`, with the
-/// Stribeck exponent `exp` ([`STRIBECK_EXP`], [`LATERAL_STRIBECK_EXP`]).
-pub fn friction_at(mu_s: f64, mu_k: f64, vs: f64, exp: f64) -> f64 {
-    (mu_k + (mu_s - mu_k) * libm::exp(-libm::pow(vs / V_S, exp))) * libm::exp(-SPEED_DECAY * vs)
+/// The share left of the static friction's lead over the sliding one: longitudinal by the sliding speed `vs`, m/s.
+pub fn longitudinal_static_share(vs: f64) -> f64 {
+    libm::exp(-libm::pow(vs / V_S, STRIBECK_EXP))
+}
+
+/// [`longitudinal_static_share`] of the lateral axis, on wetness `w`: by the sliding speed over the hub's `v`, the sine
+/// of the slip angle on a rolling wheel, and not by the sliding speed itself (SAE 760029, Pottinger, Marshall & Arnold: no speed
+/// effect on side force beyond 4° over 10-121 km/h). Slid out, both axes have one friction, as a locked and a rolling
+/// tyre have at 90° (Bergman, TRR 621, 1976).
+pub fn lateral_static_share(vs: f64, v: f64, w: f64, cal: &Calibration) -> f64 {
+    let slip = vs / (cal.slide_slip * (1.0 + WET_SLIDE_SLIP * w) * v.max(SLIDE_SLIP_V_MIN));
+    (1.0 - WET_LEAD_LOSS * w) * libm::exp(-slip * slip)
+}
+
+/// The friction at sliding speed `vs`, m/s, between its level at rest `mu_s` and its Coulomb level `mu_k`, with `share`
+/// left of the first's lead.
+pub fn friction_at(mu_s: f64, mu_k: f64, share: f64, vs: f64) -> f64 {
+    (mu_k + (mu_s - mu_k) * share) * libm::exp(-SPEED_DECAY * vs)
 }
 
 /// Floor of the rolling speed, m/s (keeps the theoretical slips finite).
@@ -192,9 +210,14 @@ pub const WET_KEPT: f64 = 0.05;
 /// [`V_S`]. A constant loss (0.18, before 2026-11-08) left the probed tyre 0.03-0.04 above TRL at 64 and 100 km/h.
 pub const WET_COULOMB_LOSS: f64 = 0.25;
 
-/// The Coulomb level's loss at the sliding speed `vs`, m/s, on a fully wet surface ([`WET_COULOMB_LOSS`]).
-pub fn wet_coulomb_loss(vs: f64) -> f64 {
-    WET_COULOMB_LOSS * (1.0 - libm::exp(-vs / V_S))
+/// The Coulomb level's loss at the sliding speed `vs`, m/s, on a fully wet surface ([`WET_COULOMB_LOSS`]), by the share
+/// `locked` of a wheel that has stopped rolling (1 less its rolling speed over the hub's). The loss is the locked
+/// wheel's, whose one patch of tread rides up on the film; a rolling one brings fresh tread to the road, and measured
+/// it keeps its wet grip past the peak: sideways 0.97 at 20° (road radial, 48 km/h, Salaani et al., SAE 2006-01-0559,
+/// Fig 15), 0.955 at 21° (Beauregard & McNall 1973), 0.87 at 32° and the locked wheel's at 90° (Bergman, TRR 621),
+/// braked 0.84 at half slip against 0.63 locked (the same).
+pub fn wet_coulomb_loss(vs: f64, locked: f64) -> f64 {
+    WET_COULOMB_LOSS * (1.0 - libm::exp(-vs / V_S)) * locked
 }
 
 // ---------------------------------------------------------------------------
@@ -220,6 +243,9 @@ pub struct Calibration {
     /// Longitudinal friction's static and kinetic levels (as the lateral ones).
     pub mu_xs: f64,
     pub mu_xk: f64,
+    /// The slip, sin α on a rolling wheel, that leaves 1/e of the lateral static level's lead over the kinetic one
+    /// ([`lateral_static_share`]).
+    pub slide_slip: f64,
     /// Bulk tread temperature (K), tread remaining (1 = new), NGP's
     /// stiffness factor at the inflation pressure (StfFct) and wetness of the
     /// nominal point.
@@ -535,10 +561,10 @@ pub fn wear_gain(d: f64, w: f64) -> f64 {
 
 /// Friction magnitude of one axis at sliding speed `vs`: mu_k (scaled by the
 /// kinetic ratio) + (mu_s scaled by the static ratio - mu_k scaled by the
-/// kinetic ratio) at the sliding speed ([`friction_at`] with the axis's exponent `stribeck`), times the load sensitivity
+/// kinetic ratio) times the axis's `static_share`, at the sliding speed ([`friction_at`]), times the load sensitivity
 /// (Fz/Fz0)^(n-1) (`N_MU_Y` or `N_MU_X`), NGP's temperature grip factor, the
 /// wet-faded dry-wear gain (normalised), the damp level ([`damp_level`], normalised) and the wet loss; the wetness `w`
-/// lowers mu_k by its loss at the sliding speed ([`wet_coulomb_loss`], normalised). Both axes scale
+/// lowers mu_k by its loss at the sliding speed and the wheel's `locked` share ([`wet_coulomb_loss`], normalised). Both axes scale
 /// mu_s with the surface static ratio and mu_k with the surface kinetic
 /// ratio, since the static scale sets the adhesion ceiling and the kinetic
 /// scale the sliding floor.
@@ -547,7 +573,8 @@ pub fn mu_axis(
     mu_s: f64,
     mu_k: f64,
     vs: f64,
-    stribeck: f64,
+    static_share: f64,
+    locked: f64,
     fz: f64,
     n: f64,
     stat_ratio: f64,
@@ -559,9 +586,9 @@ pub fn mu_axis(
     cal: &Calibration,
 ) -> f64 {
     let ks = mu_s * stat_ratio;
-    let loss = wet_coulomb_loss(vs);
+    let loss = wet_coulomb_loss(vs, locked);
     let kk = mu_k * kin_ratio * (1.0 - loss * w) / (1.0 - loss * cal.w_cal);
-    let base = friction_at(ks, kk, vs, stribeck);
+    let base = friction_at(ks, kk, static_share, vs);
     base * libm::pow(fz / cal.fz0, n - 1.0)
         * (temp_grip / cal.temp_grip_cal)
         * (wear_gain(d, w) / wear_gain(cal.d_cal, cal.w_cal))
@@ -663,8 +690,10 @@ pub fn eval_slip(x: &EvalInput, sx: f64, sy: f64, vr: f64, cal: &Calibration) ->
     let cy = stiffness_at(x.fz, x.bulk_temp, x.tread_remaining, x.pressure_factor, cal.cy0, M_CY, cal);
     let cx = stiffness_at(x.fz, x.bulk_temp, x.tread_remaining, x.pressure_factor, cal.cx0, M_CX, cal);
     let s_abs = (sx * sx + sy * sy).sqrt();
-    let vs = friction_sliding_speed(vr * s_abs, vr);
+    let sliding = vr * s_abs;
+    let vs = friction_sliding_speed(sliding, vr);
     let v = (x.vx * x.vx + x.vy * x.vy).sqrt();
+    let locked = (1.0 - (x.spin * x.radius).abs() / v.max(V_MIN)).clamp(0.0, 1.0);
     let wet = match (x.hydroplaning, x.water_depth) {
         (false, _) => 1.0,
         (true, None) => wet_speed_factor(x.wetness, v, x.groove_remaining, cal.thin_film_loss),
@@ -674,7 +703,8 @@ pub fn eval_slip(x: &EvalInput, sx: f64, sy: f64, vr: f64, cal: &Calibration) ->
         cal.mu_xs,
         cal.mu_xk,
         vs,
-        STRIBECK_EXP,
+        longitudinal_static_share(vs),
+        locked,
         x.fz,
         N_MU_X,
         x.surf_static / cal.surf_s_cal,
@@ -685,25 +715,22 @@ pub fn eval_slip(x: &EvalInput, sx: f64, sy: f64, vr: f64, cal: &Calibration) ->
         wet,
         cal,
     );
-    let mu_y_at = |vs: f64| {
-        mu_axis(
-            cal.mu_ys,
-            cal.mu_yk,
-            vs,
-            LATERAL_STRIBECK_EXP,
-            x.fz,
-            N_MU_Y,
-            x.surf_static / cal.surf_s_cal,
-            x.surf_kinetic / cal.surf_k_cal,
-            x.temp_grip,
-            x.tread_remaining,
-            x.wetness,
-            wet,
-            cal,
-        )
-    };
-    let rest = mu_y_at(0.0);
-    let mu_y = rest - LATERAL_FALL * (rest - mu_y_at(vs));
+    let mu_y = mu_axis(
+        cal.mu_ys,
+        cal.mu_yk,
+        vs,
+        lateral_static_share(sliding, v, x.wetness, cal),
+        locked,
+        x.fz,
+        N_MU_Y,
+        x.surf_static / cal.surf_s_cal,
+        x.surf_kinetic / cal.surf_k_cal,
+        x.temp_grip,
+        x.tread_remaining,
+        x.wetness,
+        wet,
+        cal,
+    );
     affine_trail(patch(x.fz, x.half_length, cx, cy, mu_x, mu_y, sx, sy), x.half_length)
 }
 
@@ -755,6 +782,24 @@ pub fn patch(fz: f64, half_length: f64, cx: f64, cy: f64, mu_x: f64, mu_y: f64, 
     };
     let trail = if fy != 0.0 { -mz / fy } else { 0.0 };
     EvalOutput { fx, fy, mz, trail, psi, mu, sx, sy, kx, ky }
+}
+
+/// Two tyres' steady outputs at one slip side by side, the share `w` of the load on `b`.
+pub fn side_by_side(a: &EvalOutput, b: &EvalOutput, w: f64) -> EvalOutput {
+    let mix = |x: f64, y: f64| x + (y - x) * w;
+    let (fy, mz) = (mix(a.fy, b.fy), mix(a.mz, b.mz));
+    EvalOutput {
+        fx: mix(a.fx, b.fx),
+        fy,
+        mz,
+        trail: if fy != 0.0 { -mz / fy } else { 0.0 },
+        psi: mix(a.psi, b.psi),
+        mu: mix(a.mu, b.mu),
+        sx: a.sx,
+        sy: a.sy,
+        kx: mix(a.kx, b.kx),
+        ky: mix(a.ky, b.ky),
+    }
 }
 
 /// Relaxation lengths, m: sigma_y = Cy(Fz)/k_y with NGP's carcass lateral
@@ -927,6 +972,7 @@ mod tests {
             mu_yk: 1.0,
             mu_xs: 1.3,
             mu_xk: 1.0,
+            slide_slip: 0.2,
             t_cal: 300.0,
             d_cal: 1.0,
             pf_cal: 1.0,
@@ -1047,8 +1093,7 @@ mod tests {
         assert!(o.psi > 1.0, "psi {}", o.psi);
         let f = (o.fx * o.fx + o.fy * o.fy).sqrt();
         let vs = (x.vy * x.vy + (x.vx + x.spin * x.radius).powi(2)).sqrt();
-        // The lateral axis takes LATERAL_FALL of the friction's fall with sliding speed.
-        let mu = cal.mu_ys - LATERAL_FALL * (cal.mu_ys - friction_at(cal.mu_ys, cal.mu_yk, vs, LATERAL_STRIBECK_EXP));
+        let mu = friction_at(cal.mu_ys, cal.mu_yk, lateral_static_share(vs, 15.0, 0.0, &cal), vs);
         assert!((f / (mu * x.fz) - 1.0).abs() < 1e-9, "f {f} mu Fz {}", mu * x.fz);
         // Direction: opposes the sliding velocity.
         assert!(o.fy < 0.0 && o.fx <= 0.0, "fx {} fy {}", o.fx, o.fy);
@@ -1056,7 +1101,7 @@ mod tests {
         let mut x = synth_input();
         x.spin = 0.0;
         let o = eval(&x, &cal);
-        let mu = friction_at(cal.mu_xs, cal.mu_xk, 15.0, STRIBECK_EXP);
+        let mu = friction_at(cal.mu_xs, cal.mu_xk, longitudinal_static_share(15.0), 15.0);
         assert!((o.fx.abs() / (mu * x.fz) - 1.0).abs() < 1e-9, "fx {} mu Fz {}", o.fx, mu * x.fz);
     }
 
@@ -1155,9 +1200,9 @@ mod tests {
         // doubling the static surface mu doubles the zero-speed mu, doubling
         // the kinetic one doubles the fast-sliding mu (past the Stribeck fall, under the speed decay alone).
         let cal = synth_cal();
-        let slow = mu_axis(1.3, 1.0, 0.0, STRIBECK_EXP, 4000.0, N_MU_Y, 2.0, 1.0, 1.0, 1.0, 0.0, 1.0, &cal);
+        let slow = mu_axis(1.3, 1.0, 0.0, 1.0, 1.0, 4000.0, N_MU_Y, 2.0, 1.0, 1.0, 1.0, 0.0, 1.0, &cal);
         assert!((slow / 2.6 - 1.0).abs() < 1e-12, "slow {slow}");
-        let fast = mu_axis(1.3, 1.0, 100.0, STRIBECK_EXP, 4000.0, N_MU_Y, 1.0, 2.0, 1.0, 1.0, 0.0, 1.0, &cal);
+        let fast = mu_axis(1.3, 1.0, 100.0, 0.0, 1.0, 4000.0, N_MU_Y, 1.0, 2.0, 1.0, 1.0, 0.0, 1.0, &cal);
         assert!((fast / (2.0 * libm::exp(-SPEED_DECAY * 100.0)) - 1.0).abs() < 1e-12, "fast {fast}");
     }
 

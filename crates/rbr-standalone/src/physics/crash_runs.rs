@@ -519,6 +519,8 @@ pub struct Hit {
 /// Runs `hit` ([`crash`]), its start moved back along its heading by 3 m at a time (up to 9 m) while it touches the
 /// stage; `None` when it always did.
 pub fn run_hit(p: &mut Physical, world: &mut StageWorld<'_>, hit: &Hit, name: &str, keep: bool) -> Option<Outcome> {
+    // The car whole before it is stood on the road: a bent strut from the last run would set it lower.
+    p.place(None);
     for back in [0.0, 3.0, 6.0, 9.0] {
         let moved = Hit { name: String::new(), from: hit.from - hit.forward * back, ..*hit };
         let Some(pose) = moved.pose(p, world) else { continue };

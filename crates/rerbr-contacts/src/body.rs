@@ -311,6 +311,15 @@ impl BodyShape {
         self.axes.transpose() * (p - self.origin)
     }
 
+    /// How far the shape goes on from `p` along the unit `way` (world), m; none where that line misses it. `p` may be
+    /// outside: less than nothing where the shape ends before it.
+    pub(crate) fn goes_on(&self, p: Vec3, way: Vec3) -> Option<f32> {
+        const FAR: f32 = 20.0;
+        let (at, along) = (self.local(p), self.axes.transpose() * way * (2.0 * FAR));
+        let (_, end) = crate::wheel::within(at - along * 0.5, along, self.template.hull.planes.iter().copied())?;
+        Some((end - 0.5) * 2.0 * FAR)
+    }
+
     /// The shape as a hull in the world: its planes, vertices and edges moved, and its bounds.
     pub(crate) fn hull(&self) -> Hull {
         self.template.hull.moved(&self.axes, self.origin)

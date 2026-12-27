@@ -239,6 +239,50 @@ mod tests {
         }
     }
 
+    /// A wall of 2 m panels along y, every other one standing `step` proud of the rest, whose front is `aside` of the
+    /// middle: as hulls, or as faces of the ground.
+    fn panels(aside: f32, step: f32, mesh: bool) -> (Scenery, Vec<[[f32; 3]; 3]>) {
+        let boxes: Vec<Vec<[f32; 3]>> = (0..20)
+            .map(|k| {
+                let (x, y) = (aside + if k % 2 == 0 { step } else { 0.0 }, 2.5 + 2.0 * k as f32);
+                (0..8).map(|c| [[x, x + 0.5][c & 1], [y, y + 2.0][c >> 1 & 1], [-0.5, 3.0][c >> 2]]).collect()
+            })
+            .collect();
+        if !mesh {
+            let at = |(k, v)| Placement { key: k, vertices: v, orientation: [0.0, 0.0, 0.0, 1.0], position: [0.0; 3] };
+            return (Scenery::of((1..).zip(boxes.iter().map(Vec::as_slice)).map(at)), Vec::new());
+        }
+        // Each panel's front and its two ends.
+        let faces = boxes.iter().flat_map(|v| {
+            let q = |c: [usize; 4]| [[c[0], c[1], c[2]], [c[0], c[2], c[3]]].map(|t| t.map(|k| v[k]));
+            [q([0, 2, 6, 4]), q([1, 0, 4, 5]), q([2, 3, 7, 6])].concat()
+        });
+        (Scenery::default(), faces.collect())
+    }
+
+    /// The frustum's side is 0.9 m of its middle. Where it runs into a panel's end by a few centimetres it slides off along
+    /// it, on hulls and on the ground's faces; by more the end stops it.
+    #[test]
+    fn a_corner_slides_past_a_panel_a_centimetre_proud_and_stops_at_a_wall_s_end() {
+        let v = Vec3::new(1.0, 20.0, 0.0);
+        for mesh in [false, true] {
+            // It has come 2.5 cm nearer when it reaches the first panel.
+            for step in [0.0, 0.01, 0.02, 0.03] {
+                let (scenery, ground) = panels(0.9, step, mesh);
+                let start = car(Vec3::new(0.0, 0.0, 1.0), v);
+                let (body, ..) = drive(start, &ground, &scenery, 1.0 / 720.0, 1.0);
+                assert!(body.v.y > 18.0, "mesh {mesh}, {step} m proud: {}", body.v);
+                assert!(body.v.x <= 0.0, "mesh {mesh}, {step} m proud: {}", body.v);
+            }
+            for overlap in [0.12, 0.3, 0.9] {
+                let (scenery, ground) = panels(0.9 - overlap, 0.0, mesh);
+                let start = car(Vec3::new(0.0, 0.0, 1.0), Vec3::Y * 20.0);
+                let (body, ..) = drive(start, &ground, &scenery, 1.0 / 720.0, 0.5);
+                assert!(body.v.y <= 0.0, "mesh {mesh}, {overlap} m in: on at {}", body.v);
+            }
+        }
+    }
+
     #[test]
     fn a_thin_ground_wall_is_as_thick_as_the_way_to_its_back() {
         // Two faces back to back, 0.1 m apart, the front one looking along -x.

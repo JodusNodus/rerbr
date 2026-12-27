@@ -297,10 +297,10 @@ fn surface_in_water(tag: u32, wetness: f32) -> SurfaceRead {
     let mix = family.at(wetness).map(|(id, w)| (surface_read(id), w));
     let mixed = |read: fn(&SurfaceRead) -> f32| read(&mix[0].0) * mix[0].1 + read(&mix[1].0) * mix[1].1;
     SurfaceRead {
-        class: surface_read(tag).class,
         friction_static: mixed(|r| r.friction_static),
         friction_kinetic: mixed(|r| r.friction_kinetic),
         wetness: mixed(|r| r.wetness),
+        ..surface_read(tag)
     }
 }
 
@@ -324,8 +324,17 @@ fn surface_read(tag: u32) -> SurfaceRead {
         friction_static: m.friction_static(),
         friction_kinetic: m.friction_kinetic(),
         wetness: m.water_factor(),
+        soil_depth: m.soil_thickness(),
+        resistance: if SNOWBANKS.contains(&tag) { SNOWBANK_RESISTANCE } else { 0.0 },
     }
 }
+
+/// `Snowwall` and `Snowwall_Bottom`, the snow ploughed off the road and its foot.
+const SNOWBANKS: [u32; 2] = [62, 88];
+/// What a snowbank costs a rolling wheel over road snow's coefficient, per newton of load: a leading tyre in 37.5 cm of snow
+/// 0.174, 0.05-0.08 in 18-22 cm (CRREL Report 95-7, Table 3; density 0.22). The bank's depth under the mesh is unknown, so
+/// near the deep one's (G). NGP's own value there is 12 to 31 times its road snow's.
+const SNOWBANK_RESISTANCE: f32 = 0.15;
 
 /// A ground hit's wetness and soil depth: the blend of its two tags' table entries by the hit's weight, as the probe
 /// blends the manager's (`CollisionView::ground_hit`).

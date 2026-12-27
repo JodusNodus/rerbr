@@ -1869,7 +1869,8 @@ lenses over the resolved frame; a wet film blurs it. Camera dirt on outside view
 Our tyre marks (`tyre_marks.rs`, drawn by `skidmarks_pass.rs`), always: the 1.02 skid marks (emission, rings, fade;
 our skid table and texture) were removed 2026-12-03 (user decision), and `--enhance marks` is accepted and ignored.
 Measured (ours): the payload edges are 0.20 m apart; the payload's velocity +0x50 is not the patch's; rubber is 0-1 in
-the game's payloads, a slip speed in m/s in playback's from poses. Snow drives run mostly on `Snowwall_Bottom` (0x58).
+the game's payloads, a slip speed in m/s in playback's from poses. `Snowwall_Bottom` (0x58) is the
+road's edge: 0.6-9 % of the wheel tracks on the six retail snow stages' drive lines, 25-39 % at 2 m off them.
 
 Width 0.21 m loose/snow, 0.235 m tarmac, swept across the travel. Gravel/dirt:
 rut with tread print, light berms; tarmac only when sliding; snow groove; grass flattened; wet darker, a sheen at

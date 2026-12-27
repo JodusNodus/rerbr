@@ -140,6 +140,10 @@ pub enum WheelObstacle {
     /// past it, the face's unit normal towards the wheel, and how far the shoulder there reaches from the wheel's centre
     /// towards the face, m.
     Face { at: [f32; 3], normal: [f32; 3], reach: f32 },
+    /// The tread on a part of the ground that is not one plane there: the point, the unit normal towards the wheel, and how
+    /// far the tyre reaches from its centre against it, m. `under` takes the place of the plane under the hub (that plane
+    /// itself, or the edge the ground there ends at); the others are faces in front of it, a bank or a kerb's slope.
+    Ground { at: [f32; 3], normal: [f32; 3], reach: f32, under: bool },
 }
 
 impl WheelObstacle {
@@ -193,6 +197,10 @@ pub struct SurfaceRead {
     pub friction_kinetic: f32,
     /// Wetness, 0 dry to 1 wet.
     pub wetness: f32,
+    /// The material's own soil depth, m (0 on hard ground).
+    pub soil_depth: f32,
+    /// What the material's depth costs a rolling wheel past its class, per newton of load (a snowbank's).
+    pub resistance: f32,
 }
 
 /// A car the world steps. `step` is one physics step at the game's step (`dt` 0.007 s retail); a car may

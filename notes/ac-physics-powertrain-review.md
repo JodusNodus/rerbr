@@ -33,7 +33,7 @@ fixed before the other work.
 | Idle | no idle control: a floor of 15 N·m below idle (`engine.rs:step`, stall off by default) | idle governor / ECU idle loops, anti-stall | ours better | none |
 | Stall, start | stall flag off by default; below idle −0.01·rpm or starter torque | stall under 0.4 idle with the clutch in; starter turns it over free of the wheels (`DriveState::step`) | ours better | none |
 | Turbo | rotation moves to target = (gas·rpm/ref)^γ at LAG_UP/LAG_DN per step; boost = MAX_BOOST·rotation capped by wastegate; only full-throttle torque is multiplied by (1 + boost) (`engine.rs:Turbo::step`, `step_turbos`) | pressure ratio through the manifold, turbo shaft speed, wastegate, anti-lag, blow-off (`turbo.rs`) | ours better; AC's lag is a rate, not a spool | none |
-| Air density | torque × air density (from ambient temperature, 1.2922 − 0.0041·T) × 0.826 (`engine.rs:step`, `get_air_density`) | `Inputs.pressure/temperature` exist, set to ISA 101325 Pa / 288.15 K (`defaults.rs`) | ours capable, unused | wire weather/altitude in (section 9, rank 5) |
+| Air density | torque × air density (from ambient temperature, 1.2922 − 0.0041·T) × 0.826 (`engine.rs:step`, `get_air_density`) | `Inputs.pressure/temperature` exist, set to the calibration's reference air, 101325 Pa / 293.15 K (`gas::P_REF`, `T_REF`), so a car makes its stated curve | ours capable, unused | wire weather/altitude in (section 9, rank 5) |
 | Torque ripple | `OVERLAP_*` sinusoid (cam overlap) | none | AC cosmetic | none |
 
 ## 2. Clutch

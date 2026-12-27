@@ -32,6 +32,11 @@ pub(crate) const SHALLOW: f32 = 0.25;
 const HELD_COS: f32 = 0.7;
 /// A point no deeper than this slides along what it touches, and its side goes with it, m (the solver's setting).
 const MET_DEPTH: f32 = 0.03;
+/// A solid's side the body reaches past by no more than this is only grazed, m ([`slide_off`]): sheet metal folds or slides
+/// off so little of an edge (a car's corners are rounded over some 0.2 m, so what meets it there faces mostly aside) and
+/// cannot carry the car's momentum through it. G: between the centimetre or two two wall panels stand off each other and
+/// an overlap that holds the car.
+const GRAZE: f32 = 0.05;
 /// How far below a ground ceiling a floor looking back up still makes the pair one road sheet (a gap no wider than a
 /// coin), m. A guess; the pair seen is 1.6 cm.
 const SHEET_GAP: f32 = 0.05;
@@ -61,6 +66,8 @@ pub struct Contact {
     pub most: f32,
     /// The speed it was met at, while the body still gives to that hit, m/s; else 0.
     pub met: f32,
+    /// The body only grazes the solid and is pushed off its side ([`slide_off`]): the point is held there from now on.
+    pub slid: bool,
 }
 
 /// The side each of the body's sample points is held to: the normal it was pushed along when it was last shallow
@@ -78,7 +85,7 @@ pub fn held(contacts: &[Contact], last: &[Option<Vec3>]) -> Held {
             if out.len() <= k {
                 out.resize(k + 1, None);
             }
-            let met = last.get(k).copied().flatten().filter(|_| c.depth > MET_DEPTH);
+            let met = last.get(k).copied().flatten().filter(|_| c.depth > MET_DEPTH && !c.slid);
             out[k] = Some(met.unwrap_or(c.normal));
         }
     }
@@ -110,7 +117,8 @@ impl Contact {
             Source::Ground(_) => ground_friction(2, false),
             Source::Hull(_) | Source::Prop(_) => SCENERY_FRICTION,
         };
-        Contact { point, normal, depth, source, friction, body: None, lattice: None, most: f32::INFINITY, met: 0.0 }
+        let (most, met) = (f32::INFINITY, 0.0);
+        Contact { point, normal, depth, source, friction, body: None, lattice: None, most, met, slid: false }
     }
 }
 
@@ -194,12 +202,15 @@ pub fn find_held(
                 }
             } else if let Some(w) = was {
                 if let Some((n, depth)) = crossed_hull(hull, w, p) {
-                    if better(&best, n, depth) {
+                    if better(&best, n, depth) && !past_the_edge(now, hull, p, n) {
                         best = Some(Contact::new(p, n, depth, source));
                     }
                 }
             }
         }
+        let hull = |c: &Contact| hulls.iter().find(|(s, _)| *s == c.source).map(|(_, h)| *h);
+        let way = was.map_or(Vec3::ZERO, |w| p - w);
+        let best = best.map(|c| slide_off(now, &c, way, hull(&c), &tris).unwrap_or(c));
         out.extend(best.map(|c| Contact { lattice: Some(k as u32), ..c }));
     }
     // A ground feature inside the body can only push along a supporting normal of the terrain.
@@ -363,6 +374,61 @@ pub(crate) fn inside_hull(hull: &Hull, p: Vec3, held: Option<Vec3>) -> Option<(V
         }
     }
     best
+}
+
+/// Whether two sides of a solid meet at an edge a point could be on either side of: neither the same side ([`HELD_COS`])
+/// nor its back.
+fn across(n: Vec3, m: Vec3) -> bool {
+    (-0.5..HELD_COS).contains(&n.dot(m))
+}
+
+/// Whether the body only grazes the side `n` of a solid that its point `p` is `depth` past, having come in by the side
+/// `met`: at the point, and over the little of the body that follows it in, it reaches no further than [`GRAZE`].
+fn grazes(body: &BodyShape, p: Vec3, (n, depth): (Vec3, f32), met: Vec3) -> bool {
+    const FOLLOWS: [f32; 4] = [0.0, 0.05, 0.1, 0.15];
+    let reach = |back: &f32| body.goes_on(p + met * *back, -n).map(|on| depth + on - back * met.dot(n));
+    depth <= GRAZE && FOLLOWS.iter().filter_map(reach).all(|r| r <= GRAZE)
+}
+
+/// The contact `c` of a point of `body` turned to the side of the solid the body only grazes ([`grazes`]), where there is one
+/// round the edge from the side it was found at: a corner of the car that meets the end of a wall panel standing a
+/// centimetre proud of the one before it slides along the panel and does not stop at its end. `way` is the point's since
+/// the last step: a side it moves into faster than the one it was found at is the one it is meeting, not one it grazes.
+/// `hull` is the solid, or it is one of the ground's `tris`.
+fn slide_off(body: &BodyShape, c: &Contact, way: Vec3, hull: Option<&Hull>, tris: &[Face]) -> Option<Contact> {
+    let p = c.point;
+    let turned = |n: Vec3, depth: f32, source: Source| Contact { slid: true, ..Contact::new(p, n, depth, source) };
+    let grazed = |n: Vec3, depth: f32| {
+        depth > 0.0
+            && depth < c.depth
+            && across(n, c.normal)
+            && way.dot(n) >= way.dot(c.normal)
+            && grazes(body, p, (n, depth), c.normal)
+    };
+    let least = |a: &Contact, b: &Contact| a.depth.total_cmp(&b.depth);
+    if let Some(hull) = hull {
+        let sides = hull.planes.iter().map(|&(n, d)| (n, d - n.dot(p)));
+        return sides.filter(|&(n, depth)| grazed(n, depth)).map(|(n, depth)| turned(n, depth, c.source)).min_by(least);
+    }
+    let Source::Ground(_) = c.source else { return None };
+    tris.iter()
+        .filter_map(|&(a, b, d, n, source)| {
+            let depth = n.dot(a - p);
+            if !grazed(n, depth) || !in_triangle(p, a, b, d, n) {
+                return None;
+            }
+            // Round an edge that stands out: the way out by that side leads out of the ground (at a wall's foot it does not).
+            let out = p + n * (depth + 0.005);
+            ground_contact(out, None, tris, c.depth + 0.01, None).is_none().then(|| turned(n, depth, source))
+        })
+        .min_by(least)
+}
+
+/// Whether the point `p` of `body`, which went into `hull` by its side `n` and out again in one step, only cut an edge the
+/// body grazes ([`grazes`]).
+fn past_the_edge(body: &BodyShape, hull: &Hull, p: Vec3, n: Vec3) -> bool {
+    let out = |&(m, d): &(Vec3, f32)| across(n, m) && m.dot(p) >= d && grazes(body, p, (m, d - m.dot(p)), n);
+    hull.planes.iter().any(out)
 }
 
 /// Whether `p` (on or near the plane of `a b c`, normal `n`) projects inside the triangle.

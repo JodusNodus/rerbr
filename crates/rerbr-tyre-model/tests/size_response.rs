@@ -4,7 +4,7 @@
 //! 0.16/0.20/0.25 m and radii 0.28/0.31 m, 15 m/s, dry tarmac, default compound.
 
 use rerbr_tyre_model::catalogue::{self, Size};
-use rerbr_tyre_model::wheel::{default_compound, Brush, BrushCompound, Force, Input, Surface, Tyre};
+use rerbr_tyre_model::wheel::{default_compound, Brush, BrushCompound, Force, Input, Surface, Tyre, ROLLING_OVER_FREE};
 
 fn input(load: f32, width: f32, radius: f32, alpha_deg: f32, kappa: f32) -> Input {
     let speed = 15.0f32;
@@ -14,10 +14,11 @@ fn input(load: f32, width: f32, radius: f32, alpha_deg: f32, kappa: f32) -> Inpu
         load,
         v_forward: speed * c,
         v_left: speed * s,
-        spin: speed * c / radius * (1.0 + kappa),
+        spin: speed * c / (radius * ROLLING_OVER_FREE as f32) * (1.0 + kappa),
         radius,
         width,
         camber_sin: 0.0,
+        turn: 0.0,
         surface: Surface {
             class: [2, 2],
             blend: 0.0,
@@ -26,6 +27,8 @@ fn input(load: f32, width: f32, radius: f32, alpha_deg: f32, kappa: f32) -> Inpu
             wetness: 0.0,
             soil_depth: 0.0,
             water_depth: None,
+            hard: [false; 2],
+            resistance: 0.0,
         },
     }
 }

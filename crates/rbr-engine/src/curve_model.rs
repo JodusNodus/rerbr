@@ -97,22 +97,29 @@ impl Model for CurveModel {
         let damage = finite(input.damage, 1.0).clamp(0.0, 1.0);
         let at_limit = self.rev_limit > 0.0 && speed >= self.rev_limit;
         let mut drive = throttle;
-        if at_limit || input.stalled {
+        // Turned backwards, or stalled, it neither fires nor idles.
+        let dead = input.stalled || speed < 0.0;
+        if at_limit || dead {
             drive = 0.0;
         }
         if input.shift_cut {
             drive *= self.torque_cut;
         }
         let indicated = drive * self.torque_at(speed) * damage;
-        let frac = if self.rev_limit > 0.0 { (speed / self.rev_limit).clamp(0.0, 1.0) } else { 0.0 };
+        let frac = if self.rev_limit > 0.0 { (speed / self.rev_limit).clamp(-1.0, 1.0) } else { 0.0 };
         let braking = (1.0 - throttle) * self.brake_coefficient * self.max_torque * frac;
         let friction = finite(input.friction, 0.0) * (speed / FRICTION_FADE).clamp(-1.0, 1.0);
-        let idle = if throttle < IDLE_PEDAL && !at_limit {
+        let idle = if throttle < IDLE_PEDAL && !at_limit && !dead {
             (IDLE_GAIN * (self.idle_speed - speed)).clamp(0.0, self.max_torque * IDLE_MAX_FRACTION)
         } else {
             0.0
         };
         indicated - braking - friction + idle
+    }
+
+    /// The closed-throttle braking at the limit, about what `realistic` holds. Guess.
+    fn breakaway(&self) -> f32 {
+        self.brake_coefficient * self.max_torque
     }
 
     fn restart(&mut self) {}

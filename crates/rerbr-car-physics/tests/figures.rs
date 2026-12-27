@@ -84,11 +84,11 @@ fn the_synthetic_cars_figures_match_the_hand_computation() {
     }
     assert!(f.ideal_brake_front_share[0] < f.ideal_brake_front_share[2]);
 
-    // Gears: AWD on 0.31 m tyres at 7200 rpm, `n / (ratio x final) r` for each of the six forward gears.
+    // Gears: AWD on 0.31 m tyres (rolling on 0.971 of it) at 7200 rpm, `n / (ratio x final) r` for each of the six forward gears.
     assert_eq!(f.gear_speed_at_limit_kmh.len(), 6);
     let omega = 7200.0 * std::f32::consts::TAU / 60.0;
     for (v, ratio) in f.gear_speed_at_limit_kmh.iter().zip([3.2f32, 2.1, 1.6, 1.3, 1.05, 0.85]) {
-        close(*v, omega / (ratio * 4.0) * 0.31 * 3.6, 0.005, "road speed at the limit");
+        close(*v, omega / (ratio * 4.0) * 0.31 * 0.971 * 3.6, 0.005, "road speed at the limit");
     }
 }
 

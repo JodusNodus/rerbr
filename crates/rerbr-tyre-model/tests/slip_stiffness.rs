@@ -5,7 +5,7 @@
 //! 30 m/s (time, and the distance it makes: the relaxation length).
 
 use rerbr_tyre_model::catalogue;
-use rerbr_tyre_model::wheel::{Brush, BrushCompound, Force, Input, Surface, Tyre};
+use rerbr_tyre_model::wheel::{Brush, BrushCompound, Force, Input, Surface, Tyre, ROLLING_OVER_FREE};
 
 const DT: f32 = 0.001;
 
@@ -16,10 +16,11 @@ fn input(load: f32, radius: f32, speed: f32, alpha_deg: f32, kappa: f32) -> Inpu
         load,
         v_forward: speed * c,
         v_left: speed * s,
-        spin: speed * c / radius * (1.0 + kappa),
+        spin: speed * c / (radius * ROLLING_OVER_FREE as f32) * (1.0 + kappa),
         radius,
         width: 0.235,
         camber_sin: 0.0,
+        turn: 0.0,
         surface: Surface {
             class: [2, 2],
             blend: 0.0,
@@ -28,6 +29,8 @@ fn input(load: f32, radius: f32, speed: f32, alpha_deg: f32, kappa: f32) -> Inpu
             wetness: 0.0,
             soil_depth: 0.0,
             water_depth: None,
+            hard: [false; 2],
+            resistance: 0.0,
         },
     }
 }

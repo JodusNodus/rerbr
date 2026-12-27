@@ -59,7 +59,7 @@ impl EngineParams {
             .filter_map(|surface| deep_value(&surface, "IdleRPM_NGP"))
             .fold(0.0f32, f32::max);
         let turbo = deep_value(&common, "EngineType_NGP").unwrap_or(10.0) as u32 & 1 == 1;
-        let car = Car { folder: folder.to_owned(), group: group.map(str::to_owned), year };
+        let car = Car { folder: folder.to_owned(), group: group.map(str::to_owned), year, idle: None };
         let class = class::classify(&car, turbo);
         Ok(EngineParams {
             cylinders: class.cylinders,
@@ -76,7 +76,7 @@ impl EngineParams {
     /// same fallback.
     pub fn for_spec(spec: &rbr_car_spec::car::Car) -> EngineParams {
         let turbo = spec.engine.turbo.unwrap_or(false);
-        let car = Car { folder: spec.name.clone(), group: spec.group.clone(), year: spec.year };
+        let car = Car { folder: spec.name.clone(), group: spec.group.clone(), year: spec.year, idle: None };
         let class = class::classify(&car, turbo);
         EngineParams {
             cylinders: class.cylinders,

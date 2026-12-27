@@ -46,7 +46,7 @@ all-terrain tyre, so the rig rows test the model's shape and the rally telemetry
 
 | Subsystem | State | Main evidence | Largest open item |
 | --- | --- | --- | --- |
-| Tyre on tarmac, force shape | 13 of 19 selected rig measurements in band (NGP 2) | TRL PPR496, MF sets, SAE 2020-01-0896 | Side force holds too high past the peak; aligning moment's load law |
+| Tyre on tarmac, force shape | 13 of 19 selected rig measurements in band (NGP 2) | TRL PPR496, MF sets, SAE 2020-01-0896 | No rally tyre measured; the side force under moderate braking |
 | Tyre on tarmac, level | Threshold stop 29.4 m, inside semi-slicks' 28.8-31.0 m (0.1.44) | Auto Bild tyre tests; [tyre-realism.md](tyre-realism.md) | No rally tyre measured |
 | Tyre on gravel, shape | Load exponent and saturation in band; below the pea-stone curve by design | Coutermarsh & Shoop, Krueger, Croft-White | No rally-tyre gravel curve at stage speed |
 | Tyre on gravel, level | Car 0.89-0.91 g against 0.93-1.15 g inferred | WRC Finland telemetry, stage times | Level set on the Experimental chassis, not re-derived on Physical |
@@ -67,12 +67,18 @@ all-terrain tyre, so the rig rows test the model's shape and the rally telemetry
 
 - A steady brush with Pacejka's theoretical slips: an adhering part and a sliding part, force along the slip vector,
   a friction ellipse for combined slip.
-- Friction falls with sliding speed by a Stribeck curve times Burckhardt's speed factor. A rolling tyre above
-  16.7 m/s keeps its slip curve's shape; only the locked wheel keeps the full fall with speed.
+- Friction falls from its static to its sliding level, times Burckhardt's speed factor: braking by the sliding speed (a
+  Stribeck curve), sideways by the slip (the angle), so side grip does not change with speed. Both axes slide on one
+  friction. A rolling tyre above 16.7 m/s keeps its slip curve's shape; only the locked wheel keeps the full fall.
 - Stiffness and peak friction follow load by power laws. Camber adds thrust as an equivalent slip and costs peak
   friction by MF 6.1's term.
-- Rill's first-order carcass dynamics give the relaxation, exact to standstill. A bore-torque model (`bore.rs`)
-  gives the parking and turn-slip moment.
+- Rill's first-order carcass dynamics give the relaxation, exact to standstill. A bore-torque model (`bore.rs`,
+  connected in 0.1.47) gives the parking and turn-slip moment: about 250 N·m a front wheel steered on the spot (Golf),
+  3-30 rolling. It turns the car; the force feedback fades it out under 1 m/s with the tyre's other forces.
+- The aligning moment turns over in reverse. The tyre rolls on 0.971 of its unloaded radius (ETRTO's rolling circumference,
+  3.05 of the diameter), so the gearing is 3 % shorter than until 0.1.46.
+- Between tarmac and a loose surface each carries its share of the load on its own law (until 0.1.46 a trace of gravel made
+  the whole tyre a gravel one). Loose earth and grass shear in the soil, so the tread's temperature does not act there.
 - Wet: a thin-film loss with speed from 60 km/h, partial hydroplaning by tread depth, and a damp level.
 
 **Constants and their evidence:**
@@ -85,8 +91,8 @@ all-terrain tyre, so the rig rows test the model's shape and the rally telemetry
 | Longitudinal over cornering stiffness | 1.4, ×1.1 on hard surfaces | MF and TMeasy sets 1.62 and 1.15; the 1.1 from the braking peak's slip (band floor κ 0.08) | proxy |
 | Peak force load exponents `N_MU_Y`, `N_MU_X` | 0.87, 0.93 | Goodyear sweep; partly fitted to NGP's load tables | proxy, NGP-fit |
 | Stribeck curve `V_S`, exponent, Coulomb ratio, decay | 7 m/s, 3, 0.8, 0.008 | Fitted to TRL PPR496: locked over peak 0.73-0.82, 0.66-0.76, 0.59-0.67 at 32, 64, 100 km/h | set to match |
-| Lateral share of the fall `LATERAL_FALL` | 0.65 | TRR 621 (1.0 of peak at 30°), Persson 0.97 at 25°, road MF sets 0.73-0.83 | owner decision 2026-11-08 |
-| Lateral Stribeck exponent | 1.25 | A racing radial loses 3-12 % at 10.5° (SAE 2006-01-3607); ours takes the least fall | owner decision 2026-11-10 |
+| Lateral fall by slip `slide_slip` | 0.2 (Classic 0.3) | Rolling tyres past the peak (`tyre-evidence.md` "The fall past the side peak"); no speed effect (SAE 760029) | set to match, owner decision 2026-12-26 |
+| Lateral fall on wet, `WET_SLIDE_SLIP`, `WET_LEAD_LOSS` | 1.5, 0.4 | 0.97 of the wet peak at 20° (SAE 2006-01-0559), 0.955 at 21° (Beauregard & McNall), 0.87 at 32° (TRR 621) | set to match |
 | Carcass stiffness and damping | 450 kN/m; 1000 and 425 N·s/m | MF-Swift sets 288-382 kN/m, measured 163-234; Rill's passenger values | proxy, range 350-550 ours |
 | Lateral relaxation | carcass `Cα / (1.5 R)` | Bench 0.3-0.9 m; ours 0.48 m | proxy |
 | Camber thrust over cornering stiffness | 0.05 | MF 6.1 example 0.047-0.052; brush theory 0.031-0.055 | proxy (one set) |
@@ -102,29 +108,27 @@ all-terrain tyre, so the rig rows test the model's shape and the rally telemetry
 | Row | Physical | NGP | Band | Kind |
 | --- | --- | --- | --- | --- |
 | Cornering stiffness load exponent | 0.651 | 0.359 | 0.56-0.91 | proxy |
-| Peak slip angle | 8.0° | 9.5° | 5.6-8.5° | inferred |
+| Peak slip angle | 7.2° | 9.5° | 5.6-8.5° | inferred |
 | Relaxation length | 0.48 m | 0.12 m | 0.3-0.9 m | measured |
 | Slide direction at 2°, 5°, 8° | 0.116, 0.292, 0.469 | 0.169, 0.415, 0.653 | 0.10-0.13, 0.25-0.31, 0.42-0.48 | measured |
 | Side force kept at 5° and half peak braking | 0.94 | 0.83 | 0.86-0.92 | measured |
-| Locked over peak, dry, 32 / 64 / 100 km/h | 0.796, 0.728, 0.673 | 0.780 at all | 0.73-0.82, 0.66-0.76, 0.59-0.67 | measured |
-| Locked over peak, wet, 64 / 100 km/h | 0.560, 0.507 | 0.780 | 0.52-0.57, 0.49-0.52 | measured |
-| Side force at 10.5° over peak | 0.99 | 0.997 | 0.88-0.97 | measured |
-| Side force at 30° over peak | 0.923 | 0.865 | 0.73-0.90 | proxy |
+| Locked over peak, dry, 32 / 64 / 100 km/h | 0.816, 0.749, 0.692 | 0.780 at all | 0.73-0.82, 0.66-0.76, 0.59-0.67 | measured |
+| Locked over peak, wet, 64 / 100 km/h | 0.575, 0.520 | 0.780 | 0.52-0.57, 0.49-0.52 | measured |
+| Side force at 10.5° over peak | 0.954 | 0.997 | 0.88-0.97 | measured |
+| Side force at 30° over peak | 0.828 | 0.865 | 0.73-0.90 | proxy |
 | Damp over dry peak | 0.821 | 0.908 | 0.70-0.85 | proxy |
-| Pneumatic trail load exponent | 0.37 | 0.59 | 0.90-1.05 | model |
+| Pneumatic trail load exponent | 0.95 | 0.59 | 0.90-1.05 | model |
 | 100-0 km/h at threshold slip (Fiesta) | 29.4 m (0.1.44) | 30.3 m | 36.3-41.7 m (road tyres) | proxy |
 
-Of the 111 bounded tyre readings Physical has 72 in range and NGP 36. The rig rows partly informed the calibration
+Of the 111 bounded tyre readings Physical has 75 in range and NGP 36. The rig rows partly informed the calibration
 (the TRL rows are fitted), so they are checks, not a ranking.
 
 **Out of band and why:**
 
-- Side force past the peak holds too high (0.99 at 10.5°, 0.92 at 30°). This follows the two owner decisions above,
-  taken because no rolling-tyre measurement shows the locked wheel's fall and a rally tyre's fall is unmeasured.
+- A locked wheel at 100 km/h keeps 0.02 more than TRL's road tyres, at 32 km/h wet too: it slides on the friction the slide at
+  30° sets (`tyre-evidence.md` "The fall past the side peak").
 - Side force under moderate braking at 5° is 0.94 against 0.86-0.92, and the largest braking force in a turn is
   0.01-0.04 over its bands. Not investigated.
-- The aligning moment's trail grows with load at 0.37 against 0.9-1.05. `M_TRAIL` 0.35 is the exponent of trail over
-  half length, and the row measures trail itself. The model rows are fitted curves, not measurements. Open.
 - The threshold stop is shorter than the road-tyre band because the band is road tyres. Semi-slicks stop in
   28.8-31.0 m (Auto Bild, BMW M2 CS), which brackets ours.
 
@@ -261,6 +265,9 @@ A moment on the wheel, `coefficient × load × radius`, by surface class, plus a
 | Snow | 0.015 | Packed-snow band 0.010-0.030 | guess inside a band |
 | Rock, grass | 0.02, 0.05 | HDM-4 cobbles 2 × paved; Pytka 2019 grass 0.05-0.07 | proxy, low confidence |
 | Speed term, hard classes | +0.0013 at 50 m/s | Bosch radial fit, Wong eq. 1.1 | measured fit |
+| Snowbank (`Snowwall`, its bottom) | +0.15 | CRREL 95-7: 0.174 in 37.5 cm of snow, 0.05-0.08 in 18-22 cm | guess between measurements |
+| Pressure | (p/p0)^-0.4 | MF 6.1's QSY8 | model |
+| Flat tyre | 0.06 | Cars coasting on one flat front tyre, 0.03-0.07 g (SAE 2017-01-1427) | guess inside a band |
 
 Score (Fiesta coast from 100 km/h, free fit of `a + b v²`): tarmac 0.0094 in 0.007-0.0135, gravel 0.0176 in
 0.015-0.025. The coast must be fitted free: holding the pack's drag charges the corrected wing drag to the tyre
@@ -328,9 +335,9 @@ radiation; pad friction follows a curve of disc temperature. Brakes, clutch and 
 | Torque and bias | The pack's per-surface values | Group A hardware matches: GC8 calipers 38.1/41.3 mm (FIA A-5480), Alcon's WRC gravel pair has the packs' area ratio 1.56 | measured (homologation) |
 | Pad curve | 0.80 at 20 °C, 0.90 at 150, 1.0 from 250 to 700, 0.95 at 800, 0.70 at 900 | Ferodo and Pagid charts to 800 °C; beyond is a guess | measured to 800 °C |
 | Disc cooling | Limpert's correlation, vanes ×2 | Limpert: vanes give 50-60 % of the total | proxy |
-| Locked wheel on hard classes | kinetic level in the tyre's own ratio (0.826) | Locked over ABS stop 1.10-1.14 measured | measured |
+| Locked wheel on hard classes | kinetic level in the tyre's own ratio (tarmac types 0.85, others 0.826) | Locked over ABS stop 1.10-1.14 measured | measured |
 | Locked wheel on loose classes | the whole grip, plus the berm | Macnabb, NHTSA: locked beats ABS by 10-42 % on gravel | measured (road cars) |
-| Handbrake | 3 × the rear service torque where the car states none | Median of eight NGP packs (2.2-3.8); no lock pressure published | guess, NGP-derived |
+| Handbrake | 3 × the rear service torque at the car's own balance (a setup's does not move it) where the car states none | Median of eight NGP packs (2.2-3.8); no lock pressure published | guess, NGP-derived |
 
 Checks: threshold stops agree with NGP within 1-3 % and sit between road and semi-slick tests. The first of ten
 repeated stops is 5 % longer than the last (cold pads), as the pad curve predicts. Stage discs run 124-576 °C on RSF 504
@@ -362,6 +369,8 @@ locked, torque-biasing with preload and power and coast shares, viscous, mapped 
 | Viscous coupling, unrated | 3 s × lock × peak torque | VW Syncro coupling 400 N·m at 10 rpm (about 380 N·m·s/rad); real units are degressive with slip | measured at one speed |
 | Plate differential | max(preload, lock × input / 2) | A measured touring car: 350 N·m + 0.55 × input | proxy |
 | Efficiency fallback | 0.94 FWD, 0.92 RWD, 0.89 AWD | Gearbox bench 92.5-97.5 %, hypoid 93.5-97.5 % | measured components |
+| Where the gears' loss falls | on the side the power comes from, by the sign of torque × speed | mechanics; a car rolling back on a slipping clutch loses on the way to the engine | derived |
+| What a dead engine in gear holds | friction at rest + one cylinder's compression from half stroke (Golf 77 N·m) | derived from the geometry; no measurement of a warm engine found | guess (low) |
 | AWD loss for NGP-sourced cars | 17 % | The 2017-21 World Rally Cars lose 17-20 % from their stated 380 PS (WRC telemetry) | owner decision 2026-11-11 |
 | Shift times | 0.05 / 0.08 / 0.12 s, or by gearbox kind | Geartronics, MoTeC, bench papers | measured (paddle), low for manual |
 
@@ -407,7 +416,7 @@ Places where the model departs from a source or from NGP on purpose. Each should
 | Tread temperature does not act on gravel or snow force | The shear plane is in the soil | 0.1.21 |
 | Soft gravel tyre loses on dry gravel by its wear, not by a fixed 2.4 % | Direction sourced, size not | Owner, 2026-12-24 |
 | Damp gravel grips as dry | Sprinkled gravel measures at or above dry | Owner, 2026-11-09 |
-| Side force holds high past the peak on tarmac | No rolling-tyre data shows a locked wheel's fall | Owner, 2026-11-08 and 11-10 |
+| Side force on tarmac falls to 0.83 of the peak at 30° | Rolling tyres past the peak (`tyre-evidence.md` "The fall past the side peak"); it replaces the high hold of 2026-11-08 and 11-10 | Owner ("whatever is realistic"; the measured range's upper part), 2026-12-27 |
 | Dry and wet tarmac tyres have separate wet-speed losses; two dry ones, soft and medium, differ by working window and wear; no hard one | The WRC allows two dry compounds; the makers publish windows, no grip or wear | Owner, 2026-12-13, 12-23 |
 | Peak friction does not move with pressure | Three published sets disagree in sign | 2026-12-17 |
 | Wear costs grip, softs wear 1.5 times as fast and overheated ones faster still, sizes guessed | No measurement on a rally tyre; without them the harder compounds have no use | Owner, 2026-12-24 |
@@ -439,7 +448,7 @@ Physical runs no NGP code, but these numbers came from NGP and no published repl
 3. No measured rally car: inertia, centre of gravity, roll gradient, damper curves, camber curves, aero coefficients.
 4. The heat split between rubber and gravel is from mechanism alone, and the rubber share follows the surface class,
    not the layer's depth. Firm 9 mm gravel has no temperature effect on force.
-5. Tarmac side force past the peak and under moderate braking is over its measured bands.
+5. Tarmac side force under moderate braking is over its measured band (0.94 against 0.86-0.92).
 6. The studded tyre's level on ice, and fresh or wet snow.
 7. Understeer gradient: 5.6 % of yaw gain unexplained; bump and roll steer unprobed.
 8. Engine part-load torque against road engines; no rally map to settle it.

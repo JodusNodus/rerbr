@@ -15,9 +15,10 @@
 //!   stalled under the aid until the ignition or a push start ([`crate::driveline`]).
 //!   During a shift the driveline's own phases open the clutch whatever the pedal is, so the aid adds nothing there.
 //! - **Automatic gears.** The aid asks for first from neutral at a standstill, for the next gear at the car's race
-//!   shift point and for the one below when the engine falls under a speed it pulls poorly at; it implies the clutch
-//!   help (a car with no gear pedal has no clutch pedal either). A gear key the player presses goes through and keeps
-//!   the aid quiet for [`REQUEST_DWELL`]. It leaves neutral-to-reverse, reverse and the top gear alone.
+//!   shift point and for the one below when the engine falls under a speed it pulls poorly at and the car is slow enough
+//!   for that gear (locked wheels stop the engine, not the car); it implies the clutch help (a car with no gear pedal
+//!   has no clutch pedal either). A gear key the player presses goes through and keeps the aid quiet for
+//!   [`REQUEST_DWELL`]. It leaves neutral-to-reverse, reverse and the top gear alone.
 
 use rerbr_car_contract::{CarControl, CarPhysics, DriveRead};
 
@@ -134,6 +135,7 @@ impl Aids {
                 peak: car.peak_torque_speed(),
                 up_at: |gear| car.shift_rpm(gear),
                 ratio: |gear| car.gear_ratio(gear),
+                road: |gear| car.gearbox_input_at(gear, speed),
             },
             drive.gear,
             drive.engine_speed,
@@ -161,7 +163,7 @@ pub fn take_up(engine: f32, input: f32, idle: f32, peak: f32) -> f32 {
 }
 
 /// What the automatic gears read of the car.
-struct AutoGearCar<U: Fn(i32) -> f32, R: Fn(i32) -> f32> {
+struct AutoGearCar<U: Fn(i32) -> f32, R: Fn(i32) -> f32, V: Fn(i32) -> f32> {
     top: i32,
     /// The rev limit, rad/s.
     limit: f32,
@@ -171,28 +173,34 @@ struct AutoGearCar<U: Fn(i32) -> f32, R: Fn(i32) -> f32> {
     up_at: U,
     /// The signed total ratio of a gear.
     ratio: R,
+    /// The speed a gear turns the crank at with the wheels rolling free at the car's road speed, rad/s.
+    road: V,
 }
 
 /// The gear flag the automatic gears ask for in `gear` at the engine speed `engine` (rad/s) and the car's `speed`
 /// (m/s): up out of neutral at a standstill and at the gear's race shift point, down under the downshift point
-/// ([`downshift_point`]); none in reverse.
-fn auto_gear<U: Fn(i32) -> f32, R: Fn(i32) -> f32>(
-    car: &AutoGearCar<U, R>,
+/// ([`downshift_point`]) where the road's speed would not have the gear below shifted straight up again; none in reverse.
+fn auto_gear<U: Fn(i32) -> f32, R: Fn(i32) -> f32, V: Fn(i32) -> f32>(
+    car: &AutoGearCar<U, R, V>,
     gear: i32,
     engine: f32,
     speed: f32,
 ) -> Option<u32> {
+    let up_from = |gear| (car.up_at)(gear).min(UPSHIFT_AT_LIMIT * car.limit);
     match gear {
         0 if speed < STANDSTILL => Some(GEAR_UP),
-        g if g >= 1 && g < car.top && engine >= (car.up_at)(g).min(UPSHIFT_AT_LIMIT * car.limit) => Some(GEAR_UP),
-        g if g > 1 && engine < downshift_point(car, g) => Some(0x02),
+        g if g >= 1 && g < car.top && engine >= up_from(g) => Some(GEAR_UP),
+        g if g > 1 && engine < downshift_point(car, g) && (car.road)(g - 1) < up_from(g - 1) => Some(0x02),
         _ => None,
     }
 }
 
 /// The engine speed under which the automatic gears downshift out of `gear` (above first), rad/s: a share of the
 /// speed of peak torque, held under the speed the upshift from the gear below lands the engine at.
-fn downshift_point<U: Fn(i32) -> f32, R: Fn(i32) -> f32>(car: &AutoGearCar<U, R>, gear: i32) -> f32 {
+fn downshift_point<U: Fn(i32) -> f32, R: Fn(i32) -> f32, V: Fn(i32) -> f32>(
+    car: &AutoGearCar<U, R, V>,
+    gear: i32,
+) -> f32 {
     let landing = (car.up_at)(gear - 1) * (car.ratio)(gear) / (car.ratio)(gear - 1);
     (DOWNSHIFT_OF_PEAK * car.peak).max(1.3 * car.idle).min(DOWNSHIFT_OF_LANDING * landing)
 }
@@ -230,21 +238,25 @@ mod tests {
         assert!(take_up(1.2 * IDLE, 0.0, IDLE, 1.1 * IDLE) < 1.0);
     }
 
-    fn car(top: i32) -> AutoGearCar<impl Fn(i32) -> f32, impl Fn(i32) -> f32> {
-        // Ratios 4, 2.6, 1.9, 1.5, 1.2, 1.0; the race shift points at 700 rad/s, the limit's for the top gear.
+    const RATIOS: [f32; 7] = [0.0, 4.0, 2.6, 1.9, 1.5, 1.2, 1.0];
+
+    /// The road turning the driven wheels at `wheels` rad/s.
+    fn car(top: i32, wheels: f32) -> AutoGearCar<impl Fn(i32) -> f32, impl Fn(i32) -> f32, impl Fn(i32) -> f32> {
+        // The race shift points at 700 rad/s, the limit's for the top gear.
         AutoGearCar {
             top,
             limit: 800.0,
             idle: IDLE,
             peak: PEAK,
             up_at: move |gear| if gear >= top { 760.0 } else { 700.0 },
-            ratio: |gear| [0.0, 4.0, 2.6, 1.9, 1.5, 1.2, 1.0][gear as usize],
+            ratio: |gear| RATIOS[gear as usize],
+            road: move |gear| RATIOS[gear as usize] * wheels,
         }
     }
 
     #[test]
     fn the_automatic_gears_take_first_at_a_standstill_and_the_next_gear_at_the_shift_point() {
-        let c = car(6);
+        let c = car(6, 50.0);
         assert_eq!(auto_gear(&c, 0, IDLE, 0.0), Some(GEAR_UP), "neutral at a standstill");
         assert_eq!(auto_gear(&c, 0, IDLE, 3.0), None, "neutral while rolling is the player's");
         assert_eq!(auto_gear(&c, -1, IDLE, 0.0), None, "reverse is the player's");
@@ -252,14 +264,22 @@ mod tests {
         assert_eq!(auto_gear(&c, 1, 700.0, 10.0), Some(GEAR_UP));
         assert_eq!(auto_gear(&c, 6, 800.0, 60.0), None, "no gear above the top");
         // A shift point the engine does not reach (the limiter cuts under it) is not waited for.
-        let c = AutoGearCar { top: 6, limit: 800.0, idle: IDLE, peak: PEAK, up_at: |_| 799.0, ratio: |_| 1.0 };
+        let c = AutoGearCar {
+            top: 6,
+            limit: 800.0,
+            idle: IDLE,
+            peak: PEAK,
+            up_at: |_| 799.0,
+            ratio: |_| 1.0,
+            road: |_| 0.0,
+        };
         assert_eq!(auto_gear(&c, 2, 777.0, 40.0), Some(GEAR_UP), "97 % of the limit");
         assert_eq!(auto_gear(&c, 2, 770.0, 40.0), None);
     }
 
     #[test]
     fn the_automatic_gears_downshift_under_a_point_the_upshift_cannot_land_below() {
-        let c = car(6);
+        let c = car(6, 50.0);
         for gear in 2..=6 {
             let point = downshift_point(&c, gear);
             let landing = 700.0 * (c.ratio)(gear) / (c.ratio)(gear - 1);
@@ -273,5 +293,13 @@ mod tests {
         assert_eq!(auto_gear(&c, 3, point - 1.0, 20.0), Some(0x02));
         assert_eq!(auto_gear(&c, 3, point + 1.0, 20.0), None);
         assert_eq!(auto_gear(&c, 1, 0.0, 0.0), None, "first has no gear below");
+    }
+
+    #[test]
+    fn locked_wheels_do_not_shift_down_a_gear_the_road_would_shift_up_again() {
+        // The engine at idle behind an opened clutch, the road at 260 rad/s of the wheels: second's 700 rad/s is at 269.
+        assert_eq!(auto_gear(&car(6, 260.0), 3, IDLE, 80.0), Some(0x02), "second takes this speed");
+        assert_eq!(auto_gear(&car(6, 260.0), 2, IDLE, 80.0), None, "first does not");
+        assert_eq!(auto_gear(&car(6, 280.0), 3, IDLE, 86.0), None, "nor second a little faster");
     }
 }

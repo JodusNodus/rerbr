@@ -60,7 +60,8 @@ impl Gearing {
         };
         let any_radius = spec.tyre_radius.unwrap_or(0.3) as f32;
         let radii = std::array::from_fn(|i| {
-            spec.tyres[i / 2].radius.map(|r| r as f32).filter(|r| *r > 0.0).unwrap_or(any_radius)
+            let free = spec.tyres[i / 2].radius.map(|r| r as f32).filter(|r| *r > 0.0).unwrap_or(any_radius);
+            free * rerbr_tyre_model::wheel::ROLLING_OVER_FREE as f32
         });
         let pinions = spec.driveline.gear_ratios.iter().map(|r| rest::pinion_teeth(*r)).collect();
         let reverse_pinion = spec.driveline.reverse_ratio.map_or(0, rest::pinion_teeth);

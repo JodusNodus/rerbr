@@ -286,7 +286,11 @@ fn implicit(p: f64, h: f64, f: impl Fn(f64) -> f64) -> f64 {
 /// One step of the engine at `x`: the state after it and its torque.
 pub fn step(spec: &Spec, s: &mut State, x: &Step) -> Out {
     let dt = x.dt;
-    let rpm = x.omega.max(0.0) * RPM;
+    // Turned backwards the engine never fires: it pumps and rubs as a stalled one turned forwards at that speed, against
+    // the motion (`fade`), and its exhaust, which draws air in, turns no turbine.
+    let backwards = x.omega < 0.0;
+    let rpm = x.omega.abs() * RPM;
+    let stalled = x.stalled || backwards;
     let pedal = x.pedal;
     let ecu_idle = spec.class.idle == Idle::Ecu;
 
@@ -375,7 +379,7 @@ pub fn step(spec: &Spec, s: &mut State, x: &Step) -> Out {
     if anti_lag {
         cut = cut.max(ecu::ALS_CUT);
     }
-    let fuel = !(dfco || x.stalled || (x.limiter && rpm > cap + ecu::LIMITER_FUEL));
+    let fuel = !(dfco || stalled || (x.limiter && rpm > cap + ecu::LIMITER_FUEL));
 
     // Throttle: the plate at the pedal on a cable, through the pedal table on a race DBW; a progressive linkage on
     // cable throttles per cylinder.
@@ -447,14 +451,14 @@ pub fn step(spec: &Spec, s: &mut State, x: &Step) -> Out {
 
     // Firing events and indicated torque.
     let fired = s.events.step(f64::from(spec.class.cylinders) * rpm / 120.0 * dt, cut);
-    let combustion = fuel && !x.stalled && rpm >= ecu::FIRE_RPM;
+    let combustion = fuel && !stalled && rpm >= ecu::FIRE_RPM;
     let spark = ecu::spark_efficiency(retard);
     let indicated = if combustion { spec.k.at(rpm) * charge / (4.0 * PI) * spark * fired * x.damage } else { 0.0 };
 
     // Exhaust: NA back pressure, or the turbo.
     let trim = if anti_lag { 1.0 + ecu::ALS_TRIM } else { 1.0 };
     let w_fuel = if fuel { w_cyl * trim / (LAMBDA * AFR) } else { 0.0 };
-    let w_exhaust = w_cyl + w_fuel;
+    let w_exhaust = if backwards { 0.0 } else { w_cyl + w_fuel };
     if let Some(t) = &spec.turbo {
         // The cylinders that fire leave the line's temperature, and the work their retard takes partly heats the
         // exhaust; those that do not leave the air motored, and their fuel partly burns in the manifold (anti-lag,

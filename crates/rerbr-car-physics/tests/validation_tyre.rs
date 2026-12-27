@@ -57,21 +57,27 @@ fn t2_load_sensitivity() {
 }
 
 /// T3: the pneumatic trail at small slip is a third of the contact half length, `a = sqrt(2 R delta)` from the
-/// deflection under the load (Pacejka 3.3, 2.2), within 15 %, and it is gone where the patch slides whole.
+/// deflection under the load (Pacejka 3.3, 2.2), within 15 % at 4 kN; it grows with the load as measured tyres' does
+/// (`tarmac-mz-trail0-load-exponent`, 0.90-1.05), faster than the brush theory's 0.5; and it is gone where the patch
+/// slides whole.
 #[test]
 fn t3_pneumatic_trail() {
     let tyre = rerbr_car_physics::default_tyres().into_iter().next().unwrap();
     let r = 0.2975f64;
+    let mut trails = Vec::new();
     for fz in [2000.0f32, 4000.0, 6000.0] {
         let delta = r - f64::from(tyre.loaded_radius(fz, r as f32));
         let a = (2.0 * r * delta).sqrt();
         let (_, fy, mz) = tyre_steady(V, fz, 0.25f32.to_radians(), 0.0);
         let trail = f64::from(mz / fy).abs();
         eprintln!("T3 Fz {fz}: trail {trail:.4} m, a/3 {:.4} m (a {a:.4} m)", a / 3.0);
-        assert!((trail - a / 3.0).abs() < 0.15 * a / 3.0, "Fz {fz}: trail {trail} against {}", a / 3.0);
+        assert!(fz != 4000.0 || (trail - a / 3.0).abs() < 0.15 * a / 3.0, "trail {trail} against {}", a / 3.0);
+        trails.push(trail);
         let (_, _, mz_slide) = tyre_steady(V, fz, 25.0f32.to_radians(), 0.0);
         assert!(mz_slide.abs() < 0.01 * mz.abs(), "Fz {fz}: sliding moment {mz_slide}");
     }
+    let exponent = (trails[2] / trails[0]).ln() / 3.0f64.ln();
+    assert!((0.90..=1.05).contains(&exponent), "trail ~ Fz^{exponent}");
 }
 
 /// T4: combined slip. The longitudinal curve follows the same cubic; at saturation the force vector opposes the

@@ -39,12 +39,7 @@ pub fn synthetic() -> SpecCar {
         idle_rpm: Some(1000.0),
         rev_limit_rpm: Some(7200.0),
         inertia: Some(0.12),
-        displacement: None,
-        brake_coefficient: None,
-        inlet_area: None,
-        torque_cut: None,
-        turbo: None,
-        mass: None,
+        ..Engine::default()
     };
     car.driveline = Driveline {
         layout: Some(Layout::Awd),

@@ -247,7 +247,7 @@ pub fn ride_rate(p: &Params, i: usize) -> f64 {
     p.wheel_rate[i] * p.tyre_rate[i] / (p.wheel_rate[i] + p.tyre_rate[i])
 }
 
-use rerbr_tyre_model::wheel::{Input, Surface};
+use rerbr_tyre_model::wheel::{Input, Surface, ROLLING_OVER_FREE};
 
 /// The flat plane's dry tarmac as the tyre sees it.
 pub fn plane_surface() -> Surface {
@@ -261,6 +261,8 @@ pub fn plane_surface() -> Surface {
         wetness: 0.0,
         soil_depth: 0.0,
         water_depth: None,
+        hard: [false; 2],
+        resistance: 0.0,
     }
 }
 
@@ -278,10 +280,11 @@ pub fn tyre_steady(speed: f32, load: f32, alpha: f32, kappa: f32) -> (f32, f32, 
             load,
             v_forward: speed,
             v_left: speed * alpha.tan(),
-            spin: speed * (1.0 + kappa) / radius,
+            spin: speed * (1.0 + kappa) / (radius * ROLLING_OVER_FREE as f32),
             radius,
             width: 0.21,
             camber_sin: 0.0,
+            turn: 0.0,
             surface: Surface {
                 friction_kinetic: plane_surface().friction_static * tyre.kinetic_over_static(),
                 ..plane_surface()

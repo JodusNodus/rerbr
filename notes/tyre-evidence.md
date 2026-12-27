@@ -1427,7 +1427,7 @@ items named below), run again on Finland 2021 as the gravel reference (it gives 
   wheels' sideways force passes 0.6 of the load the soil force is 8.8 % of it (103 3.3 %, the banks 3.0 %, 117 2.4 %),
   about the crews' 8 % between their corners and their slides; 21 % of those moments have a wheel on a bank, 5 % of the
   bank contacts pass 10 m/s sideways (the hold's), so lifting it there adds about 0.3-0.5 %. On flat pads 103 and 119
-  hold 0.94 g on the 200 m circle (117 0.87), the banks' drag keeps the car under 105 km/h.
+  hold 0.94 g on the 200 m circle (117 0.87), the banks' drag keeps the car under 105 km/h. Ours: "Rolling resistance".
 - Snow's berm on the rally roads (2026-11-13 to 14; `loose::SNOW_PLOUGH` 1.0 since). The crews' braking straight at one
   car speed (1 s windows, the brake on, the throttle off; the tyres' force over the weight, the drag taken off) by the
   wheels' slip, g at 60-90 / 90-120 / 120-165 km/h:
@@ -1982,6 +1982,42 @@ traces byte-identical). Runs and scripts outside the repository. ngp / experimen
   (estimated 0.001-0.003 of Crr from road-car coast minus tyre, unverified for a rally car; not added). Real
   in-gear lifts (WRC telemetry, engine braking included) read 0.06-0.12 g at 60-100 km/h against our declutched
   0.047 g at 94 km/h on tarmac: consistent once engine braking is added back.
+
+- Snowbanks (0.1.47): `Snowwall` and `Snowwall_Bottom` (62, 88) cost a wheel 0.15 of its load over road snow's 0.015
+  (`rbr-world` `SNOWBANK_RESISTANCE`): a leading tyre in 37.5 cm of snow 0.174, 0.05-0.08 in 18-22 cm (CRREL 95-7, Table 3); NGP
+  about 0.28. The six retail snow stages' wheel tracks lie 0.6-9 % on them along the drive line, 25-39 % at 2 m off it.
+- The rolling radius, 3.05/2π of the diameter, against a car: a works Sierra 4x4 did about 135 mph at 7500 rpm in seventh (Motor Sport, May
+  1991); on it ours does 134.0, on the free radius 138.0.
+- The resistance holds to 0.1 m/s (0.5 until 0.1.46), so a car no longer creeps at 0.3 m/s on a slope that should hold it.
+
+## The fall past the side peak
+
+What a rolling tyre keeps of its side peak, dry tarmac (2026-12-26, the owner: "whatever is realistic"). It replaces the
+decisions of 2026-11-08 and 2026-11-10, taken when no rolling tyre's fall had been read.
+
+| Source | Tyre | Over the peak |
+| --- | --- | --- |
+| Kasprzak, Lewis & Milliken, SAE 2006-01-3607 Figs 15-18 | racing radial, belt | 0.88-0.97 at 10.5° |
+| Richardson | racing slick | 0.89-0.94 at 14° |
+| Salaani, Heydinger & Grygier, SAE 2006-01-0559 Fig 14 (vector curves read exactly) | road radial shaved to 3.2 mm, Calspan belt, 48 km/h, 2.0 / 4.1 / 6.1 kN | 0.71 / 0.75 / 0.87 at 10°, 0.67 / 0.68 / 0.79 at 20° |
+| Croft-White 2006 Figs 4.29-4.30 | WRC car's rear, 3 kN static, driven | 0.71-0.83 at 26-32° (0.63 in the text); with its drive about 0.80-0.85 in all |
+| WRC crews, España 2021, whole car | current rally tyre | 0.90 at 20-30° of sideslip, 0.80-0.83 at 30-40° |
+| MF road sets, full slide; Nowlan | road; racing | 0.73-0.83; 0.80-0.90 |
+| TRL PPR496 | road, locked at the same sliding speed | 0.73-0.82 |
+| Against: Bergman, TRR 621; Persson 2011 | 1970s bias tyre; a model | 1.0 at 30°; 0.97 at 25° |
+
+- Ours, 4 kN and 15 m/s: 0.957 at 10.5°, 0.91 at 14°, 0.86 at 20°, 0.83 at 30°, 0.78 at 90° (a locked wheel's); before 0.1.47 0.992,
+  0.978, 0.955, 0.925, 0.865. The peak's height is unchanged at 1.36 (published 1.15-1.55, likely 1.35) and its angle 7.5° (8.5°).
+- The level is the owner's (2026-12-27): 0.83 at 30°, the upper end of the crews' 0.80-0.83, over 0.81, the middle. It raises the
+  sliding friction of both axes 2.9 %, so a locked wheel gains it too: 0.816 / 0.749 / 0.692 of the peak at 32 / 64 / 100 km/h dry,
+  0.02 over TRL's band at 100; wet 0.690 / 0.575 / 0.520, 0.02 over at 32 and level with the band's top at 64 and 100. A later
+  fall (`slide_slip` 0.32) gives 0.82 at 30° but 0.98 at 10.5°, over the band.
+- The fall follows the slip, not the sliding speed: side force past 4° does not change over 10-121 km/h (SAE 760029).
+- Wet, a rolling tyre keeps more: 0.97 at 20° (Salaani Fig 15), 0.955 at 21° (Beauregard & McNall 1973), 0.87 at 32° and the locked
+  wheel's 0.67 at 90° (Bergman). Ours 0.93, 0.87 at 30°, 0.62.
+- Six cars on the dry Pro tyre, flat ground, thrown 30-45° sideways at 25 m/s hold 0.81-0.85 of their ramp's best (0.78-0.82 at the
+  middle level); the ramp's peak moves at most 0.9 %, the full-pedal stop from 100 km/h is 0.9-1.0 m shorter (35.9-37.4 m).
+- Open: ice keeps 0.91 at 20° against 0.59-0.86 (0.98 before).
 
 ## No damp tarmac tyre
 

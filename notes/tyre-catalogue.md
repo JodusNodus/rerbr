@@ -50,7 +50,7 @@ correlate (97 packs: ln mass against ln V slope 0.65, r 0.66) but not tightly.
 | Peak μ, load sensitivity | μ(x) a type value, size-neutral; load sensitivity is the brush's `(Fz/fz0)^(n−1)`, so a bigger tyre at the same Fz sits lower in x and grips slightly more | D | TMeasy (forces ∝ P_N); the three sets over x 0.25 → 1: μ_y −8 / −21 / −13 % (brush n 0.87: −17 %). No set varies width at one compound; tyre-width tests searched for, none open |
 | Slip stiffness | Cα = c_α · Fz^0.6 · fz0^0.4, i.e. Cα(fz0) = c_α0 · fz0 with c_α0 a type value; Cx = type ratio × Cα | D scaling, G level | TMeasy dFy0 16.0 P_N, dFx0 18.4 P_N; the three sets at x 0.5: Cα/Fz 15.0 / 21.5 / 21.7 per rad (scatter is aspect ratio, construction and compound; R888R 22, slick 27: `tyre-evidence.md` stiffness against the library). No correction for profile h/W: G |
 | Vertical stiffness | k_z = 4.3 · L_max / h, a linear spring at the working pressure; the spec's `tyres[a].vertical_stiffness` where stated (no pack states one) | D | the three sets: k_z·h/L_max 4.3 / 4.2 / 4.5 (deflection at L_max = 0.23 h); Hoosier 23.0x9.5R15 slick 221-251 N/mm against 241; rallycross 240/640R17 320 N/mm against 260 (−19 %). TMeasy uses 0.16 h (6.25 L/h, 45 % stiffer than the sets). Pressure: +0.71 kN/m per kPa on a 225/45R17 (`lee-yoon-kim-2021-tire-stiffness-pressure`) |
-| Half length (trail only) | a(Fz) = a0 sqrt(Fz/fz0), a0 = fz0 / (2 · w_tread · f · p), f ≈ 0.65 | D form, G f | pressure balance (contact pressure ∝ p) and Pacejka's sqrt; f from the default 0.07 m at 4 kN, 0.20 m, 2.2 bar (not measured). Gives a0 nearly width-free (V^0.8 / W ∝ W^−0.2) and growing with diameter. Brush theory t0 = a/3 stays |
+| Half length (trail, twist and heat) | a(Fz) = a0 (Fz/fz0)^0.6 (sqrt until 0.1.46, and not applied), a0 = fz0 / (2 · w_tread · f · p), f ≈ 0.65 | D form, G f | pressure balance (contact pressure ∝ p) and Pacejka's sqrt; f from the default 0.07 m at 4 kN, 0.20 m, 2.2 bar (not measured). Gives a0 nearly width-free (V^0.8 / W ∝ W^−0.2) and growing with diameter. Brush theory t0 = a/3 stays |
 | Lateral carcass stiffness | c_y = Cα(fz0) / σ, σ = R at fz0 | D rule, G factor | Pacejka's σ ≈ R at nominal load; MF-Swift sets σ/R0 1.0-1.8 (`tyre-evidence.md` relaxation row) |
 | Relaxation, thermal, rolling resistance | brush's own; not size dependent in v1 | G | |
 | Loose surfaces | width acts through load per width (Fz/W) on soil: narrower sinks and cuts, wider floats | G | direction only (Wong Bekker sinkage, `tn:wong-theory-ground-vehicles`); loose-v1 has no width term now |
@@ -472,22 +472,25 @@ and on a hot day all of it: 2, 6 and 10 % of its grip (estimated from both table
 
 ## Sliding level (2026-12-20)
 
-- Formula (`brush.rs` `mu_axis`, `friction_at`): μ(v_s) = [μ_k·kr + (μ_s·sr − μ_k·kr)·exp(−(v_s/7)^e)]·exp(−0.008 v_s)
+- Formula (`brush.rs` `mu_axis`, `friction_at`): μ = [μ_k·kr + (μ_s·sr − μ_k·kr)·s]·exp(−0.008 v_s)
   · (Fz/Fz0)^(n−1), with sr = surface static / `surface_static`, kr = surface kinetic / `surface_kinetic` (times the
-  class factor, 1.0 on tarmac), e 3 (longitudinal) or 1.25 (lateral). A locked wheel slides at v_s = vehicle speed
-  (longitudinal e 3). The lateral full slide is μ_y(0) − 0.65 (μ_y(0) − μ_y(v_s)). A rolling tyre above 16.7 m/s takes
+  class factor, 1.0 on tarmac). The static share s is exp(−(v_s/7)³) braking and, since 0.1.47,
+  exp(−(sin α / `slide_slip`)²) sideways (`lateral_static_share`; wet 2.5 times the slip and 0.6 of the lead). `slide_slip`
+  is 0.2, 0.3 on the Classic set. A locked wheel slides at v_s = vehicle speed; a rolling tyre above 16.7 m/s takes
   v_s scaled by 16.7 / v_r. The constants 7 m/s, 3, 0.8 (μ_C/μ_S) and 0.008 are fitted to TRL PPR496 in the brush, not
   to the catalogue.
+- `mu_ys` is above `mu_xs` (0.1.47) so the fall, which starts under the peak, leaves the dry side peak where it was;
+  `mu_yk` equals `mu_xk`, so a tyre slid sideways grips as a locked one.
 - Physical 0.1.16 uses `Tyre::kinetic_level` on hard ground. On pad tag 37 the tyre gets
   1.30 × 0.95 / 1.15 = 1.074 kinetic. The old diagnostic fed it the material's raw 1.04.
   `cargo test -p rerbr-tyre-model --test sliding_level -- --ignored --nocapture` measures the reference
   size at 4 kN and fixed reference temperature, with the same mapping as the car.
-- At 32 / 64 / 100 km/h the pad's locked μ_x is 1.027 / 0.932 / 0.860. Locked over peak is
-  0.797 / 0.729 / 0.674 vs [TRL PPR496](https://www.trl.co.uk/publications/ppr496) dry road-tyre
-  bands 0.73–0.82 / 0.66–0.76 / 0.59–0.67. The last is just above the band. At 15 m/s, lateral
-  force over peak at 10.5° and 30° rolling is 0.992 and 0.924, sideways locked 0.864.
-- Dry Fiesta probe (track 85, wheel 1, step 8000, static 1.290), physical reference size / NGP /
-  experimental. At 30° rolling and 15 m/s the ratios are 0.924 / 0.865 / 0.843. At 60 km/h
+- At 32 / 64 / 100 km/h the pad's locked μ_x is 1.144 / 1.042 / 0.962. Locked over peak is
+  0.816 / 0.750 / 0.693 vs [TRL PPR496](https://www.trl.co.uk/publications/ppr496) dry road-tyre
+  bands 0.73–0.82 / 0.66–0.76 / 0.59–0.67. The last is 0.02 above the band. At 15 m/s, lateral
+  force over peak at 10.5° and 30° rolling is 0.957 and 0.831, sideways locked 0.782.
+- Dry Fiesta probe (0.1.16, track 85, wheel 1, step 8000, static 1.290), physical reference size / NGP /
+  experimental. At 60 km/h
   and 4.8 kN, 6 / 1 / 9 of the ten `tarmac-brake-in-turn-*` and `tarmac-slide-direction-*` bands
   in `data/tyre-targets.csv` hold (5 / 1 / 9 at the scorecard's 15 m/s). At 5° and half peak
   straight braking the tyres retain 94 / 83 / 91% of their lateral force vs 89 ± 3% measured.
@@ -548,6 +551,10 @@ Left open: the bench's speed dependence, σ_y = -0.14 + 0.021 V + 1.9e-4 Fz - 1.
 ## Pressure (2026-12-17, `phys-tyre-pressure`)
 
 `Type::build_at(size, Some(p_kpa))` moves a type's tyre to a running pressure (a setup's value as NGP reads it: no gas law, no rise with temperature); `build` and `None` are the type's reference, bit-identical to before (test). MF 6.1 example set's pressure terms (`crates/rerbr-tyre-model/src/pressure.rs`, values, cross-check sets and grades per term in `data/tyres/SOURCES.md` "Running pressure"): half length ∝ 1/p, k_z `1 + 0.88 dpi`, Cα the load-dependent PPY1/PPY2 form read at the brush's fz0, Kx `1 - 0.87 dpi + 0.70 dpi²`, c_y `1 + 0.70 dpi`, the peak frictions held (the three sets disagree in sign; Goodyear no clear trend); `dpi` held to ±0.5. Tarmac dry, 4 kN, 1.6 → 2.8 bar (lab: `cargo test -p rerbr-tyre-model --test pressure -- --ignored --nocapture lab_sweep`): Cα/Fz 23.9 → 17.9, Kx/Fz 36.3 → 24.0, peak μ_y 1.120 → 1.108 (the patch alone), half length 96 → 55 mm, k_z 278 → 454 kN/m, σ_y 0.72 → 0.35 m. +0.5 bar from 2.2: Cα -10 %, Kx -16 %, c_y +16 %, σ -22 %, peak μ_y -0.5 %, k_z +20 %, half length -18 %. Soil: the loose tyre keeps its slip stiffnesses and levels (no pressure data on soil; the vertical and lateral carcass stiffness move). Not in: the longitudinal carcass (`brush::carcass_x` is a constant, +4.2 % per PCFX3 would need a compound field), the Goodyear rise of Cα past ~150 % of nominal load. Wired (2026-12-18): the spec's `corners.<w>.tyre_pressure` (Pa) reaches `build_at` per wheel in `car_tests::catalogue_tyres` and the handling probe, and NGP's `Tyre<w> Pressure` keys fill it (`notes/physical-setup.md` gap 2); the gravel and snow types' reference pressures are 220 / 220 / 230 kPa (G: gravel inside the real hot range and at the packs' median, snow a studded tyre's hot pressure, the packs' 280 above it; a gravel patch at the reference is 27 % shorter than at the old 160, a snow patch 48 % shorter than at 120), tarmac 220 / 200 stay.
+
+- Since 0.1.47 the cornering stiffness's factor is read at the wheel's load (`pressure::cornering_at_load`), not at `fz0` alone: 150
+  against 220 kPa gives 1.25 / 1.12 / 0.99 at 4 / 6 / 8 kN, so a soft tyre no longer turns in sharper under a loaded
+  outer wheel. The rolling resistance follows MF's `(p/p0)^-0.4`: +17 % at 150 kPa.
 
 ## Open
 

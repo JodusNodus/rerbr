@@ -20,11 +20,13 @@
 //! the material class under the wheel ([`ROLLING_RESISTANCE`]). `loaded_radius` is the hub's height
 //! over the ground under the load: the tyre's deflection
 //! under load is the tyre model's, not the car's, so the car places the hub by it while the slips above
-//! still take the unloaded `radius` (as NGP's effective radius does).
+//! take the radius the tyre rolls on ([`ROLLING_OVER_FREE`]).
 
+use crate::bore;
 use crate::brush::{self, Calibration, EvalInput, TransState};
 use crate::flat;
 use crate::loose::{self, Loose};
+use crate::pressure;
 use crate::tread;
 
 /// Rolling resistance coefficient per material class (NGP's class indices: 0 the fallback material, 1 gravel, 2
@@ -53,6 +55,20 @@ pub const ROLLING_RESISTANCE: [f32; 7] = [0.0095, 0.018, 0.0095, 0.015, 0.02, 0.
 /// and grass: no source for a speed term, 0 (their coefficient is measured at 10-17 m/s).
 pub const ROLLING_SPEED: [f32; 7] = [5.184e-7, 0.0, 5.184e-7, 0.0, 0.0, 5.184e-7, 0.0];
 
+/// [`pressure::rolling_added`] to the tyre's own coefficient, tarmac's. A soft tyre sinks less into soil, so there too
+/// the air changes the tyre's own share alone.
+pub fn rolling_pressure(reference_kpa: f64, kpa: f64) -> f32 {
+    pressure::rolling_added(f64::from(ROLLING_RESISTANCE[brush::TARMAC_CLASS as usize]), reference_kpa, kpa) as f32
+}
+
+/// The speed, m/s, the rolling resistance is whole from; under it it fades to 0 at rest, so a stopped car is held by it
+/// to within a creep of a few cm/s.
+const ROLLING_KNEE: f32 = 0.1;
+
+/// The radius a tyre rolls on over its unloaded one: ETRTO's rolling circumference of a radial car tyre at 60 km/h,
+/// 3.05 of the design diameter (Standards Manual 2005) against π.
+pub const ROLLING_OVER_FREE: f64 = 3.05 / std::f64::consts::PI;
+
 /// The index of grass in the per-class tables: NGP's class 5 on soil (on a hard surface the class is ice).
 pub const GRASS: usize = 6;
 
@@ -75,6 +91,30 @@ pub struct Surface {
     /// The water standing above the road texture's tops at the hit, m, where the world's water map knows it
     /// (`rerbr_water`); `None` takes the wetness's uniform film.
     pub water_depth: Option<f32>,
+    /// Which of the two materials is hard ground, where the other is soil (`soil_depth` over 0).
+    pub hard: [bool; 2],
+    /// What the material's own depth costs a rolling wheel past its class's coefficient, per newton of load
+    /// (a snowbank's; 0 on a road).
+    pub resistance: f32,
+}
+
+impl Surface {
+    /// Whether the material `k` is soil here.
+    pub fn is_soil(&self, k: usize) -> bool {
+        self.soil_depth > 0.0 && !self.hard[k]
+    }
+
+    /// The share of the contact on the materials `k` that `is` holds for.
+    fn share(&self, is: impl Fn(usize) -> bool) -> f64 {
+        let b = f64::from(self.blend.clamp(0.0, 1.0));
+        let of = |k: usize| if is(k) { 1.0 } else { 0.0 };
+        of(0) * (1.0 - b) + of(1) * b
+    }
+
+    /// The share of the contact on hard ground: whole without soil.
+    pub fn hard_share(&self) -> f64 {
+        self.share(|k| !self.is_soil(k))
+    }
 }
 
 /// One step's inputs to a tyre: the car's own quantities at one wheel.
@@ -94,6 +134,8 @@ pub struct Input {
     pub width: f32,
     /// Sine of the wheel's inclination, positive with the top leaning to the wheel's left.
     pub camber_sin: f32,
+    /// The wheel's turn about the ground's normal, rad/s, positive leftward.
+    pub turn: f32,
     /// The surface under the wheel.
     pub surface: Surface,
 }
@@ -105,16 +147,17 @@ pub struct Force {
     pub forward: f32,
     /// Lateral force on the car along the wheel's left, N (positive leftward).
     pub left: f32,
-    /// Aligning moment about the ground normal through the contact, N·m (positive leftward).
+    /// Aligning moment about the ground normal through the contact, with the patch's own against being twisted
+    /// ([`crate::bore`]), N·m (positive leftward).
     pub moment_up: f32,
     /// Rolling-resistance moment on the wheel about its spin axis, N·m (positive in the spin direction,
     /// so it opposes a forward roll): `-coefficient × load × radius`, smoothed to zero at standstill.
     /// The car adds it to the wheel's spin torque; it is not part of `forward`.
     pub rolling_moment: f32,
-    /// Standing water's push on the tyre's front along the rolling direction, N (negative rolling forward). It acts on
-    /// the car at the wheel's centre: pressure on a round tyre turns no wheel, so it is no part of `forward` nor of the
-    /// spin, and a braked, locked or planing wheel drags as a rolling one.
-    pub water_drag: f32,
+    /// Standing water's and a snowbank's push on the tyre's front along the rolling direction, N (negative rolling
+    /// forward). It acts on the car at the wheel's centre: pressure on a round tyre turns no wheel, so it is no part of
+    /// `forward` nor of the spin, and a braked, locked or planing wheel drags as a rolling one.
+    pub front_drag: f32,
     /// Theoretical longitudinal slip (positive driving) and lateral slip (positive sliding left).
     pub long_slip: f32,
     pub lat_slip: f32,
@@ -146,11 +189,11 @@ pub trait Tyre {
     }
     /// The kinetic level the car hands this tyre on a surface of `class` (the two blended tags', at `blend`) whose one grip
     /// is `friction_static`: the grip in the tyre's own kinetic over static on a hard class
-    /// ([`crate::tuning::HARD_CLASSES`]), the grip whole on every loose one, where a locked wheel's wedge of material
+    /// ([`loose::HARD_CLASSES`]), the grip whole on every loose one, where a locked wheel's wedge of material
     /// holds the sliding level up to the static one (locked stops as short as or shorter than threshold stops: Macnabb
     /// et al., ESV 98-S2-W-36, locked 10-38 % over ABS on gravel). `notes/physical-car-validation.md` "Braking and launch".
     fn kinetic_level(&self, class: [u32; 2], blend: f32, friction_static: f32) -> f32 {
-        let ratio = |c: u32| if crate::tuning::HARD_CLASSES.contains(&c) { self.kinetic_over_static() } else { 1.0 };
+        let ratio = |c: u32| if loose::HARD_CLASSES.contains(&c) { self.kinetic_over_static() } else { 1.0 };
         let (a, b) = (ratio(class[0]), ratio(class[1]));
         friction_static * (a + (b - a) * blend.clamp(0.0, 1.0))
     }
@@ -207,8 +250,7 @@ pub trait Tyre {
     fn leaking(&self) -> bool {
         false
     }
-    /// The radius the wheel rolls on, m, at the unloaded outer `radius`: the outer radius while the tyre is whole,
-    /// the rim's with the crushed layer once it is flat.
+    /// The radius the wheel rolls on, m, at the unloaded outer `radius` (its speed over its spin, free rolling).
     fn rolling_radius(&self, radius: f32) -> f32 {
         radius
     }
@@ -346,6 +388,10 @@ pub struct BrushCompound {
     /// The rolling resistance's speed term per material class, per (m/s)² of the wheel's rim speed, added to the
     /// coefficient as `term × v²` ([`ROLLING_SPEED`]).
     pub rolling_speed: [f32; 7],
+    /// What the pressure adds to the tyre's own rolling resistance ([`rolling_pressure`]).
+    pub rolling_pressure: f32,
+    /// The running pressure against the one the data hold at ([`pressure::Factors::dpi`]).
+    pub dpi: f64,
     /// Vertical behaviour under load.
     pub vertical: Vertical,
     /// Friction factor per material class (by NGP's class indices, class 5 being ice, and at [`GRASS`] grass), at the
@@ -375,8 +421,9 @@ impl BrushCompound {
     /// The rolling resistance coefficient over a hit's two classes, blended (grass for class 5 on soil, tarmac's past
     /// the classes).
     pub fn rolling_coefficient(&self, surface: &Surface, speed: f32) -> f32 {
-        let of = |class: u32| {
-            let index = if class == crate::tuning::ICE_CLASS && surface.soil_depth > 0.0 {
+        let of = |k: usize| {
+            let class = surface.class[k];
+            let index = if class == loose::ICE_CLASS && surface.is_soil(k) {
                 GRASS
             } else if (class as usize) < GRASS {
                 class as usize
@@ -386,7 +433,7 @@ impl BrushCompound {
             self.rolling_resistance[index] + self.rolling_speed[index] * speed * speed
         };
         let b = surface.blend.clamp(0.0, 1.0);
-        of(surface.class[0]) * (1.0 - b) + of(surface.class[1]) * b
+        of(0) * (1.0 - b) + of(1) * b + self.rolling_pressure
     }
 
     /// Whether the compound is studded: the only one better on snow than on tarmac (the snow tyre; the experimental
@@ -399,9 +446,8 @@ impl BrushCompound {
     pub fn blended_factor(&self, surface: &Surface) -> f64 {
         let b = f64::from(surface.blend.clamp(0.0, 1.0));
         let w = f64::from(surface.wetness);
-        let soil = surface.soil_depth > 0.0;
-        let a = self.class_factor(surface.class[0], soil, w);
-        let c = self.class_factor(surface.class[1], soil, w);
+        let a = self.class_factor(surface.class[0], surface.is_soil(0), w);
+        let c = self.class_factor(surface.class[1], surface.is_soil(1), w);
         a + (c - a) * b
     }
 }
@@ -423,6 +469,7 @@ pub fn default_compound() -> BrushCompound {
         mu_yk: 0.95,
         mu_xs: 1.15,
         mu_xk: 0.95,
+        slide_slip: 0.2,
         t_cal: 300.0,
         d_cal: 1.0,
         pf_cal: 1.0,
@@ -439,6 +486,8 @@ pub fn default_compound() -> BrushCompound {
         half_length_width: 0.20,
         rolling_resistance: ROLLING_RESISTANCE,
         rolling_speed: ROLLING_SPEED,
+        rolling_pressure: 0.0,
+        dpi: 0.0,
         vertical: Vertical::spring(500_000.0),
         class_friction: [1.0; 7],
         class_wet_slope: [0.0; 7],
@@ -460,16 +509,18 @@ pub fn default_compound() -> BrushCompound {
 /// (`loose::physical`) in place of the brush: gravel's shear law and berm by the
 /// gravel class's share of the blend at the soil's depth, snow's levels by the snow class's share, the flat
 /// brush on the other soils, at every speed down to standstill (the berm fades there by itself). The carcass
-/// deflections are one state across the change between soil and hard ground. Without a loose calibration the
-/// hard-surface brush runs on soil too, at the world's friction there. Gravel also displaces soil sideways
-/// (see [`gravel_drag`]). Left out: snow displacement and the soil/hard friction blend by sink depth (the
-/// world gives the hard material's levels); on soil the tread's temperature grip acts only on the rubber
-/// share of the patch.
+/// deflections are one state across the change between soil and hard ground; between the two each carries its share of
+/// the load. Without a loose calibration the hard-surface brush runs on soil too, at the world's friction there. Gravel
+/// also displaces soil sideways (see [`gravel_drag`]), and water deeper than the tread lifts the tyre there too. Left
+/// out: snow displacement and the soil/hard friction blend by sink depth (the world gives the hard material's levels);
+/// the tread's temperature grip acts only on the share on hard ground.
 #[derive(Clone, Debug)]
 pub struct Brush {
     compound: BrushCompound,
     loose: Option<Loose>,
     trans: TransState,
+    /// The patch's twist about the ground's normal.
+    twist: bore::Twist,
     /// The tread's temperature, where the tyre has it (`with_thermal`): the grip reads it.
     thermal: Option<(tread::Params, tread::Tread)>,
     /// The brake disc's radiation onto the rim, W, as last given.
@@ -489,6 +540,7 @@ impl Brush {
             compound,
             loose: None,
             trans: TransState::default(),
+            twist: bore::Twist::default(),
             thermal: None,
             rim_heat: 0.0,
             rubber_share: 1.0,
@@ -609,6 +661,7 @@ fn gravel_drag(load: f64, length: f64, width: f64, depth: f64, lateral: f64) -> 
 impl Tyre for Brush {
     fn reset(&mut self) {
         self.trans = TransState::default();
+        self.twist = bore::Twist::default();
     }
 
     fn airborne(&mut self, dt: f32, spin: f32, radius: f32) {
@@ -679,7 +732,8 @@ impl Tyre for Brush {
     }
 
     fn rolling_radius(&self, radius: f32) -> f32 {
-        self.flat.as_ref().map_or(radius, |f| f.rolling_radius(f64::from(radius)) as f32)
+        let left = self.flat.as_ref().map_or(1.0, |f| f.rolling_share());
+        (f64::from(radius) * ROLLING_OVER_FREE * left) as f32
     }
 
     fn rim_heat(&mut self, watts: f64) {
@@ -693,6 +747,8 @@ impl Tyre for Brush {
         if self.flat.as_ref().is_some_and(|f| f.kpa != f.built_kpa || f.tau != 0.0) {
             Tyre::set_deflation(self, 0.0);
         }
+        // The last drive's brake heat is not the new tyre's.
+        (self.rim_heat, self.rubber_share) = (0.0, 1.0);
         self.reset();
     }
 
@@ -724,25 +780,33 @@ impl Tyre for Brush {
             Some(f) => f.rim_force(f64::from(outer - loaded), f64::from(outer)),
             None => 0.0,
         };
+        let on_wheel = x.load;
         let x = &Input {
             load: if rim > 0.0 { (f64::from(x.load) - rim).max(0.0) as f32 } else { x.load },
             radius: Tyre::rolling_radius(self, outer),
             ..*x
         };
-        let cal = &self.compound.calibration;
         let fz = f64::from(x.load);
+        // The pressure's bend of the cornering stiffness's load curve; the rest of its effect is in the compound.
+        let cal = &Calibration {
+            cy0: self.compound.calibration.cy0
+                * pressure::cornering_at_load(self.compound.dpi, fz / self.compound.calibration.fz0),
+            ..self.compound.calibration
+        };
         let factor = self.compound.blended_factor(&x.surface);
         let reference = self.compound.half_length_width;
         let width_scale = if x.width > 0.0 && reference > 0.0 { f64::from(x.width) / reference } else { 1.0 };
         let vr = f64::from(x.spin * x.radius);
         let camber_slip = brush::camber_slip_velocity(f64::from(x.camber_sin), vr);
-        let soil = self.loose.is_some() && x.surface.soil_depth > 0.0;
+        // The rubber's share of the contact: on a loose layer the shear plane is in the soil, so the tread's temperature
+        // and its surface-friction heat act only here (0.1.21 gravel-heat review).
+        let hard = if self.loose.is_some() { x.surface.hard_share() } else { 1.0 };
         let mut surf_static = f64::from(x.surface.friction_static) * factor;
         let mut surf_kinetic = f64::from(x.surface.friction_kinetic) * factor;
         // A studded tyre on bare ice (the ice class on hard ground): the studs' level in place of the ice's, its kinetic
         // in the type's own proportion (`notes/tyre-evidence.md` "Ice", the experimental tyre's rule).
-        if self.compound.is_studded() && x.surface.soil_depth <= 0.0 {
-            let ice = loose::class_share(x.surface.class, x.surface.blend, crate::tuning::ICE_CLASS);
+        if self.compound.is_studded() {
+            let ice = x.surface.share(|k| x.surface.class[k] == loose::ICE_CLASS && !x.surface.is_soil(k));
             let studs = (brush::STUDDED_ICE - brush::BARE_ICE) * ice;
             surf_static += studs;
             surf_kinetic += studs * cal.surf_k_cal / cal.surf_s_cal;
@@ -750,7 +814,7 @@ impl Tyre for Brush {
         // On hard ground of low friction (ice) the slip stiffnesses fall with it (Svendenius's fits,
         // `brush::low_mu_stiffness_factor`) on the type's own stiffness; not on soil (snow and gravel are the loose
         // tyre's, and keep a tarmac tyre's stiffness there as before).
-        let low_mu = if x.surface.soil_depth > 0.0 { 1.0 } else { brush::low_mu_stiffness_factor(surf_static) };
+        let low_mu = if hard < 1.0 { 1.0 } else { brush::low_mu_stiffness_factor(surf_static) };
         // The tread's temperature and its wear act on the grip; the wear on soil too, where the temperature does not.
         let (warmth, worn) = match &self.thermal {
             Some((p, t)) => {
@@ -761,9 +825,10 @@ impl Tyre for Brush {
             None => (1.0, 0.0),
         };
         let wear = tread::wear_grip(worn);
+        let half_length = brush::half_length_at(self.compound.half_length * width_scale, fz, cal.fz0);
         let e = EvalInput {
             fz,
-            half_length: brush::trail_half_length(self.compound.half_length * width_scale, fz, cal.fz0),
+            half_length: brush::trail_half_length(half_length, fz, cal.fz0),
             vx: f64::from(-x.v_forward),
             vy: f64::from(x.v_left) + camber_slip,
             spin: f64::from(x.spin),
@@ -782,36 +847,38 @@ impl Tyre for Brush {
             surf_kinetic,
         };
         let mut soil_left = 0.0;
-        // The rubber-contact share of the patch: on a loose layer the shear plane is in the soil (Janosi's law in
-        // `loose::evaluate`), so the tread's temperature and its surface-friction heat act only on this share
-        // (0.1.21 gravel-heat review; the soil's shear strength and the berm do not read the rubber's temperature,
-        // as `gravel_drag` below already does not). 1 on a hard surface.
-        let mut rubber_share = 1.0f64;
+        let on_road = || brush::eval(&e, &cal.with_camber(f64::from(x.camber_sin), self.compound.camber_mu));
         let steady = match &self.loose {
-            Some(l) if soil => {
-                let s = &x.surface;
-                let ground = loose::Soil::new(s.class, s.blend, f64::from(s.soil_depth));
-                let (gravel, snow) = (ground.gravel, ground.snow);
-                if gravel > 0.0 {
-                    soil_left = gravel
-                        * gravel_drag(
-                            fz,
-                            2.0 * e.half_length,
-                            f64::from(x.width),
-                            f64::from(s.soil_depth),
-                            f64::from(x.v_left),
-                        );
+            Some(l) if hard < 1.0 => {
+                let ground = loose::Soil::under(&x.surface);
+                // Water deeper than the tread carries the tyre on soil as on a road.
+                let speed = libm::hypot(e.vx, e.vy);
+                let lift = e.water_depth.map_or(1.0, |h| {
+                    brush::partial_lift(speed, e.groove_remaining * brush::TREAD_NEW, brush::ROAD_TEXTURE, h)
+                });
+                let width = f64::from(x.width);
+                let sideways = f64::from(x.v_left);
+                soil_left = (1.0 - hard)
+                    * ground.gravel
+                    * gravel_drag(fz * lift, 2.0 * half_length, width, ground.depth, sideways);
+                // The loose tyre's own calibration point (NGP's levels on a unit surface at its temperature).
+                let e = EvalInput {
+                    bulk_temp: l.cal.t_cal,
+                    temp_grip: wear,
+                    pressure_factor: 1.0,
+                    surf_static: surf_static * lift,
+                    ..e
+                };
+                let soil = loose::physical(&e, l, &ground);
+                if hard > 0.0 {
+                    brush::side_by_side(&soil, &on_road(), hard)
+                } else {
+                    soil
                 }
-                rubber_share = (1.0 - gravel - snow).clamp(0.0, 1.0);
-                // The loose tyre's own calibration point (NGP's levels on a unit surface at its temperature); its
-                // temperature grip reads only the rubber share.
-                let e =
-                    EvalInput { bulk_temp: l.cal.t_cal, temp_grip: (1.0 + (warmth - 1.0) * rubber_share) * wear, ..e };
-                loose::physical(&e, l, &ground)
             }
-            _ => brush::eval(&e, &cal.with_camber(f64::from(x.camber_sin), self.compound.camber_mu)),
+            _ => on_road(),
         };
-        self.rubber_share = rubber_share;
+        self.rubber_share = hard;
         let limit = steady.mu * fz;
         let (fx, fy) = brush::step_dynamic(
             &mut self.trans,
@@ -838,34 +905,50 @@ impl Tyre for Brush {
             left -= (mu * rim * slip.1 / speed) as f32;
         }
         // Rolling resistance (the brush has none at zero slip): a moment on the wheel opposing its spin,
-        // smoothed to zero at standstill (the 0.5 m/s knee of the old drag form, on the spin's own speed).
+        // smoothed to zero at standstill ([`ROLLING_KNEE`], on the spin's own speed).
         let spin_speed = x.spin * x.radius;
         let rolling = self.compound.rolling_coefficient(&x.surface, spin_speed);
-        let spin_sign = spin_speed / (spin_speed * spin_speed + 0.25).sqrt();
-        let rolling_moment = -rolling * x.load * x.radius * spin_sign;
+        let sign = |v: f32| v / (v * v + ROLLING_KNEE * ROLLING_KNEE).sqrt();
+        let rolling_moment = -rolling * on_wheel * x.radius * sign(spin_speed);
         let water = |h: f32| brush::water_drag(f64::from(h), f64::from(x.width), f64::from(x.v_forward.abs())) as f32;
-        let water_drag = -x.surface.water_depth.map_or(0.0, water) * x.v_forward.signum();
+        let front_drag = -x.surface.water_depth.map_or(0.0, water) * x.v_forward.signum()
+            - x.surface.resistance * x.load * sign(x.v_forward);
+        // The patch's twist, on the slip stiffnesses the tyre has at this load and the friction its forces leave.
+        let zero_slip = {
+            let of = |c0: f64, m: f64, cal: &Calibration| {
+                brush::stiffness_at(fz, cal.t_cal, 1.0, e.pressure_factor, c0, m, cal)
+            };
+            let road = (of(cal.cx0, brush::M_CX, cal), of(cal.cy0, brush::M_CY, cal));
+            match &self.loose {
+                Some(l) if hard < 1.0 => {
+                    let soil = (of(l.cal.cx0, brush::M_CX, &l.cal), of(l.cal.cy0, brush::M_CY, &l.cal));
+                    (soil.0 + (road.0 - soil.0) * hard, soil.1 + (road.1 - soil.1) * hard)
+                }
+                _ => road,
+            }
+        };
+        let patch = bore::Patch::new(&bore::PatchInput {
+            half_length,
+            width: f64::from(x.width),
+            limit,
+            force: libm::hypot(fx, fy),
+            zero_slip,
+            secant: (steady.kx, steady.ky),
+            damping: 0.5 * (brush::DAMPING_X + brush::DAMPING_Y),
+        });
+        let twist = match &patch {
+            Some(p) => bore::step(&mut self.twist, p, vr.abs(), f64::from(x.turn * x.dt), f64::from(x.dt)),
+            None => 0.0,
+        };
         if let Some((p, t)) = &mut self.thermal {
             // The patch's slip power (the force held times the slip velocity, each axis), the tread blocks' elastic
-            // cycle at the slip stiffnesses the steady patch took, and the rolling resistance's power heat the tyre;
-            // the next step's grip reads the result.
-            let used = match &self.loose {
-                Some(l) if soil => &l.cal,
-                _ => cal,
-            };
-            let rolling_heat_share = if soil {
-                let coeff = f64::from(self.compound.rolling_coefficient(&x.surface, 0.0));
-                if coeff > 0.0 {
-                    (f64::from(self.compound.rolling_resistance[brush::TARMAC_CLASS as usize]) / coeff).clamp(0.0, 1.0)
-                } else {
-                    1.0
-                }
-            } else {
-                1.0
-            };
-            let stiffness = |c0: f64, m: f64| {
-                brush::stiffness_at(fz, used.t_cal, e.tread_remaining, e.pressure_factor, c0, m, used)
-            };
+            // cycle at the tread's own stiffness (on soil too, whose give is the soil's work), and the rolling
+            // resistance's power heat the tyre; the next step's grip reads the result.
+            let own = self.compound.rolling_resistance[brush::TARMAC_CLASS as usize] + self.compound.rolling_pressure;
+            let all = self.compound.rolling_coefficient(&x.surface, 0.0);
+            let rolling_heat_share = if hard < 1.0 && all > 0.0 { f64::from(own / all).clamp(0.0, 1.0) } else { 1.0 };
+            let stiffness =
+                |c0: f64, m: f64| brush::stiffness_at(fz, cal.t_cal, e.tread_remaining, e.pressure_factor, c0, m, cal);
             let input = tread::Input {
                 dt: f64::from(x.dt),
                 slip_long: (fx * (e.vx + vr)).abs(),
@@ -873,8 +956,8 @@ impl Tyre for Brush {
                 deformation: tread::elastic_power(
                     fx,
                     fy,
-                    stiffness(used.cx0, brush::M_CX),
-                    stiffness(used.cy0, brush::M_CY),
+                    stiffness(cal.cx0, brush::M_CX),
+                    stiffness(cal.cy0, brush::M_CY),
                     vr,
                 ),
                 // Use the same smoothed torque as the spin solve, including the approach to lock. On soil only
@@ -882,9 +965,9 @@ impl Tyre for Brush {
                 // compaction work (the hard surface's coefficient is the tyre's own), so the rolling power enters
                 // scaled by their ratio (0.1.21 gravel-heat review).
                 rolling_power: -f64::from(rolling_moment) * f64::from(x.spin) * rolling_heat_share,
-                surface_share: rubber_share,
+                surface_share: hard,
                 rim_power: self.rim_heat,
-                contact_area: p.patch_area(e.half_length),
+                contact_area: p.patch_area(half_length),
                 wetness: e.wetness,
                 speed: f64::from(spin_speed.abs()).max(f64::from(x.v_forward.abs())),
             };
@@ -897,8 +980,8 @@ impl Tyre for Brush {
             forward,
             left: left + soil_left as f32,
             rolling_moment,
-            water_drag,
-            moment_up: (-steady.trail * f64::from(left)) as f32,
+            front_drag,
+            moment_up: (twist - steady.trail * brush::trail_rolling_share(vr) * f64::from(left)) as f32,
             long_slip: steady.sx as f32,
             lat_slip: steady.sy as f32,
             slide: steady.psi as f32,
@@ -911,6 +994,9 @@ impl Tyre for Brush {
 mod tests {
     use super::*;
 
+    /// The rolling radius of the tests' 0.315 m tyre, m.
+    const ROLLS: f32 = 0.315 * ROLLING_OVER_FREE as f32;
+
     fn rolling(speed: f32, alpha: f32) -> Input {
         let (s, c) = alpha.sin_cos();
         Input {
@@ -918,10 +1004,11 @@ mod tests {
             load: 4000.0,
             v_forward: speed * c,
             v_left: speed * s,
-            spin: speed * c / 0.315,
+            spin: speed * c / ROLLS,
             radius: 0.315,
             width: 0.2,
             camber_sin: 0.0,
+            turn: 0.0,
             surface: Surface {
                 class: [2, 2],
                 blend: 0.0,
@@ -930,6 +1017,8 @@ mod tests {
                 wetness: 0.0,
                 soil_depth: 0.0,
                 water_depth: None,
+                hard: [false; 2],
+                resistance: 0.0,
             },
         }
     }
@@ -987,10 +1076,11 @@ mod tests {
                 load: 4000.0,
                 v_forward: 20.0 * cs,
                 v_left: 20.0 * sn,
-                spin: 20.0 * cs / 0.32,
+                spin: 20.0 * cs / (0.32 * ROLLING_OVER_FREE as f32),
                 radius: 0.32,
                 width: 0.2,
                 camber_sin: 0.0,
+                turn: 0.0,
                 surface,
             };
             let f = tyre.contact(&x);
@@ -1008,6 +1098,8 @@ mod tests {
             wetness: 0.0,
             soil_depth: 0.009,
             water_depth: None,
+            hard: [false; 2],
+            resistance: 0.0,
         }
     }
 
@@ -1059,10 +1151,11 @@ mod tests {
                 load: 4000.0,
                 v_forward: 20.0 * 0.1f32.cos(),
                 v_left: 20.0 * 0.1f32.sin(),
-                spin: 20.0 * 0.1f32.cos() / 0.32,
+                spin: 20.0 * 0.1f32.cos() / (0.32 * ROLLING_OVER_FREE as f32),
                 radius: 0.32,
                 width: 0.2,
                 camber_sin: 0.0,
+                turn: 0.0,
                 surface,
             };
             let f_fresh = settle(&mut fresh, &x, 432);
@@ -1105,6 +1198,25 @@ mod tests {
         // A restart puts the tyre back at its own start.
         cold.renew();
         assert!((cold.tread_report().unwrap().tread - 20.0).abs() < 1e-9, "{:?}", cold.tread_report());
+    }
+
+    /// A restart is on new tyres, whatever the last drive's brakes heated: the first step after it is a new tyre's.
+    #[test]
+    fn a_renewed_tyre_steps_as_a_new_one() {
+        let ty = crate::catalogue::for_kind(0);
+        let tyre = || {
+            let built = ty.build(&ty.reference_size());
+            Brush::new(built.compound).with_thermal(built.thermal.unwrap())
+        };
+        let (mut new, mut driven) = (tyre(), tyre());
+        driven.rim_heat(5000.0);
+        settle(&mut driven, &rolling(25.0, 0.2), 2000);
+        driven.renew();
+        for _ in 0..3 {
+            let x = rolling(15.0, 0.05);
+            assert_eq!(format!("{:?}", new.contact(&x)), format!("{:?}", driven.contact(&x)));
+            assert_eq!(format!("{:?}", new.tread_report()), format!("{:?}", driven.tread_report()));
+        }
     }
 
     #[test]
@@ -1153,10 +1265,10 @@ mod tests {
         };
         let at = |depth| at_spin(depth, 1.0);
         let (dry_map, film, puddle) = (at(None), at(Some(0.3e-3)), at(Some(0.02)));
-        assert_eq!((film.water_drag, dry_map.water_drag), (0.0, 0.0), "a film under the texture's drain drags nothing");
+        assert_eq!((film.front_drag, dry_map.front_drag), (0.0, 0.0), "a film under the texture's drain drags nothing");
         let drag = brush::water_drag(0.02, 0.2, 25.0) as f32;
-        assert!(drag > 900.0 && puddle.water_drag == -drag, "{puddle:?} {drag}");
-        assert_eq!(at_spin(Some(0.02), 0.0).water_drag, -drag, "a locked wheel's as a rolling one's");
+        assert!(drag > 900.0 && puddle.front_drag == -drag, "{puddle:?} {drag}");
+        assert_eq!(at_spin(Some(0.02), 0.0).front_drag, -drag, "a locked wheel's as a rolling one's");
         // Neither the patch nor the spin carries it.
         assert!(puddle.forward.abs() < 0.01 && puddle.rolling_moment == dry_map.rolling_moment, "{puddle:?}");
     }
@@ -1170,7 +1282,7 @@ mod tests {
         assert!(straight.forward.abs() < 0.01, "{straight:?}");
         let rr = ROLLING_RESISTANCE[brush::TARMAC_CLASS as usize];
         assert!(
-            straight.rolling_moment < 0.0 && (straight.rolling_moment + rr * 4000.0 * 0.315).abs() < 1.0,
+            straight.rolling_moment < 0.0 && (straight.rolling_moment + rr * 4000.0 * ROLLS).abs() < 1.0,
             "{straight:?}"
         );
         assert!(straight.left.abs() < 0.01 && straight.long_slip.abs() < 1e-6, "{straight:?}");
@@ -1196,9 +1308,9 @@ mod tests {
         let compound = default_compound();
         let coeff = f64::from(compound.rolling_coefficient(&rolling(20.0, 0.0).surface, 20.0));
         let mut tyre = Brush::new(compound);
-        let (load, radius, inertia) = (4000.0f32, 0.315f32, 1.0f32);
+        let (load, radius, inertia) = (4000.0f32, ROLLS, 1.0f32);
         let mass = load / 9.80665;
-        let (mut v, mut spin) = (20.0f32, 20.0 / 0.315);
+        let (mut v, mut spin) = (20.0f32, 20.0 / ROLLS);
         let dt = 0.007f32;
         let mut at_2s = None;
         for step in 0..(6.0 / dt) as usize {
@@ -1221,7 +1333,7 @@ mod tests {
         // And the coefficient is the compound's: doubling it (nearly) doubles the deceleration.
         let mut tyre2 =
             Brush::new(BrushCompound { rolling_resistance: compound.rolling_resistance.map(|r| r * 2.0), ..compound });
-        let (mut v2, mut spin2) = (20.0f32, 20.0 / 0.315);
+        let (mut v2, mut spin2) = (20.0f32, 20.0 / ROLLS);
         let mut at_2s2 = None;
         for step in 0..(6.0 / dt) as usize {
             let f = tyre2.contact(&Input { spin: spin2, v_forward: v2, ..rolling(v2, 0.0) });
@@ -1255,7 +1367,7 @@ mod tests {
         let built = kind.build(&kind.reference_size());
         let mut tyre = Brush::new(built.compound).with_thermal(built.thermal.unwrap());
         for v in [25., 0.5, 0.02, 0., -0.02, -0.5, -25.] {
-            let input = Input { spin: v / 0.315, ..rolling(25., 0.) };
+            let input = Input { spin: v / ROLLS, ..rolling(25., 0.) };
             let before = tyre.tread_report().unwrap().budget.rolling;
             let force = tyre.contact(&input);
             let heat = tyre.tread_report().unwrap().budget.rolling - before;
@@ -1282,7 +1394,7 @@ mod tests {
         let before = airborne.tread_report().unwrap();
         // Half a second off the ground at the slide's rim speed: the thermal time runs and the tread cools in
         // the air, identically by `airborne` and by an unloaded `contact` (the one shared path).
-        let spin = 15.0 / 0.315;
+        let spin = 15.0 / ROLLS;
         for _ in 0..71 {
             airborne.airborne(0.007, spin, 0.315);
             unloaded.contact(&Input { load: 0.0, spin, ..rolling(15.0, 0.0) });
@@ -1369,7 +1481,7 @@ mod tests {
             vx: f64::from(-x.v_forward),
             vy: f64::from(x.v_left),
             spin: f64::from(x.spin),
-            radius: 0.315,
+            radius: f64::from(ROLLS),
             bulk_temp: loose.cal.t_cal,
             tread_remaining: 1.0,
             groove_remaining: 1.0,
@@ -1447,7 +1559,7 @@ mod tests {
             assert_eq!((a.forward, a.left, a.rolling_moment), (b.forward, b.left, b.rolling_moment));
             rim.tick(0.007);
         }
-        assert_eq!((rim.deflation(), rim.rolling_radius(0.315)), (0.0, 0.315));
+        assert_eq!((rim.deflation(), rim.rolling_radius(0.315)), (0.0, plain.rolling_radius(0.315)));
         assert_eq!(plain.vertical_force(0.02, 0.315), rim.vertical_force(0.02, 0.315));
     }
 
@@ -1462,7 +1574,8 @@ mod tests {
         }
         assert!(t.deflation() > 0.9, "{}", t.deflation());
         assert!(t.vertical_force(0.02, 0.315) < 0.5 * whole_k, "{} {}", t.vertical_force(0.02, 0.315), whole_k);
-        assert!(t.rolling_radius(0.315) < 0.315 - 0.5 * (0.315 - 0.25));
+        // The belt keeps its length, so the wheel rolls almost as far a turn (`flat::ROLLING_LOSS`), however low its hub.
+        assert!(t.rolling_radius(0.315) < ROLLS && t.rolling_radius(0.315) > 0.98 * ROLLS);
         // The rim takes what the wall cannot: a load far over the tyre's own stiffness is borne at a finite deflection.
         let x = Input { load: 8000.0, radius: 0.315, ..rolling(5.0, 0.0) };
         let f = settle(&mut t, &x, 400);
@@ -1487,5 +1600,73 @@ mod tests {
         assert!(t.deflation() > 0.6, "a carried hole still leaks");
         t.renew();
         assert_eq!(t.deflation(), 0.0);
+    }
+
+    /// A tyre with the gravel table, as the catalogue builds one.
+    fn rally() -> Brush {
+        let ty = crate::catalogue::for_kind(3);
+        let built = ty.build(&ty.reference_size());
+        Brush::with_loose(built.compound, built.loose.unwrap()).with_flat(0.19, ty.pressure_kpa)
+    }
+
+    /// `x` on material classes `class` blended at `blend`, soil `depth` m deep over them, `hard` ones without it.
+    fn on(x: Input, class: [u32; 2], blend: f32, depth: f32, hard: [bool; 2]) -> Input {
+        Input { surface: Surface { class, blend, soil_depth: depth, hard, ..x.surface }, ..x }
+    }
+
+    #[test]
+    fn a_trace_of_gravel_on_tarmac_changes_the_tyre_by_a_trace() {
+        let side = |blend: f32| {
+            let x = on(rolling(15.0, 0.05), [2, 1], blend, 0.015 * blend, [blend > 0.0, false]);
+            settle(&mut rally(), &x, 600).left
+        };
+        let (tarmac, gravel) = (side(0.0), side(1.0));
+        assert!((side(0.01) / tarmac - 1.0).abs() < 0.02, "{} {tarmac}", side(0.01));
+        assert!((side(0.99) / gravel - 1.0).abs() < 0.03, "{} {gravel}", side(0.99));
+        assert!(side(0.5).abs() < tarmac.abs() && side(0.5).abs() > gravel.abs());
+    }
+
+    #[test]
+    fn the_steering_moment_turns_over_in_reverse() {
+        let forward = settle(&mut Brush::new(default_compound()), &rolling(5.0, 0.05), 600);
+        let x = rolling(5.0, 0.05);
+        let back =
+            settle(&mut Brush::new(default_compound()), &Input { v_forward: -x.v_forward, spin: -x.spin, ..x }, 600);
+        assert!((back.left / forward.left - 1.0).abs() < 1e-3 && forward.moment_up > 5.0);
+        assert!((back.moment_up / forward.moment_up + 1.0).abs() < 1e-3, "{back:?} {forward:?}");
+    }
+
+    /// Parked, the patch holds against being twisted up to its slide, near the 0.2-0.3 kN·m published loops reach; rolling,
+    /// it gives the turn slip's small moment.
+    #[test]
+    fn a_tyre_turned_on_the_spot_resists_and_barely_does_rolling() {
+        let mut t = Brush::new(default_compound());
+        let parked = settle(&mut t, &Input { turn: 0.5, ..rolling(0.0, 0.0) }, 400);
+        assert!((-350.0..-150.0).contains(&parked.moment_up), "{parked:?}");
+        let rolling = settle(&mut t, &Input { turn: 0.5, ..rolling(10.0, 0.0) }, 400);
+        assert!((-30.0..-3.0).contains(&rolling.moment_up), "{rolling:?}");
+    }
+
+    #[test]
+    fn deep_water_lifts_the_tyre_on_gravel_too() {
+        let side = |v: f32, h: f32| {
+            let x = on(rolling(v, 0.2), [1, 1], 0.0, 0.015, [false; 2]);
+            let x = Input { surface: Surface { wetness: 1.0, water_depth: Some(h), ..x.surface }, ..x };
+            settle(&mut rally(), &x, 600).left
+        };
+        assert!((side(8.0, 0.02) / side(8.0, 0.0) - 1.0).abs() < 0.01, "slow, the tread drains it");
+        assert!(side(28.0, 0.02) / side(28.0, 0.0) < 0.8);
+    }
+
+    #[test]
+    fn a_snowbank_holds_the_car_back_and_a_flat_tyre_rolls_hard() {
+        let x = rolling(15.0, 0.0);
+        let bank = Input { surface: Surface { resistance: 0.15, ..x.surface }, ..x };
+        assert!((settle(&mut rally(), &bank, 10).front_drag / (-0.15 * x.load) - 1.0).abs() < 1e-3);
+        let mut flat = rally();
+        let whole = settle(&mut flat, &x, 10).rolling_moment;
+        Tyre::set_deflation(&mut flat, 1.0);
+        let ratio = settle(&mut flat, &x, 10).rolling_moment / whole;
+        assert!((5.0..7.0).contains(&ratio), "{ratio}");
     }
 }

@@ -91,6 +91,8 @@ impl WorldQuery for Plane {
             friction_static: 1.3 * self.mu,
             friction_kinetic: 1.04 * self.mu,
             wetness: 0.0,
+            soil_depth: 0.0,
+            resistance: 0.0,
         }
     }
 }

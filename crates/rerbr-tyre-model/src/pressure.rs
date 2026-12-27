@@ -33,6 +33,48 @@ pub const PPX2: f64 = 0.7035;
 /// Lateral carcass stiffness against pressure (`PCFY3`; op het Veld's measured +9.5 % per +0.5 bar, MF's +13 %).
 pub const PCFY3: f64 = 0.69715;
 
+/// Rolling resistance against pressure, `(p / p0)^QSY8` (the example's and Continental's; TNO's -0.409).
+pub const QSY8: f64 = -0.4;
+/// The rolling resistance coefficient of a tyre with no air (G): cars coasting in drive on one flat front tyre slow at
+/// 0.03-0.07 g and on a flat rear one at 0.02-0.04 g, on whole tyres at 0.024-0.048 g (Robinette & Fay and White et al.,
+/// quoted in SAE 2017-01-1427; Cliff & Bowler 0.05-0.07 g, front): about 0.015 g more on the 30 % of the weight a front wheel
+/// carries. Blowout models take 12 to 30 times the whole tyre's (0.1-0.3), over those coasts.
+pub const FLAT_ROLLING: f64 = 0.06;
+
+/// What the pressure adds to a tyre's own rolling resistance coefficient `own` (at the reference): MF's power within the
+/// sets' range, then a line to [`FLAT_ROLLING`] at no air.
+pub fn rolling_added(own: f64, reference_kpa: f64, kpa: f64) -> f64 {
+    if !(reference_kpa > 0.0 && kpa.is_finite()) {
+        return 0.0;
+    }
+    let share = (kpa.max(0.0) / reference_kpa).min(1.0 + DPI_LIMIT);
+    let low = 1.0 - DPI_LIMIT;
+    if share >= low {
+        return own * (libm::pow(share, QSY8) - 1.0);
+    }
+    let edge = own * libm::pow(low, QSY8);
+    FLAT_ROLLING + (edge - FLAT_ROLLING) * share / low - own
+}
+
+/// The cornering stiffness's pressure factor at `load_share` times the brush's `fz0`, over the one at `fz0`
+/// ([`Factors::cy`]): MF's pressure term bends the stiffness's load curve, so a soft tyre is stiffer than the reference
+/// under a light load and gives out sooner under a heavy one. 1 at the reference pressure (`dpi` 0).
+pub fn cornering_at_load(dpi: f64, load_share: f64) -> f64 {
+    if dpi == 0.0 {
+        return 1.0;
+    }
+    let factor = |load: f64| cy_shape(dpi, load) / cy_shape(0.0, load);
+    factor(load_share.clamp(LOAD_SHARES[0], LOAD_SHARES[1])) / factor(1.0)
+}
+
+/// The loads, over the brush's `fz0`, the sets' load curve is taken at (it turns down past its peak, far over any fit).
+const LOAD_SHARES: [f64; 2] = [0.1, 2.5];
+
+fn cy_shape(dpi: f64, load_share: f64) -> f64 {
+    let load = LOAD_OVER_SET_LOAD * load_share;
+    (1.0 + PPY1 * dpi) * libm::sin(PKY4 * libm::atan(load / (PKY2 * (1.0 + PPY2 * dpi))))
+}
+
 /// The range of `dpi` the factors are held to (G): the sets are fitted within a few tenths of nominal and their
 /// quadratic terms leave sense well past it, so ±0.5 (110-330 kPa on the tarmac type, 80-240 on the hard gravel
 /// type).
@@ -56,6 +98,8 @@ pub const CARCASS_SLIP: f64 = 1.0 - PCFY3;
 pub struct Factors {
     /// The pressure used (clamped), kPa: the contact half length follows it as `p0 / p` (the pressure balance).
     pub pressure_kpa: f64,
+    /// `dpi` at it.
+    pub dpi: f64,
     /// Vertical stiffness.
     pub vertical: f64,
     /// Cornering stiffness `cy0`, at the brush's `fz0`.
@@ -85,6 +129,7 @@ impl Factors {
         let dpi = (p - reference_kpa) / reference_kpa;
         Self {
             pressure_kpa: edge.pressure_kpa,
+            dpi: edge.dpi,
             vertical: 1.0 + PFZ1 * dpi,
             cy: line(CARCASS_SLIP, edge.cy),
             cx: line(CARCASS_SLIP, edge.cx),
@@ -100,12 +145,11 @@ impl Factors {
             .filter(|p| p.is_finite() && reference_kpa > 0.0)
             .map_or(reference_kpa, |p| p.clamp(reference_kpa * (1.0 - DPI_LIMIT), reference_kpa * (1.0 + DPI_LIMIT)));
         let dpi = (p - reference_kpa) / reference_kpa;
-        let load = LOAD_OVER_SET_LOAD;
-        let cy_shape = |dpi: f64| (1.0 + PPY1 * dpi) * libm::sin(PKY4 * libm::atan(load / (PKY2 * (1.0 + PPY2 * dpi))));
         Self {
             pressure_kpa: p,
+            dpi,
             vertical: 1.0 + PFZ1 * dpi,
-            cy: cy_shape(dpi) / cy_shape(0.0),
+            cy: cy_shape(dpi, 1.0) / cy_shape(0.0, 1.0),
             cx: 1.0 + PPX1 * dpi + PPX2 * dpi * dpi,
             carcass_y: 1.0 + PCFY3 * dpi,
         }
@@ -115,6 +159,22 @@ impl Factors {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_soft_tyre_is_stiffer_under_a_light_load_and_gives_out_under_a_heavy_one() {
+        let dpi = -0.32;
+        let at = |share: f64| Factors::at(1.0, Some(1.0 + dpi)).cy * cornering_at_load(dpi, share);
+        assert!(at(0.5) > at(1.0) && at(1.0) > 1.0 && at(2.0) < 1.0, "{} {} {}", at(0.5), at(1.0), at(2.0));
+        assert_eq!((cornering_at_load(dpi, 1.0), cornering_at_load(0.0, 2.0)), (1.0, 1.0));
+    }
+
+    #[test]
+    fn a_tyre_rolls_harder_with_less_air() {
+        let total = |kpa: f64| 0.0095 + rolling_added(0.0095, 220.0, kpa);
+        assert_eq!(rolling_added(0.0095, 220.0, 220.0), 0.0);
+        assert!((total(150.0) / 0.0095 - 1.166).abs() < 0.01 && total(300.0) < 0.0095);
+        assert!((total(109.999) - total(110.0)).abs() < 1e-6 && (total(0.0) - FLAT_ROLLING).abs() < 1e-12);
+    }
 
     #[test]
     fn the_flat_factors_are_the_sets_in_range_and_continuous_and_falling_below_it() {

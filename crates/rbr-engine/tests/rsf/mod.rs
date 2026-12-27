@@ -68,6 +68,7 @@ pub fn params(root: &Path, folder: &str) -> Result<Params, String> {
             folder: folder.to_owned(),
             group: car.and_then(|c| c.group.clone()),
             year: car.and_then(|c| c.year),
+            idle: None,
         },
     })
 }

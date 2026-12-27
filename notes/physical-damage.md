@@ -108,9 +108,22 @@ before), 49 % at 12-15 (64 %), 94 % from 18.
   face's own normal where that is the shorter way out (nearly straight on it stays the tread's, a kerb at up to about 35
   degrees is the face's). Before, the tread's way out was taken, back and up: at 8 m/s and 4 degrees the wheel climbed the
   wall, the car lost 2.3 m/s and rolled over. Now 0.8 m/s and no roll (the body alone 0.65); 20 m/s at 12 degrees 3.0 m/s
-  and 2 degrees (7.5 and over; the body alone 2.6). The body still catches on a wall panel that stands 1 cm proud of the
-  last (`rerbr_contacts`, not the wheels).
-- **Force** (`rerbr_car_physics::obstacle`, each hub substep): the tyre's own vertical curve and damping along the push,
+  and 2 degrees (7.5 and over; the body alone 2.6).
+- **A wheel slid onto a wide solid** (since 0.1.47): once the solid's edge is further in than the wheel is wide, its top
+  pushes the wheel up and its edge no longer pushes back. By the way back to the edge (up to 1.6 m) a sideways slide over
+  a slab 2 m wide or more ended with over 105 % of its energy at 79 of 720 speeds, and the car was thrown past the slab's
+  middle. Now at none, at three step sizes, and no slide over 5-15 cm slabs rolls the car over (up to 175 degrees before).
+- **Sloped kerbs and banks** (`rerbr_contacts::slope`, since 0.1.47): a face of up to 60 degrees is ground, and the ground
+  under a wheel was the one plane under its hub, so at the foot of a bank the wheel was suddenly centimetres deep in it, and past
+  a crest the bank's plane still pushed. Where faces near the wheel turn 15 degrees or more (G) from that plane, the tyre is a
+  ball of its radius against the faces: it touches a bank at R tan(a/2) before the foot and rolls over the crest's edge. The
+  part under the hub takes the plane's place (grip and load as before); the others push as obstacles do. 10 cm at 8 m/s, most
+  force on the Golf: 44 / 47 / 47 / 48 / 48 kN at 30 / 45 / 59 / 61 / 90 degrees (59 / 80 / 103 / 48 / 48 before). Up and down
+  5-15 cm at 10-90 degrees, 3-30 m/s, three step sizes: no run over the start's energy (114 of 792 before, by up to 4.4 kJ).
+  Ground that turns less is unchanged to the bit; the autopilot's drives on RSF 504 and 345 take the same time, the rod's
+  highest load 0.61 to 0.37 and 0.89 to 0.55 of its threshold (Fiesta Rally2). Cost: 0.2 us a wheel where nothing turns, 0.4-1.3 us more where it does.
+- **Force** (`rerbr_car_physics::obstacle`, each hub substep): the tyre's own vertical curve and damping along the push
+  (it stops rising at half the tyre's radius: 63 kN a wheel on the Golf, 1.7 times the arms' strength, after they gave),
   friction 0.6 (G), moments on the hub and the spin included. The existing rules read it: mount, rod and hub from the
   loads, a cut from the closing speed.
 - **Steering** (since 0.1.41): the push's moment about a front wheel's steering line goes to the column with the tyre's
@@ -261,8 +274,9 @@ the engine through the damage state after one.
   radiator is a crossflow core by effectiveness-NTU at the air's flow (the car's speed through a duct, or the fan), behind
   the thermostat's opening; a leak drains the coolant (orifice flow under the system's pressure), the level takes the
   core's circulation and the lump's capacity with it, a boil holds the coolant at its boiling point and boils it away.
-  The engine model's fuel energy flow is the input (`rbr_engine::Telemetry::fuel_power`, fuel flow x LHV; a model with no
-  fuel accounting, the `curve` engine, is its brake power over an efficiency).
+  The engine model's fuel energy flow is the input, the share that fires (`rbr_engine::Telemetry::fuel_power`, fuel flow
+  x LHV, less its `cut`: on the limiter in neutral about a fifth burns, and the coolant holds the fan's 100 °C; a model
+  with no fuel accounting, the `curve` engine, is its brake power over an efficiency).
 - **Start**: both lumps at the thermostat's rating, 361 K (88 °C; NGP's engine runs 358-363 K); the radiator is shut at
   that temperature, so a stage starts at its operating point and rises only as the fan and ram air let it.
 - **Reads**: the oil's temperature is the realistic engine's `engine_temperature` (was `T_OIL_REF`, 363 K); the ECU
@@ -278,7 +292,7 @@ the engine through the damage state after one.
   again until a restart.
 - **Not modelled**: the engine seizing (it stops as a dead engine does; with the `curve` engine a dead engine in neutral
   has no braking at all, a property of that model's stalled torque, not of this); intake temperature (the engine's input
-  air stays 288 K); the heat to the cabin, the turbo's oil and water cooling. The dash's and the sound's water read the
+  air stays its curve's, 293 K); the heat to the cabin, the turbo's oil and water cooling. The dash's and the sound's water read the
   coolant (°C, `Physical::water`), so the gauge rises and the co-driver calls the heat over 120 °C as under NGP.
 - **Gauges**: the oil's temperature and its pressure (`EngineHeat::oil_pressure`) go to the dash (`Physical::oil`, DSH1).
   The pressure is a read only: the bearings follow the supply, not it. The voltage is three states (`rest::volts`: 13.8
@@ -371,7 +385,8 @@ spec rim size) runs as before (bit for bit) until it is cut:
 | Leak | gauge pressure `p = p0 exp(-t / tau)`, `tau = 20 s / (1 + 2 (pinch - 1))`, at least 4 s; a carried tyre 20 s | G: choked flow, mass flow proportional to pressure (isothermal, gauge pressure above 0.9 bar); a slit of millimetres loses a tyre in tens of seconds, of centimetres in a few |
 | Vertical stiffness, cornering and longitudinal slip stiffness, lateral carcass stiffness | MF 6.1's pressure factors in their range (`Factors::at`); below it: vertical and carcass-lateral on the MF linear form to 0 (`1 + PFZ1 dpi`: 12 % of the nominal vertical at zero), slip stiffnesses linearly from the range's edge to 30 % (`1 - PCFY3`) | D: the MF set's linear terms; zero-pressure carcass share bracketed by the 713.9 N/m/kPa + 60.9 kN/m regression of `lee-yoon-kim-2021-tire-stiffness-pressure` (26-28 %) and ETRTO's load formula's P0 term (`etrto-2015-malinverni-standardisation`, section 8); the 30 % and the loose tyre's use of them are G |
 | Contact patch half length | held at its value at the range's edge | G (`p0/p` would grow without bound) |
-| Rolling radius | the outer radius at the built pressure falling linearly with the loss to `r_rim + 0.25 h` | G, a flat tyre's loaded radius: the layer under the rim |
+| Rolling radius | the whole tyre's, less 2 % with no air (`ROLLING_LOSS`; it was the loaded radius until 0.1.46) | a tyre rolls its belt's length: 0.9 % lost for 46 % of the pressure, measured on a car tyre, carried on in a line |
+| Rolling resistance | 0.06 of the load with no air (`FLAT_ROLLING`), MF's pressure power down to half the pressure | cars coasting in drive on one flat front tyre slow at 0.03-0.07 g, whole ones at 0.024-0.048 (SAE 2017-01-1427) |
 | Rim friction | by NGP's material class: 0.5 fallback, 0.45 gravel, 0.55 tarmac, 0.25 snow, 0.5 rock, 0.08 ice, 0.4 grass, times (1 - 0.3 wet); Coulomb smoothed below 0.3 m/s | G: aluminium and steel on dry asphalt 0.4-0.6, loose gravel a little less, snow and ice little |
 
 State: the puncture is the tyre part's eight floats (`0x3D04 + 0x20 w`) as the share of the pressure lost (`DamageState::tyre_deflation`), so the HUD (the part's level counts thresholds

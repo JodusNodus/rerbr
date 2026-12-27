@@ -34,7 +34,7 @@ fn params(
         inlet_area,
         torque_cut,
         inertia,
-        car: Car { folder: folder.into(), group: Some(group.into()), year: Some(year) },
+        car: Car { folder: folder.into(), group: Some(group.into()), year: Some(year), idle: None },
     }
 }
 

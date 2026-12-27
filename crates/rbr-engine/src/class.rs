@@ -245,6 +245,7 @@ pub fn classify(car: &Car, turbo: bool) -> Class {
         class.idle = f.idle.unwrap_or(class.idle);
         class.anti_lag = f.anti_lag.unwrap_or(class.anti_lag);
     }
+    class.idle = car.idle.unwrap_or(class.idle);
     class
 }
 
@@ -253,7 +254,7 @@ mod tests {
     use super::*;
 
     fn car(folder: &str, group: &str, year: u32) -> Car {
-        Car { folder: folder.into(), group: Some(group.into()), year: Some(year) }
+        Car { folder: folder.into(), group: Some(group.into()), year: Some(year), idle: None }
     }
 
     #[test]
@@ -306,7 +307,12 @@ mod tests {
 
     #[test]
     fn a_car_without_metadata_goes_by_its_turbo_flag() {
-        let c = classify(&Car { folder: "slot5".into(), group: None, year: None }, true);
+        let stop = Car { idle: Some(Idle::Stop), ..car("ours", "Group A7", 1987) };
+        assert_eq!(
+            (classify(&stop, false).idle, classify(&car("ours", "Group A7", 1987), false).idle),
+            (Idle::Stop, Idle::Ecu)
+        );
+        let c = classify(&Car { folder: "slot5".into(), ..Car::default() }, true);
         assert_eq!((c.actuation, c.anti_lag, c.idle, c.cylinders), (Actuation::Cable, false, Idle::Ecu, 4));
     }
 }

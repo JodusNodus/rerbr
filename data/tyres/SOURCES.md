@@ -28,11 +28,13 @@ Every type states its curves at its **reference size** and **reference load** (`
 |---|---|---|---|---|
 | contact half length | `fz0 / (2 w f p)` with the running p | −18 % (× p0/p) | the pressure balance already used for the reference | D form, G f |
 | vertical stiffness | `× (1 + PFZ1 dpi)`, PFZ1 0.88241; a stated `vertical_stiffness` is at p0 and scales the same | +20 % | MF 6.1 example (the other sets 0.71, 0.85); Lee, Yoon & Kim 2021 225/45R17 +0.71 kN/m per kPa (+15 %); Richardson 2017 slick 1.9 → 2.1 bar 239 → 262 kN/m (+9.7 %, MF +9.3 %) | D |
-| cornering stiffness `cy0` | `× (1 + PPY1 dpi) sin(PKY4 atan(x / (PKY2 (1 + PPY2 dpi)))) / (same at dpi 0)`, PPY1 0.34039, PPY2 1.1056, PKY2 3.313, PKY4 2.7364, x = fz0/Fz0_set = 0.5/0.69 | −10 % (the load-dependent form, read at the brush's fz0 and held at every load) | MF 6.1 example; TNO −13.6 %, Continental −6.1 % at 4 kN; Goodyear (arXiv 2305.18422 Fig 9) falls at light loads and rises past ~150 % of nominal, op het Veld −4 %: the set's form is load-dependent and gives the fall below nominal; the rise is not in it | D (one set; sets spread −6 to −14 %); x G (the set's Fz0 over the law's rated load, 0.69, `notes/tyre-catalogue.md`) |
+| cornering stiffness `cy0` | `× (1 + PPY1 dpi) sin(PKY4 atan(x / (PKY2 (1 + PPY2 dpi)))) / (same at dpi 0)`, PPY1 0.34039, PPY2 1.1056, PKY2 3.313, PKY4 2.7364, x = fz0/Fz0_set = 0.5/0.69 | −10 % (the load-dependent form, read at the brush's fz0; since 0.1.47 the wheel's load over fz0 corrects it, `cornering_at_load`) | MF 6.1 example; TNO −13.6 %, Continental −6.1 % at 4 kN; Goodyear (arXiv 2305.18422 Fig 9) falls at light loads and rises past ~150 % of nominal, op het Veld −4 %: the set's form is load-dependent and gives the fall below nominal; the rise is not in it | D (one set; sets spread −6 to −14 %); x G (the set's Fz0 over the law's rated load, 0.69, `notes/tyre-catalogue.md`) |
 | longitudinal slip stiffness `cx0` | `× (1 + PPX1 dpi + PPX2 dpi²)`, PPX1 −0.8733, PPX2 0.7035 | −16 % | MF 6.1 example; Continental −15.8 %, TNO −6 % | D (one set) |
 | lateral carcass `carcass_y` | `× (1 + PCFY3 dpi)`, PCFY3 0.69715, on the reference `cy0 / (1.5 R)` (not on the pressure-moved `cy0`), so σ = Cα/c_y shortens ~−21 % | +16 % | MF 6.1 example (TNO 0.25: +5.7 %, Continental 0); op het Veld 2008 measured +9.5 % (σ −12 %); race tyre 325/660R13 d ln k/d ln p lateral 0.36 | D (one set) |
 | peak friction lateral and longitudinal | held (× 1) | 0 | the sets disagree in sign at +0.5 bar: μ_y MF 6.1 example +1.5 % (PPY3 0.098508, PPY4 −0.10018), TNO −2.3 %, Continental +3.3 %; μ_x −1.9 / −1.9 / +2.4 %; Goodyear: no clear trend | G (held for want of agreement) |
 | loose tyre (soil) | levels and slip stiffnesses unchanged; the vertical and the lateral carcass stiffness are the compound's and move | | MF 6.1 is a hard-road model; no published pressure term for a tyre on soil (Wong: lower pressure floats better, no figure to apply) | G (left) |
+| rolling resistance | `× (p/p0)^QSY8`, QSY8 −0.4 | −8 % | MF 6.1 example | D (one set) |
+| rolling radius | the free radius × 3.05/π (`wheel::ROLLING_OVER_FREE`), not moved by pressure | 0 | ETRTO manual 2005: a radial car tyre's rolling circumference 3.05 × its diameter at 60 km/h; measured −0.9 % for −46 % pressure | D |
 | longitudinal carcass | not moved: `brush::carcass_x` is a constant (450 kN/m) and `BrushCompound` has no field for it | would be +4.2 % (PCFX3 0.21776) | MF 6.1 example | open |
 
 
@@ -47,10 +49,11 @@ Every type states its curves at its **reference size** and **reference load** (`
 | Field | Value | Unit | Source / derivation | Grade |
 |---|---|---|---|---|
 | `c_alpha` | 24.5 dry tarmac types, 22.9 others | per rad | Cα/Fz between the car-mounted slick's front axle 30-32 and the radial rows; the rally tyre's 22.9 (`notes/tyre-evidence.md`); Cy0 91.6 kN/rad at 4 kN. Not 1.3 times NGP's slope's 17.6; was 21.25 (the old default) | G (bracketed by published rows, no measured rally tyre) |
-| `mu_ys`, `mu_xs` | 1.25 dry tarmac types, 1.20 wet, 1.15 others | | set with the class factors so the grip at the wheel fits its published range (`notes/tyre-realism.md`, 0.1.44); 1.15 is the old default compound's, factor 1 on the world's dry tarmac | proxy (semi-slick stops, WRC apex g); 1.15 G (NGP-fit) |
-| `mu_yk`, `mu_xk` | 0.826 of static (1.0326, 0.9913, 0.95) | | the old default compound's proportion | G (NGP-fit) |
+| `mu_xs`; `mu_ys` | 1.25; 1.329 dry tarmac types, 1.20; 1.264 wet, 1.15; 1.211 gravel, 1.15; 1.196 snow | | set with the class factors so the grip at the wheel fits its published range (`notes/tyre-realism.md`, 0.1.44); 1.15 is the old default compound's, factor 1 on the world's dry tarmac. `mu_ys` was `mu_xs` until 0.1.47; raised so the side peak stays where it was under `slide_slip`'s fall | proxy (semi-slick stops, WRC apex g); 1.15 G (NGP-fit) |
+| `mu_yk`, `mu_xk` | 0.85 of `mu_xs` on the tarmac types (1.0625, 1.02); 0.826 on the others (0.95) | | tarmac: side force 0.83 of the peak at 30° (user decision 2026-12-27, inside the measured 0.71-0.90), one friction for both axes; the others keep the old default compound's proportion | proxy; G (NGP-fit) |
 | `surface_static`, `surface_kinetic` | 1.15 / 0.95 | | the world's dry-tarmac levels the set is normalised to | G (NGP-fit) |
-| Stribeck/speed/lateral-fall constants | `brush.rs` (`V_S`, `LATERAL_FALL`, ...) | | unchanged | as in `notes/tyre-evidence.md` |
+| `slide_slip` | 0.2 | sin α | rolling tyres past the peak, `notes/tyre-evidence.md` "The fall past the side peak" | proxy (no measured rally tyre in full; a WRC rear in the band) |
+| Stribeck, speed and wet-slide constants | `brush.rs` (`V_S`, `WET_SLIDE_SLIP`, ...) | | unchanged | as in `notes/tyre-evidence.md` |
 | reference load | 4000 | N | the old default's `fz0`; at the reference size | G |
 
 ## Per type
@@ -73,7 +76,8 @@ Each is a Pro type (`rally-tarmac-dry`, `rally-tarmac-wet`, `rally-gravel-hard`,
 | Field | Value | Source / derivation | Grade |
 |---|---|---|---|
 | `mu_ys`, `mu_xs`, and the loose levels | × 0.85 tarmac, 0.90 wet, 0.90 gravel, 0.95 snow | tarmac: semi-slicks' 100-0 stops 1.11 g in 2005 (AUTO BILD TEST & TUNING, five tyres) against 1.30 in 2026 (Auto Bild, five tyres on a BMW M2), 0.85 on different cars; 1.20 in 2018 on an M2. Gravel, wet and snow: the user's estimate, smaller where the tread's blocks and studs do the work | proxy (tarmac), G |
-| `mu_yk`, `mu_xk` | 0.864 of static (Pro 0.826) | a gentler loss past the peak | G |
+| `mu_yk`, `mu_xk` | 0.864 of `mu_xs` (Pro 0.85 on tarmac, 0.826 elsewhere) | a gentler loss past the peak | G |
+| `slide_slip` | 0.3 (Pro 0.2) | a later, gentler fall: bias tyres hold their peak to about 30° (Bergman, TRR 621) | G |
 | `c_alpha`, brush and loose | × 0.78 (19.1, 17.9; 8.0, 8.5) | a cross-ply's typical 0.12 per degree over a radial's 0.16 is 0.75 (typical values quoted in FME Transactions 41/1, `https://www.mas.bg.ac.rs/_media/istrazivanje/fme/vol41/1/08_gvorotovic.pdf`; only an extract read); rally tyres turned radial in the period. The carcass stiffness follows it (the size law) | proxy |
 | `thermal.window_c`, `reference_c` | [35, 80], 60 °C on tarmac and gravel; the wet type's as Pro | one compound for cool and warm roads, full grip from the stage's 35 °C start | G |
 
