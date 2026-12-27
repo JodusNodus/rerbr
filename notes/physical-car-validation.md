@@ -452,6 +452,38 @@ physical roll measurements and additional experimental Alpine results.
   NGP 1.31 m at 3.0 m/s, experimental 2.49 m at 2.9 m/s). Closed-loop runs do not isolate steering
   from the contact response. Snow stability remains open.
 
+## Against free bodies on joints (`physics/multibody-check`, 2026-12-27)
+
+`tests/validation_multibody.rs`: the car against itself in maximal coordinates (`tests/joints`): each wheel carrier a free
+rigid body, its arms rods, a strut a slide, the joints' forces solved with the accelerations. The real `Car` drives over
+4 mm waves (rolling, turning, braking, on the throttle) in 0.1 ms steps; at 24 instants the joints take its state and its
+tyres' and springs' forces. Independent of the tables, `J`, `path_ratio` and the lever code; not of the tyres' and
+springs' forces or a car's numbers, which both share.
+
+- **The mechanics agree** on struts, double wishbones, semi-trailing arms, swing axles, a live axle on four links and the
+  Golf's trailing arms: wheel centres within 0.11 mm, the body's force within 10 N and its moment within 15 N m,
+  each hub's travel within 9 N of 200-700, the steering torque within 0.3 %. So do the Alpine, Saxo, Sierra, 037 and 205 (`RERBR_CHECKS_CAR=<folder>`).
+  Not checked: the Volvo's axle (five links hold it twice; its table is their least squares), the beam's roll steer
+  (2e-3 rad, which arms alone do not have), static camber and toe (taken out).
+- It fails on each of: the patch without the carrier's turn, brakes that do not turn it, the hub's mass by its rise alone, a
+  live axle's other wheel left out, the steering ratio at the wrong travel.
+- **What the steering torque leaves out** (rms, FFB units, 2 pi times N m at the rim; the road's part is what we send):
+
+| Golf | Road | Wheels' spin (gyroscopic) | Shafts, and wheels gathering speed | Hubs |
+| --- | --- | --- | --- | --- |
+| Rolling straight, 25 m/s | 3.2 | 6.2 | 0.4 | 0.1 |
+| Turning, 22 m/s | 69 | 10 | 2.2 | 1.1 |
+| Braking and turning | 59 | 8.6 | 7.2 | 1.0 |
+| Throttle and turning, 14 m/s | 35 | 6.9 | 15 | 1.1 |
+
+  Spin: a wheel that rises also leans, and its spin turns that into a moment about the steering axis; it cancels where both
+  wheels rise alike. Shafts: a driven wheel's force works at the hub's height on the steering axis, ours at the patch
+  (`notes/physical-car.md`, "Front drive on tarmac"; the estimate there holds). Neither should go in without the rack's
+  friction and the torsion bar's give, which take the edge off them in a car (not modelled).
+- **What the motion leaves out** is small: the same moment on the travel (up to 43 N of a hub's 320 on swing axles, 34 on
+  a live axle, 14-18 on the others; the body has it whole), the aligning moment's work on the travel (under 10 N), and `F (R_roll - R_loaded)` in
+  pitch (up to 25 N m).
+
 ## Method notes
 
 - Steady loads: a force at the CG held for 4-5 s (d'Alembert stand-in for the acceleration), the tyres holding it
