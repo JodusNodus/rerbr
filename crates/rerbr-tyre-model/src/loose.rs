@@ -304,8 +304,8 @@ pub fn gravel_depth_level(depth: f64) -> f64 {
 /// rises with speed (median 86 / 91 / 95 % at 60-90 / 90-120 / 120-165 km/h) and their force with it at one slip
 /// (0.61 to 0.73 g from 50-75 to 97-100 % at 90-120 km/h). With the pedal at 90 % or more they give 0.92 / 0.85 over
 /// 160-100 km/h (Sweden 2017-19 0.93 / 0.85 / 0.74 to 70 km/h): the car 1 % over them (`notes/tyre-evidence.md`, "Real
-/// stage telemetry (WRC, snow)"). The studded types hold 1.09 of it and of [`SNOW_LATERAL`] by their snow class factor (user
-/// 2026-12-27: the upper end of the real cars' spread, `notes/tyre-realism.md`).
+/// stage telemetry (WRC, snow)"). The studded types hold 1.2 of it and of [`SNOW_LATERAL`] by their snow class factor (user
+/// 2026-12-27: the upper half of Sweden's corners and brakings, `notes/tyre-realism.md`).
 pub const SNOW_LONGITUDINAL: f64 = 0.782;
 
 /// Snow's level across the wheel over NGP's, on the snow share of the soil: 5 % at most over the whole g the same cars

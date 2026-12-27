@@ -28,7 +28,8 @@ The packs' springs are 10-36 % off their makers' base sheets either way, inside 
   paces with two cars: none cut at the slow pace before or after, 3 against 6 over the six runs.
 - One rolling radius for every tyre: now by type (`data/tyres/SOURCES.md`). Gravel gearing is 1.4 % shorter, tarmac 0.8 %
   longer.
-- Studded tyres on snow had the middle of the measured range; since 0.1.49 its upper end, 9 % more (`notes/tyre-realism.md`).
+- Studded tyres on snow: 20 % more since 0.1.49, in the upper half of Sweden's corners and brakings (`notes/tyre-realism.md`,
+  "Studded tyres on snow"). They stood under the lower quartile in corners.
 - The force feedback's own road texture (ISO 8608) is gone: Physical's wheels ride NGP's bumps since 0.1.48, so it counted the
   ground twice, an IRI of 13 by itself on gravel where a graded to used road has 4 to 8 (`docs/force-feedback.md`).
 - Our cars (rerbr-cars, their `sources.md`): the 205 T16 stands on Peugeot's 1984 sheet (camber, toe, caster, bump steer,

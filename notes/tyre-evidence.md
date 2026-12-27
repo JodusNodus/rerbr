@@ -839,6 +839,7 @@ Research (2026-11-08); raw files outside the repository, derived figures per dri
   locked wheel, and the berm stays neither shown nor refuted. ± 0.05 s of the channels' delay moves a bin by 0.04 at most.
   Physical (0.1.48, the i20, Fiesta Rally2 and C3 on RSF 524, the same binning) reads 0.45 / 0.60 / 0.72 at 3-6 / 6-10 /
   10-15 %: Finland's within 0.04. Its studded wheel on NGP's snow, at 4 kN, holds 0.67 / 0.64 / 0.61 of its load by depth
+  (20 % more since 0.1.49)
   where Sweden's cars hold 0.70-0.74 g at 60-100 km/h, downforce included. Walking-speed rigs show a peak on thin or
   hard-packed gravel and a locked wheel under it (Sato, Harned): not a rally tyre at speed, so not taken. Tarmac is not
   read past 6 % of slip: coasting cars scatter by ± 1.0-1.8 % (p16-p84) and up to 8 % (p95).
