@@ -42,7 +42,7 @@ mod rain;
 pub(crate) mod stage;
 pub(crate) mod voices;
 
-use cabin::Cabin;
+use cabin::{Cabin, Knock};
 pub(crate) use fmod_mix::fmod_loudness;
 use fmod_mix::Tree;
 use limiter::Limiter;
@@ -76,8 +76,8 @@ const CABIN_CUTOFF: f32 = 1000.0;
 /// keeps their crack but takes off the hiss, at [`STONE_GAIN`] so the shower of them stays under the engine.
 const STONE_CUTOFF: f32 = 2500.0;
 const STONE_GAIN: f32 = 0.6;
-/// In the rally cabin (`crate::cabin`) the exhaust's pops, the blow-off and the gear changes come through the floor too:
-/// the samples are as heard beside the car, and in the recorded cabins they are thuds with little over 2 kHz.
+/// In the rally cabin (`crate::cabin`) the blow-off and the dog rings come through the floor too: the samples are as heard
+/// beside the car. The exhaust's pops and the gear changes are the cabin's own hits ([`Mixer::knock`]).
 const THROUGH_FLOOR: f32 = 900.0;
 /// In the car the verge's loops (`crate::verge`) come through the shell duller than the stones, a [`VERGE_CUTOFF`]
 /// low-pass at [`VERGE_GAIN`] (ours): they are hiss (the patter has 78 % of its energy above 5 kHz), of which the
@@ -595,9 +595,21 @@ impl Mixer {
         self.inside.then(|| OnePole::new(self.rate, CABIN_CUTOFF))
     }
 
-    /// The low-pass of a pop, a blow-off or a gear change in the rally cabin ([`THROUGH_FLOOR`]).
+    /// The low-pass of a blow-off or a dog ring in the rally cabin ([`THROUGH_FLOOR`]).
     fn through_floor(&self) -> Option<OnePole> {
         (self.inside && self.cabin.is_some()).then(|| OnePole::new(self.rate, THROUGH_FLOOR))
+    }
+
+    /// Whether `shot` is one the rally cabin makes itself instead of playing its sample, and then makes it.
+    fn knock(&mut self, shot: Shot, gain: f32) -> bool {
+        let (knock, place) = match shot {
+            Shot::ExhaustPop(_) | Shot::Pop(_) | Shot::Bang(_) => (Knock::Bang, Place::ExhaustPop),
+            Shot::GearChange => (Knock::Gear, Place::Flat),
+            _ => return false,
+        };
+        let gain = gain * self.placed(place) * self.volumes.shot(shot);
+        let cabin = self.cabin.as_mut().filter(|_| self.inside);
+        cabin.map(|c| c.knock(knock, gain)).is_some()
     }
 
     /// The in-car filter and gain of a new hit `shot` ([`CABIN_CUTOFF`], [`STONE_CUTOFF`]); outside none.
@@ -847,6 +859,9 @@ impl Mixer {
     /// `gain`; on the stage at `source`.
     fn shot(&mut self, shot: Shot, gain: f32, at: Option<f32>, source: Option<Source>) {
         let pick = self.rng.rand() as usize;
+        if self.knock(shot, gain) {
+            return;
+        }
         let (bank, index, place) = match shot {
             Shot::GearChange => (&self.banks.gear_changes, pick, None),
             Shot::Offroad(i) => (&self.banks.offroad, i, Some(Place::Offroad)),
@@ -885,7 +900,7 @@ impl Mixer {
             };
             let [pitch, vary_gain] =
                 if matches!(shot, Shot::Offroad(_) | Shot::Ranged(_)) { self.vary() } else { [1.0; 2] };
-            let low_pass = matches!(shot, Shot::GearChange | Shot::DogRing(_)).then(|| self.through_floor()).flatten();
+            let low_pass = matches!(shot, Shot::DogRing(_)).then(|| self.through_floor()).flatten();
             self.playing.push(Playing { pan, source, ranged, pitch, low_pass, ..Playing::new(wave, gain * vary_gain) });
             if ranged {
                 self.since_ranged = 0.0;
@@ -918,6 +933,9 @@ impl Mixer {
     /// Plays an effect at the car at `pitch`; a [`Repeat::Restart`] one stops the last of its kind, a
     /// [`Repeat::IfIdle`] one is skipped while the last plays.
     fn effect(&mut self, shot: Shot, gain: f32, pitch: f32, repeat: Repeat) {
+        if self.knock(shot, gain) {
+            return;
+        }
         let Some((bank, index, place, family)) = self.bank_of(shot) else {
             return self.shot(shot, gain, None, source(shot));
         };
@@ -1187,8 +1205,7 @@ impl Mixer {
         // Ours: the cabin's gears, road, body and stones, soloed with the loops, tyres, wheel and shots they stand for.
         if let Some(cabin) = &mut self.cabin {
             if cabin.render(len, [play[2], play[3], play[4], play[7]]) {
-                let places = (0..4).map(Source::Wheel).chain([Source::Gearbox]);
-                for (bus, source) in cabin.buses.iter().zip(places) {
+                for (bus, source) in cabin.buses.iter().zip(cabin::PLACES) {
                     let side = balance(cabin::side(source));
                     match &mut stage {
                         Some(stage) => stage.input(source, true, len).iter_mut().zip(bus).for_each(|(o, s)| *o += s),

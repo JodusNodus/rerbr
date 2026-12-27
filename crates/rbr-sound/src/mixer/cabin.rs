@@ -134,15 +134,69 @@ impl Hiss {
     }
 }
 
-/// The sheet metal under and round a wheel: too many modes to tell apart, so a hit on it is a click and noise that dies
-/// away, faster the higher it is. The bands it rings in, Hz, and the seconds each takes to a tenth of its power.
-const PLATE: [(f32, f32); 5] = [(300.0, 0.022), (620.0, 0.016), (1250.0, 0.011), (2500.0, 0.008), (4800.0, 0.005)];
-const PLATE_Q: f32 = 1.1;
-/// How loud each rings: a floor panel is too small to be loud low down, and the top is lost on the way in.
-const PLATE_SHARE: [f32; 5] = [0.35, 0.9, 1.0, 0.9, 0.35];
-/// The click's own band, Hz, and its peak against the ringing's.
-const CLICK: f32 = 2300.0;
-const CLICK_SHARE: f32 = 1.6;
+/// Something that rings when it is hit: too many modes to tell apart, so a hit is a click and noise that dies away in
+/// bands.
+#[derive(Debug)]
+struct Metal {
+    /// Each band's middle, Hz, the seconds it takes to a tenth of its power, and how loud it rings.
+    rings: [(f32, f32, f32); 5],
+    /// How narrow the bands are.
+    q: f32,
+    /// The click's own band, Hz, and its peak against the ringing's.
+    click: (f32, f32),
+    /// Where the top falls off on the way in, Hz.
+    top: f32,
+}
+
+/// The floor and the arches round a wheel: a panel is too small to be loud low down, and the top is lost on the way in.
+const PLATE: Metal = Metal {
+    rings: [
+        (300.0, 0.022, 0.35),
+        (620.0, 0.016, 0.9),
+        (1250.0, 0.011, 1.0),
+        (2500.0, 0.008, 0.9),
+        (4800.0, 0.005, 0.35),
+    ],
+    q: 1.1,
+    click: (2300.0, 1.6),
+    top: TOP,
+};
+/// The exhaust with a bang in it, through the floor: in the recorded cabins loudest at 500 Hz, little under 200 Hz, and
+/// gone in 30 to 40 ms.
+const EXHAUST: Metal = Metal {
+    rings: [
+        (250.0, 0.036, 0.35),
+        (500.0, 0.036, 1.0),
+        (1000.0, 0.034, 0.22),
+        (2000.0, 0.026, 0.18),
+        (4000.0, 0.014, 0.1),
+    ],
+    q: 2.5,
+    click: (400.0, 0.3),
+    top: 1900.0,
+};
+/// The gearbox as the dogs meet: a dull knock beside the driver.
+const CASING: Metal = Metal {
+    rings: [(160.0, 0.045, 0.6), (400.0, 0.03, 1.0), (900.0, 0.018, 0.7), (2100.0, 0.011, 0.45), (4200.0, 0.007, 0.2)],
+    q: 1.5,
+    click: (1200.0, 1.0),
+    top: TOP,
+};
+/// A hit on something by the mixer's one-shots ([`Cabin::knock`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Knock {
+    /// A pop or a bang in the exhaust.
+    Bang,
+    /// A gear going in.
+    Gear,
+}
+/// Their peaks at a gain of 1, dB in the mix; a bang's own size differs by up to [`BANG_SPREAD`] (as an exponent).
+const BANG: f32 = -8.0;
+const BANG_SPREAD: f32 = 0.45;
+const GEAR: f32 = -17.0;
+/// A gear's shunt through the body, as a strut's change, m/s.
+const SHUNT: f32 = 0.35;
+
 /// Hits a second at one wheel on loose ground at [`ROAD_SPEED`], from the smallest that count up; a slide throws more
 /// ([`THROWN`] for each m/s), snow a few of its ice.
 const STONES: f32 = 55.0;
@@ -156,42 +210,45 @@ const BIGGEST: f32 = 20.0;
 /// A stone touches the metal for this long, seconds: the smallest and the biggest.
 const TOUCH: [f32; 2] = [0.00006, 0.00035];
 
-/// A wheel's sheet metal ([`PLATE`]).
+/// A [`Metal`] and what still rings in it.
 #[derive(Debug, Clone)]
-struct Plate {
+struct Struck {
+    metal: &'static Metal,
     noise: Noise,
-    bands: [Biquad; PLATE.len()],
+    bands: [Biquad; 5],
     /// How loud each band rings now, and what is left of it a sample later.
-    ringing: [f32; PLATE.len()],
-    fade: [f32; PLATE.len()],
+    ringing: [f32; 5],
+    fade: [f32; 5],
     click: Biquad,
     push: f32,
     top: Biquad,
 }
 
-impl Plate {
-    fn new(rate: f32, seed: u32) -> Plate {
-        Plate {
+impl Struck {
+    fn new(rate: f32, metal: &'static Metal, seed: u32) -> Struck {
+        Struck {
+            metal,
             noise: Noise(seed),
-            bands: PLATE.map(|(hz, _)| Biquad::noise_band(rate, hz, PLATE_Q)),
-            ringing: [0.0; PLATE.len()],
+            bands: metal.rings.map(|(hz, ..)| Biquad::noise_band(rate, hz, metal.q)),
+            ringing: [0.0; 5],
             // A tenth of the power is a time constant of ln(10) / 2.
-            fade: PLATE.map(|(_, ring)| (-std::f32::consts::LN_10 / 2.0 / (ring * rate)).exp()),
-            click: Biquad::click(rate, CLICK),
-            top: Biquad::low_pass(rate, TOP, 0.7),
+            fade: metal.rings.map(|(_, ring, _)| (-std::f32::consts::LN_10 / 2.0 / (ring * rate)).exp()),
+            click: Biquad::click(rate, metal.click.0),
+            top: Biquad::low_pass(rate, metal.top, 0.7),
             push: 0.0,
         }
     }
 
-    /// A stone hits it: `peak` as heard, `touch` seconds on it.
+    /// Something hits it: `peak` as heard, `touch` seconds on it.
     fn hit(&mut self, peak: f32, touch: f32) {
         // The spectrum of a push this long.
         let push = |hz: f32| 1.0 / (1.0 + (2.5 * hz * touch).powi(2));
-        for ((ringing, (hz, _)), share) in self.ringing.iter_mut().zip(PLATE).zip(PLATE_SHARE) {
+        for (ringing, (hz, _, share)) in self.ringing.iter_mut().zip(self.metal.rings) {
             let spot = 0.6 + 0.4 * self.noise.next();
             *ringing = (*ringing * *ringing + (peak * push(hz) * share * spot).powi(2)).sqrt();
         }
-        self.push += peak * push(CLICK) * CLICK_SHARE * self.noise.next().signum();
+        let (hz, share) = self.metal.click;
+        self.push += peak * push(hz) * share * self.noise.next().signum();
     }
 
     fn next(&mut self) -> f32 {
@@ -261,7 +318,7 @@ impl Gears {
 #[derive(Debug, Clone)]
 struct Corner {
     road: Hiss,
-    plate: Plate,
+    plate: Struck,
     noise: Noise,
     body: [Biquad; BODY.len()],
     /// Hits a second now, samples to the next, and the strut's last velocity and the push waiting.
@@ -281,7 +338,11 @@ pub(crate) fn side(source: Source) -> f32 {
     }
 }
 
-/// Which parts of it play ([`Cabin::render`]): the gears, the road and the air, the body, the stones.
+/// Where each of [`Cabin::buses`] is made.
+pub(crate) const PLACES: [Source; 6] =
+    [Source::Wheel(0), Source::Wheel(1), Source::Wheel(2), Source::Wheel(3), Source::Gearbox, Source::Exhaust];
+
+/// Which parts of it play ([`Cabin::render`]): the gears, the road and the air, the body, the stones and other hits.
 pub(crate) type Parts = [bool; 4];
 
 #[derive(Debug, Clone)]
@@ -290,12 +351,15 @@ pub(crate) struct Cabin {
     corners: [Corner; 4],
     wind: Hiss,
     gears: [Gears; 2],
+    exhaust: Struck,
+    casing: Struck,
     /// Heard in the car only.
     inside: Gain,
     /// The player's options for the engine and the tyres.
     volumes: [f32; 2],
-    /// The last block, a wheel and then the gears each their own, and the air, which is all round the driver.
-    pub buses: [Vec<f32>; 5],
+    /// The last block, the wheels, the gears and the exhaust each their own ([`PLACES`]), and the air, which is all round
+    /// the driver.
+    pub buses: [Vec<f32>; PLACES.len()],
     pub air: Vec<f32>,
 }
 
@@ -304,7 +368,7 @@ impl Cabin {
         let rate = rate as f32;
         let corner = |k: u32| Corner {
             road: Hiss::new(rate, 0x1f2e_3d01 + 7919 * k),
-            plate: Plate::new(rate, 0x51ab_3c01 + 977 * k),
+            plate: Struck::new(rate, &PLATE, 0x51ab_3c01 + 977 * k),
             body: BODY.map(|(hz, ring, _)| {
                 let q = std::f32::consts::PI * hz * ring * 2.0 / std::f32::consts::LN_10;
                 Biquad::noise_band(rate, hz, q)
@@ -320,6 +384,8 @@ impl Cabin {
             corners: [0, 1, 2, 3].map(corner),
             wind: Hiss::new(rate, 0x6b8b_4567),
             gears: Default::default(),
+            exhaust: Struck::new(rate, &EXHAUST, 0x0d15_ea5e),
+            casing: Struck::new(rate, &CASING, 0x5eed_0cab),
             inside: Gain::default(),
             volumes: [1.0; 2],
             buses: Default::default(),
@@ -342,8 +408,22 @@ impl Cabin {
         }
     }
 
+    /// A one-shot of the mixer's, `gain` with its option in it.
+    pub(crate) fn knock(&mut self, knock: Knock, gain: f32) {
+        match knock {
+            Knock::Bang => {
+                let size = (BANG_SPREAD * self.exhaust.noise.next()).exp();
+                self.exhaust.hit(level(BANG) * gain * size, 0.0);
+            }
+            Knock::Gear => {
+                self.casing.hit(level(GEAR) * gain, TOUCH[1]);
+                self.corners.iter_mut().for_each(|c| c.push += SHUNT * gain);
+            }
+        }
+    }
+
     /// The next `len` samples of its `parts` into [`Cabin::buses`] and [`Cabin::air`]; false when it is silent.
-    pub(crate) fn render(&mut self, len: usize, [gears, road, body, stones]: Parts) -> bool {
+    pub(crate) fn render(&mut self, len: usize, [gears, road, body, hits]: Parts) -> bool {
         if self.inside.target == 0.0 && self.inside.now < 1e-4 {
             return false;
         }
@@ -357,10 +437,11 @@ impl Cabin {
             let inside = self.inside.next(k);
             for (corner, bus) in self.corners.iter_mut().zip(&mut self.buses) {
                 let [r, b, s] = corner.next(k, patch, self.rate);
-                bus[i] = (r * on(road) + b * on(body) + s * on(stones)) * inside * tyres;
+                bus[i] = (r * on(road) + b * on(body) + s * on(hits)) * inside * tyres;
             }
             let whine: f32 = self.gears.iter_mut().map(|g| g.next(k, self.rate)).sum();
-            self.buses[4][i] = whine * on(gears) * inside * engine;
+            self.buses[4][i] = (whine * on(gears) * engine + self.casing.next() * on(hits)) * inside;
+            self.buses[5][i] = self.exhaust.next() * on(hits) * inside;
             self.air[i] = self.wind.next(k, patch) * on(road) * inside * tyres;
         }
         true
@@ -466,6 +547,38 @@ mod tests {
         let rises = whine.windows(2).filter(|w| w[0] < 0.0 && w[1] >= 0.0).count();
         assert!((1495..=1505).contains(&rises), "{rises}");
         assert!((db(&whine) - GEARS[0]).abs() < 1.5, "{}", db(&whine));
+    }
+
+    /// A bang rings at its place alone, is loudest round 500 Hz, and is gone in a tenth of a second.
+    #[test]
+    fn a_bang_rings_through_the_floor() {
+        let mut cabin = Cabin::new(RATE);
+        cabin.step(Some(Step::default()), [1.0; 2]);
+        cabin.render(4410, ALL);
+        cabin.knock(Knock::Bang, 1.0);
+        cabin.render(RATE as usize / 5, ALL);
+        let bang = &cabin.buses[5];
+        assert!(db(&bang[..1323]) > -20.0, "{}", db(&bang[..1323]));
+        assert!(db(&bang[4410..]) < db(&bang[..1323]) - 20.0);
+        let octave = |hz: f32| {
+            let mut band = Biquad::noise_band(RATE as f32, hz, 5.0);
+            db(&bang[..2205].iter().map(|s| band.run(*s)).collect::<Vec<_>>())
+        };
+        let [low, middle, high] = [125.0, 500.0, 2000.0].map(octave);
+        assert!(middle > low + 6.0 && middle > high + 6.0, "{low} {middle} {high}");
+        assert!(cabin.buses[..5].iter().all(|b| db(b) < -60.0));
+    }
+
+    /// A gear going in knocks in its casing and shakes the body.
+    #[test]
+    fn a_gear_knocks_and_shunts() {
+        let mut cabin = Cabin::new(RATE);
+        cabin.step(Some(Step::default()), [1.0; 2]);
+        cabin.render(4410, ALL);
+        cabin.knock(Knock::Gear, 1.0);
+        cabin.render(2205, ALL);
+        assert!(db(&cabin.buses[4]) > -40.0 && db(&cabin.buses[0]) > -60.0);
+        assert!(db(&cabin.buses[5]) < -100.0);
     }
 
     /// A strut's jolt thumps low and dies away.

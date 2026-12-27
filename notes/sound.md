@@ -62,7 +62,7 @@ Off unless the launcher's Graphics & sound page sets Rally cabin sound (`cabin_s
 off, the mix is byte-identical (ten drives). In the car only; a replay plays with the launcher's choice now. Not judged by ear.
 
 What it is measured against: 73 onboards (gravel, tarmac, snow; Rally1 to historics; cabin, helmet and broadcast microphones), kept
-and measured in `~/rerbr-dev/references/onboards` (`corpus.tsv`, `scan.py`, `compare.py`, `orders.py`, `stones.py`), never shipped.
+and measured in `~/rerbr-dev/references/onboards` (`corpus.tsv`; `scan.py`, `compare.py`, `orders.py`, `stones.py`, `bangs.py`, `shifts.py`), never shipped.
 Their co-driver's words are left out of the numbers. A camera levels its own gain and rolls off over 8 kHz, so levels over time and
 the top octave are not copied.
 
@@ -83,7 +83,11 @@ cars' road and wind too; the tyre loops added it again, as loud as the engine fr
   among many small (ten times rarer for 10 dB louder; a clear gravel cabin has 7 to 20 a second 6 dB over its floor, ours 8 to 10),
   each a click and noise that dies in 5 to 22 ms. Body: a strut's jolts on five modes from 41 to 176 Hz.
 - These stand for 1.02's whine, tyre loops, rumble, wheel stones and wind, which `cabin::mute` turns off; the squeal stays at a tenth.
-  Pops, the blow-off and gear changes come through a 900 Hz low-pass.
+  The blow-off and the dog rings come through a 900 Hz low-pass.
+- The exhaust's pops and bangs and the gear changes are hits of the same kind as a stone's (`mixer/cabin.rs` `EXHAUST`, `CASING`),
+  when and as loud as the models ask. A bang in four cabins with clear ones is loudest at 500 Hz, 8 to 11 dB less at 250 Hz, 12 to
+  15 at 2 kHz, over in 28 to 42 ms; the samples were loudest from 125 to 500 Hz and over in 6 to 14 ms, ours now 0, -8 to -11, -11 to
+  -14 dB and 24 to 44 ms. An upshift (9 clips, 4 to 26 shifts each) is a dip of 3 to 7 dB from 500 Hz to 1 kHz for 0.2 s with small knocks.
 - Fixed resonances do not work here: stones on 32 fixed modes, and a room of four short delay lines, both left standing whistles at 2 to
   6 kHz that no recording has.
 - Cost: the mixer from 12-16 to 23-28 ms a second of audio. With positional sound the wheels and gears play from their places.
