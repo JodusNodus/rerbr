@@ -328,6 +328,14 @@ fn lamp_light(world: vec3<f32>, ray: vec3<f32>, air: f32, extinction: f32) -> ve
 @group(0) @binding(10) var sky_aerial_table: texture_3d<f32>;
 @group(0) @binding(11) var sky_aerial_shade: texture_3d<f32>;
 
+// `c` as the lit map keeps it: within a half float, and 0 where it is not a finite number (by its bits: compilers may
+// drop `x != x`). The map is the next frame's history, where one froxel's NaN stayed and the filtering spread it over
+// the whole view (black, issue 38).
+fn kept(c: vec4<f32>) -> vec4<f32> {
+    let exponent = vec4<u32>(0x7f800000u);
+    return min(select(c, vec4<f32>(0.0), (bitcast<vec4<u32>>(c) & exponent) == exponent), vec4<f32>(65504.0));
+}
+
 // Lights one froxel: the height fog's medium and the dust in it, by the sun through its shadows, the sky's ambient
 // and the lamps, blended with the reprojected history against the jittered slices' banding.
 @compute @workgroup_size(4, 4, 4)
@@ -403,8 +411,8 @@ fn cs_light(@builtin(global_invocation_id) id: vec3<u32>) {
             }
         }
     }
-    textureStore(lit_map, id, air_lit);
-    textureStore(lit_map, vec3<u32>(id.xy, id.z + VOLUME_SLICES), own_lit);
+    textureStore(lit_map, id, kept(air_lit));
+    textureStore(lit_map, vec3<u32>(id.xy, id.z + VOLUME_SLICES), kept(own_lit));
 }
 
 // The composite and the soft particles integrate these lit froxels front-to-back themselves, each to its own
