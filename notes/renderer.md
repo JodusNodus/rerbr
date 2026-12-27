@@ -446,6 +446,12 @@ geometry `triple::Curved`, warp `curved` (`curved.wgsl`). User doc `docs/screens
   `z*` atlases, past the upscaler's cap). Load 63-72 ms (52M, 417O); scene pass 1080p 417O rain fly-by 2.74 to 2.84
   ms (golden fly-by, 580 chase and 1440p similar; `RERBR_NO_TERRAIN_DETAIL` A/B). The windows are found over the
   load's threads (2026-10-31): 580's 0.51 s to about 0.05.
+  A window lies on what the near ground shows of the texture (2026-12-27, discussion #27; `ground_use`): each part by the
+  ground's area it lies on, upright faces (signs, walls) left out, a part under a tenth of the mean cell's area counting
+  less (a painted box laid down once, 72 to 86), windows wholly shown first; a texture on upright faces alone has none.
+  Before, the sharpest part of a retail atlas won, shown or not: 63 Diamond Creek tiled its start and finish signs
+  over the road, 10 to 15 crossed-out leftovers (lines over the snow; 12 dark bands from the atlas's black), 73 a
+  house. Search 0.16 s on 580 and 621 (up to 640000 ground triangles on one texture), 15 ms on 63.
 - Ground relief (ours, 2026-12-12; `relief` in `terrain_detail.wgsl`, `relief.rs`; `--enhance relief`, in `all`,
   the launcher's "Road surface relief", `road_relief`, on but in the Low preset: user decision 2026-12-13; off
   byte-identical: Pirttikulma night chase against main's build, 532 cockpit): the near road
