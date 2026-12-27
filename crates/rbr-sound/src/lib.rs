@@ -131,6 +131,7 @@ pub struct Models {
     pub cues: Option<Cues>,
     /// The car sounds as a rally cabin (ours, experimental, [`cabin`]).
     pub cabin: bool,
+    idle: cabin::idle::Idle,
     /// The car's engine by its spec, whose limiter the rally cabin's sound has; `None` without one.
     pub engine: Option<default_bank::EngineParams>,
     /// The frame's context ([`Models::set_context`]).
@@ -172,6 +173,7 @@ impl Models {
             fmod: None,
             cues: (!bank.extras.is_empty()).then(Cues::default),
             cabin: false,
+            idle: cabin::idle::Idle::default(),
             engine: None,
             context: Context::default(),
             rng: Rng::new(0x51d2),
@@ -263,7 +265,9 @@ impl Models {
             // NGP sends the daemon its block in app states 1 and 8 only, not in the start orbit (app state 10), where the
             // HUD's countdown has not started.
             let sent = !inputs.countdown.is_some_and(|c| c >= rbr_gameplay::race_clock::COUNTDOWN);
-            out.extend(fmod.step(inputs, scene, stopped, sent));
+            let idling = self.engine.as_ref().filter(|_| self.cabin && fmod.in_step);
+            let heard = idling.map(|e| Inputs { sound: self.idle.step(sound, e.idle_rpm, STEP), ..inputs.clone() });
+            out.extend(fmod.step(heard.as_ref().unwrap_or(inputs), scene, stopped, sent));
         }
         if self.cabin {
             if inside {

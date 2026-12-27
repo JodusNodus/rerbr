@@ -4,6 +4,7 @@
 //! `cabin`) in place of the samples 1.02 loops for them. From outside the mixer's `open` takes the same step. Pure.
 
 pub(crate) mod engine;
+pub(crate) mod idle;
 
 use rbr_engine::ecu;
 use rbr_recording::sound::{NgpSound, Sound};
