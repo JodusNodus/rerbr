@@ -2,7 +2,7 @@
 # Prints the folder of the checks' car (docs/cars.md, "The checks' car"): the published pack data/checks-car.txt names,
 # downloaded, checked and unpacked once into ~/.cache/rerbr/checks-car ($XDG_CACHE_HOME's when set), which every
 # checkout shares. $RERBR_CHECKS_CAR names another car folder in its place. The Rust tests find the same folder
-# (rbr_car_spec::fixture). Needs curl and unzip.
+# (rbr_car_spec::fixture). Needs curl, and unzip or, on Windows, PowerShell.
 # Usage: scripts/checks-car.sh
 set -euo pipefail
 if [ -n "${RERBR_CHECKS_CAR:-}" ]; then
@@ -23,7 +23,11 @@ if [ ! -d "$to" ]; then
     trap 'rm -rf "$new"' EXIT
     curl -fL --retry 3 --progress-bar -o "$new/pack.zip" "$(field url)"
     echo "$(field sha256)  $new/pack.zip" | $sha -c - >&2
-    unzip -q "$new/pack.zip" -d "$new/car"
+    if command -v unzip >/dev/null; then
+        unzip -q "$new/pack.zip" -d "$new/car"
+    else # Git Bash on Windows, as scripts/package.sh
+        powershell -NoProfile -Command "Expand-Archive -Path '$(cygpath -w "$new/pack.zip")' -DestinationPath '$(cygpath -w "$new/car")'"
+    fi
     # Another checkout may have fetched it meanwhile: its copy is the same.
     [ -d "$to" ] || mv "$new/car" "$to"
 fi

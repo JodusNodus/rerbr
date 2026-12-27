@@ -4,7 +4,7 @@
 //! `rbr-gameplay/README.md` (git 9c28c0b8); the arithmetic is the asm's (f32 at each operation, the order of the operands as compiled).
 
 use crate::ini::Ini;
-use crate::steering::Steering;
+use crate::steering::{Rates, Steering, Stick, STICK_CELL};
 use rbr_formats::saves::profile::{FilterCell, FilterChannel, InputFilter};
 
 /// Channels: 0 steering (raw +0x14), then 1 to 4 (raw +0x18, +0x1c, +0x20, +0x24).
@@ -209,6 +209,17 @@ fn sin_60() -> f32 {
 /// otherwise the input is 0. The payload's second vector (`GetDir`) is stored by the original and not read here.
 pub fn notify_a(speed: f32, vector: [f32; 4]) -> f32 {
     let speed = if speed <= 0.0 { 0.0 - speed } else { speed };
+    let Some(x) = sideways_share(vector) else { return 0.0 };
+    let mut across = x / sin_60();
+    if across <= 0.0 {
+        across = 0.0 - across;
+    }
+    let across = if 0.0 <= across { across.min(1.0) } else { 0.0 };
+    (1.0 - across) * speed
+}
+
+/// Signed horizontal sine of slip, with the original NotifyA direction and length checks.
+fn sideways_share(vector: [f32; 4]) -> Option<f32> {
     let [x, y, ..] = vector;
     let z = 0.0_f32;
     let length = ((x * x + y * y) + z * z).sqrt();
@@ -216,15 +227,10 @@ pub fn notify_a(speed: f32, vector: [f32; 4]) -> f32 {
         let scale = 1.0 / length;
         let (x, y) = (scale * x, scale * y);
         if y < 0.0 {
-            let mut across = x / sin_60();
-            if across <= 0.0 {
-                across = 0.0 - across;
-            }
-            let across = if 0.0 <= across { across.min(1.0) } else { 0.0 };
-            return (1.0 - across) * speed;
+            return Some(x);
         }
     }
-    0.0
+    None
 }
 
 /// `E16Filter::Step` (0x48af90) for one channel: the target `a`, the previous output `b`, the step `dt`, and the speed
@@ -248,26 +254,31 @@ pub fn step(cell: &Cell, a: f32, b: f32, dt: f32, speed: f32) -> f32 {
         scale = speed_scale(speed, cell.fade, cell.fade_speed);
         a = (a * scale).clamp(-1.0, 1.0);
     }
-    if cell.rise == 0.0 && cell.fall == 0.0 {
+    step_rates(Rates { rise: cell.rise, fall: cell.fall }, a, b, dt, scale, sign)
+}
+
+/// [`step`]'s rise and fall limits, both scaled by `scale`, towards the target `a` of sign `sign`.
+fn step_rates(rates: Rates, a: f32, b: f32, dt: f32, scale: f32, sign: f32) -> f32 {
+    if rates.rise == 0.0 && rates.fall == 0.0 {
         return a;
     }
     let (mut a, b) = if sign < 0.0 { (0.0 - a, 0.0 - b) } else { (a, b) };
     if b <= a {
         if b >= 0.0 {
-            if b < a && cell.rise != 0.0 {
-                let up = cell.rise * scale * dt + b;
+            if b < a && rates.rise != 0.0 {
+                let up = rates.rise * scale * dt + b;
                 if up < a {
                     a = up;
                 }
             }
-        } else if cell.fall != 0.0 {
-            a = cell.fall * scale * dt + b;
+        } else if rates.fall != 0.0 {
+            a = rates.fall * scale * dt + b;
             if a >= 0.0 {
                 a = 0.0;
             }
         }
-    } else if cell.fall != 0.0 {
-        let down = b - cell.fall * scale * dt;
+    } else if rates.fall != 0.0 {
+        let down = b - rates.fall * scale * dt;
         if a < down {
             a = down;
         }
@@ -345,14 +356,27 @@ pub struct Filter {
     flags: u32,
     input: Raw,
     prev: [f32; CHANNELS],
+    /// Magnitude at the start of an uninterrupted stick return, before the lock can shrink.
+    return_from: f32,
     speed: f32,
+    /// The car's forward speed and body-frame velocity vector, for the stick's fade and slip release.
+    motion: Option<(f32, [f32; 4])>,
     /// Ours beside the grid for the steering channel (`crate::steering`); the default leaves the grid's.
     steering: Steering,
 }
 
 impl Filter {
     pub fn new(grid: Grid) -> Self {
-        Self { grid, flags: 0, input: Raw::default(), prev: [0.0; CHANNELS], speed: 0.0, steering: Steering::default() }
+        Self {
+            grid,
+            flags: 0,
+            input: Raw::default(),
+            prev: [0.0; CHANNELS],
+            return_from: 0.0,
+            speed: 0.0,
+            motion: None,
+            steering: Steering::default(),
+        }
     }
 
     /// The filter with ours for the steering channel ([`Steering::steer`]).
@@ -376,15 +400,27 @@ impl Filter {
         self.speed = speed;
     }
 
+    /// The car's forward speed and body-frame velocity vector (`notify_a_speed` clamped at 0, `notify_a_vector`),
+    /// used for the stick's speed fade and slip release.
+    pub fn set_motion(&mut self, motion: Option<(f32, [f32; 4])>) {
+        self.motion = motion;
+    }
+
     /// `E16Filter::Tic` (0x48c500): filters every channel once from its raw value and its last output, and clears the
     /// accumulated flags. `dt` is the physics step (`MaxTimeStep`).
     pub fn tic(&mut self, dt: f32) -> Filtered {
-        let channels: [f32; CHANNELS] = std::array::from_fn(|i| {
-            let (cell, a) = match i {
-                0 => self.steering.steer(self.grid.select[0], self.grid.cell(0), self.input.channels[0], self.speed),
-                _ => (*self.grid.cell(i), self.input.channels[i]),
-            };
-            step(&cell, a, self.prev[i], dt, self.speed)
+        let stick = self.steering.stick.filter(|s| !s.legacy && self.grid.select[0] == STICK_CELL);
+        let (steered, return_from) = match stick {
+            Some(stick) => self.step_stick(stick, dt),
+            None => {
+                let (cell, a) =
+                    self.steering.steer(self.grid.select[0], self.grid.cell(0), self.input.channels[0], self.speed);
+                (step(&cell, a, self.prev[0], dt, self.speed), 0.0)
+            }
+        };
+        let channels = std::array::from_fn(|i| match i {
+            0 => steered,
+            _ => step(self.grid.cell(i), self.input.channels[i], self.prev[i], dt, self.speed),
         });
         let out = Filtered {
             flags: self.flags,
@@ -393,9 +429,29 @@ impl Filter {
             channels,
             gear: self.input.gear,
         };
+        self.return_from = return_from;
         self.prev = channels;
         self.flags = 0;
         out
+    }
+
+    /// The stick's step ([`Stick::response`]): the output, and the magnitude its return started from while it lasts.
+    /// The target is taken again on every tick, as speed and slip move it under a held stick.
+    fn step_stick(&self, stick: Stick, dt: f32) -> (f32, f32) {
+        let (forward, sideways) = match self.motion {
+            Some((speed, vector)) => (speed, sideways_share(vector).unwrap_or(1.0).abs()),
+            None => (self.speed, 0.0),
+        };
+        let response = stick.response(forward, sideways);
+        let (target, prev) = (response.target(self.input.channels[0]), self.prev[0]);
+        let sign = target.signum();
+        // When a slide ends, the new lock can be much smaller than the steering already applied. The rate keeps the
+        // magnitude the return started from until it reaches the target or the centre: taken from the shrinking
+        // output, it would slow the return every tick.
+        let returning = prev * sign < 0.0 || target.abs() < prev.abs();
+        let from = if returning { self.return_from.max(prev.abs()) } else { 0.0 };
+        let out = step_rates(stick.rates, target, prev, dt, response.lock.max(from), sign);
+        (out, if out == target || out == 0.0 { 0.0 } else { from })
     }
 }
 
@@ -440,7 +496,8 @@ mod tests {
     fn inactive_or_unchanged_passes_the_raw_value() {
         let c = Cell { active: false, rise: 3.0, ..Cell::INITIAL };
         assert_eq!(step(&c, 0.4, 0.0, 0.007, 0.0), 0.4);
-        assert_eq!(step(&cell(), 0.4, 0.4, 0.007, 0.0), 0.4);
+        let faded = Cell { fade: 0.5, fade_speed: 27.0, ..cell() };
+        assert_eq!(step(&faded, 0.4, 0.4, 0.007, 27.0), 0.4);
     }
 
     #[test]
