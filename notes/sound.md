@@ -87,7 +87,7 @@ cars' road and wind too; the tyre loops added it again, as loud as the engine fr
   is under 120 Hz, so the low modes are not measured). Our struts jump by 0.5 m/s in 20 ms 1.3 to 2.4 times a second on gravel.
 - Snow: a ground whose first material is snow is all snow here. 1.02's table has its Arctic road at an eighth of snow and the rest gravel
   (its loops' blend), which threw a gravel road's stones on it. On two Arctic drives of the autopilot (205, Sierra) the noise under the
-  engine is -14 -13 -15 -17 -23 dB at 250 Hz to 4 kHz, in 11 snow clips -14 -12 -11 -15 -21. Ice hits at 0.3 of the stones' rate: the clips
+  engine is -14 -12 -13 -16 -22 dB at 250 Hz to 4 kHz, in 11 snow clips -13 -11 -11 -15 -21. Ice hits at 0.3 of the stones' rate: the clips
   have 8.7 hits a second at the median, tarmac 5.7, gravel 9.9.
 - These stand for 1.02's whine, tyre loops, rumble, wheel stones and wind, which `cabin::mute` turns off; the squeal stays at a tenth,
   the turbo's whistle and blow-off at a third (6 turbo cabins have a thin line over 4 kHz at most and no flutter on a lift, only
@@ -100,6 +100,9 @@ cars' road and wind too; the tyre loops added it again, as loud as the engine fr
 - Fixed resonances do not work here: stones on 32 fixed modes, and a room of four short delay lines, both left standing whistles at 2 to
   6 kHz that no recording has.
 - The engine and what is synthesised are raised by 1.5 dB (`cabin::RAISED`), as four drives came out 1.0 to 2.2 LU under the game's sound.
+- Off the throttle our loops are raised 3 dB more (`cabin/engine.rs` `OVERRUN`, not the idle): 24 clips lose 0.5 dB in the 0.3 s after the
+  driver lifts to brake (`lifts.py`, only where the engine's lines are clear), our four drives lost 3, now 1. Not all the way, as a camera that
+  levels its gain may hide some of it. The four are now 0.1 to 0.6 LU under the game's sound.
 - The limiter (`mixer/cuts.rs`): our engine model drops single firings over the last 200 rpm (`rbr_engine::ecu::LIMITER_RANGE`) and at
   0.6 of the limit on a turbo car's launch, while the loops held a steady note (the Sierra's start: 3 s of it). The same share of
   firings is now taken out of our loops (at most 0.75), by the rule, not the model's own count; another's bank has its own limiter.

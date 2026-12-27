@@ -32,6 +32,10 @@ const OFF: Levels = Levels {
     tone: [f32::NAN, f32::NAN, f32::NAN, -14.0, -20.0, -27.0, -31.0, -38.0, -45.0, -55.0],
     noise: [-21.0, -18.0, -17.0, -18.0, -20.0, -27.0, -29.5, -34.0, -37.0, -46.0],
 };
+/// How much louder than the loops have it the engine is off the throttle, dB, and the rpm from which it is, which leaves
+/// the idle alone: a cabin hardly goes quiet when the driver lifts.
+const OVERRUN: f32 = 3.0;
+const OVERRUN_FROM: [f32; 2] = [2000.0, 3500.0];
 /// The most a band of the tone is raised, and lowered, as a gain; what is missing after that comes from [`pulses`].
 const TONE_RANGE: [f32; 2] = [0.6, 2.8];
 /// How sharp [`pulses`] are, how much each firing's differ, and the most firings a cycle has.
@@ -75,7 +79,8 @@ pub(crate) fn clear(wave: &Wave, cycles: usize, on: bool) -> Arc<Wave> {
         let missing = (want.powi(2) - (has * gain).powi(2)).max(0.0).sqrt();
         add(pulses, missing / quiet(rms(pulses)));
     }
-    let level = whole / rms(&out).max(1e-3) * 10f32.powf(super::RAISED / 20.0);
+    let raised = super::RAISED + if on { 0.0 } else { overrun(period, wave.rate) };
+    let level = whole / rms(&out).max(1e-3) * 10f32.powf(raised / 20.0);
     Arc::new(Wave { rate: wave.rate, samples: out.iter().map(|s| s * level).collect() })
 }
 
@@ -111,6 +116,13 @@ fn firing(cycle: &[f32]) -> usize {
         re * re + im * im
     };
     (1..=MOST_FIRES).max_by(|a, b| power(*a).total_cmp(&power(*b))).unwrap_or(1)
+}
+
+/// [`OVERRUN`] at the speed of a cycle `period` samples long, dB.
+fn overrun(period: f64, rate: u32) -> f32 {
+    let rpm = 120.0 * rate as f32 / period as f32;
+    let [from, full] = OVERRUN_FROM;
+    OVERRUN * ((rpm - from) / (full - from)).clamp(0.0, 1.0)
 }
 
 fn rms(x: &[f32]) -> f32 {
@@ -202,6 +214,17 @@ mod tests {
             sums[0].hypot(sums[1])
         };
         assert!(line(16) > 10.0 * line(15) && line(16) > 10.0 * line(14));
+    }
+
+    /// Off the throttle the loops are louder than they were, but not at idle.
+    #[test]
+    fn a_lift_leaves_the_idle_alone() {
+        let turning = |rpm: f64| overrun(120.0 * 44_100.0 / rpm, 44_100);
+        assert_eq!([900.0, 1900.0, 3600.0, 8000.0].map(turning), [0.0, 0.0, OVERRUN, OVERRUN]);
+        // 20 cycles a second are 2400 rpm.
+        let wave = loop_of(1.0);
+        let [on, off] = [true, false].map(|on| rms(&clear(&wave, 20, on).samples));
+        assert!((20.0 * (off / on).log10() - turning(2400.0)).abs() < 0.01);
     }
 
     #[test]
