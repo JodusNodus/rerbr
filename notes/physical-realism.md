@@ -46,7 +46,7 @@ all-terrain tyre, so the rig rows test the model's shape and the rally telemetry
 
 | Subsystem | State | Main evidence | Largest open item |
 | --- | --- | --- | --- |
-| Tyre on tarmac, force shape | 13 of 19 selected rig measurements in band (NGP 2) | TRL PPR496, MF sets, SAE 2020-01-0896 | Side force holds too high past the peak; aligning moment's load law |
+| Tyre on tarmac, force shape | 13 of 19 selected rig measurements in band (NGP 2) | TRL PPR496, MF sets, SAE 2020-01-0896 | No rally tyre measured; the side force under moderate braking |
 | Tyre on tarmac, level | Threshold stop 29.4 m, inside semi-slicks' 28.8-31.0 m (0.1.44) | Auto Bild tyre tests; [tyre-realism.md](tyre-realism.md) | No rally tyre measured |
 | Tyre on gravel, shape | Load exponent and saturation in band; below the pea-stone curve by design | Coutermarsh & Shoop, Krueger, Croft-White | No rally-tyre gravel curve at stage speed |
 | Tyre on gravel, level | Car 0.89-0.91 g against 0.93-1.15 g inferred | WRC Finland telemetry, stage times | Level set on the Experimental chassis, not re-derived on Physical |
@@ -414,7 +414,7 @@ Places where the model departs from a source or from NGP on purpose. Each should
 | Tread temperature does not act on gravel or snow force | The shear plane is in the soil | 0.1.21 |
 | Soft gravel tyre loses on dry gravel by its wear, not by a fixed 2.4 % | Direction sourced, size not | Owner, 2026-12-24 |
 | Damp gravel grips as dry | Sprinkled gravel measures at or above dry | Owner, 2026-11-09 |
-| Side force holds high past the peak on tarmac | No rolling-tyre data shows a locked wheel's fall | Owner, 2026-11-08 and 11-10 |
+| Side force on tarmac falls to 0.81 of the peak at 30° | Rolling tyres past the peak (`tyre-evidence.md` "The fall past the side peak"); it replaces the high hold of 2026-11-08 and 11-10 | Owner ("whatever is realistic"), 2026-12-26 |
 | Dry and wet tarmac tyres have separate wet-speed losses; two dry ones, soft and medium, differ by working window and wear; no hard one | The WRC allows two dry compounds; the makers publish windows, no grip or wear | Owner, 2026-12-13, 12-23 |
 | Peak friction does not move with pressure | Three published sets disagree in sign | 2026-12-17 |
 | Wear costs grip, softs wear 1.5 times as fast and overheated ones faster still, sizes guessed | No measurement on a rally tyre; without them the harder compounds have no use | Owner, 2026-12-24 |
@@ -446,7 +446,7 @@ Physical runs no NGP code, but these numbers came from NGP and no published repl
 3. No measured rally car: inertia, centre of gravity, roll gradient, damper curves, camber curves, aero coefficients.
 4. The heat split between rubber and gravel is from mechanism alone, and the rubber share follows the surface class,
    not the layer's depth. Firm 9 mm gravel has no temperature effect on force.
-5. Tarmac side force past the peak and under moderate braking is over its measured bands.
+5. Tarmac side force under moderate braking is over its measured band (0.94 against 0.86-0.92).
 6. The studded tyre's level on ice, and fresh or wet snow.
 7. Understeer gradient: 5.6 % of yaw gain unexplained; bump and roll steer unprobed.
 8. Engine part-load torque against road engines; no rally map to settle it.
