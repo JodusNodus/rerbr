@@ -1338,6 +1338,10 @@ Flat pads, 720 Hz, 80 km/h steering ramp, catalogue tyres unless stated; local d
 - Not the geometry: wheelbases, tracks, masses and weight splits agree with homologation and published figures mostly within
   1-2%. On eight spinning cars the CG 50 mm lower, 3% more front weight, 1.3 times the yaw inertia or 1.5 degrees of
   camber leaves 7, 5, 8 and 8 spinning.
+- After it, the gravel ramp (720 Hz, all 102 packs) spins ours / NGP: full 4WD 3 / 4 of 51 (28 before), FWD 0 / 0 of 29, RWD
+  22 / 22 of 22. The same on 0.1.48 with the new tyres and the bumps (flat pad, so none under the wheels), 2026-12-27; no
+  car spins on ours alone. Median peak g 4WD 0.931 / 0.899, FWD 0.894 / 0.866, RWD 0.915 / 0.860. Data in
+  `~/rerbr-dev/dive-0.1.48/`.
 
 ## Hull ride height (0.1.26)
 
