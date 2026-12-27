@@ -747,6 +747,8 @@ impl Tyre for Brush {
         if self.flat.as_ref().is_some_and(|f| f.kpa != f.built_kpa || f.tau != 0.0) {
             Tyre::set_deflation(self, 0.0);
         }
+        // The last drive's brake heat is not the new tyre's.
+        (self.rim_heat, self.rubber_share) = (0.0, 1.0);
         self.reset();
     }
 
@@ -1196,6 +1198,25 @@ mod tests {
         // A restart puts the tyre back at its own start.
         cold.renew();
         assert!((cold.tread_report().unwrap().tread - 20.0).abs() < 1e-9, "{:?}", cold.tread_report());
+    }
+
+    /// A restart is on new tyres, whatever the last drive's brakes heated: the first step after it is a new tyre's.
+    #[test]
+    fn a_renewed_tyre_steps_as_a_new_one() {
+        let ty = crate::catalogue::for_kind(0);
+        let tyre = || {
+            let built = ty.build(&ty.reference_size());
+            Brush::new(built.compound).with_thermal(built.thermal.unwrap())
+        };
+        let (mut new, mut driven) = (tyre(), tyre());
+        driven.rim_heat(5000.0);
+        settle(&mut driven, &rolling(25.0, 0.2), 2000);
+        driven.renew();
+        for _ in 0..3 {
+            let x = rolling(15.0, 0.05);
+            assert_eq!(format!("{:?}", new.contact(&x)), format!("{:?}", driven.contact(&x)));
+            assert_eq!(format!("{:?}", new.tread_report()), format!("{:?}", driven.tread_report()));
+        }
     }
 
     #[test]
