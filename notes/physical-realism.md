@@ -81,7 +81,8 @@ all-terrain tyre, so the rig rows test the model's shape and the rally telemetry
 - Between tarmac and a loose surface each carries its share of the load on its own law (until 0.1.46 a trace of gravel made
   the whole tyre a gravel one). Loose earth and grass shear in the soil, so the tread's temperature does not act there.
 - The ground under a wheel is the stage's mesh and NGP's bumps of its material, a sine along each axis, 0.5-5 mm at
-  0.35-0.8 m (since 0.1.48). NGP's values, no measured road. On the same car the load they add is 0.66-1.08 of NGP's, whose
+  0.35-0.8 m (since 0.1.48). NGP's values; their total is a graded to rough gravel road's roughness under 2 m, at one
+  wavelength instead of spread (`notes/data-hunt.md`). On the same car the load they add is 0.66-1.08 of NGP's, whose
   tyre is stiffer than measured ones ([physical-car.md](physical-car.md) "NGP's bumps").
 - Wet: a thin-film loss with speed from 60 km/h, partial hydroplaning by tread depth, and a damp level.
 
@@ -311,7 +312,8 @@ cars, no rally figure).
 | Steady yaw gain at 25 m/s | 0.0581 rad/s | 0.0454 rad/s |
 
 These test that the code does what its own geometry and tyre curves say. They do not test against a measured car:
-no rally car's inertia, centre of gravity, roll gradient, damper curve or camber curve is published.
+no rally car's inertia or roll gradient is published. Since 2026-12-27 there are a few single readings: the centre of
+gravity of a 208 R2 (0.51 m), one gravel damper on a dyno and a 208 R2's scanned front points (`notes/data-hunt.md`).
 
 The understeer gradient is twice the bicycle model's. Static camber and toe explain 0.16 deg/g. With the measured
 speed, roll steer and aligning moments added to the reference, the yaw gain is 5.6 % under it (0.1.12). A real
@@ -388,8 +390,8 @@ engine's part-load map is published except one WRC pedal map, which gives more t
 Checks: 0-100 km/h Polo R WRC 4.02 s against VW's claim of about 3.9 s at 200 kg less; Sport quattro 3.05 s against
 Audi's 3.1 s. Launch runs at the traction limit with the test driver's slip guard.
 
-Not found anywhere: the torque capacity of any active centre differential, rally differential ramp angles and
-preloads, a rally engine's inertia.
+Ramp angles and preloads of rally differentials and Mitsubishi's centre clutch (2000 N·m) are now held (`notes/data-hunt.md`);
+no measured lock, no other active centre's capacity and no rally engine's inertia.
 
 ## Aerodynamics
 
@@ -449,7 +451,8 @@ Physical runs no NGP code, but these numbers came from NGP and no published repl
 1. No measured rally tyre on any surface. Level comes from telemetry of whole cars, shape from road and track tyres.
 2. Gravel and snow levels were set on the Experimental chassis and carried over. Physical's own cars read 2-3 %
    under the inferred gravel band.
-3. No measured rally car: inertia, centre of gravity, roll gradient, damper curves, camber curves, aero coefficients.
+3. Almost no measured rally car: no inertia or roll gradient, single readings of the centre of gravity, a damper curve, a
+   camber curve and a wind tunnel sheet, each of a different car (`notes/data-hunt.md`).
 4. The heat split between rubber and gravel is from mechanism alone, and the rubber share follows the surface class,
    not the layer's depth. Firm 9 mm gravel has no temperature effect on force.
 5. Tarmac side force under moderate braking is over its measured band (0.94 against 0.86-0.92).

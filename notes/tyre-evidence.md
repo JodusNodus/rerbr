@@ -527,8 +527,8 @@ shear shape (scale 1.0 at fz0 = 4 kN).
 Research (2026-11-08); raw files outside the repository, derived figures per drive in `data/rally-telemetry-gravel.csv`,
 `harness/rally_gg.py` (definitions in its docstring).
 
-- Data: WRC+ merged telemetry as RallyDataJunkie republished it (the code MIT, the data with no stated licence; no
-  feed after 2021). `df_telemetrymergeddata_SS<n>_<driver>.csv`: 10 Hz (15 % of steps 0.2 s), rows newest first;
+- Data: WRC+ merged telemetry as RallyDataJunkie republished it (the code MIT, the data with no stated licence; 2022 and
+  2023 to the Safari in June since found, item "Braking against slip, 2022-23" below). `df_telemetrymergeddata_SS<n>_<driver>.csv`: 10 Hz (15 % of steps 0.2 s), rows newest first;
   `speed` km/h (integrates to the GPS path within 0.3 %), `accx` lateral +left and `accy` longitudinal
   +deceleration, both read as 0.01 g (inferred), `brk`/`throttle` 0-100, `rpm`, `gear`, `kms` 0.1 km, GPS. Single
   samples reach 10 g (a 3-sample median takes them out). Used: Rally Finland 2021 SS7 Kakaristo-Hassi 1 (18.17 km;
@@ -829,6 +829,19 @@ Research (2026-11-08); raw files outside the repository, derived figures per dri
   sliding velocity (μ sin θ, tan θ = tan α / |κ|; locked 0.83 sin α), NGP's locked tyre's 24-25° off the wheel's heading
   at a slip angle of 12°. At κ -0.5 to -0.7 and 8° loose-v1 keeps 0.20-0.30 of its free-rolling side force, NGP's tyre
   0.37-0.44: the difference of "Braking in a turn" from 0.75 of the pedal.
+- Braking against slip, 2022-23 (2026-12-27; `~/rerbr-dev/hunt-analysis/scripts/brake_slip.py`: the samples' method of the
+  item above on 16 events, 42-103 drives each, drag 1.75 m², 1430 kg, the pedal over 20 %). Median force over the weight at
+  3-6 / 6-10 / 10-15 / 15-22 / 22-32 / 32-50 / 50-65 % of slip: Finland 0.49 / 0.61 / 0.68 / 0.79 / 0.85 / 0.89 / 0.87,
+  Estonia 0.50 / 0.71 / 0.72 / 0.78 / 0.83 / 0.88 / 0.91, Portugal 0.45 / 0.56 / 0.64 / 0.71 / 0.78 / 0.82 / 0.82, Sardegna
+  0.45 / 0.55 / 0.61 / 0.68 / 0.72 / 0.76 / 0.79, Safari 0.33 / 0.44 / 0.53 / 0.60 / 0.67 / 0.73 / 0.77; Acropolis, New
+  Zealand and Mexico between. Studded tyres on Sweden's snow 0.48-0.50 / 0.58-0.61 / 0.66-0.68 / 0.72 / 0.77 / 0.79 / 0.80,
+  and 0.76 at 65-80 %. So no peak and no fall to 65 % on gravel or to 80 % on snow; past that there are no samples of a
+  locked wheel, and the berm stays neither shown nor refuted. ± 0.05 s of the channels' delay moves a bin by 0.04 at most.
+  Physical (0.1.48, the i20, Fiesta Rally2 and C3 on RSF 524, the same binning) reads 0.45 / 0.60 / 0.72 at 3-6 / 6-10 /
+  10-15 %: Finland's within 0.04. Its studded wheel on NGP's snow, at 4 kN, holds 0.67 / 0.64 / 0.61 of its load by depth
+  where Sweden's cars hold 0.70-0.74 g at 60-100 km/h, downforce included. Walking-speed rigs show a peak on thin or
+  hard-packed gravel and a locked wheel under it (Sato, Harned): not a rally tyre at speed, so not taken. Tarmac is not
+  read past 6 % of slip: coasting cars scatter by ± 1.0-1.8 % (p16-p84) and up to 8 % (p95).
 - Setup's reach on the pad readings (2026-11-12; scratch: the i20's default gravel and tarmac setups with one change at
   a time, 22 changes: roll bars × 0.5 / 2, springs × 0.8 / 1.25, dampers × 0.7 / 1.4, the front brakes' share of the
   pressure ± 8 points, the centre differential's maps zeroed under braking and throughout, the axle differentials'
@@ -1661,8 +1674,8 @@ times on the official routes, put in the same terms as the game's car-level g. `
   vertex spacing 8-34 m). Unusable for length: Monte-Carlo 2023/2024/2026 (+2-8 %), Central European 2023/2024
   (+2-5 %; 2025 one stage), Japan 2022/2025 (+2-12 %), Croatia 2022/2024 (+2-17 %, 2024 SS1/8 drawn as "Part 1"
   only), Kenya 2022/2023, New Zealand 2022, Greece 2023 (three routes 1.7-2.2×). No route: Monte-Carlo and Sweden
-  2022, every 2026 event but Monte-Carlo and Sweden, Croatia 2025. Road conditions (wet, snow cover, road position)
-  are not in the timing data: not reported.
+  2022, every 2026 event but Monte-Carlo and Sweden, Croatia 2025. Wet and snow cover are not in the timing data; the
+  road position is (the start times in `splittimes.json`): `notes/data-hunt.md` "Road position".
 - Model: point mass on the route's curvature (σ 15 m), corner speed √(μ_y g_eff/κ), traction/power forward and braking
   backward passes, friction ellipse, μ_x = μ_y; Rally2 1430 kg, 170 kW at the wheels (214 kW × 0.85 × 0.92 over the
   shift band), CdA 0.85, ClA 0.2, 190 km/h; WRC 2017-21 1360 kg, 218 kW, CdA 0.95, ClA 1.0. Implied μ: the μ_y that
