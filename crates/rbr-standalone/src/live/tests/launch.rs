@@ -95,7 +95,6 @@ pub(super) fn drive(
             live.set_physical_car(
                 built,
                 &chosen.spec,
-                None,
                 crate::physics::physical::aids(&race),
                 crate::physics::physical::Rest::of(&chosen.spec, race.surface, race.ffb_sensitivity),
             );

@@ -12,7 +12,7 @@
 //! - `car`: [`Physical`], the car with what the game reads beside the contract (its progress, its step, contacts,
 //!   walls, outside assistance and placement);
 //! - `damage`: the damage the body's impacts do (phase 1, no effect on the physics: the state, zones and outputs);
-//! - `ffb`: its force feedback (the front tyres' torque and the road's texture);
+//! - `ffb`: its force feedback (the front tyres' torque);
 //! - `payload`: everything presentation needs, made from the contract's reads in the record formats (the frame's car
 //!   and wheel blocks, HUD, gearbox, shift points, FMOD block, sound words, dash, damage emits); nothing is written
 //!   into NGP's image;

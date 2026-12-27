@@ -91,7 +91,7 @@ fn beam(lamp: &LampUniform, from_lamp: Vec3) -> f32 {
         let glare = BEAM_GLARE * (1.0 - smoothstep(0.1, 0.4, u));
         glare + (1.0 - glare) * (-cut * cut).exp()
     } else {
-        let below = (BEAM_SPOT[0] / -over).min(1.0);
+        let below = BEAM_SPOT[0] / (-over).max(BEAM_SPOT[0]);
         below * below
     };
     let lobe = side * side / (BEAM_MAIN[0] * BEAM_MAIN[0]) + u * u / (BEAM_MAIN[1] * BEAM_MAIN[1]);
@@ -321,6 +321,14 @@ mod tests {
         assert!((0.89..0.90).contains(&extra(0.0, 0.0)));
         assert!(extra(0.2, -0.018) > 0.025);
         assert!(extra(0.2, 0.018) < 0.005);
+    }
+
+    #[test]
+    fn the_beam_is_finite_on_its_cut_off() {
+        // `u` is exactly `-BEAM_AIM` here: the share divided by 0.
+        let on = beam(&lamp(0, false, 0.0), Vec3::new(1.0, -BEAM_AIM, 0.0));
+        let under = beam(&lamp(0, false, 0.0), Vec3::new(1.0, -BEAM_AIM - 1e-4, 0.0));
+        assert!((on - under).abs() < 1e-5, "{on} {under}");
     }
 
     #[test]

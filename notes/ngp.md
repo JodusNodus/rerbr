@@ -485,28 +485,8 @@ NGP keeps the torque and gate and changes the curve and output (`car_body::ffb_c
     windows: fronts on tarmac 0.016, snow 0.015, gravel 0.054, one on gravel and one on tarmac 0.040, gravel and
     grass 0.070; at 5-30 Hz 68-73 % of it on gravel and tarmac, 50 % on snow; p99 0.25-0.32, at the limit on
     0.00-0.44 % of steps. Not tried on a wheel.
-  - The grain below the mesh (ours, 2026-12-07, part of the trial; `surface_ffb.rs` `elevation`, `steer_parts.rs`
-    `vertical_lever`): per front wheel a synthetic elevation profile under the 2 m the mesh already carries (its median
-    triangle edge is 2.5 m on track-11_O, 41_M and 54_E, measured in-repo, fact), deterministic in the travelled
-    distance (replays and recordings agree; an offline replay of the algorithm predicts the measured change at
-    r = 0.89). Spectrum ISO 8608 `G_d(n) = G_d(n0) (n/n0)^-2`, `n0 = 0.1` cycles/m (fact: ISO 8608:2016, whose class
-    geometric means are A 16, B 64, C 256, D 1024 x10^-6 m^3); `G_d(n0)` tarmac 32 (A/B, inferred), snow 64 (B,
-    guess), gravel 512 (C/D, inferred) rising to 1024 (D) in deep soil (guess), grass 1024 (D, guess), rock 512
-    (guess), else 256; paved well below unpaved is the textbooks' split (e.g. Wong; inferred for rally surfaces, which
-    have no ISO class of their own). Slope -2 within 0.25 and level within 15 % in unit tests. Through the tyre's
-    vertical stiffness (the car's own, 224 kN/m on the Evo IX) bounded by its load, the inclination lever and the
-    rack ratio, the two fronts' difference, through the same band and limit at the same weight. Above 8 m/s, both
-    fronts down, median rms after (before): tarmac 0.0236 (0.0231), snow 0.0193 (0.0165), gravel 0.0607 (0.0538),
-    gravel+tarmac 0.0613 (0.0604), gravel+grass 0.0711 (0.0652); the synthetic fills 10-30 Hz where the mesh falls off
-    (on tarmac 77 % of the synthetic at 10-30 Hz against 54 % of the mesh's); at the limit 0.00-0.21 %. Physics PASS
-    with it on for drive2/5, drive1/2 and rsf-test1/1. Not tried on a wheel.
-  - The grain's own band (ours, 2026-12-07): the synthetic part through 5-150 Hz, NGP's part kept at 5-30 Hz (its
-    40-150 Hz is contact buzz, not road). The step records carry the force 720 times a second to the viewer's reader
-    thread and the wheel thread sends at `rate` (1000), so 150 Hz gets through (fact: `rbr-render` `Live::on_step`,
-    `rbr-input` `ffb::run`); the old "a frame's force" limit is NGP's, which emits once per drawn frame. drive1/2
-    tarmac, above 8 m/s, both fronts on tarmac, the texture column of `--steer-breakdown`: median rms of 0.25 s
-    windows 3.73 to 3.89 (+4 %), share above 30 Hz 0.20 to 0.24; physics PASS (gate). Small because ISO A/B tarmac
-    is fine-grained at millimetres: the grain's level, not its band, holds tarmac back. Not tried on a wheel.
+  - Between 2026-12-07 and 2026-12-27 a synthetic ISO 8608 profile under 2 m was added to it, on NGP's car and on ours.
+    Removed (user): on ours the wheels ride NGP's bumps themselves since 0.1.48, so it counted the ground twice.
 
 NGP 7.5.779's device calls (RSS1 EFF1 of drive1/2; ours in `rbr_input::ffb::Wheel`): the exe's `CreateFFB`
 (`DIEFF_CARTESIAN | DIEFF_OBJECTIDS`, axes `0x1000002`, `0x1000102`, gain 10000, infinite); NGP's thread only

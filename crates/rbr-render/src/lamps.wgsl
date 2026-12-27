@@ -47,7 +47,8 @@ fn beam(lamp: Lamp, from_lamp: vec3<f32>) -> f32 {
         let cut = over / BEAM_CUT_SOFT;
         vertical = mix(BEAM_GLARE * (1.0 - smoothstep(0.1, 0.4, u)), 1.0, exp(-cut * cut));
     } else {
-        let below = min(BEAM_SPOT.x / -over, 1.0);
+        // Held over 0: on the cut-off itself `over` is 0, and the light came out infinite.
+        let below = BEAM_SPOT.x / max(-over, BEAM_SPOT.x);
         vertical = below * below;
     }
     let lobe = side * side / (BEAM_MAIN.x * BEAM_MAIN.x) + u * u / (BEAM_MAIN.y * BEAM_MAIN.y);

@@ -431,12 +431,8 @@ impl<'a> Live<'a> {
     pub fn set_ffb_model(&mut self, bits: u32) {
         use rbr_recording::realtime::{FORCE_SURFACE, FORCE_TYRES};
         let on = |bit: u32| bits & bit != 0;
-        if let Some(car) = self.physical.as_mut() {
-            // Its force is always its tyres' (about their steering lines), whatever the menu's model; the texture follows the menu.
-            let texture = on(FORCE_SURFACE).then_some(self.ffb_weight);
-            car.set_texture(texture);
-            let state = if texture.is_some() { "with" } else { "without" };
-            eprintln!("rbr-standalone: the physical car's wheel force from the next frame: its tyres', {state} the road's texture");
+        if self.physical.is_some() {
+            // Its force is always its tyres' (about their steering lines), whatever the menu's model.
             return;
         }
         let tyres = on(FORCE_TYRES);
@@ -495,18 +491,15 @@ impl<'a> Live<'a> {
 
     /// `--physics physical`: `car` (built from `spec`) steps in place of NGP's car from here on, placed at the boot's
     /// start and settled there at the game's step; its wheel force is its front tyres' about their steering lines
-    /// ([`rerbr_car_contract::SteerRead`]), through NGP's curve at the car's sensitivity (the boot's setup word, read once), with `surface`
-    /// the road's texture at that weight added (`--ffb-surface`). The player's
-    /// `aids` (the race's clutch help and automatic gears) work in front of the car.
+    /// ([`rerbr_car_contract::SteerRead`]), through NGP's curve at the car's sensitivity (the boot's setup word, read once).
+    /// The player's `aids` (the race's clutch help and automatic gears) work in front of the car.
     pub fn set_physical_car(
         &mut self,
         car: rerbr_car_physics::Car,
         spec: &rbr_car_spec::car::Car,
-        surface: Option<f32>,
         aids: rerbr_car_physics::aids::Settings,
         rest: physical::Rest,
     ) {
-        self.ffb_weight = surface.unwrap_or(self.ffb_weight);
         self.world_handle.get_or_insert_with(|| self.playback.runner.world_handle());
         let handle = self.world_handle();
         let boot = handle.start_pose().unwrap_or_else(|| rbr_physics::step::read::car_pose(&self.playback.runner));
@@ -519,7 +512,6 @@ impl<'a> Live<'a> {
         );
         car.set_ffb(rest.sensitivity);
         car.set_rest(rest);
-        car.set_texture(surface);
         self.physical = Some(car);
         self.last = self.first_physical_picture();
     }

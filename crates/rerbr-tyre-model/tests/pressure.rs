@@ -3,7 +3,7 @@
 //! (`cargo test -p rerbr-tyre-model --test pressure -- --ignored --nocapture`).
 
 use rerbr_tyre_model::catalogue::{self, Size, Type, CX_OVER_CY, PATCH_FILL, SIGMA_OVER_RADIUS};
-use rerbr_tyre_model::wheel::{Brush, Force, Input, Surface, Tyre, ROLLING_OVER_FREE};
+use rerbr_tyre_model::wheel::{Brush, Force, Input, Surface, Tyre};
 
 fn near(value: f64, expected: f64, tolerance: f64, what: &str) {
     assert!((value - expected).abs() <= tolerance, "{what}: {value} against {expected} ± {tolerance}");
@@ -148,7 +148,7 @@ fn input(load: f32, radius: f32, alpha_deg: f32, kappa: f32) -> Input {
         load,
         v_forward: speed * c,
         v_left: speed * s,
-        spin: speed * c / (radius * ROLLING_OVER_FREE as f32) * (1.0 + kappa),
+        spin: speed * c / (radius * tarmac().rolling_over_free as f32) * (1.0 + kappa),
         radius,
         width: 0.235,
         camber_sin: 0.0,
