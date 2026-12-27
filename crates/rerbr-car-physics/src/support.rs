@@ -218,7 +218,8 @@ fn report(car: &Car) -> RestReport {
     let finite = pose.position.iter().chain(pose.velocity.iter()).chain(pose.orientation.iter()).all(|v| v.is_finite())
         && wheels
             .iter()
-            .all(|w| w.load.is_finite() && w.spin.is_finite() && w.pose.anchor.iter().all(|v| v.is_finite()));
+            .all(|w| w.load.is_finite() && w.spin.is_finite() && w.pose.anchor.iter().all(|v| v.is_finite()))
+        && car.resets().none();
     let cg_offset = pose.rotate(car.body().cg);
     RestReport {
         origin_height: pose.position[2],
@@ -244,7 +245,7 @@ pub fn accelerate(car: &mut Car, world: &mut FlatPlane, max_seconds: f32) -> Acc
         t60: time_to(&speeds, 60.0),
         t100: time_to(&speeds, 100.0),
         top_speed_kmh: speeds.iter().copied().fold(0.0f32, f32::max) * 3.6,
-        finite: speeds.iter().all(|v| v.is_finite()),
+        finite: speeds.iter().all(|v| v.is_finite()) && car.resets().none(),
     }
 }
 
@@ -322,7 +323,7 @@ pub fn brake_from_100(car: &mut Car, world: &mut FlatPlane) -> BrakeReport {
     BrakeReport {
         distance: speeds.last().is_some_and(|v| *v < 0.05).then_some(dist),
         time: speeds.last().is_some_and(|v| *v < 0.05).then_some(speeds.len() as f32 * STEP),
-        finite: speeds.iter().all(|v| v.is_finite()),
+        finite: speeds.iter().all(|v| v.is_finite()) && car.resets().none(),
     }
 }
 

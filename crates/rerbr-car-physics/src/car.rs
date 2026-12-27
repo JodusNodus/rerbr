@@ -177,6 +177,22 @@ pub struct StrutRead {
     pub helper_active: bool,
 }
 
+/// How many times the car put a state back that had stopped being a finite number ([`Car::resets`]): each is a bug the
+/// car drove on from.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Resets {
+    /// A hub's travel, put back at its init place.
+    pub hubs: u32,
+    /// A tyre's deflection or heat.
+    pub tyres: u32,
+}
+
+impl Resets {
+    pub fn none(&self) -> bool {
+        *self == Resets::default()
+    }
+}
+
 /// Our physical car, built from a spec's core.
 pub struct Car {
     spec_name: String,
@@ -247,6 +263,7 @@ pub struct Car {
     /// Each strut's damage as its table has it, and the table as built where damage has changed it.
     strut_fx: [StrutDamage; 4],
     kin_clean: [Option<Kinematics>; 4],
+    resets: Resets,
 }
 
 impl Car {
@@ -271,6 +288,11 @@ impl Car {
     /// Each wheel's ground ray hit of the last step, world: point and normal (research tooling), 0 with no hit.
     pub fn ground_reads(&self) -> [[f32; 6]; 4] {
         std::array::from_fn(|i| self.wheels[i].ground)
+    }
+
+    /// The states the car lost and put back since it was built.
+    pub fn resets(&self) -> Resets {
+        self.resets
     }
 
     /// The car's whole mass, kg (the weight's): the body's own, `body().mass`, is the sprung part.
@@ -704,6 +726,7 @@ impl Car {
             effects: Effects::NONE,
             strut_fx: [StrutDamage::default(); 4],
             kin_clean: [None, None, None, None],
+            resets: Resets::default(),
         };
         // The sprung body: the spec's centre of gravity and inertia are the whole car's, hubs at the wheel centres of
         // the init pose included, so the body's are what is left of them.
@@ -995,6 +1018,7 @@ impl Car {
                     next[i] = (q[i] + rate * h, rate);
                     if !next[i].0.is_finite() || !next[i].1.is_finite() {
                         next[i] = (0.0, 0.0);
+                        self.resets.hubs += 1;
                     }
                 }
             }

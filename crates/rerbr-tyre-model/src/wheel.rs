@@ -166,6 +166,8 @@ pub struct Force {
     pub slide: f32,
     /// The hub's height over the ground under this load, m: the unloaded radius less the deflection.
     pub loaded_radius: f32,
+    /// A state of the tyre stopped being a finite number in this step and was put back: a bug, which the car counts.
+    pub lost: bool,
 }
 
 /// One wheel's tyre model: stepped with the car's inputs, answering with the contact forces. A wheel off
@@ -891,8 +893,9 @@ impl Tyre for Brush {
         );
         if !fx.is_finite() || !fy.is_finite() {
             self.reset();
-            return Force { loaded_radius: loaded, ..Force::default() };
+            return Force { loaded_radius: loaded, lost: true, ..Force::default() };
         }
+        let mut lost = false;
         let mut forward = -fx as f32;
         let mut left = fy as f32;
         if rim > 0.0 {
@@ -974,6 +977,8 @@ impl Tyre for Brush {
             let next = t.step(p, &input);
             if next.temps.surface.is_finite() && next.temps.bulk.is_finite() && next.carcass.is_finite() {
                 *t = next;
+            } else {
+                lost = true;
             }
         }
         Force {
@@ -986,6 +991,7 @@ impl Tyre for Brush {
             lat_slip: steady.sy as f32,
             slide: steady.psi as f32,
             loaded_radius: loaded,
+            lost,
         }
     }
 }
@@ -996,6 +1002,17 @@ mod tests {
 
     /// The rolling radius of the tests' 0.315 m tyre, m.
     const ROLLS: f32 = 0.315 * ROLLING_OVER_FREE as f32;
+
+    /// A tyre that puts a lost state back says so, and rolls on whole in the next step.
+    #[test]
+    fn a_tyre_says_when_its_state_was_lost() {
+        let mut tyre = Brush::new(default_compound());
+        let good = rolling(20.0, 0.05);
+        assert!(!tyre.contact(&good).lost);
+        assert!(tyre.contact(&Input { v_left: f32::NAN, ..good }).lost);
+        let after = tyre.contact(&good);
+        assert!(!after.lost && after.left.is_finite());
+    }
 
     fn rolling(speed: f32, alpha: f32) -> Input {
         let (s, c) = alpha.sin_cos();

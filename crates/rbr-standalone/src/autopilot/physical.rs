@@ -218,6 +218,11 @@ pub fn drive_physical(
             end = format!("a non-finite pose at step {k}");
             break;
         }
+        let resets = car.car.resets();
+        if !resets.none() {
+            end = format!("a non-finite state put back at step {k} (hubs {}, tyres {})", resets.hubs, resets.tyres);
+            break;
+        }
         let at_dist = distance(&driver.values, sense.parameter);
         let off_pt = sub(pose.position, point(driver.track, sense.parameter));
         let off = libm::hypotf(off_pt[0], off_pt[1]);

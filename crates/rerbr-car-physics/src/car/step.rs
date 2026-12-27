@@ -260,6 +260,7 @@ impl Car {
             turn: open.omega.dot(n) + knuckle,
             surface: surface_under(world, &*self.tyres[i], &hit, water_met),
         });
+        self.resets.tyres += u32::from(tyre.lost);
         let rim_speed = self.wheels[i].spin * self.rolling_radius(i);
         self.wheels[i].sound = WheelSound {
             tags: hit.surface_tags,
