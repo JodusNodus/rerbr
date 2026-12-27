@@ -2006,13 +2006,17 @@ decisions of 2026-11-08 and 2026-11-10, taken when no rolling tyre's fall had be
 | TRL PPR496 | road, locked at the same sliding speed | 0.73-0.82 |
 | Against: Bergman, TRR 621; Persson 2011 | 1970s bias tyre; a model | 1.0 at 30°; 0.97 at 25° |
 
-- Ours, 4 kN and 15 m/s: 0.949 at 10.5°, 0.89 at 14°, 0.84 at 20°, 0.81 at 30°, 0.76 at 90° (a locked wheel's); it was 0.992, 0.978,
-  0.955, 0.925, 0.865. The peak's height is unchanged at 1.36 (published 1.15-1.55, likely 1.35) and its angle 7.2° (8.5°).
+- Ours, 4 kN and 15 m/s: 0.957 at 10.5°, 0.91 at 14°, 0.86 at 20°, 0.83 at 30°, 0.78 at 90° (a locked wheel's); before 0.1.47 0.992,
+  0.978, 0.955, 0.925, 0.865. The peak's height is unchanged at 1.36 (published 1.15-1.55, likely 1.35) and its angle 7.5° (8.5°).
+- The level is the owner's (2026-12-27): 0.83 at 30°, the upper end of the crews' 0.80-0.83, over 0.81, the middle. It raises the
+  sliding friction of both axes 2.9 %, so a locked wheel gains it too: 0.816 / 0.749 / 0.692 of the peak at 32 / 64 / 100 km/h dry,
+  0.02 over TRL's band at 100; wet 0.690 / 0.575 / 0.520, 0.02 over at 32 and level with the band's top at 64 and 100. A later
+  fall (`slide_slip` 0.32) gives 0.82 at 30° but 0.98 at 10.5°, over the band.
 - The fall follows the slip, not the sliding speed: side force past 4° does not change over 10-121 km/h (SAE 760029).
 - Wet, a rolling tyre keeps more: 0.97 at 20° (Salaani Fig 15), 0.955 at 21° (Beauregard & McNall 1973), 0.87 at 32° and the locked
-  wheel's 0.67 at 90° (Bergman). Ours 0.92, 0.86 at 30°, 0.61.
-- Six cars on the pad thrown 30-45° sideways at 25 m/s hold 0.81-0.86 of their ramp's best (0.85-0.97 before); the ramp's peak moves
-  at most 1.7 %, the locked stop not at all.
+  wheel's 0.67 at 90° (Bergman). Ours 0.93, 0.87 at 30°, 0.62.
+- Six cars on the dry Pro tyre, flat ground, thrown 30-45° sideways at 25 m/s hold 0.81-0.85 of their ramp's best (0.78-0.82 at the
+  middle level); the ramp's peak moves at most 0.9 %, the full-pedal stop from 100 km/h is 0.9-1.0 m shorter (35.9-37.4 m).
 - Open: ice keeps 0.91 at 20° against 0.59-0.86 (0.98 before).
 
 ## No damp tarmac tyre

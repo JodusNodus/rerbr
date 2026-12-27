@@ -485,10 +485,10 @@ and on a hot day all of it: 2, 6 and 10 % of its grip (estimated from both table
   1.30 × 0.95 / 1.15 = 1.074 kinetic. The old diagnostic fed it the material's raw 1.04.
   `cargo test -p rerbr-tyre-model --test sliding_level -- --ignored --nocapture` measures the reference
   size at 4 kN and fixed reference temperature, with the same mapping as the car.
-- At 32 / 64 / 100 km/h the pad's locked μ_x is 1.027 / 0.932 / 0.860. Locked over peak is
-  0.797 / 0.729 / 0.674 vs [TRL PPR496](https://www.trl.co.uk/publications/ppr496) dry road-tyre
-  bands 0.73–0.82 / 0.66–0.76 / 0.59–0.67. The last is just above the band. At 15 m/s, lateral
-  force over peak at 10.5° and 30° rolling is 0.949 and 0.808, sideways locked 0.760.
+- At 32 / 64 / 100 km/h the pad's locked μ_x is 1.144 / 1.042 / 0.962. Locked over peak is
+  0.816 / 0.750 / 0.693 vs [TRL PPR496](https://www.trl.co.uk/publications/ppr496) dry road-tyre
+  bands 0.73–0.82 / 0.66–0.76 / 0.59–0.67. The last is 0.02 above the band. At 15 m/s, lateral
+  force over peak at 10.5° and 30° rolling is 0.957 and 0.831, sideways locked 0.782.
 - Dry Fiesta probe (0.1.16, track 85, wheel 1, step 8000, static 1.290), physical reference size / NGP /
   experimental. At 60 km/h
   and 4.8 kN, 6 / 1 / 9 of the ten `tarmac-brake-in-turn-*` and `tarmac-slide-direction-*` bands
