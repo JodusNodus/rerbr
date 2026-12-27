@@ -36,6 +36,25 @@ modelled only for cars that have one (`fmod`). The pipeline never writes physics
   repeats `POLLERR` and stays silent.
 - The log says the rate and the block (`audio: 48000 Hz, 512 frames a block`) and counts dropouts (at the 1st, 2nd, 4th, ...).
 
+## Places (ours, a proof of concept, 2026-12-27, branch `sound/positional`; discussion #23)
+
+Off unless `RERBR_SPATIAL` (or `rbr-sound --spatial`) says `speakers` or `headphones`; without it the mix is byte-identical
+(three drives, in the car and chase). Not judged by ear.
+
+- `places.rs`: ten places on the car (engine, gearbox, exhaust, four wheels, the last hit, roof, windscreen), fixed in its frame
+  and the same for every car, given to the mixer as offsets from the camera each step. The hit is `CarDamage.at`, held to the body.
+- `mixer/stage.rs`: a mono bus a place. `speakers`: left and right by its side. `headphones`: a dummy head's filters for its
+  direction (SADIE II, `CREDITS.md`), 128 taps, the nearest of 1195 directions (2 degrees off at the median), over within a block.
+  Ear delay and level at the side as measured there (0.81 ms, 15.8 dB).
+- Still as before, at a side or in the middle: speech and the crew, wind, cabin sounds, reflections, verge, siren, helicopter, birds, crowd.
+- Distance gains are unchanged; only the direction is new. From the driver's seat the mix's level moves by 0.4 dB at most.
+- Cost: the mixer from 32-33 to 55-56 ms a second of audio for headphones (2 % of a core), 1-2 ms for speakers.
+- Height needs treble, over about 4 kHz. Stones and body hits have it (a roof hit comes out 9 dB brighter than a floor hit); the gravel
+  roll has next to none (4-12 kHz 50 dB under 0.3-2 kHz, still 38 dB without the cabin filter), so it is heard left or right, not below.
+- To hear it: `rbr-sound --camera driver --spatial headphones`, and the example `places` (each place in turn, all three mixes).
+- What 1.02 has: DirectSound 3D positions, and with `UseEAX` one fixed EAX reverb on top. Height in the videos comes from OpenAL
+  Soft's head filters.
+
 ## Faithful and ours
 
 Every source is faithful except the divergences documented as ours in each module (`mixer/mod.rs` lists the mixer's;
@@ -898,7 +917,8 @@ The user's labels on the listening page (37 perfect, 2 ok, 17 bad, 12 not labell
 
 ## Open
 
-- Which mixer (DX, Prologic, EAX) runs; which resampler mode 2 is.
+- Which resampler mode 2 is. (The mixer: the plain DX one, the EAX one with `UseEAX` and without `UseSoftwareAudio`, both off by
+  default; the app's start, 0x44a3d0.)
 - Whether 1.02 on current Windows takes the tyres' software path.
 - The sound limit's count: 9 against the live list's 11.
 - HUD countdown against the gameplay start; why a `--boot` drive starts below 0.
