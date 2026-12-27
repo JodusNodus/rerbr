@@ -79,8 +79,8 @@ impl Car {
     }
 
     /// The ground under each hub, about the sprung centre: the ray's hit and the plane the wheel stands on, both on the
-    /// surface's bumps (what is read of the ground, [`Car::ground_reads`], is the mesh's). `obstacles`
-    /// come to the sprung centre too, less the slopes a wheel stands on, which are its plane.
+    /// surface's bumps (what is read of the ground, [`Car::ground_reads`], is the mesh's). `obstacles` come to the sprung
+    /// centre too, less the slopes a wheel stands on, which are its plane.
     fn find_ground(
         &mut self,
         open: &Opening,

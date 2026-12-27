@@ -44,12 +44,11 @@ impl Aero {
     }
 }
 
-/// The aero force this step in air of `density` kg/m³: drag on the air's velocity across the body (forward by the drag area, sideways by the
-/// side drag area, each along its axis: ½ρ·CdA·v|v|; at zero sideslip the forward term alone, as it was) at the
-/// centre of gravity (no moment: the centre of pressure's height has no source) and the downforce at each axle's
-/// centre point (ISO-frame points relative the centre of gravity, supplied by the caller). `v_forward` is
-/// the car's speed along its forward axis and `v_left` along its left axis, m/s; `r` rotates ISO to world. Returns (force, torque) at the
-/// centre of gravity, world.
+/// The aero force this step in air of `density` kg/m³: drag on the air's velocity across the body (forward by the drag
+/// area, sideways by the side drag area, each along its axis: ½ρ·CdA·v|v|) at the centre of gravity (no moment: the
+/// centre of pressure's height has no source) and the downforce at each axle's centre point (ISO-frame points relative
+/// the centre of gravity, supplied by the caller). `v_forward` is the car's speed along its forward axis and `v_left`
+/// along its left axis, m/s; `r` rotates ISO to world. Returns (force, torque) at the centre of gravity, world.
 pub fn forces(
     aero: &Aero,
     density: f32,
