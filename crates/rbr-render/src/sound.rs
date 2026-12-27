@@ -104,8 +104,11 @@ pub fn scene(lens: &Lens, car: &CarPose, inside: bool, replay: bool, roadside: O
     Scene {
         listener: swap(lens.eye),
         right: swap(right),
+        up: swap(lens.up),
         car: car.position,
         velocity: car.velocity,
+        // The physics' car drives along its -y, z up.
+        body: [[-1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]].map(|axis| car.rotate(axis)),
         inside,
         replay,
         roadside,
@@ -298,5 +301,25 @@ mod tests {
         // The car faces +y: its right is +x.
         assert_eq!(heard(car, Vec3::Y, Vec3::X), car);
         assert_eq!(heard(car, Vec3::Y, Vec3::NEG_X).sides, [Side::default(), left]);
+    }
+
+    /// The cockpit's lens and the car's pose agree on left, up and ahead, so the driver hears the car's places where they
+    /// are, and turned round (looking back) the other way about.
+    #[test]
+    fn the_driver_hears_the_cars_places_where_they_are() {
+        use rbr_sound::places::{Placer, Source};
+        // The car at rest at 30 m along x, its nose along the physics' -y (stage -z): its left is +x.
+        let car = CarPose { position: [30.0, 0.0, 1.0], orientation: [0.0, 0.0, 0.0, 1.0], velocity: [0.0; 3] };
+        // The eye 0.35 m to its left, 0.55 m up and 0.3 m back, stage frame.
+        let eye = Vec3::new(30.35, 1.55, 0.3);
+        let at = |forward: Vec3| {
+            let lens = Lens { eye, forward, up: Vec3::Y, fov: 1.0, near: 0.1 };
+            Placer::default().step(&scene(&lens, &car, true, false, None), &[])
+        };
+        let close = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-3);
+        let (ahead, back) = (at(Vec3::NEG_Z), at(Vec3::Z));
+        assert!(close(ahead[Source::Wheel(0).index()], [-0.4, -1.0, 1.39]), "{ahead:?}");
+        assert!(close(ahead[Source::Roof.index()], [0.35, 0.4, 0.0]), "{ahead:?}");
+        assert!(close(back[Source::Wheel(0).index()], [0.4, -1.0, -1.39]), "{back:?}");
     }
 }

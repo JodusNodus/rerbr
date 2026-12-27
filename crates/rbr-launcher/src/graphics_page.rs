@@ -11,6 +11,7 @@ use rbr_render::hud::{Part, Parts};
 use rbr_render::mirrors::Rate;
 use rbr_render::present::Present;
 use rbr_render::renderer::{AntiAliasing, CockpitLighting, Detail, ReflectionScale, Reflections};
+use rbr_sound::mixer::Listening;
 
 use crate::kit;
 use crate::pages::{combo, Choice};
@@ -738,7 +739,7 @@ impl Form {
         });
     }
 
-    /// The Sound group: the master volume and each group's, 1 being the game's.
+    /// The Sound group: the master volume and each group's, 1 being the game's, and the car's sounds at their places.
     fn sound(&mut self, ui: &mut egui::Ui) {
         kit::group_label(ui, "Sound", None);
         kit::panel(ui, |rows| {
@@ -770,6 +771,17 @@ impl Form {
                     ui.add(egui::Slider::new(value, 0.0..=max).max_decimals(2)).on_hover_text(tip);
                 });
             }
+            let tip = "Each of the car's sounds from its place on it: the engine ahead, the exhaust behind, a wheel's \
+                       at its corner. Speakers: left and right only. Headphones: also front, back, above and below; \
+                       turn off the headset's own surround. Off: the game's mix. For the cockpit view most of all";
+            row_tip(rows, "Positional sound (experimental)", tip, |ui| {
+                let choices = [
+                    (None, "Off"),
+                    (Some(Listening::Speakers), "Speakers"),
+                    (Some(Listening::Headphones), "Headphones"),
+                ];
+                kit::segmented(ui, "spatial sound", &mut self.spatial_sound, &choices).on_hover_text(tip);
+            });
         });
         ui.add_space(4.0);
         kit::hint(ui, "1 is the game's volume. Volume goes up to 4, each group up to 2.");

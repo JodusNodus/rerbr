@@ -130,7 +130,13 @@ impl Suspension {
             // Vf5c: in the car only.
             if inside && change >= SQUEAK_CHANGE && rand().is_multiple_of(SQUEAK_ODDS) && self.squeaks > 0 {
                 let shot = Shot::Squeak(rand() as usize % self.squeaks);
-                out.push(Command::Hit { shot, gain: self.squeak_gain, pitch: SQUEAK_PITCH, distance: wheels[k] });
+                out.push(Command::Hit {
+                    shot,
+                    gain: self.squeak_gain,
+                    pitch: SQUEAK_PITCH,
+                    distance: wheels[k],
+                    wheel: k as u8,
+                });
             }
             // App state 1 (the race; the standalone's drive is always in it).
             if words[VALID] == 0 {
@@ -143,11 +149,12 @@ impl Suspension {
                     let level = (bump / BOTTOMING).min(1.0);
                     let shot = Shot::Bottoming(thud(level, self.bottomings, rand() as usize));
                     let gain = self.bottoming_gain * THUD_GAIN * level;
-                    out.push(Command::Hit { shot, gain, pitch: 1.0, distance: wheels[k] });
+                    out.push(Command::Hit { shot, gain, pitch: 1.0, distance: wheels[k], wheel: k as u8 });
                 }
                 if bump > BOTTOMING {
                     if let Some(index) = ranged_index((bump + 1.0) * KNOCK_POWER, self.ranged, &mut rand) {
-                        out.push(Command::Shot { shot: Shot::Ranged(index), gain: self.ranged_gain });
+                        let (shot, wheel) = (Shot::Ranged(index), k as u8);
+                        out.push(Command::WheelShot { shot, gain: self.ranged_gain, wheel });
                     }
                 }
             }
@@ -178,7 +185,7 @@ mod tests {
         let shots = |out: Vec<Command>| -> Vec<(Shot, f32)> {
             out.iter()
                 .map(|c| match c {
-                    Command::Shot { shot, gain } | Command::Hit { shot, gain, .. } => (*shot, *gain),
+                    Command::WheelShot { shot, gain, .. } | Command::Hit { shot, gain, .. } => (*shot, *gain),
                     _ => unreachable!(),
                 })
                 .collect()

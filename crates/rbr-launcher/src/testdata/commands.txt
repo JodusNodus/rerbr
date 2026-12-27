@@ -94,7 +94,7 @@ player
 --ngp-physics
 <ngp>
 --stick-steering
-3,5,100
+6.67,10,100,75,50,40
 --key-steering
 2.5,5
 == fullscreen at a resolution
@@ -195,7 +195,7 @@ player
 --ngp-physics
 <ngp>
 --stick-steering
-3,5,100
+6.67,10,100,75,50,40
 --key-steering
 2.5,5
 == everything changed
@@ -318,7 +318,7 @@ player
 --ngp-physics
 <ngp>
 --stick-steering
-3,5,100
+6.67,10,100,75,50,40
 --key-steering
 2.5,5
 == random weather, realistic shifting
@@ -439,7 +439,7 @@ player
 --ngp-physics
 <ngp>
 --stick-steering
-3,5,100
+6.67,10,100,75,50,40
 --key-steering
 2.5,5
 == NGP
@@ -538,7 +538,7 @@ player
 --ngp-physics
 <ngp>
 --stick-steering
-3,5,100
+6.67,10,100,75,50,40
 --key-steering
 2.5,5
 == RSF car on a retail stage
@@ -657,7 +657,7 @@ player
 --ngp-physics
 <ngp>
 --stick-steering
-3,5,100
+6.67,10,100,75,50,40
 --key-steering
 2.5,5
 == triple screens
@@ -773,7 +773,7 @@ player
 --ngp-physics
 <ngp>
 --stick-steering
-3,5,100
+6.67,10,100,75,50,40
 --key-steering
 2.5,5
 == triple screens on three monitors
@@ -892,7 +892,7 @@ player
 --ngp-physics
 <ngp>
 --stick-steering
-3,5,100
+6.67,10,100,75,50,40
 --key-steering
 2.5,5
 == curved screen
@@ -1008,7 +1008,7 @@ player
 --ngp-physics
 <ngp>
 --stick-steering
-3,5,100
+6.67,10,100,75,50,40
 --key-steering
 2.5,5
 == curved screen, field of view matched
@@ -1124,7 +1124,7 @@ player
 --ngp-physics
 <ngp>
 --stick-steering
-3,5,100
+6.67,10,100,75,50,40
 --key-steering
 2.5,5
 == curved screen with a chosen aspect
@@ -1242,7 +1242,7 @@ player
 --ngp-physics
 <ngp>
 --stick-steering
-3,5,100
+6.67,10,100,75,50,40
 --key-steering
 2.5,5
 == triple screens with a chosen aspect
@@ -1360,7 +1360,7 @@ player
 --ngp-physics
 <ngp>
 --stick-steering
-3,5,100
+6.67,10,100,75,50,40
 --key-steering
 2.5,5
 == single screen with a chosen aspect
@@ -1474,7 +1474,7 @@ player
 --ngp-physics
 <ngp>
 --stick-steering
-3,5,100
+6.67,10,100,75,50,40
 --key-steering
 2.5,5
 == single screen, field of view matched
@@ -1588,7 +1588,7 @@ player
 --ngp-physics
 <ngp>
 --stick-steering
-3,5,100
+6.67,10,100,75,50,40
 --key-steering
 2.5,5
 == curved and triple on: triple wins
@@ -1704,7 +1704,7 @@ player
 --ngp-physics
 <ngp>
 --stick-steering
-3,5,100
+6.67,10,100,75,50,40
 --key-steering
 2.5,5
 == force feedback sensitivity
@@ -1823,7 +1823,7 @@ player
 --head-gasket-durability
 10
 --stick-steering
-3,5,100
+6.67,10,100,75,50,40
 --key-steering
 2.5,5
 == force feedback per car
@@ -1942,7 +1942,7 @@ player
 --head-gasket-durability
 10
 --stick-steering
-3,5,100
+6.67,10,100,75,50,40
 --key-steering
 2.5,5
 == force feedback per car, its steering load tracked
@@ -2061,7 +2061,7 @@ player
 --head-gasket-durability
 10
 --stick-steering
-3,5,100
+6.67,10,100,75,50,40
 --key-steering
 2.5,5
 == UDP telemetry
@@ -2176,7 +2176,7 @@ player
 --ngp-physics
 <ngp>
 --stick-steering
-3,5,100
+6.67,10,100,75,50,40
 --key-steering
 2.5,5
 --telemetry-udp

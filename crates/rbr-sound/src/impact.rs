@@ -14,7 +14,7 @@ use crate::voice::{Command, Loop, Shot};
 /// The impact sounds from a power of 100 (0x72bf10); the ranged set takes the power plus 500 (0x731cd4) and plays
 /// from 200 (0x730890), its index rising by 0.005 per unit above 200. Above 8000 (0x731e08) in the car, the speech
 /// voice stops and the scream plays.
-const MIN_POWER: f32 = 100.0;
+pub(crate) const MIN_POWER: f32 = 100.0;
 const RANGED_ADD: f32 = 500.0;
 const RANGED_FROM: f32 = 200.0;
 const RANGED_STEP: f32 = 0.005;

@@ -2,7 +2,7 @@
 
 ![The cockpit of our Ford Sierra RS Cosworth 4x4 sliding through the rocks of El Condor past the crowd in low sun](docs/clips/condor-sideways-cockpit.webp)
 
-Reimplementation of Richard Burns Rally 1.02 with NGP 7 physics. Not a mod, not a repackage, an actual rewrite from scratch. Everything you know and love, enhanced. It starts on its own and plays the stages and cars you give it: a RallySimFans or other RBR install, the game's disc image, or stages and cars you add one by one.
+Reimplementation of Richard Burns Rally 1.02 with NGP 7 physics. Not a mod, not a repackage, an actual rewrite from scratch. Everything you know and love, enhanced. It starts on its own: the launcher downloads our own cars and a stage to drive them on. It also plays what you give it: a RallySimFans or other RBR install, the game's disc image, or stages and cars you add one by one.
 
 ## Why
 
@@ -13,8 +13,10 @@ Reimplementation of Richard Burns Rally 1.02 with NGP 7 physics. Not a mod, not 
 - **Our own cars.** An Alpine A110 1600S, Lancia Rally 037, Peugeot 205 Turbo 16, Ford Sierra RS Cosworth 4x4, VW
   Golf II GTI 16V and Citroën Saxo Super 1600, modelled from scratch. The launcher downloads them, and they drive on
   the experimental physics.
-- **No install needed.** Your stages and cars come from a list of sources. An RBR or RallySimFans folder is read
-  in place and never written. The game's disc image is imported once. With neither, you drive what you add.
+- **The Playground.** Our own stage for free roam on gravel and tarmac, with an old slate quarry, a hamlet and a forest
+  road in the Ardennes. It is a download too.
+- **No install needed.** Our cars and the Playground run without RBR or NGP. If you have RBR, add it for its stages and
+  cars: an RBR or RallySimFans folder is read in place and never written, and the game's disc image is imported once.
 - **The original game around it.** Weather, damage, the service park, the championship and the stage records work
   as in RBR 1.02, checked against recordings of the original.
 - **The community's cars and stages.** Any original file format stage and NGP car works out of the box, and community BTB stages work experimentally.

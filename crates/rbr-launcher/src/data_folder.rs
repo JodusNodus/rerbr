@@ -516,7 +516,8 @@ mod tests {
                     install_folder = /mnt/games/RBR\nfolder=/home/p/.local/share/rerbr\ncar = 3\n";
         let want = "[launcher]\nngp_dll = /mnt/d/ReRBR/NGP 7.4.778/NGP.dll\n\
                     install_folder = /mnt/games/RBR\nfolder=/mnt/d/ReRBR\ncar = 3\n";
-        assert_eq!(follow(text, from, to), want);
+        // Windows joins with its own separator, which its paths take beside `/`.
+        assert_eq!(follow(text, from, to).replace('\\', "/"), want);
         assert_eq!(follow("a = /home/p/.local/share/rerbr-old/x", from, to), "a = /home/p/.local/share/rerbr-old/x");
     }
 
@@ -537,7 +538,8 @@ mod tests {
         assert_eq!(fs::read_to_string(to.join("NGP/NGP.dll")).unwrap(), "dll");
         assert_eq!(fs::read_to_string(to.join("sources/disc/Maps/a")).unwrap(), "map");
         let settings = fs::read_to_string(to.join(SETTINGS_FILE)).unwrap();
-        assert!(settings.contains(&to.join("NGP").join("NGP.dll").display().to_string()), "{settings}");
+        let moved = settings.lines().find_map(|line| line.strip_prefix("ngp_dll = ")).map(Path::new);
+        assert_eq!(moved, Some(to.join("NGP/NGP.dll").as_path()), "{settings}");
         assert!(!to.join("btb").exists() && !default.join("btb").exists() && !default.join("NGP").exists());
         move_files(&to, &default, &default, report, cancel).unwrap();
         assert_eq!(player::moved(&default), None);

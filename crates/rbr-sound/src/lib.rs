@@ -45,6 +45,7 @@ pub mod impact;
 pub mod loop_bank;
 pub mod menu;
 pub mod mixer;
+pub mod places;
 mod posted;
 pub mod preview;
 pub mod reflections;
@@ -72,8 +73,10 @@ use crate::engine::{EngineNoise, Rng};
 use crate::exhaust::Exhaust;
 use crate::fmod::FmodCar;
 use crate::impact::Impacts;
-use crate::mixer::Mixer;
+use crate::mixer::stage::Stage;
 pub use crate::mixer::Volumes;
+use crate::mixer::{Listening, Mixer};
+use crate::places::Placer;
 use crate::posted::Fed;
 pub use crate::scripted::Events;
 use crate::scripted::Scripted;
@@ -131,6 +134,8 @@ pub struct Models {
     rng: Rng,
     /// The part of a game frame ([`tyre::FRAME_RATE`]) not yet run.
     frame: f32,
+    /// Where on the car its sounds come from.
+    placer: Placer,
     /// The camera's position at the last step, and its velocity from it (for the Doppler shift).
     listener: Option<[f32; 3]>,
     listener_velocity: [f32; 3],
@@ -164,6 +169,7 @@ impl Models {
             context: Context::default(),
             rng: Rng::new(0x51d2),
             frame: 0.0,
+            placer: Placer::default(),
             listener: None,
             listener_velocity: [0.0; 3],
         }
@@ -188,6 +194,7 @@ impl Models {
         let ngp = &inputs.ngp;
         // The world first: its listener command places the car voices that follow.
         let mut out = self.world.step(scene, STEP, || rng.rand());
+        out.push(Command::Places(self.placer.step(scene, &inputs.impacts)));
         // A door stays off once it has come off (DET1 leaves out a sleeping part).
         self.car.doors_off = std::array::from_fn(|i| self.car.doors_off[i] || inputs.doors_off[i]);
         // A game frame in this step (at most one: a step is shorter than a frame).
@@ -427,6 +434,13 @@ impl Player {
         let prepared = Mixer::prepare_fmod(car.loop_waves(), car.waves.clone(), &car.buses, rate);
         self.swap(prepared, Mixer::swap_fmod);
         self.models.fmod = Some(car);
+    }
+
+    /// Plays the car's sounds at their places on it, for speakers or headphones, or (`None`) all at the car's side. The
+    /// head's filters are read before taking the mixer lock; only the swap runs under it.
+    pub fn listen(&mut self, listening: Option<Listening>) {
+        let rate = self.mixer.lock().map(|fed| fed.mixer.rate()).unwrap_or(44100);
+        self.swap(listening.map(|l| Stage::new(l, rate)), Mixer::swap_stage);
     }
 
     /// The car's gearbox has synchromesh ([`car::synchro`]): its whine is quiet.
