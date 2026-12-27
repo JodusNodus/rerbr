@@ -185,15 +185,17 @@ const CASING: Metal = Metal {
 /// The suspension and the floor as a wheel is thrown up: in the recorded cabins a big knock is loudest from 500 Hz to
 /// 1 kHz (what their microphones lose under 120 Hz, [`BODY`] adds).
 const UNDERBODY: Metal = Metal {
-    rings: [(190.0, 0.05, 0.45), (400.0, 0.05, 1.0), (800.0, 0.04, 0.85), (1600.0, 0.028, 0.5), (3200.0, 0.016, 0.25)],
+    rings: [(190.0, 0.05, 0.45), (400.0, 0.05, 1.0), (800.0, 0.04, 0.85), (1600.0, 0.028, 0.4), (3200.0, 0.016, 0.16)],
     q: 1.1,
     click: (900.0, 0.5),
     top: TOP,
 };
-/// Its peak, dB, at a strut's change of [`JOLT`] m/s in a step; smaller ones fall off by [`JOLTS`] and are soon silent.
-const KNOCKS: f32 = -7.0;
+/// Its peak, dB, at a strut's change of [`JOLT`] m/s in a step; smaller ones fall off by [`JOLTS`] and are soon silent,
+/// bigger ones grow to [`JOLT_MOST`] times it.
+const KNOCKS: f32 = -11.0;
 const JOLT: f32 = 0.5;
 const JOLTS: f32 = 2.2;
+const JOLT_MOST: f32 = 1.8;
 
 /// A hit on something by the mixer's one-shots ([`Cabin::knock`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -478,7 +480,7 @@ impl Corner {
         self.rate = STONES * thrown.min(3.0) * (loose + ICE * snow);
         let jolt = (strut - self.strut).clamp(-THUMP_MOST, THUMP_MOST);
         self.push += jolt;
-        self.underbody.hit(level(KNOCKS) * (jolt.abs() / JOLT).powf(JOLTS), TOUCH[1]);
+        self.underbody.hit(level(KNOCKS) * (jolt.abs() / JOLT).powf(JOLTS).min(JOLT_MOST), TOUCH[1]);
         self.strut = strut;
     }
 

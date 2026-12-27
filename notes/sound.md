@@ -84,8 +84,9 @@ cars' road and wind too; the tyre loops added it again, as loud as the engine fr
   each a click and noise that dies in 5 to 22 ms. Body: a strut's jolts on five modes from 41 to 176 Hz, and a big one also knocks
   from 400 to 800 Hz: 17 gravel cabins have 1 to 3.7 knocks a second, the biggest loudest at 500 Hz to 1 kHz (their cameras lose what
   is under 120 Hz, so the low modes are not measured). Our struts jump by 0.5 m/s in 20 ms 1.3 to 2.4 times a second on gravel.
-- These stand for 1.02's whine, tyre loops, rumble, wheel stones and wind, which `cabin::mute` turns off; the squeal stays at a tenth.
-  The blow-off and the dog rings come through a 900 Hz low-pass.
+- These stand for 1.02's whine, tyre loops, rumble, wheel stones and wind, which `cabin::mute` turns off; the squeal stays at a tenth,
+  the turbo's whistle and blow-off at a third (6 turbo cabins have a thin line over 4 kHz at most and no flutter on a lift, only
+  bangs 60 to 130 ms apart). The blow-off and the dog rings come through a 900 Hz low-pass.
 - The exhaust's pops and bangs and the gear changes are hits of the same kind as a stone's (`mixer/cabin.rs` `EXHAUST`, `CASING`),
   when and as loud as the models ask. A bang in four cabins with clear ones is loudest at 500 Hz, 8 to 11 dB less at 250 Hz, 12 to
   15 at 2 kHz, over in 28 to 42 ms; the samples were loudest from 125 to 500 Hz and over in 6 to 14 ms, ours now 0, -8 to -11, -11 to

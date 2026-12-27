@@ -75,6 +75,8 @@ impl Step {
 
 /// How much of the tarmac's squeal is left: the recordings have it in a full slide only, and quiet.
 const SQUEAL: f32 = 0.1;
+/// How much of the turbo's whistle and its blow-off comes into the car: in the recordings a thin line over 4 kHz at most.
+const TURBO: f32 = 0.35;
 
 /// Turns off `command` when the cabin's own sound stands for it.
 pub(crate) fn mute(command: &mut Command) {
@@ -85,6 +87,9 @@ pub(crate) fn mute(command: &mut Command) {
         | Command::Extra { extra: Extra::CabinWind, gain, .. }
         | Command::Hit { shot: Shot::Grus(_), gain, .. } => *gain = 0.0,
         Command::Tyre { material: Material::Tarmac, skid: true, gain, .. } => *gain *= SQUEAL,
+        Command::Loop { voice: Loop::Turbo, gain, .. } | Command::Effect { shot: Shot::BlowOff, gain, .. } => {
+            *gain *= TURBO;
+        }
         Command::Tyre { gain, .. } => *gain = 0.0,
         _ => {}
     }
@@ -123,7 +128,7 @@ mod tests {
         };
         let tyre = |material, skid| Command::Tyre { wheel: 0, slot: 0, material, skid, gain: 1.0, pitch: 1.0 };
         assert_eq!(gain(Command::Loop { voice: Loop::Gearbox, gain: 1.0, pitch: 1.0 }), 0.0);
-        assert_eq!(gain(Command::Loop { voice: Loop::Turbo, gain: 1.0, pitch: 1.0 }), 1.0);
+        assert_eq!(gain(Command::Loop { voice: Loop::Turbo, gain: 1.0, pitch: 1.0 }), TURBO);
         assert_eq!(gain(tyre(Material::Gravel, true)), 0.0);
         assert_eq!(gain(tyre(Material::Tarmac, false)), 0.0);
         assert_eq!(gain(tyre(Material::Tarmac, true)), SQUEAL);
