@@ -205,7 +205,7 @@ impl Physical {
     /// Fiesta Rally2 drive under NGP: `p[0]` the engine speed, `p[2]` the driven wheels' spin, `p[6]` the clutch's
     /// torque, `p[7]` that times the total ratio): the gearbox input speed, the gear's pinion teeth, the driven
     /// wheels' mean spin and the loads, the clutch's torque at the crank and at the diff. The diff's tooth word
-    /// `p[3]` is the final drive's pinion teeth, from its ratio as the gears' ([`rest::pinion_teeth`]), and `p[8]` the
+    /// `p[3]` is the final drive's crown wheel's teeth, from its ratio ([`rest::crown_teeth`]), and `p[8]` the
     /// gear change's, up for a moment as the gear goes in (the click). The engine's other words are a healthy engine's (no misfire, every cylinder firing, the turbo's are the
     /// engine model's, set by the picture), the battery [`Physical::volts`], the brakes a healthy car's. The tyre
     /// blocks, the dampers and the strut velocities are ours too ([`tyre_block`], [`damper_words`]), each wheel's slot and owner id its number.
