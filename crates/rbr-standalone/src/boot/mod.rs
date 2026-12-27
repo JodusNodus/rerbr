@@ -121,8 +121,6 @@ pub struct Race {
     /// The shares of the physical car's treads worn off at the start (`--tyre-wear`; LF, RF, LR, RR): a championship's
     /// stages since the last service, 0 new.
     pub tyre_wear: [f32; 4],
-    /// The physical car's wheels ride NGP's bumps (`--road-bumps`, a trial).
-    pub road_bumps: bool,
     /// The menu's race options: the damage level, the driver aids and the weather preset (`rbr_gameplay::race_options`).
     pub options: RaceOptions,
     /// The surface of the map's car files (`E14_4a1330`, [`surface`]); a community stage's own (`rsf::Surface`).
@@ -201,7 +199,6 @@ impl Race {
             road_temp: AIR_TEMP + ROAD_OVER_AIR,
             tyre_temp: TYRE_TEMP,
             tyre_wear: [0.0; 4],
-            road_bumps: false,
             surface: surface(map),
             options: RaceOptions::default(),
             weather,

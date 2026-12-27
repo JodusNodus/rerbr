@@ -1,5 +1,5 @@
-//! The surface's bumps under the wheels (`Car::set_road_bumps`): off the ground is the mesh's, on the wheels' loads vary
-//! about the same mean, more on higher bumps.
+//! The surface's bumps under the wheels (`WorldQuery::bump`): the wheels' loads vary about the same mean, more on higher
+//! bumps, and what the car reads of the ground stays the mesh's.
 
 mod common;
 
@@ -26,9 +26,8 @@ impl WorldQuery for Waves {
 }
 
 /// The front left wheel's load each step of 2 s at 20 m/s in neutral, after 1 s to settle, and the car.
-fn rolling(on: bool, height: f32) -> (Vec<f32>, Car) {
+fn rolling(height: f32) -> (Vec<f32>, Car) {
     let mut car = common::build("curve");
-    car.set_road_bumps(on);
     let mut pose = placed_pose(&car);
     pose.velocity = pose.forward().map(|f| 20.0 * f);
     car.place(pose);
@@ -46,19 +45,11 @@ fn mean_and_spread(loads: &[f32]) -> (f32, f32) {
 }
 
 #[test]
-fn a_car_that_does_not_ride_them_has_the_mesh_alone() {
-    let (loads, car) = rolling(false, 0.004);
-    let (flat, on_flat) = rolling(true, 0.0);
-    assert_eq!(loads, flat);
-    assert_eq!(car.pose(), on_flat.pose());
-}
-
-#[test]
 fn the_bumps_vary_the_loads_about_the_same_mean() {
-    let (flat, still) = mean_and_spread(&rolling(false, 0.0).0);
-    let (loads, car) = rolling(true, 0.004);
+    let (flat, still) = mean_and_spread(&rolling(0.0).0);
+    let (loads, car) = rolling(0.004);
     let (mean, spread) = mean_and_spread(&loads);
-    let (_, low) = mean_and_spread(&rolling(true, 0.002).0);
+    let (_, low) = mean_and_spread(&rolling(0.002).0);
     eprintln!("load {flat:.0} N flat; {mean:.0} +- {spread:.0} N on 4 mm waves, {low:.0} N on 2 mm");
     assert!((mean - flat).abs() < 0.03 * flat, "{mean} against {flat}");
     assert!(still < 0.01 * flat && spread > 0.1 * flat, "{still} and {spread} N");

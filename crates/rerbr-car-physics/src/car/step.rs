@@ -112,7 +112,7 @@ impl Car {
                 self.wheels[i].ground = [0.0; 6];
                 return None;
             };
-            let bump = if self.road_bumps { world.bump(hit) } else { 0.0 };
+            let bump = world.bump(hit);
             let [x, y, z] = hit.point;
             let normal = Vec3::from_array(hit.normal).normalize();
             self.wheels[i].ground = [x, y, z, normal.x, normal.y, normal.z];
