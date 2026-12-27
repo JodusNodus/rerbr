@@ -49,25 +49,42 @@ Every type states its curves at its **reference size** and **reference load** (`
 | Field | Value | Unit | Source / derivation | Grade |
 |---|---|---|---|---|
 | `c_alpha` | 24.5 dry tarmac types, 22.9 others | per rad | Cα/Fz between the car-mounted slick's front axle 30-32 and the radial rows; the rally tyre's 22.9 (`notes/tyre-evidence.md`); Cy0 91.6 kN/rad at 4 kN. Not 1.3 times NGP's slope's 17.6; was 21.25 (the old default) | G (bracketed by published rows, no measured rally tyre) |
-| `mu_xs`; `mu_ys` | 1.25; 1.329 dry tarmac types, 1.20; 1.264 wet, 1.15; 1.211 gravel, 1.15; 1.196 snow | | set with the class factors so the grip at the wheel fits its published range (`notes/tyre-realism.md`, 0.1.44); 1.15 is the old default compound's, factor 1 on the world's dry tarmac. `mu_ys` was `mu_xs` until 0.1.47; raised so the side peak stays where it was under `slide_slip`'s fall | proxy (semi-slick stops, WRC apex g); 1.15 G (NGP-fit) |
-| `mu_yk`, `mu_xk` | 0.85 of `mu_xs` on the tarmac types (1.0625, 1.02); 0.826 on the others (0.95) | | tarmac: side force 0.83 of the peak at 30° (user decision 2026-12-27, inside the measured 0.71-0.90), one friction for both axes; the others keep the old default compound's proportion | proxy; G (NGP-fit) |
-| `surface_static`, `surface_kinetic` | 1.15 / 0.95 | | the world's dry-tarmac levels the set is normalised to | G (NGP-fit) |
 | `slide_slip` | 0.2 | sin α | rolling tyres past the peak, `notes/tyre-evidence.md` "The fall past the side peak" | proxy (no measured rally tyre in full; a WRC rear in the band) |
 | Stribeck, speed and wet-slide constants | `brush.rs` (`V_S`, `WET_SLIDE_SLIP`, ...) | | unchanged | as in `notes/tyre-evidence.md` |
 | reference load | 4000 | N | the old default's `fz0`; at the reference size | G |
 
+## Grip (`grip` in each file; `rerbr-tyre-model` `grip.rs`)
+
+One row a ground, dry and wet where the ground is both, and every number is the friction (force over load) of a new, warm tyre at its reference load: `side`, `brake`, `drive` (where it is not `brake`) and `locked` (the wheel locked). A row is stated on one material of the world, and other materials of the ground scale from it by their own friction (NGP's) and their loose layer (`Ground::layer`):
+
+| Ground | Row's material, dry / wet | Levels rest on | Grade |
+|---|---|---|---|
+| `tarmac` | 37 / 39 | semi-slick stops, WRC apex g; wet: TRL, Veith, wet stages. Locked over braking 0.85 (0.826 on the gravel and snow types): 0.83 of the side peak at 30° (user decision 2026-12-27). Side over braking 1.04-1.06 keeps the side peak where it was before `slide_slip`'s fall (0.1.47) | proxy |
+| `gravel` | 49 / 51 (15 mm deep) | WRC Finland 2021: slides (side) and saturated braking (user decisions 2026-11-11 and 12, `notes/tyre-evidence.md`). Locked 1.09 of braking here, 1.3 on 5 cm (NHTSA), by the depth between | inferred |
+| `dirt` (small rocks too) | 133 / 135 | `data/tyre-ranges.csv`; locked 1.05: a locked car tyre on dry dirt holds or gains (Cabrera et al. 2018, Fig. 7c), no stop compares it with ABS | proxy, G |
+| `grass` | 97 / 99 | road tyres on grass; locked 0.9 dry and 0.7 wet: NHTSA (SAE 1999-01-1287) 0.70 of ABS on very wet grass, about ABS's on dry | proxy |
+| `rough` | 129 / 130 | between dirt and grass | G |
+| `other_hard`: rocks, trunks, poles, an unnamed material | 0 / 157 | none | G |
+| `snow` | 101 | studded: WRC Sweden 2022-23 and the Arctic 2021, the upper half (user, 2026-12-27); others: truck tyres on packed snow. `drive` 0.85 of braking (the crews' starts). Locked as braking: 0.93-1.00 on hard packed snow (VTI, Hjort et al.) | inferred, proxy |
+| `ice` | 116 | road tyres without studs 0.09-0.12; studs 0.77: 90-100 N a road stud (VTI 966) times 20-25, one car's lap times, and a WRC engineer who puts it over a gravel tyre's on gravel | inferred |
+
+- `studded`: the ice row is the studs' for the most part, so an ice of another friction adds only what it gives the rubber.
+- Where two materials meet, the rows go by their shares, at the hit's one blended friction. That overrates a tyre where one ground suits it and the other does not (open, `notes/tyre-realism.md`).
+- On hard ground a row is where the friction law starts; the peak a sweep reads is a few per cent under it (`tests/tyre_ranges.rs` prints the peaks).
+- Until 0.1.49 the same levels were a base friction times a factor per NGP class times corrections in `loose.rs` (`GRAVEL_LATERAL` 1.10, `GRAVEL_LONGITUDINAL` 0.9, `SNOW_LATERAL` 0.878, `SNOW_LONGITUDINAL` 0.782, `SNOW_DRIVING` 0.85, `PLOUGH` 1.3); the rows are their product, so older notes name those.
+
 ## Per type
 
-| Type | Kinds | Reference size (W, R, rim) | Pressure | Thin-film loss | Design wetness | Class factors, wet slope |
-|---|---|---|---|---|---|---|
-| `rally-tarmac-dry` (the launcher's Tarmac medium) | 0 | 0.235, 0.3226, 0.2286 m (235/40R18, Rally2 tarmac: `rallystore-pirelli-ra-235-40r18`, `rallystore-pirelli-sottozero-235-40r18`) | 220 kPa G | 0.0050 per m/s (user decision 2026-12-13, Rally de España 2018 rain) D | 0 | [0.88, 0.85, 1.0, 0.36, 1.05, 1.2, 0.8]; slopes [−0.47, −0.1, −0.14, 0, −0.66, 0, −0.41] |
-| `rally-tarmac-soft` | 1 | as dry | as dry | as dry | 0 | as dry: only the window and the wear differ, no maker or test gives a compound's grip or wear against another's |
-| `rally-tarmac-wet` | 2 | as dry | 200 kPa G | 0.0014 (Reimpell & Sponagel's 0.2 mm curve, user decision 2026-12-13) D | 1 | [0.6, 0.8, 1.0, 0.38, 0.56, 1.25, 0.5]; slopes [0.25, 0.05, −0.075, 0, 0.44, 0, 0.28] |
-| `rally-gravel-hard` | 3 | 0.205, 0.33, 0.1905 m (205/70R15 class, 660 mm: `hoosier-2023-gravel-rally-tyre-sizing`; the Golf's gravel reading) | 220 kPa G (real hot range, below) | 0.0037 | 0 | [1.03, 1.0, 0.86, 0.43, 1.12, 1.35, 0.97]; slopes [−0.21, −0.04, −0.08, 0, −0.1, 0, −0.23] |
-| `rally-gravel-soft` | 4, 5 | as hard | 220 kPa G (real hot range, below) | 0.0037 | 0 | as hard; slopes gravel −0.016, tarmac −0.065, others as hard |
-| `rally-snow` | 6 | as gravel | 230 kPa G (studded hot pressure, below) | 0.0037 | 0 | [1.0, 0.95, 0.75, 1.2, 1.08, 1.0, 0.97]; slopes [−0.21, 0, 0, 0, −0.1, 0, −0.23]; studded (snow over tarmac) |
+| Type | Kinds | Reference size (W, R, rim) | Pressure | Thin-film loss |
+|---|---|---|---|---|
+| `rally-tarmac-dry` (the launcher's Tarmac medium) | 0 | 0.235, 0.3226, 0.2286 m (235/40R18, Rally2 tarmac: `rallystore-pirelli-ra-235-40r18`, `rallystore-pirelli-sottozero-235-40r18`) | 220 kPa G | 0.0050 per m/s (user decision 2026-12-13, Rally de España 2018 rain) D |
+| `rally-tarmac-soft` | 1 | as dry | as dry | as dry; only the window and the wear differ, no maker or test gives a compound's grip or wear against another's |
+| `rally-tarmac-wet` | 2 | as dry | 200 kPa G | 0.0014 (Reimpell & Sponagel's 0.2 mm curve, user decision 2026-12-13) D |
+| `rally-gravel-hard` | 3 | 0.205, 0.33, 0.1905 m (205/70R15 class, 660 mm: `hoosier-2023-gravel-rally-tyre-sizing`; the Golf's gravel reading) | 220 kPa G (real hot range, above) | 0.0037 |
+| `rally-gravel-soft` | 4, 5 | as hard | 220 kPa G (real hot range, above) | 0.0037 |
+| `rally-snow`, studded | 6 | as gravel | 230 kPa G (studded hot pressure, above) | 0.0037 |
 
-Notes: seven class factors, in order undefined / rough, gravel, tarmac, snow, dirt / rock, ice, grass (class 5 on soil). Since 0.1.44 factors and slopes are set so each combination sits inside its published range (`notes/tyre-realism.md`, `data/tyre-ranges.csv`; kinds there); the gravel types' tarmac 0.86 and the snow type's 0.75 and 0.95 kept their NGP-fitted values, which already sat there. The wet slope's sign and size are bounded from below by Veith's rough-road data (`notes/tyre-evidence.md`, "No damp tarmac tyre"). The tarmac pressures (220 dry, 200 wet) are the MF 6.1 example's nominal order; the gravel and snow references are below. The `reference_load` and the tread ratio are guesses (no rated load or hot pressure of a rally tyre found). The snow type's 1.2 on snow puts it in the upper half of its range (user, 2026-12-27; 1.0 before: `notes/tyre-realism.md`). The snow type carries the snow loose levels (`notes/tyre-evidence.md`, "Real stage telemetry (WRC, snow)"); ice stages (material 116) take the studded level.
+Notes: since 0.1.44 the grip rows are set so each combination sits inside its published range (`notes/tyre-realism.md`, `data/tyre-ranges.csv`; kinds there); the gravel and snow types' rows on tarmac kept their NGP-fitted level, which already sat there. The loss from dry to wet is bounded from below by Veith's rough-road data (`notes/tyre-evidence.md`, "No damp tarmac tyre"). The tarmac pressures (220 dry, 200 wet) are the MF 6.1 example's nominal order; the gravel and snow references are above. The `reference_load` and the tread ratio are guesses (no rated load or hot pressure of a rally tyre found). Ice stages (material 116) take the studded level.
 
 ## The Classic set (user decision 2026-12-26; `classic-*.json`)
 
@@ -75,8 +92,8 @@ Each is a Pro type (`rally-tarmac-dry`, `rally-tarmac-wet`, `rally-gravel-hard`,
 
 | Field | Value | Source / derivation | Grade |
 |---|---|---|---|
-| `mu_ys`, `mu_xs`, and the loose levels | × 0.85 tarmac, 0.90 wet, 0.90 gravel, 0.95 snow | tarmac: semi-slicks' 100-0 stops 1.11 g in 2005 (AUTO BILD TEST & TUNING, five tyres) against 1.30 in 2026 (Auto Bild, five tyres on a BMW M2), 0.85 on different cars; 1.20 in 2018 on an M2. Gravel, wet and snow: the user's estimate, smaller where the tread's blocks and studs do the work | proxy (tarmac), G |
-| `mu_yk`, `mu_xk` | 0.864 of `mu_xs` (Pro 0.85 on tarmac, 0.826 elsewhere) | a gentler loss past the peak | G |
+| `grip`, `side` and `brake` | × 0.85 tarmac, 0.90 wet, 0.90 gravel, 0.95 snow | tarmac: semi-slicks' 100-0 stops 1.11 g in 2005 (AUTO BILD TEST & TUNING, five tyres) against 1.30 in 2026 (Auto Bild, five tyres on a BMW M2), 0.85 on different cars; 1.20 in 2018 on an M2. Gravel, wet and snow: the user's estimate, smaller where the tread's blocks and studs do the work | proxy (tarmac), G |
+| `grip`, `locked` on tarmac | 0.864 of `brake` (Pro 0.85 on tarmac types, 0.826 elsewhere) | a gentler loss past the peak | G |
 | `slide_slip` | 0.3 (Pro 0.2) | a later, gentler fall: bias tyres hold their peak to about 30° (Bergman, TRR 621) | G |
 | `c_alpha`, brush and loose | × 0.78 (19.1, 17.9; 8.0, 8.5) | a cross-ply's typical 0.12 per degree over a radial's 0.16 is 0.75 (typical values quoted in FME Transactions 41/1, `https://www.mas.bg.ac.rs/_media/istrazivanje/fme/vol41/1/08_gvorotovic.pdf`; only an extract read); rally tyres turned radial in the period. The carcass stiffness follows it (the size law) | proxy |
 | `thermal.window_c`, `reference_c` | [35, 80], 60 °C on tarmac and gravel; the wet type's as Pro | one compound for cool and warm roads, full grip from the stage's 35 °C start | G |
@@ -86,20 +103,20 @@ Each is a Pro type (`rally-tarmac-dry`, `rally-tarmac-wet`, `rally-gravel-hard`,
 | Field | Value | Source / derivation | Grade |
 |---|---|---|---|
 | levels, load `x` as a share of fz0 | x = 0.5, 0.75, 1, 1.25, 1.5, 2.25, 5 | the old calibration's load axis (2, 3, 4, 5, 6, 9, 20 kN) over 4 kN | G (NGP-fit) |
-| peak μ_y, μ_x per x (gravel) | 1.048 / 1.006 / 0.975 / 0.943 / 0.909 / 0.862 / 0.777 and 1.041 / 1.006 / 1.002 / 1.000 / 0.997 / 0.995 / 0.991 | what `rbr_tyre::fit::loose` gave for kind 4 on a reference car (mass ratio 1), rounded to 3 digits: NGP's free-rolling peak friction on a unit surface. Kinds 3 and 5 differ by ≤ 0.003 (x 0.75: 1.006 each, kind 0-2 1.018), so one table serves both gravel types | G (NGP-fit) |
-| μ_y at x 2.25 and 5, every type | 0.862 / 0.777 (Classic types × their factor) | since 0.1.46: the table's own load exponent over x 0.5-1.5 (0.87, as the tarmac peak's) carried on. The fit had 0.802 / 0.395: the side force itself fell with load past about x 3.5, where a soil's shear strength rises with the load on it. No measured rally tyre on gravel at these loads | G |
-| peak μ per x (snow) | kind 6's: μ_y 1.048 / 1.018 / 0.975 / ... as gravel's but 1.018 at 0.75; μ_x 1.047 / 1.018 / 1.002 / ... | same fit | G (NGP-fit) |
+| peak μ_y, μ_x at each x over the peak at x 1 (gravel) | 1.075 / 1.032 / 1.000 / 0.967 / 0.932 / 0.884 / 0.797 and 1.039 / 1.004 / 1.000 / 0.998 / 0.995 / 0.993 / 0.989 | what `rbr_tyre::fit::loose` gave for kind 4 on a reference car (mass ratio 1): NGP's free-rolling peak friction on a unit surface. Kinds 3 and 5 differ by ≤ 0.003, so one table serves both gravel types. The level at x 1 is the grip row's (above) | G (NGP-fit) |
+| μ_y at x 2.25 and 5, every type | 0.884 / 0.797 | since 0.1.46: the table's own load exponent over x 0.5-1.5 (0.87, as the tarmac peak's) carried on. The fit fell much faster: the side force itself fell with load past about x 3.5, where a soil's shear strength rises with the load on it. No measured rally tyre on gravel at these loads | G |
+| the same (snow) | kind 6's: μ_y as gravel's but 1.044 at 0.75; μ_x 1.045 / 1.016 / 1.000 / ... | same fit | G (NGP-fit) |
 | `c_alpha` loose | gravel 10.2, snow 10.9 per rad | the loose tyre's solved Cy0 (40 793 and 43 773 N/rad at 4 kN, kinds 4 and 6) over 4000: it is solved so its slope at 15 m/s equals NGP's | G (NGP-fit) |
 | gravel's shear law, snow, berm, damp, depth constants | `loose.rs` | `notes/tyre-evidence.md` "Loose surfaces: loose-v1" (WRC gravel and snow telemetry, Coutermarsh, Svendenius) | as there |
 | width term on loose ground | none | user decision 2026-12-16: not yet; direction only (Wong Bekker, narrower sinks): grade G, unbuilt | |
 
-These tables are the only place NGP-derived curves enter the catalogue. They are carried at the user's decision (2026-12-16, decision 7) and are to be replaced by a published load sensitivity of a rally tyre on gravel when one is found.
+These load curves are the only place NGP-derived curves enter the catalogue. They are carried at the user's decision (2026-12-16, decision 7) and are to be replaced by a published load sensitivity of a rally tyre on gravel when one is found.
 
 ## Gravel hard against soft (user decision 2026-12-16: two types, kind 3 hard, kinds 4 and 5 soft)
 
-Same tread (same sizes, class factors, loose levels). The compounds differ by three things: the **wet slope**, −0.04 per unit wetness on the hard type and −0.016 on the soft, so the friction factor at wetness 0 / 0.5 / 1 is 1.000 / 0.980 / 0.960 hard and 1.000 / 0.992 / 0.984 soft; the working window; and the wear. Until 0.1.32 the soft type lost 2.4 % on dry gravel by a design wetness of 0.6; the source of that loss is wear ("too soft" when it stayed dry, below), which the tyre now has, so it is gone and the soft's fully wet level kept. The two gravel types share one pressure (220 kPa: the packs state none per compound).
+Same tread (same sizes, dry grip, load curve). The compounds differ by three things: the **wet rows** on gravel and tarmac, the hard type's gravel 2.4 % and its tarmac about 2 % under the soft's; the working window; and the wear. Until 0.1.32 the soft type lost 2.4 % on dry gravel by a design wetness of 0.6; the source of that loss is wear ("too soft" when it stayed dry, below), which the tyre now has, so it is gone and the soft's fully wet level kept. The two gravel types share one pressure (220 kPa: the packs state none per compound).
 
-Sources for the direction: a team's tyre choice at Rally Mexico 2017 (`toyota-2017-rally-mexico-day-three`: soft chosen for forecast rain and damp, "too soft" when it stayed dry: wear) and general rally-tyre guidance (Grassroots Motorsports "Rally Rubber", a buying guide fc-tyre.com: soft for cold, wet, muddy, loamy, loose stages at roughly 20-45 °C tread temperature; hard for hot, dry, abrasive, rocky ones, roughly 30-65 °C). No source gives a magnitude: both slopes are **G**.
+Sources for the direction: a team's tyre choice at Rally Mexico 2017 (`toyota-2017-rally-mexico-day-three`: soft chosen for forecast rain and damp, "too soft" when it stayed dry: wear) and general rally-tyre guidance (Grassroots Motorsports "Rally Rubber", a buying guide fc-tyre.com: soft for cold, wet, muddy, loamy, loose stages at roughly 20-45 °C tread temperature; hard for hot, dry, abrasive, rocky ones, roughly 30-65 °C). No source gives a magnitude: both are **G**.
 
 ## Tyre temperature (physical car; `rerbr-tyre-model/src/tread.rs`, `Type.thermal`)
 

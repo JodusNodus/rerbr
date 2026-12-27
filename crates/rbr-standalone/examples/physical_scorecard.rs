@@ -177,15 +177,11 @@ fn main() -> Result<(), String> {
         }
     }
     let m = material(tag);
-    let class = [m.class; 2];
-    let friction_static = m.friction_static();
     let tyres = catalogue::sized(&spec, kind, surface, None)?;
-    let friction_kinetic = catalogue::boxes(&tyres)[0].kinetic_level(class, 0., friction_static);
     let road = Surface {
-        class,
+        class: [m.class; 2],
         soil_depth: depth.unwrap_or(m.soil_thickness()),
-        friction_static,
-        friction_kinetic,
+        friction: m.friction_static(),
         wetness,
         ..Default::default()
     };

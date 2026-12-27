@@ -12,10 +12,11 @@
 //! pressure terms ([`crate::pressure`]), [`Type::build`] stays at the reference.
 
 use crate::brush::{self, Calibration};
+use crate::grip;
 use crate::loose::{Levels, Loose};
 use crate::pressure::Factors;
 use crate::tread;
-use crate::wheel::{rolling_pressure, BrushCompound, Vertical, ROLLING_RESISTANCE, ROLLING_SPEED};
+use crate::wheel::{rolling_pressure, BrushCompound, Vertical, ROLLING_RESISTANCE, ROLLING_SPEED, UNIT_CALIBRATION};
 use serde::Deserialize;
 use std::sync::OnceLock;
 
@@ -58,21 +59,13 @@ pub struct Reference {
 pub struct BrushData {
     /// Cornering stiffness at `fz0` over `fz0`, per rad.
     pub c_alpha: f64,
-    pub mu_ys: f64,
-    pub mu_yk: f64,
-    pub mu_xs: f64,
-    pub mu_xk: f64,
     /// [`Calibration::slide_slip`].
     pub slide_slip: f64,
-    pub surface_static: f64,
-    pub surface_kinetic: f64,
     pub thin_film_loss: f64,
-    pub design_wetness: f64,
-    pub class_friction: [f64; 7],
-    pub class_wet_slope: [f64; 7],
 }
 
-/// The loose tyre's data: NGP-class peak friction over the load as a share of `fz0`.
+/// The loose tyre's data: the peak friction over the reference load's ([`Type::grip`] has that), at each load as a share of
+/// `fz0`.
 #[derive(Clone, Debug, Deserialize)]
 pub struct LooseData {
     pub c_alpha: f64,
@@ -106,6 +99,11 @@ pub struct Type {
     pub pressure_kpa: f64,
     /// [`BrushCompound::rolling_over_free`].
     pub rolling_over_free: f64,
+    /// Whether the tread carries studs.
+    #[serde(default)]
+    pub studded: bool,
+    /// The grip on every ground.
+    pub grip: grip::Table,
     pub brush: BrushData,
     #[serde(default)]
     pub loose: Option<LooseData>,
@@ -187,19 +185,9 @@ impl Type {
             fz0,
             cy0,
             cx0: CX_OVER_CY * cy0,
-            mu_ys: b.mu_ys,
-            mu_yk: b.mu_yk,
-            mu_xs: b.mu_xs,
-            mu_xk: b.mu_xk,
             slide_slip: b.slide_slip,
-            t_cal: 300.0,
-            d_cal: 1.0,
-            pf_cal: 1.0,
-            w_cal: 0.0,
-            surf_s_cal: b.surface_static,
-            surf_k_cal: b.surface_kinetic,
-            temp_grip_cal: 1.0,
             thin_film_loss: b.thin_film_loss,
+            ..UNIT_CALIBRATION
         };
         let calibration = Calibration { cy0: cy0 * f.cy, cx0: reference.cx0 * f.cx, ..reference };
         let height = (size.radius - rim).max(0.01);
@@ -216,9 +204,8 @@ impl Type {
             rolling_pressure: rolling_pressure(self.pressure_kpa, f.pressure_kpa),
             dpi: f.dpi,
             vertical: Vertical::spring(stiffness),
-            class_friction: b.class_friction,
-            class_wet_slope: b.class_wet_slope,
-            design_wetness: b.design_wetness,
+            grip: self.grip,
+            studded: self.studded,
             camber_mu: crate::camber::CAMBER_MU,
             rolling_over_free: self.rolling_over_free,
         };
@@ -228,8 +215,6 @@ impl Type {
                 cal: Calibration {
                     cy0,
                     cx0: brush::KX_OVER_KY * cy0,
-                    surf_s_cal: 1.0,
-                    surf_k_cal: 1.0,
                     thin_film_loss: brush::THIN_FILM_LOSS,
                     ..reference
                 },

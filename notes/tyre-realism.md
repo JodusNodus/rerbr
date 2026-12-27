@@ -3,7 +3,8 @@
 Where Physical's grip sits against published data, for every tyre on every ground it meets. The aim (owner,
 2026-12-26): each combination at the middle of a believable range, or a bit above.
 
-- Ranges: `data/tyre-ranges.csv`, 236 rows over 119 combinations (tyre, material, `side` / `brake` / `locked`, low,
+- Our grip: one table a tyre, the `grip` of `data/tyres/*.json` ([SOURCES.md](../data/tyres/SOURCES.md) "Grip").
+- Ranges: `data/tyre-ranges.csv`, 238 rows over 119 combinations (tyre, material, `side` / `brake` / `locked`, low,
   likely, high, kind, basis). At one wheel: 4 kN, 60 km/h, a new tyre at its working temperature.
 - Check: `crates/rerbr-car-physics/tests/tyre_ranges.rs` runs each row through the real wheel and fails outside its
   range. The table, in seconds: `cargo test -p rerbr-car-physics --test tyre_ranges -- --nocapture`.
@@ -59,16 +60,18 @@ World Rally Cars on the pads, snow over gravel / over ice, downforce in both.
 | Braking, 60-100 km/h | 0.66 / 0.71 / 0.80 / 0.92 | 0.70 / 0.75 / 0.80 / 0.84 | 0.70 / 0.74 | 0.82 / 0.86 |
 
 - More would put the brakes past the top tenth. By the same measure snow holds 0.85-0.95 of Finland's gravel; ours 0.89 (0.74 before).
+- As a range for one tyre on packed snow, braking: 0.66 (the lower quartile of 2022) to 0.92 (its top tenth), likely 0.80 (the
+  upper quartile of both years, as few brake at the tyres' limit). Ours 0.81 over gravel, 0.86 over ice.
 - 1.0 was fitted to the middle of the Arctic's crews of 2021 (`notes/tyre-evidence.md`): 1.2 stops and starts quicker than they did.
 
 ## What 0.1.44 changed
 
 - Dry tarmac types: 1.15 → 1.25 static, stiffness 22.9 → 24.5 /rad; the wet type 1.15 → 1.20. Tarmac tyres' grip on snow, grass and wet earth falls to a
   smooth tyre's, and on loose ground they now run the gravel tyre's soil law.
-- Gravel and snow tyres: less on wet grass and wet earth; gravel tyres less on snow (class factor 0.60 → 0.43).
+- Gravel and snow tyres: less on wet grass and wet earth; gravel tyres less on snow (0.72 of what it was).
 - A locked wheel gains 5 % on earth (was gravel's 30 %) and loses 10 % on dry, 30 % on wet grass.
 - Loose dirt 0.80 of packed; deep snow 0.92 of packed.
-- Two owner decisions were overridden for this: `STUDDED_ICE` 0.85 → 0.77 (2026-11-10), and a tarmac type having no
+- Two owner decisions were overridden for this: studs on ice 0.85 → 0.77 (2026-11-10), and a tarmac type having no
   loose tyre (2026-12-16).
 
 Fiesta Rally2 on flat pads, before → after:
@@ -83,7 +86,7 @@ Fiesta Rally2 on flat pads, before → after:
 
 ## Not at the middle, and why
 
-- Gravel braking 0.81 against a likely 0.90: `GRAVEL_LONGITUDINAL`, the owner's fit to Finland's braking.
+- Gravel braking 0.81 against a likely 0.90: the owner's fit to Finland's braking.
 - Deepest gravel: dry cornering 0.96 against a likely 0.89, wet braking 0.61 against 0.75. One depth law serves both.
 - Loose dirt's and deep snow's fall against packed is a ratio from road tyres; a blocky rally tyre may lose less.
 - Rain tyre on a damp road 1.03 against a likely 1.10 (inferred, one same-car test).
@@ -100,6 +103,14 @@ Fiesta Rally2 on flat pads, before → after:
   Lada VFTS lifts them and stays up. The median car peaks at 1.25 g (was 1.15). On RSF 504 (plan 10,8) the Trabant and
   Wartburg finish and lean no further than before (14°, 13°), and the Escort gets stuck on both. Kept: a current rally
   tyre on a narrow, tall car. On the Classic set none of the four lifts both inside wheels (`tyre-catalogue.md` "The Classic set").
+
+## Where two grounds meet
+
+Open, for the owner. A hit's two materials give one blended friction, which every ground's row then scales by, so a tyre is
+overrated on a mix of a ground that suits it and one that does not: half ice, half packed snow, the dry tarmac tyre brakes with
+more than on the snow alone. Each half on its own friction and row, as the two halves of a kerb, would mend it. At half and
+half that changes: a tarmac tyre on a wet grass verge +13 % braking, on a dry one +9 %; a gravel tyre half on tarmac −6 %
+sideways; studs between tarmac and snow −6 %, between snow and ice −1 to −3 %; gravel to grass, dirt or rough ground 1 %.
 
 ## Not covered
 
