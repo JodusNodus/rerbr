@@ -916,7 +916,8 @@ Ways the physical force is worse than the reference, cause, proposal (proposals 
    0.21 g at the same steering, with the same steady tyre force (Cα identical): not explained, so not adopted.
 5. Above 10 Hz: about 0.7x the reference on stage, 0.03-0.1x in pad sines. Cause: road detail reaches the force only
    through the loads; the sub-mesh texture is the `--ffb-surface` bit, off at the user's settings. A road roughness in
-   the ground was tried in 0.1.7 and removed in 0.1.8 (felt artificial; "Force feedback detail"). Proposal: leave it.
+   the ground was tried in 0.1.7 and removed in 0.1.8 (felt artificial; "Force feedback detail"). NGP has it from its
+   materials' bumps, on trial since 0.1.48 ("NGP's bumps" there).
 6. Big steps and circles on Golf ours (step40 rms 0.02-0.11 against 0.41; circle 0.12 against 0.52): the cause of 1.
 
 Richer than the reference: weight centring at standstill (0.11-0.23 of the force at full lock; the reference has none,
@@ -1094,6 +1095,23 @@ from the driven wheel's fx), the line force at 10-71 Hz from 0.5x to about the r
 as at 0.1.6 again and the `--ffb-surface` texture acts on it as on NGP. The profile and class table stayed in
 `rbr_ffb::surface_ffb`. Tools kept: `RERBR_DRIVE_HZ`, `RERBR_TRACE_WHEELS` (research env of `drive_physical`),
 `Car::steer_parts`, `Car::ground_reads`.
+
+NGP's bumps (0.1.48, a trial, off by default): what NGP's wheel adds to its ground, a sine of the stage's x and one of its
+y per material (`rbr_world::handle::road_bump`, equal to `rbr_physics::wheel::tag_blend` in `rbr-physics/tests/road_bumps.rs`):
+fine deeper gravel 4.2 mm at 0.8 m, coarse 5 mm at 0.4 m, tarmac 0.5-1 mm at 0.35-0.75 m. `Car::set_road_bumps` lifts the
+plane under each wheel by it through `WorldQuery::bump`; its normal, the body's contacts and `ground_reads` stay the mesh's.
+On with `rbr-standalone --road-bumps`, which a replay keeps, or `RERBR_ROAD_BUMPS=1` for the launcher. The front left's
+load on Playground's smooth course, autopilot, 720 Hz, rms N in the band the bumps' length falls in:
+
+| | 36 km/h, 10-30 Hz | 89 km/h, 30-70 Hz |
+| --- | --- | --- |
+| NGP's Golf, gravel / tarmac / snow set | 416 / 466 / 588 | 345 / 412 / 660 |
+| ours, off | 1 / 2 / 1 | 0 / 0 / 0 |
+| ours, on | 218 / 291 / 218 | 212 / 277 / 210 |
+
+Ours carries a third to two thirds of NGP's (not scaled to match it). The four courses finish in the same number of steps
+within 4, a wheel leaves the ground at speed on 647 of the verification course's steps against 491. Open: the feel, which
+decides whether it stays.
 
 ## Step and frame cost (`phys-step-cost`, 2026-12-18)
 

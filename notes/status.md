@@ -119,8 +119,10 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
 2. Extend the NGP gate matrix ([verification.md](verification.md#drives-and-the-gate-matrix)) to whole stages for
    every car and surface class, with damage and collisions.
 3. Community stages and cars: the FMOD leftovers, encrypted stages.
-4. Presentation leftovers: door detach, windscreen cracks, game captures to compare.
-5. Image retirement, then the simplification pass (decision 2026-12-15; stopped after the runner's host-call
+4. NGP's bumps under Physical's wheels, on trial behind `RERBR_ROAD_BUMPS=1`: the user judges the feel, then on for all or
+   out ([physical-car.md](physical-car.md) "NGP's bumps").
+5. Presentation leftovers: door detach, windscreen cracks, game captures to compare.
+6. Image retirement, then the simplification pass (decision 2026-12-15; stopped after the runner's host-call
    deletion, decision 2026-12-16 below). It was to take the `Mem` type out of the ports' signatures, the step's
    last view being the read-only `ConstBlocks`; the bulk `Mem` signatures stay (2026-12-16 decision below).
    - The step: S7a, S7b-1 (state words), S7b-2 (boot-constant blocks), S7b-3 (scratch as values) and S7c (the step

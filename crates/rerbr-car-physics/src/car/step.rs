@@ -78,7 +78,8 @@ impl Car {
         self.move_body(&open, force, torque, wheel_torque);
     }
 
-    /// The ground under each hub, about the sprung centre: the ray's hit and the plane the wheel stands on. `obstacles`
+    /// The ground under each hub, about the sprung centre: the ray's hit and the plane the wheel stands on, both on the
+    /// surface's bumps (what is read of the ground, [`Car::ground_reads`], is the mesh's). `obstacles`
     /// come to the sprung centre too, less the slopes a wheel stands on, which are its plane.
     fn find_ground(
         &mut self,
@@ -111,15 +112,19 @@ impl Car {
                 self.wheels[i].ground = [0.0; 6];
                 return None;
             };
+            let bump = if self.road_bumps { world.bump(hit) } else { 0.0 };
             let [x, y, z] = hit.point;
             let normal = Vec3::from_array(hit.normal).normalize();
             self.wheels[i].ground = [x, y, z, normal.x, normal.y, normal.z];
             let point = (Vec3::from_array(hit.point).as_dvec3() - self.pos_cg).as_vec3();
-            hit.point = point.to_array();
-            Some(edges[i].map_or(Plane { point, normal }, |edge| {
-                (hit.point, hit.normal) = (edge.point.to_array(), edge.normal.to_array());
-                edge
-            }))
+            let mut plane = Plane { point, normal };
+            if let Some(edge) = edges[i] {
+                plane = edge;
+                hit.normal = edge.normal.to_array();
+            }
+            plane.point.z += bump;
+            hit.point = plane.point.to_array();
+            Some(plane)
         });
         (hits, planes)
     }

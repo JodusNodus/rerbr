@@ -240,6 +240,7 @@ pub fn race(args: &Args, data: Data, stage: &StageData, car: u32) -> Result<(Dat
             None => boot::TYRE_TEMP,
         }),
         tyre_wear: args.tyre_wear.unwrap_or_default(),
+        road_bumps: args.road_bumps,
         ..boot::Race::quick_race(args.btb.unwrap_or(stage.number), car, tyre, weather, ngp_physics)
     };
     let race = match (args.championship, args.lesson) {

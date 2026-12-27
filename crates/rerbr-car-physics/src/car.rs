@@ -216,6 +216,8 @@ pub struct Car {
     drive_state: DriveState,
     /// The day's air temperature, °C ([`Car::set_air`]).
     air_c: f32,
+    /// The wheels ride the bumps of the ground's surface ([`Car::set_road_bumps`]).
+    road_bumps: bool,
     aero: Aero,
     /// Rack travel at full lock, m (the corners' kinematics turn the wheels by it).
     rack_full: f32,
@@ -444,6 +446,11 @@ impl Car {
     /// aero ([`crate::air`]). The tyres have their own, given at their build (`rerbr_tyre_model::tread::Params::on_stage`).
     pub fn set_air(&mut self, air_c: f32) {
         self.air_c = air_c;
+    }
+
+    /// Whether the wheels ride the bumps the world has over its mesh ([`WorldQuery::bump`]); not by default.
+    pub fn set_road_bumps(&mut self, on: bool) {
+        self.road_bumps = on;
     }
 
     /// The air at the car now.
@@ -705,6 +712,7 @@ impl Car {
             driveline,
             drive_state: DriveState::new(engine_model, peak_power),
             air_c: AMBIENT_C,
+            road_bumps: false,
             aero,
             rack_full,
             rack_per_turn,

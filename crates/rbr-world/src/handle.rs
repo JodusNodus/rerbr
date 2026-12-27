@@ -280,6 +280,25 @@ impl WorldQuery for StageWorld<'_> {
             None => surface_read(tag),
         }
     }
+
+    fn bump(&self, hit: &GroundHit) -> f32 {
+        road_bump(hit.surface_tags, hit.surface_blend, hit.point)
+    }
+}
+
+/// NGP's bumps at `point` of the stage on the material `tags`, the second's share `blend`, m over the mesh: a sine of the
+/// stage's x and one of its y per material, each of the material's own height and length (`rbr_physics::wheel::tag_blend`,
+/// where NGP's wheel adds them to its ground).
+pub fn road_bump(tags: [u32; 2], blend: f32, point: [f32; 3]) -> f32 {
+    let of = |tag: u32| {
+        let (height, length) = rbr_formats::world::material(tag).bumps();
+        if length == 0.0 {
+            return 0.0;
+        }
+        let sine = |at: f32| libm::sin(std::f64::consts::TAU * f64::from(at) / f64::from(length)) as f32;
+        height * (sine(point[0]) + sine(point[1]))
+    };
+    of(tags[0]) * (1.0 - blend) + of(tags[1]) * blend
 }
 
 /// The water map's water at `point` (physics frame).

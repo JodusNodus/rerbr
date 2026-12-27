@@ -66,6 +66,11 @@ pub fn temperature_args(temperatures: Option<[i32; 2]>, start: TyreStart) -> Vec
         .collect()
 }
 
+/// Whether our car's wheels ride NGP's bumps (`rbr-standalone --road-bumps`): a trial, behind `RERBR_ROAD_BUMPS=1`.
+fn road_bumps() -> bool {
+    std::env::var("RERBR_ROAD_BUMPS").is_ok_and(|v| !matches!(v.as_str(), "" | "0"))
+}
+
 /// The viewer's `--clock` arguments for a start time, none for the stage's own light.
 pub fn clock_args(start: Option<u32>) -> Vec<String> {
     start.map_or_else(Vec::new, |minutes| vec!["--clock".into(), clock_text(minutes)])
@@ -960,6 +965,9 @@ impl Form {
         }
         if self.ffb.surface && (self.ffb.tyres || physics.is_physical()) {
             args.extend(["--ffb-surface".to_owned(), SURFACE_WEIGHT.to_owned()]);
+        }
+        if physics.is_physical() && road_bumps() {
+            args.push("--road-bumps".to_owned());
         }
         // The stick's and the keys' steering (ours, `rbr_gameplay::steering`): flags, so a replay steps with them.
         args.extend(self.bindings.steering.stepping_args());

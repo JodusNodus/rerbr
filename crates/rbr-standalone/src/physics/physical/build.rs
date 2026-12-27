@@ -64,6 +64,7 @@ pub fn build(race: &crate::boot::Race, chosen: &RaceCar, engine: &str) -> Result
             eprintln!("rbr-standalone: not as the car's file states: {note}");
         }
         car.set_air(race.air_temp);
+        car.set_road_bumps(race.road_bumps);
         car
     };
     let Some(setup) = &race.spec_setup else {
