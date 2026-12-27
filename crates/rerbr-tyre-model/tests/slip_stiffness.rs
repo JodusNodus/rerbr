@@ -5,18 +5,18 @@
 //! 30 m/s (time, and the distance it makes: the relaxation length).
 
 use rerbr_tyre_model::catalogue;
-use rerbr_tyre_model::wheel::{Brush, BrushCompound, Force, Input, Surface, Tyre, ROLLING_OVER_FREE};
+use rerbr_tyre_model::wheel::{Brush, BrushCompound, Force, Input, Surface, Tyre};
 
 const DT: f32 = 0.001;
 
-fn input(load: f32, radius: f32, speed: f32, alpha_deg: f32, kappa: f32) -> Input {
+fn input(compound: BrushCompound, load: f32, radius: f32, speed: f32, alpha_deg: f32, kappa: f32) -> Input {
     let (s, c) = alpha_deg.to_radians().sin_cos();
     Input {
         dt: DT,
         load,
         v_forward: speed * c,
         v_left: speed * s,
-        spin: speed * c / (radius * ROLLING_OVER_FREE as f32) * (1.0 + kappa),
+        spin: speed * c / (radius * compound.rolling_over_free as f32) * (1.0 + kappa),
         radius,
         width: 0.235,
         camber_sin: 0.0,
@@ -42,13 +42,13 @@ fn settled(compound: BrushCompound, x: &Input) -> Force {
 
 /// Seconds for the lateral force to reach 63.2 % of its settled value after a step from 0 to 2°.
 fn rise_time(compound: BrushCompound, load: f32, radius: f32, speed: f32) -> f32 {
-    let end = settled(compound, &input(load, radius, speed, 2.0, 0.0)).left;
+    let end = settled(compound, &input(compound, load, radius, speed, 2.0, 0.0)).left;
     let mut t = Brush::new(compound);
-    let before = input(load, radius, speed, 0.0, 0.0);
+    let before = input(compound, load, radius, speed, 0.0, 0.0);
     for _ in 0..200 {
         t.contact(&before);
     }
-    let after = input(load, radius, speed, 2.0, 0.0);
+    let after = input(compound, load, radius, speed, 2.0, 0.0);
     let mut last = 0.0;
     for i in 1..4000 {
         let f = t.contact(&after).left;
@@ -70,7 +70,7 @@ fn slip_stiffness() {
         let compound = ty.build(&size).compound;
         let radius = size.radius as f32;
         for load in [2000.0f32, 4000.0, 6000.0] {
-            let at = |a: f32, k: f32| settled(compound, &input(load, radius, 15.0, a, k));
+            let at = |a: f32, k: f32| settled(compound, &input(compound, load, radius, 15.0, a, k));
             let one = at(1.0, 0.0);
             let ca = one.left.abs() / one.lat_slip.abs();
             let kx = at(0.0, 0.01).forward.abs() / 0.01;
@@ -115,7 +115,10 @@ fn increment_length(type_name: &str, soil: bool, load: f32, speed: f32, from_deg
         ..i
     };
     let (a0, a1) = (from_deg, from_deg + 0.5);
-    let (before, after) = (surface(input(load, radius, speed, a0, 0.0)), surface(input(load, radius, speed, a1, 0.0)));
+    let (before, after) = (
+        surface(input(built.compound, load, radius, speed, a0, 0.0)),
+        surface(input(built.compound, load, radius, speed, a1, 0.0)),
+    );
     let mut t = make();
     let start = (0..3000).map(|_| t.contact(&before)).last().unwrap().left;
     let end = (0..3000).map(|_| t.contact(&after)).last().unwrap().left;

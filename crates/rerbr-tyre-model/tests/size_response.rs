@@ -4,9 +4,9 @@
 //! 0.16/0.20/0.25 m and radii 0.28/0.31 m, 15 m/s, dry tarmac, default compound.
 
 use rerbr_tyre_model::catalogue::{self, Size};
-use rerbr_tyre_model::wheel::{default_compound, Brush, BrushCompound, Force, Input, Surface, Tyre, ROLLING_OVER_FREE};
+use rerbr_tyre_model::wheel::{default_compound, Brush, BrushCompound, Force, Input, Surface, Tyre};
 
-fn input(load: f32, width: f32, radius: f32, alpha_deg: f32, kappa: f32) -> Input {
+fn input(compound: BrushCompound, load: f32, width: f32, radius: f32, alpha_deg: f32, kappa: f32) -> Input {
     let speed = 15.0f32;
     let (s, c) = alpha_deg.to_radians().sin_cos();
     Input {
@@ -14,7 +14,7 @@ fn input(load: f32, width: f32, radius: f32, alpha_deg: f32, kappa: f32) -> Inpu
         load,
         v_forward: speed * c,
         v_left: speed * s,
-        spin: speed * c / (radius * ROLLING_OVER_FREE as f32) * (1.0 + kappa),
+        spin: speed * c / (radius * compound.rolling_over_free as f32) * (1.0 + kappa),
         radius,
         width,
         camber_sin: 0.0,
@@ -57,7 +57,7 @@ fn sweep(catalogue: bool) {
                 } else {
                     default_compound()
                 };
-                let at = |a: f32, k: f32| settled(compound, &input(load, width, radius, a, k));
+                let at = |a: f32, k: f32| settled(compound, &input(compound, load, width, radius, a, k));
                 let muy = (1..=240).map(|i| at(i as f32 * 0.0625, 0.0).left.abs() / load).fold(0.0f32, f32::max);
                 let mux = (1..=120).map(|i| at(0.0, i as f32 * 0.005).forward.abs() / load).fold(0.0f32, f32::max);
                 let one = at(1.0, 0.0);

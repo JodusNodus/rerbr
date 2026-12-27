@@ -65,8 +65,9 @@ pub fn rolling_pressure(reference_kpa: f64, kpa: f64) -> f32 {
 /// to within a creep of a few cm/s.
 const ROLLING_KNEE: f32 = 0.1;
 
-/// The radius a tyre rolls on over its unloaded one: ETRTO's rolling circumference of a radial car tyre at 60 km/h,
-/// 3.05 of the design diameter (Standards Manual 2005) against π.
+/// The radius a tyre rolls on over its unloaded one where its type states none ([`BrushCompound::rolling_over_free`]):
+/// ETRTO's rolling circumference of a radial car tyre at 60 km/h, 3.05 of the design diameter (Standards Manual 2005)
+/// against π.
 pub const ROLLING_OVER_FREE: f64 = 3.05 / std::f64::consts::PI;
 
 /// The index of grass in the per-class tables: NGP's class 5 on soil (on a hard surface the class is ice).
@@ -407,6 +408,8 @@ pub struct BrushCompound {
     /// The peak frictions' camber terms, `[PDY3, PDX3]` of MF 6.1's `1 - P γ²` ([`brush::camber_mu_factor`]); 0 for
     /// none (NGP's tyre, the default compound). The brush only: the loose tyre (soil) keeps its levels.
     pub camber_mu: [f64; 2],
+    /// The radius the tyre rolls on over its unloaded one, whole.
+    pub rolling_over_free: f64,
 }
 
 impl BrushCompound {
@@ -495,6 +498,7 @@ pub fn default_compound() -> BrushCompound {
         class_wet_slope: [0.0; 7],
         design_wetness: 0.0,
         camber_mu: [0.0; 2],
+        rolling_over_free: ROLLING_OVER_FREE,
     }
 }
 
@@ -735,7 +739,7 @@ impl Tyre for Brush {
 
     fn rolling_radius(&self, radius: f32) -> f32 {
         let left = self.flat.as_ref().map_or(1.0, |f| f.rolling_share());
-        (f64::from(radius) * ROLLING_OVER_FREE * left) as f32
+        (f64::from(radius) * self.compound.rolling_over_free * left) as f32
     }
 
     fn rim_heat(&mut self, watts: f64) {
@@ -1243,7 +1247,7 @@ mod tests {
         let new = Brush::new(built.compound).with_thermal(built.thermal.unwrap());
         let (mut rolls, mut slides) = (new.clone(), new.clone());
         // Free rolling: spin matches the speed, no slip power. A slide at 8°: the slip power wears it.
-        let rolling_x = rolling(15.0, 0.0);
+        let rolling_x = Input { spin: 15.0 / new.rolling_radius(0.315), ..rolling(15.0, 0.0) };
         let sliding_x = rolling(15.0, 0.14);
         for _ in 0..300 {
             rolls.contact(&rolling_x);

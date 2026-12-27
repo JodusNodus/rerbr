@@ -104,6 +104,8 @@ pub struct Type {
     pub reference_load: f64,
     /// Working pressure, kPa.
     pub pressure_kpa: f64,
+    /// [`BrushCompound::rolling_over_free`].
+    pub rolling_over_free: f64,
     pub brush: BrushData,
     #[serde(default)]
     pub loose: Option<LooseData>,
@@ -218,6 +220,7 @@ impl Type {
             class_wet_slope: b.class_wet_slope,
             design_wetness: b.design_wetness,
             camber_mu: crate::camber::CAMBER_MU,
+            rolling_over_free: self.rolling_over_free,
         };
         let loose = self.loose.as_ref().map(|l| {
             let cy0 = l.c_alpha * fz0;

@@ -90,13 +90,14 @@ impl Physical {
     ) -> Physical {
         let body = car.body();
         let start_hint = line.progress(start.at_point(body.cg, [0.0; 3]).position, 0.0);
+        let radii = std::array::from_fn(|i| car.rolling_radius(i));
         let mut physical = Physical {
             car,
             line,
             hint: start_hint,
             start,
             start_hint,
-            gearing: Gearing::of(spec),
+            gearing: Gearing::of(spec, radii),
             ffb_sensitivity: None,
             rest: Rest::default(),
             texture: None,
