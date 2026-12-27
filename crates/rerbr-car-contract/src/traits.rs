@@ -257,6 +257,12 @@ pub trait WorldQuery {
         let _ = hit;
         self.surface(tag)
     }
+    /// How far the bumps of `hit`'s surface lift the ground there over the mesh, m, negative in a dip: detail finer than
+    /// the mesh, whose normal stands. A world without them gives none.
+    fn bump(&self, hit: &GroundHit) -> f32 {
+        let _ = hit;
+        0.0
+    }
     /// The ground mesh's triangles meeting the box `low..high` (world, m) into `out` (cleared first), each wound so
     /// that `(v2 - v0) × (v1 - v0)` points out of the ground: what the world's own contact finder reads. A world
     /// without a mesh gives none.

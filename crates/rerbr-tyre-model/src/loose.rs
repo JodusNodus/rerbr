@@ -5,7 +5,7 @@
 //! - Level: NGP's, on gravel times [`gravel_depth_level`], along the wheel times [`GRAVEL_LONGITUDINAL`] and across it
 //!   times [`GRAVEL_LATERAL`], on snow times [`SNOW_LONGITUDINAL`] and [`SNOW_LATERAL`].
 //!   The free rolling peaks μ_y and μ_x at each load of the wheel's axis are NGP's own, swept from its
-//!   tables on a unit surface (`crate::fit::loose`), interpolated over the load and scaled by NGP's grip (static
+//!   tables on a unit surface, interpolated over the load and scaled by NGP's grip (static
 //!   friction times the temperature grip). With a flat friction the brush's peak is μ Fz exactly, so no solve is needed.
 //!   Damp gravel takes NGP's dry level back ([`gravel_damp_level`]); wet keeps NGP's.
 //! - Shape below the level, gravel: Janosi-Hanamoto's shear law of soil (τ = τ_max (1 - exp(-j/K)); Wong, Theory of
@@ -207,22 +207,6 @@ pub fn driving_slip(vsx: f64, vx: f64, vr: f64) -> f64 {
         0.0
     }
 }
-
-/// DRIVE TEST ONLY (off unless set): `RERBR_TEST_GRAVEL_SPIN=F` lets gravel's driven force fall past
-/// [`SPIN_FROM`] to F times the level at full spin. Read once; one stderr line when set.
-fn test_gravel_spin() -> Option<f64> {
-    static F: std::sync::OnceLock<Option<f64>> = std::sync::OnceLock::new();
-    *F.get_or_init(|| {
-        let f = std::env::var("RERBR_TEST_GRAVEL_SPIN").ok()?.parse::<f64>().ok()?.clamp(0.0, 1.0);
-        eprintln!("rbr-tyre: RERBR_TEST_GRAVEL_SPIN={f}: gravel's driven force falls to {f} of the level at full spin");
-        Some(f)
-    })
-}
-
-/// The driving slip the drive test's fall starts from: dense sand peaks at ~35 % slip (CRREL 95-1 Fig. 18), a sand
-/// rig at 15-25 % (WES TR 3-666); gravel's shear law is at 0.97 of its level by 0.3. A smoothstep to full spin puts
-/// 0.88 of the way at 80 % (dense sand 0.87 of its peak there, at F 0.85).
-pub const SPIN_FROM: f64 = 0.3;
 
 /// Gravel's shear law reaches 1 - 1/e of the friction at this slip angle on dry deep gravel, degrees ([`shear`]):
 /// Coutermarsh & Shoop's pea stone (Fig. 15; 0.64 cm stone on recycled asphalt, the loose depth under the test not
@@ -473,18 +457,6 @@ pub(crate) fn physical(x: &EvalInput, c: &Loose, soil: &Soil) -> EvalOutput {
         out.fx = -out.kx * sx;
         out.fy = -out.ky * sy;
         out.trail = if out.fy != 0.0 { -out.mz / out.fy } else { 0.0 };
-        if let Some(f) = test_gravel_spin() {
-            let t = ((driving_slip(vsx, x.vx, vr) - SPIN_FROM) / (1.0 - SPIN_FROM)).clamp(0.0, 1.0);
-            let k = 1.0 - (1.0 - f) * t * t * (3.0 - 2.0 * t) * gravel;
-            if k < 1.0 {
-                let before = libm::hypot(out.fx, out.fy);
-                out.kx *= k;
-                out.fx = -out.kx * sx;
-                if before > 0.0 {
-                    out.mu *= libm::hypot(out.fx, out.fy) / before;
-                }
-            }
-        }
     }
     // The berm: from BERM_FROM, or the braking slip of the longitudinal full slide (|sx| = 3 mu_x Fz / Cx) if later, to
     // lock.

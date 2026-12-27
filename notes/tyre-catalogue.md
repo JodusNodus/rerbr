@@ -178,8 +178,8 @@ and weather (ours: "Stage temperatures" below, with the start's).
 ### Stage temperatures (0.1.33)
 
 `--air-temp`, `--road-temp` and `--tyre-temp` (`boot::Race`; 20, air + 10 and 35 °C unless given) reach the tyres
-(`tread::Params::on_stage`), the brakes and the engine's cooling (`Car::set_air`). The engine's power and the aero keep the
-standard atmosphere; the closeness tests keep 20 °C and tyres at their type's reference.
+(`tread::Params::on_stage`), the brakes and the engine's cooling (`Car::set_air`), and since 0.1.48 the engine's power and
+the aero; the closeness tests keep 20 °C and tyres at their type's reference.
 
 - **Start** (user, 2026-12-23): 35 °C, the WRC's limit (2026 Sporting Regulations 13.1.3, heating devices above 35 °C
   prohibited); the launcher's Tyre warmers row also has 60 °C and Cold (the air's). Never under the air's. A championship, a

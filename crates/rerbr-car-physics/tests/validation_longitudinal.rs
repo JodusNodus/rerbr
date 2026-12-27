@@ -78,7 +78,7 @@ fn standing_water_slows_the_car_by_its_drag_coasting_and_braking() {
 
 /// L1: coast-down in neutral from 35 m/s: the speed after 15 s and 40 s against the closed form
 /// `v(t) = sqrt(a/b) tan(atan(v0 sqrt(b/a)) - t sqrt(ab))`, `a = C_rr g`, `b = rho C_d A / (2 m)`. Model's own inputs:
-/// `C_rr` 0.0095 (the tyre's tarmac value), rho 1.225 (`defaults::AIR_DENSITY`), `C_d A` from the spec;
+/// `C_rr` 0.0095 (the tyre's tarmac value), rho the car's air's (20 °C at the plane), `C_d A` from the spec;
 /// the speed within 1 % (0.35 m/s).
 #[test]
 fn l1_coast_down_follows_the_closed_form() {
@@ -88,7 +88,7 @@ fn l1_coast_down_follows_the_closed_form() {
     let spec = golf_resolved();
     let cda = spec.aero.cd_a().unwrap();
     let a = 0.0095 * G;
-    let b = f64::from(rerbr_car_physics::defaults::AIR_DENSITY) * cda / (2.0 * spec.mass.unwrap());
+    let b = f64::from(rerbr_car_physics::air::Air::default().density()) * cda / (2.0 * spec.mass.unwrap());
     let mut car = launch(35.0);
     let v0 = f64::from(car.pose().speed());
     let theory = |t: f64| (a / b).sqrt() * ((v0 * (b / a).sqrt()).atan() - t * (a * b).sqrt()).tan();
@@ -130,7 +130,7 @@ fn l2_locked_wheel_braking_follows_the_tyres_locked_friction() {
         let n = 10;
         let decel = (speeds[i - n] - speeds[i + n]) / (2.0 * n as f64 * f64::from(DT));
         let v = speeds[i];
-        let drag = 0.5 * 1.225 * cda * v * v;
+        let drag = 0.5 * f64::from(rerbr_car_physics::air::Air::default().density()) * cda * v * v;
         let mut z = 1.0;
         for _ in 0..20 {
             let dfn = p.mass * z * G * p.cg_height / p.wheelbase;

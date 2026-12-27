@@ -10,6 +10,7 @@ use rerbr_tyre_model::wheel::Tyre;
 
 pub mod aero;
 pub mod aids;
+pub mod air;
 pub mod brakes;
 pub mod build;
 pub mod car;
@@ -25,7 +26,7 @@ pub mod suspension;
 mod turn;
 mod wake;
 
-pub use car::{Car, RimRead, StrutRead, WheelLoads, WheelSound};
+pub use car::{Car, Resets, RimRead, StrutRead, WheelLoads, WheelSound};
 pub use damage::Effects;
 
 /// What a build chooses beyond the spec's core: the four wheel tyres (`[left front, right front, left rear,

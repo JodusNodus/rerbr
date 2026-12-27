@@ -146,6 +146,8 @@ rbr-recomp `notes/progress/systems.md`; history up to the split: rbr-recomp `LOG
 
 ## Decisions
 
+- 2026-12-27 (user): Physical's wheels ride NGP's bumps of each surface, always, with no switch (0.1.48). The user judges the
+  feel by driving ([physical-car.md](physical-car.md) "NGP's bumps").
 - 2026-12-24 (user): gameplay is no longer held bit-exact to the original: a rule of the game's that is wrong for our
   play is changed, named in its area's note, and pinned by our own test. The NGP port stays frozen and exact
   (`ngp-gate`); a drive under the original's gameplay plays on `ngp-frozen`. Closes the open end of the 2026-12-08

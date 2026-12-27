@@ -3,9 +3,6 @@
 //! speed (the vanes doubling it) and a radiation term, and the pad's friction a published curve of that temperature. Pure functions and
 //! one small state; the evidence per constant is in `notes/vehicle-dynamics-evidence.md` "Brakes".
 
-/// The air's temperature where a stage gives none (`Car::set_air`), °C (a guess: a mild stage day; ISA's sea level is
-/// 15).
-pub const AMBIENT_C: f32 = 20.0;
 /// The discs' temperature at the start, °C: a car at a stage start has come down a liaison section, where discs run
 /// 100-250 °C in street use (road-use figures from web pages, soft), 175 the middle. Brembo's WRC iron discs "do not
 /// need to be brought up to high temperatures" to brake. A guess (G; a start from the service park or a long wait

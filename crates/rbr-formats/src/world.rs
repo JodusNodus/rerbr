@@ -43,6 +43,10 @@ impl Material {
     pub fn soil_thickness(&self) -> f32 {
         self.reals[10]
     }
+    /// `BumpAmplitude`, m, and `BumpFrequency`, which NGP reads as the bumps' length, m (0 for a material with none).
+    pub fn bumps(&self) -> (f32, f32) {
+        (self.reals[11], self.reals[12])
+    }
     /// `WaterFactor`.
     pub fn water_factor(&self) -> f32 {
         self.reals[13]

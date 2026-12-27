@@ -6,6 +6,7 @@ use super::clutch::bite_fraction;
 use super::heat::{self, Cooling, EngineHeat};
 use super::shift::{Shift, ShiftInputs};
 use super::{DrivePath, Driveline};
+use crate::air::Air;
 use crate::defaults;
 use rerbr_car_contract::CarControl;
 use solve::Crank;
@@ -41,8 +42,8 @@ pub struct DriveState {
     engine: Box<dyn rbr_engine::Model>,
     /// The coolant and oil's heat, and what the cooling parts' damage and an overheat do ([`heat`]).
     heat: EngineHeat,
-    /// The air at the cooling, K ([`DriveState::set_air`]).
-    air: f32,
+    /// The air the engine breathes and its cooling gives its heat to ([`DriveState::set_air`]).
+    air: Air,
 }
 
 impl std::fmt::Debug for DriveState {
@@ -109,12 +110,12 @@ impl DriveState {
             shift: None,
             engine,
             heat: EngineHeat::new(heat::Params::for_power(peak_power)),
-            air: defaults::AIR_TEMPERATURE,
+            air: Air::default(),
         }
     }
 
-    /// The air's temperature the cooling sees from now on, K.
-    pub fn set_air(&mut self, air: f32) {
+    /// The air from now on.
+    pub fn set_air(&mut self, air: Air) {
         self.air = air;
     }
 
@@ -305,7 +306,7 @@ impl DriveState {
 
     /// The engine: the chosen model's net crank torque, without the clutch's reaction yet (the clutch
     /// impulse takes it), and the crank it leaves the clutch. The model's inputs are this step's plain facts: the
-    /// throttle and shift state the phases decided, the air the car's torque curve is stated in, no damage or extra
+    /// throttle and shift state the phases decided, the air at the car, no damage or extra
     /// friction, and stalled only at a standstill (the plain flag).
     fn step_engine(&mut self, cx: &Step, shift: &ShiftInputs, cranking: bool) -> Crank {
         let (d, dt) = (cx.d, cx.dt);
@@ -319,8 +320,8 @@ impl DriveState {
             shift_cut: shift.cut,
             // The overheated engine's derate, the starved crank's friction and the oil's temperature ([`heat`]).
             damage: self.heat.derate(),
-            pressure: rbr_engine::gas::P_REF as f32,
-            temperature: rbr_engine::gas::T_REF as f32,
+            pressure: self.air.pressure,
+            temperature: self.air.temperature,
             friction: self.heat.starved_friction(d.peak_torque),
             stalled: !running,
             engine_temperature: self.heat.oil(),
@@ -361,7 +362,7 @@ impl DriveState {
             fuel_power: if self.running { fuel_power } else { 0.0 },
             power,
             speed: cx.body_speed.abs(),
-            air: self.air,
+            air: self.air.temperature,
             speed_ratio: self.engine_speed / cx.d.rev_limit_rad_s,
         });
     }
@@ -578,6 +579,8 @@ mod tests {
 
     #[test]
     fn the_clutch_locks_under_load_and_holds_at_both_steps() {
+        // Rad/s of slip at the crank under which the clutch counts as locked.
+        const LOCKED: f32 = 3.0;
         // Stability check: the lock must arrive and hold (slip inside the band, no chatter) at the
         // 1/720 s game step and at the 7 ms test step, engine driving free wheels from a slip.
         for dt in [1.0 / 720.0, 0.007] {
@@ -589,7 +592,7 @@ mod tests {
             for step in 0..(3.0 / dt) as usize {
                 step_drive(&mut s, &d, dt, &c, &mut spins);
                 let input = spins.iter().sum::<f32>() / 4.0 * d.ratio(1);
-                if (s.engine_speed - input).abs() <= defaults::CLUTCH_STICK_BAND_RAD_S {
+                if (s.engine_speed - input).abs() <= LOCKED {
                     locked_at.get_or_insert(step);
                 } else if locked_at.is_some() {
                     panic!("dt {dt}: lock lost at step {step}, slip {}", s.engine_speed - input);

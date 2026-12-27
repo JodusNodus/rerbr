@@ -9,11 +9,6 @@ use rbr_car_spec::car::GearboxKind;
 
 /// Gravity, m/s² (exact, not a guess).
 pub const GRAVITY: f32 = 9.80665;
-/// Air density, kg/m³ (the core has no weather; a standard-atmosphere value).
-pub const AIR_DENSITY: f32 = 1.225;
-/// The air at the cooling until the stage gives its own ([`crate::Car::set_air`]), K (ISA at sea level). The engine
-/// breathes the air its torque curve is stated in ([`rbr_engine::gas::T_REF`]).
-pub const AIR_TEMPERATURE: f32 = 288.15;
 
 /// Fallbacks for a car whose core states no strut terms at all (an AC or synthetic car, which carries
 /// neither the setup's spring lengths nor the derived init motion ratio): the stop lengths are the median
@@ -125,11 +120,6 @@ pub const STARTER_HOLD_TO: f32 = 2.5;
 /// turning friction at this speed, rad/s (about 50 rpm, where `realistic`'s friction has faded in): past it a piston is
 /// over its compression, which gives back on the way down what it took on the way up. Guess.
 pub const BREAKAWAY_SPEED: f32 = 5.0;
-/// Karnopp stick band, rad/s of slip at the crank: inside it the clutch sticks when the torque needed to
-/// hold the slip there (over this step, against the other torques) is under capacity, and slides at
-/// capacity otherwise. A few rad/s is numerically free at our steps (`notes/vehicle-dynamics-driveline.md`
-/// "Clutch", on `tue-2002-friction-controlled-systems` and `mdpi-2025-stick-slip-numerics`). Guess.
-pub const CLUTCH_STICK_BAND_RAD_S: f32 = 3.0;
 /// Downshift blip gain, throttle per rad/s of speed error to the target gear's gearbox speed: the blip
 /// throttle is this times (target - engine speed), clamped. Sized so the loop is stable at the 7 ms step
 /// (the engine's full-throttle acceleration per unit throttle, about 2.2e3 rad/s² on a typical rally

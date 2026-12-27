@@ -160,7 +160,7 @@ pressure and wear, and a loose-surface model.
    slick/road curve) in `brush::eval` multiplied before the limit; calibrate so the NGP-fit scorecard stays. Verify:
    the cornering circle's lateral g against camber; the NGP scorecard unchanged at zero camber (bit-exact when the
    factor is 1 at 0°).
-5. **Air properties fixed (ISA).** Aero uses 1.225; the engine model takes pressure and temperature but gets ISA.
+5. **Air properties fixed (ISA).** Done in 0.1.48 (`rerbr_car_physics::air`). Before: aero uses 1.225; the engine model takes pressure and temperature but gets ISA.
    AC links both to ambient temperature (and a CSP-free default 20 °C). Fix: pass the world's pressure and
    temperature to `aero.rs` and the engine inputs. Verify: a hot-day and a high-altitude run lose torque and drag
    in proportion (6 % per 1000 m for naturally aspirated).
