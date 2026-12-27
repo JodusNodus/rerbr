@@ -24,7 +24,7 @@
 //! (`frame,kind,x,y,z`; kind `heli`, `bird` or `call`, the frame the recording's, the point in the physics frame), as
 //! `rbr-render`'s `scripted_events` example writes them. `--poses` writes the car's position and forward each step
 //! (CSV), and `--roadside` plays the engine's reflections against a roadside CSV the `roadside_probe` example made
-//! from them (`rbr_sound::reflections::Roadside`, ours), for A/B renders. `--standalone` is the stepping program (default: `rbr-standalone` next to this one). `--ngp-physics` (required) drives
+//! from them (`rbr_sound::reflections::Roadside`, ours), for A/B renders. `--standalone` is the stepping program (default: `rbr-standalone` next to this one, for a replay the one it was driven by). `--ngp-physics` (required) drives
 //! under NGP's physics (`rbr-standalone --ngp-physics`; the viewer's 7 ms frames, so a step of sound is still 7 ms)
 //! and `--car` replaces the `.auto`'s car, for NGP's own cars. `--rsf-car` drives an RSF car under NGP
 //! (`rbr-standalone --rsf-car`) in slot 5 with its FMOD bank's sound (`rbr_sound::fmod`; `RBR_RSF`'s
@@ -92,6 +92,8 @@ struct Args {
     verge: Option<PathBuf>,
     volume: f32,
     standalone: PathBuf,
+    /// `--standalone` was given: a replay steps with it, not with the program it was driven by.
+    standalone_given: bool,
     log: Option<PathBuf>,
     from: f32,
     events: Option<PathBuf>,
@@ -198,6 +200,7 @@ fn parse(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
     args.recording = or_replay(recording, "--recording or --replay is required")?;
     args.out = out.ok_or("--out is required")?;
     args.ngp_physics = or_replay(ngp_physics, "--ngp-physics is required (ReRBR steps NGP physics only)")?;
+    args.standalone_given = standalone.is_some();
     args.standalone = match standalone {
         Some(path) => path,
         None => std::env::current_exe()
@@ -532,7 +535,7 @@ fn run() -> Result<(), String> {
     let data = Data::from_env().ok_or("RBR_DATA is not set")?;
     let mut args = args;
     if let Some(replay) = args.replay.clone() {
-        let drive = replay_drive(&replay, &args.standalone.clone(), &mut args.pack_car)?;
+        let drive = replay_drive(&replay, &args.standalone.clone(), args.standalone_given, &mut args.pack_car)?;
         return render(&args, &data, drive);
     }
     let [map, car, weather, tyre] = auto(&args.recording)?;
@@ -614,6 +617,7 @@ fn read_verge(path: &Path) -> Result<HashMap<usize, Vec<rbr_sound::verge::Touch>
 fn replay_drive(
     replay: &Path,
     standalone: &Path,
+    given: bool,
     pack_car: &mut rbr_formats::car_pack::Flags,
 ) -> Result<Drive, String> {
     let file = std::fs::File::open(replay).map_err(|e| format!("{}: {e}", replay.display()))?;
@@ -629,11 +633,11 @@ fn replay_drive(
         pack_car.take(&pair[0], &pair[1]);
     }
     pack_car.bank = asked.or(pack_car.bank.take());
-    // A replay driven from a build that is gone (a removed worktree) steps with `--standalone` instead.
-    let program = if Path::new(program).exists() {
+    // The program it was driven by, or `--standalone` when given or when that build is gone (a removed worktree).
+    let program = if !given && Path::new(program).exists() {
         PathBuf::from(program)
     } else {
-        eprintln!("rbr-sound: {program} is gone, stepping with {}", standalone.display());
+        eprintln!("rbr-sound: stepping with {}, not {program}", standalone.display());
         standalone.to_owned()
     };
     let mut command = process::Command::new(program);
