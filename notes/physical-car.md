@@ -1585,6 +1585,10 @@ The clutch input is the game's action as for NGP: unbound it rests at 0 (up), an
   wheels (`on_ground`, `plane`).
 - Sweep, same detector, the rescue on in both: without causes 1, 2 and the prop clearing, 504 broke 15 of 222 and
   345 3 of 207; with them 0 and 0 (504 13 runs skipped as starting in contact, 345 5). Measured then; re-run on 2026-12-17 (the sweep had been skipping, see "Body contacts"): 504 0, 345 2 on the box and 3 on the hull, a crest placement quirk.
+  On 0.1.50 (2026-12-27): 504 3 of 222, 345 9 of 207. With cause 6's old rule ten of those twelve break the same way: the
+  assistance leaves the car standing with three wheels down, and it drives off. The other two: 345 tree-2176 140 km/h is
+  that same class at another spot of the road, and 504 tree-212 180 km/h is the detector's false alarm (the car lies on
+  its side against a rock wall, 5 mm deep, under the 0.3 m its top sticks out).
 - Starter (`phys-starter`): a stalled engine restarts only on the player's ignition (the control's aux bit), as NGP's
   starter takes it (`rbr_physics::engine_driveline::starter`, `WINDOW`): it cranks once the ignition has been held more
   than 0.5 s and at most 2.5 s from the ignition last clear (`defaults::STARTER_HOLD_FROM/TO`; a longer hold must be let
