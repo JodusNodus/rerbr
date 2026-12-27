@@ -68,9 +68,9 @@ the top octave are not copied.
 
 | On tarmac, median of 25 cabins (quartiles) | Real | Before | Now |
 | --- | --- | --- | --- |
-| Standing tone at 500 Hz, 1 kHz, share of the octave | 46 % (37-55), 24 % (15-35) | 15 %, 6 % | 47 %, 27 % |
+| Standing tone at 500 Hz, 1 kHz, share of the octave | 46 % (37-55), 24 % (15-35) | 15 %, 6 % | 52 %, 31 % |
 | Noise under the engine's lines on load at 250, 500, 1k, 2k, 4k Hz, dB under the whole | -17 -18 -18 -23 -29 | -10 -9 -10 -16 -22 | -18 -16 -17 -22 -28 |
-| 5.7-11 kHz, dB under the whole | -43 (-50 to -37) | -26 | -40 |
+| 4.5-9 kHz, dB under the whole | -31 (-39 to -26) | -23 | -30 |
 
 The "before" and "now" are the 037 on Luceram. What was wrong: our engine loops were fitted to whole onboards, so they hold those
 cars' road and wind too; the tyre loops added it again, as loud as the engine from 400 to 1600 Hz; a squeal at 1.8 kHz never stopped.
