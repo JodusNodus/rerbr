@@ -467,6 +467,11 @@ impl Player {
         self.models.cabin = cabin;
     }
 
+    /// The co-driver speaks over the helmets' intercom ([`Mixer::set_intercom`]).
+    pub fn set_intercom(&mut self, on: bool) {
+        self.swap(on, Mixer::set_intercom);
+    }
+
     /// The car's engine by its spec, for its limiter ([`cabin`]).
     pub fn set_engine(&mut self, engine: Option<default_bank::EngineParams>) {
         self.models.engine = engine;

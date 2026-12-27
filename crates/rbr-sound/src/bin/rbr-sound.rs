@@ -112,6 +112,8 @@ struct Args {
     spatial: Option<Listening>,
     /// `--cabin`: the car as a rally cabin sounds (`rbr_sound::cabin`).
     cabin: bool,
+    /// `--intercom`: the co-driver speaks over the helmets' intercom (`Mixer::set_intercom`).
+    intercom: bool,
     volumes: rbr_sound::mixer::Volumes,
     codriver_mod: Option<Choice>,
     poses: Option<PathBuf>,
@@ -152,6 +154,7 @@ fn parse(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
             }
             "--no-codriver" => args.codriver = false,
             "--cabin" => args.cabin = true,
+            "--intercom" => args.intercom = true,
             "--spatial" => {
                 let v = value()?;
                 args.spatial =
@@ -664,6 +667,7 @@ fn render(args: &Args, data: &Data, drive: Drive) -> Result<(), String> {
     mixer.solo = args.solo;
     mixer.volumes = args.volumes;
     mixer.listen(args.spatial);
+    mixer.set_intercom(args.intercom);
     if let Some(custom) = &models.custom {
         mixer.set_voice(custom.samples());
     }

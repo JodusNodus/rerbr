@@ -112,6 +112,8 @@ pub struct Args {
     pub spatial: Option<Listening>,
     /// `--cabin-sound on`: the car as a rally cabin sounds (`rbr_sound::cabin`, experimental).
     pub cabin_sound: bool,
+    /// `--intercom on`: the co-driver speaks over the helmets' intercom (`rbr_sound::Player::set_intercom`).
+    pub intercom: bool,
     /// `--no-codriver`: the pace notes off.
     pub codriver: bool,
     /// `--default-bank`: a pack car with an FMOD bank plays the generated default bank instead (a pack car
@@ -342,6 +344,7 @@ impl Default for Args {
             volumes: rbr_sound::mixer::Volumes::default(),
             spatial: None,
             cabin_sound: false,
+            intercom: false,
             codriver: true,
             default_bank: false,
             codriver_mod: None,
@@ -432,7 +435,7 @@ pub const USAGE: &str = "usage: RBR_DATA=<install> [RBR_PATCH=<patch>] viewer [S
               --present mailbox|fifo|immediate  --max-fps N  --pacing on|off  --hdr  --hdr-paper-white NITS  --hdr-peak NITS
               --enhance LIST  --mirrors on|off  --reflection-rate 1|2|3|off  --reflection-res 50|75|100  --anti-aliasing taa|off  --reflections high|medium|low|off  --detail low|high|ultra  --cockpit-lighting low|high  --render-scale S  --textures DIR  --upscale-textures DIR  --cache DIR  --no-particles  --no-fences  --no-dials  --gauge-mode N  --hide-wheel  --light-pod auto|on|off
               --clock HH:MM  --sun best|golden|midday|dusk|night  --no-relight
-  sound, HUD: --no-sound  --no-roadside  --volume V  --volumes E,C,F,T  --spatial off|speakers|headphones  --cabin-sound on|off  --no-codriver  --default-bank  --no-hud  --mph  --fps
+  sound, HUD: --no-sound  --no-roadside  --volume V  --volumes E,C,F,T  --spatial off|speakers|headphones  --cabin-sound on|off  --intercom on|off  --no-codriver  --default-bank  --no-hud  --mph  --fps
               --codriver-mod DIR  --codriver-voice NAME  --codriver-style FILE  --codriver-ranges FILE  --pacenotes FILE
               --pace-card off|card|then  --pace-card-scale 50..200  --pace-stack N  --hud-hide clock,progress,pace,splits,dash,inputs,car,messages  --hud-show tyres,trace
               --hud-layout PART:X,Y;...  --hud-scale 50..200
@@ -851,12 +854,13 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
                     ),
                 };
             }
-            "--cabin-sound" => {
-                a.cabin_sound = match args.next().as_deref() {
+            "--cabin-sound" | "--intercom" => {
+                let on = match args.next().as_deref() {
                     Some("on") => true,
                     Some("off") => false,
-                    _ => return Err("--cabin-sound needs on or off".into()),
-                }
+                    _ => return Err(format!("{arg} needs on or off")),
+                };
+                *(if arg == "--intercom" { &mut a.intercom } else { &mut a.cabin_sound }) = on;
             }
             "--no-codriver" => a.codriver = false,
             "--default-bank" => a.default_bank = true,
@@ -1230,7 +1234,10 @@ mod tests {
         assert!(!parse("track-54_E").unwrap().cabin_sound);
         assert!(parse("--cabin-sound off --cabin-sound on").unwrap().cabin_sound);
         assert!(!parse("--cabin-sound on --cabin-sound off").unwrap().cabin_sound);
-        for bad in ["--cabin-sound", "--cabin-sound loud"] {
+        assert!(!parse("track-54_E").unwrap().intercom);
+        let both = parse("--cabin-sound off --intercom on").unwrap();
+        assert!(both.intercom && !both.cabin_sound);
+        for bad in ["--cabin-sound", "--cabin-sound loud", "--intercom"] {
             assert!(parse(bad).is_err(), "{bad}");
         }
     }

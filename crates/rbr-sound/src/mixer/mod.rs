@@ -38,6 +38,7 @@ mod cabin;
 mod cuts;
 mod dsp;
 mod fmod_mix;
+mod intercom;
 mod limiter;
 mod open;
 mod rain;
@@ -49,6 +50,7 @@ use cabin::{Cabin, Knock};
 use cuts::Cuts;
 pub(crate) use fmod_mix::fmod_loudness;
 use fmod_mix::Tree;
+use intercom::Intercom;
 use limiter::Limiter;
 use open::Open;
 use rain::Rain;
@@ -386,6 +388,8 @@ pub struct Mixer {
     fading: Vec<Playing>,
     speech: VecDeque<(u32, Arc<Wave>)>,
     speaking: Option<Playing>,
+    /// The line the co-driver speaks over, with it on.
+    intercom: Option<Intercom>,
     /// The pause after each word, and what is left of it.
     speech_gap: f32,
     speech_wait: f32,
@@ -555,6 +559,7 @@ impl Mixer {
             fading: Vec::new(),
             speech: VecDeque::new(),
             speaking: None,
+            intercom: None,
             speech_gap: 0.0,
             speech_wait: 0.0,
             distances: bank.distances,
@@ -594,6 +599,11 @@ impl Mixer {
     /// Swaps `prepared` in for the stage ([`Mixer::listen`]), returning the one it replaces.
     pub(crate) fn swap_stage(&mut self, prepared: Option<Stage>) -> Option<Stage> {
         std::mem::replace(&mut self.stage, prepared)
+    }
+
+    /// The co-driver speaks over the helmets' intercom ([`intercom`]), or beside the driver.
+    pub fn set_intercom(&mut self, on: bool) {
+        self.intercom = on.then(|| Intercom::new(self.rate));
     }
 
     /// The engine's rpm after the slew.
@@ -1284,8 +1294,13 @@ impl Mixer {
             }
         }
         if let Some(speaking) = &mut self.speaking {
-            if !speaking.add(&mut layer, rate) {
+            let goes_on = speaking.add(&mut layer, rate);
+            if let Some(line) = &mut self.intercom {
+                line.run(&mut layer);
+            }
+            if !goes_on {
                 self.speaking = None;
+                self.intercom.iter_mut().for_each(Intercom::rest);
             }
         }
         keep(&mut layer, out, play[8]);

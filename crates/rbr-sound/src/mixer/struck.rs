@@ -68,6 +68,13 @@ impl Biquad {
         Biquad { b: [b, 2.0 * b, b], a: [-2.0 * cos * norm, (1.0 - alpha) * norm], z: [0.0; 2] }
     }
 
+    pub(super) fn high_pass(rate: f32, hz: f32, q: f32) -> Biquad {
+        let mut band = Biquad::low_pass(rate, hz, q);
+        let b = band.b[0] * (1.0 + (TAU * hz / rate).cos()) / (1.0 - (TAU * hz / rate).cos());
+        band.b = [b, -2.0 * b, b];
+        band
+    }
+
     pub(super) fn run(&mut self, x: f32) -> f32 {
         let y = self.b[0] * x + self.z[0];
         self.z[0] = self.b[1] * x - self.a[0] * y + self.z[1];

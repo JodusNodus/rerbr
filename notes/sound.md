@@ -441,6 +441,14 @@ Mechanics in `codriver.rs` (damage calls, countdown), in the built-in voice; the
   (`E35Ring`, rbr-recomp `RBR_E35_DamageB.cpp`), only `RingStore` (the gear actuator, `+0x3a90` cleared) emits.
   Before 2026-11-13 any first damage said "gearbox broke" while the HUD showed the gearbox fine.
 
+### Over the intercom (ours, an option, 2026-12-27)
+
+Off unless the launcher's Co-drivers page sets Over the intercom (`intercom`, `viewer --intercom on`; `rbr-sound --intercom`):
+`mixer/intercom.rs` gives the speech voice, whoever's it is, the band of a helmet's line. In ten onboards with the intercom wired in
+(`voice.py`), syllables against their level at 1 kHz: -36 -20 -4 dB at 125, 250, 400 Hz, -12 -24 -35 at 4, 5, 6.3 kHz; ours was
+-4 -1 +9 and -11 -15 -24, and is -29 -15 +1 and -11 -19 -36, as loud as before (0.2 LU). Loud and quiet syllables are 6 to 14 dB apart in
+theirs and 9 in ours, so nothing is squashed. Not judged by ear.
+
 ## Custom co-driver
 
 `custom_codriver::Choice` is the one choice (the `--codriver-*` flags `Choice::set`, voice from `PaceNote.ini` when absent; no
