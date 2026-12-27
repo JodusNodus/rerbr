@@ -40,6 +40,9 @@ grip 1 and at the car's own):
 | 037 | 1.42, 1.21 | 3.01, 1.23 | 2.08, 1.89 |
 | Golf | 1.09, 1.08 | 2.38, 0.78 | 1.35 (grip 1) |
 
+- Tarmac tuned again 2026-12-27, since Physical's tarmac tyres grip more (0.1.44), before and after: Alpine 1.85, 1.62; Sierra 1.09, 0.74;
+  037 1.57, 1.29; 205 1.69, 1.31. The Saxo (1.14) and the Golf (1.36) keep theirs: more grip brings the Saxo no nearer and makes the
+  Golf's stop on NGP longer. Gravel and snow are where they were.
 - Roll at 0.8 g is within 6 %, 0-100 km/h mostly within 3 %. On one autopilot plan (RSF 179, 178, 162 at three quarters of the grip) NGP
   takes 1 % less to 4 % more time over the same road, without a spin.
 - Left over: NGP stops about 10 % shorter from 150 km/h; the Alpine understeers more (its gradient on tarmac 0.21 against 0.09): with more
