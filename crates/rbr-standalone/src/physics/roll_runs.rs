@@ -70,8 +70,7 @@ impl WorldQuery for Terrain {
             surface_tags: [self.class, self.class],
             surface_blend: 0.0,
             wetness: 0.0,
-            // Class 5 is grass here, not ice.
-            soil_depth: if self.class == 5 { 0.05 } else { 0.0 },
+            soil_depth: self.surface(self.class).soil_depth,
             water_depth: None,
         })
     }
@@ -82,7 +81,8 @@ impl WorldQuery for Terrain {
             friction_static: 1.0,
             friction_kinetic: 0.8,
             wetness: 0.0,
-            soil_depth: 0.0,
+            // Class 5 is grass here, not ice.
+            soil_depth: if tag == 5 { 0.05 } else { 0.0 },
             resistance: 0.0,
         }
     }

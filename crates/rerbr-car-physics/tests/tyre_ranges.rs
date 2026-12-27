@@ -23,9 +23,9 @@ fn peaks(name: &str, tag: u32) -> Peaks {
     let m = rbr_formats::world::material(tag);
     let surface = Surface {
         class: [m.class; 2],
-        friction: m.friction_static(),
-        wetness: m.water_factor(),
-        soil_depth: m.soil_thickness(),
+        friction: [m.friction_static(); 2],
+        wetness: [m.water_factor(); 2],
+        soil_depth: [m.soil_thickness(); 2],
         ..Surface::default()
     };
     let force = |deg: f32, kappa: f32| {

@@ -481,7 +481,7 @@ fn the_tyres_get_the_surface_s_static_friction_as_their_grip() {
     impl Tyre for Spy {
         fn reset(&mut self) {}
         fn contact(&mut self, x: &Input) -> Force {
-            self.0.set(x.surface.friction);
+            self.0.set(x.surface.friction[0]);
             Force::default()
         }
     }

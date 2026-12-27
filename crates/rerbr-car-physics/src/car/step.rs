@@ -510,23 +510,21 @@ impl Car {
     }
 }
 
-/// The surface under `hit`, its two tags' reads blended (the first whole at blend 0; a road's at the world's
+/// The surface under `hit`: its two tags' reads and their blend (the first whole at blend 0; a road's at the world's
 /// water there, `notes/water.md`), with `water_met` of the standing water still before the wheel.
 fn surface_under(world: &dyn WorldQuery, hit: &GroundHit, water_met: f32) -> Surface {
-    let s0 = world.surface_at(hit.surface_tags[0], hit);
-    let s1 = world.surface_at(hit.surface_tags[1], hit);
+    let read = hit.surface_tags.map(|tag| world.surface_at(tag, hit));
     let b = hit.surface_blend.clamp(0.0, 1.0);
     Surface {
-        class: [s0.class, s1.class],
+        class: read.map(|s| s.class),
         blend: b,
         // The static level alone: what a slide loses is the tyre's own (its grip table's locked column, from published
         // locked-wheel data), and the material's kinetic level on top would count it twice.
         // `notes/physical-car.md` "Braking decomposed".
-        friction: s0.friction_static + (s1.friction_static - s0.friction_static) * b,
-        wetness: (s0.wetness + (s1.wetness - s0.wetness) * b).clamp(0.0, 1.0),
-        soil_depth: hit.soil_depth,
+        friction: read.map(|s| s.friction_static),
+        wetness: read.map(|s| s.wetness.clamp(0.0, 1.0)),
+        soil_depth: read.map(|s| s.soil_depth),
         water_depth: hit.water_depth.map(|h| h * water_met),
-        hard: [s0.soil_depth <= 0.0 && s1.soil_depth > 0.0, s1.soil_depth <= 0.0 && s0.soil_depth > 0.0],
-        resistance: s0.resistance + (s1.resistance - s0.resistance) * b,
+        resistance: read[0].resistance * (1.0 - b) + read[1].resistance * b,
     }
 }
