@@ -132,7 +132,7 @@ const SHUNT: f32 = 0.08;
 /// ([`THROWN`] for each m/s), snow a few of its ice.
 const STONES: f32 = 55.0;
 const THROWN: f32 = 0.09;
-const ICE: f32 = 0.12;
+const ICE: f32 = 0.3;
 
 /// The stones a wheel throws in a second.
 pub(super) fn thrown(wheel: &Wheel) -> f32 {

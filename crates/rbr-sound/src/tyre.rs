@@ -212,11 +212,13 @@ pub(crate) fn ground(sig: &[u32; 24]) -> Option<crate::cabin::Wheel> {
     let slide = SQUEAL_RADIUS * f(SLIP_RATIO) + f(SPEED).abs() * past;
     // Grit on tarmac and the soft ground beside the road throw far fewer stones than a gravel road.
     let few = if sound.tarmac || sound.off_road { FEW_STONES } else { 1.0 };
+    // 1.02 plays its snow roads as an eighth of snow and the rest gravel; this sound has a snow of its own.
+    let snowy = sound.materials[0].0 == Material::Snow;
     Some(crate::cabin::Wheel {
         speed: f(SPEED).abs(),
         slide,
-        loose: of(Material::Gravel) * few,
-        snow: of(Material::Snow),
+        loose: if snowy { 0.0 } else { of(Material::Gravel) * few },
+        snow: if snowy { 1.0 } else { of(Material::Snow) },
         strut: 0.0,
     })
 }
@@ -516,6 +518,9 @@ mod tests {
         assert_eq!(verge.loose, FEW_STONES);
         assert!((on(37, 2.0).unwrap().slide - 30.0 * CABIN_SLIDE_SHARE).abs() < 1e-4);
         assert_eq!(ground(&[0; 24]), None);
+        // 1.02's Arctic road, seven eighths gravel to its own sound.
+        let snow = on(101, 0.5).unwrap();
+        assert_eq!((snow.snow, snow.loose), (1.0, 0.0));
     }
 
     fn block(surface: u32, grip: f32, factor: f32, slip: f32, speed: f32) -> [u32; 24] {

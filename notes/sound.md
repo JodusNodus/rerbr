@@ -85,6 +85,10 @@ cars' road and wind too; the tyre loops added it again, as loud as the engine fr
   each a click and noise that dies in 5 to 22 ms. Body: a strut's jolts on five modes from 41 to 176 Hz, and a big one also knocks
   from 400 to 800 Hz: 17 gravel cabins have 1 to 3.7 knocks a second, the biggest loudest at 500 Hz to 1 kHz (their cameras lose what
   is under 120 Hz, so the low modes are not measured). Our struts jump by 0.5 m/s in 20 ms 1.3 to 2.4 times a second on gravel.
+- Snow: a ground whose first material is snow is all snow here. 1.02's table has its Arctic road at an eighth of snow and the rest gravel
+  (its loops' blend), which threw a gravel road's stones on it. On two Arctic drives of the autopilot (205, Sierra) the noise under the
+  engine is -14 -13 -15 -17 -23 dB at 250 Hz to 4 kHz, in 11 snow clips -14 -12 -11 -15 -21. Ice hits at 0.3 of the stones' rate: the clips
+  have 8.7 hits a second at the median, tarmac 5.7, gravel 9.9.
 - These stand for 1.02's whine, tyre loops, rumble, wheel stones and wind, which `cabin::mute` turns off; the squeal stays at a tenth,
   the turbo's whistle and blow-off at a third (6 turbo cabins have a thin line over 4 kHz at most and no flutter on a lift, only
   bangs 60 to 130 ms apart). The blow-off and the dog rings come through a 900 Hz low-pass.
