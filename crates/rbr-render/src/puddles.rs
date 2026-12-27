@@ -513,9 +513,8 @@ const GROUND_REACH: f32 = 0.6;
 /// (`ground`, [`ground_triangles`]) lying on a collision surface that is neither the road's (taking the film) nor snow, or
 /// on none and not the road's texture by the road (a converted stage keeps its collision to a corridor about the road, and
 /// Gunma's large terrain triangles have their middle past it), and whose vertices [`mark_roads`] left unmarked. Run after
-/// it (the grass field, `Enhance::grass`). Returns whether the stage is a snow stage.
-pub(crate) fn mark_ground(meshes: &mut [Mesh], ground: &[GroundTriangle]) -> bool {
-    let (mut snow_triangles, mut triangles) = (0, 0);
+/// it (the grass field, `Enhance::grass`).
+pub(crate) fn mark_ground(meshes: &mut [Mesh], ground: &[GroundTriangle]) {
     let mut marked = Vec::new();
     for &GroundTriangle { m, t, y, hit, road, .. } in ground {
         let Some(hit) = hit else {
@@ -526,8 +525,6 @@ pub(crate) fn mark_ground(meshes: &mut [Mesh], ground: &[GroundTriangle]) -> boo
         };
         let surface = hit.surface as usize;
         let snow = SNOW.get(surface).copied().unwrap_or(false);
-        snow_triangles += usize::from(snow);
-        triangles += 1;
         let road = (road && FILM.get(surface).copied().unwrap_or(0.0) > 0.0) || snow;
         if !road && y - hit.z < GROUND_REACH {
             marked.extend(t.map(|i| (m, i)));
@@ -539,7 +536,20 @@ pub(crate) fn mark_ground(meshes: &mut [Mesh], ground: &[GroundTriangle]) -> boo
             v.edge = GROUND_MARK;
         }
     }
-    snow_triangles * SNOW_STAGE > triangles
+}
+
+/// Whether the stage is a snow stage ([`SNOW_STAGE`]), by the collision surfaces under its ground triangles (`ground`,
+/// [`ground_triangles`]).
+pub(crate) fn snow_ground(ground: &[GroundTriangle]) -> bool {
+    snow_stage(ground.iter().filter_map(|t| t.hit.as_ref()).map(|hit| hit.surface as usize))
+}
+
+/// [`snow_ground`] by the ground triangles' `surfaces`.
+fn snow_stage(surfaces: impl Iterator<Item = usize>) -> bool {
+    let (snow, all) = surfaces.fold((0, 0), |(snow, all), surface| {
+        (snow + usize::from(SNOW.get(surface).copied().unwrap_or(false)), all + 1)
+    });
+    snow * SNOW_STAGE > all
 }
 
 /// The sum of a cell's road positions and their count.
@@ -647,6 +657,18 @@ mod tests {
         assert!(!["Gravel_Fine_Deep_Dry", "Tarmac_Fine_Clean_Wet", "Grass_Soft_Dry"].iter().any(|n| snow_by_name(n)));
         assert!(SNOW.iter().any(|&snow| snow));
         assert!(SNOW.iter().zip(FILM.iter()).all(|(&snow, &film)| !(snow && film > 0.0)));
+    }
+
+    #[test]
+    fn a_snow_stage_is_one_with_over_a_twentieth_of_its_ground_on_snow() {
+        let snow = SNOW.iter().position(|&snow| snow).unwrap();
+        let bare = SNOW.iter().position(|&snow| !snow).unwrap();
+        let ground = |snowy: usize| (0..100).map(move |i| if i < snowy { snow } else { bare });
+        assert!(snow_stage(ground(100)));
+        assert!(snow_stage(ground(6)));
+        assert!(!snow_stage(ground(5)));
+        assert!(!snow_stage(ground(0)));
+        assert!(!snow_stage(std::iter::empty()));
     }
 
     #[test]

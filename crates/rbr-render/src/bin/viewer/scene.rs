@@ -275,6 +275,8 @@ fn load_scene<'scope, 'env>(
             // ground relief.
             if grass.is_some() || stage.has_sheen() || args.enhance.relief {
                 stage.mark_surfaces(&maps, grass.is_some());
+            } else if !folder_snow(args, name) {
+                stage.find_snow(&maps);
             }
             rbr_btb::phases::mark("viewer: stage load + mark surfaces");
             stage.atmosphere.fog = args.fog;
@@ -779,7 +781,7 @@ fn load_actors(
     roadside: Option<&rbr_render::roadside::Roadside>,
 ) -> Actors {
     // Ours: a snow stage (its folder says so, or its off-road ground is snow) leaves our crowd's summer clothes out.
-    let winter = args.stage_place.3 || stage.snow_ground;
+    let winter = folder_snow(args, name) || stage.snow_ground;
     let options = characters::load::Options { birdstrike: args.birdstrike, seed: args.seed, winter };
     let rescue = roadside.map(|roadside| actors::Rescue { posts: roadside.posts(), at: args.rescue_at });
     Actors::load(data, name, stage, probe, options, rescue)
@@ -912,6 +914,13 @@ fn report_car(report: &CarReport) {
     if !report.unknown_shaders.is_empty() {
         eprintln!("unknown shader classes: {:?}", report.unknown_shaders);
     }
+}
+
+/// Whether stage `name`'s folder says it is snow. The launcher names an RSF stage by its track file, which leaves
+/// `Args::stage_place` empty: its folder is read here.
+fn folder_snow(args: &Args, name: &str) -> bool {
+    let rsf = || rbr_formats::stage_files::folder(name).and_then(|f| rbr_formats::rsf::open(f).ok());
+    args.stage_place.3 || rsf().is_some_and(|rsf| rsf.surface == Some(rbr_formats::rsf::Surface::Snow))
 }
 
 /// The map number and variant letter of `track-NN_X` (0 and `O` otherwise; 0 for a BTB stage, which lies where its
