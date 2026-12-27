@@ -46,7 +46,7 @@ all-terrain tyre, so the rig rows test the model's shape and the rally telemetry
 
 | Subsystem | State | Main evidence | Largest open item |
 | --- | --- | --- | --- |
-| Tyre on tarmac, force shape | 13 of 19 selected rig measurements in band (NGP 2) | TRL PPR496, MF sets, SAE 2020-01-0896 | No rally tyre measured; the side force under moderate braking |
+| Tyre on tarmac, force shape | 13 of 19 selected rig measurements in band (NGP 2) | TRL PPR496, MF sets, SAE 2020-01-0896 | No rally tyre measured |
 | Tyre on tarmac, level | Threshold stop 29.4 m, inside semi-slicks' 28.8-31.0 m (0.1.44) | Auto Bild tyre tests; [tyre-realism.md](tyre-realism.md) | No rally tyre measured |
 | Tyre on gravel, shape | Load exponent and saturation in band; below the pea-stone curve by design | Coutermarsh & Shoop, Krueger, Croft-White | No rally-tyre gravel curve at stage speed |
 | Tyre on gravel, level | Car 0.89-0.91 g against 0.93-1.15 g inferred | WRC Finland telemetry, stage times | Level set on the Experimental chassis, not re-derived on Physical |
@@ -80,10 +80,9 @@ all-terrain tyre, so the rig rows test the model's shape and the rally telemetry
   on ETRTO's 0.971 for a car tyre, which was every type's until 2026-12-27.
 - Between tarmac and a loose surface each carries its share of the load on its own law (until 0.1.46 a trace of gravel made
   the whole tyre a gravel one). Loose earth and grass shear in the soil, so the tread's temperature does not act there.
-- The ground under a wheel is the stage's mesh and NGP's bumps of its material, a sine along each axis, 0.5-5 mm at
-  0.35-0.8 m (since 0.1.48). NGP's values; their total is a graded to rough gravel road's roughness under 2 m, at one
-  wavelength instead of spread (`notes/data-hunt.md`). On the same car the load they add is 0.66-1.08 of NGP's, whose
-  tyre is stiffer than measured ones ([physical-car.md](physical-car.md) "NGP's bumps").
+- The ground under a wheel is the stage's mesh and bumps under 2 m long, spread over the lengths as measured roads' are and
+  averaged over the tyre's patch, with their slope (0.1.52). How rough each material is against the others is NGP's; the
+  gravels are IRI 4 to 13. No rally road's roughness is measured ([physical-car.md](physical-car.md) "The ground's bumps").
 - Wet: a thin-film loss with speed from 60 km/h, partial hydroplaning by tread depth, and a damp level.
 
 **Constants and their evidence:**
@@ -116,7 +115,7 @@ all-terrain tyre, so the rig rows test the model's shape and the rally telemetry
 | Peak slip angle | 7.2° | 9.5° | 5.6-8.5° | inferred |
 | Relaxation length | 0.48 m | 0.12 m | 0.3-0.9 m | measured |
 | Slide direction at 2°, 5°, 8° | 0.116, 0.292, 0.469 | 0.169, 0.415, 0.653 | 0.10-0.13, 0.25-0.31, 0.42-0.48 | measured |
-| Side force kept at 5° and half peak braking | 0.94 | 0.83 | 0.86-0.92 | measured |
+| Side force kept at 5° and half peak braking | 0.95 | 0.83 | 0.86-0.95 | measured |
 | Locked over peak, dry, 32 / 64 / 100 km/h | 0.816, 0.749, 0.692 | 0.780 at all | 0.73-0.82, 0.66-0.76, 0.59-0.67 | measured |
 | Locked over peak, wet, 64 / 100 km/h | 0.575, 0.520 | 0.780 | 0.52-0.57, 0.49-0.52 | measured |
 | Side force at 10.5° over peak | 0.954 | 0.997 | 0.88-0.97 | measured |
@@ -132,8 +131,8 @@ Of the 111 bounded tyre readings Physical has 75 in range and NGP 36. The rig ro
 
 - A locked wheel at 100 km/h keeps 0.02 more than TRL's road tyres, at 32 km/h wet too: it slides on the friction the slide at
   30° sets (`tyre-evidence.md` "The fall past the side peak").
-- Side force under moderate braking at 5° is 0.94 against 0.86-0.92, and the largest braking force in a turn is
-  0.01-0.04 over its bands. Not investigated.
+- Side force under braking (2026-12-27): the 0.94 against 0.86-0.92 listed here was no fault. The band was read off the
+  plot's driving side and at our tyre's angle, not its saturation (`tyre-evidence.md` "Braking and turning at once").
 - The threshold stop is shorter than the road-tyre band because the band is road tyres. Semi-slicks stop in
   28.8-31.0 m (Auto Bild, BMW M2 CS), which brackets ours.
 
@@ -455,7 +454,7 @@ Physical runs no NGP code, but these numbers came from NGP and no published repl
    camber curve and a wind tunnel sheet, each of a different car (`notes/data-hunt.md`).
 4. The heat split between rubber and gravel is from mechanism alone, and the rubber share follows the surface class,
    not the layer's depth. Firm 9 mm gravel has no temperature effect on force.
-5. Tarmac side force under moderate braking is over its measured band (0.94 against 0.86-0.92).
+5. The whole car braking and turning at once has only the crews' whole g to be held against, a lower bound.
 6. The studded tyre's level on ice, and fresh or wet snow.
 7. Understeer gradient: 5.6 % of yaw gain unexplained; bump and roll steer unprobed.
 8. Engine part-load torque against road engines; no rally map to settle it.

@@ -3,13 +3,13 @@
 
 mod common;
 
-use rerbr_car_contract::{CarControl, CarPhysics, GroundHit, SurfaceRead, WorldQuery};
+use rerbr_car_contract::{Bump, CarControl, CarPhysics, GroundHit, Patch, SurfaceRead, WorldQuery};
 use rerbr_car_physics::support::{placed_pose, FlatPlane};
 use rerbr_car_physics::Car;
 
 const DT: f32 = 1.0 / 720.0;
 
-/// The flat plane with waves of a height, m, 0.8 m long: NGP's fine gravel at 4 mm.
+/// The flat plane with waves of a height, m, 0.8 m long along x and along y.
 struct Waves(f32);
 
 impl WorldQuery for Waves {
@@ -19,9 +19,10 @@ impl WorldQuery for Waves {
     fn surface(&self, tag: u32) -> SurfaceRead {
         FlatPlane.surface(tag)
     }
-    fn bump(&self, hit: &GroundHit) -> f32 {
-        let sine = |at: f32| (std::f32::consts::TAU * at / 0.8).sin();
-        self.0 * (sine(hit.point[0]) + sine(hit.point[1]))
+    fn bump(&self, hit: &GroundHit, _: &Patch) -> Bump {
+        let turn = std::f32::consts::TAU / 0.8;
+        let [x, y] = [hit.point[0], hit.point[1]].map(|at| turn * at);
+        Bump { height: self.0 * (x.sin() + y.sin()), slope: [x.cos(), y.cos()].map(|c| self.0 * turn * c) }
     }
 }
 

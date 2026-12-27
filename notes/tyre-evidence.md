@@ -2050,3 +2050,27 @@ decisions of 2026-11-08 and 2026-11-10, taken when no rolling tyre's fall had be
   R(W), 8 % over the dry tyre on damp) is gone with it. The pad (i20 Coupe WRC 2020, `experimental`, ramp peak g at
   60 / 110 / 150 km/h): damp pad (38) dry tyre 0.948 / 1.017 / 1.094 (0.83 / 0.81 / 0.81 of the dry pad), `--tyre 1`
   the same to the digit, wet tyre 0.905 / 0.984 / 1.067; wet pad (39) `--tyre 1` 0.892 / 0.913 / 0.944, the dry tyre's.
+
+## Braking and turning at once (2026-12-27)
+
+- The tyre: Xia, Lu & Tong's 195/55R16 (SAE 2020-01-0896, Fig 5, 4.8 kN) digitised by colour on both sides of the plot. The
+  paper names neither side; by the usual sign the negative one brakes (pure peak 5.4 kN) and the positive one drives (5.65,
+  the peak the targets had taken as braking's). Side force kept at 0.5 / 0.75 of the pure peak, braking side, driving side,
+  then ours (Fiesta Rally2's tarmac tyre, 4.8 kN, 15 m/s):
+
+  | Slip angle | braking side | driving side | ours |
+  | --- | --- | --- | --- |
+  | 2° | 1.01 / 0.96 | 0.97 / 0.91 | 0.98 / 0.95 |
+  | 5° | 0.92 / 0.75 | 0.89 / 0.69 | 0.95 / 0.72 |
+  | 8° | 0.89 / 0.63 | 0.85 / 0.64 | 0.84 / 0.58 |
+
+  At 5° theirs is at 0.96 of its peak side force, ours at 0.91. At the same saturation (5.8°) ours keeps 0.92 / 0.67. The
+  largest braking force in a turn over the pure peak is 0.89 / 0.82 at 5° / 8°, theirs 0.88-0.90 / 0.80. No change.
+- The car: the p95 of the whole g (0.5 s means, over 40 km/h) by the force's direction, over its level in pure cornering, at
+  40-60° between cornering and braking: Catalunya 2022 0.87-0.89 (101 drives), Croatia 0.97 (78), Ypres 0.96-1.01 (81),
+  Finland 0.95-0.99 (115), Portugal 0.89-0.92 (72); a lower bound of the limit. The best of ours on pad-tarmac's trail
+  braking runs (0.3 s, six cars) there is 0.90-0.97, NGP's 0.94-0.99.
+- Past 45° of sideslip in those runs: ours 9 of 120, NGP's 8. Under matched braking from a limit corner the cars differ both
+  ways from NGP (yaw rate gained in 1 s, ours / NGP's: i20 WRC 2021 38 / 28 deg/s, C2 S1600 12 / 5, Fiesta Rally2 0 / 5, Evo
+  IX -6 / 3, Impreza GC8 -8 / 5); no measurement says which is right.
+- Scripts: `~/rerbr-dev/hunt-analysis/scripts/{gg_shape,xia_digit,car_gg}.py`.
