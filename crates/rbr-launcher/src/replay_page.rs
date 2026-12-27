@@ -9,6 +9,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use egui::RichText;
 use rbr_recording::physics::PhysicsId;
 use rbr_recording::{realtime, replay, splits::Splits};
+use rbr_sound::mixer::Listening;
 
 use crate::settings::{Clouds, Rain};
 
@@ -299,8 +300,15 @@ fn conditions(args: &[String]) -> (String, Option<String>) {
 }
 
 /// Viewer options precede its saved live command, so replay expansion can override presentation settings.
-fn viewer_args(path: &Path, view: &str, video: Option<(&Path, (u32, u32), u32)>) -> Vec<String> {
+/// The positional sound is the launcher's choice now, not the drive's: off is said too.
+fn viewer_args(
+    path: &Path,
+    view: &str,
+    spatial: Option<Listening>,
+    video: Option<(&Path, (u32, u32), u32)>,
+) -> Vec<String> {
     let mut args = vec!["--replay".into(), path.display().to_string(), "--view".into(), view.into()];
+    args.extend(["--spatial".into(), spatial.map_or("off", Listening::name).into()]);
     if let Some((out, (width, height), fps)) = video {
         args.extend([
             "--video".into(),
@@ -654,6 +662,7 @@ impl Form {
             let args = viewer_args(
                 &path,
                 self.replays.view,
+                self.spatial_sound,
                 video.as_deref().map(|p| (p, self.replays.size, self.replays.fps)),
             );
             let mut command = self.viewer_command(&args);
@@ -678,6 +687,14 @@ impl Form {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A replay plays with the positional sound chosen now: off overrides the drive's too.
+    #[test]
+    fn a_replay_is_told_the_positional_sound() {
+        let spatial = |choice| viewer_args(Path::new("drive.rrp"), "cockpit", choice, None)[4..].join(" ");
+        assert_eq!(spatial(None), "--spatial off");
+        assert_eq!(spatial(Some(Listening::Headphones)), "--spatial headphones");
+    }
 
     #[test]
     fn saved_conditions_distinguish_viewer_weather_from_physics_options() {

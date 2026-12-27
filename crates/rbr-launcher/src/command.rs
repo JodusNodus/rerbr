@@ -19,7 +19,7 @@ use rbr_render::glass::model::Switch;
 use rbr_render::renderer::{AntiAliasing, CockpitLighting, Detail, Enhance, Reflections};
 use rbr_render::triple::{Curved, Rig};
 use rbr_school::Lesson;
-use rbr_sound::mixer::Volumes;
+use rbr_sound::mixer::{Listening, Volumes};
 
 use crate::catalog::{self, Car, Stage, TyreChoice};
 use crate::ghosts;
@@ -271,6 +271,7 @@ pub struct ViewerLaunch {
     pub chase_fov: f32,
     pub volume: f32,
     pub volumes: Volumes,
+    pub spatial: Option<Listening>,
     pub codriver: bool,
     pub hud: HudChoice,
     pub graphics: Graphics,
@@ -313,6 +314,7 @@ impl Default for ViewerLaunch {
             chase_fov: 0.0,
             volume: 0.0,
             volumes: Volumes::default(),
+            spatial: None,
             codriver: false,
             hud: HudChoice::default(),
             graphics: Graphics::default(),
@@ -343,6 +345,7 @@ impl ViewerLaunch {
             chase_fov,
             volume,
             volumes,
+            spatial,
             codriver,
             hud,
             graphics,
@@ -382,6 +385,9 @@ impl ViewerLaunch {
             "--volumes".into(),
             format!("{},{},{},{}", volumes.engine, volumes.codriver, volumes.effects, volumes.tyres),
         ]);
+        if let Some(listening) = spatial {
+            args.extend(["--spatial".into(), listening.name().into()]);
+        }
         if !codriver {
             args.push("--no-codriver".into());
         }
@@ -907,6 +913,7 @@ impl Form {
                 effects: self.effects_volume,
                 tyres: self.tyres_volume,
             },
+            spatial: self.spatial_sound,
             codriver,
             hud,
             graphics: self.graphics,
@@ -1632,6 +1639,7 @@ mod tests {
             chase_fov: 65.0,
             volume: 0.5,
             volumes: Volumes { engine: 0.5, codriver: 1.0, effects: 1.5, tyres: 2.0 },
+            spatial: Some(Listening::Headphones),
             codriver: false,
             hud: HudChoice {
                 show: false,
@@ -1654,7 +1662,7 @@ mod tests {
         .args([]);
         assert_eq!(
             args.join(" "),
-            "track-54_O --car COROLLA --weather wet --size 1280x720 --fov 65 --chase-fov 65 --volume 0.5 --volumes 0.5,1,1.5,2 --no-codriver \
+            "track-54_O --car COROLLA --weather wet --size 1280x720 --fov 65 --chase-fov 65 --volume 0.5 --volumes 0.5,1,1.5,2 --spatial headphones --no-codriver \
              --no-hud --mph --wipers continuous --fps --pace-stack 3 --pace-card card --pace-card-scale 125 --no-dials --hud-hide inputs,car --hud-show trace --hud-scale 125 --hud-layout dash:-40,0 --bindings /l/launcher-settings.ini \
              --cameras /l/launcher-settings.ini --live /b/rbr-standalone --live --boot --weather 2 --wear worn --tyre 5 \
              --stage track-54_O --car 6 --data /d --callout-distance 4 --marker-threshold 25 \

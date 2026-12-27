@@ -36,10 +36,11 @@ modelled only for cars that have one (`fmod`). The pipeline never writes physics
   repeats `POLLERR` and stays silent.
 - The log says the rate and the block (`audio: 48000 Hz, 512 frames a block`) and counts dropouts (at the 1st, 2nd, 4th, ...).
 
-## Places (ours, a proof of concept, 2026-12-27, branch `sound/positional`; discussion #23)
+## Places (ours, experimental, 2026-12-27; discussion #23)
 
-Off unless `RERBR_SPATIAL` (or `rbr-sound --spatial`) says `speakers` or `headphones`; without it the mix is byte-identical
-(three drives, in the car and chase). Not judged by ear.
+Off unless the launcher's Graphics & sound page sets Positional sound (`spatial_sound`, `viewer --spatial speakers|headphones`;
+`rbr-sound --spatial` too); off, the mix is byte-identical (three drives, in the car and chase). A replay plays with the
+launcher's choice now, not the drive's. Not judged by ear.
 
 - `places.rs`: ten places on the car (engine, gearbox, exhaust, four wheels, the last hit, roof, windscreen), fixed in its frame
   and the same for every car, given to the mixer as offsets from the camera each step. The hit is `CarDamage.at`, held to the body.

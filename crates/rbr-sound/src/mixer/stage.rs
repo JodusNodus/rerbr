@@ -18,22 +18,16 @@ pub enum Listening {
 }
 
 impl Listening {
-    /// `RERBR_SPATIAL`: `speakers` or `headphones`; unset, or anything else (told on stderr), the plain mix.
-    pub fn from_env() -> Option<Listening> {
-        let value = std::env::var("RERBR_SPATIAL").ok()?;
-        let listening = Listening::parse(&value);
-        if listening.is_none() && !value.is_empty() {
-            eprintln!("sound: RERBR_SPATIAL={value}: speakers or headphones");
+    /// The word of `--spatial` and the launcher's settings.
+    pub fn name(self) -> &'static str {
+        match self {
+            Listening::Speakers => "speakers",
+            Listening::Headphones => "headphones",
         }
-        listening
     }
 
     pub fn parse(value: &str) -> Option<Listening> {
-        match value {
-            "speakers" => Some(Listening::Speakers),
-            "headphones" => Some(Listening::Headphones),
-            _ => None,
-        }
+        [Listening::Speakers, Listening::Headphones].into_iter().find(|l| l.name() == value)
     }
 }
 

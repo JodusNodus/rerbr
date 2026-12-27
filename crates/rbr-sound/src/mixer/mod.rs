@@ -38,7 +38,7 @@ mod dsp;
 mod fmod_mix;
 mod limiter;
 mod rain;
-mod stage;
+pub(crate) mod stage;
 pub(crate) mod voices;
 
 pub(crate) use fmod_mix::fmod_loudness;
@@ -570,6 +570,11 @@ impl Mixer {
     /// Plays the car's sounds at their places on it for `listening` ([`stage`]), or (`None`) all at the car's side.
     pub fn listen(&mut self, listening: Option<Listening>) {
         self.stage = listening.map(|l| Stage::new(l, self.rate));
+    }
+
+    /// Swaps `prepared` in for the stage ([`Mixer::listen`]), returning the one it replaces.
+    pub(crate) fn swap_stage(&mut self, prepared: Option<Stage>) -> Option<Stage> {
+        std::mem::replace(&mut self.stage, prepared)
     }
 
     /// The engine's rpm after the slew.

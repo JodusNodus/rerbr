@@ -17,6 +17,7 @@ use rbr_render::hud::Parts;
 use rbr_render::mirrors::Rate;
 use rbr_render::present::Present;
 use rbr_render::renderer::{AntiAliasing, CockpitLighting, Detail, ReflectionScale};
+use rbr_sound::mixer::Listening;
 
 use crate::catalog::{Car, TyreChoice, WEARS};
 use crate::ghosts::GhostChoice;
@@ -121,6 +122,8 @@ pub struct Settings {
     pub codriver_volume: Option<f32>,
     pub effects_volume: Option<f32>,
     pub tyres_volume: Option<f32>,
+    /// The car's sounds at their places on it (`viewer --spatial`, experimental); none is off.
+    pub spatial_sound: Option<Listening>,
     /// The co-driver calls the pace notes (`viewer --no-codriver` when off).
     pub codriver: Option<bool>,
     /// The co-driver pack's voice (none: the pack's) and its call style
@@ -537,6 +540,7 @@ impl Settings {
             codriver_volume: launcher.ranged("codriver_volume", 0.0..=MAX_GROUP_VOLUME),
             effects_volume: launcher.ranged("effects_volume", 0.0..=MAX_GROUP_VOLUME),
             tyres_volume: launcher.ranged("tyres_volume", 0.0..=MAX_GROUP_VOLUME),
+            spatial_sound: launcher.parsed("spatial_sound", Listening::parse),
             codriver: launcher.on_off("codriver"),
             codriver_voice: voice.filter(|_| !retail),
             codriver_style: launcher.word("codriver_style"),
@@ -700,6 +704,7 @@ impl Settings {
             ("codriver_volume", text(self.codriver_volume)),
             ("effects_volume", text(self.effects_volume)),
             ("tyres_volume", text(self.tyres_volume)),
+            ("spatial_sound", self.spatial_sound.map(|l| l.name().to_owned())),
             ("codriver", on_off_text(self.codriver)),
             ("codriver_voice", self.codriver_voice.clone()),
             ("codriver_style", self.codriver_style.clone()),
@@ -860,6 +865,7 @@ mod tests {
             codriver_volume: Some(1.5),
             effects_volume: Some(0.0),
             tyres_volume: Some(2.0),
+            spatial_sound: Some(Listening::Headphones),
             codriver: Some(false),
             codriver_voice: Some("Janne Laahanen EnNu A".into()),
             codriver_style: Some("Numeric.ini".into()),
@@ -1063,6 +1069,7 @@ mod tests {
         assert_eq!(Settings::parse("[launcher]\ncodriver_volume = loud\n").codriver_volume, None);
         assert_eq!(Settings::parse("[launcher]\neffects_volume = -1\n").effects_volume, None);
         assert_eq!(Settings::parse("[launcher]\ntyres_volume = \n").tyres_volume, None);
+        assert_eq!(Settings::parse("[launcher]\nspatial_sound = on\n").spatial_sound, None);
         assert!(text.contains("codriver = off\ncodriver_voice = Janne Laahanen EnNu A\ncodriver_style = Numeric.ini\n"));
         assert!(
             text.contains(
@@ -1226,6 +1233,7 @@ mod tests {
                 "codriver_volume = 1.5\n",
                 "effects_volume = 0\n",
                 "tyres_volume = 2\n",
+                "spatial_sound = headphones\n",
                 "codriver = off\n",
                 "codriver_voice = Janne Laahanen EnNu A\n",
                 "codriver_style = Numeric.ini\n",

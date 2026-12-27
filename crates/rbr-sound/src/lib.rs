@@ -73,6 +73,7 @@ use crate::engine::{EngineNoise, Rng};
 use crate::exhaust::Exhaust;
 use crate::fmod::FmodCar;
 use crate::impact::Impacts;
+use crate::mixer::stage::Stage;
 pub use crate::mixer::Volumes;
 use crate::mixer::{Listening, Mixer};
 use crate::places::Placer;
@@ -435,6 +436,13 @@ impl Player {
         self.models.fmod = Some(car);
     }
 
+    /// Plays the car's sounds at their places on it, for speakers or headphones, or (`None`) all at the car's side. The
+    /// head's filters are read before taking the mixer lock; only the swap runs under it.
+    pub fn listen(&mut self, listening: Option<Listening>) {
+        let rate = self.mixer.lock().map(|fed| fed.mixer.rate()).unwrap_or(44100);
+        self.swap(listening.map(|l| Stage::new(l, rate)), Mixer::swap_stage);
+    }
+
     /// The car's gearbox has synchromesh ([`car::synchro`]): its whine is quiet.
     pub fn set_synchro(&mut self, synchro: bool) {
         self.models.car.synchro = synchro;
@@ -482,7 +490,6 @@ impl Player {
 fn mixer(bank: &CarBank, rate: u32, volume: f32, volumes: Volumes) -> Mixer {
     let mut mixer = Mixer::new(bank, rate, volume);
     mixer.volumes = volumes;
-    mixer.listen(Listening::from_env());
     mixer
 }
 
