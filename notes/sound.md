@@ -77,7 +77,8 @@ cars' road and wind too; the tyre loops added it again, as loud as the engine fr
 
 - `cabin/engine.rs`: each of our loops (a car's `Engine/`, the default banks; not an imported FMOD bank) is split into what repeats
   every engine cycle and the rest, and each octave of the two brought to its level in 15 cabins, on and off load. Upper harmonics the
-  loop lacks come from its own firing pulses, sharpened. Done as the car loads, under 1 s; the files are not touched.
+  loop lacks come from its own firing pulses, sharpened and made even, so they stand on the firing's multiples (on every half order
+  each line was too weak to hear); from 1414 Hz up in half octaves. Done as the car loads, under 1 s; the files are not touched.
 - `mixer/cabin.rs`: synthesised from the step. Gears: tones at the teeth that meet a second, with the shaft's sideband, by load. Road and
   air: noise in four bands by ground, speed and slide. Stones: single hits at random, by speed, slide and loose ground, few big ones
   among many small (ten times rarer for 10 dB louder; a clear gravel cabin has 7 to 20 a second 6 dB over its floor, ours 8 to 10),
@@ -91,6 +92,7 @@ cars' road and wind too; the tyre loops added it again, as loud as the engine fr
   when and as loud as the models ask. A bang in four cabins with clear ones is loudest at 500 Hz, 8 to 11 dB less at 250 Hz, 12 to
   15 at 2 kHz, over in 28 to 42 ms; the samples were loudest from 125 to 500 Hz and over in 6 to 14 ms, ours now 0, -8 to -11, -11 to
   -14 dB and 24 to 44 ms. An upshift (9 clips, 4 to 26 shifts each) is a dip of 3 to 7 dB from 500 Hz to 1 kHz for 0.2 s with small knocks.
+- The body takes a step's push over the step's 7 ms: all at once it buzzed at 143 Hz and every multiple of it.
 - Fixed resonances do not work here: stones on 32 fixed modes, and a room of four short delay lines, both left standing whistles at 2 to
   6 kHz that no recording has.
 - Cost: the mixer from 12-16 to 23-28 ms a second of audio. With positional sound the wheels and gears play from their places.

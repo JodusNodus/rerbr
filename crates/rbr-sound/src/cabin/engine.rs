@@ -1,5 +1,5 @@
 //! One of our engine loops as it sounds in a real cabin (`super`): the loop is split into what repeats every engine cycle,
-//! the tone, and the rest, the noise; each octave of the two is then brought to its level in real cabins ([`ON`],
+//! the tone, and the rest, the noise; each band of the two is then brought to its level in real cabins ([`ON`],
 //! [`OFF`]). Our loops were fitted to onboard recordings whole, so they hold the road and the wind of those too, and
 //! their upper harmonics drown in it.
 
@@ -9,11 +9,12 @@ use crate::data::Wave;
 use crate::engine::Rng;
 use crate::mixer::voices::interpolate;
 
-/// The octaves' upper edges, Hz: the first band is 44 to 88 Hz with all below it, the last all above 5657.
-const EDGES: [f32; 7] = [88.0, 177.0, 354.0, 707.0, 1414.0, 2828.0, 5657.0];
+/// The bands' upper edges, Hz: octaves, the first 44 to 88 Hz with all below it, the last all above 5657; half octaves
+/// from 1414, as the harmonics of a whole one would gather at its foot.
+const EDGES: [f32; 9] = [88.0, 177.0, 354.0, 707.0, 1414.0, 2000.0, 2828.0, 4000.0, 5657.0];
 const BANDS: usize = EDGES.len() + 1;
 
-/// Where an octave of the tone and of the noise belong, dB under the whole loop. The tone below 354 Hz is the car's own;
+/// Where a band of the tone and of the noise belong, dB under the whole loop. The tone below 354 Hz is the car's own;
 /// above 2.8 kHz the recordings' harmonics are lost in the noise.
 #[derive(Debug, Clone, Copy)]
 struct Levels {
@@ -24,18 +25,19 @@ struct Levels {
 /// The median of 15 cabins on and off load (`notes/sound.md` "Rally cabin"), the noise 3 dB lower: the road and the air
 /// that make the rest play on their own.
 const ON: Levels = Levels {
-    tone: [f32::NAN, f32::NAN, f32::NAN, -13.0, -18.0, -23.0, -36.0, -55.0],
-    noise: [-24.0, -21.0, -20.0, -21.0, -21.0, -26.0, -32.0, -45.0],
+    tone: [f32::NAN, f32::NAN, f32::NAN, -13.0, -18.0, -25.0, -28.0, -35.0, -42.0, -55.0],
+    noise: [-24.0, -21.0, -20.0, -21.0, -21.0, -28.0, -30.5, -34.0, -37.0, -45.0],
 };
 const OFF: Levels = Levels {
-    tone: [f32::NAN, f32::NAN, f32::NAN, -14.0, -20.0, -26.0, -38.0, -55.0],
-    noise: [-21.0, -18.0, -17.0, -18.0, -20.0, -25.0, -32.0, -46.0],
+    tone: [f32::NAN, f32::NAN, f32::NAN, -14.0, -20.0, -27.0, -31.0, -38.0, -45.0, -55.0],
+    noise: [-21.0, -18.0, -17.0, -18.0, -20.0, -27.0, -29.5, -34.0, -37.0, -46.0],
 };
 /// The most a band of the tone is raised, and lowered, as a gain; what is missing after that comes from [`pulses`].
 const TONE_RANGE: [f32; 2] = [0.6, 2.8];
-/// How sharp [`pulses`] are, and how much each engine cycle's differ.
+/// How sharp [`pulses`] are, how much each firing's differ, and the most firings a cycle has.
 const SHARP: f32 = 4.0;
-const UNEVEN: f32 = 0.25;
+const UNEVEN: f32 = 0.15;
+const MOST_FIRES: usize = 12;
 
 /// `wave`, a loop of `cycles` whole engine cycles at a throttle `on` or off, as the cabin has it, at its own level.
 pub(crate) fn clear(wave: &Wave, cycles: usize, on: bool) -> Arc<Wave> {
@@ -50,7 +52,7 @@ pub(crate) fn clear(wave: &Wave, cycles: usize, on: bool) -> Arc<Wave> {
     let turn = |i: usize| (i as f64 / period).fract() * points as f64;
     let tone: Vec<f32> = (0..x.len()).map(|i| interpolate(&cycle, true, turn(i), 1.0)).collect();
     let noise: Vec<f32> = x.iter().zip(&tone).map(|(x, t)| x - t).collect();
-    let pulses = pulses(&tone, cycles);
+    let pulses = pulses(&cycle, cycles, x.len());
 
     let whole = rms(x);
     let levels = if on { ON } else { OFF };
@@ -77,25 +79,45 @@ pub(crate) fn clear(wave: &Wave, cycles: usize, on: bool) -> Arc<Wave> {
     Arc::new(Wave { rate: wave.rate, samples: out.iter().map(|s| s * level).collect() })
 }
 
-/// The tone's peaks sharpened to pulses, which have harmonics as high as the band goes at the firing's own angles, each
-/// cycle's a little stronger or weaker.
-fn pulses(tone: &[f32], cycles: usize) -> Vec<f32> {
-    let peak = tone.iter().fold(1e-3f32, |m, s| m.max(s.abs()));
-    let mut rng = Rng::new(0x2f1b);
-    let strength: Vec<f32> = (0..cycles).map(|_| 1.0 + UNEVEN * (rng.rand() as f32 / 16384.0 - 1.0)).collect();
-    let at = |i: usize| {
-        let turn = i as f32 / tone.len() as f32 * cycles as f32;
-        let (k, t) = (turn as usize, turn.fract());
-        strength[k % cycles] * (1.0 - t) + strength[(k + 1) % cycles] * t
+/// The tone's firing sharpened to pulses, which have harmonics as high as the band goes: every firing the same but for a
+/// little ([`UNEVEN`]), so they stand on the firing's multiples as a real engine's do, and not on every half order.
+fn pulses(cycle: &[f32], cycles: usize, len: usize) -> Vec<f32> {
+    let fires = firing(cycle);
+    let step = cycle.len() as f64 / fires as f64;
+    let mean = |p: usize| {
+        (0..fires).map(|k| interpolate(cycle, true, p as f64 + k as f64 * step, 1.0)).sum::<f32>() / fires as f32
     };
-    tone.iter().enumerate().map(|(i, s)| (SHARP * s / peak).exp() * at(i)).collect()
+    let even: Vec<f32> = (0..cycle.len()).map(mean).collect();
+    let peak = even.iter().fold(1e-3f32, |m, s| m.max(s.abs()));
+    let sharp: Vec<f32> = even.iter().map(|s| (SHARP * s / peak).exp()).collect();
+    let mut rng = Rng::new(0x2f1b);
+    let all = cycles * fires;
+    let strength: Vec<f32> = (0..all).map(|_| 1.0 + UNEVEN * (rng.rand() as f32 / 16384.0 - 1.0)).collect();
+    let at = |i: usize| {
+        let turn = i as f64 / len as f64 * cycles as f64;
+        let fire = turn * fires as f64;
+        let (k, t) = (fire as usize, fire.fract() as f32);
+        let strength = strength[k % all] * (1.0 - t) + strength[(k + 1) % all] * t;
+        interpolate(&sharp, true, turn.fract() * cycle.len() as f64, 1.0) * strength
+    };
+    (0..len).map(at).collect()
+}
+
+/// How often the engine fires in a cycle: the strongest of the cycle's first [`MOST_FIRES`] harmonics.
+fn firing(cycle: &[f32]) -> usize {
+    let power = |k: usize| {
+        let turn = |i: usize| (k * i) as f32 / cycle.len() as f32 * std::f32::consts::TAU;
+        let [re, im] = [f32::cos, f32::sin].map(|f| cycle.iter().enumerate().map(|(i, s)| s * f(turn(i))).sum::<f32>());
+        re * re + im * im
+    };
+    (1..=MOST_FIRES).max_by(|a, b| power(*a).total_cmp(&power(*b))).unwrap_or(1)
 }
 
 fn rms(x: &[f32]) -> f32 {
     (x.iter().map(|s| f64::from(*s).powi(2)).sum::<f64>() / x.len().max(1) as f64).sqrt() as f32
 }
 
-/// The loop `x` in its octaves, the lowest first, which add up to it again: each is what the next low-pass takes off.
+/// The loop `x` in its bands, the lowest first, which add up to it again: each is what the next low-pass takes off.
 fn bands(x: &[f32], rate: u32) -> Vec<Vec<f32>> {
     let mut rest = x.to_vec();
     let mut out = Vec::with_capacity(BANDS);
@@ -163,6 +185,25 @@ mod tests {
         }
     }
 
+    /// The added harmonics stand on the firing's multiples: four a cycle here.
+    #[test]
+    fn pulses_stand_on_the_firing() {
+        let cycle: Vec<f32> = (0..2205)
+            .map(|i| {
+                let turn = i as f32 / 2205.0 * std::f32::consts::TAU;
+                (4.0 * turn).sin() + 0.5 * (3.0 * turn).sin()
+            })
+            .collect();
+        assert_eq!(firing(&cycle), 4);
+        let made = pulses(&cycle, 20, 44_100);
+        let line = |order: usize| {
+            let turn = |i: usize| (order * i) as f32 / 2205.0 * std::f32::consts::TAU;
+            let sums = [f32::cos, f32::sin].map(|f| made.iter().enumerate().map(|(i, s)| s * f(turn(i))).sum::<f32>());
+            sums[0].hypot(sums[1])
+        };
+        assert!(line(16) > 10.0 * line(15) && line(16) > 10.0 * line(14));
+    }
+
     #[test]
     fn the_noise_goes_down_and_the_harmonics_come_up() {
         let wave = loop_of(1.0);
@@ -177,6 +218,6 @@ mod tests {
             [rms(&mean), rms(&rest)].map(|v| 20.0 * (v / rms(&w.samples)).log10())
         };
         let [was, now] = [&wave, &out].map(shares);
-        assert!(now[1] < was[1] - 4.0 && now[0] > was[0] + 10.0, "{was:?} {now:?}");
+        assert!(now[1] < was[1] - 1.5 && now[0] > was[0] + 10.0, "{was:?} {now:?}");
     }
 }

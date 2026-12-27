@@ -283,49 +283,66 @@ const BODY: [(f32, f32, f32); 5] =
 /// The thump a strut's change of 1 m/s in a step makes, dB at its peak, and the change past which it grows no more.
 const THUMP: f32 = -15.0;
 const THUMP_MOST: f32 = 1.5;
+/// A step of the physics, seconds: the body takes a step's change over it, as all at once it would buzz at the steps' rate.
+const STEP: f32 = 0.007;
 
-/// The gears: their harmonics' levels, the sideband their shaft puts on them, and the level at full load, dB, of the
-/// gearbox and the final drive.
-const HARMONICS: [f32; 3] = [1.0, 0.3, 0.08];
-const SIDEBAND: f32 = 0.22;
+/// The gears: their harmonics' levels, how much louder and how far ahead (radians) their teeth mesh at one side of the
+/// shaft's turn, and the level at full load, dB, of the gearbox and the final drive. No two teeth are cut alike, so a
+/// whine is never one clean line.
+const HARMONICS: [f32; 3] = [1.0, 0.25, 0.08];
+const SIDEBAND: f32 = 0.3;
+const RUNOUT: f32 = 0.4;
+/// How far its level wanders, as [`PATCH`].
+const WANDER: f32 = 0.25;
 const GEARS: [f32; 2] = [-36.0, -36.0];
 /// The pitch below which the whine is only a rumble, Hz.
 const WHINE: f32 = 350.0;
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 struct Gears {
     /// Turns of the teeth and of the shaft.
     teeth: f32,
     shaft: f32,
     hz: [f32; 2],
     gain: Gain,
+    /// The level's wander, as fast as a road's ([`PATCH_HZ`]).
+    noise: Noise,
+    patch: f32,
 }
 
 impl Gears {
+    fn new(seed: u32) -> Gears {
+        let noise = Noise(seed);
+        Gears { teeth: 0.0, shaft: 0.0, hz: [0.0; 2], gain: Gain::default(), noise, patch: 0.0 }
+    }
+
     fn aim(&mut self, mesh: &Mesh, loudest: f32) {
         self.hz = [mesh.teeth_hz, mesh.shaft_hz];
         let heard = (mesh.teeth_hz / WHINE).powi(2) / (1.0 + (mesh.teeth_hz / WHINE).powi(2));
         self.gain.target = level(loudest) * std::f32::consts::SQRT_2 * mesh.load.sqrt() * heard;
     }
 
-    fn next(&mut self, k: f32, rate: f32) -> f32 {
+    fn next(&mut self, k: f32, patch_k: f32, rate: f32) -> f32 {
         self.teeth = (self.teeth + self.hz[0] / rate).fract();
         self.shaft = (self.shaft + self.hz[1] / rate).fract();
         let gain = self.gain.next(k);
         if gain < 0.01 {
             return 0.0;
         }
+        self.patch += (self.noise.next() * (6.0 / patch_k).sqrt() - self.patch) * patch_k;
+        let side = (TAU * self.shaft).sin();
+        let turn = TAU * self.teeth + RUNOUT * side;
         let top = rate * 0.4;
         let tone = |(n, share): (usize, &f32)| {
             let n = (n + 1) as f32;
             if n * self.hz[0] < top {
-                share * (TAU * n * self.teeth).sin()
+                share * (n * turn).sin()
             } else {
                 0.0
             }
         };
         let sum: f32 = HARMONICS.iter().enumerate().map(tone).sum();
-        gain * sum * (1.0 + SIDEBAND * (TAU * self.shaft).sin())
+        gain * sum * (1.0 + SIDEBAND * side) * (WANDER * self.patch).exp()
     }
 }
 
@@ -337,11 +354,13 @@ struct Corner {
     noise: Noise,
     body: [Biquad; BODY.len()],
     underbody: Struck,
-    /// Hits a second now, samples to the next, and the strut's last velocity and the push waiting.
+    /// Hits a second now, and samples to the next.
     rate: f32,
     wait: f32,
+    /// The strut's last velocity, what the body has yet to take of its changes, and the samples it takes them in.
     strut: f32,
     push: f32,
+    left: f32,
 }
 
 /// The side a part plays on without the mixer's stage: the recordings are close to mono, so a wheel is only a little to
@@ -395,12 +414,13 @@ impl Cabin {
             wait: 0.0,
             strut: 0.0,
             push: 0.0,
+            left: 0.0,
         };
         Cabin {
             rate,
             corners: [0, 1, 2, 3].map(corner),
             wind: Hiss::new(rate, 0x6b8b_4567),
-            gears: Default::default(),
+            gears: [0x7ab1_0c5d, 0x31d4_9e07].map(Gears::new),
             exhaust: Struck::new(rate, &EXHAUST, 0x0d15_ea5e),
             casing: Struck::new(rate, &CASING, 0x5eed_0cab),
             inside: Gain::default(),
@@ -418,7 +438,7 @@ impl Cabin {
             gears.aim(mesh, db);
         }
         for (corner, wheel) in self.corners.iter_mut().zip(&step.wheels) {
-            corner.aim(wheel);
+            corner.aim(wheel, self.rate);
         }
         for (gain, db) in self.wind.gains.iter_mut().zip(AIR) {
             gain.target = level(db) * (step.speed / AIR_SPEED).min(1.6).powf(AIR_POWER);
@@ -434,7 +454,10 @@ impl Cabin {
             }
             Knock::Gear => {
                 self.casing.hit(level(GEAR) * gain, TOUCH[1]);
-                self.corners.iter_mut().for_each(|c| c.push += SHUNT * gain);
+                self.corners.iter_mut().for_each(|c| {
+                    c.push += SHUNT * gain;
+                    c.left = c.left.max(STEP * self.rate);
+                });
             }
         }
     }
@@ -456,7 +479,7 @@ impl Cabin {
                 let [r, b, s] = corner.next(k, patch, self.rate);
                 bus[i] = (r * on(road) + b * on(body) + s * on(hits)) * inside * tyres;
             }
-            let whine: f32 = self.gears.iter_mut().map(|g| g.next(k, self.rate)).sum();
+            let whine: f32 = self.gears.iter_mut().map(|g| g.next(k, patch, self.rate)).sum();
             self.buses[4][i] = (whine * on(gears) * engine + self.casing.next() * on(hits)) * inside;
             self.buses[5][i] = self.exhaust.next() * on(hits) * inside;
             self.air[i] = self.wind.next(k, patch) * on(road) * inside * tyres;
@@ -466,7 +489,7 @@ impl Cabin {
 }
 
 impl Corner {
-    fn aim(&mut self, wheel: &Wheel) {
+    fn aim(&mut self, wheel: &Wheel, rate: f32) {
         let Wheel { speed, slide, loose, snow, strut } = *wheel;
         let tarmac = (1.0 - loose - snow).max(0.0);
         let scrub = 1.0 + slide * (SCRUB[0] * tarmac + SCRUB[1] * (loose + snow));
@@ -480,6 +503,7 @@ impl Corner {
         self.rate = STONES * thrown.min(3.0) * (loose + ICE * snow);
         let jolt = (strut - self.strut).clamp(-THUMP_MOST, THUMP_MOST);
         self.push += jolt;
+        self.left = STEP * rate;
         self.underbody.hit(level(KNOCKS) * (jolt.abs() / JOLT).powf(JOLTS).min(JOLT_MOST), TOUCH[1]);
         self.strut = strut;
     }
@@ -496,7 +520,10 @@ impl Corner {
             let touch = TOUCH[0] * (TOUCH[1] / TOUCH[0]).powf(big);
             self.plate.hit(level(STONE) * size, touch);
         }
-        let push = std::mem::take(&mut self.push) * level(THUMP) * rate.sqrt() * 0.1 + ALIVE;
+        let share = self.push / self.left.max(1.0);
+        self.push -= share;
+        self.left -= 1.0;
+        let push = share * level(THUMP) * rate.sqrt() * 0.1 + ALIVE;
         let body: f32 = self.body.iter_mut().zip(BODY).map(|(b, (_, _, share))| b.run(push) * share).sum();
         [road, body + self.underbody.next(), self.plate.next()]
     }
@@ -622,7 +649,7 @@ mod tests {
     fn only_a_jolt_knocks_under_the_floor() {
         let knock = |strut: f32| {
             let mut corner = Cabin::new(RATE).corners[0].clone();
-            corner.aim(&Wheel { strut, ..Wheel::default() });
+            corner.aim(&Wheel { strut, ..Wheel::default() }, RATE as f32);
             db(&(0..2205).map(|_| corner.underbody.next()).collect::<Vec<_>>())
         };
         assert!(knock(0.05) < -50.0 && knock(0.6) > -20.0, "{} {}", knock(0.05), knock(0.6));
