@@ -79,8 +79,9 @@ cars' road and wind too; the tyre loops added it again, as loud as the engine fr
   every engine cycle and the rest, and each octave of the two brought to its level in 15 cabins, on and off load. Upper harmonics the
   loop lacks come from its own firing pulses, sharpened and made even, so they stand on the firing's multiples (on every half order
   each line was too weak to hear); from 1414 Hz up in half octaves. Done as the car loads, under 1 s; the files are not touched.
-- `mixer/cabin.rs`: synthesised from the step. Gears: tones at the teeth that meet a second, with the shaft's sideband, by load. Road and
-  air: noise in four bands by ground, speed and slide. Stones: single hits at random, by speed, slide and loose ground, few big ones
+- `mixer/cabin.rs`: synthesised from the step. Gears: tones at the teeth that meet a second, with the shaft's sideband, by load; the
+  final drive is 23 dB under the whole at the median (037, Saxo; the Golf's synchromesh 29), as in eight real cars whose line shows
+  (-14 to -34 dB, most near -22, at 400 to 1300 Hz; `mesh.py`). Road and air: noise in four bands by ground, speed and slide. Stones: single hits at random, by speed, slide and loose ground, few big ones
   among many small (ten times rarer for 10 dB louder; a clear gravel cabin has 7 to 20 a second 6 dB over its floor, ours 8 to 10),
   each a click and noise that dies in 5 to 22 ms. Body: a strut's jolts on five modes from 41 to 176 Hz, and a big one also knocks
   from 400 to 800 Hz: 17 gravel cabins have 1 to 3.7 knocks a second, the biggest loudest at 500 Hz to 1 kHz (their cameras lose what
