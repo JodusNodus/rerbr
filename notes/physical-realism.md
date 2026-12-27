@@ -397,7 +397,7 @@ Drag from the car's drag area, downforce at the axles growing with speed squared
 | Downforce level `NGP_DOWNFORCE_LEVEL` | 0.5 × the file's | Braking gain with speed over nine tarmac rallies gives 1.3-1.5 m² of lift area against the file's 3.54 | inferred |
 | Drag area fallback | 0.65 m² | EPA coast-down: Fiesta 0.65, Lancer Evolution 0.71-0.74, Impreza 0.72-0.84 | measured (road cars) |
 | Side drag | Cd 1.1 × 0.75 × side box | Bluff bodies 1.05-1.3 (Hoerner, from memory) | guess |
-| Air density | 1.225 kg/m³ | ISA sea level; rallies span 0.85-1.32 | fixed, not per stage |
+| Air (`air.rs`, 0.1.48) | ISA pressure at the car's height in the stage, the race's temperature; 1.204 kg/m³ at 0 m and 20 °C, 0.785 of it at 2000 m. The engine, its cooling, the brakes and the aero read it | US Standard Atmosphere 1976 | standard; the stage's zero stands for sea level, as in NGP |
 
 No absolute drag or lift coefficient of a real rally car is published. Side force has no moment and aero does not
 change with yaw.
@@ -455,7 +455,7 @@ Physical runs no NGP code, but these numbers came from NGP and no published repl
 9. The trail-braking paper cannot be replayed faithfully: its surface friction and control scales differ or are
    unknown.
 10. Rolling resistance has no speed term on loose ground and the snow value is a guess.
-11. Air density and temperature are fixed; altitude rallies lose up to 30 % density.
+11. No stage states its altitude, so a stage of an altitude rally (up to 30 % less dense) has the air of its own heights only.
 
 ## Before Experimental is removed (done 2026-12-22)
 

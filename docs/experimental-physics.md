@@ -127,7 +127,8 @@ We also run NGP through the same tests and look into where the two differ.
   rally tyre has been measured there.
 - How much grip a worn tyre loses, how studs grip on ice, and many of the damage limits are guesses.
 - At part throttle our turbo engine makes more torque than the road engines we could compare it with.
-- The air is as dense on a mountain stage as at sea level.
+- The air thins as a stage climbs, and the engine and the drag with it. The game's stages don't say how high they really
+  are, so we count from each stage's own zero.
 
 Do you know of measurements of a rally tyre or a rally car? Please
 [tell us](https://github.com/JodusNodus/rerbr/issues/new/choose). It is the biggest gap we have.

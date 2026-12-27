@@ -1,6 +1,7 @@
 //! Aerodynamics from the core's `Aero`: drag from the drag area, downforce at the axles from the stated
-//! forces at their reference speed (growing with its square). Air density is a documented default.
+//! forces at their reference speed (growing with its square), both with the air's density ([`crate::air`]).
 
+use crate::air::STATED_DENSITY;
 use crate::defaults;
 use glam::{Mat3, Vec3};
 
@@ -34,7 +35,7 @@ impl Aero {
         // An NGP file's downforce is the game's: the real cars have its devices' drag on top of the body's and half
         // its downforce (`defaults::WING_DRAG`, `NGP_DOWNFORCE_LEVEL`). Any other source's figures stand as stated.
         if matches!(spec.source_of("aero.downforce.front"), Some(rbr_car_spec::car::Source::Ngp)) {
-            let lift_area = (front + rear) / (0.5 * defaults::AIR_DENSITY * reference.max(1.0).powi(2));
+            let lift_area = (front + rear) / (0.5 * STATED_DENSITY * reference.max(1.0).powi(2));
             cd_a += defaults::WING_DRAG * lift_area * lift_area;
             front *= defaults::NGP_DOWNFORCE_LEVEL;
             rear *= defaults::NGP_DOWNFORCE_LEVEL;
@@ -43,21 +44,28 @@ impl Aero {
     }
 }
 
-/// The aero force this step: drag on the air's velocity across the body (forward by the drag area, sideways by the
+/// The aero force this step in air of `density` kg/m³: drag on the air's velocity across the body (forward by the drag area, sideways by the
 /// side drag area, each along its axis: ½ρ·CdA·v|v|; at zero sideslip the forward term alone, as it was) at the
 /// centre of gravity (no moment: the centre of pressure's height has no source) and the downforce at each axle's
 /// centre point (ISO-frame points relative the centre of gravity, supplied by the caller). `v_forward` is
 /// the car's speed along its forward axis and `v_left` along its left axis, m/s; `r` rotates ISO to world. Returns (force, torque) at the
 /// centre of gravity, world.
-pub fn forces(aero: &Aero, v_forward: f32, v_left: f32, r: &Mat3, axle_points_iso: [Vec3; 2]) -> (Vec3, Vec3) {
+pub fn forces(
+    aero: &Aero,
+    density: f32,
+    v_forward: f32,
+    v_left: f32,
+    r: &Mat3,
+    axle_points_iso: [Vec3; 2],
+) -> (Vec3, Vec3) {
     let fwd_world = *r * Vec3::X;
     let down_world = *r * (-Vec3::Z);
-    let drag = -0.5 * defaults::AIR_DENSITY * aero.cd_a * v_forward * v_forward.abs();
-    let side = -0.5 * defaults::AIR_DENSITY * aero.side_cd_a * v_left * v_left.abs();
+    let drag = -0.5 * density * aero.cd_a * v_forward * v_forward.abs();
+    let side = -0.5 * density * aero.side_cd_a * v_left * v_left.abs();
     let mut force = fwd_world * drag + (*r * Vec3::Y) * side;
     let mut torque = Vec3::ZERO;
     let share = (v_forward / aero.reference_speed).max(0.0);
-    let share = share * share;
+    let share = share * share * (density / STATED_DENSITY);
     for (point_iso, df) in [(axle_points_iso[0], aero.df_front), (axle_points_iso[1], aero.df_rear)] {
         let f = down_world * (df * share);
         force += f;
@@ -85,12 +93,16 @@ mod tests {
         let a = Aero::build(&car(Source::Ac)).with_body(4.0, 1.4);
         let r = Mat3::IDENTITY;
         let pts = [Vec3::ZERO; 2];
-        let (f, _) = forces(&a, 30.0, 0.0, &r, pts);
-        assert_eq!(f.x, -0.5 * defaults::AIR_DENSITY * a.cd_a * 900.0);
+        let (f, _) = forces(&a, STATED_DENSITY, 30.0, 0.0, &r, pts);
+        assert_eq!(f.x, -0.5 * STATED_DENSITY * a.cd_a * 900.0);
         assert_eq!(f.y, 0.0);
         // Sliding sideways at 20 m/s to the left: a drag to the right of 1.1 x 0.75 x 4 x 1.4 = 4.62 m² at q.
-        let (f, _) = forces(&a, 0.0, 20.0, &r, pts);
+        let (f, _) = forces(&a, STATED_DENSITY, 0.0, 20.0, &r, pts);
         assert!((a.side_cd_a - 4.62).abs() < 1e-4);
+        // Every force follows the density.
+        let (whole, _) = forces(&a, STATED_DENSITY, 30.0, 5.0, &r, pts);
+        let (thin, _) = forces(&a, 0.8 * STATED_DENSITY, 30.0, 5.0, &r, pts);
+        assert!((thin - whole * 0.8).length() < 1e-3 * whole.length() && whole.z < -1000.0, "{thin} of {whole}");
         assert!((f.y + 0.5 * 1.225 * 4.62 * 400.0).abs() < 0.5 && f.x == 0.0, "{f:?}");
     }
 

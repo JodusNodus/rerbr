@@ -7,6 +7,7 @@ use super::*;
 /// The car as the step opens, which every stage reads.
 struct Opening {
     dt: f32,
+    air: Air,
     /// ISO car frame to world.
     r: Mat3,
     /// The body's angular velocity, world, rad/s.
@@ -47,6 +48,7 @@ impl Car {
         let r = self.rotation();
         let open = Opening {
             dt,
+            air: self.air(),
             r,
             omega: r * self.ang_vel,
             rack: self.rack,
@@ -369,6 +371,7 @@ impl Car {
         }
         let spins: [f32; 4] = std::array::from_fn(|i| self.wheels[i].spin);
         let rear_mu = 0.5 * (self.corners[2].disc.mu_scale() + self.corners[3].disc.mu_scale());
+        self.drive_state.set_air(open.air);
         let next_spins = self.drive_state.step(
             &self.driveline,
             dt,
@@ -462,6 +465,7 @@ impl Car {
         let axle_points = [(init(0) + init(1)) * 0.5 - self.cg_iso, (init(2) + init(3)) * 0.5 - self.cg_iso];
         let (aero_force, aero_torque) = crate::aero::forces(
             &self.aero,
+            open.air.density(),
             self.vel_cg.dot(*r * Vec3::X),
             self.vel_cg.dot(*r * Vec3::Y),
             r,

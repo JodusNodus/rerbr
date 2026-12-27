@@ -9,11 +9,6 @@ use rbr_car_spec::car::GearboxKind;
 
 /// Gravity, m/s² (exact, not a guess).
 pub const GRAVITY: f32 = 9.80665;
-/// Air density, kg/m³ (the core has no weather; a standard-atmosphere value).
-pub const AIR_DENSITY: f32 = 1.225;
-/// The air at the cooling until the stage gives its own ([`crate::Car::set_air`]), K (ISA at sea level). The engine
-/// breathes the air its torque curve is stated in ([`rbr_engine::gas::T_REF`]).
-pub const AIR_TEMPERATURE: f32 = 288.15;
 
 /// Fallbacks for a car whose core states no strut terms at all (an AC or synthetic car, which carries
 /// neither the setup's spring lengths nor the derived init motion ratio): the stop lengths are the median

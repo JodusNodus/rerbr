@@ -10,6 +10,7 @@ use rerbr_tyre_model::wheel::Tyre;
 
 pub mod aero;
 pub mod aids;
+pub mod air;
 pub mod brakes;
 pub mod build;
 pub mod car;

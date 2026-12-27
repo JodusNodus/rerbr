@@ -8,6 +8,7 @@
 //! per vector. Gravity is world -z.
 
 use crate::aero::Aero;
+use crate::air::{Air, AMBIENT_C};
 use crate::damage::Effects;
 use crate::defaults;
 use crate::driveline::{DriveState, Driveline};
@@ -213,7 +214,7 @@ pub struct Car {
     anti_roll_bars: [f32; 2],
     driveline: Driveline,
     drive_state: DriveState,
-    /// The air's temperature at the brakes, °C ([`Car::set_air`]).
+    /// The day's air temperature, °C ([`Car::set_air`]).
     air_c: f32,
     aero: Aero,
     /// Rack travel at full lock, m (the corners' kinematics turn the wheels by it).
@@ -439,12 +440,15 @@ impl Car {
         self.drive_state.heat()
     }
 
-    /// The stage's air temperature, °C, at the brakes and the engine's cooling (the tyres have their own, given at their
-    /// build: `rerbr_tyre_model::tread::Params::on_stage`). The engine's power keeps its curve's air, the aero the
-    /// standard atmosphere.
+    /// The day's air temperature, °C: with the car's height it is the air of the engine, its cooling, the brakes and the
+    /// aero ([`crate::air`]). The tyres have their own, given at their build (`rerbr_tyre_model::tread::Params::on_stage`).
     pub fn set_air(&mut self, air_c: f32) {
         self.air_c = air_c;
-        self.drive_state.set_air(air_c + 273.15);
+    }
+
+    /// The air at the car now.
+    pub fn air(&self) -> Air {
+        Air::at(self.pos_cg.z as f32, self.air_c)
     }
 
     /// The cooling parts' damage from now on ([`crate::driveline::heat::Cooling`]).
@@ -700,7 +704,7 @@ impl Car {
             anti_roll_bars,
             driveline,
             drive_state: DriveState::new(engine_model, peak_power),
-            air_c: crate::brakes::AMBIENT_C,
+            air_c: AMBIENT_C,
             aero,
             rack_full,
             rack_per_turn,
