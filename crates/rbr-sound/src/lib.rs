@@ -266,7 +266,7 @@ impl Models {
             if inside {
                 out.iter_mut().for_each(cabin::mute);
             }
-            out.push(Command::Cabin(inside.then(|| cabin::Step::new(sound, ngp, self.car.synchro))));
+            out.push(Command::Cabin(cabin::Step::new(sound, ngp, self.car.synchro)));
         }
         out
     }

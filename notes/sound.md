@@ -58,8 +58,8 @@ launcher's choice now, not the drive's. Not judged by ear.
 
 ## Rally cabin (ours, experimental, 2026-12-27)
 
-Off unless the launcher's Graphics & sound page sets Rally cabin sound (`cabin_sound`, `viewer --cabin-sound on`; `rbr-sound --cabin`);
-off, the mix is byte-identical (ten drives). In the car only; a replay plays with the launcher's choice now. Not judged by ear.
+Off unless the launcher's Graphics & sound page sets Rally sound (`cabin_sound`, `viewer --cabin-sound on`; `rbr-sound --cabin`);
+off, the mix is byte-identical (ten drives). A replay plays with the launcher's choice now. Not judged by ear.
 
 What it is measured against: 73 onboards (gravel, tarmac, snow; Rally1 to historics; cabin, helmet and broadcast microphones), kept
 and measured in `~/rerbr-dev/references/onboards` (`corpus.tsv`; `scan.py`, `compare.py`, `orders.py`, `stones.py`, `bangs.py`, `shifts.py`), never shipped.
@@ -95,6 +95,11 @@ cars' road and wind too; the tyre loops added it again, as loud as the engine fr
 - The body takes a step's push over the step's 7 ms: all at once it buzzed at 143 Hz and every multiple of it.
 - Fixed resonances do not work here: stones on 32 fixed modes, and a room of four short delay lines, both left standing whistles at 2 to
   6 kHz that no recording has.
+- From outside (`mixer/open.rs`): 1.02 plays the engine at full level out to 40 m and nothing of the tyres past it, so a car hardly comes
+  or goes. Past 7 m (the chase camera, which keeps its level) every part of the car falls by distance^0.8, the air takes the top off
+  (4 kHz at 100 m), and thrown stones land where the car was, 0.45 s later on average. In 13 spectators' clips
+  (`~/rerbr-dev/references/trackside`, `passby.py`) a pass is 11 to 19 dB down 2 s before and after it, 14 to 21 at 3 s; the trackside
+  camera on four drives had 0 to 6 passes in 70 s that rise 5 dB, now 11 or 12, 8 to 13 dB down at 2 s.
 - Cost: the mixer from 12-16 to 23-28 ms a second of audio. With positional sound the wheels and gears play from their places.
 
 ## Faithful and ours

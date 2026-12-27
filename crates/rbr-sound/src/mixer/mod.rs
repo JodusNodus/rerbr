@@ -38,14 +38,17 @@ mod cabin;
 mod dsp;
 mod fmod_mix;
 mod limiter;
+mod open;
 mod rain;
 pub(crate) mod stage;
+mod struck;
 pub(crate) mod voices;
 
 use cabin::{Cabin, Knock};
 pub(crate) use fmod_mix::fmod_loudness;
 use fmod_mix::Tree;
 use limiter::Limiter;
+use open::Open;
 use rain::Rain;
 pub use stage::Listening;
 use stage::Stage;
@@ -410,6 +413,8 @@ pub struct Mixer {
     stage: Option<Stage>,
     /// Ours: the rally cabin's own sound ([`Command::Cabin`]); `None` until one comes.
     cabin: Option<Box<Cabin>>,
+    /// The car in the open air, while it is heard from outside with the rally cabin's sound on.
+    open: Option<Box<Open>>,
     /// Gain move per sample, and the tyre loops' ([`TYRE_TIME`]).
     k: f32,
     tyre_k: f32,
@@ -564,6 +569,7 @@ impl Mixer {
             limiter: Limiter::new(rate),
             stage: None,
             cabin: None,
+            open: None,
             k: 1.0 - (-1.0 / (GAIN_TIME * rate as f32)).exp(),
             tyre_k: 1.0 - (-1.0 / (TYRE_TIME * rate as f32)).exp(),
             scratch: Vec::new(),
@@ -628,6 +634,14 @@ impl Mixer {
 
     /// A car voice's gain `distance` m from the camera.
     fn placed_at(&self, place: Place, distance: f32) -> f32 {
+        if self.open.is_some() && distance > open::NEAR && !matches!(place, Place::Flat) {
+            return self.ranged_at(place, open::NEAR) * open::gain(distance);
+        }
+        self.ranged_at(place, distance)
+    }
+
+    /// As [`Mixer::placed_at`], by 1.02's distances alone.
+    fn ranged_at(&self, place: Place, distance: f32) -> f32 {
         let d = &self.distances;
         let range = match place {
             Place::Exhaust => d.exhaust,
@@ -768,7 +782,14 @@ impl Mixer {
                 }
                 Command::Cabin(step) => {
                     let volumes = [self.volumes.engine, self.volumes.tyres];
-                    self.cabin.get_or_insert_with(|| Box::new(Cabin::new(self.rate))).step(step, volumes);
+                    let cabin = self.cabin.get_or_insert_with(|| Box::new(Cabin::new(self.rate)));
+                    cabin.step(self.inside.then_some(step), volumes);
+                    if self.inside {
+                        self.open = None;
+                    } else {
+                        let open = self.open.get_or_insert_with(|| Box::new(Open::new(self.rate)));
+                        open.step(&step, self.car_distance, self.volumes.tyres);
+                    }
                 }
                 Command::Speech(speech) => {
                     // A draw per entry, as 1.02's word takes had (the mixer's variations keep their numbers).
@@ -1170,6 +1191,9 @@ impl Mixer {
                 None => tyres.add(&mut layer, rate, self.tyre_k),
             }
         }
+        if let Some(open) = &mut self.open {
+            open.air(0, &mut layer);
+        }
         keep(&mut layer, out, play[3]);
         for (wheel, voice) in (0..).zip(self.wheel_loops.iter_mut()) {
             match &mut stage {
@@ -1201,7 +1225,13 @@ impl Mixer {
             stage.input(Source::Engine, play[5], len).iter_mut().zip(&layer).for_each(|(s, l)| *s += l[0]);
             layer.fill([0.0; 2]);
         }
+        if let Some(open) = &mut self.open {
+            open.air(1, &mut layer);
+        }
         keep(&mut layer, out, play[5]);
+        if let Some(open) = self.open.as_mut().filter(|_| play[7]) {
+            open.add(out);
+        }
         // Ours: the cabin's gears, road, body and stones, soloed with the loops, tyres, wheel and shots they stand for.
         if let Some(cabin) = &mut self.cabin {
             if cabin.render(len, [play[2], play[3], play[4], play[7]]) {
