@@ -24,8 +24,7 @@ fn input(compound: BrushCompound, load: f32, radius: f32, speed: f32, alpha_deg:
         surface: Surface {
             class: [2, 2],
             blend: 0.0,
-            friction_static: 1.15,
-            friction_kinetic: 0.95,
+            friction: 1.15,
             wetness: 0.0,
             soil_depth: 0.0,
             water_depth: None,
@@ -108,7 +107,7 @@ fn increment_length(type_name: &str, soil: bool, load: f32, speed: f32, from_deg
     };
     let surface = |i: Input| Input {
         surface: if soil {
-            Surface { class: [1, 1], friction_static: 0.9, friction_kinetic: 0.756, soil_depth: 0.009, ..i.surface }
+            Surface { class: [1, 1], friction: 0.9, soil_depth: 0.009, ..i.surface }
         } else {
             i.surface
         },

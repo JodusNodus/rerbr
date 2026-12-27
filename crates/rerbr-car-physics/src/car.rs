@@ -1338,8 +1338,7 @@ mod tests {
             surface: Surface {
                 class: [2, 2],
                 blend: 0.0,
-                friction_static: 1.15,
-                friction_kinetic: 0.95,
+                friction: 1.15,
                 wetness: 0.0,
                 soil_depth: 0.0,
                 water_depth: None,
