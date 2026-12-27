@@ -158,9 +158,9 @@ pub struct Args {
     /// torque (`tyre_ffb.rs`), each front wheel's mechanical trail its own from NGP's steering geometry at each step
     /// (`tyre_ffb::Levers`); `MM` mm is read and ignored by our physical car (its force is about its own steering lines); held in m.
     pub ffb_tyres: Option<f32>,
-    /// `--ffb-surface W` (with `--ffb-tyres`, a trial): the road's texture from NGP's torque plus a synthetic
-    /// profile below the mesh's resolution (ISO 8608 roughness by surface) added to the force from the tyres at
-    /// weight `W`, 0 to 3 (`surface_ffb.rs`).
+    /// `--ffb-surface W` (with `--ffb-tyres`, a trial): the road's texture from NGP's torque added to the
+    /// force from the tyres at weight `W`, 0 to 3 (`surface_ffb.rs`); read and ignored by our physical car, whose force
+    /// has the road's bumps already.
     pub ffb_surface: Option<f32>,
     /// `--stick-steering RISE,FALL,CURVE,FADE,FADE_SPEED_MPS,SLIP_ANGLE` (an older replay's: the first three) and
     /// `--key-steering RISE,FALL` (with `--live`): ours for a gamepad stick and the keys beside the filter's grid
@@ -763,7 +763,7 @@ pub(crate) fn parse(
     if args.ffb_tyres.is_some() && !args.live {
         return Err("--ffb-tyres needs --live".into());
     }
-    // The physical car's force is always its tyres': its texture stands alone.
+    // The physical car ignores both; a replay of an older drive on it gives the texture alone.
     if args.ffb_surface.is_some() && args.ffb_tyres.is_none() && !args.physics.is_physical() {
         return Err("--ffb-surface needs --ffb-tyres".into());
     }
@@ -1006,7 +1006,8 @@ mod tests {
             (format!("{LIVE} --physics physical --ffb-tyres 30 --pilot autopilot"), |a| {
                 assert!(a.physics.is_physical() && a.ffb_tyres == Some(0.03))
             }),
-            // The physical car's texture stands alone; NGP's needs the tyres' force (the error below).
+            // The physical car takes a texture alone (an older replay's) and ignores it; NGP's needs the tyres' force (the
+            // error below).
             (format!("{LIVE} --physics physical --ffb-surface 1"), |a| {
                 assert!(a.physics.is_physical() && a.ffb_tyres.is_none() && a.ffb_surface == Some(1.0))
             }),

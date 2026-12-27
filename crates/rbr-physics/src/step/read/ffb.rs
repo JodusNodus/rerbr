@@ -5,14 +5,13 @@ use super::{state, State};
 use crate::step::runner::Runner;
 
 /// Force-feedback inputs for the car after the step: the rack ratio, the sensitivity, whether the output is muted
-/// and the override timer, plus the forward speed. Plain values for the wheel-force curve and the texture.
+/// and the override timer. Plain values for the wheel-force curve and the texture.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FfbInputs {
     pub rack_ratio: f32,
     pub max_torque: f32,
     pub muted: bool,
     pub override_timer: f32,
-    pub forward_speed: f32,
 }
 
 /// [`FfbInputs`] for the car after the step.
@@ -23,7 +22,6 @@ pub fn ffb_inputs(runner: &Runner) -> FfbInputs {
             max_torque: view.max_ff_torque(car),
             muted: view.ffb_muted(car),
             override_timer: view.override_timer(car),
-            forward_speed: view.forward_speed(car),
         })
     })
 }
@@ -92,35 +90,6 @@ pub fn ffb_force(runner: &Runner, torque: f32) -> f32 {
             crate::car_body::ffb_curve::curve(torque, view.ffb_muted(car), view.max_ff_torque(car))
         })
     })
-}
-
-/// A wheel's tyre for the synthetic road profile: its vertical stiffness (N/m) and normal load (N) to work the
-/// elevation through, and the surface blend for its roughness: the two classes and the second's weight, plus the
-/// loose soil's thickness (m). `None` for a wheel not built.
-pub type SyntheticInput = Option<(f32, f32, [u32; 2], f32, f32)>;
-
-fn synthetic(s: &State, wheel: u32) -> SyntheticInput {
-    let wheel = s.wheel(wheel);
-    (wheel != 0).then(|| {
-        let tyre = s.tyre(wheel);
-        let (classes, blend) = surface_classes_typed(
-            s.held.map(|t| &t.car.wheels),
-            s.held.map(|t| &*t.stage_blocks),
-            &s.consts,
-            wheel + TYRE_SCRATCH,
-        );
-        (tyre.state.vertical_stiffness, tyre.scratch.normal_force, classes, blend, tyre.scratch.soil_thickness)
-    })
-}
-
-/// The [`SyntheticInput`] of the wheel at index `wheel`; batch callers use [`synthetic_batch`].
-pub fn synthetic_inputs(runner: &Runner, wheel: u32) -> SyntheticInput {
-    state(runner, |s| synthetic(s, wheel))
-}
-
-/// [`synthetic_inputs`] for the wheels of `torques` (their `wheel` fields), in order.
-pub fn synthetic_batch(runner: &Runner, torques: &[SteerTorque]) -> Vec<SyntheticInput> {
-    state(runner, |s| torques.iter().map(|torque| synthetic(s, torque.wheel)).collect())
 }
 
 /// The car's filtered steering torque value after the step (for the autopilot trace).
