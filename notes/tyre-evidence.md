@@ -20,7 +20,7 @@ summarised in [physical-realism.md](physical-realism.md); method and per-rally n
   (rising 6.6 %, decel taken on the flat: ngp 0.096 g at K 0.1, raw 0.162), RSF 568 for the coast. The pad's best
   threshold is 0.095 g.
 - The brush on ice: below NGP's grip 0.55 its slip stiffnesses, on the Cy and Cx of NGP's own slope, scale with
-  grip/0.55 (`brush::low_mu_stiffness_factor`, `low_mu_slip_stiffness`; the 1.3 over NGP's slope fades out from ~0.75;
+  grip/0.55 (`brush::low_mu_stiffness_factor`; the 1.3 over NGP's slope fades out from ~0.75;
   no tarmac material reaches it: the lowest hard surface, 0.68 class 2, is 0.57 on a cold tarmac tyre; a snow tyre on
   wet low-grip tarmac can reach 0.43). Evidence: Svendenius Table 7.1 brush fits at 4 kN, winter tyre C0x 25-27.6 on
   asphalt (μ 1.0-1.2; wet stiffer than dry), 16 on wet basalt (μ 0.27), 6.25 on ice (μ 0.078): knee 0.55 with an
@@ -607,7 +607,7 @@ Research (2026-11-08); raw files outside the repository, derived figures per dri
   2.10 s, Estonia 2.15, Sardegna 2.12, Portugal 2.02, Acropolis 2.30, Safari 2.24, Wales 2019 2.24 (79-133 starts each);
   the i20 on the 9 / 17.5 / 25 mm pads: ngp 2.05 / 2.10 / 2.12 (experimental 2.07 at 9 mm), the brush 1.93 / 1.96 /
   1.99, and 2.08 at 17.5 mm with `--tyre-tuning gravel=0.85`: NGP's tyre launches as the real cars do, loose-v1 0.1-0.3
-  s sooner. The level does that, not a fall with wheelspin: the drive test's fall (`RERBR_TEST_GRAVEL_SPIN` 0.85 / 0.75,
+  s sooner. The level does that, not a fall with wheelspin: the drive test's fall (to 0.85 / 0.75 at full spin, a test hook since removed,
   17.5 mm) gives 1.98 / 1.99 s; it acts in the first 10 m (1.53 → 1.62 / 1.69 s), inside the 0.25 s the positions leave
   open there, so the real starts give no verdict on it. The i20's thrust per tick at 45-70 km/h and 22-50 % of spin:
   loose-v1 0.84-0.94 g, 0.69-0.76 at gravel=0.85, ngp 0.86-0.92.

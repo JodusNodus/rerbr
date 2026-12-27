@@ -28,10 +28,10 @@ chains run at 53-bit precision in the race and 24-bit in the load settle (`fpu::
 
 How a step is reached: `rbr_gameplay::game::Game::frame_with` runs the frame's steps through the
 `rbr_gameplay::game::PhysicsStep` trait; `rbr-standalone` implements it with `Runner` in
-`crates/rbr-standalone/src/physics.rs`, which calls `rbr_step::runner::Playback::step`. From the step entry on, every
-call goes through `rbr_step`'s host to the Rust port bound for it (the `BINDINGS` tables); a call with no port
-stops the run. So the order below follows the original's calls, spread over the modules each item names, not
-one loop.
+`crates/rbr-standalone/src/physics.rs`, which calls `rbr_physics::step::runner::Playback::step`. From the step entry
+on, the ports call each other as Rust functions and ask the runner's host (`rbr_physics::step::runner::Host`) for what
+lies outside their own values. So the order below follows the original's calls, spread over the modules each item
+names, not one loop.
 
 1. **Controls in.** The step's control payload (throttle, brake, handbrake, clutch, steering, gear, flags:
    `rbr_gameplay::control::CarControl`) goes to the car: `car_body::control::apply_control`. While the car's
@@ -109,7 +109,7 @@ next step's body pass (derived from the call order, not traced word by word).
 | Downforce, air density | `car_body/downforce.rs`, `car_body/atmosphere.rs` | `car_body::downforce::downforce`, `car_body::atmosphere::atmosphere` |
 | Brakes | `engine_driveline/brake.rs`, `engine_driveline/drive.rs` | `engine_driveline::brake::brake_step` (torque, disc temperatures), `engine_driveline::drive::set_brake_in` |
 | Steering | `car_body/controls.rs` | `car_body::controls::step_controls`, `car_body::layout::CarState` (the car's own typed state) |
-| Mass, inertia, integration | `rigid_body/force.rs`, `rigid_body/integrate.rs` | `rigid_body::force::force_pass`, `rigid_body::integrate::integrate`, `rigid_body::layout::Solid` (the solids' typed state, held over the step; their readers on its store, `rbr_step::rigid_body::on_solids`) |
+| Mass, inertia, integration | `rigid_body/force.rs`, `rigid_body/integrate.rs` | `rigid_body::force::force_pass`, `rigid_body::integrate::integrate`, `rigid_body::layout::Solid` (the solids' typed state, held over the step; their readers on its store, `rbr_physics::step::rigid_body::on_solids`) |
 | Gravity | `physics_core/accumulate.rs`, `physics_core/math.rs` | `physics_core::accumulate::accumulate_forces`, `physics_core::math::gravity_force` |
 | Step pacing, physics clock | `physics_core/step.rs`, `physics_core/pacing.rs`, `physics_core/contact_loop.rs` | `physics_core::step::step_forward`, `physics_core::pacing::advance_time`, `physics_core::layout::Core` (the core's typed state: clock, substep counter, pass and hit counters) |
 | Ground surface, materials | `entities/ground.rs`, `entities/material_table.rs`, `stage/material.rs`, `wheel/tag_blend.rs`, `stage/` | `entities::ground::box_probe`, `entities::material_table::MaterialTable`, `stage::material::cell`, `wheel::tag_blend::blend`, `wheel::layout::ground_probe` |
@@ -127,7 +127,7 @@ The `.lsp` keys each object reads are in [data/physics-lsp-fields.md](../data/ph
 
 The rule: physics stays bit-exact against the original's recordings, so a change to anything in `rbr-physics` or the
 bindings must not change one bit of any step. A change that makes the car behave differently is not a fix here; it
-goes in experimental physics (below).
+goes in our own car's physics (below).
 
 | Check | Proves |
 | --- | --- |
@@ -138,8 +138,7 @@ goes in experimental physics (below).
 The recorded drives are the only oracle: there is no per-call check against the original, so a branch no recorded
 drive reaches is not checked ([verification.md](../notes/verification.md)). A new recording is the way to cover one.
 
-Experimental physics, which may differ from NGP, goes outside `rbr-physics`: engine models in `crates/rbr-engine`,
-tyre models in `crates/rbr-tyre`, hooked in through the runner's `rbr_step::models::Models` (one setter per system),
-and chosen by `--physics` profiles
-(`crates/rbr-standalone/src/profile.rs`). With no model set the code is NGP's. See
-[experimental-physics.md](experimental-physics.md) and [tyre-evidence.md](tyre-evidence.md).
+Physics that may differ from NGP is our own car's (`--physics physical`, `crates/rbr-standalone/src/profile.rs`): the
+car in `crates/rerbr-car-physics`, its tyres in `crates/rerbr-tyre-model` and its engine in `crates/rbr-engine`. It
+runs none of NGP's code. See [experimental-physics.md](experimental-physics.md) and
+[tyre-evidence.md](../notes/tyre-evidence.md).

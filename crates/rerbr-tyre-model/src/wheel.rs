@@ -884,7 +884,7 @@ impl Tyre for Brush {
             &mut self.trans,
             &steady,
             vr,
-            brush::carcass_x(cal, 1.0),
+            brush::CARCASS_X,
             self.compound.carcass_y,
             limit,
             f64::from(x.dt),

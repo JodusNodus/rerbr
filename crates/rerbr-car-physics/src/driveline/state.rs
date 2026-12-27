@@ -578,6 +578,8 @@ mod tests {
 
     #[test]
     fn the_clutch_locks_under_load_and_holds_at_both_steps() {
+        // Rad/s of slip at the crank under which the clutch counts as locked.
+        const LOCKED: f32 = 3.0;
         // Stability check: the lock must arrive and hold (slip inside the band, no chatter) at the
         // 1/720 s game step and at the 7 ms test step, engine driving free wheels from a slip.
         for dt in [1.0 / 720.0, 0.007] {
@@ -589,7 +591,7 @@ mod tests {
             for step in 0..(3.0 / dt) as usize {
                 step_drive(&mut s, &d, dt, &c, &mut spins);
                 let input = spins.iter().sum::<f32>() / 4.0 * d.ratio(1);
-                if (s.engine_speed - input).abs() <= defaults::CLUTCH_STICK_BAND_RAD_S {
+                if (s.engine_speed - input).abs() <= LOCKED {
                     locked_at.get_or_insert(step);
                 } else if locked_at.is_some() {
                     panic!("dt {dt}: lock lost at step {step}, slip {}", s.engine_speed - input);

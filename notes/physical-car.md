@@ -1725,7 +1725,7 @@ agent's); accel 0/32 -> 10/32 (on) / 11/32 (off); 0-60 median +28.4 % -> +4.0 % 
 +10.5 % (worst +23.5 % -> +19.8 %); the Escort and Evo II gain the ~0.9 s the old shift lost. Top
 (9/16), coast (5/24) and brake100 (1/32) pass counts unchanged - their gaps are the tyre's and the
 aero's, not the driveline's. Core gaps taken as documented defaults here: clutch capacity factor and
-the bite curve, the stick band, the blip gain (all `defaults.rs`).
+the bite curve, the blip gain (all `defaults.rs`).
 
 ## Fidelity round: straight line (`physics/car-straight-line`)
 
