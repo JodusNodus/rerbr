@@ -43,8 +43,9 @@ A locked wheel pushes up a pile of gravel in front of it and brakes harder than 
 
 Snow holds its grip in a slide the same way, without the pile in front of a locked wheel.
 
-The wheels ride NGP's small bumps of each surface, up to about 5 mm high on coarse gravel and 1 mm on tarmac. You feel them
-as a fine shake in the car and the wheel.
+The wheels ride small bumps, about 1 to 3 mm high on gravel and up to 1 mm on tarmac. NGP gives each surface one wave
+length, so its road hums at one pitch. Here the bumps have every length from 2 m down to 12 cm, as real roads do, and the
+tyre evens out the ones shorter than its contact patch.
 
 ### Tarmac
 

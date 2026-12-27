@@ -16,11 +16,11 @@ use crate::kinematics::{Kinematics, Source, StrutDamage};
 use crate::obstacle;
 use crate::suspension::{self, mix, Corner, Probe};
 use crate::turn;
-use glam::{DMat3, DQuat, DVec3, Mat3, Vec3};
+use glam::{DMat3, DQuat, DVec3, Mat3, Vec2, Vec3};
 use rbr_car_spec::Layout;
 use rerbr_car_contract::{
-    BodyRead, CarControl, CarPhysics, CarPose, CollisionBox, DriveRead, GroundHit, SteerRead, WheelDisc, WheelObstacle,
-    WheelPose, WheelRead, WorldQuery,
+    BodyRead, CarControl, CarPhysics, CarPose, CollisionBox, DriveRead, GroundHit, Patch, SteerRead, WheelDisc,
+    WheelObstacle, WheelPose, WheelRead, WorldQuery,
 };
 use rerbr_tyre_model::wheel::{Force as TyreForce, Input as TyreInput, Surface, Tyre};
 
@@ -29,6 +29,9 @@ mod step;
 /// The substeps of the hubs' travel inside one step (1.75 ms at 7 ms: the hub against its tyre rings near 12-14 Hz, so
 /// the semi-implicit update runs at a tenth of its period).
 const HUB_SUBSTEPS: usize = 4;
+
+/// The length of ground a tyre averages the bumps over, m: twice the catalogue tyres' half contact length at 4 kN.
+const PATCH_LENGTH: f32 = 0.14;
 
 /// The ground under a hub, one plane for the step.
 #[derive(Clone, Copy)]

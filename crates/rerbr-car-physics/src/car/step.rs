@@ -112,7 +112,10 @@ impl Car {
                 self.wheels[i].ground = [0.0; 6];
                 return None;
             };
-            let bump = world.bump(hit);
+            let ahead = open.r * self.wheels[i].axle.unwrap_or(Vec3::Y).cross(Vec3::Z);
+            let forward = ahead.truncate().normalize_or(Vec2::X);
+            let patch = Patch { forward: forward.to_array(), length: PATCH_LENGTH, width: self.corners[i].width };
+            let bump = world.bump(hit, &patch);
             let [x, y, z] = hit.point;
             let normal = Vec3::from_array(hit.normal).normalize();
             self.wheels[i].ground = [x, y, z, normal.x, normal.y, normal.z];
@@ -120,9 +123,11 @@ impl Car {
             let mut plane = Plane { point, normal };
             if let Some(edge) = edges[i] {
                 plane = edge;
-                hit.normal = edge.normal.to_array();
             }
-            plane.point.z += bump;
+            // The tyre stands on the bump's height and leans on its slope.
+            plane.point.z += bump.height;
+            plane.normal = (plane.normal - Vec3::new(bump.slope[0], bump.slope[1], 0.0)).normalize();
+            hit.normal = plane.normal.to_array();
             hit.point = plane.point.to_array();
             Some(plane)
         });
