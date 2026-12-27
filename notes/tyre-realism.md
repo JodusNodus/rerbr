@@ -28,7 +28,7 @@ Peak side grip, ours (range). Soft types equal their medium or hard one within 0
 | Packed earth, wet | 0.24 (0.10-0.35) | 0.35 (0.20-0.50) | 0.63 (0.35-0.70) | |
 | Grass, dry | 0.53 (0.40-0.62) | 0.51 (0.40-0.62) | 0.64 (0.50-0.75) | 0.64 (0.50-0.75) |
 | Grass, wet | 0.21 (0.12-0.27) | 0.27 (0.20-0.38) | 0.40 (0.28-0.50) | 0.40 (0.28-0.50) |
-| Packed snow | 0.27 (0.15-0.32) | 0.28 (0.15-0.32) | 0.32 (0.22-0.40) | 0.74 (0.69-0.85) |
+| Packed snow | 0.27 (0.15-0.32) | 0.28 (0.15-0.32) | 0.32 (0.22-0.40) | 0.80 (0.69-0.85); over ice 0.85 |
 
 Ice: studs 0.77 static (inferred 0.45-0.95, likely 0.65); unstudded tyres near 0.12 (road tyres 0.09-0.17).
 
@@ -39,7 +39,8 @@ Ice: studs 0.77 static (inferred 0.45-0.95, likely 0.65); unstudded tyres near 0
 | Dry tarmac | Semi-slick stops, mean 1.27-1.37 g (Auto Bild 2026); WRC apex g p90 1.49 España, 1.40 Corsica, 1.17 Ypres, downforce included | proxy; measured on cars |
 | Gravel tyre on dry tarmac | 0.79-0.82 of tarmac tyres (España 2018-19 telemetry) | inferred |
 | Wet tarmac | WRC full wets 0.87-0.92 of the dry passes (España 2018); semi-slicks 0.54-0.66 of their own dry stops | measured on cars; proxy |
-| Gravel, snow | WRC Finland 2021 and Arctic 2021; levels unchanged | inferred |
+| Gravel | WRC Finland 2021; level unchanged | inferred |
+| Snow, studded | WRC Arctic 2021 and Sweden 2017-23. Set at the upper end since 0.1.49 (user): 1.09 on the studded types, deep snow 0.72 (0.40-0.75) | inferred |
 | Deep gravel | WRC saturated braking on Estonia, Portugal, Sardegna, Acropolis and Safari 5-14 % under Finland. Road and all-terrain tyres on loose stone read 0.55-0.77: not a rally tyre's level, so not used | inferred |
 | Snow without studs | Summer over winter tyres 0.40-0.63 | proxy |
 | Studs on ice | 90-100 N a road stud (VTI 966) × 20-25 studs; one car's laps 33.1 s on 7 mm studs, 51.0 s on road studs | inferred |
