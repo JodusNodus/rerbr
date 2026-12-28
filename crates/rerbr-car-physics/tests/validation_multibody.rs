@@ -364,7 +364,8 @@ impl Bench {
                 // it is its brake, held by the carrier, or its shaft, held by the body or a live axle's final drive.
                 let spin = f64::from(corner.wheel_inertia) * f64::from(r.spin);
                 let speed = f64::from(r.contact_forward_speed);
-                let rolling = (0.0095 + 5.184e-7 * speed * speed) * f64::from(r.load) * f64::from(corner.radius);
+                let rolling =
+                    (0.0095 + 5.184e-7 * speed * speed) * f64::from(r.load) * f64::from(car.rolling_radius(i));
                 let turned = f64::from(corner.wheel_inertia) * spun[i]
                     + f64::from(r.longitudinal_force) * f64::from(car.rolling_radius(i))
                     + rolling;

@@ -484,6 +484,60 @@ springs' forces or a car's numbers, which both share.
   a live axle, 12-29 on the others; the body has it whole), the aligning moment's work on the travel (under 10 N), and `F (R_roll - R_loaded)` in
   pitch (up to 25 N m).
 
+## Against shafts and gears (`physics/multibody-more`, 2026-12-28)
+
+`rerbr-car-physics/tests/validation_driveline.rs`: `DriveState::step` against crank, gearbox input, centre, shafts, cages and
+wheels as separate bodies, their gear forces solved with the accelerations, rubbing in clutch, locks and brakes, in 4 us
+steps. Front, rear and four wheel drive with open, plate, viscous and locked differentials through seven drives (launch, one
+side on ice, overrun, braking, handbrake, a dropped clutch, reverse). The clutch's and locks' sizes are shared, so not checked.
+
+- **The mechanics agree**: the wheels within 0.3 rad/s where they change by 7-220, the crank within 0.9. It fails on each of:
+  the split swapped, the overrun's loss, the lock's share doubled or its ramps swapped, 5 % on the clutch's reaction, the
+  centre lock held under the handbrake, the viscous law linear.
+- **Open, a broken driveshaft** (`Driveline::live_mask`): plates with a preload still pass twice it to the wheel that is left
+  (160 N m at 80), where ours has none: a two wheel drive car stands where it should crawl. Past an open centre differential
+  nothing should drive; ours gives the other axle its share (689 N m a wheel against 25 in the test; no car of ours has one).
+- **Open, a centre's preload** is taken as at the wheels; only the viscous rating goes through the final drive
+  (`BuiltDiff::build`). None of our cars has one.
+
+## Nothing from nowhere (`physics/multibody-more`, 2026-12-28)
+
+`rerbr-car-physics/tests/validation_conservation.rs`: momentum, turning and energy of body, hubs and wheels at 1/720 s, from
+the car's reads, against what the road, the weight, the air and the springs put in: waves, a slalom, a full stop, drops of 1 and
+1.5 m, and 2 s of rolling through the air. The synthetic car and the checks' car.
+
+- **It adds up**: momentum within 0.4 %, turning within 2.5 % (33 N m s) on the road and 1.1 % in the air. Ten times finer
+  steps leave a fifth of it, so it is the step's. Energy within 0.7 % of what goes through; landings on the travel stops lose
+  up to 1.4 %, and nothing gains more than 0.7 %.
+- It fails on each of: the gyroscopic term, the hubs' share of the body's turn, the wheels' reaction, half the Coriolis term, the
+  aligning moment, the road's force at the hub, the hubs' weight.
+- **Left out, the crank's own spin**: the body does not take its reaction. In the air at full throttle in second the Golf's
+  gains 49 N m s against its wheels' 128, so its nose should rise 0.12 rad/s where ours does 0.09 (a crank across the car
+  turning as the wheels do; along the car it rolls it). Braking: 50 against 318.
+
+## Against a bed of bristles (`physics/multibody-more`, 2026-12-28)
+
+`rerbr-tyre-model/tests/validation_bristles.rs`: the hard-ground tyre against bristles that stick, slide and leave, on the
+carcass's spring and damper. Same stiffnesses, friction law and half length; none of the formulas.
+
+- **Agrees**: forces within 0.1 % of the load, the patch's own moment, stops to rest, the relaxation within 3 % once the
+  patch's own 3-6 cm is added.
+- **Left out**: tips sliding their own way in combined slip (up to 306 N at 4 kN), the patch's own length, a turning patch's
+  side force (about 400 N at 4 kN on a 5 m bend). The straight-line trail gives up to 30 N m more at 4 kN.
+- **Approximate**: the bore torque within 10 % on the spot, 30 % on bends; camber 0.4-0.7 of a full bend's.
+- **Open**: a locked wheel's held force turns up to 9 deg to the stiffer axis under 0.08 m/s (`V_MIN`).
+
+## Hits against fine steps (`physics/multibody-more`, 2026-12-28)
+
+`rerbr-contacts/tests/validation_impacts.rs`: hits against the same rigid body pushed in microsecond steps, the friction
+against each instant's slip. The restitution, crush law and friction values are shared, so not checked.
+
+- One point pushed in parts converges on the exact impact. A body that gives is within 1 % of the speed at 1/720 s. A roof
+  slide from 15 m/s ends at 28.69 m (28.68 by hand).
+- Solved whole (props, damage, sound), a hit has one friction for all of it: median 1.3 % off, nine in ten 10 %, worst 37 %.
+- Past what the body gives, ten iterations leave the contacts' order in: 0.54 m/s and 1.2 rad/s at 25 m/s side-on (0.009 and
+  0.001 with 60).
+
 ## Method notes
 
 - Steady loads: a force at the CG held for 4-5 s (d'Alembert stand-in for the acceleration), the tyres holding it
