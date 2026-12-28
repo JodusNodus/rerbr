@@ -120,7 +120,7 @@ pub use telemetry::Telemetry;
 
 pub use realtime::{serve_frames, serve_realtime, serve_replay, Pace};
 
-use picture::{callouts, last_per_wheel, pace_callouts, race_hud, split_record, with_emits, Picture};
+use picture::{callouts, last_per_wheel, pace_callouts, race_hud, split_record, Picture};
 
 /// The boot's stepping: the gameplay loop and the Rust physics, one substep per payload.
 pub struct Live<'a> {
@@ -146,7 +146,7 @@ pub struct Live<'a> {
     answered: u32,
     /// Countdown frames answered so far (no step).
     waited: u32,
-    /// The last good frame, answered again once the run has stopped.
+    /// The last answer's records ([`Live::picture`]).
     last: Picture,
     /// The car's control the last step took (CTL1).
     control: [u8; CONTROL_BYTES],
@@ -220,13 +220,12 @@ impl<'a> Live<'a> {
     /// [`Live::answer`], a recorded payload standing for `periods` payload periods (`--pilot autopilot` in a frame
     /// of a viewer behind real time, `Input::frames`); an input payload's own periods are its `frames`.
     pub fn answer_over(&mut self, payload: &[u8; CONTROL_BYTES], periods: u32) -> Result<Vec<u8>, String> {
-        let (pre, substeps) = self.run(payload, periods, true)?;
+        let (pre, substeps) = self.run(payload, periods)?;
         Ok(self.answer_bytes(payload, pre, substeps))
     }
 
-    /// The frame of [`Live::answer_over`] without its answer, and with `picture` its records: the step it started
-    /// at and the substeps it counts.
-    fn run(&mut self, payload: &[u8; CONTROL_BYTES], periods: u32, picture: bool) -> Result<(u32, u32), String> {
+    /// The frame of [`Live::answer_over`] without its answer: the step it started at and the substeps it counts.
+    fn run(&mut self, payload: &[u8; CONTROL_BYTES], periods: u32) -> Result<(u32, u32), String> {
         let pre = self.start + self.answered;
         let control = match Payload::read(payload).map_err(|e| format!("step {pre}: {e}"))? {
             Payload::Input(input) => Control::Input(input),
@@ -241,27 +240,23 @@ impl<'a> Live<'a> {
         // Once the race is over (state 9, its end page) the game steps the car no more: the answers repeat the last
         // frame, whose split record says the race is over.
         if !self.stopped && self.game.stage().state() != State::Ended {
-            match if picture { self.step(control) } else { self.frame(control) } {
+            match self.frame(control) {
                 Ok(stepped) => substeps = stepped,
                 Err(stop) => {
                     eprintln!("rbr-standalone: {stop}; the car is frozen at its last good frame");
                     self.stopped = true;
                 }
             }
-        } else {
-            // A repeated frame: its step's events (callouts, tyre payloads, the flow's) are not sent again.
-            self.last.pace = pacenote::to_bytes(&[]);
-            self.last.tyres = particles::record(&[]);
-            self.last.flow = Flow::default().to_bytes();
         }
         self.answered += substeps;
         self.send_simhub(self.frame_seconds * f64::from(periods.max(1)), false);
         Ok((pre, substeps))
     }
 
-    /// The answer of a frame that echoes `payload` and ran `substeps` from step `pre`: the frame and HUD record and
-    /// the tagged records of the last picture.
+    /// The answer that echoes `payload` and stands for `substeps` from step `pre`: the frame, the HUD record and the
+    /// tagged records of the frames since the last answer ([`Live::picture`]).
     fn answer_bytes(&mut self, payload: &[u8; CONTROL_BYTES], pre: u32, substeps: u32) -> Vec<u8> {
+        self.picture();
         let camera = match self.game.start_camera().and_then(|c| c.angle()) {
             Some(angle) => Camera { mode: MODE_START_ORBIT, angle },
             None => Camera { mode: MODE_CHASE, angle: 0.0 },
@@ -279,17 +274,17 @@ impl<'a> Live<'a> {
         out.extend_from_slice(&self.last.body);
         out.extend_from_slice(&self.last.hud);
         out.extend_from_slice(&self.last.damage);
-        out.extend_from_slice(&self.last.tyres);
-        out.extend_from_slice(&self.last.events);
+        out.extend_from_slice(&particles::record(&self.last.tyres));
+        out.extend_from_slice(&particles::events_record(&self.last.events));
         out.extend_from_slice(&self.last.detached);
         out.extend_from_slice(&self.last.doors);
-        records::write_record(&mut out, SND1, &self.last.sound);
-        records::write_record(&mut out, PCN1, &self.last.pace);
+        records::write_record(&mut out, SND1, &self.last.sound.to_bytes());
+        records::write_record(&mut out, PCN1, &pacenote::to_bytes(&self.last.pace));
         out.extend_from_slice(&self.last.splits);
-        records::write_record(&mut out, DSH1, &self.last.dash);
+        records::write_record(&mut out, DSH1, &self.last.dash.to_bytes());
         out.extend_from_slice(&camera);
         out.extend_from_slice(&clock);
-        out.extend_from_slice(&self.last.flow);
+        out.extend_from_slice(&self.last.flow.to_bytes());
         out.extend_from_slice(&self.last.steering);
         out.extend_from_slice(&self.last.ngp_sound);
         out.extend_from_slice(&self.last.gearbox);
@@ -316,8 +311,8 @@ impl<'a> Live<'a> {
     }
 
     /// The last answer's PTC1 and PEV1 records (`events_out`), and whether the run has stopped.
-    pub fn particle_records(&self) -> ([&[u8]; 2], bool) {
-        ([&self.last.tyres, &self.last.events], self.stopped)
+    pub fn particle_records(&self) -> ([Vec<u8>; 2], bool) {
+        ([particles::record(&self.last.tyres), particles::events_record(&self.last.events)], self.stopped)
     }
 
     /// The gameplay loop.
@@ -661,17 +656,8 @@ impl<'a> Live<'a> {
     }
 
     /// One frame: the payload's control through the gameplay loop, and the Rust physics on the image's memory.
-    /// Returns the steps it ran: 0 for a frame of the countdown.
-    fn step(&mut self, control: Control) -> Result<u32, String> {
-        let substeps = self.frame(control)?;
-        if substeps > 0 {
-            self.picture();
-        }
-        Ok(substeps)
-    }
-
-    /// [`Live::step`] without the picture: the frame's events are kept for the next [`Live::picture`] (a real-time
-    /// answer stands for the frames of its 7 ms).
+    /// Returns the steps it ran: 0 for a frame of the countdown. Its events are kept for the next [`Live::picture`]
+    /// (a real-time answer stands for the frames of its 7 ms).
     fn frame(&mut self, control: Control) -> Result<u32, String> {
         let (word6, periods) = match control {
             Control::Recorded(_, word6, periods) => (word6, periods),
@@ -744,6 +730,12 @@ impl<'a> Live<'a> {
         self.pending.tyre_max = tyre_max;
         self.collect_lap_events();
         self.time_of_day = self.time_of_day.map(|t| t + seconds);
+        let (flow, new) = (self.pending.flow.get_or_insert_default(), events.flow);
+        flow.end = flow.end.or(new.end);
+        flow.finish_line |= new.finish_line;
+        flow.rally_incident |= new.rally_incident;
+        flow.helicopter_called |= new.helicopter_called;
+        flow.message = flow.message.or(new.message);
         if events.substeps.is_empty() && events.tick_state == State::Countdown {
             self.waited += 1;
             // The start board's clock runs during the start orbit.
@@ -766,7 +758,6 @@ impl<'a> Live<'a> {
                 self.race_end(step, &end);
                 self.last.splits = split_record(&self.game, self.stage, self.saves.as_ref()).to_bytes();
             }
-            self.last.flow = self.flow_record(&events.flow);
             return Ok(0);
         }
         if events.substeps.is_empty() {
@@ -807,12 +798,6 @@ impl<'a> Live<'a> {
         pending.substeps += substeps;
         pending.marker_events.extend(events.marker_events);
         pending.race_clock = Some(events.race_clock);
-        let (flow, new) = (&mut pending.flow, events.flow);
-        flow.end = flow.end.or(new.end);
-        flow.finish_line |= new.finish_line;
-        flow.rally_incident |= new.rally_incident;
-        flow.helicopter_called |= new.helicopter_called;
-        flow.message = flow.message.or(new.message);
         if let Some(mut telemetry) = self.telemetry.take_if(|_| driving > 0) {
             telemetry.send(driving, |steps| self.packet(steps));
             self.telemetry = Some(telemetry);
@@ -820,11 +805,17 @@ impl<'a> Live<'a> {
         Ok(substeps)
     }
 
-    /// The answer's records after the frames since the last picture that stepped: the car, its events and each
-    /// wheel's last tyre payload.
+    /// The next answer's records, from the frames since the last one: the car after their last step, what they
+    /// emitted and each wheel's last tyre payload. Where none stepped (the countdown, a pause, the race's end, a run
+    /// that stopped) the car stays as it stands, without the last answer's events: an event is in one answer.
     fn picture(&mut self) {
         let pending = std::mem::take(&mut self.pending);
-        let Some(race_clock) = pending.race_clock else { return };
+        let flow = pending.flow.map_or(Flow::default(), |events| self.flow(&events));
+        let Some(race_clock) = pending.race_clock else {
+            self.last.drop_events();
+            self.last.flow = flow;
+            return;
+        };
         if self.physical.is_some() {
             // Our car: no tyre particles, damper payloads, engine fires or particle events (NGP's image never
             // steps, so its queues stay empty; `notes/physical-live-plan.md`).
@@ -842,10 +833,10 @@ impl<'a> Live<'a> {
                 .collect();
             // The rims on the ground now (a flat tyre's), which throw sparks.
             hits.extend(self.physical.iter().flat_map(Physical::rim_grinds).map(|r| (particles::RIM, r.payload())));
-            self.last.events = particles::events_record(&hits);
+            self.last.events = hits;
             // The damage rules' engine fires and speech codes (the co-driver's damage calls), as NGP's emits are.
-            if let Some((fires, speech)) = self.physical.as_mut().map(Physical::take_damage_emits) {
-                self.last.sound = picture::with_damage_emits(&self.last.sound, fires, speech);
+            if let Some(emits) = self.physical.as_mut().map(Physical::take_damage_emits) {
+                (self.last.sound.fires, self.last.sound.speech) = emits;
             }
         } else {
             let mut tyres = self.playback.runner.take_tyre_particles();
@@ -867,18 +858,17 @@ impl<'a> Live<'a> {
                 dampers,
             );
             let runner = &self.playback.runner;
-            self.last.sound =
-                with_emits(&self.last.sound, runner.take_engine_fires(), runner.take_speech(), pending.tyre_max);
-            self.last.events =
-                particles::events_record(&rbr_physics::step::read::particle_state(&self.playback.runner));
+            (self.last.sound.fires, self.last.sound.speech) = (runner.take_engine_fires(), runner.take_speech());
+            pending.tyre_max.apply(&mut self.last.sound);
+            self.last.events = rbr_physics::step::read::particle_state(runner);
         }
-        self.last.pace = pacenote::to_bytes(&callouts(&pending.marker_events, self.game.markers()));
+        self.last.pace = callouts(&pending.marker_events, self.game.markers());
         let signals = match self.physical.as_mut() {
             Some(car) => car.take_hud_signals(),
             None => self.playback.runner.take_hud_signals(),
         };
         let pace = pace_callouts(&pending.marker_events);
-        self.last.flow = self.flow_record(&pending.flow);
+        self.last.flow = flow;
         self.last.dash = self.dash(signals, &pace);
         if self.ffb_tyres.is_some() {
             if let Ok(steering) = rbr_recording::ffb::Steering::from_record(&self.last.steering) {
@@ -894,7 +884,9 @@ impl<'a> Live<'a> {
 struct Pending {
     substeps: u32,
     marker_events: Vec<MarkerEvent>,
-    flow: FlowEvents,
+    /// None where the game ran no frame (after the race's end, or a run that stopped).
+    flow: Option<FlowEvents>,
+    /// None where no frame stepped.
     race_clock: Option<RaceClock>,
     tyre_max: TyreMax,
 }

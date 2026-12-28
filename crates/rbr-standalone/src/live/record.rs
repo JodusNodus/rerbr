@@ -65,6 +65,7 @@ use crate::physics::{chain, why};
 use rbr_gameplay::flow::{EndPage, FlowEvents, Message, StageEnd};
 use rbr_gameplay::markers::PaceCallout;
 use rbr_gameplay::stage::State;
+use rbr_recording::dash::Dash;
 use rbr_recording::flow::{Flow, MessageBox};
 use rbr_recording::laps::Laps;
 use rbr_recording::menu::Menu;
@@ -229,8 +230,8 @@ impl<'a> Live<'a> {
         )
     }
 
-    /// The FLW1 record of a frame: its events, and where the flow stands after it.
-    pub(super) fn flow_record(&self, events: &FlowEvents) -> Vec<u8> {
+    /// The FLW1 record of an answer's frames: their `events`, and where the flow stands after them.
+    pub(super) fn flow(&self, events: &FlowEvents) -> Flow {
         let flow = self.game.flow();
         let tints = flow.tints();
         Flow {
@@ -248,11 +249,10 @@ impl<'a> Live<'a> {
             red: tints.red,
             black: tints.black,
         }
-        .to_bytes()
     }
 
     /// The dash record now (`dash`), with the step's signals and callouts.
-    pub(super) fn dash(&self, signals: (Option<[u32; 2]>, Option<u32>), pace: &[&PaceCallout]) -> Vec<u8> {
+    pub(super) fn dash(&self, signals: (Option<[u32; 2]>, Option<u32>), pace: &[&PaceCallout]) -> Dash {
         let jumped = self.game.race_clock().jumped;
         let mut dash = dash(
             &self.car_data().dash,
@@ -267,7 +267,7 @@ impl<'a> Live<'a> {
         if self.game.free_roam() {
             dash.wrong_way = false;
         }
-        dash.to_bytes()
+        dash
     }
 
     /// Where a step's panic stopped the run: the step, the reason, the call chain and the bindings run in the step.

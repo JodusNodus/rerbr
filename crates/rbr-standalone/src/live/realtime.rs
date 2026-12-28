@@ -226,7 +226,7 @@ pub fn serve_realtime<'a>(
             if let Some(own) = pilot.as_mut().and_then(|p| p.payload(&live, Some(&last))) {
                 payload = own;
             }
-            let (_, substeps) = live.run(&payload, periods, false)?;
+            let (_, substeps) = live.run(&payload, periods)?;
             still_stepping(&live)?;
             logged(&mut log, &live, payload, periods, substeps)?;
             stats.frames += 1;
@@ -280,7 +280,7 @@ fn still_stepping(live: &Live) -> Result<(), String> {
 const ANSWER_SLACK: f64 = 1e-6;
 
 /// The answers of a clocked run: one per 7 ms of game time, standing for the frames since the last.
-struct Answering {
+pub(super) struct Answering {
     /// Game time not answered yet, s.
     unanswered: f64,
     /// The step the next answer starts at.
@@ -289,20 +289,19 @@ struct Answering {
 
 impl Answering {
     /// From the frame `live` answered last.
-    fn new(live: &Live) -> Answering {
+    pub(super) fn new(live: &Live) -> Answering {
         Answering { unanswered: 0.0, from: live.next_step() }
     }
 
     /// After a frame of `periods` steps' time that took `input`: the answer, once the time makes up 7 ms (the input
     /// echoed with the answer's periods, more than one after a stall).
-    fn after(&mut self, live: &mut Live, periods: u32, input: Input) -> Option<Vec<u8>> {
+    pub(super) fn after(&mut self, live: &mut Live, periods: u32, input: Input) -> Option<Vec<u8>> {
         self.unanswered += f64::from(periods) * f64::from(live.clock.step);
         let answers = (self.unanswered / f64::from(STEP_SECONDS) + ANSWER_SLACK) as u32;
         if answers == 0 {
             return None;
         }
         self.unanswered = (self.unanswered - f64::from(answers) * f64::from(STEP_SECONDS)).max(0.0);
-        live.picture();
         let echo = Input { flags: 0, frames: if answers == 1 { 0 } else { answers.min(255) as u8 }, ..input };
         let answer = live.answer_bytes(&echo.to_bytes(), self.from, live.next_step() - self.from);
         self.from = live.next_step();
@@ -331,7 +330,7 @@ fn logged(
 }
 
 /// `--frames`: the frames of `input` (a [`LOG_MAGIC`] stream) instead of the clock, each run as the clock runs it
-/// ([`Live::run`], with its picture) and answered on `output`; a frame from `--frames-out` is compared with the drive's
+/// ([`Live::run`]) and answered on `output`; a frame from `--frames-out` is compared with the drive's
 /// substeps and digest. Returns the run and the comparison's line; an error at the first frame that differs.
 pub fn serve_frames<'a>(
     mut live: Live<'a>,
@@ -374,7 +373,7 @@ pub fn serve_frames<'a>(
         if let Some(own) = pilot.as_mut().and_then(|p| p.payload(&live, last.as_deref())) {
             frame.payload = own;
         }
-        let (pre, substeps) = live.run(&frame.payload, frame.periods, true)?;
+        let (pre, substeps) = live.run(&frame.payload, frame.periods)?;
         // The first frame is the image's own call, whose steps count from the image's.
         let substeps = if std::mem::take(&mut first) { live.next_step() - live.start } else { substeps };
         if frame.checked() {
@@ -504,7 +503,7 @@ pub fn serve_replay<'a>(
                     continue;
                 }
             }
-            let (_, substeps) = live.run(&frame.payload, frame.periods, false)?;
+            let (_, substeps) = live.run(&frame.payload, frame.periods)?;
             compare(&live, next + 1, frame, substeps)?;
             (next, steps) = (next + 1, steps + u64::from(substeps));
             if substeps > 0 {

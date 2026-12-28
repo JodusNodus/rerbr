@@ -245,8 +245,7 @@ impl<'a> Live<'a> {
             &[],
             0,
             None,
-        )
-        .to_bytes();
+        );
         last
     }
 
