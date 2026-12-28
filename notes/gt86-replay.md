@@ -82,6 +82,32 @@ inside: the gas temperature the pressure gives. Session means after five minutes
   cornering stiffness is 7-9 % low (worked out, not measured). The carcass it would follow warms as the real gas does.
 - Track tyres on a road car: warm-up and window carry over as mechanisms, not as a rally tyre's temperatures.
 
+## Grip against slip angle
+
+Sideslip is not logged; it is the GPS course rate less the gyro's (over 0.874), zeroed on the straights, moved to the axles from the
+antenna (2.15 m ahead of the rear axle, fitted). Scripts and README: `~/rerbr-dev/hunt-analysis/scripts/slip-curve/`.
+
+- **Can it be trusted?** The same method on the Revs cars, whose slip was measured: within 0.5° (250 LM) and 0.7° (Corvette) 90 % of
+  the time, 0.2-0.3° low, up to 7° only. Beyond 8° only the GT86 itself: Doppler against positions 0.6° apart (median), against the
+  accelerometer over 1.5 s slope 0.98, r 0.88.
+
+| Front axle, side force over load | 2° | 4° | 6° | 8° | 10° |
+| --- | --- | --- | --- | --- | --- |
+| Real | 0.63 | 1.00 | 1.14 | 1.16 | 1.15 |
+| Physical 0.1.57 | 0.77 | 1.07 | 1.17 | 1.18 | 1.13 |
+
+| Rear axle in slides, total force over the same corner's at 5.5-8° | 8-10° | 10-13° | 13-20° |
+| --- | --- | --- | --- |
+| Real (80 % range; corners) | 1.00 (0.99-1.01; 74) | 0.97 (0.96-1.00; 34) | 0.97 (0.90-0.99; 9) |
+| Physical 0.1.57, `slide_slip` 0.2 | 0.98 | 0.94 | 0.91 |
+| 0.1.58, 0.3 | 0.99 | 0.97 | 0.93 |
+
+- **The peak's height holds; past it ours fell too early.** The real rear keeps more than 0.2 gives in all eight variants of the
+  uncertain inputs and all six of slip source and scale (1-6 points; three of the six leave room for none). Changed in 0.1.58
+  ([tyre-evidence.md](tyre-evidence.md#the-fall-past-the-side-peak)).
+- Below 5° the real front is softer: partly its steering and suspension giving, not told apart, so left alone.
+- The replay on 0.1.58: gentle 28.1 %, medium 19.8, near the limit 17.6, direction change 17.8, all but slides 17.9, slides 52.4.
+
 ## Two Revs cars: does the steering give?
 
 `harness/revs_replay.py`: a 1963 Corvette Grand Sport (5 outings, 102 min, Palm Beach and Laguna Seca) and a 1965 Ferrari

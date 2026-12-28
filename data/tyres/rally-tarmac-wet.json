@@ -42,7 +42,7 @@
  },
  "brush": {
   "c_alpha": 22.9,
-  "slide_slip": 0.2,
+  "slide_slip": [0.2, 0.5],
   "thin_film_loss": 0.0014
  },
  "loose": {

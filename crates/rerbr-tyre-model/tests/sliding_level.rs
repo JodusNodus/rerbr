@@ -98,14 +98,14 @@ fn side_peak(wetness: f32, speed: f32) -> (f32, f32) {
     (4..=80).map(|i| i as f32 / 4.0).map(|a| (side(wetness, speed, a), a)).max_by(|a, b| a.0.total_cmp(&b.0)).unwrap()
 }
 
-/// Past the peak a rolling tyre's side force falls early and then levels out (`notes/tyre-evidence.md`, "The fall past
-/// the side peak"). Bands: SAE 2006-01-3607 at 10.5°, Richardson's slick at 14°, a shaved road radial (SAE 2006-01-0559)
-/// to WRC crews' whole g at 20° and 30°.
+/// Past the peak a rolling tyre's side force falls and then levels out (`notes/tyre-evidence.md`, "The fall past the side
+/// peak"). Bands: SAE 2006-01-3607 to a GT86's rear axle on track tyres at 10.5°, Richardson's slick at 14° (0.89-0.94, read
+/// to 0.02), a shaved road radial (SAE 2006-01-0559) to WRC crews' whole g at 20° and 30°.
 #[test]
 fn side_force_falls_past_the_peak_as_measured() {
     let (peak, angle) = side_peak(0.0, 15.0);
     assert!((5.6..=8.5).contains(&angle), "peak at {angle}°");
-    for (degrees, band) in [(10.5, 0.88..=0.97), (14.0, 0.86..=0.94), (20.0, 0.75..=0.90), (30.0, 0.71..=0.90)] {
+    for (degrees, band) in [(10.5, 0.88..=0.99), (14.0, 0.86..=0.96), (20.0, 0.75..=0.90), (30.0, 0.71..=0.90)] {
         let ratio = side(0.0, 15.0, degrees) / peak;
         assert!(band.contains(&ratio), "{degrees}°: {ratio}");
     }

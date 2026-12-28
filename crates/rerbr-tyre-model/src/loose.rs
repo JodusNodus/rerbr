@@ -314,7 +314,7 @@ pub(crate) mod tests {
             mu_yk: 0.5,
             mu_xs: 1.0,
             mu_xk: 0.5,
-            slide_slip: 0.2,
+            slide_slip: [0.2, 0.5],
             thin_film_loss: brush::THIN_FILM_LOSS,
         };
         let levels = Levels {

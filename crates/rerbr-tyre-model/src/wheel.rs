@@ -360,7 +360,7 @@ pub(crate) const UNIT_CALIBRATION: Calibration = Calibration {
     mu_yk: 1.0,
     mu_xs: 1.0,
     mu_xk: 1.0,
-    slide_slip: 0.0,
+    slide_slip: [0.0; 2],
     thin_film_loss: 0.0,
 };
 
@@ -377,7 +377,7 @@ pub fn default_compound() -> BrushCompound {
         fz0: 4_000.0,
         cy0: 85_000.0,
         cx0: brush::HARD_KX_OVER_KY * 85_000.0,
-        slide_slip: 0.2,
+        slide_slip: [0.2, 0.5],
         thin_film_loss: brush::THIN_FILM_LOSS,
         ..UNIT_CALIBRATION
     };

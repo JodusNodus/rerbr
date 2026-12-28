@@ -2025,23 +2025,29 @@ decisions of 2026-11-08 and 2026-11-10, taken when no rolling tyre's fall had be
 | Kasprzak, Lewis & Milliken, SAE 2006-01-3607 Figs 15-18 | racing radial, belt | 0.88-0.97 at 10.5° |
 | Richardson | racing slick | 0.89-0.94 at 14° |
 | Salaani, Heydinger & Grygier, SAE 2006-01-0559 Fig 14 (vector curves read exactly) | road radial shaved to 3.2 mm, Calspan belt, 48 km/h, 2.0 / 4.1 / 6.1 kN | 0.71 / 0.75 / 0.87 at 10°, 0.67 / 0.68 / 0.79 at 20° |
+| A GT86's logs, [slip rebuilt](gt86-replay.md#grip-against-slip-angle) | track tyres on the car, rear axle, total force | 1.00 at 8-10°, 0.97 (0.96-1.00) at 10-13°, 0.97 (0.90-0.99) at 13-20° |
 | Croft-White 2006 Figs 4.29-4.30 | WRC car's rear, 3 kN static, driven | 0.71-0.83 at 26-32° (0.63 in the text); with its drive about 0.80-0.85 in all |
 | WRC crews, España 2021, whole car | current rally tyre | 0.90 at 20-30° of sideslip, 0.80-0.83 at 30-40° |
 | MF road sets, full slide; Nowlan | road; racing | 0.73-0.83; 0.80-0.90 |
 | TRL PPR496 | road, locked at the same sliding speed | 0.73-0.82 |
 | Against: Bergman, TRR 621; Persson 2011 | 1970s bias tyre; a model | 1.0 at 30°; 0.97 at 25° |
 
-- Ours, 4 kN and 15 m/s: 0.957 at 10.5°, 0.91 at 14°, 0.86 at 20°, 0.83 at 30°, 0.78 at 90° (a locked wheel's); before 0.1.47 0.992,
-  0.978, 0.955, 0.925, 0.865. The peak's height is unchanged at 1.36 (published 1.15-1.55, likely 1.35) and its angle 7.5° (8.5°).
+- Ours, 4 kN and 15 m/s: 0.978 at 10.5°, 0.94 at 14°, 0.885 at 20°, 0.83 at 30°, 0.77 at 90° (a locked wheel's); 0.1.47-0.1.57
+  0.957, 0.91, 0.86, 0.83, 0.78; before 0.992, 0.978, 0.955, 0.925, 0.865. The peak's height is unchanged at 1.36 (published
+  1.15-1.55, likely 1.35), its angle 8° (7.5°, 8.5°).
+- **The fall comes later since 0.1.58** (`slide_slip` 0.3 for 0.2 on the two dry tarmac tyres, as the Classic ones had; the owner,
+  2026-12-28). The GT86 is the only one of these measured at 8-20° on a car, and its rear keeps 2 % more than ours did at 8-13°;
+  0.30-0.35 fits it best. `side` and `locked` were set again to hold the peak and the 30°.
 - The level is the owner's (2026-12-27): 0.83 at 30°, the upper end of the crews' 0.80-0.83, over 0.81, the middle. It raises the
-  sliding friction of both axes 2.9 %, so a locked wheel gains it too: 0.816 / 0.749 / 0.692 of the peak at 32 / 64 / 100 km/h dry,
-  0.02 over TRL's band at 100; wet 0.690 / 0.575 / 0.520, 0.02 over at 32 and level with the band's top at 64 and 100. A later
-  fall (`slide_slip` 0.32) gives 0.82 at 30° but 0.98 at 10.5°, over the band.
+  sliding friction of both axes 2.9 %, so a locked wheel gains it too: 0.808 / 0.741 / 0.685 of the peak at 32 / 64 / 100 km/h dry
+  (0.816 / 0.749 / 0.692 before 0.1.58), 0.015 over TRL's band at 100; wet 0.690 / 0.575 / 0.520, 0.02 over at 32 and level with the
+  band's top at 64 and 100.
 - The fall follows the slip, not the sliding speed: side force past 4° does not change over 10-121 km/h (SAE 760029).
 - Wet, a rolling tyre keeps more: 0.97 at 20° (Salaani Fig 15), 0.955 at 21° (Beauregard & McNall 1973), 0.87 at 32° and the locked
-  wheel's 0.67 at 90° (Bergman). Ours 0.93, 0.87 at 30°, 0.62.
+  wheel's 0.67 at 90° (Bergman). Ours 0.93, 0.87 at 30°, 0.62. A tyre has its own dry and wet `slide_slip`, so 0.1.58 left this alone.
 - Six cars on the dry Pro tyre, flat ground, thrown 30-45° sideways at 25 m/s hold 0.81-0.85 of their ramp's best (0.78-0.82 at the
   middle level); the ramp's peak moves at most 0.9 %, the full-pedal stop from 100 km/h is 0.9-1.0 m shorter (35.9-37.4 m).
+  0.1.58, eight cars: the ramp's peak -0.2 to +0.7 %, total g sliding from 15-25° +0.4 to +2 %, that stop 0.42-0.48 m longer.
 - Open: ice keeps 0.91 at 20° against 0.59-0.86 (0.98 before).
 
 ## No damp tarmac tyre
