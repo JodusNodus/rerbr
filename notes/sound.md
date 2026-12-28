@@ -129,6 +129,11 @@ cars' road and wind too; the tyre loops added it again, as loud as the engine fr
   with a bank, so a wall did nothing to them. The same probe and taps, a wall within 5 m 11 dB under the engine and heard up to 2 kHz: beside
   Luceram's rock the echo is 12 to 17 dB under it, on Puy du Lac's open road 28 and less, on the wall's side. The level is reckoned from the
   6 m there and back; no recording tells what was beside the road.
+- The cabin is round the driver (`mixer/around.rs`): the whole mix but the speech goes through five all-passes an ear, at notes 15 % apart, so the ears
+  hear it in other phases from 500 Hz up. 13 cabins recorded in true stereo (`width.py`) have their two sides alike by 0.98 0.95 0.81 0.67 0.64
+  0.61 0.55 in the octaves from 125 Hz; ours were 0.99 1.00 0.99 0.98 0.96 0.94 0.95, now 0.99 1.00 0.89 0.62 0.67 0.59 0.49. Each ear keeps
+  every note's level (echoes of random sign, tried first, leaned single bands 5 dB to a side); mono loses 3.3 dB at most at a note. Not
+  with positional sound, whose places do it.
 - From outside (`mixer/open.rs`): 1.02 plays the engine at full level out to 40 m and nothing of the tyres past it, so a car hardly comes
   or goes. Past 7 m (the chase camera, which keeps its level) every part of the car falls by distance^0.8, the air takes the top off
   (4 kHz at 100 m), and thrown stones land where the car was, 0.45 s later on average. In 13 spectators' clips
@@ -139,7 +144,8 @@ cars' road and wind too; the tyre loops added it again, as loud as the engine fr
 - Outside the engine's notes stand out of the noise (`engine::clear_outside`, `open::TYRES`): in seven clips (`exhaust.py`, 74 passes) what lies between
   them is -12 -12 -13 -17 -18 -20 dB of the whole in the bands from 177 354 707 1414 2000 2828 Hz; ours had -11 -9 -9 -16 -18 -21, now -12 -11 -12
   -18 -19 -21: the `ext` loops keep less of their recording's noise from 177 Hz to 4 kHz and the tyres get a low-pass at 450 Hz. The notes' own levels fitted,
-  and outside the cylinders hardly differ, in the clips and in ours. Open: real passes have thin lines round 4 kHz, ours only noise.
+  and outside the cylinders hardly differ, in the clips and in ours. The thin lines round 4 kHz of three clips are a Rally2's gears (two) and
+  a horn: nothing of the engine's is missing there.
 - Cost: the mixer from 12-16 to 23-28 ms a second of audio. With positional sound the wheels and gears play from their places.
 
 ## Faithful and ours

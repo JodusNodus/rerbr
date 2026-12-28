@@ -34,6 +34,7 @@ use crate::reflections::Reflections;
 use crate::voice::{Command, Loop, Material, Repeat, Shot, Speech, WheelLoop};
 use crate::world::{distance_gain, DEFAULT_MAX_DISTANCE};
 
+mod around;
 mod cabin;
 mod cuts;
 mod dsp;
@@ -46,6 +47,7 @@ pub(crate) mod stage;
 mod struck;
 pub(crate) mod voices;
 
+use around::Around;
 use cabin::{Cabin, Knock};
 use cuts::Cuts;
 pub(crate) use fmod_mix::fmod_loudness;
@@ -425,6 +427,8 @@ pub struct Mixer {
     stage: Option<Stage>,
     /// Ours: the rally cabin's own sound ([`Command::Cabin`]); `None` until one comes.
     cabin: Option<Box<Cabin>>,
+    /// The cabin's panels, which send the mix to the two ears each in its own way, with the rally cabin's sound on.
+    around: Option<Box<Around>>,
     /// The car in the open air, while it is heard from outside with the rally cabin's sound on.
     open: Option<Box<Open>>,
     /// The engine's dropped firings, with the rally cabin's sound on.
@@ -586,6 +590,7 @@ impl Mixer {
             limiter: Limiter::new(rate),
             stage: None,
             cabin: None,
+            around: None,
             open: None,
             cuts: None,
             echoes: None,
@@ -813,6 +818,8 @@ impl Mixer {
                     self.echoes.get_or_insert_with(Reflections::default);
                     let cabin = self.cabin.get_or_insert_with(|| Box::new(Cabin::new(self.rate)));
                     cabin.step(self.inside.then_some(step), volumes);
+                    let around = self.around.get_or_insert_with(|| Box::new(Around::new(self.rate)));
+                    around.inside.target = f32::from(u8::from(self.inside));
                     if self.inside {
                         self.open = None;
                     } else {
@@ -1304,6 +1311,10 @@ impl Mixer {
         self.extra_playing.retain_mut(&mut add);
         self.fading.retain_mut(&mut add);
         keep(&mut layer, out, play[7]);
+        // The stage places every sound itself, and the speech is in the crew's headsets.
+        if let (Some(around), None) = (&mut self.around, &stage) {
+            around.run(out);
+        }
         // The speech voice: the next queued sample once the last has ended and the pause after it has passed (a
         // sample that ends mid-block lets the next start at a following block).
         if self.speaking.is_none() {

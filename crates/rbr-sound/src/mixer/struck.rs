@@ -60,6 +60,14 @@ impl Biquad {
         band
     }
 
+    /// An all-pass, which turns the phase round once over about `hz / q` round `hz`.
+    pub(super) fn all_pass(rate: f32, hz: f32, q: f32) -> Biquad {
+        let (sin, cos) = (TAU * hz / rate).sin_cos();
+        let alpha = sin / (2.0 * q);
+        let [near, turn] = [1.0 - alpha, -2.0 * cos].map(|x| x / (1.0 + alpha));
+        Biquad { b: [near, turn, 1.0], a: [turn, near], z: [0.0; 2] }
+    }
+
     pub(super) fn low_pass(rate: f32, hz: f32, q: f32) -> Biquad {
         let (sin, cos) = (TAU * hz / rate).sin_cos();
         let alpha = sin / (2.0 * q);
