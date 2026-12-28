@@ -23,14 +23,8 @@
 //! The first 28 bytes are the old body: a reader of it still works, and the new reader accepts it and the
 //! speech-only body (with no reasons) too.
 
-use std::io;
+use crate::live::{put, put_floats, Fields, Record};
 
-use crate::{sized, word};
-
-/// The tag.
-pub const SCH1: [u8; 4] = *b"SCH1";
-/// The first body's size; longer bodies carry the frame's speech after it.
-pub const BODY_BYTES: usize = 28;
 /// No verdict yet: the drive has not ended.
 pub const NO_VERDICT: u32 = 0xffff_ffff;
 /// The brief: the countdown waits for the confirm.
@@ -86,106 +80,51 @@ impl Default for School {
     }
 }
 
-impl School {
-    /// The tagged record.
-    pub fn record(&self) -> Vec<u8> {
-        let mut body = Vec::with_capacity(BODY_BYTES + 8 + 4 * self.speech.len());
-        for w in [self.lesson, self.state, self.verdict] {
-            body.extend_from_slice(&w.to_le_bytes());
-        }
-        for f in [self.time, self.perfect, self.pass] {
-            body.extend_from_slice(&f.to_le_bytes());
-        }
-        body.extend_from_slice(&self.incident.to_le_bytes());
-        body.extend_from_slice(&u32::from(self.stop).to_le_bytes());
-        body.extend_from_slice(&(self.speech.len() as u32).to_le_bytes());
-        for id in &self.speech {
-            body.extend_from_slice(&id.to_le_bytes());
-        }
-        body.extend_from_slice(&(self.reasons.len() as u32).to_le_bytes());
+impl Record for School {
+    const TAG: [u8; 4] = *b"SCH1";
+
+    fn write(&self, out: &mut Vec<u8>) {
+        put(out, [self.lesson, self.state, self.verdict]);
+        put_floats(out, [self.time, self.perfect, self.pass]);
+        put(out, [self.incident, u32::from(self.stop), self.speech.len() as u32]);
+        put(out, self.speech.iter().copied());
+        put(out, [self.reasons.len() as u32]);
         for reason in &self.reasons {
-            body.extend_from_slice(&u32::from(reason.lesson).to_le_bytes());
-            body.extend_from_slice(&(reason.key.len() as u32).to_le_bytes());
-            body.extend_from_slice(reason.key.as_bytes());
+            put(out, [u32::from(reason.lesson), reason.key.len() as u32]);
+            out.extend_from_slice(reason.key.as_bytes());
         }
-        crate::live::record(SCH1, &body)
     }
 
-    /// The record's body (the bytes after the tag and length): the 28-byte body, the speech body (with no
-    /// reasons), or the full body with the failed end's reasons.
-    pub fn read_body(body: &[u8]) -> io::Result<School> {
-        if body.len() == BODY_BYTES {
-            let body: &[u8; BODY_BYTES] = sized(body, format!("an SCH1 body of {} bytes", body.len()))?;
-            return Ok(school_of(body, false, Vec::new(), Vec::new()));
+    fn read(payload: &mut Fields) -> Option<Self> {
+        let mut school = School {
+            lesson: payload.u32()?,
+            state: payload.u32()?,
+            verdict: payload.u32()?,
+            time: payload.f32()?,
+            perfect: payload.f32()?,
+            pass: payload.f32()?,
+            incident: payload.u32()?,
+            ..School::default()
+        };
+        if !payload.is_empty() {
+            school.stop = payload.u32()? != 0;
+            school.speech = payload.list(Fields::u32)?;
         }
-        if body.len() < BODY_BYTES + 8 {
-            return Err(crate::invalid(format!("an SCH1 body of {} bytes", body.len())));
+        if !payload.is_empty() {
+            school.reasons = payload.list(|reason| {
+                let lesson = reason.u32()? != 0;
+                let length = reason.u32()? as usize;
+                Some(Reason { lesson, key: std::str::from_utf8(reason.bytes(length)?).ok()?.to_owned() })
+            })?;
         }
-        let base: &[u8; BODY_BYTES] = sized(&body[..BODY_BYTES], format!("an SCH1 body of {} bytes", body.len()))?;
-        let stop = u32::from_le_bytes(body[28..32].try_into().map_err(|_| crate::invalid("an SCH1 stop"))?) != 0;
-        let count = u32::from_le_bytes(body[32..36].try_into().map_err(|_| crate::invalid("an SCH1 count"))?) as usize;
-        if BODY_BYTES + 8 + 4 * count > body.len() {
-            return Err(crate::invalid(format!("an SCH1 body of {} bytes", body.len())));
-        }
-        let speech = (0..count)
-            .map(|k| u32::from_le_bytes(body[36 + 4 * k..40 + 4 * k].try_into().expect("an SCH1 id")))
-            .collect();
-        let reasons = read_reasons(&body[BODY_BYTES + 8 + 4 * count..])?;
-        Ok(school_of(base, stop, speech, reasons))
-    }
-}
-
-/// The reasons after the speech ids: a count, then each reason's lesson flag, key length and key bytes.
-fn read_reasons(mut tail: &[u8]) -> io::Result<Vec<Reason>> {
-    if tail.is_empty() {
-        return Ok(Vec::new());
-    }
-    let invalid = || crate::invalid(format!("an SCH1 reasons tail of {} bytes", tail.len()));
-    if tail.len() < 4 {
-        return Err(invalid());
-    }
-    let count = u32::from_le_bytes(tail[..4].try_into().map_err(|_| invalid())?) as usize;
-    tail = &tail[4..];
-    let mut reasons = Vec::with_capacity(count);
-    for _ in 0..count {
-        if tail.len() < 8 {
-            return Err(invalid());
-        }
-        let lesson = u32::from_le_bytes(tail[..4].try_into().map_err(|_| invalid())?) != 0;
-        let len = u32::from_le_bytes(tail[4..8].try_into().map_err(|_| invalid())?) as usize;
-        tail = &tail[8..];
-        if tail.len() < len {
-            return Err(invalid());
-        }
-        let key = std::str::from_utf8(&tail[..len]).map_err(|_| invalid())?.to_owned();
-        tail = &tail[len..];
-        reasons.push(Reason { lesson, key });
-    }
-    if !tail.is_empty() {
-        return Err(invalid());
-    }
-    Ok(reasons)
-}
-
-fn school_of(base: &[u8; BODY_BYTES], stop: bool, speech: Vec<u32>, reasons: Vec<Reason>) -> School {
-    let float = |i: usize| f32::from_bits(word(base, i));
-    School {
-        lesson: word(base, 0),
-        state: word(base, 1),
-        verdict: word(base, 2),
-        time: float(3),
-        perfect: float(4),
-        pass: float(5),
-        incident: word(base, 6),
-        stop,
-        speech,
-        reasons,
+        Some(school)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::live::{from_payload, tests::round_trip};
 
     #[test]
     fn the_record_round_trips() {
@@ -201,14 +140,9 @@ mod tests {
             speech: vec![294, 295],
             reasons: Vec::new(),
         };
-        let bytes = school.record();
-        assert_eq!(&bytes[..4], b"SCH1");
-        assert_eq!(bytes[4..8], ((BODY_BYTES + 8 + 8 + 4) as u32).to_le_bytes());
-        assert_eq!(School::read_body(&bytes[8..]).unwrap(), school);
-        let brief = School::default();
-        assert_eq!(brief.verdict, NO_VERDICT);
-        assert_eq!(School::read_body(&brief.record()[8..]).unwrap(), brief);
-        assert!(School::read_body(&bytes[8..12]).is_err());
+        assert_eq!(round_trip(&school).len(), 28 + 8 + 8 + 4);
+        assert_eq!(School::default().verdict, NO_VERDICT);
+        round_trip(&School::default());
     }
 
     #[test]
@@ -223,28 +157,16 @@ mod tests {
             ],
             ..School::default()
         };
-        let bytes = school.record();
-        assert_eq!(School::read_body(&bytes[8..]).unwrap(), school);
-        // A cut key is no body.
-        assert!(School::read_body(&bytes[8..bytes.len() - 1]).is_err());
+        round_trip(&school);
     }
 
     #[test]
-    fn the_new_reader_accepts_the_old_body() {
-        let mut body = Vec::new();
-        for w in [2, STATE_DRIVING, NO_VERDICT] {
-            body.extend_from_slice(&w.to_le_bytes());
-        }
-        for f in [0.0f32, 9.0, 10.0] {
-            body.extend_from_slice(&f.to_le_bytes());
-        }
-        body.extend_from_slice(&4u32.to_le_bytes());
-        assert_eq!(body.len(), BODY_BYTES);
-        let school = School::read_body(&body).unwrap();
-        assert_eq!((school.lesson, school.state, school.incident), (2, STATE_DRIVING, 4));
-        assert!(!school.stop && school.speech.is_empty());
-        let mut cut = body.clone();
-        cut.extend_from_slice(&1u32.to_le_bytes());
-        assert!(School::read_body(&cut).is_err(), "a cut count is no body");
+    fn the_older_bodies_read() {
+        let school = School { lesson: 2, state: STATE_DRIVING, pass: 10.0, incident: 4, ..School::default() };
+        let spoken = School { stop: true, speech: vec![294, 295], ..school.clone() };
+        let body = round_trip(&spoken);
+        assert_eq!(from_payload(&body[..28]), Ok(school), "the body without the speech");
+        assert_eq!(from_payload(&body[..body.len() - 4]), Ok(spoken), "the body without the reasons");
+        assert!(from_payload::<School>(&body[..32]).is_err(), "a cut count is no body");
     }
 }

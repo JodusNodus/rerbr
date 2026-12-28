@@ -143,7 +143,7 @@ pub(super) fn drive(
             }
             let answer = live.answer(&input.to_bytes()).unwrap();
             let substeps = u32::from_le_bytes(answer[12..16].try_into().unwrap());
-            hud = Hud::read(&mut &answer[FRAME_BYTES..]).unwrap();
+            hud = read(&answer).hud;
             if substeps == 0 {
                 continue;
             }

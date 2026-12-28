@@ -12,14 +12,11 @@
 
 use std::io::{self, Read};
 
+use crate::live::{Fields, Record};
 use crate::{invalid, word};
 
 /// The tag.
 pub const DMG1: u32 = 0x3147_4d44;
-/// The tagged CDM1 record (`rbr_recording::live`, after FMB1): the handler's words the service park reads, as
-/// `rbr_gameplay::car_damage::CarriedDamage`'s `to_bytes` lays them out. The HUD's car status reads each repair part's
-/// level from it under NGP's rules.
-pub const CDM1: [u8; 4] = *b"CDM1";
 /// Zone values in the record.
 pub const ZONES: usize = 64;
 /// The record's size.
@@ -59,6 +56,23 @@ impl Damage {
             return Err(invalid(format!("{tag:#010x} is not a damage record")));
         }
         Ok(Damage { zones: std::array::from_fn(|zone| f32::from_bits(word(&bytes, 1 + zone))) })
+    }
+}
+
+/// CDM1: the handler's words the service park reads, as `rbr_gameplay::car_damage::CarriedDamage`'s `to_bytes` lays
+/// them out. The HUD's car status reads each repair part's level from it under NGP's rules.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Carried(pub Vec<u8>);
+
+impl Record for Carried {
+    const TAG: [u8; 4] = *b"CDM1";
+
+    fn write(&self, out: &mut Vec<u8>) {
+        out.extend_from_slice(&self.0);
+    }
+
+    fn read(payload: &mut Fields) -> Option<Self> {
+        payload.bytes(payload.len()).map(|bytes| Carried(bytes.to_vec()))
     }
 }
 

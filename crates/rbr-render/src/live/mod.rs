@@ -29,32 +29,38 @@ use std::thread;
 use std::time::Instant;
 
 use crate::playback::Drive;
-pub use crate::stage::InteractivePose;
+use rbr_gameplay::car_damage::{CarriedDamage, Rules};
 use rbr_input::controls::Controls;
 use rbr_recording::camera::Camera;
 use rbr_recording::clock::StepClock;
+use rbr_recording::damage::Carried;
 pub use rbr_recording::damage::Damage;
+use rbr_recording::dash::Dash;
 use rbr_recording::detach::{DoorAngle, PartPose};
-pub use rbr_recording::gearbox::{Gearbox, GBX1};
+use rbr_recording::ffb::Steering;
+use rbr_recording::flow::Flow;
+pub use rbr_recording::gearbox::Gearbox;
 use rbr_recording::hub::Hub;
 pub use rbr_recording::hud::RaceHud;
+use rbr_recording::laps::Laps;
+use rbr_recording::live::{Answer, Control, Sent};
 pub use rbr_recording::menu::Menu;
-use rbr_recording::particles::{CarDamage, Event as ParticleEvent, TyreParticles};
+use rbr_recording::pacenote::Callout;
+use rbr_recording::particles::{CarDamage, Event as ParticleEvent, Events, TyreParticles, TyrePayloads};
+use rbr_recording::pose::InteractivePose;
 pub use rbr_recording::realtime::Step;
 use rbr_recording::realtime::{Logged, Message, FORCE, INPUT, LOG_MAGIC, PAUSE, RESTART, RESUME};
+use rbr_recording::school::School;
 use rbr_recording::shift::ShiftPoints;
 pub use rbr_recording::sound::{Inputs, Sound};
 use rbr_recording::splits::Splits;
-use rbr_recording::WHEELS;
 use rbr_sound::custom_codriver::CustomCoDriver;
 
-use crate::hud::model::{CustomKey, HudModel};
-use rbr_recording::{CONTROL_BYTES, HEADER_BYTES};
+use crate::hud::model::{CarStatus, CustomKey, HudModel};
+use rbr_recording::{Frames, CONTROL_BYTES, HEADER_BYTES, STEP_SECONDS, WHEELS};
 
-mod read;
 mod stats;
 
-use read::{frame_periods, read_answer, Answer, LiveFrame};
 pub use stats::LiveStats;
 
 /// Steps of tyre-particle payloads kept for a viewer that does not take them.
@@ -94,6 +100,31 @@ pub struct Hud {
 }
 
 impl Hud {
+    fn of(answer: &Answer) -> Result<Hud, String> {
+        let records = &answer.records;
+        let dash = records.get::<Dash>()?;
+        let steering = records.get::<Steering>()?;
+        let damage = match records.get::<Carried>()? {
+            Some(carried) => Some(CarriedDamage::from_bytes(&carried.0).ok_or("a bad CDM1 record")?),
+            None => None,
+        };
+        Ok(Hud {
+            gear: answer.hud.gear as i32,
+            engine_speed: answer.hud.engine_speed,
+            speed: answer.hud.speed,
+            force: steering.map(|s| s.force),
+            ffb_surface: steering.and_then(|s| s.surface),
+            race: answer.hud.race,
+            camera: records.get()?,
+            gearbox: records.get()?,
+            shift: records.get()?,
+            volts: dash.as_ref().map(|d| d.battery),
+            oil: dash.and_then(|d| d.oil),
+            car: damage.map(|damage| CarStatus::of(&damage, Rules::Ngp)),
+            tyres: records.get()?,
+        })
+    }
+
     /// The gear as the dashboard shows it: R, N, 1, 2, ...
     pub fn gear_label(&self) -> String {
         match self.gear {
@@ -125,7 +156,7 @@ pub struct Live {
     /// Its step records, as the reader thread has them.
     steps: Arc<Mutex<Steps>>,
     /// Each answer with when the reader thread had it whole.
-    frames: Receiver<(Instant, Result<LiveFrame, String>)>,
+    frames: Receiver<(Instant, Result<Answer, String>)>,
     /// Pumps made ([`Live::pump`]).
     pumps: u64,
     /// The step the first frame started at: a restart's answer is the frame at it again.
@@ -208,17 +239,17 @@ impl Live {
         thread::spawn(move || {
             let mut reader = BufReader::new(stdout);
             loop {
-                let frame = match read_answer(&mut reader) {
-                    Ok(Some(Answer::Step(step))) => {
+                let answer = match Sent::read(&mut reader) {
+                    Ok(Some(Sent::Step(step))) => {
                         reader_steps.lock().unwrap().take(step);
                         continue;
                     }
-                    Ok(Some(Answer::Frame(frame))) => Ok(*frame),
+                    Ok(Some(Sent::Answer(answer))) => Ok(*answer),
                     Ok(None) => Err("the live process ended".to_owned()),
                     Err(e) => Err(e),
                 };
-                let last = frame.is_err();
-                if send.send((Instant::now(), frame)).is_err() || last {
+                let last = answer.is_err();
+                if send.send((Instant::now(), answer)).is_err() || last {
                     break;
                 }
             }
@@ -279,8 +310,8 @@ impl Live {
     /// The frames that came back and were not taken yet.
     fn received_frames(&mut self) -> Result<Vec<Vec<u8>>, String> {
         let mut out = Vec::new();
-        while let Ok((_, frame)) = self.frames.try_recv() {
-            out.push(self.keep(frame?));
+        while let Ok((_, answer)) = self.frames.try_recv() {
+            out.push(self.keep(answer?)?);
         }
         Ok(out)
     }
@@ -302,7 +333,7 @@ impl Live {
             self.sender().input(0, &Controls::default())?;
             self.next_frame()?
         };
-        self.first_step = Some(frame_step(&frame));
+        self.first_step = Frames::new(&frame).next().and_then(Result::ok).map(|frame| frame.pre);
         Ok(frame)
     }
 
@@ -323,18 +354,17 @@ impl Live {
     }
 
     fn next_frame(&mut self) -> Result<Vec<u8>, String> {
-        let (_, frame) = self.frames.recv().map_err(|_| "the live process ended".to_owned())?;
-        Ok(self.keep(frame?))
+        let (_, answer) = self.frames.recv().map_err(|_| "the live process ended".to_owned())?;
+        self.keep(answer?)
     }
 
     /// The next answer's frame and its game time (its periods' 7 ms each), waited for; `None` when the live
     /// process ended (a replay's `--replay-pace free` run ends with its frames). An answer that is not a frame
     /// ends the wait too: the process prints why on its own stderr.
     pub fn next_answer(&mut self) -> Option<(Vec<u8>, u32)> {
-        let (_, frame) = self.frames.recv().ok()?;
-        let frame = frame.ok()?;
-        let periods = frame_periods(&frame.frame);
-        Some((self.keep(frame), periods))
+        let answer = self.frames.recv().ok()?.1.ok()?;
+        let periods = answer.periods();
+        Some((self.keep(answer).ok()?, periods))
     }
 
     /// Waits for the process to end on its own (a replay's free run ends with its frames): an error when it failed
@@ -379,62 +409,58 @@ impl Live {
 
     /// Takes in one answer: keeps its records (the tyre payloads of at most [`KEPT_STEPS`] steps, the oldest go)
     /// and returns its frame.
-    fn keep(&mut self, answer: LiveFrame) -> Vec<u8> {
+    fn keep(&mut self, answer: Answer) -> Result<Vec<u8>, String> {
+        let records = &answer.records;
+        let (periods, step) = (answer.periods(), answer.frame().pre);
+        let time = periods as f32 * STEP_SECONDS;
+        let events = records.get::<Events>()?.unwrap_or_default().known();
         if self.tyres.len() >= KEPT_STEPS {
             self.tyres.remove(0);
             self.events.remove(0);
         }
-        if let Some(lamps) = answer.events.iter().rev().find_map(|event| match *event {
+        if let Some(lamps) = events.iter().rev().find_map(|event| match *event {
             ParticleEvent::Lights { switches, master, lamps } => Some(crate::lights::Lamps { switches, master, lamps }),
             _ => None,
         }) {
             self.lamps = Some(lamps);
         }
-        let periods = frame_periods(&answer.frame);
-        let mut frame = answer.frame;
-        // The frame echoes the input payload; its five control floats become the car's control (CTL1), which the
-        // recordings' FRM1 holds and the crew's wheel and hands follow (`CSigCarControl`): the filter's and, under
-        // 1.02, the quantizer's values. The payload's flags, periods and magic stay.
-        if let Some(control) = answer.control {
-            frame[HEADER_BYTES..HEADER_BYTES + 20].copy_from_slice(&control[..20]);
-        }
-        self.impacts.extend(answer.events.iter().filter_map(|event| match *event {
+        self.impacts.extend(events.iter().filter_map(|event| match *event {
             ParticleEvent::CarDamage(hit) => Some(hit),
             _ => None,
         }));
-        self.tyres.push(answer.tyres);
-        self.events.push(answer.events);
+        self.tyres.push(records.get::<TyrePayloads>()?.unwrap_or_default().tyres());
+        self.events.push(events);
         // The sound models step a period at a time (ours: a longer frame's last records, again for each period, its
         // events with the first).
-        if let Some(sound) = &answer.sound {
+        let sound = Inputs::of(records, &answer.hud);
+        if let Some(sound) = &sound {
             let again = sound.again();
             self.sounds.push(sound.clone());
             self.sounds.extend((1..periods).map(|_| again.clone()));
         }
-        self.hud = answer.hud;
+        let dash = records.get::<Dash>()?;
+        self.hud = Hud::of(&answer)?;
         self.damage = answer.damage;
-        self.detached = answer.detached;
-        self.doors = answer.doors;
-        self.splits = answer.splits;
-        self.rescue_called |= answer.flow.is_some_and(|f| f.helicopter_called);
-        if let Some(clock) = answer.clock {
-            self.clock = clock;
-        }
-        self.hub = answer.hub.or(self.hub);
-        if let Some(menu) = answer.menu {
-            self.menu = menu;
-        }
+        self.detached = records.get()?.unwrap_or_default();
+        self.doors = records.get()?.unwrap_or_default();
+        self.splits = records.get()?;
+        let flow = records.get::<Flow>()?;
+        self.rescue_called |= flow.is_some_and(|f| f.helicopter_called);
+        self.clock = records.get()?.unwrap_or(self.clock);
+        self.hub = records.get()?.or(self.hub);
+        self.menu = records.get()?.unwrap_or(self.menu);
         // The custom co-driver's fired calls drive the HUD's notes instead of the stage's callouts, stepped with
         // the answer's distance and speed: the screen follows the voice without an audio device.
-        let pace = if self.custom.is_some() { &[][..] } else { &answer.pace[..] };
-        if let (Some(driver), Some(x), Some(speed)) = (
-            self.custom.as_mut(),
-            answer.dash.as_ref().and_then(|d| d.distance),
-            answer.sound.as_ref().map(|s| s.sound.speed),
-        ) {
+        let mut pace = records.get::<Vec<Callout>>()?.unwrap_or_default();
+        if self.custom.is_some() {
+            pace.clear();
+        }
+        if let (Some(driver), Some(x), Some(speed)) =
+            (self.custom.as_mut(), dash.as_ref().and_then(|d| d.distance), sound.as_ref().map(|s| s.sound.speed))
+        {
             for call in driver.step_hud(x, speed) {
                 let seconds = 0.7 + if call.called > 0.0 { 0.5 } else { 0.0 } + if call.link { 0.25 } else { 0.0 };
-                self.calls.push((frame_step(&frame), seconds));
+                self.calls.push((step, seconds));
                 let notes = driver.notes();
                 let note = notes[call.note];
                 if let Some(symbol) = crate::hud::pace::custom_symbol_in(notes, call.note) {
@@ -450,27 +476,36 @@ impl Live {
             }
         }
         self.hud_model.answer_over(
-            periods as f32 * rbr_recording::STEP_SECONDS,
-            pace,
-            answer.dash.as_ref(),
+            time,
+            &pace,
+            dash.as_ref(),
             Some(&answer.damage.zones),
             answer.hud.race.is_some_and(|r| r.jump_start),
-            answer.flow.as_ref(),
+            flow.as_ref(),
         );
         // The rally-school lesson's screens (SCH1), on a school drive: none clears them; the frame's speech
         // accumulates for the school voice until the viewer takes it.
-        self.hud_model.set_school(periods as f32 * rbr_recording::STEP_SECONDS, answer.school.as_ref());
-        self.hud_model.set_laps(answer.laps.as_ref());
-        if let Some(school) = &answer.school {
+        let school = records.get::<School>()?;
+        self.hud_model.set_school(time, school.as_ref());
+        self.hud_model.set_laps(records.get::<Laps>()?.as_ref());
+        if let Some(school) = &school {
             self.school_stop |= school.stop;
             self.school_speech.extend(school.speech.iter().copied());
         } else {
             self.school_stop = false;
             self.school_speech.clear();
         }
-        self.interactive_poses.extend(answer.poses.into_iter().map(|pose| (pose.handle, pose)));
-        self.stats.answer(u32::from_le_bytes(frame[12..16].try_into().expect("a frame header")));
-        frame
+        self.interactive_poses.extend(answer.poses.iter().map(|pose| (pose.handle, *pose)));
+        self.stats.answer(answer.frame().substeps);
+        // The frame echoes the input payload; its five control floats become the car's control (CTL1), which the
+        // recordings' FRM1 holds and the crew's wheel and hands follow (`CSigCarControl`): the filter's and, under
+        // 1.02, the quantizer's values. The payload's flags, periods and magic stay.
+        let control = records.get::<Control>()?;
+        let mut frame = answer.frame;
+        if let Some(Control(control)) = control {
+            frame[HEADER_BYTES..HEADER_BYTES + 20].copy_from_slice(&control[..20]);
+        }
+        Ok(frame)
     }
 
     /// Follows the custom co-driver's fired calls on the HUD instead of the stage's notes: its visible notes
@@ -561,7 +596,7 @@ impl Live {
             let left = until.saturating_duration_since(Instant::now());
             let (_, answer) = self.frames.recv_timeout(left).map_err(|e| format!("the live process: {e}"))?;
             let answer = answer?;
-            if frame_step(&answer.frame) == first {
+            if answer.frame().pre == first {
                 break answer;
             }
         };
@@ -579,13 +614,8 @@ impl Live {
         if let Some(kept) = self.steps.lock().unwrap().kept.as_mut() {
             kept.clear();
         }
-        Ok(self.keep(answer))
+        self.keep(answer)
     }
-}
-
-/// The step a frame started at (its header's second word).
-fn frame_step(frame: &[u8]) -> u32 {
-    u32::from_le_bytes(frame[4..8].try_into().expect("a frame header"))
 }
 
 /// How long a restart waits for its answer: the clock loop takes the message within a period.

@@ -21,21 +21,16 @@
 //!   the stage record: u32 car, f32 split 1, f32 split 2, f32 finish time, 32 bytes holder (NUL-terminated)
 //!   the personal best: u32 car, f32 split 1, f32 split 2, f32 finish time (zeros without one)
 //! ```
-//!
-//! It is one of the tagged records (`crate::live`), so a reader that does not know it skips it by its length.
 
 use std::io;
 
-use crate::{invalid, word};
+use crate::invalid;
+use crate::live::{self, flags, put, put_floats, Fields, Record};
 
 /// The tag.
 pub const SPL1: [u8; 4] = *b"SPL1";
-/// The payload's size without the splits.
-const HEAD_BYTES: usize = 24;
-/// Bytes per split in the payload.
-const SPLIT_BYTES: usize = 8;
-/// Bytes of the standing.
-const STANDING_BYTES: usize = 72;
+/// The bytes of a stage record's holder.
+const HOLDER_BYTES: usize = 32;
 /// Most split keys a stage has (the time card holds 16).
 pub const MAX_SPLITS: usize = 16;
 /// The flag bits: a finished stage, a race that is over, and one that ended retired.
@@ -105,118 +100,97 @@ pub(crate) fn option(x: f32) -> Option<f32> {
     (!x.is_nan()).then_some(x)
 }
 
-/// A mark's words, with its holder's name when `named`.
-fn put_mark(payload: &mut Vec<u8>, mark: &Mark, named: bool) {
-    payload.extend_from_slice(&mark.car.to_le_bytes());
-    for float in [mark.splits[0], mark.splits[1], mark.time] {
-        payload.extend_from_slice(&float.to_le_bytes());
-    }
-    if named {
-        let mut name = [0u8; 32];
-        let n = mark.holder.len().min(31);
-        name[..n].copy_from_slice(&mark.holder.as_bytes()[..n]);
-        payload.extend_from_slice(&name);
-    }
+/// A mark's words, without its holder.
+fn put_mark(out: &mut Vec<u8>, mark: &Mark) {
+    put(out, [mark.car]);
+    put_floats(out, [mark.splits[0], mark.splits[1], mark.time]);
 }
 
-impl Splits {
-    /// The record. Splits past [`MAX_SPLITS`] are not written.
-    pub fn to_bytes(&self) -> Vec<u8> {
+fn read_mark(payload: &mut Fields) -> Option<Mark> {
+    Some(Mark { car: payload.u32()?, splits: payload.f32s()?, time: payload.f32()?, holder: String::new() })
+}
+
+impl Record for Splits {
+    const TAG: [u8; 4] = SPL1;
+
+    /// Splits past [`MAX_SPLITS`] are not written.
+    fn write(&self, out: &mut Vec<u8>) {
         let count = self.splits.len().min(MAX_SPLITS);
-        let length = HEAD_BYTES + SPLIT_BYTES * count + self.standing.as_ref().map_or(0, |_| STANDING_BYTES);
-        let mut payload = Vec::with_capacity(length);
-        let flags = [
+        let flags = flags([
             (self.finished, FINISHED),
             (self.over, OVER),
             (self.retired, RETIRED),
             (self.standing.is_some(), STANDING),
-        ]
-        .iter()
-        .filter(|(set, _)| *set)
-        .fold(0, |flags, (_, bit)| flags | bit);
-        for word in [flags, count as u32] {
-            payload.extend_from_slice(&word.to_le_bytes());
-        }
-        for float in [self.elapsed, self.race_time, self.penalties, value(self.reference_finish)] {
-            payload.extend_from_slice(&float.to_le_bytes());
-        }
+        ]);
+        put(out, [flags, count as u32]);
+        put_floats(out, [self.elapsed, self.race_time, self.penalties, value(self.reference_finish)]);
         for split in &self.splits[..count] {
-            payload.extend_from_slice(&value(split.time).to_le_bytes());
-            payload.extend_from_slice(&value(split.reference).to_le_bytes());
+            put_floats(out, [value(split.time), value(split.reference)]);
         }
         if let Some(standing) = &self.standing {
-            let verdict = standing.verdict as u32;
-            payload.extend_from_slice(&verdict.to_le_bytes());
-            payload.extend_from_slice(&u32::from(standing.personal.is_some()).to_le_bytes());
-            put_mark(&mut payload, &standing.record, true);
-            put_mark(&mut payload, &standing.personal.clone().unwrap_or_default(), false);
+            put(out, [standing.verdict as u32, u32::from(standing.personal.is_some())]);
+            put_mark(out, &standing.record);
+            let mut holder = [0; HOLDER_BYTES];
+            let length = standing.record.holder.len().min(HOLDER_BYTES - 1);
+            holder[..length].copy_from_slice(&standing.record.holder.as_bytes()[..length]);
+            out.extend_from_slice(&holder);
+            put_mark(out, &standing.personal.clone().unwrap_or_default());
         }
-        crate::live::record(SPL1, &payload)
     }
 
-    /// Reads the record's payload (the bytes after its tag and length, `crate::live::read_records`).
-    pub fn from_payload(payload: &[u8]) -> io::Result<Splits> {
-        let length = payload.len();
-        let bad = || invalid(format!("a split record of {length} bytes"));
-        if length < HEAD_BYTES {
-            return Err(bad());
+    fn read(payload: &mut Fields) -> Option<Self> {
+        let [flags, count] = payload.u32s()?;
+        if count as usize > MAX_SPLITS {
+            return None;
         }
-        let word = |i: usize| word(payload, i);
-        let float = |i: usize| f32::from_bits(word(i));
-        let standing_bytes = if word(0) & STANDING != 0 { STANDING_BYTES } else { 0 };
-        let body = length - HEAD_BYTES;
-        if body < standing_bytes || !(body - standing_bytes).is_multiple_of(SPLIT_BYTES) {
-            return Err(bad());
-        }
-        let count = (body - standing_bytes) / SPLIT_BYTES;
-        if count > MAX_SPLITS {
-            return Err(bad());
-        }
-        if word(1) as usize != count {
-            return Err(invalid("a split record's count and length disagree"));
-        }
-        let splits =
-            (0..count).map(|i| Split { time: option(float(6 + 2 * i)), reference: option(float(7 + 2 * i)) }).collect();
-        let standing = (standing_bytes != 0).then(|| {
-            let at = (HEAD_BYTES + SPLIT_BYTES * count) / 4;
-            let mark = |at: usize, named: bool| Mark {
-                car: word(at),
-                splits: [float(at + 1), float(at + 2)],
-                time: float(at + 3),
-                holder: if named {
-                    let name = &payload[4 * (at + 4)..4 * (at + 12)];
-                    String::from_utf8_lossy(name.split(|&b| b == 0).next().unwrap_or_default()).into_owned()
-                } else {
-                    String::new()
-                },
-            };
-            Standing {
-                verdict: match word(at) {
-                    1 => Verdict::PersonalBest,
-                    2 => Verdict::StageRecord,
-                    _ => Verdict::None,
-                },
-                record: mark(at + 2, true),
-                personal: (word(at + 1) & 1 != 0).then(|| mark(at + 14, false)),
-            }
-        });
-        Ok(Splits {
-            finished: word(0) & FINISHED != 0,
-            over: word(0) & OVER != 0,
-            retired: word(0) & RETIRED != 0,
-            elapsed: float(2),
-            race_time: float(3),
-            penalties: float(4),
-            reference_finish: option(float(5)),
-            splits,
-            standing,
+        Some(Splits {
+            finished: flags & FINISHED != 0,
+            over: flags & OVER != 0,
+            retired: flags & RETIRED != 0,
+            elapsed: payload.f32()?,
+            race_time: payload.f32()?,
+            penalties: payload.f32()?,
+            reference_finish: option(payload.f32()?),
+            splits: (0..count)
+                .map(|_| Some(Split { time: option(payload.f32()?), reference: option(payload.f32()?) }))
+                .collect::<Option<_>>()?,
+            standing: if flags & STANDING != 0 { Some(read_standing(payload)?) } else { None },
         })
+    }
+}
+
+fn read_standing(payload: &mut Fields) -> Option<Standing> {
+    let [verdict, flags] = payload.u32s()?;
+    let mut record = read_mark(payload)?;
+    let holder = payload.bytes(HOLDER_BYTES)?.split(|&b| b == 0).next().unwrap_or_default();
+    record.holder = String::from_utf8_lossy(holder).into_owned();
+    let personal = read_mark(payload)?;
+    Some(Standing {
+        verdict: match verdict {
+            1 => Verdict::PersonalBest,
+            2 => Verdict::StageRecord,
+            _ => Verdict::None,
+        },
+        record,
+        personal: (flags & 1 != 0).then_some(personal),
+    })
+}
+
+/// The record as the `.rrp.splits` file beside a replay holds it (`crate::replay`).
+impl Splits {
+    pub fn to_bytes(&self) -> Vec<u8> {
+        live::record(self)
+    }
+
+    pub fn from_payload(payload: &[u8]) -> io::Result<Splits> {
+        live::from_payload(payload).map_err(invalid)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::live::tests::round_trip;
 
     #[test]
     fn a_record_round_trips_with_missing_values() {
@@ -235,22 +209,13 @@ mod tests {
             ],
             standing: None,
         };
-        let bytes = record.to_bytes();
-        assert_eq!(&bytes[..4], b"SPL1");
-        assert_eq!(bytes[4..8], ((HEAD_BYTES + 3 * SPLIT_BYTES) as u32).to_le_bytes());
-        let back = Splits::from_payload(&bytes[8..]).expect("read");
-        assert_eq!(back, record);
+        assert_eq!(round_trip(&record).len(), 24 + 3 * 8);
     }
 
     #[test]
     fn a_finished_record_without_splits_is_read() {
-        let record = Splits { finished: true, over: true, race_time: 5.0, ..Splits::default() };
-        let back = Splits::from_payload(&record.to_bytes()[8..]).expect("read");
-        assert!(back.finished && back.over && !back.retired);
-        let retired = Splits { over: true, retired: true, ..Splits::default() };
-        assert_eq!(Splits::from_payload(&retired.to_bytes()[8..]).expect("read"), retired);
-        assert_eq!(back.splits, Vec::<Split>::new());
-        assert_eq!(back.reference_finish, None);
+        round_trip(&Splits { finished: true, over: true, race_time: 5.0, ..Splits::default() });
+        round_trip(&Splits { over: true, retired: true, ..Splits::default() });
     }
 
     #[test]
@@ -265,12 +230,10 @@ mod tests {
             }),
             ..Splits::default()
         };
-        let bytes = record.to_bytes();
-        assert_eq!(bytes[4..8], ((HEAD_BYTES + SPLIT_BYTES + STANDING_BYTES) as u32).to_le_bytes());
-        assert_eq!(Splits::from_payload(&bytes[8..]).expect("read"), record);
+        assert_eq!(round_trip(&record).len(), 24 + 8 + 72);
         record.standing.as_mut().unwrap().personal = None;
         record.standing.as_mut().unwrap().verdict = Verdict::StageRecord;
-        assert_eq!(Splits::from_payload(&record.to_bytes()[8..]).expect("read"), record);
+        round_trip(&record);
     }
 
     #[test]

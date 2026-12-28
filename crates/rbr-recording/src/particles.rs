@@ -11,16 +11,13 @@
 //! Field meanings are from `E83System::EmitTire` (0x5e3050) and `E82F_BlkD0::Emit` (0x5ddba0), which read them; the
 //! names of rubber, depth and dirt come from their pairing with the skid-mark coefficients (not verified).
 
-use std::io;
+use crate::live::{put, Fields, Record};
+use crate::word_at;
 
-use crate::{invalid, word_at};
-
-/// The tag.
-pub const PTC1: [u8; 4] = *b"PTC1";
 /// The bytes of one payload carried.
 pub const PAYLOAD_BYTES: usize = 0xb0;
 /// Most payloads a record holds (a step emits one per wheel).
-pub const MAX_PAYLOADS: usize = 16;
+const MAX_PAYLOADS: usize = 16;
 
 /// One wheel's `CSigTireParticles` payload.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -88,42 +85,30 @@ impl TyreParticles {
     }
 }
 
-/// The record for `payloads` (raw, [`PAYLOAD_BYTES`] each; at most [`MAX_PAYLOADS`]).
-pub fn record(payloads: &[[u8; PAYLOAD_BYTES]]) -> Vec<u8> {
-    let payloads = &payloads[..payloads.len().min(MAX_PAYLOADS)];
-    crate::live::record(PTC1, payloads.as_flattened())
-}
+/// PTC1: the payloads as the step emits them, of which the first [`MAX_PAYLOADS`] are sent.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct TyrePayloads(pub Vec<[u8; PAYLOAD_BYTES]>);
 
-/// The payloads of a record's body (the bytes after the tag and length).
-pub fn read_body(body: &[u8]) -> io::Result<Vec<TyreParticles>> {
-    if !body.len().is_multiple_of(PAYLOAD_BYTES) || body.len() > MAX_PAYLOADS * PAYLOAD_BYTES {
-        return Err(invalid(format!("a PTC1 body of {} bytes", body.len())));
+impl TyrePayloads {
+    pub fn tyres(&self) -> Vec<TyreParticles> {
+        self.0.iter().filter_map(|payload| TyreParticles::from_payload(payload)).collect()
     }
-    Ok(body.chunks_exact(PAYLOAD_BYTES).filter_map(TyreParticles::from_payload).collect())
 }
 
-/// The particle-event record a live stepping process writes after PTC1: the step's other particle signals, as the
-/// game's particle system receives them (`E83System::Init`'s connections, `notes/renderer.md` "Particles"). Little-endian:
-///
-/// ```text
-/// u32 tag      'PEV1'
-/// u32 length   n * 0x44
-/// { u32 kind; u8 payload[0x40] } events[n]
-/// ```
-///
-/// Kinds: 1 `CSigCarDamage` (the damage handler's 0x40-byte record, `E83System::EmitDebris` 0x5df5f0), 2 the damping
-/// event of `CSolid::Emit` (`E82E_Sys::ScanEmit` 0x5dd460), 3 `CSigEngineFire` (a float, `E82E_Sys::Set844`), 4 the
-/// step's `CSigEngineNoise` words (12, the engine state from +0x2c, `rbr_recording::sound`; `E82E_Sys::Scale838` reads
-/// word 5), 5 the exhaust's inputs after the frame (the engine state's +0x200 and the engine's +0x188, which the car's
-/// frame update `CCar::Vf28x` turns into `CSigExhaust` through `E43EngineSim::Sim8CF0` 0x518cf0 for
-/// `E83System::EmitExhaust` 0x5dea10; the standalone does not run that frame update), 6 the car's lamps after the frame
-/// (`CCarLightSystem` at the car's +0x838: its state's switch per kind 1 to 6, the light block's master word and each
-/// kind's lamp words, which `CCarLightSystem::Update` 0x4f2150 sends as `CSigCarLight`), 7 a wheel's rim on the ground
-/// (ours, the physical car's alone: [`RimGrind`]; NGP's step never emits it). Readers skip kinds they do not know.
-pub const PEV1: [u8; 4] = *b"PEV1";
-/// The payload bytes of one event, and of one event with its kind.
+impl Record for TyrePayloads {
+    const TAG: [u8; 4] = *b"PTC1";
+
+    fn write(&self, out: &mut Vec<u8>) {
+        out.extend_from_slice(self.0[..self.0.len().min(MAX_PAYLOADS)].as_flattened());
+    }
+
+    fn read(payload: &mut Fields) -> Option<Self> {
+        payload.rest(Fields::array).filter(|payloads| payloads.len() <= MAX_PAYLOADS).map(TyrePayloads)
+    }
+}
+
+/// The payload bytes of one event.
 pub const EVENT_PAYLOAD_BYTES: usize = 0x40;
-pub const EVENT_BYTES: usize = 4 + EVENT_PAYLOAD_BYTES;
 /// Most events a record holds.
 pub const MAX_EVENTS: usize = 64;
 /// The kinds.
@@ -148,7 +133,7 @@ pub struct RimGrind {
 }
 
 impl RimGrind {
-    /// The emit's payload as [`events_record`] carries it.
+    /// The emit's payload as [`Events`] carries it.
     pub fn payload(&self) -> [u8; EVENT_PAYLOAD_BYTES] {
         let mut payload = [0u8; EVENT_PAYLOAD_BYTES];
         let mut put = |at: usize, word: u32| payload[at..at + 4].copy_from_slice(&word.to_le_bytes());
@@ -181,7 +166,7 @@ pub struct CarDamage {
 }
 
 impl CarDamage {
-    /// The emit's payload as [`events_record`] carries it (the words [`Event::from_payload`] reads; the rest 0).
+    /// The emit's payload as [`Events`] carries it (the words [`Event::from_payload`] reads; the rest 0).
     pub fn payload(&self) -> [u8; EVENT_PAYLOAD_BYTES] {
         let mut payload = [0u8; EVENT_PAYLOAD_BYTES];
         let mut put = |at: usize, word: u32| payload[at..at + 4].copy_from_slice(&word.to_le_bytes());
@@ -256,30 +241,53 @@ impl Event {
     }
 }
 
-/// The PEV1 record for `events` (kind and payload; at most [`MAX_EVENTS`]).
-pub fn events_record(events: &[(u32, [u8; EVENT_PAYLOAD_BYTES])]) -> Vec<u8> {
-    let mut body = Vec::with_capacity(events.len().min(MAX_EVENTS) * EVENT_BYTES);
-    for (kind, payload) in events.iter().take(MAX_EVENTS) {
-        body.extend_from_slice(&kind.to_le_bytes());
-        body.extend_from_slice(payload);
+/// The particle-event record a live stepping process writes after PTC1: the step's other particle signals, as the
+/// game's particle system receives them (`E83System::Init`'s connections, `notes/renderer.md` "Particles"). Little-endian:
+///
+/// ```text
+/// u32 tag      'PEV1'
+/// u32 length   n * 0x44
+/// { u32 kind; u8 payload[0x40] } events[n]
+/// ```
+///
+/// Kinds: 1 `CSigCarDamage` (the damage handler's 0x40-byte record, `E83System::EmitDebris` 0x5df5f0), 2 the damping
+/// event of `CSolid::Emit` (`E82E_Sys::ScanEmit` 0x5dd460), 3 `CSigEngineFire` (a float, `E82E_Sys::Set844`), 4 the
+/// step's `CSigEngineNoise` words (12, the engine state from +0x2c, `rbr_recording::sound`; `E82E_Sys::Scale838` reads
+/// word 5), 5 the exhaust's inputs after the frame (the engine state's +0x200 and the engine's +0x188, which the car's
+/// frame update `CCar::Vf28x` turns into `CSigExhaust` through `E43EngineSim::Sim8CF0` 0x518cf0 for
+/// `E83System::EmitExhaust` 0x5dea10; the standalone does not run that frame update), 6 the car's lamps after the frame
+/// (`CCarLightSystem` at the car's +0x838: its state's switch per kind 1 to 6, the light block's master word and each
+/// kind's lamp words, which `CCarLightSystem::Update` 0x4f2150 sends as `CSigCarLight`), 7 a wheel's rim on the ground
+/// (ours, the physical car's alone: [`RimGrind`]; NGP's step never emits it). [`Events::known`] skips
+/// kinds it does not know. The first [`MAX_EVENTS`] are sent.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Events(pub Vec<(u32, [u8; EVENT_PAYLOAD_BYTES])>);
+
+impl Events {
+    pub fn known(&self) -> Vec<Event> {
+        self.0.iter().filter_map(|(kind, payload)| Event::from_payload(*kind, payload)).collect()
     }
-    crate::live::record(PEV1, &body)
 }
 
-/// The events of a PEV1 body; unknown kinds are skipped.
-pub fn read_events(body: &[u8]) -> io::Result<Vec<Event>> {
-    if !body.len().is_multiple_of(EVENT_BYTES) || body.len() > MAX_EVENTS * EVENT_BYTES {
-        return Err(invalid(format!("a PEV1 body of {} bytes", body.len())));
+impl Record for Events {
+    const TAG: [u8; 4] = *b"PEV1";
+
+    fn write(&self, out: &mut Vec<u8>) {
+        for (kind, payload) in self.0.iter().take(MAX_EVENTS) {
+            put(out, [*kind]);
+            out.extend_from_slice(payload);
+        }
     }
-    Ok(body
-        .chunks_exact(EVENT_BYTES)
-        .filter_map(|e| Event::from_payload(word_at(e, 0), e[4..].try_into().unwrap()))
-        .collect())
+
+    fn read(payload: &mut Fields) -> Option<Self> {
+        payload.rest(|event| Some((event.u32()?, event.array()?))).filter(|e| e.len() <= MAX_EVENTS).map(Events)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::live::{from_payload, record, tests::round_trip};
 
     #[test]
     fn payloads_round_trip() {
@@ -292,17 +300,15 @@ mod tests {
         payload[0xa4] = 18;
         payload[0xa8..0xac].copy_from_slice(&0.75f32.to_le_bytes());
         payload[0xac] = 1;
-        let bytes = record(&[payload]);
-        assert_eq!(&bytes[..4], b"PTC1");
-        let [(tag, body)] = &crate::live::read_records(&mut &[&bytes[..], b"SCN1"].concat()[..]).unwrap()[..] else {
-            panic!("one record");
-        };
-        assert_eq!(*tag, PTC1);
-        let wheels = read_body(body).unwrap();
-        let w = wheels[0];
+        let payloads = TyrePayloads(vec![payload]);
+        assert_eq!(round_trip(&payloads), payload);
+        let w = payloads.tyres()[0];
         assert_eq!((w.wheel, w.mass, w.surface(), w.contact), (2, 0.5, 18, true));
         assert_eq!(w.centre(), [2.0, 0.0, 0.0]);
-        assert!(read_body(&body[1..]).is_err());
+        // The most a record holds are sent, and more are no record.
+        let most = TyrePayloads(vec![payload; MAX_PAYLOADS]);
+        assert_eq!(record(&TyrePayloads(vec![payload; MAX_PAYLOADS + 1])), record(&most));
+        assert!(from_payload::<TyrePayloads>(&[0; (MAX_PAYLOADS + 1) * PAYLOAD_BYTES]).is_err());
     }
 
     #[test]
@@ -315,23 +321,23 @@ mod tests {
         damage[0x24..0x28].copy_from_slice(&5.0f32.to_le_bytes());
         let mut noise = [0u8; EVENT_PAYLOAD_BYTES];
         noise[0x14..0x18].copy_from_slice(&0.5f32.to_le_bytes());
-        let bytes = events_record(&[(CAR_DAMAGE, damage), (99, damage), (ENGINE_NOISE, noise)]);
-        assert_eq!(&bytes[..4], b"PEV1");
-        let events = read_events(&bytes[8..]).unwrap();
+        let events = Events(vec![(CAR_DAMAGE, damage), (99, damage), (ENGINE_NOISE, noise)]);
+        assert_eq!(round_trip(&events).len(), 3 * 0x44);
         assert_eq!(
-            events,
+            events.known(),
             [
                 Event::CarDamage(CarDamage { code: 4, kind: 2, index: 3, force: 20000.0, at: [0.0, 5.0, 0.0] }),
                 Event::EngineNoise { misfire: 0.0, steam: 0.5 }
             ]
         );
-        assert!(read_events(&bytes[9..]).is_err());
+        let most = Events(vec![(ENGINE_NOISE, noise); MAX_EVENTS]);
+        assert_eq!(record(&Events(vec![(ENGINE_NOISE, noise); MAX_EVENTS + 1])), record(&most));
+        assert!(from_payload::<Events>(&[0; (MAX_EVENTS + 1) * 0x44]).is_err());
     }
 
     #[test]
     fn a_rim_grind_round_trips() {
         let grind = RimGrind { wheel: 1, surface: 37, load: 4200.0, at: [1.0, 2.0, 3.0], velocity: [-9.0, 0.5, 0.0] };
-        let bytes = events_record(&[(RIM, grind.payload())]);
-        assert_eq!(read_events(&bytes[8..]).unwrap(), [Event::Rim(grind)]);
+        assert_eq!(Events(vec![(RIM, grind.payload())]).known(), [Event::Rim(grind)]);
     }
 }
