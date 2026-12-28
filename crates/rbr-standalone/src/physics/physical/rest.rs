@@ -24,11 +24,17 @@ const RPM: f32 = 0.104_719_76;
 /// one value: 49 in the median of 118 NGP packs, 46 to 49 in each of the gears 1 to 5.
 const PAIR_TEETH: f64 = 49.0;
 
-/// The pinion teeth the sound's whine takes for a gear or final drive of `ratio` (the spec has no tooth counts). They
+/// The pinion teeth the sound's whine takes for a gear of `ratio` (the spec has no tooth counts). They
 /// rise evenly as the ratios fall; the nearest fraction to each ratio alone (`rbr_ngp_car::fill::teeth`) gave the
 /// A110 13, 10, 11, 25 and 29, the whine an octave up from 3rd to 4th.
 pub(super) fn pinion_teeth(ratio: f64) -> u32 {
     (PAIR_TEETH / (1.0 + ratio.abs())).round() as u32
+}
+
+/// The crown wheel's teeth for a final drive of `ratio`: it turns with the driven wheels, whose spin the sound has, so
+/// NGP's drive gives the sound its count (`+0x9d4`), 35 to 60 in the packs.
+pub(super) fn crown_teeth(ratio: f64) -> u32 {
+    PAIR_TEETH as u32 - pinion_teeth(ratio)
 }
 
 /// The voltage at the crank's speed, rad/s; the engine charges from the speed it catches at.
@@ -51,7 +57,7 @@ pub struct Rest {
     pub sensitivity: f32,
     /// NSD1: the gear and diff whine caps, the engine voice's low rpm and the idle rpm.
     pub sound: NgpSound,
-    /// SND1 `p[3]` of the drivetrain: the final drive's pinion teeth, from its ratio.
+    /// SND1 `p[3]` of the drivetrain: the final drive's crown wheel's teeth, from its ratio.
     pub diff_teeth: u32,
 }
 
@@ -77,7 +83,7 @@ impl Rest {
             surface: index,
             sensitivity: rbr_world::ffb_curve::sensitivity(base, index, percent),
             sound: NgpSound { gear_load_cap: cap, diff_load_cap: cap * 10.0, min_rpm: misfire / RPM, idle_rpm: idle },
-            diff_teeth: spec.driveline.final_drive.map_or(0, pinion_teeth),
+            diff_teeth: spec.driveline.final_drive.map_or(0, crown_teeth),
         }
     }
 }
@@ -91,13 +97,14 @@ impl Default for Rest {
 
 #[cfg(test)]
 mod tests {
-    use super::{pinion_teeth, volts, Rest};
+    use super::{crown_teeth, pinion_teeth, volts, Rest};
 
     /// The A110's gears: pinions near the packs' 12, 15, 17, 21 and 23, none a jump from the last.
     #[test]
     fn the_pinions_rise_evenly_through_the_gears() {
         assert_eq!([3.615, 2.5, 1.909, 1.48, 1.138].map(pinion_teeth), [11, 14, 17, 20, 23]);
         assert_eq!(pinion_teeth(-3.077), 12, "reverse, whichever sign");
+        assert_eq!(crown_teeth(4.4), 40, "the final drive's word is the wheel's, not the pinion's");
     }
 
     /// A healthy car charges, rests or cranks, and never lights the battery lamp (under 10 V).

@@ -272,6 +272,8 @@ pub struct ViewerLaunch {
     pub volume: f32,
     pub volumes: Volumes,
     pub spatial: Option<Listening>,
+    pub cabin_sound: bool,
+    pub intercom: bool,
     pub codriver: bool,
     pub hud: HudChoice,
     pub graphics: Graphics,
@@ -315,6 +317,8 @@ impl Default for ViewerLaunch {
             volume: 0.0,
             volumes: Volumes::default(),
             spatial: None,
+            cabin_sound: false,
+            intercom: false,
             codriver: false,
             hud: HudChoice::default(),
             graphics: Graphics::default(),
@@ -346,6 +350,8 @@ impl ViewerLaunch {
             volume,
             volumes,
             spatial,
+            cabin_sound,
+            intercom,
             codriver,
             hud,
             graphics,
@@ -387,6 +393,12 @@ impl ViewerLaunch {
         ]);
         if let Some(listening) = spatial {
             args.extend(["--spatial".into(), listening.name().into()]);
+        }
+        if *cabin_sound {
+            args.extend(["--cabin-sound".into(), "on".into()]);
+        }
+        if *intercom {
+            args.extend(["--intercom".into(), "on".into()]);
         }
         if !codriver {
             args.push("--no-codriver".into());
@@ -914,6 +926,8 @@ impl Form {
                 tyres: self.tyres_volume,
             },
             spatial: self.spatial_sound,
+            cabin_sound: self.cabin_sound,
+            intercom: self.intercom,
             codriver,
             hud,
             graphics: self.graphics,
@@ -1640,6 +1654,8 @@ mod tests {
             volume: 0.5,
             volumes: Volumes { engine: 0.5, codriver: 1.0, effects: 1.5, tyres: 2.0 },
             spatial: Some(Listening::Headphones),
+            cabin_sound: true,
+            intercom: true,
             codriver: false,
             hud: HudChoice {
                 show: false,
@@ -1662,7 +1678,7 @@ mod tests {
         .args([]);
         assert_eq!(
             args.join(" "),
-            "track-54_O --car COROLLA --weather wet --size 1280x720 --fov 65 --chase-fov 65 --volume 0.5 --volumes 0.5,1,1.5,2 --spatial headphones --no-codriver \
+            "track-54_O --car COROLLA --weather wet --size 1280x720 --fov 65 --chase-fov 65 --volume 0.5 --volumes 0.5,1,1.5,2 --spatial headphones --cabin-sound on --intercom on --no-codriver \
              --no-hud --mph --wipers continuous --fps --pace-stack 3 --pace-card card --pace-card-scale 125 --no-dials --hud-hide inputs,car --hud-show trace --hud-scale 125 --hud-layout dash:-40,0 --bindings /l/launcher-settings.ini \
              --cameras /l/launcher-settings.ini --live /b/rbr-standalone --live --boot --weather 2 --wear worn --tyre 5 \
              --stage track-54_O --car 6 --data /d --callout-distance 4 --marker-threshold 25 \

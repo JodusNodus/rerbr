@@ -191,6 +191,12 @@ impl Form {
                         *value = (*value + if plus { 0.25 } else { 0.0 } - if minus { 0.25 } else { 0.0 })
                             .clamp(0.05, CALLOUT_MAX);
                     });
+                    let tip = "The voice as the helmets' intercom carries it: thin, only the middle of the voice. For a voice \
+                               pack that already sounds like a radio, leave it off";
+                    row_tip(rows, "Over the intercom", tip, |ui| {
+                        kit::segmented(ui, "intercom", &mut self.intercom, &[(false, "Off"), (true, "On")])
+                            .on_hover_text(tip);
+                    });
                     if let Some(warn) = warn.take() {
                         note(rows, WARN, &format!("⚠ {warn}"));
                     }

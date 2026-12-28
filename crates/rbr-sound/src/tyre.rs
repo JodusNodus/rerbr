@@ -171,6 +171,22 @@ const OFFROAD_PERIOD: f32 = 10.0;
 /// The off-road samples (`CAR::OTHER Offroad1-7`).
 pub const OFFROAD_SAMPLES: usize = 7;
 
+/// The grip words over which a wheel goes from rolling to sliding, and the share of its speed it slides at then
+/// ([`ground`]).
+const CABIN_SLIDE: [f32; 2] = [1.0, 2.0];
+const CABIN_SLIDE_SHARE: f32 = 0.3;
+const FEW_STONES: f32 = 0.35;
+
+/// The surface [`wheel`] takes of the contact's two.
+fn surface(sig: &[u32; 24]) -> u32 {
+    sig[if f32::from_bits(sig[SECOND_SHARE]) > 0.5 { SECOND_SURFACE } else { SURFACE }]
+}
+
+/// The second material's share of the ground under a wheel.
+fn row_share(sig: &[u32; 24]) -> f32 {
+    surface_row(surface(sig))[4] as f32 * FIXED
+}
+
 /// How far the wheel of tyre-noise block `sig` (its position at `+0xc`, the slot's `+0x7c`) is from `at`.
 pub(crate) fn distance(sig: &[u32; 24], at: [f32; 3]) -> f32 {
     (0..3).map(|i| (f32::from_bits(sig[0xc + i]) - at[i]).powi(2)).sum::<f32>().sqrt()
@@ -181,6 +197,30 @@ pub(crate) fn distance(sig: &[u32; 24], at: [f32; 3]) -> f32 {
 pub(crate) fn contact(sig: &[u32; 24]) -> Option<(f32, bool)> {
     (sig[CONTACT] != 0)
         .then(|| (f32::from_bits(sig[SPEED]), material(surface_row(sig[SURFACE])[1]) == Material::Tarmac))
+}
+
+/// A wheel on the ground for the cabin's own sound (`crate::cabin`, its strut left out); `None` in the air.
+pub(crate) fn ground(sig: &[u32; 24]) -> Option<crate::cabin::Wheel> {
+    let sound = wheel(sig)?;
+    let f = |i: usize| f32::from_bits(sig[i]);
+    let share = row_share(sig);
+    let of = |m: Material| {
+        [1.0 - share, share].iter().zip(sound.materials).filter(|(_, (is, _))| *is == m).map(|(s, _)| s).sum::<f32>()
+    };
+    // Past the friction peak the tread slides over the ground by a share of its speed.
+    let past = smoothstep(CABIN_SLIDE, f(GRIP_MAX)) * CABIN_SLIDE_SHARE;
+    let slide = SQUEAL_RADIUS * f(SLIP_RATIO) + f(SPEED).abs() * past;
+    // Grit on tarmac and the soft ground beside the road throw far fewer stones than a gravel road.
+    let few = if sound.tarmac || sound.off_road { FEW_STONES } else { 1.0 };
+    // 1.02 plays its snow roads as an eighth of snow and the rest gravel; this sound has a snow of its own.
+    let snowy = sound.materials[0].0 == Material::Snow;
+    Some(crate::cabin::Wheel {
+        speed: f(SPEED).abs(),
+        slide,
+        loose: if snowy { 0.0 } else { of(Material::Gravel) * few },
+        snow: if snowy { 1.0 } else { of(Material::Snow) },
+        strut: 0.0,
+    })
 }
 
 /// One wheel's surface voices for a step.
@@ -225,7 +265,7 @@ pub fn wheel(sig: &[u32; 24]) -> Option<WheelSound> {
         return None;
     }
     let f = |i: usize| f32::from_bits(sig[i]);
-    let surface = if f(SECOND_SHARE) > 0.5 { sig[SECOND_SURFACE] } else { sig[SURFACE] };
+    let surface = surface(sig);
     let row = surface_row(surface);
     let first = material(row[1]);
     let grip = f(GRIP_MAX);
@@ -466,6 +506,22 @@ impl Tyres {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The cabin's wheel: a gravel road is loose, tarmac is not, the ground beside the road a little; past the peak it
+    /// slides.
+    #[test]
+    fn a_wheel_s_ground_for_the_cabin() {
+        let on = |surface, grip| ground(&block(surface, grip, 3000.0, 0.0, 30.0));
+        let [gravel, tarmac, verge] = [17, 37, 113].map(|s| on(s, 0.6).unwrap());
+        assert_eq!((gravel.loose, gravel.snow, gravel.speed, gravel.slide), (1.0, 0.0, 30.0, 0.0));
+        assert_eq!((tarmac.loose, tarmac.snow), (0.0, 0.0));
+        assert_eq!(verge.loose, FEW_STONES);
+        assert!((on(37, 2.0).unwrap().slide - 30.0 * CABIN_SLIDE_SHARE).abs() < 1e-4);
+        assert_eq!(ground(&[0; 24]), None);
+        // 1.02's Arctic road, seven eighths gravel to its own sound.
+        let snow = on(101, 0.5).unwrap();
+        assert_eq!((snow.snow, snow.loose), (1.0, 0.0));
+    }
 
     fn block(surface: u32, grip: f32, factor: f32, slip: f32, speed: f32) -> [u32; 24] {
         let mut sig = [0; 24];
