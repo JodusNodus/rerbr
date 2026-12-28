@@ -116,9 +116,9 @@ pub struct AxleGeometry {
     /// springs, dampers and stops of `corners` work there.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub spring_base: Option<f64>,
-    /// The steering axis at rest, wheels straight (`derive::steering_axis` over the hardpoints; caster 2-6.5°, KPI
-    /// 9-15° on road and rally fronts, `notes/vehicle-dynamics-evidence.md`, front axle geometry row). Caster, rad,
-    /// positive with the axis's top behind its foot.
+    /// The steering axis at rest, wheels straight: the line from the lower ball joint to the upper one, or to the strut's
+    /// top mount (caster 2-6.5°, KPI 9-15° on road and rally fronts, `notes/vehicle-dynamics-evidence.md`, front axle
+    /// geometry row). Caster, rad, positive with the axis's top behind its foot.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub caster: Option<f64>,
     /// Kingpin inclination, rad, positive with the axis's top inboard.

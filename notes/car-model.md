@@ -381,7 +381,7 @@ the patched car still carries it (an unknown key is refused as before).
 | `driveline.clutch_capacity` | N·m | AC `[CLUTCH] MAX_TORQUE` (0 = AC's 450 placeholder: left absent) | 1.6 x peak torque |
 | `steering.road_wheel_lock_rad` | rad, inner wheel | AC `STEER_LOCK / STEER_RATIO` (derived) | 0.08 m steering arm (straight table) |
 | `tyres[a].vertical_stiffness` | N/m | AC tyres.ini `RATE`; NGP `CarcassStiffnessVertical_NGP` (slot, per axle like the carcass keys; no RSF pack states it) | no use yet |
-| `axle_geometry[0].caster`, `kingpin_inclination` | rad | AC: `derive::steering_axis` over the front hardpoints (strut top or upper joint to lower joint) | - |
+| `axle_geometry[0].caster`, `kingpin_inclination` | rad | the front hardpoints' line from the strut top or upper joint to the lower joint | - |
 | `axle_geometry[a].hardpoints_origin` | m | where the hardpoints' frame stands in the car's, set by `rbr_ngp_car::geometry::place_hardpoints` on a double wishbone (the fill, and every car read), by hand for a live axle; absent: the points are not placed and not driven on | - |
 | `axle_geometry[0].scrub_radius` | m, + axis inboard of the patch | as above | - |
 | `suspension[w].lower_arm_pivot`, `lower_arm_axis` on a `semi_trailing_arm` (0.1.40) | m, unit vector: a bush and the line through both | by hand; no importer | the wheels move straight up and down |
