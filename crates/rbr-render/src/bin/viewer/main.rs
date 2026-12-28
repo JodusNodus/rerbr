@@ -116,11 +116,11 @@
 //! with the recorded controls equals the recording (`rbr-standalone`'s `a_paced_live_boot_with_the_recorded_controls`).
 //! In live mode Escape (or the pause binding, `[controls] pause`, the gamepad's Start by default) opens the pause menu
 //! (`rbr_render::hud::pause`, `rbr_gameplay::pause_menu`): the game's items for the mode (Resume, Call for help when
-//! the game offers it, Restart outside a championship, Retire, Exit To Main Menu outside a championship; Continue
-//! after a championship stage's end) and its confirm boxes, chosen with the arrows and Enter or the d-pad and South,
-//! Escape or East going back; and ours after Resume, Camera: a panel at the bottom over the paused view, whose rows
-//! (Up and Down) the arrows, A and D or the d-pad's Left and Right change, a held key or button repeating, each
-//! change shown and written to `--cameras` at once. While it is open the drive is paused: the stepping process's clock stops (its game,
+//! the game offers it, Restart outside a championship, Retire, Exit to launcher outside a championship; Continue
+//! after a championship stage's end) and its questions, chosen with the arrows and Enter, the d-pad and South or the
+//! mouse, Escape or East going back; and ours, a page each for the camera, the HUD, the sound and the force feedback,
+//! whose rows (Up and Down) Left and Right change, a held key or button repeating, each change shown and written to its
+//! file at once. While it is open the drive is paused: the stepping process's clock stops (its game,
 //! race clock and car stand still), the sound stops where it is and the wheel's force is 0; the drive goes on from
 //! there with no catch-up. Exit closes the window (the game's exit leaves no
 //! result); Retire ends the race retired. `--pause-menu MOVES` (with `--screenshot` and `--live`) draws the menu,
