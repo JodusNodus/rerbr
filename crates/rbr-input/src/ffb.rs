@@ -481,10 +481,12 @@ pub mod load {
         }
     }
 
-    /// The fewest seconds of a car's load the page gives advice from.
-    pub const ADVICE_SECONDS: f32 = 20.0;
-    /// From this share maxed out the wheel maxes out often.
-    pub const OFTEN: f32 = 0.05;
+    /// The fewest seconds of a car's load the page gives advice from: from 20 s of a drive the suggestion was within
+    /// 15 % of the whole drive's 47-100 % of the time, from 60 s 73-100 % (`notes/ngp.md` "Force feedback").
+    pub const ADVICE_SECONDS: f32 = 60.0;
+    /// From this share maxed out the wheel maxes out often. Of all the driving: 4.5 % of it was 13 % of the hard
+    /// cornering, where the force should tell the grip.
+    pub const OFTEN: f32 = 0.03;
     /// Below this times the suggested percentage the player's usual cornering sits high in the wheel's range; above
     /// [`HIGH`] times it, the cornering uses little of the range. Between them the usual cornering (the load's 90th
     /// percentile) takes 0.53-0.78 of the wheel's force, `1 - 0.35^(1/r)` at `r` times the suggestion, so a player near
@@ -1561,9 +1563,9 @@ mod tests {
     fn the_advice_rules_go_in_order() {
         use load::Advice;
         let mut l = Load::default();
-        l.add(40.0, 15.0);
-        assert_eq!(load::advice(&l, 100, 0, SENSITIVITY_RANGE), Advice::DriveMore(15.0));
-        l.add(40.0, 15.0);
+        l.add(40.0, 45.0);
+        assert_eq!(load::advice(&l, 100, 0, SENSITIVITY_RANGE), Advice::DriveMore(45.0));
+        l.add(40.0, 45.0);
         // The p90 is x 42.5: suggested 100 %. 0.7 and 1.4 times it are 70 and 140.
         assert_eq!(load::suggested(&l, 0, SENSITIVITY_RANGE), Some(100));
         assert_eq!(load::advice(&l, 65, 0, SENSITIVITY_RANGE), Advice::High(0.0, 100), "high, rarely maxed out");
@@ -1572,9 +1574,9 @@ mod tests {
         assert_eq!(load::advice(&l, 145, 0, SENSITIVITY_RANGE), Advice::Lower(100));
         // x 42.5 maxes out at 30 %: raise, whatever else.
         assert_eq!(load::advice(&l, 30, 0, SENSITIVITY_RANGE), Advice::Raise(1.0, 100));
-        // 5 % maxed out (x 397.5 at 200 %) is often; just under is not.
+        // A share of OFTEN maxed out (x 397.5 at 200 %) is often; just under is not.
         let mut edge = l.clone();
-        edge.tenths[79] = 300.0 * load::OFTEN / (1.0 - load::OFTEN) * 1.001;
+        edge.tenths[79] = 900.0 * load::OFTEN / (1.0 - load::OFTEN) * 1.001;
         assert!(matches!(load::advice(&edge, 200, 0, SENSITIVITY_RANGE), Advice::Raise(_, _)));
         edge.tenths[79] *= 0.9;
         assert!(!matches!(load::advice(&edge, 200, 0, SENSITIVITY_RANGE), Advice::Raise(_, _)));

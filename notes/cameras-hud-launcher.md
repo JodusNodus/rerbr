@@ -632,7 +632,7 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   (`class_cars`); the detail panel's Source row says which copy it is.
 - Force feedback (2026-11-08): the Controls page says what Strength does ("how heavy the wheel feels, for every
   car"), the global row reads "Sensitivity for cars without their own", and a listed car's sensitivity says on hover
-  how often the wheel maxed out at it over the car's tracked load on that surface (20 s or more, `[ffb_load]`,
+  how often the wheel maxed out at it over the car's tracked load on that surface (60 s or more, `[ffb_load]`,
   `ngp.md` "Force feedback"), with a caption to adjust in the pause menu while driving. The strength is written to the
   file on change; the save carries `[ffb] strength`, `[ffb_cars]` and `[ffb_load]` over from the file, and the form
   reloads them when the viewer exits. `--ffb-sensitivity` is unchanged. Smoothing (2026-11-12; off, or 1-10 ms,
@@ -653,7 +653,7 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   / slower than the real car." then "Soft lock at Z° each way.", "Full lock at your wheel's end." or "The wheel stops
   there (as far as it turns)." Checked in the page's capture (`--screenshot`, Wheel stops itself, per car up to 900).
 - The pause menu's Force feedback page (`hud::ffb_page`, with a wheel, once FFB1 says the surface): Sensitivity (the
-  car's percentage), "Use suggested (X %)" (sets Sensitivity on the player's select; shown with 20 s of load and a
+  car's percentage), "Use suggested (X %)" (sets Sensitivity on the player's select; shown with 60 s of load and a
   suggestion other than the sensitivity; "the most" at 500 %), Strength (every car, 0-100 % by 5, live through
   `Wheel::set_strength`, `[ffb] strength`), Smoothing (every car, off to 10 ms by 2, live through
   `Wheel::set_smoothing`, `[ffb] smoothing`), the force model (2026-11-23, `ffb::Model`: on NGP's car Force "NGP 7" /
