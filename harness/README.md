@@ -22,6 +22,7 @@ comparison, its tests, performance wrapper and per-step FFB comparison are avail
 | `brake_turn.py` | braking in a turn on a flat pad under the pursuit's steering (`--circle` with `--brake-from`): `run` sweeps circle × lateral g × pedal per physics, `read` gives each run's deceleration, lateral g, sideslip and width, `real` the lateral g and sideslip of real cars braking in a turn from WRC+ merged telemetry |
 | `gt86_replay.py` | a real GT86's track logs (reference library) on the physical car: yaw error against the gyro by kind of turn, `--set` and `--sweep` for the guessed values (needs numpy, duckdb; `notes/gt86-replay.md`) |
 | `gt86_heat.py` | the same drives' tyre temperatures: skin, tread and carcass against the logged tread surface and gas, warm-up, cornering by temperature |
+| `revs_replay.py` | two Revs database race cars (reference library) the same way: front less rear axle slip at steady g, `--set` and `--sweep` (needs numpy, scipy) |
 | `limit_recovery.py` | past the limit on a circle: the autopilot's ramp to the limit, then a lift or full throttle, the g kept, the widest path, the time back and the peak sideslip per car × physics |
 | `realism_scorecard.py` | [NGP and Physical report](#physical-realism-report) over the tyre, engine and vehicle benches with evidence and limitations per row |
 | `vehicle_scorecard.py` | Paired pad runs and normalized gravel trail braking against `data/vehicle-targets.csv` |

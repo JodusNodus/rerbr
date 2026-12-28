@@ -3,10 +3,11 @@
 //! yaw rate, lateral g, sideslip. The road is the flat plane; nothing measured but the speed corrects the car. The recorded
 //! pedal is the driver's, so the car's anti-lock stands between it and the brakes.
 //!
-//!   replay SPEC.json IN OUT [grip=1] [compliance=0] [air=20 road=30 start=75]
+//!   replay SPEC.json IN OUT [tyre=rally-tarmac-dry] [grip=1] [compliance=0] [air=20 road=30 start=75]
 //!
-//! `grip` times the road's. `compliance`, which the physical car has none of: steering wheel angle lost to the front tyres'
-//! side force, rad/N. `air`, `road` and `start`, the tyres' at the log's beginning, are °C.
+//! `tyre` is the catalogue's name, `grip` times the road's. `compliance`, which the physical car has none of: steering
+//! wheel angle lost to the front tyres' side force, rad/N. `air`, `road` and `start`, the tyres' at the log's beginning,
+//! are °C.
 //!
 //! Both files are rows of little-endian `f32`. `IN`: time, speed, steering wheel (rad to the right), throttle, brake (0-1)
 //! and gear (0 neutral), evenly spaced. `OUT`, a row for each: speed, yaw rate, lateral g (to the right), sideslip, the two
@@ -15,6 +16,7 @@
 use rerbr_car_contract::{CarControl, CarPhysics, CarPose, GroundHit, SurfaceRead, WorldQuery};
 use rerbr_car_physics::support::{placed_pose, FlatPlane, STEP};
 use rerbr_car_physics::{build_with, catalogue, BuildOptions};
+use rerbr_tyre_model::catalogue::by_name;
 
 /// The speed hold's gains: pedal per m/s of error, and per m/s and second.
 const KP: f32 = 0.25;
@@ -48,12 +50,13 @@ impl WorldQuery for Road {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let spec = rbr_car_spec::car::Car::from_json(&std::fs::read_to_string(&args[0]).unwrap()).unwrap();
-    let option =
-        |name: &str| args[3..].iter().find_map(|a| a.strip_prefix(name)?.strip_prefix('=')?.parse::<f64>().ok());
+    let text = |name: &str| args[3..].iter().find_map(|a| a.strip_prefix(name)?.strip_prefix('='));
+    let option = |name: &str| text(name).map(|x| x.parse::<f64>().unwrap());
     let bytes = std::fs::read(&args[1]).unwrap();
     let values: Vec<f32> = bytes.chunks_exact(4).map(|b| f32::from_le_bytes(b.try_into().unwrap())).collect();
     let rows: Vec<[f32; 6]> = values.chunks_exact(6).map(|r| r.try_into().unwrap()).collect();
-    let mut tyres = catalogue::sized(&spec, 0, "tarmac", None).unwrap();
+    let tyre = by_name(text("tyre").unwrap_or("rally-tarmac-dry")).unwrap();
+    let mut tyres = catalogue::sized_on(&spec, tyre, "tarmac", None).unwrap();
     if let (Some(air), Some(road), Some(start)) = (option("air"), option("road"), option("start")) {
         for t in &mut tyres {
             t.thermal = t.thermal.map(|p| p.on_stage(start, air, road));

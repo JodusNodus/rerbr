@@ -1,7 +1,9 @@
 # A real GT86's track logs on the physical car
 
 The physical car from a real car's numbers alone, driven by that car's recorded steering, its yaw rate against the gyro and
-its tyres' temperatures against the logged ones. Scripts `harness/gt86_replay.py`, `harness/gt86_heat.py` (the car is made in it, each value graded), replay `crates/rerbr-car-physics/examples/replay.rs`.
+its tyres' temperatures against the logged ones; and two historic race cars, on whether the steering should give. Scripts
+`harness/gt86_replay.py` (makes the cars, each value graded), `harness/gt86_heat.py`, `harness/revs_replay.py`; replay
+`crates/rerbr-car-physics/examples/replay.rs`.
 
 **Why this car:** the most openly measured one found: 125 logged sessions of one Toyota GT86 (MIT licence), damper travel,
 published CG height, weight split, tracks, ratios and steering ratio, and a published vehicle model on the same logs to
@@ -38,7 +40,7 @@ compare with. A road car on track tyres on tarmac: it says nothing of loose grou
 - **Below 0.8 g it understeers too little: the steering gives nothing.** Real racks, columns and bushes yield to the side
   force; ours do not. 0.05-0.075 deg of road wheel per kN of front axle force closes the gap up to 0.8 g; 0.15 is taken as
   typical of a small strut car (doi.org/10.3390/wevj17120668, section 2.5). A slower steering ratio (14.5 for 13.1) scores
-  the same, so the logs do not tell the two apart.
+  the same, so the logs do not tell the two apart. Not added to the physics: [two other cars](#two-revs-cars-does-the-steering-give) disagree on it.
 - With compliance the car then understeers too much at 1.0-1.2 g (19 and 36 deg for 16 and 29): front grip or the front's
   share of the load transfer is a little off. Not resolved.
 - **Anti-lock matters.** Without it 38 of 39 big slides began on the brakes and the error was 19.9 %. The real
@@ -77,6 +79,37 @@ inside: the gas temperature the pressure gives. Session means after five minutes
   (35 to 18 K). Not changed: the tread moves 0-3 K and the yaw error not at all. Do it before anything reads the skin.
 - **Real pressure rises 13 % (absolute) from cold**, about 0.35 bar. Ours stays as set.
 - Track tyres on a road car: warm-up and window carry over as mechanisms, not as a rally tyre's temperatures.
+
+## Two Revs cars: does the steering give?
+
+`harness/revs_replay.py`: a 1963 Corvette Grand Sport (5 outings, 102 min, Palm Beach and Laguna Seca) and a 1965 Ferrari
+250 LM (3 outings, 55 min, Palm Beach) of Stanford's Revs database, ODC-BY 1.0. Their steering was measured at the wheel
+against the road wheels, so no steering ratio is guessed. Tyre: the catalogue's `classic-tarmac` in their sizes.
+
+The rule, set before the first run: steering give goes into the physics only if both cars understeer too little below 0.8 g
+without it. **It fails: the 250 LM does, the Corvette understeers slightly too much.** Front less rear axle slip at steady g,
+deg (steering less wheelbase x yaw / speed; needs no sideslip sensor):
+
+| | 0.2 g | 0.4 g | 0.6 g | 0.8 g | 1.0 g |
+| --- | --- | --- | --- | --- | --- |
+| Corvette, real | 0.05 | 0.09 | 0.32 | 0.54 | 1.44 |
+| Physical | 0.07 | 0.19 | 0.40 | 0.74 | 1.95 |
+| Physical, compliance 0.05 | 0.10 | 0.31 | 0.60 | 0.94 | 2.12 |
+| Physical, compliance 0.15 | 0.19 | 0.49 | 0.93 | 1.39 | 2.58 |
+| 250 LM, real | 0.09 | 0.32 | 0.61 | 1.28 | 2.40 |
+| Physical | 0.02 | 0.10 | 0.23 | 0.36 | 1.08 |
+| Physical, compliance 0.05 | 0.05 | 0.26 | 0.30 | 0.44 | 1.26 |
+| Physical, compliance 0.15 | 0.12 | 0.38 | 0.51 | 0.85 | 1.66 |
+
+- **The guesses do not turn it** (`--sweep`): the 250 LM stays under the real car over every range; the Corvette falls under
+  its own at 0.6-0.8 g only with 270 mm front tyres for 230 or 45 % of the load transfer in front for 60, and then by 0.01-0.09 deg.
+- **The tyres' stiffness is the bigger unknown.** At 0.6 g the Corvette's axles both slip 0.8 of ours, which leaves nothing for
+  the steering; the 250 LM's 1.4 (front) and 1.2 (rear). Nobody published either car's tyres.
+- **The yaw error is no judge here**: 54 % (Corvette) and 49 % (250 LM), because the car spins 41 and 15 times where the
+  driver caught it. All that adds understeer lowers it, compliance too, also on the Corvette whose balance it spoils. A tenth more grip
+  leaves 7 and 2 spins; the Corvette without its differential's lock under power 5.
+- The first run had the Corvette's rear springs at 22 kN/m, stiffer than its measured roll allows; at 18 the result is the same.
+- Estimated: springs, CG height, yaw inertia, load transfer split, tyres, camber, brakes. The gear is read from engine speed.
 
 ## Limits
 
