@@ -46,7 +46,7 @@ vw-golf-ii-gti-16v-gra/
   The game crossfades them over the rpm and the throttle and sets the level itself. Our cars' are rendered by
   `scripts/engine-loops`, with no recording in them. A player's car may have an FMOD bank instead,
   `AudioFMOD/<name>.bank` with `<name>.strings.bank`, which wins over `Engine/`. With neither the car plays ReRBR's
-  default engine bank, picked by `car.json`'s engine (idle, rev limit, turbo). A sound the player imports for the car or
+  default engine bank, picked by `car.json`'s `name`, `group`, `year` and turbo. A sound the player imports for the car or
   names in `AudioFMOD.ini` replaces any of them.
 
 ## car.json
