@@ -319,6 +319,7 @@ pub struct Player {
     /// The rally school's bank is swapped into the mixer ([`Player::load_school`]).
     school_loaded: bool,
     volumes: Volumes,
+    listening: Listening,
     /// Paused by its owner; the device plays all the same while the audition does.
     paused: bool,
     recent: Recent,
@@ -368,7 +369,7 @@ impl Player {
         let mut models = Models::new(&bank, sky, Vec::new());
         models.codriver.muted = !codriver;
         models.cabin = true;
-        Ok(Player {
+        let mut player = Player {
             models,
             mixer,
             posted,
@@ -376,10 +377,13 @@ impl Player {
             output,
             school_loaded: false,
             volumes,
+            listening: Listening::default(),
             paused: false,
             recent: Recent::default(),
             audition: None,
-        })
+        };
+        player.listen(Listening::default());
+        Ok(player)
     }
 
     /// Posts `commands` for the mixer's next block (`posted`).
@@ -478,6 +482,9 @@ impl Player {
             self.post(&[Command::StopSpeech, Command::Loop { voice: voice::Loop::Grind, gain: 0.0, pitch: 1.0 }]);
             self.show_paused();
         }
+        if let Some(stage) = self.audition.as_mut().and_then(|a| a.turned(seconds)) {
+            self.swap(stage, Mixer::swap_stage);
+        }
         let Some(audition) = &mut self.audition else { return };
         let mut commands = audition.play(seconds);
         let mut volumes = self.volumes;
@@ -521,11 +528,21 @@ impl Player {
         self.models.fmod = Some(car);
     }
 
-    /// Plays the car's sounds at their places on it, for speakers or headphones, or (`None`) all at the car's side. The
-    /// head's filters are read before taking the mixer lock; only the swap runs under it.
-    pub fn listen(&mut self, listening: Option<Listening>) {
+    /// What the player listens on.
+    pub fn listening(&self) -> Listening {
+        self.listening
+    }
+
+    /// Plays the car's sounds at their places on it for `listening` from now on. The head's filters are read before
+    /// taking the mixer lock; only the swap runs under it.
+    pub fn listen(&mut self, listening: Listening) {
+        self.listening = listening;
         let rate = self.mixer.lock().map(|fed| fed.mixer.rate()).unwrap_or(44100);
-        self.swap(listening.map(|l| Stage::new(l, rate)), Mixer::swap_stage);
+        let stage = Stage::new(listening, rate);
+        match &mut self.audition {
+            Some(audition) => audition.turn(stage),
+            None => self.swap(stage, Mixer::swap_stage),
+        }
     }
 
     /// The co-driver speaks over the helmets' intercom ([`Mixer::set_intercom`]).
@@ -799,6 +816,7 @@ mod tests {
         let mut models = Models::new(&bank, Sky::default(), Vec::new());
         models.cabin = true;
         let mut direct = Mixer::new(&bank, rate, volumes);
+        direct.listen(Some(Listening::default()));
         let mut inputs = Inputs::default();
         let (mut posted, mut applied) = (vec![[0.0; 2]; 300], vec![[0.0; 2]; 300]);
         let mut heard = false;
@@ -823,7 +841,7 @@ mod tests {
     }
 
     /// Setting the volumes over the last seconds leaves the drive's sound where it was: it goes on as one that only
-    /// stood paused, whatever the audition played.
+    /// stood paused, whatever the audition played, on what the player listens on now.
     #[test]
     fn the_drive_goes_on_after_an_audition_as_after_a_pause() {
         let Some(data) = Data::from_env() else {
@@ -861,7 +879,14 @@ mod tests {
         let (loud, silent) = (listen(Volumes::default()), listen(Volumes::parse("0,1,1,1,1,1,1").unwrap()));
         assert!(loud > 1e-3 && silent < 0.01 * loud, "{loud} {silent}");
         auditioned.set_volumes(Volumes::default());
+        auditioned.listen(Listening::Headphones);
+        auditioned.listen(Listening::Speakers);
         auditioned.audition(None);
+        assert!(drive(&mut paused, 300) == drive(&mut auditioned, 300));
+        auditioned.audition(Some(1.0 / 60.0));
+        auditioned.listen(Listening::Headphones);
+        auditioned.audition(None);
+        paused.listen(Listening::Headphones);
         assert!(drive(&mut paused, 300) == drive(&mut auditioned, 300));
     }
 }

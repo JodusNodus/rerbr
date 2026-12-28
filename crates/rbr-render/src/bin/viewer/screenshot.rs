@@ -44,7 +44,7 @@ pub fn screenshot(scene: &mut Scene, args: &Args, path: &Path) -> Result<(), Box
             let finished = live.splits.as_ref().is_some_and(|splits| splits.finished);
             let mut menu = PauseMenu::open(live.menu, finished, camera, ffb)
                 .with_hud(hud)
-                .with_sound(args.sound.then(|| SoundPage::new(args.volumes)));
+                .with_sound(args.sound.then(|| SoundPage::new(args.volumes, args.spatial)));
             if moves.iter().any(|&nav| matches!(menu.nav(nav), Some(Outcome::Chosen(_)))) {
                 return Err("--pause-menu: the moves close the menu".into());
             }

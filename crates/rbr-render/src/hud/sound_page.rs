@@ -1,13 +1,14 @@
 //! The pause menu's Sound page, ours (`crate::hud::pause`): a slider for each of the player's volumes
-//! (`rbr_sound::volumes`), in percent of our balance, Reset and Done, with what the selected one turns up and down under
-//! them. Up and Down pick a row, Left and Right move its slider by [`STEP`], the select acts on Reset and Done, and the
-//! back returns to the menu's first page; the pointer sets a slider where it is pressed and drags it. While the page is
+//! (`rbr_sound::volumes`), in percent of our balance, Reset, what the player listens on ([`Listening`]) and Done, with
+//! what the selected one does under them. Up and Down pick a row, Left and Right move its slider by [`STEP`] or change
+//! the listening, the select acts on the rows without a slider, and the back returns to the menu's first page; the pointer sets a slider where it is pressed and drags it. While the page is
 //! open the last seconds of the drive play over and over (`rbr_sound::Player::audition`), so every change is heard at
 //! once; it is kept for the next drives.
 
 use super::camera_page::Moved;
 use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Stroke, Vec2};
 use rbr_input::nav::Nav;
+use rbr_sound::mixer::Listening;
 use rbr_sound::volumes::{Lever, Volumes, MOST, STEP};
 
 const PANEL: Color32 = Color32::from_rgba_premultiplied(10, 10, 12, 220);
@@ -28,36 +29,45 @@ const BAR: [f32; 2] = [210.0, 430.0];
 pub enum Press {
     /// On a slider: it holds it.
     Slider,
-    /// On Reset or Done: as the select.
+    /// On a row without one: as the select.
     Select,
     Off,
 }
 
-/// The page: the volumes, the selected row (the levers, then Reset and Done) and the slider the pointer holds.
+/// The page: the volumes, what the player listens on, the selected row (the levers, then [`RESET`] and on) and the
+/// slider the pointer holds.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct SoundPage {
     pub volumes: Volumes,
+    pub listening: Listening,
     row: usize,
     held: bool,
 }
 
 const RESET: usize = Lever::ALL.len();
-const DONE: usize = RESET + 1;
+const LISTENING: usize = RESET + 1;
+const DONE: usize = LISTENING + 1;
 const ROWS: usize = DONE + 1;
 
 impl SoundPage {
-    pub fn new(volumes: Volumes) -> SoundPage {
-        SoundPage { volumes, ..SoundPage::default() }
+    pub fn new(volumes: Volumes, listening: Listening) -> SoundPage {
+        SoundPage { volumes, listening, ..SoundPage::default() }
     }
 
     /// Takes one move.
     pub fn nav(&mut self, nav: Nav) -> Option<Moved> {
-        let before = self.volumes;
+        let before = (self.volumes, self.listening);
         match (nav, self.row) {
             (Nav::Up, _) => self.row = (self.row + ROWS - 1) % ROWS,
             (Nav::Down, _) => self.row = (self.row + 1) % ROWS,
             (Nav::Back, _) | (Nav::Select, DONE) => return Some(Moved::Left),
             (Nav::Select, RESET) => self.volumes = Volumes::default(),
+            (Nav::Left | Nav::Right | Nav::Select, LISTENING) => {
+                self.listening = match self.listening {
+                    Listening::Speakers => Listening::Headphones,
+                    Listening::Headphones => Listening::Speakers,
+                }
+            }
             (Nav::Left | Nav::Right, row) => {
                 if let Some(&lever) = Lever::ALL.get(row) {
                     // To the next whole step, from wherever a file put it.
@@ -68,7 +78,7 @@ impl SoundPage {
             }
             _ => {}
         }
-        (self.volumes != before).then_some(Moved::Changed)
+        ((self.volumes, self.listening) != before).then_some(Moved::Changed)
     }
 
     /// The pointer goes down at `pointer`: it picks the row there, and takes hold of its slider.
@@ -111,10 +121,11 @@ fn line(panel: Rect, k: usize) -> Rect {
 
 /// What the selected row does, in one line.
 fn help(page: &SoundPage) -> &'static str {
-    match Lever::ALL.get(page.row) {
-        Some(lever) => lever.covers(),
-        None if page.row == RESET => "Every volume back to 100 %, the game's own balance.",
-        None => "Back to the menu.",
+    match (page.row, page.listening) {
+        (RESET, _) => "Every volume back to 100 %, the game's own balance.",
+        (LISTENING, Listening::Speakers) => "The car around you, left and right. For headphones too if you prefer it.",
+        (LISTENING, Listening::Headphones) => "The car all around you. Turn off the headset's own surround sound.",
+        (row, _) => Lever::ALL.get(row).map_or("Back to the menu.", |lever| lever.covers()),
     }
 }
 
@@ -135,13 +146,21 @@ pub fn paint(ctx: &egui::Context, page: &SoundPage) {
         let name = match Lever::ALL.get(k) {
             Some(lever) => lever.name(),
             None if k == RESET => "Reset to 100 %",
+            None if k == LISTENING => "Listening on",
             None => "Done",
         };
         painter.text(line.left_center() + Vec2::new(8.0, 0.0), Align2::LEFT_CENTER, name, font.clone(), TEXT);
-        if let Some(&lever) = Lever::ALL.get(k) {
-            let percent = page.volumes.percent(lever);
-            slider(&painter, panel.min.x, line.center().y, percent);
-            let text = if percent == 0 { "Off".to_owned() } else { format!("{percent} %") };
+        let value = match Lever::ALL.get(k) {
+            Some(&lever) => {
+                let percent = page.volumes.percent(lever);
+                slider(&painter, panel.min.x, line.center().y, percent);
+                Some(if percent == 0 { "Off".to_owned() } else { format!("{percent} %") })
+            }
+            None if k != LISTENING => None,
+            None if k == page.row => Some(format!("<  {}  >", page.listening.label())),
+            None => Some(page.listening.label().to_owned()),
+        };
+        if let Some(text) = value {
             painter.text(line.right_center() - Vec2::new(8.0, 0.0), Align2::RIGHT_CENTER, text, font.clone(), TEXT);
         }
     }
@@ -178,7 +197,7 @@ mod tests {
 
     #[test]
     fn the_keys_move_a_slider_by_whole_steps_and_reset_them_all() {
-        let mut page = SoundPage::new(Volumes::parse("1,1.61,1,1,1,1,1").unwrap());
+        let mut page = SoundPage::new(Volumes::parse("1,1.61,1,1,1,1,1").unwrap(), Listening::Speakers);
         page.nav(Nav::Down);
         assert_eq!((page.nav(Nav::Left), percent(&page)[1]), (Some(Moved::Changed), 160));
         assert_eq!((page.nav(Nav::Left), percent(&page)[1]), (Some(Moved::Changed), 155));
@@ -191,13 +210,23 @@ mod tests {
             page.nav(Nav::Left);
         }
         assert_eq!((page.nav(Nav::Left), percent(&page)[1]), (None, 0));
-        // Up from the top wraps to Done; over it is Reset.
+        // Up from the top wraps to Done; over it are the listening and Reset, which leaves it.
         page.nav(Nav::Up);
         page.nav(Nav::Up);
         assert_eq!(page.nav(Nav::Right), None);
         page.nav(Nav::Up);
+        for (nav, listening) in [
+            (Nav::Right, Listening::Headphones),
+            (Nav::Left, Listening::Speakers),
+            (Nav::Select, Listening::Headphones),
+        ] {
+            assert_eq!((page.nav(nav), page.listening), (Some(Moved::Changed), listening));
+        }
+        page.nav(Nav::Up);
         assert_eq!(page.nav(Nav::Select), Some(Moved::Changed));
         assert_eq!((page.volumes, page.nav(Nav::Select)), (Volumes::default(), None));
+        assert_eq!(page.listening, Listening::Headphones);
+        page.nav(Nav::Down);
         page.nav(Nav::Down);
         assert_eq!(page.nav(Nav::Select), Some(Moved::Left));
         assert_eq!(page.nav(Nav::Back), Some(Moved::Left));

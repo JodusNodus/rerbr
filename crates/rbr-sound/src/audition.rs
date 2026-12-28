@@ -4,6 +4,7 @@
 
 use std::collections::VecDeque;
 
+use crate::mixer::stage::Stage;
 use crate::mixer::Mixer;
 use crate::voice::{Command, Speech};
 use crate::STEP;
@@ -12,6 +13,8 @@ use crate::STEP;
 const SECONDS: f32 = 8.0;
 /// It goes silent for this long before it starts over, seconds: the car is somewhere else then.
 const FADE: f32 = 0.15;
+/// And for this long before it changes over to another stage, seconds: the two do not meet where one ends.
+const TURN: f32 = 0.07;
 /// Where a call is put in when none was said in it, seconds.
 const CALL_AT: f32 = 1.0;
 
@@ -48,6 +51,8 @@ pub(crate) struct Audition {
     next: usize,
     /// Seconds played that have not made a step yet.
     left: f32,
+    /// The stage it changes over to, and the seconds until then.
+    turning: Option<(Stage, f32)>,
 }
 
 impl Audition {
@@ -60,7 +65,7 @@ impl Audition {
                 step.extend(call);
             }
         }
-        Audition { held, steps, next: 0, left: 0.0 }
+        Audition { held, steps, next: 0, left: 0.0, turning: None }
     }
 
     /// The steps of the next `seconds`.
@@ -75,9 +80,22 @@ impl Audition {
         out
     }
 
-    /// Whether it is about to start over.
+    /// Changes over to `stage` once it is silent ([`Audition::turned`]); the drive's mixer has it at once.
+    pub fn turn(&mut self, stage: Stage) {
+        self.held.swap_stage(stage.clone());
+        self.turning = Some((stage, TURN));
+    }
+
+    /// The stage to change over to now, `seconds` after the last call.
+    pub fn turned(&mut self, seconds: f32) -> Option<Stage> {
+        let (_, left) = self.turning.as_mut()?;
+        *left -= seconds;
+        self.turning.take_if(|(_, left)| *left <= 0.0).map(|(stage, _)| stage)
+    }
+
+    /// Whether it is about to start over or to change over.
     pub fn fading(&self) -> bool {
-        ((self.steps.len() - self.next) as f32) * STEP < FADE
+        self.turning.is_some() || ((self.steps.len() - self.next) as f32) * STEP < FADE
     }
 }
 
@@ -85,6 +103,7 @@ impl Audition {
 mod tests {
     use super::*;
     use crate::data::CarBank;
+    use crate::mixer::Listening;
     use crate::volumes::Volumes;
     use rbr_formats::data::Data;
 
@@ -118,6 +137,12 @@ mod tests {
         let rest: Vec<Command> = (0..19).flat_map(|_| audition.play(0.1)).collect();
         assert_eq!(said(&rest), 0);
         assert!(audition.fading() && said(&audition.play(0.1)) == 1);
+        // Another stage waits for the silence, and has the drive's mixer at once.
+        audition.play(0.1);
+        assert!(!audition.fading() && audition.turned(1.0).is_none());
+        audition.turn(Stage::new(Listening::Headphones, 44100));
+        assert!(audition.fading() && audition.turned(TURN / 2.0).is_none());
+        assert!(audition.turned(TURN).is_some_and(|stage| stage.on_head()) && !audition.fading());
         // Nothing driven yet: nothing plays.
         assert!(Audition::new(mixer(), &steps(0), Vec::new()).play(1.0).is_empty());
     }

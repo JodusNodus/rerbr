@@ -26,7 +26,7 @@ fn without(args: &[String], flags: &[&str]) -> Vec<String> {
 /// `--replay FILE`: the viewer's marker that it watches.
 pub fn expand(header: &[String], current: &[String], path: &str) -> Vec<String> {
     let drive = rbr_recording::replay::DriveArgs::split(header);
-    let sound = ["--volumes", "--volume", "--cabin-sound"];
+    let sound = ["--volumes", "--volume", "--cabin-sound", "--spatial"];
     let viewer = without(&without(drive.viewer, &["--save-replay", "--save-ghost", "--best-ghost"]), &sound);
     let command = without(drive.command.unwrap_or_default(), &["--frames-out", "--replay-out", "--pilot"]);
     viewer
@@ -75,13 +75,15 @@ mod tests {
             "track-54_E",
             "--car",
             "COROLLA",
-            // Before the levers: four volumes beside the overall one, and the rally sound a choice.
+            // Before the levers: four volumes beside the overall one, the rally sound and the places a choice.
             "--volume",
             "1",
             "--volumes",
             "1,1.61,1,1",
             "--cabin-sound",
             "on",
+            "--spatial",
+            "off",
             "--save-replay",
             "/r/old.rrp",
             "--save-ghost",

@@ -217,8 +217,9 @@ pub struct App {
     clock: f64,
     /// The live drive's sound (`--no-sound` turns it off).
     sound: Option<rbr_render::sound::Player>,
-    /// The volumes in the settings file (the pause menu's Sound page writes them when they change).
-    saved_volumes: rbr_sound::Volumes,
+    /// The volumes and what the player listens on in the settings file (the pause menu's Sound page writes them when
+    /// they change).
+    saved_sound: (rbr_sound::Volumes, rbr_sound::mixer::Listening),
     /// The rally school's speech feed, loading its samples from the game data on the first school frame.
     school_speech: rbr_render::sound::SchoolSpeech,
     /// Frames with a live drive, for the school end page's `sub` (never the game's `rand()` stream).
@@ -366,7 +367,7 @@ impl App {
             look: ChaseLook::default(),
             last_frame: Instant::now(),
             started: Instant::now(),
-            saved_volumes: args.volumes,
+            saved_sound: (args.volumes, args.spatial),
             sound,
             school_speech: rbr_render::sound::SchoolSpeech::new(data),
             school_frame: 0,

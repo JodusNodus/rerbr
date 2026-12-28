@@ -283,7 +283,7 @@ impl App {
                 ffb,
             )
             .with_hud(HudPage::new(self.scene.hud.parts, self.scene.hud.layout))
-            .with_sound(self.sound.as_ref().map(|sound| SoundPage::new(sound.volumes())))
+            .with_sound(self.sound.as_ref().map(|sound| SoundPage::new(sound.volumes(), sound.listening())))
             .with_wheel(self.feed.as_ref().is_some_and(Feed::wheel_menu)),
         );
         process.pause();
@@ -450,19 +450,25 @@ impl App {
         }
     }
 
-    /// Plays at the volumes the Sound page set and, to `keep` them, writes them to the file as the launcher's keys, which
-    /// it passes the next drive.
+    /// Plays at the volumes and for the speakers or headphones the Sound page set and, to `keep` them, writes them to the
+    /// file as the launcher's keys, which it passes the next drive.
     fn sound_changed(&mut self, keep: bool) {
         let page = self.menu.as_ref().and_then(PauseMenu::sound);
-        let (Some(volumes), Some(sound)) = (page.map(|page| page.volumes), &mut self.sound) else {
+        let (Some((volumes, listening)), Some(sound)) =
+            (page.map(|page| (page.volumes, page.listening)), &mut self.sound)
+        else {
             return;
         };
         if volumes != sound.volumes() {
             sound.set_volumes(volumes);
         }
-        if keep && volumes != self.saved_volumes {
-            self.saved_volumes = volumes;
-            let keys = Lever::ALL.map(|lever| (lever.key(), volumes[lever].to_string()));
+        if listening != sound.listening() {
+            sound.listen(listening);
+        }
+        if keep && (volumes, listening) != self.saved_sound {
+            self.saved_sound = (volumes, listening);
+            let levers = Lever::ALL.map(|lever| (lever.key(), volumes[lever].to_string()));
+            let keys: Vec<_> = levers.into_iter().chain([("spatial_sound", listening.name().to_owned())]).collect();
             self.scene.cameras.save_settings(&keys);
         }
     }

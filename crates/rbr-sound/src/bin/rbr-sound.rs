@@ -19,7 +19,8 @@
 //! car, moved on once the car is 70 m past it, which plays the replay's birds, far wind and the `.dls` siren
 //! spheres. `--no-codriver` turns the pace notes off. `--volumes` gives the player's volumes: overall, the
 //! co-driver, the engine, the gears, the road, the knocks and the surroundings (`rbr_sound::volumes`; default 1 each).
-//! `--retail` plays 1.02's own car sounds in place of the recorded rally car's (`rbr_sound::cabin`), to compare them. `--log` writes each step's voice commands as CSV (step, rpm after the slew, load, then the gain and pitch
+//! `--spatial` is what the player listens on (`rbr_sound::mixer::Listening`, default speakers).
+//! `--retail` plays 1.02's own car sounds, all at the car's side, in place of the recorded rally car's (`rbr_sound::cabin`), to compare them. `--log` writes each step's voice commands as CSV (step, rpm after the slew, load, then the gain and pitch
 //! of the gearbox, diff, turbo, wind and siren loops, the summed tyre, rumble and wetness gains, the first wheel's surface id, the one-shots, effects (`shot:gain@pitch`) and speech, an FMOD bank's loops and one-shots, and SND1's throttle and misfire words). `--from` starts the WAV at
 //! second S of the drive (the steps before it still run). `--events` plays the scripted events of a CSV
 //! (`frame,kind,x,y,z`; kind `heli`, `bird` or `call`, the frame the recording's, the point in the physics frame), as
@@ -110,9 +111,9 @@ struct Args {
     /// always does), for A/B renders.
     default_bank: bool,
     solo: Option<usize>,
-    /// `--spatial`: the car's sounds at their places on it, for speakers or headphones (`rbr_sound::mixer::Listening`).
-    spatial: Option<Listening>,
-    /// `--retail`: the car without the rally car's sound (`rbr_sound::cabin`).
+    /// `--spatial`: what the player listens on.
+    spatial: Listening,
+    /// `--retail`: the car without the rally car's sound (`rbr_sound::cabin`), all at its side.
     retail: bool,
     /// `--intercom`: the co-driver speaks over the helmets' intercom (`Mixer::set_intercom`).
     intercom: bool,
@@ -157,8 +158,7 @@ fn parse(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
             "--intercom" => args.intercom = true,
             "--spatial" => {
                 let v = value()?;
-                args.spatial =
-                    Some(Listening::parse(&v).ok_or_else(|| format!("--spatial {v}: speakers or headphones"))?);
+                args.spatial = Listening::parse(&v).ok_or_else(|| format!("--spatial {v}: speakers or headphones"))?;
             }
             "--verge" => args.verge = Some(PathBuf::from(value()?)),
             "--log" => args.log = Some(PathBuf::from(value()?)),
@@ -668,7 +668,7 @@ fn render(args: &Args, data: &Data, drive: Drive) -> Result<(), String> {
     let mut scene = Scene::default();
     let mut mixer = Mixer::new(&bank, RATE, args.volumes);
     mixer.solo = args.solo;
-    mixer.listen(args.spatial);
+    mixer.listen((!args.retail).then_some(args.spatial));
     mixer.set_intercom(args.intercom);
     if let Some(custom) = &models.custom {
         mixer.set_voice(custom.samples());

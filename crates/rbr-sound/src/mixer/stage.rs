@@ -1,5 +1,5 @@
-//! The stage (ours, a proof of concept, off by default): the car's sounds each at their place on it
-//! ([`crate::places`]) instead of all at the car's side. A place has one mono bus, which every voice there adds to, so
+//! The stage (ours): the car's sounds each at their place on it ([`crate::places`]) instead of all at the car's side, as
+//! 1.02 has them. A place has one mono bus, which every voice there adds to, so
 //! the cost does not grow with the voices. For speakers a bus goes left and right by its side ([`balance`]); for
 //! headphones through the filters a head and its ears put on a sound from its direction, which tell front from back
 //! and above from below too. The filters are a dummy head's (SADIE II's KU 100, `sounds/CREDITS.md`), built by
@@ -10,14 +10,26 @@ use std::sync::Arc;
 use super::voices::{balance, interpolate};
 use crate::places::{Places, Source, CAR};
 
-/// What the stage plays for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// What the player listens on. The headphones' filters stand for the head between the ears; from speakers both ears hear
+/// both sides and the player's own head does it, so they would do it twice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Listening {
+    #[default]
     Speakers,
     Headphones,
 }
 
 impl Listening {
+    pub const ALL: [Listening; 2] = [Listening::Speakers, Listening::Headphones];
+
+    /// As the player reads it.
+    pub fn label(self) -> &'static str {
+        match self {
+            Listening::Speakers => "Speakers",
+            Listening::Headphones => "Headphones",
+        }
+    }
+
     /// The word of `--spatial` and the launcher's settings.
     pub fn name(self) -> &'static str {
         match self {
@@ -27,7 +39,7 @@ impl Listening {
     }
 
     pub fn parse(value: &str) -> Option<Listening> {
-        [Listening::Speakers, Listening::Headphones].into_iter().find(|l| l.name() == value)
+        Listening::ALL.into_iter().find(|l| l.name() == value)
     }
 }
 
@@ -105,7 +117,7 @@ struct Bus {
 pub(crate) struct Stage {
     /// The head's filters; `None` for speakers.
     head: Option<Arc<Head>>,
-    places: Places,
+    pub(super) places: Places,
     buses: [Bus; Source::COUNT],
     /// Where a muted layer's voices go ([`super::Mixer::solo`]).
     unheard: Vec<f32>,

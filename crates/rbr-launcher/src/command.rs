@@ -272,7 +272,7 @@ pub struct ViewerLaunch {
     /// The chase view's field of view, degrees (`viewer --chase-fov`).
     pub chase_fov: f32,
     pub volumes: Volumes,
-    pub spatial: Option<Listening>,
+    pub spatial: Listening,
     pub intercom: bool,
     pub codriver: bool,
     pub hud: HudChoice,
@@ -315,7 +315,7 @@ impl Default for ViewerLaunch {
             fov: 0.0,
             chase_fov: 0.0,
             volumes: Volumes::default(),
-            spatial: None,
+            spatial: Listening::default(),
             intercom: false,
             codriver: false,
             hud: HudChoice::default(),
@@ -385,8 +385,8 @@ impl ViewerLaunch {
             "--volumes".into(),
             volumes.list(),
         ]);
-        if let Some(listening) = spatial {
-            args.extend(["--spatial".into(), listening.name().into()]);
+        if *spatial != Listening::default() {
+            args.extend(["--spatial".into(), spatial.name().into()]);
         }
         if *intercom {
             args.extend(["--intercom".into(), "on".into()]);
@@ -1140,6 +1140,7 @@ impl Form {
                 self.hud.parts = saved.hud_hide.unwrap_or(self.hud.parts);
                 self.hud.layout = saved.hud_layout.unwrap_or(self.hud.layout);
                 self.volumes = saved.volumes.unwrap_or(self.volumes);
+                self.spatial_sound = saved.spatial_sound.unwrap_or(self.spatial_sound);
                 self.ffb_cars = saved.ffb_cars;
                 self.ffb_load = saved.ffb_load;
                 self.ffb.settings.strength = saved.ffb.settings.strength;
@@ -1641,7 +1642,7 @@ mod tests {
             fov: 65.0,
             chase_fov: 65.0,
             volumes: Volumes::parse("0.5,1,0.5,1,2,1.5,0").unwrap(),
-            spatial: Some(Listening::Headphones),
+            spatial: Listening::Headphones,
             intercom: true,
             codriver: false,
             hud: HudChoice {
