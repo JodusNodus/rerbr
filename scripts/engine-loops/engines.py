@@ -11,8 +11,6 @@ import json, math, os, tomllib
 #           the whole, the first at the rate a rotor's lobes come round (its two rotors' pulses together: the second).
 # [exhaust] from the collector or the turbine to the tail (`pipes.line`). [intake] `intake.py`.
 # [cabin]   wander: how far the speed wavers, rms share; wander_hz: the slowest it does, so that two neighbouring loops stay in step.
-#           The default banks have none, and what their voices take besides: boom_hz: the cabin's first mode; ext: the induction heard
-#           outside against the exhaust.
 
 
 def load(folder):

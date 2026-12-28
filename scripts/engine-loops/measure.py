@@ -105,14 +105,17 @@ def look(power, order, rpm, blower=None):
 
 def locked(power, fires):
     """How far the firing order's first harmonics stand over what surrounds them, dB: whether the rpm was read right. A path at 4/5
-    or 2/3 of the speed has lines between the half orders."""
+    or 2/3 of the speed has lines between the half orders, one at half of it only every other harmonic."""
     def stands(order):
         i = round(order * TURNS)
         around = np.r_[i - 14 : i - 4, i + 5 : i + 15]
         return 10 * np.log10(power[i - 1 : i + 2].max() / (np.median(power[around]) + 1e-20) + 1e-9)
 
     wrong = max(np.mean([stands(k + d) for k in (1, 2, 3) for d in odd]) for odd in ((0.2, 0.6, 0.4, 0.8), (1 / 3, 2 / 3)))
-    return np.mean(sorted(stands(k * fires) for k in range(1, 6))[1:]) - 2 * max(wrong - 4, 0)
+    firing = [stands(k * fires) for k in range(1, 6)]
+    if (firing[1] + firing[3]) / 2 - (firing[0] + firing[2] + firing[4]) / 3 > 8:
+        return -np.inf
+    return np.mean(sorted(firing)[1:]) - 2 * max(wrong - 4, 0)
 
 
 def measure(x, rate, rpm=(2500, 9000), fires=2.0, parts=None, blower=None, known=None):

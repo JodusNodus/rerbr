@@ -6,14 +6,14 @@ from scipy import fft as sfft
 import engines, intake, pipes
 
 RATE = 44100
+PULSED = 5  # of `parts`: the exhaust and its swells, not the noises
 THIRDS = 1000 * 2.0 ** (np.arange(-13, 10) / 3)  # Hz, a colour's points, 50 Hz to 8 kHz
 
-# voice.json: steep: ms a full-load crest gains on its way down the pipe; lift: a crest's height off load against on; and for
+# voice.json: steep: ms a full-load crest gains on its way down the pipe; lift: a crest's height off load against on; pulse: the
+# exhaust pulse's own shape, dB at the firing's harmonics 1 to 8, on and off load (none: as simulated); and for
 # `outside` and `inside` the car: uneven: how much more some cylinders are heard there than others, the exhaust's swell once and
 # twice a cycle (cosine and sine of each); jet, draw, gear, on and off load: the exhaust jet's noise, the induction and the valve
-# gear in dB against the exhaust's own; colour: dB at `THIRDS`, what the air and the body do. The default banks have the earlier
-# form, fitted in the car only: hiss is the jet's, bright (Hz) how far up the outlet favours higher tones, absorb the silencers'
-# packing, shell and leak a shelf, boom and panel resonances of the cabin.
+# gear in dB against the exhaust's own; colour: dB at `THIRDS`, what the air and the body do.
 
 
 def rms(x):
@@ -52,9 +52,9 @@ def exhaust(car, on, rpm, s, v):
     return x, s["jet"] * (0.25 + flow / flow.mean()) / 1.25 * rms(x)
 
 
-def line(car, f, bright=900, absorb=1.0):
+def line(car, f):
     grid = np.arange(0, RATE / 2 + 10, 8.0)
-    h = pipes.line(grid, [(a, b, c, d * absorb) for a, b, c, d in car["exhaust"]["line"]], bright)
+    h = pipes.line(grid, car["exhaust"]["line"])
     return np.interp(f, grid, h.real) + 1j * np.interp(f, grid, h.imag)
 
 
@@ -78,6 +78,11 @@ def blower(car, rpm, n, levels):
     return sum(2 ** 0.5 * 10 ** (db / 20) * np.sin(2 * np.pi * (k * at + p)) for k, (db, p) in enumerate(zip(levels, phase), 1))
 
 
+def shaped(harmonic, pulse):
+    """A `pulse` as gains at the firing's `harmonic`s, whole or between."""
+    return 10 ** (np.interp(harmonic, np.arange(1, len(pulse) + 1), pulse) / 20)
+
+
 def coloured(f, colour):
     """A `colour` as gains at the frequencies `f`; what is under its first point, which no recording shows, fades."""
     return 10 ** (np.interp(np.log2(np.maximum(f, 1)), np.log2(THIRDS), colour) / 20) / (1 + (38 / np.maximum(f, 1)) ** 4)
@@ -85,9 +90,9 @@ def coloured(f, colour):
 
 def heard(car, on, rpm, s, v):
     """The loop outside and in the car, each at rms 1, for the sources `s` and the values `v`."""
-    if "inside" not in v:
-        return heard_first(car, on, rpm, s, v)
     n, load, spectra, out = len(s["raw"]), 0 if on else 1, parts(car, on, rpm, s, v), []
+    if "pulse" in v:
+        spectra[:PULSED] *= shaped(s["f"] / rpm * 120 / engines.count(car), v["pulse"][load])
     for name in ("outside", "inside"):
         w = v[name]
         gains = np.array([1, *w["uneven"], *(10 ** (w[source][load] / 20) for source in ("jet", "draw", "gear"))])
@@ -97,21 +102,3 @@ def heard(car, on, rpm, s, v):
             x += blower(car, rpm, n, car["blower"][name][load])
         out.append(x / rms(x))
     return tuple(out)
-
-
-def heard_first(car, on, rpm, s, v):
-    """`heard` for a default bank's earlier voice."""
-    f, n, fixed = s["f"], len(s["raw"]), car["cabin"]
-    ahead, back = sfft.rfft, lambda spectrum: sfft.irfft(spectrum, n)
-    x, jet = exhaust(car, on, rpm, s, v)
-    x = x + 0.6 * v["hiss" if on else "hiss_off"] * jet
-    ex = back(ahead(x) * line(car, f, v["bright"], v["absorb"]))
-    ex /= rms(ex)
-    ext = ex + fixed["ext"] * (1 if on else 0.12) * s["take"] + 0.02 * s["ticks"]
-    # The shell: a shelf, the air's first mode, the panels.
-    shelf = v["leak"] + (1 - v["leak"]) / (1 + (f / v["shell"]) ** 2)
-    boom = 1 + v["boom"] / (1 + ((f - fixed["boom_hz"]) / 35) ** 2)
-    panel = 1 + v["panel"] / (1 + (np.log2(np.maximum(f, 1) / v["panel_hz"]) / 0.6) ** 2)
-    inside = back(ahead(ex + v["draw" if on else "draw_off"] * s["take"]) * shelf * boom * panel * s["room"])
-    inside = inside / rms(inside) + v["gear" if on else "gear_off"] * s["ticks"]
-    return ext / rms(ext), inside / rms(inside)
