@@ -177,6 +177,13 @@ pub struct DrawState {
     pub surface: Option<Surface>,
 }
 
+impl DrawState {
+    /// Whether a multilayer material ([`Layers`]) draws it.
+    pub fn layered(&self) -> bool {
+        self.surface.is_some_and(|surface| surface.layers.is_some())
+    }
+}
+
 /// What a BTB `Bump` or `Specular` effect adds to the diffuse (`rbr_btb::scene::Effect`), drawn with the renderer's own
 /// light.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
