@@ -11,7 +11,8 @@
 //! skipped here: lines without `=` (`____`, a `[` without `]`), lines with an empty key (`=== Extralights ===`), and
 //! lines before the first section. RallySimFans car folders have all of these.
 
-use std::fmt::{self, Display, Formatter};
+use std::convert::Infallible;
+use std::path::Path;
 
 /// One `[Name]` section with its `key = value` entries in file order.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -27,24 +28,8 @@ impl Section {
     }
 }
 
-/// Parse failure with a 1-based line number.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ParseError {
-    pub line: usize,
-    pub message: &'static str,
-}
-
-impl Display for ParseError {
-    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        write!(f, "line {}: {}", self.line, self.message)
-    }
-}
-
-impl std::error::Error for ParseError {}
-
-/// Parses a whole `.ini` document, skipping the lines a lookup cannot find (module comment). It does not fail; the
-/// `Result` stays for the callers.
-pub fn parse(text: &str) -> Result<Vec<Section>, ParseError> {
+/// The sections of a whole `.ini` document, without the lines a lookup cannot find (module comment). No text fails.
+pub fn sections(text: &str) -> Vec<Section> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut sections: Vec<Section> = Vec::new();
     for raw in text.lines() {
@@ -65,7 +50,29 @@ pub fn parse(text: &str) -> Result<Vec<Section>, ParseError> {
             section.entries.push((key.to_owned(), value.trim().to_owned()));
         }
     }
-    Ok(sections)
+    sections
+}
+
+/// [`sections`] as a `Result`: only for rerbr-cars' checks, which call it. Here, call [`sections`].
+pub fn parse(text: &str) -> Result<Vec<Section>, Infallible> {
+    Ok(sections(text))
+}
+
+/// The sections of the file at `path`, its text decoded lossily. The only failure is reading it; the error names it.
+pub fn read(path: &Path) -> Result<Vec<Section>, String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(sections(&String::from_utf8_lossy(&bytes)))
+}
+
+/// The first section named `name`, ignoring ASCII case. The game matches section names this way.
+pub fn section<'a>(sections: &'a [Section], name: &str) -> Option<&'a Section> {
+    sections.iter().find(|s| s.name.eq_ignore_ascii_case(name))
+}
+
+/// `value` without the comment after it, trimmed. `marks` start one: `;`, and `//` too in some readers' files.
+pub fn uncommented<'a>(value: &'a str, marks: &[&str]) -> &'a str {
+    let end = marks.iter().filter_map(|mark| value.find(mark)).min().unwrap_or(value.len());
+    value[..end].trim()
 }
 
 /// `file` (a whole `.ini` document) with its `[name]` section left out and `section` (a section's text) appended, the
@@ -142,7 +149,7 @@ mod tests {
     fn sections_comments_and_spaced_keys() {
         let text = "; header\r\n\r\n[Light0]\r\nId \t\t\t= 16\r\nCar Part\t\t= Point_light_lb\r\n\
                     ; inside\r\n[Light1]\r\nLens Flare Color\t= 1.0 0.0 0.0 1.0\r\n";
-        let sections = parse(text).unwrap();
+        let sections = sections(text);
         assert_eq!(sections.len(), 2);
         assert_eq!(sections[0].name, "Light0");
         assert_eq!(sections[0].entries, vec![entry("Id", "16"), entry("Car Part", "Point_light_lb")]);
@@ -151,13 +158,13 @@ mod tests {
 
     #[test]
     fn value_keeps_later_equals_and_quotes() {
-        let sections = parse("[Car00]\nFileName = \"Cars\\xsara\\x=y.sgc\"\n").unwrap();
+        let sections = sections("[Car00]\nFileName = \"Cars\\xsara\\x=y.sgc\"\n");
         assert_eq!(sections[0].get("FileName"), Some("\"Cars\\xsara\\x=y.sgc\""));
     }
 
     #[test]
     fn duplicate_keys_kept_in_order_first_wins_on_get() {
-        let sections = parse("[S]\nA = 1\na = 2\n").unwrap();
+        let sections = sections("[S]\nA = 1\na = 2\n");
         assert_eq!(sections[0].entries, vec![entry("A", "1"), entry("a", "2")]);
         assert_eq!(sections[0].get("A"), Some("1"));
         assert_eq!(sections[0].get("missing"), None);
@@ -165,19 +172,34 @@ mod tests {
 
     #[test]
     fn byte_order_mark_and_empty_document() {
-        assert_eq!(parse("\u{feff}[S]\nK=V").unwrap()[0].get("K"), Some("V"));
-        assert!(parse("").unwrap().is_empty());
-        assert!(parse("; only a comment\n").unwrap().is_empty());
+        assert_eq!(sections("\u{feff}[S]\nK=V")[0].get("K"), Some("V"));
+        assert!(sections("").is_empty());
+        assert!(sections("; only a comment\n").is_empty());
     }
 
     #[test]
     fn lines_no_lookup_can_find_are_skipped() {
         let text = "K = V\n[S]\n=== Extralights ===\n____\n[\nA = 1\n[T] ; note\nB=2\n";
-        let sections = parse(text).unwrap();
+        let sections = sections(text);
         assert_eq!(sections.len(), 2);
         assert_eq!(sections[0].entries, vec![entry("A", "1")]);
         assert_eq!(sections[1].name, "T");
         assert_eq!(sections[1].get("B"), Some("2"));
+    }
+
+    #[test]
+    fn a_section_is_found_and_a_comment_cut() {
+        let sections = sections("[Skin]\nfolder = a\n[skin]\nfolder = b\n");
+        assert_eq!(section(&sections, "SKIN").unwrap().get("folder"), Some("a"));
+        assert!(section(&sections, "skins").is_none());
+        let value = "1, 1 // daisy ; the only one";
+        assert_eq!((uncommented(value, &[";"]), uncommented(value, &[";", "//"])), ("1, 1 // daisy", "1, 1"));
+        assert_eq!(uncommented("a", &[";"]), "a");
+    }
+
+    #[test]
+    fn a_file_that_is_not_there_is_named() {
+        assert!(read(Path::new("/nowhere/a.ini")).unwrap_err().starts_with("/nowhere/a.ini: "));
     }
 
     #[test]

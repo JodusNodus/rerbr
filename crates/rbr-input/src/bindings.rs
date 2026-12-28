@@ -346,7 +346,7 @@ impl Bindings {
     /// The `[controls]` and `[steering]` sections of `text`; the defaults for whatever they leave out.
     pub fn parse(text: &str) -> Bindings {
         let mut out = Bindings { steering: steering::Settings::parse(text), ..Bindings::default() };
-        let sections = rbr_formats::ini::parse(text).unwrap_or_default();
+        let sections = rbr_formats::ini::sections(text);
         let Some(section) = sections.iter().find(|s| s.name == "controls") else {
             return out;
         };

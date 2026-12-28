@@ -155,11 +155,6 @@ pub enum Error {
     UnknownCar(String),
     /// A file the car's entries name is not in the install or the patch.
     Missing(String),
-    Ini {
-        path: PathBuf,
-        line: usize,
-        message: &'static str,
-    },
     Sgc(sgc::Error),
 }
 
@@ -170,7 +165,6 @@ impl Display for Error {
             Error::Cars(e) => write!(f, "{e}"),
             Error::UnknownCar(name) => write!(f, "no car named {name} in Cars.ini"),
             Error::Missing(path) => write!(f, "{path}: not in the install or the patch"),
-            Error::Ini { path, line, message } => write!(f, "{}:{line}: {message}", path.display()),
             Error::Sgc(e) => write!(f, "model: {e}"),
         }
     }
@@ -299,7 +293,7 @@ pub fn load_fitted(
 /// when it ships one.
 fn option_ini(option: &Path, dos_path: &str) -> Option<Vec<Section>> {
     let path = cars::resolve(option, dos_path.rsplit(['\\', '/']).next()?)?;
-    rbr_formats::ini::parse(&String::from_utf8_lossy(&std::fs::read(path).ok()?)).ok()
+    rbr_formats::ini::read(&path).ok()
 }
 
 /// The model's files with its night options over them.

@@ -115,7 +115,7 @@ pub struct List {
 
 impl List {
     pub fn parse(text: &str) -> List {
-        let sections = ini::parse(text).unwrap_or_default();
+        let sections = ini::sections(text);
         let sources = sections
             .iter()
             .filter(|s| s.name.eq_ignore_ascii_case("source"))

@@ -320,7 +320,7 @@ pub(super) fn texture_names(
 /// One `[TextureInfo]` entry (`key` is `Texture` or `SpecularTexture`): its file name and whether its section
 /// marks it as a ground texture.
 pub(super) fn texture_name(sections: &[ini::Section], track: &str, key: &str, index: u32) -> Option<TextureName> {
-    let section = |name: &str| sections.iter().find(|s| s.name.eq_ignore_ascii_case(name));
+    let section = |name: &str| ini::section(sections, name);
     let file_name = section("TextureInfo")?.get(&format!("{key}{index}"))?.to_owned();
     let ground =
         section(&file_name).and_then(|s| s.get("IsGroundTexture")).is_some_and(|v| v.eq_ignore_ascii_case("true"));

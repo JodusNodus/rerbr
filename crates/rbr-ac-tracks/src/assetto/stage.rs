@@ -236,7 +236,7 @@ impl Input {
             }
             Err(e) => return Err(e),
         };
-        let sections = rbr_formats::ini::parse(&text).map_err(|e| e.to_string())?;
+        let sections = rbr_formats::ini::sections(&text);
         let mut models = Vec::new();
         let mut markers = BTreeMap::new();
         for section in sections.iter().filter(|s| s.name.to_uppercase().starts_with("MODEL_")) {

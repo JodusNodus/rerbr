@@ -75,8 +75,7 @@ pub fn file_name(stem: &str) -> String {
 
 /// The needles of a gauges file, in its order.
 pub fn parse(text: &str) -> Result<Vec<Needle>, String> {
-    let sections = ini::parse(text).map_err(|e| format!("line {}: {}", e.line, e.message))?;
-    sections
+    ini::sections(text)
         .iter()
         .map(|s| {
             let get = |key: &str| s.get(key).ok_or_else(|| format!("[{}]: no {key}", s.name));

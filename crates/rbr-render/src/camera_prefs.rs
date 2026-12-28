@@ -102,7 +102,7 @@ pub fn car_key(folder: &str) -> String {
 impl CameraPrefs {
     /// The `[camera]` section of `text`; nothing for what is missing or malformed.
     pub fn parse(text: &str) -> CameraPrefs {
-        let sections = rbr_formats::ini::parse(text).unwrap_or_default();
+        let sections = rbr_formats::ini::sections(text);
         let Some(section) = sections.iter().find(|s| s.name == SECTION) else {
             return CameraPrefs::default();
         };
@@ -321,7 +321,7 @@ mod tests {
         let replaced = prefs.replace_in(file);
         assert_eq!(replaced, format!("[launcher]\ncar = COROLLA\n\n[controls]\nbrake = KeyB\n\n{text}"));
         assert_eq!(CameraPrefs::parse(&replaced), prefs);
-        assert_eq!(rbr_formats::ini::parse(&replaced).unwrap().len(), 3);
+        assert_eq!(rbr_formats::ini::sections(&replaced).len(), 3);
         // Zeros drop the car; bad lines are skipped.
         prefs.set_nudges("COROLLA", Default::default());
         assert!(!prefs.cars.contains_key("COROLLA"));

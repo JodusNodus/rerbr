@@ -161,9 +161,7 @@ impl Stage {
                     .is_some_and(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()))
             })
             .ok_or_else(|| format!("{}: no Tracks<id>.ini", folder.display()))?;
-        let text =
-            String::from_utf8_lossy(&std::fs::read(folder.join(&tracks)).map_err(|e| e.to_string())?).into_owned();
-        let sections = ini::parse(&text).map_err(|e| format!("{tracks}: {e}"))?;
+        let sections = ini::read(&folder.join(&tracks))?;
         let section = sections
             .iter()
             .find(|s| s.name.len() > 3 && s.name[..3].eq_ignore_ascii_case("map"))
@@ -343,7 +341,7 @@ fn encrypted_sibling(folder: &Path, track: &str, remap: &FilenameMap) -> Option<
 /// The `[...]` names of the folder's `TrackSettings<id>.ini`, in file order; none when it has none.
 fn settings_sections(folder: &Path, id: u32) -> Vec<String> {
     let Some(text) = settings_text(folder, id) else { return Vec::new() };
-    ini::parse(&text).map(|s| s.into_iter().map(|s| s.name).collect()).unwrap_or_default()
+    ini::sections(&text).into_iter().map(|s| s.name).collect()
 }
 
 /// The text of the stage's `TrackSettings<id>.ini`: the folder's, else the one in the RSF `Maps` folder above it (RSF
@@ -363,10 +361,8 @@ pub fn settings_text(folder: &Path, id: u32) -> Option<String> {
 /// names only those, [`WeatherRow::parse`]): the author's own weather (its fog and `Comment`, which the renderer keeps
 /// as the stage's content).
 pub fn settings_section(folder: &Path, id: u32, section: &str) -> Option<ini::Section> {
-    let sections = ini::parse(&settings_text(folder, id)?).ok()?;
-    let night = format!("{section}_{NIGHT}");
-    let find = |name: &str| sections.iter().find(|s| s.name.eq_ignore_ascii_case(name)).cloned();
-    find(section).or_else(|| find(&night))
+    let sections = ini::sections(&settings_text(folder, id)?);
+    ini::section(&sections, section).or_else(|| ini::section(&sections, &format!("{section}_{NIGHT}"))).cloned()
 }
 
 /// The last word of a night stage's weather sections.

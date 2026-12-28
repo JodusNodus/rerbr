@@ -88,21 +88,10 @@ pub fn data_cells(value: &str) -> [u8; 16] {
     cells
 }
 
-/// The first section named `name` (ASCII case-insensitive), matching the plugin's section lookup.
-pub fn find_section<'a>(sections: &'a [ini::Section], name: &str) -> Option<&'a ini::Section> {
-    sections.iter().find(|s| s.name.eq_ignore_ascii_case(name))
-}
-
-/// The first entry named `key` (ASCII case-insensitive) of `section`.
-pub fn find_entry<'a>(section: &'a ini::Section, key: &str) -> Option<&'a str> {
-    section.get(key)
-}
-
 /// Reads `file` from `folder` (matched ignoring case, as on Windows), decoded lossily.
 fn read_ini(folder: &Path, file: &str) -> Result<Vec<ini::Section>, String> {
     let path = stage_files::in_dir(folder, file).ok_or_else(|| format!("{}: no {file}", folder.display()))?;
-    let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    ini::parse(&String::from_utf8_lossy(&bytes)).map_err(|e| format!("{}: {e}", path.display()))
+    ini::read(&path)
 }
 
 /// A BTB stage folder: its path and its `track.ini`.
@@ -305,18 +294,18 @@ pub struct Air {
 impl Air {
     /// The section of a `settings.ini`'s text.
     pub fn from_ini(text: &str) -> Option<Air> {
-        Air::parse(&ini::parse(text).ok()?)
+        Air::parse(&ini::sections(text))
     }
 
     fn parse(sections: &[ini::Section]) -> Option<Air> {
-        let air = find_section(sections, "ReRbrAir")?;
+        let air = ini::section(sections, "ReRbrAir")?;
         let triple = |key| {
-            find_entry(air, key).and_then(|v| match &decimal_floats(v)[..] {
+            air.get(key).and_then(|v| match &decimal_floats(v)[..] {
                 &[x, y, z] => Some([x as f32, y as f32, z as f32]),
                 _ => None,
             })
         };
-        let number = |key| find_entry(air, key).and_then(|v| v.trim().parse().ok());
+        let number = |key| air.get(key).and_then(|v| v.trim().parse().ok());
         Some(Air {
             mist: number("mist"),
             sky_tint: number("sky_tint"),
@@ -325,9 +314,9 @@ impl Air {
             exposure: number("exposure"),
             sun_tint: triple("sun_tint"),
             sun_stops: number("sun_stops"),
-            grade: find_entry(air, "grade").map(|v| v.trim().to_owned()).filter(|v| !v.is_empty()),
-            clouds: find_entry(air, "clouds").map(|v| v.trim().to_owned()).filter(|v| !v.is_empty()),
-            clock: find_entry(air, "clock").and_then(|v| {
+            grade: air.get("grade").map(|v| v.trim().to_owned()).filter(|v| !v.is_empty()),
+            clouds: air.get("clouds").map(|v| v.trim().to_owned()).filter(|v| !v.is_empty()),
+            clock: air.get("clock").and_then(|v| {
                 let (h, m) = v.trim().split_once(':')?;
                 Some(h.parse::<f32>().ok()? + m.parse::<f32>().ok()? / 60.0)
             }),
@@ -343,8 +332,8 @@ impl TrackInfo {
     }
 
     pub(crate) fn parse(sections: &[ini::Section]) -> Option<TrackInfo> {
-        let info = find_section(sections, "INFO")?;
-        let get = |key: &str| find_entry(info, key).map(str::to_owned);
+        let info = ini::section(sections, "INFO")?;
+        let get = |key: &str| info.get(key).map(str::to_owned);
         let circuit = get("circuit").is_some_and(|v| v.trim() == "1");
         Some(TrackInfo {
             name: get("name").unwrap_or_default(),
@@ -380,9 +369,9 @@ pub struct Spawn {
 
 impl Spawn {
     fn parse(sections: &[ini::Section]) -> Result<Spawn, String> {
-        let spawn = find_section(sections, "SPAWN").ok_or("spawn.ini: no [SPAWN]")?;
+        let spawn = ini::section(sections, "SPAWN").ok_or("spawn.ini: no [SPAWN]")?;
         let number = |key: &str| {
-            find_entry(spawn, key).and_then(|v| v.parse::<f64>().ok()).ok_or_else(|| format!("spawn.ini: bad {key}"))
+            spawn.get(key).and_then(|v| v.parse::<f64>().ok()).ok_or_else(|| format!("spawn.ini: bad {key}"))
         };
         let mut matrix = [0.0; 16];
         for (i, m) in matrix.iter_mut().enumerate() {
@@ -414,13 +403,12 @@ pub struct Driveline {
 
 impl Driveline {
     fn parse(sections: &[ini::Section]) -> Result<Driveline, String> {
-        let driveline = find_section(sections, "DRIVELINE").ok_or("driveline.ini: no [DRIVELINE]")?;
-        let count: usize =
-            find_entry(driveline, "count").and_then(|v| v.parse().ok()).ok_or("driveline.ini: bad count")?;
+        let driveline = ini::section(sections, "DRIVELINE").ok_or("driveline.ini: no [DRIVELINE]")?;
+        let count: usize = driveline.get("count").and_then(|v| v.parse().ok()).ok_or("driveline.ini: bad count")?;
         let mut points = Vec::with_capacity(count);
         for i in 0..count {
             let key = format!("K{i}");
-            let value = find_entry(driveline, &key).ok_or_else(|| format!("driveline.ini: no {key}"))?;
+            let value = driveline.get(&key).ok_or_else(|| format!("driveline.ini: no {key}"))?;
             let numbers: Vec<f64> = value.split(',').map(|v| v.trim().parse().unwrap_or(0.0)).collect();
             if numbers.len() != 8 {
                 return Err(format!("driveline.ini: {key} has {} values, want 8", numbers.len()));
@@ -499,10 +487,10 @@ pub struct GrassPiece {
 
 impl GrassFx {
     fn parse(sections: &[ini::Section]) -> Option<GrassFx> {
-        let grass = find_section(sections, "ReRbrGrass")?;
+        let grass = ini::section(sections, "ReRbrGrass")?;
         let mut fx = GrassFx::parse_section(grass);
         fx.profiles = (1..)
-            .map_while(|n| find_section(sections, &format!("ReRbrGrass{n}")))
+            .map_while(|n| ini::section(sections, &format!("ReRbrGrass{n}")))
             .map(|profile| fx.profile(profile))
             .collect();
         Some(fx)
@@ -511,7 +499,7 @@ impl GrassFx {
     /// This grass with what `section` (`[ReRbrGrass<n>]`) gives.
     fn profile(&self, section: &ini::Section) -> GrassFx {
         let given = GrassFx::parse_section(section);
-        let has = |key: &str| find_entry(section, key).is_some();
+        let has = |key: &str| section.get(key).is_some();
         let mut groups = self.groups.clone();
         for (group, profile) in groups.iter_mut().zip(&given.groups) {
             group.chance = profile.chance;
@@ -528,12 +516,9 @@ impl GrassFx {
     }
 
     fn parse_section(grass: &ini::Section) -> GrassFx {
-        let number =
-            |key: &str, default: f32| find_entry(grass, key).and_then(|v| v.trim().parse().ok()).unwrap_or(default);
+        let number = |key: &str, default: f32| grass.get(key).and_then(|v| v.trim().parse().ok()).unwrap_or(default);
         let list = |key: &str| -> Vec<f32> {
-            find_entry(grass, key)
-                .map(|v| v.split(',').filter_map(|n| n.trim().parse().ok()).collect())
-                .unwrap_or_default()
+            grass.get(key).map(|v| v.split(',').filter_map(|n| n.trim().parse().ok()).collect()).unwrap_or_default()
         };
         let grid = match list("grid")[..] {
             [x, y] if x >= 1.0 && y >= 1.0 => [x as u32, y as u32],
@@ -548,7 +533,7 @@ impl GrassFx {
             _ => None,
         };
         let groups = (0..)
-            .map_while(|n| find_entry(grass, &format!("group{n}")).map(|_| n))
+            .map_while(|n| grass.get(&format!("group{n}")).map(|_| n))
             .map(|n| GrassGroup {
                 chance: number(&format!("group{n}"), 0.0),
                 pieces: (0..)
@@ -566,15 +551,16 @@ impl GrassFx {
             })
             .collect();
         GrassFx {
-            whole_track: find_entry(grass, "whole_track").map(str::trim) == Some("1"),
-            texture: find_entry(grass, "texture").map(str::to_owned).filter(|t| !t.is_empty()),
+            whole_track: grass.get("whole_track").map(str::trim) == Some("1"),
+            texture: grass.get("texture").map(str::to_owned).filter(|t| !t.is_empty()),
             grid,
             base: number("base", 1.0),
             size: number("size", 0.0),
             groups,
             luminance,
             mask,
-            cover: find_entry(grass, "cover")
+            cover: grass
+                .get("cover")
                 .map(str::trim)
                 .filter(|c| !c.is_empty())
                 .zip(match list("cover_rect")[..] {
@@ -582,7 +568,8 @@ impl GrassFx {
                     _ => None,
                 })
                 .map(|(c, rect)| (c.to_owned(), rect)),
-            tint: find_entry(grass, "tint")
+            tint: grass
+                .get("tint")
                 .map(str::trim)
                 .filter(|t| !t.is_empty())
                 .map(|t| (t.to_owned(), number("tint_mix", 0.6).clamp(0.0, 1.0))),
@@ -593,8 +580,8 @@ impl GrassFx {
 
 impl Settings {
     fn parse(sections: &[ini::Section]) -> Result<Settings, String> {
-        let settings = find_section(sections, "SETTINGS").ok_or("settings.ini: no [SETTINGS]")?;
-        let sun_direction = find_entry(settings, "sunDirection").and_then(|v| match &decimal_floats(v)[..] {
+        let settings = ini::section(sections, "SETTINGS").ok_or("settings.ini: no [SETTINGS]")?;
+        let sun_direction = settings.get("sunDirection").and_then(|v| match &decimal_floats(v)[..] {
             &[x, y, z] => Some([x, y, z]),
             _ => None,
         });
@@ -691,7 +678,7 @@ fn float_prefix(s: &str) -> Option<usize> {
 
 impl Object {
     fn flag(entries: &ini::Section, key: &str) -> Option<bool> {
-        match find_entry(entries, key)? {
+        match entries.get(key)? {
             "0" => Some(false),
             "1" => Some(true),
             _ => None,
@@ -699,19 +686,19 @@ impl Object {
     }
 
     fn parse(index: usize, section: &ini::Section) -> Object {
-        let col_box = find_entry(section, "colBox").and_then(scan_col_box);
+        let col_box = section.get("colBox").and_then(scan_col_box);
         Object {
             index,
-            file: find_entry(section, "file").unwrap_or_default().to_owned(),
-            xform: find_entry(section, "xform").unwrap_or_default().to_owned(),
-            clone_count: find_entry(section, "cloneCount").and_then(|v| v.parse().ok()),
-            lod_in: find_entry(section, "LODIn").and_then(scan_float).map(f64::from),
-            lod_out: find_entry(section, "LODOut").and_then(scan_float).map(f64::from),
+            file: section.get("file").unwrap_or_default().to_owned(),
+            xform: section.get("xform").unwrap_or_default().to_owned(),
+            clone_count: section.get("cloneCount").and_then(|v| v.parse().ok()),
+            lod_in: section.get("LODIn").and_then(scan_float).map(f64::from),
+            lod_out: section.get("LODOut").and_then(scan_float).map(f64::from),
             visible: Self::flag(section, "Visible"),
             draw_instanced: Self::flag(section, "DrawInstanced"),
             moveable: Self::flag(section, "Moveable"),
             shadow_caster: Self::flag(section, "ShadowCaster"),
-            collision_model: find_entry(section, "CollisionModel").and_then(|v| v.parse().ok()),
+            collision_model: section.get("CollisionModel").and_then(|v| v.parse().ok()),
             collision_only: Self::flag(section, "CollisionOnly") == Some(true),
             sun_cascades: Self::flag(section, "SunCascades") != Some(false),
             instanced: Self::flag(section, "ReRbrInstanced") == Some(true),
@@ -721,10 +708,9 @@ impl Object {
     }
 
     fn parse_all(sections: &[ini::Section]) -> Result<Vec<Object>, String> {
-        let objects = find_section(sections, "OBJECTS").ok_or("objectlist.ini: no [OBJECTS]")?;
-        let count: usize =
-            find_entry(objects, "count").and_then(|v| v.parse().ok()).ok_or("objectlist.ini: bad count")?;
-        // By lowercase name, the first of a name as `find_section` takes it: a search per object was quadratic
+        let objects = ini::section(sections, "OBJECTS").ok_or("objectlist.ini: no [OBJECTS]")?;
+        let count: usize = objects.get("count").and_then(|v| v.parse().ok()).ok_or("objectlist.ini: bad count")?;
+        // By lowercase name, the first of a name as `ini::section` takes it: a search per object was quadratic
         // (Finland's 4.2 s, `notes/btb.md` "Load phases").
         let mut by_name = std::collections::HashMap::new();
         for s in sections {
@@ -781,13 +767,13 @@ pub struct Materials {
 
 impl Materials {
     fn parse(sections: &[ini::Section]) -> Result<Materials, String> {
-        let materials = find_section(sections, "MATERIALS").ok_or("materials.ini: no [MATERIALS]")?;
-        let count: usize =
-            find_entry(materials, "count").and_then(|v| v.parse().ok()).ok_or("materials.ini: bad count")?;
+        let materials = ini::section(sections, "MATERIALS").ok_or("materials.ini: no [MATERIALS]")?;
+        let count: usize = materials.get("count").and_then(|v| v.parse().ok()).ok_or("materials.ini: bad count")?;
         let mut names = Vec::with_capacity(count);
         for i in 0..count {
             names.push(
-                find_entry(materials, &format!("MAT_{i}"))
+                materials
+                    .get(&format!("MAT_{i}"))
                     .map(str::to_owned)
                     .ok_or_else(|| format!("materials.ini: no MAT_{i}"))?,
             );
@@ -795,14 +781,14 @@ impl Materials {
         let sections = names
             .iter()
             .map(|name| {
-                find_section(sections, name)
+                ini::section(sections, name)
                     .map(|s| Material {
                         name: name.clone(),
-                        effect: find_entry(s, "effectName").map(str::to_owned),
-                        technique: find_entry(s, "techniqueName").map(str::to_owned),
-                        ambient: find_entry(s, "ambient").map(decimal_floats).unwrap_or_default(),
-                        specular_power: find_entry(s, "SpecularPower").and_then(decimal_float),
-                        specular_color: find_entry(s, "SpecularColor").map(decimal_floats).unwrap_or_default(),
+                        effect: s.get("effectName").map(str::to_owned),
+                        technique: s.get("techniqueName").map(str::to_owned),
+                        ambient: s.get("ambient").map(decimal_floats).unwrap_or_default(),
+                        specular_power: s.get("SpecularPower").and_then(decimal_float),
+                        specular_color: s.get("SpecularColor").map(decimal_floats).unwrap_or_default(),
                         entries: s.entries.clone(),
                     })
                     .ok_or_else(|| format!("materials.ini: no [{name}]"))
@@ -828,16 +814,16 @@ pub struct SurfaceMaps {
 
 impl SurfaceMaps {
     fn parse(sections: &[ini::Section]) -> Result<SurfaceMaps, String> {
-        let header = find_section(sections, "MAPS").ok_or("mat.ini: no [MAPS]")?;
-        let count: usize = find_entry(header, "count").and_then(|v| v.parse().ok()).ok_or("mat.ini: bad count")?;
+        let header = ini::section(sections, "MAPS").ok_or("mat.ini: no [MAPS]")?;
+        let count: usize = header.get("count").and_then(|v| v.parse().ok()).ok_or("mat.ini: bad count")?;
         let mut out = SurfaceMaps { count, ..SurfaceMaps::default() };
         for i in 0..count {
-            let map = find_section(sections, &format!("MAP{i}"));
-            out.textures.push(map.and_then(|m| find_entry(m, "texture")).map(str::to_owned));
+            let map = ini::section(sections, &format!("MAP{i}"));
+            out.textures.push(map.and_then(|m| m.get("texture")).map(str::to_owned));
             let rows = |prefix: &str, under: [u8; 256]| {
                 let mut cells = under;
                 for row in 0..16 {
-                    if let Some(value) = map.and_then(|m| find_entry(m, &format!("{prefix}{row}"))) {
+                    if let Some(value) = map.and_then(|m| m.get(&format!("{prefix}{row}"))) {
                         cells[row * 16..(row + 1) * 16].copy_from_slice(&data_cells(value));
                     }
                 }
@@ -885,7 +871,7 @@ mod tests {
         let ini =
             "[SETTINGS]\nsunDirection=0,-1,0\n\n[ReRbrGrass]\ntexture=a.dds\ngrid=8, 3\nbase=4\nluminance=0.005,0.25\n\
                    group0=0\ngroup1=2\ngroup1_piece0=1,1,1,1,1\ngroup1_piece1=4,1,2,2,0.5,0.6,1.5\nsize=6.5\nmask=0.3,0.01\n";
-        let grass = GrassFx::parse(&rbr_formats::ini::parse(ini).unwrap()).unwrap();
+        let grass = GrassFx::parse(&ini::sections(ini)).unwrap();
         assert_eq!(
             (grass.texture.as_deref(), grass.grid, grass.base, grass.luminance, grass.size),
             (Some("a.dds"), [8, 3], 4.0, [0.005, 0.25], 6.5)
@@ -895,27 +881,24 @@ mod tests {
         // A piece without `SIZE_MULT` is drawn its size in cells.
         assert_eq!(grass.groups[1].pieces[0], GrassPiece { cell: [1, 1], size: [1, 1], chance: 1.0, mult: [1.0, 1.0] });
         assert_eq!(grass.groups[1].pieces[1], GrassPiece { cell: [4, 1], size: [2, 2], chance: 0.5, mult: [0.6, 1.5] });
-        assert!(GrassFx::parse(&rbr_formats::ini::parse("[SETTINGS]\n").unwrap()).is_none());
+        assert!(GrassFx::parse(&ini::sections("[SETTINGS]\n")).is_none());
         assert!(!grass.whole_track);
         let full = format!("{ini}whole_track=1\n[ReRbrGrass1]\nbase=2\n");
-        let full = GrassFx::parse(&rbr_formats::ini::parse(&full).unwrap()).unwrap();
+        let full = GrassFx::parse(&ini::sections(&full)).unwrap();
         assert!(full.whole_track && full.profiles[0].whole_track);
         assert_eq!(grass.cover, None);
         let covered = format!("{ini}cover=c.png\ncover_rect=-10,-20,30,40\n");
-        let covered = GrassFx::parse(&rbr_formats::ini::parse(&covered).unwrap()).unwrap();
+        let covered = GrassFx::parse(&ini::sections(&covered)).unwrap();
         assert_eq!(covered.cover, Some(("c.png".to_owned(), [-10.0, -20.0, 30.0, 40.0])));
         // Without its rectangle the cover is not one.
-        let bare = GrassFx::parse(&rbr_formats::ini::parse(&format!("{ini}cover=c.png\n")).unwrap()).unwrap();
+        let bare = GrassFx::parse(&ini::sections(&format!("{ini}cover=c.png\n"))).unwrap();
         assert_eq!(bare.cover, None);
         assert_eq!(covered.tint, None);
         let tinted = format!("{ini}tint=t.png\ntint_mix=0.4\n");
-        assert_eq!(
-            GrassFx::parse(&rbr_formats::ini::parse(&tinted).unwrap()).unwrap().tint,
-            Some(("t.png".to_owned(), 0.4))
-        );
+        assert_eq!(GrassFx::parse(&ini::sections(&tinted)).unwrap().tint, Some(("t.png".to_owned(), 0.4)));
         // A profile gives its numbers and keeps the rest.
         let ini = format!("{ini}\n[ReRbrGrass1]\nbase=1\nmask=-0.05,0.01\ngroup0=0\ngroup1=0.5\n");
-        let grass = GrassFx::parse(&rbr_formats::ini::parse(&ini).unwrap()).unwrap();
+        let grass = GrassFx::parse(&ini::sections(&ini)).unwrap();
         let profile = &grass.profiles[..];
         assert_eq!(
             (profile.len(), profile[0].base, profile[0].size, profile[0].mask),
@@ -928,14 +911,14 @@ mod tests {
 
     #[test]
     fn the_info_section_reads_the_stages_own_weathers() {
-        let info = |text: &str| TrackInfo::parse(&rbr_formats::ini::parse(text).unwrap()).unwrap();
+        let info = |text: &str| TrackInfo::parse(&ini::sections(text)).unwrap();
         let own = info("[INFO]\nname=a\nweather_good=41M_hazy_clear\nweather_bad= \n");
         assert_eq!((own.weather_good.as_deref(), own.weather_bad), (Some("41M_hazy_clear"), None));
     }
 
     #[test]
     fn the_info_section_reads_the_place_when_both_coordinates_are_given() {
-        let place = |text: &str| TrackInfo::parse(&rbr_formats::ini::parse(text).unwrap()).unwrap().place;
+        let place = |text: &str| TrackInfo::parse(&ini::sections(text)).unwrap().place;
         assert_eq!(place("[INFO]\nname=a\nlatitude=37.9033\nlongitude=-104.8217\n"), Some([37.9033, -104.8217]));
         assert_eq!(place("[INFO]\nname=a\nlatitude=37.9\n"), None);
     }
@@ -943,14 +926,14 @@ mod tests {
     #[test]
     fn the_air_section_reads_the_mist_and_north() {
         let ini = "[SETTINGS]\nsunDirection=0,-1,0\n\n[ReRbrAir]\nfog_color=0.7, 0.6, 0.5\naerosol=0.3\nreach=20\nmist=0.5\nsky_tint=0.4\nnorth=0, 0, 1\nsaturation=0.75\nexposure=1.1\nsun_tint=1.1, 1.0, 0.8\nsun_stops=0\ngrade=g.png\nclouds=partly\nclock=14:30\nday=290\n";
-        let air = Air::parse(&rbr_formats::ini::parse(ini).unwrap()).unwrap();
+        let air = Air::parse(&ini::sections(ini)).unwrap();
         assert_eq!(air.mist, Some(0.5));
         assert_eq!((air.sky_tint, air.north), (Some(0.4), Some([0.0, 0.0, 1.0])));
         assert_eq!((air.saturation, air.exposure, air.sun_tint), (Some(0.75), Some(1.1), Some([1.1, 1.0, 0.8])));
         assert_eq!(air.sun_stops, Some(0.0));
         assert_eq!(air.grade.as_deref(), Some("g.png"));
         assert_eq!((air.clouds.as_deref(), air.clock, air.day), (Some("partly"), Some(14.5), Some(290.0)));
-        assert!(Air::parse(&rbr_formats::ini::parse("[SETTINGS]\n").unwrap()).is_none());
+        assert!(Air::parse(&ini::sections("[SETTINGS]\n")).is_none());
     }
 
     #[test]
@@ -1003,7 +986,7 @@ mod tests {
     #[test]
     fn glued_section_headers_are_not_sections() {
         // `data15=...69[MAP1]` (no newline): `[MAP1]` is not a section, the row keeps its 69.
-        let sections = ini::parse("[MAPS]\ncount=2\n[MAP0]\ndata0=1\ndata15=69 69[MAP1]\ntexture=x\n").unwrap();
+        let sections = ini::sections("[MAPS]\ncount=2\n[MAP0]\ndata0=1\ndata15=69 69[MAP1]\ntexture=x\n");
         assert_eq!(sections.len(), 2);
         let maps = SurfaceMaps::parse(&sections).unwrap();
         assert_eq!(maps.count, 2);
@@ -1013,7 +996,7 @@ mod tests {
 
     #[test]
     fn damp_and_wet_rows_default_to_the_dry_ones() {
-        let sections = ini::parse("[MAPS]\ncount=1\n[MAP0]\ndata0=37 37\ndata1=1\ndamp0=38 38\nwet1=3\n").unwrap();
+        let sections = ini::sections("[MAPS]\ncount=1\n[MAP0]\ndata0=37 37\ndata1=1\ndamp0=38 38\nwet1=3\n");
         let maps = SurfaceMaps::parse(&sections).unwrap();
         assert_eq!([maps.maps[0][0], maps.maps[0][1], maps.maps[0][16]], [37, 37, 1]);
         assert_eq!([maps.damp[0][0], maps.damp[0][1], maps.damp[0][16]], [38, 38, 1]);
@@ -1022,24 +1005,23 @@ mod tests {
 
     #[test]
     fn first_section_and_first_key_win() {
-        let sections = ini::parse("[MAPS]\ncount=1\n[MAP0]\ndata0=1 1\ndata0=2 2\n[MAP0]\ndata0=3 3\n").unwrap();
+        let sections = ini::sections("[MAPS]\ncount=1\n[MAP0]\ndata0=1 1\ndata0=2 2\n[MAP0]\ndata0=3 3\n");
         let maps = SurfaceMaps::parse(&sections).unwrap();
         assert_eq!(maps.maps[0][0], 1);
     }
 
     #[test]
     fn ini_sections_are_first_match_case_insensitive() {
-        let sections = ini::parse("[SpAwN]\nM00=1\n").unwrap();
-        assert!(find_section(&sections, "spawn").is_some());
-        assert_eq!(find_entry(&sections[0], "m00"), Some("1"));
+        let sections = ini::sections("[SpAwN]\nM00=1\n");
+        assert!(ini::section(&sections, "spawn").is_some());
+        assert_eq!(sections[0].get("m00"), Some("1"));
     }
 
     #[test]
     fn pace_notes_stop_at_count() {
-        let sections = ini::parse(
+        let sections = ini::sections(
             "[PACENOTES]\ncount=1\n[P0]\ntype=21\ndistance=204.0017\nflag=0\n[P1]\ntype=13\ndistance=1\nflag=0\n",
-        )
-        .unwrap();
+        );
         let notes = PaceNotes::parse(&sections).unwrap();
         assert_eq!(notes.notes.len(), 1);
         assert_eq!((notes.notes[0].tag, notes.notes[0].flag), (21, 0));

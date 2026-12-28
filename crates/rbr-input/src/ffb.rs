@@ -107,7 +107,7 @@ impl Options {
     /// The `[ffb]` section of `text` (the launcher's settings file); the defaults for whatever it leaves out.
     pub fn parse(text: &str) -> Options {
         let mut out = Options::default();
-        let sections = rbr_formats::ini::parse(text).unwrap_or_default();
+        let sections = rbr_formats::ini::sections(text);
         let Some(section) = sections.iter().find(|s| s.name == "ffb") else {
             return out;
         };
@@ -256,7 +256,7 @@ pub const CARS_SECTION: &str = "ffb_cars";
 impl CarSensitivity {
     /// The cars' sensitivities in `text` (a whole settings file); a malformed line is left out.
     pub fn parse(text: &str) -> CarSensitivity {
-        let sections = rbr_formats::ini::parse(text).unwrap_or_default();
+        let sections = rbr_formats::ini::sections(text);
         let values = |value: &str| -> Option<[i32; 3]> {
             let values: Vec<i32> = value.split(',').map(|v| v.trim().parse().ok()).collect::<Option<_>>()?;
             values.try_into().ok()
@@ -560,7 +560,7 @@ pub const LOAD_SECTION: &str = "ffb_load";
 impl Loads {
     /// The loads in `text` (a whole settings file); a malformed line is left out.
     pub fn parse(text: &str) -> Loads {
-        let sections = rbr_formats::ini::parse(text).unwrap_or_default();
+        let sections = rbr_formats::ini::sections(text);
         let entry = |key: &str, value: &str| {
             let (car, surface) = key.rsplit_once(' ')?;
             let surface = SURFACES.iter().position(|s| *s == surface.trim())?;

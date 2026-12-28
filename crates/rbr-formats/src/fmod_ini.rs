@@ -76,7 +76,7 @@ pub struct Slot {
 /// Slot `slot`'s section of the ini `text` (`[Car05]` for 5; `[Car5]` reads too), when it has one. A volume that is
 /// missing, not a number or negative is 1.
 pub fn slot(text: &str, slot: u32) -> Option<Slot> {
-    let sections = ini::parse(text).ok()?;
+    let sections = ini::sections(text);
     let section = sections.iter().find(|s| {
         let digits = s.name.get(..3).filter(|p| p.eq_ignore_ascii_case("car")).and(s.name.get(3..));
         digits.and_then(|d| d.parse::<u32>().ok()) == Some(slot)

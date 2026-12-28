@@ -266,8 +266,7 @@ fn passes_and_lists_follow_class_and_opacity() {
 
 #[test]
 fn skip_reasons_follow_name_and_part() {
-    let parts = ini::parse("[e_wheel_gravel_lf]\r\nFaceBlock0_Shader = CarTire\r\nFaceBlock0_Material = m\r\n[e_light_lf]\r\nFaceBlock0_Shader = CarLight\r\nFaceBlock0_Material = m\r\nSwitch = true\r\nSwitchBox = light_lf\r\nPredicate = on\r\n[e_light_lf_off]\r\nFaceBlock0_Shader = CarLight\r\nFaceBlock0_Material = m\r\nSwitch = true\r\nSwitchBox = light_lf\r\nPredicate = off\r\n[e_box_off]\r\nFaceBlock0_Shader = CarLight\r\nFaceBlock0_Material = m\r\nSwitch = true\r\nSwitchBox = horn\r\nPredicate = off\r\n[e_sparewheelstrap_snow]\r\nFaceBlock0_Shader = CarTextureNoDirt\r\nFaceBlock0_Material = m\r\n[e_empty]\r\nSwitch = false\r\n[e_body]\r\nFaceBlock0_Shader = CarPaint\r\nFaceBlock0_Material = m\r\n")
-        .unwrap();
+    let parts = ini::sections("[e_wheel_gravel_lf]\r\nFaceBlock0_Shader = CarTire\r\nFaceBlock0_Material = m\r\n[e_light_lf]\r\nFaceBlock0_Shader = CarLight\r\nFaceBlock0_Material = m\r\nSwitch = true\r\nSwitchBox = light_lf\r\nPredicate = on\r\n[e_light_lf_off]\r\nFaceBlock0_Shader = CarLight\r\nFaceBlock0_Material = m\r\nSwitch = true\r\nSwitchBox = light_lf\r\nPredicate = off\r\n[e_box_off]\r\nFaceBlock0_Shader = CarLight\r\nFaceBlock0_Material = m\r\nSwitch = true\r\nSwitchBox = horn\r\nPredicate = off\r\n[e_sparewheelstrap_snow]\r\nFaceBlock0_Shader = CarTextureNoDirt\r\nFaceBlock0_Material = m\r\n[e_empty]\r\nSwitch = false\r\n[e_body]\r\nFaceBlock0_Shader = CarPaint\r\nFaceBlock0_Material = m\r\n");
     assert_eq!(part_for("ghost_external", &parts, SURFACE).unwrap_err(), Skip::Ghost);
     assert_eq!(part_for("texture_dirtmap", &parts, SURFACE).unwrap_err(), Skip::Overlay);
     assert_eq!(part_for("Plane_body", &parts, SURFACE).unwrap_err(), Skip::Plane);
@@ -350,7 +349,7 @@ fn a_set_draws_the_part_a_model_holds_once() {
 fn a_personal_camera_looking_out_the_side_is_not_taken() {
     let section = |pos: &str, target: &str| {
         let text = format!("[Cam_internal]\nPos = {pos}\nTarget = {target}\n");
-        ini::parse(&text).unwrap().remove(0)
+        ini::sections(&text).remove(0)
     };
     // The Porsche 911 GT3 RS (2010) RGT pack's: 60 degrees left.
     assert!(!looks_ahead(&section("-0.572096 0.787231 -0.881491", "3.9079 0.826193 -3.50321")));
@@ -358,7 +357,7 @@ fn a_personal_camera_looking_out_the_side_is_not_taken() {
     assert!(looks_ahead(&section("0.35 0.897231 -0.901491", "0.35 0.806193 -3.50321")));
     assert!(looks_ahead(&section("0 0.9 -0.9", "0.5 0.9 -3.5")));
     // Without a place, as it is.
-    assert!(looks_ahead(&ini::parse("[Cam_internal]\nFOV = 1\n").unwrap().remove(0)));
+    assert!(looks_ahead(&ini::sections("[Cam_internal]\nFOV = 1\n").remove(0)));
 }
 
 #[test]

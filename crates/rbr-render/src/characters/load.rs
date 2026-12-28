@@ -494,8 +494,7 @@ impl<'a> Assets<'a> {
     }
 
     fn ini(&self, dos_path: &str) -> Result<Vec<ini::Section>, String> {
-        let bytes = self.read(dos_path)?;
-        ini::parse(&String::from_utf8_lossy(&bytes)).map_err(|e| format!("{dos_path}: line {}: {}", e.line, e.message))
+        Ok(ini::sections(&String::from_utf8_lossy(&self.read(dos_path)?)))
     }
 
     /// A model `[sgs, ini, shaders ini]`, loaded once.

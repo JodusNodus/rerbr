@@ -9,6 +9,7 @@
 //! 12 bytes unread), and a 12 byte trailer. Positions are the tree scaled into `x, z` in -1..1 and `y` in 0..1;
 //! `tree.ini` `WIDTH` is its full width and `HEIGHT` its height, in metres at a `size` of 1.
 use rbr_btb_writer::trees::{self as shared, Placed, Prototype, SourcePart};
+use rbr_formats::ini;
 use rbr_formats::le::Reader;
 use std::collections::BTreeMap;
 use std::io::Read;
@@ -103,23 +104,15 @@ pub fn parse_list(text: &str) -> Vec<Tree> {
 /// The trees of every `[TREES]` list of the track's `extension` folder.
 pub fn read(root: &Path) -> Vec<Tree> {
     let mut trees = Vec::new();
-    for text in super::csp::inis(root) {
-        let mut in_trees = false;
-        for line in text.lines().map(str::trim) {
-            if line.starts_with('[') {
-                in_trees = line.to_uppercase().starts_with("[TREES]");
-            } else if let Some((key, value)) = line.split_once('=').filter(|_| in_trees) {
-                if !key.trim().to_uppercase().starts_with("LIST_") {
-                    continue;
-                }
-                let file = value.split(';').next().unwrap_or("").trim();
-                let path = ["extension/trees", "extension"]
-                    .iter()
-                    .find_map(|dir| super::stage::source_path(root, &format!("{dir}/{file}")).ok());
-                if let Some(text) = path.and_then(|p| std::fs::read(p).ok()) {
-                    trees.extend(parse_list(&String::from_utf8_lossy(&text)));
-                }
-            }
+    let sections = super::csp::sections(root);
+    let lists = sections.iter().filter(|s| s.name.eq_ignore_ascii_case("TREES")).flat_map(|s| &s.entries);
+    for (_, value) in lists.filter(|(key, _)| key.to_uppercase().starts_with("LIST_")) {
+        let file = ini::uncommented(value, &[";"]);
+        let path = ["extension/trees", "extension"]
+            .iter()
+            .find_map(|dir| super::stage::source_path(root, &format!("{dir}/{file}")).ok());
+        if let Some(text) = path.and_then(|p| std::fs::read(p).ok()) {
+            trees.extend(parse_list(&String::from_utf8_lossy(&text)));
         }
     }
     trees
@@ -189,11 +182,8 @@ pub fn prototype(path: &Path) -> Result<Prototype, String> {
         file.read_to_end(&mut bytes).map_err(|e| e.to_string())?;
         files.insert(file.name().map_err(|e| e.to_string())?.to_lowercase(), bytes);
     }
-    let ini = String::from_utf8_lossy(files.get("tree.ini").ok_or("no tree.ini")?).into_owned();
-    let sections = rbr_formats::ini::parse(&ini).map_err(|e| e.to_string())?;
-    let value = |section: &str, key: &str| {
-        sections.iter().find(|s| s.name.eq_ignore_ascii_case(section)).and_then(|s| s.get(key)).map(str::trim)
-    };
+    let sections = ini::sections(&String::from_utf8_lossy(files.get("tree.ini").ok_or("no tree.ini")?));
+    let value = |section: &str, key: &str| ini::section(&sections, section).and_then(|s| s.get(key));
     let number = |key: &str| value("BASIC", key).and_then(|v| v.parse::<f64>().ok()).filter(|v| *v > 0.);
     let (width, height) = number("WIDTH").zip(number("HEIGHT")).ok_or("tree.ini has no WIDTH and HEIGHT")?;
     let model = value("LOD_0", "MODEL").ok_or("tree.ini has no LOD_0 MODEL")?;

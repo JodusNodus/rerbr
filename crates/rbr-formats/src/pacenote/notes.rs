@@ -164,8 +164,7 @@ pub type Raw = (u32, u32, f64);
 /// The first `count` `[P<k>]` notes of a parsed note file, in file order (surplus `[P<k>]` sections past `count`, as in
 /// some BTB stages' folders, are not notes). Section names match ignoring case.
 pub fn raw(sections: &[ini::Section]) -> Result<Vec<Raw>, String> {
-    let find = |name: &str| sections.iter().find(|s| s.name.eq_ignore_ascii_case(name));
-    let count = find("PACENOTES")
+    let count = ini::section(sections, "PACENOTES")
         .and_then(|s| s.get("count"))
         .ok_or("no [PACENOTES] count")?
         .parse::<usize>()
@@ -175,7 +174,7 @@ pub fn raw(sections: &[ini::Section]) -> Result<Vec<Raw>, String> {
     let mut notes = Vec::new();
     for k in 0..count {
         let name = format!("P{k}");
-        let section = find(&name).ok_or_else(|| format!("no [{name}]"))?;
+        let section = ini::section(sections, &name).ok_or_else(|| format!("no [{name}]"))?;
         let word = |key: &str| -> Result<u32, String> {
             let v = section.get(key).ok_or_else(|| format!("[{name}] has no {key}"))?;
             v.parse::<i64>().map(|n| n as u32).map_err(|e| format!("[{name}] {key}: {e}"))
@@ -192,7 +191,7 @@ pub fn raw(sections: &[ini::Section]) -> Result<Vec<Raw>, String> {
 
 /// Parses a note file. Notes come back sorted by distance (the game sorts its list).
 pub fn parse(text: &str) -> Result<Vec<Note>, String> {
-    let mut notes: Vec<Note> = raw(&ini::parse(text).map_err(|e| e.to_string())?)?
+    let mut notes: Vec<Note> = raw(&ini::sections(text))?
         .into_iter()
         .map(|(kind, flags, distance)| Note { kind, flags, distance: distance as f32 })
         .collect();
@@ -231,11 +230,8 @@ pub fn named_file(notes: &[Note], call: u32) -> Option<String> {
 /// or absolute), else NGPCarMenu's default. `None` when it is not there or the feature is disabled.
 pub fn my_pacenotes_dir(root: &Path) -> Option<PathBuf> {
     let configured = stage_files::in_dir(root, "Plugins\\NGPCarMenu.ini")
-        .and_then(|path| std::fs::read(path).ok())
-        .and_then(|bytes| {
-            let sections = ini::parse(&String::from_utf8_lossy(&bytes)).ok()?;
-            sections.iter().find_map(|s| s.get("MyPacenotesPath")).map(str::to_owned)
-        });
+        .and_then(|path| ini::read(&path).ok())
+        .and_then(|sections| sections.iter().find_map(|s| s.get("MyPacenotesPath")).map(str::to_owned));
     let path = configured.unwrap_or_else(|| "Plugins\\NGPCarMenu\\MyPacenotes".to_owned());
     if path.eq_ignore_ascii_case("disabled") {
         return None;
@@ -320,10 +316,10 @@ mod tests {
         // BTB folders (`Kuri Bush 1`) hold more `[P<i>]` sections than `count`: the surplus are not notes.
         let text = "[PACENOTES]\ncount=2\n[P0]\ntype=22\ndistance=9.5\nflag=0\n[p1]\ntype=21\ndistance=1\nflag=4\n\
                     [P2]\ntype=13\ndistance=2\nflag=0\n";
-        let notes = raw(&ini::parse(text).unwrap()).unwrap();
+        let notes = raw(&ini::sections(text)).unwrap();
         assert_eq!(notes, [(22, 0, 9.5), (21, 4, 1.0)]);
         assert_eq!(parse(text).unwrap().iter().map(|n| n.kind).collect::<Vec<_>>(), [21, 22]);
-        assert_eq!(raw(&ini::parse(&write(&notes)).unwrap()).unwrap(), notes);
+        assert_eq!(raw(&ini::sections(&write(&notes))).unwrap(), notes);
     }
 
     #[test]
