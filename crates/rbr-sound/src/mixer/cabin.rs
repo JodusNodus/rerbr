@@ -248,12 +248,12 @@ struct Corner {
     left: f32,
 }
 
-/// The side a part plays on without the mixer's stage: the recordings are close to mono, so a wheel is only a little to
-/// its own.
+/// The side a part plays on without the mixer's stage: a wheel is only a little to its own, as a hit moves 1 to 2 dB to a
+/// side in the stereo recordings (`notes/sound.md`).
 pub(crate) fn side(source: Source) -> f32 {
     match source {
-        Source::Wheel(k) if k % 2 == 0 => -0.35,
-        Source::Wheel(_) => 0.35,
+        Source::Wheel(k) if k % 2 == 0 => -0.2,
+        Source::Wheel(_) => 0.2,
         _ => 0.0,
     }
 }

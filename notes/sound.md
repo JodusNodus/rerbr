@@ -133,7 +133,8 @@ cars' road and wind too; the tyre loops added it again, as loud as the engine fr
   hear it in other phases from 500 Hz up. 13 cabins recorded in true stereo (`width.py`) have their two sides alike by 0.98 0.95 0.81 0.67 0.64
   0.61 0.55 in the octaves from 125 Hz; ours were 0.99 1.00 0.99 0.98 0.96 0.94 0.95, now 0.99 1.00 0.89 0.62 0.67 0.59 0.49. Each ear keeps
   every note's level (echoes of random sign, tried first, leaned single bands 5 dB to a side); mono loses 3.3 dB at most at a note. Not
-  with positional sound, whose places do it.
+  with positional sound, whose places do it. A hit moves 1.1 to 1.7 dB to a side there (`moves.py`), ours 2.4 to 3.5, now 1.2 to 1.8
+  (`cabin::side`). From outside the clips are all but mono, as ours.
 - From outside (`mixer/open.rs`): 1.02 plays the engine at full level out to 40 m and nothing of the tyres past it, so a car hardly comes
   or goes. Past 7 m (the chase camera, which keeps its level) every part of the car falls by distance^0.8, the air takes the top off
   (4 kHz at 100 m), and thrown stones land where the car was, 0.45 s later on average. In 13 spectators' clips
