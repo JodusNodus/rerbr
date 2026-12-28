@@ -12,6 +12,7 @@ use rbr_car_spec::parts::DiffKind;
 use rbr_car_spec::Layout;
 use rbr_engine::{Inputs, Model};
 use rerbr_car_contract::CarControl;
+use rerbr_car_physics::defaults::STUB_INERTIA;
 use rerbr_car_physics::driveline::{pedal_for_fraction, BuiltDiff, DriveState, Driveline};
 
 /// An engine with nothing to remember: its torque by throttle, its drag by speed.
@@ -42,6 +43,8 @@ const CAGE: usize = 5;
 const SIDE: usize = 7;
 const WHEEL: usize = 11;
 const BODIES: usize = 15;
+/// What hangs free where a driveshaft broke, kg m2: heavier than a real stub, for the steps here.
+const STUB: f64 = 0.1;
 
 /// Every shaft a body, every mesh of gears a row `sum of c * speed = 0`.
 struct Machine {
@@ -73,7 +76,7 @@ impl Machine {
         // Next to the crank and the wheels the rest weighs nothing, but for the stub that hangs free.
         let mut inertia = [1e-4; BODIES];
         if let Some(i) = gone {
-            inertia[SIDE + i] = 0.1;
+            inertia[SIDE + i] = STUB;
         }
         inertia[CRANK] = f64::from(d.engine_inertia);
         inertia[WHEEL..].copy_from_slice(&wheels);
@@ -194,7 +197,7 @@ fn compare(d: &Driveline, drive: &Drive, gone: Option<usize>) -> Outcome {
     let (mut carrier, mut out) = ([0.0; 2], Outcome::default());
     let last = f64::from(d.final_drive);
     // A light shaft hanging free takes a softer grip to hold still.
-    let (stiff, grip) = if gone.is_some() { (2e3, 200.0) } else { (2e4, 4e3) };
+    let (stiff, grip) = if gone.is_some() { (6e3, 200.0) } else { (2e4, 4e3) };
     for step in 0..(drive.seconds / DT) as usize {
         let t = step as f64 * DT;
         let now = (drive.at)(t);
@@ -423,8 +426,8 @@ fn the_shafts_turn_as_separate_ones() {
     }
 }
 
-/// With a driveshaft gone a locked axle drives on the other wheel, as its shafts would. What the car leaves out is printed:
-/// plates with a preload pass twice that to the wheel that is left, and past an open centre differential nothing drives.
+/// With a driveshaft gone the wheels get what the locks hold against its stub: nothing past an open differential, twice
+/// their preload through plates, all of it through a locked one, what its slip shears through a viscous one.
 #[test]
 fn a_broken_driveshaft_leaves_what_the_locks_pass() {
     let pull = Drive {
@@ -439,11 +442,16 @@ fn a_broken_driveshaft_leaves_what_the_locks_pass() {
     for (car, mut d) in cars() {
         let gone = if d.layout == Layout::Fwd { 0 } else { 2 };
         d.fx.shaft_gone[gone] = true;
+        // The car's stub as heavy, by its share of the gearbox.
+        let driven = if d.layout == Layout::Awd { 4.0 } else { 2.0 };
+        d.gearbox_out_inertia = driven * (STUB as f32 - STUB_INERTIA);
         let r = compare(&d, &pull, Some(gone));
         let torque = r.end.map(|w| w.map(|w| w * 25.0 / pull.seconds));
-        eprintln!("{car}, wheel {gone} off: the wheels get {:.0?} N m, by the shafts {:.0?}", torque[0], torque[1]);
-        if d.diffs.iter().skip(1).all(|x| x.kind != DiffKind::TorqueBiasing) && d.layout == Layout::Rwd {
-            assert!(r.wheels < 0.05 + 0.005 * r.changed, "{car}: the wheels are {} rad/s off", r.wheels);
-        }
+        eprintln!(
+            "{car}, wheel {gone} off: the wheels get {:.0?} N m, by the shafts {:.0?}, the crank {:.2} rad/s off",
+            torque[0], torque[1], r.crank
+        );
+        assert!(r.wheels < 0.05 + 0.005 * r.changed, "{car}: the wheels are {} rad/s off", r.wheels);
+        assert!(r.crank < 1.6, "{car}: the crank is {} rad/s off", r.crank);
     }
 }

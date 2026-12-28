@@ -95,6 +95,9 @@ pub const CLUTCH_CAPACITY_FACTOR: f32 = 1.6;
 /// 15 % of pedal travel as the fully-engaged region a released pedal rests in. Shape medium, ends low.
 pub const CLUTCH_BITE_START: f32 = 0.55;
 pub const CLUTCH_BITE_END: f32 = 0.85;
+/// What a broken driveshaft leaves turning in the differential, kg m²: the side gear, the inner joint (about 1.5 kg at
+/// 35 mm) and a piece of the shaft. Guess: anything this light against a wheel's 1.5 does the same to the car.
+pub const STUB_INERTIA: f32 = 0.002;
 /// The engine dies when the clutch drags it under this share of its idle speed: a four-stroke cannot hold combustion
 /// much below half its idle (a starter turns an engine over at about 150-250 rpm, against idles of 700-1000 rpm), so
 /// a clutch dumped on held or heavy wheels kills it before it reaches a standstill. Guess (low: no measured stall

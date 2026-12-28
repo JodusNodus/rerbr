@@ -78,7 +78,7 @@ pub struct Driveline {
 /// as built: every field then leaves the drive as the core built it, to the bit.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DriveFx {
-    /// A driveshaft is gone: its wheel is off the drive (wheels `[LF, RF, LR, RR]`).
+    /// A driveshaft is gone: its wheel is off the drive, its stub still in the differential (wheels `[LF, RF, LR, RR]`).
     pub shaft_gone: [bool; 4],
     /// A folded wheel rubs in its arch (`solve::ARCH_RUB`).
     pub rubs: [bool; 4],
@@ -120,52 +120,11 @@ static OPEN_DIFF: BuiltDiff = BuiltDiff {
     viscous_exponent: 1.0,
 };
 
-/// The driven-wheel subsets by bit (wheel `i` is bit `i`), as the slices the step sums over.
-const SUBSETS: [&[usize]; 16] = [
-    &[],
-    &[0],
-    &[1],
-    &[0, 1],
-    &[2],
-    &[0, 2],
-    &[1, 2],
-    &[0, 1, 2],
-    &[3],
-    &[0, 3],
-    &[1, 3],
-    &[0, 1, 3],
-    &[2, 3],
-    &[0, 2, 3],
-    &[1, 2, 3],
-    &[0, 1, 2, 3],
-];
-
-#[derive(Clone, Copy)]
-struct DrivePath {
-    mask: usize,
-    capacity: f64,
-    rear: f64,
-}
-
-/// Carrier speed and drive impulse use the same weights (virtual work).
-fn axle_weights(mask: usize) -> [f64; 2] {
-    match mask & 3 {
-        1 => [1.0, 0.0],
-        2 => [0.0, 1.0],
-        3 => [0.5; 2],
-        _ => [0.0; 2],
-    }
-}
-
-impl DrivePath {
-    fn speed(self, w: [f64; 4]) -> f64 {
-        if self.capacity == 0.0 {
-            return 0.0;
-        }
-        let [a, b] = axle_weights(self.mask);
-        let [c, d] = axle_weights(self.mask >> 2);
-        (1.0 - self.rear) * (a * w[0] + b * w[1]) + self.rear * (c * w[2] + d * w[3])
-    }
+/// The speed the differentials' `ends` turn the gearbox output at, over the final drive: weighted as they share its
+/// torque (virtual work).
+fn carrier_speed(rear_share: f64, ends: [f64; 4]) -> f64 {
+    let [a, b, c, d] = ends;
+    (1.0 - rear_share) * (0.5 * a + 0.5 * b) + rear_share * (0.5 * c + 0.5 * d)
 }
 
 impl Driveline {
@@ -364,53 +323,45 @@ impl Driveline {
         }
     }
 
-    /// The wheels that take drive, as a bit each (wheel `i` is bit `i`): the layout's driven wheels, less those a
-    /// gone driveshaft cut off. A wheel whose shaft is gone takes none; the wheel on the other side of its axle takes
-    /// the axle's drive only through a locked differential: an open one gives torque to the side that resists
-    /// least, which is the side with no shaft, so the axle carries none (a locking differential's bias needs the
-    /// slow side's torque, which is none).
-    pub(super) fn live_mask(&self) -> usize {
-        let mut mask: usize = match self.layout {
-            Layout::Fwd => 0b0011,
-            Layout::Rwd => 0b1100,
-            Layout::Awd => 0b1111,
-        };
-        for (diff, wheels) in [(1, [0usize, 1]), (2, [2, 3])] {
-            let gone = wheels.map(|w| self.fx.shaft_gone[w]);
-            let locked = self.diff(diff).kind == DiffKind::Locked;
-            for (k, w) in wheels.into_iter().enumerate() {
-                if gone[k] || (gone[1 - k] && !locked) {
-                    mask &= !(1 << w);
-                }
-            }
+    /// Whether the layout drives wheel `i`.
+    fn drives(&self, i: usize) -> bool {
+        match self.layout {
+            Layout::Fwd => i < 2,
+            Layout::Rwd => i >= 2,
+            Layout::Awd => true,
         }
-        mask
     }
 
-    /// The wheels that take drive ([`Driveline::live_mask`]) as the slice the step sums over.
-    pub(super) fn live(&self) -> &'static [usize] {
-        SUBSETS[self.live_mask()]
+    /// Whether the driveshaft to the driven wheel `i` is gone. Its stub then turns in the wheel's place at the
+    /// differential, with next to nothing to push against: an open one spins it and leaves the axle's other wheel no
+    /// drive, a lock passes that wheel what it holds against the stub (twice the preload of plates).
+    fn stub(&self, i: usize) -> bool {
+        self.drives(i) && self.fx.shaft_gone[i]
     }
 
-    /// The available fraction of drive and its distribution among connected wheels.
-    /// A broken shaft on a locked axle leaves its partner the axle's whole share.
-    /// Losing an axle reduces capacity without changing the speed ratio of the survivor.
-    fn path(&self) -> DrivePath {
-        let mask = self.live_mask();
-        let split = match self.layout {
+    /// The driven wheels whose driveshafts hold.
+    pub(super) fn live(&self) -> impl Iterator<Item = usize> + '_ {
+        (0..4).filter(|&i| self.drives(i) && !self.fx.shaft_gone[i])
+    }
+
+    /// The gearbox output's inertia as each driven wheel has it, kg m².
+    pub(super) fn output_inertia(&self) -> f32 {
+        self.gearbox_out_inertia / if self.layout == Layout::Awd { 4.0 } else { 2.0 }
+    }
+
+    /// The share of the drive that goes to the rear axle.
+    fn rear_share(&self) -> f64 {
+        match self.layout {
             Layout::Fwd => 0.0,
             Layout::Rwd => 1.0,
             Layout::Awd => f64::from(self.rear_split),
-        };
-        let front = if mask & 3 != 0 { 1.0 - split } else { 0.0 };
-        let rear = if mask & 12 != 0 { split } else { 0.0 };
-        let capacity = front + rear;
-        DrivePath { mask, capacity, rear: if capacity > 0.0 { rear / capacity } else { 0.0 } }
+        }
     }
 
-    /// The gearbox output speed the clutch, shift blip and driver aids share, rad/s.
-    pub(crate) fn shaft_speed(&self, spins: &[f32; 4]) -> f32 {
-        self.path().speed(spins.map(f64::from)) as f32
+    /// The gearbox output speed the clutch, shift blip and driver aids share, rad/s, at the speeds of the axle
+    /// differentials' `ends` ([`DriveState::ends`]).
+    pub(crate) fn shaft_speed(&self, ends: &[f32; 4]) -> f32 {
+        carrier_speed(self.rear_share(), ends.map(f64::from)) as f32
     }
 
     /// The signed total ratio (gear × final drive) of `gear` (negative reverse).
@@ -478,25 +429,5 @@ mod tests {
         // Two-wheel drive: the undriven wheels carry no weight.
         let fwd = Driveline::build(&spec_with(Layout::Fwd, 0.9, rbr_car_spec::car::Source::Ac)).unwrap();
         near(fwd.shaft_speed(&[10.0, 20.0, 99.0, 99.0]), 15.0);
-    }
-
-    #[test]
-    fn shaft_speed_ignores_a_disconnected_axle() {
-        // Front-left driveshaft gone, front diff open: the whole front axle carries no drive, so
-        // the shaft speed is the rear wheels' mean, renormalized over their shares alone.
-        let mut d = awd(0.7);
-        d.fx.shaft_gone[0] = true;
-        let near = |got: f32, want: f32| assert!((got - want).abs() < 1e-4, "{got} vs {want}");
-        near(d.shaft_speed(&[100.0, 100.0, 10.0, 20.0]), 15.0);
-        // The same axle on a locked diff: the live front wheel carries the axle's 0.3 share.
-        d.diffs[1].kind = DiffKind::Locked;
-        near(d.shaft_speed(&[100.0, 20.0, 10.0, 30.0]), 20.0);
-    }
-
-    #[test]
-    fn shaft_speed_is_zero_when_no_wheel_takes_drive() {
-        let mut d = awd(0.7);
-        d.fx.shaft_gone = [true; 4];
-        assert_eq!(d.shaft_speed(&[10.0, 20.0, 30.0, 40.0]), 0.0);
     }
 }
