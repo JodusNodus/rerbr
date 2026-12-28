@@ -1107,6 +1107,12 @@ mod tests {
             let given = |flag: &str| words.iter().take_while(|w| *w != "--live").position(|w| w == flag);
             let value = |flag: &str| given(flag).map(|at| words[at + 1].as_str());
             let args = parse_args(words.clone().into_iter()).unwrap_or_else(|e| panic!("{name}: {e}"));
+            // A replay brings its drive's stage, car and live command itself.
+            if let Some(replay) = &args.replay {
+                assert_eq!(Some(replay.as_path()), value("--replay").map(Path::new), "{name}");
+                assert_eq!(args.volumes.list(), value("--volumes").unwrap(), "{name}");
+                continue;
+            }
             assert_eq!(args.stage.as_deref(), Some(words[0].as_str()), "{name}");
             assert_eq!(args.car.as_deref(), value("--car"), "{name}");
             let degrees = |flag| value(flag).map(|v| v.parse::<f32>().unwrap().to_radians());

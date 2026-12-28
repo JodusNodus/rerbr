@@ -1429,8 +1429,46 @@ mod tests {
         ),
     ];
 
-    /// A rally school lesson's command: `--school N` with car 5 on the lesson's stage, without the flags
-    /// `--school` refuses (tyre, setup, surface, championship, season row), and with the viewer's car.
+    /// The commands the other pages start, in the same file: a lesson, a championship's stage and a replay's export.
+    const OTHER_COMMANDS: [(&str, &str, Command); 3] = [
+        (
+            "school lesson",
+            "[launcher]\ncar = Mitsubishi Lancer Evo IX N4\nvolume = 0.75\nspatial_sound = headphones\nintercom = on\n\
+             hud_hide = inputs\nhud_show = trace\nhud_scale = 125\nhud_layout = dash:-40,0\nmirrors = off\n\
+             fullscreen = off\n",
+            |form| form.school_args(Lesson::new(2)?),
+        ),
+        (
+            "championship stage",
+            "[launcher]\ncar = Mitsubishi Lancer Evo IX N4\nngp_physics = {ngp}\nclouds = heavy\nwetness = wet\ntyre = 2\n\
+             start_time = night\ncockpit_lighting = low\nwet_roads = medium\nperf_log = on\nmax_fps = 120\n",
+            |form| {
+                form.championship_args(crate::championship_page::StageStart {
+                    map: 71,
+                    conditions: rbr_season::event::Conditions::Wet,
+                    clock: 16.5,
+                    tyre: 5,
+                    setup: rbr_gameplay::setup::SeasonSetup::Current,
+                    damage: rbr_season::config::Damage::Reduced,
+                    args: vec!["--championship".to_owned(), "rookie".to_owned()],
+                })
+            },
+        ),
+        (
+            "replay exported",
+            "[launcher]\nvolume = 0.75\nspatial_sound = headphones\nintercom = on\nsize = 1280x720\n",
+            |form| {
+                let (replay, video) = (form.here().join("replays/1-track.rrp"), form.here().join("videos/1.mp4"));
+                let video = Some((video.as_path(), (1920, 1080), 60));
+                let (spatial, volumes, intercom) = (form.spatial_sound, form.volumes, form.intercom);
+                Some(crate::replay_page::viewer_args(&replay, "chase", spatial, volumes, intercom, video))
+            },
+        ),
+    ];
+
+    /// A page's command, `None` with the reason in the status.
+    type Command = fn(&mut Form) -> Option<Vec<String>>;
+
     #[test]
     fn hdr_passes_the_levels_set_and_leaves_auto_to_the_display() {
         assert!(hdr_args(false, 240, 600).is_empty());
@@ -1439,6 +1477,8 @@ mod tests {
         assert_eq!(hdr_args(true, 0, 1000), ["--hdr", "--hdr-peak", "1000"]);
     }
 
+    /// A rally school lesson's command: `--school N` with car 5 on the lesson's stage, without the flags
+    /// `--school` refuses (tyre, setup, surface, championship, season row), and with the viewer's car.
     #[test]
     fn school_args_carry_the_lesson_without_its_refused_flags() {
         use rbr_school::Lesson;
@@ -2386,7 +2426,9 @@ mod tests {
         };
         let golden = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/testdata/commands.txt");
         let mut cases = Vec::new();
-        for (n, (name, text)) in COMMAND_CASES.into_iter().enumerate() {
+        let race: Command = |form| form.start_args(&mut CrtRand::srand(1234));
+        let races = COMMAND_CASES.map(|(name, text)| (name, text, race));
+        for (n, (name, text, command)) in races.into_iter().chain(OTHER_COMMANDS).enumerate() {
             let text = text.replace("{ngp}", &ngp).replace("{rsf}", &rsf);
             let here = crate::test_dir(&format!("command-case-{n}"));
             let settings = here.join(SETTINGS_FILE);
@@ -2394,8 +2436,7 @@ mod tests {
             let start = start(settings.clone(), Some(PathBuf::from(&data)), Some(PathBuf::from(&patch)));
             let mut form = load(&start, Settings::parse(&text)).unwrap();
             form.read_only = true;
-            let mut rand = CrtRand::srand(1234);
-            let args = form.start_args(&mut rand).unwrap_or_else(|| panic!("{name}: {}", form.status));
+            let args = command(&mut form).unwrap_or_else(|| panic!("{name}: {}", form.status));
             let env: Vec<String> = form.child_env().iter().map(|(k, v)| format!("{k}={}", v.display())).collect();
             let lines = env.into_iter().chain(args);
             let mut case: String = lines.map(|line| line + "\n").collect();

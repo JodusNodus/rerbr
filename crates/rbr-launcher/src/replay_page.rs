@@ -302,7 +302,7 @@ fn conditions(args: &[String]) -> (String, Option<String>) {
 
 /// Viewer options precede its saved live command, so replay expansion can override presentation settings.
 /// The volumes, what the player listens on and the intercom are the launcher's choice now, not the drive's.
-fn viewer_args(
+pub(crate) fn viewer_args(
     path: &Path,
     view: &str,
     spatial: Listening,

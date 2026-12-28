@@ -176,9 +176,20 @@ impl Form {
         Err(last)
     }
 
-    /// Starts a championship's stage like the Drive page's Start, on the itinerary's road and clock, the tyre and setup
-    /// picked, the championship's damage and the files `stage_start` named.
+    /// Starts a championship's stage ([`Form::championship_args`]).
     pub fn start_championship_stage(&mut self, start: StageStart) {
+        if let Some(args) = self.championship_args(start) {
+            self.spawn(args);
+        }
+        if self.child.is_none() {
+            self.championship.abort_stage_start();
+        }
+    }
+
+    /// The viewer command of a championship's stage, made like the Drive page's Start, on the itinerary's road and clock,
+    /// the tyre and setup picked, the championship's damage and the files `stage_start` named; `None` with the reason in
+    /// the status.
+    pub(crate) fn championship_args(&mut self, start: StageStart) -> Option<Vec<String>> {
         let StageStart { map, conditions, clock, tyre, setup, damage, args: mut extra } = start;
         // A recorded stage is driven on the season's own physics line: on another line it doesn't start
         // (a trial, practice that is not recorded, still does).
@@ -187,46 +198,33 @@ impl Form {
             None => self.championship_weather(map, conditions),
             Some(why) => Err(why),
         };
-        match weather {
-            Ok((stage, weather, off)) => {
-                self.map = self.catalog.map_index(map).unwrap_or(self.map);
-                self.validate_weather_row();
-                self.select_setup();
-                if let Err(e) = self.setup.choose(&setup) {
-                    eprintln!("launcher: setup {}: {e}; the stage keeps the current setup", setup.label());
-                }
-                // A championship stage is offered to the stage record and the personal best; a trial is practice.
-                if recorded {
-                    let saves = SaveDir::new(&self.records()).path.display().to_string();
-                    extra.extend([
-                        "--saves".to_owned(),
-                        saves,
-                        "--profile".to_owned(),
-                        self.championship.profile.clone(),
-                    ]);
-                }
-                if off {
-                    extra.extend(["--wetness".to_owned(), wetness_name(weather.wetness).to_owned()]);
-                }
-                let temperatures = self.championship_temperatures(map, conditions, clock);
-                extra.extend(temperature_args(temperatures, TyreStart::default()));
-                let damage = match damage {
-                    Damage::Off => DamageLevel::Off,
-                    Damage::Reduced => DamageLevel::Reduced,
-                    Damage::Realistic => DamageLevel::Realistic,
-                };
-                let options = RaceOptions { weather: Preset::Random, damage, ..self.options };
-                let chosen = std::mem::replace(&mut self.tyre, TyreChoice::Fixed(tyre));
-                if let Some(args) = self.launch_args(stage, options, weather, extra, clock_args(Some(minutes(clock)))) {
-                    self.spawn(args);
-                }
-                self.tyre = chosen;
-            }
-            Err(e) => self.status = e,
+        let (stage, weather, off) = weather.map_err(|e| self.status = e).ok()?;
+        self.map = self.catalog.map_index(map).unwrap_or(self.map);
+        self.validate_weather_row();
+        self.select_setup();
+        if let Err(e) = self.setup.choose(&setup) {
+            eprintln!("launcher: setup {}: {e}; the stage keeps the current setup", setup.label());
         }
-        if self.child.is_none() {
-            self.championship.abort_stage_start();
+        // A championship stage is offered to the stage record and the personal best; a trial is practice.
+        if recorded {
+            let saves = SaveDir::new(&self.records()).path.display().to_string();
+            extra.extend(["--saves".to_owned(), saves, "--profile".to_owned(), self.championship.profile.clone()]);
         }
+        if off {
+            extra.extend(["--wetness".to_owned(), wetness_name(weather.wetness).to_owned()]);
+        }
+        let temperatures = self.championship_temperatures(map, conditions, clock);
+        extra.extend(temperature_args(temperatures, TyreStart::default()));
+        let damage = match damage {
+            Damage::Off => DamageLevel::Off,
+            Damage::Reduced => DamageLevel::Reduced,
+            Damage::Realistic => DamageLevel::Realistic,
+        };
+        let options = RaceOptions { weather: Preset::Random, damage, ..self.options };
+        let chosen = std::mem::replace(&mut self.tyre, TyreChoice::Fixed(tyre));
+        let args = self.launch_args(stage, options, weather, extra, clock_args(Some(minutes(clock))));
+        self.tyre = chosen;
+        args
     }
 }
 
