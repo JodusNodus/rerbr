@@ -20,7 +20,7 @@ use joints::{accelerations, Frame, Hub, Joint, Moving, Part, Twist};
 use rbr_car_spec::car::{Aero, Car as SpecCar};
 use rbr_car_spec::parts::{AxleGeometry, AxleLink, SuspensionKind};
 use rbr_car_spec::{Downforce, Hardpoints, TrackRod, UpperArm};
-use rerbr_car_contract::{CarControl, CarPhysics, GroundHit, SurfaceRead, WorldQuery};
+use rerbr_car_contract::{Bump, CarControl, CarPhysics, GroundHit, Patch, SurfaceRead, WorldQuery};
 use rerbr_car_physics::support::{placed_pose, FlatPlane};
 use rerbr_car_physics::{BuildOptions, Car};
 
@@ -38,6 +38,12 @@ impl Waves {
         let k = std::f64::consts::TAU / self.length;
         self.height * ((k * y).sin() + (0.7 * k * (x + y) + 1.0).sin())
     }
+
+    fn slope(&self, x: f64, y: f64) -> [f64; 2] {
+        let k = std::f64::consts::TAU / self.length;
+        let across = 0.7 * k * (0.7 * k * (x + y) + 1.0).cos();
+        [across, k * (k * y).cos() + across].map(|s| self.height * s)
+    }
 }
 
 impl WorldQuery for Waves {
@@ -47,8 +53,9 @@ impl WorldQuery for Waves {
     fn surface(&self, tag: u32) -> SurfaceRead {
         FlatPlane.surface(tag)
     }
-    fn bump(&self, hit: &GroundHit) -> f32 {
-        self.at(f64::from(hit.point[0]), f64::from(hit.point[1])) as f32
+    fn bump(&self, hit: &GroundHit, _: &Patch) -> Bump {
+        let [x, y] = [hit.point[0], hit.point[1]].map(f64::from);
+        Bump { height: self.at(x, y) as f32, slope: self.slope(x, y).map(|s| s as f32) }
     }
 }
 
@@ -332,21 +339,27 @@ impl Bench {
                 out.off_place = out.off_place.max((read.centre.as_dvec3() - centre).length());
                 out.off_axle[i / 2] = out.off_axle[i / 2].max((read.spin_axis.as_dvec3() - axle).length());
                 let left = axle * f64::from(corner.side);
-                let ahead = left.cross(up).normalize();
-                let force = up * f64::from(r.load)
+                let [x, y] = [0, 1].map(|k| f64::from(car.ground_reads()[i][k]));
+                let [along, across] = self.world.slope(x, y);
+                let normal = DVec3::new(-along, -across, 1.0).normalize();
+                let from_ground =
+                    DVec3::from_array(pose.position.map(f64::from)) - DVec3::new(x, y, self.world.at(x, y));
+                let normal_height = from_ground.dot(normal);
+                let normal = to_iso(normal);
+                let ahead = left.cross(normal).normalize();
+                let force = normal * f64::from(r.load)
                     + ahead * f64::from(r.longitudinal_force)
-                    + up.cross(ahead) * f64::from(r.lateral_force);
-                // The road at the patch, under the hub; the steering takes it at the wheel's own lowest point.
-                let hit = car.ground_reads()[i].map(f64::from);
-                let height = f64::from(pose.position[2]) + centre.dot(up) - self.world.at(hit[0], hit[1]);
-                let aligning = up * f64::from(r.aligning_moment);
+                    + normal.cross(ahead) * f64::from(r.lateral_force);
+                // The road at the patch, square under the hub; the steering takes it at the wheel's own lowest point.
+                let height = normal_height + centre.dot(normal);
+                let aligning = normal * f64::from(r.aligning_moment);
                 let at = |down: DVec3| {
                     let wrench = frame.wrench(centre + down * height, force);
                     Twist { w: wrench.w + aligning, ..wrench }
                 };
-                let on_wheel = at(-up);
+                let on_wheel = at(-normal);
                 road = road.plus(on_wheel);
-                felt = felt.plus(at((left * left.dot(up) - up).normalize()));
+                felt = felt.plus(at((left * left.dot(normal) - normal).normalize()));
                 // The wheel turns freely on its axle: what the road does about that goes to its spin, and what else turns
                 // it is its brake, held by the carrier, or its shaft, held by the body or a live axle's final drive.
                 let spin = f64::from(corner.wheel_inertia) * f64::from(r.spin);
@@ -355,7 +368,7 @@ impl Bench {
                 let turned = f64::from(corner.wheel_inertia) * spun[i]
                     + f64::from(r.longitudinal_force) * f64::from(car.rolling_radius(i))
                     + rolling;
-                let about = left.dot((-up * height).cross(force) + aligning);
+                let about = left.dot((-normal * height).cross(force) + aligning);
                 free.w -= left * about;
                 let speed = f64::from(r.spin).abs();
                 let brake = if speed > 1.0 { f64::from(work[i]) / (speed * dt) } else { -turned };
