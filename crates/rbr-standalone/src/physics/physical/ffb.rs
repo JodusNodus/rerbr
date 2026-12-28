@@ -1,6 +1,5 @@
 //! The physical car's force feedback: the wheel's torque from the front tyres about their steering axes, in NGP's units.
 
-use rbr_recording::realtime::{FORCE_SHAFTS, FORCE_SPIN};
 use rerbr_car_contract::CarPhysics;
 
 use super::car::Physical;
@@ -31,10 +30,10 @@ impl Physical {
         self.ffb_sensitivity = Some(sensitivity);
     }
 
-    /// The parts on trial in the force from here on, `rbr_recording::realtime::FORCE_PARTS`' bits; none by default. The
-    /// car drives the same with any of them.
-    pub fn set_ffb_parts(&mut self, bits: u32) {
-        self.ffb_parts = bits;
+    /// What the drive shafts and brakes do to the steering in the force from here on, a trial; not by default. The car
+    /// drives the same with it.
+    pub fn set_ffb_shafts(&mut self, on: bool) {
+        self.ffb_shafts = on;
     }
 
     /// The force the wheel gets, in [-1, 1] before the player's settings: the front tyres' torque
@@ -46,12 +45,11 @@ impl Physical {
         rbr_world::ffb_curve::curve(self.wheel_torque(), false, sensitivity)
     }
 
-    /// The front tyres' torque before the curve, in its units, with the parts on trial that are on (0 without
-    /// [`Physical::set_ffb`]).
+    /// The front tyres' torque before the curve, in its units, with the drive shafts' when they are on
+    /// (0 without [`Physical::set_ffb`]).
     pub fn wheel_torque(&self) -> f32 {
-        let on = |bit: u32, part: f32| if self.ffb_parts & bit != 0 { part } else { 0.0 };
-        let [shafts, spin] = self.car.steer_bearing();
-        let torque = self.car.steering().steering_torque + on(FORCE_SHAFTS, shafts) + on(FORCE_SPIN, spin);
+        let shafts = if self.ffb_shafts { self.car.steer_shafts() } else { 0.0 };
+        let torque = self.car.steering().steering_torque + shafts;
         self.ffb_sensitivity.map_or(0.0, |_| column_torque(torque))
     }
 }

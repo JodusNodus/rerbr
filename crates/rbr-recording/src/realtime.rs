@@ -33,23 +33,14 @@ pub const RESTART: [u8; 4] = *b"RTS1";
 /// FORCE (the pause menu's Force feedback page): the wheel's force model from the next frame on, in the sequence
 /// number's bits, the payload ignored: [`FORCE_TYRES`] the force from the front tyres in place of NGP's, with
 /// [`FORCE_SURFACE`] the road's texture (`rbr-standalone --ffb-tyres`, `--ffb-surface`); bit 2 (the retired fixed
-/// or own levers' switch) is unused; [`FORCE_PARTS`] on the physical car. What the wheel gets only: the physics and the
+/// or own levers' switch) is unused; [`FORCE_SHAFTS`] on the physical car. What the wheel gets only: the physics and the
 /// frame log do not change.
 pub const FORCE: [u8; 4] = *b"RTW1";
 pub const FORCE_TYRES: u32 = 1;
 pub const FORCE_SURFACE: u32 = 4;
-/// Trials on the physical car's force, as `rbr-standalone --ffb-parts` names them: what its drive shafts and brakes, and
-/// its front wheels' spin, do to the steering.
+/// A trial on the physical car's force (`rbr-standalone --ffb-parts shafts`): what its drive shafts and brakes do to the
+/// steering.
 pub const FORCE_SHAFTS: u32 = 8;
-pub const FORCE_SPIN: u32 = 16;
-pub const FORCE_PARTS: [(&str, u32); 2] = [("shafts", FORCE_SHAFTS), ("spin", FORCE_SPIN)];
-
-/// The bits of `names`, a list of [`FORCE_PARTS`] by commas; None with a name that is none of them.
-pub fn force_parts(names: &str) -> Option<u32> {
-    let bit = |name: &str| FORCE_PARTS.iter().find(|(n, _)| *n == name).map(|(_, bit)| bit);
-    names.split(',').try_fold(0, |bits, name| Some(bits | bit(name)?))
-}
-
 /// Bytes of a viewer's message.
 pub const MESSAGE_BYTES: usize = 8 + CONTROL_BYTES;
 
@@ -203,11 +194,6 @@ mod tests {
         let force = Message { tag: FORCE, seq: FORCE_TYRES | FORCE_SURFACE, payload: [0; CONTROL_BYTES] };
         assert_eq!(Message::read(&force.to_bytes()), Ok(force));
         assert!(Message::read(&[0; MESSAGE_BYTES]).is_err());
-        assert_eq!(force_parts("shafts,spin"), Some(FORCE_SHAFTS | FORCE_SPIN));
-        assert_eq!(
-            (force_parts("spin"), force_parts("shafts,"), force_parts("wheels")),
-            (Some(FORCE_SPIN), None, None)
-        );
         let mut control = [0; CONTROL_BYTES];
         control[16..20].copy_from_slice(&(-0.25f32).to_le_bytes());
         let step = Step { step: 9, seq: 7, force: 0.5, control };

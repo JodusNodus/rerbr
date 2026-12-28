@@ -470,8 +470,8 @@ struct Report {
     /// The steering torque against the road's part of the joints', and against the whole of it, FFB units.
     steering: Row,
     causes: [f64; 4],
-    /// The wheels' bearings on the steering ([`Car::steer_bearing`]) against the joints': turning freely, and their spin.
-    bearing: [Row; 2],
+    /// The drive shafts and brakes on the steering ([`Car::steer_shafts`]) against the joints'.
+    shafts: Row,
     off_place: f64,
     off_axle: [f64; 2],
 }
@@ -516,7 +516,7 @@ fn compare(spec: &SpecCar, drive: &Drive) -> Report {
         let mut last = (travels(&bench.car), spins(&bench.car));
         let (mut ours, mut alike, mut whole) = (Read::default(), Read::default(), Read::default());
         let (mut first, mut rates, mut road) = ([0.0; 4], [0.0; 4], 0.0);
-        let mut bearing = [[0.0; 2]; 2];
+        let mut shafts = [0.0; 2];
         let share = 1.0 / STEPS as f64;
         for step in 0..=STEPS {
             run(&mut bench.car, FINE, 1);
@@ -542,10 +542,8 @@ fn compare(spec: &SpecCar, drive: &Drive) -> Report {
             let joined = bench.joints(dt, rates, spun, false);
             whole.add(&joined.read, share);
             road += joined.felt * share;
-            for (k, x) in bench.car.steer_bearing().into_iter().enumerate() {
-                bearing[k][0] += f64::from(x) * share;
-                bearing[k][1] += joined.causes[1 + 2 * k] * share;
-            }
+            shafts[0] += f64::from(bench.car.steer_shafts()) * share;
+            shafts[1] += joined.causes[1] * share;
             out.off_place = out.off_place.max(joined.off_place);
             out.off_axle = std::array::from_fn(|k| out.off_axle[k].max(joined.off_axle[k]));
             out.causes = std::array::from_fn(|k| out.causes[k] + joined.causes[k] * joined.causes[k] * share);
@@ -574,12 +572,10 @@ fn compare(spec: &SpecCar, drive: &Drive) -> Report {
             add(row, ours_n[k], alike_n[k], whole_n[k]);
         }
         add(&mut out.steering, ours.steering, road, whole.steering);
-        for (row, [x, joints]) in out.bearing.iter_mut().zip(bearing) {
-            add(row, x, joints, joints);
-        }
+        add(&mut out.shafts, shafts[0], shafts[1], shafts[1]);
     }
     let mean = |x: f64| (x / WINDOWS as f64).sqrt();
-    for row in out.rows.iter_mut().chain([&mut out.steering]).chain(&mut out.bearing) {
+    for row in out.rows.iter_mut().chain([&mut out.steering, &mut out.shafts]) {
         *row = Row { size: mean(row.size), alike: mean(row.alike), whole: mean(row.whole) };
     }
     out.causes = out.causes.map(mean);
@@ -598,8 +594,7 @@ fn check(name: &str, spec: SpecCar, axles: [f64; 2]) {
             drive.name, r.off_place, r.off_axle[0], r.off_axle[1]
         );
         eprintln!("  {:10} {:>8} {:>7} {:>7}", "", "size", "alike", "whole");
-        let steering = [(&"steering", &r.steering), (&"  bearings", &r.bearing[0]), (&"  spin", &r.bearing[1])];
-        for (n, row) in NAMES.iter().zip(&r.rows).chain(steering) {
+        for (n, row) in NAMES.iter().zip(&r.rows).chain([(&"steering", &r.steering), (&"  shafts", &r.shafts)]) {
             eprintln!("  {n:10} {:8.1} {:7.2} {:7.2}", row.size, row.alike, row.whole);
         }
         let [road, free, hubs, gyro] = r.causes;
@@ -612,9 +607,7 @@ fn check(name: &str, spec: SpecCar, axles: [f64; 2]) {
             assert!(row.size > 2.0 * row.alike && row.alike < limit, "{n}: {} off", row.alike);
         }
         assert!(r.steering.alike < 0.05 + 0.005 * r.steering.size, "the steering is {} off", r.steering.alike);
-        for row in &r.bearing {
-            assert!(row.alike < 0.05 + 0.01 * row.size, "a bearing's part of the steering is {} off", row.alike);
-        }
+        assert!(r.shafts.alike < 0.05 + 0.01 * r.shafts.size, "the shafts' steering is {} off", r.shafts.alike);
     }
 }
 

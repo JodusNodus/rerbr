@@ -118,8 +118,8 @@ struct WheelState {
     /// Column contributions in FFB units (2π times N·m at the rim), positive right:
     /// aligning moment, lateral force, longitudinal force, normal load and the obstacles' push.
     steer_parts: [f32; 5],
-    /// What a front wheel's bearing does to the column beside those, same units ([`Car::steer_bearing`]).
-    steer_bearing: [f32; 2],
+    /// What a front wheel's drive shaft and brake do to the column beside those, same units ([`Car::steer_shafts`]).
+    steer_shafts: f32,
     /// The ground ray's hit this step, world (research read, [`Car::ground_reads`]): the point and the normal.
     ground: [f32; 6],
     /// The tyre's lateral force (positive leftward) and the contact's forward speed, for the reads.
@@ -288,12 +288,11 @@ impl Car {
         std::array::from_fn(|i| self.wheels[i].steer_parts)
     }
 
-    /// What the front wheels' turning on their bearings does to the column, in [`CarPhysics::steering`]'s units, both
-    /// wheels together; not in the steering torque, which takes each wheel as fixed to its knuckle. First what its brake
-    /// does not hold of the road's torque about the axle: a drive shaft holds that, or the wheel gathers speed. Then the
-    /// wheel's spin, as its axle tilts and turns.
-    pub fn steer_bearing(&self) -> [f32; 2] {
-        std::array::from_fn(|k| self.wheels[0].steer_bearing[k] + self.wheels[1].steer_bearing[k])
+    /// What the front wheels' drive shafts and brakes do to the column, in [`CarPhysics::steering`]'s units, both wheels
+    /// together; not in the steering torque, which takes each wheel as fixed to its knuckle: what its brake does not hold
+    /// of the road's torque about the axle, which a drive shaft holds, or the wheel gathers speed.
+    pub fn steer_shafts(&self) -> f32 {
+        self.wheels[0].steer_shafts + self.wheels[1].steer_shafts
     }
 
     /// Each wheel's ground ray hit of the last step, world: point and normal (research tooling), 0 with no hit.
