@@ -428,14 +428,15 @@ impl<'a> Live<'a> {
 
     /// The wheel's force model from the next frame on, from the pause menu's FORCE (`rbr_recording::realtime::FORCE`'s bits): NGP's,
     /// or the front tyres' with the command's texture weight ([`Live::set_ffb_tyres`]). The physical car's is always its
-    /// tyres', with the parts on trial the bits have on ([`Physical::set_ffb_parts`]).
+    /// tyres', with the drive shafts' or not ([`Physical::set_ffb_shafts`]).
     pub fn set_ffb_model(&mut self, bits: u32) {
-        use rbr_recording::realtime::{FORCE_PARTS, FORCE_SURFACE, FORCE_TYRES};
+        use rbr_recording::realtime::{FORCE_SHAFTS, FORCE_SURFACE, FORCE_TYRES};
         let on = |bit: u32| bits & bit != 0;
         if let Some(car) = &mut self.physical {
-            let parts: Vec<&str> = FORCE_PARTS.iter().filter(|(_, bit)| on(*bit)).map(|(name, _)| *name).collect();
-            car.set_ffb_parts(FORCE_PARTS.iter().fold(0, |all, (_, bit)| all | bits & bit));
-            eprintln!("rbr-standalone: the wheel's force from the next frame: from the tyres, with {parts:?}");
+            let shafts = on(FORCE_SHAFTS);
+            car.set_ffb_shafts(shafts);
+            let with = if shafts { "with" } else { "without" };
+            eprintln!("rbr-standalone: the wheel's force from the next frame: from the tyres, {with} the drive shafts");
             return;
         }
         let tyres = on(FORCE_TYRES);

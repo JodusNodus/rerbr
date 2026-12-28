@@ -2033,12 +2033,9 @@ fn the_physical_car_s_force_takes_the_wheel_settings() {
         let force = drive(&mut live, &left, 360);
         assert!(force > 0.05, "a turn gives the wheel a force: {force}");
         let turned = live.wheel_force();
-        // The menu's parts on trial change it, and off again leave it.
-        use rbr_recording::realtime::{FORCE_SHAFTS, FORCE_SPIN};
-        for part in [FORCE_SHAFTS, FORCE_SPIN] {
-            live.set_ffb_model(part);
-            assert_ne!(live.wheel_force(), turned);
-        }
+        // The menu's drive shafts change it, and off again leave it.
+        live.set_ffb_model(rbr_recording::realtime::FORCE_SHAFTS);
+        assert_ne!(live.wheel_force(), turned);
         live.set_ffb_model(0);
         assert_eq!(live.wheel_force(), turned);
         use rbr_gameplay::ffb::{magnitude, Settings};

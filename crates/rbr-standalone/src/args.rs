@@ -162,9 +162,10 @@ pub struct Args {
     /// force from the tyres at weight `W`, 0 to 3 (`surface_ffb.rs`); read and ignored by our physical car, whose force
     /// has the road's bumps already.
     pub ffb_surface: Option<f32>,
-    /// `--ffb-parts NAMES` (with `--physics physical`, trials): the parts of its force that are on
-    /// (`rbr_recording::realtime::FORCE_PARTS`' bits; `Physical::set_ffb_parts`).
-    pub ffb_parts: u32,
+    /// `--ffb-parts shafts` (with `--physics physical`, a trial): what the drive shafts and brakes do to the steering is
+    /// in its force (`Physical::set_ffb_shafts`). `spin` and `column`, trials of 2026-12-28 since removed, are read for
+    /// the replays that name them and do nothing.
+    pub ffb_shafts: bool,
     /// `--stick-steering RISE,FALL,CURVE,FADE,FADE_SPEED_MPS,SLIP_ANGLE` (an older replay's: the first three) and
     /// `--key-steering RISE,FALL` (with `--live`): ours for a gamepad stick and the keys beside the filter's grid
     /// (`rbr_gameplay::steering`); a replay's header keeps them.
@@ -310,7 +311,7 @@ pub const USAGE: &str = "usage: rbr-standalone --recording X --stage NAME --boot
        rbr-standalone --autopilot OUT --boot [--car N] [WEATHER] --stage NAME [--steps N] [--top-speed M/S] [--aim X,Y[,COAST]] [--flat-out [--drive-slip K (the start holds wheel slip K; with --clutch-help off by the clutch off the line)]] [--brake-from M/S [--brake-pedal P | --brake-slip K | --brake-abs K] [--brake-hold S] [--brake-declutch (with --clutch-help off)] [--brake-throttle T]] [--circle X,Y,R [--circle-ramp RATE] [--circle-past T]] [--plan LAT,BRAKE (the speed plan's m/s²)] [--speed-zone FROM,TO,SPEED (m of driveline held at SPEED m/s whatever its curves; may repeat)] [--race LAT,BRAKE,SLIP (race driving at the car's m/s² and braking slip)] [--manoeuvre KIND,KMH,AMP[,EXTRA] (on a pad stage, a handling manoeuvre: open loop, or catch, a slide a driver with reaction time EXTRA s recovers)] [--trace-speed FILE [--trace-wheels]] [--steer-breakdown FILE] [--tyre-probe FILE [--tyre-probe-every N]] [--tyre-image FILE [--tyre-image-step N]] [--data DIR]
        --stage pad-tarmac|pad-gravel|pad-snow|pad-ID (a generated flat pad of one material) behaves as --stage <prepared> --btb 41 --surface <the pad's>; an explicit --surface still wins
        --stage NAME can be --stage-dir FOLDER or --rsf-stage ID [--rsf-root DIR] (a RallySimFans stage)
-       with --live: [--frames-out FILE | --frames FILE|- [--frames-out NEW_FILE] | --replay-out FILE | --replay FILE [--replay-pace clock|free] [--replay-trace FILE]] [--pilot autopilot|RECORDING] [--saves DIR] [--profile NAME] [--start-time H:MM] [--telemetry-udp ADDR:PORT (NGP's UDP telemetry packet, from our own car's state with --physics physical; none during --replay)] [--simhub ADDR:PORT (SimHub's External Sim packet; none during --replay)] [--ffb-tyres MM (a trial: the wheel's force from the front tyres' aligning moment and lateral force with each front wheel's mechanical trail from NGP's steering geometry at each step, as AC EVO's; MM mm, 0 to 100, is ignored by the physical car, whose tyres' force is about its own steering lines; tyre_ffb.rs)] [--ffb-surface W (with --ffb-tyres, a trial: the road's texture, the front wheels' braking, drive and vertical forces about the steering axis (NGP's, or our physical car's) plus a synthetic sub-mesh profile, at 5-30 Hz, at weight W, 0 to 3; surface_ffb.rs)] [--ffb-parts shafts,spin (with --physics physical, trials, headless too: what the drive shafts and brakes, and the front wheels' spin, do to the steering; either or both)] [--stick-steering RISE,FALL,CURVE[,FADE,FADE_SPEED_MPS,SLIP_ANGLE]] [--key-steering RISE,FALL (ours for a gamepad stick and the keys; rbr_gameplay::steering)]
+       with --live: [--frames-out FILE | --frames FILE|- [--frames-out NEW_FILE] | --replay-out FILE | --replay FILE [--replay-pace clock|free] [--replay-trace FILE]] [--pilot autopilot|RECORDING] [--saves DIR] [--profile NAME] [--start-time H:MM] [--telemetry-udp ADDR:PORT (NGP's UDP telemetry packet, from our own car's state with --physics physical; none during --replay)] [--simhub ADDR:PORT (SimHub's External Sim packet; none during --replay)] [--ffb-tyres MM (a trial: the wheel's force from the front tyres' aligning moment and lateral force with each front wheel's mechanical trail from NGP's steering geometry at each step, as AC EVO's; MM mm, 0 to 100, is ignored by the physical car, whose tyres' force is about its own steering lines; tyre_ffb.rs)] [--ffb-surface W (with --ffb-tyres, a trial: the road's texture, the front wheels' braking, drive and vertical forces about the steering axis (NGP's, or our physical car's) plus a synthetic sub-mesh profile, at 5-30 Hz, at weight W, 0 to 3; surface_ffb.rs)] [--ffb-parts shafts (with --physics physical, a trial, headless too: what the drive shafts and brakes do to the steering)] [--stick-steering RISE,FALL,CURVE[,FADE,FADE_SPEED_MPS,SLIP_ANGLE]] [--key-steering RISE,FALL (ours for a gamepad stick and the keys; rbr_gameplay::steering)]
        a championship stage (with --boot): [--rally-next stage|service|end] [--damage-in FILE] [--damage-out FILE] [--result-out FILE]
        --car-tests (with --boot on a pad stage, pad-tarmac by default): the closeness tests for --car-pack PATH --car-model FILE or the RSF survey (pack directories or zips in RBR_CAR_PACKS, else RBR_RSF/rsfdata/cars), NGP through the contract and the physical car from its spec, writing car-tests.csv, brake-lock.csv, brake-turn.csv for pedal trials and a markdown summary to --out DIR (default /tmp/rerbr-car-tests) [--ct-cars NAME,...] [--ct-spec FILE (our car's spec file in place of each pack's own)] [--ct-tests rest,accel,top,brake,coast,circle,roll,step,lift,brake-turn,trail,trail-hb,trail-cl,trail-ds,trail-st,trail-x,trail-bt,trail-btst,pedal-sweep,stage (stage: Playground after scripts/playground-stage.sh, RBR_CT_STAGES=504,345,615 for RSF, up to 5 km under the autopilot, --top-speed M/S limits both drivers, the slice-4 cars unless --ct-cars)] [--ct-world stage|flat] [--ct-pairing plain (the only pairing)] [--ct-noise N (perturbed NGP runs per test, default 8)] [--ct-tyre catalogue|brush-default (our tyre, default catalogue)] [--ct-engine curve|realistic (our car's engine, default curve)] [--ct-step SECONDS (our car's step in the pad tests, default 0.007)]
        -V, --version prints the version
@@ -487,8 +488,10 @@ pub(crate) fn parse(
                 args.ffb_surface = Some(w.ok_or(format!("--ffb-surface {value}: a weight, 0 to 3"))?)
             }
             "--ffb-parts" => {
-                args.ffb_parts = rbr_recording::realtime::force_parts(&value)
-                    .ok_or(format!("--ffb-parts {value}: shafts or spin, by commas"))?
+                if value.split(',').any(|part| !["shafts", "spin", "column"].contains(&part)) {
+                    return Err(format!("--ffb-parts {value}: shafts"));
+                }
+                args.ffb_shafts = value.split(',').any(|part| part == "shafts")
             }
             "--ffb-sensitivity" => {
                 args.ffb_sensitivity =
@@ -774,7 +777,7 @@ pub(crate) fn parse(
     if args.ffb_surface.is_some() && args.ffb_tyres.is_none() && !args.physics.is_physical() {
         return Err("--ffb-surface needs --ffb-tyres".into());
     }
-    if args.ffb_parts != 0 && !args.physics.is_physical() {
+    if args.ffb_shafts && !args.physics.is_physical() {
         return Err("--ffb-parts needs --physics physical".into());
     }
     if args.steering != Steering::default() && !args.live {
@@ -1021,11 +1024,10 @@ mod tests {
             (format!("{LIVE} --physics physical --ffb-surface 1"), |a| {
                 assert!(a.physics.is_physical() && a.ffb_tyres.is_none() && a.ffb_surface == Some(1.0))
             }),
-            (format!("{LIVE} --physics physical --ffb-parts shafts,spin"), |a| {
-                use rbr_recording::realtime::{FORCE_SHAFTS, FORCE_SPIN};
-                assert_eq!(a.ffb_parts, FORCE_SHAFTS | FORCE_SPIN)
-            }),
-            (LIVE.into(), |a| assert!(a.keeps_records() && a.ffb_parts == 0)),
+            (format!("{LIVE} --physics physical --ffb-parts shafts"), |a| assert!(a.ffb_shafts)),
+            (format!("{LIVE} --physics physical --ffb-parts shafts,spin,column"), |a| assert!(a.ffb_shafts)),
+            (format!("{LIVE} --physics physical --ffb-parts spin"), |a| assert!(!a.ffb_shafts)),
+            (LIVE.into(), |a| assert!(a.keeps_records() && !a.ffb_shafts)),
             (format!("{BOOT} --physics physical"), |a| assert!(a.physics.is_physical())),
             (format!("{LIVE} --physics physical-classic"), |a| {
                 assert!(a.physics.is_physical() && a.physics != Profile::PHYSICAL && a.keeps_records())
@@ -1328,8 +1330,8 @@ mod tests {
             (format!("{LIVE} --replay F --replay-pace fast"), "--replay-pace fast: clock or free"),
             (format!("{LIVE} --ffb-surface 1"), "--ffb-surface needs --ffb-tyres"),
             (format!("{LIVE} --ffb-tyres 25 --ffb-surface 4"), "--ffb-surface 4: a weight, 0 to 3"),
-            (format!("{LIVE} --ffb-parts spin"), "--ffb-parts needs --physics physical"),
-            (format!("{LIVE} --ffb-parts wheels"), "--ffb-parts wheels: shafts or spin, by commas"),
+            (format!("{LIVE} --ffb-parts shafts"), "--ffb-parts needs --physics physical"),
+            (format!("{LIVE} --ffb-parts wheels"), "--ffb-parts wheels: shafts"),
             (
                 format!("{LIVE} --physics fast"),
                 "--physics fast: one of ngp, physical, physical-classic",

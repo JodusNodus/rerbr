@@ -14,7 +14,6 @@ use rbr_gameplay::markers::MarkerSettings;
 use rbr_gameplay::race_options::{DriverAids, RaceOptions};
 use rbr_gameplay::weather::{self, Draws, Preset, Weather};
 use rbr_input::shifter::{CarBox, Shifting};
-use rbr_recording::realtime::FORCE_PARTS;
 use rbr_render::car::LightPod;
 use rbr_render::glass::model::Switch;
 use rbr_render::renderer::{AntiAliasing, CockpitLighting, Detail, Enhance, Reflections};
@@ -966,9 +965,8 @@ impl Form {
         if self.ffb.surface && self.ffb.tyres && !physics.is_physical() {
             args.extend(["--ffb-surface".to_owned(), SURFACE_WEIGHT.to_owned()]);
         }
-        let parts: Vec<&str> = FORCE_PARTS.iter().zip(self.ffb.parts).filter(|(_, on)| *on).map(|(p, _)| p.0).collect();
-        if !parts.is_empty() && physics.is_physical() {
-            args.extend(["--ffb-parts".to_owned(), parts.join(",")]);
+        if self.ffb.shafts && physics.is_physical() {
+            args.extend(["--ffb-parts".to_owned(), "shafts".to_owned()]);
         }
         // The stick's and the keys' steering (ours, `rbr_gameplay::steering`): flags, so a replay steps with them.
         args.extend(self.bindings.steering.stepping_args());
@@ -1146,7 +1144,7 @@ impl Form {
                 self.ffb.settings.strength = saved.ffb.settings.strength;
                 self.ffb.smoothing = saved.ffb.smoothing;
                 (self.ffb.tyres, self.ffb.surface) = (saved.ffb.tyres, saved.ffb.surface);
-                self.ffb.parts = saved.ffb.parts;
+                self.ffb.shafts = saved.ffb.shafts;
                 if !replay {
                     self.championship.stage_closed(&self.here(), &self.championship.profile.clone(), failed);
                     self.controls.read_last_drive(&self.logs_dir());
@@ -2174,7 +2172,7 @@ mod tests {
         let text = "[launcher]\ncar = Mitsubishi Lancer Evo IX N4\nmap = 54\n";
         for (tyres, trail) in [(false, None), (true, Some("25".to_owned()))] {
             let Some((_, mut form)) = real_form("command-ffb-tyres", text, false) else { return };
-            (form.ffb.tyres, form.ffb.surface, form.ffb.parts) = (tyres, true, [true; 2]);
+            (form.ffb.tyres, form.ffb.surface, form.ffb.shafts) = (tyres, true, true);
             let args = launch(&mut form);
             let standalone = standalone_part(&args);
             assert_eq!(value(standalone, "--ffb-tyres"), trail, "{args:?}");
@@ -2223,7 +2221,7 @@ mod tests {
         for tyres in [true, false] {
             let Some((here, mut form)) = real_form("command-physical", text, false) else { return };
             assert_eq!(form.car().map(|c| c.name.as_str()), Some("Ford Fiesta Rally2"));
-            (form.ffb.tyres, form.ffb.parts) = (tyres, [tyres, false]);
+            (form.ffb.tyres, form.ffb.shafts) = (tyres, tyres);
             form.options.damage = if tyres { DamageLevel::Safe } else { DamageLevel::Off };
             let args = launch(&mut form);
             let standalone = standalone_part(&args);
