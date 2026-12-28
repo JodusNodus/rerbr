@@ -820,32 +820,31 @@ impl Form {
     /// the flags `--school` refuses (`--tyre`, `--setup`, `--surface`, `--championship`). The result goes to the
     /// profile's saves (`--saves`, `--profile`).
     pub fn start_school(&mut self, lesson: Lesson) {
-        let map = lesson.map();
+        if let Some(args) = self.school_args(lesson) {
+            self.spawn(args);
+        }
+    }
+
+    /// The viewer command [`start_school`](Self::start_school) starts, or `None` with the reason in the status.
+    fn school_args(&mut self, lesson: Lesson) -> Option<Vec<String>> {
         // Like `rbr-standalone --school` without `--weather`: the good weather, new wear.
         let draws = Draws { row: None, wear: 0 };
-        match self.catalog.stage_weather(&self.season, map, Preset::Good, draws) {
-            Ok((stage, weather)) => {
-                let Some(car) = self.car().cloned() else {
-                    self.status = "no car on the Drive page".into();
-                    return;
-                };
-                let mut extra = vec!["--school".to_owned(), lesson.index().to_string()];
-                let saves = SaveDir::new(&self.records()).path.display().to_string();
-                extra.extend(["--saves".to_owned(), saves, "--profile".to_owned(), self.championship.profile.clone()]);
-                let options = RaceOptions { weather: Preset::Good, ..self.options };
-                if let Some(args) = self.launch_with(
-                    stage,
-                    LaunchCar { car, tyre: None, setup: None, school: Some(lesson) },
-                    options,
-                    weather,
-                    extra,
-                    Vec::new(),
-                ) {
-                    self.spawn(args);
-                }
+        let (stage, weather) = match self.catalog.stage_weather(&self.season, lesson.map(), Preset::Good, draws) {
+            Ok(found) => found,
+            Err(e) => {
+                self.status = e;
+                return None;
             }
-            Err(e) => self.status = e,
-        }
+        };
+        let Some(car) = self.car().cloned() else {
+            self.status = "no car on the Drive page".into();
+            return None;
+        };
+        let saves = SaveDir::new(&self.records()).path.display().to_string();
+        let extra = vec!["--saves".into(), saves, "--profile".into(), self.championship.profile.clone()];
+        let options = RaceOptions { weather: Preset::Good, ..self.options };
+        let launch = LaunchCar { car, tyre: None, setup: None, school: Some(lesson) };
+        self.launch_with(stage, launch, options, weather, extra, Vec::new())
     }
 
     /// The viewer command for `stage`: the shifter and co-driver arguments, the bindings, the setup and every
@@ -2130,12 +2129,7 @@ mod tests {
             let (stage, weather) = form.selection().unwrap();
             let stage_args = vec!["--championship".to_owned(), "rookie".to_owned()];
             let rally = form.launch_args(stage, form.options, weather, stage_args, Vec::new()).unwrap();
-            let lesson = Lesson::new(0).unwrap();
-            let draws = Draws { row: None, wear: 0 };
-            let (stage, weather) = form.catalog.stage_weather(&form.season, lesson.map(), Preset::Good, draws).unwrap();
-            let car = form.car().cloned().unwrap();
-            let launch = LaunchCar { car, tyre: None, setup: None, school: Some(lesson) };
-            let school = form.launch_with(stage, launch, form.options, weather, Vec::new(), Vec::new()).unwrap();
+            let school = form.school_args(Lesson::new(0).unwrap()).unwrap();
             let picked = form.car().cloned().unwrap();
             assert!(picked.group.is_some() && picked.year.is_some(), "{picked:?}");
             let (group, year) = match wanted {
@@ -2274,13 +2268,10 @@ mod tests {
             assert!(form.start_args(&mut CrtRand::srand(1234)).is_some(), "{}", form.status);
             // A school lesson starts in the same pack car: its own `--school`, the physical profile, the pack's car, and
             // none of the lesson's refused flags (the lesson's car-5 setup is NGP's, so the car keeps its own).
-            let lesson = rbr_school::Lesson::new(2).unwrap();
-            let draws = Draws { row: None, wear: 0 };
-            let (stage, weather) = form.catalog.stage_weather(&form.season, lesson.map(), Preset::Good, draws).unwrap();
-            let launch = LaunchCar { car: form.car().cloned().unwrap(), tyre: None, setup: None, school: Some(lesson) };
-            let args = form.launch_with(stage, launch, form.options, weather, Vec::new(), Vec::new()).unwrap();
+            let args = form.school_args(rbr_school::Lesson::new(2).unwrap()).unwrap();
             let standalone = standalone_part(&args);
             assert_eq!(value(standalone, "--school").as_deref(), Some("2"), "{args:?}");
+            assert_eq!(args.iter().filter(|a| *a == "--school").count(), 1, "{args:?}");
             assert_eq!(value(standalone, "--physics").as_deref(), Some("physical"), "{args:?}");
             assert!(value(standalone, "--car-pack").is_some_and(|p| p.contains("Ford_Fiesta_Rally2_ngp7")), "{args:?}");
             assert!(!standalone.contains(&"--setup".to_owned()), "{args:?}");
