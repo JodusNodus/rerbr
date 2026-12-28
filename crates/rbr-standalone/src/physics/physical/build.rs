@@ -107,17 +107,16 @@ fn hull_in_our_frame(
 /// collide as, in place of its guessed box: the vertices of the convex hull, placed as the viewer places the model
 /// ([`hull_in_our_frame`]; the viewer's first frame has the car settled on its springs at the start, so our wheel
 /// centres are the settled ones: the hubs stand 6 to 12 cm higher in the body there than at their design places). The
-/// car is placed and settled at the boot's start on `runner`'s world for that, and left placed there. Fails (leaving the
+/// car is placed and settled at the boot's start on `world` for that, and left placed there. Fails (leaving the
 /// box) where the model has no collision body or wheel nodes.
 pub fn fit_body_hull(
     car: &mut rerbr_car_physics::Car,
     data: &rbr_formats::data::Data,
     race: &crate::boot::Race,
-    boot: rerbr_car_contract::CarPose,
     world: &WorldHandle,
 ) -> Result<HullFit, String> {
     let body = crate::boot::car_model_body(data, race)?;
-    let start = start_pose(car, boot, world);
+    let start = start_pose(car, world);
     car.place(start);
     car.settle(1.0 / 720.0, &mut StageWorld::new(world), SETTLE_SECONDS);
     let ours = car.wheels().map(|w| w.pose.centre());
@@ -137,10 +136,9 @@ pub fn use_body_hull(
     car: &mut rerbr_car_physics::Car,
     data: &rbr_formats::data::Data,
     race: &crate::boot::Race,
-    boot: rerbr_car_contract::CarPose,
     world: &WorldHandle,
 ) -> Option<HullFit> {
-    match fit_body_hull(car, data, race, boot, world) {
+    match fit_body_hull(car, data, race, world) {
         Ok(fit) => {
             eprintln!(
                 "rbr-standalone: the body collides as the car model's hull ({} vertices, {:.2} x {:.2} x {:.2} m)",
@@ -158,10 +156,25 @@ pub fn use_body_hull(
     }
 }
 
+/// `chosen` for a drive of `race` on `world`: built ([`build`]), its body the car model's hull ([`use_body_hull`]), and
+/// the damage it takes ([`race_damage`]).
+pub fn fitted(
+    data: &rbr_formats::data::Data,
+    race: &crate::boot::Race,
+    chosen: &RaceCar,
+    engine: &str,
+    world: &WorldHandle,
+) -> Result<(rerbr_car_physics::Car, Damage), String> {
+    let mut car = build(race, chosen, engine)?;
+    let fit = use_body_hull(&mut car, data, race, world);
+    let damage = race_damage(data, race, &car, fit);
+    Ok((car, damage))
+}
+
 /// The damage `race` gives `car` (`notes/physical-damage.md`): the race's level and the damage a championship carried
 /// in, the zones of the car model's collision body (`fit`, where [`use_body_hull`] found it) when its maps are there,
 /// else the hull's octants (labelled G, [`rerbr_car_damage::zones::octant`]).
-pub fn race_damage(
+fn race_damage(
     data: &rbr_formats::data::Data,
     race: &crate::boot::Race,
     car: &rerbr_car_physics::Car,

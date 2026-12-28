@@ -30,9 +30,9 @@ mod place;
 mod rest;
 mod seat;
 
+pub use build::{aids, drivable, fitted, race_car, use_body_hull};
 #[cfg(test)]
-pub use build::fit_body_hull;
-pub use build::{aids, build, drivable, race_car, race_damage, use_body_hull};
+pub use build::{build, fit_body_hull};
 pub use car::{car_control, Physical, STEP};
 pub use damage::Damage;
 #[cfg(test)]

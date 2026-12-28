@@ -666,9 +666,8 @@ fn run_stage_one(
     let prepared = prepare_tyres(&entry.spec, &pairing.tyre, &format!("{surface}.lsp"), race.tyre)?;
     let mut pcar = build_physical_car(&entry.spec, &prepared, &pairing.engine, surface, None)?;
     let handle = live.runner().world_handle();
-    let boot = handle.start_pose().unwrap_or_else(|| rbr_physics::step::read::car_pose(live.runner()));
-    crate::physics::physical::use_body_hull(&mut pcar, &data2, &race, boot, &handle);
-    let start_pose = crate::physics::physical::start_pose(&pcar, boot, &handle);
+    crate::physics::physical::use_body_hull(&mut pcar, &data2, &race, &handle);
+    let start_pose = crate::physics::physical::start_pose(&pcar, &handle);
     let line = crate::physics::physical::drive_line(&handle, &stage_data.track);
     let hint = line.progress(start_pose.position, 0.0);
     let start_dist = f64::from(crate::autopilot::distance(&stage_data.track_values, hint));
@@ -681,7 +680,7 @@ fn run_stage_one(
         return Err("stage finish must be ahead of the start".into());
     }
     let stop = stage_stop(start_dist + target);
-    let physical = crate::physics::physical::Physical::new(pcar, &entry.spec, line, start_pose, None)
+    let physical = crate::physics::physical::Physical::new(pcar, &entry.spec, line, start_pose)
         .with_contacts(crate::physics::physical::scenery(&handle), None);
     let ours_out = crate::autopilot::physical::drive_physical(
         &live,

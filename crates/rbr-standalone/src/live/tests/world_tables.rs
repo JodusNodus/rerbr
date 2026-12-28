@@ -5,14 +5,13 @@
 
 use std::path::PathBuf;
 
-use rbr_formats::data::Data;
 use rbr_formats::world;
 use rbr_gameplay::weather::Preset;
 use rbr_physics::physics_core::layout::material;
 use rbr_physics::step::runner::Runner;
 
 use super::ground_drive;
-use crate::physics::on_big_stack;
+use crate::test_boots::on_data;
 
 /// What the runner's stage holds, against the tables: returns how many words were compared.
 fn compare(runner: &Runner, label: &str) -> usize {
@@ -82,17 +81,8 @@ fn compare(runner: &Runner, label: &str) -> usize {
 /// bad: the tables hold the same words everywhere.
 #[test]
 fn the_generated_world_tables_equal_the_booted_stage() {
-    let (Some(install), Some(patch), Some(ngp)) = (
-        std::env::var_os("RBR_DATA").map(PathBuf::from),
-        std::env::var_os("RBR_PATCH").map(PathBuf::from),
-        std::env::var_os("RBR_NGP_PHYSICS").map(PathBuf::from),
-    ) else {
-        eprintln!("RBR_DATA, RBR_PATCH or RBR_NGP_PHYSICS unset; skipped");
-        return;
-    };
     let rsf = std::env::var_os("RBR_RSF").map(|root| PathBuf::from(root).join("physics.rbz")).filter(|p| p.is_file());
-    on_big_stack(move || {
-        let data = Data::new(install, Some(patch));
+    on_data(|data, ngp| {
         let mut physics = vec![("NGP 778", ngp)];
         match rsf {
             Some(path) => physics.push(("RSF 779", path)),
@@ -106,6 +96,5 @@ fn the_generated_world_tables_equal_the_booted_stage() {
                 assert!(compared > 5000);
             }
         }
-    })
-    .unwrap();
+    });
 }

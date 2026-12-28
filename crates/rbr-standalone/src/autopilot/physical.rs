@@ -1,6 +1,6 @@
 //! Our physical car on a real stage (`--physics physical --autopilot`): the stage is booted alone, without NGP's car,
 //! and is the world — `StageWorld` ground and surfaces for the car, the typed `DriveLine` for its progress, the stage's
-//! `.trk` driveline for the controller — while the car is built as a live drive's ([`physical::build`]), placed at the
+//! `.trk` driveline for the controller — while the car is built as a live drive's ([`physical::fitted`]), placed at the
 //! stage's start and stepped at its own step (0.007 s) through the contract. The autopilot drives it through
 //! [`SenseCar`]: `pose`, `wheels`, `drive` and `DriveLine::progress`.
 //!

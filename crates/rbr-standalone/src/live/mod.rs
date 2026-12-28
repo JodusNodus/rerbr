@@ -487,31 +487,29 @@ impl<'a> Live<'a> {
     /// `--physics physical`: `car` (built from `spec`) steps in place of NGP's car from here on, placed at the boot's
     /// start and settled there at the game's step; its wheel force is its front tyres' about their steering lines
     /// ([`rerbr_car_contract::SteerRead`]), through NGP's curve at the car's sensitivity (the boot's setup word, read once).
-    /// The player's `aids` (the race's clutch help and automatic gears) work in front of the car.
+    /// The player's aids (the race's clutch help and automatic gears) work in front of the car.
     pub fn set_physical_car(
         &mut self,
         car: rerbr_car_physics::Car,
         spec: &rbr_car_spec::car::Car,
-        aids: rerbr_car_physics::aids::Settings,
-        rest: physical::Rest,
+        race: &crate::boot::Race,
     ) {
         self.world_handle.get_or_insert_with(|| self.playback.runner.world_handle());
         let handle = self.world_handle();
-        let boot = handle.start_pose().unwrap_or_else(|| rbr_physics::step::read::car_pose(&self.playback.runner));
-        let start = physical::start_pose(&car, boot, handle);
-        let line = physical::drive_line(handle, &self.stage.track);
         let mut world = rbr_world::StageWorld::new(handle);
-        let mut car = Physical::new(car, spec, line, start, None).with_aids(aids).with_contacts(
-            StageObjects { characters: self.characters.clone(), ..physical::scenery(handle) },
-            Some((&mut world, self.clock.step)),
-        );
+        let mut car =
+            Physical::at_start(car, spec, handle, &self.stage.track).with_aids(physical::aids(race)).with_contacts(
+                StageObjects { characters: self.characters.clone(), ..physical::scenery(handle) },
+                Some((&mut world, self.clock.step)),
+            );
+        let rest = physical::Rest::of(spec, race.surface, race.ffb_sensitivity);
         car.set_ffb(rest.sensitivity);
         car.set_rest(rest);
         self.physical = Some(car);
         self.last = self.first_physical_picture();
     }
 
-    /// `--physics physical`: the damage the body's impacts do to the physical car ([`physical::race_damage`]).
+    /// `--physics physical`: the damage the body's impacts do to the physical car ([`physical::fitted`]).
     pub fn set_physical_damage(&mut self, damage: physical::Damage) {
         if let Some(car) = self.physical.take() {
             let mut car = car.with_damage(damage);

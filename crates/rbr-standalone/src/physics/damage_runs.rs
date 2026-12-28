@@ -13,6 +13,7 @@ use rerbr_car_damage::{DamageState, ZoneMap};
 
 use super::crash_runs::{hits, on_stage, run_hit, Hit, Outcome};
 use super::physical::{Damage, Physical, Zones};
+use crate::test_boots::{rsf_cars, rsf_root, Ready};
 
 const FIESTA: (u32, &str) = (504, "Ford_Fiesta_Rally2_ngp7");
 /// The damage level words.
@@ -189,37 +190,13 @@ fn a_hard_landing_cuts_a_tyre_a_kerb_does_not_and_the_carried_puncture_starts_th
 #[test]
 #[ignore]
 fn the_zone_maps_of_every_installed_car() {
-    use std::path::PathBuf;
-    let (Some(_), Some(root), Some(ngp)) = (
-        rbr_formats::data::Data::from_env().filter(|d| d.patch().is_some()),
-        std::env::var_os("RBR_RSF").map(PathBuf::from),
-        std::env::var_os("RBR_NGP_PHYSICS").map(PathBuf::from),
-    ) else {
-        return eprintln!("RBR_DATA, RBR_PATCH, RBR_RSF or RBR_NGP_PHYSICS unset; skipped");
-    };
-    let mut names: Vec<String> = std::fs::read_dir(root.join("rsfdata/cars"))
-        .unwrap()
-        .filter_map(|e| e.ok()?.path().file_stem().map(|s| s.to_string_lossy().into_owned()))
-        .collect();
-    names.sort();
-    let choices: Vec<(String, String)> = names.iter().map(|n| (n.clone(), format!("--rsf-car {n}"))).collect();
-    let env = |name| std::env::var_os(name).map(PathBuf::from);
+    let Some(root) = rsf_root() else { return };
     let (mut with, mut without) = (0, Vec::new());
-    for (name, car_args) in choices {
-        let argv = format!(
-            "--autopilot /tmp/x --boot --rsf-stage 504 {car_args} --physics physical --ngp-physics {}",
-            ngp.display()
-        );
-        let mut args =
-            crate::args::parse(argv.split(' ').map(str::to_owned), env("RBR_DATA"), Some(root.clone())).unwrap();
-        let result = super::on_big_stack(move || {
-            let data = rbr_formats::data::Data::new(args.data.clone(), env("RBR_PATCH"));
-            let rsf = args.rsf.clone().unwrap();
-            let (_, weather) = crate::race::race_weather(&args, rsf.id).unwrap();
-            args.stage = rsf.stage(weather.letter_char());
-            let stage = crate::stage::stage_data(&data, &args.stage, rbr_formats::car_pack::SLOT).unwrap();
-            let (data, race) = crate::race::race(&args, data, &stage, rbr_formats::car_pack::SLOT).ok()?;
-            let body = crate::boot::car_model_body(&data, &race).ok()?;
+    for name in rsf_cars(&root) {
+        let args = format!("--autopilot /tmp/x --boot --rsf-stage 504 --physics physical --rsf-car {name}");
+        let result = super::on_big_stack(|| {
+            let ready = Ready::of(&args).ok()?;
+            let body = crate::boot::car_model_body(&ready.data, &ready.race).ok()?;
             Some((body.zones.has_maps(), body.zones.faces.len()))
         });
         match result.ok().flatten() {

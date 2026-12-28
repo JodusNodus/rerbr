@@ -1,12 +1,8 @@
 //! A stage booted without a car answers the world's queries as the boot with NGP's car does.
-use std::path::PathBuf;
-
-use rbr_formats::car_pack;
 use rbr_world::StageWorld;
 use rerbr_car_contract::WorldQuery;
 
-use super::on_big_stack;
-use crate::stage::stage_data;
+use crate::test_boots::{on_rsf, Ready, FIESTA};
 
 /// RSF 504, 345 and 615 booted both ways: the ground under a grid of rays round the start (the points, normals, tags,
 /// blends, wetness and soil depth), the scenery's objects and the surfaces' values are equal, the stage's start is the
@@ -20,29 +16,10 @@ fn a_stage_without_a_car_answers_as_the_boot_with_one() {
 }
 
 fn stage_both_ways(rsf_stage: u32) {
-    let (Some(_), Some(root), Some(ngp)) = (
-        rbr_formats::data::Data::from_env().filter(|d| d.patch().is_some()),
-        std::env::var_os("RBR_RSF").map(PathBuf::from),
-        std::env::var_os("RBR_NGP_PHYSICS").map(PathBuf::from),
-    ) else {
-        eprintln!("skipping: RBR_DATA, RBR_PATCH, RBR_RSF or RBR_NGP_PHYSICS not set");
-        return;
-    };
-    let argv = format!(
-        "--autopilot /tmp/x --boot --rsf-stage {rsf_stage} --rsf-car Ford_Fiesta_Rally2_ngp7 --physics physical --ngp-physics {}",
-        ngp.display()
-    );
-    let env = |name| std::env::var_os(name).map(PathBuf::from);
-    let mut args = crate::args::parse(argv.split(' ').map(str::to_owned), env("RBR_DATA"), Some(root)).unwrap();
-    on_big_stack(move || {
-        let data = rbr_formats::data::Data::new(args.data.clone(), env("RBR_PATCH"));
-        let rsf = args.rsf.clone().unwrap();
-        let (_, weather) = crate::race::race_weather(&args, rsf.id).unwrap();
-        args.stage = rsf.stage(weather.letter_char());
-        let stage = stage_data(&data, &args.stage, car_pack::SLOT).unwrap();
-        let (data, race) = crate::race::race(&args, data, &stage, car_pack::SLOT).unwrap();
-        let (held, _) = crate::physics::boot_playback(&data, &stage, &args.stage, &race, false).unwrap();
-        let (handle, image) = crate::physics::boot_world(&data, &stage, &args.stage, &race).unwrap();
+    let args = format!("--autopilot /tmp/x --boot --rsf-stage {rsf_stage} --physics physical");
+    on_rsf(FIESTA, &args, |Ready { data, name, stage, race }| {
+        let (held, _) = crate::physics::boot_playback(&data, &stage, &name, &race, false).unwrap();
+        let (handle, image) = crate::physics::boot_world(&data, &stage, &name, &race).unwrap();
         let held_handle = held.runner.world_handle();
         let (a, b) = (StageWorld::new(&held_handle), StageWorld::new(&handle));
         let pose = held_handle.car_pose.expect("the held boot's car pose");
@@ -103,6 +80,5 @@ fn stage_both_ways(rsf_stage: u32) {
             assert_eq!(triangles.0, triangles.1, "{rsf_stage}: ground triangles at {p:?}");
         }
         assert!(points > 100, "{rsf_stage}: {points} drive line points");
-    })
-    .unwrap();
+    });
 }

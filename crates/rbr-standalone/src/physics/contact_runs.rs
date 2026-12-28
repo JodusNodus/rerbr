@@ -4,17 +4,15 @@
 //! wheels above the ground. Traces go to `/tmp/rerbr-contacts/`. Skipped without the data env.
 
 use std::fmt::Write as _;
-use std::path::PathBuf;
 
 use glam::{Mat3, Quat, Vec3};
-use rbr_formats::car_pack;
 use rerbr_car_contract::{CarControl, CarPhysics, CarPose, WorldQuery};
 
 use super::contacts::{Contacts, StageObjects};
-use super::on_big_stack;
-use crate::stage::stage_data;
+use crate::test_boots::{on_rsf, FIESTA};
 
 const OUT: &str = "/tmp/rerbr-contacts";
+const ON_504: &str = "--autopilot /tmp/x --boot --rsf-stage 504 --physics physical";
 
 /// The total energy: translation, rotation and height.
 fn energy(car: &dyn CarPhysics) -> f32 {
@@ -182,78 +180,23 @@ fn run(
 
 #[test]
 fn the_booted_stage_s_scenery_reads_its_grids() {
-    let (Some(_), Some(root), Some(ngp)) = (
-        rbr_formats::data::Data::from_env().filter(|d| d.patch().is_some()),
-        std::env::var_os("RBR_RSF").map(PathBuf::from),
-        std::env::var_os("RBR_NGP_PHYSICS").map(PathBuf::from),
-    ) else {
-        eprintln!("RBR_DATA, RBR_PATCH, RBR_RSF or RBR_NGP_PHYSICS unset; skipped");
-        return;
-    };
-    let car_name = "Ford_Fiesta_Rally2_ngp7";
-    if !root.join("rsfdata/cars").join(format!("{car_name}.zip")).is_file() {
-        eprintln!("{car_name} not installed; skipped");
-        return;
-    }
-    let argv = format!(
-        "--autopilot /tmp/x --boot --rsf-stage 504 --rsf-car {car_name} --physics physical --ngp-physics {}",
-        ngp.display()
-    );
-    let env = |name| std::env::var_os(name).map(PathBuf::from);
-    let mut args = crate::args::parse(argv.split(' ').map(str::to_owned), env("RBR_DATA"), Some(root)).unwrap();
-    on_big_stack(move || {
-        let data = rbr_formats::data::Data::new(args.data.clone(), env("RBR_PATCH"));
-        let rsf = args.rsf.clone().unwrap();
-        let (_, weather) = crate::race::race_weather(&args, rsf.id).unwrap();
-        args.stage = rsf.stage(weather.letter_char());
-        let stage = stage_data(&data, &args.stage, car_pack::SLOT).unwrap();
-        let (data, race) = crate::race::race(&args, data, &stage, car_pack::SLOT).unwrap();
-        let live = crate::live::Live::boot(&data, &args.stage, &race, &stage, Default::default(), false).unwrap();
+    on_rsf(FIESTA, ON_504, |ready| {
+        let live = ready.live(false);
         let objects = rbr_physics::step::read::scenery(live.runner());
         assert!(objects.len() > 100, "a stage's trees, rocks and posts: {}", objects.len());
         assert!(objects.iter().all(|o| !o.vertices.is_empty() && o.vertices.len() <= 30));
         assert!(objects.iter().any(|o| o.inverse_mass == 0.0), "fixed scenery");
-    })
-    .unwrap();
+    });
 }
 
 #[test]
 fn the_physical_car_s_body_meets_the_stage() {
-    let (Some(_), Some(root), Some(ngp)) = (
-        rbr_formats::data::Data::from_env().filter(|d| d.patch().is_some()),
-        std::env::var_os("RBR_RSF").map(PathBuf::from),
-        std::env::var_os("RBR_NGP_PHYSICS").map(PathBuf::from),
-    ) else {
-        eprintln!("RBR_DATA, RBR_PATCH, RBR_RSF or RBR_NGP_PHYSICS unset; skipped");
-        return;
-    };
-    let car_name = "Ford_Fiesta_Rally2_ngp7";
-    if !root.join("rsfdata/cars").join(format!("{car_name}.zip")).is_file() {
-        eprintln!("{car_name} not installed; skipped");
-        return;
-    }
-    let argv = format!(
-        "--autopilot /tmp/x --boot --rsf-stage 504 --rsf-car {car_name} --physics physical --ngp-physics {}",
-        ngp.display()
-    );
-    let env = |name| std::env::var_os(name).map(PathBuf::from);
-    let mut args = crate::args::parse(argv.split(' ').map(str::to_owned), env("RBR_DATA"), Some(root)).unwrap();
-    on_big_stack(move || {
-        let data = rbr_formats::data::Data::new(args.data.clone(), env("RBR_PATCH"));
-        let rsf = args.rsf.clone().unwrap();
-        let (_, weather) = crate::race::race_weather(&args, rsf.id).unwrap();
-        args.stage = rsf.stage(weather.letter_char());
-        let stage = stage_data(&data, &args.stage, car_pack::SLOT).unwrap();
-        let (data, race) = crate::race::race(&args, data, &stage, car_pack::SLOT).unwrap();
-        let live = crate::live::Live::boot(&data, &args.stage, &race, &stage, Default::default(), false).unwrap();
+    on_rsf(FIESTA, ON_504, |ready| {
+        let live = ready.live(false);
         let runner = live.runner();
-        let chosen = super::physical::race_car(&race, None).unwrap();
-        let mut car = super::physical::build(&race, &chosen, crate::profile::Profile::PHYSICAL.engine).unwrap();
+        let (_, mut car) = ready.car().unwrap();
         let handle = runner.world_handle();
-        let boot = handle
-            .start_pose()
-            .unwrap_or_else(|| rbr_physics::step::read::car_pose(runner));
-        super::physical::use_body_hull(&mut car, &data, &race, boot, &handle);
+        super::physical::use_body_hull(&mut car, &ready.data, &ready.race, &handle);
         let t0 = std::time::Instant::now();
         let objects = rbr_physics::step::read::scenery(runner);
         let scenery = super::contacts::scenery(&handle);
@@ -264,7 +207,7 @@ fn the_physical_car_s_body_meets_the_stage() {
             scenery.props.len(),
             t0.elapsed().as_secs_f64() * 1e3
         );
-        let start = super::physical::start_pose(&car, boot, &handle);
+        let start = super::physical::start_pose(&car, &handle);
         let mut world = rbr_world::StageWorld::new(&handle);
         let lift = car.origin_height_at_init() + 0.05;
         let ground_at = |world: &dyn WorldQuery, x: f32, y: f32| {
@@ -331,10 +274,25 @@ fn the_physical_car_s_body_meets_the_stage() {
             // On its roof: the start pose turned half a turn about its forward axis, 1.5 m up, dropped.
             let ground = ground_at(&world, at.x, at.y).unwrap();
             let roll = Quat::from_array(start.orientation) * Quat::from_rotation_y(std::f32::consts::PI);
-            let roof = CarPose { position: [at.x, at.y, ground + 1.5 + lift], orientation: roll.to_array(), velocity: [0.0; 3] };
-            for (what, pose) in [("roof", roof), ("drop", CarPose { position: [at.x, at.y, ground + 2.0 + lift], ..start })] {
+            let roof = CarPose {
+                position: [at.x, at.y, ground + 1.5 + lift],
+                orientation: roll.to_array(),
+                velocity: [0.0; 3],
+            };
+            for (what, pose) in
+                [("roof", roof), ("drop", CarPose { position: [at.x, at.y, ground + 2.0 + lift], ..start })]
+            {
                 let name = format!("{what}-{label}");
-                let r = run(&mut car, &mut world, &scenery, pose, dt, 4.0, CarControl { brake: 1.0, ..Default::default() }, &name);
+                let r = run(
+                    &mut car,
+                    &mut world,
+                    &scenery,
+                    pose,
+                    dt,
+                    4.0,
+                    CarControl { brake: 1.0, ..Default::default() },
+                    &name,
+                );
                 let up = r.end.rotate([0.0, 0.0, 1.0])[2];
                 let line = format!(
                     "{name}: end {:.3} m/s, up.z {up:.2}, deepest box point below the ground over the last second {:.3} m, \
@@ -353,8 +311,7 @@ fn the_physical_car_s_body_meets_the_stage() {
             }
         }
         std::fs::write(format!("{OUT}/report.txt"), report).unwrap();
-    })
-    .unwrap();
+    });
 }
 
 /// The Fiesta coasting at 15 m/s into the nearest prop of each kind on RSF 504 (a 10 kg stake, a 2000 kg post, a
@@ -362,44 +319,15 @@ fn the_physical_car_s_body_meets_the_stage() {
 /// momentum it gave, nothing goes non-finite or faster than the hit can make it, and the prop comes to rest.
 #[test]
 fn the_physical_car_throws_props() {
-    let (Some(_), Some(root), Some(ngp)) = (
-        rbr_formats::data::Data::from_env().filter(|d| d.patch().is_some()),
-        std::env::var_os("RBR_RSF").map(PathBuf::from),
-        std::env::var_os("RBR_NGP_PHYSICS").map(PathBuf::from),
-    ) else {
-        eprintln!("RBR_DATA, RBR_PATCH, RBR_RSF or RBR_NGP_PHYSICS unset; skipped");
-        return;
-    };
-    let car_name = "Ford_Fiesta_Rally2_ngp7";
-    if !root.join("rsfdata/cars").join(format!("{car_name}.zip")).is_file() {
-        eprintln!("{car_name} not installed; skipped");
-        return;
-    }
-    let argv = format!(
-        "--autopilot /tmp/x --boot --rsf-stage 504 --rsf-car {car_name} --physics physical --ngp-physics {}",
-        ngp.display()
-    );
-    let env = |name| std::env::var_os(name).map(PathBuf::from);
-    let mut args = crate::args::parse(argv.split(' ').map(str::to_owned), env("RBR_DATA"), Some(root)).unwrap();
-    on_big_stack(move || {
-        let data = rbr_formats::data::Data::new(args.data.clone(), env("RBR_PATCH"));
-        let rsf = args.rsf.clone().unwrap();
-        let (_, weather) = crate::race::race_weather(&args, rsf.id).unwrap();
-        args.stage = rsf.stage(weather.letter_char());
-        let stage = stage_data(&data, &args.stage, car_pack::SLOT).unwrap();
-        let (data, race) = crate::race::race(&args, data, &stage, car_pack::SLOT).unwrap();
-        let live = crate::live::Live::boot(&data, &args.stage, &race, &stage, Default::default(), false).unwrap();
+    on_rsf(FIESTA, ON_504, |ready| {
+        let live = ready.live(false);
         let runner = live.runner();
-        let chosen = super::physical::race_car(&race, None).unwrap();
-        let mut car = super::physical::build(&race, &chosen, crate::profile::Profile::PHYSICAL.engine).unwrap();
+        let (_, mut car) = ready.car().unwrap();
         let handle = runner.world_handle();
-        let boot = handle
-            .start_pose()
-            .unwrap_or_else(|| rbr_physics::step::read::car_pose(runner));
-        super::physical::use_body_hull(&mut car, &data, &race, boot, &handle);
+        super::physical::use_body_hull(&mut car, &ready.data, &ready.race, &handle);
         let objects = rbr_physics::step::read::scenery(runner);
         let stage_objects = super::contacts::scenery(&handle);
-        let start = super::physical::start_pose(&car, boot, &handle);
+        let start = super::physical::start_pose(&car, &handle);
         let mut world = rbr_world::StageWorld::new(&handle);
         let lift = car.origin_height_at_init() + 0.05;
         let at = Vec3::from_array(start.position);
@@ -408,7 +336,8 @@ fn the_physical_car_throws_props() {
         // fixed object in the run-up's corridor.
         let extent = |o: &rbr_physics::step::read::SceneryObject| {
             let q = Quat::from_array(o.orientation);
-            let w: Vec<Vec3> = o.vertices.iter().map(|v| Vec3::from_array(o.position) + q * Vec3::from_array(*v)).collect();
+            let w: Vec<Vec3> =
+                o.vertices.iter().map(|v| Vec3::from_array(o.position) + q * Vec3::from_array(*v)).collect();
             let lo = w.iter().copied().fold(Vec3::splat(f32::MAX), Vec3::min);
             let hi = w.iter().copied().fold(Vec3::splat(f32::MIN), Vec3::max);
             ((lo + hi) * 0.5, hi - lo)
@@ -483,8 +412,7 @@ fn the_physical_car_throws_props() {
             }
         }
         std::fs::write(format!("{OUT}/props.txt"), report).unwrap();
-    })
-    .unwrap();
+    });
 }
 
 /// The hull the physical car collides as is the car model's collision body, placed as the viewer places the model on
@@ -492,48 +420,19 @@ fn the_physical_car_throws_props() {
 /// track and the tyres (`notes/physical-car.md` "Body contacts"). Skipped without the data env.
 #[test]
 fn the_physical_car_s_hull_sits_where_the_model_is_drawn() {
-    let (Some(_), Some(root), Some(ngp)) = (
-        rbr_formats::data::Data::from_env().filter(|d| d.patch().is_some()),
-        std::env::var_os("RBR_RSF").map(PathBuf::from),
-        std::env::var_os("RBR_NGP_PHYSICS").map(PathBuf::from),
-    ) else {
-        eprintln!("RBR_DATA, RBR_PATCH, RBR_RSF or RBR_NGP_PHYSICS unset; skipped");
-        return;
-    };
-    for car_name in ["Ford_Fiesta_Rally2_ngp7", "Citroen_C2_GT_S1600_ngp6", "Alpine_A110_Rally_RGT_ngp6"] {
-        if !root.join("rsfdata/cars").join(format!("{car_name}.zip")).is_file() {
-            eprintln!("{car_name} not installed; skipped");
-            continue;
-        }
-        let argv = format!(
-            "--autopilot /tmp/x --boot --rsf-stage 504 --rsf-car {car_name} --physics physical --ngp-physics {}",
-            ngp.display()
-        );
-        let env = |name| std::env::var_os(name).map(PathBuf::from);
-        let mut args =
-            crate::args::parse(argv.split(' ').map(str::to_owned), env("RBR_DATA"), Some(root.clone())).unwrap();
-        on_big_stack(move || {
-            let data = rbr_formats::data::Data::new(args.data.clone(), env("RBR_PATCH"));
-            let rsf = args.rsf.clone().unwrap();
-            let (_, weather) = crate::race::race_weather(&args, rsf.id).unwrap();
-            args.stage = rsf.stage(weather.letter_char());
-            let stage = stage_data(&data, &args.stage, car_pack::SLOT).unwrap();
-            let (data, race) = crate::race::race(&args, data, &stage, car_pack::SLOT).unwrap();
-            let live = crate::live::Live::boot(&data, &args.stage, &race, &stage, Default::default(), false).unwrap();
-            let chosen = super::physical::race_car(&race, None).unwrap();
-            let mut car = super::physical::build(&race, &chosen, crate::profile::Profile::PHYSICAL.engine).unwrap();
+    for car_name in [FIESTA, "Citroen_C2_GT_S1600_ngp6", "Alpine_A110_Rally_RGT_ngp6"] {
+        on_rsf(car_name, ON_504, |ready| {
+            let live = ready.live(false);
+            let (_, mut car) = ready.car().unwrap();
             let box_shape = car.body().shape;
             let wheels = car.wheels().map(|w| w.pose.centre());
             let contact_z = -car.origin_height_at_init();
-            let model = crate::boot::car_model_body(&data, &race).unwrap();
+            let model = crate::boot::car_model_body(&ready.data, &ready.race).unwrap();
             let mesh = &model.vertices;
             let design = car.wheels().map(|w| w.pose.centre());
             assert_eq!(design, wheels);
             let handle = live.runner().world_handle();
-            let boot = handle
-                .start_pose()
-                .unwrap_or_else(|| rbr_physics::step::read::car_pose(live.runner()));
-            let fit = super::physical::fit_body_hull(&mut car, &data, &race, boot, &handle).unwrap();
+            let fit = super::physical::fit_body_hull(&mut car, &ready.data, &ready.race, &handle).unwrap();
             let wheelbase = wheels[0][1].abs().max(wheels[2][1].abs()) + 0.0;
             let wb = (wheels[0][1] - wheels[2][1]).abs();
             let track = [(wheels[0][0] - wheels[1][0]).abs(), (wheels[2][0] - wheels[3][0]).abs()];
@@ -556,17 +455,17 @@ fn the_physical_car_s_hull_sits_where_the_model_is_drawn() {
             let t = rerbr_contacts::BodyTemplate::of_hull(car.body_hull().unwrap()).unwrap();
             eprintln!("  template: {} vertices, {} planes, {} samples", t.vertices(), t.planes(), t.samples());
             // Settled at the start the hull stands this far over the ground under it.
-            let start = super::physical::start_pose(&car, boot, &handle);
+            let start = super::physical::start_pose(&car, &handle);
             let mut world = rbr_world::StageWorld::new(&handle);
             car.place(start);
             car.settle(1.0 / 720.0, &mut world, 2.0);
             let pose = car.pose();
-            let ground = world.ground([pose.position[0], pose.position[1], pose.position[2] + 3.0], [0.0, 0.0, -1.0], 6.0);
+            let ground =
+                world.ground([pose.position[0], pose.position[1], pose.position[2] + 3.0], [0.0, 0.0, -1.0], 6.0);
             let lowest = car.body_hull().unwrap().iter().map(|v| v[2]).fold(f32::MAX, f32::min);
             let clearance = pose.position[2] + lowest - ground.unwrap().point[2];
             eprintln!("  settled: the hull's lowest point {clearance:.3} m over the ground under the origin");
             assert!((0.15..0.35).contains(&clearance), "{car_name}: {clearance}");
-        })
-        .unwrap();
+        });
     }
 }
