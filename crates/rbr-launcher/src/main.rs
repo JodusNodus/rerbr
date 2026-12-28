@@ -236,6 +236,34 @@ pub(crate) fn test_start(settings: PathBuf, data: Option<PathBuf>, patch: Option
     Start { viewer, standalone, settings, data, patch, physics: None, read_only: false }
 }
 
+/// The form of `settings`, saved at `file`, with `cars`, one stage on map 54 and no game.
+#[cfg(test)]
+pub(crate) fn test_form(
+    file: &Path,
+    settings: &settings::Settings,
+    cars: Vec<catalog::Car>,
+    season: rbr_gameplay::weather::Season,
+) -> Form {
+    let start = test_start(file.to_path_buf(), None, None);
+    let data = file.with_file_name("data");
+    let paths = Paths {
+        data: data.clone(),
+        patch: None,
+        layers: Vec::new(),
+        rsf: None,
+        viewer: start.viewer,
+        standalone: start.standalone,
+        settings: start.settings,
+    };
+    let map = catalog::Map {
+        number: 54,
+        stages: vec![catalog::Stage { name: "track-54_O".into(), map: 54, letter: 'O' }],
+        origin: catalog::Origin::Retail,
+    };
+    let catalog = Catalog { cars, maps: vec![map], ..Default::default() };
+    Form::new(catalog, settings, paths, Data::new(data, None), season, install::Folder::default())
+}
+
 const SETTINGS_FILE: &str = "launcher-settings.ini";
 /// The flags that run without the window (and so without its page for a moved folder that is not there).
 const GUI_LESS: [&str; 7] =

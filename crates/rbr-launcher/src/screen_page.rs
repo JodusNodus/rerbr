@@ -10,6 +10,7 @@
 
 use egui::ComboBox;
 use rbr_render::coords;
+use rbr_render::options::Args;
 use rbr_render::triple::{Curved, Rig};
 
 use crate::display_page::slider;
@@ -243,6 +244,18 @@ impl Screen {
         ]
     }
 
+    /// The viewer's flags: the monitors' names are for a window a monitor, `fullscreen` (without them triple screens
+    /// are the one window split in thirds), and a single flat screen takes no aspect.
+    pub fn args(&self, fullscreen: bool) -> Args {
+        let monitors = self.picked_monitors().filter(|_| self.triple && fullscreen);
+        let aspect = self.aspect.filter(|_| self.screens() != Screens::Single);
+        Args::default()
+            .value("--triple", self.triple.then(|| self.rig.arg()))
+            .value("--triple-monitors", monitors.map(|monitors| monitors.join(",")))
+            .value("--curved", self.curved_panel().map(|panel| panel.arg()))
+            .value("--screen-aspect", aspect.map(|(w, h)| format!("{w}:{h}")))
+    }
+
     /// The screens in use: triple wins over curved when the file has both on.
     pub fn screens(&self) -> Screens {
         match (self.triple, self.curved) {
@@ -253,17 +266,12 @@ impl Screen {
     }
 
     /// The curved panel, when curved and not triple (`viewer --curved`).
-    pub fn curved_panel(&self) -> Option<Curved> {
+    fn curved_panel(&self) -> Option<Curved> {
         (self.screens() == Screens::Curved).then_some(self.panel)
     }
 
-    /// The triple-screen rig, when triple screens are on (`viewer --triple`).
-    pub fn triple_rig(&self) -> Option<Rig> {
-        self.triple.then_some(self.rig)
-    }
-
     /// The three monitors' names once each is picked (`viewer --triple-monitors`).
-    pub fn picked_monitors(&self) -> Option<&[String; 3]> {
+    fn picked_monitors(&self) -> Option<&[String; 3]> {
         self.monitors.as_ref().filter(|names| names.iter().all(|name| !name.is_empty()))
     }
 }
@@ -746,6 +754,27 @@ mod tests {
         assert_eq!(screen.picked_monitors(), None);
         screen.monitors = Some(["DP-1", "DP-3", "DP-2"].map(str::to_owned));
         assert_eq!(screen.picked_monitors(), screen.monitors.as_ref());
+    }
+
+    /// Triple screens are `--triple` with the rig's text, and `--triple-monitors` with the three names when fullscreen; a
+    /// curved panel `--curved` with its own, unless triple; a chosen aspect goes with either, not with a single flat screen.
+    #[test]
+    fn the_viewer_is_told_of_the_screens_in_use() {
+        let monitors = Some(["HDMI-1", "DP-1", "HDMI-2"].map(str::to_owned));
+        let single = Screen { monitors, aspect: Some((32, 9)), ..Screen::default() };
+        let args = |screen: &Screen, fullscreen| screen.args(fullscreen).0.join(" ");
+        assert_eq!(args(&single, true), "");
+        let triple = Screen { triple: true, curved: true, ..single.clone() };
+        assert_eq!(
+            args(&triple, true),
+            "--triple 27,10,70,auto --triple-monitors HDMI-1,DP-1,HDMI-2 --screen-aspect 32:9"
+        );
+        let turned = Screen { rig: Rig { angle: Some(45.0), ..triple.rig }, aspect: None, ..triple };
+        assert_eq!(args(&turned, false), "--triple 27,10,70,45");
+        assert_eq!(args(&Screen { monitors: None, ..turned }, true), "--triple 27,10,70,45");
+        let curved = Screen { curved: true, ..single };
+        assert_eq!(args(&curved, true), "--curved 34,1800,70 --screen-aspect 32:9");
+        assert_eq!(args(&Screen { aspect: None, ..curved }, true), "--curved 34,1800,70");
     }
 
     #[test]

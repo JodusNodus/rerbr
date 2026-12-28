@@ -10,6 +10,7 @@ use rbr_render::camera_prefs::CameraPrefs;
 use rbr_render::car::LightPod;
 use rbr_render::glass::model::Switch;
 use rbr_render::hud;
+use rbr_render::options::Args;
 
 use crate::catalog::Car;
 use crate::circuit_page::Session;
@@ -134,6 +135,11 @@ impl Telemetry {
         let section = sections.iter().find(|s| s.name == TELEMETRY);
         let address = |key| section.and_then(|s| udp_address(s.get(key)?)).unwrap_or_default().to_owned();
         Telemetry { udp: address("udp"), simhub: address("simhub") }
+    }
+
+    /// `rbr-standalone`'s flags.
+    pub fn args(&self) -> Args {
+        Args::default().value("--telemetry-udp", udp_address(&self.udp)).value("--simhub", udp_address(&self.simhub))
     }
 
     fn to_text(&self) -> String {
@@ -446,8 +452,6 @@ mod tests {
     use rbr_sound::mixer::Listening;
     use rbr_sound::Volumes;
 
-    use crate::command::{anti_aliasing_args, clock_args, render_scale_args};
-
     #[test]
     fn an_empty_dll_choice_preserves_automatic_discovery() {
         let settings = Settings::parse("[launcher]\nngp_dll = \n");
@@ -729,16 +733,13 @@ mod tests {
     }
 
     #[test]
-    fn viewer_arguments_of_single_settings() {
-        assert_eq!(clock_args(Some(5 * 60)), ["--clock", "05:00"]);
-        assert!(clock_args(None).is_empty());
-        assert_eq!(render_scale_args(67), ["--render-scale", "0.67"]);
-        assert_eq!(render_scale_args(87), ["--render-scale", "0.87"]);
-        assert!(render_scale_args(100).is_empty());
-        // The frame's anti-aliasing: off only reaches the viewer at full size; below it the TAA must upscale.
-        assert_eq!(anti_aliasing_args(100, AntiAliasing::Off), ["--anti-aliasing", "off"]);
-        assert!(anti_aliasing_args(100, AntiAliasing::Taa).is_empty());
-        assert!(anti_aliasing_args(75, AntiAliasing::Off).is_empty());
+    fn a_clock_is_hours_and_minutes() {
+        assert_eq!(clock_text(5 * 60), "05:00");
+        assert_eq!(clock_text(13 * 60 + 7), "13:07");
+    }
+
+    #[test]
+    fn a_ghost_that_is_gone_is_no_argument() {
         let best = Path::new("/l").join("ghosts").join("Best_54.ghc");
         let ghost = |choice: GhostChoice| choice.viewer_args(Path::new("/l"), &best, &Default::default());
         assert_eq!(ghost(GhostChoice::Best)[..2], ["--best-ghost".to_owned(), best.display().to_string()]);

@@ -2,13 +2,13 @@
 
 use egui::ComboBox;
 use rbr_render::mirrors::Rate;
-use rbr_render::options::named;
-use rbr_render::renderer::{AntiAliasing, CockpitLighting, Detail, ReflectionScale, Reflections};
+use rbr_render::options::{named, Args};
+use rbr_render::renderer::{AntiAliasing, CockpitLighting, Detail, Enhance, ReflectionScale, Reflections};
 
 use crate::kit;
 use crate::pages::{combo, Choice};
 use crate::responsive;
-use crate::settings::keys::{choice, on_off, text, Keys, Line};
+use crate::settings::keys::{choice, on_off, on_off_word, text, Keys, Line};
 use crate::settings_page::label_cell;
 use crate::Form;
 
@@ -70,6 +70,40 @@ impl Graphics {
                 .unwrap_or(self.anti_aliasing),
             upscale_textures: keys.on_off("upscale_textures").unwrap_or(self.upscale_textures),
         }
+    }
+
+    /// The viewer's flags for the additions, the frame and the reflections. The anti-aliasing goes off only at full
+    /// size: below it the temporal one must upscale.
+    pub fn args(&self) -> [Args; 3] {
+        let additions = self.enhance_list();
+        let full = self.render_scale == 100;
+        [
+            Args::default().value("--enhance", (!additions.is_empty()).then_some(additions)),
+            Args::default()
+                .value("--render-scale", (!full).then(|| f64::from(self.render_scale) / 100.0))
+                .value("--anti-aliasing", (full && self.anti_aliasing == AntiAliasing::Off).then_some("off"))
+                .changed("--reflections", self.wet_roads.reflections(), Reflections::name)
+                .changed("--detail", self.detail, Detail::name)
+                .changed("--cockpit-lighting", self.cockpit_lighting, CockpitLighting::name),
+            Args::default()
+                .value("--mirrors", Some(on_off_word(self.mirrors)))
+                .value("--reflection-rate", Some(self.reflection_rate.name()))
+                .value("--reflection-res", Some(self.reflection_scale.name())),
+        ]
+    }
+
+    /// The `viewer --enhance` list of the additions that are on (empty with none).
+    fn enhance_list(&self) -> String {
+        let on = |name: &str| match name {
+            "blur" => self.motion_blur,
+            "grass" => self.grass == Grass::Dense,
+            "grass-light" => self.grass == Grass::Light,
+            "relief" => self.relief,
+            "windscreen" => self.windscreen,
+            "wet" => self.wet_roads != WetRoads::Off,
+            _ => false,
+        };
+        Enhance::NAMES.into_iter().filter(|name| on(name)).collect::<Vec<_>>().join(",")
     }
 
     /// The frame's, the reflections' and the additions'.
@@ -534,5 +568,45 @@ impl Form {
         );
         // Before the next group when they are one above the other.
         ui.add_space(14.0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_enhance_list_names_what_the_viewer_takes() {
+        assert_eq!(Quality::Low.graphics().enhance_list(), "");
+        assert_eq!(DEFAULT_GRAPHICS.enhance_list(), "grass,relief,wet,windscreen");
+        // Ultra is every addition.
+        assert_eq!(Enhance::parse(&Quality::Ultra.graphics().enhance_list()), Enhance::parse("all,grass"));
+        for preset in Quality::ALL {
+            assert_eq!(Quality::of(preset.graphics()), Some(preset));
+        }
+        assert_eq!(Quality::of(Graphics { grass: Grass::Off, ..DEFAULT_GRAPHICS }), None);
+        // The motion blur is off until asked for, and no preset's business.
+        let blurred = Graphics { motion_blur: true, ..Quality::Low.graphics() };
+        assert_eq!(blurred.enhance_list(), "blur");
+        assert_eq!(Quality::of(blurred), Some(Quality::Low));
+        assert!(Quality::High.over(blurred).motion_blur);
+        assert_eq!(Quality::for_device(wgpu::DeviceType::DiscreteGpu), Quality::High);
+        assert_eq!(Quality::for_device(wgpu::DeviceType::IntegratedGpu), Quality::Medium);
+        assert_eq!(Quality::for_device(wgpu::DeviceType::Cpu), Quality::Low);
+        assert_eq!(Quality::for_device(wgpu::DeviceType::VirtualGpu), Quality::Low);
+        assert_eq!(Quality::for_device(wgpu::DeviceType::Other), Quality::Low);
+    }
+
+    #[test]
+    fn the_frame_is_whole_and_anti_aliased_unless_chosen() {
+        let args = |render_scale, anti_aliasing| {
+            let [_, args, _] = Graphics { render_scale, anti_aliasing, ..Quality::High.graphics() }.args();
+            args.0.join(" ")
+        };
+        assert_eq!(args(100, AntiAliasing::Taa), "");
+        assert_eq!(args(67, AntiAliasing::Taa), "--render-scale 0.67");
+        assert_eq!(args(87, AntiAliasing::Taa), "--render-scale 0.87");
+        assert_eq!(args(100, AntiAliasing::Off), "--anti-aliasing off");
+        assert_eq!(args(75, AntiAliasing::Off), "--render-scale 0.75");
     }
 }

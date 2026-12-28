@@ -5,6 +5,7 @@ use egui::ComboBox;
 use rbr_render::camera_prefs;
 use rbr_render::coords;
 use rbr_render::hud::camera_page::percent;
+use rbr_render::options::Args;
 use rbr_render::playback::CHASE_FOV_DEGREES;
 use rbr_render::present::Present;
 
@@ -113,15 +114,35 @@ impl Display {
         }
     }
 
+    /// The viewer's flags for the view, the frames, the window and HDR: `fov` is the in-car views', and only a `single`
+    /// screen takes a resolution.
+    pub fn args(&self, fov: f32, single: bool) -> [Args; 4] {
+        let resolution = self.fullscreen_size.filter(|_| self.fullscreen && single);
+        let nits = |nits: u32| Some(nits).filter(|nits| self.hdr && *nits > 0);
+        [
+            Args::default()
+                .value("--size", Some(size_text(self.size)))
+                .value("--fov", Some(fov))
+                .value("--chase-fov", Some(self.chase_fov)),
+            Args::default()
+                .value("--present", Some(self.present.name()))
+                .value("--max-fps", Some(self.max_fps).filter(|fps| *fps > 0)),
+            Args::default().switch("--fullscreen", self.fullscreen).value("--resolution", resolution.map(size_text)),
+            Args::default()
+                .switch("--hdr", self.hdr)
+                .value("--hdr-paper-white", nits(self.hdr_paper_white))
+                .value("--hdr-peak", nits(self.hdr_peak)),
+        ]
+    }
+
     /// The view's, the frames', the window's and HDR's.
     pub fn lines(&self) -> [Vec<Line>; 4] {
-        let size = |(w, h): (u32, u32)| format!("{w}x{h}");
         [
-            vec![("size", text(size(self.size))), ("fov", text(self.fov)), ("chase_fov", text(self.chase_fov))],
+            vec![("size", text(size_text(self.size))), ("fov", text(self.fov)), ("chase_fov", text(self.chase_fov))],
             vec![("present", text(self.present.name())), ("max_fps", text(self.max_fps))],
             vec![
                 ("fullscreen", on_off(self.fullscreen)),
-                ("fullscreen_size", text(self.fullscreen_size.map_or_else(|| "native".to_owned(), size))),
+                ("fullscreen_size", text(self.fullscreen_size.map_or_else(|| "native".to_owned(), size_text))),
             ],
             vec![
                 ("hdr", on_off(self.hdr)),
@@ -130,6 +151,10 @@ impl Display {
             ],
         ]
     }
+}
+
+fn size_text((w, h): (u32, u32)) -> String {
+    format!("{w}x{h}")
 }
 
 /// Parses `WxH`.
@@ -474,8 +499,20 @@ pub fn fullscreen_sizes(monitor: Option<(u32, u32)>) -> Vec<(u32, u32)> {
 }
 
 #[cfg(test)]
-mod fullscreen_size_tests {
-    use super::fullscreen_sizes;
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hdr_passes_the_levels_set_and_leaves_auto_to_the_display() {
+        let args = |hdr, hdr_paper_white, hdr_peak| {
+            let [.., args] = Display { hdr, hdr_paper_white, hdr_peak, ..Display::default() }.args(65.0, true);
+            args.0.join(" ")
+        };
+        assert_eq!(args(false, 240, 600), "");
+        assert_eq!(args(true, 0, 0), "--hdr");
+        assert_eq!(args(true, 240, 600), "--hdr --hdr-paper-white 240 --hdr-peak 600");
+        assert_eq!(args(true, 0, 1000), "--hdr --hdr-peak 1000");
+    }
 
     #[test]
     fn fullscreen_sizes_keep_the_monitor_shape() {

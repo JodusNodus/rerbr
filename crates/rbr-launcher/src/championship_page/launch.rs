@@ -4,21 +4,20 @@
 use std::cell::RefCell;
 use std::path::Path;
 
-use rbr_formats::saves::SaveDir;
 use rbr_gameplay::car_damage::CarriedDamage;
 use rbr_gameplay::race_options::{DamageLevel, RaceOptions};
 use rbr_gameplay::weather::{Draws, Preset, Weather};
 use rbr_recording::physics::PhysicsId;
+use rbr_render::options::Args;
 use rbr_season::config::Damage;
 use rbr_season::event::{Conditions, Turn};
 
 use super::view::Env;
 use super::{wetness, Request, StageStart};
 use crate::catalog::{self, TyreChoice};
-use crate::command::{clock_args, temperature_args};
+use crate::command::temperature_args;
 use crate::pages::Issue;
-use crate::settings::wetness_name;
-use crate::settings::TyreStart;
+use crate::settings::{clock_text, wetness_name, TyreStart};
 use crate::{car_browser, Form};
 
 impl Form {
@@ -207,8 +206,7 @@ impl Form {
         }
         // A championship stage is offered to the stage record and the personal best; a trial is practice.
         if recorded {
-            let saves = SaveDir::new(&self.records()).path.display().to_string();
-            extra.extend(["--saves".to_owned(), saves, "--profile".to_owned(), self.championship.profile.clone()]);
+            extra.extend(self.records_args());
         }
         if off {
             extra.extend(["--wetness".to_owned(), wetness_name(weather.wetness).to_owned()]);
@@ -222,7 +220,8 @@ impl Form {
         };
         let options = RaceOptions { weather: Preset::Random, damage, ..self.options };
         let chosen = std::mem::replace(&mut self.road.tyre, TyreChoice::Fixed(tyre));
-        let args = self.launch_args(stage, options, weather, extra, clock_args(Some(minutes(clock))));
+        let start = Args::default().value("--clock", Some(clock_text(minutes(clock))));
+        let args = self.launch_args(stage, options, weather, extra, start.0);
         self.road.tyre = chosen;
         args
     }

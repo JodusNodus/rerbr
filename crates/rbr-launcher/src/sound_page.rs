@@ -1,9 +1,10 @@
 //! The Sound page: the volumes, and what the player listens on.
 
+use rbr_render::options::Args;
 use rbr_sound::mixer::Listening;
 use rbr_sound::volumes::{Lever, Volumes, CODRIVER, MOST, STEP};
 
-use crate::settings::keys::{on_off, text, Keys, Line};
+use crate::settings::keys::{on_off, on_off_word, text, Keys, Line};
 use crate::settings_page::row_tip;
 use crate::{kit, responsive, Form};
 
@@ -25,6 +26,22 @@ impl Sound {
             spatial: keys.parsed("spatial_sound", Listening::parse).unwrap_or(self.spatial),
             intercom: keys.on_off("intercom").unwrap_or(self.intercom),
         }
+    }
+
+    /// The viewer's flags for a drive.
+    pub fn args(&self) -> Args {
+        Args::default()
+            .value("--volumes", Some(self.volumes.list()))
+            .changed("--spatial", self.spatial, Listening::name)
+            .value("--intercom", self.intercom.then_some("on"))
+    }
+
+    /// The viewer's flags for a replay, each one said: they are over the saved drive's.
+    pub fn replay_args(&self) -> Args {
+        Args::default()
+            .value("--spatial", Some(self.spatial.name()))
+            .value("--volumes", Some(self.volumes.list()))
+            .value("--intercom", Some(on_off_word(self.intercom)))
     }
 
     pub fn lines(&self) -> Vec<Line> {

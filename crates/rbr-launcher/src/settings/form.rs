@@ -681,33 +681,11 @@ mod tests {
         std::fs::remove_dir_all(&player).unwrap();
     }
 
-    /// The form of the settings file `settings`, with one car and one stage and no game.
+    /// The form of the settings file `settings`, with one car.
     fn one_car(settings: &Path) -> Form {
-        let here = settings.parent().unwrap();
-        let catalog = Catalog {
-            cars: vec![Car { name: "COROLLA".into(), ..Default::default() }],
-            all_cars: Vec::new(),
-            unlisted: Vec::new(),
-            renamed: Vec::new(),
-            found_in: Default::default(),
-            maps: vec![catalog::Map {
-                number: 54,
-                stages: vec![catalog::Stage { name: "track-54_O".into(), map: 54, letter: 'O' }],
-                origin: catalog::Origin::Retail,
-            }],
-        };
-        let paths = Paths {
-            data: here.join("data"),
-            patch: None,
-            layers: Vec::new(),
-            rsf: None,
-            viewer: PathBuf::from("/bin/viewer"),
-            standalone: PathBuf::from("/bin/rbr-standalone"),
-            settings: settings.to_path_buf(),
-        };
+        let car = Car { name: "COROLLA".into(), ..Default::default() };
         let season = Season { rows: Vec::new(), nice: Vec::new(), bad: Vec::new(), sky: None };
-        let data = Data::new(here.join("data"), None);
-        Form::new(catalog, &read_settings(settings), paths, data, season, install::Folder::default())
+        crate::test_form(settings, &read_settings(settings), vec![car], season)
     }
 
     /// A form opened and left alone writes nothing; any setting changed in it is written once, not before the button is

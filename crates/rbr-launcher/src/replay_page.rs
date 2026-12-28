@@ -9,14 +9,12 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use egui::RichText;
 use rbr_recording::physics::PhysicsId;
 use rbr_recording::{realtime, replay, splits::Splits};
-use rbr_sound::mixer::Listening;
-use rbr_sound::Volumes;
-
-use crate::settings::{Clouds, Rain};
 
 use crate::browser;
 use crate::kit;
 use crate::pages::{combo, Choice, WARN};
+use crate::settings::{Clouds, Rain};
+use crate::sound_page::Sound;
 use crate::theme::{self, TEXT, TEXT_2, TEXT_3, TEXT_LABEL, TEXT_LIST};
 use crate::Form;
 
@@ -301,19 +299,15 @@ fn conditions(args: &[String]) -> (String, Option<String>) {
 }
 
 /// Viewer options precede its saved live command, so replay expansion can override presentation settings.
-/// The volumes, what the player listens on and the intercom are the launcher's choice now, not the drive's.
+/// The `sound` is the launcher's choice now, not the drive's.
 pub(crate) fn viewer_args(
     path: &Path,
     view: &str,
-    spatial: Listening,
-    volumes: Volumes,
-    intercom: bool,
+    sound: &Sound,
     video: Option<(&Path, (u32, u32), u32)>,
 ) -> Vec<String> {
     let mut args = vec!["--replay".into(), path.display().to_string(), "--view".into(), view.into()];
-    args.extend(["--spatial".into(), spatial.name().into()]);
-    args.extend(["--volumes".into(), volumes.list()]);
-    args.extend(["--intercom".into(), if intercom { "on" } else { "off" }.into()]);
+    args.extend(sound.replay_args());
     if let Some((out, (width, height), fps)) = video {
         args.extend([
             "--video".into(),
@@ -667,9 +661,7 @@ impl Form {
             let args = viewer_args(
                 &path,
                 self.replays.view,
-                self.sound.spatial,
-                self.sound.volumes,
-                self.sound.intercom,
+                &self.sound,
                 video.as_deref().map(|p| (p, self.replays.size, self.replays.fps)),
             );
             let mut command = self.viewer_command(&args);
@@ -694,13 +686,16 @@ impl Form {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rbr_sound::mixer::Listening;
+    use rbr_sound::Volumes;
 
     /// A replay plays with the sound and the volumes chosen now, the intercom's off too.
     #[test]
     fn a_replay_is_told_the_sound() {
         let volumes = Volumes::parse("1,0.5,1,1,1,1,1").unwrap();
-        let sound = |choice, intercom| {
-            viewer_args(Path::new("drive.rrp"), "cockpit", choice, volumes, intercom, None)[4..].join(" ")
+        let sound = |spatial, intercom| {
+            let sound = Sound { volumes, spatial, intercom };
+            viewer_args(Path::new("drive.rrp"), "cockpit", &sound, None)[4..].join(" ")
         };
         assert_eq!(sound(Listening::Speakers, false), "--spatial speakers --volumes 1,0.5,1,1,1,1,1 --intercom off");
         assert_eq!(sound(Listening::Headphones, true), "--spatial headphones --volumes 1,0.5,1,1,1,1,1 --intercom on");

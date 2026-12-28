@@ -21,6 +21,16 @@ impl Args {
         self
     }
 
+    /// `flag` with the `name` of `value`, unless that is the default.
+    pub fn changed<T: Copy + Default + PartialEq>(
+        self,
+        flag: &str,
+        value: T,
+        name: impl Fn(T) -> &'static str,
+    ) -> Self {
+        self.value(flag, (value != T::default()).then(|| name(value)))
+    }
+
     /// `flag` with its `value`, where there is one.
     pub fn value<V: ToString>(mut self, flag: &str, value: Option<V>) -> Self {
         self.0.extend(value.into_iter().flat_map(|value| [flag.to_owned(), value.to_string()]));

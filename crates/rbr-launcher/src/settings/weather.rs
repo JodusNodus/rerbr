@@ -2,6 +2,7 @@
 
 use rbr_gameplay::weather::{self, Preset};
 use rbr_render::atmosphere::{Clouds, Fog, Rain};
+use rbr_render::options::Args;
 
 use crate::pages::Choice;
 use crate::settings::keys::{choice, text, Keys, Line};
@@ -49,6 +50,23 @@ impl CustomWeather {
             precipitation: keys.choice("precipitation"),
             start_time: keys.parsed("start_time", StartTime::parse).unwrap_or(self.start_time),
         }
+    }
+
+    /// The viewer's flags for the season row's exact `sky` and, when on, for ours over it. The time of day is given to
+    /// the start board too.
+    pub fn args(&self, sky: Option<String>) -> Args {
+        let on = self.on();
+        Args::default()
+            .value("--sun", self.start_time.sun().filter(|_| on))
+            .value("--sky", sky)
+            .value("--fog", self.fog.filter(|_| on).and_then(choice))
+            .value("--clouds", self.clouds.and_then(choice))
+            .value("--precipitation", self.precipitation.filter(|_| on).and_then(choice))
+    }
+
+    /// `rbr-standalone`'s flags: the wetness over the row's, unless a ghost brings its own.
+    pub fn road_args(&self, ghosted: bool) -> Args {
+        Args::default().value("--wetness", self.wetness.filter(|_| self.on() && !ghosted).map(wetness_name))
     }
 
     /// The weather's, then the time's.
@@ -126,5 +144,35 @@ fn parse_wetness(text: &str) -> Option<u32> {
         "damp" => Some(1),
         "wet" => Some(2),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The row's exact sky, our fog, clouds and rain for the viewer, and the wetness for `rbr-standalone` (a ghost keeps
+    /// its own, while the others stay); without clouds the Stage weather drives, and the rest is kept for later.
+    #[test]
+    fn the_custom_weather_goes_over_the_row() {
+        let args = |weather: &CustomWeather, sky: Option<&str>, ghosted| {
+            [weather.args(sky.map(str::to_owned)), weather.road_args(ghosted)].map(|args| args.0.join(" "))
+        };
+        let mut weather = CustomWeather {
+            wetness: Some(2),
+            fog: Some(Fog::Heavy),
+            clouds: Some(Clouds::Partly),
+            precipitation: Some(Rain::None),
+            start_time: StartTime::Baked,
+        };
+        let viewer = "--sky 54O_E_heavyfog_heavycloud --fog heavy --clouds partly --precipitation none";
+        let sky = Some("54O_E_heavyfog_heavycloud");
+        assert_eq!(args(&weather, sky, false), [viewer, "--wetness wet"]);
+        assert_eq!(args(&weather, sky, true), [viewer, ""]);
+        weather.start_time = StartTime::default();
+        assert_eq!(args(&weather, None, true)[0], "--sun best --fog heavy --clouds partly --precipitation none");
+        weather.clouds = None;
+        assert_eq!(args(&weather, sky, false), ["--sky 54O_E_heavyfog_heavycloud", ""]);
+        assert_eq!(args(&CustomWeather::default(), None, false), ["", ""]);
     }
 }
