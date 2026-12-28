@@ -38,7 +38,7 @@ modelled only for cars that have one (`fmod`). The pipeline never writes physics
 
 ## Places (ours, experimental, 2026-12-27; discussion #23)
 
-Off unless the launcher's Graphics & sound page sets Positional sound (`spatial_sound`, `viewer --spatial speakers|headphones`;
+Off unless the launcher's Sound page sets Positional sound (`spatial_sound`, `viewer --spatial speakers|headphones`;
 `rbr-sound --spatial` too); off, the mix is byte-identical (three drives, in the car and chase). A replay plays with the
 launcher's choice now, not the drive's. Not judged by ear.
 
@@ -58,7 +58,7 @@ launcher's choice now, not the drive's. Not judged by ear.
 
 ## Rally cabin (ours, experimental, 2026-12-27)
 
-Off unless the launcher's Graphics & sound page sets Rally sound (`cabin_sound`, `viewer --cabin-sound on`; `rbr-sound --cabin`);
+Off unless the launcher's Sound page sets Rally sound (`cabin_sound`, `viewer --cabin-sound on`; `rbr-sound --cabin`);
 off, the mix is byte-identical (ten drives). A replay plays with the launcher's choice now. Not judged by ear.
 
 What it is measured against: 73 onboards (gravel, tarmac, snow; Rally1 to historics; cabin, helmet and broadcast microphones), kept

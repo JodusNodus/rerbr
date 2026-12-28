@@ -52,9 +52,12 @@ impl Section {
                 (Page::Replays, "Replays"),
                 (Page::Times, "Times"),
             ],
-            Section::Settings => {
-                &[(Page::Settings, "General"), (Page::Controls, "Controls"), (Page::Graphics, "Graphics & sound")]
-            }
+            Section::Settings => &[
+                (Page::Settings, "General"),
+                (Page::Controls, "Controls"),
+                (Page::Graphics, "Graphics"),
+                (Page::Sound, "Sound"),
+            ],
         }
     }
 
@@ -87,8 +90,10 @@ pub enum Page {
     /// Adding content: the recent downloads and Add (the Get more sites are modals on Cars, Stages and Co-drivers).
     Import,
     Controls,
-    /// The window, the camera, the HUD, the pace notes, the sound and the renderer's additions.
+    /// The window, the camera, the HUD, the pace notes and the renderer's additions.
     Graphics,
+    /// The volumes and how the car sounds.
+    Sound,
     /// The install folder, the physics, the telemetry and the advanced paths.
     Settings,
     /// The first start's step three (`welcome`): the published packs and gvrc.de's cars to pick from.
@@ -545,13 +550,14 @@ impl Form {
             Page::Pick => self.pick_page(ui),
             Page::News => self.news_page(ui),
             Page::Welcome => self.welcome_page(ui),
-            Page::Settings | Page::Controls | Page::Graphics => {
+            Page::Settings | Page::Controls | Page::Graphics | Page::Sound => {
                 if let Some(page) = self.settings_header(ui) {
                     self.page = page;
                 }
                 match self.page {
                     Page::Controls => self.controls_page(ui),
                     Page::Graphics => self.graphics_page(ui),
+                    Page::Sound => self.sound_page(ui),
                     _ => self.settings_page(ui),
                 }
             }
@@ -659,7 +665,8 @@ mod tests {
         assert_eq!(press(Page::Cars, Key::PageUp, ctrl), Some(Page::Times));
         assert_eq!(press(Page::Setup, Key::Tab, ctrl), None);
         assert_eq!(press(Page::Import, Key::Num2, ctrl), Some(Page::Stages));
-        assert_eq!(press(Page::Graphics, Key::Tab, ctrl), Some(Page::Settings));
+        assert_eq!(press(Page::Graphics, Key::Tab, ctrl), Some(Page::Sound));
+        assert_eq!(press(Page::Sound, Key::Tab, ctrl), Some(Page::Settings));
         assert_eq!(press(Page::Drive, Key::Num3, Modifiers::NONE), None);
         assert_eq!(press(Page::Drive, Key::Tab, Modifiers::NONE), None);
     }

@@ -54,7 +54,7 @@
 //! road, replaced when a finished drive beats it, as `BeginWrite` keeps the faster run; ours: the game keeps it in
 //! memory and saves on request), or a saved `GhostCars/<name>_<map:02>.ghc` of the stage's map. The old
 //! `GhostCars/Best_<map:02>.ghc` is no longer written and lists as a saved ghost.
-//! The Graphics & sound page's Quality section sets our lighting's detail and the renderer's additions
+//! The Graphics page's Quality section sets our lighting's detail and the renderer's additions
 //! (`viewer --enhance`, `--reflections`, `--detail`, `--mirrors`, `--reflection-rate`, `--reflection-res`;
 //! `graphics_page::Graphics`, one `launcher-settings.ini` key each), by hand or by preset; the free ones are always on.
 //! The game's own quality settings are not offered: the stage's own meshes and textures always draw in full (user
@@ -96,8 +96,8 @@
 //!
 //! The tabs follow what the player wants to do (ours, after Content Manager): Drive (car and stage, conditions, race
 //! options, the previews and Start), Circuit (laps on a circuit: `circuit_page`), Championship, School (the rally school's lessons in the Drive page's car), Car
-//! setup, Replays (saved drives, playback and video export), Controls, Graphics & sound (window, camera, HUD and pace
-//! notes, sound, the renderer's additions) and Settings (sources, advanced paths, about). The status line under
+//! setup, Replays (saved drives, playback and video export), Controls, Graphics (window, camera, HUD and pace
+//! notes, the renderer's additions), Sound (volumes, the car's sound) and Settings (sources, advanced paths, about). The status line under
 //! every page says what the install lacks (the programs, NGP's archive, a car NGP drives), with its fix
 //! (`Form::readiness`); the Drive page says what else blocks Start (`Form::blocker`). The pages change only where a
 //! field is shown: the settings file and the viewer command are those of the earlier pages
@@ -180,6 +180,7 @@ mod settings_page;
 mod setup_page;
 mod sidebar;
 mod simhub;
+mod sound_page;
 mod sources;
 mod stage_browser;
 mod stage_wear;
