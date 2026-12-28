@@ -92,6 +92,10 @@ cars' road and wind too; the tyre loops added it again, as loud as the engine fr
 - `cabin/idle.rs`: an idling engine hunts by 1 % (standard deviation) at about 0.5 Hz, only in what our loops play. Seven real waits: 0.8 to
   1.1 % in the Golf, M3 and 208, 2.6 to 3.5 % in four others (`hunt.py`); our engine model idles to the digit. A start's level under the drive was
   right already (205 22 dB; real ones 15 to 23, `starts.py`).
+- A gravel road rumbles (`LOOSE`'s two low bands, up 11 dB on 2026-12-28): split by the crank's angle finely enough to part the engine's lines
+  from what lies between (`parts.py`), 250 Hz was nearly pure engine on gravel (between the lines -10 dB of the octave; eight gravel cabins
+  -2 to -10, median -5) while tarmac already agreed. Now -15 -12 -12 dB of the whole at 250 Hz on the throttle and -13 -9 -10 off it
+  (real -13.5, -10.5), at 125 Hz -17 -14 -14 (real -12.5). Voices sit in these octaves: only clips without one count.
 - Snow: a ground whose first material is snow is all snow here. 1.02's table has its Arctic road at an eighth of snow and the rest gravel
   (its loops' blend), which threw a gravel road's stones on it. On two Arctic drives of the autopilot (205, Sierra) the noise under the
   engine is -14 -12 -13 -16 -22 dB at 250 Hz to 4 kHz, in 11 snow clips -13 -11 -11 -15 -21. Ice hits at 0.3 of the stones' rate: the clips

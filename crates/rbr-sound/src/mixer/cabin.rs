@@ -18,7 +18,7 @@ const BANDS: [(f32, f32); 4] = [(75.0, 0.8), (220.0, 0.7), (700.0, 0.7), (2100.0
 const TOP: f32 = 4200.0;
 /// The four wheels together at [`ROAD_SPEED`], by ground: dB in the mix per band.
 const TARMAC: [f32; 4] = [-34.0, -35.0, -37.0, -47.0];
-const LOOSE: [f32; 4] = [-31.0, -30.0, -25.5, -28.0];
+const LOOSE: [f32; 4] = [-20.0, -18.5, -25.0, -28.0];
 const SNOW: [f32; 4] = [-34.0, -32.0, -33.0, -40.0];
 const ROAD_SPEED: f32 = 28.0;
 /// Each band rises with this power of the speed.
