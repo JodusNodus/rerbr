@@ -17,6 +17,7 @@ use rbr_formats::car_pack;
 use rbr_gameplay::control::CarControl;
 use rbr_physics::stage::typed::DriveLine;
 use rbr_physics::step::read::SceneryObject;
+use rbr_recording::particles::CarDamage;
 use rbr_world::StageWorld;
 use rerbr_car_contract::{CarPhysics, CarPose, WorldQuery};
 
@@ -179,8 +180,9 @@ pub struct Outcome {
     pub moved: [f32; 2],
     /// The body's up axis' z after the rest (1 upright, -1 on the roof).
     pub up: f32,
-    /// The damage emits the sound hears, with the time of the step that made them (s) and their force.
-    pub emits: Vec<(f32, f32)>,
+    /// The damage emits the sound hears, with the time of the step that made them (s) and the car's speed (m/s); where
+    /// each hit is on the car (x left, y back, z up).
+    pub emits: Vec<(f32, f32, CarDamage)>,
     /// The damage after the hit and the rest (before the drive away), where the car has the rules.
     pub damage: Option<rerbr_car_damage::DamageState>,
 }
@@ -313,7 +315,16 @@ pub fn crash(
             _ => drive_away(phase_t, REVERSE),
         };
         p.step(DT, control, world);
-        out.emits.extend(p.take_impacts().iter().map(|e| (t, e.force)));
+        let own = p.car.pose();
+        out.emits.extend(p.take_impacts().into_iter().map(|e| {
+            let at = Vec3::from_array(e.at) - Vec3::from_array(own.position);
+            let axis = |a: [f32; 3]| at.dot(Vec3::from_array(own.rotate(a)));
+            (
+                t,
+                own.speed(),
+                CarDamage { at: [axis([1.0, 0.0, 0.0]), axis([0.0, 1.0, 0.0]), axis([0.0, 0.0, 1.0])], ..e },
+            )
+        }));
         if phase == 4 {
             p.after_assisted_step(DT, world);
             if let Some(code) = p.take_outside_assistance() {
@@ -807,13 +818,12 @@ fn one_crash() {
 }
 
 /// What the sound makes of a run's emits as the live loop feeds it: the emits of each 7 ms period (the live step's
-/// 1/720 s, five to a period) to [`rbr_sound::impact::Impacts`]; the times of the ranged impacts and of the screams.
-pub fn heard(emits: &[(f32, f32)]) -> (Vec<f32>, Vec<f32>) {
-    use rbr_recording::particles::CarDamage;
-    use rbr_sound::voice::{Command, Shot};
+/// 1/720 s, five to a period) to [`rbr_sound::impact::Impacts`]; the times of the hits it plays and of the screams.
+pub fn heard(emits: &[(f32, f32, CarDamage)]) -> (Vec<f32>, Vec<f32>) {
+    use rbr_sound::voice::{Command, Crash, Shot};
     let period = rbr_recording::STEP_SECONDS;
-    let mut impacts = rbr_sound::impact::Impacts::new(1.0, 1.0, 20, 2);
-    let (mut ranged, mut screams) = (Vec::new(), Vec::new());
+    let mut impacts = rbr_sound::impact::Impacts::new(1.0, 1.0, 20, 2).with_crash([8, 8, 6, 5]);
+    let (mut played, mut screams) = (Vec::new(), Vec::new());
     let last = emits.last().map_or(0, |e| (e.0 / period) as usize + 1);
     let mut next = 0;
     for n in 0..last {
@@ -821,23 +831,20 @@ pub fn heard(emits: &[(f32, f32)]) -> (Vec<f32>, Vec<f32>) {
         while next < emits.len() && (emits[next].0 / period) as usize <= n {
             next += 1;
         }
-        let hits: Vec<CarDamage> = emits[from..next]
-            .iter()
-            .map(|&(_, force)| CarDamage { code: 0, kind: 2, index: 0, force, at: [0.0; 3] })
-            .collect();
-        for c in impacts.step(&hits, 10.0, true, None, || 0) {
+        let hits: Vec<CarDamage> = emits[from..next].iter().map(|e| e.2).collect();
+        for c in impacts.step(&hits, 10.0, true, None, |_| 0.0, || 0) {
             match c {
-                Command::Shot { shot: Shot::Ranged(_), .. } => ranged.push(n as f32 * period),
+                Command::Crash { layer: Crash::Knock | Crash::Blow, .. } => played.push(n as f32 * period),
                 Command::Shot { shot: Shot::Scream(_), .. } => screams.push(n as f32 * period),
                 _ => {}
             }
         }
     }
-    (ranged, screams)
+    (played, screams)
 }
 
 /// The emits and what the sound makes of them for the hits of `CRASH_STAGE` named in `CRASH_HIT` (a comma list), a
-/// report on stderr: the emits' count and forces, then the ranged impacts' and screams' times.
+/// report on stderr: the emits' count and forces, then the played hits' and screams' times.
 #[test]
 #[ignore]
 fn crash_sound() {
@@ -852,19 +859,23 @@ fn crash_sound() {
         for name in name.split(',') {
             let Some(hit) = hits.iter().find(|h| h.name == name) else { continue };
             let Some(o) = run_hit(p, world, hit, &format!("sound-{stage}-{name}"), false) else { continue };
-            let forces: Vec<f32> = o.emits.iter().map(|e| e.1).collect();
+            let forces: Vec<f32> = o.emits.iter().map(|e| e.2.force).collect();
             let top = forces.iter().copied().fold(0.0, f32::max);
-            let (ranged, screams) = heard(&o.emits);
+            let (played, screams) = heard(&o.emits);
             // The emits in runs (a gap of 50 ms ends one): where it starts, its length in s, its count and strongest.
             let mut runs: Vec<(f32, f32, usize, f32)> = Vec::new();
-            for &(t, f) in &o.emits {
+            for &(t, _, CarDamage { force: f, .. }) in &o.emits {
                 match runs.last_mut() {
                     Some(r) if t - (r.0 + r.1) < 0.05 => (r.1, r.2, r.3) = (t - r.0, r.2 + 1, r.3.max(f)),
                     _ => runs.push((t, 0.0, 1, f)),
                 }
             }
             if let Some(dir) = std::env::var_os("CRASH_CSV") {
-                let rows: String = o.emits.iter().map(|(t, f)| format!("{t:.5},{f:.1}\n")).collect();
+                let row = |(t, v, e): &(f32, f32, CarDamage)| {
+                    let [x, y, z] = e.at;
+                    format!("{t:.5},{:.1},{x:.2},{y:.2},{z:.2},{v:.1}\n", e.force)
+                };
+                let rows: String = o.emits.iter().map(row).collect();
                 std::fs::write(PathBuf::from(dir).join(format!("{name}.csv")), rows).unwrap();
             }
             for (t, len, n, f) in &runs {
@@ -872,12 +883,12 @@ fn crash_sound() {
             }
             let at = |v: &[f32]| v.iter().map(|t| format!("{t:.2}")).collect::<Vec<_>>().join(" ");
             eprintln!(
-                "{name}: hit {:.1} m/s, {} emits over {:.0}..{top:.0}, {} ranged [{}], {} screams [{}]",
+                "{name}: hit {:.1} m/s, {} emits over {:.0}..{top:.0}, {} hits played [{}], {} screams [{}]",
                 o.hit_speed.unwrap_or(0.0),
                 forces.len(),
                 forces.iter().copied().fold(f32::MAX, f32::min),
-                ranged.len(),
-                at(&ranged),
+                played.len(),
+                at(&played),
                 screams.len(),
                 at(&screams),
             );

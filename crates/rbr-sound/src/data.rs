@@ -60,6 +60,16 @@ const GRUS: [&[u8]; 20] = set!("grus"; 01 02 03 04 05 06 07 08 09 10 11 12 13 14
 /// the retail bank does not have.
 const RANGED: [&[u8]; 20] = set!("ranged"; 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15 16 17 18 19 20);
 const GRUS_INSIDE: [&[u8]; 20] = set!("grus_inside"; 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15 16 17 18 19 20);
+/// Ours, for every install: the layers of a crash (`scripts/make-crash-set.py`, [`CarBank::crash`]).
+macro_rules! crash {
+    ($kind:literal; $($k:literal)+) => { &[$(include_bytes!(concat!("../sounds/crash/", $kind, $k, ".wav"))),+] };
+}
+const CRASH: [&[&[u8]]; 4] = [
+    crash!("knock"; 1 2 3 4 5 6 7 8),
+    crash!("blow"; 1 2 3 4 5 6 7 8),
+    crash!("crumple"; 1 2 3 4 5 6),
+    crash!("debris"; 1 2 3 4 5),
+];
 /// Ours, for every install (the ElevenLabs set, `crate::verge`): long grass swishing along the body and the leaves
 /// brushing it, loops ([`CarBank::grass`], [`CarBank::brush`]).
 const GRASS: &[u8] = set!("grass");
@@ -338,6 +348,8 @@ pub struct CarBank {
     pub glass: GlassBank,
     /// `IMPACT::RANGED` and `IMPACT::SPEECH`.
     pub ranged: Vec<Wave>,
+    /// Ours: a crash's layers, by [`crate::voice::Crash`]; empty in the pure 1.02 bank, whose hits play `ranged`.
+    pub crash: [Vec<Wave>; 4],
     pub screams: Vec<Wave>,
     /// `SFX::INGAME GO`.
     pub go: Wave,
@@ -482,6 +494,7 @@ impl CarBank {
             ],
             wetness: ours.wetness,
             offroad: ours.offroad,
+            crash: ours.crash,
             screams: ours.screams,
             wind: ours.wind,
             birds: ours.birds,
@@ -535,6 +548,7 @@ impl CarBank {
             wiper: [motor, embedded(WIPER_WET[0])?, embedded(WIPER_WET[1])?],
             glass: GlassBank::embedded()?,
             ranged: all(&RANGED)?,
+            crash: [all(CRASH[0])?, all(CRASH[1])?, all(CRASH[2])?, all(CRASH[3])?],
             screams: all(&SCREAMS)?,
             go: embedded(GO)?,
             codriver: CoDriverBank::builtin()?,
@@ -665,6 +679,7 @@ impl CarBank {
             ],
             glass: GlassBank::embedded()?,
             ranged: numbered("IMPACT::RANGED")?,
+            crash: Default::default(),
             screams: numbered("IMPACT::SPEECH")?,
             go: sample(&frontend, "SFX::INGAME", "GO")?,
             codriver: CoDriverBank::builtin()?,
@@ -768,6 +783,7 @@ mod tests {
         // The user's verdict keeps the tarmac squeal for every bank.
         assert_eq!(ours.surfaces[1][1], embedded(SKID_TARMAC));
         assert_eq!(ours.ranged.len(), RANGED.len());
+        assert_eq!(ours.crash.each_ref().map(Vec::len), CRASH.map(<[&[u8]]>::len));
         assert_ne!(ours.wind, retail.wind);
         assert!(!ours.engine.banks.is_empty());
         assert_eq!(ours.engine.banks.len(), retail.engine.banks.len());

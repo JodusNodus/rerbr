@@ -182,6 +182,7 @@ struct Banks {
     gear_changes: Vec<Arc<Wave>>,
     offroad: Vec<Arc<Wave>>,
     ranged: Vec<Arc<Wave>>,
+    crash: [Vec<Arc<Wave>>; 4],
     screams: Vec<Arc<Wave>>,
     go: Vec<Arc<Wave>>,
     birds: Vec<Arc<Wave>>,
@@ -508,6 +509,7 @@ impl Mixer {
             gear_changes: shared(&bank.gear_changes),
             offroad: shared(&bank.offroad),
             ranged: shared(&bank.ranged),
+            crash: std::array::from_fn(|k| shared(&bank.crash[k])),
             screams: shared(&bank.screams),
             go: shared(std::slice::from_ref(&bank.go)),
             birds: shared(&bank.birds),
@@ -759,6 +761,13 @@ impl Mixer {
                 }
                 Command::Shot { shot, gain } => self.shot(shot, gain, None, source(shot)),
                 Command::ShotAt { shot, gain, pan } => self.shot(shot, gain, Some(pan), None),
+                Command::Crash { layer, index, gain, pitch, pan } => {
+                    let gain = gain * self.placed(Place::Ranged) * self.volumes.shot(Shot::Ranged(0));
+                    if let Some(wave) = self.banks.crash[layer as usize].get(index).filter(|_| gain > 0.0) {
+                        let (pitch, source) = (pitch * self.doppler, Some(Source::Impact));
+                        self.playing.push(Playing { pan, source, pitch, ..Playing::new(wave.clone(), gain) });
+                    }
+                }
                 Command::WheelShot { shot, gain, wheel } => self.shot(shot, gain, None, Some(Source::Wheel(wheel))),
                 Command::Effect { shot, gain, pitch, repeat } => self.effect(shot, gain, pitch, repeat),
                 Command::Hit { shot, gain, pitch, distance, wheel } => {

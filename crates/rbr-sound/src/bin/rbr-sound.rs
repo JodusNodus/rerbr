@@ -487,6 +487,7 @@ fn log_line(inputs: &Inputs, commands: &[Command], fmod: Option<&rbr_sound::fmod
             | Command::Hit { shot, gain, pitch, .. }
             | Command::HitAt { shot, gain, pitch, .. } => Some(format!("{shot:?}:{gain}@{pitch}")),
             Command::Extra { extra, gain, pitch, .. } => Some(format!("{extra:?}:{gain}@{pitch}")),
+            Command::Crash { layer, index, gain, pitch, .. } => Some(format!("{layer:?}({index}):{gain}@{pitch}")),
             Command::Speech(speech) => Some(format!("{speech:?}")),
             Command::StopSpeech => Some("StopSpeech".to_owned()),
             _ => None,
