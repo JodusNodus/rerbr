@@ -22,7 +22,9 @@ use std::cell::RefCell;
 /// The pyramid's levels: level 0 at half the frame, the coarsest texel 256 pixels at 4K and above.
 pub(super) const LEVELS: u32 = 8;
 /// The shader.
-pub(crate) const SHADER: &str = include_str!("../occlusion_cull.wgsl");
+const SHADER: &str = include_str!("../occlusion_cull.wgsl");
+#[cfg(test)]
+crate::shader_check::wgsl_builds!(the_occlusion_cull_shader_builds, SHADER);
 
 #[derive(Clone, Copy, Pod, Zeroable)]
 #[repr(C)]

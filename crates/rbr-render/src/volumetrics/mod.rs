@@ -27,8 +27,11 @@ use glam::{Mat4, Vec3};
 use grid::{FAR, SLICES};
 
 /// The volume's shader: the light (`cs_light`) and the integration (`cs_integrate`) passes.
-pub(crate) const SHADER: &str =
+const SHADER: &str =
     concat!(include_str!("volume.wgsl"), include_str!("../fog_light.wgsl"), include_str!("../lamps.wgsl"));
+#[cfg(test)]
+crate::shader_check::wgsl_builds!(the_volumetrics_shader_builds, SHADER);
+
 /// How many dust blobs the trail holds at most ([`DustTrail`]): a few thousand, in one storage buffer.
 pub(crate) const MAX_BLOBS: usize = 2048;
 /// The screen tiles the light pass reads dust through: 16 by 9, each holding this many blob indices at most.

@@ -11,6 +11,8 @@ use crate::renderer::DEPTH_FORMAT;
 use crate::stage_lamps::StageLamp;
 
 const SHADER: &str = include_str!("stage_lamps.wgsl");
+#[cfg(test)]
+crate::shader_check::wgsl_builds!(the_stage_lamps_shader_builds, SHADER);
 
 /// A street lamp's bulb's radius, metres (ours: the bright part of a bowl about 0.4 m across); a smaller lamp's as much smaller as its
 /// sprite ([`crate::stage_lamps::scale`]).

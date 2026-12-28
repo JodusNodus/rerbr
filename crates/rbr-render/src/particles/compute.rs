@@ -14,6 +14,9 @@ use crate::gpu_util;
 use crate::uploads::Uploads;
 
 const SHADER: &str = include_str!("particles_sim.wgsl");
+#[cfg(test)]
+crate::shader_check::wgsl_builds!(the_particle_compute_shader_builds, SHADER);
+
 /// The sort stages' uniforms' stride (`min_uniform_buffer_offset_alignment`'s largest).
 const STRIDE: u64 = 256;
 /// `GROUP` and `BLOCK` of `particles_sim.wgsl`.
