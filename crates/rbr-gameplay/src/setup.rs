@@ -549,15 +549,8 @@ impl CarSetup {
     /// The same from the `physics.rbz` at `archive` (under NGP its own, whose slots hold the installed NGP cars).
     pub fn load_in(archive: &std::path::Path, car: usize, surface: &str) -> Result<CarSetup, String> {
         let folder = CAR_FOLDERS.get(car).ok_or(format!("car {car}: not a retail car"))?;
-        let mut zip = rbr_formats::rbz::open(archive).map_err(|e| format!("{}: {e}", archive.display()))?;
-        let mut file = |name: String| -> Result<String, String> {
-            let mut text = String::new();
-            std::io::Read::read_to_string(
-                &mut rbr_formats::rbz::by_name_in(archive, &mut zip, &name).map_err(|e| format!("{name}: {e}"))?,
-                &mut text,
-            )
-            .map_err(|e| format!("{name}: {e}"))?;
-            Ok(text)
+        let file = |name: String| {
+            String::from_utf8(rbr_formats::rbz::read_from(archive, &name)?).map_err(|e| format!("{name}: {e}"))
         };
         CarSetup::parse(&file(format!("{folder}setups/d_{surface}.lsp"))?, &file(format!("{folder}r_{surface}.lsp"))?)
     }

@@ -67,11 +67,7 @@ mod tests {
     /// The retail English table (`RBR_DATA`), read from the install.
     fn retail(data: &crate::data::Data) -> Strings {
         let path = data.resolve("Root/strings.rbz").expect("Root/strings.rbz");
-        let mut zip = crate::rbz::open(&path).unwrap();
-        let mut bytes = Vec::new();
-        std::io::Read::read_to_end(&mut crate::rbz::by_name(&mut zip, "Strings/bstrings.eng").unwrap(), &mut bytes)
-            .unwrap();
-        parse(&bytes).unwrap()
+        parse(&crate::rbz::read_from(&path, "Strings/bstrings.eng").unwrap()).unwrap()
     }
 
     /// The English table holds the service park's texts.

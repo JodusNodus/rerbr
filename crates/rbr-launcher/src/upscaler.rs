@@ -9,7 +9,6 @@
 //! page shows its size with "Clear…".
 
 use std::fs;
-use std::io::Read;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
@@ -98,10 +97,7 @@ pub fn download(dir: &Path, report: Report<'_>, cancel: &AtomicBool) -> Result<(
     let staged = temp.0.join("files");
     fs::create_dir_all(staged.join("models")).map_err(|e| e.to_string())?;
     for name in release.files {
-        let mut bytes = Vec::new();
-        rbz::by_name(&mut zip, name)
-            .and_then(|mut file| Ok(file.read_to_end(&mut bytes)?))
-            .map_err(|e| format!("{name} in {}: {e}", release.url))?;
+        let bytes = rbz::read(&mut zip, name).map_err(|e| format!("{}: {e}", release.url))?;
         fs::write(staged.join(name), bytes).map_err(|e| format!("{name}: {e}"))?;
     }
     for (url, (ext, sha256)) in model_urls.iter().zip(MODEL_FILES) {

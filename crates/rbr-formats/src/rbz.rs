@@ -55,3 +55,21 @@ pub fn by_name_in<'a, R: Read + Seek>(
         }
     }
 }
+
+/// The bytes of the entry `name` in the open `zip` ([`by_name`], untraced). The error names the entry.
+pub fn read<R: Read + Seek>(zip: &mut ZipArchive<R>, name: &str) -> Result<Vec<u8>, String> {
+    bytes(by_name(zip, name)).map_err(|e| format!("{name}: {e}"))
+}
+
+/// The bytes of the entry `name` in the archive at `path`, the lookup traced ([`by_name_in`]). The error names both.
+pub fn read_from(path: &Path, name: &str) -> Result<Vec<u8>, String> {
+    let mut zip = open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let read = bytes(by_name_in(path, &mut zip, name));
+    read.map_err(|e| format!("{}: {name}: {e}", path.display()))
+}
+
+fn bytes<R: Read>(entry: Result<ZipFile<'_, R>, Error>) -> Result<Vec<u8>, Error> {
+    let mut bytes = Vec::new();
+    entry?.read_to_end(&mut bytes)?;
+    Ok(bytes)
+}

@@ -4,7 +4,6 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::io::Read;
 use std::path::Path;
 
 use rbr_formats::car_specs::CarSpecs;
@@ -26,13 +25,8 @@ pub fn specs(car: &Car, archive: &Path) -> Option<CarSpecs> {
             (pack.read("common.lsp").ok()?, pack.read("r_tarmac.lsp").ok()?)
         }
         Physics::Archive => {
-            let mut zip = rbz::open(archive).ok()?;
             let dir = PHYSICS_DIRS.get(car.slot as usize)?;
-            let mut read = |name: &str| {
-                let mut bytes = Vec::new();
-                let mut file = rbz::by_name_in(archive, &mut zip, &format!("Physics/{dir}/{name}")).ok()?;
-                file.read_to_end(&mut bytes).ok().map(|_| bytes)
-            };
+            let read = |name: &str| rbz::read_from(archive, &format!("Physics/{dir}/{name}")).ok();
             (read("common.lsp")?, read("r_tarmac.lsp")?)
         }
     };

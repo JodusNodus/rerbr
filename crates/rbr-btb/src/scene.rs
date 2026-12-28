@@ -317,7 +317,7 @@ impl Scene {
                 mesh_files.push(&object.file);
                 mesh_files.len() - 1
             });
-            let bytes = read_entry(&mut zip, &format!("Objects/{}.xform", object.xform))?;
+            let bytes = rbz::read(&mut zip, &format!("Objects/{}.xform", object.xform))?;
             let placements = xform::parse(&bytes).map_err(|e| format!("{}.xform: {e}", object.xform))?;
             placed.push(Object {
                 mesh,
@@ -374,7 +374,7 @@ impl TextureFiles {
 
     /// The archive's bytes of `file`, as stored.
     pub fn bytes(&self, file: &str) -> Option<Vec<u8>> {
-        read_entry(&mut rbz::open(&self.0).ok()?, &format!("Textures/{file}")).ok()
+        rbz::read(&mut rbz::open(&self.0).ok()?, &format!("Textures/{file}")).ok()
     }
 
     /// The texture file (a name from a [`Material`]) as a `.dds` file: the archive's own (plain-texel layouts converted
@@ -382,7 +382,7 @@ impl TextureFiles {
     /// are JPEGs; Crastazza's ground is a BMP). `None` if it is missing or does not decode.
     pub fn read(&self, file: &str) -> Option<Vec<u8>> {
         let mut zip = rbz::open(&self.0).ok()?;
-        let bytes = read_entry(&mut zip, &format!("Textures/{file}")).ok()?;
+        let bytes = rbz::read(&mut zip, &format!("Textures/{file}")).ok()?;
         if bytes.starts_with(b"DDS ") {
             return Some(dds::to_rgba8(&bytes).unwrap_or(bytes));
         }
@@ -486,15 +486,6 @@ pub fn place_normal(m: &[f32; 16], n: [f32; 3]) -> [f32; 3] {
 /// Whether the archive holds the entry.
 pub fn has_entry<R: Read + std::io::Seek>(zip: &mut rbz::ZipArchive<R>, name: &str) -> bool {
     rbz::by_name(zip, name).is_ok()
-}
-
-pub fn read_entry<R: Read + std::io::Seek>(zip: &mut rbz::ZipArchive<R>, name: &str) -> Result<Vec<u8>, String> {
-    let mut bytes = Vec::new();
-    rbz::by_name(zip, name)
-        .map_err(|e| format!("{name}: {e}"))?
-        .read_to_end(&mut bytes)
-        .map_err(|e| format!("{name}: {e}"))?;
-    Ok(bytes)
 }
 
 /// The names `Textures.zip` holds, by lower-case file name.
@@ -629,7 +620,7 @@ fn parse_meshes<R: Read + std::io::Seek>(
 ) -> Result<Vec<Mesh>, String> {
     let threads = std::thread::available_parallelism().map_or(4, usize::from).min(files.len()).max(1);
     let parse = |zip: &mut rbz::ZipArchive<R>, file: &str| {
-        mesh_of_x(file, &read_entry(zip, &format!("Objects/{file}.x"))?, materials)
+        mesh_of_x(file, &rbz::read(zip, &format!("Objects/{file}.x"))?, materials)
     };
     let mut parsed: Vec<(usize, Result<Mesh, String>)> = std::thread::scope(|scope| {
         let workers: Vec<_> = (0..threads)

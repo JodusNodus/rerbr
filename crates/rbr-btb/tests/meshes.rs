@@ -80,8 +80,7 @@ fn every_btb_mesh_and_placement_parses_and_objectlists_resolve() {
             }
         }
         for name in &x_names {
-            let mut bytes = Vec::new();
-            zip.by_name(name).unwrap().read_to_end(&mut bytes).unwrap();
+            let bytes = rbz::read(&mut zip, name).unwrap();
             let file = xfile::parse(&bytes).unwrap_or_else(|e| panic!("{track}/{name}: {e}"));
             for template in &file.templates {
                 *templates.entry(template.name.clone()).or_default() += 1;
@@ -113,8 +112,7 @@ fn every_btb_mesh_and_placement_parses_and_objectlists_resolve() {
             }
         }
         for name in &xform_names {
-            let mut bytes = Vec::new();
-            zip.by_name(name).unwrap().read_to_end(&mut bytes).unwrap();
+            let bytes = rbz::read(&mut zip, name).unwrap();
             let matrices = xform::parse(&bytes).unwrap_or_else(|e| panic!("{track}/{name}: {e}"));
             n_xforms += 1;
             n_placements += matrices.len();
@@ -174,8 +172,6 @@ fn every_btb_mesh_and_placement_parses_and_objectlists_resolve() {
         eprintln!("textures without a materials.ini section: {unmatched_textures:?}");
     }
 }
-
-use std::io::Read;
 
 // --- Small synthetic inputs (no game data). ---
 

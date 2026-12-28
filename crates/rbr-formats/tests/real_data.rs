@@ -772,12 +772,7 @@ fn all_retail_chelalic_archives_parse() {
     let root = Path::new(&data_dir);
 
     let mut archive = rbz::open(&root.join("Root/physics.rbz")).expect("physics.rbz");
-    let dat_bytes = {
-        let mut entry = archive.by_name("Physics/physics.dat").expect("physics.dat");
-        let mut bytes = Vec::new();
-        entry.read_to_end(&mut bytes).expect("read physics.dat");
-        bytes
-    };
+    let dat_bytes = rbz::read(&mut archive, "Physics/physics.dat").unwrap();
     let entries = dat::parse(&dat_bytes).expect("physics.dat");
     assert_eq!(entries.len(), 121, "physics.dat record count");
 
@@ -787,11 +782,8 @@ fn all_retail_chelalic_archives_parse() {
     for entry in entries.iter().filter(|e| !e.is_dir) {
         let rel = entry.path.strip_prefix(prefix).expect("dev path prefix");
         let data = dat::file_data(&dat_bytes, entry).expect("file data");
-        let mut rbz_entry = archive.by_name(rel).unwrap_or_else(|e| panic!("{rel}: {e}"));
-        let mut rbz_bytes = Vec::new();
-        rbz_entry.read_to_end(&mut rbz_bytes).expect("read rbz entry");
         files += 1;
-        if rbz_bytes != data {
+        if rbz::read(&mut archive, rel).unwrap() != data {
             differing.push(rel.to_owned());
         }
     }
@@ -826,8 +818,7 @@ fn all_retail_repair_ini_parse() {
         .collect();
     assert_eq!(names.len(), 8, "one repair.ini per car");
     for name in &names {
-        let mut bytes = Vec::new();
-        archive.by_name(name).expect("repair.ini entry").read_to_end(&mut bytes).expect("read repair.ini");
+        let bytes = rbz::read(&mut archive, name).unwrap();
         let text = std::str::from_utf8(&bytes).unwrap_or_else(|e| panic!("{name}: {e}"));
         // The loader's first pass counts every `{` outside `;` comments and
         // warns when it differs from the header (seven files take the
