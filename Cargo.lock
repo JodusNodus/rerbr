@@ -2782,6 +2782,7 @@ dependencies = [
  "rbr-engine",
  "rbr-formats",
  "rbr-ngp-car",
+ "rbr-physics",
  "rerbr-car-contract",
  "rerbr-car-tests",
  "rerbr-contacts",
