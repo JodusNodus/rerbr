@@ -132,7 +132,8 @@ engine (`notes/physical-car.md`, "Alignment after slice 2").
 
 ## Throttle (`engine.rs`, `ecu.rs`)
 
-- Cable: lift = pedal, pedal^1.6 per cylinder (guess: progressive linkages), no lag.
+- Cable: lift = pedal, pedal^1.6 per cylinder (a guess, progressive linkages; two race cars' logs give 1.55: "Real cars on
+  track"), no lag.
 - DBW: plate aim = the pedal table (`ecu::dbw_plate`: the pedal itself to 20 %, two thirds of its slope from there to 60
   % of the plate at 80 % of the pedal, the rest over the last fifth), then the ETB, 30 ms first order and 40 ms full
   travel (guess; [Gorzelic] model the throttle as a 40 ms first-order lag, "taken at 40 msec", an assumption). Race ECUs
@@ -483,6 +484,30 @@ the physics, not the calibration. "Was" is before this round (`a5ea4790`).
   828–954 °C. Turbo sample: idle 661 °C, fuel cut 300, pedal 0.15 at 1500 rpm (12.8 bar) 564, rated 899
   (was 1035, 708, 727, 924); cable_turbo idle 598, rated 968.
 - Full-load λ: road turbos 0.91–1.01, NA 0.73–1.06 (ours 0.88).
+
+## Real cars on track (2026-12-28, scratch analysis; nothing changed)
+
+Crank torque from the logged acceleration, the road load and the gear, on straights: a GT86 (`m3rlin45-gt86-track-logs-2025-26`)
+and Stanford's Corvette Grand Sport and Ferrari 250 LM (`revs-*`), a throttle per cylinder on Webers.
+
+- **A throttle per cylinder: the guessed exponent 1.6 holds.** Share of full pull at a held throttle, 12-80 % open, 3000-7000 rpm,
+  our engine given the real throttle area (12 x 38 mm; 8 x 58 mm): best 1.55 on each car (bootstrap 1.55-1.60, 28 s of held
+  throttle; 1.50-1.55, 94 s). With our 4 x 45 mm for these far bigger engines it reads 1.2 and 1.0, wrongly. 250 LM real / ours:
+  0.31 / 0.12 at 13 % open, 0.47 / 0.42 at 19, 0.78 / 0.85 at 31, 0.86 / 0.92 at 37, 0.95 / 0.99 at 56. The Corvette fits worse
+  (mean miss 0.20 against 0.07): 0.37 / 0.09 at 14, 0.47 / 0.59 at 29, 0.71 / 1.00 at 58. Both real cars pull more in the first
+  15 %. The sensor sat on the linkage under the bonnet, so what lies between it and the pedal is not seen.
+- **The GT86's pedal is a torque request**: 0.95 / 0.84 / 0.87 / 0.83 of full pull at 30 % from 3500 to 6600 rpm, where a plate's
+  share falls with rpm. A road car's map, for none of ours.
+- **Closed pedal, GT86** (68 sessions, 464 s in gear, its road load the same model's from EPA: Subaru BRZ manual 2013, 29 lbf +
+  0.343 v + 0.0164 v2 in mph): 40 / 44 / 49 / 62 N m at the crank with the gears' loss at 3000 / 4000 / 5000 / 6000 rpm (a second
+  engine 41 / 42 / 52 / 58), ours 31 / 36 / 41 / 46. Track tyres that roll 0.008 harder than the BRZ's take 5-6 N m off, which puts
+  5000 rpm at the top of EPA's bench engines (above). Over that the default `FALLBACK_BRAKE_COEFFICIENT` 0.25 reads a little low
+  (0.30-0.35 at 6000); one engine, so kept.
+- **Lifted in gear the simulated GT86 slows 18 % less than the real one** (3rd and 4th, 58-145 km/h), half of it in neutral: gearbox
+  oil, bearings and brake pads, which the physical car has none of. Share of the weight without the v2 term at 20 m/s, EPA's lists of
+  2012-14: 0.0113 front, 0.0120 rear, 0.0134 four-wheel drive (1095, 742 and 202 road loads); our cars 0.0101-0.0112. Four-wheel drive
+  adds 0.0010 on 59 models sold both ways. On our cars that is 1-5 % of a lift's slowing: not worth a term.
+- Not usable: the 250 LM's and most of the Corvette's lifts (the pedal's force sensor misses braking).
 
 ## Part pedal at high rpm (2026-12-18, `rerbr-car-physics` `examples/part_load.rs`, `spin_lift.rs`)
 
