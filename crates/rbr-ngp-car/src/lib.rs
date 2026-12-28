@@ -365,13 +365,13 @@ pub fn import(name: &str, pack: &[PackFile]) -> Result<Imported, String> {
     import_with(name, pack, true)
 }
 
-/// [`import`] of `files` made from `car` ([`export`], edited or not), its diff locks read as `car`'s namespace writes
-/// them: a pack's in the core's meaning, a car's of its own core (filled) as they stand.
+/// Read a generated pack or an edited export. A frozen namespace holds NGP values directly.
+/// Older editable namespaces wrote lock values without converting them and lack the unit marker.
 pub fn import_like(car: &Car, files: &[PackFile]) -> Result<Imported, String> {
-    let ngp_locks = car
-        .namespaces
-        .get(NAMESPACE)
-        .is_some_and(|ns| ns.files.iter().any(|f| f.lines.iter().any(|l| l.contains(slots::NGP_LOCK))));
+    let ngp_locks = car.namespaces.get(NAMESPACE).is_some_and(|ns| {
+        let contains = |text: &str| ns.files.iter().any(|f| f.lines.iter().any(|l| l.contains(text)));
+        !contains("{{") || contains(slots::NGP_LOCK)
+    });
     import_with(&car.name, files, ngp_locks)
 }
 
