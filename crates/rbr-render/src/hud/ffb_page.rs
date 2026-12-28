@@ -520,9 +520,9 @@ mod tests {
         assert_eq!((value(&p, Row::Force), p.linearity()), ("From the tyres".into(), 100));
         assert!(!help(&FfbPage { row: Row::Force, ..p.clone() }).contains("NGP 7"));
         // Its parts on trial switch on their own, off to start with; NGP's car has none of them.
-        for k in 0..PARTS.len() {
+        for (k, (_, about)) in PARTS.iter().enumerate() {
             p.nav(Nav::Down);
-            assert_eq!((p.row(), value(&p, Row::Part(k)), help(&p)), (Row::Part(k), "off".into(), PARTS[k].1.into()));
+            assert_eq!((p.row(), value(&p, Row::Part(k)), help(&p)), (Row::Part(k), "off".into(), (*about).into()));
             assert_eq!((p.nav(Nav::Right), value(&p, Row::Part(k))), (Some(Moved::Changed), "on".into()));
             assert_eq!(p.model.parts.iter().filter(|on| **on).count(), 1);
             assert_eq!(p.nav(Nav::Left), Some(Moved::Changed));
