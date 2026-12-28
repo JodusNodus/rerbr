@@ -1,0 +1,396 @@
+"""A real Toyota GT86's track logs replayed on the physical car: its yaw rate from the driver's steering alone.
+
+The car is made here from its published and measured numbers (`car`), the logs are a track car's (`--logs`, by default the
+reference library's `m3rlin45-gt86-track-logs-2025-26`). Each session's steering, pedals and gears drive
+`examples/replay.rs` at the logged speed, and the car's yaw rate is scored against the gyro in the turns, as the logs'
+own project scores its models. Method, results and what they mean: notes/gt86-replay.md.
+
+    cargo build --release -p rerbr-car-physics --example replay
+    python3 harness/gt86_replay.py                          # needs numpy and duckdb
+    python3 harness/gt86_replay.py --set grip=0.9 --set mass=1400
+    python3 harness/gt86_replay.py --sweep                  # each unknown to both ends of its range
+"""
+import argparse
+import json
+import math
+import os
+import subprocess
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parent.parent
+REPLAY = ROOT / "target/release/examples/replay"
+LOGS = Path.home() / "rerbr-dev/references/datasets/m3rlin45-gt86-track-logs-2025-26"
+G = 9.80665
+
+# Grades as in the cars' sources.md: M measured on this car, S published for the model, D derived, G guess. The second
+# and third number are the range `--sweep` tries.
+VALUES = {
+    "mass": (1300, 1200, 1400),  # kg with driver. G: road car 1240 (S, Toyota UK 2020 pack), driver 75, some trim out
+    "cg_height": (0.45, 0.42, 0.48),  # m. S 0.460 (Toyota UK 2020 pack), lowered and with a driver
+    "front_share": (0.53, 0.52, 0.55),  # S, Toyota UK 2020 pack
+    "yaw_inertia": (2110, 1850, 2350),  # kg m2. D: Allen 2003's regression on 407 cars, sd 8 %
+    "roll_front": (0.952, 0.90, 1.02),  # deg/g between body and wheels. M: damper pots, 2025-11-01 (not scored)
+    "roll_rear": (1.286, 1.22, 1.35),  # M, the same
+    "tyre_rate": (280e3, 230e3, 330e3),  # N/m, G for a 255/40 R17 at 2 bar; sets the front's share of the transfer
+    "spring_front": (84e3, 60e3, 100e3),  # N/m at the wheel. D: pots, 11 mm/g of dive less a guessed 15 % anti-dive
+    "spring_rear": (40e3, 30e3, 50e3),  # N/m at the wheel. D: under the rear's measured roll stiffness
+    "rc_front": (0.060, 0.02, 0.09),  # m. G: owners' models 0.053-0.080
+    "rc_rear": (0.095, 0.05, 0.13),  # m. G: owners' model 0.097
+    "camber_front": (-3.0, -4.0, -2.0),  # deg, G: a track car's
+    "camber_rear": (-2.0, -3.0, -1.0),  # deg, G
+    "toe_rear": (0.10, 0.0, 0.25),  # deg a wheel, in. G
+    "steering_ratio": (13.1, 12.8, 14.5),  # S 13.1 (Toyota UK 2020 pack); the high end is a rack and column that give
+    "lock_power": (0.30, 0.0, 0.6),  # G: the road car's Torsen or a plate type; the log says a limited slip
+    "damping": (0.6, 0.35, 0.9),  # of critical, G
+    "grip": (1.0, 0.9, 1.1),  # G: tyre and road together, over the catalogue's rally-tarmac-dry on the checks' flat plane
+    # deg of road wheel per kN of the front axle's side force. The physical car has none, so none here; 0.15 is what
+    # doi.org/10.3390/wevj17120668 (section 2.5) takes as typical of a small strut car.
+    "compliance": (0.0, 0.05, 0.15),
+}
+WHEELBASE, TRACK = 2.570, (1.520, 1.540)  # S, Toyota UK 2020 pack
+RADIUS = 0.2159 + 0.255 * 0.40  # 255/40 R17, stated by the owner (S)
+DAMPER_PER_WHEEL = (0.997, 0.768)  # the logs' builtin_profiles.yaml
+UNSPRUNG = (42.0, 40.0)  # kg a corner, G
+
+
+def cross(a, b, c, d):
+    """Where the lines a-b and c-d meet."""
+    a, b, c, d = map(np.asarray, (a, b, c, d))
+    k = np.linalg.solve(np.c_[b - a, c - d], c - a)
+    return a + k[0] * (b - a)
+
+
+def solve(f, low, high):
+    """The root of a monotone f."""
+    rising = f(high) > f(low)
+    for _ in range(60):
+        mid = (low + high) / 2
+        low, high = (low, mid) if (f(mid) > 0) == rising else (mid, high)
+    return (low + high) / 2
+
+
+def front_points(rc):
+    """A strut (G): caster 5.9 and inclination 15.5 deg (owners' figures), the rest placed for a roll centre at `rc` and no
+    bump steer, the rack behind the axle."""
+    half, x = TRACK[0] / 2, WHEELBASE
+    ball = np.array([x + 0.015, half - 0.075, 0.19])
+    up = np.array([-math.tan(math.radians(5.9)), -math.tan(math.radians(15.5)), 1.0])
+    top = ball + 0.61 * up
+    across = top[1:] + [-up[2], up[1]]  # a point on the line square to the strut through its top
+
+    def centre(z):
+        ic = cross(ball[1:], (0.36, z), top[1:], across)
+        return ic, ic[1] * half / (half - ic[0])
+
+    z = solve(lambda z: centre(z)[1] - rc, 0.10, 0.23)
+    ic = centre(z)[0]
+    outer = np.array([x - 0.12, half - 0.10, 0.21])
+    inner_y = 0.33
+    inner_z = outer[2] + (ic[1] - outer[2]) * (inner_y - outer[1]) / (ic[0] - outer[1])
+    arm = ball[0] + (outer[2] - ball[2]) * up[0] - outer[0]
+    unit = up / np.linalg.norm(up)
+    return dict(ball=ball, top=top, pivot=(x + 0.015, 0.36, z), inner=(outer[0], inner_y, inner_z), outer=outer, axis=unit, arm=arm)
+
+
+def rear_points(rc):
+    """A double wishbone (G) for the road car's multilink: a 2.2 m swing arm, the roll centre at `rc`, no toe with travel."""
+    half = TRACK[1] / 2
+    ic = np.array([half - 2.2, rc * 2.2 / half])
+    on = lambda outer, y: [y, outer[1] + (ic[1] - outer[1]) * (y - outer[0]) / (ic[0] - outer[0])]
+    low, high, link = (half - 0.08, 0.17), (half - 0.11, 0.46), (half - 0.09, 0.20)
+    return {
+        "lower_pivots": [[x, *on(low, 0.30)] for x in (0.17, -0.10)],
+        "lower_ball_joint": [0.0, *low],
+        "upper": {"pivots": [[x, *on(high, 0.40)] for x in (0.12, -0.10)], "ball_joint": [0.0, *high]},
+        "track_rod": {"inner": [-0.15, *on(link, 0.30)], "outer": [-0.15, *link]},
+    }
+
+
+def roll_stiffness(p):
+    """N m/rad of springs and bar at each axle's wheels, from the measured roll. The body leans as one, so where an axle's
+    wheels move less against it, its tyres are squeezed more: that difference is the axles' difference in load transfer."""
+    roll = np.radians([p["roll_front"], p["roll_rear"]])
+    total = p["mass"] * G * p["cg_height"]  # N m per g
+    track = np.array(TRACK)
+    # An axle's transfer moment M leans it on its tyres by 2 M / (k t^2), and the body's lean is the same on both.
+    a = 2 / (p["tyre_rate"] * track**2)
+    front = (roll[1] - roll[0] + a[1] * total) / (a[0] + a[1])
+    moment = np.array([front, total - front])
+    weight = p["mass"] * G * np.array([p["front_share"], 1 - p["front_share"]])
+    elastic = moment - weight * [p["rc_front"], p["rc_rear"]]
+    return elastic / roll, front / total
+
+
+def car(**changes):
+    p = {k: v[0] for k, v in VALUES.items()} | changes
+    stiffness, _ = roll_stiffness(p)
+    f, corners, axles = front_points(p["rc_front"]), [], []
+    for a, name in enumerate(("front", "rear")):
+        r, share = DAMPER_PER_WHEEL[a], (p["front_share"], 1 - p["front_share"])[a]
+        wheel, sprung = p["spring_" + name], share * p["mass"] / 2 - UNSPRUNG[a]
+        rate, damping = wheel / r**2, 2 * p["damping"] * math.sqrt(wheel * sprung) / r**2
+        bar = stiffness[a] / TRACK[a] ** 2 - wheel / 2  # N/m of wheel travel between the sides
+        axles.append({"anti_roll_bar": max(bar, 0.0) / r**2, "static_camber_deg": p["camber_" + name],
+                      "static_toe_deg": p["toe_rear"] if a else 0.0})
+        # The strut lengths are only told apart: 60 mm of bump and 50 of droop at the wheel about the rest pose.
+        bump, droop = 0.4 - 0.06 * r, 0.4 + 0.05 * r
+        corners += 2 * [{
+            "unsprung_mass": UNSPRUNG[a], "spring_rate": rate, "bump_damping": 0.7 * damping, "rebound_damping": 1.3 * damping,
+            "spring_free_strut_length": 0.4 + sprung * G / r / rate, "bump_stop_length": bump, "droop_stop_length": droop,
+            "bump_stop_rate": 250e3, "bump_stop_damping": 2000.0, "tyre_pressure": 200e3}]
+    suspension = []
+    for i in range(4):
+        side, front = (1, -1)[i % 2], i < 2
+        m = lambda q: [float(q[0]), side * float(q[1]), float(q[2])]
+        hub = (WHEELBASE if front else 0.0, TRACK[i // 2] / 2, RADIUS)
+        c = corners[i]
+        s = {"kind": "strut" if front else "double_wishbone", "motion_ratio_at_init": 1 / DAMPER_PER_WHEEL[i // 2],
+             "platform_height": 0.4 - 0.67 * c["droop_stop_length"] - 0.33 * c["bump_stop_length"],
+             "at_init": {"hub": m(hub), "contact": m((*hub[:2], 0.0)), "spin_axis": [0.0, float(side), 0.0],
+                         "strut_axis": m(f["axis"]) if front else [0.0, 0.0, 1.0], "camber": 0.0, "toe": 0.0}}
+        if front:
+            s |= {"lower_arm_pivot": m(f["pivot"]), "lower_arm_axis": [1.0, 0.0, 0.0], "top_mounts": [m(f["top"])],
+                  "top_mount_choice": 0, "rack_end": m(f["inner"]), "rack_axis": [0.0, 1.0, 0.0]}
+            s["at_init"] |= {"lower_ball_joint": m(f["ball"]), "strut_slide_axis": m(f["axis"]), "tie_rod_outer": m(f["outer"])}
+        suspension.append(s)
+    # Toyota's FA20: 205 N m at 6400-6600 rpm and 147 kW at 7000 (S); the curve between, with its dip at 4000, G. The speed
+    # is held to the log's, so the engine only sets how much pedal that takes.
+    torque = [[1000, 130], [2000, 165], [2800, 195], [3500, 185], [4000, 178], [4800, 192], [5600, 200], [6500, 205], [7000, 200], [7450, 185]]
+    tyre = {"width": 0.255, "radius": RADIUS, "rim_radius": 0.2159, "spin_inertia": 1.15, "vertical_stiffness": p["tyre_rate"]}
+    return {
+        "version": 5, "name": "Toyota GT86 track car (test)", "source": "guess", "mass": p["mass"],
+        "inertia": [475.0, 1980.0, p["yaw_inertia"]],  # roll and pitch D, Allen 2003
+        "cg": [p["front_share"] * WHEELBASE, 0.0, p["cg_height"] + p["mass"] * G / 4 / p["tyre_rate"]],
+        "wheelbase": WHEELBASE, "reference": {"rear_axle_x": 0.0}, "tyre_radius": RADIUS,
+        # Cd S; area G. The front lift is the pots' (M): 1.1 mm of front rise at 100 km/h.
+        "aero": {"drag_coefficient": 0.27, "frontal_area": 1.97, "downforce": {"front": -190.0, "rear": 0.0, "reference_speed": 27.78}},
+        "engine": {"torque": {"x": {"name": "engine speed", "unit": "rpm"}, "y": {"name": "torque", "unit": "N m"}, "points": torque},
+                   "idle_rpm": 800.0, "rev_limit_rpm": 7450.0, "inertia": 0.15, "displacement": 0.001998, "turbo": False},
+        # Ratios S; the 4.3 final drive is the logs' project's (docs/tire_model.md).
+        "driveline": {"layout": "rwd", "efficiency": 0.88, "gear_ratios": [3.626, 2.188, 1.541, 1.213, 1.0, 0.767],
+                      "reverse_ratio": 3.437, "final_drive": 4.3, "gearbox_kind": "h_pattern", "gear_engagement": "synchro",
+                      "diffs": {"rear": {"kind": "torque_biasing", "preload_torque": 40.0, "lock_power": p["lock_power"],
+                                         "lock_coast": p["lock_power"] / 2}}},
+        # Discs S; the torque at full pedal is the log's 1.3 g at 100 bar (D); the split G.
+        "brakes": {"total_torque": 5200.0, "front_share": 0.68, "disc_radius": [0.147, 0.145], "disc_mass": [7.5, 5.5],
+                   "wheels": [{}, {}, {}, {}], "max_pressure": [None, None]},
+        "steering": {"steering_wheel_lock_rad": 7.8, "rack_travel_per_turn": 2 * math.pi * f["arm"] / p["steering_ratio"],
+                     "ratio": p["steering_ratio"], "road_wheel_lock_rad": 7.8 / p["steering_ratio"]},
+        "corners": corners, "suspension": suspension, "axles": axles, "tyres": [tyre, tyre],
+        "axle_geometry": [{"kind": "strut", "track": TRACK[0]},
+                          {"kind": "double_wishbone", "track": TRACK[1], "hardpoints_origin": [0.0, 0.0, 0.0],
+                           "hardpoints": rear_points(p["rc_rear"])}],
+    }
+
+
+def sessions(logs, first, last, grip):
+    """The logs to score: dry (`grip`: the least 99th percentile of lateral g), on one engine and before the crash of
+    2026-04-06, and not the day the damper pots gave the car's roll."""
+    import duckdb
+
+    notes = duckdb.connect().execute(
+        "select session_id, tire_compound_fl, track_condition from read_parquet(?)",
+        [str(logs / "data/tire_dataset/notes_matches.parquet")]).fetchall()
+    tyre, wet = {n[0]: n[1] for n in notes}, {n[0] for n in notes if n[2] in ("wet", "damp", "snow")}
+    laps = {}
+    for s, a, b in duckdb.connect().execute(
+            "select session_id, start_ms, end_ms from read_parquet(?) where lap_type = 'full'",
+            [str(logs / "data/telemetry/laps.parquet")]).fetchall():
+        laps.setdefault(s, []).append((a / 1000, b / 1000))
+    files = [f for f in sorted(logs.glob("data/tire_dataset/timeseries/*/*_Inferno-86_*.parquet"))
+             if first <= f.stem[:10] <= last and f.stem not in wet and f.stem[:10] != "2025-11-01"]
+    with ThreadPoolExecutor(8) as pool:
+        read = pool.map(lambda f: load(f, laps.get(f.stem, []), tyre.get(f.stem) or "?"), files)
+    return [s for s in read if s and np.percentile(np.abs(s["lat"][s["v"] > 12]), 99) > grip]
+
+
+def load(path, laps, tyre):
+    """A log on one 50 Hz clock: SI, to the right."""
+    import duckdb
+
+    db = duckdb.connect()
+
+    def channel(name, smooth=0.0):
+        a = db.execute(f"select t_session_s as t, {name} as x from read_parquet(?) where {name} is not null and "
+                       "t_session_s is not null order by 1", [str(path)]).fetchnumpy()
+        a = np.c_[a["t"], a["x"]].astype(float)
+        if len(a) < 500:
+            return None
+        a = a[np.unique(a[:, 0], return_index=True)[1]]
+        n = max(1, round(smooth / np.median(np.diff(a[:, 0]))))
+        return a[:, 0], np.convolve(a[:, 1], np.ones(n) / n, "same")
+
+    raw = {k: channel(k, w) for k, w in (("speed_ms", 0), ("steer_deg", 0), ("throttle_pct", 0), ("brake_bar", 0),
+                                         ("gear", 0), ("lat_g", 0.1), ("yaw_rate_dps", 0.1))}
+    if any(v is None for v in raw.values()):
+        return None
+    t = np.arange(raw["speed_ms"][0][0], raw["speed_ms"][0][-1], 0.02)
+    on = {k: np.interp(t, *v) for k, v in raw.items()}
+    gear = raw["gear"][1][np.clip(np.searchsorted(raw["gear"][0], t, "right") - 1, 0, None)]
+    s = {"id": path.stem, "tyre": tyre, "t": t, "v": on["speed_ms"], "lat": on["lat_g"], "gear": gear,
+         "throttle": np.clip(on["throttle_pct"] / 100, 0, 1), "brake": np.clip(on["brake_bar"] / 100, 0, 1)}
+    # A lap turns the car once round: the gyro's scale, whatever the road's banking does to the accelerometer.
+    turned = [np.trapezoid(on["yaw_rate_dps"][m], t[m]) / 360 for a, b in laps if (m := (t >= a) & (t < b)).sum() > 500]
+    s["turned"] = [abs(x) for x in turned if 0.8 < abs(x) < 1.15]
+    s["gyro"] = np.radians(on["yaw_rate_dps"])
+    straight = (s["v"] > 12) & (np.abs(s["lat"]) < 0.05)
+    s["steer"] = np.radians(on["steer_deg"] - np.median(on["steer_deg"][straight])) if straight.sum() > 200 else None
+    return s if s["steer"] is not None else None
+
+
+def turns(s):
+    """The project's turns (its docs/lapsim_m4/measurement.md): steering past 10 deg over 12 m/s, gaps under 1 s joined, 1 s
+    or longer; its classes by the 95th percentile of lateral g over the car's 1.2512."""
+    active = (np.abs(s["steer"]) > math.radians(10)) & (s["v"] > 12)
+    edge = np.flatnonzero(np.diff(np.r_[0, active.astype(int), 0]))
+    joined = []
+    for a, b in edge.reshape(-1, 2):
+        if joined and a - joined[-1][1] < 50 and (s["v"][joined[-1][1]:a] > 12).all():
+            joined[-1][1] = b
+        else:
+            joined.append([a, b])
+    for a, b in joined:
+        if b - a < 50:
+            continue
+        steer, yaw = np.degrees(s["steer"][a:b]), np.degrees(s["yaw"][a:b])
+        demand = np.percentile(np.abs(s["lat"][a:b]), 95) / 1.2512
+        if ((steer * yaw < 0) & (np.abs(steer) > 30) & (np.abs(yaw) > 5)).sum() > 10:
+            kind = "slide"
+        elif steer.min() < -30 and steer.max() > 30 and (yaw > 5).sum() > 10 and (yaw < -5).sum() > 10:
+            kind = "direction change"
+        else:
+            kind = "gentle" if demand < 0.5 else "medium" if demand < 0.8 else "near limit"
+        yield slice(a, b), kind
+
+
+OUT = ("v", "yaw_rate", "lat_g", "beta", "roll_front", "roll_rear", "stopped")
+
+
+def replay(s, spec, grip, compliance, folder):
+    log, out = Path(folder) / f"{s['id']}.in", Path(folder) / f"{s['id']}.out"
+    np.c_[s["t"], s["v"], s["steer"], s["throttle"], s["brake"], s["gear"]].astype("<f4").tofile(log)
+    subprocess.run([REPLAY, spec, str(grip), str(compliance), log, out], check=True)
+    return dict(zip(OUT, np.fromfile(out, "<f4").reshape(-1, len(OUT)).T.astype(float)))
+
+
+def shifted(x, lag):
+    """`x` read `lag` samples later."""
+    return np.roll(x, -lag)
+
+
+def fitted(log, train):
+    """What the logs' project calls the simple formula, on our turns: steering = scale x path curvature + extra x
+    mu atanh(g / mu), fitted to the training sessions' own steering; its yaw rate for `log`."""
+    mu, rows, want = 1.2512, [], []
+    for s in train:
+        for w, _ in turns(s):
+            v, yaw = s["v"][w][::10], s["yaw"][w][::10]
+            g = np.clip(v * yaw / G, -1.2, 1.2)
+            rows.append(np.c_[yaw / v, mu * np.arctanh(g / mu)])
+            want.append(s["steer"][w][::10])
+    scale, extra = np.linalg.lstsq(np.concatenate(rows), np.concatenate(want), rcond=None)[0]
+    low, high = np.full(len(log["t"]), -mu + 1e-6), np.full(len(log["t"]), mu - 1e-6)
+    v = np.maximum(log["v"], 5)
+    for _ in range(40):
+        mid = (low + high) / 2
+        over = scale * mid * G / v**2 + extra * mu * np.arctanh(mid / mu) > log["steer"]
+        low, high = np.where(over, low, mid), np.where(over, mid, high)
+    return (low + high) / 2 * G / v
+
+
+KINDS = ("gentle", "medium", "near limit", "direction change", "slide")
+
+
+def score(logs, predictions):
+    """Error over rotation in the turns, 100 sqrt(E / R), by kind; the turns each prediction shares."""
+    e, r, n = {}, {}, {}
+    for s, p in zip(logs, predictions):
+        for w, kind in turns(s):
+            for k in (kind, "all") + (("all but slides",) if kind != "slide" else ()):
+                e[k] = e.get(k, 0) + np.sum((p[w] - s["yaw"][w]) ** 2)
+                r[k] = r.get(k, 0) + np.sum(s["yaw"][w] ** 2)
+                n[k] = n.get(k, 0) + 1
+    return {k: (100 * math.sqrt(e[k] / r[k]), n[k]) for k in (*KINDS, "all but slides", "all") if k in e}
+
+
+def balance(logs, yaw, lat):
+    """Steering past the geometric angle, deg of wheel, at steady lateral g: the understeer in the driver's hands."""
+    bins = {}
+    for s, y, g in zip(logs, yaw, lat):
+        steady = (s["v"] > 15) & (np.abs(np.gradient(s["yaw"], s["t"])) < 0.1) & (np.abs(np.gradient(s["steer"], s["t"])) < 0.5)
+        extra = np.degrees(s["steer"] - VALUES["steering_ratio"][0] * WHEELBASE * y / np.maximum(s["v"], 5)) * np.sign(g)
+        for b in np.arange(0.2, 1.3, 0.2):
+            m = steady & (np.abs(np.abs(g) - b) < 0.05)
+            bins.setdefault(round(b, 1), []).append(extra[m])
+    return {b: (float(np.median(x)), len(x)) for b, v in bins.items() if len(x := np.concatenate(v)) > 200}
+
+
+def run(logs, changes):
+    grip, given, ratio = (changes.get(k, VALUES[k][0]) for k in ("grip", "compliance", "steering_ratio"))
+    with tempfile.TemporaryDirectory() as folder:
+        spec = Path(folder) / "car.json"
+        spec.write_text(json.dumps(car(**changes)))
+        with ThreadPoolExecutor(os.cpu_count()) as pool:
+            return list(pool.map(lambda s: replay(s, spec, grip, math.radians(given * ratio) / 1000, folder), logs))
+
+
+def main():
+    a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    a.add_argument("--logs", type=Path, default=LOGS)
+    a.add_argument("--set", action="append", default=[], metavar="NAME=VALUE", help="one of VALUES")
+    a.add_argument("--first", default="2025-06-01")
+    a.add_argument("--last", default="2026-04-05")
+    a.add_argument("--least-grip", type=float, default=1.2)
+    a.add_argument("--every", type=int, default=1, help="every nth session")
+    a.add_argument("--sweep", action="store_true")
+    a.add_argument("--spec", action="store_true", help="print the car and stop")
+    o = a.parse_args()
+    changes = {k: float(v) for k, v in (x.split("=") for x in o.set)}
+    if o.spec:
+        return print(json.dumps(car(**changes), indent=1))
+    logs = sessions(o.logs, o.first, o.last, o.least_grip)[:: o.every]
+    scale = np.median(np.concatenate([s["turned"] for s in logs]))
+    for s in logs:
+        s["yaw"] = s["gyro"] / scale
+    print(f"{len(logs)} sessions, {len({s['id'][:10] for s in logs})} days; gyro scale {scale:.4f} from "
+          f"{sum(len(s['turned']) for s in logs)} laps")
+    report(logs, changes)
+    if o.sweep:
+        for name, (_, low, high) in VALUES.items():
+            for x in (low, high):
+                e = score(logs, [p["yaw_rate"] for p in run(logs, changes | {name: x})])
+                print(f"{name:16s} {x:>9g}  medium {e['medium'][0]:6.2f}  near limit {e['near limit'][0]:6.2f}  all but slides {e['all but slides'][0]:6.2f}")
+
+
+def report(logs, changes):
+    out = run(logs, changes)
+    yaw = [p["yaw_rate"] for p in out]
+    days = {s["id"][:10] for s in logs}
+    formula = {d: [s for s in logs if s["id"][:10] != d] for d in days}
+    simple = [fitted(s, formula[s["id"][:10]][::3]) for s in logs]
+    neutral = [s["steer"] * s["v"] / VALUES["steering_ratio"][0] / WHEELBASE for s in logs]
+    rows = [score(logs, p) for p in (yaw, simple, neutral)]
+    print(f"{'yaw error, %':18s} {'turns':>6s} {'car':>7s} {'fitted formula':>15s} {'geometry':>9s}")
+    for k in rows[0]:
+        print(f"{k:18s} {rows[0][k][1]:6d} {rows[0][k][0]:7.2f} {rows[1][k][0]:15.2f} {rows[2][k][0]:9.2f}")
+    lags = {lag: score(logs, [shifted(y, lag) for y in yaw])["all but slides"][0] for lag in range(-10, 11, 2)}
+    best = min(lags, key=lags.get)
+    print(f"best clock: the car {-best * 20} ms ahead of the log, {lags[best]:.2f} %")
+    spun, off = (sum(int(np.sum(p["stopped"] == k)) for p in out) for k in (2, 3))
+    print(f"spun {spun} times, fell off the log's speed {off} times")
+    ours, real = balance(logs, yaw, [p["lat_g"] for p in out]), balance(logs, [s["yaw"] for s in logs], [s["lat"] for s in logs])
+    print("steering past the geometric angle at steady g, deg of wheel: " + "  ".join(
+        f"{b} g: {ours[b][0]:.0f} (real {real[b][0]:.0f})" for b in ours if b in real))
+    for t in sorted({s["tyre"] for s in logs}):
+        i = [i for i, s in enumerate(logs) if s["tyre"] == t]
+        r = score([logs[j] for j in i], [yaw[j] for j in i])["all but slides"]
+        print(f"  tyre {t}: {r[0]:.2f} % over {r[1]} turns")
+    return rows
+
+
+if __name__ == "__main__":
+    main()

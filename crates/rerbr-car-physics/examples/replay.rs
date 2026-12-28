@@ -1,0 +1,130 @@
+//! A recorded drive on the physical car (ours, `notes/gt86-replay.md`): the log's steering goes in as it is, the pedals and
+//! gears as recorded with a controller on them that holds the log's speed, and what the car then does comes out beside it:
+//! yaw rate, lateral g, sideslip. The road is the flat plane, its grip times `GRIP`; nothing measured but the speed corrects
+//! the car. The recorded pedal is the driver's, so the car's anti-lock stands between it and the brakes. `COMPLIANCE`, which
+//! the physical car has none of, is steering wheel angle lost to the front tyres' side force, rad/N.
+//!
+//!   replay SPEC.json GRIP COMPLIANCE IN OUT
+//!
+//! Both files are rows of little-endian `f32`. `IN`: time, speed, steering wheel (rad to the right), throttle, brake (0-1)
+//! and gear (0 neutral), evenly spaced. `OUT`, a row for each: speed, yaw rate, lateral g (to the right), sideslip, the two
+//! axles' roll to the body (rad), and what stopped the car there: 0 nothing, 1 standing in the log, 2 spun, 3 off its speed.
+use rerbr_car_contract::{CarControl, CarPhysics, CarPose, GroundHit, SurfaceRead, WorldQuery};
+use rerbr_car_physics::support::{placed_pose, FlatPlane, STEP};
+use rerbr_car_physics::{build_with, catalogue, BuildOptions};
+
+/// The speed hold's gains: pedal per m/s of error, and per m/s and second.
+const KP: f32 = 0.25;
+const KI: f32 = 0.15;
+/// The log runs from the first speed over `GO` until it falls under `STOP`, m/s.
+const GO: f32 = 9.0;
+const STOP: f32 = 6.0;
+/// Lost: this much sideslip (rad) or speed error (m/s).
+const SPUN: f32 = 1.2;
+const OFF_SPEED: f32 = 8.0;
+/// The anti-lock: past this slip on any wheel the pedal is let off, a step at a time, and then given back. In 757 s
+/// over 60 bar the real car's worst wheel is past 0.10 a tenth of the time and past 0.30 for 0.4 %.
+const LOCKING: f32 = 0.10;
+const LET_OFF: f32 = 0.9;
+const GIVE_BACK: f32 = 0.02;
+
+struct Road(f32);
+
+impl WorldQuery for Road {
+    fn ground(&self, from: [f32; 3], dir: [f32; 3], len: f32) -> Option<GroundHit> {
+        FlatPlane.ground(from, dir, len)
+    }
+
+    fn surface(&self, tag: u32) -> SurfaceRead {
+        let plane = FlatPlane.surface(tag);
+        let (friction_static, friction_kinetic) = (plane.friction_static * self.0, plane.friction_kinetic * self.0);
+        SurfaceRead { friction_static, friction_kinetic, ..plane }
+    }
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let spec = rbr_car_spec::car::Car::from_json(&std::fs::read_to_string(&args[0]).unwrap()).unwrap();
+    let bytes = std::fs::read(&args[3]).unwrap();
+    let values: Vec<f32> = bytes.chunks_exact(4).map(|b| f32::from_le_bytes(b.try_into().unwrap())).collect();
+    let rows: Vec<[f32; 6]> = values.chunks_exact(6).map(|r| r.try_into().unwrap()).collect();
+    let tyres = catalogue::boxes(&catalogue::sized(&spec, 0, "tarmac", None).unwrap());
+    let mut car = build_with(&spec, BuildOptions { tyres, ..Default::default() }).unwrap();
+    let lock = spec.steering.steering_wheel_lock_rad.unwrap() as f32;
+    let mut world = Road(args[1].parse().unwrap());
+    let compliance: f32 = args[2].parse().unwrap();
+    let mut out: Vec<f32> = Vec::with_capacity(rows.len() * 7);
+    out.extend([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]);
+    let (mut running, mut integral, mut held, mut t) = (false, 0.0f32, 1.0f32, rows[0][0]);
+    for pair in rows.windows(2) {
+        let (a, b) = (pair[0], pair[1]);
+        if !running && a[1] > GO {
+            let rest = placed_pose(&car);
+            car.place(rest);
+            car.settle(STEP, &mut world, 1.0);
+            car.place(CarPose { velocity: [0.0, -a[1], 0.0], position: rest.position, orientation: rest.orientation });
+            (running, integral, held) = (true, 0.0, 1.0);
+        }
+        let mut mean = [0.0f32; 3];
+        let steps = ((b[0] - t) / STEP).ceil().max(1.0) as usize;
+        for _ in 0..steps {
+            if !running {
+                break;
+            }
+            let k = ((t - a[0]) / (b[0] - a[0])).clamp(0.0, 1.0);
+            let [_, v, steer, throttle, brake, _]: [f32; 6] = std::array::from_fn(|i| a[i] + (b[i] - a[i]) * k);
+            let before = car.pose();
+            let error = v - before.speed();
+            integral = (integral + KI * error * STEP).clamp(-0.5, 0.5);
+            let pedal = if brake > 0.02 { -brake } else { throttle } + KP * error + integral;
+            let wheels = car.wheels();
+            let given = compliance * -(wheels[0].lateral_force + wheels[1].lateral_force);
+            let locking = wheels.iter().any(|w| w.on_ground && w.rim_speed < (1.0 - LOCKING) * w.contact_forward_speed);
+            held = if locking { held * LET_OFF } else { (held + GIVE_BACK).min(1.0) };
+            let gear = a[5].round();
+            let shift = gear >= 1.0 && gear as i32 != car.drive().gear;
+            let control = CarControl {
+                throttle: pedal.clamp(0.0, 1.0),
+                brake: (-pedal).clamp(0.0, 1.0) * held,
+                steering: ((steer - given) / lock).clamp(-1.0, 1.0),
+                flags: if shift { 0x04 } else { 0 },
+                gear: shift.then_some(gear as u32),
+                ..Default::default()
+            };
+            car.step(STEP, &control, &mut world);
+            t += STEP;
+            let p = car.pose();
+            // The body's right, along the ground (the contract's body x points left).
+            let right = p.rotate([-1.0, 0.0, 0.0]);
+            let across = |v: [f32; 3]| v[0] * right[0] + v[1] * right[1];
+            mean[0] += -car.body().angular_velocity[2];
+            mean[1] += (across(p.velocity) - across(before.velocity)) / STEP / 9.80665;
+            let ahead = p.forward();
+            mean[2] += across(p.velocity).atan2(p.velocity[0] * ahead[0] + p.velocity[1] * ahead[1]);
+        }
+        let [yaw, lat, beta] = mean.map(|x| x / steps as f32);
+        let speed = car.pose().speed();
+        let w = car.wheels();
+        let up = car.pose().rotate([0.0, 0.0, 1.0]);
+        // An axle's roll to the wheels: how far its two wheel centres stand out of level in the body.
+        let roll = |l: usize, r: usize| {
+            let d: [f32; 3] = std::array::from_fn(|i| w[l].pose.anchor[i] - w[r].pose.anchor[i]);
+            let along = d[0] * up[0] + d[1] * up[1] + d[2] * up[2];
+            (along / d.iter().map(|x| x * x).sum::<f32>().sqrt()).asin()
+        };
+        let stopped = match running {
+            false => 1.0,
+            true if beta.abs() > SPUN => 2.0,
+            true if (speed - b[1]).abs() > OFF_SPEED => 3.0,
+            true if b[1] < STOP => 1.0,
+            true => 0.0,
+        };
+        out.extend([speed, yaw, lat, beta, roll(0, 1), roll(2, 3), stopped]);
+        running = stopped == 0.0;
+        if !running {
+            t = b[0];
+        }
+    }
+    let bytes: Vec<u8> = out.iter().flat_map(|x| x.to_le_bytes()).collect();
+    std::fs::write(&args[4], bytes).unwrap();
+}

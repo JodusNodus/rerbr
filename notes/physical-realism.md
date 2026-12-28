@@ -55,7 +55,7 @@ all-terrain tyre, so the rig rows test the model's shape and the rally telemetry
 | Tyre heat | Stage tread 62-75 °C in the maker's 50-90 °C window | Pirelli windows, West & Limebeer, Ejsmont | Heat split between rubber and gravel unmeasured |
 | Rolling resistance | Coast 0.0094 tarmac, 0.0176 gravel, both in band | CRREL coast-down, Bosch, HDM-4 | No speed term on loose ground; snow value a guess |
 | Statics, ride, load transfer | Within 0.03-3.6 % of theory | Gillespie, Milliken | Tested on one car (the Golf) |
-| Handling | Understeer gradient 1.02 against 0.51 deg/g from the bicycle model | ISO 4138 and 7401 forms | Unexplained remainder after corrections is 5.6 % |
+| Handling | Understeer gradient 1.02 against 0.51 deg/g from the bicycle model; a real GT86's yaw within 18 % from its steering alone, as a formula fitted to it ([gt86-replay.md](gt86-replay.md)) | ISO 4138 and 7401 forms; 4,128 logged turns | Unexplained remainder after corrections is 5.6 %; no steering compliance |
 | Brakes | Torque from the spec; disc heat and pad fade modelled | Maker catalogues and pad charts | Pad curve past 800 °C; brake variant on mixed stages |
 | Driveline | Diffs by kind, clutch, phased shifts | Maker data, bench papers | Active centre capacity, viscous curve at speed |
 | Engine | Fiesta Rally2: 4 of 12 bench rows in band | Road-engine benches (proxy) | Part-load torque high against road engines |
@@ -323,7 +323,8 @@ Golf II has 2-3 deg/g, so the car is not contradicted; the simple theory is.
 form factor 0.6. Evidence and confidence per value in `notes/vehicle-dynamics-evidence.md`.
 
 **Steering:** a rack with an arm of 0.08 m where the car has no geometry. Real arms are 0.13-0.15 m on longer racks;
-the lock angle is what is kept. No column friction, compliance or assist. Force feedback is computed from the tyre
+the lock angle is what is kept. No column friction, compliance or assist; what the missing compliance costs below 0.8 g is
+in [gt86-replay.md](gt86-replay.md). Force feedback is computed from the tyre
 forces; the wheels' gyroscopic moment and the drive shafts' are not small (`notes/physical-car-validation.md`, "Against
 free bodies on joints"). Both were tried in it and removed
 (`notes/physical-car.md`, "Force feedback").
