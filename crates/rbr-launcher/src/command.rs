@@ -24,7 +24,8 @@ use rbr_sound::Volumes;
 
 use crate::catalog::{self, Car, Stage, TyreChoice};
 use crate::ghosts;
-use crate::graphics_page::{Graphics, Grass, HudChoice, WetRoads};
+use crate::graphics_page::{Graphics, Grass, WetRoads};
+use crate::hud_page::HudChoice;
 use crate::screen_page::Screens;
 use crate::settings::{clock_text, wetness_name, Clouds, Fog, Rain, TyreStart};
 use crate::times::Road;
@@ -409,9 +410,6 @@ impl ViewerLaunch {
         if hud.card != Default::default() {
             args.extend(["--pace-card".into(), hud.card.mode.name().into()]);
             args.extend(["--pace-card-scale".into(), hud.card.scale.to_string()]);
-        }
-        if !hud.dials {
-            args.push("--no-dials".into());
         }
         if let Some(list) = hud.parts.hidden() {
             args.extend(["--hud-hide".into(), list]);
@@ -1645,7 +1643,6 @@ mod tests {
                 fps: true,
                 stack: 3,
                 card: PaceCard { mode: CardMode::Card, scale: 125 },
-                dials: false,
                 parts: Parts::hiding("inputs,car").unwrap().with("trace", true).unwrap(),
                 layout: Layout { scale: 125, ..Layout::parse("dash:-40,0").unwrap() },
             },
@@ -1661,7 +1658,7 @@ mod tests {
         assert_eq!(
             args.join(" "),
             "track-54_O --car COROLLA --weather wet --size 1280x720 --fov 65 --chase-fov 65 --volumes 0.5,1,0.5,1,2,1.5,0 --spatial headphones --intercom on --no-codriver \
-             --no-hud --mph --wipers continuous --fps --pace-stack 3 --pace-card card --pace-card-scale 125 --no-dials --hud-hide inputs,car --hud-show trace --hud-scale 125 --hud-layout dash:-40,0 --bindings /l/launcher-settings.ini \
+             --no-hud --mph --wipers continuous --fps --pace-stack 3 --pace-card card --pace-card-scale 125 --hud-hide inputs,car --hud-show trace --hud-scale 125 --hud-layout dash:-40,0 --bindings /l/launcher-settings.ini \
              --cameras /l/launcher-settings.ini --live /b/rbr-standalone --live --boot --weather 2 --wear worn --tyre 5 \
              --stage track-54_O --car 6 --data /d --callout-distance 4 --marker-threshold 25 \
              --damage safe --auto-gears off --gear-guard on --neutral-lock off --clutch-help on --setup /l/setup-current.lsp"

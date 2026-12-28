@@ -14,7 +14,8 @@ use rbr_sound::custom_codriver;
 
 use crate::catalog::{self, Catalog, TyreChoice};
 use crate::controls_page::ControlsPage;
-use crate::graphics_page::{Graphics, HudChoice, DEFAULT_GRAPHICS};
+use crate::graphics_page::{Graphics, DEFAULT_GRAPHICS};
+use crate::hud_page::HudChoice;
 use crate::pages::Page;
 use crate::school_page::SchoolPage;
 use crate::screen_page::{
@@ -371,7 +372,6 @@ impl Form {
                 fps: settings.fps.unwrap_or(false),
                 stack: settings.pace_stack.unwrap_or(0),
                 card: settings.pace_card.unwrap_or_default(),
-                dials: settings.dials.unwrap_or(true),
                 parts: settings.hud_hide.unwrap_or_default(),
                 layout: settings.hud_layout.unwrap_or_default(),
             },
@@ -540,7 +540,6 @@ impl Form {
             fps: Some(self.hud.fps),
             pace_stack: Some(self.hud.stack),
             pace_card: Some(self.hud.card),
-            dials: Some(self.hud.dials),
             hud_hide: Some(self.hud.parts),
             hud_layout: Some(self.hud.layout),
             grass: Some(self.graphics.grass),

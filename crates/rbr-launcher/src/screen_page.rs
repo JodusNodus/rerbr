@@ -1,4 +1,4 @@
-//! The Graphics page's Screen section (ours): what the player drives on, one screen or three like
+//! The Display page's Screen section (ours): what the player drives on, one screen or three like
 //! screens side by side, its size and the eye's distance, and whether the in-car views' field of view follows from
 //! them ([`Form::matched_fov`]) or is set by hand.
 //!
@@ -12,7 +12,7 @@ use egui::ComboBox;
 use rbr_render::coords;
 use rbr_render::triple::{Curved, Rig};
 
-use crate::graphics_page::slider;
+use crate::display_page::slider;
 use crate::kit;
 use crate::pages::combo;
 use crate::settings_page::note;
@@ -309,7 +309,6 @@ impl Form {
     /// The Screen section: the setup and shape, the screens' size, aspect and distance, and the field of view
     /// matched to them or set by hand.
     pub(crate) fn screen_fields(&mut self, ui: &mut egui::Ui) {
-        ui.add_space(14.0);
         kit::group_label(ui, "Screen", None);
         let triple = self.screens() == Screens::Triple;
         kit::panel(ui, |rows| {
@@ -447,12 +446,12 @@ impl Form {
         match self.fov_from_screen {
             true => format!("{across:.0}° across, {high:.0}° high from your seat{limited}{side}{unknown}"),
             false if self.screens() == Screens::Single => {
-                "Set on the Camera section below. Match my screen works it out from its size and your distance".into()
+                "Set in the Camera section. Match my screen works it out from its size and your distance".into()
             }
             false => {
                 format!(
-                    "Your screens' true field of view is {across:.0}° across, {high:.0}° high{side}{unknown}; Camera \
-                     below sets it by hand"
+                    "Your screens' true field of view is {across:.0}° across, {high:.0}° high{side}{unknown}; the \
+                     Camera section sets it by hand"
                 )
             }
         }
@@ -466,23 +465,16 @@ impl Form {
         if curved {
             let tip = "The curve's radius, on the box or in the manual: a 1800R panel is 1800 mm";
             rows.row("Curve radius", |ui| {
+                slider(ui, &mut self.screen_radius, SCREEN_RADIUS_RANGE, " mm", tip);
+            });
+            rows.full(|ui| {
                 ui.horizontal_wrapped(|ui| {
-                    // Right-to-left rows lay out right to left: added last, leftmost.
-                    for radius in QUICK_RADII.iter().rev() {
-                        let radius = *radius;
+                    for radius in QUICK_RADII {
                         let picked = (self.screen_radius - radius).abs() < 0.5;
                         if ui.selectable_label(picked, format!("{radius:.0}R")).on_hover_text(tip).clicked() {
                             self.screen_radius = radius;
                         }
                     }
-                    ui.spacing_mut().slider_width = (ui.available_width() - 70.0).clamp(80.0, 140.0);
-                    ui.add(
-                        egui::Slider::new(&mut self.screen_radius, SCREEN_RADIUS_RANGE)
-                            .step_by(1.0)
-                            .fixed_decimals(0)
-                            .suffix(" mm"),
-                    )
-                    .on_hover_text(tip);
                 });
             });
         }

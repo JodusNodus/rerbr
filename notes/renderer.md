@@ -1904,7 +1904,7 @@ in or behind his head, and his helmet, HANS and body filled the view on the GC8,
 GR Yaris) and the co-driver whole, in the cabin's light (the interior set's marks, 0.12 of the sky seen up through the
 windscreen, not baked: `--debug-view cabin-light` has the arms at the dash's level; at 0.4 they glowed); the arms off
 by default, the co-driver and the car's wheel on, each chosen in `[camera]` (`driver`, `codriver`, `wheel`; the pause
-menu's Camera page, the launcher's Graphics page). A model's own crew in its interior set (`i_drivers`: the RSF
+menu's Camera page, the launcher's Display page). A model's own crew in its interior set (`i_drivers`: the RSF
 Fiesta Rally2, i20 Rally2, i20 WRC 2020 and 2021) is not drawn (`car::BAKED_CREW`); behind `Cam_internal` the cockpit
 eye saw the driver's helmet from the back (the Fiesta without its `_personal.ini`). Tests: `tests/characters_data.rs`,
 `scripted_data.rs`, `crew_data.rs`.
@@ -3080,7 +3080,7 @@ its contact shading.
 
 ### Performance log (2026-10-26)
 
-Launcher Graphics page "Performance log" (`perf_log = on`, default off) passes `viewer --perf-log <files folder>/logs`
+Launcher General > Advanced "Performance log" (`perf_log = on`, default off) passes `viewer --perf-log <files folder>/logs`
 (`perf_log.rs`, `profile.rs`, `bin/viewer/perf.rs`; both document the files, spans and timestamp modes). Two files
 per session, named by the start in UTC: `perf-<YYYYMMDD-HHMMSS>.log` and `.trace.json` (last 600 frames, written at
 exit, so a killed viewer leaves only the `.log`).

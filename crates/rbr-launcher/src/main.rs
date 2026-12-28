@@ -95,8 +95,8 @@
 //!
 //! The tabs follow what the player wants to do (ours, after Content Manager): Drive (car and stage, conditions, race
 //! options, the previews and Start), Circuit (laps on a circuit: `circuit_page`), Championship, School (the rally school's lessons in the Drive page's car), Car
-//! setup, Replays (saved drives, playback and video export), Controls, Graphics (window, camera, HUD and pace
-//! notes, the renderer's additions), Sound (volumes, the car's sound) and Settings (sources, advanced paths, about). The status line under
+//! setup, Replays (saved drives, playback and video export), Controls, Display (window, camera, screens), Graphics (the
+//! renderer's additions), HUD (its parts, the FPS counter, the pace notes), Sound (volumes, the car's sound) and Settings (sources, advanced paths, about). The status line under
 //! every page says what the install lacks (the programs, NGP's archive, a car NGP drives), with its fix
 //! (`Form::readiness`); the Drive page says what else blocks Start (`Form::blocker`). The pages change only where a
 //! field is shown: the settings file and the viewer command are those of the earlier pages
@@ -154,12 +154,14 @@ mod controls_page;
 mod crash;
 mod data_folder;
 mod dirt_page;
+mod display_page;
 mod drive_page;
 mod get_page;
 mod ghosts;
 mod graphics_page;
 mod gvrc;
 mod home;
+mod hud_page;
 mod install;
 mod job;
 mod kit;
@@ -668,7 +670,7 @@ struct Form {
     /// The menus' sound, once something has played (`None` without an audio device).
     menu_sound: Option<Option<MenuPlayer>>,
     /// The HUD shown, its speed unit, and the FPS counter.
-    hud: graphics_page::HudChoice,
+    hud: hud_page::HudChoice,
     /// The Quality section's choices.
     graphics: graphics_page::Graphics,
     /// True when none of the Quality keys were set in `launcher-settings.ini`, so the first adapter seen
@@ -691,11 +693,11 @@ struct Form {
     /// How the driving window presents its frames (`viewer --present`).
     present: rbr_render::present::Present,
     /// The driving window's frames a second at most (`viewer --max-fps`; 0: none), one of
-    /// [`graphics_page::FRAME_CAPS`].
+    /// [`display_page::FRAME_CAPS`].
     max_fps: u32,
     /// The driving window fills the monitor (`viewer --fullscreen`); `size` applies when off.
     fullscreen: bool,
-    /// Fullscreen's resolution (`viewer --resolution`), one of [`graphics_page::fullscreen_sizes`]; none: native.
+    /// Fullscreen's resolution (`viewer --resolution`), one of [`display_page::fullscreen_sizes`]; none: native.
     fullscreen_size: Option<(u32, u32)>,
     /// Triple screens (`viewer --triple`); the field of view is the centre screen's.
     triple: bool,
@@ -726,7 +728,7 @@ struct Form {
     /// The driving window shows the highlights past an HDR display's SDR white (`viewer --hdr`).
     hdr: bool,
     /// HDR10's and scRGB's paper white and peak, cd/m2 (`viewer --hdr-paper-white`, `--hdr-peak`; 0: the display's,
-    /// else HDR10's reference), one of [`graphics_page::HDR_PAPER_WHITES`] and [`graphics_page::HDR_PEAKS`].
+    /// else HDR10's reference), one of [`display_page::HDR_PAPER_WHITES`] and [`display_page::HDR_PEAKS`].
     hdr_paper_white: u32,
     hdr_peak: u32,
     /// The viewer writes a performance log to the player's `logs` folder (`viewer --perf-log`).

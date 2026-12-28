@@ -21,8 +21,9 @@ use rbr_sound::mixer::Listening;
 use rbr_sound::volumes::{Lever, Volumes, CODRIVER, MOST, STEP};
 
 use crate::catalog::{Car, TyreChoice, WEARS};
+use crate::display_page::{FRAME_CAPS, HDR_PAPER_WHITES, HDR_PEAKS};
 use crate::ghosts::GhostChoice;
-use crate::graphics_page::{Grass, WetRoads, FRAME_CAPS, HDR_PAPER_WHITES, HDR_PEAKS, RENDER_SCALES};
+use crate::graphics_page::{Grass, WetRoads, RENDER_SCALES};
 use crate::pages::Choice;
 use crate::physics::PhysicsProfile;
 use crate::screen_page::{
@@ -143,8 +144,6 @@ pub struct Settings {
     /// The pace card's mode and size (`viewer --pace-card`, `--pace-card-scale`), kept as `pace_card` and
     /// `pace_card_scale`.
     pub pace_card: Option<PaceCard>,
-    /// The working dials (`viewer --no-dials` when off).
-    pub dials: Option<bool>,
     /// The HUD's parts shown (`viewer --hud-hide`, `--hud-show`), kept as the hidden ones' list (`hud_hide`) and the
     /// shown telemetry's (`hud_show`).
     pub hud_hide: Option<Parts>,
@@ -586,7 +585,6 @@ impl Settings {
                     scale: scale.filter(|s| CARD_SCALES.contains(s)).unwrap_or(100),
                 }),
             },
-            dials: launcher.on_off("dials"),
             hud_hide: match (launcher.get("hud_hide"), launcher.get("hud_show")) {
                 (None, None) => None,
                 (hide, show) => Parts::hiding(&hide.unwrap_or_default())
@@ -742,7 +740,6 @@ impl Settings {
             ("pace_card", self.pace_card.map(|c| c.mode.name().to_owned())),
             ("pace_card_scale", self.pace_card.filter(|c| c.scale != 100).map(|c| c.scale.to_string())),
             ("wipers", self.wipers.map(|v| v.name().to_owned())),
-            ("dials", on_off_text(self.dials)),
             ("hud_hide", self.hud_hide.and_then(|p| p.hidden())),
             ("hud_show", self.hud_hide.and_then(|p| p.shown())),
             ("hud_scale", self.hud_layout.filter(|l| l.scale != 100).map(|l| l.scale.to_string())),
@@ -898,7 +895,6 @@ mod tests {
             fps: Some(true),
             pace_stack: Some(2),
             pace_card: Some(PaceCard { mode: CardMode::Card, scale: 150 }),
-            dials: Some(false),
             hud_hide: Some(Parts::hiding("progress,car").unwrap()),
             hud_layout: Some(Layout { scale: 125, ..Layout::parse("dash:-40,0").unwrap() }),
             wipers: Some(Switch::Intermittent),
@@ -1109,17 +1105,18 @@ mod tests {
             assert!(!saved.contains(key), "{key}");
         }
         assert!(text.contains("hud = off\nunits = mph\nfps = on\npace_stack = 2\npace_card = card\npace_card_scale = 150\nwipers = intermittent\n"));
-        assert!(text.contains("wipers = intermittent\ndials = off\nhud_hide = progress,car\n"), "{text}");
+        assert!(text.contains("wipers = intermittent\nhud_hide = progress,car\n"), "{text}");
         assert!(
             text.contains("perf_log = on\ngrass = dense\nwindscreen = off\nmotion_blur = on\nroad_relief = off\n"),
             "{text}"
         );
-        // The soft car shadow, the tyre marks, the cockpit light and our lighting are always on: their keys are no
-        // longer read, nor written back.
-        let old =
-            Settings::parse("[launcher]\ncontact = off\nmarks = off\ncabin = off\nvolumetrics = on\nlighting = off\n");
+        // The soft car shadow, the tyre marks, the cockpit light, our lighting and the working dials are always on:
+        // their keys are no longer read, nor written back.
+        let old = Settings::parse(
+            "[launcher]\ncontact = off\nmarks = off\ncabin = off\nvolumetrics = on\nlighting = off\ndials = off\n",
+        );
         assert_eq!(old, Settings::default());
-        assert!(["contact", "marks", "cabin", "volumetrics", "lighting"]
+        assert!(["contact", "marks", "cabin", "volumetrics", "lighting", "dials"]
             .iter()
             .all(|key| !old.to_text().contains(key)));
         assert!(text.contains("start_time = baked\nperf_log = on\n"), "{text}");
@@ -1270,7 +1267,6 @@ mod tests {
                 "pace_card = card\n",
                 "pace_card_scale = 150\n",
                 "wipers = intermittent\n",
-                "dials = off\n",
                 "hud_hide = progress,car\n",
                 "hud_scale = 125\n",
                 "hud_layout = dash:-40,0\n",

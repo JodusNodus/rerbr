@@ -49,7 +49,9 @@ pub fn pages(form: &mut Form, dir: &Path, rally_damage: Option<PathBuf>) -> Resu
         (Page::Replays, "replays"),
         (Page::Times, "times"),
         (Page::Controls, "controls"),
+        (Page::Display, "display"),
         (Page::Graphics, "graphics"),
+        (Page::Hud, "hud"),
         (Page::Sound, "sound"),
         (Page::Settings, "settings"),
         (Page::Cars, "cars"),
@@ -98,9 +100,11 @@ pub fn pages(form: &mut Form, dir: &Path, rally_damage: Option<PathBuf>) -> Resu
     form.controls.gamepad.advanced = true;
     shot_sized(&dir.join("controls-gamepad-advanced.png"), (1280, 1150), |ctx| form.ui(ctx))?;
     form.controls.gamepad = Default::default();
-    // The Graphics page whole.
+    // The Display and Graphics pages whole.
+    form.page = Page::Display;
+    shot_sized(&dir.join("display-whole.png"), (1280, 1100), |ctx| form.ui(ctx))?;
     form.page = Page::Graphics;
-    shot_sized(&dir.join("graphics-whole.png"), (1280, 1500), |ctx| form.ui(ctx))?;
+    shot_sized(&dir.join("graphics-whole.png"), (1280, 1000), |ctx| form.ui(ctx))?;
     // The Settings page whole, its physics and telemetry included.
     form.page = Page::Settings;
     shot_sized(&dir.join("settings-whole.png"), (1280, 1000), |ctx| form.ui(ctx))?;
