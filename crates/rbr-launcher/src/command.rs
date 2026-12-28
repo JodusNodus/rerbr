@@ -2535,8 +2535,8 @@ mod tests {
         // The player's folder owns the copies; the chosen packs drive over the game folder's plugin.
         let home = root.join("home");
         std::fs::create_dir_all(&home).unwrap();
-        codriver_packs::import(&home, &root.join("download"), &std::sync::atomic::AtomicBool::new(false)).unwrap();
-        codriver_packs::import(&home, &notes_src, &std::sync::atomic::AtomicBool::new(false)).unwrap();
+        codriver_packs::import_path(&home, &root.join("download")).unwrap();
+        codriver_packs::import_path(&home, &notes_src).unwrap();
         let start = start(home.join(SETTINGS_FILE), Some(data), Some(patch));
         let settings = Settings {
             map: Some(54),
@@ -2582,8 +2582,7 @@ mod tests {
         write(second.join("config/pacenotes/z-calls.ini"), "[PACENOTE::ONE_LEFT]\nid=0\nSounds=1\nSnd0=one_left.ogg\n");
         write(second.join("config/ranges/Voice.ini"), "[RANGE::50]\nSounds=1\nSnd0=50_1.ogg\n");
         write(second.join("sounds/other/ann/one_left.ogg"), "OggS fake");
-        let no_cancel = std::sync::atomic::AtomicBool::new(false);
-        codriver_packs::import(&home, &second, &no_cancel).unwrap();
+        codriver_packs::import_path(&home, &second).unwrap();
         form.codriver = true;
         form.codriver_voice = Some("english/steve".into());
         form.codriver_style = "Rbr.ini".into();

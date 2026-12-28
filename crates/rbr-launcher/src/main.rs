@@ -273,8 +273,8 @@ physics.rbz, and their plugins and community content (rsfdata/, Maps/<id>-<name>
                             NGP 7.4.778 folder (no game folder is changed), and exit
   --download-cars [NAME...] download the NGP cars NAME (part of a name from gvrc.de's list) from gvrc.de and add them
                             to the cars folder of your files, and exit; without names, print the list
-  --import-codriver SRC     copy a co-driver download SRC (an extracted folder, a .zip/.7z archive, or a whole
-                            RBR/RSF install to copy from, only read) into your files' codrivers/ and notes/, and exit
+  --import-codriver SRC     copy a co-driver download SRC (an extracted folder, a .zip, .7z or .rar archive, or
+                            a whole RBR/RSF install to copy from, only read) into your files' codrivers/ and notes/, and exit
   -V, --version             print the version
   -h, --help                print this text
 Your files (settings, saves, records, ghosts, setups, added cars) are kept in ~/Library/Application Support/ReRBR on
