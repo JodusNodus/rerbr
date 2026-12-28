@@ -30,12 +30,6 @@ impl Physical {
         self.ffb_sensitivity = Some(sensitivity);
     }
 
-    /// What the drive shafts and brakes do to the steering in the force from here on, a trial; not by default. The car
-    /// drives the same with it.
-    pub fn set_ffb_shafts(&mut self, on: bool) {
-        self.ffb_shafts = on;
-    }
-
     /// The force the wheel gets, in [-1, 1] before the player's settings: the front tyres' torque
     /// ([`rbr_ffb::tyre_ffb::physical_torque`]) through NGP's curve at the car's sensitivity; 0 without [`Physical::set_ffb`].
     /// The road's bumps are in it through the tyres' loads, so it takes no texture of its own. NGP's curve is only the encoding to the wheel thread: `rbr_input::ffb::shape` inverts it
@@ -45,12 +39,9 @@ impl Physical {
         rbr_world::ffb_curve::curve(self.wheel_torque(), false, sensitivity)
     }
 
-    /// The front tyres' torque before the curve, in its units, with the drive shafts' when they are on
-    /// (0 without [`Physical::set_ffb`]).
+    /// The front tyres' torque before the curve, in its units (0 without [`Physical::set_ffb`]).
     pub fn wheel_torque(&self) -> f32 {
-        let shafts = if self.ffb_shafts { self.car.steer_shafts() } else { 0.0 };
-        let torque = self.car.steering().steering_torque + shafts;
-        self.ffb_sensitivity.map_or(0.0, |_| column_torque(torque))
+        self.ffb_sensitivity.map_or(0.0, |_| column_torque(self.car.steering().steering_torque))
     }
 }
 

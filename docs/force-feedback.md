@@ -60,18 +60,6 @@ its steering force, so it has no such switch.
 NGP's gravel is two to five times as rough as its tarmac, so the two feel apart. The switch does nothing unless "From the
 tyres" is on. If the wheel's smoothing setting is high, it smooths the texture away too.
 
-## Drive shafts, a trial on the physical car
-
-The normal force treats a front wheel as if it were bolted to its hub. In a front- or four-wheel-drive car the drive
-shaft and the brake each hold it differently, which changes how hard the throttle tugs at the steering. The Drive shafts
-switch adds that. A rear-wheel-drive car barely changes.
-
-It is off by default. With Experimental (Physical) as the car model, find it in the launcher under Settings, Experimental
-force feedback, and in the pause menu's Force feedback page, so you can stop at a corner, switch it and drive on. The car
-drives the same either way, and records are kept.
-
-In a real car the steering's own friction and give take the edge off it. If it feels too sharp, raise Smoothing.
-
 ## Why AC EVO's shape fits
 
 I recorded Assetto Corsa EVO's force from its telemetry in a GT4, an MX-5 and an A110 S. It matches the front tyres'

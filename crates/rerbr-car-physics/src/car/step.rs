@@ -347,21 +347,6 @@ impl Car {
         ];
     }
 
-    /// [`Car::steer_shafts`]'s for front wheel `i`.
-    fn shaft_on_column(&self, i: usize, open: &Opening, probe: &Probe, contact: &Contact) -> f32 {
-        let (pose, w) = (&probe.pose, &self.wheels[i]);
-        let gain = -self.rack_per_turn * self.corners[i].kin.steer_gain_at_travel(probe.travel, open.rack);
-        let axle = pose.spin_axis * self.corners[i].side;
-        // The road's torque about the axle, as `read_steering` has it on the knuckle.
-        let n = open.r.transpose() * probe.normal;
-        let patch = steer_patch(Vec3::ZERO, pose.spin_axis, n, w.loaded_radius, -n * w.loaded_radius);
-        let road = axle.dot(patch.cross(open.r.transpose() * contact.tangential()) + n * contact.tyre.moment_up);
-        // Both fade as the road's part does near rest; a brake holds a wheel that turns in the air too.
-        let rolling = w.v_forward.abs();
-        let held = self.drive_state.brake_torque()[i] * rolling.max((w.spin * w.loaded_radius).abs()).min(1.0);
-        gain * pose.steer_axis.dot(axle) * (held - rolling.min(1.0) * road)
-    }
-
     /// Steps the driveline and the wheels' spins on the tyres' forces, with the brakes' heat. Returns the torque the
     /// wheels leave on the body, N m in the car's frame.
     fn turn_wheels(
@@ -426,9 +411,6 @@ impl Car {
             // transport of the mean momentum at the body's opening angular velocity.
             let dh = (h1 - h0) / dt + self.ang_vel.cross((h0 + h1) * 0.5);
             wheel_torque += new_axis * contacts[i].tyre.rolling_moment - dh;
-            if i < 2 {
-                self.wheels[i].steer_shafts = self.shaft_on_column(i, open, &probes[i], &contacts[i]);
-            }
             if c.kin.source == Source::LiveAxle {
                 // What turned the wheel past its brake, the road and its own inertia.
                 self.axle_drive[i] = c.wheel_inertia * (next_spins[i] - spins[i]) / dt + forward_forces[i] * radii[i]

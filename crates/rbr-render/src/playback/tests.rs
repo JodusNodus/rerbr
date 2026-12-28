@@ -66,7 +66,7 @@ fn playback(frames: &[Vec<u8>]) -> Playback {
         cockpit: Default::default(),
         game_chase: Follow::new(crate::game_camera::Settings::default()),
         chase_fov: CHASE_FOV_DEGREES.to_radians(),
-        head: crate::head::Head::new(true),
+        head: crate::head::Head::new(crate::head::DEFAULT_LOCK),
         probe: None,
         mirrors: Vec::new(),
         lead: None,

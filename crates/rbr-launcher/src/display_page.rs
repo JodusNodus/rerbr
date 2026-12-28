@@ -4,6 +4,7 @@
 use egui::ComboBox;
 use rbr_render::camera_prefs;
 use rbr_render::coords;
+use rbr_render::hud::camera_page::percent;
 use rbr_render::present::Present;
 
 use crate::pages::combo;
@@ -107,6 +108,21 @@ pub(crate) fn slider(
     ui.add(egui::Slider::new(value, range).step_by(1.0).fixed_decimals(0).suffix(suffix)).on_hover_text(tip);
 }
 
+/// A slider over a whole percentage of the in-car views' choices, in the pause menu's steps and words.
+fn percent_slider(ui: &mut egui::Ui, value: &mut u8) {
+    ui.spacing_mut().slider_width = (ui.available_width() - 70.0).clamp(100.0, 180.0);
+    let number = |text: &str| match text.trim().trim_end_matches('%').trim_end() {
+        off if off.eq_ignore_ascii_case("off") => Some(0.0),
+        number => number.parse().ok(),
+    };
+    ui.add(
+        egui::Slider::new(value, 0..=100)
+            .step_by(f64::from(camera_prefs::PERCENT_STEP))
+            .custom_formatter(|v, _| percent(v as u8))
+            .custom_parser(number),
+    );
+}
+
 impl Form {
     /// The Display page: the driving window and the camera on the left, the player's screens on the right.
     pub fn display_page(&mut self, ui: &mut egui::Ui) {
@@ -195,7 +211,7 @@ impl Form {
         });
     }
 
-    /// The Camera group: the fields of view, the head motion and what the cockpit shows.
+    /// The Camera group: the fields of view, the horizon lock, the shake and what the cockpit shows.
     fn camera_fields(&mut self, ui: &mut egui::Ui) {
         kit::group_label(ui, "Camera", None);
         kit::panel(ui, |rows| {
@@ -219,11 +235,19 @@ impl Form {
             rows.row("Chase field of view", |ui| slider(ui, &mut self.chase_fov, coords::FOV_RANGE_DEGREES, "°", tip));
 
             let mut cockpit = self.cockpit;
-            let tip = "The in-car view's head: it keeps the horizon steadier over bumps. Off, the view is fixed to \
-                       the car. The pause menu's Camera page sets it too";
+            let lock =
+                "Keeps the cockpit, bonnet and bumper views level when the car leans and bounces. Turn it up if \
+                        you get motion sick. Off, the view is fixed to the car. The pause menu's Camera page sets it \
+                        too";
+            let shake = "How much bumps and braking throw your head around in the cockpit view. Turn it down if you \
+                         get motion sick. The pause menu's Camera page sets it too";
             let read_only = self.read_only;
             rows.disabled_if(read_only, |rows| {
-                rows.switch_row("Head motion in the car", None, &mut cockpit.head).on_hover_text(tip)
+                for (label, value, tip) in
+                    [("Lock to horizon", &mut cockpit.lock, lock), ("Camera shake", &mut cockpit.shake, shake)]
+                {
+                    rows.row(label, |ui| ui.scope(|ui| percent_slider(ui, value)).response).on_hover_text(tip);
+                }
             });
 
             let tip = "What the cockpit view shows: the driver's arms on the wheel, the co-driver beside you, and the \

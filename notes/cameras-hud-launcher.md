@@ -55,12 +55,20 @@ Ours views, nudges and FOV rules in `rbr_render::views`; the chase's field of vi
   and the Camera page set the whole panel's field of view, converted to the centre segment's in `Screens::screens`
   only; the HUD and the loading screen go in the middle, at most 16:9 wide, the pause menu over the whole panel
   (`Running::layout`).
-- In-car head (ours, `rbr_render::head`): over the game's seat shake, the view keeps the horizon steadier, on the
-  physics clock (same at any frame rate, in replays and videos); a look into corners and slides was dropped (user,
-  2026-11-01: motion sickness). On by default;
-  `[camera] head = off`, from the pause menu's Camera page (cockpit) or the launcher's Display page, gives the
-  car-fixed view. Tuning constants are game feel, not measured.
-- Cockpit choices (ours, `camera_prefs::Cockpit`): besides the head, `[camera] driver = on` draws the driver's arms in
+- Lock to horizon (ours, `rbr_render::head`, 2026-12-28, replacing the "Head motion" switch): how level the cockpit,
+  bonnet and bumper views stay, 0 (Off: fixed to the car) to 100 % in steps of 5, one setting for the three and for
+  every car, on the physics clock (same at any frame rate, in replays and videos). 15 % is the default: the cockpit's
+  feel since 2026-11-01, which the bonnet and bumper had not. The lock's share of the roll is levelled; the quick
+  pitch and roll go sooner (60 % of them at the default, all at 100 %), against an up that follows the car's in 0.25 s
+  (default) to 1 s (100 %), so on a hill the view still looks along the road. At most 6 to 30 degrees from the car, and
+  less from 30 degrees of lean to none at 120: in a rollover the view goes with the car, at most 2.7 times as fast
+  (modelled at 60 to 300 degrees/s; the tests hold 120). Tuning constants are game feel, not measured. A look into
+  corners and slides was dropped (user, 2026-11-01: motion sickness).
+- Camera shake (ours, 2026-12-28): how much of the seat shake moves the cockpit's eye, 0 to 100 % (the default, the
+  game's); the crew still leans by all of it.
+- Both are rows of the pause menu's Camera page above the car's own (Reset leaves them) and of the launcher's Display
+  page, kept as `[camera] lock_to_horizon` and `camera_shake` in percent; an old `head = off` reads as a lock of 0.
+- Cockpit choices (ours, `camera_prefs::Cockpit`): `[camera] driver = on` draws the driver's arms in
   the cockpit view (off by default, user's call 2026-11-10), `codriver = off` and `wheel = off` leave the co-driver and
   the car's steering wheel out of it (each on by default), from the same two pages. The launcher's `hide_wheel` of before is read as `wheel = off` and no longer
   written; `viewer --hide-wheel` still hides the wheel whatever the file says.
@@ -377,7 +385,8 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   (`display_page.rs`): the window, frame rate and HDR, then Camera (with the cockpit's Working dials) on the left; Screen on the
   right, on the same page as the field of view slider its Manual hands over to. Graphics: Quality on the left; Rendering, what the
   presets leave alone (render scale, motion blur, upscaled textures), on the right. HUD (`hud_page.rs`): its parts, the FPS
-  counter and the speed unit on the left, Pace notes on the right. The performance log is in General's Advanced. Sound, its own tab (user, 2026-12-28; `sound_page.rs`): the volumes on the left, speakers or headphones on the right.
+  counter and the speed unit on the left, Pace notes on the right. The performance log is in General's Advanced. Sound, its own
+  tab (user, 2026-12-28; `sound_page.rs`): the volumes on the left, speakers or headphones on the right.
   Co-drivers: voice (grouped by source) with Preview, Call ahead with −/+ (0.25 s) beside the 0.05–15 s drag value,
   the notes summary, installed packs with Remove, and the Get more modal link.
 - Controls → Gamepad → Configure… opens stick steering (`controls_page/gamepad.rs`, `notes/steering-input.md`).
@@ -653,8 +662,8 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   `Wheel::set_strength`, `[ffb] strength`), Smoothing (every car, off to 10 ms by 2, live through
   `Wheel::set_smoothing`, `[ffb] smoothing`), the force model (2026-11-23, `ffb::Model`: on NGP's car Force "NGP 7" /
   "From the tyres" (each car's own levers), and with the tyres' Road texture off / on; on the physical car, whose force
-  is no choice and so not shown (user, 2026-12-28), its drive shafts off / on (a trial); the launcher shows the same by the
-  chosen car model; Left/Right switch; `[ffb] tyres`, `surface`, `shafts`, the launcher's Experimental switches, re-read after the
+  is no choice and so not shown (user, 2026-12-28), none; the launcher shows the same by the
+  chosen car model; Left/Right switch; `[ffb] tyres`, `surface`, the launcher's Experimental switches, re-read after the
   drive with the strength and smoothing; the viewer sends realtime FORCE with the bits, the standalone takes it in
   the clock or replay loop before the next frame, `Live::set_ffb_model`, with the command's texture weight or 1, and logs it; the wheel's linearity follows, `Wheel::set_linearity`), "Use the global sensitivity"
   (the car's own dropped)

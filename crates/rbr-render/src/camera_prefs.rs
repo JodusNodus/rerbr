@@ -6,7 +6,8 @@
 //! ```ini
 //! [camera]
 //! view = cockpit
-//! head = off
+//! lock_to_horizon = 70
+//! camera_shake = 0
 //! codriver = off
 //! COROLLA cockpit = 0 0.04 -0.1 -2
 //! COROLLA bonnet = 0 0.02 0
@@ -16,10 +17,12 @@
 //! A car is the launcher's `--car-key` (a pack car's `pack-<pack>`), else its `Cars.ini` folder ([`car_key`]). A
 //! nudge is right, up and forward in metres in the car's frame, and for the fixed views optionally a tilt in degrees
 //! up, written only when it is not 0; the chase takes up (its height) and forward (nearer the car;
-//! [`crate::game_camera::Settings::nudged`]). `head = off` keeps the in-car view fixed to the car ([`crate::head`]);
-//! `driver = on` draws the driver's arms in the cockpit view, `codriver = off` and `wheel = off` leave the co-driver
-//! and the car's steering wheel out of it ([`Cockpit`]); a key is written when it is not the default, from the pause
-//! menu's Camera page or the launcher's Display page.
+//! [`crate::game_camera::Settings::nudged`]). For every car ([`Cockpit`]): `lock_to_horizon` is how level the views
+//! fixed to the car stay ([`crate::head`]) and `camera_shake` how much of the seat shake the cockpit view takes, both in
+//! percent; `driver = on` draws the driver's arms in the cockpit view, `codriver = off` and `wheel = off` leave the
+//! co-driver and the car's steering wheel out of it. A key is written when it is not the default, from the pause menu's
+//! Camera page or the launcher's Display page. The `head = off` of before is read as `lock_to_horizon = 0` and no
+//! longer written.
 //!
 //! The Camera page's fields of view go to the launcher's own keys instead, `fov` and `chase_fov` in `[launcher]`
 //! ([`Session::save_fov`]), the ones its Display page sets and the viewer takes as `--fov` and `--chase-fov`.
@@ -40,6 +43,8 @@ pub const CHASE_STEP: f32 = 0.1;
 pub const TILT_STEP: f32 = 0.5;
 /// One step of the Camera page's field of view, degrees.
 pub const FOV_STEP: f32 = 1.0;
+/// One step of [`Cockpit::lock`] and [`Cockpit::shake`], percent.
+pub const PERCENT_STEP: u8 = 5;
 /// How far a fixed view moves from the car's own place, m, and tilts, degrees, each way (ours: keeps a typo from
 /// losing the car).
 pub const REACH: f32 = 1.0;
@@ -48,11 +53,13 @@ pub const TILT_REACH: f32 = 15.0;
 /// One car's nudges, by [`CarView::index`].
 pub type Nudges = [Nudge; CarView::ALL.len()];
 
-/// What the cockpit view has besides its place.
+/// What the views fixed to the car have besides their place: the lock all three, the rest the cockpit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Cockpit {
-    /// The head's motion ([`crate::head`]).
-    pub head: bool,
+    /// The lock to the horizon ([`crate::head`]), percent.
+    pub lock: u8,
+    /// How much of the seat shake moves the view ([`crate::views::Mount::shaken`]), percent.
+    pub shake: u8,
     /// The driver's arms and the co-driver (`characters::incar`).
     pub driver: bool,
     pub codriver: bool,
@@ -62,19 +69,20 @@ pub struct Cockpit {
 
 impl Default for Cockpit {
     fn default() -> Cockpit {
-        Cockpit { head: true, driver: false, codriver: true, wheel: true }
+        let lock = (crate::head::DEFAULT_LOCK * 100.0).round() as u8;
+        Cockpit { lock, shake: 100, driver: false, codriver: true, wheel: true }
     }
 }
 
 impl Cockpit {
-    /// The file's keys, in its order, each with its field.
-    fn keys(&mut self) -> [(&'static str, &mut bool); 4] {
-        [
-            ("head", &mut self.head),
-            ("driver", &mut self.driver),
-            ("codriver", &mut self.codriver),
-            ("wheel", &mut self.wheel),
-        ]
+    /// The file's keys in percent, in its order, each with its field.
+    fn percents(&mut self) -> [(&'static str, &mut u8); 2] {
+        [("lock_to_horizon", &mut self.lock), ("camera_shake", &mut self.shake)]
+    }
+
+    /// The file's switches after them, in its order, each with its field.
+    fn switches(&mut self) -> [(&'static str, &mut bool); 3] {
+        [("driver", &mut self.driver), ("codriver", &mut self.codriver), ("wheel", &mut self.wheel)]
     }
 }
 
@@ -104,8 +112,18 @@ impl CameraPrefs {
                 prefs.view = CarView::parse(value);
                 continue;
             }
-            if let Some((_, on)) = prefs.cockpit.keys().into_iter().find(|(name, _)| name == key) {
+            if let Some((_, percent)) = prefs.cockpit.percents().into_iter().find(|(name, _)| name == key) {
+                *percent = value.trim().parse::<u8>().map_or(*percent, |v| v.min(100));
+                continue;
+            }
+            if let Some((_, on)) = prefs.cockpit.switches().into_iter().find(|(name, _)| name == key) {
                 *on = value.trim() != "off";
+                continue;
+            }
+            if key == "head" {
+                if value.trim() == "off" && section.get("lock_to_horizon").is_none() {
+                    prefs.cockpit.lock = 0;
+                }
                 continue;
             }
             let Some((car, view)) = key.rsplit_once(' ').and_then(|(car, v)| Some((car.trim(), CarView::parse(v)?)))
@@ -130,7 +148,13 @@ impl CameraPrefs {
             out.push_str(&format!("view = {}\n", view.name()));
         }
         let mut defaults = Cockpit::default();
-        for ((key, on), (_, default)) in self.cockpit.clone().keys().into_iter().zip(defaults.keys()) {
+        let mut cockpit = self.cockpit;
+        for ((key, percent), (_, default)) in cockpit.percents().into_iter().zip(defaults.percents()) {
+            if percent != default {
+                out.push_str(&format!("{key} = {percent}\n"));
+            }
+        }
+        for ((key, on), (_, default)) in cockpit.switches().into_iter().zip(defaults.switches()) {
             if on != default {
                 out.push_str(&format!("{key} = {}\n", if *on { "on" } else { "off" }));
             }
@@ -270,7 +294,7 @@ mod tests {
 
     #[test]
     fn prefs_round_trip_and_keep_the_rest_of_the_file() {
-        let cockpit = Cockpit { head: false, driver: true, codriver: false, ..Default::default() };
+        let cockpit = Cockpit { lock: 70, shake: 0, driver: true, codriver: false, ..Default::default() };
         let mut prefs = CameraPrefs { view: Some(CarView::Cockpit), cockpit, ..Default::default() };
         let mut nudges = prefs.nudges("COROLLA");
         nudges[CarView::Cockpit.index()] = nudge(0.0, 0.04, -0.1, -2.0);
@@ -283,7 +307,7 @@ mod tests {
         // The tilt is a 4th value only when it is not 0.
         assert_eq!(
             text,
-            "[camera]\nview = cockpit\nhead = off\ndriver = on\ncodriver = off\n\
+            "[camera]\nview = cockpit\nlock_to_horizon = 70\ncamera_shake = 0\ndriver = on\ncodriver = off\n\
              COROLLA cockpit = 0 0.04 -0.1 -2\n\
              COROLLA bonnet = 0 0.02 0\nrsf-24 chase = 0 0.5 -1\n"
         );
@@ -303,6 +327,22 @@ mod tests {
         assert!(!prefs.cars.contains_key("COROLLA"));
         let bad = CameraPrefs::parse("[camera]\nview = roof\nX cockpit = 1 2\nY roof = 1 2 3\nZ bonnet = 1 2 3 4 5\n");
         assert_eq!(bad, CameraPrefs::default());
+    }
+
+    #[test]
+    fn the_lock_and_the_shake_read_percents_and_the_head_switch_of_before() {
+        let cockpit = |lines: &str| CameraPrefs::parse(&format!("[camera]\n{lines}")).cockpit;
+        let default = Cockpit::default();
+        assert_eq!((default.lock, default.shake), (15, 100));
+        assert_eq!(cockpit("lock_to_horizon = 100\ncamera_shake = 40\n"), Cockpit { lock: 100, shake: 40, ..default });
+        // Past the range the end, malformed the default.
+        assert_eq!(cockpit("lock_to_horizon = 140\ncamera_shake = some\n"), Cockpit { lock: 100, ..default });
+        // `head = off` was the view fixed to the car; the lock wins over it, whichever comes first.
+        assert_eq!(cockpit("head = off\n"), Cockpit { lock: 0, ..default });
+        assert_eq!(cockpit("head = on\n"), default);
+        assert_eq!(cockpit("lock_to_horizon = 30\nhead = off\n"), Cockpit { lock: 30, ..default });
+        assert_eq!(cockpit("head = off\nlock_to_horizon = 30\n"), Cockpit { lock: 30, ..default });
+        assert_eq!(CameraPrefs::parse("[camera]\nhead = off\n").to_text(), "[camera]\nlock_to_horizon = 0\n");
     }
 
     #[test]

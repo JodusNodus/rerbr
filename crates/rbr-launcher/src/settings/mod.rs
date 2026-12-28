@@ -1407,7 +1407,6 @@ mod tests {
                 "smoothing = 0\n",
                 "tyres = 0\n",
                 "surface = 0\n",
-                "shafts = 0\n",
                 "rev_lights = 1\n",
                 "\n",
                 "[ffb_cars]\n",

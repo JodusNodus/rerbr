@@ -1021,12 +1021,11 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
         let country = country.map(|c| c.trim().to_uppercase()).filter(|c| !c.is_empty());
         a.stage_place = (track.info.place.map(|[lat, lon]| (lat as f32, lon as f32)), country, name, snow);
     }
-    // The force model is the stepping process's (`rbr-standalone --ffb-tyres`, `--ffb-surface`, `--ffb-parts`, `--physics`): with
+    // The force model is the stepping process's (`rbr-standalone --ffb-tyres`, `--ffb-surface`, `--physics`): with
     // the tyres' the wheel maps it as a line, and on the physical car always.
     let live = a.live.as_deref().unwrap_or_default();
     let given = |flag: &str| live.iter().any(|a| a == flag);
     (a.ffb.tyres, a.ffb.surface) = (given("--ffb-tyres"), given("--ffb-surface"));
-    a.ffb.shafts = live.windows(2).any(|w| w[0] == "--ffb-parts" && w[1].split(',').any(|part| part == "shafts"));
     a.ffb.physical = live.windows(2).any(|w| w[0] == "--physics" && rbr_recording::physics::is_physical(&w[1]));
     // Without the flags the reflections update and draw as the detail does.
     let (rate, scale) = match detail {
@@ -1087,7 +1086,6 @@ mod tests {
             let o = ffb(live);
             assert_eq!((o.linearity(), o.physical), (linearity, physical), "{live}");
         }
-        assert!(ffb("--physics physical --ffb-parts shafts").shafts && !ffb("--physics physical").shafts);
     }
 
     /// Every viewer command in the launcher's golden (`rbr-launcher/src/testdata/commands.txt`, what `rerbr
