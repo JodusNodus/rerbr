@@ -167,18 +167,18 @@ pub fn load(args: &Args, data: &Data, progress: &mut dyn FnMut(Step)) -> Result<
     if let Some(dir) = &args.upscale {
         match upscale::Upscaler::find(dir) {
             Some(upscaler) => {
-                // The stage's textures magnified from the road, within the budget, by `--size` (the launcher's
+                // The stage's textures worth it from the road, within the budget, by `--size` (the launcher's
                 // choice, fullscreen too): the temporal upscale samples textures for the frame, not the render scale.
                 let frame = args.size.map_or(720, |(_, height)| height);
                 let planned = std::time::Instant::now();
                 let plan = upscale::stage_plan(&scene.stage, frame);
                 let gb = |bytes: u64| bytes as f64 / (1u64 << 30) as f64;
                 eprintln!(
-                    "upscale: {} stage textures to upscale ({} of them 2x), {} never magnified, {} past the {:.0} GB \
+                    "upscale: {} stage textures to upscale ({} of them 2x), {} not worth it, {} past the {:.0} GB \
                      budget (+{:.1} GB; planned in {:.0} ms)",
                     plan.picks.len(),
                     plan.picks.values().filter(|&&max| max < upscale::MAX).count(),
-                    plan.unmagnified,
+                    plan.not_worth,
                     plan.over_budget,
                     gb(upscale::STAGE_BUDGET),
                     gb(plan.added),

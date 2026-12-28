@@ -15,8 +15,8 @@
 //! through one run of the binary over a folder (each run costs ~0.2 s to start), and each is encoded while the binary
 //! makes the next.
 //!
-//! A stage's textures are upscaled only where seen from the road their top level is magnified, the most magnified
-//! first while they fit [`STAGE_BUDGET`] of GPU memory ([`stage_plan`]): the large converted stages (Crequy 2025's
+//! A stage's textures are upscaled only where that sharpens enough of what the road sees of them, those that show most
+//! for their memory first while they fit [`STAGE_BUDGET`] ([`stage_plan`]): the large converted stages (Crequy 2025's
 //! 4008 textures, 2.8 GB, would take 9.8 GB all upscaled, and thousands of first upscales) keep the rest.
 
 mod need;
@@ -52,13 +52,17 @@ pub const INTERIOR_HEIGHT: u32 = 1800;
 /// The smallest largest side upscaled: below it a texture is a light, a flat colour or a fence tile, with nothing to
 /// sharpen.
 pub const MIN: u32 = 32;
-/// The most GPU memory upscaling may add to a stage's textures: past it the least magnified keep their own
+/// The most GPU memory upscaling may add to a stage's textures: past it those that show least for it keep their own
 /// ([`stage_plan`]; user, 2026-12-11, until then a stage over 3 GB in all kept all its own); the car and cockpit are
 /// upscaled either way. The retail and most BTB stages add under 1 GB all upscaled.
 pub const STAGE_BUDGET: u64 = 3 << 30;
-/// The magnification on screen a stage texture's top level must pass to be upscaled ([`stage_plan`]): at most 1 the
-/// upscaled top level is never sampled, its mips standing in.
-pub const MAGNIFIED: f32 = 1.0;
+/// The share of the screen area a stage texture covers that upscaling must sharpen for it to be upscaled
+/// ([`stage_plan`]): an atlas of a road and the hills behind it is, for its road.
+pub const SHARPER: f64 = 0.25;
+/// The share of all the road sees that upscaling a stage texture must sharpen per megapixel upscaled ([`stage_plan`]): a
+/// megapixel takes about 4 s on the first load (RX 9060 XT). Under it lie the many textures of the converted stages that
+/// hardly show; the retail stages' plates are over it (2026-12-28).
+pub const WORTH: f64 = 0.0005;
 /// The player's folder's subfolder the launcher keeps the upscaler in.
 pub const DIR: &str = "Upscaler";
 /// The upscaler's folder's subfolder with the upscaled textures.
@@ -137,12 +141,7 @@ pub fn apply(
                 Image::Dial { base, art, .. } => (base, art.0.max(art.1)),
                 _ => return None,
             };
-            (texture.request.to_ascii_lowercase().ends_with(".dds") && scale(side, max).is_some()).then_some((
-                key,
-                bytes.as_slice(),
-                side,
-                max,
-            ))
+            (is_dds(texture) && scale(side, max).is_some()).then_some((key, bytes.as_slice(), side, max))
         })
         .collect();
     let digests = in_parallel(&wanted, |&(_, bytes, _, _)| Sha256::digest(bytes));
@@ -176,31 +175,42 @@ pub fn apply(
     replaced
 }
 
+/// Whether `texture` was asked for as a `.dds` file: the only ones upscaled.
+fn is_dds(texture: &StageTexture) -> bool {
+    texture.request.to_ascii_lowercase().ends_with(".dds")
+}
+
 /// The stage's textures, each with the largest side it gets: the ground's atlases, signs, banners, barriers, vehicles,
 /// buildings and plants [`MAX`], and those only the backdrop draws [`BACKDROP_MAX`]. Not the clouds, nor the start
-/// board's clock face, which [`crate::start_board`] draws digits into.
+/// board's clock face, which [`crate::start_board`] draws digits into, nor what only multilayer materials draw: a colour
+/// map their details sharpen, weights, and the details, which repeat every few metres and may hold heights. Nor the
+/// grass's pieces.
 pub fn stage_textures(stage: &Stage) -> BTreeMap<TextureRef, u32> {
     let drawn = |sky: bool| -> BTreeSet<TextureRef> {
         let meshes = stage.meshes.iter().filter(|mesh| (mesh.layer == Layer::Sky) == sky);
         let groups = stage.placed.groups.iter().filter(|group| (group.layer == Layer::Sky) == sky);
         let states =
             meshes.flat_map(|mesh| &mesh.draws).map(|draw| &draw.state).chain(groups.map(|group| &group.state));
-        states.flat_map(|state| state.textures.into_iter().flatten()).collect()
+        states.filter(|state| !state.layered()).flat_map(|state| state.textures.into_iter().flatten()).collect()
     };
     let (sky, rest) = (drawn(true), drawn(false));
     // A BTB stage's normal maps and highlight maps are data, not pictures: kept as they are.
     let surfaces = stage.states().filter_map(|state| state.surface);
-    let maps: BTreeSet<TextureRef> = surfaces
-        .flat_map(|s| [s.normal.map(|n| n.texture), s.highlight.and_then(|h| h.map)])
-        .flatten()
-        .filter(|texture| !sky.contains(texture) && !rest.contains(texture))
-        .collect();
+    let maps = surfaces.flat_map(|s| [s.normal.map(|n| n.texture), s.highlight.and_then(|h| h.map)]).flatten();
+    let layered = stage.states().filter(|state| state.layered()).flat_map(|state| {
+        let layers = state.surface.and_then(|s| s.layers);
+        let own = layers.into_iter().flat_map(|l| [l.diffuse, l.mask].into_iter().chain(l.details));
+        state.textures.into_iter().flatten().chain(own)
+    });
+    let grass = stage.grass_fx.as_ref().and_then(|fx| fx.texture);
+    let kept: BTreeSet<TextureRef> =
+        maps.chain(layered).chain(grass).filter(|texture| !sky.contains(texture) && !rest.contains(texture)).collect();
     let start_board = stage.start_board();
     stage
         .textures
         .keys()
         .copied()
-        .filter(|&key| key.set == TextureSet::Stage && Some(key) != start_board && !maps.contains(&key))
+        .filter(|&key| key.set == TextureSet::Stage && Some(key) != start_board && !kept.contains(&key))
         .filter(|key| stage.texture_names.get(key).is_none_or(|name| name.file_name != crate::grass::TEXTURE))
         .map(|key| (key, if sky.contains(&key) && !rest.contains(&key) { BACKDROP_MAX } else { MAX }))
         .collect()
@@ -224,40 +234,43 @@ pub fn upscaled_size(width: u32, height: u32, format: Format, max: u32) -> u64 {
 pub struct StagePlan {
     /// Each texture upscaled with the largest side it gets ([`apply`]'s `pick`).
     pub picks: BTreeMap<TextureRef, u32>,
-    /// Textures never magnified from the road, kept as they are.
-    pub unmagnified: usize,
-    /// Textures magnified, but past [`STAGE_BUDGET`] once the more magnified ones are upscaled.
+    /// Textures upscaling would sharpen too little of ([`SHARPER`]) or too little with ([`WORTH`]), kept as they are.
+    pub not_worth: usize,
+    /// Textures it would sharpen, but past [`STAGE_BUDGET`] once those that show more are upscaled.
     pub over_budget: usize,
     /// The GPU memory upscaling `picks` adds.
     pub added: u64,
 }
 
-/// Which of [`stage_textures`] to upscale in a frame `height` high, and how far: each by the most its top level is
-/// magnified seen from the road ([`need::magnification`]; all of them without a driveline, and the backdrop's): none
-/// at most [`MAGNIFIED`], 2x at most 2 (where 4x fits), else as [`apply`] would. The most magnified go first while what
-/// they add fits [`STAGE_BUDGET`].
+/// Which of [`stage_textures`] to upscale in a frame `height` high, and how far: those of whose screen area seen from
+/// the road ([`need::view`]) it sharpens at least [`SHARPER`], and [`WORTH`] of the whole view for the time it takes; 2x
+/// where 4x would sharpen less than [`SHARPER`] further (and fits), else as [`apply`] would. All of them without a
+/// driveline, and the backdrop's and those no measured triangle draws. Those go first, then those it sharpens the most
+/// with for their size, while what they add fits [`STAGE_BUDGET`].
 pub fn stage_plan(stage: &Stage, height: u32) -> StagePlan {
-    let magnification = need::magnification(stage, height);
+    let view = need::view(stage, height).unwrap_or_default();
     let mut plan = StagePlan::default();
     let mut wanted = Vec::new();
     for (key, max) in stage_textures(stage) {
-        let Some(Image::Dds(bytes)) = stage.textures.get(&key).and_then(|t| t.image.as_ref()) else { continue };
+        let Some(texture) = stage.textures.get(&key).filter(|texture| is_dds(texture)) else { continue };
+        let Some(Image::Dds(bytes)) = texture.image.as_ref() else { continue };
         let Ok(dds) = dds::header(bytes) else { continue };
-        let own = upscaled_size(dds.width, dds.height, dds.format, 0);
         let side = dds.width.max(dds.height);
-        let m = match &magnification {
-            Some(most) if max != BACKDROP_MAX => most.get(&key).copied().unwrap_or(f32::INFINITY),
-            _ => f32::INFINITY,
-        };
-        if m <= MAGNIFIED {
-            plan.unmagnified += 1;
-            continue;
-        }
-        let max = if m <= 2.0 && side * 4 <= max { side * 2 } else { max };
         if dds.format == Format::Bc7 || scale(side, max).is_none() {
             continue;
         }
-        wanted.push((key, max, m, upscaled_size(dds.width, dds.height, dds.format, max) - own));
+        let seen = view.textures.get(&key).filter(|_| max != BACKDROP_MAX);
+        let megapixels = f64::from(dds.width) * f64::from(dds.height) / f64::from(1 << 20);
+        let worth = seen.map_or(f64::INFINITY, |seen| seen.sharper() / view.area / megapixels);
+        if worth < WORTH || seen.is_some_and(|seen| seen.sharper_share() < SHARPER) {
+            plan.not_worth += 1;
+            continue;
+        }
+        let double = seen.is_some_and(|seen| seen.past_double_share() < SHARPER) && side * 4 <= max;
+        let max = if double { side * 2 } else { max };
+        let more =
+            upscaled_size(dds.width, dds.height, dds.format, max) - upscaled_size(dds.width, dds.height, dds.format, 0);
+        wanted.push((key, max, worth, more));
     }
     wanted.sort_by(|a, b| b.2.total_cmp(&a.2).then(a.3.cmp(&b.3)));
     for (key, max, _, more) in wanted {
@@ -273,7 +286,7 @@ pub fn stage_plan(stage: &Stage, height: u32) -> StagePlan {
 
 /// What upscaling all of a BTB stage's `Textures.zip` in `folder` would add, from its `.dds` files' headers: the
 /// launcher's guess of whether [`stage_plan`] leaves some for the budget (it counts files no material uses, the
-/// backdrop's at [`MAX`], and the textures never magnified).
+/// backdrop's at [`MAX`], and the textures it would not sharpen).
 pub fn folder_added(folder: &Path) -> Option<u64> {
     let path = rbr_formats::stage_files::in_dir(folder, "Textures.zip")?;
     let mut zip = rbr_formats::rbz::open(&path).ok()?;
@@ -737,17 +750,65 @@ mod tests {
     }
 
     #[test]
-    fn a_stage_upscales_what_the_road_sees_magnified() {
+    fn a_stage_upscales_what_that_sharpens_from_the_road() {
         // A 64 texture a metre wide beside the road, a 1024 one 200 m off it.
         let stage = squares(&[(64, 3.0), (1024, 200.0)], true);
         let key = |index| TextureRef { set: TextureSet::Stage, index };
         let plan = stage_plan(&stage, 720);
         assert_eq!(plan.picks, [(key(0), MAX)].into());
-        assert_eq!((plan.unmagnified, plan.over_budget), (1, 0));
+        assert_eq!((plan.not_worth, plan.over_budget), (1, 0));
         assert_eq!(plan.added, upscaled_size(64, 64, Format::Dxt1, MAX) - upscaled_size(64, 64, Format::Dxt1, 0));
         // Without a driveline, all of them.
         let plan = stage_plan(&squares(&[(64, 3.0), (1024, 200.0)], false), 720);
         assert_eq!(plan.picks, [(key(0), MAX), (key(1), MAX)].into());
+        // A 32 one beside the road stays a blur, in any frame.
+        for height in [720, 2160] {
+            assert_eq!(stage_plan(&squares(&[(32, 3.0)], true), height).picks, BTreeMap::new());
+        }
+        // Only a `.dds` file is upscaled, so another takes none of the budget.
+        let mut stage = squares(&[(64, 3.0)], true);
+        stage.textures.get_mut(&key(0)).unwrap().request = "a.png".into();
+        assert_eq!(stage_plan(&stage, 720), StagePlan::default());
+    }
+
+    #[test]
+    fn a_stage_upscales_what_shows_enough_for_its_size() {
+        let key = |index| TextureRef { set: TextureSet::Stage, index };
+        let mut stage = squares(&[(64, 3.0), (1024, 3.0)], true);
+        assert_eq!(stage_plan(&stage, 2160).picks.len(), 2);
+        // Beside a surface 600 m wide the megapixel for one square metre is not worth it.
+        for vertex in &mut stage.meshes[0].vertices {
+            let [x, y] = vertex.uv0;
+            vertex.position = [50.0 + x * 600.0, 1.0 + y * 600.0, 3.0];
+            vertex.uv0 = [x * 100.0, y * 100.0];
+        }
+        let plan = stage_plan(&stage, 2160);
+        assert_eq!((plan.picks.into_keys().collect(), plan.not_worth), (vec![key(0)], 1));
+    }
+
+    #[test]
+    fn a_multilayer_materials_textures_are_kept() {
+        use crate::stage::{Layers, Light, Surface};
+        let key = |index| TextureRef { set: TextureSet::Stage, index };
+        let mut stage = squares(&[(64, 3.0), (64, 3.0), (64, 3.0)], true);
+        let layers = Layers {
+            diffuse: key(0),
+            mask: key(2),
+            details: [key(1); 4],
+            world: false,
+            uv: true,
+            blend: None,
+            height: None,
+            magic: 1.0,
+            scale: [[1.0; 2]; 4],
+            offset: [[0.0; 2]; 4],
+        };
+        let surface = Surface { normal: None, highlight: None, sheen: None, light: Light::NONE, layers: Some(layers) };
+        stage.meshes[0].draws[0].state.surface = Some(surface);
+        // The second and third are drawn on their own too.
+        assert_eq!(stage_textures(&stage), [(key(1), MAX), (key(2), MAX)].into());
+        stage.meshes.truncate(1);
+        assert_eq!(stage_textures(&stage), BTreeMap::new());
     }
 
     #[test]
