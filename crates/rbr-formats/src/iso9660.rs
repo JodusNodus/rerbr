@@ -6,6 +6,7 @@
 //! of 4 GB and more, no interleaving), no Rock Ridge or UDF. The primary volume descriptor's reserved bytes are not
 //! looked at: the retail disc has non-zero bytes there (1395-2047), which libarchive refuses.
 
+use crate::le::u32_of;
 use std::collections::HashSet;
 use std::io::{self, Read, Seek, SeekFrom};
 
@@ -34,13 +35,9 @@ fn read_at<R: Read + Seek>(image: &mut R, at: u64, len: usize) -> io::Result<Vec
     Ok(bytes)
 }
 
-fn u32_at(b: &[u8], at: usize) -> u32 {
-    u32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]])
-}
-
 /// A directory record's extent: its start and length in bytes, and whether it is a folder.
 fn extent(record: &[u8]) -> (u64, u64, bool) {
-    (u32_at(record, 2) as u64 * SECTOR, u32_at(record, 10) as u64, record[25] & 2 != 0)
+    (u32_of(&record[2..]) as u64 * SECTOR, u32_of(&record[10..]) as u64, record[25] & 2 != 0)
 }
 
 /// Every file and folder of the image, parents before their children.

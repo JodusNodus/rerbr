@@ -13,7 +13,7 @@ use std::ops::Range;
 
 use flate2::{Decompress, FlushDecompress, Status};
 
-use crate::pe;
+use crate::{le, pe};
 
 const SIGNATURE: u32 = 0x2863_5349;
 const SPLIT: u16 = 1;
@@ -26,26 +26,26 @@ fn invalid(what: impl Into<String>) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, what.into())
 }
 
+fn cut_short() -> io::Error {
+    invalid("cabinet header cut short")
+}
+
 fn u16_at(b: &[u8], at: usize) -> io::Result<u16> {
-    b.get(at..at + 2).map(|s| u16::from_le_bytes([s[0], s[1]])).ok_or_else(|| invalid("cabinet header cut short"))
+    le::u16_at(b, at).ok_or_else(cut_short)
 }
 
 fn u32_at(b: &[u8], at: usize) -> io::Result<u32> {
-    b.get(at..at + 4)
-        .map(|s| u32::from_le_bytes(s.try_into().unwrap()))
-        .ok_or_else(|| invalid("cabinet header cut short"))
+    le::u32_at(b, at).ok_or_else(cut_short)
 }
 
 fn u64_at(b: &[u8], at: usize) -> io::Result<u64> {
-    b.get(at..at + 8)
-        .map(|s| u64::from_le_bytes(s.try_into().unwrap()))
-        .ok_or_else(|| invalid("cabinet header cut short"))
+    le::u64_at(b, at).ok_or_else(cut_short)
 }
 
 /// The NUL-terminated string at `at`, one char per byte (the names are ANSI).
 fn string_at(b: &[u8], at: usize) -> io::Result<String> {
-    let s = b.get(at..).ok_or_else(|| invalid("cabinet header cut short"))?;
-    Ok(s.iter().take_while(|&&c| c != 0).map(|&c| c as char).collect())
+    let s = b.get(at..).ok_or_else(cut_short)?;
+    Ok(le::until_nul(s).iter().map(|&c| c as char).collect())
 }
 
 /// A file group: a named range of files.
@@ -118,7 +118,7 @@ impl Cabinet {
         let files = (0..count)
             .map(|k| {
                 let at = descriptors + 0x57 * k;
-                let d = hdr.get(at..at + 0x57).ok_or_else(|| invalid("cabinet header cut short"))?;
+                let d = hdr.get(at..at + 0x57).ok_or_else(cut_short)?;
                 let dir = u16_at(d, 0x3e)? as usize;
                 Ok(File {
                     name: string_at(hdr, table + u32_at(d, 0x3a)? as usize)?,
@@ -298,9 +298,9 @@ pub fn sfx_files(exe: &[u8]) -> io::Result<Vec<(String, Range<usize>)>> {
     while at < exe.len() {
         let mut fields: [String; 4] = Default::default();
         for field in &mut fields {
-            let len = exe[at..].iter().position(|&c| c == 0).ok_or_else(|| invalid("a cut setup entry"))?;
-            *field = exe[at..at + len].iter().map(|&c| c as char).collect();
-            at += len + 1;
+            let bytes = le::cstr_at(exe, at).ok_or_else(|| invalid("a cut setup entry"))?;
+            *field = bytes.iter().map(|&c| c as char).collect();
+            at += bytes.len() + 1;
         }
         let size: usize = fields[3].parse().map_err(|_| invalid("a setup entry's size is not a number"))?;
         let end = at.checked_add(size).filter(|&end| end <= exe.len()).ok_or_else(|| invalid("a cut setup entry"))?;

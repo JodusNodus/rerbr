@@ -39,8 +39,7 @@
 //! requires every body to be consumed exactly, and any non-record bytes
 //! after the last record are kept in [`Sgs::trailing`] verbatim.
 
-use crate::le::le_bytes;
-use crate::sg_framing;
+use crate::sg_framing::{self, Reader};
 
 pub use crate::sg_framing::FileKind;
 pub use crate::sg_framing::BANNER;
@@ -59,15 +58,9 @@ const SUBTYPE_CAMERA: u32 = 11;
 const SUBTYPE_HELPER: u32 = 13;
 const SUBTYPE_BONE: u32 = 14;
 
-/// Vertex stream flags (`streamFlags`, the word after the vertex count).
-/// Same bits as [`crate::sgc`], except the loader also tests bit 4 (four
-/// bytes per vertex) and ignores bit 1 (set in all 148 retail skinned
-/// meshes, zero bytes read).
-pub const STREAM_VERTICES: u32 = 0x1;
-pub const STREAM_UVS: u32 = 0x4;
-pub const STREAM_EXTRA: u32 = 0x10;
-
 pub use crate::sg_framing::Record;
+/// The vertex stream flags. The loader ignores bit 1 (set in all 148 retail skinned meshes, zero bytes read).
+pub use crate::sg_framing::{STREAM_AUX, STREAM_UVS, STREAM_VERTICES};
 
 /// Failure to read a scenery model. The variants live in
 /// [`sg_framing::Error`](crate::sg_framing::Error).
@@ -119,7 +112,7 @@ pub struct SkinnedMesh {
     /// stream). Empty unless [`STREAM_UVS`] is set. **File**: every skinned mesh's faces sample their
     /// `SGS/textures` maps with them.
     pub uvs: Vec<[f32; 2]>,
-    /// Four bytes per vertex. Empty unless [`STREAM_EXTRA`] is set. Meaning
+    /// Four bytes per vertex. Empty unless [`STREAM_AUX`] is set. Meaning
     /// not verified: kept raw.
     pub extra: Vec<[u8; 4]>,
     /// Triangle list: three indices into `vertices` per triangle.
@@ -248,7 +241,7 @@ pub fn node_table(bytes: &[u8]) -> Result<Hierarchy, Error> {
     let mut nodes = Vec::new();
     for rec in sg_framing::split_records(bytes, true, FileKind::Sgs)?.0.iter().filter(|rec| rec.kind == KIND_HIERARCHY)
     {
-        let mut r = Reader::new(rec.body, rec.offset);
+        let mut r = Reader::new(rec);
         nodes.extend(hierarchy(&mut r)?.nodes);
         r.finish()?;
     }
@@ -256,14 +249,14 @@ pub fn node_table(bytes: &[u8]) -> Result<Hierarchy, Error> {
 }
 
 fn element(rec: &Record<'_>) -> Result<Element, Error> {
-    let mut r = Reader::new(rec.body, rec.offset);
+    let mut r = Reader::new(rec);
     let (kind, subtype) = (rec.kind, rec.subtype);
     let out = match (kind, subtype) {
         (KIND_GEOMETRY, SUBTYPE_STATIC) => Element::StaticMesh(static_mesh(&mut r)?),
         (KIND_GEOMETRY, SUBTYPE_SKINNED) => Element::SkinnedMesh(skinned_mesh(&mut r)?),
-        (KIND_NODE, SUBTYPE_HELPER) => Element::Helper(node(&mut r)?),
-        (KIND_NODE, SUBTYPE_BONE) => Element::Bone(node(&mut r)?),
-        (KIND_IK, 0) => Element::IkNode(node(&mut r)?),
+        (KIND_NODE, SUBTYPE_HELPER) => Element::Helper(r.node()?),
+        (KIND_NODE, SUBTYPE_BONE) => Element::Bone(r.node()?),
+        (KIND_IK, 0) => Element::IkNode(r.node()?),
         (KIND_LIGHT, 10) => Element::Light(light(&mut r)?),
         (KIND_HIERARCHY, 0) => Element::Hierarchy(hierarchy(&mut r)?),
         (KIND_CAMERA, SUBTYPE_CAMERA) => {
@@ -287,66 +280,13 @@ fn element(rec: &Record<'_>) -> Result<Element, Error> {
     Ok(out)
 }
 
-/// Common node header: name, ids, transform and world matrix. Same layout
-/// as [`crate::sgc`], section 4 (the H7 readers are shared by both loaders).
-fn node(r: &mut Reader<'_>) -> Result<crate::sgc::Node, Error> {
-    let name = r.cstr()?;
-    Ok(crate::sgc::Node {
-        name,
-        id: r.i32()?,
-        parent: r.i32()?,
-        transform: crate::sgc::Transform {
-            scale: r.vec3()?,
-            axis: r.vec3()?,
-            angle: r.f32()?,
-            translation: r.vec3()?,
-            axis2: r.vec3()?,
-            angle2: r.f32()?,
-        },
-        world: [r.vec4()?, r.vec4()?, r.vec4()?],
-    })
-}
-
 /// Static mesh body (subtype 1): the [`crate::sgc`] mesh without the morph
 /// block and morph lists. The generic loader (`0x1000b490`) returns after
 /// the faces for a non-deformable object.
 fn static_mesh(r: &mut Reader<'_>) -> Result<crate::sgc::Mesh, Error> {
-    let node = node(r)?;
-    let (centre, half_extent) = (r.vec3()?, r.vec3()?);
-    let vertex_count = r.count()?;
-    let stream_flags = r.u32()?;
-
-    let vertices = if stream_flags & crate::sgc::STREAM_VERTICES != 0 {
-        r.items(vertex_count, 24, |c| Ok(crate::sgc::Vertex { position: c.vec3()?, normal: c.vec3()? }))?
-    } else {
-        Vec::new()
-    };
-    let uvs =
-        if stream_flags & crate::sgc::STREAM_UVS != 0 { r.items(vertex_count, 8, |c| c.vec2())? } else { Vec::new() };
-    let aux = if stream_flags & crate::sgc::STREAM_AUX != 0 {
-        r.items(vertex_count, 4, |c| {
-            let b = c.take(4)?;
-            Ok(le_bytes(b))
-        })?
-    } else {
-        Vec::new()
-    };
-
-    let triangle_count = r.count()?;
-    let triangles = r.items(triangle_count, 6, |c| Ok([c.u16()?, c.u16()?, c.u16()?]))?;
-
-    let face_count = r.count()?;
-    let mut faces = Vec::new();
-    for _ in 0..face_count {
-        faces.push(crate::sgc::Face {
-            name: r.cstr()?,
-            prim_count: r.count_u32()?,
-            min_vertex: r.count_u32()?,
-            num_vertices: r.count_u32()?,
-            start_index: r.count_u32()?,
-        });
-    }
-
+    let node = r.node()?;
+    let sg_framing::Geometry { bounds, stream_flags, vertices, uvs, aux, triangles, faces } = r.geometry()?;
+    let [centre, half_extent] = bounds;
     Ok(crate::sgc::Mesh {
         node,
         damageable: false,
@@ -367,67 +307,26 @@ fn static_mesh(r: &mut Reader<'_>) -> Result<crate::sgc::Mesh, Error> {
 /// triangle list and faces, then the skin block. Follows `FUN_1000b490`
 /// (`HH_H7LoadGeom` in `src/hedgehog3d/HH_3DSMaxLoaderGeom.cpp`).
 fn skinned_mesh(r: &mut Reader<'_>) -> Result<SkinnedMesh, Error> {
-    let node = node(r)?;
-    let (min, max) = (r.vec3()?, r.vec3()?);
-    let vertex_count = r.count()?;
-    let stream_flags = r.u32()?;
-
-    let vertices = if stream_flags & STREAM_VERTICES != 0 {
-        r.items(vertex_count, 24, |c| Ok(crate::sgc::Vertex { position: c.vec3()?, normal: c.vec3()? }))?
-    } else {
-        Vec::new()
-    };
-    let uvs = if stream_flags & STREAM_UVS != 0 {
-        r.items(vertex_count, 8, |c| Ok([c.f32()?, c.f32()?]))?
-    } else {
-        Vec::new()
-    };
-    let extra = if stream_flags & STREAM_EXTRA != 0 {
-        r.items(vertex_count, 4, |c| {
-            let b = c.take(4)?;
-            Ok(le_bytes(b))
-        })?
-    } else {
-        Vec::new()
-    };
-
-    let triangle_count = r.count()?;
-    let triangles = r.items(triangle_count, 6, |c| Ok([c.u16()?, c.u16()?, c.u16()?]))?;
-
-    let face_count = r.count()?;
-    let mut faces = Vec::new();
-    for _ in 0..face_count {
-        faces.push(crate::sgc::Face {
-            name: r.cstr()?,
-            prim_count: r.count_u32()?,
-            min_vertex: r.count_u32()?,
-            num_vertices: r.count_u32()?,
-            start_index: r.count_u32()?,
-        });
-    }
-
+    let node = r.node()?;
+    let sg_framing::Geometry { bounds, stream_flags, vertices, uvs, aux, triangles, faces } = r.geometry()?;
+    let [min, max] = bounds;
     let skin = skin_block(r)?;
-
-    Ok(SkinnedMesh { node, min, max, stream_flags, vertices, uvs, extra, triangles, faces, skin })
+    Ok(SkinnedMesh { node, min, max, stream_flags, vertices, uvs, extra: aux, triangles, faces, skin })
 }
 
 /// Skin block (`HH_H7LoadSkin`, `0x1000bb50`): head matrix, bone count, per
 /// bone a name and matrix, then a count with that many 32-byte per-vertex
 /// records running to the body end.
 fn skin_block(r: &mut Reader<'_>) -> Result<Skin, Error> {
-    let head = [r.vec4()?, r.vec4()?, r.vec4()?];
+    let head = r.matrix()?;
     let bone_count = r.count()?;
     let mut bones = Vec::new();
     for _ in 0..bone_count {
-        let name = r.cstr()?;
-        bones.push(SkinBone { name, matrix: [r.vec4()?, r.vec4()?, r.vec4()?] });
+        bones.push(SkinBone { name: r.cstr()?, matrix: r.matrix()? });
     }
     let weight_count = r.count()?;
     let weights = r.items(weight_count, 32, |c| {
-        Ok(SkinWeight {
-            weights: [c.f32()?, c.f32()?, c.f32()?, c.f32()?],
-            offsets: [c.i32()?, c.i32()?, c.i32()?, c.i32()?],
-        })
+        Ok(SkinWeight { weights: c.vec4()?, offsets: [c.i32()?, c.i32()?, c.i32()?, c.i32()?] })
     })?;
     Ok(Skin { head, bones, weight_count: weight_count as u32, weights })
 }
@@ -438,17 +337,10 @@ fn skin_block(r: &mut Reader<'_>) -> Result<Skin, Error> {
 fn light(r: &mut Reader<'_>) -> Result<Light, Error> {
     let name = r.cstr()?;
     let (id, parent) = (r.i32()?, r.i32()?);
-    let transform = crate::sgc::Transform {
-        scale: r.vec3()?,
-        axis: r.vec3()?,
-        angle: r.f32()?,
-        translation: r.vec3()?,
-        axis2: r.vec3()?,
-        angle2: r.f32()?,
-    };
+    let transform = r.transform()?;
     // Unlike the node header, the world matrix follows the color.
     let color = r.vec3()?;
-    let world = [r.vec4()?, r.vec4()?, r.vec4()?];
+    let world = r.matrix()?;
     let enabled = r.u32()?;
     if enabled != 0 {
         r.skip(8)?;
@@ -462,57 +354,23 @@ fn hierarchy(r: &mut Reader<'_>) -> Result<Hierarchy, Error> {
     let count = r.u32()? as usize;
     let mut nodes = Vec::with_capacity(count.min(4096));
     for _ in 0..count {
-        let header_len = r.u32()?;
-        if header_len != 12 {
-            return Err(Error::BadBody { offset: r.offset, what: "hierarchy entry header is not 12 bytes" });
-        }
-        let _kind = r.u32()?;
-        let node_type = r.u32()?;
-        let _third = r.u32()?;
-        let _skip = r.u32()?;
-        let name = r.cstr()?;
-        let id = r.i32()?;
-        let parent = r.i32()?;
-        let world = [r.vec4()?, r.vec4()?, r.vec4()?];
-        let sub = r.u32()?;
-        nodes.push(HierarchyNode { node_type, name, id, parent, world, sub });
+        let (_kind, node_type, _length) = r.header()?;
+        nodes.push(HierarchyNode {
+            node_type,
+            name: r.cstr()?,
+            id: r.i32()?,
+            parent: r.i32()?,
+            world: r.matrix()?,
+            sub: r.u32()?,
+        });
     }
     Ok(Hierarchy { nodes })
 }
 
-type Reader<'a> = sg_framing::Reader<'a>;
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sg_framing::RECORD_HEADER_LEN;
-
-    /// A file from `(kind, subtype, body)` records.
-    fn file(records: &[(u32, u32, Vec<u8>)]) -> Vec<u8> {
-        let mut out = BANNER.to_vec();
-        for (kind, subtype, body) in records {
-            for word in [RECORD_HEADER_LEN, *kind, *subtype, 1, body.len() as u32] {
-                out.extend_from_slice(&word.to_le_bytes());
-            }
-            out.extend_from_slice(body);
-        }
-        out
-    }
-
-    fn f32s(values: &[f32]) -> Vec<u8> {
-        values.iter().flat_map(|v| v.to_le_bytes()).collect()
-    }
-
-    /// Name, ids, transform (14 floats) and world (12 floats).
-    fn node_body(name: &str, id: i32, parent: i32) -> Vec<u8> {
-        let mut b = name.as_bytes().to_vec();
-        b.push(0);
-        b.extend_from_slice(&id.to_le_bytes());
-        b.extend_from_slice(&parent.to_le_bytes());
-        b.extend(f32s(&[0.0; 14]));
-        b.extend(f32s(&[1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0]));
-        b
-    }
+    use crate::sg_framing::fixture::{f32s, file, framed, node_body};
 
     #[test]
     fn skinned_mesh_reads_streams_faces_and_skin() {
@@ -567,15 +425,12 @@ mod tests {
         light_body.extend(f32s(&[1.0, 1.0, 1.0]));
         light_body.extend(f32s(&[1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0]));
         light_body.extend_from_slice(&0u32.to_le_bytes());
-        let mut table = 1u32.to_le_bytes().to_vec();
-        table.extend_from_slice(&12u32.to_le_bytes());
-        table.extend_from_slice(&[19u32, 47, 1].map(|v| v.to_le_bytes()).concat());
-        table.extend_from_slice(&74u32.to_le_bytes());
-        table.extend_from_slice(b"D_mother\0");
-        table.extend_from_slice(&1299i32.to_le_bytes());
-        table.extend_from_slice(&(-1i32).to_le_bytes());
-        table.extend(f32s(&[1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0]));
-        table.extend_from_slice(&3u32.to_le_bytes());
+        let mut entry = b"D_mother\0".to_vec();
+        entry.extend_from_slice(&1299i32.to_le_bytes());
+        entry.extend_from_slice(&(-1i32).to_le_bytes());
+        entry.extend(f32s(&[1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0]));
+        entry.extend_from_slice(&3u32.to_le_bytes());
+        let table = [1u32.to_le_bytes().to_vec(), framed(19, 47, &entry)].concat();
         let bytes = file(&[
             (KIND_LIGHT, 10, light_body),
             (KIND_HIERARCHY, 0, table),

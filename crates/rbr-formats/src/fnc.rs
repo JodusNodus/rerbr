@@ -36,7 +36,7 @@
 //! zero-group retail files). Counts and byte lengths are bounds-checked before
 //! allocation.
 
-use crate::le::{self, Truncated};
+use crate::le::{self, Reader, Truncated};
 use std::fmt::{self, Display, Formatter};
 
 /// Magic at the start of every `.fnc` file.
@@ -131,106 +131,52 @@ impl From<Truncated> for Error {
 
 /// Parses a whole `.fnc` buffer.
 pub fn parse(bytes: &[u8]) -> Result<FncFile, Error> {
-    if bytes.len() < 8 {
-        return Err(Error::Truncated { offset: 0, needed: 8, len: bytes.len() });
-    }
-    let magic = le::read_u32_le(bytes, 0)?;
+    let mut r = Reader::<Error>::new(bytes);
+    r.require(1, 8)?;
+    let magic = r.u32()?;
     if magic != MAGIC {
         return Err(Error::BadMagic { found: magic });
     }
-    let group_count = le::read_u32_le(bytes, 4)? as usize;
-    let min_group_bytes = group_count.checked_mul(4 + GROUP_HEADER_LEN).ok_or(Error::Truncated {
-        offset: 8,
-        needed: usize::MAX,
-        len: bytes.len(),
-    })?;
-    le::need(bytes, 8, min_group_bytes)?;
-    let mut offset = 8usize;
+    let group_count = r.u32()? as usize;
+    r.require(group_count, 4 + GROUP_HEADER_LEN)?;
     let mut groups = Vec::new();
-    groups.try_reserve_exact(group_count).map_err(|_| Error::Allocation { offset, count: group_count })?;
+    groups.try_reserve_exact(group_count).map_err(|_| Error::Allocation { offset: r.pos(), count: group_count })?;
 
     for _ in 0..group_count {
-        let post_count = le::read_u32_le(bytes, offset)? as usize;
-        offset += 4;
-
-        le::need(bytes, offset, GROUP_HEADER_LEN)?;
-        let fence_type = le::read_u32_le(bytes, offset)?;
-        let post_type = le::read_u32_le(bytes, offset + 4)?;
-        let material = le::read_u32_le(bytes, offset + 8)?;
-        let rail_material = le::read_u32_le(bytes, offset + 12)?;
-        offset += 16;
-        let mut center = [0.0f32; 3];
-        for v in &mut center {
-            *v = le::read_f32_le(bytes, offset)?;
-            offset += 4;
-        }
-        let mut half_extent = [0.0f32; 3];
-        for v in &mut half_extent {
-            *v = le::read_f32_le(bytes, offset)?;
-            offset += 4;
-        }
-
-        let post_bytes = post_count.checked_mul(POST_LEN).ok_or(Error::Truncated {
-            offset,
-            needed: usize::MAX,
-            len: bytes.len(),
-        })?;
-        le::need(bytes, offset, post_bytes)?;
+        let post_count = r.u32()? as usize;
+        r.require(1, GROUP_HEADER_LEN)?;
+        let [fence_type, post_type, material, rail_material] = r.words()?;
+        let (center, half_extent) = (r.f32s()?, r.f32s()?);
+        r.require(post_count, POST_LEN)?;
         let mut posts = Vec::new();
-        posts.try_reserve_exact(post_count).map_err(|_| Error::Allocation { offset, count: post_count })?;
+        posts.try_reserve_exact(post_count).map_err(|_| Error::Allocation { offset: r.pos(), count: post_count })?;
         for _ in 0..post_count {
-            le::need(bytes, offset, POST_LEN)?;
-            let mut position = [0.0f32; 3];
-            let mut center = [0.0f32; 3];
-            let mut half_extent = [0.0f32; 3];
-            for v in position.iter_mut().chain(center.iter_mut()).chain(half_extent.iter_mut()) {
-                *v = le::read_f32_le(bytes, offset)?;
-                offset += 4;
-            }
-            let color = le::read_u32_le(bytes, offset)?;
-            offset += 4;
-            posts.push(FncPost { position, center, half_extent, color });
+            posts.push(FncPost { position: r.f32s()?, center: r.f32s()?, half_extent: r.f32s()?, color: r.u32()? });
         }
         groups.push(FncGroup { fence_type, post_type, material, rail_material, center, half_extent, posts });
     }
 
     let mut textures = Vec::new();
-    let mut ignored_tail = Vec::new();
-
     // FUN_006038c0 calls FUN_006058c0 only inside its non-empty group path.
     // With zero groups, the retail loader does not read even the texture
-    // count word, so retain the remainder verbatim.
-    if group_count == 0 {
-        ignored_tail.extend_from_slice(&bytes[offset..]);
-    } else {
-        let texture_count = le::read_u32_le(bytes, offset)? as usize;
-        offset += 4;
-
+    // count word, so the remainder is kept verbatim.
+    if group_count != 0 {
+        let texture_count = r.u32()? as usize;
         if texture_count != 0 {
-            let name_len = le::read_u32_le(bytes, offset)? as usize;
-            offset += 4;
+            let name_len = r.u32()? as usize;
             if texture_count > bytes.len() {
-                return Err(Error::Truncated { offset, needed: texture_count, len: bytes.len() });
+                return Err(r.truncated(texture_count));
             }
-            let names_len = texture_count.checked_mul(name_len).ok_or(Error::Truncated {
-                offset,
-                needed: usize::MAX,
-                len: bytes.len(),
-            })?;
-            le::need(bytes, offset, names_len)?;
+            r.require(texture_count, name_len)?;
             textures
                 .try_reserve_exact(texture_count)
-                .map_err(|_| Error::Allocation { offset, count: texture_count })?;
+                .map_err(|_| Error::Allocation { offset: r.pos(), count: texture_count })?;
             for _ in 0..texture_count {
-                let end = offset + name_len;
-                textures.push(bytes[offset..end].to_vec());
-                offset = end;
+                textures.push(r.take(name_len)?.to_vec());
             }
         }
-        ignored_tail.extend_from_slice(&bytes[offset..]);
     }
-
-    Ok(FncFile { groups, textures, ignored_tail })
+    Ok(FncFile { groups, textures, ignored_tail: r.rest()?.to_vec() })
 }
 
 #[cfg(test)]

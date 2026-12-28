@@ -77,6 +77,7 @@
 // The sampler constants keep the C++ literals' exact decimal text (same nearest-f32 rounding as MSVC).
 #![allow(clippy::excessive_precision)]
 
+use crate::le::{Reader, Truncated};
 use std::fmt::{self, Display, Formatter};
 
 /// File magic, the bytes `LRPA`.
@@ -317,10 +318,6 @@ pub enum Error {
         stored: usize,
         actual: usize,
     },
-    /// Bytes left over after the sections and the trailing table.
-    Overlong {
-        extra: usize,
-    },
 }
 
 impl Display for Error {
@@ -343,25 +340,22 @@ impl Display for Error {
             Error::Trailing { stored, actual } => {
                 write!(f, "animated replay trailing table of {stored} entries, file holds {actual}")
             }
-            Error::Overlong { extra } => write!(f, "animated replay has {extra} bytes past its end"),
         }
     }
 }
 
 impl std::error::Error for Error {}
 
-fn word(bytes: &[u8], at: usize) -> u32 {
-    u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap())
+impl From<Truncated> for Error {
+    fn from(t: Truncated) -> Self {
+        Error::Short { len: t.len }
+    }
 }
 
-fn parse_wheel(block: &[u8]) -> WheelHead {
-    let words = |i: usize| word(block, i * 4);
-    WheelHead {
-        ids: [words(0), words(1)],
-        quantum: f32::from_le_bytes(block[8..12].try_into().unwrap()),
-        fields: std::array::from_fn(|i| f32::from_le_bytes(block[(i + 3) * 4..(i + 4) * 4].try_into().unwrap())),
-        garbage: [words(37), words(38), words(39)],
-    }
+type Cursor<'a> = Reader<'a, Error>;
+
+fn parse_wheel(r: &mut Cursor<'_>) -> Result<WheelHead, Error> {
+    Ok(WheelHead { ids: r.words()?, quantum: r.f32()?, fields: r.f32s()?, garbage: r.words()? })
 }
 
 fn write_wheel(out: &mut Vec<u8>, wheel: &WheelHead) {
@@ -377,13 +371,13 @@ fn write_wheel(out: &mut Vec<u8>, wheel: &WheelHead) {
     }
 }
 
-fn parse_body(entry: &[u8]) -> BodyEntry {
-    BodyEntry {
-        position: std::array::from_fn(|i| f32::from_le_bytes(entry[i * 4..i * 4 + 4].try_into().unwrap())),
-        w: f32::from_le_bytes(entry[12..16].try_into().unwrap()),
-        rotation: std::array::from_fn(|i| i16::from_le_bytes(entry[16 + i * 2..18 + i * 2].try_into().unwrap())),
-        spare: entry[24..32].try_into().unwrap(),
-    }
+fn parse_body(r: &mut Cursor<'_>) -> Result<BodyEntry, Error> {
+    Ok(BodyEntry {
+        position: r.f32s()?,
+        w: r.f32()?,
+        rotation: [r.u16()?, r.u16()?, r.u16()?, r.u16()?].map(|q| q as i16),
+        spare: r.array()?,
+    })
 }
 
 fn write_body(out: &mut Vec<u8>, entry: &BodyEntry) {
@@ -397,18 +391,19 @@ fn write_body(out: &mut Vec<u8>, entry: &BodyEntry) {
     out.extend_from_slice(&entry.spare);
 }
 
-fn parse_entries(kind: Kind, payload: &[u8], count: usize) -> Entries {
-    let stride = kind.stride();
-    let body = &payload[..count * stride];
-    match kind {
-        Kind::Body => Entries::Body(body.chunks_exact(stride).map(parse_body).collect()),
-        Kind::Susp => Entries::Susp(body.chunks_exact(stride).map(|e| e.try_into().unwrap()).collect()),
-        Kind::Steer => Entries::Steer(body.to_vec()),
-        Kind::Engine => Entries::Engine(body.chunks_exact(stride).map(|e| e.try_into().unwrap()).collect()),
-        Kind::Drive => Entries::Drive(body.chunks_exact(stride).map(|e| e.try_into().unwrap()).collect()),
-        Kind::Extra(_) => Entries::Extra(body.chunks_exact(stride).map(|e| e.try_into().unwrap()).collect()),
-        Kind::Tire(_) => Entries::Tire(body.chunks_exact(stride).map(|e| e.try_into().unwrap()).collect()),
+fn parse_entries(kind: Kind, r: &mut Cursor<'_>, count: usize) -> Result<Entries, Error> {
+    fn arrays<const N: usize>(r: &mut Cursor<'_>, count: usize) -> Result<Vec<[u8; N]>, Error> {
+        (0..count).map(|_| r.array()).collect()
     }
+    Ok(match kind {
+        Kind::Body => Entries::Body((0..count).map(|_| parse_body(r)).collect::<Result<_, _>>()?),
+        Kind::Susp => Entries::Susp(arrays(r, count)?),
+        Kind::Steer => Entries::Steer(r.take(count)?.to_vec()),
+        Kind::Engine => Entries::Engine(arrays(r, count)?),
+        Kind::Drive => Entries::Drive(arrays(r, count)?),
+        Kind::Extra(_) => Entries::Extra(arrays(r, count)?),
+        Kind::Tire(_) => Entries::Tire(arrays(r, count)?),
+    })
 }
 
 fn write_entries(out: &mut Vec<u8>, entries: &Entries) {
@@ -437,68 +432,47 @@ fn write_entries(out: &mut Vec<u8>, entries: &Entries) {
     }
 }
 
+impl Chunk {
+    fn parse(r: &mut Cursor<'_>) -> Result<Chunk, Error> {
+        let [t, tick, count, size] = r.words()?;
+        let (count, size) = (count as usize, size as usize);
+        let kind = Kind::from_type(t).ok_or(Error::Kind(t))?;
+        if size != kind.capacity() {
+            return Err(Error::Size { kind: t, size, want: kind.capacity() });
+        }
+        if count == 0 {
+            return Err(Error::Empty { kind: t });
+        }
+        if count > kind.full() {
+            return Err(Error::Count { kind: t, count, capacity: kind.full() });
+        }
+        let entries = parse_entries(kind, r, count)?;
+        Ok(Chunk { kind, tick, entries, filler: r.take(size - count * kind.stride())?.to_vec() })
+    }
+}
+
 impl Section {
-    fn parse(bytes: &[u8], at: &mut usize) -> Result<Section, Error> {
-        if *at + 16 > bytes.len() {
-            return Err(Error::Short { len: bytes.len() });
-        }
-        let (tag, skip, size, count) =
-            (word(bytes, *at), word(bytes, *at + 4), word(bytes, *at + 8), word(bytes, *at + 12));
-        let start = *at;
-        *at += 16;
+    fn parse(r: &mut Cursor<'_>) -> Result<Section, Error> {
+        let start = r.pos();
+        let [tag, skip, size, count] = r.words()?;
+        let mut section = Section { tag, skip, size, count, head: None, skipped: Vec::new(), chunks: Vec::new() };
         if tag != 0 {
-            if *at + skip as usize > bytes.len() {
-                return Err(Error::Short { len: bytes.len() });
+            section.skipped = r.take(skip as usize)?.to_vec();
+        } else {
+            section.head = Some(Head {
+                steer_scale: r.f32()?,
+                spare: r.array()?,
+                wheels: [parse_wheel(r)?, parse_wheel(r)?, parse_wheel(r)?, parse_wheel(r)?],
+            });
+            for _ in 0..count {
+                section.chunks.push(Chunk::parse(r)?);
             }
-            let skipped = bytes[*at..*at + skip as usize].to_vec();
-            *at += skip as usize;
-            if *at - start != size as usize {
-                return Err(Error::Section { stored: size as usize, actual: *at - start });
-            }
-            return Ok(Section { tag, skip, size, count, head: None, skipped, chunks: Vec::new() });
         }
-        if *at + HEAD_LEN > bytes.len() {
-            return Err(Error::Short { len: bytes.len() });
+        let actual = r.pos() - start;
+        if actual != size as usize {
+            return Err(Error::Section { stored: size as usize, actual });
         }
-        let head = Head {
-            steer_scale: f32::from_le_bytes(bytes[*at..*at + 4].try_into().unwrap()),
-            spare: bytes[*at + 4..*at + 16].try_into().unwrap(),
-            wheels: std::array::from_fn(|i| {
-                parse_wheel(&bytes[*at + 16 + i * WHEEL_BLOCK_LEN..*at + 16 + (i + 1) * WHEEL_BLOCK_LEN])
-            }),
-        };
-        *at += HEAD_LEN;
-        let mut chunks = Vec::with_capacity(count as usize);
-        for _ in 0..count {
-            if *at + 16 > bytes.len() {
-                return Err(Error::Short { len: bytes.len() });
-            }
-            let (t, tick, entries, size) =
-                (word(bytes, *at), word(bytes, *at + 4), word(bytes, *at + 8) as usize, word(bytes, *at + 12) as usize);
-            let Some(kind) = Kind::from_type(t) else { return Err(Error::Kind(t)) };
-            if size != kind.capacity() {
-                return Err(Error::Size { kind: t, size, want: kind.capacity() });
-            }
-            if entries == 0 {
-                return Err(Error::Empty { kind: t });
-            }
-            if entries > kind.full() {
-                return Err(Error::Count { kind: t, count: entries, capacity: kind.full() });
-            }
-            *at += 16;
-            if *at + size > bytes.len() {
-                return Err(Error::Short { len: bytes.len() });
-            }
-            let payload = &bytes[*at..*at + size];
-            let parsed = parse_entries(kind, payload, entries);
-            let filler = payload[entries * kind.stride()..].to_vec();
-            *at += size;
-            chunks.push(Chunk { kind, tick, entries: parsed, filler });
-        }
-        if *at - start != size as usize {
-            return Err(Error::Section { stored: size as usize, actual: *at - start });
-        }
-        Ok(Section { tag, skip, size, count, head: Some(head), skipped: Vec::new(), chunks })
+        Ok(section)
     }
 
     /// The section's bytes after the file header (what `size` stores).
@@ -537,34 +511,22 @@ impl Section {
 
 impl Replay {
     pub fn parse(bytes: &[u8]) -> Result<Replay, Error> {
-        if bytes.len() < 16 {
-            return Err(Error::Short { len: bytes.len() });
-        }
-        if word(bytes, 0) != MAGIC {
+        let mut r = Cursor::new(bytes);
+        let [magic, version, sections, stored] = r.words()?;
+        if magic != MAGIC {
             return Err(Error::Magic);
         }
-        let version = word(bytes, 4);
         if version != VERSION {
             return Err(Error::Version(version));
         }
-        let (sections, trailing_count) = (word(bytes, 8) as usize, word(bytes, 12) as usize);
-        let mut at = 16;
-        let mut parsed = Vec::with_capacity(sections);
-        for _ in 0..sections {
-            parsed.push(Section::parse(bytes, &mut at)?);
+        // Nothing is reserved: both counts come from the file.
+        let sections = (0..sections).map(|_| Section::parse(&mut r)).collect::<Result<_, _>>()?;
+        if r.remaining() != stored as usize * 8 {
+            return Err(Error::Trailing { stored: stored as usize, actual: r.remaining() / 8 });
         }
-        if bytes.len() - at != trailing_count * 8 {
-            return Err(Error::Trailing { stored: trailing_count, actual: (bytes.len() - at) / 8 });
-        }
-        let mut trailing = Vec::with_capacity(trailing_count);
-        for _ in 0..trailing_count {
-            trailing.push(Trailing { time_bits: word(bytes, at), tag: word(bytes, at + 4) });
-            at += 8;
-        }
-        if at != bytes.len() {
-            return Err(Error::Overlong { extra: bytes.len() - at });
-        }
-        Ok(Replay { sections: parsed, trailing })
+        let trailing =
+            (0..stored).map(|_| Ok(Trailing { time_bits: r.u32()?, tag: r.u32()? })).collect::<Result<_, Error>>()?;
+        Ok(Replay { sections, trailing })
     }
 
     pub fn write(&self) -> Vec<u8> {
@@ -796,6 +758,15 @@ mod tests {
         bytes[0] ^= 1;
         bytes[4] = 4;
         assert_eq!(Replay::parse(&bytes), Err(Error::Version(4)));
+    }
+
+    #[test]
+    fn a_damaged_file_is_an_error() {
+        let mut replay = test_replay(vec![body_chunk(2, 0)]);
+        replay.trailing.push(Trailing { time_bits: 0, tag: 1 });
+        let bytes = replay.write();
+        crate::damage::never_panics(&bytes, &[0, 0x7f, 0xff], |b| drop(Replay::parse(b)));
+        assert!((0..bytes.len()).all(|cut| Replay::parse(&bytes[..cut]).is_err()));
     }
 
     #[test]

@@ -14,7 +14,7 @@
 //!
 //! Only the record table is read here; the data is sliced on demand by [`file_data`].
 
-use crate::le::u32_at;
+use crate::le::{c_str, u32_at};
 use std::fmt::{self, Display, Formatter};
 
 pub const MAGIC: &[u8; 8] = b"CHELALIC";
@@ -115,8 +115,7 @@ pub fn parse(bytes: &[u8]) -> Result<Vec<Entry>, Error> {
         if name_end > data_start {
             return Err(truncated);
         }
-        let name_raw = bytes[fixed_end..name_end].split(|&b| b == 0).next().unwrap_or(&[]);
-        let name = String::from_utf8_lossy(name_raw).into_owned();
+        let name = c_str(&bytes[fixed_end..name_end]);
         let path = if prefix.is_empty() { name } else { format!("{prefix}/{name}") };
         pos = name_end;
         if entries.len() >= header_count as usize {

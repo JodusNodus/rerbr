@@ -26,6 +26,7 @@
 
 use std::fmt::{self, Display, Formatter};
 
+use crate::le::{floats_of, u32_at, u32_of, Reader, Truncated};
 use crate::saves;
 
 /// `.gho` magic: the dwords `0x47484f53`, `0x54434152`.
@@ -196,8 +197,10 @@ impl Display for Error {
 
 impl std::error::Error for Error {}
 
-fn word(bytes: &[u8], at: usize) -> u32 {
-    u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap())
+impl From<Truncated> for Error {
+    fn from(t: Truncated) -> Self {
+        Error::Short { len: t.len }
+    }
 }
 
 fn time24(b: &[u8]) -> u32 {
@@ -213,8 +216,7 @@ impl Stream {
     pub fn parse(bytes: &[u8]) -> Stream {
         let mut samples = Vec::new();
         let mut at = 0;
-        while at + 4 <= bytes.len() {
-            let head = word(bytes, at);
+        while let Some(head) = u32_at(bytes, at) {
             let (kind, count) = (head as u16, (head >> 16) as usize);
             let len = match kind {
                 KIND_KEY => KEY_LEN,
@@ -228,7 +230,7 @@ impl Stream {
                 samples.push(match kind {
                     KIND_KEY => Sample::Key(Key {
                         time: time24(&b[12..]),
-                        position: std::array::from_fn(|i| f32::from_le_bytes(b[i * 4..i * 4 + 4].try_into().unwrap())),
+                        position: floats_of(b),
                         rotation: i8s(&b[15..]),
                         spare: b[19],
                     }),
@@ -246,7 +248,7 @@ impl Stream {
         let mut head = None;
         for sample in &self.samples {
             let open = head.filter(|&at: &usize| {
-                let w = word(&out, at);
+                let w = u32_of(&out[at..]);
                 w as u16 == sample.kind() && ((w >> 16) as usize) < RUN_MAX
             });
             let at = match open {
@@ -256,7 +258,7 @@ impl Stream {
                     out.len() - 4
                 }
             };
-            let w = word(&out, at) + (1 << 16);
+            let w = u32_of(&out[at..]) + (1 << 16);
             out[at..at + 4].copy_from_slice(&w.to_le_bytes());
             head = Some(at);
             match sample {
@@ -282,28 +284,23 @@ impl Stream {
 
 impl Ghost {
     pub fn parse(bytes: &[u8]) -> Result<Ghost, Error> {
-        if bytes.len() < HEADER_LEN {
-            return Err(Error::Short { len: bytes.len() });
-        }
-        if bytes[..8] != MAGIC {
+        let mut r = Reader::<Error>::new(bytes);
+        r.require(1, HEADER_LEN)?;
+        if r.take(8)? != MAGIC {
             return Err(Error::Magic);
         }
-        let version = (word(bytes, 12) >> 16) as u16;
+        let map = r.u32()?;
+        let (car, version) = (r.u16()?, r.u16()?);
         if version != VERSION {
             return Err(Error::Version(version));
         }
-        let count = word(bytes, 16) as usize;
-        let available = bytes.len() - HEADER_LEN;
+        let count = r.u32()? as usize;
+        let reserved = r.array()?;
+        let available = r.remaining();
         if count > available {
             return Err(Error::Count { count, available });
         }
-        Ok(Ghost {
-            map: word(bytes, 8),
-            car: word(bytes, 12) as u16,
-            reserved: bytes[20..32].try_into().unwrap(),
-            stream: Stream::parse(&bytes[HEADER_LEN..HEADER_LEN + count]),
-            after: bytes[HEADER_LEN + count..].to_vec(),
-        })
+        Ok(Ghost { map, car, reserved, stream: Stream::parse(r.take(count)?), after: r.rest()?.to_vec() })
     }
 
     pub fn write(&self) -> Vec<u8> {
@@ -321,7 +318,7 @@ impl Ghost {
 
 /// Header words 5 to 12 of a `.ghc`.
 fn header_weather(bytes: &[u8]) -> Weather {
-    let w = |i: usize| word(bytes, i * 4);
+    let w = |i: usize| u32_of(&bytes[i * 4..]);
     Weather {
         track_letter: w(5),
         cloud: w(6),
@@ -339,7 +336,7 @@ impl SavedGhost {
         if bytes.len() < SAVED_HEADER_LEN {
             return Err(Error::Short { len: bytes.len() });
         }
-        let w = |i: usize| word(bytes, i * 4);
+        let w = |i: usize| u32_of(&bytes[i * 4..]);
         let (stored, computed) = (w(0), saves::checksum(&bytes[8..]));
         if stored != computed {
             return Err(Error::Checksum { stored, computed });
@@ -439,6 +436,14 @@ mod tests {
         bad[60] ^= 1;
         assert!(matches!(SavedGhost::parse(&bad), Err(Error::Checksum { .. })));
         assert_eq!(SavedGhost::file_name("Player", 4), "Player_04.ghc");
+    }
+
+    #[test]
+    fn a_damaged_ghost_never_panics() {
+        let ghost = Ghost { map: 13, car: 5, reserved: [0xff; 12], stream: stream(), after: vec![7; 3] }.write();
+        crate::damage::never_panics(&ghost, &[0, 0x7f, 0xff], |b| drop(Ghost::parse(b)));
+        let saved = SavedGhost { map: 13, car: 5, weather: Weather::default(), stream: stream() }.write();
+        crate::damage::never_panics(&saved, &[0, 0x7f, 0xff], |b| drop(SavedGhost::parse(b)));
     }
 
     #[test]

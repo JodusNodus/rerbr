@@ -20,6 +20,7 @@ use std::fs;
 use std::io;
 
 use super::{Error, SaveDir};
+use crate::le::c_str;
 
 /// The slots per car (`CSetupSaveSlotButtonUI` 0, 1, 2).
 pub const SLOTS: u32 = 3;
@@ -50,8 +51,7 @@ pub fn text(bytes: &[u8]) -> String {
     if !bytes.starts_with(b"((") && !bytes.is_empty() {
         super::decrypt(&mut bytes);
     }
-    let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
-    String::from_utf8_lossy(&bytes[..end]).into_owned()
+    c_str(&bytes)
 }
 
 impl SaveDir {

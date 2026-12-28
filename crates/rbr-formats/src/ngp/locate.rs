@@ -7,6 +7,7 @@
 use iced_x86::{Decoder, DecoderOptions, Instruction, OpKind};
 
 use super::{reads, Read, ReadKind};
+use crate::le::u32_of;
 use crate::pe;
 
 /// The shortest start and end anchor of code, in bytes; longer when that is not unique.
@@ -88,7 +89,7 @@ fn fixed_data(bytes: &[u8], ip: u32, (lo, hi): (u32, u32)) -> Vec<bool> {
     let mut fixed = vec![true; bytes.len()];
     let skip = (4 - ip as usize % 4) % 4;
     for at in (skip..bytes.len().saturating_sub(3)).step_by(4) {
-        let word = u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
+        let word = u32_of(&bytes[at..]);
         if (lo..hi).contains(&word) {
             fixed[at..at + 4].fill(false);
         }
