@@ -118,6 +118,8 @@ struct WheelState {
     /// Column contributions in FFB units (2π times N·m at the rim), positive right:
     /// aligning moment, lateral force, longitudinal force, normal load and the obstacles' push.
     steer_parts: [f32; 5],
+    /// What a front wheel's bearing does to the column beside those, same units ([`Car::steer_bearing`]).
+    steer_bearing: [f32; 2],
     /// The ground ray's hit this step, world (research read, [`Car::ground_reads`]): the point and the normal.
     ground: [f32; 6],
     /// The tyre's lateral force (positive leftward) and the contact's forward speed, for the reads.
@@ -284,6 +286,23 @@ impl Car {
     /// stands against the wheel. They add up to the steering torque.
     pub fn steer_parts(&self) -> [[f32; 5]; 2] {
         std::array::from_fn(|i| self.wheels[i].steer_parts)
+    }
+
+    /// What the front wheels' turning on their bearings does to the column, in [`CarPhysics::steering`]'s units, both
+    /// wheels together; not in the steering torque, which takes each wheel as fixed to its knuckle. First what its brake
+    /// does not hold of the road's torque about the axle: a drive shaft holds that, or the wheel gathers speed. Then the
+    /// wheel's spin, as its axle tilts and turns.
+    pub fn steer_bearing(&self) -> [f32; 2] {
+        std::array::from_fn(|k| self.wheels[0].steer_bearing[k] + self.wheels[1].steer_bearing[k])
+    }
+
+    /// The steering wheel's angle, rad, positive to the right (0 for a car that states no rack travel per turn).
+    pub fn rim_angle(&self) -> f32 {
+        if self.rack_per_turn > 0.0 {
+            self.rack / self.rack_per_turn * std::f32::consts::TAU
+        } else {
+            0.0
+        }
     }
 
     /// Each wheel's ground ray hit of the last step, world: point and normal (research tooling), 0 with no hit.

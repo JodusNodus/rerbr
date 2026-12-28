@@ -5,8 +5,10 @@ steering rack, smooths it, and puts it through a curve that flattens it towards 
 Experimental "Force feedback: From the tyres" switch builds the force the way Assetto Corsa EVO does. It changes only
 what the wheel feels. The car drives the same, and records, ghosts and championship results are kept.
 
-You can also switch while driving: the pause menu's Force feedback page has Force (NGP 7 or From the tyres) and, with
-From the tyres on an NGP car, Road texture. The change starts when you resume, so you can compare them on the
+ReRBR's own physical car always takes its force from the tyres, so these switches show only with NGP 7 as the car model.
+
+You can also switch while driving: on an NGP car the pause menu's Force feedback page has Force (NGP 7 or From the tyres)
+and, with From the tyres, Road texture. The change starts when you resume, so you can compare them on the
 same corner, and it is kept for the next drive.
 
 ## What it does
@@ -57,6 +59,22 @@ its steering force, so it has no such switch.
 
 NGP's gravel is two to five times as rough as its tarmac, so the two feel apart. The switch does nothing unless "From the
 tyres" is on. If the wheel's smoothing setting is high, it smooths the texture away too.
+
+## Trials on the physical car
+
+Three switches add something the physical car's force leaves out. They are off by default and each works on its own. With
+Experimental (Physical) as the car model, find them in the launcher under Settings, Experimental force feedback, and in
+the pause menu's Force feedback page, so you can stop at a corner, switch one and drive on. The car drives the same with
+any of them, and records are kept.
+
+- **Drive shafts.** The normal force treats a front wheel as if it were bolted to its hub. In a front- or four-wheel-drive
+  car the drive shaft and the brake each hold it differently, which changes how hard the throttle tugs at the steering.
+  A rear-wheel-drive car barely changes.
+- **Wheel spin.** The front wheels are gyroscopes. When the car leans, turns or rides over a bump on one side, they push
+  on the steering. You feel it at speed.
+- **Steering friction and give.** The rack's friction and the twist of the steering column. Sharp kicks come softer, and
+  the wheel takes a little effort to turn. Without it the other two are sharper than in a real car, so try them together
+  with it.
 
 ## Why AC EVO's shape fits
 

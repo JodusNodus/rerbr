@@ -23,7 +23,8 @@ pub const HEADER: &str =
 /// signs), the slip phase (0-1 to the peak, 1-2 past it, 2 sliding) and the sliding model's weight.
 pub const WHEEL_HEADER: &str = "ax ay fz vlat vlong vslip spin flat flong phase wslide";
 /// A wheel's columns of our physical car: [`WHEEL_HEADER`]'s up to the forces in the same signs (`vlat` a magnitude),
-/// then the patch's combined slip (1 where it slides whole) and the strut's travel (m).
+/// then the patch's combined slip (1 where it slides whole) and the strut's travel (m). After the wheels a column more,
+/// `torque`: the steering wheel's before the curve (`Physical::wheel_torque`).
 const PHYSICAL_WHEEL_HEADER: &str = "ax ay fz vlat vlong vslip spin flat flong slide travel";
 
 /// An open trace.
@@ -47,7 +48,8 @@ impl ReplayTrace {
         let wheels = ["fl", "fr", "rl", "rr"]
             .map(|w| wheel.split(' ').map(|c| format!(" {w}_{c}")).collect::<String>())
             .concat();
-        writeln!(self.file, "{HEADER}{wheels}").map_err(|e| self.failed(e))
+        let torque = if wheel == PHYSICAL_WHEEL_HEADER { " torque" } else { "" };
+        writeln!(self.file, "{HEADER}{wheels}{torque}").map_err(|e| self.failed(e))
     }
 
     fn failed(&self, e: std::io::Error) -> String {
@@ -74,7 +76,7 @@ impl ReplayTrace {
                 let gear = (car.car.drive().gear + 1).max(0) as u32;
                 let (reads, sounds) = (car.wheels(), car.car.wheel_sounds());
                 let wheels: String = reads.iter().zip(&sounds).map(|(w, s)| physical_wheel(w, s)).collect();
-                (car.pose(), gear, car.parameter(), wheels)
+                (car.pose(), gear, car.parameter(), wheels + &format!(" {:.3}", car.wheel_torque()))
             }
             None => {
                 let scratches = rbr_physics::step::read::replay_scratches(runner);
