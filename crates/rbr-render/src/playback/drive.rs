@@ -58,7 +58,7 @@ pub struct Drive {
     pub(super) periods: Vec<u32>,
     /// What a step of the frames' counters is ([`StepClock`]: 1.02's unless a live NGP run says otherwise).
     pub(super) clock: StepClock,
-    /// The model's origin in the car's frame (HUB1); a recording and a car of our own spec have none.
+    /// The model's origin in the car's frame (HUB1); a recording has none.
     pub(super) root: Option<Vec3>,
 }
 
@@ -105,7 +105,7 @@ impl Drive {
     /// This drive with the model's root and each wheel's tyre `HubOffset` set, which moves its tyre centre
     /// ([`WheelPose::centre`]).
     pub fn with_hub(mut self, hub: Hub) -> Drive {
-        self.root = hub.root.map(Vec3::from);
+        self.root = Some(Vec3::from(hub.root));
         for wheel in self.samples.iter_mut().flat_map(|s| s.wheels.iter_mut().zip(hub.offsets)) {
             wheel.0.hub_offset = wheel.1;
         }

@@ -188,6 +188,18 @@ impl Race {
         self.car_source.as_ref().is_none_or(|source| source.pack.is_some())
     }
 
+    /// How high the car model's origin is over its spec's on our physical car, m. A pack's and a retail car's specs have the
+    /// model's own, as the game draws and collides the model there. The other specs (ours, and imports) have theirs on
+    /// the ground at the ride the car is modelled at, and their models the ground at `ground_z` (`docs/cars.md`).
+    pub fn model_origin(&self) -> f32 {
+        match &self.car_source {
+            Some(source) if source.car.source != Some(rbr_car_spec::car::Source::Ngp) => {
+                -rbr_ngp_car::geometry::Params::default().ground_z as f32
+            }
+            _ => 0.0,
+        }
+    }
+
     /// A quick race of `map` and `car` on `tyre` in `weather` under the physics archive `ngp_physics`, with the default
     /// options (aids 0/1/0/1, damage level 1, damage selection 1) and flow mode 1 (the weather's state 2).
     pub fn quick_race(map: u32, car: u32, tyre: u32, weather: Weather, ngp_physics: std::path::PathBuf) -> Race {
