@@ -539,10 +539,10 @@ mod tests {
     }
 
     #[test]
-    fn a_body_hit_is_a_ranged_impact_and_a_harder_one_is_stronger() {
+    fn a_body_hit_is_heard_and_a_harder_one_is_stronger() {
         use rbr_recording::particles::{read_events, Event};
         use rbr_sound::impact::Impacts;
-        use rbr_sound::voice::{Command, Shot};
+        use rbr_sound::voice::{Command, Crash, Shot};
         // A 1200 kg body stopped at 3 m/s: 3600 N s, an emit of 4200; at 8 m/s 9600 N s, 11200 (a scream).
         let soft = super::car_damage(&contacts(3600.0), 1200.0, None).unwrap();
         let hard = super::car_damage(&contacts(9600.0), 1200.0, None).unwrap();
@@ -552,15 +552,19 @@ mod tests {
         assert!(super::car_damage(&contacts(16.0), 1200.0, None).is_none());
         assert!(super::car_damage(&contacts(300.0), 1200.0, None).is_none());
         assert!(super::car_damage(&Default::default(), 1200.0, None).is_none());
-        // The record round-trips through PEV1 into the impact model, which plays a ranged shot.
+        // The record round-trips through PEV1 into the impact model, which plays a blow.
         let record = rbr_recording::particles::events_record(&[(rbr_recording::particles::CAR_DAMAGE, soft.payload())]);
         let [Event::CarDamage(read)] = read_events(&record[8..]).unwrap()[..] else { panic!() };
         assert_eq!(read, soft);
-        let out = Impacts::new(1.0, 0.5, 20, 2).step(&[read], 3.0, true, None, || 0);
-        assert!(out.iter().any(|c| matches!(c, Command::Shot { shot: Shot::Ranged(_), .. })), "{out:?}");
+        let play = |hit, speed| {
+            let mut impacts = Impacts::new(1.0, 0.5, 20, 2).with_crash([1; 4]);
+            impacts.step(&[hit], speed, true, None, |_| 0.0, || 0)
+        };
+        let out = play(read, 3.0);
+        assert!(out.iter().any(|c| matches!(c, Command::Crash { layer: Crash::Blow, .. })), "{out:?}");
         // Only the hard one screams.
         assert!(!out.iter().any(|c| matches!(c, Command::Shot { shot: Shot::Scream(_), .. })), "{out:?}");
-        let out = Impacts::new(1.0, 0.5, 20, 2).step(&[hard], 8.0, true, None, || 0);
+        let out = play(hard, 8.0);
         assert!(out.iter().any(|c| matches!(c, Command::Shot { shot: Shot::Scream(_), .. })), "{out:?}");
     }
 

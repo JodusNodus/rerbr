@@ -89,6 +89,16 @@ pub enum WheelLoop {
     Wetness,
 }
 
+/// Ours: what a crash is laid together from (`crate::impact`): a light hit's knock or a hard one's blow, the bodywork
+/// crumpling after a blow, and the broken pieces landing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Crash {
+    Knock,
+    Blow,
+    Crumple,
+    Debris,
+}
+
 /// How a one-shot treats the last one of its kind still playing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Repeat {
@@ -137,6 +147,8 @@ pub enum Command {
     Shot { shot: Shot, gain: f32 },
     /// Plays a one-shot once on side `pan` (-1 left to 1 right), its distance gain already in `gain`.
     ShotAt { shot: Shot, gain: f32, pan: f32 },
+    /// A layer of a crash (`data::CarBank::crash`), its sample by index, on side `pan` of the listener.
+    Crash { layer: Crash, index: usize, gain: f32, pitch: f32, pan: f32 },
     /// A one-shot at pitch `pitch` (1 = the recorded rate), at the car.
     Effect { shot: Shot, gain: f32, pitch: f32, repeat: Repeat },
     /// A gravel hit, squeak, bottoming or driveshaft clunk at pitch `pitch`, `distance` m from the listener (at its

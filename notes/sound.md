@@ -437,7 +437,21 @@ Mechanics in `suspension.rs` (squeaks, knocks, bottoming, damage call 7, frame f
 
 ## Impacts
 
-Mechanics in `impact.rs` (the step's strongest emit, ranged set, scream).
+Mechanics in `impact.rs` (the step's strongest emit, the crash's layers, scream).
+
+- Crash (ours, for everyone, install or not, 2026-12-28): a hit is up to three samples (`voice::Crash`,
+  `sounds/crash/`): a knock, or from a force of 3000 a blow; the body crumpling after it for 1.5 s (from 2000, full at
+  8000, again only after 0.5 s or for a harder hit); plastic and glass landing (from 4000, full at 15000). Louder with
+  the root of the force to 15000 (11 m/s lost in a step), lower the harder, a little to the side it hits. 1.02's ranged
+  sample plays for a hit only in the pure 1.02 bank (`CarBank::install_only`), and still joins the hard bumps
+  (`suspension.rs`). `scripts/make-crash-set.py` builds the set from free recordings (`CREDITS.md`).
+  Fitted to 31 onboard crash clips (about 450 hits; measured only, kept outside the repo in
+  `~/rerbr-dev/references/crashes`, scripts there), against 41 crash runs over the game's driving: dB under the hit at
+  0-15, 20-40, 40-70, 70-120, 120-200, 200-350, 350-550, 550-900 ms, real 0 -4 -8 -8 -9 -12 -10 -10, now
+  0 -2 -5 -8 -7 -10 -9 -9, before 0 -1 -1 -1 -2 -4 -12 -15 (one held burst); grain (1 ms power over its 40 ms course,
+  std) 0.82, 0.79, 0.60; over the driving 14, 10, 11.5 dB (the clips' hits are the biggest only, the runs' the first of
+  each). A real hit raises every octave of the driving alike (6-8 dB, then 3-5 for half a second), and is the same on
+  the ground as against a tree or a wall, so the payload need not tell them apart. Not judged by ear.
 
 - Input (2026-11-13): the step's `CSigCarDamage` emits (PEV1, `Inputs::impacts`), not a change of the handler's
   record, which stays after the emit and whose code and tag the functors rewrite without one. A frame of several
@@ -448,7 +462,7 @@ Mechanics in `impact.rs` (the step's strongest emit, ranged set, scream).
 
 - A scrape changes the payload every step: Lancer 75-90 s, 371 impacts to 22 (evidence for the spacing rule, not in
   code).
-- Level (ours, 2026-11-12): a ranged impact plays at `power / 1000`, full from there (1.02: full from 100); the
+- Level of 1.02's ranged samples (ours, 2026-11-12): one plays at `power / 1000`, full from there (1.02: full from 100); the
   sample follows the power as before. A body scrape holds about 765 (the Ventoux replay, not in code).
 - Contact (ours, 2026-11-12): a contact that keeps emitting (held 4 steps past the last emit) plays its first impact,
   then only one 1.5 times harder than the last; the 0.15 s gap applies between contacts. The payload gives the
@@ -465,7 +479,8 @@ Mechanics in `impact.rs` (the step's strongest emit, ranged set, scream).
   notes already called for the next corners.
   The sound's steps are 7 ms periods in the live loop whatever the physics step (`GAP_STEPS`, `HOLD_STEPS` count
   those, not 1/720 s ones). Evidence: `crash_sound` in `crash_runs.rs` (ignored; `CRASH_STAGE`, `CRASH_HIT`,
-  `CRASH_CSV`) and `examples/crash.rs` (the emits through `Impacts` and the mixer to a WAV).
+  `CRASH_CSV`) and `examples/crash.rs` (the emits through `Impacts` and the mixer to a WAV; `--ranged`
+  with the samples from before the crash's layers).
 - Body slide (ours, 2026-11-12, on trial; user: a flipped car scraping along is not believable): with no wheel on
   the ground (`Tyres::slide`) the contact holds 30 steps, and on loose ground (the wheels' last surface not
   tarmac-first) the gravel skid loop plays under it (`Loop::Slide`, level 2 by the speed, pitch 0.7-1.0; `impact.rs`
