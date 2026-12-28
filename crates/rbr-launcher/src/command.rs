@@ -526,10 +526,10 @@ impl Form {
         }
         let season = self.catalog.maps[self.map].season(&self.season);
         let row = self.weather_row.as_deref().and_then(|s| catalog::row_by_section(&season, map, s));
-        let (preset, draws, specific) = match row.filter(|_| self.clouds.is_none()) {
+        let (preset, draws, specific) = match row.filter(|_| self.custom.clouds.is_none()) {
             // The Custom weather: our sky over the stage's good weather, or its bad one on a damp or wet road
             // (its light and textures made for the wet), with the chosen wear.
-            None if self.clouds.is_some() => (self.custom_base(), Draws::default(), true),
+            None if self.custom.clouds.is_some() => (self.custom_base(), Draws::default(), true),
             Some(k) => (Preset::Random, Draws { row: Some(k), wear: 1 }, true),
             None if self.options.weather == Preset::Random => (
                 Preset::Random,
@@ -542,23 +542,17 @@ impl Form {
         let (stage, mut weather) = self.catalog.stage_weather(&self.season, map, preset, draws)?;
         // The chosen wear where the stage offers it; else the game's (`quick_race`: Good and Bad new, Random its draw),
         // and new for a specific row (`Draws` takes the random weather's 1 or 2).
-        match self.wear.filter(|w| self.stage_wears(&stage.name).contains(w)) {
+        match self.road.wear.filter(|w| self.stage_wears(&stage.name).contains(w)) {
             Some(wear) => weather.wear = wear,
             None if specific => weather.wear = 0,
             None => {}
         }
-        if self.custom() {
-            if let Some(wetness) = self.wetness {
+        if self.custom.on() {
+            if let Some(wetness) = self.custom.wetness {
                 weather.wetness = wetness.min(2);
             }
         }
         Ok((stage, weather, preset))
-    }
-
-    /// Whether the weather is Custom (a cloud cover chosen): ours over the stage, its fog, rain, wetness and time of
-    /// day too; else the game's variant as authored, at the hour it was baked at.
-    pub(crate) fn custom(&self) -> bool {
-        self.clouds.is_some()
     }
 
     /// The road wears `stage` offers (`stage_wear::offered`), read on first use.
@@ -569,7 +563,7 @@ impl Form {
 
     /// The Custom weather's base: the stage's good weather on a dry road, its bad weather on a damp or wet one.
     pub(crate) fn custom_base(&self) -> Preset {
-        if self.wetness.unwrap_or(0) >= 1 {
+        if self.custom.wetness.unwrap_or(0) >= 1 {
             Preset::Bad
         } else {
             Preset::Good
@@ -597,9 +591,9 @@ impl Form {
     /// season's start clock.
     pub(crate) fn drive_temperatures(&self, weather: &Weather, chosen: Option<i32>) -> Option<[i32; 2]> {
         let site = self.catalog.map(weather.map).map(crate::time_of_day::site);
-        let custom = site.filter(|_| self.custom()).and_then(|site| self.start_time.minutes(site));
+        let custom = site.filter(|_| self.custom.on()).and_then(|site| self.custom.start_time.minutes(site));
         let minutes = custom.or_else(|| weather::start_clock(weather.cloud_letter).map(|s| (s / 60.0) as u32));
-        self.temperatures(weather, minutes.unwrap_or(12 * 60), self.clouds, chosen)
+        self.temperatures(weather, minutes.unwrap_or(12 * 60), self.custom.clouds, chosen)
     }
 
     /// The tyre the drive runs: the choice, Auto the game's for the surface and the road's wetness, as the drive's
@@ -607,13 +601,13 @@ impl Form {
     /// road and the start leave the other under its window ([`tyre_by_temperature`]).
     pub fn tyre_id(&self, weather: &Weather) -> Result<u32, String> {
         let physical = self.drive_physics().is_physical();
-        let tyre = match self.tyre {
+        let tyre = match self.road.tyre {
             TyreChoice::Auto => match weather::tyre_kind(self.car_surface(), weather.wetness)
                 .ok_or("the map surface and wetness have no tyre mapping")?
             {
                 tyre if physical => self
-                    .drive_temperatures(weather, self.air)
-                    .map_or(tyre, |[air, road]| tyre_by_temperature(tyre, self.tyre_start.celsius(air), road)),
+                    .drive_temperatures(weather, self.road.air)
+                    .map_or(tyre, |[air, road]| tyre_by_temperature(tyre, self.road.tyre_start.celsius(air), road)),
                 tyre => tyre,
             },
             TyreChoice::Fixed(id) if id <= 6 => id,
@@ -655,28 +649,29 @@ impl Form {
         // The Custom weather's Time of day is the quick race's: the viewer draws the stage at it and gives the start
         // board its clock (`--sun`). The Stage weather and a championship stage keep the stage's own light and the
         // season's start clock.
-        let custom = self.custom();
-        let sun = if custom { self.start_time.sun_args() } else { Vec::new() };
+        let custom = self.custom.on();
+        let sun = if custom { self.custom.start_time.sun_args() } else { Vec::new() };
         let viewer_extra = [ghost, sun].concat();
         // The Environment: the exact sky of the row or the Custom weather's base, and the Custom weather's fog, clouds,
         // rain and wetness (a ghost keeps its own wetness).
         let (sky_fog, wetness_args) = environment_args(
             weather.section(&self.catalog.maps[self.map].season(&self.season)),
-            self.fog.filter(|_| custom),
-            self.clouds,
-            self.precipitation.filter(|_| custom),
-            self.wetness.filter(|_| custom),
+            self.custom.fog.filter(|_| custom),
+            self.custom.clouds,
+            self.custom.precipitation.filter(|_| custom),
+            self.custom.wetness.filter(|_| custom),
             self.ghost_weather().is_some(),
         );
         let viewer_extra = [viewer_extra, sky_fog].concat();
         extra.extend(wetness_args);
         if self.drive_physics().is_physical() {
-            extra.extend(temperature_args(self.drive_temperatures(&weather, self.air), self.tyre_start));
+            extra.extend(temperature_args(self.drive_temperatures(&weather, self.road.air), self.road.tyre_start));
         }
         let options = RaceOptions { weather: preset, ..self.options };
         // A circuit is a session of laps (or free practice).
         if self.page == crate::pages::Page::Circuit && !free_roam {
-            let laps = if self.circuit.laps == 0 { "open".to_owned() } else { self.circuit.laps.to_string() };
+            let laps =
+                if self.circuit.session.laps == 0 { "open".to_owned() } else { self.circuit.session.laps.to_string() };
             extra.extend(["--laps".to_owned(), laps]);
         }
         // The quick race drives with the Drive page's setup (read again, a championship may have put its own).
@@ -849,7 +844,7 @@ impl Form {
         }
         // A circuit session has no pace notes unless the Circuit page asks for them: no voice, no symbols, no stack.
         let notes = !self.catalog.map(stage.map).is_some_and(catalog::Map::free_roam)
-            && (self.page != crate::pages::Page::Circuit || self.circuit.pace_notes);
+            && (self.page != crate::pages::Page::Circuit || self.circuit.session.pace_notes);
         let codriver = self.codriver.on && notes;
         let mut hud = self.hud;
         if !notes {
@@ -939,7 +934,7 @@ impl Form {
         }
         // The stick's and the keys' steering (ours, `rbr_gameplay::steering`): flags, so a replay steps with them.
         args.extend(self.bindings.steering.stepping_args());
-        for (flag, to) in [("--telemetry-udp", &self.telemetry_udp), ("--simhub", &self.simhub)] {
+        for (flag, to) in [("--telemetry-udp", &self.telemetry.udp), ("--simhub", &self.telemetry.simhub)] {
             if let Some(to) = crate::settings::udp_address(to) {
                 args.extend([flag.to_owned(), to.to_owned()]);
             }
@@ -1205,7 +1200,7 @@ mod tests {
         assert_eq!(standalone.iter().filter(|s| *s == "--surface").count(), 1);
         // Auto's gravel tyre, the soft one on a road too cool for the hard one.
         assert_eq!(value(standalone, "--tyre").as_deref(), Some("4"));
-        form.tyre = TyreChoice::Fixed(2);
+        form.road.tyre = TyreChoice::Fixed(2);
         assert_eq!(value(standalone_part(&launch(&mut form)), "--tyre").as_deref(), Some("2"));
         form.open_setup();
         assert_eq!(form.car_surface(), 0);
@@ -1222,7 +1217,7 @@ mod tests {
         form.map = form.catalog.map_index(42).unwrap();
         assert_eq!(form.car_surface(), 1);
         assert_eq!(value(standalone_part(&launch(&mut form)), "--surface"), None);
-        form.circuit.map = Some(41);
+        form.circuit.session.map = Some(41);
         form.page = Page::Circuit;
         form.open_setup();
         assert_eq!(form.setup_map().unwrap().number, 41);
@@ -1770,7 +1765,6 @@ mod tests {
     #[test]
     fn a_specific_row_resolves_like_random_with_the_chosen_wear_and_override() {
         use crate::catalog::{Map, Stage};
-        use crate::settings::WeatherChoice;
         use rbr_gameplay::weather::Row;
         let season = || Season {
             rows: vec![
@@ -1819,16 +1813,10 @@ mod tests {
             form.stage_wears.borrow_mut().insert("track-54_O".into(), wears);
             form
         };
-        let form = |settings: &Settings| form_with(settings, vec![0, 1, 2]);
-        let settings = Settings {
-            map: Some(54),
-            weather: Some(WeatherChoice::Row(section.clone())),
-            wetness: Some(2),
-            fog: Some(Fog::Heavy),
-            wear: Some(2),
-            ..Settings::default()
-        };
-        let row = form(&settings);
+        let settings = |lines: &str| Settings::parse(&format!("[launcher]\nmap = 54\n{lines}\n"));
+        let form = |lines: &str| form_with(&settings(lines), vec![0, 1, 2]);
+        let chosen = format!("weather = {section}\nwetness = wet\nfog = heavy");
+        let row = form(&format!("{chosen}\nroad_wear = worn"));
         assert_eq!(row.weather_row.as_deref(), Some(section.as_str()));
         assert_eq!(row.options.weather, Preset::Random);
         let (stage, weather, preset) = row.selection_from(&mut CrtRand::srand(1)).unwrap();
@@ -1839,39 +1827,29 @@ mod tests {
         assert_eq!(weather.mat_words(), ("worn", "damp"));
         // A stage whose wears are alike runs the row new, and so does no choice.
         let wear = |form: Form| form.selection_from(&mut CrtRand::srand(1)).unwrap().1.wear;
-        assert_eq!(wear(form_with(&settings, Vec::new())), 0);
-        assert_eq!(wear(form(&Settings { wear: None, ..settings.clone() })), 0);
+        assert_eq!(wear(form_with(&settings(&format!("{chosen}\nroad_wear = worn")), Vec::new())), 0);
+        assert_eq!(wear(form(&chosen)), 0);
         // The random weather draws its wear unless one is chosen (srand(1) draws worn); the good weather is new.
-        let random = Settings { weather: Some(WeatherChoice::Preset(Preset::Random)), ..settings.clone() };
-        assert_eq!(wear(form(&Settings { wear: None, ..random.clone() })), 2);
-        assert_eq!(wear(form(&Settings { wear: Some(1), ..random.clone() })), 1);
-        assert_eq!(wear(form_with(&Settings { wear: Some(0), ..random }, Vec::new())), 2);
-        let good = Settings { weather: Some(WeatherChoice::Preset(Preset::Good)), ..settings.clone() };
-        assert_eq!(wear(form(&Settings { wear: None, ..good.clone() })), 0);
-        assert_eq!(wear(form(&good)), 2);
+        assert_eq!(wear(form("weather = random")), 2);
+        assert_eq!(wear(form("weather = random\nroad_wear = normal")), 1);
+        assert_eq!(wear(form_with(&settings("weather = random\nroad_wear = new"), Vec::new())), 2);
+        assert_eq!(wear(form("weather = good")), 0);
+        assert_eq!(wear(form("weather = good\nroad_wear = worn")), 2);
         // A section that is not the map's falls back to Good at load.
-        let settings = Settings { weather: Some(WeatherChoice::Row("21O_E_heavyfog_heavycloud".into())), ..settings };
-        let fallen = form(&settings);
+        let fallen = form("weather = 21O_E_heavyfog_heavycloud");
         assert_eq!(fallen.weather_row, None);
         assert_eq!(fallen.options.weather, Preset::Good);
         // The Custom weather (a cloud cover) leaves the row: the good weather on a dry road, the bad on a wet one,
         // both with the chosen wear.
-        for (wetness, preset) in [(0, Preset::Good), (2, Preset::Bad)] {
-            let custom = Settings {
-                weather: Some(WeatherChoice::Row(section.clone())),
-                wetness: Some(wetness),
-                clouds: Some(Clouds::Broken),
-                precipitation: Some(Rain::Heavy),
-                ..settings.clone()
-            };
-            let (_, weather, chosen) = form(&custom).selection_from(&mut CrtRand::srand(1)).unwrap();
+        for (word, wetness, preset) in [("dry", 0, Preset::Good), ("wet", 2, Preset::Bad)] {
+            let custom = format!("wetness = {word}\nclouds = broken\nprecipitation = heavy\nroad_wear = worn");
+            let custom = form(&format!("weather = {section}\n{custom}"));
+            let (_, weather, chosen) = custom.selection_from(&mut CrtRand::srand(1)).unwrap();
             assert_eq!((chosen, weather.wear, weather.wetness), (preset, 2, wetness));
         }
         std::fs::remove_dir_all(&here).unwrap();
     }
 
-    /// A specific row's start carries its sky, fog, wetness and season row, and the wetness override changes the
-    /// viewer's weather word. Needs `RBR_DATA`, `RBR_PATCH`, `RBR_NGP_PHYSICS` and `RBR_RSF`.
     #[test]
     fn the_performance_log_goes_to_the_logs_folder_when_on() {
         let dir = Path::new("/l/logs");
@@ -1891,19 +1869,21 @@ mod tests {
         assert_eq!(value(&drive, "--pace-stack").as_deref(), Some("3"));
         assert!(drive.iter().all(|a| a != "--laps"));
         form.page = crate::pages::Page::Circuit;
-        form.circuit.laps = 3;
+        form.circuit.session.laps = 3;
         let circuit = args(&mut form);
         assert!(circuit.iter().any(|a| a == "--no-codriver"), "no voice");
         assert_eq!(value(&circuit, "--pace-stack"), None, "no stack");
         let hidden = value(&circuit, "--hud-hide").unwrap();
         assert!(hidden.split(',').any(|p| p == "pace") && hidden.contains("inputs"), "{hidden}");
         assert_eq!(value(&circuit, "--laps").as_deref(), Some("3"));
-        form.circuit.pace_notes = true;
+        form.circuit.session.pace_notes = true;
         let asked = args(&mut form);
         assert_eq!(value(&asked, "--pace-stack").as_deref(), Some("3"));
         assert!(asked.iter().all(|a| a != "--no-codriver"));
     }
 
+    /// A specific row's start carries its sky, fog, wetness and season row, and the wetness override changes the
+    /// viewer's weather word. Needs `RBR_DATA`, `RBR_PATCH`, `RBR_NGP_PHYSICS` and `RBR_RSF`.
     #[test]
     fn a_specific_row_starts_with_its_sky_and_the_overrides() {
         let Some((here, mut form)) = real_form("command-row-start", "[launcher]\nmap = 54\n", true) else { return };
@@ -1914,11 +1894,11 @@ mod tests {
         };
         assert!(rows.len() > 1);
         form.weather_row = Some(rows[1].1.clone());
-        form.wetness = Some(2);
-        form.fog = Some(Fog::Heavy);
-        form.precipitation = Some(Rain::Heavy);
-        form.start_time = crate::time_of_day::StartTime::Moment(crate::time_of_day::Moment::Dusk);
-        form.wear = Some(1);
+        form.custom.wetness = Some(2);
+        form.custom.fog = Some(Fog::Heavy);
+        form.custom.precipitation = Some(Rain::Heavy);
+        form.custom.start_time = crate::time_of_day::StartTime::Moment(crate::time_of_day::Moment::Dusk);
+        form.road.wear = Some(1);
         let split = |args: Vec<String>| {
             let live = args.iter().position(|a| a == "--live").unwrap();
             let standalone = args[live..].to_vec();
@@ -1937,17 +1917,17 @@ mod tests {
         assert_eq!(value(&standalone, "--wear").as_deref(), Some("normal"));
         assert_eq!(value(&standalone, "--season-row"), weather.row.map(|row| row.to_string()));
         // The Custom weather takes them all over the bad weather (a wet road).
-        form.clouds = Some(Clouds::Broken);
+        form.custom.clouds = Some(Clouds::Broken);
         let (_, weather) = form.selection().unwrap();
         let (viewer, standalone) = split(form.start_args(&mut CrtRand::srand(1)).unwrap());
         assert_eq!(value(&viewer, "--sky"), weather.section(&form.season));
         assert_eq!(value(&viewer, "--fog").as_deref(), Some("heavy"));
         assert_eq!(value(&viewer, "--clouds").as_deref(), Some("broken"));
         assert_eq!(value(&viewer, "--precipitation").as_deref(), Some("heavy"));
-        form.precipitation = Some(Rain::Moderate);
+        form.custom.precipitation = Some(Rain::Moderate);
         let (viewer, _) = split(form.start_args(&mut CrtRand::srand(1)).unwrap());
         assert_eq!(value(&viewer, "--precipitation").as_deref(), Some("moderate"));
-        form.precipitation = Some(Rain::Heavy);
+        form.custom.precipitation = Some(Rain::Heavy);
         assert_eq!(value(&viewer, "--sun").as_deref(), Some("dusk"));
         assert_eq!(value(&viewer, "--weather").as_deref(), Some("wet"));
         assert_eq!(value(&standalone, "--wetness").as_deref(), Some("wet"));
@@ -2241,9 +2221,9 @@ mod tests {
             let temps = |args: &[String]| ["--air-temp", "--road-temp", "--tyre-temp"].map(|flag| number(args, flag));
             let [air, road, start] = temps(&args);
             assert!(road >= air && start == 35, "{args:?}");
-            (form.air, form.tyre_start) = (Some(-5), TyreStart::Cold);
+            (form.road.air, form.road.tyre_start) = (Some(-5), TyreStart::Cold);
             assert_eq!(temps(&launch(&mut form)), [-5, road - air - 5, -5]);
-            (form.air, form.tyre_start) = (None, TyreStart::default());
+            (form.road.air, form.road.tyre_start) = (None, TyreStart::default());
             assert!(value(standalone, "--car-pack").is_some_and(|p| p.contains("Ford_Fiesta_Rally2_ngp7")));
             // The UDP telemetry reaches it (the packet is filled from its own state).
             assert_eq!(value(standalone, "--telemetry-udp").as_deref(), Some("127.0.0.1:6776"), "{args:?}");

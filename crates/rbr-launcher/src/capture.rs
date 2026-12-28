@@ -67,7 +67,8 @@ pub fn pages(form: &mut Form, dir: &Path, rally_damage: Option<PathBuf>) -> Resu
         form.page = page;
         if page == Page::Circuit {
             form.wait_for_scan(&egui::Context::default());
-            let circuit = form.circuit.map.and_then(|n| form.catalog.map_index(n)).or(form.circuits().first().copied());
+            let circuit =
+                form.circuit.session.map.and_then(|n| form.catalog.map_index(n)).or(form.circuits().first().copied());
             if let (Some(index), Some(car)) = (circuit, &car) {
                 form.previews.wait_for(
                     &form.catalog.maps[index].clone(),
@@ -109,8 +110,7 @@ pub fn pages(form: &mut Form, dir: &Path, rally_damage: Option<PathBuf>) -> Resu
     form.page = Page::Settings;
     shot_sized(&dir.join("settings-whole.png"), (1280, 1000), |ctx| form.ui(ctx))?;
     // The Drive page with the Custom weather, its controls closed and open.
-    let saved =
-        (form.clouds, form.precipitation, form.fog, form.wetness, form.options.weather, form.weather_row.clone());
+    let saved = (form.custom, form.options.weather, form.weather_row.clone());
     for (name, adjust) in [("drive-weather-custom", false), ("drive-weather-adjust", true)] {
         form.page = Page::Drive;
         form.screenshot_custom_weather(adjust);
@@ -119,7 +119,9 @@ pub fn pages(form: &mut Form, dir: &Path, rally_damage: Option<PathBuf>) -> Resu
         }
         shot(&dir.join(format!("{name}.png")), |ctx| form.ui(ctx))?;
     }
-    (form.clouds, form.precipitation, form.fog, form.wetness, form.options.weather, form.weather_row) = saved;
+    let start_time = form.custom.start_time;
+    (form.custom, form.options.weather, form.weather_row) = saved;
+    form.custom.start_time = start_time;
     form.weather_adjust = false;
     // Settings with the NGP download's confirmation, and Get more with gvrc.de's car list open (from a fixed list).
     form.page = Page::Settings;

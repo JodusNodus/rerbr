@@ -221,9 +221,9 @@ impl Form {
             Damage::Realistic => DamageLevel::Realistic,
         };
         let options = RaceOptions { weather: Preset::Random, damage, ..self.options };
-        let chosen = std::mem::replace(&mut self.tyre, TyreChoice::Fixed(tyre));
+        let chosen = std::mem::replace(&mut self.road.tyre, TyreChoice::Fixed(tyre));
         let args = self.launch_args(stage, options, weather, extra, clock_args(Some(minutes(clock))));
-        self.tyre = chosen;
+        self.road.tyre = chosen;
         args
     }
 }

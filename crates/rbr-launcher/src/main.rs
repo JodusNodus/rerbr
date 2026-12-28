@@ -198,7 +198,7 @@ mod window;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ExitCode};
 
-use catalog::{Catalog, TyreChoice};
+use catalog::Catalog;
 use controls_page::ControlsPage;
 use ghosts::GhostChoice;
 use pages::Page;
@@ -575,39 +575,20 @@ struct Form {
     car_tyres: settings::CarTyres,
     /// Each car's gearbox for realistic shifting (`[gearbox]`).
     gearboxes: Gearboxes,
-    /// The Settings page's UDP telemetry field (`[telemetry]`'s `udp`, `rbr-standalone --telemetry-udp`): sent only
-    /// when `settings::udp_address` reads it, empty for off.
-    telemetry_udp: String,
-    /// Its SimHub field (`simhub`, `rbr-standalone --simhub`), likewise.
-    simhub: String,
+    /// The Settings page's addresses.
+    telemetry: settings::Telemetry,
     /// The weather preset, the damage level and the driver aids.
     options: RaceOptions,
     /// The random weather's `rand()` stream (`srand(time)` at the launcher's start).
     rand: CrtRand,
     /// The Drive page's specific season row (its `TrackSettings.ini` section); none for the preset in `options`.
     weather_row: Option<String>,
-    /// The road wetness over the weather row's (`rbr-standalone --wetness`); none takes it from the weather.
-    wetness: Option<u32>,
-    /// Our fog over the stage (`viewer --fog`); none takes it from the weather.
-    fog: Option<settings::Fog>,
-    /// Our cloud cover and our rain or snow over the stage (`viewer --clouds`, `--precipitation`); none takes them
-    /// from the weather.
-    clouds: Option<settings::Clouds>,
-    precipitation: Option<settings::Rain>,
+    custom: settings::CustomWeather,
     /// Whether the Drive page shows the Custom weather's own controls.
     weather_adjust: bool,
-    /// The road wear chosen (0 new, 1 normal, 2 worn), applied where the stage offers it (`stage_wear`); none takes
-    /// the game's: drawn by the random weather, else new.
-    wear: Option<u32>,
+    road: settings::Road,
     /// Each stage's offered wears (`stage_wear::offered`), read once.
     stage_wears: std::cell::RefCell<std::collections::HashMap<String, Vec<u32>>>,
-    tyre: TyreChoice,
-    /// What the physical car's tyres start at (`rbr-standalone --tyre-temp`).
-    tyre_start: settings::TyreStart,
-    /// The air's temperature chosen for the physical car, °C (`rbr-standalone --air-temp`); none is the stage's own
-    /// ([`Form::air_temp`]).
-    air: Option<i32>,
-    gravel_setup_maps: Vec<u32>,
     display: display_page::Display,
     sizes: Vec<(u32, u32)>,
     /// The cockpit view's choices (`[camera]`: the head, the driver's arms, the co-driver and the car's wheel,
@@ -672,8 +653,6 @@ struct Form {
     perf_log: bool,
     /// The installed ReRBR packs, as of the load or the last car removed.
     packs: Vec<official::Manifest>,
-    /// The Custom weather's start time (`viewer --clock`).
-    start_time: time_of_day::StartTime,
     /// The wiper switch at the start (`viewer --wipers`).
     wipers: Switch,
     /// The Circuit page's choices and the best laps it shows.

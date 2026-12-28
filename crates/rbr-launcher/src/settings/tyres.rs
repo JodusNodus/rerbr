@@ -1,9 +1,57 @@
-//! The physical car's tyres: the set they are of, and what they start a drive at.
+//! The road and the tyres on it: the physical car's set, and what they start a drive at.
 
 use std::collections::BTreeMap;
 
-use crate::catalog::Car;
+use crate::catalog::{Car, TyreChoice, WEARS};
+use crate::drive_page::AIRS;
 use crate::pages::Choice;
+use crate::settings::keys::{choice, joined_ids, text, Keys, Line};
+
+/// The road and the tyres of the next drive.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Road {
+    /// Tarmac maps driven with the gravel car in Rally or Circuit.
+    pub gravel_maps: Vec<u32>,
+    /// The road's wear (0 new, 1 normal, 2 worn), applied where the stage offers it (`stage_wear`); none takes the
+    /// game's: drawn by the random weather, else new. The key `wear` always held one, so it is not read.
+    pub wear: Option<u32>,
+    pub tyre: TyreChoice,
+    /// What the physical car's tyres start at (`rbr-standalone --tyre-temp`).
+    pub tyre_start: TyreStart,
+    /// The air's temperature for the physical car, °C (`rbr-standalone --air-temp`); none is the stage's own
+    /// (`Form::temperatures`).
+    pub air: Option<i32>,
+}
+
+impl Road {
+    pub fn read(&self, keys: &Keys) -> Self {
+        let tyre = |text: &str| match text {
+            "auto" => Some(TyreChoice::Auto),
+            tyre => tyre.parse().ok().filter(|n| *n <= 6).map(TyreChoice::Fixed),
+        };
+        Road {
+            gravel_maps: keys.ids("gravel_setup_maps"),
+            wear: keys.one_of("road_wear", &[0, 1, 2], |wear| WEARS[wear as usize]),
+            tyre: keys.parsed("tyre", tyre).unwrap_or(self.tyre),
+            tyre_start: keys.choice("tyre_start").unwrap_or(self.tyre_start),
+            air: keys.number("air_temp").filter(|air| AIRS.contains(&Some(*air))),
+        }
+    }
+
+    pub fn lines(&self) -> Vec<Line> {
+        let tyre = match self.tyre {
+            TyreChoice::Auto => "auto".to_owned(),
+            TyreChoice::Fixed(n) => n.to_string(),
+        };
+        vec![
+            ("gravel_setup_maps", joined_ids(&self.gravel_maps)),
+            ("road_wear", self.wear.and_then(|wear| text(WEARS[wear.min(2) as usize]))),
+            ("tyre", text(tyre)),
+            ("tyre_start", choice(self.tyre_start)),
+            ("air_temp", self.air.and_then(text)),
+        ]
+    }
+}
 
 /// The physical car's set of tyres.
 pub use rerbr_tyre_model::catalogue::Set as TyreSet;

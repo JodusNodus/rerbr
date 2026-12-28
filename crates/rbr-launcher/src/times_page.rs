@@ -329,7 +329,7 @@ impl Form {
         let class = times::class_of(self.catalog.cars.get(self.car)?.group.as_deref());
         let known = self.options.weather != rbr_gameplay::weather::Preset::Random
             || self.weather_row.is_some()
-            || self.clouds.is_some();
+            || self.custom.clouds.is_some();
         let road =
             known.then(|| self.selection().ok()).flatten().and_then(|(_, weather)| Road::parse(weather.mat_words().1));
         let best = query::best_for(&self.times.runs, &self.drive_physics().id(), stage, &class, road)?;

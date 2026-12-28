@@ -18,6 +18,7 @@ use crate::drive_page::{card, labelled, CardText, Summary, DROPDOWN};
 use crate::kit;
 use crate::pages::combo;
 use crate::responsive;
+use crate::settings::keys::{on_off, text, Keys, Line};
 use crate::stage_browser::{self, Action, StageRow};
 use crate::theme::{self, ERROR, TEXT, TEXT_2, TEXT_3};
 use crate::Form;
@@ -27,9 +28,9 @@ pub const LAPS: [u32; 6] = [0, 1, 3, 5, 10, 20];
 /// How long the best laps read from the save folder stay current: a drive ends in another process.
 const REFRESH: Duration = Duration::from_secs(2);
 
-/// What the page keeps.
-#[derive(Debug, Default)]
-pub struct CircuitPage {
+/// The session the page starts.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Session {
     /// The circuit's map number, once chosen.
     pub map: Option<u32>,
     /// The session's laps, 0 for free practice.
@@ -37,6 +38,30 @@ pub struct CircuitPage {
     /// The pace notes (the co-driver's voice, the note symbols and the stack) in the session; off unless asked for: a
     /// lap is not a stage, and its notes follow the road of a stage.
     pub pace_notes: bool,
+}
+
+impl Session {
+    pub fn read(&self, keys: &Keys) -> Self {
+        Session {
+            map: keys.number("circuit"),
+            laps: keys.offered("circuit_laps", &LAPS).unwrap_or(self.laps),
+            pace_notes: keys.on_off("circuit_notes").unwrap_or(self.pace_notes),
+        }
+    }
+
+    pub fn lines(&self) -> Vec<Line> {
+        vec![
+            ("circuit", self.map.and_then(text)),
+            ("circuit_laps", text(self.laps)),
+            ("circuit_notes", on_off(self.pace_notes)),
+        ]
+    }
+}
+
+/// What the page keeps.
+#[derive(Debug, Default)]
+pub struct CircuitPage {
+    pub session: Session,
     /// The best laps in the save folder and when they were read.
     book: LapBook,
     read: Option<Instant>,
@@ -76,13 +101,8 @@ pub fn sector_times(best: &BestLap) -> Vec<f32> {
 }
 
 impl CircuitPage {
-    pub fn from_settings(map: Option<u32>, laps: Option<u32>, pace_notes: Option<bool>) -> Self {
-        Self {
-            map,
-            laps: laps.filter(|l| LAPS.contains(l)).unwrap_or(0),
-            pace_notes: pace_notes.unwrap_or(false),
-            ..Self::default()
-        }
+    pub fn new(session: Session) -> Self {
+        Self { session, ..Self::default() }
     }
 }
 
@@ -196,10 +216,15 @@ impl Form {
             });
             return;
         };
-        let index =
-            self.circuit.map.and_then(|n| self.catalog.map_index(n)).filter(|i| circuits.contains(i)).unwrap_or(first);
+        let index = self
+            .circuit
+            .session
+            .map
+            .and_then(|n| self.catalog.map_index(n))
+            .filter(|i| circuits.contains(i))
+            .unwrap_or(first);
         let number = self.catalog.maps[index].number;
-        self.circuit.map = Some(number);
+        self.circuit.session.map = Some(number);
         self.best_laps();
         // The Drive page's conditions, tyre and Start work on the selected map: it is the circuit's for this page.
         let drive_map = std::mem::replace(&mut self.map, index);
@@ -221,7 +246,7 @@ impl Form {
         let mode = if self.catalog.maps[self.map].free_roam() {
             "Free roam".to_owned()
         } else {
-            laps_label(self.circuit.laps)
+            laps_label(self.circuit.session.laps)
         };
         let title = format!("{name} · {mode}");
         let summary = match self.selection() {
@@ -257,13 +282,14 @@ impl Form {
                     "Free practice has no end: drive until you stop. A number of laps ends the session after the \
                        last, with the total time. Your best lap is kept either way";
                 labelled(rows, "Length", tip, |ui| {
-                    combo(ui, "circuit laps", DROPDOWN, &mut self.circuit.laps, &LAPS, laps_label).on_hover_text(tip);
+                    combo(ui, "circuit laps", DROPDOWN, &mut self.circuit.session.laps, &LAPS, laps_label)
+                        .on_hover_text(tip);
                 });
                 let tip =
                     "The co-driver's calls and the note symbols. Off by default on a circuit: the notes follow a \
                        stage's road, and a lap is driven from memory";
                 labelled(rows, "Pace notes", tip, |ui| {
-                    _ = kit::switch(ui, &mut self.circuit.pace_notes).on_hover_text(tip)
+                    _ = kit::switch(ui, &mut self.circuit.session.pace_notes).on_hover_text(tip)
                 });
             }
             self.damage_rows(rows);
@@ -273,7 +299,7 @@ impl Form {
 
     /// The Circuit column: its card, the favourites and the best lap.
     fn circuit_column(&mut self, ui: &mut egui::Ui) {
-        let Some(number) = self.circuit.map else { return };
+        let Some(number) = self.circuit.session.map else { return };
         let position = self.circuit_browser.position(number).unwrap_or(0);
         kit::group_label(ui, "Circuit", None);
         let Some(selected) = self.circuit_browser.row_of(number) else { return };
@@ -300,7 +326,7 @@ impl Form {
 
     /// Makes the map with `number` the circuit, and the most recent pick.
     pub(crate) fn choose_circuit(&mut self, number: u32) {
-        self.circuit.map = Some(number);
+        self.circuit.session.map = Some(number);
         browser::remember(&mut self.recent_maps, number);
     }
 
@@ -396,13 +422,5 @@ mod tests {
     fn the_session_lengths_read_as_words() {
         let words: Vec<String> = LAPS.map(laps_label).to_vec();
         assert_eq!(words, ["Free practice", "1 lap", "3 laps", "5 laps", "10 laps", "20 laps"]);
-    }
-
-    #[test]
-    fn the_page_keeps_a_listed_length_and_starts_on_free_practice_otherwise() {
-        assert_eq!(CircuitPage::from_settings(Some(7), Some(5), None).laps, 5);
-        assert!(!CircuitPage::from_settings(Some(7), Some(5), None).pace_notes, "off by default");
-        assert_eq!(CircuitPage::from_settings(Some(7), Some(4), Some(true)).laps, 0);
-        assert_eq!(CircuitPage::from_settings(None, None, None).map, None);
     }
 }

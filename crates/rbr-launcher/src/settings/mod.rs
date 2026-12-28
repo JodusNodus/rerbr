@@ -1,15 +1,18 @@
 //! The settings file, `launcher-settings.ini` in the player's folder (`home`): the form read from it and written to it.
 
 use rbr_formats::ini;
-use rbr_gameplay::race_options::DamageLevel;
+use rbr_gameplay::markers::MarkerSettings;
+use rbr_gameplay::race_options::{DriverAids, RaceOptions};
 use rbr_input::bindings::Bindings;
 use rbr_input::ffb;
 use rbr_input::shifter::{CarBox, Engagement};
 use rbr_render::camera_prefs::CameraPrefs;
+use rbr_render::car::LightPod;
 use rbr_render::glass::model::Switch;
 use rbr_render::hud;
 
-use crate::catalog::{Car, TyreChoice, WEARS};
+use crate::catalog::Car;
+use crate::circuit_page::Session;
 use crate::codriver_page::Codriver;
 use crate::display_page::Display;
 use crate::ghosts::GhostChoice;
@@ -18,9 +21,6 @@ use crate::hud_page;
 use crate::physics::PhysicsProfile;
 use crate::screen_page::Screen;
 use crate::sound_page::Sound;
-use crate::time_of_day::StartTime;
-#[cfg(test)]
-use rbr_gameplay::weather::Preset;
 #[cfg(test)]
 use std::path::Path;
 
@@ -31,10 +31,11 @@ mod weather;
 
 pub use form::{load, or_folder, read_settings};
 pub use rbr_render::atmosphere::{Clouds, Fog, Rain};
-pub use tyres::{CarTyres, TyreSet, TyreStart};
-pub use weather::{parse_wetness, wetness_name, WeatherChoice, CLOUDS, FOGS, RAINS};
+pub use tyres::{CarTyres, Road, TyreSet, TyreStart};
+pub use weather::{wetness_name, CustomWeather, CLOUDS, FOGS, RAINS};
 
 use keys::{choice, joined_ids, joined_names, on_off, text, Keys};
+use weather::{parse_weather, weather_text};
 
 /// `minutes` past midnight as `HH:MM`.
 pub fn clock_text(minutes: u32) -> String {
@@ -46,11 +47,7 @@ pub fn clock_text(minutes: u32) -> String {
 pub struct Settings {
     pub car: Option<String>,
     pub map: Option<u32>,
-    /// The Circuit page's circuit (its map number) and session length (`circuit`, `circuit_laps`; 0 laps is free practice).
-    pub circuit: Option<u32>,
-    pub circuit_laps: Option<u32>,
-    /// The pace notes on the Circuit page (`circuit_notes`; off unless set).
-    pub circuit_notes: Option<bool>,
+    pub circuit: Session,
     /// The last cars (their names) and maps picked, newest first (`recent_cars = A|B`, `recent_maps = 54,129`).
     pub recent_cars: Vec<String>,
     pub recent_maps: Vec<u32>,
@@ -64,49 +61,30 @@ pub struct Settings {
     /// The physical car's tyre set picked for each car, by its key.
     pub car_tyres: CarTyres,
     /// When the cars wear their lamp pods (`viewer --light-pod`).
-    pub light_pod: Option<rbr_render::car::LightPod>,
+    pub light_pod: LightPod,
     pub stage_browser: crate::browser_state::State,
     pub car_browser: crate::browser_state::State,
-    pub weather: Option<WeatherChoice>,
-    /// The road wetness over the weather row's (0 dry, 1 damp, 2 wet); none takes it from the weather.
-    pub wetness: Option<u32>,
-    /// Our fog over the stage; none takes it from the weather.
-    pub fog: Option<Fog>,
-    /// Our cloud cover over the stage; none takes it from the weather.
-    pub clouds: Option<Clouds>,
-    /// Our rain or snow over the stage; none takes it from the weather.
-    pub precipitation: Option<Rain>,
-    /// The road wear (`road_wear`): new, normal or worn; none takes the game's (drawn by the random weather, else
-    /// new). The key `wear` before it always held a wear, so it is not read.
-    pub wear: Option<u32>,
-    /// Tarmac maps driven with the gravel car in Rally or Circuit.
-    pub gravel_setup_maps: Vec<u32>,
-    pub tyre: Option<TyreChoice>,
-    /// What the physical car's tyres start at (`rbr-standalone --tyre-temp`).
-    pub tyre_start: Option<TyreStart>,
-    /// The physical car's air temperature, °C (`rbr-standalone --air-temp`); none takes the stage's.
-    pub air: Option<i32>,
+    /// The Stage weather's preset, the damage and the driver's aids.
+    pub options: RaceOptions,
+    /// The Stage weather's season row (its `TrackSettings.ini` section); none for the preset.
+    pub weather_row: Option<String>,
+    pub custom: CustomWeather,
+    pub road: Road,
     pub display: Display,
     pub sound: Sound,
     pub codriver: Codriver,
     pub hud: hud::options::Options,
     /// The wiper switch at the start (`viewer --wipers`).
-    pub wipers: Option<Switch>,
+    pub wipers: Switch,
     pub graphics: Graphics,
     /// Whether the file has any of a Quality preset's choices: without, the first adapter seen gives the preset.
     pub quality_saved: bool,
     pub screen: Screen,
     /// The viewer writes a performance log (`viewer --perf-log`, in the player's `logs` folder).
-    pub perf_log: Option<bool>,
-    /// The Custom weather's start time (`viewer --clock`).
-    pub start_time: Option<StartTime>,
-    pub callout_distance: Option<f32>,
-    pub marker_threshold: Option<f32>,
-    /// The Drive page's race options (`rbr_gameplay::race_options`).
-    pub damage: Option<DamageLevel>,
-    pub auto_gears: Option<bool>,
+    pub perf_log: bool,
+    pub marker: MarkerSettings,
     /// The quick race's ghost (`off`, `best` or a `GhostCars` file name).
-    pub ghost: Option<GhostChoice>,
+    pub ghost: GhostChoice,
     /// The RBR install folder (`crate::install`).
     pub install_folder: Option<String>,
     /// Disc-less mode (phase 7): empty `install_folder` is the player folder as the game folder. Old files
@@ -119,8 +97,8 @@ pub struct Settings {
     /// NGP's `headGasketDurability` (`rbr-standalone --head-gasket-durability`; 1, NGP's default, leaves the engine
     /// as it is).
     pub head_gasket: Option<i32>,
-    /// The physics (`rbr-standalone --physics`); none for NGP 7's.
-    pub physics: Option<PhysicsProfile>,
+    /// The physics (`rbr-standalone --physics`).
+    pub physics: PhysicsProfile,
     pub bindings: Bindings,
     pub ffb: ffb::Options,
     /// Each car's own force-feedback sensitivity (`[ffb_cars]`, `rbr_input::ffb::CarSensitivity`): the viewer owns
@@ -136,18 +114,38 @@ pub struct Settings {
     pub gearboxes: Gearboxes,
     /// The setup each car drives with on each surface (`[setup]`).
     pub setups: SetupChoices,
-    /// NGP's UDP telemetry to `ADDR:PORT` (`[telemetry]`, `udp = 127.0.0.1:6776`; `rbr-standalone --telemetry-udp`);
-    /// none sends nothing. Set on the Settings page or in the file.
-    pub telemetry_udp: Option<String>,
-    /// SimHub's packet to `ADDR:PORT` (`[telemetry]`, `simhub = 127.0.0.1:6778`; `rbr-standalone --simhub`), likewise.
-    pub simhub: Option<String>,
+    pub telemetry: Telemetry,
+}
+
+/// Where each drive sends its telemetry (`[telemetry]`, `udp = 127.0.0.1:6776`), as typed on the Settings page: what is
+/// no address ([`udp_address`]) sends nothing and is not saved.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Telemetry {
+    /// NGP's packet (`rbr-standalone --telemetry-udp`).
+    pub udp: String,
+    /// SimHub's (`rbr-standalone --simhub`).
+    pub simhub: String,
 }
 
 const TELEMETRY: &str = "telemetry";
 
-/// `[telemetry]`'s address `key`.
-fn parse_telemetry(sections: &[ini::Section], key: &str) -> Option<String> {
-    udp_address(sections.iter().find(|s| s.name == TELEMETRY)?.get(key)?).map(str::to_owned)
+impl Telemetry {
+    fn parse(sections: &[ini::Section]) -> Telemetry {
+        let section = sections.iter().find(|s| s.name == TELEMETRY);
+        let address = |key| section.and_then(|s| udp_address(s.get(key)?)).unwrap_or_default().to_owned();
+        Telemetry { udp: address("udp"), simhub: address("simhub") }
+    }
+
+    fn to_text(&self) -> String {
+        let lines: String = [("udp", &self.udp), ("simhub", &self.simhub)]
+            .into_iter()
+            .filter_map(|(key, to)| Some(format!("{key} = {}\n", udp_address(to)?)))
+            .collect();
+        if lines.is_empty() {
+            return lines;
+        }
+        format!("\n[{TELEMETRY}]\n{lines}")
+    }
 }
 
 /// A telemetry address, trimmed: a host and a port after its last `:`; none for anything else.
@@ -289,12 +287,13 @@ impl Settings {
     pub fn read(&self, text: &str) -> Settings {
         let sections = ini::sections(text);
         let keys = Keys::of(&sections);
+        let (weather, weather_row) =
+            keys.parsed("weather", parse_weather).unwrap_or_else(|| (self.options.weather, self.weather_row.clone()));
+        let aids = self.options.aids;
         Settings {
             car: keys.get("car"),
             map: keys.number("map"),
-            circuit: keys.number("circuit"),
-            circuit_laps: keys.number("circuit_laps"),
-            circuit_notes: keys.on_off("circuit_notes"),
+            circuit: self.circuit.read(&keys),
             recent_cars: keys.names("recent_cars"),
             recent_maps: keys.ids("recent_maps"),
             favourite_cars: keys.names("favourite_cars"),
@@ -304,43 +303,31 @@ impl Settings {
                 (TyreSet::Classic, keys.names("classic_cars")),
                 (TyreSet::Pro, keys.names("pro_cars")),
             ]),
-            light_pod: keys.choice("light_pod"),
+            light_pod: keys.choice("light_pod").unwrap_or(self.light_pod),
             stage_browser: crate::browser_state::State::read(&sections, "stage_browser"),
             car_browser: crate::browser_state::State::read(&sections, "car_browser"),
-            weather: keys.parsed("weather", WeatherChoice::parse),
-            wetness: keys.parsed("wetness", parse_wetness),
-            fog: keys.choice("fog"),
-            clouds: keys.choice("clouds"),
-            precipitation: keys.choice("precipitation"),
-            wear: keys
-                .get("road_wear")
-                .and_then(|v| WEARS.iter().position(|wear| *wear == v.as_str()))
-                .map(|wear| wear as u32),
-            gravel_setup_maps: keys.ids("gravel_setup_maps"),
-            tyre: keys.get("tyre").and_then(|v| {
-                if v == "auto" {
-                    Some(TyreChoice::Auto)
-                } else {
-                    v.parse::<u32>().ok().filter(|n| *n <= 6).map(TyreChoice::Fixed)
-                }
-            }),
-            tyre_start: keys.choice("tyre_start"),
-            air: keys.parsed("air_temp", |v| v.parse().ok().filter(|t| crate::drive_page::AIRS.contains(&Some(*t)))),
+            options: RaceOptions {
+                weather,
+                damage: keys.choice("damage").unwrap_or(self.options.damage),
+                aids: DriverAids { auto_gears: keys.on_off("auto_gears").unwrap_or(aids.auto_gears), ..aids },
+            },
+            weather_row,
+            custom: self.custom.read(&keys),
+            road: self.road.read(&keys),
             display: self.display.read(&keys),
             sound: self.sound.read(&keys),
             codriver: self.codriver.read(&keys),
             hud: hud_page::read(&self.hud, &keys),
-            wipers: keys.parsed("wipers", Switch::parse),
+            wipers: keys.parsed("wipers", Switch::parse).unwrap_or(self.wipers),
             graphics: self.graphics.read(&keys),
             quality_saved: Quality::saved(&keys),
             screen: self.screen.read(&keys),
-            perf_log: keys.on_off("perf_log"),
-            start_time: keys.parsed("start_time", StartTime::parse),
-            callout_distance: keys.number("callout_distance"),
-            marker_threshold: keys.number("marker_threshold"),
-            damage: keys.choice("damage"),
-            auto_gears: keys.on_off("auto_gears"),
-            ghost: keys.get("ghost").map(|v| GhostChoice::parse(&v)),
+            perf_log: keys.on_off("perf_log").unwrap_or(self.perf_log),
+            marker: MarkerSettings {
+                callout_distance: keys.number("callout_distance").unwrap_or(self.marker.callout_distance),
+                marker_threshold: keys.number("marker_threshold").unwrap_or(self.marker.marker_threshold),
+            },
+            ghost: keys.get("ghost").map_or_else(|| self.ghost.clone(), |v| GhostChoice::parse(&v)),
             install_folder: keys.word("install_folder"),
             no_install: keys.on_off("no_install"),
             ngp_physics: keys.word("ngp_physics"),
@@ -348,7 +335,7 @@ impl Settings {
             head_gasket: keys.number("head_gasket").filter(|v| *v >= 1),
             // A saved choice naming a retired experimental profile reads as the physical car
             // (`PhysicsProfile::parse`); explicit session flags are refused in `main` instead.
-            physics: keys.choice("physics"),
+            physics: keys.choice("physics").unwrap_or(self.physics),
             bindings: Bindings::parse(text),
             ffb: ffb::Options::parse(text),
             ffb_cars: ffb::CarSensitivity::parse(text),
@@ -361,8 +348,7 @@ impl Settings {
             },
             gearboxes: Gearboxes::parse(&sections),
             setups: SetupChoices::parse(&sections),
-            telemetry_udp: parse_telemetry(&sections, "udp"),
-            simhub: parse_telemetry(&sections, "simhub"),
+            telemetry: Telemetry::parse(&sections),
         }
     }
 
@@ -371,13 +357,11 @@ impl Settings {
         let [units, shown] = hud_page::lines(&self.hud);
         let [view, frames, window, hdr] = self.display.lines();
         let [frame, reflections, additions] = self.graphics.lines();
+        let [custom, start_time] = self.custom.lines();
         let lines = [
+            vec![("car", self.car.clone()), ("map", self.map.and_then(text))],
+            self.circuit.lines(),
             vec![
-                ("car", self.car.clone()),
-                ("map", self.map.and_then(text)),
-                ("circuit", self.circuit.and_then(text)),
-                ("circuit_laps", self.circuit_laps.and_then(text)),
-                ("circuit_notes", self.circuit_notes.and_then(on_off)),
                 ("recent_cars", joined_names(&self.recent_cars)),
                 ("recent_maps", joined_ids(&self.recent_maps)),
                 ("favourite_cars", joined_names(&self.favourite_cars)),
@@ -385,42 +369,29 @@ impl Settings {
                 ("car_skins", crate::car_skins::join(&self.car_skins)),
                 ("classic_cars", joined_names(&self.car_tyres.on(TyreSet::Classic))),
                 ("pro_cars", joined_names(&self.car_tyres.on(TyreSet::Pro))),
-                ("light_pod", self.light_pod.and_then(choice)),
-                ("weather", self.weather.as_ref().map(WeatherChoice::to_text)),
-                ("wetness", self.wetness.map(wetness_name).map(str::to_owned)),
-                ("fog", self.fog.and_then(choice)),
-                ("clouds", self.clouds.and_then(choice)),
-                ("precipitation", self.precipitation.and_then(choice)),
-                ("gravel_setup_maps", joined_ids(&self.gravel_setup_maps)),
-                ("road_wear", self.wear.map(|v| WEARS[v.min(2) as usize].to_owned())),
-                (
-                    "tyre",
-                    self.tyre.map(|v| match v {
-                        TyreChoice::Auto => "auto".to_owned(),
-                        TyreChoice::Fixed(n) => n.to_string(),
-                    }),
-                ),
-                ("tyre_start", self.tyre_start.and_then(choice)),
-                ("air_temp", self.air.and_then(text)),
+                ("light_pod", choice(self.light_pod)),
+                ("weather", weather_text(self.options.weather, self.weather_row.as_deref())),
             ],
+            custom,
+            self.road.lines(),
             view,
             self.sound.lines(),
             self.codriver.lines(),
             units,
-            vec![("wipers", self.wipers.map(|v| v.name().to_owned()))],
+            vec![("wipers", text(self.wipers.name()))],
             shown,
             vec![
-                ("callout_distance", self.callout_distance.and_then(text)),
-                ("marker_threshold", self.marker_threshold.and_then(text)),
-                ("damage", self.damage.and_then(choice)),
-                ("auto_gears", self.auto_gears.and_then(on_off)),
-                ("ghost", self.ghost.as_ref().map(GhostChoice::to_text)),
+                ("callout_distance", text(self.marker.callout_distance)),
+                ("marker_threshold", text(self.marker.marker_threshold)),
+                ("damage", choice(self.options.damage)),
+                ("auto_gears", on_off(self.options.aids.auto_gears)),
+                ("ghost", text(self.ghost.to_text())),
                 ("install_folder", self.install_folder.clone()),
                 ("no_install", self.no_install.and_then(on_off)),
                 ("ngp_physics", self.ngp_physics.clone()),
                 ("ngp_dll", self.ngp_dll.clone()),
                 ("head_gasket", self.head_gasket.and_then(text)),
-                ("physics", self.physics.and_then(choice)),
+                ("physics", choice(self.physics)),
             ],
             frame,
             frames,
@@ -428,7 +399,8 @@ impl Settings {
             window,
             self.screen.lines(),
             hdr,
-            vec![("start_time", self.start_time.map(StartTime::to_text)), ("perf_log", self.perf_log.and_then(on_off))],
+            start_time,
+            vec![("perf_log", on_off(self.perf_log))],
             additions,
         ];
         for (key, value) in lines.into_iter().flatten() {
@@ -450,14 +422,7 @@ impl Settings {
         out.push_str(&self.camera.to_text());
         out.push_str(&self.gearboxes.to_text());
         out.push_str(&self.setups.to_text());
-        if self.telemetry_udp.is_some() || self.simhub.is_some() {
-            out.push_str(&format!("\n[{TELEMETRY}]\n"));
-        }
-        for (key, to) in [("udp", &self.telemetry_udp), ("simhub", &self.simhub)] {
-            if let Some(to) = to {
-                out.push_str(&format!("{key} = {to}\n"));
-            }
-        }
+        out.push_str(&self.telemetry.to_text());
         out
     }
 }
@@ -465,8 +430,12 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::catalog::TyreChoice;
     use crate::graphics_page::{Grass, WetRoads};
     use crate::screen_page::ScreenUnits;
+    use crate::time_of_day::{Moment, StartTime};
+    use rbr_gameplay::race_options::DamageLevel;
+    use rbr_gameplay::weather::Preset;
     use rbr_render::hud::layout::Layout;
     use rbr_render::hud::pace::{CardMode, PaceCard};
     use rbr_render::hud::Parts;
@@ -504,9 +473,7 @@ mod tests {
         Settings {
             car: Some("COROLLA".into()),
             map: Some(54),
-            circuit: Some(1654149),
-            circuit_laps: Some(3),
-            circuit_notes: Some(true),
+            circuit: Session { map: Some(1654149), laps: 3, pace_notes: true },
             recent_cars: vec!["COROLLA".into(), "Mitsubishi Lancer Evo IX N4".into()],
             recent_maps: vec![54, 129],
             favourite_cars: vec!["XSARA".into(), "Mitsubishi Lancer Evo IX N4".into()],
@@ -516,19 +483,29 @@ mod tests {
                 (TyreSet::Classic, vec!["IMPREZA03".to_owned(), "pack-evo".to_owned()]),
                 (TyreSet::Pro, vec!["spec-alpine".to_owned()]),
             ]),
-            light_pod: Some(rbr_render::car::LightPod::On),
+            light_pod: LightPod::On,
             stage_browser: Default::default(),
             car_browser: Default::default(),
-            weather: Some(WeatherChoice::Preset(Preset::Bad)),
-            wetness: Some(2),
-            fog: Some(Fog::Heavy),
-            clouds: Some(Clouds::Partly),
-            precipitation: Some(Rain::Moderate),
-            wear: Some(2),
-            gravel_setup_maps: vec![41, 1627076],
-            tyre: Some(TyreChoice::Fixed(5)),
-            tyre_start: Some(TyreStart::Preheated),
-            air: Some(-5),
+            options: RaceOptions {
+                weather: Preset::Bad,
+                damage: DamageLevel::Realistic,
+                aids: DriverAids { auto_gears: true, ..Default::default() },
+            },
+            weather_row: None,
+            custom: CustomWeather {
+                wetness: Some(2),
+                fog: Some(Fog::Heavy),
+                clouds: Some(Clouds::Partly),
+                precipitation: Some(Rain::Moderate),
+                start_time: StartTime::Baked,
+            },
+            road: Road {
+                gravel_maps: vec![41, 1627076],
+                wear: Some(2),
+                tyre: TyreChoice::Fixed(5),
+                tyre_start: TyreStart::Preheated,
+                air: Some(-5),
+            },
             display: Display {
                 size: (1920, 1080),
                 fov: 72.5,
@@ -562,7 +539,7 @@ mod tests {
                 parts: Parts::hiding("progress,car").unwrap(),
                 layout: Layout { scale: 125, ..Layout::parse("dash:-40,0").unwrap() },
             },
-            wipers: Some(Switch::Intermittent),
+            wipers: Switch::Intermittent,
             graphics: Graphics {
                 grass: Grass::Dense,
                 windscreen: false,
@@ -589,19 +566,15 @@ mod tests {
                 units: ScreenUnits::In,
                 matched: true,
             },
-            perf_log: Some(true),
-            start_time: Some(StartTime::Baked),
-            callout_distance: Some(0.5),
-            marker_threshold: Some(12.5),
-            damage: Some(DamageLevel::Realistic),
-            auto_gears: Some(true),
-            ghost: Some(GhostChoice::File("me_54.ghc".into())),
+            perf_log: true,
+            marker: MarkerSettings { callout_distance: 0.5, marker_threshold: 12.5 },
+            ghost: GhostChoice::File("me_54.ghc".into()),
             install_folder: Some("/games/Richard Burns Rally".into()),
             no_install: None,
             ngp_physics: Some("/games/rbr-ngp/physics.rbz".into()),
             ngp_dll: Some("/games/ngp/Plugins/NGP.dll".into()),
             head_gasket: Some(10),
-            physics: Some(PhysicsProfile::Physical),
+            physics: PhysicsProfile::Physical,
             bindings: Bindings { input_rate: 500, ..Default::default() },
             ffb: ffb::Options { rate: 500, ..Default::default() },
             ffb_cars: ffb::CarSensitivity {
@@ -620,8 +593,7 @@ mod tests {
                 ]),
                 physical: Picks::default(),
             },
-            telemetry_udp: Some("192.168.1.20:6776".into()),
-            simhub: Some("127.0.0.1:6778".into()),
+            telemetry: Telemetry { udp: "192.168.1.20:6776".into(), simhub: "127.0.0.1:6778".into() },
         }
     }
 
@@ -655,10 +627,10 @@ mod tests {
 
     #[test]
     fn old_experimental_choices_save_as_physical_and_leave_session_profiles_distinct() {
-        assert_eq!(Settings::default().physics.unwrap_or_default(), PhysicsProfile::Ngp);
+        assert_eq!(Settings::default().physics, PhysicsProfile::Ngp);
         for name in ["experimental", "experimental-brush", "experimental-path", "physical"] {
             let settings = Settings::parse(&format!("[launcher]\nphysics = {name}\n"));
-            assert_eq!(settings.physics, Some(PhysicsProfile::Physical));
+            assert_eq!(settings.physics, PhysicsProfile::Physical);
             assert!(settings.to_text().lines().any(|line| line == "physics = physical"));
         }
         assert_eq!(PhysicsProfile::from_flag("experimental"), None);
@@ -714,7 +686,9 @@ mod tests {
     #[test]
     fn a_telemetry_address_is_a_host_and_a_port() {
         for bad in ["", "127.0.0.1", "127.0.0.1:port", ":6776", "127.0.0.1:70000"] {
-            assert_eq!(Settings::parse(&format!("[telemetry]\nudp = {bad}\n")).telemetry_udp, None, "{bad}");
+            assert_eq!(Settings::parse(&format!("[telemetry]\nudp = {bad}\n")), Settings::default(), "{bad}");
+            let typed = Settings { telemetry: Telemetry { udp: bad.into(), simhub: bad.into() }, ..Default::default() };
+            assert_eq!(typed.to_text(), Settings::default().to_text(), "{bad}");
         }
         // The Settings page's field, trimmed.
         assert_eq!(udp_address(" rig.local:20777 "), Some("rig.local:20777"));
@@ -995,6 +969,7 @@ mod tests {
     fn a_wrong_value_keeps_the_default() {
         for line in [
             "map = abc",
+            "circuit_laps = 4",
             "weather = ",
             "wetness = soaked",
             "fog = mist",
@@ -1072,10 +1047,10 @@ mod tests {
         assert_eq!(["4", "8"].map(|v| read(&format!("pace_stack = {v}")).hud.stack), [4, 8]);
         assert_eq!(["50", "87"].map(|v| read(&format!("render_scale = {v}")).graphics.render_scale), [50, 87]);
         assert_eq!(read("head_gasket = 1").head_gasket, Some(1));
-        assert_eq!(read("tyre = 6").tyre, Some(TyreChoice::Fixed(6)));
+        assert_eq!(read("tyre = 6").road.tyre, TyreChoice::Fixed(6));
         assert_eq!(
-            ["-1.5", "15"].map(|v| read(&format!("callout_distance = {v}")).callout_distance),
-            [Some(-1.5), Some(15.0)]
+            ["-1.5", "15"].map(|v| read(&format!("callout_distance = {v}")).marker.callout_distance),
+            [-1.5, 15.0]
         );
         assert_eq!(["10", "65"].map(|v| read(&format!("triple_diagonal = {v}")).screen.rig.diagonal), [10.0, 65.0]);
         assert_eq!(read("triple_bezel = 60").screen.rig.bezel, 60.0);
@@ -1088,10 +1063,10 @@ mod tests {
         assert_eq!(["800", "4000"].map(|v| read(&format!("screen_radius = {v}")).screen.panel.radius), [800.0, 4000.0]);
         assert_eq!(read("screen_distance = 200").screen.panel.distance, 200.0);
         // The words.
-        assert_eq!(read("wetness = damp").wetness, Some(1));
-        assert_eq!(read("fog = light").fog, Some(Fog::Light));
-        assert_eq!(read("clouds = dimpled").clouds, Some(Clouds::Dimpled));
-        assert_eq!(read("precipitation = none").precipitation, Some(Rain::None));
+        assert_eq!(read("wetness = damp").custom.wetness, Some(1));
+        assert_eq!(read("fog = light").custom.fog, Some(Fog::Light));
+        assert_eq!(read("clouds = dimpled").custom.clouds, Some(Clouds::Dimpled));
+        assert_eq!(read("precipitation = none").custom.precipitation, Some(Rain::None));
         assert_eq!(read("detail = high").graphics.detail, Detail::High);
         assert_eq!(read("cockpit_lighting = low").graphics.cockpit_lighting, CockpitLighting::Low);
         assert_eq!(read("wet_roads = medium").graphics.wet_roads, WetRoads::Medium);
@@ -1107,29 +1082,34 @@ mod tests {
             ["in", "cm"].map(|v| read(&format!("screen_units = {v}")).screen.units),
             [ScreenUnits::In, ScreenUnits::Cm]
         );
-        assert_eq!(read("physics = ngp").physics, Some(PhysicsProfile::Ngp));
-        assert_eq!(read("start_time = best").start_time, Some(StartTime::Moment(crate::time_of_day::Moment::Best)));
-        assert_eq!(read("start_time = baked").start_time, Some(StartTime::Baked));
+        assert_eq!(read("physics = ngp").physics, PhysicsProfile::Ngp);
+        assert_eq!(read("start_time = best").custom.start_time, StartTime::Moment(Moment::Best));
+        assert_eq!(read("start_time = baked").custom.start_time, StartTime::Baked);
         assert_eq!(["mph", "kmh"].map(|v| read(&format!("units = {v}")).hud.mph), [true, false]);
         assert_eq!(read("car = ").car, Some(String::new()));
         // The wipers and the presentation in any case.
-        assert_eq!(read("wipers = INTERMITTENT").wipers, Some(Switch::Intermittent));
+        assert_eq!(read("wipers = INTERMITTENT").wipers, Switch::Intermittent);
         assert_eq!(read("present = FIFO").display.present, Present::Fifo);
         // Any ghost word parses: empty and `off` are none, anything else a file.
-        assert_eq!(["", "off"].map(|v| read(&format!("ghost = {v}")).ghost), [const { Some(GhostChoice::Off) }; 2]);
-        assert_eq!(read("ghost = best").ghost, Some(GhostChoice::Best));
-        assert_eq!(read("ghost = me_54.ghc").ghost, Some(GhostChoice::File("me_54.ghc".into())));
-        // The weather: a preset, else the section of a season row.
-        assert_eq!(read("weather = random").weather, Some(WeatherChoice::Preset(Preset::Random)));
+        assert_eq!(["", "off"].map(|v| read(&format!("ghost = {v}")).ghost), [GhostChoice::Off, GhostChoice::Off]);
+        assert_eq!(read("ghost = best").ghost, GhostChoice::Best);
+        assert_eq!(read("ghost = me_54.ghc").ghost, GhostChoice::File("me_54.ghc".into()));
+        // The weather: a preset, else the section of a season row, which starts like Random.
+        let weather = |text: &str| {
+            let settings = read(&format!("weather = {text}"));
+            (settings.options.weather, settings.weather_row)
+        };
+        assert_eq!(weather("random"), (Preset::Random, None));
         for row in ["dry", "21O_E_heavyfog_heavycloud"] {
-            assert_eq!(read(&format!("weather = {row}")).weather, Some(WeatherChoice::Row(row.into())));
+            assert_eq!(weather(row), (Preset::Random, Some(row.to_owned())));
         }
         // Blanks and words that do not parse are skipped in a list.
         assert_eq!(read("recent_cars = A|| B |").recent_cars, ["A".to_owned(), "B".to_owned()]);
         assert_eq!(read("recent_maps = 54,,abc,129").recent_maps, [54, 129]);
         // The writer clamps the wear.
-        assert_eq!(read("road_wear = worn").wear, Some(2));
-        assert!(Settings { wear: Some(9), ..Default::default() }.to_text().contains("road_wear = worn\n"));
+        assert_eq!(read("road_wear = worn").road.wear, Some(2));
+        let worn = Settings { road: Road { wear: Some(9), ..Default::default() }, ..Default::default() };
+        assert!(worn.to_text().contains("road_wear = worn\n"));
         assert_eq!(read("size = 1920x1080").display.size, (1920, 1080));
         // Fullscreen's resolution: native or a size.
         let sized = read("fullscreen_size = 2560x1440");
@@ -1178,7 +1158,7 @@ mod tests {
         let text = hidden.to_text();
         assert!(text.contains("[camera]\nwheel = off\n") && !text.contains("hide_wheel"), "{text}");
         // The word the broken cover had.
-        assert_eq!(read("clouds = light").clouds, Some(Clouds::Broken));
+        assert_eq!(read("clouds = light").custom.clouds, Some(Clouds::Broken));
         // The mirrors' rate word is on at that rate, unless the rate has its own key; `off` is the mirrors' alone.
         let mirrors = |lines| {
             let settings = read(lines);

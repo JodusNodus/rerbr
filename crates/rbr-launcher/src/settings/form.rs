@@ -3,13 +3,11 @@ use std::path::{Path, PathBuf};
 
 use rbr_formats::data::Data;
 use rbr_gameplay::crt::CrtRand;
-use rbr_gameplay::markers::MarkerSettings;
-use rbr_gameplay::race_options::{DriverAids, RaceOptions};
 use rbr_gameplay::weather::{Preset, Season};
 use rbr_render::renderer::AntiAliasing;
 use rbr_sound::custom_codriver::DEFAULT_STYLE;
 
-use crate::catalog::{self, Catalog, TyreChoice};
+use crate::catalog::{self, Catalog};
 use crate::codriver_packs::builtin::{self, VOICE};
 use crate::codriver_packs::BUILTIN_PACK;
 use crate::codriver_page::Codriver;
@@ -19,7 +17,6 @@ use crate::school_page::SchoolPage;
 use crate::setup_page::SetupPage;
 use crate::{install, official, preview, Form, Paths, Start};
 
-use super::weather::WeatherChoice;
 use super::{pick_car, Settings};
 #[cfg(test)]
 use crate::catalog::Car;
@@ -227,13 +224,8 @@ impl Form {
             .position(|map| plays_on_drive(map) && catalog.availability(&season, map).is_ok())
             .unwrap_or(0);
         let map = settings.map.and_then(|number| catalog.map_index(number)).unwrap_or(default_map);
-        let aids = DriverAids::default();
-        // A specific row launches like Random with that row; a section that is not this map's falls back to Good.
-        let (mut preset, mut weather_row) =
-            match settings.weather.clone().unwrap_or(WeatherChoice::Preset(Preset::Good)) {
-                WeatherChoice::Preset(preset) => (preset, None),
-                WeatherChoice::Row(section) => (Preset::Random, Some(section)),
-            };
+        // A section that is not this map's falls back to Good.
+        let (mut options, mut weather_row) = (settings.options, settings.weather_row.clone());
         // With an empty catalog (no-install with no content yet) there is no map: Good with no row.
         let map_entry = catalog.maps.get(map);
         let map_number = map_entry.map(|m| m.number).unwrap_or(0);
@@ -245,24 +237,14 @@ impl Form {
             _ => false,
         };
         if row_missing {
-            (preset, weather_row) = (Preset::Good, None);
+            (options.weather, weather_row) = (Preset::Good, None);
         }
-        let options = RaceOptions {
-            weather: preset,
-            damage: settings.damage.unwrap_or_default(),
-            aids: DriverAids { auto_gears: settings.auto_gears.unwrap_or(aids.auto_gears), ..aids },
-        };
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
         // Below 100% the temporal anti-aliasing must stay on to upscale: a hand-edited `off` reads as TAA.
         let mut graphics = settings.graphics;
         if graphics.render_scale != 100 {
             graphics.anti_aliasing = AntiAliasing::Taa;
         }
-        let defaults = MarkerSettings::default();
-        let marker = MarkerSettings {
-            callout_distance: settings.callout_distance.unwrap_or(defaults.callout_distance),
-            marker_threshold: settings.marker_threshold.unwrap_or(defaults.marker_threshold),
-        };
         let adding = crate::car_packs::Adding::new(&paths.settings.with_file_name(crate::car_packs::DIR));
         let home = paths.settings.parent().unwrap_or(Path::new(".")).to_path_buf();
         let game_root = paths.game_root();
@@ -290,8 +272,7 @@ impl Form {
             // Filled by `list_cars`.
             car_browser: Default::default(),
             gearboxes: settings.gearboxes.clone(),
-            telemetry_udp: settings.telemetry_udp.clone().unwrap_or_default(),
-            simhub: settings.simhub.clone().unwrap_or_default(),
+            telemetry: settings.telemetry.clone(),
             // Filled by `list_maps`.
             stage_browser: Default::default(),
             circuit_browser: Default::default(),
@@ -302,22 +283,15 @@ impl Form {
             favourite_cars: settings.favourite_cars.clone(),
             favourite_maps: settings.favourite_maps.clone(),
             skins: crate::car_skins::Skins::new(home.clone(), settings.car_skins.clone())
-                .with_light_pod(settings.light_pod.unwrap_or_default()),
+                .with_light_pod(settings.light_pod),
             car_tyres: settings.car_tyres.clone(),
             options,
             rand: CrtRand::srand(now.as_secs() as u32),
             weather_row,
-            wetness: settings.wetness,
-            fog: settings.fog,
-            clouds: settings.clouds,
-            precipitation: settings.precipitation,
+            custom: settings.custom,
             weather_adjust: false,
             stage_wears: Default::default(),
-            wear: settings.wear.map(|w| w.min(2)),
-            gravel_setup_maps: settings.gravel_setup_maps.clone(),
-            tyre: settings.tyre.unwrap_or(TyreChoice::Auto),
-            tyre_start: settings.tyre_start.unwrap_or_default(),
-            air: settings.air,
+            road: settings.road.clone(),
             display: settings.display,
             sizes: vec![settings.display.size],
             cockpit: settings.camera.cockpit,
@@ -337,7 +311,7 @@ impl Form {
             owned_notes: crate::codriver_packs::note_packs(&home),
             codriver_status: None,
             content: Default::default(),
-            ghost: settings.ghost.clone().unwrap_or_default(),
+            ghost: settings.ghost.clone(),
             menu_sound: None,
             hud: settings.hud,
             graphics_defaulted: !settings.quality_saved,
@@ -348,15 +322,10 @@ impl Form {
             screen: settings.screen.clone(),
             monitors: Vec::new(),
             monitor: None,
-            perf_log: settings.perf_log.unwrap_or(false),
+            perf_log: settings.perf_log,
             packs: Vec::new(),
-            start_time: settings.start_time.unwrap_or_default(),
-            wipers: settings.wipers.unwrap_or_default(),
-            circuit: crate::circuit_page::CircuitPage::from_settings(
-                settings.circuit,
-                settings.circuit_laps,
-                settings.circuit_notes,
-            ),
+            wipers: settings.wipers,
+            circuit: crate::circuit_page::CircuitPage::new(settings.circuit),
             sources: None,
             no_install: false,
             folder,
@@ -373,7 +342,7 @@ impl Form {
             ngp_problem: None,
             ngp_label: String::new(),
             ngp_cars: Vec::new(),
-            marker,
+            marker: settings.marker,
             child: None,
             crash: Default::default(),
             update: Default::default(),
@@ -384,7 +353,7 @@ impl Form {
             ffb_cars: settings.ffb_cars.clone(),
             ffb_load: settings.ffb_load.clone(),
             head_gasket: settings.head_gasket.unwrap_or(1),
-            physics: settings.physics.unwrap_or_default(),
+            physics: settings.physics,
             session_physics: None,
             controls: ControlsPage::new(),
             saved: None,
@@ -414,31 +383,20 @@ impl Form {
         Settings {
             car: self.car().map(|c| c.name.clone()),
             map: self.catalog.maps.get(self.map).map(|m| m.number),
-            circuit: self.circuit.map,
-            circuit_laps: Some(self.circuit.laps),
-            circuit_notes: Some(self.circuit.pace_notes),
+            circuit: self.circuit.session,
             recent_cars: self.recent_cars.clone(),
             recent_maps: self.recent_maps.clone(),
             favourite_cars: self.favourite_cars.clone(),
             favourite_maps: self.favourite_maps.clone(),
             car_skins: self.skins.chosen.clone(),
             car_tyres: self.car_tyres.clone(),
-            light_pod: Some(self.skins.light_pod),
+            light_pod: self.skins.light_pod,
             stage_browser: self.stage_browser.state(),
             car_browser: self.car_browser.state(),
-            weather: Some(match &self.weather_row {
-                Some(section) => WeatherChoice::Row(section.clone()),
-                None => WeatherChoice::Preset(self.options.weather),
-            }),
-            wetness: self.wetness,
-            fog: self.fog,
-            clouds: self.clouds,
-            precipitation: self.precipitation,
-            wear: self.wear,
-            gravel_setup_maps: self.gravel_setup_maps.clone(),
-            tyre: Some(self.tyre),
-            tyre_start: Some(self.tyre_start),
-            air: self.air,
+            options: self.options,
+            weather_row: self.weather_row.clone(),
+            custom: self.custom,
+            road: self.road.clone(),
             display: self.display,
             sound: self.sound,
             codriver: self.codriver.clone(),
@@ -446,20 +404,16 @@ impl Form {
             graphics: self.graphics,
             quality_saved: true,
             screen: self.screen.clone(),
-            perf_log: Some(self.perf_log),
-            start_time: Some(self.start_time),
-            wipers: Some(self.wipers),
-            callout_distance: Some(self.marker.callout_distance),
-            marker_threshold: Some(self.marker.marker_threshold),
-            damage: Some(self.options.damage),
-            auto_gears: Some(self.options.aids.auto_gears),
-            ghost: Some(self.ghost.clone()),
+            perf_log: self.perf_log,
+            wipers: self.wipers,
+            marker: self.marker,
+            ghost: self.ghost.clone(),
             install_folder,
             no_install,
             ngp_physics: Some(self.ngp_physics.trim().to_owned()).filter(|p| !p.is_empty()),
             ngp_dll: Some(self.ngp_dll.path.trim().to_owned()),
             head_gasket: Some(self.head_gasket),
-            physics: Some(self.physics),
+            physics: self.physics,
             bindings: self.bindings.clone(),
             ffb: rbr_input::ffb::Options {
                 settings: rbr_gameplay::ffb::Settings { strength: file_s.settings.strength, ..self.ffb.settings },
@@ -471,8 +425,7 @@ impl Form {
             camera: Default::default(),
             gearboxes: self.gearboxes.clone(),
             setups: self.setup.choices.clone(),
-            telemetry_udp: super::udp_address(&self.telemetry_udp).map(str::to_owned),
-            simhub: super::udp_address(&self.simhub).map(str::to_owned),
+            telemetry: self.telemetry.clone(),
         }
     }
 
