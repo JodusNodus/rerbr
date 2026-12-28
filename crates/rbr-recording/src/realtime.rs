@@ -39,11 +39,10 @@ pub const FORCE: [u8; 4] = *b"RTW1";
 pub const FORCE_TYRES: u32 = 1;
 pub const FORCE_SURFACE: u32 = 4;
 /// Trials on the physical car's force, as `rbr-standalone --ffb-parts` names them: what its drive shafts and brakes, and
-/// its front wheels' spin, do to the steering, and the steering's own friction and give.
+/// its front wheels' spin, do to the steering.
 pub const FORCE_SHAFTS: u32 = 8;
 pub const FORCE_SPIN: u32 = 16;
-pub const FORCE_COLUMN: u32 = 32;
-pub const FORCE_PARTS: [(&str, u32); 3] = [("shafts", FORCE_SHAFTS), ("spin", FORCE_SPIN), ("column", FORCE_COLUMN)];
+pub const FORCE_PARTS: [(&str, u32); 2] = [("shafts", FORCE_SHAFTS), ("spin", FORCE_SPIN)];
 
 /// The bits of `names`, a list of [`FORCE_PARTS`] by commas; None with a name that is none of them.
 pub fn force_parts(names: &str) -> Option<u32> {
@@ -204,7 +203,7 @@ mod tests {
         let force = Message { tag: FORCE, seq: FORCE_TYRES | FORCE_SURFACE, payload: [0; CONTROL_BYTES] };
         assert_eq!(Message::read(&force.to_bytes()), Ok(force));
         assert!(Message::read(&[0; MESSAGE_BYTES]).is_err());
-        assert_eq!(force_parts("shafts,column"), Some(FORCE_SHAFTS | FORCE_COLUMN));
+        assert_eq!(force_parts("shafts,spin"), Some(FORCE_SHAFTS | FORCE_SPIN));
         assert_eq!(
             (force_parts("spin"), force_parts("shafts,"), force_parts("wheels")),
             (Some(FORCE_SPIN), None, None)

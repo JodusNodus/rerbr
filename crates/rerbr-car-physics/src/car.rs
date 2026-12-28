@@ -296,15 +296,6 @@ impl Car {
         std::array::from_fn(|k| self.wheels[0].steer_bearing[k] + self.wheels[1].steer_bearing[k])
     }
 
-    /// The steering wheel's angle, rad, positive to the right (0 for a car that states no rack travel per turn).
-    pub fn rim_angle(&self) -> f32 {
-        if self.rack_per_turn > 0.0 {
-            self.rack / self.rack_per_turn * std::f32::consts::TAU
-        } else {
-            0.0
-        }
-    }
-
     /// Each wheel's ground ray hit of the last step, world: point and normal (research tooling), 0 with no hit.
     pub fn ground_reads(&self) -> [[f32; 6]; 4] {
         std::array::from_fn(|i| self.wheels[i].ground)
