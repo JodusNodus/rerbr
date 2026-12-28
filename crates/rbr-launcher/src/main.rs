@@ -669,8 +669,7 @@ struct Form {
     ghost: GhostChoice,
     /// The menus' sound, once something has played (`None` without an audio device).
     menu_sound: Option<Option<MenuPlayer>>,
-    /// The HUD shown, its speed unit, and the FPS counter.
-    hud: hud_page::HudChoice,
+    hud: rbr_render::hud::options::Options,
     /// The Quality section's choices.
     graphics: graphics_page::Graphics,
     /// True when none of the Quality keys were set in `launcher-settings.ini`, so the first adapter seen

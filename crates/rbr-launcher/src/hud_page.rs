@@ -1,30 +1,12 @@
 //! The HUD page: what shows while driving, and the pace notes on the screen.
 
 use egui::DragValue;
-use rbr_render::hud::layout::Layout;
 use rbr_render::hud::model::STACK_MAX;
-use rbr_render::hud::pace::{CardMode, PaceCard, CARD_SCALES};
-use rbr_render::hud::{Part, Parts};
+use rbr_render::hud::pace::{CardMode, CARD_SCALES};
+use rbr_render::hud::Part;
 
 use crate::settings_page::label_cell;
 use crate::{kit, responsive, Form};
-
-/// The HUD's options (`viewer --no-hud`, `--mph`, `--fps`, `--pace-stack`, `--hud-hide`, `--hud-show`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct HudChoice {
-    pub show: bool,
-    pub mph: bool,
-    pub fps: bool,
-    /// The pace stack's notes, 0 to 8 (the game's `PN_STACK` stops at 4; 0, its default, hides it).
-    pub stack: u8,
-    /// The pace card (`--pace-card`, `--pace-card-scale`).
-    pub card: PaceCard,
-    /// The HUD's parts shown (all but the telemetry by default).
-    pub parts: Parts,
-    /// Where they stand and how large (`--hud-layout`, `--hud-scale`), set on the pause menu's HUD page while
-    /// driving and passed on from the file.
-    pub layout: Layout,
-}
 
 /// Each HUD part's hover tip, by [`Part::ALL`].
 const PART_TIPS: [&str; Part::ALL.len()] = [
@@ -39,20 +21,6 @@ const PART_TIPS: [&str; Part::ALL.len()] = [
     "Each tyre's temperature and wear beside the dial: green at its best, blue too cold for full grip, red too hot",
     "A running chart of the pedals and the steering over the last 10 seconds",
 ];
-
-impl Default for HudChoice {
-    fn default() -> Self {
-        HudChoice {
-            show: true,
-            mph: false,
-            fps: false,
-            stack: 0,
-            card: PaceCard::default(),
-            parts: Parts::default(),
-            layout: Layout::default(),
-        }
-    }
-}
 
 impl Form {
     /// The HUD page: the HUD and its parts on the left, the pace notes on the right.

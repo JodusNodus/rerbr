@@ -29,6 +29,7 @@ pub mod laps;
 pub mod layout;
 pub mod menu;
 pub mod model;
+pub mod options;
 pub mod pace;
 pub mod pause;
 pub mod results;

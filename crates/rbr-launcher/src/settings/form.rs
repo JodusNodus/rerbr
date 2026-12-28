@@ -15,7 +15,6 @@ use rbr_sound::custom_codriver;
 use crate::catalog::{self, Catalog, TyreChoice};
 use crate::controls_page::ControlsPage;
 use crate::graphics_page::{Graphics, DEFAULT_GRAPHICS};
-use crate::hud_page::HudChoice;
 use crate::pages::Page;
 use crate::school_page::SchoolPage;
 use crate::screen_page::{
@@ -366,7 +365,7 @@ impl Form {
             codriver_style: settings.codriver_style.clone().unwrap_or_else(|| custom_codriver::DEFAULT_STYLE.into()),
             ghost: settings.ghost.clone().unwrap_or_default(),
             menu_sound: None,
-            hud: HudChoice {
+            hud: rbr_render::hud::options::Options {
                 show: settings.hud.unwrap_or(true),
                 mph: settings.mph.unwrap_or(false),
                 fps: settings.fps.unwrap_or(false),

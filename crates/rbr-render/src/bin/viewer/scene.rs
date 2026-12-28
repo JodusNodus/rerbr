@@ -1,6 +1,6 @@
 //! Loading what the viewer shows, and the reports of what loaded.
 
-use crate::args::{Args, HudOptions};
+use crate::args::Args;
 use crate::loading::Step;
 use rbr_formats::data::Data;
 use rbr_input::controls::Controls;
@@ -18,7 +18,7 @@ use rbr_render::ghost;
 use rbr_render::glass;
 use rbr_render::hud::model::{CustomKey, HudModel};
 use rbr_render::hud::pace;
-use rbr_render::hud::school;
+use rbr_render::hud::{options, school};
 use rbr_render::live::Live;
 use rbr_render::mirrors;
 use rbr_render::particles;
@@ -66,7 +66,7 @@ pub struct Scene {
     pub dials: Option<Dials>,
     /// The cockpit's moving needles (`rbr_render::needles`), with a drive.
     pub needles: Option<rbr_render::needles::Needles>,
-    pub hud: HudOptions,
+    pub hud: options::Options,
     /// The ghost car and the ghost recording, with a drive.
     pub ghost: Option<ghost::Session>,
     /// The school lesson's demonstration or ride (a lesson's drive in the brief state).

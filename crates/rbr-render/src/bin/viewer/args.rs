@@ -14,10 +14,7 @@ use rbr_render::damage::{self, Zones};
 use rbr_render::ghost;
 use rbr_render::glass::model::Switch;
 use rbr_render::grade_chart::Facing;
-use rbr_render::hud::layout::{Layout, SCALES};
-use rbr_render::hud::model::STACK_MAX;
-use rbr_render::hud::pace::{CardMode, PaceCard, CARD_SCALES};
-use rbr_render::hud::Parts;
+use rbr_render::hud;
 use rbr_render::mirrors::Rate;
 use rbr_render::options::{named, Flag};
 use rbr_render::playback::CHASE_FOV_DEGREES;
@@ -227,8 +224,7 @@ pub struct Args {
     /// `--pause-menu MOVES`: the screenshot shows the pause menu, opened and then moved through `MOVES` (`u` up, `d`
     /// down, `l` left, `r` right, `e` select, `b` back; `-` none).
     pub pause_menu: Option<Vec<Nav>>,
-    /// `--no-hud`, `--mph`, `--fps`, `--pace-stack`, `--hud-hide` and `--hud-show`.
-    pub hud: HudOptions,
+    pub hud: hud::options::Options,
     /// `--ghost`, `--save-ghost`, `--best-ghost` and `--ghost-weather`.
     pub ghost: Option<PathBuf>,
     pub save_ghost: Option<PathBuf>,
@@ -264,38 +260,6 @@ pub enum QuitFrom {
     Go,
     /// The live race's end (`end+S`).
     End,
-}
-
-/// Whether the HUD is drawn, its speed unit, and whether it shows the frame rate.
-#[derive(Debug, Clone, Copy)]
-pub struct HudOptions {
-    pub show: bool,
-    pub mph: bool,
-    pub fps: bool,
-    /// `--pace-stack N`: the pace stack's notes (`PN_STACK`, 0 to 8 here, 4 in the game; 0, its default, hides it).
-    pub stack: u8,
-    /// `--pace-card off|card|then`, `--pace-card-scale PERCENT`: the pace card (ours, `rbr_render::hud::pace`).
-    pub card: PaceCard,
-    /// `--hud-hide LIST`, `--hud-show LIST`: the HUD's parts shown (`rbr_render::hud::Part`), all but the telemetry by
-    /// default.
-    pub parts: Parts,
-    /// `--hud-layout PART:X,Y;...`, `--hud-scale PERCENT`: where the parts stand and how large
-    /// (`rbr_render::hud::layout`).
-    pub layout: Layout,
-}
-
-impl Default for HudOptions {
-    fn default() -> Self {
-        HudOptions {
-            show: true,
-            mph: false,
-            fps: false,
-            stack: 0,
-            card: PaceCard::default(),
-            parts: Parts::default(),
-            layout: Layout::default(),
-        }
-    }
 }
 
 /// The options without flags: the viewer's defaults. `codriver_mod` stays `None` here; [`parse_args`] resolves the
@@ -394,7 +358,7 @@ impl Default for Args {
             wipers: Switch::default(),
             look_back: false,
             pause_menu: None,
-            hud: HudOptions::default(),
+            hud: Default::default(),
             ghost: None,
             save_ghost: None,
             best_ghost: None,
@@ -663,19 +627,6 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
             name if rbr_sound::custom_codriver::Choice::FLAGS.contains(&name) => {
                 choice.set(name, flag.text("a value")?)
             }
-            "--no-hud" => a.hud.show = false,
-            "--mph" => a.hud.mph = true,
-            "--fps" => a.hud.fps = true,
-            "--pace-stack" => a.hud.stack = flag.within("notes", 0..=STACK_MAX)?,
-            "--pace-card" => a.hud.card.mode = flag.one_of(&CardMode::ALL, CardMode::name)?,
-            "--pace-card-scale" => a.hud.card.scale = flag.within("percent", CARD_SCALES)?,
-            "--hud-hide" => a.hud.parts = a.hud.parts.with(&flag.text("a list of HUD parts")?, false)?,
-            "--hud-show" => a.hud.parts = a.hud.parts.with(&flag.text("a list of HUD parts")?, true)?,
-            "--hud-layout" => {
-                let scale = a.hud.layout.scale;
-                a.hud.layout = Layout { scale, ..Layout::parse(&flag.text("PART:X,Y;...")?)? };
-            }
-            "--hud-scale" => a.hud.layout.scale = flag.within("percent", SCALES)?,
             "--at-drive" => a.at_drive = Some(flag.path("a recording")?),
             "--at" => a.at = Some(flag.number("a step counter")?),
             "--at-periods" => {
@@ -715,6 +666,7 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
                     Some((step.parse().ok()?, side))
                 })?);
             }
+            _ if a.hud.take(&mut flag)? => {}
             option if option.starts_with("--") => return Err(format!("unknown option {option}\n{USAGE}")),
             _ => {
                 if a.stage.replace(arg).is_some() {
@@ -816,6 +768,7 @@ pub fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rbr_render::hud::pace::CardMode;
 
     fn parse(line: &str) -> Result<Args, String> {
         parse_args(line.split_whitespace().map(str::to_owned))

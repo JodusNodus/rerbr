@@ -16,6 +16,7 @@ use rbr_gameplay::weather::{self, Draws, Preset, Weather};
 use rbr_input::shifter::{CarBox, Shifting};
 use rbr_render::car::LightPod;
 use rbr_render::glass::model::Switch;
+use rbr_render::hud;
 use rbr_render::renderer::{AntiAliasing, CockpitLighting, Detail, Enhance, Reflections};
 use rbr_render::triple::{Curved, Rig};
 use rbr_school::Lesson;
@@ -25,7 +26,6 @@ use rbr_sound::Volumes;
 use crate::catalog::{self, Car, Stage, TyreChoice};
 use crate::ghosts;
 use crate::graphics_page::{Graphics, Grass, WetRoads};
-use crate::hud_page::HudChoice;
 use crate::screen_page::Screens;
 use crate::settings::{clock_text, wetness_name, Clouds, Fog, Rain, TyreStart};
 use crate::times::Road;
@@ -275,7 +275,7 @@ pub struct ViewerLaunch {
     pub spatial: Listening,
     pub intercom: bool,
     pub codriver: bool,
-    pub hud: HudChoice,
+    pub hud: hud::options::Options,
     pub graphics: Graphics,
     pub wipers: Switch,
     pub standalone: PathBuf,
@@ -318,7 +318,7 @@ impl Default for ViewerLaunch {
             spatial: Listening::default(),
             intercom: false,
             codriver: false,
-            hud: HudChoice::default(),
+            hud: Default::default(),
             graphics: Graphics::default(),
             wipers: Switch::default(),
             standalone: PathBuf::new(),
@@ -394,35 +394,10 @@ impl ViewerLaunch {
         if !codriver {
             args.push("--no-codriver".into());
         }
-        if !hud.show {
-            args.push("--no-hud".into());
-        }
-        if hud.mph {
-            args.push("--mph".into());
-        }
+        let [unit, shown] = hud.args();
+        args.extend(unit);
         args.extend(["--wipers".into(), wipers.name().into()]);
-        if hud.fps {
-            args.push("--fps".into());
-        }
-        if hud.stack > 0 {
-            args.extend(["--pace-stack".into(), hud.stack.to_string()]);
-        }
-        if hud.card != Default::default() {
-            args.extend(["--pace-card".into(), hud.card.mode.name().into()]);
-            args.extend(["--pace-card-scale".into(), hud.card.scale.to_string()]);
-        }
-        if let Some(list) = hud.parts.hidden() {
-            args.extend(["--hud-hide".into(), list]);
-        }
-        if let Some(list) = hud.parts.shown() {
-            args.extend(["--hud-show".into(), list]);
-        }
-        if hud.layout.scale != 100 {
-            args.extend(["--hud-scale".into(), hud.layout.scale.to_string()]);
-        }
-        if let Some(list) = hud.layout.list() {
-            args.extend(["--hud-layout".into(), list]);
-        }
+        args.extend(shown);
         if let Some(path) = bindings {
             let path = path.display().to_string();
             args.extend(["--bindings".into(), path.clone(), "--cameras".into(), path]);
@@ -879,7 +854,7 @@ impl Form {
         let mut hud = self.hud;
         if !notes {
             hud.stack = 0;
-            hud.parts.0[rbr_render::hud::Part::Pace as usize] = false;
+            hud.parts.0[hud::Part::Pace as usize] = false;
         }
         if let Some(mods) = self.codriver_mods.as_ref().filter(|_| codriver) {
             // The stage's names for the note lookup: RSF's aliases where there are any, then the launcher's own
@@ -1676,7 +1651,7 @@ mod tests {
             spatial: Listening::Headphones,
             intercom: true,
             codriver: false,
-            hud: HudChoice {
+            hud: hud::options::Options {
                 show: false,
                 mph: true,
                 fps: true,

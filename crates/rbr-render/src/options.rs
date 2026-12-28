@@ -10,6 +10,32 @@ pub fn named<T: Copy, N: AsRef<str>>(all: &[T], name: impl Fn(T) -> N, text: &st
     all.iter().copied().find(|value| name(*value).as_ref() == text)
 }
 
+/// Arguments being written.
+#[derive(Debug, Default)]
+pub struct Args(pub Vec<String>);
+
+impl Args {
+    /// `flag` alone, when `on`.
+    pub fn switch(mut self, flag: &str, on: bool) -> Self {
+        self.0.extend(on.then(|| flag.to_owned()));
+        self
+    }
+
+    /// `flag` with its `value`, where there is one.
+    pub fn value<V: ToString>(mut self, flag: &str, value: Option<V>) -> Self {
+        self.0.extend(value.into_iter().flat_map(|value| [flag.to_owned(), value.to_string()]));
+        self
+    }
+}
+
+impl IntoIterator for Args {
+    type Item = String;
+    type IntoIter = std::vec::IntoIter<String>;
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.into_iter()
+    }
+}
+
 /// A flag being read: its name and the arguments after it. A missing value and a wrong one say what it `needs`.
 pub struct Flag<'a> {
     pub name: &'a str,
