@@ -3,6 +3,7 @@
 use super::frame::FrameStats;
 use super::views::FrameView;
 use super::Renderer;
+use crate::gpu_util;
 use glam::{Mat4, Vec3};
 
 /// Why an offscreen frame could not be read back.
@@ -117,12 +118,12 @@ impl Renderer {
         let (width, height) = (target.width(), target.height());
         let row_bytes = width * target.format().block_copy_size(None).unwrap_or(4);
         let padded_row = row_bytes.next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
-        let readback = self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("readback"),
-            size: u64::from(padded_row) * u64::from(height),
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
+        let readback = gpu_util::buffer(
+            &self.device,
+            "readback",
+            u64::from(padded_row) * u64::from(height),
+            wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        );
         encoder.copy_texture_to_buffer(
             wgpu::TexelCopyTextureInfo {
                 texture: target,

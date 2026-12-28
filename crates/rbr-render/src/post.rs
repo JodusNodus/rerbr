@@ -290,23 +290,9 @@ impl Post {
                 texture_entry(0, TEXTURE),
                 texture_entry(1, STORAGE),
                 texture_entry(3, depth_binding()),
-                texture_entry(
-                    5,
-                    wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D3,
-                        multisampled: false,
-                    },
-                ),
+                texture_entry(5, gpu_util::sampled(wgpu::TextureViewDimension::D3)),
                 // The froxel volume's lit froxels (with the volume), marched to the frame's depth here.
-                texture_entry(
-                    7,
-                    wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D3,
-                        multisampled: false,
-                    },
-                ),
+                texture_entry(7, gpu_util::sampled(wgpu::TextureViewDimension::D3)),
                 texture_entry(4, UNIFORM),
             ],
         });
@@ -360,9 +346,7 @@ impl Post {
         // The volume's fog is marched into the scene first (`fs_pre_fog`), and the composite runs over the fogged scene.
         let pre_fog = pipeline("fs_pre_fog", &[&source_layout, &composite_layout], SCENE_FORMAT.into(), &[]);
         let meter = ["cs_histogram", "cs_meter"].map(|entry| gpu_util::compute_pipeline(device, entry, &shader, entry));
-        let buffer = |label, size, usage| {
-            device.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size, usage, mapped_at_creation: false })
-        };
+        let buffer = |label, size, usage| gpu_util::buffer(device, label, size, usage);
         let exposure = buffer("exposure", 32, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC);
         let histogram = buffer("histogram", METER_SLOTS * 4, wgpu::BufferUsages::STORAGE);
         let meter_settings = gpu_util::uniform_buffer(device, "meter", size_of::<Meter>());

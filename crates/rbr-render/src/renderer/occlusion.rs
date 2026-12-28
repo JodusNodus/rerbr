@@ -40,30 +40,17 @@ pub(super) fn bake(
     let params = gpu_util::uniform_buffer(device, "sky occlusion", size_of::<Params>());
     let matrices = gpu_util::uniform_buffer(device, "sky occlusion maps", BATCH * size_of::<Mat4>());
     let cells = (tiles.columns * tiles.rows) as usize;
-    let map_of = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("sky occlusion tiles"),
-        size: (cells * size_of::<i32>()) as u64,
-        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
-    let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-        label: Some("sky occlusion"),
-        mag_filter: wgpu::FilterMode::Linear,
-        min_filter: wgpu::FilterMode::Linear,
-        compare: Some(wgpu::CompareFunction::LessEqual),
-        ..Default::default()
-    });
+    let map_of = gpu_util::buffer(
+        device,
+        "sky occlusion tiles",
+        (cells * size_of::<i32>()) as u64,
+        wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+    );
+    let sampler = gpu_util::shadow_sampler(device, "sky occlusion");
     let module = gpu_util::shader(device, "sky occlusion", sky_occlusion::SHADER);
     let pipeline = |entry| gpu_util::compute_pipeline(device, "sky occlusion", &module, entry);
     let (accumulate, finish) = (pipeline("accumulate"), pipeline("finish"));
-    let storage = |label, size| {
-        device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some(label),
-            size,
-            usage: wgpu::BufferUsages::STORAGE,
-            mapped_at_creation: false,
-        })
-    };
+    let storage = |label, size| gpu_util::buffer(device, label, size, wgpu::BufferUsages::STORAGE);
     let sums: Vec<(wgpu::Buffer, wgpu::Buffer)> = buffers
         .iter()
         .map(|b| {

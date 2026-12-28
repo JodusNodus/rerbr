@@ -62,7 +62,7 @@ use meshes::{GpuMesh, MeshBuffers};
 pub use offscreen::ReadbackError;
 use pipelines::Context;
 pub(crate) use pipelines::{cutout, placed_layout, texture_entry, vertex_layout, SHADER, TEXTURE};
-pub(crate) use reflection::BLIT as BLIT_SHADER;
+pub(crate) use reflection::BLIT;
 use reflection::{Reflection, ScreenReflection};
 pub use skinning::{SkinVertex, NO_BONE};
 use sun_mask::SunMask;

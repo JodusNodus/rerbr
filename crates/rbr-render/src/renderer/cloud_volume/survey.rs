@@ -161,12 +161,12 @@ impl CloudSurvey {
             view_formats: &[],
         });
         let target_view = target.create_view(&Default::default());
-        let readback = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("cloud survey readback"),
-            size: u64::from(width) * u64::from(height) * 16,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
+        let readback = gpu_util::buffer(
+            device,
+            "cloud survey readback",
+            u64::from(width) * u64::from(height) * 16,
+            wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        );
         let mut encoder = device.create_command_encoder(&Default::default());
         for (pipeline, groups, view) in
             [(&self.weather, &self.weather_groups, &self.weather_view), (&self.march, &self.march_groups, &target_view)]

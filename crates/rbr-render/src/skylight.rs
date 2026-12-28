@@ -445,18 +445,18 @@ impl SkyLight {
         let uniform = gpu_util::uniform_buffer(device, "sky", size_of::<SkyUniform>());
         // Nine harmonics, the scale, the sunlight, the nine of the sky alone, the white balance and the day's light
         // (`SkyLight` in `skylight.wgsl`).
-        let light = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("sky light"),
-            size: LIGHT_SIZE,
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
-            mapped_at_creation: false,
-        });
-        let readback = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("day light"),
-            size: DAY_SIZE,
-            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let light = gpu_util::buffer(
+            device,
+            "sky light",
+            LIGHT_SIZE,
+            wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+        );
+        let readback = gpu_util::buffer(
+            device,
+            "day light",
+            DAY_SIZE,
+            wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+        );
         let sampler = gpu_util::linear_clamp(device, "sky tables");
         let shader = gpu_util::shader(device, "sky tables", SHADER);
         let views = [&transmittance, &multiscatter, &sky_view].map(view);

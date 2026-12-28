@@ -7,7 +7,7 @@
 //! on macOS, and its pass writes them into the window in absolute light, at the paper white and up to the peak of
 //! [`Levels`].
 
-use crate::gpu_util::{self, UNIFORM};
+use crate::gpu_util::{self, CLEAR, UNIFORM};
 use crate::present::HDR_FORMAT;
 use crate::renderer::TEXTURE;
 
@@ -198,7 +198,7 @@ impl Encode {
             &self.layout,
             &[wgpu::BindingResource::TextureView(frame), self.uniform.as_entire_binding()],
         );
-        gpu_util::full_screen_pass(encoder, "hdr output", window, gpu_util::CLEAR, &self.pipeline, &[&group]);
+        gpu_util::full_screen_pass(encoder, "hdr output", window, CLEAR, &self.pipeline, &[&group]);
     }
 }
 

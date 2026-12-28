@@ -10,7 +10,8 @@ use wgpu::util::DeviceExt;
 
 use super::sim;
 use crate::atmosphere::Atmosphere;
-use crate::gpu_util;
+use crate::gpu_util::{self, COMPARISON, DEPTH_ARRAY, FILTERING, STORAGE, STORAGE_WRITE, UNIFORM};
+use crate::renderer::{texture_entry, TEXTURE};
 use crate::uploads::Uploads;
 
 /// One drop, flake or bug on the glass: its centre and half axes in stage space, its kind (0 water, 1 snow, 2 bug,
@@ -188,12 +189,7 @@ const FIRST_SQUARES: usize = 1 << 16;
 const BEAD_LATTICES: [(f32, f32); 2] = [(0.0055, 0.53), (0.012, -0.97)];
 
 fn squares_buffer(device: &wgpu::Device, capacity: usize) -> wgpu::Buffer {
-    device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("glass bead squares"),
-        size: (capacity * 16) as u64,
-        usage: wgpu::BufferUsages::STORAGE,
-        mapped_at_creation: false,
-    })
+    gpu_util::buffer(device, "glass bead squares", (capacity * 16) as u64, wgpu::BufferUsages::STORAGE)
 }
 
 /// The squares of a layer's lattice that a pane's film cells (`size` metres a cell) reach: the lowest square's number
@@ -220,126 +216,44 @@ impl Pass {
         depth: wgpu::TextureFormat,
         sun_map: &wgpu::TextureView,
     ) -> Pass {
-        let entry = |binding, visibility, ty| wgpu::BindGroupLayoutEntry { binding, visibility, ty, count: None };
-        let storage = |read_only| wgpu::BindingType::Buffer {
-            ty: wgpu::BufferBindingType::Storage { read_only },
-            has_dynamic_offset: false,
-            min_binding_size: None,
-        };
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("glass"),
             entries: &[
-                entry(
-                    0,
-                    wgpu::ShaderStages::VERTEX_FRAGMENT,
-                    wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                ),
-                entry(
-                    1,
-                    wgpu::ShaderStages::FRAGMENT,
-                    wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                ),
-                entry(2, wgpu::ShaderStages::FRAGMENT, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering)),
-                entry(
-                    3,
-                    wgpu::ShaderStages::FRAGMENT,
-                    wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Depth,
-                        view_dimension: wgpu::TextureViewDimension::D2Array,
-                        multisampled: false,
-                    },
-                ),
-                entry(
-                    4,
-                    wgpu::ShaderStages::FRAGMENT,
-                    wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
-                ),
-                entry(5, wgpu::ShaderStages::FRAGMENT, storage(true)),
-                entry(6, wgpu::ShaderStages::FRAGMENT, storage(true)),
-                entry(
-                    7,
-                    wgpu::ShaderStages::FRAGMENT,
-                    wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2Array,
-                        multisampled: false,
-                    },
-                ),
+                gpu_util::entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT, UNIFORM),
+                texture_entry(1, TEXTURE),
+                texture_entry(2, FILTERING),
+                texture_entry(3, DEPTH_ARRAY),
+                texture_entry(4, COMPARISON),
+                texture_entry(5, STORAGE),
+                texture_entry(6, STORAGE),
+                texture_entry(7, gpu_util::sampled(wgpu::TextureViewDimension::D2Array)),
                 // The simulated beads and their view of the glass (`sim_draw.wgsl`).
-                entry(
-                    8,
-                    wgpu::ShaderStages::VERTEX,
-                    wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Storage { read_only: true },
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                ),
-                entry(
-                    9,
-                    wgpu::ShaderStages::VERTEX,
-                    wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                ),
+                gpu_util::entry(8, wgpu::ShaderStages::VERTEX, STORAGE),
+                gpu_util::entry(9, wgpu::ShaderStages::VERTEX, UNIFORM),
             ],
         });
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("glass scene"),
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            ..Default::default()
-        });
-        let sun_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("glass sun"),
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            compare: Some(wgpu::CompareFunction::LessEqual),
-            ..Default::default()
-        });
+        let sampler = gpu_util::linear_clamp(device, "glass scene");
+        let sun_sampler = gpu_util::shadow_sampler(device, "glass sun");
         let uniform = gpu_util::uniform_buffer(device, "glass frame", size_of::<FrameUniform>());
         let shader = gpu_util::shader(device, "glass", SHADER);
-        let premultiplied = wgpu::BlendComponent {
-            src_factor: wgpu::BlendFactor::One,
-            dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
-            operation: wgpu::BlendOperation::Add,
-        };
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("glass"),
-            bind_group_layouts: &[Some(&layout)],
-            immediate_size: 0,
-        });
-        let pipeline = |entry_point, depth: Option<wgpu::TextureFormat>| {
+        let pipeline_layout = gpu_util::pipeline_layout(device, "glass", &[Some(&layout)]);
+        let pipeline = |label, (vertex, fragment), buffers: &[Option<wgpu::VertexBufferLayout>]| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(entry_point),
+                label: Some(label),
                 layout: Some(&pipeline_layout),
                 vertex: wgpu::VertexState {
                     module: &shader,
-                    entry_point: Some("vs_main"),
+                    entry_point: Some(vertex),
                     compilation_options: Default::default(),
-                    buffers: &[Some(wgpu::VertexBufferLayout {
-                        array_stride: std::mem::size_of::<Drop>() as u64,
-                        step_mode: wgpu::VertexStepMode::Instance,
-                        attributes: &INSTANCE_ATTRIBUTES,
-                    })],
+                    buffers,
                 },
                 fragment: Some(wgpu::FragmentState {
                     module: &shader,
-                    entry_point: Some(entry_point),
+                    entry_point: Some(fragment),
                     compilation_options: Default::default(),
                     targets: &[Some(wgpu::ColorTargetState {
                         format,
-                        blend: Some(wgpu::BlendState { color: premultiplied, alpha: premultiplied }),
+                        blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
                         write_mask: wgpu::ColorWrites::ALL,
                     })],
                 }),
@@ -347,81 +261,42 @@ impl Pass {
                     topology: wgpu::PrimitiveTopology::TriangleStrip,
                     ..Default::default()
                 },
-                depth_stencil: depth.map(|format| wgpu::DepthStencilState {
-                    format,
-                    depth_write_enabled: Some(false),
-                    depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
-                    stencil: Default::default(),
-                    bias: Default::default(),
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: depth,
+                    ..gpu_util::depth_state(false, wgpu::CompareFunction::GreaterEqual)
                 }),
                 multisample: Default::default(),
                 multiview_mask: None,
                 cache: None,
             })
         };
-        let pipelines = PIPELINES.map(|entry_point| pipeline(entry_point, Some(depth)));
-        let beads = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("glass beads"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_bead"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs_bead"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format,
-                    blend: Some(wgpu::BlendState { color: premultiplied, alpha: premultiplied }),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleStrip, ..Default::default() },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: depth,
-                depth_write_enabled: Some(false),
-                depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            multisample: Default::default(),
-            multiview_mask: None,
-            cache: None,
-        });
+        let drops = wgpu::VertexBufferLayout {
+            array_stride: std::mem::size_of::<Drop>() as u64,
+            step_mode: wgpu::VertexStepMode::Instance,
+            attributes: &INSTANCE_ATTRIBUTES,
+        };
+        let pipelines = PIPELINES.map(|entry| pipeline(entry, ("vs_main", entry), &[Some(drops.clone())]));
+        let beads = pipeline("glass beads", ("vs_bead", "fs_bead"), &[]);
         let sim = RefCell::new(sim::Gpu::new(device));
-        let tables = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("glass bead tables"),
-            size: (TABLES * size_of::<Table>()) as u64,
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let tables = gpu_util::buffer(
+            device,
+            "glass bead tables",
+            (TABLES * size_of::<Table>()) as u64,
+            wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+        );
         let compute_read = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("glass bead squares, read"),
             entries: &[
-                entry(
-                    0,
-                    wgpu::ShaderStages::COMPUTE,
-                    wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                ),
-                entry(5, wgpu::ShaderStages::COMPUTE, storage(true)),
+                gpu_util::entry(0, wgpu::ShaderStages::COMPUTE, UNIFORM),
+                gpu_util::entry(5, wgpu::ShaderStages::COMPUTE, STORAGE),
             ],
         });
         let compute_write = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("glass bead squares, write"),
-            entries: &[entry(0, wgpu::ShaderStages::COMPUTE, storage(false))],
+            entries: &[gpu_util::entry(0, wgpu::ShaderStages::COMPUTE, STORAGE_WRITE)],
         });
-        let compute_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("glass bead squares"),
-            bind_group_layouts: &[Some(&compute_read), Some(&compute_write)],
-            immediate_size: 0,
-        });
+        let compute_layout =
+            gpu_util::pipeline_layout(device, "glass bead squares", &[Some(&compute_read), Some(&compute_write)]);
         let bead_squares = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
             label: Some("glass bead squares"),
             layout: Some(&compute_layout),
@@ -449,7 +324,7 @@ impl Pass {
             });
         let bake_write = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("glass film noise, write"),
-            entries: &[entry(
+            entries: &[gpu_util::entry(
                 1,
                 wgpu::ShaderStages::COMPUTE,
                 wgpu::BindingType::StorageTexture {
@@ -459,11 +334,7 @@ impl Pass {
                 },
             )],
         });
-        let bake_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("glass film noise"),
-            bind_group_layouts: &[None, Some(&bake_write)],
-            immediate_size: 0,
-        });
+        let bake_layout = gpu_util::pipeline_layout(device, "glass film noise", &[None, Some(&bake_write)]);
         let bake_statics = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
             label: Some("glass film noise"),
             layout: Some(&bake_layout),
@@ -472,12 +343,12 @@ impl Pass {
             compilation_options: Default::default(),
             cache: None,
         });
-        let instances = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("glass drops"),
-            size: (FIRST_CAPACITY * std::mem::size_of::<Drop>()) as u64,
-            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let instances = gpu_util::buffer(
+            device,
+            "glass drops",
+            (FIRST_CAPACITY * std::mem::size_of::<Drop>()) as u64,
+            wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+        );
         Pass {
             pipelines,
             beads,

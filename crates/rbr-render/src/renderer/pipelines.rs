@@ -3,9 +3,8 @@
 use super::sun_mask::NORMALS;
 use super::textures::{lit_class, DrawFeatures};
 use super::uniforms::frame_index;
-use super::DEPTH_FORMAT;
 use crate::coords::FRONT_FACE;
-use crate::gpu_util::{FILTERING, UNIFORM};
+use crate::gpu_util::{self, COMPARISON, DEPTH_ARRAY, FILTERING, STORAGE, UNIFORM};
 use crate::stage::{DrawState, Layer, Vertex};
 use std::collections::HashMap;
 use std::sync::{mpsc, Arc, Mutex, OnceLock};
@@ -353,28 +352,11 @@ impl Context {
     }
 
     fn create_pipeline(&self, key: PipelineKey) -> wgpu::RenderPipeline {
-        let (entry, depth_write, depth_compare, alpha_test, write_mask) = match key.pass {
-            DrawPass::Main => (
-                SHADING,
-                key.depth_write,
-                wgpu::CompareFunction::Greater,
-                key.alpha_test,
-                alpha_writes(key.lit != 0 && key.blend),
-            ),
-            DrawPass::CarMain => (
-                SHADING,
-                key.depth_write,
-                wgpu::CompareFunction::Greater,
-                key.alpha_test,
-                alpha_writes(key.lit != 0 && key.blend),
-            ),
-            DrawPass::DepthPrepass => {
-                ("fs_prepass", true, wgpu::CompareFunction::Greater, key.alpha_test, wgpu::ColorWrites::COLOR)
-            }
-            DrawPass::AfterPrepass => {
-                let write_mask = alpha_writes(key.lit != 0 && key.blend);
-                (SHADING, false, wgpu::CompareFunction::Equal, key.alpha_test, write_mask)
-            }
+        let writes = alpha_writes(key.lit != 0 && key.blend);
+        let (entry, depth_write, depth_compare, write_mask) = match key.pass {
+            DrawPass::Main | DrawPass::CarMain => (SHADING, key.depth_write, wgpu::CompareFunction::Greater, writes),
+            DrawPass::DepthPrepass => ("fs_prepass", true, wgpu::CompareFunction::Greater, wgpu::ColorWrites::COLOR),
+            DrawPass::AfterPrepass => (SHADING, false, wgpu::CompareFunction::Equal, writes),
         };
         // The backdrop lays its depth over what lies farther (`Renderer::draw_scene`); a sky dome, drawn at depth 0, where
         // the depth is still the clear one.
@@ -412,14 +394,11 @@ impl Context {
                 ..Default::default()
             },
             depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH_FORMAT,
-                depth_write_enabled: Some(depth_write),
-                depth_compare: Some(depth_compare),
-                stencil: Default::default(),
                 bias: wgpu::DepthBiasState {
                     constant: if key.pass == DrawPass::DepthPrepass && key.lit != 0 { PREPASS_BIAS } else { 0 },
                     ..Default::default()
                 },
+                ..gpu_util::depth_state(depth_write, depth_compare)
             }),
             multisample: Default::default(),
             fragment: Some(wgpu::FragmentState {
@@ -427,7 +406,7 @@ impl Context {
                 entry_point: Some(entry),
                 compilation_options: wgpu::PipelineCompilationOptions {
                     constants: &[
-                        ("ALPHA_TEST", f64::from(u8::from(alpha_test))),
+                        ("ALPHA_TEST", f64::from(u8::from(key.alpha_test))),
                         ("CABIN", f64::from(u8::from(key.lit != 0))),
                         ("GRASS", f64::from(u8::from(self.grass))),
                         ("DEBUG_VIEW", f64::from(self.debug_view)),
@@ -491,13 +470,7 @@ impl Context {
                 buffers: &[],
             },
             primitive: Default::default(),
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH_FORMAT,
-                depth_write_enabled: Some(false),
-                depth_compare: Some(wgpu::CompareFunction::Equal),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
+            depth_stencil: Some(gpu_util::depth_state(false, wgpu::CompareFunction::Equal)),
             multisample: Default::default(),
             fragment: Some(wgpu::FragmentState {
                 module: &self.shader,
@@ -524,11 +497,8 @@ impl Context {
             },
             primitive: Default::default(),
             depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH_FORMAT,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::Less),
-                stencil: Default::default(),
                 bias: wgpu::DepthBiasState { constant: 0, slope_scale: 2.0, clamp: 0.0 },
+                ..gpu_util::depth_state(true, wgpu::CompareFunction::Less)
             }),
             multisample: Default::default(),
             fragment: None,
@@ -542,202 +512,54 @@ impl Context {
 /// and its sampler, the sun's cascades), the car shadow map draws' (the frame uniform alone), and the draws' own
 /// ([`bind_group`](super::textures::bind_group)).
 pub(super) fn layouts(device: &wgpu::Device) -> [wgpu::BindGroupLayout; 3] {
-    let frame_entry = wgpu::BindGroupLayoutEntry {
-        binding: 0,
-        visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-        ty: UNIFORM,
-        count: None,
-    };
+    let frame_entry = gpu_util::entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT, UNIFORM);
     let frame_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("frame"),
         entries: &[
             frame_entry,
-            texture_entry(
-                1,
-                wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Depth,
-                    view_dimension: wgpu::TextureViewDimension::D2Array,
-                    multisampled: false,
-                },
-            ),
+            texture_entry(1, DEPTH_ARRAY),
             // The comparison sampler and the sun's cascades are read by the vertex stage too (the cabin's shade,
             // `cabin_shade` in `cabin.wgsl`).
-            wgpu::BindGroupLayoutEntry {
-                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                ..texture_entry(2, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison))
-            },
-            texture_entry(
-                3,
-                wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: wgpu::TextureViewDimension::Cube,
-                    multisampled: false,
-                },
-            ),
+            gpu_util::entry(2, wgpu::ShaderStages::VERTEX_FRAGMENT, COMPARISON),
+            texture_entry(3, gpu_util::sampled(wgpu::TextureViewDimension::Cube)),
             texture_entry(4, FILTERING),
-            wgpu::BindGroupLayoutEntry {
-                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                ..texture_entry(
-                    5,
-                    wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Depth,
-                        view_dimension: wgpu::TextureViewDimension::D2Array,
-                        multisampled: false,
-                    },
-                )
-            },
+            gpu_util::entry(5, wgpu::ShaderStages::VERTEX_FRAGMENT, DEPTH_ARRAY),
             // The physically based sky's tables (`sky_lut.wgsl`): the sky view, the aerial table, the sky cube and the
             // sky's light.
             texture_entry(6, TEXTURE),
-            texture_entry(
-                8,
-                wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: wgpu::TextureViewDimension::D3,
-                    multisampled: false,
-                },
-            ),
-            texture_entry(
-                9,
-                wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: wgpu::TextureViewDimension::Cube,
-                    multisampled: false,
-                },
-            ),
-            texture_entry(
-                10,
-                wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Storage { read_only: true },
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-            ), // The surroundings cube (`Reflection::surroundings`).
-            texture_entry(
-                11,
-                wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: wgpu::TextureViewDimension::Cube,
-                    multisampled: false,
-                },
-            ),
+            texture_entry(8, gpu_util::sampled(wgpu::TextureViewDimension::D3)),
+            texture_entry(9, gpu_util::sampled(wgpu::TextureViewDimension::Cube)),
+            texture_entry(10, STORAGE),
+            // The surroundings cube (`Reflection::surroundings`).
+            texture_entry(11, gpu_util::sampled(wgpu::TextureViewDimension::Cube)),
             // The mirrors' images and views (`mirrors.wgsl`).
-            texture_entry(
-                12,
-                wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: wgpu::TextureViewDimension::D2Array,
-                    multisampled: false,
-                },
-            ),
+            texture_entry(12, gpu_util::sampled(wgpu::TextureViewDimension::D2Array)),
             texture_entry(13, UNIFORM),
             // The ground's light seen from above and each grid cell's tile (`renderer::bounce::Ground`).
-            texture_entry(
-                14,
-                wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: wgpu::TextureViewDimension::D2Array,
-                    multisampled: false,
-                },
-            ),
-            texture_entry(
-                15,
-                wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Storage { read_only: true },
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-            ),
+            texture_entry(14, gpu_util::sampled(wgpu::TextureViewDimension::D2Array)),
+            texture_entry(15, STORAGE),
             // The reflection probes and their grid (`renderer::probes`).
-            texture_entry(
-                16,
-                wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: wgpu::TextureViewDimension::CubeArray,
-                    multisampled: false,
-                },
-            ),
-            texture_entry(
-                17,
-                wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Storage { read_only: true },
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-            ),
+            texture_entry(16, gpu_util::sampled(wgpu::TextureViewDimension::CubeArray)),
+            texture_entry(17, STORAGE),
             // The car's shadow map's depth range per block (`renderer::shadows::ShadowRange`).
-            texture_entry(
-                18,
-                wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                    view_dimension: wgpu::TextureViewDimension::D2Array,
-                    multisampled: false,
-                },
-            ),
+            texture_entry(18, gpu_util::unfiltered(wgpu::TextureViewDimension::D2Array)),
             // The volumetric clouds' shadow map and its sampler (`renderer::cloud_volume`, `cloud_shadow` in
             // `cloud_volume.wgsl`): read by the vertex stage (`vs_clouded`), so both stages may see them.
-            wgpu::BindGroupLayoutEntry {
-                binding: 19,
-                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                ty: TEXTURE,
-                count: None,
-            },
-            wgpu::BindGroupLayoutEntry {
-                binding: 20,
-                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                ty: FILTERING,
-                count: None,
-            },
+            gpu_util::entry(19, wgpu::ShaderStages::VERTEX_FRAGMENT, TEXTURE),
+            gpu_util::entry(20, wgpu::ShaderStages::VERTEX_FRAGMENT, FILTERING),
             // The instanced meshes' baked ambient, a record per placed vertex, and their crowns, one per placement
             // (`renderer::placed`).
-            wgpu::BindGroupLayoutEntry {
-                binding: 21,
-                visibility: wgpu::ShaderStages::VERTEX,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Storage { read_only: true },
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-                count: None,
-            },
-            wgpu::BindGroupLayoutEntry {
-                binding: 22,
-                visibility: wgpu::ShaderStages::VERTEX,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Storage { read_only: true },
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-                count: None,
-            },
+            gpu_util::entry(21, wgpu::ShaderStages::VERTEX, STORAGE),
+            gpu_util::entry(22, wgpu::ShaderStages::VERTEX, STORAGE),
             // The road surfaces' relief tiles (`crate::relief`, `relief` in `terrain_detail.wgsl`).
-            texture_entry(
-                23,
-                wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: wgpu::TextureViewDimension::D2Array,
-                    multisampled: false,
-                },
-            ),
+            texture_entry(23, gpu_util::sampled(wgpu::TextureViewDimension::D2Array)),
             // The car's shadow and contact on the ground about it (`renderer::car_ground`); the vertex stage's light
             // takes the bounce too.
-            wgpu::BindGroupLayoutEntry {
-                binding: 24,
-                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                ty: TEXTURE,
-                count: None,
-            },
+            gpu_util::entry(24, wgpu::ShaderStages::VERTEX_FRAGMENT, TEXTURE),
             // The cabin's window light that is the same for every face (`renderer::cabin_lights`).
             texture_entry(25, super::cabin_lights::BINDING),
             // The stage's water map (`renderer::water_map`).
-            texture_entry(
-                26,
-                wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Storage { read_only: true },
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-            ),
+            texture_entry(26, STORAGE),
         ],
     });
     let shadow_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -751,7 +573,7 @@ pub(super) fn layouts(device: &wgpu::Device) -> [wgpu::BindGroupLayout; 3] {
             texture_entry(1, TEXTURE),
             texture_entry(2, FILTERING),
             // The mode is read by the vertex stage too (the sun's cascades leave out the grass, `vs_sun`).
-            wgpu::BindGroupLayoutEntry { visibility: wgpu::ShaderStages::VERTEX_FRAGMENT, ..texture_entry(3, UNIFORM) },
+            gpu_util::entry(3, wgpu::ShaderStages::VERTEX_FRAGMENT, UNIFORM),
             texture_entry(4, TEXTURE),
             texture_entry(5, TEXTURE),
             texture_entry(6, TEXTURE),
@@ -770,11 +592,7 @@ pub(super) fn layouts(device: &wgpu::Device) -> [wgpu::BindGroupLayout; 3] {
 }
 
 /// A filterable float 2D texture binding.
-pub(crate) const TEXTURE: wgpu::BindingType = wgpu::BindingType::Texture {
-    sample_type: wgpu::TextureSampleType::Float { filterable: true },
-    view_dimension: wgpu::TextureViewDimension::D2,
-    multisampled: false,
-};
+pub(crate) const TEXTURE: wgpu::BindingType = gpu_util::sampled(wgpu::TextureViewDimension::D2);
 
 /// A binding of `ty` that the fragment stage reads.
 pub(crate) fn texture_entry(binding: u32, ty: wgpu::BindingType) -> wgpu::BindGroupLayoutEntry {

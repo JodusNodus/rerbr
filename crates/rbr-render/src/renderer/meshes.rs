@@ -5,6 +5,7 @@ use super::pipelines::{Pipe, PipelineKey};
 use super::textures::BindKey;
 use super::Renderer;
 use crate::coords::{interactive_pose_matrix, physics_pose_to_stage};
+use crate::gpu_util;
 use crate::stage::{Bounds, InteractivePose, Layer, Lod, Mesh, Vertex};
 use crate::visibility;
 use bytemuck::cast_slice;
@@ -60,16 +61,32 @@ pub(super) struct GpuMesh {
     pub(super) far: bool,
 }
 
-/// [`GpuMesh::shade`], [`GpuMesh::close`] and [`GpuMesh::far`] over `draws`.
-pub(super) fn mesh_flags(draws: &[GpuDraw]) -> (bool, bool, bool) {
-    (
-        draws.iter().any(|draw| draw.bind.shade.is_some()),
-        draws.iter().all(|draw| draw.lod == Lod::Close),
-        draws.iter().any(|draw| draw.lod == Lod::Far),
-    )
-}
-
 impl GpuMesh {
+    /// A visible mesh of `draws` at `slot`, a still one of the stage's without bounds.
+    pub(super) fn new(layer: Layer, slot: MeshSlot, draws: Vec<GpuDraw>) -> GpuMesh {
+        GpuMesh {
+            bounds: None,
+            cell: None,
+            visible: true,
+            outside: None,
+            layer,
+            slot,
+            interactive: None,
+            in_car: None,
+            part: 0,
+            car: false,
+            sky_dome: false,
+            backdrop_bounds: None,
+            cull_bounds: None,
+            sun_cascades: true,
+            instances: None,
+            shade: draws.iter().any(|draw| draw.bind.shade.is_some()),
+            close: draws.iter().all(|draw| draw.lod == Lod::Close),
+            far: draws.iter().any(|draw| draw.lod == Lod::Far),
+            draws,
+        }
+    }
+
     /// Its draws' instance index (`placed` in `shader.wgsl`): bit 0 set when kept in the car's model space, and above
     /// bit 1 its part's slot plus 1 ([`GpuMesh::part`]).
     pub(super) fn instance(&self) -> u32 {
@@ -518,12 +535,12 @@ impl Renderer {
         let size = size_of::<Vertex>() as u64;
         let mut encoder =
             self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("grass light") });
-        let readback = self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("grass light"),
-            size: (part.end - part.start).max(1) * size,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
+        let readback = gpu_util::buffer(
+            &self.device,
+            "grass light",
+            (part.end - part.start).max(1) * size,
+            wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        );
         for (gpu, (span, first)) in read {
             let (low, high) = (part.start.max(*first), part.end.min(first + span.len() as u64));
             if low >= high {

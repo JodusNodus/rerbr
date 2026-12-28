@@ -427,13 +427,7 @@ pub(super) fn shadow_map(
             ..Default::default()
         })
     });
-    let shadow_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-        label: Some("car shadow"),
-        mag_filter: wgpu::FilterMode::Linear,
-        min_filter: wgpu::FilterMode::Linear,
-        compare: Some(wgpu::CompareFunction::LessEqual),
-        ..Default::default()
-    });
+    let shadow_sampler = gpu_util::shadow_sampler(device, "car shadow");
     (shadow_view, shadow_layers, shadow_sampler)
 }
 

@@ -15,8 +15,9 @@ rbr-recomp `rust/rbr-render/README.md`, `notes/visual-enhancements.md`.
 - macOS (Metal) and Linux (Vulkan), portable code. `shader_check.rs` validates every WGSL module and override set
   through naga to SPIR-V as wgpu's Vulkan backend does. Reversed-edge `smoothstep` is undefined on Metal.
 - The passes make their wgpu objects through `gpu_util` (2026-11-25): full-screen pipelines and passes, 2-D targets,
-  the linear clamped sampler, uniform buffers, compute pipelines, bind groups and layouts numbered from 0; a pass that
-  differs (depth, vertex buffers, sparse bindings, arrays, mips) keeps the long form. 31 files, net -777 lines; the 37
+  the linear clamped and the shadow maps' samplers, buffers, compute pipelines, pipeline layouts, depth states, the
+  binding types, bind groups and layouts numbered from 0; a pass that differs (depth, vertex buffers, sparse bindings,
+  arrays, mips) keeps the long form around them. 31 files, net -777 lines; the 37
   reference shots byte-identical.
 - WGSL the shaders share is a file joined in front of theirs (`concat!(include_str!(..))`): `colour.wgsl` (the
   luminance weights, the plain 2.2 power), `froxels.wgsl` (the fog volume's depth slices), `vertex_words.wgsl` (the

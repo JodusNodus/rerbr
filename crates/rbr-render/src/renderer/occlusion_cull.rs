@@ -117,19 +117,19 @@ impl OcclusionCull {
         let module = gpu_util::shader(device, "occlusion cull", SHADER);
         let pipeline = |entry| gpu_util::compute_pipeline(device, "occlusion cull", &module, entry);
         let (down, halve, cull) = (pipeline("cs_down"), pipeline("cs_halve"), pipeline("cs_cull"));
-        let boxes = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("occlusion boxes"),
-            size: (SCENE_ARGS * size_of::<CullBox>()) as u64,
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let boxes = gpu_util::buffer(
+            device,
+            "occlusion boxes",
+            (SCENE_ARGS * size_of::<CullBox>()) as u64,
+            wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+        );
         let params = gpu_util::uniform_buffer(device, "occlusion cull", size_of::<Params>());
-        let counters = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("occlusion counters"),
-            size: 8,
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
-            mapped_at_creation: false,
-        });
+        let counters = gpu_util::buffer(
+            device,
+            "occlusion counters",
+            8,
+            wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
+        );
         let mut occ = OcclusionCull {
             down,
             halve,
@@ -280,12 +280,12 @@ impl OcclusionCull {
 
     /// Records the counters' copy into a fresh readback held for [`print_stats`](OcclusionCull::print_stats).
     pub(super) fn record_stats_copy(&self, device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder) {
-        let readback = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("occlusion counters readback"),
-            size: 8,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
+        let readback = gpu_util::buffer(
+            device,
+            "occlusion counters readback",
+            8,
+            wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        );
         encoder.copy_buffer_to_buffer(&self.counters, 0, &readback, 0, 8);
         *self.pending.borrow_mut() = Some(readback);
     }

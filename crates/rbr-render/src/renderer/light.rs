@@ -3,6 +3,7 @@
 //! luminance the eye was adapted to, the day's sun and sky in lux and the sun's elevation.
 
 use super::{ReadbackError, Renderer};
+use crate::gpu_util;
 use std::fmt::Write as _;
 use std::io::Write as _;
 use std::path::Path;
@@ -30,12 +31,12 @@ impl Renderer {
     /// Reads back the light of the last frame drawn (waiting for the GPU).
     pub fn light(&self) -> Result<Light, ReadbackError> {
         let (scene, exposure, pre_exposure) = self.post.shown_light();
-        let readback = self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("exposure readback"),
-            size: 8,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
+        let readback = gpu_util::buffer(
+            &self.device,
+            "exposure readback",
+            8,
+            wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        );
         let mut encoder = self.device.create_command_encoder(&Default::default());
         encoder.copy_buffer_to_buffer(exposure, 0, &readback, 0, 8);
         let texels = self.read_back(encoder, scene)?;

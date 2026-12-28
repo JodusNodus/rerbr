@@ -85,12 +85,7 @@ pub(super) struct Skinning {
 impl Skinning {
     pub(super) fn new(device: &wgpu::Device) -> Skinning {
         let shader = gpu_util::shader(device, "skinning", SHADER);
-        let none = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("skinning: no previous positions"),
-            size: 16,
-            usage: wgpu::BufferUsages::STORAGE,
-            mapped_at_creation: false,
-        });
+        let none = gpu_util::buffer(device, "skinning: no previous positions", 16, wgpu::BufferUsages::STORAGE);
         Skinning {
             pipeline: gpu_util::compute_pipeline(device, "skinning", &shader, "skin"),
             none,
@@ -195,12 +190,12 @@ impl Renderer {
             return;
         };
         let storage = |label: &str, size: usize| {
-            self.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some(label),
-                size: size.max(16) as u64,
-                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            })
+            gpu_util::buffer(
+                &self.device,
+                label,
+                size.max(16) as u64,
+                wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            )
         };
         let skinned = Skinned {
             count: rest.len() as u32,

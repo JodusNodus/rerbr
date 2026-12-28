@@ -1,11 +1,20 @@
 //! Shorthands for the wgpu objects the passes make alike (ours): full-screen pipelines and passes, 2-D targets, the
-//! linear clamped sampler, uniform buffers, and bind groups and their layouts numbered in order. Each makes what the
-//! long form did; a pass that differs (depth, blending per target, vertex buffers) keeps the long form.
+//! linear and the shadow maps' samplers, buffers, binding types, and bind groups and their layouts numbered in order.
+//! Each makes what the long form would; a pipeline that differs (depth, blending per target, vertex buffers) keeps the
+//! long form around them.
 
-/// A uniform buffer binding, for [`texture_entry`](crate::renderer::texture_entry) and [`layout`].
+use crate::renderer::{texture_entry, DEPTH_FORMAT};
+
+/// A uniform buffer binding, for [`texture_entry`] and [`layout`].
 pub(crate) const UNIFORM: wgpu::BindingType = wgpu::BindingType::Buffer {
     ty: wgpu::BufferBindingType::Uniform,
     has_dynamic_offset: false,
+    min_binding_size: None,
+};
+/// A uniform buffer binding whose offset each draw or dispatch gives.
+pub(crate) const UNIFORM_OFFSET: wgpu::BindingType = wgpu::BindingType::Buffer {
+    ty: wgpu::BufferBindingType::Uniform,
+    has_dynamic_offset: true,
     min_binding_size: None,
 };
 /// A read-only storage buffer binding.
@@ -14,13 +23,47 @@ pub(crate) const STORAGE: wgpu::BindingType = wgpu::BindingType::Buffer {
     has_dynamic_offset: false,
     min_binding_size: None,
 };
+/// A storage buffer binding the shader writes.
+pub(crate) const STORAGE_WRITE: wgpu::BindingType = wgpu::BindingType::Buffer {
+    ty: wgpu::BufferBindingType::Storage { read_only: false },
+    has_dynamic_offset: false,
+    min_binding_size: None,
+};
 /// A filtering sampler binding.
 pub(crate) const FILTERING: wgpu::BindingType = wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering);
+/// A comparison sampler binding ([`shadow_sampler`]).
+pub(crate) const COMPARISON: wgpu::BindingType = wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison);
+/// The binding of a shadow map's layers.
+pub(crate) const DEPTH_ARRAY: wgpu::BindingType = wgpu::BindingType::Texture {
+    sample_type: wgpu::TextureSampleType::Depth,
+    view_dimension: wgpu::TextureViewDimension::D2Array,
+    multisampled: false,
+};
+
+/// A float texture binding of `view_dimension` read with filtering.
+pub(crate) const fn sampled(view_dimension: wgpu::TextureViewDimension) -> wgpu::BindingType {
+    let sample_type = wgpu::TextureSampleType::Float { filterable: true };
+    wgpu::BindingType::Texture { sample_type, view_dimension, multisampled: false }
+}
+
+/// A float texture binding of `view_dimension` read without filtering.
+pub(crate) const fn unfiltered(view_dimension: wgpu::TextureViewDimension) -> wgpu::BindingType {
+    let sample_type = wgpu::TextureSampleType::Float { filterable: false };
+    wgpu::BindingType::Texture { sample_type, view_dimension, multisampled: false }
+}
+
+/// A binding of `ty` that the stages `visibility` read ([`texture_entry`] for the fragment stage alone).
+pub(crate) const fn entry(
+    binding: u32,
+    visibility: wgpu::ShaderStages,
+    ty: wgpu::BindingType,
+) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry { binding, visibility, ty, count: None }
+}
 
 /// A bind group layout of `types`, binding `i` the `i`th, all read by the fragment stage.
 pub(crate) fn layout(device: &wgpu::Device, label: &str, types: &[wgpu::BindingType]) -> wgpu::BindGroupLayout {
-    let entries: Vec<_> =
-        types.iter().enumerate().map(|(i, &ty)| crate::renderer::texture_entry(i as u32, ty)).collect();
+    let entries: Vec<_> = types.iter().enumerate().map(|(i, &ty)| texture_entry(i as u32, ty)).collect();
     device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some(label), entries: &entries })
 }
 
@@ -39,6 +82,30 @@ pub(crate) fn bind_group(
     device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(label), layout, entries: &entries })
 }
 
+/// A pipeline layout of `groups`, group `i` the `i`th.
+pub(crate) fn pipeline_layout(
+    device: &wgpu::Device,
+    label: &str,
+    groups: &[Option<&wgpu::BindGroupLayout>],
+) -> wgpu::PipelineLayout {
+    device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some(label),
+        bind_group_layouts: groups,
+        immediate_size: 0,
+    })
+}
+
+/// The state of a pipeline that tests the frame's depth by `compare` and writes it or not, with no bias.
+pub(crate) fn depth_state(write: bool, compare: wgpu::CompareFunction) -> wgpu::DepthStencilState {
+    wgpu::DepthStencilState {
+        format: DEPTH_FORMAT,
+        depth_write_enabled: Some(write),
+        depth_compare: Some(compare),
+        stencil: Default::default(),
+        bias: Default::default(),
+    }
+}
+
 /// A pipeline drawing a full-screen triangle (no vertex buffers, no depth): `module`'s `vertex` and `fragment` entry
 /// points over `layouts`, into `targets`, with the fragment stage's override `constants`.
 pub(crate) fn full_screen_pipeline(
@@ -53,11 +120,7 @@ pub(crate) fn full_screen_pipeline(
     let layouts: Vec<_> = layouts.iter().copied().map(Some).collect();
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some(label),
-        layout: Some(&device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some(label),
-            bind_group_layouts: &layouts,
-            immediate_size: 0,
-        })),
+        layout: Some(&pipeline_layout(device, label, &layouts)),
         vertex: wgpu::VertexState {
             module,
             entry_point: Some(vertex),
@@ -137,14 +200,25 @@ pub(crate) fn linear_clamp(device: &wgpu::Device, label: &str) -> wgpu::Sampler 
     })
 }
 
+/// The sampler the shadow maps are read with: linear, clamped to the edge, passing what is no farther than the map.
+pub(crate) fn shadow_sampler(device: &wgpu::Device, label: &str) -> wgpu::Sampler {
+    device.create_sampler(&wgpu::SamplerDescriptor {
+        label: Some(label),
+        mag_filter: wgpu::FilterMode::Linear,
+        min_filter: wgpu::FilterMode::Linear,
+        compare: Some(wgpu::CompareFunction::LessEqual),
+        ..Default::default()
+    })
+}
+
+/// A buffer of `size` bytes for `usage`, zeroed.
+pub(crate) fn buffer(device: &wgpu::Device, label: &str, size: u64, usage: wgpu::BufferUsages) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size, usage, mapped_at_creation: false })
+}
+
 /// A uniform buffer of `size` bytes the queue writes.
 pub(crate) fn uniform_buffer(device: &wgpu::Device, label: &str, size: usize) -> wgpu::Buffer {
-    device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some(label),
-        size: size as u64,
-        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    })
+    buffer(device, label, size as u64, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST)
 }
 
 /// A pass drawing into `view` alone, first loading it with `load`.

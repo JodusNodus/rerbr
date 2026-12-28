@@ -13,6 +13,7 @@
 
 use super::meshes::{GpuDraw, GpuMesh, MeshBuffers, MeshSlot, Packing};
 use crate::foliage;
+use crate::gpu_util;
 use crate::parallel::in_parallel;
 use crate::relight::Ground;
 use crate::stage::placed::{Group, Instance, Placed};
@@ -293,12 +294,12 @@ impl Storage {
             eprintln!("instanced: {} models, {exact_count} exact; {records} ambient records", exact.len());
         }
         let buffer = |label, count: usize, size: usize| {
-            device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some(label),
-                size: (count.max(1) * size) as u64,
-                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            })
+            gpu_util::buffer(
+                device,
+                label,
+                (count.max(1) * size) as u64,
+                wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            )
         };
         Storage {
             records: buffer("instanced ambient", if bakes { record_count(placed, &exact) } else { 0 }, 16),
@@ -395,28 +396,14 @@ impl Models {
     /// The mesh of `group` with its `draws` (of its model's indices at [`Models::first_index`]): its slot is in the
     /// model packs, to be moved on by [`Models::finish`].
     pub(super) fn mesh(&self, group: &Group, draws: Vec<GpuDraw>) -> GpuMesh {
-        let (shade, close, far) = super::meshes::mesh_flags(&draws);
         let b = |b: crate::stage::Bounds| (b.center, b.half_extent);
         GpuMesh {
             bounds: Some(b(group.bounds)),
             cell: group.cell.map(b),
-            visible: true,
-            outside: None,
-            layer: group.layer,
-            slot: self.at[group.model].0,
-            draws,
-            interactive: None,
-            in_car: None,
-            part: 0,
-            car: false,
-            sky_dome: false,
-            backdrop_bounds: None,
             cull_bounds: Some(b(group.cull)),
             sun_cascades: group.sun_cascades,
             instances: Some(group.instances.clone()),
-            shade,
-            close,
-            far,
+            ..GpuMesh::new(group.layer, self.at[group.model].0, draws)
         }
     }
 
@@ -510,12 +497,12 @@ fn record(v: &Vertex) -> [u32; 4] {
 /// The first `count` vertices of `buffer`, read back; `None` when the read fails.
 fn read_vertices(device: &wgpu::Device, queue: &wgpu::Queue, buffer: &wgpu::Buffer, count: u64) -> Option<Vec<Vertex>> {
     let size = count.max(1) * size_of::<Vertex>() as u64;
-    let readback = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("instanced ambient"),
+    let readback = gpu_util::buffer(
+        device,
+        "instanced ambient",
         size,
-        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-        mapped_at_creation: false,
-    });
+        wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+    );
     let mut encoder = device.create_command_encoder(&Default::default());
     encoder.copy_buffer_to_buffer(buffer, 0, &readback, 0, size);
     queue.submit([encoder.finish()]);

@@ -10,7 +10,7 @@ use bytemuck::{Pod, Zeroable};
 use wgpu::util::DeviceExt;
 
 use super::sim::{Billboard, Birth, Facing, PoolGpu, Step, Work};
-use crate::gpu_util;
+use crate::gpu_util::{self, STORAGE, STORAGE_WRITE, UNIFORM, UNIFORM_OFFSET};
 use crate::uploads::Uploads;
 
 const SHADER: &str = include_str!("particles_sim.wgsl");
@@ -45,29 +45,8 @@ struct SortBlock {
     pad: [u32; 62],
 }
 
-fn storage(read_only: bool) -> wgpu::BindingType {
-    wgpu::BindingType::Buffer {
-        ty: wgpu::BufferBindingType::Storage { read_only },
-        has_dynamic_offset: false,
-        min_binding_size: None,
-    }
-}
-
-fn uniform(dynamic: bool) -> wgpu::BindingType {
-    wgpu::BindingType::Buffer {
-        ty: wgpu::BufferBindingType::Uniform,
-        has_dynamic_offset: dynamic,
-        min_binding_size: None,
-    }
-}
-
 fn buffer(device: &wgpu::Device, label: &str, size: u64, usage: wgpu::BufferUsages) -> wgpu::Buffer {
-    device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some(label),
-        size: size.max(16),
-        usage,
-        mapped_at_creation: false,
-    })
+    gpu_util::buffer(device, label, size.max(16), usage)
 }
 
 /// The first `size` bytes of `buffer`, as a dynamic uniform binds them.
@@ -159,35 +138,26 @@ pub struct Compute {
 impl Compute {
     pub fn new(device: &wgpu::Device) -> Compute {
         let entries = [
-            storage(true),
-            storage(false),
-            storage(true),
-            storage(true),
-            uniform(false),
-            storage(false),
-            storage(false),
-            storage(false),
-            uniform(true),
+            STORAGE,
+            STORAGE_WRITE,
+            STORAGE,
+            STORAGE,
+            UNIFORM,
+            STORAGE_WRITE,
+            STORAGE_WRITE,
+            STORAGE_WRITE,
+            UNIFORM_OFFSET,
         ];
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("particle compute"),
             entries: &entries
                 .iter()
                 .enumerate()
-                .map(|(i, &ty)| wgpu::BindGroupLayoutEntry {
-                    binding: i as u32,
-                    visibility: wgpu::ShaderStages::COMPUTE,
-                    ty,
-                    count: None,
-                })
+                .map(|(i, &ty)| gpu_util::entry(i as u32, wgpu::ShaderStages::COMPUTE, ty))
                 .collect::<Vec<_>>(),
         });
         let module = gpu_util::shader(device, "particle compute", SHADER);
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("particle compute"),
-            bind_group_layouts: &[Some(&layout)],
-            immediate_size: 0,
-        });
+        let pipeline_layout = gpu_util::pipeline_layout(device, "particle compute", &[Some(&layout)]);
         let pipeline = |entry: &str| {
             device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some(entry),

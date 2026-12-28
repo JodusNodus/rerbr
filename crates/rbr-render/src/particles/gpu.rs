@@ -12,7 +12,8 @@ use glam::{Mat4, Vec3};
 use super::compute::Compute;
 use super::sim::{Facing, Work};
 use crate::atmosphere::Atmosphere;
-use crate::gpu_util;
+use crate::gpu_util::{self, FILTERING, STORAGE, UNIFORM};
+use crate::renderer::texture_entry;
 use crate::uploads::Uploads;
 
 /// Every sprite is resampled to this square, the size most of them have.
@@ -92,20 +93,6 @@ struct FrameUniform {
     fog_color: [f32; 4],
     fog_range: [f32; 4],
     light: [f32; 4],
-}
-
-/// A draw's read-only storage buffer at `binding`, for the vertex stage.
-fn storage_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
-    wgpu::BindGroupLayoutEntry {
-        binding,
-        visibility: wgpu::ShaderStages::VERTEX,
-        ty: wgpu::BindingType::Buffer {
-            ty: wgpu::BufferBindingType::Storage { read_only: true },
-            has_dynamic_offset: false,
-            min_binding_size: None,
-        },
-        count: None,
-    }
 }
 
 /// Ours: a particle takes the stage's ambient light and this much of its diffuse (sprites have no normal).
@@ -188,52 +175,20 @@ impl Pass {
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("particles"),
             entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2Array,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 2,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
+                gpu_util::entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT, UNIFORM),
+                texture_entry(1, gpu_util::sampled(wgpu::TextureViewDimension::D2Array)),
+                texture_entry(2, FILTERING),
                 // The billboards and their sorted keys.
-                storage_entry(3),
-                storage_entry(4),
+                gpu_util::entry(3, wgpu::ShaderStages::VERTEX, STORAGE),
+                gpu_util::entry(4, wgpu::ShaderStages::VERTEX, STORAGE),
             ],
         });
         let shader = gpu_util::shader(device, "particles", &source());
-        let premultiplied = wgpu::BlendComponent {
-            src_factor: wgpu::BlendFactor::One,
-            dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
-            operation: wgpu::BlendOperation::Add,
-        };
         let build = |lamps: bool, alpha: wgpu::BlendComponent| {
             let constants = [("LAMPS", f64::from(u8::from(lamps)))];
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("particles"),
-                layout: Some(&device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                    label: Some("particles"),
-                    bind_group_layouts: &[Some(&layout), Some(effects)],
-                    immediate_size: 0,
-                })),
+                layout: Some(&gpu_util::pipeline_layout(device, "particles", &[Some(&layout), Some(effects)])),
                 vertex: wgpu::VertexState {
                     module: &shader,
                     entry_point: Some("vs_main"),
@@ -249,7 +204,7 @@ impl Pass {
                     },
                     targets: &[Some(wgpu::ColorTargetState {
                         format,
-                        blend: Some(wgpu::BlendState { color: premultiplied, alpha }),
+                        blend: Some(wgpu::BlendState { color: wgpu::BlendComponent::OVER, alpha }),
                         write_mask: wgpu::ColorWrites::ALL,
                     })],
                 }),
@@ -259,10 +214,7 @@ impl Pass {
                 },
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: depth,
-                    depth_write_enabled: Some(false),
-                    depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
-                    stencil: Default::default(),
-                    bias: Default::default(),
+                    ..gpu_util::depth_state(false, wgpu::CompareFunction::GreaterEqual)
                 }),
                 multisample: Default::default(),
                 multiview_mask: None,
@@ -276,7 +228,7 @@ impl Pass {
             operation: wgpu::BlendOperation::Add,
         };
         let soft_with = |alpha| [false, true].map(|lamps| build(lamps, alpha));
-        let (soft, soft_reduced) = (soft_with(premultiplied), soft_with(transmitted));
+        let (soft, soft_reduced) = (soft_with(wgpu::BlendComponent::OVER), soft_with(transmitted));
         Pass { soft, soft_reduced, layout, group: None, uniform, sprites: view, sampler, compute: Compute::new(device) }
     }
 

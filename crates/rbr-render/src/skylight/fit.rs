@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::atmosphere::{Clouds, Rain};
+use crate::gpu_util;
 use std::fmt::Write;
 
 /// The distances the fit reads, metres.
@@ -32,12 +33,12 @@ fn half(bits: u16) -> f32 {
 /// The aerial table (`AERIAL_SIZE` cubed, Rgba16Float) read back.
 fn read_aerial(gpu: &crate::renderer::Gpu, table: &wgpu::TextureView) -> Vec<[f32; 4]> {
     let n = AERIAL_SIZE;
-    let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("aerial readback"),
-        size: u64::from(256 * n * n),
-        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
+    let buffer = gpu_util::buffer(
+        &gpu.device,
+        "aerial readback",
+        u64::from(256 * n * n),
+        wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+    );
     let mut encoder = gpu.device.create_command_encoder(&Default::default());
     encoder.copy_texture_to_buffer(
         table.texture().as_image_copy(),
@@ -209,12 +210,12 @@ fn volume_seam_probe() {
 /// The shown sky view (`SKY_VIEW_SIZE`, Rgba16Float) read back.
 fn read_shown(gpu: &crate::renderer::Gpu, sky: &SkyLight) -> Vec<[f32; 4]> {
     let (w, h) = SKY_VIEW_SIZE;
-    let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("shown readback"),
-        size: u64::from(w * 8 * h),
-        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
+    let buffer = gpu_util::buffer(
+        &gpu.device,
+        "shown readback",
+        u64::from(w * 8 * h),
+        wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+    );
     let mut encoder = gpu.device.create_command_encoder(&Default::default());
     encoder.copy_texture_to_buffer(
         sky.sky_view.texture().as_image_copy(),

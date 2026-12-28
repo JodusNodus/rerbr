@@ -4,7 +4,8 @@
 //! tap per ground point in place of both filters (up to 200 compares a point, twice a pixel of the car: 0.9 of the
 //! car's 1.7 ms in a 4K chase view, `notes/renderer.md` "GPU survey").
 
-use crate::gpu_util;
+use super::pipelines::texture_entry;
+use crate::gpu_util::{self, COMPARISON, DEPTH_ARRAY, UNIFORM};
 
 /// The square's side, metres (`CAR_GROUND_SPAN` in `shader.wgsl`): the car's half length and the bounce's 4 m reach.
 #[cfg(test)]
@@ -35,31 +36,13 @@ impl CarGround {
         frame: &wgpu::Buffer,
         (shadow, sampler, ranges): (&wgpu::TextureView, &wgpu::Sampler, &wgpu::TextureView),
     ) -> CarGround {
-        let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
-            binding,
-            visibility: wgpu::ShaderStages::FRAGMENT,
-            ty,
-            count: None,
-        };
-        let array = |sample_type| wgpu::BindingType::Texture {
-            sample_type,
-            view_dimension: wgpu::TextureViewDimension::D2Array,
-            multisampled: false,
-        };
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("car ground"),
             entries: &[
-                entry(
-                    0,
-                    wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                ),
-                entry(1, array(wgpu::TextureSampleType::Depth)),
-                entry(2, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison)),
-                entry(18, array(wgpu::TextureSampleType::Float { filterable: false })),
+                texture_entry(0, UNIFORM),
+                texture_entry(1, DEPTH_ARRAY),
+                texture_entry(2, COMPARISON),
+                texture_entry(18, gpu_util::unfiltered(wgpu::TextureViewDimension::D2Array)),
             ],
         });
         let pipeline = gpu_util::full_screen_pipeline(

@@ -5,10 +5,10 @@
 //! draw in a pass that reads the depth instead of writing it.
 
 use crate::atmosphere::Atmosphere;
-use crate::gpu_util::{self, UNIFORM};
+use crate::gpu_util::{self, COMPARISON, DEPTH_ARRAY, FILTERING, UNIFORM};
 use crate::particles::cabin::CabinMask;
 use crate::particles::Precipitation;
-use crate::renderer::{depth_binding, LampUniform, DEPTH_FORMAT, MAX_LAMPS, MAX_STREET};
+use crate::renderer::{depth_binding, LampUniform, MAX_LAMPS, MAX_STREET};
 use crate::sun::Cascades;
 use bytemuck::{bytes_of, Pod, Zeroable};
 use glam::{Mat4, Vec3};
@@ -110,144 +110,70 @@ impl Effects {
         sun_map: &wgpu::TextureView,
         volume: [wgpu::TextureView; 2],
     ) -> Effects {
-        let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
-            binding,
-            visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-            ty,
-            count: None,
-        };
-        let sampled = |dimension| wgpu::BindingType::Texture {
-            sample_type: wgpu::TextureSampleType::Float { filterable: true },
-            view_dimension: dimension,
-            multisampled: false,
-        };
+        let entry = |binding, ty| gpu_util::entry(binding, wgpu::ShaderStages::VERTEX_FRAGMENT, ty);
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("effects"),
             entries: &[
                 entry(0, UNIFORM),
                 entry(1, depth_binding()),
-                entry(
-                    2,
-                    wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Depth,
-                        view_dimension: wgpu::TextureViewDimension::D2Array,
-                        multisampled: false,
-                    },
-                ),
-                entry(3, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison)),
+                entry(2, DEPTH_ARRAY),
+                entry(3, COMPARISON),
                 // The froxel volume (`volumetrics`; the soft particles' pipelines read it).
-                entry(4, sampled(wgpu::TextureViewDimension::D3)),
-                entry(5, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering)),
+                entry(4, gpu_util::sampled(wgpu::TextureViewDimension::D3)),
+                entry(5, FILTERING),
             ],
         });
         let buffer = |label| gpu_util::uniform_buffer(device, label, size_of::<Uniform>());
         let uniform = buffer("effects");
         let reduced_uniform = buffer("reduced effects");
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("effects sun"),
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            compare: Some(wgpu::CompareFunction::LessEqual),
-            ..Default::default()
-        });
-        let linear = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("effects volume"),
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            ..Default::default()
-        });
+        let sampler = gpu_util::shadow_sampler(device, "effects sun");
+        let linear = gpu_util::linear_clamp(device, "effects volume");
         let group =
             volume.each_ref().map(|v| bind_group(device, &layout, &uniform, &sampler, &linear, depth, sun_map, v));
         let empty_layout = gpu_util::layout(device, "empty", &[]);
         let empty = gpu_util::bind_group(device, "empty", &empty_layout, &[]);
         let shader = gpu_util::shader(device, "rain", &rain_source());
-        let premultiplied = wgpu::BlendComponent {
-            src_factor: wgpu::BlendFactor::One,
-            dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
-            operation: wgpu::BlendOperation::Add,
-        };
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("rain"),
-            bind_group_layouts: &[Some(&empty_layout), Some(&layout)],
-            immediate_size: 0,
-        });
+        let pipeline_layout = gpu_util::pipeline_layout(device, "rain", &[Some(&empty_layout), Some(&layout)]);
         // The rain and the mist keep the analytic fog: only the soft particles sample the volume.
         let constants = [("NEAR_COUNT", f64::from(NEAR_COUNT))];
-        let rain = {
+        let pipeline = |label, (vertex, fragment), alpha, compare| {
             let options = wgpu::PipelineCompilationOptions { constants: &constants, ..Default::default() };
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("rain"),
+                label: Some(label),
                 layout: Some(&pipeline_layout),
                 vertex: wgpu::VertexState {
                     module: &shader,
-                    entry_point: Some("vs_rain"),
+                    entry_point: Some(vertex),
                     compilation_options: options.clone(),
                     buffers: &[],
                 },
                 fragment: Some(wgpu::FragmentState {
                     module: &shader,
-                    entry_point: Some("fs_rain"),
+                    entry_point: Some(fragment),
                     compilation_options: options,
                     targets: &[Some(wgpu::ColorTargetState {
                         format,
-                        blend: Some(wgpu::BlendState { color: premultiplied, alpha: premultiplied }),
+                        blend: Some(wgpu::BlendState { color: wgpu::BlendComponent::OVER, alpha }),
                         write_mask: wgpu::ColorWrites::ALL,
                     })],
                 }),
                 primitive: Default::default(),
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: DEPTH_FORMAT,
-                    depth_write_enabled: Some(false),
-                    depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
-                    stencil: Default::default(),
-                    bias: Default::default(),
-                }),
+                depth_stencil: Some(gpu_util::depth_state(false, compare)),
                 multisample: Default::default(),
                 multiview_mask: None,
                 cache: None,
             })
         };
-        let mist_with = |alpha: wgpu::BlendComponent| {
-            let options = wgpu::PipelineCompilationOptions { constants: &constants, ..Default::default() };
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("rain mist"),
-                layout: Some(&pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("vs_mist"),
-                    compilation_options: options.clone(),
-                    buffers: &[],
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some("fs_mist"),
-                    compilation_options: options,
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format,
-                        blend: Some(wgpu::BlendState { color: premultiplied, alpha }),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                primitive: Default::default(),
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: DEPTH_FORMAT,
-                    depth_write_enabled: Some(false),
-                    depth_compare: Some(wgpu::CompareFunction::Always),
-                    stencil: Default::default(),
-                    bias: Default::default(),
-                }),
-                multisample: Default::default(),
-                multiview_mask: None,
-                cache: None,
-            })
-        };
+        let over = wgpu::BlendComponent::OVER;
+        let rain = pipeline("rain", ("vs_rain", "fs_rain"), over, wgpu::CompareFunction::GreaterEqual);
+        let mist_with = |alpha| pipeline("rain mist", ("vs_mist", "fs_mist"), alpha, wgpu::CompareFunction::Always);
         // Into the particles' reduced target (`crate::particle_target`) the alpha keeps the transmittance.
         let transmitted = wgpu::BlendComponent {
             src_factor: wgpu::BlendFactor::Zero,
             dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
             operation: wgpu::BlendOperation::Add,
         };
-        let (mist, mist_reduced) = (mist_with(premultiplied), mist_with(transmitted));
+        let (mist, mist_reduced) = (mist_with(over), mist_with(transmitted));
         Effects {
             layout,
             uniform,
