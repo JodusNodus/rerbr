@@ -13,13 +13,15 @@ use crate::places::Source;
 const FOLLOW: f32 = 0.03;
 
 /// A road's or the air's bands: where each sits, Hz, and its width.
-const BANDS: [(f32, f32); 4] = [(75.0, 0.8), (220.0, 0.7), (700.0, 0.7), (2100.0, 0.8)];
+const BANDS: [(f32, f32); 4] = [(45.0, 0.6), (220.0, 0.7), (700.0, 0.7), (2100.0, 0.8)];
+/// The first band's skirt falls off faster from here, Hz, to leave the engine's notes alone.
+const RUMBLE: f32 = 110.0;
 /// The top falls off through the shell and the helmet.
 const TOP: f32 = 4200.0;
 /// The four wheels together at [`ROAD_SPEED`], by ground: dB in the mix per band.
-const TARMAC: [f32; 4] = [-34.0, -35.0, -37.0, -47.0];
-const LOOSE: [f32; 4] = [-20.0, -18.5, -25.0, -28.0];
-const SNOW: [f32; 4] = [-32.0, -23.0, -33.0, -40.0];
+const TARMAC: [f32; 4] = [-17.0, -35.0, -37.0, -47.0];
+const LOOSE: [f32; 4] = [-14.5, -18.5, -25.0, -28.0];
+const SNOW: [f32; 4] = [-20.0, -23.0, -33.0, -40.0];
 const ROAD_SPEED: f32 = 28.0;
 /// Each band rises with this power of the speed.
 const ROAD_POWER: [f32; 4] = [1.0, 1.3, 1.5, 1.8];
@@ -39,6 +41,7 @@ const AIR_POWER: f32 = 2.2;
 struct Hiss {
     noise: Noise,
     bands: [Biquad; 4],
+    rumble: Biquad,
     top: Biquad,
     gains: [Gain; 4],
     /// Each band's own wander.
@@ -50,6 +53,7 @@ impl Hiss {
         Hiss {
             noise: Noise(seed),
             bands: BANDS.map(|(hz, q)| Biquad::noise_band(rate, hz, q)),
+            rumble: Biquad::low_pass(rate, RUMBLE, 0.7),
             top: Biquad::low_pass(rate, TOP, 0.7),
             gains: Default::default(),
             patches: [0.0; 4],
@@ -60,12 +64,13 @@ impl Hiss {
         let x = self.noise.next();
         // A one-pole low-pass leaves noise at sqrt(k / 2) of its level.
         let wander = (6.0 / patch_k).sqrt();
-        let mut sum = 0.0;
-        for ((band, gain), patch) in self.bands.iter_mut().zip(&mut self.gains).zip(&mut self.patches) {
+        let mut out = [0.0; 4];
+        let bands = self.bands.iter_mut().zip(&mut self.gains).zip(&mut self.patches);
+        for (out, ((band, gain), patch)) in out.iter_mut().zip(bands) {
             *patch += (self.noise.next() * wander - *patch) * patch_k;
-            sum += band.run(x) * gain.next(k) * (PATCH * *patch).exp();
+            *out = band.run(x) * gain.next(k) * (PATCH * *patch).exp();
         }
-        self.top.run(sum)
+        self.rumble.run(out[0]) + self.top.run(out[1] + out[2] + out[3])
     }
 }
 

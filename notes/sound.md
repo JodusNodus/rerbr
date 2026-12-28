@@ -129,6 +129,9 @@ cars' road and wind too; the tyre loops added it again, as loud as the engine fr
   with a bank, so a wall did nothing to them. The same probe and taps, a wall within 5 m 11 dB under the engine and heard up to 2 kHz: beside
   Luceram's rock the echo is 12 to 17 dB under it, on Puy du Lac's open road 28 and less, on the wall's side. The level is reckoned from the
   6 m there and back; no recording tells what was beside the road.
+- The road rumbles under the engine's notes, on tarmac as on gravel (`cabin.rs` `BANDS`, `RUMBLE`). A microphone only takes low notes away, so the
+  clips with the most say what a cabin has (`bass.py`, `low.py`): the upper half of 30 has -15 to -5 dB of 177 Hz to 5.6 kHz at 31 Hz, -9 to
+  -1 at 63 Hz, noise between the engine's lines that hardly follows the revs. Ours had -20 and -14, now -8 and -6.
 - The cabin is round the driver (`mixer/around.rs`): the whole mix but the speech goes through five all-passes an ear, at notes 15 % apart, so the ears
   hear it in other phases from 500 Hz up. 13 cabins recorded in true stereo (`width.py`) have their two sides alike by 0.98 0.95 0.81 0.67 0.64
   0.61 0.55 in the octaves from 125 Hz; ours were 0.99 1.00 0.99 0.98 0.96 0.94 0.95, now 0.99 1.00 0.89 0.62 0.67 0.59 0.49. Each ear keeps
