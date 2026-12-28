@@ -116,6 +116,25 @@ pub struct GroundHit {
     pub water_depth: Option<f32>,
 }
 
+/// The place a tyre covers on the ground, about its hit.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Patch {
+    /// The way the wheel points along the ground, a unit vector of the world's x and y.
+    pub forward: [f32; 2],
+    /// Along and across that way, m.
+    pub length: f32,
+    pub width: f32,
+}
+
+/// The ground's detail finer than its mesh under a tyre, the mean over the tyre's [`Patch`].
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Bump {
+    /// How far it lifts the ground over the mesh, m, negative in a dip.
+    pub height: f32,
+    /// How fast it rises along the world's x and y, m per m.
+    pub slope: [f32; 2],
+}
+
 /// A wheel as the finder of what stands against it sees it, world: the tyre as a cylinder about its axle.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct WheelDisc {
@@ -257,11 +276,11 @@ pub trait WorldQuery {
         let _ = hit;
         self.surface(tag)
     }
-    /// How far the bumps of `hit`'s surface lift the ground there over the mesh, m, negative in a dip: detail finer than
-    /// the mesh, whose normal stands. A world without them gives none.
-    fn bump(&self, hit: &GroundHit) -> f32 {
-        let _ = hit;
-        0.0
+    /// The bumps of `hit`'s surface under a tyre's `patch` there: detail finer than the mesh, which `hit` leaves out. A
+    /// world without them gives none.
+    fn bump(&self, hit: &GroundHit, patch: &Patch) -> Bump {
+        let _ = (hit, patch);
+        Bump::default()
     }
     /// The ground mesh's triangles meeting the box `low..high` (world, m) into `out` (cleared first), each wound so
     /// that `(v2 - v0) × (v1 - v0)` points out of the ground: what the world's own contact finder reads. A world

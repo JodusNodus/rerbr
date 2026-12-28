@@ -191,9 +191,7 @@ pub fn rim_friction(surface: &Surface) -> f64 {
             RIM_FRICTION.get(class as usize).filter(|_| class <= 5).copied().unwrap_or(RIM_FRICTION[0])
         }
     };
-    let b = f64::from(surface.blend.clamp(0.0, 1.0));
-    let mu = of(0) * (1.0 - b) + of(1) * b;
-    mu * (1.0 - RIM_WET_LOSS * f64::from(surface.wetness.clamp(0.0, 1.0)))
+    surface.mean(|k| of(k) * (1.0 - RIM_WET_LOSS * f64::from(surface.wetness[k])))
 }
 
 #[cfg(test)]
@@ -244,7 +242,7 @@ mod tests {
 
     #[test]
     fn a_rim_grips_least_on_ice_and_less_wet() {
-        let surface = |class, wetness| Surface { class: [class; 2], wetness, ..Surface::default() };
+        let surface = |class, wetness| Surface { class: [class; 2], wetness: [wetness; 2], ..Surface::default() };
         assert!(rim_friction(&surface(2, 0.0)) > rim_friction(&surface(1, 0.0)));
         assert!(rim_friction(&surface(5, 0.0)) < 0.1);
         assert!(rim_friction(&surface(2, 1.0)) < rim_friction(&surface(2, 0.0)));

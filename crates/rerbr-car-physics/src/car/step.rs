@@ -112,7 +112,10 @@ impl Car {
                 self.wheels[i].ground = [0.0; 6];
                 return None;
             };
-            let bump = world.bump(hit);
+            let ahead = open.r * self.wheels[i].axle.unwrap_or(Vec3::Y).cross(Vec3::Z);
+            let forward = ahead.truncate().normalize_or(Vec2::X);
+            let patch = Patch { forward: forward.to_array(), length: PATCH_LENGTH, width: self.corners[i].width };
+            let bump = world.bump(hit, &patch);
             let [x, y, z] = hit.point;
             let normal = Vec3::from_array(hit.normal).normalize();
             self.wheels[i].ground = [x, y, z, normal.x, normal.y, normal.z];
@@ -120,9 +123,11 @@ impl Car {
             let mut plane = Plane { point, normal };
             if let Some(edge) = edges[i] {
                 plane = edge;
-                hit.normal = edge.normal.to_array();
             }
-            plane.point.z += bump;
+            // The tyre stands on the bump's height and leans on its slope.
+            plane.point.z += bump.height;
+            plane.normal = (plane.normal - Vec3::new(bump.slope[0], bump.slope[1], 0.0)).normalize();
+            hit.normal = plane.normal.to_array();
             hit.point = plane.point.to_array();
             Some(plane)
         });
@@ -265,7 +270,7 @@ impl Car {
             width: self.corners[i].width,
             camber_sin: tyre_camber_sin(spin_axis, n, self.corners[i].side),
             turn: open.omega.dot(n) + knuckle,
-            surface: surface_under(world, &*self.tyres[i], &hit, water_met),
+            surface: surface_under(world, &hit, water_met),
         });
         self.resets.tyres += u32::from(tyre.lost);
         let rim_speed = self.wheels[i].spin * self.rolling_radius(i);
@@ -505,31 +510,21 @@ impl Car {
     }
 }
 
-/// The surface under `hit` for `tyre`, its two tags' reads blended (the first whole at blend 0; a road's at the world's
+/// The surface under `hit`: its two tags' reads and their blend (the first whole at blend 0; a road's at the world's
 /// water there, `notes/water.md`), with `water_met` of the standing water still before the wheel.
-fn surface_under(world: &dyn WorldQuery, tyre: &dyn Tyre, hit: &GroundHit, water_met: f32) -> Surface {
-    let s0 = world.surface_at(hit.surface_tags[0], hit);
-    let s1 = world.surface_at(hit.surface_tags[1], hit);
+fn surface_under(world: &dyn WorldQuery, hit: &GroundHit, water_met: f32) -> Surface {
+    let read = hit.surface_tags.map(|tag| world.surface_at(tag, hit));
     let b = hit.surface_blend.clamp(0.0, 1.0);
-    // One grip, the static level, as the surface scales the tyre (the brush's μ_S and μ_C both): its sliding
-    // friction is already fitted to published locked-wheel data (locked over peak 0.65-0.8 on dry asphalt), so
-    // the material's own kinetic over static (NGP's table 0.8) on top counts the slide's loss twice (locked
-    // braking 25 % low, the brush's fall past the peak too deep). `notes/physical-car.md` "Braking decomposed".
-    // The kinetic level on a hard class is that grip in the tyre's own proportion of kinetic to static (its
-    // calibration surface's: 0.95 over 1.15 for a catalogue type, 1 for a pack's), as the brush scales the two by
-    // their calibration levels: both as the one grip would raise the sliding level 21 % over its fitted one on the
-    // catalogue (locked over peak 0.80-0.93 against the type's 0.64-0.78); on a loose class it stays the grip
-    // (`Tyre::kinetic_level`). `notes/physical-car-validation.md` "Braking and launch".
-    let friction = s0.friction_static + (s1.friction_static - s0.friction_static) * b;
     Surface {
-        class: [s0.class, s1.class],
+        class: read.map(|s| s.class),
         blend: b,
-        friction_static: friction,
-        friction_kinetic: tyre.kinetic_level([s0.class, s1.class], b, friction),
-        wetness: (s0.wetness + (s1.wetness - s0.wetness) * b).clamp(0.0, 1.0),
-        soil_depth: hit.soil_depth,
+        // The static level alone: what a slide loses is the tyre's own (its grip table's locked column, from published
+        // locked-wheel data), and the material's kinetic level on top would count it twice.
+        // `notes/physical-car.md` "Braking decomposed".
+        friction: read.map(|s| s.friction_static),
+        wetness: read.map(|s| s.wetness.clamp(0.0, 1.0)),
+        soil_depth: read.map(|s| s.soil_depth),
         water_depth: hit.water_depth.map(|h| h * water_met),
-        hard: [s0.soil_depth <= 0.0 && s1.soil_depth > 0.0, s1.soil_depth <= 0.0 && s0.soil_depth > 0.0],
-        resistance: s0.resistance + (s1.resistance - s0.resistance) * b,
+        resistance: read[0].resistance * (1.0 - b) + read[1].resistance * b,
     }
 }

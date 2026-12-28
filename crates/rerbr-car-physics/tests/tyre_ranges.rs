@@ -2,6 +2,7 @@
 //! (`data/tyre-ranges.csv`, `notes/tyre-realism.md`): each stays inside its range. The table:
 //! `cargo test -p rerbr-car-physics --test tyre_ranges -- --nocapture`.
 use rerbr_tyre_model::catalogue::{by_name, of, Set};
+use rerbr_tyre_model::grip::Ground;
 use rerbr_tyre_model::wheel::{Brush, Input, Surface, Tyre};
 
 const LOAD: f32 = 4000.0;
@@ -20,13 +21,11 @@ fn peaks(name: &str, tag: u32) -> Peaks {
     let built = ty.build(&size);
     let tyre = Brush::with_loose(built.compound, built.loose.expect("every type has a loose tyre"));
     let m = rbr_formats::world::material(tag);
-    let class = [m.class; 2];
     let surface = Surface {
-        class,
-        friction_static: m.friction_static(),
-        friction_kinetic: tyre.kinetic_level(class, 0.0, m.friction_static()),
-        wetness: m.water_factor(),
-        soil_depth: m.soil_thickness(),
+        class: [m.class; 2],
+        friction: [m.friction_static(); 2],
+        wetness: [m.water_factor(); 2],
+        soil_depth: [m.soil_thickness(); 2],
         ..Surface::default()
     };
     let force = |deg: f32, kappa: f32| {
@@ -112,5 +111,18 @@ fn the_classic_tyres_hold_their_share_of_the_pro_ones() {
         let ratio = [classic.side / pro.side, classic.brake / pro.brake, classic.locked / pro.locked];
         println!("{kind} {name:28} side {:.3} -> {:.3}  side/brake/locked {ratio:.3?}", pro.side, classic.side);
         assert!(ratio[..2].iter().all(|r| (r - share).abs() < 0.015), "{name}: {ratio:?}, not {share}");
+    }
+}
+
+/// The tyres' tables are stated on the world's own materials.
+#[test]
+fn the_grip_tables_reference_materials_are_the_world_s() {
+    use Ground::*;
+    for ground in [Tarmac, Gravel, Dirt, Grass, Rough, OtherHard, Snow, Ice] {
+        for r in ground.reference() {
+            let m = rbr_formats::world::material(r.id);
+            assert_eq!(Ground::of(m.class, m.soil_thickness() > 0.0), ground, "{}", r.id);
+            assert_eq!((m.friction_static(), m.soil_thickness()), (r.friction as f32, r.depth as f32), "{}", r.id);
+        }
     }
 }
