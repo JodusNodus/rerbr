@@ -95,8 +95,8 @@
 //!
 //! The tabs follow what the player wants to do (ours, after Content Manager): Drive (car and stage, conditions, race
 //! options, the previews and Start), Circuit (laps on a circuit: `circuit_page`), Championship, School (the rally school's lessons in the Drive page's car), Car
-//! setup, Replays (saved drives, playback and video export), Controls, Graphics (window, camera, HUD and pace
-//! notes, the renderer's additions), Sound (volumes, the car's sound) and Settings (sources, advanced paths, about). The status line under
+//! setup, Replays (saved drives, playback and video export), Controls, Graphics (window, camera, the
+//! renderer's additions), HUD (its parts, the pace notes), Sound (volumes, the car's sound) and Settings (sources, advanced paths, about). The status line under
 //! every page says what the install lacks (the programs, NGP's archive, a car NGP drives), with its fix
 //! (`Form::readiness`); the Drive page says what else blocks Start (`Form::blocker`). The pages change only where a
 //! field is shown: the settings file and the viewer command are those of the earlier pages
@@ -160,6 +160,7 @@ mod ghosts;
 mod graphics_page;
 mod gvrc;
 mod home;
+mod hud_page;
 mod install;
 mod job;
 mod kit;
@@ -668,7 +669,7 @@ struct Form {
     /// The menus' sound, once something has played (`None` without an audio device).
     menu_sound: Option<Option<MenuPlayer>>,
     /// The HUD shown, its speed unit, and the FPS counter.
-    hud: graphics_page::HudChoice,
+    hud: hud_page::HudChoice,
     /// The Quality section's choices.
     graphics: graphics_page::Graphics,
     /// True when none of the Quality keys were set in `launcher-settings.ini`, so the first adapter seen

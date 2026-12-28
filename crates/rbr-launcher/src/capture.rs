@@ -50,6 +50,7 @@ pub fn pages(form: &mut Form, dir: &Path, rally_damage: Option<PathBuf>) -> Resu
         (Page::Times, "times"),
         (Page::Controls, "controls"),
         (Page::Graphics, "graphics"),
+        (Page::Hud, "hud"),
         (Page::Sound, "sound"),
         (Page::Settings, "settings"),
         (Page::Cars, "cars"),

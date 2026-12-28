@@ -24,7 +24,8 @@ use rbr_sound::Volumes;
 
 use crate::catalog::{self, Car, Stage, TyreChoice};
 use crate::ghosts;
-use crate::graphics_page::{Graphics, Grass, HudChoice, WetRoads};
+use crate::graphics_page::{Graphics, Grass, WetRoads};
+use crate::hud_page::HudChoice;
 use crate::screen_page::Screens;
 use crate::settings::{clock_text, wetness_name, Clouds, Fog, Rain, TyreStart};
 use crate::times::Road;

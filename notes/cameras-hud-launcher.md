@@ -323,7 +323,7 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
 - Shell (user decision 2026-11-18, the redesign; `pages.rs`, `sidebar.rs`, `theme.rs`, `kit.rs`): a 220 px sidebar
   in place of the tab rows and the status bar. Drive (Rally, Circuit, Championship, School), Library
   (Cars and Stages with their counts, Co-drivers, Replays (user, 2026-11-18)), a status area, empty while all is well (a game folder that is
-  gone, the readiness issue with its fix button, the status text, the update link, the packs' notices), then Import and Settings. Settings' General, Controls, Graphics and Sound are a segmented
+  gone, the readiness issue with its fix button, the status text, the update link, the packs' notices), then Import and Settings. Settings' General, Controls, Graphics, HUD and Sound are a segmented
   control under the page title; the sidebar item opens the last of them (`Form::last_pages`, indexed by
   `pages::Section`). Car setup is in no group: `Form::open_setup` records the opener (`setup_from`) for its back
   link; the Cars inspector's Setups › Manage… opens it for that car (`Form::open_car_setup`, `setup_car`) without
@@ -373,8 +373,9 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   (force feedback from the tyres, engine, brush tyre), each with its help and "What is this?" link; Advanced
   collapses; the files folder and its Open link are the pinned footer. Controls: every action a row ("Not set" + Bind,
   or the input as a button that rebinds, a live meter, Clear), gears each their own row, aids/head gasket/force
-  feedback as switch rows. Graphics: Display, Camera and HUD on the left, Quality on the right. Sound, its own
-  tab (user, 2026-12-28; `sound_page.rs`): the volumes on the left, speakers or headphones on the right.
+  feedback as switch rows. Graphics: Display and Camera on the left, Quality on the right. HUD, its own tab
+  (user, 2026-12-28; `hud_page.rs`): the HUD and its parts on the left, Pace notes on the right; the FPS counter stays in
+  Graphics' Display. Sound, its own tab (user, 2026-12-28; `sound_page.rs`): the volumes on the left, speakers or headphones on the right.
   Co-drivers: voice (grouped by source) with Preview, Call ahead with −/+ (0.25 s) beside the 0.05–15 s drag value,
   the notes summary, installed packs with Remove, and the Get more modal link.
 - Controls → Gamepad → Configure… opens stick steering (`controls_page/gamepad.rs`, `notes/steering-input.md`).

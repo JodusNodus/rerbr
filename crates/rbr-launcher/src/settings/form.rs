@@ -14,7 +14,8 @@ use rbr_sound::custom_codriver;
 
 use crate::catalog::{self, Catalog, TyreChoice};
 use crate::controls_page::ControlsPage;
-use crate::graphics_page::{Graphics, HudChoice, DEFAULT_GRAPHICS};
+use crate::graphics_page::{Graphics, DEFAULT_GRAPHICS};
+use crate::hud_page::HudChoice;
 use crate::pages::Page;
 use crate::school_page::SchoolPage;
 use crate::screen_page::{
