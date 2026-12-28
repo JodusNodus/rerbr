@@ -18,7 +18,7 @@
 //! after the default file. The text layout is ours (the game's printer, `CBase::GetValueText` 0x52f590, puts every
 //! tweak of the tree; its spacing is not matched); the game's loader takes it.
 
-use rbr_formats::lsp::{self, Node};
+use rbr_formats::lsp::{self, atof, Node};
 
 /// The wheels, in the setup's key order.
 pub const WHEELS: [&str; 4] = ["LF", "RF", "LB", "RB"];
@@ -500,11 +500,6 @@ fn is_float(t: &str) -> bool {
 fn is_integer(t: &str) -> bool {
     let digits = t.strip_prefix(['+', '-']).unwrap_or(t);
     digits.bytes().all(|c| c.is_ascii_digit())
-}
-
-/// `atof`, rounded to the member's float.
-fn atof(t: &str) -> f32 {
-    t.parse::<f64>().unwrap_or(0.0) as f32
 }
 
 /// The items of a file's one top-level group, `(("Name" ...))`.

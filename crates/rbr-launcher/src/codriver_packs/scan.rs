@@ -5,7 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use rbr_formats::pacenote::{codriver, notes};
+use rbr_formats::pacenote::{codriver, notes, notes::fold};
 
 use super::{Fail, NOTES_DIR, VOICES_DIR};
 
@@ -316,34 +316,6 @@ pub fn pick_notes(sources: &[NoteSource], names: &[&str]) -> Option<NotesPick> {
 /// Whether the file parses as a note file (the `[PACENOTES]` section with a count).
 pub(super) fn is_note_file(path: &Path) -> bool {
     fs::read(path).is_ok_and(|b| notes::parse(&String::from_utf8_lossy(&b)).is_ok())
-}
-
-/// A name for matching: lowercase ASCII letters and digits, accented Latin letters as their base letter (as
-/// `notes` matches stage folders).
-fn fold(name: &str) -> String {
-    let mut out = String::new();
-    for c in name.chars().flat_map(char::to_lowercase) {
-        let base = match c {
-            'à'..='å' | 'ā' | 'ă' | 'ą' => 'a',
-            'ç' | 'ć' | 'č' => 'c',
-            'ď' | 'đ' => 'd',
-            'è'..='ë' | 'ē' | 'ė' | 'ę' | 'ě' => 'e',
-            'ì'..='ï' | 'ī' | 'į' => 'i',
-            'ł' => 'l',
-            'ñ' | 'ń' | 'ň' => 'n',
-            'ò'..='ö' | 'ø' | 'ō' | 'ő' => 'o',
-            'ř' => 'r',
-            'ś' | 'š' | 'ß' => 's',
-            'ť' => 't',
-            'ù'..='ü' | 'ū' | 'ů' | 'ű' | 'ų' => 'u',
-            'ý' | 'ÿ' => 'y',
-            'ź' | 'ż' | 'ž' => 'z',
-            c if c.is_ascii_alphanumeric() => c,
-            _ => continue,
-        };
-        out.push(base);
-    }
-    out
 }
 
 /// Validates a staged voice pack: its styles and range sets read with actual call definitions, and its first

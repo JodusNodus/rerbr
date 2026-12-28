@@ -47,11 +47,6 @@ pub fn is_number(t: &str) -> bool {
         && d.bytes().any(|c| c.is_ascii_digit())
 }
 
-/// `atof` as the physics stores it: the text read as a double, then rounded to a float.
-pub fn atof(t: &str) -> f32 {
-    t.parse::<f64>().unwrap_or(0.0) as f32
-}
-
 enum Item {
     Atom(Span),
     Quoted(Span),
@@ -193,7 +188,7 @@ mod tests {
     fn numbers_and_comments() {
         assert!(is_number("+0.5") && is_number("-1") && is_number(".5") && is_number("12."));
         assert!(!is_number("-") && !is_number(".") && !is_number("---") && !is_number("1e3") && !is_number("VE00"));
-        assert_eq!(atof("0.1"), 0.1f32);
+        assert_eq!(rbr_formats::lsp::atof("0.1"), 0.1f32);
         assert!(entries("(\"a\" x 1 \"unterminated").is_err());
     }
 }

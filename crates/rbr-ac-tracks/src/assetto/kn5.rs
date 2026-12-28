@@ -3,6 +3,7 @@
 //! Keeps the original AC/Direct3D frame, UVs and winding. Parent transforms are baked into vertices;
 //! markers retain their composed transforms. No car-specific axis change or mesh filtering.
 
+use rbr_btb_writer::geometry::face_normal;
 use rbr_formats::le;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -248,10 +249,7 @@ fn node(
             if !bad_normals.is_empty() {
                 let mut sum = vec![[0.; 3]; vertices.len()];
                 for t in &triangles {
-                    let [a, b, c] = t.map(|i| vertices[i as usize].position);
-                    let u = std::array::from_fn::<_, 3, _>(|k| b[k] - a[k]);
-                    let v = std::array::from_fn::<_, 3, _>(|k| c[k] - a[k]);
-                    let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+                    let n = face_normal(t.map(|i| vertices[i as usize].position));
                     for &i in t {
                         for (s, n) in sum[i as usize].iter_mut().zip(n) {
                             *s += n;

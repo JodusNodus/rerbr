@@ -1,23 +1,13 @@
 //! AC collides with either side of a physical face; RBR only with its front. Invisible AC wall sheets are
 //! often wound away from the road, so a car would pass straight through them.
 use rbr_btb_writer::{
-    geometry::{Grid, Triangle},
+    geometry::{cross, dot, sub, Grid, Triangle},
     road::Line,
 };
 use std::collections::HashMap;
 
 /// Walls further than this from the driveline keep their source winding.
 const REACH: f64 = 20.;
-
-fn sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
-    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-}
-fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
-fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
-    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
-}
 
 /// Whether the segment from `eye` along `d` reaches `t` at or before its end (Möller–Trumbore, either side).
 fn blocks(t: &Triangle, eye: [f64; 3], d: [f64; 3]) -> bool {

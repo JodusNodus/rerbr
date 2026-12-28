@@ -1,5 +1,6 @@
 //! Shared world geometry in metres, z up.
 use std::collections::HashMap;
+use std::ops::{Add, Mul, Sub};
 
 /// Side of the cells ReRBR merges drawn meshes into (`CELL` in its BTB stage), metres.
 pub const SCENERY_CELL: f64 = 128.;
@@ -7,6 +8,27 @@ pub const SCENERY_CELL: f64 = 128.;
 pub const COLLISION_TILE: f64 = 300.;
 /// Nothing past this distance from the course is kept, metres (the renderer's former far plane; it has none now).
 pub const FAR_REACH: f64 = 10_000.;
+
+pub fn sub<T: Copy + Sub<Output = T>>(a: [T; 3], b: [T; 3]) -> [T; 3] {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+pub fn dot<T: Copy + Add<Output = T> + Mul<Output = T>>(a: [T; 3], b: [T; 3]) -> T {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+pub fn cross<T: Copy + Sub<Output = T> + Mul<Output = T>>(a: [T; 3], b: [T; 3]) -> [T; 3] {
+    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+}
+
+pub fn length(a: [f64; 3]) -> f64 {
+    dot(a, a).sqrt()
+}
+
+/// The right-handed normal of a face, as long as twice its area.
+pub fn face_normal<T: Copy + Sub<Output = T> + Mul<Output = T>>([a, b, c]: [[T; 3]; 3]) -> [T; 3] {
+    cross(sub(b, a), sub(c, a))
+}
 
 /// One world triangle, corners in the mesh's winding.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -21,11 +43,8 @@ pub struct Triangle {
 
 impl Triangle {
     pub fn normal(&self) -> [f64; 3] {
-        let [a, b, c] = self.pos;
-        let u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
-        let v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
-        let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
-        let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+        let n = face_normal(self.pos);
+        let l = length(n);
         if l > 0.0 {
             n.map(|x| x / l)
         } else {

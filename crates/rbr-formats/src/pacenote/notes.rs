@@ -268,7 +268,7 @@ pub fn my_pacenotes(dir: &Path, names: &[&str]) -> Option<PathBuf> {
 }
 
 /// A name for matching: lowercase ASCII letters and digits, accented Latin letters as their base letter.
-fn fold(name: &str) -> String {
+pub fn fold(name: &str) -> String {
     let mut out = String::new();
     for c in name.chars().flat_map(char::to_lowercase) {
         let base = match c {
