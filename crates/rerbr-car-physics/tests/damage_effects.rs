@@ -467,16 +467,18 @@ fn pulling_at(spec: &SpecCar, fx: Effects, seconds: f32, throttle: f32) -> Car {
 }
 
 #[test]
-fn a_wheel_with_its_driveshaft_gone_takes_no_drive_and_an_open_diffs_axle_carries_none() {
+fn a_wheel_with_its_driveshaft_gone_takes_no_drive_and_past_open_diffs_nothing_does() {
     let whole = pulling(&common::synthetic(), Effects::NONE, 0.5);
     let f = forces(&whole);
     assert!(f.iter().all(|&x| x > 100.0), "undamaged forces {f:?}");
     let mut fx = Effects::NONE;
     fx.driveshaft_gone[0] = true;
-    let hurt = pulling(&common::synthetic(), fx, 0.5);
+    // Three open differentials: the drive spins the stub, and the car rolls.
+    let g = forces(&pulling(&common::synthetic(), fx, 0.5));
+    assert!((0..4).all(|i| g[i] < 0.1 * f[i]), "forces {g:?} against {f:?}");
+    // The centre locked: the front still rolls, the rear takes the car.
+    let hurt = pulling(&spec_with(|s| s.driveline.diffs.centre.kind = Some(DiffKind::Locked)), fx, 0.5);
     let g = forces(&hurt);
-    // The gone shaft's wheel and, through the front's open diff, its axle's other wheel carry no drive (they roll); the
-    // rear takes the car.
     assert!(g[0] < 0.1 * f[0] && g[1] < 0.1 * f[1], "front forces {g:?} against {f:?}");
     assert!(g[2] > 0.5 * f[2] && g[3] > 0.5 * f[3], "rear forces {g:?} against {f:?}");
     // The wheel rolls with the car, not spun up by the engine.

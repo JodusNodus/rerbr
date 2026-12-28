@@ -5,7 +5,7 @@ mod solve;
 use super::clutch::bite_fraction;
 use super::heat::{self, Cooling, EngineHeat};
 use super::shift::{Shift, ShiftInputs};
-use super::{DrivePath, Driveline};
+use super::Driveline;
 use crate::air::Air;
 use crate::defaults;
 use rerbr_car_contract::CarControl;
@@ -36,6 +36,8 @@ pub struct DriveState {
     brake_work: [f32; 4],
     /// The torque the brakes took from the wheels in the last step, N m per wheel.
     brake_torque: [f32; 4],
+    /// The speeds of the axle differentials' ends after the last step, rad/s ([`DriveState::ends`]).
+    ends: [f32; 4],
     /// A shift in progress.
     shift: Option<Shift>,
     /// The engine model the run chose, stepped once per step with this step's inputs.
@@ -65,15 +67,18 @@ struct Pedals {
     hand: f32,
 }
 
-/// What `DriveState::step` is given, with the pedals and each driven wheel's share of the shaft torque derived from
+/// What `DriveState::step` is given, with the pedals, the drive's split and the differentials' ends derived from
 /// it: the facts every stage reads and none changes.
 struct Step<'a> {
     d: &'a Driveline,
     dt: f32,
     control: &'a CarControl,
     pedals: Pedals,
-    path: DrivePath,
+    /// The share of the drive that goes to the rear axle.
+    rear: f64,
     spins: &'a [f32; 4],
+    /// The speeds of the axle differentials' ends ([`DriveState::ends`]).
+    ends: [f32; 4],
     wheel_inertias: &'a [f32; 4],
     forward_forces: &'a [f32; 4],
     rolling_moments: &'a [f32; 4],
@@ -107,6 +112,7 @@ impl DriveState {
             ignition_held: 0.0,
             brake_work: [0.0; 4],
             brake_torque: [0.0; 4],
+            ends: [0.0; 4],
             shift: None,
             engine,
             heat: EngineHeat::new(heat::Params::for_power(peak_power)),
@@ -159,6 +165,12 @@ impl DriveState {
         self.brake_torque
     }
 
+    /// The speeds of the axle differentials' ends, rad/s: the wheels' `spins`, and where a driven wheel's shaft is gone
+    /// its stub's, which has turned by itself since it broke.
+    pub(crate) fn ends(&self, d: &Driveline, spins: &[f32; 4]) -> [f32; 4] {
+        std::array::from_fn(|i| if d.stub(i) { self.ends[i] } else { spins[i] })
+    }
+
     pub fn place(&mut self, idle_rad_s: f32) {
         self.gear = 0;
         self.engine_speed = idle_rad_s;
@@ -167,6 +179,7 @@ impl DriveState {
         self.clutch_torque = 0.0;
         self.brake_work = [0.0; 4];
         self.brake_torque = [0.0; 4];
+        self.ends = [0.0; 4];
         self.running = true;
         self.cranking = false;
         self.ignition_held = 0.0;
@@ -205,8 +218,9 @@ impl DriveState {
                 brake: control.brake.clamp(0.0, 1.0),
                 hand: control.handbrake.clamp(0.0, 1.0),
             },
-            path: d.path(),
+            rear: d.rear_share(),
             spins,
+            ends: self.ends(d, spins),
             wheel_inertias,
             forward_forces,
             rolling_moments,
@@ -237,6 +251,7 @@ impl DriveState {
         self.clutch_torque = result.torque;
         self.brake_work = result.brake_work;
         self.brake_torque = result.brake_torque;
+        self.ends = result.ends;
         if !gearing.free && self.gear != 0 && self.engine_speed < d.idle_rad_s * defaults::STALL_SPEED_FRACTION {
             self.running = false;
         } else if !dead && self.engine_speed > d.idle_rad_s * defaults::PUSH_START_FRACTION {
@@ -258,7 +273,7 @@ impl DriveState {
     fn run_shift(&mut self, cx: &Step) -> ShiftInputs {
         let pedal_throttle = cx.pedals.throttle;
         let Some(shift) = self.shift.take() else { return ShiftInputs::none(pedal_throttle) };
-        let blip = shift.blip(cx.d, cx.d.shaft_speed(cx.spins), self.engine_speed);
+        let blip = shift.blip(cx.d, cx.d.shaft_speed(&cx.ends), self.engine_speed);
         let step = shift.advance(cx.dt, pedal_throttle, blip);
         self.shift = step.next;
         if let Some(gear) = step.gear {
@@ -816,31 +831,18 @@ mod tests {
     }
 
     #[test]
-    fn a_car_with_no_torque_path_leaves_the_engine_free() {
-        // All the torque split to the rear axle and both rear shafts gone: the live front wheels
-        // carry no share, so no wheel takes drive and the clutch passes nothing (the engine loses
-        // only its own braking this step, a fraction of a rad/s, not a capacity's worth).
+    fn an_engine_in_gear_with_no_shafts_left_turns_only_their_stubs() {
+        // All the torque split to the rear axle and both rear shafts gone: no wheel changes, and the engine loses only
+        // its own braking this step and what brings the stubs to its speed, a fraction of a rad/s.
         let mut d = test_driveline();
         d.rear_split = 1.0;
         d.fx.shaft_gone = [false, false, true, true];
         let mut s = test_state(&d, 1, 300.0);
-        let spins = [20.0, 20.0, 99.0, 99.0];
-        let out = s.step(
-            &d,
-            1.0 / 720.0,
-            &CarControl::default(),
-            &spins,
-            &[1.0; 4],
-            &[0.0; 4],
-            &[0.0; 4],
-            &[0.31; 4],
-            &[0.0; 4],
-            0.0,
-            6.2,
-        );
-        assert_eq!(s.clutch_torque, 0.0);
-        assert_eq!(out, spins);
-        assert!(s.engine_speed > 299.0, "engine {} dragged by a drive that reaches no wheel", s.engine_speed);
+        let mut spins = [20.0, 20.0, 99.0, 99.0];
+        let engine = step_drive(&mut s, &d, 1.0 / 720.0, &CarControl::default(), &mut spins);
+        assert_eq!(spins, [20.0, 20.0, 99.0, 99.0]);
+        assert!(engine > 299.0, "engine {engine} dragged by a drive that reaches no wheel");
+        assert!(s.ends[2..].iter().all(|w| (w * d.ratio(1) - engine).abs() < 1e-3), "{:?} at {engine}", s.ends);
     }
 
     // No tyre slip model in these experiments. Each wheel has unit inertia and
@@ -916,11 +918,13 @@ mod tests {
                 for cut in 0..4 {
                     d.fx.shaft_gone = std::array::from_fn(|i| i == cut);
                     let (s, w) = trial(&d, dt, 3, 310.0, [60.0; 4], [0.0; 4], [0.0; 4]);
+                    // The stub starts at rest.
                     let gain = 0.5
                         * (d.engine_inertia * (s.engine_speed.powi(2) - 310.0_f32.powi(2))
+                            + defaults::STUB_INERTIA * s.ends[cut].powi(2)
                             + w.iter().map(|v| v * v - 3600.0).sum::<f32>());
                     assert_eq!(w[cut], 60.0);
-                    assert!(s.clutch_torque < 0.0 && gain < 0.0, "dt {dt} split {split} cut {cut}: {gain} J");
+                    assert!(gain < 0.0, "dt {dt} split {split} cut {cut}: {gain} J");
                 }
             }
         }

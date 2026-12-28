@@ -373,9 +373,8 @@ impl Car {
             }
         });
         let mut inertias: [f32; 4] = std::array::from_fn(|i| self.corners[i].wheel_inertia);
-        let driven = self.driveline.live();
-        for &i in driven {
-            inertias[i] += self.driveline.gearbox_out_inertia / driven.len() as f32;
+        for i in self.driveline.live() {
+            inertias[i] += self.driveline.output_inertia();
         }
         let spins: [f32; 4] = std::array::from_fn(|i| self.wheels[i].spin);
         let rear_mu = 0.5 * (self.corners[2].disc.mu_scale() + self.corners[3].disc.mu_scale());

@@ -327,10 +327,11 @@ impl Car {
         self.driveline.ratio(gear)
     }
 
-    /// Gearbox input speed, rad/s, from the connected wheels and the differential split.
+    /// Gearbox input speed, rad/s, from what the differentials turn and their split.
     pub fn gearbox_input_speed(&self) -> f32 {
         let spins = std::array::from_fn(|i| self.wheels[i].spin);
-        self.driveline.shaft_speed(&spins) * self.driveline.ratio(self.drive_state.gear)
+        self.driveline.shaft_speed(&self.drive_state.ends(&self.driveline, &spins))
+            * self.driveline.ratio(self.drive_state.gear)
     }
 
     /// Gearbox input speed in `gear`, rad/s, with the wheels rolling free at `speed` m/s.
