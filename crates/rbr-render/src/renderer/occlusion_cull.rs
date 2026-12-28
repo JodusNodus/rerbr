@@ -279,12 +279,7 @@ impl OcclusionCull {
 
     /// Records the counters' copy into a fresh readback held for [`print_stats`](OcclusionCull::print_stats).
     pub(super) fn record_stats_copy(&self, device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder) {
-        let readback = gpu_util::buffer(
-            device,
-            "occlusion counters readback",
-            8,
-            wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-        );
+        let readback = gpu_util::readback_buffer(device, "occlusion counters readback", 8);
         encoder.copy_buffer_to_buffer(&self.counters, 0, &readback, 0, 8);
         *self.pending.borrow_mut() = Some(readback);
     }
@@ -292,18 +287,10 @@ impl OcclusionCull {
     /// Blocks on the last recorded readback and prints the culled draws and triangles; a no-op without one.
     pub(super) fn print_stats(&mut self, device: &wgpu::Device) {
         let Some(readback) = self.pending.borrow_mut().take() else { return };
-        let (sender, receiver) = std::sync::mpsc::channel();
-        readback.slice(..).map_async(wgpu::MapMode::Read, move |result| {
-            let _ = sender.send(result);
-        });
-        if device.poll(wgpu::PollType::wait_indefinitely()).is_ok()
-            && receiver.recv().ok().and_then(Result::ok).is_some()
-        {
-            let mapped = readback.slice(..).get_mapped_range().expect("mapped above");
-            let counts: [u32; 2] = bytemuck::pod_collect_to_vec(&mapped).try_into().unwrap_or_default();
-            eprintln!("occlusion cull: {} draws, {} triangles culled", counts[0], counts[1]);
+        match gpu_util::read_buffer(device, &readback, bytemuck::pod_read_unaligned::<[u32; 2]>) {
+            Ok([draws, triangles]) => eprintln!("occlusion cull: {draws} draws, {triangles} triangles culled"),
+            Err(e) => eprintln!("occlusion cull: {e}"),
         }
-        readback.unmap();
     }
 }
 

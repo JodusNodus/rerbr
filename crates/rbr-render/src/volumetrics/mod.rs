@@ -464,7 +464,6 @@ fn a_broken_frame_does_not_stay_in_the_history() {
     let sun = map(wgpu::TextureFormat::Depth32Float, 5, wgpu::TextureViewDimension::D2Array);
     let clouds = map(wgpu::TextureFormat::Rgba16Float, 1, wgpu::TextureViewDimension::D2);
     let sky = crate::skylight::SkyLight::new(&gpu.device);
-    // 96 froxels across: the readback's rows need no padding.
     let size = (1152, 648);
     let mut volume = Volume::new(&gpu.device, size, false, &sun, &clouds, &sky);
     volume.bind(&gpu.device, size);
@@ -491,24 +490,7 @@ fn a_broken_frame_does_not_stay_in_the_history() {
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
         volume.draw(&gpu.queue, &mut encoder, view, frame as f32 / 60.0, &params);
         let lit = volume.lit()[volume.current()].texture();
-        let (row, extent) = (lit.width() * 8, lit.size());
-        let buffer = gpu_util::buffer(
-            &gpu.device,
-            "froxels",
-            u64::from(row * extent.height * extent.depth_or_array_layers),
-            wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-        );
-        let layout =
-            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: Some(extent.height) };
-        encoder.copy_texture_to_buffer(
-            lit.as_image_copy(),
-            wgpu::TexelCopyBufferInfo { buffer: &buffer, layout },
-            extent,
-        );
-        gpu.queue.submit([encoder.finish()]);
-        buffer.slice(..).map_async(wgpu::MapMode::Read, |r| r.unwrap());
-        gpu.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-        let bytes = buffer.slice(..).get_mapped_range().unwrap();
+        let bytes = gpu_util::read_texture(&gpu.device, &gpu.queue, encoder, lit).unwrap();
         // A half float's exponent is all ones for an infinity or a NaN.
         let broken = bytes.chunks_exact(2).filter(|h| h[1] & 0x7c == 0x7c).count();
         assert_eq!(broken, 0, "frame {frame}, ambient {ambient}");

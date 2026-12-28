@@ -52,6 +52,7 @@ mod uniforms;
 mod views;
 mod water_map;
 
+pub use crate::gpu_util::read_texture;
 pub use cloud_volume::survey::CloudSurvey;
 pub use enhance::{AntiAliasing, CockpitLighting, DebugView, Detail, Enhance, ReflectionScale, Reflections};
 pub use frame::FrameStats;

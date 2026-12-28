@@ -347,22 +347,17 @@ pub(crate) fn drawn(
     compute.encode(&mut encoder);
     let slots = compute.slots.as_ref()?;
     let read = |encoder: &mut wgpu::CommandEncoder, from: &wgpu::Buffer| {
-        let to = buffer(device, "read", from.size(), wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ);
+        let to = gpu_util::readback_buffer(device, "read", from.size());
         encoder.copy_buffer_to_buffer(from, 0, &to, 0, from.size());
         to
     };
     let (args, keys, billboards) =
         (read(&mut encoder, &compute.args), read(&mut encoder, &slots.keys), read(&mut encoder, &slots.billboards));
     queue.submit(uploads.take().into_iter().chain([encoder.finish()]));
-    let bytes = |b: &wgpu::Buffer| {
-        b.slice(..).map_async(wgpu::MapMode::Read, |r| r.unwrap());
-        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-        b.slice(..).get_mapped_range().unwrap().to_vec()
-    };
-    let count = bytemuck::cast_slice::<u8, u32>(&bytes(&args))[1] as usize;
-    let keys: Vec<[u32; 2]> = bytemuck::cast_slice(&bytes(&keys)).to_vec();
-    let billboards: Vec<Billboard> = bytemuck::cast_slice(&bytes(&billboards)).to_vec();
-    Some(keys[..count].iter().map(|k| billboards[k[1] as usize]).collect())
+    let [_, count, ..] = gpu_util::read_buffer(device, &args, bytemuck::pod_read_unaligned::<[u32; 4]>).unwrap();
+    let keys: Vec<[u32; 2]> = gpu_util::read_buffer(device, &keys, bytemuck::pod_collect_to_vec).unwrap();
+    let billboards: Vec<Billboard> = gpu_util::read_buffer(device, &billboards, bytemuck::pod_collect_to_vec).unwrap();
+    Some(keys[..count as usize].iter().map(|k| billboards[k[1] as usize]).collect())
 }
 
 #[cfg(test)]

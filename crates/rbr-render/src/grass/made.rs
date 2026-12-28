@@ -577,9 +577,7 @@ impl Made {
             generate,
             finish,
             stats: std::env::var_os("RERBR_GRASS_STATS").map(|_| {
-                let usage = wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST;
-                let read = gpu_util::buffer(device, "grass stats", 4, usage);
-                (device.clone(), read, std::cell::Cell::new(0))
+                (device.clone(), gpu_util::readback_buffer(device, "grass stats", 4), std::cell::Cell::new(0))
             }),
         }
     }
@@ -591,10 +589,8 @@ impl Made {
         let n = frame.get();
         frame.set(n + 1);
         if n % STATS_EVERY == 1 {
-            read.slice(..).map_async(wgpu::MapMode::Read, |_| ());
-            let _ = device.poll(wgpu::PollType::wait_indefinitely());
-            let cards = read.slice(..).get_mapped_range().map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
-            read.unmap();
+            let cards = gpu_util::read_buffer(device, read, bytemuck::pod_read_unaligned::<u32>)
+                .inspect_err(|e| eprintln!("grass made: {e}"));
             let candidates: u32 = walks.iter().map(|w| w.count).sum();
             let resident = self.resident.len();
             eprintln!(

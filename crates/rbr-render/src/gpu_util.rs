@@ -3,7 +3,7 @@
 //! Each makes what the long form would; a pipeline that differs (depth, blending per target, vertex buffers) keeps the
 //! long form around them.
 
-use crate::renderer::{texture_entry, DEPTH_FORMAT};
+use crate::renderer::{texture_entry, ReadbackError, DEPTH_FORMAT};
 
 /// A uniform buffer binding, for [`texture_entry`] and [`layout`].
 pub(crate) const UNIFORM: wgpu::BindingType = wgpu::BindingType::Buffer {
@@ -219,6 +219,55 @@ pub(crate) fn buffer(device: &wgpu::Device, label: &str, size: u64, usage: wgpu:
 /// A uniform buffer of `size` bytes the queue writes.
 pub(crate) fn uniform_buffer(device: &wgpu::Device, label: &str, size: usize) -> wgpu::Buffer {
     buffer(device, label, size as u64, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST)
+}
+
+/// A buffer of `size` bytes to copy into on the GPU and read with [`read_buffer`].
+pub(crate) fn readback_buffer(device: &wgpu::Device, label: &str, size: u64) -> wgpu::Buffer {
+    buffer(device, label, size, wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ)
+}
+
+/// What `take` makes of the bytes of `buffer` (a [`readback_buffer`]) once the work submitted so far is done.
+pub(crate) fn read_buffer<T>(
+    device: &wgpu::Device,
+    buffer: &wgpu::Buffer,
+    take: impl FnOnce(&[u8]) -> T,
+) -> Result<T, ReadbackError> {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    buffer.slice(..).map_async(wgpu::MapMode::Read, move |result| {
+        // The receiver waits below, so the send cannot fail.
+        let _ = sender.send(result);
+    });
+    device.poll(wgpu::PollType::wait_indefinitely()).map_err(ReadbackError::Poll)?;
+    receiver.recv().expect("map callback runs before poll returns").map_err(ReadbackError::Map)?;
+    let taken = take(&buffer.slice(..).get_mapped_range().expect("mapped above"));
+    buffer.unmap();
+    Ok(taken)
+}
+
+/// Submits `encoder` and reads the texels of `texture`'s first mip level once it is done (of its format's size, rows
+/// top to bottom, layer after layer).
+pub fn read_texture(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    mut encoder: wgpu::CommandEncoder,
+    texture: &wgpu::Texture,
+) -> Result<Vec<u8>, ReadbackError> {
+    let size = texture.size();
+    let row_bytes = size.width * texture.format().block_copy_size(None).unwrap_or(4);
+    let padded_row = row_bytes.next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+    let rows = u64::from(size.height) * u64::from(size.depth_or_array_layers);
+    let buffer = readback_buffer(device, "readback", u64::from(padded_row) * rows);
+    let layout =
+        wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(padded_row), rows_per_image: Some(size.height) };
+    encoder.copy_texture_to_buffer(
+        texture.as_image_copy(),
+        wgpu::TexelCopyBufferInfo { buffer: &buffer, layout },
+        size,
+    );
+    queue.submit([encoder.finish()]);
+    read_buffer(device, &buffer, |bytes| {
+        bytes.chunks_exact(padded_row as usize).flat_map(|row| &row[..row_bytes as usize]).copied().collect()
+    })
 }
 
 /// A pass drawing into `view` alone, first loading it with `load`.

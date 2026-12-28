@@ -337,25 +337,8 @@ mod tests {
         drop(gpu_util::colour_pass(&mut encoder, "frame", &frame, clear));
         let levels = Levels { paper_white, peak: PEAK };
         encode.draw(device, queue, &mut encoder, &window.create_view(&Default::default()), levels);
-        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: None,
-            size: 64 * 16,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-        encoder.copy_texture_to_buffer(
-            window.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
-                buffer: &buffer,
-                layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(64 * 16), rows_per_image: None },
-            },
-            window.size(),
-        );
-        queue.submit([encoder.finish()]);
-        buffer.slice(..).map_async(wgpu::MapMode::Read, |r| r.unwrap());
-        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-        let texels: Vec<[f32; 4]> = bytemuck::cast_slice(&buffer.slice(..).get_mapped_range().unwrap()).to_vec();
-        Some(texels[0])
+        let texels = gpu_util::read_texture(device, queue, encoder, &window).unwrap();
+        Some(bytemuck::pod_read_unaligned(&texels[..16]))
     }
 
     /// SMPTE ST 2084's curve, for comparison.

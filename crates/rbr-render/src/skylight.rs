@@ -451,12 +451,7 @@ impl SkyLight {
             LIGHT_SIZE,
             wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
         );
-        let readback = gpu_util::buffer(
-            device,
-            "day light",
-            DAY_SIZE,
-            wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-        );
+        let readback = gpu_util::readback_buffer(device, "day light", DAY_SIZE);
         let sampler = gpu_util::linear_clamp(device, "sky tables");
         let shader = gpu_util::shader(device, "sky tables", SHADER);
         let views = [&transmittance, &multiscatter, &sky_view].map(view);
@@ -585,11 +580,9 @@ impl SkyLight {
     pub(crate) fn day(&self, device: &wgpu::Device) -> Option<DayLight> {
         self.drawn.get()?;
         if self.day.get().is_none() {
-            let slice = self.readback.slice(..);
-            slice.map_async(wgpu::MapMode::Read, |_| {});
-            device.poll(wgpu::PollType::wait_indefinitely()).ok()?;
-            let v: [f32; 12] = bytemuck::pod_read_unaligned(&slice.get_mapped_range().ok()?);
-            self.readback.unmap();
+            let v: [f32; 12] = gpu_util::read_buffer(device, &self.readback, bytemuck::pod_read_unaligned)
+                .inspect_err(|e| eprintln!("the day's light: {e}"))
+                .ok()?;
             self.day.set(Some(DayLight {
                 sun: v[..4].try_into().unwrap(),
                 sky: v[4..8].try_into().unwrap(),

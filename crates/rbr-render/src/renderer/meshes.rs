@@ -532,12 +532,7 @@ impl Renderer {
         let size = size_of::<Vertex>() as u64;
         let mut encoder =
             self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("grass light") });
-        let readback = gpu_util::buffer(
-            &self.device,
-            "grass light",
-            (part.end - part.start).max(1) * size,
-            wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-        );
+        let readback = gpu_util::readback_buffer(&self.device, "grass light", (part.end - part.start).max(1) * size);
         for (gpu, (span, first)) in read {
             let (low, high) = (part.start.max(*first), part.end.min(first + span.len() as u64));
             if low >= high {
@@ -549,14 +544,9 @@ impl Renderer {
             encoder.copy_buffer_to_buffer(vertices, source, &readback, (low - part.start) * size, (high - low) * size);
         }
         self.queue.submit([encoder.finish()]);
-        let (sender, receiver) = std::sync::mpsc::channel();
-        readback.slice(..).map_async(wgpu::MapMode::Read, move |result| {
-            let _ = sender.send(result);
-        });
-        self.device.poll(wgpu::PollType::wait_indefinitely()).ok().and_then(|_| receiver.recv().ok()?.ok())?;
-        let vertices = bytemuck::pod_collect_to_vec(&readback.slice(..).get_mapped_range().expect("mapped above"));
-        readback.unmap();
-        Some(vertices)
+        gpu_util::read_buffer(&self.device, &readback, bytemuck::pod_collect_to_vec)
+            .inspect_err(|e| eprintln!("the grass's light: {e}"))
+            .ok()
     }
 
     /// The frames from now on hold every grass tile in reach, waiting for the worker's: for a screenshot, which is one

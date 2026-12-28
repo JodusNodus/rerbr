@@ -497,23 +497,13 @@ fn record(v: &Vertex) -> [u32; 4] {
 /// The first `count` vertices of `buffer`, read back; `None` when the read fails.
 fn read_vertices(device: &wgpu::Device, queue: &wgpu::Queue, buffer: &wgpu::Buffer, count: u64) -> Option<Vec<Vertex>> {
     let size = count.max(1) * size_of::<Vertex>() as u64;
-    let readback = gpu_util::buffer(
-        device,
-        "instanced ambient",
-        size,
-        wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-    );
+    let readback = gpu_util::readback_buffer(device, "instanced ambient", size);
     let mut encoder = device.create_command_encoder(&Default::default());
     encoder.copy_buffer_to_buffer(buffer, 0, &readback, 0, size);
     queue.submit([encoder.finish()]);
-    let (sender, receiver) = std::sync::mpsc::channel();
-    readback.slice(..).map_async(wgpu::MapMode::Read, move |result| {
-        let _ = sender.send(result);
-    });
-    device.poll(wgpu::PollType::wait_indefinitely()).ok().and_then(|_| receiver.recv().ok()?.ok())?;
-    let vertices = bytemuck::pod_collect_to_vec(&readback.slice(..).get_mapped_range().ok()?);
-    readback.unmap();
-    Some(vertices)
+    gpu_util::read_buffer(device, &readback, bytemuck::pod_collect_to_vec)
+        .inspect_err(|e| eprintln!("the instanced models' ambient: {e}"))
+        .ok()
 }
 
 /// `d` packed as `sky_occlusion.wgsl`'s `packed_direction` (octahedral about y, two snorms; never 0), which

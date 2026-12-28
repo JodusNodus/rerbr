@@ -31,19 +31,12 @@ impl Renderer {
     /// Reads back the light of the last frame drawn (waiting for the GPU).
     pub fn light(&self) -> Result<Light, ReadbackError> {
         let (scene, exposure, pre_exposure) = self.post.shown_light();
-        let readback = gpu_util::buffer(
-            &self.device,
-            "exposure readback",
-            8,
-            wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-        );
+        let readback = gpu_util::readback_buffer(&self.device, "exposure readback", 8);
         let mut encoder = self.device.create_command_encoder(&Default::default());
         encoder.copy_buffer_to_buffer(exposure, 0, &readback, 0, 8);
         let texels = self.read_back(encoder, scene)?;
-        readback.slice(..).map_async(wgpu::MapMode::Read, |_| {});
-        self.device.poll(wgpu::PollType::wait_indefinitely()).map_err(ReadbackError::Poll)?;
         let [exposure, adapting]: [f32; 2] =
-            bytemuck::pod_read_unaligned(&readback.slice(..).get_mapped_range().expect("mapped above"));
+            gpu_util::read_buffer(&self.device, &readback, bytemuck::pod_read_unaligned)?;
         let rgb = texels
             .chunks_exact(8)
             .map(|t| {
