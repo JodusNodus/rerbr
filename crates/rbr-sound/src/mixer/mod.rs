@@ -658,10 +658,10 @@ impl Mixer {
 
     /// A car voice's gain `distance` m from the camera.
     fn placed_at(&self, place: Place, distance: f32) -> f32 {
-        if self.open.is_some() && distance > open::NEAR && !matches!(place, Place::Flat) {
-            return self.ranged_at(place, open::NEAR) * open::gain(distance);
+        if self.open.is_none() || matches!(place, Place::Flat) {
+            return self.ranged_at(place, distance);
         }
-        self.ranged_at(place, distance)
+        self.ranged_at(place, distance.min(open::NEAR)) * open::gain(distance)
     }
 
     /// As [`Mixer::placed_at`], by 1.02's distances alone.
@@ -794,10 +794,13 @@ impl Mixer {
                         continue;
                     };
                     v.gain.target += gain.max(0.0).powf(TYRE_CURVE) * TYRE_TRIM * placed * self.volumes.tyres;
-                    if !self.inside || skid {
-                        v.low_pass = None;
-                    } else if v.low_pass.is_none() {
-                        v.low_pass = Some(OnePole::new(self.rate, CABIN_CUTOFF));
+                    let cutoff = match self.open {
+                        Some(_) => Some(open::TYRES),
+                        None => (self.inside && !skid).then_some(CABIN_CUTOFF),
+                    };
+                    match cutoff {
+                        Some(cutoff) => v.low_pass.get_or_insert_default().retune(self.rate, cutoff),
+                        None => v.low_pass = None,
                     }
                     if gain > 0.0 {
                         v.pitch += (pitch - v.pitch) * TYRE_PITCH_STEP;

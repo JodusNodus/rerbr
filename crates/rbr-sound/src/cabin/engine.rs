@@ -32,6 +32,10 @@ const OFF: Levels = Levels {
     tone: [f32::NAN, f32::NAN, f32::NAN, -14.0, -20.0, -27.0, -31.0, -38.0, -45.0, -55.0],
     noise: [-21.0, -18.0, -17.0, -18.0, -20.0, -27.0, -29.5, -34.0, -37.0, -46.0],
 };
+/// The most noise a loop heard from outside keeps, dB under the whole of it: with the tyres, what lies between the engine's
+/// notes as seven real cars go by (`notes/sound.md` "Rally cabin"). Above and below it is the loop's own.
+const OUTSIDE: [f32; BANDS] =
+    [f32::INFINITY, f32::INFINITY, -19.0, -16.0, -17.0, -20.0, -21.0, f32::INFINITY, f32::INFINITY, f32::INFINITY];
 /// How much louder than the loops have it the engine is off the throttle, dB, and the rpm from which it is, which leaves
 /// the idle alone: a cabin hardly goes quiet when the driver lifts.
 const OVERRUN: f32 = 3.0;
@@ -111,6 +115,20 @@ pub(crate) fn clear(wave: &Wave, cycles: usize, fires: usize, on: bool) -> Arc<W
     let raised = super::RAISED + if on { 0.0 } else { overrun(period, wave.rate) };
     let level = whole / rms(&out).max(1e-3) * 10f32.powf(raised / 20.0);
     Arc::new(Wave { rate: wave.rate, samples: out.iter().map(|s| s * level).collect() })
+}
+
+/// `wave`, a loop of `cycles` whole engine cycles heard from outside, with no more noise than [`OUTSIDE`].
+pub(crate) fn clear_outside(wave: &Wave, cycles: usize) -> Arc<Wave> {
+    let mut out = wave.samples.clone();
+    let tone = cycle(&out, cycles);
+    let turn = |i: usize| (i as f64 * cycles as f64 / out.len() as f64).fract() * tone.len() as f64;
+    let noise: Vec<f32> = (0..out.len()).map(|i| out[i] - interpolate(&tone, true, turn(i), 1.0)).collect();
+    let whole = rms(&out);
+    for (band, most) in bands(&noise, wave.rate).iter().zip(OUTSIDE) {
+        let gain = (whole * 10f32.powf(most / 20.0) / rms(band).max(1e-3)).min(1.0);
+        out.iter_mut().zip(band).for_each(|(o, s)| *o -= s * (1.0 - gain));
+    }
+    Arc::new(Wave { rate: wave.rate, samples: out })
 }
 
 /// What every firing of a `cycle` with `fires` of them has in common.
@@ -301,5 +319,20 @@ mod tests {
         };
         let [was, now] = [&wave, &out].map(shares);
         assert!(now[1] < was[1] - 1.5 && now[0] > was[0] + 10.0, "{was:?} {now:?}");
+    }
+
+    #[test]
+    fn outside_the_noise_goes_down_and_the_tone_stays() {
+        // Noise as a recording's: most of it low.
+        let wave = loop_of(8.0);
+        let wave = Wave { samples: low_pass(&wave.samples, 1000.0, wave.rate), ..wave };
+        let out = clear_outside(&wave, 20);
+        let split = |w: &Wave| {
+            let tone = cycle(&w.samples, 20);
+            let noise: Vec<f32> = (0..w.samples.len()).map(|i| w.samples[i] - tone[i % 2205]).collect();
+            (rms(&tone), rms(&bands(&noise, w.rate)[4]))
+        };
+        let [was, now] = [&wave, &out].map(split);
+        assert!((now.0 / was.0 - 1.0).abs() < 0.01 && now.1 < 0.7 * was.1, "{was:?} {now:?}");
     }
 }

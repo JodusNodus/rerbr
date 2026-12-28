@@ -619,22 +619,26 @@ impl FmodCar {
         out
     }
 
-    /// Clears the car's own engine loops of the noise they were recorded under, in the car (`crate::cabin`). A bank's
-    /// recordings stay as they are.
+    /// Clears the car's own engine loops of the noise they were recorded under, in the car and outside (`crate::cabin`). A
+    /// bank's recordings stay as they are.
     pub fn clear_engine(&mut self) {
         use crate::cabin::engine;
         let mut jobs = Vec::new();
         for (l, slot) in self.loop_waves().iter().zip(&self.slots) {
-            if let (Some(cycles), Role::Engine(false)) = (l.cycles, slot.role) {
+            if let (Some(cycles), Role::Engine(outside)) = (l.cycles, slot.role) {
                 // Its loops on load rise with the throttle ([`crate::loop_bank`]).
                 let on =
                     level(&slot.layer, |p| Some([slot.layer.auto_pitch.map_or(0.0, |a| a.reference), 1.0][p])).0 > 0.5;
-                jobs.push((l.list[0].clone(), cycles as usize, on));
+                jobs.push((l.list[0].clone(), cycles as usize, (!outside).then_some(on)));
             }
         }
-        let fires = engine::fires(jobs.iter().map(|(wave, cycles, _)| (&**wave, *cycles)));
+        let inside = jobs.iter().filter(|(_, _, on)| on.is_some());
+        let fires = engine::fires(inside.map(|(wave, cycles, _)| (&**wave, *cycles)));
         let cleared: Vec<_> = std::thread::scope(|s| {
-            let clear = |(wave, cycles, on): &(Arc<Wave>, usize, bool)| engine::clear(wave, *cycles, fires, *on);
+            let clear = |(wave, cycles, on): &(Arc<Wave>, usize, Option<bool>)| match on {
+                Some(on) => engine::clear(wave, *cycles, fires, *on),
+                None => engine::clear_outside(wave, *cycles),
+            };
             let threads: Vec<_> = jobs
                 .chunks(jobs.len().div_ceil(4).max(1))
                 .map(|part| s.spawn(move || part.iter().map(clear).collect::<Vec<_>>()))

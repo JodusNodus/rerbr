@@ -11,6 +11,8 @@ use crate::cabin::Step;
 /// distance: as a point in the open falls by 1, less for the ground and the trees that throw it back.
 pub(super) const NEAR: f32 = 7.0;
 const FALL: f32 = 0.8;
+/// The tyres' low-pass, Hz: as loud as the engine at 1 kHz they hid its notes, which stand out as a real car goes by.
+pub(super) const TYRES: f32 = 450.0;
 /// The air's low-pass is this many Hz, over the distance in m.
 const AIR: f32 = 4.0e5;
 /// Outside no body stands between the engine and the ear: what it has over [`BARE_FROM`] Hz is raised by this much of itself, as our
