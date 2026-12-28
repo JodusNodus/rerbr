@@ -17,7 +17,6 @@ fn settled_on(grip: f32, wetness: f32, load: f32, speed: f32, degrees: f32, brak
     let mut brush = Brush::new(tyre.build(&size).compound);
     let (s, c) = degrees.to_radians().sin_cos();
     let radius = size.radius as f32;
-    let class = [2, 2];
     let x = Input {
         dt: 1.0 / 720.0,
         load,
@@ -29,15 +28,12 @@ fn settled_on(grip: f32, wetness: f32, load: f32, speed: f32, degrees: f32, brak
         camber_sin: 0.0,
         turn: 0.0,
         surface: Surface {
-            class,
+            class: [2, 2],
             blend: 0.0,
-            friction_static: grip,
-            // Same mapping as Car::step. The material's raw kinetic coefficient would change the slide loss.
-            friction_kinetic: brush.kinetic_level(class, 0.0, grip),
-            wetness,
-            soil_depth: 0.0,
+            friction: [grip; 2],
+            wetness: [wetness; 2],
+            soil_depth: [0.0; 2],
             water_depth: None,
-            hard: [false; 2],
             resistance: 0.0,
         },
     };
@@ -84,7 +80,7 @@ fn light_cornering_retains_side_force_under_braking() {
 /// TRL PPR496, dry trailer braking. Compare the speed dependence separately from the absolute grip.
 #[test]
 fn locked_grip_falls_with_speed_on_both_dry_surfaces() {
-    for grip in [catalogue::for_kind(0).brush.surface_static as f32, PAD] {
+    for grip in [1.15, PAD] {
         let locked = [32.0, 64.0, 100.0].map(|kmh| -settled(grip, 4000.0, kmh / 3.6, 0.0, 1.0).forward);
         assert!(locked[0] > locked[1] && locked[1] > locked[2] && locked[2] > 0.0, "{locked:?}");
         // tarmac-trl-locked-64-over-32, all four measured tyres.
@@ -150,8 +146,8 @@ fn a_wet_slide_keeps_more_than_a_dry_one() {
 #[test]
 #[ignore = "prints the sliding level"]
 fn sliding_level() {
-    for grip in [catalogue::for_kind(0).brush.surface_static as f32, PAD] {
-        println!("surface static {grip}");
+    for grip in [1.15, PAD] {
+        println!("surface friction {grip}");
         println!("km/h  mux_pk mux_lock ratio  muy_pk  muy_10.5  muy_30  muy_90lock  r10.5  r30  r90");
         for kmh in [32.0, 54.0, 64.0, 100.0] {
             let force = |angle, brake| settled(grip, 4000.0, kmh / 3.6, angle, brake);

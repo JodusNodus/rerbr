@@ -250,7 +250,7 @@ the same file (nothing is special-cased). The field's times are the pace model's
 `--physics physical --live` takes `--saves`/`--profile`, `--replay-out` and `--replay` (not the headless autopilot's
 saves, `--frames-out`, championships). The launcher's `keeps_records()` is gone: a physical
 drive writes `--save-replay`, `--saves`, `--best-ghost`/`--save-ghost` and logs its time as any physics, under
-`PhysicsId::current("physical")` (0.1.49 since studded tyres grip snow 20 % more (`notes/tyre-realism.md`), a tyre rolls on its own type's radius and a flat stands on its rim's flange (`notes/data-hunt.md`), 0.1.48 since the wheels ride NGP's bumps and the engine and the aero take [the air at the car](#spec-fields-from-the-evidence-round-physicscar-spec-fields), 0.1.47 since the audit's faults are mended: the tyres' side grip falls past its peak as measured ones' (`notes/tyre-evidence.md` "The fall past the side peak"), trail, turn slip, rolling radius, snowbanks and water in the front wheels' track (`notes/physical-realism.md`), proud wall panels and sloped kerbs (`notes/physical-damage.md`), a dead engine turned backwards and the handbrake's size, 0.1.46 since a brushed wall no longer lifts a wheel (`notes/physical-damage.md`), standing water pushes the car, not the wheel's spin (`notes/water.md`), and side grip on loose ground no longer collapses at heavy load (`data/tyres/SOURCES.md`), 0.1.45 since [the wheels start a stalled engine](#crashes-and-the-outside-assistance-physicscar-crash-rescue), 0.1.44 since [every tyre grips inside its published range](tyre-realism.md), 0.1.43 since [every system steps the same bits](#the-same-on-every-system-0143), 0.1.42 since the body [gives where it is hit](#body-contacts-contract-item-5-stage-1-physicscar-contacts), 0.1.41 since a rock or kerb [meets a wheel at the middle of the edge and kicks the steering, and one-arm rear axles bend](physical-damage.md#wheels-against-rocks-and-kerbs-since-0128), 0.1.40 since the Sierra's [semi-trailing arms](#semi-trailing-arm-0140) and rated viscous couplings, 0.1.39 since the [wall check](#brake-walls-phys-brake-walls-2026-12-17) counts 0.7 s samples, 0.1.38 since [tyres wear half as fast](tyre-catalogue.md#tyre-wear-2026-12-17-physicstyre-wear), 0.1.37 since a setup states its dampers' fast rates and bump stop packers (`physical-setup.md`) and a rear axle can be a [live one](#live-axle), 0.1.36 since a restart settles on the start's tyres and rally school starts on 60 °C ones, 0.1.35 since the [Golf's drag](physical-car-validation.md#road-cars-the-golfs-drag-and-circuit-gears-0135), 0.1.34 since [an overheated tread wears faster](tyre-catalogue.md#tyre-wear-2026-12-17-physicstyre-wear), 0.1.33 since [the air, the road and the start have a temperature, dry tarmac a soft tyre](tyre-catalogue.md#stage-temperatures-0133) and [worn tyres lose grip](tyre-catalogue.md#tyre-wear-2026-12-17-physicstyre-wear), 0.1.32 since the [A110's tarmac dampers, brakes and engine inertia](physical-car-validation.md#alpine-a110-tarmac-dampers-and-brakes-0132), 0.1.31 since [swing axles](#swing-axle-0131) and their jacking, 0.1.30 since the [Golf's gravel ride](physical-car-validation.md#golf-gravel-ride-0130), 0.1.29 since [the brakes turn their knuckles and the static camber stands at rest](#braked-wheels-and-the-stance-at-rest-0129), 0.1.28 since [a hit's size is its crush](physical-damage.md#crush-how-big-a-hit-is-since-0128-replaces-phase-1s-impulse-per-point) and [wheels meet rocks and kerbs](physical-damage.md#wheels-against-rocks-and-kerbs-since-0128), 0.1.27 since [double wishbones run on their own arms](#double-wishbone-0127), 0.1.26 since [the collision hull stands at the model's origin](physical-car-validation.md#hull-ride-height-0126), 0.1.25 since [NGP's diff locks are converted at import](physical-car-validation.md#ngp-locks-at-import-0125), 0.1.24 since the [quattros' gravel lock](physical-car-validation.md#quattro-gravel-lock-0124), 0.1.23 since [each surface's own wheel pose](physical-car-validation.md#wheel-pose-per-surface-0123), 0.1.20 since [matching imported packs by physics](physical-car-validation.md#gvrc-gravel-comparison-0120), 0.1.19 since the [Physical gravel defaults](physical-car-validation.md#physical-gravel-defaults-0119), 0.1.18 since the [pack wheel and engine input changes](physical-car-validation.md#ngp-pack-defaults-0118), 0.1.17 since the stage-coordinate precision fix, 0.1.16 since gravel displacement and the implicit viscous differential, 0.1.15 since the Golf gravel and tarmac setups, 0.1.14 since the ground seam correction, 0.1.13 since low-speed rolling heat follows the applied torque, 0.1.12 the hub, brake work and gravel changes, 0.1.11 the wheel spin reaction and brake wall frame fixes, 0.1.10 the coupled driveline and chassis integration changes below, 0.1.9 the wheel, driveline and collision fixes; 0.1.8 the road roughness removed (the car moves as at 0.1.6), 2026-12-19; 0.1.7 the road's roughness under the stage mesh; 0.1.6 the Golf's rally top mount, 2026-12-18; 0.1.5 the boot without NGP, the start at the stage's StartLocation, 2026-12-18; 0.1.4 the kinetic grip on hard surfaces; 0.1.3 the ground query's true tree bounds and edge rays and the wheel-load damage rules, 2026-12-18; 0.1.2 damage phases 2-3 and the prop manifold; its line `physical@0.1.0` holds records, times and ghosts, a replay runs only on
+`PhysicsId::current("physical")` (0.1.53 since each of two grounds under a wheel holds its share of the load with its own grip (`notes/tyre-realism.md` "Where two grounds meet"), 0.1.52 since the bumps under the wheels are a real road's spread of lengths, averaged over the tyre's patch and with their slope ("The ground's bumps"), 0.1.51 since a tyre's grip is one table (`data/tyres/SOURCES.md` "Grip"): the same but where two grounds meet, 0.1.50 since the ground mesh no longer pulls the car in from behind a face ("Crashes and the outside assistance", cause 6), 0.1.49 since studded tyres grip snow 20 % more (`notes/tyre-realism.md`), a tyre rolls on its own type's radius and a flat stands on its rim's flange (`notes/data-hunt.md`), 0.1.48 since the wheels ride NGP's bumps and the engine and the aero take [the air at the car](#spec-fields-from-the-evidence-round-physicscar-spec-fields), 0.1.47 since the audit's faults are mended: the tyres' side grip falls past its peak as measured ones' (`notes/tyre-evidence.md` "The fall past the side peak"), trail, turn slip, rolling radius, snowbanks and water in the front wheels' track (`notes/physical-realism.md`), proud wall panels and sloped kerbs (`notes/physical-damage.md`), a dead engine turned backwards and the handbrake's size, 0.1.46 since a brushed wall no longer lifts a wheel (`notes/physical-damage.md`), standing water pushes the car, not the wheel's spin (`notes/water.md`), and side grip on loose ground no longer collapses at heavy load (`data/tyres/SOURCES.md`), 0.1.45 since [the wheels start a stalled engine](#crashes-and-the-outside-assistance-physicscar-crash-rescue), 0.1.44 since [every tyre grips inside its published range](tyre-realism.md), 0.1.43 since [every system steps the same bits](#the-same-on-every-system-0143), 0.1.42 since the body [gives where it is hit](#body-contacts-contract-item-5-stage-1-physicscar-contacts), 0.1.41 since a rock or kerb [meets a wheel at the middle of the edge and kicks the steering, and one-arm rear axles bend](physical-damage.md#wheels-against-rocks-and-kerbs-since-0128), 0.1.40 since the Sierra's [semi-trailing arms](#semi-trailing-arm-0140) and rated viscous couplings, 0.1.39 since the [wall check](#brake-walls-phys-brake-walls-2026-12-17) counts 0.7 s samples, 0.1.38 since [tyres wear half as fast](tyre-catalogue.md#tyre-wear-2026-12-17-physicstyre-wear), 0.1.37 since a setup states its dampers' fast rates and bump stop packers (`physical-setup.md`) and a rear axle can be a [live one](#live-axle), 0.1.36 since a restart settles on the start's tyres and rally school starts on 60 °C ones, 0.1.35 since the [Golf's drag](physical-car-validation.md#road-cars-the-golfs-drag-and-circuit-gears-0135), 0.1.34 since [an overheated tread wears faster](tyre-catalogue.md#tyre-wear-2026-12-17-physicstyre-wear), 0.1.33 since [the air, the road and the start have a temperature, dry tarmac a soft tyre](tyre-catalogue.md#stage-temperatures-0133) and [worn tyres lose grip](tyre-catalogue.md#tyre-wear-2026-12-17-physicstyre-wear), 0.1.32 since the [A110's tarmac dampers, brakes and engine inertia](physical-car-validation.md#alpine-a110-tarmac-dampers-and-brakes-0132), 0.1.31 since [swing axles](#swing-axle-0131) and their jacking, 0.1.30 since the [Golf's gravel ride](physical-car-validation.md#golf-gravel-ride-0130), 0.1.29 since [the brakes turn their knuckles and the static camber stands at rest](#braked-wheels-and-the-stance-at-rest-0129), 0.1.28 since [a hit's size is its crush](physical-damage.md#crush-how-big-a-hit-is-since-0128-replaces-phase-1s-impulse-per-point) and [wheels meet rocks and kerbs](physical-damage.md#wheels-against-rocks-and-kerbs-since-0128), 0.1.27 since [double wishbones run on their own arms](#double-wishbone-0127), 0.1.26 since [the collision hull stands at the model's origin](physical-car-validation.md#hull-ride-height-0126), 0.1.25 since [NGP's diff locks are converted at import](physical-car-validation.md#ngp-locks-at-import-0125), 0.1.24 since the [quattros' gravel lock](physical-car-validation.md#quattro-gravel-lock-0124), 0.1.23 since [each surface's own wheel pose](physical-car-validation.md#wheel-pose-per-surface-0123), 0.1.20 since [matching imported packs by physics](physical-car-validation.md#gvrc-gravel-comparison-0120), 0.1.19 since the [Physical gravel defaults](physical-car-validation.md#physical-gravel-defaults-0119), 0.1.18 since the [pack wheel and engine input changes](physical-car-validation.md#ngp-pack-defaults-0118), 0.1.17 since the stage-coordinate precision fix, 0.1.16 since gravel displacement and the implicit viscous differential, 0.1.15 since the Golf gravel and tarmac setups, 0.1.14 since the ground seam correction, 0.1.13 since low-speed rolling heat follows the applied torque, 0.1.12 the hub, brake work and gravel changes, 0.1.11 the wheel spin reaction and brake wall frame fixes, 0.1.10 the coupled driveline and chassis integration changes below, 0.1.9 the wheel, driveline and collision fixes; 0.1.8 the road roughness removed (the car moves as at 0.1.6), 2026-12-19; 0.1.7 the road's roughness under the stage mesh; 0.1.6 the Golf's rally top mount, 2026-12-18; 0.1.5 the boot without NGP, the start at the stage's StartLocation, 2026-12-18; 0.1.4 the kinetic grip on hard surfaces; 0.1.3 the ground query's true tree bounds and edge rays and the wheel-load damage rules, 2026-12-18; 0.1.2 damage phases 2-3 and the prop manifold; its line `physical@0.1.0` holds records, times and ghosts, a replay runs only on
 its exact version). The frame digest of a physical drive is `Physical::digest` (NGP's parked car never changes). A replay
 rebuilds the car from the header's `--car-pack` or `--car-spec` and from its own `.rrp.setup` copy of the drive's setup file
 (any kind of file: `keep_setup` copies bytes; the loader `race::setup_root` reads it), runs the drive's frames and compares
@@ -761,7 +761,7 @@ Progress, timing and the race flow come from the 1.02 loop as for NGP (`CarState
   by physics, so a car's physical drives add to its NGP ones; with the scale below they are alike, and the help
   reads about right. `muted` and the override timer are NGP's car's, not read.
 - No road texture on this car (user, 2026-12-27): the synthetic profile `--ffb-surface` added here is gone, since the
-  wheels ride NGP's bumps and the steering read carries them unfiltered.
+  wheels ride the ground's bumps and the steering read carries them unfiltered.
 - `FFB_SCALE` 1.0, re-checked 2026-12-16 with the steering-line torque (headless autopilot, Fiesta Rally2 S 105, `--trace-speed`
   ffb column against NGP's `--steer-breakdown` `levers`, speed over 10 m/s, torque per g of lateral acceleration):
   at 0.2-0.5 g RSF 107 322 ours against 324 NGP's (0.99; all over 0.05 g 321 against 314), RSF 117 299 against 354
@@ -913,7 +913,7 @@ Ways the physical force is worse than the reference, cause, proposal (proposals 
 5. Above 10 Hz: about 0.7x the reference on stage, 0.03-0.1x in pad sines. Cause: road detail reaches the force only
    through the loads. A road roughness in
    the ground was tried in 0.1.7 and removed in 0.1.8 (felt artificial; "Force feedback detail"). NGP has it from its
-   materials' bumps, and ours since 0.1.48 ("NGP's bumps" there): the column torque at 10-30 Hz is now 0.67 / 0.82 of
+   materials' bumps, and ours since 0.1.48 ("The ground's bumps" there): the column torque at 10-30 Hz was then 0.67 / 0.82 of
    NGP's own on RSF 504 and 0.65 / 0.61 on 345 (Fiesta Rally2 / Golf), 1.3-3.1x the one rebuilt from NGP's tyres.
 6. Big steps and circles on Golf ours (step40 rms 0.02-0.11 against 0.41; circle 0.12 against 0.52): the cause of 1.
 
@@ -998,7 +998,8 @@ Findings:
    driven wheel's shaft torque has a component about the steering axis, so the real lever of a drive force is scrub + R tan KPI (about
    69 mm for the Golf) against our 3 mm, and the shaft joints' angles (torque steer) are absent. An estimate (column / knuckle moment
    0.27, fitted from the lateral part, and the driven wheels' Fx difference 670 N rms 0.3-10 Hz in corners on the throttle against the
-   Fiesta's 235): the missing term is of the order of the whole force in corners (about 12 N m rms against 9.8), unverified. So the
+   Fiesta's 235): the missing term is of the order of the whole force in corners (about 12 N m rms against 9.8). The lever is
+   checked against a jointed car (`notes/physical-car-validation.md`, "Against free bodies on joints"), the size is not. So the
    real FWD car is muddier on the throttle than ours; our tarmac share is not the cause of the user's impression.
 4. Caster 4.5 (the rule's top): pad peak +5 % (69 -> 72), end / peak 0.07 -> 0.13, torque at the lateral peak 0.51 -> 0.55, stage
    force +4 %, R2 0.88 -> 0.89, and no handling cost (no pass flips; pitch-roll noise only). 6.0 deg (VW Motorsport's Golf IV kit car,
@@ -1092,10 +1093,30 @@ from the driven wheel's fx), the line force at 10-71 Hz from 0.5x to about the r
 as at 0.1.6 again. Tools kept: `RERBR_DRIVE_HZ`, `RERBR_TRACE_WHEELS` (research env of `drive_physical`),
 `Car::steer_parts`, `Car::ground_reads`.
 
-NGP's bumps (since 0.1.48, always on): what NGP's wheel adds to its ground, a sine of the stage's x and one of its y per
-material (`rbr_world::handle::road_bump`, equal to `rbr_physics::wheel::tag_blend` in `rbr-physics/tests/road_bumps.rs`):
-fine deeper gravel 4.2 mm at 0.8 m, coarse 5 mm at 0.4 m, tarmac 0.5-1 mm at 0.35-0.75 m. The car lifts the plane under
-each wheel by it through `WorldQuery::bump`; its normal, the body's contacts and `ground_reads` stay the mesh's.
+The ground's bumps (0.1.52, `rbr_world::bumps`): 14 plane waves over the stage, 2 m to 0.12 m long, their height's power
+falling as n^-1.46 on loose ground (World Bank TP45, twelve gravel sections under 2 m) and n^-2 on tarmac and snow (ISO
+8608). Each material's height is NGP's `BumpAmplitude`, times 0.6 on loose ground: by TP45's law NGP's gravels are IRI 6 to
+21 m/km under 2 m, where a graded road has 4 to 6, a used one 8 and a rough one 12 to 16; they are now 4 to 13. The tyre
+takes the mean height and slope over a patch 0.14 m by its width (`WorldQuery::bump` with a `Patch`), and the plane under
+it leans by the slope, so a bump pushes the wheel back on its way up and forward on its way down (`ground_reads` and the
+body's contacts stay the mesh's). Against NGP's one sine each (0.1.48-0.1.49), Fiesta Rally2, autopilot, 720 Hz, the first
+90 s, N rms of the front left's load and N m rms of the column torque:
+
+| RSF stage, mean speed | load 10-30 Hz | load 30-70 Hz | torque 10-30 Hz | torque 30-70 Hz |
+| --- | --- | --- | --- | --- |
+| 345 gravel, 53 km/h | 545 -> 226 | 36 -> 93 | 7.6 -> 3.9 | 1.7 -> 2.4 |
+| 345 gravel, 72 km/h | 643 -> 317 | 165 -> 134 | 14.3 -> 9.3 | 5.1 -> 5.6 |
+| 524 gravel, 52 km/h | 545 -> 260 | 373 -> 109 | 7.4 -> 3.2 | 4.3 -> 2.1 |
+| 504 tarmac, 92 km/h | 265 -> 256 | 239 -> 121 | 6.3 -> 5.9 | 4.6 -> 3.3 |
+| 615 snow, 93 km/h | 407 -> 408 | 148 -> 147 | 6.3 -> 6.3 | 2.4 -> 2.5 |
+
+On 524 at 50 km/h 37 % of the load's noise was in one third of an octave at 31 Hz, NGP's wave; now the strongest third holds
+28 %, at 11 Hz, the wheel's own hop. Distance covered in the time is the same within 0.1 %. The field costs 0.42 us a wheel.
+Why not 0.1.7's field again: it was ISO 512e-6 to 1024e-6 on gravel, IRI 13 to 18, and in a two-mass corner at 50 km/h gives
+735-1040 N of load noise, as NGP's deep gravel does (1029); a used road gives 420. Unverified: the feel.
+
+NGP's bumps as our wheels rode them in 0.1.48 and 0.1.49: a sine of the stage's x and one of its y per material, fine
+deeper gravel 4.2 mm at 0.8 m, coarse 5 mm at 0.4 m, tarmac 0.5-1 mm at 0.35-0.75 m, read at one point with no slope.
 The front left's load on Playground's smooth course, autopilot, 720 Hz, rms N in the band the bumps' length falls in:
 
 | | 36 km/h, 10-30 Hz | 89 km/h, 30-70 Hz |
@@ -1111,8 +1132,7 @@ stated 190 N/mm as 190): NGP's 290 / 330 N/mm on gravel / tarmac, ours 220 / 310
 190-260 (`vehicle-dynamics-evidence.md` "Tyre vertical stiffness"), so ours stays. All of NGP's load noise at a steady
 speed there is the bumps'; its tyre adds none. On stages the same cars' front load at 10-30 Hz is 0.93 / 0.96 of NGP's on
 RSF 504 and 0.71 / 0.84 on 345 (Fiesta Rally2 / Golf), at 30-71 Hz 0.95 / 1.10 and 0.56 / 0.41. The four courses finish in the same number of steps
-within 4, a wheel leaves the ground at speed on 647 of the verification course's steps against 491. Open: the feel, which
-the user judges by driving.
+within 4, a wheel leaves the ground at speed on 647 of the verification course's steps against 491.
 
 ## Step and frame cost (`phys-step-cost`, 2026-12-18)
 
@@ -1558,11 +1578,25 @@ The clutch input is the game's action as for NGP: unbound it rests at 0 (up), an
   `SHEET_GAP` 5 cm below a ceiling as shielding it (also for a crossing), and `query_bounds` reaches that far under
   the box. The Porsche pack car then drives the whole stage (107408 steps); what stops the autopilot left (NGP too) is
   two solid blocks 1.2 m wide and 1.3 m tall on the line at 4030 m and 12878 m, track data.
+- Cause 6, a ground face taking what comes at it from behind (2026-12-27, the user's drives, since 0.1.50): a point within
+  `SHALLOW` behind a face counted even if it had never been in front of it. A trunk or box wound inside out, a wall drawn
+  on one side and the road's underside pulled the car in, and the push on its pose then rolled it over at 0 m/s: six
+  times in one evening, all on BTB stages (Playground, Theux, Mont Ventoux), from up to 25 cm beside the object. Fix: a
+  steep face or a ceiling takes a point that touched nothing at the last step only from its front (`scan`'s `free`). A
+  face looking up more than `FLOOR` 0.5 takes it from below as before, and so do the props' own contacts. The same drives
+  replayed with the fix switched on before each hit: the Volvo stops upright at the tree it hit at 11 m/s and drives past
+  the two it had only passed close by. Tests `a_ground_sheet_does_not_pull_in_what_comes_from_behind_it` and
+  `a_trunk_of_the_ground_mesh_stops_what_hits_it_and_leaves_what_passes_it`. The solids themselves are turned round at
+  the import ([btb.md](btb.md#collision)).
 - Cause 4, the rescue tilted to the one face under the centre: on a crest (RSF 345, progress 2177) a wheel hung and
   the box's end rested on the ground. Fix: tilted to the least-squares plane through the ground under the four
   wheels (`on_ground`, `plane`).
 - Sweep, same detector, the rescue on in both: without causes 1, 2 and the prop clearing, 504 broke 15 of 222 and
   345 3 of 207; with them 0 and 0 (504 13 runs skipped as starting in contact, 345 5). Measured then; re-run on 2026-12-17 (the sweep had been skipping, see "Body contacts"): 504 0, 345 2 on the box and 3 on the hull, a crest placement quirk.
+  With cause 6 mended (2026-12-27, before 0.1.49's tyres): 504 3 of 222, 345 9 of 207. With its old rule ten of the twelve break the same way: the
+  assistance leaves the car standing with three wheels down, and it drives off. The other two: 345 tree-2176 140 km/h is
+  that same class at another spot of the road, and 504 tree-212 180 km/h is the detector's false alarm (the car lies on
+  its side against a rock wall, 5 mm deep, under the 0.3 m its top sticks out).
 - Starter (`phys-starter`): a stalled engine restarts only on the player's ignition (the control's aux bit), as NGP's
   starter takes it (`rbr_physics::engine_driveline::starter`, `WINDOW`): it cranks once the ignition has been held more
   than 0.5 s and at most 2.5 s from the ignition last clear (`defaults::STARTER_HOLD_FROM/TO`; a longer hold must be let
@@ -1624,10 +1658,10 @@ The clutch input is the game's action as for NGP: unbound it rests at 0 (up), an
 ## Loose tyre (`physics/car-loose-tyre`)
 
 - `wheel::Brush::with_loose(compound, loose)`: on soil (`Surface::soil_depth > 0`) the wheel runs loose-v1
-  (`loose::physical`: gravel's shear law and berm by the gravel class's share at the soil depth, snow's levels by the snow
-  share, the flat brush on other soils), on hard ground the brush; one carcass state across the change, weight 1 to
-  standstill. The contract already carried class, blend, wetness and soil depth (`GroundHit`,
-  `StageWorld`): no contract change. Lateral gravel displacement at the patch centre
+  (`loose::physical`: gravel's shear law and berm at the soil depth, snow's two stages, the flat brush on other soils),
+  on hard ground the brush; on two materials at once each has its share of the load (`notes/tyre-realism.md` "Where two
+  grounds meet"); one carcass state across the change, down to standstill. The contract already carried class, blend,
+  wetness and soil depth (`GroundHit`, `StageWorld`): no contract change. Lateral gravel displacement at the patch centre
   (`wheel::gravel_drag`, 8 m/s cap, `notes/physical-car-validation.md`). Still omitted are snow displacement and the
   soil/hard friction blend by sink depth (the world gives the hard material's levels); on soil the tread's
   temperature grip acts only on the rubber share of the patch.
@@ -2378,9 +2412,8 @@ The physical car drives snow stages (`physical::drivable`, the launcher's refusa
 `rally-snow` (kind 6) on loose-v1 with its snow share, as on gravel. On hard ground (no soil) the catalogue's brush now
 takes the experimental tyre's two ice rules (`notes/tyre-evidence.md` "Ice"), in `wheel.rs`:
 
-- A studded compound (`BrushCompound::is_studded`: better on snow than on tarmac, the snow tyre only) gets
-  `brush::STUDDED_ICE` 0.77 (0.85 until 0.1.44) in place of the ice's 0.10 on the ice class's share (class 5 on hard ground), its kinetic
-  level in the type's own proportion. Inferred ([tyre-realism.md](tyre-realism.md); no rally-stud measurement open).
+- A studded tyre (`studded` in its file, the snow types) has the studs' level in its ice row, 0.77 braking (0.85 until 0.1.44) where
+  the others have the ice's 0.10. Inferred ([tyre-realism.md](tyre-realism.md); no rally-stud measurement open).
 - Below a static friction of 0.55 the slip stiffnesses fall with it (`brush::low_mu_stiffness_factor`, Svendenius's
   fits), on the type's own stiffness (the experimental tyre's floor at NGP's slope is not used). Not on soil.
 - Bare ice (0.10, the tyre at its reference size, 15 m/s): the tarmac tyre peaks at 0.0945 at 4° (measured 4-5°; at

@@ -4,6 +4,10 @@ The evidence Physical's tyre cites, moved here from `tyre-model.md` when the NGP
 profiles were retired (2026-12-22); the rest of that research note went with them. Results are
 summarised in [physical-realism.md](physical-realism.md); method and per-rally numbers are below.
 
+Since 0.1.51 a tyre's levels are the rows of its grip table ([SOURCES.md](../data/tyres/SOURCES.md) "Grip"). The constants named
+below went into them: `GRAVEL_LATERAL`, `GRAVEL_LONGITUDINAL`, `SNOW_LATERAL`, `SNOW_LONGITUDINAL`, `SNOW_DRIVING`, `PLOUGH`,
+`SNOW_PLOUGH`, `STUDDED_ICE`. The depth and damp laws are in `grip.rs`.
+
 ## Ice (material 116)
 
 - Where: the RSF stages 565/614 (Legazpi-Gabiria winter, tarmac), 3 % of each `.mat` entry's cells, long stretches
@@ -57,10 +61,9 @@ on soil, NGP's sweep against it).
   1.3 times the free rolling peak (on gravel `gravel_berm`'s share of the rise, the layer's depth over 5 cm: 1.05 at 9
   mm, 1.09 at 15 mm, 1.18 at 30 mm), against the sliding velocity (with the friction); between the full slide and 0.8 it
   stays at the peak. The braking slip takes the speed floored at 0.5 m/s, so the berm fades out at standstill. No berm
-  when driving. On snow (surface class 3, by its share in the blend, `loose::class_share`) none (`SNOW_PLOUGH` 1.0,
-  "Snow's berm on the rally roads" in [Real stage telemetry (WRC, snow)](#real-stage-telemetry-wrc-snow)); in a blend
-  each share takes its own rise (`loose::berm_rise`, linear in the shares since 2026-11-14: before, gravel's depth
-  factor also scaled the snow share's, 0.104 for 0.055 at half snow, half 15 mm gravel). The force along the wheel on
+  when driving. On snow (surface class 3) none (`SNOW_PLOUGH` 1.0,
+  "Snow's berm on the rally roads" in [Real stage telemetry (WRC, snow)](#real-stage-telemetry-wrc-snow)); on two
+  materials at once each has its own rise. The force along the wheel on
   snow builds in two stages
   (`loose::SNOW_HELD_LEVEL`, "Snow's shape along the wheel" in [Real stage telemetry (WRC,
   snow)](#real-stage-telemetry-wrc-snow)).
@@ -483,8 +486,8 @@ loose layer (labels as above):
   probe (4 kN, 15 m/s): α90 / C_α/Fz dry 8.0° / 11.2, 10.25° / 9.1 (15 mm), 11.0° / 8.4, 13.25° / 7.2 (22.5 mm),
   14.25° / 6.6; wet (WaterFactor 1) 12.0° / 7.8, 15.25° / 6.2, 16.75° / 5.8, 19.75° / 4.8, 21.0° / 4.5; ngp 7.5° / 9.1
   on every depth. Caveat: Croft-White's ~12° is a wet road, ~8° dry by our weak wet/dry ratio, so a dry gravel
-  road's α90 is 8-12° and the anchors inside that span are ours. A gravel edge blended with grass (30 mm) takes the
-  blend's thickness: a softer verge.
+  road's α90 is 8-12° and the anchors inside that span are ours. A gravel edge blended with grass keeps
+  its own thickness (since 0.1.53).
 - Depth shares along the driveline (lab `surface_across DATA STAGE driveline`, every 2 m, the blend's weights, `.mat`
   new dry; the driveline gives RSF 345 40/60 % shallow/deep, 14.1 mm against the autopilot line's 37/63 %, 14.3 mm),
   shallow 9-15 / deep 17.5-22.5 / deeper 25-30 mm of the gravel: retail 24 gravel stages (133 km) 33 / 48 / 19 %
@@ -2046,3 +2049,27 @@ decisions of 2026-11-08 and 2026-11-10, taken when no rolling tyre's fall had be
   R(W), 8 % over the dry tyre on damp) is gone with it. The pad (i20 Coupe WRC 2020, `experimental`, ramp peak g at
   60 / 110 / 150 km/h): damp pad (38) dry tyre 0.948 / 1.017 / 1.094 (0.83 / 0.81 / 0.81 of the dry pad), `--tyre 1`
   the same to the digit, wet tyre 0.905 / 0.984 / 1.067; wet pad (39) `--tyre 1` 0.892 / 0.913 / 0.944, the dry tyre's.
+
+## Braking and turning at once (2026-12-27)
+
+- The tyre: Xia, Lu & Tong's 195/55R16 (SAE 2020-01-0896, Fig 5, 4.8 kN) digitised by colour on both sides of the plot. The
+  paper names neither side; by the usual sign the negative one brakes (pure peak 5.4 kN) and the positive one drives (5.65,
+  the peak the targets had taken as braking's). Side force kept at 0.5 / 0.75 of the pure peak, braking side, driving side,
+  then ours (Fiesta Rally2's tarmac tyre, 4.8 kN, 15 m/s):
+
+  | Slip angle | braking side | driving side | ours |
+  | --- | --- | --- | --- |
+  | 2° | 1.01 / 0.96 | 0.97 / 0.91 | 0.98 / 0.95 |
+  | 5° | 0.92 / 0.75 | 0.89 / 0.69 | 0.95 / 0.72 |
+  | 8° | 0.89 / 0.63 | 0.85 / 0.64 | 0.84 / 0.58 |
+
+  At 5° theirs is at 0.96 of its peak side force, ours at 0.91. At the same saturation (5.8°) ours keeps 0.92 / 0.67. The
+  largest braking force in a turn over the pure peak is 0.89 / 0.82 at 5° / 8°, theirs 0.88-0.90 / 0.80. No change.
+- The car: the p95 of the whole g (0.5 s means, over 40 km/h) by the force's direction, over its level in pure cornering, at
+  40-60° between cornering and braking: Catalunya 2022 0.87-0.89 (101 drives), Croatia 0.97 (78), Ypres 0.96-1.01 (81),
+  Finland 0.95-0.99 (115), Portugal 0.89-0.92 (72); a lower bound of the limit. The best of ours on pad-tarmac's trail
+  braking runs (0.3 s, six cars) there is 0.90-0.97, NGP's 0.94-0.99.
+- Past 45° of sideslip in those runs: ours 9 of 120, NGP's 8. Under matched braking from a limit corner the cars differ both
+  ways from NGP (yaw rate gained in 1 s, ours / NGP's: i20 WRC 2021 38 / 28 deg/s, C2 S1600 12 / 5, Fiesta Rally2 0 / 5, Evo
+  IX -6 / 3, Impreza GC8 -8 / 5); no measurement says which is right.
+- Scripts: `~/rerbr-dev/hunt-analysis/scripts/{gg_shape,xia_digit,car_gg}.py`.

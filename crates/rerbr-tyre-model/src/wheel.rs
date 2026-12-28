@@ -25,7 +25,8 @@
 use crate::bore;
 use crate::brush::{self, Calibration, EvalInput, TransState};
 use crate::flat;
-use crate::loose::{self, Loose};
+use crate::grip::{Grip, Ground, Table};
+use crate::loose::{self, Loose, Soil};
 use crate::pressure;
 use crate::tread;
 
@@ -73,27 +74,24 @@ pub const ROLLING_OVER_FREE: f64 = 3.05 / std::f64::consts::PI;
 /// The index of grass in the per-class tables: NGP's class 5 on soil (on a hard surface the class is ice).
 pub const GRASS: usize = 6;
 
-/// The surface under the wheel as the world gives it: the materials' classes and blend, the world's
-/// friction levels (already the world's own, wetness included), the wetness and any soil depth. Decision 3
-/// (`notes/physical-car.md`): the world gives the class; each compound gives its friction for the class.
+/// The surface under the wheel as the world gives it: two materials, each with its class, friction (wetness included),
+/// wetness and soil depth, and how much of the contact each has. Decision 3 (`notes/physical-car.md`): the world gives
+/// the class; each compound gives its friction for the class.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Surface {
-    /// Material classes of the two blended tags (the first whole at blend 0).
+    /// The materials' classes (the first whole at blend 0).
     pub class: [u32; 2],
-    /// Blend from the first class to the second, 0 to 1.
+    /// Blend from the first material to the second, 0 to 1.
     pub blend: f32,
-    /// The world's static and kinetic friction levels at the hit (blended over the tags).
-    pub friction_static: f32,
-    pub friction_kinetic: f32,
-    /// Wetness at the hit, 0 dry to 1 wet.
-    pub wetness: f32,
-    /// Soil depth at the hit, m (0 on a hard surface).
-    pub soil_depth: f32,
+    /// The world's static friction on each material.
+    pub friction: [f32; 2],
+    /// Each material's wetness, 0 dry to 1 wet.
+    pub wetness: [f32; 2],
+    /// Each material's soil depth, m (0 on hard ground).
+    pub soil_depth: [f32; 2],
     /// The water standing above the road texture's tops at the hit, m, where the world's water map knows it
     /// (`rerbr_water`); `None` takes the wetness's uniform film.
     pub water_depth: Option<f32>,
-    /// Which of the two materials is hard ground, where the other is soil (`soil_depth` over 0).
-    pub hard: [bool; 2],
     /// What the material's own depth costs a rolling wheel past its class's coefficient, per newton of load
     /// (a snowbank's; 0 on a road).
     pub resistance: f32,
@@ -102,19 +100,18 @@ pub struct Surface {
 impl Surface {
     /// Whether the material `k` is soil here.
     pub fn is_soil(&self, k: usize) -> bool {
-        self.soil_depth > 0.0 && !self.hard[k]
+        self.soil_depth[k] > 0.0
     }
 
-    /// The share of the contact on the materials `k` that `is` holds for.
-    fn share(&self, is: impl Fn(usize) -> bool) -> f64 {
+    /// The mean of what each material `k` has over the contact.
+    pub(crate) fn mean(&self, of: impl Fn(usize) -> f64) -> f64 {
         let b = f64::from(self.blend.clamp(0.0, 1.0));
-        let of = |k: usize| if is(k) { 1.0 } else { 0.0 };
         of(0) * (1.0 - b) + of(1) * b
     }
 
     /// The share of the contact on hard ground: whole without soil.
     pub fn hard_share(&self) -> f64 {
-        self.share(|k| !self.is_soil(k))
+        self.mean(|k| if self.is_soil(k) { 0.0 } else { 1.0 })
     }
 }
 
@@ -183,22 +180,6 @@ pub trait Tyre {
     /// until touchdown. The default lets the held deflection go, as [`Tyre::reset`] does.
     fn airborne(&mut self, _dt: f32, _spin: f32, _radius: f32) {
         self.reset();
-    }
-    /// The kinetic over the static friction of the surface this tyre was calibrated on: the car scales a surface's one
-    /// grip by it into the kinetic level, so the tyre's own sliding proportion (fitted to published locked-wheel
-    /// data) holds on any surface. 1 for a tyre calibrated on a unit surface, which takes one grip as both.
-    fn kinetic_over_static(&self) -> f32 {
-        1.0
-    }
-    /// The kinetic level the car hands this tyre on a surface of `class` (the two blended tags', at `blend`) whose one grip
-    /// is `friction_static`: the grip in the tyre's own kinetic over static on a hard class
-    /// ([`loose::HARD_CLASSES`]), the grip whole on every loose one, where a locked wheel's wedge of material
-    /// holds the sliding level up to the static one (locked stops as short as or shorter than threshold stops: Macnabb
-    /// et al., ESV 98-S2-W-36, locked 10-38 % over ABS on gravel). `notes/physical-car-validation.md` "Braking and launch".
-    fn kinetic_level(&self, class: [u32; 2], blend: f32, friction_static: f32) -> f32 {
-        let ratio = |c: u32| if loose::HARD_CLASSES.contains(&c) { self.kinetic_over_static() } else { 1.0 };
-        let (a, b) = (ratio(class[0]), ratio(class[1]));
-        friction_static * (a + (b - a) * blend.clamp(0.0, 1.0))
     }
     /// The hub's height over the ground under `load` (N) at the unloaded outer `radius` (m): the tyre's
     /// deflection under load, asked before the step so the car can place the hub by it while solving the
@@ -369,11 +350,10 @@ pub fn loaded_radius(outer: f64, load: f64, v: &Vertical) -> f64 {
 }
 
 /// A brush compound: everything the brush needs that is the tyre's, not the car's — the brush calibration
-/// ([`brush::Calibration`], and what a car's slice-1 brush built from it), the carcass stiffness its force
+/// ([`brush::Calibration`], its friction levels left to the grip table), the carcass stiffness its force
 /// dynamics relax over, the contact half-length at the calibration load, the rolling resistance
-/// coefficient, the vertical behaviour, and the compound's friction per material class (decision 3: the
-/// world gives the class and its friction levels, the compound scales them by its factor for the class,
-/// with NGP's wet-slope form against the compound's design wetness).
+/// coefficient, the vertical behaviour, and the compound's grip on every ground (decision 3: the world gives the
+/// class and the material's friction, the compound its friction for the class).
 #[derive(Clone, Copy, Debug)]
 pub struct BrushCompound {
     pub calibration: Calibration,
@@ -397,14 +377,10 @@ pub struct BrushCompound {
     pub dpi: f64,
     /// Vertical behaviour under load.
     pub vertical: Vertical,
-    /// Friction factor per material class (by NGP's class indices, class 5 being ice, and at [`GRASS`] grass), at the
-    /// compound's design wetness.
-    pub class_friction: [f64; 7],
-    /// Wet slope per class: the factor at wetness `w` is `class_friction[c] + class_wet_slope[c] *
-    /// |design_wetness - w|` (NGP's form).
-    pub class_wet_slope: [f64; 7],
-    /// The wetness the compound is designed for.
-    pub design_wetness: f64,
+    /// The grip on every ground.
+    pub grip: Table,
+    /// Whether the tread carries studs ([`Table::on`]).
+    pub studded: bool,
     /// The peak frictions' camber terms, `[PDY3, PDX3]` of MF 6.1's `1 - P γ²` ([`brush::camber_mu_factor`]); 0 for
     /// none (NGP's tyre, the default compound). The brush only: the loose tyre (soil) keeps its levels.
     pub camber_mu: [f64; 2],
@@ -413,14 +389,12 @@ pub struct BrushCompound {
 }
 
 impl BrushCompound {
-    /// The compound's friction factor for material `class` on soil or hard ground at wetness `wetness` (1 past the
-    /// classes).
-    pub fn class_factor(&self, class: u32, soil: bool, wetness: f64) -> f64 {
-        let index = if class == loose::GRASS_CLASS && soil { GRASS } else { class as usize };
-        match self.class_friction.get(index).filter(|_| (class as usize) < GRASS) {
-            Some(&base) => base + self.class_wet_slope[index] * (self.design_wetness - wetness).abs(),
-            None => 1.0,
-        }
+    /// The grip on the material `k` of `surface`.
+    pub fn grip_on(&self, surface: &Surface, k: usize) -> Grip {
+        let ground = Ground::of(surface.class[k], surface.is_soil(k));
+        let [friction, depth, wetness] =
+            [surface.friction[k], surface.soil_depth[k], surface.wetness[k]].map(f64::from);
+        self.grip.on(ground, friction, depth, wetness, self.studded)
     }
 
     /// The rolling resistance coefficient over a hit's two classes, blended (grass for class 5 on soil, tarmac's past
@@ -440,22 +414,28 @@ impl BrushCompound {
         let b = surface.blend.clamp(0.0, 1.0);
         of(0) * (1.0 - b) + of(1) * b + self.rolling_pressure
     }
-
-    /// Whether the compound is studded: the only one better on snow than on tarmac (the snow tyre; the experimental
-    /// tyre's rule, kept).
-    pub fn is_studded(&self) -> bool {
-        self.class_friction[loose::SNOW_CLASS as usize] > self.class_friction[brush::TARMAC_CLASS as usize]
-    }
-
-    /// The blended factor over a hit's two classes.
-    pub fn blended_factor(&self, surface: &Surface) -> f64 {
-        let b = f64::from(surface.blend.clamp(0.0, 1.0));
-        let w = f64::from(surface.wetness);
-        let a = self.class_factor(surface.class[0], surface.is_soil(0), w);
-        let c = self.class_factor(surface.class[1], surface.is_soil(1), w);
-        a + (c - a) * b
-    }
 }
+
+/// A calibration with every friction level and factor 1 and no stiffness: a compound's friction is its grip table's, which
+/// each contact puts in ([`Grip`]).
+pub(crate) const UNIT_CALIBRATION: Calibration = Calibration {
+    fz0: 4_000.0,
+    cy0: 0.0,
+    cx0: 0.0,
+    mu_ys: 1.0,
+    mu_yk: 1.0,
+    mu_xs: 1.0,
+    mu_xk: 1.0,
+    slide_slip: 0.0,
+    t_cal: 300.0,
+    d_cal: 1.0,
+    pf_cal: 1.0,
+    w_cal: 0.0,
+    surf_s_cal: 1.0,
+    surf_k_cal: 1.0,
+    temp_grip_cal: 1.0,
+    thin_film_loss: 0.0,
+};
 
 /// The built-in default brush compound: one documented parameter set (a nominal load, slip stiffnesses of a
 /// racing radial at that load, friction levels of dry tarmac, a guess at the carcass and vertical
@@ -463,26 +443,16 @@ impl BrushCompound {
 /// in the sense of `notes/physical-car.md`'s defaults (slice 1's set, moved here from the car crate when the
 /// tyre stopped being the car's), except the rolling resistance ([`ROLLING_RESISTANCE`]; no pack states its
 /// own). A run that cares
-/// takes a catalogue compound instead (`crate::catalogue`). The surface friction levels in the calibration are the world's
-/// dry-tarmac levels the set is normalised to; the class factors are 1 (no per-class opinion).
+/// takes a catalogue compound instead (`crate::catalogue`). It takes every material's friction as it is (no opinion per
+/// ground), a wheel locked on a paved road at 0.95 over 1.15 of it.
 pub fn default_compound() -> BrushCompound {
     let calibration = Calibration {
         fz0: 4_000.0,
         cy0: 85_000.0,
         cx0: brush::HARD_KX_OVER_KY * 85_000.0,
-        mu_ys: 1.15,
-        mu_yk: 0.95,
-        mu_xs: 1.15,
-        mu_xk: 0.95,
         slide_slip: 0.2,
-        t_cal: 300.0,
-        d_cal: 1.0,
-        pf_cal: 1.0,
-        w_cal: 0.0,
-        surf_s_cal: 1.15,
-        surf_k_cal: 0.95,
-        temp_grip_cal: 1.0,
         thin_film_loss: brush::THIN_FILM_LOSS,
+        ..UNIT_CALIBRATION
     };
     BrushCompound {
         calibration,
@@ -494,9 +464,8 @@ pub fn default_compound() -> BrushCompound {
         rolling_pressure: 0.0,
         dpi: 0.0,
         vertical: Vertical::spring(500_000.0),
-        class_friction: [1.0; 7],
-        class_wet_slope: [0.0; 7],
-        design_wetness: 0.0,
+        grip: Table::plain(0.95 / 1.15),
+        studded: false,
         camber_mu: [0.0; 2],
         rolling_over_free: ROLLING_OVER_FREE,
     }
@@ -512,14 +481,13 @@ pub fn default_compound() -> BrushCompound {
 /// coasted with no rolling resistance at all.
 ///
 /// On soil (`surface.soil_depth > 0`) a tyre with a loose calibration ([`Brush::with_loose`]) runs loose-v1
-/// (`loose::physical`) in place of the brush: gravel's shear law and berm by the
-/// gravel class's share of the blend at the soil's depth, snow's levels by the snow class's share, the flat
-/// brush on the other soils, at every speed down to standstill (the berm fades there by itself). The carcass
-/// deflections are one state across the change between soil and hard ground; between the two each carries its share of
-/// the load. Without a loose calibration the hard-surface brush runs on soil too, at the world's friction there. Gravel
-/// also displaces soil sideways (see [`gravel_drag`]), and water deeper than the tread lifts the tyre there too. Left
-/// out: snow displacement and the soil/hard friction blend by sink depth (the world gives the hard material's levels);
-/// the tread's temperature grip acts only on the share on hard ground.
+/// (`loose::physical`) in place of the brush: gravel's shear law and berm at the soil's depth, snow's two stages, the flat
+/// brush on the other soils, at every speed down to standstill (the berm fades there by itself). On two materials at once
+/// each carries its share of the load as it would the whole; the carcass deflections are one state. Without a loose
+/// calibration the hard-surface brush runs on soil too, at the world's friction there. Gravel also displaces soil sideways
+/// (see [`gravel_drag`]), and water deeper than the tread lifts the tyre there too. Left out: snow displacement and the
+/// soil/hard friction blend by sink depth (the world gives the hard material's levels); the tread's temperature grip acts
+/// only on the share on hard ground.
 #[derive(Clone, Debug)]
 pub struct Brush {
     compound: BrushCompound,
@@ -674,11 +642,6 @@ impl Tyre for Brush {
         self.step_unloaded(dt, spin, radius);
     }
 
-    fn kinetic_over_static(&self) -> f32 {
-        let cal = &self.compound.calibration;
-        (cal.surf_k_cal / cal.surf_s_cal) as f32
-    }
-
     fn loaded_radius(&self, load: f32, radius: f32) -> f32 {
         if self.flat.is_some() {
             let outer = f64::from(radius);
@@ -793,13 +756,12 @@ impl Tyre for Brush {
             ..*x
         };
         let fz = f64::from(x.load);
-        // The pressure's bend of the cornering stiffness's load curve; the rest of its effect is in the compound.
         let cal = &Calibration {
+            // The pressure's bend of the cornering stiffness's load curve; the rest of its effect is in the compound.
             cy0: self.compound.calibration.cy0
                 * pressure::cornering_at_load(self.compound.dpi, fz / self.compound.calibration.fz0),
             ..self.compound.calibration
         };
-        let factor = self.compound.blended_factor(&x.surface);
         let reference = self.compound.half_length_width;
         let width_scale = if x.width > 0.0 && reference > 0.0 { f64::from(x.width) / reference } else { 1.0 };
         let vr = f64::from(x.spin * x.radius);
@@ -807,20 +769,14 @@ impl Tyre for Brush {
         // The rubber's share of the contact: on a loose layer the shear plane is in the soil, so the tread's temperature
         // and its surface-friction heat act only here (0.1.21 gravel-heat review).
         let hard = if self.loose.is_some() { x.surface.hard_share() } else { 1.0 };
-        let mut surf_static = f64::from(x.surface.friction_static) * factor;
-        let mut surf_kinetic = f64::from(x.surface.friction_kinetic) * factor;
-        // A studded tyre on bare ice (the ice class on hard ground): the studs' level in place of the ice's, its kinetic
-        // in the type's own proportion (`notes/tyre-evidence.md` "Ice", the experimental tyre's rule).
-        if self.compound.is_studded() {
-            let ice = x.surface.share(|k| x.surface.class[k] == loose::ICE_CLASS && !x.surface.is_soil(k));
-            let studs = (brush::STUDDED_ICE - brush::BARE_ICE) * ice;
-            surf_static += studs;
-            surf_kinetic += studs * cal.surf_k_cal / cal.surf_s_cal;
-        }
+        // Two materials under one wheel are two tyres side by side, each on its own ground alone: the loose one on soil.
+        let loose = |k: usize| self.loose.as_ref().filter(|_| x.surface.is_soil(k));
+        let grip = [0, 1].map(|k| self.compound.grip_on(&x.surface, k));
         // On hard ground of low friction (ice) the slip stiffnesses fall with it (Svendenius's fits,
         // `brush::low_mu_stiffness_factor`) on the type's own stiffness; not on soil (snow and gravel are the loose
         // tyre's, and keep a tarmac tyre's stiffness there as before).
-        let low_mu = if hard < 1.0 { 1.0 } else { brush::low_mu_stiffness_factor(surf_static) };
+        let low_mu =
+            [0, 1].map(|k| if loose(k).is_some() { 1.0 } else { brush::low_mu_stiffness_factor(grip[k].brake) });
         // The tread's temperature and its wear act on the grip; the wear on soil too, where the temperature does not.
         let (warmth, worn) = match &self.thermal {
             Some((p, t)) => {
@@ -844,46 +800,54 @@ impl Tyre for Brush {
             tread_remaining: 1.0,
             groove_remaining: 1.0 - worn,
             pressure: 0.0,
-            pressure_factor: low_mu,
-            wetness: f64::from(x.surface.wetness),
+            pressure_factor: 1.0,
+            wetness: x.surface.mean(|k| f64::from(x.surface.wetness[k])),
             water_depth: x.surface.water_depth.map(f64::from),
             hydroplaning: true,
             temp_grip: warmth * wear,
-            surf_static,
-            surf_kinetic,
+            surf_static: 1.0,
+            surf_kinetic: 1.0,
         };
-        let mut soil_left = 0.0;
-        let on_road = || brush::eval(&e, &cal.with_camber(f64::from(x.camber_sin), self.compound.camber_mu));
-        let steady = match &self.loose {
-            Some(l) if hard < 1.0 => {
-                let ground = loose::Soil::under(&x.surface);
-                // Water deeper than the tread carries the tyre on soil as on a road.
-                let speed = libm::hypot(e.vx, e.vy);
-                let lift = e.water_depth.map_or(1.0, |h| {
-                    brush::partial_lift(speed, e.groove_remaining * brush::TREAD_NEW, brush::ROAD_TEXTURE, h)
-                });
-                let width = f64::from(x.width);
-                let sideways = f64::from(x.v_left);
-                soil_left = (1.0 - hard)
-                    * ground.gravel
-                    * gravel_drag(fz * lift, 2.0 * half_length, width, ground.depth, sideways);
-                // The loose tyre's own calibration point (NGP's levels on a unit surface at its temperature).
-                let e = EvalInput {
-                    bulk_temp: l.cal.t_cal,
-                    temp_grip: wear,
-                    pressure_factor: 1.0,
-                    surf_static: surf_static * lift,
-                    ..e
-                };
-                let soil = loose::physical(&e, l, &ground);
-                if hard > 0.0 {
-                    brush::side_by_side(&soil, &on_road(), hard)
-                } else {
-                    soil
+        // Water deeper than the tread carries the tyre on soil as on a road.
+        let lift = e.water_depth.map_or(1.0, |h| {
+            let speed = libm::hypot(e.vx, e.vy);
+            brush::partial_lift(speed, e.groove_remaining * brush::TREAD_NEW, brush::ROAD_TEXTURE, h)
+        });
+        let on = |k: usize| {
+            let wetness = f64::from(x.surface.wetness[k]);
+            match loose(k) {
+                Some(l) => {
+                    let soil = Soil::of(x.surface.class[k], f64::from(x.surface.soil_depth[k]));
+                    let e = EvalInput { bulk_temp: l.cal.t_cal, temp_grip: wear, wetness, ..e };
+                    loose::physical(&e, l, soil, &grip[k].times(lift))
+                }
+                None => {
+                    let sliding = grip[k].brake * grip[k].locked;
+                    let cal = Calibration {
+                        mu_ys: grip[k].side,
+                        mu_yk: sliding,
+                        mu_xs: grip[k].brake,
+                        mu_xk: sliding,
+                        ..*cal
+                    };
+                    let e = EvalInput { pressure_factor: low_mu[k], wetness, ..e };
+                    brush::eval(&e, &cal.with_camber(f64::from(x.camber_sin), self.compound.camber_mu))
                 }
             }
-            _ => on_road(),
         };
+        let second = f64::from(x.surface.blend.clamp(0.0, 1.0));
+        let steady = match second {
+            0.0 => on(0),
+            1.0 => on(1),
+            _ => brush::side_by_side(&on(0), &on(1), second),
+        };
+        let soil_left = x.surface.mean(|k| match loose(k) {
+            Some(_) if x.surface.class[k] == loose::GRAVEL_CLASS => {
+                let depth = f64::from(x.surface.soil_depth[k]);
+                gravel_drag(fz * lift, 2.0 * half_length, f64::from(x.width), depth, f64::from(x.v_left))
+            }
+            _ => 0.0,
+        });
         self.rubber_share = hard;
         let limit = steady.mu * fz;
         let (fx, fy) = brush::step_dynamic(
@@ -921,25 +885,18 @@ impl Tyre for Brush {
         let front_drag = -x.surface.water_depth.map_or(0.0, water) * x.v_forward.signum()
             - x.surface.resistance * x.load * sign(x.v_forward);
         // The patch's twist, on the slip stiffnesses the tyre has at this load and the friction its forces leave.
-        let zero_slip = {
-            let of = |c0: f64, m: f64, cal: &Calibration| {
-                brush::stiffness_at(fz, cal.t_cal, 1.0, e.pressure_factor, c0, m, cal)
-            };
-            let road = (of(cal.cx0, brush::M_CX, cal), of(cal.cy0, brush::M_CY, cal));
-            match &self.loose {
-                Some(l) if hard < 1.0 => {
-                    let soil = (of(l.cal.cx0, brush::M_CX, &l.cal), of(l.cal.cy0, brush::M_CY, &l.cal));
-                    (soil.0 + (road.0 - soil.0) * hard, soil.1 + (road.1 - soil.1) * hard)
-                }
-                _ => road,
-            }
+        let zero_slip = |c0: fn(&Calibration) -> f64, m: f64| {
+            x.surface.mean(|k| {
+                let cal = loose(k).map_or(cal, |l| &l.cal);
+                brush::stiffness_at(fz, cal.t_cal, 1.0, low_mu[k], c0(cal), m, cal)
+            })
         };
         let patch = bore::Patch::new(&bore::PatchInput {
             half_length,
             width: f64::from(x.width),
             limit,
             force: libm::hypot(fx, fy),
-            zero_slip,
+            zero_slip: (zero_slip(|c| c.cx0, brush::M_CX), zero_slip(|c| c.cy0, brush::M_CY)),
             secant: (steady.kx, steady.ky),
             damping: 0.5 * (brush::DAMPING_X + brush::DAMPING_Y),
         });
@@ -954,8 +911,8 @@ impl Tyre for Brush {
             let own = self.compound.rolling_resistance[brush::TARMAC_CLASS as usize] + self.compound.rolling_pressure;
             let all = self.compound.rolling_coefficient(&x.surface, 0.0);
             let rolling_heat_share = if hard < 1.0 && all > 0.0 { f64::from(own / all).clamp(0.0, 1.0) } else { 1.0 };
-            let stiffness =
-                |c0: f64, m: f64| brush::stiffness_at(fz, cal.t_cal, e.tread_remaining, e.pressure_factor, c0, m, cal);
+            let low_mu = x.surface.mean(|k| low_mu[k]);
+            let stiffness = |c0: f64, m: f64| brush::stiffness_at(fz, cal.t_cal, e.tread_remaining, low_mu, c0, m, cal);
             let input = tread::Input {
                 dt: f64::from(x.dt),
                 slip_long: (fx * (e.vx + vr)).abs(),
@@ -1003,6 +960,7 @@ impl Tyre for Brush {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::grip::Weather;
 
     /// The rolling radius of the tests' 0.315 m tyre, m.
     const ROLLS: f32 = 0.315 * ROLLING_OVER_FREE as f32;
@@ -1033,12 +991,10 @@ mod tests {
             surface: Surface {
                 class: [2, 2],
                 blend: 0.0,
-                friction_static: 1.15,
-                friction_kinetic: 0.95,
-                wetness: 0.0,
-                soil_depth: 0.0,
+                friction: [1.15; 2],
+                wetness: [0.0; 2],
+                soil_depth: [0.0; 2],
                 water_depth: None,
-                hard: [false; 2],
                 resistance: 0.0,
             },
         }
@@ -1053,8 +1009,7 @@ mod tests {
     fn ice_sweep(kind: u32) -> (f64, f64) {
         let ty = crate::catalogue::for_kind(kind);
         let mut tyre = Brush::new(ty.build(&ty.reference_size()).compound);
-        let ice =
-            Surface { class: [5, 5], friction_static: 0.10, friction_kinetic: 0.10, ..rolling(15.0, 0.0).surface };
+        let ice = Surface { class: [5, 5], friction: [0.10; 2], ..rolling(15.0, 0.0).surface };
         (1..=60)
             .map(|i| {
                 let deg = 0.25 * f64::from(i);
@@ -1068,8 +1023,7 @@ mod tests {
     fn a_studded_tyre_grips_bare_ice_at_the_studs_level_and_the_others_at_the_ices() {
         let built =
             |kind: u32| crate::catalogue::for_kind(kind).build(&crate::catalogue::for_kind(kind).reference_size());
-        assert!(built(6).compound.is_studded());
-        assert!((0..6).all(|kind| !built(kind).compound.is_studded()));
+        assert!((0..=6).all(|kind| built(kind).compound.studded == (kind == 6)));
         let (studded, _) = ice_sweep(6);
         let (tarmac, _) = ice_sweep(0);
         assert!((0.70..0.80).contains(&studded), "{studded}");
@@ -1114,12 +1068,10 @@ mod tests {
         Surface {
             class: [loose::GRAVEL_CLASS, loose::GRAVEL_CLASS],
             blend: 0.0,
-            friction_static: 0.9,
-            friction_kinetic: 0.9,
-            wetness: 0.0,
-            soil_depth: 0.009,
+            friction: [0.9; 2],
+            wetness: [0.0; 2],
+            soil_depth: [0.009; 2],
             water_depth: None,
-            hard: [false; 2],
             resistance: 0.0,
         }
     }
@@ -1187,7 +1139,7 @@ mod tests {
         // The report gives the factor as the force took it: none on a full gravel layer.
         assert_eq!(hot_gravel.grip, 1.0, "{hot_gravel:?}");
         assert!(ratio_gravel > 0.99, "{ratio_gravel} {hot_gravel:?}");
-        let tarmac = Surface { class: [2, 2], soil_depth: 0.0, ..gravel_surface() };
+        let tarmac = Surface { class: [2, 2], soil_depth: [0.0; 2], ..gravel_surface() };
         let (ratio_tarmac, hot_tarmac) = measure(0, tarmac);
         assert!(hot_tarmac.grip < 0.99, "{hot_tarmac:?}");
         assert!((0.85..0.99).contains(&ratio_tarmac), "{ratio_tarmac} {hot_tarmac:?}");
@@ -1263,7 +1215,7 @@ mod tests {
             f64::from(settle(&mut start(built.thermal.unwrap().worn(worn)), x, 60).left)
         };
         let slide = rolling(25.0, 0.5);
-        let wet = Input { surface: Surface { wetness: 1.0, water_depth: Some(4e-3), ..slide.surface }, ..slide };
+        let wet = Input { surface: Surface { wetness: [1.0; 2], water_depth: Some(4e-3), ..slide.surface }, ..slide };
         let kept = |x: &Input| grip(x, 0.5) / grip(x, 0.0);
         assert!((kept(&slide) - 0.975).abs() < 1e-3, "{}", kept(&slide));
         assert!(kept(&wet) < 0.97, "{}", kept(&wet));
@@ -1280,7 +1232,7 @@ mod tests {
         let at_spin = |depth: Option<f32>, spin: f32| {
             let mut x = rolling(25.0, 0.0);
             x.spin *= spin;
-            x.surface.wetness = 1.0;
+            x.surface.wetness = [1.0; 2];
             x.surface.water_depth = depth;
             settle(&mut Brush::new(default_compound()), &x, 300)
         };
@@ -1428,15 +1380,14 @@ mod tests {
     }
 
     #[test]
-    fn the_compound_scales_the_world_friction_by_its_class() {
+    fn the_compound_scales_the_world_friction_by_its_ground() {
         let x = rolling(15.0, 20f32.to_radians());
-        let mut plain = Brush::new(default_compound());
-        let mut halved = Brush::new(BrushCompound { class_friction: [0.5; 7], ..default_compound() });
-        let (a, b) = (settle(&mut plain, &x, 300), settle(&mut halved, &x, 300));
+        let mut halved = default_compound();
+        halved.grip.tarmac = Weather { dry: halved.grip.tarmac.dry.times(0.5), ..halved.grip.tarmac };
+        let left = |compound| settle(&mut Brush::new(compound), &x, 300).left;
         // Sliding whole, the force follows the friction level.
-        assert!((b.left / a.left - 0.5).abs() < 0.03, "{} {}", a.left, b.left);
-        // A class past the table takes no factor.
-        assert_eq!(default_compound().class_factor(9, false, 0.0), 1.0);
+        let (a, b) = (left(default_compound()), left(halved));
+        assert!((b / a - 0.5).abs() < 0.03, "{a} {b}");
     }
 
     #[test]
@@ -1463,9 +1414,8 @@ mod tests {
         Input {
             surface: Surface {
                 class: [loose::GRAVEL_CLASS; 2],
-                friction_static: 0.9,
-                friction_kinetic: 0.9,
-                soil_depth: 0.015,
+                friction: [0.9; 2],
+                soil_depth: [0.015; 2],
                 ..x.surface
             },
             ..x
@@ -1512,18 +1462,20 @@ mod tests {
             water_depth: None,
             hydroplaning: true,
             temp_grip: 1.0,
-            surf_static: 0.9,
-            surf_kinetic: 0.9,
+            surf_static: 1.0,
+            surf_kinetic: 1.0,
         };
-        let want = loose::physical(&e, &loose, &loose::tests::soil(1.0, 0.0, 0.015));
+        let grip = default_compound().grip_on(&x.surface, 0);
+        assert_eq!((grip.side, grip.brake), (0.9f32.into(), 0.9f32.into()));
+        let want = loose::physical(&e, &loose, Soil::Gravel { depth: 0.015 }, &grip);
         let drag = gravel_drag(4000.0, 0.14, f64::from(x.width), 0.015, f64::from(x.v_left));
         assert!(((f64::from(got.left) - drag) / want.fy - 1.0).abs() < 1e-3, "{got:?} {want:?}");
         // Without a loose calibration the brush runs on soil, at another force.
         assert!((f64::from(got.left) / f64::from(settle(&mut brush, &x, 600).left) - 1.0).abs() > 0.02);
         // Locked on gravel the berm brakes harder than the free rolling peak (its level times the load).
-        let locked = settle(&mut both, &on_gravel(Input { spin: 0.0, ..rolling(15.0, 0.0) }), 600);
-        let (_, peak) = loose.levels.at(4000.0);
-        let level = peak * 0.9 * crate::loose::GRAVEL_LONGITUDINAL * 4000.0;
+        let mut rally = rally();
+        let level = rally.compound.grip_on(&x.surface, 0).brake * 4000.0;
+        let locked = settle(&mut rally, &on_gravel(Input { spin: 0.0, ..rolling(15.0, 0.0) }), 600);
         assert!(f64::from(-locked.forward) > 1.02 * level, "{locked:?} level {level}");
     }
 
@@ -1554,7 +1506,7 @@ mod tests {
         // Class 5: ice on a hard surface, grass on soil.
         let class5 = Surface { class: [5, 5], ..tarmac.surface };
         assert_eq!(c.rolling_coefficient(&class5, 0.0), 0.0095);
-        assert_eq!(c.rolling_coefficient(&Surface { soil_depth: 0.03, ..class5 }, 0.0), 0.05);
+        assert_eq!(c.rolling_coefficient(&Surface { soil_depth: [0.03; 2], ..class5 }, 0.0), 0.05);
         let mut t = Brush::new(c);
         let (on_tarmac, on_gravel) = (settle(&mut t, &tarmac, 300), settle(&mut t, &gravel, 300));
         assert!(
@@ -1630,21 +1582,59 @@ mod tests {
         Brush::with_loose(built.compound, built.loose.unwrap()).with_flat(0.19, ty.pressure_kpa)
     }
 
-    /// `x` on material classes `class` blended at `blend`, soil `depth` m deep over them, `hard` ones without it.
-    fn on(x: Input, class: [u32; 2], blend: f32, depth: f32, hard: [bool; 2]) -> Input {
-        Input { surface: Surface { class, blend, soil_depth: depth, hard, ..x.surface }, ..x }
+    /// `x` on material classes `class` blended at `blend`, each with its soil `soil_depth` m deep.
+    fn on(x: Input, class: [u32; 2], blend: f32, soil_depth: [f32; 2]) -> Input {
+        Input { surface: Surface { class, blend, soil_depth, ..x.surface }, ..x }
     }
 
     #[test]
     fn a_trace_of_gravel_on_tarmac_changes_the_tyre_by_a_trace() {
         let side = |blend: f32| {
-            let x = on(rolling(15.0, 0.05), [2, 1], blend, 0.015 * blend, [blend > 0.0, false]);
+            let x = on(rolling(15.0, 0.05), [2, 1], blend, [0.0, 0.015]);
             settle(&mut rally(), &x, 600).left
         };
         let (tarmac, gravel) = (side(0.0), side(1.0));
         assert!((side(0.01) / tarmac - 1.0).abs() < 0.02, "{} {tarmac}", side(0.01));
         assert!((side(0.99) / gravel - 1.0).abs() < 0.03, "{} {gravel}", side(0.99));
         assert!(side(0.5).abs() < tarmac.abs() && side(0.5).abs() > gravel.abs());
+    }
+
+    /// Over two grounds at once a tyre holds no more than on the one that suits it better and no less than on the other,
+    /// braking, sideways and locked.
+    #[test]
+    fn on_two_grounds_at_once_a_tyre_is_between_what_it_is_on_each() {
+        use Ground::{Dirt, Grass, Gravel, Ice, OtherHard, Rough, Snow, Tarmac};
+        let grounds =
+            [(Tarmac, 2), (Gravel, 1), (Dirt, 4), (Grass, 5), (Rough, 0), (OtherHard, 0), (Snow, 3), (Ice, 5)];
+        let runs = [rolling(15.0, 0.12), Input { spin: 0.95 * 15.0 / ROLLS, ..rolling(15.0, 0.0) }, {
+            Input { spin: 0.0, ..rolling(15.0, 0.0) }
+        }];
+        for ty in crate::catalogue::types() {
+            let built = ty.build(&ty.reference_size());
+            let force = |x: &Input, [a, b]: [usize; 2], wet: usize, blend: f32| {
+                let at = [grounds[a], grounds[b]].map(|(ground, class)| (class, ground.reference()[wet]));
+                let surface = Surface {
+                    class: at.map(|(class, _)| class),
+                    blend,
+                    friction: at.map(|(_, r)| r.friction as f32),
+                    wetness: [wet as f32; 2],
+                    soil_depth: at.map(|(_, r)| r.depth as f32),
+                    ..Surface::default()
+                };
+                let mut tyre = Brush::with_loose(built.compound, built.loose.clone().unwrap());
+                let f = settle(&mut tyre, &Input { surface, ..*x }, 200);
+                f64::from(f.forward).hypot(f64::from(f.left))
+            };
+            for (x, wet) in runs.iter().flat_map(|x| [(x, 0), (x, 1)]) {
+                let alone: Vec<f64> = (0..8).map(|g| force(x, [g; 2], wet, 0.0)).collect();
+                for (a, b) in (0..8).flat_map(|a| (0..a).map(move |b| (a, b))) {
+                    let (low, high) = (alone[a].min(alone[b]), alone[a].max(alone[b]));
+                    let both = force(x, [a, b], wet, 0.5);
+                    let name = &ty.name;
+                    assert!((0.999 * low..1.001 * high).contains(&both), "{name} {a} {b}: {both} of {low} to {high}");
+                }
+            }
+        }
     }
 
     #[test]
@@ -1671,8 +1661,8 @@ mod tests {
     #[test]
     fn deep_water_lifts_the_tyre_on_gravel_too() {
         let side = |v: f32, h: f32| {
-            let x = on(rolling(v, 0.2), [1, 1], 0.0, 0.015, [false; 2]);
-            let x = Input { surface: Surface { wetness: 1.0, water_depth: Some(h), ..x.surface }, ..x };
+            let x = on(rolling(v, 0.2), [1, 1], 0.0, [0.015; 2]);
+            let x = Input { surface: Surface { wetness: [1.0; 2], water_depth: Some(h), ..x.surface }, ..x };
             settle(&mut rally(), &x, 600).left
         };
         assert!((side(8.0, 0.02) / side(8.0, 0.0) - 1.0).abs() < 0.01, "slow, the tread drains it");

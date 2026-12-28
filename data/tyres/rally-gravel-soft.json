@@ -13,35 +13,38 @@
  "reference_load": 4000.0,
  "pressure_kpa": 220,
  "rolling_over_free": 0.957,
+ "grip": {
+  "tarmac": {
+   "dry": {"side": 1.1773, "brake": 1.118, "locked": 0.9236},
+   "wet": {"side": 0.9251, "brake": 0.8785, "locked": 0.7257}
+  },
+  "gravel": {
+   "dry": {"side": 0.9572, "brake": 0.8049, "locked": 0.8773},
+   "wet": {"side": 0.8028, "brake": 0.6751, "locked": 0.7358}
+  },
+  "dirt": {
+   "dry": {"side": 0.9173, "brake": 0.9427, "locked": 0.9898},
+   "wet": {"side": 0.6326, "brake": 0.6501, "locked": 0.6826}
+  },
+  "grass": {
+   "dry": {"side": 0.6147, "brake": 0.6318, "locked": 0.5686},
+   "wet": {"side": 0.3986, "brake": 0.4097, "locked": 0.2868}
+  },
+  "rough": {
+   "dry": {"side": 0.6528, "brake": 0.6708, "locked": 0.7044},
+   "wet": {"side": 0.4417, "brake": 0.454, "locked": 0.4767}
+  },
+  "other_hard": {
+   "dry": {"side": 1.0304, "brake": 0.9785, "locked": 0.9785},
+   "wet": {"side": 0.6304, "brake": 0.5986, "locked": 0.5986}
+  },
+  "snow": {"side": 0.3166, "brake": 0.2898, "drive": 0.2463, "locked": 0.2898},
+  "ice": {"side": 0.1422, "brake": 0.135, "locked": 0.135}
+ },
  "brush": {
   "c_alpha": 22.9,
-  "mu_ys": 1.211,
-  "mu_yk": 0.95,
-  "mu_xs": 1.15,
-  "mu_xk": 0.95,
   "slide_slip": 0.2,
-  "surface_static": 1.15,
-  "surface_kinetic": 0.95,
-  "thin_film_loss": 0.0037,
-  "design_wetness": 0.0,
-  "class_friction": [
-   1.03,
-   1.0,
-   0.86,
-   0.43,
-   1.12,
-   1.35,
-   0.97
-  ],
-  "class_wet_slope": [
-   -0.21,
-   -0.016,
-   -0.065,
-   0.0,
-   -0.1,
-   0.0,
-   -0.23
-  ]
+  "thin_film_loss": 0.0037
  },
  "loose": {
   "c_alpha": 10.2,
@@ -55,22 +58,22 @@
    5.0
   ],
   "lateral": [
-   1.048,
-   1.006,
-   0.975,
-   0.943,
-   0.909,
-   0.862,
-   0.777
+   1.0749,
+   1.0318,
+   1.0,
+   0.9672,
+   0.9323,
+   0.8841,
+   0.7969
   ],
   "longitudinal": [
-   1.041,
-   1.006,
-   1.002,
+   1.0389,
+   1.004,
    1.0,
-   0.997,
+   0.998,
    0.995,
-   0.991
+   0.993,
+   0.989
   ]
  },
  "thermal": {

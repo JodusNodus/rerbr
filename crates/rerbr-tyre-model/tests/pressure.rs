@@ -38,8 +38,6 @@ fn the_reference_pressure_is_bit_identical_to_the_unpressured_build() {
             assert_eq!(c.carcass_y, cy0 / (SIGMA_OVER_RADIUS * size.radius));
             let tread = size.tread_width.unwrap_or(size.width * t.reference.tread_ratio);
             assert_eq!(c.half_length, fz0 / (2.0 * tread * PATCH_FILL * t.pressure_kpa * 1000.0));
-            assert_eq!(c.calibration.mu_ys, t.brush.mu_ys);
-            assert_eq!(c.calibration.mu_xk, t.brush.mu_xk);
             if let Some(k) = size.vertical_stiffness {
                 assert_eq!(c.vertical.stiffness, k);
             }
@@ -63,8 +61,7 @@ fn half_a_bar_more_moves_the_tarmac_tyre_the_published_way() {
     assert!((0.10..=0.18).contains(&carcass), "carcass {carcass}");
     near(b.half_length / a.half_length, t.pressure_kpa / (t.pressure_kpa + 50.0), 1e-12, "half length");
     // The peak frictions are held (the sets disagree in sign).
-    assert_eq!((a.calibration.mu_ys, a.calibration.mu_yk), (b.calibration.mu_ys, b.calibration.mu_yk));
-    assert_eq!((a.calibration.mu_xs, a.calibration.mu_xk), (b.calibration.mu_xs, b.calibration.mu_xk));
+    assert_eq!(a.grip, b.grip);
     let kz = ratio(a.vertical.stiffness, b.vertical.stiffness);
     assert!((0.12..=0.22).contains(&kz), "k_z {kz}");
     // Relaxation length C_y / c_y shortens: MF 6.1 -21 to -26 %, op het Veld -12 %.
@@ -134,7 +131,6 @@ fn any_pressure_is_safe_and_held_to_a_sane_range() {
         let in_range = |x: f64| x.is_finite() && x > 0.0;
         assert!(in_range(c.calibration.cy0) && in_range(c.calibration.cx0) && in_range(c.carcass_y), "{p}");
         assert!(in_range(c.half_length) && in_range(c.vertical.stiffness), "{p}");
-        assert!(in_range(c.calibration.mu_ys) && in_range(c.calibration.mu_xs), "{p}");
     }
     assert_eq!(format!("{:?}", held(-1.0)), format!("{:?}", lowest));
     assert_eq!(format!("{:?}", held(1e9)), format!("{:?}", highest));
@@ -156,12 +152,10 @@ fn input(load: f32, radius: f32, alpha_deg: f32, kappa: f32) -> Input {
         surface: Surface {
             class: [2, 2],
             blend: 0.0,
-            friction_static: 1.15,
-            friction_kinetic: 0.95,
-            wetness: 0.0,
-            soil_depth: 0.0,
+            friction: [1.15; 2],
+            wetness: [0.0; 2],
+            soil_depth: [0.0; 2],
             water_depth: None,
-            hard: [false; 2],
             resistance: 0.0,
         },
     }

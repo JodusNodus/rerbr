@@ -19,7 +19,7 @@ pub const SKY_STAGE: &str = "track-41_M";
 /// The file naming the BTB folder a prepared folder was built from.
 pub const SOURCE_FILE: &str = "btb.ini";
 /// Raised when the built files change, so that the folders an older build prepared are built again.
-const BUILD: u32 = 3;
+const BUILD: u32 = 4;
 /// The prepared files' extensions.
 const EXTENSIONS: [&str; 7] = ["lbs", "dls", "mat", "trk", "col", "fnc", "ini"];
 /// The files a BTB stage takes from the sky stage's embedded template, as it does under RSF (the plugin keeps

@@ -335,7 +335,9 @@ const NIGHT_SKY_HORIZON: f32 = 1.6;
 const NIGHT_SKY_ZENITH: f32 = 0.8;
 
 fn moonlit(dir: vec3<f32>) -> vec3<f32> {
-    let up = clamp(dir.y, 0.0, 1.0);
+    // Held off 0, not at it: Mesa's Intel compiler (26.2) drops a clamp at 0 between a sine and a square root, and every
+    // direction below the horizon was NaN (#40).
+    let up = clamp(dir.y, 1e-6, 1.0);
     return sky.night_sky.rgb / (SUN_LUX * PI) * mix(NIGHT_SKY_HORIZON, NIGHT_SKY_ZENITH, sqrt(up));
 }
 

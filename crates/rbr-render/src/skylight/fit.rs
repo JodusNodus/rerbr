@@ -77,6 +77,25 @@ fn sample(table: &[[f32; 4]], [u, v, w]: [f32; 3]) -> [f32; 4] {
     out
 }
 
+/// Every direction's haze is a number, below the horizon too (issue 40: there it was NaN on Intel's Mesa driver, and
+/// the stage black). Skips without a GPU.
+#[test]
+fn the_aerial_table_is_finite() {
+    let Ok(gpu) = crate::renderer::request_gpu(&crate::renderer::instance(), None) else {
+        eprintln!("skipped: no GPU");
+        return;
+    };
+    let sky = SkyLight::new(&gpu.device);
+    for elevation in [45.0, -20.0] {
+        let uniform = sky_uniform(&Atmosphere { sun_elevation: Some(elevation), ..Atmosphere::default() }).unwrap();
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        sky.update(&gpu.queue, &mut encoder, &uniform);
+        gpu.queue.submit([encoder.finish()]);
+        let broken = read_aerial(&gpu, &sky.aerial).iter().flatten().filter(|c| !c.is_finite()).count();
+        assert_eq!(broken, 0, "the sun at {elevation} degrees");
+    }
+}
+
 #[test]
 #[ignore = "needs a GPU; RBR_AIR_FIT names the CSV"]
 fn air_fit_probe() {

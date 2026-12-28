@@ -99,9 +99,15 @@ same side.
 
 ## Collision
 
-`rbr_btb::col::build(track)` writes `CACHE/col.col` byte for byte (19 of 19 cached folders, `tests/col.rs`; 0.2 to 1.9 s per
+`rbr_btb::col::build_with(track, d3dx)` writes `CACHE/col.col` byte for byte (19 of 19 cached folders, `tests/col.rs`; 0.2 to 1.9 s per
 stage, Sagen Sweden 2012 the slowest). `rbr_rx.dll` addresses are RVAs from the base 0x10000000; the pipeline is
 `ColSplit` 0x10022c10 (`col.cpp`) -> gather 0x10022770 -> `Split` 0x10025e80 -> `DumpCol` 0x100243a0.
+- Solids wound inside out (ours, 2026-12-27): the stage's own `.col` is `col::build`, the plugin's with every closed solid
+  that looks inwards turned round (`inside_out::turned`). The mesh collides with a face's front alone, so such a solid
+  stops nothing. Of the 41 installed stages with their source, six have any: the Playground 3,930 (its tree trunks, since
+  0.42), Spa's Chevron and Theux 229 each, Spa 147 and Wanne 144 (prop boxes), Thizy 1. Yards, pits, ground patches and
+  meshes with a hole stay as they are. The track maker winds them so: `propmodel::collider`, and `village::face` in the
+  Playground.
 - `CollisionOnly=1` (ReRBR's key, unknown to the plugin) puts a `Visible=0` object's faces in `col.col` too: an undrawn collision mesh (converted stages).
 - `ReRbrInstanced=1` (ReRBR's key, not BTB's `DrawInstanced`) opts an object into the renderer's GPU instancing: one mesh,
   a transform per placement ([Drawing](#drawing)). Where no object has it, objects of 8 or more placements are instanced

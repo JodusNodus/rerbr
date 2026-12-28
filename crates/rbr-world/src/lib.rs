@@ -14,6 +14,7 @@
 
 pub use rbr_math::fpu;
 
+pub mod bumps;
 pub mod collision;
 pub mod drive_line;
 pub mod entities;

@@ -134,7 +134,7 @@ not in `rbr-tyre`.
 7. The brush's NGP-fitted constants (`N_MU_*`, `M_CY`, the default compound's levels, loose-v1's levels from today's
    calibration) are carried unchanged and graded G (NGP-fit) in `SOURCES.md`; `CORNERING_OVER_NGP` does not enter (the
    types take the default compound's `c_α` 21.25). The only intended behaviour change is the size law, plus what the
-   types state (dry and wet tarmac thin-film loss and class factors; a tarmac type has no loose tyre, so soil on a tarmac
+   types state (dry and wet tarmac thin-film loss and grip per ground; a tarmac type has no loose tyre, so soil on a tarmac
    stage runs the flat brush; since 0.1.44 it has the gravel types' loose tyre, `notes/tyre-realism.md`).
 8. `BrushCompound.half_length_width` (0 for catalogue tyres): the input width no longer rescales the half length (the
    old scaling went the wrong way, a wider patch longer at a fixed load).
@@ -473,14 +473,14 @@ and on a hot day all of it: 2, 6 and 10 % of its grip (estimated from both table
 ## Sliding level (2026-12-20)
 
 - Formula (`brush.rs` `mu_axis`, `friction_at`): μ = [μ_k·kr + (μ_s·sr − μ_k·kr)·s]·exp(−0.008 v_s)
-  · (Fz/Fz0)^(n−1), with sr = surface static / `surface_static`, kr = surface kinetic / `surface_kinetic` (times the
-  class factor, 1.0 on tarmac). The static share s is exp(−(v_s/7)³) braking and, since 0.1.47,
+  · (Fz/Fz0)^(n−1), with sr = kr = 1 since 0.1.51: μ_s and μ_k are the grip row's `side` or `brake` and its `locked`, at the
+  material's friction. The static share s is exp(−(v_s/7)³) braking and, since 0.1.47,
   exp(−(sin α / `slide_slip`)²) sideways (`lateral_static_share`; wet 2.5 times the slip and 0.6 of the lead). `slide_slip`
   is 0.2, 0.3 on the Classic set. A locked wheel slides at v_s = vehicle speed; a rolling tyre above 16.7 m/s takes
   v_s scaled by 16.7 / v_r. The constants 7 m/s, 3, 0.8 (μ_C/μ_S) and 0.008 are fitted to TRL PPR496 in the brush, not
   to the catalogue.
-- `mu_ys` is above `mu_xs` (0.1.47) so the fall, which starts under the peak, leaves the dry side peak where it was;
-  `mu_yk` equals `mu_xk`, so a tyre slid sideways grips as a locked one.
+- `side` is above `brake` on tarmac (0.1.47) so the fall, which starts under the peak, leaves the dry side peak where it was;
+  one `locked` serves both axes, so a tyre slid sideways grips as a locked one.
 - Physical 0.1.16 uses `Tyre::kinetic_level` on hard ground. On pad tag 37 the tyre gets
   1.30 × 0.95 / 1.15 = 1.074 kinetic. The old diagnostic fed it the material's raw 1.04.
   `cargo test -p rerbr-tyre-model --test sliding_level -- --ignored --nocapture` measures the reference
