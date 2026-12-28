@@ -48,6 +48,8 @@ struct HubStep {
     opening: Vec3,
     /// The element's force without the anti-roll bar's: the force the strut puts through its top mount.
     strut: f32,
+    /// What the top mount's damage rule reads ([`suspension::Corner::mount_load`]).
+    mount: f32,
     /// The most the tyre's wall was squeezed against its rim over the substeps ([`Tyre::pinch`]).
     pinch: f32,
     /// The mean force the rim's crushed layer carried over the substeps, N (0 for a whole tyre).
@@ -71,6 +73,9 @@ pub struct WheelLoads {
     /// The strut's force through its top mount (spring, bump rubber, damper and droop strap; not the anti-roll bar's),
     /// positive resisting compression, averaged over the step's substeps.
     pub strut: f32,
+    /// What the top mount's rule reads of the strut, averaged likewise: NGP's sum, not the force
+    /// ([`crate::suspension::Corner::mount_load`]).
+    pub mount: f32,
     /// The torque of the tyre's contact on the hub about the wheel's longitudinal axis: the contact's force (the tyre's
     /// in-plane forces and its vertical force) about the hub centre, with the aligning moment, along the axis taken
     /// to the car's left for a left wheel and to the right for a right one, so positive is the tyre pushing the wheel
@@ -884,9 +889,14 @@ impl Car {
                     (bars[l], bars[rt]) = suspension::anti_roll_bar_forces(rate, q[l], q[rt]);
                 }
             }
-            let springs: [f32; 4] = std::array::from_fn(|i| {
+            let element = |i: usize| {
                 let (base, o) = (self.corners[i].spring_base, i ^ 1);
-                self.corners[i].element_force(mix(base, q[i], q[o]), mix(base, qd[i], qd[o]))
+                (mix(base, q[i], q[o]), mix(base, qd[i], qd[o]))
+            };
+            let springs: [f32; 4] = std::array::from_fn(|i| {
+                let (travel, rate) = element(i);
+                sums[i].mount += self.corners[i].mount_load(travel, rate);
+                self.corners[i].element_force(travel, rate)
             });
             // The force on each travel and the mass it moves, what a wheel adds to its axle's other travel, and the mass
             // that ties an axle's two travels.
@@ -1045,6 +1055,7 @@ impl Car {
             self.wheels[i].closing = closing[i];
             sums[i].tyre /= HUB_SUBSTEPS as f32;
             sums[i].strut /= HUB_SUBSTEPS as f32;
+            sums[i].mount /= HUB_SUBSTEPS as f32;
             sums[i].rim /= HUB_SUBSTEPS as f32;
             let struck = &mut sums[i].struck;
             for v in [&mut struck.force, &mut struck.moment, &mut struck.on_hub] {

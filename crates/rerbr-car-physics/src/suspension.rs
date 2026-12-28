@@ -200,6 +200,25 @@ impl Corner {
         damper + stop_damping * rate
     }
 
+    /// What NGP's rule for the top mount reads of the strut at compression `q` and rate `rate`, N: the spring, the bump rubber
+    /// and the damper's step past its knee, with the damping proper (`rate` times the slope there) of the other sign than
+    /// [`Corner::damping_force`]'s: off a compressing strut's force, onto an extending one's (`wheel_step`'s `damper_sum`,
+    /// `vel * damping + stops + offset`). Not a force on the mount; the rule's limits are stated in it.
+    pub fn mount_load(&self, q: f32, rate: f32) -> f32 {
+        let (slow, fast, knee) = if rate > 0.0 {
+            (self.bump_damping, self.fast_bump_damping, self.fast_bump_threshold)
+        } else {
+            (self.rebound_damping, self.fast_rebound_damping, self.fast_rebound_threshold)
+        };
+        let slope = if rate.abs() > knee { fast } else { slow };
+        let stop = match (self.on_bump_stop(q), rate >= 0.0) {
+            (false, _) => 0.0,
+            (true, true) => self.bump_stop_damping,
+            (true, false) => self.bump_stop_damping_rebound,
+        };
+        self.static_force(q) + self.damping_force(q, rate) - 2.0 * (slope + stop) * rate
+    }
+
     /// The droop stop's strap along the element at compression `q` and rate `rate`, N (zero or negative: it resists
     /// extension past the stop's length): a stiff spring-damper ([`STRAP_RATE`], half critical against the hub's
     /// mass), where the hub would otherwise reach the end of its travel with no force.

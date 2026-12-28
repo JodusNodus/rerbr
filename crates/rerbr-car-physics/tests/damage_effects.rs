@@ -691,3 +691,80 @@ fn damage_that_is_none_leaves_the_car_as_built_to_the_bit() {
     let after = (car.pose(), car.wheels().map(|w| (w.spin, w.load, w.lateral_force)), car.drive().engine_speed);
     assert_eq!(after, drive(None, true), "repaired before the first step");
 }
+
+/// The top mount's rule reads of our strut what NGP's step gives it for the same springs, travel and speed, so its limits
+/// mean the same: a landing on the bump rubber, whose damping alone passes the limit, wears nothing.
+#[test]
+fn the_top_mount_s_rule_reads_our_strut_as_ngp_s_step_does() {
+    use rbr_physics::spring_damper::StepInput;
+    use rbr_physics::spring_damper::{bump_stop, step, Controller, Definition, FadeState, NgpStep, RealValue, State};
+    // The Fiesta Rally2's front on gravel, lengths from the rest length.
+    let built = build(&common::synthetic());
+    let corner = suspension::Corner {
+        spring_rate: 29_200.0,
+        spring_zero_rel_rest: 0.09,
+        helper_span: 0.084,
+        helper_rate: 21_900.0,
+        bump_damping: 4430.0,
+        fast_bump_damping: 3410.0,
+        fast_bump_threshold: 0.3,
+        rebound_damping: 4770.0,
+        fast_rebound_damping: 3000.0,
+        fast_rebound_threshold: 0.5,
+        bump_stop_rel_rest: -0.18,
+        droop_stop_rel_rest: 0.07,
+        bump_stop_rate: 280_000.0,
+        bump_stop_damping: 21_000.0,
+        bump_stop_damping_rebound: 23_000.0,
+        ..built.corner(0).clone()
+    };
+    let real = |value| RealValue { value, ..RealValue::default() };
+    let ngp = |q: f32, rate: f32| {
+        let c = &corner;
+        let (x, velocity) = (-q, -rate);
+        let rubber = bump_stop::BumpRubber {
+            pos: c.bump_stop_rel_rest,
+            stiffness: c.bump_stop_rate,
+            damping: c.bump_stop_damping,
+        };
+        let ratio = c.bump_stop_damping_rebound / c.bump_stop_damping;
+        let stop_damp = bump_stop::bump_stop(false, rubber, x, velocity, 0.0, ratio).map_or(0.0, |s| s.damping);
+        let definition = Definition {
+            bump_stop_pos: real(c.bump_stop_rel_rest),
+            droop_stop_pos: real(c.droop_stop_rel_rest),
+            spring_free_length: real(c.spring_zero_rel_rest),
+            spring_rate: real(c.spring_rate),
+            helper_length: real(c.helper_span),
+            helper_rate: real(c.helper_rate),
+            bump_stop_rate: real(c.bump_stop_rate),
+            stop_damp: real(stop_damp),
+            hs_break_bump: real(c.fast_bump_threshold),
+            hs_break_rebound: real(c.fast_rebound_threshold),
+            hs_damp_rebound: real(c.fast_rebound_damping),
+            ..Definition::default()
+        };
+        let mut state = State {
+            damp_bump_eff: c.bump_damping,
+            damp_rebound_eff: c.rebound_damping,
+            hs_damp_bump_eff: c.fast_bump_damping,
+            ..State::default()
+        };
+        let out = step(
+            &mut Controller::default(),
+            &mut FadeState::default(),
+            &definition,
+            &mut state,
+            StepInput { travel: x, coordinate: x, velocity },
+            NgpStep { fade_threshold: f32::MAX, fade_scale: 0.0 },
+        );
+        velocity * out.damping_coefficient + out.spring_stop_force + out.breakpoint_offset
+    };
+    for q in (0..29).map(|k| -0.06 + 0.01 * k as f32 + 0.003) {
+        for rate in (-40..=40).map(|k| 0.1 * k as f32 + 0.05) {
+            let (ours, ngp) = (corner.mount_load(q, rate), ngp(q, rate));
+            assert!((ours - ngp).abs() < 0.5, "travel {q} m at {rate} m/s: {ours} N against {ngp}");
+        }
+    }
+    // The limit, NGP's for a car of 1400 kg.
+    assert!(corner.element_force(0.2, 3.0) > 2.0 * 32_000.0 && corner.mount_load(0.2, 3.0) < 32_000.0);
+}

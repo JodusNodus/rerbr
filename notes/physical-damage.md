@@ -157,8 +157,8 @@ Fiesta Rally2, `damage_probe::obstacles`, the left front's arm (Safe / Reduced /
 - Every installed car's linkage (102) closes with all arms, mounts and rods fully damaged (`every_installed_car_bent`).
 - Cost: about 10 us a step, 0.3 ms at most when the faces near the wheels are fetched (every 2 m or more); a step that
   bends an arm rebuilds its table, 1 ms.
-- Limits: one bend direction whatever the push; a wheel never leaves the car; no spring or damper damage; the strut's top
-  mount reaches its full wear on a 15 cm edge at 20 km/h (phase 4's load rule, not retuned for these loads).
+- Limits: one bend direction whatever the push; a wheel never leaves the car; no spring or damper damage. The top mount
+  wears from a 15 cm rock at 60 km/h (0.53) and a 20 cm one at 40 (1.00) at Realistic; until 0.1.55 a 15 cm edge at 20 wore it out.
 
 ## Phase 1: built
 
@@ -362,7 +362,7 @@ rod 28000 to 60000 N (no installed pack of 102 sets a `TopMountDamage*` or `HubD
 
 | Rule | NGP's quantity | Ours, by definition |
 | --- | --- | --- |
-| top mount up | `damper_sum`: damper force + spring and stop force (+ breakpoint offset), no roll bar | the strut's element force without the anti-roll bar's, averaged over the hub substeps (`HubStep.strut`) |
+| top mount up | `damper_sum`: spring and stop force + breakpoint offset + velocity x damping, no roll bar; the velocity is positive extending, so the damping comes off a compressing strut's sum | the same sum (`Corner::mount_load`), averaged over the hub substeps; until 0.1.55 the strut's force, the damping added ("The top mount's input" below) |
 | hub | the tyre contact's torque in the car frame on the wheel matrix's second row (the longitudinal axis) | the contact's force (tangential + normal load) at its point about the wheel centre, plus the normal's aligning moment, on the wheel's longitudinal axis |
 | steering rod | `-(axle . hub force)` | `-(spin axis . the contact's force on the wheel)` |
 
@@ -437,7 +437,22 @@ becomes NGP's was found; so the rules stayed off rather than scale their input, 
 Clean drives end with every word under 0.05 (the Fiesta's one rod step on 345: 0.004). On 615 the autopilot drives its line at 18-24 m/s (0.3-1 m off it; at (-964, -74) no body contact yet in the run) into the ledges the plane steps list (a ditch about 1 m wide and 0.3 m deep across the line near (-964, -74) and (-970, -53), a step at (-982, 63): 0.09-0.23 m), and lands from the air (vertical speed 3.6 to 8.8 m/s at (-983, 117) and (-978, 102)): wear from the car meeting real ledges and landings, not from driving on the surface. NGP's own wheel quantities on 615 were not measured.
 
 
-**Open (phase 4)**: the load rules are on (above); our top mount on RSF 345 is 0.49 against NGP's 0.30 on its first 4.6 km (NGP's 615 not measured); the load rules' signs against an NGP drive; the `dt / GAME_STEP` repeat is exact for a load held, not for a spike one step long; the sound's puncture burst plays when the part's level reaches lost (a few seconds after the cut at
+**The top mount's input** (since 0.1.55, issue 37). NGP's sum is not the force through the mount: on the bump rubber (21 kN s/m on the Fiesta Rally2's
+front) a landing's damping is most of the strut's force and NGP's sum has it the other way round. Ours read the force against the same limits, so clean
+landings wore the mounts. Now the two agree within 0.5 N over travel and speed (`damage_effects.rs`, `the_top_mount_s_rule_reads_our_strut_as_ngp_s_step_does`).
+RSF's Chirdonhead (`track-22_N`), Realistic, 720 Hz, peaks as shares of the limits; NGP's by a temporary print in `wheel_step`:
+
+| Drive | Top mount | Hub | Rod | Top mounts' words |
+| --- | --- | --- | --- | --- |
+| NGP, `--race 5,4,0.5` (90 km/h), Fiesta / i20 | 0.87 / 0.90 (the strut's force 1.61 / 1.74) | 0.66 / 0.57 | 0.59 / 0.79 | 0 |
+| Ours, `--plan 5,4` (75 km/h), Fiesta / i20 | 0.66 / 0.70 | 0.31 / 0.31 | 0.45 / 0.44 | 0 |
+| Ours, `--plan 6,5` (79 km/h, once 13 m off the road), Fiesta / i20 / Fabia | 0.68 / 0.85 / 0.60 | 0.68 / 0.68 / 0.66 | 0.91 / 0.90 / 0.86 | 0 |
+| The same before 0.1.55 | 1.15 / 1.39 / 0.96 | | | 0.03 / 0.11 / 0 |
+
+Measure these loads at the live step (`RERBR_DRIVE_HZ=720`): the headless 7 ms averages a landing's spike away. The table above is of the old input at 7 ms.
+Not compared: our car at NGP's race pace (`--race` does not take it).
+
+**Open (phase 4)**: the load rules are on (above); the hub's and rod's signs against an NGP drive; the `dt / GAME_STEP` repeat is exact for a load held, not for a spike one step long; the sound's puncture burst plays when the part's level reaches lost (a few seconds after the cut at
 tau 20 s), not at the cut; the loose tyre takes the flat factors (G); no random cuts (decision).
 
 ## Phase 5: tyre wear on grip (audit 2026-12-18; built 2026-12-24, 0.1.33)
