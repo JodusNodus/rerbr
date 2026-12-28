@@ -45,7 +45,7 @@ pub(super) struct LiveFrame {
     pub(super) doors: Vec<DoorAngle>,
     /// SND1 with PCN1 and the HUD's clock.
     pub(super) sound: Option<Inputs>,
-    /// SPL1 (`harness/live.py` sends none).
+    /// SPL1.
     pub(super) splits: Option<Splits>,
     /// PCN1's callouts and DSH1, for the HUD.
     pub(super) pace: Vec<Callout>,

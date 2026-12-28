@@ -5,7 +5,7 @@ use rbr_recording::physics::{retired, PHYSICAL, PHYSICAL_CLASSIC};
 use rerbr_tyre_model::catalogue::{own_kind, Set};
 
 /// Which car a run steps: NGP's faithful car (the port, in the booted world), or our physical car
-/// (`rerbr-car-physics`, stepped against the world through the contract; slice 4, headless stage runs).
+/// (`rerbr-car-physics`, stepped against the world through the contract).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CarKind {
     Ngp,
@@ -28,11 +28,9 @@ pub struct Profile {
 impl Profile {
     /// NGP 7's physics, as the original steps it: nothing replaced (the default).
     pub const NGP: Profile = Profile { name: "ngp", engine: "ngp", car: CarKind::Ngp, tyres: Set::Pro };
-    /// Our physical car (`rerbr-car-physics`) on the booted stage's world: the stage, timing and progress are
-    /// the booted world's, the car is built from the chosen pack car's spec core (the surface's variant and
-    /// default setup, the catalogue tyres, the `realistic` engine) and stepped at the physics step against
-    /// `StageWorld` through the contract. NGP's car stays parked at the start in the booted world, never
-    /// stepped (no contact between the cars exists yet: contract item 5).
+    /// Our physical car (`rerbr-car-physics`): built from the chosen car's spec core (the surface's variant and
+    /// default setup, the catalogue tyres, this engine) and stepped against the stage's world through the contract.
+    /// The stage is booted alone, without NGP's car ([`crate::live::Live::boot_physical`]).
     pub const PHYSICAL: Profile =
         Profile { name: PHYSICAL, engine: "realistic", car: CarKind::Physical, tyres: Set::Pro };
     /// The same car on the Classic tyres: a profile, so that its records and replays are its own.

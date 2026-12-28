@@ -61,7 +61,7 @@ impl<'a> Pilot<'a> {
                     QuantizedControl { brake: 255, ..QuantizedControl::default() }
                 } else {
                     // A lesson ends by the school, not the card (lesson 10's map has no finish, its card a finish time).
-                    // Our physical car's finish is the game's card (the image's time keeper follows NGP's parked car).
+                    // Our physical car's finish is the game's card: its boot has no image time keeper to follow it.
                     let finished = live.school().is_none()
                         && match live.physical() {
                             Some(_) => live.game().time_card().finish_time.is_some(),

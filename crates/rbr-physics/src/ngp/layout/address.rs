@@ -34,19 +34,6 @@ pub const OPERATOR_NEW: u32 = 0x1011_fe32;
 thread_local! {
     /// NGP.dll's base for the run on this thread, 0 without NGP ([`Scope`]).
     static BASE: Cell<u32> = const { Cell::new(0) };
-    /// NGP's wall clock (us) for this thread's step, when a playback replays a recording's ([`set_wall_clock`]).
-    static WALL_CLOCK: Cell<Option<u64>> = const { Cell::new(None) };
-}
-
-/// The wall clock NGP's starter reads during the next steps on this thread (us, `QueryPerformanceCounter` as
-/// `0x10111ce0` scales it), from a recording; `None` (the default) times the starter by simulation time.
-pub fn set_wall_clock(us: Option<u64>) {
-    WALL_CLOCK.set(us);
-}
-
-/// The current wall clock set on this thread ([`set_wall_clock`]).
-pub fn wall_clock() -> Option<u64> {
-    WALL_CLOCK.get()
 }
 
 /// NGP.dll's base for the runs on this thread while it lives, the outer one restored on drop. Each host (a pure

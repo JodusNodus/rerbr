@@ -14,10 +14,6 @@ name = "stage-info"
 path = "src/bin/stage_info.rs"
 
 [[bin]]
-name = "rsf-settings"
-path = "src/bin/rsf_settings.rs"
-
-[[bin]]
 name = "ngp-compat"
 path = "src/bin/ngp_compat.rs"
 

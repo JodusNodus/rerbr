@@ -557,7 +557,7 @@ fn every_installed_car_bent() {
             let stage = crate::stage::stage_data(&data, &args.stage, rbr_formats::car_pack::SLOT).unwrap();
             let (_, race) = crate::race::race(&args, data, &stage, rbr_formats::car_pack::SLOT).ok()?;
             let chosen = super::physical::race_car(&race, None).ok()?;
-            let mut car = super::physical::build(&race, &chosen, "curve").ok()?;
+            let mut car = super::physical::build(&race, &chosen, crate::profile::Profile::PHYSICAL.engine).ok()?;
             let look = |car: &rerbr_car_physics::Car| {
                 [0, 2].map(|w| {
                     let p = car.kinematics(w).at(0.0, 0.0);

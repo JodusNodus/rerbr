@@ -705,8 +705,7 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   runs back to back (`--replay-pace free`), not in lockstep (`--frames -` takes no `--replay` beside it);
   `--at-drive` takes no `--replay`. `rbr-standalone --live ... --replay F --replay-pace free --replay-trace OUT`
   writes each stepped frame's car and tyres as text (research, read-only; `replay_trace.rs`; with `--tyre-probe F
-  [--tyre-probe-every N]` the tyre frames as the autopilot's probe, `harness/replay_gg.py`). `--replay-tyre STEP:MODEL` (research) runs the replay checked to
-  STEP, then fits the tyre model MODEL (`ngp`, `brush`) afresh and runs the drive's inputs on uncompared.
+  [--tyre-probe-every N]` the tyre frames as the autopilot's probe, `harness/replay_gg.py`).
 - Championship layout (redesign, 2026-11-18): one setup screen (presets list left, the builder's Event / Rules / Length panels right,
   the itinerary editor in a collapsible section, a saved championship as a Continue bar with Abandon… behind a confirmation, the live
   summary and Start with its blocking reason in the pinned footer; no separate builder view, the first preset is selected on open).
