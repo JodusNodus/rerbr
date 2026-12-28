@@ -9,11 +9,6 @@ use super::layout::{GRID_FIRST_BOXES, GRID_SECOND_BOXES, GRID_STRIDE};
 
 pub use rbr_world::entities::walk::Node;
 
-/// Four walkers that do nothing: they return the first argument; the receiver and the second argument are unused.
-pub fn return_first(_this: u32, a: u32, _b: u32) -> u32 {
-    a
-}
-
 /// The walkers. Each name gives the hooks it calls and the depth relation it handles (`ports.csv` lists
 /// the original's functions, 0x51a9d0-0x51b410).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -165,13 +160,6 @@ pub fn run<W: Walk>(w: &mut W, which: Walker, receiver: u32, o2: u32, a: u32, b:
     }
 }
 
-/// Copies the 16 bytes at `a` to `c`, then walks `receiver` against `b` with `RoutePairThreeFour` (`c` as its `a`, 1 as its
-/// `b`): the vector at `a` carried from `receiver`'s frame to `b`'s, into `c`.
-pub fn carry_three_four<W: Walk>(w: &mut W, receiver: u32, a: u32, b: u32, c: u32) {
-    w.copy_vec4(c, a);
-    w.walk(Walker::RoutePairThreeFour, receiver, b, c, 1);
-}
-
 /// Equal-depth pair walk: the low hook on the receiver, the children walked by the family's equal walker, the high
 /// hook on `o2`. Equal nodes end the walk.
 fn pair<W: Walk>(w: &mut W, f: &Family, receiver: u32, o2: u32, a: u32, b: u32) -> u32 {
@@ -233,14 +221,4 @@ fn route<W: Walk>(w: &mut W, f: &Family, receiver: u32, o2: u32, a: u32, b: u32)
     };
     w.walk(which, receiver, o2, a, b);
     a
-}
-
-/// What `lookup_factory_name` needs from the game: the factory table and the token cursor.
-pub trait FactoryTable {
-    /// The table's count.
-    fn count(&mut self) -> u32;
-    /// The index of the name at `name` in the table, when it is there.
-    fn find(&mut self, name: u32) -> Option<u32>;
-    /// Advances the token cursor at `cursor` if it is set.
-    fn advance(&mut self, cursor: u32);
 }

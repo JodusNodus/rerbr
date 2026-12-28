@@ -6,7 +6,6 @@
 //! memory of the step (`rbr-step`), with the same API. `Mem::with_pages` keeps them in [`Pages`],
 //! which a word access reads and writes directly, without a call through the backend.
 
-use crate::math::quat::Quat;
 use crate::math::vec::{Vec3, Vec4};
 use crate::store::Raw;
 use std::collections::BTreeMap;
@@ -187,12 +186,6 @@ impl Mem {
         }
     }
 
-    /// The word at `at` when the pages hold it and it is mapped; `None` otherwise (never a panic).
-    #[inline]
-    pub fn paged_u32(&self, at: u32) -> Option<u32> {
-        self.pages_for(at, 4)?.word(at)
-    }
-
     /// Maps `bytes` at address `at`. Overlapping mappings must hold the same bytes.
     pub fn map(&mut self, at: u32, bytes: &[u8]) {
         match self.holder(at, bytes.len()) {
@@ -292,14 +285,6 @@ impl Mem {
             return bytes.map(u32::from_le_bytes);
         }
         std::array::from_fn(|k| self.u32(at + 4 * k as u32))
-    }
-
-    /// [`Mem::u32s`] into `out`.
-    #[inline]
-    pub fn u32s_into<const N: usize>(&self, at: u32, out: &mut [u32; N]) {
-        if !self.pages_for(at, 4 * N).is_some_and(|pages| pages.words_into(at, out)) {
-            *out = self.u32s(at);
-        }
     }
 
     /// `N` consecutive words from `at` when the pages hold them all, read at once.
@@ -447,20 +432,6 @@ impl Vec4 {
     #[inline]
     pub fn store<R: Raw + ?Sized>(self, mem: &mut R, at: u32) {
         mem.set_u32s(at, &[self.x, self.y, self.z, self.w].map(f32::to_bits));
-    }
-}
-
-/// A quaternion as the game stores it: four consecutive f32 lanes from `at`, `w` last.
-impl Quat {
-    #[inline]
-    pub fn load<R: Raw + ?Sized>(mem: &R, at: u32) -> Self {
-        let v = Vec4::load(mem, at);
-        Self { x: v.x, y: v.y, z: v.z, w: v.w }
-    }
-
-    #[inline]
-    pub fn store<R: Raw + ?Sized>(self, mem: &mut R, at: u32) {
-        Vec4 { x: self.x, y: self.y, z: self.z, w: self.w }.store(mem, at);
     }
 }
 

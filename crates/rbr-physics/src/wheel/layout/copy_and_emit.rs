@@ -120,13 +120,8 @@ pub fn blend_tags<S: WheelStore>(host: &mut impl BlendCalls, mem: &mut S, this: 
 }
 
 /// The surface classes (`+0x148`) of the two materials the last `blend_tags` blended on the wheel whose tyre scratch is
-/// at `scratch`, and the second one's weight: what the tyre type's surface friction took. Read only.
-pub fn surface_classes(mem: &Mem, scratch: u32) -> ([u32; 2], f32) {
-    surface_classes_tags(mem, None, None, scratch)
-}
-
-/// [`surface_classes`] where the wheels are typed: the last blend's tags and weight from the held wheel
-/// where it holds them (a step no longer lowers them), else the image's.
+/// at `scratch`, and the second one's weight: what the tyre type's surface friction took. Read only. The blend's tags
+/// and weight are the held wheel's where it holds them, else the image's.
 pub fn surface_classes_typed(
     wheels: Option<&super::typed::CarWheels>,
     blocks: Option<&crate::store::defs::Blocks>,
@@ -154,16 +149,6 @@ fn surface_classes_tags(
         [mem.u32(this + LAST_TAG_1), mem.u32(this + LAST_TAG_2), mem.f32(this + LAST_WEIGHT).to_bits()]
     });
     ([class(tags[0]), class(tags[1])], f32::from_bits(tags[2]))
-}
-
-/// `CWheel::Unk9660` (0x539660, thiscall with `p` and `n`): `sector::pick_sector` of `this+0x5ac`, written to `p` in the
-/// asm's order (`p[0]`, the float fraction at `p[2]`, then `p[1]`). Returns the wrap count.
-pub fn pick_sector<S: WheelStore>(mem: &mut S, this: u32, p: u32, n: u32) -> u32 {
-    let pick = sector::pick_sector(mem.load_angle(this), n);
-    mem.set_u32(p, pick.first);
-    mem.set_f32(p + 8, pick.first_weight);
-    mem.set_u32(p + 4, pick.next);
-    pick.next_wraps
 }
 
 /// `CWheel::Unk96e0` (0x5396e0, thiscall, plain `ret`): `Init` on the local `li` (a host call; its three words the

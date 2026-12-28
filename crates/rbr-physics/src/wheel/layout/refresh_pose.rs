@@ -43,8 +43,6 @@ pub const WISHBONE_COPY: u32 = 0x5E4;
 pub const NEG_KNUCKLE_Z: u32 = 0x990;
 /// `this+0x9b0`: the wishbone's tip.
 pub const TIP: u32 = 0x9B0;
-/// `this+0x9d0`: the drive axle's direction.
-pub const DRIVE_AXLE_DIR: u32 = 0x9D0;
 /// `this+0xd80`, `+0xd90`, `+0xda0`: the knuckle's three axes, copied under the debug flag.
 pub const DEBUG_ROWS: u32 = 0xD80;
 /// `this+0xe50`: the rod mount in the world.

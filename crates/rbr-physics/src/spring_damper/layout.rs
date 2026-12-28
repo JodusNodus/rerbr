@@ -4,8 +4,8 @@ use super::store::DamperBlocks;
 use super::strut::{Strut, StrutId, Struts};
 use super::suspension::{Damping, Diagnostics};
 use super::{
-    BlendTerms, ClampParameters, Controller, DamperSignal, Definition, FadeState, ForceTerms, HeatAccumulator,
-    HeatCapacity, RealValue, Relaxation, SetupValues, UpdateTerms, WeightedValue,
+    BlendTerms, ClampParameters, Controller, DamperSignal, Definition, FadeState, HeatAccumulator, HeatCapacity,
+    RealValue, Relaxation, SetupValues, UpdateTerms, WeightedValue,
 };
 use crate::mem::{Block, Mem};
 use crate::ntweak::layout::{REAL_NAME, REAL_VTABLE, UNSIGNED_NAME, UNSIGNED_VTABLE};
@@ -268,41 +268,11 @@ pub fn clamp_value<S: DamperBlocks>(mem: &mut S, parameters: ClampParameters, ta
     result
 }
 
-/// Runs DamperMerge on typed weighted values. 0x52e460.
-pub fn merge_value<S: DamperBlocks>(mem: &mut S, source_at: u32, target_at: u32) {
-    let source = mem.load_weighted(source_at);
-    let mut target = mem.load_weighted(target_at);
-    super::merge_value(source, &mut target);
-    mem.store_weighted(target_at, target);
-}
-
-/// Runs DamperUpdateA (solves the response term) on its four-value terms. 0x52e4c0.
-pub fn solve_response<S: DamperBlocks>(mem: &mut S, terms_at: u32, gas_constant: f32) {
-    let mut terms = mem.load_update_terms(terms_at);
-    super::solve_response(&mut terms, gas_constant);
-    mem.store_update_terms(terms_at, terms);
-}
-
 /// Runs DamperUpdateB (solves the scale term) on its four-value terms. 0x52e4f0.
 pub fn solve_scale<S: DamperBlocks>(mem: &mut S, terms_at: u32, gas_constant: f32) {
     let mut terms = mem.load_update_terms(terms_at);
     super::solve_scale(&mut terms, gas_constant);
     mem.store_update_terms(terms_at, terms);
-}
-
-/// Runs DamperUpdateC (solves the numerator term) on its four-value terms. 0x52e530.
-pub fn solve_numerator<S: DamperBlocks>(mem: &mut S, terms_at: u32, gas_constant: f32) {
-    let mut terms = mem.load_update_terms(terms_at);
-    super::solve_numerator(&mut terms, gas_constant);
-    mem.store_update_terms(terms_at, terms);
-}
-
-/// Runs DamperCombine on its target and source blocks. 0x52e630.
-pub fn combine<S: DamperBlocks>(mem: &mut S, target_at: u32, source_at: u32, input: f32) {
-    let mut target = mem.load_blend_terms(target_at);
-    let source = mem.load_blend_terms(source_at);
-    super::combine(&mut target, source, input);
-    mem.store_blend_terms(target_at, target);
 }
 
 /// Runs DamperRelax on its four-value state. 0x52e6d0.
@@ -318,13 +288,6 @@ pub fn solve<S: DamperBlocks>(mem: &mut S, state_at: u32, input: f32, limit: f32
     let result = super::solve(&mut value, input, limit, divisor);
     mem.store_relaxation(state_at, value);
     result
-}
-
-/// Runs DamperForce on its four-value accumulator. 0x52e8a0.
-pub fn force<S: DamperBlocks>(mem: &mut S, state_at: u32, input: f32, divisor: f32, velocity: f32) {
-    let mut value = mem.load_force_terms(state_at);
-    super::force(&mut value, input, divisor, velocity);
-    mem.store_force_terms(state_at, value);
 }
 
 /// The controller's definition pointer.
@@ -754,22 +717,6 @@ impl<R: Raw> DamperBlocks for R {
         self.set_f32(at + 4, value.accumulated);
         self.set_f32(at + 8, value.response);
         self.set_f32(at + 12, value.scale);
-    }
-
-    fn load_force_terms(&self, at: u32) -> ForceTerms {
-        ForceTerms {
-            multiplier: self.f32(at),
-            accumulated_force: self.f32(at + 4),
-            response: self.f32(at + 8),
-            divisor: self.f32(at + 12),
-        }
-    }
-
-    fn store_force_terms(&mut self, at: u32, value: ForceTerms) {
-        self.set_f32(at, value.multiplier);
-        self.set_f32(at + 4, value.accumulated_force);
-        self.set_f32(at + 8, value.response);
-        self.set_f32(at + 12, value.divisor);
     }
 
     fn load_heat_accumulator(&self, at: u32) -> HeatAccumulator {

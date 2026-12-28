@@ -15,11 +15,6 @@ pub fn flag_is_two<S: crate::rigid_body::layout::SolidWords>(mem: &S, body: u32)
     layout::mounted_state(mem, body) == 2
 }
 
-/// `E45Smalls::M1910` (0x521910): points the body's flag at `state`.
-pub fn set_state(mem: &mut Mem, body: u32, state: u32) {
-    layout::set_mounted_state(mem, body, state);
-}
-
 /// `E45_M1640` (0x521640): writes zero to the word at `state` (what the state object is is not known).
 pub fn clear_state(mem: &mut Mem, state: u32) {
     layout::set_word(mem, state, 0);
@@ -49,14 +44,5 @@ mod tests {
             assert_eq!(flag_is_one(&mem, BODY), one);
             assert_eq!(flag_is_two(&mem, BODY), two);
         }
-    }
-
-    #[test]
-    fn set_state_points_the_flag_at_another_word() {
-        let mut mem = body(0);
-        mem.map(0x3000, &[0; 4]);
-        set_state(&mut mem, BODY, 0x3000);
-        mem.set_u32(0x3000, 2);
-        assert!(flag_is_two(&mem, BODY));
     }
 }

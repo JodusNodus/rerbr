@@ -18,24 +18,20 @@ mod typed;
 pub use crate::tyre::slip::ContactAxes;
 pub use construct::{
     construct_def, construct_options, construct_setup, construct_state, construct_tyre_type, copy_def_from,
-    copy_setup_into_def, def_axes, set_setup_type, SetupCopies,
+    copy_setup_into_def, set_setup_type, SetupCopies,
 };
 pub use frame::{copy_material, material_word, settle_material, Outside, Table, WORDS};
 pub use frame_inputs::{
     apply_contact, apply_heat, apply_inner_air_terms, apply_relax, apply_sector, apply_slip, apply_soil, contact_axes,
-    contact_input, count_relax, heat_input, hold_input, inner_air_terms, limits_input, patch_input, relax_input,
-    rolling_input, sector_input, soil_input, table_at,
+    contact_input, count_relax, heat_input, inner_air_terms, patch_input, relax_input, rolling_input, sector_input,
+    soil_input, table_at,
 };
 pub use frame_types::{sig, ContactFrame, Frame, Indentation, Scratch, Segment, Setup, StateWords, SOIL_DENSITY};
-pub use kernels::{
-    clear_eight_floats, emit_noise, load_def_pointer, load_segment, noise_signal, read_table, scaled_sum,
-    store_material, store_output_block, store_segment, store_surface_friction, word_at, StepArgs, StepOut,
-};
+pub use kernels::{clear_eight_floats, scaled_sum, word_at, StepArgs, StepOut};
 pub use objects::ScratchObj;
-pub use scratch_ctor::{construct_scratch, init_scratch, SCRATCH_SIZE};
+pub use scratch_ctor::{construct_scratch, init_scratch};
 pub use typed::{
-    frame_of, with_tyre, CarTyres, TyreDef, TyreImage, TyreInputs, TyreView, TyresInputs, DEF_BYTES, MATERIAL,
-    SCALED_TABLES,
+    frame_of, with_tyre, CarTyres, TyreDef, TyreImage, TyreInputs, TyreView, TyresInputs, MATERIAL, SCALED_TABLES,
 };
 
 // The `CScratch` (`this`) words, its state (`m_state`, `this+0x14`) and its setup (`m_def`, `this+0x10`).
@@ -81,13 +77,9 @@ pub const DEF_CARCASS_STIFFNESS_TORSIONAL: u32 = 0x5C;
 pub const DEF_CARCASS_RADIUS: u32 = 0x7C;
 /// `m_def+0x8c`: the tweak key `TreadDepth`.
 pub const DEF_TREAD_DEPTH: u32 = 0x8C;
-/// `m_def+0x9c`: the tweak key `CarcassThickness` (5 mm in NGP's tyre types).
-pub const DEF_CARCASS_THICKNESS: u32 = 0x9C;
 /// `m_def+0xac`: the tweak key `TreadWidth`.
 pub const DEF_TREAD_WIDTH: u32 = 0xAC;
 /// `m_def+0xbc`: the tweak key `TreadCoverage`.
 pub const DEF_TREAD_COVERAGE: u32 = 0xBC;
 /// `m_def+0xcc`: the tweak key `CarcassWidth`.
 pub const DEF_CARCASS_WIDTH: u32 = 0xCC;
-/// `m_def+0xec`: the tweak key `SideWallHeight`, tread surface to rim (0.09 m in NGP's tyre types).
-pub const DEF_SIDEWALL_HEIGHT: u32 = 0xEC;

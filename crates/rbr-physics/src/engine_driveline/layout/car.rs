@@ -12,7 +12,7 @@ use crate::engine_driveline::layout::{
     self, wheel_at, with_worker, CurveState, DriveDefinition, DriveView, EngineObjects, EngineOwn, EngineState,
     EngineTuning, EngineView,
 };
-use crate::engine_driveline::{axle, diff, drive, drive_curve, engine, mat4, starter};
+use crate::engine_driveline::{axle, diff, drive_curve, engine, mat4, starter};
 use crate::mem::Mem;
 use crate::ngp::layout::address as ngp;
 use crate::store::typed::Typed;
@@ -66,13 +66,6 @@ pub fn is_held(typed: &Typed, drive: u32) -> bool {
 pub fn drive_car(typed: &Typed, drive: u32) -> u32 {
     assert!(typed.car.drive.is(drive), "drive_car on a drive that is not the car's");
     typed.car.drive.car()
-}
-
-/// `CDrive::Set4820`'s body (0x504820) on the drive's store: the clutch slip into its lanes.
-pub fn clutch_slip(d: &mut DriveView, slip: f32) {
-    let mut lanes = d.lanes();
-    drive::set_clutch_slip(&mut lanes, slip);
-    d.store_lanes(&lanes);
 }
 
 /// `CEngine::SetScratch08`'s body (0x50eb90) on the engine's store: the pedal's word.

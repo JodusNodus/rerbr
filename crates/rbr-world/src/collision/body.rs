@@ -70,17 +70,6 @@ pub fn clear_grid<S: CollisionStore>(
     grid_edge_bounds(host, store, grid, source, scratch)
 }
 
-/// Whether the body has a grid.
-pub fn body_has_grid<S: CollisionStore>(store: &S, body: u32) -> bool {
-    body_host::has_grid(store.body_grid(body))
-}
-
-/// Whether the body's grid is active (read only when there is a grid).
-pub fn body_grid_active<S: CollisionStore>(store: &S, body: u32) -> bool {
-    let grid = store.body_grid(body);
-    body_host::grid_active((grid != 0).then(|| store.grid_active(grid)))
-}
-
 /// Fetches both corners (host, placed in the scratch at `scratch`), then tests them against the body's bounds. Returns
 /// the flag and the corners.
 pub fn aabb_pretest<S: CollisionStore>(

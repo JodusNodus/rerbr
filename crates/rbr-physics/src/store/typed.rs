@@ -41,9 +41,8 @@ pub struct Typed {
     /// through `boot_store` below, as the setup's does.
     pub setup_options: SetupOptions,
     /// The boot definition store's ranges (`store::boot_store`) outside every owned, retired and watched one:
-    /// constants a step reads and never writes, retired from the image at the boot's end ([`Typed::retired`])
-    /// and watched ([`Typed::watched`]); the captures in `defs`, `setup_options` and the owned homes are their
-    /// only copies.
+    /// constants a step reads and never writes, retired from the image at the boot's end ([`Typed::retired`]).
+    /// The captures in `defs`, `setup_options` and the owned homes are their only copies.
     pub boot_store: Vec<(Range<u32>, String)>,
     /// Every entity in the world, with the solid's held words where it is one: one search answers the lists and the
     /// solids alike. Every push, unlink, refile and walk, and every reader of a solid's words at its address, runs
@@ -258,17 +257,6 @@ impl Typed {
         self.link_targets.borrow().get(&at).copied()
     }
 
-    /// Stores the registered link target's word at `at`; false where no target registers there.
-    pub fn set_link_target_word(&self, at: u32, value: u32) -> bool {
-        match self.link_targets.borrow_mut().get_mut(&at) {
-            Some(word) => {
-                *word = value;
-                true
-            }
-            None => false,
-        }
-    }
-
     /// The byte ranges retired from the image, named: a retired subsystem's typed state is never lowered
     /// ([`Typed::lower`]); from the end of boot its image words are gone.
     pub fn retired(&self) -> Vec<(Range<u32>, String)> {
@@ -357,15 +345,6 @@ impl Typed {
             .with_link_targets(Some(&self.link_targets))
             .with_damage_handler(self.damage_handler.as_ref())
             .with_drive(Some(&self.car.drive))
-    }
-
-    /// The byte ranges a step must not write, named: the held definitions', the stage blocks' and the boot
-    /// definition store's ranges.
-    pub fn watched(&self) -> Vec<(Range<u32>, String)> {
-        let mut watched = self.defs.watched();
-        watched.extend(self.stage_blocks.watched());
-        watched.extend(self.boot_store.iter().cloned());
-        watched
     }
 }
 

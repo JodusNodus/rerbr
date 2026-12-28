@@ -121,11 +121,6 @@ impl Fences {
         self.flags.entry(segment).or_insert(0);
     }
 
-    /// A segment's flags word (0 where the build never carved it).
-    pub fn flags(&self, segment: u32) -> u32 {
-        self.flags.get(&segment).copied().unwrap_or(0)
-    }
-
     /// Sets flag bits on a segment's flags word, as a hit leaves them.
     pub fn or_flags(&mut self, segment: u32, bits: u32) {
         *self.flags.entry(segment).or_insert(0) |= bits;

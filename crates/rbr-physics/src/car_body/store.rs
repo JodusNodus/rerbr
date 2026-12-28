@@ -5,7 +5,6 @@
 //! the solids' store's (`SolidWords`): held where the view holds them, else the image's.
 
 use super::layout::{Real, TimeKeeperDiff};
-use crate::math::quat::Quat;
 use crate::math::vec::{Vec3, Vec4};
 use crate::rigid_body::layout::SolidWords;
 
@@ -25,8 +24,6 @@ pub enum Cell {
 }
 
 pub trait CarStore: SolidWords {
-    /// The physics definition keeper's address (the world's +0x24 word).
-    fn physics_keeper(&self) -> u32;
     /// The time keeper's address (the physics object's held +0x40 word).
     fn timer_keeper(&self) -> u32;
     /// The value cell `cell` of the car.
@@ -71,8 +68,6 @@ pub trait CarStore: SolidWords {
     fn steer_torque_sum(&self, car: u32) -> Real;
     /// The steering target: the rack position (`notes/ngp.md` "Force feedback").
     fn steer_target(&self, car: u32) -> f32;
-    /// The rate of `steer_target`, per second.
-    fn steer_target_rate(&self, car: u32) -> f32;
     /// The steering input the slew moves toward.
     fn steer_input(&self, car: u32) -> f32;
     /// The setup's `MaxSteeringLock`.
@@ -113,8 +108,7 @@ pub trait CarStore: SolidWords {
     fn set_smoothed_vector(&mut self, car: u32, v: Vec4);
     /// The debug graph the smoothed vector is pushed to: zero when there is none.
     fn graph_2d(&self, car: u32) -> u32;
-    /// The world settings' flag word: debug and option bits (the graphs, the keeper branch of the publish step, the
-    /// damage handler's material name).
+    /// The world settings' flag word: debug and option bits (the graphs, the damage handler's material name).
     fn settings_flags(&self) -> u32;
     /// The world manager's flag word (`+0x160cc`, the physics definition's, held while the step holds the definitions).
     fn manager_flags(&self) -> u32;
@@ -131,14 +125,10 @@ pub trait CarStore: SolidWords {
     fn gravity(&self) -> Vec3;
     /// The gate of the drag's pre-step: a bit of the world settings' flags or of the world's own.
     fn drag_pre_step_gate(&self) -> bool;
-    /// The gate of the body scatters' pre-step, from the same words.
-    fn body_pre_step_gate(&self) -> bool;
     /// The body entity the car's transforms read. The original checks it for null first (its assert).
     fn body(&self, car: u32) -> u32;
     /// Makes `wheel` the body.
     fn set_body(&mut self, car: u32, wheel: u32);
-    /// 1 when the replay object's state word is 2, else 0.
-    fn replay_is_state2(&self, replay: u32) -> u32;
     /// The world's timer card, the timers' owner.
     fn timer_card(&self) -> u32;
     /// The timer's double, which the timekeeper records and the drive line's thunk reads.
@@ -153,8 +143,6 @@ pub trait CarStore: SolidWords {
     /// Word `k` of the hinged body's damage triple (the hinged bodies are the car's doors: the damage handler clears
     /// the triple's words as they fail).
     fn hinged_state_word(&self, hinged: u32, k: u32) -> u32;
-    /// The wheel in slot `i` of the car's four, or None when the slot is empty.
-    fn wheel(&self, car: u32, i: u32) -> Option<u32>;
     /// The wheel's attach flags: the bits the attach tests.
     fn attach_flags(&self, wheel: u32) -> u32;
     /// The wheel's setup; its slot indices say where the wheel enters the car's lists.
@@ -219,23 +207,12 @@ pub trait CarStore: SolidWords {
     fn clear_mounted_body(&mut self, car: u32, i: u32);
     /// The car's four wheel pointers: the held slots while held, else the image's.
     fn wheel_pointers(&self, car: u32) -> [u32; 4];
-    /// The wheels' rim speeds (|ωR|, m/s): each wheel's speed scale times its spin rate (the FMOD block's
-    /// `wheel_speeds`); 0 for an empty slot.
-    fn wheel_speeds(&self, car: u32) -> [f32; 4];
     /// The object the setup's words land in: the car's setup.
     fn setup_target(&self, car: u32) -> u32;
     /// The base the body scatters add or subtract: the body's centre of gravity. None when the
     /// body's owner has none.
     fn body_base(&self, body: u32) -> Option<Vec3>;
-    /// The `n` points at `out` (four lanes each).
-    fn load_points(&self, out: u32, n: u32) -> Vec<Vec4>;
-    /// Stores lanes 0 to 2 of each point at `out` (lane 3 is not written, as the original).
-    fn store_points(&mut self, out: u32, points: &[Vec4]);
     /// The car's drive line position: an index with a fraction, which the drive line's lookup takes.
     fn drive_line_word(&self, car: u32) -> u32;
-    /// The dominant surface of the blend stored at `at`: two surface ids and a weight.
-    fn dominant_surface(&self, at: u32) -> i32;
-    fn load_quat(&self, at: u32) -> Quat;
-    fn store_quat(&mut self, at: u32, q: Quat);
     fn zero_vec4(&mut self, at: u32);
 }

@@ -2,7 +2,6 @@
 //! tree, the segment and ray casts, and the face query, generic over the store.
 
 use super::layout::solver_hosts::{CellQueryHost, RayHost, SampleHost};
-use super::layout::{store_point_triangle, store_ray_triangle_result};
 use super::mesh_hit::{
     self, channel_sum, face_samples, face_vertex, face_word, nibble_sum, CHANNEL_SCALE, FACE_BYTES, NIBBLE_SCALE,
 };
@@ -19,22 +18,6 @@ pub fn ray_seeds<S: CollisionStore>(host: &mut impl RayHost, store: &mut S, obje
     host.vec4_clear(first);
     host.vec4_clear(second);
     object
-}
-
-/// Clears the ray object's per-test fields.
-pub fn ray_clear<S: CollisionStore>(store: &mut S, object: u32) {
-    store.clear_ray(object);
-}
-
-/// True (1) when no world axis separates the two boxes: the stored box at `this`, and the box with centre
-/// `other_center` and half extents `other_extent`.
-pub fn world_axes_overlap<S: CollisionStore>(store: &S, this: u32, other_center: u32, other_extent: u32) -> u32 {
-    u32::from(overlap::world_axes_overlap(store.sat_box(this), store.vec3(other_center), store.vec3(other_extent)))
-}
-
-/// True (1) when no world or cross axis separates the stored box at `this` from the other box.
-pub fn box_sat_overlap<S: CollisionStore>(store: &S, this: u32, other_center: u32, other_extent: u32) -> u32 {
-    u32::from(overlap::box_sat_overlap(store.sat_box(this), store.vec3(other_center), store.vec3(other_extent)))
 }
 
 /// A tree walk's pending nodes, the last pushed popped first: the first [`Pending::INLINE`] in place, the rest on the
@@ -273,28 +256,6 @@ pub fn segment_sweep<S: CollisionStore>(
     found
 }
 
-/// The ray/triangle intersection of `origin` and `direction` with the triangle `v0`, `v1`, `v2`, stored at
-/// `output`. Every input is read before the output is written. Returns 1 on a hit.
-pub fn ray_triangle<S: CollisionStore>(
-    store: &mut S,
-    origin: u32,
-    direction: u32,
-    v0: u32,
-    v1: u32,
-    v2: u32,
-    output: u32,
-) -> u32 {
-    let result = triangle::ray_triangle(
-        store.vec3(origin),
-        store.vec3(direction),
-        store.vec3(v0),
-        store.vec3(v1),
-        store.vec3(v2),
-    );
-    store_ray_triangle_result(store, output, &result);
-    u32::from(result.hit)
-}
-
 /// The ray parameter the grid ray query starts its search from (2.0); `ONE` and `ZERO` are the hit bounds it
 /// compares against.
 const SAMPLE_START: f32 = 2.0;
@@ -435,24 +396,6 @@ pub fn mesh_ray_worklist<S: CollisionStore>(
     nearest
 }
 
-/// The collision system's segment query from the point at `origin_at` to the point at `end_at` ([`segment_hit`]):
-/// on a hit writes the surface record to `out`. Returns 1 on a hit, else 0; a miss writes nothing.
-pub fn segment_query<S: CollisionStore>(
-    host: &mut impl SampleHost,
-    store: &mut S,
-    system: u32,
-    origin_at: u32,
-    end_at: u32,
-    out: u32,
-) -> u32 {
-    let (origin, end) = (store.vec3(origin_at), store.vec3(end_at));
-    let Some(record) = segment_hit(host, store, system, origin, end) else {
-        return 0;
-    };
-    store.store_surface_record(out, &record);
-    1
-}
-
 /// The collision system's segment query from `origin` to `end`: casts the mesh ray on the root
 /// ([`mesh_ray_worklist`]), then on a hit (`t` at most 1) the surface record (see [`mesh_hit::segment_record`]).
 pub fn segment_hit<S: CollisionStore>(
@@ -502,14 +445,6 @@ pub fn seg_test<S: CollisionStore>(store: &S, this: u32, centre: Vec3, half: Vec
 pub fn segment_test<S: CollisionStore>(store: &S, this: u32, a: Vec3, b: Vec3) -> Vec<u32> {
     let segment = overlap::segment_box(a, b);
     node_walk(store, segment.center, segment.half_extent, store.tree_root(this))
-}
-
-/// `triangle::point_triangle` of the point and the face's vertices, stored to `out`. Returns 1 on a hit.
-pub fn point_triangle<S: CollisionStore>(store: &mut S, point: u32, v0: u32, v1: u32, v2: u32, out: u32) -> u32 {
-    let [point, v0, v1, v2] = [point, v0, v1, v2].map(|at| store.vec3(at));
-    let result = triangle::point_triangle(point, v0, v1, v2);
-    store_point_triangle(store, out, &result);
-    u32::from(result.foot.is_some())
 }
 
 /// The low (or high, with `shift` 4) nibble sum of the face bytes, weighted by `t`, `u` and `w` (in order) and scaled

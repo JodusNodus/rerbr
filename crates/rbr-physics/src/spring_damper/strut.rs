@@ -6,7 +6,7 @@
 
 use super::layout::StrutView;
 use super::suspension::{Damping, Diagnostics, Suspension};
-use super::{Controller, DamperSignal, FadeState, NgpStep, StepInput, StepOutput};
+use super::{Controller, DamperSignal, FadeState};
 
 /// A strut's changing state.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -47,19 +47,6 @@ pub fn update_forces(store: &mut StrutView, strut: StrutId) {
     };
     suspension.update_damping();
     store.store_damping(strut, suspension.damping);
-}
-
-/// Runs one spring-damper step on the strut, stores its changed state and returns its spring and stop force,
-/// breakpoint offset and damping coefficient.
-pub fn step(store: &mut StrutView, strut: StrutId, input: StepInput, ngp: NgpStep) -> StepOutput {
-    let mut controller = store.controller(strut);
-    let mut fade = store.fade(strut);
-    let mut state = store.damping(strut).state();
-    let output = super::step(&mut controller, &mut fade, &store.definition(strut), &mut state, input, ngp);
-    store.store_fade(strut, fade);
-    store.store_damping(strut, Damping::from_state(state));
-    store.store_step_state(strut, controller);
-    output
 }
 
 /// Resets the strut's damper signal to its owner and returns the payload it held (the emit is the caller's).

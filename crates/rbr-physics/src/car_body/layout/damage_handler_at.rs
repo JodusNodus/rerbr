@@ -16,17 +16,9 @@ pub const ZONES: u32 = 0x40;
 pub const ZONES_AT: u32 = 0x2214;
 pub const ZONE_STRIDE: u32 = 0x58;
 pub const FLOATS_AT: u32 = 0x3808;
-/// The tail: 0xfa words from `TAIL_AT` (the level, the threshold and the counters are in it).
-pub const TAIL_AT: u32 = 0x3A0C;
-pub const TAIL_WORDS: u32 = 0xFA;
 
 /// The words cleared in each zone.
 pub const ZONE_WORDS: u32 = 3;
-
-/// Zone `z`'s first word.
-pub fn zone_at(handler: u32, z: u32) -> u32 {
-    handler + ZONES_AT + ZONE_STRIDE * z
-}
 
 /// Word `word` of zone `z`.
 pub fn zone_word_at(handler: u32, z: u32, word: u32) -> u32 {
@@ -36,11 +28,6 @@ pub fn zone_word_at(handler: u32, z: u32, word: u32) -> u32 {
 /// Zone `z`'s float.
 pub fn float_at(handler: u32, z: u32) -> u32 {
     handler + FLOATS_AT + 4 * z
-}
-
-/// Word `i` of the tail.
-pub fn tail_word_at(handler: u32, i: u32) -> u32 {
-    handler + TAIL_AT + 4 * i
 }
 
 /// Members `reset_damage` resets by call: the function, the first member's offset and the stride between the members.

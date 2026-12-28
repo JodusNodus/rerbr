@@ -8,7 +8,6 @@ mod collide_init;
 pub(crate) mod dispatch;
 mod e90;
 mod entity_slots;
-mod frame;
 mod hinge;
 mod matrices;
 mod walks;
@@ -23,43 +22,8 @@ pub(crate) use matrices::{
 };
 pub(crate) use walks::{walk_at, EntityWalk, Functor};
 
-pub const VF48: u32 = 0x51a440;
-pub const VF58: u32 = 0x51a250;
-pub const VF5C: u32 = 0x51a290;
-pub const VF64: u32 = 0x51a2c0;
-pub const INTEGRATE: u32 = 0x51a330;
-pub const VF20: u32 = 0x51a3a0;
-pub const NAME_WALK: u32 = 0x51a4b0;
-pub const MB560: u32 = 0x51b560;
-pub const PAIR_COMBINE: u32 = 0x51ab90;
-pub const PAIR_COMBINE_TWIN: u32 = 0x51ab70;
-pub const PAIR_MAB10: u32 = 0x51ab10;
-pub const PAIR_MAB20: u32 = 0x51ab20;
-pub const PAIR_MAB30: u32 = 0x51ab30;
-pub const PAIR_MAB40: u32 = 0x51ab40;
 pub const NODE_OF: u32 = 0x519c00;
 pub const OLD_FRAME_OF: u32 = 0x519c10;
-pub const MUL4: u32 = 0x51c8c0;
-pub const FRAME_VF04: u32 = 0x519530;
-pub const FRAME_VF08: u32 = 0x519560;
-pub const FRAME_VF0C: u32 = 0x519590;
-pub const FRAME_VF10: u32 = 0x5195c0;
-pub const FRAME_VF14: u32 = 0x5195f0;
-pub const OLD_FRAME_VF04: u32 = 0x5196d0;
-pub const OLD_FRAME_VF08: u32 = 0x519720;
-pub const OLD_FRAME_VF0C: u32 = 0x519770;
-pub const OLD_FRAME_VF10: u32 = 0x5197c0;
-pub const ENTITY_VF9C: u32 = 0x51a700;
-pub const ENTITY_VFA0: u32 = 0x51a710;
-pub const ENTITY_VFB0: u32 = 0x51a750;
-pub const COPY_BLOCKS: u32 = 0x51b460;
-pub const COPY_BLOCKS_THREE_FOUR: u32 = 0x51b500;
-pub const COPY16_WALK: u32 = 0x51b4c0;
-pub const FETCH_X: u32 = 0x51b6c0;
-pub const COMPOSE_B: u32 = 0x51b600;
-pub const SIM_F950: u32 = 0x51f950;
-pub const SIM_CF10: u32 = 0x51cf10;
-pub const SIM_EAD0: u32 = 0x51ead0;
 
 /// The kind of the entity at `entity`: its table entry's, lifted once. The vtable word on the image is read only
 /// for an address that is not an entry (an object the table does not hold).

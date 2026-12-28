@@ -34,7 +34,6 @@ use crate::collision::contact::Contact;
 use crate::collision::contact_solver::ContactRow;
 use crate::collision::store::CollisionStore;
 use crate::entities::layout::{Entities, EntityId};
-use crate::exe_view::PHYSICS_GLOBAL;
 use crate::math::vec::Vec4;
 use crate::mem::Mem;
 use crate::store::defs::Blocks;
@@ -52,8 +51,7 @@ const HELD_GRIDS: usize = CAR_GRIDS + 1;
 const GRID_BYTES: usize = ColGrid::SIZE;
 /// The grid words' hit bytes (`+0x688`), the sample bytes a step writes.
 const GRID_HITS: usize = 0x688;
-/// The physics' scratch pointer (`+0x28`) and the solver in it (`+0x10`).
-const PHYSICS_SCRATCH: u32 = 0x28;
+/// The solver in the physics' step scratch.
 const SCRATCH_SOLVER: u32 = 0x10;
 /// A body's contact rows hold 8 rows of 0x60 bytes after their 16-byte header.
 const CONTACT_ROWS: usize = 8;
@@ -221,12 +219,6 @@ pub struct CollisionImage {
 }
 
 impl CollisionImage {
-    /// The world's solver, as the physics object's scratch holds it (0 without a physics object or scratch).
-    pub fn of(mem: &Mem) -> Self {
-        let physics = mem.u32(PHYSICS_GLOBAL);
-        Self::of_scratch(if physics == 0 { 0 } else { mem.u32(physics + PHYSICS_SCRATCH) })
-    }
-
     /// The solver in the physics object's step scratch at `scratch` (0 for none).
     pub fn of_scratch(scratch: u32) -> Self {
         CollisionImage { solver: if scratch == 0 { 0 } else { scratch + SCRATCH_SOLVER } }
@@ -607,11 +599,6 @@ impl SolverState {
     /// The held state as a store: its words here, the rest of the image in `mem`.
     pub fn view<'a>(&'a self, mem: &'a mut Mem) -> CollisionView<'a> {
         CollisionView { mem, held: Some(self), entities: None, defs: None, stage: None, bank: None }
-    }
-
-    /// The solid of `event` at `at` (`0xa0` body or `0x98` partner), resolved through the held `EntityId` table.
-    pub fn event_solid(&self, entities: Option<&Entities>, event: u32, at: u32) -> u32 {
-        self.word(entities, event + at).expect("an event is held from the lift or its initialisation")
     }
 
     /// The word at `at` where the held state holds it: an event record's (the body and partner resolved through the
@@ -1510,12 +1497,6 @@ impl CollisionStore for CollisionView<'_> {
 
     fn vec4(&self, at: u32) -> Vec4 {
         Vec4::from([0, 4, 8, 12].map(|k| f32::from_bits(self.held_word(at + k))))
-    }
-
-    fn store_vec4(&mut self, at: u32, value: Vec4) {
-        for (k, lane) in [value.x, value.y, value.z, value.w].into_iter().enumerate() {
-            self.set_body_word(at + 4 * k as u32, lane.to_bits());
-        }
     }
 
     fn body_grid(&self, body: u32) -> u32 {

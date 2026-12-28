@@ -68,8 +68,7 @@ pub fn refresh_and_reset<S: RigidStore>(
     Ok(collision::layout::reset_body(host, this))
 }
 
-/// The scratch accumulator gets `delta * scale` added; then the flush runs when `gate` has its bit. The same sum as
-/// `scratch::accumulate`, on the store.
+/// The scratch accumulator gets `delta * scale` added; then the flush runs when `gate` has its bit.
 pub fn scratch_accumulate<S: RigidStore>(
     store: &mut S,
     this: u32,

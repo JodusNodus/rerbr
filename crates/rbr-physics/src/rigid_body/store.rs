@@ -56,9 +56,6 @@ pub trait RigidStore: Raw {
     /// A 16-byte row (or vector) at `at`, and its store: all four lanes, or the first three.
     fn row(&self, at: u32) -> Vec4;
     fn store_row(&mut self, at: u32, row: Vec4);
-    fn store_row3(&mut self, at: u32, row: Vec4);
-    fn vec3(&self, at: u32) -> Vec3;
-    fn store_vec3(&mut self, at: u32, value: Vec3);
 
     /// The matrix and origin the row loops transform by (the origin's `w` is zero).
     fn row_frame(&self, this: u32) -> RowFrame;

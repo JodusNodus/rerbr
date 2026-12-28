@@ -400,11 +400,6 @@ impl CarOwn {
         CarOwn { at: car, def, lights, state: RefCell::new(state) }
     }
 
-    /// The damage handler the car is wired to (`+0x9f4`, `UpdateMrr`'s first store).
-    pub fn damage_handler(&self) -> u32 {
-        self.state.borrow().damage_handler
-    }
-
     /// Wires the car to the damage handler at `handler` (`UpdateMrr`'s store; the image keeps no copy).
     pub fn set_damage_handler(&self, handler: u32) {
         self.state.borrow_mut().damage_handler = handler;

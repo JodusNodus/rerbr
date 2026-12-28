@@ -6,7 +6,6 @@ mod fence;
 mod files;
 mod images;
 mod init;
-mod material;
 mod meshes;
 mod placement;
 mod queries;
@@ -21,7 +20,6 @@ pub use files::{
     set_wall, StageHost,
 };
 pub use init::{collision_copies, stage_init};
-pub use material::sample_slot;
 pub use meshes::{add_meshes, attach_water, clear_meshes, construct_open, construct_water, load_collision_meshes};
 pub use placement::place;
 pub(crate) use placement::FRAME_HOOKS;

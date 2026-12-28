@@ -2,7 +2,6 @@
 //! Payloads are values (numbers, small structs, or the byte record a presentation consumer already takes),
 //! never addresses into the image.
 
-use crate::spring_damper::DamperSignal;
 use crate::step::runner::{PARTICLE_EVENT_BYTES, TYRE_PARTICLES_BYTES};
 
 /// A physics signal handed to the host, named by what happened, not by the original's class.
@@ -29,8 +28,6 @@ pub enum Event {
     EngineFire,
     /// A damage-speech code, for the co-driver. (`CSigCarDamageSpeech`, emit 0x4ae0d0.)
     Speech { code: u32 },
-    /// A strut's damper payload from the wheel frame finish. (`DamperSignal::Emit`, 0x52de60.)
-    Damper { strut: u32, signal: DamperSignal },
 }
 
 impl Event {

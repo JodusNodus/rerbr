@@ -547,9 +547,6 @@ const CLASSES: usize = 6;
 /// around `Step` and restores after it: typed state of the tyre's held definition ([`TyreDef::setup_scaled`]),
 /// retired from the image (the word at `+0x200`, the first table's `below`, a step does not write).
 pub const SCALED_TABLES: Range<u32> = 0x204..0x284;
-/// The setup's bytes [`TyreDef`] holds: what a step reads (the frame's setup with the by-load tables, the hub
-/// offset, the surface tables).
-pub const DEF_BYTES: Range<u32> = DEF_DEBUG_ID..0x314;
 
 /// A tyre's setup (`m_def`) as a step reads it, held read only with the step's definitions (`store::defs`): the
 /// frame's setup (its by-load tables included, scaled per step by [`TyreDef::setup_scaled`]), the `HubOffset`
@@ -642,27 +639,6 @@ impl TyreDef {
         (table.wrapping_sub(BASE_FRICTION).is_multiple_of(4) && (BASE_FRICTION..=WEAR_FACTOR).contains(&table))
             .then(|| self.surface_span.get(idx as usize).copied())
             .flatten()
-    }
-
-    /// Every answer of the setup at `def` against the image's: the setup, the hub offset and each table entry. The
-    /// bytes compared, or the first answer that differs.
-    pub fn differential(&self, mem: &Mem, def: u32) -> Result<usize, String> {
-        if self.setup() != setup_at(mem, def) {
-            return Err(format!("tyre setup at {def:#010x}: the typed setup differs from the image's"));
-        }
-        let mut bytes = (DEF_BYTES.end - DEF_BYTES.start) as usize;
-        let mut words = vec![(crate::wheel::layout::TYRE_DEF_HUB_OFFSET, self.hub_offset)];
-        for table in [BASE_FRICTION, WET_SLOPE, WEAR_FACTOR] {
-            words.extend((0..CLASSES as u32).map(|k| (table + 4 * k, self.surface(table, k).unwrap())));
-        }
-        words.push((DESIGN_WETNESS, self.design_wetness));
-        for (off, typed) in words {
-            if typed.to_bits() != mem.u32(def + off) {
-                return Err(format!("tyre setup at {def:#010x} +{off:#x}: typed {:#x}", typed.to_bits()));
-            }
-            bytes += 4;
-        }
-        Ok(bytes)
     }
 }
 

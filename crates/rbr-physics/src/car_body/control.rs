@@ -45,7 +45,7 @@ const ASSIST_WORDS: [u32; 3] = [1, 0x3F00_0000, 0x4080_0000];
 /// The number of timing marks, at every thousandth step.
 const MARKS: u32 = 4;
 
-/// Applies the control payload `payload` (its eight words, [`word::SIZE`]) to `car`: the neutral words when the
+/// Applies the control payload `payload` (its eight words) to `car`: the neutral words when the
 /// override timer is above zero, else the payload as given; the flags and the step marks read the given payload in
 /// either case, as the original reads its `p`. Returns the new step count.
 pub fn apply_control<S: CarStore>(calls: &mut impl ControlCalls<S>, mem: &mut S, car: u32, payload: [u32; 8]) -> u32 {

@@ -1,4 +1,4 @@
-use crate::car_body::layout::{drive_at, scratch_at};
+use crate::car_body::layout::scratch_at;
 use crate::vcu::layout::Def as VcuDef;
 
 use super::{state, State};
@@ -27,21 +27,6 @@ pub fn drive_gear(runner: &Runner) -> u32 {
 /// The drive's engine speed as the VCU reads it.
 pub fn drive_engine_speed(runner: &Runner) -> f32 {
     state(runner, |s| s.drive().engine_speed)
-}
-
-/// The drive's ratio ring's newest entry: the engine wrapper's last answer as the drive step took it
-/// (`drive_step::ratio_input`).
-pub fn ratio_ring_newest(runner: &Runner) -> f32 {
-    use crate::engine_driveline::layout::{ratio_ring_at, RatioRing};
-    use crate::store::Value;
-    state(runner, |s| {
-        let drive = drive_at(s.car);
-        let ring = match s.held.filter(|t| t.car.drive.is(drive)) {
-            Some(t) => t.car.drive.view(&mut s.consts, &t.damage_options).ratio_ring(),
-            None => RatioRing::load(&s.consts, ratio_ring_at(s.drive_objects().state)),
-        };
-        ring.values[ring.index as usize]
-    })
 }
 
 /// The car's VCU definition: the held one at the held unit's definition address.

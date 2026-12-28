@@ -36,13 +36,6 @@ pub fn to_world(walk: &mut impl FrameWalk, car: u32, a: Vec3) -> Vec3 {
     walk.walk_vector(car, a, frame())
 }
 
-/// Walks `a` from the body against the car. Returns the walked vector.
-pub fn body_to_world_pair<S: CarStore>(walk: &mut impl FrameWalk, mem: &S, car: u32, a: Vec3) -> Vec3 {
-    let body = mem.body(car);
-    assert_ne!(body, 0, "body_to_world_pair: the body is unset (the original halts here)");
-    walk.walk_vector(body, a, car)
-}
-
 /// Composes the car's frame row `a` with the world frame (the original's output at `b`). Returns the row.
 pub fn world_compose(compose: &mut impl FrameCompose, car: u32, a: Vec4, b: u32) -> Vec4 {
     compose.compose_frames(car, a, frame(), b)

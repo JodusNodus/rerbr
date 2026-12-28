@@ -3,18 +3,13 @@
 
 use super::drive_objects::{DriveObjects, Lane};
 use super::drive_typed::{DriveView, Part};
-use crate::engine_driveline::mat4;
 use crate::math::le_or_unordered;
 use crate::mem::Mem;
 use crate::ntweak::DIRTY;
 use crate::stage::store::StageStore;
-use crate::store::Raw;
-use crate::vcu::locks::lock_output;
 
 /// The lanes `E39_ClearLanes` clears, from its `this`.
 const CLEARED_LANES: [u32; 2] = [0x10, 0x44];
-/// The drive's scratch member (`+0x10`), which its `Set4510` clears.
-pub const DRIVE_SCRATCH: u32 = 0x10;
 
 /// `E39_ClearLanes` (0x502c00, thiscall, no arguments) on the image: the lanes at `this+0x10` and `this+0x44` are set
 /// dirty and zeroed (the original's `SetDirty` on each, then a float zero stored into its value).
@@ -24,7 +19,7 @@ pub fn clear_lanes(mem: &mut Mem, this: u32) {
     }
 }
 
-/// `E39_ClearLanes` on a drive's scratch member ([`DRIVE_SCRATCH`]): its lanes are the throttle and the clutch slip.
+/// `E39_ClearLanes` on a drive's scratch member (`+0x10`): its lanes are the throttle and the clutch slip.
 pub fn clear_drive_lanes(store: &mut DriveView) {
     let mut lanes = store.lanes();
     lanes.throttle_in = Lane { dirty: 1, value: 0.0 };
@@ -63,24 +58,6 @@ pub fn set_wheel_offset_and_bias(store: &mut DriveView, a: u32, x: f32, y: f32) 
     base
 }
 
-/// `CDrive::Set4570` (0x504570): the diff lock of channel `a` (0 centre, 1 front, 2 rear) for `value`, clamped to
-/// [0, 1]. The lock record `a` (0x14 bytes at `this+8`) takes `vcu::locks::lock_output` at `+0x18`, with its ratio
-/// at `+0xc` and the maximum torque at `+0x58` of def entry `a` (0x60 bytes at `this+4`). It is enabled when the word
-/// at `[this+0x170]+0x90` is nonzero; otherwise the lock is 0. Returns the eax the original leaves: the state pointer
-/// when disabled, `a * 0x60` when enabled.
-pub fn set_diff_lock(store: &mut DriveView, a: u32, value: f32) -> u32 {
-    let objects = store.objects();
-    let rec = a.wrapping_mul(0x14);
-    if store.u32(objects.damage.wrapping_add(0x90)) == 0 {
-        store.set_word(Part::State, rec.wrapping_add(0x18), 0f32.to_bits());
-        return objects.state;
-    }
-    let ratio = f32::from_bits(store.word(Part::State, rec.wrapping_add(0xc)));
-    let max_torque = store.f32(objects.def.wrapping_add(a.wrapping_mul(0x60)).wrapping_add(0x58));
-    store.set_word(Part::State, rec.wrapping_add(0x18), lock_output(value, ratio, true, max_torque).to_bits());
-    a.wrapping_mul(0x60)
-}
-
 /// `CDrive::Test4840` (0x504840): 1 when the drive's gate holds, else 0 (name ours). It counts the gear scales from the second
 /// (the words at worker `+0x48`, indices 2 up to the gear count at def `+0x654`) above 0.2 (0x72f428). With a count,
 /// the worker's enable word (`+0x78`) must be set, and then either the car's engine is on (`SimE980` of `car` (the
@@ -110,18 +87,4 @@ pub fn drive_gate(
         return 0;
     }
     u32::from(le_or_unordered(0.2, float(0x84)))
-}
-
-/// `E39_Step4990` (0x504990, name ours): the matrix at `obj` (16 floats) through `mat4::inverse_transposed` into `out`. The
-/// original copies `obj` into a local with `E39_RowsCopy` first; the port reads it straight.
-pub fn mat4_inverse_transposed(mem: &mut Mem, obj: u32, out: u32) {
-    let m: [f32; 16] = mem.f32s(obj);
-    for (k, v) in mat4::inverse_transposed(m).into_iter().enumerate() {
-        mem.set_f32(out + 4 * k as u32, v);
-    }
-}
-
-/// `E39_MgrB` (0x502060, name ours): the field at `+0xc` of entry `idx` (20 bytes each) of the table at `table`.
-pub fn table_entry_field_at(table: u32, idx: u32) -> u32 {
-    table.wrapping_add(idx.wrapping_mul(20)).wrapping_add(0xc)
 }

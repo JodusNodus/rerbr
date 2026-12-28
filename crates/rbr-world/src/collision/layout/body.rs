@@ -126,7 +126,7 @@ pub fn ctor(
     body
 }
 
-pub use crate::collision::body::{aabb_pretest, body_grid_active, body_has_grid};
+pub use crate::collision::body::aabb_pretest;
 
 /// The frame of CBody::VfD8 (`body_slots::record_edge_hits`) below its entry stack pointer `esp`, 16-byte aligned: the
 /// aux matrix's placement, above the record (at `base - 0x80`, a value) and the callees (the host places them 0x1000
@@ -146,20 +146,8 @@ pub fn take_grid_flags(mem: &mut Mem, body: u32) -> (u32, u32) {
 }
 
 /// The frame of CBody::VfF4 (`body_slots::box_edge_hit`) below its entry stack pointer `esp`: the two box temporaries,
-/// above the callees (which run below `box_edge_hit_sp`).
+/// above the callees.
 pub fn box_edge_hit_frame<E>(esp: u32, [first, second]: [E; 2]) -> body_slots::BoxEdgeHitFrame<E> {
     let base = (esp - 4) & !0xf;
     body_slots::BoxEdgeHitFrame { first, second, from: base - 0x10, to: base - 0x20 }
-}
-
-/// The stack pointer below CBody::VfF4's saved registers (`esi`, `edi`, `ebx`) for the entry stack pointer `esp`: the
-/// callees' return slots are below it (FetchX at -12, EdgeEdge at -0x1c, ComposeA and ComposeB at -0x10).
-pub fn box_edge_hit_sp(esp: u32) -> u32 {
-    ((esp - 4) & !0xf) - 0x30
-}
-
-/// The grid's edge count (+0x68d) of the body's grid (+0x64), which CBody::VfD8 walks.
-pub fn grid_edge_count(mem: &Mem, body: u32) -> u32 {
-    let grid = Body::new(body).grid(mem);
-    u32::from(mem.u8(grid + 0x68d))
 }

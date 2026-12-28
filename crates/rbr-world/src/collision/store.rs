@@ -97,11 +97,6 @@ pub trait CollisionStore: Raw {
     fn vec4(&self, at: u32) -> Vec4 {
         Vec4 { x: self.f32(at), y: self.f32(at + 4), z: self.f32(at + 8), w: self.f32(at + 12) }
     }
-    fn store_vec4(&mut self, at: u32, value: Vec4) {
-        for (k, lane) in [value.x, value.y, value.z, value.w].into_iter().enumerate() {
-            self.set_f32(at + 4 * k as u32, lane);
-        }
-    }
     /// The function at `object`'s virtual slot `slot`.
     fn vtable_slot(&self, object: u32, slot: u32) -> u32 {
         CollisionStore::vtable_slot(self.mem(), object, slot)
@@ -322,10 +317,6 @@ pub trait CollisionStore: Raw {
     fn body_bounds(&self, body: u32) -> (Vec4, Vec4) {
         CollisionStore::body_bounds(self.mem(), body)
     }
-    /// Whether the grid is active.
-    fn grid_active(&self, grid: u32) -> u8 {
-        ColGrid::new(grid).active(self)
-    }
 
     // The body contact walks: the other entity, the world flags and the grids.
     fn entity_flags(&self, entity: u32) -> u8 {
@@ -343,9 +334,6 @@ pub trait CollisionStore: Raw {
     }
     fn grid_pair_count(&self, grid: u32) -> u8 {
         ColGrid::new(grid).pair_count(self)
-    }
-    fn grid_status_flag(&self, grid: u32) -> u8 {
-        ColGrid::new(grid).status_flag(self)
     }
     /// The address of the grid's edge vector `index`.
     fn grid_edge(&self, grid: u32, index: u32) -> u32 {
@@ -445,10 +433,6 @@ pub trait CollisionStore: Raw {
     fn tree_root(&self, owner: u32) -> u32 {
         self.u32(owner + 8)
     }
-    /// The address of a query box's half extents (its centre is at the box's address).
-    fn query_box_half(&self, query: u32) -> u32 {
-        CollisionStore::query_box_half(self.mem(), query)
-    }
     /// The vertex table `index` of a collider or system.
     fn mesh_table(&self, owner: u32, index: u32) -> u32 {
         self.u32(owner + 0xc + 4 * index)
@@ -482,9 +466,6 @@ pub trait CollisionStore: Raw {
     }
     fn ray_vectors(&self, object: u32) -> (u32, u32) {
         CollisionStore::ray_vectors(self.mem(), object)
-    }
-    fn clear_ray(&mut self, object: u32) {
-        CollisionStore::clear_ray(self.mem_mut(), object)
     }
     /// The surface record a mesh query returns.
     fn store_surface_record(&mut self, out: u32, record: &SurfaceRecord) {

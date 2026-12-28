@@ -613,17 +613,6 @@ impl WheelStore for WheelView<'_> {
         }
     }
 
-    /// Word `index` of the blend ops block at `ops`: the held wheel's typed word (a wheel the table
-    /// holds but this tyre is not panics, as `pointers` does); with no wheels held, the image's.
-    #[inline]
-    fn blend_ops_word(&self, ops: u32, index: u32) -> u32 {
-        match (self.wheels, self.held(ops - BLEND_OPS)) {
-            (_, Some(wheel)) => wheel.borrow().blend_ops[index as usize],
-            (Some(_), None) => panic!("the wheel at {:#x} is not the car's", ops - BLEND_OPS),
-            (None, None) => self.u32(ops + 4 * index),
-        }
-    }
-
     #[inline]
     fn set_blend_ops_word(&mut self, ops: u32, index: u32, value: u32) {
         match (self.wheels, self.held(ops - BLEND_OPS)) {

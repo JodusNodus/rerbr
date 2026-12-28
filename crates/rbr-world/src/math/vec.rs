@@ -6,9 +6,6 @@ use std::ops::{Add, Sub};
 
 use super::sse;
 
-/// The bound under which the DirectX normalize answers zero (2^-46).
-const D3DX_NORMALIZE_MIN: f32 = 1.421_085_5e-14;
-
 /// Three floats: a row vector of the matrix product, or the xyz of a 4-float row.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Vec3 {
@@ -83,17 +80,6 @@ impl Vec3 {
     /// The dot product, summed left to right as `((x*x + y*y) + z*z)`.
     pub fn dot(self, b: Vec3) -> f32 {
         (self.x * b.x + self.y * b.y) + self.z * b.z
-    }
-
-    /// The DirectX normalize: `s = (x*x + y*y) + z*z`. Below 2^-46 (or NaN) the result is zero; otherwise each
-    /// lane times `(3 - (r*s)*r) * (r*0.5)`, with `r` the `rsqrtss` of `s` (one Newton step).
-    pub fn normalize_d3dx(self) -> Vec3 {
-        let s = (self.x * self.x + self.y * self.y) + self.z * self.z;
-        if !(s >= D3DX_NORMALIZE_MIN) {
-            return Vec3::default();
-        }
-        let r = super::rsqrt::rsqrt(s);
-        self.scale((3.0 - (r * s) * r) * (r * 0.5))
     }
 
     /// The SSE normalise: each lane times the `rsqrtss` of the squared length. Every product

@@ -6,13 +6,8 @@
 use crate::math::vec::Vec4;
 use crate::mem::Mem;
 
-use super::frame_types::Segment;
-use super::{Table, DEF, WORDS};
-use crate::physics_core;
-use crate::physics_core::layout::SignalHost;
 use crate::tyre::material::Material;
 use crate::tyre::output_block::OutputBlock;
-use crate::tyre::surface::SurfaceFriction;
 
 /// `this+0x410`: the contact record (the wheel), whose `+0x5ac` is the contact angle.
 pub(super) const RECORD: u32 = 0x410;
@@ -20,8 +15,6 @@ pub(super) const RECORD: u32 = 0x410;
 pub(super) const WEAR_TABLE: u32 = 0x414;
 /// The contact record's contact angle.
 pub(super) const RECORD_CONTACT_ANGLE: u32 = 0x5AC;
-/// `this+0x420`: the tyre-noise signal block (`m_sig`, 24 words); its second word is cleared after the emit.
-const SIGNAL_BLOCK: u32 = 0x420;
 
 /// `v * s + base` over the four lanes (the asm's `mulps` by `s`, then `addps` to `base`).
 pub fn scaled_sum(v: Vec4, s: f32, base: Vec4) -> Vec4 {
@@ -71,71 +64,9 @@ pub struct StepOut {
     pub block: Option<OutputBlock>,
 }
 
-/// `CTyre::CScratch::EmitNoise` (0x535890, thiscall, no arguments): emits the tyre-noise signal with the scratch's signal
-/// block (`m_sig`, +0x420), then clears the block's second word (+0x424). On the image: the emit's connections read the
-/// block at its address.
-pub fn emit_noise(mem: &mut Mem, host: &mut impl SignalHost, this: u32) {
-    let signal = noise_signal(mem);
-    let sig = this + SIGNAL_BLOCK;
-    physics_core::layout::emit(mem, host, signal, sig);
-    mem.set_u32(sig + 4, 0);
-}
-
 /// `CU32Value8::Clear` (0x5317f0, thiscall): the eight floats at `this` become 0.0.
 pub fn clear_eight_floats(mem: &mut Mem, this: u32) {
     for k in 0..8 {
         mem.set_f32(this + 4 * k, 0.0);
     }
-}
-
-/// Loads a [`Segment`] at `at`: `lo`, `hi` and `frac` in three words.
-pub fn load_segment(mem: &Mem, at: u32) -> Segment {
-    Segment { lo: mem.u32(at), hi: mem.u32(at + 4), frac: mem.f32(at + 8) }
-}
-
-/// Stores a [`Segment`] at `at`.
-pub fn store_segment(mem: &mut Mem, at: u32, s: &Segment) {
-    mem.set_u32(at, s.lo);
-    mem.set_u32(at + 4, s.hi);
-    mem.set_f32(at + 8, s.frac);
-}
-
-/// The table of `len` entries at `at`, with the word below it.
-pub fn read_table(mem: &Mem, at: u32, len: usize) -> Table {
-    Table {
-        below: mem.f32(at - 4),
-        len,
-        entries: std::array::from_fn(|k| if k < len { mem.f32(at + 4 * k as u32) } else { 0.0 }),
-    }
-}
-
-/// `CTyreMatData::CopyFrom` (0x535040)'s store: the copied words into the block at `at`; the other words are left as
-/// they are.
-pub fn store_material(mem: &mut Mem, at: u32, material: &Material) {
-    for (i, word) in material.iter().enumerate() {
-        mem.set_u32(at + 4 * WORDS[i], *word);
-    }
-}
-
-/// Stores the output block at `out`.
-pub fn store_output_block(mem: &mut Mem, out: u32, b: &OutputBlock) {
-    for (at, word) in b.words() {
-        mem.set_u32(out + at, word);
-    }
-}
-
-/// Stores the surface friction through the caller's pointers `first` and `second`, in that order.
-pub fn store_surface_friction(mem: &mut Mem, first: u32, second: u32, out: SurfaceFriction) {
-    mem.set_f32(first, out.first);
-    mem.set_f32(second, out.second);
-}
-
-/// `TyreTail_Get10` (0x5326b0, thiscall): the scratch's setup pointer (`this+0x10`, `m_def`).
-pub fn load_def_pointer(mem: &Mem, this: u32) -> u32 {
-    mem.u32(this + DEF)
-}
-
-/// The tyre-noise signal, at `g_signalManager + 0x6268` (`CSignalManager::CMultiSignal1<CSigTyreNoise>`).
-pub fn noise_signal(mem: &Mem) -> u32 {
-    physics_core::layout::signal_manager(mem) + 0x6268
 }
