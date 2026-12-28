@@ -55,7 +55,7 @@ fn diff_type(d: &Diff) -> u32 {
         Some(DiffKind::Locked) => 3,
         Some(DiffKind::TorqueBiasing) => 4,
         Some(DiffKind::Viscous) => 5,
-        None if d.lock_power.or(d.lock_coast).or(d.preload_torque).is_some_and(|v| v > 0.0) => 4,
+        None if [d.lock_power, d.lock_coast, d.preload_torque].into_iter().flatten().any(|v| v > 0.0) => 4,
         None => 2,
     }
 }
@@ -237,6 +237,16 @@ fn options(e: &mut Edit, car: &Car, layout: Layout, driven: &[(&str, Option<&Dif
     Ok(())
 }
 
+/// NGP's bias_ratio saturates at 0.99. Only limit newly generated locks, so a native
+/// pack still round-trips exactly (including its original values above the cap).
+fn setup_lock(diff: &Diff, lock: f64) -> f64 {
+    if diff_type(diff) == 4 {
+        crate::slots::Conv::Lock.inverse(&[lock])[0].clamp(0.0, 0.99)
+    } else {
+        lock
+    }
+}
+
 fn setup(e: &mut Edit, car: &Car, peak_torque: f64, driven: &[(&str, Option<&Diff>); 3]) -> Result<(), String> {
     let (drive, unit) = (["Drive"], ["VehicleControlUnit"]);
     let final_drive = car.driveline.final_drive.unwrap_or(1.0);
@@ -250,9 +260,9 @@ fn setup(e: &mut Edit, car: &Car, peak_torque: f64, driven: &[(&str, Option<&Dif
         {
             // Only a mapped diff's lock follows the pedal; the others read the first knot.
             let map = map.as_ref().filter(|_| d.kind == Some(DiffKind::Mapped));
+            let first = viscous.unwrap_or_else(|| setup_lock(d, lock.unwrap_or(0.0)));
             for k in 0..=10 {
-                let first = if k == 0 { viscous.or(lock).unwrap_or(0.0) } else { 0.0 };
-                let v = map.map_or(first, |m| m.at(f64::from(k) / 10.0));
+                let v = map.map_or(if k == 0 { first } else { 0.0 }, |m| m.at(f64::from(k) / 10.0));
                 e.put(&unit, &format!("{name}Diff{pedal}_{k:02}"), v)?;
             }
         }
@@ -284,6 +294,22 @@ fn setup(e: &mut Edit, car: &Car, peak_torque: f64, driven: &[(&str, Option<&Dif
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_biasing_diff_doubles_the_requested_lock_up_to_the_ngp_cap() {
+        let mut d = Diff { lock_power: Some(0.35), ..Diff::default() };
+        assert_eq!(setup_lock(&d, 0.35), 0.70);
+        d.lock_power = Some(0.0);
+        d.lock_coast = Some(0.04);
+        assert_eq!(setup_lock(&d, 0.04), 0.08);
+        d.kind = Some(DiffKind::TorqueBiasing);
+        assert_eq!(setup_lock(&d, 0.04), 0.08);
+        assert_eq!(setup_lock(&d, 0.55), 0.99);
+        for kind in [DiffKind::Open, DiffKind::Locked, DiffKind::Viscous, DiffKind::Mapped] {
+            d.kind = Some(kind);
+            assert_eq!(setup_lock(&d, 0.35), 0.35);
+        }
+    }
 
     #[test]
     fn a_viscous_lock_gives_its_rated_torque_at_the_wheels_speeds() {

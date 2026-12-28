@@ -78,8 +78,8 @@ refused (`validate`). RSF's 7.5.779 and later releases are checked, then added, 
   0.244-0.251 (Focus WRC 06, i20 WRC 2017, Mazda 323 BF).
 - The core states what a diff holds, so the import halves these locks and their ranges and the export doubles them
   (`rbr-ngp-car`, `Conv::Lock`). Viscous, mapped and locked diffs keep their numbers.
-- Open: a car `fill` makes from a core of its own (the Golf, AC cars) writes its lock as it stands, so NGP holds half
-  of it.
+- Generated cars use the same conversion. NGP caps the bias ratio input at 0.99, so a requested lock above 0.495
+  saturates in NGP. The original Physical specification remains intact in `own` and `fill --keep-core`.
 
 ## Shape in the code
 

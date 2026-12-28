@@ -246,6 +246,31 @@ pub(crate) struct PackEdit {
 }
 
 impl PackEdit {
+    /// The common file comes from the first surface. Carry the other surfaces' disc
+    /// differences with their pressures, including when the donor inherits all four discs.
+    fn surface_discs(&mut self, surface: &str, part: &Self) -> Result<(), String> {
+        let common = self.lsp("common.lsp")?;
+        let resolved = part.lsp("common.lsp")?;
+        let drive = ["CAR_ROOT", "Drive"];
+        self.edit(&format!("{surface}.lsp"), |e| {
+            for (file, path, key) in &part.report.written {
+                if file != "common.lsp" || path != "CAR_ROOT/Drive" {
+                    continue;
+                }
+                let disc = ["BrakeMass_", "BrakeRadiusEff_", "BrakePlateArea_", "BrakeVentArea_"];
+                if !disc.iter().any(|field| key.starts_with(field)) {
+                    continue;
+                }
+                let value = resolved.get(&drive, key)?;
+                if common.get(&drive, key)? != value {
+                    e.lsp.ensure_drive()?;
+                    e.put_text(&drive, key, &value)?;
+                }
+            }
+            Ok(())
+        })
+    }
+
     fn lsp(&self, file: &str) -> Result<Lsp, String> {
         let b = self.files.get(file).ok_or_else(|| format!("the reference pack has no {file}"))?;
         Ok(Lsp::new(String::from_utf8_lossy(b).into_owned()))
@@ -339,13 +364,17 @@ impl Edit {
 
     /// `num`, or the key added to the block when the file has none (keys only some packs have).
     pub(crate) fn put(&mut self, path: &[&str], key: &str, value: f64) -> Result<(), String> {
+        self.put_text(path, key, &n(value))
+    }
+
+    fn put_text(&mut self, path: &[&str], key: &str, value: &str) -> Result<(), String> {
         if self.lsp.get(path, key).is_ok() {
-            return self.num(path, key, value);
+            return self.set(path, key, value);
         }
         let (file, block) = (self.file.clone(), path.join("/"));
-        self.changes.push((file.clone(), format!("{block}/{key}"), "(none)".into(), n(value)));
+        self.changes.push((file.clone(), format!("{block}/{key}"), "(none)".into(), value.into()));
         self.written.push((file, block, key.to_owned()));
-        self.lsp.insert_first(path, key, &n(value))
+        self.lsp.insert_first(path, key, value)
     }
 
     fn get_f64(&self, path: &[&str], key: &str) -> Result<f64, String> {
@@ -576,6 +605,7 @@ pub fn fill_ngp(car: &mut Car, peers: &[Peer]) -> Result<FillReport, String> {
                             whole.files.insert(name, bytes.clone());
                         }
                     }
+                    whole.surface_discs(s, &part)?;
                     whole.report.written.extend(part.report.written);
                 }
             }
@@ -587,8 +617,8 @@ pub fn fill_ngp(car: &mut Car, peers: &[Peer]) -> Result<FillReport, String> {
         .insert(0, format!("reference pack: {} (nearest by drive layout, gear count, mass and power)", peer.name));
     let report = std::mem::take(&mut pack.report);
     let pack_files = pack_files(pack);
-    // The source's locks are the core's already, and the pack has them as they stand.
-    let imported = crate::import_with(&source.name, &pack_files, false)?;
+    // The generated pack uses NGP lock units, including for its setup ranges.
+    let imported = crate::import(&source.name, &pack_files)?;
     let mut out = imported.car;
     let ratio_sources: Vec<(String, Option<Source>)> = ["LF", "RF", "LR", "RR"]
         .iter()
