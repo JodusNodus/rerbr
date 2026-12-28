@@ -2,6 +2,7 @@
 use super::model::{self, Glass};
 use super::{gpu, Corner, Windscreen};
 use glam::Vec2;
+use rbr_math::math::smoothstep;
 
 /// Ours: a mud speck's size on a dry stage and on a wet one, of its radius (dry dust spatters in fine dots, wet mud in
 /// blobs).
@@ -42,8 +43,7 @@ impl Mud {
 /// How much of a speck shows inside behind glass that lets `through` through: all of it over the clear glass, none
 /// behind the printed bands.
 pub(super) fn hidden(through: f32) -> f32 {
-    let t = ((through - 0.1) / 0.3).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
+    smoothstep([0.1, 0.4], through)
 }
 
 /// What a pane's glass lets through at chart point `at`: the nearest of its film's `tints` ([`Tints::film_tints`]).

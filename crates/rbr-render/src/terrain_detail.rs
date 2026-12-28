@@ -5,11 +5,11 @@
 //! shows counts (`ground_use`).
 
 use crate::parallel::in_parallel;
-use crate::particles::wheel_spray::ground::smoothstep;
 use crate::skylight::LUMA;
 use crate::stage::{Image, Mesh, Stage, TextureRef};
 use glam::{Vec2, Vec3};
 use rbr_formats::dds::{self, Format};
+use rbr_math::math::smoothstep;
 use std::collections::BTreeMap;
 use std::ops::Range;
 

@@ -7,6 +7,7 @@
 use crate::stage_probe::ray_triangle_t;
 use glam::{Mat4, Quat, Vec2, Vec3};
 use rayon::prelude::*;
+use rbr_math::math::smooth;
 use std::sync::Arc;
 
 const GRAVITY: f32 = 9.81;
@@ -231,11 +232,6 @@ enum Way {
 pub struct Motion {
     shape: Shape,
     way: Way,
-}
-
-fn smooth(x: f32) -> f32 {
-    let x = x.clamp(0.0, 1.0);
-    x * x * (3.0 - 2.0 * x)
 }
 
 /// How far `t` is through `span`, 0 to 1.

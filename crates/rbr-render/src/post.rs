@@ -7,6 +7,7 @@ use wgpu::util::DeviceExt;
 use crate::gpu_util::{self, CLEAR, FILTERING, STORAGE, UNIFORM};
 use crate::renderer::{depth_binding, texture_entry, TEXTURE};
 use crate::skylight::NIGHT_PRE_EXPOSURE;
+use rbr_math::math::smoothstep;
 
 /// The float format of the scene and every target drawn before the post pass.
 pub(crate) const SCENE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
@@ -219,8 +220,7 @@ pub(crate) const SNOW_EXPOSURE: f32 = crate::skylight::SNOW_KEY;
 /// [level](crate::skylight::DayLight::level): all of them by day, none once the level has halved in twilight (the
 /// mean white face at about 5 cd/m2), where the car's lamps light the scene and the night's own exposure stands.
 pub(crate) fn daylight(level: f32) -> f32 {
-    let t = ((level - 0.5) / 0.5).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
+    smoothstep([0.5, 1.0], level)
 }
 
 /// The post pass's [`Conditions`] for `atmosphere`: the exposure lower by [`WET_EXPOSURE`] times the

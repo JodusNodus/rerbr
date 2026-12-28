@@ -15,6 +15,7 @@
 use crate::renderer::LampUniform;
 use crate::skylight::LUMA;
 use glam::Vec3;
+use rbr_math::math::smoothstep;
 use std::cell::RefCell;
 use std::sync::OnceLock;
 
@@ -59,11 +60,6 @@ const BEAM_LOWER_AIM: f32 = 0.018;
 const BEAM_LOWER_SHARE: f32 = 0.15;
 const SIGNAL_SPREAD: [f32; 2] = [1.0, 0.21];
 
-fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
-    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
-}
-
 /// Whether the term is on: off with `RERBR_NO_LAMP_BOUNCE` set (for before and after captures; the pipelines' `LAMP_BOUNCE`
 /// override and the patches both follow it).
 pub(crate) fn enabled() -> bool {
@@ -89,7 +85,7 @@ fn beam(lamp: &LampUniform, from_lamp: Vec3) -> f32 {
     let over = u + BEAM_AIM;
     let vertical = if over > 0.0 {
         let cut = over / BEAM_CUT_SOFT;
-        let glare = BEAM_GLARE * (1.0 - smoothstep(0.1, 0.4, u));
+        let glare = BEAM_GLARE * (1.0 - smoothstep([0.1, 0.4], u));
         glare + (1.0 - glare) * (-cut * cut).exp()
     } else {
         let below = BEAM_SPOT[0] / (-over).max(BEAM_SPOT[0]);
@@ -389,9 +385,9 @@ mod tests {
             // A face turned from the patch sees the lit ground only inside the patch's footprint.
             let radius = (patch[3] / pi).sqrt();
             let across = (to - up * to.dot(up)).length();
-            let footprint = 1.0 - smoothstep(radius, 1.2 * radius + 0.5, across);
-            let turned = 1.0 - smoothstep(0.0, 0.1, toward);
-            let facing = smoothstep(-0.3, 0.2, toward) * (1.0 - near) + near;
+            let footprint = 1.0 - smoothstep([radius, 1.2 * radius + 0.5], across);
+            let turned = 1.0 - smoothstep([0.0, 0.1], toward);
+            let facing = smoothstep([-0.3, 0.2], toward) * (1.0 - near) + near;
             let ground = 0.5 * (1.0 - normal.dot(up)) * (facing * (1.0 - turned) + footprint * turned);
             sum += uniform[2 * k + 1][0] * (point * (1.0 - near) + near * ground) / (pi * d2 + patch[3]);
         }

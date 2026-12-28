@@ -11,6 +11,7 @@ use crate::parallel::in_parallel;
 use crate::skylight::LUMA;
 use crate::stage::{Draw, Image, Mesh, StageTexture, TextureRef, Vertex};
 use glam::{Vec2, Vec3};
+use rbr_math::math::smoothstep;
 use std::collections::BTreeMap;
 
 /// The rays over a point's hemisphere at first; then about how many more all the points' come to and the most a point
@@ -348,8 +349,7 @@ const OUTSIDE: [f32; 2] = [0.6, 0.9];
 
 /// How far a face that sees `sky` of the sky is inside the cabin, 1 to 0 over [`OUTSIDE`].
 pub(super) fn inside(sky: f32) -> f32 {
-    let t = ((sky - OUTSIDE[0]) / (OUTSIDE[1] - OUTSIDE[0])).clamp(0.0, 1.0);
-    1.0 - t * t * (3.0 - 2.0 * t)
+    1.0 - smoothstep(OUTSIDE, sky)
 }
 
 /// The largest texel the albedo is read at: the texture's level at most this wide.

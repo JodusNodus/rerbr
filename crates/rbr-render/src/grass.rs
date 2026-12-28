@@ -22,7 +22,6 @@
 
 use crate::foliage::test_texels;
 use crate::parallel::in_parallel;
-use crate::particles::wheel_spray::ground::smoothstep;
 use crate::puddles::{self, GROUND_MARK};
 use crate::skylight::LUMA;
 use crate::stage::{
@@ -31,6 +30,7 @@ use crate::stage::{
 };
 use glam::{Mat4, Vec2, Vec3, Vec3Swizzles, Vec4Swizzles};
 use rbr_formats::dds;
+use rbr_math::math::smoothstep;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 

@@ -76,11 +76,6 @@ pub fn material(id: u32) -> Material {
     MATERIALS.get(id as usize).copied().unwrap_or_default()
 }
 
-pub fn smoothstep([from, to]: [f32; 2], x: f32) -> f32 {
-    let t = ((x - from) / (to - from)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -18,6 +18,7 @@
 use glam::{Vec2, Vec3, Vec3Swizzles};
 use rbr_formats::data::Data;
 use rbr_formats::dds;
+use rbr_math::math::smoothstep;
 use rbr_render::stage::{self, Image, Layer, Selection, TextureRef};
 use std::collections::HashMap;
 use std::error::Error;
@@ -93,8 +94,7 @@ fn blend<T: std::ops::Mul<f32, Output = T> + std::ops::Add<Output = T> + Copy>(c
 fn tint(c: [u8; 4]) -> Vec3 {
     let c = Vec3::new(c[0].into(), c[1].into(), c[2].into()) / 255.0;
     let most = c.max_element();
-    let t = ((most - 0.02) / 0.06).clamp(0.0, 1.0);
-    let t = t * t * (3.0 - 2.0 * t);
+    let t = smoothstep([0.02, 0.08], most);
     Vec3::ONE.lerp(Vec3::ONE.lerp(c / most.max(1e-3), t), 0.3)
 }
 

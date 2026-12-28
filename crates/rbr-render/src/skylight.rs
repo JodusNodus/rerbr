@@ -19,6 +19,7 @@ use crate::atmosphere::Atmosphere;
 use crate::gpu_util;
 use bytemuck::{bytes_of, Pod, Zeroable};
 use glam::Vec3;
+use rbr_math::math::smooth;
 use std::cell::Cell;
 
 /// The eye's height above the planet's surface, km.
@@ -132,10 +133,6 @@ const OVERCAST_AMBIENT_SHARE: f32 = 1.0;
 const NIGHT_AMBIENT_SHARE: f32 = 0.5;
 
 fn shade_settings(a: &Atmosphere, elevation: f32) -> [f32; 2] {
-    let smooth = |t: f32| {
-        let x = t.clamp(0.0, 1.0);
-        x * x * (3.0 - 2.0 * x)
-    };
     let daylight = if a.night { 0.0 } else { smooth(elevation / 8.0) };
     let (sunlit, by_day) = if a.overcast() { (0.0, OVERCAST_AMBIENT_SHARE) } else { (daylight, AMBIENT_SHARE) };
     // Partial adaptation to blue shade under a low sun. Ease out by 30 degrees. This only changes

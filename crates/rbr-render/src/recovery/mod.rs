@@ -22,6 +22,7 @@ use camera::Camera;
 use car::{Motion, Shape};
 use crew::{press, vary, Grip, Helper, Manner, Place, Post};
 use glam::{Mat4, Quat, Vec3};
+use rbr_math::math::smoothstep;
 use rbr_recording::pose::CarPose;
 
 pub use about::About;
@@ -85,17 +86,12 @@ pub struct Staged {
     pub roll: f32,
 }
 
-fn smooth(span: [f32; 2], t: f32) -> f32 {
-    let x = ((t - span[0]) / (span[1] - span[0])).clamp(0.0, 1.0);
-    x * x * (3.0 - 2.0 * x)
-}
-
 /// How dark the picture is `t` seconds after a call, 0 to 1; `shown` when its scene is.
 fn shade(t: f32, shown: bool) -> f32 {
-    let lit = if shown { smooth(IN, t) } else { smooth([GIVEN_UP, GIVEN_UP + 0.35], t) };
-    let first = smooth(OUT, t) * (1.0 - lit);
+    let lit = if shown { smoothstep(IN, t) } else { smoothstep([GIVEN_UP, GIVEN_UP + 0.35], t) };
+    let first = smoothstep(OUT, t) * (1.0 - lit);
     if shown {
-        first.max(smooth(AWAY, t) * (1.0 - smooth(BACK, t)))
+        first.max(smoothstep(AWAY, t) * (1.0 - smoothstep(BACK, t)))
     } else {
         first
     }
@@ -377,7 +373,7 @@ impl Scene {
     fn body(&self, t: f32, actual: &Mat4) -> (Mat4, car::Moment) {
         // Taken over by the physics' own place, once that car stands too.
         let near = (actual.w_axis - self.stand.w_axis).length() < 1.0 && actual.z_axis.y > 0.8;
-        let taken = if near { smooth(SETTLED, t) } else { 0.0 };
+        let taken = if near { smoothstep(SETTLED, t) } else { 0.0 };
         let proper = |m: &Mat4| {
             let (_, turn, at) = (physics_to_stage() * *m).to_scale_rotation_translation();
             (turn, at)

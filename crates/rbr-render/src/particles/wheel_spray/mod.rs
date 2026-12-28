@@ -25,12 +25,13 @@ pub mod sprites;
 
 use crate::volumetrics::dust::{DustBirth, BIRTH_SHARE};
 use glam::Vec3;
+use rbr_math::math::smoothstep;
 use rbr_recording::particles::TyreParticles;
 
 use super::car::Pose;
 use super::sim::{EmitterDef, Look, Rng, Simulation};
 use crate::particles::sim::Shape;
-use ground::{smoothstep, Kind, Material};
+use ground::{Kind, Material};
 use rerbr_water::Field;
 use std::sync::Arc;
 

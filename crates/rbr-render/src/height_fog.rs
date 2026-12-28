@@ -7,6 +7,7 @@
 use crate::atmosphere::{Atmosphere, Fog};
 use crate::stage::{Layer, Mesh};
 use glam::{Vec2, Vec3};
+use rbr_math::math::smoothstep;
 
 /// The low ground's grid: each cell holds the lowest solid vertex in it, metres a side.
 const CELL: f32 = 32.0;
@@ -91,15 +92,12 @@ fn mist(a: &Atmosphere) -> (f32, f32) {
     let dawn = if a.fog == Some(Fog::Off) {
         0.0
     } else {
-        smooth(MIST_LOW - 4.0, MIST_LOW, elevation) * (1.0 - smooth(low, high, elevation)) * a.mist.unwrap_or(1.0)
+        smoothstep([MIST_LOW - 4.0, MIST_LOW], elevation)
+            * (1.0 - smoothstep([low, high], elevation))
+            * a.mist.unwrap_or(1.0)
     };
     // Thinned in density, the inverse of the visibility (without mist it is infinite, the density 0).
     (MIST.0 / dawn, MIST_RISEN + (MIST.1 - MIST_RISEN) * dawn)
-}
-
-fn smooth(low: f32, high: f32, x: f32) -> f32 {
-    let t = ((x - low) / (high - low)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
 }
 
 /// The stage's low ground: the lowest solid vertex in each [`CELL`] square.
