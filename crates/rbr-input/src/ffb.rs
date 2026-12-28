@@ -78,7 +78,7 @@ pub struct Options {
     pub surface: bool,
     /// The parts on trial in the physical car's force (Settings > Experimental; `rbr-standalone --ffb-parts`), as
     /// `FORCE_PARTS` has them, whose names are their keys; nothing on NGP's car.
-    pub parts: [bool; 3],
+    pub parts: [bool; 2],
     /// This drive is the physical car's (`--physics physical`; the viewer reads it from the live command, never the
     /// settings file): its force is always the tyres', a straight line ([`Model::linearity`]), and
     /// [`Options::tyres`] makes no difference.
@@ -100,7 +100,7 @@ impl Default for Options {
             smoothing: 0,
             tyres: false,
             surface: false,
-            parts: [false; 3],
+            parts: [false; 2],
             physical: false,
             rev_lights: true,
         }
@@ -169,7 +169,7 @@ impl Options {
             "[ffb]\nenabled = {}\nstrength = {}\ninverse = {}\ndead_zone = {}\n\
              dead_zone_threshold = {}\nrate = {}\ndevice = {}\nsensitivity_gravel = {}\nsensitivity_tarmac = {}\n\
              sensitivity_snow = {}\nrotation = {}\nrotation_per_car = {}\nwheel_rotation = {}\nsmoothing = {}\n\
-             tyres = {}\nsurface = {}\nshafts = {}\nspin = {}\ncolumn = {}\nrev_lights = {}\n",
+             tyres = {}\nsurface = {}\nshafts = {}\nspin = {}\nrev_lights = {}\n",
             u8::from(s.enabled),
             s.strength,
             u8::from(s.inverse),
@@ -188,7 +188,6 @@ impl Options {
             u8::from(self.surface),
             u8::from(self.parts[0]),
             u8::from(self.parts[1]),
-            u8::from(self.parts[2]),
             u8::from(self.rev_lights),
         )
     }
@@ -202,7 +201,7 @@ pub struct Model {
     pub tyres: bool,
     pub surface: bool,
     /// The physical car's parts on trial ([`Options::parts`]).
-    pub parts: [bool; 3],
+    pub parts: [bool; 2],
     /// The drive is the physical car's: its force is the tyres' whatever [`Model::tyres`] says. Not a choice (the
     /// pause menu's page cannot change it) and not stored in the settings file.
     pub physical: bool,
@@ -1725,8 +1724,8 @@ mod tests {
         let options = Options::parse(&std::fs::read_to_string(&path).unwrap());
         assert_eq!((options.model(), options.smoothing, session.linearity), (model, 8, 100));
         // A physical drive's force is the line with the switch off too, and its page writes its parts alone.
-        let physical = super::Model { parts: [false, true, true], physical: true, ..Default::default() };
-        assert_eq!(physical.bits(), 16 | 32);
+        let physical = super::Model { parts: [false, true], physical: true, ..Default::default() };
+        assert_eq!(physical.bits(), 16);
         assert_eq!((super::Model { physical: true, ..Default::default() }).linearity(), 100);
         assert_eq!(super::Model::default().linearity(), 0);
         session.set_model(physical);

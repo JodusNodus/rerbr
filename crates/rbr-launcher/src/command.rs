@@ -2192,7 +2192,7 @@ mod tests {
         let text = "[launcher]\ncar = Mitsubishi Lancer Evo IX N4\nmap = 54\n";
         for (tyres, trail) in [(false, None), (true, Some("25".to_owned()))] {
             let Some((_, mut form)) = real_form("command-ffb-tyres", text, false) else { return };
-            (form.ffb.tyres, form.ffb.surface, form.ffb.parts) = (tyres, true, [true; 3]);
+            (form.ffb.tyres, form.ffb.surface, form.ffb.parts) = (tyres, true, [true; 2]);
             let args = launch(&mut form);
             let standalone = standalone_part(&args);
             assert_eq!(value(standalone, "--ffb-tyres"), trail, "{args:?}");
@@ -2241,7 +2241,7 @@ mod tests {
         for tyres in [true, false] {
             let Some((here, mut form)) = real_form("command-physical", text, false) else { return };
             assert_eq!(form.car().map(|c| c.name.as_str()), Some("Ford Fiesta Rally2"));
-            (form.ffb.tyres, form.ffb.parts) = (tyres, [tyres, false, tyres]);
+            (form.ffb.tyres, form.ffb.parts) = (tyres, [tyres, false]);
             form.options.damage = if tyres { DamageLevel::Safe } else { DamageLevel::Off };
             let args = launch(&mut form);
             let standalone = standalone_part(&args);
@@ -2257,7 +2257,7 @@ mod tests {
             assert_eq!(value(standalone, "--auto-gears").as_deref(), Some("on"), "{args:?}");
             assert_eq!(value(standalone, "--ffb-tyres"), tyres.then(|| TYRES_TRAIL_MM.to_owned()), "{args:?}");
             assert_eq!(value(standalone, "--ffb-surface"), None, "{args:?}");
-            assert_eq!(value(standalone, "--ffb-parts"), tyres.then(|| "shafts,column".to_owned()), "{args:?}");
+            assert_eq!(value(standalone, "--ffb-parts"), tyres.then(|| "shafts".to_owned()), "{args:?}");
             // The air is the stage's unless it is chosen, the road follows the sun over it, and the tyres start at 35 °C
             // unless the Drive page says else.
             let number = |args: &[String], flag| value(standalone_part(args), flag).unwrap().parse::<i32>().unwrap();

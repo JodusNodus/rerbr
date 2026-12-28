@@ -1395,7 +1395,6 @@ mod tests {
                 "surface = 0\n",
                 "shafts = 0\n",
                 "spin = 0\n",
-                "column = 0\n",
                 "rev_lights = 1\n",
                 "\n",
                 "[ffb_cars]\n",
