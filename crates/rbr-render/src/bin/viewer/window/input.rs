@@ -1,6 +1,6 @@
 //! The keys, gamepad presses and the pause menu.
 
-use super::{App, Feed, PADDLES_WAIT};
+use super::{App, PADDLES_WAIT, RESTART_HOLD};
 use crate::args::Args;
 use rbr_gameplay::pause_menu::{Item, Page};
 use rbr_input::bindings::Action;
@@ -10,8 +10,9 @@ use rbr_input::shifter::{Shifter, Takes};
 use rbr_render::hud::camera_page::{CameraPage, Fov};
 use rbr_render::hud::ffb_page::FfbPage;
 use rbr_render::hud::hud_page::HudPage;
+use rbr_render::hud::menu::Device;
 use rbr_render::hud::pause::{Outcome, PauseMenu};
-use rbr_render::hud::sound_page::{Press, SoundPage};
+use rbr_render::hud::sound_page::SoundPage;
 use rbr_render::live::Live;
 use rbr_render::playback::{ChaseLook, Drive};
 use rbr_sound::Lever;
@@ -91,9 +92,13 @@ impl App {
                 }
             }
             Action::CallForHelp => self.controls.flags |= controls::CALL_FOR_HELP,
-            // The game restarts from its pause page 1 only: a championship stage has no restart.
+            // The game restarts from its pause page 1 only: a championship stage has no restart. A drive restarts once
+            // it was held ([`App::hold_restart`]).
             Action::Restart if Page::of(rbr_gameplay::flow::FlowMode(process.menu.mode)) == Page::Race => {
-                self.restart_live()
+                match self.replay {
+                    true => self.restart_live(),
+                    false => self.restarting = Some(Instant::now()),
+                }
             }
             _ => {}
         }
@@ -132,6 +137,24 @@ impl App {
             self.open_menu();
             self.paddles_from = Instant::now() + PADDLES_WAIT;
         }
+    }
+
+    /// Restarts the drive once the restart was held for [`RESTART_HOLD`]; one let go before says how. How far it is, 0
+    /// to 1.
+    pub fn hold_restart(&mut self) -> Option<f32> {
+        let since = self.restarting?.elapsed();
+        let key = self.bindings.get(Action::Restart).key.is_some_and(|key| self.held.contains(&key));
+        let held = key || self.pads[Action::Restart as usize] > rbr_input::bindings::PRESS;
+        if self.menu.is_some() || self.results.is_some() {
+            self.restarting = None;
+        } else if since >= RESTART_HOLD {
+            self.restarting = None;
+            self.restart_live();
+        } else if !held {
+            self.restarting = None;
+            self.notice = Some(("Hold it to restart the stage".into(), Instant::now()));
+        }
+        self.restarting.map(|_| since.as_secs_f32() / RESTART_HOLD.as_secs_f32())
     }
 
     /// Starts the stage over in the live process (the stage's start).
@@ -284,24 +307,36 @@ impl App {
             )
             .with_hud(HudPage::new(self.scene.hud.parts, self.scene.hud.layout))
             .with_sound(self.sound.as_ref().map(|sound| SoundPage::new(sound.volumes(), sound.listening())))
-            .with_wheel(self.feed.as_ref().is_some_and(Feed::wheel_menu)),
+            .with_drive(
+                &self.title,
+                process.hud.race.as_ref(),
+                process.hud_view().progress.map(|(along, _)| along),
+            ),
         );
         process.pause();
         self.pause_outputs(true);
         self.paused_at = Some(Instant::now());
     }
 
-    /// One move in the open menu, and what the chosen item does or the Camera page changed.
+    /// One move in the open menu, and what it did.
     pub fn menu_nav(&mut self, nav: Nav) {
-        let item = match self.menu.as_mut().and_then(|menu| menu.nav(nav)) {
-            None => return,
-            Some(Outcome::Camera) => return self.camera_changed(),
-            Some(Outcome::ForceFeedback) => return self.ffb_changed(),
-            Some(Outcome::Hud) => return self.hud_changed(),
-            Some(Outcome::Sound) => return self.sound_changed(true),
+        let outcome = self.menu.as_mut().and_then(|menu| menu.nav(nav));
+        self.apply(outcome, true);
+    }
+
+    /// Does what a move in the menu asks: shows what a page changed and, to `keep` it (not while the pointer drags a
+    /// slider), writes it to the file; or closes the menu and does what the chosen item does.
+    fn apply(&mut self, outcome: Option<Outcome>, keep: bool) {
+        let item = match outcome {
+            Some(Outcome::Camera) => return self.camera_changed(keep),
+            Some(Outcome::Sound) => return self.sound_changed(keep),
+            Some(Outcome::ForceFeedback) if keep => return self.ffb_changed(),
+            Some(Outcome::Hud) if keep => return self.hud_changed(),
+            Some(Outcome::ForceFeedback | Outcome::Hud) | None => return,
             Some(Outcome::Chosen(item)) => item,
         };
         self.menu = None;
+        self.grab = None;
         if let Some(process) = &mut self.scene.live {
             process.resume();
         }
@@ -382,53 +417,38 @@ impl App {
         }
     }
 
-    /// The pointer goes down (`pressed`) or up on the menu's page: on the Sound page it takes a slider or acts as the
-    /// select, on the HUD page it takes the part under it, or lets go of the one it held, which keeps its place;
-    /// whether it was on something.
-    pub fn page_hold(&mut self, pressed: bool) -> bool {
+    /// The pointer goes down (`pressed`) or up over the open menu: it acts on the row there or takes its slider, and beside
+    /// the HUD page it takes the part of the HUD under it; let go, what it held keeps its place. Whether it was on
+    /// something.
+    pub fn menu_press(&mut self, pressed: bool) -> bool {
         let pointer = self.results_pointer();
-        if let Some(page) = self.menu.as_mut().and_then(PauseMenu::sound_mut) {
-            let press = match pointer.filter(|_| pressed) {
-                Some((screen, pointer)) => page.press(screen, pointer),
-                None => {
-                    page.release();
-                    Press::Off
-                }
-            };
-            if press == Press::Select {
-                self.menu_nav(Nav::Select);
-            } else {
-                self.sound_changed(!pressed);
-            }
-            return press != Press::Off;
-        }
-        if !pressed {
-            if self.grab.take().is_some() {
-                self.hud_changed();
-            }
+        let Some(menu) = &mut self.menu else { return false };
+        let Some((screen, pointer)) = pointer.filter(|_| pressed) else {
+            let kept = menu.release().or(self.grab.take().map(|_| Outcome::Hud));
+            self.apply(kept, true);
             return false;
-        }
-        let hud = self.running.overlay.hud();
-        self.grab = match (self.menu.as_mut().and_then(PauseMenu::hud_mut), pointer) {
-            (Some(page), Some((screen, pointer))) => page.grab(hud, screen, pointer),
-            _ => None,
         };
-        self.grab.is_some()
+        self.device = Device::Keys;
+        let (on, outcome) = menu.press(screen, pointer);
+        if !on {
+            let hud = self.running.overlay.hud();
+            self.grab = menu.hud_mut().and_then(|page| page.grab(hud, screen, pointer));
+        }
+        // A press on a slider is kept when it is let go.
+        let held = menu.holds();
+        self.apply(outcome, !held);
+        on || self.grab.is_some()
     }
 
-    /// The held slider or part follows the pointer.
-    pub fn page_drag(&mut self) {
-        let (grab, pointer) = (self.grab, self.results_pointer());
-        if let (Some(page), Some((screen, pointer))) = (self.menu.as_mut().and_then(PauseMenu::sound_mut), pointer) {
-            if page.drag(screen, pointer) {
-                self.sound_changed(false);
-            }
+    /// The pointer moved over the open menu: it selects the row there, or what it holds follows it.
+    pub fn menu_hover(&mut self) {
+        let (Some((screen, pointer)), Some(menu)) = (self.results_pointer(), &mut self.menu) else { return };
+        if let (Some(grab), Some(page)) = (&self.grab, menu.hud_mut()) {
+            page.drag(grab, screen, pointer);
             return;
         }
-        let page = self.menu.as_mut().and_then(PauseMenu::hud_mut);
-        if let (Some(grab), Some(page), Some((screen, pointer))) = (grab, page, pointer) {
-            page.drag(&grab, screen, pointer);
-        }
+        let outcome = menu.hover(screen, pointer);
+        self.apply(outcome, false);
     }
 
     /// Shows the parts, places and size the HUD page set, and writes them to the file as the launcher's keys, which
@@ -479,26 +499,29 @@ impl App {
         Fov { views: self.fov, chase }
     }
 
-    /// Shows the view, the car's nudges, the head and the fields of view the Camera page set, and writes them to the
-    /// file.
-    fn camera_changed(&mut self) {
+    /// Shows the view, the car's nudges, the head and the fields of view the Camera page set and, to `keep` them, writes
+    /// them to the file.
+    fn camera_changed(&mut self, keep: bool) {
         let Some(page) = self.menu.as_ref().and_then(PauseMenu::camera) else {
             return;
         };
-        let (now, fov) = (self.drawn_fov(), page.fov);
-        if fov.views != now.views {
-            self.fov = fov.views;
-            self.scene.cameras.save_fov("fov", fov.views);
-        }
-        if let Some(playback) = self.scene.playback.as_mut().filter(|_| fov.chase != now.chase) {
-            playback.chase_fov = fov.chase;
-            self.scene.cameras.save_fov("chase_fov", fov.chase);
-        }
+        self.fov = page.fov.views;
         self.view = page.view;
         self.scene.cameras.set(page.view, page.nudges, page.cockpit);
-        self.scene.cameras.save();
-        if let (Some(mounts), Some(playback)) = (&mut self.scene.mounts, &mut self.scene.playback) {
-            self.scene.cameras.apply(mounts, playback);
+        if let Some(playback) = &mut self.scene.playback {
+            playback.chase_fov = page.fov.chase;
+            if let Some(mounts) = &mut self.scene.mounts {
+                self.scene.cameras.apply(mounts, playback);
+            }
+        }
+        if keep {
+            let was = std::mem::replace(&mut self.saved_fov, page.fov);
+            for (key, now, was) in [("fov", page.fov.views, was.views), ("chase_fov", page.fov.chase, was.chase)] {
+                if now != was {
+                    self.scene.cameras.save_fov(key, now);
+                }
+            }
+            self.scene.cameras.save();
         }
     }
 }

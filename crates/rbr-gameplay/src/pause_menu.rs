@@ -67,19 +67,6 @@ pub enum Item {
 }
 
 impl Item {
-    /// The text key in `bstrings` (`FINISH_STAGE` is ours).
-    pub fn key(self) -> &'static str {
-        match self {
-            Item::Resume => "RESUME",
-            Item::CallForHelp => "HELPCALL",
-            Item::Restart => "RESTART",
-            Item::Retire => "RETIRE",
-            Item::Finish => "FINISH_STAGE",
-            Item::Exit => "EXIT2MM",
-            Item::Continue => "CONTINUE",
-        }
-    }
-
     /// The confirm box the item asks before it acts, by its text key, in `mode`; `None` acts at once. `done`: the race is
     /// over or its finish line passed, so leaving loses nothing.
     pub fn confirm(self, mode: FlowMode, done: bool) -> Option<&'static str> {

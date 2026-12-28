@@ -11,6 +11,7 @@ use rbr_input::nav::Nav;
 use rbr_input::shifter;
 use rbr_recording::pose::CarPose;
 use rbr_render::hud::hud_page;
+use rbr_render::hud::menu::Device;
 use rbr_render::hud::pause;
 use rbr_render::hud::results::{self as result_actions};
 use rbr_render::hud::school;
@@ -132,8 +133,13 @@ impl App {
         span.next("input");
         let pads = self.gamepads.as_mut().map(|gamepads| gamepads.poll(now)).unwrap_or_default();
         let wheel = self.feed.as_ref().map(Feed::menu).unwrap_or_default();
+        // The wheel's own press of a move both devices read ([`nav::Held::moves`]).
+        let turned = wheel.contains(&true);
         let paddles = (self.menu.is_some() || self.results.is_some()) && now >= self.paddles_from;
         let navs = self.nav_held.moves(pads, wheel, paddles, now);
+        if !navs.is_empty() {
+            self.device = if turned { Device::Wheel } else { Device::Gamepad };
+        }
         if self.menu.is_some() {
             navs.into_iter().for_each(|nav| self.menu_nav(nav));
         } else if self.results.is_some() {
@@ -146,9 +152,15 @@ impl App {
         if let Some((pads, _)) = polled {
             let before = std::mem::replace(&mut self.pads, pads);
             for action in bindings::pad_presses(before, pads) {
+                self.device = match self.feed.as_ref().is_some_and(Feed::wheel_menu) {
+                    true => Device::Wheel,
+                    false => Device::Gamepad,
+                };
                 self.press(action);
             }
         }
+        let restarting = self.hold_restart();
+        self.show_pointer();
         let lost = self.feed.as_ref().map(Feed::lost).unwrap_or_default();
         if lost.len() > self.lost.len() {
             eprintln!("viewer: not answering: {}", lost.join(", "));
@@ -451,6 +463,7 @@ impl App {
                 readout
             });
         let shown = readout.is_some() || self.menu.is_some() || self.results.is_some() || demo_ride.is_some();
+        let shown = shown || restarting.is_some();
         if shown || !self.lost.is_empty() {
             // Spanned, the HUD and the menus go on the centre screen, or a curved panel's middle.
             running.overlay.set_region(running.hud_region());
@@ -460,10 +473,13 @@ impl App {
                 readout.iter().for_each(|r| hud_overlay::paint_readout(ctx, hud, r));
                 // With the HUD: hidden with it, and under the menus.
                 if let Some((text, _)) = notice.filter(|_| readout.is_some() && menu.is_none()) {
-                    draw::notice(ctx, text);
+                    draw::notice(ctx, text, None);
                 }
-                menu.iter().for_each(|m| pause::paint(ctx, hud, m));
-                self.results.iter().for_each(|m| result_actions::paint(ctx, m));
+                if let Some(share) = restarting {
+                    draw::notice(ctx, "Keep holding to restart the stage", Some(share));
+                }
+                menu.iter().for_each(|m| pause::paint(ctx, hud, m, self.device));
+                self.results.iter().for_each(|m| result_actions::paint(ctx, m, self.device));
                 if let Some(ride) = demo_ride {
                     demo_hint(ctx, ride);
                 }

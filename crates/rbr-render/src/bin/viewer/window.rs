@@ -27,7 +27,9 @@ use rbr_input::nav::{self, Nav};
 use rbr_input::shifter::{Shifter, Takes};
 use rbr_input::soft_lock::SoftLock;
 use rbr_render::camera::FreeFly;
+use rbr_render::hud::camera_page::Fov;
 use rbr_render::hud::hud_page::Grab;
+use rbr_render::hud::menu::Device;
 use rbr_render::hud::pause::PauseMenu;
 use rbr_render::hud::results::ResultsMenu;
 use rbr_render::hud::Overlay;
@@ -150,6 +152,10 @@ impl Running {
 const PADDLES_WAIT: Duration = Duration::from_secs(1);
 /// How long a key's notice shows.
 const NOTICE_SECONDS: f32 = 2.0;
+/// How long the restart is held in a drive before it restarts the stage: a slip while driving loses nothing.
+const RESTART_HOLD: Duration = Duration::from_millis(600);
+/// The mouse pointer hides over a drive when it did not move for this long.
+const POINTER_IDLE: Duration = Duration::from_secs(2);
 
 pub struct App {
     /// What the viewer shows.
@@ -197,6 +203,12 @@ pub struct App {
     /// A failed replay closes the window and reports failure to the launcher.
     failure: Option<String>,
     running: Running,
+    /// What is driven, for the pause menu ([`crate::loading::title`]).
+    title: String,
+    /// What the player used last, whose keys the menus name.
+    device: Device,
+    /// Since when the restart is held in the drive ([`RESTART_HOLD`]).
+    restarting: Option<Instant>,
     /// What a key just set, and when: shown over the HUD for [`NOTICE_SECONDS`].
     notice: Option<(String, Instant)>,
     /// The controllers that are gone, by name ([`Feed::lost`]).
@@ -206,6 +218,9 @@ pub struct App {
     /// Whether the left mouse button is held (mouse look).
     looking: bool,
     pointer: Option<PhysicalPosition<f64>>,
+    /// When the pointer last moved, and whether it is hidden ([`POINTER_IDLE`]).
+    pointer_moved: Instant,
+    pointer_hidden: bool,
     /// The part of the HUD the pointer holds on the pause menu's HUD page.
     grab: Option<Grab>,
     /// The chase camera's turn around the car (`--drive`, `--live`): left drag turns, the wheel zooms, V resets.
@@ -220,6 +235,8 @@ pub struct App {
     /// The volumes and what the player listens on in the settings file (the pause menu's Sound page writes them when
     /// they change).
     saved_sound: (rbr_sound::Volumes, rbr_sound::mixer::Listening),
+    /// The fields of view in the settings file, as `saved_sound`.
+    saved_fov: Fov,
     /// The rally school's speech feed, loading its samples from the game data on the first school frame.
     school_speech: rbr_render::sound::SchoolSpeech,
     /// Frames with a live drive, for the school end page's `sub` (never the game's `rand()` stream).
@@ -355,6 +372,9 @@ impl App {
             shifter,
             feed,
             replay,
+            title: crate::loading::title(args),
+            device: Device::default(),
+            restarting: None,
             save_replay: args.save_replay.clone().filter(|_| !replay),
             failure: None,
             running,
@@ -363,11 +383,14 @@ impl App {
             held: HashSet::new(),
             looking: false,
             pointer: None,
+            pointer_moved: Instant::now(),
+            pointer_hidden: false,
             grab: None,
             look: ChaseLook::default(),
             last_frame: Instant::now(),
             started: Instant::now(),
             saved_sound: (args.volumes, args.spatial),
+            saved_fov: Fov { views: args.fov, chase: args.chase_fov },
             sound,
             school_speech: rbr_render::sound::SchoolSpeech::new(data),
             school_frame: 0,
@@ -412,6 +435,27 @@ impl App {
     }
 }
 
+impl App {
+    /// Whether `code` held down acts again and again.
+    fn repeats(&self, code: KeyCode) -> bool {
+        let arrow = matches!(Nav::of_key(code), Some(Nav::Up | Nav::Down | Nav::Left | Nav::Right));
+        match self.scene.live {
+            Some(_) => (self.menu.is_some() || self.results.is_some()) && arrow,
+            None => true,
+        }
+    }
+
+    /// Hides the mouse pointer over a drive while nobody moves it, and shows it again for a menu.
+    fn show_pointer(&mut self) {
+        let free = self.menu.is_some() || self.results.is_some() || self.scene.playback.is_none();
+        let hide = !free && !self.looking && self.pointer_moved.elapsed() > POINTER_IDLE;
+        if hide != std::mem::replace(&mut self.pointer_hidden, hide) {
+            let windows = std::iter::once(&self.running.window).chain(self.running.sides.iter().map(|s| &s.window));
+            windows.for_each(|window| window.set_cursor_visible(!hide));
+        }
+    }
+}
+
 impl ApplicationHandler for App {
     /// The window is open before the app is made ([`Viewer`]).
     fn resumed(&mut self, _: &ActiveEventLoop) {}
@@ -447,8 +491,10 @@ impl ApplicationHandler for App {
                 event: KeyEvent { physical_key: PhysicalKey::Code(code), state, repeat, .. },
                 ..
             } => match state {
+                // A held key is one press, but for the menus' arrows, and for stepping a recorded drive.
+                ElementState::Pressed if repeat && !self.repeats(code) => {}
                 ElementState::Pressed if self.results.is_some() => {
-                    self.results_key(code, repeat);
+                    self.results_key(code);
                 }
                 ElementState::Pressed
                     if matches!(code, KeyCode::Enter | KeyCode::NumpadEnter) && self.accept_message() => {}
@@ -456,9 +502,11 @@ impl ApplicationHandler for App {
                     self.replay_key(code, event_loop);
                 }
                 ElementState::Pressed if self.scene.live.is_some() && code == KeyCode::Escape => {
+                    self.device = Device::Keys;
                     self.press(Action::Pause);
                 }
                 ElementState::Pressed if self.menu.is_some() => {
+                    self.device = Device::Keys;
                     match self.bindings.action_for_key(code) {
                         Some(Action::Pause) => self.press(Action::Pause),
                         _ => Nav::of_key(code).into_iter().for_each(|nav| self.menu_nav(nav)),
@@ -474,6 +522,7 @@ impl ApplicationHandler for App {
                         self.look = ChaseLook::default();
                     }
                     if self.scene.live.is_some() {
+                        self.device = Device::Keys;
                         if let Some(action) = self.bindings.action_for_key(code) {
                             self.press(action);
                         }
@@ -506,18 +555,20 @@ impl ApplicationHandler for App {
             },
             WindowEvent::CursorMoved { position, .. } => {
                 self.pointer = Some(position);
+                self.pointer_moved = Instant::now();
                 self.results_hover();
-                self.page_drag();
+                self.menu_hover();
             }
             WindowEvent::CursorLeft { .. } => self.pointer = None,
             WindowEvent::MouseInput { state, button: MouseButton::Left, .. } if self.results.is_some() => {
                 if state == ElementState::Pressed {
+                    self.device = Device::Keys;
                     self.results_click();
                 }
             }
             WindowEvent::MouseInput { state, button: MouseButton::Left, .. } => {
                 let pressed = state == ElementState::Pressed;
-                self.looking = !self.page_hold(pressed) && pressed && !self.accept_message();
+                self.looking = !self.menu_press(pressed) && pressed && !self.accept_message();
             }
             WindowEvent::MouseWheel { delta, .. } if self.scene.playback.is_some() => {
                 let lines = match delta {

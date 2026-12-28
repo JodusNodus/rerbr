@@ -14,6 +14,7 @@ use glam::Mat4;
 use rbr_formats::data::Data;
 use rbr_recording::STEP_SECONDS;
 use rbr_render::characters::scripted::Event;
+use rbr_render::hud::menu::Device;
 use rbr_render::hud::results::{self, ResultsMenu};
 use rbr_render::hud::stock::Stock;
 use rbr_render::hud::{self as hud_overlay, Overlay};
@@ -168,7 +169,7 @@ pub fn render(
             let (_, pixels) = renderer.render_offscreen_with(size, view, sky, |encoder, target| {
                 overlay.draw_with(&gpu.device, &gpu.queue, encoder, target, size, |ctx, hud| {
                     readout.iter().for_each(|r| hud_overlay::paint_readout(ctx, hud, r));
-                    results.iter().for_each(|m| results::paint(ctx, m));
+                    results.iter().for_each(|m| results::paint(ctx, m, Device::Keys));
                 });
             })?;
             renderer.end_frame();

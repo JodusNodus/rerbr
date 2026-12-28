@@ -29,11 +29,11 @@ const PAD: f32 = 12.0;
 const RADIUS: f32 = 4.0;
 /// The panels' fill, their accent stripe, the text and the captions.
 const PANEL: Color32 = Color32::from_rgba_premultiplied(9, 10, 13, 190);
-const ACCENT: Color32 = Color32::from_rgb(255, 196, 0);
+pub(super) const ACCENT: Color32 = Color32::from_rgb(255, 196, 0);
 const TEXT: Color32 = Color32::from_gray(240);
 const DIM: Color32 = Color32::from_gray(150);
 /// A lit lamp, the redline and the warnings; the messages and penalties.
-const LAMP_ON: Color32 = Color32::from_rgb(235, 60, 50);
+pub(super) const LAMP_ON: Color32 = Color32::from_rgb(235, 60, 50);
 const ALERT: Color32 = Color32::from_rgb(240, 160, 60);
 /// A sector ahead of the best lap's.
 const AHEAD: Color32 = Color32::from_rgb(90, 210, 110);

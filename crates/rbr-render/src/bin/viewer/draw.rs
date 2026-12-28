@@ -322,11 +322,22 @@ pub fn demo_hint(ctx: &egui::Context, ride: bool) {
     hint(ctx, egui::Order::Foreground, at, if ride { 430.0 } else { 340.0 }, text);
 }
 
-/// What a key just set (the wipers' switch), between the HUD's messages and the false-start warning.
-pub fn notice(ctx: &egui::Context, text: &str) {
+const YELLOW: egui::Color32 = egui::Color32::from_rgb(255, 196, 0);
+
+/// What a key just set (the wipers' switch), between the HUD's messages and the false-start warning; with a bar along
+/// its foot `share` long while a key is held for something.
+pub fn notice(ctx: &egui::Context, text: &str, share: Option<f32>) {
     let screen = ctx.content_rect();
     let at = egui::Pos2::new(screen.center().x, screen.min.y + screen.height() * 0.7);
-    hint(ctx, egui::Order::Foreground, at, 260.0, text);
+    let (painter, panel) = hint(ctx, egui::Order::Foreground, at, 260.0, text);
+    if let Some(share) = share {
+        let bar = egui::Vec2::new(panel.width() * share.clamp(0.0, 1.0), 4.0);
+        painter.rect_filled(
+            egui::Rect::from_min_size(panel.left_bottom() - egui::Vec2::new(0.0, 4.0), bar),
+            0.0,
+            YELLOW,
+        );
+    }
 }
 
 /// The controllers `names` are gone: over the pause menu it opened and its veil, until they are back.
@@ -337,12 +348,19 @@ pub fn lost_notice(ctx: &egui::Context, names: &str) {
 }
 
 /// A line of `text` on a panel centred `at`, `width` wide or as wide as the text needs, in the layers of `order` (the
-/// menus are in `Foreground`).
-fn hint(ctx: &egui::Context, order: egui::Order, at: egui::Pos2, width: f32, text: &str) {
+/// menus are in `Foreground`); its painter and the panel.
+fn hint(
+    ctx: &egui::Context,
+    order: egui::Order,
+    at: egui::Pos2,
+    width: f32,
+    text: &str,
+) -> (egui::Painter, egui::Rect) {
     let painter = ctx.layer_painter(egui::LayerId::new(order, egui::Id::unique("hint")));
-    let colour = egui::Color32::from_rgb(255, 196, 0);
-    let text = painter.layout_no_wrap(text.to_owned(), egui::FontId::proportional(20.0), colour);
+    let font = egui::FontId::new(19.0, rbr_render::fonts::medium());
+    let text = painter.layout_no_wrap(text.to_owned(), font, YELLOW);
     let panel = egui::Rect::from_center_size(at, egui::Vec2::new(width.max(text.size().x + 40.0), 40.0));
     painter.rect_filled(panel, 8.0, egui::Color32::from_rgba_premultiplied(10, 10, 12, 235));
-    painter.galley(panel.center() - text.size() / 2.0, text, colour);
+    painter.galley(panel.center() - text.size() / 2.0, text, YELLOW);
+    (painter, panel)
 }

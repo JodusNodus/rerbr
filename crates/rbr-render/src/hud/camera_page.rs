@@ -1,25 +1,15 @@
-//! The pause menu's Camera page, ours (`crate::hud::pause`): a panel at the bottom of the screen over the paused view,
-//! which sets the view and this car's nudges of it ([`crate::camera_prefs`]). Its rows: the view, its field of view
-//! ([`Fov`]: the chase's, or the one of the cockpit, bonnet and bumper), then sideways, height, forward and tilt for
-//! the cockpit, bonnet and bumper, or height and distance for the chase, for the cockpit its head ([`crate::head`]),
-//! the driver's arms, the co-driver and the car's steering wheel each on or off ([`Cockpit`]), then Reset (the view
-//! back to the car's own place; the field of view and the cockpit's choices stay) and Done.
-//! Up and Down pick a row, Left and Right change it; the select acts on Reset and Done, and the back returns to the
-//! menu's first page.
+//! The pause menu's Camera page, ours (`crate::hud::pause`), beside the paused view, which sets the view and this car's
+//! nudges of it ([`crate::camera_prefs`]). Its rows: the view, its field of view ([`Fov`]: the chase's, or the one of
+//! the cockpit, bonnet and bumper), then sideways, height, forward and tilt for the cockpit, bonnet and bumper, or
+//! height and distance for the chase, for the cockpit its head ([`crate::head`]), the driver's arms, the co-driver and
+//! the car's steering wheel each on or off ([`Cockpit`]), then the reset (the view back to the car's own place; the
+//! field of view and the cockpit's choices stay).
 
+use super::menu::{Control, Page, Row as Line, Sheet, Slider};
 use crate::camera_prefs::{Cockpit, Nudges, CHASE_STEP, FOV_STEP, REACH, STEP, TILT_REACH, TILT_STEP};
 use crate::coords::FOV_RANGE_DEGREES;
 use crate::game_camera::Settings;
 use crate::views::{CarView, Nudge};
-use egui::{Align2, Color32, FontId, Pos2, Rect, Vec2};
-use rbr_input::nav::Nav;
-
-const PANEL: Color32 = Color32::from_rgba_premultiplied(10, 10, 12, 220);
-const TEXT: Color32 = Color32::from_gray(235);
-const HINT: Color32 = Color32::from_gray(160);
-const SELECTED: Color32 = Color32::from_rgb(200, 60, 40);
-const WIDTH: f32 = 380.0;
-const ROW: f32 = 26.0;
 
 /// A row of the page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -39,7 +29,7 @@ pub enum Row {
     CoDriver,
     Wheel,
     Reset,
-    Done,
+    Back,
 }
 
 impl Row {
@@ -56,8 +46,34 @@ impl Row {
             Row::Driver => "Driver's arms",
             Row::CoDriver => "Co-driver",
             Row::Wheel => "Steering wheel",
-            Row::Reset => "Reset",
-            Row::Done => "Done",
+            Row::Reset => "Reset this view",
+            Row::Back => "Back",
+        }
+    }
+}
+
+impl Row {
+    fn help(self, view: CarView) -> &'static str {
+        match self {
+            Row::View => "The camera key changes it while you drive too.",
+            Row::Fov if view == CarView::Chase => {
+                "How much you see at once. Wider feels faster; narrower shows more ahead."
+            }
+            Row::Fov => {
+                "How much you see at once. Wider feels faster; narrower shows more ahead. The cockpit, bonnet and \
+                 bumper share it."
+            }
+            Row::Sideways => "Moves your eyes to the left or the right.",
+            Row::Height => "Moves your eyes down or up.",
+            Row::Forward => "Moves your eyes back or forward.",
+            Row::Tilt => "Looks down or up.",
+            Row::Distance => "How far behind the car you are.",
+            Row::Head => "Your head moves with the car's bumps and turns.",
+            Row::Driver => "Shows the driver's arms on the wheel.",
+            Row::CoDriver => "Shows the co-driver.",
+            Row::Wheel => "Shows the car's own steering wheel. Turn it off if yours stands in front of the screen.",
+            Row::Reset => "Puts this view back to the car's own place. The field of view and what shows stay.",
+            Row::Back => "",
         }
     }
 }
@@ -65,7 +81,7 @@ impl Row {
 /// The rows `view` has, top to bottom.
 pub fn rows(view: CarView) -> &'static [Row] {
     match view {
-        CarView::Chase => &[Row::View, Row::Fov, Row::Height, Row::Distance, Row::Reset, Row::Done],
+        CarView::Chase => &[Row::View, Row::Fov, Row::Height, Row::Distance, Row::Reset, Row::Back],
         CarView::Cockpit => &[
             Row::View,
             Row::Fov,
@@ -78,9 +94,9 @@ pub fn rows(view: CarView) -> &'static [Row] {
             Row::CoDriver,
             Row::Wheel,
             Row::Reset,
-            Row::Done,
+            Row::Back,
         ],
-        _ => &[Row::View, Row::Fov, Row::Sideways, Row::Height, Row::Forward, Row::Tilt, Row::Reset, Row::Done],
+        _ => &[Row::View, Row::Fov, Row::Sideways, Row::Height, Row::Forward, Row::Tilt, Row::Reset, Row::Back],
     }
 }
 
@@ -122,15 +138,6 @@ fn stepped(fov: f32, sign: f32) -> f32 {
     (fov.to_degrees() + sign * FOV_STEP).round().clamp(lo, hi).to_radians()
 }
 
-/// What a move on the page did.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Moved {
-    /// The view or a nudge changed: show and keep it.
-    Changed,
-    /// Done or the back: the menu's first page.
-    Left,
-}
-
 /// The page: the view shown, the car's nudges, the cockpit's choices, the fields of view and the selected row.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CameraPage {
@@ -162,48 +169,95 @@ impl CameraPage {
         rows(self.view)[self.row]
     }
 
-    /// Takes one move.
-    pub fn nav(&mut self, nav: Nav) -> Option<Moved> {
-        let n = rows(self.view).len();
-        match (nav, self.row()) {
-            (Nav::Up, _) => self.row = (self.row + n - 1) % n,
-            (Nav::Down, _) => self.row = (self.row + 1) % n,
-            (Nav::Back, _) | (Nav::Select, Row::Done) => return Some(Moved::Left),
-            (Nav::Select, Row::Reset) => return self.set(Nudge::default()),
-            (Nav::Left | Nav::Right, Row::View) => {
-                let i = self.view.index() + if nav == Nav::Right { 1 } else { CarView::ALL.len() - 1 };
-                self.view = CarView::ALL[i % CarView::ALL.len()];
-                return Some(Moved::Changed);
-            }
-            (Nav::Left | Nav::Right, Row::Head | Row::Driver | Row::CoDriver | Row::Wheel) => {
-                let on = self.choice(self.row())?;
-                *on = !*on;
-                return Some(Moved::Changed);
-            }
-            (Nav::Left | Nav::Right, Row::Fov) => {
-                let sign = if nav == Nav::Right { 1.0 } else { -1.0 };
-                let fov = self.fov.with(self.view, stepped(self.fov.of(self.view), sign));
-                return (fov != self.fov).then(|| {
-                    self.fov = fov;
-                    Moved::Changed
-                });
-            }
-            (Nav::Left | Nav::Right, row) => {
-                let sign = if nav == Nav::Right { 1.0 } else { -1.0 };
-                return self.set(changed(self.view, self.nudges[self.view.index()], row, sign));
-            }
-            (Nav::Select, _) => {}
-        }
-        None
+    /// Sets the view's nudge; whether that changed it.
+    fn set(&mut self, nudge: Nudge) -> bool {
+        std::mem::replace(&mut self.nudges[self.view.index()], nudge) != nudge
     }
 
-    /// Sets the view's nudge; changed when it differs.
-    fn set(&mut self, nudge: Nudge) -> Option<Moved> {
-        let at = &mut self.nudges[self.view.index()];
-        (*at != nudge).then(|| {
-            *at = nudge;
-            Moved::Changed
-        })
+    /// The slider of `row`: the field of view's over its range, a nudge's from the car's own place to either side.
+    fn slider(&self, row: Row) -> Slider {
+        let share = |x: f32, lo: f32, hi: f32| if hi > lo { (x - lo) / (hi - lo) } else { 0.5 };
+        let value = value(self, row);
+        if row == Row::Fov {
+            let (lo, hi) = FOV_RANGE_DEGREES.into_inner();
+            let of = |fov: Fov| share(fov.of(self.view).to_degrees(), lo, hi);
+            return Slider { share: of(self.fov), value, mark: Some(of(Fov::default())), centred: false };
+        }
+        let nudge = self.nudges[self.view.index()];
+        let number = |n: Nudge| match (self.view, row) {
+            (CarView::Chase, Row::Distance) => -n.shift.z,
+            (_, Row::Sideways) => n.shift.x,
+            (_, Row::Height) => n.shift.y,
+            (_, Row::Forward) => n.shift.z,
+            _ => n.tilt,
+        };
+        let (lo, hi) = match (self.view, row) {
+            // As far as it moves the chase, which its height and distance decide together.
+            (CarView::Chase, _) => {
+                let end = |sign: f32| {
+                    let step = |n: &Nudge| Some(changed(self.view, *n, row, sign)).filter(|next| next != n);
+                    std::iter::successors(Some(nudge), step).last().map_or(0.0, number)
+                };
+                (end(-1.0), end(1.0))
+            }
+            (_, Row::Tilt) => (-TILT_REACH, TILT_REACH),
+            _ => (-REACH, REACH),
+        };
+        Slider { share: share(number(nudge), lo, hi), value, mark: Some(share(0.0, lo, hi)), centred: true }
+    }
+}
+
+impl Page for CameraPage {
+    fn sheet(&self) -> Sheet {
+        let line = |&row: &Row| {
+            let control = match row {
+                Row::View => Control::Choice(value(self, row)),
+                Row::Head => Control::Switch(self.cockpit.head),
+                Row::Driver => Control::Switch(self.cockpit.driver),
+                Row::CoDriver => Control::Switch(self.cockpit.codriver),
+                Row::Wheel => Control::Switch(self.cockpit.wheel),
+                Row::Reset => Control::Button,
+                Row::Back => Control::Back,
+                _ => Control::Slider(self.slider(row)),
+            };
+            Line::new(row.label(), control).apart(matches!(row, Row::Head | Row::Reset))
+        };
+        Sheet {
+            title: "Camera".into(),
+            rows: rows(self.view).iter().map(line).collect(),
+            selected: self.row,
+            help: self.row().help(self.view).into(),
+            ..Sheet::default()
+        }
+    }
+
+    fn pick(&mut self, row: usize) {
+        self.row = row;
+    }
+
+    fn turn(&mut self, by: i32) -> bool {
+        let row = self.row();
+        if let Some(on) = self.choice(row) {
+            *on = !*on;
+            return true;
+        }
+        match row {
+            Row::View => {
+                let n = CarView::ALL.len();
+                self.view = CarView::ALL[(self.view.index() + if by > 0 { 1 } else { n - 1 }) % n];
+                true
+            }
+            Row::Fov => {
+                let fov = self.fov.with(self.view, stepped(self.fov.of(self.view), by as f32));
+                std::mem::replace(&mut self.fov, fov) != fov
+            }
+            _ => self.set(changed(self.view, self.nudges[self.view.index()], row, by as f32)),
+        }
+    }
+
+    /// The reset.
+    fn act(&mut self) -> bool {
+        self.set(Nudge::default())
     }
 }
 
@@ -245,7 +299,7 @@ fn signed(value: f32, decimals: usize, unit: &str) -> String {
     }
 }
 
-/// The text of `row`'s value, relative to the car's own place.
+/// The text of `row`'s value, a nudge's relative to the car's own place; none for a switch or a button.
 fn value(page: &CameraPage, row: Row) -> String {
     let Nudge { shift, tilt } = page.nudges[page.view.index()];
     let chase = page.view == CarView::Chase;
@@ -261,53 +315,16 @@ fn value(page: &CameraPage, row: Row) -> String {
         Row::Forward => signed(shift.z * 100.0, 0, " cm"),
         Row::Tilt => signed(tilt, 1, "\u{b0}"),
         Row::Fov => format!("{:.0}\u{b0}", page.fov.of(page.view).to_degrees()),
-        Row::Head | Row::Driver | Row::CoDriver | Row::Wheel => {
-            let on = page.clone().choice(row).is_some_and(|on| *on);
-            if on { "On" } else { "Off" }.into()
-        }
-        Row::Reset | Row::Done => String::new(),
+        _ => String::new(),
     }
-}
-
-/// Draws the page at the bottom of the screen, over the undimmed view.
-pub fn paint(ctx: &egui::Context, page: &CameraPage) {
-    let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("camera page")));
-    let screen = ctx.content_rect();
-    let rows = rows(page.view);
-    let size = Vec2::new(WIDTH, 62.0 + ROW * rows.len() as f32);
-    let panel = Rect::from_min_size(Pos2::new(screen.center().x - WIDTH / 2.0, screen.max.y - size.y - 16.0), size);
-    painter.rect_filled(panel, 8.0, PANEL);
-    let mut at = Pos2::new(panel.min.x + 20.0, panel.min.y + 10.0);
-    painter.text(Pos2::new(panel.center().x, at.y), Align2::CENTER_TOP, "Camera", FontId::proportional(18.0), TEXT);
-    at.y += 28.0;
-    let font = FontId::proportional(16.0);
-    for &row in rows {
-        let line = Rect::from_min_size(at, Vec2::new(WIDTH - 40.0, ROW - 4.0));
-        let selected = row == page.row();
-        if selected {
-            painter.rect_filled(line, 4.0, SELECTED);
-        }
-        painter.text(line.left_center() + Vec2::new(8.0, 0.0), Align2::LEFT_CENTER, row.label(), font.clone(), TEXT);
-        let value = value(page, row);
-        if !value.is_empty() {
-            let value = if selected { format!("<  {value}  >") } else { value };
-            painter.text(line.right_center() - Vec2::new(8.0, 0.0), Align2::RIGHT_CENTER, value, font.clone(), TEXT);
-        }
-        at.y += ROW;
-    }
-    painter.text(
-        Pos2::new(panel.center().x, panel.max.y - 8.0),
-        Align2::CENTER_BOTTOM,
-        "Up/Down choose    Left/Right change    Esc back",
-        FontId::proportional(12.0),
-        HINT,
-    );
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::menu::Moved;
     use super::*;
     use glam::Vec3;
+    use rbr_input::nav::Nav;
 
     fn page(view: CarView) -> CameraPage {
         CameraPage::new(view, Nudges::default(), Cockpit::default(), Fov::default())
@@ -324,14 +341,10 @@ mod tests {
     fn each_view_has_its_rows_and_the_view_row_cycles() {
         let mut p = page(CarView::Cockpit);
         let names = |p: &CameraPage| rows(p.view).iter().map(|&r| value(p, r)).collect::<Vec<_>>();
-        let on = ["On", "Off", "On", "On"];
-        assert_eq!(
-            names(&p),
-            [&["Cockpit", "50\u{b0}", "0 cm", "0 cm", "0 cm", "0\u{b0}"][..], &on, &["", ""]].concat()
-        );
+        assert_eq!(names(&p)[..6], ["Cockpit", "50\u{b0}", "0 cm", "0 cm", "0 cm", "0\u{b0}"]);
         to(&mut p, Row::Head);
         assert_eq!(p.nav(Nav::Left), Some(Moved::Changed));
-        assert_eq!(value(&p, Row::Head), "Off");
+        assert_eq!(p.sheet().rows[p.row].control, Control::Switch(false));
         to(&mut p, Row::Reset);
         to(&mut p, Row::Wheel);
         assert_eq!(p.nav(Nav::Right), Some(Moved::Changed));
@@ -341,17 +354,15 @@ mod tests {
         to(&mut p, Row::View);
         assert_eq!(p.nav(Nav::Left), Some(Moved::Changed));
         assert_eq!(p.view, CarView::Chase);
-        assert_eq!(rows(p.view), [Row::View, Row::Fov, Row::Height, Row::Distance, Row::Reset, Row::Done]);
+        assert_eq!(rows(p.view), [Row::View, Row::Fov, Row::Height, Row::Distance, Row::Reset, Row::Back]);
         assert_eq!(p.nav(Nav::Right), Some(Moved::Changed));
         assert_eq!(p.nav(Nav::Right), Some(Moved::Changed));
         assert_eq!(p.view, CarView::Bonnet);
-        // Up from the top wraps to Done.
+        // Up from the top wraps to Back.
         assert_eq!(p.nav(Nav::Up), None);
-        assert_eq!(p.row(), Row::Done);
+        assert_eq!(p.row(), Row::Back);
         assert_eq!(p.nav(Nav::Select), Some(Moved::Left));
         assert_eq!(page(CarView::Bumper).nav(Nav::Back), Some(Moved::Left));
-        // The select does nothing on a value.
-        assert_eq!(page(CarView::Bumper).nav(Nav::Select), None);
     }
 
     #[test]
@@ -385,6 +396,7 @@ mod tests {
         }
         assert_eq!(p.nudges[CarView::Cockpit.index()].shift.x, REACH);
         assert_eq!(p.nav(Nav::Right), None);
+        assert_eq!(p.slider(Row::Sideways).share, 1.0);
         // Reset puts this view back.
         to(&mut p, Row::Reset);
         assert_eq!(p.nav(Nav::Select), Some(Moved::Changed));
@@ -409,6 +421,11 @@ mod tests {
         assert!(max < 100, "{max}");
         let near = Settings::default().nudged(p.nudges[CarView::Chase.index()].shift).radius;
         assert!((near - Settings::RADIUS_RANGE.start()).abs() < CHASE_STEP, "{near}");
+        // Its slider reaches as far as the steps do, and slides to either end and back to the car's own place.
+        assert_eq!(p.slider(Row::Distance).share, 0.0);
+        assert!(p.slide(1.0) && p.slider(Row::Distance).share == 1.0 && p.nav(Nav::Right).is_none());
+        let mark = p.slider(Row::Distance).mark.unwrap();
+        assert!(p.slide(mark) && value(&p, Row::Distance) == "0 m", "{}", value(&p, Row::Distance));
     }
 
     #[test]

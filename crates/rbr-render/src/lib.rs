@@ -26,6 +26,7 @@ pub mod dirt;
 mod effects;
 pub mod fences;
 pub mod foliage;
+pub mod fonts;
 pub mod game_camera;
 pub mod ghost;
 pub mod glass;
