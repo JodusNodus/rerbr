@@ -210,8 +210,16 @@ pub(crate) fn ground(sig: &[u32; 24]) -> Option<crate::cabin::Wheel> {
     // Past the friction peak the tread slides over the ground by a share of its speed.
     let past = smoothstep(CABIN_SLIDE, f(GRIP_MAX)) * CABIN_SLIDE_SHARE;
     let slide = SQUEAL_RADIUS * f(SLIP_RATIO) + f(SPEED).abs() * past;
-    // Grit on tarmac and the soft ground beside the road throw far fewer stones than a gravel road.
-    let few = if sound.tarmac || sound.off_road { FEW_STONES } else { 1.0 };
+    // Tarmac is tarmac: 1.02's table mixes its gravel loop into all but the finest and cleanest for a coarser roll, and
+    // stages lay `Medium_Clean`, `Fine_Covered` and the like over whole clean roads for their grip. The soft ground
+    // beside the road throws far fewer stones than a gravel road.
+    let few = if sound.tarmac {
+        0.0
+    } else if sound.off_road {
+        FEW_STONES
+    } else {
+        1.0
+    };
     // 1.02 plays its snow roads as an eighth of snow and the rest gravel; this sound has a snow of its own.
     let snowy = sound.materials[0].0 == Material::Snow;
     Some(crate::cabin::Wheel {
@@ -512,9 +520,13 @@ mod tests {
     #[test]
     fn a_wheel_s_ground_for_the_cabin() {
         let on = |surface, grip| ground(&block(surface, grip, 3000.0, 0.0, 30.0));
-        let [gravel, tarmac, verge] = [17, 37, 113].map(|s| on(s, 0.6).unwrap());
+        let [gravel, verge] = [17, 113].map(|s| on(s, 0.6).unwrap());
         assert_eq!((gravel.loose, gravel.snow, gravel.speed, gravel.slide), (1.0, 0.0, 30.0, 0.0));
-        assert_eq!((tarmac.loose, tarmac.snow), (0.0, 0.0));
+        // Every tarmac, fine to coarse and clean to covered in 1.02's names.
+        for surface in [37, 45, 53, 65, 69, 73, 77, 81, 85] {
+            let tarmac = on(surface, 0.6).unwrap();
+            assert_eq!((tarmac.loose, tarmac.snow), (0.0, 0.0), "{surface}");
+        }
         assert_eq!(verge.loose, FEW_STONES);
         assert!((on(37, 2.0).unwrap().slide - 30.0 * CABIN_SLIDE_SHARE).abs() < 1e-4);
         assert_eq!(ground(&[0; 24]), None);
