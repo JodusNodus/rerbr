@@ -289,8 +289,8 @@ impl App {
                 ..
             } = event
             {
-                if state == ElementState::Pressed && form.controls.key(&mut form.bindings, key) {
-                    form.save();
+                if state == ElementState::Pressed {
+                    form.controls.key(&mut form.bindings, key);
                 }
                 gfx.window.request_redraw();
                 return;
@@ -299,7 +299,7 @@ impl App {
         let response = gfx.egui.on_window_event(&gfx.window, &event);
         match event {
             WindowEvent::CloseRequested => {
-                if let Some(form) = &self.form {
+                if let Some(form) = &mut self.form {
                     form.save();
                 }
                 event_loop.exit();
@@ -329,7 +329,7 @@ impl App {
                 };
                 // A confirmed change: the form saved and closed (its work stopped) before the files move.
                 if self.folder.ready() {
-                    if let Some(form) = self.form.take() {
+                    if let Some(mut form) = self.form.take() {
                         form.save();
                     }
                 }
@@ -345,20 +345,21 @@ impl App {
                     data_folder::Step::Stay => {}
                 }
                 // An update is in its place: the new launcher takes over.
-                if let Some(form) = &self.form {
-                    if let Some(launcher) = &form.update.installed {
+                if let Some(form) = &mut self.form {
+                    if let Some(launcher) = form.update.installed.take() {
                         form.save();
-                        if let Err(e) = data_folder::start(launcher) {
+                        if let Err(e) = data_folder::start(&launcher) {
                             eprintln!("launcher: {e}");
                         }
                         event_loop.exit();
                         return;
                     }
                 }
-                // A new install folder: the form is loaded again (once the viewer has closed and a car download, which
-                // goes with the form, has ended).
+                // New content: the form is saved and loaded again (once the viewer has closed and a car download, which goes
+                // with the form, has ended).
                 let idle = |f: &Form| f.child.is_none() && f.adding_running().is_none();
-                if self.form.as_ref().is_some_and(|f| f.reload && idle(f)) {
+                if let Some(form) = self.form.as_mut().filter(|f| f.reload && idle(f)) {
+                    form.save();
                     self.load(&gfx.window, gfx.device_type);
                 }
                 if delay.is_zero() {

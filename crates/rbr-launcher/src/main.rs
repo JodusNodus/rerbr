@@ -755,7 +755,7 @@ struct Form {
     adding: car_packs::Adding,
     /// The Settings page's downloads from gvrc.de: NGP and cars (`gvrc`).
     downloads: gvrc::Downloads,
-    /// Set when the sources changed: the window loads the form again.
+    /// Set when the content changed under the form: the window saves it and loads it again.
     reload: bool,
     /// Set by Settings' Change… of the files' folder: the window asks for it (`data_folder`).
     change_folder: bool,
@@ -793,6 +793,8 @@ struct Form {
     /// `rerbr --physics`: the session's physics over the saved one (never saved).
     session_physics: Option<physics::PhysicsProfile>,
     controls: ControlsPage,
+    /// The settings last written, or the ones the form opened with; none in its first frame ([`Form::save_changes`]).
+    saved: Option<settings::Settings>,
     /// Never writes the settings file (`--command`, `--screenshot`).
     read_only: bool,
 }
