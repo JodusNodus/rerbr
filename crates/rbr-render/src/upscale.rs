@@ -687,65 +687,24 @@ mod tests {
     /// A stage with one 1 m square per texture, each `side` texels and `distance` metres beside a straight
     /// driveline.
     fn squares(squares: &[(u32, f32)], driveline: bool) -> Stage {
-        use crate::stage::{Address, Draw, DrawState, Layer, Lod, Mesh, Selection, Vertex};
+        use crate::stage::{testing, DrawState, Vertex};
         let mut textures = BTreeMap::new();
         let mut meshes = Vec::new();
         for (index, &(side, distance)) in squares.iter().enumerate() {
             let key = TextureRef { set: TextureSet::Stage, index: index as u32 };
             textures
                 .insert(key, StageTexture { request: "a.dds".into(), image: Some(Image::Dds(file(side))), glow: None });
-            let corner = |x: f32, y: f32| Vertex {
-                position: [50.0 + x, 1.0 + y, distance],
-                uv0: [x, y],
-                ..bytemuck::Zeroable::zeroed()
-            };
-            let state = DrawState {
-                textures: [Some(key), None],
-                address: [Address::Wrap; 2],
-                second_texture: false,
-                alpha_ref: None,
-                mip_bias: false,
-                ground: false,
-                grass: None,
-                cull_back: false,
-                blend: false,
-                depth_test: true,
-                depth_write: true,
-                shade: None,
-                specular: None,
-                surface: None,
-            };
-            meshes.push(Mesh {
-                layer: Layer::Solid,
-                bounds: None,
-                cell: None,
-                vertices: vec![corner(0.0, 0.0), corner(1.0, 0.0), corner(1.0, 1.0), corner(0.0, 1.0)],
-                indices: vec![0, 1, 2, 0, 2, 3],
-                draws: vec![Draw { indices: 0..6, state, lod: Lod::Always }],
-                sun_cascades: true,
-            });
+            let corner =
+                |x: f32, y: f32| Vertex { position: [50.0 + x, 1.0 + y, distance], uv0: [x, y], ..Default::default() };
+            let state = DrawState { textures: [Some(key), None], ..Default::default() };
+            let corners = [corner(0.0, 0.0), corner(1.0, 0.0), corner(1.0, 1.0), corner(0.0, 1.0)];
+            meshes.push(testing::quad(corners, state));
         }
         Stage {
-            name: String::new(),
-            selection: Selection::default(),
             meshes,
-            placed: Default::default(),
-            interactive: Vec::new(),
-            texture_names: BTreeMap::new(),
             textures,
-            backlight: None,
-            start_digits: None,
-            snow_ground: false,
-            relief_grains: Default::default(),
-            grass_fx: None,
-            collision: None,
-            start: None,
-            atmosphere: Default::default(),
             driveline: if driveline { vec![glam::Vec3::ZERO, glam::Vec3::X * 100.0] } else { Vec::new() },
-            roads: None,
-            people: Vec::new(),
-            water: None,
-            report: Default::default(),
+            ..Default::default()
         }
     }
 

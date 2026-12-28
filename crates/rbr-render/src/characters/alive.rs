@@ -15,6 +15,7 @@
 
 use super::crew::SHAKE_LIMIT;
 use glam::{Quat, Vec3};
+use rbr_math::math::smooth;
 use rbr_recording::pose::CarPose;
 use std::collections::VecDeque;
 use std::f32::consts::PI;
@@ -203,12 +204,6 @@ pub struct Page {
 
 fn clamped(lean: Vec3) -> Vec3 {
     lean.clamp(Vec3::splat(-SHAKE_LIMIT), Vec3::splat(SHAKE_LIMIT))
-}
-
-/// 0 to 1 smoothly over `x` 0 to 1.
-pub fn smooth(x: f32) -> f32 {
-    let x = x.clamp(0.0, 1.0);
-    x * x * (3.0 - 2.0 * x)
 }
 
 /// How far the lids of person `who` are down at `time`, 0 to 1: a blink of a sixth of a second every 2 to 5 s.

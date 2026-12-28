@@ -20,8 +20,7 @@ struct Params {
 @group(0) @binding(2) var<storage, read> maps: array<i32>;
 @group(0) @binding(3) var depth: texture_depth_2d_array;
 @group(0) @binding(4) var depth_sampler: sampler_comparison;
-// The vertex buffer, as words (`stage::Vertex`: 22 a vertex, the normal from 10, the occlusion at 16, the sky's
-// direction at 17).
+// The vertex buffer, as words (`vertex_words.wgsl`; the occlusion at 16, the sky's direction at 17).
 @group(0) @binding(5) var<storage, read_write> vertices: array<u32>;
 // Each vertex's seen weight times the direction, and the seen weight; and its total weight.
 @group(0) @binding(6) var<storage, read_write> sums: array<vec4<f32>>;
@@ -29,19 +28,8 @@ struct Params {
 // 1 for the backdrop's vertices.
 @group(0) @binding(8) var<storage, read> backdrop: array<u32>;
 
-const STRIDE: u32 = 22u;
-const NORMAL: u32 = 10u;
 const OCCLUSION: u32 = 16u;
 const SKY_DIR: u32 = 17u;
-
-fn word(at: u32) -> f32 {
-    return bitcast<f32>(vertices[at]);
-}
-
-fn normal_of(base: u32) -> vec3<f32> {
-    let n = vec3<f32>(word(base + NORMAL), word(base + NORMAL + 1u), word(base + NORMAL + 2u));
-    return select(vec3<f32>(0.0, 1.0, 0.0), normalize(n), dot(n, n) > 1e-8);
-}
 
 // `d` octahedral about y in two snorms, never 0 (none).
 fn packed_direction(d: vec3<f32>) -> u32 {

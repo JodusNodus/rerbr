@@ -19,6 +19,7 @@
 
 use rbr_formats::exe_data;
 use rbr_formats::world_tables::ROAD_SURFACES;
+use rbr_math::math::smoothstep;
 
 use crate::voice::{Command, Material, Shot, WheelLoop};
 
@@ -132,11 +133,6 @@ const LOOSE_PITCH: f32 = 0.78;
 const WATER_PITCH: [f32; 2] = [0.85, 1.1];
 const WATER_PITCH_TOP: f32 = 40.0;
 const DEEP_PITCH: f32 = 0.85;
-
-fn smoothstep([from, to]: [f32; 2], x: f32) -> f32 {
-    let t = ((x - from) / (to - from)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
-}
 
 /// A puddle's swish pitch in `water` at wheel speed `speed`, lower the deeper (ours, [`Water`]).
 fn water_pitch(water: &Water, speed: f32) -> f32 {

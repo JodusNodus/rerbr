@@ -2,8 +2,8 @@
 //! snow powder) and a drop (water, drawn streaked along its motion), each white, the pool's colour tinting it. RGBA,
 //! [`SIZE`] square, straight alpha.
 
-use super::ground::smoothstep;
 use crate::particles::gpu::SPRITE_SIZE as SIZE;
+use rbr_math::math::smoothstep;
 
 /// The sprite ids the pools name.
 pub const PUFF: u32 = 0x1000;

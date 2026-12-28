@@ -5,6 +5,7 @@ use super::pipelines::{Pipe, PipelineKey};
 use super::textures::BindKey;
 use super::Renderer;
 use crate::coords::{interactive_pose_matrix, physics_pose_to_stage};
+use crate::gpu_util;
 use crate::stage::{Bounds, InteractivePose, Layer, Lod, Mesh, Vertex};
 use crate::visibility;
 use bytemuck::cast_slice;
@@ -38,8 +39,6 @@ pub(super) struct GpuMesh {
     /// One of the car's or its crew's meshes ([`Renderer::set_car`]): the car's own shadow map covers them, so the
     /// sun's cascades leave them out.
     pub(super) car: bool,
-    /// A sky dome over the stage ([`crate::sky_dome`]): drawn, but no caster (and left out under `Enhance::sky`).
-    pub(super) sky_dome: bool,
     /// For the backdrop's meshes (sky faces, which have no `bounds`: the views draw them at the far
     /// plane), the centre and half extents of their vertices, by which the views and the sun's maps cull them.
     pub(super) backdrop_bounds: Option<(Vec3, Vec3)>,
@@ -60,16 +59,31 @@ pub(super) struct GpuMesh {
     pub(super) far: bool,
 }
 
-/// [`GpuMesh::shade`], [`GpuMesh::close`] and [`GpuMesh::far`] over `draws`.
-pub(super) fn mesh_flags(draws: &[GpuDraw]) -> (bool, bool, bool) {
-    (
-        draws.iter().any(|draw| draw.bind.shade.is_some()),
-        draws.iter().all(|draw| draw.lod == Lod::Close),
-        draws.iter().any(|draw| draw.lod == Lod::Far),
-    )
-}
-
 impl GpuMesh {
+    /// A visible mesh of `draws` at `slot`, a still one of the stage's without bounds.
+    pub(super) fn new(layer: Layer, slot: MeshSlot, draws: Vec<GpuDraw>) -> GpuMesh {
+        GpuMesh {
+            bounds: None,
+            cell: None,
+            visible: true,
+            outside: None,
+            layer,
+            slot,
+            interactive: None,
+            in_car: None,
+            part: 0,
+            car: false,
+            backdrop_bounds: None,
+            cull_bounds: None,
+            sun_cascades: true,
+            instances: None,
+            shade: draws.iter().any(|draw| draw.bind.shade.is_some()),
+            close: draws.iter().all(|draw| draw.lod == Lod::Close),
+            far: draws.iter().any(|draw| draw.lod == Lod::Far),
+            draws,
+        }
+    }
+
     /// Its draws' instance index (`placed` in `shader.wgsl`): bit 0 set when kept in the car's model space, and above
     /// bit 1 its part's slot plus 1 ([`GpuMesh::part`]).
     pub(super) fn instance(&self) -> u32 {
@@ -518,12 +532,7 @@ impl Renderer {
         let size = size_of::<Vertex>() as u64;
         let mut encoder =
             self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("grass light") });
-        let readback = self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("grass light"),
-            size: (part.end - part.start).max(1) * size,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
+        let readback = gpu_util::readback_buffer(&self.device, "grass light", (part.end - part.start).max(1) * size);
         for (gpu, (span, first)) in read {
             let (low, high) = (part.start.max(*first), part.end.min(first + span.len() as u64));
             if low >= high {
@@ -535,14 +544,9 @@ impl Renderer {
             encoder.copy_buffer_to_buffer(vertices, source, &readback, (low - part.start) * size, (high - low) * size);
         }
         self.queue.submit([encoder.finish()]);
-        let (sender, receiver) = std::sync::mpsc::channel();
-        readback.slice(..).map_async(wgpu::MapMode::Read, move |result| {
-            let _ = sender.send(result);
-        });
-        self.device.poll(wgpu::PollType::wait_indefinitely()).ok().and_then(|_| receiver.recv().ok()?.ok())?;
-        let vertices = bytemuck::pod_collect_to_vec(&readback.slice(..).get_mapped_range().expect("mapped above"));
-        readback.unmap();
-        Some(vertices)
+        gpu_util::read_buffer(&self.device, &readback, bytemuck::pod_collect_to_vec)
+            .inspect_err(|e| eprintln!("the grass's light: {e}"))
+            .ok()
     }
 
     /// The frames from now on hold every grass tile in reach, waiting for the worker's: for a screenshot, which is one

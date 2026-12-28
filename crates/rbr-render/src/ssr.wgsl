@@ -216,7 +216,7 @@ fn reflect_ray(r: Reflector, pixel: vec2<f32>) -> vec4<f32> {
         // rays' trust), the frame here plus the hits less the cube takes the cube's share out and the hits' in. At most
         // what the frame holds is taken out (the fog, not known here, takes some of the cube's share).
         let under = textureSampleLevel(scene_colour, reflection_sampler, on_screen(r.world).xy, 0.0).rgb;
-        let cube = graded(coat_mirrored(mirrored, COAT_ROUGHNESS));
+        let cube = to_linear(coat_mirrored(mirrored, COAT_ROUGHNESS));
         let held = under / max(cube * sum.a, vec3<f32>(1e-6));
         let seen = min(min(held.r, min(held.g, held.b)), 1.0);
         return vec4<f32>(under + (reflection - cube) * seen, sum.a);
@@ -383,9 +383,8 @@ fn fs_resolve(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> 
         if (own.a > 0.0 && theirs.a > 0.0) {
             // The brightness alone, within the texels' own range: a rebuilt hit on something they did not see (a dark
             // gap, a lamp) otherwise showed as a lone dark or coloured pixel.
-            let luma = vec3<f32>(0.2126, 0.7152, 0.0722);
-            let was = dot(reflection, luma);
-            let now = clamp(was + dot(own.rgb - theirs.rgb, luma), max(dot(low, luma), was * DARKEST), dot(high, luma));
+            let was = luminance(reflection);
+            let now = clamp(was + luminance(own.rgb - theirs.rgb), max(luminance(low), was * DARKEST), luminance(high));
             reflection *= now / max(was, 1e-4);
         }
     }

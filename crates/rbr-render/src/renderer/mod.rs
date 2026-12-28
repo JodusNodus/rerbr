@@ -52,6 +52,7 @@ mod uniforms;
 mod views;
 mod water_map;
 
+pub use crate::gpu_util::read_texture;
 pub use cloud_volume::survey::CloudSurvey;
 pub use enhance::{AntiAliasing, CockpitLighting, DebugView, Detail, Enhance, ReflectionScale, Reflections};
 pub use frame::FrameStats;
@@ -62,7 +63,7 @@ use meshes::{GpuMesh, MeshBuffers};
 pub use offscreen::ReadbackError;
 use pipelines::Context;
 pub(crate) use pipelines::{cutout, placed_layout, texture_entry, vertex_layout, SHADER, TEXTURE};
-pub(crate) use reflection::BLIT as BLIT_SHADER;
+pub(crate) use reflection::BLIT;
 use reflection::{Reflection, ScreenReflection};
 pub use skinning::{SkinVertex, NO_BONE};
 use sun_mask::SunMask;

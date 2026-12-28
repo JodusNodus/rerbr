@@ -540,7 +540,7 @@ fn cs_light(@builtin(local_invocation_index) index: u32) {
             let azimuth = acos(clamp(dot(normalize(d.xz + vec2<f32>(1e-6, 0.0)), flat_sun), -1.0, 1.0));
             let v = 0.5 + 0.5 * sqrt(asin(d.y) / (0.5 * PI));
             let l = textureSampleLevel(skyview_lut, lut_sampler, vec2<f32>(azimuth / PI, v), 0.0).rgb;
-            up += dot(l, vec3<f32>(0.2126, 0.7152, 0.0722)) * d.y;
+            up += luminance(l) * d.y;
         }
     }
     clear_up[index] = up * 4.0 * PI / f32(SAMPLES);
@@ -559,7 +559,7 @@ fn cs_light(@builtin(local_invocation_index) index: u32) {
             direct = sky.moon.rgb / SUN_LUX;
             up = sky.moon.w;
         }
-        light_out.scale.w = sum + dot(direct, LUMA) * up * sky.shape.z;
+        light_out.scale.w = sum + luminance(direct) * up * sky.shape.z;
     }
     storageBarrier();
     workgroupBarrier();
@@ -583,7 +583,7 @@ fn cs_light(@builtin(local_invocation_index) index: u32) {
     for (var c = 0; c < 9; c++) {
         e_up += sh[c].rgb * b[c];
     }
-    let up_luminance = max(dot(e_up, vec3<f32>(0.2126, 0.7152, 0.0722)), 1e-9);
+    let up_luminance = max(luminance(e_up), 1e-9);
     for (var c = 0; c < 9; c++) {
         light_out.sh[c] = sh[c] / up_luminance;
         light_out.sky_sh[c] = sky_sh[c] / up_luminance;
@@ -621,7 +621,7 @@ fn cs_light(@builtin(local_invocation_index) index: u32) {
 // the eye goes the CIECAM02 degree of adaptation `D` of the way to the open ground's light's colour as it changes (for
 // an adapting luminance of a fifth of the mean light's, an average surround: 0.82 at night to 1 in daylight), less of
 // the way to a warm light (`WARM_RATIO`).
-const LUMA: vec3<f32> = vec3<f32>(0.2126, 0.7152, 0.0722);
+
 // The sun's illuminance above the air, lux (Janiczek and DeYoung 1987).
 const SUN_LUX: f32 = 133775.0;
 // Under a clear sky with the sun 55 degrees up, in the tables' units: up-facing ground's light, and the mean light.
@@ -657,13 +657,13 @@ fn day_light(e_sky: vec3<f32>, e_mean: vec3<f32>, sun: vec3<f32>) -> array<vec4<
         sun_light = vec3<f32>(0.0);
     }
     let open_light = sky_light + sun_light * up;
-    let open = max(dot(open_light, LUMA), 1e-9);
-    let mean = max(dot(sky_light, LUMA) + dot(sun_light, LUMA) * (1.0 + up) * 0.25, 1e-9);
+    let open = max(luminance(open_light), 1e-9);
+    let mean = max(luminance(sky_light) + luminance(sun_light) * (1.0 + up) * 0.25, 1e-9);
     let adapting = 0.2 * mean * SUN_LUX / PI;
     let warm = smoothstep(WARM_RATIO.x, WARM_RATIO.y, open_light.r / max(open_light.b, 1e-9) / (WHITE.r / WHITE.b));
     let d = (1.0 - exp((-adapting - 42.0) / 92.0) / 3.6) * mix(1.0, WARM_D, warm);
     var balance = pow(WHITE, vec3<f32>(d - 1.0)) * pow(max(open_light / open, vec3<f32>(1e-3)), vec3<f32>(-d));
-    balance /= dot(open_light / open * balance, LUMA);
+    balance /= luminance(open_light / open * balance);
     light_out.balance = vec4<f32>(balance, 0.0);
     // The gain from the tables' units (irradiance) to the renderer's (a white face's pre-exposed luminance), and the
     // pre-exposure (renderer units per cd/m2).
@@ -671,7 +671,7 @@ fn day_light(e_sky: vec3<f32>, e_mean: vec3<f32>, sun: vec3<f32>) -> array<vec4<
     let gain = pre * SUN_LUX / PI;
     var shade = sky_light * balance * gain;
     if (sky.level.z > 0.0) {
-        shade = mix(shade, vec3<f32>(dot(shade, LUMA)), sky.level.z);
+        shade = mix(shade, vec3<f32>(luminance(shade)), sky.level.z);
     }
     shade *= sky.level.w;
     var sun_out = sun_light * balance * gain;

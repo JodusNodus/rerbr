@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::atmosphere::{Clouds, Rain};
+use crate::gpu_util;
 use std::fmt::Write;
 
 /// The distances the fit reads, metres.
@@ -15,6 +16,7 @@ const SCALES: [f32; 19] =
 /// The sun's elevations, degrees: from a high day to a golden hour's.
 const SUNS: [f32; 5] = [60.0, 35.0, 20.0, 10.0, 5.0];
 
+/// A half float's value, a NaN as an infinity.
 fn half(bits: u16) -> f32 {
     let (sign, exponent, mantissa) = (bits >> 15, (bits >> 10) & 31, f32::from(bits & 1023));
     let value = match exponent {
@@ -29,28 +31,10 @@ fn half(bits: u16) -> f32 {
     }
 }
 
-/// The aerial table (`AERIAL_SIZE` cubed, Rgba16Float) read back.
-fn read_aerial(gpu: &crate::renderer::Gpu, table: &wgpu::TextureView) -> Vec<[f32; 4]> {
-    let n = AERIAL_SIZE;
-    let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("aerial readback"),
-        size: u64::from(256 * n * n),
-        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
-    let mut encoder = gpu.device.create_command_encoder(&Default::default());
-    encoder.copy_texture_to_buffer(
-        table.texture().as_image_copy(),
-        wgpu::TexelCopyBufferInfo {
-            buffer: &buffer,
-            layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(256), rows_per_image: Some(n) },
-        },
-        wgpu::Extent3d { width: n, height: n, depth_or_array_layers: n },
-    );
-    gpu.queue.submit([encoder.finish()]);
-    buffer.slice(..).map_async(wgpu::MapMode::Read, |_| {});
-    gpu.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-    let data = buffer.slice(..).get_mapped_range().unwrap();
+/// A table (Rgba16Float) read back.
+fn read_table(gpu: &crate::renderer::Gpu, table: &wgpu::TextureView) -> Vec<[f32; 4]> {
+    let encoder = gpu.device.create_command_encoder(&Default::default());
+    let data = gpu_util::read_texture(&gpu.device, &gpu.queue, encoder, table.texture()).unwrap();
     data.chunks_exact(8).map(|t| std::array::from_fn(|i| half(u16::from_le_bytes([t[2 * i], t[2 * i + 1]])))).collect()
 }
 
@@ -91,7 +75,7 @@ fn the_aerial_table_is_finite() {
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
         sky.update(&gpu.queue, &mut encoder, &uniform);
         gpu.queue.submit([encoder.finish()]);
-        let broken = read_aerial(&gpu, &sky.aerial).iter().flatten().filter(|c| !c.is_finite()).count();
+        let broken = read_table(&gpu, &sky.aerial).iter().flatten().filter(|c| !c.is_finite()).count();
         assert_eq!(broken, 0, "the sun at {elevation} degrees");
     }
 }
@@ -125,7 +109,7 @@ fn air_fit_probe() {
                 let mut encoder = gpu.device.create_command_encoder(&Default::default());
                 sky.update(&gpu.queue, &mut encoder, &uniform);
                 gpu.queue.submit([encoder.finish()]);
-                let table = read_aerial(&gpu, &sky.aerial);
+                let table = read_table(&gpu, &sky.aerial);
                 for (side, u) in [("sun", 0.0), ("anti", 1.0)] {
                     for d in DISTANCES {
                         let w = (d * 0.001 / AERIAL_REACH).clamp(0.0, 1.0).sqrt();
@@ -178,7 +162,7 @@ fn volume_seam_probe() {
             let mut encoder = gpu.device.create_command_encoder(&Default::default());
             sky.update(&gpu.queue, &mut encoder, &uniform);
             gpu.queue.submit([encoder.finish()]);
-            let table = read_aerial(&gpu, &sky.aerial);
+            let table = read_table(&gpu, &sky.aerial);
             let [e, h] = air_extinction(&atmosphere);
             let altitude = e[3];
             let sigma = (0..3).map(|k| e[k] * (-altitude / h[k]).exp()).sum::<f32>() * 1e-3;
@@ -206,31 +190,6 @@ fn volume_seam_probe() {
     std::fs::write(path, csv).unwrap();
 }
 
-/// The shown sky view (`SKY_VIEW_SIZE`, Rgba16Float) read back.
-fn read_shown(gpu: &crate::renderer::Gpu, sky: &SkyLight) -> Vec<[f32; 4]> {
-    let (w, h) = SKY_VIEW_SIZE;
-    let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("shown readback"),
-        size: u64::from(w * 8 * h),
-        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
-    let mut encoder = gpu.device.create_command_encoder(&Default::default());
-    encoder.copy_texture_to_buffer(
-        sky.sky_view.texture().as_image_copy(),
-        wgpu::TexelCopyBufferInfo {
-            buffer: &buffer,
-            layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 8), rows_per_image: Some(h) },
-        },
-        wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
-    );
-    gpu.queue.submit([encoder.finish()]);
-    buffer.slice(..).map_async(wgpu::MapMode::Read, |_| {});
-    gpu.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-    let data = buffer.slice(..).get_mapped_range().unwrap();
-    data.chunks_exact(8).map(|t| std::array::from_fn(|i| half(u16::from_le_bytes([t[2 * i], t[2 * i + 1]])))).collect()
-}
-
 /// The fog's sun lobe against the horizon's sky (`RBR_FOG_LOBE=/tmp/lobe.txt`): along a ray `elevation` radians up
 /// toward and away from the sun, the sky's horizon light, the sun's, and the lobe's in-scatter source by the old
 /// display-fitted forms and the normalised Henyey-Greenstein form. Prints luminance and colour.
@@ -254,7 +213,7 @@ fn fog_lobe_probe() {
     sky.update(&gpu.queue, &mut encoder, &uniform);
     gpu.queue.submit([encoder.finish()]);
     let day = sky.day(&gpu.device).unwrap();
-    let shown = read_shown(&gpu, &sky);
+    let shown = read_table(&gpu, &sky.sky_view);
     let (w, h) = SKY_VIEW_SIZE;
     let read = |u: f32, v: f32| -> Vec3 {
         let x = (u * w as f32 - 0.5).clamp(0.0, w as f32 - 1.0);
@@ -344,8 +303,8 @@ fn aerial_shade_keeps_indirect_light_and_extinction() {
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
         sky.update(&gpu.queue, &mut encoder, &sky_uniform(&atmosphere).unwrap());
         gpu.queue.submit([encoder.finish()]);
-        let full = read_aerial(&gpu, &sky.aerial);
-        let shade = read_aerial(&gpu, &sky.aerial_shade);
+        let full = read_table(&gpu, &sky.aerial);
+        let shade = read_table(&gpu, &sky.aerial_shade);
         for (lit, dark) in full.iter().zip(&shade) {
             assert_eq!(lit[3], dark[3]);
             assert!((0..3).all(|c| dark[c] >= 0.0 && dark[c] <= lit[c] + 1e-5), "{lit:?} {dark:?}");

@@ -1,5 +1,5 @@
 // HDR post pass (renderer addition, `post.rs`; not the game's look). The scene arrives as linear colour in a float
-// target (`graded` in `shader.wgsl`). A glare chain halves it (`fs_glare_first`, `fs_glare_down`, the 13-tap filter of
+// target (`to_linear` in `colour.wgsl`). A glare chain halves it (`fs_glare_first`, `fs_glare_down`, the 13-tap filter of
 // Jimenez 2014, each level weighted by a camera's diffraction) and adds the levels back up (`fs_glare_up`, a 3x3 tent);
 // `cs_histogram` bins the scene's light and `cs_meter` sets the exposure from the histogram, eased over time as an eye
 // adapts; `fs_composite` adds the glare, exposes, and applies the tone mapping (`tone_curve`; sharpening first
@@ -366,7 +366,7 @@ fn finish(rgb: vec3<f32>, saturation: f32, d: Display) -> vec3<f32> {
     let own = (high - min(rgb.r, min(rgb.g, rgb.b))) / max(high, 1e-4);
     let gain = mix(VIBRANCE * (1.0 - own), DESATURATE * (VIBRANCE_MAX - own), smoothstep(-0.1, 0.1, own - VIBRANCE_MAX));
     let c = srgb(clamp(mix(vec3<f32>(grey), rgb, 1.0 + gain), vec3<f32>(0.0), vec3<f32>(d.headroom)));
-    let luma = dot(c, vec3<f32>(0.299, 0.587, 0.114));
+    let luma = dot(c, LUMA_601);
     return clamp(mix(vec3<f32>(luma), c, saturation), vec3<f32>(0.0), vec3<f32>(d.top));
 }
 
@@ -382,7 +382,7 @@ fn tone_curve(linear: vec3<f32>, saturation: f32, d: Display) -> vec3<f32> {
         let held = smoothstep(HUE_BLEND.x, HUE_BLEND.y, max(x.r, max(x.g, x.b)) / knee);
         if (held > 0.0) {
             let kept = finish(mix(rgb, hue_held(x, rgb, d), held), saturation, d);
-            let luma = dot(kept, vec3<f32>(0.299, 0.587, 0.114));
+            let luma = dot(kept, LUMA_601);
             let over = max(kept.r, max(kept.g, kept.b)) - luma;
             let room = max(shown.r, max(shown.g, shown.b)) - luma;
             shown = luma + (kept - luma) * select(1.0, clamp(room / over, 0.0, 1.0), over > room);
@@ -400,10 +400,6 @@ struct Out {
 fn vs_full(@builtin(vertex_index) index: u32) -> Out {
     let uv = vec2<f32>(f32((index << 1u) & 2u), f32(index & 2u));
     return Out(vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.0, 1.0), uv);
-}
-
-fn luminance(c: vec3<f32>) -> f32 {
-    return dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
 }
 
 // The glare's F-number (`GLARE_SHUTTER`).
@@ -675,30 +671,10 @@ fn volume_depth(uv: vec2<f32>, depth: f32) -> f32 {
     return distance(clip.xyz / clip.w, meter.eye.xyz);
 }
 
-// The froxel volume's range, slices and slice mapping (`volumetrics::grid`; `the_range_matches_the_shader` holds the
-// pairing, with `volume.wgsl`'s and the soft particles' copies).
-const VOLUME_NEAR: f32 = 0.5;
-const VOLUME_FAR: f32 = 800.0;
-const VOLUME_SLICES: u32 = 64u;
 // Nothing nearer than this marches, metres: the cabin's liner, frames and glass, with a margin past the
 // windscreen (the bonnet's own metre or two of haze is invisible anyway). The analytic fog ramps in over the
 // weather's near range for the same reason; a depth threshold flip-flops on the pillars.
 const CABIN_MARGIN: f32 = 3.0;
-
-// The volume's slice coordinate (0 to 1 over the slices) of a view distance `d`: the jittered middle the light
-// pass sampled, unjittered here (the jitter averages out in the history and is below the fog's frequency). As the
-// soft particles' (`volume_slice` in `particles.wgsl`).
-fn volume_slice(d: f32) -> f32 {
-    let span = log(VOLUME_FAR / VOLUME_NEAR);
-    return clamp(log(max(d, VOLUME_NEAR) / VOLUME_NEAR) / span, 0.0, 1.0);
-}
-
-// The lit map's depth coordinate of the slice coordinate `s`: the air's half or the volume's own (`volume_half` in
-// `volume.wgsl`).
-fn volume_half(s: f32, own: bool) -> f32 {
-    let c = clamp(s * f32(VOLUME_SLICES), 0.5, f32(VOLUME_SLICES) - 0.5) / f32(VOLUME_SLICES);
-    return 0.5 * (c + select(0.0, 1.0, own));
-}
 
 // The march's result: the in-scattered light (linear: the air's, the dust's and the lamps') and the transmittance.
 struct Fog {

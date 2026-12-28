@@ -16,8 +16,9 @@
 
 use glam::Vec3;
 
-pub(crate) const SHADER: &str = include_str!("bounce.wgsl");
-pub(crate) const SURFACE_SHADER: &str = concat!(include_str!("bounce_surface.wgsl"), include_str!("albedo.wgsl"));
+pub(crate) const SHADER: &str = concat!(include_str!("bounce.wgsl"), include_str!("vertex_words.wgsl"));
+pub(crate) const SURFACE_SHADER: &str =
+    concat!(include_str!("bounce_surface.wgsl"), include_str!("albedo.wgsl"), include_str!("colour.wgsl"));
 #[cfg(test)]
 crate::shader_check::wgsl_builds!(the_bounce_shader_builds, SHADER);
 #[cfg(test)]
@@ -55,8 +56,6 @@ mod tests {
     #[test]
     fn the_bakes_step_the_vertex_buffer_by_a_vertex() {
         let words = std::mem::size_of::<crate::stage::Vertex>() / 4;
-        for shader in [SHADER, crate::sky_occlusion::SHADER] {
-            assert_eq!(crate::shader_check::wgsl_const(shader, "STRIDE"), words as f64, "STRIDE is not {words} words");
-        }
+        assert_eq!(crate::shader_check::wgsl_const(SHADER, "STRIDE"), words as f64, "STRIDE is not {words} words");
     }
 }

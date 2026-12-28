@@ -5,7 +5,7 @@
 //! it stands at for the stage's bilateral upsample.
 
 use super::pipelines::{texture_entry, Context, TEXTURE};
-use crate::gpu_util::{self, UNIFORM};
+use crate::gpu_util::{self, CLEAR, UNIFORM};
 use bytemuck::{bytes_of, Pod, Zeroable};
 use glam::{DMat4, Mat4};
 use std::cell::Cell;
@@ -151,12 +151,12 @@ impl Gtao {
         queue.write_buffer(&self.uniform, 0, bytes_of(&run));
         let targets = &self.targets;
         let groups = [[frame, &targets.history.groups[0], depth], [frame, &targets.history.groups[1], depth]];
-        gpu_util::full_screen_pass(encoder, "gtao", &targets.raw, gpu_util::CLEAR, &self.raw_pipeline, &groups[0]);
+        gpu_util::full_screen_pass(encoder, "gtao", &targets.raw, CLEAR, &self.raw_pipeline, &groups[0]);
         gpu_util::full_screen_pass(
             encoder,
             "gtao resolve",
             &targets.contact_view,
-            gpu_util::CLEAR,
+            CLEAR,
             &self.resolve_pipeline,
             &groups[1],
         );

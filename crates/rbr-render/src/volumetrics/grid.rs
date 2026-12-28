@@ -1,12 +1,13 @@
-//! The froxel grid's shape and the slice-to-depth mapping, shared by the CPU and the shaders (`volume.wgsl`'s
-//! `slice_depth` and `slice_span` copy these; [`crate::shader_check::wgsl_const`] ties the range to this module).
+//! The froxel grid's shape and the slice-to-depth mapping, shared by the CPU and the shaders (the range is
+//! `froxels.wgsl`'s, tied to this module by [`crate::shader_check::wgsl_const`]; `volume.wgsl`'s `slice_depth` and
+//! `slice_span` copy the functions).
 
 /// The volume's range, metres: from beside the eye out to where the analytic fog takes over. 800 m covers the dust
 /// hanging along the road and in earlier hairpins, the sun's shafts through trees (the glow reads 350 m out) and the
 /// fog rolling in, while the far land and the sky stay analytic. Beyond it the height fog's far part continues, so
 /// there is no seam (the near part is cut in `height_fogged` when the volume runs; `notes/renderer.md`).
 ///
-/// `NEAR` and the mapping below are the CPU twins of the shader's (`volume.wgsl`, `sky_lut.wgsl`), kept for the
+/// `NEAR` and the mapping below are the CPU twins of the shader's (`froxels.wgsl`, `volume.wgsl`), kept for the
 /// tests: the GPU runs them, the CPU only checks their pairing ([`the_range_matches_the_shader`],
 /// [`the_partition_at_the_range_has_no_seam`]).
 #[cfg(test)]
@@ -142,14 +143,5 @@ mod tests {
         assert_eq!(crate::shader_check::wgsl_const(super::super::SHADER, "VOLUME_SLICES"), SLICES as f64);
         // The storage holds every blob; the tiles only index the nearest few of each tile.
         assert!(super::super::TILES.0 * super::super::TILES.1 * super::super::TILE_BLOBS <= super::super::MAX_BLOBS);
-        // The soft particles and the composite march the same slices.
-        assert_eq!(crate::shader_check::wgsl_const(crate::effects::HEADER, "VOLUME_FAR"), FAR as f64);
-        assert_eq!(crate::shader_check::wgsl_const(crate::effects::HEADER, "VOLUME_NEAR"), NEAR as f64);
-        assert_eq!(crate::shader_check::wgsl_const(crate::effects::HEADER, "VOLUME_SLICES"), SLICES as f64);
-        assert_eq!(crate::shader_check::wgsl_const(crate::post::SHADER, "VOLUME_FAR"), FAR as f64);
-        assert_eq!(crate::shader_check::wgsl_const(crate::post::SHADER, "VOLUME_NEAR"), NEAR as f64);
-        assert_eq!(crate::shader_check::wgsl_const(crate::post::SHADER, "VOLUME_SLICES"), SLICES as f64);
-        // The shader keeps the analytic fog past the same range.
-        assert_eq!(crate::shader_check::wgsl_const(crate::renderer::SHADER, "VOLUME_FAR"), FAR as f64);
     }
 }

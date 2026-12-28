@@ -7,6 +7,7 @@ use wgpu::util::DeviceExt;
 use crate::gpu_util::{self, CLEAR, FILTERING, STORAGE, UNIFORM};
 use crate::renderer::{depth_binding, texture_entry, TEXTURE};
 use crate::skylight::NIGHT_PRE_EXPOSURE;
+use rbr_math::math::smoothstep;
 
 /// The float format of the scene and every target drawn before the post pass.
 pub(crate) const SCENE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
@@ -19,7 +20,12 @@ const TAA_SHARPEN: f32 = 1.0;
 /// A stage's colour look-up table (`Atmosphere::grade`): its nodes, green by red by blue (`graded` in `post.wgsl`), RGBA8.
 pub(crate) const GRADE_BYTES: usize = 32 * 16 * 16 * 4;
 
-pub(crate) const SHADER: &str = concat!(include_str!("post.wgsl"), include_str!("volume_shadow.wgsl"));
+const SHADER: &str = concat!(
+    include_str!("post.wgsl"),
+    include_str!("volume_shadow.wgsl"),
+    include_str!("froxels.wgsl"),
+    include_str!("colour.wgsl")
+);
 #[cfg(test)]
 crate::shader_check::wgsl_builds!(the_post_shader_builds, SHADER);
 
@@ -214,8 +220,7 @@ pub(crate) const SNOW_EXPOSURE: f32 = crate::skylight::SNOW_KEY;
 /// [level](crate::skylight::DayLight::level): all of them by day, none once the level has halved in twilight (the
 /// mean white face at about 5 cd/m2), where the car's lamps light the scene and the night's own exposure stands.
 pub(crate) fn daylight(level: f32) -> f32 {
-    let t = ((level - 0.5) / 0.5).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
+    smoothstep([0.5, 1.0], level)
 }
 
 /// The post pass's [`Conditions`] for `atmosphere`: the exposure lower by [`WET_EXPOSURE`] times the
@@ -285,23 +290,9 @@ impl Post {
                 texture_entry(0, TEXTURE),
                 texture_entry(1, STORAGE),
                 texture_entry(3, depth_binding()),
-                texture_entry(
-                    5,
-                    wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D3,
-                        multisampled: false,
-                    },
-                ),
+                texture_entry(5, gpu_util::sampled(wgpu::TextureViewDimension::D3)),
                 // The froxel volume's lit froxels (with the volume), marched to the frame's depth here.
-                texture_entry(
-                    7,
-                    wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D3,
-                        multisampled: false,
-                    },
-                ),
+                texture_entry(7, gpu_util::sampled(wgpu::TextureViewDimension::D3)),
                 texture_entry(4, UNIFORM),
             ],
         });
@@ -355,9 +346,7 @@ impl Post {
         // The volume's fog is marched into the scene first (`fs_pre_fog`), and the composite runs over the fogged scene.
         let pre_fog = pipeline("fs_pre_fog", &[&source_layout, &composite_layout], SCENE_FORMAT.into(), &[]);
         let meter = ["cs_histogram", "cs_meter"].map(|entry| gpu_util::compute_pipeline(device, entry, &shader, entry));
-        let buffer = |label, size, usage| {
-            device.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size, usage, mapped_at_creation: false })
-        };
+        let buffer = |label, size, usage| gpu_util::buffer(device, label, size, usage);
         let exposure = buffer("exposure", 32, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC);
         let histogram = buffer("histogram", METER_SLOTS * 4, wgpu::BufferUsages::STORAGE);
         let meter_settings = gpu_util::uniform_buffer(device, "meter", size_of::<Meter>());

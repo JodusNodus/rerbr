@@ -12,12 +12,6 @@ struct View {
 
 @group(0) @binding(0) var<uniform> view: View;
 
-// The target holds linear colour, which the post pass tone-maps, so display colour is linearised as `graded` in
-// `shader.wgsl` does.
-fn linear(colour: vec3<f32>) -> vec3<f32> {
-    return pow(max(colour, vec3<f32>(0.0)), vec3<f32>(2.2));
-}
-
 struct VertexIn {
     @location(0) pos: vec3<f32>,
     @location(1) uv: vec2<f32>,

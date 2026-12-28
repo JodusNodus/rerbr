@@ -10,8 +10,8 @@
 
 use crate::renderer::{mesh_bounds, Renderer};
 use crate::stage::{
-    Address, Bounds, Draw, DrawState, FaceRole, Image, Layer, Lod, Mesh, Shade, Stage, StageTexture, TextureRef,
-    TextureSet, Vertex,
+    Address, Bounds, Draw, DrawState, FaceRole, Image, Lod, Mesh, Shade, Stage, StageTexture, TextureRef, TextureSet,
+    Vertex,
 };
 use glam::{Mat4, Vec3, Vec4};
 use std::fmt::Write as _;
@@ -147,31 +147,22 @@ impl Chart {
             let base = vertices.len() as u32;
             let start = indices.len();
             vertices.extend([(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)].map(|uv| Vertex {
-                position: [0.0; 3],
                 color: [255; 4],
                 uv0: [uv.0, uv.1],
                 uv1: [0.5; 2],
-                uv2: [0.0; 2],
                 normal: [0.0, 1.0, 0.0],
-                specular: [0.0; 3],
-                occlusion: 0.0,
-                sky_dir: 0,
-                bounce: [0; 2],
-                wet: 0.0,
-                edge: 0.0,
+                ..Default::default()
             }));
             // Clockwise as seen from the eye (top left, top right, bottom right; then the bottom left's).
             indices.extend([base, base + 1, base + 2, base, base + 2, base + 3]);
             draws.push(Draw { indices: start..indices.len(), state: draw_state(key), lod: Lod::Always });
         }
         let template = Mesh {
-            layer: Layer::Solid,
             bounds: Some(Bounds { center: Vec3::ZERO, half_extent: Vec3::ONE }),
-            cell: None,
             vertices,
             indices,
             draws,
-            sun_cascades: true,
+            ..Default::default()
         };
         stage.meshes.push(template.clone());
         stage.meshes.sort_by_key(|mesh| mesh.layer);
@@ -279,18 +270,8 @@ fn draw_state(texture: TextureRef) -> DrawState {
     DrawState {
         textures: [Some(texture), None],
         address: [Address::Clamp; 2],
-        second_texture: false,
-        alpha_ref: None,
-        mip_bias: false,
-        ground: false,
-        grass: None,
-        cull_back: false,
-        blend: false,
-        depth_test: true,
-        depth_write: true,
         shade: Some(Shade { ka: 1.0, kd: 0.8, m: 0.3, role: FaceRole::Body, ..Shade::default() }),
-        specular: None,
-        surface: None,
+        ..Default::default()
     }
 }
 

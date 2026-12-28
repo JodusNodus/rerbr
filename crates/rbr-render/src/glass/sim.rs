@@ -16,7 +16,7 @@ use bytemuck::{Pod, Zeroable};
 use glam::Vec2;
 
 use super::model::FILM_CELLS;
-use crate::gpu_util;
+use crate::gpu_util::{self, STORAGE, STORAGE_WRITE, UNIFORM_OFFSET};
 use crate::uploads::Uploads;
 
 const SHADER: &str = include_str!("sim.wgsl");
@@ -259,61 +259,26 @@ pub struct Gpu {
     drawable: bool,
 }
 
-fn storage(read_only: bool) -> wgpu::BindingType {
-    wgpu::BindingType::Buffer {
-        ty: wgpu::BufferBindingType::Storage { read_only },
-        has_dynamic_offset: false,
-        min_binding_size: None,
-    }
-}
-
-fn buffer(device: &wgpu::Device, label: &str, size: u64, usage: wgpu::BufferUsages) -> wgpu::Buffer {
-    device.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size, usage, mapped_at_creation: false })
-}
-
 impl Gpu {
     pub fn new(device: &wgpu::Device) -> Gpu {
         let slots = u64::from(CAPACITY);
         let rw = wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST;
-        let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
-            binding,
-            visibility: wgpu::ShaderStages::COMPUTE,
-            ty,
-            count: None,
-        };
+        let entry = |binding, ty| gpu_util::entry(binding, wgpu::ShaderStages::COMPUTE, ty);
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("glass sim"),
             entries: &[
-                entry(
-                    0,
-                    wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: true,
-                        min_binding_size: None,
-                    },
-                ),
-                entry(1, storage(false)),
-                entry(2, storage(false)),
-                entry(3, storage(false)),
-                entry(4, storage(false)),
-                entry(5, storage(false)),
-                entry(
-                    6,
-                    wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                ),
-                entry(7, storage(true)),
+                entry(0, UNIFORM_OFFSET),
+                entry(1, STORAGE_WRITE),
+                entry(2, STORAGE_WRITE),
+                entry(3, STORAGE_WRITE),
+                entry(4, STORAGE_WRITE),
+                entry(5, STORAGE_WRITE),
+                entry(6, gpu_util::unfiltered(wgpu::TextureViewDimension::D2)),
+                entry(7, STORAGE),
             ],
         });
         let module = gpu_util::shader(device, "glass sim", SHADER);
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("glass sim"),
-            bind_group_layouts: &[Some(&layout)],
-            immediate_size: 0,
-        });
+        let pipeline_layout = gpu_util::pipeline_layout(device, "glass sim", &[Some(&layout)]);
         let pipeline = |entry_point: &str| {
             device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some(entry_point),
@@ -325,13 +290,13 @@ impl Gpu {
             })
         };
         Gpu {
-            beads: buffer(device, "glass beads", slots * 32, rw),
-            acc: buffer(device, "glass beads' sums", slots * 32, rw),
-            claims: buffer(device, "glass beads' claims", slots * 4, rw),
-            sheds: buffer(device, "glass beads shed", slots * 16, rw),
-            cutters: buffer(device, "glass cutters", (MOST_CUTTERS * size_of::<Cutter>()) as u64, rw),
+            beads: gpu_util::buffer(device, "glass beads", slots * 32, rw),
+            acc: gpu_util::buffer(device, "glass beads' sums", slots * 32, rw),
+            claims: gpu_util::buffer(device, "glass beads' claims", slots * 4, rw),
+            sheds: gpu_util::buffer(device, "glass beads shed", slots * 16, rw),
+            cutters: gpu_util::buffer(device, "glass cutters", (MOST_CUTTERS * size_of::<Cutter>()) as u64, rw),
             view: gpu_util::uniform_buffer(device, "glass beads' view", size_of::<ViewBlock>()),
-            steps: buffer(
+            steps: gpu_util::buffer(
                 device,
                 "glass sim steps",
                 STRIDE * 64,
@@ -388,7 +353,7 @@ impl Gpu {
                 size,
             );
             let cells = u64::from(grid.columns) * u64::from(grid.rows);
-            let cells = buffer(device, "glass beads' grid", cells * 4, wgpu::BufferUsages::STORAGE);
+            let cells = gpu_util::buffer(device, "glass beads' grid", cells * 4, wgpu::BufferUsages::STORAGE);
             self.grid = Some((grid, cells, texture.create_view(&Default::default())));
             self.group = None;
         }
@@ -425,7 +390,7 @@ impl Gpu {
         }
         if (self.pending.len() as u64) > self.steps_capacity {
             self.steps_capacity = (self.pending.len() as u64).next_power_of_two();
-            self.steps = buffer(
+            self.steps = gpu_util::buffer(
                 device,
                 "glass sim steps",
                 STRIDE * self.steps_capacity,

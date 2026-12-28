@@ -12,7 +12,7 @@
 use super::mesh::{Draw, DrawState, Highlight, Layer, Layers, Light, Lod, Mesh, NormalMap, Sheen, Surface, Vertex};
 use super::placed::{self, bounds_and_cell, Instance, AMBIENT};
 use super::{
-    Address, Cover, Error, GrassFx, GrassOccluder, LoadReport, Pose, Selection, Sky, Stage, StageTexture, TextureName,
+    Cover, Error, GrassFx, GrassOccluder, LoadReport, Pose, Selection, Sky, Stage, StageTexture, TextureName,
     TextureRef, TextureSet, Tint,
 };
 use crate::atmosphere::Atmosphere;
@@ -223,22 +223,15 @@ pub(super) fn load(maps: &Path, name: &str, selection: Selection) -> Result<Stag
                 .then_some(Surface { normal, highlight, sheen, light, layers });
             let state = |alpha_ref, blend| DrawState {
                 textures: [first, second],
-                address: [Address::Wrap; 2],
-                second_texture: second.is_some(),
                 alpha_ref,
-                mip_bias: false,
-                ground: false,
                 grass: match material.grass {
                     scene::Grass::Grows(profile) => Some(profile),
                     _ => None,
                 },
-                cull_back: false,
                 blend,
-                depth_test: true,
                 depth_write: !blend,
-                shade: None,
-                specular: None,
                 surface,
+                ..Default::default()
             };
             let draws = match alpha {
                 Alpha::Translucent => {
@@ -424,13 +417,7 @@ pub(super) fn load(maps: &Path, name: &str, selection: Selection) -> Result<Stag
         selection,
         meshes,
         placed,
-        interactive: Vec::new(),
         texture_names,
-        textures: BTreeMap::new(),
-        backlight: None,
-        start_digits: None,
-        snow_ground: false,
-        relief_grains: Default::default(),
         grass_fx,
         collision,
         start,
@@ -438,11 +425,11 @@ pub(super) fn load(maps: &Path, name: &str, selection: Selection) -> Result<Stag
         driveline,
         roads: Some(roads),
         people,
-        water: None,
         report: {
             report.missing_textures = Vec::new();
             report
         },
+        ..Default::default()
     })
 }
 
@@ -510,7 +497,7 @@ fn vertex(mesh: &scene::Mesh, plan: &Plan, i: usize, position: [f32; 3], normal:
         // whole at 0.4 (`flowing_normal`).
         let open = uv(Some(2), i)[0].clamp(0.0, 1.0) * 0.4;
         let color = [128, 128, 128, (open * 255.0).round() as u8];
-        return Vertex { position, color, uv0: uv(Some(0), i), uv2: scroll, normal, ..bytemuck::Zeroable::zeroed() };
+        return Vertex { position, color, uv0: uv(Some(0), i), uv2: scroll, normal, ..Default::default() };
     }
     let weight = if plan.lerp { mesh.blend.get(i).copied().unwrap_or(0.0).clamp(0.0, 1.0) } else { 1.0 };
     let weights = |i: usize| {
@@ -528,7 +515,6 @@ fn vertex(mesh: &scene::Mesh, plan: &Plan, i: usize, position: [f32; 3], normal:
         } else {
             plan.uv_bump.map_or([0.0; 2], |s| uv(Some(s), i))
         },
-        uv2: [0.0; 2],
         normal,
         specular: if plan.layer_uv {
             weights(i)
@@ -538,11 +524,7 @@ fn vertex(mesh: &scene::Mesh, plan: &Plan, i: usize, position: [f32; 3], normal:
                 [u, v, 1.0]
             })
         },
-        occlusion: 0.0,
-        sky_dir: 0,
-        bounce: [0; 2],
-        wet: 0.0,
-        edge: 0.0,
+        ..Default::default()
     }
 }
 
@@ -734,22 +716,7 @@ mod tests {
 
     #[test]
     fn objects_out_of_the_sun_cascades_get_meshes_of_their_own() {
-        let state = DrawState {
-            textures: [None; 2],
-            address: [Address::Wrap; 2],
-            second_texture: false,
-            alpha_ref: Some(CUTOUT_REF),
-            mip_bias: false,
-            ground: false,
-            grass: None,
-            cull_back: false,
-            blend: false,
-            depth_test: true,
-            depth_write: true,
-            shade: None,
-            specular: None,
-            surface: None,
-        };
+        let state = DrawState { alpha_ref: Some(CUTOUT_REF), ..Default::default() };
         let vertices = [bytemuck::Zeroable::zeroed(); 3];
         let lod = band(0.0, 500.0);
         let mut groups = Groups::default();
@@ -764,22 +731,7 @@ mod tests {
     }
 
     fn state() -> DrawState {
-        DrawState {
-            textures: [None; 2],
-            address: [Address::Wrap; 2],
-            second_texture: false,
-            alpha_ref: None,
-            mip_bias: false,
-            ground: false,
-            grass: None,
-            cull_back: false,
-            blend: false,
-            depth_test: true,
-            depth_write: true,
-            shade: None,
-            specular: None,
-            surface: None,
-        }
+        DrawState::default()
     }
 
     fn plan(up: bool, lerp: bool) -> Plan {

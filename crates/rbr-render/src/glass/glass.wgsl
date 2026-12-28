@@ -39,11 +39,7 @@ struct Frame {
 
 @group(0) @binding(0) var<uniform> frame: Frame;
 
-// The target holds linear colour, which the post pass tone-maps, so the light's display colour is linearised (the frame
-// seen through a drop already is linear) as `graded` in `shader.wgsl` does.
-fn linear(colour: vec3<f32>) -> vec3<f32> {
-    return pow(max(colour, vec3<f32>(0.0)), vec3<f32>(2.2));
-}
+// The frame seen through a drop: linear light, as the target.
 @group(0) @binding(1) var scene: texture_2d<f32>;
 @group(0) @binding(2) var scene_sampler: sampler;
 @group(0) @binding(3) var sun_map: texture_depth_2d_array;
@@ -266,7 +262,7 @@ fn wet_layer(in: Out, film: f32) -> vec4<f32> {
     let cell = vec2<f32>(f32(index % u32(FILM_COLUMNS)), f32(index / u32(FILM_COLUMNS))) + t;
     let mottle = film_statics(cell, in.seed < 0.0).w;
     let a = WET_LIGHT * film * smoothstep(0.4, 0.8, mottle) * fade;
-    return vec4<f32>(linear(frame.light.rgb) * a, a);
+    return vec4<f32>(to_linear(frame.light.rgb) * a, a);
 }
 
 // A drop this many pixels in radius and more shows its rim and highlight in full; below `DETAIL.x` none (a drop a pixel
@@ -315,7 +311,7 @@ fn lens(q: vec2<f32>, o: vec2<f32>, look: vec2<f32>, size: f32, centre: vec2<f32
     // the sky's light stands in): lighter below the sky's line, which curves up to its sides, with a bright crescent
     // inside its lower rim where that light gathers. The rim bends the view out of the eye: a dark outline, darker
     // along the top, which looks down.
-    let sky = linear(frame.light.rgb) * LENS_SKY;
+    let sky = to_linear(frame.light.rgb) * LENS_SKY;
     let own = vec4<f32>(vary, fract(vary * 7.31), fract(vary * 13.7), fract(vary * 3.37));
     let below = (1.0 - smoothstep(-0.35, 0.0, q.y - 0.4 * q.x * q.x)) * weight * smoothstep(0.5, 1.5, size);
     through = mix(through, max(through, sky), below * LENS_SKY_SHARE * mix(LENS_VARY, 1.0, own.x));
@@ -327,10 +323,10 @@ fn lens(q: vec2<f32>, o: vec2<f32>, look: vec2<f32>, size: f32, centre: vec2<f32
     let nz = sqrt(max(1.0 - r * r, 0.0));
     let n = normalize(vec3<f32>(q, nz * 1.3 + 0.05));
     let h = normalize(vec3<f32>(-0.4 + 0.5 * (own.z - 0.5), 0.6, 1.0));
-    var glint = linear(frame.light.rgb) * pow(max(dot(n, h), 0.0), 60.0) * spec * smoothstep(0.7, 2.5, size);
+    var glint = to_linear(frame.light.rgb) * pow(max(dot(n, h), 0.0), 60.0) * spec * smoothstep(0.7, 2.5, size);
     if (frame.night.w != 0.0) {
         // At night the rim also catches the lamps the lens sees, and a little of the headlights' glow.
-        glint += (through * 0.9 + linear(frame.night.rgb) * 0.15) * rim * detail * weight;
+        glint += (through * 0.9 + to_linear(frame.night.rgb) * 0.15) * rim * detail * weight;
     }
     let alpha = mix(LENS_BODY, 1.0, rim) * mix(0.5, 1.0, weight) * mix(0.75, 1.0, detail);
     return vec4<f32>(colour * alpha + glint, alpha);
@@ -656,7 +652,7 @@ fn blade_water(in: Out, t: vec2<f32>, film: f32) -> vec4<f32> {
     let q = vec2<f32>(o.x, -o.y) / size;
     let edge = 1.0 - smoothstep(1.0 - 0.8 / size, 1.0, abs(r.across));
     let churn = smoothstep(0.4, 0.85, value_noise(vec2<f32>(r.along / RIDGE_CHURN, r.across * 1.5), 43u));
-    let sheen = linear(frame.light.rgb) * (RIDGE_SHEEN * churn * (1.0 - r.across * r.across));
+    let sheen = to_linear(frame.light.rgb) * (RIDGE_SHEEN * churn * (1.0 - r.across * r.across));
     let water = lens(q, o, o, size, (in.position.xy - o) * frame.screen.zw, RIDGE_MAG, 0.5, RIDGE_WEIGHT, churn);
     return (water + vec4<f32>(sheen, 0.0)) * (edge * r.amount);
 }
@@ -791,9 +787,9 @@ fn fs_main(in: Out) -> @location(0) vec4<f32> {
         // A bug: a darker core.
         colour = colour * (0.6 + 0.4 * smoothstep(0.0, 0.6, r));
     }
-    var lit = linear(colour);
+    var lit = to_linear(colour);
     if (frame.night.w != 0.0) {
-        lit += in.color.rgb * (night_light(in.centre.xy) * 0.8 + linear(frame.night.rgb) * 0.6);
+        lit += in.color.rgb * (night_light(in.centre.xy) * 0.8 + to_linear(frame.night.rgb) * 0.6);
     }
     let alpha = soft * in.alpha * in.color.a;
     return vec4<f32>(lit * alpha, alpha);
@@ -854,9 +850,9 @@ fn mud_inside(in: Out, rim: f32, soft: f32) -> vec4<f32> {
     let behind = textureSampleLevel(scene, scene_sampler, in.position.xy * frame.screen.zw, 0.0).rgb;
     let through = behind * hue * sqrt(hue) * mix(MUD_THROUGH.x, MUD_THROUGH.y, smoothstep(0.3, 1.0, rim))
         * mix(1.0, MUD_WET_THROUGH, frame.outside.z);
-    var face = linear(in.color.rgb * frame.light.rgb);
+    var face = to_linear(in.color.rgb * frame.light.rgb);
     if (frame.night.w != 0.0) {
-        face += in.color.rgb * (night_light(in.centre.xy) * 0.8 + linear(frame.night.rgb) * 0.6);
+        face += in.color.rgb * (night_light(in.centre.xy) * 0.8 + to_linear(frame.night.rgb) * 0.6);
     }
     let alpha = soft * in.alpha * in.color.a;
     return vec4<f32>((face + through) * alpha, alpha);
@@ -1027,8 +1023,8 @@ fn pane(in: Out, per_pixel: mat2x2<f32>) -> vec4<f32> {
     // The outside's light on the pane, behind what its texture lets through (a sun strip keeps it off the dust).
     let tint = pane_tint(in.tint, t);
     let sun_on = max(dot(sun, n), 0.0) * frame.sun.w * sun_reach(in.world + n * 0.05) * tint;
-    let sun_light = linear(frame.sun_light.rgb) * sun_on;
-    let sky = linear(frame.light.rgb) * tint;
+    let sun_light = to_linear(frame.sun_light.rgb) * sun_on;
+    let sky = to_linear(frame.light.rgb) * tint;
     let cos_t = dot(sun, view);
 
     // The wipers' areas: cleaner, and scratched.
@@ -1076,7 +1072,7 @@ fn pane(in: Out, per_pixel: mat2x2<f32>) -> vec4<f32> {
         let d2 = dot(at - centre, at - centre);
         let spread = radius * radius + 0.36 * pixel * pixel;
         let cover = min(radius * radius / spread, 1.0) * exp(-d2 / spread);
-        let lit = linear(SPECK_COLOUR)
+        let lit = to_linear(SPECK_COLOUR)
             * (sun_light * (SPECK_DIFFUSE.x + henyey_greenstein(cos_t, 0.5) * 2.0) + sky * SPECK_DIFFUSE.y);
         light += lit * cover;
         through *= 1.0 - cover * SPECK_SHADE;
@@ -1112,8 +1108,7 @@ fn pane(in: Out, per_pixel: mat2x2<f32>) -> vec4<f32> {
 // the view again, shifted, where the veil held (whitish copies of the scenery facing the sun with a dusty pane,
 // 2026-12-13), and a plain mean let a sunlit patch lift the veil over the shade beside it in blocks.
 fn veil(light: vec3<f32>, pixel: vec2<f32>, through: f32) -> vec3<f32> {
-    let luma = vec3<f32>(0.2126, 0.7152, 0.0722);
-    let l = dot(light, luma);
+    let l = luminance(light);
     // A texel of level n is 2^n pixels: three span about the reach.
     let level = clamp(round(log2(VEIL_REACH * frame.screen.y / 3.0)), 0.0, f32(textureNumLevels(scene) - 1u));
     let texel = 1.0 / vec2<f32>(textureDimensions(scene, i32(level)));
@@ -1122,7 +1117,7 @@ fn veil(light: vec3<f32>, pixel: vec2<f32>, through: f32) -> vec3<f32> {
     for (var i = -1; i <= 1; i++) {
         for (var j = -1; j <= 1; j++) {
             let at = uv + vec2<f32>(f32(i), f32(j)) * texel;
-            log_sum += log(max(dot(textureSampleLevel(scene, scene_sampler, at, level).rgb, luma), 1e-5));
+            log_sum += log(max(luminance(textureSampleLevel(scene, scene_sampler, at, level).rgb), 1e-5));
         }
     }
     let most = VEIL_MOST * max(exp(log_sum / 9.0) * through, 1e-5);

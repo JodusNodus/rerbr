@@ -5,10 +5,11 @@
 //! shows counts (`ground_use`).
 
 use crate::parallel::in_parallel;
-use crate::particles::wheel_spray::ground::smoothstep;
+use crate::skylight::LUMA;
 use crate::stage::{Image, Mesh, Stage, TextureRef};
 use glam::{Vec2, Vec3};
 use rbr_formats::dds::{self, Format};
+use rbr_math::math::smoothstep;
 use std::collections::BTreeMap;
 use std::ops::Range;
 
@@ -118,10 +119,8 @@ fn window(dds: &dds::Dds, used: &[f32]) -> Option<[f32; 4]> {
         return None;
     }
     let rgba = rbr_image::dds_level_rgba(dds.format, level.data, level.width, level.height);
-    let luma: Vec<f32> = rgba
-        .chunks_exact(4)
-        .map(|t| 0.2126 * f32::from(t[0]) + 0.7152 * f32::from(t[1]) + 0.0722 * f32::from(t[2]))
-        .collect();
+    let luma: Vec<f32> =
+        rgba.chunks_exact(4).map(|t| Vec3::new(f32::from(t[0]), f32::from(t[1]), f32::from(t[2])).dot(LUMA)).collect();
     let at = |x: usize, y: usize| luma[y.min(h - 1) * w + x.min(w - 1)];
     // The window and its quarters at this level.
     let side = ((window_texels(dds.width) * level.width / dds.width) as usize).clamp(8, w.min(h));
@@ -207,16 +206,13 @@ mod tests {
         let corner = |u: f32, v: f32| Vertex {
             position: if standing { [u * side, v * side, 0.0] } else { [u * side, 0.0, v * side] },
             uv0: [low[0] + u * (high[0] - low[0]), low[1] + v * (high[1] - low[1])],
-            ..bytemuck::Zeroable::zeroed()
+            ..Default::default()
         };
         Mesh {
-            layer: stage::Layer::Solid,
-            bounds: None,
-            cell: None,
             vertices: vec![corner(0.0, 0.0), corner(1.0, 0.0), corner(1.0, 1.0), corner(0.0, 1.0)],
             indices: vec![0, 1, 2, 0, 2, 3],
-            draws: vec![],
             sun_cascades: false,
+            ..Default::default()
         }
     }
 

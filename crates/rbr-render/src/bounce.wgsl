@@ -25,7 +25,7 @@ struct Params {
 @group(0) @binding(2) var<storage, read> maps: array<i32>;
 @group(0) @binding(3) var depth: texture_depth_2d_array;
 @group(0) @binding(4) var depth_sampler: sampler_comparison;
-// The vertex buffer, as words (`stage::Vertex`: 22 a vertex, the normal from 10, the bounce at 18 and 19).
+// The vertex buffer, as words (`vertex_words.wgsl`; the bounce at 18 and 19).
 @group(0) @binding(5) var<storage, read_write> vertices: array<u32>;
 // Each vertex's sums of the light it sees, per unit of the sun's and of the sky's.
 @group(0) @binding(6) var<storage, read_write> sun_sums: array<vec4<f32>>;
@@ -36,20 +36,9 @@ struct Params {
 // The ground's light seen from above (`bounce.rs`): per tile the sun's layer, then the sky's.
 @group(0) @binding(11) var ground_maps: texture_storage_2d_array<rgba8unorm, write>;
 
-const STRIDE: u32 = 22u;
-const NORMAL: u32 = 10u;
 const BOUNCE: u32 = 18u;
 // The packed shares' range (`bounce_light` in `shader.wgsl`).
 const RANGE: f32 = 2.0;
-
-fn word(at: u32) -> f32 {
-    return bitcast<f32>(vertices[at]);
-}
-
-fn normal_of(base: u32) -> vec3<f32> {
-    let n = vec3<f32>(word(base + NORMAL), word(base + NORMAL + 1u), word(base + NORMAL + 2u));
-    return select(vec3<f32>(0.0, 1.0, 0.0), normalize(n), dot(n, n) > 1e-8);
-}
 
 // The map of vertex `base`'s tile in this batch, or -1.
 fn map_of(position: vec3<f32>) -> i32 {

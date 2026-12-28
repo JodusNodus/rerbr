@@ -5,7 +5,7 @@ use super::frame::{mark, span, View};
 use super::meshes::{Bound, GpuDraw, GpuMesh};
 use super::pipelines::{texture_entry, vertex_layout, TEXTURE};
 use super::textures::depth_view;
-use super::{depth_binding, ReflectionScale, Renderer, CLEAR_COLOR, DEPTH_FORMAT};
+use super::{depth_binding, ReflectionScale, Renderer, CLEAR_COLOR};
 use crate::camera::Frustum;
 use crate::coords::{self, FRONT_FACE, NEAR};
 use crate::gpu_util::{self, FILTERING};
@@ -371,11 +371,7 @@ pub(super) struct ScreenReflection {
 }
 
 /// The depth pyramid's binding ([`DepthPyramid`]): unfilterable 32-bit levels.
-const PYRAMID: wgpu::BindingType = wgpu::BindingType::Texture {
-    sample_type: wgpu::TextureSampleType::Float { filterable: false },
-    view_dimension: wgpu::TextureViewDimension::D2,
-    multisampled: false,
-};
+const PYRAMID: wgpu::BindingType = gpu_util::unfiltered(wgpu::TextureViewDimension::D2);
 /// The resolved frame's mip levels for the screen-space reflections.
 const SCENE_MIPS: u32 = 6;
 /// The most the screen-space reflections' levels above the frame's hold, renderer units (`REFLECTED_CAP` in
@@ -422,11 +418,11 @@ impl ScreenReflection {
             label: Some("screen-space reflections"),
             entries: &entries,
         });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("screen-space reflections"),
-            bind_group_layouts: &[Some(frame_layout), Some(texture_layout), Some(&layout)],
-            immediate_size: 0,
-        });
+        let pipeline_layout = gpu_util::pipeline_layout(
+            device,
+            "screen-space reflections",
+            &[Some(frame_layout), Some(texture_layout), Some(&layout)],
+        );
         // Without and with the frame's depth (reversed: nearer or level passes), for half and full size.
         let pipelines = [false, true].map(|tested| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -443,13 +439,7 @@ impl ScreenReflection {
                     cull_mode: Some(wgpu::Face::Back),
                     ..Default::default()
                 },
-                depth_stencil: tested.then(|| wgpu::DepthStencilState {
-                    format: DEPTH_FORMAT,
-                    depth_write_enabled: Some(false),
-                    depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
-                    stencil: Default::default(),
-                    bias: Default::default(),
-                }),
+                depth_stencil: tested.then(|| gpu_util::depth_state(false, wgpu::CompareFunction::GreaterEqual)),
                 multisample: Default::default(),
                 fragment: Some(wgpu::FragmentState {
                     module: shader,
@@ -487,13 +477,7 @@ impl ScreenReflection {
                 cull_mode: Some(wgpu::Face::Back),
                 ..Default::default()
             },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH_FORMAT,
-                depth_write_enabled: Some(false),
-                depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
+            depth_stencil: Some(gpu_util::depth_state(false, wgpu::CompareFunction::GreaterEqual)),
             multisample: Default::default(),
             fragment: Some(wgpu::FragmentState {
                 module: shader,
@@ -514,11 +498,11 @@ impl ScreenReflection {
         });
         let trace_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("screen-space reflections' trace"),
-            layout: Some(&device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("screen-space reflections' trace"),
-                bind_group_layouts: &[Some(frame_layout), None, Some(&layout)],
-                immediate_size: 0,
-            })),
+            layout: Some(&gpu_util::pipeline_layout(
+                device,
+                "screen-space reflections' trace",
+                &[Some(frame_layout), None, Some(&layout)],
+            )),
             vertex: wgpu::VertexState {
                 module: shader,
                 entry_point: Some("vs_screen"),
@@ -564,11 +548,11 @@ impl ScreenReflection {
         });
         let resolve_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("screen-space reflections' resolve"),
-            layout: Some(&device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("screen-space reflections' resolve"),
-                bind_group_layouts: &[Some(frame_layout), None, Some(&resolve_layout)],
-                immediate_size: 0,
-            })),
+            layout: Some(&gpu_util::pipeline_layout(
+                device,
+                "screen-space reflections' resolve",
+                &[Some(frame_layout), None, Some(&resolve_layout)],
+            )),
             vertex: wgpu::VertexState {
                 module: shader,
                 entry_point: Some("vs_screen"),

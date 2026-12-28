@@ -915,28 +915,8 @@ impl Car {
     /// The car as a stage of its own, with `selection`, no start location and no track names, and its
     /// report.
     pub fn into_stage(self, selection: Selection) -> (Stage, CarReport) {
-        let stage = Stage {
-            name: self.name,
-            selection,
-            meshes: self.meshes,
-            placed: Default::default(),
-            interactive: Vec::new(),
-            texture_names: BTreeMap::new(),
-            textures: self.textures,
-            backlight: None,
-            start_digits: None,
-            snow_ground: false,
-            relief_grains: Default::default(),
-            grass_fx: None,
-            collision: None,
-            start: None,
-            atmosphere: Default::default(),
-            driveline: Vec::new(),
-            roads: None,
-            people: Vec::new(),
-            water: None,
-            report: Default::default(),
-        };
+        let stage =
+            Stage { name: self.name, selection, meshes: self.meshes, textures: self.textures, ..Default::default() };
         (stage, self.report)
     }
 

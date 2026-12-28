@@ -6,8 +6,8 @@
 //! texel (0.3 ms a frame at 1080p on Semetin's 3.4 million vertices): with it the baked map is not used at all, so the
 //! shadows follow any sun.
 
-use crate::gpu_util;
-use crate::renderer::{Detail, Enhance};
+use crate::gpu_util::{self, UNIFORM};
+use crate::renderer::{depth_binding, texture_entry, Detail, Enhance};
 use crate::stage::{Mesh, Vertex};
 use bytemuck::{bytes_of, Pod, Zeroable};
 use glam::camera::lh::{proj::directx, view};
@@ -165,16 +165,7 @@ impl Copied {
         let view = gpu_util::target(device, "sun shadow (coarse)", (size, size), DEPTH_FORMAT, usage);
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("sun shadow (coarse)"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 1,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Depth,
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-                count: None,
-            }],
+            entries: &[texture_entry(1, depth_binding())],
         });
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("sun shadow (coarse)"),
@@ -182,11 +173,7 @@ impl Copied {
             entries: &[wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&view) }],
         });
         let shader = gpu_util::shader(device, "sun shadow (coarse)", SHADER);
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("sun shadow (coarse)"),
-            bind_group_layouts: &[Some(&layout)],
-            immediate_size: 0,
-        });
+        let layout = gpu_util::pipeline_layout(device, "sun shadow (coarse)", &[Some(&layout)]);
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("sun shadow (coarse)"),
             layout: Some(&layout),
@@ -197,13 +184,7 @@ impl Copied {
                 buffers: &[],
             },
             primitive: Default::default(),
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH_FORMAT,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::Always),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
+            depth_stencil: Some(gpu_util::depth_state(true, wgpu::CompareFunction::Always)),
             multisample: Default::default(),
             fragment: Some(wgpu::FragmentState {
                 module: &shader,
@@ -261,16 +242,7 @@ impl SunShadow {
             .collect();
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("sun cascade"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-                count: None,
-            }],
+            entries: &[gpu_util::entry(0, wgpu::ShaderStages::VERTEX, UNIFORM)],
         });
         let uniforms: Vec<wgpu::Buffer> =
             (0..count).map(|_| gpu_util::uniform_buffer(device, "sun cascade", size_of::<Uniform>())).collect();
@@ -279,11 +251,7 @@ impl SunShadow {
             .map(|uniform| gpu_util::bind_group(device, "sun cascade", &layout, &[uniform.as_entire_binding()]))
             .collect();
         let shader = gpu_util::shader(device, "sun shadow", SHADER);
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("sun shadow"),
-            bind_group_layouts: &[Some(&layout), Some(texture_layout)],
-            immediate_size: 0,
-        });
+        let layout = gpu_util::pipeline_layout(device, "sun shadow", &[Some(&layout), Some(texture_layout)]);
         let pipeline = |fragment: Option<&str>, placed: bool| {
             let buffers = [Some(crate::renderer::vertex_layout()), Some(crate::renderer::placed_layout())];
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -298,11 +266,8 @@ impl SunShadow {
                 // Foliage cards and terrain seen from below both cast.
                 primitive: Default::default(),
                 depth_stencil: Some(wgpu::DepthStencilState {
-                    format: DEPTH_FORMAT,
-                    depth_write_enabled: Some(true),
-                    depth_compare: Some(wgpu::CompareFunction::Less),
-                    stencil: Default::default(),
                     bias: wgpu::DepthBiasState { constant: 2, slope_scale: 2.5, clamp: 0.0 },
+                    ..gpu_util::depth_state(true, wgpu::CompareFunction::Less)
                 }),
                 multisample: Default::default(),
                 fragment: fragment.map(|entry| wgpu::FragmentState {

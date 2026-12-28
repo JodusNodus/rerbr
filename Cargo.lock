@@ -2615,6 +2615,7 @@ dependencies = [
  "rbr-engine",
  "rbr-formats",
  "rbr-gameplay",
+ "rbr-math",
  "rbr-recording",
 ]
 

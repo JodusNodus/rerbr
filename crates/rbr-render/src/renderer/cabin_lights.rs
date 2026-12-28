@@ -5,17 +5,14 @@
 //! In overcast daylight the second texel's alpha carries the fraction of indirect light left after sampling
 //! the surroundings above the horizon in eight directions.
 
-use crate::gpu_util;
+use super::pipelines::texture_entry;
+use crate::gpu_util::{self, FILTERING, STORAGE, UNIFORM};
 
 /// Full float: the texels stand for a sum the shader took in place, so they keep its precision.
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
 
 /// The texels' binding in the frame's group (`cabin_lights` in `shader.wgsl`): not filterable at full float.
-pub(super) const BINDING: wgpu::BindingType = wgpu::BindingType::Texture {
-    sample_type: wgpu::TextureSampleType::Float { filterable: false },
-    view_dimension: wgpu::TextureViewDimension::D2,
-    multisampled: false,
-};
+pub(super) const BINDING: wgpu::BindingType = gpu_util::unfiltered(wgpu::TextureViewDimension::D2);
 
 pub(super) struct CabinLights {
     view: wgpu::TextureView,
@@ -49,40 +46,15 @@ impl CabinLights {
         inputs: Inputs,
         cube_shift: f32,
     ) -> CabinLights {
-        let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
-            binding,
-            visibility: wgpu::ShaderStages::FRAGMENT,
-            ty,
-            count: None,
-        };
-        let cube = |view_dimension| wgpu::BindingType::Texture {
-            sample_type: wgpu::TextureSampleType::Float { filterable: true },
-            view_dimension,
-            multisampled: false,
-        };
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("cabin lights"),
             entries: &[
-                entry(
-                    0,
-                    wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                ),
-                entry(4, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering)),
-                entry(9, cube(wgpu::TextureViewDimension::Cube)),
-                entry(11, cube(wgpu::TextureViewDimension::Cube)),
-                entry(16, cube(wgpu::TextureViewDimension::CubeArray)),
-                entry(
-                    17,
-                    wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Storage { read_only: true },
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                ),
+                texture_entry(0, UNIFORM),
+                texture_entry(4, FILTERING),
+                texture_entry(9, gpu_util::sampled(wgpu::TextureViewDimension::Cube)),
+                texture_entry(11, gpu_util::sampled(wgpu::TextureViewDimension::Cube)),
+                texture_entry(16, gpu_util::sampled(wgpu::TextureViewDimension::CubeArray)),
+                texture_entry(17, STORAGE),
             ],
         });
         let pipeline = gpu_util::full_screen_pipeline(

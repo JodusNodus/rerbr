@@ -8,7 +8,7 @@ use super::shadows::Casting;
 use super::DEPTH_FORMAT;
 use crate::bounce::{self, DIRECTIONS, GROUND, SIZE};
 use crate::camera::Frustum;
-use crate::gpu_util;
+use crate::gpu_util::{self, UNIFORM};
 use crate::sky_occlusion::{self, Tiles, BATCH, TILE};
 use crate::stage::{Layer, Lod, Stage};
 use crate::sun::{self, SunShadow};
@@ -95,19 +95,13 @@ pub(super) fn bake(
     let params = gpu_util::uniform_buffer(device, "bounce", size_of::<Params>());
     let matrices = gpu_util::uniform_buffer(device, "bounce maps", BATCH * size_of::<Mat4>());
     let cells = (tiles.columns * tiles.rows) as usize;
-    let map_of = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("bounce tiles"),
-        size: (cells * size_of::<i32>()) as u64,
-        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
-    let compare = device.create_sampler(&wgpu::SamplerDescriptor {
-        label: Some("bounce depth"),
-        mag_filter: wgpu::FilterMode::Linear,
-        min_filter: wgpu::FilterMode::Linear,
-        compare: Some(wgpu::CompareFunction::LessEqual),
-        ..Default::default()
-    });
+    let map_of = gpu_util::buffer(
+        device,
+        "bounce tiles",
+        (cells * size_of::<i32>()) as u64,
+        wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+    );
+    let compare = gpu_util::shadow_sampler(device, "bounce depth");
     let linear = gpu_util::linear_clamp(device, "bounce light");
     let module = gpu_util::shader(device, "bounce", bounce::SHADER);
     let pipeline = |entry| gpu_util::compute_pipeline(device, "bounce", &module, entry);
@@ -116,14 +110,8 @@ pub(super) fn bake(
         .iter()
         .map(|b| {
             let size = u64::from(b.vertex_count.max(1)) * 16;
-            ["bounce sun sums", "bounce sky sums"].map(|label| {
-                device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some(label),
-                    size,
-                    usage: wgpu::BufferUsages::STORAGE,
-                    mapped_at_creation: false,
-                })
-            })
+            ["bounce sun sums", "bounce sky sums"]
+                .map(|label| gpu_util::buffer(device, label, size, wgpu::BufferUsages::STORAGE))
         })
         .collect();
 
@@ -307,16 +295,7 @@ impl Surfaces {
             .collect();
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("bounce surfaces"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-                count: None,
-            }],
+            entries: &[gpu_util::entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT, UNIFORM)],
         });
         let uniforms: Vec<wgpu::Buffer> = (0..BATCH)
             .map(|_| gpu_util::uniform_buffer(device, "bounce surfaces", size_of::<Mat4>() + size_of::<[f32; 4]>()))
@@ -326,11 +305,8 @@ impl Surfaces {
             .map(|uniform| gpu_util::bind_group(device, "bounce surfaces", &layout, &[uniform.as_entire_binding()]))
             .collect();
         let shader = gpu_util::shader(device, "bounce surfaces", bounce::SURFACE_SHADER);
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("bounce surfaces"),
-            bind_group_layouts: &[Some(&layout), Some(texture_layout)],
-            immediate_size: 0,
-        });
+        let pipeline_layout =
+            gpu_util::pipeline_layout(device, "bounce surfaces", &[Some(&layout), Some(texture_layout)]);
         let target =
             Some(wgpu::ColorTargetState { format: LIGHT_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL });
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -343,13 +319,7 @@ impl Surfaces {
                 buffers: &[Some(super::vertex_layout())],
             },
             primitive: Default::default(),
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH_FORMAT,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::Less),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
+            depth_stencil: Some(gpu_util::depth_state(true, wgpu::CompareFunction::Less)),
             multisample: Default::default(),
             fragment: Some(wgpu::FragmentState {
                 module: &shader,

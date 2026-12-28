@@ -75,7 +75,7 @@ fn vs_full(@builtin(vertex_index) index: u32) -> Out {
 const GLASS: vec2<f32> = vec2<f32>(0.5, 0.9);
 
 fn luma(c: vec3<f32>) -> f32 {
-    return dot(c, vec3<f32>(0.299, 0.587, 0.114));
+    return dot(c, LUMA_601);
 }
 
 fn to_ycocg(c: vec3<f32>) -> vec3<f32> {

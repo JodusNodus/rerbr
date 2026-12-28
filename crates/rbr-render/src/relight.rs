@@ -11,8 +11,10 @@
 //! (`crate::sun`) they are not used.
 
 use crate::atmosphere::{Atmosphere, TimeWord};
+use crate::skylight::LUMA;
 use crate::stage::{Layer, Mesh, Stage, Vertex};
 use glam::Vec3;
+use rbr_math::math::smoothstep;
 
 /// The fit's correlation from which its sun is the bake's even over a sun the stage states (Loch Ard N, 51N, 63N, 21O,
 /// the unbaked RSF stages fit below it).
@@ -74,7 +76,7 @@ pub fn fit(stage: &Stage) -> Relight {
             // D3DCOLOR order: b, g, r, a.
             let [b, g, r, _] = v.color.map(|c| c as f32 / 255.0);
             faces.push(n);
-            ys.push(0.2126 * r + 0.7152 * g + 0.0722 * b);
+            ys.push(Vec3::new(r, g, b).dot(LUMA));
         }
     }
     // Every vertex of the big stages (Semetin's 3.4 million) took seconds over the directions: an even share does.
@@ -604,7 +606,7 @@ impl Clock {
         let elevation = elevation + self.lift;
         // Compass azimuth runs clockwise seen from above; `azimuth` here from +x toward +z, the other way.
         let turned = self.bake_azimuth - (compass - self.bake_compass);
-        let warm = Vec3::new(1.0, 0.55, 0.3).lerp(Vec3::ONE, smooth(0.0, 25.0, elevation));
+        let warm = Vec3::new(1.0, 0.55, 0.3).lerp(Vec3::ONE, smoothstep([0.0, 25.0], elevation));
         let night = elevation < PHYSICAL_NIGHT;
         let lunar = (elevation < MOON_FROM).then(|| lunar(self.latitude, self.longitude, self.day, hour));
         let (ambient, tint) = ambient_at(elevation);
@@ -614,10 +616,10 @@ impl Clock {
                 None => toward(turned, elevation.max(2.0)),
             },
             elevation,
-            sun: warm * smooth(-1.0, 6.0, elevation),
+            sun: warm * smoothstep([-1.0, 6.0], elevation),
             ambient,
             tint,
-            lamps: 1.0 - smooth(NIGHT, LAMPS_FROM, elevation),
+            lamps: 1.0 - smoothstep([NIGHT, LAMPS_FROM], elevation),
             night,
             moon: lunar.map(|(up, _, light)| Moon {
                 to_sun: toward(turned, elevation),
@@ -696,13 +698,8 @@ impl Clock {
 
 /// [`Daylight::ambient`] and [`Daylight::tint`] for a sun `elevation` degrees up.
 pub fn ambient_at(elevation: f32) -> (f32, Vec3) {
-    let ambient = 0.15 + 0.85 * smooth(NIGHT, 4.0, elevation);
-    (ambient, Vec3::new(0.72, 0.84, 1.12).lerp(Vec3::ONE, smooth(-4.0, 15.0, elevation)))
-}
-
-fn smooth(low: f32, high: f32, x: f32) -> f32 {
-    let t = ((x - low) / (high - low)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
+    let ambient = 0.15 + 0.85 * smoothstep([NIGHT, 4.0], elevation);
+    (ambient, Vec3::new(0.72, 0.84, 1.12).lerp(Vec3::ONE, smoothstep([-4.0, 15.0], elevation)))
 }
 
 /// Toward a sun at azimuth `az` (degrees from +x toward +z) and elevation `el` (degrees above the horizon).

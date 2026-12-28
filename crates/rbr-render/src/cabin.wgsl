@@ -177,7 +177,7 @@ fn cabin_day_lit(colour: vec3<f32>, v: VertexOut, n: vec3<f32>, view: vec3<f32>,
         let ink = clamp(max(mask.r, max(mask.g, mask.b)), 0.0, 1.0);
         around += frame.day_sky.rgb * (0.10 * ink);
     }
-    around = mix(around, vec3<f32>(dot(around, vec3<f32>(0.2126, 0.7152, 0.0722))), CABIN_NEUTRAL);
+    around = mix(around, vec3<f32>(luminance(around)), CABIN_NEUTRAL);
     around += dial_light(v);
     let albedo = cabin_albedo(colour, v);
     var matt = albedo;
@@ -207,7 +207,7 @@ fn cabin_day_lit(colour: vec3<f32>, v: VertexOut, n: vec3<f32>, view: vec3<f32>,
         let facing = clamp(dot(n, dir), 0.0, 1.0);
         let grazing = 1.0 - clamp(dot(view, n), 0.0, 1.0);
         let lobe = smoothstep(0.68 - roughness, 1.0, dot(r, dir));
-        let dark = 1.0 - smoothstep(0.10, 0.40, dot(albedo, vec3<f32>(0.2126, 0.7152, 0.0722)));
+        let dark = 1.0 - smoothstep(0.10, 0.40, luminance(albedo));
         let soft = smoothstep(0.0, 0.18, sky) * dark;
         let shade = 1.0 - clamp(v.bounce_sun.z, 0.0, 1.0);
         if (finish_kind() == 2u) {
@@ -292,16 +292,15 @@ fn cabin_debug(colour: vec3<f32>, v: VertexOut, n: vec3<f32>, shadowed: f32, und
     if (DEBUG_VIEW == 3u) {
         return clamp(cabin_contact(), 0.0, 1.0);
     }
-    let luma = vec3<f32>(0.2126, 0.7152, 0.0722);
     if (DEBUG_VIEW == 5u) {
-        return dot(cabin_albedo(colour, v), luma);
+        return luminance(cabin_albedo(colour, v));
     }
     let sun = cabin_sun(v, n, shadowed, under_cloud, outside);
     if (DEBUG_VIEW == 6u) {
         return clamp(sun, 0.0, 1.0);
     }
     let e = cabin_irradiance(v, n, sun, shadowed, under_cloud, outside);
-    return clamp(dot(e, luma) / max(dot(frame.day_sky.rgb, luma), 1e-4) * 0.5, 0.0, 1.0);
+    return clamp(luminance(e) / max(luminance(frame.day_sky.rgb), 1e-4) * 0.5, 0.0, 1.0);
 }
 
 // The sun on a cabin face past the glass: its cosine, less the car's shadow, the stage's (`cabin_stage_lit`) and the
@@ -350,7 +349,7 @@ fn cabin_irradiance(v: VertexOut, n: vec3<f32>, ndl: f32, shadowed: f32, under_c
     // Near occluders behind the visible surface are missing from the depth
     // buffer. Use the stronger occlusion so visible edges do not get two shadows.
     let contact = min(cabin_contact(), 1.0 - 0.52 * clamp(v.sky.z, 0.0, 1.0));
-    let luma = dot(v.bounce_sky, vec3<f32>(0.2126, 0.7152, 0.0722));
+    let luma = luminance(v.bounce_sky);
     let hue = select(vec3<f32>(1.0), v.bounce_sky / max(luma, 1e-6), luma > 1e-6);
     let seen_out = textureLoad(cabin_lights, vec2<i32>(1, 0), 0);
     let sun = v.sky.x * frame.cabin.x * shade.z * cloud;
@@ -523,9 +522,8 @@ fn cabin_window_under(seen: vec3<f32>, share: f32, tint: f32, range: vec2<f32>, 
     }
     let gathered = smoothstep(0.67, 0.95, length / max(share, 1e-3));
     let outside = cabin_outside(seen / length, mix(CABIN_LEVELS.x, CABIN_LEVELS.y, gathered), cells);
-    let luma = vec3<f32>(0.2126, 0.7152, 0.0722);
     let ratio = outside / max(overhead, vec3<f32>(1e-4));
-    let grey = dot(ratio, luma);
+    let grey = luminance(ratio);
     let tinted = mix(vec3<f32>(grey), ratio, tint);
     return tinted * clamp(grey, range.x, range.y) / max(grey, 1e-4);
 }
@@ -533,7 +531,7 @@ fn cabin_window_under(seen: vec3<f32>, share: f32, tint: f32, range: vec2<f32>, 
 // What lies outside the car along `dir`, blurred to the surroundings cube's `level` (the sky before the cube is drawn),
 // in linear light.
 fn cabin_outside(dir: vec3<f32>, level: f32, cells: ProbeCells) -> vec3<f32> {
-    // The cube holds linear light (`graded`).
+    // The cube holds linear light (`to_linear`).
     if (frame.reflection.x != 0.0) {
         return max(surrounding_in(dir, level, cells), vec3<f32>(0.0));
     }
@@ -562,7 +560,7 @@ const CABIN_GREY: f32 = 0.03;
 fn cabin_texel(texel: vec3<f32>) -> vec3<f32> {
     let chroma = max(texel.r, max(texel.g, texel.b)) - min(texel.r, min(texel.g, texel.b));
     let grey = 1.0 - smoothstep(CABIN_GREY, 2.0 * CABIN_GREY, chroma);
-    return mix(texel, vec3<f32>(dot(texel, vec3<f32>(0.299, 0.587, 0.114))), grey);
+    return mix(texel, vec3<f32>(dot(texel, LUMA_601)), grey);
 }
 
 // Overcast light enters through the windows below the roof. Compare a ring of
@@ -573,14 +571,13 @@ fn window_sky(cells: ProbeCells) -> f32 {
     if (frame.sun_shadow.z == 0.0 || frame.reflection.x == 0.0 || daylight == 0.0) {
         return 1.0;
     }
-    let luma = vec3<f32>(0.2126, 0.7152, 0.0722);
     var visible = 0.0;
     for (var i = 0; i < 8; i++) {
         let angle = f32(i) * SKY_PI * 0.25;
         let dir = vec3<f32>(0.8660254 * cos(angle), 0.5, 0.8660254 * sin(angle));
         let outside = cabin_outside(dir, 4.5, cells);
         let sky = sky_reflected(dir, 4.5 / 7.0);
-        visible += clamp(dot(outside, luma) / max(dot(sky, luma), 1e-4), 0.0, 1.0);
+        visible += clamp(luminance(outside) / max(luminance(sky), 1e-4), 0.0, 1.0);
     }
     return mix(1.0, 0.45 + 0.55 * visible / 8.0, daylight);
 }

@@ -688,7 +688,7 @@ impl Renderer {
         // The sky lies behind everything, so it is drawn after the opaque meshes, where they left the clear depth (its
         // pipelines' `Equal` test at the viewport's depth 0): the frame is the same as with the sky first, but the
         // pixels they cover are not shaded. It goes in before the first mesh it could show through, one that blends or
-        // writes no depth. The backdrop (the sky faces but a sky dome) goes in last, at its own depth
+        // writes no depth. The backdrop (the sky faces) goes in last, at its own depth
         // (`uniforms::BACKDROP_NEAR` at the least), over the sky and what lies farther: its faces hide each other by their
         // depth, not by their order (560 Nechanice's far tree-line strip painted over its near one), and the stage
         // within the game's reach is never covered.
@@ -722,10 +722,10 @@ impl Renderer {
         let lamps_light = self.lamps_light() && view != View::Probe;
         // Every segment's items in one pass over the shown meshes' draws, each segment in the order it was
         // gathered in before: the prepass (sorted below), the lit draws, the opaque draws before `behind` (sorted
-        // below), the sky's, the backdrop's and the rest. The sky's meshes are in neither the prepass nor the lit
-        // segment; a lit opaque draw of theirs goes nowhere, as before.
-        let (mut prepass, mut lit, mut opaque, mut sky_items, mut backdrop_items, mut rest) =
-            (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        // below), the backdrop's and the rest. The backdrop's meshes are in neither the prepass nor the lit segment; a
+        // lit opaque draw of theirs goes nowhere, as before.
+        let (mut prepass, mut lit, mut opaque, mut backdrop_items, mut rest) =
+            (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
         let mut glass: Vec<(&GpuMesh, f32)> = Vec::new();
         let push =
             |dest: &mut Vec<Item<'a>>, mesh: &'a GpuMesh, draw: &'a GpuDraw, distance: f32, stats: &mut FrameStats| {
@@ -763,11 +763,7 @@ impl Renderer {
                     if lit_draw {
                         continue;
                     }
-                    if mesh.sky_dome {
-                        push(&mut sky_items, mesh, draw, distance, &mut stats);
-                    } else {
-                        push(&mut backdrop_items, mesh, draw, distance, &mut stats);
-                    }
+                    push(&mut backdrop_items, mesh, draw, distance, &mut stats);
                 } else if lit_draw {
                     push(&mut lit, mesh, draw, distance, &mut stats);
                 } else if index < behind {
@@ -869,7 +865,6 @@ impl Renderer {
         pass.set_bind_group(0, &self.frames[1].bind_group, &[]);
         pass.set_bind_group(1, self.cloud_volume.sky_group(), &[]);
         pass.draw(0..3, 0..1);
-        self.record(&mut pass, &mut bound, &sky_items, &mut args, false);
         next(&mut pass, "scene: sky");
         pass.set_viewport(0.0, 0.0, width, height, 0.0, 1.0);
         self.record(&mut pass, &mut bound, &backdrop_items, &mut args, false);

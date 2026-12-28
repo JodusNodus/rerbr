@@ -6,6 +6,7 @@
 use super::body::{Foot, Hold, Rig, Stance};
 use super::car::Motion;
 use glam::{Mat4, Quat, Vec3};
+use rbr_math::math::{smooth, smoothstep};
 use std::f32::consts::{PI, TAU};
 
 /// The plan's keys, a second, and its end: everybody stands by the road by then.
@@ -280,17 +281,8 @@ pub struct Gait {
     pub glance: f32,
 }
 
-fn smooth(x: f32) -> f32 {
-    let x = x.clamp(0.0, 1.0);
-    x * x * (3.0 - 2.0 * x)
-}
-
 fn mix(a: f32, b: f32, t: f32) -> f32 {
     a + (b - a) * t
-}
-
-fn between([from, to]: [f32; 2], x: f32) -> f32 {
-    smooth((x - from) / (to - from))
 }
 
 fn flat(v: Vec3) -> Vec3 {
@@ -560,8 +552,8 @@ impl Helper {
             let speed = (flat(b.pelvis) - flat(a.pelvis)) * RATE / across.max(1) as f32;
             let key = &mut keys[k];
             let ahead = speed.dot(facing(key.yaw)).max(0.0);
-            key.gait = between(WALKS, ahead) * (1.0 - key.braced);
-            key.run = between(RUNS, ahead);
+            key.gait = smoothstep(WALKS, ahead) * (1.0 - key.braced);
+            key.run = smoothstep(RUNS, ahead);
             turns += ahead / mix(strides[0], strides[1], key.run) / RATE;
             key.turns = turns;
         }
@@ -722,13 +714,13 @@ impl Helper {
             Stance { pelvis: own.transform_point3(key.pelvis), lean: key.lean, twist: key.twist, feet, hands, look };
         // Waving, the clip runs on from the run to its stand.
         let since = if manner.waves { self.cheer.min(self.goes) } else { self.cheer };
-        let glance = if manner.glances { between([0.25, 0.5], t - self.goes) } else { 0.0 };
+        let glance = if manner.glances { smoothstep([0.25, 0.5], t - self.goes) } else { 0.0 };
         let gait = Gait {
             weight: key.gait,
             run: key.run,
             turn: key.turns.fract(),
             waves: if manner.waves { smooth((t - self.goes.min(self.there)) / 0.3) } else { 0.0 },
-            glance: glance * (1.0 - between([0.7, 1.0], t - self.goes)),
+            glance: glance * (1.0 - smoothstep([0.7, 1.0], t - self.goes)),
         };
         Moment { placement, stance, cheer: smooth((t - self.cheer) / 0.45), since, gait }
     }

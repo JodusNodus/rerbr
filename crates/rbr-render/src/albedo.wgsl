@@ -8,7 +8,7 @@ const ALBEDO_NEUTRAL_CUT: f32 = 0.4;
 const ALBEDO_CHROMA_CUT: f32 = 0.15;
 
 fn albedo_remap(c: vec3<f32>) -> vec3<f32> {
-    let y = dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
+    let y = luminance(c);
     let top = max(c.r, max(c.g, c.b));
     let saturation = (top - min(c.r, min(c.g, c.b))) / max(top, 1e-4);
     let neutral = 1.0 - smoothstep(0.15, 0.45, saturation);

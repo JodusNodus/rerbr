@@ -7,6 +7,7 @@
 //! outside they fade in over [`EDGE`].
 
 use glam::Vec3;
+use rbr_math::math::smooth;
 
 /// The belt line (the bonnet's and the doors' top) below the cockpit's eye, m.
 const BELT_BELOW_EYE: f32 = 0.25;
@@ -41,8 +42,7 @@ impl CabinMask {
 
     /// The share of a particle at `p` (model frame) drawn: 0 inside, 1 from [`EDGE`] outside.
     pub fn shown(&self, p: Vec3) -> f32 {
-        let t = (self.distance(p) / EDGE).clamp(0.0, 1.0);
-        t * t * (3.0 - 2.0 * t)
+        smooth(self.distance(p) / EDGE)
     }
 }
 

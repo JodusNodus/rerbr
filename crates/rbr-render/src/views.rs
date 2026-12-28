@@ -793,36 +793,9 @@ mod tests {
 
     /// A two-triangle mesh through four corners.
     fn quad(corners: [Vec3; 4]) -> Mesh {
-        use crate::stage::{Address, Draw, DrawState, Layer, Lod, Vertex};
-        use bytemuck::Zeroable;
-        Mesh {
-            layer: Layer::Solid,
-            bounds: None,
-            cell: None,
-            vertices: corners.map(|p| Vertex { position: p.into(), ..Vertex::zeroed() }).to_vec(),
-            indices: vec![0, 1, 2, 0, 2, 3],
-            draws: vec![Draw {
-                indices: 0..6,
-                state: DrawState {
-                    textures: [None, None],
-                    address: [Address::Wrap; 2],
-                    second_texture: false,
-                    alpha_ref: None,
-                    mip_bias: false,
-                    ground: false,
-                    grass: None,
-                    cull_back: false,
-                    blend: false,
-                    depth_test: true,
-                    depth_write: true,
-                    shade: None,
-                    specular: None,
-                    surface: None,
-                },
-                lod: Lod::Always,
-            }],
-            sun_cascades: true,
-        }
+        use crate::stage::{testing, DrawState, Vertex};
+
+        testing::quad(corners.map(|p| Vertex { position: p.into(), ..Default::default() }), DrawState::default())
     }
 
     #[test]

@@ -12,10 +12,10 @@
 use super::frame::View;
 use super::meshes::{GpuMesh, MeshBuffers};
 use super::parts::{Parts, PARTS};
-use super::{Renderer, DEPTH_FORMAT};
+use super::Renderer;
 use crate::camera::Frustum;
 use crate::coords::FRONT_FACE;
-use crate::gpu_util;
+use crate::gpu_util::{self, UNIFORM};
 use crate::stage::Vertex;
 use crate::uploads::Uploads;
 use bytemuck::{Pod, Zeroable};
@@ -75,16 +75,7 @@ impl Motion {
     ) -> Motion {
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("motion"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 7,
-                visibility: wgpu::ShaderStages::VERTEX,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-                count: None,
-            }],
+            entries: &[gpu_util::entry(7, wgpu::ShaderStages::VERTEX, UNIFORM)],
         });
         let uniform = gpu_util::uniform_buffer(device, "motion", size_of::<Uniform>());
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -95,11 +86,7 @@ impl Motion {
         const PREVIOUS: [wgpu::VertexAttribute; 1] = wgpu::vertex_attr_array![11 => Float32x3];
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("motion"),
-            layout: Some(&device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("motion"),
-                bind_group_layouts: &[Some(frame), Some(&layout)],
-                immediate_size: 0,
-            })),
+            layout: Some(&gpu_util::pipeline_layout(device, "motion", &[Some(frame), Some(&layout)])),
             vertex: wgpu::VertexState {
                 module: shader,
                 entry_point: Some("vs_motion"),
@@ -115,13 +102,7 @@ impl Motion {
             },
             // Both faces: only those at the frame's depth pass.
             primitive: wgpu::PrimitiveState { front_face: FRONT_FACE, ..Default::default() },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH_FORMAT,
-                depth_write_enabled: Some(false),
-                depth_compare: Some(wgpu::CompareFunction::Equal),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
+            depth_stencil: Some(gpu_util::depth_state(false, wgpu::CompareFunction::Equal)),
             multisample: Default::default(),
             fragment: Some(wgpu::FragmentState {
                 module: shader,

@@ -10,7 +10,7 @@ use bytemuck::{Pod, Zeroable};
 use wgpu::util::DeviceExt;
 
 use super::sim::{Billboard, Birth, Facing, PoolGpu, Step, Work};
-use crate::gpu_util;
+use crate::gpu_util::{self, STORAGE, STORAGE_WRITE, UNIFORM, UNIFORM_OFFSET};
 use crate::uploads::Uploads;
 
 const SHADER: &str = include_str!("particles_sim.wgsl");
@@ -45,29 +45,8 @@ struct SortBlock {
     pad: [u32; 62],
 }
 
-fn storage(read_only: bool) -> wgpu::BindingType {
-    wgpu::BindingType::Buffer {
-        ty: wgpu::BufferBindingType::Storage { read_only },
-        has_dynamic_offset: false,
-        min_binding_size: None,
-    }
-}
-
-fn uniform(dynamic: bool) -> wgpu::BindingType {
-    wgpu::BindingType::Buffer {
-        ty: wgpu::BufferBindingType::Uniform,
-        has_dynamic_offset: dynamic,
-        min_binding_size: None,
-    }
-}
-
 fn buffer(device: &wgpu::Device, label: &str, size: u64, usage: wgpu::BufferUsages) -> wgpu::Buffer {
-    device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some(label),
-        size: size.max(16),
-        usage,
-        mapped_at_creation: false,
-    })
+    gpu_util::buffer(device, label, size.max(16), usage)
 }
 
 /// The first `size` bytes of `buffer`, as a dynamic uniform binds them.
@@ -159,35 +138,26 @@ pub struct Compute {
 impl Compute {
     pub fn new(device: &wgpu::Device) -> Compute {
         let entries = [
-            storage(true),
-            storage(false),
-            storage(true),
-            storage(true),
-            uniform(false),
-            storage(false),
-            storage(false),
-            storage(false),
-            uniform(true),
+            STORAGE,
+            STORAGE_WRITE,
+            STORAGE,
+            STORAGE,
+            UNIFORM,
+            STORAGE_WRITE,
+            STORAGE_WRITE,
+            STORAGE_WRITE,
+            UNIFORM_OFFSET,
         ];
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("particle compute"),
             entries: &entries
                 .iter()
                 .enumerate()
-                .map(|(i, &ty)| wgpu::BindGroupLayoutEntry {
-                    binding: i as u32,
-                    visibility: wgpu::ShaderStages::COMPUTE,
-                    ty,
-                    count: None,
-                })
+                .map(|(i, &ty)| gpu_util::entry(i as u32, wgpu::ShaderStages::COMPUTE, ty))
                 .collect::<Vec<_>>(),
         });
         let module = gpu_util::shader(device, "particle compute", SHADER);
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("particle compute"),
-            bind_group_layouts: &[Some(&layout)],
-            immediate_size: 0,
-        });
+        let pipeline_layout = gpu_util::pipeline_layout(device, "particle compute", &[Some(&layout)]);
         let pipeline = |entry: &str| {
             device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some(entry),
@@ -377,22 +347,17 @@ pub(crate) fn drawn(
     compute.encode(&mut encoder);
     let slots = compute.slots.as_ref()?;
     let read = |encoder: &mut wgpu::CommandEncoder, from: &wgpu::Buffer| {
-        let to = buffer(device, "read", from.size(), wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ);
+        let to = gpu_util::readback_buffer(device, "read", from.size());
         encoder.copy_buffer_to_buffer(from, 0, &to, 0, from.size());
         to
     };
     let (args, keys, billboards) =
         (read(&mut encoder, &compute.args), read(&mut encoder, &slots.keys), read(&mut encoder, &slots.billboards));
     queue.submit(uploads.take().into_iter().chain([encoder.finish()]));
-    let bytes = |b: &wgpu::Buffer| {
-        b.slice(..).map_async(wgpu::MapMode::Read, |r| r.unwrap());
-        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-        b.slice(..).get_mapped_range().unwrap().to_vec()
-    };
-    let count = bytemuck::cast_slice::<u8, u32>(&bytes(&args))[1] as usize;
-    let keys: Vec<[u32; 2]> = bytemuck::cast_slice(&bytes(&keys)).to_vec();
-    let billboards: Vec<Billboard> = bytemuck::cast_slice(&bytes(&billboards)).to_vec();
-    Some(keys[..count].iter().map(|k| billboards[k[1] as usize]).collect())
+    let [_, count, ..] = gpu_util::read_buffer(device, &args, bytemuck::pod_read_unaligned::<[u32; 4]>).unwrap();
+    let keys: Vec<[u32; 2]> = gpu_util::read_buffer(device, &keys, bytemuck::pod_collect_to_vec).unwrap();
+    let billboards: Vec<Billboard> = gpu_util::read_buffer(device, &billboards, bytemuck::pod_collect_to_vec).unwrap();
+    Some(keys[..count as usize].iter().map(|k| billboards[k[1] as usize]).collect())
 }
 
 #[cfg(test)]

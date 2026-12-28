@@ -13,7 +13,7 @@
 
 use super::anim::{Clip, Skeleton, Skin, Track};
 use super::load::{Assets, Model, ModelMesh};
-use crate::stage::{Address, Bounds, Draw, DrawState, Layer, Lod, Mesh, Vertex};
+use crate::stage::{Bounds, Draw, DrawState, Lod, Mesh, Vertex};
 use glam::{Mat4, Quat, Vec3};
 use rbr_formats::sgs;
 use std::collections::HashMap;
@@ -402,24 +402,16 @@ pub(super) fn read(
                     color: [255, 255, 255, 255],
                     uv0: *uv,
                     uv1: [0.5; 2],
-                    uv2: [0.0; 2],
                     normal: n.to_array(),
-                    specular: [0.0; 3],
-                    occlusion: 0.0,
-                    sky_dir: 0,
-                    bounce: [0; 2],
-                    wet: 0.0,
-                    edge: 0.0,
+                    ..Default::default()
                 })
                 .collect();
             let template = Mesh {
-                layer: Layer::Solid,
                 bounds: Some(Bounds { center: Vec3::ZERO, half_extent: Vec3::ONE }),
-                cell: None,
                 vertices,
                 draws: vec![Draw { indices: 0..wound.len(), state: draw_state(texture, cut), lod: Lod::Always }],
                 indices: wound,
-                sun_cascades: true,
+                ..Default::default()
             };
             meshes.push(ModelMesh {
                 positions,
@@ -509,19 +501,10 @@ fn image_texture(
 fn draw_state(texture: crate::stage::TextureRef, cut: bool) -> DrawState {
     DrawState {
         textures: [Some(texture), None],
-        address: [Address::Wrap; 2],
-        second_texture: false,
         alpha_ref: cut.then_some(super::load::ALPHA_REF),
-        mip_bias: false,
-        ground: false,
-        grass: None,
         cull_back: !cut,
-        blend: false,
-        depth_test: true,
-        depth_write: true,
         shade: Some(super::load::SHADE),
-        specular: None,
-        surface: None,
+        ..Default::default()
     }
 }
 

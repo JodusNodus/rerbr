@@ -21,6 +21,7 @@ rbr-car-spec = { path = "../rbr-car-spec" }
 rbr-engine = { path = "../rbr-engine" }
 rbr-formats = { path = "../rbr-formats" }
 rbr-gameplay = { path = "../rbr-gameplay" }
+rbr-math = { path = "../rbr-math" }
 rbr-recording = { path = "../rbr-recording" }
 cpal = "0.18"
 hound = "3.5"

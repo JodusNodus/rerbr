@@ -13,6 +13,7 @@
 //! through a ring of query sets and buffers (a frame finding its slot still read has no GPU times). Where the
 //! timestamps are not used (macOS, no feature) only the CPU's stages are timed, each from its mark to its span.
 
+use crate::gpu_util;
 use crate::perf_log;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -266,14 +267,7 @@ impl Profiler {
 
 impl Slot {
     fn new(device: &wgpu::Device) -> Slot {
-        let buffer = |usage| {
-            device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("profile"),
-                size: (MARKS_AT as u64 + u64::from(STAMPS)) * 8,
-                usage,
-                mapped_at_creation: false,
-            })
-        };
+        let buffer = |usage| gpu_util::buffer(device, "profile", (MARKS_AT as u64 + u64::from(STAMPS)) * 8, usage);
         let set = |count| {
             device.create_query_set(&wgpu::QuerySetDescriptor {
                 label: Some("profile"),

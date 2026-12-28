@@ -16,6 +16,7 @@
 //! Without a [`Verge`] nothing is commanded, so the sound is as without the verge, sample for sample.
 
 use crate::voice::{Command, Loop};
+use rbr_math::math::smoothstep;
 
 /// The most contacts a frame carries (the deepest).
 pub const TOUCHES: usize = 8;
@@ -62,11 +63,6 @@ const BURST: f32 = 0.1;
 const QUIET: f32 = 1e-4;
 /// The top of the loops' pitch rise, m/s (108 km/h).
 const PITCH_TOP: f32 = 30.0;
-
-fn smoothstep([from, to]: [f32; 2], x: f32) -> f32 {
-    let t = ((x - from) / (to - from)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
-}
 
 fn pitch([low, high]: [f32; 2], speed: f32) -> f32 {
     low + (high - low) * (speed / PITCH_TOP).clamp(0.0, 1.0)
