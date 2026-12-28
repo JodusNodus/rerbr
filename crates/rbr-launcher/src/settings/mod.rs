@@ -1105,17 +1105,18 @@ mod tests {
             assert!(!saved.contains(key), "{key}");
         }
         assert!(text.contains("hud = off\nunits = mph\nfps = on\npace_stack = 2\npace_card = card\npace_card_scale = 150\nwipers = intermittent\n"));
-        assert!(text.contains("wipers = intermittent\ndials = off\nhud_hide = progress,car\n"), "{text}");
+        assert!(text.contains("wipers = intermittent\nhud_hide = progress,car\n"), "{text}");
         assert!(
             text.contains("perf_log = on\ngrass = dense\nwindscreen = off\nmotion_blur = on\nroad_relief = off\n"),
             "{text}"
         );
-        // The soft car shadow, the tyre marks, the cockpit light and our lighting are always on: their keys are no
-        // longer read, nor written back.
-        let old =
-            Settings::parse("[launcher]\ncontact = off\nmarks = off\ncabin = off\nvolumetrics = on\nlighting = off\n");
+        // The soft car shadow, the tyre marks, the cockpit light, our lighting and the working dials are always on:
+        // their keys are no longer read, nor written back.
+        let old = Settings::parse(
+            "[launcher]\ncontact = off\nmarks = off\ncabin = off\nvolumetrics = on\nlighting = off\ndials = off\n",
+        );
         assert_eq!(old, Settings::default());
-        assert!(["contact", "marks", "cabin", "volumetrics", "lighting"]
+        assert!(["contact", "marks", "cabin", "volumetrics", "lighting", "dials"]
             .iter()
             .all(|key| !old.to_text().contains(key)));
         assert!(text.contains("start_time = baked\nperf_log = on\n"), "{text}");
