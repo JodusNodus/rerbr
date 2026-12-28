@@ -563,9 +563,9 @@ and G923 PS (crossover-ffb, `notes/references`); type-checked for Windows only, 
 
 ### RSF settings
 
-What an RSF drive's force feedback, wheel and aids take (`rbr_formats::rsf::settings`, CLI `rsf-settings`;
-the archived `harness/rsf_compare.py`; the launcher imports none of them). Keys, addresses, defaults and precedence are in the
-module docs; drive observations only:
+What an RSF drive's force feedback, wheel and aids take. The launcher imports the cars' sensitivities alone
+(`rbr_formats::rsf::settings`: keys, addresses, default and precedence); the other keys stand where their value is used
+(`rbr_gameplay::{ffb, poll, race_options}`, `head_gasket` in `rbr-physics`). Drive observations only:
 
 - Sensitivity: drive2 runs 280/250/280, S 110 x 250 % = 275 maps the recorded torque exactly. The driven cars'
   per-car keys are empty; how a per-car value would reach NGP is unconfirmed.

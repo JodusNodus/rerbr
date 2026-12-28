@@ -3,7 +3,7 @@
 //! original code, from the boot's memory image, and the car and the wheels are compared with the recording after
 //! every step.
 //!
-//! Usage: rbr-standalone --recording X --stage NAME --boot [--steps N] [--data DIR] [--events-out FILE] [--recorded-payload [--extra-payloads FILE] [--wall-clock FILE]] [--trace-out FILE] [WEATHER]
+//! Usage: rbr-standalone --recording X --stage NAME --boot [--steps N] [--data DIR] [--events-out FILE] [--recorded-payload] [WEATHER]
 //!        rbr-standalone --live --stage NAME --boot [WEATHER] [--car N] [--data DIR]
 //!        rbr-standalone --autopilot OUT --boot [--car N] [WEATHER] --stage NAME [--steps N] [--top-speed M/S] [--aim X,Y[,COAST]] [--data DIR]
 //!
@@ -82,13 +82,7 @@
 //! PTC1 and PEV1 records of each step it answers (`events_out.rs`): the viewer's playback takes the lamps from them.
 //!
 //! `--recorded-payload` (headless) feeds each step the recorded payload as it is instead of the replay entry rounded
-//! from it (an NGP live drive's is unquantized); `--trace-out FILE` writes our car and wheels after each step as FRM1
-//! frames, with the force-feedback force, engine speed, gear, tyre slip, application state and the wheel's magnitude
-//! (with `--ffb-settings`) in `FILE.ext` (`headless/trace.rs`);
-//! `--extra-payloads FILE` (with `--recorded-payload`) emits more payloads before a step's own: records of `u32 pre`
-//! and the 0x20-byte payload, for a step whose control input took more than one (an RSF session's CTL1).
-//! `--wall-clock FILE` (with `--recorded-payload`) times NGP's starter by the recording's clock: records of `u32 pre` and
-//! `u64 us` (an RSF session's STP1).
+//! from it (an NGP live drive's is unquantized; `headless/recorded.rs`).
 //!
 //! `--autopilot OUT --boot` drives from the stage start (`live::Live::boot`, the race as `--live --boot` takes it)
 //! with a driveline-following controller (`autopilot/`) for at most `--steps` steps (`--top-speed`: the controller's top speed, m/s) and

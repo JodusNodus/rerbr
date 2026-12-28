@@ -4,7 +4,7 @@ pub use rbr_recording::pose::InteractivePose;
 use crate::car_body::store::CarStore;
 use crate::engine_driveline::store::EngineTables;
 
-use super::{picture_steering_force, state};
+use super::state;
 use crate::step::runner::Runner;
 
 /// The doors' hinge angles for DOR1, in the image's units: each attached door (the hinged bodies in the car's slots
@@ -434,33 +434,4 @@ pub fn dash_state(runner: &Runner) -> DashState {
             oil: None,
         }
     })
-}
-
-/// The trace's inputs for `--trace-out`: the sound's first engine word, the
-/// Fmod gear, the steering force and sensitivity, with the recorded torque
-/// and muted words from the frame's car bytes. Plain values, no addresses.
-pub struct TraceState {
-    pub sound_engine0: u32,
-    pub gear: u32,
-    pub force: f32,
-    pub max_torque: f32,
-    pub recorded_torque: f32,
-    pub recorded_muted: bool,
-    pub tyre_slips: [u32; 4],
-}
-
-/// The trace's inputs for `--trace-out`. `car_bytes` is the frame's car block (for the recorded NGP curve inputs).
-pub fn trace_state(runner: &Runner, car_bytes: &[u8]) -> TraceState {
-    use crate::car_body::layout::{slot, FFB_MUTED_AT};
-    let sound = sound_record(runner, ([[0; rbr_recording::sound::DAMPER_WORDS]; 4], [0.0; 4]));
-    let u32_at = |at: usize| car_bytes.get(at..at + 4).map_or(0, |b| u32::from_le_bytes(b.try_into().unwrap()));
-    TraceState {
-        sound_engine0: sound.engine[0],
-        gear: fmod_block(runner).gear as u32,
-        force: picture_steering_force(runner),
-        max_torque: state(runner, |s| s.car(|view, car| view.max_ff_torque(car))),
-        recorded_torque: f32::from_bits(u32_at(slot::ffb_torque.at as usize)),
-        recorded_muted: u32_at(FFB_MUTED_AT as usize) != 0,
-        tyre_slips: sound.tyres.map(|t| t[8]),
-    }
 }
