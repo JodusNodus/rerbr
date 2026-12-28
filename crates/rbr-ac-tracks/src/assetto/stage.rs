@@ -240,7 +240,8 @@ impl Input {
         let mut models = Vec::new();
         let mut markers = BTreeMap::new();
         for section in sections.iter().filter(|s| s.name.to_uppercase().starts_with("MODEL_")) {
-            let name = section.get("FILE").ok_or("MODEL section has no FILE")?.split(';').next().unwrap().trim();
+            let file = section.get("FILE").ok_or("MODEL section has no FILE")?;
+            let name = rbr_formats::ini::uncommented(file, &[";"]);
             let path = source_path(&root, name)?;
             let placement = kn5::placement(triplet(section.get("POSITION"))?, triplet(section.get("ROTATION"))?);
             let model = kn5::read(&path, false, false, &placement)?;

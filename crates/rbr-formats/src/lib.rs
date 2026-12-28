@@ -4,6 +4,9 @@
 //! the game through a statically linked minizip `unzip.c`. See
 //! `notes/formats.md` "Archives".
 //!
+//! What every reader is made of, here and in the other crates: `le` (little-endian reads that cannot panic), `ini`
+//! and `rbz` (an archive's entry).
+//!
 //! Car data: `Cars/Cars.ini` (`cars`), the car `.ini` format (`ini`) and its part sections and
 //! materials (`car_parts`). See `notes/formats.md` "Cars". Car models (`Cars/<CAR>/<car>.sgc`): `sgc`, see
 //! `notes/formats.md` "Car models"; CHELALIC archives and repair data are also covered.
