@@ -107,6 +107,10 @@ cars' road and wind too; the tyre loops added it again, as loud as the engine fr
   (its loops' blend), which threw a gravel road's stones on it. On two Arctic drives of the autopilot (205, Sierra) the noise under the
   engine is -14 -12 -13 -16 -22 dB at 250 Hz to 4 kHz, in 11 snow clips -13 -11 -11 -15 -21. Ice hits at 0.3 of the stones' rate: the clips
   have 8.7 hits a second at the median, tarmac 5.7, gravel 9.9.
+- Tarmac has no loose stone, whatever its name (2026-12-28). 1.02's table mixes its gravel loop into every tarmac but the clean fine and coarse
+  ones (`Medium_Clean` 37.5 %, `Fine_Covered` 50 %) for a coarser roll, and stages lay those over whole clean roads for their grip (Peyregrosse,
+  Duesaigues, Mulholland 65; Mont Ventoux, Joux Verte 45; Cauterets, Erken 53; Bareyo 81): the cabin threw stones and a gravel road's
+  noise there. The 037 on Peyregrosse now: -2.4 -5.2 -4.4 dB at 2, 4, 8 kHz, under 1.5 dB below. The tarmac levels stand, fitted on Luceram (all 37).
 - These stand for 1.02's whine, tyre loops, rumble, wheel stones and wind, which `cabin::mute` turns off; the squeal stays at a tenth,
   the turbo's whistle and blow-off at a third (6 turbo cabins have a thin line over 4 kHz at most and no flutter on a lift, only
   bangs 60 to 130 ms apart). The blow-off and the dog rings come through a 900 Hz low-pass.
