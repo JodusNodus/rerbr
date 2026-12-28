@@ -750,6 +750,9 @@ white wall; other frames byte-identical, 2026-10-27). The sky gradient, doubled 
 - The volume's lit map is its own history, so a number that is not finite stays and the filtering spreads it: the view
   outside went black within seconds of night driving (#38, 2026-12-27; `beam` divided by 0 on the exact cut-off, about
   one froxel in 250 frames at 256x120). `beam` is held off 0, and `kept` in `volume.wgsl` stores only finite numbers.
+- `moonlit` holds its height off 0 (`clamp(dir.y, 1e-6, 1.0)`): Mesa's Intel compiler (26.2.4; the same rules are in
+  26.3.2) compiles `sqrt(clamp(sin(x), 0.0, 1.0))` without the clamp, `max(sin(x), 0.0)` too, so the sky tables were
+  NaN below the horizon, the stage and the car preview black (#40, 2026-12-27). The horizon's night sky moves 0.05 %.
 - The backdrop's sky occlusion is weighed against its own meshes alone, not the strip it continues under (with the
   strip as cover its vertices went near black, 41M raised camera, 2026-10-27; `renderer/occlusion.rs`). The strip's
   own occlusion is unchanged; load +0.0 to 0.1 s (Semetin 0.2 to 0.3 s).
