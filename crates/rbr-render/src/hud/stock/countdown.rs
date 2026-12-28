@@ -2,7 +2,7 @@
 //! font, its top and bottom rows lit red beside it for 3, 2, 1 and green for GO, dimmed before the 3. Ours: the look
 //! follows RallySimFans' countdown board, drawn as shapes; 1.02 draws its "3 2 1 GO!" sprites instead.
 
-use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Vec2};
+use egui::{Color32, Painter, Pos2, Rect, Vec2};
 
 /// The board's dots across and down, their pitch and radius, and its padding, points.
 const COLUMNS: usize = 25;
@@ -63,9 +63,7 @@ pub fn paint(painter: &Painter, at: Pos2, call: &str) {
         "GO" => dots(call, Some(GREEN), GREEN),
         _ if call.chars().all(|c| glyph(c).is_some()) => dots(call, Some(RED), DIGIT),
         _ => {
-            let caption = call.to_uppercase();
-            let above = board.center_top() - Vec2::new(0.0, 6.0);
-            painter.text(above, Align2::CENTER_BOTTOM, caption, FontId::proportional(13.0), DIGIT);
+            super::centre::notice(painter, board.center_top() - Vec2::new(0.0, 25.0), call, 1.0);
             dots("", Some(RED.gamma_multiply(0.35)), DIGIT)
         }
     };

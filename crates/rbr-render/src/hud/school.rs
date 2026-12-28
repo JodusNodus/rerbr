@@ -4,14 +4,16 @@
 //!
 //! The texts are 1.02's English string table's (`bstrings.eng`): the lesson's number, title, instruction and cone
 //! guide; the panels' look is ours, as the rest of the HUD's. The English table is not read at runtime (the HUD has
-//! no game data there), so the keys' English text is baked in, as the pause menu's and the retire's are
-//! (`super::pause::text`, `super::retire::failed_text`).
+//! no game data there), so the keys' English text is baked in, as the retire's is (`super::retire::failed_text`).
 
 use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Vec2};
 use rbr_recording::school::{self, School as Record};
 
+use super::menu::{DIM, LIT, PANEL, TEXT};
 use super::model::HudView;
+use super::stock::{ACCENT, LAMP_ON};
 use super::time_label;
+use crate::fonts::{regular, semibold};
 
 /// How long an incident code's toast shows, s. Ours.
 pub const TOAST_SECONDS: f32 = 2.0;
@@ -227,12 +229,7 @@ const BRIEFS: [Brief; 17] = [
     },
 ];
 
-const PANEL: Color32 = Color32::from_rgba_premultiplied(10, 10, 12, 235);
-const TEXT: Color32 = Color32::from_gray(235);
-const DIM: Color32 = Color32::from_gray(160);
 const RULE: Color32 = Color32::from_gray(60);
-const GOLD: Color32 = Color32::from_rgb(255, 196, 0);
-const FAILED: Color32 = Color32::from_rgb(220, 70, 60);
 const WIDTH: f32 = 560.0;
 /// The panel's top, a share of the screen's height down: the results menu's buttons fit under a verdict.
 const TOP: f32 = 0.22;
@@ -270,7 +267,8 @@ struct Column<'a> {
 
 impl Column<'_> {
     fn text(&mut self, text: &str, size: f32, colour: Color32) {
-        self.painter.text(Pos2::new(self.x, self.y), Align2::CENTER_TOP, text, FontId::proportional(size), colour);
+        let font = FontId::new(size, if size < 20.0 { regular() } else { semibold() });
+        self.painter.text(Pos2::new(self.x, self.y), Align2::CENTER_TOP, text, font, colour);
         self.y += size * 1.3;
     }
 
@@ -333,13 +331,13 @@ impl Column<'_> {
     /// The lesson's times side by side, each a small label over its value; `reached` (the verdict's tier) is gold.
     fn times(&mut self, school: &State, reached: Option<u32>) {
         let passed = reached.is_some_and(|v| (1..4).contains(&v));
-        let cells = [("PASS", school.pass, passed), ("PERFECT", school.perfect, reached == Some(4))];
+        let cells = [("Pass", school.pass, passed), ("Perfect", school.perfect, reached == Some(4))];
         for (i, (name, time, hit)) in cells.into_iter().enumerate() {
             let x = self.x + if i == 0 { -80.0 } else { 80.0 };
             let at = |dy| Pos2::new(x, self.y + dy);
             self.painter.text(at(0.0), Align2::CENTER_TOP, name, FontId::proportional(12.0), DIM);
-            let colour = if hit { GOLD } else { TEXT };
-            self.painter.text(at(16.0), Align2::CENTER_TOP, seconds(time), FontId::proportional(20.0), colour);
+            let colour = if hit { ACCENT } else { TEXT };
+            self.painter.text(at(16.0), Align2::CENTER_TOP, seconds(time), FontId::new(20.0, semibold()), colour);
         }
         self.y += 44.0;
     }
@@ -386,9 +384,9 @@ fn panel(painter: &Painter, screen: Rect, body: impl Fn(&mut Column)) {
 fn brief_panel(painter: &Painter, screen: Rect, school: &State) {
     let brief = brief(school.lesson);
     panel(painter, screen, |c| {
-        c.text(&label(school.lesson), 13.0, GOLD);
+        c.text(&label(school.lesson), 13.0, ACCENT);
         if let Some(brief) = brief {
-            c.text(brief.title, 26.0, TEXT);
+            c.text(brief.title, 26.0, LIT);
             c.gap(2.0);
             c.text(brief.instruction, 16.0, TEXT);
             if brief.cones != "None" {
@@ -409,7 +407,7 @@ fn brief_panel(painter: &Painter, screen: Rect, school: &State) {
 fn toast_panel(painter: &Painter, screen: Rect, toast: Toast) {
     let panel = Rect::from_center_size(Pos2::new(screen.center().x, screen.min.y + 96.0), Vec2::new(240.0, 40.0));
     painter.rect_filled(panel, 8.0, PANEL);
-    painter.text(panel.center(), Align2::CENTER_CENTER, toast.text(), FontId::proportional(20.0), GOLD);
+    painter.text(panel.center(), Align2::CENTER_CENTER, toast.text(), FontId::new(20.0, semibold()), ACCENT);
 }
 
 /// The end's panel: the lesson, the verdict with its grade, the failed end's reasons, the time and the
@@ -419,9 +417,9 @@ fn verdict_panel(painter: &Painter, screen: Rect, school: &State, verdict: u32) 
     panel(painter, screen, |c| {
         c.text(&format!("LESSON {} · {}", number(school.lesson), title.as_deref().unwrap_or_default()), 13.0, DIM);
         let colour = match verdict {
-            4 => GOLD,
-            1..=3 => TEXT,
-            _ => FAILED,
+            4 => ACCENT,
+            1..=3 => LIT,
+            _ => LAMP_ON,
         };
         c.text(verdict_text(verdict), 30.0, colour);
         if verdict == 0 {
@@ -433,7 +431,7 @@ fn verdict_panel(painter: &Painter, screen: Rect, school: &State, verdict: u32) 
             grade(c.painter, Pos2::new(c.x, c.y + 4.0), verdict);
             c.gap(22.0);
         }
-        c.text(&time_label(f64::from(school.time)), 22.0, TEXT);
+        c.text(&time_label(f64::from(school.time)), 22.0, LIT);
         if school.timed() {
             c.rule();
             c.times(school, Some(verdict));
@@ -446,7 +444,7 @@ fn grade(painter: &Painter, at: Pos2, verdict: u32) {
     for i in 0..4 {
         let centre = Pos2::new(at.x + (i as f32 - 1.5) * 22.0, at.y + 6.0);
         if i < verdict {
-            painter.circle_filled(centre, 6.0, GOLD);
+            painter.circle_filled(centre, 6.0, ACCENT);
         } else {
             painter.circle_stroke(centre, 6.0, (1.5, DIM));
         }

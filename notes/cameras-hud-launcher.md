@@ -53,7 +53,8 @@ Ours views, nudges and FOV rules in `rbr_render::views`; the chase's field of vi
   the three; the HUD and the menus go on the centre.
 - Curved panels (ours, 2026-11-23, [renderer.md](renderer.md#curved-panels-ours-2026-11-23)): `--fov`, `--chase-fov`
   and the Camera page set the whole panel's field of view, converted to the centre segment's in `Screens::screens`
-  only; the HUD, menus and loading screen go in the middle, at most 16:9 wide.
+  only; the HUD and the loading screen go in the middle, at most 16:9 wide, the pause menu over the whole panel
+  (`Running::layout`).
 - Lock to horizon (ours, `rbr_render::head`, 2026-12-28, replacing the "Head motion" switch): how level the cockpit,
   bonnet and bumper views stay, 0 (Off: fixed to the car) to 100 % in steps of 5, one setting for the three and for
   every car, on the physics clock (same at any frame rate, in replays and videos). 15 % is the default: the cockpit's
@@ -133,30 +134,48 @@ Model and rules in `rbr_render::hud::model`, sprites in `hud::pace`, layout in `
   offset in points of the 720-point screen from where the look puts it, and the HUD a scale of 50 to 200 %; a part
   scales about the corner or edge it stands at (`Part::pivot`) and is kept on the screen. `viewer --hud-layout
   PART:X,Y;...`, `--hud-scale PERCENT`; `[launcher] hud_layout`, `hud_scale`. `Stock` draws a part, then moves and
-  scales its shapes (`placed`); with no layout the frame is unchanged (RMSE 0 against the capture before). The race's
+  scales its shapes (`placed`). The race's
   calls and pages, the pace stack and the frame rate neither move nor scale.
-- The clock is its name over 28-point digits with one 22-point row under it for each penalty, the ghost gap and a
-  passed split (number, time, difference): 96 points high with both rows, 196 before (user request 2026-11-12).
+- The look (ours, 2026-12-28; `hud::stock`): the menus' font (Geist, `rbr_render::fonts`, egui's own families too) and
+  dark panels; figures in the heavy face, each digit in a cell of one width (`figures`), their names and units small and
+  dim; colour only where it says something: green ahead, red behind, amber a penalty or a message, a red plate for
+  FALSE START and WRONG WAY. Before, egui's thin default font drawn four times over for weight.
+- The clock is its name over 27-point digits, the thousandths small, with one 22-point row under it for each penalty, the
+  ghost gap and a passed split (number, time, difference): 96 points high with both rows, 196 before (user request
+  2026-11-12).
+- The progress bar (`top::progress`): the distance driven, the bar in the accent with the car on it, the stage's length;
+  each split's mark takes its difference's colour once passed. A stage without a start key counts from the driveline's
+  start, as its odometer does: until 2026-12-28 it had no bar at all (Joukkovaara, track-21_O).
+- The result (`stock::splits::result`), from the finish line on: the time with its penalties and the difference to its
+  reference, over one table of the splits and the time for this run, its differences, and with `--saves` the stage
+  record and the personal best. A retired race says after what time.
 - Ghost gap (ours, 2026-11-12; `ghost::passed`, `Session::gap`): with a ghost, a row under the clock has the drive's
   race time less the time the ghost was where the car is, on the nearest segment of the ghost's samples (looked for
   about the last one found, then along the whole path). Shown with `splits`, from the go to the finish, within 30 m of
   the ghost's path. Autopilot against `drive-tanner-corolla.bin`'s ghost on track-54_E: +1.87 s at 12.6 s, the ghost
   about 28 m up the road at 53 km/h.
 - The dial's rim flashes amber at 6 Hz and the gear is lit from the upshift point (SHF1's for the gear, else 5500
-  rpm), in place of the lamp dot over the dial (ours, 2026-11-12). The frame rate (`--fps`) is a pill at the top
+  rpm), in place of the lamp dot over the dial (ours, 2026-11-12). It has a mark at each 1000 rpm and no rpm number, the
+  speed large under the gear (2026-12-28). The frame rate (`--fps`) is a pill at the top
   right like the distances'. The camera's name is not shown (`Part::View` dropped 2026-11-12, retired like `g`).
+- The pause menu (`hud::pause`, its pages and the result's buttons all on `hud::menu`; 2026-12-28): a panel down the left
+  side with the stage, the car, the time and the share driven over the rows, those that cannot be chosen left out. Up and
+  Down pick, Left and Right change a value, Enter / South selects, Escape / East goes back; the pointer does all of it. A
+  question (Restart, Retire, Exit) is two rows, up and down only, and starts on Cancel when it ends the drive. The hints
+  name the keys of what was used last (`menu::Device`). The restart key is held 0.6 s while driving. It has the whole
+  window, a triple's centre screen, and on a screen wider than 16:9 its rows stand in by a quarter of the extra width
+  (110 points at 21:9): in the HUD's 16:9 middle its panel had a hard edge on the view and dimmed only the middle.
 - The pause menu's HUD page (`hud::hud_page`, after Camera; user decision 2026-11-12: set while driving, not in the
-  launcher): Size, Part (all ten), Shown, Reset (places and size; what shows stays) and Done. The pointer picks the
-  part under it and drags it to its place, kept on the screen (user decision 2026-11-12, in place of Across and Down
-  rows; the split times move with the clock, the pedals with the dial; not tried with a mouse in a window, only
-  `hud_page`'s tests). While it is open the HUD shows a sample with something in every part and the picked part
+  launcher), a small panel on the view: Size, Part (all ten), Show this part, Reset (places and size; what shows stays)
+  and Back. The pointer picks the part under it and drags it to its place, kept on the screen (user decision 2026-11-12,
+  in place of Across and Down rows; the split times move with the clock, the pedals with the dial). While it is open the HUD shows a sample with something in every part and the picked part
   outlined. Each change, and a drag when the button is let go, is written at once to `[launcher] hud_hide`,
   `hud_show`, `hud_scale` and `hud_layout`; the launcher rereads them when the viewer exits and passes them on, and
-  has no control of its own for the layout or the size. `viewer --screenshot --pause-menu dde` draws it.
+  has no control of its own for the layout or the size. `viewer --screenshot --pause-menu uuuuue` draws it.
 - The pause menu's Sound page (`hud::sound_page`, after HUD, with the drive's sound on; 2026-12-28): a slider for each volume
-  ([sound.md](sound.md) "Volumes"), Reset to 100 % and Done, by the keys, the pads or the pointer. The last seconds of the
+  ([sound.md](sound.md) "Volumes"), Reset to 100 % and Back, by the keys, the pads or the pointer. The last seconds of the
   drive play over and over while it is open. Written like the HUD page's; the launcher has the same sliders. Tried in a
-  sealed window with X key presses and ALSA's null device, the pointer by its tests alone. `--pause-menu ddde` draws it.
+  sealed window with X key presses and ALSA's null device, and with the pointer. `--pause-menu uuuue` draws it.
 
 ### RBRHUD gauges
 
@@ -327,7 +346,7 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   `KINDS`, so a new kind adds one), and the DiRT Rally card (`dirt_page.rs`, also the top row of Get more stages:
   `notes/dirt-rally.md` "Launcher import")) takes every drop; on another page the result is a toast (`Add::toast`, `kit::toast`) linking to Import. Open in
   Stages shows the stage in Library › Stages (`StagesPage::show_stage`); a disc opens Settings › General's Sources list offering its import.
-  Geist and Geist Mono are bundled (`assets/fonts`, OFL), egui's fonts stay as fallbacks for
+  Geist and Geist Mono are bundled (rbr-render's `assets/fonts`, OFL, shared with the HUD and the menus), egui's fonts stay as fallbacks for
   ★ ⚠ ▼ ↵. Default window 1280×760.
 - Window sizes (`responsive.rs`, 2026-12-02): the window's smallest size is 1024×640 (`MIN_WINDOW`, default 1280×760);
   the pages are made for that up to 2560×1440, nothing smaller or ultra-wide. Columns follow the width: `flow` puts as
@@ -644,13 +663,13 @@ sources). Start runs the viewer with `rbr-standalone --live --boot` as child pro
   drive with the strength and smoothing; the viewer sends realtime FORCE with the bits, the standalone takes it in
   the clock or replay loop before the next frame, `Live::set_ffb_model`, with the command's texture weight or 1, and logs it; the wheel's linearity follows, `Wheel::set_linearity`), "Use the global sensitivity"
   (the car's own dropped)
-  and Done, with a line saying what the selected row does. Under them a 420×110 graph: the force at the percentage
+  and Back, with a line saying what the selected row does. Under them a 420×110 graph: the force at the percentage
   and the model's linearity (wheel force over steering load), the car's stored load on the surface plus this drive's as bars (square-root heights), the
   maxed-out region (force > 95 %) shaded. Then one status line (`load::advice`, in order: under 20 s drive more;
   maxed out 5 % or more, raise to the suggestion; below 0.7× it, raise (the usual cornering sits high in the range);
   above 1.4× it, lower or raise Strength; else good: the usual cornering at 0.53-0.78 of the force) and a
   guide: set Strength once, then Sensitivity per car until the wheel rarely maxes out. Nothing changes without the
-  player. `viewer --screenshot --pause-menu ddde` draws it (no wheel needed).
+  player. `viewer --screenshot --pause-menu uuue` draws it (no wheel needed).
 - Install findings are dated data, not code: RSF install (2026-10-29, 525 stage folders) resolves LuppisV3 on 511
   stages (477 as the newest-file rule did, 33 where a newer `_default` won, 15 `_default`-only keeping their own
   notes, one stray file); the note-set rule itself is `codriver_packs::set_files`.

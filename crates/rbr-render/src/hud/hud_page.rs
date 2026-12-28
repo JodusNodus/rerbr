@@ -10,7 +10,7 @@ use rbr_recording::tyre::Tyre;
 
 use super::layout::{Layout, SCALES};
 use super::menu::{self, Control, Device, Page, Row as Line, Sheet, Slider};
-use super::model::{CarStatus, HudView, Lamp, Message, Note};
+use super::model::{CarStatus, Card, HudView, Lamp, Message, Note};
 use super::stock::ACCENT;
 use super::telemetry::TracePoint;
 use super::{pace, Hud, Part, Parts, Readout};
@@ -63,7 +63,7 @@ impl HudPage {
         Part::ALL[self.part]
     }
 
-    /// Picks the part `hud` drew under `pointer` and holds it; `None` on the page's panel or off every part.
+    /// Picks the part `hud` drew under `pointer` and holds it; `None` on the page's panel on `screen` or off every part.
     pub fn grab(&mut self, hud: &dyn Hud, screen: Rect, pointer: Pos2) -> Option<Grab> {
         if self.sheet().panel(screen).contains(pointer) {
             return None;
@@ -74,7 +74,7 @@ impl HudPage {
         Some(Grab { part, from: pointer, bounds: hud.bounds(part)?, layout: self.layout })
     }
 
-    /// Moves the held part with the `pointer`, kept on `screen`.
+    /// Moves the held part with the `pointer`, kept on the HUD's `screen`.
     pub fn drag(&mut self, grab: &Grab, screen: Rect, pointer: Pos2) {
         self.layout = grab.layout.moved(grab.part, grab.bounds, pointer - grab.from, screen);
     }
@@ -153,8 +153,13 @@ pub fn sample(base: Readout) -> Readout {
         }
     });
     let state = HudView {
-        note: pace::symbol(2).map(|symbol| (Note { symbol, flags: 0, called: 60.0, at: None, linked: false }, 1.0)),
-        note_distance: Some(40.0),
+        card: pace::symbol(2).map(|symbol| Card {
+            note: Note { symbol, flags: 0, called: 60.0, at: None, linked: true },
+            alpha: 1.0,
+            distance: Some(40.0),
+            then: pace::symbol(8).map(|symbol| (symbol, 60.0)),
+            linked: true,
+        }),
         lamps: Some([Lamp::On, Lamp::Off, Lamp::Off, Lamp::Off, Lamp::Off]),
         flash_on: true,
         message: Some((Message::Stuck, 1.0)),
@@ -184,12 +189,12 @@ pub fn sample(base: Readout) -> Readout {
 }
 
 /// Outlines the picked part where `hud` drew it, and draws the page over it.
-pub fn paint(ctx: &egui::Context, hud: &dyn Hud, page: &HudPage, device: Device) {
+pub fn paint(ctx: &egui::Context, screen: Rect, hud: &dyn Hud, page: &HudPage, device: Device) {
     if let Some(bounds) = hud.bounds(page.part().carrier()) {
         let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, egui::Id::unique("hud part")));
         painter.rect_stroke(bounds.expand(3.0), 4.0, (2.0, ACCENT), egui::StrokeKind::Outside);
     }
-    menu::paint(ctx, &page.sheet(), device);
+    menu::paint(ctx, screen, &page.sheet(), device);
 }
 
 #[cfg(test)]

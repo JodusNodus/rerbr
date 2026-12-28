@@ -55,6 +55,15 @@ impl std::error::Error for Error {}
 
 const PATH_KEYS: [&str; 5] = ["FileName", "IniFile", "ShaderFile", "ShaderSettings", "TexturePath"];
 
+/// A point of the car by its own `.ini` (`[<name>] Pos`: `Point_exhaust1`, `Point_engine`), model space: metres left, up from
+/// the road and behind the rear axle.
+pub fn point(ini: &str, name: &str) -> Option<[f32; 3]> {
+    let sections = ini::parse(ini).ok()?;
+    let pos = sections.iter().find(|s| s.name.eq_ignore_ascii_case(name))?.get("Pos")?;
+    let v: Vec<f32> = pos.split_whitespace().filter_map(|t| t.parse().ok()).collect();
+    v.try_into().ok()
+}
+
 /// Parses `Cars/Cars.ini`. Every section must be `[CarNN]` with all five path keys.
 pub fn parse(text: &str) -> Result<Vec<CarEntry>, Error> {
     let sections = ini::parse(text).map_err(Error::Ini)?;

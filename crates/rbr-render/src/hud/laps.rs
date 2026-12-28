@@ -37,9 +37,9 @@ pub fn clock(laps: &Laps) -> Option<LapClock> {
         return None;
     }
     let title = match (laps.laps, laps.finished) {
-        (_, true) => "finished".to_owned(),
-        (0, false) => format!("lap {}", laps.lap),
-        (n, false) => format!("lap {} / {n}", laps.lap),
+        (_, true) => "Finished".to_owned(),
+        (0, false) => format!("Lap {}", laps.lap),
+        (n, false) => format!("Lap {} / {n}", laps.lap),
     };
     // Once finished the time shown is the last lap's.
     let time = if laps.finished { clock_label(f64::from(laps.last)) } else { clock_label(f64::from(laps.elapsed)) };
@@ -51,9 +51,9 @@ pub fn clock(laps: &Laps) -> Option<LapClock> {
             let tone = if delta <= 0.0 { Tone::Ahead } else { Tone::Behind };
             values.insert(0, (format!("{delta:+.2}"), tone));
         }
-        rows.push(Row { name: format!("sector {}", index + 1), values });
+        rows.push(Row { name: format!("Sector {}", index + 1), values });
     }
-    for (name, time) in [("last lap", laps.last), ("best lap", laps.best)] {
+    for (name, time) in [("Last lap", laps.last), ("Best lap", laps.best)] {
         if time > 0.0 {
             rows.push(Row { name: name.to_owned(), values: vec![(time_label(f64::from(time)), Tone::Normal)] });
         }
@@ -85,26 +85,26 @@ mod tests {
     #[test]
     fn the_clock_shows_the_lap_its_time_the_sector_against_the_best_and_the_laps() {
         let clock = clock(&laps()).unwrap();
-        assert_eq!((clock.title.as_str(), clock.time.as_str()), ("lap 2 / 3", "01:23.456"));
-        assert_eq!(row(&clock, "sector 2"), [("-0.50".to_owned(), Tone::Ahead), ("5:01.50".to_owned(), Tone::Normal)]);
-        assert_eq!(row(&clock, "last lap"), [("7:25.25".to_owned(), Tone::Normal)]);
-        assert_eq!(row(&clock, "best lap"), [("7:20.00".to_owned(), Tone::Normal)]);
+        assert_eq!((clock.title.as_str(), clock.time.as_str()), ("Lap 2 / 3", "01:23.456"));
+        assert_eq!(row(&clock, "Sector 2"), [("-0.50".to_owned(), Tone::Ahead), ("5:01.50".to_owned(), Tone::Normal)]);
+        assert_eq!(row(&clock, "Last lap"), [("7:25.25".to_owned(), Tone::Normal)]);
+        assert_eq!(row(&clock, "Best lap"), [("7:20.00".to_owned(), Tone::Normal)]);
     }
 
     #[test]
     fn a_sector_slower_than_the_best_is_behind_and_one_without_a_best_has_no_gap() {
         let slower = Laps { sectors: vec![151.0], ..laps() };
-        assert_eq!(row(&clock(&slower).unwrap(), "sector 1")[0], ("+2.00".to_owned(), Tone::Behind));
+        assert_eq!(row(&clock(&slower).unwrap(), "Sector 1")[0], ("+2.00".to_owned(), Tone::Behind));
         let first = Laps { best_sectors: Vec::new(), ..slower };
-        assert_eq!(row(&clock(&first).unwrap(), "sector 1"), [("2:31.00".to_owned(), Tone::Normal)]);
+        assert_eq!(row(&clock(&first).unwrap(), "Sector 1"), [("2:31.00".to_owned(), Tone::Normal)]);
     }
 
     #[test]
     fn free_practice_has_no_lap_count_and_the_end_says_finished_with_the_last_lap() {
         let open = Laps { laps: 0, ..laps() };
-        assert_eq!(clock(&open).unwrap().title, "lap 2");
+        assert_eq!(clock(&open).unwrap().title, "Lap 2");
         let done = clock(&Laps { finished: true, elapsed: 0.0, ..laps() }).unwrap();
-        assert_eq!((done.title.as_str(), done.time.as_str()), ("finished", "07:25.250"));
+        assert_eq!((done.title.as_str(), done.time.as_str()), ("Finished", "07:25.250"));
     }
 
     #[test]

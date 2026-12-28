@@ -187,9 +187,12 @@ fn row_share(sig: &[u32; 24]) -> f32 {
     surface_row(surface(sig))[4] as f32 * FIXED
 }
 
-/// How far the wheel of tyre-noise block `sig` (its position at `+0xc`, the slot's `+0x7c`) is from `at`.
+/// A tyre-noise block's words of the wheel's position (the slot's `+0x7c`).
+pub(crate) const PLACE: usize = 0xc;
+
+/// How far the wheel of tyre-noise block `sig` is from `at`.
 pub(crate) fn distance(sig: &[u32; 24], at: [f32; 3]) -> f32 {
-    (0..3).map(|i| (f32::from_bits(sig[0xc + i]) - at[i]).powi(2)).sum::<f32>().sqrt()
+    (0..3).map(|i| (f32::from_bits(sig[PLACE + i]) - at[i]).powi(2)).sum::<f32>().sqrt()
 }
 
 /// A wheel on the ground for the cues (`crate::cues`): its speed over it, m/s, and whether its surface's first
