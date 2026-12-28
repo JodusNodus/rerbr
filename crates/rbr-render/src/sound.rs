@@ -9,6 +9,7 @@ pub use rbr_sound::context::{Controls, Damage, Group, Role};
 pub use rbr_sound::custom_codriver::Choice;
 use rbr_sound::custom_codriver::CustomCoDriver;
 pub use rbr_sound::data::Wave;
+use rbr_sound::places::Points;
 pub use rbr_sound::{Context, Events, Player, Scene, Sky, Volumes};
 
 use crate::camera::Lens;
@@ -21,15 +22,17 @@ use crate::particles::Particles;
 use crate::playback::Sample;
 use crate::roadside::Roadside;
 
-/// The `Cars/Cars.ini` index of the car in folder `name` (`COROLLA`), or `None`.
-pub fn car_index(data: &Data, name: &str) -> Option<u32> {
+/// The `Cars/Cars.ini` entry of the car in folder `name` (`COROLLA`), or `None`.
+fn car_entry(data: &Data, name: &str) -> Option<cars::CarEntry> {
     let text = data.read("Cars\\Cars.ini")?;
     let entries = data.car_slots(cars::parse(&String::from_utf8_lossy(&text)).ok()?);
     let folder = format!("cars\\{}\\", name.to_ascii_lowercase());
-    entries
-        .iter()
-        .find(|e| e.ini_file.to_ascii_lowercase().replace('/', "\\").contains(&folder))
-        .map(|e| e.index as u32)
+    entries.into_iter().find(|e| e.ini_file.to_ascii_lowercase().replace('/', "\\").contains(&folder))
+}
+
+/// The `Cars/Cars.ini` index of the car in folder `name`, or `None`.
+pub fn car_index(data: &Data, name: &str) -> Option<u32> {
+    car_entry(data, name).map(|e| e.index as u32)
 }
 
 /// The car's sound under `sky`, with the co-driver's pace notes or not, at the player's `volumes`, on the audio device or, with `offline`'s sample rate, rendered by the caller;
@@ -42,16 +45,21 @@ pub fn start(
     volumes: Volumes,
     offline: Option<u32>,
 ) -> Option<Player> {
-    let index = car_index(data, car).unwrap_or_else(|| {
+    let entry = car_entry(data, car);
+    let index = entry.as_ref().map(|e| e.index as u32).unwrap_or_else(|| {
         eprintln!("viewer: sound: {car} is not in Cars.ini; car 0's sound");
         0
     });
+    let points = entry.and_then(|e| data.read(&e.ini_file)).map(|ini| Points::read(&String::from_utf8_lossy(&ini)));
     let player = match offline {
         Some(rate) => Player::offline(data, index, rate, sky, codriver, volumes),
         None => Player::start(data, index, sky, codriver, volumes),
     };
     match player {
-        Ok(player) => Some(player),
+        Ok(mut player) => {
+            player.set_points(points.unwrap_or_default());
+            Some(player)
+        }
         Err(e) => {
             eprintln!("viewer: no sound: {e}");
             None

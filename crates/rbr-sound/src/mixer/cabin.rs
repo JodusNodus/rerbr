@@ -28,6 +28,9 @@ const ROAD_SPEED: f32 = 28.0;
 const ROAD_POWER: [f32; 4] = [1.0, 1.3, 1.5, 1.8];
 /// A slide adds this much of a rolling road's level for each m/s, on tarmac and on loose ground.
 const SCRUB: [f32; 2] = [0.05, 0.12];
+/// The most a slide makes of it: a locked wheel at speed drowned the engine, where the loudest hundredth of 31 gravel cabins
+/// is 3 to 5 dB over their middle.
+const SCRUB_MOST: f32 = 2.0;
 /// The road's patches: how fast each band's level wanders, Hz, and how far (as an exponent). Each on its own, as in the
 /// recordings: one wander for all of them pumps.
 const PATCH_HZ: f32 = 9.0;
@@ -385,7 +388,7 @@ impl Corner {
     fn aim(&mut self, wheel: &Wheel, rate: f32) {
         let Wheel { speed, slide, loose, snow, strut } = *wheel;
         let tarmac = (1.0 - loose - snow).max(0.0);
-        let scrub = 1.0 + slide * (SCRUB[0] * tarmac + SCRUB[1] * (loose + snow));
+        let scrub = (1.0 + slide * (SCRUB[0] * tarmac + SCRUB[1] * (loose + snow))).min(SCRUB_MOST);
         for (band, gain) in self.road.gains.iter_mut().enumerate() {
             let power = [(tarmac, TARMAC), (loose, LOOSE), (snow, SNOW)].map(|(s, l)| s * level(l[band]).powi(2));
             let ground = power.iter().sum::<f32>().sqrt() / 2.0;

@@ -589,6 +589,25 @@ mod tests {
         assert_eq!(car.digest(), first);
     }
 
+    /// The sound hears each wheel where the car has it: on its own side of the centre of gravity, on the ground.
+    #[test]
+    fn the_sound_has_the_wheels_where_they_stand() {
+        let Some(spec) = checks_spec() else { return };
+        let height = rerbr_car_physics::build(&spec).expect("the Golf builds").origin_height_at_init();
+        let start = CarPose { position: [30.0, 40.0, height], orientation: [0.0, 0.0, 0.0, 1.0], velocity: [0.0; 3] };
+        let mut car = physical(&spec, start);
+        car.place(Some((&mut WallPlane::new(None), STEP)));
+        let (sound, at) = (car.sound(), car.pose().position);
+        for (k, block) in sound.tyres.iter().enumerate() {
+            let [x, y, z] = std::array::from_fn(|i| f32::from_bits(block[0xc + i]));
+            // Forward is -y, left +x.
+            let (left, ahead) = (x - at[0], at[1] - y);
+            assert!((0.6..0.9).contains(&(left * if k % 2 == 0 { 1.0 } else { -1.0 })), "{k}: {left}");
+            assert!((0.7..1.8).contains(&(ahead * if k < 2 { 1.0 } else { -1.0 })), "{k}: {ahead}");
+            assert!(z.abs() < 0.03, "{k}: {z}");
+        }
+    }
+
     /// A shift raises the sound's gear-change word for a moment, and braking moves the driver's head forward in the frame's
     /// seat words; a placement leaves neither.
     #[test]

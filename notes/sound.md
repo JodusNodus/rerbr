@@ -44,8 +44,17 @@ the default because it is right on headphones as well, only flatter, while the h
 player's own head filters it again. `rbr-sound --retail` has none, all at the car's side as in 1.02. A replay plays with the
 listener's choice, not the drive's. Not judged by ear.
 
-- `places.rs`: ten places on the car (engine, gearbox, exhaust, four wheels, the last hit, roof, windscreen), fixed in its frame
-  and the same for every car, given to the mixer as offsets from the camera each step. The hit is `CarDamage.at`, held to the body.
+- `places.rs`: twelve places on the car (engine, gearbox, exhaust, four wheels, rear axle, floor, the last hit, roof, windscreen), fixed in
+  its frame, given to the mixer as offsets from the camera each step. The hit is `CarDamage.at`, held to the body.
+- They are the car's own (2026-12-28; before, every car had a front engine): the wheels from the first step with all four down, the engine
+  and the exhaust from the model's `.ini` (`[Point_engine]`, `[Point_exhaust1]`). An engine behind the centre of mass takes the gearbox
+  with it. The 037's is 0.98 m behind it, the Sierra's 1.40 m ahead. Of 102 RSF cars and our seven, three have a front engine's point left in
+  a car with its engine behind (Stratos, Exige, 911 GT3 2010): under 46 % of the weight in front the point is not believed (such cars
+  have 38 to 45 %, the others 47 to 65).
+- A tyre block's position is where the wheel meets the road, 0.43 to 0.49 m under the centre of mass, in NGP's and in the physical car's. The
+  physical car's was the hub, from the wrong origin (over a metre too far ahead) until 2026-12-28 (`the_sound_has_the_wheels_where_they_stand`).
+- An engine ahead can still seem behind on headphones: the head's filters part ahead from behind by 1.3 dB at most up to 2 kHz, where the engine
+  is, and by 3 to 4 dB only from 4 kHz up. `make-hrtf.py`'s pairs of directions pushed apart (7 to 8 dB there) are a trial, not in.
 - `mixer/stage.rs`: a mono bus a place. `speakers`: left and right by its side. `headphones`: a dummy head's filters for its
   direction (SADIE II, `CREDITS.md`), 128 taps, the nearest of 1195 directions (2 degrees off at the median), over within a block.
   Ear delay and level at the side as measured there (0.81 ms, 15.8 dB).
@@ -179,6 +188,12 @@ cars' road and wind too; the tyre loops added it again, as loud as the engine fr
   -18 -19 -21: the `ext` loops keep less of their recording's noise from 177 Hz to 4 kHz and the tyres get a low-pass at 450 Hz. The notes' own levels fitted,
   and outside the cylinders hardly differ, in the clips and in ours. The thin lines round 4 kHz of three clips are a Rally2's gears (two) and
   a horn: nothing of the engine's is missing there.
+- Room (2026-12-28; user: it sounds like a microphone at its limit). It was ours, not the recordings': the mixer's limiter held three
+  Theux drives down by over 1 dB 33 to 42 % of the time and ducked by over 3 dB 30 to 45 times a minute, half back after 65 ms, which is what a
+  camera does. Now 1 to 2 % and 0 to 3 times, back after 10 ms, at 1.5 to 2 LU less. Four causes: a stone's bands varied by up to
+  11.6 dB over its size (`struck.rs` `LOUDEST` holds the whole hit: the mix's highest peak went from 10 to 12 dB over full scale to 5 to 7;
+  the loudest hundredth of the hits is 11 to 20 dB over the floor, in 30 gravel cabins 12 to 16.5); a slide raised the road without end (`SCRUB_MOST`, 6 dB); one slow release for a single hit and a loud
+  while (`limiter.rs` `RELEASE`); and no room at all (`mixer::ROOM`, 3 dB).
 - Cost: the mixer from 12-16 to 23-28 ms a second of audio. With positional sound the wheels and gears play from their places.
 
 ## Faithful and ours

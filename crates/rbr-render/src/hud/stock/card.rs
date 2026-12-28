@@ -3,9 +3,9 @@
 //! when the next note follows soon or is linked to it (the co-driver's AND, INTO or ONTO), its symbol alone in a chip
 //! beside it, with a small arrow between them for a link. Nothing is drawn between calls.
 
-use egui::{Align2, FontId, Painter, Pos2, Rect, Vec2};
+use egui::{Align2, Painter, Pos2, Rect, Vec2};
 
-use super::{digits, pace, ACCENT, PANEL, RADIUS, TEXT};
+use super::{figure, pace, ACCENT, PANEL, RADIUS, TEXT};
 use crate::hud::model::Card;
 use crate::hud::pace::{CardMode, Mods, Symbol};
 use crate::hud::{Part, Readout};
@@ -15,8 +15,8 @@ const TOP: f32 = 56.0;
 /// The symbol's size and the card's padding, points at 100 %; the distance's width and font.
 const SYMBOL: f32 = 64.0;
 const PAD: f32 = 8.0;
-const DISTANCE_WIDTH: f32 = 62.0;
-const DISTANCE_FONT: f32 = 24.0;
+const DISTANCE_WIDTH: f32 = 70.0;
+const DISTANCE_FONT: f32 = 27.0;
 /// The chip's size and symbol, and its gap to the card (wider with the link arrow).
 const CHIP: Vec2 = Vec2::new(52.0, 56.0);
 const CHIP_SYMBOL: f32 = 40.0;
@@ -46,16 +46,10 @@ fn body(painter: &Painter, panel: Rect, k: f32, card: &Card) {
     );
     pace::paint(painter, symbol, &card.note.symbol, alpha);
     if let Some(d) = card.distance {
-        let text = format!("{:.0} m", rbr_sound::codriver::snap(d));
-        let at = Pos2::new(panel.max.x - PAD * k, panel.center().y);
-        digits(
-            painter,
-            at,
-            Align2::RIGHT_CENTER,
-            &text,
-            FontId::proportional(DISTANCE_FONT * k),
-            TEXT.gamma_multiply(alpha),
-        );
+        let metres = format!("{:.0}", rbr_sound::codriver::snap(d));
+        let at = Pos2::new(panel.max.x - (PAD + 4.0) * k, panel.center().y);
+        let colour = TEXT.gamma_multiply(alpha);
+        figure(painter, at, Align2::RIGHT_CENTER, &metres, " m", DISTANCE_FONT * k, colour);
     }
 }
 

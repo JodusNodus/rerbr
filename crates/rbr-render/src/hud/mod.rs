@@ -232,7 +232,7 @@ impl Readout {
     pub fn clock(&self) -> Clock {
         match &self.race {
             Some(race) => Clock::race(race),
-            None => Clock { title: "drive time", time: clock_label(self.time), notes: Vec::new() },
+            None => Clock { title: "Drive time", time: clock_label(self.time), notes: Vec::new() },
         }
     }
 
@@ -261,12 +261,12 @@ impl Clock {
         let time = if !race.running && race.countdown > 0.0 { 0.0 } else { race.time };
         let mut notes = Vec::new();
         if race.penalties > 0.0 {
-            notes.push(("penalties", format!("+{:.0} s", race.penalties)));
+            notes.push(("Penalties", format!("+{:.0} s", race.penalties)));
         }
         if race.jump_start {
-            notes.push(("jump start", "+10 s".to_owned()));
+            notes.push(("Jump start", "+10 s".to_owned()));
         }
-        Clock { title: "race time", time: clock_label(f64::from(time)), notes }
+        Clock { title: "Race time", time: clock_label(f64::from(time)), notes }
     }
 }
 
@@ -442,14 +442,14 @@ mod tests {
     #[test]
     fn the_race_clock_holds_at_zero_until_the_go_then_shows_the_time_and_its_penalties() {
         let start = RaceHud { countdown: 3.24, ..Default::default() };
-        assert_eq!(Clock::race(&start), Clock { title: "race time", time: "00:00.000".to_owned(), notes: vec![] });
+        assert_eq!(Clock::race(&start), Clock { title: "Race time", time: "00:00.000".to_owned(), notes: vec![] });
         let assisted = RaceHud { time: 75.5, countdown: -60.0, penalties: 10.0, running: true, jump_start: true };
         assert_eq!(
             Clock::race(&assisted),
             Clock {
-                title: "race time",
+                title: "Race time",
                 time: "01:15.500".to_owned(),
-                notes: vec![("penalties", "+10 s".to_owned()), ("jump start", "+10 s".to_owned())]
+                notes: vec![("Penalties", "+10 s".to_owned()), ("Jump start", "+10 s".to_owned())]
             }
         );
     }

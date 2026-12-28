@@ -1,223 +1,168 @@
 //! The split panels (`crate::hud::splits`): under the clock a row for the gap to the ghost (ours) and one for a passed
-//! split's time and difference; under the pace
-//! note, once the finish is passed, the stage result (the time with its penalties, the finish against its reference,
-//! each split, and with `--saves` the stage record and the personal best); once the race is over the result page
-//! (`CQRResultUI::Vf40` 0x5c3b10: the rows `STAGERECORD`, `PERSONALBEST` and the player's, each with split 1, split 2
-//! and the time), and a retired race's end page. The layout is ours.
+//! split's time and difference; once the finish is passed the stage's result, its time with the penalties and the
+//! difference to its reference over a table of the splits and the time: this run's, with `--saves` the stage record's
+//! and the personal best's (`CQRResultUI::Vf40` 0x5c3b10), and the differences; and a retired race's end page. The
+//! layout is ours.
 
 use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Vec2};
-use rbr_recording::splits::{Splits, Standing, Verdict};
+use rbr_recording::splits::Splits;
 
-use super::top;
-use super::ACCENT;
+use super::{figure, figures, gain, top, ACCENT, AHEAD, ALERT, DIM, EMPTY, LAMP_ON, PANEL, RADIUS, TEXT};
+use crate::fonts::{medium, regular, semibold};
 use crate::hud::splits::{self, difference, end_page_title, signed, verdict_text};
 use crate::hud::time_label;
 
-/// The panel's width and its top, points: below the pace-note symbol.
-const WIDTH: f32 = 300.0;
-const TOP: f32 = 192.0;
-const PAD: f32 = 10.0;
-const ROW: f32 = 16.0;
-const TEXT: Color32 = Color32::from_gray(235);
-const DIM: Color32 = Color32::from_gray(160);
-/// Ahead of the reference, and behind it.
-const AHEAD: Color32 = Color32::from_rgb(80, 200, 90);
-const BEHIND: Color32 = Color32::from_rgb(220, 70, 60);
-
-/// The difference's colour: green ahead, red behind.
-fn colour(difference: f32) -> Color32 {
-    if difference < 0.0 {
-        AHEAD
-    } else {
-        BEHIND
-    }
-}
+/// The panel's top, points: below the pace card. Its padding, a table row's height, and the widths of its names and of
+/// each of its times.
+const TOP: f32 = 176.0;
+const PAD: f32 = 26.0;
+const ROW: f32 = 24.0;
+const NAMES: f32 = 210.0;
+const COLUMN: f32 = 86.0;
 
 /// Whether `record` has an end page to show ([`page`]); a school drive has none: the lesson ends on its verdict
 /// panel (`super::school`).
 pub fn has_page(record: &Splits, school: bool) -> bool {
-    !school && (record.retired || (record.over && record.standing.is_some()) || record.finished)
+    !school && (record.retired || record.finished || (record.over && record.standing.is_some()))
 }
 
-/// Draws `record`'s finish or end page over the top of `screen` ([`has_page`]); `page` is the race's end page once it
+/// Draws `record`'s result or end page over the top of `screen` ([`has_page`]); `page` is the race's end page once it
 /// is over (FLW1).
 pub fn page(painter: &Painter, screen: Rect, record: &Splits, page: Option<u32>) {
     if record.retired {
-        retired_panel(painter, screen, record, page);
-    } else if record.over && record.standing.is_some() {
-        result_page(painter, screen, record);
+        retired(painter, screen, record, page);
     } else {
-        finish_panel(painter, screen, record);
+        result(painter, screen, record);
     }
 }
 
 /// Draws the time behind the ghost (`gap`, negative ahead of it) as a row under the clock, its top left at `at`; the
 /// top of the space under it.
 pub fn ghost_gap(painter: &Painter, at: Pos2, gap: f32) -> f32 {
-    top::row(painter, at, "ghost", &[(signed(gap), colour(gap))])
+    top::row(painter, at, "Ghost", &[(signed(gap), gain(gap))])
 }
 
 /// Draws the split `record` has just passed, when there is one, as a row with its top left at `at` (under the clock):
 /// its number, its time and the difference.
 pub fn passed(painter: &Painter, at: Pos2, record: &Splits) {
     if let Some((number, split)) = splits::flash(record) {
-        let time = (split.time.map_or("-".to_owned(), |t| time_label(f64::from(t))), TEXT);
-        let difference = difference(&split).map(|d| (signed(d), colour(d)));
+        let time = (time(split.time), TEXT);
+        let difference = difference(&split).map(|d| (signed(d), gain(d)));
         let texts: Vec<_> = difference.into_iter().chain([time]).collect();
-        top::row(painter, at, &format!("split {number}"), &texts);
+        top::row(painter, at, &format!("Split {number}"), &texts);
     }
 }
 
-/// The stage result once the finish is passed.
-fn finish_panel(painter: &Painter, screen: Rect, record: &Splits) {
-    let rows = 4 + record.splits.len() + standing_rows(record.standing.as_ref());
-    let panel = Rect::from_min_size(
-        Pos2::new(screen.center().x - WIDTH / 2.0, screen.min.y + TOP),
-        Vec2::new(WIDTH, 2.0 * PAD + 16.0 + 32.0 + ROW * rows as f32),
-    );
-    super::panel(painter, panel, ACCENT, 1.0);
-    let mut at = panel.min + Vec2::splat(PAD);
-    let title = if record.over { "stage result" } else { "finish" };
-    painter.text(at, Align2::LEFT_TOP, title, FontId::proportional(13.0), DIM);
-    at.y += 16.0;
-    painter.text(at, Align2::LEFT_TOP, time_label(f64::from(record.race_time)), FontId::monospace(26.0), TEXT);
-    at.y += 32.0;
-    let penalties = if record.penalties > 0.0 {
-        format!("penalties +{:.0} s included", record.penalties)
-    } else {
-        "no penalties".to_owned()
+/// A time that there is, else a dash.
+fn time(seconds: Option<f32>) -> String {
+    let there = seconds.filter(|t| *t > 0.0 && t.is_finite());
+    there.map_or("–".to_owned(), |t| time_label(f64::from(t)))
+}
+
+/// A panel `size` large in the top middle, `title` in it under a line of `accent`; where the rest goes.
+fn panel(painter: &Painter, screen: Rect, size: Vec2, title: &str, accent: Color32) -> Rect {
+    let at = Pos2::new(screen.center().x - size.x / 2.0, screen.min.y + TOP);
+    let panel = Rect::from_min_size(at, size);
+    painter.rect_filled(panel, RADIUS, PANEL);
+    let inner = panel.shrink2(Vec2::new(PAD, 20.0));
+    painter.rect_filled(Rect::from_min_size(inner.min, Vec2::new(28.0, 3.0)), 0.0, accent);
+    let title_at = inner.min + Vec2::new(0.0, 10.0);
+    painter.text(title_at, Align2::LEFT_TOP, title, FontId::new(20.0, semibold()), TEXT);
+    Rect::from_min_max(inner.min + Vec2::new(0.0, 40.0), inner.max)
+}
+
+/// A row of the result's table: its name, what goes small after that, and its cells, all in their colours.
+struct Line {
+    name: &'static str,
+    of: String,
+    cells: Vec<(String, Color32)>,
+}
+
+/// The stage's result, from the finish line on.
+fn result(painter: &Painter, screen: Rect, record: &Splits) {
+    let n = record.splits.len();
+    let line = |name, of: &str, splits: &dyn Fn(usize) -> Option<f32>, total: f32, colour: Color32| {
+        let times = (0..n).map(splits).chain([Some(total)]);
+        Line { name, of: of.to_owned(), cells: times.map(|t| (time(t), colour)).collect() }
     };
-    painter.text(at, Align2::LEFT_TOP, penalties, FontId::proportional(13.0), Color32::from_rgb(240, 160, 60));
-    at.y += ROW;
-    if let Some(reference) = record.reference_finish {
-        let diff = record.race_time - reference;
-        let line = format!("{} s against {}", signed(diff), time_label(f64::from(reference)));
-        painter.text(at, Align2::LEFT_TOP, line, FontId::proportional(13.0), colour(diff));
+    let mut lines = vec![line("This run", "", &|i| record.splits[i].time, record.race_time, TEXT)];
+    let difference_at_finish = record.reference_finish.map(|reference| record.race_time - reference);
+    let differences: Vec<_> = record.splits.iter().map(difference).chain([difference_at_finish]).collect();
+    if differences.iter().any(Option::is_some) {
+        let cell = |d: Option<f32>| d.map_or((String::new(), DIM), |d| (signed(d), gain(d)));
+        let cells = differences.into_iter().map(cell).collect();
+        lines.push(Line { name: "Difference", of: String::new(), cells });
     }
-    at.y += ROW;
     if let Some(standing) = &record.standing {
-        at = standing_lines(painter, at, standing);
-    }
-    for (i, split) in record.splits.iter().enumerate() {
-        let time = split.time.map_or("not passed".to_owned(), |t| time_label(f64::from(t)));
-        let line = format!("split {}  {time}", i + 1);
-        painter.text(at, Align2::LEFT_TOP, line, FontId::monospace(13.0), TEXT);
-        if let Some(diff) = difference(split) {
-            let right = Pos2::new(panel.max.x - PAD, at.y);
-            painter.text(right, Align2::RIGHT_TOP, signed(diff), FontId::monospace(13.0), colour(diff));
+        // A stage nobody has a record on has an infinite one.
+        let (held, best) = (Some(&standing.record).filter(|r| r.time.is_finite()), &standing.personal);
+        for (name, mark) in [("Stage record", held), ("Personal best", best.as_ref())] {
+            if let Some(mark) = mark {
+                lines.push(line(name, &mark.holder, &|i| mark.splits.get(i).copied(), mark.time, DIM));
+            }
         }
-        at.y += ROW;
     }
-}
 
-/// The rows [`standing_lines`] draws.
-fn standing_rows(standing: Option<&Standing>) -> usize {
-    standing.map_or(0, |s| {
-        usize::from(s.record.time.is_finite())
-            + usize::from(s.personal.is_some())
-            + usize::from(s.verdict != Verdict::None)
-    })
-}
+    let message = record.standing.as_ref().and_then(verdict_text);
+    let penalties = (record.penalties > 0.0).then(|| format!("+{:.0} s penalties included", record.penalties));
+    let within = NAMES + COLUMN * (n + 1) as f32;
+    let width = within + 2.0 * PAD;
+    let notes: Vec<_> = [(message, AHEAD), (penalties, ALERT)]
+        .into_iter()
+        .filter_map(|(note, colour)| Some(painter.layout(note?, FontId::new(14.0, medium()), colour, within)))
+        .collect();
+    let noted: f32 = notes.iter().map(|note| note.size().y + 5.0).sum();
+    let height = 80.0 + 48.0 + noted + 12.0 + ROW * (lines.len() + 1) as f32 + 2.0;
+    let title = if record.over { "Stage result" } else { "Finish" };
+    let inner = panel(painter, screen, Vec2::new(width, height), title, ACCENT);
 
-/// The result page's message and the stage record and the personal best; the position after them.
-fn standing_lines(painter: &Painter, mut at: Pos2, standing: &Standing) -> Pos2 {
-    let message = match standing.verdict {
-        Verdict::None => None,
-        Verdict::PersonalBest => Some("new personal best"),
-        Verdict::StageRecord => Some("new stage record"),
+    // The time, and at its right the difference to what it is measured against.
+    let text = |at: Pos2, align: Align2, text: &str, font: FontId, colour: Color32| {
+        painter.text(at, align, text, font, colour);
     };
-    if let Some(message) = message {
-        painter.text(at, Align2::LEFT_TOP, message, FontId::proportional(14.0), AHEAD);
-        at.y += ROW;
+    let label = time(Some(record.race_time));
+    let (whole, hundredths) = label.split_at(label.find('.').unwrap_or(label.len()));
+    figure(painter, inner.min, Align2::LEFT_TOP, whole, hundredths, 36.0, TEXT);
+    if let Some((gap, reference)) = difference_at_finish.zip(record.reference_finish) {
+        let right = Pos2::new(inner.max.x, inner.min.y + 4.0);
+        figure(painter, right, Align2::RIGHT_TOP, &signed(gap), "", 21.0, gain(gap));
+        let to = format!("to {}", time(Some(reference)));
+        text(right + Vec2::new(0.0, 26.0), Align2::RIGHT_TOP, &to, FontId::new(12.5, regular()), DIM);
     }
-    // A stage nobody has a record on has an infinite one.
-    let record = &standing.record;
-    if record.time.is_finite() {
-        let line = format!("stage record  {}  {}", time_label(f64::from(record.time)), record.holder);
-        painter.text(at, Align2::LEFT_TOP, line, FontId::proportional(13.0), DIM);
-        at.y += ROW;
+    let mut y = inner.min.y + 48.0;
+    for note in notes {
+        let height = note.size().y + 5.0;
+        painter.galley(Pos2::new(inner.min.x, y), note, TEXT);
+        y += height;
     }
-    if let Some(best) = &standing.personal {
-        let line = format!("personal best  {}", time_label(f64::from(best.time)));
-        painter.text(at, Align2::LEFT_TOP, line, FontId::proportional(13.0), DIM);
-        at.y += ROW;
-    }
-    at
-}
 
-/// A retired race (DNF): the race time it was given up at, and the end page.
-fn retired_panel(painter: &Painter, screen: Rect, record: &Splits, page: Option<u32>) {
-    let panel = Rect::from_min_size(
-        Pos2::new(screen.center().x - WIDTH / 2.0, screen.min.y + TOP),
-        Vec2::new(WIDTH, 2.0 * PAD + 16.0 + 32.0 + ROW),
-    );
-    super::panel(painter, panel, BEHIND, 1.0);
-    let mut at = panel.min + Vec2::splat(PAD);
-    let title = end_page_title(page);
-    painter.text(at, Align2::LEFT_TOP, title, FontId::proportional(13.0), DIM);
-    at.y += 16.0;
-    painter.text(at, Align2::LEFT_TOP, "DNF", FontId::monospace(26.0), BEHIND);
-    at.y += 32.0;
-    let line = format!("given up at {}", time_label(f64::from(record.race_time)));
-    painter.text(at, Align2::LEFT_TOP, line, FontId::proportional(13.0), TEXT);
-}
-
-/// The quick rally's result page (end page 0x10) once the race is over: the stage time with its penalties, the
-/// message, and the three rows of `CQRResultUI::Vf40` (the stage record, the personal best or else this race, and the
-/// player's race) with split 1, split 2 and the time. The layout is ours.
-fn result_page(painter: &Painter, screen: Rect, record: &Splits) {
-    let Some(standing) = &record.standing else { return };
-    let message = verdict_text(standing);
-    let width = 520.0;
-    let height = 2.0 * PAD + 16.0 + 32.0 + ROW * (5.0 + if message.is_some() { 1.5 } else { 0.0 });
-    let panel =
-        Rect::from_min_size(Pos2::new(screen.center().x - width / 2.0, screen.min.y + TOP), Vec2::new(width, height));
-    super::panel(painter, panel, ACCENT, 1.0);
-    let mut at = panel.min + Vec2::splat(PAD);
-    painter.text(at, Align2::LEFT_TOP, "stage result", FontId::proportional(13.0), DIM);
-    at.y += 16.0;
-    painter.text(at, Align2::LEFT_TOP, time_label(f64::from(record.race_time)), FontId::monospace(26.0), TEXT);
-    let penalties = if record.penalties > 0.0 {
-        format!("penalties +{:.0} s included", record.penalties)
-    } else {
-        "no penalties".to_owned()
-    };
-    let right = Pos2::new(panel.max.x - PAD, at.y + 8.0);
-    painter.text(right, Align2::RIGHT_TOP, penalties, FontId::proportional(13.0), Color32::from_rgb(240, 160, 60));
-    at.y += 32.0;
-    if let Some(message) = message {
-        painter.text(at, Align2::LEFT_TOP, message, FontId::proportional(14.0), AHEAD);
-        at.y += ROW * 1.5;
+    // The table, a rule under its head.
+    y += 6.0;
+    let cell = |k: usize| inner.max.x - COLUMN * (n - k) as f32;
+    let small = FontId::new(12.5, regular());
+    for k in 0..=n {
+        let name = if k == n { "Time".to_owned() } else { format!("Split {}", k + 1) };
+        text(Pos2::new(cell(k), y + ROW / 2.0), Align2::RIGHT_CENTER, &name, small.clone(), DIM);
     }
-    let columns = [190.0, 290.0, 390.0];
-    let row = |at: Pos2, cells: [String; 4], colour: Color32| {
-        painter.text(at, Align2::LEFT_TOP, &cells[0], FontId::proportional(13.0), colour);
-        for (x, cell) in columns.iter().zip(&cells[1..]) {
-            painter.text(Pos2::new(panel.min.x + x, at.y), Align2::LEFT_TOP, cell, FontId::monospace(13.0), colour);
+    y += ROW;
+    painter.hline(inner.x_range(), y, (1.0, EMPTY));
+    y += 2.0;
+    for Line { name, of, cells } in lines {
+        let at = Pos2::new(inner.min.x, y + ROW / 2.0);
+        let ink = cells.last().map_or(DIM, |(_, colour)| if *colour == TEXT { TEXT } else { DIM });
+        let after = painter.text(at, Align2::LEFT_CENTER, name, FontId::new(14.0, medium()), ink).max.x;
+        text(Pos2::new(after + 8.0, at.y + 0.5), Align2::LEFT_CENTER, &of, small.clone(), DIM);
+        for (k, (value, colour)) in cells.into_iter().enumerate() {
+            let value = [(value.as_str(), FontId::new(14.0, medium()), colour)];
+            figures(painter, Pos2::new(cell(k), at.y), Align2::RIGHT_CENTER, &value);
         }
-    };
-    let t = |x: f32| if x > 0.0 && x.is_finite() { time_label(f64::from(x)) } else { "-".to_owned() };
-    row(at, ["".into(), "Split 1".into(), "Split 2".into(), "Time".into()], DIM);
-    at.y += ROW;
-    let held = &standing.record;
-    let name = format!("Stage Record  {}", held.holder);
-    row(at, [name, t(held.splits[0]), t(held.splits[1]), t(held.time)], TEXT);
-    at.y += ROW;
-    let split = |i: usize| record.splits.get(i).and_then(|s| s.time).unwrap_or(0.0);
-    let player = [t(split(0)), t(split(1)), t(record.race_time)];
-    let best = match &standing.personal {
-        Some(best) => [t(best.splits[0]), t(best.splits[1]), t(best.time)],
-        None => player.clone(),
-    };
-    let [a, b, c] = best;
-    row(at, ["Personal Best".into(), a, b, c], TEXT);
-    at.y += ROW;
-    let [a, b, c] = player;
-    row(at, ["Player".into(), a, b, c], AHEAD);
-    at.y += ROW;
-    if let Some(reference) = record.reference_finish {
-        let diff = record.race_time - reference;
-        let line = format!("{} s against {}", signed(diff), time_label(f64::from(reference)));
-        painter.text(at, Align2::LEFT_TOP, line, FontId::proportional(13.0), colour(diff));
+        y += ROW;
     }
+}
+
+/// A retired race (DNF): the end page's title and the race time it was given up at.
+fn retired(painter: &Painter, screen: Rect, record: &Splits, page: Option<u32>) {
+    let inner = panel(painter, screen, Vec2::new(380.0, 100.0), end_page_title(page), LAMP_ON);
+    let line = format!("After {}. The stage has no time.", time_label(f64::from(record.race_time)));
+    painter.text(inner.min, Align2::LEFT_TOP, line, FontId::new(15.0, regular()), DIM);
 }

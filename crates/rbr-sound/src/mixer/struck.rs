@@ -131,6 +131,9 @@ pub(super) struct Struck {
 pub(super) const VARIED: (f32, f32) = (1.5, 0.75);
 /// One part of the car, hit where it always is.
 pub(super) const STEADY: (f32, f32) = (0.5, 0.0);
+/// The loudest a thing rings, dB (RMS), and clicks (peak), whatever its bands add up to: past it a hit is another colour, not
+/// louder. Without it one stone in some hundreds stood 14 dB over the ceiling, and the limiter took all the rest down with it.
+const LOUDEST: [f32; 2] = [-17.0, -10.0];
 /// A hit's peak that cannot be heard, dB, and the seconds in which any has rung out.
 const SILENT: f32 = -65.0;
 const RINGS: f32 = 0.25;
@@ -173,7 +176,10 @@ impl Struck {
         }
         let (hz, share) = self.metal.click;
         let click = spot() / 0.64;
-        self.push += peak * push(hz) * share * click * self.noise.next().signum();
+        let [rings, clicks] = LOUDEST.map(level);
+        let over = (self.ringing.iter().map(|r| r * r).sum::<f32>().sqrt() / rings).max(1.0);
+        self.ringing.iter_mut().for_each(|r| *r /= over);
+        self.push += (peak * push(hz) * share * click).min(clicks) * self.noise.next().signum();
     }
 
     pub(super) fn next(&mut self) -> f32 {
@@ -195,7 +201,32 @@ impl Struck {
 mod tests {
     use super::*;
 
-    /// However much its bands differ from hit to hit, a metal is as loud over many of them.
+    /// The biggest hits of the most varied metal stay under the mix's ceiling, and still differ in colour.
+    #[test]
+    fn no_hit_is_louder_than_the_loudest() {
+        static PLATE: Metal = Metal {
+            rings: [
+                (300.0, 0.02, 0.4),
+                (600.0, 0.02, 1.0),
+                (1200.0, 0.01, 1.0),
+                (2400.0, 0.01, 0.9),
+                (4800.0, 0.01, 0.4),
+            ],
+            q: 2.5,
+            click: (2300.0, 1.6),
+            top: 4200.0,
+            varied: VARIED,
+        };
+        let mut struck = Struck::new(44100.0, &PLATE, 7);
+        let peak = |_| {
+            struck.hit(level(-3.0), 0.0001);
+            (0..4410).map(|_| struck.next().abs()).fold(0.0f32, f32::max)
+        };
+        let most = (0..600).map(peak).fold(0.0f32, f32::max);
+        assert!(most < level(0.0), "{} dB", 20.0 * (most / level(0.0)).log10());
+    }
+
+    /// However much its bands differ from hit to hit, a metal is as loud over many of them (under [`LOUDEST`]).
     #[test]
     fn variety_is_not_loudness() {
         const RINGS: [(f32, f32, f32); 5] =
@@ -205,7 +236,7 @@ mod tests {
         let power = |metal| {
             let mut struck = Struck::new(44100.0, metal, 7);
             let hit = |_| {
-                struck.hit(level(-10.0), 0.0001);
+                struck.hit(level(-30.0), 0.0001);
                 (0..4410).map(|_| struck.next().powi(2)).sum::<f32>()
             };
             10.0 * (0..600).map(hit).sum::<f32>().log10()
