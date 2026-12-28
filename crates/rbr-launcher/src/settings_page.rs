@@ -162,7 +162,8 @@ impl Form {
         }
         self.ngp_download_ui(ui);
         ui.add_space(12.0);
-        crate::physics::ffb_section(ui, &mut self.ffb);
+        let physical = self.drive_physics().is_physical();
+        crate::physics::ffb_section(ui, &mut self.ffb, physical);
     }
 
     /// The left column: the readiness rows, the game installs, the telemetry and the advanced fields.

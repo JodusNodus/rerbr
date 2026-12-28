@@ -478,8 +478,9 @@ springs' forces or a car's numbers, which both share.
 
   Spin: a wheel that rises also leans, and its spin turns that into a moment about the steering axis; it cancels where both
   wheels rise alike. Shafts: a driven wheel's force works at the hub's height on the steering axis, ours at the patch
-  (`notes/physical-car.md`, "Front drive on tarmac"; the estimate there holds). Neither should go in without the rack's
-  friction and the torsion bar's give, which take the edge off them in a car (not modelled).
+  (`notes/physical-car.md`, "Front drive on tarmac"; the estimate there holds). Both are switches on trial since, with the
+  rack's friction and the torsion bar's give, which take the edge off them in a car, as a third (`--ffb-parts`, "Force
+  feedback" there); the test holds `Car::steer_bearing` to these.
 - **What the motion leaves out** is small: the same moment on the travel (up to 46 N of a hub's 320 on swing axles, 35 on
   a live axle, 12-29 on the others; the body has it whole), the aligning moment's work on the travel (under 10 N), and `F (R_roll - R_loaded)` in
   pitch (up to 25 N m).

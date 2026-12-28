@@ -1,13 +1,14 @@
 //! The wheel-load rules: what the game's wheel step does to a wheel's damage record from the loads the wheel carries
 //! (`rbr_physics::wheel::layout::wheel_step`, the tail "with the damage on"), as pure functions over a [`DamageState`].
-//! Not the impact functors: NGP raises the top mount's up word, the steering rod's word and the hub's word from the
-//! strut's force, the force along the axle and the hub's torque, every step.
+//! Not the impact functors: NGP raises the top mount's up word, the steering rod's word and the hub's word from a sum of
+//! the strut's forces, the force along the axle and the hub's torque, every step.
 //!
 //! Each rule's input is the load the game measures, by definition:
 //!
-//! - **Top mount, up** (`record + 0`): the strut's force, `damper_sum` in the port: the damper's force plus the spring's
-//!   and the stops' (`spring_stop_force`, `breakpoint_offset`), without the anti-roll bar's. That is the force the
-//!   strut puts through its top mount, positive resisting compression.
+//! - **Top mount, up** (`record + 0`): `damper_sum` in the port: the spring's and the stops' force and the damper's knee
+//!   (`spring_stop_force`, `breakpoint_offset`), without the anti-roll bar's, plus the strut's velocity times its damping.
+//!   The velocity is positive extending, so the damping comes off while the strut compresses: it is not the force through
+//!   the top mount, and a landing's damping force must not be read into it.
 //! - **Steering rod** (`record + 8`): the hub's force along the wheel's axle, negated (positive pushing the hub in), the
 //!   tyre's force through the knuckle: the contact's force on the wheel, resolved on the axle.
 //! - **Hub** (`record + 0x10`): the torque of the tyre's contact on the hub about the wheel's longitudinal axis (the
@@ -62,8 +63,8 @@ impl Tuning {
 /// The loads of one wheel at one step, N and N m (all 0 for a wheel in the air).
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct WheelLoad {
-    /// The strut's force through the top mount, positive resisting compression.
-    pub strut: f32,
+    /// The top mount's sum of the strut's forces (above): the damping counted against a compression.
+    pub mount: f32,
     /// The tyre's torque on the hub about the wheel's longitudinal axis, positive for the contact pushing the wheel in.
     pub hub_torque: f32,
     /// The hub's force along the axle, positive pushing the hub in (the port's `-(axle . force)`).
@@ -100,7 +101,7 @@ pub fn wheel_load(state: &mut DamageState, limits: &Limits, w: usize, load: Whee
 
     // The top mount: `v = factor x damper_sum`, above the threshold the up word grows by the square of the fraction of
     // the way to the maximum, held to 1.
-    let v = share * load.strut;
+    let v = share * load.mount;
     let (threshold, max_force) = limits.top_mount;
     if v > threshold {
         let w2 = (v - threshold) / (max_force - threshold);
@@ -164,14 +165,14 @@ mod tests {
     fn a_load_below_every_limit_changes_nothing() {
         let mut s = DamageState::new(Level::Realistic, 1);
         let was = s.clone();
-        let load = WheelLoad { strut: 31_000.0, hub_torque: 7_900.0, axle_pull: 27_000.0 };
+        let load = WheelLoad { mount: 31_000.0, hub_torque: 7_900.0, axle_pull: 27_000.0 };
         assert!(!wheel_loads(&mut s, &limits(), &[load; 4], 1.0));
         assert_eq!(s, was);
     }
 
     #[test]
     fn a_load_over_a_limit_wears_that_word_and_the_level_scales_it() {
-        let load = WheelLoad { strut: 60_000.0, hub_torque: 30_000.0, axle_pull: 50_000.0 };
+        let load = WheelLoad { mount: 60_000.0, hub_torque: 30_000.0, axle_pull: 50_000.0 };
         let mut s = DamageState::new(Level::Realistic, 1);
         assert!(wheel_load(&mut s, &limits(), 1, load, 1.0));
         let word = |s: &DamageState, w: u32, k: u32| s.f32(at::WHEEL_RECORD + 0x38 * w + k);
@@ -187,7 +188,7 @@ mod tests {
 
     #[test]
     fn a_step_of_many_game_steps_grows_a_word_as_the_game_steps_do() {
-        let load = WheelLoad { strut: 40_000.0, hub_torque: 20_000.0, axle_pull: 0.0 };
+        let load = WheelLoad { mount: 40_000.0, hub_torque: 20_000.0, axle_pull: 0.0 };
         let (mut once, mut five) = (DamageState::new(Level::Realistic, 1), DamageState::new(Level::Realistic, 1));
         for _ in 0..5 {
             wheel_load(&mut once, &limits(), 0, load, 1.0);
@@ -202,7 +203,7 @@ mod tests {
     #[test]
     fn the_words_hold_their_bounds() {
         let mut s = DamageState::new(Level::Realistic, 1);
-        let huge = WheelLoad { strut: 1e9, hub_torque: 1e9, axle_pull: 1e9 };
+        let huge = WheelLoad { mount: 1e9, hub_torque: 1e9, axle_pull: 1e9 };
         for _ in 0..5 {
             wheel_load(&mut s, &limits(), 0, huge, 1.0);
         }

@@ -358,7 +358,7 @@ mod wheel_loads {
         load: WheelLoad,
     ) -> bool {
         let mut changed = false;
-        if let Some(up) = top_mount_up_damage(factor * load.strut, limits.top_mount.0, limits.top_mount.1, words.0) {
+        if let Some(up) = top_mount_up_damage(factor * load.mount, limits.top_mount.0, limits.top_mount.1, words.0) {
             words.0 = up;
             changed = true;
         }
@@ -396,7 +396,7 @@ mod wheel_loads {
                     let w = (g.next() * 4.0) as usize;
                     let mut scale = |max: f32| (g.next() * 1.4 * max) * if g.next() < 0.1 { -1.0 } else { 1.0 };
                     let load = WheelLoad {
-                        strut: scale(80_000.0 * tuning.factor),
+                        mount: scale(80_000.0 * tuning.factor),
                         hub_torque: scale(70_000.0 * tuning.factor),
                         axle_pull: scale(70_000.0 * tuning.factor),
                     };

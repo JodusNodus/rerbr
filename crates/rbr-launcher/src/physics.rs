@@ -30,6 +30,7 @@ pub enum PhysicsProfile {
 const DOCS: &str = "https://github.com/JodusNodus/rerbr/blob/main/";
 const PHYSICS_PAGE: &str = "docs/experimental-physics.md";
 const FFB_PAGE: &str = "docs/force-feedback.md";
+const PARTS_PAGE: &str = "docs/force-feedback.md#trials-on-the-physical-car";
 
 const PHYSICAL_HELP: &str = "ReRBR simulates the tyres, suspension, drivetrain and damage of every car. \
                              Times, ghosts, replays and championships are kept separately from NGP.";
@@ -239,15 +240,21 @@ pub fn settings_section(
     download
 }
 
-/// The force feedback's experiments.
-pub fn ffb_section(ui: &mut Ui, ffb: &mut rbr_input::ffb::Options) {
+/// The force feedback's experiments, those the chosen car model has: the physical car's force is always from the tyres.
+pub fn ffb_section(ui: &mut Ui, ffb: &mut rbr_input::ffb::Options, physical: bool) {
     kit::group_label(ui, "Experimental force feedback", None);
     kit::panel(ui, |rows| {
+        if physical {
+            for ((name, help), on) in rbr_render::hud::ffb_page::PARTS.iter().zip(&mut ffb.parts) {
+                experiment(rows, "Force feedback", name, on, help, PARTS_PAGE);
+            }
+            return;
+        }
         experiment(rows, "Force feedback", "From the tyres", &mut ffb.tyres, FFB_HELP, FFB_PAGE);
         experiment(
             rows,
             "Force feedback",
-            "Road texture (with From the tyres, on NGP 7)",
+            "Road texture (with From the tyres)",
             &mut ffb.surface,
             SURFACE_HELP,
             FFB_PAGE,
@@ -274,12 +281,11 @@ fn experiment(rows: &mut kit::Rows, label: &str, hint: &str, on: &mut bool, help
 const FFB_HELP: &str = "The wheel's force from the front tyres' grip, as Assetto Corsa EVO's, mapped straight: it \
                         goes light as the front lets go. Each front wheel's lever is the car's own from its steering \
                         geometry, moving with the suspension and the steering angle, so it goes lighter at big \
-                        steering angles. Off: NGP's force and curve. The physical car's force is always this, switch \
-                        on or off. Records are kept either way; the sensitivity may want a new value.";
+                        steering angles. Off: NGP's force and curve. Records are kept either way; the \
+                        sensitivity may want a new value.";
 const SURFACE_HELP: &str = "A trial, with From the tyres: adds the road's texture from NGP 7's physics, the bumps the \
                             front wheels ride over: rough on gravel and grass, smooth on tarmac and snow, so it also \
-                            tells when a wheel leaves the road. Capped so a rock kicks without slamming the wheel. The \
-                            physical car's force has the bumps already.";
+                            tells when a wheel leaves the road. Capped so a rock kicks without slamming the wheel.";
 
 #[cfg(test)]
 mod tests {
