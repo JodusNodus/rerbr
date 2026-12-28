@@ -17,7 +17,7 @@
  "grip": {
   "tarmac": {
    "dry": {"side": 1.2299, "brake": 1.2011, "locked": 1.0377},
-   "wet": {"side": 0.8991, "brake": 0.878, "locked": 0.7586}
+   "wet": {"side": 0.9497, "brake": 0.878, "locked": 0.7586}
   },
   "gravel": {
    "dry": {"side": 0.6918, "brake": 0.5817, "locked": 0.6341},
