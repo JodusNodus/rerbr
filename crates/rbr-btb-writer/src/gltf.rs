@@ -531,46 +531,24 @@ fn percent_decode(uri: &str) -> String {
 
 /// A JPEG or PNG (by its first bytes) as RGBA texels.
 fn decode_image(bytes: &[u8], what: &str) -> Result<Image, String> {
-    if bytes.starts_with(&[0xFF, 0xD8]) {
-        return decode_jpeg_bytes(bytes.to_vec(), what);
-    }
-    rbr_image::decode(bytes).ok_or_else(|| format!("{what}: not a JPEG or PNG"))
-}
-
-/// A JPEG's RGBA texels, opaque.
-fn decode_jpeg_bytes(bytes: Vec<u8>, what: &str) -> Result<Image, String> {
-    let options =
-        zune_core::options::DecoderOptions::default().jpeg_set_out_colorspace(zune_core::colorspace::ColorSpace::RGBA);
-    let mut decoder = zune_jpeg::JpegDecoder::new_with_options(zune_core::bytestream::ZCursor::new(bytes), options);
-    let pixels = decoder.decode().map_err(|e| format!("{what}: {e:?}"))?;
-    let (w, h) = decoder.dimensions().ok_or_else(|| format!("{what}: no size"))?;
-    Ok((w as u32, h as u32, pixels))
+    rbr_image::decode(bytes).ok_or_else(|| format!("{what}: not a JPEG or PNG that decodes"))
 }
 
 /// A grey or colour PNG, 8 or 16 bits, as RGBA white with the first channel as alpha (white is opaque).
 pub fn decode_alpha(path: &Path) -> Result<Image, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
-    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
-    let mut reader = decoder.read_info().map_err(|e| format!("{}: {e}", path.display()))?;
-    let mut data = vec![0; reader.output_buffer_size().ok_or("png: size")?];
-    let info = reader.next_frame(&mut data).map_err(|e| format!("{}: {e}", path.display()))?;
-    let channels = info.color_type.samples();
-    let rgba = data[..info.buffer_size()].chunks_exact(channels).flat_map(|t| [255, 255, 255, t[0]]).collect();
-    Ok((info.width, info.height, rgba))
+    let (w, h, rgba) = rbr_image::decode_png(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok((w, h, rgba.chunks_exact(4).flat_map(|t| [255, 255, 255, t[0]]).collect()))
 }
 
 /// An 8-bit RGBA PNG's texels (the cache's atlas).
 pub fn decode_rgba_png(path: &Path) -> Result<Image, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let mut reader = png::Decoder::new(std::io::Cursor::new(bytes)).read_info().map_err(|e| e.to_string())?;
-    let mut data = vec![0; reader.output_buffer_size().ok_or("png: size")?];
-    let info = reader.next_frame(&mut data).map_err(|e| e.to_string())?;
-    if info.color_type != png::ColorType::Rgba || info.bit_depth != png::BitDepth::Eight {
+    // The bit depth and the colour type (6: RGBA) of the header, always a PNG's first chunk.
+    if bytes.get(24..26) != Some(&[8, 6]) {
         return Err(format!("{}: not 8-bit RGBA", path.display()));
     }
-    data.truncate(info.buffer_size());
-    Ok((info.width, info.height, data))
+    rbr_image::decode_png(&bytes).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 /// Test models for the crates that bake glTF (kept here, by the reader, so every user shares them; behind

@@ -2339,14 +2339,11 @@ dependencies = [
 name = "rbr-btb-writer"
 version = "0.1.0"
 dependencies = [
- "png",
  "rbr-btb",
  "rbr-formats",
  "rbr-image",
  "serde_json",
  "zip",
- "zune-core",
- "zune-jpeg",
 ]
 
 [[package]]

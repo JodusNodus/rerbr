@@ -78,22 +78,10 @@ pub struct Image {
     pub rgb: Vec<u8>,
 }
 
-/// PNG bytes (RGB, RGBA or grey, 8 bit) as RGB rows.
+/// PNG bytes as RGB rows.
 pub fn decode(bytes: &[u8]) -> Result<Image, String> {
-    let mut reader = png::Decoder::new(std::io::Cursor::new(bytes)).read_info().map_err(|e| format!("png: {e}"))?;
-    let mut data = vec![0; reader.output_buffer_size().ok_or("png: too large")?];
-    let info = reader.next_frame(&mut data).map_err(|e| format!("png: {e}"))?;
-    if info.bit_depth != png::BitDepth::Eight {
-        return Err("png: not 8 bit".into());
-    }
-    let bytes = &data[..info.buffer_size()];
-    let rgb = match info.color_type {
-        png::ColorType::Rgb => bytes.to_vec(),
-        png::ColorType::Rgba => bytes.chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]).collect(),
-        png::ColorType::Grayscale => bytes.iter().flat_map(|&v| [v, v, v]).collect(),
-        other => return Err(format!("png: unexpected colour type {other:?}")),
-    };
-    Ok(Image { w: info.width, h: info.height, rgb })
+    let (w, h, rgba) = rbr_image::decode_png(bytes).map_err(|e| format!("png: {e}"))?;
+    Ok(Image { w, h, rgb: rgba.chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]).collect() })
 }
 
 /// What stitching painted: the RGB rows (`size` pixels) over the view, how many tiles went in and the share of

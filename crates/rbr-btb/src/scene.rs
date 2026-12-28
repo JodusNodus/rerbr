@@ -381,8 +381,7 @@ impl TextureFiles {
     /// to RGBA), or its `.jpg`, `.png` or `.bmp` decoded to a `.dds` of plain texels (a third of the install's textures
     /// are JPEGs; Crastazza's ground is a BMP). `None` if it is missing or does not decode.
     pub fn read(&self, file: &str) -> Option<Vec<u8>> {
-        let mut zip = rbz::open(&self.0).ok()?;
-        let bytes = rbz::read(&mut zip, &format!("Textures/{file}")).ok()?;
+        let bytes = self.bytes(file)?;
         if bytes.starts_with(b"DDS ") {
             return Some(dds::to_rgba8(&bytes).unwrap_or(bytes));
         }
