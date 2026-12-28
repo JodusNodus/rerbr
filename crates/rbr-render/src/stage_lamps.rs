@@ -8,6 +8,7 @@
 //! (`stage_lamps_pass`); the sprites, the game's painted beams, are no longer drawn (`Renderer::set_stage_lamps`).
 
 use crate::foliage::test_texels;
+use crate::skylight::LUMA;
 use crate::stage::{Stage, TextureRef, Vertex};
 use glam::{Vec2, Vec3};
 use std::collections::HashMap;
@@ -87,7 +88,7 @@ fn shape(width: usize, rgba: &[u8]) -> Option<Shape> {
         lit += 1;
         soft += usize::from(a < 240);
         let [r, g, b] = [texel[0], texel[1], texel[2]].map(|c| f32::from(c) / 255.0);
-        light += 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        light += Vec3::new(r, g, b).dot(LUMA);
         grey += r.max(g).max(b) - r.min(g).min(b);
         let w = f32::from(a);
         centre += w * uv_of(i, width, height);

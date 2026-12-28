@@ -10,7 +10,7 @@ const TYRE_FAR: vec2<f32> = vec2<f32>(90.0, 220.0);
 const TYRE_GROUND: f32 = 0.45;
 
 fn brighter(add: vec3<f32>) -> vec3<f32> {
-    return linear(vec3<f32>(TYRE_GROUND) + add) - linear(vec3<f32>(TYRE_GROUND));
+    return to_linear(vec3<f32>(TYRE_GROUND) + add) - to_linear(vec3<f32>(TYRE_GROUND));
 }
 
 fn tyre_hash(p: vec2<f32>) -> f32 {

@@ -24,6 +24,7 @@ use crate::foliage::test_texels;
 use crate::parallel::in_parallel;
 use crate::particles::wheel_spray::ground::smoothstep;
 use crate::puddles::{self, GROUND_MARK};
+use crate::skylight::LUMA;
 use crate::stage::{
     Address, Cover, Draw, DrawState, GrassOccluder, Image, Layer, Lod, Mesh, Stage, StageTexture, TextureName,
     TextureRef, TextureSet, Vertex, OBJECT_ALPHA_REF,
@@ -1057,7 +1058,7 @@ fn hidden(
 
 /// The linear luminance of a display colour (0 to 1).
 fn luminance(c: Vec3) -> f32 {
-    c.powf(2.2).dot(Vec3::new(0.2126, 0.7152, 0.0722))
+    c.powf(2.2).dot(LUMA)
 }
 
 /// The tint of a ground vertex of colour `rgb`, as `own_light` in `shader.wgsl` takes it on the near ground: its hue,

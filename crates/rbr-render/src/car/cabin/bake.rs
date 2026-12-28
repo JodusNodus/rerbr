@@ -8,6 +8,7 @@ use super::points::Points;
 use super::{bounce, with_seen, Mirror, FACING, INTERIOR, MIRROR};
 use crate::damage::MeshDamage;
 use crate::parallel::in_parallel;
+use crate::skylight::LUMA;
 use crate::stage::{Draw, Image, Mesh, StageTexture, TextureRef, Vertex};
 use glam::{Vec2, Vec3};
 use std::collections::BTreeMap;
@@ -243,7 +244,7 @@ pub fn bake(
     let Bounced { points: bounced, dials, fitted, lifts } = bounce::bake(interior, &points.of_vertex, &looks, textures);
     let dials = in_parallel(&points.places, |&place| dials.iter().map(|dial| dial.on(place, &faces)).sum::<Vec3>());
     // The dials' light as one colour for the car and its share at each point.
-    let luma = |c: Vec3| c.dot(Vec3::new(0.2126, 0.7152, 0.0722));
+    let luma = |c: Vec3| c.dot(LUMA);
     let dash = dials.iter().sum::<Vec3>();
     let dash = dash / dash.max_element().max(1e-9);
     let taken: Vec<[f32; 13]> = looks

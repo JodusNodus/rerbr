@@ -12,8 +12,12 @@ use crate::tyre_marks;
 use crate::uploads::Uploads;
 
 /// The shader of [`SkidPass::tyres`].
-const TYRE_SHADER: &str =
-    concat!(include_str!("skidmarks.wgsl"), include_str!("tyre_marks.wgsl"), include_str!("lamps.wgsl"));
+const TYRE_SHADER: &str = concat!(
+    include_str!("skidmarks.wgsl"),
+    include_str!("tyre_marks.wgsl"),
+    include_str!("lamps.wgsl"),
+    include_str!("colour.wgsl")
+);
 #[cfg(test)]
 crate::shader_check::wgsl_builds!(the_tyre_marks_shader_builds, TYRE_SHADER);
 

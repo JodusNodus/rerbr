@@ -10,7 +10,7 @@ use crate::coords::STAGE_LIMIT;
 use glam::camera::lh::{proj::directx, view};
 use glam::{Mat4, Vec2, Vec3, Vec3Swizzles};
 
-pub(crate) const SHADER: &str = include_str!("sky_occlusion.wgsl");
+pub(crate) const SHADER: &str = concat!(include_str!("sky_occlusion.wgsl"), include_str!("vertex_words.wgsl"));
 #[cfg(test)]
 crate::shader_check::wgsl_builds!(the_sky_occlusion_shader_builds, SHADER);
 

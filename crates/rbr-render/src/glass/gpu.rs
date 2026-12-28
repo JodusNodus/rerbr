@@ -44,7 +44,7 @@ pub const PANE_TINTS: usize = 4;
 /// A pane cell's `edge` at 1, metres (`glass.wgsl`'s `PANE_EDGE`).
 pub const PANE_EDGE: f32 = 0.05;
 
-const SHADER: &str = concat!(include_str!("glass.wgsl"), include_str!("sim_draw.wgsl"));
+const SHADER: &str = concat!(include_str!("glass.wgsl"), include_str!("sim_draw.wgsl"), include_str!("../colour.wgsl"));
 #[cfg(test)]
 crate::shader_check::wgsl_builds!(the_glass_shader_builds, SHADER);
 

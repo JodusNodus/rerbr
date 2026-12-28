@@ -5,11 +5,6 @@
 // a pixel wide and fainter by the same share, so far rain thins out instead of thickening. Depth-tested against the
 // frame. Rain takes the sky's colour (a drop mostly refracts the sky), snow the stage's light.
 
-// Linear colour (`linear` in `particles.wgsl`).
-fn linear(colour: vec3<f32>) -> vec3<f32> {
-    return pow(max(colour, vec3<f32>(0.0)), vec3<f32>(2.2));
-}
-
 // The two layers of drops about the eye, metres: a near box and a sparser far one, with how far below the eye each
 // starts and the distances its drops fade in and out over.
 const NEAR_BOX: vec3<f32> = vec3<f32>(24.0, 16.0, 24.0);
@@ -161,7 +156,7 @@ fn fs_rain(v: Out) -> @location(0) vec4<f32> {
     let along = smoothstep(0.0, 0.15, v.at.y) * (1.0 - smoothstep(0.7, 1.0, v.at.y));
     let shape = select(across * mix(0.4, 1.0, along), across * smoothstep(0.0, 0.5, v.at.y) * (1.0 - smoothstep(0.5, 1.0, v.at.y)), snow);
     let alpha = clamp(v.colour.a * shape, 0.0, 1.0);
-    return vec4<f32>(linear(v.colour.rgb) * alpha, alpha);
+    return vec4<f32>(to_linear(v.colour.rgb) * alpha, alpha);
 }
 
 // The rain mist (ours): the veil of fine rain between the eye and what it sees, as a fullscreen draw over the frame's
@@ -220,5 +215,5 @@ fn fs_mist(@builtin(position) clip: vec4<f32>) -> @location(0) vec4<f32> {
     let near = min(metres, MIST_LAMP_SPAN);
     let lit = colour + 0.15 * lamp_glow(lamps_at(effects.eye.xyz + direction * near));
     let near_cover = (1.0 - exp(-density * near)) * MIST_COVER;
-    return vec4<f32>(linear(colour) * cover + (linear(lit) - linear(colour)) * near_cover, cover);
+    return vec4<f32>(to_linear(colour) * cover + (to_linear(lit) - to_linear(colour)) * near_cover, cover);
 }

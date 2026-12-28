@@ -11,6 +11,7 @@
 //! (`crate::sun`) they are not used.
 
 use crate::atmosphere::{Atmosphere, TimeWord};
+use crate::skylight::LUMA;
 use crate::stage::{Layer, Mesh, Stage, Vertex};
 use glam::Vec3;
 
@@ -74,7 +75,7 @@ pub fn fit(stage: &Stage) -> Relight {
             // D3DCOLOR order: b, g, r, a.
             let [b, g, r, _] = v.color.map(|c| c as f32 / 255.0);
             faces.push(n);
-            ys.push(0.2126 * r + 0.7152 * g + 0.0722 * b);
+            ys.push(Vec3::new(r, g, b).dot(LUMA));
         }
     }
     // Every vertex of the big stages (Semetin's 3.4 million) took seconds over the directions: an even share does.

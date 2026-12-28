@@ -14,7 +14,12 @@ use bytemuck::{bytes_of, Pod, Zeroable};
 use glam::{Mat4, Vec3};
 
 /// The shared header (`effects.wgsl`), appended to the shaders that bind the effects at group 1.
-pub(crate) const HEADER: &str = concat!(include_str!("effects.wgsl"), include_str!("lamps.wgsl"));
+pub(crate) const HEADER: &str = concat!(
+    include_str!("effects.wgsl"),
+    include_str!("lamps.wgsl"),
+    include_str!("froxels.wgsl"),
+    include_str!("colour.wgsl")
+);
 const RAIN: &str = include_str!("rain.wgsl");
 
 /// The rain's shader.

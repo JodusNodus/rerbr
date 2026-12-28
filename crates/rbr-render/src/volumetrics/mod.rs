@@ -27,8 +27,12 @@ use glam::{Mat4, Vec3};
 use grid::{FAR, SLICES};
 
 /// The volume's shader: the light (`cs_light`) and the integration (`cs_integrate`) passes.
-const SHADER: &str =
-    concat!(include_str!("volume.wgsl"), include_str!("../fog_light.wgsl"), include_str!("../lamps.wgsl"));
+const SHADER: &str = concat!(
+    include_str!("volume.wgsl"),
+    include_str!("../froxels.wgsl"),
+    include_str!("../fog_light.wgsl"),
+    include_str!("../lamps.wgsl")
+);
 #[cfg(test)]
 crate::shader_check::wgsl_builds!(the_volumetrics_shader_builds, SHADER);
 
@@ -162,7 +166,7 @@ impl Volume {
 
     /// Both sets of lit froxels for the composite's and the effects' bind groups: they march them front-to-back each
     /// to its own pixel's depth. The first [`SLICES`] layers hold the air (rgb its in-scattering, linear, a the
-    /// extinction), the next the dust's and the lamps' linear in-scattering (`volume_half` in `volume.wgsl`).
+    /// extinction), the next the dust's and the lamps' linear in-scattering (`volume_half` in `froxels.wgsl`).
     pub(crate) fn lit(&self) -> &[wgpu::TextureView; 2] {
         &self.lit
     }

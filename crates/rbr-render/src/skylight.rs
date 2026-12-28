@@ -33,7 +33,7 @@ const AERIAL_SIZE: u32 = 32;
 const CUBE_SIZE: u32 = 32;
 const CUBE_LEVELS: u32 = 6;
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
-const SHADER: &str = include_str!("skylight.wgsl");
+const SHADER: &str = concat!(include_str!("skylight.wgsl"), include_str!("colour.wgsl"));
 #[cfg(test)]
 crate::shader_check::wgsl_builds!(the_skylight_shader_builds, SHADER);
 
@@ -284,7 +284,7 @@ fn moon_light(atmosphere: &Atmosphere) -> (Vec3, Vec3) {
 /// `night.wgsl`, 0.004 linear, for a full moon's 0.25 lux).
 pub(crate) const NIGHT_PRE_EXPOSURE: f32 = 0.004 * std::f32::consts::PI / 0.25;
 
-const LUMA: Vec3 = Vec3::new(0.2126, 0.7152, 0.0722);
+pub(crate) const LUMA: Vec3 = Vec3::new(0.2126, 0.7152, 0.0722);
 
 /// Mie absorption over scattering (`MIE_ABSORPTION` in `skylight.wgsl`).
 const MIE_ABSORPTION: f32 = 0.1;
@@ -374,7 +374,7 @@ fn haze_at_eye(reach: f32, aerosol: f32) -> f32 {
 }
 
 fn luminance(c: Vec3) -> f32 {
-    c.dot(Vec3::new(0.2126, 0.7152, 0.0722)).max(1e-6)
+    c.dot(LUMA).max(1e-6)
 }
 
 /// Whether the stage's land is snow: the section's row names snow, its map is one of the arctic's (10 to 19), or the

@@ -161,7 +161,7 @@ const NIGHT_ALBEDO: f32 = 0.25;
 
 fn night_albedo(surface: vec3<f32>, v: VertexOut) -> vec3<f32> {
     if (frame.night.w == 0.0) {
-        return surface * dot(v.color.rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
+        return surface * luminance(v.color.rgb);
     }
     return surface * NIGHT_ALBEDO * max(sky_share(v), NIGHT_SHADE);
 }
@@ -188,7 +188,7 @@ fn night_lit(surface: vec3<f32>, v: VertexOut, front: bool, lamps: vec3<f32>) ->
     let has_normal = dot(v.normal, v.normal) > 1e-8;
     let n = select(vec3<f32>(0.0, 1.0, 0.0), normalize(v.normal) * select(-1.0, 1.0, front), has_normal);
     let albedo = night_albedo(surface, v);
-    let grey = vec3<f32>(dot(albedo, vec3<f32>(0.2126, 0.7152, 0.0722)));
+    let grey = vec3<f32>(luminance(albedo));
     let moon = mix(grey, albedo, MOON_SATURATION) * frame.moon.rgb * moon_lit(v.world, n, has_normal);
     // The backdrop: moonlit only.
     if (distance(v.world, frame.eye.xyz) > 400.0) {
@@ -297,7 +297,7 @@ fn moon_up() -> bool {
 fn night_sky_light(dir: vec3<f32>) -> vec3<f32> {
     let up = clamp(dir.y, 0.0, 1.0);
     if (frame.sun.w == 0.0) {
-        return graded(frame.fog_color.rgb * (1.0 + 0.1 * sqrt(up)));
+        return to_linear(frame.fog_color.rgb * (1.0 + 0.1 * sqrt(up)));
     }
     // With the day's light the tables' night sky (`moonlit` in `skylight.wgsl`).
     if (day_on()) {
@@ -305,7 +305,7 @@ fn night_sky_light(dir: vec3<f32>) -> vec3<f32> {
     }
     let toward = max(dot(dir, -frame.sun.xyz), 0.0);
     let halo = 0.05 * pow(toward, 8.0) + 0.02 * pow(toward, 2.0);
-    return graded((mix(NIGHT_HORIZON, NIGHT_ZENITH, pow(up, 0.5)) + halo * vec3<f32>(0.6, 0.7, 1.0)) * frame.moon.w);
+    return to_linear((mix(NIGHT_HORIZON, NIGHT_ZENITH, pow(up, 0.5)) + halo * vec3<f32>(0.6, 0.7, 1.0)) * frame.moon.w);
 }
 
 fn night_sky(dir: vec3<f32>) -> vec3<f32> {
@@ -342,7 +342,7 @@ fn starry(dir: vec3<f32>, colour: vec3<f32>) -> vec3<f32> {
     if (day_on()) {
         return colour + star * STAR_LUMINANCE * frame.day_sun.w;
     }
-    return graded(ungraded(colour) + star);
+    return to_linear(to_display(colour) + star);
 }
 
 // With the day's light, `colour` (the tables' night sky) brighter around the moon while it is up: its aureole, the

@@ -6,6 +6,7 @@
 
 use crate::parallel::in_parallel;
 use crate::particles::wheel_spray::ground::smoothstep;
+use crate::skylight::LUMA;
 use crate::stage::{Image, Mesh, Stage, TextureRef};
 use glam::{Vec2, Vec3};
 use rbr_formats::dds::{self, Format};
@@ -118,10 +119,8 @@ fn window(dds: &dds::Dds, used: &[f32]) -> Option<[f32; 4]> {
         return None;
     }
     let rgba = rbr_image::dds_level_rgba(dds.format, level.data, level.width, level.height);
-    let luma: Vec<f32> = rgba
-        .chunks_exact(4)
-        .map(|t| 0.2126 * f32::from(t[0]) + 0.7152 * f32::from(t[1]) + 0.0722 * f32::from(t[2]))
-        .collect();
+    let luma: Vec<f32> =
+        rgba.chunks_exact(4).map(|t| Vec3::new(f32::from(t[0]), f32::from(t[1]), f32::from(t[2])).dot(LUMA)).collect();
     let at = |x: usize, y: usize| luma[y.min(h - 1) * w + x.min(w - 1)];
     // The window and its quarters at this level.
     let side = ((window_texels(dds.width) * level.width / dds.width) as usize).clamp(8, w.min(h));

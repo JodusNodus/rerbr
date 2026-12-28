@@ -19,7 +19,12 @@ const TAA_SHARPEN: f32 = 1.0;
 /// A stage's colour look-up table (`Atmosphere::grade`): its nodes, green by red by blue (`graded` in `post.wgsl`), RGBA8.
 pub(crate) const GRADE_BYTES: usize = 32 * 16 * 16 * 4;
 
-pub(crate) const SHADER: &str = concat!(include_str!("post.wgsl"), include_str!("volume_shadow.wgsl"));
+const SHADER: &str = concat!(
+    include_str!("post.wgsl"),
+    include_str!("volume_shadow.wgsl"),
+    include_str!("froxels.wgsl"),
+    include_str!("colour.wgsl")
+);
 #[cfg(test)]
 crate::shader_check::wgsl_builds!(the_post_shader_builds, SHADER);
 

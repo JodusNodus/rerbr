@@ -15,7 +15,7 @@ use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3};
 use std::collections::BTreeMap;
 
-const SHADER: &str = include_str!("../skinning.wgsl");
+const SHADER: &str = concat!(include_str!("../skinning.wgsl"), include_str!("../vertex_words.wgsl"));
 #[cfg(test)]
 crate::shader_check::wgsl_builds!(the_skinning_shader_builds, SHADER);
 

@@ -13,6 +13,7 @@
 //! moonlight. The rear lamps' 100 cd give a rear bumper 0.004 lux of red (0.009 from the road behind).
 
 use crate::renderer::LampUniform;
+use crate::skylight::LUMA;
 use glam::Vec3;
 use std::cell::RefCell;
 use std::sync::OnceLock;
@@ -262,7 +263,7 @@ impl Patches {
             let Some(ground) = Ground::under(lamp, up, point) else { continue };
             let edges: &[f32] = if headlight { &BANDS } else { &[f32::INFINITY] };
             let colour = v3(lamp.colour);
-            let luminance = colour.dot(Vec3::new(0.2126, 0.7152, 0.0722));
+            let luminance = colour.dot(LUMA);
             for (band, throw) in self.throw(lamp, &ground, headlight, edges).iter().enumerate().take(edges.len()) {
                 if throw.flux <= 0.0 {
                     continue;
