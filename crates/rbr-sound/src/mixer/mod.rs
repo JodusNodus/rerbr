@@ -133,6 +133,10 @@ const RACE_SOUNDS: usize = 9;
 /// its samples; at 0.5 (about 4 dB down) the [`limiter`] leaves about four in five samples untouched there and takes
 /// more than 3 dB off under 3% of them, where at 0.8 it worked nearly all the time and pumped.
 pub(crate) const HEADROOM: f32 = 0.5;
+/// The whole mix at the player's 100 % (ours): 3 dB down, which leaves the hits and the co-driver room over the engine and the
+/// road. Without it the [`limiter`] held every drive down 40 % of the time and ducked 30 to 45 times a minute, now 1 to 2 %
+/// and 0 to 3 times.
+const ROOM: f32 = 0.7;
 /// Above this the output bends smoothly toward 1 instead of clipping (ours).
 const KNEE: f32 = 0.8;
 /// The extras' one-shots playing at once at most (ours, `crate::extras`): a new one past it is skipped. They are
@@ -418,8 +422,7 @@ fn loop_source(voice: Loop) -> Option<Source> {
     match voice {
         Loop::Turbo | Loop::Cooler => Some(Source::Engine),
         Loop::Gearbox => Some(Source::Gearbox),
-        // The rear axle, by the exhaust's end.
-        Loop::Diff => Some(Source::Exhaust),
+        Loop::Diff => Some(Source::RearAxle),
         Loop::WiperMotor => Some(Source::Windscreen),
         Loop::Slide => Some(Source::Impact),
         Loop::Engine | Loop::Wind | Loop::Siren | Loop::Helicopter | Loop::Grind | Loop::Grass | Loop::Brush => None,
@@ -433,7 +436,7 @@ fn source(shot: Shot) -> Option<Source> {
         Shot::BlowOff | Shot::Ignition | Shot::Fire => Some(Source::Engine),
         Shot::ExhaustPop(_) | Shot::Pop(_) | Shot::Bang(_) => Some(Source::Exhaust),
         Shot::GearChange | Shot::DogRing(_) | Shot::Offroad(_) => Some(Source::Gearbox),
-        Shot::Grus(_) | Shot::Squeak(_) | Shot::Bottoming(_) | Shot::DriveShaft(_) => Some(Source::Gearbox),
+        Shot::Grus(_) | Shot::Squeak(_) | Shot::Bottoming(_) | Shot::DriveShaft(_) => Some(Source::Floor),
         Shot::Ranged(_) => Some(Source::Impact),
         Shot::WiperEngine | Shot::WiperUp | Shot::WiperDown | Shot::WiperWet(_) | Shot::WiperDry(_) => {
             Some(Source::Windscreen)
@@ -449,7 +452,7 @@ fn extra_source(extra: Extra) -> Option<Source> {
         Extra::CoolingFan => Some(Source::Engine),
         Extra::GlassHit | Extra::GlassCrack => Some(Source::Windscreen),
         // Which wheel or panel is not told.
-        _ => Some(Source::Gearbox),
+        _ => Some(Source::Floor),
     }
 }
 
@@ -1329,7 +1332,7 @@ impl Mixer {
         keep(&mut layer, out, play[8]);
         self.layer = layer;
         for frame in out.iter_mut() {
-            let scale = self.overall.next(self.k) * HEADROOM / FULL_SCALE;
+            let scale = self.overall.next(self.k) * ROOM * HEADROOM / FULL_SCALE;
             *frame = frame.map(|s| s * scale);
         }
         self.limiter.run(out);

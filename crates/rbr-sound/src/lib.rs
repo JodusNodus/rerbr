@@ -79,7 +79,7 @@ use crate::fmod::FmodCar;
 use crate::impact::Impacts;
 use crate::mixer::stage::Stage;
 use crate::mixer::{Listening, Mixer};
-use crate::places::Placer;
+use crate::places::{Placer, Points};
 use crate::posted::Fed;
 pub use crate::scripted::Events;
 use crate::scripted::Scripted;
@@ -197,6 +197,11 @@ impl Models {
         self.context = context;
     }
 
+    /// Where the car's model has its engine and exhaust ([`places`]).
+    pub fn set_points(&mut self, points: Points) {
+        self.placer = Placer::new(points);
+    }
+
     /// The commands for one step's inputs, with the camera and the car at `scene`.
     pub fn step(&mut self, inputs: &Inputs, scene: &Scene) -> Vec<Command> {
         self.listener_velocity = world::listener_velocity(self.listener.replace(scene.listener), scene.listener, STEP);
@@ -207,6 +212,7 @@ impl Models {
         let ngp = &inputs.ngp;
         // The world first: its listener command places the car voices that follow.
         let mut out = self.world.step(scene, STEP, || rng.rand());
+        self.placer.layout(scene, &sound.tyres);
         out.push(Command::Places(self.placer.step(scene, &inputs.impacts)));
         // A door stays off once it has come off (DET1 leaves out a sleeping part).
         self.car.doors_off = std::array::from_fn(|i| self.car.doors_off[i] || inputs.doors_off[i]);
@@ -553,6 +559,11 @@ impl Player {
     /// The car's engine by its spec, for its limiter ([`cabin`]).
     pub fn set_engine(&mut self, engine: Option<default_bank::EngineParams>) {
         self.models.engine = engine;
+    }
+
+    /// Where the car's model has its engine and exhaust ([`places`]).
+    pub fn set_points(&mut self, points: Points) {
+        self.models.set_points(points);
     }
 
     /// The car's gearbox has synchromesh ([`car::synchro`]): its whine is quiet.
