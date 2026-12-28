@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use glam::Mat4;
 use rbr_recording::menu::Menu;
 use rbr_recording::splits::{Mark, Split, Splits, Standing};
+use rbr_render::hud::menu::Device;
 use rbr_render::hud::model::HudView;
 use rbr_render::hud::results::{self, ResultsMenu};
 use rbr_render::hud::{self, Overlay, Readout};
@@ -104,7 +105,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                     hud::paint_readout(ctx, hud, &readout);
                 }
                 if actions {
-                    results::paint(ctx, &menu);
+                    results::paint(ctx, &menu, Device::Keys);
                 }
             });
         })?;

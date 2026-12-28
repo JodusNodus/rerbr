@@ -1,7 +1,9 @@
 //! The launcher's look (the redesign's dark theme): colour tokens, the bundled fonts and the egui style built from
 //! them. [`apply`] runs once per egui context; the kit (`kit.rs`) and the pages take colours and fonts from here.
 
-use egui::{Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Id, Stroke, TextStyle};
+use egui::{Color32, CornerRadius, FontDefinitions, FontFamily, FontId, Id, Stroke, TextStyle};
+use rbr_render::fonts as geist;
+pub use rbr_render::fonts::{medium, semibold};
 
 // Surfaces.
 pub const PAGE: Color32 = Color32::from_rgb(0x1c, 0x1d, 0x1f);
@@ -55,21 +57,6 @@ pub const ROW_SELECTED: Color32 = Color32::from_rgba_premultiplied(15, 40, 63, 7
 /// A ticked list row: the accent at 14%.
 pub const ROW_TICKED: Color32 = Color32::from_rgba_premultiplied(7, 18, 29, 36);
 
-/// Geist Medium, for emphasis in rows and buttons.
-pub fn medium() -> FontFamily {
-    FontFamily::Name("Geist Medium".into())
-}
-
-/// Geist SemiBold: titles.
-pub fn semibold() -> FontFamily {
-    FontFamily::Name("Geist SemiBold".into())
-}
-
-/// Geist Mono Medium.
-pub fn mono_medium() -> FontFamily {
-    FontFamily::Name("Geist Mono Medium".into())
-}
-
 /// A page title's font: 22, semibold.
 pub fn title() -> FontId {
     FontId::new(22.0, semibold())
@@ -93,34 +80,12 @@ pub fn apply(ctx: &egui::Context) {
     ctx.all_styles_mut(style);
 }
 
-/// Geist first, then egui's fonts (Ubuntu, the monochrome emoji and icon fonts) for the glyphs Geist lacks.
+/// Geist and Geist Mono as egui's own families too.
 fn fonts() -> FontDefinitions {
-    let mut fonts = FontDefinitions::default();
-    let bundled: [(&str, &'static [u8]); 5] = [
-        ("Geist", include_bytes!("../assets/fonts/Geist-Regular.ttf")),
-        ("Geist-Medium", include_bytes!("../assets/fonts/Geist-Medium.ttf")),
-        ("Geist-SemiBold", include_bytes!("../assets/fonts/Geist-SemiBold.ttf")),
-        ("Geist-Mono", include_bytes!("../assets/fonts/GeistMono-Regular.ttf")),
-        ("Geist-Mono-Medium", include_bytes!("../assets/fonts/GeistMono-Medium.ttf")),
-    ];
-    for (name, bytes) in bundled {
-        fonts.font_data.insert(name.to_owned(), FontData::from_static(bytes).into());
+    let mut fonts = geist::definitions();
+    for (family, ours) in [(FontFamily::Proportional, geist::regular()), (FontFamily::Monospace, geist::mono())] {
+        fonts.families.insert(family, fonts.families[&ours].clone());
     }
-    // Hack has ▼ ▲ ● ↵ ↑ ↓, which no other font has: a last fallback for the proportional families too.
-    if let Some(list) = fonts.families.get_mut(&FontFamily::Proportional) {
-        list.push("Hack".to_owned());
-    }
-    let mut family = |family: FontFamily, first: &str, rest: FontFamily| {
-        let mut list = vec![first.to_owned()];
-        list.extend(fonts.families.get(&rest).cloned().unwrap_or_default());
-        fonts.families.insert(family, list);
-    };
-    // The named families fall back to the plain ones' defaults (read before Proportional and Monospace change).
-    family(medium(), "Geist-Medium", FontFamily::Proportional);
-    family(semibold(), "Geist-SemiBold", FontFamily::Proportional);
-    family(mono_medium(), "Geist-Mono-Medium", FontFamily::Monospace);
-    family(FontFamily::Proportional, "Geist", FontFamily::Proportional);
-    family(FontFamily::Monospace, "Geist-Mono", FontFamily::Monospace);
     fonts
 }
 
@@ -194,7 +159,9 @@ mod tests {
         ctx.run_pass(Default::default(), |_| {}).textures_delta.clear();
         ctx.run_pass(Default::default(), |ctx| {
             ctx.fonts_mut(|f| {
-                for family in [FontFamily::Proportional, FontFamily::Monospace, medium(), semibold(), mono_medium()] {
+                for family in
+                    [FontFamily::Proportional, FontFamily::Monospace, medium(), semibold(), geist::mono_medium()]
+                {
                     for c in "Aa9★☆⚠▼↵✔".chars() {
                         assert!(f.has_glyph(&FontId::new(12.0, family.clone()), c), "{family:?} {c}");
                     }

@@ -1,7 +1,9 @@
 //! Actions shown alongside the live stage result, including a retirement or failed season stage.
 //! The pause menu supplies the mode's rules; continuing returns to the launcher, which saves and advances the season.
 
-use egui::{Align2, Color32, FontId, Pos2, Rect, Vec2};
+use super::menu::{self, Device};
+use super::pause;
+use egui::{Pos2, Rect, Vec2};
 use rbr_gameplay::flow::FlowMode;
 use rbr_gameplay::pause_menu::{self, Item, MenuState};
 use rbr_recording::menu::Menu as Record;
@@ -10,10 +12,6 @@ use rbr_input::nav::Nav;
 
 const BUTTON: Vec2 = Vec2::new(220.0, 42.0);
 const GAP: f32 = 12.0;
-const TEXT: Color32 = Color32::from_gray(235);
-const DIM: Color32 = Color32::from_gray(160);
-const SELECTED: Color32 = Color32::from_rgb(255, 196, 0);
-const PANEL: Color32 = Color32::from_rgba_premultiplied(10, 10, 12, 235);
 
 #[derive(Debug, Clone)]
 pub struct ResultsMenu {
@@ -21,8 +19,6 @@ pub struct ResultsMenu {
     selected: usize,
     /// A rally-school lesson's: its restart retries the lesson.
     school: bool,
-    /// A wheel moves through it: the hint says how.
-    wheel: bool,
 }
 
 impl ResultsMenu {
@@ -38,12 +34,7 @@ impl ResultsMenu {
                 (enabled && matches!(item, Item::Restart | Item::Exit | Item::Continue)).then_some(item)
             })
             .collect();
-        Some(Self { items, selected: 0, school: FlowMode(record.mode).school(), wheel: false })
-    }
-
-    /// This menu saying how a wheel moves through it, with one that does.
-    pub fn with_wheel(self, wheel: bool) -> Self {
-        Self { wheel, ..self }
+        Some(Self { items, selected: 0, school: FlowMode(record.mode).school() })
     }
 
     pub fn nav(&mut self, nav: Nav) -> Option<Item> {
@@ -75,32 +66,20 @@ impl ResultsMenu {
     }
 }
 
-pub fn paint(ctx: &egui::Context, menu: &ResultsMenu) {
+/// Draws the actions along the bottom, with `device`'s keys under them.
+pub fn paint(ctx: &egui::Context, menu: &ResultsMenu, device: Device) {
     let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("results-actions")));
     let screen = ctx.content_rect();
     for (i, &item) in menu.items.iter().enumerate() {
-        let rect = menu.button(screen, i);
-        painter.rect_filled(rect, 6.0, if i == menu.selected { SELECTED } else { PANEL });
         let label = match item {
-            Item::Restart if menu.school => "Retry lesson",
-            Item::Restart => "Restart stage",
-            Item::Exit => "Quit to menu",
-            Item::Continue => "Continue",
-            _ => unreachable!(),
+            Item::Restart if menu.school => "Retry lesson".into(),
+            item => pause::label(item, "stage"),
         };
-        let colour = if i == menu.selected { Color32::from_gray(15) } else { TEXT };
-        painter.text(rect.center(), Align2::CENTER_CENTER, label, FontId::proportional(18.0), colour);
+        menu::button(&painter, menu.button(screen, i), &label, i == menu.selected);
     }
-    let hint = if menu.items.contains(&Item::Continue) {
-        "Return to the championship to continue your season. Enter / A select, Esc returns."
-    } else {
-        "Choose an action with the arrows or D-pad, then Enter or A. Esc returns to the menu."
-    };
-    let wheel = menu.wheel.then_some("Wheel: D-pad choose    Gear up select    Gear down return");
-    for (k, hint) in [hint].into_iter().chain(wheel).enumerate() {
-        let at = Pos2::new(screen.center().x, screen.max.y - 72.0 + 18.0 * k as f32);
-        painter.text(at, Align2::CENTER_TOP, hint, FontId::proportional(13.0), DIM);
-    }
+    let back = if menu.items.contains(&Item::Continue) { "On with the rally" } else { "Exit to launcher" };
+    let at = Pos2::new(screen.center().x, screen.max.y - 62.0);
+    menu::button_hints(&painter, at, device, menu.items.len(), back);
 }
 
 #[cfg(test)]

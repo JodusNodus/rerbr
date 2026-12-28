@@ -11,6 +11,7 @@ use rbr_render::camera::Lens;
 use rbr_render::hud::camera_page::{CameraPage, Fov};
 use rbr_render::hud::ffb_page::FfbPage;
 use rbr_render::hud::hud_page::{self, HudPage};
+use rbr_render::hud::menu::Device;
 use rbr_render::hud::pause::{self, Outcome, PauseMenu};
 use rbr_render::hud::results::{self, ResultsMenu};
 use rbr_render::hud::school;
@@ -44,7 +45,12 @@ pub fn screenshot(scene: &mut Scene, args: &Args, path: &Path) -> Result<(), Box
             let finished = live.splits.as_ref().is_some_and(|splits| splits.finished);
             let mut menu = PauseMenu::open(live.menu, finished, camera, ffb)
                 .with_hud(hud)
-                .with_sound(args.sound.then(|| SoundPage::new(args.volumes, args.spatial)));
+                .with_sound(args.sound.then(|| SoundPage::new(args.volumes, args.spatial)))
+                .with_drive(
+                    &crate::loading::title(args),
+                    live.hud.race.as_ref(),
+                    live.hud_view().progress.map(|(along, _)| along),
+                );
             if moves.iter().any(|&nav| matches!(menu.nav(nav), Some(Outcome::Chosen(_)))) {
                 return Err("--pause-menu: the moves close the menu".into());
             }
@@ -175,10 +181,10 @@ pub fn screenshot(scene: &mut Scene, args: &Args, path: &Path) -> Result<(), Box
         }
         let paint = |ctx: &egui::Context, hud: &mut dyn hud_overlay::Hud| {
             readout.iter().for_each(|r| hud_overlay::paint_readout(ctx, hud, r));
-            menu.iter().for_each(|m| pause::paint(ctx, hud, m));
+            menu.iter().for_each(|m| pause::paint(ctx, hud, m, Device::Keys));
             if menu.is_none() {
                 if let Some(actions) = scene.live.as_ref().and_then(|live| ResultsMenu::open(live.menu)) {
-                    results::paint(ctx, &actions);
+                    results::paint(ctx, &actions, Device::Keys);
                 }
             }
             if let Some(ride) = demo_ride {

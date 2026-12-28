@@ -120,6 +120,15 @@ pub struct Loading {
     pub note: Option<&'static str>,
 }
 
+/// What is driven, "stage · car" from the launcher (`--title`).
+pub fn title(args: &Args) -> String {
+    args.title.clone().unwrap_or_else(|| match (&args.stage, &args.car) {
+        (Some(stage), _) => stage_files::name(stage).to_owned(),
+        (None, Some(car)) => car.clone(),
+        (None, None) => String::new(),
+    })
+}
+
 impl Loading {
     /// Starts loading what `args` name (`fmod_bank`: the community car's sound, `default_bank`: the generated
     /// default bank instead), the renderer on `gpu` for frames of `format` and `size`.
@@ -132,11 +141,7 @@ impl Loading {
         format: wgpu::TextureFormat,
         size: (u32, u32),
     ) -> Loading {
-        let title = args.title.clone().unwrap_or_else(|| match (&args.stage, &args.car) {
-            (Some(stage), _) => stage_files::name(stage).to_owned(),
-            (None, Some(car)) => car.clone(),
-            (None, None) => String::new(),
-        });
+        let title = title(&args);
         let (send, messages) = channel();
         std::thread::Builder::new()
             .name("load".into())

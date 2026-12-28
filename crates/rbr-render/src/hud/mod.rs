@@ -13,7 +13,7 @@
 //!
 //! Over any HUD the viewer draws the race's own screens, which are not the HUD's: a retire's tints, message boxes and
 //! FAILED page (`retire`, through [`paint_readout`]), the rally-school lesson's brief, toasts and verdict (`school`)
-//! and the pause menu (`pause`) with its Camera page (`camera_page`).
+//! and the pause menu (`pause`) with its pages, all made of `menu`.
 
 use egui::{Pos2, Rect, Vec2};
 
@@ -26,6 +26,7 @@ pub mod ffb_page;
 pub mod hud_page;
 pub mod laps;
 pub mod layout;
+pub mod menu;
 pub mod model;
 pub mod pace;
 pub mod pause;
@@ -304,9 +305,19 @@ pub fn countdown_call(race: &RaceHud) -> Option<String> {
     }
 }
 
+/// The screen the HUD and the menus lay out in, points, and the pixels in one: the part `region` (x, y, width and
+/// height) of a target of `size` pixels, or all of it.
+pub fn screen(region: Option<[u32; 4]>, size: (u32, u32)) -> (Rect, f32) {
+    let [x, y, width, height] = region.unwrap_or([0, 0, size.0, size.1]).map(|pixels| pixels as f32);
+    let scale = height.max(1.0) / REFERENCE_HEIGHT;
+    (Rect::from_min_size(Pos2::new(x, y) / scale, Vec2::new(width, height) / scale), scale)
+}
+
 /// egui and its wgpu renderer for one target format, with the HUD it draws.
 pub struct Overlay {
     context: egui::Context,
+    /// What the menus' selection moves by.
+    started: std::time::Instant,
     renderer: egui_wgpu::Renderer,
     hud: Box<dyn Hud>,
     /// The part of the target the HUD lays out in ([`Overlay::set_region`]), `None` all of it.
@@ -320,8 +331,11 @@ impl Overlay {
     }
 
     pub fn with_hud(device: &wgpu::Device, format: wgpu::TextureFormat, hud: Box<dyn Hud>) -> Overlay {
+        let context = egui::Context::default();
+        context.set_fonts(crate::fonts::definitions());
         Overlay {
-            context: egui::Context::default(),
+            context,
+            started: std::time::Instant::now(),
             renderer: egui_wgpu::Renderer::new(device, format, Default::default()),
             hud,
             region: None,
@@ -363,13 +377,9 @@ impl Overlay {
         size: (u32, u32),
         mut ui: impl FnMut(&egui::Context, &mut dyn Hud),
     ) {
-        let [x, y, width, height] = self.region.unwrap_or([0, 0, size.0, size.1]);
-        let scale = height.max(1) as f32 / REFERENCE_HEIGHT;
-        let region = Rect::from_min_size(Pos2::new(x as f32, y as f32), Vec2::new(width as f32, height as f32));
-        let mut input = egui::RawInput {
-            screen_rect: Some(Rect::from_min_max(region.min / scale, region.max / scale)),
-            ..Default::default()
-        };
+        let (screen, scale) = screen(self.region, size);
+        let time = Some(self.started.elapsed().as_secs_f64());
+        let mut input = egui::RawInput { screen_rect: Some(screen), time, ..Default::default() };
         input.viewports.entry(egui::ViewportId::ROOT).or_default().native_pixels_per_point = Some(scale);
         let hud = &mut *self.hud;
         let mut output = self.context.run_pass(input, |ctx| ui(ctx, hud));

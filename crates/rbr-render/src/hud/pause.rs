@@ -1,30 +1,21 @@
 //! The live drive's pause menu over the paused game (`rbr_gameplay::pause_menu`): the game's items for the mode and
-//! the moment (the live process's MNU1 record), moved through with the keys, the gamepad or the wheel, and the game's
-//! confirm box before an item that ends or leaves the race. The texts are 1.02's English string table's (`bstrings.eng`); the
-//! panels' look is ours, as the rest of the HUD's. Ours too: the Camera item after Resume, which opens the Camera
-//! page ([`super::camera_page`]), the HUD item after it ([`super::hud_page`]), the Sound item with the drive's sound on
-//! ([`super::sound_page`]), and with the wheel's force feedback
-//! on, the Force feedback item after that ([`super::ffb_page`]).
+//! the moment (the live process's MNU1 record), those that can't be chosen left out, and its question before one that
+//! ends or leaves the race. Ours: the look and the moves ([`super::menu`]), the words, the order, the Camera page
+//! ([`super::camera_page`]), the HUD page ([`super::hud_page`]), the Sound page with the drive's sound on
+//! ([`super::sound_page`]), and with the wheel's force feedback on the Force feedback page ([`super::ffb_page`]).
 
-use super::camera_page::{self, CameraPage, Moved};
+use super::camera_page::CameraPage;
 use super::ffb_page::{self, FfbPage};
 use super::hud_page::{self, HudPage};
-use super::sound_page::{self, SoundPage};
-use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Vec2};
+use super::menu::{self, Control, Device, Moved, Page, Press, Row, Sheet};
+use super::sound_page::SoundPage;
+use super::Clock;
+use crate::live::RaceHud;
+use egui::{Pos2, Rect};
 use rbr_gameplay::flow::FlowMode;
 use rbr_gameplay::pause_menu::{self, Item, MenuState};
 use rbr_input::nav::Nav;
 use rbr_recording::menu::Menu as Record;
-
-const PANEL: Color32 = Color32::from_rgba_premultiplied(10, 10, 12, 235);
-const TEXT: Color32 = Color32::from_gray(235);
-const DIM: Color32 = Color32::from_gray(110);
-const HINT: Color32 = Color32::from_gray(160);
-const SELECTED: Color32 = Color32::from_rgb(200, 60, 40);
-/// The paused game behind the menu.
-const PAUSE: Color32 = Color32::from_rgba_premultiplied(0, 0, 0, 140);
-const WIDTH: f32 = 360.0;
-const ROW: f32 = 40.0;
 
 /// A row of the menu's first page: the game's item, or ours, each a page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -35,6 +26,22 @@ pub enum Entry {
     Sound,
     ForceFeedback,
 }
+
+/// The first page's rows from top to bottom, those that there are: what goes on with the drive, what changes how it
+/// looks and sounds, and what gives it up.
+const ORDER: [Entry; 11] = [
+    Entry::Game(Item::Resume),
+    Entry::Game(Item::Finish),
+    Entry::Game(Item::Continue),
+    Entry::Game(Item::Restart),
+    Entry::Game(Item::CallForHelp),
+    Entry::Camera,
+    Entry::Hud,
+    Entry::Sound,
+    Entry::ForceFeedback,
+    Entry::Game(Item::Retire),
+    Entry::Game(Item::Exit),
+];
 
 /// What a move in the menu did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -51,15 +58,19 @@ pub enum Outcome {
     Sound,
 }
 
-/// The open menu: its rows, the selected one, the confirm box that is up and the Camera page.
+/// The open menu: its rows, the selected one, the question that is up and the pages.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PauseMenu {
     mode: FlowMode,
     /// The race is over or its finish line passed ([`Item::confirm`]).
     done: bool,
-    items: Vec<(Entry, bool)>,
+    /// The game's items that can be chosen.
+    items: Vec<Item>,
+    /// The stage and the car, and the time driven with the share of the stage behind the car.
+    title: String,
+    progress: Option<(String, Option<f32>)>,
     selected: usize,
-    /// The item asking, and whether its box has Yes selected.
+    /// The item asking, and whether its yes is selected.
     confirm: Option<(Item, bool)>,
     camera: CameraPage,
     hud: HudPage,
@@ -67,8 +78,8 @@ pub struct PauseMenu {
     ffb: Option<FfbPage>,
     /// The page open, of ours.
     on: Option<Entry>,
-    /// A wheel moves through it: the hint says how.
-    wheel: bool,
+    /// The pointer holds the selected row's slider.
+    held: bool,
 }
 
 impl PauseMenu {
@@ -77,28 +88,27 @@ impl PauseMenu {
     pub fn open(record: Record, finished: bool, camera: CameraPage, ffb: Option<FfbPage>) -> PauseMenu {
         let Record { mode, driving, help, over } = record;
         let state = MenuState { mode: FlowMode(mode), driving, help, finished, over };
-        let mut items: Vec<_> =
-            pause_menu::items(state).into_iter().map(|(item, on)| (Entry::Game(item), on)).collect();
-        items.insert(1, (Entry::Camera, true));
-        items.insert(2, (Entry::Hud, true));
-        if ffb.is_some() {
-            items.insert(3, (Entry::ForceFeedback, true));
-        }
-        let hud = HudPage::new(Default::default(), Default::default());
-        let done = over || finished;
         PauseMenu {
             mode: state.mode,
-            done,
-            items,
+            done: over || finished,
+            items: pause_menu::items(state).into_iter().filter_map(|(item, on)| on.then_some(item)).collect(),
+            title: String::new(),
+            progress: None,
             selected: 0,
             confirm: None,
             camera,
-            hud,
+            hud: HudPage::new(Default::default(), Default::default()),
             sound: None,
             ffb,
             on: None,
-            wheel: false,
+            held: false,
         }
+    }
+
+    /// This menu headed by the drive's `title` ("stage · car"), its race clock and how far along the stage it is.
+    pub fn with_drive(self, title: &str, race: Option<&RaceHud>, along: Option<f32>) -> PauseMenu {
+        let progress = race.map(|race| (Clock::race(race).time, along));
+        PauseMenu { title: title.to_owned(), progress, ..self }
     }
 
     /// This menu with its HUD page starting from `hud`.
@@ -107,16 +117,19 @@ impl PauseMenu {
     }
 
     /// This menu with a Sound page starting from `sound`, when there is one.
-    pub fn with_sound(mut self, sound: Option<SoundPage>) -> PauseMenu {
-        if sound.is_some() {
-            self.items.insert(3, (Entry::Sound, true));
-        }
+    pub fn with_sound(self, sound: Option<SoundPage>) -> PauseMenu {
         PauseMenu { sound, ..self }
     }
 
-    /// This menu saying how a wheel moves through it, with one that does.
-    pub fn with_wheel(self, wheel: bool) -> PauseMenu {
-        PauseMenu { wheel, ..self }
+    /// The first page's rows.
+    fn entries(&self) -> Vec<Entry> {
+        let shows = |entry: &Entry| match entry {
+            Entry::Game(item) => self.items.contains(item),
+            Entry::Camera | Entry::Hud => true,
+            Entry::Sound => self.sound.is_some(),
+            Entry::ForceFeedback => self.ffb.is_some(),
+        };
+        ORDER.into_iter().filter(shows).collect()
     }
 
     /// The HUD page while it is open.
@@ -133,10 +146,6 @@ impl PauseMenu {
         self.sound.as_ref().filter(|_| self.on == Some(Entry::Sound))
     }
 
-    pub fn sound_mut(&mut self) -> Option<&mut SoundPage> {
-        self.sound.as_mut().filter(|_| self.on == Some(Entry::Sound))
-    }
-
     /// The Camera page while it is open.
     pub fn camera(&self) -> Option<&CameraPage> {
         (self.on == Some(Entry::Camera)).then_some(&self.camera)
@@ -147,17 +156,65 @@ impl PauseMenu {
         self.ffb.as_ref().filter(|_| self.on == Some(Entry::ForceFeedback))
     }
 
+    /// The page open, and what a change on it is.
+    fn page(&mut self) -> Option<(&mut dyn Page, Outcome)> {
+        match self.on? {
+            Entry::Camera => Some((&mut self.camera, Outcome::Camera)),
+            Entry::Hud => Some((&mut self.hud, Outcome::Hud)),
+            Entry::Sound => Some((self.sound.as_mut()?, Outcome::Sound)),
+            Entry::ForceFeedback => Some((self.ffb.as_mut()?, Outcome::ForceFeedback)),
+            Entry::Game(_) => None,
+        }
+    }
+
+    /// What the menu shows now: the page open, the question that is up, or the first page.
+    fn sheet(&self) -> Sheet {
+        match self.on {
+            Some(Entry::Camera) => return self.camera.sheet(),
+            Some(Entry::Hud) => return self.hud.sheet(),
+            Some(Entry::Sound) => return self.sound.as_ref().map(Page::sheet).unwrap_or_default(),
+            Some(Entry::ForceFeedback) => return self.ffb.as_ref().map(Page::sheet).unwrap_or_default(),
+            _ => {}
+        }
+        let part = if self.mode.school() { "lesson" } else { "stage" };
+        if let Some((item, yes)) = self.confirm {
+            let (title, under, act) = question(item, item.confirm(self.mode, self.done), part);
+            let act = Row { danger: item != Item::Restart, ..Row::new(act, Control::Button) };
+            return Sheet {
+                title,
+                under: Some(under),
+                rows: vec![act, Row::new("Cancel", Control::Button)],
+                selected: usize::from(!yes),
+                ..Sheet::default()
+            };
+        }
+        let row = |entry: Entry| match entry {
+            Entry::Camera => Row::new("Camera", Control::Page).apart(true),
+            Entry::Hud => Row::new("HUD", Control::Page),
+            Entry::Sound => Row::new("Sound", Control::Page),
+            Entry::ForceFeedback => Row::new("Force feedback", Control::Page),
+            Entry::Game(item) => {
+                let danger = matches!(item, Item::Retire | Item::Exit) && !self.done;
+                let first = item == Item::Retire || item == Item::Exit && !self.items.contains(&Item::Retire);
+                Row { danger, ..Row::new(label(item, part), Control::Button) }.apart(first)
+            }
+        };
+        let (stage, car) = self.title.split_once(" · ").unwrap_or((&self.title, ""));
+        Sheet {
+            title: if stage.is_empty() { "Paused" } else { stage }.to_owned(),
+            under: Some(car.to_owned()),
+            progress: self.progress.clone(),
+            rows: self.entries().into_iter().map(row).collect(),
+            selected: self.selected,
+            leave: Some("Resume"),
+            ..Sheet::default()
+        }
+    }
+
     /// Takes one move.
     pub fn nav(&mut self, nav: Nav) -> Option<Outcome> {
-        let page = match self.on {
-            Some(Entry::Camera) => Some((self.camera.nav(nav), Outcome::Camera)),
-            Some(Entry::Hud) => Some((self.hud.nav(nav), Outcome::Hud)),
-            Some(Entry::Sound) => self.sound.as_mut().map(|p| (p.nav(nav), Outcome::Sound)),
-            Some(Entry::ForceFeedback) => self.ffb.as_mut().map(|p| (p.nav(nav), Outcome::ForceFeedback)),
-            _ => None,
-        };
-        if let Some((moved, outcome)) = page {
-            return match moved? {
+        if let Some((page, outcome)) = self.page() {
+            return match page.nav(nav)? {
                 Moved::Changed => Some(outcome),
                 Moved::Left => {
                     self.on = None;
@@ -173,134 +230,121 @@ impl PauseMenu {
             }
             return None;
         }
-        let step = |from: usize, by: usize| {
-            let n = self.items.len();
-            (1..=n).map(|k| (from + by * k) % n).find(|&i| self.items[i].1).unwrap_or(from)
-        };
+        let entries = self.entries();
+        let n = entries.len();
         match nav {
-            Nav::Up => self.selected = step(self.selected, self.items.len() - 1),
-            Nav::Down => self.selected = step(self.selected, 1),
+            Nav::Up => self.selected = (self.selected + n - 1) % n,
+            Nav::Down => self.selected = (self.selected + 1) % n,
             Nav::Left | Nav::Right => {}
             Nav::Back => return Some(Outcome::Chosen(Item::Resume)),
-            Nav::Select => match self.items[self.selected].0 {
-                entry @ (Entry::Camera | Entry::Hud | Entry::Sound | Entry::ForceFeedback) => self.on = Some(entry),
+            Nav::Select => match entries[self.selected] {
                 Entry::Game(item) => match item.confirm(self.mode, self.done) {
-                    Some(_) => self.confirm = Some((item, true)),
+                    // A restart is a slip at worst; the others end the drive, so they start on Cancel.
+                    Some(_) => self.confirm = Some((item, item == Item::Restart)),
                     None => return Some(Outcome::Chosen(item)),
                 },
+                page => self.on = Some(page),
             },
         }
         None
     }
-}
 
-/// The English text of a `bstrings` key the menu uses.
-pub fn text(key: &str) -> &'static str {
-    match key {
-        "PAUSED" => "Paused",
-        "RESUME" => "Resume",
-        "HELPCALL" => "Call for help",
-        "RESTART" => "Restart",
-        "RETIRE" => "Retire",
-        "EXIT2MM" => "Exit To Main Menu",
-        "CONTINUE" => "Continue",
-        // Ours: not in the table.
-        "FINISH_STAGE" => "Finish stage",
-        "CAMERA" => "Camera",
-        "HUD" => "HUD",
-        "SOUND" => "Sound",
-        "FORCE_FEEDBACK" => "Force feedback",
-        "YES" => "Yes",
-        "NO" => "No",
-        "MSG_RESTART" => "Are you sure you want to restart the stage?",
-        "MSG_RET_STAGE" => "Are you sure you want to retire from the stage?",
-        "MSG_RET_RALLY" => {
-            "Are you sure you want to retire from the rally? You will be unplaced in this rally and not awarded any \
-             points!"
+    /// The pointer moved to `pointer`: the slider it holds follows it, else the row under it is selected.
+    pub fn hover(&mut self, screen: Rect, pointer: Pos2) -> Option<Outcome> {
+        let sheet = self.sheet();
+        if self.held {
+            let (page, outcome) = self.page()?;
+            return page.slide(sheet.share(screen, pointer)).then_some(outcome);
         }
-        "MSG_CONFIRM_EXIT" => "Exit to Main Menu?\nAll progress will be lost.",
-        _ => "",
+        let row = sheet.at(screen, pointer)?;
+        if let Some((page, _)) = self.page() {
+            page.pick(row);
+        } else if let Some((_, yes)) = &mut self.confirm {
+            *yes = row == 0;
+        } else {
+            self.selected = row;
+        }
+        None
     }
-}
 
-/// Draws the menu over the dimmed game, or the confirm box in its place, or one of our pages (the HUD's
-/// with `hud`'s parts) over the undimmed game.
-pub fn paint(ctx: &egui::Context, hud: &dyn super::Hud, menu: &PauseMenu) {
-    if let Some(page) = menu.camera() {
-        camera_page::paint(ctx, page);
-        return;
-    }
-    if let Some(page) = menu.hud() {
-        hud_page::paint(ctx, hud, page);
-        return;
-    }
-    if let Some(page) = menu.sound() {
-        sound_page::paint(ctx, page);
-        return;
-    }
-    if let Some(page) = menu.ffb() {
-        ffb_page::paint(ctx, page);
-        return;
-    }
-    let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("pause")));
-    let screen = ctx.content_rect();
-    painter.rect_filled(screen, 0.0, PAUSE);
-    if let Some((item, yes)) = menu.confirm {
-        confirm(&painter, screen, text(item.confirm(menu.mode, menu.done).unwrap_or_default()), yes);
-        return;
-    }
-    let rows = menu.items.len() as f32;
-    let panel = Rect::from_center_size(screen.center(), Vec2::new(WIDTH, 84.0 + ROW * rows));
-    painter.rect_filled(panel, 8.0, PANEL);
-    let mut at = Pos2::new(panel.center().x, panel.min.y + 18.0);
-    painter.text(at, Align2::CENTER_TOP, text("PAUSED"), FontId::proportional(26.0), TEXT);
-    at.y += 54.0;
-    for (i, &(item, enabled)) in menu.items.iter().enumerate() {
-        let row = Rect::from_center_size(Pos2::new(at.x, at.y + ROW / 2.0), Vec2::new(WIDTH - 40.0, ROW - 6.0));
-        if i == menu.selected {
-            painter.rect_filled(row, 4.0, SELECTED);
-        }
-        let colour = if enabled { TEXT } else { DIM };
-        let key = match item {
-            Entry::Game(item) => item.key(),
-            Entry::Camera => "CAMERA",
-            Entry::Hud => "HUD",
-            Entry::Sound => "SOUND",
-            Entry::ForceFeedback => "FORCE_FEEDBACK",
+    /// The pointer pressed at `pointer`: whether that is on the menu, and what it did.
+    pub fn press(&mut self, screen: Rect, pointer: Pos2) -> (bool, Option<Outcome>) {
+        self.hover(screen, pointer);
+        let sheet = self.sheet();
+        let Some(row) = sheet.at(screen, pointer) else { return (sheet.panel(screen).contains(pointer), None) };
+        let outcome = match sheet.press(screen, row, pointer) {
+            Press::Move(nav) => self.nav(nav),
+            Press::Slider => {
+                self.held = true;
+                self.hover(screen, pointer)
+            }
+            Press::Label => None,
         };
-        painter.text(row.center(), Align2::CENTER_CENTER, text(key), FontId::proportional(20.0), colour);
-        at.y += ROW;
+        (true, outcome)
     }
-    let wheel = menu.wheel.then_some("Wheel: D-pad choose    Gear up select    Gear down resume");
-    for (k, hint) in ["Up/Down choose    Enter select    Esc resume"].into_iter().chain(wheel).enumerate() {
-        let at = Pos2::new(panel.center().x, panel.max.y + 10.0 + 18.0 * k as f32);
-        painter.text(at, Align2::CENTER_TOP, hint, FontId::proportional(13.0), HINT);
+
+    /// Whether the pointer holds a slider.
+    pub fn holds(&self) -> bool {
+        self.held
+    }
+
+    /// The pointer let go; what changed when it held a slider, to keep.
+    pub fn release(&mut self) -> Option<Outcome> {
+        std::mem::take(&mut self.held).then(|| self.page().map(|(_, outcome)| outcome))?
     }
 }
 
-/// The confirm box: the question, wrapped, and Yes and No.
-fn confirm(painter: &Painter, screen: Rect, question: &str, yes: bool) {
-    let wrap = 440.0;
-    let galley = painter.layout(question.to_owned(), FontId::proportional(18.0), TEXT, wrap);
-    let panel = Rect::from_center_size(screen.center(), Vec2::new(wrap + 60.0, galley.size().y + 110.0));
-    painter.rect_filled(panel, 8.0, PANEL);
-    let top = Pos2::new(panel.center().x - galley.size().x / 2.0, panel.min.y + 26.0);
-    painter.galley(top, galley, TEXT);
-    let buttons = [("YES", yes), ("NO", !yes)];
-    for (k, (key, selected)) in buttons.into_iter().enumerate() {
-        let centre = Pos2::new(panel.center().x + (k as f32 - 0.5) * 140.0, panel.max.y - 34.0);
-        let button = Rect::from_center_size(centre, Vec2::new(120.0, 34.0));
-        if selected {
-            painter.rect_filled(button, 4.0, SELECTED);
+/// The name of an item, `part` the stage or the lesson.
+pub(super) fn label(item: Item, part: &str) -> String {
+    match item {
+        Item::Resume => "Resume".into(),
+        Item::CallForHelp => "Call for help".into(),
+        Item::Restart => format!("Restart {part}"),
+        Item::Retire => "Retire".into(),
+        Item::Finish => format!("Finish {part}"),
+        Item::Exit => "Exit to launcher".into(),
+        Item::Continue => "Continue".into(),
+    }
+}
+
+/// What the menu asks before `item` by the game's question ([`Item::confirm`]): the question, what follows and the yes.
+fn question(item: Item, game: Option<&str>, part: &str) -> (String, String, &'static str) {
+    match (item, game) {
+        (Item::Restart, _) => (
+            format!("Restart the {part}?"),
+            format!("You go back to the start. The time so far does not count, unless the {part} is finished."),
+            "Restart",
+        ),
+        (Item::Retire, Some("MSG_RET_RALLY")) => (
+            "Retire from the rally?".into(),
+            "You lose your place in this rally and get no points for it.".into(),
+            "Retire",
+        ),
+        (Item::Retire, _) => {
+            (format!("Retire from the {part}?"), "The stage ends here, without a time.".into(), "Retire")
         }
-        painter.text(centre, Align2::CENTER_CENTER, text(key), FontId::proportional(18.0), TEXT);
+        _ => ("Exit to the launcher?".into(), "This run ends without a time.".into(), "Exit"),
+    }
+}
+
+/// Draws the menu down the left side: the first page and its questions over the dimmed game, our pages over the view as
+/// it is, the HUD's with `hud`'s parts. The hints name `device`'s keys.
+pub fn paint(ctx: &egui::Context, hud: &dyn super::Hud, menu: &PauseMenu, device: Device) {
+    if let Some(page) = menu.hud() {
+        hud_page::paint(ctx, hud, page, device);
+    } else if let Some(page) = menu.ffb() {
+        ffb_page::paint(ctx, page, device);
+    } else {
+        menu::paint(ctx, &menu.sheet(), device);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hud::camera_page;
     use crate::views::CarView;
+    use egui::Vec2;
 
     fn open(record: Record) -> PauseMenu {
         PauseMenu::open(
@@ -319,37 +363,43 @@ mod tests {
         Some(Outcome::Chosen(item))
     }
 
+    /// Selects `entry` of the first page.
+    fn to(menu: &mut PauseMenu, entry: Entry) {
+        while menu.entries()[menu.selected] != entry {
+            assert_eq!(menu.nav(Nav::Down), None);
+        }
+    }
+
     #[test]
     fn the_keys_move_choose_and_confirm() {
         let mut menu = quick(true);
         assert_eq!(menu.nav(Nav::Select), chosen(Item::Resume));
-        menu.nav(Nav::Down);
-        menu.nav(Nav::Down);
-        assert_eq!(menu.nav(Nav::Down), None);
+        to(&mut menu, Entry::Game(Item::CallForHelp));
         assert_eq!(menu.nav(Nav::Select), chosen(Item::CallForHelp));
-        // Up from the top wraps to the exit, which asks first; No goes back to the menu.
+        // Up from the top wraps to the exit, which asks first and starts on Cancel: back to the menu.
         let mut menu = quick(true);
         menu.nav(Nav::Up);
         assert_eq!(menu.nav(Nav::Select), None);
-        assert_eq!(menu.confirm, Some((Item::Exit, true)));
-        menu.nav(Nav::Down);
-        assert_eq!(menu.nav(Nav::Select), None);
-        assert_eq!(menu.confirm, None);
+        assert_eq!(menu.confirm, Some((Item::Exit, false)));
+        assert_eq!((menu.nav(Nav::Select), menu.confirm), (None, None));
         menu.nav(Nav::Select);
+        menu.nav(Nav::Up);
         assert_eq!(menu.nav(Nav::Select), chosen(Item::Exit));
-        // The back closes the box, then the menu.
+        // The back closes the question, then the menu.
         let mut menu = quick(true);
         menu.nav(Nav::Up);
         menu.nav(Nav::Select);
         assert_eq!(menu.nav(Nav::Back), None);
         assert_eq!(menu.nav(Nav::Back), chosen(Item::Resume));
+        // A restart starts on its yes.
+        to(&mut menu, Entry::Game(Item::Restart));
+        assert_eq!((menu.nav(Nav::Select), menu.nav(Nav::Select)), (None, chosen(Item::Restart)));
     }
 
     #[test]
     fn the_camera_item_opens_its_page_and_the_back_returns() {
         let mut menu = quick(true);
-        assert_eq!(menu.items[1], (Entry::Camera, true));
-        menu.nav(Nav::Down);
+        to(&mut menu, Entry::Camera);
         assert_eq!(menu.nav(Nav::Select), None);
         let page = menu.camera().unwrap();
         assert_eq!((page.view, page.row()), (CarView::Cockpit, camera_page::Row::View));
@@ -358,78 +408,76 @@ mod tests {
         // The back (and the pause action, which is the back) returns to the first page, the Camera item selected.
         assert_eq!(menu.nav(Nav::Back), None);
         assert!(menu.camera().is_none());
-        assert_eq!(menu.items[menu.selected].0, Entry::Camera);
+        assert_eq!(menu.entries()[menu.selected], Entry::Camera);
         // Opened again, the page keeps what was changed.
         menu.nav(Nav::Select);
         assert_eq!(menu.camera().unwrap().view, CarView::Bonnet);
         menu.nav(Nav::Up);
-        assert_eq!(menu.nav(Nav::Select), None, "Done");
+        assert_eq!(menu.nav(Nav::Select), None, "Back");
         assert_eq!(menu.nav(Nav::Back), chosen(Item::Resume));
     }
 
     #[test]
-    fn the_hud_item_opens_its_page_which_keeps_its_changes() {
-        let mut menu = quick(true);
-        assert_eq!(menu.items[2], (Entry::Hud, true));
-        menu.nav(Nav::Down);
-        menu.nav(Nav::Down);
-        assert_eq!((menu.nav(Nav::Select), menu.camera()), (None, None));
-        assert_eq!(menu.nav(Nav::Right), Some(Outcome::Hud));
-        assert_eq!(menu.hud().unwrap().layout.scale, 105);
-        assert_eq!(menu.nav(Nav::Back), None);
-        assert!(menu.hud().is_none());
-        menu.nav(Nav::Select);
-        assert_eq!(menu.hud().unwrap().layout.scale, 105);
-    }
-
-    #[test]
-    fn the_force_feedback_item_is_there_with_a_page_and_changes_it() {
-        let record = Record { mode: 1, driving: true, help: true, over: false };
-        let page = FfbPage::new(1, 250, false, 250);
-        let camera = CameraPage::new(CarView::Cockpit, Default::default(), Default::default(), Default::default());
-        let mut menu = PauseMenu::open(record, false, camera, Some(page));
-        assert_eq!(menu.items[3], (Entry::ForceFeedback, true));
-        menu.nav(Nav::Down);
-        menu.nav(Nav::Down);
-        menu.nav(Nav::Down);
-        assert_eq!((menu.nav(Nav::Select), menu.camera()), (None, None));
-        assert_eq!(menu.nav(Nav::Left), Some(Outcome::ForceFeedback));
-        assert_eq!(menu.ffb().map(|p| (p.value, p.own)), Some((245, true)));
-        assert_eq!(menu.nav(Nav::Back), None);
-        assert!(menu.ffb().is_none());
-        assert_eq!(menu.items[menu.selected].0, Entry::ForceFeedback);
-        assert!(!quick(true).items.iter().any(|(e, _)| *e == Entry::ForceFeedback));
-    }
-
-    #[test]
-    fn the_sound_item_is_there_with_a_page_and_changes_a_volume() {
+    fn each_page_is_there_when_it_can_be_and_keeps_its_changes() {
         use rbr_sound::volumes::Lever;
-        let mut menu = quick(true).with_sound(Some(SoundPage::default()));
-        assert_eq!(menu.items[3], (Entry::Sound, true));
-        for _ in 0..3 {
-            menu.nav(Nav::Down);
+        assert!(!quick(true).entries().iter().any(|e| matches!(e, Entry::Sound | Entry::ForceFeedback)));
+        let camera = CameraPage::new(CarView::Cockpit, Default::default(), Default::default(), Default::default());
+        let record = Record { mode: 1, driving: true, help: true, over: false };
+        let mut menu = PauseMenu::open(record, false, camera, Some(FfbPage::new(1, 250, false, 250)))
+            .with_sound(Some(SoundPage::default()));
+        for (entry, outcome) in
+            [(Entry::Hud, Outcome::Hud), (Entry::Sound, Outcome::Sound), (Entry::ForceFeedback, Outcome::ForceFeedback)]
+        {
+            to(&mut menu, entry);
+            assert!(menu.hud().is_none() && menu.sound().is_none() && menu.ffb().is_none());
+            assert_eq!((menu.nav(Nav::Select), menu.nav(Nav::Left)), (None, Some(outcome)));
+            assert_eq!(menu.on, Some(entry));
+            assert_eq!(menu.nav(Nav::Back), None);
         }
-        assert!(menu.sound().is_none());
-        assert_eq!(menu.nav(Nav::Select), None);
-        assert_eq!(menu.nav(Nav::Left), Some(Outcome::Sound));
-        assert_eq!(menu.sound().map(|p| p.volumes.percent(Lever::Overall)), Some(95));
-        assert_eq!(menu.nav(Nav::Back), None);
-        assert!(menu.sound().is_none());
-        assert!(!quick(true).with_sound(None).items.iter().any(|(e, _)| *e == Entry::Sound));
+        assert_eq!(menu.hud.layout.scale, 95);
+        assert_eq!(menu.sound.as_ref().map(|p| p.volumes.percent(Lever::Overall)), Some(95));
+        assert_eq!(menu.ffb.as_ref().map(|p| (p.value, p.own)), Some((245, true)));
     }
 
     #[test]
-    fn a_greyed_item_is_skipped() {
+    fn the_pointer_does_all_the_keys_do() {
+        let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 720.0));
+        let mut menu = quick(true).with_sound(Some(SoundPage::default()));
+        let at = |menu: &PauseMenu, entry: Entry| {
+            let row = menu.entries().iter().position(|&e| e == entry).unwrap();
+            menu.sheet().place(screen, row).center()
+        };
+        let sound = at(&menu, Entry::Sound);
+        assert_eq!((menu.hover(screen, sound), menu.entries()[menu.selected]), (None, Entry::Sound));
+        assert_eq!((menu.press(screen, sound), menu.on), ((true, None), Some(Entry::Sound)));
+        // A slider takes hold, follows off its row and past its end, and is kept when let go.
+        let slider = menu.sheet().place(screen, 0).right_center() - Vec2::new(90.0, 0.0);
+        assert_eq!(menu.press(screen, slider), (true, Some(Outcome::Sound)));
+        assert_eq!(menu.hover(screen, Pos2::new(2000.0, 700.0)), Some(Outcome::Sound));
+        assert_eq!(menu.sheet().rows[0].control, menu.sound().unwrap().sheet().rows[0].control);
+        assert_eq!(menu.sound().unwrap().volumes.percent(rbr_sound::Lever::Overall), 200);
+        assert_eq!((menu.release(), menu.release()), (Some(Outcome::Sound), None));
+        assert_eq!(menu.hover(screen, slider), None, "let go");
+        let back = menu.sheet().place(screen, menu.sheet().rows.len() - 1).center();
+        assert_eq!((menu.press(screen, back), menu.on), ((true, None), None));
+        // The exit's question, its Cancel, its yes.
+        let exit = at(&menu, Entry::Game(Item::Exit));
+        menu.press(screen, exit);
+        let [yes, no] = [0, 1].map(|row| menu.sheet().place(screen, row).center());
+        assert_eq!((menu.press(screen, no), menu.confirm), ((true, None), None));
+        menu.press(screen, exit);
+        assert_eq!(menu.press(screen, yes), (true, chosen(Item::Exit)));
+        // On the panel beside its rows is still the menu; the view is not.
+        assert_eq!(menu.press(screen, Pos2::new(5.0, 5.0)), (true, None));
+        assert_eq!(menu.press(screen, screen.center()), (false, None));
+    }
+
+    #[test]
+    fn an_item_that_can_t_be_chosen_is_left_out() {
         // Page 1 outside mode 1 greys the retire.
-        let mut menu = open(Record { mode: 2, driving: true, help: false, over: false });
-        let shown: Vec<Entry> = menu.items.iter().map(|&(item, _)| item).collect();
-        let game = [Item::Restart, Item::Retire, Item::Exit].map(Entry::Game);
-        assert_eq!(shown, [[Entry::Game(Item::Resume), Entry::Camera, Entry::Hud].as_slice(), &game].concat());
-        menu.nav(Nav::Down);
-        menu.nav(Nav::Down);
-        menu.nav(Nav::Down);
-        menu.nav(Nav::Down);
-        assert_eq!(menu.items[menu.selected].0, Entry::Game(Item::Exit));
+        let menu = open(Record { mode: 2, driving: true, help: false, over: false });
+        let [resume, restart, exit] = [Item::Resume, Item::Restart, Item::Exit].map(Entry::Game);
+        assert_eq!(menu.entries(), [resume, restart, Entry::Camera, Entry::Hud, exit]);
     }
 
     #[test]
@@ -437,31 +485,9 @@ mod tests {
         let mut menu = open(Record { mode: 3, driving: true, help: false, over: false });
         menu.nav(Nav::Up);
         assert_eq!(menu.nav(Nav::Select), None);
-        assert_eq!(menu.confirm, Some((Item::Retire, true)));
+        assert_eq!(menu.confirm, Some((Item::Retire, false)));
+        assert_eq!(menu.sheet().title, "Retire from the rally?");
+        menu.nav(Nav::Left);
         assert_eq!(menu.nav(Nav::Select), chosen(Item::Retire));
-    }
-
-    /// The texts are the English table's.
-    #[test]
-    fn the_texts_are_the_games() {
-        let strings = rbr_formats::strings::english();
-        let keys = [
-            "PAUSED",
-            "RESUME",
-            "HELPCALL",
-            "RESTART",
-            "RETIRE",
-            "EXIT2MM",
-            "CONTINUE",
-            "YES",
-            "NO",
-            "MSG_RESTART",
-            "MSG_RET_STAGE",
-            "MSG_RET_RALLY",
-            "MSG_CONFIRM_EXIT",
-        ];
-        for key in keys {
-            assert_eq!(text(key), strings.get(key).unwrap().trim_end(), "{key}");
-        }
     }
 }

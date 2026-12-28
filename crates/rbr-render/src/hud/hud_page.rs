@@ -1,29 +1,21 @@
-//! The pause menu's HUD page, ours (`crate::hud::pause`): a panel in the middle of the screen over the paused view,
-//! which sets the HUD's size, which parts show and where each stands ([`Layout`], [`Parts`]). Its rows: the size, the
-//! part picked, whether it shows, then Reset (every part back in its place at 100 %; what shows stays) and Done. While
-//! the page is open the HUD shows [`sample`], with something in every part, and the picked part is outlined; the
-//! pointer picks a part and drags it to its place ([`HudPage::grab`], [`HudPage::drag`]). Up and Down pick a row, Left
-//! and Right change it; the select acts on Reset and Done, and the back returns to the menu's first page.
+//! The pause menu's HUD page, ours (`crate::hud::pause`): a small panel on the paused view, which sets the HUD's size,
+//! which parts show and where each stands ([`Layout`], [`Parts`]). Its rows: the size, the part picked, whether it
+//! shows, then the reset (every part back in its place at 100 %; what shows stays). While the page is open the HUD
+//! shows [`sample`], with something in every part, and the picked part is outlined; the pointer picks a part and drags
+//! it to its place ([`HudPage::grab`], [`HudPage::drag`]).
 
-use egui::{Align2, Color32, FontId, Pos2, Rect, Vec2};
+use egui::{Pos2, Rect};
 use rbr_recording::splits::{Split, Splits};
 use rbr_recording::tyre::Tyre;
 
-use super::camera_page::Moved;
 use super::layout::{Layout, SCALES};
+use super::menu::{self, Control, Device, Page, Row as Line, Sheet, Slider};
 use super::model::{CarStatus, HudView, Lamp, Message, Note};
+use super::stock::ACCENT;
 use super::telemetry::TracePoint;
 use super::{pace, Hud, Part, Parts, Readout};
 use crate::live::RaceHud;
-use rbr_input::nav::Nav;
 
-const PANEL: Color32 = Color32::from_rgba_premultiplied(10, 10, 12, 220);
-const TEXT: Color32 = Color32::from_gray(235);
-const HINT: Color32 = Color32::from_gray(160);
-const SELECTED: Color32 = Color32::from_rgb(200, 60, 40);
-const PICKED: Color32 = Color32::from_rgb(255, 196, 0);
-const WIDTH: f32 = 380.0;
-const ROW: f32 = 26.0;
 /// One move of the size, percent.
 const SCALE_STEP: i16 = 5;
 
@@ -34,10 +26,10 @@ pub enum Row {
     Part,
     Shown,
     Reset,
-    Done,
+    Back,
 }
 
-const ROWS: [Row; 5] = [Row::Size, Row::Part, Row::Shown, Row::Reset, Row::Done];
+const ROWS: [Row; 5] = [Row::Size, Row::Part, Row::Shown, Row::Reset, Row::Back];
 
 /// A part held by the pointer: the part, where the pointer took it, and its bounds and the layout then.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -73,8 +65,11 @@ impl HudPage {
 
     /// Picks the part `hud` drew under `pointer` and holds it; `None` on the page's panel or off every part.
     pub fn grab(&mut self, hud: &dyn Hud, screen: Rect, pointer: Pos2) -> Option<Grab> {
+        if self.sheet().panel(screen).contains(pointer) {
+            return None;
+        }
         let held = |part: &Part| part.carrier() == *part && hud.bounds(*part).is_some_and(|b| b.contains(pointer));
-        let part = Part::ALL.into_iter().find(held).filter(|_| !panel(screen).contains(pointer))?;
+        let part = Part::ALL.into_iter().find(held)?;
         self.part = part as usize;
         Some(Grab { part, from: pointer, bounds: hud.bounds(part)?, layout: self.layout })
     }
@@ -83,43 +78,62 @@ impl HudPage {
     pub fn drag(&mut self, grab: &Grab, screen: Rect, pointer: Pos2) {
         self.layout = grab.layout.moved(grab.part, grab.bounds, pointer - grab.from, screen);
     }
-
-    /// Takes one move.
-    pub fn nav(&mut self, nav: Nav) -> Option<Moved> {
-        let n = ROWS.len();
-        let before = *self;
-        let sign: i16 = if nav == Nav::Right { 1 } else { -1 };
-        match (nav, self.row()) {
-            (Nav::Up, _) => self.row = (self.row + n - 1) % n,
-            (Nav::Down, _) => self.row = (self.row + 1) % n,
-            (Nav::Back, _) | (Nav::Select, Row::Done) => return Some(Moved::Left),
-            (Nav::Select, Row::Reset) => self.layout = Layout::default(),
-            (Nav::Select, Row::Shown) | (Nav::Left | Nav::Right, Row::Shown) => {
-                self.parts.0[self.part] = !self.parts.0[self.part];
-            }
-            (Nav::Left | Nav::Right, Row::Size) => {
-                let scale = self.layout.scale.saturating_add_signed(sign * SCALE_STEP);
-                self.layout.scale = scale.clamp(*SCALES.start(), *SCALES.end());
-            }
-            (Nav::Left | Nav::Right, Row::Part) => {
-                let n = Part::ALL.len();
-                self.part = (self.part + if nav == Nav::Right { 1 } else { n - 1 }) % n;
-            }
-            _ => {}
-        }
-        // Moving between rows and parts changes nothing to show or keep.
-        ((before.parts, before.layout) != (self.parts, self.layout) || before.part != self.part)
-            .then_some(Moved::Changed)
-    }
 }
 
-/// The text of `row`'s value.
-fn value(page: &HudPage, row: Row) -> String {
-    match row {
-        Row::Size => format!("{} %", page.layout.scale),
-        Row::Part => page.part().label().into(),
-        Row::Shown => if page.parts.shows(page.part()) { "On" } else { "Off" }.into(),
-        Row::Reset | Row::Done => String::new(),
+impl Page for HudPage {
+    fn sheet(&self) -> Sheet {
+        let (least, most) = (f32::from(*SCALES.start()), f32::from(*SCALES.end()));
+        let share = |percent: u16| (f32::from(percent) - least) / (most - least);
+        let line = |row: Row| match row {
+            Row::Size => {
+                let (scale, mark) = (self.layout.scale, Some(share(100)));
+                let slider = Slider { share: share(scale), value: format!("{scale} %"), mark, centred: false };
+                Line::new("Size", Control::Slider(slider))
+            }
+            Row::Part => Line::new("Part", Control::Choice(self.part().label().into())),
+            Row::Shown => Line::new("Show this part", Control::Switch(self.parts.shows(self.part()))),
+            Row::Reset => Line::new("Reset size and places", Control::Button).apart(true),
+            Row::Back => Line::back(),
+        };
+        let help = match self.row() {
+            Row::Size => "How large every part is.",
+            Row::Part | Row::Shown => "The part with the yellow frame. Drag any part with the mouse to move it.",
+            Row::Reset => "Every part back in its place, at 100 %. What shows stays.",
+            Row::Back => "Drag any part with the mouse to move it.",
+        };
+        Sheet {
+            title: "HUD".into(),
+            rows: ROWS.map(line).into(),
+            selected: self.row,
+            help: help.into(),
+            floats: true,
+            ..Sheet::default()
+        }
+    }
+
+    fn pick(&mut self, row: usize) {
+        self.row = row;
+    }
+
+    fn turn(&mut self, by: i32) -> bool {
+        let before = *self;
+        match self.row() {
+            Row::Size => {
+                let scale = self.layout.scale.saturating_add_signed(by as i16 * SCALE_STEP);
+                self.layout.scale = scale.clamp(*SCALES.start(), *SCALES.end());
+            }
+            Row::Part => {
+                let n = Part::ALL.len();
+                self.part = (self.part + if by > 0 { 1 } else { n - 1 }) % n;
+            }
+            _ => self.parts.0[self.part] = !self.parts.0[self.part],
+        }
+        before != *self
+    }
+
+    /// The reset.
+    fn act(&mut self) -> bool {
+        std::mem::take(&mut self.layout) != Layout::default()
     }
 }
 
@@ -169,56 +183,21 @@ pub fn sample(base: Readout) -> Readout {
     }
 }
 
-/// Draws the page in the middle of the screen, over the undimmed view, and outlines the picked part where `hud` drew
-/// it.
-pub fn paint(ctx: &egui::Context, hud: &dyn Hud, page: &HudPage) {
-    let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("hud page")));
-    let screen = ctx.content_rect();
+/// Outlines the picked part where `hud` drew it, and draws the page over it.
+pub fn paint(ctx: &egui::Context, hud: &dyn Hud, page: &HudPage, device: Device) {
     if let Some(bounds) = hud.bounds(page.part().carrier()) {
-        painter.rect_stroke(bounds.expand(3.0), 4.0, (2.0, PICKED), egui::StrokeKind::Outside);
+        let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, egui::Id::unique("hud part")));
+        painter.rect_stroke(bounds.expand(3.0), 4.0, (2.0, ACCENT), egui::StrokeKind::Outside);
     }
-    let panel = panel(screen);
-    painter.rect_filled(panel, 8.0, PANEL);
-    let mut at = Pos2::new(panel.min.x + 20.0, panel.min.y + 10.0);
-    painter.text(Pos2::new(panel.center().x, at.y), Align2::CENTER_TOP, "HUD", FontId::proportional(18.0), TEXT);
-    at.y += 28.0;
-    let font = FontId::proportional(16.0);
-    for row in ROWS {
-        let line = Rect::from_min_size(at, Vec2::new(WIDTH - 40.0, ROW - 4.0));
-        let selected = row == page.row();
-        if selected {
-            painter.rect_filled(line, 4.0, SELECTED);
-        }
-        let label = match row {
-            Row::Size => "Size",
-            Row::Part => "Part",
-            Row::Shown => "Shown",
-            Row::Reset => "Reset",
-            Row::Done => "Done",
-        };
-        painter.text(line.left_center() + Vec2::new(8.0, 0.0), Align2::LEFT_CENTER, label, font.clone(), TEXT);
-        let value = value(page, row);
-        if !value.is_empty() {
-            let value = if selected { format!("<  {value}  >") } else { value };
-            painter.text(line.right_center() - Vec2::new(8.0, 0.0), Align2::RIGHT_CENTER, value, font.clone(), TEXT);
-        }
-        at.y += ROW;
-    }
-    let hints = ["Drag a part to move it", "Up/Down choose    Left/Right change    Esc back"];
-    for (hint, up) in hints.into_iter().zip([24.0, 8.0]) {
-        let at = Pos2::new(panel.center().x, panel.max.y - up);
-        painter.text(at, Align2::CENTER_BOTTOM, hint, FontId::proportional(12.0), HINT);
-    }
-}
-
-/// The page's panel in the middle of `screen`.
-fn panel(screen: Rect) -> Rect {
-    Rect::from_center_size(screen.center(), Vec2::new(WIDTH, 78.0 + ROW * ROWS.len() as f32))
+    menu::paint(ctx, &page.sheet(), device);
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::menu::Moved;
     use super::*;
+    use egui::Vec2;
+    use rbr_input::nav::Nav;
 
     fn to(page: &mut HudPage, row: Row) {
         while page.row() != row {
@@ -230,18 +209,18 @@ mod tests {
     fn the_rows_size_pick_and_show_a_part() {
         let mut page = HudPage::new(Parts::default(), Layout::default());
         assert_eq!(page.nav(Nav::Left), Some(Moved::Changed));
-        assert_eq!((page.layout.scale, value(&page, Row::Size)), (95, "95 %".to_owned()));
-        page.layout.scale = 200;
+        assert_eq!(page.layout.scale, 95);
+        assert!(page.slide(1.0) && page.layout.scale == 200);
         assert_eq!(page.nav(Nav::Right), None);
         // Left from the first part wraps to the last, which is off until shown.
         to(&mut page, Row::Part);
         assert_eq!(page.nav(Nav::Left), Some(Moved::Changed));
-        assert_eq!((page.part(), value(&page, Row::Shown)), (Part::Trace, "Off".to_owned()));
+        assert_eq!((page.part(), page.parts.shows(Part::Trace)), (Part::Trace, false));
         to(&mut page, Row::Shown);
         page.nav(Nav::Select);
         assert!(page.parts.shows(Part::Trace));
         page.layout.offsets[Part::Trace as usize] = [-10, 10];
-        // Reset puts every part back at 100 % and leaves what shows; Done and the back leave.
+        // Reset puts every part back at 100 % and leaves what shows; the back leaves.
         to(&mut page, Row::Reset);
         assert_eq!(page.nav(Nav::Select), Some(Moved::Changed));
         assert!(page.layout == Layout::default() && page.parts.shows(Part::Trace));
@@ -267,7 +246,7 @@ mod tests {
         let mut page = HudPage::new(Parts::default(), Layout::default());
         assert_eq!(page.grab(&hud, screen, Pos2::new(100.0, 100.0)), None);
         // Not through the page's panel.
-        assert_eq!(page.grab(&Drawn(screen), screen, screen.center()), None);
+        assert_eq!(page.grab(&Drawn(screen), screen, page.sheet().panel(screen).center()), None);
         let grab = page.grab(&hud, screen, Pos2::new(1100.0, 600.0)).unwrap();
         assert_eq!(page.part(), Part::Dash);
         page.drag(&grab, screen, Pos2::new(1000.0, 590.0));

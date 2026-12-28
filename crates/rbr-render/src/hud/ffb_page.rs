@@ -1,36 +1,26 @@
-//! The pause menu's Force feedback page, ours (`crate::hud::pause`): a panel at the bottom of the screen over the
-//! paused view (`rbr_input::ffb::Session`). Its rows: this car's NGP sensitivity on the drive's surface, the wheel's
-//! strength and smoothing (every car's), "Use suggested" when there is a suggestion other than the
-//! sensitivity, on NGP's car the force model (NGP's or the tyres', and with the tyres' the road's texture), on the
-//! physical car, whose force is always the tyres', a switch for each of its parts on trial ([`PARTS`];
-//! `rbr_input::ffb::Model`), Reset ("Use the global sensitivity": the car's own dropped) and Done; a line under them says what the
-//! selected one does. Under them a graph of the wheel's force (NGP's curve, or a line with the force from the tyres:
-//! `rbr_input::ffb::shape`)
-//! at the sensitivity shown over the player's steering load with this car on this surface (`rbr_input::ffb::load`), the
-//! region where the wheel maxes out shaded, and one line of advice (`load::advice`). Up and Down pick a row, Left and
-//! Right change the value by [`STEP`] (the smoothing by [`SMOOTHING_STEP`]; the model's rows switch); the
-//! select acts on Use suggested, Reset and Done, and the back returns to the menu's first page. A change takes effect
-//! on the paused drive (`rbr_input::ffb::reshape`, `Wheel::set_strength`, `Wheel::set_smoothing`, the model from the next
-//! frame on: `Live::set_force`, `Wheel::set_linearity`) and is kept; nothing
-//! changes without the player.
+//! The pause menu's Force feedback page, ours (`crate::hud::pause`; `rbr_input::ffb::Session`). Its rows: this car's
+//! NGP sensitivity on the drive's surface, "Use suggested" when there is a suggestion other than the sensitivity, the
+//! wheel's strength and smoothing (every car's), on NGP's car the force model (NGP's or the tyres', and with the tyres'
+//! the road's texture), on the physical car, whose force is always the tyres', a switch for each of its parts on trial
+//! ([`PARTS`]; `rbr_input::ffb::Model`), and the reset of a car's own sensitivity to every car's.
+//! Under them a graph of the wheel's force (NGP's curve, or a line with the force from the tyres:
+//! `rbr_input::ffb::shape`) at the sensitivity shown over the player's steering load with this car on this surface
+//! (`rbr_input::ffb::load`), the region where the wheel maxes out shaded, and one line of advice (`load::advice`). Left
+//! and Right change the value by [`STEP`] (the smoothing by [`SMOOTHING_STEP`]). A change takes effect on the paused
+//! drive (`rbr_input::ffb::reshape`, `Wheel::set_strength`, `Wheel::set_smoothing`, the model from the next frame on:
+//! `Live::set_force`, `Wheel::set_linearity`) and is kept; nothing changes without the player.
 
-use super::camera_page::Moved;
+use super::menu::{self, Control, Device, Page, Row as Line, Sheet, Slider, DIM, TEXT};
+use crate::fonts::regular;
 use egui::{Align2, Color32, FontId, Pos2, Rect, Shape, Stroke, Vec2};
 use rbr_input::ffb::load::{self, Advice, Load};
 use rbr_input::ffb::{Model, Session, SENSITIVITY_RANGE, SMOOTHING_RANGE, SURFACES};
-use rbr_input::nav::Nav;
 use std::ops::RangeInclusive;
 
-const PANEL: Color32 = Color32::from_rgba_premultiplied(10, 10, 12, 220);
-const TEXT: Color32 = Color32::from_gray(235);
-const HINT: Color32 = Color32::from_gray(160);
-const SELECTED: Color32 = Color32::from_rgb(200, 60, 40);
 const BARS: Color32 = Color32::from_rgba_premultiplied(90, 110, 140, 200);
 const MAXED: Color32 = Color32::from_rgba_premultiplied(70, 16, 12, 110);
-const WIDTH: f32 = 460.0;
-const ROW: f32 = 26.0;
-/// The graph's height, pixels.
-const GRAPH: f32 = 110.0;
+/// The graph's height, points.
+const GRAPH: f32 = 96.0;
 
 /// One step of the sensitivity and the strength, percent.
 pub const STEP: i32 = 5;
@@ -53,8 +43,9 @@ pub enum Row {
     Part(usize),
     /// Sets the sensitivity to the suggestion.
     UseSuggested,
+    /// With a sensitivity of the car's own: every car's again.
     Reset,
-    Done,
+    Back,
 }
 
 /// The page: the drive's surface (0 gravel, 1 tarmac, 2 snow), the car's sensitivity on it, whether the car has its
@@ -108,81 +99,101 @@ impl FfbPage {
     }
 
     /// The rows shown: Use suggested only with a suggestion other than the sensitivity, the force and
-    /// (with the tyres') the texture only on NGP's car, the parts on trial only on the physical car.
+    /// (with the tyres') the texture only on NGP's car, the parts on trial only on the physical car, the reset only with
+    /// something to reset.
     fn rows(&self) -> Vec<Row> {
         let suggest = self.suggested().is_some_and(|p| p != self.value);
         let all = [Row::Sensitivity, Row::UseSuggested, Row::Strength, Row::Smoothing, Row::Force, Row::Texture];
         all.into_iter()
             .chain((0..PARTS.len()).map(Row::Part))
-            .chain([Row::Reset, Row::Done])
+            .chain([Row::Reset, Row::Back])
             .filter(|&r| r != Row::UseSuggested || suggest)
             .filter(|&r| match r {
                 Row::Force => !self.model.physical,
                 Row::Texture => self.model.tyres && !self.model.physical,
                 Row::Part(_) => self.model.physical,
+                Row::Reset => self.own,
                 _ => true,
             })
             .collect()
     }
+}
 
-    /// Takes one move.
-    pub fn nav(&mut self, nav: Nav) -> Option<Moved> {
+impl Page for FfbPage {
+    fn sheet(&self) -> Sheet {
         let rows = self.rows();
-        let (n, at) = (rows.len(), rows.iter().position(|&r| r == self.row).unwrap_or(0));
-        let by = if nav == Nav::Right { STEP } else { -STEP };
-        match (nav, self.row) {
-            (Nav::Up, _) => self.row = rows[(at + n - 1) % n],
-            (Nav::Down, _) => self.row = rows[(at + 1) % n],
-            (Nav::Back, _) | (Nav::Select, Row::Done) => return Some(Moved::Left),
-            (Nav::Select, Row::Reset) => {
-                let changed = self.own;
-                (self.value, self.own) = (self.global, false);
-                return changed.then_some(Moved::Changed);
-            }
-            (Nav::Select, Row::UseSuggested) => {
-                let to = self.suggested()?;
-                (self.value, self.own, self.row) = (to, true, Row::Sensitivity);
-                return Some(Moved::Changed);
-            }
-            (Nav::Left | Nav::Right, Row::Sensitivity) => {
-                let value = (self.value + by).clamp(*SENSITIVITY_RANGE.start(), *SENSITIVITY_RANGE.end());
-                if value == self.value {
-                    return None;
+        let line = |&row: &Row| {
+            let control = match row {
+                Row::Sensitivity => {
+                    let mark = self.own.then_some(share(&SENSITIVITY_RANGE, self.global));
+                    slider(&SENSITIVITY_RANGE, self.value, format!("{} %", self.value), mark)
                 }
-                (self.value, self.own) = (value, true);
-                return Some(Moved::Changed);
-            }
-            (Nav::Left | Nav::Right, Row::Strength) => {
-                let value = (self.strength + by).clamp(*STRENGTH.start(), *STRENGTH.end());
-                if value == self.strength {
-                    return None;
+                Row::Strength => slider(&STRENGTH, self.strength, format!("{} %", self.strength), None),
+                Row::Smoothing => {
+                    let value = if self.smoothing == 0 { "Off".into() } else { format!("{} ms", self.smoothing) };
+                    slider(&SMOOTHING_RANGE, self.smoothing, value, None)
                 }
-                self.strength = value;
-                return Some(Moved::Changed);
-            }
-            (Nav::Left | Nav::Right, Row::Force | Row::Texture | Row::Part(_)) => {
-                let m = &mut self.model;
-                let on = match self.row {
-                    Row::Part(k) => &mut m.parts[k],
-                    Row::Force => &mut m.tyres,
-                    _ => &mut m.surface,
-                };
-                *on = !*on;
-                return Some(Moved::Changed);
-            }
-            (Nav::Left | Nav::Right, Row::Smoothing) => {
-                let value = (self.smoothing + by.signum() * SMOOTHING_STEP)
-                    .clamp(*SMOOTHING_RANGE.start(), *SMOOTHING_RANGE.end());
-                if value == self.smoothing {
-                    return None;
-                }
-                self.smoothing = value;
-                return Some(Moved::Changed);
-            }
-            _ => {}
+                Row::Force => Control::Choice(if self.model.tyres { "From the tyres" } else { "NGP 7" }.into()),
+                Row::Texture => Control::Switch(self.model.surface),
+                Row::Part(k) => Control::Switch(self.model.parts[k]),
+                Row::UseSuggested | Row::Reset => Control::Button,
+                Row::Back => Control::Back,
+            };
+            Line::new(label(self, row), control).apart(matches!(row, Row::Force | Row::Part(0) | Row::Reset))
+        };
+        Sheet {
+            title: "Force feedback".into(),
+            rows: rows.iter().map(line).collect(),
+            selected: rows.iter().position(|&r| r == self.row).unwrap_or(0),
+            help: help(self),
+            ..Sheet::default()
         }
-        None
     }
+
+    fn pick(&mut self, row: usize) {
+        self.row = self.rows()[row];
+    }
+
+    fn turn(&mut self, by: i32) -> bool {
+        let step = |range: &RangeInclusive<i32>, value: &mut i32, step: i32| {
+            let to = (*value + by * step).clamp(*range.start(), *range.end());
+            std::mem::replace(value, to) != to
+        };
+        let on = match self.row {
+            Row::Sensitivity => {
+                let changed = step(&SENSITIVITY_RANGE, &mut self.value, STEP);
+                self.own |= changed;
+                return changed;
+            }
+            Row::Strength => return step(&STRENGTH, &mut self.strength, STEP),
+            Row::Smoothing => return step(&SMOOTHING_RANGE, &mut self.smoothing, SMOOTHING_STEP),
+            Row::Force => &mut self.model.tyres,
+            Row::Texture => &mut self.model.surface,
+            Row::Part(k) => &mut self.model.parts[k],
+            Row::UseSuggested | Row::Reset | Row::Back => return false,
+        };
+        *on = !*on;
+        true
+    }
+
+    /// Use suggested, or the reset; either leaves its row's reason to show, so the sensitivity is selected.
+    fn act(&mut self) -> bool {
+        (self.value, self.own) = match (self.row, self.suggested()) {
+            (Row::UseSuggested, Some(to)) => (to, true),
+            _ => (self.global, false),
+        };
+        self.row = Row::Sensitivity;
+        true
+    }
+}
+
+/// How far `value` is along `range`.
+fn share(range: &RangeInclusive<i32>, value: i32) -> f32 {
+    (value - range.start()) as f32 / (range.end() - range.start()) as f32
+}
+
+fn slider(range: &RangeInclusive<i32>, at: i32, value: String, mark: Option<f32>) -> Control {
+    Control::Slider(Slider { share: share(range, at), value, mark, centred: false })
 }
 
 fn surface(page: &FfbPage) -> &'static str {
@@ -196,32 +207,14 @@ fn label(page: &FfbPage, row: Row) -> String {
         Row::Smoothing => "Smoothing".into(),
         Row::Force => "Force".into(),
         Row::Texture => "Road texture".into(),
-        Row::Part(k) => PARTS[k].0.into(),
+        Row::Part(k) => format!("{} (trial)", PARTS[k].0),
         Row::UseSuggested => match page.suggested().unwrap_or(page.value) {
             p if p >= *SENSITIVITY_RANGE.end() => format!("Use suggested ({p} %, the most)"),
             p => format!("Use suggested ({p} %)"),
         },
-        Row::Reset => "Use the global sensitivity".into(),
-        Row::Done => "Done".into(),
+        Row::Reset => "Reset sensitivity".into(),
+        Row::Back => "Back".into(),
     }
-}
-
-fn value(page: &FfbPage, row: Row) -> String {
-    match row {
-        Row::Sensitivity => format!("{} %{}", page.value, if page.own { "" } else { " (global)" }),
-        Row::Strength => format!("{} %", page.strength),
-        Row::Smoothing if page.smoothing == 0 => "off".into(),
-        Row::Smoothing => format!("{} ms", page.smoothing),
-        Row::Force if page.model.tyres => "From the tyres".into(),
-        Row::Force => "NGP 7".into(),
-        Row::Texture => on_off(page.model.surface),
-        Row::Part(k) => on_off(page.model.parts[k]),
-        Row::UseSuggested | Row::Reset | Row::Done => String::new(),
-    }
-}
-
-fn on_off(on: bool) -> String {
-    if on { "on" } else { "off" }.into()
 }
 
 /// The parts on trial in the physical car's force (`rbr_recording::realtime::FORCE_PARTS`, in its order), here and in
@@ -239,13 +232,13 @@ pub const PARTS: [(&str, &str); 2] = [
     ),
 ];
 
-/// What the selected row does, in one line.
+/// What the selected row does.
 fn help(page: &FfbPage) -> String {
     match page.row {
-        Row::Sensitivity => "How much of this car's steering force fits before the wheel maxes out. Higher: lighter, \
-                             more detail. Lower: heavier, maxes out sooner."
+        Row::Sensitivity => "Higher feels lighter, lower feels heavier. Set it for each car until the wheel rarely \
+                             maxes out."
             .into(),
-        Row::Strength => "How heavy the wheel feels, for every car.".into(),
+        Row::Strength => "How strong the wheel is, for every car. Set it once for your wheel.".into(),
         Row::Smoothing => SMOOTHING_HELP.into(),
         Row::Force => "NGP 7's force through its curve, or the front tyres' grip in a straight line: it goes light as \
                        the front lets go. From the next moment you drive; records are kept either way."
@@ -255,8 +248,8 @@ fn help(page: &FfbPage) -> String {
             .into(),
         Row::Part(k) => PARTS[k].1.into(),
         Row::UseSuggested => "Sets Sensitivity to the suggestion. You can change it again.".into(),
-        Row::Reset => "Drops this car's own sensitivity: it takes the global one.".into(),
-        Row::Done => "Back to the menu.".into(),
+        Row::Reset => format!("Drops this car's own sensitivity: it takes every car's again, {} %.", page.global),
+        Row::Back => String::new(),
     }
 }
 
@@ -291,10 +284,6 @@ fn status(page: &FfbPage) -> String {
     }
 }
 
-/// The page's guide at the bottom.
-const GUIDE: &str = "Set Strength once for your wheel. Then for each car, adjust Sensitivity until the wheel rarely \
-                     maxes out.";
-
 /// The graph's load range: past where the wheel maxes out at the sensitivity shown, and past the load's last bin.
 fn x_range(page: &FfbPage) -> f32 {
     let maxed = load::maxed_from(page.value, page.linearity());
@@ -308,7 +297,7 @@ fn graph(painter: &egui::Painter, rect: Rect, page: &FfbPage) {
     let x_max = x_range(page);
     let at =
         |x: f32, f: f32| Pos2::new(rect.min.x + rect.width() * (x / x_max).min(1.0), rect.max.y - rect.height() * f);
-    let small = FontId::proportional(11.0);
+    let small = FontId::new(11.0, regular());
     let maxed = load::maxed_from(page.value, page.linearity());
     if maxed < x_max {
         painter.rect_filled(Rect::from_min_max(at(maxed, 1.0), rect.max), 0.0, MAXED);
@@ -329,10 +318,10 @@ fn graph(painter: &egui::Painter, rect: Rect, page: &FfbPage) {
         .map(|x| at(x, load::shaped(x, page.value, page.linearity())))
         .collect();
     painter.add(Shape::line(curve, Stroke::new(2.0, TEXT)));
-    painter.line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(1.0, HINT));
-    painter.line_segment([rect.left_bottom(), rect.left_top()], Stroke::new(1.0, HINT));
-    painter.text(rect.left_top() + Vec2::new(4.0, 0.0), Align2::LEFT_TOP, "wheel force", small.clone(), HINT);
-    painter.text(rect.right_bottom() + Vec2::new(0.0, 2.0), Align2::RIGHT_TOP, "steering load", small.clone(), HINT);
+    painter.line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(1.0, DIM));
+    painter.line_segment([rect.left_bottom(), rect.left_top()], Stroke::new(1.0, DIM));
+    painter.text(rect.left_top() + Vec2::new(4.0, 0.0), Align2::LEFT_TOP, "wheel force", small.clone(), DIM);
+    painter.text(rect.right_bottom() + Vec2::new(0.0, 2.0), Align2::RIGHT_TOP, "steering load", small.clone(), DIM);
     // The legend: the bars and the line.
     let mut x = rect.min.x;
     let y = rect.max.y + 22.0;
@@ -342,83 +331,45 @@ fn graph(painter: &egui::Painter, rect: Rect, page: &FfbPage) {
         } else {
             painter.line_segment([Pos2::new(x, y), Pos2::new(x + 10.0, y)], Stroke::new(2.0, TEXT));
         }
-        let r = painter.text(Pos2::new(x + 14.0, y), Align2::LEFT_CENTER, text, small.clone(), HINT);
+        let r = painter.text(Pos2::new(x + 14.0, y), Align2::LEFT_CENTER, text, small.clone(), DIM);
         x = r.max.x + 14.0;
     }
 }
 
-/// Lays `text` out wrapped to the panel's inner width.
-fn wrapped(painter: &egui::Painter, text: String, size: f32, color: Color32) -> std::sync::Arc<egui::Galley> {
-    painter.layout(text, FontId::proportional(size), color, WIDTH - 40.0)
-}
-
-/// Draws the page at the bottom of the screen, over the undimmed view.
-pub fn paint(ctx: &egui::Context, page: &FfbPage) {
-    let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("ffb page")));
-    let screen = ctx.content_rect();
-    let rows = page.rows();
-    let help = wrapped(&painter, help(page), 13.0, HINT);
-    let status = wrapped(&painter, status(page), 14.0, TEXT);
-    let guide = wrapped(&painter, GUIDE.into(), 12.0, HINT);
-    let nav = "Up/Down choose    Left/Right change    Enter select    Esc back";
-    let height = 38.0
-        + ROW * rows.len() as f32
-        + help.size().y
-        + 10.0
-        + GRAPH
-        + 36.0
-        + status.size().y
-        + 10.0
-        + guide.size().y
-        + 30.0;
-    let size = Vec2::new(WIDTH, height);
-    let panel = Rect::from_min_size(Pos2::new(screen.center().x - WIDTH / 2.0, screen.max.y - size.y - 16.0), size);
-    painter.rect_filled(panel, 8.0, PANEL);
-    let mut at = Pos2::new(panel.min.x + 20.0, panel.min.y + 10.0);
-    let title = "Force feedback";
-    painter.text(Pos2::new(panel.center().x, at.y), Align2::CENTER_TOP, title, FontId::proportional(18.0), TEXT);
-    at.y += 28.0;
-    let font = FontId::proportional(16.0);
-    for row in rows {
-        let line = Rect::from_min_size(at, Vec2::new(WIDTH - 40.0, ROW - 4.0));
-        let selected = row == page.row();
-        if selected {
-            painter.rect_filled(line, 4.0, SELECTED);
-        }
-        let left = line.left_center() + Vec2::new(8.0, 0.0);
-        painter.text(left, Align2::LEFT_CENTER, label(page, row), font.clone(), TEXT);
-        let value = value(page, row);
-        if !value.is_empty() {
-            let value = if selected { format!("<  {value}  >") } else { value };
-            painter.text(line.right_center() - Vec2::new(8.0, 0.0), Align2::RIGHT_CENTER, value, font.clone(), TEXT);
-        }
-        at.y += ROW;
-    }
-    let help_height = help.size().y;
-    painter.galley(at, help, HINT);
-    at.y += help_height + 10.0;
-    graph(&painter, Rect::from_min_size(at, Vec2::new(WIDTH - 40.0, GRAPH)), page);
-    at.y += GRAPH + 36.0;
-    let status_height = status.size().y;
-    painter.galley(at, status, TEXT);
-    at.y += status_height + 10.0;
-    painter.galley(at, guide, HINT);
-    let bottom = Pos2::new(panel.center().x, panel.max.y - 8.0);
-    painter.text(bottom, Align2::CENTER_BOTTOM, nav, FontId::proportional(12.0), HINT);
+/// Draws the page with its graph and advice.
+pub fn paint(ctx: &egui::Context, page: &FfbPage, device: Device) {
+    let (painter, rest) = menu::paint(ctx, &page.sheet(), device);
+    graph(&painter, Rect::from_min_size(rest.min, Vec2::new(rest.width(), GRAPH)), page);
+    let status = painter.layout(status(page), FontId::new(14.0, regular()), TEXT, rest.width());
+    painter.galley(rest.min + Vec2::new(0.0, GRAPH + 38.0), status, TEXT);
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::menu::Moved;
     use super::*;
     use rbr_input::ffb::Options;
+    use rbr_input::nav::Nav;
+
+    /// The value shown in `row`.
+    fn value(page: &FfbPage, row: Row) -> String {
+        let at = page.rows().iter().position(|&r| r == row).unwrap();
+        match page.sheet().rows.remove(at).control {
+            Control::Slider(slider) => slider.value,
+            Control::Choice(name) => name,
+            Control::Switch(on) => if on { "on" } else { "off" }.into(),
+            _ => String::new(),
+        }
+    }
 
     #[test]
     fn the_sensitivity_steps_within_its_range_and_resets() {
         let mut p = FfbPage::new(0, 280, false, 280);
         assert_eq!(
             (label(&p, Row::Sensitivity), value(&p, Row::Sensitivity)),
-            ("Sensitivity, gravel".into(), "280 % (global)".into())
+            ("Sensitivity, gravel".into(), "280 %".into())
         );
+        assert!(!p.rows().contains(&Row::Reset), "nothing to reset");
         assert_eq!(p.nav(Nav::Right), Some(Moved::Changed));
         assert_eq!((p.value, p.own), (285, true));
         for _ in 0..100 {
@@ -431,17 +382,15 @@ mod tests {
             p.nav(Nav::Down);
         }
         assert_eq!(p.nav(Nav::Select), Some(Moved::Changed));
-        assert_eq!((p.value, p.own), (280, false));
-        assert_eq!(p.nav(Nav::Select), None);
-        // Done and the back leave; Up from the top wraps to Done.
-        assert_eq!(p.nav(Nav::Down), None);
-        assert_eq!(p.nav(Nav::Select), Some(Moved::Left));
+        assert_eq!((p.value, p.own, p.row()), (280, false, Row::Sensitivity));
+        assert!(!p.rows().contains(&Row::Reset));
+        // Back and the back leave; Up from the top wraps to Back.
         let mut p = FfbPage::new(2, 15, true, 100);
         assert_eq!(p.nav(Nav::Left), Some(Moved::Changed));
         assert_eq!(p.nav(Nav::Left), None, "at the range's start");
         assert_eq!(p.nav(Nav::Up), None);
-        assert_eq!(p.row(), Row::Done);
-        assert_eq!(p.nav(Nav::Back), Some(Moved::Left));
+        assert_eq!(p.row(), Row::Back);
+        assert_eq!((p.nav(Nav::Select), p.nav(Nav::Back)), (Some(Moved::Left), Some(Moved::Left)));
     }
 
     #[test]
@@ -463,7 +412,7 @@ mod tests {
         let mut p = FfbPage::new(0, 280, false, 280);
         p.nav(Nav::Down);
         p.nav(Nav::Down);
-        assert_eq!((p.row(), value(&p, Row::Smoothing)), (Row::Smoothing, "off".into()));
+        assert_eq!((p.row(), value(&p, Row::Smoothing)), (Row::Smoothing, "Off".into()));
         assert_eq!(p.nav(Nav::Left), None);
         assert_eq!(p.nav(Nav::Right), Some(Moved::Changed));
         assert_eq!((p.smoothing, value(&p, Row::Smoothing), p.strength, p.own), (2, "2 ms".into(), 100, false));
@@ -484,10 +433,7 @@ mod tests {
         assert!(!p.rows().contains(&Row::Texture));
         assert_eq!(p.nav(Nav::Right), Some(Moved::Changed));
         assert_eq!((value(&p, Row::Force), p.linearity()), ("From the tyres".into(), 100));
-        assert_eq!(
-            p.rows(),
-            [Row::Sensitivity, Row::Strength, Row::Smoothing, Row::Force, Row::Texture, Row::Reset, Row::Done]
-        );
+        assert_eq!(p.rows(), [Row::Sensitivity, Row::Strength, Row::Smoothing, Row::Force, Row::Texture, Row::Back]);
         p.nav(Nav::Down);
         assert_eq!(p.nav(Nav::Right), Some(Moved::Changed));
         let model = Model { tyres: true, surface: true, ..Model::default() };
@@ -495,7 +441,7 @@ mod tests {
         // NGP's again keeps the texture for the next time.
         p.nav(Nav::Up);
         assert_eq!(p.nav(Nav::Left), Some(Moved::Changed));
-        assert_eq!((p.model, p.rows().len()), (Model { tyres: false, ..model }, 6));
+        assert_eq!((p.model, p.rows().len()), (Model { tyres: false, ..model }, 5));
         assert_eq!((model.bits(), Model::default().bits()), (5, 0));
     }
 
@@ -559,7 +505,7 @@ mod tests {
         let mut p = page(155, 30.0);
         assert_eq!(
             p.rows(),
-            [Row::Sensitivity, Row::UseSuggested, Row::Strength, Row::Smoothing, Row::Force, Row::Reset, Row::Done]
+            [Row::Sensitivity, Row::UseSuggested, Row::Strength, Row::Smoothing, Row::Force, Row::Reset, Row::Back]
         );
         p.nav(Nav::Down);
         assert_eq!((p.row(), label(&p, Row::UseSuggested)), (Row::UseSuggested, "Use suggested (100 %)".into()));
@@ -568,11 +514,13 @@ mod tests {
         assert!(!p.rows().contains(&Row::UseSuggested));
         assert_eq!(
             help(&p),
-            "How much of this car's steering force fits before the wheel maxes out. Higher: lighter, more detail. \
-             Lower: heavier, maxes out sooner."
+            "Higher feels lighter, lower feels heavier. Set it for each car until the wheel rarely maxes out."
         );
         p.nav(Nav::Down);
-        assert_eq!((p.row(), help(&p)), (Row::Strength, "How heavy the wheel feels, for every car.".into()));
+        assert_eq!(
+            (p.row(), help(&p)),
+            (Row::Strength, "How strong the wheel is, for every car. Set it once for your wheel.".into())
+        );
         // At the cap the label says it is the most.
         let mut heavy = Load::default();
         heavy.add(300.0, 30.0);
