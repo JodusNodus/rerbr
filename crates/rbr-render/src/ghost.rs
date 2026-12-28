@@ -544,18 +544,10 @@ impl GhostCar {
         let state = DrawState {
             textures: [Some(ramp), None],
             address: [Address::Clamp; 2],
-            second_texture: false,
-            alpha_ref: None,
-            mip_bias: false,
-            ground: false,
-            grass: None,
             cull_back: true,
             blend: true,
-            depth_test: true,
             depth_write: false,
-            shade: None,
-            specular: None,
-            surface: None,
+            ..Default::default()
         };
         let first = stage.meshes.len();
         for mesh in &mut ghost.meshes {

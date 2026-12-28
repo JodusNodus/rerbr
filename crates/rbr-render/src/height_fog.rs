@@ -245,15 +245,8 @@ mod tests {
     fn the_base_is_the_mean_low_ground_about_the_eye() {
         let mesh = |layer, points: &[[f32; 3]]| Mesh {
             layer,
-            bounds: None,
-            cell: None,
-            vertices: points
-                .iter()
-                .map(|&position| crate::stage::Vertex { position, ..bytemuck::Zeroable::zeroed() })
-                .collect(),
-            indices: Vec::new(),
-            draws: Vec::new(),
-            sun_cascades: true,
+            vertices: points.iter().map(|&position| crate::stage::Vertex { position, ..Default::default() }).collect(),
+            ..Default::default()
         };
         // A valley floor at 0 m and a ridge at 100 m (its tree tops at 120 m) 64 m east; a sky face far below, and stray
         // vertices far off, which do not count.

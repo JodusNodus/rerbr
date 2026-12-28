@@ -575,10 +575,7 @@ pub fn add(stage: &mut Stage, level: Level) -> Option<Field> {
     // The ground draws' textures' texels, made over the load's threads (one after another they took 0.7 s on 580),
     // numbered as the draws below first use them.
     let ground = stage.meshes.iter().flat_map(|m| m.draws.iter().filter(|d| d.lod != Lod::Far && grows(m, d)));
-    let wanted: BTreeSet<TextureRef> = ground
-        .flat_map(|d| [d.state.textures[0], d.state.textures[1].filter(|_| d.state.second_texture)])
-        .flatten()
-        .collect();
+    let wanted: BTreeSet<TextureRef> = ground.flat_map(|d| d.state.textures).flatten().collect();
     let wanted: Vec<TextureRef> = wanted.into_iter().collect();
     let spans = spans(stage, grows);
     let made = in_parallel(&wanted, |&t| {
@@ -616,7 +613,7 @@ pub fn add(stage: &mut Stage, level: Level) -> Option<Field> {
         let (own, index) = (index, if index < blended { index } else { index + 1 });
         for draw in mesh.draws.iter().filter(|d| d.lod != Lod::Far && grows(mesh, d)) {
             let Some(first) = texels(draw.state.textures[0]) else { continue };
-            let second = if draw.state.second_texture { texels(draw.state.textures[1]) } else { None };
+            let second = texels(draw.state.textures[1]);
             for t in mesh.indices[draw.indices.clone()].chunks_exact(3) {
                 let corners = [t[0], t[1], t[2]];
                 let v = corners.map(|i| &mesh.vertices[i as usize]);
@@ -645,7 +642,7 @@ pub fn add(stage: &mut Stage, level: Level) -> Option<Field> {
                 }
                 let alpha = v.iter().map(|v| f32::from(v.color[3])).sum::<f32>() / (3.0 * 255.0);
                 let look = match draw.state.textures {
-                    [_, Some(over)] if draw.state.second_texture && alpha > 0.5 => Some(over),
+                    [_, Some(over)] if alpha > 0.5 => Some(over),
                     [first, _] => first,
                 };
                 let class = surface_class(hit.flatten().map(|h| h.surface));
@@ -854,28 +851,10 @@ fn made_mesh(texture: TextureRef) -> Mesh {
     let state = DrawState {
         textures: [Some(texture), None],
         address: [Address::Clamp; 2],
-        second_texture: false,
         alpha_ref: Some(OBJECT_ALPHA_REF),
-        mip_bias: false,
-        ground: false,
-        grass: None,
-        cull_back: false,
-        blend: false,
-        depth_test: true,
-        depth_write: true,
-        shade: None,
-        specular: None,
-        surface: None,
+        ..Default::default()
     };
-    Mesh {
-        layer: Layer::Solid,
-        bounds: None,
-        cell: None,
-        draws: vec![Draw { indices: 0..0, state, lod: Lod::Close }],
-        vertices: Vec::new(),
-        indices: Vec::new(),
-        sun_cascades: true,
-    }
+    Mesh { draws: vec![Draw { indices: 0..0, state, lod: Lod::Close }], ..Default::default() }
 }
 
 /// How far a point `offset` from the eye (stage x and z) counts for the eye looking along `forward` (unit, or zero for
@@ -914,13 +893,11 @@ fn spans(stage: &Stage, grows: impl Fn(&Mesh, &Draw) -> bool) -> HashMap<Texture
     let mut spans: HashMap<TextureRef, (f32, f32)> = HashMap::new();
     for mesh in &stage.meshes {
         for draw in mesh.draws.iter().filter(|d| d.lod != Lod::Far && grows(mesh, d)) {
-            let layers =
-                [(draw.state.textures[0], 0), (draw.state.textures[1].filter(|_| draw.state.second_texture), 1)];
             for t in mesh.indices[draw.indices.clone()].chunks_exact(3) {
                 let v = [0, 1, 2].map(|k| &mesh.vertices[t[k] as usize]);
                 let p = v.map(|v| Vec3::from(v.position));
                 let world = (p[1] - p[0]).cross(p[2] - p[0]).length() * 0.5;
-                for (texture, layer) in layers {
+                for (layer, texture) in draw.state.textures.into_iter().enumerate() {
                     let Some(texture) = texture else { continue };
                     let uv = v.map(|v| Vec2::from(if layer == 0 { v.uv0 } else { v.uv1 }));
                     let span = spans.entry(texture).or_default();

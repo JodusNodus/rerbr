@@ -45,7 +45,6 @@ crate::shader_check::wgsl_builds!(the_stage_shader_builds, SHADER, {
 pub(super) struct PipelineKey {
     cull_back: bool,
     pub(super) blend: bool,
-    pub(super) depth_test: bool,
     pub(super) depth_write: bool,
     /// The alpha test (`ALPHA_TEST` in `shader.wgsl`); without it the shader is built with no `discard`.
     alpha_test: bool,
@@ -114,7 +113,6 @@ impl PipelineKey {
         PipelineKey {
             cull_back: state.cull_back,
             blend: state.blend,
-            depth_test: state.depth_test,
             depth_write: state.depth_write,
             alpha_test: state.alpha_ref.is_some(),
             mirror,
@@ -193,13 +191,13 @@ impl PipelineKey {
 /// (`sun_mask`) is worked out from it. The lit draws are left out, since
 /// their alpha is not the texture's alone, but for the car's reflecting ones.
 pub(super) fn prepassed(state: &DrawState, cabin: bool) -> bool {
-    let opaque = state.depth_test && state.depth_write;
+    let opaque = state.depth_write && !state.blend;
     match &state.shade {
         // The car's opaque draws too (not the characters', whose shade reflects nothing), in the outside views
         // (`GpuDraw::prepassed`): the contact shading then sees the car, its arches and the ground under it. In the
         // in-car view the cabin's interior set's ([`PipelineKey::cabin`]), for its own contact shading.
-        Some(shade) => opaque && !state.blend && (shade.fresnel_max > 0.0 || cabin),
-        None => !state.blend && opaque,
+        Some(shade) => opaque && (shade.fresnel_max > 0.0 || cabin),
+        None => opaque,
     }
 }
 
@@ -380,11 +378,10 @@ impl Context {
         // the depth is still the clear one.
         let backdrop = key.sky && key.frame == Some(frame_index(Layer::Sky));
         let depth_write = depth_write || backdrop;
-        let depth_compare = match key {
-            _ if backdrop => wgpu::CompareFunction::GreaterEqual,
-            PipelineKey { sky: true, .. } => wgpu::CompareFunction::Equal,
-            PipelineKey { depth_test: true, .. } => depth_compare,
-            _ => wgpu::CompareFunction::Always,
+        let depth_compare = match (backdrop, key.sky) {
+            (true, _) => wgpu::CompareFunction::GreaterEqual,
+            (false, true) => wgpu::CompareFunction::Equal,
+            (false, false) => depth_compare,
         };
         let features = key.features.unwrap_or_default();
         let placed_buffers = [Some(vertex_layout()), Some(placed_layout()), Some(header_layout())];

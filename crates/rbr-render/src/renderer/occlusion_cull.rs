@@ -63,8 +63,7 @@ impl CullBox {
             || mesh.interactive.is_some()
             || mesh.sky_dome
             || mesh.layer == Layer::Sky
-            || draw.pipeline.made
-            || !draw.pipeline.depth_test;
+            || draw.pipeline.made;
         let Some((centre, half)) = mesh.cull_bounds.or(mesh.bounds).filter(|_| !keep) else { return CullBox::KEEP };
         let (low, high) = (centre - half, centre + half);
         CullBox { low: low.extend(0.0).to_array(), high: high.extend(0.0).to_array(), flag: 1, pad: [0; 3] }

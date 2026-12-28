@@ -74,13 +74,12 @@ pub(crate) fn height_over(t: &[Vec3; 3], p: Vec2) -> Option<f32> {
 mod tests {
     use super::*;
     use crate::stage::{Bounds, Vertex};
-    use bytemuck::Zeroable;
 
     fn mesh(layer: Layer, positions: &[[f32; 3]], indices: Vec<u32>) -> Mesh {
-        let vertices = positions.iter().map(|&position| Vertex { position, ..Vertex::zeroed() }).collect();
+        let vertices = positions.iter().map(|&position| Vertex { position, ..Default::default() }).collect();
         let bounds =
             (layer != Layer::Sky).then_some(Bounds { center: Vec3::ZERO, half_extent: Vec3::new(500.0, 20.0, 500.0) });
-        Mesh { layer, bounds, cell: None, vertices, indices, draws: Vec::new(), sun_cascades: true }
+        Mesh { layer, bounds, vertices, indices, ..Default::default() }
     }
 
     #[test]

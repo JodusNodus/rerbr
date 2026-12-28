@@ -276,7 +276,7 @@ mod tests {
         let corner = |x: f32, y: f32, u: f32, v: f32| crate::stage::Vertex {
             position: [x, y, 0.0],
             uv0: [u, v],
-            ..bytemuck::Zeroable::zeroed()
+            ..Default::default()
         };
         let vertices = [corner(-5.0, 10.0, 0.0, 0.0), corner(5.0, 10.0, 1.0, 0.0), corner(5.0, 0.0, 1.0, 1.0)];
         let lamp =

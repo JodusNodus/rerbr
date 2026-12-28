@@ -33,7 +33,6 @@ pub(super) enum Source {
 pub(super) struct BindKey {
     textures: [Source; 2],
     address: [Address; 2],
-    second_texture: bool,
     pub(super) alpha_ref: Option<u8>,
     mip_bias: bool,
     /// The near ground ([`DrawState::ground`]): its terrain detail.
@@ -72,7 +71,7 @@ impl BindKey {
         DrawFeatures {
             water: self.water,
             specular: self.specular != Source::White && self.shade.is_none() && self.highlight.is_none(),
-            second_texture: self.second_texture,
+            second_texture: self.textures[1] != Source::White,
             detail: self.ground,
             bump: self.normal != Source::White,
             highlight: self.highlight.is_some(),
@@ -153,7 +152,6 @@ pub(super) fn bind_key(state: &DrawState, views: &Views) -> BindKey {
     BindKey {
         textures: [source(state.textures[0], first), source(state.textures[1], Source::Clear)],
         address: state.address,
-        second_texture: state.second_texture,
         alpha_ref: state.alpha_ref,
         mip_bias: state.mip_bias,
         ground: state.ground,

@@ -1,46 +1,14 @@
 use super::*;
 use crate::camera::FreeFly;
-use crate::stage::{Address, DrawState, FaceRole, Layer, Lod, Shade, Vertex};
-use bytemuck::Zeroable;
+use crate::stage::{testing, DrawState, FaceRole, Shade};
 
 /// The cockpit's eye in the tests' model space (the car looks along `-z`).
 const EYE: Vec3 = Vec3::new(0.3, 1.0, -0.8);
 
 /// One opaque draw of `triangles`, each vertex with `normal`, of the glass class when `glass`.
 fn mesh(triangles: &[[Vec3; 3]], normal: Vec3, glass: bool) -> Mesh {
-    let vertices: Vec<Vertex> = triangles
-        .iter()
-        .flatten()
-        .map(|&p| Vertex { position: p.into(), normal: normal.into(), ..Vertex::zeroed() })
-        .collect();
-    Mesh {
-        layer: Layer::Solid,
-        bounds: None,
-        cell: None,
-        indices: (0..vertices.len() as u32).collect(),
-        draws: vec![Draw {
-            indices: 0..vertices.len(),
-            state: DrawState {
-                textures: [None, None],
-                address: [Address::Wrap; 2],
-                second_texture: false,
-                alpha_ref: None,
-                mip_bias: false,
-                ground: false,
-                grass: None,
-                cull_back: false,
-                blend: false,
-                depth_test: true,
-                depth_write: true,
-                shade: glass.then(|| Shade { role: FaceRole::Glass, ..Shade::default() }),
-                specular: None,
-                surface: None,
-            },
-            lod: Lod::Always,
-        }],
-        vertices,
-        sun_cascades: true,
-    }
+    let shade = glass.then(|| Shade { role: FaceRole::Glass, ..Shade::default() });
+    testing::flat(triangles, normal, DrawState { shade, ..Default::default() })
 }
 
 /// The two triangles of the rectangle about `centre` spanning `u` and `v` (half sizes).

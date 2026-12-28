@@ -207,16 +207,13 @@ mod tests {
         let corner = |u: f32, v: f32| Vertex {
             position: if standing { [u * side, v * side, 0.0] } else { [u * side, 0.0, v * side] },
             uv0: [low[0] + u * (high[0] - low[0]), low[1] + v * (high[1] - low[1])],
-            ..bytemuck::Zeroable::zeroed()
+            ..Default::default()
         };
         Mesh {
-            layer: stage::Layer::Solid,
-            bounds: None,
-            cell: None,
             vertices: vec![corner(0.0, 0.0), corner(1.0, 0.0), corner(1.0, 1.0), corner(0.0, 1.0)],
             indices: vec![0, 1, 2, 0, 2, 3],
-            draws: vec![],
             sun_cascades: false,
+            ..Default::default()
         }
     }
 

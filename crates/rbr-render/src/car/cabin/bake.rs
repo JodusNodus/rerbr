@@ -569,8 +569,7 @@ pub(crate) fn rgba_at_most(image: &Image, largest: u32) -> Option<(usize, usize,
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::stage::{Address, DrawState, Layer, Lod};
-    use bytemuck::Zeroable;
+    use crate::stage::{testing, DrawState};
 
     #[test]
     fn a_bc7_textures_colour_is_read() {
@@ -595,39 +594,7 @@ mod tests {
 
     /// One opaque draw of `triangles`, each vertex with `normal`.
     fn opaque_mesh(triangles: &[[Vec3; 3]], normal: Vec3) -> Mesh {
-        let vertices: Vec<Vertex> = triangles
-            .iter()
-            .flatten()
-            .map(|&p| Vertex { position: p.into(), normal: normal.into(), ..Vertex::zeroed() })
-            .collect();
-        Mesh {
-            layer: Layer::Solid,
-            bounds: None,
-            cell: None,
-            indices: (0..vertices.len() as u32).collect(),
-            draws: vec![Draw {
-                indices: 0..vertices.len(),
-                state: DrawState {
-                    textures: [None, None],
-                    address: [Address::Wrap; 2],
-                    second_texture: false,
-                    alpha_ref: None,
-                    mip_bias: false,
-                    ground: false,
-                    grass: None,
-                    cull_back: false,
-                    blend: false,
-                    depth_test: true,
-                    depth_write: true,
-                    shade: None,
-                    specular: None,
-                    surface: None,
-                },
-                lod: Lod::Always,
-            }],
-            vertices,
-            sun_cascades: true,
-        }
+        testing::flat(triangles, normal, DrawState::default())
     }
 
     /// The two triangles of the square `a b c d`.

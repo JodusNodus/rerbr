@@ -24,6 +24,8 @@ pub use crate::puddles::Roads;
 mod btb;
 mod mesh;
 pub mod placed;
+#[cfg(test)]
+pub(crate) mod testing;
 mod textures;
 
 use mesh::{block_mesh, cell_bounds, face_mesh, interactive_mesh, object_mesh, start_pose, water_mesh};
@@ -212,8 +214,8 @@ impl TextureRef {
 }
 
 /// A loaded stage: its meshes, the texture names it uses, and (after [`Stage::load_textures`]) the
-/// texture files for one selection.
-#[derive(Debug, Clone, PartialEq)]
+/// texture files for one selection. The default is an empty one.
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct Stage {
     pub name: String,
     /// Weather and wear: picks the global sky and the texture folders.
@@ -695,23 +697,14 @@ fn load_stage(maps: &Path, name: &str, selection: Selection) -> Result<Stage, Er
         name: name.to_owned(),
         selection,
         meshes,
-        placed: Placed::default(),
         interactive: interactive_instances,
         texture_names,
-        textures: BTreeMap::new(),
-        backlight: None,
-        start_digits: None,
-        snow_ground: false,
-        relief_grains: Default::default(),
-        grass_fx: None,
         collision,
         start,
         atmosphere,
         driveline: driveline(maps, name),
-        roads: None,
-        people: Vec::new(),
-        water: None,
         report,
+        ..Default::default()
     })
 }
 

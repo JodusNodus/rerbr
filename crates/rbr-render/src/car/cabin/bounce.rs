@@ -339,7 +339,6 @@ pub(super) fn turned(vertex: Vertex, matrix: Mat4) -> Vertex {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bytemuck::Zeroable;
 
     #[test]
     fn a_fitted_sun_takes_the_cosine_toward_the_sun() {
@@ -387,7 +386,7 @@ mod tests {
     #[test]
     fn the_packed_bounce_reads_back_and_turns() {
         let sun = Linear { c0: 0.25, c1: Vec3::new(0.0, 0.25, 0.0) };
-        let v = packed(Vertex::zeroed(), (Vec3::new(0.04, 0.09, 0.16), sun), 0.04);
+        let v = packed(Vertex::default(), (Vec3::new(0.04, 0.09, 0.16), sun), 0.04);
         let sky = Vec3::new(0.2, 0.3, 0.4) * 1023.0;
         assert_eq!(v.bounce[1], sky.x.round() as u32 | (sky.y.round() as u32) << 10 | (sky.z.round() as u32) << 20);
         assert_eq!((v.sky_dir & 0xffff, v.sky_dir >> 16), (32768, 13107));

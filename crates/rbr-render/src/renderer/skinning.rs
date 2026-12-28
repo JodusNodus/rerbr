@@ -232,7 +232,7 @@ impl Renderer {
         let palette: Vec<[f32; 16]> =
             palette.iter().take(skinned.rigid as usize + 1).map(Mat4::to_cols_array).collect();
         self.queue.write_buffer(&skinned.palette, 0, bytemuck::cast_slice(&palette));
-        let marked = crate::car::cabin::with_seen(Vertex::zeroed(), seen);
+        let marked = crate::car::cabin::with_seen(Vertex::default(), seen);
         skinned.seen = [marked.uv2[0], marked.uv2[1], marked.specular[1], 0.0];
         skinned.due = Due::Skin;
         let mesh = &mut self.meshes[*slot];

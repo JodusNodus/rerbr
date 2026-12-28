@@ -38,15 +38,7 @@ fn model_meshes(placed: &Placed) -> Vec<Mesh> {
                     draws.push(draw);
                 }
             }
-            Mesh {
-                layer: crate::stage::Layer::Solid,
-                bounds: None,
-                cell: None,
-                vertices: m.vertices.clone(),
-                indices: m.indices.clone(),
-                draws,
-                sun_cascades: true,
-            }
+            Mesh { vertices: m.vertices.clone(), indices: m.indices.clone(), draws, ..Default::default() }
         })
         .collect()
 }
@@ -274,11 +266,11 @@ fn probes(vertices: &[Vertex], instance: &Instance) -> [Vertex; 2] {
     });
     let corners = (0..8).map(|i| Vec3::select(glam::BVec3::new(i & 1 != 0, i & 2 != 0, i & 4 != 0), high, low));
     let (min, max) = corners.fold((Vec3::MAX, Vec3::MIN), |(min, max), corner| {
-        let p = Vec3::from(instance.place(&Vertex { position: corner.to_array(), ..Vertex::zeroed() }).position);
+        let p = Vec3::from(instance.place(&Vertex { position: corner.to_array(), ..Default::default() }).position);
         (min.min(p), max.max(p))
     });
     let middle = (min + max) / 2.0;
-    let up = |p: Vec3, wet: f32| Vertex { position: p.to_array(), normal: [0.0, 1.0, 0.0], wet, ..Vertex::zeroed() };
+    let up = |p: Vec3, wet: f32| Vertex { position: p.to_array(), normal: [0.0, 1.0, 0.0], wet, ..Default::default() };
     [up(middle, 0.0), up(middle.with_y(max.y), OVER)]
 }
 
@@ -564,7 +556,7 @@ mod tests {
 
     #[test]
     fn a_pair_of_probes_leaves_one_record_between_them() {
-        let model = [[0.0, 0.0, 0.0], [2.0, 8.0, 2.0]].map(|position| Vertex { position, ..Vertex::zeroed() });
+        let model = [[0.0, 0.0, 0.0], [2.0, 8.0, 2.0]].map(|position| Vertex { position, ..Default::default() });
         let rows = [[1.0, 0.0, 0.0, 10.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]];
         let [middle, over] = probes(&model, &Instance { rows, ..Instance::zeroed() });
         assert_eq!((middle.position, over.position), ([11.0, 4.0, 1.0], [11.0, 8.0, 1.0]));

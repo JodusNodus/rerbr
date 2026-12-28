@@ -298,7 +298,6 @@ fn every_stage_accounts_for_water_and_reflection_items() {
             assert_eq!(draw.state.alpha_ref, Some(0), "{name}: water alpha test");
             assert!(draw.state.cull_back, "{name}: water back-face culling");
             assert!(draw.state.blend, "{name}: water alpha blending");
-            assert!(draw.state.depth_test, "{name}: water depth test");
             assert!(draw.state.depth_write, "{name}: water depth write");
         }
     }

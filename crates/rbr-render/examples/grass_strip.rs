@@ -189,7 +189,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                         uv1: v.map(|v| Vec2::from(v.uv1)),
                         color: v.map(|v| v.color),
                         first: d.state.textures[0],
-                        second: d.state.textures[1].filter(|_| d.state.second_texture),
+                        second: d.state.textures[1],
                     });
                 }
             }

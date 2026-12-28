@@ -201,7 +201,7 @@ pub(crate) fn ground_triangles(meshes: &[Mesh], collision: &Ground, roads: Optio
 fn look(mesh: &Mesh, draw: &Draw, t: [usize; 3]) -> Option<TextureRef> {
     let weight: f32 = t.iter().map(|&i| f32::from(mesh.vertices[i].color[3])).sum::<f32>() / (3.0 * 255.0);
     match draw.state.textures {
-        [_, Some(second)] if draw.state.second_texture && weight > 0.5 => Some(second),
+        [_, Some(second)] if weight > 0.5 => Some(second),
         [first, _] => first,
     }
 }
@@ -589,41 +589,18 @@ mod tests {
     /// A ground mesh of one quad, x and z from `low` to `high` at height `y`, showing `textures` (the second blending in
     /// by the vertex alpha `weight`).
     fn quad(low: [f32; 2], high: [f32; 2], y: f32, textures: [Option<u32>; 2], weight: u8) -> Mesh {
-        let corner = |x: f32, z: f32| crate::stage::Vertex {
+        let corner = |[x, z]: [f32; 2]| crate::stage::Vertex {
             position: [x, y, z],
             color: [255, 255, 255, weight],
-            ..bytemuck::Zeroable::zeroed()
+            ..Default::default()
         };
         let state = crate::stage::DrawState {
             textures: textures.map(|t| t.map(|index| TextureRef { set: crate::stage::TextureSet::Stage, index })),
-            address: [crate::stage::Address::Wrap; 2],
-            second_texture: textures[1].is_some(),
-            alpha_ref: None,
-            mip_bias: false,
             ground: true,
-            grass: None,
-            cull_back: false,
-            blend: false,
-            depth_test: true,
-            depth_write: true,
-            shade: None,
-            specular: None,
-            surface: None,
+            ..Default::default()
         };
-        Mesh {
-            layer: Layer::Solid,
-            bounds: None,
-            cell: None,
-            vertices: vec![
-                corner(low[0], low[1]),
-                corner(high[0], low[1]),
-                corner(high[0], high[1]),
-                corner(low[0], high[1]),
-            ],
-            indices: vec![0, 1, 2, 0, 2, 3],
-            draws: vec![Draw { indices: 0..6, state, lod: crate::stage::Lod::Always }],
-            sun_cascades: true,
-        }
+        let corners = [[low[0], low[1]], [high[0], low[1]], [high[0], high[1]], [low[0], high[1]]];
+        crate::stage::testing::quad(corners.map(corner), state)
     }
 
     #[test]

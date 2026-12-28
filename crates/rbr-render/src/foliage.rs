@@ -535,7 +535,7 @@ pub(crate) fn with_plants_and<'a>(
 /// Whether each vertex of `mesh` is on a plant draw ([`with_plants`]'s `plant`) that blends a second texture by `uv1`.
 pub(crate) fn second_texture<'a>(mesh: &Mesh, plant: impl Fn(&Draw) -> Option<&'a Cut>) -> Vec<bool> {
     let mut second = vec![false; mesh.vertices.len()];
-    for draw in mesh.draws.iter().filter(|draw| draw.state.second_texture && plant(draw).is_some()) {
+    for draw in mesh.draws.iter().filter(|draw| draw.state.textures[1].is_some() && plant(draw).is_some()) {
         for &i in &mesh.indices[draw.indices.clone()] {
             if let Some(s) = second.get_mut(i as usize) {
                 *s = true;
@@ -904,8 +904,8 @@ fn pieces<'a>(
 #[cfg(test)]
 mod tests {
     use super::{green, pieces, read_marks, structure, write_marks, Cut, Marks, DRAWN, GREEN};
-    use crate::stage::{Address, Draw, DrawState, Layer, Lod, Mesh, Vertex};
-    use bytemuck::Zeroable;
+    use crate::stage::{testing, DrawState, Vertex};
+
     use glam::Vec3;
 
     #[test]
@@ -921,33 +921,10 @@ mod tests {
             .iter()
             .flatten()
             .zip([[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]].iter().cycle())
-            .map(|(&p, &uv0)| Vertex { position: p.into(), uv0, ..Vertex::zeroed() })
+            .map(|(&p, &uv0)| Vertex { position: p.into(), uv0, ..Default::default() })
             .collect();
-        let state = DrawState {
-            textures: [None, None],
-            address: [Address::Wrap; 2],
-            second_texture: false,
-            alpha_ref: Some(127),
-            mip_bias: false,
-            ground: false,
-            grass: None,
-            cull_back: false,
-            blend: false,
-            depth_test: true,
-            depth_write: true,
-            shade: None,
-            specular: None,
-            surface: None,
-        };
-        let mesh = Mesh {
-            layer: Layer::Solid,
-            bounds: None,
-            cell: None,
-            indices: vec![0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7],
-            draws: vec![Draw { indices: 0..12, state, lod: Lod::Always }],
-            vertices: vertices.clone(),
-            sun_cascades: true,
-        };
+        let state = DrawState { alpha_ref: Some(127), ..Default::default() };
+        let mesh = testing::mesh(vertices.clone(), vec![0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7], state);
         let plant: Vec<bool> = pieces(&vertices, &mesh, |_| Some(&cut)).iter().map(|p| p.unwrap().3).collect();
         assert_eq!(plant, [true, true, true, true, false, false, false, false]);
     }

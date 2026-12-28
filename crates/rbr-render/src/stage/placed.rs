@@ -244,31 +244,14 @@ impl Builder {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::stage::mesh::Address;
 
     #[test]
     fn a_large_bucket_is_culled_by_squares_and_banded_by_its_cell() {
-        let state = DrawState {
-            textures: [None; 2],
-            address: [Address::Wrap; 2],
-            second_texture: false,
-            alpha_ref: None,
-            mip_bias: false,
-            ground: false,
-            grass: None,
-            cull_back: false,
-            blend: false,
-            depth_test: true,
-            depth_write: true,
-            shade: None,
-            specular: None,
-            surface: None,
-        };
         let lod = Lod::Band { near: 0, far: 300 };
         let place = |builder: &mut Builder, cell: (i32, i32), x: f32| {
             let at = Vec3::new(x, 0.0, 1.0);
             let instance = Instance::new(&glam::Mat4::from_translation(at).to_cols_array(), Vec3::Y, false);
-            builder.add((0, cell, lod, true), (Layer::Solid, state), instance, (at - 1.0, at + 1.0));
+            builder.add((0, cell, lod, true), (Layer::Solid, DrawState::default()), instance, (at - 1.0, at + 1.0));
         };
         let mut builder = Builder::default();
         // A full bucket, half in each of two squares, and a small one in the next cell.
